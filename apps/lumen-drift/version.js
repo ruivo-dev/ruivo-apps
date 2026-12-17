@@ -1,0 +1,35 @@
+// Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
+// change is deployed to main. Keep the newest entry first.
+export const VERSION = "0.7.0";
+
+export const CHANGELOG = [
+  {
+    version: "0.7.0",
+    notes: [
+      "Version badge and what's-new line on the intro screen",
+      "CHANGELOG.md tracks every deploy",
+    ],
+  },
+  {
+    version: "0.6.0",
+    notes: [
+      "Guided landmark trail: beacons, discovery and season blooms",
+      "Minimap fog of war: landmarks reveal as you discover them",
+    ],
+  },
+  {
+    version: "0.5.0",
+    notes: [
+      "New flora: reeds, trees, bulb-lanterns, succulents, wisteria and more",
+      "Procedural texture detail and wind sway",
+    ],
+  },
+  {
+    version: "0.4.0",
+    notes: [
+      "Structures, ruins and beacons; fauna and river traffic",
+    ],
+  },
+];
+
+export const LATEST_CHANGES = CHANGELOG[0]?.notes ?? [];

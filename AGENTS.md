@@ -24,3 +24,13 @@
   branch, commit SHA, files changed, tests, screenshots, follow-ups. The
   orchestrator reviews, merges, and marks it `done`.
 - If you finish early, do not grab another item. Report and stop.
+
+## Version and changelog
+
+- `apps/lumen-drift/version.js` holds the version shown on the intro screen and
+  the newest changelog entries; `CHANGELOG.md` at the repo root is the full
+  history.
+- When your change is merged and deployed, bump `VERSION` (minor for features,
+  patch for fixes), add an entry to `CHANGELOG` in `version.js` and to
+  `CHANGELOG.md`. The orchestrator does this on merge; do not bump versions for
+  unmerged work.
