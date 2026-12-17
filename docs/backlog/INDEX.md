@@ -6,7 +6,7 @@ Updated: 2026-12-17 · 15 items
 
 | ID | Stream | Title | Status | Owner |
 |----|--------|-------|--------|-------|
-| LD-001 | WS-3 | More flora species + procedural textures | claimed | ws3-flora |
+| LD-001 | WS-3 | More flora species + procedural textures | done | bc364b8 |
 | LD-002 | WS-4 | Structures collision & avoidance with the ship | todo | null |
 | LD-003 | WS-7 | Guided landmark trail (beacons + map reveal) | todo | null |
 | LD-004 | WS-7 | Wind currents / updrafts | todo | null |
