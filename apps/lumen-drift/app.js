@@ -2,6 +2,7 @@ import * as THREE from "./three.module.min.js";
 import { createEcosystem } from "./ecosystem.js";
 import { createWorld } from "./world.js";
 import { createMinimap } from "./minimap.js";
+import { createStructures } from "./structures.js";
 
 (() => {
   "use strict";
@@ -530,6 +531,19 @@ import { createMinimap } from "./minimap.js";
 
   const glowTexture = makeGlowTexture();
 
+  // ---------- Structures, ruins and beacons (WS-4) ----------
+  const structures = createStructures(THREE, {
+    world,
+    colors: {
+      accent: curAccent,
+      secondary: curSecondary,
+      orb: curOrb,
+      deep: curDeep,
+      horizon: curHorizon,
+    },
+  });
+  scene.add(structures.group);
+
   // ---------- Alien ecosystem (procedural flora, arches, vines, sky jellies, spores) ----------
   const ecosystem = createEcosystem(THREE, {
     world,
@@ -537,6 +551,7 @@ import { createMinimap } from "./minimap.js";
     corridorHalf,
     terrainHeight: terrainHeightJS,
     glowTexture,
+    exclude: (x, z) => structures.isExcluded(x, z, 2.0),
     colors: {
       accent: curAccent,
       secondary: curSecondary,
@@ -555,11 +570,12 @@ import { createMinimap } from "./minimap.js";
     world,
     getOrbs: () => orbs,
     getVisitors: () => visitors,
+    getStructures: () => structures.structures,
   });
 
   // Development hook for smoke tests (?debug=1). Inert in normal play.
   if (new URLSearchParams(window.location.search).has("debug")) {
-    window.__lumenDebug = { world, ecosystem, minimap };
+    window.__lumenDebug = { world, ecosystem, minimap, structures };
   }
 
   // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.
@@ -2445,6 +2461,7 @@ import { createMinimap } from "./minimap.js";
     updateVisitors(dt);
     updateFireflies();
     ecosystem.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
+    structures.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     minimap.update(shipX, shipY, shipZ, yaw, started);
 
     const bob = Math.sin(time * 2.6) * 0.045;
