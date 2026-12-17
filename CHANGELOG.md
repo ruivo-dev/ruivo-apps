@@ -4,6 +4,24 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.19.0 — 2026-12-17
+
+- Three.js upgraded from r160 to r187 (current release), vendored as the
+  split `three.module.min.js` + `three.core.min.js` build. No game-code API
+  migrations were needed; the duplicate-instance warning was fixed by making
+  both core specifiers share one cache hash.
+- Mobile performance budget ([docs/mobile-performance.md](docs/mobile-performance.md)):
+  low/mid/high quality presets with device detection, `?quality=` override,
+  runtime auto-degrade/recover, and an opt-in `?stats=1` overlay (fps, frame
+  ms, draw calls, triangles, particles, pixel ratio). `scripts/measure-budget.mjs`
+  prints the static budget table. Desktop high tier is unchanged.
+- Onboarding for the first 60 seconds ([docs/onboarding.md](docs/onboarding.md)):
+  first-run flow with one goal line, adaptive controls hints, a welcome light
+  trail, shrine guidance and an early win. Replayable, persisted, skipped for
+  returning players.
+- Fix: the onboarding intro block and the body modifier shared a class name,
+  which set `display: none` on the whole page on first run.
+
 ## 0.18.0 — 2026-12-17
 
 - Art direction: [docs/art-direction.md](docs/art-direction.md) style guide

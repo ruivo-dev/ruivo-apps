@@ -1,8 +1,17 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.18.0";
+export const VERSION = "0.19.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.19.0",
+    notes: [
+      "Three.js upgraded r160 → r187 (vendored split module + core build)",
+      "Mobile performance budget: quality tiers, auto-degrade and a ?stats=1 overlay",
+      "First 60 seconds onboarding: one goal, adaptive hints and an early win",
+      "Fix: onboarding styles no longer hide the page on first run",
+    ],
+  },
   {
     version: "0.18.0",
     notes: [
