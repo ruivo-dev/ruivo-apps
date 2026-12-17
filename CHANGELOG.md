@@ -4,6 +4,12 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.8.0 — 2026-12-17
+
+- Photo mode: hide the HUD, freeze the world and export a clean PNG postcard
+  (`P` or the camera button).
+- Audio depth: river water layer, soft landmark gongs, mute state persisted.
+
 ## 0.7.0 — 2026-12-17
 
 - Version badge and a "new in this version" line on the intro screen, so you
