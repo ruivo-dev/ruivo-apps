@@ -1,0 +1,121 @@
+// Style kits: palette + shader tuning for each preview direction.
+// Hex numbers are passed straight to shaders (linear pipeline left raw).
+
+export const KITS = {
+  ink: {
+    id: "ink",
+    thick: 0.05,
+    soft: 0,
+    ink: 0x20160f,
+    shade: [0.52, 0.47, 0.62],
+    rim: 0xffe4b0,
+    rimAmt: 0.1,
+    colors: {
+      slabA: 0x6f8f56, slabB: 0x7a5a42, tuft: 0x577a45,
+      hullA: 0xf4e7c8, hullB: 0x3d7d72, wing: 0xe6b477, wingFilm: 0x8fe0c8,
+      domeA: 0x9fe8da, domeB: 0x12383a, glint: 0xfff6dc,
+      engine: 0x9ff5d8, engineRing: 0x62d9bd,
+      engineGlowScale: 3.2, engineGlowOpacity: 0.55,
+      tendril: 0x20160f,
+      mantaA: 0xf2d8a6, mantaB: 0x3f7f74, mantaWing: 0xde9c5f, mantaTail: 0x20160f,
+      jellyA: 0xffd9b4, jellyB: 0xdd7d86, jellyCore: 0xfff0c4, jellyTendril: 0x20160f,
+      jellyGlowScale: 2.6, jellyGlowOpacity: 0.28,
+      fanA: 0x66773f, fanB: 0x8a6a7c, fanTip: 0x9ff2d0, fanHalo: 0.4,
+      mushStem: 0xe6d7b2, mushCapA: 0x8ff0d2, mushCapB: 0x8ff0d2, mushHalo: 0.32, capBright: 0,
+      antennaTip: 0x9ff5d8,
+    },
+  },
+  twilight: {
+    id: "twilight",
+    thick: 0.05,
+    soft: 0,
+    ink: 0x060a12,
+    shade: [0.34, 0.36, 0.58],
+    rim: 0x7fe9ff,
+    rimAmt: 0.26,
+    colors: {
+      slabA: 0x2c4a45, slabB: 0x2a2338, tuft: 0x25423f,
+      hullA: 0x66808f, hullB: 0x22324a, wing: 0x41697e, wingFilm: 0x6fe6ff,
+      domeA: 0x8ff2ff, domeB: 0x0b1828, glint: 0xd8fbff,
+      engine: 0xa6fbff, engineRing: 0x6fe6ff,
+      engineGlowScale: 4.2, engineGlowOpacity: 0.78,
+      tendril: 0x060a12,
+      mantaA: 0x44637a, mantaB: 0x1e3048, mantaWing: 0x355d76, mantaTail: 0x6fe6ff,
+      jellyA: 0x9f86e0, jellyB: 0x3a2f6e, jellyCore: 0xffb6e6, jellyTendril: 0xff9ad5,
+      jellyGlowScale: 3.4, jellyGlowOpacity: 0.6,
+      fanA: 0x2f5052, fanB: 0x4a3f72, fanTip: 0xb8ffe9, fanHalo: 0.9,
+      mushStem: 0x3c5372, mushCapA: 0xc9ffe9, mushCapB: 0xc9ffe9, mushHalo: 1.0, capBright: 1,
+      antennaTip: 0x8ff7ff,
+    },
+  },
+  gouache: {
+    id: "gouache",
+    thick: 0.016,
+    soft: 1,
+    ink: 0x4a332b,
+    shade: [0.74, 0.68, 0.66],
+    rim: 0xfff1d6,
+    rimAmt: 0.06,
+    colors: {
+      slabA: 0x86a06b, slabB: 0xa17c5e, tuft: 0x6f8f56,
+      hullA: 0xefdcbb, hullB: 0x7d9c88, wing: 0xecc08d, wingFilm: 0x8fe0c8,
+      domeA: 0xb8ecdf, domeB: 0x35595b, glint: 0xfff8e8,
+      engine: 0xfff0c0, engineRing: 0xa8e6cf,
+      engineGlowScale: 3.0, engineGlowOpacity: 0.36,
+      tendril: 0xb87a62,
+      mantaA: 0xefd2ac, mantaB: 0x7fa392, mantaWing: 0xe7b98c, mantaTail: 0xb87a62,
+      jellyA: 0xffe1c4, jellyB: 0xe69298, jellyCore: 0xfff3d8, jellyTendril: 0xd9898f,
+      jellyGlowScale: 2.4, jellyGlowOpacity: 0.2,
+      fanA: 0x84955c, fanB: 0xa58192, fanTip: 0xb8f0d8, fanHalo: 0.22,
+      mushStem: 0xeadcc0, mushCapA: 0xa6ecd4, mushCapB: 0xa6ecd4, mushHalo: 0.2, capBright: 0,
+      antennaTip: 0xfff0c0,
+    },
+  },
+};
+
+export const STYLE_INFO = {
+  ink: {
+    badge: "A",
+    name: "Moebius Ink",
+    title: "A · Moebius Ink",
+    text: "Bold umber ink, flat cel colour and warm alien daylight — the closest match to Scavengers Reign. Shapes read like drawn animation frames, with interior seam lines drawn straight onto the models.",
+    points: [
+      ["Linework", "thick umber contour ink with interior seams and pure-ink tendrils"],
+      ["Shading", "3 hard cel bands, plum-brown shadows, warm cream highlight"],
+      ["Palette", "sage, ochre, terracotta and cream with mint & coral bioluminescence"],
+      ["Vibe", "daytime expedition, hand-drawn animated series"],
+    ],
+    swatches: ["#f4e7c8", "#e6b477", "#3d7d72", "#6f8f56", "#20160f", "#8ff0d2", "#dd7d86"],
+  },
+  twilight: {
+    badge: "B",
+    name: "Twilight Ink",
+    title: "B · Twilight Ink",
+    text: "The same bold ink animation after dark — deep indigo silhouettes lit by glowing flora and cyan rim light. Contrast comes from bioluminescence instead of daylight.",
+    points: [
+      ["Linework", "thick ink-black contours; glowing additive tendrils and antennae"],
+      ["Shading", "3 hard cel bands with a strong cyan rim on the top band"],
+      ["Palette", "indigo, slate and mauve pierced by electric mint, cyan and rose"],
+      ["Vibe", "eerie night flight, bioluminescence front and centre"],
+    ],
+    swatches: ["#0c1526", "#66808f", "#22324a", "#9f86e0", "#a6fbff", "#ff9ad5", "#060a12"],
+  },
+  gouache: {
+    badge: "C",
+    name: "Gouache Drift",
+    title: "C · Gouache Drift",
+    text: "Softer painted gradients, a thin tinted contour and warm haze — closer to a storybook illustration than cel animation. Gentler contrast, with translucent-feeling membranes.",
+    points: [
+      ["Linework", "thin warm-brown tinted contour, no ink fills"],
+      ["Shading", "smooth gradient shading with warm highlights and paper grain"],
+      ["Palette", "dusty cream, sage, apricot and rose"],
+      ["Vibe", "dreamy watercolour, calm and painterly"],
+    ],
+    swatches: ["#f5e3c7", "#efdcbb", "#7d9c88", "#e7b98c", "#4a332b", "#a6ecd4", "#e69298"],
+  },
+};
+
+export const CRAFT_INFO = {
+  pod: "Seed-pod skiff — ribbed lathe shell, dark eye-dome, leaf wings with an ink seam ring and trailing feeler tendrils.",
+  beetle: "Beetle-carapace glider — domed ellipsoid shell with a bold waist seam, blunt head with eye-domes and long glowing-tipped antennae.",
+};
