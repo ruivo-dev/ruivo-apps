@@ -3,6 +3,8 @@ import { createEcosystem } from "./ecosystem.js";
 import { createWorld } from "./world.js";
 import { createMinimap } from "./minimap.js";
 import { createStructures } from "./structures.js";
+import { createFauna } from "./fauna.js";
+import { createShips } from "./ships.js";
 
 (() => {
   "use strict";
@@ -563,19 +565,56 @@ import { createStructures } from "./structures.js";
   });
   scene.add(ecosystem.group);
 
+  // ---------- Fauna + river traffic (WS-6) ----------
+  // Both modules are deterministic per-sector systems from world.js. They only
+  // need the shared world queries, the glow sprite and the live palette refs.
+  const fauna = createFauna(THREE, {
+    world,
+    terrainHeight: terrainHeightJS,
+    glowTexture,
+    colors: {
+      accent: curAccent,
+      secondary: curSecondary,
+      orb: curOrb,
+      deep: curDeep,
+      horizon: curHorizon,
+    },
+  });
+  scene.add(fauna.group);
+
+  const ships = createShips(THREE, {
+    world,
+    terrainHeight: terrainHeightJS,
+    glowTexture,
+    colors: {
+      accent: curAccent,
+      secondary: curSecondary,
+      orb: curOrb,
+      deep: curDeep,
+      horizon: curHorizon,
+    },
+    onPass: (headOn) => {
+      if (started) playVisitorPass(headOn);
+    },
+  });
+  scene.add(ships.group);
+
   // ---------- Minimap + compass guidance HUD (WS-5) ----------
   // Read-only view of the game state; orbs/visitors are resolved lazily so the
-  // HUD can be created here alongside the other systems.
+  // HUD can be created here alongside the other systems. mapBlips is filled
+  // once visitors exist (see bottom of the file) and is then stable: both the
+  // visitors and the traffic blips are mutated in place every frame.
+  let mapBlips = null;
   const minimap = createMinimap({
     world,
     getOrbs: () => orbs,
-    getVisitors: () => visitors,
+    getVisitors: () => mapBlips || [],
     getStructures: () => structures.structures,
   });
 
   // Development hook for smoke tests (?debug=1). Inert in normal play.
   if (new URLSearchParams(window.location.search).has("debug")) {
-    window.__lumenDebug = { world, ecosystem, minimap, structures };
+    window.__lumenDebug = { world, ecosystem, minimap, structures, fauna, ships };
   }
 
   // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.
@@ -2249,6 +2288,8 @@ import { createStructures } from "./structures.js";
     renderer.setSize(w, h, false);
     uPixelRatio.value = pixelRatio;
     ecosystem.setPixelRatio(pixelRatio);
+    fauna.setPixelRatio(pixelRatio);
+    ships.setPixelRatio(pixelRatio);
     minimap.resize();
     camera.aspect = w / h;
     camera.fov = camera.aspect < 0.8 ? 86 : 72;
@@ -2302,6 +2343,8 @@ import { createStructures } from "./structures.js";
     terrainUniforms.uRipple.value.set(shipX, shipZ);
     terrainUniforms.uRippleAge.value = 0;
     ecosystem.reset();
+    fauna.reset();
+    ships.reset();
 
     audio = initAudio();
     if (audio) {
@@ -2460,6 +2503,8 @@ import { createStructures } from "./structures.js";
     updateOrbs();
     updateVisitors(dt);
     updateFireflies();
+    ships.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
+    fauna.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     ecosystem.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     structures.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     minimap.update(shipX, shipY, shipZ, yaw, started);
@@ -2507,6 +2552,8 @@ import { createStructures } from "./structures.js";
     _sunView.copy(SUN_WORLD).applyQuaternion(_invCamQ);
     GOUACHE_SUN.value.copy(_sunView);
     ecosystem.setSunView(_sunView);
+    fauna.setSunView(_sunView);
+    ships.setSunView(_sunView);
 
     trailAccum += dt * (started ? 75 : 38) * effectScale();
     while (trailAccum >= 1) {
@@ -2525,6 +2572,7 @@ import { createStructures } from "./structures.js";
 
   initOrbs();
   initVisitors();
+  mapBlips = visitors.concat(ships.blips());
   applySize();
   window.addEventListener("resize", onResize);
   window.addEventListener("orientationchange", () => setTimeout(applySize, 150));
