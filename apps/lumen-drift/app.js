@@ -416,6 +416,21 @@ import { createMinimap } from "./minimap.js";
       vec3 moss = mix(uMoss * 0.76, uMoss * 1.1, band);
       moss = mix(moss, mix(uMoss, uOrb, 0.3), sky * 0.16 + detail * 0.08);
       moss = mix(moss, mix(uMoss, uAccent, 0.45), smoothstep(0.6, 0.95, mott2 * 0.5 + 0.5) * 0.22);
+
+      // Paper grain, dry-brush strata and pebble erosion: a painted surface
+      // instead of flat vertex colour. Fades with distance so the broad
+      // gouache mottling keeps doing the far work.
+      float nearDetail = 1.0 - smoothstep(18.0, 62.0, vDepth);
+      float paper = fract(sin(dot(floor(p.xz * 16.0) + floor(vH * 21.0), vec2(12.9898, 78.233))) * 43758.5453);
+      float brush = sin(p.x * 2.4 + p.z * 0.6 + mott * 2.9) * sin(p.z * 3.2 - p.x * 0.8 + 1.3);
+      float grain = (paper - 0.5) * 0.09 + brush * 0.05;
+      rock *= 1.0 + grain * (0.4 + nearDetail * 0.9);
+      moss *= 1.0 + grain * (0.3 + nearDetail * 0.55);
+      vec2 pebUv = fract(p.xz * 2.7);
+      float pebHash = fract(sin(dot(floor(p.xz * 2.7), vec2(127.1, 311.7))) * 43758.5453);
+      float pebble = smoothstep(0.17, 0.02, length(pebUv - 0.5));
+      rock = mix(rock, mix(rock, inkCol, 0.45), pebble * step(0.66, pebHash) * nearDetail * 0.4);
+
       vec3 col = mix(rock, moss, mossMask);
 
       // Ink seam around moss shelves
@@ -559,7 +574,7 @@ import { createMinimap } from "./minimap.js";
 
   // Development hook for smoke tests (?debug=1). Inert in normal play.
   if (new URLSearchParams(window.location.search).has("debug")) {
-    window.__lumenDebug = { world, ecosystem, minimap };
+    window.__lumenDebug = { world, ecosystem, minimap, camera, renderer };
   }
 
   // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.

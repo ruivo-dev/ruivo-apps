@@ -75,6 +75,7 @@
  * points. Nothing opaque enters the flight lane.
  */
 import { createWorld } from "./world.js";
+import { createFlora } from "./flora.js";
 
 export function createEcosystem(THREE, config) {
   "use strict";
@@ -224,6 +225,8 @@ export function createEcosystem(THREE, config) {
     "uniform vec3 uTint;",
     "uniform float uFogNear;",
     "uniform float uFogFar;",
+    "uniform float uTime;",
+    "uniform float uSway;",
     "varying vec3 vCol;",
     "varying vec3 vN;",
     "varying vec3 vView;",
@@ -235,6 +238,12 @@ export function createEcosystem(THREE, config) {
     "    p = (instanceMatrix * vec4(p, 1.0)).xyz;",
     "    n = mat3(instanceMatrix) * n;",
     "  #endif",
+    "  // Wind sway for reeds and canopies: taller vertices move more, phased",
+    "  // by world position so neighbouring plants are not in lockstep.",
+    "  float swayH = max(position.y, 0.0);",
+    "  float swayPh = uTime * 1.6 + p.x * 0.37 + p.z * 0.23;",
+    "  p.x += sin(swayPh) * uSway * swayH * swayH;",
+    "  p.z += cos(swayPh * 0.83 + 1.7) * uSway * 0.55 * swayH * swayH;",
     "  vec3 col = color * uTint;",
     "  #ifdef USE_INSTANCING_COLOR",
     "    col *= instanceColor;",
@@ -272,10 +281,16 @@ export function createEcosystem(THREE, config) {
     "  float rim = pow(1.0 - clamp(abs(dot(n, normalize(-vView))), 0.0, 1.0), 2.0);",
     "  col = mix(col, uInk, smoothstep(0.5, 0.92, rim) * uRimInk);",
     "  col += vCol * uGlow * 0.16;",
+    "  // Faint paper grain keeps large painted petals from looking vector-clean.",
+    "  float grain = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);",
+    "  col *= 0.972 + grain * 0.056;",
     "  col = mix(col, uFogColor, vFog);",
     "  gl_FragColor = vec4(col, 1.0);",
     "}",
   ].join("\n");
+
+  // Shared clock for vertex wind sway (updated from update()).
+  var ecoTime = { value: 0 };
 
   function makeGouacheMaterial(opts) {
     var o = opts || {};
@@ -290,6 +305,8 @@ export function createEcosystem(THREE, config) {
         uFogColor: fogColor,
         uRimInk: { value: o.rimInk === undefined ? 0.3 : o.rimInk },
         uGlow: { value: o.glow || 0 },
+        uTime: ecoTime,
+        uSway: { value: o.sway || 0 },
       },
       vertexShader: ECO_VERT,
       fragmentShader: ECO_FRAG,
@@ -299,6 +316,9 @@ export function createEcosystem(THREE, config) {
   }
 
   var foliageMat = makeGouacheMaterial({ rimInk: 0.34 });
+
+  // Same gouache, with wind sway in the vertex shader (reeds, canopies).
+  var foliageSwayMat = makeGouacheMaterial({ rimInk: 0.34, sway: 0.035 });
 
   // Caps are matte gouache solid paint; halos come from the glow point cloud.
   var glowCapMat = makeGouacheMaterial({ rimInk: 0.26 });
@@ -496,6 +516,15 @@ export function createEcosystem(THREE, config) {
     out.computeBoundingSphere();
     return out;
   }
+
+  // ---------- Flora species registry (flora.js) ----------
+  // Species metadata, biome weights and low-poly geometry builders live in
+  // flora.js. Placement in generateCell() is generic: it only reads the
+  // registry metadata, so new plants never require changes here.
+  var flora = createFlora(THREE, {
+    mergeGeoms: mergeGeoms,
+    paintGeometry: paintGeometry,
+  });
 
   // ---------- Set piece 1: giant ribbed fan / coral frond ----------
   function buildFanGeometry(bladeCount, height, spread, tipColor, seed) {
@@ -892,11 +921,20 @@ export function createEcosystem(THREE, config) {
   var capGeo = buildMushroomCaps();
   var archData = buildArchGeometry();
   var vineData = buildVineGeometry();
+  // Registry augments: wisteria/moss strands hang from the existing vine
+  // geometry and shelf fungi grow on the existing rock geometry, so neither
+  // costs an extra draw call.
+  if (flora.augments.vine.length) {
+    vineData.geo = mergeGeoms([vineData.geo].concat(flora.augments.vine));
+  }
   var bellGeo = buildJellyBell();
   var jellyTendrilData = buildJellyTendrils();
   var tuftGeo = buildTuftGeometry();
   var fernGeo = buildFernGeometry();
-  var rockGeo = buildRockGeometry();
+  var rockBaseGeo = buildRockGeometry();
+  var rockGeo = flora.augments.rock.length
+    ? mergeGeoms([rockBaseGeo].concat(flora.augments.rock))
+    : rockBaseGeo;
 
   var TAU = Math.PI * 2;
   var CELL_SIZE = 32;
@@ -923,7 +961,7 @@ export function createEcosystem(THREE, config) {
   var FERN_CAP = 96;
   var ROCK_CAP = 128;
   var JELLY_CAP = 32;
-  var GLOW_CAP = 720;
+  var GLOW_CAP = 840;
   var SPORE_CAP = 480;
 
   var cells = new Map();
@@ -946,6 +984,18 @@ export function createEcosystem(THREE, config) {
   var rockProps = [];
   var sporeProps = [];
 
+  // One prop list per flora batch declared by the registry.
+  var floraBatchNames = [];
+  var floraMeshes = {};
+  var floraProps = {};
+  (function () {
+    for (var b in flora.batches) {
+      if (!Object.prototype.hasOwnProperty.call(flora.batches, b)) continue;
+      floraBatchNames.push(b);
+      floraProps[b] = [];
+    }
+  })();
+
   function cellKey(cx, cz) {
     return cx + "," + cz;
   }
@@ -965,6 +1015,7 @@ export function createEcosystem(THREE, config) {
       rotZ: (rng() - 0.5) * 0.2,
       phase: rng() * TAU,
       role: rng() < 0.55 ? 0 : 1,
+      biome: world.biomeAt(pos.x, pos.z),
       anchors: data.anchors,
     };
   }
@@ -978,6 +1029,7 @@ export function createEcosystem(THREE, config) {
       rotY: rng() * TAU,
       phase: rng() * TAU,
       role: rng() < 0.45 ? 0 : (rng() < 0.5 ? 1 : 2),
+      biome: world.biomeAt(pos.x, pos.z),
       anchors: mushroomAnchors,
     };
   }
@@ -992,6 +1044,56 @@ export function createEcosystem(THREE, config) {
       scale: scale,
       rotY: rng() * TAU,
       phase: rng() * TAU,
+      biome: world.biomeAt(pos.x, pos.z),
+    };
+  }
+
+  // Registry-driven flora placement: species metadata decides the rule, the
+  // geometry stays in flora.js.
+  function floraRule(sp, rng) {
+    var rule = sp.rule || {};
+    var weights = sp.biomeWeights || {};
+    return function (x, z) {
+      var biome = world.biomeAt(x, z);
+      var weight = weights[biome] === undefined ? 0 : weights[biome];
+      if (weight <= 0 || rng() > weight) return false;
+      var slope = world.terrainSlope(x, z);
+      if (rule.minSlope !== undefined && slope < rule.minSlope) return false;
+      if (sp.kind === "waterEdge") {
+        var rd = world.riverDistance(x, z);
+        if (rd < rule.riverMin || rd > rule.riverMax) return false;
+        if (rule.maxSlope !== undefined && slope > rule.maxSlope) return false;
+        if (rule.maxHeight !== undefined && terrainHeight(x, z) > rule.maxHeight) return false;
+        return true;
+      }
+      if (!world.canPlaceGround(x, z, {
+        riverMargin: rule.riverMargin,
+        maxSlope: rule.maxSlope,
+        maxHeight: rule.maxHeight,
+      })) return false;
+      if (rule.valleyOnly && !world.isValleyFloor(x, z)) return false;
+      return true;
+    };
+  }
+
+  function makeFloraDesc(pos, sp, rng) {
+    var batch = flora.batches[sp.batch];
+    var biome = world.biomeAt(pos.x, pos.z);
+    return {
+      species: sp.name,
+      batch: sp.batch,
+      x: pos.x,
+      wz: pos.z,
+      y: terrainHeight(pos.x, pos.z) - (sp.sink === undefined ? 0.06 : sp.sink),
+      scale: sp.scale[0] + rng() * (sp.scale[1] - sp.scale[0]),
+      rotY: rng() * TAU,
+      rotZ: (rng() - 0.5) * 0.08,
+      phase: rng() * TAU,
+      biome: biome,
+      role: rng() < 0.55 ? 0 : (rng() < 0.5 ? 1 : 2),
+      glowRoles: sp.glow ? sp.glow.roles : null,
+      glowSizes: sp.glow ? sp.glow.sizes : null,
+      anchors: batch ? batch.anchors : [],
     };
   }
 
@@ -1011,6 +1113,11 @@ export function createEcosystem(THREE, config) {
       ferns: [],
       rocks: [],
       spores: [],
+      flora: (function () {
+        var buckets = {};
+        for (var i = 0; i < floraBatchNames.length; i++) buckets[floraBatchNames[i]] = [];
+        return buckets;
+      })(),
     };
     var placed = [];
     var rng;
@@ -1096,6 +1203,7 @@ export function createEcosystem(THREE, config) {
           rotY: arot,
           phase: rng() * TAU,
           role: rng() < 0.5 ? 0 : 1,
+          biome: world.biomeAt(ax0, az),
           anchors: archData.anchors,
         };
         cell.roots.push(ar);
@@ -1115,6 +1223,7 @@ export function createEcosystem(THREE, config) {
             rotZ: (rng() - 0.5) * 0.16,
             phase: rng() * TAU,
             role: rng() < 0.6 ? 2 : 0,
+            biome: world.biomeAt(ax0, az),
             anchors: vineData.anchors,
           });
         }
@@ -1137,6 +1246,7 @@ export function createEcosystem(THREE, config) {
             scale: 0.8 + rng() * 0.6,
             phase: rng() * TAU,
             role: rng() < 0.55 ? 2 : 0,
+            biome: world.biomeAt(jp.x, jp.z),
             anchors: jellyAnchors,
           });
         }
@@ -1189,6 +1299,20 @@ export function createEcosystem(THREE, config) {
       }
     }
 
+    // Registry-driven flora: reeds on the banks, trees and lanterns in glades,
+    // crystal rosettes on dry slopes. Placement reads species metadata only.
+    for (var fsi = 0; fsi < flora.species.length; fsi++) {
+      var fsp = flora.species[fsi];
+      if (!fsp.batch || fsp.kind === "drift" || fsp.kind === "epiphyte" || fsp.kind === "overhead") continue;
+      if (!cell.flora[fsp.batch]) continue;
+      rng = world.rngFor(cx, cz, fsp.salt);
+      for (var fn = 0; fn < (fsp.count || 1); fn++) {
+        if (rng() > fsp.chance) continue;
+        var fp = tryPlace(rng, floraRule(fsp, rng), fsp.spacing || 0.8, fsp.attempts || 6);
+        if (fp) cell.flora[fsp.batch].push(makeFloraDesc(fp, fsp, rng));
+      }
+    }
+
     // Pollen / spores drift everywhere around the valley.
     rng = world.rngFor(cx, cz, 110);
     for (var spi = 0; spi < 3; spi++) {
@@ -1202,6 +1326,27 @@ export function createEcosystem(THREE, config) {
         size: 0.28 + rng() * 0.47,
         role: rng() < 0.75 ? 2 : 0,
       });
+    }
+
+    // Drifting seed puffs from the registry reuse the spore point cloud, so
+    // they add silhouettes without adding a draw call.
+    var puffSp = flora.speciesByName("seedPuff");
+    if (puffSp && puffSp.kind === "drift") {
+      rng = world.rngFor(cx, cz, puffSp.salt);
+      for (var pi = 0; pi < puffSp.count; pi++) {
+        if (rng() > puffSp.chance) continue;
+        var pp = sample(rng);
+        if (!clearOfSpawn(pp.x, pp.z)) continue;
+        cell.spores.push({
+          x: pp.x,
+          wz: pp.z,
+          y: terrainHeight(pp.x, pp.z) + puffSp.drift.lift[0] + rng() * (puffSp.drift.lift[1] - puffSp.drift.lift[0]),
+          amp: puffSp.drift.amp[0] + rng() * (puffSp.drift.amp[1] - puffSp.drift.amp[0]),
+          phase: rng() * TAU,
+          size: puffSp.size[0] + rng() * (puffSp.size[1] - puffSp.size[0]),
+          role: puffSp.drift.role,
+        });
+      }
     }
 
     return cell;
@@ -1225,14 +1370,26 @@ export function createEcosystem(THREE, config) {
   var bellMesh = makeInstanced(bellGeo, jellyMat, JELLY_CAP);
   var tendrilMesh = makeInstanced(jellyTendrilData.geo, tendrilMat, JELLY_CAP);
   var tuftMesh = makeInstanced(tuftGeo, foliageMat, TUFT_CAP);
-  var fernMesh = makeInstanced(fernGeo, foliageMat, FERN_CAP);
+  var fernMesh = makeInstanced(fernGeo, foliageSwayMat, FERN_CAP);
   var rockMesh = makeInstanced(rockGeo, foliageMat, ROCK_CAP);
 
   // Ink hull companions (same matrices, written in the update loops).
   var stemInk = makeInstanced(stemGeo, inkThinMat, MUSHROOM_CAP);
   var capInk = makeInstanced(capGeo, inkThinMat, MUSHROOM_CAP);
   var rootInk = makeInstanced(archData.geo, inkRootMat, ROOT_CAP);
-  var rockInk = makeInstanced(rockGeo, inkRockMat, ROCK_CAP);
+  // Base rock geometry for the ink shell: shelf fungi are painted detail, not
+  // a silhouette that needs an inked hull.
+  var rockInk = makeInstanced(rockBaseGeo, inkRockMat, ROCK_CAP);
+
+  // Registry flora batches (4 added draw calls: reeds, trees, lanterns, rosettes).
+  for (var fb = 0; fb < floraBatchNames.length; fb++) {
+    var fbName = floraBatchNames[fb];
+    var fbBatch = flora.batches[fbName];
+    var fbMat = fbBatch.material === "glow"
+      ? glowCapMat
+      : (fbBatch.sway ? foliageSwayMat : foliageMat);
+    floraMeshes[fbName] = makeInstanced(fbBatch.geometry, fbMat, fbBatch.capacity);
+  }
 
   function initShades(mesh, count, salt) {
     for (var i = 0; i < count; i++) {
@@ -1262,6 +1419,33 @@ export function createEcosystem(THREE, config) {
   initWhite(capMesh, MUSHROOM_CAP);
   initWhite(bellMesh, JELLY_CAP);
   initWhite(tendrilMesh, JELLY_CAP);
+  for (var fis = 0; fis < floraBatchNames.length; fis++) {
+    var fisName = floraBatchNames[fis];
+    if (flora.batches[fisName].material === "glow") initWhite(floraMeshes[fisName], flora.batches[fisName].capacity);
+    else initShades(floraMeshes[fisName], flora.batches[fisName].capacity, 30 + fis);
+  }
+
+  // Per-instance hue variation by biome: the same species reads cooler in the
+  // river haze, warmer on dry ridges and a little mauve near peaks.
+  var BIOME_TINTS = {
+    river: new THREE.Color(0.84, 1.0, 0.96),
+    glade: new THREE.Color(1.0, 0.99, 0.84),
+    ridge: new THREE.Color(1.0, 0.92, 0.82),
+    peak: new THREE.Color(0.96, 0.87, 0.93),
+  };
+
+  function tintProps(mesh, props, salt) {
+    if (!props.length) return;
+    for (var i = 0; i < props.length; i++) {
+      var p = props[i];
+      var tint = BIOME_TINTS[p.biome] || BIOME_TINTS.glade;
+      var shade = 0.8 + 0.26 * world.hash01(i, props.length, salt);
+      _c.setRGB(tint.r * shade, tint.g * shade, tint.b * shade);
+      _c.offsetHSL((p.phase % 1) * 0.02 - 0.01, 0.015, 0);
+      mesh.setColorAt(i, _c);
+    }
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
 
   // ---------- Halo / glow point cloud (capacity-sized, draw range per rebuild) ----------
   var glowRoles = new Float32Array(GLOW_CAP);
@@ -1337,6 +1521,7 @@ export function createEcosystem(THREE, config) {
     fernProps = [];
     rockProps = [];
     sporeProps = [];
+    for (var fr = 0; fr < floraBatchNames.length; fr++) floraProps[floraBatchNames[fr]] = [];
     glowCursor = 0;
 
     for (var c = 0; c < activeCells.length; c++) {
@@ -1405,6 +1590,34 @@ export function createEcosystem(THREE, config) {
         if (sporeProps.length >= SPORE_CAP) break;
         sporeProps.push(cell.spores[i]);
       }
+      for (var fc = 0; fc < floraBatchNames.length; fc++) {
+        var fcellName = floraBatchNames[fc];
+        var fcellArr = cell.flora[fcellName];
+        if (!fcellArr) continue;
+        var fcellProps = floraProps[fcellName];
+        var fcellCap = flora.batches[fcellName].capacity;
+        for (i = 0; i < fcellArr.length; i++) {
+          if (fcellProps.length >= fcellCap) break;
+          p = fcellArr[i];
+          if (p.glowRoles) allocGlowSlots(p, p.glowRoles, p.glowSizes);
+          fcellProps.push(p);
+        }
+      }
+    }
+
+    // Biome hue variation per instance (palette-driven glow meshes are tinted
+    // every frame instead, in updateGlowColors).
+    tintProps(fanAMesh, fanAProps, 11);
+    tintProps(fanBMesh, fanBProps, 12);
+    tintProps(stemMesh, mushroomProps, 13);
+    tintProps(rootMesh, rootProps, 14);
+    tintProps(vineMesh, vineProps, 15);
+    tintProps(tuftMesh, tuftProps, 16);
+    tintProps(fernMesh, fernProps, 17);
+    tintProps(rockMesh, rockProps, 18);
+    for (var ft = 0; ft < floraBatchNames.length; ft++) {
+      var ftName = floraBatchNames[ft];
+      if (flora.batches[ftName].material !== "glow") tintProps(floraMeshes[ftName], floraProps[ftName], 40 + ft);
     }
 
     for (var s = 0; s < sporeProps.length; s++) {
@@ -1620,6 +1833,25 @@ export function createEcosystem(THREE, config) {
     if (inkMesh) inkMesh.instanceMatrix.needsUpdate = true;
   }
 
+  function updateFloraBatch(mesh, props, time) {
+    mesh.count = props.length;
+    for (var i = 0; i < props.length; i++) {
+      var p = props[i];
+      var sway = Math.sin(time * 0.5 + p.phase);
+      dummy.position.set(p.x, p.y + sway * 0.015, p.wz);
+      dummy.rotation.set(
+        Math.sin(time * 0.4 + p.phase) * 0.02,
+        p.rotY + Math.sin(time * 0.22 + p.phase) * 0.03,
+        p.rotZ + sway * 0.03
+      );
+      dummy.scale.set(p.scale, p.scale, p.scale);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      if (p.glowRoles) writeGlow(p, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
   function updateGlowColors(mesh, props, time) {
     if (!mesh.instanceColor) return;
     var arr = mesh.instanceColor.array;
@@ -1668,6 +1900,9 @@ export function createEcosystem(THREE, config) {
     _c.setRGB(1, 1, 1).lerp(colors.accent, 0.045).lerp(colors.secondary, 0.025);
     foliageMat.uniforms.uTint.value.copy(_c);
 
+    // Palette plumbing for the wind-sway clock as well.
+    ecoTime.value = time;
+
     glowMat.uniforms.uOpacity.value = 0.82 + activity * 0.16;
     glowMat.uniforms.uSizeScale.value = 0.92 + activity * 0.12;
     sporeMat.uniforms.uOpacity.value = 0.32 + activity * 0.22;
@@ -1682,6 +1917,11 @@ export function createEcosystem(THREE, config) {
     updateGround(tuftMesh, null, tuftProps, time);
     updateGround(fernMesh, null, fernProps, time);
     updateGround(rockMesh, rockInk, rockProps, time);
+    for (var fu = 0; fu < floraBatchNames.length; fu++) {
+      var fuName = floraBatchNames[fu];
+      updateFloraBatch(floraMeshes[fuName], floraProps[fuName], time);
+      if (flora.batches[fuName].material === "glow") updateGlowColors(floraMeshes[fuName], floraProps[fuName], time);
+    }
 
     // Overhead drifting spore blooms (free halo points).
     for (var i = 0; i < freeGlows.length; i++) {
@@ -1717,7 +1957,7 @@ export function createEcosystem(THREE, config) {
   }
 
   function stats() {
-    return {
+    var out = {
       cells: activeCells.length,
       fanA: fanAProps.length,
       fanB: fanBProps.length,
@@ -1731,7 +1971,12 @@ export function createEcosystem(THREE, config) {
       freeGlows: freeGlows.length,
       spores: sporeProps.length,
       glows: glowCursor,
+      flora: {},
     };
+    for (var i = 0; i < floraBatchNames.length; i++) {
+      out.flora[floraBatchNames[i]] = floraProps[floraBatchNames[i]].length;
+    }
+    return out;
   }
 
   // Keep particle point sizes in step with the renderer's adaptive pixel ratio.
