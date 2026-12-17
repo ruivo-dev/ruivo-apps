@@ -1125,6 +1125,9 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   let lookY = shipY * 0.7 + 1.25;
   let ix = 0;
   let iy = 0;
+  let steerX = 0;
+  let steerY = 0;
+  let camRoll = 0;
 
   const keys = new Set();
   const pointer = { active: false, id: null, startX: 0, startY: 0, dx: 0, dy: 0 };
@@ -1350,6 +1353,9 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     camY = shipY * 0.55 + 3.3;
     lookX = shipX * 0.9;
     lookY = shipY * 0.7 + 1.25;
+    steerX = 0;
+    steerY = 0;
+    camRoll = 0;
     setTargetPalette(0);
     snapPalette(0);
     pulse = 0.8;
@@ -1448,10 +1454,16 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
       iy = 0;
     }
 
+    // Smooth the raw key input so taps and releases ease in and out instead
+    // of snapping the ship and camera sideways.
+    const steerLambda = started ? 7 : 4;
+    steerX = damp(steerX, ix, steerLambda, dt);
+    steerY = damp(steerY, iy, steerLambda, dt);
+
     if (started) {
       speed = 26 + Math.min(scroll * 0.012, 10);
-      vx = damp(vx, ix * 15.5, 7, dt);
-      vy = damp(vy, iy * 8.5, 7, dt);
+      vx = damp(vx, steerX * 15.5, 6, dt);
+      vy = damp(vy, steerY * 8.5, 6, dt);
       shipX += vx * dt;
       shipY += vy * dt;
 
@@ -1517,10 +1529,11 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     glowMat.color.copy(curAccent);
     shipLight.color.copy(curAccent);
 
-    camX = damp(camX, shipX * 0.85, 4.2, dt);
-    camY = damp(camY, shipY * 0.55 + 3.3, 4.2, dt);
-    lookX = damp(lookX, shipX * 0.9 + ix * 1.5, 5, dt);
-    lookY = damp(lookY, shipY * 0.7 + 1.25 + iy * 0.35, 5, dt);
+    camX = damp(camX, shipX * 0.85 + steerX * 0.45, 4.0, dt);
+    camY = damp(camY, shipY * 0.55 + 3.3 + steerY * 0.25, 4.0, dt);
+    lookX = damp(lookX, shipX * 0.9 + steerX * 1.35, 4.2, dt);
+    lookY = damp(lookY, shipY * 0.7 + 1.25 + steerY * 0.4, 4.2, dt);
+    camRoll = damp(camRoll, -steerX * 0.032, 3.6, dt);
     camera.position.set(camX, camY, 9.4);
     const shake = pulse * pulse * (started ? 1 : 0.35);
     if (shake > 0.001) {
@@ -1528,7 +1541,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
       camera.position.y += Math.cos(time * 47) * 0.04 * shake;
     }
     camera.lookAt(lookX, lookY, -18);
-    camera.rotateZ(-ix * 0.035 + Math.sin(time * 0.35) * 0.006);
+    camera.rotateZ(camRoll + Math.sin(time * 0.35) * 0.006);
     sky.position.copy(camera.position);
 
     trailAccum += dt * (started ? 75 : 38) * effectScale();
