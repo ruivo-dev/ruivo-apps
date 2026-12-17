@@ -2880,6 +2880,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     for (let i = 0; i < found.length; i++) {
       if (found[i].bloom) blooms++;
       if (found[i].kind === "delivery") playDeliveryChime(found[i]);
+      if (found[i].kind === "payout") {
+        // LD-031: a bloomed chapter pays lights into the score chip.
+        score += found[i].lights || 0;
+        scoreEl.textContent = String(score);
+        scoreChip.classList.remove("pop");
+        void scoreChip.offsetWidth;
+        scoreChip.classList.add("pop");
+        playChime();
+      }
       spawnBurst(found[i].x, found[i].y, found[i].z);
     }
     if (blooms) {
