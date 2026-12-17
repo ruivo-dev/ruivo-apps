@@ -1,5 +1,5 @@
 import * as THREE from "./three.module.min.js?v=3e690ac7d1";
-import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
+import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
 
 (() => {
   "use strict";
@@ -86,7 +86,7 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: false,
+      antialias: true,
       alpha: false,
       stencil: false,
       powerPreference: "high-performance",
@@ -246,20 +246,39 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
       return sin(z * 0.015) * 5.0 + sin(z * 0.033 + 1.0) * 2.2;
     }
 
+    // Valley floor half-width: narrows to 7, opens into broad glades up to ~12.
+    float corridorHalf(float z) {
+      float a = 0.5 + 0.5 * sin(z * 0.021 + 0.4);
+      float b = 0.5 + 0.5 * sin(z * 0.0093 + 2.0);
+      return 7.0 + 3.4 * a * a * (3.0 - 2.0 * a) + 1.4 * b;
+    }
+
+    // Periodic forking zones where the river splits around a raised median.
+    float forkZone(float z) {
+      return smoothstep(0.58, 0.86, 0.5 + 0.5 * sin(z * 0.017 + 1.2));
+    }
+
     float terrainHeight(vec2 q) {
       float x = q.x;
       float z = q.y;
       float dx = abs(x - canyonCenter(z));
-      float t = max(0.0, (dx - 7.0) / 8.0);
+      float hw = corridorHalf(z);
+      float t = max(0.0, (dx - hw) / 8.0);
       float tLump = clamp(t, 0.0, 1.4);
       float lumps = sin(z * 0.16 + x * 0.24 + 0.6) * 1.1 * tLump
                   + sin(z * 0.071 - x * 0.33 + 2.1) * 1.6 * tLump;
       float ridge = t * sqrt(t) * (11.0 + 2.4 * sin(z * 0.07 + x * 0.11) + 1.3 * sin(z * 0.031 - 0.7) + lumps);
-      float floorMask = 1.0 - smoothstep(6.3, 9.5, dx);
+      float floorMask = 1.0 - smoothstep(hw - 0.8, hw + 2.4, dx);
       float dune = sin(z * 0.23 + x * 0.42) * 0.16 + sin(z * 0.11 - x * 0.65) * 0.11;
       float breathe = sin(z * 0.42 + x * 0.28 + uTime * 1.1) * 0.05;
-      float riverBed = -0.42 * exp(-dx * dx * 0.3);
-      return ridge + (dune + breathe) * floorMask + riverBed;
+      float fork = forkZone(z);
+      float mx = dx / 2.7;
+      float m2 = mx * mx;
+      float median = 1.5 * fork * exp(-m2 * m2) * floorMask;
+      float fx = (dx - 4.4) / 1.35;
+      float forkChannels = -0.3 * fork * exp(-fx * fx);
+      float riverBed = -0.42 * exp(-dx * dx * 0.3) * (1.0 - fork * 0.92);
+      return ridge + (dune + breathe) * floorMask + riverBed + median + forkChannels;
     }
 
     void main() {
@@ -304,8 +323,8 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
       float slope = 1.0 - up;
       vec3 p = vPos;
 
-      // Gouache daylight: warm key light from ahead-right plus a soft sky fill
-      vec3 sunDir = normalize(vec3(-0.25, 0.72, -0.6));
+      // Gouache daylight: same warm key light direction as the ship and flora
+      vec3 sunDir = normalize(vec3(-0.38, 0.82, 0.42));
       float light = max(dot(n, sunDir), 0.0);
       float sky = 0.5 + 0.5 * n.y;
 
@@ -358,14 +377,19 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
       float pulseWave = 0.75 + 0.25 * sin(p.z * 0.5 - uTime * 3.0 + p.x * 0.3);
       col += mix(uAccent, uSecondary, 0.35) * vein * veinMask * pulseWave * 0.5;
 
-      // Luminous river winding down the canyon floor
+      // Luminous river winding down the canyon floor; in fork zones it splits
+      // into two channels around a raised grassy median.
       float cdx = abs(p.x - vCenter);
-      float riverEdge = 1.0 - smoothstep(0.6, 2.4, cdx);
-      float bank = (1.0 - smoothstep(1.8, 4.6, cdx)) * (1.0 - riverEdge);
+      float fork = smoothstep(0.58, 0.86, 0.5 + 0.5 * sin(p.z * 0.017 + 1.2));
+      float sep = 4.4 * fork;
+      float cdxF = min(abs(p.x - (vCenter - sep)), abs(p.x - (vCenter + sep)));
+      float channelDist = mix(cdx, cdxF, smoothstep(0.02, 0.25, fork));
+      float riverEdge = 1.0 - smoothstep(0.65, 2.25, channelDist);
+      float bank = (1.0 - smoothstep(1.8, 4.4, channelDist)) * (1.0 - riverEdge);
       float flow = 0.55 + 0.45 * sin(p.z * 0.2 - uTime * 2.1 + sin(p.x * 0.7) * 0.9);
       float shimmer = 0.5 + 0.5 * sin(p.z * 0.9 - uTime * 3.6 + p.x * 1.9 + mott * 1.2);
       vec3 riverCol = mix(uOrb, uAccent, 0.35 + 0.3 * shimmer);
-      col = mix(col, riverCol, riverEdge * riverEdge * (0.55 + flow * 0.22));
+      col = mix(col, riverCol, riverEdge * riverEdge * (0.6 + flow * 0.22));
       col += bank * uAccent * 0.16;
 
       // Expanding bioluminescent shockwave from collects
@@ -400,7 +424,7 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
     uRippleAge: { value: 9 },
   };
 
-  const terrainGeo = new THREE.PlaneGeometry(100, 440, 64, 110);
+  const terrainGeo = new THREE.PlaneGeometry(140, 440, 88, 124);
   terrainGeo.rotateX(-Math.PI / 2);
   terrainGeo.translate(0, 0, -190);
 
@@ -417,6 +441,11 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
   scene.add(terrain);
 
   const canyonCenter = (z) => Math.sin(z * 0.015) * 5.0 + Math.sin(z * 0.033 + 1.0) * 2.2;
+  const corridorHalf = (z) => {
+    const a = 0.5 + 0.5 * Math.sin(z * 0.021 + 0.4);
+    const b = 0.5 + 0.5 * Math.sin(z * 0.0093 + 2.0);
+    return 7.0 + 3.4 * a * a * (3.0 - 2.0 * a) + 1.4 * b;
+  };
 
   // ---------- Ship ----------
   function makeGlowTexture() {
@@ -439,6 +468,7 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
   // ---------- Alien ecosystem (procedural flora, arches, vines, sky jellies, spores) ----------
   const ecosystem = createEcosystem(THREE, {
     canyonCenter,
+    corridorHalf,
     glowTexture,
     colors: {
       accent: curAccent,
@@ -1039,8 +1069,9 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
 
   function placeOrb(orb, worldZ) {
     orb.worldZ = worldZ;
-    orb.x = canyonCenter(worldZ) + rand(-5, 5);
-    orb.y = rand(2.1, 8.0);
+    const hw = corridorHalf(worldZ) - 1.5;
+    orb.x = canyonCenter(worldZ) + rand(-hw, hw);
+    orb.y = rand(2.6, 14.4);
     orb.phase = Math.random() * Math.PI * 2;
   }
 
@@ -1200,9 +1231,8 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
     const tintMat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.4,
+      opacity: 0.5,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const bodyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -1358,9 +1388,9 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
   function spawnVisitor(v, near) {
     v.active = true;
     v.localZ = near ? -rand(45, 260) : -rand(230, 350);
-    v.offset = rand(-4.6, 4.6);
-    v.baseY = rand(2.8, 8.2);
-    v.weaveAmp = rand(0.6, 1.6);
+    v.offset = rand(-0.82, 0.82);
+    v.baseY = rand(2.8, 12.6);
+    v.weaveAmp = rand(0.08, 0.26);
     v.weaveFreq = rand(0.35, 0.75);
     v.phase = Math.random() * Math.PI * 2;
     v.headOn = Math.random() < 0.22;
@@ -1375,7 +1405,7 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
     v.timer = 0;
 
     const wz = v.localZ - scroll;
-    const lane = clamp(v.offset + Math.sin(time * v.weaveFreq + v.phase) * v.weaveAmp, -5.6, 5.6);
+    const lane = clamp(v.offset + Math.sin(time * v.weaveFreq + v.phase) * v.weaveAmp, -0.9, 0.9) * (corridorHalf(wz) - 1.1);
     v.group.position.set(canyonCenter(wz) + lane, v.baseY, v.localZ);
     v.group.rotation.set(0, v.headOn ? Math.PI : 0, 0);
     v.group.scale.setScalar(v.scale);
@@ -1403,7 +1433,7 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
       }
 
       const wz = v.localZ - scroll;
-      const lane = clamp(v.offset + Math.sin(time * v.weaveFreq + v.phase) * v.weaveAmp, -5.6, 5.6);
+      const lane = clamp(v.offset + Math.sin(time * v.weaveFreq + v.phase) * v.weaveAmp, -0.9, 0.9) * (corridorHalf(wz) - 1.1);
       const x = canyonCenter(wz) + lane;
       const y = v.baseY + Math.sin(time * 0.85 + v.phase * 1.3) * 0.55;
       const drift = Math.cos(time * v.weaveFreq + v.phase) * v.weaveAmp * v.weaveFreq;
@@ -2019,8 +2049,8 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
   // ---------- Sizing, adaptive quality & loop ----------
   // Cap rendered pixels (not just DPR) so large desktop monitors don't drown
   // the GPU, and let the adaptive scaler drop below 1.0 on any device.
-  const PIXEL_BUDGET = 2100000;
-  const MIN_QUALITY = 0.45;
+  const PIXEL_BUDGET = 8500000;
+  const MIN_QUALITY = 0.6;
   let qualityScale = 1;
 
   function effectScale() {
@@ -2028,9 +2058,9 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
   }
 
   function basePixelRatio(w, h) {
-    const dprCap = Math.min(window.devicePixelRatio || 1, 1.75);
+    const dprCap = Math.min(window.devicePixelRatio || 1, 2);
     const budgetRatio = Math.sqrt(PIXEL_BUDGET / (w * h));
-    return Math.min(dprCap, Math.max(0.55, budgetRatio));
+    return Math.min(dprCap, Math.max(0.8, budgetRatio));
   }
 
   function applySize() {
@@ -2176,24 +2206,24 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
 
     if (started) {
       speed = 26 + Math.min(scroll * 0.012, 10);
-      vx = damp(vx, steerX * 15.5, 6, dt);
-      vy = damp(vy, steerY * 8.5, 6, dt);
+      vx = damp(vx, steerX * 16.5, 6, dt);
+      vy = damp(vy, steerY * 10.0, 6, dt);
       shipX += vx * dt;
       shipY += vy * dt;
 
       const center = canyonCenter(-scroll);
       const dx = shipX - center;
-      const maxDx = 6.0;
+      const maxDx = corridorHalf(-scroll) - 0.9;
       if (Math.abs(dx) > maxDx) {
         shipX = center + Math.sign(dx) * maxDx;
         vx *= 0.2;
       }
-      if (shipY < 1.7) {
-        shipY = 1.7;
+      if (shipY < 2.0) {
+        shipY = 2.0;
         vy = Math.max(0, vy);
       }
-      if (shipY > 11.4) {
-        shipY = 11.4;
+      if (shipY > 16.4) {
+        shipY = 16.4;
         vy = Math.min(0, vy);
       }
       scroll += speed * dt;
@@ -2202,8 +2232,8 @@ import { createEcosystem } from "./ecosystem.js?v=fbabd01fdb";
       scroll += speed * dt;
       const center = canyonCenter(-scroll);
       const prevX = shipX;
-      shipX = damp(shipX, center + Math.sin(time * 0.35) * 1.9, 2.4, dt);
-      shipY = damp(shipY, 4.6 + Math.sin(time * 0.42) * 1.15, 2.0, dt);
+      shipX = damp(shipX, center + Math.sin(time * 0.35) * 2.6, 2.4, dt);
+      shipY = damp(shipY, 5.0 + Math.sin(time * 0.42) * 1.5, 2.0, dt);
       vx = dt > 0.0001 ? (shipX - prevX) / dt : 0;
       vy = 0;
     }

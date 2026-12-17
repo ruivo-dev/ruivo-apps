@@ -84,6 +84,17 @@ export function createEcosystem(THREE, config) {
   var canyonCenter = typeof cfg.canyonCenter === "function"
     ? cfg.canyonCenter
     : function (z) { return Math.sin(z * 0.015) * 5 + Math.sin(z * 0.033 + 1) * 2.2; };
+  var corridorHalf = typeof cfg.corridorHalf === "function"
+    ? cfg.corridorHalf
+    : function (z) {
+      var a = 0.5 + 0.5 * Math.sin(z * 0.021 + 0.4);
+      var b = 0.5 + 0.5 * Math.sin(z * 0.0093 + 2.0);
+      return 7.0 + 3.4 * a * a * (3.0 - 2.0 * a) + 1.4 * b;
+    };
+  function forkZone(z) {
+    var t = clamp(0.5 + 0.5 * Math.sin(z * 0.017 + 1.2), 0, 1);
+    return smoothstep(0.58, 0.86, t);
+  }
 
   // Keep live references to the app's Color instances; only fill in missing fields.
   var srcColors = cfg.colors || {};
@@ -113,17 +124,24 @@ export function createEcosystem(THREE, config) {
    */
   function terrainHeight(wx, wz) {
     var dx = Math.abs(wx - canyonCenter(wz));
-    var t = Math.max(0, (dx - 7) / 8);
+    var hw = corridorHalf(wz);
+    var t = Math.max(0, (dx - hw) / 8);
     var tLump = clamp(t, 0, 1.4);
     var lumps = Math.sin(wz * 0.16 + wx * 0.24 + 0.6) * 1.1 * tLump
               + Math.sin(wz * 0.071 - wx * 0.33 + 2.1) * 1.6 * tLump;
     var ridge = t * Math.sqrt(t) * (
       11 + 2.4 * Math.sin(wz * 0.07 + wx * 0.11) + 1.3 * Math.sin(wz * 0.031 - 0.7) + lumps
     );
-    var floorMask = 1 - smoothstep(6.3, 9.5, dx);
+    var floorMask = 1 - smoothstep(hw - 0.8, hw + 2.4, dx);
     var dune = Math.sin(wz * 0.23 + wx * 0.42) * 0.16 + Math.sin(wz * 0.11 - wx * 0.65) * 0.11;
-    var riverBed = -0.42 * Math.exp(-dx * dx * 0.3);
-    return ridge + dune * floorMask + riverBed;
+    var fork = forkZone(wz);
+    var mx = dx / 2.7;
+    var m2 = mx * mx;
+    var median = 1.5 * fork * Math.exp(-m2 * m2) * floorMask;
+    var fx = (dx - 4.4) / 1.35;
+    var forkChannels = -0.3 * fork * Math.exp(-fx * fx);
+    var riverBed = -0.42 * Math.exp(-dx * dx * 0.3) * (1 - fork * 0.92);
+    return ridge + dune * floorMask + riverBed + median + forkChannels;
   }
 
   function makeFallbackGlowTexture() {
@@ -169,6 +187,10 @@ export function createEcosystem(THREE, config) {
   var SPOT_CREAM = new THREE.Color(0xfff6e2);
   var GLOW_LOW = new THREE.Color(0x8f8f8f);
   var GLOW_HIGH = new THREE.Color(0xffffff);
+  var FERN_TIP = new THREE.Color(0xa9d3a2);
+  var ROCK_DARK = new THREE.Color(0x8f6a55);
+  var ROCK_LIGHT = new THREE.Color(0xc9a58a);
+  var MOSS_TOP = new THREE.Color(0x8fa06b);
 
   var group = new THREE.Group();
   group.name = "ecosystem";
@@ -214,39 +236,147 @@ export function createEcosystem(THREE, config) {
   }
 
   // ---------- Materials ----------
-  var foliageMat = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    side: THREE.DoubleSide,
-  });
-  applyFog(foliageMat, "mix");
+  // Gouache ecosystem shading: same two-band toon light + warm ink rim as the
+  // Kite scout so flora reads as part of the same painting.
+  var gouacheSun = { value: new THREE.Vector3(-0.38, 0.82, 0.42).normalize() };
+  var gouacheShade = { value: new THREE.Vector3(0.68, 0.60, 0.58) };
+  var gouacheInk = { value: new THREE.Color(0x4a332b) };
 
-  // Gouache caps are solid matte paint with occasional glow; halos come from the
-  // ecosystem glow points instead of additive cap geometry.
-  var glowCapMat = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    side: THREE.DoubleSide,
-  });
-  applyFog(glowCapMat, "mix");
+  var ECO_VERT = [
+    "attribute vec3 color;",
+    "uniform vec3 uTint;",
+    "uniform float uFogNear;",
+    "uniform float uFogFar;",
+    "varying vec3 vCol;",
+    "varying vec3 vN;",
+    "varying vec3 vView;",
+    "varying float vFog;",
+    "void main() {",
+    "  vec3 p = position;",
+    "  vec3 n = normal;",
+    "  #ifdef USE_INSTANCING",
+    "    p = (instanceMatrix * vec4(p, 1.0)).xyz;",
+    "    n = mat3(instanceMatrix) * n;",
+    "  #endif",
+    "  vec3 col = color * uTint;",
+    "  #ifdef USE_INSTANCING_COLOR",
+    "    col *= instanceColor;",
+    "  #endif",
+    "  vec4 mv = modelViewMatrix * vec4(p, 1.0);",
+    "  vN = normalize(normalMatrix * n);",
+    "  vView = mv.xyz;",
+    "  vCol = col;",
+    "  vFog = smoothstep(uFogNear, uFogFar, -mv.z);",
+    "  gl_Position = projectionMatrix * mv;",
+    "}",
+  ].join("\n");
 
+  var ECO_FRAG = [
+    "uniform vec3 uSun;",
+    "uniform vec3 uShade;",
+    "uniform vec3 uInk;",
+    "uniform vec3 uFogColor;",
+    "uniform float uRimInk;",
+    "uniform float uGlow;",
+    "varying vec3 vCol;",
+    "varying vec3 vN;",
+    "varying vec3 vView;",
+    "varying float vFog;",
+    "void main() {",
+    "  vec3 n = normalize(vN);",
+    "  if (!gl_FrontFacing) n = -n;",
+    "  vec3 sun = normalize(uSun);",
+    "  float ndl = dot(n, sun);",
+    "  // Same soft two-step gouache light as the Kite scout hull.",
+    "  float lit = smoothstep(-0.30, 0.50, ndl);",
+    "  vec3 col = mix(vCol * uShade, vCol, lit);",
+    "  col = mix(col, vCol * 1.08 + vec3(0.035, 0.03, 0.02), smoothstep(0.45, 0.90, ndl) * 0.5);",
+    "  // Thin warm ink edge at grazing angles for painted silhouettes.",
+    "  float rim = pow(1.0 - clamp(abs(dot(n, normalize(-vView))), 0.0, 1.0), 2.0);",
+    "  col = mix(col, uInk, smoothstep(0.5, 0.92, rim) * uRimInk);",
+    "  col += vCol * uGlow * 0.16;",
+    "  col = mix(col, uFogColor, vFog);",
+    "  gl_FragColor = vec4(col, 1.0);",
+    "}",
+  ].join("\n");
+
+  function makeGouacheMaterial(opts) {
+    var o = opts || {};
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uSun: gouacheSun,
+        uShade: gouacheShade,
+        uInk: gouacheInk,
+        uTint: { value: new THREE.Color(o.tint || 0xffffff) },
+        uFogNear: fogNear,
+        uFogFar: fogFar,
+        uFogColor: fogColor,
+        uRimInk: { value: o.rimInk === undefined ? 0.3 : o.rimInk },
+        uGlow: { value: o.glow || 0 },
+      },
+      vertexShader: ECO_VERT,
+      fragmentShader: ECO_FRAG,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+  }
+
+  var foliageMat = makeGouacheMaterial({ rimInk: 0.34 });
+
+  // Caps are matte gouache solid paint; halos come from the glow point cloud.
+  var glowCapMat = makeGouacheMaterial({ rimInk: 0.26 });
+
+  // Inverted-hull ink shells for solid props (stems, caps, roots, rocks).
+  function makeInkMaterial(thick) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uInk: gouacheInk,
+        uThick: { value: thick },
+      },
+      vertexShader: [
+        "uniform float uThick;",
+        "void main() {",
+        "  vec3 p = position;",
+        "  vec3 n = normal;",
+        "  #ifdef USE_INSTANCING",
+        "    p = (instanceMatrix * vec4(p, 1.0)).xyz;",
+        "    n = mat3(instanceMatrix) * n;",
+        "  #endif",
+        "  vec4 mv = modelViewMatrix * vec4(p, 1.0);",
+        "  mv.xyz += normalize(normalMatrix * n) * uThick;",
+        "  gl_Position = projectionMatrix * mv;",
+        "}",
+      ].join("\n"),
+      fragmentShader: [
+        "uniform vec3 uInk;",
+        "void main() { gl_FragColor = vec4(uInk, 1.0); }",
+      ].join("\n"),
+      side: THREE.BackSide,
+      fog: false,
+    });
+  }
+  var inkThinMat = makeInkMaterial(0.022);
+  var inkRootMat = makeInkMaterial(0.034);
+  var inkRockMat = makeInkMaterial(0.03);
+
+  // Soft-bodied sky jellies: painted translucent color instead of neon additive.
   var jellyMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.62,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.78,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  applyFog(jellyMat, "fade");
+  applyFog(jellyMat, "mix");
 
   var tendrilMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.5,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.66,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  applyFog(tendrilMat, "fade");
+  applyFog(tendrilMat, "mix");
 
   // Points shader: soft additive halo sprites driven by live palette uniforms.
   var POINT_VERT = [
@@ -271,7 +401,7 @@ export function createEcosystem(THREE, config) {
     "  vec4 mv = modelViewMatrix * vec4(position, 1.0);",
     "  float dist = max(1.0, -mv.z);",
     "  gl_PointSize = aSize * pulse * uSizeScale * uPixelRatio * (240.0 / dist);",
-    "  gl_PointSize = min(gl_PointSize, 108.0 * uPixelRatio);",
+    "  gl_PointSize = min(gl_PointSize, 86.0 * uPixelRatio);",
     "  vFade = 1.0 - smoothstep(75.0, 190.0, dist);",
     "  gl_Position = projectionMatrix * mv;",
     "}",
@@ -331,8 +461,9 @@ export function createEcosystem(THREE, config) {
   }
 
   /**
-   * Minimal geometry merge (position + color + index). Basic materials here do
-   * not need normals or uvs, so this stays tiny and allocation-light.
+   * Geometry merge (position + normal + color + index). Normals are needed for
+   * the gouache toon and ink-shell passes; sources without normals fall back to
+   * computed face-weighted normals.
    */
   function mergeGeoms(list) {
     var totalVerts = 0;
@@ -340,11 +471,13 @@ export function createEcosystem(THREE, config) {
     var i, g, p, c;
     for (i = 0; i < list.length; i++) {
       g = list[i];
+      if (!g.getAttribute("normal")) g.computeVertexNormals();
       p = g.getAttribute("position");
       totalVerts += p.count;
       totalIdx += g.index ? g.index.count : p.count;
     }
     var pos = new Float32Array(totalVerts * 3);
+    var nor = new Float32Array(totalVerts * 3);
     var col = new Float32Array(totalVerts * 3);
     var idx = new Uint32Array(totalIdx);
     var vo = 0;
@@ -354,8 +487,17 @@ export function createEcosystem(THREE, config) {
       p = g.getAttribute("position");
       c = g.getAttribute("color");
       pos.set(p.array, vo * 3);
+      nor.set(g.getAttribute("normal").array, vo * 3);
       if (c) {
-        col.set(c.array, vo * 3);
+        if (c.itemSize === 4) {
+          for (var q = 0; q < p.count; q++) {
+            col[(vo + q) * 3] = c.getX(q);
+            col[(vo + q) * 3 + 1] = c.getY(q);
+            col[(vo + q) * 3 + 2] = c.getZ(q);
+          }
+        } else {
+          col.set(c.array, vo * 3);
+        }
       } else {
         for (var k = 0; k < p.count * 3; k++) col[vo * 3 + k] = 1;
       }
@@ -371,6 +513,7 @@ export function createEcosystem(THREE, config) {
     }
     var out = new THREE.BufferGeometry();
     out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
     out.setAttribute("color", new THREE.BufferAttribute(col, 3));
     out.setIndex(new THREE.BufferAttribute(idx, 1));
     out.computeBoundingSphere();
@@ -437,6 +580,7 @@ export function createEcosystem(THREE, config) {
     geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
     geo.setIndex(indices);
+    geo.computeVertexNormals();
     geo.computeBoundingSphere();
 
     // Glow anchors along the central rib (used by the halo Points cloud).
@@ -679,6 +823,91 @@ export function createEcosystem(THREE, config) {
     return { geo: mergeGeoms(geos), anchors: [tips[0], tips[2]] };
   }
 
+  // ---------- Ground cover: grass tufts, fern rosettes, mossy boulders ----------
+  function buildTuftGeometry() {
+    var blades = [];
+    var specs = [
+      [-0.08, 0, 0.44, 0.26], [0.07, 0.04, 0.58, -0.22],
+      [0.0, -0.07, 0.38, -0.05], [0.15, -0.02, 0.3, 0.36],
+    ];
+    for (var i = 0; i < specs.length; i++) {
+      var sp = specs[i];
+      var g = new THREE.ConeGeometry(0.062, sp[2], 4);
+      g.translate(sp[0], sp[2] * 0.5, sp[1]);
+      g.rotateZ(sp[3]);
+      (function (h, seed) {
+        paintGeometry(g, function (x, y, z, c) {
+          var t = clamp(y / h, 0, 1);
+          c.copy(EARTH_DARK).lerp(EARTH_MID, t * 0.8).lerp(FERN_TIP, t * t * 0.3);
+          c.offsetHSL(0, 0, 0.02 * Math.sin(seed * 3.1));
+        });
+      })(sp[2], i);
+      blades.push(g);
+    }
+    return mergeGeoms(blades);
+  }
+
+  function buildFernGeometry() {
+    var positions = [], cols = [], indices = [];
+    var c = new THREE.Color();
+    var fronds = 6, rows = 6, across = 3;
+    for (var f = 0; f < fronds; f++) {
+      var a = (f / fronds) * Math.PI * 2 + 0.35;
+      var dx = Math.cos(a), dz = Math.sin(a);
+      var px = -dz, pz = dx;
+      var base = positions.length / 3;
+      for (var r = 0; r < rows; r++) {
+        var t = r / (rows - 1);
+        var rad = 0.86 * t;
+        var h = 0.16 + 0.7 * Math.sin(t * Math.PI * 0.9) - 0.28 * t * t;
+        var w = 0.25 * Math.sin(Math.PI * Math.min(1, t * 1.12)) + 0.02;
+        for (var k = 0; k < across; k++) {
+          var v = k - 1;
+          positions.push(
+            dx * rad + px * w * v,
+            h + 0.05 * (1 - Math.abs(v)) * Math.sin(t * Math.PI),
+            dz * rad + pz * w * v
+          );
+          c.copy(EARTH_DARK).lerp(EARTH_MID, 0.25 + t * 0.55).lerp(FERN_TIP, t * t * 0.7);
+          if (k === 1) c.lerp(GILL_CREAM, 0.18);
+          else c.multiplyScalar(0.84);
+          cols.push(c.r, c.g, c.b);
+        }
+      }
+      for (var rr = 0; rr < rows - 1; rr++) {
+        for (var cc = 0; cc < across - 1; cc++) {
+          var q = base + rr * across + cc;
+          var d = q + across;
+          indices.push(q, q + 1, d, q + 1, d + 1, d);
+        }
+      }
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  function buildRockGeometry() {
+    var g = new THREE.DodecahedronGeometry(0.62, 0);
+    var pos = g.getAttribute("position");
+    for (var i = 0; i < pos.count; i++) {
+      var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      var j = 1 + 0.13 * Math.sin(x * 5.1 + z * 3.7) + 0.09 * Math.sin(y * 6.3 + x * 2.1);
+      pos.setXYZ(i, x * j, y * j * 0.68 + 0.2, z * j);
+    }
+    paintGeometry(g, function (x, y, z, c) {
+      var m = clamp((y - 0.18) / 0.5, 0, 1);
+      var rock = clamp((y + 0.25) / 0.8, 0, 1);
+      c.copy(ROCK_DARK).lerp(ROCK_LIGHT, rock);
+      c.lerp(MOSS_TOP, m * m * 0.85);
+    });
+    g.computeVertexNormals();
+    return g;
+  }
+
   // ---------- Build shared geometries once ----------
   var fanAData = buildFanGeometry(7, 4.4, 1.35, EARTH_OLIVE, 0.0);
   var fanBData = buildFanGeometry(5, 3.4, 1.9, EARTH_MAUVE, 2.7);
@@ -688,6 +917,9 @@ export function createEcosystem(THREE, config) {
   var vineData = buildVineGeometry();
   var bellGeo = buildJellyBell();
   var jellyTendrilData = buildJellyTendrils();
+  var tuftGeo = buildTuftGeometry();
+  var fernGeo = buildFernGeometry();
+  var rockGeo = buildRockGeometry();
 
   // ---------- Prop counts (60 recycled set-dressing props total) ----------
   var FAN_A_COUNT = 12;
@@ -695,6 +927,9 @@ export function createEcosystem(THREE, config) {
   var MUSHROOM_COUNT = 22;
   var ROOT_COUNT = 6;
   var VINE_COUNT = 18;
+  var TUFT_COUNT = 90;
+  var FERN_COUNT = 20;
+  var ROCK_COUNT = 26;
   var JELLY_COUNT = 6;
   var FREE_GLOW_COUNT = 12;
   var SPORE_COUNT = 220;
@@ -717,7 +952,7 @@ export function createEcosystem(THREE, config) {
       var home = {
         localZ: rand(-6, -155),
         side: rand(0, 1) < 0.5 ? -1 : 1,
-        dx: rand(7.8, 13.5),
+        edge: rand(0.5, 5.8),
         scale: rand(1.05, 2.8) * scaleMul,
         rotY: 0,
         rotZ: rand(-0.1, 0.1),
@@ -729,7 +964,7 @@ export function createEcosystem(THREE, config) {
         home: home,
         wz: home.localZ,
         side: home.side,
-        dx: home.dx,
+        edge: home.edge,
         scale: home.scale,
         scaleMul: scaleMul,
         rotY: home.rotY,
@@ -739,6 +974,7 @@ export function createEcosystem(THREE, config) {
         glowStart: glowRoleData.length,
         glowCount: fanGeoData.anchors.length,
       };
+      p.dx = corridorHalf(p.wz) + p.edge;
       p.x = canyonCenter(p.wz) + p.side * p.dx;
       p.y = terrainHeight(p.x, p.wz) - 0.3;
       for (var k = 0; k < p.glowCount; k++) {
@@ -755,7 +991,7 @@ export function createEcosystem(THREE, config) {
       var home = {
         localZ: rand(-5, -150),
         side: rand(0, 1) < 0.5 ? -1 : 1,
-        dx: rand(7.8, 12.8),
+        edge: rand(0.5, 6.2),
         scale: rand(0.85, 1.95),
         rotY: rand(0, Math.PI * 2),
         phase: rand(0, Math.PI * 2),
@@ -765,7 +1001,7 @@ export function createEcosystem(THREE, config) {
         home: home,
         wz: home.localZ,
         side: home.side,
-        dx: home.dx,
+        edge: home.edge,
         scale: home.scale,
         rotY: home.rotY,
         phase: home.phase,
@@ -774,6 +1010,7 @@ export function createEcosystem(THREE, config) {
         glowStart: glowRoleData.length,
         glowCount: anchors.length,
       };
+      p.dx = corridorHalf(p.wz) + p.edge;
       p.x = canyonCenter(p.wz) + p.side * p.dx;
       p.y = terrainHeight(p.x, p.wz) - 0.25;
       for (var k = 0; k < p.glowCount; k++) {
@@ -820,8 +1057,8 @@ export function createEcosystem(THREE, config) {
       var home = {
         localZ: rand(-5, -150),
         side: rand(0, 1) < 0.5 ? -1 : 1,
-        dx: rand(7.4, 11.5),
-        topY: rand(13.5, 19.0),
+        edge: rand(0.4, 5.2),
+        topY: rand(14.0, 20.0),
         scale: rand(0.8, 1.6),
         rotY: rand(0, Math.PI * 2),
         rotZ: rand(-0.08, 0.08),
@@ -832,7 +1069,7 @@ export function createEcosystem(THREE, config) {
         home: home,
         wz: home.localZ,
         side: home.side,
-        dx: home.dx,
+        edge: home.edge,
         topY: home.topY,
         scale: home.scale,
         rotY: home.rotY,
@@ -842,6 +1079,7 @@ export function createEcosystem(THREE, config) {
         glowStart: glowRoleData.length,
         glowCount: anchors.length,
       };
+      p.dx = corridorHalf(p.wz) + p.edge;
       p.x = canyonCenter(p.wz) + p.side * p.dx;
       p.y = p.topY;
       for (var k = 0; k < p.glowCount; k++) {
@@ -858,8 +1096,8 @@ export function createEcosystem(THREE, config) {
       var home = {
         localZ: rand(-8, -135),
         side: rand(0, 1) < 0.5 ? -1 : 1,
-        dx: rand(5.6, 7.2),
-        baseY: rand(3.5, 10.5),
+        edge: rand(0.9, 2.4),
+        baseY: rand(3.5, 13.6),
         scale: rand(0.8, 1.4),
         phase: rand(0, Math.PI * 2),
       };
@@ -868,7 +1106,7 @@ export function createEcosystem(THREE, config) {
         home: home,
         wz: home.localZ,
         side: home.side,
-        dx: home.dx,
+        edge: home.edge,
         baseY: home.baseY,
         scale: home.scale,
         phase: home.phase,
@@ -877,6 +1115,7 @@ export function createEcosystem(THREE, config) {
         glowStart: glowRoleData.length,
         glowCount: 3,
       };
+      p.dx = corridorHalf(p.wz) - p.edge;
       p.x = canyonCenter(p.wz) + p.side * p.dx;
       p.y = p.baseY;
       addGlow(2, 3.4);
@@ -892,8 +1131,8 @@ export function createEcosystem(THREE, config) {
     for (var i = 0; i < count; i++) {
       var home = {
         localZ: rand(-10, -170),
-        dx: rand(-8, 8),
-        y: rand(12.5, 19.0),
+        dx: rand(-1, 1),
+        y: rand(14.0, 20.0),
         amp: rand(0.4, 1.2),
         phase: rand(0, Math.PI * 2),
       };
@@ -913,6 +1152,46 @@ export function createEcosystem(THREE, config) {
     }
     return arr;
   }
+
+  function placeGround(p) {
+    var hw = corridorHalf(p.wz);
+    var inner = p.kind === 2 ? 3.0 : 2.6;
+    p.dx = inner + p.edge * Math.max(0.6, hw + 1.1 - inner);
+    p.x = canyonCenter(p.wz) + p.side * p.dx;
+    p.y = terrainHeight(p.x, p.wz) - (p.kind === 2 ? 0.2 * p.scale : 0.02);
+  }
+
+  function makeGroundProps(count, kind) {
+    var arr = [];
+    for (var i = 0; i < count; i++) {
+      var home = {
+        localZ: rand(-4, -165),
+        side: rand(0, 1) < 0.5 ? -1 : 1,
+        edge: rand(0.02, 0.98),
+        scale: kind === 2 ? rand(0.45, 1.15) : (kind === 1 ? rand(0.7, 1.4) : rand(0.7, 1.45)),
+        rotY: rand(0, Math.PI * 2),
+        phase: rand(0, Math.PI * 2),
+      };
+      var p = {
+        kind: kind,
+        home: home,
+        wz: home.localZ,
+        side: home.side,
+        edge: home.edge,
+        scale: home.scale,
+        rotY: home.rotY,
+        phase: home.phase,
+      };
+      placeGround(p);
+      arr.push(p);
+    }
+    return arr;
+  }
+
+  var tuftProps = makeGroundProps(TUFT_COUNT, 0);
+  var fernProps = makeGroundProps(FERN_COUNT, 1);
+  var rockProps = makeGroundProps(ROCK_COUNT, 2);
+  var groundPropsAll = tuftProps.concat(fernProps, rockProps);
 
   var fanAProps = makeFanProps(FAN_A_COUNT, 0, fanAData);
   var fanBProps = makeFanProps(FAN_B_COUNT, 1, fanBData);
@@ -943,6 +1222,15 @@ export function createEcosystem(THREE, config) {
   var vineMesh = makeInstanced(vineData.geo, foliageMat, VINE_COUNT);
   var bellMesh = makeInstanced(bellGeo, jellyMat, JELLY_COUNT);
   var tendrilMesh = makeInstanced(jellyTendrilData.geo, tendrilMat, JELLY_COUNT);
+  var tuftMesh = makeInstanced(tuftGeo, foliageMat, TUFT_COUNT);
+  var fernMesh = makeInstanced(fernGeo, foliageMat, FERN_COUNT);
+  var rockMesh = makeInstanced(rockGeo, foliageMat, ROCK_COUNT);
+
+  // Ink hull companions (same matrices, written in the update loops).
+  var stemInk = makeInstanced(stemGeo, inkThinMat, MUSHROOM_COUNT);
+  var capInk = makeInstanced(capGeo, inkThinMat, MUSHROOM_COUNT);
+  var rootInk = makeInstanced(archData.geo, inkRootMat, ROOT_COUNT);
+  var rockInk = makeInstanced(rockGeo, inkRockMat, ROCK_COUNT);
 
   function initShades(mesh, count) {
     for (var i = 0; i < count; i++) {
@@ -966,6 +1254,9 @@ export function createEcosystem(THREE, config) {
   initShades(stemMesh, MUSHROOM_COUNT);
   initShades(rootMesh, ROOT_COUNT);
   initShades(vineMesh, VINE_COUNT);
+  initShades(tuftMesh, TUFT_COUNT);
+  initShades(fernMesh, FERN_COUNT);
+  initShades(rockMesh, ROCK_COUNT);
   initWhite(capMesh, MUSHROOM_COUNT);
   initWhite(bellMesh, JELLY_COUNT);
   initWhite(tendrilMesh, JELLY_COUNT);
@@ -997,8 +1288,8 @@ export function createEcosystem(THREE, config) {
   for (var si = 0; si < SPORE_COUNT; si++) {
     var shome = {
       localZ: rand(-4, -165),
-      dx: rand(-10, 10),
-      y: rand(0.4, 14.5),
+      dx: rand(-1, 1),
+      y: rand(0.4, 16.5),
       amp: rand(0.3, 1.1),
       phase: rand(0, Math.PI * 2),
     };
@@ -1050,7 +1341,8 @@ export function createEcosystem(THREE, config) {
       if (lz > 16) {
         p.wz -= rand(70, 150);
         p.side = rand(0, 1) < 0.5 ? -1 : 1;
-        p.dx = rand(7.8, 13.5);
+        p.edge = rand(0.5, 5.8);
+        p.dx = corridorHalf(p.wz) + p.edge;
         p.scale = rand(1.05, 2.8) * p.scaleMul;
         p.rotY = (p.side > 0 ? -Math.PI / 2 : Math.PI / 2) + rand(-0.24, 0.24);
         p.rotZ = rand(-0.1, 0.1);
@@ -1073,14 +1365,15 @@ export function createEcosystem(THREE, config) {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
-  function updateMushrooms(stem, cap, props, time, scroll) {
+  function updateMushrooms(stem, cap, stemInkM, capInkM, props, time, scroll) {
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
       var lz = p.wz + scroll;
       if (lz > 16) {
         p.wz -= rand(60, 130);
         p.side = rand(0, 1) < 0.5 ? -1 : 1;
-        p.dx = rand(7.8, 12.8);
+        p.edge = rand(0.5, 6.2);
+        p.dx = corridorHalf(p.wz) + p.edge;
         p.scale = rand(0.85, 1.95);
         p.rotY = rand(0, Math.PI * 2);
         p.phase = rand(0, Math.PI * 2);
@@ -1099,13 +1392,17 @@ export function createEcosystem(THREE, config) {
       dummy.updateMatrix();
       stem.setMatrixAt(i, dummy.matrix);
       cap.setMatrixAt(i, dummy.matrix);
+      stemInkM.setMatrixAt(i, dummy.matrix);
+      capInkM.setMatrixAt(i, dummy.matrix);
       writeGlow(p, dummy.matrix);
     }
     stem.instanceMatrix.needsUpdate = true;
     cap.instanceMatrix.needsUpdate = true;
+    stemInkM.instanceMatrix.needsUpdate = true;
+    capInkM.instanceMatrix.needsUpdate = true;
   }
 
-  function updateRoots(mesh, props, time, scroll) {
+  function updateRoots(mesh, inkMesh, props, time, scroll) {
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
       var lz = p.wz + scroll;
@@ -1123,9 +1420,11 @@ export function createEcosystem(THREE, config) {
       dummy.scale.set(p.scale, p.scale, p.scale);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
+      inkMesh.setMatrixAt(i, dummy.matrix);
       writeGlow(p, dummy.matrix);
     }
     mesh.instanceMatrix.needsUpdate = true;
+    inkMesh.instanceMatrix.needsUpdate = true;
   }
 
   function updateVines(mesh, props, time, scroll) {
@@ -1135,8 +1434,9 @@ export function createEcosystem(THREE, config) {
       if (lz > 16) {
         p.wz -= rand(60, 130);
         p.side = rand(0, 1) < 0.5 ? -1 : 1;
-        p.dx = rand(7.4, 11.5);
-        p.topY = rand(13.5, 19.0);
+        p.edge = rand(0.4, 5.2);
+        p.dx = corridorHalf(p.wz) + p.edge;
+        p.topY = rand(14.0, 20.0);
         p.scale = rand(0.8, 1.6);
         p.rotY = rand(0, Math.PI * 2);
         p.rotZ = rand(-0.08, 0.08);
@@ -1166,8 +1466,9 @@ export function createEcosystem(THREE, config) {
       if (lz > 16) {
         p.wz -= rand(50, 110);
         p.side = rand(0, 1) < 0.5 ? -1 : 1;
-        p.dx = rand(5.6, 7.2);
-        p.baseY = rand(3.5, 10.5);
+        p.edge = rand(0.9, 2.4);
+        p.dx = corridorHalf(p.wz) - p.edge;
+        p.baseY = rand(3.5, 13.6);
         p.scale = rand(0.8, 1.4);
         p.phase = rand(0, Math.PI * 2);
         p.x = canyonCenter(p.wz) + p.side * p.dx;
@@ -1205,6 +1506,34 @@ export function createEcosystem(THREE, config) {
     tendril.instanceMatrix.needsUpdate = true;
   }
 
+  function updateGround(mesh, inkMesh, props, time, scroll) {
+    for (var i = 0; i < props.length; i++) {
+      var p = props[i];
+      var lz = p.wz + scroll;
+      if (lz > 16) {
+        p.wz -= rand(35, 115);
+        p.side = rand(0, 1) < 0.5 ? -1 : 1;
+        p.edge = rand(0.02, 0.98);
+        p.scale = p.kind === 2 ? rand(0.45, 1.15) : (p.kind === 1 ? rand(0.7, 1.4) : rand(0.7, 1.45));
+        p.rotY = rand(0, Math.PI * 2);
+        p.phase = rand(0, Math.PI * 2);
+        placeGround(p);
+        lz = p.wz + scroll;
+      }
+      var s = p.scale;
+      var sway = p.kind === 2 ? 0 : Math.sin(time * 0.8 + p.phase) * 0.045;
+      dummy.position.set(p.x, p.y, lz);
+      dummy.rotation.set(sway * 0.6, p.rotY + Math.sin(time * 0.3 + p.phase) * 0.035, sway);
+      if (p.kind === 2) dummy.scale.set(s, s * (0.82 + 0.12 * Math.sin(p.phase * 3.0)), s);
+      else dummy.scale.set(s, s * (0.9 + 0.12 * Math.sin(p.phase * 2.0)), s);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      if (inkMesh) inkMesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (inkMesh) inkMesh.instanceMatrix.needsUpdate = true;
+  }
+
   function updateGlowColors(mesh, props, time) {
     if (!mesh.instanceColor) return;
     var arr = mesh.instanceColor.array;
@@ -1225,7 +1554,8 @@ export function createEcosystem(THREE, config) {
       p = fanAProps[i];
       p.wz = p.home.localZ - scroll;
       p.side = p.home.side;
-      p.dx = p.home.dx;
+      p.edge = p.home.edge;
+      p.dx = corridorHalf(p.wz) + p.edge;
       p.scale = p.home.scale;
       p.rotY = p.home.rotY;
       p.rotZ = p.home.rotZ;
@@ -1237,7 +1567,8 @@ export function createEcosystem(THREE, config) {
       p = fanBProps[i];
       p.wz = p.home.localZ - scroll;
       p.side = p.home.side;
-      p.dx = p.home.dx;
+      p.edge = p.home.edge;
+      p.dx = corridorHalf(p.wz) + p.edge;
       p.scale = p.home.scale;
       p.rotY = p.home.rotY;
       p.rotZ = p.home.rotZ;
@@ -1249,7 +1580,8 @@ export function createEcosystem(THREE, config) {
       p = mushroomProps[i];
       p.wz = p.home.localZ - scroll;
       p.side = p.home.side;
-      p.dx = p.home.dx;
+      p.edge = p.home.edge;
+      p.dx = corridorHalf(p.wz) + p.edge;
       p.scale = p.home.scale;
       p.rotY = p.home.rotY;
       p.phase = p.home.phase;
@@ -1269,7 +1601,8 @@ export function createEcosystem(THREE, config) {
       p = vineProps[i];
       p.wz = p.home.localZ - scroll;
       p.side = p.home.side;
-      p.dx = p.home.dx;
+      p.edge = p.home.edge;
+      p.dx = corridorHalf(p.wz) + p.edge;
       p.topY = p.home.topY;
       p.scale = p.home.scale;
       p.rotY = p.home.rotY;
@@ -1282,12 +1615,23 @@ export function createEcosystem(THREE, config) {
       p = jellyProps[i];
       p.wz = p.home.localZ - scroll;
       p.side = p.home.side;
-      p.dx = p.home.dx;
+      p.edge = p.home.edge;
+      p.dx = corridorHalf(p.wz) - p.edge;
       p.baseY = p.home.baseY;
       p.scale = p.home.scale;
       p.phase = p.home.phase;
       p.x = canyonCenter(p.wz) + p.side * p.dx;
       p.y = p.baseY;
+    }
+    for (i = 0; i < groundPropsAll.length; i++) {
+      p = groundPropsAll[i];
+      p.wz = p.home.localZ - scroll;
+      p.side = p.home.side;
+      p.edge = p.home.edge;
+      p.scale = p.home.scale;
+      p.rotY = p.home.rotY;
+      p.phase = p.home.phase;
+      placeGround(p);
     }
     for (i = 0; i < freeGlows.length; i++) {
       p = freeGlows[i];
@@ -1327,7 +1671,7 @@ export function createEcosystem(THREE, config) {
     fogColor.value = colors.horizon;
 
     _c.setRGB(1, 1, 1).lerp(colors.accent, 0.045).lerp(colors.secondary, 0.025);
-    foliageMat.color.copy(_c);
+    foliageMat.uniforms.uTint.value.copy(_c);
 
     glowMat.uniforms.uOpacity.value = 0.82 + activity * 0.16;
     glowMat.uniforms.uSizeScale.value = 0.92 + activity * 0.12;
@@ -1336,10 +1680,13 @@ export function createEcosystem(THREE, config) {
 
     updateFanGroup(fanAMesh, fanAProps, time, scroll);
     updateFanGroup(fanBMesh, fanBProps, time, scroll);
-    updateMushrooms(stemMesh, capMesh, mushroomProps, time, scroll);
-    updateRoots(rootMesh, rootProps, time, scroll);
+    updateMushrooms(stemMesh, capMesh, stemInk, capInk, mushroomProps, time, scroll);
+    updateRoots(rootMesh, rootInk, rootProps, time, scroll);
     updateVines(vineMesh, vineProps, time, scroll);
     updateJellies(bellMesh, tendrilMesh, jellyProps, time, scroll, shipX, shipY, started, flow);
+    updateGround(tuftMesh, null, tuftProps, time, scroll);
+    updateGround(fernMesh, null, fernProps, time, scroll);
+    updateGround(rockMesh, rockInk, rockProps, time, scroll);
 
     // Overhead drifting spore blooms (free halo points).
     for (var i = 0; i < freeGlows.length; i++) {
@@ -1347,12 +1694,13 @@ export function createEcosystem(THREE, config) {
       var flz = f.wz + scroll;
       if (flz > 16) {
         f.wz -= rand(70, 150);
-        f.dx = rand(-8, 8);
-        f.y = rand(12.5, 19.0);
+        f.dx = rand(-1, 1);
+        f.y = rand(14.0, 20.0);
         f.amp = rand(0.4, 1.2);
         f.phase = rand(0, Math.PI * 2);
       }
-      var fx = canyonCenter(f.wz) + f.dx + Math.sin(time * 0.25 + f.phase) * f.amp;
+      var fspan = corridorHalf(f.wz) + 2.0;
+      var fx = canyonCenter(f.wz) + f.dx * fspan + Math.sin(time * 0.25 + f.phase) * f.amp;
       var fy = f.y + Math.sin(time * 0.5 + f.phase * 1.3) * f.amp * 0.6;
       var fo = f.glowIndex * 3;
       glowPositions[fo] = fx;
@@ -1366,12 +1714,13 @@ export function createEcosystem(THREE, config) {
       var slz = sp.wz + scroll;
       if (slz > 18) {
         sp.wz -= rand(60, 130);
-        sp.dx = rand(-10, 10);
-        sp.y = rand(0.4, 14.5);
+        sp.dx = rand(-1, 1);
+        sp.y = rand(0.4, 16.5);
         sp.amp = rand(0.3, 1.1);
         sp.phase = rand(0, Math.PI * 2);
       }
-      var sx = canyonCenter(sp.wz) + sp.dx + Math.sin(time * 0.35 + sp.phase) * sp.amp;
+      var sspan = corridorHalf(sp.wz) + 3.0;
+      var sx = canyonCenter(sp.wz) + sp.dx * sspan + Math.sin(time * 0.35 + sp.phase) * sp.amp;
       var sy = sp.y + Math.sin(time * 0.5 + sp.phase * 1.7) * sp.amp * 0.6;
       sporePositions[s * 3] = sx;
       sporePositions[s * 3 + 1] = sy;
