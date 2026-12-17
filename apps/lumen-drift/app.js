@@ -318,7 +318,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
       uniforms: terrainUniforms,
       vertexShader: terrainVert,
       fragmentShader: terrainFrag,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     })
   );
   terrain.frustumCulled = false;
@@ -441,7 +441,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float dist = max(1.0, -mv.z);
         gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.28) * (150.0 / dist);
-        gl_PointSize = min(gl_PointSize, 96.0 * uPixelRatio);
+        gl_PointSize = min(gl_PointSize, 72.0 * uPixelRatio);
         vFade = 1.0 - smoothstep(215.0, 335.0, dist);
         gl_Position = projectionMatrix * mv;
       }
@@ -527,7 +527,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float dist = max(1.0, -mv.z);
         gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.35) * (150.0 / dist);
-        gl_PointSize = min(gl_PointSize, 48.0 * uPixelRatio);
+        gl_PointSize = min(gl_PointSize, 40.0 * uPixelRatio);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -759,7 +759,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
       v.glowMat.color.copy(col);
 
       if (v.localZ > -170) {
-        v.trailAccum += dt * (v.headOn ? 26 : 36);
+        v.trailAccum += dt * (v.headOn ? 26 : 36) * effectScale();
         while (v.trailAccum >= 1) {
           v.trailAccum -= 1;
           emitParticle(
@@ -812,7 +812,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   }
 
   // ---------- Particles (trail + collect bursts) ----------
-  const MAX_PARTICLES = 700;
+  const MAX_PARTICLES = 420;
   const particles = new Array(MAX_PARTICLES);
   for (let i = 0; i < MAX_PARTICLES; i++) {
     particles[i] = {
@@ -857,8 +857,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
         vLife = aLife;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float dist = max(1.0, -mv.z);
-        gl_PointSize = aSize * uPixelRatio * (260.0 / dist) * (0.45 + 0.55 * aLife);
-        gl_PointSize = min(gl_PointSize, 96.0 * uPixelRatio);
+        gl_PointSize = aSize * uPixelRatio * (230.0 / dist) * (0.45 + 0.55 * aLife);
+        gl_PointSize = min(gl_PointSize, 56.0 * uPixelRatio);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -1204,7 +1204,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   }
 
   function spawnBurst(x, y, z) {
-    for (let i = 0; i < 28; i++) {
+    const count = Math.max(10, Math.round(28 * effectScale()));
+    for (let i = 0; i < count; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       const sp = rand(2.0, 7.0);
@@ -1300,17 +1301,27 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     pLifeAttr.needsUpdate = true;
   }
 
-  // ---------- Sizing & loop ----------
+  // ---------- Sizing, adaptive quality & loop ----------
+  // Cap rendered pixels (not just DPR) so large desktop monitors don't drown
+  // the GPU, and let the adaptive scaler drop below 1.0 on any device.
+  const PIXEL_BUDGET = 2100000;
+  const MIN_QUALITY = 0.45;
   let qualityScale = 1;
-  let frameAccum = 0;
-  let frameCount = 0;
-  const clock = new THREE.Clock();
+
+  function effectScale() {
+    return 0.5 + 0.5 * qualityScale;
+  }
+
+  function basePixelRatio(w, h) {
+    const dprCap = Math.min(window.devicePixelRatio || 1, 1.75);
+    const budgetRatio = Math.sqrt(PIXEL_BUDGET / (w * h));
+    return Math.min(dprCap, Math.max(0.55, budgetRatio));
+  }
 
   function applySize() {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    const base = Math.min(window.devicePixelRatio || 1, 1.75);
-    pixelRatio = Math.max(1, base * qualityScale);
+    pixelRatio = Math.max(0.35, basePixelRatio(w, h) * qualityScale);
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(w, h, false);
     uPixelRatio.value = pixelRatio;
@@ -1371,23 +1382,52 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     tipTimer = setTimeout(() => tip.classList.add("is-hidden"), 7000);
   }
 
-  function animate() {
+  let perfLast = 0;
+  let perfHaveLast = false;
+  let perfWindowStart = 0;
+  let perfFrames = 0;
+  let perfStableWindows = 0;
+
+  function animate(now) {
     requestAnimationFrame(animate);
-    const rawDt = clock.getDelta();
+    const ts = typeof now === "number" ? now : performance.now();
+    const rawDt = perfHaveLast ? Math.max(0, (ts - perfLast) / 1000) : 0;
+    perfLast = ts;
+    perfHaveLast = true;
     const dt = Math.min(rawDt, 0.05);
-    if (rawDt > 0 && rawDt < 0.25) {
-      frameAccum += rawDt;
-      frameCount += 1;
-      if (frameCount >= 120) {
-        const avg = frameAccum / frameCount;
-        if (avg > 0.032 && qualityScale > 0.58) {
-          qualityScale = Math.max(0.55, qualityScale - 0.22);
+
+    // Adaptive resolution: sample ~0.8s windows of real wall-clock time.
+    if (rawDt >= 0.5) {
+      // Tab was hidden or the machine hitched hard — restart the sample.
+      perfWindowStart = ts;
+      perfFrames = 0;
+    } else if (rawDt > 0) {
+      if (perfFrames === 0) perfWindowStart = ts - rawDt * 1000;
+      perfFrames += 1;
+      const elapsed = ts - perfWindowStart;
+      if (elapsed >= 800) {
+        const avgMs = elapsed / perfFrames;
+        if (avgMs > 20 && qualityScale > MIN_QUALITY) {
+          // Scale resolution roughly to the square root of the overshoot.
+          const factor = clamp(Math.sqrt(16.5 / avgMs), 0.62, 0.9);
+          qualityScale = Math.max(MIN_QUALITY, qualityScale * factor);
           applySize();
+          perfStableWindows = 0;
+        } else if (avgMs < 17.2 && qualityScale < 1) {
+          perfStableWindows += 1;
+          if (perfStableWindows >= 6) {
+            qualityScale = Math.min(1, qualityScale + 0.05);
+            applySize();
+            perfStableWindows = 0;
+          }
+        } else {
+          perfStableWindows = 0;
         }
-        frameAccum = 0;
-        frameCount = 0;
+        perfWindowStart = ts;
+        perfFrames = 0;
       }
     }
+
     time += dt;
 
     if (started) {
@@ -1491,7 +1531,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     camera.rotateZ(-ix * 0.035 + Math.sin(time * 0.35) * 0.006);
     sky.position.copy(camera.position);
 
-    trailAccum += dt * (started ? 75 : 38);
+    trailAccum += dt * (started ? 75 : 38) * effectScale();
     while (trailAccum >= 1) {
       trailAccum -= 1;
       emitTrail();
