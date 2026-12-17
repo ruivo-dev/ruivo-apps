@@ -416,6 +416,7 @@ export function createGameplay(THREE, deps = {}) {
   let hintTimer = 0;
   let hintText = "";
   let lastDeliveryAt = -1e9;
+  let pendingShrine = null; // pinged empty-handed: deliver once lights are aboard
 
   // ---------- Bloom-run state (LD-031) ----------
   const chapterAwarded = new Set(); // chapters paid out this session
@@ -637,6 +638,7 @@ export function createGameplay(THREE, deps = {}) {
     carried = 0;
     combo = 0;
     comboTimer = 0;
+    pendingShrine = null;
     delivered += gained;
     seasonProgress += gained;
     lastDeliveryAt = nowMs();
@@ -695,9 +697,16 @@ export function createGameplay(THREE, deps = {}) {
   function onShrinePing(p) {
     if (!p || p.type !== "beacon") return;
     if (carried > 0) {
+      pendingShrine = null;
       deliverShrine(p);
-    } else if (nowMs() - lastDeliveryAt > 4000) {
-      showToast(p.name || "Beacon Shrine", "bring lights here");
+    } else {
+      // Arrived empty-handed: remember the shrine and deliver as soon as the
+      // player gathers lights nearby (LD-034), instead of waiting for the
+      // ping to re-arm after leaving the whole streaming radius.
+      pendingShrine = p;
+      if (nowMs() - lastDeliveryAt > 4000) {
+        showToast(p.name || "Beacon Shrine", "bring lights here");
+      }
     }
   }
 
@@ -1004,6 +1013,20 @@ export function createGameplay(THREE, deps = {}) {
       }
     }
 
+    // A shrine pinged empty-handed (LD-034): once lights are aboard again and
+    // the ship is still close, deliver without leaving the streaming radius.
+    if (pendingShrine) {
+      const pdx = pendingShrine.x - sx;
+      const pdz = pendingShrine.z - sz;
+      const pd2 = pdx * pdx + pdz * pdz;
+      if (carried > 0 && pd2 <= (SHELTER_RADIUS + 10) * (SHELTER_RADIUS + 10)) {
+        const shrine = pendingShrine;
+        deliverShrine(shrine);
+      } else if (pd2 > 90 * 90) {
+        pendingShrine = null;
+      }
+    }
+
     // LD-031 storm cycle: a gust scatters half the carry unless sheltered,
     // and the quest HUD refreshes on a slow tick (not every frame).
     if (started) {
@@ -1077,6 +1100,7 @@ export function createGameplay(THREE, deps = {}) {
     hintText = "";
     hintTimer = 0;
     lastDeliveryAt = -1e9;
+    pendingShrine = null;
     stormClock = 0;
     lastGustCycle = -1;
     lastStormPhase = "calm";
