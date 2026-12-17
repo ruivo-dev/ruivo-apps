@@ -39,15 +39,18 @@
  * local z passes +16 (behind the camera) by moving its world z forward by 60-170
  * units, so the world continues forever.
  *
- * Set pieces (60 recycled props + 12 overhead spore blooms + 220 pollen motes)
+ * Set pieces (hero props + overhead spore blooms + pollen motes)
  * ---------------------------------------------------------------------------
- *   1. Giant ribbed fan / coral-frond plants  — 2 InstancedMesh groups (16)
- *   2. Bioluminescent mushroom clusters       — stems + additive caps (14 clusters)
- *   3. Giant ribbed root arches               — merged tubes, high overhead (6)
- *   4. Hanging vines / tendrils with glowing tips — tube strands (18)
- *   5. Floating jellyfish-like creatures      — pulsing bells + trailing tendrils (6)
+ *   1. Giant ribbed fan / coral-frond plants  — 2 InstancedMesh groups (≤34 + ≤28)
+ *   2. Bioluminescent mushroom clusters       — stems + additive caps (≤96 clusters)
+ *   3. Giant ribbed root arches               — merged tubes, high overhead (≤16)
+ *   4. Hanging vines / tendrils with glowing tips — tube strands (≤32)
+ *   5. Floating jellyfish-like creatures      — pulsing bells + trailing tendrils (≤20)
  *   6. Spore blooms + drifting pollen         — one additive Points cloud of halo
- *                                               points plus one pollen Points cloud
+ *                                               points (≤460) plus one pollen cloud (≤140)
+ *
+ * LD-019 trimmed every cap so the hero plants carry the silhouette: ambient
+ * halo points and pollen are fewer, dimmer and fade out sooner with distance.
  *
  * Everything is procedural: geometries are built in-module, textures are only the
  * supplied glowTexture (with a small CanvasTexture fallback). No external assets.
@@ -187,8 +190,9 @@ export function createEcosystem(THREE, config) {
   var _regionTint = [1, 1, 1];
 
   // ---------- Shared distance fog (injected into MeshBasicMaterial) ----------
-  var fogNear = { value: 42 };
-  var fogFar = { value: 195 };
+  // LD-019: ambient props fade earlier so near and far don't merge into mud.
+  var fogNear = { value: 30 };
+  var fogFar = { value: 104 };
   var fogColor = { value: colors.horizon.clone() };
 
   function applyFog(material, mode) {
@@ -406,8 +410,8 @@ export function createEcosystem(THREE, config) {
     "  vec4 mv = modelViewMatrix * vec4(position, 1.0);",
     "  float dist = max(1.0, -mv.z);",
     "  gl_PointSize = aSize * pulse * uSizeScale * uPixelRatio * (240.0 / dist);",
-    "  gl_PointSize = min(gl_PointSize, 86.0 * uPixelRatio);",
-    "  vFade = 1.0 - smoothstep(50.0, 190.0, dist);",
+    "  gl_PointSize = min(gl_PointSize, 64.0 * uPixelRatio);",
+    "  vFade = 1.0 - smoothstep(30.0, 96.0, dist);",
     "  gl_Position = projectionMatrix * mv;",
     "}",
   ].join("\n");
@@ -977,17 +981,19 @@ export function createEcosystem(THREE, config) {
   // Every 32x32 world cell owns its contents from a seeded hash. Cells are
   // loaded around the ship and evicted when far away; returning to a place
   // recreates the same grove, and reset() restores the opening layout.
-  var FAN_A_CAP = 48;
-  var FAN_B_CAP = 40;
-  var MUSHROOM_CAP = 128;
+  // LD-019 density budget: fewer simultaneous instances, hero props carry the
+  // silhouette and small ground cover is thinned out.
+  var FAN_A_CAP = 34;
+  var FAN_B_CAP = 28;
+  var MUSHROOM_CAP = 96;
   var ROOT_CAP = 16;
-  var VINE_CAP = 40;
-  var TUFT_CAP = 260;
-  var FERN_CAP = 96;
-  var ROCK_CAP = 128;
-  var JELLY_CAP = 32;
-  var GLOW_CAP = 840;
-  var SPORE_CAP = 480;
+  var VINE_CAP = 32;
+  var TUFT_CAP = 150;
+  var FERN_CAP = 64;
+  var ROCK_CAP = 96;
+  var JELLY_CAP = 20;
+  var GLOW_CAP = 460;
+  var SPORE_CAP = 140;
 
   var cells = new Map();
   var activeCells = [];
@@ -1035,7 +1041,7 @@ export function createEcosystem(THREE, config) {
       x: pos.x,
       y: terrainHeight(pos.x, pos.z) - 0.3,
       wz: pos.z,
-      scale: (1.05 + rng() * 1.75) * scaleMul,
+      scale: (1.35 + rng() * 2.05) * scaleMul,
       rotY: rng() * TAU,
       rotZ: (rng() - 0.5) * 0.2,
       phase: rng() * TAU,
@@ -1050,17 +1056,17 @@ export function createEcosystem(THREE, config) {
       x: pos.x,
       y: terrainHeight(pos.x, pos.z) - 0.25,
       wz: pos.z,
-      scale: 0.85 + rng() * 1.1,
+      scale: 1.0 + rng() * 1.35,
       rotY: rng() * TAU,
       phase: rng() * TAU,
-      role: rng() < 0.45 ? 0 : (rng() < 0.5 ? 1 : 2),
+      role: rng() < 0.6 ? 0 : 1,
       biome: world.biomeAt(pos.x, pos.z),
       anchors: mushroomAnchors,
     };
   }
 
   function makeGroundDesc(pos, kind, rng) {
-    var scale = kind === 2 ? 0.45 + rng() * 0.7 : (kind === 1 ? 0.7 + rng() * 0.7 : 0.7 + rng() * 0.75);
+    var scale = kind === 2 ? 0.55 + rng() * 0.8 : (kind === 1 ? 0.62 + rng() * 0.6 : 0.58 + rng() * 0.6);
     return {
       kind: kind,
       x: pos.x,
@@ -1118,7 +1124,7 @@ export function createEcosystem(THREE, config) {
       rotZ: (rng() - 0.5) * 0.08,
       phase: rng() * TAU,
       biome: biome,
-      role: rng() < 0.55 ? 0 : (rng() < 0.5 ? 1 : 2),
+      role: rng() < 0.65 ? 0 : 1,
       glowRoles: sp.glow ? sp.glow.roles : null,
       glowSizes: sp.glow ? sp.glow.sizes : null,
       anchors: batch ? batch.anchors : [],
@@ -1192,22 +1198,23 @@ export function createEcosystem(THREE, config) {
     }
 
     // Giant fans: sheltered glade edges and ridge foots, off the flight lane.
+    // Fewer, bigger hero plants (LD-019).
     rng = world.rngFor(cx, cz, 101);
-    if (rng() < 0.85 * regionMul(midZ, REGION_W.fan)) {
-      var pos = tryPlace(rng, plantRule(2.2, 0.5, 11.0, 3.5), 1.8, 12);
+    if (rng() < 0.6 * regionMul(midZ, REGION_W.fan)) {
+      var pos = tryPlace(rng, plantRule(2.2, 0.5, 11.0, 3.5), 2.6, 10);
       if (pos) cell.fanA.push(makeFanDesc(pos, rng, 1.0, fanAData));
     }
     rng = world.rngFor(cx, cz, 102);
-    if (rng() < 0.65 * regionMul(midZ, REGION_W.fan)) {
-      pos = tryPlace(rng, plantRule(2.2, 0.5, 11.0, 3.5), 1.8, 12);
+    if (rng() < 0.45 * regionMul(midZ, REGION_W.fan)) {
+      pos = tryPlace(rng, plantRule(2.2, 0.5, 11.0, 3.5), 2.6, 10);
       if (pos) cell.fanB.push(makeFanDesc(pos, rng, 1.12, fanBData));
     }
 
     // Mushroom clusters grow in small glades near the river.
     rng = world.rngFor(cx, cz, 103);
     for (var mi = 0; mi < 2; mi++) {
-      if (rng() < 0.8 * regionMul(midZ, REGION_W.mushroom)) {
-        pos = tryPlace(rng, plantRule(1.8, 0.5, 8.5, 2.6), 1.2, 4);
+      if (rng() < 0.55 * regionMul(midZ, REGION_W.mushroom)) {
+        pos = tryPlace(rng, plantRule(1.8, 0.5, 8.5, 2.6), 1.6, 4);
         if (pos) cell.mushrooms.push(makeMushroomDesc(pos, rng));
       }
     }
@@ -1217,7 +1224,7 @@ export function createEcosystem(THREE, config) {
     rng = world.rngFor(cx, cz, 104);
     var centerAtMid = canyonCenter(midZ);
     var holdsCenter = centerAtMid >= cx * CELL_SIZE && centerAtMid < (cx + 1) * CELL_SIZE;
-    if (holdsCenter && rng() < 0.72) {
+    if (holdsCenter && rng() < 0.62) {
       var az = (cz + 0.15 + rng() * 0.7) * CELL_SIZE;
       var ax0 = canyonCenter(az) + (rng() - 0.5) * 1.6;
       if (clearOfSpawn(ax0, az) && Math.abs(az - SPAWN_Z) > 34 && !tooClose(ax0, az, 3.5)) {
@@ -1251,7 +1258,7 @@ export function createEcosystem(THREE, config) {
             rotY: arot + (rng() - 0.5) * 0.3,
             rotZ: (rng() - 0.5) * 0.16,
             phase: rng() * TAU,
-            role: rng() < 0.6 ? 2 : 0,
+            role: rng() < 0.6 ? 0 : 1,
             biome: world.biomeAt(ax0, az),
             anchors: vineData.anchors,
           });
@@ -1262,7 +1269,7 @@ export function createEcosystem(THREE, config) {
     // Floating sky jellies over the corridor.
     rng = world.rngFor(cx, cz, 105);
     for (var ji = 0; ji < 2; ji++) {
-      if (rng() < 0.32 * regionMul(midZ, REGION_W.jelly)) {
+      if (rng() < 0.18 * regionMul(midZ, REGION_W.jelly)) {
         var jp = sample(rng);
         var jdx = Math.abs(jp.x - canyonCenter(jp.z));
         if (jdx <= corridorHalf(jp.z) + 4 && clearOfSpawn(jp.x, jp.z)) {
@@ -1274,7 +1281,7 @@ export function createEcosystem(THREE, config) {
             y: jy,
             scale: 0.8 + rng() * 0.6,
             phase: rng() * TAU,
-            role: rng() < 0.55 ? 2 : 0,
+            role: rng() < 0.6 ? 0 : 1,
             biome: world.biomeAt(jp.x, jp.z),
             anchors: jellyAnchors,
           });
@@ -1284,8 +1291,8 @@ export function createEcosystem(THREE, config) {
 
     // Overhead drifting glow blooms.
     rng = world.rngFor(cx, cz, 106);
-    for (var gi = 0; gi < 3; gi++) {
-      if (rng() < 0.55 * regionMul(midZ, REGION_W.glow)) {
+    for (var gi = 0; gi < 2; gi++) {
+      if (rng() < 0.35 * regionMul(midZ, REGION_W.glow)) {
         var gp = sample(rng);
         var gdx = Math.abs(gp.x - canyonCenter(gp.z));
         if (gdx <= corridorHalf(gp.z) + 6 && clearOfSpawn(gp.x, gp.z)) {
@@ -1296,35 +1303,36 @@ export function createEcosystem(THREE, config) {
             y: gy,
             amp: 0.4 + rng() * 0.8,
             phase: rng() * TAU,
-            role: rng() < 0.6 ? 2 : 0,
+            role: rng() < 0.6 ? 0 : 1,
           });
         }
       }
     }
 
     // Ground cover: tufts, ferns and rocks, embedded into the actual terrain.
+    // Thinner and dimmer than the hero flora (LD-019 size hierarchy).
     rng = world.rngFor(cx, cz, 107);
-    for (var ti = 0; ti < 12; ti++) {
-      if (rng() < 0.85 * regionMul(midZ, REGION_W.tuft)) {
-        pos = tryPlace(rng, plantRule(0.6, 0.9, 14.0, 0), 0.4, 3);
+    for (var ti = 0; ti < 7; ti++) {
+      if (rng() < 0.7 * regionMul(midZ, REGION_W.tuft)) {
+        pos = tryPlace(rng, plantRule(0.6, 0.9, 14.0, 0), 0.55, 3);
         if (pos) cell.tufts.push(makeGroundDesc(pos, 0, rng));
       }
     }
     rng = world.rngFor(cx, cz, 108);
-    for (var fi = 0; fi < 4; fi++) {
-      if (rng() < 0.75 * regionMul(midZ, REGION_W.fern)) {
-        pos = tryPlace(rng, plantRule(1.3, 0.6, 10.0, 0), 0.7, 3);
+    for (var fi = 0; fi < 2; fi++) {
+      if (rng() < 0.6 * regionMul(midZ, REGION_W.fern)) {
+        pos = tryPlace(rng, plantRule(1.3, 0.6, 10.0, 0), 0.95, 3);
         if (pos) cell.ferns.push(makeGroundDesc(pos, 1, rng));
       }
     }
     rng = world.rngFor(cx, cz, 109);
-    for (var ri = 0; ri < 4; ri++) {
-      if (rng() < 0.65 * regionMul(midZ, REGION_W.rock)) {
+    for (var ri = 0; ri < 3; ri++) {
+      if (rng() < 0.55 * regionMul(midZ, REGION_W.rock)) {
         pos = tryPlace(rng, function (x, z) {
           if (exclude && exclude(x, z)) return false;
           if (!world.canPlaceGround(x, z, { riverMargin: 0.6, maxSlope: 1.3, maxHeight: 15.0 })) return false;
           return world.biomeAt(x, z) !== "peak";
-        }, 0.8, 3);
+        }, 1.0, 3);
         if (pos) cell.rocks.push(makeGroundDesc(pos, 2, rng));
       }
     }
@@ -1345,7 +1353,7 @@ export function createEcosystem(THREE, config) {
 
     // Pollen / spores drift everywhere around the valley.
     rng = world.rngFor(cx, cz, 110);
-    for (var spi = 0; spi < 3; spi++) {
+    for (var spi = 0; spi < 1; spi++) {
       var sp = sample(rng);
       cell.spores.push({
         x: sp.x,
@@ -1353,8 +1361,8 @@ export function createEcosystem(THREE, config) {
         y: terrainHeight(sp.x, sp.z) + 0.8 + rng() * 9.0,
         amp: 0.3 + rng() * 0.8,
         phase: rng() * TAU,
-        size: 0.28 + rng() * 0.47,
-        role: rng() < 0.75 ? 2 : 0,
+        size: 0.22 + rng() * 0.34,
+        role: rng() < 0.7 ? 0 : 1,
       });
     }
 
@@ -1499,7 +1507,7 @@ export function createEcosystem(THREE, config) {
   glowGeo.setAttribute("aRole", glowRoleAttr);
   glowGeo.setAttribute("aPhase", glowPhaseAttr);
 
-  var glowMat = makePointMaterial(0.9, 1.0);
+  var glowMat = makePointMaterial(0.6, 0.82);
   var glowPoints = new THREE.Points(glowGeo, glowMat);
   glowPoints.frustumCulled = false;
   glowPoints.renderOrder = 3;
@@ -1521,7 +1529,7 @@ export function createEcosystem(THREE, config) {
   sporeGeo.setAttribute("aRole", sporeRoleAttr);
   sporeGeo.setAttribute("aPhase", sporePhaseAttr);
 
-  var sporeMat = makePointMaterial(0.45, 0.75);
+  var sporeMat = makePointMaterial(0.28, 0.6);
   var sporePoints = new THREE.Points(sporeGeo, sporeMat);
   sporePoints.frustumCulled = false;
   sporePoints.renderOrder = 2;
@@ -1535,7 +1543,12 @@ export function createEcosystem(THREE, config) {
     p.glowStart = glowCursor;
     p.glowCount = 0;
     if (glowCursor >= GLOW_CAP) return;
-    for (var k = 0; k < n && glowCursor < GLOW_CAP; k++) {
+    // Only the anchors that have a role and a size get a halo point; this is
+    // how LD-019 keeps a plant's silhouette while trimming its sparkle.
+    var roleN = Array.isArray(roles) ? roles.length : n;
+    var sizeN = Array.isArray(sizes) ? sizes.length : n;
+    var limit = Math.min(n, roleN, sizeN);
+    for (var k = 0; k < limit && glowCursor < GLOW_CAP; k++) {
       var idx = glowCursor++;
       glowRoles[idx] = Array.isArray(roles) ? roles[k] : roles;
       glowSizes[idx] = Array.isArray(sizes) ? sizes[k] : sizes;
@@ -1570,37 +1583,37 @@ export function createEcosystem(THREE, config) {
       for (i = 0; i < cell.fanA.length; i++) {
         if (fanAProps.length >= FAN_A_CAP) break;
         p = cell.fanA[i];
-        allocGlowSlots(p, p.role, [1.3, 2.0, 2.7]);
+        allocGlowSlots(p, p.role, [0.9, 1.4, 1.9]);
         fanAProps.push(p);
       }
       for (i = 0; i < cell.fanB.length; i++) {
         if (fanBProps.length >= FAN_B_CAP) break;
         p = cell.fanB[i];
-        allocGlowSlots(p, p.role, [1.6, 2.3, 3.0]);
+        allocGlowSlots(p, p.role, [1.1, 1.6, 2.1]);
         fanBProps.push(p);
       }
       for (i = 0; i < cell.mushrooms.length; i++) {
         if (mushroomProps.length >= MUSHROOM_CAP) break;
         p = cell.mushrooms[i];
-        allocGlowSlots(p, p.role, [1.5, 1.72, 1.94, 2.16]);
+        allocGlowSlots(p, p.role, [1.0, 1.2, 1.4]);
         mushroomProps.push(p);
       }
       for (i = 0; i < cell.roots.length; i++) {
         if (rootProps.length >= ROOT_CAP) break;
         p = cell.roots[i];
-        allocGlowSlots(p, [p.role, 2, p.role, 2, p.role], [2.2, 2.45, 2.7, 2.95, 3.2]);
+        allocGlowSlots(p, [p.role, 1, p.role, 1], [1.6, 1.9, 2.2, 2.5]);
         rootProps.push(p);
       }
       for (i = 0; i < cell.vines.length; i++) {
         if (vineProps.length >= VINE_CAP) break;
         p = cell.vines[i];
-        allocGlowSlots(p, p.role, [1.8, 2.3]);
+        allocGlowSlots(p, p.role, [1.2, 1.6]);
         vineProps.push(p);
       }
       for (i = 0; i < cell.jellies.length; i++) {
         if (jellyProps.length >= JELLY_CAP) break;
         p = cell.jellies[i];
-        allocGlowSlots(p, [2, p.role, p.role], [3.4, 1.3, 1.3]);
+        allocGlowSlots(p, [1, p.role], [1.8, 0.9]);
         jellyProps.push(p);
       }
       }
@@ -1609,7 +1622,7 @@ export function createEcosystem(THREE, config) {
         if (glowCursor >= GLOW_CAP) break;
         p.glowIndex = glowCursor;
         glowRoles[glowCursor] = p.role;
-        glowSizes[glowCursor] = 4.5 + 1.3 * Math.sin(p.phase * 1.7);
+        glowSizes[glowCursor] = 2.6 + 0.8 * Math.sin(p.phase * 1.7);
         glowPhases[glowCursor] = p.phase;
         glowCursor++;
         freeGlows.push(p);
@@ -1992,10 +2005,10 @@ export function createEcosystem(THREE, config) {
     // Palette plumbing for the wind-sway clock as well.
     ecoTime.value = time;
 
-    glowMat.uniforms.uOpacity.value = 0.82 + activity * 0.16;
-    glowMat.uniforms.uSizeScale.value = 0.92 + activity * 0.12;
-    sporeMat.uniforms.uOpacity.value = 0.32 + activity * 0.22;
-    sporeMat.uniforms.uSizeScale.value = 0.8 + activity * 0.2;
+    glowMat.uniforms.uOpacity.value = 0.52 + activity * 0.1;
+    glowMat.uniforms.uSizeScale.value = 0.76 + activity * 0.08;
+    sporeMat.uniforms.uOpacity.value = 0.2 + activity * 0.12;
+    sporeMat.uniforms.uSizeScale.value = 0.6 + activity * 0.15;
 
     updateFanGroup(fanAMesh, fanAProps, time);
     updateFanGroup(fanBMesh, fanBProps, time);

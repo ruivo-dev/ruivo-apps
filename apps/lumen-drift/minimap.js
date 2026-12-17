@@ -40,6 +40,7 @@ const DRAW_INTERVAL_MS = 50;    // ~20 Hz redraw
 const TEXT_INTERVAL_MS = 250;   // ~4 Hz DOM distance text
 const LANDMARK_QUERY_RADIUS = 200;
 const HINT_DURATION_MS = 9000;  // "Follow the river" hint lifetime after start
+const GUIDE_DURATION_MS = 8000; // guide rows (lights / landmark) auto-hide after start
 const EMPTY = Object.freeze([]);
 const LANDMARK_NAMES = ["Spire", "Massif", "Mesa"];
 const COMPASS_POINTS = ["N", "E", "S", "W"];
@@ -222,6 +223,7 @@ export function createMinimap(options = {}) {
   const lmNameEl = document.getElementById("guide-landmark-name");
   const lmDistEl = document.getElementById("guide-landmark-dist");
   const hintEl = document.getElementById("minimap-hint");
+  const guideEl = document.querySelector(".minimap-guide");
 
   if (!mapBtn) {
     mapBtn = document.createElement("button");
@@ -360,6 +362,7 @@ export function createMinimap(options = {}) {
   let lastDrawMs = 0;
   let lastTextMs = 0;
   let hintHidden = false;
+  let guideHidden = false;
 
   // Guidance candidates for the current tick.
   let near1 = -1, near2 = -1, near1D2 = Infinity, near2D2 = Infinity;
@@ -961,6 +964,10 @@ export function createMinimap(options = {}) {
           hintHidden = false;
           if (hintEl) hintEl.classList.remove("is-hidden");
         }
+        if (guideHidden) {
+          guideHidden = false;
+          if (guideEl) guideEl.classList.remove("is-quiet");
+        }
         clearCanvases();
       }
       return;
@@ -970,7 +977,9 @@ export function createMinimap(options = {}) {
       prevStarted = true;
       startedAtMs = now;
       hintHidden = false;
+      guideHidden = false;
       if (hintEl) hintEl.classList.remove("is-hidden");
+      if (guideEl) guideEl.classList.remove("is-quiet");
       lastDrawMs = now - drawInterval;
       lastTextMs = now - TEXT_INTERVAL_MS;
     }
@@ -988,6 +997,12 @@ export function createMinimap(options = {}) {
     if (hintEl && !hintHidden && now - startedAtMs > HINT_DURATION_MS) {
       hintHidden = true;
       hintEl.classList.add("is-hidden");
+    }
+
+    // Keep the map itself; fade the text rows out once the player has the idea.
+    if (guideEl && !guideHidden && now - startedAtMs > GUIDE_DURATION_MS) {
+      guideHidden = true;
+      guideEl.classList.add("is-quiet");
     }
   }
 

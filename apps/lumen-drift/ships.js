@@ -48,9 +48,9 @@
  * Perf
  * ----
  *   Draw calls: 3 InstancedMesh (barge / skiff / racer, capacity 4 each) + 1
- *   additive Points cloud (64 slots: engines, beacons, 12-point trails).
+ *   additive Points cloud (48 slots: engines, beacons, 8-point trails).
  *   ~150 tris per ship, <= 4 ships, no per-frame allocations, no particles.
- *   Fog matches the terrain haze (42..132 depth, mix to mix(horizon, orb, .34)).
+ *   Fog matches the terrain haze (32..108 depth, mix to mix(horizon, orb, .34)).
  */
 import { createWorld } from "./world.js";
 
@@ -125,8 +125,8 @@ export function createShips(THREE, config) {
   var TAU = Math.PI * 2;
   var SECTOR_Z = 64;
   var MAX_SHIPS = 4;
-  var TRAIL_LEN = 12;
-  var STRIDE = 16; // 2 engines + 2 beacon/pod points + 12 trail points
+  var TRAIL_LEN = 8;
+  var STRIDE = 12; // 2 engines + 2 beacon/pod points + 8 trail points
   var POINT_CAP = MAX_SHIPS * STRIDE;
   var SPAWN_X = canyonCenter(0);
   var SPAWN_Z = 0;
@@ -141,8 +141,8 @@ export function createShips(THREE, config) {
   var _cachedTint = new THREE.Color();
 
   // ---------- Fog + gouache material (same look as ecosystem.js / fauna.js) ----------
-  var fogNear = { value: 45 };
-  var fogFar = { value: 185 };
+  var fogNear = { value: 32 };
+  var fogFar = { value: 108 };
   var fogColor = { value: colors.horizon.clone() };
 
   var gouacheSun = { value: new THREE.Vector3(-0.38, 0.82, 0.42).normalize() };
@@ -247,7 +247,7 @@ export function createShips(THREE, config) {
     "  float dist = max(1.0, -mv.z);",
     "  gl_PointSize = aSize * uSizeScale * uPixelRatio * (240.0 / dist);",
     "  gl_PointSize = min(gl_PointSize, 88.0 * uPixelRatio);",
-    "  float fade = 1.0 - smoothstep(45.0, 180.0, dist);",
+    "  float fade = 1.0 - smoothstep(34.0, 104.0, dist);",
     "  vAlpha = aAlpha * fade;",
     "  gl_Position = projectionMatrix * mv;",
     "}",
