@@ -1,6 +1,7 @@
 import * as THREE from "./three.module.min.js";
 import { createEcosystem } from "./ecosystem.js";
 import { createWorld } from "./world.js";
+import { createMinimap } from "./minimap.js";
 
 (() => {
   "use strict";
@@ -547,9 +548,18 @@ import { createWorld } from "./world.js";
   });
   scene.add(ecosystem.group);
 
+  // ---------- Minimap + compass guidance HUD (WS-5) ----------
+  // Read-only view of the game state; orbs/visitors are resolved lazily so the
+  // HUD can be created here alongside the other systems.
+  const minimap = createMinimap({
+    world,
+    getOrbs: () => orbs,
+    getVisitors: () => visitors,
+  });
+
   // Development hook for smoke tests (?debug=1). Inert in normal play.
   if (new URLSearchParams(window.location.search).has("debug")) {
-    window.__lumenDebug = { world, ecosystem };
+    window.__lumenDebug = { world, ecosystem, minimap };
   }
 
   // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.
@@ -2223,6 +2233,7 @@ import { createWorld } from "./world.js";
     renderer.setSize(w, h, false);
     uPixelRatio.value = pixelRatio;
     ecosystem.setPixelRatio(pixelRatio);
+    minimap.resize();
     camera.aspect = w / h;
     camera.fov = camera.aspect < 0.8 ? 86 : 72;
     camera.updateProjectionMatrix();
@@ -2434,6 +2445,7 @@ import { createWorld } from "./world.js";
     updateVisitors(dt);
     updateFireflies();
     ecosystem.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
+    minimap.update(shipX, shipY, shipZ, yaw, started);
 
     const bob = Math.sin(time * 2.6) * 0.045;
     const bankTarget = clamp(-steerX * 0.62 - yawRate * 0.1, -0.75, 0.75);
