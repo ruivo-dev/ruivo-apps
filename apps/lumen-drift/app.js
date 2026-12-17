@@ -1,5 +1,6 @@
-import * as THREE from "./three.module.min.js?v=3e690ac7d1";
-import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
+import * as THREE from "./three.module.min.js";
+import { createEcosystem } from "./ecosystem.js";
+import { createWorld } from "./world.js";
 
 (() => {
   "use strict";
@@ -264,23 +265,44 @@ import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
       return smoothstep(0.58, 0.86, 0.5 + 0.5 * sin(z * 0.017 + 1.2));
     }
 
-    // Standalone peaks rising from the valley floor, one per 36-unit cell.
-    float mountainHeight(float x, float z) {
-      float cell = floor(z / 36.0);
-      float zc = (cell + 0.5) * 36.0;
-      float h1 = fract(sin(cell * 127.1 + 13.7) * 43758.5453);
-      float h2 = fract(sin(cell * 311.7 + 7.3) * 24634.6345);
-      float px = canyonCenter(zc) + (h1 * 2.0 - 1.0) * 4.5;
-      float pr = 7.5 + h2 * 4.5;
-      vec2 d = vec2(x - px, (z - zc) * 1.05);
-      float t = max(0.0, 1.0 - length(d) / pr);
-      float env = t * t * (3.0 - 2.0 * t);
-      return (4.5 + h2 * 7.0) * env;
+    // Deterministic per-landmark parameter in [0,1). Small arguments keep
+    // CPU (JS double) and GPU (float32) results in sync.
+    float landRand(float i, float salt) {
+      float a = i * 1.6180339 + salt * 2.399963 + sin(i * 0.731 + salt * 1.37);
+      return 0.5 + 0.5 * sin(a);
     }
 
-    // Spawn glade: the first peaks rise a little way ahead of the start.
-    float peakHeight(float x, float z) {
-      return mountainHeight(x, z) * smoothstep(20.0, 50.0, abs(z));
+    // One landmark massif every 180 units along the valley, alternating sides
+    // and set beyond the corridor edge so it never blocks the river lane.
+    float landmarkStop(float x, float z, float i) {
+      float lz = i * 180.0 + 90.0;
+      float c = canyonCenter(lz);
+      float hw = corridorHalf(lz);
+      float r1 = landRand(i, 1.0);
+      float r2 = landRand(i, 2.0);
+      float r4 = landRand(i, 4.0);
+      float kind = mod(mod(i, 3.0) + 3.0, 3.0);
+      float radius = kind < 0.5 ? (11.0 + r1 * 7.0) : (kind < 1.5 ? (22.0 + r1 * 14.0) : (19.0 + r1 * 13.0));
+      float height = kind < 0.5 ? (42.0 + r2 * 26.0) : (kind < 1.5 ? (30.0 + r2 * 22.0) : (24.0 + r2 * 18.0));
+      float side = mod(i, 2.0) < 0.5 ? 1.0 : -1.0;
+      float lx = c + side * (hw + radius + 4.0 + r4 * 10.0);
+      float dx = x - lx;
+      float dz = z - lz;
+      float t = max(0.0, 1.0 - sqrt(dx * dx + dz * dz) / radius);
+      if (t <= 0.0) return 0.0;
+      if (kind >= 1.5) return height * smoothstep(0.0, 0.62, t);
+      float env = t * t * (3.0 - 2.0 * t);
+      float shape = kind < 0.5 ? 1.55 : 1.15;
+      return height * pow(env, shape);
+    }
+
+    float peaksAt(float x, float z) {
+      float ci = floor((z - 90.0) / 180.0 + 0.5);
+      float h = 0.0;
+      for (int k = -1; k <= 1; k++) {
+        h += landmarkStop(x, z, ci + float(k));
+      }
+      return h;
     }
 
     float terrainHeight(vec2 q) {
@@ -294,6 +316,15 @@ import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
                   + sin(z * 0.071 - x * 0.33 + 2.1) * 1.6 * tLump;
       float raw = t * sqrt(t) * (11.0 + 2.4 * sin(z * 0.07 + x * 0.11) + 1.3 * sin(z * 0.031 - 0.7) + lumps);
       float ridge = 16.0 * (1.0 - exp(-raw / 16.0));
+      // High rim mountains: rise over the first ~90 units outside the valley
+      // and vary along the ridge so the horizon has real peaks and saddles.
+      float macroT = clamp((dx - hw) / 90.0, 0.0, 1.0);
+      macroT = macroT * macroT * (3.0 - 2.0 * macroT);
+      float ridgeVar = 0.74
+                     + 0.15 * sin(z * 0.021 + x * 0.017 + 1.7)
+                     + 0.11 * sin(z * 0.047 - x * 0.031 + 0.6)
+                     + 0.07 * sin(z * 0.09 + x * 0.07);
+      ridge += 62.0 * macroT * ridgeVar;
       float floorMask = 1.0 - smoothstep(hw - 0.8, hw + 2.4, dx);
       float dune = sin(z * 0.23 + x * 0.42) * 0.16 + sin(z * 0.11 - x * 0.65) * 0.11;
       float breathe = sin(z * 0.42 + x * 0.28 + uTime * 1.1) * 0.05;
@@ -304,7 +335,7 @@ import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
       float fx = (dx - 4.4) / 1.35;
       float forkChannels = -0.3 * fork * exp(-fx * fx);
       float riverBed = -0.42 * exp(-dx * dx * 0.3) * (1.0 - fork * 0.92);
-      return ridge + (dune + breathe) * floorMask + riverBed + median + forkChannels + peakHeight(x, z);
+      return ridge + (dune + breathe) * floorMask + riverBed + median + forkChannels + peaksAt(x, z);
     }
 
     void main() {
@@ -316,7 +347,7 @@ import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
       vNormal = normalize(vec3(-(hx - h) / e, 1.0, -(hz - h) / e));
       vH = h;
       vCenter = canyonCenter(q.y);
-      vPeak = peakHeight(q.x, q.y);
+      vPeak = peaksAt(q.x, q.y);
       vPos = vec3(q.x, h, q.y);
       vec4 mv = modelViewMatrix * vec4(vPos, 1.0);
       vDepth = -mv.z;
@@ -432,7 +463,7 @@ import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
 
       // Misty atmospheric perspective: fades into the sky's warm horizon haze
       // well before the terrain tile edge.
-      float fog = smoothstep(42.0, 130.0, vDepth);
+      float fog = smoothstep(55.0, 150.0, vDepth);
       fog = fog * fog * (3.0 - 2.0 * fog);
       vec3 haze = mix(uHorizon, uOrb, 0.34);
       col = mix(col, haze, fog);
@@ -473,46 +504,12 @@ import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
   terrain.frustumCulled = false;
   scene.add(terrain);
 
-  const canyonCenter = (z) => Math.sin(z * 0.015) * 5.0 + Math.sin(z * 0.033 + 1.0) * 2.2;
-  const corridorHalf = (z) => {
-    const a = 0.5 + 0.5 * Math.sin(z * 0.021 + 0.4);
-    const b = 0.5 + 0.5 * Math.sin(z * 0.0093 + 2.0);
-    return 7.0 + 3.4 * a * a * (3.0 - 2.0 * a) + 1.4 * b;
-  };
-  const forkZone = (z) => smoothstep(0.58, 0.86, 0.5 + 0.5 * Math.sin(z * 0.017 + 1.2));
-  const mountainHeight = (x, z) => {
-    const cell = Math.floor(z / 36.0);
-    const zc = (cell + 0.5) * 36.0;
-    const h1 = fract(Math.sin(cell * 127.1 + 13.7) * 43758.5453);
-    const h2 = fract(Math.sin(cell * 311.7 + 7.3) * 24634.6345);
-    const px = canyonCenter(zc) + (h1 * 2.0 - 1.0) * 4.5;
-    const pr = 7.5 + h2 * 4.5;
-    const dx = x - px;
-    const dz = (z - zc) * 1.05;
-    const t = Math.max(0, 1 - Math.sqrt(dx * dx + dz * dz) / pr);
-    return (4.5 + h2 * 7.0) * t * t * (3 - 2 * t);
-  };
-  const peakHeightJS = (x, z) => mountainHeight(x, z) * smoothstep(20, 50, Math.abs(z));
-  const terrainHeightJS = (x, z) => {
-    const dx = Math.abs(x - canyonCenter(z));
-    const hw = corridorHalf(z);
-    const t = Math.max(0, (dx - hw) / 8);
-    const tLump = clamp(t, 0, 1.4);
-    const lumps = Math.sin(z * 0.16 + x * 0.24 + 0.6) * 1.1 * tLump
-                + Math.sin(z * 0.071 - x * 0.33 + 2.1) * 1.6 * tLump;
-    const raw = t * Math.sqrt(t) * (11 + 2.4 * Math.sin(z * 0.07 + x * 0.11) + 1.3 * Math.sin(z * 0.031 - 0.7) + lumps);
-    const ridge = 16 * (1 - Math.exp(-raw / 16));
-    const floorMask = 1 - smoothstep(hw - 0.8, hw + 2.4, dx);
-    const dune = Math.sin(z * 0.23 + x * 0.42) * 0.16 + Math.sin(z * 0.11 - x * 0.65) * 0.11;
-    const fork = forkZone(z);
-    const mx = dx / 2.7;
-    const m2 = mx * mx;
-    const median = 1.5 * fork * Math.exp(-m2 * m2) * floorMask;
-    const fx = (dx - 4.4) / 1.35;
-    const forkChannels = -0.3 * fork * Math.exp(-fx * fx);
-    const riverBed = -0.42 * Math.exp(-dx * dx * 0.3) * (1 - fork * 0.92);
-    return ridge + dune * floorMask + riverBed + median + forkChannels + peakHeightJS(x, z);
-  };
+  // Shared world queries. Keep the GLSL terrainHeight() above numerically
+  // identical to world.js terrainHeight().
+  const world = createWorld();
+  const canyonCenter = world.canyonCenter;
+  const corridorHalf = world.corridorHalf;
+  const terrainHeightJS = world.terrainHeight;
 
   // ---------- Ship ----------
   function makeGlowTexture() {
@@ -534,6 +531,7 @@ import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
 
   // ---------- Alien ecosystem (procedural flora, arches, vines, sky jellies, spores) ----------
   const ecosystem = createEcosystem(THREE, {
+    world,
     canyonCenter,
     corridorHalf,
     terrainHeight: terrainHeightJS,
@@ -548,6 +546,11 @@ import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
     rand,
   });
   scene.add(ecosystem.group);
+
+  // Development hook for smoke tests (?debug=1). Inert in normal play.
+  if (new URLSearchParams(window.location.search).has("debug")) {
+    window.__lumenDebug = { world, ecosystem };
+  }
 
   // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.
   function applyGradientY(geo, topHex, bottomHex, yMin, yMax) {
@@ -2041,6 +2044,32 @@ import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // ---------- World helpers ----------
+  function shortestAngle(from, to) {
+    let d = (to - from) % (Math.PI * 2);
+    if (d > Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  // Soft valley-wall boundary: the tall rim mountains are scenery/boundary,
+  // so keep the ship in the canyon and gently steer it along the valley.
+  function keepInValley(dt) {
+    const limit = corridorHalf(shipZ) + 1.0;
+    const center = canyonCenter(shipZ);
+    const off = shipX - center;
+    const absOff = Math.abs(off);
+    if (absOff <= limit) return;
+    shipX = center + (off > 0 ? 1 : -1) * limit;
+    const dc = canyonCenter(shipZ + 0.5) - canyonCenter(shipZ - 0.5);
+    const yawDown = Math.atan(dc);
+    const yawUp = yawDown + Math.PI;
+    const target = Math.abs(shortestAngle(yaw, yawDown)) < Math.abs(shortestAngle(yaw, yawUp))
+      ? yawDown : yawUp;
+    const diff = shortestAngle(yaw, target);
+    yaw += diff * Math.min(1, dt * 7.0);
+    yawRate *= Math.max(0, 1 - dt * 7.0);
+  }
+
   // Local ship-space (x right, z behind) -> world coordinates.
   function toWorldX(lx, lz) {
     return shipX + Math.cos(yaw) * lx + Math.sin(yaw) * lz;
@@ -2375,6 +2404,8 @@ import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
       shipY = damp(shipY, targetY, 2.0, dt);
       if (shipY < minY) shipY = minY;
     }
+
+    keepInValley(dt);
 
     const blend = 1 - Math.exp(-2.2 * dt);
     curAccent.lerp(targetAccent, blend);
