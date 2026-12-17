@@ -1,5 +1,5 @@
 import * as THREE from "./three.module.min.js?v=3e690ac7d1";
-import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
+import { createEcosystem } from "./ecosystem.js?v=42f31e9f8a";
 
 (() => {
   "use strict";
@@ -22,6 +22,11 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const damp = (cur, target, lambda, dt) => cur + (target - cur) * (1 - Math.exp(-lambda * dt));
   const rand = (a, b) => a + Math.random() * (b - a);
+  const smoothstep = (a, b, x) => {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const fract = (x) => x - Math.floor(x);
 
   // ---------- Guache biomes: sun-baked sage, terracotta and soft pastel sky ----------
   const PALETTES = [
@@ -234,13 +239,14 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
 
   // ---------- Canyon terrain ----------
   const terrainVert = `
-    uniform float uScroll;
+    uniform vec2 uCenter;
     uniform float uTime;
     varying vec3 vNormal;
     varying vec3 vPos;
     varying float vH;
     varying float vDepth;
     varying float vCenter;
+    varying float vPeak;
 
     float canyonCenter(float z) {
       return sin(z * 0.015) * 5.0 + sin(z * 0.033 + 1.0) * 2.2;
@@ -258,6 +264,25 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
       return smoothstep(0.58, 0.86, 0.5 + 0.5 * sin(z * 0.017 + 1.2));
     }
 
+    // Standalone peaks rising from the valley floor, one per 36-unit cell.
+    float mountainHeight(float x, float z) {
+      float cell = floor(z / 36.0);
+      float zc = (cell + 0.5) * 36.0;
+      float h1 = fract(sin(cell * 127.1 + 13.7) * 43758.5453);
+      float h2 = fract(sin(cell * 311.7 + 7.3) * 24634.6345);
+      float px = canyonCenter(zc) + (h1 * 2.0 - 1.0) * 4.5;
+      float pr = 7.5 + h2 * 4.5;
+      vec2 d = vec2(x - px, (z - zc) * 1.05);
+      float t = max(0.0, 1.0 - length(d) / pr);
+      float env = t * t * (3.0 - 2.0 * t);
+      return (4.5 + h2 * 7.0) * env;
+    }
+
+    // Spawn glade: the first peaks rise a little way ahead of the start.
+    float peakHeight(float x, float z) {
+      return mountainHeight(x, z) * smoothstep(20.0, 50.0, abs(z));
+    }
+
     float terrainHeight(vec2 q) {
       float x = q.x;
       float z = q.y;
@@ -267,7 +292,8 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
       float tLump = clamp(t, 0.0, 1.4);
       float lumps = sin(z * 0.16 + x * 0.24 + 0.6) * 1.1 * tLump
                   + sin(z * 0.071 - x * 0.33 + 2.1) * 1.6 * tLump;
-      float ridge = t * sqrt(t) * (11.0 + 2.4 * sin(z * 0.07 + x * 0.11) + 1.3 * sin(z * 0.031 - 0.7) + lumps);
+      float raw = t * sqrt(t) * (11.0 + 2.4 * sin(z * 0.07 + x * 0.11) + 1.3 * sin(z * 0.031 - 0.7) + lumps);
+      float ridge = 16.0 * (1.0 - exp(-raw / 16.0));
       float floorMask = 1.0 - smoothstep(hw - 0.8, hw + 2.4, dx);
       float dune = sin(z * 0.23 + x * 0.42) * 0.16 + sin(z * 0.11 - x * 0.65) * 0.11;
       float breathe = sin(z * 0.42 + x * 0.28 + uTime * 1.1) * 0.05;
@@ -278,22 +304,21 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
       float fx = (dx - 4.4) / 1.35;
       float forkChannels = -0.3 * fork * exp(-fx * fx);
       float riverBed = -0.42 * exp(-dx * dx * 0.3) * (1.0 - fork * 0.92);
-      return ridge + (dune + breathe) * floorMask + riverBed + median + forkChannels;
+      return ridge + (dune + breathe) * floorMask + riverBed + median + forkChannels + peakHeight(x, z);
     }
 
     void main() {
-      vec3 p = position;
-      vec2 q = vec2(p.x, p.z - uScroll);
+      vec2 q = position.xz + uCenter;
       float h = terrainHeight(q);
       float e = 0.35;
       float hx = terrainHeight(q + vec2(e, 0.0));
       float hz = terrainHeight(q + vec2(0.0, e));
       vNormal = normalize(vec3(-(hx - h) / e, 1.0, -(hz - h) / e));
-      p.y = h;
       vH = h;
       vCenter = canyonCenter(q.y);
+      vPeak = peakHeight(q.x, q.y);
       vPos = vec3(q.x, h, q.y);
-      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      vec4 mv = modelViewMatrix * vec4(vPos, 1.0);
       vDepth = -mv.z;
       gl_Position = projectionMatrix * mv;
     }
@@ -316,11 +341,13 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     varying float vH;
     varying float vDepth;
     varying float vCenter;
+    varying float vPeak;
 
     void main() {
       vec3 n = normalize(vNormal);
       float up = clamp(n.y, 0.0, 1.0);
       float slope = 1.0 - up;
+      float peak = smoothstep(0.25, 3.0, vPeak);
       vec3 p = vPos;
 
       // Gouache daylight: same warm key light direction as the ship and flora
@@ -353,6 +380,7 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
 
       // Sage moss hugging ledges and the valley floor, with pale painted highlights
       float mossMask = smoothstep(0.30, 0.80, up + detail * 0.26 - smoothstep(5.5, 10.5, vH) * 0.2);
+      mossMask *= 1.0 - peak * 0.42;
       vec3 moss = mix(uMoss * 0.76, uMoss * 1.1, band);
       moss = mix(moss, mix(uMoss, uOrb, 0.3), sky * 0.16 + detail * 0.08);
       moss = mix(moss, mix(uMoss, uAccent, 0.45), smoothstep(0.6, 0.95, mott2 * 0.5 + 0.5) * 0.22);
@@ -384,8 +412,9 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
       float sep = 4.4 * fork;
       float cdxF = min(abs(p.x - (vCenter - sep)), abs(p.x - (vCenter + sep)));
       float channelDist = mix(cdx, cdxF, smoothstep(0.02, 0.25, fork));
-      float riverEdge = 1.0 - smoothstep(0.65, 2.25, channelDist);
-      float bank = (1.0 - smoothstep(1.8, 4.4, channelDist)) * (1.0 - riverEdge);
+      float noPeak = 1.0 - smoothstep(0.2, 1.3, vPeak);
+      float riverEdge = (1.0 - smoothstep(0.65, 2.25, channelDist)) * noPeak;
+      float bank = (1.0 - smoothstep(1.8, 4.4, channelDist)) * (1.0 - riverEdge) * noPeak;
       float flow = 0.55 + 0.45 * sin(p.z * 0.2 - uTime * 2.1 + sin(p.x * 0.7) * 0.9);
       float shimmer = 0.5 + 0.5 * sin(p.z * 0.9 - uTime * 3.6 + p.x * 1.9 + mott * 1.2);
       vec3 riverCol = mix(uOrb, uAccent, 0.35 + 0.3 * shimmer);
@@ -401,16 +430,18 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
 
       col += mix(uAccent, uOrb, 0.5) * slope * uPulse * 0.18;
 
-      // Misty atmospheric perspective
-      float fog = smoothstep(42.0, 185.0, vDepth);
+      // Misty atmospheric perspective: fades into the sky's warm horizon haze
+      // well before the terrain tile edge.
+      float fog = smoothstep(42.0, 130.0, vDepth);
       fog = fog * fog * (3.0 - 2.0 * fog);
-      col = mix(col, uHorizon, fog * 0.93);
+      vec3 haze = mix(uHorizon, uOrb, 0.34);
+      col = mix(col, haze, fog);
       gl_FragColor = vec4(col, 1.0);
     }
   `;
 
   const terrainUniforms = {
-    uScroll: { value: 0 },
+    uCenter: { value: new THREE.Vector2(0, 0) },
     uTime: { value: 0 },
     uPulse: { value: 0 },
     uAccent: { value: curAccent },
@@ -424,9 +455,11 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     uRippleAge: { value: 9 },
   };
 
-  const terrainGeo = new THREE.PlaneGeometry(140, 440, 88, 124);
+  const TERRAIN_TILE = 300;
+  const TERRAIN_SEGS = 120;
+  const TERRAIN_GRID = TERRAIN_TILE / TERRAIN_SEGS;
+  const terrainGeo = new THREE.PlaneGeometry(TERRAIN_TILE, TERRAIN_TILE, TERRAIN_SEGS, TERRAIN_SEGS);
   terrainGeo.rotateX(-Math.PI / 2);
-  terrainGeo.translate(0, 0, -190);
 
   const terrain = new THREE.Mesh(
     terrainGeo,
@@ -445,6 +478,40 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     const a = 0.5 + 0.5 * Math.sin(z * 0.021 + 0.4);
     const b = 0.5 + 0.5 * Math.sin(z * 0.0093 + 2.0);
     return 7.0 + 3.4 * a * a * (3.0 - 2.0 * a) + 1.4 * b;
+  };
+  const forkZone = (z) => smoothstep(0.58, 0.86, 0.5 + 0.5 * Math.sin(z * 0.017 + 1.2));
+  const mountainHeight = (x, z) => {
+    const cell = Math.floor(z / 36.0);
+    const zc = (cell + 0.5) * 36.0;
+    const h1 = fract(Math.sin(cell * 127.1 + 13.7) * 43758.5453);
+    const h2 = fract(Math.sin(cell * 311.7 + 7.3) * 24634.6345);
+    const px = canyonCenter(zc) + (h1 * 2.0 - 1.0) * 4.5;
+    const pr = 7.5 + h2 * 4.5;
+    const dx = x - px;
+    const dz = (z - zc) * 1.05;
+    const t = Math.max(0, 1 - Math.sqrt(dx * dx + dz * dz) / pr);
+    return (4.5 + h2 * 7.0) * t * t * (3 - 2 * t);
+  };
+  const peakHeightJS = (x, z) => mountainHeight(x, z) * smoothstep(20, 50, Math.abs(z));
+  const terrainHeightJS = (x, z) => {
+    const dx = Math.abs(x - canyonCenter(z));
+    const hw = corridorHalf(z);
+    const t = Math.max(0, (dx - hw) / 8);
+    const tLump = clamp(t, 0, 1.4);
+    const lumps = Math.sin(z * 0.16 + x * 0.24 + 0.6) * 1.1 * tLump
+                + Math.sin(z * 0.071 - x * 0.33 + 2.1) * 1.6 * tLump;
+    const raw = t * Math.sqrt(t) * (11 + 2.4 * Math.sin(z * 0.07 + x * 0.11) + 1.3 * Math.sin(z * 0.031 - 0.7) + lumps);
+    const ridge = 16 * (1 - Math.exp(-raw / 16));
+    const floorMask = 1 - smoothstep(hw - 0.8, hw + 2.4, dx);
+    const dune = Math.sin(z * 0.23 + x * 0.42) * 0.16 + Math.sin(z * 0.11 - x * 0.65) * 0.11;
+    const fork = forkZone(z);
+    const mx = dx / 2.7;
+    const m2 = mx * mx;
+    const median = 1.5 * fork * Math.exp(-m2 * m2) * floorMask;
+    const fx = (dx - 4.4) / 1.35;
+    const forkChannels = -0.3 * fork * Math.exp(-fx * fx);
+    const riverBed = -0.42 * Math.exp(-dx * dx * 0.3) * (1 - fork * 0.92);
+    return ridge + dune * floorMask + riverBed + median + forkChannels + peakHeightJS(x, z);
   };
 
   // ---------- Ship ----------
@@ -469,6 +536,7 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
   const ecosystem = createEcosystem(THREE, {
     canyonCenter,
     corridorHalf,
+    terrainHeight: terrainHeightJS,
     glowTexture,
     colors: {
       accent: curAccent,
@@ -550,10 +618,16 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     }
   `;
 
+  const GOUACHE_SUN = { value: new THREE.Vector3(-0.38, 0.82, 0.42).normalize() };
+  const SUN_WORLD = new THREE.Vector3(-0.38, 0.82, 0.42).normalize();
+  const _invCamQ = new THREE.Quaternion();
+  const _sunView = new THREE.Vector3();
+
   const GOUACHE_FRAG = `
     uniform vec3 uColorA;
     uniform vec3 uColorB;
     uniform vec3 uShade;
+    uniform vec3 uSun;
     uniform vec3 uRim;
     uniform float uRimAmt;
     varying vec3 vNormalV;
@@ -563,7 +637,7 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
       vec3 n = normalize(vNormalV);
       vec3 v = normalize(vViewDir);
       vec3 base = mix(uColorA, uColorB, vGrad);
-      float ndl = dot(n, normalize(vec3(-0.38, 0.82, 0.42)));
+      float ndl = dot(n, normalize(uSun));
       float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
       float lit = smoothstep(-0.30, 0.50, ndl);
       vec3 col = mix(base * uShade, base, lit);
@@ -601,6 +675,7 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
         uColorA: { value: col(spec.a) },
         uColorB: { value: col(spec.b) },
         uShade: { value: SHADE_TINT },
+        uSun: GOUACHE_SUN,
         uRim: { value: RIM_TINT },
         uRimAmt: { value: 0.06 },
         uGradDir: { value: spec.dir ? spec.dir.clone() : new THREE.Vector3(0, 1, 0) },
@@ -797,6 +872,7 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
 
   // ---------- Player ship: Kite-class scout ----------
   const ship = new THREE.Group();
+  ship.rotation.order = "YXZ";
   ship.scale.setScalar(0.86);
   scene.add(ship);
 
@@ -1032,7 +1108,7 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
         float dist = max(1.0, -mv.z);
         gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.28) * (150.0 / dist);
         gl_PointSize = min(gl_PointSize, 72.0 * uPixelRatio);
-        vFade = 1.0 - smoothstep(215.0, 335.0, dist);
+        vFade = 1.0 - smoothstep(108.0, 134.0, dist);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -1060,34 +1136,36 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
   scene.add(orbPoints);
 
   const orbs = Array.from({ length: ORB_COUNT }, () => ({
-    worldZ: 0,
-    x: 0,
-    y: 4,
-    phase: 0,
+    x: 0, y: 4, z: 0, phase: 0,
   }));
-  let minOrbWorldZ = 0;
 
-  function placeOrb(orb, worldZ) {
-    orb.worldZ = worldZ;
-    const hw = corridorHalf(worldZ) - 1.5;
-    orb.x = canyonCenter(worldZ) + rand(-hw, hw);
-    orb.y = rand(2.6, 14.4);
+  function placeOrb(orb, mode) {
+    let spread = 1.15, minD = 30, maxD = 125;
+    if (mode === "near") {
+      spread = 0.55; minD = 15; maxD = 36;
+    } else if (mode === "any") {
+      spread = Math.PI; minD = 22; maxD = 125;
+    } else if (mode === "recycle") {
+      spread = 1.5; minD = 134; maxD = 146;
+    }
+    const ang = yaw + rand(-spread, spread);
+    const dist = rand(minD, maxD);
+    const ox = shipX - Math.sin(ang) * dist;
+    const oz = shipZ - Math.cos(ang) * dist;
+    orb.x = ox;
+    orb.z = oz;
+    orb.y = clamp(terrainHeightJS(ox, oz) + rand(2.6, 8.4), 2.6, 21.0);
     orb.phase = Math.random() * Math.PI * 2;
   }
 
   function initOrbs() {
-    let z = -34;
     for (let i = 0; i < ORB_COUNT; i++) {
-      z -= rand(14, 26);
-      placeOrb(orbs[i], z);
+      placeOrb(orbs[i], i < 4 ? "near" : (i < 12 ? "ahead" : "any"));
     }
-    minOrbWorldZ = orbs[ORB_COUNT - 1].worldZ;
   }
 
   function recycleOrb(orb) {
-    const z = minOrbWorldZ - rand(14, 26);
-    minOrbWorldZ = z;
-    placeOrb(orb, z);
+    placeOrb(orb, "recycle");
   }
 
   // ---------- Orbiting fireflies (collected lights) ----------
@@ -1153,9 +1231,12 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
       if (i < active) {
         const phase = time * (0.85 + (i % 4) * 0.09) + i * 2.399963;
         const radius = 1.15 + (i % 3) * 0.34;
-        fireflyPositions[i * 3] = shipX + Math.cos(phase) * radius;
+        const lx = Math.cos(phase) * radius;
+        const lz = 0.35 + Math.sin(phase) * radius * 0.62;
+        const cy = Math.cos(yaw), sy = Math.sin(yaw);
+        fireflyPositions[i * 3] = shipX + cy * lx + sy * lz;
         fireflyPositions[i * 3 + 1] = shipY + bob + Math.sin(phase * 1.7 + i * 0.6) * 0.32 + ((i % 2) ? 0.18 : -0.14);
-        fireflyPositions[i * 3 + 2] = 0.35 + Math.sin(phase) * radius * 0.62;
+        fireflyPositions[i * 3 + 2] = shipZ - sy * lx + cy * lz;
       } else {
         fireflyPositions[i * 3 + 1] = -999;
       }
@@ -1371,8 +1452,10 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
       scale: kind === 1 ? rand(0.72, 0.98) : kind === 2 ? rand(0.66, 0.84) : rand(0.8, 1.08),
       active: false,
       timer: 0,
-      localZ: 0,
-      offset: 0,
+      wx: 0,
+      wz: 0,
+      dirX: 0,
+      dirZ: -1,
       baseY: 4,
       weaveAmp: 1,
       weaveFreq: 0.5,
@@ -1385,37 +1468,50 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     });
   }
 
+  function visitorFade(dist) {
+    return 1 - smoothstep(90, 125, dist);
+  }
+
   function spawnVisitor(v, near) {
     v.active = true;
-    v.localZ = near ? -rand(45, 260) : -rand(230, 350);
-    v.offset = rand(-0.82, 0.82);
-    v.baseY = rand(2.8, 12.6);
-    v.weaveAmp = rand(0.08, 0.26);
+    const ang = yaw + rand(-0.62, 0.62);
+    const dist = near ? rand(42, 112) : rand(110, 205);
+    v.wx = shipX - Math.sin(ang) * dist;
+    v.wz = shipZ - Math.cos(ang) * dist;
+    v.baseY = Math.max(3.6, terrainHeightJS(v.wx, v.wz) + rand(2.8, 8.5));
+    v.weaveAmp = rand(0.3, 0.85);
     v.weaveFreq = rand(0.35, 0.75);
     v.phase = Math.random() * Math.PI * 2;
     v.headOn = Math.random() < 0.22;
+    let dirAng;
     if (v.headOn) {
-      v.forwardSpeed = -rand(8, 16);
+      dirAng = ang + Math.PI + rand(-0.22, 0.22);
+      v.forwardSpeed = rand(8, 16);
     } else {
+      dirAng = ang + rand(-0.5, 0.5);
       v.forwardSpeed = Math.random() < 0.62 ? rand(8, 22) : rand(33, 42);
     }
+    v.dirX = -Math.sin(dirAng);
+    v.dirZ = -Math.cos(dirAng);
     v.bank = 0;
     v.trailAccum = Math.random();
     v.pinged = false;
     v.timer = 0;
 
-    const wz = v.localZ - scroll;
-    const lane = clamp(v.offset + Math.sin(time * v.weaveFreq + v.phase) * v.weaveAmp, -0.9, 0.9) * (corridorHalf(wz) - 1.1);
-    v.group.position.set(canyonCenter(wz) + lane, v.baseY, v.localZ);
-    v.group.rotation.set(0, v.headOn ? Math.PI : 0, 0);
-    v.group.scale.setScalar(v.scale);
-    v.group.visible = true;
+    const sideX = -v.dirZ, sideZ = v.dirX;
+    const weave = Math.sin(time * v.weaveFreq + v.phase) * v.weaveAmp;
+    v.group.position.set(v.wx + sideX * weave, v.baseY, v.wz + sideZ * weave);
+    v.group.rotation.set(0, Math.atan2(-v.dirX, -v.dirZ), 0);
+    const fade = visitorFade(dist);
+    v.group.scale.setScalar(v.scale * fade);
+    v.group.visible = fade > 0.02;
     const col = roleColor(v.role);
     v.glowMat.color.copy(col);
     for (let k = 0; k < v.tintMats.length; k++) v.tintMats[k].color.copy(col);
   }
 
   function updateVisitors(dt) {
+    const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
     for (let i = 0; i < VISITOR_COUNT; i++) {
       const v = visitors[i];
       if (!v.active) {
@@ -1424,26 +1520,34 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
         continue;
       }
 
-      v.localZ += (speed - v.forwardSpeed) * dt;
-      if (v.localZ > 14 || v.localZ < -410) {
+      v.wx += v.dirX * v.forwardSpeed * dt;
+      v.wz += v.dirZ * v.forwardSpeed * dt;
+      const dxs = v.wx - shipX, dzs = v.wz - shipZ;
+      const dist2 = dxs * dxs + dzs * dzs;
+      const behind = dxs * Math.sin(yaw) + dzs * Math.cos(yaw);
+      if (behind > 30 || dist2 > 200 * 200) {
         v.active = false;
         v.group.visible = false;
         v.timer = rand(5, 13);
         continue;
       }
+      const fade = visitorFade(Math.sqrt(dist2));
+      v.group.visible = fade > 0.02;
 
-      const wz = v.localZ - scroll;
-      const lane = clamp(v.offset + Math.sin(time * v.weaveFreq + v.phase) * v.weaveAmp, -0.9, 0.9) * (corridorHalf(wz) - 1.1);
-      const x = canyonCenter(wz) + lane;
+      const sideX = -v.dirZ, sideZ = v.dirX;
+      const weave = Math.sin(time * v.weaveFreq + v.phase) * v.weaveAmp;
+      const x = v.wx + sideX * weave;
+      const z = v.wz + sideZ * weave;
       const y = v.baseY + Math.sin(time * 0.85 + v.phase * 1.3) * 0.55;
       const drift = Math.cos(time * v.weaveFreq + v.phase) * v.weaveAmp * v.weaveFreq;
-      const targetBank = clamp(-drift * 0.35, -0.45, 0.45);
+      const targetBank = clamp(-drift * 1.4, -0.45, 0.45);
       v.bank = damp(v.bank, targetBank, 3, dt);
+      const visYaw = Math.atan2(-v.dirX, -v.dirZ);
 
-      v.group.position.set(x, y, v.localZ);
+      v.group.position.set(x, y, z);
       v.group.rotation.set(
         Math.sin(time * 0.7 + v.phase) * 0.06,
-        v.headOn ? Math.PI : Math.sin(time * v.weaveFreq + v.phase) * 0.12,
+        visYaw + Math.sin(time * v.weaveFreq + v.phase) * 0.12,
         v.bank
       );
       const col = roleColor(v.role);
@@ -1461,9 +1565,9 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
       if (v.kind === 1) {
         const beat = Math.sin(time * 1.8 + v.phase);
         v.group.scale.set(
-          v.scale * (1 + beat * 0.05),
-          v.scale * (1 - beat * 0.065),
-          v.scale * (1 + beat * 0.05)
+          v.scale * fade * (1 + beat * 0.05),
+          v.scale * fade * (1 - beat * 0.065),
+          v.scale * fade * (1 + beat * 0.05)
         );
         for (let k = 0; k < v.tentacles.length; k++) {
           const ten = v.tentacles[k];
@@ -1471,20 +1575,20 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
           ten.rotation.z = Math.cos(time * 1.2 + v.phase + ten.userData.phase) * 0.16;
         }
       } else {
-        v.group.scale.setScalar(v.scale);
+        v.group.scale.setScalar(v.scale * fade);
       }
 
-      if (v.localZ > -170) {
+      if (dxs * dxs + dzs * dzs < 170 * 170) {
         v.trailAccum += dt * (v.headOn ? 26 : 36) * effectScale();
         while (v.trailAccum >= 1) {
           v.trailAccum -= 1;
           emitParticle(
             x + rand(-0.18, 0.18),
             y + rand(-0.1, 0.1),
-            v.localZ + (v.headOn ? -0.7 : 0.75),
-            rand(-0.3, 0.3),
+            z + rand(-0.18, 0.18),
+            v.dirX * v.forwardSpeed * 0.22 + rand(-0.5, 0.5),
             rand(-0.2, 0.2),
-            speed * 0.55 + rand(0, 1.5),
+            v.dirZ * v.forwardSpeed * 0.22 + rand(-0.5, 0.5),
             rand(0.35, 0.7),
             rand(0.07, 0.14),
             col.r * 0.7 + 0.3,
@@ -1496,19 +1600,22 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
         }
       }
 
-      if (!v.pinged && v.localZ > -7 && v.localZ < 4) {
-        v.pinged = true;
-        if (started && Math.abs(x - shipX) < 5.5) {
-          for (let k = 0; k < 8; k++) {
-            emitParticle(
-              x + rand(-0.5, 0.5), y + rand(-0.4, 0.4), v.localZ + rand(-0.4, 0.4),
-              rand(-1.6, 1.6), rand(-1.0, 1.0), rand(-2, 2),
-              rand(0.35, 0.7), rand(0.08, 0.16),
-              col.r * 0.8 + 0.2, col.g * 0.8 + 0.2, col.b * 0.8 + 0.2,
-              1.8, 0
-            );
+      if (!v.pinged) {
+        const ddx = x - shipX, ddz = z - shipZ;
+        if (ddx * ddx + ddz * ddz < 36 && Math.abs(y - shipY) < 5) {
+          v.pinged = true;
+          if (started) {
+            for (let k = 0; k < 8; k++) {
+              emitParticle(
+                x + rand(-0.5, 0.5), y + rand(-0.4, 0.4), z + rand(-0.4, 0.4),
+                rand(-1.6, 1.6), rand(-1.0, 1.0), rand(-1.6, 1.6),
+                rand(0.35, 0.7), rand(0.08, 0.16),
+                col.r * 0.8 + 0.2, col.g * 0.8 + 0.2, col.b * 0.8 + 0.2,
+                1.8, 0
+              );
+            }
+            playVisitorPass(v.headOn);
           }
-          playVisitorPass(v.headOn);
         }
       }
     }
@@ -1855,16 +1962,20 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
   let tipTimer = null;
 
   let shipX = canyonCenter(0);
-  let shipY = 4.6;
+  let shipY = 5.0;
+  let shipZ = 0;
+  let yaw = 0;
+  let yawRate = 0;
   let vx = 0;
   let vy = 0;
   let bank = 0;
   let pitch = 0;
-  let shipYaw = 0;
-  let camX = shipX * 0.85;
-  let camY = shipY * 0.55 + 3.3;
-  let lookX = shipX * 0.9;
-  let lookY = shipY * 0.7 + 1.25;
+  let camX = shipX;
+  let camY = shipY + 1.5;
+  let camZ = 9.2;
+  let lookX = shipX;
+  let lookY = shipY + 0.2;
+  let lookZ = -18;
   let ix = 0;
   let iy = 0;
   let steerX = 0;
@@ -1930,18 +2041,29 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // ---------- World helpers ----------
+  // Local ship-space (x right, z behind) -> world coordinates.
+  function toWorldX(lx, lz) {
+    return shipX + Math.cos(yaw) * lx + Math.sin(yaw) * lz;
+  }
+  function toWorldZ(lx, lz) {
+    return shipZ - Math.sin(yaw) * lx + Math.cos(yaw) * lz;
+  }
+
   function emitTrail() {
     const bob = Math.sin(time * 2.6) * 0.045;
     const r = curAccent.r * 0.7 + 0.3;
     const g = curAccent.g * 0.8 + 0.2;
     const b = curAccent.b * 0.8 + 0.2;
+    const lx = rand(-0.18, 0.18);
+    const lz = 0.85 + rand(0, 0.2);
+    const fX = -Math.sin(yaw), fZ = -Math.cos(yaw);
     emitParticle(
-      shipX + rand(-0.18, 0.18),
+      toWorldX(lx, lz),
       shipY + bob + rand(-0.1, 0.08),
-      0.85 + rand(0, 0.2),
-      -vx * 0.08 + rand(-0.4, 0.4),
+      toWorldZ(lx, lz),
+      fX * speed * 0.5 + rand(-0.4, 0.4),
       rand(-0.35, 0.25),
-      speed * 0.5 + rand(0, 2.5),
+      fZ * speed * 0.5 + rand(-0.4, 0.4),
       rand(0.45, 0.95),
       rand(0.1, 0.2),
       r, g, b, 1.4, 0
@@ -1970,15 +2092,15 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     }
   }
 
-  function collectOrb(orb, localZ) {
+  function collectOrb(orb) {
     score += 1;
     scoreEl.textContent = String(score);
     scoreChip.classList.remove("pop");
     void scoreChip.offsetWidth;
     scoreChip.classList.add("pop");
     pulse = 1;
-    spawnBurst(orb.x, orb.y, localZ);
-    terrainUniforms.uRipple.value.set(orb.x, orb.worldZ);
+    spawnBurst(orb.x, orb.y, orb.z);
+    terrainUniforms.uRipple.value.set(orb.x, orb.z);
     terrainUniforms.uRippleAge.value = 0;
     playChime();
     const paletteIndex = Math.floor(score / PALETTE_STEP) % PALETTES.length;
@@ -1989,15 +2111,16 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
   function updateOrbs() {
     for (let i = 0; i < ORB_COUNT; i++) {
       const o = orbs[i];
-      const lz = o.worldZ + scroll;
-      if (lz > 9) {
+      const dx = o.x - shipX, dz = o.z - shipZ;
+      if (dx * dx + dz * dz > 160 * 160) {
         recycleOrb(o);
-      } else if (started && lz > -2.4 && lz < 2.4) {
+        continue;
+      }
+      if (started) {
         const oy = o.y + Math.sin(time * 2 + o.phase) * 0.22;
-        const dx = o.x - shipX;
         const dy = oy - shipY;
-        if (dx * dx + dy * dy < 2.3 * 2.3) {
-          collectOrb(o, lz);
+        if (dx * dx + dy * dy + dz * dz < 2.9 * 2.9) {
+          collectOrb(o);
         }
       }
     }
@@ -2005,7 +2128,7 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
       const o = orbs[i];
       orbPositions[i * 3] = o.x;
       orbPositions[i * 3 + 1] = o.y + Math.sin(time * 2 + o.phase) * 0.22;
-      orbPositions[i * 3 + 2] = o.worldZ + scroll;
+      orbPositions[i * 3 + 2] = o.z;
     }
     orbAttrPos.needsUpdate = true;
   }
@@ -2086,16 +2209,20 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     scoreEl.textContent = "0";
     scroll = 0;
     shipX = canyonCenter(0);
-    shipY = 4.6;
+    shipZ = 0;
+    shipY = Math.max(5.0, terrainHeightJS(shipX, 0) + 5.2);
+    yaw = 0;
+    yawRate = 0;
     vx = 0;
     vy = 0;
     bank = 0;
     pitch = 0;
-    shipYaw = 0;
-    camX = shipX * 0.85;
-    camY = shipY * 0.55 + 3.3;
-    lookX = shipX * 0.9;
-    lookY = shipY * 0.7 + 1.25;
+    camX = shipX;
+    camY = shipY + 1.5;
+    camZ = shipZ + 9.2;
+    lookX = shipX;
+    lookY = shipY + 0.2;
+    lookZ = shipZ - 18;
     steerX = 0;
     steerY = 0;
     camRoll = 0;
@@ -2116,7 +2243,7 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     visitorCount = 0;
     visitorEl.textContent = "0";
     visitorChip.classList.remove("has", "pop");
-    terrainUniforms.uRipple.value.set(shipX, 0);
+    terrainUniforms.uRipple.value.set(shipX, shipZ);
     terrainUniforms.uRippleAge.value = 0;
     ecosystem.reset();
 
@@ -2204,38 +2331,49 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     steerX = damp(steerX, ix, steerLambda, dt);
     steerY = damp(steerY, iy, steerLambda, dt);
 
+    const prevShipY = shipY;
     if (started) {
-      speed = 26 + Math.min(scroll * 0.012, 10);
-      vx = damp(vx, steerX * 16.5, 6, dt);
-      vy = damp(vy, steerY * 10.0, 6, dt);
-      shipX += vx * dt;
+      speed = 22 + Math.min(scroll * 0.012, 10);
+      yawRate = damp(yawRate, -steerX * 1.95, 6, dt);
+      yaw += yawRate * dt;
+      const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
+      shipX += fwdX * speed * dt;
+      shipZ += fwdZ * speed * dt;
+      vy = damp(vy, steerY * 10.5, 6, dt);
       shipY += vy * dt;
+      vx = fwdX * speed;
 
-      const center = canyonCenter(-scroll);
-      const dx = shipX - center;
-      const maxDx = corridorHalf(-scroll) - 0.9;
-      if (Math.abs(dx) > maxDx) {
-        shipX = center + Math.sign(dx) * maxDx;
-        vx *= 0.2;
-      }
-      if (shipY < 2.0) {
-        shipY = 2.0;
+      // Soft terrain cushion: look a little ahead along the heading so ridge
+      // faces and the middle peaks lift the ship smoothly instead of popping.
+      const minY = terrainHeightJS(shipX, shipZ) + 1.95;
+      const aheadY = Math.max(minY, terrainHeightJS(shipX + fwdX * 6.5, shipZ + fwdZ * 6.5) + 1.95);
+      if (shipY < minY) {
+        shipY = minY;
         vy = Math.max(0, vy);
+      } else if (shipY < aheadY) {
+        shipY = damp(shipY, aheadY, 10, dt);
+        vy = Math.max(vy, 0);
       }
-      if (shipY > 16.4) {
-        shipY = 16.4;
+      if (shipY < minY) shipY = minY;
+      if (shipY > 22.5) {
+        shipY = 22.5;
         vy = Math.min(0, vy);
       }
       scroll += speed * dt;
     } else {
       speed = 12;
-      scroll += speed * dt;
-      const center = canyonCenter(-scroll);
-      const prevX = shipX;
-      shipX = damp(shipX, center + Math.sin(time * 0.35) * 2.6, 2.4, dt);
-      shipY = damp(shipY, 5.0 + Math.sin(time * 0.42) * 1.5, 2.0, dt);
-      vx = dt > 0.0001 ? (shipX - prevX) / dt : 0;
+      yawRate = damp(yawRate, Math.sin(time * 0.22) * 0.42, 1.5, dt);
+      yaw += yawRate * dt;
+      const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
+      shipX += fwdX * speed * dt;
+      shipZ += fwdZ * speed * dt;
+      vx = fwdX * speed;
       vy = 0;
+      const minY = terrainHeightJS(shipX, shipZ) + 2.4;
+      const aheadIdle = terrainHeightJS(shipX + fwdX * 6.5, shipZ + fwdZ * 6.5) + 2.3;
+      const targetY = Math.max(4.8, minY + 0.8, aheadIdle) + Math.sin(time * 0.42) * 1.3;
+      shipY = damp(shipY, targetY, 2.0, dt);
+      if (shipY < minY) shipY = minY;
     }
 
     const blend = 1 - Math.exp(-2.2 * dt);
@@ -2250,7 +2388,10 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     pulse = Math.max(0, pulse - dt * 1.7);
     skyUniforms.uTime.value = time;
     skyUniforms.uPulse.value = pulse;
-    terrainUniforms.uScroll.value = scroll;
+    terrainUniforms.uCenter.value.set(
+      Math.round(shipX / TERRAIN_GRID) * TERRAIN_GRID,
+      Math.round(shipZ / TERRAIN_GRID) * TERRAIN_GRID
+    );
     terrainUniforms.uTime.value = time;
     terrainUniforms.uPulse.value = pulse;
     terrainUniforms.uRippleAge.value = Math.min(terrainUniforms.uRippleAge.value + dt, 9);
@@ -2261,35 +2402,51 @@ import { createEcosystem } from "./ecosystem.js?v=d7b4db685e";
     updateOrbs();
     updateVisitors(dt);
     updateFireflies();
-    ecosystem.update(dt, time, scroll, speed, shipX, shipY, started);
+    ecosystem.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
 
     const bob = Math.sin(time * 2.6) * 0.045;
-    const bankTarget = -clamp(vx / 15.5, -1, 1) * 0.5;
-    const pitchTarget = clamp(vy / 8.5, -1, 1) * 0.22;
-    bank = damp(bank, bankTarget, 6, dt);
-    pitch = damp(pitch, pitchTarget, 6, dt);
-    shipYaw = damp(shipYaw, -clamp(vx / 15.5, -1, 1) * 0.16, 5, dt);
-    ship.position.set(shipX, shipY + bob, 0.45);
-    ship.rotation.set(pitch, shipYaw, bank);
+    const bankTarget = clamp(-steerX * 0.62 - yawRate * 0.1, -0.75, 0.75);
+    const moveVy = dt > 0 ? (shipY - prevShipY) / dt : 0;
+    const pitchTarget = clamp(moveVy / 14, -1, 1) * 0.34;
+    bank = damp(bank, bankTarget, 5, dt);
+    pitch = damp(pitch, pitchTarget, 5, dt);
+    ship.position.set(shipX, shipY + bob, shipZ);
+    ship.rotation.set(pitch, yaw, bank);
     refreshShipMaterials();
     for (const gm of shipGlowMats) {
       gm.mat.opacity = Math.max(0, gm.base * (0.86 + 0.16 * Math.sin(time * 3.2 + gm.phase) + pulse * 0.45));
     }
 
-    camX = damp(camX, shipX * 0.85 + steerX * 0.45, 4.0, dt);
-    camY = damp(camY, shipY * 0.55 + 3.3 + steerY * 0.25, 4.0, dt);
-    lookX = damp(lookX, shipX * 0.9 + steerX * 1.35, 4.2, dt);
-    lookY = damp(lookY, shipY * 0.7 + 1.25 + steerY * 0.4, 4.2, dt);
-    camRoll = damp(camRoll, -steerX * 0.032, 3.6, dt);
-    camera.position.set(camX, camY, 9.4);
+    const camFwdX = -Math.sin(yaw), camFwdZ = -Math.cos(yaw);
+    const camRightX = Math.cos(yaw), camRightZ = -Math.sin(yaw);
+    // Feed forward the speed lag so the chase camera holds its intended
+    // distance at any speed and during long turns.
+    const camBack = 9.2 - speed / 5.0;
+    camX = damp(camX, shipX - camFwdX * camBack, 5.0, dt);
+    camZ = damp(camZ, shipZ - camFwdZ * camBack, 5.0, dt);
+    camY = damp(camY, shipY + 1.5 + steerY * 0.25, 7.0, dt);
+    const camFloor = terrainHeightJS(camX, camZ) + 1.45;
+    if (camY < camFloor) camY = camFloor;
+    const lookAhead = 18.0 + speed / 5.2;
+    lookX = damp(lookX, shipX + camFwdX * lookAhead + camRightX * steerX * 1.4, 5.2, dt);
+    lookZ = damp(lookZ, shipZ + camFwdZ * lookAhead + camRightZ * steerX * 1.4, 5.2, dt);
+    lookY = damp(lookY, shipY + 0.2 + steerY * 0.4, 5.2, dt);
+    camRoll = damp(camRoll, -steerX * 0.085, 3.6, dt);
+    camera.position.set(camX, camY, camZ);
     const shake = pulse * pulse * (started ? 1 : 0.35);
     if (shake > 0.001) {
       camera.position.x += Math.sin(time * 57) * 0.05 * shake;
       camera.position.y += Math.cos(time * 47) * 0.04 * shake;
     }
-    camera.lookAt(lookX, lookY, -18);
+    camera.lookAt(lookX, lookY, lookZ);
     camera.rotateZ(camRoll + Math.sin(time * 0.35) * 0.006);
     sky.position.copy(camera.position);
+
+    // Keep the painted key light anchored to the world as the camera turns.
+    _invCamQ.copy(camera.quaternion).invert();
+    _sunView.copy(SUN_WORLD).applyQuaternion(_invCamQ);
+    GOUACHE_SUN.value.copy(_sunView);
+    ecosystem.setSunView(_sunView);
 
     trailAccum += dt * (started ? 75 : 38) * effectScale();
     while (trailAccum >= 1) {

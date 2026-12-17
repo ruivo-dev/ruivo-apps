@@ -119,19 +119,20 @@ export function createEcosystem(THREE, config) {
   }
 
   /**
-   * CPU copy of the terrain height in the app's terrain vertex shader.
-   * Used only at placement / recycle time so props sit on floor edges & walls.
+   * CPU copy of the app's terrain height (used for placement/recycle only).
+   * The app passes its live terrainHeight; this fallback mirrors it.
    */
-  function terrainHeight(wx, wz) {
+  function fallbackTerrainHeight(wx, wz) {
     var dx = Math.abs(wx - canyonCenter(wz));
     var hw = corridorHalf(wz);
     var t = Math.max(0, (dx - hw) / 8);
     var tLump = clamp(t, 0, 1.4);
     var lumps = Math.sin(wz * 0.16 + wx * 0.24 + 0.6) * 1.1 * tLump
               + Math.sin(wz * 0.071 - wx * 0.33 + 2.1) * 1.6 * tLump;
-    var ridge = t * Math.sqrt(t) * (
+    var raw = t * Math.sqrt(t) * (
       11 + 2.4 * Math.sin(wz * 0.07 + wx * 0.11) + 1.3 * Math.sin(wz * 0.031 - 0.7) + lumps
     );
+    var ridge = 16 * (1 - Math.exp(-raw / 16));
     var floorMask = 1 - smoothstep(hw - 0.8, hw + 2.4, dx);
     var dune = Math.sin(wz * 0.23 + wx * 0.42) * 0.16 + Math.sin(wz * 0.11 - wx * 0.65) * 0.11;
     var fork = forkZone(wz);
@@ -141,8 +142,21 @@ export function createEcosystem(THREE, config) {
     var fx = (dx - 4.4) / 1.35;
     var forkChannels = -0.3 * fork * Math.exp(-fx * fx);
     var riverBed = -0.42 * Math.exp(-dx * dx * 0.3) * (1 - fork * 0.92);
-    return ridge + dune * floorMask + riverBed + median + forkChannels;
+    // Middle peaks (one per 36-unit cell), same hash as the shader.
+    var cell = Math.floor(wz / 36);
+    var zc = (cell + 0.5) * 36;
+    var h1 = Math.sin(cell * 127.1 + 13.7) * 43758.5453;
+    h1 = h1 - Math.floor(h1);
+    var h2 = Math.sin(cell * 311.7 + 7.3) * 24634.6345;
+    h2 = h2 - Math.floor(h2);
+    var px = canyonCenter(zc) + (h1 * 2 - 1) * 4.5;
+    var pr = 7.5 + h2 * 4.5;
+    var pdx = wx - px, pdz = (wz - zc) * 1.05;
+    var pt = Math.max(0, 1 - Math.sqrt(pdx * pdx + pdz * pdz) / pr);
+    var peak = (4.5 + h2 * 7) * pt * pt * (3 - 2 * pt) * smoothstep(20, 50, Math.abs(wz));
+    return ridge + dune * floorMask + riverBed + median + forkChannels + peak;
   }
+  var terrainHeight = typeof cfg.terrainHeight === "function" ? cfg.terrainHeight : fallbackTerrainHeight;
 
   function makeFallbackGlowTexture() {
     if (typeof document !== "undefined" && document.createElement) {
@@ -201,9 +215,9 @@ export function createEcosystem(THREE, config) {
   var _c = new THREE.Color();
 
   // ---------- Shared distance fog (injected into MeshBasicMaterial) ----------
-  var fogNear = { value: 52 };
-  var fogFar = { value: 195 };
-  var fogColor = { value: colors.horizon };
+  var fogNear = { value: 40 };
+  var fogFar = { value: 130 };
+  var fogColor = { value: colors.horizon.clone() };
 
   function applyFog(material, mode) {
     material.onBeforeCompile = function (shader) {
@@ -402,7 +416,7 @@ export function createEcosystem(THREE, config) {
     "  float dist = max(1.0, -mv.z);",
     "  gl_PointSize = aSize * pulse * uSizeScale * uPixelRatio * (240.0 / dist);",
     "  gl_PointSize = min(gl_PointSize, 86.0 * uPixelRatio);",
-    "  vFade = 1.0 - smoothstep(75.0, 190.0, dist);",
+    "  vFade = 1.0 - smoothstep(48.0, 126.0, dist);",
     "  gl_Position = projectionMatrix * mv;",
     "}",
   ].join("\n");
@@ -921,18 +935,18 @@ export function createEcosystem(THREE, config) {
   var fernGeo = buildFernGeometry();
   var rockGeo = buildRockGeometry();
 
-  // ---------- Prop counts (60 recycled set-dressing props total) ----------
-  var FAN_A_COUNT = 12;
-  var FAN_B_COUNT = 8;
-  var MUSHROOM_COUNT = 22;
-  var ROOT_COUNT = 6;
-  var VINE_COUNT = 18;
-  var TUFT_COUNT = 90;
-  var FERN_COUNT = 20;
-  var ROCK_COUNT = 26;
-  var JELLY_COUNT = 6;
-  var FREE_GLOW_COUNT = 12;
-  var SPORE_COUNT = 220;
+  // ---------- Prop counts (open-world set dressing streamed around the ship) ----------
+  var FAN_A_COUNT = 14;
+  var FAN_B_COUNT = 10;
+  var MUSHROOM_COUNT = 28;
+  var ROOT_COUNT = 8;
+  var VINE_COUNT = 24;
+  var TUFT_COUNT = 140;
+  var FERN_COUNT = 32;
+  var ROCK_COUNT = 36;
+  var JELLY_COUNT = 8;
+  var FREE_GLOW_COUNT = 14;
+  var SPORE_COUNT = 240;
 
   // Halo-point bookkeeping. Each prop owns a contiguous slice of these arrays.
   var glowRoleData = [];
@@ -945,38 +959,109 @@ export function createEcosystem(THREE, config) {
     glowPhaseData.push(rand(0, Math.PI * 2));
   }
 
+  // Free-flight world state (updated from the app every frame).
+  var ship = { x: canyonCenter(0), y: 5, z: 0, yaw: 0 };
+
+  // Initial props fill a disc around the ship; recycled props respawn on a far
+  // ring hidden beyond the fog, so the world stays populated in every direction
+  // and nothing pops into view when the ship turns around.
+  var initialPlacement = true;
+
+  function worldPos(initMin, initMax) {
+    var ang = rand(0, Math.PI * 2);
+    var d;
+    if (initialPlacement) {
+      d = Math.sqrt(rand(initMin * initMin, initMax * initMax));
+    } else {
+      d = rand(127, 140);
+    }
+    return { x: ship.x - Math.sin(ang) * d, z: ship.z - Math.cos(ang) * d };
+  }
+
+  function isGone(x, z, range) {
+    var dx = x - ship.x, dz = z - ship.z;
+    return dx * dx + dz * dz > range * range;
+  }
+
+  var RECYCLE_RANGE = 152;
+
+  function placeFan(p) {
+    var pos = worldPos(16, 120);
+    p.x = pos.x; p.wz = pos.z;
+    p.scale = rand(1.05, 2.8) * p.scaleMul;
+    p.rotY = ship.yaw + rand(-0.55, 0.55);
+    p.rotZ = rand(-0.1, 0.1);
+    p.phase = rand(0, Math.PI * 2);
+    p.y = terrainHeight(p.x, p.wz) - 0.3;
+  }
+
+  function placeMushroom(p) {
+    var pos = worldPos(11, 118);
+    p.x = pos.x; p.wz = pos.z;
+    p.scale = rand(0.85, 1.95);
+    p.rotY = rand(0, Math.PI * 2);
+    p.phase = rand(0, Math.PI * 2);
+    p.y = terrainHeight(p.x, p.wz) - 0.25;
+  }
+
+  function placeRoot(p) {
+    var pos = worldPos(16, 116);
+    p.x = pos.x; p.wz = pos.z;
+    p.scale = rand(0.95, 1.25);
+    p.rotY = rand(0, Math.PI * 2);
+    p.phase = rand(0, Math.PI * 2);
+    p.y = terrainHeight(p.x, p.wz);
+  }
+
+  function placeVine(p) {
+    var pos = worldPos(12, 116);
+    p.x = pos.x; p.wz = pos.z;
+    p.scale = rand(0.8, 1.6);
+    p.rotY = rand(0, Math.PI * 2);
+    p.rotZ = rand(-0.08, 0.08);
+    p.phase = rand(0, Math.PI * 2);
+    p.y = terrainHeight(p.x, p.wz) + rand(4.0, 9.0);
+  }
+
+  function placeJelly(p) {
+    var pos = worldPos(12, 114);
+    p.x = pos.x; p.wz = pos.z;
+    p.scale = rand(0.8, 1.4);
+    p.phase = rand(0, Math.PI * 2);
+    p.baseY = terrainHeight(p.x, p.wz) + rand(4.5, 10.5);
+    p.y = p.baseY;
+  }
+
+  function placeFreeGlow(p) {
+    var pos = worldPos(8, 116);
+    p.x = pos.x; p.wz = pos.z;
+    p.y = terrainHeight(p.x, p.wz) + rand(5.0, 12.0);
+    p.amp = rand(0.4, 1.2);
+    p.phase = rand(0, Math.PI * 2);
+  }
+
+  function placeSpore(p) {
+    var pos = worldPos(4, 108);
+    p.x = pos.x; p.wz = pos.z;
+    p.y = terrainHeight(p.x, p.wz) + rand(0.8, 10.0);
+    p.amp = rand(0.3, 1.1);
+    p.phase = rand(0, Math.PI * 2);
+  }
+
   function makeFanProps(count, variant, fanGeoData) {
     var arr = [];
     var scaleMul = variant === 1 ? 1.12 : 1.0;
     for (var i = 0; i < count; i++) {
-      var home = {
-        localZ: rand(-6, -155),
-        side: rand(0, 1) < 0.5 ? -1 : 1,
-        edge: rand(0.5, 5.8),
-        scale: rand(1.05, 2.8) * scaleMul,
-        rotY: 0,
-        rotZ: rand(-0.1, 0.1),
-        phase: rand(0, Math.PI * 2),
-      };
-      home.rotY = (home.side > 0 ? -Math.PI / 2 : Math.PI / 2) + rand(-0.24, 0.24);
       var role = rand(0, 1) < 0.55 ? 0 : 1;
       var p = {
-        home: home,
-        wz: home.localZ,
-        side: home.side,
-        edge: home.edge,
-        scale: home.scale,
-        scaleMul: scaleMul,
-        rotY: home.rotY,
-        rotZ: home.rotZ,
-        phase: home.phase,
+        x: 0, y: 0, wz: 0, side: 1,
+        scale: 1, scaleMul: scaleMul,
+        rotY: 0, rotZ: 0, phase: 0,
         anchors: fanGeoData.anchors,
         glowStart: glowRoleData.length,
         glowCount: fanGeoData.anchors.length,
       };
-      p.dx = corridorHalf(p.wz) + p.edge;
-      p.x = canyonCenter(p.wz) + p.side * p.dx;
-      p.y = terrainHeight(p.x, p.wz) - 0.3;
+      placeFan(p);
       for (var k = 0; k < p.glowCount; k++) {
         addGlow(role, 1.3 + k * 0.7);
       }
@@ -988,31 +1073,16 @@ export function createEcosystem(THREE, config) {
   function makeMushroomProps(count, anchors) {
     var arr = [];
     for (var i = 0; i < count; i++) {
-      var home = {
-        localZ: rand(-5, -150),
-        side: rand(0, 1) < 0.5 ? -1 : 1,
-        edge: rand(0.5, 6.2),
-        scale: rand(0.85, 1.95),
-        rotY: rand(0, Math.PI * 2),
-        phase: rand(0, Math.PI * 2),
-      };
       var role = rand(0, 1) < 0.45 ? 0 : (rand(0, 1) < 0.5 ? 1 : 2);
       var p = {
-        home: home,
-        wz: home.localZ,
-        side: home.side,
-        edge: home.edge,
-        scale: home.scale,
-        rotY: home.rotY,
-        phase: home.phase,
+        x: 0, y: 0, wz: 0,
+        scale: 1, rotY: 0, phase: 0,
         role: role,
         anchors: anchors,
         glowStart: glowRoleData.length,
         glowCount: anchors.length,
       };
-      p.dx = corridorHalf(p.wz) + p.edge;
-      p.x = canyonCenter(p.wz) + p.side * p.dx;
-      p.y = terrainHeight(p.x, p.wz) - 0.25;
+      placeMushroom(p);
       for (var k = 0; k < p.glowCount; k++) {
         addGlow(role, 1.5 + rand(0, 0.9));
       }
@@ -1024,25 +1094,15 @@ export function createEcosystem(THREE, config) {
   function makeRootProps(count, anchors) {
     var arr = [];
     for (var i = 0; i < count; i++) {
-      var home = {
-        localZ: rand(-20, -180),
-        scale: rand(0.95, 1.2),
-        rotY: rand(-0.18, 0.18),
-        phase: rand(0, Math.PI * 2),
-      };
       var role = rand(0, 1) < 0.5 ? 0 : 1;
       var p = {
-        home: home,
-        wz: home.localZ,
-        scale: home.scale,
-        rotY: home.rotY,
-        phase: home.phase,
+        x: 0, y: 0, wz: 0,
+        scale: 1, rotY: 0, phase: 0,
         anchors: anchors,
         glowStart: glowRoleData.length,
         glowCount: anchors.length,
       };
-      p.x = canyonCenter(p.wz);
-      p.y = 0;
+      placeRoot(p);
       for (var k = 0; k < p.glowCount; k++) {
         addGlow(k % 2 === 0 ? role : 2, 2.2 + k * 0.25);
       }
@@ -1054,34 +1114,15 @@ export function createEcosystem(THREE, config) {
   function makeVineProps(count, anchors) {
     var arr = [];
     for (var i = 0; i < count; i++) {
-      var home = {
-        localZ: rand(-5, -150),
-        side: rand(0, 1) < 0.5 ? -1 : 1,
-        edge: rand(0.4, 5.2),
-        topY: rand(14.0, 20.0),
-        scale: rand(0.8, 1.6),
-        rotY: rand(0, Math.PI * 2),
-        rotZ: rand(-0.08, 0.08),
-        phase: rand(0, Math.PI * 2),
-      };
       var role = rand(0, 1) < 0.6 ? 2 : 0;
       var p = {
-        home: home,
-        wz: home.localZ,
-        side: home.side,
-        edge: home.edge,
-        topY: home.topY,
-        scale: home.scale,
-        rotY: home.rotY,
-        rotZ: home.rotZ,
-        phase: home.phase,
+        x: 0, y: 0, wz: 0,
+        scale: 1, rotY: 0, rotZ: 0, phase: 0,
         anchors: anchors,
         glowStart: glowRoleData.length,
         glowCount: anchors.length,
       };
-      p.dx = corridorHalf(p.wz) + p.edge;
-      p.x = canyonCenter(p.wz) + p.side * p.dx;
-      p.y = p.topY;
+      placeVine(p);
       for (var k = 0; k < p.glowCount; k++) {
         addGlow(role, 1.8 + k * 0.5);
       }
@@ -1093,31 +1134,15 @@ export function createEcosystem(THREE, config) {
   function makeJellyProps(count, anchors) {
     var arr = [];
     for (var i = 0; i < count; i++) {
-      var home = {
-        localZ: rand(-8, -135),
-        side: rand(0, 1) < 0.5 ? -1 : 1,
-        edge: rand(0.9, 2.4),
-        baseY: rand(3.5, 13.6),
-        scale: rand(0.8, 1.4),
-        phase: rand(0, Math.PI * 2),
-      };
       var role = rand(0, 1) < 0.55 ? 2 : 0;
       var p = {
-        home: home,
-        wz: home.localZ,
-        side: home.side,
-        edge: home.edge,
-        baseY: home.baseY,
-        scale: home.scale,
-        phase: home.phase,
-        role: role,
+        x: 0, y: 0, wz: 0, baseY: 6,
+        scale: 1, phase: 0, role: role,
         anchors: anchors,
         glowStart: glowRoleData.length,
         glowCount: 3,
       };
-      p.dx = corridorHalf(p.wz) - p.edge;
-      p.x = canyonCenter(p.wz) + p.side * p.dx;
-      p.y = p.baseY;
+      placeJelly(p);
       addGlow(2, 3.4);
       addGlow(role, 1.3);
       addGlow(role, 1.3);
@@ -1129,24 +1154,13 @@ export function createEcosystem(THREE, config) {
   function makeFreeGlows(count) {
     var arr = [];
     for (var i = 0; i < count; i++) {
-      var home = {
-        localZ: rand(-10, -170),
-        dx: rand(-1, 1),
-        y: rand(14.0, 20.0),
-        amp: rand(0.4, 1.2),
-        phase: rand(0, Math.PI * 2),
-      };
       var role = rand(0, 1) < 0.6 ? 2 : 0;
       var p = {
-        home: home,
-        wz: home.localZ,
-        dx: home.dx,
-        y: home.y,
-        amp: home.amp,
-        phase: home.phase,
+        x: 0, wz: 0, y: 10, amp: 1, phase: 0,
         role: role,
         glowIndex: glowRoleData.length,
       };
+      placeFreeGlow(p);
       addGlow(role, rand(3.2, 5.8));
       arr.push(p);
     }
@@ -1154,34 +1168,18 @@ export function createEcosystem(THREE, config) {
   }
 
   function placeGround(p) {
-    var hw = corridorHalf(p.wz);
-    var inner = p.kind === 2 ? 3.0 : 2.6;
-    p.dx = inner + p.edge * Math.max(0.6, hw + 1.1 - inner);
-    p.x = canyonCenter(p.wz) + p.side * p.dx;
+    var pos = worldPos(5, 114);
+    p.wz = pos.z; p.x = pos.x;
+    p.scale = p.kind === 2 ? rand(0.45, 1.15) : (p.kind === 1 ? rand(0.7, 1.4) : rand(0.7, 1.45));
+    p.rotY = rand(0, Math.PI * 2);
+    p.phase = rand(0, Math.PI * 2);
     p.y = terrainHeight(p.x, p.wz) - (p.kind === 2 ? 0.2 * p.scale : 0.02);
   }
 
   function makeGroundProps(count, kind) {
     var arr = [];
     for (var i = 0; i < count; i++) {
-      var home = {
-        localZ: rand(-4, -165),
-        side: rand(0, 1) < 0.5 ? -1 : 1,
-        edge: rand(0.02, 0.98),
-        scale: kind === 2 ? rand(0.45, 1.15) : (kind === 1 ? rand(0.7, 1.4) : rand(0.7, 1.45)),
-        rotY: rand(0, Math.PI * 2),
-        phase: rand(0, Math.PI * 2),
-      };
-      var p = {
-        kind: kind,
-        home: home,
-        wz: home.localZ,
-        side: home.side,
-        edge: home.edge,
-        scale: home.scale,
-        rotY: home.rotY,
-        phase: home.phase,
-      };
+      var p = { kind: kind, x: 0, y: 0, wz: 0, scale: 1, rotY: 0, phase: 0 };
       placeGround(p);
       arr.push(p);
     }
@@ -1286,21 +1284,9 @@ export function createEcosystem(THREE, config) {
   var sporePhases = new Float32Array(SPORE_COUNT);
 
   for (var si = 0; si < SPORE_COUNT; si++) {
-    var shome = {
-      localZ: rand(-4, -165),
-      dx: rand(-1, 1),
-      y: rand(0.4, 16.5),
-      amp: rand(0.3, 1.1),
-      phase: rand(0, Math.PI * 2),
-    };
-    sporeProps.push({
-      home: shome,
-      wz: shome.localZ,
-      dx: shome.dx,
-      y: shome.y,
-      amp: shome.amp,
-      phase: shome.phase,
-    });
+    var sp = { x: 0, wz: 0, y: 4, amp: 1, phase: 0 };
+    placeSpore(sp);
+    sporeProps.push(sp);
     sporeSizes[si] = rand(0.28, 0.75);
     sporeRoles[si] = rand(0, 1) < 0.75 ? 2 : 0;
     sporePhases[si] = rand(0, Math.PI * 2);
@@ -1334,24 +1320,11 @@ export function createEcosystem(THREE, config) {
     }
   }
 
-  function updateFanGroup(mesh, props, time, scroll) {
+  function updateFanGroup(mesh, props, time) {
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
-      var lz = p.wz + scroll;
-      if (lz > 16) {
-        p.wz -= rand(70, 150);
-        p.side = rand(0, 1) < 0.5 ? -1 : 1;
-        p.edge = rand(0.5, 5.8);
-        p.dx = corridorHalf(p.wz) + p.edge;
-        p.scale = rand(1.05, 2.8) * p.scaleMul;
-        p.rotY = (p.side > 0 ? -Math.PI / 2 : Math.PI / 2) + rand(-0.24, 0.24);
-        p.rotZ = rand(-0.1, 0.1);
-        p.phase = rand(0, Math.PI * 2);
-        p.x = canyonCenter(p.wz) + p.side * p.dx;
-        p.y = terrainHeight(p.x, p.wz) - 0.3;
-        lz = p.wz + scroll;
-      }
-      dummy.position.set(p.x, p.y, lz);
+      if (isGone(p.x, p.wz, RECYCLE_RANGE)) placeFan(p);
+      dummy.position.set(p.x, p.y, p.wz);
       dummy.rotation.set(
         Math.sin(time * 0.45 + p.phase) * 0.025,
         p.rotY,
@@ -1365,24 +1338,12 @@ export function createEcosystem(THREE, config) {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
-  function updateMushrooms(stem, cap, stemInkM, capInkM, props, time, scroll) {
+  function updateMushrooms(stem, cap, stemInkM, capInkM, props, time) {
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
-      var lz = p.wz + scroll;
-      if (lz > 16) {
-        p.wz -= rand(60, 130);
-        p.side = rand(0, 1) < 0.5 ? -1 : 1;
-        p.edge = rand(0.5, 6.2);
-        p.dx = corridorHalf(p.wz) + p.edge;
-        p.scale = rand(0.85, 1.95);
-        p.rotY = rand(0, Math.PI * 2);
-        p.phase = rand(0, Math.PI * 2);
-        p.x = canyonCenter(p.wz) + p.side * p.dx;
-        p.y = terrainHeight(p.x, p.wz) - 0.25;
-        lz = p.wz + scroll;
-      }
+      if (isGone(p.x, p.wz, RECYCLE_RANGE)) placeMushroom(p);
       var s = p.scale * (1 + 0.012 * Math.sin(time * 1.1 + p.phase));
-      dummy.position.set(p.x, p.y, lz);
+      dummy.position.set(p.x, p.y, p.wz);
       dummy.rotation.set(
         0,
         p.rotY + Math.sin(time * 0.3 + p.phase) * 0.04,
@@ -1402,20 +1363,11 @@ export function createEcosystem(THREE, config) {
     capInkM.instanceMatrix.needsUpdate = true;
   }
 
-  function updateRoots(mesh, inkMesh, props, time, scroll) {
+  function updateRoots(mesh, inkMesh, props, time) {
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
-      var lz = p.wz + scroll;
-      if (lz > 16) {
-        p.wz -= rand(90, 170);
-        p.scale = rand(0.95, 1.2);
-        p.rotY = rand(-0.18, 0.18);
-        p.phase = rand(0, Math.PI * 2);
-        p.x = canyonCenter(p.wz);
-        p.y = 0;
-        lz = p.wz + scroll;
-      }
-      dummy.position.set(p.x, p.y, lz);
+      if (isGone(p.x, p.wz, RECYCLE_RANGE)) placeRoot(p);
+      dummy.position.set(p.x, p.y, p.wz);
       dummy.rotation.set(0, p.rotY + Math.sin(time * 0.2 + p.phase) * 0.012, 0);
       dummy.scale.set(p.scale, p.scale, p.scale);
       dummy.updateMatrix();
@@ -1427,25 +1379,11 @@ export function createEcosystem(THREE, config) {
     inkMesh.instanceMatrix.needsUpdate = true;
   }
 
-  function updateVines(mesh, props, time, scroll) {
+  function updateVines(mesh, props, time) {
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
-      var lz = p.wz + scroll;
-      if (lz > 16) {
-        p.wz -= rand(60, 130);
-        p.side = rand(0, 1) < 0.5 ? -1 : 1;
-        p.edge = rand(0.4, 5.2);
-        p.dx = corridorHalf(p.wz) + p.edge;
-        p.topY = rand(14.0, 20.0);
-        p.scale = rand(0.8, 1.6);
-        p.rotY = rand(0, Math.PI * 2);
-        p.rotZ = rand(-0.08, 0.08);
-        p.phase = rand(0, Math.PI * 2);
-        p.x = canyonCenter(p.wz) + p.side * p.dx;
-        p.y = p.topY;
-        lz = p.wz + scroll;
-      }
-      dummy.position.set(p.x, p.y, lz);
+      if (isGone(p.x, p.wz, RECYCLE_RANGE)) placeVine(p);
+      dummy.position.set(p.x, p.y, p.wz);
       dummy.rotation.set(
         Math.sin(time * 0.4 + p.phase) * 0.03,
         p.rotY,
@@ -1459,38 +1397,30 @@ export function createEcosystem(THREE, config) {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
-  function updateJellies(bell, tendril, props, time, scroll, shipX, shipY, started, flow) {
+  function updateJellies(bell, tendril, props, time, started, flow) {
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
-      var lz = p.wz + scroll;
-      if (lz > 16) {
-        p.wz -= rand(50, 110);
-        p.side = rand(0, 1) < 0.5 ? -1 : 1;
-        p.edge = rand(0.9, 2.4);
-        p.dx = corridorHalf(p.wz) - p.edge;
-        p.baseY = rand(3.5, 13.6);
-        p.scale = rand(0.8, 1.4);
-        p.phase = rand(0, Math.PI * 2);
-        p.x = canyonCenter(p.wz) + p.side * p.dx;
-        p.y = p.baseY;
-        lz = p.wz + scroll;
-      }
+      if (isGone(p.x, p.wz, RECYCLE_RANGE)) placeJelly(p);
       var bobAmp = started ? 0.55 : 0.35;
       var bob = Math.sin(time * 0.9 + p.phase) * bobAmp;
       var sway = Math.sin(time * 0.5 + p.phase * 1.3) * 0.35;
       var pulse = 1 + Math.sin(time * 1.6 + p.phase) * 0.08;
       var px = p.x + sway;
       var py = p.baseY + bob;
+      var pz = p.wz;
       if (started) {
-        var ddx = p.x - shipX;
-        var ddy = p.baseY - shipY;
-        var d2 = ddx * ddx + ddy * ddy;
-        var near = d2 < 49 ? 1 - d2 / 49 : 0;
+        var ddx = p.x - ship.x;
+        var ddy = p.baseY - ship.y;
+        var ddz = p.wz - ship.z;
+        var d2 = ddx * ddx + ddy * ddy + ddz * ddz;
+        var near = d2 < 64 ? 1 - d2 / 64 : 0;
         var push = near * near;
-        px += (ddx >= 0 ? 1 : -1) * push * 0.7;
+        var hl = Math.sqrt(ddx * ddx + ddz * ddz) || 1;
+        px += (ddx / hl) * push * 0.8;
+        pz += (ddz / hl) * push * 0.8;
         py += push * 0.55;
       }
-      dummy.position.set(px, py, lz);
+      dummy.position.set(px, py, pz);
       dummy.rotation.set(
         Math.sin(time * 0.4 + p.phase) * 0.08 + flow * 0.08,
         0,
@@ -1506,23 +1436,13 @@ export function createEcosystem(THREE, config) {
     tendril.instanceMatrix.needsUpdate = true;
   }
 
-  function updateGround(mesh, inkMesh, props, time, scroll) {
+  function updateGround(mesh, inkMesh, props, time) {
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
-      var lz = p.wz + scroll;
-      if (lz > 16) {
-        p.wz -= rand(35, 115);
-        p.side = rand(0, 1) < 0.5 ? -1 : 1;
-        p.edge = rand(0.02, 0.98);
-        p.scale = p.kind === 2 ? rand(0.45, 1.15) : (p.kind === 1 ? rand(0.7, 1.4) : rand(0.7, 1.45));
-        p.rotY = rand(0, Math.PI * 2);
-        p.phase = rand(0, Math.PI * 2);
-        placeGround(p);
-        lz = p.wz + scroll;
-      }
+      if (isGone(p.x, p.wz, RECYCLE_RANGE)) placeGround(p);
       var s = p.scale;
       var sway = p.kind === 2 ? 0 : Math.sin(time * 0.8 + p.phase) * 0.045;
-      dummy.position.set(p.x, p.y, lz);
+      dummy.position.set(p.x, p.y, p.wz);
       dummy.rotation.set(sway * 0.6, p.rotY + Math.sin(time * 0.3 + p.phase) * 0.035, sway);
       if (p.kind === 2) dummy.scale.set(s, s * (0.82 + 0.12 * Math.sin(p.phase * 3.0)), s);
       else dummy.scale.set(s, s * (0.9 + 0.12 * Math.sin(p.phase * 2.0)), s);
@@ -1548,113 +1468,30 @@ export function createEcosystem(THREE, config) {
     mesh.instanceColor.needsUpdate = true;
   }
 
-  function applyReset(scroll) {
-    var i, p;
-    for (i = 0; i < fanAProps.length; i++) {
-      p = fanAProps[i];
-      p.wz = p.home.localZ - scroll;
-      p.side = p.home.side;
-      p.edge = p.home.edge;
-      p.dx = corridorHalf(p.wz) + p.edge;
-      p.scale = p.home.scale;
-      p.rotY = p.home.rotY;
-      p.rotZ = p.home.rotZ;
-      p.phase = p.home.phase;
-      p.x = canyonCenter(p.wz) + p.side * p.dx;
-      p.y = terrainHeight(p.x, p.wz) - 0.3;
-    }
-    for (i = 0; i < fanBProps.length; i++) {
-      p = fanBProps[i];
-      p.wz = p.home.localZ - scroll;
-      p.side = p.home.side;
-      p.edge = p.home.edge;
-      p.dx = corridorHalf(p.wz) + p.edge;
-      p.scale = p.home.scale;
-      p.rotY = p.home.rotY;
-      p.rotZ = p.home.rotZ;
-      p.phase = p.home.phase;
-      p.x = canyonCenter(p.wz) + p.side * p.dx;
-      p.y = terrainHeight(p.x, p.wz) - 0.3;
-    }
-    for (i = 0; i < mushroomProps.length; i++) {
-      p = mushroomProps[i];
-      p.wz = p.home.localZ - scroll;
-      p.side = p.home.side;
-      p.edge = p.home.edge;
-      p.dx = corridorHalf(p.wz) + p.edge;
-      p.scale = p.home.scale;
-      p.rotY = p.home.rotY;
-      p.phase = p.home.phase;
-      p.x = canyonCenter(p.wz) + p.side * p.dx;
-      p.y = terrainHeight(p.x, p.wz) - 0.25;
-    }
-    for (i = 0; i < rootProps.length; i++) {
-      p = rootProps[i];
-      p.wz = p.home.localZ - scroll;
-      p.scale = p.home.scale;
-      p.rotY = p.home.rotY;
-      p.phase = p.home.phase;
-      p.x = canyonCenter(p.wz);
-      p.y = 0;
-    }
-    for (i = 0; i < vineProps.length; i++) {
-      p = vineProps[i];
-      p.wz = p.home.localZ - scroll;
-      p.side = p.home.side;
-      p.edge = p.home.edge;
-      p.dx = corridorHalf(p.wz) + p.edge;
-      p.topY = p.home.topY;
-      p.scale = p.home.scale;
-      p.rotY = p.home.rotY;
-      p.rotZ = p.home.rotZ;
-      p.phase = p.home.phase;
-      p.x = canyonCenter(p.wz) + p.side * p.dx;
-      p.y = p.topY;
-    }
-    for (i = 0; i < jellyProps.length; i++) {
-      p = jellyProps[i];
-      p.wz = p.home.localZ - scroll;
-      p.side = p.home.side;
-      p.edge = p.home.edge;
-      p.dx = corridorHalf(p.wz) - p.edge;
-      p.baseY = p.home.baseY;
-      p.scale = p.home.scale;
-      p.phase = p.home.phase;
-      p.x = canyonCenter(p.wz) + p.side * p.dx;
-      p.y = p.baseY;
-    }
-    for (i = 0; i < groundPropsAll.length; i++) {
-      p = groundPropsAll[i];
-      p.wz = p.home.localZ - scroll;
-      p.side = p.home.side;
-      p.edge = p.home.edge;
-      p.scale = p.home.scale;
-      p.rotY = p.home.rotY;
-      p.phase = p.home.phase;
-      placeGround(p);
-    }
-    for (i = 0; i < freeGlows.length; i++) {
-      p = freeGlows[i];
-      p.wz = p.home.localZ - scroll;
-      p.dx = p.home.dx;
-      p.y = p.home.y;
-      p.amp = p.home.amp;
-      p.phase = p.home.phase;
-    }
-    for (i = 0; i < sporeProps.length; i++) {
-      p = sporeProps[i];
-      p.wz = p.home.localZ - scroll;
-      p.dx = p.home.dx;
-      p.y = p.home.y;
-      p.amp = p.home.amp;
-      p.phase = p.home.phase;
-    }
+  function applyReset() {
+    var i;
+    initialPlacement = true;
+    for (i = 0; i < fanAProps.length; i++) placeFan(fanAProps[i]);
+    for (i = 0; i < fanBProps.length; i++) placeFan(fanBProps[i]);
+    for (i = 0; i < mushroomProps.length; i++) placeMushroom(mushroomProps[i]);
+    for (i = 0; i < rootProps.length; i++) placeRoot(rootProps[i]);
+    for (i = 0; i < vineProps.length; i++) placeVine(vineProps[i]);
+    for (i = 0; i < jellyProps.length; i++) placeJelly(jellyProps[i]);
+    for (i = 0; i < groundPropsAll.length; i++) placeGround(groundPropsAll[i]);
+    for (i = 0; i < freeGlows.length; i++) placeFreeGlow(freeGlows[i]);
+    for (i = 0; i < sporeProps.length; i++) placeSpore(sporeProps[i]);
     activity = 0.8;
     resetPending = false;
+    initialPlacement = false;
   }
 
-  function update(dt, time, scroll, speed, shipX, shipY, started) {
-    if (resetPending) applyReset(scroll);
+  function update(dt, time, shipX, shipY, shipZ, yaw, speed, started) {
+    ship.x = shipX;
+    ship.y = shipY;
+    ship.z = shipZ;
+    ship.yaw = yaw;
+    if (resetPending) applyReset();
+    initialPlacement = false;
 
     var safeDt = dt > 0.1 ? 0.1 : (dt > 0 ? dt : 0);
     var targetActivity = started ? 1 : 0.72;
@@ -1668,7 +1505,7 @@ export function createEcosystem(THREE, config) {
     pointSecondary.value = colors.secondary;
     pointOrb.value = colors.orb;
     pointPixelRatio.value = dpr;
-    fogColor.value = colors.horizon;
+    fogColor.value.copy(colors.horizon).lerp(colors.orb, 0.34);
 
     _c.setRGB(1, 1, 1).lerp(colors.accent, 0.045).lerp(colors.secondary, 0.025);
     foliageMat.uniforms.uTint.value.copy(_c);
@@ -1678,53 +1515,37 @@ export function createEcosystem(THREE, config) {
     sporeMat.uniforms.uOpacity.value = 0.32 + activity * 0.22;
     sporeMat.uniforms.uSizeScale.value = 0.8 + activity * 0.2;
 
-    updateFanGroup(fanAMesh, fanAProps, time, scroll);
-    updateFanGroup(fanBMesh, fanBProps, time, scroll);
-    updateMushrooms(stemMesh, capMesh, stemInk, capInk, mushroomProps, time, scroll);
-    updateRoots(rootMesh, rootInk, rootProps, time, scroll);
-    updateVines(vineMesh, vineProps, time, scroll);
-    updateJellies(bellMesh, tendrilMesh, jellyProps, time, scroll, shipX, shipY, started, flow);
-    updateGround(tuftMesh, null, tuftProps, time, scroll);
-    updateGround(fernMesh, null, fernProps, time, scroll);
-    updateGround(rockMesh, rockInk, rockProps, time, scroll);
+    updateFanGroup(fanAMesh, fanAProps, time);
+    updateFanGroup(fanBMesh, fanBProps, time);
+    updateMushrooms(stemMesh, capMesh, stemInk, capInk, mushroomProps, time);
+    updateRoots(rootMesh, rootInk, rootProps, time);
+    updateVines(vineMesh, vineProps, time);
+    updateJellies(bellMesh, tendrilMesh, jellyProps, time, started, flow);
+    updateGround(tuftMesh, null, tuftProps, time);
+    updateGround(fernMesh, null, fernProps, time);
+    updateGround(rockMesh, rockInk, rockProps, time);
 
     // Overhead drifting spore blooms (free halo points).
     for (var i = 0; i < freeGlows.length; i++) {
       var f = freeGlows[i];
-      var flz = f.wz + scroll;
-      if (flz > 16) {
-        f.wz -= rand(70, 150);
-        f.dx = rand(-1, 1);
-        f.y = rand(14.0, 20.0);
-        f.amp = rand(0.4, 1.2);
-        f.phase = rand(0, Math.PI * 2);
-      }
-      var fspan = corridorHalf(f.wz) + 2.0;
-      var fx = canyonCenter(f.wz) + f.dx * fspan + Math.sin(time * 0.25 + f.phase) * f.amp;
+      if (isGone(f.x, f.wz, RECYCLE_RANGE)) placeFreeGlow(f);
+      var fx = f.x + Math.sin(time * 0.25 + f.phase) * f.amp;
       var fy = f.y + Math.sin(time * 0.5 + f.phase * 1.3) * f.amp * 0.6;
       var fo = f.glowIndex * 3;
       glowPositions[fo] = fx;
       glowPositions[fo + 1] = fy;
-      glowPositions[fo + 2] = f.wz + scroll;
+      glowPositions[fo + 2] = f.wz;
     }
 
     // Pollen / spore motes.
     for (var s = 0; s < sporeProps.length; s++) {
       var sp = sporeProps[s];
-      var slz = sp.wz + scroll;
-      if (slz > 18) {
-        sp.wz -= rand(60, 130);
-        sp.dx = rand(-1, 1);
-        sp.y = rand(0.4, 16.5);
-        sp.amp = rand(0.3, 1.1);
-        sp.phase = rand(0, Math.PI * 2);
-      }
-      var sspan = corridorHalf(sp.wz) + 3.0;
-      var sx = canyonCenter(sp.wz) + sp.dx * sspan + Math.sin(time * 0.35 + sp.phase) * sp.amp;
+      if (isGone(sp.x, sp.wz, RECYCLE_RANGE)) placeSpore(sp);
+      var sx = sp.x + Math.sin(time * 0.35 + sp.phase) * sp.amp;
       var sy = sp.y + Math.sin(time * 0.5 + sp.phase * 1.7) * sp.amp * 0.6;
       sporePositions[s * 3] = sx;
       sporePositions[s * 3 + 1] = sy;
-      sporePositions[s * 3 + 2] = sp.wz + scroll;
+      sporePositions[s * 3 + 2] = sp.wz;
     }
 
     glowPosAttr.needsUpdate = true;
@@ -1744,13 +1565,19 @@ export function createEcosystem(THREE, config) {
     if (typeof r === "number" && r > 0) dpr = Math.min(r, 2);
   }
 
+  // Key light in view space so shading stays fixed to the world in turns.
+  function setSunView(v) {
+    gouacheSun.value.copy(v).normalize();
+  }
+
   // Initialise instance matrices and point positions before the first render.
-  update(0, 0, 0, 12, canyonCenter(0), 4.6, false);
+  update(0, 0, canyonCenter(0), 5.0, 0, 0, 12, false);
 
   return {
     group: group,
     update: update,
     reset: reset,
     setPixelRatio: setPixelRatio,
+    setSunView: setSunView,
   };
 }
