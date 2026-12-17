@@ -85,6 +85,9 @@ export function createEcosystem(THREE, config) {
     : function (a, b) { return a + Math.random() * (b - a); };
 
   var world = cfg.world || createWorld();
+  // Optional rule mask from other world systems (e.g. structures.js) so props
+  // never grow inside buildings, bridges or ruins.
+  var exclude = typeof cfg.exclude === "function" ? cfg.exclude : null;
   var canyonCenter = typeof cfg.canyonCenter === "function"
     ? cfg.canyonCenter
     : world.canyonCenter;
@@ -1043,6 +1046,7 @@ export function createEcosystem(THREE, config) {
 
     function plantRule(riverMargin, maxSlope, maxHeight, minCenterDist) {
       return function (x, z) {
+        if (exclude && exclude(x, z)) return false;
         if (!world.canPlaceGround(x, z, {
           riverMargin: riverMargin,
           maxSlope: maxSlope,
@@ -1182,6 +1186,7 @@ export function createEcosystem(THREE, config) {
     for (var ri = 0; ri < 4; ri++) {
       if (rng() < 0.65) {
         pos = tryPlace(rng, function (x, z) {
+          if (exclude && exclude(x, z)) return false;
           if (!world.canPlaceGround(x, z, { riverMargin: 0.6, maxSlope: 1.3, maxHeight: 15.0 })) return false;
           return world.biomeAt(x, z) !== "peak";
         }, 0.8, 3);
