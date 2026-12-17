@@ -32,6 +32,12 @@
         </svg>
         <span id="visitors">0</span>
       </div>
+      <button id="photo-btn" class="icon-btn photo-toggle" type="button" aria-label="Photo mode (P)" aria-pressed="false" aria-controls="photo-bar">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path d="M4.5 8.2h3l1.4-2.2h6.2l1.4 2.2h3A1.5 1.5 0 0 1 21 9.7v8.1a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.8V9.7a1.5 1.5 0 0 1 1.5-1.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <circle cx="12" cy="13.3" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+      </button>
       <button id="map-btn" class="icon-btn map-toggle" type="button" aria-label="Hide minimap (M)" aria-pressed="true" aria-controls="minimap">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
           <path d="M4.6 6.9 9.3 4.6l5.4 2.3 4.7-2.3v12.2l-4.7 2.3-5.4-2.3-4.7 2.3V6.9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
@@ -90,6 +96,10 @@
         <div class="hint desktop-hint">
           <span class="keys"><kbd>M</kbd></span>
           <span>Minimap &amp; compass</span>
+        </div>
+        <div class="hint desktop-hint">
+          <span class="keys"><kbd>P</kbd></span>
+          <span>Photo mode</span>
         </div>
         <div class="hint touch-hint">
           <span class="touch-icon"></span>
