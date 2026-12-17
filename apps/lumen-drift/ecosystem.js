@@ -79,6 +79,7 @@
  */
 import { createWorld } from "./world.js";
 import { createFlora } from "./flora.js";
+import { createHeroes } from "./heroes.js";
 
 export function createEcosystem(THREE, config) {
   "use strict";
@@ -537,6 +538,20 @@ export function createEcosystem(THREE, config) {
     mergeGeoms: mergeGeoms,
     paintGeometry: paintGeometry,
   });
+
+  // LD-032 hero family: the parasol tree at three scales. Same registry shape,
+  // so placement, instancing, region tint and halo anchors come for free.
+  var heroes = createHeroes(THREE, {
+    mergeGeoms: mergeGeoms,
+    paintGeometry: paintGeometry,
+  });
+  for (var heroBatch in heroes.batches) {
+    if (!Object.prototype.hasOwnProperty.call(heroes.batches, heroBatch)) continue;
+    if (!flora.batches[heroBatch]) flora.batches[heroBatch] = heroes.batches[heroBatch];
+  }
+  for (var heroSp = 0; heroSp < heroes.species.length; heroSp++) {
+    flora.species.push(heroes.species[heroSp]);
+  }
 
   // ---------- Set piece 1: giant ribbed fan / coral frond ----------
   function buildFanGeometry(bladeCount, height, spread, tipColor, seed) {
@@ -1427,6 +1442,7 @@ export function createEcosystem(THREE, config) {
       ? glowCapMat
       : (fbBatch.sway ? foliageSwayMat : foliageMat);
     floraMeshes[fbName] = makeInstanced(fbBatch.geometry, fbMat, fbBatch.capacity);
+    floraMeshes[fbName].name = "flora:" + fbName;
   }
 
   function initShades(mesh, count, salt) {
