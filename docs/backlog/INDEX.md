@@ -40,5 +40,5 @@ Updated: 2026-12-17 · 36 items
 | LD-032 | WS-R | Art direction and asset pipeline | done | ws20-art |
 | LD-033 | WS-R | Mobile performance budget and device pass | done | ws21-mobile |
 | LD-034 | WS-R | Onboarding: the first 60 seconds | done | ws22-onboarding |
-| LD-035 | WS-R | Meta progression and unlocks | todo | null |
+| LD-035 | WS-R | Meta progression and unlocks | claimed | ws24-meta |
 | LD-036 | WS-R | Upgrade Three.js to current release | done | ws23-three |
