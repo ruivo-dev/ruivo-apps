@@ -1,8 +1,14 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.14.0";
+export const VERSION = "0.14.1";
 
 export const CHANGELOG = [
+  {
+    version: "0.14.1",
+    notes: [
+      "Deterministic smoke test moved into the repo (scripts/smoke.mjs)",
+    ],
+  },
   {
     version: "0.14.0",
     notes: [

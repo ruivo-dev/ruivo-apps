@@ -4,6 +4,12 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.14.1 — 2026-12-17
+
+- Smoke test now ships in the repo (`scripts/smoke.mjs`) and compares a
+  deterministic seeded snapshot at a fixed pose/time instead of flaky live
+  counts.
+
 ## 0.14.0 — 2026-12-17
 
 - Audio settings panel (top bar or `O`): master, ambience and effects volume

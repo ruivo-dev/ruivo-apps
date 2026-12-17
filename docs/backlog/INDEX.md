@@ -15,7 +15,7 @@ Updated: 2026-12-17 · 35 items
 | LD-007 | WS-7 | Audio depth: river layer, landmark gongs, ship whoosh | done | ws10-polish |
 | LD-008 | WS-BE | Backend: daily seed + leaderboard + ghost ships | todo | null |
 | LD-009 | WS-6 | Fauna/ships mobile perf pass | done | ws8-world |
-| LD-010 | WS-TEST | Fix timing-sensitive determinism check in smoke harness | claimed | ws14-harness |
+| LD-010 | WS-TEST | Fix timing-sensitive determinism check in smoke harness | done | ws14-harness |
 | LD-011 | WS-5 | Minimap: discovered-landmark fog of war | done | ws7-guided-trail |
 | LD-012 | WS-OPS | Backlog automation: scheduled triage thread | todo | null |
 | LD-013 | WS-5 | Minimap + compass guidance HUD | done | d6d99de |
