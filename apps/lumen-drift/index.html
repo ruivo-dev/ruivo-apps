@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Lumen Drift — an immersive browser flight through a living canyon at apps.ruivo.dev">
+  <meta name="theme-color" content="#050a14">
+  <title>Lumen Drift · apps.ruivo.dev</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="brand" href="https://ruivo.dev" aria-label="ruivo.dev">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>ruivo<span class="brand-dim">.dev</span></span>
+    </a>
+    <div class="top-actions">
+      <div class="score-chip" id="score-chip" aria-live="polite" aria-label="Lights collected">
+        <span class="score-star" aria-hidden="true">✦</span>
+        <span id="score">0</span>
+      </div>
+      <button id="sound-btn" class="icon-btn" type="button" aria-label="Mute sound" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path class="speaker" d="M4 9.2v5.6h3.6L12.8 19V5L7.6 9.2H4z" fill="currentColor"/>
+          <path class="waves" d="M15.6 8.6a4.8 4.8 0 0 1 0 6.8M18.2 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          <path class="mute" d="M15.8 9.4l4.8 5.2M20.6 9.4l-4.8 5.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <a class="back" href="/">
+        <svg class="back-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.75 3.5 5.25 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>All apps</span>
+      </a>
+    </div>
+  </header>
+
+  <section id="intro" class="overlay" aria-labelledby="intro-title">
+    <div class="panel">
+      <span class="eyebrow">Interactive experiment</span>
+      <h1 id="intro-title">Lumen <em>Drift</em></h1>
+      <p class="lede">Glide through a breathing canyon. Chase drifting lights — every few shift the world to a new color.</p>
+
+      <div class="hints" aria-hidden="true">
+        <div class="hint desktop-hint">
+          <span class="keys"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></span>
+          <span>Steer &amp; fly</span>
+        </div>
+        <div class="hint touch-hint">
+          <span class="touch-icon"></span>
+          <span>Drag anywhere to fly</span>
+        </div>
+      </div>
+
+      <button id="start-btn" class="start-btn" type="button">Tap to drift <span aria-hidden="true">→</span></button>
+      <p class="fine">Sound on · No install · Runs in your browser</p>
+    </div>
+  </section>
+
+  <div id="tip" class="tip" aria-hidden="true">Drag to steer · Arrow keys work too</div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
