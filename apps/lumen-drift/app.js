@@ -1,4 +1,4 @@
-import * as THREE from "./three.module.min.js";
+import * as THREE from "./three.module.min.js?v=3e690ac7d1";
 
 (() => {
   "use strict";
