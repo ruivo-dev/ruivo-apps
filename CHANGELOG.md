@@ -4,6 +4,14 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.13.0 — 2026-12-17
+
+- Structures now fade with distance like flora and fauna (no more crisp
+  pop-in beyond the haze).
+- Ship/structure avoidance: beacons, pavilion decks, rails and bridge arches
+  are solid; the ship softly lifts and steers around them instead of flying
+  through.
+
 ## 0.12.0 — 2026-12-17
 
 - Photo mode: orbit and zoom while frozen (drag, mouse wheel, pinch), exported

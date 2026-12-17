@@ -7,7 +7,7 @@ Updated: 2026-12-17 · 24 items
 | ID | Stream | Title | Status | Owner |
 |----|--------|-------|--------|-------|
 | LD-001 | WS-3 | More flora species + procedural textures | done | bc364b8 |
-| LD-002 | WS-4 | Structures collision & avoidance with the ship | claimed | ws12-structures |
+| LD-002 | WS-4 | Structures collision & avoidance with the ship | done | ws12-structures |
 | LD-003 | WS-7 | Guided landmark trail (beacons + map reveal) | done | ws7-guided-trail |
 | LD-004 | WS-7 | Wind currents / updrafts | done | ws9-gameplay |
 | LD-005 | WS-7 | Shrine light deliveries + season bloom | done | ws9-gameplay |
@@ -29,4 +29,4 @@ Updated: 2026-12-17 · 24 items
 | LD-021 | WS-10 | Audio ear pass: tune river, gongs and whoosh | todo | null |
 | LD-022 | WS-9 | Wind: downstream-only bonus and feedback | done | ws13-polish |
 | LD-023 | WS-9 | Delivery chime and persistent lit shrines | done | ws13-polish |
-| LD-024 | WS-4 | Structures distance fog | claimed | ws12-structures |
+| LD-024 | WS-4 | Structures distance fog | done | ws12-structures |
