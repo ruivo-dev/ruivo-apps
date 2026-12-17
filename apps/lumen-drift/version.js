@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.17.0";
+export const VERSION = "0.18.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.18.0",
+    notes: [
+      "Art direction guide and asset pipeline evaluation",
+      "Hero flora family: parasol trees, saplings and lumen tufts",
+      "Dependency-free glTF export/validation tooling",
+    ],
+  },
   {
     version: "0.17.0",
     notes: [

@@ -4,6 +4,16 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.18.0 — 2026-12-17
+
+- Art direction: [docs/art-direction.md](docs/art-direction.md) style guide
+  (shape language, silhouette rules, scale hierarchy, region palettes,
+  material rules) plus before/after plates in `docs/art/`.
+- Asset pipeline evaluation in [docs/asset-pipeline.md](docs/asset-pipeline.md)
+  with a glTF prototype round trip.
+- Hero flora family (`heroes.js`): parasol tree, sapling and lumen tuft at three
+  scales, merged into the flora registry (+3 draw calls, +6.7k triangles).
+
 ## 0.17.0 — 2026-12-17
 
 - Region identity: region-specific terrain treatments, painted gate seams
