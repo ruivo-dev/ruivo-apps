@@ -19,7 +19,7 @@
  *   // every frame, next to ecosystem.update():
  *   structures.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
  *
- * Returns { group, update, reset, structures, stats, isExcluded, nearest, drainEvents }.
+ * Returns { group, update, reset, structures, stats, isExcluded, nearest, floorAt, drainEvents }.
  *
  * What it builds
  * --------------
@@ -42,10 +42,23 @@
  *   - the whole system streams around the ship (ACTIVE_RADIUS) with hysteresis,
  *     reusing the same deterministic anchors every time you come back.
  *
+ * Distance fog
+ * ------------
+ * Every structure material fades into the same warm horizon haze as the
+ * terrain, flora and fauna (LD-024), so structures dissolve smoothly instead
+ * of popping in crisp at the streaming radius. The range lives in shared
+ * uniforms, so the draw-call count is unchanged.
+ *
+ * Ship avoidance
+ * --------------
+ * `floorAt(x, y, z)` returns the lowest safe flight height near a structure
+ * (LD-002). app.js lifts the ship over towers, pavilion roofs and bridge
+ * decks with it; the bridge arches stay open so you can fly underneath.
+ *
  * `structures` is a live array of { id, type, name, x, y, z, active } descriptors
  * for the active set; minimap.js already accepts it via getStructures().
  */
-import { createWorld } from "./world.js";
+import { createWorld, smoothstep } from "./world.js";
 
 const TAU = Math.PI * 2;
 
@@ -222,6 +235,98 @@ export function anchorsNear(world, centerZ, radius = ACTIVE_RADIUS) {
 }
 
 // ---------------------------------------------------------------------------
+// LD-002: ship-vs-structure avoidance
+// ---------------------------------------------------------------------------
+// Solid columns per structure type, in local space (y = 0 at the foundation
+// top, before the anchor scale/rotation). `r` is the painted footprint and
+// `top` the height the ship is lifted to; `y0` is the underside, so the open
+// space under a dock deck stays flyable. A soft ring outside the footprint
+// eases the lift in instead of snapping the ship up.
+const SHIP_RADIUS = 1.2;   // half-width of the skiff, wings included
+const SHIP_HALF_H = 0.7;   // half-height, used for passing under masonry
+
+const STRUCTURE_SOLIDS = {
+  beacon: [
+    { x: 0, z: 0, r: 1.8, y0: -2.0, top: 12.6 },     // tower, lantern, roof
+  ],
+  pavilion: [
+    { x: 0, z: 0, r: 3.6, y0: -5.0, top: 6.7 },      // stilts, hut, two-tier roof
+    { x: -6.4, z: 0, r: 3.5, y0: 1.7, top: 3.6 },    // dock deck, rail and lanterns
+  ],
+  ruins: [
+    { x: 0, z: 0, r: 5.5, y0: -4.0, top: 4.5 },      // platform, stones, dome
+  ],
+};
+
+// World -> structure local: rotate by -rotY, then divide by the anchor scale.
+// The result is a shared scratch record: callers use it immediately and never
+// keep it, so the per-frame avoidance loop allocates nothing.
+const _local = { x: 0, z: 0, sc: 1 };
+function localOf(a, x, z) {
+  const sc = a.scale || 1;
+  const rot = a.rotY || 0;
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const dx = x - a.x;
+  const dz = z - a.z;
+  _local.x = (dx * cos - dz * sin) / sc;
+  _local.z = (dx * sin + dz * cos) / sc;
+  _local.sc = sc;
+  return _local;
+}
+
+function columnFloor(a, v, x, y, z) {
+  const p = localOf(a, x, z);
+  const ly = (y - a.y) / p.sc;
+  if (ly + SHIP_HALF_H < v.y0 || ly >= v.top) return -Infinity;
+  const d = Math.hypot(p.x - v.x, p.z - v.z);
+  const solid = v.r + SHIP_RADIUS;
+  // Wider structures get a wider ease-in ring; small ones stay tight so a
+  // near miss beside the lane never turns into an invisible elevator.
+  const outer = solid + Math.max(1.0, v.r * 0.6);
+  if (d >= outer) return -Infinity;
+  const ramp = 1 - smoothstep(solid, outer, d);
+  return a.y + p.sc * (ly + (v.top - ly) * ramp);
+}
+
+// A bridge is a wall with three arch openings: the ship may fly through an
+// arch, but the piers, spandrels and the deck itself are solid.
+function bridgeFloor(a, x, y, z) {
+  const p = localOf(a, x, z);
+  const ly = (y - a.y) / p.sc;
+  const top = a.y + 9.7 * p.sc;
+  // End piers.
+  if (Math.abs(p.x) > 13.0 && Math.abs(p.x) < 15.6 && Math.abs(p.z) < 2.0) return top;
+  if (Math.abs(p.z) > 2.4 || Math.abs(p.x) > 13.0) return -Infinity;
+  if (ly >= 9.7) return -Infinity;                     // above the parapet
+  if (ly + SHIP_HALF_H < -0.2) return -Infinity;       // below the arch sill
+  const R = 30 / 6 - 0.55;
+  const spring = 8.4 * 0.33;
+  for (let i = -1; i <= 1; i++) {
+    const dxa = Math.abs(p.x - i * 10);
+    if (dxa > R) continue;
+    const arc = spring + Math.sqrt(Math.max(0, R * R - dxa * dxa));
+    if (ly - SHIP_HALF_H > -0.2 && ly + SHIP_HALF_H < arc) return -Infinity;
+  }
+  return top;
+}
+
+// Lowest safe flight height at (x, y, z) for one structure anchor, or
+// -Infinity when the ship is clear. Used by the app's soft avoidance.
+export function structureFloorAt(a, x, y, z) {
+  if (!a) return -Infinity;
+  if (a.type === "bridge") return bridgeFloor(a, x, y, z);
+  const list = STRUCTURE_SOLIDS[a.type];
+  if (!list) return -Infinity;
+  let floor = -Infinity;
+  for (let i = 0; i < list.length; i++) {
+    const f = columnFloor(a, list[i], x, y, z);
+    if (f > floor) floor = f;
+  }
+  return floor;
+}
+
+// ---------------------------------------------------------------------------
 // Factory
 // ---------------------------------------------------------------------------
 
@@ -243,6 +348,13 @@ export function createStructures(THREE, deps) {
   const SUN_WORLD = new THREE.Vector3(-0.38, 0.82, 0.42).normalize();
 
   // ---------- Gouache / ink materials ----------
+
+  // Shared distance fog (LD-024), same soft haze as flora/fauna so nothing
+  // pops in crisp at the streaming radius. One uniform object per value is
+  // reused by every structure material: no extra draw calls, no per-material
+  // copies to keep in sync.
+  const fogNear = { value: 30 };
+  const fogFar = { value: 108 };
 
   const STRUCT_VERT = `
     attribute vec3 color;
@@ -277,8 +389,11 @@ export function createStructures(THREE, deps) {
     uniform vec3 uAccent;
     uniform vec3 uSecondary;
     uniform vec3 uHorizon;
+    uniform vec3 uOrb;
     uniform vec3 uShade;
     uniform vec3 uRim;
+    uniform float uFogNear;
+    uniform float uFogFar;
     varying vec3 vColor;
     varying float vTint;
     varying vec3 vNormalV;
@@ -296,8 +411,10 @@ export function createStructures(THREE, deps) {
       col = mix(col, base * 1.10 + vec3(0.035), smoothstep(0.42, 0.92, ndl) * 0.5);
       float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
       col += uRim * rim * 0.10;
-      float fog = smoothstep(45.0, 145.0, vFogDepth);
-      col = mix(col, uHorizon, fog * 0.93);
+      // Warm horizon haze, matching the terrain/sky at distance.
+      float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
+      vec3 haze = mix(uHorizon, uOrb, 0.34);
+      col = mix(col, haze, fog);
       gl_FragColor = vec4(col, 1.0);
     }
   `;
@@ -307,9 +424,12 @@ export function createStructures(THREE, deps) {
       uAccent: { value: accent },
       uSecondary: { value: secondary },
       uHorizon: { value: horizon },
+      uOrb: { value: orb },
       uShade: { value: new THREE.Color(0.72, 0.67, 0.64) },
       uRim: { value: new THREE.Color(0xfff1d6) },
       uSunWorld: { value: SUN_WORLD },
+      uFogNear: fogNear,
+      uFogFar: fogFar,
     },
     vertexShader: STRUCT_VERT,
     fragmentShader: STRUCT_FRAG,
@@ -332,17 +452,24 @@ export function createStructures(THREE, deps) {
   const INK_FRAG = `
     uniform vec3 uInk;
     uniform vec3 uHorizon;
+    uniform vec3 uOrb;
+    uniform float uFogNear;
+    uniform float uFogFar;
     varying float vFogDepth;
     void main() {
-      float fog = smoothstep(45.0, 145.0, vFogDepth);
-      gl_FragColor = vec4(mix(uInk, uHorizon, fog * 0.9), 1.0);
+      float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
+      vec3 haze = mix(uHorizon, uOrb, 0.34);
+      gl_FragColor = vec4(mix(uInk, haze, fog), 1.0);
     }
   `;
   const inkMat = new THREE.ShaderMaterial({
     uniforms: {
       uInk: { value: new THREE.Color(0x3a2b25) },
       uHorizon: { value: horizon },
+      uOrb: { value: orb },
       uThick: { value: 0.08 },
+      uFogNear: fogNear,
+      uFogFar: fogFar,
     },
     vertexShader: INK_VERT,
     fragmentShader: INK_FRAG,
@@ -374,6 +501,8 @@ export function createStructures(THREE, deps) {
     uniform float uTime;
     uniform vec3 uOrb;
     uniform vec3 uAccent;
+    uniform float uFogNear;
+    uniform float uFogFar;
     varying vec3 vColor;
     varying float vPulse;
     varying float vAlt;
@@ -382,7 +511,7 @@ export function createStructures(THREE, deps) {
       float win = 0.62 + 0.38 * sin(uTime * 1.15 + 1.7);
       float beacon = 0.55 + 0.45 * sin(uTime * 2.1);
       float p = mix(win, beacon, vPulse);
-      float fade = 1.0 - smoothstep(60.0, 190.0, vFogDepth);
+      float fade = 1.0 - smoothstep(uFogNear, uFogFar, vFogDepth);
       vec3 tint = mix(uOrb, uAccent, vAlt);
       vec3 col = tint * vColor * (0.55 + p * 1.5);
       gl_FragColor = vec4(col * fade, fade * (0.3 + p * 0.7));
@@ -393,6 +522,8 @@ export function createStructures(THREE, deps) {
       uTime: { value: 0 },
       uOrb: { value: orb },
       uAccent: { value: accent },
+      uFogNear: fogNear,
+      uFogFar: fogFar,
     },
     vertexShader: GLOW_VERT,
     fragmentShader: GLOW_FRAG,
@@ -417,18 +548,24 @@ export function createStructures(THREE, deps) {
       uTime: { value: 0 },
       uPixelRatio: { value: typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1 },
       uOrb: { value: orb },
+      uFogNear: fogNear,
+      uFogFar: fogFar,
     },
     vertexShader: `
       attribute float aPhase;
       uniform float uTime;
       uniform float uPixelRatio;
+      uniform float uFogNear;
+      uniform float uFogFar;
       varying float vFade;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float dist = max(1.0, -mv.z);
         float pulse = 0.66 + 0.34 * sin(uTime * 2.0 + aPhase);
         gl_PointSize = clamp(10.0 * uPixelRatio * (150.0 / dist) * pulse, 2.5 * uPixelRatio, 64.0 * uPixelRatio);
-        vFade = (1.0 - smoothstep(120.0, 205.0, dist)) * pulse;
+        // The beacon spark reads a little further than the masonry, but is
+        // still fully gone before the streaming radius (LD-024).
+        vFade = (1.0 - smoothstep(uFogNear + 40.0, uFogFar + 70.0, dist)) * pulse;
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -906,13 +1043,14 @@ export function createStructures(THREE, deps) {
     beaconPosAttr.needsUpdate = true;
     beaconGeo.attributes.aPhase.needsUpdate = true;
 
-    // Live descriptor array for minimap / fauna.
+    // Live descriptor array for minimap / fauna. rotY/scale are also what the
+    // ship avoidance needs, so it can work from this public list.
     structures.length = 0;
     for (let i = 0; i < kept.length; i++) {
       const a = kept[i];
       structures.push({
         id: a.id, type: a.type, name: a.name,
-        x: a.x, y: a.y, z: a.z, active: true,
+        x: a.x, y: a.y, z: a.z, rotY: a.rotY, scale: a.scale, active: true,
       });
     }
 
@@ -998,6 +1136,17 @@ export function createStructures(THREE, deps) {
     return best ? { structure: best, distance: Math.sqrt(bestD) } : null;
   }
 
+  // Soft ship avoidance (LD-002): the lowest safe flight height around the
+  // active structures. app.js lifts the ship to it, like the terrain cushion.
+  function floorAt(x, y, z) {
+    let floor = -Infinity;
+    for (let i = 0; i < structures.length; i++) {
+      const f = structureFloorAt(structures[i], x, y, z);
+      if (f > floor) floor = f;
+    }
+    return floor;
+  }
+
   function drainEvents() {
     return events.splice(0, events.length);
   }
@@ -1024,6 +1173,7 @@ export function createStructures(THREE, deps) {
     stats,
     isExcluded,
     nearest,
+    floorAt,
     drainEvents,
     get lastPing() { return lastPing; },
   };

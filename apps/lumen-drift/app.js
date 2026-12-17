@@ -2865,6 +2865,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     fauna.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     ecosystem.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     structures.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
+    // LD-002: structures are solid. Lift the ship over a tower, pavilion roof
+    // or bridge deck it would otherwise clip; the bridge arches stay open so
+    // you can still fly underneath.
+    const structureFloor = structures.floorAt(shipX, shipY, shipZ);
+    if (structureFloor > shipY) {
+      shipY = Math.min(structureFloor, 22.5);
+      vy = Math.max(vy, 0);
+    }
     wind.update(dt, time, shipX, shipY, shipZ, started);
     gameplay.update(dt, time, shipX, shipY, shipZ, started);
     const found = gameplay.drainEvents();
