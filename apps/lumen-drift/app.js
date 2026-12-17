@@ -1,4 +1,5 @@
 import * as THREE from "./three.module.min.js?v=3e690ac7d1";
+import { createEcosystem } from "./ecosystem.js?v=601692092a";
 
 (() => {
   "use strict";
@@ -22,12 +23,16 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   const damp = (cur, target, lambda, dt) => cur + (target - cur) * (1 - Math.exp(-lambda * dt));
   const rand = (a, b) => a + Math.random() * (b - a);
 
-  // ---------- Palettes ----------
+  // ---------- Biomes (earthy mossy world with bioluminescent pops) ----------
   const PALETTES = [
-    { accent: 0x5eead4, secondary: 0x8b5cf6, deep: 0x050a14, horizon: 0x18285e, orb: 0x9cfff0 },
-    { accent: 0xf472b6, secondary: 0xfb923c, deep: 0x120711, horizon: 0x4a1d5c, orb: 0xffc4e3 },
-    { accent: 0x93c5fd, secondary: 0x34d399, deep: 0x041019, horizon: 0x0e4a5c, orb: 0xb5e1ff },
-    { accent: 0xfde68a, secondary: 0xf472b6, deep: 0x140b05, horizon: 0x5b2a1e, orb: 0xfff0b8 },
+    // 0 — Jade Dawn: misty emerald valley, peach haze, coral blossoms
+    { accent: 0x6ff7cf, secondary: 0xff9a6b, orb: 0xffe9a6, deep: 0x123a3e, horizon: 0xe3b78f, rock: 0x5e4a3f, moss: 0x2f6b55 },
+    // 1 — Ember Bloom: terracotta cliffs, amber spores, rose light
+    { accent: 0xffd166, secondary: 0xff6f91, orb: 0xffe2b0, deep: 0x3a1b2e, horizon: 0xf2a36b, rock: 0x6b3f3a, moss: 0x5d5a38 },
+    // 2 — Lagoon Dusk: indigo twilight, violet mist, aqua glow
+    { accent: 0x6ee7ff, secondary: 0xc084fc, orb: 0xbff7ff, deep: 0x0d1c3a, horizon: 0x6d7fb0, rock: 0x2c3e55, moss: 0x1f5c5a },
+    // 3 — Violet Haze: mauve dream, chartreuse fireflies, pale lilac
+    { accent: 0xd8ff8a, secondary: 0xff8ad8, orb: 0xfff4c2, deep: 0x2a1b3d, horizon: 0xc79bc0, rock: 0x54435f, moss: 0x4d7a5f },
   ];
   const PALETTE_STEP = 5;
 
@@ -36,12 +41,16 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   const curDeep = new THREE.Color(PALETTES[0].deep);
   const curHorizon = new THREE.Color(PALETTES[0].horizon);
   const curOrb = new THREE.Color(PALETTES[0].orb);
+  const curRock = new THREE.Color(PALETTES[0].rock);
+  const curMoss = new THREE.Color(PALETTES[0].moss);
 
   const targetAccent = new THREE.Color(PALETTES[0].accent);
   const targetSecondary = new THREE.Color(PALETTES[0].secondary);
   const targetDeep = new THREE.Color(PALETTES[0].deep);
   const targetHorizon = new THREE.Color(PALETTES[0].horizon);
   const targetOrb = new THREE.Color(PALETTES[0].orb);
+  const targetRock = new THREE.Color(PALETTES[0].rock);
+  const targetMoss = new THREE.Color(PALETTES[0].moss);
 
   function setTargetPalette(index) {
     const p = PALETTES[index % PALETTES.length];
@@ -50,6 +59,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     targetDeep.setHex(p.deep);
     targetHorizon.setHex(p.horizon);
     targetOrb.setHex(p.orb);
+    targetRock.setHex(p.rock);
+    targetMoss.setHex(p.moss);
   }
 
   function snapPalette(index) {
@@ -59,6 +70,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     curDeep.setHex(p.deep);
     curHorizon.setHex(p.horizon);
     curOrb.setHex(p.orb);
+    curRock.setHex(p.rock);
+    curMoss.setHex(p.moss);
   }
 
   // ---------- Renderer ----------
@@ -79,7 +92,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     return;
   }
 
-  renderer.setClearColor(0x050a14, 1);
+  renderer.setClearColor(0x0c2024, 1);
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -104,6 +117,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     uniform vec3 uSecondary;
     uniform vec3 uDeep;
     uniform vec3 uHorizon;
+    uniform vec3 uOrb;
     varying vec3 vDir;
 
     float hash21(vec2 p) {
@@ -127,38 +141,70 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
       vec3 d = normalize(vDir);
       float y = d.y;
 
-      vec3 col = mix(uHorizon, uDeep, smoothstep(-0.02, 0.62, y));
-      col = mix(col * 0.4, col, smoothstep(-0.4, 0.0, y));
+      // Painterly gradient: warm mist hugging the horizon under a deep canopy of sky
+      float grad = smoothstep(-0.06, 0.74, y);
+      grad = floor(grad * 5.0 + 0.5) / 5.0 * 0.35 + grad * 0.65;
+      vec3 col = mix(uHorizon, uDeep, grad);
+      col = mix(col, uOrb, (1.0 - smoothstep(0.0, 0.24, abs(y + 0.01))) * 0.18);
+      col *= mix(0.55, 1.0, smoothstep(-0.45, 0.0, y));
 
-      // Aurora curtains
-      vec2 p = d.xz / max(0.22, abs(y) + 0.38);
-      float n = vnoise(vec2(p.x * 0.65 + uTime * 0.035, p.y * 0.35 - uTime * 0.02));
-      n += 0.5 * vnoise(vec2(p.x * 1.3 - uTime * 0.05, p.y * 0.7 + 4.2));
-      float band1 = sin(p.y * 2.6 + n * 2.2 + p.x * 0.55 + uTime * 0.12);
-      float r1 = smoothstep(0.6, 0.98, band1) * smoothstep(0.02, 0.28, y) * (1.0 - smoothstep(0.55, 0.86, y));
-      float band2 = sin(p.y * 1.9 - n * 1.8 - uTime * 0.1 + 1.7);
-      float r2 = smoothstep(0.66, 0.98, band2) * smoothstep(0.0, 0.22, y) * (1.0 - smoothstep(0.45, 0.78, y));
-      col += uAccent * r1 * 0.34 + uSecondary * r2 * 0.28;
+      // Broad drifting cloud veils
+      vec2 cp = vec2(d.x, d.z) / (abs(y) + 0.42);
+      float n1 = vnoise(vec2(cp.x * 0.42 + uTime * 0.012, cp.y * 0.85 - uTime * 0.007));
+      float n2 = vnoise(vec2(cp.x * 1.1 - uTime * 0.018 + 3.1, cp.y * 1.8 + 7.7));
+      float cloud = smoothstep(0.5, 0.86, n1 * 0.68 + n2 * 0.42);
+      cloud *= smoothstep(0.0, 0.16, y) * (1.0 - smoothstep(0.46, 0.84, y));
+      vec3 cloudCol = mix(uOrb, vec3(1.0, 0.97, 0.9), 0.35);
+      col = mix(col, cloudCol, cloud * 0.32);
 
-      // Stars
-      vec2 sp = d.xz / (abs(y) + 0.35) * 24.0;
+      // High wispy streaks catching the last light
+      float streak = smoothstep(0.62, 0.9, n2) * smoothstep(0.16, 0.4, y) * (1.0 - smoothstep(0.6, 0.95, y));
+      col += mix(uHorizon, vec3(1.0), 0.35) * streak * 0.13;
+
+      // Sparse stars above the haze
+      vec2 sp = d.xz / (abs(y) + 0.35) * 26.0;
       vec2 cell = floor(sp);
       float rnd = hash21(cell);
-      float star = step(0.93, rnd) * smoothstep(0.34, 0.0, length(fract(sp) - 0.5));
-      star *= 0.55 + 0.45 * sin(uTime * 1.4 + rnd * 30.0);
-      col += vec3(0.72, 0.86, 1.0) * star * smoothstep(0.05, 0.3, y) * 0.9;
+      float star = step(0.955, rnd) * smoothstep(0.3, 0.0, length(fract(sp) - 0.5));
+      star *= 0.55 + 0.45 * sin(uTime * 1.2 + rnd * 40.0);
+      col += vec3(0.85, 0.92, 1.0) * star * smoothstep(0.22, 0.52, y) * 0.75;
 
-      // Distant eclipse-like light source ahead
-      vec3 orbDir = normalize(vec3(0.2, 0.16, -1.0));
-      float od = max(dot(d, orbDir), 0.0);
-      float halo = pow(max(od, 0.0001), 70.0) * 0.45 + pow(max(od, 0.0001), 500.0) * 0.9;
-      col += mix(uAccent, vec3(1.0, 0.94, 0.86), 0.55) * halo * 0.5;
-      float disk = smoothstep(0.99962, 0.99984, od);
-      float rim = smoothstep(0.99938, 0.99962, od) * (1.0 - disk);
-      col = mix(col, vec3(0.012, 0.018, 0.035), disk);
-      col += mix(uAccent, uSecondary, 0.35) * rim * 0.85;
+      // Giant hazy moon hanging over the valley ahead
+      vec3 moonDir = normalize(vec3(-0.22, 0.34, -1.0));
+      float md = max(dot(d, moonDir), 0.0);
+      float moonDisc = smoothstep(0.9969, 0.9977, md);
+      float moonHalo = pow(max(md, 0.0001), 28.0) * 0.46 + pow(max(md, 0.0001), 150.0) * 0.34;
+      col += mix(uOrb, vec3(1.0, 0.95, 0.86), 0.5) * moonHalo * 0.45;
+      float moonBand = 0.5 + 0.5 * sin(d.y * 62.0 + d.x * 24.0 + 1.3);
+      vec3 moonCol = mix(vec3(1.0, 0.95, 0.82), uHorizon, 0.26 + 0.2 * moonBand);
+      col = mix(col, moonCol, moonDisc * 0.93);
 
-      col *= 1.0 + uPulse * 0.18;
+      // Small ringed planet to the upper right
+      vec3 planDir = normalize(vec3(0.4, 0.27, -1.0));
+      float pd = dot(d, planDir);
+      col += mix(uSecondary, uOrb, 0.5) * pow(max(pd, 0.0001), 160.0) * 0.45;
+      if (pd > 0.97) {
+        vec3 tangR = normalize(cross(planDir, vec3(0.0, 1.0, 0.0)));
+        vec3 tangU = normalize(cross(tangR, planDir));
+        vec2 rq = vec2(dot(d, tangR), dot(d, tangU));
+        float ca = cos(0.38), sa = sin(0.38);
+        vec2 rr = vec2(rq.x * ca + rq.y * sa, -rq.x * sa + rq.y * ca);
+        float ringDist = abs(length(rr * vec2(1.0, 3.3)) - 0.062);
+        float ring = (1.0 - smoothstep(0.0, 0.007, ringDist)) * smoothstep(0.985, 0.994, pd);
+        float pDisc = smoothstep(0.99862, 0.99898, pd);
+        col += mix(uOrb, vec3(1.0), 0.3) * ring * 0.55;
+        col = mix(col, mix(uSecondary, vec3(1.0, 0.9, 0.82), 0.35), pDisc * 0.9);
+      }
+
+      // Drifting pollen motes far in the sky
+      vec2 fp = d.xz / (abs(y) + 0.5) * 12.0;
+      vec2 fcell = floor(fp);
+      float frnd = hash21(fcell + 17.0);
+      float mote = step(0.975, frnd) * smoothstep(0.2, 0.0, length(fract(fp) - 0.5));
+      mote *= 0.5 + 0.5 * sin(uTime * 0.9 + frnd * 50.0);
+      col += mix(uOrb, uAccent, 0.4) * mote * smoothstep(0.0, 0.2, y) * 0.5;
+
+      col *= 1.0 + uPulse * 0.16;
       gl_FragColor = vec4(col, 1.0);
     }
   `;
@@ -170,6 +216,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     uSecondary: { value: curSecondary },
     uDeep: { value: curDeep },
     uHorizon: { value: curHorizon },
+    uOrb: { value: curOrb },
   };
 
   const sky = new THREE.Mesh(
@@ -205,11 +252,15 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
       float z = q.y;
       float dx = abs(x - canyonCenter(z));
       float t = max(0.0, (dx - 7.0) / 8.0);
-      float ridge = t * sqrt(t) * (11.0 + 2.4 * sin(z * 0.07 + x * 0.11) + 1.3 * sin(z * 0.031 - 0.7));
+      float tLump = clamp(t, 0.0, 1.4);
+      float lumps = sin(z * 0.16 + x * 0.24 + 0.6) * 1.1 * tLump
+                  + sin(z * 0.071 - x * 0.33 + 2.1) * 1.6 * tLump;
+      float ridge = t * sqrt(t) * (11.0 + 2.4 * sin(z * 0.07 + x * 0.11) + 1.3 * sin(z * 0.031 - 0.7) + lumps);
       float floorMask = 1.0 - smoothstep(6.3, 9.5, dx);
       float dune = sin(z * 0.23 + x * 0.42) * 0.16 + sin(z * 0.11 - x * 0.65) * 0.11;
       float breathe = sin(z * 0.42 + x * 0.28 + uTime * 1.1) * 0.05;
-      return ridge + (dune + breathe) * floorMask;
+      float riverBed = -0.42 * exp(-dx * dx * 0.3);
+      return ridge + (dune + breathe) * floorMask + riverBed;
     }
 
     void main() {
@@ -238,6 +289,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     uniform vec3 uDeep;
     uniform vec3 uHorizon;
     uniform vec3 uOrb;
+    uniform vec3 uRock;
+    uniform vec3 uMoss;
     uniform vec2 uRipple;
     uniform float uRippleAge;
     varying vec3 vNormal;
@@ -248,49 +301,80 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
 
     void main() {
       vec3 n = normalize(vNormal);
-      float slope = 1.0 - clamp(n.y, 0.0, 1.0);
-      float light = max(dot(n, normalize(vec3(0.25, 0.9, 0.35))), 0.0);
-      vec3 col = uDeep * (0.75 + light * 0.95);
-      col += uSecondary * pow(light, 3.0) * 0.07;
+      float up = clamp(n.y, 0.0, 1.0);
+      float slope = 1.0 - up;
+      vec3 p = vPos;
 
-      float wall = smoothstep(0.18, 0.8, slope);
-      float hFac = smoothstep(0.5, 10.0, vH);
-      col += mix(uSecondary, uAccent, hFac) * wall * (0.24 + 0.26 * hFac);
+      // Low warm key light from the moon ahead + cool sky bounce
+      vec3 sunDir = normalize(vec3(-0.25, 0.7, -0.65));
+      float light = max(dot(n, sunDir), 0.0);
+      float sky = 0.5 + 0.5 * n.y;
 
-      // Glowing grid in world space
-      vec2 g = vPos.xz;
-      float lx = abs(fract(g.x * 0.22 + 0.5) - 0.5);
-      float lz = abs(fract(g.y * 0.22 + 0.5) - 0.5);
-      float grid = max(1.0 - smoothstep(0.0, 0.055, lx), 1.0 - smoothstep(0.0, 0.055, lz));
+      // Cheap organic mottling
+      float mott = sin(p.x * 0.31 + sin(p.z * 0.17) * 2.4) * sin(p.z * 0.23 + sin(p.x * 0.29) * 1.8);
+      float mott2 = sin(p.x * 1.3 + p.z * 0.9 + 2.1) * sin(p.z * 1.1 - p.x * 0.6 + 0.4);
+      float detail = mott * 0.6 + mott2 * 0.25;
 
-      // Contour lines on the canyon walls
-      float ch = fract(vH * 0.5 + 0.02);
-      float contour = 1.0 - smoothstep(0.0, 0.06, min(ch, 1.0 - ch));
-      contour *= smoothstep(0.25, 1.5, vH);
+      // Painterly soft-quantized lighting (3-4 cel-like bands)
+      float banded = floor(light * 4.0 + 0.5) / 4.0;
+      light = mix(light, banded, 0.45);
 
-      float far = smoothstep(70.0, 190.0, vDepth);
-      col += uAccent * grid * (0.16 + wall * 0.55) * (1.0 - far * 0.65);
-      col += mix(uAccent, uSecondary, 0.55) * contour * (0.08 + wall * 0.6) * (1.0 - far * 0.5);
+      // Warm soil and stone
+      vec3 rock = uRock * (0.55 + 0.72 * light + 0.22 * sky) + uRock * detail * 0.24;
+      float strata = 0.5 + 0.5 * sin(vH * 1.35 + mott * 1.7 + p.z * 0.05);
+      rock *= 0.86 + 0.22 * strata;
+      rock += uHorizon * pow(light, 2.4) * 0.24 + uSecondary * pow(light, 5.0) * 0.06;
+
+      // Hand-inked contour lines tracing the cliff strata (fades with distance)
+      float ink = abs(fract(vH * 0.44 + mott * 0.16 + p.z * 0.012) - 0.5);
+      float inkLine = 1.0 - smoothstep(0.012, 0.055, ink);
+      float inkFade = 1.0 - smoothstep(48.0, 140.0, vDepth);
+      rock *= 1.0 - inkLine * inkFade * (0.22 + 0.2 * slope);
+
+      // Moss and soft growth hugging ledges and the valley floor
+      float mossMask = smoothstep(0.34, 0.82, up + detail * 0.28 - smoothstep(6.0, 11.0, vH) * 0.22);
+      vec3 moss = mix(uMoss * 0.6, uMoss * 1.18, sky) + uMoss * detail * 0.34;
+      moss = mix(moss, uMoss * 0.6 + uAccent * 0.42, smoothstep(0.55, 0.95, mott2 * 0.5 + 0.5) * 0.22);
+      vec3 col = mix(rock, moss, mossMask);
+
+      // Tiny bioluminescent fungi specks in the moss
+      vec2 sq = vec2(p.x, p.z) * 1.9;
+      vec2 spk = floor(sq);
+      float hsp = fract(sin(dot(spk, vec2(41.7, 289.3))) * 43758.5);
+      float speck = step(0.86, hsp) * smoothstep(0.24, 0.0, length(fract(sq) - 0.5));
+      float twinkle = 0.65 + 0.35 * sin(uTime * 1.5 + hsp * 40.0);
+      col += mix(uAccent, uOrb, step(0.93, hsp)) * speck * mossMask * twinkle * 0.95;
+
+      // Glowing mycelium veins threading the cliff faces
+      float vField = sin(p.x * 0.2 + sin(p.z * 0.13 + p.y * 0.25) * 2.6) * sin(p.y * 0.34 - p.z * 0.08 + 1.3);
+      float vein = pow(max(0.0, 1.0 - abs(vField)), 26.0);
+      float veinMask = smoothstep(0.16, 0.5, slope) * (1.0 - smoothstep(0.78, 0.98, slope));
+      float pulseWave = 0.75 + 0.25 * sin(p.z * 0.5 - uTime * 3.0 + p.x * 0.3);
+      col += mix(uAccent, uSecondary, 0.35) * vein * veinMask * pulseWave * 0.72;
 
       // Luminous river winding down the canyon floor
-      float cdx = abs(vPos.x - vCenter);
-      float riverMask = 1.0 - smoothstep(0.7, 2.7, cdx);
-      float flow = 0.55 + 0.45 * sin(vPos.z * 0.22 - uTime * 2.3 + sin(vPos.x * 0.6) * 0.7);
-      float shimmer = 0.5 + 0.5 * sin(vPos.z * 0.95 - uTime * 4.0 + vPos.x * 1.6);
-      vec3 riverCol = mix(uAccent, uOrb, 0.45);
-      col += riverCol * riverMask * riverMask * (0.18 + flow * 0.24 + shimmer * 0.08);
+      float cdx = abs(p.x - vCenter);
+      float riverEdge = 1.0 - smoothstep(0.55, 2.5, cdx);
+      float bank = (1.0 - smoothstep(1.8, 4.6, cdx)) * (1.0 - riverEdge);
+      float flow = 0.55 + 0.45 * sin(p.z * 0.2 - uTime * 2.1 + sin(p.x * 0.7) * 0.9);
+      float shimmer = 0.5 + 0.5 * sin(p.z * 0.9 - uTime * 3.6 + p.x * 1.9 + mott * 1.2);
+      vec3 riverCol = mix(uOrb, uAccent, 0.3 + 0.3 * shimmer);
+      col += riverCol * riverEdge * riverEdge * (0.32 + flow * 0.28 + shimmer * 0.16);
+      col += uAccent * bank * (0.09 + 0.08 * shimmer);
 
-      // Expanding shockwave ring from collect or pulse
-      float rdist = distance(vPos.xz, uRipple);
+      // Expanding bioluminescent shockwave from collects
+      float rdist = distance(p.xz, uRipple);
       float rad = uRippleAge * 17.0;
-      float rd = (rdist - rad) / 1.5;
+      float rd = (rdist - rad) / 1.7;
       float ring = exp(-rd * rd) * max(0.0, 1.0 - uRippleAge * 1.15);
-      col += mix(uAccent, vec3(1.0), 0.35) * ring * 1.15;
+      col += mix(uOrb, vec3(1.0), 0.3) * ring * 1.05;
 
-      col += uAccent * wall * uPulse * 0.4;
+      col += mix(uAccent, uOrb, 0.5) * slope * uPulse * 0.2;
 
-      float fog = smoothstep(60.0, 200.0, vDepth);
-      col = mix(col, uHorizon, fog);
+      // Misty atmospheric perspective
+      float fog = smoothstep(42.0, 185.0, vDepth);
+      fog = fog * fog * (3.0 - 2.0 * fog);
+      col = mix(col, uHorizon, fog * 0.93);
       gl_FragColor = vec4(col, 1.0);
     }
   `;
@@ -304,6 +388,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     uDeep: { value: curDeep },
     uHorizon: { value: curHorizon },
     uOrb: { value: curOrb },
+    uRock: { value: curRock },
+    uMoss: { value: curMoss },
     uRipple: { value: new THREE.Vector2(0, 0) },
     uRippleAge: { value: 9 },
   };
@@ -344,68 +430,239 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
 
   const glowTexture = makeGlowTexture();
 
+  // ---------- Alien ecosystem (procedural flora, arches, vines, sky jellies, spores) ----------
+  const ecosystem = createEcosystem(THREE, {
+    canyonCenter,
+    glowTexture,
+    colors: {
+      accent: curAccent,
+      secondary: curSecondary,
+      orb: curOrb,
+      deep: curDeep,
+      horizon: curHorizon,
+    },
+    rand,
+  });
+  scene.add(ecosystem.group);
+
+  // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.
+  function applyGradientY(geo, topHex, bottomHex, yMin, yMax) {
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const top = new THREE.Color(topHex);
+    const bot = new THREE.Color(bottomHex);
+    for (let i = 0; i < pos.count; i++) {
+      const t = clamp((pos.getY(i) - yMin) / (yMax - yMin), 0, 1);
+      colors[i * 3] = bot.r + (top.r - bot.r) * t;
+      colors[i * 3 + 1] = bot.g + (top.g - bot.g) * t;
+      colors[i * 3 + 2] = bot.b + (top.b - bot.b) * t;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return geo;
+  }
+
+  function applyWingGradient(geo, rootHex, tipHex, x0, x1) {
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const root = new THREE.Color(rootHex);
+    const tip = new THREE.Color(tipHex);
+    for (let i = 0; i < pos.count; i++) {
+      const t = clamp((pos.getX(i) - x0) / (x1 - x0), 0, 1);
+      colors[i * 3] = root.r + (tip.r - root.r) * t;
+      colors[i * 3 + 1] = root.g + (tip.g - root.g) * t;
+      colors[i * 3 + 2] = root.b + (tip.b - root.b) * t;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return geo;
+  }
+
+  // Shared organic leaf-wing shape (used by the skiff and sky mantas).
+  function makeLeafWingGeo(scale, sweep, lift) {
+    const s = new THREE.Shape();
+    s.moveTo(0.26 * scale, -0.42 * sweep);
+    s.bezierCurveTo(1.05 * scale, -0.74 * sweep, 1.95 * scale, -0.46 * sweep, 2.32 * scale, 0.3 * sweep);
+    s.bezierCurveTo(1.85 * scale, 0.2 * sweep, 1.25 * scale, 0.52 * sweep, 0.98 * scale, 0.88 * sweep);
+    s.bezierCurveTo(0.72 * scale, 0.7 * sweep, 0.46 * scale, 0.4 * sweep, 0.26 * scale, 0.24 * sweep);
+    s.closePath();
+    const g = new THREE.ShapeGeometry(s, 12);
+    g.rotateX(-Math.PI / 2);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      pos.setY(i, (x - 0.26 * scale) * lift);
+    }
+    pos.needsUpdate = true;
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // ---------- Player skiff: an organic seed-pod glider ----------
   const ship = new THREE.Group();
   scene.add(ship);
 
+  // Ribbed seed-pod hull (lathe), nose pointing -Z
+  const hullProfile = [
+    new THREE.Vector2(0.0, -1.24),
+    new THREE.Vector2(0.2, -1.16),
+    new THREE.Vector2(0.36, -0.9),
+    new THREE.Vector2(0.52, -0.42),
+    new THREE.Vector2(0.56, 0.12),
+    new THREE.Vector2(0.42, 0.68),
+    new THREE.Vector2(0.2, 1.05),
+    new THREE.Vector2(0.0, 1.18),
+  ];
+  const hullGeo = new THREE.LatheGeometry(hullProfile, 26);
+  hullGeo.rotateX(-Math.PI / 2);
+  applyGradientY(hullGeo, 0xf6ead2, 0x2c6b68, -0.58, 0.58);
+  // Gentle belly keel ridges for a hand-carved shell silhouette
+  const hullPos = hullGeo.attributes.position;
+  for (let i = 0; i < hullPos.count; i++) {
+    const x = hullPos.getX(i);
+    const y = hullPos.getY(i);
+    const z = hullPos.getZ(i);
+    const rib = 1 + 0.045 * Math.sin(z * 5.2 + Math.abs(x) * 2.0) * clamp(1.0 - Math.abs(y) * 1.2, 0, 1);
+    hullPos.setXYZ(i, x * rib, y * rib, z);
+  }
+  hullGeo.computeVertexNormals();
+
   const shipBodyMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.62,
+    metalness: 0.04,
     emissive: curAccent,
-    emissiveIntensity: 0.85,
-    metalness: 0.35,
-    roughness: 0.28,
-    flatShading: true,
+    emissiveIntensity: 0.07,
   });
-  const shipBody = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), shipBodyMat);
-  shipBody.scale.set(0.82, 0.44, 2.15);
+  const shipBody = new THREE.Mesh(hullGeo, shipBodyMat);
+  shipBody.scale.set(1.12, 0.64, 1.0);
   ship.add(shipBody);
 
-  const canopyMat = new THREE.MeshBasicMaterial({ color: 0xeafffb });
-  const canopy = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), canopyMat);
-  canopy.scale.set(0.9, 0.62, 1.55);
-  canopy.position.set(0, 0.16, -0.55);
+  // Dark glass eye-dome near the nose
+  const canopyGeo = new THREE.SphereGeometry(0.25, 18, 12);
+  applyGradientY(canopyGeo, 0x9fe8da, 0x0b2429, -0.25, 0.25);
+  const canopy = new THREE.Mesh(
+    canopyGeo,
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.16,
+      metalness: 0.2,
+      emissive: curAccent,
+      emissiveIntensity: 0.3,
+    })
+  );
+  canopy.scale.set(0.9, 0.62, 1.35);
+  canopy.position.set(0, 0.32, -0.42);
   ship.add(canopy);
 
+  // Two translucent leaf wings with a soft bioluminescent inner film
+  const wingGeo = makeLeafWingGeo(1.0, 1.0, 0.075);
+  {
+    const pos = wingGeo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const root = new THREE.Color(0xffdda4);
+    const tip = new THREE.Color(0x63c8b4);
+    for (let i = 0; i < pos.count; i++) {
+      const t = clamp((pos.getX(i) - 0.26) / 2.06, 0, 1);
+      colors[i * 3] = root.r + (tip.r - root.r) * t;
+      colors[i * 3 + 1] = root.g + (tip.g - root.g) * t;
+      colors[i * 3 + 2] = root.b + (tip.b - root.b) * t;
+    }
+    wingGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  }
   const wingMat = new THREE.MeshBasicMaterial({
-    color: curSecondary,
+    vertexColors: true,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.86,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const wingGlowMat = new THREE.MeshBasicMaterial({
+    color: curAccent,
+    transparent: true,
+    opacity: 0.16,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
 
-  function makeWing(sign) {
-    const geo = new THREE.BufferGeometry();
-    const verts = new Float32Array([
-      sign * 0.16, 0.0, -0.3,
-      sign * 1.7, 0.02, 0.62,
-      sign * 0.28, 0.0, 0.95,
-      sign * 1.7, 0.02, 0.62,
-      sign * 1.42, 0.62, 0.8,
-      sign * 0.85, 0.02, 0.9,
+  const wingRight = new THREE.Mesh(wingGeo, wingMat);
+  wingRight.position.set(0.24, -0.02, 0.18);
+  wingRight.scale.set(0.78, 1, 0.8);
+  const wingLeft = new THREE.Mesh(wingGeo, wingMat);
+  wingLeft.position.set(-0.24, -0.02, 0.18);
+  wingLeft.scale.set(-0.78, 1, 0.8);
+  const wingGlowR = new THREE.Mesh(wingGeo, wingGlowMat);
+  wingGlowR.position.copy(wingRight.position);
+  wingGlowR.position.y += 0.015;
+  wingGlowR.scale.set(0.72, 1, 0.74);
+  const wingGlowL = new THREE.Mesh(wingGeo, wingGlowMat);
+  wingGlowL.position.copy(wingLeft.position);
+  wingGlowL.position.y += 0.015;
+  wingGlowL.scale.set(-0.72, 1, 0.74);
+  const wingGroupR = new THREE.Group();
+  const wingGroupL = new THREE.Group();
+  wingGroupR.add(wingRight, wingGlowR);
+  wingGroupL.add(wingLeft, wingGlowL);
+  ship.add(wingGroupR, wingGroupL);
+
+  // Trailing feeler tendrils
+  const tailMat = new THREE.MeshBasicMaterial({
+    color: curSecondary,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  function makeTendril(sign) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sign * 0.16, 0.0, 0.95),
+      new THREE.Vector3(sign * 0.28, 0.12, 1.45),
+      new THREE.Vector3(sign * 0.5, 0.3, 1.95),
+      new THREE.Vector3(sign * 0.62, 0.2, 2.4),
     ]);
-    geo.setAttribute("position", new THREE.BufferAttribute(verts, 3));
-    geo.computeVertexNormals();
-    return new THREE.Mesh(geo, wingMat);
+    const geo = new THREE.TubeGeometry(curve, 12, 0.035, 5, false);
+    return new THREE.Mesh(geo, tailMat);
   }
-  ship.add(makeWing(1), makeWing(-1));
+  const tailGroup = new THREE.Group();
+  tailGroup.add(makeTendril(1), makeTendril(-1));
+  ship.add(tailGroup);
+
+  // Glowing engine aperture + halo
+  const engineMat = new THREE.MeshBasicMaterial({ color: curOrb });
+  const engineCore = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 8), engineMat);
+  engineCore.position.set(0, 0.0, 1.18);
+  engineCore.scale.set(1, 0.85, 0.7);
+  ship.add(engineCore);
+
+  const engineRingMat = new THREE.MeshBasicMaterial({
+    color: curAccent,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const engineRing = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.04, 6, 20), engineRingMat);
+  engineRing.position.set(0, 0, 1.08);
+  ship.add(engineRing);
 
   const glowMat = new THREE.SpriteMaterial({
     map: glowTexture,
     color: curAccent,
     transparent: true,
-    opacity: 0.68,
+    opacity: 0.55,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const shipGlow = new THREE.Sprite(glowMat);
-  shipGlow.scale.set(4.2, 4.2, 1);
-  shipGlow.position.set(0, 0, 0.35);
+  shipGlow.scale.set(3.8, 3.8, 1);
+  shipGlow.position.set(0, 0.05, 0.85);
   ship.add(shipGlow);
 
-  scene.add(new THREE.AmbientLight(0xffffff, 1.25));
-  const shipLight = new THREE.PointLight(curAccent, 10, 18, 2);
-  shipLight.position.set(0, 0.4, -0.6);
+  scene.add(new THREE.AmbientLight(0xfff2e0, 2.6));
+  const shipLight = new THREE.PointLight(curAccent, 2.4, 12, 2);
+  shipLight.position.set(0, 0.6, 1.5);
   ship.add(shipLight);
 
   // ---------- Glowing quest orbs ----------
@@ -572,86 +829,185 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     fireflyPosAttr.needsUpdate = true;
   }
 
-  // ---------- Visitor spaceships ----------
+  // ---------- Sky creatures (visitor sightings) ----------
   const visitorGeo = {
-    octa: new THREE.OctahedronGeometry(0.5, 0),
-    cone: (() => {
-      const g = new THREE.ConeGeometry(0.34, 1.8, 5);
-      g.rotateX(-Math.PI / 2);
+    mantaBody: (() => {
+      const g = new THREE.SphereGeometry(0.5, 14, 10);
+      g.scale(0.62, 0.3, 1.75);
+      applyGradientY(g, 0xf3e3c2, 0x1f5558, -0.15, 0.15);
       return g;
     })(),
-    torus: new THREE.TorusGeometry(0.7, 0.11, 6, 18),
-    wing: (() => {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array([
-        0.14, 0, -0.3,
-        0.18, 0, 0.55,
-        1.9, 0.08, 0.78,
-      ]), 3));
-      g.computeVertexNormals();
+    mantaWing: (() => {
+      const g = makeLeafWingGeo(0.95, 1.05, 0.08);
+      applyWingGradient(g, 0xf4d9a8, 0x3f8f86, 0.247, 2.204);
+      return g;
+    })(),
+    mantaTail: (() => {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 1.15),
+        new THREE.Vector3(0.12, 0.08, 1.8),
+        new THREE.Vector3(-0.08, 0.16, 2.5),
+        new THREE.Vector3(0.06, 0.05, 3.2),
+      ]);
+      return new THREE.TubeGeometry(curve, 14, 0.035, 5, false);
+    })(),
+    jellyBell: (() => {
+      const g = new THREE.SphereGeometry(0.62, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.58);
+      g.scale(1, 0.82, 1);
+      applyGradientY(g, 0xffe8d2, 0xcf6f8a, -0.13, 0.51);
+      return g;
+    })(),
+    jellyTentacle: new THREE.CylinderGeometry(0.018, 0.004, 1.35, 5, 1, true),
+    podBody: (() => {
+      const pts = [
+        new THREE.Vector2(0.0, -0.95),
+        new THREE.Vector2(0.16, -0.86),
+        new THREE.Vector2(0.32, -0.55),
+        new THREE.Vector2(0.4, -0.05),
+        new THREE.Vector2(0.34, 0.42),
+        new THREE.Vector2(0.16, 0.8),
+        new THREE.Vector2(0.0, 0.9),
+      ];
+      const g = new THREE.LatheGeometry(pts, 18);
+      g.rotateX(-Math.PI / 2);
+      applyGradientY(g, 0xf0d9b5, 0x8f4638, -0.4, 0.4);
+      return g;
+    })(),
+    podFin: (() => {
+      const g = makeLeafWingGeo(0.58, 0.9, 0.07);
+      applyWingGradient(g, 0xffe2b0, 0xb8553e, 0.151, 1.346);
       return g;
     })(),
   };
-  const visitorCoreMat = new THREE.MeshBasicMaterial({ color: 0xf3fbff });
 
-  function buildVisitorShip(kind, color) {
+  function buildVisitorCreature(kind, color) {
     const group = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
     const glowMat = new THREE.SpriteMaterial({
       map: glowTexture,
       color,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.42,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const glow = new THREE.Sprite(glowMat);
-    glow.scale.set(3.4, 3.4, 1);
-    glow.position.set(0, 0, 0.3);
     group.add(glow);
 
+    // Palette-reactive bioluminescent parts
+    const tintMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.4,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const bodyMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const membraneMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    let wingL = null;
+    let wingR = null;
+    const tentacles = [];
+
     if (kind === 0) {
-      // Manta cruiser
-      const core = new THREE.Mesh(visitorGeo.octa, visitorCoreMat);
-      core.scale.set(0.62, 0.3, 1.9);
-      group.add(core);
-      const wingR = new THREE.Mesh(visitorGeo.wing, mat);
-      wingR.position.set(0.05, 0.02, 0.1);
-      const wingL = wingR.clone();
-      wingL.scale.x = -1;
+      // Sky manta — broad leaf-winged glider
+      glow.scale.set(3.2, 2.6, 1);
+      glow.position.set(0, 0.05, 0.25);
+      group.add(new THREE.Mesh(visitorGeo.mantaBody, bodyMat));
+      wingR = new THREE.Group();
+      const membraneR = new THREE.Mesh(visitorGeo.mantaWing, membraneMat);
+      const glowR = new THREE.Mesh(visitorGeo.mantaWing, tintMat);
+      glowR.position.set(0, 0.02, 0);
+      glowR.scale.set(0.92, 1, 0.92);
+      wingR.add(membraneR, glowR);
+      wingR.position.set(0.22, 0.02, 0.1);
+      wingR.scale.set(0.82, 1, 0.82);
+      wingL = new THREE.Group();
+      const membraneL = new THREE.Mesh(visitorGeo.mantaWing, membraneMat);
+      membraneL.scale.x = -1;
+      const glowL = new THREE.Mesh(visitorGeo.mantaWing, tintMat);
+      glowL.position.set(0, 0.02, 0);
+      glowL.scale.set(-0.94, 1, 0.94);
+      wingL.add(membraneL, glowL);
+      wingL.position.set(-0.22, 0.02, 0.1);
+      wingL.scale.set(0.82, 1, 0.82);
       group.add(wingR, wingL);
+      const tail = new THREE.Mesh(visitorGeo.mantaTail, tintMat);
+      tail.scale.set(1, 1, 0.85);
+      group.add(tail);
     } else if (kind === 1) {
-      // Dart skiff
-      const body = new THREE.Mesh(visitorGeo.cone, mat);
-      body.scale.set(0.95, 0.72, 1.0);
-      group.add(body);
-      const core = new THREE.Mesh(visitorGeo.octa, visitorCoreMat);
-      core.scale.set(0.34, 0.25, 1.1);
-      core.position.set(0, 0.05, 0.1);
+      // Drifting balloon-jelly
+      glow.scale.set(2.7, 2.7, 1);
+      glow.position.set(0, 0.1, 0);
+      const bell = new THREE.Mesh(
+        visitorGeo.jellyBell,
+        new THREE.MeshBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.86,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      group.add(bell);
+      const core = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 10, 8),
+        new THREE.MeshBasicMaterial({
+          color: 0xfff3d6,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      core.position.y = 0.16;
+      core.scale.y = 0.8;
       group.add(core);
-      const wingR = new THREE.Mesh(visitorGeo.wing, mat);
-      wingR.scale.set(0.68, 1, 0.8);
-      wingR.position.set(0, 0, 0.15);
-      const wingL = wingR.clone();
-      wingL.scale.x = -wingR.scale.x;
-      group.add(wingR, wingL);
+      for (let t = 0; t < 5; t++) {
+        const a = (t / 5) * Math.PI * 2 + 0.4;
+        const ten = new THREE.Mesh(visitorGeo.jellyTentacle, tintMat);
+        ten.position.set(Math.cos(a) * 0.26, -0.62, Math.sin(a) * 0.26);
+        ten.userData.phase = a;
+        group.add(ten);
+        tentacles.push(ten);
+      }
     } else {
-      // Lantern ship
-      const ring = new THREE.Mesh(visitorGeo.torus, mat);
-      ring.rotation.x = 0.45;
+      // Scavenger pod skiff — another wanderer's seed-pod craft
+      glow.scale.set(2.8, 2.8, 1);
+      glow.position.set(0, 0.05, 0.5);
+      const body = new THREE.Mesh(visitorGeo.podBody, bodyMat);
+      body.scale.set(1.05, 0.68, 1.0);
+      group.add(body);
+      wingR = new THREE.Group();
+      const finR = new THREE.Mesh(visitorGeo.podFin, membraneMat);
+      const finGlowR = new THREE.Mesh(visitorGeo.podFin, tintMat);
+      finGlowR.position.y = 0.02;
+      finGlowR.scale.set(0.9, 1, 0.9);
+      wingR.add(finR, finGlowR);
+      wingR.position.set(0.24, 0, 0.1);
+      wingL = new THREE.Group();
+      const finL = new THREE.Mesh(visitorGeo.podFin, membraneMat);
+      finL.scale.x = -1;
+      const finGlowL = new THREE.Mesh(visitorGeo.podFin, tintMat);
+      finGlowL.position.y = 0.02;
+      finGlowL.scale.set(-0.9, 1, 0.9);
+      wingL.add(finL, finGlowL);
+      wingL.position.set(-0.24, 0, 0.1);
+      group.add(wingR, wingL);
+      const engine = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 7), tintMat);
+      engine.position.set(0, 0, 0.82);
+      group.add(engine);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.03, 5, 16), tintMat);
+      ring.position.z = 0.72;
       group.add(ring);
-      const core = new THREE.Mesh(visitorGeo.octa, visitorCoreMat);
-      core.scale.set(0.45, 0.45, 1.25);
-      group.add(core);
     }
-    return { group, mat, glowMat };
+    return { group, glowMat, tintMats: [tintMat], wingL, wingR, tentacles };
   }
 
   const VISITOR_COUNT = 6;
@@ -667,16 +1023,19 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   for (let i = 0; i < VISITOR_COUNT; i++) {
     const kind = i % 3;
     const role = VISITOR_ROLES[i];
-    const built = buildVisitorShip(kind, roleColor(role));
+    const built = buildVisitorCreature(kind, roleColor(role));
     built.group.visible = false;
     scene.add(built.group);
     visitors.push({
       kind,
       role,
       group: built.group,
-      mat: built.mat,
       glowMat: built.glowMat,
-      scale: kind === 2 ? rand(0.65, 0.85) : rand(0.72, 1.0),
+      tintMats: built.tintMats,
+      wingL: built.wingL,
+      wingR: built.wingR,
+      tentacles: built.tentacles,
+      scale: kind === 1 ? rand(0.72, 0.98) : kind === 2 ? rand(0.66, 0.84) : rand(0.8, 1.08),
       active: false,
       timer: 0,
       localZ: 0,
@@ -719,8 +1078,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     v.group.scale.setScalar(v.scale);
     v.group.visible = true;
     const col = roleColor(v.role);
-    v.mat.color.copy(col);
     v.glowMat.color.copy(col);
+    for (let k = 0; k < v.tintMats.length; k++) v.tintMats[k].color.copy(col);
   }
 
   function updateVisitors(dt) {
@@ -755,8 +1114,32 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
         v.bank
       );
       const col = roleColor(v.role);
-      v.mat.color.copy(col);
       v.glowMat.color.copy(col);
+      for (let k = 0; k < v.tintMats.length; k++) v.tintMats[k].color.copy(col);
+
+      // Organic motion: wings flutter, jellies breathe and trail their tendrils
+      if (v.wingR && v.wingL) {
+        const flap = Math.sin(time * (v.kind === 0 ? 2.3 : 3.0) + v.phase * 2.0);
+        const amp = v.kind === 0 ? 0.18 : 0.12;
+        const base = v.kind === 0 ? 0.06 : 0.05;
+        v.wingR.rotation.z = base + flap * amp;
+        v.wingL.rotation.z = -base - flap * amp;
+      }
+      if (v.kind === 1) {
+        const beat = Math.sin(time * 1.8 + v.phase);
+        v.group.scale.set(
+          v.scale * (1 + beat * 0.05),
+          v.scale * (1 - beat * 0.065),
+          v.scale * (1 + beat * 0.05)
+        );
+        for (let k = 0; k < v.tentacles.length; k++) {
+          const ten = v.tentacles[k];
+          ten.rotation.x = Math.sin(time * 1.5 + v.phase + ten.userData.phase) * 0.2;
+          ten.rotation.z = Math.cos(time * 1.2 + v.phase + ten.userData.phase) * 0.16;
+        }
+      } else {
+        v.group.scale.setScalar(v.scale);
+      }
 
       if (v.localZ > -170) {
         v.trailAccum += dt * (v.headOn ? 26 : 36) * effectScale();
@@ -1017,6 +1400,31 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     }
   }
 
+  // Soft rising-and-falling call, like distant valley fauna
+  function playCall(when) {
+    if (!audio) return;
+    try {
+      const ctx = audio.ctx;
+      const base = rand(196, 392);
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(base, when);
+      osc.frequency.exponentialRampToValueAtTime(base * rand(1.25, 1.7), when + 0.55);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.85, when + 1.5);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.exponentialRampToValueAtTime(0.03, when + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + 1.7);
+      osc.connect(g);
+      g.connect(audio.master);
+      g.connect(audio.delay);
+      osc.start(when);
+      osc.stop(when + 1.85);
+    } catch (err) {
+      // Audio is best-effort.
+    }
+  }
+
   function scheduleAudio() {
     if (!audio || audio.ctx.state !== "running") return;
     const now = audio.ctx.currentTime;
@@ -1028,6 +1436,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
         if (Math.random() < 0.35) {
           playTone(f * 2, audio.nextNote + 0.18, 1.1, 0.012, "sine", true);
         }
+        if (Math.random() < 0.16) playCall(audio.nextNote + rand(0.2, 0.8));
       }
       audio.nextNote += rand(0.9, 2.2);
     }
@@ -1328,6 +1737,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(w, h, false);
     uPixelRatio.value = pixelRatio;
+    ecosystem.setPixelRatio(pixelRatio);
     camera.aspect = w / h;
     camera.fov = camera.aspect < 0.8 ? 86 : 72;
     camera.updateProjectionMatrix();
@@ -1375,6 +1785,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     visitorChip.classList.remove("has", "pop");
     terrainUniforms.uRipple.value.set(shipX, 0);
     terrainUniforms.uRippleAge.value = 0;
+    ecosystem.reset();
 
     audio = initAudio();
     if (audio) {
@@ -1500,6 +1911,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     curDeep.lerp(targetDeep, blend);
     curHorizon.lerp(targetHorizon, blend);
     curOrb.lerp(targetOrb, blend);
+    curRock.lerp(targetRock, blend);
+    curMoss.lerp(targetMoss, blend);
 
     pulse = Math.max(0, pulse - dt * 1.7);
     skyUniforms.uTime.value = time;
@@ -1515,6 +1928,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     updateOrbs();
     updateVisitors(dt);
     updateFireflies();
+    ecosystem.update(dt, time, scroll, speed, shipX, shipY, started);
 
     const bob = Math.sin(time * 2.6) * 0.045;
     const bankTarget = -clamp(vx / 15.5, -1, 1) * 0.5;
@@ -1525,9 +1939,21 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     ship.position.set(shipX, shipY + bob, 0.45);
     ship.rotation.set(pitch, shipYaw, bank);
     shipBodyMat.emissive.copy(curAccent);
-    wingMat.color.copy(curSecondary);
+    canopy.material.emissive.copy(curAccent);
+    wingGlowMat.color.copy(curAccent);
+    tailMat.color.copy(curSecondary);
+    engineMat.color.copy(curOrb);
+    engineRingMat.color.copy(curAccent);
     glowMat.color.copy(curAccent);
     shipLight.color.copy(curAccent);
+
+    // Living details: wings breathe with steering, tendrils trail the motion
+    const steerBank = clamp(-vx / 15.5, -1, 1);
+    const wingFlap = Math.sin(time * 1.7) * 0.025 + steerBank * 0.22;
+    wingGroupR.rotation.z = 0.05 + wingFlap;
+    wingGroupL.rotation.z = -0.05 - wingFlap;
+    tailGroup.rotation.x = Math.sin(time * 2.1) * 0.06 + pitch * 0.35;
+    tailGroup.rotation.y = Math.sin(time * 1.3) * 0.08 + shipYaw * 0.5;
 
     camX = damp(camX, shipX * 0.85 + steerX * 0.45, 4.0, dt);
     camY = damp(camY, shipY * 0.55 + 3.3 + steerY * 0.25, 4.0, dt);
