@@ -141,8 +141,8 @@ export function createShips(THREE, config) {
   var _cachedTint = new THREE.Color();
 
   // ---------- Fog + gouache material (same look as ecosystem.js / fauna.js) ----------
-  var fogNear = { value: 42 };
-  var fogFar = { value: 132 };
+  var fogNear = { value: 45 };
+  var fogFar = { value: 185 };
   var fogColor = { value: colors.horizon.clone() };
 
   var gouacheSun = { value: new THREE.Vector3(-0.38, 0.82, 0.42).normalize() };
@@ -247,7 +247,7 @@ export function createShips(THREE, config) {
     "  float dist = max(1.0, -mv.z);",
     "  gl_PointSize = aSize * uSizeScale * uPixelRatio * (240.0 / dist);",
     "  gl_PointSize = min(gl_PointSize, 88.0 * uPixelRatio);",
-    "  float fade = 1.0 - smoothstep(42.0, 122.0, dist);",
+    "  float fade = 1.0 - smoothstep(45.0, 180.0, dist);",
     "  vAlpha = aAlpha * fade;",
     "  gl_Position = projectionMatrix * mv;",
     "}",
@@ -770,13 +770,13 @@ export function createShips(THREE, config) {
 
   function updateRouteSelection(time) {
     var candidates = [];
-    var sMin = Math.floor((shipped.z - 130) / SECTOR_Z);
-    var sMax = Math.floor((shipped.z + 160) / SECTOR_Z);
+    var sMin = Math.floor((shipped.z - 190) / SECTOR_Z);
+    var sMax = Math.floor((shipped.z + 230) / SECTOR_Z);
     var centerSector = Math.floor(shipped.z / SECTOR_Z);
     for (var s = sMin; s <= sMax; s++) {
       var list = getSectorRoutes(s);
       for (var i = 0; i < list.length; i++) {
-        if (routeDistanceTo(list[i], shipped.z) <= 112) candidates.push(list[i]);
+        if (routeDistanceTo(list[i], shipped.z) <= 165) candidates.push(list[i]);
       }
     }
     candidates.sort(function (a, b) {
@@ -943,7 +943,7 @@ export function createShips(THREE, config) {
         (py - shipped.y) * (py - shipped.y) +
         (pz - shipped.z) * (pz - shipped.z)
       );
-      var fade = 1 - smoothstep(100, 132, dist);
+      var fade = 1 - smoothstep(140, 190, dist);
 
       // Optional whoosh hook on close passes (once per pass).
       if (started) {

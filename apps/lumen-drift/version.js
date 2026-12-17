@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.9.0";
+export const VERSION = "0.10.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.10.0",
+    notes: [
+      "Bigger world: longer view distance, wider stream radii, distant mesas readable",
+      "Four z-region biomes with distinct palettes and species mixes",
+      "Budgeted streaming for stable frame time as the world grows",
+    ],
+  },
   {
     version: "0.9.0",
     notes: [
