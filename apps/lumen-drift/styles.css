@@ -1626,7 +1626,7 @@ body.onboarding-intro .hints {
   display: none;
 }
 
-.onboarding-intro {
+.panel .onboarding-intro {
   display: none;
   flex-direction: column;
   align-items: center;
@@ -1634,7 +1634,7 @@ body.onboarding-intro .hints {
   margin: 20px 0 22px;
 }
 
-.onboarding-intro.is-show {
+.panel .onboarding-intro.is-show {
   display: flex;
 }
 
