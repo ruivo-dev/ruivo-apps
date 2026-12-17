@@ -26,6 +26,9 @@
  * -----
  * - North-up map: the ship flies toward -Z at yaw 0, which is "up" (north) on
  *   the map. The player arrow at the centre shows the current heading.
+ * - LD-029: the map fills in as you explore (z-bucket fog), region bands are
+ *   painted under the river with their names, region crossover lines mark the
+ *   gates, and the HUD chip names the region you are in.
  * - Redraws are throttled (~20 Hz) and skip entirely while the intro is
  *   showing or the HUD is toggled off, so the cost stays negligible.
  * - All per-tick data goes into pre-allocated typed arrays / closure fields;
@@ -41,10 +44,18 @@ const TEXT_INTERVAL_MS = 250;   // ~4 Hz DOM distance text
 const LANDMARK_QUERY_RADIUS = 200;
 const HINT_DURATION_MS = 9000;  // "Follow the river" hint lifetime after start
 const GUIDE_DURATION_MS = 8000; // guide rows (lights / landmark) auto-hide after start
+const EXPLORE_BUCKET = 8;       // world units per explored map bucket
+const EXPLORE_REACH = 9;        // buckets revealed around the ship (~72 units)
+const REGION_FLASH_MS = 2600;   // how long a region name stays highlighted
 const EMPTY = Object.freeze([]);
 const LANDMARK_NAMES = ["Spire", "Massif", "Mesa"];
 const COMPASS_POINTS = ["N", "E", "S", "W"];
 const FONT_STACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+
+// Region paint for the map bands. Kept as plain hex so this module stays free
+// of a runtime world.js dependency; world.js exports the same values.
+const REGION_HEX = ["#7fae7a", "#b79ad0", "#d8a06a", "#6fc0c4"];
+const REGION_SHORT = ["Moss", "Crystal", "Autumn", "Wetland"];
 
 function nowMs() {
   return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
@@ -136,6 +147,10 @@ function buildColors(theme) {
     wedge: rgba(accent, 0.08),
     tick: "rgba(251, 244, 228, 0.3)",
     muted: "rgba(216, 211, 189, 0.62)",
+    regionPaint: REGION_HEX.map((h) => rgba(hexToRgb(h, [120, 150, 130]), 0.24)),
+    regionEdge: "rgba(255, 238, 208, 0.5)",
+    regionLabel: "rgba(251, 244, 228, 0.74)",
+    regionLabelShadow: "rgba(8, 20, 18, 0.8)",
   };
 }
 
@@ -161,7 +176,11 @@ export function createMinimap(options = {}) {
   const world = options.world || null;
   const canyonCenter = world && typeof world.canyonCenter === "function" ? world.canyonCenter : null;
   const forkZone = world && typeof world.forkZone === "function" ? world.forkZone : null;
+  const corridorHalf = world && typeof world.corridorHalf === "function" ? world.corridorHalf : null;
   const worldLandmarks = world && typeof world.landmarks === "function" ? world.landmarks : null;
+  const regionIndexAt = world && typeof world.regionIndexAt === "function" ? world.regionIndexAt : null;
+  const regionInfoAt = world && typeof world.regionInfoAt === "function" ? world.regionInfoAt : null;
+  const regionBoundaries = world && typeof world.regionBoundaries === "function" ? world.regionBoundaries : null;
 
   const getOrbs = typeof options.getOrbs === "function"
     ? options.getOrbs
@@ -196,8 +215,10 @@ export function createMinimap(options = {}) {
     root.innerHTML =
       '<div class="minimap-frame">' +
       '<canvas id="minimap-canvas" class="minimap-canvas" role="img" ' +
-      'aria-label="Valley minimap: river channels, landmark peaks, drifting lights and sky creatures around your ship. North is up."></canvas>' +
+      'aria-label="Valley minimap: river channels, region bands, landmark peaks, drifting lights and sky creatures around your ship. North is up."></canvas>' +
       "</div>" +
+      '<div class="region-row" id="region-row" aria-live="polite">' +
+      '<span class="region-name" id="region-name">Valley</span></div>' +
       '<div class="minimap-guide">' +
       '<div class="guide-row"><span class="guide-icon guide-icon-orb" aria-hidden="true">\u2726</span>' +
       '<span class="guide-name">Lights</span><span class="guide-dist" id="guide-orb-dist">\u2014</span></div>' +
@@ -224,6 +245,8 @@ export function createMinimap(options = {}) {
   const lmDistEl = document.getElementById("guide-landmark-dist");
   const hintEl = document.getElementById("minimap-hint");
   const guideEl = document.querySelector(".minimap-guide");
+  const regionRowEl = document.getElementById("region-row");
+  const regionNameEl = document.getElementById("region-name");
 
   if (!mapBtn) {
     mapBtn = document.createElement("button");
@@ -266,6 +289,22 @@ export function createMinimap(options = {}) {
   for (let k = 0; k < sampleCount; k++) zOff[k] = -zSpan + k * zStep;
   const smpC = new Float32Array(sampleCount);
   const smpF = new Float32Array(sampleCount);
+
+  // ---------- Explored map (LD-029: the map fills in as you fly) ----------
+  // The valley is a ribbon along z, so z buckets are enough. Everything within
+  // EXPLORE_REACH buckets of the ship is painted for the rest of the session;
+  // river, region bands and gate lines only draw where explored.
+  const explored = new Set();
+  let exploredCount = 0;
+  function markExplored(z) {
+    const b = Math.round(z / EXPLORE_BUCKET);
+    for (let i = b - EXPLORE_REACH; i <= b + EXPLORE_REACH; i++) {
+      if (!explored.has(i)) { explored.add(i); exploredCount++; }
+    }
+  }
+  function isExplored(z) {
+    return explored.has(Math.round(z / EXPLORE_BUCKET));
+  }
 
   // ---------- Cached landmark window ----------
   let lmCache = EMPTY;
@@ -372,6 +411,8 @@ export function createMinimap(options = {}) {
   let lastOrbText = "";
   let lastLmName = "";
   let lastLmDistText = "";
+  let lastRegionIndex = -1;
+  let regionFlashAt = -1;
 
   function computeGuidance() {
     const oarr = getOrbs() || EMPTY;
@@ -501,6 +542,13 @@ export function createMinimap(options = {}) {
       ctx.beginPath();
       ctx.arc(px, py, size + 3.5, 0, TAU);
       ctx.stroke();
+      // LD-029: name the next waypoint so landmarks are navigable, not just dots.
+      ctx.globalAlpha = 0.92;
+      ctx.font = mapFontScale;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = COL.landmarkNext;
+      ctx.fillText(lmNameFor(lm), px, py + size + 4);
     }
     ctx.globalAlpha = 1;
   }
@@ -557,6 +605,21 @@ export function createMinimap(options = {}) {
     ctx.arc(cx, cy, R * (100 / range), 0, TAU);
     ctx.stroke();
 
+    // --- region bands: a soft painted ribbon under the river, explored only ---
+    if (canyonCenter && regionIndexAt) {
+      for (let k = 0; k < sampleCount; k++) {
+        const z = sz + zOff[k];
+        if (!isExplored(z)) continue;
+        const idx = regionIndexAt(z) & 3;
+        const px = cx + (canyonCenter(z) - sx) * scale;
+        const py = cy + zOff[k] * scale;
+        const hw = corridorHalf ? corridorHalf(z) : 9;
+        const halfW = Math.max(3, (hw + 2.5) * scale);
+        ctx.fillStyle = COL.regionPaint[idx];
+        ctx.fillRect(px - halfW, py - zStep * scale * 0.6, halfW * 2, zStep * scale * 1.2 + 0.6);
+      }
+    }
+
     // --- river centreline + forked channels ---
     if (canyonCenter && forkZone) {
       for (let k = 0; k < sampleCount; k++) {
@@ -572,7 +635,7 @@ export function createMinimap(options = {}) {
       ctx.beginPath();
       let pen = false;
       for (let k = 0; k < sampleCount; k++) {
-        if (smpF[k] < 0.3) {
+        if (smpF[k] < 0.3 && isExplored(sz + zOff[k])) {
           const px = cx + (smpC[k] - sx) * scale;
           const py = cy + zOff[k] * scale;
           if (pen) ctx.lineTo(px, py);
@@ -595,7 +658,7 @@ export function createMinimap(options = {}) {
         ctx.beginPath();
         pen = false;
         for (let k = 0; k < sampleCount; k++) {
-          if (smpF[k] > 0.12) {
+          if (smpF[k] > 0.12 && isExplored(sz + zOff[k])) {
             const px = cx + (smpC[k] + side * 4.4 * smpF[k] - sx) * scale;
             const py = cy + zOff[k] * scale;
             if (pen) ctx.lineTo(px, py);
@@ -615,6 +678,60 @@ export function createMinimap(options = {}) {
       ctx.textBaseline = "middle";
       ctx.fillStyle = COL.scaleText;
       ctx.fillText("100u", cx, cy + R * (100 / range) - 6);
+    }
+
+    // --- region edges + names (LD-029, explored only) ---
+    if (regionIndexAt && canyonCenter) {
+      if (regionBoundaries) {
+        const gates = regionBoundaries(sz, range + 12);
+        ctx.setLineDash([2, 4]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = COL.regionEdge;
+        for (let i = 0; i < gates.length; i++) {
+          const g = gates[i];
+          if (!isExplored(g.z)) continue;
+          const py = cy + (g.z - sz) * scale;
+          if (py < 0 || py > mapCssH) continue;
+          const px = cx + (canyonCenter(g.z) - sx) * scale;
+          const hw = corridorHalf ? corridorHalf(g.z) : 9;
+          const halfW = Math.max(4, (hw + 3) * scale);
+          ctx.beginPath();
+          ctx.moveTo(px - halfW, py);
+          ctx.lineTo(px + halfW, py);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+
+      // Region names sit at the middle of each contiguous explored run, so a
+      // name only appears once enough of that region has been flown.
+      let runIdx = -1;
+      let runStart = 0;
+      for (let k = 0; k <= sampleCount; k++) {
+        const z = sz + (k < sampleCount ? zOff[k] : zOff[sampleCount - 1] + zStep);
+        const idx = k < sampleCount && isExplored(z) ? regionIndexAt(z) : -1;
+        if (idx !== runIdx) {
+          if (runIdx >= 0 && k - runStart >= 7) {
+            const midK = Math.floor((runStart + k - 1) / 2);
+            const py = cy + zOff[midK] * scale;
+            if (py > 10 && py < mapCssH - 10) {
+              const px = cx + (canyonCenter(sz + zOff[midK]) - sx) * scale;
+              ctx.font = mapFontScale;
+              // Left of the arrow: the label rides beside the river, never under
+              // the player marker at the centre.
+              ctx.textAlign = "left";
+              ctx.textBaseline = "middle";
+              ctx.lineWidth = 2.4;
+              ctx.strokeStyle = COL.regionLabelShadow;
+              ctx.strokeText(REGION_SHORT[runIdx & 3], px + 7, py);
+              ctx.fillStyle = COL.regionLabel;
+              ctx.fillText(REGION_SHORT[runIdx & 3], px + 7, py);
+            }
+          }
+          runIdx = idx;
+          runStart = k;
+        }
+      }
     }
 
     // --- landmark massifs (clamped to the rim when outside map range) ---
@@ -947,6 +1064,24 @@ export function createMinimap(options = {}) {
         lmDistEl.textContent = dtxt;
       }
     }
+
+    // LD-029: name the current region and flash the chip on every crossover.
+    if (regionInfoAt || regionIndexAt) {
+      const info = regionInfoAt ? regionInfoAt(shipZ) : null;
+      const idx = (info ? info.index : regionIndexAt(shipZ)) & 3;
+      if (idx !== lastRegionIndex) {
+        lastRegionIndex = idx;
+        regionFlashAt = now;
+        if (regionNameEl) regionNameEl.textContent = info ? info.name : REGION_SHORT[idx];
+        if (regionRowEl) {
+          regionRowEl.classList.add("is-new");
+          regionRowEl.style.setProperty("--region-color", REGION_HEX[idx]);
+        }
+      } else if (regionFlashAt >= 0 && now - regionFlashAt > REGION_FLASH_MS) {
+        regionFlashAt = -1;
+        if (regionRowEl) regionRowEl.classList.remove("is-new");
+      }
+    }
   }
 
   function update(px, py, pz, headingYaw, isStarted) {
@@ -983,6 +1118,9 @@ export function createMinimap(options = {}) {
       lastDrawMs = now - drawInterval;
       lastTextMs = now - TEXT_INTERVAL_MS;
     }
+
+    // LD-029: every tick adds to the explored ribbon, even while the map is off.
+    markExplored(shipZ);
 
     if (!visible) return;
 
@@ -1058,6 +1196,7 @@ export function createMinimap(options = {}) {
     setVisible,
     toggle,
     get visible() { return visible; },
+    get explored() { return exploredCount; },
     root,
     mapButton: mapBtn,
     dispose,
