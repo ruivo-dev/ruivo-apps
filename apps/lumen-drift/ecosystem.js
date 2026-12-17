@@ -156,13 +156,17 @@ export function createEcosystem(THREE, config) {
     : 1;
 
   // ---------- Earthy constants (kept muted so any palette can sit on top) ----------
-  var EARTH_DARK = new THREE.Color(0x12251f);
-  var EARTH_MID = new THREE.Color(0x294436);
-  var EARTH_LIGHT = new THREE.Color(0x64754d);
-  var EARTH_OLIVE = new THREE.Color(0x74704a);
-  var EARTH_MAUVE = new THREE.Color(0x5c4157);
-  var ROOT_DARK = new THREE.Color(0x2a211d);
-  var ROOT_LIGHT = new THREE.Color(0x685344);
+  var EARTH_DARK = new THREE.Color(0x44583d);
+  var EARTH_MID = new THREE.Color(0x7a8f5a);
+  var EARTH_LIGHT = new THREE.Color(0xb6be86);
+  var EARTH_OLIVE = new THREE.Color(0xc9b36f);
+  var EARTH_MAUVE = new THREE.Color(0xb9838b);
+  var ROOT_DARK = new THREE.Color(0x6a4535);
+  var ROOT_LIGHT = new THREE.Color(0xb98a67);
+  var STEM_DARK = new THREE.Color(0xb9997a);
+  var STEM_LIGHT = new THREE.Color(0xf3e5c8);
+  var GILL_CREAM = new THREE.Color(0xf6e9d2);
+  var SPOT_CREAM = new THREE.Color(0xfff6e2);
   var GLOW_LOW = new THREE.Color(0x8f8f8f);
   var GLOW_HIGH = new THREE.Color(0xffffff);
 
@@ -216,15 +220,13 @@ export function createEcosystem(THREE, config) {
   });
   applyFog(foliageMat, "mix");
 
+  // Gouache caps are solid matte paint with occasional glow; halos come from the
+  // ecosystem glow points instead of additive cap geometry.
   var glowCapMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
-    transparent: true,
-    opacity: 0.9,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
     side: THREE.DoubleSide,
   });
-  applyFog(glowCapMat, "fade");
+  applyFog(glowCapMat, "mix");
 
   var jellyMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
@@ -460,16 +462,23 @@ export function createEcosystem(THREE, config) {
 
   function buildMushroomStems() {
     var geos = [];
+    var prof = [
+      [0.0, 0.0], [0.25, 0.0], [0.2, 0.1], [0.12, 0.32],
+      [0.08, 0.62], [0.075, 0.9], [0.105, 1.08], [0.15, 1.16], [0.0, 1.16],
+    ];
     for (var i = 0; i < MUSHROOM_SPOTS.length; i++) {
       var s = MUSHROOM_SPOTS[i];
-      var g = new THREE.CylinderGeometry(0.06 * s.s, 0.14 * s.s, s.h, 5, 1, true);
+      var hr = s.h / 1.16;
+      var vecs = [];
+      for (var k = 0; k < prof.length; k++) vecs.push(new THREE.Vector2(prof[k][0] * s.s, prof[k][1] * hr));
+      var g = new THREE.LatheGeometry(vecs, 7);
       g.rotateZ(s.tilt);
       g.rotateX(s.tilt * 0.55);
-      g.translate(s.x, s.h * 0.5, s.z);
+      g.translate(s.x, 0, s.z);
       (function (h, seed) {
         paintGeometry(g, function (x, y, z, c) {
           var t = clamp(y / h, 0, 1);
-          c.copy(EARTH_DARK).lerp(EARTH_MID, t * 0.75).lerp(EARTH_LIGHT, t * t * 0.35);
+          c.copy(STEM_DARK).lerp(STEM_LIGHT, 0.35 + t * 0.65);
           c.offsetHSL(0, 0, 0.012 * Math.sin(seed * 2.3));
         });
       })(s.h, i);
@@ -481,33 +490,57 @@ export function createEcosystem(THREE, config) {
   function buildMushroomCaps() {
     var geos = [];
     var profile = [
-      new THREE.Vector2(0.0, 0.34),
-      new THREE.Vector2(0.3, 0.3),
-      new THREE.Vector2(0.58, 0.12),
-      new THREE.Vector2(0.66, 0.0),
-      new THREE.Vector2(0.5, -0.06),
-      new THREE.Vector2(0.0, -0.03),
+      [0.0, 0.46], [0.16, 0.44], [0.36, 0.36], [0.55, 0.22],
+      [0.67, 0.07], [0.7, -0.01], [0.62, -0.06], [0.44, -0.09],
+      [0.2, -0.06], [0.0, -0.02],
     ];
+    var gillProf = [
+      [0.66, 0.0], [0.5, -0.05], [0.28, -0.1], [0.0, -0.12],
+    ];
+    var spotGeo = new THREE.SphereGeometry(0.085, 5, 4);
+    spotGeo.scale(1, 0.3, 1);
+    var spotRings = [[0.3, 0.3, 0.6], [1.6, 0.45, 0.85], [3.1, 0.32, 0.7], [4.6, 0.4, 0.75]];
     for (var i = 0; i < MUSHROOM_SPOTS.length; i++) {
       var s = MUSHROOM_SPOTS[i];
-      var g = new THREE.LatheGeometry(profile, 7);
-      g.scale(s.s, s.s * 0.9, s.s);
-      g.rotateZ(s.tilt);
-      g.rotateX(s.tilt * 0.55);
       var capY = s.h * 0.98;
-      g.translate(s.x, capY, s.z);
-      (function (spot, baseY, seed) {
-        paintGeometry(g, function (x, y, z, c) {
-          var ry = clamp((y - baseY) / (0.34 * spot.s * 0.9), 0, 1);
-          var rx = x - spot.x;
-          var rz = z - spot.z;
-          var rr = Math.min(1, Math.sqrt(rx * rx + rz * rz) / (0.66 * spot.s));
-          var top = clamp(ry * 0.75 + (1 - rr) * 0.25, 0, 1);
-          c.copy(GLOW_LOW).lerp(GLOW_HIGH, top);
-          c.offsetHSL(0, 0, 0.02 * Math.sin(seed * 1.7));
+      // domed cap
+      var vecs = [];
+      for (var k = 0; k < profile.length; k++) vecs.push(new THREE.Vector2(profile[k][0], profile[k][1]));
+      var capG = new THREE.LatheGeometry(vecs, 9);
+      capG.scale(s.s, s.s * 0.92, s.s);
+      (function (spot, seed) {
+        paintGeometry(capG, function (x, y, z, c) {
+          var ry = clamp((y / 0.46) * 0.7 + 0.3, 0, 1);
+          c.copy(GLOW_LOW).lerp(GLOW_HIGH, clamp(0.6 + ry * 0.4, 0, 1));
         });
-      })(s, capY, i);
-      geos.push(g);
+      })(s, i);
+      capG.rotateZ(s.tilt);
+      capG.rotateX(s.tilt * 0.55);
+      capG.translate(s.x, capY, s.z);
+      geos.push(capG);
+      // gill skirt under the cap
+      var gvecs = [];
+      for (var gk = 0; gk < gillProf.length; gk++) gvecs.push(new THREE.Vector2(gillProf[gk][0], gillProf[gk][1]));
+      var gillG = new THREE.LatheGeometry(gvecs, 9);
+      gillG.scale(s.s * 0.97, s.s * 0.92, s.s * 0.97);
+      paintGeometry(gillG, function (x, y, z, c) { c.copy(GILL_CREAM); });
+      gillG.rotateZ(s.tilt);
+      gillG.rotateX(s.tilt * 0.55);
+      gillG.translate(s.x, capY - 0.015 * s.s, s.z);
+      geos.push(gillG);
+      // painted spots on larger caps
+      if (s.s > 0.58) {
+        for (var si = 0; si < spotRings.length; si++) {
+          var ring = spotRings[si];
+          var rr = ring[1] * s.s;
+          var hy = capY + (0.46 - rr * 0.62) * s.s * 0.92 + 0.012;
+          var sp = spotGeo.clone();
+          sp.scale(ring[2] * s.s, ring[2] * s.s, ring[2] * s.s);
+          sp.translate(s.x + Math.cos(ring[0]) * rr, hy, s.z + Math.sin(ring[0]) * rr);
+          paintGeometry(sp, function (x, y, z, c) { c.copy(SPOT_CREAM); });
+          geos.push(sp);
+        }
+      }
     }
     return mergeGeoms(geos);
   }
@@ -657,9 +690,9 @@ export function createEcosystem(THREE, config) {
   var jellyTendrilData = buildJellyTendrils();
 
   // ---------- Prop counts (60 recycled set-dressing props total) ----------
-  var FAN_A_COUNT = 10;
-  var FAN_B_COUNT = 6;
-  var MUSHROOM_COUNT = 14;
+  var FAN_A_COUNT = 12;
+  var FAN_B_COUNT = 8;
+  var MUSHROOM_COUNT = 22;
   var ROOT_COUNT = 6;
   var VINE_COUNT = 18;
   var JELLY_COUNT = 6;
@@ -722,8 +755,8 @@ export function createEcosystem(THREE, config) {
       var home = {
         localZ: rand(-5, -150),
         side: rand(0, 1) < 0.5 ? -1 : 1,
-        dx: rand(8.0, 12.5),
-        scale: rand(0.8, 1.7),
+        dx: rand(7.8, 12.8),
+        scale: rand(0.85, 1.95),
         rotY: rand(0, Math.PI * 2),
         phase: rand(0, Math.PI * 2),
       };
@@ -1047,8 +1080,8 @@ export function createEcosystem(THREE, config) {
       if (lz > 16) {
         p.wz -= rand(60, 130);
         p.side = rand(0, 1) < 0.5 ? -1 : 1;
-        p.dx = rand(8.0, 12.5);
-        p.scale = rand(0.8, 1.7);
+        p.dx = rand(7.8, 12.8);
+        p.scale = rand(0.85, 1.95);
         p.rotY = rand(0, Math.PI * 2);
         p.phase = rand(0, Math.PI * 2);
         p.x = canyonCenter(p.wz) + p.side * p.dx;
@@ -1293,7 +1326,7 @@ export function createEcosystem(THREE, config) {
     pointPixelRatio.value = dpr;
     fogColor.value = colors.horizon;
 
-    _c.setRGB(1, 1, 1).lerp(colors.accent, 0.10).lerp(colors.secondary, 0.05);
+    _c.setRGB(1, 1, 1).lerp(colors.accent, 0.045).lerp(colors.secondary, 0.025);
     foliageMat.color.copy(_c);
 
     glowMat.uniforms.uOpacity.value = 0.82 + activity * 0.16;

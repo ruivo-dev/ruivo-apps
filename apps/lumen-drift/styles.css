@@ -1,12 +1,12 @@
 :root {
   color-scheme: dark;
-  --bg: #0c2024;
-  --text: #f4f0e4;
-  --muted: #b9c6b8;
-  --accent: #7fe0c8;
-  --violet: #ff9a6b;
-  --glass: rgba(10, 25, 25, 0.74);
-  --stroke: rgba(235, 222, 188, 0.17);
+  --bg: #173330;
+  --text: #fbf4e4;
+  --muted: #d8d3bd;
+  --accent: #a6ecd4;
+  --violet: #f0b7a2;
+  --glass: rgba(28, 48, 44, 0.74);
+  --stroke: rgba(255, 238, 208, 0.24);
 }
 
 * {
@@ -57,7 +57,7 @@ button, a {
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  background: radial-gradient(ellipse at 50% 46%, transparent 48%, rgba(1, 4, 10, 0.55) 100%);
+  background: radial-gradient(ellipse at 50% 46%, transparent 52%, rgba(28, 24, 18, 0.42) 100%);
 }
 
 /* ---------- Top bar ---------- */
@@ -268,7 +268,7 @@ body.playing .visitor-chip:not(.has) {
   overflow-y: auto;
   touch-action: pan-y;
   background:
-    radial-gradient(ellipse at 50% 42%, rgba(6, 18, 18, 0.42), rgba(3, 12, 13, 0.88) 78%);
+    radial-gradient(ellipse at 50% 42%, rgba(30, 30, 22, 0.28), rgba(16, 24, 20, 0.72) 78%);
   transition: opacity 550ms ease, visibility 550ms ease;
 }
 
@@ -283,8 +283,8 @@ body.playing .visitor-chip:not(.has) {
   text-align: center;
   padding: clamp(24px, 5vw, 40px) clamp(18px, 5vw, 36px);
   border-radius: 28px;
-  background: linear-gradient(160deg, rgba(24, 46, 44, 0.9), rgba(8, 20, 21, 0.94));
-  border: 1px solid rgba(240, 222, 178, 0.18);
+  background: linear-gradient(160deg, rgba(48, 70, 62, 0.92), rgba(24, 40, 38, 0.95));
+  border: 1px solid rgba(255, 236, 205, 0.3);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   animation: panel-rise 750ms cubic-bezier(0.2, 0.75, 0.2, 1) both;
 }
@@ -319,7 +319,7 @@ h1 {
 
 h1 em {
   font-style: normal;
-  background: linear-gradient(100deg, #7fe0c8 6%, #ffe0a3 48%, #ff9a6b 96%);
+  background: linear-gradient(100deg, #a6ecd4 6%, #ffe8bb 48%, #f0b7a2 96%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -422,14 +422,14 @@ kbd {
   padding: 14px 26px;
   border: 0;
   border-radius: 999px;
-  background: linear-gradient(100deg, #7fe0c8 0%, #ffe0a3 54%, #ff9a6b 100%);
-  color: #10211c;
+  background: linear-gradient(100deg, #a6ecd4 0%, #ffe8bb 54%, #f0b7a2 100%);
+  color: #2c241c;
   font: inherit;
   font-size: 16px;
   font-weight: 750;
   letter-spacing: 0.005em;
   cursor: pointer;
-  box-shadow: 0 14px 38px rgba(127, 224, 200, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: 0 14px 38px rgba(166, 236, 212, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45);
   transition: transform 140ms ease, box-shadow 180ms ease, filter 160ms ease;
 }
 
@@ -441,7 +441,7 @@ kbd {
 .start-btn:hover {
   transform: translateY(-2px);
   filter: brightness(1.06);
-  box-shadow: 0 18px 46px rgba(127, 224, 200, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  box-shadow: 0 18px 46px rgba(166, 236, 212, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
 .start-btn:hover span {
