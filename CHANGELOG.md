@@ -1,0 +1,51 @@
+# Changelog
+
+All notable Lumen Drift changes, newest first. The version shown on the game's
+intro screen comes from `apps/lumen-drift/version.js`, so bump both together
+when deploying.
+
+## 0.7.0 — 2026-12-17
+
+- Version badge and a "new in this version" line on the intro screen, so you
+  can tell what's deployed while playing.
+- This changelog.
+
+## 0.6.0 — 2026-12-17
+
+- Guided landmark trail: each landmark has a beacon sparkle and a minimap
+  waypoint; flying near one discovers it, reveals that map area and triggers a
+  season bloom (palette + flora accent change).
+- Minimap fog of war: landmarks and structures only appear once discovered.
+
+## 0.5.0 — 2026-12-17
+
+- Ten new flora silhouettes: riverbank reeds/cattails, layered-canopy trees,
+  bulb-lantern glow flowers, crystal succulents, dry-slope rosettes, shelf
+  fungi, hanging moss, bioluminescent wisteria and drifting seed puffs.
+- Species registry (`flora.js`), biome hue variation, paper-grain and
+  dry-brush terrain detail, wind sway on reeds/canopies/ferns.
+
+## 0.4.0 — 2026-12-17
+
+- Structures, ruins and beacons: beacon shrine, stilt pavilion, river
+  aqueduct and ruined observatory, deterministically placed.
+- Fauna and river traffic: glade herds, river fish, bird flocks, fireflies;
+  trader barges, patrol skiffs and racers following the river.
+
+## 0.3.0 — 2026-12-17
+
+- Minimap and compass guidance HUD with river, landmarks, lights, visitors
+  and distance readouts; `M` toggles it.
+
+## 0.2.0 — 2026-12-17
+
+- Deterministic world foundation (`world.js`): seeded terrain, river and
+  biome rules shared by the shader and placement code.
+- Macro mountains, landmark chain and a soft valley boundary.
+- Cell-based ecosystem streaming: stable prop placement, no floating vines,
+  clustered ground cover.
+
+## 0.1.0 — 2026-12-17
+
+- Free-flight steering (turn 360°, climb, dive) and world-space streaming for
+  terrain, props, orbs and sky creatures.

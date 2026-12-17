@@ -6,6 +6,7 @@ import { createStructures } from "./structures.js";
 import { createGameplay } from "./gameplay.js";
 import { createFauna } from "./fauna.js";
 import { createShips } from "./ships.js";
+import { VERSION, LATEST_CHANGES } from "./version.js";
 
 (() => {
   "use strict";
@@ -24,6 +25,15 @@ import { createShips } from "./ships.js";
   const visitorEl = document.getElementById("visitors");
   const soundBtn = document.getElementById("sound-btn");
   const tip = document.getElementById("tip");
+
+  // Intro-screen version + what's-new line (see version.js / CHANGELOG.md).
+  const versionEl = document.getElementById("version-label");
+  if (versionEl) versionEl.textContent = `v${VERSION}`;
+  const whatsnewEl = document.getElementById("whatsnew");
+  if (whatsnewEl && LATEST_CHANGES.length) {
+    whatsnewEl.textContent = `New in v${VERSION}: ${LATEST_CHANGES.join(" · ")}`;
+    whatsnewEl.hidden = false;
+  }
 
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const damp = (cur, target, lambda, dt) => cur + (target - cur) * (1 - Math.exp(-lambda * dt));
