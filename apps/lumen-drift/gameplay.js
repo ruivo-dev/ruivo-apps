@@ -18,8 +18,10 @@
  *   - every 5 delivered lights advances the season: palette (via the app's
  *     bloom events) plus a new particle glyph in this module's shaders.
  *
- * No backend, no storage: discovery lives for the page session only.
- * Placement/phase jitter is deterministic from world.js hashes (no Math.random).
+ * No backend. Discoveries, lit shrines and the season are persisted in
+ * localStorage (LD-023) so the journey survives reloads; resetProgress()
+ * clears them. Placement/phase jitter is deterministic from world.js hashes
+ * (no Math.random).
  *
  * Usage
  * -----
@@ -60,6 +62,29 @@ const MAP_REVEAL_RADIUS = 150; // landmarks revealed around a shrine on delivery
 const MAX_LIT = 16;            // lit-shrine markers kept in the buffer
 
 const LANDMARK_NAMES = ["Spire", "Massif", "Mesa"];
+
+// Persistent journey (LD-023). One small JSON blob; every read/write is
+// best-effort so private mode or blocked storage just stays session-only.
+const STORAGE_KEY = "lumen-drift:progress:v1";
+
+function storageRead() {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return null;
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch (err) {
+    return null;
+  }
+}
+
+function storageWrite(value) {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    if (value == null) window.localStorage.removeItem(STORAGE_KEY);
+    else window.localStorage.setItem(STORAGE_KEY, value);
+  } catch (err) {
+    // Private mode / blocked storage: progress stays session-only.
+  }
+}
 
 function nowMs() {
   return typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
@@ -386,6 +411,114 @@ export function createGameplay(THREE, deps = {}) {
     litPhaseAttr.needsUpdate = true;
   }
 
+  // ---------- Persistent journey (LD-023) ----------
+  function loadProgress() {
+    const raw = storageRead();
+    if (!raw) return false;
+    try {
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== "object") return false;
+      if (Array.isArray(data.discovered)) {
+        for (let i = 0; i < data.discovered.length; i++) {
+          const id = data.discovered[i];
+          if (typeof id === "string" || typeof id === "number") discovered.add(id);
+        }
+      }
+      if (Array.isArray(data.shrines)) {
+        for (let i = 0; i < data.shrines.length; i++) {
+          const s = data.shrines[i];
+          if (!s || s.id == null) continue;
+          litShrines.set(s.id, {
+            x: Number(s.x) || 0,
+            y: Number(s.y) || 0,
+            z: Number(s.z) || 0,
+            lights: Number(s.lights) || 0,
+          });
+        }
+      }
+      delivered = Math.max(0, Number(data.delivered) || 0);
+      seasonIndex = Math.max(0, Number(data.season) || 0);
+      seasonProgress = Math.max(0, Number(data.seasonProgress) || 0);
+      discovered.forEach((id) => {
+        if (typeof id === "number") discoveredLandmarks++;
+        else discoveredStructures++;
+      });
+      return discovered.size > 0 || litShrines.size > 0 || delivered > 0;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function saveProgress() {
+    const shrines = [];
+    litShrines.forEach((s, id) => {
+      shrines.push({ id, x: s.x, y: s.y, z: s.z, lights: s.lights });
+    });
+    storageWrite(JSON.stringify({
+      v: 1,
+      discovered: Array.from(discovered),
+      shrines,
+      delivered,
+      season: seasonIndex,
+      seasonProgress,
+    }));
+    updateProgressNote();
+  }
+
+  function resetProgress() {
+    discovered.clear();
+    litShrines.clear();
+    discoveredLandmarks = 0;
+    discoveredStructures = 0;
+    delivered = 0;
+    seasonProgress = 0;
+    seasonIndex = 0;
+    seasons = 0;
+    sparkMat.uniforms.uSeason.value = 0;
+    storageWrite(null);
+    rebuildLit();
+    updateLightHud();
+    updateProgressNote();
+  }
+
+  // Reset control for the saved journey, appended to the intro card and only
+  // shown when there is something to restore.
+  let progressNoteEl = null;
+  let progressResetBtn = null;
+
+  function buildProgressNote() {
+    if (typeof document === "undefined" || !document.body || progressNoteEl) return;
+    const panel = document.querySelector("#intro .panel");
+    if (!panel) return;
+    progressNoteEl = document.createElement("p");
+    progressNoteEl.className = "fine progress-note";
+    progressResetBtn = document.createElement("button");
+    progressResetBtn.type = "button";
+    progressResetBtn.className = "progress-reset";
+    progressResetBtn.addEventListener("click", () => {
+      if (typeof window !== "undefined" && typeof window.confirm === "function") {
+        if (!window.confirm("Reset lit shrines and discoveries?")) return;
+      }
+      resetProgress();
+    });
+    progressNoteEl.appendChild(document.createTextNode("Journey restored \u00b7 "));
+    progressNoteEl.appendChild(progressResetBtn);
+    panel.appendChild(progressNoteEl);
+  }
+
+  function updateProgressNote() {
+    if (!progressNoteEl) return;
+    const has = discovered.size > 0 || litShrines.size > 0;
+    progressNoteEl.hidden = !has;
+    if (has && progressResetBtn) {
+      progressResetBtn.textContent = litShrines.size === 1
+        ? "Reset journey (1 shrine lit)"
+        : litShrines.size > 1
+          ? "Reset journey (" + litShrines.size + " shrines lit)"
+          : "Reset journey";
+    }
+  }
+
   function deliverShrine(shrine) {
     const mult = comboMult();
     const gained = carried * mult;
@@ -437,6 +570,7 @@ export function createGameplay(THREE, deps = {}) {
       (revealed ? " \u00b7 map revealed" : "") + (blooms ? " \u00b7 season bloom" : "");
     showToast((shrine.name || "Beacon Shrine") + " lit", notes);
     updateLightHud();
+    saveProgress();
   }
 
   // structures.js pings once when a shrine first comes in range; that ping is
@@ -531,6 +665,7 @@ export function createGameplay(THREE, deps = {}) {
       bloom: true,
     });
     showToast(landmarkName(lm) + " discovered", "season bloom");
+    saveProgress();
   }
 
   function discoverStructure(s) {
@@ -546,6 +681,7 @@ export function createGameplay(THREE, deps = {}) {
       bloom: false,
     });
     showToast(s.name || "Structure", "map revealed");
+    saveProgress();
   }
 
   function checkDiscovery(sx, sz, started) {
@@ -636,7 +772,9 @@ export function createGameplay(THREE, deps = {}) {
     return events.splice(0, events.length);
   }
 
-  // Re-arms streaming/toast state; the discovery set persists for the session.
+  // Re-arms streaming/toast state for a fresh run. Persistent progress
+  // (discoveries, lit shrines, season) deliberately survives; use
+  // resetProgress() to wipe the saved journey.
   function reset() {
     lastX = 1e9;
     lastZ = 1e9;
@@ -645,16 +783,9 @@ export function createGameplay(THREE, deps = {}) {
     carried = 0;
     combo = 0;
     comboTimer = 0;
-    delivered = 0;
-    seasonProgress = 0;
-    seasonIndex = 0;
-    seasons = 0;
     hintText = "";
     hintTimer = 0;
     lastDeliveryAt = -1e9;
-    litShrines.clear();
-    rebuildLit();
-    sparkMat.uniforms.uSeason.value = 0;
     updateLightHud();
   }
 
@@ -673,15 +804,25 @@ export function createGameplay(THREE, deps = {}) {
       seasonProgress,
       seasons,
       litShrines: litShrines.size,
+      persisted: storageRead() !== null,
       drawCalls: 2,
       accent: accent && typeof accent.getHexString === "function" ? accent.getHexString() : null,
     };
   }
 
+  // Restore the saved journey before the first streaming window is built so
+  // discovered landmarks start in their "seen" state.
+  if (loadProgress()) {
+    sparkMat.uniforms.uSeason.value = seasonIndex % 4;
+    rebuildLit();
+  }
+  buildProgressNote();
+  updateProgressNote();
+
   // Prime the opening view before the first render.
   rebuildWindow(world.canyonCenter(0), 0);
 
-  return { group, update, setPixelRatio, has, drainEvents, addLight, reset, stats };
+  return { group, update, setPixelRatio, has, drainEvents, addLight, reset, resetProgress, stats };
 }
 
 export default createGameplay;

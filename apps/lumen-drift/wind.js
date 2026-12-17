@@ -18,7 +18,7 @@
  *   const wind = createWind(THREE, { world, colors: { accent, orb } });
  *   scene.add(wind.group);
  *   // every frame, before moving the ship:
- *   const current = wind.sample(shipX, shipY, shipZ); // { strength, boost, lift }
+ *   const current = wind.sample(shipX, shipY, shipZ, dirX, dirZ); // { strength, boost, lift, alignment }
  *   wind.update(dt, time, shipX, shipY, shipZ, started);
  *
  * Returns { group, update, sample, reset, stats }.
@@ -26,6 +26,7 @@
 import { createWorld } from "./world.js";
 
 const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 const RIBBONS = 8;         // parallel strands of the current
 const SEGMENTS = 56;       // quads per strand along the window
@@ -345,23 +346,106 @@ export function createWind(THREE, deps = {}) {
   }
 
   // ---------- Current sampling (cheap, allocation-light) ----------
-  const sampleOut = { strength: 0, boost: 0, lift: 0 };
+  const sampleOut = { strength: 0, boost: 0, lift: 0, alignment: 1 };
 
-  function sample(x, y, z) {
+  // Unit vector pointing downstream along the current at z. The river runs
+  // toward -Z (the same way the ship faces at spawn), so the tangent is
+  // (-canyonCenter'(z), -1) normalised.
+  const downstream = { x: 0, z: -1 };
+  function downstreamAt(z) {
+    const d = 0.5;
+    const slope = (world.canyonCenter(z + d) - world.canyonCenter(z - d)) / (2 * d);
+    const inv = 1 / Math.hypot(slope, 1);
+    downstream.x = -slope * inv;
+    downstream.z = -inv;
+    return downstream;
+  }
+
+  function sample(x, y, z, dirX, dirZ) {
     const d = world.riverDistance(x, z);
     if (d >= CURRENT_RADIUS) {
       sampleOut.strength = 0;
       sampleOut.boost = 0;
       sampleOut.lift = 0;
+      sampleOut.alignment = 1;
       return sampleOut;
     }
     const lateral = 1 - d / CURRENT_RADIUS;
     const inBand = world.smoothstep(1.2, 3.4, y) * (1 - world.smoothstep(14.5, 18.0, y));
     const strength = lateral * lateral * inBand;
+    // Direction-aware boost (LD-022): strongest flying downstream along the
+    // current, weaker across it, weakest fighting upstream. Lift stays a
+    // plain updraft so the current is still readable when hovering.
+    const ds = downstreamAt(z);
+    let dirX2 = dirX, dirZ2 = dirZ;
+    const dl = Math.hypot(dirX2 || 0, dirZ2 || 0);
+    let alignment = 1;
+    if (dl > 0.0001) {
+      dirX2 /= dl;
+      dirZ2 /= dl;
+      alignment = clamp(dirX2 * ds.x + dirZ2 * ds.z, -1, 1);
+    }
+    const dirFactor = 0.25 + 0.75 * world.smoothstep(-1, 1, alignment);
     sampleOut.strength = strength;
-    sampleOut.boost = strength * CURRENT_BOOST;
+    sampleOut.boost = strength * CURRENT_BOOST * dirFactor;
     sampleOut.lift = strength * CURRENT_LIFT;
+    sampleOut.alignment = alignment;
     return sampleOut;
+  }
+
+  // ---------- Current indicator HUD (LD-022) ----------
+  // Module-owned pill, like the other HUD chips: visible only while inside a
+  // current, labelled with the relative direction and a strength meter. DOM
+  // writes are throttled and change-driven, so the per-frame cost is a
+  // comparison, not a layout.
+  let windHudEl = null;
+  let windLabelEl = null;
+  if (typeof document !== "undefined" && document.body) {
+    windHudEl = document.createElement("div");
+    windHudEl.id = "wind-hud";
+    windHudEl.className = "wind-hud";
+    windHudEl.setAttribute("aria-hidden", "true");
+    const icon = document.createElement("span");
+    icon.className = "wind-icon";
+    icon.textContent = "\u27a4";
+    windLabelEl = document.createElement("span");
+    windLabelEl.className = "wind-label";
+    windLabelEl.textContent = "current";
+    const meter = document.createElement("span");
+    meter.className = "wind-meter";
+    meter.appendChild(document.createElement("i"));
+    windHudEl.appendChild(icon);
+    windHudEl.appendChild(windLabelEl);
+    windHudEl.appendChild(meter);
+    document.body.appendChild(windHudEl);
+  }
+
+  let hudTimer = 0;
+  let hudState = 0;      // 0 hidden, 1 downstream, 2 cross, 3 upstream
+  let hudStrength = -1;
+
+  function updateHud(dt, strength, alignment, started) {
+    hudTimer -= dt;
+    if (hudTimer > 0) return;
+    hudTimer = 0.15;
+    const show = started && strength > 0.04;
+    const state = !show ? 0 : alignment > 0.55 ? 1 : alignment < -0.35 ? 3 : 2;
+    if (state !== hudState) {
+      hudState = state;
+      if (windHudEl) {
+        windHudEl.classList.toggle("is-show", state !== 0);
+        windHudEl.classList.toggle("is-downstream", state === 1);
+        windHudEl.classList.toggle("is-upstream", state === 3);
+      }
+      if (windLabelEl && state !== 0) {
+        windLabelEl.textContent = state === 1 ? "downstream" : state === 3 ? "upstream" : "cross-current";
+      }
+    }
+    const level = show ? Math.round(strength * 8) / 8 : 0;
+    if (level !== hudStrength) {
+      hudStrength = level;
+      if (windHudEl) windHudEl.style.setProperty("--wind-strength", String(level));
+    }
   }
 
   // ---------- Public update ----------
@@ -373,6 +457,7 @@ export function createWind(THREE, deps = {}) {
     mat.uniforms.uTime.value = t;
     mat.uniforms.uShip.value.set(sx, typeof shipY === "number" ? shipY : 4, sz);
     moteMat.uniforms.uTime.value = t;
+    updateHud(typeof dt === "number" ? dt : 0, sampleOut.strength, sampleOut.alignment, started === true);
   }
 
   function setPixelRatio(v) {
@@ -393,6 +478,7 @@ export function createWind(THREE, deps = {}) {
       vertices: vertexCount,
       lastBoost: sampleOut.boost,
       lastLift: sampleOut.lift,
+      lastAlignment: sampleOut.alignment,
     };
   }
 
