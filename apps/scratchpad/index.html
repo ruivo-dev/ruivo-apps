@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A tiny browser scratchpad at apps.ruivo.dev">
+  <meta name="theme-color" content="#0b0f14">
+  <title>Scratchpad · apps.ruivo.dev</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="https://ruivo.dev" aria-label="ruivo.dev">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>ruivo<span class="brand-dim">.dev</span></span>
+      </a>
+      <span class="badge">apps</span>
+    </header>
+
+    <section class="app" aria-labelledby="app-title">
+      <div class="app-head">
+        <div>
+          <h1 id="app-title">Scratchpad</h1>
+          <p class="subtitle">Notes stay in this browser — nothing is sent anywhere.</p>
+        </div>
+        <span id="save-state" class="save-state" role="status" aria-live="polite">Ready</span>
+      </div>
+
+      <label class="sr-only" for="note">Scratchpad text</label>
+      <textarea
+        id="note"
+        class="note"
+        placeholder="Start typing…"
+        spellcheck="true"
+        autofocus
+      ></textarea>
+
+      <div class="toolbar">
+        <span id="counts" class="counts">0 words · 0 characters</span>
+        <div class="actions">
+          <button type="button" id="copy-btn" class="btn">Copy</button>
+          <button type="button" id="download-btn" class="btn">Download</button>
+          <button type="button" id="clear-btn" class="btn btn-danger">Clear</button>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Stored locally with <code>localStorage</code></span>
+      <a href="https://ruivo.dev">ruivo.dev</a>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
