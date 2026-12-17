@@ -23,6 +23,16 @@
         <span class="score-star" aria-hidden="true">✦</span>
         <span id="score">0</span>
       </div>
+      <div class="score-chip visitor-chip" id="visitor-chip" aria-live="polite" aria-label="Visitor ships spotted">
+        <svg class="visitor-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+          <path d="M12 2.6c3.4 0 5.6 2.3 5.7 5.1H6.3C6.4 4.9 8.6 2.6 12 2.6Z" fill="currentColor" opacity=".82"/>
+          <ellipse cx="12" cy="12.6" rx="9.4" ry="3" fill="currentColor"/>
+          <circle cx="8.4" cy="12.6" r="1" fill="#071018"/>
+          <circle cx="12" cy="13.6" r="1" fill="#071018"/>
+          <circle cx="15.6" cy="12.6" r="1" fill="#071018"/>
+        </svg>
+        <span id="visitors">0</span>
+      </div>
       <button id="sound-btn" class="icon-btn" type="button" aria-label="Mute sound" aria-pressed="false">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
           <path class="speaker" d="M4 9.2v5.6h3.6L12.8 19V5L7.6 9.2H4z" fill="currentColor"/>
@@ -41,7 +51,7 @@
     <div class="panel">
       <span class="eyebrow">Interactive experiment</span>
       <h1 id="intro-title">Lumen <em>Drift</em></h1>
-      <p class="lede">Glide through a breathing canyon. Chase drifting lights — every few shift the world to a new color.</p>
+      <p class="lede">Glide through a breathing canyon. Chase drifting lights, wave to passing sky-ships — and every few lights the world shifts to a new color.</p>
 
       <div class="hints" aria-hidden="true">
         <div class="hint desktop-hint">

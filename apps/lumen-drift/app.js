@@ -13,6 +13,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   const startBtn = document.getElementById("start-btn");
   const scoreChip = document.getElementById("score-chip");
   const scoreEl = document.getElementById("score");
+  const visitorChip = document.getElementById("visitor-chip");
+  const visitorEl = document.getElementById("visitors");
   const soundBtn = document.getElementById("sound-btn");
   const tip = document.getElementById("tip");
 
@@ -192,6 +194,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     varying vec3 vPos;
     varying float vH;
     varying float vDepth;
+    varying float vCenter;
 
     float canyonCenter(float z) {
       return sin(z * 0.015) * 5.0 + sin(z * 0.033 + 1.0) * 2.2;
@@ -219,6 +222,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
       vNormal = normalize(vec3(-(hx - h) / e, 1.0, -(hz - h) / e));
       p.y = h;
       vH = h;
+      vCenter = canyonCenter(q.y);
       vPos = vec3(q.x, h, q.y);
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
       vDepth = -mv.z;
@@ -227,15 +231,20 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   `;
 
   const terrainFrag = `
+    uniform float uTime;
     uniform float uPulse;
     uniform vec3 uAccent;
     uniform vec3 uSecondary;
     uniform vec3 uDeep;
     uniform vec3 uHorizon;
+    uniform vec3 uOrb;
+    uniform vec2 uRipple;
+    uniform float uRippleAge;
     varying vec3 vNormal;
     varying vec3 vPos;
     varying float vH;
     varying float vDepth;
+    varying float vCenter;
 
     void main() {
       vec3 n = normalize(vNormal);
@@ -262,6 +271,22 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
       float far = smoothstep(70.0, 190.0, vDepth);
       col += uAccent * grid * (0.16 + wall * 0.55) * (1.0 - far * 0.65);
       col += mix(uAccent, uSecondary, 0.55) * contour * (0.08 + wall * 0.6) * (1.0 - far * 0.5);
+
+      // Luminous river winding down the canyon floor
+      float cdx = abs(vPos.x - vCenter);
+      float riverMask = 1.0 - smoothstep(0.7, 2.7, cdx);
+      float flow = 0.55 + 0.45 * sin(vPos.z * 0.22 - uTime * 2.3 + sin(vPos.x * 0.6) * 0.7);
+      float shimmer = 0.5 + 0.5 * sin(vPos.z * 0.95 - uTime * 4.0 + vPos.x * 1.6);
+      vec3 riverCol = mix(uAccent, uOrb, 0.45);
+      col += riverCol * riverMask * riverMask * (0.18 + flow * 0.24 + shimmer * 0.08);
+
+      // Expanding shockwave ring from collect or pulse
+      float rdist = distance(vPos.xz, uRipple);
+      float rad = uRippleAge * 17.0;
+      float rd = (rdist - rad) / 1.5;
+      float ring = exp(-rd * rd) * max(0.0, 1.0 - uRippleAge * 1.15);
+      col += mix(uAccent, vec3(1.0), 0.35) * ring * 1.15;
+
       col += uAccent * wall * uPulse * 0.4;
 
       float fog = smoothstep(60.0, 200.0, vDepth);
@@ -278,6 +303,9 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     uSecondary: { value: curSecondary },
     uDeep: { value: curDeep },
     uHorizon: { value: curHorizon },
+    uOrb: { value: curOrb },
+    uRipple: { value: new THREE.Vector2(0, 0) },
+    uRippleAge: { value: 9 },
   };
 
   const terrainGeo = new THREE.PlaneGeometry(100, 440, 64, 110);
@@ -313,6 +341,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     ctx.fillRect(0, 0, size, size);
     return new THREE.CanvasTexture(c);
   }
+
+  const glowTexture = makeGlowTexture();
 
   const ship = new THREE.Group();
   scene.add(ship);
@@ -361,7 +391,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   ship.add(makeWing(1), makeWing(-1));
 
   const glowMat = new THREE.SpriteMaterial({
-    map: makeGlowTexture(),
+    map: glowTexture,
     color: curAccent,
     transparent: true,
     opacity: 0.68,
@@ -469,8 +499,320 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     placeOrb(orb, z);
   }
 
+  // ---------- Orbiting fireflies (collected lights) ----------
+  const MAX_FIREFLIES = 16;
+  const fireflyGeo = new THREE.BufferGeometry();
+  const fireflyPositions = new Float32Array(MAX_FIREFLIES * 3);
+  const fireflySizes = new Float32Array(MAX_FIREFLIES);
+  for (let i = 0; i < MAX_FIREFLIES; i++) {
+    fireflyPositions[i * 3 + 1] = -999;
+    fireflySizes[i] = rand(0.28, 0.42);
+  }
+  const fireflyPosAttr = new THREE.BufferAttribute(fireflyPositions, 3);
+  fireflyPosAttr.setUsage(THREE.DynamicDrawUsage);
+  fireflyGeo.setAttribute("position", fireflyPosAttr);
+  fireflyGeo.setAttribute("aSize", new THREE.BufferAttribute(fireflySizes, 1));
+
+  const fireflyMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: curOrb },
+      uPixelRatio,
+      uPulse: { value: 0 },
+    },
+    vertexShader: `
+      attribute float aSize;
+      uniform float uPixelRatio;
+      uniform float uPulse;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float dist = max(1.0, -mv.z);
+        gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.35) * (150.0 / dist);
+        gl_PointSize = min(gl_PointSize, 48.0 * uPixelRatio);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        float halo = pow(max(0.0, 1.0 - d), 2.4);
+        float core = smoothstep(0.42, 0.0, d);
+        vec3 col = uColor * (halo * 0.9 + core * 1.5);
+        gl_FragColor = vec4(col, min(halo * 0.8 + core, 1.0));
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const fireflyPoints = new THREE.Points(fireflyGeo, fireflyMat);
+  fireflyPoints.frustumCulled = false;
+  scene.add(fireflyPoints);
+
+  function clearFireflies() {
+    fireflyPositions.fill(-999);
+    fireflyPosAttr.needsUpdate = true;
+  }
+
+  function updateFireflies() {
+    const active = Math.min(score, MAX_FIREFLIES);
+    const bob = Math.sin(time * 2.6) * 0.045;
+    for (let i = 0; i < MAX_FIREFLIES; i++) {
+      if (i < active) {
+        const phase = time * (0.85 + (i % 4) * 0.09) + i * 2.399963;
+        const radius = 1.15 + (i % 3) * 0.34;
+        fireflyPositions[i * 3] = shipX + Math.cos(phase) * radius;
+        fireflyPositions[i * 3 + 1] = shipY + bob + Math.sin(phase * 1.7 + i * 0.6) * 0.32 + ((i % 2) ? 0.18 : -0.14);
+        fireflyPositions[i * 3 + 2] = 0.35 + Math.sin(phase) * radius * 0.62;
+      } else {
+        fireflyPositions[i * 3 + 1] = -999;
+      }
+    }
+    fireflyPosAttr.needsUpdate = true;
+  }
+
+  // ---------- Visitor spaceships ----------
+  const visitorGeo = {
+    octa: new THREE.OctahedronGeometry(0.5, 0),
+    cone: (() => {
+      const g = new THREE.ConeGeometry(0.34, 1.8, 5);
+      g.rotateX(-Math.PI / 2);
+      return g;
+    })(),
+    torus: new THREE.TorusGeometry(0.7, 0.11, 6, 18),
+    wing: (() => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array([
+        0.14, 0, -0.3,
+        0.18, 0, 0.55,
+        1.9, 0.08, 0.78,
+      ]), 3));
+      g.computeVertexNormals();
+      return g;
+    })(),
+  };
+  const visitorCoreMat = new THREE.MeshBasicMaterial({ color: 0xf3fbff });
+
+  function buildVisitorShip(kind, color) {
+    const group = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const glowMat = new THREE.SpriteMaterial({
+      map: glowTexture,
+      color,
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const glow = new THREE.Sprite(glowMat);
+    glow.scale.set(3.4, 3.4, 1);
+    glow.position.set(0, 0, 0.3);
+    group.add(glow);
+
+    if (kind === 0) {
+      // Manta cruiser
+      const core = new THREE.Mesh(visitorGeo.octa, visitorCoreMat);
+      core.scale.set(0.62, 0.3, 1.9);
+      group.add(core);
+      const wingR = new THREE.Mesh(visitorGeo.wing, mat);
+      wingR.position.set(0.05, 0.02, 0.1);
+      const wingL = wingR.clone();
+      wingL.scale.x = -1;
+      group.add(wingR, wingL);
+    } else if (kind === 1) {
+      // Dart skiff
+      const body = new THREE.Mesh(visitorGeo.cone, mat);
+      body.scale.set(0.95, 0.72, 1.0);
+      group.add(body);
+      const core = new THREE.Mesh(visitorGeo.octa, visitorCoreMat);
+      core.scale.set(0.34, 0.25, 1.1);
+      core.position.set(0, 0.05, 0.1);
+      group.add(core);
+      const wingR = new THREE.Mesh(visitorGeo.wing, mat);
+      wingR.scale.set(0.68, 1, 0.8);
+      wingR.position.set(0, 0, 0.15);
+      const wingL = wingR.clone();
+      wingL.scale.x = -wingR.scale.x;
+      group.add(wingR, wingL);
+    } else {
+      // Lantern ship
+      const ring = new THREE.Mesh(visitorGeo.torus, mat);
+      ring.rotation.x = 0.45;
+      group.add(ring);
+      const core = new THREE.Mesh(visitorGeo.octa, visitorCoreMat);
+      core.scale.set(0.45, 0.45, 1.25);
+      group.add(core);
+    }
+    return { group, mat, glowMat };
+  }
+
+  const VISITOR_COUNT = 6;
+  const VISITOR_ROLES = ["accent", "secondary", "orb", "accent", "secondary", "orb"];
+  const visitors = [];
+
+  function roleColor(role) {
+    if (role === "accent") return curAccent;
+    if (role === "secondary") return curSecondary;
+    return curOrb;
+  }
+
+  for (let i = 0; i < VISITOR_COUNT; i++) {
+    const kind = i % 3;
+    const role = VISITOR_ROLES[i];
+    const built = buildVisitorShip(kind, roleColor(role));
+    built.group.visible = false;
+    scene.add(built.group);
+    visitors.push({
+      kind,
+      role,
+      group: built.group,
+      mat: built.mat,
+      glowMat: built.glowMat,
+      scale: kind === 2 ? rand(0.65, 0.85) : rand(0.72, 1.0),
+      active: false,
+      timer: 0,
+      localZ: 0,
+      offset: 0,
+      baseY: 4,
+      weaveAmp: 1,
+      weaveFreq: 0.5,
+      phase: 0,
+      headOn: false,
+      forwardSpeed: 15,
+      bank: 0,
+      trailAccum: 0,
+      pinged: false,
+    });
+  }
+
+  function spawnVisitor(v, near) {
+    v.active = true;
+    v.localZ = near ? -rand(45, 260) : -rand(230, 350);
+    v.offset = rand(-4.6, 4.6);
+    v.baseY = rand(2.8, 8.2);
+    v.weaveAmp = rand(0.6, 1.6);
+    v.weaveFreq = rand(0.35, 0.75);
+    v.phase = Math.random() * Math.PI * 2;
+    v.headOn = Math.random() < 0.22;
+    if (v.headOn) {
+      v.forwardSpeed = -rand(8, 16);
+    } else {
+      v.forwardSpeed = Math.random() < 0.62 ? rand(8, 22) : rand(33, 42);
+    }
+    v.bank = 0;
+    v.trailAccum = Math.random();
+    v.pinged = false;
+    v.timer = 0;
+
+    const wz = v.localZ - scroll;
+    const lane = clamp(v.offset + Math.sin(time * v.weaveFreq + v.phase) * v.weaveAmp, -5.6, 5.6);
+    v.group.position.set(canyonCenter(wz) + lane, v.baseY, v.localZ);
+    v.group.rotation.set(0, v.headOn ? Math.PI : 0, 0);
+    v.group.scale.setScalar(v.scale);
+    v.group.visible = true;
+    const col = roleColor(v.role);
+    v.mat.color.copy(col);
+    v.glowMat.color.copy(col);
+  }
+
+  function updateVisitors(dt) {
+    for (let i = 0; i < VISITOR_COUNT; i++) {
+      const v = visitors[i];
+      if (!v.active) {
+        v.timer -= dt;
+        if (v.timer <= 0) spawnVisitor(v, false);
+        continue;
+      }
+
+      v.localZ += (speed - v.forwardSpeed) * dt;
+      if (v.localZ > 14 || v.localZ < -410) {
+        v.active = false;
+        v.group.visible = false;
+        v.timer = rand(5, 13);
+        continue;
+      }
+
+      const wz = v.localZ - scroll;
+      const lane = clamp(v.offset + Math.sin(time * v.weaveFreq + v.phase) * v.weaveAmp, -5.6, 5.6);
+      const x = canyonCenter(wz) + lane;
+      const y = v.baseY + Math.sin(time * 0.85 + v.phase * 1.3) * 0.55;
+      const drift = Math.cos(time * v.weaveFreq + v.phase) * v.weaveAmp * v.weaveFreq;
+      const targetBank = clamp(-drift * 0.35, -0.45, 0.45);
+      v.bank = damp(v.bank, targetBank, 3, dt);
+
+      v.group.position.set(x, y, v.localZ);
+      v.group.rotation.set(
+        Math.sin(time * 0.7 + v.phase) * 0.06,
+        v.headOn ? Math.PI : Math.sin(time * v.weaveFreq + v.phase) * 0.12,
+        v.bank
+      );
+      const col = roleColor(v.role);
+      v.mat.color.copy(col);
+      v.glowMat.color.copy(col);
+
+      if (v.localZ > -170) {
+        v.trailAccum += dt * (v.headOn ? 26 : 36);
+        while (v.trailAccum >= 1) {
+          v.trailAccum -= 1;
+          emitParticle(
+            x + rand(-0.18, 0.18),
+            y + rand(-0.1, 0.1),
+            v.localZ + (v.headOn ? -0.7 : 0.75),
+            rand(-0.3, 0.3),
+            rand(-0.2, 0.2),
+            speed * 0.55 + rand(0, 1.5),
+            rand(0.35, 0.7),
+            rand(0.07, 0.14),
+            col.r * 0.7 + 0.3,
+            col.g * 0.8 + 0.2,
+            col.b * 0.8 + 0.2,
+            1.5,
+            0
+          );
+        }
+      }
+
+      if (!v.pinged && v.localZ > -7 && v.localZ < 4) {
+        v.pinged = true;
+        if (started && Math.abs(x - shipX) < 5.5) {
+          for (let k = 0; k < 8; k++) {
+            emitParticle(
+              x + rand(-0.5, 0.5), y + rand(-0.4, 0.4), v.localZ + rand(-0.4, 0.4),
+              rand(-1.6, 1.6), rand(-1.0, 1.0), rand(-2, 2),
+              rand(0.35, 0.7), rand(0.08, 0.16),
+              col.r * 0.8 + 0.2, col.g * 0.8 + 0.2, col.b * 0.8 + 0.2,
+              1.8, 0
+            );
+          }
+          playVisitorPass(v.headOn);
+        }
+      }
+    }
+  }
+
+  function initVisitors() {
+    for (let i = 0; i < VISITOR_COUNT; i++) {
+      const v = visitors[i];
+      v.active = false;
+      v.group.visible = false;
+      if (i < 2) {
+        spawnVisitor(v, true);
+      } else {
+        v.timer = rand(0.5, 5) + i * 1.1;
+      }
+    }
+  }
+
   // ---------- Particles (trail + collect bursts) ----------
-  const MAX_PARTICLES = 460;
+  const MAX_PARTICLES = 700;
   const particles = new Array(MAX_PARTICLES);
   for (let i = 0; i < MAX_PARTICLES; i++) {
     particles[i] = {
@@ -646,7 +988,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
       ng.connect(master);
       noise.start();
 
-      audio = { ctx, master, delay, nextNote: ctx.currentTime + 0.4 };
+      audio = { ctx, master, delay, noiseBuf: buf, nextNote: ctx.currentTime + 0.4 };
       return audio;
     } catch (err) {
       audio = null;
@@ -700,6 +1042,56 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     playTone(f * 0.5, now, 0.24, 0.045, "triangle", false);
   }
 
+  function playVisitorPass(headOn) {
+    visitorCount += 1;
+    visitorEl.textContent = String(visitorCount);
+    visitorChip.classList.add("has");
+    visitorChip.classList.remove("pop");
+    void visitorChip.offsetWidth;
+    visitorChip.classList.add("pop");
+
+    if (!audio || audio.ctx.state !== "running") return;
+    try {
+      const ctx = audio.ctx;
+      const now = ctx.currentTime;
+      const base = headOn ? 420 : rand(680, 940);
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(base, now);
+      osc.frequency.exponentialRampToValueAtTime(headOn ? 150 : base * 0.42, now + 0.95);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.055, now + 0.16);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
+      osc.connect(g);
+      g.connect(audio.master);
+      g.connect(audio.delay);
+      osc.start(now);
+      osc.stop(now + 1.15);
+
+      if (audio.noiseBuf) {
+        const src = ctx.createBufferSource();
+        src.buffer = audio.noiseBuf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.Q.value = 1.3;
+        bp.frequency.setValueAtTime(headOn ? 1300 : 320, now);
+        bp.frequency.exponentialRampToValueAtTime(headOn ? 340 : 1500, now + 0.6);
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.0001, now);
+        ng.gain.exponentialRampToValueAtTime(headOn ? 0.06 : 0.035, now + 0.22);
+        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
+        src.connect(bp);
+        bp.connect(ng);
+        ng.connect(audio.master);
+        src.start(now);
+        src.stop(now + 0.85);
+      }
+    } catch (err) {
+      // Audio is best-effort.
+    }
+  }
+
   soundBtn.addEventListener("click", () => {
     muted = !muted;
     soundBtn.setAttribute("aria-pressed", String(muted));
@@ -712,6 +1104,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   // ---------- State ----------
   let started = false;
   let score = 0;
+  let visitorCount = 0;
   let scroll = 0;
   let speed = 12;
   let time = 0;
@@ -839,6 +1232,8 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     scoreChip.classList.add("pop");
     pulse = 1;
     spawnBurst(orb.x, orb.y, localZ);
+    terrainUniforms.uRipple.value.set(orb.x, orb.worldZ);
+    terrainUniforms.uRippleAge.value = 0;
     playChime();
     const paletteIndex = Math.floor(score / PALETTE_STEP) % PALETTES.length;
     setTargetPalette(paletteIndex);
@@ -956,6 +1351,13 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
 
     initOrbs();
     clearParticles();
+    clearFireflies();
+    initVisitors();
+    visitorCount = 0;
+    visitorEl.textContent = "0";
+    visitorChip.classList.remove("has", "pop");
+    terrainUniforms.uRipple.value.set(shipX, 0);
+    terrainUniforms.uRippleAge.value = 0;
 
     audio = initAudio();
     if (audio) {
@@ -1053,9 +1455,14 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     terrainUniforms.uScroll.value = scroll;
     terrainUniforms.uTime.value = time;
     terrainUniforms.uPulse.value = pulse;
+    terrainUniforms.uRippleAge.value = Math.min(terrainUniforms.uRippleAge.value + dt, 9);
     orbUniforms.uPulse.value = pulse;
+    fireflyMat.uniforms.uPulse.value = pulse;
+    fireflyMat.uniforms.uColor.value = curOrb;
 
     updateOrbs();
+    updateVisitors(dt);
+    updateFireflies();
 
     const bob = Math.sin(time * 2.6) * 0.045;
     const bankTarget = -clamp(vx / 15.5, -1, 1) * 0.5;
@@ -1075,6 +1482,11 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
     lookX = damp(lookX, shipX * 0.9 + ix * 1.5, 5, dt);
     lookY = damp(lookY, shipY * 0.7 + 1.25 + iy * 0.35, 5, dt);
     camera.position.set(camX, camY, 9.4);
+    const shake = pulse * pulse * (started ? 1 : 0.35);
+    if (shake > 0.001) {
+      camera.position.x += Math.sin(time * 57) * 0.05 * shake;
+      camera.position.y += Math.cos(time * 47) * 0.04 * shake;
+    }
     camera.lookAt(lookX, lookY, -18);
     camera.rotateZ(-ix * 0.035 + Math.sin(time * 0.35) * 0.006);
     sky.position.copy(camera.position);
@@ -1095,6 +1507,7 @@ import * as THREE from "./three.module.min.js?v=3e690ac7d1";
   }
 
   initOrbs();
+  initVisitors();
   applySize();
   window.addEventListener("resize", onResize);
   window.addEventListener("orientationchange", () => setTimeout(applySize, 150));
