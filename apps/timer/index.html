@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A tiny browser countdown timer at apps.ruivo.dev">
+  <meta name="theme-color" content="#0b0f14">
+  <title>Timer · apps.ruivo.dev</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="https://ruivo.dev" aria-label="ruivo.dev">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>ruivo<span class="brand-dim">.dev</span></span>
+      </a>
+      <span class="badge">apps</span>
+    </header>
+
+    <section class="app" aria-labelledby="app-title">
+      <div class="app-head">
+        <div>
+          <h1 id="app-title">Timer</h1>
+          <p class="subtitle">A simple countdown. Runs right here in your browser.</p>
+        </div>
+        <span id="state" class="state" role="status" aria-live="polite">Ready</span>
+      </div>
+
+      <div class="timer-wrap">
+        <div class="ring" id="ring" style="--progress: 100">
+          <div class="ring-inner">
+            <span id="display" class="display" aria-live="off">05:00</span>
+            <span id="label" class="label">5 minutes</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="presets" role="group" aria-label="Presets">
+        <button type="button" class="btn" data-minutes="1">1 min</button>
+        <button type="button" class="btn" data-minutes="5">5 min</button>
+        <button type="button" class="btn" data-minutes="10">10 min</button>
+        <button type="button" class="btn" data-minutes="25">25 min</button>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="start-btn" class="btn btn-primary">Start</button>
+        <button type="button" id="reset-btn" class="btn">Reset</button>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Keeps running in this tab · No tracking</span>
+      <a href="https://ruivo.dev">ruivo.dev</a>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
