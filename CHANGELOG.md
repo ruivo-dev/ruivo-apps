@@ -4,6 +4,13 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.9.0 — 2026-12-17
+
+- River wind currents: visible ribbon strands and drifting motes along the
+  river spine; flying one boosts speed/lift.
+- Shrine light deliveries: carry lights with a combo window, deliver them to
+  shrines to light beacons and reveal the map; season bloom every 5 lights.
+
 ## 0.8.0 — 2026-12-17
 
 - Photo mode: hide the HUD, freeze the world and export a clean PNG postcard
