@@ -192,9 +192,30 @@ export function createEcosystem(THREE, config) {
 
   // ---------- Shared distance fog (injected into MeshBasicMaterial) ----------
   // LD-019: ambient props fade earlier so near and far don't merge into mud.
-  var fogNear = { value: 30 };
-  var fogFar = { value: 104 };
+  var FOG_NEAR_BASE = 30;
+  var FOG_FAR_BASE = 104;
+  var fogNear = { value: FOG_NEAR_BASE };
+  var fogFar = { value: FOG_FAR_BASE };
   var fogColor = { value: colors.horizon.clone() };
+
+  // ---------- Quality tier (LD-033) ----------
+  // Optional { radiusScale, capScale, fogScale } from app.js: phones stream a
+  // shorter ring, keep fewer instances alive and fade out sooner. Defaults
+  // are the desktop baseline (1, 1, 1), so behavior is unchanged without it.
+  var qualityCfg = cfg.quality || {};
+  var _radiusScale = typeof qualityCfg.radiusScale === "number" ? clamp(qualityCfg.radiusScale, 0.25, 1) : 1;
+  var capScale = typeof qualityCfg.capScale === "number" ? clamp(qualityCfg.capScale, 0.15, 1) : 1;
+  if (typeof qualityCfg.fogScale === "number") {
+    var _fogScale = clamp(qualityCfg.fogScale, 0.3, 1);
+    fogNear.value = FOG_NEAR_BASE * _fogScale;
+    fogFar.value = FOG_FAR_BASE * _fogScale;
+  }
+
+  // Instance / point limits stay below the capacity the buffers were built
+  // with, so a tier can always raise them back to the baseline later.
+  function capLimit(n) {
+    return Math.max(1, Math.round(n * capScale));
+  }
 
   function applyFog(material, mode) {
     material.onBeforeCompile = function (shader) {
@@ -967,6 +988,8 @@ export function createEcosystem(THREE, config) {
   var CELL_SIZE = 32;
   var ACTIVE_RADIUS = 210;   // > eco fog far, so nothing pops inside the haze
   var FAR_LOD = 165;        // cells beyond this stream only halo/spore points
+  var activeRadius = ACTIVE_RADIUS * _radiusScale;
+  var farLod = FAR_LOD * _radiusScale;
 
   // LD-017 regional species mix: multipliers per region (moss / crystal /
   // autumn / wetland), blended smoothly by world.regionSpeciesWeight().
@@ -1558,7 +1581,7 @@ export function createEcosystem(THREE, config) {
     var n = p.anchors.length;
     p.glowStart = glowCursor;
     p.glowCount = 0;
-    if (glowCursor >= GLOW_CAP) return;
+    if (glowCursor >= capLimit(GLOW_CAP)) return;
     // Only the anchors that have a role and a size get a halo point; this is
     // how LD-019 keeps a plant's silhouette while trimming its sparkle.
     var roleN = Array.isArray(roles) ? roles.length : n;
@@ -1597,37 +1620,37 @@ export function createEcosystem(THREE, config) {
       // inside the fog, so skipping it keeps the triangle budget flat.
       if (!cell.far) {
       for (i = 0; i < cell.fanA.length; i++) {
-        if (fanAProps.length >= FAN_A_CAP) break;
+        if (fanAProps.length >= capLimit(FAN_A_CAP)) break;
         p = cell.fanA[i];
         allocGlowSlots(p, p.role, [0.9, 1.4, 1.9]);
         fanAProps.push(p);
       }
       for (i = 0; i < cell.fanB.length; i++) {
-        if (fanBProps.length >= FAN_B_CAP) break;
+        if (fanBProps.length >= capLimit(FAN_B_CAP)) break;
         p = cell.fanB[i];
         allocGlowSlots(p, p.role, [1.1, 1.6, 2.1]);
         fanBProps.push(p);
       }
       for (i = 0; i < cell.mushrooms.length; i++) {
-        if (mushroomProps.length >= MUSHROOM_CAP) break;
+        if (mushroomProps.length >= capLimit(MUSHROOM_CAP)) break;
         p = cell.mushrooms[i];
         allocGlowSlots(p, p.role, [1.0, 1.2, 1.4]);
         mushroomProps.push(p);
       }
       for (i = 0; i < cell.roots.length; i++) {
-        if (rootProps.length >= ROOT_CAP) break;
+        if (rootProps.length >= capLimit(ROOT_CAP)) break;
         p = cell.roots[i];
         allocGlowSlots(p, [p.role, 1, p.role, 1], [1.6, 1.9, 2.2, 2.5]);
         rootProps.push(p);
       }
       for (i = 0; i < cell.vines.length; i++) {
-        if (vineProps.length >= VINE_CAP) break;
+        if (vineProps.length >= capLimit(VINE_CAP)) break;
         p = cell.vines[i];
         allocGlowSlots(p, p.role, [1.2, 1.6]);
         vineProps.push(p);
       }
       for (i = 0; i < cell.jellies.length; i++) {
-        if (jellyProps.length >= JELLY_CAP) break;
+        if (jellyProps.length >= capLimit(JELLY_CAP)) break;
         p = cell.jellies[i];
         allocGlowSlots(p, [1, p.role], [1.8, 0.9]);
         jellyProps.push(p);
@@ -1635,7 +1658,7 @@ export function createEcosystem(THREE, config) {
       }
       for (i = 0; i < cell.freeGlows.length; i++) {
         p = cell.freeGlows[i];
-        if (glowCursor >= GLOW_CAP) break;
+        if (glowCursor >= capLimit(GLOW_CAP)) break;
         p.glowIndex = glowCursor;
         glowRoles[glowCursor] = p.role;
         glowSizes[glowCursor] = 2.6 + 0.8 * Math.sin(p.phase * 1.7);
@@ -1645,19 +1668,19 @@ export function createEcosystem(THREE, config) {
       }
       if (!cell.far) {
       for (i = 0; i < cell.tufts.length; i++) {
-        if (tuftProps.length >= TUFT_CAP) break;
+        if (tuftProps.length >= capLimit(TUFT_CAP)) break;
         tuftProps.push(cell.tufts[i]);
       }
       for (i = 0; i < cell.ferns.length; i++) {
-        if (fernProps.length >= FERN_CAP) break;
+        if (fernProps.length >= capLimit(FERN_CAP)) break;
         fernProps.push(cell.ferns[i]);
       }
       for (i = 0; i < cell.rocks.length; i++) {
-        if (rockProps.length >= ROCK_CAP) break;
+        if (rockProps.length >= capLimit(ROCK_CAP)) break;
         rockProps.push(cell.rocks[i]);
       }
       for (i = 0; i < cell.spores.length; i++) {
-        if (sporeProps.length >= SPORE_CAP) break;
+        if (sporeProps.length >= capLimit(SPORE_CAP)) break;
         sporeProps.push(cell.spores[i]);
       }
       for (var fc = 0; fc < floraBatchNames.length; fc++) {
@@ -1667,7 +1690,7 @@ export function createEcosystem(THREE, config) {
         var fcellProps = floraProps[fcellName];
         var fcellCap = flora.batches[fcellName].capacity;
         for (i = 0; i < fcellArr.length; i++) {
-          if (fcellProps.length >= fcellCap) break;
+          if (fcellProps.length >= capLimit(fcellCap)) break;
           p = fcellArr[i];
           if (p.glowRoles) allocGlowSlots(p, p.glowRoles, p.glowSizes);
           fcellProps.push(p);
@@ -1725,7 +1748,7 @@ export function createEcosystem(THREE, config) {
     lastCellCx = scx;
     lastCellCz = scz;
 
-    var range = Math.ceil(ACTIVE_RADIUS / CELL_SIZE) + 1;
+    var range = Math.ceil(activeRadius / CELL_SIZE) + 1;
     pendingActive = [];
     pendingCells = [];
     var seen = new Set();
@@ -1739,11 +1762,11 @@ export function createEcosystem(THREE, config) {
         var nz = clamp(ship.z, minZ, minZ + CELL_SIZE);
         var ddx = ship.x - nx, ddz = ship.z - nz;
         var d2 = ddx * ddx + ddz * ddz;
-        if (d2 > ACTIVE_RADIUS * ACTIVE_RADIUS) continue;
+        if (d2 > activeRadius * activeRadius) continue;
         var key = cellKey(cx, cz);
         var cell = cells.get(key);
         if (!cell) pendingCells.push({ cx: cx, cz: cz, key: key });
-        pendingActive.push({ key: key, cell: cell || null, far: d2 > FAR_LOD * FAR_LOD });
+        pendingActive.push({ key: key, cell: cell || null, far: d2 > farLod * farLod });
         seen.add(key);
       }
     }
@@ -2102,6 +2125,43 @@ export function createEcosystem(THREE, config) {
     if (typeof r === "number" && r > 0) dpr = Math.min(r, 2);
   }
 
+  // Mobile quality tier (LD-033): shrink the stream ring, the instance caps
+  // and/or the fog distance at runtime. Idempotent; the buffers keep their
+  // original capacity so raising a cap back to the baseline is safe.
+  function setQuality(opts) {
+    var q = opts || {};
+    var streamChanged = false;
+    var capsChanged = false;
+    if (typeof q.radiusScale === "number") {
+      var r = clamp(q.radiusScale, 0.25, 1);
+      var nextRadius = ACTIVE_RADIUS * r;
+      var nextFar = FAR_LOD * r;
+      if (nextRadius !== activeRadius || nextFar !== farLod) {
+        activeRadius = nextRadius;
+        farLod = nextFar;
+        streamChanged = true;
+      }
+    }
+    if (typeof q.capScale === "number") {
+      var nextCap = clamp(q.capScale, 0.15, 1);
+      if (nextCap !== capScale) {
+        capScale = nextCap;
+        capsChanged = true;
+      }
+    }
+    if (typeof q.fogScale === "number") {
+      var s = clamp(q.fogScale, 0.3, 1);
+      fogNear.value = FOG_NEAR_BASE * s;
+      fogFar.value = FOG_FAR_BASE * s;
+    }
+    if (streamChanged) {
+      // Force the next update to re-stream with the new radius.
+      lastCellCx = null;
+      lastCellCz = null;
+    }
+    if (capsChanged && activeCells.length) rebuildActiveProps();
+  }
+
   // Key light in view space so shading stays fixed to the world in turns.
   function setSunView(v) {
     gouacheSun.value.copy(v).normalize();
@@ -2115,6 +2175,7 @@ export function createEcosystem(THREE, config) {
     update: update,
     reset: reset,
     setPixelRatio: setPixelRatio,
+    setQuality: setQuality,
     setSunView: setSunView,
     stats: stats,
   };

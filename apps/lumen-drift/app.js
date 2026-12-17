@@ -9,6 +9,13 @@ import { createWind } from "./wind.js";
 import { createFauna } from "./fauna.js";
 import { createShips } from "./ships.js";
 import { createControls } from "./controls.js";
+import {
+  QUALITY_PRESETS,
+  qualityFromSearch,
+  detectEnvironment,
+  detectQualityTier,
+  createStatsOverlay,
+} from "./performance.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
 
 (() => {
@@ -48,6 +55,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     return t * t * (3 - 2 * t);
   };
   const fract = (x) => x - Math.floor(x);
+
+  // ---------- Quality tier (LD-033) ----------
+  // Device detection picks low/mid/high; ?quality=low|mid|high overrides it.
+  // "high" is the desktop baseline and renders exactly as before.
+  const qualityParam = new URLSearchParams(window.location.search);
+  const qualityOverride = qualityFromSearch(window.location.search);
+  const qualityTier = qualityOverride || detectQualityTier(detectEnvironment());
+  const QUALITY = QUALITY_PRESETS[qualityTier];
+  document.body.dataset.quality = qualityTier;
 
   // ---------- Flight model (LD-028) ----------
   // Free flight with momentum: throttle, reverse, strafe, vertical thrust,
@@ -191,7 +207,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 820);
 
-  let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, QUALITY.pixelRatioCap);
   const uPixelRatio = { value: pixelRatio };
 
   // ---------- Sky ----------
@@ -202,6 +218,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }
   `;
+
+  // Low tier: reuse the first noise sample for the cloud veils instead of
+  // evaluating a second one. The sky is a full-screen fragment shader, so this
+  // is the cheapest fill-rate win on a phone; desktop keeps both octaves.
+  const skyCloudNoise = qualityTier === "low"
+    ? "float n2 = n1;"
+    : "float n2 = vnoise(vec2(cp.x * 1.1 - uTime * 0.018 + 3.1, cp.y * 1.8 + 7.7));";
 
   const skyFrag = `
     uniform float uTime;
@@ -244,7 +267,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       // Broad drifting cloud veils
       vec2 cp = vec2(d.x, d.z) / (abs(y) + 0.42);
       float n1 = vnoise(vec2(cp.x * 0.42 + uTime * 0.012, cp.y * 0.85 - uTime * 0.007));
-      float n2 = vnoise(vec2(cp.x * 1.1 - uTime * 0.018 + 3.1, cp.y * 1.8 + 7.7));
+      ${skyCloudNoise}
       float cloud = smoothstep(0.5, 0.86, n1 * 0.68 + n2 * 0.42);
       cloud *= smoothstep(0.0, 0.16, y) * (1.0 - smoothstep(0.46, 0.84, y));
       vec3 cloudCol = mix(uOrb, vec3(1.0, 0.97, 0.9), 0.45);
@@ -652,9 +675,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   };
 
   // 450 units of terrain around the ship (fog is fully opaque at 205), at a
-  // 3-unit vertex grid: double the old visible area for +16k triangles.
+  // 3-unit vertex grid on desktop: double the old visible area for +16k
+  // triangles. Mobile tiers trade grid resolution for fill rate (LD-033).
   const TERRAIN_TILE = 450;
-  const TERRAIN_SEGS = 150;
+  const TERRAIN_SEGS = QUALITY.terrainSegments;
   const TERRAIN_GRID = TERRAIN_TILE / TERRAIN_SEGS;
   const terrainGeo = new THREE.PlaneGeometry(TERRAIN_TILE, TERRAIN_TILE, TERRAIN_SEGS, TERRAIN_SEGS);
   terrainGeo.rotateX(-Math.PI / 2);
@@ -820,6 +844,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       horizon: curHorizon,
     },
     rand,
+    quality: {
+      radiusScale: QUALITY.ecoRadiusScale,
+      capScale: QUALITY.ecoCapScale,
+      fogScale: QUALITY.fogScale,
+    },
   });
   scene.add(ecosystem.group);
 
@@ -836,6 +865,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       orb: curOrb,
       deep: curDeep,
       horizon: curHorizon,
+    },
+    quality: {
+      radiusScale: QUALITY.faunaRadiusScale,
+      capScale: QUALITY.faunaCapScale,
+      fogScale: QUALITY.fogScale,
     },
   });
   scene.add(fauna.group);
@@ -869,6 +903,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     getVisitors: () => mapBlips || [],
     getStructures: () => structures.structures,
     isDiscovered: (id) => gameplay.has(id),
+    throttleMs: Math.round(1000 / QUALITY.minimapHz),
   });
 
   // ---------- Photo mode / postcard export (LD-006) ----------
@@ -889,7 +924,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   });
 
   // Development hook for smoke tests (?debug=1). Inert in normal play.
-  if (new URLSearchParams(window.location.search).has("debug")) {
+  if (qualityParam.has("debug")) {
     window.__lumenDebug = {
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
       terrainUniforms,
@@ -943,6 +978,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       },
     };
   }
+
+  // Opt-in performance overlay (?stats=1): fps / frame ms, draw calls,
+  // triangles, active particles and pixel ratio. Returns null when disabled,
+  // so normal play pays nothing.
+  const stats = createStatsOverlay({
+    enabled: qualityParam.has("stats"),
+    tier: qualityTier,
+  });
 
   // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.
   function applyGradientY(geo, topHex, bottomHex, yMin, yMax) {
@@ -1819,7 +1862,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     return { group, glowMat, tintMats: [tintMat], wingL, wingR, tentacles };
   }
 
-  const VISITOR_COUNT = 6;
+  // Fewer sky creatures on small screens: each visitor is 7-8 draw calls.
+  const VISITOR_COUNT = QUALITY.visitorCount;
   const VISITOR_ROLES = ["accent", "secondary", "orb", "accent", "secondary", "orb"];
   const visitors = [];
 
@@ -2791,19 +2835,49 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     pLifeAttr.needsUpdate = true;
   }
 
+  // Everything currently animating in a point cloud, for the stats overlay.
+  function activeParticleCount() {
+    let live = 0;
+    for (let i = 0; i < MAX_PARTICLES; i++) if (particles[i].life > 0) live++;
+    const eco = ecosystem.stats();
+    const fau = fauna.stats();
+    const wnd = wind.stats();
+    return live + eco.glows + eco.spores + fau.sparks + (wnd.motes || 0);
+  }
+
   // ---------- Sizing, adaptive quality & loop ----------
   // Cap rendered pixels (not just DPR) so large desktop monitors don't drown
   // the GPU, and let the adaptive scaler drop below 1.0 on any device.
+  // LD-033: the tier sets the DPR cap and the floor; three runtime steps can
+  // trim stream caps, fog and particles further before resolution bottoms out.
   const PIXEL_BUDGET = 8500000;
-  const MIN_QUALITY = 0.6;
+  const MIN_QUALITY = QUALITY.minQualityScale;
+  const RUNTIME_STEPS = [1, 0.8, 0.62];
+  let runtimeStep = 0;
   let qualityScale = 1;
 
   function effectScale() {
-    return 0.5 + 0.5 * qualityScale;
+    return QUALITY.effectScale * RUNTIME_STEPS[runtimeStep] * (0.5 + 0.5 * qualityScale);
+  }
+
+  // Push the current tier + runtime step into the streaming modules. Each
+  // call is idempotent: unchanged scales do not restream or rebuild.
+  function applyRuntimeQuality() {
+    const k = RUNTIME_STEPS[runtimeStep];
+    ecosystem.setQuality({
+      radiusScale: QUALITY.ecoRadiusScale * k,
+      capScale: QUALITY.ecoCapScale * k,
+      fogScale: QUALITY.fogScale * k,
+    });
+    fauna.setQuality({
+      radiusScale: QUALITY.faunaRadiusScale * k,
+      capScale: QUALITY.faunaCapScale * k,
+      fogScale: QUALITY.fogScale * k,
+    });
   }
 
   function basePixelRatio(w, h) {
-    const dprCap = Math.min(window.devicePixelRatio || 1, 2);
+    const dprCap = Math.min(window.devicePixelRatio || 1, QUALITY.pixelRatioCap);
     const budgetRatio = Math.sqrt(PIXEL_BUDGET / (w * h));
     return Math.min(dprCap, Math.max(0.8, budgetRatio));
   }
@@ -2927,17 +3001,29 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       const elapsed = ts - perfWindowStart;
       if (elapsed >= 800) {
         const avgMs = elapsed / perfFrames;
-        if (avgMs > 20 && qualityScale > MIN_QUALITY) {
-          // Scale resolution roughly to the square root of the overshoot.
-          const factor = clamp(Math.sqrt(16.5 / avgMs), 0.62, 0.9);
-          qualityScale = Math.max(MIN_QUALITY, qualityScale * factor);
-          applySize();
+        if (avgMs > 20) {
+          if (qualityScale > MIN_QUALITY + 0.001) {
+            // Scale resolution roughly to the square root of the overshoot.
+            const factor = clamp(Math.sqrt(16.5 / avgMs), 0.62, 0.9);
+            qualityScale = Math.max(MIN_QUALITY, qualityScale * factor);
+            applySize();
+          } else if (runtimeStep < RUNTIME_STEPS.length - 1) {
+            // Resolution is at the tier floor: trim stream caps, fog and
+            // particle budgets instead (LD-033 auto-degrade).
+            runtimeStep += 1;
+            applyRuntimeQuality();
+          }
           perfStableWindows = 0;
-        } else if (avgMs < 17.2 && qualityScale < 1) {
+        } else if (avgMs < 17.2) {
           perfStableWindows += 1;
           if (perfStableWindows >= 6) {
-            qualityScale = Math.min(1, qualityScale + 0.05);
-            applySize();
+            if (runtimeStep > 0) {
+              runtimeStep -= 1;
+              applyRuntimeQuality();
+            } else if (qualityScale < 1) {
+              qualityScale = Math.min(1, qualityScale + 0.05);
+              applySize();
+            }
             perfStableWindows = 0;
           }
         } else {
@@ -3203,6 +3289,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     updateAudio();
 
     renderer.render(scene, camera);
+
+    if (stats) {
+      stats.update(ts, () => ({
+        calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        particles: activeParticleCount(),
+        pixelRatio,
+      }));
+    }
   }
 
   function onResize() {

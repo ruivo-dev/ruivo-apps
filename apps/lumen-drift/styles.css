@@ -1791,3 +1791,44 @@ body.playing .tip.is-hidden {
     transition-duration: 0.01ms;
   }
 }
+
+/* ---------- Performance stats overlay (?stats=1, LD-033) ---------- */
+
+.perf-stats {
+  position: fixed;
+  top: calc(58px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  z-index: 60;
+  display: grid;
+  gap: 1px;
+  min-width: 150px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 238, 208, 0.14);
+  background: rgba(8, 20, 18, 0.78);
+  color: #d8e6d4;
+  font: 10px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+
+.perf-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.perf-key {
+  color: #8fa394;
+}
+
+.perf-value {
+  color: #a6ecd4;
+  font-variant-numeric: tabular-nums;
+}
+
+body.photo .perf-stats {
+  display: none;
+}
+
