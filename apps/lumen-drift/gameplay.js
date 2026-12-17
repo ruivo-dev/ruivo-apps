@@ -18,6 +18,15 @@
  *   - every 5 delivered lights advances the season: palette (via the app's
  *     bloom events) plus a new particle glyph in this module's shaders.
  *
+ * And the LD-031 bloom-run loop:
+ *   - a chapter is three consecutive beacon shrines (~720 units of valley);
+ *   - lighting a shrine fills a chapter pip; three pips pay out a bloom
+ *     (+12 lights, a season bloom, a burst) and the HUD rolls on;
+ *   - a storm cycle gusts every 22 s: half the carried light scatters unless
+ *     the ship is sheltered at a shrine, so greed (combo) has a price;
+ *   - this module owns the quest HUD (objective, pips, storm meter, payout)
+ *     and the storm veil.
+ *
  * No backend. Discoveries, lit shrines and the season are persisted in
  * localStorage (LD-023) so the journey survives reloads; resetProgress()
  * clears them. Placement/phase jitter is deterministic from world.js hashes
@@ -60,6 +69,15 @@ const COMBO_WINDOW = 5.5;      // seconds to chain another light before the stre
 const SEASON_STEP = 5;         // delivered lights per season bloom
 const MAP_REVEAL_RADIUS = 150; // landmarks revealed around a shrine on delivery
 const MAX_LIT = 16;            // lit-shrine markers kept in the buffer
+
+// LD-031 bloom run: chapters of three beacon shrines, pressured by a storm.
+const CHAPTER_SHRINES = 3;     // beacon shrines per chapter
+const STORM_PERIOD = 22;       // seconds per storm cycle
+const STORM_WARN = 6;          // warning seconds before the gust
+const STORM_GUST = 1.2;        // gust window seconds
+const SHELTER_RADIUS = 26;     // near a beacon shrine, the carry is sheltered
+const CHAPTER_PAYOUT = 12;     // lights paid into the journey per bloomed chapter
+const QUEST_TICK = 0.25;       // HUD refresh cadence
 
 const LANDMARK_NAMES = ["Spire", "Massif", "Mesa"];
 
@@ -309,6 +327,83 @@ export function createGameplay(THREE, deps = {}) {
     document.body.appendChild(lightHudEl);
   }
 
+  // ---------- Bloom-run HUD + storm veil (LD-031) ----------
+  let questHudEl = null;
+  let questRegionEl = null;
+  let questGoalEl = null;
+  let questCountEl = null;
+  let questPipsEl = null;
+  let questBloomEl = null;
+  let questStormLabelEl = null;
+  let questStormFillEl = null;
+  let questRewardEl = null;
+  let stormVeilEl = null;
+  if (typeof document !== "undefined" && document.body) {
+    stormVeilEl = document.createElement("div");
+    stormVeilEl.id = "storm-veil";
+    stormVeilEl.className = "storm-veil";
+    stormVeilEl.setAttribute("aria-hidden", "true");
+    document.body.appendChild(stormVeilEl);
+
+    questHudEl = document.createElement("aside");
+    questHudEl.id = "quest-hud";
+    questHudEl.className = "quest-hud";
+    questHudEl.setAttribute("aria-label", "Chapter objective, storm and payout");
+
+    const head = document.createElement("div");
+    head.className = "quest-head";
+    const kicker = document.createElement("span");
+    kicker.className = "quest-kicker";
+    kicker.textContent = "Bloom run";
+    questBloomEl = document.createElement("span");
+    questBloomEl.className = "quest-bloom";
+    questBloomEl.textContent = "\u00d70";
+    head.appendChild(kicker);
+    head.appendChild(questBloomEl);
+    questHudEl.appendChild(head);
+
+    questRegionEl = document.createElement("div");
+    questRegionEl.className = "quest-region";
+    questHudEl.appendChild(questRegionEl);
+
+    const objective = document.createElement("div");
+    objective.className = "quest-objective";
+    questGoalEl = document.createElement("span");
+    questGoalEl.className = "quest-goal";
+    questGoalEl.textContent = "Wake the shrines";
+    questCountEl = document.createElement("span");
+    questCountEl.className = "quest-count";
+    questCountEl.textContent = "0/" + CHAPTER_SHRINES;
+    objective.appendChild(questGoalEl);
+    objective.appendChild(questCountEl);
+    questHudEl.appendChild(objective);
+
+    questPipsEl = document.createElement("div");
+    questPipsEl.className = "quest-pips";
+    questPipsEl.setAttribute("aria-hidden", "true");
+    questHudEl.appendChild(questPipsEl);
+
+    const storm = document.createElement("div");
+    storm.className = "quest-storm";
+    questStormLabelEl = document.createElement("span");
+    questStormLabelEl.className = "quest-storm-label";
+    questStormLabelEl.textContent = "Calm";
+    const stormMeter = document.createElement("span");
+    stormMeter.className = "quest-storm-meter";
+    questStormFillEl = document.createElement("span");
+    questStormFillEl.className = "quest-storm-fill";
+    stormMeter.appendChild(questStormFillEl);
+    storm.appendChild(questStormLabelEl);
+    storm.appendChild(stormMeter);
+    questHudEl.appendChild(storm);
+
+    questRewardEl = document.createElement("div");
+    questRewardEl.className = "quest-reward";
+    questHudEl.appendChild(questRewardEl);
+
+    document.body.appendChild(questHudEl);
+  }
+
   // ---------- Light delivery state (LD-005) ----------
   const litShrines = new Map(); // shrine id -> { x, y, z, lights }
   let carried = 0;
@@ -321,6 +416,17 @@ export function createGameplay(THREE, deps = {}) {
   let hintTimer = 0;
   let hintText = "";
   let lastDeliveryAt = -1e9;
+
+  // ---------- Bloom-run state (LD-031) ----------
+  const chapterAwarded = new Set(); // chapters paid out this session
+  let currentChapter = null;
+  let questBloom = 0;
+  let questPayout = 0;
+  let questFlash = 0;
+  let stormClock = 0;
+  let lastGustCycle = -1;
+  let lastStormPhase = "calm";
+  let questTick = 0;
 
   function comboMult() {
     return 1 + Math.min(Math.floor(Math.max(0, combo - 1) / 3), 3);
@@ -474,11 +580,16 @@ export function createGameplay(THREE, deps = {}) {
     seasonProgress = 0;
     seasonIndex = 0;
     seasons = 0;
+    chapterAwarded.clear();
+    questBloom = 0;
+    questPayout = 0;
     sparkMat.uniforms.uSeason.value = 0;
     storageWrite(null);
     rebuildLit();
     updateLightHud();
     updateProgressNote();
+    updateQuestHud();
+    updateStormHud();
   }
 
   // Reset control for the saved journey, appended to the intro card and only
@@ -522,6 +633,7 @@ export function createGameplay(THREE, deps = {}) {
   function deliverShrine(shrine) {
     const mult = comboMult();
     const gained = carried * mult;
+    const fresh = !litShrines.has(shrine.id);
     carried = 0;
     combo = 0;
     comboTimer = 0;
@@ -571,6 +683,11 @@ export function createGameplay(THREE, deps = {}) {
     showToast((shrine.name || "Beacon Shrine") + " lit", notes);
     updateLightHud();
     saveProgress();
+    if (fresh) {
+      const i = beaconIndexOf(shrine.id);
+      if (i !== null) maybeChapterPayout(chapterOfBeacon(i), shrine);
+    }
+    updateQuestHud();
   }
 
   // structures.js pings once when a shrine first comes in range; that ping is
@@ -582,6 +699,154 @@ export function createGameplay(THREE, deps = {}) {
     } else if (nowMs() - lastDeliveryAt > 4000) {
       showToast(p.name || "Beacon Shrine", "bring lights here");
     }
+  }
+
+  // ---------- Bloom run: chapters, storm pressure, payout (LD-031) ----------
+  // Beacon ids look like "beacon:7"; three consecutive beacons are a chapter.
+  function beaconIndexOf(id) {
+    if (typeof id !== "string") return null;
+    const m = /^beacon:(-?\d+)$/.exec(id);
+    return m ? Number(m[1]) : null;
+  }
+
+  function chapterOfBeacon(index) {
+    return Math.floor(index / CHAPTER_SHRINES);
+  }
+
+  // How many shrines of a chapter are lit (persisted journey included).
+  function chapterProgress(chapter) {
+    let n = 0;
+    litShrines.forEach((s, id) => {
+      const i = beaconIndexOf(id);
+      if (i !== null && chapterOfBeacon(i) === chapter) n++;
+    });
+    return n;
+  }
+
+  // The chapter the ship is in: nearest active shrine when known, else a z
+  // estimate from the beacon stream (spacing 240, offset 120).
+  function chapterAt(sx, sz) {
+    const api = getStructuresApi();
+    if (api && typeof api.nearest === "function") {
+      const near = api.nearest(sx, sz, "beacon");
+      if (near && near.structure && near.distance <= 260) {
+        const i = beaconIndexOf(near.structure.id);
+        if (i !== null) return chapterOfBeacon(i);
+      }
+    }
+    return chapterOfBeacon(Math.round((sz - 120) / 240));
+  }
+
+  function stormPhase() {
+    const cycle = Math.floor(stormClock / STORM_PERIOD);
+    const t = stormClock - cycle * STORM_PERIOD;
+    const gustAt = STORM_PERIOD - STORM_GUST;
+    if (t >= gustAt) return { phase: "gust", toGust: 0, cycle };
+    return {
+      phase: t >= gustAt - STORM_WARN ? "warn" : "calm",
+      toGust: gustAt - t,
+      cycle,
+    };
+  }
+
+  function updateQuestHud() {
+    if (!questHudEl) return;
+    const chapter = currentChapter === null ? 0 : currentChapter;
+    const progress = Math.min(chapterProgress(chapter), CHAPTER_SHRINES);
+    const done = progress >= CHAPTER_SHRINES;
+    const awarded = chapterAwarded.has(chapter);
+    if (questRegionEl) questRegionEl.textContent = world.regionNameAt(lastZ === 1e9 ? 0 : lastZ);
+    if (questGoalEl) questGoalEl.textContent = done ? (awarded ? "Chapter bloomed" : "Chapter restored") : "Wake the shrines";
+    if (questCountEl) questCountEl.textContent = progress + "/" + CHAPTER_SHRINES;
+    if (questPipsEl) {
+      let pips = "";
+      for (let i = 0; i < CHAPTER_SHRINES; i++) pips += i < progress ? "\u25c6" : "\u25c7";
+      questPipsEl.textContent = pips;
+    }
+    if (questBloomEl) questBloomEl.textContent = "\u00d7" + questBloom;
+    if (questRewardEl) {
+      questRewardEl.textContent = done
+        ? "Bloomed +" + CHAPTER_PAYOUT + " \u2726 \u00b7 fly on"
+        : "Payout +" + CHAPTER_PAYOUT + " \u2726 \u00b7 season bloom";
+    }
+    questHudEl.classList.toggle("is-done", done);
+  }
+
+  function updateStormHud() {
+    const s = stormPhase();
+    if (questStormLabelEl) {
+      questStormLabelEl.textContent = s.phase === "gust"
+        ? "Gust!"
+        : s.phase === "warn"
+          ? "Gust in " + Math.max(1, Math.ceil(s.toGust)) + "s"
+          : "Calm \u00b7 gust in " + Math.ceil(s.toGust) + "s";
+    }
+    if (questStormFillEl) {
+      const pressure = 1 - Math.min(1, s.toGust / (STORM_PERIOD - STORM_GUST));
+      questStormFillEl.style.width = Math.round(pressure * 100) + "%";
+    }
+    if (questHudEl) {
+      questHudEl.classList.toggle("is-warning", s.phase !== "calm");
+      questHudEl.classList.toggle("is-gust", s.phase === "gust");
+    }
+    if (stormVeilEl) {
+      const progress = currentChapter === null ? 0 : Math.min(chapterProgress(currentChapter), CHAPTER_SHRINES);
+      const gloom = 0.26 * (1 - progress / CHAPTER_SHRINES);
+      stormVeilEl.style.setProperty("--gloom", gloom.toFixed(3));
+      stormVeilEl.classList.toggle("is-warn", s.phase === "warn");
+      stormVeilEl.classList.toggle("is-gust", s.phase === "gust");
+    }
+  }
+
+  // The gust scatters half the carry unless a shrine shelters the ship.
+  function applyGust(sx, sy, sz) {
+    let sheltered = false;
+    const api = getStructuresApi();
+    if (api && typeof api.nearest === "function") {
+      const near = api.nearest(sx, sz, "beacon");
+      sheltered = !!near && near.distance <= SHELTER_RADIUS;
+    }
+    if (carried > 0) {
+      if (sheltered) {
+        showToast("Sheltered", "the shrine holds the gust");
+      } else {
+        const lost = Math.max(1, Math.ceil(carried / 2));
+        carried = Math.max(0, carried - lost);
+        combo = 0;
+        comboTimer = 0;
+        showToast("Storm gust", "-" + lost + " light" + (lost === 1 ? "" : "s") + " scattered");
+        events.push({ kind: "gust", lost, x: sx, y: sy, z: sz, bloom: false });
+      }
+      updateLightHud();
+    }
+    updateQuestHud();
+    updateStormHud();
+  }
+
+  // A chapter pays out once per session, and only when its last shrine is
+  // freshly lit (so a reload cannot re-pay a completed chapter).
+  function maybeChapterPayout(chapter, shrine) {
+    if (chapterProgress(chapter) < CHAPTER_SHRINES) return false;
+    if (chapterAwarded.has(chapter)) return false;
+    chapterAwarded.add(chapter);
+    questBloom += 1;
+    questPayout += CHAPTER_PAYOUT;
+    questFlash = 4.0;
+    if (questHudEl) questHudEl.classList.add("is-bloom");
+    events.push({
+      kind: "payout",
+      id: shrine.id,
+      chapter,
+      name: "Chapter bloomed",
+      lights: CHAPTER_PAYOUT,
+      x: shrine.x,
+      y: (typeof shrine.y === "number" ? shrine.y : 0) + 11,
+      z: shrine.z,
+      bloom: true,
+    });
+    showToast("Chapter bloomed", "+" + CHAPTER_PAYOUT + " lights \u00b7 season bloom");
+    updateQuestHud();
+    return true;
   }
 
   // ---------- Streaming window state ----------
@@ -738,6 +1003,32 @@ export function createGameplay(THREE, deps = {}) {
         for (let i = 0; i < pings.length; i++) onShrinePing(pings[i]);
       }
     }
+
+    // LD-031 storm cycle: a gust scatters half the carry unless sheltered,
+    // and the quest HUD refreshes on a slow tick (not every frame).
+    if (started) {
+      stormClock += dt;
+      const storm = stormPhase();
+      if (storm.phase === "gust" && storm.cycle !== lastGustCycle) {
+        lastGustCycle = storm.cycle;
+        applyGust(sx, shipY, sz);
+      }
+      if (storm.phase !== lastStormPhase) {
+        lastStormPhase = storm.phase;
+        updateStormHud();
+      }
+      questTick -= dt;
+      if (questTick <= 0) {
+        questTick = QUEST_TICK;
+        currentChapter = chapterAt(sx, sz);
+        updateQuestHud();
+        updateStormHud();
+      }
+      if (questFlash > 0) {
+        questFlash = Math.max(0, questFlash - dt);
+        if (questFlash === 0 && questHudEl) questHudEl.classList.remove("is-bloom");
+      }
+    }
     hintTimer -= dt;
     if (hintTimer <= 0) {
       hintTimer = 0.3;
@@ -786,10 +1077,23 @@ export function createGameplay(THREE, deps = {}) {
     hintText = "";
     hintTimer = 0;
     lastDeliveryAt = -1e9;
+    stormClock = 0;
+    lastGustCycle = -1;
+    lastStormPhase = "calm";
+    questTick = 0;
+    questFlash = 0;
+    questBloom = 0;
+    questPayout = 0;
+    currentChapter = chapterAt(world.canyonCenter(0), 0);
+    if (questHudEl) questHudEl.classList.remove("is-bloom", "is-gust");
     updateLightHud();
+    updateQuestHud();
+    updateStormHud();
   }
 
   function stats() {
+    const storm = stormPhase();
+    const chapter = currentChapter === null ? 0 : currentChapter;
     return {
       discovered: discovered.size,
       landmarks: discoveredLandmarks,
@@ -807,6 +1111,16 @@ export function createGameplay(THREE, deps = {}) {
       persisted: storageRead() !== null,
       drawCalls: 2,
       accent: accent && typeof accent.getHexString === "function" ? accent.getHexString() : null,
+      quest: {
+        chapter,
+        progress: Math.min(chapterProgress(chapter), CHAPTER_SHRINES),
+        target: CHAPTER_SHRINES,
+        bloomed: questBloom,
+        payout: questPayout,
+        storm: storm.phase,
+        gustIn: Math.round(storm.toGust * 10) / 10,
+        cycle: storm.cycle,
+      },
     };
   }
 

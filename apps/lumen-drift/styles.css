@@ -628,6 +628,192 @@ body.playing .minimap.is-off {
   text-overflow: ellipsis;
 }
 
+/* ---------- Bloom-run quest HUD + storm veil (LD-031) ---------- */
+
+/* Full-screen gloom that deepens with the storm and lifts as a chapter is
+   woken. Sits above the canvas/vignette, below every HUD layer. */
+.storm-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: var(--gloom, 0);
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(10, 14, 30, 0) 40%, rgba(12, 16, 34, 0.72) 100%),
+    linear-gradient(180deg, rgba(16, 18, 40, 0.16), rgba(10, 12, 26, 0.3));
+  transition: opacity 900ms ease;
+}
+
+.storm-veil.is-warn {
+  opacity: calc(var(--gloom, 0) + 0.14);
+  transition-duration: 500ms;
+}
+
+.storm-veil.is-gust {
+  opacity: 0.62;
+  transition-duration: 140ms;
+}
+
+.quest-hud {
+  position: absolute;
+  top: calc(62px + env(safe-area-inset-top, 0px));
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  z-index: 8;
+  width: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 13px 11px;
+  border-radius: 16px;
+  border: 1px solid var(--stroke);
+  background: var(--glass);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-8px) scale(0.97);
+  transition: opacity 360ms ease, transform 360ms ease, visibility 360ms ease;
+  pointer-events: none;
+}
+
+body.playing .quest-hud {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+.quest-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quest-kicker {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.quest-bloom {
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.quest-region {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: #f5f1e5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quest-objective {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.quest-goal {
+  color: var(--muted);
+}
+
+.quest-count {
+  font-weight: 700;
+  color: var(--orb);
+  font-variant-numeric: tabular-nums;
+}
+
+.quest-pips {
+  font-size: 13px;
+  letter-spacing: 4px;
+  line-height: 1.1;
+  color: var(--accent);
+  text-shadow: 0 0 10px rgba(127, 224, 200, 0.45);
+}
+
+.quest-storm {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.quest-storm-label {
+  flex: none;
+  min-width: 76px;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.quest-storm-meter {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 238, 208, 0.14);
+  overflow: hidden;
+}
+
+.quest-storm-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--violet));
+  transition: width 240ms linear;
+}
+
+.quest-reward {
+  font-size: 9.5px;
+  color: var(--muted);
+  opacity: 0.9;
+}
+
+.quest-hud.is-warning .quest-storm-label {
+  color: var(--violet);
+}
+
+.quest-hud.is-gust {
+  animation: quest-gust 900ms ease;
+}
+
+.quest-hud.is-gust .quest-storm-label {
+  color: #ffd9c9;
+}
+
+@keyframes quest-gust {
+  0% { transform: translateX(0); }
+  20% { transform: translateX(-3px); }
+  40% { transform: translateX(3px); }
+  60% { transform: translateX(-2px); }
+  100% { transform: translateX(0); }
+}
+
+.quest-hud.is-done {
+  border-color: rgba(255, 232, 187, 0.45);
+}
+
+.quest-hud.is-bloom {
+  animation: quest-bloom 1200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes quest-bloom {
+  0% { box-shadow: 0 0 0 0 rgba(255, 232, 187, 0), 0 14px 34px rgba(0, 0, 0, 0.26); }
+  35% { box-shadow: 0 0 0 6px rgba(255, 232, 187, 0.18), 0 0 34px rgba(255, 232, 187, 0.5); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 232, 187, 0), 0 14px 34px rgba(0, 0, 0, 0.26); }
+}
+
 /* Wind current indicator (LD-022): subtle pill while inside the river
    current, with a direction label and a live strength meter. */
 .wind-hud {
@@ -770,6 +956,8 @@ body.photo .tip,
 body.photo .discovery-toast,
 body.photo .light-hud,
 body.photo .wind-hud,
+body.photo .quest-hud,
+body.photo .storm-veil,
 body.photo .vignette {
   opacity: 0;
   visibility: hidden;
@@ -1136,6 +1324,19 @@ body.playing .tip.is-hidden {
     top: calc(58px + env(safe-area-inset-top, 0px));
     right: calc(12px + env(safe-area-inset-right, 0px));
   }
+  .quest-hud {
+    top: calc(96px + env(safe-area-inset-top, 0px));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    width: 176px;
+    gap: 4px;
+    padding: 8px 10px 9px;
+  }
+  .quest-region {
+    font-size: 12px;
+  }
+  .quest-reward {
+    display: none;
+  }
 }
 
 @media (max-width: 420px) {
@@ -1194,6 +1395,18 @@ body.playing .tip.is-hidden {
     width: 156px;
     height: 30px;
   }
+  .quest-hud {
+    width: 158px;
+    padding: 7px 9px 8px;
+  }
+  .quest-storm-label {
+    min-width: 0;
+    font-size: 9px;
+  }
+  .quest-pips {
+    font-size: 12px;
+    letter-spacing: 3px;
+  }
 }
 
 @media (max-width: 360px) {
@@ -1215,6 +1428,10 @@ body.playing .tip.is-hidden {
   .score-chip.pop {
     animation: none;
   }
+  .quest-hud.is-gust,
+  .quest-hud.is-bloom {
+    animation: none;
+  }
   .back-icon,
   .start-btn,
   .start-btn span,
@@ -1229,7 +1446,9 @@ body.playing .tip.is-hidden {
   .minimap-hint,
   .discovery-toast,
   .light-hud,
-  .wind-hud {
+  .wind-hud,
+  .quest-hud,
+  .storm-veil {
     transition-duration: 0.01ms;
   }
 }
