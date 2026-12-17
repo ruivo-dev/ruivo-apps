@@ -4,6 +4,17 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.10.0 — 2026-12-17
+
+- Bigger world: terrain view distance, stream radii (ecosystem, structures,
+  fauna, ships), fog and camera far plane pushed outward; distant mesas now
+  read on the horizon.
+- Four z-region biomes (Crystal Highlands, Mossy Valley, Luminous Wetlands,
+  Autumn Grove) with distinct palettes, species weights and particle accents,
+  seamlessly blended.
+- Budgeted cell streaming and far-cell point-only LOD keep the frame time
+  stable as the world grows.
+
 ## 0.9.0 — 2026-12-17
 
 - River wind currents: visible ribbon strands and drifting motes along the
