@@ -4,6 +4,15 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.17.0 — 2026-12-17
+
+- Region identity: region-specific terrain treatments, painted gate seams
+  that flare as you cross, a region chip in the HUD and banded region labels
+  on the minimap.
+- Explored map: the minimap fills in as you fly, with waypoint names.
+- Structure placement v2: footprint scoring, river-facing orientation,
+  grounding skirts, flyable-band limits, and better scale/spacing per type.
+
 ## 0.16.0 — 2026-12-17
 
 - Free-flight model: momentum with throttle, brake, reverse, strafe, vertical

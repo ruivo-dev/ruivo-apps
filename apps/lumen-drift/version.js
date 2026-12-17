@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.16.0";
+export const VERSION = "0.17.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.17.0",
+    notes: [
+      "Regions are now unmistakable: gate seams, region chip and banded map",
+      "Explored map fills in as you fly, with region labels and waypoints",
+      "Structure placement v2: oriented to the river, grounded, better scale and spacing",
+    ],
+  },
   {
     version: "0.16.0",
     notes: [
