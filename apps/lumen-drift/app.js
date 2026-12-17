@@ -2,6 +2,7 @@ import * as THREE from "./three.module.min.js";
 import { createEcosystem } from "./ecosystem.js";
 import { createWorld } from "./world.js";
 import { createMinimap } from "./minimap.js";
+import { createPhotoMode } from "./photo.js";
 import { createStructures } from "./structures.js";
 import { createGameplay } from "./gameplay.js";
 import { createFauna } from "./fauna.js";
@@ -647,9 +648,23 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     isDiscovered: (id) => gameplay.has(id),
   });
 
+  // ---------- Photo mode / postcard export (LD-006) ----------
+  // P (or the camera button) hides the HUD and freezes the valley; Enter or
+  // "Save PNG" downloads the clean canvas as a PNG. No backend involved.
+  const photo = createPhotoMode({
+    canvas,
+    isStarted: () => started,
+    render: () => renderer.render(scene, camera),
+    onToggle: (active) => {
+      if (!audio) return;
+      if (active) audio.ctx.suspend().catch(() => {});
+      else if (started) audio.ctx.resume().catch(() => {});
+    },
+  });
+
   // Development hook for smoke tests (?debug=1). Inert in normal play.
   if (new URLSearchParams(window.location.search).has("debug")) {
-    window.__lumenDebug = { world, ecosystem, minimap, structures, gameplay, fauna, ships, camera, renderer };
+    window.__lumenDebug = { world, ecosystem, minimap, structures, gameplay, fauna, ships, photo, camera, renderer };
   }
 
   // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.
@@ -1832,10 +1847,22 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   }
 
   // ---------- Audio ----------
+  // One procedural WebAudio graph, no assets: warm pad + wind, chimes, the
+  // passing-ship whoosh, a river water layer and landmark gongs driven by
+  // world.js proximity queries. Mute persists across reloads.
+  const MUTE_KEY = "lumen-drift:muted";
   let audio = null;
   let muted = false;
+  try { muted = window.localStorage.getItem(MUTE_KEY) === "1"; } catch (err) { /* private mode */ }
   const AMBIENT_SCALE = [293.66, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99];
   const CHIME_SCALE = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
+
+  function syncSoundButton() {
+    if (!soundBtn) return;
+    soundBtn.setAttribute("aria-pressed", String(muted));
+    soundBtn.setAttribute("aria-label", muted ? "Unmute sound" : "Mute sound");
+  }
+  syncSoundButton();
 
   function initAudio() {
     if (audio) return audio;
@@ -1914,7 +1941,37 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       ng.connect(master);
       noise.start();
 
-      audio = { ctx, master, delay, noiseBuf: buf, nextNote: ctx.currentTime + 0.4 };
+      // River water layer: a second voice of the same noise through a soft
+      // low-pass. Its gain follows the distance to the river every frame.
+      const waterSrc = ctx.createBufferSource();
+      waterSrc.buffer = buf;
+      waterSrc.loop = true;
+      const waterFilter = ctx.createBiquadFilter();
+      waterFilter.type = "lowpass";
+      waterFilter.frequency.value = 760;
+      waterFilter.Q.value = 0.6;
+      const waterGain = ctx.createGain();
+      waterGain.gain.value = 0.0001;
+      waterSrc.connect(waterFilter);
+      waterFilter.connect(waterGain);
+      waterGain.connect(master);
+      waterSrc.start();
+
+      // Slow babble: drift the cutoff so the water breathes instead of hissing.
+      const waterLfo = ctx.createOscillator();
+      waterLfo.frequency.value = 0.19;
+      const waterLfoGain = ctx.createGain();
+      waterLfoGain.gain.value = 260;
+      waterLfo.connect(waterLfoGain);
+      waterLfoGain.connect(waterFilter.frequency);
+      waterLfo.start();
+
+      audio = {
+        ctx, master, delay, noiseBuf: buf, waterGain, waterFilter,
+        nextNote: ctx.currentTime + 0.4,
+        nextGong: ctx.currentTime + 2.5,
+        nextWater: 0,
+      };
       return audio;
     } catch (err) {
       audio = null;
@@ -1985,6 +2042,74 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
   }
 
+  // Soft bronze gong for landmark peaks: low sine partials with a long decay.
+  function playGong(proximity) {
+    if (!audio) return;
+    try {
+      const ctx = audio.ctx;
+      const now = ctx.currentTime;
+      const prox = clamp(proximity, 0, 1);
+      const vol = 0.024 + prox * 0.045;
+      const partials = [
+        [98.0, 1.0, 3.6],
+        [146.83, 0.42, 2.9],
+        [196.0, 0.2, 2.2],
+      ];
+      for (let i = 0; i < partials.length; i++) {
+        const freq = partials[i][0];
+        const amp = partials[i][1];
+        const dur = partials[i][2];
+        const osc = ctx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.exponentialRampToValueAtTime(vol * amp, now + 0.04 + i * 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(g);
+        g.connect(audio.master);
+        g.connect(audio.delay);
+        osc.start(now);
+        osc.stop(now + dur + 0.05);
+      }
+    } catch (err) {
+      // Audio is best-effort.
+    }
+  }
+
+  // Proximity ambience: river water fades in over the channel, a landmark gong
+  // rings once when drifting close to a peak. Both respect mute.
+  function updateAudio() {
+    if (!audio || audio.ctx.state !== "running") return;
+    const now = audio.ctx.currentTime;
+
+    // Throttle gain automation to ~8Hz; setTargetAtTime does the smoothing.
+    if (now >= audio.nextWater) {
+      audio.nextWater = now + 0.12;
+      const river = world.riverDistance(shipX, shipZ);
+      const nearRiver = clamp(1 - river / 16, 0, 1);
+      audio.waterGain.gain.setTargetAtTime(muted ? 0 : nearRiver * nearRiver * 0.06, now, 0.45);
+    }
+
+    if (!muted && started && now >= audio.nextGong) {
+      const lms = world.landmarks(shipZ, 90);
+      let bestD2 = Infinity;
+      for (let i = 0; i < lms.length; i++) {
+        const dx = lms[i].x - shipX;
+        const dz = lms[i].z - shipZ;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) bestD2 = d2;
+      }
+      const near = Math.sqrt(bestD2);
+      if (near < 70) {
+        playGong(1 - near / 70);
+        audio.nextGong = now + 8.5;
+      } else {
+        audio.nextGong = now + 1.5;
+      }
+    }
+  }
+
   function playChime() {
     if (!audio) return;
     const now = audio.ctx.currentTime;
@@ -2046,8 +2171,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   soundBtn.addEventListener("click", () => {
     muted = !muted;
-    soundBtn.setAttribute("aria-pressed", String(muted));
-    soundBtn.setAttribute("aria-label", muted ? "Unmute sound" : "Mute sound");
+    syncSoundButton();
+    try { window.localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); } catch (err) { /* private mode */ }
     if (audio) {
       audio.master.gain.setTargetAtTime(muted ? 0 : 0.5, audio.ctx.currentTime, 0.06);
     }
@@ -2414,6 +2539,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     perfHaveLast = true;
     const dt = Math.min(rawDt, 0.05);
 
+    // Photo mode freezes the valley (no updates, no time advance) but keeps
+    // rendering so the hidden HUD stays hidden and captures stay fresh.
+    if (photo.active) {
+      renderer.render(scene, camera);
+      return;
+    }
+
     // Adaptive resolution: sample ~0.8s windows of real wall-clock time.
     if (rawDt >= 0.5) {
       // Tab was hidden or the machine hitched hard — restart the sample.
@@ -2616,6 +2748,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
     updateParticles(dt);
     scheduleAudio();
+    updateAudio();
 
     renderer.render(scene, camera);
   }
