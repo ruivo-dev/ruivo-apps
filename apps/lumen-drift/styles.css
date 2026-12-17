@@ -498,6 +498,83 @@ body.playing .minimap.is-off {
   text-overflow: ellipsis;
 }
 
+/* Wind current indicator (LD-022): subtle pill while inside the river
+   current, with a direction label and a live strength meter. */
+.wind-hud {
+  position: absolute;
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  background: var(--glass);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition: opacity 260ms ease, transform 260ms ease, visibility 260ms ease;
+  pointer-events: none;
+}
+
+.wind-hud.is-show {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+.wind-icon {
+  display: inline-block;
+  color: var(--accent);
+  font-size: 11px;
+  transition: transform 220ms ease;
+}
+
+.wind-hud.is-upstream .wind-icon {
+  transform: rotate(180deg);
+}
+
+.wind-hud.is-downstream .wind-label {
+  color: var(--accent);
+}
+
+.wind-meter {
+  width: 42px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 238, 208, 0.18);
+  overflow: hidden;
+}
+
+.wind-meter i {
+  display: block;
+  height: 100%;
+  width: calc(var(--wind-strength, 0) * 100%);
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), var(--orb));
+  transition: width 180ms linear;
+}
+
+@media (max-width: 600px) {
+  /* Keep the current pill clear of the centred light HUD on phones. */
+  .wind-hud {
+    bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 9px;
+    font-size: 9.5px;
+  }
+  .wind-meter {
+    width: 32px;
+  }
+}
+
 .compass {
   position: absolute;
   top: calc(62px + env(safe-area-inset-top, 0px));
@@ -561,6 +638,8 @@ body.photo .minimap,
 body.photo .compass,
 body.photo .tip,
 body.photo .discovery-toast,
+body.photo .light-hud,
+body.photo .wind-hud,
 body.photo .vignette {
   opacity: 0;
   visibility: hidden;
@@ -852,6 +931,31 @@ kbd {
   font-size: 10.8px;
 }
 
+/* Saved-journey note + reset control on the intro card (LD-023). */
+.progress-note {
+  margin-top: 6px;
+  opacity: 0.9;
+}
+
+.progress-reset {
+  appearance: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 238, 208, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--accent);
+  font: inherit;
+  font-size: 10.8px;
+  cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.progress-reset:hover {
+  color: var(--orb);
+  border-color: rgba(255, 232, 187, 0.5);
+  background: rgba(22, 44, 40, 0.9);
+}
+
 /* ---------- In-flight tip ---------- */
 
 .tip {
@@ -985,7 +1089,8 @@ body.playing .tip.is-hidden {
   .compass,
   .minimap-hint,
   .discovery-toast,
-  .light-hud {
+  .light-hud,
+  .wind-hud {
     transition-duration: 0.01ms;
   }
 }
