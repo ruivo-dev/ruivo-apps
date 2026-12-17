@@ -146,9 +146,28 @@ export function createFauna(THREE, config) {
   var _white = new THREE.Color(0xffffff);
 
   // ---------- Shared distance fog (same numbers as ecosystem.js / terrain haze) ----------
-  var fogNear = { value: 32 };
-  var fogFar = { value: 108 };
+  var FOG_NEAR_BASE = 32;
+  var FOG_FAR_BASE = 108;
+  var fogNear = { value: FOG_NEAR_BASE };
+  var fogFar = { value: FOG_FAR_BASE };
   var fogColor = { value: colors.horizon.clone() };
+
+  // ---------- Quality tier (LD-033) ----------
+  // Optional { radiusScale, capScale, fogScale } from app.js. Defaults are the
+  // desktop baseline, so behavior is unchanged when it is not passed.
+  var qualityCfg = cfg.quality || {};
+  var _radiusScale = typeof qualityCfg.radiusScale === "number" ? clamp(qualityCfg.radiusScale, 0.25, 1) : 1;
+  var capScale = typeof qualityCfg.capScale === "number" ? clamp(qualityCfg.capScale, 0.15, 1) : 1;
+  var activeRadius = ACTIVE_RADIUS * _radiusScale;
+  if (typeof qualityCfg.fogScale === "number") {
+    var _fogScale = clamp(qualityCfg.fogScale, 0.3, 1);
+    fogNear.value = FOG_NEAR_BASE * _fogScale;
+    fogFar.value = FOG_FAR_BASE * _fogScale;
+  }
+
+  function capLimit(n) {
+    return Math.max(1, Math.round(n * capScale));
+  }
 
   // ---------- Gouache material (two-band light + warm ink rim + fog mix) ----------
   var gouacheSun = { value: new THREE.Vector3(-0.38, 0.82, 0.42).normalize() };
@@ -760,7 +779,7 @@ export function createFauna(THREE, config) {
 
   // ---------- Spark slot allocation (deterministic per rebuild) ----------
   function allocSpark(role, size, phase) {
-    if (sparkCursor >= SPARK_CAP) return -1;
+    if (sparkCursor >= capLimit(SPARK_CAP)) return -1;
     var idx = sparkCursor++;
     sparkRole[idx] = role;
     sparkSize[idx] = size;
@@ -773,7 +792,7 @@ export function createFauna(THREE, config) {
   }
 
   function allocSparkBlock(n, role, size, phase) {
-    if (sparkCursor + n > SPARK_CAP) return -1;
+    if (sparkCursor + n > capLimit(SPARK_CAP)) return -1;
     var base = sparkCursor;
     for (var k = 0; k < n; k++) {
       sparkRole[sparkCursor] = role;
@@ -800,23 +819,23 @@ export function createFauna(THREE, config) {
       var i, p;
 
       for (i = 0; i < cell.grazers.length; i++) {
-        if (grazerProps.length >= GRAZER_CAP) break;
+        if (grazerProps.length >= capLimit(GRAZER_CAP)) break;
         p = cell.grazers[i];
         p.spark = allocSpark(p.role, 0.5 + p.scale * 0.22, p.phase);
         grazerProps.push(p);
       }
       for (i = 0; i < cell.fish.length; i++) {
-        if (fishProps.length >= FISH_CAP) break;
+        if (fishProps.length >= capLimit(FISH_CAP)) break;
         fishProps.push(cell.fish[i]);
       }
       for (i = 0; i < cell.jumpers.length; i++) {
-        if (fishProps.length >= FISH_CAP) break;
+        if (fishProps.length >= capLimit(FISH_CAP)) break;
         p = cell.jumpers[i];
         p.sparkBase = allocSparkBlock(6, 2, 0.52, p.phase);
         fishProps.push(p);
       }
       for (i = 0; i < cell.birds.length; i++) {
-        if (birdProps.length >= BIRD_CAP) break;
+        if (birdProps.length >= capLimit(BIRD_CAP)) break;
         birdProps.push(cell.birds[i]);
       }
       for (i = 0; i < cell.fireflies.length; i++) {
@@ -841,7 +860,7 @@ export function createFauna(THREE, config) {
     lastCx = scx;
     lastCz = scz;
 
-    var range = Math.ceil(ACTIVE_RADIUS / CELL) + 1;
+    var range = Math.ceil(activeRadius / CELL) + 1;
     var nextActive = [];
     var seen = new Set();
     for (var dz = -range; dz <= range; dz++) {
@@ -853,7 +872,7 @@ export function createFauna(THREE, config) {
         var nx = clamp(shipped.x, minX, minX + CELL);
         var nz = clamp(shipped.z, minZ, minZ + CELL);
         var ddx = shipped.x - nx, ddz = shipped.z - nz;
-        if (ddx * ddx + ddz * ddz > ACTIVE_RADIUS * ACTIVE_RADIUS) continue;
+        if (ddx * ddx + ddz * ddz > activeRadius * activeRadius) continue;
         var key = cellKey(cx, cz);
         var cell = cells.get(key);
         if (!cell) {
@@ -1122,6 +1141,39 @@ export function createFauna(THREE, config) {
     if (typeof r === "number" && r > 0) dpr = Math.min(r, 2);
   }
 
+  // Mobile quality tier (LD-033): shrink the active ring, the instance caps
+  // and/or the fog distance. Idempotent; buffers keep their full capacity.
+  function setQuality(opts) {
+    var q = opts || {};
+    var streamChanged = false;
+    var capsChanged = false;
+    if (typeof q.radiusScale === "number") {
+      var r = clamp(q.radiusScale, 0.25, 1);
+      var nextRadius = ACTIVE_RADIUS * r;
+      if (nextRadius !== activeRadius) {
+        activeRadius = nextRadius;
+        streamChanged = true;
+      }
+    }
+    if (typeof q.capScale === "number") {
+      var nextCap = clamp(q.capScale, 0.15, 1);
+      if (nextCap !== capScale) {
+        capScale = nextCap;
+        capsChanged = true;
+      }
+    }
+    if (typeof q.fogScale === "number") {
+      var s = clamp(q.fogScale, 0.3, 1);
+      fogNear.value = FOG_NEAR_BASE * s;
+      fogFar.value = FOG_FAR_BASE * s;
+    }
+    if (streamChanged) {
+      lastCx = null;
+      lastCz = null;
+    }
+    if (capsChanged && activeCells.length) rebuildActiveProps();
+  }
+
   function setSunView(v) {
     gouacheSun.value.copy(v).normalize();
   }
@@ -1134,6 +1186,7 @@ export function createFauna(THREE, config) {
     update: update,
     reset: reset,
     setPixelRatio: setPixelRatio,
+    setQuality: setQuality,
     setSunView: setSunView,
     stats: stats,
   };
