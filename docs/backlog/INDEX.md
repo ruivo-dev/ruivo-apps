@@ -38,7 +38,7 @@ Updated: 2026-12-17 · 36 items
 | LD-030 | WS-R | Structure placement v2: orient, ground, scale | done | ws18-worldmap |
 | LD-031 | WS-R | Core gameplay loop redesign + prototype | done | ws19-loop |
 | LD-032 | WS-R | Art direction and asset pipeline | done | ws20-art |
-| LD-033 | WS-R | Mobile performance budget and device pass | todo | null |
-| LD-034 | WS-R | Onboarding: the first 60 seconds | todo | null |
+| LD-033 | WS-R | Mobile performance budget and device pass | claimed | ws21-mobile |
+| LD-034 | WS-R | Onboarding: the first 60 seconds | claimed | ws22-onboarding |
 | LD-035 | WS-R | Meta progression and unlocks | todo | null |
-| LD-036 | WS-R | Upgrade Three.js to current release | todo | null |
+| LD-036 | WS-R | Upgrade Three.js to current release | claimed | ws23-three |
