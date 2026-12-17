@@ -26,6 +26,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const visitorChip = document.getElementById("visitor-chip");
   const visitorEl = document.getElementById("visitors");
   const soundBtn = document.getElementById("sound-btn");
+  const audioBtn = document.getElementById("audio-btn");
+  const audioPanel = document.getElementById("audio-panel");
   const tip = document.getElementById("tip");
 
   // Intro-screen version + what's-new line (see version.js / CHANGELOG.md).
@@ -812,6 +814,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     window.__lumenDebug = {
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
       getState: () => ({ speed, scroll, shipX, shipY, shipZ, yaw, boost: wind.sample(shipX, shipY, shipZ, -Math.sin(yaw), -Math.cos(yaw)).boost, boostAmount }),
+      getAudio: () => ({
+        muted,
+        mix: { ...mix },
+        gains: audio ? {
+          master: audio.master.gain.value,
+          ambience: audio.ambience.gain.value,
+          effects: audio.effects.gain.value,
+        } : null,
+      }),
     };
   }
 
@@ -2001,11 +2012,30 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // ---------- Audio ----------
   // One procedural WebAudio graph, no assets: warm pad + wind, chimes, the
   // passing-ship whoosh, a river water layer and landmark gongs driven by
-  // world.js proximity queries. Mute persists across reloads.
+  // world.js proximity queries. Mute persists across reloads. Master /
+  // ambience / effects are separate buses (LD-025) and the mix persists in
+  // the same localStorage as progress.
   const MUTE_KEY = "lumen-drift:muted";
+  const MIX_KEY = "lumen-drift:audio-mix:v1";
+  const MASTER_BASE = 0.5;
   let audio = null;
   let muted = false;
   try { muted = window.localStorage.getItem(MUTE_KEY) === "1"; } catch (err) { /* private mode */ }
+
+  const mix = { master: 1, ambience: 1, effects: 1 };
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(MIX_KEY) || "null");
+    if (saved && typeof saved === "object") {
+      for (const name of Object.keys(mix)) {
+        const v = Number(saved[name]);
+        if (Number.isFinite(v)) mix[name] = clamp(v, 0, 1);
+      }
+    }
+  } catch (err) { /* private mode or bad JSON: keep the defaults */ }
+
+  function saveMix() {
+    try { window.localStorage.setItem(MIX_KEY, JSON.stringify(mix)); } catch (err) { /* private mode */ }
+  }
   const AMBIENT_SCALE = [293.66, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99];
   const CHIME_SCALE = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
 
@@ -2016,6 +2046,68 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   }
   syncSoundButton();
 
+  // Push the saved mix into the live graph. Master keeps its 0.5 headroom
+  // and drops to 0 while muted; the two buses scale their source groups.
+  function applyMix(smooth) {
+    if (!audio) return;
+    const now = audio.ctx.currentTime;
+    const set = (param, value) => {
+      if (smooth) param.setTargetAtTime(value, now, 0.05);
+      else param.value = value;
+    };
+    set(audio.master.gain, muted ? 0 : MASTER_BASE * mix.master);
+    set(audio.ambience.gain, mix.ambience);
+    set(audio.effects.gain, mix.effects);
+  }
+
+  // ---------- Audio mix panel (LD-025) ----------
+  const mixInputs = {};
+  const mixOutputs = {};
+  for (const name of Object.keys(mix)) {
+    mixInputs[name] = document.getElementById("audio-" + name);
+    mixOutputs[name] = document.getElementById("audio-" + name + "-out");
+  }
+
+  function syncMixUI() {
+    for (const name of Object.keys(mix)) {
+      const pct = Math.round(mix[name] * 100);
+      if (mixInputs[name]) mixInputs[name].value = String(pct);
+      if (mixOutputs[name]) mixOutputs[name].textContent = pct + "%";
+    }
+  }
+
+  function audioPanelOpen() {
+    return !!audioPanel && audioPanel.classList.contains("is-open");
+  }
+
+  function setAudioPanel(open) {
+    if (!audioBtn || !audioPanel) return;
+    audioPanel.classList.toggle("is-open", open);
+    audioPanel.setAttribute("aria-hidden", String(!open));
+    audioBtn.setAttribute("aria-expanded", String(open));
+    audioBtn.classList.toggle("is-on", open);
+  }
+
+  syncMixUI();
+  if (audioBtn && audioPanel) {
+    audioBtn.addEventListener("click", () => setAudioPanel(!audioPanelOpen()));
+    for (const name of Object.keys(mix)) {
+      const input = mixInputs[name];
+      if (!input) continue;
+      input.addEventListener("input", () => {
+        mix[name] = clamp(Number(input.value) / 100, 0, 1);
+        if (mixOutputs[name]) mixOutputs[name].textContent = Math.round(mix[name] * 100) + "%";
+        applyMix(true);
+        saveMix();
+      });
+    }
+    document.addEventListener("pointerdown", (e) => {
+      if (!audioPanelOpen()) return;
+      if (audioPanel.contains(e.target) || audioBtn.contains(e.target) || (soundBtn && soundBtn.contains(e.target))) return;
+      setAudioPanel(false);
+    });
+  }
+
   function initAudio() {
     if (audio) return audio;
     const AudioCtor = window.AudioContext || window.webkitAudioContext;
@@ -2023,8 +2115,17 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     try {
       const ctx = new AudioCtor();
       const master = ctx.createGain();
-      master.gain.value = muted ? 0 : 0.5;
+      master.gain.value = muted ? 0 : MASTER_BASE * mix.master;
       master.connect(ctx.destination);
+
+      // Two mix buses under master: ambience (pad, wind, river) and effects
+      // (chimes, gongs, whoosh and the shared delay return).
+      const ambience = ctx.createGain();
+      ambience.gain.value = mix.ambience;
+      ambience.connect(master);
+      const effects = ctx.createGain();
+      effects.gain.value = mix.effects;
+      effects.connect(master);
 
       const delay = ctx.createDelay(1.5);
       delay.delayTime.value = 0.44;
@@ -2035,7 +2136,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       delay.connect(feedback);
       feedback.connect(delay);
       delay.connect(wet);
-      wet.connect(master);
+      wet.connect(effects);
 
       const padFilter = ctx.createBiquadFilter();
       padFilter.type = "lowpass";
@@ -2044,7 +2145,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       const padGain = ctx.createGain();
       padGain.gain.value = 0.085;
       padFilter.connect(padGain);
-      padGain.connect(master);
+      padGain.connect(ambience);
       padGain.connect(delay);
 
       [73.42, 110.0, 146.83, 174.61].forEach((freq, i) => {
@@ -2090,7 +2191,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       ng.gain.value = 0.018;
       noise.connect(nf);
       nf.connect(ng);
-      ng.connect(master);
+      ng.connect(ambience);
       noise.start();
 
       // River water layer: a second voice of the same noise through a soft
@@ -2106,7 +2207,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       waterGain.gain.value = 0.0001;
       waterSrc.connect(waterFilter);
       waterFilter.connect(waterGain);
-      waterGain.connect(master);
+      waterGain.connect(ambience);
       waterSrc.start();
 
       // Slow babble: drift the cutoff so the water breathes instead of hissing.
@@ -2119,7 +2220,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       waterLfo.start();
 
       audio = {
-        ctx, master, delay, noiseBuf: buf, waterGain, waterFilter,
+        ctx, master, ambience, effects, delay, noiseBuf: buf, waterGain, waterFilter,
         nextNote: ctx.currentTime + 0.4,
         nextGong: ctx.currentTime + 2.5,
         nextWater: 0,
@@ -2143,7 +2244,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       g.gain.exponentialRampToValueAtTime(vol, when + 0.025);
       g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
       osc.connect(g);
-      g.connect(audio.master);
+      g.connect(audio.effects);
       if (send) g.connect(audio.delay);
       osc.start(when);
       osc.stop(when + dur + 0.06);
@@ -2168,7 +2269,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       g.gain.exponentialRampToValueAtTime(0.03, when + 0.35);
       g.gain.exponentialRampToValueAtTime(0.0001, when + 1.7);
       osc.connect(g);
-      g.connect(audio.master);
+      g.connect(audio.effects);
       g.connect(audio.delay);
       osc.start(when);
       osc.stop(when + 1.85);
@@ -2219,7 +2320,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         g.gain.exponentialRampToValueAtTime(vol * amp, now + 0.04 + i * 0.015);
         g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
         osc.connect(g);
-        g.connect(audio.master);
+        g.connect(audio.effects);
         g.connect(audio.delay);
         osc.start(now);
         osc.stop(now + dur + 0.05);
@@ -2311,7 +2412,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       g.gain.exponentialRampToValueAtTime(0.055, now + 0.16);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
       osc.connect(g);
-      g.connect(audio.master);
+      g.connect(audio.effects);
       g.connect(audio.delay);
       osc.start(now);
       osc.stop(now + 1.15);
@@ -2330,7 +2431,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
         src.connect(bp);
         bp.connect(ng);
-        ng.connect(audio.master);
+        ng.connect(audio.effects);
         src.start(now);
         src.stop(now + 0.85);
       }
@@ -2343,9 +2444,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     muted = !muted;
     syncSoundButton();
     try { window.localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); } catch (err) { /* private mode */ }
-    if (audio) {
-      audio.master.gain.setTargetAtTime(muted ? 0 : 0.5, audio.ctx.currentTime, 0.06);
-    }
+    applyMix(true);
   });
 
   // ---------- State ----------
@@ -2389,6 +2488,21 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   window.addEventListener("keydown", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
+    const t = e.target;
+    const typing = t && ((t.tagName === "INPUT" && t.type !== "range") ||
+      t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+    if (!typing && !e.repeat) {
+      if (k === "o") {
+        e.preventDefault();
+        setAudioPanel(!audioPanelOpen());
+        return;
+      }
+      if (k === "escape" && audioPanelOpen()) {
+        e.preventDefault();
+        setAudioPanel(false);
+        return;
+      }
+    }
     if (KEYMAP.has(k)) {
       if (started) e.preventDefault();
       keys.add(k);
@@ -2692,7 +2806,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     if (audio) {
       if (audio.ctx.state === "suspended") audio.ctx.resume().catch(() => {});
       audio.nextNote = audio.ctx.currentTime + 0.5;
-      audio.master.gain.setTargetAtTime(muted ? 0 : 0.5, audio.ctx.currentTime, 0.08);
+      applyMix(true);
     }
 
     tip.classList.remove("is-hidden");
