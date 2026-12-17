@@ -396,6 +396,46 @@ body.playing .minimap.is-off {
   opacity: 0;
 }
 
+/* Discovery toast (WS-7 guided trail): landmark found + season bloom. */
+.discovery-toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  z-index: 9;
+  max-width: calc(100vw - 32px);
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  background: var(--glass);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 10px);
+  transition: opacity 420ms ease, transform 420ms ease, visibility 420ms ease;
+  pointer-events: none;
+}
+
+.discovery-toast.is-show {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.discovery-name {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.discovery-note {
+  color: var(--muted);
+}
+
 .compass {
   position: absolute;
   top: calc(62px + env(safe-area-inset-top, 0px));
@@ -756,7 +796,8 @@ body.playing .tip.is-hidden {
   .map-toggle,
   .minimap,
   .compass,
-  .minimap-hint {
+  .minimap-hint,
+  .discovery-toast {
     transition-duration: 0.01ms;
   }
 }

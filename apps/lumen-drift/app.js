@@ -3,6 +3,7 @@ import { createEcosystem } from "./ecosystem.js";
 import { createWorld } from "./world.js";
 import { createMinimap } from "./minimap.js";
 import { createStructures } from "./structures.js";
+import { createGameplay } from "./gameplay.js";
 import { createFauna } from "./fauna.js";
 import { createShips } from "./ships.js";
 
@@ -561,6 +562,14 @@ import { createShips } from "./ships.js";
   });
   scene.add(structures.group);
 
+  // ---------- Guided landmark trail + discovery (WS-7 / LD-003, LD-011) ----------
+  const gameplay = createGameplay(THREE, {
+    world,
+    colors: { accent: curAccent, secondary: curSecondary, orb: curOrb },
+    getStructures: () => structures.structures,
+  });
+  scene.add(gameplay.group);
+
   // ---------- Alien ecosystem (procedural flora, arches, vines, sky jellies, spores) ----------
   const ecosystem = createEcosystem(THREE, {
     world,
@@ -625,11 +634,12 @@ import { createShips } from "./ships.js";
     getOrbs: () => orbs,
     getVisitors: () => mapBlips || [],
     getStructures: () => structures.structures,
+    isDiscovered: (id) => gameplay.has(id),
   });
 
   // Development hook for smoke tests (?debug=1). Inert in normal play.
   if (new URLSearchParams(window.location.search).has("debug")) {
-    window.__lumenDebug = { world, ecosystem, minimap, structures, fauna, ships, camera, renderer };
+    window.__lumenDebug = { world, ecosystem, minimap, structures, gameplay, fauna, ships, camera, renderer };
   }
 
   // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.
@@ -2036,6 +2046,7 @@ import { createShips } from "./ships.js";
   // ---------- State ----------
   let started = false;
   let score = 0;
+  let bloomCount = 0;
   let visitorCount = 0;
   let scroll = 0;
   let speed = 12;
@@ -2201,6 +2212,12 @@ import { createShips } from "./ships.js";
     }
   }
 
+  // Shared palette driver: light-collect milestones and landmark discoveries
+  // both push the valley into a new season (palette + flora accent live refs).
+  function applySeasonPalette() {
+    setTargetPalette((Math.floor(score / PALETTE_STEP) + bloomCount) % PALETTES.length);
+  }
+
   function collectOrb(orb) {
     score += 1;
     scoreEl.textContent = String(score);
@@ -2212,8 +2229,7 @@ import { createShips } from "./ships.js";
     terrainUniforms.uRipple.value.set(orb.x, orb.z);
     terrainUniforms.uRippleAge.value = 0;
     playChime();
-    const paletteIndex = Math.floor(score / PALETTE_STEP) % PALETTES.length;
-    setTargetPalette(paletteIndex);
+    applySeasonPalette();
     recycleOrb(orb);
   }
 
@@ -2305,6 +2321,7 @@ import { createShips } from "./ships.js";
     ecosystem.setPixelRatio(pixelRatio);
     fauna.setPixelRatio(pixelRatio);
     ships.setPixelRatio(pixelRatio);
+    gameplay.setPixelRatio(pixelRatio);
     minimap.resize();
     camera.aspect = w / h;
     camera.fov = camera.aspect < 0.8 ? 86 : 72;
@@ -2522,6 +2539,18 @@ import { createShips } from "./ships.js";
     fauna.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     ecosystem.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     structures.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
+    gameplay.update(dt, time, shipX, shipY, shipZ, started);
+    const found = gameplay.drainEvents();
+    let blooms = 0;
+    for (let i = 0; i < found.length; i++) {
+      if (found[i].bloom) blooms++;
+      spawnBurst(found[i].x, found[i].y, found[i].z);
+    }
+    if (blooms) {
+      bloomCount += blooms;
+      applySeasonPalette();
+      pulse = 1;
+    }
     minimap.update(shipX, shipY, shipZ, yaw, started);
 
     const bob = Math.sin(time * 2.6) * 0.045;
