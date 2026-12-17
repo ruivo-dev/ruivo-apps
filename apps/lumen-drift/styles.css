@@ -335,6 +335,12 @@ body.playing .minimap.is-off {
   padding: 0 2px 1px;
   font-size: 11px;
   color: var(--muted);
+  transition: opacity 600ms ease;
+}
+
+/* LD-019: the text rows are a first-minute aid, then the map speaks for itself. */
+.minimap-guide.is-quiet {
+  opacity: 0;
 }
 
 .guide-row {
@@ -892,7 +898,7 @@ body.playing .tip.is-hidden {
     transform: translate(0, -8px);
   }
   .minimap {
-    --map-size: 126px;
+    --map-size: 112px;
     top: calc(58px + env(safe-area-inset-top, 0px));
     right: calc(12px + env(safe-area-inset-right, 0px));
   }
@@ -924,15 +930,15 @@ body.playing .tip.is-hidden {
     display: none;
   }
   .minimap {
-    --map-size: 106px;
+    --map-size: 88px;
     top: calc(56px + env(safe-area-inset-top, 0px));
-    width: calc(var(--map-size) + 14px);
-    padding: 6px;
-    gap: 4px;
-    border-radius: 16px;
+    width: calc(var(--map-size) + 12px);
+    padding: 5px;
+    gap: 3px;
+    border-radius: 14px;
   }
   .minimap-guide {
-    font-size: 10px;
+    display: none;
   }
   .guide-dist {
     font-size: 10px;

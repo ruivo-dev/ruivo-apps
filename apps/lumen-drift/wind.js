@@ -27,9 +27,9 @@ import { createWorld } from "./world.js";
 
 const TAU = Math.PI * 2;
 
-const RIBBONS = 9;          // parallel strands of the current
+const RIBBONS = 8;         // parallel strands of the current
 const SEGMENTS = 56;       // quads per strand along the window
-const MOTES = 220;         // flowing particles riding the same spine
+const MOTES = 120;         // flowing particles riding the same spine
 const WINDOW_AHEAD = 58;    // window extends this far ahead of the ship (+z is behind)
 const WINDOW_BEHIND = -168; // and this far behind it
 const REBUILD_STEP = 8;     // rebuild the ribbon window after this much travel
@@ -179,7 +179,7 @@ export function createWind(THREE, deps = {}) {
         float head = smoothstep(0.2, 0.0, flow);
         float windowFade = smoothstep(0.0, 0.07, vU) * (1.0 - smoothstep(0.9, 1.0, vU));
         vec3 col = mix(uAccent, uOrb, fract(vRibbon * 0.618));
-        float a = edge * dash * vFade * windowFade * (0.3 + 0.4 * head) * (0.6 + 0.4 * vNear);
+        float a = edge * dash * vFade * windowFade * (0.22 + 0.3 * head) * (0.6 + 0.4 * vNear);
         gl_FragColor = vec4(col, a);
       }
     `,
@@ -253,7 +253,7 @@ export function createWind(THREE, deps = {}) {
         vec4 mv = modelViewMatrix * vec4(x, y, z, 1.0);
         float dist = max(1.0, -mv.z);
         float edge = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.94, 1.0, u));
-        vFade = edge * (1.0 - smoothstep(120.0, 180.0, dist));
+        vFade = edge * (1.0 - smoothstep(90.0, 150.0, dist));
         vTint = aTint;
         gl_PointSize = clamp((2.4 + 2.6 * aTint) * uPixelRatio * (120.0 / dist), 1.0 * uPixelRatio, 8.0 * uPixelRatio);
         gl_Position = projectionMatrix * mv;
@@ -269,7 +269,7 @@ export function createWind(THREE, deps = {}) {
         float d = length(uv) * 2.0;
         float glow = pow(max(0.0, 1.0 - d), 2.2);
         vec3 col = mix(uAccent, uOrb, vTint);
-        gl_FragColor = vec4(col, glow * vFade * 0.5);
+        gl_FragColor = vec4(col, glow * vFade * 0.35);
       }
     `,
     transparent: true,

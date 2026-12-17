@@ -46,6 +46,49 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   };
   const fract = (x) => x - Math.floor(x);
 
+  // ---------- Flight tuning (LD-018) ----------
+  // One block for pace, handling and camera. The feel pass keeps cruise calm
+  // and readable; boost (river currents) stays the one fast, exciting moment.
+  const FLIGHT = {
+    cruiseBase: 17,        // units/s at the start (LD-018: was 22)
+    cruiseGrowth: 0.008,   // extra speed per world unit travelled (was 0.012)
+    cruiseGrowthMax: 7,    // cap on the distance bonus (was 10)
+    idleSpeed: 9,          // intro fly-by speed (was 12)
+    steerDamp: 7,          // key/pointer input smoothing
+    idleSteerDamp: 4,
+    yawRate: 1.95,         // max turn rate at full stick (rad/s)
+    yawDamp: 6,
+    climbSpeed: 10.5,      // max climb rate (units/s)
+    climbDamp: 6,
+    bankMax: 0.55,         // ship roll clamp (was 0.75)
+    bankSteer: 0.46,       // roll from steering (was 0.62)
+    bankYaw: 0.08,         // roll from turn rate (was 0.1)
+    bankDamp: 4.5,         // (was 5)
+    pitchMax: 0.26,        // nose pitch from climb rate (was 0.34)
+    pitchDamp: 4.5,        // (was 5)
+  };
+
+  const CAMERA = {
+    backBase: 9.4,         // chase distance behind the ship (was 9.2)
+    backSpeedComp: 6.4,    // lag compensation per unit of speed (was /5)
+    height: 2.0,           // above the ship (was 1.5)
+    heightSteer: 0.22,     // vertical steer bob (was 0.25)
+    heightDamp: 7,
+    followDamp: 4.6,       // (was 5.0)
+    lookAhead: 20.0,       // forward look-ahead at rest (was 18)
+    lookAheadSpeed: 5.0,   // extra look-ahead per unit of speed (was /5.2)
+    lookSteer: 1.1,        // lateral look with steering (was 1.4)
+    lookDamp: 4.6,         // (was 5.2)
+    rollSteer: 0.055,      // camera roll from steering (was 0.085)
+    rollDamp: 3.2,         // (was 3.6)
+    idleSway: 0.004,       // constant gentle sway (was 0.006)
+    shake: 0.55,           // collect-pulse shake multiplier (was 1)
+    fovBase: 72,           // landscape field of view
+    fovMobile: 86,         // portrait field of view
+    fovBoost: 9,           // extra FOV, only while a current boosts the ship
+    fovDamp: 4.5,
+  };
+
   // ---------- Guache biomes: sun-baked sage, terracotta and soft pastel sky ----------
   const PALETTES = [
     // 0 — Sage Morning: mint river, apricot blossoms, warm cream haze
@@ -476,20 +519,22 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       float mossSeam = smoothstep(0.16, 0.28, mossMask) * (1.0 - smoothstep(0.32, 0.46, mossMask));
       col = mix(col, inkCol, mossSeam * inkFade * 0.35);
 
-      // Tiny bioluminescent fungi specks in the moss
+      // Tiny bioluminescent fungi specks in the moss (kept sparse and faded
+      // with distance so they read as texture, not competing lights).
       vec2 sq = vec2(p.x, p.z) * 1.9;
       vec2 spk = floor(sq);
       float hsp = fract(sin(dot(spk, vec2(41.7, 289.3))) * 43758.5);
-      float speck = step(0.87, hsp) * smoothstep(0.24, 0.0, length(fract(sq) - 0.5));
+      float speck = step(0.93, hsp) * smoothstep(0.24, 0.0, length(fract(sq) - 0.5));
       float twinkle = 0.65 + 0.35 * sin(uTime * 1.5 + hsp * 40.0);
-      col += mix(uAccent, uOrb, step(0.93, hsp)) * speck * mossMask * twinkle * 0.8;
+      float speckFade = 1.0 - smoothstep(28.0, 85.0, vDepth);
+      col += mix(uAccent, uOrb, step(0.93, hsp)) * speck * mossMask * twinkle * 0.45 * speckFade;
 
       // Soft glowing mycelium veins threading the cliff faces
       float vField = sin(p.x * 0.2 + sin(p.z * 0.13 + p.y * 0.25) * 2.6) * sin(p.y * 0.34 - p.z * 0.08 + 1.3);
       float vein = pow(max(0.0, 1.0 - abs(vField)), 24.0);
       float veinMask = smoothstep(0.16, 0.5, slope) * (1.0 - smoothstep(0.78, 0.98, slope));
       float pulseWave = 0.75 + 0.25 * sin(p.z * 0.5 - uTime * 3.0 + p.x * 0.3);
-      col += mix(uAccent, uSecondary, 0.35) * vein * veinMask * pulseWave * 0.5;
+      col += mix(uAccent, uSecondary, 0.35) * vein * veinMask * pulseWave * 0.32;
 
       // Luminous river winding down the canyon floor; in fork zones it splits
       // into two channels around a raised grassy median.
@@ -569,6 +614,68 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const corridorHalf = world.corridorHalf;
   const terrainHeightJS = world.terrainHeight;
   terrainUniforms.uRegionPhase.value = world.regionPhase;
+
+  // ---------- Boost speed lines (LD-018) ----------
+  // Camera-space streaks that fade in only while a river current boosts the
+  // ship, so cruise stays calm and boost reads as a clear change of pace.
+  // Seeded from world.js so the pattern is deterministic.
+  const SPEED_LINES = 24;
+  const speedLineGeo = new THREE.BufferGeometry();
+  const speedLinePositions = new Float32Array(SPEED_LINES * 6);
+  const speedLinePosAttr = new THREE.BufferAttribute(speedLinePositions, 3);
+  speedLinePosAttr.setUsage(THREE.DynamicDrawUsage);
+  speedLineGeo.setAttribute("position", speedLinePosAttr);
+  const speedLineMat = new THREE.LineBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: false,
+  });
+  const speedLines = new THREE.LineSegments(speedLineGeo, speedLineMat);
+  speedLines.frustumCulled = false;
+  speedLines.renderOrder = 20;
+  speedLines.visible = false;
+  const speedLineSeeds = [];
+  {
+    const srng = world.rngFor(7, 11, 601);
+    for (let i = 0; i < SPEED_LINES; i++) {
+      const ang = srng() * Math.PI * 2;
+      const radius = 1.15 + srng() * 2.6;
+      speedLineSeeds.push({
+        x: Math.cos(ang) * radius,
+        y: Math.sin(ang) * radius,
+        z: -2.5 - srng() * 12,
+        len: 1.2 + srng() * 2.6,
+      });
+    }
+  }
+  camera.add(speedLines);
+  scene.add(camera);
+
+  let boostAmount = 0;
+
+  function updateSpeedLines(boost, speedNow, dt) {
+    speedLineMat.opacity = boost * 0.32;
+    speedLines.visible = boost > 0.02;
+    if (!speedLines.visible) return;
+    speedLineMat.color.copy(curAccent).lerp(curOrb, 0.35);
+    const travel = speedNow * dt * (1.4 + boost);
+    for (let i = 0; i < SPEED_LINES; i++) {
+      const s = speedLineSeeds[i];
+      s.z += travel;
+      if (s.z > -1.4) s.z = -14.4;
+      const o = i * 6;
+      speedLinePositions[o] = s.x;
+      speedLinePositions[o + 1] = s.y;
+      speedLinePositions[o + 2] = s.z;
+      speedLinePositions[o + 3] = s.x;
+      speedLinePositions[o + 4] = s.y;
+      speedLinePositions[o + 5] = s.z - s.len * (0.55 + boost);
+    }
+    speedLinePosAttr.needsUpdate = true;
+  }
 
   // ---------- Ship ----------
   function makeGlowTexture() {
@@ -700,7 +807,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   // Development hook for smoke tests (?debug=1). Inert in normal play.
   if (new URLSearchParams(window.location.search).has("debug")) {
-    window.__lumenDebug = { world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer };
+    window.__lumenDebug = {
+      world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
+      getState: () => ({ speed, scroll, shipX, shipY, shipZ, yaw, boost: wind.sample(shipX, shipY, shipZ).boost, boostAmount }),
+    };
   }
 
   // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.
@@ -1733,7 +1843,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       }
 
       if (dxs * dxs + dzs * dzs < 170 * 170) {
-        v.trailAccum += dt * (v.headOn ? 26 : 36) * effectScale();
+        v.trailAccum += dt * (v.headOn ? 14 : 20) * effectScale();
         while (v.trailAccum >= 1) {
           v.trailAccum -= 1;
           emitParticle(
@@ -1789,7 +1899,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   }
 
   // ---------- Particles (trail + collect bursts) ----------
-  const MAX_PARTICLES = 420;
+  // LD-019: a smaller pool and sparser trail so the ship reads as one clean
+  // ribbon instead of a cloud of competing dots.
+  const MAX_PARTICLES = 300;
   const particles = new Array(MAX_PARTICLES);
   for (let i = 0; i < MAX_PARTICLES; i++) {
     particles[i] = {
@@ -1831,11 +1943,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       varying float vLife;
       void main() {
         vColor = aColor;
-        vLife = aLife;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float dist = max(1.0, -mv.z);
-        gl_PointSize = aSize * uPixelRatio * (230.0 / dist) * (0.45 + 0.55 * aLife);
-        gl_PointSize = min(gl_PointSize, 56.0 * uPixelRatio);
+        // Fade with distance so far trail points dissolve instead of merging
+        // into one bright smear (LD-019).
+        vLife = aLife * (1.0 - smoothstep(52.0, 122.0, dist));
+        gl_PointSize = aSize * uPixelRatio * (220.0 / dist) * (0.45 + 0.55 * aLife);
+        gl_PointSize = min(gl_PointSize, 48.0 * uPixelRatio);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -2220,7 +2334,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let bloomCount = 0;
   let visitorCount = 0;
   let scroll = 0;
-  let speed = 12;
+  let speed = FLIGHT.idleSpeed;
   let time = 0;
   let pulse = 0;
   let trailAccum = 0;
@@ -2362,7 +2476,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   }
 
   function spawnBurst(x, y, z) {
-    const count = Math.max(10, Math.round(28 * effectScale()));
+    const count = Math.max(9, Math.round(22 * effectScale()));
     for (let i = 0; i < count; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
@@ -2497,7 +2611,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     wind.setPixelRatio(pixelRatio);
     minimap.resize();
     camera.aspect = w / h;
-    camera.fov = camera.aspect < 0.8 ? 86 : 72;
+    camera.fov = camera.aspect < 0.8 ? CAMERA.fovMobile : CAMERA.fovBase;
     camera.updateProjectionMatrix();
   }
 
@@ -2520,11 +2634,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     bank = 0;
     pitch = 0;
     camX = shipX;
-    camY = shipY + 1.5;
-    camZ = shipZ + 9.2;
+    camY = shipY + CAMERA.height;
+    camZ = shipZ + CAMERA.backBase;
     lookX = shipX;
     lookY = shipY + 0.2;
-    lookZ = shipZ - 18;
+    lookZ = shipZ - CAMERA.lookAhead;
     steerX = 0;
     steerY = 0;
     camRoll = 0;
@@ -2563,7 +2677,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
     tip.classList.remove("is-hidden");
     clearTimeout(tipTimer);
-    tipTimer = setTimeout(() => tip.classList.add("is-hidden"), 7000);
+    tipTimer = setTimeout(() => tip.classList.add("is-hidden"), 5000);
   }
 
   let perfLast = 0;
@@ -2583,6 +2697,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     // Photo mode freezes the valley (no updates, no time advance) but keeps
     // rendering so the hidden HUD stays hidden and captures stay fresh.
     if (photo.active) {
+      speedLines.visible = false;
       renderer.render(scene, camera);
       return;
     }
@@ -2641,20 +2756,21 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
     // Smooth the raw key input so taps and releases ease in and out instead
     // of snapping the ship and camera sideways.
-    const steerLambda = started ? 7 : 4;
+    const steerLambda = started ? FLIGHT.steerDamp : FLIGHT.idleSteerDamp;
     steerX = damp(steerX, ix, steerLambda, dt);
     steerY = damp(steerY, iy, steerLambda, dt);
 
     const prevShipY = shipY;
     const current = wind.sample(shipX, shipY, shipZ);
     if (started) {
-      speed = (22 + Math.min(scroll * 0.012, 10)) * (1 + current.boost);
-      yawRate = damp(yawRate, -steerX * 1.95, 6, dt);
+      speed = (FLIGHT.cruiseBase + Math.min(scroll * FLIGHT.cruiseGrowth, FLIGHT.cruiseGrowthMax)) * (1 + current.boost);
+      boostAmount = damp(boostAmount, clamp(current.boost / 0.42, 0, 1), CAMERA.fovDamp, dt);
+      yawRate = damp(yawRate, -steerX * FLIGHT.yawRate, FLIGHT.yawDamp, dt);
       yaw += yawRate * dt;
       const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
       shipX += fwdX * speed * dt;
       shipZ += fwdZ * speed * dt;
-      vy = damp(vy, steerY * 10.5, 6, dt);
+      vy = damp(vy, steerY * FLIGHT.climbSpeed, FLIGHT.climbDamp, dt);
       shipY += vy * dt;
       shipY += current.lift * dt; // river updraft
       vx = fwdX * speed;
@@ -2677,7 +2793,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       }
       scroll += speed * dt;
     } else {
-      speed = 12;
+      speed = FLIGHT.idleSpeed;
+      boostAmount = damp(boostAmount, 0, CAMERA.fovDamp, dt);
       yawRate = damp(yawRate, Math.sin(time * 0.22) * 0.42, 1.5, dt);
       yaw += yawRate * dt;
       const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
@@ -2740,11 +2857,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     minimap.update(shipX, shipY, shipZ, yaw, started);
 
     const bob = Math.sin(time * 2.6) * 0.045;
-    const bankTarget = clamp(-steerX * 0.62 - yawRate * 0.1, -0.75, 0.75);
+    const bankTarget = clamp(-steerX * FLIGHT.bankSteer - yawRate * FLIGHT.bankYaw, -FLIGHT.bankMax, FLIGHT.bankMax);
     const moveVy = dt > 0 ? (shipY - prevShipY) / dt : 0;
-    const pitchTarget = clamp(moveVy / 14, -1, 1) * 0.34;
-    bank = damp(bank, bankTarget, 5, dt);
-    pitch = damp(pitch, pitchTarget, 5, dt);
+    const pitchTarget = clamp(moveVy / 16, -1, 1) * FLIGHT.pitchMax;
+    bank = damp(bank, bankTarget, FLIGHT.bankDamp, dt);
+    pitch = damp(pitch, pitchTarget, FLIGHT.pitchDamp, dt);
     ship.position.set(shipX, shipY + bob, shipZ);
     ship.rotation.set(pitch, yaw, bank);
     refreshShipMaterials();
@@ -2756,25 +2873,35 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     const camRightX = Math.cos(yaw), camRightZ = -Math.sin(yaw);
     // Feed forward the speed lag so the chase camera holds its intended
     // distance at any speed and during long turns.
-    const camBack = 9.2 - speed / 5.0;
-    camX = damp(camX, shipX - camFwdX * camBack, 5.0, dt);
-    camZ = damp(camZ, shipZ - camFwdZ * camBack, 5.0, dt);
-    camY = damp(camY, shipY + 1.5 + steerY * 0.25, 7.0, dt);
+    const camBack = CAMERA.backBase - speed / CAMERA.backSpeedComp;
+    camX = damp(camX, shipX - camFwdX * camBack, CAMERA.followDamp, dt);
+    camZ = damp(camZ, shipZ - camFwdZ * camBack, CAMERA.followDamp, dt);
+    camY = damp(camY, shipY + CAMERA.height + steerY * CAMERA.heightSteer, CAMERA.heightDamp, dt);
     const camFloor = terrainHeightJS(camX, camZ) + 1.45;
     if (camY < camFloor) camY = camFloor;
-    const lookAhead = 18.0 + speed / 5.2;
-    lookX = damp(lookX, shipX + camFwdX * lookAhead + camRightX * steerX * 1.4, 5.2, dt);
-    lookZ = damp(lookZ, shipZ + camFwdZ * lookAhead + camRightZ * steerX * 1.4, 5.2, dt);
-    lookY = damp(lookY, shipY + 0.2 + steerY * 0.4, 5.2, dt);
-    camRoll = damp(camRoll, -steerX * 0.085, 3.6, dt);
+    const lookAhead = CAMERA.lookAhead + speed / CAMERA.lookAheadSpeed;
+    lookX = damp(lookX, shipX + camFwdX * lookAhead + camRightX * steerX * CAMERA.lookSteer, CAMERA.lookDamp, dt);
+    lookZ = damp(lookZ, shipZ + camFwdZ * lookAhead + camRightZ * steerX * CAMERA.lookSteer, CAMERA.lookDamp, dt);
+    lookY = damp(lookY, shipY + 0.2 + steerY * 0.4, CAMERA.lookDamp, dt);
+    camRoll = damp(camRoll, -steerX * CAMERA.rollSteer, CAMERA.rollDamp, dt);
     camera.position.set(camX, camY, camZ);
-    const shake = pulse * pulse * (started ? 1 : 0.35);
+    const shake = pulse * pulse * (started ? 1 : 0.35) * CAMERA.shake;
     if (shake > 0.001) {
       camera.position.x += Math.sin(time * 57) * 0.05 * shake;
       camera.position.y += Math.cos(time * 47) * 0.04 * shake;
     }
     camera.lookAt(lookX, lookY, lookZ);
-    camera.rotateZ(camRoll + Math.sin(time * 0.35) * 0.006);
+    camera.rotateZ(camRoll + Math.sin(time * 0.35) * CAMERA.idleSway);
+
+    // Boost-only FOV kick + speed lines (LD-018): cruise keeps the calm base
+    // field of view, currents push it open for a moment.
+    const baseFov = camera.aspect < 0.8 ? CAMERA.fovMobile : CAMERA.fovBase;
+    const targetFov = baseFov + boostAmount * CAMERA.fovBoost;
+    if (Math.abs(camera.fov - targetFov) > 0.01) {
+      camera.fov = targetFov;
+      camera.updateProjectionMatrix();
+    }
+    updateSpeedLines(boostAmount, speed, dt);
     sky.position.copy(camera.position);
 
     // Keep the painted key light anchored to the world as the camera turns.
@@ -2785,7 +2912,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     fauna.setSunView(_sunView);
     ships.setSunView(_sunView);
 
-    trailAccum += dt * (started ? 75 : 38) * effectScale();
+    trailAccum += dt * (started ? 42 : 24) * effectScale();
     while (trailAccum >= 1) {
       trailAccum -= 1;
       emitTrail();
