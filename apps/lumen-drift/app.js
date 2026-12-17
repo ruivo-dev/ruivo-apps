@@ -796,6 +796,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // "Save PNG" downloads the clean canvas as a PNG. No backend involved.
   const photo = createPhotoMode({
     canvas,
+    camera,
+    getTarget: () => ship.position,
     isStarted: () => started,
     render: () => renderer.render(scene, camera),
     onToggle: (active) => {
@@ -809,7 +811,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   if (new URLSearchParams(window.location.search).has("debug")) {
     window.__lumenDebug = {
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
-      getState: () => ({ speed, scroll, shipX, shipY, shipZ, yaw, boost: wind.sample(shipX, shipY, shipZ).boost, boostAmount }),
+      getState: () => ({ speed, scroll, shipX, shipY, shipZ, yaw, boost: wind.sample(shipX, shipY, shipZ, -Math.sin(yaw), -Math.cos(yaw)).boost, boostAmount }),
     };
   }
 
@@ -2269,6 +2271,24 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     playTone(f * 0.5, now, 0.24, 0.045, "triangle", false);
   }
 
+  // Soft delivery bell (LD-023): a small rising three-note chime when carried
+  // lights reach a shrine, gently higher with the combo multiplier. Same
+  // procedural graph as the other tones (delay send included), no assets.
+  function playDeliveryChime(ev) {
+    if (!audio) return;
+    try {
+      const now = audio.ctx.currentTime;
+      const step = Math.min(6, Math.max(0, ((ev && ev.combo) || 1) - 1));
+      const root = CHIME_SCALE[step % CHIME_SCALE.length] * 0.75;
+      playTone(root, now, 1.2, 0.075, "sine", true);
+      playTone(root * 1.5, now + 0.09, 0.95, 0.045, "sine", true);
+      playTone(root * 2, now + 0.18, 0.8, 0.03, "triangle", true);
+      playTone(root * 0.5, now, 0.7, 0.04, "sine", false);
+    } catch (err) {
+      // Audio is best-effort.
+    }
+  }
+
   function playVisitorPass(headOn) {
     visitorCount += 1;
     visitorEl.textContent = String(visitorCount);
@@ -2696,8 +2716,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
     // Photo mode freezes the valley (no updates, no time advance) but keeps
     // rendering so the hidden HUD stays hidden and captures stay fresh.
+    // Drag orbits the ship and scroll/pinch zooms (LD-020, photo.js).
     if (photo.active) {
       speedLines.visible = false;
+      photo.applyOrbit();
       renderer.render(scene, camera);
       return;
     }
@@ -2761,7 +2783,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     steerY = damp(steerY, iy, steerLambda, dt);
 
     const prevShipY = shipY;
-    const current = wind.sample(shipX, shipY, shipZ);
+    // Downstream bonus (LD-022): the current boosts hardest when the heading
+    // follows the river flow, so pass the ship's forward direction in.
+    const current = wind.sample(shipX, shipY, shipZ, -Math.sin(yaw), -Math.cos(yaw));
     if (started) {
       speed = (FLIGHT.cruiseBase + Math.min(scroll * FLIGHT.cruiseGrowth, FLIGHT.cruiseGrowthMax)) * (1 + current.boost);
       boostAmount = damp(boostAmount, clamp(current.boost / 0.42, 0, 1), CAMERA.fovDamp, dt);
@@ -2847,6 +2871,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     let blooms = 0;
     for (let i = 0; i < found.length; i++) {
       if (found[i].bloom) blooms++;
+      if (found[i].kind === "delivery") playDeliveryChime(found[i]);
       spawnBurst(found[i].x, found[i].y, found[i].z);
     }
     if (blooms) {

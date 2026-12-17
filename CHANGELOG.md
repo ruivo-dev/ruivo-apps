@@ -4,6 +4,16 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.12.0 — 2026-12-17
+
+- Photo mode: orbit and zoom while frozen (drag, mouse wheel, pinch), exported
+  postcard unaffected.
+- Wind HUD: the boost is now direction-aware (strongest downstream) and a
+  small indicator shows current direction and strength.
+- Persistent progress: discoveries, lit shrines and season are saved in
+  localStorage and restored on reload, with a reset control on the intro card.
+- Soft procedural chime when a shrine is lit.
+
 ## 0.11.0 — 2026-12-17
 
 - Calmer flight feel: cruise speed −23%, camera higher and further back, more
