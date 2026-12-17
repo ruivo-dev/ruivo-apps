@@ -4,6 +4,7 @@ import { createWorld } from "./world.js";
 import { createMinimap } from "./minimap.js";
 import { createStructures } from "./structures.js";
 import { createGameplay } from "./gameplay.js";
+import { createWind } from "./wind.js";
 import { createFauna } from "./fauna.js";
 import { createShips } from "./ships.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
@@ -577,8 +578,16 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     world,
     colors: { accent: curAccent, secondary: curSecondary, orb: curOrb },
     getStructures: () => structures.structures,
+    getStructuresApi: () => structures,
   });
   scene.add(gameplay.group);
+
+  // ---------- River wind currents + updrafts (WS-7 / LD-004) ----------
+  const wind = createWind(THREE, {
+    world,
+    colors: { accent: curAccent, secondary: curSecondary, orb: curOrb },
+  });
+  scene.add(wind.group);
 
   // ---------- Alien ecosystem (procedural flora, arches, vines, sky jellies, spores) ----------
   const ecosystem = createEcosystem(THREE, {
@@ -649,7 +658,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   // Development hook for smoke tests (?debug=1). Inert in normal play.
   if (new URLSearchParams(window.location.search).has("debug")) {
-    window.__lumenDebug = { world, ecosystem, minimap, structures, gameplay, fauna, ships, camera, renderer };
+    window.__lumenDebug = { world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, camera, renderer };
   }
 
   // Paint a soft two-tone gradient into vertex colors for a hand-shaded look.
@@ -2239,6 +2248,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     terrainUniforms.uRipple.value.set(orb.x, orb.z);
     terrainUniforms.uRippleAge.value = 0;
     playChime();
+    gameplay.addLight(orb.x, orb.y, orb.z);
     applySeasonPalette();
     recycleOrb(orb);
   }
@@ -2332,6 +2342,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     fauna.setPixelRatio(pixelRatio);
     ships.setPixelRatio(pixelRatio);
     gameplay.setPixelRatio(pixelRatio);
+    wind.setPixelRatio(pixelRatio);
     minimap.resize();
     camera.aspect = w / h;
     camera.fov = camera.aspect < 0.8 ? 86 : 72;
@@ -2387,6 +2398,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     ecosystem.reset();
     fauna.reset();
     ships.reset();
+    structures.reset();
+    gameplay.reset();
+    wind.reset();
 
     audio = initAudio();
     if (audio) {
@@ -2473,8 +2487,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     steerY = damp(steerY, iy, steerLambda, dt);
 
     const prevShipY = shipY;
+    const current = wind.sample(shipX, shipY, shipZ);
     if (started) {
-      speed = 22 + Math.min(scroll * 0.012, 10);
+      speed = (22 + Math.min(scroll * 0.012, 10)) * (1 + current.boost);
       yawRate = damp(yawRate, -steerX * 1.95, 6, dt);
       yaw += yawRate * dt;
       const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
@@ -2482,6 +2497,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       shipZ += fwdZ * speed * dt;
       vy = damp(vy, steerY * 10.5, 6, dt);
       shipY += vy * dt;
+      shipY += current.lift * dt; // river updraft
       vx = fwdX * speed;
 
       // Soft terrain cushion: look a little ahead along the heading so ridge
@@ -2549,6 +2565,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     fauna.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     ecosystem.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     structures.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
+    wind.update(dt, time, shipX, shipY, shipZ, started);
     gameplay.update(dt, time, shipX, shipY, shipZ, started);
     const found = gameplay.drainEvents();
     let blooms = 0;
