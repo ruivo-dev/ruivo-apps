@@ -116,6 +116,6 @@ export const STYLE_INFO = {
 };
 
 export const CRAFT_INFO = {
-  pod: "Seed-pod skiff — ribbed lathe shell, dark eye-dome, leaf wings with an ink seam ring and trailing feeler tendrils.",
-  beetle: "Beetle-carapace glider — domed ellipsoid shell with a bold waist seam, blunt head with eye-domes and long glowing-tipped antennae.",
+  scout: "Kite-class scout — needle fuselage with an ochre nose cone, bubble canopy, swept delta wings with painted roundels and winglets, window strips, dorsal fin, twin engine nacelles and a soft glowing tail thruster.",
+  hauler: "Mule-class hauler — ribbed drum hull with painted band and roundels, octagonal bridge cab with wrap-around glass, side cargo pods doubling as boosters, radar dish, dorsal rudder fin and a big central main engine.",
 };

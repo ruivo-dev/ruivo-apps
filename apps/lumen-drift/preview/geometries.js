@@ -27,52 +27,111 @@ export function buildGeometries(THREE) {
     return g;
   })();
 
-  // Ribbed seed-pod hull, nose pointing -Z (same profile as the game skiff).
-  const hull = (() => {
-    const pts = [
-      new THREE.Vector2(0.0, -1.24),
-      new THREE.Vector2(0.2, -1.16),
-      new THREE.Vector2(0.36, -0.9),
-      new THREE.Vector2(0.52, -0.42),
-      new THREE.Vector2(0.56, 0.12),
-      new THREE.Vector2(0.42, 0.68),
-      new THREE.Vector2(0.2, 1.05),
-      new THREE.Vector2(0.0, 1.18),
-    ];
-    const g = new THREE.LatheGeometry(pts, 22);
+  // Lathe a hull profile around +Z (profile y === world z), nose toward -Z.
+  function latheZ(pts, segs) {
+    const vecs = pts.map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    const g = new THREE.LatheGeometry(vecs, segs);
+    g.rotateX(Math.PI / 2);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // Extrude a flat shape and stand it up as a vertical fin/panel:
+  // shape x runs to -Z (forward), thickness along X.
+  function uprightPanel(shape, depth, zShift) {
+    const g = new THREE.ExtrudeGeometry(shape, {
+      depth: depth,
+      bevelEnabled: false,
+      curveSegments: 6,
+    });
+    g.translate(0, 0, -depth / 2);
+    g.rotateY(Math.PI / 2);
+    if (zShift) g.translate(0, 0, zShift);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // ---------- ship A: Kite-class scout ----------
+  const scoutHull = latheZ([
+    [0.0, -1.62], [0.065, -1.5], [0.15, -1.28], [0.28, -0.9],
+    [0.4, -0.45], [0.46, 0.0], [0.47, 0.35], [0.43, 0.68],
+    [0.33, 0.95], [0.18, 1.1], [0.0, 1.16],
+  ], 22);
+
+  const scoutNose = latheZ([
+    [0.0, -1.66], [0.08, -1.53], [0.175, -1.28], [0.205, -1.16], [0.0, -1.16],
+  ], 22);
+
+  // Swept delta wing, root at the fuselage, tip swept back.
+  const scoutWing = (() => {
+    const s = new THREE.Shape();
+    s.moveTo(0.14, 0.78);
+    s.lineTo(0.78, 0.34);
+    s.lineTo(1.82, -0.22);
+    s.lineTo(1.86, -0.52);
+    s.lineTo(0.85, -0.46);
+    s.lineTo(0.14, -0.74);
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, {
+      depth: 0.07,
+      bevelEnabled: false,
+    });
+    g.translate(0, 0, -0.035);
     g.rotateX(-Math.PI / 2);
     g.computeVertexNormals();
     return g;
   })();
 
+  const scoutWinglet = (() => {
+    const s = new THREE.Shape();
+    s.moveTo(0, 0);
+    s.lineTo(0.46, 0);
+    s.lineTo(0.16, 0.56);
+    s.lineTo(0, 0.48);
+    s.closePath();
+    return uprightPanel(s, 0.06, 0);
+  })();
+
+  // Base rear sits at z = 0.95, base front at z = 0.25.
+  const scoutFin = (() => {
+    const s = new THREE.Shape();
+    s.moveTo(0, 0);
+    s.lineTo(0.7, 0);
+    s.lineTo(0.46, 0.62);
+    s.lineTo(0.26, 0.6);
+    s.closePath();
+    return uprightPanel(s, 0.06, 0.95);
+  })();
+
+  const scoutNacelle = latheZ([
+    [0.0, -0.5], [0.1, -0.46], [0.17, -0.34], [0.2, -0.12],
+    [0.2, 0.3], [0.18, 0.42], [0.0, 0.44],
+  ], 16);
+
+  const nozzle = latheZ([
+    [0.12, 0.0], [0.135, 0.07], [0.18, 0.2], [0.205, 0.3],
+  ], 14);
+
+  // ---------- ship B: Mule-class hauler ----------
+  const haulerHull = latheZ([
+    [0.0, -0.86], [0.28, -0.82], [0.46, -0.68], [0.54, -0.46],
+    [0.56, -0.15], [0.56, 0.35], [0.52, 0.62], [0.42, 0.82],
+    [0.22, 0.94], [0.0, 0.98],
+  ], 20);
+
+  const haulerCab = (() => {
+    const g = new THREE.CylinderGeometry(0.4, 0.44, 0.5, 8, 1);
+    g.rotateX(Math.PI / 2);
+    g.computeVertexNormals();
+    return g;
+  })();
+
+  const haulerPod = latheZ([
+    [0.0, -0.78], [0.2, -0.72], [0.3, -0.56], [0.31, -0.3],
+    [0.31, 0.42], [0.27, 0.62], [0.18, 0.72], [0.0, 0.76],
+  ], 16);
+
   const dome = new THREE.SphereGeometry(0.25, 16, 12);
-
-  const tendril = (sign) => {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sign * 0.16, 0.0, 0.95),
-      new THREE.Vector3(sign * 0.26, 0.1, 1.3),
-      new THREE.Vector3(sign * 0.42, 0.24, 1.62),
-      new THREE.Vector3(sign * 0.5, 0.16, 1.95),
-    ]);
-    return new THREE.TubeGeometry(curve, 12, 0.045, 5, false);
-  };
-
-  const beetleBody = new THREE.SphereGeometry(0.5, 20, 12);
-  beetleBody.scale(1.48, 1.04, 2.68);
-  beetleBody.computeVertexNormals();
-
-  const beetleHead = new THREE.SphereGeometry(0.25, 14, 10);
-  beetleHead.computeVertexNormals();
-
-  const antenna = (sign) => {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sign * 0.16, 0.12, -1.35),
-      new THREE.Vector3(sign * 0.3, 0.42, -1.66),
-      new THREE.Vector3(sign * 0.52, 0.62, -1.86),
-      new THREE.Vector3(sign * 0.66, 0.52, -2.06),
-    ]);
-    return new THREE.TubeGeometry(curve, 12, 0.04, 5, false);
-  };
 
   const mantaBody = new THREE.SphereGeometry(0.5, 16, 10);
   mantaBody.scale(0.62, 0.3, 1.75);
@@ -202,14 +261,17 @@ export function buildGeometries(THREE) {
 
   return {
     wing,
-    hull,
     dome,
-    tendrilR: tendril(1),
-    tendrilL: tendril(-1),
-    beetleBody,
-    beetleHead,
-    antennaR: antenna(1),
-    antennaL: antenna(-1),
+    scoutHull,
+    scoutNose,
+    scoutWing,
+    scoutWinglet,
+    scoutFin,
+    scoutNacelle,
+    nozzle,
+    haulerHull,
+    haulerCab,
+    haulerPod,
     mantaBody,
     mantaTail,
     jellyBell,

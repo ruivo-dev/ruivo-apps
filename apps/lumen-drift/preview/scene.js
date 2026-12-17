@@ -3,7 +3,7 @@
 // Everything is procedural Three.js geometry; kits.js drives all colours.
 
 import * as THREE from "../three.module.min.js";
-import { buildGeometries } from "./geometries.js?v=3102a78b15";
+import { buildGeometries } from "./geometries.js?v=fca5354389";
 
 export function buildScene(glowTexture) {
   "use strict";
@@ -415,11 +415,14 @@ export function buildScene(glowTexture) {
   // ---------- shared hero-craft resources ----------
   const xAxis = new THREE.Vector3(1, 0, 0);
   const negXAxis = new THREE.Vector3(-1, 0, 0);
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const zAxis = new THREE.Vector3(0, 0, 1);
   const tendrilMat = rootLineMat;
   const veinMat = rootLineMat;
   const seamMat = rootLineMat;
   const glintMat = basicMaterial("glint");
   const antennaTipMat = basicMaterial("antennaTip");
+  const intakeMat = basicMaterial("domeB");
   const engineCoreMat = basicMaterial("engine");
   const engineRingMat = basicMaterial("engineRing", {
     additive: true,
@@ -427,7 +430,7 @@ export function buildScene(glowTexture) {
     opacityKey: "engineGlowOpacity",
     opacityMul: 0.9,
   });
-  const wingGlowMat = basicMaterial("wingFilm", { additive: true, doubleSide: true, opacityMul: 0.2 });
+  const edgeGlowMat = basicMaterial("wingFilm", { additive: true, doubleSide: true, opacityMul: 0.55 });
   const engineCoreGeo = new THREE.SphereGeometry(0.15, 14, 10);
   const engineRingGeo = new THREE.TorusGeometry(0.3, 0.04, 8, 28);
   const beadGeo = new THREE.SphereGeometry(0.05, 8, 6);
@@ -439,140 +442,299 @@ export function buildScene(glowTexture) {
   craftRoot.scale.setScalar(0.95);
   root.add(craftRoot);
 
-  // ---------- hero craft A: seed-pod skiff ----------
-  const podNode = new THREE.Group();
-  craftRoot.add(podNode);
-
-  const hullGroup = new THREE.Group();
-  hullGroup.scale.set(1.12, 0.64, 1.0);
-  podNode.add(hullGroup);
-  hullGroup.add(toonMesh(geo.hull, { a: "hullB", b: "hullA", min: -0.56, max: 0.56 }, 1.25));
-
-  const podSeams = [[0.566, -0.12], [0.526, 0.42], [0.426, -0.68]];
-  for (const s of podSeams) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(s[0], 0.026, 6, 40), seamMat);
-    ring.position.z = s[1];
-    hullGroup.add(ring);
+  // Thruster bell + glowing core + ring + additive sprite, invented in local Z.
+  function addThruster(parent, x, y, z, scale, glowMul, ringMul, phase) {
+    const grp = new THREE.Group();
+    grp.position.set(x, y, z);
+    grp.scale.setScalar(scale);
+    const noz = toonMesh(geo.nozzle, { a: "hullB", b: "hullB", min: 0, max: 0.3, doubleSide: true }, 0.75);
+    grp.add(noz);
+    const core = new THREE.Mesh(engineCoreGeo, engineCoreMat);
+    core.position.set(0, 0, 0.28);
+    core.scale.set(1.08, 1.08, 0.55);
+    grp.add(core);
+    const ring = new THREE.Mesh(engineRingGeo, engineRingMat);
+    ring.position.set(0, 0, 0.29);
+    ring.scale.setScalar(0.72);
+    grp.add(ring);
+    grp.add(glowSprite("engineRing", "engineGlowScale", glowMul, "engineGlowOpacity", ringMul, [0, 0, 0.42], 0.14, 2.3, phase || 0));
+    parent.add(grp);
+    return grp;
   }
 
-  const podDome = toonMesh(geo.dome, { a: "domeB", b: "domeA", min: -0.25, max: 0.25 }, 0.6);
-  podDome.position.set(0, 0.33, -0.42);
-  podDome.scale.set(0.9, 0.62, 1.35);
-  podNode.add(podDome);
-  const podGlint = new THREE.Mesh(glintGeo, glintMat);
-  podGlint.position.set(-0.06, 0.09, 0.235);
-  podGlint.scale.set(1.0, 0.8, 0.75);
-  podDome.add(podGlint);
+  // ---------- hero craft A: Kite-class scout ----------
+  const scoutNode = new THREE.Group();
+  craftRoot.add(scoutNode);
 
-  const wingGeoL = mirrorGeometryX(geo.wing);
-  const podWingR = new THREE.Group();
-  const podWingL = new THREE.Group();
-  podWingR.position.set(0.26, 0.03, 0.04);
-  podWingL.position.set(-0.26, 0.03, 0.04);
-  podWingR.scale.setScalar(0.86);
-  podWingL.scale.setScalar(0.86);
-  podWingR.rotation.z = 0.08;
-  podWingL.rotation.z = -0.08;
-  podNode.add(podWingR, podWingL);
+  const scoutHullGroup = new THREE.Group();
+  scoutHullGroup.scale.set(1.0, 0.78, 1.0);
+  scoutNode.add(scoutHullGroup);
+  scoutHullGroup.add(toonMesh(geo.scoutHull, { a: "hullA", b: "hullB", dir: zAxis, min: -0.22, max: 0.22 }, 1.2));
+  scoutHullGroup.add(toonMesh(geo.scoutNose, { a: "wing", b: "wing", min: 0, max: 1 }, 1.26));
 
-  const podWingMeshR = toonMesh(geo.wing, { a: "wing", b: "wingFilm", dir: xAxis, min: 0.12, max: 1.95 }, 1.0);
-  const podWingMeshL = toonMesh(wingGeoL, { a: "wing", b: "wingFilm", dir: negXAxis, min: 0.12, max: 1.95 }, 1.0);
-  podWingR.add(podWingMeshR);
-  podWingL.add(podWingMeshL);
+  const scoutSeams = [[0.302, -0.86], [0.474, 0.04], [0.448, 0.64]];
+  for (const s of scoutSeams) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(s[0], 0.022, 6, 40), seamMat);
+    ring.position.z = s[1];
+    scoutHullGroup.add(ring);
+  }
 
-  function addWingVeins(mesh, mirrored) {
+  // bubble canopy with ink frame hoops and flat glints
+  const scoutCanopy = toonMesh(geo.dome, { a: "domeB", b: "domeA", dir: yAxis, min: -0.25, max: 0.25 }, 0.6);
+  scoutCanopy.position.set(0, 0.29, -0.5);
+  scoutCanopy.scale.set(1.0, 0.62, 1.85);
+  scoutNode.add(scoutCanopy);
+  const scoutGlintA = new THREE.Mesh(glintGeo, glintMat);
+  scoutGlintA.position.set(-0.09, 0.23, -0.05);
+  scoutGlintA.scale.set(0.75, 0.5, 1.6);
+  scoutCanopy.add(scoutGlintA);
+  const scoutGlintB = new THREE.Mesh(glintGeo, glintMat);
+  scoutGlintB.position.set(0.105, 0.215, -0.085);
+  scoutGlintB.scale.set(0.55, 0.42, 0.55);
+  scoutCanopy.add(scoutGlintB);
+
+  scoutNode.add(tubeFromPoints([
+    [-0.26, 0.29, -0.5], [-0.225, 0.35, -0.5], [-0.12, 0.425, -0.5],
+    [0, 0.447, -0.5], [0.12, 0.425, -0.5], [0.225, 0.35, -0.5], [0.26, 0.29, -0.5],
+  ], 0.02, seamMat, 20, false));
+  scoutNode.add(tubeFromPoints([
+    [0, 0.368, -0.9], [0, 0.432, -0.7], [0, 0.448, -0.5], [0, 0.432, -0.3], [0, 0.39, -0.13],
+  ], 0.017, seamMat, 16, false));
+
+  // swept delta wings + winglets
+  const scoutWingGeoL = mirrorGeometryX(geo.scoutWing);
+  const scoutWingR = new THREE.Group();
+  const scoutWingL = new THREE.Group();
+  scoutWingR.position.set(0, 0.0, 0.04);
+  scoutWingL.position.set(0, 0.0, 0.04);
+  scoutNode.add(scoutWingR, scoutWingL);
+  const scoutWingMeshR = toonMesh(geo.scoutWing, { a: "wing", b: "hullB", dir: xAxis, min: 0.14, max: 1.86 }, 1.15);
+  const scoutWingMeshL = toonMesh(scoutWingGeoL, { a: "wing", b: "hullB", dir: negXAxis, min: 0.14, max: 1.86 }, 1.15);
+  scoutWingR.add(scoutWingMeshR);
+  scoutWingL.add(scoutWingMeshL);
+
+  function addScoutWingDetail(mesh, mirrored) {
     const sign = mirrored ? -1 : 1;
-    const veins = [
-      [[0.22, 0.038, 0.08], [0.85, 0.038, -0.12], [1.45, 0.038, -0.24], [1.86, 0.038, -0.22]],
-      [[0.26, 0.04, -0.02], [0.6, 0.042, -0.3], [0.86, 0.042, -0.56]],
-      [[0.26, 0.038, 0.12], [0.62, 0.04, 0.32], [0.95, 0.04, 0.42]],
-    ];
-    for (const pts of veins) {
-      const m = pts.map(function (p) { return [p[0] * sign, p[1], p[2]]; });
-      mesh.add(tubeFromPoints(m, 0.019, veinMat, 10, false));
+    function mx(pts) { return pts.map(function (p) { return [p[0] * sign, p[1], p[2]]; }); }
+    mesh.add(tubeFromPoints(mx([[0.24, 0.046, -0.5], [0.82, 0.046, -0.18], [1.62, 0.046, 0.22]]), 0.019, veinMat, 16, false));
+    mesh.add(tubeFromPoints(mx([[0.3, 0.046, 0.38], [0.82, 0.046, 0.28], [1.6, 0.046, 0.38]]), 0.017, veinMat, 14, false));
+    mesh.add(tubeFromPoints(mx([[0.7, 0.046, -0.25], [0.62, 0.046, 0.1], [0.68, 0.046, 0.42]]), 0.016, veinMat, 12, false));
+    mesh.add(tubeFromPoints(mx([[0.24, 0.045, 0.67], [0.85, 0.045, 0.44], [1.8, 0.045, 0.49]]), 0.026, edgeGlowMat, 16, false));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.105, 18), glintMat);
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(sign * 0.98, 0.043, 0.02);
+    mesh.add(disc);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.019, 6, 22), seamMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(sign * 0.98, 0.045, 0.02);
+    mesh.add(ring);
+  }
+  addScoutWingDetail(scoutWingMeshR, false);
+  addScoutWingDetail(scoutWingMeshL, true);
+
+  for (const sgn of [1, -1]) {
+    const winglet = toonMesh(geo.scoutWinglet, { a: "wing", b: "hullA", dir: yAxis, min: 0, max: 0.56 }, 1.0);
+    winglet.position.set(sgn * 1.74, 0.0, 0.42);
+    winglet.rotation.z = -sgn * 0.24;
+    scoutNode.add(winglet);
+  }
+
+  // dorsal fin + beacon
+  const scoutFin = toonMesh(geo.scoutFin, { a: "hullB", b: "wing", dir: yAxis, min: 0, max: 0.62 }, 1.0);
+  scoutFin.position.set(0, 0.22, 0);
+  scoutNode.add(scoutFin);
+  const finBead = new THREE.Mesh(beadGeo, antennaTipMat);
+  finBead.position.set(0, 0.85, 0.58);
+  finBead.scale.setScalar(0.8);
+  scoutNode.add(finBead);
+  scoutNode.add(glowSprite("antennaTip", null, 0.34, "engineGlowOpacity", 0.9, [0, 0.86, 0.58], 0.18, 1.8, 0.4));
+
+  // twin engine nacelles on the wings
+  for (const sgn of [1, -1]) {
+    const nac = new THREE.Group();
+    nac.position.set(sgn * 0.5, 0.165, 0.84);
+    nac.add(toonMesh(geo.scoutNacelle, { a: "hullA", b: "hullB", dir: zAxis, min: -0.5, max: 0.42 }, 1.0));
+    const intakeDisc = new THREE.Mesh(new THREE.CircleGeometry(0.105, 18), intakeMat);
+    intakeDisc.position.z = -0.463;
+    intakeDisc.rotation.y = Math.PI;
+    nac.add(intakeDisc);
+    const intakeRing = toonMesh(new THREE.TorusGeometry(0.195, 0.045, 6, 26), { a: "wing", b: "wing", min: 0, max: 1 }, 0.9);
+    intakeRing.position.z = -0.2;
+    nac.add(intakeRing);
+    const seamRing = new THREE.Mesh(new THREE.TorusGeometry(0.203, 0.02, 6, 26), seamMat);
+    seamRing.position.z = 0.14;
+    nac.add(seamRing);
+    addThruster(nac, 0, 0, 0.36, 1.0, 0.48, 0.95, sgn * 0.6);
+    scoutNode.add(nac);
+    const pylon = toonMesh(new THREE.BoxGeometry(0.22, 0.09, 0.42), { a: "hullB", b: "hullB", min: 0, max: 1 }, 0.85);
+    pylon.position.set(sgn * 0.34, 0.14, 0.92);
+    scoutNode.add(pylon);
+  }
+
+  // central tail thruster
+  addThruster(scoutNode, 0, 0.02, 1.06, 0.88, 0.62, 0.9, 1.3);
+
+  // antenna whip + cabin lights
+  scoutNode.add(tubeFromPoints([
+    [0.2, 0.16, -0.82], [0.26, 0.42, -0.98], [0.32, 0.66, -1.12], [0.36, 0.8, -1.2],
+  ], 0.018, tendrilMat, 14, false));
+  const whipBead = new THREE.Mesh(beadGeo, antennaTipMat);
+  whipBead.position.set(0.36, 0.8, -1.2);
+  whipBead.scale.setScalar(0.75);
+  scoutNode.add(whipBead);
+  scoutNode.add(glowSprite("antennaTip", null, 0.3, "engineGlowOpacity", 0.85, [0.36, 0.8, -1.2], 0.2, 1.7, 1.1));
+
+  const scoutLights = [[-0.388, 0.06, -0.5], [-0.335, 0.06, -0.72], [0.388, 0.06, -0.5], [0.335, 0.06, -0.72]];
+  for (const p of scoutLights) {
+    const lamp = new THREE.Mesh(beadGeo, glintMat);
+    lamp.position.set(p[0], p[1], p[2]);
+    lamp.scale.setScalar(0.52);
+    scoutNode.add(lamp);
+    scoutNode.add(glowSprite("glint", null, 0.17, "engineGlowOpacity", 0.55, p, 0.1, 2.1, p[2] * 3));
+  }
+
+  // ---------- hero craft B: Mule-class hauler ----------
+  const haulerNode = new THREE.Group();
+  haulerNode.visible = false;
+  craftRoot.add(haulerNode);
+
+  const haulerHullGroup = new THREE.Group();
+  haulerHullGroup.scale.set(1.0, 0.82, 1.0);
+  haulerNode.add(haulerHullGroup);
+  haulerHullGroup.add(toonMesh(geo.haulerHull, { a: "hullA", b: "hullB", dir: zAxis, min: 0.02, max: 0.3 }, 1.2));
+
+  // painted ochre band, ink seams and a roof hatch
+  const haulerBand = toonMesh(new THREE.TorusGeometry(0.572, 0.05, 8, 34), { a: "wing", b: "wing", min: 0, max: 1 }, 0.9);
+  haulerBand.position.z = 0.16;
+  haulerHullGroup.add(haulerBand);
+  const haulerSeams = [[0.552, -0.38], [0.53, 0.6]];
+  for (const s of haulerSeams) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(s[0], 0.022, 6, 40), seamMat);
+    ring.position.z = s[1];
+    haulerHullGroup.add(ring);
+  }
+  haulerHullGroup.add(tubeFromPoints([
+    [-0.16, 0.523, -0.42], [0, 0.545, -0.42], [0.16, 0.523, -0.42],
+    [0.16, 0.538, -0.08], [0, 0.561, -0.08], [-0.16, 0.538, -0.08],
+  ], 0.018, seamMat, 26, true));
+
+  // hull roundels on both flanks
+  for (const sgn of [1, -1]) {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.115, 20), basicMaterial("wing"));
+    disc.position.set(sgn * 0.567, 0.03, -0.18);
+    disc.rotation.y = sgn * Math.PI / 2;
+    haulerNode.add(disc);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.02, 6, 24), seamMat);
+    ring.position.set(sgn * 0.568, 0.03, -0.18);
+    ring.rotation.y = sgn * Math.PI / 2;
+    haulerNode.add(ring);
+    const pip = new THREE.Mesh(new THREE.CircleGeometry(0.058, 16), glintMat);
+    pip.position.set(sgn * 0.574, 0.03, -0.18);
+    pip.rotation.y = sgn * Math.PI / 2;
+    haulerNode.add(pip);
+  }
+
+  // octagonal bridge cab with wrap-around glass
+  const haulerCab = toonMesh(geo.haulerCab, { a: "hullB", b: "hullA", dir: yAxis, min: -0.45, max: 0.45 }, 1.15);
+  haulerCab.position.set(0, 0.02, -1.06);
+  haulerCab.scale.set(1.08, 0.9, 1.3);
+  haulerNode.add(haulerCab);
+
+  const haulerGlass = toonMesh(geo.dome, { a: "domeB", b: "domeA", dir: yAxis, min: -0.25, max: 0.25 }, 0.65);
+  haulerGlass.position.set(0, 0.17, -1.27);
+  haulerGlass.scale.set(1.2, 0.55, 0.9);
+  haulerNode.add(haulerGlass);
+  const haulerGlintA = new THREE.Mesh(glintGeo, glintMat);
+  haulerGlintA.position.set(-0.1, 0.13, -0.19);
+  haulerGlintA.scale.set(0.9, 0.42, 0.6);
+  haulerGlass.add(haulerGlintA);
+  const haulerGlintB = new THREE.Mesh(glintGeo, glintMat);
+  haulerGlintB.position.set(0.11, 0.1, -0.195);
+  haulerGlintB.scale.set(0.4, 0.35, 0.4);
+  haulerGlass.add(haulerGlintB);
+
+  haulerNode.add(tubeFromPoints([
+    [0, 0.307, -1.27], [0, 0.3, -1.34], [0, 0.282, -1.4], [0, 0.245, -1.46],
+  ], 0.019, seamMat, 14, false));
+  haulerNode.add(tubeFromPoints([
+    [-0.26, 0.211, -1.36], [-0.2, 0.245, -1.365], [-0.1, 0.288, -1.37],
+    [0, 0.297, -1.37], [0.1, 0.288, -1.37], [0.2, 0.245, -1.365], [0.26, 0.211, -1.36],
+  ], 0.017, seamMat, 18, false));
+
+  for (const sgn of [1, -1]) {
+    const lamp = new THREE.Mesh(beadGeo, glintMat);
+    lamp.position.set(sgn * 0.3, -0.14, -1.392);
+    lamp.scale.setScalar(0.9);
+    haulerNode.add(lamp);
+    haulerNode.add(glowSprite("glint", null, 0.3, "engineGlowOpacity", 0.65, [sgn * 0.3, -0.14, -1.4], 0.1, 1.9, sgn * 1.4));
+  }
+
+  // side cargo pods doubling as booster nacelles
+  for (const sgn of [1, -1]) {
+    const pod = new THREE.Group();
+    pod.position.set(sgn * 0.94, 0.0, 0.1);
+    pod.add(toonMesh(geo.haulerPod, { a: "wing", b: "hullA", dir: zAxis, min: -0.7, max: 0.5 }, 1.1));
+    for (const zz of [-0.2, 0.28]) {
+      const stripe = toonMesh(new THREE.TorusGeometry(0.315, 0.034, 6, 26), { a: "hullB", b: "hullB", min: 0, max: 1 }, 0.8);
+      stripe.position.z = zz;
+      pod.add(stripe);
+    }
+    addThruster(pod, 0, 0, 0.68, 1.52, 0.5, 0.95, sgn * 0.8 + 0.3);
+    haulerNode.add(pod);
+    for (const pp of [-0.15, 0.38]) {
+      const pylon = toonMesh(new THREE.BoxGeometry(0.4, 0.1, 0.26), { a: "hullB", b: "hullB", min: 0, max: 1 }, 0.85);
+      pylon.position.set(sgn * 0.66, 0.0, 0.1 + pp);
+      haulerNode.add(pylon);
+    }
+    for (const zz of [-0.1, 0.1]) {
+      const lamp = new THREE.Mesh(beadGeo, glintMat);
+      lamp.position.set(sgn * 1.25, 0.06, 0.1 + zz);
+      lamp.scale.setScalar(0.55);
+      haulerNode.add(lamp);
+      haulerNode.add(glowSprite("glint", null, 0.18, "engineGlowOpacity", 0.55, [sgn * 1.255, 0.06, 0.1 + zz], 0.1, 2.0, zz * 5));
     }
   }
-  addWingVeins(podWingMeshR, false);
-  addWingVeins(podWingMeshL, true);
 
-  const wingFilmR = new THREE.Mesh(geo.wing, wingGlowMat);
-  const wingFilmL = new THREE.Mesh(wingGeoL, wingGlowMat);
-  wingFilmR.position.y = 0.012;
-  wingFilmL.position.y = 0.012;
-  wingFilmR.scale.set(0.9, 1, 0.86);
-  wingFilmL.scale.set(0.9, 1, 0.86);
-  podWingR.add(wingFilmR);
-  podWingL.add(wingFilmL);
+  // big central main engine + mounting collar
+  const haulerCollar = toonMesh(new THREE.TorusGeometry(0.415, 0.055, 8, 30), { a: "hullB", b: "hullB", min: 0, max: 1 }, 0.9);
+  haulerCollar.position.set(0, 0.02, 0.86);
+  haulerCollar.scale.y = 0.84;
+  haulerNode.add(haulerCollar);
+  addThruster(haulerNode, 0, 0.02, 0.88, 1.85, 0.8, 1.0, 1.5);
 
-  podNode.add(new THREE.Mesh(geo.tendrilR, tendrilMat));
-  podNode.add(new THREE.Mesh(geo.tendrilL, tendrilMat));
-  for (const sgn of [1, -1]) {
-    const bead = new THREE.Mesh(beadGeo, antennaTipMat);
-    bead.position.set(sgn * 0.5, 0.16, 1.95);
-    podNode.add(bead);
-    const tipGlow = glowSprite("antennaTip", null, 0.42, "engineGlowOpacity", 0.6, [sgn * 0.5, 0.16, 1.98], 0.2, 1.9, sgn * 0.8);
-    podNode.add(tipGlow);
-  }
+  // dorsal rudder fin + beacon
+  const haulerFin = toonMesh(geo.scoutFin, { a: "hullB", b: "wing", dir: yAxis, min: 0, max: 0.62 }, 1.0);
+  haulerFin.position.set(0, 0.16, -0.08);
+  haulerFin.scale.setScalar(1.15);
+  haulerNode.add(haulerFin);
+  const haulerFinBead = new THREE.Mesh(beadGeo, antennaTipMat);
+  haulerFinBead.position.set(0, 0.87, 0.62);
+  haulerFinBead.scale.setScalar(0.85);
+  haulerNode.add(haulerFinBead);
+  haulerNode.add(glowSprite("antennaTip", null, 0.34, "engineGlowOpacity", 0.9, [0, 0.88, 0.62], 0.18, 1.7, 2.2));
 
-  const podEngine = new THREE.Mesh(engineCoreGeo, engineCoreMat);
-  podEngine.position.set(0, 0, 1.17);
-  podEngine.scale.set(1.15, 0.86, 0.72);
-  podNode.add(podEngine);
-  const podRing = new THREE.Mesh(engineRingGeo, engineRingMat);
-  podRing.position.set(0, 0, 1.07);
-  podNode.add(podRing);
-  podNode.add(glowSprite("engineRing", "engineGlowScale", 0.82, "engineGlowOpacity", 1, [0, 0.02, 1.2], 0.14, 2.3, 0));
+  // radar dish on a short mast
+  haulerNode.add(tubeFromPoints([
+    [0.18, 0.44, -0.55], [0.2, 0.64, -0.62], [0.22, 0.8, -0.66],
+  ], 0.026, tendrilMat, 10, false));
+  const dish = toonMesh(geo.dome, { a: "hullA", b: "hullB", dir: yAxis, min: -0.25, max: 0.25 }, 0.7);
+  dish.position.set(0.22, 0.84, -0.66);
+  dish.scale.set(0.9, 0.3, 0.9);
+  dish.rotation.x = -0.8;
+  haulerNode.add(dish);
+  const feedBead = new THREE.Mesh(beadGeo, antennaTipMat);
+  feedBead.position.set(0.22, 0.84 + 0.2 * Math.cos(0.8), -0.66 - 0.2 * Math.sin(0.8));
+  feedBead.scale.setScalar(0.6);
+  haulerNode.add(feedBead);
+  haulerNode.add(glowSprite("antennaTip", null, 0.22, "engineGlowOpacity", 0.7, [0.22, 0.98, -0.8], 0.2, 1.6, 2.1));
 
-  // ---------- hero craft B: beetle-carapace glider ----------
-  const beetleNode = new THREE.Group();
-  beetleNode.visible = false;
-  craftRoot.add(beetleNode);
+  // belly sensor pod
+  const belly = toonMesh(geo.dome, { a: "hullB", b: "hullA", dir: yAxis, min: -0.25, max: 0.25 }, 0.8);
+  belly.position.set(0, -0.48, -0.25);
+  belly.scale.set(0.9, 0.5, 1.7);
+  haulerNode.add(belly);
 
-  beetleNode.add(toonMesh(geo.beetleBody, { a: "hullB", b: "hullA", min: -0.5, max: 0.5 }, 1.15));
-
-  const waistPts = [];
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    waistPts.push([Math.cos(a) * 0.747, Math.sin(a) * 0.527, 0.02]);
-  }
-  beetleNode.add(tubeFromPoints(waistPts, 0.024, seamMat, 64, true));
-  beetleNode.add(tubeFromPoints([
-    [0, 0.345, -1.04], [0, 0.447, -0.72], [0, 0.516, -0.3],
-    [0, 0.526, 0.1], [0, 0.42, 0.82], [0, 0.305, 1.1],
-  ], 0.021, seamMat, 24, false));
-
-  const beetleHead = toonMesh(geo.beetleHead, { a: "hullB", b: "hullA", min: -0.25, max: 0.25 }, 1.0);
-  beetleHead.position.set(0, 0.02, -1.38);
-  beetleHead.scale.set(1.05, 0.92, 0.95);
-  beetleNode.add(beetleHead);
-
-  for (const sgn of [1, -1]) {
-    const eye = toonMesh(geo.dome, { a: "domeB", b: "domeA", min: -0.25, max: 0.25 }, 0.42);
-    eye.position.set(sgn * 0.15, 0.08, -1.56);
-    eye.scale.set(0.42, 0.48, 0.36);
-    beetleNode.add(eye);
-    const glint = new THREE.Mesh(glintGeo, glintMat);
-    glint.position.set(-0.06, 0.09, 0.235);
-    glint.scale.set(1.0, 1.0, 0.6);
-    eye.add(glint);
-
-    beetleNode.add(new THREE.Mesh(sgn === 1 ? geo.antennaR : geo.antennaL, tendrilMat));
-    const tip = new THREE.Mesh(beadGeo, antennaTipMat);
-    tip.position.set(sgn * 0.66, 0.52, -2.06);
-    tip.scale.setScalar(1.15);
-    beetleNode.add(tip);
-    beetleNode.add(glowSprite("antennaTip", null, 0.55, "engineGlowOpacity", 0.8, [sgn * 0.66, 0.52, -2.06], 0.22, 1.6, sgn * 0.7 + 1.0));
-  }
-
-  const beetleEngine = new THREE.Mesh(engineCoreGeo, engineCoreMat);
-  beetleEngine.position.set(0, 0.0, 1.36);
-  beetleEngine.scale.set(1.2, 0.86, 0.72);
-  beetleNode.add(beetleEngine);
-  const beetleRing = new THREE.Mesh(engineRingGeo, engineRingMat);
-  beetleRing.position.set(0, 0, 1.3);
-  beetleRing.scale.setScalar(0.95);
-  beetleNode.add(beetleRing);
-  beetleNode.add(glowSprite("engineRing", "engineGlowScale", 0.82, "engineGlowOpacity", 1, [0, 0.0, 1.44], 0.14, 2.3, 0.9));
+  const wingGeoL = mirrorGeometryX(geo.wing);
 
   // ---------- sky manta ----------
   const manta = new THREE.Group();
@@ -688,23 +850,21 @@ export function buildScene(glowTexture) {
   }
 
   function setCraft(id) {
-    podNode.visible = id !== "beetle";
-    beetleNode.visible = id === "beetle";
+    scoutNode.visible = id !== "hauler";
+    haulerNode.visible = id === "hauler";
   }
 
   // ---------- animation ----------
   function update(t) {
-    // seed-pod skiff hover + wing breath
-    podNode.position.y = Math.sin(t * 1.15) * 0.07;
-    podNode.rotation.z = 0.05 + Math.sin(t * 0.85) * 0.03;
-    podNode.rotation.x = Math.sin(t * 0.7 + 0.6) * 0.02;
-    podWingR.rotation.z = 0.08 + Math.sin(t * 1.5) * 0.06;
-    podWingL.rotation.z = -0.08 - Math.sin(t * 1.5 + 0.25) * 0.06;
+    // kite scout hover + gentle banking
+    scoutNode.position.y = Math.sin(t * 1.15) * 0.06;
+    scoutNode.rotation.z = 0.04 + Math.sin(t * 0.85) * 0.03;
+    scoutNode.rotation.x = Math.sin(t * 0.7 + 0.6) * 0.018;
 
-    // beetle glider hover
-    beetleNode.position.y = Math.sin(t * 1.05 + 0.9) * 0.065;
-    beetleNode.rotation.z = 0.045 + Math.sin(t * 0.8 + 0.3) * 0.03;
-    beetleNode.rotation.x = Math.sin(t * 0.65 + 0.2) * 0.018;
+    // mule hauler hover (heavier, slower)
+    haulerNode.position.y = Math.sin(t * 0.9 + 0.9) * 0.05;
+    haulerNode.rotation.z = 0.03 + Math.sin(t * 0.7 + 0.3) * 0.025;
+    haulerNode.rotation.x = Math.sin(t * 0.55 + 0.2) * 0.015;
 
     // sky manta flap
     manta.position.y = 1.86 + Math.sin(t * 0.8 + 0.5) * 0.09;
