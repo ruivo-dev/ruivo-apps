@@ -4,6 +4,17 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.15.0 — 2026-12-17
+
+- Bloom Run core loop: chapters of three beacon shrines; lighting them pays
+  out +12 lights and a season bloom, with chapter pips in the HUD.
+- Storm pressure: a 22-second cycle with a 6-second warning that scatters
+  half of your carried lights and breaks the combo unless you shelter at a
+  shrine.
+- Quest HUD card and storm veil, with photo-mode/mobile/reduced-motion rules.
+- Design write-up with three candidate loops and playtest notes in
+  `docs/gameplay-loop.md`.
+
 ## 0.14.1 — 2026-12-17
 
 - Smoke test now ships in the repo (`scripts/smoke.mjs`) and compares a

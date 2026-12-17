@@ -1,8 +1,17 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.14.1";
+export const VERSION = "0.15.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.15.0",
+    notes: [
+      "Bloom Run: chapters of 3 beacon shrines with a +12 light payout",
+      "Storm pressure: 22s cycle with a 6s warning that scatters carried lights",
+      "Shelter at a shrine to keep your carry and combo",
+      "Quest HUD with chapter pips and a storm veil",
+    ],
+  },
   {
     version: "0.14.1",
     notes: [
