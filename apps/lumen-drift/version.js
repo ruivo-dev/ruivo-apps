@@ -1,8 +1,17 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.11.0";
+export const VERSION = "0.12.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.12.0",
+    notes: [
+      "Photo mode: orbit and zoom while frozen (drag, wheel, pinch)",
+      "Wind HUD: downstream boost is strongest, with a strength meter",
+      "Progress persists: discoveries, lit shrines and season survive reloads",
+      "Soft delivery chime when a shrine is lit",
+    ],
+  },
   {
     version: "0.11.0",
     notes: [

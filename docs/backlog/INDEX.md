@@ -25,8 +25,8 @@ Updated: 2026-12-17 · 24 items
 | LD-017 | WS-ENV | Biome variety along the valley | done | ws8-world |
 | LD-018 | WS-FEEL | Gameplay feel: pace, camera and speed | done | ws11-feel |
 | LD-019 | WS-FEEL | Visual density and readability pass | done | ws11-feel |
-| LD-020 | WS-10 | Photo mode: orbit and zoom controls | claimed | ws13-polish |
+| LD-020 | WS-10 | Photo mode: orbit and zoom controls | done | ws13-polish |
 | LD-021 | WS-10 | Audio ear pass: tune river, gongs and whoosh | todo | null |
-| LD-022 | WS-9 | Wind: downstream-only bonus and feedback | claimed | ws13-polish |
-| LD-023 | WS-9 | Delivery chime and persistent lit shrines | claimed | ws13-polish |
+| LD-022 | WS-9 | Wind: downstream-only bonus and feedback | done | ws13-polish |
+| LD-023 | WS-9 | Delivery chime and persistent lit shrines | done | ws13-polish |
 | LD-024 | WS-4 | Structures distance fog | claimed | ws12-structures |
