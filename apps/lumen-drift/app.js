@@ -341,6 +341,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     varying float vCenter;
     varying float vPeak;
     varying vec3 vRegionTint;
+    varying vec4 vRegionW;
 
     ${REGION_GLSL}
     ${REGION_TINT_GLSL}
@@ -444,7 +445,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       vH = h;
       vCenter = canyonCenter(q.y);
       vPeak = peaksAt(q.x, q.y);
-      vRegionTint = regionTint(regionWeights(q.y, uRegionPhase));
+      vec4 rw = regionWeights(q.y, uRegionPhase);
+      vRegionW = rw;
+      vRegionTint = regionTint(rw);
       vPos = vec3(q.x, h, q.y);
       vec4 mv = modelViewMatrix * vec4(vPos, 1.0);
       vDepth = -mv.z;
@@ -471,6 +474,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     varying float vCenter;
     varying float vPeak;
     varying vec3 vRegionTint;
+    varying vec4 vRegionW;
+    uniform vec4 uGateA;
+    uniform vec2 uGateB;
 
     void main() {
       vec3 n = normalize(vNormal);
@@ -518,6 +524,25 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       // toward its own hue while the global season palette keeps working.
       moss *= mix(vec3(1.0), vRegionTint, 0.62);
       rock *= mix(vec3(1.0), vRegionTint, 0.42);
+
+      // LD-029: beyond tint, each region gets one signature surface treatment
+      // so the four stretches read as different places, not one place recoloured.
+      //   moss    soft lichen freckles hugging the floor
+      //   crystal cooler faceted strata with a pale glint
+      //   autumn  dry warm bands and drifting-leaf flecks
+      //   wetland dark wet banks with a cool sheen near the river
+      float mossW = vRegionW.x;
+      float crystalW = vRegionW.y;
+      float autumnW = vRegionW.z;
+      float wetlandW = vRegionW.w;
+      float lichen = sin(p.x * 0.83 + sin(p.z * 0.61) * 1.7) * sin(p.z * 0.74 + p.x * 0.37 + 1.1);
+      moss = mix(moss, mix(moss, uMoss * 1.18, 0.5), max(0.0, lichen) * 0.35 * mossW);
+      float facet = abs(fract(vH * 0.34 + p.x * 0.11 + p.z * 0.06) - 0.5);
+      rock = mix(rock, mix(rock, uSecondary, 0.22) * (0.9 + facet * 0.42), crystalW * 0.34);
+      rock = mix(rock, mix(rock, uHorizon, 0.3) * (0.92 + 0.16 * sin(vH * 1.6 + p.z * 0.2)), autumnW * 0.30);
+      float wetBank = 1.0 - smoothstep(2.2, 9.5, abs(p.x - vCenter));
+      rock = mix(rock, rock * vec3(0.82, 0.97, 1.06), wetlandW * wetBank * 0.55);
+      rock += vec3(0.022, 0.05, 0.05) * wetlandW * wetBank * sky;
 
       // Paper grain, dry-brush strata and pebble erosion: a painted surface
       // instead of flat vertex colour. Fades with distance so the broad
@@ -572,6 +597,23 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       col = mix(col, riverCol, riverEdge * riverEdge * (0.6 + flow * 0.22));
       col += bank * uAccent * 0.16;
 
+      // LD-029: region gates. A threshold motif crosses the valley exactly
+      // where the leading region changes, so a transition is something you
+      // pass through instead of a slow colour drift.
+      float gateDist = min(
+        min(min(abs(p.z - uGateA.x), abs(p.z - uGateA.y)),
+            min(abs(p.z - uGateA.z), abs(p.z - uGateA.w))),
+        min(abs(p.z - uGateB.x), abs(p.z - uGateB.y))
+      );
+      float corridorMask = 1.0 - smoothstep(6.0, 30.0, abs(p.x - vCenter));
+      // Twin painted lines with a soft halo: reads on the bright river floor
+      // and on shadowed rock alike.
+      float gateCore = exp(-gateDist * gateDist / 26.0);
+      float gateRim = exp(-pow(abs(gateDist) - 4.2, 2.0) / 2.2);
+      col = mix(col, mix(vec3(0.18, 0.12, 0.10), uAccent, 0.5), gateCore * corridorMask * 0.14);
+      col += mix(uAccent, uOrb, 0.5) * gateRim * corridorMask * 0.26;
+      col += uOrb * exp(-gateDist * gateDist / 900.0) * corridorMask * 0.035;
+
       // Expanding bioluminescent shockwave from collects
       float rdist = distance(p.xz, uRipple);
       float rad = uRippleAge * 17.0;
@@ -605,6 +647,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     uRipple: { value: new THREE.Vector2(0, 0) },
     uRippleAge: { value: 9 },
     uRegionPhase: { value: 0 },
+    uGateA: { value: new THREE.Vector4(1e9, 1e9, 1e9, 1e9) },
+    uGateB: { value: new THREE.Vector2(1e9, 1e9) },
   };
 
   // 450 units of terrain around the ship (fog is fully opaque at 205), at a
@@ -634,6 +678,22 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const corridorHalf = world.corridorHalf;
   const terrainHeightJS = world.terrainHeight;
   terrainUniforms.uRegionPhase.value = world.regionPhase;
+
+  // LD-029: region gate seams around the ship. Boundaries are static in world
+  // space, so a few refreshes per second are enough; the shader draws them as
+  // thin cross-valley light lines you actually pass through.
+  const regionGateA = terrainUniforms.uGateA.value;
+  const regionGateB = terrainUniforms.uGateB.value;
+  let regionGateTimer = 0;
+  function updateRegionGates(z) {
+    const list = world.regionBoundaries(z, 430);
+    regionGateA.set(
+      list[0] ? list[0].z : 1e9, list[1] ? list[1].z : 1e9,
+      list[2] ? list[2].z : 1e9, list[3] ? list[3].z : 1e9
+    );
+    regionGateB.set(list[4] ? list[4].z : 1e9, list[5] ? list[5].z : 1e9);
+  }
+  updateRegionGates(0);
 
   // ---------- Boost speed lines (LD-018) ----------
   // Camera-space streaks that fade in only while a river current boosts the
@@ -832,6 +892,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   if (new URLSearchParams(window.location.search).has("debug")) {
     window.__lumenDebug = {
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
+      terrainUniforms,
       get controls() { return controls; },
       getState: () => ({
         speed, scroll, shipX, shipY, shipZ, yaw, pitch,
@@ -849,6 +910,37 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
           effects: audio.effects.gain.value,
         } : null,
       }),
+      // Test-only teleport used by the screenshot/placement harnesses: place
+      // the ship (and snap the chase camera) at a world point. No effect on
+      // normal play because the hook only exists with ?debug=1.
+      teleport: (x, z, heading, altitude) => {
+        shipX = Number(x) || 0;
+        shipZ = Number(z) || 0;
+        if (typeof heading === "number") yaw = heading;
+        yawRate = 0;
+        pitch = 0;
+        velX = 0;
+        velY = 0;
+        velZ = 0;
+        throttleAxis = 0;
+        strafeAxis = 0;
+        liftAxis = 0;
+        shipY = Math.max(terrainHeightJS(shipX, shipZ) + 5.2, 5.0);
+        if (typeof altitude === "number" && isFinite(altitude)) {
+          shipY = Math.min(22.5, Math.max(terrainHeightJS(shipX, shipZ) + 2.2, altitude));
+        }
+        const fx = -Math.sin(yaw);
+        const fz = -Math.cos(yaw);
+        camX = shipX - fx * CAMERA.backBase;
+        camZ = shipZ - fz * CAMERA.backBase;
+        camY = shipY + CAMERA.height;
+        lookX = shipX + fx * CAMERA.lookAhead;
+        lookZ = shipZ + fz * CAMERA.lookAhead;
+        lookY = shipY + 0.2;
+        updateRegionGates(shipZ);
+        if (structures && typeof structures.reset === "function") structures.reset();
+        return { x: shipX, y: shipY, z: shipZ, yaw };
+      },
     };
   }
 
@@ -2995,6 +3087,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     terrainUniforms.uTime.value = time;
     terrainUniforms.uPulse.value = pulse;
     terrainUniforms.uRippleAge.value = Math.min(terrainUniforms.uRippleAge.value + dt, 9);
+    regionGateTimer -= dt;
+    if (regionGateTimer <= 0) {
+      regionGateTimer = 0.4;
+      updateRegionGates(shipZ);
+    }
     orbUniforms.uPulse.value = pulse;
     fireflyMat.uniforms.uPulse.value = pulse;
     fireflyMat.uniforms.uColor.value = curOrb;

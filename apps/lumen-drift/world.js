@@ -22,6 +22,9 @@
  *   world.regionWeights(z)                   // soft weights of the 4 valley regions
  *   world.regionTintAt(z)                    // palette multiplier for that z
  *   world.regionSpeciesWeight(z, table)      // weighted species affinity
+ *   world.regionInfoAt(z)                    // { index, id, name, shortName, weights, edge }
+ *   world.regionBoundaries(z, radius)        // region crossover z positions in range
+ *   world.regionEdgeAt(z)                    // 0 = one region leads, ~0.75 = all blend
  */
 
 export const DEFAULT_SEED = 20261217;
@@ -268,6 +271,15 @@ export const REGION_NAMES = {
   autumn: "Autumn Grove",
   wetland: "Luminous Wetlands",
 };
+// Short labels for the minimap bands (full names live in the HUD chip).
+export const REGION_SHORT_NAMES = {
+  moss: "Moss",
+  crystal: "Crystal",
+  autumn: "Autumn",
+  wetland: "Wetland",
+};
+// Map / HUD paint for each region, matched to REGION_TINTS but as real colours.
+export const REGION_HEX = ["#7fae7a", "#b79ad0", "#d8a06a", "#6fc0c4"];
 export const REGION_FREQ = 0.0058;             // ~1080-unit drift, ~130-220 per region
 export const REGION_PHASES = [0.0, 1.9, 3.7, 5.3];
 // Palette multipliers (around 1.0): green, violet, amber, cyan-teal.
@@ -306,6 +318,64 @@ export function regionIndexAt(z, phase = 0) {
 
 export function regionNameAt(z, phase = 0) {
   return REGION_NAMES[REGION_IDS[regionIndexAt(z, phase)]];
+}
+
+// How mixed the regions are at z: 0 when one region clearly leads, growing to
+// ~0.75 where all four blend. Same measure the terrain shader can derive from
+// regionWeights() (1 - dot(w, w)), so HUD and paint agree.
+export function regionEdgeAt(z, phase = 0) {
+  const w = regionWeights(z, phase, _regionScratch);
+  return 1 - (w[0] * w[0] + w[1] * w[1] + w[2] * w[2] + w[3] * w[3]);
+}
+
+// Full descriptor for the HUD chip and map labels.
+export function regionInfoAt(z, phase = 0) {
+  const w = regionWeights(z, phase, _regionScratch);
+  let best = 0;
+  for (let i = 1; i < 4; i++) if (w[i] > w[best]) best = i;
+  const id = REGION_IDS[best];
+  return {
+    index: best,
+    id,
+    name: REGION_NAMES[id],
+    shortName: REGION_SHORT_NAMES[id],
+    weights: [w[0], w[1], w[2], w[3]],
+    edge: 1 - (w[0] * w[0] + w[1] * w[1] + w[2] * w[2] + w[3] * w[3]),
+  };
+}
+
+// z positions where the leading region changes inside [z - radius, z + radius],
+// refined by bisection so the map gate line sits on the actual crossover.
+// Deterministic and allocation-light: returns at most 16 descriptors.
+export function regionBoundaries(z, radius = 600, phase = 0) {
+  const out = [];
+  const span = Math.max(24, radius);
+  const step = 8;
+  let prev = regionIndexAt(z - span, phase);
+  for (let zz = z - span + step; zz <= z + span + 0.001; zz += step) {
+    const cur = regionIndexAt(zz, phase);
+    if (cur !== prev) {
+      // Bisect the 8u bracket down to ~0.5u.
+      let lo = zz - step;
+      let hi = zz;
+      for (let it = 0; it < 4; it++) {
+        const mid = (lo + hi) * 0.5;
+        if (regionIndexAt(mid, phase) === prev) lo = mid;
+        else hi = mid;
+      }
+      const at = (lo + hi) * 0.5;
+      out.push({
+        z: at,
+        from: REGION_IDS[prev],
+        to: REGION_IDS[cur],
+        fromName: REGION_NAMES[REGION_IDS[prev]],
+        toName: REGION_NAMES[REGION_IDS[cur]],
+      });
+      if (out.length >= 16) return out;
+      prev = cur;
+    }
+  }
+  return out;
 }
 
 // Weighted RGB multiplier for palettes at z (seamless across region changes).
@@ -387,6 +457,9 @@ export function createWorld(options = {}) {
     regionWeights: (z, out) => regionWeights(z, regionPhase, out),
     regionIndexAt: (z) => regionIndexAt(z, regionPhase),
     regionNameAt: (z) => regionNameAt(z, regionPhase),
+    regionEdgeAt: (z) => regionEdgeAt(z, regionPhase),
+    regionInfoAt: (z) => regionInfoAt(z, regionPhase),
+    regionBoundaries: (z, radius) => regionBoundaries(z, radius, regionPhase),
     regionTintAt: (z, out) => regionTintAt(z, regionPhase, out),
     regionSpeciesWeight: (z, table) => regionSpeciesWeight(z, table, regionPhase),
     cellOf,

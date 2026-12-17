@@ -34,8 +34,8 @@ Updated: 2026-12-17 · 36 items
 | LD-026 | WS-R | Engine evaluation spike | done | ws16-engine |
 | LD-027 | WS-R | Controls overhaul: desktop, gamepad, mobile | done | ws17-controls |
 | LD-028 | WS-R | Flight model rework: hover, brake, reverse | done | ws17-controls |
-| LD-029 | WS-R | World and map clarity: regions, transitions, landmarks | claimed | ws18-worldmap |
-| LD-030 | WS-R | Structure placement v2: orient, ground, scale | claimed | ws18-worldmap |
+| LD-029 | WS-R | World and map clarity: regions, transitions, landmarks | done | ws18-worldmap |
+| LD-030 | WS-R | Structure placement v2: orient, ground, scale | done | ws18-worldmap |
 | LD-031 | WS-R | Core gameplay loop redesign + prototype | done | ws19-loop |
 | LD-032 | WS-R | Art direction and asset pipeline | claimed | ws20-art |
 | LD-033 | WS-R | Mobile performance budget and device pass | todo | null |
