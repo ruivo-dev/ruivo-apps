@@ -1,8 +1,8 @@
 // Art-direction preview bootstrap: renderer, orbit drag, style/craft tabs.
 
 import * as THREE from "../three.module.min.js";
-import { buildScene } from "./scene.js?v=9903375816";
-import { KITS, STYLE_INFO, CRAFT_INFO } from "./kits.js?v=660baac615";
+import { buildScene } from "./scene.js?v=3ee69e6298";
+import { KITS, STYLE_INFO, CRAFT_INFO } from "./kits.js?v=7d0a0b6ee8";
 
 const STYLE_ORDER = ["ink", "twilight", "gouache"];
 
@@ -71,7 +71,7 @@ function boot() {
   const tabs = Array.prototype.slice.call(document.querySelectorAll("[data-style-tab]"));
   const craftBtns = Array.prototype.slice.call(document.querySelectorAll("[data-craft-btn]"));
 
-  let styleId = "ink";
+  let styleId = "gouache";
   let craftId = "scout";
   let yaw = 0;
   let pitch = 0;

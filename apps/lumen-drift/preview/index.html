@@ -219,7 +219,7 @@
     }
   </style>
 </head>
-<body data-style="ink">
+<body data-style="gouache">
   <div class="sky" aria-hidden="true"><div class="sky-orb"></div></div>
   <div class="grain" aria-hidden="true"></div>
 
@@ -227,19 +227,19 @@
     <header class="head">
       <span class="eyebrow">Lumen Drift · art direction preview</span>
       <h1>Choose the <em>look</em></h1>
-      <p class="intro">Same world, same creatures — three ways to draw them. Bold ink outlines are the heart of the animated style; pick the look of the line, then pick your ship. A is the Moebius Ink direction with two retro-futurist craft.</p>
+      <p class="intro">Same world, same creatures — three ways to draw them. Bold ink outlines are the heart of the animated style; C · Gouache Drift is the chosen direction — soft painted shading, thin warm tinted contours and a dusty storybook palette that matches the show best. Pick either retro-futurist ship.</p>
     </header>
 
     <section class="stage-card">
       <div class="stage-wrap" id="stage-wrap">
-        <div class="stage-badge"><span id="badge-letter">A</span><strong id="badge-name">Moebius Ink</strong></div>
+        <div class="stage-badge"><span id="badge-letter">C</span><strong id="badge-name">Gouache Drift</strong></div>
         <canvas id="stage" aria-label="3D preview of the selected art style"></canvas>
         <div class="stage-hint">Drag to spin</div>
         <div class="no-webgl" id="no-webgl">This preview needs a browser with WebGL enabled.</div>
       </div>
 
       <div class="tabs" role="tablist" aria-label="Art style">
-        <button class="tab is-active" type="button" role="tab" aria-selected="true" data-style-tab="ink">
+        <button class="tab" type="button" role="tab" aria-selected="false" data-style-tab="ink">
           <span class="letter">A</span>
           <span><strong>Moebius Ink</strong><small>Bold umber ink · flat cel colour</small></span>
         </button>
@@ -247,7 +247,7 @@
           <span class="letter">B</span>
           <span><strong>Twilight Ink</strong><small>Bold ink · glowing night</small></span>
         </button>
-        <button class="tab" type="button" role="tab" aria-selected="false" data-style-tab="gouache">
+        <button class="tab is-active" type="button" role="tab" aria-selected="true" data-style-tab="gouache">
           <span class="letter">C</span>
           <span><strong>Gouache Drift</strong><small>Soft paint · thin tinted line</small></span>
         </button>
@@ -256,7 +256,7 @@
 
     <section class="info">
       <div class="info-copy">
-        <h2 id="style-title">A · Moebius Ink</h2>
+        <h2 id="style-title">C · Gouache Drift</h2>
         <p id="style-text"></p>
         <ul class="points" id="style-points"></ul>
         <div class="swatches" id="swatches" aria-hidden="true"></div>

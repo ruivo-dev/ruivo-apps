@@ -3,7 +3,7 @@
 // Everything is procedural Three.js geometry; kits.js drives all colours.
 
 import * as THREE from "../three.module.min.js";
-import { buildGeometries } from "./geometries.js?v=fca5354389";
+import { buildGeometries } from "./geometries.js?v=916de10cee";
 
 export function buildScene(glowTexture) {
   "use strict";
@@ -16,7 +16,6 @@ export function buildScene(glowTexture) {
   const inkSpecs = [];    // { mat, scale }
   const basicSpecs = [];  // { mat, key, opacityKey, opacityMul }
   const glowItems = [];   // additive sprites that pulse and recolour
-  const capMeshes = [];   // mushroom caps switch to unlit in night kit
   const smoothCache = new WeakMap();
 
   function clamp(v, a, b) {
@@ -160,18 +159,28 @@ export function buildScene(glowTexture) {
     return g;
   }
 
+  const inkMatCache = {};
+  function inkSharedMaterial(scale) {
+    const key = scale.toFixed(3);
+    let mat = inkMatCache[key];
+    if (!mat) {
+      mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uInk: { value: new THREE.Color(0x20160f) },
+          uThick: { value: 0.05 * scale },
+        },
+        vertexShader: INK_VERT,
+        fragmentShader: INK_FRAG,
+        side: THREE.BackSide,
+      });
+      inkSpecs.push({ mat: mat, scale: scale });
+      inkMatCache[key] = mat;
+    }
+    return mat;
+  }
+
   function addInk(mesh, inkScale) {
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        uInk: { value: new THREE.Color(0x20160f) },
-        uThick: { value: 0.05 * inkScale },
-      },
-      vertexShader: INK_VERT,
-      fragmentShader: INK_FRAG,
-      side: THREE.BackSide,
-    });
-    inkSpecs.push({ mat: mat, scale: inkScale });
-    const shell = new THREE.Mesh(smoothNormalGeometry(mesh.geometry), mat);
+    const shell = new THREE.Mesh(smoothNormalGeometry(mesh.geometry), inkSharedMaterial(inkScale));
     mesh.add(shell);
     return mesh;
   }
@@ -273,17 +282,47 @@ export function buildScene(glowTexture) {
     return g;
   }
 
-  // ---------- floating slab ----------
+  // ---------- floating island ----------
   const SLAB_Y = -1.6;
   const slabTopY = function (x, z) {
     const r = Math.sqrt(x * x + z * z) / 1.02;
     return SLAB_Y + geo.slabTop(r) * 0.95 - 0.06;
   };
+  const envUp = new THREE.Vector3(0, 1, 0);
 
   const slab = toonMesh(geo.slab, { a: "slabB", b: "slabA", min: -0.82, max: 0.42 }, 1.1);
   slab.position.set(0, SLAB_Y, 0);
   slab.scale.set(1.02, 1.0, 1.02);
   root.add(slab);
+
+  const slabRock = toonMesh(geo.slabRock, { a: "rockLight", b: "slabB", min: -2.1, max: 0.1 }, 1.15);
+  slabRock.position.set(0, SLAB_Y - 0.4, 0);
+  slabRock.scale.set(1.01, 1.0, 0.99);
+  root.add(slabRock);
+
+  // Floating little islets and drifting shards around the main island
+  const floaters = [];
+  const islets = [
+    [-3.05, 0.28, -0.45, 0.2, 0.1],
+    [2.95, 0.02, -0.75, 0.17, 1.4],
+    [2.6, -0.52, 0.55, 0.12, 2.6],
+    [-2.55, 0.85, -1.05, 0.13, 3.4],
+    [-2.7, -0.62, 0.42, 0.11, 4.2],
+  ];
+  for (const f of islets) {
+    const grp = new THREE.Group();
+    grp.position.set(f[0], f[1], f[2]);
+    grp.scale.setScalar(f[3]);
+    grp.rotation.y = f[4];
+    const top = toonMesh(geo.slab, { a: "slabB", b: "slabA", min: -0.82, max: 0.42 }, 0.9);
+    top.scale.set(1, 0.8, 1);
+    grp.add(top);
+    const rock = toonMesh(geo.slabRock, { a: "rockLight", b: "slabB", min: -2.1, max: 0.1 }, 0.95);
+    rock.position.y = -0.34;
+    grp.add(rock);
+    root.add(grp);
+    floaters.push({ mesh: grp, baseY: f[1], amp: 0.07 + f[3] * 0.25, phase: f[4], baseRot: f[4] });
+  }
 
   // Hanging ink roots under the slab
   const rootLineMat = basicMaterial("tendril");
@@ -292,23 +331,118 @@ export function buildScene(glowTexture) {
     [[-0.5, -2.28, 0.2], [-0.4, -2.55, 0.26], [-0.56, -2.82, 0.16], [-0.46, -3.06, 0.22]],
     [[0.6, -2.24, -0.4], [0.7, -2.48, -0.46], [0.54, -2.72, -0.38], [0.64, -2.92, -0.46]],
     [[1.5, -2.12, 0.5], [1.62, -2.36, 0.56], [1.46, -2.58, 0.5], [1.56, -2.82, 0.58]],
+    [[-0.95, -2.3, -0.55], [-1.08, -2.56, -0.5], [-0.94, -2.85, -0.6], [-1.06, -3.12, -0.52]],
+    [[1.0, -2.34, -0.15], [1.12, -2.62, -0.08], [0.98, -2.9, -0.16], [1.1, -3.18, -0.1]],
+    [[0.05, -2.5, 0.5], [-0.05, -2.78, 0.56], [0.08, -3.04, 0.48], [-0.02, -3.3, 0.54]],
   ];
   for (const pts of rootCurves) root.add(tubeFromPoints(pts, 0.036, rootLineMat, 16, false));
 
-  // Mossy boulders
+  // Thin vines trailing off the island rim
+  const vineCurves = [
+    [[-2.42, -1.62, 0.55], [-2.56, -1.92, 0.62], [-2.48, -2.3, 0.55], [-2.6, -2.62, 0.6]],
+    [[2.28, -1.66, 0.1], [2.42, -1.98, 0.02], [2.34, -2.32, 0.1], [2.44, -2.58, 0.04]],
+    [[-1.1, -1.68, 1.35], [-1.18, -1.98, 1.46], [-1.05, -2.26, 1.38], [-1.14, -2.5, 1.44]],
+    [[1.5, -1.64, 1.02], [1.62, -1.9, 1.12], [1.52, -2.2, 1.04], [1.6, -2.42, 1.1]],
+    [[0.2, -1.74, 1.62], [0.12, -2.02, 1.7], [0.28, -2.3, 1.64], [0.18, -2.54, 1.69]],
+  ];
+  const envBeadMat = basicMaterial("antennaTip");
+  const envBeadGeo = new THREE.SphereGeometry(0.05, 8, 6);
+  for (let i = 0; i < vineCurves.length; i++) {
+    const pts = vineCurves[i];
+    root.add(tubeFromPoints(pts, 0.024, rootLineMat, 14, false));
+    const tip = pts[pts.length - 1];
+    const bead = new THREE.Mesh(envBeadGeo, envBeadMat);
+    bead.position.set(tip[0], tip[1], tip[2]);
+    bead.scale.setScalar(0.7);
+    root.add(bead);
+    root.add(glowSprite("antennaTip", null, 0.55, "fanHalo", 1.4, tip, 0.3, 1.4, i * 1.3));
+  }
+
+  // ---------- mossy boulders, pebbles and moss patches ----------
   const rockGeo = new THREE.SphereGeometry(0.32, 14, 10);
   const rocks = [
     [-0.7, -0.5, 1.15, 0.55, 0.95, 0.5],
     [0.42, 0.88, 0.85, 0.5, 0.8, -0.4],
     [1.05, -0.2, 0.65, 0.45, 0.7, 1.2],
+    [-1.82, 0.55, 0.72, 0.4, 0.82, 0.8],
+    [1.92, -0.75, 0.75, 0.46, 0.9, 2.1],
+    [-0.25, -1.62, 0.9, 0.48, 0.86, 1.6],
+    [0.2, 0.2, 0.52, 0.32, 0.6, 0.3],
   ];
   for (const r of rocks) {
-    const rock = toonMesh(rockGeo, { a: "slabB", b: "slabA", min: -0.32, max: 0.32 }, 0.85);
+    const rock = toonMesh(rockGeo, { a: "slabB", b: "rockLight", min: -0.32, max: 0.32 }, 0.85);
     rock.position.set(r[0], slabTopY(r[0], r[1]) + 0.32 * r[3] * 0.42, r[1]);
     rock.scale.set(r[2], r[3], r[4]);
     rock.rotation.y = r[5];
     root.add(rock);
+    if (r[3] > 0.6) {
+      const cap = toonMesh(rockGeo, { a: "moss", b: "slabA", min: -0.32, max: 0.32 }, 0.5);
+      cap.position.set(r[0] - 0.05, slabTopY(r[0], r[1]) + 0.32 * r[3] * 0.86, r[1] - 0.04);
+      cap.scale.set(r[2] * 0.78, r[3] * 0.3, r[4] * 0.78);
+      root.add(cap);
+    }
   }
+
+  const patches = [
+    [-1.05, 0.75, 0.62, 0.4, 0.3],
+    [0.95, -0.72, 0.7, 0.45, 1.1],
+    [0.15, 0.95, 0.5, 0.32, 2.0],
+    [-1.65, -0.45, 0.46, 0.34, 0.7],
+    [1.62, 0.55, 0.48, 0.3, 2.6],
+    [-0.2, -0.95, 0.55, 0.36, 1.5],
+    [0.65, 0.15, 0.36, 0.26, 0.9],
+  ];
+  for (const p of patches) {
+    const patch = toonMesh(rockGeo, { a: "moss", b: "slabA", min: -0.32, max: 0.32 }, 0.42);
+    patch.position.set(p[0], slabTopY(p[0], p[1]) + 0.005, p[1]);
+    patch.scale.set(p[2], 0.075, p[3]);
+    patch.rotation.y = p[4];
+    root.add(patch);
+  }
+  const pebbles = [
+    [-0.25, 1.05, 0.22, 0.16], [0.5, 0.6, 0.16, 0.13], [-1.05, 0.05, 0.2, 0.15],
+    [1.25, 0.35, 0.24, 0.17], [0.78, -1.05, 0.18, 0.14], [-0.62, -1.05, 0.2, 0.13],
+    [1.62, -0.2, 0.2, 0.16], [-1.55, 0.95, 0.17, 0.13],
+  ];
+  for (const p of pebbles) {
+    const peb = toonMesh(rockGeo, { a: "slabB", b: "rockLight", min: -0.32, max: 0.32 }, 0.6);
+    peb.position.set(p[0], slabTopY(p[0], p[1]) + p[3] * 0.16, p[1]);
+    peb.scale.set(p[2], p[3], p[2] * 0.85);
+    peb.rotation.y = p[0] * 2.1;
+    root.add(peb);
+  }
+
+  // ---------- glowing streams and pools ----------
+  const waterMat = basicMaterial("water", { transparent: true, opacityMul: 0.74 });
+  const poolGeo = new THREE.CircleGeometry(1, 16);
+  poolGeo.rotateX(-Math.PI / 2);
+  const pools = [
+    [-1.32, -0.38, 0.52, 0.36, 0.3],
+    [1.38, 0.74, 0.5, 0.34, -0.4],
+    [0.15, -0.05, 0.3, 0.22, 0.1],
+  ];
+  for (const p of pools) {
+    const pool = new THREE.Mesh(poolGeo, waterMat);
+    pool.position.set(p[0], slabTopY(p[0], p[1]) + 0.048, p[1]);
+    pool.scale.set(p[2], 1, p[3]);
+    pool.rotation.y = p[4];
+    root.add(pool);
+  }
+  function streamPoint(x, z) {
+    return [x, slabTopY(x, z) + 0.035, z];
+  }
+  const streamCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-1.32, 0, -0.38), new THREE.Vector3(-0.8, 0, -0.08),
+    new THREE.Vector3(-0.25, 0, 0.05), new THREE.Vector3(0.15, 0, -0.05),
+    new THREE.Vector3(0.72, 0, 0.14), new THREE.Vector3(1.15, 0, 0.48),
+    new THREE.Vector3(1.38, 0, 0.74),
+  ].map(function (p) { return new THREE.Vector3(p.x, slabTopY(p.x, p.z) + 0.038, p.z); }), false);
+  const stream = new THREE.Mesh(new THREE.TubeGeometry(streamCurve, 44, 0.075, 5, false), waterMat);
+  root.add(stream);
+  root.add(glowSprite("water", null, 0.5, "fanHalo", 1.2, streamPoint(-0.8, -0.08), 0.28, 1.1, 0.5));
+  root.add(glowSprite("water", null, 0.46, "fanHalo", 1.2, streamPoint(0.72, 0.14), 0.28, 1.3, 2.2));
+  root.add(glowSprite("water", null, 0.62, "fanHalo", 1.2, streamPoint(1.38, 0.74), 0.24, 1.0, 3.7));
+  root.add(glowSprite("water", null, 0.56, "fanHalo", 1.2, streamPoint(-1.32, -0.38), 0.24, 1.2, 1.5));
 
   // ---------- giant ribbed fans ----------
   const fanRibs = [
@@ -332,63 +466,178 @@ export function buildScene(glowTexture) {
     return g;
   }
 
-  makeFan(0.95, "fanA", "fanB", -1.9, -1.35, 0.34, 0.2);
-  makeFan(0.68, "fanB", "fanTip", -1.15, -1.75, -0.26, 1.9);
-  makeFan(0.6, "fanA", "fanB", 1.95, -1.55, -0.42, 3.3);
+  makeFan(0.95, "fanA", "fanB", -2.05, -1.18, 0.34, 0.2);
+  makeFan(0.68, "fanB", "fanTip", -1.42, -1.78, -0.26, 1.9);
+  makeFan(0.62, "fanA", "fanB", 2.08, -1.45, -0.42, 3.3);
+  makeFan(0.46, "fanB", "fanA", 1.72, -1.78, 0.3, 4.1);
 
-  // ---------- glowing mushroom clusters ----------
-  const capBasicMat = basicMaterial("mushCapA");
-  const mushrooms = [
-    [1.25, 1.45, -1.22, 0.2, 0.0],
-    [0.9, 1.9, -0.82, -0.5, 1.3],
-    [0.7, 1.08, -0.78, 0.8, 2.4],
-    [0.95, 1.78, -1.62, 0.05, 3.1],
-    [0.62, -0.38, 1.32, 0.4, 4.0],
-    [0.45, -0.68, 1.24, -0.3, 5.1],
+  // ---------- glowing mushroom groves ----------
+  const mushKinds = {
+    mint: { cap: "mushCapA", dark: "mushCapB", geoKey: "cap", max: 0.46, spots: 5 },
+    bell: { cap: "mushCapA", dark: "mushCapB", geoKey: "capBell", max: 0.72, spots: 6 },
+    coral: { cap: "mushCapC", dark: "mushCapD", geoKey: "cap", max: 0.46, spots: 4 },
+  };
+  const capMeshes = [];
+  const swayers = [];
+  function capHeight(kindKey, r) {
+    const prof = kindKey === "bell"
+      ? [[0, 0.72], [0.18, 0.68], [0.38, 0.52], [0.52, 0.3], [0.56, 0.12]]
+      : [[0, 0.46], [0.16, 0.44], [0.36, 0.36], [0.55, 0.22], [0.67, 0.07], [0.7, -0.01]];
+    for (let i = 0; i < prof.length - 1; i++) {
+      if (r <= prof[i + 1][0]) {
+        const t = (r - prof[i][0]) / (prof[i + 1][0] - prof[i][0]);
+        return prof[i][1] + (prof[i + 1][1] - prof[i][1]) * Math.max(0, Math.min(1, t));
+      }
+    }
+    return -0.01;
+  }
+  const spotRings = [
+    [0.2, 0.3, 0.5], [1.5, 0.46, 0.72], [2.9, 0.3, 0.56], [4.0, 0.44, 0.68],
+    [5.3, 0.26, 0.5], [3.4, 0.1, 0.34],
   ];
 
-  function makeMushroom(size, x, z, rotY, phase) {
+  function makeMushroom(kindKey, size, x, z, rotY, lean, leanDir, phase) {
+    const kind = mushKinds[kindKey];
     const g = new THREE.Group();
-    g.position.set(x, slabTopY(x, z) - 0.04, z);
+    g.position.set(x, slabTopY(x, z) - 0.05, z);
     g.rotation.y = rotY;
     g.scale.setScalar(size);
-    const stem = toonMesh(geo.stem, { a: "mushStem", b: "mushStem", min: 0, max: 1.2 }, 0.62);
+    const stem = toonMesh(geo.stem, { a: "mushStem", b: "mushStem", min: 0, max: 1.16 }, 0.62);
     g.add(stem);
-    const capMat = toonMaterial({ a: "mushCapB", b: "mushCapA", min: 0, max: 0.4 });
-    const capMesh = inkify(new THREE.Mesh(geo.cap, capMat), 0.8);
-    capMesh.position.y = 1.18;
-    g.add(capMesh);
-    capMeshes.push({ mesh: capMesh, toonMat: capMat });
-    const halo = glowSprite("mushCapA", null, 1.3, "mushHalo", 1, [0, 1.36, 0], 0.16, 1.7, phase);
-    g.add(halo);
+    const capPivot = new THREE.Group();
+    capPivot.position.y = 1.16;
+    capPivot.rotation.z = lean;
+    capPivot.rotation.x = leanDir || 0;
+    g.add(capPivot);
+
+    const capMat = toonMaterial({ a: kind.dark, b: kind.cap, dir: envUp, min: -0.02, max: kind.max });
+    const capMesh = inkify(new THREE.Mesh(geo[kind.geoKey], capMat), 0.72);
+    capPivot.add(capMesh);
+    const basicMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    capMeshes.push({ mesh: capMesh, toonMat: capMat, basicMat: basicMat, colorKey: kind.cap });
+
+    const gills = toonMesh(geo.gills, { a: "mushGill", b: "mushGill", min: 0, max: 1, doubleSide: true }, 0);
+    gills.position.y = -0.015;
+    gills.scale.set(0.97, 1, 0.97);
+    capPivot.add(gills);
+
+    if (size >= 0.55) {
+      const n = kind.spots;
+      for (let i = 0; i < n; i++) {
+        const ring = spotRings[i % spotRings.length];
+        const rr = ring[1] * (kind.geoKey === "capBell" ? 0.78 : 1);
+        const hy = capHeight(kind.geoKey, rr);
+        const spotMesh = toonMesh(geo.spot, { a: "mushSpot", b: "mushSpot", min: 0, max: 1 }, 0.55);
+        const ss = (0.7 + seeded(i * 5 + size * 7) * 0.7) * ring[2];
+        spotMesh.position.set(Math.cos(ring[0]) * rr, hy + 0.012, Math.sin(ring[0]) * rr);
+        spotMesh.scale.set(ss, ss, ss);
+        spotMesh.rotation.y = -ring[0];
+        capPivot.add(spotMesh);
+      }
+    }
+    const halo = glowSprite(kind.cap, null, 1.35 * Math.min(1, size), "mushHalo", 1, [0, -0.06, 0], 0.16, 1.6, phase);
+    halo.position.y = -0.08;
+    capPivot.add(halo);
     root.add(g);
+    swayers.push({ grp: g, baseRot: rotY, amp: 0.035, phase: phase, baseX: 0 });
     return g;
   }
-  for (const m of mushrooms) makeMushroom(m[0], m[1], m[2], m[3], m[4]);
+
+  // [kind, size, x, z, rotY, leanZ, leanX, phase]
+  const mushrooms = [
+    // tall back-left grove
+    ["bell", 1.5, -1.42, -0.98, 0.2, -0.08, 0.05, 0.2],
+    ["mint", 0.92, -1.02, -1.36, -0.5, 0.12, -0.08, 1.3],
+    ["mint", 0.62, -1.75, -0.62, 0.8, -0.1, 0.1, 2.4],
+    ["coral", 0.55, -1.15, -0.62, 0.4, 0.08, 0.05, 3.1],
+    ["mint", 0.4, -1.62, -1.42, 1.1, 0.05, -0.05, 4.0],
+    // back-right grove
+    ["bell", 1.62, 1.05, -1.42, -0.3, 0.1, 0.06, 0.7],
+    ["mint", 1.12, 1.52, -1.02, 0.3, -0.08, 0.04, 1.8],
+    ["coral", 0.62, 1.16, -0.7, -0.6, 0.12, -0.06, 2.9],
+    ["mint", 0.52, 1.78, -1.3, 0.9, -0.06, 0.08, 4.4],
+    ["coral", 0.38, 0.72, -1.02, 0.1, 0.05, 0.03, 5.0],
+    // front-left coral grove
+    ["coral", 0.95, -0.72, 1.14, 0.5, 0.14, -0.06, 0.9],
+    ["mint", 0.58, -0.42, 1.32, -0.2, -0.1, 0.06, 2.0],
+    ["coral", 0.46, -1.02, 0.88, 0.9, -0.08, -0.05, 3.3],
+    ["bell", 0.5, -0.48, 0.86, 0.2, 0.1, 0.08, 4.6],
+    // front-right mint pair
+    ["mint", 0.74, 0.78, 1.16, 0.4, 0.1, -0.05, 1.1],
+    ["coral", 0.46, 1.06, 0.92, -0.4, -0.12, 0.06, 2.5],
+    ["bell", 0.4, 0.5, 1.34, 0.6, 0.08, 0.04, 3.9],
+    // side accents
+    ["coral", 0.42, -1.66, 0.18, 0.2, 0.1, 0.04, 5.2],
+    ["bell", 0.44, 1.86, 0.36, -0.5, -0.1, 0.05, 0.5],
+    ["mint", 0.34, 2.02, 0.06, 0.4, 0.08, 0.03, 1.9],
+  ];
+  for (const m of mushrooms) {
+    makeMushroom(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
+  }
+
+  // ---------- fern rosettes ----------
+  const frondMatA = toonMaterial({ a: "frondA", b: "frondB", dir: envUp, min: 0, max: 1.3 });
+  function addInkShared(mesh, inkScale) {
+    const shell = new THREE.Mesh(smoothNormalGeometry(mesh.geometry), inkSharedMaterial(inkScale));
+    mesh.add(shell);
+    return mesh;
+  }
+  const ferns = [
+    [-1.32, 1.18, 0.78, 0.4], [1.36, 0.5, 0.68, 1.7], [-0.2, -0.72, 0.62, 0.9],
+    [0.3, 0.62, 0.52, 2.4], [-1.52, -0.02, 0.66, 3.1], [1.72, -0.42, 0.58, 4.4],
+    [0.92, -1.36, 0.55, 5.2], [-0.82, -1.42, 0.6, 2.2], [-1.92, 0.86, 0.5, 1.2],
+    [1.42, 1.34, 0.48, 3.7],
+  ];
+  for (let fi = 0; fi < ferns.length; fi++) {
+    const f = ferns[fi];
+    const grp = new THREE.Group();
+    grp.position.set(f[0], slabTopY(f[0], f[1]) - 0.02, f[1]);
+    grp.rotation.y = f[3];
+    grp.scale.setScalar(f[2]);
+    const count = 6;
+    for (let i = 0; i < count; i++) {
+      const frond = addInkShared(new THREE.Mesh(geo.frond, frondMatA), 0.5);
+      frond.rotation.order = "YXZ";
+      frond.rotation.y = (i / count) * Math.PI * 2 + 0.3;
+      frond.rotation.x = -(0.55 + (i % 2) * 0.28 + seeded(fi * 3 + i) * 0.18);
+      grp.add(frond);
+    }
+    root.add(grp);
+  }
 
   // ---------- grass tufts ----------
-  for (let i = 0; i < 20; i++) {
+  const tuftMatA = toonMaterial({ a: "tuft", b: "moss", dir: envUp, min: 0, max: 0.55 });
+  const tuftMatB = toonMaterial({ a: "tuft", b: "tuft", min: 0, max: 1 });
+  const tuftSpots = [];
+  for (let i = 0; i < 46; i++) {
     const ang = i * 2.399963 + 0.7;
-    const rad = 0.55 + Math.sqrt((i + 0.5) / 20) * 1.7;
+    const rad = 0.35 + Math.sqrt((i + 0.5) / 46) * 2.0;
     const x = Math.cos(ang) * rad * 1.04;
     const z = Math.sin(ang) * rad * 0.95;
     let blocked = false;
     for (const r of rocks) {
       const dx = x - r[0], dz = z - r[1];
-      if (dx * dx + dz * dz < 0.36) { blocked = true; break; }
+      if (dx * dx + dz * dz < 0.24) { blocked = true; break; }
+    }
+    if (!blocked) {
+      for (const m of mushrooms) {
+        const dx = x - m[2], dz = z - m[3];
+        if (dx * dx + dz * dz < 0.1) { blocked = true; break; }
+      }
     }
     if (blocked) continue;
-    const tuft = toonMesh(geo.tuft, { a: "tuft", b: "tuft", min: -0.2, max: 0.2 }, 0.5);
-    const s = 0.7 + seeded(i) * 0.75;
+    const tuft = addInkShared(new THREE.Mesh(geo.tuft, (i % 3 === 0) ? tuftMatB : tuftMatA), 0.42);
+    const s = 0.65 + seeded(i) * 0.8;
     tuft.position.set(x, slabTopY(x, z) - 0.03, z);
-    tuft.scale.set(s, s, s);
+    tuft.scale.set(s, s * (0.8 + seeded(i + 11) * 0.5), s);
     tuft.rotation.y = seeded(i + 7) * 3.1;
-    tuft.rotation.z = (seeded(i + 3) - 0.5) * 0.35;
+    tuft.rotation.z = (seeded(i + 3) - 0.5) * 0.3;
     root.add(tuft);
+    tuftSpots.push(tuft);
   }
 
   // ---------- drifting pollen ----------
-  const POLLEN_COUNT = 74;
+  const POLLEN_COUNT = 90;
   const pollenPos = new Float32Array(POLLEN_COUNT * 3);
   for (let i = 0; i < POLLEN_COUNT; i++) {
     pollenPos[i * 3] = (seeded(i * 3 + 1) - 0.5) * 9.2;
@@ -831,7 +1080,10 @@ export function buildScene(glowTexture) {
     }
 
     const brightCaps = c.capBright > 0.5;
-    for (const cap of capMeshes) cap.mesh.material = brightCaps ? capBasicMat : cap.toonMat;
+    for (const cap of capMeshes) {
+      cap.basicMat.color.setHex(c[cap.colorKey]);
+      cap.mesh.material = brightCaps ? cap.basicMat : cap.toonMat;
+    }
 
     for (const item of glowItems) {
       item.sprite.material.color.setHex(c[item.colorKey]);
@@ -885,6 +1137,17 @@ export function buildScene(glowTexture) {
     for (const item of glowItems) {
       if (!item.sprite.visible) continue;
       item.sprite.material.opacity = Math.max(0, item.base * (1 + item.pulseAmp * Math.sin(t * item.freq + item.phase)));
+    }
+
+    // floating islets bob and slowly turn
+    for (const f of floaters) {
+      f.mesh.position.y = f.baseY + Math.sin(t * 0.55 + f.phase) * f.amp;
+      f.mesh.rotation.y = f.baseRot + Math.sin(t * 0.2 + f.phase) * 0.12;
+    }
+
+    // mushrooms breathe gently in the breeze
+    for (const s of swayers) {
+      s.grp.rotation.z = Math.sin(t * 0.75 + s.phase) * s.amp;
     }
 
     // drifting pollen field

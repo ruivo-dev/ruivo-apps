@@ -187,32 +187,107 @@ export function buildGeometries(THREE) {
     return g;
   })();
 
-  // Mushroom stem (base at y = 0) and cap (base near y = 0).
-  const stem = (() => {
-    const g = new THREE.CylinderGeometry(0.07, 0.16, 1.2, 6, 1, false);
-    g.translate(0, 0.6, 0);
+  function latheY(profile, segs) {
+    const vecs = profile.map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    const g = new THREE.LatheGeometry(vecs, segs || 10);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function mergeGeos(list) {
+    const parts = list.map(function (g) { return g.index ? g.toNonIndexed() : g; });
+    let total = 0;
+    for (const g of parts) total += g.attributes.position.count;
+    const pos = new Float32Array(total * 3);
+    const nrm = new Float32Array(total * 3);
+    let off = 0;
+    for (const g of parts) {
+      pos.set(g.attributes.position.array, off * 3);
+      if (g.attributes.normal) nrm.set(g.attributes.normal.array, off * 3);
+      off += g.attributes.position.count;
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    out.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
+    out.computeVertexNormals();
+    return out;
+  }
+
+  // Mushroom stem: bulbous base, slim waist, flared collar under the cap.
+  const stem = latheY([
+    [0.0, 0.0], [0.24, 0.0], [0.2, 0.1], [0.12, 0.32],
+    [0.08, 0.62], [0.075, 0.9], [0.105, 1.08], [0.15, 1.16], [0.0, 1.16],
+  ], 9);
+
+  // Broad domed cap with a rolled rim and hollow underside.
+  const cap = latheY([
+    [0.0, 0.46], [0.16, 0.44], [0.36, 0.36], [0.55, 0.22],
+    [0.67, 0.07], [0.7, -0.01], [0.62, -0.06], [0.44, -0.09],
+    [0.2, -0.06], [0.0, -0.02],
+  ], 12);
+
+  // Bell-shaped parasol cap for a second species / taller mushrooms.
+  const capBell = latheY([
+    [0.0, 0.72], [0.18, 0.68], [0.38, 0.52], [0.52, 0.3],
+    [0.56, 0.12], [0.58, 0.0], [0.5, -0.06], [0.3, -0.09],
+    [0.12, -0.03], [0.0, 0.0],
+  ], 12);
+
+  // Flared gill skirt seen from below the cap.
+  const gills = latheY([
+    [0.66, 0.0], [0.5, -0.05], [0.28, -0.1], [0.0, -0.12],
+  ], 12);
+
+  // Raised spot for mushroom caps.
+  const spot = (() => {
+    const g = new THREE.SphereGeometry(0.1, 7, 5);
+    g.scale(1, 0.28, 1);
     g.computeVertexNormals();
     return g;
   })();
 
-  const cap = (() => {
-    const profile = [
-      new THREE.Vector2(0.0, 0.34),
-      new THREE.Vector2(0.3, 0.3),
-      new THREE.Vector2(0.58, 0.12),
-      new THREE.Vector2(0.66, 0.0),
-      new THREE.Vector2(0.5, -0.06),
-      new THREE.Vector2(0.0, -0.03),
-    ];
-    const g = new THREE.LatheGeometry(profile, 8);
-    g.translate(0, 0.06, 0);
+  // Broad curving frond for ground rosettes.
+  const frond = (() => {
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 0);
+    sh.bezierCurveTo(0.26, 0.16, 0.32, 0.78, 0.04, 1.3);
+    sh.bezierCurveTo(-0.26, 0.82, -0.2, 0.22, 0, 0);
+    sh.closePath();
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.035, bevelEnabled: false, curveSegments: 6 });
+    g.translate(0, 0, -0.017);
     g.computeVertexNormals();
     return g;
   })();
 
+  // Cluster of three tapered grass blades.
   const tuft = (() => {
-    const g = new THREE.ConeGeometry(0.09, 0.4, 5);
-    g.translate(0, 0.2, 0);
+    const blades = [];
+    const specs = [[-0.07, 0, 0.42, 0.28, 0.5], [0.06, 0.03, 0.55, -0.2, 1.0], [0.0, -0.06, 0.36, -0.06, 0.42]];
+    for (const sp of specs) {
+      const g = new THREE.ConeGeometry(0.055, sp[2], 4);
+      g.translate(sp[0], sp[2] * 0.5, sp[1]);
+      g.rotateZ(sp[3]);
+      blades.push(g);
+    }
+    return mergeGeos(blades);
+  })();
+
+  // Deep rocky keel under the floating island, tapering to a jagged point.
+  const slabRock = (() => {
+    const prof = [
+      new THREE.Vector2(0.0, 0.1), new THREE.Vector2(1.9, 0.05),
+      new THREE.Vector2(2.15, -0.2), new THREE.Vector2(1.45, -0.62),
+      new THREE.Vector2(1.0, -1.05), new THREE.Vector2(0.55, -1.55),
+      new THREE.Vector2(0.22, -1.9), new THREE.Vector2(0.0, -2.1),
+    ];
+    const g = new THREE.LatheGeometry(prof, 13);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const ang = Math.atan2(z, x);
+      const k = 1 + 0.16 * Math.sin(ang * 3 + 0.4) + 0.09 * Math.sin(ang * 5 + 1.7);
+      pos.setXYZ(i, x * k, y + 0.08 * Math.sin(ang * 4), z * k * 0.9);
+    }
     g.computeVertexNormals();
     return g;
   })();
@@ -279,8 +354,13 @@ export function buildGeometries(THREE) {
     fanBlade,
     stem,
     cap,
+    capBell,
+    gills,
+    spot,
+    frond,
     tuft,
     slab,
+    slabRock,
     slabTop,
   };
 }
