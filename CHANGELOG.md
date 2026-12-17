@@ -4,6 +4,16 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.16.0 — 2026-12-17
+
+- Free-flight model: momentum with throttle, brake, reverse, strafe, vertical
+  thrust and hover; the ship is no longer always moving forward.
+- Unified controls (`controls.js`): keyboard (WASD + mouse look, arrows
+  fallback, optional pointer lock), gamepad, and touch (left stick, right-side
+  look, boost/brake/hover hold buttons).
+- Controls legend (`?`) and adaptive in-flight hints; pitch-aware aiming and a
+  free-moving chase camera.
+
 ## 0.15.0 — 2026-12-17
 
 - Bloom Run core loop: chapters of three beacon shrines; lighting them pays

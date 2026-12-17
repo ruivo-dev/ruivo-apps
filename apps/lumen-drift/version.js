@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.15.0";
+export const VERSION = "0.16.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.16.0",
+    notes: [
+      "Free flight: stop, hover, brake, reverse, climb and strafe",
+      "Unified controls: WASD + mouse look, gamepad, and mobile stick/look/buttons",
+      "Controls legend (?) and updated hints",
+    ],
+  },
   {
     version: "0.15.0",
     notes: [
