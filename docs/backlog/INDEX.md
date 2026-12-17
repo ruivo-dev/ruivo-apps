@@ -37,7 +37,7 @@ Updated: 2026-12-17 · 36 items
 | LD-029 | WS-R | World and map clarity: regions, transitions, landmarks | claimed | ws18-worldmap |
 | LD-030 | WS-R | Structure placement v2: orient, ground, scale | claimed | ws18-worldmap |
 | LD-031 | WS-R | Core gameplay loop redesign + prototype | claimed | ws19-loop |
-| LD-032 | WS-R | Art direction and asset pipeline | todo | null |
+| LD-032 | WS-R | Art direction and asset pipeline | claimed | ws20-art |
 | LD-033 | WS-R | Mobile performance budget and device pass | todo | null |
 | LD-034 | WS-R | Onboarding: the first 60 seconds | todo | null |
 | LD-035 | WS-R | Meta progression and unlocks | todo | null |
