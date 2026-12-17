@@ -1,6 +1,6 @@
 import * as THREE from "./three.module.min.js";
 import { createEcosystem } from "./ecosystem.js";
-import { createWorld } from "./world.js";
+import { createWorld, REGION_GLSL, REGION_TINTS } from "./world.js";
 import { createMinimap } from "./minimap.js";
 import { createStructures } from "./structures.js";
 import { createGameplay } from "./gameplay.js";
@@ -124,7 +124,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 700);
+  const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 820);
 
   let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
   const uPixelRatio = { value: pixelRatio };
@@ -254,15 +254,31 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   scene.add(sky);
 
   // ---------- Canyon terrain ----------
+  // Region tint is evaluated per vertex (cheap) from the shared world.js
+  // constants, then interpolated across the terrain.
+  const REGION_TINT_GLSL = `
+    vec3 regionTint(vec4 w) {
+      return vec3(${REGION_TINTS[0].join(", ")}) * w.x
+           + vec3(${REGION_TINTS[1].join(", ")}) * w.y
+           + vec3(${REGION_TINTS[2].join(", ")}) * w.z
+           + vec3(${REGION_TINTS[3].join(", ")}) * w.w;
+    }
+  `;
+
   const terrainVert = `
     uniform vec2 uCenter;
     uniform float uTime;
+    uniform float uRegionPhase;
     varying vec3 vNormal;
     varying vec3 vPos;
     varying float vH;
     varying float vDepth;
     varying float vCenter;
     varying float vPeak;
+    varying vec3 vRegionTint;
+
+    ${REGION_GLSL}
+    ${REGION_TINT_GLSL}
 
     float canyonCenter(float z) {
       return sin(z * 0.015) * 5.0 + sin(z * 0.033 + 1.0) * 2.2;
@@ -363,6 +379,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       vH = h;
       vCenter = canyonCenter(q.y);
       vPeak = peaksAt(q.x, q.y);
+      vRegionTint = regionTint(regionWeights(q.y, uRegionPhase));
       vPos = vec3(q.x, h, q.y);
       vec4 mv = modelViewMatrix * vec4(vPos, 1.0);
       vDepth = -mv.z;
@@ -388,6 +405,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     varying float vDepth;
     varying float vCenter;
     varying float vPeak;
+    varying vec3 vRegionTint;
 
     void main() {
       vec3 n = normalize(vNormal);
@@ -430,6 +448,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       vec3 moss = mix(uMoss * 0.76, uMoss * 1.1, band);
       moss = mix(moss, mix(uMoss, uOrb, 0.3), sky * 0.16 + detail * 0.08);
       moss = mix(moss, mix(uMoss, uAccent, 0.45), smoothstep(0.6, 0.95, mott2 * 0.5 + 0.5) * 0.22);
+
+      // Regional palette drift (LD-017): each stretch of the valley leans
+      // toward its own hue while the global season palette keeps working.
+      moss *= mix(vec3(1.0), vRegionTint, 0.62);
+      rock *= mix(vec3(1.0), vRegionTint, 0.42);
 
       // Paper grain, dry-brush strata and pebble erosion: a painted surface
       // instead of flat vertex colour. Fades with distance so the broad
@@ -492,10 +515,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       col += mix(uAccent, uOrb, 0.5) * slope * uPulse * 0.18;
 
       // Misty atmospheric perspective: fades into the sky's warm horizon haze
-      // well before the terrain tile edge.
-      float fog = smoothstep(55.0, 150.0, vDepth);
+      // well before the terrain tile edge (LD-016 pushed the view distance).
+      float fog = smoothstep(58.0, 205.0, vDepth);
       fog = fog * fog * (3.0 - 2.0 * fog);
-      vec3 haze = mix(uHorizon, uOrb, 0.34);
+      vec3 haze = mix(uHorizon, uOrb, 0.34) * mix(vec3(1.0), vRegionTint, 0.25);
       col = mix(col, haze, fog);
       gl_FragColor = vec4(col, 1.0);
     }
@@ -514,10 +537,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     uMoss: { value: curMoss },
     uRipple: { value: new THREE.Vector2(0, 0) },
     uRippleAge: { value: 9 },
+    uRegionPhase: { value: 0 },
   };
 
-  const TERRAIN_TILE = 300;
-  const TERRAIN_SEGS = 120;
+  // 450 units of terrain around the ship (fog is fully opaque at 205), at a
+  // 3-unit vertex grid: double the old visible area for +16k triangles.
+  const TERRAIN_TILE = 450;
+  const TERRAIN_SEGS = 150;
   const TERRAIN_GRID = TERRAIN_TILE / TERRAIN_SEGS;
   const terrainGeo = new THREE.PlaneGeometry(TERRAIN_TILE, TERRAIN_TILE, TERRAIN_SEGS, TERRAIN_SEGS);
   terrainGeo.rotateX(-Math.PI / 2);
@@ -540,6 +566,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const canyonCenter = world.canyonCenter;
   const corridorHalf = world.corridorHalf;
   const terrainHeightJS = world.terrainHeight;
+  terrainUniforms.uRegionPhase.value = world.regionPhase;
 
   // ---------- Ship ----------
   function makeGlowTexture() {
