@@ -436,6 +436,62 @@ body.playing .minimap.is-off {
   color: var(--muted);
 }
 
+/* Light carry HUD (LD-005): carried lights, streak multiplier, season meter. */
+.light-hud {
+  position: absolute;
+  left: 50%;
+  bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+  z-index: 9;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  background: var(--glass);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 8px);
+  transition: opacity 320ms ease, transform 320ms ease, visibility 320ms ease;
+  pointer-events: none;
+}
+
+.light-hud.is-show {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.light-carry {
+  color: var(--orb);
+  font-weight: 700;
+  text-shadow: 0 0 10px rgba(255, 232, 187, 0.4);
+}
+
+.light-combo {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.light-season {
+  color: var(--muted);
+  letter-spacing: 2px;
+  font-size: 11px;
+}
+
+.light-hint {
+  color: var(--muted);
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .compass {
   position: absolute;
   top: calc(62px + env(safe-area-inset-top, 0px));
@@ -858,6 +914,15 @@ body.playing .tip.is-hidden {
   .brand > span:last-child {
     display: none;
   }
+  .light-hud {
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+    gap: 7px;
+    padding: 5px 11px;
+    font-size: 11px;
+  }
+  .light-hint {
+    display: none;
+  }
   .minimap {
     --map-size: 106px;
     top: calc(56px + env(safe-area-inset-top, 0px));
@@ -913,7 +978,8 @@ body.playing .tip.is-hidden {
   .minimap,
   .compass,
   .minimap-hint,
-  .discovery-toast {
+  .discovery-toast,
+  .light-hud {
     transition-duration: 0.01ms;
   }
 }

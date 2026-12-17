@@ -9,8 +9,8 @@ Updated: 2026-12-17 · 17 items
 | LD-001 | WS-3 | More flora species + procedural textures | done | bc364b8 |
 | LD-002 | WS-4 | Structures collision & avoidance with the ship | todo | null |
 | LD-003 | WS-7 | Guided landmark trail (beacons + map reveal) | done | ws7-guided-trail |
-| LD-004 | WS-7 | Wind currents / updrafts | claimed | ws9-gameplay |
-| LD-005 | WS-7 | Shrine light deliveries + season bloom | claimed | ws9-gameplay |
+| LD-004 | WS-7 | Wind currents / updrafts | done | ws9-gameplay |
+| LD-005 | WS-7 | Shrine light deliveries + season bloom | done | ws9-gameplay |
 | LD-006 | WS-7 | Photo mode / postcard export | done | ws10-polish |
 | LD-007 | WS-7 | Audio depth: river layer, landmark gongs, ship whoosh | done | ws10-polish |
 | LD-008 | WS-BE | Backend: daily seed + leaderboard + ghost ships | todo | null |
