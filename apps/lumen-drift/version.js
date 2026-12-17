@@ -1,8 +1,17 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.10.0";
+export const VERSION = "0.11.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.11.0",
+    notes: [
+      "Calmer flight: slower cruise, higher camera, softer bank and shake",
+      "Boost-only FOV kick and speed lines",
+      "Decluttered world: fewer ambient particles, bigger hero plants, earlier fades",
+      "Quieter HUD: auto-hiding hints, compact mobile map, idle light chip hidden",
+    ],
+  },
   {
     version: "0.10.0",
     notes: [

@@ -4,6 +4,18 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.11.0 — 2026-12-17
+
+- Calmer flight feel: cruise speed −23%, camera higher and further back, more
+  look-ahead, softer banking/roll/shake; FOV kick and speed lines only during
+  boost.
+- Readability pass: ambient particles cut 38–69% (spores, glows, fireflies,
+  motes, trails), ground noise thinned, hero flora 20–30% bigger, props fade
+  earlier with distance, brightest accent reserved for interactive things.
+- HUD declutter: auto-hiding tip and guide rows, compact minimap on mobile,
+  light chip hidden when idle.
+- Net effect at the same spot: draw calls 206 → 153, triangles −7%.
+
 ## 0.10.0 — 2026-12-17
 
 - Bigger world: terrain view distance, stream radii (ecosystem, structures,
