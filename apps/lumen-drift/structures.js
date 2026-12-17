@@ -30,17 +30,25 @@
  *   - bridge:   stone aqueduct spanning the river (flight lane passes under);
  *   - ruins:    broken stone ring / observatory on a landmark shoulder.
  *
- * Placement rules
- * ---------------
+ * Placement rules (LD-030 v2)
+ * ---------------------------
  * Every anchor comes from a seeded per-stream RNG (`world.rngFor(index, 0, salt)`):
  *   - never inside the flight lane: non-bridge anchors sit at |dx| >= corridorHalf+2
  *     (the app keeps the ship at |dx| <= corridorHalf+1), bridge piers sit at
- *     |dx| = 14 with the deck 8.4 units above the highest bank (fly under or over);
+ *     |dx| = 14 with the deck above the highest bank (fly under or over);
  *   - never over the river except bridges;
- *   - foundations use the highest terrain sample of the footprint as base and
- *     carry a deep skirt that sinks into the downhill side;
+ *   - the plot is picked by `findSpot()`: 24 deterministic candidates are scored
+ *     for slope and height range across the painted footprint, and plots that
+ *     tilt more than the type's maxDrop or rise above the ship's flyable band
+ *     are rejected;
+ *   - foundations start at the *highest* terrain sample of the footprint and
+ *     carry a skirt deep enough to stay buried on the downhill side;
+ *   - orientation follows the river: beacon doors face the water, pavilion
+ *     docks point across the bank, ruin telescopes look over the valley and
+ *     bridge spans stay perpendicular to the flow;
  *   - the whole system streams around the ship (ACTIVE_RADIUS) with hysteresis,
- *     reusing the same deterministic anchors every time you come back.
+ *     reusing the same deterministic anchors every time you come back, and a
+ *     priority de-overlap keeps bridges and pavilions from crowding.
  *
  * Distance fog
  * ------------
@@ -65,18 +73,23 @@ const TAU = Math.PI * 2;
 // Spacing/offset/jitter per stream. Offsets are tuned so the opening stretch
 // has something to discover without a structure parking on the spawn.
 const STREAM_DEFS = {
-  beacon: { spacing: 240, offset: 120, jitter: 60, salt: 401 },
-  pavilion: { spacing: 300, offset: 60, jitter: 50, salt: 402 },
-  bridge: { spacing: 360, offset: 200, jitter: 60, salt: 403 },
-  ruins: { spacing: 360, offset: 270, jitter: 24, salt: 404 },
+  beacon: { spacing: 245, offset: 120, jitter: 55, salt: 401 },
+  pavilion: { spacing: 300, offset: 62, jitter: 45, salt: 402 },
+  bridge: { spacing: 365, offset: 200, jitter: 55, salt: 403 },
+  ruins: { spacing: 365, offset: 268, jitter: 18, salt: 404 },
 };
 const STREAM_ORDER = ["beacon", "pavilion", "bridge", "ruins"];
 
+// radius: painted footprint used by the ecosystem exclusion mask and spacing.
+// maxDrop: the tallest height range a foundation may span (geometry carries a
+// deeper skirt than this, so every structure is grounded into the downhill side).
+// maxY: keep anchors inside the ship's flyable band (ceiling is 22.5).
+// scale: relative to the Kite scout (~2.5u long) and the hero flora (4-15u tall).
 const TYPE_META = {
-  beacon: { name: "Beacon Shrine", radius: 4.5, cap: 4 },
-  pavilion: { name: "Stilt Pavilion", radius: 9.5, cap: 3 },
-  bridge: { name: "River Span", radius: 16.0, cap: 3 },
-  ruins: { name: "Ruined Observatory", radius: 7.0, cap: 3 },
+  beacon: { name: "Beacon Shrine", radius: 6.0, cap: 4, maxDrop: 6.2, maxY: 18, sink: 0.2, scale: [1.02, 1.24] },
+  pavilion: { name: "Stilt Pavilion", radius: 11.0, cap: 3, maxDrop: 8.5, maxY: 17, sink: 0.15, scale: [1.02, 1.26] },
+  bridge: { name: "River Span", radius: 17.0, cap: 3, maxDrop: 7.0, maxY: 22, sink: 0.0, scale: [1.02, 1.16] },
+  ruins: { name: "Ruined Observatory", radius: 8.5, cap: 3, maxDrop: 9.5, maxY: 18, sink: 0.2, scale: [1.02, 1.22] },
 };
 
 const ACTIVE_RADIUS = 235;      // structures stream in/out around the ship
@@ -89,37 +102,71 @@ const SPAWN_CLEAR = 55;        // keep the opening frame free of structures
 // Pure, deterministic anchor math (also exported for Node smoke checks).
 // ---------------------------------------------------------------------------
 
-function flatSpot(world, x0, z0, radius, rng, guard) {
-  let bx = x0;
-  let bz = z0;
-  let best = Infinity;
+// Height range and worst slope over a circular footprint. Foundations are
+// sized from this instead of one centre sample, so a structure can never
+// hover over the downhill side of its own plot.
+function footprintAt(world, x, z, radius, samples = 8) {
+  const h0 = world.terrainHeight(x, z);
+  let min = h0;
+  let max = h0;
+  let sum = h0;
+  let slope = world.terrainSlope(x, z);
+  for (let i = 0; i < samples; i++) {
+    const ang = (i / samples) * TAU;
+    const px = x + Math.cos(ang) * radius;
+    const pz = z + Math.sin(ang) * radius;
+    const h = world.terrainHeight(px, pz);
+    if (h < min) min = h;
+    if (h > max) max = h;
+    sum += h;
+    const sl = world.terrainSlope(px, pz);
+    if (sl > slope) slope = sl;
+  }
+  return { min, max, mean: sum / (samples + 1), slope };
+}
+
+// Pick the flattest, most level spot inside a search disc around (x0, z0).
+// Candidates come from the stream's seeded RNG, so the same index always lands
+// on the same plot; plots that tilt more than maxDrop across the footprint are
+// rejected outright.
+function findSpot(world, x0, z0, searchRadius, footRadius, rng, guard, maxDrop, maxY) {
+  let best = null;
+  let bestScore = Infinity;
   const centerH = world.terrainHeight(x0, z0);
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 24; i++) {
     const ang = rng() * TAU;
-    const d = i === 0 ? 0 : rng() * radius;
+    const d = i === 0 ? 0 : rng() * searchRadius;
     const x = x0 + Math.cos(ang) * d;
     const z = z0 + Math.sin(ang) * d;
     if (guard && !guard(x, z)) continue;
-    const slope = world.terrainSlope(x, z);
-    const h = world.terrainHeight(x, z);
-    const score = slope + Math.abs(h - centerH) * 0.015;
-    if (score < best) {
-      best = score;
-      bx = x;
-      bz = z;
+    const fp = footprintAt(world, x, z, footRadius);
+    const drop = fp.max - fp.min;
+    if (maxDrop !== undefined && drop > maxDrop) continue;
+    if (maxY !== undefined && fp.max > maxY) continue;
+    const score = fp.slope * 9 + drop * 1.6 + Math.abs(fp.mean - centerH) * 0.012 + Math.abs(d) * 0.01;
+    if (score < bestScore) {
+      bestScore = score;
+      best = { x, z, min: fp.min, max: fp.max, mean: fp.mean, slope: fp.slope, drop };
     }
   }
-  return { x: bx, z: bz, slope: best === Infinity ? 99 : best };
+  return best;
 }
 
-function groundMax(world, x, z, radius, samples = 8) {
-  let max = world.terrainHeight(x, z);
-  for (let i = 0; i < samples; i++) {
-    const ang = (i / samples) * TAU;
-    const h = world.terrainHeight(x + Math.cos(ang) * radius, z + Math.sin(ang) * radius);
-    if (h > max) max = h;
-  }
-  return max;
+// Unit direction from a bank point back toward the river, perpendicular to the
+// local river tangent so it still reads right where the valley curves.
+function towardRiver(world, x, z) {
+  const c = world.canyonCenter(z);
+  const dc = (world.canyonCenter(z + 1) - world.canyonCenter(z - 1)) * 0.5;
+  const side = x >= c ? 1 : -1;
+  const inv = 1 / Math.sqrt(1 + dc * dc);
+  return { x: -side * inv, z: side * dc * inv };
+}
+
+// Yaw that points one local axis ("+x" | "-x" | "+z") along a world direction.
+function yawToward(dir, axis) {
+  if (axis === "+z") return Math.atan2(dir.x, dir.z);
+  if (axis === "-x") return Math.atan2(dir.z, -dir.x);
+  return Math.atan2(-dir.z, dir.x); // +x
 }
 
 function nearSpawn(world, x, z) {
@@ -135,19 +182,24 @@ export function structureAnchor(world, stream, index) {
   if (!def) return null;
   const rng = world.rngFor(index, 0, def.salt);
   const z = def.offset + index * def.spacing + (rng() - 0.5) * def.jitter;
+  const meta = TYPE_META[stream];
+  const scale = meta.scale[0] + rng() * (meta.scale[1] - meta.scale[0]);
 
   if (stream === "beacon") {
     const side = rng() < 0.5 ? -1 : 1;
     const hw = world.corridorHalf(z);
-    const x0 = world.canyonCenter(z) + side * (hw + 8 + rng() * 6);
-    const spot = flatSpot(world, x0, z, 7, rng, (x, zz) =>
-      world.riverDistance(x, zz) > 6 &&
-      Math.abs(x - world.canyonCenter(zz)) >= world.corridorHalf(zz) + 5);
-    if (nearSpawn(world, spot.x, spot.z)) return null;
+    const x0 = world.canyonCenter(z) + side * (hw + 9 + rng() * 7);
+    const spot = findSpot(world, x0, z, 13, 3.4, rng, (x, zz) =>
+      world.riverDistance(x, zz) > 7 &&
+      Math.abs(x - world.canyonCenter(zz)) >= world.corridorHalf(zz) + 5.5,
+      meta.maxDrop, meta.maxY);
+    if (!spot || nearSpawn(world, spot.x, spot.z)) return null;
+    const dir = towardRiver(world, spot.x, spot.z);
     return {
-      id: "beacon:" + index, stream, index, type: "beacon", name: TYPE_META.beacon.name,
-      x: spot.x, y: groundMax(world, spot.x, spot.z, 3.2) - 0.25, z: spot.z,
-      rotY: rng() * TAU, scale: 0.9 + rng() * 0.22,
+      id: "beacon:" + index, stream, index, type: "beacon", name: meta.name,
+      x: spot.x, y: spot.max - meta.sink, z: spot.z,
+      rotY: yawToward(dir, "+z") + (rng() - 0.5) * 0.24,
+      scale, drop: spot.drop,
     };
   }
 
@@ -155,30 +207,33 @@ export function structureAnchor(world, stream, index) {
     const side = rng() < 0.5 ? -1 : 1;
     const hw = world.corridorHalf(z);
     const x0 = world.canyonCenter(z) + side * (hw + 4.2 + rng() * 2.2);
-    const spot = flatSpot(world, x0, z, 6, rng, (x, zz) =>
-      world.riverDistance(x, zz) > 4.5 &&
-      Math.abs(x - world.canyonCenter(zz)) >= world.corridorHalf(zz) + 2.2);
-    if (nearSpawn(world, spot.x, spot.z)) return null;
+    const spot = findSpot(world, x0, z, 10, 4.2, rng, (x, zz) =>
+      world.riverDistance(x, zz) > 5.0 &&
+      Math.abs(x - world.canyonCenter(zz)) >= world.corridorHalf(zz) + 3.0,
+      meta.maxDrop, meta.maxY);
+    if (!spot || nearSpawn(world, spot.x, spot.z)) return null;
+    const dir = towardRiver(world, spot.x, spot.z);
     return {
-      id: "pavilion:" + index, stream, index, type: "pavilion", name: TYPE_META.pavilion.name,
-      x: spot.x, y: groundMax(world, spot.x, spot.z, 4.6) - 0.2, z: spot.z,
-      rotY: side > 0 ? 0 : Math.PI, scale: 0.9 + rng() * 0.24,
+      id: "pavilion:" + index, stream, index, type: "pavilion", name: meta.name,
+      x: spot.x, y: spot.max - meta.sink, z: spot.z,
+      rotY: yawToward(dir, "-x") + (rng() - 0.5) * 0.12,
+      scale, drop: spot.drop,
     };
   }
 
   if (stream === "bridge") {
-    // Prefer narrow stretches or fork zones so the span reads as a crossing.
+    // Prefer narrow stretches or fork zones where both banks sit at a similar
+    // height, so the span reads as a crossing and both piers land on ground.
     let bestZ = z;
     let bestScore = Infinity;
-    for (let j = -4; j <= 4; j++) {
+    for (let j = -5; j <= 5; j++) {
       const zc = z + j * 12;
       const hw = world.corridorHalf(zc);
       const fork = world.forkZone(zc);
-      const bankDiff = Math.abs(
-        world.terrainHeight(world.canyonCenter(zc) + 14, zc) -
-        world.terrainHeight(world.canyonCenter(zc) - 14, zc)
-      );
-      const score = hw - fork * 2.4 + bankDiff * 0.3;
+      const bankL = world.terrainHeight(world.canyonCenter(zc) - 14, zc);
+      const bankR = world.terrainHeight(world.canyonCenter(zc) + 14, zc);
+      const bankDiff = Math.abs(bankL - bankR);
+      const score = hw - fork * 2.4 + bankDiff * 0.35;
       if (score < bestScore) {
         bestScore = score;
         bestZ = zc;
@@ -186,15 +241,22 @@ export function structureAnchor(world, stream, index) {
     }
     const x = world.canyonCenter(bestZ);
     const dc = (world.canyonCenter(bestZ + 1) - world.canyonCenter(bestZ - 1)) * 0.5;
+    const bankH = Math.max(
+      world.terrainHeight(x - 14, bestZ),
+      world.terrainHeight(x + 14, bestZ),
+      world.terrainHeight(x - 13, bestZ),
+      world.terrainHeight(x + 13, bestZ)
+    );
     if (nearSpawn(world, x, bestZ)) return null;
     return {
-      id: "bridge:" + index, stream, index, type: "bridge", name: TYPE_META.bridge.name,
-      x, y: groundMax(world, x, bestZ, 14) - 0.3, z: bestZ,
-      rotY: Math.atan(dc), scale: 0.92 + rng() * 0.18,
+      id: "bridge:" + index, stream, index, type: "bridge", name: meta.name,
+      x, y: bankH + 0.2, z: bestZ,
+      rotY: Math.atan(dc), scale, drop: 0,
     };
   }
 
-  // Ruins sit on the shoulder of every second landmark, half-way down the peak.
+  // Ruins belong to every second landmark, but they sit at its valley-facing
+  // foot: the shoulder itself is a cliff far above the ship's 22.5 ceiling.
   const lmIndex = 1 + 2 * index;
   const lmZ = lmIndex * 180 + 90;
   const found = world.landmarks(lmZ, 30);
@@ -203,16 +265,21 @@ export function structureAnchor(world, stream, index) {
     if (!lm || Math.abs(found[i].z - lmZ) < Math.abs(lm.z - lmZ)) lm = found[i];
   }
   if (!lm) return null;
-  const dir = lm.x > world.canyonCenter(lmZ) ? -1 : 1;
-  const x0 = lm.x + dir * (Math.max(4, lm.radius * 0.6) + rng() * 3);
-  const z0 = lmZ + (rng() - 0.5) * 16;
-  const spot = flatSpot(world, x0, z0, 8, rng, (x, zz) =>
-    Math.abs(x - world.canyonCenter(zz)) > world.corridorHalf(zz) + 3);
-  if (nearSpawn(world, spot.x, spot.z)) return null;
+  const lmSide = lm.x > world.canyonCenter(lmZ) ? 1 : -1;
+  const x0 = world.canyonCenter(lmZ) + lmSide * (world.corridorHalf(lmZ) + 6 + rng() * 9);
+  const z0 = lmZ + (rng() - 0.5) * 22;
+  const spot = findSpot(world, x0, z0, 10, 4.6, rng, (x, zz) =>
+    Math.abs(x - world.canyonCenter(zz)) > world.corridorHalf(zz) + 3.2 &&
+    world.riverDistance(x, zz) > 6,
+    meta.maxDrop, meta.maxY);
+  if (!spot || nearSpawn(world, spot.x, spot.z)) return null;
+  const dir = towardRiver(world, spot.x, spot.z);
   return {
-    id: "ruins:" + index, stream, index, type: "ruins", name: TYPE_META.ruins.name,
-    x: spot.x, y: groundMax(world, spot.x, spot.z, 5.0) - 0.3, z: spot.z,
-    rotY: rng() * TAU, scale: 0.88 + rng() * 0.26,
+    id: "ruins:" + index, stream, index, type: "ruins", name: meta.name,
+    x: spot.x, y: spot.max - meta.sink, z: spot.z,
+    // The broken telescope (+X) looks out over the valley.
+    rotY: yawToward(dir, "+x") + (rng() - 0.5) * 0.4,
+    scale, drop: spot.drop,
   };
 }
 
@@ -691,11 +758,21 @@ export function createStructures(THREE, deps) {
   function buildBeacon() {
     const op = [];
     const gl = [];
-    // Sunken foundation + stepped plinth.
-    cyl(op, 3.0, 3.5, 3.2, 8, { y: -1.2, color: C.stoneDark });
+    // Sunken foundation + stepped plinth. The skirt reaches 6.6u below the
+    // anchor so a plot that drops across its footprint still sits on stone.
+    cyl(op, 3.0, 3.9, 7.2, 8, { y: -3.0, color: C.stoneDark });
     cyl(op, 3.0, 3.2, 0.35, 8, { y: 0.18, color: C.stone });
     cyl(op, 2.55, 2.75, 0.32, 8, { y: 0.5, color: C.stoneLight });
     cyl(op, 2.1, 2.3, 0.32, 8, { y: 0.82, color: C.stone });
+    // Weathered footing stones break the manufactured circle.
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.7 + 0.4;
+      const r = 3.0 + (i % 2) * 0.5;
+      box(op, 0.9 + (i % 3) * 0.25, 0.5 + (i % 2) * 0.25, 0.7, {
+        x: Math.cos(a) * r, y: 0.04 + (i % 2) * 0.08, z: Math.sin(a) * r,
+        ry: a, color: i % 2 ? C.stoneDark : C.stone,
+      });
+    }
     // Tapered tower with painted bands.
     cyl(op, 1.05, 1.55, 7.0, 8, { y: 4.6, color: C.stoneWarm, tint: 0.05 });
     cyl(op, 1.62, 1.62, 0.22, 8, { y: 2.4, color: C.stoneLight });
@@ -745,12 +822,14 @@ export function createStructures(THREE, deps) {
   function buildPavilion() {
     const op = [];
     const gl = [];
-    // Stilts down into the slope + cross braces.
+    // Stilts down into the slope + cross braces. Long enough to find ground on
+    // the downhill side of the plot (the anchor sits on the highest sample).
     const stiltX = [-2.3, 0, 2.3];
     const stiltZ = [-1.9, 1.9];
     for (let i = 0; i < stiltX.length; i++) {
       for (let j = 0; j < stiltZ.length; j++) {
-        cyl(op, 0.16, 0.2, 7.0, 6, { x: stiltX[i], y: -0.8, z: stiltZ[j], color: C.woodDark });
+        cyl(op, 0.16, 0.2, 11.0, 6, { x: stiltX[i], y: -3.0, z: stiltZ[j], color: C.woodDark });
+        cyl(op, 0.5, 0.68, 0.7, 6, { x: stiltX[i], y: -0.18, z: stiltZ[j], color: C.stoneDark });
       }
     }
     box(op, 5.6, 0.22, 0.22, { y: 1.35, z: -1.9, color: C.woodDark });
@@ -767,8 +846,8 @@ export function createStructures(THREE, deps) {
     }
     for (let i = 0; i < 3; i++) {
       const dx = -4.6 - i * 1.7;
-      cyl(op, 0.12, 0.15, 6.4, 6, { x: dx, y: -0.6, z: -0.8, color: C.woodDark });
-      cyl(op, 0.12, 0.15, 6.4, 6, { x: dx, y: -0.6, z: 0.8, color: C.woodDark });
+      cyl(op, 0.12, 0.15, 11.0, 6, { x: dx, y: -2.9, z: -0.8, color: C.woodDark });
+      cyl(op, 0.12, 0.15, 11.0, 6, { x: dx, y: -2.9, z: 0.8, color: C.woodDark });
       box(op, 0.1, 0.8, 0.1, { x: dx, y: 2.9, z: -0.95, color: C.woodDark });
       box(op, 0.1, 0.8, 0.1, { x: dx, y: 2.9, z: 0.95, color: C.woodDark });
     }
@@ -839,9 +918,21 @@ export function createStructures(THREE, deps) {
     box(op, S + 0.8, 0.5, 0.26, { y: H + 0.55, z: 1.42, color: C.stone });
     box(op, S + 0.8, 0.5, 0.26, { y: H + 0.55, z: -1.42, color: C.stone });
     for (let s = -1; s <= 1; s += 2) {
-      box(op, 1.6, H + 1.2, 2.8, { x: s * (S / 2 - 0.8), y: (H - 0.8) / 2, color: C.stoneDark });
+      // Pier column reaches 8u below the anchor so it is buried on the lower
+      // bank while the deck still clears the higher one.
+      box(op, 1.8, H + 8.0, 3.0, { x: s * (S / 2 - 0.8), y: (H - 8.0) / 2, color: C.stoneDark });
       box(op, 2.2, 1.1, 3.4, { x: s * (S / 2 - 0.8), y: 0.2, color: C.stoneDark });
       box(op, 2.0, 0.3, 3.2, { x: s * (S / 2 - 0.8), y: H + 0.9, color: C.stoneLight });
+      // Weathered boulders around the pier footing.
+      for (let k = 0; k < 3; k++) {
+        const a = k * 2.1 + s;
+        box(op, 0.8, 0.45, 0.6, {
+          x: s * (S / 2 - 0.8) + Math.cos(a) * 1.4,
+          y: -0.15 - k * 0.12,
+          z: Math.sin(a) * 1.3,
+          ry: a, color: k % 2 ? C.stone : C.stoneDark,
+        });
+      }
       // Parapet lamps.
       cyl(op, 0.08, 0.1, 1.1, 5, { x: s * (S / 2 - 2.2), y: H + 1.0, z: 1.42, color: C.woodDark });
       sphere(gl, 0.2, { x: s * (S / 2 - 2.2), y: H + 1.65, z: 1.42, color: new THREE.Color(1, 0.9, 0.7), pulse: 0, alt: 0.2 });
@@ -859,10 +950,20 @@ export function createStructures(THREE, deps) {
   function buildRuins() {
     const op = [];
     const gl = [];
-    // Deep foundation skirt + tilted stone platform.
-    cyl(op, 5.5, 6.1, 4.4, 10, { y: -1.6, color: C.stoneDark });
-    cyl(op, 5.3, 5.6, 0.6, 10, { y: 0.9, color: C.stone });
+    // Deep foundation skirt in weathered strata + tilted stone platform, so
+    // the downhill face reads as a rocky promontory rather than a pedestal.
+    cyl(op, 5.4, 6.1, 7.0, 10, { y: -6.4, color: C.stoneDark });
+    cyl(op, 5.2, 5.6, 3.2, 10, { y: -1.6, color: C.stoneWarm });
+    cyl(op, 5.0, 5.2, 1.2, 10, { y: 0.4, color: C.stone });
     cyl(op, 4.5, 4.5, 0.18, 10, { y: 1.22, color: C.stoneLight });
+    // Rough boulders where the platform meets the slope.
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.05 + 0.3;
+      box(op, 1.0, 0.55, 0.8, {
+        x: Math.cos(a) * 5.5, y: 0.12, z: Math.sin(a) * 5.5,
+        ry: a, color: i % 2 ? C.stoneDark : C.stone,
+      });
+    }
     // Standing stones, some tall, one fallen.
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * TAU + 0.18;
@@ -989,9 +1090,15 @@ export function createStructures(THREE, deps) {
         candidates.push(a);
       }
     }
-    candidates.sort((a, b) => (a.z - b.z) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-
-    // Deterministic de-overlap: earlier anchors win.
+    // Deterministic de-overlap with a priority order: rare, large anchors
+    // (bridges, then pavilions) win over small shrines so a crossing never gets
+    // crowded out. Separation scales with the painted footprints, with extra
+    // room between two of the same type and around bridges.
+    const priority = { bridge: 0, pavilion: 1, beacon: 2, ruins: 3 };
+    candidates.sort((a, b) =>
+      (priority[a.type] - priority[b.type]) ||
+      (a.z - b.z) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const kept = [];
     for (let i = 0; i < candidates.length; i++) {
       const a = candidates[i];
@@ -1000,11 +1107,16 @@ export function createStructures(THREE, deps) {
         const b = kept[j];
         const dx = a.x - b.x;
         const dz = a.z - b.z;
-        const sep = Math.min(18, (TYPE_META[a.type].radius + TYPE_META[b.type].radius) * 0.6);
+        let sep = Math.max(22, (TYPE_META[a.type].radius + TYPE_META[b.type].radius) * 1.05);
+        if (a.type === b.type) sep = Math.max(sep, 34);
+        if (a.type === "bridge" || b.type === "bridge") sep = Math.max(sep, 46);
+        sep = Math.min(sep, 52);
         if (dx * dx + dz * dz < sep * sep) { ok = false; break; }
       }
       if (ok) kept.push(a);
     }
+    // Back to z order so instance slots and the minimap list stay stable.
+    kept.sort((a, b) => (a.z - b.z) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     activeAnchors = kept;
 
     const counts = { beacon: 0, pavilion: 0, bridge: 0, ruins: 0 };
