@@ -16,6 +16,7 @@ import {
   detectQualityTier,
   createStatsOverlay,
 } from "./performance.js";
+import { createOnboarding } from "./onboarding.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
 
 (() => {
@@ -929,6 +930,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
       terrainUniforms,
       get controls() { return controls; },
+      get onboarding() { return onboarding; },
       getState: () => ({
         speed, scroll, shipX, shipY, shipZ, yaw, pitch,
         vx: velX, vy: velY, vz: velZ,
@@ -1599,6 +1601,19 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   function initOrbs() {
     for (let i = 0; i < ORB_COUNT; i++) {
       placeOrb(orbs[i], i < 4 ? "near" : (i < 12 ? "ahead" : "any"));
+    }
+    // First flight (LD-034): a short welcome trail straight ahead at cruise
+    // altitude, so the opening seconds always include a pickup even when the
+    // scattered lights land off the flight path.
+    if (onboarding.isFirstRun()) {
+      const trail = [[0, 13], [-1.7, 24], [1.7, 35]];
+      for (let i = 0; i < trail.length; i++) {
+        const o = orbs[i];
+        o.x = shipX + trail[i][0];
+        o.y = shipY;
+        o.z = shipZ - trail[i][1];
+        o.phase = i * 2.1;
+      }
     }
   }
 
@@ -2646,6 +2661,34 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // app.js only ever reads its per-frame state contract.
   const controls = createControls({ canvas });
 
+  // First-flight onboarding (LD-034): one goal at a time for new players,
+  // with a hint that follows the device actually in use. Returning players
+  // (stored flag or an existing journey) never see it.
+  const onboarding = createOnboarding({
+    getInput: () => controls.state,
+    getPlayer: () => ({ x: shipX, y: shipY, z: shipZ, yaw }),
+    getBeacon: () => {
+      // Only shrines ahead of the ship count: the opening stretch also has one
+      // behind spawn, and pointing backwards would be a bad first goal.
+      let ahead = null;
+      let aheadD = Infinity;
+      const list = structures.structures;
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        if (!s || s.type !== "beacon" || s.z >= shipZ - 20) continue;
+        const d = Math.hypot(s.x - shipX, s.z - shipZ);
+        if (d < aheadD) { aheadD = d; ahead = s; }
+      }
+      return ahead ? { x: ahead.x, z: ahead.z, distance: aheadD } : null;
+    },
+    getOrbs: () => orbs,
+    getCarried: () => gameplay.stats().carried,
+    hasProgress: () => {
+      const s = gameplay.stats();
+      return s.litShrines > 0 || s.delivered > 0;
+    },
+  });
+
   // Pre-start: Enter / Space dismisses the intro (same as the button).
   window.addEventListener("keydown", (e) => {
     if (started || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -2961,9 +3004,16 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       applyMix(true);
     }
 
-    tip.classList.remove("is-hidden");
+    // First-run onboarding owns the first minute's prompts; the one-line tip
+    // would just duplicate them. Returning players keep the usual tip.
+    const onboardingActive = onboarding.begin();
     clearTimeout(tipTimer);
-    tipTimer = setTimeout(() => tip.classList.add("is-hidden"), 5000);
+    if (onboardingActive) {
+      tip.classList.add("is-hidden");
+    } else {
+      tip.classList.remove("is-hidden");
+      tipTimer = setTimeout(() => tip.classList.add("is-hidden"), 5000);
+    }
   }
 
   let perfLast = 0;
@@ -3037,6 +3087,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     time += dt;
 
     const input = controls.sample(dt);
+    onboarding.update(dt, input, started);
 
     if (started) {
       // Aim first: `look` is a per-frame angular delta in radians.
@@ -3202,6 +3253,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     const found = gameplay.drainEvents();
     let blooms = 0;
     for (let i = 0; i < found.length; i++) {
+      onboarding.onGameplayEvent(found[i]);
       if (found[i].bloom) blooms++;
       if (found[i].kind === "delivery") playDeliveryChime(found[i]);
       if (found[i].kind === "payout") {
