@@ -4,6 +4,11 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.14.0 — 2026-12-17
+
+- Audio settings panel (top bar or `O`): master, ambience and effects volume
+  sliders wired to the WebAudio buses, persisted across reloads.
+
 ## 0.13.0 — 2026-12-17
 
 - Structures now fade with distance like flora and fauna (no more crisp

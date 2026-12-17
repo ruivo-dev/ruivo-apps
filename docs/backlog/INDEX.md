@@ -30,7 +30,7 @@ Updated: 2026-12-17 · 35 items
 | LD-022 | WS-9 | Wind: downstream-only bonus and feedback | done | ws13-polish |
 | LD-023 | WS-9 | Delivery chime and persistent lit shrines | done | ws13-polish |
 | LD-024 | WS-4 | Structures distance fog | done | ws12-structures |
-| LD-025 | WS-10 | In-game audio settings | claimed | ws15-settings |
+| LD-025 | WS-10 | In-game audio settings | done | ws15-settings |
 | LD-026 | WS-R | Engine evaluation spike | claimed | ws16-engine |
 | LD-027 | WS-R | Controls overhaul: desktop, gamepad, mobile | claimed | ws17-controls |
 | LD-028 | WS-R | Flight model rework: hover, brake, reverse | claimed | ws17-controls |
