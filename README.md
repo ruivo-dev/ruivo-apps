@@ -10,6 +10,7 @@ Pure HTML/CSS/JS — no dependencies, no backend, no secrets.
 portal/              home page at / (built and served from dist/)
 apps/<slug>/         a self-contained app, served at /<slug>/
 scripts/build.sh     copies portal/ + apps/*/ into dist/
+.github/workflows/   GitHub Actions workflow that deploys dist/ to GitHub Pages
 ```
 
 Every app is a folder under `apps/` with its own `index.html` and assets, using
@@ -27,23 +28,19 @@ python3 -m http.server 8080 --directory dist
 
 1. Create `apps/<slug>/index.html` (plus any CSS/JS assets).
 2. Add a card in `portal/index.html` linking to `/<slug>/`.
-3. Commit and push. Cloudflare Pages rebuilds `dist/` automatically.
+3. Commit and push. GitHub Actions rebuilds and deploys `dist/` automatically.
 
 Use relative asset paths (`styles.css`, not `/styles.css`) inside each app so
 they resolve under `/<slug>/`.
 
-## One-time Cloudflare Pages setup
+## Deployment
 
-1. Create an empty GitHub repo, e.g. `ruivo-dev/ruivo-apps`.
-2. Push this repo to it.
-3. Cloudflare dashboard → **Workers & Pages** → **Create** → **Pages** →
-   **Connect to Git** → authorize GitHub → select the repo.
-4. Build settings:
-   - Build command: `bash scripts/build.sh`
-   - Build output directory: `dist`
-5. After the first deploy: **Custom domains** → add `apps.ruivo.dev`.
-   - If Cloudflare does not create the DNS record automatically, add:
-     `CNAME`, name `apps`, target `ruivo-apps.pages.dev`, proxied.
+- **Host:** GitHub Pages via `.github/workflows/pages.yml`.
+- **Source:** every push to `main` runs `bash scripts/build.sh` and deploys
+  `dist/` using GitHub's built-in `GITHUB_TOKEN` — no stored secrets.
+- **Custom domain:** `apps.ruivo.dev` via repository Pages settings.
+- **DNS:** Cloudflare zone `ruivo.dev`, record `apps` CNAME → `ruivo-dev.github.io`
+  (DNS-only / grey cloud).
 
-No Cloudflare API token or application secrets are stored in this repo. Runtime
-secrets for future APIs will live on the host running them, never here.
+Runtime secrets for future APIs will live on the host running them, never in
+this repo or in GitHub Actions.
