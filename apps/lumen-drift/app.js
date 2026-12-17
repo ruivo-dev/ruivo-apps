@@ -8,6 +8,7 @@ import { createGameplay } from "./gameplay.js";
 import { createWind } from "./wind.js";
 import { createFauna } from "./fauna.js";
 import { createShips } from "./ships.js";
+import { createControls } from "./controls.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
 
 (() => {
@@ -46,46 +47,63 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   };
   const fract = (x) => x - Math.floor(x);
 
-  // ---------- Flight tuning (LD-018) ----------
-  // One block for pace, handling and camera. The feel pass keeps cruise calm
-  // and readable; boost (river currents) stays the one fast, exciting moment.
+  // ---------- Flight model (LD-028) ----------
+  // Free flight with momentum: throttle, reverse, strafe, vertical thrust,
+  // brake and hover. One block for thrust, damping, limits and attitude.
   const FLIGHT = {
-    cruiseBase: 17,        // units/s at the start (LD-018: was 22)
-    cruiseGrowth: 0.008,   // extra speed per world unit travelled (was 0.012)
-    cruiseGrowthMax: 7,    // cap on the distance bonus (was 10)
-    idleSpeed: 9,          // intro fly-by speed (was 12)
-    steerDamp: 7,          // key/pointer input smoothing
-    idleSteerDamp: 4,
-    yawRate: 1.95,         // max turn rate at full stick (rad/s)
-    yawDamp: 6,
-    climbSpeed: 10.5,      // max climb rate (units/s)
-    climbDamp: 6,
-    bankMax: 0.55,         // ship roll clamp (was 0.75)
-    bankSteer: 0.46,       // roll from steering (was 0.62)
-    bankYaw: 0.08,         // roll from turn rate (was 0.1)
-    bankDamp: 4.5,         // (was 5)
-    pitchMax: 0.26,        // nose pitch from climb rate (was 0.34)
-    pitchDamp: 4.5,        // (was 5)
+    // Translation (units/s of acceleration, speeds in units/s)
+    thrust: 15,            // forward acceleration at full throttle
+    reverseThrust: 8.5,    // weaker reverse acceleration
+    strafeThrust: 8,       // lateral acceleration
+    verticalThrust: 11,    // climb / dive acceleration
+    boostMul: 1.9,         // thrust + speed-cap multiplier while boosting
+    maxSpeed: 23,          // soft horizontal speed cap
+    maxBoostSpeed: 35,     // cap while boosting
+    maxClimb: 13,
+    maxDive: 17,
+    drag: 0.6,             // baseline damping (1/s): low = long momentum
+    brakeDrag: 3.4,        // extra damping while braking
+    hoverDrag: 5.5,        // extra damping while hovering
+    hoverLift: 10,         // how firmly hover pins vertical speed
+    throttleDamp: 9,       // input smoothing
+    strafeDamp: 9,
+    liftDamp: 8,
+    // Aiming
+    pitchMin: -0.85,       // radians, nose down clamp
+    pitchMax: 0.8,         // radians, nose up clamp
+    // Attitude (visual only)
+    bankMax: 0.55,
+    bankStrafe: 0.5,
+    bankYaw: 0.06,
+    bankDamp: 5,
+    noseLift: 0.14,        // extra visual pitch from climb rate
+    // Terrain safety
+    hullClearance: 1.95,
+    ceiling: 22.5,
+    cushionDist: 6.5,
+    cushionDamp: 10,
+    // Intro fly-by autopilot
+    idleSpeed: 9,
   };
 
   const CAMERA = {
-    backBase: 9.4,         // chase distance behind the ship (was 9.2)
-    backSpeedComp: 6.4,    // lag compensation per unit of speed (was /5)
-    height: 2.0,           // above the ship (was 1.5)
-    heightSteer: 0.22,     // vertical steer bob (was 0.25)
-    heightDamp: 7,
-    followDamp: 4.6,       // (was 5.0)
-    lookAhead: 20.0,       // forward look-ahead at rest (was 18)
-    lookAheadSpeed: 5.0,   // extra look-ahead per unit of speed (was /5.2)
-    lookSteer: 1.1,        // lateral look with steering (was 1.4)
-    lookDamp: 4.6,         // (was 5.2)
-    rollSteer: 0.055,      // camera roll from steering (was 0.085)
-    rollDamp: 3.2,         // (was 3.6)
-    idleSway: 0.004,       // constant gentle sway (was 0.006)
-    shake: 0.55,           // collect-pulse shake multiplier (was 1)
+    backBase: 9.6,         // chase distance behind the ship
+    backSpeedComp: 6.5,    // lag compensation per unit of speed
+    height: 2.1,           // above the ship
+    heightPitch: 1.6,      // camera drops as the nose pitches up
+    heightDamp: 6.5,
+    followDamp: 5.0,
+    lookAhead: 13.0,       // forward look-ahead at rest
+    lookAheadSpeed: 3.0,   // extra look-ahead per unit of speed
+    lookPitch: 0.55,       // how much aim pitch the look target follows
+    lookDamp: 6.0,
+    rollStrafe: 0.05,      // camera roll from strafing
+    rollDamp: 3.2,
+    idleSway: 0.004,       // constant gentle sway
+    shake: 0.55,           // collect-pulse shake multiplier
     fovBase: 72,           // landscape field of view
     fovMobile: 86,         // portrait field of view
-    fovBoost: 9,           // extra FOV, only while a current boosts the ship
+    fovBoost: 9,           // extra FOV while boosting / in a current
     fovDamp: 4.5,
   };
 
@@ -661,7 +679,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     speedLines.visible = boost > 0.02;
     if (!speedLines.visible) return;
     speedLineMat.color.copy(curAccent).lerp(curOrb, 0.35);
-    const travel = speedNow * dt * (1.4 + boost);
+    const travel = (4 + speedNow) * dt * (1.4 + boost);
     for (let i = 0; i < SPEED_LINES; i++) {
       const s = speedLineSeeds[i];
       s.z += travel;
@@ -801,6 +819,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     isStarted: () => started,
     render: () => renderer.render(scene, camera),
     onToggle: (active) => {
+      if (active) controls.toggleLegend(false);
       if (!audio) return;
       if (active) audio.ctx.suspend().catch(() => {});
       else if (started) audio.ctx.resume().catch(() => {});
@@ -811,7 +830,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   if (new URLSearchParams(window.location.search).has("debug")) {
     window.__lumenDebug = {
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
-      getState: () => ({ speed, scroll, shipX, shipY, shipZ, yaw, boost: wind.sample(shipX, shipY, shipZ, -Math.sin(yaw), -Math.cos(yaw)).boost, boostAmount }),
+      get controls() { return controls; },
+      getState: () => ({
+        speed, scroll, shipX, shipY, shipZ, yaw, pitch,
+        vx: velX, vy: velY, vz: velZ,
+        throttle: throttleAxis, strafe: strafeAxis, lift: liftAxis,
+        boost: wind.sample(shipX, shipY, shipZ, -Math.sin(yaw), -Math.cos(yaw)).boost,
+        boostAmount,
+      }),
     };
   }
 
@@ -2365,79 +2391,35 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let shipZ = 0;
   let yaw = 0;
   let yawRate = 0;
-  let vx = 0;
-  let vy = 0;
-  let bank = 0;
   let pitch = 0;
+  let velX = 0;
+  let velY = 0;
+  let velZ = 0;
+  let throttleAxis = 0;
+  let strafeAxis = 0;
+  let liftAxis = 0;
+  let bank = 0;
   let camX = shipX;
   let camY = shipY + 1.5;
   let camZ = 9.2;
   let lookX = shipX;
   let lookY = shipY + 0.2;
   let lookZ = -18;
-  let ix = 0;
-  let iy = 0;
-  let steerX = 0;
-  let steerY = 0;
   let camRoll = 0;
 
-  const keys = new Set();
-  const pointer = { active: false, id: null, startX: 0, startY: 0, dx: 0, dy: 0 };
+  // Unified input (keyboard / mouse / touch / gamepad) lives in controls.js.
+  // app.js only ever reads its per-frame state contract.
+  const controls = createControls({ canvas });
 
-  const KEYMAP = new Set(["arrowleft", "arrowright", "arrowup", "arrowdown", "a", "d", "w", "s"]);
-
+  // Pre-start: Enter / Space dismisses the intro (same as the button).
   window.addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (started || e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (KEYMAP.has(k)) {
-      if (started) e.preventDefault();
-      keys.add(k);
-      return;
-    }
-    if (!started && (k === "enter" || k === " ")) {
+    if (k === "enter" || k === " ") {
       e.preventDefault();
       startDrift();
     }
   });
-
-  window.addEventListener("keyup", (e) => {
-    keys.delete(e.key.toLowerCase());
-  });
-
-  window.addEventListener("blur", () => keys.clear());
-
-  canvas.addEventListener("pointerdown", (e) => {
-    if (!started) return;
-    if (pointer.active) return;
-    pointer.active = true;
-    pointer.id = e.pointerId;
-    pointer.startX = e.clientX;
-    pointer.startY = e.clientY;
-    pointer.dx = 0;
-    pointer.dy = 0;
-    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    e.preventDefault();
-  });
-
-  canvas.addEventListener("pointermove", (e) => {
-    if (!pointer.active || e.pointerId !== pointer.id) return;
-    pointer.dx = clamp((e.clientX - pointer.startX) / 46, -1, 1);
-    pointer.dy = clamp(-(e.clientY - pointer.startY) / 46, -1, 1);
-    e.preventDefault();
-  });
-
-  function endPointer(e) {
-    if (!pointer.active || e.pointerId !== pointer.id) return;
-    pointer.active = false;
-    pointer.id = null;
-    pointer.dx = 0;
-    pointer.dy = 0;
-  }
-
-  canvas.addEventListener("pointerup", endPointer);
-  canvas.addEventListener("pointercancel", endPointer);
-  canvas.addEventListener("lostpointercapture", endPointer);
-  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // ---------- World helpers ----------
   function shortestAngle(from, to) {
@@ -2449,13 +2431,17 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   // Soft valley-wall boundary: the tall rim mountains are scenery/boundary,
   // so keep the ship in the canyon and gently steer it along the valley.
+  // With free flight the ship can push sideways into the wall, so the
+  // outward part of the velocity is absorbed too (sliding along stays free).
   function keepInValley(dt) {
     const limit = corridorHalf(shipZ) + 1.0;
     const center = canyonCenter(shipZ);
     const off = shipX - center;
     const absOff = Math.abs(off);
     if (absOff <= limit) return;
-    shipX = center + (off > 0 ? 1 : -1) * limit;
+    const side = off > 0 ? 1 : -1;
+    shipX = center + side * limit;
+    if (velX * side > 0) velX = 0;
     const dc = canyonCenter(shipZ + 0.5) - canyonCenter(shipZ - 0.5);
     const yawDown = Math.atan(dc);
     const yawUp = yawDown + Math.PI;
@@ -2481,14 +2467,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     const b = curAccent.b * 0.8 + 0.2;
     const lx = rand(-0.18, 0.18);
     const lz = 0.85 + rand(0, 0.2);
-    const fX = -Math.sin(yaw), fZ = -Math.cos(yaw);
     emitParticle(
       toWorldX(lx, lz),
       shipY + bob + rand(-0.1, 0.08),
       toWorldZ(lx, lz),
-      fX * speed * 0.5 + rand(-0.4, 0.4),
-      rand(-0.35, 0.25),
-      fZ * speed * 0.5 + rand(-0.4, 0.4),
+      velX * 0.5 + rand(-0.4, 0.4),
+      velY * 0.3 + rand(-0.35, 0.25),
+      velZ * 0.5 + rand(-0.4, 0.4),
       rand(0.45, 0.95),
       rand(0.1, 0.2),
       r, g, b, 1.4, 0
@@ -2649,28 +2634,29 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     shipY = Math.max(5.0, terrainHeightJS(shipX, 0) + 5.2);
     yaw = 0;
     yawRate = 0;
-    vx = 0;
-    vy = 0;
-    bank = 0;
     pitch = 0;
+    // A gentle opening glide so the valley is alive on the first frame; the
+    // player can brake or hover immediately.
+    velX = 0;
+    velY = 0;
+    velZ = -6;
+    speed = 6;
+    throttleAxis = 0;
+    strafeAxis = 0;
+    liftAxis = 0;
+    bank = 0;
     camX = shipX;
     camY = shipY + CAMERA.height;
     camZ = shipZ + CAMERA.backBase;
     lookX = shipX;
     lookY = shipY + 0.2;
     lookZ = shipZ - CAMERA.lookAhead;
-    steerX = 0;
-    steerY = 0;
     camRoll = 0;
     setTargetPalette(0);
     snapPalette(0);
     pulse = 0.8;
     trailAccum = 0;
-    keys.clear();
-    pointer.active = false;
-    pointer.id = null;
-    pointer.dx = 0;
-    pointer.dy = 0;
+    controls.reset();
 
     initOrbs();
     clearParticles();
@@ -2758,65 +2744,104 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
     time += dt;
 
+    const input = controls.sample(dt);
+
     if (started) {
-      ix = 0;
-      iy = 0;
-      if (keys.has("arrowleft") || keys.has("a")) ix -= 1;
-      if (keys.has("arrowright") || keys.has("d")) ix += 1;
-      if (keys.has("arrowup") || keys.has("w")) iy += 1;
-      if (keys.has("arrowdown") || keys.has("s")) iy -= 1;
-      if (pointer.active) {
-        ix += pointer.dx;
-        iy += pointer.dy;
+      // Aim first: `look` is a per-frame angular delta in radians.
+      const yawStep = -input.look.x;
+      yaw += yawStep;
+      pitch = clamp(pitch + input.look.y, FLIGHT.pitchMin, FLIGHT.pitchMax);
+      yawRate = damp(yawRate, dt > 0 ? yawStep / dt : 0, 10, dt);
+
+      // Smooth translation intent so taps ease in and out.
+      throttleAxis = damp(throttleAxis, input.move.y, FLIGHT.throttleDamp, dt);
+      strafeAxis = damp(strafeAxis, input.move.x, FLIGHT.strafeDamp, dt);
+      liftAxis = damp(liftAxis, input.vertical, FLIGHT.liftDamp, dt);
+
+      const cp = Math.cos(pitch);
+      const fwdX = -Math.sin(yaw) * cp;
+      const fwdY = Math.sin(pitch);
+      const fwdZ = -Math.cos(yaw) * cp;
+      const rightX = Math.cos(yaw);
+      const rightZ = -Math.sin(yaw);
+
+      // Downstream bonus (LD-022): the current boosts hardest when the
+      // heading follows the river flow, so pass the ship's forward in.
+      const current = wind.sample(shipX, shipY, shipZ, fwdX, fwdZ);
+      boostAmount = damp(
+        boostAmount,
+        clamp(current.boost / 0.42, 0, 1) + (input.boost ? 0.5 : 0),
+        CAMERA.fovDamp,
+        dt
+      );
+
+      // Thrust: forward follows the aim (pitch up + throttle climbs),
+      // reverse is weaker, strafe stays horizontal, vertical is world-up.
+      // Hover cancels all drive so the ship actually comes to a stop.
+      const drive = input.hover ? 0 : 1;
+      const thrustAmount = (throttleAxis >= 0 ? FLIGHT.thrust : FLIGHT.reverseThrust) * throttleAxis * drive;
+      const thrustScale = (input.boost ? FLIGHT.boostMul : 1) * (1 + current.boost);
+      velX += (fwdX * thrustAmount * thrustScale + rightX * strafeAxis * FLIGHT.strafeThrust * drive) * dt;
+      velY += (fwdY * thrustAmount * thrustScale + (liftAxis * FLIGHT.verticalThrust + current.lift) * drive) * dt;
+      velZ += (fwdZ * thrustAmount * thrustScale + rightZ * strafeAxis * FLIGHT.strafeThrust * drive) * dt;
+
+      // Hover: bleed off all motion and pin altitude.
+      if (input.hover) {
+        const hf = Math.exp(-FLIGHT.hoverDrag * dt);
+        velX *= hf;
+        velZ *= hf;
+        velY = damp(velY, 0, FLIGHT.hoverLift, dt);
       }
-      ix = clamp(ix, -1, 1);
-      iy = clamp(iy, -1, 1);
-    } else {
-      ix = 0;
-      iy = 0;
-    }
+      // Brake: strong damping, still steerable.
+      if (input.brake) {
+        const bf = Math.exp(-FLIGHT.brakeDrag * dt);
+        velX *= bf;
+        velY *= bf;
+        velZ *= bf;
+      }
+      // Baseline drag: momentum without ice.
+      const dragF = Math.exp(-FLIGHT.drag * dt);
+      velX *= dragF;
+      velY *= dragF;
+      velZ *= dragF;
 
-    // Smooth the raw key input so taps and releases ease in and out instead
-    // of snapping the ship and camera sideways.
-    const steerLambda = started ? FLIGHT.steerDamp : FLIGHT.idleSteerDamp;
-    steerX = damp(steerX, ix, steerLambda, dt);
-    steerY = damp(steerY, iy, steerLambda, dt);
+      // Soft speed caps.
+      const speedCap = input.boost ? FLIGHT.maxBoostSpeed : FLIGHT.maxSpeed;
+      const hSpeed = Math.hypot(velX, velZ);
+      if (hSpeed > speedCap) {
+        const k = speedCap / hSpeed;
+        velX *= k;
+        velZ *= k;
+      }
+      velY = clamp(velY, -FLIGHT.maxDive, FLIGHT.maxClimb);
 
-    const prevShipY = shipY;
-    // Downstream bonus (LD-022): the current boosts hardest when the heading
-    // follows the river flow, so pass the ship's forward direction in.
-    const current = wind.sample(shipX, shipY, shipZ, -Math.sin(yaw), -Math.cos(yaw));
-    if (started) {
-      speed = (FLIGHT.cruiseBase + Math.min(scroll * FLIGHT.cruiseGrowth, FLIGHT.cruiseGrowthMax)) * (1 + current.boost);
-      boostAmount = damp(boostAmount, clamp(current.boost / 0.42, 0, 1), CAMERA.fovDamp, dt);
-      yawRate = damp(yawRate, -steerX * FLIGHT.yawRate, FLIGHT.yawDamp, dt);
-      yaw += yawRate * dt;
-      const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
-      shipX += fwdX * speed * dt;
-      shipZ += fwdZ * speed * dt;
-      vy = damp(vy, steerY * FLIGHT.climbSpeed, FLIGHT.climbDamp, dt);
-      shipY += vy * dt;
-      shipY += current.lift * dt; // river updraft
-      vx = fwdX * speed;
+      shipX += velX * dt;
+      shipY += velY * dt;
+      shipZ += velZ * dt;
+      speed = Math.hypot(velX, velY, velZ);
+      scroll += speed * dt;
 
-      // Soft terrain cushion: look a little ahead along the heading so ridge
-      // faces and the middle peaks lift the ship smoothly instead of popping.
-      const minY = terrainHeightJS(shipX, shipZ) + 1.95;
-      const aheadY = Math.max(minY, terrainHeightJS(shipX + fwdX * 6.5, shipZ + fwdZ * 6.5) + 1.95);
+      // Soft terrain cushion: look ahead along the direction of travel so
+      // ridge faces and the middle peaks lift the ship smoothly.
+      const minY = terrainHeightJS(shipX, shipZ) + FLIGHT.hullClearance;
+      const hLen = Math.hypot(velX, velZ);
+      const aheadX = hLen > 0.6 ? velX / hLen : fwdX;
+      const aheadZ = hLen > 0.6 ? velZ / hLen : fwdZ;
+      const aheadY = Math.max(minY, terrainHeightJS(shipX + aheadX * FLIGHT.cushionDist, shipZ + aheadZ * FLIGHT.cushionDist) + FLIGHT.hullClearance);
       if (shipY < minY) {
         shipY = minY;
-        vy = Math.max(0, vy);
+        velY = Math.max(0, velY);
       } else if (shipY < aheadY) {
-        shipY = damp(shipY, aheadY, 10, dt);
-        vy = Math.max(vy, 0);
+        shipY = damp(shipY, aheadY, FLIGHT.cushionDamp, dt);
+        velY = Math.max(velY, 0);
       }
       if (shipY < minY) shipY = minY;
-      if (shipY > 22.5) {
-        shipY = 22.5;
-        vy = Math.min(0, vy);
+      if (shipY > FLIGHT.ceiling) {
+        shipY = FLIGHT.ceiling;
+        velY = Math.min(0, velY);
       }
-      scroll += speed * dt;
     } else {
+      // Intro fly-by autopilot: drifts through the valley behind the card.
       speed = FLIGHT.idleSpeed;
       boostAmount = damp(boostAmount, 0, CAMERA.fovDamp, dt);
       yawRate = damp(yawRate, Math.sin(time * 0.22) * 0.42, 1.5, dt);
@@ -2824,8 +2849,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
       shipX += fwdX * speed * dt;
       shipZ += fwdZ * speed * dt;
-      vx = fwdX * speed;
-      vy = 0;
+      velX = fwdX * speed;
+      velY = 0;
+      velZ = fwdZ * speed;
+      pitch = damp(pitch, 0, 2, dt);
       const minY = terrainHeightJS(shipX, shipZ) + 2.4;
       const aheadIdle = terrainHeightJS(shipX + fwdX * 6.5, shipZ + fwdZ * 6.5) + 2.3;
       const targetY = Math.max(4.8, minY + 0.8, aheadIdle) + Math.sin(time * 0.42) * 1.3;
@@ -2870,8 +2897,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     // you can still fly underneath.
     const structureFloor = structures.floorAt(shipX, shipY, shipZ);
     if (structureFloor > shipY) {
-      shipY = Math.min(structureFloor, 22.5);
-      vy = Math.max(vy, 0);
+      shipY = Math.min(structureFloor, FLIGHT.ceiling);
+      velY = Math.max(velY, 0);
     }
     wind.update(dt, time, shipX, shipY, shipZ, started);
     gameplay.update(dt, time, shipX, shipY, shipZ, started);
@@ -2890,33 +2917,34 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     minimap.update(shipX, shipY, shipZ, yaw, started);
 
     const bob = Math.sin(time * 2.6) * 0.045;
-    const bankTarget = clamp(-steerX * FLIGHT.bankSteer - yawRate * FLIGHT.bankYaw, -FLIGHT.bankMax, FLIGHT.bankMax);
-    const moveVy = dt > 0 ? (shipY - prevShipY) / dt : 0;
-    const pitchTarget = clamp(moveVy / 16, -1, 1) * FLIGHT.pitchMax;
+    const bankTarget = clamp(-strafeAxis * FLIGHT.bankStrafe + yawRate * FLIGHT.bankYaw, -FLIGHT.bankMax, FLIGHT.bankMax);
     bank = damp(bank, bankTarget, FLIGHT.bankDamp, dt);
-    pitch = damp(pitch, pitchTarget, FLIGHT.pitchDamp, dt);
+    const visualPitch = clamp(pitch + clamp(velY / FLIGHT.maxClimb, -1, 1) * FLIGHT.noseLift, -1.1, 1.1);
     ship.position.set(shipX, shipY + bob, shipZ);
-    ship.rotation.set(pitch, yaw, bank);
+    ship.rotation.set(visualPitch, yaw, bank);
     refreshShipMaterials();
     for (const gm of shipGlowMats) {
       gm.mat.opacity = Math.max(0, gm.base * (0.86 + 0.16 * Math.sin(time * 3.2 + gm.phase) + pulse * 0.45));
     }
 
     const camFwdX = -Math.sin(yaw), camFwdZ = -Math.cos(yaw);
-    const camRightX = Math.cos(yaw), camRightZ = -Math.sin(yaw);
     // Feed forward the speed lag so the chase camera holds its intended
     // distance at any speed and during long turns.
-    const camBack = CAMERA.backBase - speed / CAMERA.backSpeedComp;
+    const camBack = CAMERA.backBase - Math.min(speed, 26) / CAMERA.backSpeedComp;
     camX = damp(camX, shipX - camFwdX * camBack, CAMERA.followDamp, dt);
     camZ = damp(camZ, shipZ - camFwdZ * camBack, CAMERA.followDamp, dt);
-    camY = damp(camY, shipY + CAMERA.height + steerY * CAMERA.heightSteer, CAMERA.heightDamp, dt);
+    camY = damp(camY, shipY + CAMERA.height - Math.sin(pitch) * CAMERA.heightPitch, CAMERA.heightDamp, dt);
     const camFloor = terrainHeightJS(camX, camZ) + 1.45;
     if (camY < camFloor) camY = camFloor;
-    const lookAhead = CAMERA.lookAhead + speed / CAMERA.lookAheadSpeed;
-    lookX = damp(lookX, shipX + camFwdX * lookAhead + camRightX * steerX * CAMERA.lookSteer, CAMERA.lookDamp, dt);
-    lookZ = damp(lookZ, shipZ + camFwdZ * lookAhead + camRightZ * steerX * CAMERA.lookSteer, CAMERA.lookDamp, dt);
-    lookY = damp(lookY, shipY + 0.2 + steerY * 0.4, CAMERA.lookDamp, dt);
-    camRoll = damp(camRoll, -steerX * CAMERA.rollSteer, CAMERA.rollDamp, dt);
+    // At rest (or reversing) pull the look target back toward the ship so it
+    // stays framed; at speed the camera looks further out ahead.
+    const fwdSpeed = velX * camFwdX + velZ * camFwdZ;
+    const lookScale = clamp(0.4 + fwdSpeed / 20, 0.2, 1);
+    const lookAhead = (CAMERA.lookAhead + Math.min(speed, 26) / CAMERA.lookAheadSpeed) * lookScale;
+    lookX = damp(lookX, shipX + camFwdX * lookAhead, CAMERA.lookDamp, dt);
+    lookZ = damp(lookZ, shipZ + camFwdZ * lookAhead, CAMERA.lookDamp, dt);
+    lookY = damp(lookY, shipY + 0.2 + Math.sin(pitch) * lookAhead * CAMERA.lookPitch, CAMERA.lookDamp, dt);
+    camRoll = damp(camRoll, -strafeAxis * CAMERA.rollStrafe, CAMERA.rollDamp, dt);
     camera.position.set(camX, camY, camZ);
     const shake = pulse * pulse * (started ? 1 : 0.35) * CAMERA.shake;
     if (shake > 0.001) {

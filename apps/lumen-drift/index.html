@@ -45,6 +45,7 @@
           <circle cx="12" cy="11.6" r="1.4" fill="currentColor"/>
         </svg>
       </button>
+      <button id="help-btn" class="icon-btn help-toggle" type="button" aria-label="Controls (?)" aria-controls="controls-legend" aria-expanded="false">?</button>
       <button id="sound-btn" class="icon-btn" type="button" aria-label="Mute sound" aria-pressed="false">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
           <path class="speaker" d="M4 9.2v5.6h3.6L12.8 19V5L7.6 9.2H4z" fill="currentColor"/>
@@ -90,20 +91,28 @@
 
       <div class="hints" aria-hidden="true">
         <div class="hint desktop-hint">
+          <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+          <span>Fly, strafe &amp; reverse</span>
+        </div>
+        <div class="hint desktop-hint">
+          <span class="keys"><kbd>Mouse</kbd></span>
+          <span>Look · drag or capture</span>
+        </div>
+        <div class="hint desktop-hint">
+          <span class="keys"><kbd>Space</kbd><kbd>C</kbd><kbd>Shift</kbd><kbd>X</kbd><kbd>H</kbd></span>
+          <span>Climb · boost · brake · hover</span>
+        </div>
+        <div class="hint desktop-hint">
           <span class="keys"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></span>
-          <span>Turn, climb &amp; explore</span>
+          <span>Look (arrows) · gamepad works too</span>
         </div>
         <div class="hint desktop-hint">
-          <span class="keys"><kbd>M</kbd></span>
-          <span>Minimap &amp; compass</span>
-        </div>
-        <div class="hint desktop-hint">
-          <span class="keys"><kbd>P</kbd></span>
-          <span>Photo mode</span>
+          <span class="keys"><kbd>M</kbd><kbd>P</kbd><kbd>?</kbd></span>
+          <span>Map · photo · controls</span>
         </div>
         <div class="hint touch-hint">
           <span class="touch-icon"></span>
-          <span>Drag anywhere to fly</span>
+          <span>Left stick to fly · drag the right side to look · Boost / Brake / Hover buttons</span>
         </div>
       </div>
 
@@ -113,7 +122,50 @@
     </div>
   </section>
 
-  <div id="tip" class="tip" aria-hidden="true">← → turn · ↑ ↓ climb · drag to steer anywhere in the valley</div>
+  <div id="tip" class="tip" aria-hidden="true">
+    <span class="desktop-hint">WASD fly · mouse look · Space/C up/down · Shift boost · X brake · H hover</span>
+    <span class="touch-hint">Left stick fly · right side look · Boost / Brake / Hover</span>
+  </div>
+
+  <section id="controls-legend" class="controls-legend" aria-hidden="true" aria-label="Controls">
+    <div class="legend-card" role="dialog" aria-modal="true" aria-labelledby="legend-title">
+      <div class="legend-head">
+        <h2 id="legend-title">Controls</h2>
+        <button class="icon-btn legend-close" type="button" data-legend-close aria-label="Close controls">✕</button>
+      </div>
+      <div class="legend-grid">
+        <div class="legend-col">
+          <h3>Desktop</h3>
+          <div class="legend-row"><span>Throttle / reverse</span><span class="legend-keys"><kbd>W</kbd><kbd>S</kbd></span></div>
+          <div class="legend-row"><span>Strafe</span><span class="legend-keys"><kbd>A</kbd><kbd>D</kbd></span></div>
+          <div class="legend-row"><span>Look</span><span class="legend-keys"><kbd>Mouse</kbd><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></span></div>
+          <div class="legend-row"><span>Climb / dive</span><span class="legend-keys"><kbd>Space</kbd><kbd>C</kbd></span></div>
+          <div class="legend-row"><span>Boost</span><span class="legend-keys"><kbd>Shift</kbd></span></div>
+          <div class="legend-row"><span>Brake</span><span class="legend-keys"><kbd>X</kbd></span></div>
+          <div class="legend-row"><span>Hover</span><span class="legend-keys"><kbd>H</kbd></span></div>
+          <div class="legend-row"><span>Capture mouse</span><span class="legend-keys"><kbd>L</kbd></span></div>
+        </div>
+        <div class="legend-col">
+          <h3>Gamepad</h3>
+          <div class="legend-row"><span>Throttle / strafe</span><span class="legend-keys"><kbd>Left stick</kbd></span></div>
+          <div class="legend-row"><span>Look</span><span class="legend-keys"><kbd>Right stick</kbd></span></div>
+          <div class="legend-row"><span>Boost</span><span class="legend-keys"><kbd>RT</kbd></span></div>
+          <div class="legend-row"><span>Brake</span><span class="legend-keys"><kbd>LT</kbd></span></div>
+          <div class="legend-row"><span>Hover</span><span class="legend-keys"><kbd>A</kbd></span></div>
+          <div class="legend-row"><span>Climb / dive</span><span class="legend-keys"><kbd>RB</kbd><kbd>LB</kbd></span></div>
+        </div>
+        <div class="legend-col">
+          <h3>Touch</h3>
+          <div class="legend-row"><span>Fly / steer</span><span class="legend-keys"><kbd>Left stick</kbd></span></div>
+          <div class="legend-row"><span>Look</span><span class="legend-keys"><kbd>Right drag</kbd></span></div>
+          <div class="legend-row"><span>Boost</span><span class="legend-keys"><kbd>Boost</kbd></span></div>
+          <div class="legend-row"><span>Brake</span><span class="legend-keys"><kbd>Brake</kbd></span></div>
+          <div class="legend-row"><span>Hover</span><span class="legend-keys"><kbd>Hover</kbd></span></div>
+        </div>
+      </div>
+      <p class="legend-note">Everything is remappable in code through the input contract in <code>controls.js</code>. <kbd>?</kbd> toggles this panel · <kbd>M</kbd> map · <kbd>P</kbd> photo.</p>
+    </div>
+  </section>
 
   <script type="module" src="app.js"></script>
 </body>
