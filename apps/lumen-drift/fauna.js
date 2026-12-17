@@ -128,7 +128,7 @@ export function createFauna(THREE, config) {
 
   var TAU = Math.PI * 2;
   var CELL = 24;
-  var ACTIVE_RADIUS = 84;
+  var ACTIVE_RADIUS = 104;
   var GRAZER_CAP = 56;
   var FISH_CAP = 132;
   var BIRD_CAP = 64;
@@ -146,8 +146,8 @@ export function createFauna(THREE, config) {
   var _white = new THREE.Color(0xffffff);
 
   // ---------- Shared distance fog (same numbers as ecosystem.js / terrain haze) ----------
-  var fogNear = { value: 42 };
-  var fogFar = { value: 132 };
+  var fogNear = { value: 45 };
+  var fogFar = { value: 185 };
   var fogColor = { value: colors.horizon.clone() };
 
   // ---------- Gouache material (two-band light + warm ink rim + fog mix) ----------
@@ -253,7 +253,7 @@ export function createFauna(THREE, config) {
     "  float dist = max(1.0, -mv.z);",
     "  gl_PointSize = aSize * uSizeScale * uPixelRatio * (240.0 / dist);",
     "  gl_PointSize = min(gl_PointSize, 64.0 * uPixelRatio);",
-    "  float fade = 1.0 - smoothstep(42.0, 122.0, dist);",
+    "  float fade = 1.0 - smoothstep(45.0, 180.0, dist);",
     "  vAlpha = aAlpha * fade;",
     "  gl_Position = projectionMatrix * mv;",
     "}",

@@ -66,7 +66,7 @@ const TYPE_META = {
   ruins: { name: "Ruined Observatory", radius: 7.0, cap: 3 },
 };
 
-const ACTIVE_RADIUS = 200;      // structures stream in/out around the ship
+const ACTIVE_RADIUS = 235;      // structures stream in/out around the ship
 const MOVE_STEP = 6;           // rebuild the active set after this much movement
 const PING_RADIUS = 42;        // WS-7 stub: proximity event radius
 const MAX_BEACON_POINTS = 8;

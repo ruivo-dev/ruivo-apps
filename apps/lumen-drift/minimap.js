@@ -35,7 +35,7 @@
 
 const TAU = Math.PI * 2;
 const HALF_PI = Math.PI / 2;
-const MAP_RANGE = 130;          // world units from map centre to rim
+const MAP_RANGE = 155;          // world units from map centre to rim
 const DRAW_INTERVAL_MS = 50;    // ~20 Hz redraw
 const TEXT_INTERVAL_MS = 250;   // ~4 Hz DOM distance text
 const LANDMARK_QUERY_RADIUS = 200;

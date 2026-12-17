@@ -18,7 +18,10 @@
  *   world.cellOf(x, z, size)                  // -> { cx, cz }
  *   world.rngFor(cx, cz, salt)                // deterministic seeded RNG for a cell
  *   world.hash01(cx, cz, salt)                // deterministic [0,1)
- *   world.landmarks(z)                        // landmark descriptors (WS-1 fills this in)
+ *   world.landmarks(z)                       // landmark descriptors
+ *   world.regionWeights(z)                   // soft weights of the 4 valley regions
+ *   world.regionTintAt(z)                    // palette multiplier for that z
+ *   world.regionSpeciesWeight(z, table)      // weighted species affinity
  */
 
 export const DEFAULT_SEED = 20261217;
@@ -253,14 +256,115 @@ export function landmarks(z, radius = 240) {
   return out;
 }
 
+// ---------- Regions along the valley (biome variety, LD-017) ----------
+// Four soft, overlapping bands drift along z. Weights are plain sines, so the
+// regions blend seamlessly by construction and stay deterministic. The phase
+// is derived from the seed, which lets the GPU shader (via a uniform) and the
+// CPU (via createWorld) agree on the same region layout.
+export const REGION_IDS = ["moss", "crystal", "autumn", "wetland"];
+export const REGION_NAMES = {
+  moss: "Mossy Valley",
+  crystal: "Crystal Highlands",
+  autumn: "Autumn Grove",
+  wetland: "Luminous Wetlands",
+};
+export const REGION_FREQ = 0.0058;             // ~1080-unit drift, ~130-220 per region
+export const REGION_PHASES = [0.0, 1.9, 3.7, 5.3];
+// Palette multipliers (around 1.0): green, violet, amber, cyan-teal.
+export const REGION_TINTS = [
+  [0.84, 1.1, 0.88],
+  [1.04, 0.9, 1.16],
+  [1.18, 0.95, 0.78],
+  [0.78, 1.0, 1.16],
+];
+
+export function regionPhaseForSeed(seed = DEFAULT_SEED) {
+  return hash01(11, 23, 77, seed) * Math.PI * 2;
+}
+
+// Soft weights for the 4 regions at z, normalised to sum 1.
+export function regionWeights(z, phase = 0, out) {
+  const w = out || [0, 0, 0, 0];
+  let sum = 0;
+  for (let i = 0; i < 4; i++) {
+    const v = 0.5 + 0.5 * Math.sin(z * REGION_FREQ + phase + REGION_PHASES[i]);
+    const s = v * v * v;                       // sharpen: one region usually leads
+    w[i] = s;
+    sum += s;
+  }
+  const inv = 1 / sum;
+  for (let i = 0; i < 4; i++) w[i] *= inv;
+  return w;
+}
+
+export function regionIndexAt(z, phase = 0) {
+  const w = regionWeights(z, phase, _regionScratch);
+  let best = 0;
+  for (let i = 1; i < 4; i++) if (w[i] > w[best]) best = i;
+  return best;
+}
+
+export function regionNameAt(z, phase = 0) {
+  return REGION_NAMES[REGION_IDS[regionIndexAt(z, phase)]];
+}
+
+// Weighted RGB multiplier for palettes at z (seamless across region changes).
+export function regionTintAt(z, phase = 0, out) {
+  const w = regionWeights(z, phase, _regionScratch);
+  const tint = out || [1, 1, 1];
+  tint[0] = tint[1] = tint[2] = 0;
+  for (let i = 0; i < 4; i++) {
+    const t = REGION_TINTS[i];
+    tint[0] += t[0] * w[i];
+    tint[1] += t[1] * w[i];
+    tint[2] += t[2] * w[i];
+  }
+  return tint;
+}
+
+// Weighted affinity from a { moss: 1.2, wetland: 0.6, ... } table. Missing
+// regions count as 0.
+export function regionSpeciesWeight(z, table, phase = 0) {
+  const w = regionWeights(z, phase, _regionScratch);
+  let s = 0;
+  for (let i = 0; i < 4; i++) {
+    const v = table[REGION_IDS[i]];
+    if (v !== undefined) s += w[i] * v;
+  }
+  return s;
+}
+
+const _regionScratch = [0, 0, 0, 0];
+
+// Shared GLSL mirror of regionWeights() for the terrain shader. JS and GLSL
+// must stay numerically equivalent (like terrainHeight); the phase arrives as
+// a uniform so the shader follows the seed.
+export const REGION_GLSL = `
+  float regionBand(float z, float phase, float p) {
+    float v = 0.5 + 0.5 * sin(z * ${REGION_FREQ.toFixed(6)} + phase + p);
+    return v * v * v;
+  }
+  vec4 regionWeights(float z, float phase) {
+    vec4 w = vec4(
+      regionBand(z, phase, ${REGION_PHASES[0].toFixed(6)}),
+      regionBand(z, phase, ${REGION_PHASES[1].toFixed(6)}),
+      regionBand(z, phase, ${REGION_PHASES[2].toFixed(6)}),
+      regionBand(z, phase, ${REGION_PHASES[3].toFixed(6)})
+    );
+    return w / (w.x + w.y + w.z + w.w);
+  }
+`;
+
 export function cellOf(x, z, size) {
   return { cx: Math.floor(x / size), cz: Math.floor(z / size) };
 }
 
 export function createWorld(options = {}) {
   const seed = (options.seed === undefined ? DEFAULT_SEED : options.seed) >>> 0;
+  const regionPhase = regionPhaseForSeed(seed);
   return {
     seed,
+    regionPhase,
     canyonCenter,
     corridorHalf,
     forkZone,
@@ -280,6 +384,11 @@ export function createWorld(options = {}) {
     canPlaceGround,
     canPlaceTall,
     landmarks,
+    regionWeights: (z, out) => regionWeights(z, regionPhase, out),
+    regionIndexAt: (z) => regionIndexAt(z, regionPhase),
+    regionNameAt: (z) => regionNameAt(z, regionPhase),
+    regionTintAt: (z, out) => regionTintAt(z, regionPhase, out),
+    regionSpeciesWeight: (z, table) => regionSpeciesWeight(z, table, regionPhase),
     cellOf,
     hash01: (x, y, salt = 0) => hash01(x, y, salt, seed),
     hashUint: (x, y, salt = 0) => hashUint(x, y, seed, salt),

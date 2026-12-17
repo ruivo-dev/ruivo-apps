@@ -25,6 +25,7 @@
  *     batch: "reeds",             // instanced batch key (or null for augments / drift)
  *     build: fn,                  // geometry builder (null for particle-only species)
  *     biomeWeights: { river: 1, glade: 0.45 },  // rejection weight per world biome
+ *     regionWeights: { moss: 1.2, wetland: 0.6 }, // optional z-region affinity
  *     scale: [min, max],          // per-instance scale range
  *     spacing: 0.65,              // minimum distance to other props in the cell
  *     chance: 0.9, count: 2,      // per-cell placement rolls
@@ -494,6 +495,7 @@ export function createFlora(THREE, deps) {
     kind: "waterEdge",
     batch: "reeds",
     biomeWeights: { river: 1.0, glade: 0.45, ridge: 0.1 },
+    regionWeights: { moss: 0.9, crystal: 0.5, autumn: 0.8, wetland: 1.5 },
     scale: [0.8, 1.45],
     spacing: 0.65,
     chance: 0.85,
@@ -511,6 +513,7 @@ export function createFlora(THREE, deps) {
     kind: "ground",
     batch: "trees",
     biomeWeights: { glade: 1.0, ridge: 0.3 },
+    regionWeights: { moss: 1.2, crystal: 0.35, autumn: 1.5, wetland: 0.7 },
     scale: [0.9, 1.45],
     spacing: 2.1,
     chance: 0.6,
@@ -528,6 +531,7 @@ export function createFlora(THREE, deps) {
     kind: "ground",
     batch: "lanterns",
     biomeWeights: { glade: 1.0, river: 0.4, ridge: 0.25 },
+    regionWeights: { moss: 1.0, crystal: 0.5, autumn: 1.0, wetland: 1.5 },
     scale: [0.8, 1.35],
     spacing: 0.85,
     chance: 0.65,
@@ -545,6 +549,7 @@ export function createFlora(THREE, deps) {
     kind: "drySlope",
     batch: "rosettes",
     biomeWeights: { ridge: 1.0, peak: 0.5, glade: 0.25 },
+    regionWeights: { moss: 0.5, crystal: 1.6, autumn: 0.7, wetland: 0.6 },
     scale: [0.7, 1.3],
     spacing: 0.75,
     chance: 0.7,
