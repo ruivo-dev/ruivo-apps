@@ -15,6 +15,8 @@
  *     getOrbs: () => orbs,         // read-only access to [{ x, y, z }]
  *     getVisitors: () => visitors, // read-only access to [{ active, group, kind }]
  *     // optional: getStructures: () => structures, or structures: [...]
+ *     // optional fog of war (LD-011): hide landmarks/structures until seen.
+ *     isDiscovered: (id) => gameplay.has(id),
  *   });
  *   ...
  *   minimap.update(shipX, shipY, shipZ, yaw, started);
@@ -171,6 +173,9 @@ export function createMinimap(options = {}) {
     : (typeof options.structures === "function"
       ? options.structures
       : (Array.isArray(options.structures) ? () => options.structures : () => EMPTY));
+  // Optional discovery gate: when provided, landmarks/structures stay hidden
+  // until their id is discovered (LD-011). Without it the map behaves as before.
+  const isDiscovered = typeof options.isDiscovered === "function" ? options.isDiscovered : null;
 
   const range = Math.max(60, Math.min(260, Number(options.range) || MAP_RANGE));
   const drawInterval = Math.max(16, Number(options.throttleMs) || DRAW_INTERVAL_MS);
@@ -249,6 +254,7 @@ export function createMinimap(options = {}) {
   const theme = readThemeColors();
   const COL = buildColors(theme);
   const orbSprite = makeGlowSprite(theme.orb);
+  const revealSprite = makeGlowSprite(mixRgb(theme.violet, [255, 255, 255], 0.2));
 
   // ---------- River sampling buffers ----------
   const zSpan = range + 14;
@@ -275,6 +281,10 @@ export function createMinimap(options = {}) {
       lmCache = Array.isArray(list) ? list : EMPTY;
     }
     return lmCache;
+  }
+
+  function lmSeen(lm) {
+    return !isDiscovered || !lm || !!isDiscovered(lm.id);
   }
 
   // ---------- Canvas sizing ----------
@@ -388,22 +398,40 @@ export function createMinimap(options = {}) {
     let bestZ = -Infinity;
     let fallback = null;
     let fallbackAbs = Infinity;
+    // With fog of war the waypoint prefers the next *undiscovered* landmark so
+    // the trail always points at something new; discovered ones are only a
+    // fallback once everything in range is on the map.
+    let seenBestZ = -Infinity;
+    let seenAhead = null;
+    let seenFallback = null;
+    let seenFallbackAbs = Infinity;
     for (let i = 0; i < lms.length; i++) {
       const lm = lms[i];
       if (!lm) continue;
-      // "Next landmark ahead along -Z": the landmark with the largest z that is
-      // still ahead of (or barely behind) the ship's current z.
-      if (lm.z <= shipZ + 12 && lm.z > bestZ) {
-        bestZ = lm.z;
-        nextLm = lm;
-      }
+      const seen = lmSeen(lm);
       const ad = Math.abs(lm.z - shipZ);
-      if (ad < fallbackAbs) {
-        fallbackAbs = ad;
-        fallback = lm;
+      const ahead = lm.z <= shipZ + 12;
+      if (!seen) {
+        if (ahead && lm.z > bestZ) {
+          bestZ = lm.z;
+          nextLm = lm;
+        }
+        if (ad < fallbackAbs) {
+          fallbackAbs = ad;
+          fallback = lm;
+        }
+      } else {
+        if (ahead && lm.z > seenBestZ) {
+          seenBestZ = lm.z;
+          seenAhead = lm;
+        }
+        if (ad < seenFallbackAbs) {
+          seenFallbackAbs = ad;
+          seenFallback = lm;
+        }
       }
     }
-    if (!nextLm) nextLm = fallback;
+    if (!nextLm) nextLm = fallback || seenAhead || seenFallback;
     if (nextLm) {
       const dx = nextLm.x - shipX;
       const dz = nextLm.z - shipZ;
@@ -471,6 +499,31 @@ export function createMinimap(options = {}) {
       ctx.arc(px, py, size + 3.5, 0, TAU);
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawWaypoint(ctx, px, py, off) {
+    const t = nowMs() * 0.004;
+    const r = 5.2 + Math.sin(t) * 1.1;
+    ctx.globalAlpha = off ? 0.62 : 0.95;
+    ctx.strokeStyle = COL.accent;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(px, py - r);
+    ctx.lineTo(px + r, py);
+    ctx.lineTo(px, py + r);
+    ctx.lineTo(px - r, py);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.globalAlpha *= 0.38;
+    ctx.beginPath();
+    ctx.arc(px, py, r + 3.2, 0, TAU);
+    ctx.stroke();
+    ctx.globalAlpha = off ? 0.62 : 0.95;
+    ctx.fillStyle = COL.accent;
+    ctx.beginPath();
+    ctx.arc(px, py, 1.5, 0, TAU);
+    ctx.fill();
     ctx.globalAlpha = 1;
   }
 
@@ -582,6 +635,16 @@ export function createMinimap(options = {}) {
         py = cy + dz * scale;
       }
       const isNext = lm === nextLm;
+      if (!lmSeen(lm)) {
+        // Fog of war: only the active waypoint is hinted, everything else stays hidden.
+        if (isNext) drawWaypoint(ctx, px, py, off);
+        continue;
+      }
+      // Revealed map area: a soft painted halo under the landmark glyph.
+      const halo = Math.max(20, Math.min(58, (Number(lm.radius) || 14) * scale * 2.6));
+      ctx.globalAlpha = off ? 0.12 : 0.24;
+      ctx.drawImage(revealSprite, px - halo / 2, py - halo / 2, halo, halo);
+      ctx.globalAlpha = 1;
       drawLandmark(ctx, px, py, lm, off, isNext);
     }
 
@@ -590,6 +653,7 @@ export function createMinimap(options = {}) {
     for (let i = 0; i < structs.length; i++) {
       const s = structs[i];
       if (!s || s.active === false) continue;
+      if (isDiscovered && !isDiscovered(s.id)) continue;
       const dx = s.x - sx;
       const dz = s.z - sz;
       const dist = Math.sqrt(dx * dx + dz * dz);
@@ -869,7 +933,7 @@ export function createMinimap(options = {}) {
     }
 
     if (lmNameEl || lmDistEl) {
-      const nm = lmNameFor(nextLm);
+      const nm = nextLm && !lmSeen(nextLm) ? "Waypoint" : lmNameFor(nextLm);
       const dtxt = nextLm ? Math.round(nextLmDist) + "u" : "\u2014";
       if (lmNameEl && nm !== lastLmName) {
         lastLmName = nm;
