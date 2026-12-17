@@ -311,7 +311,11 @@ export function createGameplay(THREE, deps = {}) {
     if (!lightHudEl) return;
     const show = carried > 0 || combo > 1;
     lightHudEl.classList.toggle("is-show", show);
-    if (!show) return;
+    if (!show) {
+      // Idle: no carried lights and no streak, so keep the HUD out of the way.
+      if (lightHintEl) lightHintEl.textContent = "";
+      return;
+    }
     lightCountEl.textContent = "\u2726 " + carried;
     lightComboEl.textContent = combo > 1 ? "\u00d7" + comboMult() + " \u00b7 " + combo : "";
     lightSeasonEl.textContent = seasonDots();
@@ -326,7 +330,7 @@ export function createGameplay(THREE, deps = {}) {
   function setHint(text) {
     if (text === hintText) return;
     hintText = text;
-    if (lightHintEl) lightHintEl.textContent = text;
+    if (lightHintEl) lightHintEl.textContent = carried > 0 ? text : "";
   }
 
   // Called by the app whenever a drifting light is collected.

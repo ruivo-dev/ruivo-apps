@@ -42,7 +42,7 @@
  * Budget (worst case)
  * -------------------
  *   InstancedMesh: grazers (<=56), fish (<=132), birds (<=64)
- *   Points: one additive cloud (<=256) for eyes / fireflies / splash droplets
+ *   Points: one additive cloud (<=160) for eyes / fireflies / splash droplets
  *   Draw calls: 4. Triangles: ~7k worst case, typically ~4k.
  *   No per-frame allocations; all scratch objects are module-scoped.
  *
@@ -51,7 +51,7 @@
  * Opaque animals use the same two-band gouache shader + ink rim as ecosystem.js
  * (sun uniform wired to setSunView). Vertex colours stay earthy; additive
  * glints read accent/secondary/orb live from the shared Color instances. Fog is
- * injected at 42..132 depth, mixing to mix(horizon, orb, 0.34) like the terrain.
+ * injected at 32..108 depth, mixing to mix(horizon, orb, 0.34) like the terrain.
  */
 import { createWorld } from "./world.js";
 
@@ -132,7 +132,7 @@ export function createFauna(THREE, config) {
   var GRAZER_CAP = 56;
   var FISH_CAP = 132;
   var BIRD_CAP = 64;
-  var SPARK_CAP = 256;
+  var SPARK_CAP = 160;
   var LEAP_FRAC = 0.17;
   var SPAWN_X = canyonCenter(0);
   var SPAWN_Z = 0;
@@ -146,8 +146,8 @@ export function createFauna(THREE, config) {
   var _white = new THREE.Color(0xffffff);
 
   // ---------- Shared distance fog (same numbers as ecosystem.js / terrain haze) ----------
-  var fogNear = { value: 42 };
-  var fogFar = { value: 132 };
+  var fogNear = { value: 32 };
+  var fogFar = { value: 108 };
   var fogColor = { value: colors.horizon.clone() };
 
   // ---------- Gouache material (two-band light + warm ink rim + fog mix) ----------
@@ -253,7 +253,7 @@ export function createFauna(THREE, config) {
     "  float dist = max(1.0, -mv.z);",
     "  gl_PointSize = aSize * uSizeScale * uPixelRatio * (240.0 / dist);",
     "  gl_PointSize = min(gl_PointSize, 64.0 * uPixelRatio);",
-    "  float fade = 1.0 - smoothstep(42.0, 122.0, dist);",
+    "  float fade = 1.0 - smoothstep(30.0, 96.0, dist);",
     "  vAlpha = aAlpha * fade;",
     "  gl_Position = projectionMatrix * mv;",
     "}",
@@ -721,8 +721,8 @@ export function createFauna(THREE, config) {
 
     // --- Fireflies over glade / moss spots (salt 205) ---
     rng = world.rngFor(cx, cz, 205);
-    if (rng() < 0.4) {
-      for (a = 0; a < 5; a++) {
+    if (rng() < 0.3) {
+      for (a = 0; a < 3; a++) {
         var fx0 = (cx + 0.1 + 0.8 * rng()) * CELL;
         var fz0 = (cz + 0.1 + 0.8 * rng()) * CELL;
         if (!clearOfSpawn(fx0, fz0, 5)) continue;
@@ -733,7 +733,7 @@ export function createFauna(THREE, config) {
           valleyOnly: true,
         })) continue;
         if (world.biomeAt(fx0, fz0) === "peak") continue;
-        var fyCount = 3 + Math.floor(rng() * 3);
+        var fyCount = 2 + Math.floor(rng() * 2);
         for (i = 0; i < fyCount; i++) {
           var fa = rng() * TAU;
           var fr = 0.4 + rng() * 1.8;
@@ -747,7 +747,7 @@ export function createFauna(THREE, config) {
             amp2: 0.25 + rng() * 0.5,
             phase: rng() * TAU,
             speed: 0.5 + rng() * 0.5,
-            role: rng() < 0.7 ? 2 : 0,
+            role: rng() < 0.7 ? 0 : 1,
             spark: -1,
           });
         }
@@ -1066,7 +1066,7 @@ export function createFauna(THREE, config) {
       sparkPos[o + 1] = f.y + Math.sin(t * 1.7 + 0.6) * f.amp2;
       sparkPos[o + 2] = f.z + Math.cos(t * 0.8 + 0.4) * f.amp;
       var tw = 0.5 + 0.5 * Math.sin(time * 1.7 + f.phase * 2.3);
-      sparkAlpha[f.spark] = 0.22 + 0.68 * tw;
+      sparkAlpha[f.spark] = 0.12 + 0.4 * tw;
     }
   }
 
@@ -1087,8 +1087,8 @@ export function createFauna(THREE, config) {
     pointSecondary.value = colors.secondary;
     pointOrb.value = colors.orb;
     pointPixelRatio.value = dpr;
-    pointOpacity.value = 0.68 + 0.3 * activity;
-    pointSizeScale.value = 0.9 + 0.12 * activity;
+    pointOpacity.value = 0.5 + 0.2 * activity;
+    pointSizeScale.value = 0.8 + 0.1 * activity;
     fogColor.value.copy(colors.horizon).lerp(colors.orb, 0.34);
     _c.setRGB(1, 1, 1).lerp(colors.accent, 0.05).lerp(colors.secondary, 0.03);
     faunaMat.uniforms.uTint.value.copy(_c);
