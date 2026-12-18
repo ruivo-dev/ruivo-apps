@@ -78,3 +78,8 @@ updated: 2026-12-17
   the orchestrator after a note in the item file.
 - The game's deploy branch is `main` (GitHub Pages); `lumen-drift` is the
   integration branch.
+- **Automation**: an "orchestration tick" runs every 45 minutes (T3
+  automation, 7-day window, created 2026-12-18 for LD-012). Each tick merges
+  and releases any finished branch, then dispatches the next wave from the
+  `todo` queue and adds new follow-ups as items, so the queue never runs dry.
+  Pause it from the automations list if you want to take the wheel.
