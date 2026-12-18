@@ -4,6 +4,17 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.20.0 — 2026-12-18
+
+- Meta progression ([docs/meta-progression.md](docs/meta-progression.md)): a
+  Lumen wallet earned from delivered lights, chapter blooms, landmark and
+  structure discoveries, first region visits and distance milestones.
+- Hangar UI (`I` or the ✺ button, Esc closes): 6 ship skins, 6 trails and 4
+  region postcards to unlock and equip, with in-play toasts for new unlocks.
+- Cosmetic only - nothing gates the base loop. One versioned localStorage
+  blob (`lumen-drift:meta:v1`) with a liberal reader and an
+  `exportSave()`/`importSave()` seam for the LD-008 backend.
+
 ## 0.19.0 — 2026-12-17
 
 - Three.js upgraded from r160 to r187 (current release), vendored as the

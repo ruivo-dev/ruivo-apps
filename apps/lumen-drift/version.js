@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.19.0";
+export const VERSION = "0.20.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.20.0",
+    notes: [
+      "Meta progression: Lumen wallet earned from deliveries, blooms, discoveries and distance",
+      "Hangar (I or the ✺ button): 6 ship skins, 6 trails, 4 region postcards to unlock and equip",
+      "Cosmetic-only unlocks, persisted locally with an export/import seam for the future backend",
+    ],
+  },
   {
     version: "0.19.0",
     notes: [
