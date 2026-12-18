@@ -17,6 +17,7 @@ import {
   createStatsOverlay,
 } from "./performance.js";
 import { createOnboarding } from "./onboarding.js";
+import { createMetaProgression } from "./meta.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
 
 (() => {
@@ -2661,6 +2662,33 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // app.js only ever reads its per-frame state contract.
   const controls = createControls({ canvas });
 
+  // ---------- Meta progression: hangar, unlocks and loadout (LD-035) ----------
+  // Cosmetic only: skins repaint the scout, trails tint the engine ribbon.
+  // Flight, carry and storm rules never read this state (see meta.js).
+  let equippedTrailHex = null;
+  const trailTint = new THREE.Color();
+  const meta = createMetaProgression({
+    onLoadout: () => applyMetaLoadout(),
+    onOpen: () => {
+      if (photo.active) photo.setActive(false);
+      if (controls.legendOpen) controls.toggleLegend(false);
+    },
+  });
+  function applyMetaLoadout() {
+    const skin = meta.equipped("skin");
+    if (skin && skin.colors) {
+      curInk.setHex(skin.colors.ink);
+      curHull.setHex(skin.colors.hull);
+      curHullDark.setHex(skin.colors.hullDark);
+      curWing.setHex(skin.colors.wing);
+      curGlass.setHex(skin.colors.glass);
+    }
+    const trail = meta.equipped("trail");
+    equippedTrailHex = trail && typeof trail.hex === "number" ? trail.hex : null;
+  }
+  applyMetaLoadout();
+  if (window.__lumenDebug) window.__lumenDebug.meta = meta;
+
   // First-flight onboarding (LD-034): one goal at a time for new players,
   // with a hint that follows the device actually in use. Returning players
   // (stored flag or an existing journey) never see it.
@@ -2692,6 +2720,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // Pre-start: Enter / Space dismisses the intro (same as the button).
   window.addEventListener("keydown", (e) => {
     if (started || e.metaKey || e.ctrlKey || e.altKey) return;
+    // The hangar owns the keyboard while it is open (Enter activates items).
+    if (meta.isOpen) return;
     const k = e.key.toLowerCase();
     const t = e.target;
     const typing = t && ((t.tagName === "INPUT" && t.type !== "range") ||
@@ -2755,9 +2785,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   function emitTrail() {
     const bob = Math.sin(time * 2.6) * 0.045;
-    const r = curAccent.r * 0.7 + 0.3;
-    const g = curAccent.g * 0.8 + 0.2;
-    const b = curAccent.b * 0.8 + 0.2;
+    // The equipped trail tints the ribbon; the default ("Season Ribbon")
+    // keeps following the live season accent.
+    const tint = equippedTrailHex == null ? curAccent : trailTint.setHex(equippedTrailHex);
+    const r = tint.r * 0.7 + 0.3;
+    const g = tint.g * 0.8 + 0.2;
+    const b = tint.b * 0.8 + 0.2;
     const lx = rand(-0.18, 0.18);
     const lz = 0.85 + rand(0, 0.2);
     emitParticle(
@@ -2996,6 +3029,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     structures.reset();
     gameplay.reset();
     wind.reset();
+    meta.close();
+    meta.beginRun();
 
     audio = initAudio();
     if (audio) {
@@ -3163,6 +3198,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       shipZ += velZ * dt;
       speed = Math.hypot(velX, velY, velZ);
       scroll += speed * dt;
+      // LD-035: distance milestones feed the meta wallet (persisted odometer).
+      meta.addDistance(speed * dt);
 
       // Soft terrain cushion: look ahead along the direction of travel so
       // ridge faces and the middle peaks lift the ship smoothly.
@@ -3228,6 +3265,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     if (regionGateTimer <= 0) {
       regionGateTimer = 0.4;
       updateRegionGates(shipZ);
+      // LD-035: flying into a region collects its postcard (once).
+      if (started) meta.visitRegion(world.regionInfoAt(shipZ).id);
     }
     orbUniforms.uPulse.value = pulse;
     fireflyMat.uniforms.uPulse.value = pulse;
@@ -3254,6 +3293,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     let blooms = 0;
     for (let i = 0; i < found.length; i++) {
       onboarding.onGameplayEvent(found[i]);
+      // LD-035: deliveries, chapters and discoveries feed the meta wallet.
+      meta.awardEvent(found[i]);
       if (found[i].bloom) blooms++;
       if (found[i].kind === "delivery") playDeliveryChime(found[i]);
       if (found[i].kind === "payout") {
@@ -3339,6 +3380,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     updateParticles(dt);
     scheduleAudio();
     updateAudio();
+    meta.update(dt);
 
     renderer.render(scene, camera);
 

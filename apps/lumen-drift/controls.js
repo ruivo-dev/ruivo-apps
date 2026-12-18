@@ -111,7 +111,11 @@ export function createControls(deps = {}) {
 
   function isActive() {
     if (!hasDom) return false;
-    return doc.body.classList.contains("playing") && !doc.body.classList.contains("photo");
+    // The hangar overlay owns the screen while it is open (LD-035): no flight
+    // input underneath it, same as the controls legend and photo mode.
+    return doc.body.classList.contains("playing") &&
+      !doc.body.classList.contains("photo") &&
+      !doc.body.classList.contains("hangar-open");
   }
 
   // ---------- Legend overlay ----------
