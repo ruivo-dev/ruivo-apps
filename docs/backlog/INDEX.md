@@ -42,8 +42,8 @@ Updated: 2026-12-18 · 52 items
 | LD-034 | WS-R | Onboarding: the first 60 seconds | done | ws22-onboarding |
 | LD-035 | WS-R | Meta progression and unlocks | done | ws24-meta |
 | LD-036 | WS-R | Upgrade Three.js to current release | done | ws23-three |
-| LD-037 | WS-BE | Ghost ships v2: full pose replay instead of a marker | in-review | ws28-online |
-| LD-038 | WS-BE | Leaderboard integrity: per-pilot best, score bounds, run checks | in-review | ws28-online |
+| LD-037 | WS-BE | Ghost ships v2: full pose replay instead of a marker | done | ws28-online |
+| LD-038 | WS-BE | Leaderboard integrity: per-pilot best, score bounds, run checks | done | ws28-online |
 | LD-039 | WS-BE | Cloud save auth token and conflict merge | todo | null |
 | LD-040 | WS-PERF | Cut draw calls: merge static ship and structure detail meshes | claimed | ws27-perf |
 | LD-041 | WS-FEEL | Onboarding tuning: first-flight calm and playtest thresholds | claimed | ws29-polish |

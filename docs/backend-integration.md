@@ -1,6 +1,6 @@
 # Backend integration: daily world, cloud saves, leaderboard, ghost ships (LD-008, LD-037, LD-038)
 
-Status: LD-008 client on `ws26-client`; LD-037/LD-038 client half on `ws28-online` · 2026-12-18
+Status: LD-008 client on `ws26-client`; LD-037/LD-038 client on `ws28-online` (merged to `lumen-drift`); LD-037/LD-038 backend shipped and deployed (`pi4-homelab` `d253844`) · 2026-12-18
 
 The game is still a fully static Three.js app. Everything in this document is
 an optional layer on top of it: when the API is unreachable, disabled or slow,
@@ -180,10 +180,9 @@ Pilot names, scores and ghost paths are public to anyone reading the
 leaderboard/ghosts endpoints. Nothing else leaves the browser: no cookies, no
 fingerprinting, no email.
 
-## Backend follow-ups (LD-037/LD-038, not shipped from this branch)
+## Backend implementation (LD-037/LD-038, shipped)
 
-The client half is live, but `/home/ruivo/pi4-homelab` is production and was
-not modified. The exact backend changes still needed:
+The client half is merged to `lumen-drift`, and the backend half was implemented on `pi4-homelab` commit `d253844` and deployed to https://api.ruivo.dev on 2026-12-18 (migration `002_leaderboard_best` applied at startup). Implemented:
 
 1. **Dedupe migration + unique best row.** Add migration `002_leaderboard_best`
    in `api/src/db.js` (`MIGRATIONS`):
@@ -267,5 +266,4 @@ not modified. The exact backend changes still needed:
 
 - The intro board is the only leaderboard surface; an end-of-run summary would
   need a run-end state the game does not have yet.
-- Server-side changes in the section above (dedupe migration, upsert, score
-  bounds) still need to land in `pi4-homelab/api` and be deployed.
+- Server-side changes in the section above (dedupe migration, upsert, score bounds) landed in `pi4-homelab/api` (`d253844`) and are deployed.
