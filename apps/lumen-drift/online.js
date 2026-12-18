@@ -30,15 +30,57 @@ export const ONLINE_KEYS = Object.freeze({
   profile: "lumen-drift:profile-id:v1",
   name: "lumen-drift:pilot-name:v1",
   lastRun: "lumen-drift:last-run:v1",
+  best: "lumen-drift:best-run:v1",
 });
 
 export const GHOST_SAMPLE = 0.75;       // seconds between recorded frames
 export const GHOST_MAX_FRAMES = 1200;   // stays well under the API's 1500/64KB cap
 export const GHOST_MIN_FRAMES = 4;      // shorter runs are not worth posting
 export const GHOST_MIN_DISTANCE = 20;   // ...and neither are parked ones
+export const GHOST_BANK_GAIN = 0.35;    // yaw rate (rad/s) -> visual roll
+export const GHOST_BANK_MAX = 0.55;     // matches FLIGHT.bankMax
+export const GHOST_PITCH_MAX = 0.5;     // climb/dive nose tilt cap
 export const SAVE_PUSH_SECONDS = 8;     // cloud-save push throttle
 export const NAME_MAX = 24;             // matches the API's name limit
 export const LAST_RUN_KEEP_MS = 7 * 24 * 3600 * 1000;
+
+// LD-038 score bounds, derived from the game loop's own math:
+//   - 16 drifting lights recycle >= 134 units away at a 35 u/s boost cap:
+//     <= 16 * 35 / 134 ~= 4.18 collected lights per second;
+//   - a bloomed chapter pays 12 lights every 3 beacon shrines, spaced 245
+//     units: <= 12 * 35 / (3 * 245) ~= 0.57 payout lights per second;
+//   - a storm gust only scatters carried lights, so it cannot raise the cap.
+// The hard ceiling is ~4.75/s; round up to 6/s with a small short-run slack
+// and cap a single run at 100k (about 4.6 hours at that ceiling).
+export const SCORE_MATH = Object.freeze({
+  orbCount: 16,
+  orbMinDistance: 134,
+  maxBoostSpeed: 35,
+  chapterPayout: 12,
+  chapterShrines: 3,
+  beaconSpacing: 245,
+});
+export const SCORE_RATE_MAX = 6;
+export const SCORE_SLACK = 40;
+export const SCORE_MAX = 100000;
+
+export function maxScoreFor(seconds) {
+  const secs = Number(seconds);
+  if (!Number.isFinite(secs) || secs < 0) return SCORE_MAX;
+  return Math.min(SCORE_MAX, Math.ceil(SCORE_RATE_MAX * secs + SCORE_SLACK));
+}
+
+export function checkScoreBounds(score, seconds) {
+  const n = Number(score);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) {
+    return { ok: false, reason: "score-invalid", message: "Score must be a whole number", max: SCORE_MAX };
+  }
+  const max = maxScoreFor(seconds);
+  if (n > SCORE_MAX || n > max) {
+    return { ok: false, reason: "score-out-of-range", message: "Score out of range", max };
+  }
+  return { ok: true, reason: null, message: null, max };
+}
 
 const UINT32_MAX = 0xffffffff;
 const PROFILE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -136,16 +178,17 @@ export function makeProfileId(cryptoObj, rand) {
   return id;
 }
 
-function shortestAngle(from, to) {
-  let d = (to - from) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return d;
-}
-
-function round(value, digits) {
-  const factor = Math.pow(10, digits);
-  return Math.round(value * factor) / factor;
+// Normalise one [t, x, y, z, yaw] frame; null when malformed.
+function ghostFrame(raw) {
+  if (!Array.isArray(raw) || raw.length < 4) return null;
+  const t = Number(raw[0]);
+  const x = Number(raw[1]);
+  const y = Number(raw[2]);
+  const z = Number(raw[3]);
+  const yaw = raw.length > 4 ? Number(raw[4]) : 0;
+  if (!Number.isFinite(t) || !Number.isFinite(x) || !Number.isFinite(y) ||
+      !Number.isFinite(z) || !Number.isFinite(yaw)) return null;
+  return [t, x, y, z, yaw];
 }
 
 // A ghost is compact JSON: [t, x, y, z, yaw] frames in seconds/world units.
@@ -155,13 +198,11 @@ export function sanitizeGhost(raw) {
   const frames = [];
   let lastT = -Infinity;
   for (const frame of raw.frames) {
-    if (!Array.isArray(frame) || frame.length < 4) continue;
-    const nums = frame.slice(0, 5).map(Number);
-    if (!nums.every((n) => Number.isFinite(n))) continue;
-    const [t, x, y, z, yaw] = nums;
-    if (t < 0 || t < lastT) continue;
-    lastT = t;
-    frames.push([t, x, y, z, Number.isFinite(yaw) ? yaw : 0]);
+    const f = ghostFrame(frame);
+    if (!f) continue;
+    if (f[0] < 0 || f[0] < lastT) continue;
+    lastT = f[0];
+    frames.push(f);
     if (frames.length >= 1500) break;
   }
   if (frames.length < 2) return null;
@@ -173,34 +214,167 @@ export function sanitizeGhost(raw) {
   };
 }
 
-// Interpolate a ghost pose at t seconds into its run. `done` is true once the
-// recording is over, so the caller can fade the marker out.
-export function ghostPose(ghost, t) {
-  const frames = ghost && ghost.frames;
-  if (!Array.isArray(frames) || frames.length < 2) return null;
-  const time = Math.max(0, Number(t) || 0);
-  const first = frames[0];
-  const last = frames[frames.length - 1];
-  if (time <= first[0]) return { x: first[1], y: first[2], z: first[3], yaw: first[4], done: false };
-  if (time >= last[0]) return { x: last[1], y: last[2], z: last[3], yaw: last[4], done: true };
-  let lo = 0;
-  let hi = frames.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (frames[mid][0] <= time) lo = mid;
-    else hi = mid;
+// Decide how a ghost should be drawn: a full pose replay when every frame is
+// usable, otherwise the legacy arrow + glow marker fallback.
+export function ghostReplay(ghost) {
+  if (!ghost || typeof ghost !== "object") {
+    return { mode: "none", reason: "no-ghost", frames: [], duration: 0, count: 0 };
   }
-  const a = frames[lo];
-  const b = frames[hi];
-  const span = b[0] - a[0] || 1;
-  const k = (time - a[0]) / span;
-  return {
-    x: a[1] + (b[1] - a[1]) * k,
-    y: a[2] + (b[2] - a[2]) * k,
-    z: a[3] + (b[3] - a[3]) * k,
-    yaw: a[4] + shortestAngle(a[4], b[4]) * k,
-    done: false,
-  };
+  const rawFrames = ghost.frames;
+  if (!Array.isArray(rawFrames) || rawFrames.length < 2) {
+    return { mode: "marker", reason: "frames-missing", frames: [], duration: 0, count: 0 };
+  }
+  const frames = [];
+  let lastT = -Infinity;
+  for (const raw of rawFrames) {
+    const f = ghostFrame(raw);
+    if (!f || f[0] < 0 || f[0] < lastT) {
+      return { mode: "marker", reason: "frames-malformed", frames: [], duration: 0, count: 0 };
+    }
+    lastT = f[0];
+    frames.push(f);
+  }
+  const duration = frames[frames.length - 1][0];
+  if (!(duration > 0)) {
+    return { mode: "marker", reason: "frames-malformed", frames: [], duration: 0, count: 0 };
+  }
+  return { mode: "ship", reason: null, frames, duration, count: frames.length };
+}
+
+function shortestAngle(from, to) {
+  let d = (to - from) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function clampNum(value, lo, hi) {
+  return Math.min(hi, Math.max(lo, value));
+}
+
+function round(value, digits) {
+  const factor = Math.pow(10, digits);
+  return Math.round(value * factor) / factor;
+}
+
+function hermite(a, b, ma, mb, h, u) {
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * a +
+    (u3 - 2 * u2 + u) * h * ma +
+    (-2 * u3 + 3 * u2) * b +
+    (u3 - u2) * h * mb;
+}
+
+function hermiteDeriv(a, b, ma, mb, h, u) {
+  const u2 = u * u;
+  return ((6 * u2 - 6 * u) * a +
+    (3 * u2 - 4 * u + 1) * h * ma +
+    (-6 * u2 + 6 * u) * b +
+    (3 * u2 - 2 * u) * h * mb) / h;
+}
+
+// Interpolate a ghost pose at t seconds into its run with a non-uniform
+// cubic Hermite spline so the replay glides instead of popping at each
+// 0.75 s sample. Banking comes from the yaw rate and pitch from the climb
+// rate recorded in the path. `done` is true once the recording is over.
+export function ghostPose(ghost, t) {
+  const rawFrames = ghost && ghost.frames;
+  if (!Array.isArray(rawFrames) || rawFrames.length < 2) return null;
+  const time = Math.max(0, Number(t) || 0);
+  const first = ghostFrame(rawFrames[0]);
+  const last = ghostFrame(rawFrames[rawFrames.length - 1]);
+  if (!first || !last) return null;
+
+  let lo;
+  let hi;
+  let done = false;
+  if (time <= first[0]) {
+    lo = 0;
+    hi = 1;
+  } else if (time >= last[0]) {
+    lo = rawFrames.length - 2;
+    hi = rawFrames.length - 1;
+    done = true;
+  } else {
+    lo = 0;
+    hi = rawFrames.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      const fm = ghostFrame(rawFrames[mid]);
+      if (!fm) return null;
+      if (fm[0] <= time) lo = mid;
+      else hi = mid;
+    }
+  }
+
+  const a = ghostFrame(rawFrames[lo]);
+  const b = ghostFrame(rawFrames[hi]);
+  if (!a || !b) return null;
+  if (!(b[0] - a[0] > 0)) {
+    // Duplicate timestamps: slide forward to the next strictly later frame.
+    let idx = hi;
+    while (idx < rawFrames.length - 1) {
+      idx += 1;
+      const next = ghostFrame(rawFrames[idx]);
+      if (next && next[0] > a[0]) {
+        hi = idx;
+        break;
+      }
+    }
+    const nb = ghostFrame(rawFrames[hi]);
+    if (!nb || !(nb[0] - a[0] > 0)) {
+      return { x: a[1], y: a[2], z: a[3], yaw: a[4], bank: 0, pitch: 0, speed: 0, done };
+    }
+  }
+  return ghostPoseSegment(rawFrames, lo, hi, time, done);
+}
+
+function ghostPoseSegment(rawFrames, lo, hi, time, done) {
+  const a = ghostFrame(rawFrames[lo]);
+  const b = ghostFrame(rawFrames[hi]);
+  if (!a || !b) return null;
+  const h = b[0] - a[0];
+  if (!(h > 0)) return null;
+  const u = clampNum((time - a[0]) / h, 0, 1);
+  const p = lo > 0 ? ghostFrame(rawFrames[lo - 1]) : null;
+  const n = hi < rawFrames.length - 1 ? ghostFrame(rawFrames[hi + 1]) : null;
+  const hasP = !!(p && a[0] - p[0] > 0);
+  const hasN = !!(n && n[0] - b[0] > 0);
+
+  function tangents(ia) {
+    const ma = hasP ? (b[ia] - p[ia]) / (b[0] - p[0]) : (b[ia] - a[ia]) / h;
+    const mb = hasN ? (n[ia] - a[ia]) / (n[0] - a[0]) : (b[ia] - a[ia]) / h;
+    return [ma, mb];
+  }
+  const mx = tangents(1);
+  const my = tangents(2);
+  const mz = tangents(3);
+
+  const x = hermite(a[1], b[1], mx[0], mx[1], h, u);
+  const y = hermite(a[2], b[2], my[0], my[1], h, u);
+  const z = hermite(a[3], b[3], mz[0], mz[1], h, u);
+  const dx = hermiteDeriv(a[1], b[1], mx[0], mx[1], h, u);
+  const dy = hermiteDeriv(a[2], b[2], my[0], my[1], h, u);
+  const dz = hermiteDeriv(a[3], b[3], mz[0], mz[1], h, u);
+
+  // Yaw: interpolate the shortest-arc delta and its sibling samples so a
+  // recorded turn banks smoothly instead of snapping at each frame.
+  const yawA = 0;
+  const yawB = shortestAngle(a[4], b[4]);
+  const prevRel = p ? -shortestAngle(p[4], a[4]) : yawA;
+  const nextRel = n ? yawB + shortestAngle(b[4], n[4]) : yawB;
+  const maYaw = hasP ? (yawB - prevRel) / (b[0] - p[0]) : yawB / h;
+  const mbYaw = hasN ? (nextRel - yawA) / (n[0] - a[0]) : yawB / h;
+  const yawRel = hermite(yawA, yawB, maYaw, mbYaw, h, u);
+  const yawRate = hermiteDeriv(yawA, yawB, maYaw, mbYaw, h, u);
+  const yaw = a[4] + yawRel;
+
+  const speed = Math.hypot(dx, dy, dz);
+  const pitch = clampNum(Math.atan2(dy, Math.hypot(dx, dz)), -GHOST_PITCH_MAX, GHOST_PITCH_MAX);
+  const bank = clampNum(yawRate * GHOST_BANK_GAIN, -GHOST_BANK_MAX, GHOST_BANK_MAX);
+  if (![x, y, z, yaw, bank, pitch, speed].every(Number.isFinite)) return null;
+  return { x, y, z, yaw, bank, pitch, speed, done };
 }
 
 // ---------- The integration object ----------
@@ -287,12 +461,22 @@ export function createOnline(options = {}) {
   if (!lastRun || typeof lastRun !== "object" || !Number.isFinite(Number(lastRun.score)) ||
       !Number.isFinite(Number(lastRun.at)) || now() - Number(lastRun.at) > LAST_RUN_KEEP_MS) {
     lastRun = null;
+  } else if (!Number.isFinite(Number(lastRun.seconds))) {
+    delete lastRun.seconds;
   }
 
-  function recordLastRun(score) {
+  function recordLastRun(score, seconds) {
     const value = Math.max(0, Math.floor(Number(score) || 0));
+    const secs = Number(seconds);
     const alreadyShared = !!(lastRun && lastRun.score === value && lastRun.submitted);
-    lastRun = { score: value, seed: day.seed, date: day.date, at: now(), submitted: alreadyShared };
+    lastRun = {
+      score: value,
+      seed: day.seed,
+      date: day.date,
+      at: now(),
+      submitted: alreadyShared,
+    };
+    if (Number.isFinite(secs) && secs > 0) lastRun.seconds = Math.round(secs * 10) / 10;
     writeJson(storage, ONLINE_KEYS.lastRun, lastRun);
     return lastRun;
   }
@@ -302,6 +486,32 @@ export function createOnline(options = {}) {
     if (!lastRun || lastRun.score !== value) return;
     lastRun.submitted = true;
     writeJson(storage, ONLINE_KEYS.lastRun, lastRun);
+  }
+
+  // ---------- Local per-pilot best (LD-038) ----------
+  // Only escalate a pilot's score when it beats their stored best for that
+  // seed, so repeated sessions do not flood the board with duplicates.
+  let bestBook = readJson(storage, ONLINE_KEYS.best);
+  if (!bestBook || typeof bestBook !== "object" || Array.isArray(bestBook)) bestBook = {};
+
+  function bestKey(name, seed) {
+    return (seed >>> 0) + ":" + cleanName(name).toLowerCase();
+  }
+
+  function localBest(name, seed) {
+    const rec = bestBook[bestKey(name, seed)];
+    if (!rec || typeof rec !== "object") return 0;
+    const value = Math.floor(Number(rec.score));
+    return Number.isFinite(value) && value > 0 && value <= SCORE_MAX ? value : 0;
+  }
+
+  function noteBest(name, seed, score) {
+    const value = Math.max(0, Math.floor(Number(score) || 0));
+    const prev = localBest(name, seed);
+    if (value <= prev) return prev;
+    bestBook[bestKey(name, seed)] = { name: cleanName(name), seed: seed >>> 0, score: value, at: now() };
+    writeJson(storage, ONLINE_KEYS.best, bestBook);
+    return value;
   }
 
   // ---------- Cloud save ----------
@@ -400,39 +610,114 @@ export function createOnline(options = {}) {
   }
 
   // ---------- Leaderboard ----------
+  // One best entry per pilot (deduped client-side too, while older API
+  // deployments may still return duplicate rows), ranked by best score.
   async function fetchLeaderboard(opts = {}) {
     const limit = Math.max(1, Math.min(100, Math.floor(Number(opts.limit) || 5)));
-    if (!net.enabled || !isOnline()) return { ok: false, entries: [], reason: "offline" };
+    if (!net.enabled || !isOnline()) {
+      return { ok: false, entries: [], reason: "offline", message: "Offline" };
+    }
     const res = await net.leaderboard({ limit, seed: day.seed });
     if (!res.ok || !res.data || !Array.isArray(res.data.entries)) {
-      return { ok: false, entries: [], reason: res.error || "bad-response" };
+      const message = res.error === "timeout" ? "Board timed out" : "Board unavailable";
+      return { ok: false, entries: [], reason: res.error || "bad-response", message };
     }
-    const entries = [];
+    const byPilot = new Map();
     for (const raw of res.data.entries) {
       if (!raw || typeof raw !== "object") continue;
-      entries.push({
-        name: cleanName(raw.name) || "Pilot",
-        score: Math.max(0, Math.floor(Number(raw.score) || 0)),
-        seed: Number.isInteger(raw.seed) ? raw.seed >>> 0 : day.seed,
-      });
-      if (entries.length >= limit) break;
+      const name = cleanName(raw.name) || "Pilot";
+      const score = Number(raw.score);
+      if (!Number.isFinite(score) || !Number.isInteger(score) || score < 0 || score > SCORE_MAX) continue;
+      const key = name.toLowerCase();
+      const prev = byPilot.get(key);
+      if (!prev || score > prev.score) {
+        byPilot.set(key, {
+          rank: 0,
+          name,
+          score,
+          best: score,
+          seed: Number.isInteger(raw.seed) ? raw.seed >>> 0 : day.seed,
+        });
+      }
     }
+    const sorted = Array.from(byPilot.values())
+      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    const entries = sorted.slice(0, limit);
+    for (let i = 0; i < entries.length; i++) entries[i].rank = i + 1;
     return { ok: true, entries };
   }
 
   async function submitScore(opts = {}) {
     const name = cleanName(opts.name === undefined ? pilotName : opts.name);
-    const score = Math.max(0, Math.floor(Number(opts.score) || 0));
-    if (!name) return { ok: false, reason: "no-name" };
-    if (!net.enabled || !isOnline()) return { ok: false, reason: "offline" };
+    if (!name) {
+      return { ok: false, status: 0, error: null, reason: "no-name", message: "Add a name to share", data: null, updatedAt: null };
+    }
+    const score = Math.floor(Number(opts.score));
     const seed = Number.isInteger(opts.seed) ? (opts.seed >>> 0) : day.seed;
-    const res = await net.submitScore({ name, score, seed }, { keepalive: !!opts.keepalive });
-    if (res.ok) markRunSubmitted(score);
-    return res;
+    let seconds = opts.seconds;
+    if (seconds === undefined && lastRun && lastRun.score === score && lastRun.seed === seed) {
+      seconds = lastRun.seconds;
+    }
+    const bounds = checkScoreBounds(score, seconds);
+    if (!bounds.ok) {
+      return {
+        ok: false,
+        status: 0,
+        error: "bounds",
+        reason: bounds.reason,
+        message: bounds.message,
+        max: bounds.max,
+        data: null,
+        updatedAt: null,
+      };
+    }
+    if (!net.enabled || !isOnline()) {
+      return { ok: false, status: 0, error: "offline", reason: "offline", message: "Offline", data: null, updatedAt: null };
+    }
+    const best = localBest(name, seed);
+    if (score <= best) {
+      markRunSubmitted(score);
+      return {
+        ok: true,
+        skipped: true,
+        status: 0,
+        error: null,
+        reason: "not-best",
+        message: "Best already recorded",
+        data: { entry: { name, score: best, seed } },
+        updatedAt: null,
+      };
+    }
+    const payload = { name, score, seed };
+    if (Number.isFinite(seconds) && seconds > 0) payload.seconds = Math.round(seconds * 10) / 10;
+    const res = await net.submitScore(payload, { keepalive: !!opts.keepalive });
+    if (res.ok) {
+      const entry = res.data && res.data.entry;
+      const stored = entry && Number.isFinite(Number(entry.score))
+        ? Math.max(score, Math.floor(Number(entry.score)))
+        : score;
+      noteBest(name, seed, stored);
+      markRunSubmitted(score);
+      return { ...res, reason: null, message: null };
+    }
+    const serverError = res.data && typeof res.data.error === "string" ? res.data.error : null;
+    const reason = res.status === 400
+      ? "rejected"
+      : res.status === 429
+        ? "rate-limited"
+        : res.error === "timeout"
+          ? "timeout"
+          : res.error === "offline"
+            ? "offline"
+            : "http";
+    const message = serverError ||
+      (reason === "timeout" ? "Request timed out" : reason === "offline" ? "Offline" : "Score not recorded");
+    return { ...res, ok: false, reason, message };
   }
 
   // ---------- Ghost ships ----------
   let ghost = null;
+  let ghostFallback = null;
   let frames = [];
   let runSeconds = 0;
   let runSample = 0;
@@ -494,19 +779,51 @@ export function createOnline(options = {}) {
   }
 
   async function fetchGhost(opts = {}) {
+    ghost = null;
+    ghostFallback = null;
     if (!net.enabled || !isOnline()) return null;
     const limit = Math.max(1, Math.min(10, Math.floor(Number(opts.limit) || 1)));
     const res = await net.listGhosts({ seed: day.seed, limit });
     const list = res.ok && res.data && Array.isArray(res.data.ghosts) ? res.data.ghosts : [];
-    ghost = null;
     for (const raw of list) {
       const clean = sanitizeGhost(raw);
       if (clean) {
         ghost = clean;
+        ghostFallback = null;
         break;
       }
+      if (!ghostFallback && raw && typeof raw === "object") {
+        // Keep the name/score summary so the legacy marker can still show
+        // when the recorded pose frames are missing or malformed.
+        ghostFallback = {
+          name: cleanName(raw.name) || "Wanderer",
+          score: Math.max(0, Math.floor(Number(raw.score) || 0)),
+          seed: Number.isInteger(raw.seed) ? raw.seed >>> 0 : day.seed,
+          frames: raw.frames === undefined ? null : raw.frames,
+        };
+      }
     }
-    return ghost;
+    return ghost || ghostFallback;
+  }
+
+  // Debug/test hook: inject a ghost (sanitized when possible, otherwise kept
+  // as a marker fallback) without touching the network. Pass null to clear.
+  function setGhost(raw) {
+    if (!raw || typeof raw !== "object") {
+      ghost = null;
+      ghostFallback = null;
+      return null;
+    }
+    ghost = Array.isArray(raw.frames) ? sanitizeGhost(raw) : null;
+    ghostFallback = ghost
+      ? null
+      : {
+          name: cleanName(raw.name) || "Wanderer",
+          score: Math.max(0, Math.floor(Number(raw.score) || 0)),
+          seed: Number.isInteger(raw.seed) ? raw.seed >>> 0 : day.seed,
+          frames: raw.frames === undefined ? null : raw.frames,
+        };
+    return ghost || ghostFallback;
   }
 
   function ghostAt(t) {
@@ -524,11 +841,16 @@ export function createOnline(options = {}) {
     }
     if (!runActive) return flushSave(opts).then((save) => ({ ok: true, skipped: true, save }));
     runActive = false;
-    recordLastRun(score);
+    recordLastRun(score, runSeconds);
     flushing = (async () => {
       const out = { ok: true, score: null, ghost: null, save: null };
       if (pilotName && score > 0 && lastRun && !lastRun.submitted) {
-        out.score = await submitScore({ score, seed: lastRun.seed, keepalive: !!opts.keepalive });
+        out.score = await submitScore({
+          score,
+          seed: lastRun.seed,
+          seconds: lastRun.seconds,
+          keepalive: !!opts.keepalive,
+        });
       }
       out.ghost = await postGhost({ score, keepalive: !!opts.keepalive });
       out.save = await flushSave({ keepalive: !!opts.keepalive });
@@ -547,6 +869,7 @@ export function createOnline(options = {}) {
     get pilotName() { return pilotName; },
     get lastRun() { return lastRun; },
     get ghost() { return ghost; },
+    get ghostFallback() { return ghostFallback; },
     get runSeconds() { return runSeconds; },
     dayLabel,
     seedHex,
@@ -555,6 +878,8 @@ export function createOnline(options = {}) {
     setPilotName,
     recordLastRun,
     markRunSubmitted,
+    localBest,
+    noteBest,
 
     attachMeta,
     pullSave,
@@ -570,6 +895,7 @@ export function createOnline(options = {}) {
     recordGhost,
     postGhost,
     fetchGhost,
+    setGhost,
     ghostAt,
     flushRun,
   };

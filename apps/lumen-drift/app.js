@@ -18,7 +18,7 @@ import {
 } from "./performance.js";
 import { createOnboarding } from "./onboarding.js";
 import { createMetaProgression } from "./meta.js";
-import { createOnline } from "./online.js";
+import { createOnline, ghostPose, ghostReplay } from "./online.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
 
 (async () => {
@@ -1348,11 +1348,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   ship.scale.setScalar(0.86);
   scene.add(ship);
 
-  // ---------- Ghost ship replay marker (LD-008) ----------
-  // A translucent arrow + glow follows a recorded run from the API. It is a
-  // marker rather than a full ship clone on purpose: three draw calls instead
-  // of the scout's sixty, which matters on the Pi and on phones.
-  const ghostMat = new THREE.MeshBasicMaterial({
+  // ---------- Ghost ship replay (LD-037, v2 of the LD-008 marker) ----------
+  // A fetched ghost is replayed as a translucent Kite-class scout with the
+  // equipped skin silhouette, banking, pitch and a short engine trail, looping
+  // its recorded run. The ship is one merged geometry (1 draw call) + one
+  // trail Line (1 draw call) = 2 draw calls. If its frames are missing or
+  // malformed the older arrow + glow marker stays as the fallback.
+  const ghostMarkerMat = new THREE.MeshBasicMaterial({
     color: curAccent,
     transparent: true,
     opacity: 0.32,
@@ -1360,7 +1362,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const ghostGlowMat = new THREE.SpriteMaterial({
+  const ghostMarkerGlowMat = new THREE.SpriteMaterial({
     map: glowTexture,
     color: curAccent,
     transparent: true,
@@ -1368,42 +1370,300 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  const ghostShip = new THREE.Group();
+  const ghostMarker = new THREE.Group();
   {
-    const hull = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.6, 5), ghostMat);
+    const hull = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.6, 5), ghostMarkerMat);
     hull.rotation.x = -Math.PI / 2;
     hull.position.z = -0.3;
-    ghostShip.add(hull);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.03, 5, 22), ghostMat);
+    ghostMarker.add(hull);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.03, 5, 22), ghostMarkerMat);
     ring.rotation.x = Math.PI / 2;
-    ghostShip.add(ring);
-    const glow = new THREE.Sprite(ghostGlowMat);
+    ghostMarker.add(ring);
+    const glow = new THREE.Sprite(ghostMarkerGlowMat);
     glow.scale.set(2.4, 2.4, 1);
-    ghostShip.add(glow);
+    ghostMarker.add(glow);
   }
+  ghostMarker.visible = false;
+  scene.add(ghostMarker);
+
+  // Merge the scout's parts into one position+color buffer (MeshBasicMaterial
+  // needs no normals/UVs) so the whole silhouette costs a single draw call.
+  function ghostMergeParts(parts) {
+    const positions = [];
+    const ranges = [];
+    let vertexCount = 0;
+    const matrix = new THREE.Matrix4();
+    const posVec = new THREE.Vector3();
+    const scaleVec = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    for (const part of parts) {
+      const g = part.geo.index ? part.geo.toNonIndexed() : part.geo.clone();
+      euler.set(part.rx || 0, part.ry || 0, part.rz || 0);
+      quat.setFromEuler(euler);
+      posVec.set(part.x || 0, part.y || 0, part.z || 0);
+      scaleVec.set(part.sx === undefined ? 1 : part.sx, part.sy === undefined ? 1 : part.sy, part.sz === undefined ? 1 : part.sz);
+      matrix.compose(posVec, quat, scaleVec);
+      g.applyMatrix4(matrix);
+      const attr = g.attributes.position;
+      for (let i = 0; i < attr.count; i++) {
+        positions.push(attr.getX(i), attr.getY(i), attr.getZ(i));
+      }
+      ranges.push({ key: part.color, start: vertexCount, count: attr.count });
+      vertexCount += attr.count;
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(positions.length), 3));
+    geo.computeBoundingSphere();
+    return { geo, ranges };
+  }
+
+  const ghostWingR = shipGeos.wing;
+  const ghostWingL = mirrorGeometryX(shipGeos.wing);
+  const ghostParts = [
+    { geo: shipGeos.hull, sy: 0.78, color: "hull" },
+    { geo: shipGeos.nose, sy: 0.78, color: "wing" },
+    { geo: shipGeos.dome, x: 0, y: 0.29, z: -0.5, sx: 1, sy: 0.62, sz: 1.85, color: "glass" },
+    { geo: ghostWingR, z: 0.04, color: "wing" },
+    { geo: ghostWingL, z: 0.04, color: "wing" },
+    { geo: shipGeos.winglet, x: 1.74, z: 0.42, rz: -0.24, color: "wing" },
+    { geo: shipGeos.winglet, x: -1.74, z: 0.42, rz: 0.24, color: "wing" },
+    { geo: shipGeos.fin, y: 0.22, color: "hullDark" },
+    { geo: shipGeos.nacelle, x: 0.5, y: 0.165, z: 0.84, color: "hull" },
+    { geo: shipGeos.nacelle, x: -0.5, y: 0.165, z: 0.84, color: "hull" },
+    { geo: new THREE.BoxGeometry(0.22, 0.09, 0.42), x: 0.34, y: 0.14, z: 0.92, color: "hullDark" },
+    { geo: new THREE.BoxGeometry(0.22, 0.09, 0.42), x: -0.34, y: 0.14, z: 0.92, color: "hullDark" },
+    { geo: shipGeos.nozzle, x: 0, y: 0.02, z: 1.06, sx: 0.88, sy: 0.88, sz: 0.88, color: "hullDark" },
+    { geo: shipGeos.nozzle, x: 0.5, y: 0.165, z: 1.2, color: "hullDark" },
+    { geo: shipGeos.nozzle, x: -0.5, y: 0.165, z: 1.2, color: "hullDark" },
+  ];
+  const ghostMerged = ghostMergeParts(ghostParts);
+  ghostWingL.dispose();
+  const ghostShipMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.5,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const ghostShip = new THREE.Group();
+  ghostShip.rotation.order = "YXZ";
+  ghostShip.scale.setScalar(0.86 * 1.06);
+  ghostShip.add(new THREE.Mesh(ghostMerged.geo, ghostShipMat));
   ghostShip.visible = false;
   scene.add(ghostShip);
 
-  let ghostFade = 0;
+  function paintGhostColors() {
+    const attr = ghostMerged.geo.getAttribute("color");
+    for (const range of ghostMerged.ranges) {
+      const c = range.key === "hull" ? curHull
+        : range.key === "hullDark" ? curHullDark
+          : range.key === "wing" ? curWing : curGlass;
+      for (let i = range.start; i < range.start + range.count; i++) {
+        attr.setXYZ(i, c.r, c.g, c.b);
+      }
+    }
+    attr.needsUpdate = true;
+  }
+  paintGhostColors();
+
+  const GHOST_TRAIL_POINTS = 20;
+  const ghostTrailPositions = new Float32Array(GHOST_TRAIL_POINTS * 3);
+  const ghostTrailColors = new Float32Array(GHOST_TRAIL_POINTS * 3);
+  for (let i = 0; i < GHOST_TRAIL_POINTS; i++) {
+    const f = Math.pow(i / (GHOST_TRAIL_POINTS - 1), 1.6) * 0.9 + 0.06;
+    ghostTrailColors[i * 3] = f;
+    ghostTrailColors[i * 3 + 1] = f;
+    ghostTrailColors[i * 3 + 2] = f;
+  }
+  const ghostTrailGeo = new THREE.BufferGeometry();
+  const ghostTrailPosAttr = new THREE.BufferAttribute(ghostTrailPositions, 3);
+  ghostTrailPosAttr.setUsage(THREE.DynamicDrawUsage);
+  ghostTrailGeo.setAttribute("position", ghostTrailPosAttr);
+  ghostTrailGeo.setAttribute("color", new THREE.BufferAttribute(ghostTrailColors, 3));
+  const ghostTrailMat = new THREE.LineBasicMaterial({
+    color: curAccent,
+    transparent: true,
+    opacity: 0.8,
+    vertexColors: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const ghostTrail = new THREE.Line(ghostTrailGeo, ghostTrailMat);
+  ghostTrail.frustumCulled = false;
+  ghostTrail.visible = false;
+  scene.add(ghostTrail);
+  const ghostTrailPts = [];
+
+  function syncGhostTrail() {
+    for (let i = 0; i < GHOST_TRAIL_POINTS; i++) {
+      const p = ghostTrailPts[i] || ghostTrailPts[ghostTrailPts.length - 1];
+      ghostTrailPositions[i * 3] = p[0];
+      ghostTrailPositions[i * 3 + 1] = p[1];
+      ghostTrailPositions[i * 3 + 2] = p[2];
+    }
+    ghostTrailPosAttr.needsUpdate = true;
+  }
+
+  function resetGhostTrail(x, y, z) {
+    ghostTrailPts.length = 0;
+    for (let i = 0; i < GHOST_TRAIL_POINTS; i++) ghostTrailPts.push([x, y, z]);
+    syncGhostTrail();
+  }
+
+  function pushGhostTrail(x, y, z) {
+    ghostTrailPts.push([x, y, z]);
+    while (ghostTrailPts.length > GHOST_TRAIL_POINTS) ghostTrailPts.shift();
+    syncGhostTrail();
+  }
+
+  // Called from applyMetaLoadout so the replay wears the equipped skin/trail.
+  function refreshGhostSkin() {
+    paintGhostColors();
+    const tint = equippedTrailHex == null ? curAccent : trailTint.setHex(equippedTrailHex);
+    ghostTrailMat.color.copy(tint);
+  }
+
+  const GHOST_FADE_IN = 0.45;
+  const GHOST_FADE_OUT = 0.9;
+  let ghostForce = undefined; // debug override: undefined = follow online ghost
+  const ghostState = {
+    data: undefined,
+    plan: null,
+    t: 0,
+    fadeIn: 1,
+    fadeOut: 1,
+    ending: false,
+    loops: 0,
+    trailInit: false,
+    markerClock: 0,
+    pose: null,
+  };
+
+  function hideGhostVisuals() {
+    ghostShip.visible = false;
+    ghostTrail.visible = false;
+    ghostMarker.visible = false;
+  }
+
   function updateGhost(dt) {
-    if (!online.ghost) {
-      ghostShip.visible = false;
+    const source = ghostForce !== undefined ? ghostForce : (online.ghost || online.ghostFallback);
+    if (source !== ghostState.data) {
+      ghostState.data = source;
+      ghostState.plan = ghostReplay(source);
+      ghostState.t = 0;
+      ghostState.fadeIn = 1;
+      ghostState.fadeOut = 1;
+      ghostState.ending = false;
+      ghostState.trailInit = false;
+      ghostState.pose = null;
+    }
+    const plan = ghostState.plan;
+    if (!plan || plan.mode === "none") {
+      hideGhostVisuals();
       return;
     }
-    const pose = online.ghostAt(online.runSeconds);
+
+    if (plan.mode === "marker") {
+      // Fallback: the legacy arrow + glow marker. It follows whatever frames
+      // are usable, or idles in the start lane when none can be read.
+      ghostShip.visible = false;
+      ghostTrail.visible = false;
+      ghostState.markerClock += dt;
+      let pose = null;
+      if (Array.isArray(source && source.frames) && source.frames.length >= 2) {
+        ghostState.t += dt;
+        if (ghostState.t >= plan.duration && plan.duration > 0) ghostState.t = 0;
+        pose = ghostPose(source, ghostState.t);
+      }
+      if (!pose) {
+        const bob = Math.sin(ghostState.markerClock * 1.25) * 0.25;
+        pose = { x: canyonCenter(-24), y: 6.2 + bob, z: -24, yaw: 0.15 };
+      }
+      ghostMarker.visible = true;
+      ghostMarker.position.set(pose.x, pose.y, pose.z);
+      ghostMarker.rotation.y = pose.yaw;
+      ghostMarkerMat.opacity = 0.32;
+      ghostMarkerGlowMat.opacity = 0.3;
+      ghostMarkerMat.color.copy(curAccent);
+      ghostMarkerGlowMat.color.copy(curAccent);
+      ghostState.pose = pose;
+      return;
+    }
+
+    // Ship replay: play the run once, fade out briefly, then loop from t=0.
+    if (!ghostState.ending) {
+      ghostState.t += dt;
+      if (ghostState.t >= plan.duration) {
+        ghostState.t = plan.duration;
+        ghostState.ending = true;
+      }
+    } else {
+      ghostState.fadeOut -= dt / GHOST_FADE_OUT;
+      if (ghostState.fadeOut <= 0) {
+        ghostState.t = 0;
+        ghostState.fadeOut = 1;
+        ghostState.fadeIn = 0;
+        ghostState.ending = false;
+        ghostState.trailInit = false;
+        ghostState.loops += 1;
+      }
+    }
+    ghostState.fadeIn = Math.min(1, ghostState.fadeIn + dt / GHOST_FADE_IN);
+    const pose = ghostPose(source, ghostState.t);
     if (!pose) {
-      ghostShip.visible = false;
+      hideGhostVisuals();
+      ghostState.pose = null;
       return;
     }
-    ghostFade = pose.done ? Math.max(0, ghostFade - dt * 0.35) : 1;
-    ghostShip.visible = ghostFade > 0.01;
+    const alpha = ghostState.fadeIn * Math.max(0, ghostState.fadeOut);
+    ghostMarker.visible = false;
+    ghostShip.visible = alpha > 0.005;
+    ghostTrail.visible = alpha > 0.005;
+    ghostState.pose = pose;
     if (!ghostShip.visible) return;
     ghostShip.position.set(pose.x, pose.y, pose.z);
-    ghostShip.rotation.y = pose.yaw;
-    ghostMat.opacity = 0.32 * ghostFade;
-    ghostGlowMat.opacity = 0.3 * ghostFade;
-    ghostMat.color.copy(curAccent);
-    ghostGlowMat.color.copy(curAccent);
+    ghostShip.rotation.set(pose.pitch, pose.yaw, pose.bank);
+    ghostShipMat.opacity = 0.5 * alpha;
+    ghostTrailMat.opacity = 0.8 * alpha;
+    if (!ghostState.trailInit) {
+      resetGhostTrail(pose.x, pose.y, pose.z);
+      ghostState.trailInit = true;
+    } else {
+      const tail = ghostTrailPts[ghostTrailPts.length - 1];
+      if (Math.hypot(pose.x - tail[0], pose.y - tail[1], pose.z - tail[2]) > 0.04) {
+        pushGhostTrail(pose.x, pose.y, pose.z);
+      } else {
+        ghostTrailPts[ghostTrailPts.length - 1] = [pose.x, pose.y, pose.z];
+        syncGhostTrail();
+      }
+    }
+  }
+
+  if (window.__lumenDebug) {
+    window.__lumenDebug.forceGhost = (raw) => {
+      if (raw === undefined) ghostForce = undefined;
+      else ghostForce = raw;
+      ghostState.data = undefined;
+      ghostState.pose = null;
+      return raw;
+    };
+    window.__lumenDebug.getGhost = () => ({
+      mode: ghostState.plan ? ghostState.plan.mode : "none",
+      reason: ghostState.plan ? ghostState.plan.reason : null,
+      visible: ghostShip.visible || ghostTrail.visible || ghostMarker.visible,
+      shipVisible: ghostShip.visible,
+      markerVisible: ghostMarker.visible,
+      trailVisible: ghostTrail.visible,
+      loops: ghostState.loops,
+      t: ghostState.t,
+      pose: ghostState.pose ? { ...ghostState.pose } : null,
+      drawCalls: (ghostShip.visible ? 1 : 0) + (ghostTrail.visible ? 1 : 0),
+      markerDrawCalls: ghostMarker.visible ? 3 : 0,
+    });
   }
 
   const shipSeamMat = new THREE.MeshBasicMaterial({ color: curInk });
@@ -2777,6 +3037,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
     const trail = meta.equipped("trail");
     equippedTrailHex = trail && typeof trail.hex === "number" ? trail.hex : null;
+    refreshGhostSkin();
   }
   applyMetaLoadout();
   if (window.__lumenDebug) window.__lumenDebug.meta = meta;
@@ -2797,45 +3058,67 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
   }).catch(() => {});
 
+  let boardSubmitError = "";
+  let lastBoardResult = null;
+
   function renderBoard(result) {
+    if (result && result.ok && Array.isArray(result.entries)) lastBoardResult = result;
+    const entries = result && result.ok && Array.isArray(result.entries) ? result.entries : [];
+    const selfName = online.pilotName.toLowerCase();
     if (boardListEl) {
       boardListEl.textContent = "";
-      const entries = result && result.ok ? result.entries : [];
       for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
         const row = document.createElement("li");
         row.className = "daily-board-entry";
+        if (selfName && entry.name.toLowerCase() === selfName) row.classList.add("is-pilot");
         const rank = document.createElement("span");
         rank.className = "daily-board-rank";
-        rank.textContent = String(i + 1);
+        rank.textContent = "#" + (Number.isFinite(entry.rank) ? entry.rank : i + 1);
         const pilot = document.createElement("span");
         pilot.className = "daily-board-pilot";
-        pilot.textContent = entries[i].name;
+        pilot.textContent = entry.name;
+        pilot.title = entry.name;
         const points = document.createElement("span");
         points.className = "daily-board-score";
-        points.textContent = String(entries[i].score);
+        points.textContent = String(entry.best !== undefined ? entry.best : entry.score);
+        points.title = "best score";
         row.append(rank, pilot, points);
         boardListEl.appendChild(row);
       }
       if (!entries.length) {
         const empty = document.createElement("li");
         empty.className = "daily-board-empty";
-        empty.textContent = result && result.ok ? "No pilots yet today" : "Board unavailable";
+        empty.textContent = result && result.ok
+          ? "No pilots yet today"
+          : (result && result.message ? result.message : "Board unavailable");
         boardListEl.appendChild(empty);
       }
     }
     if (boardNoteEl) {
       const last = online.lastRun;
-      if (last && last.score > 0) {
-        boardNoteEl.textContent = "Last run " + last.score + " ✦" + (last.submitted ? " · shared" : "");
-      } else if (!result || !result.ok) {
-        boardNoteEl.textContent = "Offline";
+      const name = online.pilotName;
+      const mine = name ? entries.find((e) => e.name.toLowerCase() === name.toLowerCase()) : null;
+      if (boardSubmitError) {
+        boardNoteEl.textContent = boardSubmitError;
+        boardNoteEl.classList.add("is-error");
       } else {
-        boardNoteEl.textContent = "";
+        boardNoteEl.classList.remove("is-error");
+        if (mine) {
+          boardNoteEl.textContent = "Rank #" + mine.rank + " · best " + (mine.best !== undefined ? mine.best : mine.score) + " ✦";
+        } else if (last && last.score > 0) {
+          boardNoteEl.textContent = "Last run " + last.score + " ✦" + (last.submitted ? " · shared" : "");
+        } else if (!result || !result.ok) {
+          boardNoteEl.textContent = result && result.message ? result.message : "Offline";
+        } else {
+          boardNoteEl.textContent = "";
+        }
       }
     }
   }
 
   async function refreshBoard() {
+    boardSubmitError = "";
     const result = await online.fetchLeaderboard({ limit: 5 });
     renderBoard(result);
     return result;
@@ -2852,12 +3135,19 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     boardShareEl.addEventListener("click", async () => {
       const name = online.setPilotName(boardNameEl ? boardNameEl.value : "");
       if (!name) {
-        if (boardNoteEl) boardNoteEl.textContent = "Add a name to share";
+        boardSubmitError = "Add a name to share";
+        renderBoard(lastBoardResult || { ok: false, entries: [] });
         return;
       }
+      boardSubmitError = "";
       const last = online.lastRun;
-      if (last && last.score > 0 && !last.submitted) {
-        await online.submitScore({ score: last.score, name, seed: last.seed });
+      if (last && last.score > 0) {
+        const res = await online.submitScore({ score: last.score, name, seed: last.seed });
+        if (res && !res.ok) {
+          boardSubmitError = res.message || "Score not recorded";
+          renderBoard(lastBoardResult || { ok: false, entries: [] });
+          return;
+        }
       }
       await refreshBoard();
     });
