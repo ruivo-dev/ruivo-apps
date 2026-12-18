@@ -18,9 +18,10 @@ import {
 } from "./performance.js";
 import { createOnboarding } from "./onboarding.js";
 import { createMetaProgression } from "./meta.js";
+import { createOnline } from "./online.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
 
-(() => {
+(async () => {
   "use strict";
 
   // We write raw palette colors straight to custom shaders, so keep the
@@ -39,6 +40,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const audioBtn = document.getElementById("audio-btn");
   const audioPanel = document.getElementById("audio-panel");
   const tip = document.getElementById("tip");
+  // LD-008 online layer: the daily world line and the small intro board.
+  const dailyLine = document.getElementById("daily-line");
+  const dailyDateEl = document.getElementById("daily-date");
+  const dailySeedEl = document.getElementById("daily-seed");
+  const boardListEl = document.getElementById("daily-board-list");
+  const boardNoteEl = document.getElementById("daily-board-note");
+  const boardNameEl = document.getElementById("daily-name");
+  const boardShareEl = document.getElementById("daily-share");
 
   // Intro-screen version + what's-new line (see version.js / CHANGELOG.md).
   const versionEl = document.getElementById("version-label");
@@ -697,9 +706,30 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   terrain.frustumCulled = false;
   scene.add(terrain);
 
+  // ---------- Online layer (LD-008) ----------
+  // The API is optional: every call returns a result object and falls back to
+  // the local game. The daily seed is cached per UTC day, so later boots of
+  // the same day never touch the network; only the first load of a day waits
+  // briefly (1.5 s cap) before falling back to the local seed.
+  let storage = null;
+  try { storage = window.localStorage; } catch (err) { storage = null; }
+  const online = createOnline({
+    storage,
+    search: window.location.search,
+    fetch: typeof window.fetch === "function" ? window.fetch.bind(window) : null,
+    isOnline: () => navigator.onLine !== false,
+  });
+  const dayInfo = await online.resolveDaySeed({ timeoutMs: 1500 });
+  if (dailyLine) {
+    dailyLine.hidden = false;
+    if (dailyDateEl) dailyDateEl.textContent = online.dayLabel();
+    if (dailySeedEl) dailySeedEl.textContent = online.seedHex();
+    dailyLine.title = dayInfo.source === "fallback" ? "Offline: local world seed" : "Shared daily world";
+  }
+
   // Shared world queries. Keep the GLSL terrainHeight() above numerically
   // identical to world.js terrainHeight().
-  const world = createWorld();
+  const world = createWorld({ seed: dayInfo.seed });
   const canyonCenter = world.canyonCenter;
   const corridorHalf = world.corridorHalf;
   const terrainHeightJS = world.terrainHeight;
@@ -929,11 +959,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   if (qualityParam.has("debug")) {
     window.__lumenDebug = {
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
-      terrainUniforms,
+      terrainUniforms, online,
       get controls() { return controls; },
       get onboarding() { return onboarding; },
       getState: () => ({
         speed, scroll, shipX, shipY, shipZ, yaw, pitch,
+        seed: world.seed,
         vx: velX, vy: velY, vz: velZ,
         throttle: throttleAxis, strafe: strafeAxis, lift: liftAxis,
         boost: wind.sample(shipX, shipY, shipZ, -Math.sin(yaw), -Math.cos(yaw)).boost,
@@ -1316,6 +1347,64 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   ship.rotation.order = "YXZ";
   ship.scale.setScalar(0.86);
   scene.add(ship);
+
+  // ---------- Ghost ship replay marker (LD-008) ----------
+  // A translucent arrow + glow follows a recorded run from the API. It is a
+  // marker rather than a full ship clone on purpose: three draw calls instead
+  // of the scout's sixty, which matters on the Pi and on phones.
+  const ghostMat = new THREE.MeshBasicMaterial({
+    color: curAccent,
+    transparent: true,
+    opacity: 0.32,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const ghostGlowMat = new THREE.SpriteMaterial({
+    map: glowTexture,
+    color: curAccent,
+    transparent: true,
+    opacity: 0.3,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const ghostShip = new THREE.Group();
+  {
+    const hull = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.6, 5), ghostMat);
+    hull.rotation.x = -Math.PI / 2;
+    hull.position.z = -0.3;
+    ghostShip.add(hull);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.03, 5, 22), ghostMat);
+    ring.rotation.x = Math.PI / 2;
+    ghostShip.add(ring);
+    const glow = new THREE.Sprite(ghostGlowMat);
+    glow.scale.set(2.4, 2.4, 1);
+    ghostShip.add(glow);
+  }
+  ghostShip.visible = false;
+  scene.add(ghostShip);
+
+  let ghostFade = 0;
+  function updateGhost(dt) {
+    if (!online.ghost) {
+      ghostShip.visible = false;
+      return;
+    }
+    const pose = online.ghostAt(online.runSeconds);
+    if (!pose) {
+      ghostShip.visible = false;
+      return;
+    }
+    ghostFade = pose.done ? Math.max(0, ghostFade - dt * 0.35) : 1;
+    ghostShip.visible = ghostFade > 0.01;
+    if (!ghostShip.visible) return;
+    ghostShip.position.set(pose.x, pose.y, pose.z);
+    ghostShip.rotation.y = pose.yaw;
+    ghostMat.opacity = 0.32 * ghostFade;
+    ghostGlowMat.opacity = 0.3 * ghostFade;
+    ghostMat.color.copy(curAccent);
+    ghostGlowMat.color.copy(curAccent);
+  }
 
   const shipSeamMat = new THREE.MeshBasicMaterial({ color: curInk });
   const shipGlintMat = new THREE.MeshBasicMaterial({ color: 0xfff8e8 });
@@ -2668,7 +2757,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let equippedTrailHex = null;
   const trailTint = new THREE.Color();
   const meta = createMetaProgression({
-    onLoadout: () => applyMetaLoadout(),
+    onLoadout: () => {
+      applyMetaLoadout();
+      online.markSaveDirty();
+    },
     onOpen: () => {
       if (photo.active) photo.setActive(false);
       if (controls.legendOpen) controls.toggleLegend(false);
@@ -2688,6 +2780,90 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   }
   applyMetaLoadout();
   if (window.__lumenDebug) window.__lumenDebug.meta = meta;
+
+  // ---------- Cloud save + daily board (LD-008) ----------
+  // The local meta blob stays the source of truth; the cloud copy is pulled
+  // once on boot (only when it is missing locally or newer) and pushed on a
+  // throttle. Every branch is best-effort and silent.
+  online.attachMeta({
+    exportSave: () => meta.state.exportSave(),
+    importSave: (blob) => meta.state.importSave(blob),
+    snapshot: () => meta.state.snapshot(),
+  });
+  online.pullSave().then((res) => {
+    if (res && res.imported) {
+      applyMetaLoadout();
+      meta.render();
+    }
+  }).catch(() => {});
+
+  function renderBoard(result) {
+    if (boardListEl) {
+      boardListEl.textContent = "";
+      const entries = result && result.ok ? result.entries : [];
+      for (let i = 0; i < entries.length; i++) {
+        const row = document.createElement("li");
+        row.className = "daily-board-entry";
+        const rank = document.createElement("span");
+        rank.className = "daily-board-rank";
+        rank.textContent = String(i + 1);
+        const pilot = document.createElement("span");
+        pilot.className = "daily-board-pilot";
+        pilot.textContent = entries[i].name;
+        const points = document.createElement("span");
+        points.className = "daily-board-score";
+        points.textContent = String(entries[i].score);
+        row.append(rank, pilot, points);
+        boardListEl.appendChild(row);
+      }
+      if (!entries.length) {
+        const empty = document.createElement("li");
+        empty.className = "daily-board-empty";
+        empty.textContent = result && result.ok ? "No pilots yet today" : "Board unavailable";
+        boardListEl.appendChild(empty);
+      }
+    }
+    if (boardNoteEl) {
+      const last = online.lastRun;
+      if (last && last.score > 0) {
+        boardNoteEl.textContent = "Last run " + last.score + " ✦" + (last.submitted ? " · shared" : "");
+      } else if (!result || !result.ok) {
+        boardNoteEl.textContent = "Offline";
+      } else {
+        boardNoteEl.textContent = "";
+      }
+    }
+  }
+
+  async function refreshBoard() {
+    const result = await online.fetchLeaderboard({ limit: 5 });
+    renderBoard(result);
+    return result;
+  }
+
+  if (boardNameEl) {
+    boardNameEl.value = online.pilotName;
+    boardNameEl.addEventListener("input", () => online.setPilotName(boardNameEl.value));
+    boardNameEl.addEventListener("change", () => {
+      boardNameEl.value = online.setPilotName(boardNameEl.value);
+    });
+  }
+  if (boardShareEl) {
+    boardShareEl.addEventListener("click", async () => {
+      const name = online.setPilotName(boardNameEl ? boardNameEl.value : "");
+      if (!name) {
+        if (boardNoteEl) boardNoteEl.textContent = "Add a name to share";
+        return;
+      }
+      const last = online.lastRun;
+      if (last && last.score > 0 && !last.submitted) {
+        await online.submitScore({ score: last.score, name, seed: last.seed });
+      }
+      await refreshBoard();
+    });
+  }
+  refreshBoard().catch(() => {});
+  online.fetchGhost().catch(() => {});
 
   // First-flight onboarding (LD-034): one goal at a time for new players,
   // with a hint that follows the device actually in use. Returning players
@@ -3031,6 +3207,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     wind.reset();
     meta.close();
     meta.beginRun();
+    // LD-008: start a fresh ghost recording for this run.
+    online.beginRun();
 
     audio = initAudio();
     if (audio) {
@@ -3200,6 +3378,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       scroll += speed * dt;
       // LD-035: distance milestones feed the meta wallet (persisted odometer).
       meta.addDistance(speed * dt);
+      online.markSaveDirty();
+      // LD-008: sample this run's path for the ghost ship replay.
+      online.recordGhost(dt, shipX, shipY, shipZ, yaw);
 
       // Soft terrain cushion: look ahead along the direction of travel so
       // ridge faces and the middle peaks lift the ship smoothly.
@@ -3266,7 +3447,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       regionGateTimer = 0.4;
       updateRegionGates(shipZ);
       // LD-035: flying into a region collects its postcard (once).
-      if (started) meta.visitRegion(world.regionInfoAt(shipZ).id);
+      if (started) {
+        meta.visitRegion(world.regionInfoAt(shipZ).id);
+        online.markSaveDirty();
+      }
     }
     orbUniforms.uPulse.value = pulse;
     fireflyMat.uniforms.uPulse.value = pulse;
@@ -3295,6 +3479,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       onboarding.onGameplayEvent(found[i]);
       // LD-035: deliveries, chapters and discoveries feed the meta wallet.
       meta.awardEvent(found[i]);
+      online.markSaveDirty();
       if (found[i].bloom) blooms++;
       if (found[i].kind === "delivery") playDeliveryChime(found[i]);
       if (found[i].kind === "payout") {
@@ -3380,6 +3565,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     updateParticles(dt);
     scheduleAudio();
     updateAudio();
+    online.update(dt);
+    if (started) updateGhost(dt);
     meta.update(dt);
 
     renderer.render(scene, camera);
@@ -3411,6 +3598,21 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     } else if (started) {
       audio.ctx.resume().catch(() => {});
     }
+  });
+
+  // LD-008: finish the run when the page goes away. Keepalive lets the score
+  // and ghost leave as the document unloads; everything is best-effort and
+  // the local save is already written. A hidden tab flushes too, and coming
+  // back resumes recording so the next flush posts the longer path.
+  window.addEventListener("pagehide", () => {
+    online.flushRun({ score, keepalive: true }).catch(() => {});
+  });
+  // Back/forward cache restore: keep recording the same run.
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted && started) online.resumeRun();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) online.flushSave({ keepalive: true }).catch(() => {});
   });
   startBtn.addEventListener("click", startDrift);
   animate();

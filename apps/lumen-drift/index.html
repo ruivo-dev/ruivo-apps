@@ -150,8 +150,23 @@
       </div>
 
       <button id="start-btn" class="start-btn" type="button">Tap to drift <span aria-hidden="true">→</span></button>
+
+      <section class="daily-board" aria-label="Daily leaderboard">
+        <div class="daily-board-head">
+          <span>Today's pilots</span>
+          <span class="daily-board-note" id="daily-board-note" aria-live="polite"></span>
+        </div>
+        <ol class="daily-board-list" id="daily-board-list"></ol>
+        <div class="daily-board-row">
+          <label class="daily-board-name" for="daily-name">Name</label>
+          <input id="daily-name" class="daily-board-input" type="text" maxlength="24" placeholder="optional · remembered" autocomplete="nickname" spellcheck="false">
+          <button id="daily-share" class="daily-board-share" type="button">Share</button>
+        </div>
+      </section>
+
       <p class="fine">Sound on · No install · Runs in your browser · <span id="version-label">v0.0.0</span></p>
       <p class="fine fine-whatsnew" id="whatsnew" hidden></p>
+      <p class="fine fine-daily" id="daily-line" hidden>Daily world · <span id="daily-date">today</span> · seed <span id="daily-seed" class="daily-seed">local</span></p>
     </div>
   </section>
 

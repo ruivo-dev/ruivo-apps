@@ -1,0 +1,408 @@
+// Node checks for the LD-008 online layer: API base resolution, the timeout
+// and offline fallbacks, daily seed caching, cloud saves, the leaderboard and
+// ghost recording/replay. Every request goes to a mocked fetch - the real
+// network is never touched.
+//   node scripts/test-net.mjs
+import assert from "node:assert/strict";
+import {
+  API_BASE_DEFAULT,
+  API_BASE_KEY,
+  createNet,
+  normalizeBaseUrl,
+  resolveApiBase,
+} from "../apps/lumen-drift/net.js";
+import {
+  GHOST_MAX_FRAMES,
+  GHOST_MIN_FRAMES,
+  NAME_MAX,
+  ONLINE_KEYS,
+  SAVE_PUSH_SECONDS,
+  cleanName,
+  createOnline,
+  formatDayLabel,
+  ghostPose,
+  sanitizeGhost,
+  utcDay,
+} from "../apps/lumen-drift/online.js";
+import { createMetaState } from "../apps/lumen-drift/meta.js";
+import { DEFAULT_SEED } from "../apps/lumen-drift/world.js";
+
+// ---------- Fixtures ----------
+
+function fakeStorage(init = {}) {
+  const map = new Map(Object.entries(init));
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    dump: () => Object.fromEntries(map),
+  };
+}
+
+function jsonResponse(data, { status = 200, headers = {} } = {}) {
+  const lower = {};
+  for (const [key, value] of Object.entries(headers)) lower[key.toLowerCase()] = String(value);
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name) => lower[String(name).toLowerCase()] ?? null },
+    json: async () => data,
+  };
+}
+
+function mockFetch(handler) {
+  const calls = [];
+  const impl = (url, opts = {}) => {
+    const call = {
+      url: String(url),
+      method: (opts.method || "GET").toUpperCase(),
+      opts,
+      body: opts.body ? JSON.parse(opts.body) : undefined,
+    };
+    calls.push(call);
+    return handler(call, calls.length - 1);
+  };
+  impl.calls = calls;
+  return impl;
+}
+
+const DAY = Date.parse("2026-12-18T09:00:00Z");
+const NEXT_DAY = Date.parse("2026-12-19T09:00:00Z");
+
+// ---------- Base URL resolution ----------
+
+assert.equal(normalizeBaseUrl("https://api.ruivo.dev/"), "https://api.ruivo.dev");
+assert.equal(normalizeBaseUrl("http://localhost:8000/"), "http://localhost:8000");
+assert.equal(normalizeBaseUrl("off"), "");
+assert.equal(normalizeBaseUrl(""), "");
+assert.equal(normalizeBaseUrl("ftp://nope"), null);
+assert.equal(normalizeBaseUrl(null), null);
+
+const baseStore = fakeStorage();
+assert.equal(resolveApiBase({ search: "", storage: baseStore }), API_BASE_DEFAULT);
+assert.equal(resolveApiBase({ search: "?api=http://localhost:8000", storage: baseStore }), "http://localhost:8000");
+assert.equal(baseStore.getItem(API_BASE_KEY), "http://localhost:8000", "a dev override is remembered");
+assert.equal(resolveApiBase({ search: "", storage: baseStore }), "http://localhost:8000");
+assert.equal(resolveApiBase({ search: "?api=off", storage: baseStore }), "", "?api=off disables the API");
+assert.equal(resolveApiBase({ search: "?api=nonsense", storage: baseStore }), "http://localhost:8000", "an invalid override is ignored");
+
+// ---------- net.js: request shape and failure results ----------
+
+const okFetch = mockFetch(() => jsonResponse({ date: "2026-12-18", seed: 7 }));
+const net = createNet({ baseUrl: "https://api.test", fetch: okFetch, timeoutMs: 50 });
+const seedRes = await net.seedToday();
+assert.equal(seedRes.ok, true);
+assert.equal(seedRes.error, null);
+assert.deepEqual(seedRes.data, { date: "2026-12-18", seed: 7 });
+assert.equal(okFetch.calls[0].url, "https://api.test/api/seed/today");
+assert.equal(okFetch.calls[0].method, "GET");
+
+await net.leaderboard({ limit: 3, seed: 42 });
+assert.equal(okFetch.calls.at(-1).url, "https://api.test/api/leaderboard?limit=3&seed=42");
+
+const errRes = await createNet({
+  baseUrl: "https://api.test",
+  fetch: mockFetch(() => jsonResponse({ error: "nope" }, { status: 500 })),
+}).seedToday();
+assert.equal(errRes.ok, false);
+assert.equal(errRes.status, 500);
+assert.equal(errRes.error, "http");
+assert.deepEqual(errRes.data, { error: "nope" });
+
+const offRes = await createNet({
+  baseUrl: "https://api.test",
+  fetch: () => { throw new Error("no network"); },
+}).seedToday();
+assert.equal(offRes.ok, false);
+assert.equal(offRes.error, "offline");
+
+const slowFetch = (url, opts) => new Promise((resolve, reject) => {
+  opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+});
+const timeoutRes = await createNet({ baseUrl: "https://api.test", fetch: slowFetch, timeoutMs: 20 }).seedToday();
+assert.equal(timeoutRes.ok, false);
+assert.equal(timeoutRes.error, "timeout");
+
+let disabledCalls = 0;
+const disabledNet = createNet({ baseUrl: "off", fetch: () => { disabledCalls += 1; return jsonResponse({}); } });
+assert.equal(disabledNet.enabled, false);
+assert.equal((await disabledNet.seedToday()).ok, false);
+assert.equal(disabledCalls, 0, "a disabled API never calls fetch");
+
+// ---------- Daily seed: network, per-date cache, fallback ----------
+
+const dayStore = fakeStorage();
+const seedFetch = mockFetch(() => jsonResponse({ date: "2026-12-18", seed: 123456 }));
+const firstBoot = createOnline({ storage: dayStore, fetch: seedFetch, now: () => DAY, isOnline: () => true, crypto: null });
+const firstDay = await firstBoot.resolveDaySeed();
+assert.equal(firstDay.seed, 123456);
+assert.equal(firstDay.source, "network");
+assert.equal(firstBoot.dayLabel(), "Dec 18");
+assert.equal(firstBoot.seedHex(), "0001E240");
+assert.equal(JSON.parse(dayStore.getItem(ONLINE_KEYS.seed)).seed, 123456);
+
+const noNetwork = () => { throw new Error("the network must not be used"); };
+const secondBoot = createOnline({ storage: dayStore, fetch: noNetwork, now: () => DAY, isOnline: () => false, crypto: null });
+const cachedDay = await secondBoot.resolveDaySeed();
+assert.equal(cachedDay.seed, 123456, "same day: the cache wins without network");
+assert.equal(cachedDay.source, "cache");
+
+const nextBoot = createOnline({ storage: dayStore, fetch: noNetwork, now: () => NEXT_DAY, isOnline: () => false, crypto: null });
+const fallbackDay = await nextBoot.resolveDaySeed();
+assert.equal(fallbackDay.source, "fallback", "a new day offline falls back");
+assert.equal(fallbackDay.seed, DEFAULT_SEED);
+
+const failBoot = createOnline({
+  storage: fakeStorage(),
+  fetch: mockFetch(() => jsonResponse({ error: "down" }, { status: 503 })),
+  now: () => DAY,
+  isOnline: () => true,
+  crypto: null,
+});
+assert.equal((await failBoot.resolveDaySeed()).source, "fallback", "an API error falls back");
+assert.equal((await failBoot.resolveDaySeed()).seed, DEFAULT_SEED);
+
+const disabledBoot = createOnline({ storage: fakeStorage(), fetch: noNetwork, search: "?api=off", now: () => DAY, crypto: null });
+assert.equal((await disabledBoot.resolveDaySeed()).source, "fallback");
+assert.equal(disabledBoot.net.enabled, false);
+
+// ---------- Cloud saves: pull policy and throttled push ----------
+
+const saveStore = fakeStorage();
+const saveMeta = createMetaState({ storage: saveStore, now: () => 1000 });
+const remoteBlob = {
+  v: 1, lumen: 77, earned: 90,
+  owned: ["skin:ember-moth"], equipped: { skin: "ember-moth" }, updatedAt: 2000,
+};
+const saveFetch = mockFetch((call) => {
+  if (call.method === "GET") return jsonResponse(remoteBlob, { headers: { "x-save-updated-at": "2000" } });
+  return jsonResponse({ profileId: "p", updatedAt: 3000 });
+});
+const saveOnline = createOnline({ storage: saveStore, fetch: saveFetch, isOnline: () => true, now: () => DAY, crypto: null });
+saveOnline.attachMeta({
+  exportSave: () => saveMeta.exportSave(),
+  importSave: (blob) => saveMeta.importSave(blob),
+  snapshot: () => saveMeta.snapshot(),
+});
+const pulled = await saveOnline.pullSave();
+assert.equal(pulled.imported, true, "a missing local save is restored from the cloud");
+assert.equal(saveMeta.snapshot().lumen, 77);
+assert.equal(saveMeta.equippedItem("skin").id, "ember-moth");
+
+// Local save is newer: the cloud copy is ignored.
+saveMeta.awardEvent({ kind: "payout" });
+const localLumen = saveMeta.snapshot().lumen;
+const olderOnline = createOnline({
+  storage: saveStore,
+  fetch: mockFetch(() => jsonResponse({ lumen: 1, updatedAt: 1 }, { headers: { "x-save-updated-at": "1" } })),
+  isOnline: () => true,
+  now: () => DAY,
+  crypto: null,
+});
+olderOnline.attachMeta({
+  exportSave: () => saveMeta.exportSave(),
+  importSave: (blob) => saveMeta.importSave(blob),
+  snapshot: () => saveMeta.snapshot(),
+});
+assert.equal((await olderOnline.pullSave()).imported, false, "an older cloud save never overwrites a newer local one");
+assert.equal(saveMeta.snapshot().lumen, localLumen);
+
+// A 404 (no cloud save yet) keeps the local profile and reports failure.
+const missingOnline = createOnline({
+  storage: saveStore,
+  fetch: mockFetch(() => jsonResponse({ error: "no save" }, { status: 404 })),
+  isOnline: () => true,
+  now: () => DAY,
+  crypto: null,
+});
+missingOnline.attachMeta({
+  exportSave: () => saveMeta.exportSave(),
+  importSave: (blob) => saveMeta.importSave(blob),
+  snapshot: () => saveMeta.snapshot(),
+});
+assert.equal((await missingOnline.pullSave()).imported, false);
+assert.equal(saveMeta.snapshot().lumen, localLumen);
+
+// Push: the profile id is persisted, the blob goes to /api/save/:id.
+const pushStore = fakeStorage();
+const pushMeta = createMetaState({ storage: pushStore, now: () => 100 });
+pushMeta.awardEvent({ kind: "payout" });
+const putFetch = mockFetch(() => jsonResponse({ profileId: "p", updatedAt: 1 }));
+const pushOnline = createOnline({ storage: pushStore, fetch: putFetch, isOnline: () => true, now: () => DAY, crypto: null });
+pushOnline.attachMeta({
+  exportSave: () => pushMeta.exportSave(),
+  importSave: (blob) => pushMeta.importSave(blob),
+  snapshot: () => pushMeta.snapshot(),
+});
+assert.match(pushOnline.profileId, /^[A-Za-z0-9_-]{1,64}$/);
+assert.equal(pushStore.getItem(ONLINE_KEYS.profile), pushOnline.profileId, "the profile id survives a reload");
+const reloadOnline = createOnline({ storage: pushStore, fetch: () => { throw new Error("offline"); }, isOnline: () => false, crypto: null });
+assert.equal(reloadOnline.profileId, pushOnline.profileId);
+
+pushOnline.markSaveDirty();
+const pushRes = await pushOnline.flushSave();
+assert.equal(pushRes.ok, true);
+const putCall = putFetch.calls.at(-1);
+assert.equal(putCall.method, "PUT");
+assert.equal(putCall.url, "https://api.ruivo.dev/api/save/" + pushOnline.profileId);
+assert.equal(putCall.body.profileId, pushOnline.profileId);
+assert.equal(putCall.body.lumen, pushMeta.snapshot().lumen);
+
+// An unchanged blob is not pushed twice.
+pushOnline.markSaveDirty();
+assert.equal((await pushOnline.flushSave()).unchanged, true);
+assert.equal(putFetch.calls.length, 1);
+
+// The frame tick throttles pushes instead of firing per change.
+const beforeTick = putFetch.calls.length;
+pushMeta.awardEvent({ kind: "payout" });
+pushOnline.markSaveDirty();
+pushOnline.update(1);
+assert.equal(putFetch.calls.length, beforeTick, "not yet: the throttle is still running");
+pushOnline.update(SAVE_PUSH_SECONDS);
+await new Promise((resolve) => setTimeout(resolve, 0));
+assert.equal(putFetch.calls.length, beforeTick + 1, "the tick pushed after the throttle");
+
+// ---------- Leaderboard ----------
+
+const boardStore = fakeStorage();
+const boardFetch = mockFetch((call) => {
+  if (call.url.includes("/api/seed/today")) return jsonResponse({ date: "2026-12-18", seed: 42 });
+  if (call.url.includes("/api/leaderboard") && call.method === "POST") return jsonResponse({ entry: call.body }, { status: 201 });
+  if (call.url.includes("/api/leaderboard")) {
+    return jsonResponse({ entries: [{ name: "Ada", score: 120, seed: 42 }, { name: "Bo", score: 30, seed: 42 }] });
+  }
+  return jsonResponse({});
+});
+const boardOnline = createOnline({ storage: boardStore, fetch: boardFetch, isOnline: () => true, now: () => DAY, crypto: null });
+await boardOnline.resolveDaySeed();
+assert.equal((await boardOnline.submitScore({ score: 10 })).reason, "no-name", "no name: nothing is posted");
+assert.equal(boardFetch.calls.filter((c) => c.method === "POST").length, 0);
+
+boardOnline.setPilotName("  Ada  ");
+assert.equal(boardOnline.pilotName, "Ada");
+assert.equal(boardStore.getItem(ONLINE_KEYS.name), "Ada");
+assert.equal(boardOnline.setPilotName(""), "");
+assert.equal(boardStore.getItem(ONLINE_KEYS.name), null);
+boardOnline.setPilotName("Ada");
+
+const submitted = await boardOnline.submitScore({ score: 12 });
+assert.equal(submitted.ok, true);
+const scorePost = boardFetch.calls.find((c) => c.method === "POST" && c.url.includes("/api/leaderboard"));
+assert.deepEqual(scorePost.body, { name: "Ada", score: 12, seed: 42 });
+
+const board = await boardOnline.fetchLeaderboard({ limit: 5 });
+assert.equal(board.ok, true);
+assert.deepEqual(board.entries.map((e) => e.name), ["Ada", "Bo"]);
+assert.equal(boardFetch.calls.at(-1).url, "https://api.ruivo.dev/api/leaderboard?limit=5&seed=42");
+
+const offlineBoard = createOnline({ storage: fakeStorage(), fetch: noNetwork, isOnline: () => false, crypto: null });
+assert.equal((await offlineBoard.fetchLeaderboard()).ok, false);
+assert.deepEqual((await offlineBoard.fetchLeaderboard()).entries, []);
+assert.equal((await offlineBoard.submitScore({ name: "Ada", score: 1 })).reason, "offline");
+
+// ---------- Ghost ships ----------
+
+const ghostStore = fakeStorage();
+const ghostFrames = [[0, 0, 5, 0, 0], [1, 0, 5, -10, 0], [2, 0, 5, -20, 0.5]];
+const ghostFetch = mockFetch((call) => {
+  if (call.url.includes("/api/seed/today")) return jsonResponse({ date: "2026-12-18", seed: 42 });
+  if (call.url.includes("/api/ghosts") && call.method === "GET") {
+    return jsonResponse({ ghosts: [{ name: "Scout", score: 5, seed: 42, frames: ghostFrames }] });
+  }
+  if (call.url.includes("/api/ghosts") && call.method === "POST") return jsonResponse({ ghost: { id: 1 } }, { status: 201 });
+  return jsonResponse({});
+});
+const ghostOnline = createOnline({ storage: ghostStore, fetch: ghostFetch, isOnline: () => true, now: () => DAY, crypto: null });
+await ghostOnline.resolveDaySeed();
+ghostOnline.setPilotName("Ada");
+ghostOnline.beginRun();
+for (let i = 0; i < 100; i++) ghostOnline.recordGhost(0.1, i * 0.4, 5, -i * 0.4, i * 0.02);
+const posted = await ghostOnline.postGhost({ score: 7 });
+assert.equal(posted.ok, true);
+const ghostPost = ghostFetch.calls.find((c) => c.method === "POST" && c.url.includes("/api/ghosts"));
+assert.equal(ghostPost.body.name, "Ada");
+assert.equal(ghostPost.body.seed, 42);
+assert.equal(ghostPost.body.score, 7);
+assert.ok(ghostPost.body.frames.length >= GHOST_MIN_FRAMES);
+assert.ok(ghostPost.body.frames.length <= GHOST_MAX_FRAMES);
+assert.ok(ghostPost.body.frames.every((f) => f.length === 5 && f.every(Number.isFinite)));
+assert.equal((await ghostOnline.postGhost({ score: 7 })).reason, "unchanged", "nothing new: no duplicate post");
+
+const fetchedGhost = await ghostOnline.fetchGhost();
+assert.ok(fetchedGhost);
+assert.equal(fetchedGhost.name, "Scout");
+const half = ghostOnline.ghostAt(0.5);
+assert.ok(Math.abs(half.z - -5) < 1e-9, "ghost poses interpolate between frames");
+assert.equal(half.done, false);
+const end = ghostOnline.ghostAt(99);
+assert.equal(end.done, true);
+assert.equal(end.z, -20);
+
+const shortOnline = createOnline({
+  storage: fakeStorage(),
+  fetch: mockFetch(() => jsonResponse({ date: "2026-12-18", seed: 1 })),
+  isOnline: () => true,
+  now: () => DAY,
+  crypto: null,
+});
+await shortOnline.resolveDaySeed();
+shortOnline.beginRun();
+shortOnline.recordGhost(0.1, 0, 5, 0, 0);
+assert.equal((await shortOnline.postGhost({ score: 1 })).reason, "short", "a parked one-frame run is not posted");
+
+// Ghost validation is liberal on shape but strict on usable numbers.
+assert.equal(sanitizeGhost(null), null);
+assert.equal(sanitizeGhost({ frames: [[0, 0, 0, 0, 0]] }), null);
+const cleanGhost = sanitizeGhost({
+  name: "  Bo  ",
+  frames: [[0, 0, 0, 0, 0], [1, 1, 2, 3, 0.5], ["bad"], [0.5, 1, 1, 1, 1]],
+});
+assert.equal(cleanGhost.name, "Bo");
+assert.equal(cleanGhost.frames.length, 2, "non-array and out-of-order frames are dropped");
+assert.equal(cleanGhost.frames[1][3], 3);
+assert.equal(ghostPose(null, 1), null);
+
+// ---------- Session end: score, ghost and save in one best-effort flush ----------
+
+const runStore = fakeStorage();
+const runFetch = mockFetch((call) => {
+  if (call.url.includes("/api/seed/today")) return jsonResponse({ date: "2026-12-18", seed: 42 });
+  if (call.url.includes("/api/leaderboard")) return jsonResponse({ entry: call.body }, { status: 201 });
+  if (call.url.includes("/api/ghosts")) return jsonResponse({ ghost: { id: 2 } }, { status: 201 });
+  if (call.url.includes("/api/save/")) return jsonResponse({ ok: true });
+  return jsonResponse({});
+});
+const runMeta = createMetaState({ storage: runStore, now: () => 10 });
+const runOnline = createOnline({ storage: runStore, fetch: runFetch, isOnline: () => true, now: () => DAY, crypto: null });
+runOnline.attachMeta({
+  exportSave: () => runMeta.exportSave(),
+  importSave: (blob) => runMeta.importSave(blob),
+  snapshot: () => runMeta.snapshot(),
+});
+await runOnline.resolveDaySeed();
+runOnline.setPilotName("Ada");
+runOnline.beginRun();
+for (let i = 0; i < 60; i++) runOnline.recordGhost(0.1, i, 5, -i, 0);
+runOnline.markSaveDirty();
+const flush = await runOnline.flushRun({ score: 9 });
+assert.equal(flush.ok, true);
+assert.equal(flush.score.ok, true);
+assert.equal(flush.ghost.ok, true);
+assert.equal(flush.save.ok, true);
+assert.equal(runOnline.lastRun.score, 9);
+assert.equal(runOnline.lastRun.submitted, true);
+const again = await runOnline.flushRun({ score: 9 });
+assert.equal(again.skipped, true, "a second flush is a no-op");
+
+// ---------- Copy helpers ----------
+
+assert.equal(formatDayLabel("2026-12-18"), "Dec 18");
+assert.equal(formatDayLabel("bad"), "today");
+assert.equal(utcDay(Date.parse("2026-12-18T23:30:00Z")), "2026-12-18");
+assert.equal(cleanName("  Ada  "), "Ada");
+assert.equal(cleanName("a\u0000b"), "ab");
+assert.equal(cleanName("x".repeat(40)).length, NAME_MAX);
+assert.equal(cleanName(null), "");
+
+console.log("online checks passed (net, daily seed, saves, leaderboard, ghosts)");
