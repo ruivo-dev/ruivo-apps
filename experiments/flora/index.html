@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flora v2 prototype · Lumen Drift (LD-047)</title>
+  <style>
+    :root {
+      --ink: #4a332b;
+      --paper: rgba(247, 242, 224, 0.86);
+      --paper-strong: rgba(250, 246, 232, 0.94);
+      --sage: #62794c;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #c7d0bf; }
+    body { font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif; color: var(--ink); }
+    #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+    .panel {
+      position: fixed;
+      background: var(--paper);
+      border: 1px solid rgba(74, 51, 43, 0.22);
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(74, 51, 43, 0.16);
+      backdrop-filter: blur(4px);
+      user-select: none;
+    }
+    #hud { top: 14px; left: 14px; padding: 10px 14px; max-width: min(680px, calc(100vw - 28px)); }
+    #hud h1 { margin: 0 0 2px; font-size: 16px; letter-spacing: 0.02em; }
+    #hud .sub { font-size: 11.5px; opacity: 0.72; margin-bottom: 6px; }
+    #stats { font-size: 11.5px; font-family: ui-monospace, "SF Mono", Menlo, monospace; line-height: 1.45; }
+    #hud.paused::after {
+      content: "paused (debug)";
+      position: absolute; top: 8px; right: 12px;
+      font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: #a15a3f;
+    }
+    #controls { bottom: 14px; left: 14px; padding: 8px 12px; font-size: 11.5px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+    #controls kbd {
+      font-family: ui-monospace, Menlo, monospace; font-size: 10.5px;
+      background: var(--paper-strong); border: 1px solid rgba(74, 51, 43, 0.25);
+      border-radius: 4px; padding: 1px 5px;
+    }
+    .btns { position: fixed; top: 14px; right: 14px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 380px; }
+    .btns button {
+      font: inherit; font-size: 11.5px; color: var(--ink);
+      background: var(--paper); border: 1px solid rgba(74, 51, 43, 0.24);
+      border-radius: 7px; padding: 5px 9px; cursor: pointer;
+      box-shadow: 0 3px 10px rgba(74, 51, 43, 0.12);
+    }
+    .btns button:hover { background: var(--paper-strong); }
+  </style>
+</head>
+<body>
+  <canvas id="scene" aria-label="Flora v2 prototype scene"></canvas>
+
+  <section id="hud" class="panel" aria-live="polite">
+    <h1>Flora v2 prototype · LD-047</h1>
+    <div class="sub">3 hero species (parasol tree, Kenney moss pine, fern crown) · 2 groundcover systems (grass tufts, Poly Haven ferns) · library rock · 3 LOD rings: near hero meshes / mid painted cards / far points · wind sway</div>
+    <div id="stats">loading assets…</div>
+  </section>
+
+  <nav class="btns" aria-label="Camera presets">
+    <button id="mode-btn" type="button">Orbit · F for fly</button>
+    <button type="button" data-preset="wide">Wide valley</button>
+    <button type="button" data-preset="hero">Hero close-up</button>
+    <button type="button" data-preset="ground">Groundcover</button>
+    <button type="button" data-preset="lod">LOD rings</button>
+  </nav>
+
+  <footer id="controls" class="panel">
+    <span><kbd>drag</kbd> orbit / look</span>
+    <span><kbd>wheel</kbd> zoom</span>
+    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span>
+    <span><kbd>Q</kbd><kbd>E</kbd> down / up</span>
+    <span><kbd>F</kbd> orbit / free flight</span>
+    <span><kbd>Shift</kbd> boost</span>
+  </footer>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
