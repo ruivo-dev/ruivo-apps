@@ -23,8 +23,9 @@
  *
  * What it builds
  * --------------
- * Four procedural gouache/ink-shell structure types, each a merged opaque mesh
- * (+ ink contour shell) and a merged additive glow mesh, drawn with InstancedMesh:
+ * Four procedural gouache/ink-shell structure types. Each type is drawn as one
+ * instanced mesh merging its opaque body with its ink contour shell (one draw
+ * call), plus one instanced additive glow mesh:
  *   - beacon:   tall lantern shrine with a pulsing light + faint sky beam;
  *   - pavilion: stilt watch-hut on the riverbank with glowing windows and a dock;
  *   - bridge:   stone aqueduct spanning the river (flight lane passes under);
@@ -423,12 +424,17 @@ export function createStructures(THREE, deps) {
   const fogNear = { value: 30 };
   const fogFar = { value: 108 };
 
+  // Opaque body and ink contour shell share one instanced mesh: the shell
+  // vertices are pre-expanded along their normals and wound in reverse so the
+  // fragment shader can tell them apart by `aInk`.
   const STRUCT_VERT = `
     attribute vec3 color;
     attribute float aTint;
+    attribute float aInk;
     uniform vec3 uSunWorld;
     varying vec3 vColor;
     varying float vTint;
+    varying float vInk;
     varying vec3 vNormalV;
     varying vec3 vViewDir;
     varying vec3 vSunV;
@@ -448,6 +454,7 @@ export function createStructures(THREE, deps) {
       vSunV = normalize(mat3(viewMatrix) * uSunWorld);
       vColor = color;
       vTint = aTint;
+      vInk = aInk;
       gl_Position = projectionMatrix * mv;
     }
   `;
@@ -455,6 +462,7 @@ export function createStructures(THREE, deps) {
   const STRUCT_FRAG = `
     uniform vec3 uAccent;
     uniform vec3 uSecondary;
+    uniform vec3 uInk;
     uniform vec3 uHorizon;
     uniform vec3 uOrb;
     uniform vec3 uShade;
@@ -463,26 +471,31 @@ export function createStructures(THREE, deps) {
     uniform float uFogFar;
     varying vec3 vColor;
     varying float vTint;
+    varying float vInk;
     varying vec3 vNormalV;
     varying vec3 vViewDir;
     varying vec3 vSunV;
     varying float vFogDepth;
     void main() {
-      vec3 base = mix(vColor, uAccent, vTint * 0.34);
-      base = mix(base, uSecondary, vTint * 0.14);
-      vec3 n = normalize(vNormalV);
-      vec3 v = normalize(vViewDir);
-      float ndl = dot(n, normalize(vSunV));
-      float lit = smoothstep(-0.34, 0.50, ndl);
-      vec3 col = mix(base * uShade, base, lit);
-      col = mix(col, base * 1.10 + vec3(0.035), smoothstep(0.42, 0.92, ndl) * 0.5);
-      float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
-      col += uRim * rim * 0.10;
       // Warm horizon haze, matching the terrain/sky at distance.
       float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
       vec3 haze = mix(uHorizon, uOrb, 0.34);
-      col = mix(col, haze, fog);
-      gl_FragColor = vec4(col, 1.0);
+      if (vInk > 0.5) {
+        gl_FragColor = vec4(mix(uInk, haze, fog), 1.0);
+      } else {
+        vec3 base = mix(vColor, uAccent, vTint * 0.34);
+        base = mix(base, uSecondary, vTint * 0.14);
+        vec3 n = normalize(vNormalV);
+        vec3 v = normalize(vViewDir);
+        float ndl = dot(n, normalize(vSunV));
+        float lit = smoothstep(-0.34, 0.50, ndl);
+        vec3 col = mix(base * uShade, base, lit);
+        col = mix(col, base * 1.10 + vec3(0.035), smoothstep(0.42, 0.92, ndl) * 0.5);
+        float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
+        col += uRim * rim * 0.10;
+        col = mix(col, haze, fog);
+        gl_FragColor = vec4(col, 1.0);
+      }
     }
   `;
 
@@ -490,6 +503,7 @@ export function createStructures(THREE, deps) {
     uniforms: {
       uAccent: { value: accent },
       uSecondary: { value: secondary },
+      uInk: { value: new THREE.Color(0x3a2b25) },
       uHorizon: { value: horizon },
       uOrb: { value: orb },
       uShade: { value: new THREE.Color(0.72, 0.67, 0.64) },
@@ -500,47 +514,6 @@ export function createStructures(THREE, deps) {
     },
     vertexShader: STRUCT_VERT,
     fragmentShader: STRUCT_FRAG,
-  });
-
-  const INK_VERT = `
-    uniform float uThick;
-    varying float vFogDepth;
-    void main() {
-      vec3 p = position + normalize(normal) * uThick;
-      vec4 localPos = vec4(p, 1.0);
-      #ifdef USE_INSTANCING
-        localPos = instanceMatrix * localPos;
-      #endif
-      vec4 mv = viewMatrix * modelMatrix * localPos;
-      vFogDepth = -mv.z;
-      gl_Position = projectionMatrix * mv;
-    }
-  `;
-  const INK_FRAG = `
-    uniform vec3 uInk;
-    uniform vec3 uHorizon;
-    uniform vec3 uOrb;
-    uniform float uFogNear;
-    uniform float uFogFar;
-    varying float vFogDepth;
-    void main() {
-      float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
-      vec3 haze = mix(uHorizon, uOrb, 0.34);
-      gl_FragColor = vec4(mix(uInk, haze, fog), 1.0);
-    }
-  `;
-  const inkMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uInk: { value: new THREE.Color(0x3a2b25) },
-      uHorizon: { value: horizon },
-      uOrb: { value: orb },
-      uThick: { value: 0.08 },
-      uFogNear: fogNear,
-      uFogFar: fogFar,
-    },
-    vertexShader: INK_VERT,
-    fragmentShader: INK_FRAG,
-    side: THREE.BackSide,
   });
 
   const GLOW_VERT = `
@@ -750,6 +723,72 @@ export function createStructures(THREE, deps) {
     out.setAttribute("aTint", new THREE.BufferAttribute(tint, 1));
     out.setAttribute("aPulse", new THREE.BufferAttribute(pulse, 1));
     out.setAttribute("aAlt", new THREE.BufferAttribute(alt, 1));
+    return out;
+  }
+
+  const INK_THICK = 0.08;
+
+  // Append an ink contour shell to a merged opaque geometry: every triangle is
+  // duplicated with its vertices expanded along their normals and reversed
+  // winding (the old BackSide ink mesh's front-facing surfaces stay visible
+  // under FrontSide culling), tagged with aInk = 1 for the fragment shader.
+  function addInkShell(geo, thick) {
+    const count = geo.attributes.position.count;
+    const pos = geo.attributes.position.array;
+    const nor = geo.attributes.normal.array;
+    const col = geo.attributes.color.array;
+    const tint = geo.attributes.aTint.array;
+    const pulse = geo.attributes.aPulse.array;
+    const alt = geo.attributes.aAlt.array;
+    const outPos = new Float32Array(count * 6);
+    const outNor = new Float32Array(count * 6);
+    const outCol = new Float32Array(count * 6);
+    const outTint = new Float32Array(count * 2);
+    const outPulse = new Float32Array(count * 2);
+    const outAlt = new Float32Array(count * 2);
+    const outInk = new Float32Array(count * 2);
+    outPos.set(pos, 0);
+    outNor.set(nor, 0);
+    outCol.set(col, 0);
+    outTint.set(tint, 0);
+    outPulse.set(pulse, 0);
+    outAlt.set(alt, 0);
+    for (let t = 0; t < count; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const s = t + (2 - k);
+        const d = count + t + k;
+        const sx = s * 3;
+        const dx = d * 3;
+        let nx = nor[sx];
+        let ny = nor[sx + 1];
+        let nz = nor[sx + 2];
+        const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        nx /= len;
+        ny /= len;
+        nz /= len;
+        outPos[dx] = pos[sx] + nx * thick;
+        outPos[dx + 1] = pos[sx + 1] + ny * thick;
+        outPos[dx + 2] = pos[sx + 2] + nz * thick;
+        outNor[dx] = nor[sx];
+        outNor[dx + 1] = nor[sx + 1];
+        outNor[dx + 2] = nor[sx + 2];
+        outCol[dx] = col[sx];
+        outCol[dx + 1] = col[sx + 1];
+        outCol[dx + 2] = col[sx + 2];
+        outTint[d] = tint[s];
+        outPulse[d] = pulse[s];
+        outAlt[d] = alt[s];
+        outInk[d] = 1;
+      }
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute("position", new THREE.BufferAttribute(outPos, 3));
+    out.setAttribute("normal", new THREE.BufferAttribute(outNor, 3));
+    out.setAttribute("color", new THREE.BufferAttribute(outCol, 3));
+    out.setAttribute("aTint", new THREE.BufferAttribute(outTint, 1));
+    out.setAttribute("aPulse", new THREE.BufferAttribute(outPulse, 1));
+    out.setAttribute("aAlt", new THREE.BufferAttribute(outAlt, 1));
+    out.setAttribute("aInk", new THREE.BufferAttribute(outInk, 1));
     return out;
   }
 
@@ -1008,27 +1047,22 @@ export function createStructures(THREE, deps) {
     const type = STREAM_ORDER[s];
     const meta = TYPE_META[type];
     const built = builders[type]();
-    const opaqueGeo = mergeGeoms(built.opaque);
+    const opaqueGeo = addInkShell(mergeGeoms(built.opaque), INK_THICK);
     const glowGeo = mergeGeoms(built.glow);
 
     const opaque = new THREE.InstancedMesh(opaqueGeo, opaqueMat, meta.cap);
-    const ink = new THREE.InstancedMesh(opaqueGeo, inkMat, meta.cap);
     const glow = new THREE.InstancedMesh(glowGeo, glowMat, meta.cap);
     opaque.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    ink.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     glow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     opaque.frustumCulled = false;
-    ink.frustumCulled = false;
     glow.frustumCulled = false;
     opaque.count = 0;
-    ink.count = 0;
     glow.count = 0;
     opaque.name = "structures-" + type + "-opaque";
-    ink.name = "structures-" + type + "-ink";
     glow.name = "structures-" + type + "-glow";
-    group.add(opaque, ink, glow);
+    group.add(opaque, glow);
     typeMeshes[type] = {
-      opaque, ink, glow,
+      opaque, glow,
       beaconLocal: built.beacon,
       count: 0,
     };
@@ -1128,7 +1162,6 @@ export function createStructures(THREE, deps) {
       if (!tm || tm.count >= TYPE_META[a.type].cap) continue;
       const slot = tm.count;
       const m = setInstance(tm.opaque, slot, a);
-      setInstance(tm.ink, slot, a);
       setInstance(tm.glow, slot, a);
       if (a.type === "beacon" && tm.beaconLocal && beaconSlot < MAX_BEACON_POINTS) {
         _bv.copy(tm.beaconLocal).applyMatrix4(m);
@@ -1145,10 +1178,8 @@ export function createStructures(THREE, deps) {
       const type = STREAM_ORDER[s];
       const tm = typeMeshes[type];
       tm.opaque.count = tm.count;
-      tm.ink.count = tm.count;
       tm.glow.count = tm.count;
       tm.opaque.instanceMatrix.needsUpdate = true;
-      tm.ink.instanceMatrix.needsUpdate = true;
       tm.glow.instanceMatrix.needsUpdate = true;
     }
     beaconGeo.setDrawRange(0, beaconSlot);
@@ -1269,7 +1300,7 @@ export function createStructures(THREE, deps) {
     return {
       active: activeAnchors.length,
       counts,
-      drawCalls: STREAM_ORDER.length * 3 + 1,
+      drawCalls: STREAM_ORDER.length * 2 + 1,
       seed: world.seed,
     };
   }

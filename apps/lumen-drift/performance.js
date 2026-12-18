@@ -49,7 +49,9 @@ export const QUALITY_PRESETS = {
   },
   mid: {
     name: "mid",
-    pixelRatioCap: 1.5,
+    // LD-042: live 390x844 pass showed mid at dpr 1.5 (741k px) saturating
+    // fill rate; 1.25 cuts rendered pixels ~31% while staying sharper than low.
+    pixelRatioCap: 1.25,
     minQualityScale: 0.55,
     effectScale: 0.8,
     ecoRadiusScale: 0.85,

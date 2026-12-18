@@ -1855,6 +1855,217 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     scoutNode.add(shipGlowSprite(p, 0.34, 0.28, p[2] * 3));
   }
 
+  // ---------- LD-040: merge the player ship's static detail meshes ----------
+  // Every part of the scout is static in scoutNode space (only the glow
+  // sprites animate, via their own materials, so those stay as sprites).
+  // Bake each part's transform, gouache gradient and contour thickness into
+  // merged geometries grouped by material. This collapses ~80 draw calls
+  // into ~18 without changing the silhouette or shading.
+  const GOUACHE_MERGED_VERT = `
+    attribute vec3 aGradSel;
+    varying vec3 vNormalV;
+    varying vec3 vViewDir;
+    varying vec3 vGradSel;
+    void main() {
+      vec4 worldPos = modelMatrix * vec4(position, 1.0);
+      vec4 mv = viewMatrix * worldPos;
+      vNormalV = normalize(normalMatrix * normal);
+      vViewDir = normalize(-mv.xyz);
+      vGradSel = aGradSel;
+      gl_Position = projectionMatrix * mv;
+    }
+  `;
+  const GOUACHE_MERGED_FRAG = `
+    uniform vec3 uShade;
+    uniform vec3 uSun;
+    uniform vec3 uRim;
+    uniform float uRimAmt;
+    uniform vec3 uHull;
+    uniform vec3 uHullDark;
+    uniform vec3 uWing;
+    uniform vec3 uGlass;
+    uniform vec3 uDeep;
+    varying vec3 vNormalV;
+    varying vec3 vViewDir;
+    varying vec3 vGradSel;
+    vec3 paletteColor(float i) {
+      if (i < 0.5) return uHull;
+      if (i < 1.5) return uHullDark;
+      if (i < 2.5) return uWing;
+      if (i < 3.5) return uGlass;
+      return uDeep;
+    }
+    void main() {
+      vec3 n = normalize(vNormalV);
+      vec3 v = normalize(vViewDir);
+      vec3 base = mix(paletteColor(vGradSel.x), paletteColor(vGradSel.y), vGradSel.z);
+      float ndl = dot(n, normalize(uSun));
+      float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
+      float lit = smoothstep(-0.30, 0.50, ndl);
+      vec3 col = mix(base * uShade, base, lit);
+      col = mix(col, base * 1.10 + vec3(0.04), smoothstep(0.45, 0.90, ndl) * 0.55);
+      col += uRim * rim * uRimAmt;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+  const CONTOUR_MERGED_VERT = `
+    void main() {
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `;
+
+  function mergedGouacheMaterial(side) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uShade: { value: SHADE_TINT },
+        uSun: GOUACHE_SUN,
+        uRim: { value: RIM_TINT },
+        uRimAmt: { value: 0.06 },
+        uHull: { value: curHull },
+        uHullDark: { value: curHullDark },
+        uWing: { value: curWing },
+        uGlass: { value: curGlass },
+        uDeep: { value: curDeep },
+      },
+      vertexShader: GOUACHE_MERGED_VERT,
+      fragmentShader: GOUACHE_MERGED_FRAG,
+      side: side,
+    });
+  }
+  const mergedContourMat = new THREE.ShaderMaterial({
+    uniforms: { uInk: { value: curInk } },
+    vertexShader: CONTOUR_MERGED_VERT,
+    fragmentShader: CONTOUR_FRAG,
+    side: THREE.BackSide,
+  });
+
+  function mergeGeoList(list, needNormal, extraAttr) {
+    let total = 0;
+    const prepared = [];
+    for (let i = 0; i < list.length; i++) {
+      const g = list[i].index ? list[i].toNonIndexed() : list[i];
+      const count = g.attributes.position.count;
+      prepared.push({ g, count });
+      total += count;
+    }
+    const pos = new Float32Array(total * 3);
+    const nor = needNormal ? new Float32Array(total * 3) : null;
+    const extra = extraAttr ? new Float32Array(total * 3) : null;
+    let off = 0;
+    for (let i = 0; i < prepared.length; i++) {
+      const g = prepared[i].g;
+      const count = prepared[i].count;
+      pos.set(g.attributes.position.array, off * 3);
+      if (needNormal) nor.set(g.attributes.normal.array, off * 3);
+      if (extra) extra.set(g.attributes[extraAttr].array, off * 3);
+      off += count;
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    if (needNormal) out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+    if (extra) out.setAttribute(extraAttr, new THREE.BufferAttribute(extra, 3));
+    out.computeBoundingSphere();
+    return out;
+  }
+
+  function mergePlayerShipGeometry(root) {
+    const gouacheRoles = new Map([
+      [curHull, 0], [curHullDark, 1], [curWing, 2], [curGlass, 3], [curDeep, 4],
+    ]);
+    root.updateMatrixWorld(true);
+    const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    const gouacheFront = [];
+    const gouacheDouble = [];
+    const contours = [];
+    const basicGroups = new Map();
+    const remove = [];
+    const local = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    const n = new THREE.Vector3();
+
+    root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const mat = obj.material;
+      if (!mat) return;
+      local.multiplyMatrices(invRoot, obj.matrixWorld);
+      if (mat.isShaderMaterial && mat.uniforms && mat.uniforms.uGradDir) {
+        // Gouache fill: store each vertex's palette roles + gradient factor so
+        // live skin/palette color updates still apply, then transform into
+        // scoutNode space.
+        const g0 = obj.geometry;
+        const pos = g0.getAttribute("position");
+        const sel = new Float32Array(pos.count * 3);
+        const roleA = gouacheRoles.get(mat.uniforms.uColorA.value) || 0;
+        const roleB = gouacheRoles.get(mat.uniforms.uColorB.value) || 0;
+        const dir = mat.uniforms.uGradDir.value;
+        const min = mat.uniforms.uGradMin.value;
+        const max = mat.uniforms.uGradMax.value;
+        const span = Math.max(max - min, 0.0001);
+        for (let i = 0; i < pos.count; i++) {
+          const dot = pos.getX(i) * dir.x + pos.getY(i) * dir.y + pos.getZ(i) * dir.z;
+          sel[i * 3] = roleA;
+          sel[i * 3 + 1] = roleB;
+          sel[i * 3 + 2] = clamp((dot - min) / span, 0, 1);
+        }
+        const g = g0.clone();
+        g.setAttribute("aGradSel", new THREE.BufferAttribute(sel, 3));
+        g.applyMatrix4(local);
+        (mat.side === THREE.DoubleSide ? gouacheDouble : gouacheFront).push(g);
+        remove.push(obj);
+      } else if (mat.isShaderMaterial && mat.uniforms && mat.uniforms.uThick) {
+        // Ink contour shell: bake `position + normal * thickness` in its own
+        // local space, then transform into scoutNode space.
+        const g0 = obj.geometry;
+        const pos = g0.getAttribute("position");
+        const normal = g0.getAttribute("normal");
+        const thick = mat.uniforms.uThick.value;
+        const outPos = new Float32Array(pos.count * 3);
+        for (let i = 0; i < pos.count; i++) {
+          n.fromBufferAttribute(normal, i);
+          if (n.lengthSq() > 0) n.normalize();
+          v.fromBufferAttribute(pos, i).addScaledVector(n, thick).applyMatrix4(local);
+          outPos[i * 3] = v.x;
+          outPos[i * 3 + 1] = v.y;
+          outPos[i * 3 + 2] = v.z;
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(outPos, 3));
+        if (g0.index) g.setIndex(g0.index.clone());
+        contours.push(g);
+        remove.push(obj);
+      } else if (mat.isMeshBasicMaterial) {
+        let list = basicGroups.get(mat);
+        if (!list) {
+          list = [];
+          basicGroups.set(mat, list);
+        }
+        const g = obj.geometry.clone();
+        g.applyMatrix4(local);
+        list.push(g);
+        remove.push(obj);
+      }
+    });
+
+    for (let i = 0; i < remove.length; i++) {
+      const obj = remove[i];
+      if (obj.parent) obj.parent.remove(obj);
+    }
+
+    function addMerged(list, material, needNormal, extraAttr) {
+      if (!list.length) return;
+      const mesh = new THREE.Mesh(mergeGeoList(list, needNormal, extraAttr), material);
+      mesh.frustumCulled = false;
+      root.add(mesh);
+    }
+    addMerged(gouacheFront, mergedGouacheMaterial(THREE.FrontSide), true, "aGradSel");
+    addMerged(gouacheDouble, mergedGouacheMaterial(THREE.DoubleSide), true, "aGradSel");
+    addMerged(contours, mergedContourMat, false, null);
+    basicGroups.forEach((list, material) => {
+      addMerged(list, material, false, null);
+    });
+  }
+  mergePlayerShipGeometry(scoutNode);
+
   function refreshShipMaterials() {
     shipSeamMat.color.copy(curInk);
     shipIntakeMat.color.copy(curDeep);
@@ -3394,7 +3605,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // trim stream caps, fog and particles further before resolution bottoms out.
   const PIXEL_BUDGET = 8500000;
   const MIN_QUALITY = QUALITY.minQualityScale;
-  const RUNTIME_STEPS = [1, 0.8, 0.62];
+  // LD-042: added a fourth runtime step (0.46) after the 390x844 pass showed
+  // even tier-floor resolution still over budget on overloaded devices.
+  const RUNTIME_STEPS = [1, 0.8, 0.62, 0.46];
   let runtimeStep = 0;
   let qualityScale = 1;
 
@@ -3525,6 +3738,21 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let perfFrames = 0;
   let perfStableWindows = 0;
 
+  function degradePerformance(avgMs) {
+    if (qualityScale > MIN_QUALITY + 0.001) {
+      // Scale resolution roughly to the square root of the overshoot.
+      const factor = clamp(Math.sqrt(16.5 / avgMs), 0.62, 0.9);
+      qualityScale = Math.max(MIN_QUALITY, qualityScale * factor);
+      applySize();
+    } else if (runtimeStep < RUNTIME_STEPS.length - 1) {
+      // Resolution is at the tier floor: trim stream caps, fog and
+      // particle budgets instead (LD-033 auto-degrade).
+      runtimeStep += 1;
+      applyRuntimeQuality();
+    }
+    perfStableWindows = 0;
+  }
+
   function animate(now) {
     requestAnimationFrame(animate);
     const ts = typeof now === "number" ? now : performance.now();
@@ -3544,8 +3772,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
 
     // Adaptive resolution: sample ~0.8s windows of real wall-clock time.
-    if (rawDt >= 0.5) {
+    if (rawDt >= 2.0) {
       // Tab was hidden or the machine hitched hard — restart the sample.
+      perfWindowStart = ts;
+      perfFrames = 0;
+    } else if (rawDt >= 0.5) {
+      // LD-042: sustained sub-2fps frames used to reset the window forever,
+      // leaving the scaler stuck at full quality. Spend one degrade step for a
+      // single severe overrun instead (tabs hidden for >=2s still reset).
+      degradePerformance(rawDt * 1000);
       perfWindowStart = ts;
       perfFrames = 0;
     } else if (rawDt > 0) {
@@ -3555,18 +3790,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       if (elapsed >= 800) {
         const avgMs = elapsed / perfFrames;
         if (avgMs > 20) {
-          if (qualityScale > MIN_QUALITY + 0.001) {
-            // Scale resolution roughly to the square root of the overshoot.
-            const factor = clamp(Math.sqrt(16.5 / avgMs), 0.62, 0.9);
-            qualityScale = Math.max(MIN_QUALITY, qualityScale * factor);
-            applySize();
-          } else if (runtimeStep < RUNTIME_STEPS.length - 1) {
-            // Resolution is at the tier floor: trim stream caps, fog and
-            // particle budgets instead (LD-033 auto-degrade).
-            runtimeStep += 1;
-            applyRuntimeQuality();
-          }
-          perfStableWindows = 0;
+          degradePerformance(avgMs);
         } else if (avgMs < 17.2) {
           perfStableWindows += 1;
           if (perfStableWindows >= 6) {
@@ -3882,6 +4106,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   window.addEventListener("resize", onResize);
   window.addEventListener("orientationchange", () => setTimeout(applySize, 150));
   document.addEventListener("visibilitychange", () => {
+    // Returning from a background tab produces a huge rawDt; restart the
+    // scaler sample so a tab switch never reads as a slow frame/degrade.
+    perfHaveLast = false;
+    perfWindowStart = 0;
+    perfFrames = 0;
+    perfStableWindows = 0;
     if (!audio) return;
     if (document.hidden) {
       audio.ctx.suspend().catch(() => {});
