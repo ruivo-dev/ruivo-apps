@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lumen Drift · Structures v2 prototype (LD-048)</title>
+  <style>
+    :root {
+      --panel: rgba(20, 25, 24, 0.66);
+      --line: rgba(255, 241, 214, 0.22);
+      --fg: #fdf1da;
+      --muted: #e2cfad;
+      --warm: #ffd38a;
+      --teal: #a6ecd4;
+      --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #e9d0a4; }
+    #stage { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+    #stage:active { cursor: grabbing; }
+    .panel {
+      position: fixed; z-index: 2; pointer-events: none;
+      color: var(--fg); background: var(--panel);
+      border: 1px solid var(--line); border-radius: 12px;
+      padding: 9px 12px; font: 12px/1.5 var(--font);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      backdrop-filter: blur(4px);
+    }
+    #hud { top: 12px; left: 12px; max-width: min(88vw, 430px); }
+    #hud h1 {
+      margin: 0 0 5px; font-size: 13px; letter-spacing: 0.01em; font-weight: 750;
+      color: var(--warm);
+    }
+    #hud-body { color: var(--muted); }
+    #hud-body b { color: var(--fg); font-weight: 650; }
+    #stats {
+      top: 12px; right: 12px; text-align: right;
+      font: 12px/1.5 var(--mono); font-variant-numeric: tabular-nums;
+    }
+    #stats b { color: var(--teal); }
+    #legend {
+      left: 12px; bottom: 12px; max-width: min(92vw, 520px);
+      font: 11.5px/1.55 var(--mono); color: var(--muted);
+    }
+    #legend b { color: var(--fg); }
+    #legend em { color: var(--warm); font-style: normal; font-weight: 650; }
+    #help {
+      right: 12px; bottom: 12px; text-align: right;
+      font-size: 11px; line-height: 1.55; color: var(--muted);
+    }
+    kbd {
+      display: inline-block; min-width: 1.1em; text-align: center;
+      padding: 0 4px; border-radius: 4px;
+      background: rgba(255, 241, 214, 0.15); color: var(--fg);
+      font: 10.5px/1.5 var(--mono);
+    }
+    @media (max-width: 700px) {
+      #legend { display: none; }
+      #hud { max-width: calc(100vw - 24px); }
+      #stats { top: auto; bottom: 12px; }
+      #help { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage" aria-label="Structures v2 prototype scene"></canvas>
+
+  <div id="hud" class="panel">
+    <h1>Lumen Drift · Structures v2 · LD-048</h1>
+    <div id="hud-body">placing…</div>
+  </div>
+
+  <div id="stats" class="panel">measuring…</div>
+
+  <div id="legend" class="panel">
+    <b>scale hierarchy</b>  <em>flying house 48u</em> ≫ house 6.5u &gt; shrine 4.6u &gt; ship 2.43u<br>
+    <b>collision bounds</b>  house OBB 6.5×6×5u · shrine cyl r2.3×4.4u · sky-house OBB 13×19×48u · spire cyl r2.4×24u
+  </div>
+
+  <div id="help" class="panel">
+    <kbd>1</kbd> scale <kbd>2</kbd> hamlet <kbd>3</kbd> grounding <kbd>4</kbd> mooring <kbd>5</kbd> shrine<br>
+    drag orbit · wheel zoom · <kbd>WASD</kbd> fly ship · <kbd>Space</kbd>/<kbd>C</kbd> up/down · <kbd>R</kbd> reset
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
