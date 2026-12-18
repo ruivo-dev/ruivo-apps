@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lumen Drift — Open World v2 prototype (LD-046/LD-051)</title>
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; background:#9fc8e8; font-family:system-ui,sans-serif; }
+  canvas { display:block; width:100%; height:100%; touch-action:none; }
+  .panel { position:fixed; color:#eef6ff; background:rgba(8,22,38,.62); border:1px solid rgba(255,255,255,.18);
+    border-radius:10px; padding:8px 11px; font-size:12.5px; line-height:1.45; pointer-events:none; max-width:min(92vw,430px); }
+  #hud { top:10px; left:10px; }
+  #hud b { font-size:14px; }
+  #stats { top:10px; right:10px; text-align:right; font-variant-numeric:tabular-nums; }
+  #help { bottom:10px; left:10px; }
+  #thermal { color:#ffd9a0; font-weight:700; }
+  kbd { background:rgba(255,255,255,.16); border-radius:4px; padding:0 4px; font-family:inherit; }
+
+  .touch-controls { position:absolute; inset:0; z-index:10; display:none; pointer-events:none; }
+  @media (pointer: coarse) {
+    body.playing .touch-controls { display:block; }
+    #help { display:none; }
+  }
+  .touch-stick { position:absolute; left:calc(16px + env(safe-area-inset-left,0px));
+    bottom:calc(22px + env(safe-area-inset-bottom,0px)); width:128px; height:128px; border-radius:50%;
+    border:1.5px solid rgba(255,238,208,.26);
+    background:radial-gradient(circle at 50% 45%, rgba(28,48,44,.34), rgba(10,24,22,.52));
+    box-shadow:inset 0 2px 16px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.06);
+    pointer-events:auto; touch-action:none; }
+  .touch-stick::before, .touch-stick::after { content:""; position:absolute; left:50%; top:50%;
+    background:rgba(255,238,208,.14); border-radius:1px; transform:translate(-50%,-50%); pointer-events:none; }
+  .touch-stick::before { width:44px; height:1px; }
+  .touch-stick::after { width:1px; height:44px; }
+  .touch-stick.is-active { border-color:rgba(166,236,212,.55); }
+  .touch-stick-knob { position:absolute; left:50%; top:50%; width:54px; height:54px; margin:-27px 0 0 -27px;
+    border-radius:50%; border:1px solid rgba(255,238,208,.5);
+    background:radial-gradient(circle at 40% 35%, rgba(255,244,220,.62), rgba(166,236,212,.34));
+    box-shadow:0 6px 16px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35);
+    will-change:transform; pointer-events:none; }
+  .touch-buttons { position:absolute; right:calc(14px + env(safe-area-inset-right,0px));
+    bottom:calc(18px + env(safe-area-inset-bottom,0px)); width:134px; height:140px; pointer-events:none; }
+  .touch-btn { position:absolute; display:grid; place-items:center; padding:0; border-radius:50%;
+    border:1.5px solid rgba(255,238,208,.32); background:rgba(12,26,36,.62); color:#f3eeda;
+    font:650 9.5px/1 ui-sans-serif,system-ui,-apple-system,sans-serif; letter-spacing:.08em; text-transform:uppercase;
+    pointer-events:auto; touch-action:none; -webkit-user-select:none; user-select:none;
+    transition:background 120ms ease,color 120ms ease,border-color 120ms ease,transform 120ms ease; }
+  .touch-btn.is-on { background:linear-gradient(140deg, rgba(166,236,212,.92), rgba(255,232,187,.9));
+    border-color:rgba(255,255,255,.6); color:#26382f; transform:scale(.95); }
+  .touch-btn-boost { right:0; bottom:0; width:66px; height:66px; font-size:10.5px; }
+  .touch-btn-brake { right:72px; bottom:10px; width:54px; height:54px; }
+  .touch-btn-hover { right:16px; bottom:76px; width:54px; height:54px; }
+</style>
+</head>
+<body class="playing">
+<div id="hud" class="panel"><b>Lumen Drift — World v2 prototype</b><br><span id="hud-body">loading…</span></div>
+<div id="stats" class="panel">streaming…</div>
+<div id="help" class="panel"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly · drag / arrows look ·
+  <kbd>Shift</kbd> boost · <kbd>Space</kbd> climb · <kbd>C</kbd>/<kbd>Ctrl</kbd> sink · <kbd>H</kbd> hover ·
+  <kbd>X</kbd> brake · gamepad/touch supported · <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> valley/summit/thermal</div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
