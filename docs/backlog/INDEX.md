@@ -13,7 +13,7 @@ Updated: 2026-12-18 · 36 items
 | LD-005 | WS-7 | Shrine light deliveries + season bloom | done | ws9-gameplay |
 | LD-006 | WS-7 | Photo mode / postcard export | done | ws10-polish |
 | LD-007 | WS-7 | Audio depth: river layer, landmark gongs, ship whoosh | done | ws10-polish |
-| LD-008 | WS-BE | Backend: daily seed + leaderboard + ghost ships | todo | null |
+| LD-008 | WS-BE | Backend: daily seed + leaderboard + ghost ships | claimed | ws25-api |
 | LD-009 | WS-6 | Fauna/ships mobile perf pass | done | ws8-world |
 | LD-010 | WS-TEST | Fix timing-sensitive determinism check in smoke harness | done | ws14-harness |
 | LD-011 | WS-5 | Minimap: discovered-landmark fog of war | done | ws7-guided-trail |
