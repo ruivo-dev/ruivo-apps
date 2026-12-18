@@ -45,10 +45,10 @@ Updated: 2026-12-18 · 52 items
 | LD-037 | WS-BE | Ghost ships v2: full pose replay instead of a marker | done | ws28-online |
 | LD-038 | WS-BE | Leaderboard integrity: per-pilot best, score bounds, run checks | done | ws28-online |
 | LD-039 | WS-BE | Cloud save auth token and conflict merge | todo | null |
-| LD-040 | WS-PERF | Cut draw calls: merge static ship and structure detail meshes | claimed | ws27-perf |
-| LD-041 | WS-FEEL | Onboarding tuning: first-flight calm and playtest thresholds | claimed | ws29-polish |
-| LD-042 | WS-PERF | Live mobile measurement at 390x844 and tier tuning | claimed | ws27-perf |
-| LD-043 | WS-DOCS | Refresh docs after the r187 upgrade | claimed | ws29-polish |
+| LD-040 | WS-PERF | Cut draw calls: merge static ship and structure detail meshes | done | ws27-perf |
+| LD-041 | WS-FEEL | Onboarding tuning: first-flight calm and playtest thresholds | done | ws29-polish |
+| LD-042 | WS-PERF | Live mobile measurement at 390x844 and tier tuning | done | ws27-perf |
+| LD-043 | WS-DOCS | Refresh docs after the r187 upgrade | done | ws29-polish |
 | LD-044 | WS-OW | Open-world v2 design research: professional game-design teardown and vision | claimed | ws30-design |
 | LD-045 | WS-OW | Engine decision for open-world v2 (stay Three.js vs Babylon vs PlayCanvas) with benchmarks | claimed | ws31-engine |
 | LD-046 | WS-OW | Terrain v2 prototype: bigger mountains, raised altitude, chunked open map | claimed | ws32-world |

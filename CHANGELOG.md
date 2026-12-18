@@ -4,6 +4,28 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.22.0 — 2026-12-18
+
+- LD-040 draw-call pass: the player ship's 72 static detail meshes are baked
+  and merged by material (`mergePlayerShipGeometry()`), and each structure
+  type's ink contour shell merges into its instanced body mesh. Spawn draw
+  calls **162 -> 94 (-42%)** with identical visuals (before/after screenshots
+  differ in 0.1% of pixels, from float rounding only).
+- LD-042 live mobile measurement: new `scripts/measure-mobile.mjs` drives a
+  390x844 phone profile and samples the `?stats=1` overlay per tier. The mid
+  tier's pixel-ratio cap drops 1.5 -> 1.25, a fourth auto-degrade step (0.46)
+  is added, and a sustained 0.5-2.0 s frame overrun now spends a degrade step
+  immediately instead of resetting the sample forever.
+- LD-041 first-flight calm: the storm is held until the first delivery or
+  45 s, then a softer first cycle; goal-card copy/distances corrected for
+  desktop and touch. `scripts/first-minute.mjs` verifies it headlessly
+  (delivery at 19.5 s, first gust at 44.25 s, shrine reached, no errors).
+- LD-043 docs refreshed to the shipped Three.js r187 split build with real
+  payload numbers; ghost ships (LD-037) and leaderboard integrity (LD-038,
+  including the deployed backend migration) are now documented as shipped.
+- Smoke determinism: snapshots reset the adaptive scaler first, so exercised
+  play's degrade steps no longer shrink the compared stream caps.
+
 ## 0.21.0 — 2026-12-18
 
 - Online layer ([docs/backend-integration.md](docs/backend-integration.md)),

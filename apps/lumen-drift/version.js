@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.21.0";
+export const VERSION = "0.22.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.22.0",
+    notes: [
+      "Performance: ship and structure detail meshes merged by material - 42% fewer draw calls at spawn (162 -> 94), same visuals",
+      "First flight is calm now: the storm holds off until your first delivery (or 45 s)",
+      "Mobile: mid tier pixel cap tuned from live 390x844 measurements, plus a fourth auto-degrade step",
+    ],
+  },
   {
     version: "0.21.0",
     notes: [
