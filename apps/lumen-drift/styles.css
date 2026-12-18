@@ -953,6 +953,7 @@ body.playing.is-onboarding .quest-hud {
   font-weight: 700;
   color: var(--orb);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .onboarding-hud.is-win .onboarding-goal {

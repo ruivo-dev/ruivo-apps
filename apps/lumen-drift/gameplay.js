@@ -71,13 +71,55 @@ const MAP_REVEAL_RADIUS = 150; // landmarks revealed around a shrine on delivery
 const MAX_LIT = 16;            // lit-shrine markers kept in the buffer
 
 // LD-031 bloom run: chapters of three beacon shrines, pressured by a storm.
+// LD-041: a first flight gets a calm grace window (first delivery or 45 s),
+// and the opening storm cycle is softer (longer calm, gentler gust loss).
 const CHAPTER_SHRINES = 3;     // beacon shrines per chapter
-const STORM_PERIOD = 22;       // seconds per storm cycle
-const STORM_WARN = 6;          // warning seconds before the gust
-const STORM_GUST = 1.2;        // gust window seconds
+export const STORM_GRACE = 45; // seconds of calm before a gust, unless a delivery lands first
+export const STORM_PERIOD = 22; // seconds per storm cycle after the first
+export const STORM_WARN = 6;   // warning seconds before the gust
+export const STORM_GUST = 1.2; // gust window seconds
+export const STORM_FIRST_PERIOD = 26; // softer opening cycle: longer calm
+export const STORM_FIRST_WARN = 7;    // ...and a longer warning before it
+export const STORM_FIRST_DIVISOR = 4; // first gust scatters a quarter, not half
 const SHELTER_RADIUS = 26;     // near a beacon shrine, the carry is sheltered
 const CHAPTER_PAYOUT = 12;     // lights paid into the journey per bloomed chapter
 const QUEST_TICK = 0.25;       // HUD refresh cadence
+
+// Pure storm schedule (exported for scripts/test-onboarding.mjs). `clock` is
+// active storm time since the grace window ended; cycle 0 is the soft opener.
+export function stormPhaseAt(clock) {
+  const c = Math.max(0, Number(clock) || 0);
+  let cycle = 0;
+  let t = c;
+  let period = STORM_FIRST_PERIOD;
+  if (c >= period) {
+    const rest = c - period;
+    cycle = 1 + Math.floor(rest / STORM_PERIOD);
+    t = rest - (cycle - 1) * STORM_PERIOD;
+    period = STORM_PERIOD;
+  }
+  const first = cycle === 0;
+  const warnLen = first ? STORM_FIRST_WARN : STORM_WARN;
+  const gustAt = period - STORM_GUST;
+  if (t >= gustAt) {
+    return { phase: "gust", toGust: 0, cycle, first, period };
+  }
+  return {
+    phase: t >= gustAt - warnLen ? "warn" : "calm",
+    toGust: gustAt - t,
+    cycle,
+    first,
+    period,
+  };
+}
+
+// How many carried lights a gust scatters. The opening cycle is forgiving.
+export function gustLoss(carried, first) {
+  const n = Number(carried) || 0;
+  if (n <= 0) return 0;
+  const divisor = first ? STORM_FIRST_DIVISOR : 2;
+  return Math.max(1, Math.ceil(n / divisor));
+}
 
 const LANDMARK_NAMES = ["Spire", "Massif", "Mesa"];
 
@@ -426,7 +468,10 @@ export function createGameplay(THREE, deps = {}) {
   let questFlash = 0;
   let stormClock = 0;
   let lastGustCycle = -1;
-  let lastStormPhase = "calm";
+  let lastStormPhase = "held";
+  let stormActive = false;       // grace: held until first delivery or STORM_GRACE
+  let runTime = 0;               // seconds since this run started
+  let runDelivered = false;      // has this run landed a delivery?
   let questTick = 0;
 
   function comboMult() {
@@ -639,6 +684,14 @@ export function createGameplay(THREE, deps = {}) {
     combo = 0;
     comboTimer = 0;
     pendingShrine = null;
+    // LD-041: the first delivery ends the calm grace window; the storm's
+    // opening cycle starts counting from zero now.
+    runDelivered = true;
+    if (!stormActive) {
+      stormActive = true;
+      stormClock = 0;
+      lastGustCycle = -1;
+    }
     delivered += gained;
     seasonProgress += gained;
     lastDeliveryAt = nowMs();
@@ -747,15 +800,16 @@ export function createGameplay(THREE, deps = {}) {
   }
 
   function stormPhase() {
-    const cycle = Math.floor(stormClock / STORM_PERIOD);
-    const t = stormClock - cycle * STORM_PERIOD;
-    const gustAt = STORM_PERIOD - STORM_GUST;
-    if (t >= gustAt) return { phase: "gust", toGust: 0, cycle };
-    return {
-      phase: t >= gustAt - STORM_WARN ? "warn" : "calm",
-      toGust: gustAt - t,
-      cycle,
-    };
+    if (!stormActive) {
+      return {
+        phase: "held",
+        toGust: Math.max(0, STORM_GRACE - runTime),
+        cycle: 0,
+        first: true,
+        period: STORM_FIRST_PERIOD,
+      };
+    }
+    return stormPhaseAt(stormClock);
   }
 
   function updateQuestHud() {
@@ -784,18 +838,22 @@ export function createGameplay(THREE, deps = {}) {
   function updateStormHud() {
     const s = stormPhase();
     if (questStormLabelEl) {
-      questStormLabelEl.textContent = s.phase === "gust"
-        ? "Gust!"
-        : s.phase === "warn"
-          ? "Gust in " + Math.max(1, Math.ceil(s.toGust)) + "s"
-          : "Calm \u00b7 gust in " + Math.ceil(s.toGust) + "s";
+      questStormLabelEl.textContent = s.phase === "held"
+        ? "Calm \u00b7 first flight"
+        : s.phase === "gust"
+          ? "Gust!"
+          : s.phase === "warn"
+            ? "Gust in " + Math.max(1, Math.ceil(s.toGust)) + "s"
+            : "Calm \u00b7 gust in " + Math.ceil(s.toGust) + "s";
     }
     if (questStormFillEl) {
-      const pressure = 1 - Math.min(1, s.toGust / (STORM_PERIOD - STORM_GUST));
+      const pressure = s.phase === "held"
+        ? 0
+        : 1 - Math.min(1, s.toGust / (s.period - STORM_GUST));
       questStormFillEl.style.width = Math.round(pressure * 100) + "%";
     }
     if (questHudEl) {
-      questHudEl.classList.toggle("is-warning", s.phase !== "calm");
+      questHudEl.classList.toggle("is-warning", s.phase === "warn" || s.phase === "gust");
       questHudEl.classList.toggle("is-gust", s.phase === "gust");
     }
     if (stormVeilEl) {
@@ -807,8 +865,9 @@ export function createGameplay(THREE, deps = {}) {
     }
   }
 
-  // The gust scatters half the carry unless a shrine shelters the ship.
-  function applyGust(sx, sy, sz) {
+  // The gust scatters the carry unless a shrine shelters the ship. LD-041:
+  // the opening cycle only scatters a quarter (gustLoss handles the fraction).
+  function applyGust(sx, sy, sz, first = false) {
     let sheltered = false;
     const api = getStructuresApi();
     if (api && typeof api.nearest === "function") {
@@ -819,7 +878,7 @@ export function createGameplay(THREE, deps = {}) {
       if (sheltered) {
         showToast("Sheltered", "the shrine holds the gust");
       } else {
-        const lost = Math.max(1, Math.ceil(carried / 2));
+        const lost = gustLoss(carried, first);
         carried = Math.max(0, carried - lost);
         combo = 0;
         comboTimer = 0;
@@ -1030,11 +1089,17 @@ export function createGameplay(THREE, deps = {}) {
     // LD-031 storm cycle: a gust scatters half the carry unless sheltered,
     // and the quest HUD refreshes on a slow tick (not every frame).
     if (started) {
-      stormClock += dt;
+      runTime += dt;
+      if (!stormActive && (runDelivered || runTime >= STORM_GRACE)) {
+        stormActive = true;
+        stormClock = 0;
+        lastGustCycle = -1;
+      }
+      if (stormActive) stormClock += dt;
       const storm = stormPhase();
       if (storm.phase === "gust" && storm.cycle !== lastGustCycle) {
         lastGustCycle = storm.cycle;
-        applyGust(sx, shipY, sz);
+        applyGust(sx, shipY, sz, !!storm.first);
       }
       if (storm.phase !== lastStormPhase) {
         lastStormPhase = storm.phase;
@@ -1102,8 +1167,11 @@ export function createGameplay(THREE, deps = {}) {
     lastDeliveryAt = -1e9;
     pendingShrine = null;
     stormClock = 0;
+    stormActive = false;
+    runTime = 0;
+    runDelivered = false;
     lastGustCycle = -1;
-    lastStormPhase = "calm";
+    lastStormPhase = "held";
     questTick = 0;
     questFlash = 0;
     questBloom = 0;
@@ -1144,6 +1212,9 @@ export function createGameplay(THREE, deps = {}) {
         storm: storm.phase,
         gustIn: Math.round(storm.toGust * 10) / 10,
         cycle: storm.cycle,
+        firstCycle: storm.first,
+        graceLeft: stormActive ? 0 : Math.max(0, Math.round((STORM_GRACE - runTime) * 10) / 10),
+        runTime: Math.round(runTime * 100) / 100,
       },
     };
   }

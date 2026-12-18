@@ -99,9 +99,13 @@ roughly 2-4 minutes of flight). The HUD names the region from
    fat carry worth more.
 3. **Deliver.** A shrine ping consumes the carry, lights the shrine,
    reveals the map (existing), and fills one chapter pip.
-4. **Pressure.** Every 22 s the storm gusts (6 s warning, 1.2 s gust).
-   Un-sheltered carry loses half its lights and the streak breaks.
-   A shrine within 26 units shelters you.
+4. **Pressure.** After the first delivery (or 45 s, whichever comes first)
+   the storm runs a 22 s cycle (6 s warning, 1.2 s gust). Un-sheltered carry
+   loses half its lights and the streak breaks; a shrine within 26 units
+   shelters you. LD-041: the storm is held during that grace window (HUD
+   `Calm · first flight`), and the opening cycle is softer - a 26 s period
+   with a 7 s warning and a gust that scatters `ceil(carry / 4)` - before the
+   normal half-carry rhythm resumes.
 5. **Payout.** 3/3: "Chapter bloomed" - +12 lights, a season bloom,
    a particle burst - then the HUD rolls into the next chapter.
 6. **Escalate.** The next chapter is further down the river in a new
@@ -177,9 +181,16 @@ and two identical runs produce identical state.
 errors and identical ecosystem stats across reload; `mobile-check.mjs`
 zero errors, no horizontal overflow.
 
+**LD-041 tuning (2026-12-18).** First flight has storm grace until the first
+delivery or 45 s; the opening cycle is 26 s with 7 s warning and quarter-carry
+scatter. Scripted first-minute run (SwiftShader, debug stepping): delivered at
+19.4 s, first gust at 44.2 s (24.8 s after delivery), 60 s reached without
+errors; Node storm tests cover the 45 s hold, delivery releasing grace,
+quarter-then-half scatter, and shelter.
+
 **Open questions for the next pass.**
-- The storm period (22 s) is a first guess; it wants a longer human
-  playtest to tune warning length and scatter fraction.
+- The normal storm period (22 s, 26 s opening) is still a first guess; it
+  wants a longer human playtest to tune warning length and scatter fraction.
 - Chapters are derived from beacon indices; if a future structure pass
   changes beacon spacing, `CHAPTER_SHRINES` math still holds but chapter
   length changes.

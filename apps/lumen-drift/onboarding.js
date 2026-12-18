@@ -186,6 +186,43 @@ export function controlsHint(device) {
   return "WASD to fly · mouse to look · Space climb · Shift boost";
 }
 
+// Short copy for the in-flight goal card: the full controls line stays on
+// the intro card, while the card's sub line must fit a 170px touch card.
+export function cardHint(device) {
+  if (device === "touch") return "thumb · drag";
+  if (device === "gamepad") return "stick · RT";
+  return "WASD · mouse · Shift";
+}
+
+// World distance as shown on the goal card: rounded with a unit so the
+// number reads as a distance on both desktop and touch cards.
+export function formatDistance(distance) {
+  const n = Number(distance);
+  if (!Number.isFinite(n)) return "";
+  return Math.max(1, Math.round(n)) + " u";
+}
+
+// The guided shrine is the nearest beacon *ahead* of the ship: the opening
+// stretch also has one behind spawn, and pointing backwards would be a bad
+// first goal. `minAhead` keeps shrines beside/behind the ship out of it.
+export function guidedBeacon(player, structures, minAhead = 20) {
+  const px = Number(player && player.x) || 0;
+  const pz = Number(player && player.z) || 0;
+  const list = structures || [];
+  let ahead = null;
+  let aheadD = Infinity;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (!s || s.type !== "beacon" || s.z >= pz - minAhead) continue;
+    const d = Math.hypot(s.x - px, s.z - pz);
+    if (d < aheadD) {
+      aheadD = d;
+      ahead = s;
+    }
+  }
+  return ahead ? { x: ahead.x, z: ahead.z, distance: aheadD } : null;
+}
+
 // Radians from the nose to a target: 0 ahead, + left, - right.
 export function bearingTo(yaw, dx, dz) {
   const target = Math.atan2(-dx, -dz);
@@ -198,7 +235,7 @@ export function bearingTo(yaw, dx, dz) {
 export function goalFor(stage, ctx = {}) {
   if (stage === STAGE.collect) {
     return {
-      goal: "Gather the drifting lights",
+      goal: "Gather the lights ahead",
       sub: ctx.hint || controlsHint("keyboard"),
       dist: "",
     };
@@ -207,14 +244,14 @@ export function goalFor(stage, ctx = {}) {
     const carried = Number(ctx.carried) || 0;
     return {
       goal: "Fly to the glowing shrine",
-      sub: carried > 0 ? "deliver your lights" : "gather a light on the way",
-      dist: Number.isFinite(ctx.beaconDistance) ? String(Math.round(ctx.beaconDistance)) : "",
+      sub: carried > 0 ? "deliver them" : "gather a light",
+      dist: formatDistance(ctx.beaconDistance),
     };
   }
   if (stage === STAGE.win) {
     return {
       goal: "First shrine lit ✦",
-      sub: "the valley blooms around it",
+      sub: "the valley blooms",
       dist: "",
     };
   }
@@ -268,7 +305,7 @@ export function createOnboarding(deps = {}) {
 
   // ---------- Intro strip (replaces the hint wall on the first run) ----------
   const introBlock = makeEl(doc, "div", "onboarding-intro");
-  const introGoal = makeEl(doc, "p", "onboarding-intro-goal", "First flight: follow the lights to the glowing shrine.");
+  const introGoal = makeEl(doc, "p", "onboarding-intro-goal", "Follow the lights to the glowing shrine.");
   const introHint = makeEl(doc, "p", "onboarding-intro-hint");
   introBlock.appendChild(introGoal);
   introBlock.appendChild(introHint);
@@ -350,7 +387,7 @@ export function createOnboarding(deps = {}) {
     const player = getPlayer() || {};
     const beacon = snap.stage === STAGE.shrine ? getBeacon() : null;
     const copy = goalFor(snap.stage, {
-      hint: controlsHint(hintDevice(input, { coarse })),
+      hint: cardHint(hintDevice(input, { coarse })),
       carried: snap.carried,
       beaconDistance: beacon ? beacon.distance : undefined,
     });

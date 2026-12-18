@@ -1248,6 +1248,33 @@ export function createStructures(THREE, deps) {
     return best ? { structure: best, distance: Math.sqrt(bestD) } : null;
   }
 
+  // Nearest deterministic anchor of a stream strictly ahead of the ship,
+  // including shrines still outside the active streaming radius. Onboarding
+  // points at this from spawn so the first goal never waits for streaming.
+  function ahead(stream, x, z, minAhead = 20) {
+    const def = STREAM_DEFS[stream];
+    if (!def) return null;
+    const sx = Number.isFinite(x) ? x : world.canyonCenter(0);
+    const sz = Number.isFinite(z) ? z : 0;
+    const gap = Number.isFinite(minAhead) ? minAhead : 20;
+    const kStart = Math.floor((sz - def.offset) / def.spacing) - 1;
+    let best = null;
+    let bestD2 = Infinity;
+    for (let k = kStart; k <= kStart + 8; k++) {
+      const a = cachedAnchor(stream, k);
+      if (!a || a.z >= sz - gap) continue;
+      const dx = a.x - sx;
+      const dz = a.z - sz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) { bestD2 = d2; best = a; }
+    }
+    return best ? {
+      id: best.id, type: best.type, name: best.name,
+      x: best.x, y: best.y, z: best.z,
+      distance: Math.sqrt(bestD2),
+    } : null;
+  }
+
   // Soft ship avoidance (LD-002): the lowest safe flight height around the
   // active structures. app.js lifts the ship to it, like the terrain cushion.
   function floorAt(x, y, z) {
@@ -1285,6 +1312,7 @@ export function createStructures(THREE, deps) {
     stats,
     isExcluded,
     nearest,
+    ahead,
     floorAt,
     drainEvents,
     get lastPing() { return lastPing; },
