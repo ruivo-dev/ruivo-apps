@@ -12,15 +12,21 @@ import {
   resolveApiBase,
 } from "../apps/lumen-drift/net.js";
 import {
+  GHOST_BANK_MAX,
   GHOST_MAX_FRAMES,
   GHOST_MIN_FRAMES,
   NAME_MAX,
   ONLINE_KEYS,
   SAVE_PUSH_SECONDS,
+  SCORE_MAX,
+  SCORE_RATE_MAX,
+  checkScoreBounds,
   cleanName,
   createOnline,
   formatDayLabel,
   ghostPose,
+  ghostReplay,
+  maxScoreFor,
   sanitizeGhost,
   utcDay,
 } from "../apps/lumen-drift/online.js";
@@ -294,7 +300,77 @@ assert.deepEqual(scorePost.body, { name: "Ada", score: 12, seed: 42 });
 const board = await boardOnline.fetchLeaderboard({ limit: 5 });
 assert.equal(board.ok, true);
 assert.deepEqual(board.entries.map((e) => e.name), ["Ada", "Bo"]);
+assert.deepEqual(board.entries.map((e) => e.rank), [1, 2]);
+assert.deepEqual(board.entries.map((e) => e.best), [120, 30]);
 assert.equal(boardFetch.calls.at(-1).url, "https://api.ruivo.dev/api/leaderboard?limit=5&seed=42");
+
+// LD-038: bounds derived from the loop math and best-only submissions.
+assert.equal(SCORE_MAX, 100000);
+assert.equal(maxScoreFor(10), SCORE_RATE_MAX * 10 + 40);
+assert.equal(checkScoreBounds(12).ok, true);
+assert.equal(checkScoreBounds(-1).reason, "score-invalid");
+assert.equal(checkScoreBounds(1.5).reason, "score-invalid");
+assert.equal(checkScoreBounds(SCORE_MAX + 1).reason, "score-out-of-range");
+assert.equal(checkScoreBounds(50, 1).reason, "score-out-of-range", "rate ceiling for a 1 s run");
+assert.equal(checkScoreBounds(46, 1).ok, true, "rate ceiling plus short-run slack");
+
+const postsBefore = boardFetch.calls.filter((c) => c.method === "POST").length;
+const huge = await boardOnline.submitScore({ name: "Ada", score: SCORE_MAX + 1 });
+assert.equal(huge.ok, false);
+assert.equal(huge.reason, "score-out-of-range");
+assert.equal(huge.message, "Score out of range");
+const tooFast = await boardOnline.submitScore({ name: "Ada", score: 500, seconds: 2 });
+assert.equal(tooFast.ok, false);
+assert.equal(tooFast.reason, "score-out-of-range");
+assert.equal(boardFetch.calls.filter((c) => c.method === "POST").length, postsBefore, "out-of-range scores never touch fetch");
+
+const worse = await boardOnline.submitScore({ name: "Ada", score: 8 });
+assert.equal(worse.ok, true);
+assert.equal(worse.skipped, true);
+assert.equal(worse.reason, "not-best");
+assert.equal(boardOnline.localBest("Ada", boardOnline.seed), 12, "the lower score does not replace the best");
+assert.equal(boardFetch.calls.filter((c) => c.method === "POST").length, postsBefore, "only improvements are posted");
+
+const better = await boardOnline.submitScore({ name: "Ada", score: 20 });
+assert.equal(better.ok, true);
+assert.equal(boardFetch.calls.filter((c) => c.method === "POST").length, postsBefore + 1);
+assert.equal(boardOnline.localBest("Ada", boardOnline.seed), 20);
+assert.equal(JSON.parse(boardStore.getItem(ONLINE_KEYS.best))[boardOnline.seed + ":ada"].score, 20);
+
+// A newer server best in the response becomes the local best.
+const rankFetch = mockFetch((call) => {
+  if (call.url.includes("/api/seed/today")) return jsonResponse({ date: "2026-12-18", seed: 42 });
+  if (call.url.includes("/api/leaderboard")) {
+    return jsonResponse({
+      entries: [
+        { name: "Ada", score: 120, seed: 42 },
+        { name: "Bo", score: 30, seed: 42 },
+        { name: "Ada", score: 80, seed: 42 },
+        { name: "Cy", score: SCORE_MAX + 1, seed: 42 },
+        { name: "bo", score: 45, seed: 42 },
+      ],
+    });
+  }
+  return jsonResponse({});
+});
+const rankOnline = createOnline({ storage: fakeStorage(), fetch: rankFetch, isOnline: () => true, now: () => DAY, crypto: null });
+await rankOnline.resolveDaySeed();
+const ranked = await rankOnline.fetchLeaderboard({ limit: 5 });
+assert.equal(ranked.ok, true);
+assert.deepEqual(ranked.entries.map((e) => [e.rank, e.name, e.best]), [[1, "Ada", 120], [2, "bo", 45]], "one best row per pilot (case-insensitive), ranked, impossible scores dropped");
+
+// Server rejections surface a clear error and do not poison the local best.
+const rejectFetch = mockFetch((call) => {
+  if (call.url.includes("/api/seed/today")) return jsonResponse({ date: "2026-12-18", seed: 42 });
+  return jsonResponse({ error: "score must be between 0 and 100000" }, { status: 400 });
+});
+const rejectOnline = createOnline({ storage: fakeStorage(), fetch: rejectFetch, isOnline: () => true, now: () => DAY, crypto: null });
+await rejectOnline.resolveDaySeed();
+const rejected = await rejectOnline.submitScore({ name: "Ada", score: 20 });
+assert.equal(rejected.ok, false);
+assert.equal(rejected.reason, "rejected");
+assert.equal(rejected.message, "score must be between 0 and 100000");
+assert.equal(rejectOnline.localBest("Ada", rejectOnline.seed), 0, "a rejected score is not stored as a best");
 
 const offlineBoard = createOnline({ storage: fakeStorage(), fetch: noNetwork, isOnline: () => false, crypto: null });
 assert.equal((await offlineBoard.fetchLeaderboard()).ok, false);
@@ -363,6 +439,76 @@ assert.equal(cleanGhost.frames.length, 2, "non-array and out-of-order frames are
 assert.equal(cleanGhost.frames[1][3], 3);
 assert.equal(ghostPose(null, 1), null);
 
+// LD-037: smooth pose replay, banking/pitch, looping metadata and fallback.
+const pathGhost = {
+  name: "Scout",
+  frames: [
+    [0, 0, 5, 0, 0],
+    [0.75, 5, 5.4, -6, 0.4],
+    [1.5, 12, 8, -10, 1.0],
+    [2.25, 18, 12, -13, 1.0],
+  ],
+};
+const plan = ghostReplay(pathGhost);
+assert.equal(plan.mode, "ship");
+assert.equal(plan.duration, 2.25);
+assert.equal(plan.count, 4);
+assert.equal(ghostReplay({ name: "NoFrames" }).mode, "marker");
+assert.equal(ghostReplay({ frames: [[0, 0, 0, 0, 0]] }).mode, "marker");
+assert.equal(ghostReplay({ frames: [[0, 0, 5, 0, 0], ["bad"]] }).mode, "marker");
+assert.equal(ghostReplay({ frames: [[0, 0, 5, 0, 0], [0, 1, 5, 0, 0]] }).mode, "marker");
+assert.equal(ghostReplay(null).mode, "none");
+
+const startPose = ghostPose(pathGhost, 0);
+assert.equal(startPose.x, 0);
+assert.equal(startPose.done, false);
+const midPose = ghostPose(pathGhost, 0.375);
+assert.ok(midPose.x > 0 && midPose.x < 5, "position interpolates between frames");
+assert.ok(midPose.bank > 0 && midPose.bank <= GHOST_BANK_MAX, "a left turn banks the ghost");
+assert.ok(midPose.speed > 0);
+const climbPose = ghostPose(pathGhost, 1.1);
+assert.ok(climbPose.pitch > 0, "climbing tilts the ghost nose up");
+const nearEnd = ghostPose(pathGhost, 2.249);
+const endPose = ghostPose(pathGhost, 2.25);
+const afterEnd = ghostPose(pathGhost, 99);
+assert.equal(nearEnd.done, false);
+assert.equal(endPose.done, true);
+assert.equal(afterEnd.done, true);
+assert.equal(afterEnd.x, 18);
+assert.ok(Math.hypot(afterEnd.x - nearEnd.x, afterEnd.y - nearEnd.y, afterEnd.z - nearEnd.z) < 0.25, "no pop at the loop boundary");
+const beforeSeam = ghostPose(pathGhost, 0.7499);
+const afterSeam = ghostPose(pathGhost, 0.7501);
+assert.ok(Math.hypot(afterSeam.x - beforeSeam.x, afterSeam.y - beforeSeam.y, afterSeam.z - beforeSeam.z) < 0.05, "smooth across frame seams");
+assert.ok(Math.abs(afterSeam.yaw - beforeSeam.yaw) < 0.05, "yaw is continuous across frames");
+assert.equal(ghostPose({ frames: [[0, 0, 0, 0, 0], [1, NaN, 0, 0, 0]] }, 0.5), null, "malformed frames return no pose");
+
+// Sanitized/fetched ghost with malformed frames degrades to the marker fallback.
+const badGhostFetch = mockFetch((call) => {
+  if (call.url.includes("/api/seed/today")) return jsonResponse({ date: "2026-12-18", seed: 42 });
+  if (call.url.includes("/api/ghosts")) {
+    return jsonResponse({ ghosts: [{ name: "Moth", score: 3, seed: 42, frames: [[0, 0, 5, 0, 0]] }] });
+  }
+  return jsonResponse({});
+});
+const badGhostOnline = createOnline({ storage: fakeStorage(), fetch: badGhostFetch, isOnline: () => true, now: () => DAY, crypto: null });
+await badGhostOnline.resolveDaySeed();
+const badGhostRes = await badGhostOnline.fetchGhost();
+assert.equal(badGhostRes, badGhostOnline.ghostFallback);
+assert.equal(badGhostRes.name, "Moth");
+assert.equal(badGhostOnline.ghost, null);
+assert.equal(badGhostOnline.ghostFallback.name, "Moth");
+assert.equal(ghostReplay(badGhostOnline.ghostFallback).mode, "marker");
+badGhostOnline.setGhost(pathGhost);
+assert.equal(badGhostOnline.ghost.name, "Scout");
+assert.equal(ghostReplay(badGhostOnline.ghost).mode, "ship");
+assert.equal(badGhostOnline.ghostAt(0.375).x > 0, true);
+badGhostOnline.setGhost({ name: "Bad", frames: [[0, 0, 0, 0, 0]] });
+assert.equal(badGhostOnline.ghost, null);
+assert.equal(ghostReplay(badGhostOnline.ghostFallback).mode, "marker");
+badGhostOnline.setGhost(null);
+assert.equal(badGhostOnline.ghost, null);
+assert.equal(badGhostOnline.ghostFallback, null);
+
 // ---------- Session end: score, ghost and save in one best-effort flush ----------
 
 const runStore = fakeStorage();
@@ -392,6 +538,9 @@ assert.equal(flush.ghost.ok, true);
 assert.equal(flush.save.ok, true);
 assert.equal(runOnline.lastRun.score, 9);
 assert.equal(runOnline.lastRun.submitted, true);
+assert.ok(runOnline.lastRun.seconds >= 6, "the run duration is kept for later bound checks");
+const flushScorePost = runFetch.calls.find((c) => c.method === "POST" && c.url.includes("/api/leaderboard"));
+assert.equal(flushScorePost.body.seconds, runOnline.lastRun.seconds, "the run duration is sent for server-side rate bounds");
 const again = await runOnline.flushRun({ score: 9 });
 assert.equal(again.skipped, true, "a second flush is a no-op");
 

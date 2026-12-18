@@ -1816,6 +1816,10 @@ kbd {
   white-space: nowrap;
 }
 
+.daily-board-note.is-error {
+  color: #eba6a0;
+}
+
 .daily-board-list {
   list-style: none;
   margin: 8px 0 10px;
@@ -1828,9 +1832,14 @@ kbd {
 
 .daily-board-entry {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: baseline;
+}
+
+.daily-board-entry.is-pilot .daily-board-pilot {
+  color: var(--accent);
+  font-weight: 650;
 }
 
 .daily-board-rank {
