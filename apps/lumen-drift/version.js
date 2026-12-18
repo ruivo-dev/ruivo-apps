@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.20.0";
+export const VERSION = "0.21.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.21.0",
+    notes: [
+      "Online layer (optional): daily world seed from api.ruivo.dev, cached per day",
+      "Cloud saves synced to your profile id, leaderboard with top-5 board, ghost markers",
+      "Fully playable offline - every API call falls back silently",
+    ],
+  },
   {
     version: "0.20.0",
     notes: [

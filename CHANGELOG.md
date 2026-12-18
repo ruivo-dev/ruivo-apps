@@ -4,6 +4,21 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.21.0 — 2026-12-18
+
+- Online layer ([docs/backend-integration.md](docs/backend-integration.md)),
+  optional and fully offline-safe: daily world seed from `api.ruivo.dev`
+  cached per UTC day, cloud saves keyed by a local profile id, a top-5
+  leaderboard with remembered pilot name, and ghost-run record/post/replay as
+  a translucent marker.
+- `net.js` API client with a 3 s timeout and `?api=` override (`?api=off`
+  disables the online layer); `online.js` owns seed, saves, leaderboard and
+  ghosts with silent fallbacks. The smoke harness now runs hermetically with
+  `?api=off` and Pi-safe timeouts.
+- Backend: `api` service deployed on the Pi behind `api.ruivo.dev`
+  (pi4-homelab `ws25-api`) - daily seed, leaderboard, saves and ghosts on the
+  existing Postgres.
+
 ## 0.20.0 — 2026-12-18
 
 - Meta progression ([docs/meta-progression.md](docs/meta-progression.md)): a
