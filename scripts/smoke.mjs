@@ -147,6 +147,10 @@ async function deterministicSnapshot(page) {
     const eco = dbg && dbg.ecosystem;
     if (!eco) return null;
     const pose = { x: dbg.world.canyonCenter(0), y: 5, z: 0 };
+    // Exercised play may have degraded the adaptive scaler (LD-042), which
+    // shrinks stream caps; restore full quality so every load snapshots
+    // with identical caps.
+    if (dbg.resetScaler) dbg.resetScaler();
     eco.reset();
     eco.update(0, 0, pose.x, pose.y, pose.z, 0, 0, false);
     return { pose, stats: eco.stats() };

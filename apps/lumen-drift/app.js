@@ -16,7 +16,7 @@ import {
   detectQualityTier,
   createStatsOverlay,
 } from "./performance.js";
-import { createOnboarding } from "./onboarding.js";
+import { createOnboarding, guidedBeacon } from "./onboarding.js";
 import { createMetaProgression } from "./meta.js";
 import { createOnline, ghostPose, ghostReplay } from "./online.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
@@ -960,8 +960,32 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     window.__lumenDebug = {
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
       terrainUniforms, online,
+      paused: false,
+      // Deterministic stepping for slow software-rendered harnesses: runs the
+      // same simulation as animate() without drawing, `seconds` at a time.
+      advance: (seconds, step) => {
+        const h = Math.min(0.05, Math.max(0.001, Number(step) || 0.05));
+        const total = Math.max(0, Number(seconds) || 0);
+        const n = Math.max(1, Math.ceil(total / h));
+        for (let i = 0; i < n; i++) simulate(h);
+        return { steps: n, dt: h };
+      },
+      // Draw the current simulated frame without resuming the rAF loop.
+      render: () => renderer.render(scene, camera),
+      // Restore full quality (LD-042): exercised play may have spent degrade
+      // steps, which shrink stream caps; deterministic snapshots need the
+      // same caps a fresh load starts with.
+      resetScaler: () => {
+        runtimeStep = 0;
+        qualityScale = 1;
+        perfStableWindows = 0;
+        perfFrames = 0;
+        applyRuntimeQuality();
+        applySize();
+      },
       get controls() { return controls; },
       get onboarding() { return onboarding; },
+      get orbs() { return orbs; },
       getState: () => ({
         speed, scroll, shipX, shipY, shipZ, yaw, pitch,
         seed: world.seed,
@@ -2167,7 +2191,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     // altitude, so the opening seconds always include a pickup even when the
     // scattered lights land off the flight path.
     if (onboarding.isFirstRun()) {
-      const trail = [[0, 13], [-1.7, 24], [1.7, 35]];
+      // LD-041: tightened from 13/24/35 to 10/20/30 so the first two pickups
+      // (and the goal flip) land in the opening seconds of cruise flight.
+      const trail = [[0, 10], [-1.5, 20], [1.5, 30]];
       for (let i = 0; i < trail.length; i++) {
         const o = orbs[i];
         o.x = shipX + trail[i][0];
@@ -3373,18 +3399,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     getInput: () => controls.state,
     getPlayer: () => ({ x: shipX, y: shipY, z: shipZ, yaw }),
     getBeacon: () => {
-      // Only shrines ahead of the ship count: the opening stretch also has one
-      // behind spawn, and pointing backwards would be a bad first goal.
-      let ahead = null;
-      let aheadD = Infinity;
-      const list = structures.structures;
-      for (let i = 0; i < list.length; i++) {
-        const s = list[i];
-        if (!s || s.type !== "beacon" || s.z >= shipZ - 20) continue;
-        const d = Math.hypot(s.x - shipX, s.z - shipZ);
-        if (d < aheadD) { aheadD = d; ahead = s; }
-      }
-      return ahead ? { x: ahead.x, z: ahead.z, distance: aheadD } : null;
+      const active = guidedBeacon({ x: shipX, z: shipZ }, structures.structures);
+      if (active) return active;
+      // The closest shrine ahead may not be streamed in yet from spawn.
+      return structures.ahead("beacon", shipX, shipZ);
     },
     getOrbs: () => orbs,
     getCarried: () => gameplay.stats().carried,
@@ -3753,64 +3771,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     perfStableWindows = 0;
   }
 
-  function animate(now) {
-    requestAnimationFrame(animate);
-    const ts = typeof now === "number" ? now : performance.now();
-    const rawDt = perfHaveLast ? Math.max(0, (ts - perfLast) / 1000) : 0;
-    perfLast = ts;
-    perfHaveLast = true;
-    const dt = Math.min(rawDt, 0.05);
-
-    // Photo mode freezes the valley (no updates, no time advance) but keeps
-    // rendering so the hidden HUD stays hidden and captures stay fresh.
-    // Drag orbits the ship and scroll/pinch zooms (LD-020, photo.js).
-    if (photo.active) {
-      speedLines.visible = false;
-      photo.applyOrbit();
-      renderer.render(scene, camera);
-      return;
-    }
-
-    // Adaptive resolution: sample ~0.8s windows of real wall-clock time.
-    if (rawDt >= 2.0) {
-      // Tab was hidden or the machine hitched hard — restart the sample.
-      perfWindowStart = ts;
-      perfFrames = 0;
-    } else if (rawDt >= 0.5) {
-      // LD-042: sustained sub-2fps frames used to reset the window forever,
-      // leaving the scaler stuck at full quality. Spend one degrade step for a
-      // single severe overrun instead (tabs hidden for >=2s still reset).
-      degradePerformance(rawDt * 1000);
-      perfWindowStart = ts;
-      perfFrames = 0;
-    } else if (rawDt > 0) {
-      if (perfFrames === 0) perfWindowStart = ts - rawDt * 1000;
-      perfFrames += 1;
-      const elapsed = ts - perfWindowStart;
-      if (elapsed >= 800) {
-        const avgMs = elapsed / perfFrames;
-        if (avgMs > 20) {
-          degradePerformance(avgMs);
-        } else if (avgMs < 17.2) {
-          perfStableWindows += 1;
-          if (perfStableWindows >= 6) {
-            if (runtimeStep > 0) {
-              runtimeStep -= 1;
-              applyRuntimeQuality();
-            } else if (qualityScale < 1) {
-              qualityScale = Math.min(1, qualityScale + 0.05);
-              applySize();
-            }
-            perfStableWindows = 0;
-          }
-        } else {
-          perfStableWindows = 0;
-        }
-        perfWindowStart = ts;
-        perfFrames = 0;
-      }
-    }
-
+  // One simulation step (no rendering). animate() calls this every frame;
+  // ?debug=1 exposes advance() to step the game deterministically on slow
+  // software-rendered harnesses (scripts/first-minute.mjs).
+  function simulate(dt) {
     time += dt;
 
     const input = controls.sample(dt);
@@ -4082,7 +4046,68 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     online.update(dt);
     if (started) updateGhost(dt);
     meta.update(dt);
+  }
 
+  function animate(now) {
+    requestAnimationFrame(animate);
+    if (window.__lumenDebug && window.__lumenDebug.paused) return;
+    const ts = typeof now === "number" ? now : performance.now();
+    const rawDt = perfHaveLast ? Math.max(0, (ts - perfLast) / 1000) : 0;
+    perfLast = ts;
+    perfHaveLast = true;
+    const dt = Math.min(rawDt, 0.05);
+
+    // Photo mode freezes the valley (no updates, no time advance) but keeps
+    // rendering so the hidden HUD stays hidden and captures stay fresh.
+    // Drag orbits the ship and scroll/pinch zooms (LD-020, photo.js).
+    if (photo.active) {
+      speedLines.visible = false;
+      photo.applyOrbit();
+      renderer.render(scene, camera);
+      return;
+    }
+
+    // Adaptive resolution: sample ~0.8s windows of real wall-clock time.
+    if (rawDt >= 2.0) {
+      // Tab was hidden or the machine hitched hard — restart the sample.
+      perfWindowStart = ts;
+      perfFrames = 0;
+    } else if (rawDt >= 0.5) {
+      // LD-042: sustained sub-2fps frames used to reset the window forever,
+      // leaving the scaler stuck at full quality. Spend one degrade step for a
+      // single severe overrun instead (tabs hidden for >=2s still reset).
+      degradePerformance(rawDt * 1000);
+      perfWindowStart = ts;
+      perfFrames = 0;
+    } else if (rawDt > 0) {
+      if (perfFrames === 0) perfWindowStart = ts - rawDt * 1000;
+      perfFrames += 1;
+      const elapsed = ts - perfWindowStart;
+      if (elapsed >= 800) {
+        const avgMs = elapsed / perfFrames;
+        if (avgMs > 20) {
+          degradePerformance(avgMs);
+        } else if (avgMs < 17.2) {
+          perfStableWindows += 1;
+          if (perfStableWindows >= 6) {
+            if (runtimeStep > 0) {
+              runtimeStep -= 1;
+              applyRuntimeQuality();
+            } else if (qualityScale < 1) {
+              qualityScale = Math.min(1, qualityScale + 0.05);
+              applySize();
+            }
+            perfStableWindows = 0;
+          }
+        } else {
+          perfStableWindows = 0;
+        }
+        perfWindowStart = ts;
+        perfFrames = 0;
+      }
+    }
+
+    simulate(dt);
     renderer.render(scene, camera);
 
     if (stats) {

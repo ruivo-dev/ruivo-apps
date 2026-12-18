@@ -1,6 +1,6 @@
 # Asset pipeline: hand-authored glTF or procedural v2?
 
-Status: LD-032 evaluation · 2026-12-17 · branch `ws20-art`
+Status: LD-032 evaluation, refreshed for the split Three.js build by LD-043 · 2026-12-18 · branch `ws29-polish`
 Companion to [art-direction.md](art-direction.md).
 
 Question: should Lumen Drift keep generating its art in code, or author hero
@@ -32,7 +32,10 @@ Measured in this worktree (`apps/lumen-drift/`):
 - Palette-reactive: region weights and season palettes tint the same geometry
   at runtime; nothing is baked.
 
-That is why the game is 1.2 MB and opens instantly on a phone.
+That is why the shipped app folder is ~1.53 MB (1,525,206 bytes; the split
+Three.js r187 build is 814,254 bytes raw / 195,741 gzip -9 / 159,322 Brotli 11,
+and the 19 game modules are 644,793 bytes raw / 186,729 gzip -9 / 161,794
+Brotli 11; built `dist/` is 1,646,972 bytes) and opens instantly on a phone.
 
 ## 2. The two options
 
@@ -47,10 +50,13 @@ What it buys:
 
 What it costs:
 
-- Binary assets in git and in the deploy (the whole app is 1.2 MB today).
-- A loader: the vendored `three.module.min.js` is the core build; `GLTFLoader`
-  is an addon that is **not** in this repo. Adopting it means vendoring the
-  addon (and its helper dependencies) or writing a minimal loader.
+- Binary assets in git and in the deploy (the whole app folder is ~1.53 MB
+  today; a single glTF hero sample is already 27 KB).
+- A loader: the vendored Three.js r187 build is split into
+  `three.module.min.js` + `three.core.min.js` (both the core runtime), and
+  `GLTFLoader` is an addon in `examples/jsm` that is **not** in this repo.
+  Adopting it means vendoring the addon (and its helper dependencies) or
+  writing a minimal loader.
 - Material mapping: our gouache look is a custom `ShaderMaterial` fed by vertex
   colours. A Blender export arrives as PBR materials; every asset needs a
   re-skin pass anyway.
@@ -69,7 +75,7 @@ What it buys:
   instance can rotate/scale/tint without new data.
 - Deterministic and streamable, exactly like the rest of the world.
 - Palette and region reactive by construction (vertex colour × live tint).
-- No loader, no binary, no build step; a 19.7 KB module replaces asset files.
+- No loader, no binary, no build step; a 19.6 KB module (19,574 bytes) replaces asset files.
 - Fast iteration in code review: the diff is text.
 
 What it costs:
@@ -95,7 +101,7 @@ and halo anchors are inherited, not reimplemented).
 | `lumenTuft` | ambient | 32 | 30 | 960 | 0 |
 | **total** | | | | **12,714** | |
 
-Source: 19,666 bytes of JS, 3 draw calls, no new dependency. Counted with
+Source: 19,574 bytes of JS, 3 draw calls, no new dependency. Counted with
 `renderer.info` and the live geometry in a headless browser.
 
 ### glTF: scripted export + validator
@@ -118,7 +124,7 @@ corrupted, so it is a real test, not a rubber stamp.
 
 For comparison: one glTF hero (654 tris, no palette logic, no streaming logic)
 is 27 KB and still needs a loader; the procedural family (three assets, 1,437
-tris of unique geometry, palette-reactive, instanced) is 19.7 KB of JS.
+tris of unique geometry, palette-reactive, instanced) is 19.6 KB of JS.
 
 ## 4. Recommendation
 
@@ -159,3 +165,19 @@ per-frame CPU cost beyond the existing instanced update loop.
 - If an artist joins: run a real Blender round trip and re-open this item.
 - Consider a small shared "asset budget" script that prints draw calls and
   triangles per module (this evaluation used `renderer.info` in the harness).
+
+## 7. Verification
+
+- `bash scripts/build.sh` copies the two split Three.js files and every app
+  module into `dist/`; app JS imports `./three.module.min.js`, which in turn
+  imports/exports from `./three.core.min.js`.
+- `node scripts/test-world.mjs`, `node scripts/test-onboarding.mjs`,
+  `node scripts/test-meta.mjs`, `node scripts/test-net.mjs` cover the
+  non-rendering modules in Node.
+- `NODE_PATH=/home/ruivo/workspace/lumen-harness/node_modules node
+  scripts/smoke.mjs .` runs the headless Chromium/SwiftShader smoke against
+  the built site with `?api=off` and Pi-safe timeouts.
+- `node scripts/first-minute.mjs .` runs the deterministic first-60s
+  onboarding pass (`?debug=1&api=off`, `scripts/build.sh` first).
+- `node scripts/gltf-check.mjs docs/assets/parasol-hero.gltf` validates the
+  glTF sample (27,343 bytes).

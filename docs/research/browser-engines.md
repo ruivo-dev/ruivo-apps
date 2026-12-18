@@ -1,21 +1,25 @@
 # Browser engine evaluation (LD-026)
 
-Status: research spike, docs only · date 2026-12-17 · branch `ws16-r`
+Status: research spike, docs only; refreshed for r187 by LD-043 · 2026-12-18 · branch `ws29-polish`
 Question: should Lumen Drift stay on Three.js, or move to Babylon.js,
 PlayCanvas or Godot 4's web export?
 
-Method: web search was unavailable, so this reads primary sources directly
-with webfetch (official docs, npm registry metadata, GitHub repositories) and
-measures the game's own code in this worktree. No prototype was built and no
-engine was benchmarked on a device; performance statements below are
-evidence plus clearly-labelled estimates.
+Method: primary sources were read directly (official docs, npm registry
+metadata, GitHub repositories) and the game's own shipped files were measured
+in this worktree on 2026-12-18 (`node` zlib: gzip -9 and Brotli 11). No
+prototype was built and no engine was benchmarked on a device; performance
+statements below are evidence plus clearly-labelled estimates. Browser checks
+run with `NODE_PATH=/home/ruivo/workspace/lumen-harness/node_modules node
+scripts/smoke.mjs .` (headless Chromium/SwiftShader); `smoke.mjs` loads
+`?api=off` and widens its timeouts for this Pi's software rendering.
 
 ## TL;DR
 
 **Stay on Three.js.** The game uses Three.js as a renderer and nothing more
-(no physics, no asset pipeline, no editor dependency), it already ships in
-~1.2 MB with a sub-200 KB gzipped core, and the four-engine comparison says a
-move would cost weeks of rewrite to buy engine features this game does not
+(no physics, no asset pipeline, no editor dependency), it already ships in a
+~1.53 MB static app folder with Three.js r187 split into two files totalling
+814 KB raw / 196 KB gzip / 159 KB Brotli (no asset files), and the four-engine comparison says
+a move would cost weeks of rewrite to buy engine features this game does not
 need yet. Godot 4 is the worst fit for a GitHub Pages, instant-load web toy:
 its web export is a WebAssembly engine with a ~40 MB uncompressed wasm
 module (4.3 numbers) restricted to the Compatibility renderer. Babylon and
@@ -31,12 +35,12 @@ Measured in this worktree (`apps/lumen-drift/`):
 
 | Fact | Value |
 |---|---|
-| Game code | 12,338 lines of vanilla ES modules (`app.js` 2,980 + 8 modules) |
-| Renderer | Three.js r160, vendored as `three.module.min.js` |
-| Three.js payload | 670,681 bytes minified · 166,250 bytes gzip -9 |
-| Our JS payload | `app.js` 108,979 bytes · 29,656 bytes gzip -9 |
-| Whole app folder | 1.2 MB |
-| Built site (`dist/`) | 1.3 MB (portal + apps) |
+| Game code | 17,983 lines across 19 vanilla ES modules (`app.js` 3,923 + 18 modules) |
+| Renderer | Three.js r187, vendored as the split build `three.module.min.js` + `three.core.min.js` |
+| Three.js payload | 814,254 bytes raw total (392,192 module + 422,062 core) · 195,741 bytes gzip -9 (89,764 + 105,977) · 159,322 bytes Brotli 11 |
+| Our JS payload | `app.js` 147,134 bytes · 41,030 bytes gzip -9 · 35,014 bytes Brotli 11; all 19 game modules 644,793 raw / 186,729 gzip / 161,794 Brotli |
+| Whole app folder | 1,525,206 bytes (~1.53 MB source + split Three.js; ~1.61 MB including `preview/`) |
+| Built site (`dist/`) | 1,646,972 bytes (~1.65 MB, portal + apps) |
 | Custom shaders | 22 `THREE.ShaderMaterial` instances (GLSL written in-repo) |
 | Geometry | 100% procedural builders (`SphereGeometry`, `TubeGeometry`, `LatheGeometry`, `ExtrudeGeometry`, …) |
 | Assets | none (no glTF, no texture files; `CanvasTexture`/`DataTexture` generated at runtime) |
@@ -46,6 +50,14 @@ Measured in this worktree (`apps/lumen-drift/`):
 | Audio | Web Audio API synthesis (`AudioContext`), no audio files |
 | Persistence | `localStorage` |
 | Deploy | GitHub Actions → static artifact → GitHub Pages (`main`), no server, no custom headers |
+
+The split build matters when counting bytes or dependencies: since r170 the
+Three.js module build is two files. `three.module.min.js` is the entry/renderer
+half and imports/re-exports the core classes (scene graph, math, geometries,
+materials) from `three.core.min.js`; `app.js` imports only
+`./three.module.min.js`, but both files are shipped and must be summed.
+`scripts/build.sh` copies both into `dist/` and leaves their relative import
+intact, adding only cache-busting query strings to local module imports.
 
 Implication: the only engine service consumed is **rendering + math**. The
 "engine" (streaming world, spawning, gameplay, HUD, audio) is our own code.
@@ -81,10 +93,11 @@ Primary sources: [three.js README](https://github.com/mrdoob/three.js),
 - Does not have: physics, an input layer, an asset/scene streaming system,
   a game editor workflow. That is why this game has its own modules for all
   of it.
-- Fit: best possible payload and cold start (already 670 KB / 162 KB gzip);
-  static hosting is trivial; mobile is plain WebGL2, the same constraint as
-  any web engine. Learning cost for the team: zero.
-- Risk: we own every system; `app.js` is 2,980 lines and growing.
+- Fit: best possible payload and cold start (Three.js r187 already ships as
+  814 KB raw / 196 KB gzip / 159 KB Brotli split module + core; the whole app
+  is ~1.53 MB); static hosting is trivial; mobile is plain WebGL2, the same
+  constraint as any web engine. Learning cost for the team: zero.
+- Risk: we own every system; `app.js` is 3,923 lines and growing.
 
 ### Babylon.js
 
@@ -167,8 +180,8 @@ Primary sources:
 |---|---|---|---|---|
 | Kind | 3D library | 3D engine | ECS engine + editor | Full engine + editor |
 | License | MIT | Apache-2.0 | MIT | MIT |
-| Latest checked | npm 0.187.0 (we vendor r160) | npm 9.40.0 | npm 2.25.0 | docs 4.8 stable |
-| Payload evidence | 670 KB min / 166 KB gzip core (ours) | ~700 KB min for a basic tree-shaken scene (docs) | tree-shakable, no published number | ~40 MB wasm uncompressed / ~5 MB Brotli (4.3 blog) |
+| Latest checked | npm 0.187.0 (we vendor r187, split module + core) | npm 9.40.0 | npm 2.25.0 | docs 4.8 stable |
+| Payload evidence | 814 KB raw / 196 KB gzip for split Three.js; 136 KB / 38 KB gzip for `app.js` (ours) | ~700 KB min for a basic tree-shaken scene (docs) | tree-shakable, no published number | ~40 MB wasm uncompressed / ~5 MB Brotli (4.3 blog) |
 | Cold start on Pages | instant (JS only) | fast (JS only) | fast (JS only) | wasm download + compile + pck load; slowest by far |
 | GitHub Pages static deploy | trivial | trivial | trivial | works (gzip), threads need headers or PWA |
 | Mobile web | WebGL2, our budget | WebGL2/WebGPU, engine optimized | WebGL2/WebGPU, engine optimized | WebGL2 Compatibility only, "caveats", Safari issues |
@@ -191,10 +204,11 @@ Primary sources:
 2. **We consume only the renderer.** Our procedural world, streaming,
    gameplay and HUD are engine-agnostic JavaScript. Swapping the renderer
    would leave most of the value in place but require re-plumbing all of it.
-3. **Payload and cold start favour Three.js.** 670 KB minified / 162 KB gzip
-   today; a minimal Babylon scene is already ~700 KB min (docs); Godot starts
-   with a multi-megabyte wasm download. For a link that should open instantly
-   on a phone, this is the deciding practical factor.
+3. **Payload and cold start favour Three.js.** The r187 split build is 814 KB
+   raw / 196 KB gzip (module + core), and our entire game folder is ~1.5 MB; a
+   minimal Babylon scene is already ~700 KB min (docs), and Godot starts with
+   a multi-megabyte wasm download. For a link that should open instantly on a
+   phone, this is the deciding practical factor.
 4. **GitHub Pages with no server.** JS engines are plain static files. Godot
    works but drags in wasm/pck, MIME requirements and the threads/PWA
    story.
@@ -213,8 +227,8 @@ library.
 
 ## 6. Migration cost estimate
 
-Basis: 12,338 lines, 22 shaders, DOM UI, Web Audio, localStorage, all
-procedural geometry, no asset pipeline. Estimates are engineering
+Basis: 17,983 lines across 19 modules, 22 shaders, DOM UI, Web Audio,
+localStorage, all procedural geometry, no asset pipeline. Estimates are engineering
 judgements for one developer already fluent in the target engine; they
 exclude playtesting and polish.
 
@@ -243,8 +257,9 @@ Possible small additions, only when a workstream needs them:
 - Three.js addons (`examples/jsm`) for post-processing or controls if photo
   mode or camera work needs them.
 
-Housekeeping, separate from this spike: we vendor r160 while npm latest is
-0.187.0. An upgrade is worth its own item; it is not a reason to change
+Housekeeping, separate from this spike: we now vendor Three.js r187 (split
+`three.module.min.js` + `three.core.min.js`), matching npm latest 0.187.0.
+Future Three.js upgrades remain routine maintenance, not a reason to change
 engines.
 
 ## 8. When to revisit
