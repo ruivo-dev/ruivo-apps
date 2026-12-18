@@ -1,0 +1,62 @@
+{
+  "generatedAt": "2026-12-18T06:27:02.673Z",
+  "note": "bundles = only the runtime the benchmark workload imports (esbuild --minify); full = complete engine build",
+  "bundles": {
+    "three": {
+      "file": "vendor/three.bundle.js",
+      "raw": 535817,
+      "gzip": 133783,
+      "brotli": 110521
+    },
+    "three-gltf": {
+      "file": "vendor/three-gltf.bundle.js",
+      "raw": 621541,
+      "gzip": 156686,
+      "brotli": 128914
+    },
+    "babylon": {
+      "file": "vendor/babylon.bundle.js",
+      "raw": 1554338,
+      "gzip": 364352,
+      "brotli": 279187
+    },
+    "babylon-gltf": {
+      "file": "vendor/babylon-gltf.bundle.js",
+      "raw": 4042152,
+      "gzip": 947237,
+      "brotli": 689486
+    },
+    "playcanvas": {
+      "file": "vendor/playcanvas.bundle.js",
+      "raw": 1122756,
+      "gzip": 292057,
+      "brotli": 223939
+    },
+    "playcanvas-gltf": {
+      "file": "vendor/playcanvas-gltf.bundle.js",
+      "raw": 1200346,
+      "gzip": 316484,
+      "brotli": 243986
+    }
+  },
+  "full": {
+    "three (npm build/three.module.js)": {
+      "file": "../../../../../../../tmp/commandcode-1000/-home-ruivo-workspace-lumen-wt-ws31-engine/d5d04ed2-7832-4e4a-b3ca-b02b5466adeb/scratchpad/engines/node_modules/three/build/three.module.js",
+      "raw": 658900,
+      "gzip": 129714,
+      "brotli": 103252
+    },
+    "three core (npm build/three.core.js)": {
+      "file": "../../../../../../../tmp/commandcode-1000/-home-ruivo-workspace-lumen-wt-ws31-engine/d5d04ed2-7832-4e4a-b3ca-b02b5466adeb/scratchpad/engines/node_modules/three/build/three.core.js",
+      "raw": 1474799,
+      "gzip": 290444,
+      "brotli": 211287
+    },
+    "playcanvas (full min mjs)": {
+      "file": "../../../../../../../tmp/commandcode-1000/-home-ruivo-workspace-lumen-wt-ws31-engine/d5d04ed2-7832-4e4a-b3ca-b02b5466adeb/scratchpad/engines/node_modules/playcanvas/build/playcanvas.min.mjs",
+      "raw": 2982314,
+      "gzip": 776603,
+      "brotli": 602848
+    }
+  }
+}

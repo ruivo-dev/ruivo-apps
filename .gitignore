@@ -5,3 +5,5 @@ dist/
 .env.*
 !.env.example
 .commandcode/
+experiments/engines/.cache/
+experiments/engines/vendor/

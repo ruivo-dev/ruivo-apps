@@ -1,0 +1,74 @@
+{
+  "generatedAt": "2026-12-18T06:36:50.368Z",
+  "runs": 1,
+  "summary": {
+    "three": {
+      "runs": 1,
+      "fps": 83.58,
+      "avgFrameMs": 11.96,
+      "p95FrameMs": 22.7,
+      "calls": 13,
+      "tris": 90368,
+      "setupMs": 1553.7,
+      "initialRingMs": 55.8,
+      "avgChunkBuildMs": 3.786,
+      "chunkBuilds": 49,
+      "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "viewport": "390x844 dpr1",
+      "runsRaw": [
+        {
+          "engine": "three",
+          "warmupMs": 2000,
+          "durationMs": 8000,
+          "measuredMs": 8794,
+          "frames": 735,
+          "fps": 83.58,
+          "avgFrameMs": 11.96,
+          "p50FrameMs": 5,
+          "p95FrameMs": 22.7,
+          "maxFrameMs": 1114.4,
+          "calls": 13,
+          "tris": 90368,
+          "chunkBuilds": 49,
+          "avgChunkBuildMs": 3.786,
+          "totalMs": 10051.1,
+          "engineVersion": "0.187.0",
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "initialRingMs": 55.8,
+          "initialRingChunks": 25,
+          "setupMs": 1553.7,
+          "streamSpeed": 55,
+          "viewport": "390x844 dpr1"
+        }
+      ]
+    }
+  },
+  "all": {
+    "three": [
+      {
+        "engine": "three",
+        "warmupMs": 2000,
+        "durationMs": 8000,
+        "measuredMs": 8794,
+        "frames": 735,
+        "fps": 83.58,
+        "avgFrameMs": 11.96,
+        "p50FrameMs": 5,
+        "p95FrameMs": 22.7,
+        "maxFrameMs": 1114.4,
+        "calls": 13,
+        "tris": 90368,
+        "chunkBuilds": 49,
+        "avgChunkBuildMs": 3.786,
+        "totalMs": 10051.1,
+        "engineVersion": "0.187.0",
+        "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+        "initialRingMs": 55.8,
+        "initialRingChunks": 25,
+        "setupMs": 1553.7,
+        "streamSpeed": 55,
+        "viewport": "390x844 dpr1"
+      }
+    ]
+  }
+}
