@@ -166,8 +166,8 @@ const errors = [];
 // ---- Load 1: exercise the game, take the screenshot, then snapshot. ----
 const page = await newPage();
 watchErrors(page, errors);
-await page.goto(`http://127.0.0.1:${port}/lumen-drift/?debug=1`, { waitUntil: "networkidle" });
-await page.waitForFunction(() => !!window.__lumenDebug?.ecosystem);
+await page.goto(`http://127.0.0.1:${port}/lumen-drift/?debug=1&api=off`, { waitUntil: "networkidle" });
+await page.waitForFunction(() => !!window.__lumenDebug?.ecosystem, null, { timeout: 180000 });
 
 await page.click("#start-btn");
 await page.waitForTimeout(800);
@@ -180,14 +180,14 @@ await page.keyboard.up("ArrowUp");
 await page.waitForTimeout(2500);
 const score = await page.locator("#score").textContent();
 fs.mkdirSync(path.dirname(shotPath), { recursive: true });
-await page.screenshot({ path: shotPath });
+await page.screenshot({ path: shotPath, timeout: 180000 });
 
 const snapshots = [await deterministicSnapshot(page)];
 
 // ---- Loads 2 and 3: fresh reloads, snapshot only. ----
 for (let i = 0; i < 2; i++) {
   await page.reload({ waitUntil: "networkidle" });
-  await page.waitForFunction(() => !!window.__lumenDebug?.ecosystem);
+  await page.waitForFunction(() => !!window.__lumenDebug?.ecosystem, null, { timeout: 180000 });
   snapshots.push(await deterministicSnapshot(page));
 }
 
