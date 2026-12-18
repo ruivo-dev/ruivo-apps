@@ -1,0 +1,19 @@
+{
+  "generatedAt": "2026-12-18T06:42:11.240Z",
+  "runs": 1,
+  "summary": {
+    "playcanvas": {
+      "error": "all runs failed"
+    }
+  },
+  "all": {
+    "playcanvas": [
+      {
+        "error": "page.waitForFunction: Target page, context or browser has been closed",
+        "errors": [
+          "pageerror: Cannot set property fog of #<ri> which has only a getter"
+        ]
+      }
+    ]
+  }
+}
