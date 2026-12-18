@@ -17,8 +17,8 @@ scripts/smoke.mjs .` (headless Chromium/SwiftShader); `smoke.mjs` loads
 
 **Stay on Three.js.** The game uses Three.js as a renderer and nothing more
 (no physics, no asset pipeline, no editor dependency), it already ships in a
-~1.5 MB static app folder with Three.js r187 split into two files totalling
-814 KB raw / 196 KB gzip (no asset files), and the four-engine comparison says
+~1.53 MB static app folder with Three.js r187 split into two files totalling
+814 KB raw / 196 KB gzip / 159 KB Brotli (no asset files), and the four-engine comparison says
 a move would cost weeks of rewrite to buy engine features this game does not
 need yet. Godot 4 is the worst fit for a GitHub Pages, instant-load web toy:
 its web export is a WebAssembly engine with a ~40 MB uncompressed wasm
@@ -35,12 +35,12 @@ Measured in this worktree (`apps/lumen-drift/`):
 
 | Fact | Value |
 |---|---|
-| Game code | 17,367 lines across 19 vanilla ES modules (`app.js` 3,633 + 18 modules) |
+| Game code | 17,983 lines across 19 vanilla ES modules (`app.js` 3,923 + 18 modules) |
 | Renderer | Three.js r187, vendored as the split build `three.module.min.js` + `three.core.min.js` |
 | Three.js payload | 814,254 bytes raw total (392,192 module + 422,062 core) · 195,741 bytes gzip -9 (89,764 + 105,977) · 159,322 bytes Brotli 11 |
-| Our JS payload | `app.js` 135,628 bytes · 38,366 bytes gzip -9 · 32,723 bytes Brotli 11; all 19 game modules 621,364 raw / 180,751 gzip / 156,620 Brotli |
-| Whole app folder | 1,501,631 bytes (~1.5 MB source + split Three.js; ~1.59 MB including `preview/`) |
-| Built site (`dist/`) | 1,623,397 bytes (~1.62 MB, portal + apps) |
+| Our JS payload | `app.js` 147,134 bytes · 41,030 bytes gzip -9 · 35,014 bytes Brotli 11; all 19 game modules 644,793 raw / 186,729 gzip / 161,794 Brotli |
+| Whole app folder | 1,525,206 bytes (~1.53 MB source + split Three.js; ~1.61 MB including `preview/`) |
+| Built site (`dist/`) | 1,646,972 bytes (~1.65 MB, portal + apps) |
 | Custom shaders | 22 `THREE.ShaderMaterial` instances (GLSL written in-repo) |
 | Geometry | 100% procedural builders (`SphereGeometry`, `TubeGeometry`, `LatheGeometry`, `ExtrudeGeometry`, …) |
 | Assets | none (no glTF, no texture files; `CanvasTexture`/`DataTexture` generated at runtime) |
@@ -94,10 +94,10 @@ Primary sources: [three.js README](https://github.com/mrdoob/three.js),
   a game editor workflow. That is why this game has its own modules for all
   of it.
 - Fit: best possible payload and cold start (Three.js r187 already ships as
-  814 KB raw / 196 KB gzip split module + core; the whole app is ~1.5 MB);
-  static hosting is trivial; mobile is plain WebGL2, the same constraint as
-  any web engine. Learning cost for the team: zero.
-- Risk: we own every system; `app.js` is 3,633 lines and growing.
+  814 KB raw / 196 KB gzip / 159 KB Brotli split module + core; the whole app
+  is ~1.53 MB); static hosting is trivial; mobile is plain WebGL2, the same
+  constraint as any web engine. Learning cost for the team: zero.
+- Risk: we own every system; `app.js` is 3,923 lines and growing.
 
 ### Babylon.js
 
@@ -227,7 +227,7 @@ library.
 
 ## 6. Migration cost estimate
 
-Basis: 17,367 lines across 19 modules, 22 shaders, DOM UI, Web Audio,
+Basis: 17,983 lines across 19 modules, 22 shaders, DOM UI, Web Audio,
 localStorage, all procedural geometry, no asset pipeline. Estimates are engineering
 judgements for one developer already fluent in the target engine; they
 exclude playtesting and polish.

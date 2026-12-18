@@ -116,7 +116,9 @@ await page.goto(`http://127.0.0.1:${port}/lumen-drift/?debug=1&api=off`, { waitU
 await page.waitForFunction(() => !!window.__lumenDebug?.ecosystem, null, { timeout: 240000 });
 const bootMs = Date.now() - bootAt;
 
-await page.click("#start-btn");
+// Trigger the button's click listener directly: on a loaded software-rendered
+// host Playwright's actionability wait can stall on the slow render loop.
+await page.evaluate(() => document.getElementById("start-btn").click());
 await page.evaluate(() => {
   const d = window.__lumenDebug;
   d.paused = true;

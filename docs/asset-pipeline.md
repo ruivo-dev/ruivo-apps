@@ -32,10 +32,10 @@ Measured in this worktree (`apps/lumen-drift/`):
 - Palette-reactive: region weights and season palettes tint the same geometry
   at runtime; nothing is baked.
 
-That is why the shipped app folder is ~1.5 MB (1,501,631 bytes; the split
-Three.js r187 build is 814,254 bytes raw / 195,741 gzip -9, and the 19 game
-modules are 621,364 bytes raw / 180,751 gzip -9; built `dist/` is 1,623,397
-bytes) and opens instantly on a phone.
+That is why the shipped app folder is ~1.53 MB (1,525,206 bytes; the split
+Three.js r187 build is 814,254 bytes raw / 195,741 gzip -9 / 159,322 Brotli 11,
+and the 19 game modules are 644,793 bytes raw / 186,729 gzip -9 / 161,794
+Brotli 11; built `dist/` is 1,646,972 bytes) and opens instantly on a phone.
 
 ## 2. The two options
 
@@ -50,7 +50,7 @@ What it buys:
 
 What it costs:
 
-- Binary assets in git and in the deploy (the whole app folder is ~1.5 MB
+- Binary assets in git and in the deploy (the whole app folder is ~1.53 MB
   today; a single glTF hero sample is already 27 KB).
 - A loader: the vendored Three.js r187 build is split into
   `three.module.min.js` + `three.core.min.js` (both the core runtime), and
