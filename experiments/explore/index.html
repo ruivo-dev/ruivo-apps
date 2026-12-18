@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lumen Drift — Exploration Atlas (LD-049 preview)</title>
+<style>
+  :root {
+    --accent: #a6ecd4;
+    --orb: #ffe8bb;
+    --violet: #f0b7a2;
+    --text: #f8f2e4;
+    --muted: rgba(232, 226, 208, .66);
+    --panel: rgba(8, 22, 30, .72);
+    --panel-strong: rgba(7, 18, 25, .9);
+    --line: rgba(255, 238, 208, .16);
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #8fb6d4;
+    font-family: var(--font); color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  #view { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #view:active { cursor: grabbing; }
+  [hidden] { display: none !important; }
+  button {
+    font-family: inherit; color: var(--text); background: rgba(255,255,255,.08);
+    border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px;
+    font-size: 12px; font-weight: 600; cursor: pointer; line-height: 1.25;
+  }
+  button:hover:not(:disabled) { background: rgba(166, 236, 212, .18); border-color: rgba(166,236,212,.5); }
+  button:disabled { opacity: .42; cursor: default; }
+  button.is-active { background: rgba(166,236,212,.22); border-color: var(--accent); }
+  kbd {
+    font-family: inherit; font-size: 10px; background: rgba(255,255,255,.14);
+    border-radius: 4px; padding: 0 4px; border: 1px solid rgba(255,255,255,.12);
+  }
+  .panel {
+    position: fixed; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; backdrop-filter: blur(8px); box-shadow: 0 10px 30px rgba(4,14,18,.26);
+  }
+  .kicker {
+    display: block; font-size: 10px; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--accent); font-weight: 700; margin-bottom: 3px;
+  }
+  .tag {
+    display: inline-block; font-size: 9px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--muted); border: 1px solid var(--line);
+    border-radius: 99px; padding: 1px 6px; margin-left: 6px; vertical-align: middle;
+  }
+  .fine { font-size: 11px; color: var(--muted); line-height: 1.4; }
+
+  /* ---------- Intro ---------- */
+  .overlay {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(5, 14, 19, .48); z-index: 40; padding: 20px;
+    opacity: 0; pointer-events: none; transition: opacity .25s ease;
+  }
+  .overlay.is-show { opacity: 1; pointer-events: auto; }
+  .intro-panel {
+    max-width: 460px; width: 100%; text-align: center; padding: 28px 26px 22px;
+    background: var(--panel-strong); border: 1px solid var(--line); border-radius: 18px;
+    box-shadow: 0 24px 70px rgba(2, 8, 12, .5);
+  }
+  .intro-panel h1 { margin: 4px 0 8px; font-size: 28px; letter-spacing: -.02em; }
+  .intro-panel .lede { margin: 0 0 12px; font-size: 14px; line-height: 1.45; color: var(--text); }
+  .intro-panel .onboarding-hint {
+    margin: 0 0 16px; font-size: 12px; color: var(--accent); line-height: 1.4;
+  }
+  #start-btn {
+    padding: 10px 22px; font-size: 14px; border-radius: 999px;
+    background: linear-gradient(180deg, rgba(166,236,212,.92), rgba(122,205,180,.86));
+    color: #09221d; border-color: transparent; font-weight: 800;
+  }
+  #start-btn:hover { background: linear-gradient(180deg, #b8f4df, #8dd8c0); }
+
+  /* ---------- HUD ---------- */
+  #hud { top: 12px; left: 12px; padding: 10px 13px; min-width: 208px; max-width: min(310px, 68vw); font-size: 12px; pointer-events: none; }
+  .hud-region { font-size: 14px; font-weight: 750; letter-spacing: .01em; margin-bottom: 5px; }
+  .hud-currency { display: flex; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 11px; margin-bottom: 6px; }
+  .hud-currency b { color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .cur:nth-child(1) b { color: var(--orb); }
+  .cur:nth-child(2) b { color: var(--accent); }
+  .cur:nth-child(3) b { color: var(--violet); }
+  .hud-completion { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; color: var(--muted); }
+  .hud-completion b { color: var(--accent); font-size: 13px; }
+  .completion-track { height: 4px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: 5px; }
+  #completion-fill { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--orb)); transition: width .35s ease; }
+  .bloom-hud {
+    margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--line);
+    display: flex; flex-direction: column; gap: 2px; font-size: 11px;
+  }
+  .bloom-kicker { color: var(--violet); font-weight: 700; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+  #bloom-line { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  /* ---------- Minimap ---------- */
+  .minimap { top: 12px; right: 12px; padding: 8px 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  #minimap-canvas { width: 198px; height: 198px; border-radius: 50%; display: block; }
+  .minimap-caption { font-size: 9.5px; color: var(--muted); letter-spacing: .02em; text-align: center; }
+  .minimap-caption span { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  /* ---------- Goal card (onboarding) ---------- */
+  .goal-card {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%) translateY(-8px);
+    display: flex; align-items: center; gap: 10px; padding: 9px 14px; max-width: min(92vw, 470px);
+    background: var(--panel-strong); border: 1px solid rgba(166,236,212,.34); border-radius: 999px;
+    box-shadow: 0 12px 34px rgba(4,14,18,.34); z-index: 20; pointer-events: none;
+    opacity: 0; transition: opacity .3s ease, transform .3s ease;
+  }
+  .goal-card.is-show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .goal-arrow { font-size: 17px; color: var(--orb); width: 20px; text-align: center; display: inline-block; transition: transform .12s linear; }
+  .goal-arrow.is-off { opacity: .25; }
+  .goal-copy { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+  #goal-title { font-size: 12.5px; font-weight: 750; }
+  #goal-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .goal-dist { font-size: 12px; color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; min-width: 32px; text-align: right; }
+  .goal-card.is-win { border-color: rgba(255,232,187,.6); }
+  .goal-card.is-win #goal-title { color: var(--orb); }
+
+  /* ---------- Route HUD ---------- */
+  .route-hud {
+    left: 50%; bottom: 16px; transform: translateX(-50%); padding: 8px 12px;
+    display: flex; align-items: center; gap: 10px; font-size: 12px;
+    border-color: rgba(240,183,162,.42); max-width: min(94vw, 560px);
+  }
+  .route-kicker { font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--violet); white-space: nowrap; }
+  #route-text { color: var(--text); line-height: 1.3; }
+  #route-text b { color: var(--orb); }
+  #route-cancel { padding: 3px 8px; font-size: 11px; }
+
+  /* ---------- Toolbar + help ---------- */
+  .toolbar { position: fixed; right: 12px; bottom: 14px; display: flex; gap: 6px; z-index: 15; flex-wrap: wrap; justify-content: flex-end; }
+  .toolbar button { padding: 7px 10px; background: var(--panel); backdrop-filter: blur(8px); }
+  .help {
+    left: 12px; bottom: 14px; max-width: min(56vw, 560px); padding: 7px 11px;
+    font-size: 10.5px; line-height: 1.5; color: var(--muted); pointer-events: none;
+  }
+
+  /* ---------- Toast ---------- */
+  .toast {
+    position: fixed; left: 50%; top: 68px; transform: translateX(-50%) translateY(-6px);
+    background: var(--panel-strong); border: 1px solid rgba(166,236,212,.36); border-radius: 10px;
+    padding: 8px 14px; font-size: 12px; z-index: 24; pointer-events: none; text-align: center;
+    opacity: 0; transition: opacity .25s ease, transform .25s ease; max-width: min(92vw, 520px);
+    box-shadow: 0 12px 30px rgba(4,14,18,.34);
+  }
+  .toast.is-show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast-title { font-weight: 750; color: var(--text); }
+  .toast-note { color: var(--accent); margin-left: 8px; font-size: 11px; }
+
+  /* ---------- Vista / summit moment ---------- */
+  .moment { position: fixed; inset: 0; z-index: 28; pointer-events: none; opacity: 0; transition: opacity .4s ease; }
+  .moment.is-show { opacity: 1; }
+  .moment-bar { position: absolute; left: 0; right: 0; height: 0; background: rgba(4, 12, 15, .82); transition: height .55s cubic-bezier(.2,.7,.2,1); }
+  .moment-bar.top { top: 0; }
+  .moment-bar.bottom { bottom: 0; }
+  .moment.is-show .moment-bar { height: 10.5vh; }
+  .moment-card {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -46%) scale(.97);
+    transition: transform .55s cubic-bezier(.2,.7,.2,1); text-align: center;
+    max-width: min(88vw, 620px); padding: 18px 26px 20px;
+    background: linear-gradient(180deg, rgba(7,20,26,.56), rgba(7,20,26,.2));
+    border: 1px solid rgba(255,238,208,.2); border-radius: 16px; backdrop-filter: blur(5px);
+  }
+  .moment.is-show .moment-card { transform: translate(-50%, -50%) scale(1); }
+  .moment-kicker { font-size: 10px; letter-spacing: .22em; text-transform: uppercase; color: var(--orb); font-weight: 800; }
+  .moment-card h2 { margin: 5px 0 6px; font-size: clamp(24px, 4.4vw, 40px); letter-spacing: -.02em; }
+  #moment-lore { margin: 0 0 8px; font-size: 13.5px; line-height: 1.45; color: rgba(248,242,228,.86); }
+  .moment-payout { margin: 0; font-size: 11.5px; color: var(--accent); font-weight: 650; }
+
+  /* ---------- Atlas ---------- */
+  .atlas { z-index: 35; align-items: stretch; justify-content: center; padding: 18px; }
+  .atlas-panel {
+    width: min(1120px, 96vw); max-height: calc(100vh - 32px); margin: auto;
+    display: flex; flex-direction: column; background: var(--panel-strong);
+    border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+    box-shadow: 0 28px 80px rgba(2, 8, 12, .58);
+  }
+  .atlas-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 16px; border-bottom: 1px solid var(--line); flex: 0 0 auto;
+  }
+  .atlas-head h2 { margin: 0; font-size: 19px; letter-spacing: -.01em; }
+  .atlas-head-right { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--accent); font-weight: 700; }
+  .atlas-body { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(290px, .88fr); min-height: 0; flex: 1 1 auto; }
+  .atlas-map-wrap { padding: 14px 8px 14px 16px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  #atlas-canvas { width: 100%; aspect-ratio: 1 / 1; max-height: calc(100vh - 150px); border-radius: 12px; display: block; border: 1px solid var(--line); background: #08151b; }
+  .atlas-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 10px; color: var(--muted); }
+  .atlas-legend span::before { content: "●"; margin-right: 4px; color: var(--orb); }
+  .atlas-legend .lg-unknown::before { content: "?"; color: var(--muted); }
+  .atlas-legend .lg-vista::before { content: "◆"; color: var(--violet); }
+  .atlas-legend .lg-secret::before { content: "✦"; color: var(--accent); }
+  .atlas-legend .lg-route::before { content: "┄"; color: var(--violet); }
+  .atlas-legend .lg-waypoint::before { content: "◈"; color: var(--accent); }
+  .atlas-side { padding: 10px 16px 16px 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .atlas-section { border-top: 1px solid var(--line); padding-top: 10px; }
+  .atlas-section:first-child { border-top: 0; padding-top: 0; }
+  .atlas-section h3 { margin: 0 0 4px; font-size: 12.5px; letter-spacing: .02em; }
+  .section-note { margin: 0 0 7px; font-size: 10.5px; color: var(--muted); line-height: 1.4; }
+  .list-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 7px; border-radius: 8px; background: rgba(255,255,255,.035);
+    margin-bottom: 4px; font-size: 11.5px; line-height: 1.3;
+  }
+  .list-row .row-main { min-width: 0; }
+  .list-row .row-title { font-weight: 650; overflow-wrap: anywhere; }
+  .list-row .row-sub { font-size: 10px; color: var(--muted); margin-top: 1px; }
+  .list-row.is-found .row-title { color: var(--orb); }
+  .list-row.is-unknown .row-title { color: rgba(232,226,208,.62); font-weight: 550; }
+  .list-row .row-actions { display: flex; gap: 4px; flex-shrink: 0; align-items: center; }
+  .list-row button { padding: 3px 7px; font-size: 10.5px; }
+  .entry-group { margin: 6px 0 2px; font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); font-weight: 750; }
+  .entry-list { max-height: 280px; overflow-y: auto; padding-right: 2px; }
+  .waypoint-form { display: flex; gap: 6px; margin-bottom: 6px; }
+  .waypoint-form input, .modal-panel input {
+    flex: 1 1 auto; min-width: 0; background: rgba(255,255,255,.06); color: var(--text);
+    border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: 11.5px; font-family: inherit;
+  }
+  .waypoint-form input::placeholder, .modal-panel input::placeholder { color: rgba(232,226,208,.4); }
+  .postcard-strip { display: flex; flex-wrap: wrap; gap: 7px; }
+  .postcard-thumb {
+    position: relative; width: 108px; border-radius: 8px; overflow: hidden;
+    border: 1px solid var(--line); background: rgba(255,255,255,.04); cursor: pointer;
+    padding: 0; text-align: left;
+  }
+  .postcard-thumb img { display: block; width: 100%; height: 68px; object-fit: cover; }
+  .postcard-thumb .thumb-cap { display: block; padding: 4px 5px; font-size: 9.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .postcard-empty { font-size: 10.5px; color: var(--muted); }
+  .bloom-section button { width: 100%; }
+
+  /* ---------- Modals ---------- */
+  .modal { z-index: 45; }
+  .modal-panel {
+    width: min(520px, 94vw); max-height: 92vh; overflow-y: auto;
+    background: var(--panel-strong); border: 1px solid var(--line); border-radius: 16px;
+    padding: 16px 18px; display: flex; flex-direction: column; gap: 9px;
+    box-shadow: 0 28px 80px rgba(2, 8, 12, .6);
+  }
+  .modal-panel h2 { margin: 0; font-size: 18px; }
+  .modal-panel img { width: 100%; max-height: 42vh; object-fit: contain; border-radius: 10px; background: #071117; border: 1px solid var(--line); }
+  .modal-panel p { margin: 0; font-size: 12.5px; line-height: 1.45; }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  .postcard { position: relative; }
+  .postcard-meta { font-size: 10.5px; color: var(--muted); }
+  .stamp {
+    position: absolute; top: 14px; right: 18px; transform: rotate(4deg);
+    border: 1.5px dashed rgba(166,236,212,.55); border-radius: 8px; padding: 3px 7px;
+    font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--accent); background: rgba(7,20,26,.6);
+  }
+
+  @media (max-width: 860px) {
+    .atlas-body { grid-template-columns: 1fr; overflow-y: auto; }
+    .atlas-map-wrap { padding: 10px 12px 0; }
+    #atlas-canvas { max-height: 48vh; }
+    .atlas-side { overflow: visible; padding: 10px 12px 14px; }
+    #minimap-canvas { width: 148px; height: 148px; }
+    #hud { font-size: 11px; min-width: 170px; }
+    .help { display: none; }
+    .toolbar { bottom: 10px; right: 10px; }
+    .route-hud { bottom: 54px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Lumen Drift exploration preview: free flight over an open valley"></canvas>
+
+<section id="intro" class="overlay is-show" aria-label="Start exploring">
+  <div class="intro-panel">
+    <span class="kicker">Lumen Drift · open world v2 · LD-049 preview</span>
+    <h1>Exploration Atlas</h1>
+    <p class="lede">The valley is yours to read. Fly anywhere — nothing pulls you forward.</p>
+    <p class="onboarding-hint" id="intro-hint">WASD to fly · mouse drag to look · Space climb · Shift boost</p>
+    <button id="start-btn" type="button">Begin exploring</button>
+    <p class="fine" style="margin-top:12px">No route is charted for you. Discover places to fill in the atlas, or just drift.</p>
+  </div>
+</section>
+
+<div id="hud" class="panel">
+  <div class="hud-region" id="region-name">Uncharted lands</div>
+  <div class="hud-currency">
+    <span class="cur"><b id="cur-light">0</b> ✦ light</span>
+    <span class="cur"><b id="cur-lore">0</b> ❖ lore</span>
+    <span class="cur"><b id="cur-xp">0</b> ▲ xp</span>
+  </div>
+  <div class="hud-completion"><span>Atlas <b id="completion-pct">0%</b></span><span id="completion-count">0/0 places</span></div>
+  <div class="completion-track"><span id="completion-fill"></span></div>
+  <div id="bloom-hud" class="bloom-hud" hidden>
+    <span class="bloom-kicker">Bloom Run · optional</span>
+    <span id="bloom-line">Wake 3 shrines 0/3 · Calm</span>
+  </div>
+</div>
+
+<aside id="minimap-wrap" class="minimap panel" aria-label="Exploration minimap">
+  <canvas id="minimap-canvas" width="220" height="220" role="img" aria-label="Minimap: explored ground, unknown fog, shrines, vistas and waypoints. North is up."></canvas>
+  <div class="minimap-caption">Explored <span id="explored-count">0</span> cells · north up</div>
+</aside>
+
+<aside id="goal-card" class="goal-card" role="status" aria-live="polite">
+  <span class="goal-arrow" id="goal-arrow">▲</span>
+  <span class="goal-copy"><span id="goal-title">Follow the glow to a place</span><span id="goal-sub">or just fly — the atlas fills in wherever you go</span></span>
+  <span class="goal-dist" id="goal-dist"></span>
+</aside>
+
+<aside id="route-hud" class="route-hud panel" hidden>
+  <span class="route-kicker">Optional route</span>
+  <span id="route-text"></span>
+  <button id="route-cancel" type="button">Cancel</button>
+</aside>
+
+<div id="help" class="panel help">
+  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly · drag look · <kbd>Shift</kbd> boost · <kbd>Space</kbd>/<kbd>C</kbd> climb/sink ·
+  <kbd>M</kbd> atlas · <kbd>F</kbd> waypoint · <kbd>P</kbd> postcard
+</div>
+
+<div id="toolbar" class="toolbar">
+  <button id="btn-atlas" type="button">Atlas <kbd>M</kbd></button>
+  <button id="btn-waypoint" type="button">Waypoint <kbd>F</kbd></button>
+  <button id="btn-postcard" type="button">Postcard <kbd>P</kbd></button>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite">
+  <span class="toast-title" id="toast-title"></span><span class="toast-note" id="toast-note"></span>
+</div>
+
+<div id="moment" class="moment" aria-hidden="true">
+  <div class="moment-bar top"></div>
+  <div class="moment-bar bottom"></div>
+  <div class="moment-card">
+    <span class="moment-kicker" id="moment-kicker">Vista</span>
+    <h2 id="moment-name"></h2>
+    <p id="moment-lore"></p>
+    <p class="moment-payout" id="moment-payout"></p>
+  </div>
+</div>
+
+<div id="atlas" class="overlay atlas" aria-hidden="true">
+  <div class="atlas-panel" role="dialog" aria-modal="true" aria-label="Discovery atlas">
+    <header class="atlas-head">
+      <div><span class="kicker">Discovery atlas</span><h2>Places, routes and notes</h2></div>
+      <div class="atlas-head-right"><span id="atlas-completion">0%</span><button id="atlas-close" type="button">Close <kbd>M</kbd></button></div>
+    </header>
+    <div class="atlas-body">
+      <div class="atlas-map-wrap">
+        <canvas id="atlas-canvas" role="img" aria-label="World atlas: explored regions are painted, unknown land stays dark, discovered places are named."></canvas>
+        <div class="atlas-legend">
+          <span>found</span><span class="lg-unknown">unknown</span><span class="lg-vista">vista</span>
+          <span class="lg-secret">secret / vertical</span><span class="lg-route">optional route</span><span class="lg-waypoint">your waypoint</span>
+        </div>
+      </div>
+      <div class="atlas-side">
+        <section class="atlas-section">
+          <h3>Suggested routes <span class="tag">optional</span></h3>
+          <p class="section-note">Never charted for you. Pick one when you want a goal, or chart your own between shrines.</p>
+          <div id="suggested-list"></div>
+        </section>
+        <section class="atlas-section">
+          <h3>Shrines &amp; docks <span class="tag">pick a route</span></h3>
+          <p class="section-note" id="route-picker-note">Pick an origin, then choose a destination.</p>
+          <div id="hubs-list"></div>
+        </section>
+        <section class="atlas-section">
+          <h3>Player waypoints</h3>
+          <div class="waypoint-form">
+            <input id="waypoint-name" type="text" placeholder="Name this spot (optional)" maxlength="48">
+            <button id="waypoint-add" type="button">Add at ship</button>
+          </div>
+          <div id="waypoints-list"></div>
+        </section>
+        <section class="atlas-section">
+          <h3>Photo postcards <span class="tag">P</span></h3>
+          <div class="postcard-strip" id="postcards-list"></div>
+        </section>
+        <section class="atlas-section">
+          <h3>Discoveries</h3>
+          <div class="entry-list" id="entries-list"></div>
+        </section>
+        <section class="atlas-section bloom-section">
+          <h3>Bloom Run <span class="tag">optional mode</span></h3>
+          <p class="section-note">The v0.21 chapter-and-storm loop, off by default. Turn it on only if you want that pressure; free exploration never asks for it.</p>
+          <button id="bloom-toggle" type="button">Enable Bloom Run</button>
+        </section>
+        <section class="atlas-section">
+          <button id="reset-btn" type="button">Reset journey</button>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="capture" class="overlay modal" aria-hidden="true">
+  <div class="modal-panel" role="dialog" aria-modal="true" aria-label="Capture a postcard">
+    <span class="kicker">Photo postcard</span>
+    <h2 id="capture-title">Postcard</h2>
+    <img id="capture-img" alt="Current view of the valley">
+    <input id="capture-caption" type="text" placeholder="Write a caption…" maxlength="160">
+    <div class="modal-actions">
+      <button id="capture-save" type="button">Keep postcard</button>
+      <button id="capture-discard" type="button">Discard</button>
+    </div>
+  </div>
+</div>
+
+<div id="postcard-view" class="overlay modal" aria-hidden="true">
+  <div class="modal-panel postcard" role="dialog" aria-modal="true" aria-label="Postcard viewer">
+    <span class="stamp">Lumen Drift</span>
+    <span class="kicker">Postcard</span>
+    <h2 id="postcard-title"></h2>
+    <img id="postcard-img" alt="Saved postcard">
+    <p id="postcard-caption"></p>
+    <p class="postcard-meta" id="postcard-meta"></p>
+    <div class="modal-actions"><button id="postcard-remove" type="button">Remove postcard</button><button id="postcard-close" type="button">Close</button></div>
+  </div>
+</div>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>
