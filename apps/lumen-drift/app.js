@@ -1860,18 +1860,18 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // sprites animate, via their own materials, so those stay as sprites).
   // Bake each part's transform, gouache gradient and contour thickness into
   // merged geometries grouped by material. This collapses ~80 draw calls
-  // into ~17 without changing the silhouette or shading.
+  // into ~18 without changing the silhouette or shading.
   const GOUACHE_MERGED_VERT = `
-    attribute vec3 color;
+    attribute vec3 aGradSel;
     varying vec3 vNormalV;
     varying vec3 vViewDir;
-    varying vec3 vColor;
+    varying vec3 vGradSel;
     void main() {
       vec4 worldPos = modelMatrix * vec4(position, 1.0);
       vec4 mv = viewMatrix * worldPos;
       vNormalV = normalize(normalMatrix * normal);
       vViewDir = normalize(-mv.xyz);
-      vColor = color;
+      vGradSel = aGradSel;
       gl_Position = projectionMatrix * mv;
     }
   `;
@@ -1880,13 +1880,25 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     uniform vec3 uSun;
     uniform vec3 uRim;
     uniform float uRimAmt;
+    uniform vec3 uHull;
+    uniform vec3 uHullDark;
+    uniform vec3 uWing;
+    uniform vec3 uGlass;
+    uniform vec3 uDeep;
     varying vec3 vNormalV;
     varying vec3 vViewDir;
-    varying vec3 vColor;
+    varying vec3 vGradSel;
+    vec3 paletteColor(float i) {
+      if (i < 0.5) return uHull;
+      if (i < 1.5) return uHullDark;
+      if (i < 2.5) return uWing;
+      if (i < 3.5) return uGlass;
+      return uDeep;
+    }
     void main() {
       vec3 n = normalize(vNormalV);
       vec3 v = normalize(vViewDir);
-      vec3 base = vColor;
+      vec3 base = mix(paletteColor(vGradSel.x), paletteColor(vGradSel.y), vGradSel.z);
       float ndl = dot(n, normalize(uSun));
       float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
       float lit = smoothstep(-0.30, 0.50, ndl);
@@ -1909,6 +1921,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         uSun: GOUACHE_SUN,
         uRim: { value: RIM_TINT },
         uRimAmt: { value: 0.06 },
+        uHull: { value: curHull },
+        uHullDark: { value: curHullDark },
+        uWing: { value: curWing },
+        uGlass: { value: curGlass },
+        uDeep: { value: curDeep },
       },
       vertexShader: GOUACHE_MERGED_VERT,
       fragmentShader: GOUACHE_MERGED_FRAG,
@@ -1922,7 +1939,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     side: THREE.BackSide,
   });
 
-  function mergeGeoList(list, needNormal, needColor) {
+  function mergeGeoList(list, needNormal, extraAttr) {
     let total = 0;
     const prepared = [];
     for (let i = 0; i < list.length; i++) {
@@ -1933,25 +1950,28 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
     const pos = new Float32Array(total * 3);
     const nor = needNormal ? new Float32Array(total * 3) : null;
-    const col = needColor ? new Float32Array(total * 3) : null;
+    const extra = extraAttr ? new Float32Array(total * 3) : null;
     let off = 0;
     for (let i = 0; i < prepared.length; i++) {
       const g = prepared[i].g;
       const count = prepared[i].count;
       pos.set(g.attributes.position.array, off * 3);
       if (needNormal) nor.set(g.attributes.normal.array, off * 3);
-      if (needColor) col.set(g.attributes.color.array, off * 3);
+      if (extra) extra.set(g.attributes[extraAttr].array, off * 3);
       off += count;
     }
     const out = new THREE.BufferGeometry();
     out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     if (needNormal) out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
-    if (needColor) out.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    if (extra) out.setAttribute(extraAttr, new THREE.BufferAttribute(extra, 3));
     out.computeBoundingSphere();
     return out;
   }
 
   function mergePlayerShipGeometry(root) {
+    const gouacheRoles = new Map([
+      [curHull, 0], [curHullDark, 1], [curWing, 2], [curGlass, 3], [curDeep, 4],
+    ]);
     root.updateMatrixWorld(true);
     const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
     const gouacheFront = [];
@@ -1960,7 +1980,6 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     const basicGroups = new Map();
     const remove = [];
     const local = new THREE.Matrix4();
-    const normalMat = new THREE.Matrix3();
     const v = new THREE.Vector3();
     const n = new THREE.Vector3();
 
@@ -1970,26 +1989,26 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       if (!mat) return;
       local.multiplyMatrices(invRoot, obj.matrixWorld);
       if (mat.isShaderMaterial && mat.uniforms && mat.uniforms.uGradDir) {
-        // Gouache fill: bake per-vertex gradient colour from the pre-transform
-        // local position so the shader result matches the original material.
+        // Gouache fill: store each vertex's palette roles + gradient factor so
+        // live skin/palette color updates still apply, then transform into
+        // scoutNode space.
         const g0 = obj.geometry;
         const pos = g0.getAttribute("position");
-        const colors = new Float32Array(pos.count * 3);
-        const ca = mat.uniforms.uColorA.value;
-        const cb = mat.uniforms.uColorB.value;
+        const sel = new Float32Array(pos.count * 3);
+        const roleA = gouacheRoles.get(mat.uniforms.uColorA.value) || 0;
+        const roleB = gouacheRoles.get(mat.uniforms.uColorB.value) || 0;
         const dir = mat.uniforms.uGradDir.value;
         const min = mat.uniforms.uGradMin.value;
         const max = mat.uniforms.uGradMax.value;
         const span = Math.max(max - min, 0.0001);
         for (let i = 0; i < pos.count; i++) {
           const dot = pos.getX(i) * dir.x + pos.getY(i) * dir.y + pos.getZ(i) * dir.z;
-          const t = clamp((dot - min) / span, 0, 1);
-          colors[i * 3] = ca.r + (cb.r - ca.r) * t;
-          colors[i * 3 + 1] = ca.g + (cb.g - ca.g) * t;
-          colors[i * 3 + 2] = ca.b + (cb.b - ca.b) * t;
+          sel[i * 3] = roleA;
+          sel[i * 3 + 1] = roleB;
+          sel[i * 3 + 2] = clamp((dot - min) / span, 0, 1);
         }
         const g = g0.clone();
-        g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+        g.setAttribute("aGradSel", new THREE.BufferAttribute(sel, 3));
         g.applyMatrix4(local);
         (mat.side === THREE.DoubleSide ? gouacheDouble : gouacheFront).push(g);
         remove.push(obj);
@@ -2001,7 +2020,6 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         const normal = g0.getAttribute("normal");
         const thick = mat.uniforms.uThick.value;
         const outPos = new Float32Array(pos.count * 3);
-        normalMat.getNormalMatrix(local);
         for (let i = 0; i < pos.count; i++) {
           n.fromBufferAttribute(normal, i);
           if (n.lengthSq() > 0) n.normalize();
@@ -2033,17 +2051,17 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       if (obj.parent) obj.parent.remove(obj);
     }
 
-    function addMerged(list, material, needNormal, needColor) {
+    function addMerged(list, material, needNormal, extraAttr) {
       if (!list.length) return;
-      const mesh = new THREE.Mesh(mergeGeoList(list, needNormal, needColor), material);
+      const mesh = new THREE.Mesh(mergeGeoList(list, needNormal, extraAttr), material);
       mesh.frustumCulled = false;
       root.add(mesh);
     }
-    addMerged(gouacheFront, mergedGouacheMaterial(THREE.FrontSide), true, true);
-    addMerged(gouacheDouble, mergedGouacheMaterial(THREE.DoubleSide), true, true);
-    addMerged(contours, mergedContourMat, false, false);
+    addMerged(gouacheFront, mergedGouacheMaterial(THREE.FrontSide), true, "aGradSel");
+    addMerged(gouacheDouble, mergedGouacheMaterial(THREE.DoubleSide), true, "aGradSel");
+    addMerged(contours, mergedContourMat, false, null);
     basicGroups.forEach((list, material) => {
-      addMerged(list, material, false, false);
+      addMerged(list, material, false, null);
     });
   }
   mergePlayerShipGeometry(scoutNode);
@@ -4088,6 +4106,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   window.addEventListener("resize", onResize);
   window.addEventListener("orientationchange", () => setTimeout(applySize, 150));
   document.addEventListener("visibilitychange", () => {
+    // Returning from a background tab produces a huge rawDt; restart the
+    // scaler sample so a tab switch never reads as a slow frame/degrade.
+    perfHaveLast = false;
+    perfWindowStart = 0;
+    perfFrames = 0;
+    perfStableWindows = 0;
     if (!audio) return;
     if (document.hidden) {
       audio.ctx.suspend().catch(() => {});
