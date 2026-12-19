@@ -84,7 +84,7 @@ Updated: 2026-12-19 · 82 items
 | SB-016 | WS-SKY | District 2: sunset rooftops variant (palette + layout + ring course v2) | done | sb16-district |
 | SB-017 | WS-SKY | Photo mode (pause-orbit capture + PNG export) + meta schema tidy for hint flag | done | sb17-photo |
 | SB-018 | WS-SKY | Sound & music depth: adaptive synth score, layers by combo/speed, master limiter | done | sb18-audio |
-| SB-019 | WS-SKY | Storm quarter district + lightning hazards + soften district ground edge | claimed | sb19-storm |
+| SB-019 | WS-SKY | Storm quarter district + lightning hazards + soften district ground edge | done | sb19-storm |
 | SB-020 | WS-SKY | Game modes (Classic / Storm Rush) + lightning survival + gamepad photo orbit | done | sb20-modes |
 | SB-021 | WS-SKY | Controls overhaul v2: unified directional scheme, full WASD+arrows aliasing, feel tuning | claimed | sb21-controls |
 | SB-022 | WS-SKY | Hero model v2: readable caped-hero silhouette (procedural or small CC0), not a stickman | done | sb22-hero-model |
