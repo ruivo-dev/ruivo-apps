@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="Summit Rush — a wingsuit descent from the peak of an alpine massif. Dive, carve and thread the valley at full speed.">
   <meta name="theme-color" content="#0b0f14">
   <title>Summit Rush</title>
@@ -13,15 +13,38 @@
   <canvas id="game" aria-label="Summit Rush game canvas"></canvas>
 
   <div id="hud" class="hud hidden" aria-live="polite">
-    <div class="hud-left">
-      <div class="stat"><span class="stat-label">Speed</span><span id="stat-speed" class="stat-value">0</span><span class="stat-unit">km/h</span></div>
-      <div class="stat"><span class="stat-label">Alt</span><span id="stat-alt" class="stat-value">0</span><span class="stat-unit">m</span></div>
+    <div class="hud-bar">
+      <div class="hud-left">
+        <div class="gauge">
+          <div class="gauge-head">
+            <span class="stat-label">Speed</span>
+            <span class="gauge-read"><span id="stat-speed" class="stat-value">0</span><span class="stat-unit">km/h</span></span>
+          </div>
+          <div class="gauge-track"><div id="speed-fill" class="gauge-fill"></div></div>
+        </div>
+        <div class="tape-row">
+          <div id="alt-tape" class="tape">
+            <div id="alt-window" class="tape-window">
+              <div id="alt-scale" class="tape-scale"></div>
+              <div id="alt-marker" class="tape-marker"></div>
+            </div>
+          </div>
+          <div class="tape-read"><span id="stat-alt" class="stat-value">0</span><span class="stat-unit">m</span></div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause">❚❚</button>
+        <div class="stat"><span class="stat-label">Score</span><span id="stat-score" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Dist</span><span id="stat-dist" class="stat-value">0</span><span class="stat-unit">m</span></div>
+        <div class="stat"><span class="stat-label">Rings</span><span id="stat-rings" class="stat-value">0</span></div>
+      </div>
     </div>
-    <div class="hud-right">
-      <div class="stat"><span class="stat-label">Score</span><span id="stat-score" class="stat-value">0</span></div>
-      <div class="stat"><span class="stat-label">Distance</span><span id="stat-dist" class="stat-value">0</span><span class="stat-unit">m</span></div>
-    </div>
+
+    <div id="pullup" class="pullup hidden">Pull up!</div>
+    <div id="combo" class="combo hidden"><span id="combo-value" class="combo-value">×2</span><span class="combo-label">combo</span></div>
     <div id="ring-flash" class="ring-flash"></div>
+    <div id="joystick" class="joystick hidden" aria-hidden="true"><div id="joystick-knob" class="joystick-knob"></div></div>
   </div>
 
   <div id="start" class="overlay">
@@ -34,6 +57,7 @@
         <div><kbd>←</kbd><kbd>→</kbd><span>Bank &amp; turn</span></div>
         <div><kbd>Drag</kbd><span>Steer (touch)</span></div>
       </div>
+      <p id="start-best" class="best">No runs yet - set the first mark.</p>
       <button id="btn-start" class="btn">Launch ↟</button>
       <button id="btn-sound" class="btn btn-ghost" aria-pressed="true">Sound: on</button>
     </div>
@@ -43,6 +67,13 @@
     <div class="panel">
       <p id="over-eyebrow" class="eyebrow">Run over</p>
       <h2 id="over-title">Splatted on the ridge</h2>
+      <div class="grade-row">
+        <div id="over-grade" class="grade grade-c">C</div>
+        <div class="grade-meta">
+          <p id="over-grade-label" class="grade-label">Rough landing</p>
+          <p id="over-personal" class="personal hidden">New personal best!</p>
+        </div>
+      </div>
       <dl class="summary">
         <div><dt>Distance</dt><dd id="over-dist">0 m</dd></div>
         <div><dt>Top speed</dt><dd id="over-top">0 km/h</dd></div>
@@ -50,8 +81,28 @@
         <div><dt>Score</dt><dd id="over-score">0</dd></div>
       </dl>
       <p id="over-best" class="best">Best: 0</p>
-      <button id="btn-again" class="btn">Fly again ↟</button>
+      <div class="over-actions">
+        <button id="btn-again" class="btn">Fly again ↟</button>
+        <button id="btn-share" class="btn btn-ghost">Copy share line</button>
+      </div>
     </div>
+  </div>
+
+  <div id="pause" class="overlay hidden">
+    <div class="panel panel-compact">
+      <p class="eyebrow">Paused</p>
+      <h2>Catch your breath</h2>
+      <div class="stack">
+        <button id="btn-resume" class="btn">Resume</button>
+        <button id="btn-pause-restart" class="btn btn-ghost">Restart run</button>
+        <button id="btn-quit" class="btn btn-ghost">Quit to menu</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="rotate-hint" aria-hidden="true">
+    <span class="rotate-icon">⟳</span>
+    <p>Rotate for the wide view</p>
   </div>
 
   <noscript><p class="noscript">Summit Rush needs JavaScript and WebGL 2.</p></noscript>
