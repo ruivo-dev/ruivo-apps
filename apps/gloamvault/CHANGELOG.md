@@ -1,5 +1,62 @@
 # Gloamvault changelog
 
+## 0.9.0 - 2026-12-19
+
+- Boss forge: Vault Sentinel, Emberbound Colossus and Hollow Choir rebuilt as
+  bespoke 48-grid pixel creatures with crown spikes, ember cores, halos and
+  glowing eyes.
+- Snappier walk/attack animation cadence.
+- Smoother movement: acceleration and deceleration instead of instant
+  velocity, and an eased dash.
+- UI transitions: a fade veil between screens and runs, staggered card
+  entrances and button press states.
+## 0.8.0 - 2026-12-19
+
+- Arena dressing (`src/decor.js`): corner braziers with flickering flames and
+  warm light pools, broken pillars, tattered banners, hanging chains, rubble,
+  bones, floor cracks, grime and treasure-room coin hoards - seeded per room
+  and floor, all procedural.
+- Monster forge: all nine regular enemies are now real pixel creatures built
+  on the same 5-tone ramp pipeline as the heroes (spiky crawlers, one-eyed
+  spitters, fused bombers, horned brutes, shades, chargers, wisps, splitters
+  and splitlings).
+- Double rune ring at the arena heart and a soft light pool over the room.
+## 0.7.0 - 2026-12-19
+
+- Living arena atmosphere (`src/atmosphere.js`): parallax glyphs behind the
+  walls, fog sheets, torch light shafts, wandering motes and floor shimmer -
+  fully procedural and capped for performance.
+- Impact anticipation: visible attack wind-ups, two-frame warm crit flashes
+  on the struck sprite and a brief slow-motion beat on boss kills.
+- Respects `prefers-reduced-motion` by toning down shake, flashes and
+  parallax.
+## 0.6.1 - 2026-12-19
+
+- UI anti-slop audit across all nine screens: fixed the dead class-select
+  Back button, raised low-contrast text to AA, added keyboard focus rings,
+  `prefers-reduced-motion` support, safe-area insets, touch press states and
+  ARIA roles for bars/minimap.
+- Fixed how-to-play and game-over clipping on short landscape screens, toast
+  overlap with primary buttons, upgrade screen alignment and the ability
+  key hint.
+## 0.6.0 - 2026-12-19
+
+- Hero sprite forge (`src/sprite-forge.js`): characters are composed from
+  part maps over 5-tone material ramps, with a single selective outline and
+  rim light, then baked into textures at boot.
+- Animated heroes: idle, walk and attack clips per class, played from the
+  player's movement and combat state.
+- Pixel-perfect rendering (Phaser `pixelArt` mode).
+## 0.5.0 - 2026-12-19
+
+- New enemy archetypes: Charger (telegraphed line dash, stunned after hitting
+  a wall), Wisp (blinks near you, fires slow homing motes) and Splitter
+  (splits into two Splitlings on death).
+- Four elite affixes with visible tells - shielded, enraged, volatile and
+  regenerating - and richer elite rewards.
+- Three bosses cycling by floor: Vault Sentinel, Emberbound Colossus and
+  Hollow Choir, each with HP-triggered phases, summons, charges and an intro
+  beat.
 ## 0.4.0 - 2026-12-19
 
 - Procedural animation layer (`src/anim.js`): hero idle breathing, stride

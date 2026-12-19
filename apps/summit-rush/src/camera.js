@@ -53,7 +53,7 @@ export class ChaseCamera {
 
   snap(player, baseFov = this._baseFov) {
     this._baseFov = baseFov;
-    this._e.set(player.pitch * 0.5, player.yaw, player.roll * 0.35, "YXZ");
+    this._e.set(player.pitch * 0.35, player.yaw, player.roll * 0.35, "YXZ");
     this._q.setFromEuler(this._e);
     this.#offsetFor(0, 0);
     this.pos.copy(this._offset).applyQuaternion(this._q).add(player.pos);
@@ -111,12 +111,12 @@ export class ChaseCamera {
     this.zoomPulse = Math.max(0, this.zoomPulse - dt * 3.4);
 
     // ---- follow position --------------------------------------------------
-    this._e.set(player.pitch * 0.5, player.yaw, player.roll * 0.35, "YXZ");
+    this._e.set(player.pitch * 0.35, player.yaw, player.roll * 0.35, "YXZ");
     this._q.setFromEuler(this._e);
     this.#offsetFor(speedT, this.crash * this.crash); // eased pull-back
     const desired = this._desired.copy(this._offset).applyQuaternion(this._q).add(player.pos);
 
-    const followRate = player.alive ? 9.5 - speedT * 3.5 : 2.6;
+    const followRate = player.alive ? 7.5 - speedT * 2.5 : 2.6;
     this.pos.lerp(desired, 1 - Math.exp(-followRate * dt));
 
     // ---- clearance: never clip terrain or props ---------------------------
@@ -143,7 +143,7 @@ export class ChaseCamera {
     } else {
       this._lookTarget.copy(player.pos); // frame the impact
     }
-    this.look.lerp(this._lookTarget, 1 - Math.exp(-14 * dt));
+    this.look.lerp(this._lookTarget, 1 - Math.exp(-9 * dt));
 
     // ---- up vector: partial roll ------------------------------------------
     this._upTarget.set(0, 1, 0).lerp(player.up, 0.35).normalize();

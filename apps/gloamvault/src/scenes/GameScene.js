@@ -17,8 +17,10 @@ import { ENEMIES } from "../enemies.js";
 import { Enemy, Boss, scaleForFloor } from "../enemy.js";
 import { Player } from "../player.js";
 import { animateEnemy } from "../anim.js";
+import { decorateRoom } from "../decor.js";
 import { pickUpgrades, upgradeById, TAG_BONUSES } from "../upgrades.js";
 import { loadSave, writeSave } from "../save.js";
+import { createAtmosphere } from "../atmosphere.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -69,6 +71,10 @@ export class GameScene extends Phaser.Scene {
     this.setupGroups();
     this.setupInput();
     this.setupFx();
+    this.setupMotionPreferences();
+
+    this.atmosphere = createAtmosphere(this);
+    this.atmosphere.setReducedMotion(this.reducedMotion);
 
     this.player = new Player(this, this.cls, PLAY.cx, PLAY.cy);
     this.setupColliders();
@@ -139,6 +145,51 @@ export class GameScene extends Phaser.Scene {
         emitting: false,
       })
       .setDepth(16);
+    // Pre-attack tell: a short arc/aim glint that fills in just before the
+    // auto-attack lands. Redrawn every frame, never a physics object.
+    this.attackTell = this.add.graphics().setDepth(13);
+  }
+
+  // Honour prefers-reduced-motion for the whole scene, including effects
+  // fired from modules we don't own (player hurt shake/flash, boss intros).
+  setupMotionPreferences() {
+    this.motionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    this.reducedMotion = this.motionQuery?.matches ?? false;
+    this.onMotionChange = (e) => {
+      this.reducedMotion = e.matches;
+      this.atmosphere?.setReducedMotion(e.matches);
+      this.applyCameraMotion();
+    };
+    if (this.motionQuery?.addEventListener) {
+      this.motionQuery.addEventListener("change", this.onMotionChange);
+    } else {
+      this.motionQuery?.addListener?.(this.onMotionChange);
+    }
+    this.applyCameraMotion();
+  }
+
+  applyCameraMotion() {
+    const cam = this.cameras.main;
+    if (this.reducedMotion) {
+      if (!this._origShake) {
+        this._origShake = cam.shake.bind(cam);
+        this._origFlash = cam.flash.bind(cam);
+      }
+      cam.shake = (duration, intensity, force, cb) =>
+        this._origShake(duration * 0.6, intensity * 0.25, force, cb);
+      cam.flash = (duration, r, g, b, force, cb) =>
+        this._origFlash(
+          Math.min(duration, 90),
+          Math.round(r * 0.35),
+          Math.round(g * 0.35),
+          Math.round(b * 0.35),
+          force,
+          cb,
+        );
+    } else if (this._origShake) {
+      cam.shake = this._origShake;
+      cam.flash = this._origFlash;
+    }
   }
 
   setupColliders() {
@@ -225,6 +276,14 @@ export class GameScene extends Phaser.Scene {
 
     this.events.once("shutdown", () => {
       for (const off of offs) off();
+      if (this.motionQuery?.removeEventListener) {
+        this.motionQuery.removeEventListener("change", this.onMotionChange);
+      } else {
+        this.motionQuery?.removeListener?.(this.onMotionChange);
+      }
+      this.restoreSlowMotion();
+      this.atmosphere?.destroy();
+      this.atmosphere = null;
       audio.stopMusic();
     });
   }
@@ -242,6 +301,7 @@ export class GameScene extends Phaser.Scene {
     this.theme = themeFor(this.dungeonFloor);
 
     this.buildArena(room);
+    this.atmosphere?.setup(this.theme);
     this.positionPlayer(entryDir, first);
 
     if (!room.cleared) {
@@ -318,50 +378,22 @@ export class GameScene extends Phaser.Scene {
     const rune = this.add
       .image(PLAY.cx, PLAY.cy, "rune")
       .setDepth(1)
-      .setAlpha(0.09)
+      .setAlpha(0.13)
       .setTint(t.accent)
-      .setScale(1.5);
+      .setScale(1.45);
     this.tweens.add({ targets: rune, angle: 360, duration: 140000, repeat: -1 });
-    this.roomObjects.push(rune);
+    const runeInner = this.add
+      .image(PLAY.cx, PLAY.cy, "rune")
+      .setDepth(1)
+      .setAlpha(0.08)
+      .setTint(t.accent)
+      .setScale(0.7)
+      .setFlipY(true);
+    this.tweens.add({ targets: runeInner, angle: -360, duration: 90000, repeat: -1 });
+    this.roomObjects.push(rune, runeInner);
 
-    const torches = [
-      [54, 54],
-      [VIEW.width - 54, 54],
-      [54, VIEW.height - 54],
-      [VIEW.width - 54, VIEW.height - 54],
-    ];
-    for (const [x, y] of torches) {
-      const glow = this.add
-        .image(x, y, "glow")
-        .setDepth(2)
-        .setTint(0xffb454)
-        .setAlpha(0.13)
-        .setScale(1.5)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({
-        targets: glow,
-        alpha: 0.06,
-        scale: 1.3,
-        duration: 700 + Math.random() * 500,
-        yoyo: true,
-        repeat: -1,
-      });
-      const flame = this.add
-        .image(x, y, "spark")
-        .setDepth(3)
-        .setTint(0xffc46b)
-        .setScale(1.8)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({
-        targets: flame,
-        scale: 1.3,
-        alpha: 0.6,
-        duration: 320 + Math.random() * 180,
-        yoyo: true,
-        repeat: -1,
-      });
-      this.roomObjects.push(glow, flame);
-    }
+    // Props, braziers, grime and light pools.
+    this.roomObjects.push(...decorateRoom(this, room, t, this.dungeonFloor));
 
     const dust = this.add
       .particles(0, 0, "spark", {
@@ -698,6 +730,7 @@ export class GameScene extends Phaser.Scene {
     this.drawWalls();
     audio.setMood("calm");
     this.cameras.main.flash(500, 180, 160, 255);
+    this.slowMotion(340, 0.35);
     this.player.heal(this.player.stats.maxHp * 0.4);
     for (let i = 0; i < 24; i++) {
       this.dropPickup(
@@ -1245,6 +1278,7 @@ export class GameScene extends Phaser.Scene {
     const now = this.time.now;
 
     if (this.uiPaused) {
+      this.attackTell?.clear();
       this.drawJoystick();
       return;
     }
@@ -1285,6 +1319,8 @@ export class GameScene extends Phaser.Scene {
     this.updateInteractables(now);
     this.updateBolts(now);
     this.updatePickups(dt, now);
+    this.updateAttackTell(now);
+    this.atmosphere?.update(dt, now);
     this.drawJoystick();
 
     if (now >= this.hudTickAt) {
@@ -1308,6 +1344,47 @@ export class GameScene extends Phaser.Scene {
     g.fillCircle(ox + vx * 46, oy + vy * 46, 22);
     g.lineStyle(2, 0x5eead4, 0.6);
     g.strokeCircle(ox + vx * 46, oy + vy * 46, 22);
+  }
+
+  // A readable wind-up for the auto-attack: the last stretch of the cooldown
+  // fills an arc (melee) or an aim line (ranged) towards the current target,
+  // so the strike never comes out of nowhere.
+  updateAttackTell(now) {
+    const g = this.attackTell;
+    if (!g) return;
+    g.clear();
+    const p = this.player;
+    if (!p || p.dead) return;
+    const WIND = Math.min(180, Math.max(90, (1000 / p.stats.attackRate) * 0.4));
+    const remaining = p.nextAttackAt - now;
+    if (!(remaining > 0 && remaining <= WIND)) return;
+    const target = this.nearestEnemy(p.x, p.y, p.stats.range + 40);
+    if (!target) return;
+
+    const k = 1 - remaining / WIND;
+    const eased = k * k;
+    const angle = Math.atan2(target.y - p.y, target.x - p.x);
+    const color = this.cls.color;
+    const pulse = this.reducedMotion ? 0.7 : 0.55 + 0.45 * Math.sin(now / 45);
+
+    if (this.cls.attackStyle === "melee") {
+      const r = p.stats.range * (0.78 + 0.22 * eased);
+      const half = (this.cls.arc / 2) * (0.55 + 0.45 * eased);
+      g.lineStyle(2, color, 0.16 + 0.32 * eased);
+      g.beginPath();
+      g.arc(p.x, p.y, r, angle - half, angle + half, false);
+      g.strokePath();
+      g.fillStyle(0xffffff, (0.25 + 0.45 * eased) * pulse);
+      g.fillCircle(p.x + Math.cos(angle) * r, p.y + Math.sin(angle) * r, 1.8 + 2 * eased);
+    } else {
+      const len = Math.min(190, Math.hypot(target.x - p.x, target.y - p.y));
+      const ex = p.x + Math.cos(angle) * len;
+      const ey = p.y + Math.sin(angle) * len;
+      g.lineStyle(1.5, color, 0.14 + 0.3 * eased);
+      g.lineBetween(p.x, p.y, ex, ey);
+      g.fillStyle(0xffffff, (0.2 + 0.4 * eased) * pulse);
+      g.fillCircle(ex, ey, 1.5 + 1.5 * eased);
+    }
   }
 
   updateBolts(now) {
@@ -1393,11 +1470,33 @@ export class GameScene extends Phaser.Scene {
     enemy.takeDamage(dmg, opts);
     if (from.stats.lifesteal) from.heal(dmg * from.stats.lifesteal, true);
     if (opts.crit) {
+      // Two-frame warm flash on the struck sprite itself, never the white
+      // cut-out that the default hit flash uses. Applied in the same tick as
+      // the damage so the white tint never reaches the screen.
+      this.warmCritFlash(enemy);
       this.hitstop(50);
-      this.impactFlash(enemy.x, enemy.y, from.cls?.color ?? 0xffffff, 1.5);
+      this.impactFlash(enemy.x, enemy.y, 0xffb454, 1.5);
     } else if (enemy.boss) {
       this.hitstop(26);
     }
+  }
+
+  warmCritFlash(enemy) {
+    const sprite = enemy?.sprite;
+    if (!sprite?.active) return;
+    sprite.setTint(0xffb454);
+    sprite.setTintMode(Phaser.TintModes.MULTIPLY);
+    this.time.delayedCall(28, () => {
+      if (sprite.active) sprite.setTint(0xffe6b8);
+    });
+    // The enemy's own hit flash clears at 60ms; make sure the warm read ends
+    // clean even if that timer was invalidated by a kill.
+    this.time.delayedCall(66, () => {
+      if (sprite.active) {
+        sprite.clearTint();
+        sprite.setTintMode(Phaser.TintModes.MULTIPLY);
+      }
+    });
   }
 
   // Brief freeze-frame on impactful hits. The scene clock keeps running, so
@@ -1412,6 +1511,38 @@ export class GameScene extends Phaser.Scene {
       if (this.uiPaused || this.over || this.dying) return;
       this.physics.world.resume();
     });
+  }
+
+  // Boss-kill beat: a brief slow-motion hold instead of a plain freeze.
+  // Physics and tween/timer playback are scaled; the restore timer is a
+  // TimerEvent, so scheduling it at realMs * scale fires after realMs of
+  // wall time.
+  slowMotion(realMs = 320, scale = 0.35) {
+    if (this.over || this.dying || this.uiPaused) return;
+    if (this.reducedMotion) {
+      this.hitstop(90);
+      return;
+    }
+    // Take over from any hitstop that was just queued for this kill.
+    this.hitstopToken = (this.hitstopToken ?? 0) + 1;
+    this.physics.world.resume();
+    this.restoreSlowMotion();
+    this.physics.world.timeScale = 1 / scale;
+    this.time.timeScale = scale;
+    this.tweens.timeScale = scale;
+    this.slowMoToken = (this.slowMoToken ?? 0) + 1;
+    const token = this.slowMoToken;
+    this.time.delayedCall(realMs * scale, () => {
+      if (token !== this.slowMoToken) return;
+      this.restoreSlowMotion();
+    });
+  }
+
+  restoreSlowMotion() {
+    this.slowMoToken = (this.slowMoToken ?? 0) + 1;
+    if (this.physics?.world) this.physics.world.timeScale = 1;
+    if (this.time) this.time.timeScale = 1;
+    if (this.tweens) this.tweens.timeScale = 1;
   }
 
   impactFlash(x, y, color, scale = 1) {

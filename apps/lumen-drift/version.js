@@ -1,8 +1,29 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.30.0";
+export const VERSION = "0.33.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.33.0",
+    notes: [
+      "Desktop finish for the shipping game: bloom on lights, a warmer grade and a soft vignette",
+      "The open-world v2 experiment was retired so the game has one focused home",
+    ],
+  },
+  {
+    version: "0.32.0",
+    notes: [
+      "Open-world slice goes PC-first: desktop quality profiles plus an ultra tier, with bloom, colour grade and vignette",
+      "Terrain catches the light with real surface relief, the ship model is more detailed, and adaptive resolution holds the frame rate",
+    ],
+  },
+  {
+    version: "0.31.0",
+    notes: [
+      "Report a leaderboard entry or the replayed ghost ship with one quiet flag button",
+      "Reports are deduped and bounded server-side, and operators can hide reported rows from the public lists",
+    ],
+  },
   {
     version: "0.30.0",
     notes: [

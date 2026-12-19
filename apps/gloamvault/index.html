@@ -20,7 +20,7 @@
         <div class="hud-left">
           <div class="hp-wrap">
             <span id="hud-glyph" class="hud-glyph">⛨</span>
-            <div class="hp-bar">
+            <div id="hp-bar" class="hp-bar" role="progressbar" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
               <div id="hp-fill" class="hp-fill"></div>
               <span id="hp-text" class="hp-text">100 / 100</span>
             </div>
@@ -35,7 +35,7 @@
           <div id="floor-pill" class="floor-pill">FLOOR 1 · THE GLOAMVAULT</div>
           <div id="boss-wrap" class="boss-wrap is-hidden">
             <span id="boss-name" class="boss-name">Vault Sentinel</span>
-            <div class="boss-bar"><div id="boss-fill" class="boss-fill"></div></div>
+            <div id="boss-bar" class="boss-bar" role="progressbar" aria-label="Boss health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div id="boss-fill" class="boss-fill"></div></div>
           </div>
         </div>
 
@@ -44,7 +44,7 @@
             <button id="mute-btn" class="icon-btn" title="Toggle sound" aria-label="Toggle sound">♪</button>
             <button id="pause-btn" class="icon-btn" title="Pause" aria-label="Pause">❚❚</button>
           </div>
-          <div id="minimap" class="minimap" aria-label="Minimap"></div>
+          <div id="minimap" class="minimap" role="img" aria-label="Minimap"></div>
           <div class="gloam-pill"><span class="shard" aria-hidden="true">◆</span><span id="gloam-count">0</span></div>
         </div>
 
@@ -56,7 +56,7 @@
             </div>
             <div class="cd">
               <div id="ability-ring" class="cd-ring"><span class="cd-core"><b>✦</b></span></div>
-              <span id="ability-label" class="cd-label">Ability <kbd>E</kbd></span>
+              <span class="cd-label"><span id="ability-name">Ability</span> <kbd>E</kbd></span>
             </div>
           </div>
           <div class="hint">WASD / arrows to move · attacks are automatic · SPACE dash · E ability · ESC pause</div>
@@ -97,7 +97,6 @@
             <button class="back-btn" data-back="menu">← Back</button>
             <p class="eyebrow">Choose your descent</p>
             <h2>Who walks into the dark?</h2>
-            <p class="screen-sub">Three paths into the Gloamvault. Each plays differently.</p>
           </header>
           <div id="class-cards" class="class-cards"></div>
         </section>
@@ -121,7 +120,6 @@
           <header class="screen-head">
             <p id="upgrade-eyebrow" class="eyebrow">Room cleared</p>
             <h2>Claim an upgrade</h2>
-            <p class="screen-sub">One relic. Choose what the vault gives you.</p>
           </header>
           <div id="upgrade-cards" class="upgrade-cards"></div>
         </section>
@@ -186,6 +184,7 @@
       </div>
 
       <div id="toasts" class="toasts" aria-live="polite"></div>
+      <div id="fade" class="fade" aria-hidden="true"></div>
     </div>
   </main>
 

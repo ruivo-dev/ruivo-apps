@@ -13,6 +13,8 @@ const STALL_SPEED = 26;
 const MAX_BANK = 0.85; // radians
 const MAX_PITCH_UP = 0.85;
 const MAX_PITCH_DOWN = -1.15;
+const MAX_PITCH_RATE_UP = 1.6; // rad/s cap while easing to the target attitude
+const MAX_PITCH_RATE_DOWN = 2.0;
 const NEUTRAL_PITCH = -0.12; // natural glide attitude: slightly nose down
 
 // Modifier tuning (tuck = streamline, flare = airbrake + lift).
@@ -128,6 +130,8 @@ export class Player {
     this.trickActive = false;
     this.trickDir = 0;
     this.trickAngle = 0;
+    this.skim = 0;
+    this.skimDistance = 0;
     this._trickTime = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
@@ -162,10 +166,13 @@ export class Player {
     this.trickActive = false;
     this.trickDir = 0;
     this.trickAngle = 0;
+    this.skim = 0;
+    this.skimDistance = 0;
     this._trickTime = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
     this._buffetRoll = 0;
+    this._windT = 0;
     if (this.input) this.input.trick = 0;
     this.#applyOrientation();
   }
@@ -210,9 +217,13 @@ export class Player {
       ? neutral + inp.pitch * (MAX_PITCH_UP - neutral)
       : neutral + inp.pitch * (neutral - MAX_PITCH_DOWN);
     const bankEase = 1 - Math.exp(-7 * dt);
-    const pitchEase = 1 - Math.exp(-5.5 * dt);
+    const pitchEase = 1 - Math.exp(-4.2 * dt);
     this.roll += (targetBank - this.roll) * bankEase;
-    this.pitch += (targetPitch - this.pitch) * pitchEase;
+    // Ease toward the target attitude but cap the angular rate: a key tap
+    // must not snap the nose (and the chase camera) several rad/s at once.
+    const pitchStep = (targetPitch - this.pitch) * pitchEase;
+    const maxStep = (targetPitch < this.pitch ? MAX_PITCH_RATE_DOWN : MAX_PITCH_RATE_UP) * dt;
+    this.pitch += THREE.MathUtils.clamp(pitchStep, -maxStep, maxStep);
     this.pitch = THREE.MathUtils.clamp(this.pitch, MAX_PITCH_DOWN, MAX_PITCH_UP);
 
     // Stall factor: 0 above STALL_SPEED, 1 at MIN_SPEED.
@@ -234,7 +245,7 @@ export class Player {
     if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
     if (this.trickActive) drag *= 0.75; // brief speed bonus window
     this.speed += (gravityAlong * grav - drag * this.speed * this.speed) * dt;
-    const cap = this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED;
+    const cap = (this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED) + (this.skim || 0) * 16;
     this.speed = THREE.MathUtils.clamp(this.speed, MIN_SPEED, cap);
     this.stall = THREE.MathUtils.clamp((STALL_SPEED - this.speed) / (STALL_SPEED - MIN_SPEED), 0, 1);
 
@@ -254,6 +265,14 @@ export class Player {
 
     this.pos.addScaledVector(dir, this.speed * dt);
 
+    // Crosswind: the mountain pushes the suit sideways (map wind multiplier).
+    const wind = this.wind ?? 0;
+    if (wind > 0) {
+      this._windT = (this._windT ?? 0) + dt;
+      const gust = Math.sin(this._windT * 1.7) * 0.6 + Math.sin(this._windT * 0.53 + 2) * 0.4;
+      this.pos.x += wind * gust * 3.2 * dt * (0.5 + this.speed / 110);
+    }
+
     // Terrain / prop collisions.
     const ground = heightAt(this.pos.x, this.pos.z);
     if (this.pos.y < ground + 2.5) {
@@ -272,6 +291,16 @@ export class Player {
         this.nearMisses++;
         setTimeout(() => { c.skimmed = false; }, 1500);
       }
+    }
+
+    // Ground effect: skimming the slope at speed is faster (and braver).
+    const alt = this.pos.y - ground;
+    this.skim = alt < 14 && this.speed > 34
+      ? THREE.MathUtils.clamp(1 - alt / 14, 0, 1)
+      : 0;
+    if (this.skim > 0) {
+      this.speed = Math.min(this.speed + 16 * this.skim * dt, MAX_SPEED * 1.2);
+      this.skimDistance += this.speed * dt * this.skim;
     }
 
     if (this.pos.z < (this.world.finishZ ?? COURSE.finishZ)) this.finished = true;

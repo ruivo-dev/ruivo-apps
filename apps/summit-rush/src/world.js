@@ -150,6 +150,35 @@ function cloudTexture() {
 
 // ------------------------------------------------------------ world
 
+// Merge transformed geometries into one vertex-colored geometry so a whole
+// tree (trunk + canopy layers) renders as a single instanced draw call.
+function mergeColored(parts) {
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  for (const part of parts) {
+    const src = part.geo;
+    const g = src.index ? src.toNonIndexed() : src;
+    if (part.y) g.translate(0, part.y, 0);
+    const p = g.attributes.position.array;
+    const n = g.attributes.normal.array;
+    const c = new THREE.Color(part.color);
+    for (let i = 0; i < p.length; i += 3) {
+      positions.push(p[i], p[i + 1], p[i + 2]);
+      normals.push(n[i], n[i + 1], n[i + 2]);
+      colors.push(c.r, c.g, c.b);
+    }
+    if (g !== src) g.dispose();
+    src.dispose();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  return geo;
+}
+
+
 export class World {
   constructor(scene, seed = 7, options = {}) {
     // Legacy form `new World(scene, seed)` keeps working: the catalog entry
@@ -180,6 +209,11 @@ export class World {
       ...(map?.palette || {}),
       ...(options.palette || {}),
     };
+    const climate = options.climate ?? map?.climate ?? {};
+    this.climate = climate;
+    this.snowline = climate.snowline ?? 1120;
+    this.treeline = climate.treeline ?? 980;
+    this.snowfall = climate.snowfall ?? 0.4;
     this.landmarkConfig = options.landmark ?? map?.landmark ?? null;
     this.rand = mulberry32(seed);
     this.colliders = []; // { x, z, r, kind }
@@ -293,8 +327,8 @@ export class World {
   #buildTerrain() {
     const width = COURSE.halfWidth * 2;
     const length = COURSE.terrainFromZ - COURSE.terrainToZ;
-    const segX = 200;
-    const segZ = 620;
+    const segX = 260;
+    const segZ = 760;
     const geo = new THREE.PlaneGeometry(width, length, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     // Center of the plane sits at z = midway between the bounds.
@@ -320,12 +354,12 @@ export class World {
       const d = Math.abs(x - cx);
 
       // altitude + slope driven palette
-      const snowline = 1120 + (fbm(x * 0.01, z * 0.01, 2) - 0.5) * 160;
+      const snowline = this.snowline + (fbm(x * 0.01, z * 0.01, 2) - 0.5) * 160;
       if (h > snowline) {
         col.copy(snow);
         if (slope > 1.15) col.lerp(rock, 0.55);
       } else {
-        const treeLine = 980;
+        const treeLine = this.treeline;
         if (h > treeLine) {
           col.copy(scree).lerp(rock, THREE.MathUtils.clamp(slope, 0, 1));
         } else if (slope > 1.05) {
@@ -358,25 +392,61 @@ export class World {
   // --------------------------------------------------------- trees
 
   #buildTrees() {
-    // Denser forests on harder mountains (2600 at difficulty 1 .. 3800 at 5).
-    const count = 2300 + this.difficulty * 300;
-    const trunkGeo = new THREE.CylinderGeometry(0.5, 0.9, 6, 5);
-    trunkGeo.translate(0, 3, 0);
-    const canopyGeo = new THREE.ConeGeometry(4, 15, 6);
-    canopyGeo.translate(0, 13, 0);
+    // A real forest: snow-capped conifers up high, wide pines, bare winter
+    // trees and undergrowth lower down. Every species is ONE merged
+    // vertex-colored geometry, so a whole forest costs four draw calls.
+    const snowy = this.snowfall > 0.25;
+    const trunk = 0x4a3524;
+    const snow = 0xe8f0f8;
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0x2f4a2a, roughness: 1 });
+    const spruceGeo = mergeColored([
+      { geo: new THREE.CylinderGeometry(0.35, 0.7, 6, 5), color: trunk, y: 3 },
+      { geo: new THREE.ConeGeometry(3.4, 10, 6), color: 0x2b452c, y: 9 },
+      { geo: new THREE.ConeGeometry(2.5, 8, 6), color: 0x32513a, y: 14.5 },
+      { geo: new THREE.ConeGeometry(1.6, 6.5, 6), color: 0x3a5c44, y: 19.4 },
+      ...(snowy ? [{ geo: new THREE.ConeGeometry(1.15, 5.2, 6), color: snow, y: 20.8 }] : []),
+    ]);
+    const pineGeo = mergeColored([
+      { geo: new THREE.CylinderGeometry(0.3, 0.6, 9, 5), color: trunk, y: 4.5 },
+      { geo: new THREE.ConeGeometry(4.4, 12, 7), color: 0x2f4a2a, y: 12.5 },
+      { geo: new THREE.ConeGeometry(2.4, 7.5, 7), color: 0x365438, y: 19.5 },
+      ...(snowy ? [{ geo: new THREE.ConeGeometry(1.7, 4.8, 7), color: snow, y: 21.4 }] : []),
+    ]);
+    const bareGeo = mergeColored([
+      { geo: new THREE.CylinderGeometry(0.22, 0.5, 10, 5), color: 0x5a4530, y: 5 },
+      { geo: new THREE.CylinderGeometry(0.09, 0.16, 5, 4).rotateZ(0.7).translate(1.1, 0, 0), color: 0x5a4530, y: 8.6 },
+      { geo: new THREE.CylinderGeometry(0.08, 0.14, 4.5, 4).rotateZ(-0.8).translate(-1.0, 0, 0.2), color: 0x51402c, y: 9.6 },
+      { geo: new THREE.CylinderGeometry(0.06, 0.12, 3.6, 4).rotateX(0.9).translate(0, 0, 0.9), color: 0x51402c, y: 10.2 },
+    ]);
+    const bushGeo = mergeColored([
+      { geo: new THREE.IcosahedronGeometry(1.6, 0), color: 0x3c4c2a, y: 1.1 },
+      { geo: new THREE.IcosahedronGeometry(1.1, 0).scale(1.1, 0.7, 1.1), color: 0x475a32, y: 1.0 },
+    ]);
 
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-    const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, count);
-    trunks.frustumCulled = canopies.frustumCulled = false;
+    const species = [
+      { geo: spruceGeo, share: 0.34, min: 1.2, span: 1.7, maxSlope: 0.9, collider: 3.4, top: 21, hue: 0.31, sat: 0.28, light: 0.2 },
+      { geo: pineGeo, share: 0.3, min: 1.1, span: 1.7, maxSlope: 0.85, collider: 3.8, top: 22, hue: 0.3, sat: 0.3, light: 0.19 },
+      { geo: bareGeo, share: 0.12, min: 0.9, span: 1.5, maxSlope: 1.0, collider: 1.6, top: 12, hue: 0.08, sat: 0.18, light: 0.2 },
+      { geo: bushGeo, share: 0.24, min: 1.0, span: 1.6, maxSlope: 1.15, collider: 0, top: 0, hue: 0.26, sat: 0.25, light: 0.2 },
+    ];
+
+    const total = 1500 + this.difficulty * 220;
+    for (const sp of species) this.#plantSpecies(sp, Math.round(total * sp.share));
+  }
+
+  // One instanced species, scattered along the valley.
+  #plantSpecies(sp, count) {
+    if (count <= 0) return;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+    const mesh = new THREE.InstancedMesh(sp.geo, mat, count);
+    mesh.frustumCulled = false;
 
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const scale = new THREE.Vector3();
     const p = new THREE.Vector3();
     const color = new THREE.Color();
+    const up = new THREE.Vector3(0, 1, 0);
 
     let placed = 0;
     let guard = 0;
@@ -386,35 +456,33 @@ export class World {
       const x = centerX(z) + (this.rand() * 2 - 1) * 1050;
       const h = heightAt(x, z);
       const slope = slopeAt(x, z);
-      const treeLine = 1010 + (fbm(x * 0.004, z * 0.004, 2) - 0.5) * 180;
-      if (h > treeLine || h < -80 || slope > 0.85) continue;
+      const treeLine = this.treeline + 30 + (fbm(x * 0.004, z * 0.004, 2) - 0.5) * 180;
+      if (h > treeLine || h < -80 || slope > sp.maxSlope) continue;
 
-      const s = 0.7 + this.rand() * 1.5;
+      const s = sp.min + this.rand() * sp.span;
       p.set(x, h - 1, z);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.rand() * Math.PI * 2);
-      scale.set(s, s * (0.8 + this.rand() * 0.5), s);
+      q.setFromAxisAngle(up, this.rand() * Math.PI * 2);
+      scale.set(s, s * (0.85 + this.rand() * 0.4), s);
       m.compose(p, q, scale);
-      trunks.setMatrixAt(placed, m);
-      canopies.setMatrixAt(placed, m);
-      color.setHSL(0.3 + this.rand() * 0.06, 0.32 + this.rand() * 0.2, 0.16 + this.rand() * 0.1);
-      canopies.setColorAt(placed, color);
-
-      this.#addCollider({ x, z, r: 3.4 * s, top: 21 * s, kind: "tree" });
+      mesh.setMatrixAt(placed, m);
+      // Subtle brightness variation on top of the baked vertex colors.
+      const v = 0.82 + this.rand() * 0.26;
+      color.setRGB(v, v, v);
+      mesh.setColorAt(placed, color);
+      if (sp.collider) this.#addCollider({ x, z, r: sp.collider * s, top: sp.top * s, kind: "tree" });
       placed++;
     }
-    trunks.count = canopies.count = placed;
-    this.root.add(trunks, canopies);
+    mesh.count = placed;
+    this.root.add(mesh);
   }
 
   // --------------------------------------------------------- rocks
 
-  #buildRocks() {
-    // More loose rock the harder the mountain (900 at 1 .. 1700 at 5).
-    const count = 700 + this.difficulty * 200;
-    const geo = new THREE.IcosahedronGeometry(1, 0);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x7a7468, roughness: 1, flatShading: true });
-    const rocks = new THREE.InstancedMesh(geo, mat, count);
-    rocks.frustumCulled = false;
+  // Scatter one instanced rock shape along the slopes.
+  #placeRocks(geo, count, { minS = 3, spanS = 14, slopeMin = 0.45, maxH = 1300, colliderMin = 8, stretch = [0.5, 1.1] } = {}) {
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    mesh.frustumCulled = false;
 
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -431,22 +499,41 @@ export class World {
       const x = centerX(z) + (this.rand() * 2 - 1) * 1200;
       const h = heightAt(x, z);
       const slope = slopeAt(x, z);
-      if (slope < 0.5 || h > 1150) continue;
+      if (slope < slopeMin || h > maxH) continue;
 
-      const s = 3 + this.rand() * 16;
+      const s = minS + this.rand() * spanS;
       p.set(x, h - s * 0.35, z);
       e.set(this.rand() * Math.PI, this.rand() * Math.PI, this.rand() * Math.PI);
       q.setFromEuler(e);
-      scale.set(s, s * (0.5 + this.rand() * 0.6), s);
+      scale.set(
+        s * (0.7 + this.rand() * 0.6),
+        s * (stretch[0] + this.rand() * (stretch[1] - stretch[0])),
+        s * (0.7 + this.rand() * 0.6),
+      );
       m.compose(p, q, scale);
-      rocks.setMatrixAt(placed, m);
-      color.setHSL(0.09, 0.06 + this.rand() * 0.05, 0.3 + this.rand() * 0.18);
-      rocks.setColorAt(placed, color);
-      if (s > 5) this.#addCollider({ x, z, r: s * 0.8, top: s * 1.2, kind: "rock" });
+      mesh.setMatrixAt(placed, m);
+      // Keep the stone readable: dark albedo turns to black under the
+      // bright snow, so stay in a warm mid-grey range with variation.
+      color.setHSL(0.08 + this.rand() * 0.03, 0.1 + this.rand() * 0.08, 0.36 + this.rand() * 0.22);
+      mesh.setColorAt(placed, color);
+      if (s > colliderMin) this.#addCollider({ x, z, r: s * 0.8, top: s * 1.4, kind: "rock" });
       placed++;
     }
-    rocks.count = placed;
-    this.root.add(rocks);
+    mesh.count = placed;
+    this.root.add(mesh);
+  }
+
+  #buildRocks() {
+    // Loose boulders everywhere, sharp shards on the flanks, and big cliff
+    // outcrops where the walls get steep - a rock kit instead of one blob.
+    const boulder = new THREE.IcosahedronGeometry(1, 0);
+    const shard = new THREE.ConeGeometry(1, 3.4, 5);
+    shard.translate(0, 1.4, 0);
+    const slab = new THREE.BoxGeometry(1.2, 0.5, 1.8);
+
+    this.#placeRocks(boulder, 500 + this.difficulty * 120, { minS: 3, spanS: 14 });
+    this.#placeRocks(shard, 150 + this.difficulty * 30, { minS: 4, spanS: 12, slopeMin: 0.6, stretch: [0.9, 1.6] });
+    this.#placeRocks(slab, 60 + this.difficulty * 15, { minS: 12, spanS: 30, slopeMin: 0.9, maxH: 1500, stretch: [0.8, 1.4] });
   }
 
   // -------------------------------------------------------- arches
@@ -462,27 +549,52 @@ export class World {
       roughness: 1,
       flatShading: true,
     });
+    const darkMat = new THREE.MeshStandardMaterial({
+      color: this.palette.darkRock,
+      roughness: 1,
+      flatShading: true,
+    });
     // More arches as difficulty rises, spread evenly down the course.
     const count = 5 + Math.round(this.hazard * 4);
+    const v = new THREE.Vector3();
     for (let i = 0; i < count; i++) {
       const z = this.#courseZ((i + 1) / (count + 1));
       const cx = centerX(z);
       const floor = heightAt(cx, z);
       const radius = 190 + this.rand() * 70;
-      const geo = new THREE.TorusGeometry(radius, 26, 7, 24, Math.PI);
+
+      // A broken natural arch: a torus whose shell is chewed up by noise.
+      const geo = new THREE.TorusGeometry(radius, 26, 8, 28, Math.PI);
+      const pos = geo.attributes.position;
+      for (let k = 0; k < pos.count; k++) {
+        v.fromBufferAttribute(pos, k);
+        const n = fbm(v.x * 0.012 + 5.2, v.y * 0.012 + 1.4, 3) - 0.5;
+        const chip = fbm(v.x * 0.05 + 9.1, v.y * 0.05 + 3.3, 2) - 0.5;
+        v.multiplyScalar(1 + n * 0.22 + chip * 0.06);
+        pos.setXYZ(k, v.x, v.y, v.z);
+      }
+      geo.computeVertexNormals();
       const arch = new THREE.Mesh(geo, mat);
       arch.position.set(cx, floor + 6, z);
-      // Arc spans the valley: torus arc lies in XY, which is what we want.
-      arch.rotation.z = 0;
       arch.rotation.y = (this.rand() - 0.5) * 0.3;
       this.root.add(arch);
 
-      // Legs as rough rock pillars.
+      // Legs: stacked, tumbled boulders instead of a smooth pillar.
       for (const side of [-1, 1]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(26, 40, 220, 7), mat);
-        leg.position.set(cx + side * radius, floor + 110, z);
-        this.root.add(leg);
-        this.#addCollider({ x: cx + side * radius, z, r: 42, top: 230, kind: "arch" });
+        let y = floor - 4;
+        for (let k = 0; k < 4; k++) {
+          const r = 34 * (1 - k * 0.16) * (0.85 + this.rand() * 0.4);
+          const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), k % 2 ? darkMat : mat);
+          rock.position.set(
+            cx + side * radius + (this.rand() - 0.5) * 18,
+            y + r * 0.7,
+            z + (this.rand() - 0.5) * 16,
+          );
+          rock.rotation.set(this.rand() * Math.PI, this.rand() * Math.PI, this.rand() * Math.PI);
+          this.root.add(rock);
+          y += r * 1.05;
+        }
+        this.#addCollider({ x: cx + side * radius, z, r: 46, top: 230, kind: "arch" });
       }
     }
   }
@@ -494,6 +606,20 @@ export class World {
     const count = 26 + this.difficulty * 8;
     const geo = new THREE.CylinderGeometry(1.4, 5.5, 60, 5);
     geo.translate(0, 30, 0);
+    // Chew the needle up so it reads as rock, not a cylinder.
+    {
+      const pos = geo.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const n = fbm(v.x * 0.14 + 3.7, v.y * 0.09 + 8.1, 3) - 0.5;
+        const taper = 1 - Math.min(1, v.y / 90) * 0.4;
+        v.x *= 1 + n * 0.7 * taper;
+        v.z *= 1 + n * 0.7 * taper;
+        pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      geo.computeVertexNormals();
+    }
     const mat = new THREE.MeshStandardMaterial({ color: 0x6b6157, roughness: 1, flatShading: true });
     const spires = new THREE.InstancedMesh(geo, mat, count);
     spires.frustumCulled = false;

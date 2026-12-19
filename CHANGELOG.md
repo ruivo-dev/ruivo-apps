@@ -4,6 +4,48 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.33.0 — 2026-12-19
+
+- Desktop post-processing for the shipping game (LD-065): new
+  `apps/lumen-drift/post.js` with bloom, contrast, saturation, split-tone and
+  vignette on the high quality tier (`?post=off` disables). The composite keeps
+  the game's linear output convention and the stats overlay reports the scene
+  pass, not the composite. Full gate + smoke pass with post active.
+- Open-world v2 slice retired (LD-064): `apps/lumen-drift-v2/`, its test
+  harness, portal card and v2slice art removed; history remains in git.
+
+## 0.32.0 — 2026-12-19
+
+- LD-063 PC-quality pass for the open-world v2 slice:
+  - Desktop defaults to the `high` profile (`ultra` available), with DPR 2 and
+    2048² shadows; the phone/mid profile and its ≤70-call gate are unchanged.
+  - New `post.js` (no addons): bloom, filmic shoulder, saturation, split-tone
+    and vignette, composited from a linear target with a single sRGB encode.
+  - Adaptive resolution (0.6–1.0 backing-store scale) holds a frame-time
+    budget; the shadow map refreshes only when the viewer moves.
+  - Terrain normal perturbation from the baked detail field + stronger colour
+    separation; more detailed ship model with a sun shadow on desktop.
+  - `test-v2` green on the pinned mid profile; desktop shot harness green with
+    post enabled (69 calls / 108.8k tris).
+
+## 0.31.0 — 2026-12-19
+
+- LD-060 abuse reporting and moderation controls:
+  - Backend (`pi4-homelab` `4c02807`, live): migration `006_reports`
+    (`reports` table, `hidden` flags on leaderboard/ghosts); `POST /api/reports`
+    accepts an existing public entry `{kind, id, reason?}`, dedupes per
+    (target, reason) with a counter, caps open reports at 5,000 and prunes
+    resolved ones after 90 days; `GET /api/admin/reports` and
+    `POST /api/admin/hide` are operator routes guarded by `ADMIN_TOKEN`; hidden
+    rows leave the public lists and stay hidden across later score writes.
+  - Client: flag button on each daily-board row and on the replayed ghost row;
+    sends only kind + id, disables while sending, and reports the outcome in
+    the board note with an offline fallback. Leaderboard/ghost ids now survive
+    the client mapping.
+  - Tests: backend 43 cases all pass with Postgres (report dedupe, hide/
+    restore, retention cap, admin auth); `test-net` covers report payload/
+    offline/rejection and id retention; full client gate and smoke pass.
+
 ## 0.30.0 — 2026-12-19
 
 - LD-062 open-world render quality pass:

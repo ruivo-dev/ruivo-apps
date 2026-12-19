@@ -105,6 +105,27 @@ export function buildTextures(scene) {
   g.fillEllipse(24, 10, 46, 18);
   bake("shadow", 48, 20);
 
+  // ---- Elite affix shield ring (white, tinted per affix) ------------
+  {
+    const c = 32;
+    g.lineStyle(2, 0xffffff, 0.9);
+    g.strokeCircle(c, c, 25);
+    g.lineStyle(1, 0xffffff, 0.45);
+    g.strokeCircle(c, c, 20);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const px = c + Math.cos(a) * 25;
+      const py = c + Math.sin(a) * 25;
+      g.fillStyle(0xffffff, 0.95);
+      polygon(g, [
+        [px + Math.cos(a) * 3.4, py + Math.sin(a) * 3.4],
+        [px - Math.sin(a) * 2.6, py + Math.cos(a) * 2.6],
+        [px + Math.sin(a) * 2.6, py - Math.cos(a) * 2.6],
+      ]);
+    }
+  }
+  bake("affix-shield", 64, 64);
+
   // ---- Floor rune ring ----------------------------------------------
   g.lineStyle(2, 0xffffff, 0.5);
   g.strokeCircle(128, 128, 96);
@@ -305,6 +326,109 @@ export function buildTextures(scene) {
     g.fillCircle(c + 2.4, c - 2, 0.8);
   });
 
+  // Charger: an angular, horned battering ram - reads as a threat from afar.
+  monster("charger", 0xf43f5e, 44, (c) => {
+    g.fillStyle(darken(0xf43f5e, 0.55), 1);
+    polygon(g, [
+      [c, c - 17],
+      [c + 17, c - 8],
+      [c + 13, c + 12],
+      [c, c + 16],
+      [c - 13, c + 12],
+      [c - 17, c - 8],
+    ]);
+    g.fillStyle(0xf43f5e, 1);
+    polygon(g, [
+      [c, c - 11],
+      [c + 11, c - 5],
+      [c + 8, c + 9],
+      [c, c + 12],
+      [c - 8, c + 9],
+      [c - 11, c - 5],
+    ]);
+    // forward horn
+    g.fillStyle(lighten(0xf43f5e, 0.35), 1);
+    polygon(g, [
+      [c - 4, c - 8],
+      [c, c - 21],
+      [c + 4, c - 8],
+    ]);
+    // side spikes
+    g.fillStyle(lighten(0xf43f5e, 0.2), 0.9);
+    polygon(g, [
+      [c - 16, c - 2],
+      [c - 22, c + 2],
+      [c - 13, c + 6],
+    ]);
+    polygon(g, [
+      [c + 16, c - 2],
+      [c + 22, c + 2],
+      [c + 13, c + 6],
+    ]);
+    g.fillStyle(0xfff1f2, 1);
+    g.fillCircle(c - 4, c, 2);
+    g.fillCircle(c + 4, c, 2);
+    g.fillStyle(0x4c0519, 1);
+    g.fillCircle(c - 4, c + 0.5, 1);
+    g.fillCircle(c + 4, c + 0.5, 1);
+  });
+
+  // Wisp: a floating lantern-ghost with a hollow core and a wispy tail.
+  monster("wisp", 0x818cf8, 36, (c) => {
+    g.fillStyle(darken(0x818cf8, 0.6), 0.95);
+    g.fillCircle(c, c - 3, 11);
+    polygon(g, [
+      [c - 8, c + 2],
+      [c + 8, c + 2],
+      [c + 2, c + 16],
+      [c - 2, c + 16],
+    ]);
+    g.fillStyle(0x818cf8, 0.95);
+    g.fillCircle(c, c - 3, 8);
+    g.fillStyle(0x0b1020, 1);
+    g.fillCircle(c, c - 3, 4.6);
+    g.fillStyle(0xe0e7ff, 1);
+    g.fillCircle(c, c - 3, 2.2);
+    g.fillStyle(0x818cf8, 0.6);
+    g.fillCircle(c - 10, c + 1, 3);
+    g.fillCircle(c + 10, c + 1, 3);
+    g.fillCircle(c - 6, c + 9, 2);
+    g.fillCircle(c + 6, c + 9, 2);
+  });
+
+  // Splitter: a lobed cell with two nuclei and a crack down the middle.
+  monster("splitter", 0x84cc16, 46, (c) => {
+    g.fillStyle(darken(0x84cc16, 0.55), 1);
+    g.fillCircle(c - 6, c - 2, 11);
+    g.fillCircle(c + 6, c - 1, 11);
+    g.fillCircle(c, c + 7, 10);
+    g.fillStyle(0x84cc16, 1);
+    g.fillCircle(c - 6, c - 2, 8);
+    g.fillCircle(c + 6, c - 1, 8);
+    g.fillCircle(c, c + 7, 7);
+    g.lineStyle(1.5, 0x1a2e05, 0.9);
+    g.lineBetween(c, c - 12, c - 1, c - 4);
+    g.lineBetween(c - 1, c - 4, c + 2, c + 2);
+    g.lineBetween(c + 2, c + 2, c - 1, c + 11);
+    g.fillStyle(0xd9f99d, 1);
+    g.fillCircle(c - 7, c - 3, 2.6);
+    g.fillCircle(c + 7, c - 2, 2.6);
+    g.fillStyle(0x1a2e05, 1);
+    g.fillCircle(c - 7, c - 3, 1.2);
+    g.fillCircle(c + 7, c - 2, 1.2);
+  });
+
+  monster("splitling", 0xa3e635, 24, (c) => {
+    g.fillStyle(darken(0xa3e635, 0.55), 1);
+    g.fillCircle(c, c, 8);
+    g.fillStyle(0xa3e635, 1);
+    g.fillCircle(c, c, 6);
+    g.fillStyle(0xecfccb, 1);
+    g.fillCircle(c, c, 2.6);
+    g.fillStyle(0x1a2e05, 1);
+    g.fillCircle(c, c, 1.2);
+  });
+
   // ---- Boss: Vault Sentinel -----------------------------------------
   {
     const c = 48;
@@ -348,6 +472,141 @@ export function buildTextures(scene) {
   }
   bake("sentinel", 96, 96);
 
+  // ---- Boss: Emberbound Colossus ------------------------------------
+  {
+    const c = 56;
+    radialGlow(g, c, c, 54, 0xfb923c, 0.24, 22);
+    g.fillStyle(0x2a0a0d, 1);
+    polygon(g, [
+      [c, c - 50],
+      [c + 26, c - 34],
+      [c + 46, c - 4],
+      [c + 34, c + 30],
+      [c + 12, c + 46],
+      [c - 16, c + 46],
+      [c - 38, c + 26],
+      [c - 46, c - 6],
+      [c - 26, c - 34],
+    ]);
+    g.fillStyle(0x7f1d1d, 1);
+    polygon(g, [
+      [c, c - 40],
+      [c + 22, c - 27],
+      [c + 36, c - 2],
+      [c + 26, c + 24],
+      [c + 9, c + 38],
+      [c - 13, c + 37],
+      [c - 31, c + 20],
+      [c - 36, c - 5],
+      [c - 20, c - 28],
+    ]);
+    g.fillStyle(0x991b1b, 1);
+    polygon(g, [
+      [c - 18, c - 16],
+      [c - 2, c - 24],
+      [c + 14, c - 16],
+      [c + 6, c - 2],
+      [c - 10, c - 2],
+    ]);
+    polygon(g, [
+      [c - 24, c + 8],
+      [c - 8, c + 2],
+      [c + 2, c + 12],
+      [c - 6, c + 26],
+      [c - 20, c + 22],
+    ]);
+    polygon(g, [
+      [c + 8, c + 4],
+      [c + 24, c + 6],
+      [c + 26, c + 20],
+      [c + 10, c + 24],
+    ]);
+    g.lineStyle(2, 0xfb923c, 0.95);
+    g.lineBetween(c - 2, c - 22, c + 4, c - 8);
+    g.lineBetween(c + 4, c - 8, c - 4, c + 4);
+    g.lineBetween(c - 4, c + 4, c + 6, c + 16);
+    g.lineBetween(c - 14, c + 16, c - 4, c + 4);
+    g.lineBetween(c + 18, c - 2, c + 6, c + 6);
+    g.fillStyle(0xfb923c, 1);
+    g.fillCircle(c, c + 2, 11);
+    g.fillStyle(0xfde68a, 1);
+    g.fillCircle(c, c + 2, 5.5);
+    g.fillStyle(0xfef3c7, 1);
+    g.fillCircle(c - 9, c - 12, 3);
+    g.fillCircle(c + 9, c - 12, 3);
+    g.fillStyle(0x450a0a, 1);
+    g.fillCircle(c - 9, c - 11.5, 1.4);
+    g.fillCircle(c + 9, c - 11.5, 1.4);
+    g.fillStyle(0x450a0a, 1);
+    g.fillCircle(c - 40, c + 24, 13);
+    g.fillCircle(c + 40, c + 24, 13);
+    g.fillStyle(0x991b1b, 1);
+    g.fillCircle(c - 40, c + 24, 9);
+    g.fillCircle(c + 40, c + 24, 9);
+    g.lineStyle(2, 0xfb923c, 0.8);
+    g.lineBetween(c - 46, c + 18, c - 34, c + 30);
+    g.lineBetween(c + 34, c + 30, c + 46, c + 18);
+  }
+  bake("colossus", 112, 112);
+
+  // ---- Boss: Hollow Choir -------------------------------------------
+  {
+    const c = 52;
+    radialGlow(g, c, c, 50, 0xc084fc, 0.26, 22);
+    g.fillStyle(0x140a24, 1);
+    polygon(g, [
+      [c, c - 46],
+      [c + 18, c - 30],
+      [c + 24, c - 2],
+      [c + 30, c + 30],
+      [c + 18, c + 46],
+      [c - 18, c + 46],
+      [c - 30, c + 30],
+      [c - 24, c - 2],
+      [c - 18, c - 30],
+    ]);
+    g.fillStyle(0x2e1065, 1);
+    polygon(g, [
+      [c, c - 38],
+      [c + 12, c - 24],
+      [c + 16, c + 2],
+      [c + 22, c + 28],
+      [c + 12, c + 38],
+      [c - 12, c + 38],
+      [c - 22, c + 28],
+      [c - 16, c + 2],
+      [c - 12, c - 24],
+    ]);
+    g.lineStyle(1, 0xc084fc, 0.5);
+    for (let i = -2; i <= 2; i++) {
+      g.lineBetween(c + i * 6, c - 18, c + i * 9, c + 34);
+    }
+    for (let i = -1; i <= 1; i++) {
+      const mx = c + i * 14;
+      const my = c - 8 + Math.abs(i) * 7;
+      g.fillStyle(0xe9d5ff, 0.95);
+      g.fillCircle(mx, my, 5.5 - Math.abs(i));
+      g.fillStyle(0x2e1065, 1);
+      g.fillCircle(mx - 1.6, my - 0.5, 1.1);
+      g.fillCircle(mx + 1.6, my - 0.5, 1.1);
+      g.fillRect(mx - 1.6, my + 2.2, 3.2, 1.1);
+    }
+    g.fillStyle(0xc084fc, 0.9);
+    for (let i = -3; i <= 3; i++) {
+      polygon(g, [
+        [c + i * 5 - 1.6, c - 40],
+        [c + i * 5 + 1.6, c - 40],
+        [c + i * 5, c - 50 + Math.abs(i) * 2],
+      ]);
+    }
+    g.fillStyle(0xe9d5ff, 0.8);
+    g.fillCircle(c - 30, c - 16, 1.6);
+    g.fillCircle(c + 28, c - 22, 1.4);
+    g.fillCircle(c + 32, c + 12, 1.8);
+    g.fillCircle(c - 32, c + 14, 1.4);
+  }
+  bake("choir", 104, 104);
+
   // ---- Portal telegraph --------------------------------------------
   g.lineStyle(2, 0xffffff, 0.9);
   g.strokeCircle(32, 32, 18);
@@ -359,6 +618,168 @@ export function buildTextures(scene) {
     g.fillCircle(32 + Math.cos(a) * 22, 32 + Math.sin(a) * 22, 2);
   }
   bake("portal", 64, 64);
+
+  // ---- Environment dressing -----------------------------------------
+  // Warm light pool (tinted at use).
+  radialGlow(g, 128, 128, 124, 0xffffff, 0.5, 26);
+  bake("light-pool", 256, 256);
+
+  // Large-scale grime / cracks overlay (white so it can be tinted).
+  {
+    const r = rng(9001);
+    for (let i = 0; i < 22; i++) {
+      const x = r() * 256;
+      const y = r() * 256;
+      const rad = 8 + r() * 34;
+      g.fillStyle(0xffffff, 0.05 + r() * 0.06);
+      g.fillEllipse(x, y, rad * 1.7, rad);
+    }
+    g.lineStyle(1, 0xffffff, 0.16);
+    for (let i = 0; i < 10; i++) {
+      let x = r() * 256;
+      let y = r() * 256;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let s = 0; s < 5; s++) {
+        x += r() * 18 - 9;
+        y += r() * 18 - 9;
+        g.lineTo(x, y);
+      }
+      g.strokePath();
+    }
+  }
+  bake("grime", 256, 256);
+
+  // Broken pillar.
+  g.fillStyle(0x000000, 0.35);
+  g.fillEllipse(22, 68, 40, 10);
+  g.fillStyle(0x1a2232, 1);
+  g.fillRect(8, 10, 28, 56);
+  g.fillStyle(0x2a3448, 1);
+  g.fillRect(8, 12, 26, 54);
+  g.fillStyle(0x3d4a63, 1);
+  g.fillRect(8, 12, 5, 54);
+  g.fillStyle(0x0b0f18, 1);
+  for (let x = 15; x < 32; x += 6) g.fillRect(x, 16, 1, 48);
+  g.fillStyle(0x33405a, 1);
+  g.fillRect(4, 4, 36, 10);
+  g.fillStyle(0x4a5a78, 1);
+  g.fillRect(4, 4, 36, 3);
+  g.fillStyle(0x2a3448, 1);
+  g.fillRect(2, 64, 40, 7);
+  g.fillStyle(0x3d4a63, 1);
+  g.fillRect(2, 64, 40, 2);
+  g.fillStyle(0x2f4a3a, 0.8);
+  g.fillEllipse(12, 64, 10, 4);
+  g.fillEllipse(30, 66, 8, 3);
+  bake("pillar", 44, 72);
+
+  // Brazier.
+  g.fillStyle(0x000000, 0.35);
+  g.fillEllipse(15, 32, 26, 6);
+  g.fillStyle(0x2a3448, 1);
+  g.fillRect(12, 18, 6, 12);
+  g.fillStyle(0x3d4a63, 1);
+  g.fillRect(12, 18, 2, 12);
+  g.fillStyle(0x1a2232, 1);
+  g.fillEllipse(15, 18, 26, 8);
+  g.fillStyle(0x33405a, 1);
+  g.fillEllipse(15, 16, 24, 7);
+  g.fillStyle(0x0b0f18, 1);
+  g.fillEllipse(15, 15, 16, 4);
+  g.fillStyle(0xff7a1a, 1);
+  g.fillEllipse(15, 14, 12, 4);
+  g.fillStyle(0xffc46b, 1);
+  g.fillEllipse(15, 13, 7, 3);
+  bake("brazier", 30, 36);
+
+  // Tattered banner.
+  g.fillStyle(0x2a2118, 1);
+  g.fillRect(2, 2, 22, 3);
+  g.fillStyle(0xffffff, 1);
+  g.beginPath();
+  g.moveTo(4, 5);
+  g.lineTo(22, 5);
+  g.lineTo(22, 46);
+  g.lineTo(17, 40);
+  g.lineTo(13, 48);
+  g.lineTo(9, 41);
+  g.lineTo(4, 46);
+  g.closePath();
+  g.fillPath();
+  g.fillStyle(0x000000, 0.28);
+  g.fillRect(4, 5, 5, 41);
+  g.fillStyle(0x000000, 0.18);
+  g.fillRect(16, 5, 6, 41);
+  bake("banner", 26, 52);
+
+  // Rubble.
+  g.fillStyle(0x000000, 0.3);
+  g.fillEllipse(19, 18, 34, 6);
+  g.fillStyle(0x232c3f, 1);
+  g.fillEllipse(12, 14, 16, 10);
+  g.fillStyle(0x33405a, 1);
+  g.fillEllipse(24, 15, 14, 9);
+  g.fillStyle(0x1a2232, 1);
+  g.fillEllipse(31, 16, 9, 6);
+  g.fillStyle(0x3d4a63, 1);
+  g.fillEllipse(11, 12, 6, 4);
+  bake("rubble", 38, 22);
+
+  // Bones.
+  g.fillStyle(0x000000, 0.28);
+  g.fillEllipse(16, 16, 30, 5);
+  g.fillStyle(0xcfd6c4, 1);
+  g.fillCircle(10, 10, 5);
+  g.fillRect(7, 12, 7, 4);
+  g.fillStyle(0x8f978a, 1);
+  g.fillCircle(10, 10, 2);
+  g.fillStyle(0x070b12, 1);
+  g.fillCircle(9, 9, 1);
+  g.fillCircle(12, 9, 1);
+  g.lineStyle(2, 0xcfd6c4, 1);
+  g.lineBetween(16, 13, 29, 7);
+  g.lineBetween(16, 8, 29, 14);
+  bake("bones", 34, 20);
+
+  // Chain.
+  g.lineStyle(1, 0x3d4a63, 1);
+  for (let y = 0; y < 58; y += 6) {
+    g.strokeEllipse(5, y + 3, 4, 6);
+  }
+  bake("chain", 10, 60);
+
+  // Floor crack decal.
+  {
+    const r = rng(77);
+    g.lineStyle(1, 0x05080e, 0.9);
+    let x = 2;
+    g.beginPath();
+    g.moveTo(x, 6);
+    for (let i = 0; i < 7; i++) {
+      x += 6;
+      g.lineTo(x, 4 + r() * 6);
+    }
+    g.strokePath();
+    g.lineStyle(1, 0x2b3a52, 0.5);
+    g.lineBetween(6, 5, 44, 8);
+  }
+  bake("crack", 50, 12);
+
+  // Coin pile.
+  g.fillStyle(0x000000, 0.3);
+  g.fillEllipse(15, 14, 28, 5);
+  for (const [x, y, c] of [
+    [8, 11, 0xffb454], [14, 12, 0xd97706], [20, 11, 0xffb454],
+    [11, 8, 0xfbbf24], [17, 8, 0xffb454], [24, 9, 0xd97706],
+    [14, 6, 0xffe08a],
+  ]) {
+    g.fillStyle(c, 1);
+    g.fillEllipse(x, y, 7, 4);
+    g.fillStyle(0xfff3c4, 0.7);
+    g.fillEllipse(x - 1, y - 1, 3, 1.5);
+  }
+  bake("coins", 30, 16);
 
   g.destroy();
 }

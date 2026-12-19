@@ -19,6 +19,7 @@ import {
 import { createOnboarding, guidedBeacon } from "./onboarding.js";
 import { createMetaProgression } from "./meta.js";
 import { createOnline, ghostPose, ghostReplay } from "./online.js";
+import { createPost } from "./post.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
 
 (async () => {
@@ -217,6 +218,17 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 820);
+
+  // Optional desktop post chain (bloom + grade + vignette). The game keeps
+  // its linear output convention, so the composite adds no colour-space
+  // conversion; ?post=off restores the direct path.
+  const postWanted = qualityParam.get("post") === "on"
+    || (qualityParam.get("post") !== "off" && qualityTier === "high");
+  const post = postWanted ? createPost({ THREE, renderer, scene, camera }) : null;
+  function renderFrame() {
+    if (post) post.render();
+    else renderer.render(scene, camera);
+  }
 
   let pixelRatio = Math.min(window.devicePixelRatio || 1, QUALITY.pixelRatioCap);
   const uPixelRatio = { value: pixelRatio };
@@ -946,7 +958,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     camera,
     getTarget: () => ship.position,
     isStarted: () => started,
-    render: () => renderer.render(scene, camera),
+    render: () => renderFrame(),
     onToggle: (active) => {
       if (active) controls.toggleLegend(false);
       if (!audio) return;
@@ -971,7 +983,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         return { steps: n, dt: h };
       },
       // Draw the current simulated frame without resuming the rAF loop.
-      render: () => renderer.render(scene, camera),
+      render: () => renderFrame(),
       // Restore full quality (LD-042): exercised play may have spent degrade
       // steps, which shrink stream caps; deterministic snapshots need the
       // same caps a fresh load starts with.
@@ -3571,6 +3583,39 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let boardSubmitError = "";
   let lastBoardResult = null;
 
+  // LD-060: quiet report control. Sends only the entry kind and id; the note
+  // line carries the outcome and play never blocks on it.
+  function makeReportButton(kind, id, label) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "daily-board-report";
+    btn.textContent = "\u2691";
+    btn.title = "Report this " + kind;
+    btn.setAttribute("aria-label", "Report " + (label || kind));
+    btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      let out = null;
+      try {
+        out = await online.reportEntry({ kind, id });
+      } catch (err) {
+        out = { ok: false, reason: "error" };
+      }
+      if (out && out.ok) {
+        btn.textContent = "\u2713";
+        if (boardNoteEl) boardNoteEl.textContent = "Report sent. Thanks.";
+      } else {
+        btn.disabled = false;
+        if (boardNoteEl) {
+          boardNoteEl.textContent = out && out.reason === "offline"
+            ? "Offline. Report not sent."
+            : "Report failed.";
+        }
+      }
+    });
+    return btn;
+  }
+
   function renderBoard(result) {
     if (result && result.ok && Array.isArray(result.entries)) lastBoardResult = result;
     const entries = result && result.ok && Array.isArray(result.entries) ? result.entries : [];
@@ -3594,6 +3639,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         points.textContent = String(entry.best !== undefined ? entry.best : entry.score);
         points.title = "best score";
         row.append(rank, pilot, points);
+        if (Number.isSafeInteger(entry.id) && entry.id > 0) {
+          row.append(makeReportButton("leaderboard", entry.id, entry.name));
+        }
         boardListEl.appendChild(row);
       }
       if (!entries.length) {
@@ -3603,6 +3651,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
           ? "No pilots yet today"
           : (result && result.message ? result.message : "Board unavailable");
         boardListEl.appendChild(empty);
+      }
+      const ghost = online.ghost;
+      if (ghost && Number.isSafeInteger(ghost.id) && ghost.id > 0) {
+        const ghostRow = document.createElement("li");
+        ghostRow.className = "daily-board-ghost";
+        const ghostLabel = document.createElement("span");
+        ghostLabel.textContent = "Ghost \u00b7 " + (ghost.name || "Wanderer");
+        ghostRow.append(ghostLabel, makeReportButton("ghost", ghost.id, ghost.name));
+        boardListEl.appendChild(ghostRow);
       }
     }
     if (boardNoteEl) {
@@ -3934,6 +3991,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     pixelRatio = Math.max(0.35, basePixelRatio(w, h) * qualityScale);
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(w, h, false);
+    if (post) post.resize();
     uPixelRatio.value = pixelRatio;
     ecosystem.setPixelRatio(pixelRatio);
     fauna.setPixelRatio(pixelRatio);
@@ -4336,7 +4394,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     if (photo.active) {
       speedLines.visible = false;
       photo.applyOrbit();
-      renderer.render(scene, camera);
+      renderFrame();
       return;
     }
 
@@ -4381,12 +4439,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
 
     simulate(dt);
-    renderer.render(scene, camera);
+    renderFrame();
 
     if (stats) {
       stats.update(ts, () => ({
-        calls: renderer.info.render.calls,
-        triangles: renderer.info.render.triangles,
+        calls: post ? post.lastStats.calls : renderer.info.render.calls,
+        triangles: post ? post.lastStats.triangles : renderer.info.render.triangles,
         particles: activeParticleCount(),
         pixelRatio,
       }));

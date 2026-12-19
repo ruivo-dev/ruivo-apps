@@ -449,3 +449,156 @@ export class SpeedLines {
     if (!on) for (const trail of this.trails) trail.line.visible = false;
   }
 }
+
+// Soft round flake sprite, drawn once on a canvas.
+function flakeTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 32;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.5, "rgba(255,255,255,0.5)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// ---------------------------------------------------------------- snowfall
+// Drifting flakes in a box around the camera. Density comes from the map's
+// climate, wind from the map, so Gale Pass blizzards and Redhorn has none.
+export class Snowfall {
+  constructor(scene, count = 650) {
+    this.count = count;
+    this.box = { x: 130, y: 90, z: 130 };
+    this.positions = new Float32Array(count * 3);
+    this.vel = [];
+    for (let i = 0; i < count; i++) {
+      const o = i * 3;
+      this.positions[o] = (Math.random() - 0.5) * this.box.x;
+      this.positions[o + 1] = (Math.random() - 0.5) * this.box.y;
+      this.positions[o + 2] = (Math.random() - 0.5) * this.box.z;
+      this.vel.push({ fall: 1.2 + Math.random() * 2.2, drift: Math.random() * Math.PI * 2, spin: 0.5 + Math.random() });
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(this.positions, 3));
+    const mat = new THREE.PointsMaterial({
+      map: flakeTexture(),
+      color: 0xffffff,
+      size: 0.5,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      sizeAttenuation: true,
+      fog: false,
+    });
+    this.points = new THREE.Points(geo, mat);
+    this.points.frustumCulled = false;
+    scene.add(this.points);
+    this.geo = geo;
+    this.mat = mat;
+    this.time = 0;
+  }
+
+  update(camera, dt, intensity = 0.4, wind = 1) {
+    this.time += dt;
+    const target = Math.min(0.85, Math.max(0, intensity) * 0.85);
+    this.mat.opacity += (target - this.mat.opacity) * Math.min(1, dt * 2);
+    if (target <= 0.01) return;
+    const p = this.positions;
+    const { x: bx, y: by, z: bz } = this.box;
+    for (let i = 0; i < this.count; i++) {
+      const o = i * 3;
+      const v = this.vel[i];
+      p[o + 1] -= v.fall * dt;
+      p[o] += (Math.sin(this.time * v.spin + v.drift) * 0.6 + wind * 1.4) * dt;
+      p[o + 2] += Math.cos(this.time * v.spin * 0.7 + v.drift) * 0.5 * dt;
+      if (p[o + 1] < -by / 2) p[o + 1] += by;
+      if (p[o] > bx / 2) p[o] -= bx; else if (p[o] < -bx / 2) p[o] += bx;
+      if (p[o + 2] > bz / 2) p[o + 2] -= bz; else if (p[o + 2] < -bz / 2) p[o + 2] += bz;
+    }
+    this.points.position.copy(camera.position);
+    this.geo.attributes.position.needsUpdate = true;
+  }
+}
+
+// ---------------------------------------------------------------- powder
+// Snow kicked up behind the suit when skimming the slope at speed.
+export class PowderSpray {
+  constructor(scene, count = 240) {
+    this.count = count;
+    this.positions = new Float32Array(count * 3);
+    this.colors = new Float32Array(count * 3);
+    this.life = new Float32Array(count);
+    this.maxLife = new Float32Array(count);
+    this.vel = Array.from({ length: count }, () => new THREE.Vector3());
+    this.cursor = 0;
+    this.acc = 0;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(this.positions, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(this.colors, 3));
+    const mat = new THREE.PointsMaterial({
+      size: 1.5,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+    });
+    this.points = new THREE.Points(geo, mat);
+    this.points.frustumCulled = false;
+    scene.add(this.points);
+    this.geo = geo;
+  }
+
+  #spawn(player) {
+    const i = this.cursor;
+    this.cursor = (this.cursor + 1) % this.count;
+    const o = i * 3;
+    this.positions[o] = player.pos.x + (Math.random() - 0.5) * 6;
+    this.positions[o + 1] = player.pos.y - 2 - Math.random() * 3;
+    this.positions[o + 2] = player.pos.z + 4 + Math.random() * 5;
+    this.vel[i].set(
+      (Math.random() - 0.5) * 6 + player.forward.x * 6,
+      2.5 + Math.random() * 4,
+      (Math.random() - 0.5) * 6 + player.forward.z * 6,
+    );
+    this.maxLife[i] = 0.5 + Math.random() * 0.6;
+    this.life[i] = this.maxLife[i];
+  }
+
+  update(player, dt) {
+    const alt = player.altitude;
+    const fast = player.speed > 32;
+    if (player.alive && alt < 26 && fast) {
+      this.acc += dt * (40 + player.speed * 1.5) * (1 - alt / 26);
+      while (this.acc >= 1) {
+        this.acc -= 1;
+        this.#spawn(player);
+      }
+    }
+    for (let i = 0; i < this.count; i++) {
+      const o = i * 3;
+      if (this.life[i] <= 0) {
+        this.colors[o] = this.colors[o + 1] = this.colors[o + 2] = 0;
+        continue;
+      }
+      this.life[i] -= dt;
+      const v = this.vel[i];
+      v.multiplyScalar(1 - 1.6 * dt);
+      v.y -= 5 * dt;
+      this.positions[o] += v.x * dt;
+      this.positions[o + 1] += v.y * dt;
+      this.positions[o + 2] += v.z * dt;
+      const k = Math.max(0, this.life[i] / this.maxLife[i]);
+      this.colors[o] = 0.95 * k;
+      this.colors[o + 1] = 0.97 * k;
+      this.colors[o + 2] = k;
+    }
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.color.needsUpdate = true;
+  }
+}

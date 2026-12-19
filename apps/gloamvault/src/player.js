@@ -12,13 +12,22 @@ export class Player {
     this.cls = cls;
     this.dead = false;
 
-    this.sprite = scene.physics.add.sprite(x, y, `hero-${cls.id}`);
+    this.sprite = scene.physics.add.sprite(x, y, `hero-${cls.id}-idle-0`);
     this.sprite.setDepth(10);
     this.sprite.setCollideWorldBounds(true);
-    this.sprite.body.setCircle(12, 10, 10);
+    const bodyR = 12;
+    this.sprite.body.setCircle(
+      bodyR,
+      this.sprite.width / 2 - bodyR,
+      this.sprite.height / 2 - bodyR,
+    );
     this.sprite.setData("ref", this);
 
-    this.shadow = scene.add.image(x, y + 14, "shadow").setDepth(4).setAlpha(0.55);
+    this.shadow = scene.add
+      .image(x, y + 14, "shadow")
+      .setDepth(4)
+      .setAlpha(0.55)
+      .setScale(1.15, 1);
     this.animator = new HeroAnimator(scene, this);
 
     this.stats = {
@@ -61,6 +70,7 @@ export class Player {
     this.aimAngle = 0;
     this.lastMove = { x: 1, y: 0 };
     this.attackCount = 0;
+    this.attackAnimAt = -1e9;
     this.attackFx = 0;
   }
 
@@ -90,9 +100,16 @@ export class Player {
     }
 
     if (now < this.dashUntil) {
-      s.setVelocity(this.dashDir.x * 720, this.dashDir.y * 720);
+      const k = (this.dashUntil - now) / 150;
+      const sp = 720 * (0.55 + 0.45 * k);
+      s.setVelocity(this.dashDir.x * sp, this.dashDir.y * sp);
     } else {
-      s.setVelocity(mx * this.stats.speed, my * this.stats.speed);
+      const targetX = mx * this.stats.speed;
+      const targetY = my * this.stats.speed;
+      const rate = len > 0.01 ? 16 : 22;
+      const accel = 1 - Math.exp(-rate * (dt / 1000));
+      s.body.velocity.x += (targetX - s.body.velocity.x) * accel;
+      s.body.velocity.y += (targetY - s.body.velocity.y) * accel;
     }
 
     if (this.stats.regen > 0 && this.stats.hp < this.stats.maxHp) {
@@ -118,6 +135,14 @@ export class Player {
     this.shadow.setVisible(s.active);
     this.animator.update(dt, now, len > 0.01);
 
+    const attacking = now - this.attackAnimAt < 260;
+    const animKey = attacking
+      ? `hero-${this.cls.id}-attack`
+      : len > 0.01
+        ? `hero-${this.cls.id}-walk`
+        : `hero-${this.cls.id}-idle`;
+    this.sprite.anims.play(animKey, true);
+
     this.attackFx = Math.max(0, this.attackFx - dt);
   }
 
@@ -136,6 +161,8 @@ export class Player {
     const angle = angleTo(this.sprite.x, this.sprite.y, target.x, target.y);
     this.aimAngle = angle;
     this.animator.onAttack(angle);
+    this.attackAnimAt = this.scene.time.now;
+    this.sprite.anims.play(`hero-${this.cls.id}-attack`);
     this.attackCount++;
     const guaranteed = this.stats.overcharge && this.attackCount % 6 === 0;
 

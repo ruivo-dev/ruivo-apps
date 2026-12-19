@@ -15,6 +15,7 @@ export function defaultProfile() {
     unlockedMaps: [MAPS[0].id],
     selectedCharacter: CHARACTERS[0].id,
     selectedMap: MAPS[0].id,
+    daily: { date: null, best: 0 },
   };
 }
 
@@ -78,8 +79,10 @@ export function grantRun(profile, run) {
   p.level = levelForXp(p.xp);
 
   const best = p.bestByMap[run.mapId] || { score: 0, distance: 0 };
-  best.score = Math.max(best.score, run.score || 0);
-  best.distance = Math.max(best.distance, Math.round(run.distance || 0));
+  best.score = Math.max(best.score || 0, run.score || 0);
+  best.distance = Math.max(best.distance || 0, Math.round(run.distance || 0));
+  best.rings = Math.max(best.rings || 0, run.rings || 0);
+  best.finished = !!best.finished || !!run.finished;
   p.bestByMap[run.mapId] = best;
 
   const unlocked = [];
@@ -97,4 +100,32 @@ export function grantRun(profile, run) {
   }
 
   return { profile: p, xpGained, levelUps: p.level - prevLevel, unlocked };
+}
+
+// ------------------------------------------------------------- medals
+
+// Medal score targets scale with the course: distance score plus a share of
+// the rings a clean run could collect.
+export function medalTargets(map) {
+  const len = Math.max(1200, 60 - (map?.finishZ ?? -8600));
+  const ringMax = Math.round(len / 330) * 250;
+  return {
+    bronze: Math.round(len * 0.35 + ringMax * 0.25),
+    silver: Math.round(len * 0.6 + ringMax * 0.5),
+    gold: Math.round(len * 0.85 + ringMax * 0.8),
+  };
+}
+
+export function medalFor(map, bestScore = 0) {
+  const t = medalTargets(map);
+  if (bestScore >= t.gold) return "gold";
+  if (bestScore >= t.silver) return "silver";
+  if (bestScore >= t.bronze) return "bronze";
+  return null;
+}
+
+// Three stars per mountain: finish it, chain 8 rings, earn gold.
+export function starsFor(map, best = {}) {
+  const t = medalTargets(map);
+  return [!!best.finished, (best.rings || 0) >= 8, (best.score || 0) >= t.gold];
 }
