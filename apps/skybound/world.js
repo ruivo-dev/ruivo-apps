@@ -137,31 +137,71 @@ const DISTRICT_GLOW = [
 
 // ---------- canvas textures (procedural, no assets) ----------
 
-function makeFacade(seed, base, litColors) {
-  const W = 128, H = 256, COLS = 10, ROWS = 24;
+// SB-029: facade ATLAS - 2x2 variants per silhouette in one 256x512 canvas.
+// The tower shader offsets UVs per instance (aSeed), so 3 materials cover 12
+// distinct window patterns: no repeated facade across the city, same 3 draw
+// calls. Windows are baked near-white; district colour comes from aGlow.
+function drawFacade(m, e, seed, base, litColors, ox, oy) {
+  const W = 128, H = 256, COLS = 8, ROWS = 20;
   const rng = mulberry32(seed);
+  m.save(); m.translate(ox, oy);
+  e.save(); e.translate(ox, oy);
+  m.fillStyle = base; m.fillRect(0, 0, W, H);
+  e.fillStyle = "#000"; e.fillRect(0, 0, W, H);
+  const cw = W / COLS, ch = H / ROWS;
+  for (let y = 0; y < ROWS; y++) {
+    // floor slab + shadow line give vertical scale at any window pattern
+    m.fillStyle = "rgba(255,255,255,0.05)"; m.fillRect(0, y * ch, W, 2);
+    m.fillStyle = "rgba(0,0,0,0.20)"; m.fillRect(0, y * ch + ch - 2, W, 2);
+    const ribbon = rng() < 0.16; // whole-floor glazing
+    for (let x = 0; x < COLS; x++) {
+      const lit = rng();
+      if (ribbon) {
+        if (lit < 0.5) {
+          const c = litColors[(rng() * litColors.length) | 0];
+          m.fillStyle = c; m.fillRect(x * cw + 1, y * ch + 5, cw - 2, ch - 10);
+          e.fillStyle = c; e.fillRect(x * cw + 1, y * ch + 5, cw - 2, ch - 10);
+        }
+        continue;
+      }
+      const px = x * cw + 3, py = y * ch + 4, pw = cw - 6, ph = ch - 8;
+      if (lit < 0.40) {
+        const c = litColors[(rng() * litColors.length) | 0];
+        m.fillStyle = c; m.fillRect(px, py, pw, ph);
+        e.fillStyle = c; e.fillRect(px, py, pw, ph);
+        m.fillStyle = "rgba(10,14,20,0.7)"; m.fillRect(px + pw / 2 - 0.5, py, 1, ph); // mullion
+      } else {
+        m.fillStyle = "rgba(8,14,22,0.82)"; m.fillRect(px, py, pw, ph);
+      }
+      if (rng() < 0.1) { m.fillStyle = "rgba(255,255,255,0.12)"; m.fillRect(x * cw, y * ch + ch - 3, cw, 2); } // balcony ledge
+    }
+  }
+  // ground floors: wide shopfront glazing, brighter than the offices above
+  m.fillStyle = "rgba(255,255,255,0.07)"; m.fillRect(0, H - ch * 2, W, ch * 2);
+  for (let x = 0; x < COLS; x++) if (rng() < 0.7) {
+    const c = litColors[(rng() * litColors.length) | 0];
+    m.fillStyle = c; m.fillRect(x * cw + 2, H - ch * 2 + 4, cw - 4, ch * 2 - 8);
+    e.fillStyle = c; e.fillRect(x * cw + 2, H - ch * 2 + 4, cw - 4, ch * 2 - 8);
+  }
+  // parapet + corner mullions
+  m.fillStyle = "rgba(0,0,0,0.4)"; m.fillRect(0, 0, W, 7);
+  m.fillStyle = "rgba(255,255,255,0.07)";
+  m.fillRect(0, 0, 2, H); m.fillRect(W - 2, 0, 2, H);
+  m.restore(); e.restore();
+}
+
+function makeFacade(seed, base, litColors) {
+  const W = 256, H = 512, TW = 128, TH = 256;
   const mapC = document.createElement("canvas"); mapC.width = W; mapC.height = H;
   const emiC = document.createElement("canvas"); emiC.width = W; emiC.height = H;
   const m = mapC.getContext("2d"), e = emiC.getContext("2d");
   m.fillStyle = base; m.fillRect(0, 0, W, H);
-  e.fillStyle = "#000"; e.fillRect(0, 0, W, H);
-  const cw = W / COLS, ch = H / ROWS;
-  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-    const lit = rng();
-    const px = x * cw + 2, py = y * ch + 3, pw = cw - 4, ph = ch - 6;
-    if (lit < 0.42) {
-      const c = litColors[(rng() * litColors.length) | 0];
-      m.fillStyle = c; m.fillRect(px, py, pw, ph);
-      e.fillStyle = c; e.fillRect(px, py, pw, ph);
-    } else {
-      m.fillStyle = "rgba(8,14,22,0.85)"; m.fillRect(px, py, pw, ph);
-    }
+  for (let k = 0; k < 4; k++) {
+    drawFacade(m, e, seed + k * 7919, base, litColors, (k % 2) * TW, (k >> 1) * TH);
   }
-  // subtle vertical panel seams
-  m.fillStyle = "rgba(255,255,255,0.06)";
-  for (let x = 0; x <= COLS; x++) m.fillRect(x * cw - 1, 0, 2, H);
   const map = new THREE.CanvasTexture(mapC); map.colorSpace = THREE.SRGBColorSpace;
   const emissiveMap = new THREE.CanvasTexture(emiC); emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
   return { map, emissiveMap };
 }
 
@@ -468,8 +508,10 @@ function smooth01(a, b, x) {
 function patchTowerMaterial(mat) {
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec3 aTint;\nattribute vec3 aGlow;\nvarying vec3 vTint;\nvarying vec3 vGlow;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTint = aTint;\nvGlow = aGlow;");
+      .replace("#include <common>", "#include <common>\nattribute vec3 aTint;\nattribute vec3 aGlow;\nattribute vec2 aSeed;\nvarying vec3 vTint;\nvarying vec3 vGlow;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTint = aTint;\nvGlow = aGlow;")
+      // pick one of the 4 facade atlas variants per instance
+      .replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv = vMapUv * 0.5 + aSeed;\nvEmissiveMapUv = vEmissiveMapUv * 0.5 + aSeed;");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vTint;\nvarying vec3 vGlow;")
       .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vTint;")
@@ -802,9 +844,9 @@ export class World {
     const glowTex = makeGlowTexture();
     _v1.copy(_sunDir).multiplyScalar(SKY_RADIUS - 25);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: glowTex, transparent: true, opacity: 0.5, depthWrite: false, fog: false,
+      map: glowTex, transparent: true, opacity: 0.32, depthWrite: false, fog: false,
     }));
-    halo.position.copy(_v1); halo.scale.set(190, 190, 1);
+    halo.position.copy(_v1); halo.scale.set(230, 230, 1);
     halo.frustumCulled = false; halo.renderOrder = -8;
     const core = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex, transparent: true, opacity: 0.95, depthWrite: false, fog: false,
@@ -862,13 +904,16 @@ export class World {
     this._towerMeshes = [];
     this._towerTint = [];
     this._towerGlow = [];
+    this._towerSeed = [];
     for (let t = 0; t < 3; t++) {
       const { geo, mat } = this._towerTypes[t];
       const tint = new THREE.InstancedBufferAttribute(new Float32Array(TOWER_CAP * 3), 3);
       const glow = new THREE.InstancedBufferAttribute(new Float32Array(TOWER_CAP * 3), 3);
-      tint.setUsage(THREE.DynamicDrawUsage); glow.setUsage(THREE.DynamicDrawUsage);
+      const fseed = new THREE.InstancedBufferAttribute(new Float32Array(TOWER_CAP * 2), 2);
+      tint.setUsage(THREE.DynamicDrawUsage); glow.setUsage(THREE.DynamicDrawUsage); fseed.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute("aTint", tint);
       geo.setAttribute("aGlow", glow);
+      geo.setAttribute("aSeed", fseed);
       const im = new THREE.InstancedMesh(geo, mat, TOWER_CAP);
       im.count = 0;
       im.frustumCulled = false;
@@ -877,6 +922,7 @@ export class World {
       this._towerMeshes.push(im);
       this._towerTint.push(tint);
       this._towerGlow.push(glow);
+      this._towerSeed.push(fseed);
     }
 
     // ----- rings (pooled): slots 0..15 core (cyan/pink), 16..24 sunset (amber/rose), 25..33 storm (violet/indigo) -----
@@ -1289,7 +1335,8 @@ export class World {
           lc.min[1] * s + y0, lc.max[1] * s + y0);
       }
     };
-    // mode: "cross" = local +Z along the course (fly-through gates),
+    // mode: "gate"  = local +Z faces the spawn approach (the opening arch),
+    //       "cross" = local +Z along the course,
     //       "perp"  = local X across the course (bridges),
     //       "face"  = local +Z looks back at the course (towers/signs).
     const placeLandmark = (lm, anchorIdx, offMin, offMax, baseY, scale, mode, side = 0) => {
@@ -1311,9 +1358,10 @@ export class World {
       let z = THREE.MathUtils.clamp(p.z + oz * off0, -bz, bz);
       let rotY = 0;
       for (let tries = 0; tries < 12; tries++) {
-        rotY = mode === "cross" ? Math.atan2(dx, dz)
-          : mode === "perp" ? Math.atan2(-dx, -dz)
-            : Math.atan2(p.x - x, p.z - z);
+        rotY = mode === "gate" ? Math.atan2(SPAWN.x - p.x, SPAWN.z - p.z)
+          : mode === "cross" ? Math.atan2(dx, dz)
+            : mode === "perp" ? Math.atan2(-dx, -dz)
+              : Math.atan2(p.x - x, p.z - z);
         let ok = true;
         // Only colliders that share the ring's altitude band matter for the
         // fly-through corridor: a bridge deck 16u above the course is legal.
@@ -1351,8 +1399,8 @@ export class World {
         });
       });
     };
-    // arch: concentric with ring 1, its plane across the course (seeded height)
-    placeLandmark(this._landmarks[0], 0, 0, 0, coursePts[0].y, Math.min(1.7, Math.max(0.85, coursePts[0].y / 14)), "cross");
+    // arch: concentric with ring 1, facing the spawn approach (seeded height)
+    placeLandmark(this._landmarks[0], 0, 0, 0, coursePts[0].y, Math.min(1.7, Math.max(0.85, coursePts[0].y / 14)), "gate");
     // megatower: beside the storm loop, the chain flows past it
     placeLandmark(this._landmarks[1], 8, 30, 44, 0, 0.9 + rngL() * 0.2, "face", 1);
     // skybridge: deck spans the course, towers clear on both sides
@@ -1427,7 +1475,7 @@ export class World {
       const im = this._towerMeshes[t], list = placed[t];
       const n = Math.min(list.length, TOWER_CAP);
       im.count = n;
-      const tint = this._towerTint[t].array, glow = this._towerGlow[t].array;
+      const tint = this._towerTint[t].array, glow = this._towerGlow[t].array, fseed = this._towerSeed[t].array;
       for (let i = 0; i < n; i++) {
         const b = list[i];
         _e.set(0, b.rotY, 0); _q.setFromEuler(_e);
@@ -1438,10 +1486,12 @@ export class World {
         _c1.setHex(DISTRICT_GLOW[b.district][i % 3]);
         const gk = 1 - b.depth * 0.4;
         glow[i * 3] = _c1.r * gk; glow[i * 3 + 1] = _c1.g * gk; glow[i * 3 + 2] = _c1.b * gk;
+        fseed[i * 2] = (i % 2) * 0.5; fseed[i * 2 + 1] = ((i >> 1) % 2) * 0.5;
       }
       im.instanceMatrix.needsUpdate = true;
       this._towerTint[t].needsUpdate = true;
       this._towerGlow[t].needsUpdate = true;
+      this._towerSeed[t].needsUpdate = true;
     }
 
     // ----- rooftop service kits + billboard frames (SB-029) -----
@@ -1709,7 +1759,6 @@ export class World {
     const x = p ? p.x : 0;
     const warm = smooth01(DISTRICT_EDGE - ATM_BLEND / 2, DISTRICT_EDGE + ATM_BLEND / 2, -x);
     const storm = smooth01(DISTRICT_EDGE - ATM_BLEND / 2, DISTRICT_EDGE + ATM_BLEND / 2, x);
-    this._atmWarm = warm; this._atmStorm = storm;
     atm.fogColor.copy(this._atmCore).lerp(this._atmSunset, warm).lerp(this._atmStorm, storm);
     atm.sunColor.copy(this._atmSunCore).lerp(this._atmSunSunset, warm).lerp(this._atmSunStorm, storm);
     atm.fogDensity = 0.45 + warm * 0.12 + storm * 0.23;
