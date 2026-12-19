@@ -74,7 +74,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-092 | Room plan + door choice between chambers (roadmap #3) | WS-1 | done | t3 thread |
 | PR-093 | Economy retune + save v2 migration (roadmap #4) | WS-5 | done | t3 thread + orchestrator |
 | PR-094 | Cinder Colossus boss: vents, armor, overload (roadmap #5) | WS-3 | done | t3 thread |
-| PR-095 | Tidebound Leviathan boss: flood, islands, spouts (roadmap #6) | WS-3 | todo | — |
+| PR-095 | Tidebound Leviathan boss: flood, islands, spouts (roadmap #6) | WS-3 | done | t3 thread |
 | PR-096 | Weapon evolution branches + keyboard choice UI (roadmap #7) | WS-2 | done | t3 thread |
 
 ---
