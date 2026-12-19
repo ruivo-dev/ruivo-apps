@@ -4,6 +4,13 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.35.0 — 2026-12-19
+
+- PC terrain resolution (LD-065 follow-up): the high tier's terrain grid goes
+  from 150 to 200 segments (2.25u near grid), sharpening ridge silhouettes.
+  Low/mid tiers are unchanged and the adaptive scaler still protects frame
+  time. Full gate + smoke pass.
+
 ## 0.34.0 — 2026-12-19
 
 - Atmosphere tuning (LD-065 follow-up): terrain haze starts at 74u instead of
