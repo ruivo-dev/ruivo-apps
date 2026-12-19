@@ -30,15 +30,15 @@ const game = new Phaser.Game({
 
 let lastClass = "warden";
 
-bus.on("ui:class", ({ id }) => {
+bus.on("ui:class", ({ id, seed, daily }) => {
   lastClass = id;
   audio.init();
-  game.scene.start("Game", { classId: id });
+  game.scene.start("Game", { classId: id, seed, daily });
 });
 
-bus.on("ui:retry", ({ classId } = {}) => {
+bus.on("ui:retry", ({ classId, seed, daily } = {}) => {
   game.scene.stop("Game");
-  game.scene.start("Game", { classId: classId ?? lastClass });
+  game.scene.start("Game", { classId: classId ?? lastClass, seed, daily });
 });
 
 bus.on("ui:menu", () => {
