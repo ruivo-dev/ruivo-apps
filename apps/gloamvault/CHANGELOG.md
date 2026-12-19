@@ -1,5 +1,15 @@
 # Gloamvault changelog
 
+## 0.12.0 - 2026-12-19
+
+- Curated relic offers: tag affinity weighted by the build you already have,
+  with dry-streak pity and capped stacking.
+- New build-defining (enabling) relics alongside the plain stat ones.
+- Between-room risk forks: elite-vs-safe doors, cursed chests and two-item
+  shops where you can never buy everything.
+- Enemy pressure retuned against the slower player attack rates; the
+  difficulty sawtooth is documented in `docs/gloamvault/balance.md`.
+- Meta payout floor so even a short run banks something.
 ## 0.11.0 - 2026-12-19
 
 - Class balance: slower, chunkier basic attacks (Warden 1.4/s, Strider 2.2/s,
