@@ -33,6 +33,24 @@
 // write into existing typed arrays, and prefers-reduced-motion (read once at
 // init) halves counts and turns the flash into a faint tint. The API above and
 // the Sound class are unchanged.
+//
+// SB-035 (boss kit) adds an additive boss layer on top, all optional:
+// - FX.bossCharge(pos, t01): a charge glow (one pooled billboard per source,
+//   sticky by position) with jagged electric tendrils that intensify with t01
+//   (0..1) and drain when the caller stops refreshing them;
+// - FX.bossSlam(pos, radius): ground shockwave rings (own ground-plane pool),
+//   a dust cone, debris and a camera kick;
+// - FX.bossPhaseShift(pos, phase, onGrade?): radial burst + chromatic rings;
+//   onGrade(k) (or {onGrade}) receives a 0..1 chromatic-flash strength so the
+//   caller can push it into the post grade -- no callback, no flash;
+// - FX.bossDefeat(pos): a 3-burst explosion over 1.2s plus falling embers,
+//   sequenced by update(dt) from a small pooled queue;
+// - Sound.thunderSting(): low rolling rumble with a sharp crack on top;
+// - Sound.bossHitTick(combo): short metallic tick that climbs with the chain;
+// - Sound.setBossIntensity(0..1): ducks the music pad and raises a low drone.
+// Every new pool is preallocated and hard-capped, the hot paths allocate
+// nothing, and reduced motion halves counts, stills the flicker and softens
+// the kicks.
 import * as THREE from "./three.module.min.js";
 
 const MAX_PARTICLES = 2000;
@@ -57,6 +75,18 @@ const AFTERIMAGES_PER_DASH = 3;   // "3 fading copies" per dash
 const FLASH_DECAY_PER_S = 5;      // full flash -> 0 in ~200ms
 const MAX_SPLASH = 18;            // droplets per rainSplash call
 const COMBO_RAMP = [0x22d3ee, 0x7cfc9a, 0xffd84d, 0xff9f43, 0xff5d8f, 0xc77dff];
+
+// ---- SB-035 boss kit pools (preallocated; hard caps) ----
+const MAX_BOSS_CHARGES = 3;       // simultaneous charge glows (boss + adds)
+const CHARGE_STRANDS = 10;        // electric tendrils per charge
+const CHARGE_SEGS = 4;            // jagged segments per tendril
+const MAX_GROUND_RINGS = 4;       // slam shockwave rings on the ground plane
+const MAX_DEFEATS = 3;            // concurrent defeat sequences
+const DEFEAT_STAGES = 3;          // bursts per defeat...
+const DEFEAT_STAGE_T = [0, 0.5, 1.0];   // ...at these seconds (done by 1.2s)
+const DEFEAT_LIFE = 1.2;
+const BOSS_PHASE_COLORS = [0x7cfcff, 0xc77dff, 0xff5d8f];   // phase 1..3
+const DEFEAT_COLORS = [0xffd27a, 0xff9f43, 0xffe6f2];
 
 // ---- SB-018 adaptive score constants (4-bar Am-F-C-G loop @120bpm) ----
 // The scheduler works on a 16th-note grid (64 steps = 4 bars = 8s) and only
@@ -120,6 +150,22 @@ function makeStreakTexture() {
   return tex;
 }
 
+// SB-035: soft radial glow for the boss charge orb (generated once).
+function makeGlowTexture() {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext("2d");
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.25, "rgba(255,255,255,0.55)");
+  grad.addColorStop(0.6, "rgba(255,255,255,0.12)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 // SB-018: tanh soft-clip curve for the master limiter (bounded output, no
 // harsh digital clipping when score + SFX stack up).
 function makeSoftClipCurve() {
@@ -166,6 +212,7 @@ export class FX {
     this._initRingShards(scene);
     this._initAfterimages(scene);
     this._initMotes(scene);
+    this._initBossKit(scene);
 
     // SB-025: motion preference is read once at init (browser only; Node
     // harnesses and non-DOM environments keep the full-motion default).
@@ -443,11 +490,15 @@ export class FX {
     this._waveCursor = 0;
   }
 
-  shockwave(pos, colorHex) {
+  // maxR is optional (SB-035): boss bursts pass a tighter radius so a phase
+  // pop stays around the boss instead of filling the screen. Old calls are
+  // unchanged and get the original 7.5.
+  shockwave(pos, colorHex, maxR) {
     const w = this._waves[this._waveCursor]; this._waveCursor = (this._waveCursor + 1) % MAX_SHOCKWAVES;
     posXYZ(pos, this._tmpV);
     w.mesh.position.copy(this._tmpV);
     w.mat.color.setHex(colorHex | 0);
+    w.maxR = Number.isFinite(maxR) ? Math.max(1, Math.min(40, maxR)) : 7.5;
     w.life = w.maxLife; w.mesh.visible = true; w.mesh.scale.setScalar(0.3);
     if (this.camera) w.mesh.lookAt(this.camera.position);
   }
@@ -883,6 +934,332 @@ export class FX {
     this.kick(Math.min(0.3, 0.08 + s * 0.015));
   }
 
+  // ---------- SB-035: boss kit (additive, pooled, bounded) ----------
+  // Every effect below writes into preallocated pools only: charge glows
+  // (3), ground rings (4) and defeat sequences (3) are fixed-size object
+  // pools; dust, sparks, debris and embers reuse the shared ring-buffer pools
+  // from above, so an arbitrarily long boss fight can never grow memory.
+  _initBossKit(scene) {
+    // Charge glows: one billboard + one LineSegments of jagged tendrils each.
+    this._charges = [];
+    const glowTex = makeGlowTexture();
+    const quad = new THREE.PlaneGeometry(1, 1);
+    const strandVerts = CHARGE_STRANDS * CHARGE_SEGS * 2;
+    for (let i = 0; i < MAX_BOSS_CHARGES; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: glowTex, color: 0xffffff, transparent: true, opacity: 0,
+        depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(quad, mat);
+      mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 24;
+      scene.add(mesh);
+      const linePos = new Float32Array(strandVerts * 3);
+      const lineCol = new Float32Array(strandVerts * 3);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(linePos, 3).setUsage(THREE.DynamicDrawUsage));
+      geo.setAttribute("color", new THREE.BufferAttribute(lineCol, 3).setUsage(THREE.DynamicDrawUsage));
+      geo.setDrawRange(0, 0);
+      const lmat = new THREE.LineBasicMaterial({
+        vertexColors: true, transparent: true, opacity: 0,
+        depthWrite: false, blending: THREE.AdditiveBlending,
+      });
+      const lines = new THREE.LineSegments(geo, lmat);
+      lines.visible = false; lines.frustumCulled = false; lines.renderOrder = 24;
+      scene.add(lines);
+      this._charges.push({
+        mesh, mat, lines, lmat, linePos, lineCol,
+        x: 0, y: 0, z: 0, t01: 0, fresh: false, seed: i * 7.13,
+      });
+    }
+    // Slam rings: flat expanding rings on the ground plane.
+    this._gRings = [];
+    const ringGeo = new THREE.RingGeometry(0.92, 1, 56, 1);
+    for (let i = 0; i < MAX_GROUND_RINGS; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 21;
+      scene.add(mesh);
+      this._gRings.push({ mesh, mat, life: 0, maxLife: 0.5, maxR: 8 });
+    }
+    this._gRingCursor = 0;
+    // Defeat sequences: a tiny timed queue driven by update(dt).
+    this._defeats = [];
+    for (let i = 0; i < MAX_DEFEATS; i++) this._defeats.push({ x: 0, y: 0, z: 0, t: 0, stage: 0, active: false });
+  }
+
+  // Charge glow + electric tendrils. The slot is sticky by position, so a
+  // caller refreshing the same boss every frame keeps the same pooled entry;
+  // callers that stop calling let it drain (never a permanent light).
+  bossCharge(pos, t01) {
+    posXYZ(pos, this._tmpV);
+    const px = this._tmpV.x, py = this._tmpV.y, pz = this._tmpV.z;
+    const target = clamp01(Number.isFinite(t01) ? t01 : 0);
+    let slot = null, free = null, oldest = null;
+    for (let i = 0; i < this._charges.length; i++) {
+      const c = this._charges[i];
+      if (c.t01 > 0.001) {
+        const dx = c.x - px, dy = c.y - py, dz = c.z - pz;
+        if (dx * dx + dy * dy + dz * dz < 9) { slot = c; break; }   // same source (3u)
+        if (!oldest || c.t01 < oldest.t01) oldest = c;
+      } else if (!free) free = c;
+    }
+    if (!slot) slot = free || oldest || this._charges[0];
+    slot.x = px; slot.y = py; slot.z = pz;
+    slot.t01 = target;
+    slot.fresh = true;
+    return this;
+  }
+
+  _renderCharge(c) {
+    const t = c.t01;
+    const vis = t > 0.01;
+    c.mesh.visible = vis; c.lines.visible = vis;
+    if (!vis) {
+      c.mat.opacity = 0; c.lmat.opacity = 0;
+      c.lines.geometry.setDrawRange(0, 0);
+      return;
+    }
+    const time = this._t;
+    const flick = this.reducedMotion ? 1 : (0.9 + 0.1 * Math.sin(time * 29 + c.seed));
+    c.mesh.position.set(c.x, c.y, c.z);
+    if (this.camera) c.mesh.quaternion.copy(this.camera.quaternion);
+    const s = (1.4 + t * 4.2) * flick;
+    c.mesh.scale.set(s, s, 1);
+    c.mat.opacity = (0.22 + 0.7 * t) * flick;
+    c.mat.color.setRGB(0.45 + 0.55 * t, 0.72 + 0.28 * t, 1);
+    // Tendrils: jagged strands growing out of the core. Low tier / reduced
+    // motion cut the strand count; reduced motion also slows the wobble.
+    const strands = Math.min(CHARGE_STRANDS,
+      this.reducedMotion ? 5 : (this._quality === "low" ? 6 : CHARGE_STRANDS));
+    const motion = this.reducedMotion ? 0.25 : 1;
+    const pos = c.linePos, col = c.lineCol;
+    const reach = 0.6 + t * 2.2;
+    let v = 0;
+    for (let si = 0; si < strands; si++) {
+      const a0 = (si / strands) * TAU + c.seed;
+      let lx = c.x, ly = c.y, lz = c.z;
+      for (let j = 0; j < CHARGE_SEGS; j++) {
+        const f1 = (j + 1) / CHARGE_SEGS;
+        const wob = Math.sin(time * (3 + si * 0.7) * motion + si * 2.1 + j * 1.4) * motion;
+        const a = a0 + wob * 0.7;
+        const r1 = reach * f1;
+        const nx = Math.cos(a) * r1;
+        const ny = Math.sin(a * 1.7 + j + c.seed) * r1 * 0.5 + Math.sin(time * 2 + si) * 0.1 * motion;
+        const nz = Math.sin(a) * r1;
+        const x1 = c.x + nx, y1 = c.y + ny, z1 = c.z + nz;
+        pos[v] = lx; pos[v + 1] = ly; pos[v + 2] = lz;
+        pos[v + 3] = x1; pos[v + 4] = y1; pos[v + 5] = z1;
+        const b0 = (0.9 - f1 * 0.35) * (0.45 + 0.55 * t) * 1.25;
+        const b1 = (0.9 - (f1 + 0.2) * 0.35) * (0.45 + 0.55 * t) * 1.25;
+        col[v] = b0 * 0.55; col[v + 1] = b0 * 0.85; col[v + 2] = b0;
+        col[v + 3] = b1 * 0.75; col[v + 4] = b1; col[v + 5] = b1;
+        v += 6;
+        lx = x1; ly = y1; lz = z1;
+      }
+    }
+    c.lines.geometry.setDrawRange(0, strands * CHARGE_SEGS * 2);
+    c.lines.geometry.attributes.position.needsUpdate = true;
+    c.lines.geometry.attributes.color.needsUpdate = true;
+    c.lmat.opacity = 0.55 + 0.4 * t;
+    // A few stray sparks escape once the charge is hot (bounded: 2 per call).
+    if (!this.reducedMotion && t > 0.45 && Math.random() < t * 0.35) {
+      for (let k = 0; k < 2; k++) {
+        const z = Math.random() * 2 - 1, th = Math.random() * TAU, r = Math.sqrt(Math.max(0, 1 - z * z));
+        const sp = (2 + t * 5) * (0.4 + Math.random());
+        this._emitSpark(c.x, c.y, c.z,
+          r * Math.cos(th) * sp, z * sp, r * Math.sin(th) * sp,
+          0.65, 0.85, 1, 0.15 + Math.random() * 0.25, 2);
+      }
+      this._sparks.geometry.attributes.position.needsUpdate = true;
+      this._sparks.geometry.attributes.color.needsUpdate = true;
+    }
+  }
+
+  _updateBossCharges(dt) {
+    for (const c of this._charges) {
+      if (!c.fresh && c.t01 > 0) c.t01 = Math.max(0, c.t01 - dt * 2.2);
+      c.fresh = false;
+      this._renderCharge(c);
+    }
+  }
+
+  _spawnGroundRing(x, y, z, maxR, life, colorHex) {
+    const w = this._gRings[this._gRingCursor];
+    this._gRingCursor = (this._gRingCursor + 1) % MAX_GROUND_RINGS;
+    w.mesh.position.set(x, y, z);
+    w.mesh.scale.setScalar(0.5);
+    w.mat.color.setHex(colorHex | 0);
+    w.mat.opacity = 0.9;
+    w.maxR = Math.max(1, maxR); w.maxLife = life; w.life = life;
+    w.mesh.visible = true;
+  }
+
+  _updateGroundRings(dt) {
+    for (const w of this._gRings) {
+      if (w.life <= 0) continue;
+      w.life -= dt;
+      if (w.life <= 0) { w.mesh.visible = false; w.mat.opacity = 0; continue; }
+      const t = 1 - w.life / w.maxLife;
+      const eased = 1 - Math.pow(1 - t, 3);
+      w.mesh.scale.setScalar(0.5 + eased * w.maxR);
+      const f = 1 - t;
+      w.mat.opacity = f * f * 0.85;
+    }
+  }
+
+  // Boss slam: two ground rings (fast inner front, slower wide front), a dust
+  // cone, debris and a camera kick. radius is clamped so a bad value can never
+  // blow a ring up to infinity.
+  bossSlam(pos, radius) {
+    posXYZ(pos, this._tmpV);
+    const px = this._tmpV.x, py = this._tmpV.y, pz = this._tmpV.z;
+    const R = Math.max(2, Math.min(80, Number.isFinite(radius) ? radius : 12));
+    const gy = Math.max(0.06, py);
+    this._spawnGroundRing(px, gy, pz, R, 0.6, 0xffe6a8);
+    this._spawnGroundRing(px, gy, pz, R * 0.55, 0.38, 0xffb347);
+    let n = this._n(64);
+    if (this.reducedMotion) n = Math.max(4, n >> 1);
+    const dust = Math.min(1, R / 20) * 0.6 + 0.4;
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * TAU;
+      const sp = (5 + Math.random() * 13) * dust;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const tone = 0.45 + Math.random() * 0.3;
+      this._emitParticle(
+        px + ca * 0.6, gy + 0.05, pz + sa * 0.6,
+        ca * sp, 2.5 + Math.random() * 7, sa * sp,
+        tone * 1.15, tone, tone * 0.8,
+        0.45 + Math.random() * 0.5, 9,
+      );
+    }
+    let sn = this._n(26);
+    if (this.reducedMotion) sn = Math.max(4, sn >> 1);
+    for (let k = 0; k < sn; k++) {
+      const a = (k / sn) * TAU + Math.random() * 0.3;
+      const sp = 7 + Math.random() * 10;
+      this._emitSpark(px, gy + 0.15, pz,
+        Math.cos(a) * sp, 1.5 + Math.random() * 4, Math.sin(a) * sp,
+        1, 0.85, 0.55, 0.25 + Math.random() * 0.35, 12);
+    }
+    this.debrisBurst(this._tmpV2.set(px, gy, pz), 0xffb020, this.reducedMotion ? 5 : 12, 8);
+    this.kick(this.reducedMotion ? 0.3 : 0.8);
+    this._points.geometry.attributes.position.needsUpdate = true;
+    this._points.geometry.attributes.color.needsUpdate = true;
+    this._sparks.geometry.attributes.position.needsUpdate = true;
+    this._sparks.geometry.attributes.color.needsUpdate = true;
+    return this;
+  }
+
+  // Boss phase change: radial burst, chromatic ring triplet and an optional
+  // post-grade flash. The caller owns the post pipeline, so the flash is a
+  // callback: onGrade(k) with k in 0..1 (or pass { onGrade }). Without it this
+  // effect is purely in-world.
+  bossPhaseShift(pos, phase, onGrade) {
+    const ph = Math.max(1, Math.min(3, (phase | 0) || 1));
+    const hex = BOSS_PHASE_COLORS[ph - 1];
+    posXYZ(pos, this._tmpV);
+    const px = this._tmpV.x, py = this._tmpV.y, pz = this._tmpV.z;
+    let n = this._n(30 + ph * 8);
+    if (this.reducedMotion) n = Math.max(6, n >> 1);
+    this.burst(this._tmpV, hex, n, 10 + ph * 3);
+    this.debrisBurst(this._tmpV, hex, this.reducedMotion ? 4 : 8 + ph * 2, 7 + ph * 2);
+    // Chromatic triplet: three slightly offset additive rings in R/G/B so the
+    // phase pop reads even when the post grade is not available.
+    this._tmpV2.copy(this._tmpV);
+    this.shockwave(this._tmpV2, hex, 4.5 + ph);
+    if (!this.reducedMotion) {
+      this._tmpV2.x += 0.16;
+      this.shockwave(this._tmpV2, 0xff2f6a, 4.5 + ph);
+      this._tmpV2.x -= 0.32;
+      this.shockwave(this._tmpV2, 0x2f7bff, 4.5 + ph);
+    }
+    let sn = this._n(16 + ph * 6);
+    if (this.reducedMotion) sn = Math.max(4, sn >> 1);
+    for (let k = 0; k < sn; k++) {
+      const a = (k / sn) * TAU + Math.random() * 0.25;
+      const sp = 6 + Math.random() * 9;
+      this._emitSpark(px, py, pz,
+        Math.cos(a) * sp, (Math.random() - 0.3) * 6, Math.sin(a) * sp,
+        0.75 + Math.random() * 0.25, 0.7, 1, 0.2 + Math.random() * 0.4, 6);
+    }
+    this._sparks.geometry.attributes.position.needsUpdate = true;
+    this._sparks.geometry.attributes.color.needsUpdate = true;
+    this.kick(this.reducedMotion ? 0.2 : 0.45 + ph * 0.15);
+    const k = (this.reducedMotion ? 0.35 : 0.6) + ph * 0.12;
+    if (typeof onGrade === "function") { try { onGrade(k); } catch { /* caller's */ } }
+    else if (onGrade && typeof onGrade.onGrade === "function") { try { onGrade.onGrade(k); } catch { /* caller's */ } }
+    return this;
+  }
+
+  // Boss defeat: a pooled sequence of 3 bursts over 1.2s plus falling embers,
+  // driven by update(dt) (no timers, no closures, no allocations).
+  bossDefeat(pos) {
+    posXYZ(pos, this._tmpV);
+    let slot = null, oldest = null;
+    for (const d of this._defeats) {
+      if (!d.active) { slot = d; break; }
+      if (!oldest || d.t > oldest.t) oldest = d;
+    }
+    slot = slot || oldest || this._defeats[0];
+    slot.x = this._tmpV.x; slot.y = this._tmpV.y; slot.z = this._tmpV.z;
+    slot.t = 0; slot.stage = 0; slot.active = true;
+    return this;
+  }
+
+  _defeatStage(d, s) {
+    const hex = DEFEAT_COLORS[s];
+    const ox = (s - 1) * 0.7;
+    this._tmpV.set(d.x + ox, d.y + s * 0.3, d.z);
+    let n = this._n(34 + s * 16);
+    if (this.reducedMotion) n = Math.max(6, n >> 1);
+    this.burst(this._tmpV, hex, n, 9 + s * 4);
+    this.debrisBurst(this._tmpV, hex, this.reducedMotion ? 4 : 6 + s * 3, 7 + s * 2);
+    this.shockwave(this._tmpV, hex, 4 + s * 1.5);
+    let sn = this._n(20 + s * 8);
+    if (this.reducedMotion) sn = Math.max(4, sn >> 1);
+    for (let k = 0; k < sn; k++) {
+      const a = Math.random() * TAU;
+      const sp = 5 + Math.random() * 10;
+      this._emitSpark(this._tmpV.x, this._tmpV.y, this._tmpV.z,
+        Math.cos(a) * sp, 2 + Math.random() * 7, Math.sin(a) * sp,
+        1, 0.7 + Math.random() * 0.25, 0.4, 0.3 + Math.random() * 0.5, 8);
+    }
+    // Falling embers: slow, long-lived, warm -- they arc up and settle down.
+    let en = this._n(16 + s * 4);
+    if (this.reducedMotion) en = Math.max(4, en >> 1);
+    for (let e = 0; e < en; e++) {
+      const a = Math.random() * TAU, sp = 1 + Math.random() * 3.2;
+      const warm = Math.random();
+      this._emitParticle(
+        d.x + (Math.random() - 0.5) * 1.4, d.y + Math.random() * 0.9, d.z + (Math.random() - 0.5) * 1.4,
+        Math.cos(a) * sp, 1.5 + Math.random() * 3.5, Math.sin(a) * sp,
+        1, 0.5 + warm * 0.4, 0.12 + warm * 0.18,
+        1.1 + Math.random() * 1.3, 3.2,
+      );
+    }
+    this._points.geometry.attributes.position.needsUpdate = true;
+    this._points.geometry.attributes.color.needsUpdate = true;
+    this._sparks.geometry.attributes.position.needsUpdate = true;
+    this._sparks.geometry.attributes.color.needsUpdate = true;
+    this.kick(this.reducedMotion ? 0.2 : 0.3 + s * 0.3);
+  }
+
+  _updateDefeats(dt) {
+    for (const d of this._defeats) {
+      if (!d.active) continue;
+      d.t += dt;
+      while (d.stage < DEFEAT_STAGES && d.t >= DEFEAT_STAGE_T[d.stage]) {
+        this._defeatStage(d, d.stage);
+        d.stage++;
+      }
+      if (d.t >= DEFEAT_LIFE) d.active = false;
+    }
+  }
+
   // ---------- speed / fov / shake (stub-compatible) ----------
   setSpeed01(v) {
     this._speedTarget = clamp01(Number.isFinite(v) ? v : 0);
@@ -1000,6 +1377,9 @@ export class FX {
     this._updateRingShards(dt);
     this._updateAfterimages(dt);
     this._updateMotes(dt);
+    this._updateBossCharges(dt);
+    this._updateGroundRings(dt);
+    this._updateDefeats(dt);
     this._updateFlash(dt);
   }
 }
@@ -1024,6 +1404,7 @@ export class Sound {
     this._comboAt = 0;
     this._lvlPad = 0; this._lvlBass = 0; this._lvlArp = 0; this._lvlPerc = 0;
     this._musicTickFn = () => this._musicTick();
+    this._bossLevel = 0;              // SB-035: 0..1, from setBossIntensity
   }
 
   _ensure() {
@@ -1050,6 +1431,22 @@ export class Sound {
       this._bassBus = ctx.createGain(); this._bassBus.gain.value = 0; this._bassBus.connect(this._musicBus);
       this._arpBus = ctx.createGain(); this._arpBus.gain.value = 0; this._arpBus.connect(this._musicBus);
       this._percBus = ctx.createGain(); this._percBus.gain.value = 0; this._percBus.connect(this._musicBus);
+      // SB-035: boss drone. Always running at gain 0; setBossIntensity(0..1)
+      // fades it in under the score while the pad ducks out of its way.
+      this._bossDroneGain = ctx.createGain(); this._bossDroneGain.gain.value = 0;
+      this._bossDroneFilter = ctx.createBiquadFilter();
+      this._bossDroneFilter.type = "lowpass"; this._bossDroneFilter.frequency.value = 90; this._bossDroneFilter.Q.value = 3;
+      this._bossDroneGain.connect(this._bossDroneFilter); this._bossDroneFilter.connect(this._master);
+      this._bossDroneOscs = [];
+      const droneSpecs = [["sawtooth", 41.2, 0.5], ["sine", 61.74, 0.6], ["triangle", 82.4, 0.25]];
+      for (const [type, freq, amp] of droneSpecs) {
+        const o = ctx.createOscillator(); o.type = type; o.frequency.value = freq;
+        const og = ctx.createGain(); og.gain.value = amp;
+        o.connect(og); og.connect(this._bossDroneGain);
+        o.start();
+        this._bossDroneOscs.push(o);
+      }
+      this._applyBoss(true);
       // shared 2s white-noise buffer (dash/smash/wind/hats)
       const len = Math.floor(ctx.sampleRate * 2);
       this._noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -1138,7 +1535,8 @@ export class Sound {
     this._speedSm += (this._wind01 - this._speedSm) * 0.2;
     const s = this._speedSm;
     const c = Math.min(1, (this._combo - 1) / 6);
-    const padT = 0.55 + 0.1 * s;
+    // SB-035: an active boss ducks the pad (the drone takes its place).
+    const padT = (0.55 + 0.1 * s) * (1 - 0.72 * this._bossLevel);
     const bassT = smooth01((s - 0.08) / 0.35) * 0.9;
     const arpT = c * (0.45 + 0.55 * s) * 0.9;
     const percT = smooth01((s - 0.2) / 0.5) * 0.8;
@@ -1353,6 +1751,54 @@ export class Sound {
     if (!this._ensure() || this._throttle("nearMiss", 120)) return;
     this._tone({ type: "square", freq: 1760, freqEnd: 1320, dur: 0.06, peak: 0.08, attack: 0.002 });
     this._noise({ dur: 0.07, peak: 0.12, type: "highpass", freq: 2400, rate: 1.6 });
+  }
+
+  // ---------- SB-035 boss audio ----------
+  _applyBoss(now = false) {
+    if (!this.ctx || !this._bossDroneGain) return;
+    const v = clamp01(this._bossLevel);
+    const t = this.ctx.currentTime;
+    if (now) {
+      this._bossDroneGain.gain.value = 0.12 * v;
+      this._bossDroneFilter.frequency.value = 90 + 170 * v;
+    } else {
+      this._bossDroneGain.gain.setTargetAtTime(0.12 * v, t, 0.3);
+      this._bossDroneFilter.frequency.setTargetAtTime(90 + 170 * v, t, 0.4);
+    }
+  }
+
+  // 0 = calm (no drone, pad at full level), 1 = boss fight (pad ducked, drone
+  // up). Safe to call every frame: near-identical values are skipped.
+  setBossIntensity(v) {
+    const level = clamp01(Number.isFinite(v) ? v : 0);
+    if (Math.abs(level - this._bossLevel) > 0.01) {
+      this._bossLevel = level;
+      this._applyBoss();
+    } else {
+      this._bossLevel = level;
+    }
+    return this;
+  }
+
+  // Low rolling rumble with a sharp crack on top (boss intro, phase change).
+  thunderSting() {
+    if (!this._ensure() || this._throttle("thunderSting", 350)) return;
+    this._noise({ dur: 1.15, peak: 0.55, type: "lowpass", freq: 300, freqEnd: 55, q: 0.7, rate: 0.5 });
+    this._noise({ dur: 0.35, peak: 0.3, type: "lowpass", freq: 900, freqEnd: 120, q: 1.2, rate: 0.75, delay: 0.05 });
+    this._tone({ type: "sine", freq: 68, freqEnd: 24, dur: 1.0, peak: 0.55, attack: 0.01 });
+    this._tone({ type: "square", freq: 2400, freqEnd: 180, dur: 0.06, peak: 0.16, attack: 0.001 });
+    this._noise({ dur: 0.08, peak: 0.42, type: "highpass", freq: 2600, q: 0.8, rate: 1.6 });
+  }
+
+  // Short metallic tick; climbs with the hit chain (combo 1..16 = +1 semitone
+  // per hit, capped) so a long chain rings higher without ever getting shrill.
+  bossHitTick(combo = 1) {
+    if (!this._ensure() || this._throttle("bossHitTick", 45)) return;
+    const c = clampNum(combo, 1, 16, 1);
+    const f = 620 * Math.pow(2, (c - 1) / 12);
+    this._tone({ type: "square", freq: f * 1.51, dur: 0.05, peak: 0.07, attack: 0.001 });
+    this._tone({ type: "triangle", freq: f * 2.73, freqEnd: f * 2.0, dur: 0.07, peak: 0.05, attack: 0.001 });
+    this._noise({ dur: 0.035, peak: 0.10, type: "highpass", freq: 3200 + c * 90, rate: 1.8 });
   }
 
   ui() {
