@@ -72,8 +72,21 @@ export class UI {
       this.renderShop();
       this.refreshMenu();
     });
-    $("btn-how").addEventListener("click", () => this.show("how"));
-    $("btn-how-close").addEventListener("click", () => this.show("menu"));
+    $("btn-how").addEventListener("click", () => {
+      audio.play("click");
+      this.show("how");
+    });
+    $("btn-how-close").addEventListener("click", () => {
+      audio.play("click");
+      this.show("menu");
+    });
+    for (const el of document.querySelectorAll("[data-back]")) {
+      el.addEventListener("click", () => {
+        audio.play("click");
+        this.show(el.dataset.back);
+        if (el.dataset.back === "menu") this.refreshMenu();
+      });
+    }
 
     $("class-cards").addEventListener("click", (e) => {
       const card = e.target.closest("[data-class]");
@@ -320,7 +333,10 @@ export class UI {
     }
     wrap.classList.remove("is-hidden");
     $("boss-name").textContent = d.name;
-    $("boss-fill").style.width = `${Math.max(0, (d.hp / d.maxHp) * 100)}%`;
+    const bossPct = Math.max(0, (d.hp / d.maxHp) * 100);
+    $("boss-fill").style.width = `${bossPct}%`;
+    $("boss-bar").setAttribute("aria-valuenow", String(Math.round(bossPct)));
+    $("boss-bar").setAttribute("aria-valuetext", `${d.name} ${Math.max(0, Math.round(d.hp))} / ${d.maxHp}`);
   }
 
   // ---------------------------------------------------------------- HUD
@@ -328,6 +344,8 @@ export class UI {
     const pct = Math.max(0, Math.min(1, s.hp / s.maxHp));
     $("hp-fill").style.width = `${pct * 100}%`;
     $("hp-fill").classList.toggle("is-low", pct < 0.3);
+    $("hp-bar").setAttribute("aria-valuenow", String(Math.round(pct * 100)));
+    $("hp-bar").setAttribute("aria-valuetext", `${Math.round(s.hp)} / ${Math.round(s.maxHp)}`);
     $("hp-text").textContent = `${s.hp} / ${s.maxHp}`;
     $("hud-glyph").textContent = s.glyph;
     $("hud-glyph").style.color = s.classCss;
@@ -336,7 +354,7 @@ export class UI {
     $("gloam-count").textContent = s.gloam;
     $("hud-damage").textContent = `${s.damage} dmg`;
     $("hud-crit").textContent = `${s.crit}% crit`;
-    $("ability-label").textContent = s.abilityName;
+    $("ability-name").textContent = s.abilityName;
 
     const ring = (el, frac, color) => {
       const deg = Math.round(Math.max(0, Math.min(1, frac)) * 360);
