@@ -1,5 +1,13 @@
 # Gloamvault changelog
 
+## 0.14.0 - 2026-12-19
+
+- Killstreak combo: a 2.6s window, multiplier capped at x3, extra gloam
+  shards, and an in-canvas meter with tier colours, pips and pulsing glow.
+  Taking a hit resets it.
+- Near-miss "graze" rewards when you slip a projectile.
+- Impact escalation: boss intro name card, phase-transition bursts,
+  boss-kill slow motion and a room-clear flourish.
 ## 0.13.0 - 2026-12-19
 
 - Audio engine: master compressor and a generated convolution reverb for a
