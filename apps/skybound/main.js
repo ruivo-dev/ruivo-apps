@@ -659,6 +659,7 @@ function frame() {
 try {
   window.__skybound = {
     hero, world, meta, fx, startRun, endRun,
+    renderer, camera, sound, // SB-009 QA: renderer.info draw calls / pixel ratio reads
     setTimeLeft: (s) => { timeLeft = s; },
     getState: () => ({
       state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
