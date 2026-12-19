@@ -20,6 +20,7 @@ import { createOnboarding, guidedBeacon } from "./onboarding.js";
 import { createMetaProgression } from "./meta.js";
 import { createOnline, ghostPose, ghostReplay } from "./online.js";
 import { createPost } from "./post.js";
+import { createWeather } from "./weather.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
 
 (async () => {
@@ -181,8 +182,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     const elevation = Math.sin(dayPhase * Math.PI * 2);
     const night = 1 - Math.min(1, Math.max(0, (elevation + 0.12) / 0.4));
     nightAmount = night;
-    skyUniforms.uNight.value = night;
-    const dark = 1 - night * 0.68;
+    const storm = weather ? weather.gloom : 0;
+    skyUniforms.uNight.value = Math.min(1, night + storm * 0.55);
+    const dark = (1 - night * 0.68) * (1 - storm * 0.55);
     curRock.copy(baseRock).multiplyScalar(dark);
     curMoss.copy(baseMoss).multiplyScalar(dark * 0.96);
     curDeep.copy(baseDeep).multiplyScalar(1 - night * 0.45).lerp(_nightCol.setRGB(0.03, 0.05, 0.12), night * 0.3);
@@ -259,6 +261,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 820);
+  const weather = createWeather({ THREE, scene, camera, quality: qualityTier, params: qualityParam });
 
   // Optional desktop post chain (bloom + grade + vignette). The game keeps
   // its linear output convention, so the composite adds no colour-space
@@ -1025,7 +1028,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
       terrainUniforms, online,
       setDayPhase: (value) => { dayPhase = ((Number(value) % 1) + 1) % 1; updateLivingWorld(0); },
-      livingWorld: () => ({ dayPhase, night: nightAmount, cycle: !cycleOff }),
+      livingWorld: () => ({ dayPhase, night: nightAmount, cycle: !cycleOff, ...weather.stats() }),
+      weather,
+      setWeather: (value) => weather.setWeather(value),
       paused: false,
       // Deterministic stepping for slow software-rendered harnesses: runs the
       // same simulation as animate() without drawing, `seconds` at a time.
@@ -4161,6 +4166,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // software-rendered harnesses (scripts/first-minute.mjs).
   function simulate(dt) {
     time += dt;
+    weather.update(dt, time);
 
     const input = controls.sample(dt);
     onboarding.update(dt, input, started);
