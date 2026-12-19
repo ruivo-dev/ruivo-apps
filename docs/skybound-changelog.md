@@ -87,6 +87,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-047 post v3** (`e3a45d3`, merged): photo filters (`FILTERS`:
+  neon/noir/sunset/storm/clean) via grade-only switching (zero reallocs,
+  `null` restores base), letterbox mask in the composite shader (21:9
+  verified pixel-exact), FXAA-lite final pass (luma-clamped), stats
+  extended. Photo-mode UI wiring = SB-044/next main item.
+
 - **SB-042 control spec v4** (`f797cc0`, merged): ONE intent model
   `{ix,iy,boost,brake,dash}` (contract frozen in main.js header) — mouse/
   right-stick move the camera only; W/S/A/D steer, Shift boost, Ctrl brake,
