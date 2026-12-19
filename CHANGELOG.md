@@ -4,6 +4,15 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.38.0 — 2026-12-19
+
+- Weather layer (LD-068): new `apps/lumen-drift/weather.js` with a
+  camera-following rain `LineSegments` pool and a slow
+  clear → drizzle → rain → storm cycle; the palette cools and dims with the
+  storm gloom (shared with the day/night tint). `?weather=` pins a state and
+  `?debug=1` exposes `weather`/`setWeather`. Cosmetic only - the gameplay gust
+  system is untouched. Full unit gate and smoke pass.
+
 ## 0.37.0 — 2026-12-19
 
 - Living world day/night cycle (LD-068): a 10-minute cycle tints the shared
