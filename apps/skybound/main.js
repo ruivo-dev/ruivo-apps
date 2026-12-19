@@ -568,7 +568,10 @@ function setText(el, key, val) { if (hudCache[key] !== val) { hudCache[key] = va
 function updateHUD() {
   setText(els.score, "score", score);
   setText(els.timer, "timer", `${Math.ceil(timeLeft)}s`);
-  els.timer.classList.toggle("danger", state === "playing" && timeLeft <= 10);
+  // SB-009: cache the danger toggle + bar transforms (rounded to 1%) so steady
+  // states (e.g. dash ready) don't rewrite styles 60x/s.
+  const danger = state === "playing" && timeLeft <= 10;
+  if (hudCache.danger !== danger) { hudCache.danger = danger; els.timer.classList.toggle("danger", danger); }
   const frenzyOn = state === "playing" && timeLeft <= 10;
   if (hudCache.frenzyOn !== frenzyOn) {
     hudCache.frenzyOn = frenzyOn;
@@ -581,10 +584,14 @@ function updateHUD() {
   setText(els.best, "best", Math.max(meta.best, score));
   const ready = (hero.dashReady01 ?? 1) >= 1;
   if (hudCache.dashReady !== ready) { hudCache.dashReady = ready; els.dashWrap.classList.toggle("ready", ready); }
-  els.dash.style.transform = `scaleX(${THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1)})`;
+  const dash01 = Math.round(THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1) * 100) / 100;
+  if (hudCache.dash01 !== dash01) { hudCache.dash01 = dash01; els.dash.style.transform = `scaleX(${dash01})`; }
   const comboActive = combo > 1 && comboT > 0;
-  els.comboWrap.classList.toggle("active", comboActive);
-  if (comboActive) els.comboFill.style.transform = `scaleX(${THREE.MathUtils.clamp(comboT / 3.5, 0, 1)})`;
+  if (hudCache.comboActive !== comboActive) { hudCache.comboActive = comboActive; els.comboWrap.classList.toggle("active", comboActive); }
+  if (comboActive) {
+    const combo01 = Math.round(THREE.MathUtils.clamp(comboT / 3.5, 0, 1) * 100) / 100;
+    if (hudCache.combo01 !== combo01) { hudCache.combo01 = combo01; els.comboFill.style.transform = `scaleX(${combo01})`; }
+  }
   else if (combo <= 1) els.combo.textContent = "";
 }
 
