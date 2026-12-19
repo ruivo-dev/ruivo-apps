@@ -125,12 +125,18 @@ export class FX {
 
   _updateParticles(dt) {
     const pos = this._pPos, col = this._pCol, base = this._pBase, vel = this._pVel;
+    // SB-009: hoist the drag exponential out of the per-particle loop (was one
+    // Math.exp per live particle per frame) and skip the GPU buffer upload
+    // entirely while no particles are alive (menu/idle frames were uploading
+    // 2000*3 floats x2 attributes every frame for nothing).
+    const drag = Math.exp(-1.1 * dt);
+    let anyAlive = false;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       if (this._pLife[i] <= 0) continue;
+      anyAlive = true;
       this._pLife[i] -= dt;
       const i3 = i * 3;
       if (this._pLife[i] <= 0) { pos[i3 + 1] = -9999; col[i3] = col[i3 + 1] = col[i3 + 2] = 0; continue; }
-      const drag = Math.exp(-1.1 * dt);
       vel[i3] *= drag; vel[i3 + 2] *= drag;
       vel[i3 + 1] = vel[i3 + 1] * drag - this._pGrav[i] * dt;
       pos[i3] += vel[i3] * dt; pos[i3 + 1] += vel[i3 + 1] * dt; pos[i3 + 2] += vel[i3 + 2] * dt;
@@ -139,6 +145,7 @@ export class FX {
       const b = f * f * 0.9 + f * 0.1;
       col[i3] = base[i3] * b; col[i3 + 1] = base[i3 + 1] * b; col[i3 + 2] = base[i3 + 2] * b;
     }
+    if (!anyAlive) return;
     this._points.geometry.attributes.position.needsUpdate = true;
     this._points.geometry.attributes.color.needsUpdate = true;
   }
@@ -443,6 +450,11 @@ export class Sound {
   _applyWind(now = false) {
     if (!this.ctx || !this._windGain) return;
     const v = clamp01(this._wind01);
+    // SB-009: main calls setWind every frame; scheduling 3 setTargetAtTime
+    // automation events 60x/s is wasteful zipper-noise churn. Skip near-identical
+    // values (audibly unchanged) — real speed changes still land next call.
+    if (!now && this._windApplied !== undefined && Math.abs(v - this._windApplied) < 0.02) return;
+    this._windApplied = v;
     const t = this.ctx.currentTime;
     const g = Math.pow(v, 1.5) * 0.32;
     const f = 300 + v * 800;

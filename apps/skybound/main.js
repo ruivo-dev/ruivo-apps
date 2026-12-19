@@ -9,7 +9,15 @@ import { SKYBOUND_VERSION } from "./version.js";
 
 const canvas = document.getElementById("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// SB-009: pixel-ratio tiers. Coarse-pointer / narrow screens cap at 1.5 (a
+// 390x844 phone at DPR 2 renders 780x1688 = 1.32Mpx through MSAA — fill-bound;
+// measured ~2x fps going DPR2->DPR1 on SwiftShader, so 1.5 recovers ~44% of
+// fragment work vs 2). Fine pointers (desktop) keep the sharper cap of 2.
+function pixelRatioCap() {
+  const coarse = matchMedia("(pointer:coarse)").matches;
+  return coarse || innerWidth <= 820 ? 1.5 : 2;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap()));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87b5d9);
 scene.fog = new THREE.Fog(0x87b5d9, 80, 320);
@@ -175,7 +183,7 @@ function resumeGame() {
   sound.resume();
   setState("playing");
   els.pauseOverlay.classList.add("hidden");
-  clock.getDelta(); // discard paused wall-time so the run doesn't jump
+  clock.update(); // re-baseline: discard paused wall-time so the run doesn't jump
 }
 function togglePause() {
   if (state === "playing") pauseGame();
@@ -203,6 +211,7 @@ els.pauseRestartBtn.addEventListener("click", () => { sfx("ui"); startRun(); });
 els.pauseMenuBtn.addEventListener("click", () => { sfx("ui"); goMenu(); });
 els.pauseBtn.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseBtn.blur?.(); });
 function toggleMute() {
+  sound.resume(); // SB-009: unmuting is a gesture — make sure the ctx is running
   meta.muted = !meta.muted;
   sound.setMuted(meta.muted);
   saveMeta(meta);
@@ -210,6 +219,9 @@ function toggleMute() {
 }
 els.muteBtn.addEventListener("click", () => { toggleMute(); els.muteBtn.blur?.(); });
 els.muteBtn.textContent = meta.muted ? "🔇" : "🔊";
+// SB-009: unlock audio on ANY first gesture (shop buys, menu taps on iOS where
+// only some handlers called resume). Sound.resume() no-ops once running.
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => sound.resume(), { capture: true });
 
 /* ---------------- Scoring / combo / popups ---------------- */
 const _proj = new THREE.Vector3();
@@ -472,6 +484,9 @@ function padAxis(pad, i) {
   const v = pad?.axes?.[i] || 0;
   return Math.abs(v) < 0.15 ? 0 : v;
 }
+// SB-009: reused input object (hero.update reads it synchronously) instead of
+// one fresh object literal per frame.
+const _input = { mx: 0, my: 0, thrust: false, dash: false, brake: false };
 function readInput() {
   const pad = pollGamepadEdges();
   const kbMx = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
@@ -480,12 +495,11 @@ function readInput() {
   let mx, my;
   if (touch.active) { mx = touch.mx; my = touch.my; }
   else { mx = THREE.MathUtils.clamp(kbMx + padMx, -1, 1); my = THREE.MathUtils.clamp(kbMy + padMy, -1, 1); }
-  return {
-    mx, my,
-    thrust: !!(keys.has("KeyW") || keys.has("ArrowUp") || touch.thrust || (pad?.buttons[7]?.value > 0.25)),
-    dash: dashQueued,
-    brake: !!(keys.has("KeyS") || keys.has("ArrowDown") || touch.brake || pad?.buttons[1]?.pressed || (pad?.buttons[6]?.value > 0.25)),
-  };
+  _input.mx = mx; _input.my = my;
+  _input.thrust = !!(keys.has("KeyW") || keys.has("ArrowUp") || touch.thrust || (pad?.buttons[7]?.value > 0.25));
+  _input.dash = dashQueued;
+  _input.brake = !!(keys.has("KeyS") || keys.has("ArrowDown") || touch.brake || pad?.buttons[1]?.pressed || (pad?.buttons[6]?.value > 0.25));
+  return _input;
 }
 
 /* ---------------- Camera: spring chase + banking + FOV kick ---------------- */
@@ -505,13 +519,17 @@ function updateCamera(dt) {
   const dist = 10.5 + speedN * 3.5;
   const height = 4.2 + speedN * 1.3;
   // Anchor behind (+Z, course runs toward -Z) and above hero, lagging sideways velocity.
+  // SB-009: z feed-forward (velocity * damping/k) cancels the spring's steady-state
+  // ramp lag — without it camPos trails the anchor by ~v*7/18 (≈12u at cruise 33),
+  // doubling the designed 12.8u chase distance to ~24u and shrinking the hero
+  // (measured 31x55px body at 390x844). Lateral/vertical spring lag is unchanged.
+  const k = 18, damping = 7;
   _desired.set(
     hero.position.x - hero.velocity.x * 0.06,
     Math.max(2, hero.position.y + height),
-    hero.position.z + dist,
+    hero.position.z + dist + hero.velocity.z * (damping / k),
   );
   // Spring-damper (semi-implicit): slight underdamping gives the chase its springy lag.
-  const k = 18, damping = 7;
   camVel.x += ((_desired.x - camPos.x) * k - camVel.x * damping) * dt;
   camVel.y += ((_desired.y - camPos.y) * k - camVel.y * damping) * dt;
   camVel.z += ((_desired.z - camPos.z) * k - camVel.z * damping) * dt;
@@ -554,7 +572,10 @@ function setText(el, key, val) { if (hudCache[key] !== val) { hudCache[key] = va
 function updateHUD() {
   setText(els.score, "score", score);
   setText(els.timer, "timer", `${Math.ceil(timeLeft)}s`);
-  els.timer.classList.toggle("danger", state === "playing" && timeLeft <= 10);
+  // SB-009: cache the danger toggle + bar transforms (rounded to 1%) so steady
+  // states (e.g. dash ready) don't rewrite styles 60x/s.
+  const danger = state === "playing" && timeLeft <= 10;
+  if (hudCache.danger !== danger) { hudCache.danger = danger; els.timer.classList.toggle("danger", danger); }
   const frenzyOn = state === "playing" && timeLeft <= 10;
   if (hudCache.frenzyOn !== frenzyOn) {
     hudCache.frenzyOn = frenzyOn;
@@ -567,24 +588,33 @@ function updateHUD() {
   setText(els.best, "best", Math.max(meta.best, score));
   const ready = (hero.dashReady01 ?? 1) >= 1;
   if (hudCache.dashReady !== ready) { hudCache.dashReady = ready; els.dashWrap.classList.toggle("ready", ready); }
-  els.dash.style.transform = `scaleX(${THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1)})`;
+  const dash01 = Math.round(THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1) * 100) / 100;
+  if (hudCache.dash01 !== dash01) { hudCache.dash01 = dash01; els.dash.style.transform = `scaleX(${dash01})`; }
   const comboActive = combo > 1 && comboT > 0;
-  els.comboWrap.classList.toggle("active", comboActive);
-  if (comboActive) els.comboFill.style.transform = `scaleX(${THREE.MathUtils.clamp(comboT / 3.5, 0, 1)})`;
+  if (hudCache.comboActive !== comboActive) { hudCache.comboActive = comboActive; els.comboWrap.classList.toggle("active", comboActive); }
+  if (comboActive) {
+    const combo01 = Math.round(THREE.MathUtils.clamp(comboT / 3.5, 0, 1) * 100) / 100;
+    if (hudCache.combo01 !== combo01) { hudCache.combo01 = combo01; els.comboFill.style.transform = `scaleX(${combo01})`; }
+  }
   else if (combo <= 1) els.combo.textContent = "";
 }
 
 /* ---------------- Run loop ---------------- */
-const clock = new THREE.Clock();
+// SB-009: THREE.Timer replaces the deprecated THREE.Clock (0.187 warns on
+// every load). Timer.update() also zeroes dt while document.hidden.
+const clock = new THREE.Timer();
 function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap()));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
 addEventListener("resize", resize);
 addEventListener("orientationchange", resize);
+// SB-009: mobile URL-bar show/hide fires visualViewport resize before window
+// resize on some browsers; keep the canvas matched either way.
+try { visualViewport?.addEventListener("resize", resize); } catch {}
 resize();
 
 const PICKUP_R = 2.8;
@@ -618,9 +648,12 @@ function checkPickups(dt) {
 
 function frame() {
   requestAnimationFrame(frame);
+  clock.update();
   const dt = Math.min(clock.getDelta(), 0.05);
-  const t = clock.elapsedTime;
-  pollGamepadEdges(); // Start-button pause edges work in menus too; axes are read in readInput.
+  const t = clock.getElapsed();
+  // SB-009: gamepad edges are polled exactly once per frame — in readInput while
+  // playing, here in the non-playing branches (Start-button pause/resume).
+  // Previously frame() + readInput() both polled getGamepads() every frame.
   if (state === "playing") {
     elapsed += dt;
     timeLeft -= dt;
@@ -643,8 +676,10 @@ function frame() {
     hero.position.y = THREE.MathUtils.clamp(hero.position.y, 1, world.bounds.top);
     updateCamera(dt);
   } else if (state === "paused") {
+    pollGamepadEdges(); // Start button resumes
     // Frozen frame: render only (no world/hero/fx updates, camera held).
   } else {
+    pollGamepadEdges(); // Start-button edges in menus (togglePause no-ops there)
     world.update(dt, t, hero.position);
     fx.update(dt);
     if (state === "menu") { readMx = 0; updateCamera(dt); }
@@ -659,6 +694,7 @@ function frame() {
 try {
   window.__skybound = {
     hero, world, meta, fx, startRun, endRun,
+    renderer, camera, sound, // SB-009 QA: renderer.info draw calls / pixel ratio reads
     setTimeLeft: (s) => { timeLeft = s; },
     getState: () => ({
       state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
