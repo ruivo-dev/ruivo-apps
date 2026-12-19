@@ -68,6 +68,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-025 storm FX pack** (`f05ce2f`, merged): additive pooled effects —
+  `lightningFlash` (reduced-motion aware), rain splashes, ring shatter
+  (14 torus fragments, instanced), dash afterimages, combo milestone
+  bursts. 63 harness checks, heap +0.08MB over 30k effects, caps bounded.
+  SB-027 wires the calls from main.
+
 - **SB-026 settings schema** (`deccec6`, merged): meta v2 with settings
   (sensitivity, invertY, reducedMotion, colorblind mode, FOV, highContrast),
   clamped `getSetting`/`setSetting`, colorblind-safe ring palettes
