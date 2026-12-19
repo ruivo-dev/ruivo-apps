@@ -2,7 +2,7 @@
 // Room identities and their interior templates are decided here so a seed
 // always produces the same floor.
 
-import { PLAY } from "./config.js";
+import { PLAY, BALANCE, floorModifier } from "./config.js";
 
 export const DIRS = [
   { id: "n", dx: 0, dy: -1 },
@@ -89,8 +89,9 @@ const OBSTACLE_COUNT = {
 };
 
 // Fill a room with its template pieces. Hazards are picked first so
-// obstacles can dodge them.
-function decorateRoom(room, floor, rng) {
+// obstacles can dodge them. The floor modifier can force embers into fights
+// and thicken the ruin.
+function decorateRoom(room, floor, rng, mod = floorModifier(floor)) {
   room.obstacles = [];
   room.hazards = [];
 
@@ -98,10 +99,16 @@ function decorateRoom(room, floor, rng) {
   if (room.type === "hazard") hazardCount = 2;
   else if (room.type === "combat" && floor >= 2 && rng() < 0.35) hazardCount = 1;
   else if (room.type === "elite" && floor >= 3 && rng() < 0.5) hazardCount = 1;
+  // Ember Tide: every fight gets an ember, even if it already rolled a hazard.
+  const forceEmber =
+    !!mod.combatEmber &&
+    (room.type === "combat" || room.type === "elite");
+  if (forceEmber && hazardCount === 0) hazardCount = 1;
 
   const slots = shuffled(HAZARD_SLOTS, rng);
   const kinds =
     hazardCount >= 2 ? ["spike", "ember"] : [rng() < 0.5 ? "spike" : "ember"];
+  if (forceEmber) kinds[0] = "ember";
   for (let i = 0; i < hazardCount && i < slots.length; i++) {
     const kind = kinds[i % kinds.length];
     const s = slots[i];
@@ -112,7 +119,7 @@ function decorateRoom(room, floor, rng) {
     }
   }
 
-  let count = OBSTACLE_COUNT[room.type] ?? 0;
+  let count = (OBSTACLE_COUNT[room.type] ?? 0) + (mod.obstacleBonus ?? 0);
   if (count > 0 && rng() < 0.3) count -= 1;
   const taken = [...room.hazards];
   for (const slot of shuffled(OBSTACLE_SLOTS, rng)) {
@@ -126,11 +133,12 @@ function decorateRoom(room, floor, rng) {
 
 export function generateDungeon(floor, seed = Date.now()) {
   const rng = mulberry32(seed);
+  const mod = floorModifier(floor);
   const cols = 7;
   const rows = 7;
   const sx = 3;
   const sy = 3;
-  const target = Math.min(16, 10 + (floor - 1));
+  const target = BALANCE.roomsPerFloor(floor);
 
   const cells = new Map();
   cells.set(`${sx},${sy}`, { x: sx, y: sy });
@@ -228,20 +236,31 @@ export function generateDungeon(floor, seed = Date.now()) {
 
   const treasure = take((r) => r.depth >= 2) ?? take(() => true);
   if (treasure) treasure.type = "treasure";
+  if (mod.extraTreasure) {
+    const treasure2 = take((r) => r.depth >= 2) ?? take(() => true);
+    if (treasure2) treasure2.type = "treasure";
+  }
   const elite = take((r) => r.depth >= 2) ?? take(() => true);
   if (elite) elite.type = "elite";
   if (floor >= 2) {
     const elite2 = take((r) => r.depth >= 2) ?? take(() => true);
     if (elite2) elite2.type = "elite";
   }
+  if (mod.extraElite) {
+    const elite3 = take((r) => r.depth >= 2) ?? take(() => true);
+    if (elite3) elite3.type = "elite";
+  }
 
-  const hazardCount = floor >= 3 ? 2 : 1;
+  const hazardCount = (floor >= 3 ? 2 : 1) + (mod.hazardRooms ?? 0);
   for (let i = 0; i < hazardCount; i++) {
     const hazard = take((r) => r.depth >= 1) ?? take(() => true);
     if (hazard) hazard.type = "hazard";
   }
 
-  for (const r of rooms.values()) decorateRoom(r, floor, rng);
+  for (const r of rooms.values()) {
+    r.modifier = mod.id;
+    decorateRoom(r, floor, rng, mod);
+  }
 
   return {
     floor,
