@@ -213,7 +213,7 @@ body.touch[data-state="playing"] .touch-controls{display:block}
 #dash-btn,#brake-btn{position:fixed;z-index:8;border-radius:50%;border:1.5px solid rgba(165,216,255,.55);color:#e0f2fe;font-weight:900;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;
   background:radial-gradient(circle at 50% 30%,rgba(30,58,92,.7),rgba(4,10,20,.7));backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 10px 26px rgba(0,0,0,.4)}
-#dash-btn{right:max(22px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 8px);width:88px;height:88px;font-size:26px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-color:rgba(125,211,252,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 0 26px rgba(56,189,248,.28),0 12px 30px rgba(0,0,0,.45)}
+#dash-btn{right:max(22px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 8px);width:64px;height:64px;font-size:26px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-color:rgba(125,211,252,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 0 26px rgba(56,189,248,.28),0 12px 30px rgba(0,0,0,.45)}
 #dash-btn span{font-size:10px;letter-spacing:.16em}
 #dash-btn.pressed,#brake-btn.pressed{background:radial-gradient(circle at 50% 30%,rgba(125,211,252,.85),rgba(14,116,144,.85));transform:scale(.93)}
 #brake-btn{right:calc(max(22px,env(safe-area-inset-right)) + 102px);bottom:calc(max(26px,env(safe-area-inset-bottom)) + 18px);width:62px;height:62px;font-size:12px;letter-spacing:.08em}
@@ -669,4 +669,69 @@ body[data-state="menu"] .feather-hint,body[data-state="over"] .feather-hint{disp
   .panel{padding:18px 20px}
   body[data-state="over"] .panel-menu{padding:18px 20px}
   .run-stats{margin-top:9px;line-height:1.7}
+}
+
+/* ============================================================================
+   SB-042 CONTROL SPEC v4 - §4.6 four-element flight HUD
+   Score + timer (top centre), reticle with flow arc / link numeral / dash pip
+   (bottom centre), one contextual prompt. Everything else is menu/results.
+   ========================================================================== */
+.hud-flight-line{display:flex;align-items:baseline;gap:16px;font-variant-numeric:tabular-nums;text-shadow:0 2px 10px rgba(2,6,14,.92),0 0 22px rgba(2,6,14,.7)}
+.hud-score{font-size:20px;font-weight:900;letter-spacing:.02em;color:#f4fbff}
+.hud-timer{font-size:12px;font-weight:800;letter-spacing:.14em;color:var(--sb-accent)}
+.hud-timer.danger{color:#ffb4a2}
+
+.reticle{position:fixed;left:50%;bottom:max(84px,calc(env(safe-area-inset-bottom) + 84px));transform:translateX(-50%);width:80px;height:80px;z-index:5;pointer-events:none;opacity:0;transition:opacity .2s}
+body[data-state="playing"] .reticle{opacity:1}
+.reticle svg{width:100%;height:100%;transform:rotate(-90deg)}
+.reticle circle{fill:none}
+.ret-track{stroke:rgba(148,226,255,.16);stroke-width:1.5}
+.ret-flow{stroke:var(--sb-accent-2);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray .15s linear}
+.ret-dash-track{stroke:rgba(148,226,255,.12);stroke-width:2}
+.ret-dash{stroke:var(--sb-accent-3);stroke-width:2;stroke-linecap:round;stroke-dasharray:100 100}
+.ret-link{position:absolute;left:calc(100% + 4px);top:50%;transform:translateY(-50%);font-size:12px;font-weight:900;letter-spacing:.08em;color:#ffe9a3;text-shadow:0 1px 8px rgba(0,0,0,.85)}
+
+.ctx-prompt{position:fixed;left:50%;bottom:max(176px,calc(env(safe-area-inset-bottom) + 176px));transform:translateX(-50%) translateY(6px);z-index:6;pointer-events:none;padding:6px 14px;border-radius:6px;max-width:92vw;overflow:hidden;text-overflow:ellipsis;
+  background:rgba(11,18,32,.7);border:1px solid rgba(148,226,255,.18);font-size:12px;font-weight:800;letter-spacing:.12em;color:#dff3ff;white-space:nowrap;
+  opacity:0;transition:opacity .18s,transform .18s}
+.ctx-prompt.on{opacity:1;transform:translateX(-50%)}
+
+.ground-glow{position:fixed;inset:auto 0 0 0;height:42vh;z-index:4;pointer-events:none;opacity:0;transition:opacity .25s;
+  background:linear-gradient(0deg,rgba(255,150,60,.35),rgba(255,120,40,.12) 42%,transparent 78%)}
+.ground-glow.on{opacity:1;animation:groundpulse 1.1s ease-in-out infinite alternate}
+@keyframes groundpulse{from{opacity:.55}to{opacity:1}}
+
+/* Assist setting (menu): main-owned until meta.js SETTINGS owns it. */
+.assist-select{display:flex;align-items:center;justify-content:center;gap:5px;margin:10px auto 0;padding:5px;border-radius:12px;background:rgba(8,18,34,.6);border:1px solid var(--line);width:max-content;max-width:100%}
+.assist-label{font-size:8.5px;font-weight:900;letter-spacing:.24em;color:var(--ink-faint);padding:0 8px}
+.assist-btn{padding:7px 14px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--ink-dim);font:inherit;font-size:10.5px;font-weight:900;letter-spacing:.12em;cursor:pointer;min-height:34px}
+.assist-btn.on{color:#04202f;background:linear-gradient(180deg,#d9f6ff,#7dd3fc);border-color:rgba(230,251,255,.7)}
+.assist-btn:active{transform:scale(.96)}
+
+/* Touch-only pause affordance (a control, not a HUD readout). */
+.pause-fab{display:none}
+body[data-state="playing"] .pause-fab{align-items:center;justify-content:center}
+@media (pointer:coarse){body[data-state="playing"] .pause-fab{display:flex}}
+body.touch[data-state="playing"] .pause-fab{display:flex}
+.pause-fab{position:fixed;z-index:8;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));width:36px;height:36px;border-radius:50%;
+  border:1px solid rgba(165,216,255,.45);background:rgba(11,18,32,.55);color:#dff3ff;font-size:11px;font-weight:900;letter-spacing:.05em;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);cursor:pointer}
+
+/* Boost pad (§2.3 touch scheme), stacked above BRK. */
+#boost-btn{position:fixed;z-index:8;right:calc(max(22px,env(safe-area-inset-right)) + 102px);bottom:calc(max(26px,env(safe-area-inset-bottom)) + 88px);width:62px;height:62px;border-radius:50%;
+  border:1.5px solid rgba(125,253,230,.55);color:#e0fff7;font-weight:900;font-size:10px;letter-spacing:.08em;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;
+  background:radial-gradient(circle at 50% 30%,rgba(16,72,64,.7),rgba(4,18,16,.7));backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 10px 26px rgba(0,0,0,.4)}
+#boost-btn.pressed{background:radial-gradient(circle at 50% 30%,rgba(125,253,230,.85),rgba(13,90,78,.85));transform:scale(.93)}
+#stick{width:112px;height:112px}
+
+/* Reduced motion: the new flight HUD goes still too. */
+@media (prefers-reduced-motion:reduce){.ground-glow.on{animation:none}}
+body.reduce-motion .ground-glow.on{animation:none}
+
+/* Coarse pointers: lift the reticle above the thumb buttons (the buttons own
+   the bottom corners); the prompt rides above it. */
+@media (pointer:coarse){
+  .reticle{bottom:max(210px,calc(env(safe-area-inset-bottom) + 210px));width:64px;height:64px}
+  .ctx-prompt{bottom:max(292px,calc(env(safe-area-inset-bottom) + 292px))}
 }

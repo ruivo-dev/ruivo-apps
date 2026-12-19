@@ -9,24 +9,12 @@ import { SKYBOUND_VERSION } from "./version.js";
 import { createSkyboundOnline } from "./net.js"; // SB-015: SB-014 online client (daily board + ghosts)
 import { createPost, defaultGrade } from "./post.js"; // SB-032: core-only post composer (SB-031)
 
-/* ---------------- SB-021 control tuning (one-line tweaks) ----------------
-   The whole control scheme is this block + readInput() below. Every source
-   (WASD, arrows, gamepad stick, touch stick) produces the same canonical
-   {mx,my,mz} target, so tuning here changes all of them together.
-   - ACCEL: 1/s ramp of the forward axis (mz) back up toward cruise.
-   - DRAG:  1/s ramp of mz into the brake (higher = S/↓ bites faster).
-   - MAX_SPEED: cruise target of mz (1 = canonical full-forward).
-   - TURN: seconds for the steer axes (mx/my) to travel neutral -> full
-     deflection and back. 0.13s sits in the 120-150ms feel window.
-   - BRAKE_ASSIST: extra 1/s velocity damping while braking. hero.js's own
-     air brake (BRAKE_DRAG 2.7) alone takes ~1s to stop from cruise; this
-     input-layer assist is what makes S/↓ stop in well under 0.6s. */
-const ACCEL = 9;
-const DRAG = 18;
-const MAX_SPEED = 1;
-const MAX_THROTTLE = 1.35;   // SB-028: W/↑ throttle-up ceiling (cruise is 1)
-const THROTTLE_BOOST = 0.35;
-const TURN = 0.13;
+/* ---------------- SB-042 control tuning ----------------
+   The authoritative control spec is CONTROL_V4 below (input) plus §2.7 of
+   docs/skybound-redesign-r2.md (flight values live in hero.js/SB-043).
+   BRAKE_ASSIST is the one input-layer brake damping kept from SB-021: it is
+   what lets a brake hold stop in well under 0.6 s while hero.js keeps its own
+   air brake. No key drives it; it follows the §2.2 brake field. */
 const BRAKE_ASSIST = 6;
 
 const canvas = document.getElementById("scene");
@@ -246,7 +234,12 @@ const els = {
   saveNameBtn: $("save-name-btn"), nameStatus: $("name-status"),
   ghostChip: $("ghost-chip"), ghostName: $("ghost-name"),
   pops: $("pops"), stick: $("stick"), stickKnob: $("stick-knob"),
-  dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"),
+  dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"), boostBtn: $("boost-btn"),
+  // SB-042 control v4 HUD: reticle (flow arc + link numeral + dash pip), one
+  // contextual prompt, ground warning, assist setting, touch pause.
+  reticle: $("reticle"), flowArc: $("flow-arc"), dashPip: $("dash-pip"), linkNum: $("link-num"),
+  ctxPrompt: $("ctx-prompt"), groundGlow: $("ground-glow"),
+  assistSelect: $("assist-select"), pauseFab: $("pause-fab"),
   // SB-020 modes: HUD chip, menu selector, per-mode best labels, strike flash.
   modeChip: $("mode-chip"), modeSelect: $("mode-select"),
   modeClassicBtn: $("mode-classic"), modeStormBtn: $("mode-storm"),
@@ -274,7 +267,8 @@ function applyUpgrades() {
   // cooldown-multiplier (<1 = faster recharge) into that divisor.
   const dashDivisor = m.dashCd > 0 ? 1 / m.dashCd : 1;
   hero.upgrades = { ...(hero.upgrades || {}), thrust: m.thrust, dash: dashDivisor, dashCd: m.dashCd };
-  magnetRadius = MAGNET_BASE_RADIUS * m.magnetRadius;
+  // §2.5: the magnet is an upgrade toy, not the baseline - level 0 has no pull.
+  magnetRadius = magnetLevel() > 0 ? MAGNET_BASE_RADIUS * m.magnetRadius : 0;
 }
 function upgradeMax(u) {
   if (Array.isArray(u.costs) && u.costs.length) return u.costs.length;
@@ -391,6 +385,16 @@ function setMode(next) {
 }
 els.modeClassicBtn?.addEventListener("click", () => { sfx("ui"); setMode("classic"); els.modeClassicBtn.blur?.(); });
 els.modeStormBtn?.addEventListener("click", () => { sfx("ui"); setMode("storm"); els.modeStormBtn.blur?.(); });
+
+/* SB-042 assist setting (OFF / LIGHT / STRONG, persisted locally). */
+els.assistSelect?.addEventListener("click", (e) => {
+  const btn = e.target?.closest?.("[data-assist]");
+  if (!btn) return;
+  sfx("ui");
+  setAssist(btn.dataset.assist);
+  btn.blur?.();
+});
+els.pauseFab?.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseFab.blur?.(); });
 
 /* SB-012 first-run feather hint. Keyboard W = lift + thrust (binary), so the
    natural "hold W to fly forward" climbs straight over ring 1 (SB-009 sim:
@@ -576,6 +580,7 @@ function resetRun() {
   score = 0; combo = 1; comboT = 0; timeLeft = modeDef().seconds;
   stats.rings = stats.smashes = stats.rescues = stats.nearMiss = 0;
   shake = 0; fovKick = 0; bank = 0; mxSmooth = 0;
+  camYawOffset = 0; camPitchOffset = 0; camPathDelta = 0; camPush = 0; fovImpact = 0; // SB-042 camera v4
   elapsed = 0; lastNearMiss = -1;
   frenzyStartScore = null; bonusShards = 0; missionsDone = 0;
   // SB-020 Storm Rush run state.
@@ -589,18 +594,21 @@ function resetRun() {
   clearTimeout(pursuerWarnTimer);
   els.pursuerWarning?.classList.remove("on");
   startMission(0);
+  resetRingJudge(); // SB-042: pity/capture state for the fresh course
   snapCamera();
 }
 function clearTransientInput() {
   keys.clear();
   steer.mx = 0; steer.my = 0; steer.mz = 0; // SB-021: no stuck ramp across pause/run boundaries
+  ixSm = 0; iySm = 0; // SB-042: the single intent ramp restarts neutral
   dashQueued = false;
   strikeQueued = false; // SB-037: no queued strike across pause/run boundaries
-  releaseAimLock(); aim.x = 0; aim.y = 0; // SB-028: no stuck aim across pause/run boundaries
-  touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.brake = false; touch.climbT = 0;
-  els.stick.classList.remove("on");
-  els.dashBtn.classList.remove("pressed");
-  els.brakeBtn.classList.remove("pressed");
+  camYawOffset = 0; camPitchOffset = 0; camDragId = null; camStickHeld = false; // SB-042: no stuck camera look
+  touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.brake = false; touch.boost = false;
+  els.stick?.classList.remove("on");
+  els.dashBtn?.classList.remove("pressed");
+  els.brakeBtn?.classList.remove("pressed");
+  els.boostBtn?.classList.remove("pressed");
   els.strikeBtn?.classList.remove("pressed");
 }
 function startRun() {
@@ -618,6 +626,9 @@ function startRun() {
   els.pauseOverlay.classList.add("hidden");
   els.playBtn.blur?.();
   popup("GO!", null, "great");
+  // One contextual prompt, device-appropriate and short enough for 390 px.
+  const coarse = (() => { try { return matchMedia("(pointer:coarse)").matches; } catch { return false; } })();
+  showPrompt(coarse ? "STICK STEERS · AUTO-CRUISE" : "A/D TURN · W/S CLIMB/DIVE");
   showFeatherHint(); // SB-012: first-run only (localStorage flag), fine pointers only
 }
 function endRun() {
@@ -705,7 +716,7 @@ els.toMenuBtn.addEventListener("click", () => { sfx("ui"); goMenu(); });
 els.resumeBtn.addEventListener("click", () => { sfx("ui"); resumeGame(); });
 els.pauseRestartBtn.addEventListener("click", () => { sfx("ui"); startRun(); });
 els.pauseMenuBtn.addEventListener("click", () => { sfx("ui"); goMenu(); });
-els.pauseBtn.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseBtn.blur?.(); });
+els.pauseBtn?.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseBtn.blur?.(); });
 // SB-017 photo mode entry points (HUD button while playing; panel button while paused —
 // the HUD sits under the pause overlay then, so it needs its own reachable button).
 els.photoBtn?.addEventListener("click", () => { togglePhotoMode(); els.photoBtn.blur?.(); });
@@ -723,7 +734,7 @@ function toggleMute() {
   sound.resume(); // SB-009: unmuting is a gesture — make sure the ctx is running
   setMuted(!meta.muted);
 }
-els.muteBtn.addEventListener("click", () => { toggleMute(); els.muteBtn.blur?.(); });
+els.muteBtn?.addEventListener("click", () => { toggleMute(); els.muteBtn.blur?.(); });
 // SB-009: unlock audio on ANY first gesture (shop buys, menu taps on iOS where
 // only some handlers called resume). Sound.resume() no-ops once running.
 for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => sound.resume(), { capture: true });
@@ -755,6 +766,7 @@ const SCORE = { rings: 100, smashes: 150, rescues: 300, nearMiss: 50 };
 const COMBO_WINDOW = 3.5;
 const comboMult = (c) => c + 0.25 * (c - 1);
 function showCombo(pop = true) {
+  if (!els.combo) return;
   els.combo.textContent = combo > 1 ? `×${combo} COMBO` : "";
   if (!pop) return;
   els.combo.classList.remove("pop-anim");
@@ -772,7 +784,7 @@ function refreshCombo() {
   comboT = COMBO_WINDOW;
   if (combo > 1) showCombo(false);
 }
-function addShake(a) { shake = Math.min(1, shake + a); }
+function addShake(a) { shake = Math.min(CAM_SHAKE_MAX, shake + a); }
 function shardsEarned() {
   // Frenzy (SB-006): score gained in the final 10s counts double toward shards.
   const effective = frenzyStartScore === null ? score : frenzyStartScore + (score - frenzyStartScore) * 2;
@@ -857,6 +869,7 @@ world.onRing = (ring) => {
   const pos = itemPos(ring);
   const ringHex = (() => { try { return ring.mesh?.material?.color?.getHex?.() ?? 0x22d3ee; } catch { return 0x22d3ee; } })();
   if (ring.mesh) ring.mesh.visible = false;
+  ringImpact(); // SB-042 camera v4: 1-frame FOV -2 + 2 u push-in
   addHit(SCORE.rings, pos, ringHex, "RING", "rings", 26, 9);
   tryFx("ringShatter", pos, ringHex); // SB-025 x SB-027: torus fragments on pickup
   sfx("pickup", combo);
@@ -869,7 +882,7 @@ world.onSmash = (item) => {
   addHit(SCORE.smashes, pos, 0xffb020, "SMASH", "smashes", 40, 12, useSmashFx);
   if (useSmashFx) { try { fx.smashFX(pos, 0xffb020); } catch {} }
   else { try { fx.shockwave?.(pos, 0xffb020); } catch {} try { fx.kick?.(0.35); } catch {} }
-  addShake(0.35);
+  addShake(0.2);
   sfx("smash");
 };
 world.onRescue = (d) => {
@@ -885,9 +898,9 @@ world.onRescue = (d) => {
 hero.onEvent = (kind, data) => {
   if (state !== "playing") return; // game-over victory coasting must not score
   if (kind === "dash") {
-    fovKick = 8;
+    fovKick = CAM_FOV_DASH;
     dashKick = 1; // SB-032: brief post-grade punch (suppressed under reduced motion)
-    addShake(0.12);
+    addShake(0.05);
     // SB-025 x SB-027: exact hero-space afterimages (dashKick's built-in copies
     // are camera-relative; with hero data available we prefer the real thing).
     if (typeof fx.dashAfterimages === "function") {
@@ -899,7 +912,7 @@ hero.onEvent = (kind, data) => {
   } else if (kind === "wallHit") {
     if (combo > 1) popup("WALL HIT · COMBO LOST", hero.position, "bad");
     combo = 1; comboT = 0;
-    addShake(0.55);
+    addShake(0.5);
     try { fx.kick?.(0.5); } catch {}
     sfx("smash");
   } else if (kind === "nearMiss") {
@@ -914,69 +927,75 @@ hero.onEvent = (kind, data) => {
   }
 };
 
-/* ---------------- Input: keyboard + pointer-lock aim + touch stick + gamepad ---------------- */
+/* ============================================================================
+   SB-042 CONTROL SPEC v4 - FROZEN INPUT CONTRACT (§2.2, do not change here)
+   ============================================================================
+   main.js produces exactly ONE object per frame; hero.update() consumes it:
+
+     ix    -1..1  screen-space steer intent (already deadzoned/curved/ramped)
+     iy    -1..1  screen-space steer intent (up = climb)
+     boost bool   hold: +45% target speed, wider turn radius
+     brake bool   hold: -65% target speed, +35% turn rate
+     dash  bool   ONE-SHOT edge: impulse along the nose (consumed per frame)
+
+   No field is overloaded. Mouse / right stick / right-half touch drag move the
+   CAMERA only - they never write ix/iy. hero.js must read nothing else.
+   SB-043: implement the hero response to exactly these five fields. The legacy
+   bridge fields at the bottom of readInput() (mx/my/throttle/thrust) exist only
+   until SB-043 lands and must then be deleted here and in hero.js.
+   ========================================================================== */
+const CONTROL_V4 = Object.freeze({
+  INPUT_RAMP: 0.09,        // s, neutral -> full intent (one smoothing stage only)
+  STICK_DEADZONE_PAD: 0.12,
+  STICK_DEADZONE_TOUCH: 0.10,
+  STICK_SATURATION: 0.95,   // raw magnitude that maps to full intent
+  STICK_CURVE_EXP: 1.35,
+  TOUCH_STICK_R: 56,       // px
+  MOUSE_CAM_SENS: 0.0025,   // rad/px
+  CAM_RECENTER_RATE: 1.5,   // 1/s
+  YAW_ARC_MAX: THREE.MathUtils.degToRad(50),
+  PITCH_ARC_MAX: THREE.MathUtils.degToRad(35),
+});
 const keys = new Set();
 let dashQueued = false;
-const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, brake: false, climbT: 0 };
-const STICK_R = 52;
+const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, brake: false, boost: false };
+const TOUCH_STICK_R = CONTROL_V4.TOUCH_STICK_R;
 
-/* SB-028 pointer-lock mouse aim. Clicking the canvas while flying captures the
-   pointer; mouse deltas feed a self-centring virtual stick (aim.x/aim.y) that
-   adds to the keyboard stick. Esc releases (the browser owns that), and the HUD
-   chip mirrors the state. Sensitivity setting scales the deltas. */
-const aim = { x: 0, y: 0 };
-const MOUSE_SENS = 0.0045;   // stick units per pixel at sensitivity 1
-const AIM_DECAY = 2.4;       // 1/s return to centre when the mouse stops
-let pointerLocked = false;
-const aimChip = document.createElement("div");
-aimChip.className = "chip aim-chip";
-aimChip.id = "aim-chip";
-aimChip.hidden = true;
-// Top-left corner: the centred HUD row wraps under the mission chip on narrow
-// screens, so the aim state gets its own fixed spot (no CSS edit needed).
-aimChip.style.position = "fixed";
-aimChip.style.left = "max(12px, env(safe-area-inset-left))";
-aimChip.style.top = "max(12px, env(safe-area-inset-top))";
-aimChip.style.pointerEvents = "none";
-aimChip.style.zIndex = "6";
-aimChip.style.opacity = "0.92";
-document.body.append(aimChip);
-let aimChipText = "";
-const finePointer = (() => { try { return matchMedia("(pointer:fine)").matches; } catch { return true; } })();
-function syncAimChip() {
-  const show = finePointer && state === "playing" && !photoMode && !touch.active;
-  aimChip.hidden = !show;
-  const text = pointerLocked ? "🎯 MOUSE AIM · ESC" : "🖱 CLICK TO AIM";
-  if (aimChipText !== text) { aimChipText = text; aimChip.textContent = text; }
-}
-function requestAimLock() {
-  if (pointerLocked || photoMode) return;
-  try { const p = canvas.requestPointerLock?.(); p?.catch?.(() => {}); } catch {}
-}
-document.addEventListener("pointerlockchange", () => {
-  pointerLocked = document.pointerLockElement === canvas;
-  aim.x = 0; aim.y = 0;
-  document.body.classList.toggle("mouse-aim", pointerLocked);
-  syncAimChip();
+// One key, one job (§2.3). Aliases share an action; nothing owns two actions.
+const KEYMAP = Object.freeze({
+  KeyW: "pitchUp", ArrowUp: "pitchUp",
+  KeyS: "pitchDown", ArrowDown: "pitchDown",
+  KeyA: "yawLeft", ArrowLeft: "yawLeft",
+  KeyD: "yawRight", ArrowRight: "yawRight",
+  ShiftLeft: "boost", ShiftRight: "boost",
+  ControlLeft: "brake", ControlRight: "brake",
+  Space: "dash",
 });
-document.addEventListener("pointerlockerror", () => { pointerLocked = false; syncAimChip(); });
-addEventListener("mousemove", (e) => {
-  if (!pointerLocked) return;
-  const s = MOUSE_SENS * applied.sensitivity;
-  aim.x = THREE.MathUtils.clamp(aim.x + e.movementX * s, -1, 1);
-  aim.y = THREE.MathUtils.clamp(aim.y - e.movementY * s, -1, 1);
+const PADMAP = Object.freeze({
+  steerX: "left stick X", steerY: "left stick Y",
+  boost: "RT", brake: "LT", dash: "A / X", strike: "B", pause: "Start",
+  cameraX: "right stick X", cameraY: "right stick Y",
 });
-function releaseAimLock() {
-  try { if (document.pointerLockElement) document.exitPointerLock(); } catch {}
-}
-// Keep the on-screen control hint truthful for the v3 scheme (the line itself
-// is static HTML owned by SB-001; the copy ships with the input code here).
-{
-  const hint = document.querySelector(".hint");
-  if (hint) hint.textContent = "Auto-cruise · W/↑ throttle up · S/↓ brake · A/D or ←/→ turn · mouse aim: click · SPACE dash · J strike · P pause · F photo";
-  const note = document.querySelector("#overlay .controls-note");
-  if (note) note.innerHTML = "Auto-cruise flies forward · W/↑ throttle up · S/↓ brake · A/D or ←/→ turn · mouse aim: click canvas, Esc releases · SPACE/SHIFT dash · J / click / pad X strike<br>P pause · F photo mode · Touch: left thumb steers, double-tap climbs · right buttons strike/dash/brake · gamepad stick matches";
-}
+
+/* SB-042 camera look: mouse drag / right stick / right-half drag. This block
+   writes ONLY the camera orbit offsets (consumed by updateCamera v4); it can
+   never touch ix/iy. Pointer lock and the CLICK TO AIM chip are gone. */
+let camDragId = null, camDragX = 0, camDragY = 0, camStickHeld = false;
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "mouse" || state !== "playing" || photoMode) return;
+  camDragId = e.pointerId; camDragX = e.clientX; camDragY = e.clientY;
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== camDragId) return;
+  const dx = e.clientX - camDragX, dy = e.clientY - camDragY;
+  camDragX = e.clientX; camDragY = e.clientY;
+  camYawOffset -= dx * CONTROL_V4.MOUSE_CAM_SENS;
+  camPitchOffset = THREE.MathUtils.clamp(camPitchOffset - dy * CONTROL_V4.MOUSE_CAM_SENS, -0.6, 0.6);
+});
+function endCamDrag(e) { if (e.pointerId === camDragId) camDragId = null; }
+canvas.addEventListener("pointerup", endCamDrag);
+canvas.addEventListener("pointercancel", endCamDrag);
 
 addEventListener("keydown", (e) => {
   // SB-027: the settings panel owns the keyboard while it is open (Esc closes).
@@ -993,7 +1012,8 @@ addEventListener("keydown", (e) => {
   }
   if (!e.repeat && code === "KeyF") { enterPhotoMode(); return; }
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) && state === "playing") e.preventDefault();
-  if (code === "Space" || code === "ShiftLeft" || code === "ShiftRight") {
+  // §2.3: SPACE is the only dash key (Shift is boost, Ctrl is brake now).
+  if (code === "Space") {
     if (!e.repeat && state === "playing") dashQueued = true;
   }
   // SB-037: J is the strike key (the boss fight's attack input).
@@ -1001,7 +1021,6 @@ addEventListener("keydown", (e) => {
     if (!e.repeat && state === "playing") strikeQueued = true;
   }
   if (!e.repeat && (code === "KeyP" || code === "Escape")) {
-    if (code === "Escape" && pointerLocked) return; // SB-028: Esc releases aim first, doesn't pause
     togglePause(); return;
   }
   if (!e.repeat && code === "KeyM") toggleMute();
@@ -1014,32 +1033,22 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTransientInput(); if (state === "playing") pauseGame(); }
 });
 
-// Floating joystick: any touch press on the left ~55% of the canvas while
-// playing steers. SB-028: mouse presses engage pointer-lock aim instead, and a
-// double-tap on the stick half fires a climb pulse.
-let lastTapAt = 0, lastTapX = 0, lastTapY = 0;
+// Floating joystick: any touch press on the left 60% of the canvas while
+// playing steers (§2.3). The stick is a screen-space intent source; the touch
+// deadzone/saturation math is applied in readInput. No double-tap gesture.
 canvas.addEventListener("pointerdown", (e) => {
   sound.resume();
   if (photoMode) { photoPointerDown(e); return; } // SB-017: drag orbits (mouse + touch)
   if (state !== "playing" || touch.active) return;
-  if (e.pointerType === "mouse") {
-    // SB-037: once aim is locked, left-click is the alternate strike input;
-    // before that the click's job is capturing the pointer.
-    if (e.button === 0 && pointerLocked && state === "playing") strikeQueued = true;
-    else requestAimLock();
-    return;
-  }
-  if (e.clientX > innerWidth * 0.55) return; // right thumb owns dash/brake buttons
-  const now = performance.now();
-  if (now - lastTapAt < 320 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 90) touch.climbT = 0.75;
-  lastTapAt = now; lastTapX = e.clientX; lastTapY = e.clientY;
+  if (e.pointerType === "mouse") return; // mouse is camera look only (§2.3)
+  if (e.clientX > innerWidth * 0.6) return; // right thumb owns dash/brake/boost buttons
   touch.active = true; touch.id = e.pointerId;
   touch.ox = e.clientX; touch.oy = e.clientY;
   touch.mx = 0; touch.my = 0;
   if (e.pointerType === "touch" || e.pointerType === "pen") document.body.classList.add("touch");
-  els.stick.classList.add("on");
-  els.stick.style.transform = `translate(${touch.ox - 57}px, ${touch.oy - 57}px)`;
-  els.stickKnob.style.transform = "translate(-50%,-50%)";
+  els.stick?.classList.add("on");
+  if (els.stick) els.stick.style.transform = `translate(${touch.ox - TOUCH_STICK_R}px, ${touch.oy - TOUCH_STICK_R}px)`;
+  if (els.stickKnob) els.stickKnob.style.transform = "translate(-50%,-50%)";
   try { canvas.setPointerCapture(e.pointerId); } catch {}
 });
 canvas.addEventListener("pointermove", (e) => {
@@ -1047,16 +1056,17 @@ canvas.addEventListener("pointermove", (e) => {
   if (!touch.active || e.pointerId !== touch.id) return;
   let dx = e.clientX - touch.ox, dy = e.clientY - touch.oy;
   const len = Math.hypot(dx, dy);
-  if (len > STICK_R) { dx = dx / len * STICK_R; dy = dy / len * STICK_R; }
-  touch.mx = dx / STICK_R;
-  touch.my = -dy / STICK_R;
-  els.stickKnob.style.transform = `translate(-50%,-50%) translate(${dx}px,${dy}px)`;
+  if (len > TOUCH_STICK_R) { dx = dx / len * TOUCH_STICK_R; dy = dy / len * TOUCH_STICK_R; }
+  // Raw stick [-1,1]; deadzone/saturation/curve happen once, in readInput.
+  touch.mx = dx / TOUCH_STICK_R;
+  touch.my = -dy / TOUCH_STICK_R;
+  if (els.stickKnob) els.stickKnob.style.transform = `translate(-50%,-50%) translate(${dx}px,${dy}px)`;
 });
 function endStick(e) {
   if (photoMode) { photoPointerUp(e); return; } // SB-017
   if (e.pointerId !== touch.id) return;
   touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0;
-  els.stick.classList.remove("on");
+  els.stick?.classList.remove("on");
 }
 canvas.addEventListener("pointerup", endStick);
 canvas.addEventListener("pointercancel", endStick);
@@ -1076,12 +1086,12 @@ function bindHoldButton(el, onDown, onUp) {
 }
 bindHoldButton(els.dashBtn, () => { if (state === "playing" && !photoMode) dashQueued = true; }); // SB-017: frozen in photo
 bindHoldButton(els.brakeBtn, () => { touch.brake = true; }, () => { touch.brake = false; });
+if (els.boostBtn) bindHoldButton(els.boostBtn, () => { touch.boost = true; }, () => { touch.boost = false; });
 // SB-037: touch STRIKE button (queued like J; the hero owns the commitment).
 if (els.strikeBtn) bindHoldButton(els.strikeBtn, () => { if (state === "playing" && !photoMode) strikeQueued = true; });
 
-// Gamepad: the left stick is the same control as WASD/arrows (up = climb +
-// cruise, down = dive + brake), A/X dashes, B/LT brakes, RT overrides the
-// brake, Start pauses. No separate thrust button is needed: cruise is baseline.
+// Gamepad §2.3: left stick steers, RT boosts, LT brakes, A/X dashes, B strikes,
+// Start pauses, right stick moves the camera (never the steering intent).
 const padPrev = [];
 function pollGamepadEdges() {
   let pad = null;
@@ -1091,110 +1101,345 @@ function pollGamepadEdges() {
   const edge = (i) => { const on = pressed(i); const was = !!padPrev[i]; padPrev[i] = on; return on && !was; };
   if (edge(9) || edge(8)) togglePause();
   if ((edge(0) || edge(3)) && state === "playing") dashQueued = true;
-  if (edge(2) && state === "playing") strikeQueued = true; // SB-037: X strikes
+  if (edge(2) && state === "playing") strikeQueued = true; // SB-037: B strikes
   return pad;
 }
 const PAD_DEADZONE = 0.12;
+function padRaw(pad, i) {
+  const v = pad?.axes?.[i];
+  return Number.isFinite(v) ? THREE.MathUtils.clamp(v, -1, 1) : 0;
+}
 function padAxis(pad, i) {
   const v = pad?.axes?.[i] || 0;
   const a = Math.abs(v);
   if (a <= PAD_DEADZONE) return 0;
   // Rescale past the deadzone so the stick stays continuous: no jitter at
-  // rest, no jump when it leaves the deadzone.
+  // rest, no jump when it leaves the deadzone. (Photo-mode orbit uses this;
+  // the flight stick goes through shapeStick for the §2.7 curve instead.)
   return Math.sign(v) * Math.min(1, (a - PAD_DEADZONE) / (1 - PAD_DEADZONE));
 }
+// Touch-stick math (§2.7): deadzone -> rescale to saturation -> expo curve.
+// Direction is preserved; magnitude is the curved radius. Reused object.
+const _stick = { x: 0, y: 0, mag: 0 };
+function shapeStick(x, y, deadzone) {
+  const mag = Math.hypot(x, y);
+  if (!(mag > deadzone)) { _stick.x = 0; _stick.y = 0; _stick.mag = 0; return _stick; }
+  const span = Math.max(1e-6, CONTROL_V4.STICK_SATURATION - deadzone);
+  const n = Math.min(1, (mag - deadzone) / span);
+  const curved = Math.pow(n, CONTROL_V4.STICK_CURVE_EXP);
+  _stick.x = (x / mag) * curved;
+  _stick.y = (y / mag) * curved;
+  _stick.mag = curved;
+  return _stick;
+}
 // SB-009: reused input object (hero.update reads it synchronously) instead of
-// one fresh object literal per frame. SB-021: mz is the canonical forward axis
-// (+1 cruise, -1 brake); hero.js consumes the thrust/brake booleans derived
-// from it, so every source produces the identical canonical input.
-const _input = { mx: 0, my: 0, mz: 0, throttle: 0, thrust: false, dash: false, brake: false };
-// SB-021: one linear ramp for every source. A neutral->full steer swing takes
-// TURN seconds (120-150ms feel window), so a tap is a nudge and a hold reaches
-// full authority; the forward axis uses ACCEL forward and DRAG into the brake.
+// one fresh object literal per frame. §2.2 contract fields first; the legacy
+// bridge fields below them are SB-043's to delete.
+const _input = {
+  ix: 0, iy: 0, boost: false, brake: false, dash: false,
+  mx: 0, my: 0, mz: 1, throttle: 1, thrust: true,
+};
+let ixSm = 0, iySm = 0, lastSteerSource = "keys";
+// §2.1: one linear smoothing stage for every source (INPUT_RAMP seconds
+// neutral -> full). No second ramp, no per-source filter.
 function rampTo(cur, target, step) {
   return cur + Math.max(-step, Math.min(step, target - cur));
 }
 function readInput(dt = 0) {
   const pad = pollGamepadEdges();
   const d = Math.max(0, dt);
-
-  // SB-028: mouse aim is a self-centring stick: flick to turn, release to level.
-  if (pointerLocked) { const dec = Math.exp(-AIM_DECAY * d); aim.x *= dec; aim.y *= dec; }
-
-  // ---- raw target: screen/camera-relative steer (right = +mx turn, up = +my climb) ----
-  // WASD and arrows are EXACT aliases: each direction checks both key sets in
-  // the same expression, so W≡↑, S≡↓, A≡←, D≡→ by construction.
   const held = (...codes) => codes.some((c) => keys.has(c));
-  let tx = (held("KeyD", "ArrowRight") ? 1 : 0) - (held("KeyA", "ArrowLeft") ? 1 : 0);
-  let ty = (held("KeyW", "ArrowUp") ? 1 : 0) - (held("KeyS", "ArrowDown") ? 1 : 0);
-  if (touch.active) { tx = touch.mx; ty = touch.my; } // absolute stick replaces the digital sum
-  if (touch.climbT > 0) { touch.climbT = Math.max(0, touch.climbT - d); ty = Math.max(ty, 1); } // SB-028 double-tap climbs
-  tx = THREE.MathUtils.clamp(tx + aim.x + padAxis(pad, 0), -1, 1);
-  ty = THREE.MathUtils.clamp(ty + aim.y - padAxis(pad, 1), -1, 1);
 
-  // ---- brake axis [0,1]: S/↓ (or any stick pulled down), BRK, pad B/LT ----
-  let brakeAxis = Math.max(0, -ty);
-  if (held("KeyS", "ArrowDown")) brakeAxis = Math.max(brakeAxis, 1);
-  if (touch.brake) brakeAxis = Math.max(brakeAxis, 1);
-  const padBrake = Math.max(pad?.buttons[1]?.value || 0, pad?.buttons[6]?.value || 0);
-  if (pad?.buttons[1]?.pressed) brakeAxis = Math.max(brakeAxis, 1);
-  brakeAxis = Math.max(brakeAxis, padBrake);
-  const padThrottle = (pad?.buttons[7]?.value || 0) > 0.25;
-  if (padThrottle) brakeAxis = 0; // RT powers out of a brake
+  // ---- ONE source of ix/iy: touch stick > gamepad left stick > keys ----
+  let rawX = 0, rawY = 0;
+  if (touch.active) {
+    const s = shapeStick(touch.mx, touch.my, CONTROL_V4.STICK_DEADZONE_TOUCH);
+    rawX = s.x; rawY = s.y; lastSteerSource = "touch";
+  } else {
+    const px = padRaw(pad, 0), py = -padRaw(pad, 1); // pad up = +iy
+    if (Math.hypot(px, py) > 0) {
+      const s = shapeStick(px, py, CONTROL_V4.STICK_DEADZONE_PAD);
+      rawX = s.x; rawY = s.y; lastSteerSource = "gamepad";
+    } else {
+      rawX = (held("KeyD", "ArrowRight") ? 1 : 0) - (held("KeyA", "ArrowLeft") ? 1 : 0);
+      rawY = (held("KeyW", "ArrowUp") ? 1 : 0) - (held("KeyS", "ArrowDown") ? 1 : 0);
+      lastSteerSource = "keys";
+    }
+  }
+  // SB-026 x SB-027 settings: sensitivity scales the intent, invertY flips only
+  // the vertical steer axis.
+  rawX = THREE.MathUtils.clamp(rawX * applied.sensitivity, -1, 1);
+  rawY = THREE.MathUtils.clamp((applied.invertY ? -rawY : rawY) * applied.sensitivity, -1, 1);
 
-  // ---- canonical ramp + cap ----
-  const turnStep = d / TURN;
-  // Brake-first: while braking, the downward steer fades out so S/↓ stops you
-  // instead of power-diving into the street (hover assist then settles y).
-  // SB-026 x SB-027: sensitivity scales every steer source; invert Y flips the
-  // steer axis only (the brake axis stays physical: down still brakes).
-  const sens = applied.sensitivity;
-  const steerYRaw = applied.invertY ? -ty : ty;
-  const steerY = THREE.MathUtils.clamp(steerYRaw * sens, -1, 1) * (1 - brakeAxis);
-  steer.mx = rampTo(steer.mx, THREE.MathUtils.clamp(tx * sens, -1, 1), turnStep);
-  steer.my = rampTo(steer.my, steerY, turnStep);
-  const mag = Math.hypot(steer.mx, steer.my);
-  if (mag > MAX_SPEED) { steer.mx *= MAX_SPEED / mag; steer.my *= MAX_SPEED / mag; }
-  // Forward axis: 0 brake = MAX_SPEED cruise, 0.5 = neutral, 1 = full brake (-1).
-  // SB-028: W/↑ (or RT) is throttle-up past cruise; S/↓ brakes as before.
-  let mzTarget = MAX_SPEED - (MAX_SPEED + 1) * brakeAxis;
-  if (held("KeyW", "ArrowUp") || padThrottle) mzTarget = Math.min(MAX_THROTTLE, mzTarget + THROTTLE_BOOST);
-  steer.mz = rampTo(steer.mz, mzTarget, d * (mzTarget > steer.mz ? ACCEL : DRAG));
+  // ---- assist funnel (§2.4) bends the desired direction, never fights ----
+  const fun = applyFunnelToIntent(rawX, rawY);
+  let ixT = fun.ix, iyT = fun.iy;
 
-  _input.mx = steer.mx;
-  _input.my = steer.my;
-  _input.mz = steer.mz;
-  _input.throttle = steer.mz; // SB-028: true throttle axis for the flight spring
-  _input.thrust = steer.mz > 0.02; // auto-forward cruise baseline: true unless braking
-  _input.brake = steer.mz < -0.02;
-  _input.dash = dashQueued;
+  // ---- ground assist (§2.4): gentle pitch-up below y=5, no hard floor ----
+  const lowAlt = state === "playing" && hero.position.y < GROUND_ASSIST_Y;
+  if (lowAlt) {
+    const low01 = 1 - THREE.MathUtils.clamp(hero.position.y / GROUND_ASSIST_Y, 0, 1);
+    iyT = THREE.MathUtils.clamp(iyT + (GROUND_PITCH_UP * d * low01) / CONTROL_V4.PITCH_ARC_MAX, -1, 1);
+  }
+
+  // ---- ONE 90 ms ramp into the frozen contract ----
+  const step = d / CONTROL_V4.INPUT_RAMP;
+  ixSm = rampTo(ixSm, ixT, step);
+  iySm = rampTo(iySm, iyT, step);
+
+  // §2.3: right stick / mouse drag move the CAMERA only - never ix/iy.
+  const rx = padRaw(pad, 2), ry = padRaw(pad, 3);
+  camStickHeld = Math.abs(rx) > 0 || Math.abs(ry) > 0;
+  if (camStickHeld) {
+    camYawOffset -= rx * 2.2 * d;
+    camPitchOffset = THREE.MathUtils.clamp(camPitchOffset - ry * 1.6 * d, -0.6, 0.6);
+  }
+
+  // ---- buttons: each key does exactly one job (§2.3) ----
+  const padBoost = (pad?.buttons[7]?.value || 0) > 0.25;
+  const padBrake = (pad?.buttons[6]?.value || 0) > 0.25 || !!pad?.buttons[6]?.pressed;
+  const boost = held("ShiftLeft", "ShiftRight") || padBoost || touch.boost;
+  const touchHardTurn = touch.active && Math.hypot(touch.mx, touch.my) > 0.85;
+  const brake = held("ControlLeft", "ControlRight") || padBrake || touch.brake || (touchHardTurn && !boost);
+
+  _input.ix = ixSm; _input.iy = iySm;
+  _input.boost = boost; _input.brake = brake; _input.dash = dashQueued;
+  // QA/compat mirror of the canonical steer (getState().steer).
+  steer.mx = ixSm; steer.my = iySm; steer.mz = _input.throttle;
+  // ---- legacy bridge for the pre-SB-043 hero (delete with SB-043) ----
+  _input.mx = _input.ix;
+  _input.my = _input.iy;
+  _input.throttle = boost ? 1.35 : (brake ? 0 : 1);
+  _input.mz = _input.throttle;
+  _input.thrust = true;
   return _input;
 }
 
-/* ---------------- Camera v3: spring chase + bank + FOV + collision ----------------
-   SB-028. The chase spring runs on the hero's horizontal heading with full-vector
-   velocity feed-forward (no steady-state lag), looks ahead along hero.forward,
-   banks with the measured turn rate, widens FOV with speed (bounded), and is
-   collision-free: every frame the hero->camera segment is sampled against
-   world.collideSphere and the camera pulls in before the first tower. */
+/* ---------------- SB-042: assist, funnel, pity ramp, swept ring capture ----------------
+   Assist is a nudge, never a magnet (§2.4):
+   - funnel: bend the desired direction toward the next un-taken ring inside
+     14 u / 28° when the player is not steering >60° away;
+   - capture radius follows the effective level: OFF 3.0 / LIGHT 3.4 / STRONG 3.8;
+   - pity: 3 consecutive judged misses raise the effective level one step for
+     the next 3 rings, then it decays. Never surfaced in the HUD.
+   The base level is a main-owned setting (localStorage) until meta.js
+   SETTINGS can own it. Default LIGHT. */
+const ASSIST_LEVELS = ["OFF", "LIGHT", "STRONG"];
+const ASSIST_RANK = { OFF: 0, LIGHT: 1, STRONG: 2 };
+const ASSIST_CAPTURE_R = { OFF: 3.0, LIGHT: 3.4, STRONG: 3.8 };
+const ASSIST_FUNNEL = { OFF: 0, LIGHT: 0.25, STRONG: 0.45 };
+const FUNNEL_RANGE = 14;
+const FUNNEL_CONE = THREE.MathUtils.degToRad(28);
+const FUNNEL_AWAY = THREE.MathUtils.degToRad(60);
+const PITY_MISSES = 3;
+const PITY_RINGS = 3;
+const MISS_JUDGE_R = 10;      // plane crossings further out are not judged
+const RING_PLANE_TOL = 1.5;
+const RING_FALLBACK_R = 3.4;  // defensive until SB-040 exposes ring.radius
+const ASSIST_KEY = "skybound-assist-v1";
+const GROUND_ASSIST_Y = 5;
+const GROUND_PITCH_UP = 1.5;  // rad/s of pitch-up below y=5
+
+function loadAssistLevel() {
+  try { const v = localStorage.getItem(ASSIST_KEY); if (ASSIST_LEVELS.includes(v)) return v; } catch {}
+  return "LIGHT";
+}
+let assistBase = loadAssistLevel();
+let assistPityRings = 0;   // rings left on the pity boost
+let assistMissStreak = 0;  // consecutive judged misses
+function assistEffective() {
+  const rank = ASSIST_RANK[assistBase] ?? 1;
+  return ASSIST_LEVELS[Math.min(2, rank + (assistPityRings > 0 ? 1 : 0))];
+}
+function captureRadius() { return ASSIST_CAPTURE_R[assistEffective()] ?? 3.4; }
+function setAssist(level, persist = true) {
+  if (!ASSIST_LEVELS.includes(level)) return false;
+  assistBase = level;
+  assistPityRings = 0; assistMissStreak = 0;
+  renderAssistUI();
+  if (persist) { try { localStorage.setItem(ASSIST_KEY, level); } catch {} }
+  return true;
+}
+function renderAssistUI() {
+  if (!els.assistSelect) return;
+  for (const btn of els.assistSelect.querySelectorAll("[data-assist]")) {
+    const on = btn.dataset.assist === assistBase;
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-checked", on ? "true" : "false");
+  }
+}
+function noteRingMiss() {
+  if (assistPityRings > 0) { assistPityRings--; return; } // a miss spends pity too
+  assistMissStreak++;
+  if (assistMissStreak >= PITY_MISSES) { assistPityRings = PITY_RINGS; assistMissStreak = 0; }
+}
+function noteRingHit() {
+  assistMissStreak = 0;
+  if (assistPityRings > 0) assistPityRings--;
+}
+
+// --- hero-relative intent basis (the mouse camera can never move ix/iy) ---
+const _heroFlat = new THREE.Vector3();
+const _heroUp = new THREE.Vector3();
+const _intentDir = new THREE.Vector3();
+const _ringDir = new THREE.Vector3();
+const _bentDir = new THREE.Vector3();
+const _intentResult = { ix: 0, iy: 0 };
+function heroBasis() {
+  _heroFlat.set(hero.forward.x, 0, hero.forward.z);
+  if (_heroFlat.lengthSq() < 1e-6) _heroFlat.set(0, 0, -1);
+  _heroFlat.normalize();
+  _heroUp.crossVectors(hero._right, hero.forward).normalize();
+}
+function intentToDir(ix, iy, out) {
+  out.copy(hero.forward);
+  out.applyAxisAngle(_heroUp, -ix * CONTROL_V4.YAW_ARC_MAX);
+  out.applyAxisAngle(hero._right, iy * CONTROL_V4.PITCH_ARC_MAX);
+  return out.normalize();
+}
+function dirToIntent(dir, out) {
+  const x = dir.dot(hero._right);
+  const pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
+  out.ix = THREE.MathUtils.clamp(Math.atan2(x, dir.dot(_heroFlat)) / CONTROL_V4.YAW_ARC_MAX, -1, 1);
+  out.iy = THREE.MathUtils.clamp(pitch / CONTROL_V4.PITCH_ARC_MAX, -1, 1);
+  return out;
+}
+function nearestRing() {
+  let best = null, bestD = Infinity;
+  for (const r of world.rings || []) {
+    if (!r || r.taken) continue;
+    const p = itemPos(r);
+    if (!p) continue;
+    const d = p.distanceTo(hero.position);
+    if (d < bestD) { bestD = d; best = r; }
+  }
+  return best ? { ring: best, pos: itemPos(best), dist: bestD } : null;
+}
+function applyFunnelToIntent(ix, iy) {
+  _intentResult.ix = ix; _intentResult.iy = iy;
+  const strength = ASSIST_FUNNEL[assistEffective()] || 0;
+  if (strength <= 0 || state !== "playing") return _intentResult;
+  const near = nearestRing();
+  if (!near || !near.pos || near.dist > FUNNEL_RANGE) return _intentResult;
+  heroBasis();
+  _ringDir.copy(near.pos).sub(hero.position).normalize();
+  const headingAngle = hero.forward.angleTo(_ringDir);
+  if (headingAngle > FUNNEL_CONE) return _intentResult;
+  intentToDir(ix, iy, _intentDir);
+  if (_intentDir.angleTo(_ringDir) > FUNNEL_AWAY) return _intentResult; // player said no
+  const alignment = Math.max(0, Math.cos(headingAngle));
+  const w = strength * (1 - near.dist / FUNNEL_RANGE) * alignment;
+  if (w <= 1e-4) return _intentResult;
+  _bentDir.copy(_intentDir).lerp(_ringDir, Math.min(1, w)).normalize();
+  return dirToIntent(_bentDir, _intentResult);
+}
+
+// --- swept ring capture (§2.5): plane crossing, not a point sphere ---
+const _prevHeroPos = new THREE.Vector3();
+const _heroPosNow = new THREE.Vector3();
+const _ringNormal = new THREE.Vector3();
+const _ringSeg = new THREE.Vector3();
+const _ringCross = new THREE.Vector3();
+function ringRadiusOf(r) {
+  return Number.isFinite(r?.radius) && r.radius > 0 ? r.radius : RING_FALLBACK_R;
+}
+// Returns { hit, r, crossed }. r = distance from ring centre at the crossing.
+function sweptRingCross(r, p0, p1, captureR) {
+  const C = itemPos(r);
+  if (!C) return { hit: false, r: Infinity, crossed: false };
+  if (r.mesh) r.mesh.getWorldDirection(_ringNormal);
+  else _ringNormal.set(0, 0, 1);
+  const d0 = _ringSeg.copy(p0).sub(C).dot(_ringNormal);
+  const d1 = _ringSeg.copy(p1).sub(C).dot(_ringNormal);
+  let t = -1;
+  if ((d0 <= 0 && d1 >= 0) || (d0 >= 0 && d1 <= 0)) {
+    if (d0 !== d1) t = d0 / (d0 - d1);
+    else t = 1;
+  } else if (Math.abs(d1) < RING_PLANE_TOL && Math.abs(d1) < Math.abs(d0) - 1e-6) {
+    t = 1; // within the plane tolerance and still moving toward the plane
+  }
+  if (t < 0) return { hit: false, r: Infinity, crossed: false };
+  _ringCross.copy(p0).lerp(p1, THREE.MathUtils.clamp(t, 0, 1));
+  const rAt = _ringCross.distanceTo(C);
+  return { hit: rAt <= captureR, r: rAt, crossed: true };
+}
+function captureRing(r) {
+  r.taken = true;
+  r._pityCounted = true;
+  if (r.mesh) r.mesh.visible = false;
+  noteRingHit();
+  world.onRing(r); // scores/effects through the existing bridge (guards _scored)
+  // Rings skipped in course order feed the NEXT ring's pity, not this one.
+  const idx = Number.isFinite(r.courseIndex) ? r.courseIndex : -1;
+  if (idx >= 0) for (const o of world.rings || []) {
+    if (!o || o === r || o.taken || o._pityCounted) continue;
+    if (Number.isFinite(o.courseIndex) && o.courseIndex < idx) { o._pityCounted = true; noteRingMiss(); }
+  }
+}
+function resetRingJudge() {
+  assistPityRings = 0; assistMissStreak = 0;
+  for (const r of world.rings || []) { if (r) r._pityCounted = false; }
+  _prevHeroPos.copy(hero.position);
+}
+function updateRingCapture() {
+  if (state !== "playing") { _prevHeroPos.copy(hero.position); return; }
+  _heroPosNow.copy(hero.position);
+  const capR = captureRadius();
+  for (const r of world.rings || []) {
+    if (!r || r.taken) continue;
+    const res = sweptRingCross(r, _prevHeroPos, _heroPosNow, capR);
+    if (!res.crossed) continue;
+    if (res.hit) captureRing(r);
+    else if (!r._pityCounted && res.r <= MISS_JUDGE_R) { r._pityCounted = true; noteRingMiss(); }
+  }
+  _prevHeroPos.copy(_heroPosNow);
+}
+
+/* ---------------- Camera v4 (§2.6): horizon-locked, path-framed chase ----------------
+   The camera is a tool with a job: keep the hero and the next ring framed, stay
+   behind the line, and never move the horizon under the player's hands.
+   - bank is always 0 (the hero banks, not the frame) - CAM_BANK 0;
+   - position chases blend(hero forward, toward next ring, 0.35), clamped ±35°;
+   - look-at = hero + forward*6 + next-ring direction*3;
+   - distance 9.5 + 2.5·speedN, height 3.2 + 0.8·speedN, spring K26/D11;
+   - FOV 58 (+ user offset) + 8·speedN + dash kick, hard bounds 50-78;
+   - shake budget 0.35 max; handheld drift only at idle, never while steering;
+   - threading a ring is impact, not shake: 1-frame FOV -2 and a 2 u push-in;
+   - tower pull-in from v3 is kept as-is (it was good engineering). */
 const camPos = new THREE.Vector3(0, 18, 22);
 const camVel = new THREE.Vector3();
 const _desired = new THREE.Vector3();
 const _look = new THREE.Vector3();
 const _normal = new THREE.Vector3();
 const _camFwd = new THREE.Vector3();
+const _camPathFwd = new THREE.Vector3();
 const _camDir = new THREE.Vector3();
 const _camProbe = new THREE.Vector3();
 const _camAnchor = new THREE.Vector3();
 const _camNormal = new THREE.Vector3();
-const CAM_K = 20, CAM_DAMP = 8;      // spring stiffness / damping
+const _camOffset = new THREE.Vector3();
+const _camRingDir = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _qaDir = new THREE.Vector3(); // SB-042 QA teleport helper
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const CAM_DIST = 9.5, CAM_DIST_SPEED = 2.5;
+const CAM_HEIGHT = 3.2, CAM_HEIGHT_SPEED = 0.8;
+const CAM_SPRING_K = 26, CAM_DAMP = 11;
 const CAM_RADIUS = 0.9;              // clearance sphere used for the pull-in
 const CAM_MIN_DIST = 2.6;            // closest the camera may be dragged in
-const CAM_STEPS = 9;                // samples along the hero->camera segment
-const CAM_BASE_FOV = 2;              // flight framing offset on top of the FOV setting
-const CAM_SPEED_FOV = 14;            // max speed kick
-const FOV_MIN = 48, FOV_MAX = 98;    // hard bounds: the kick can never run away
-let prevCamYaw = 0, camTurnRate = 0;
+const CAM_STEPS = 9;                 // samples along the hero->camera segment
+const CAM_LOOKAHEAD = 6.0;
+const CAM_RING_LOOK = 3.0;
+const CAM_PATH_BLEND = 0.35;
+const CAM_PATH_CLAMP = THREE.MathUtils.degToRad(35);
+const CAM_PATH_RESPONSE = 7;
+const CAM_FOV_BASE = 58, CAM_FOV_SPEED = 8, CAM_FOV_DASH = 4;
+const CAM_FOV_MIN = 50, CAM_FOV_MAX = 78;
+const CAM_SHAKE_MAX = 0.35;
+const CAM_SPEED_REF = 60;
+let camYawOffset = 0, camPitchOffset = 0; // optional look, auto-recenters (§2.3)
+let camPathDelta = 0;                    // smoothed path-framing bend (rad)
+let camPush = 0, fovImpact = 0;          // ring impact: 2 u push-in, 1-frame FOV -2
 let camPullIns = 0, camSafetyPushes = 0; // QA counters (window.__skybound.getCameraAudit)
 let qaCamAudit = false, qaCamTowerHits = 0, qaCamFrames = 0, qaCamMaxPush = 0;
 
@@ -1202,12 +1447,12 @@ function snapCamera() {
   _camFwd.set(hero.forward.x, 0, hero.forward.z);
   if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
   _camFwd.normalize();
-  camPos.copy(hero.position).addScaledVector(_camFwd, -11);
-  camPos.y = hero.position.y + 4.5;
+  camPos.copy(hero.position).addScaledVector(_camFwd, -CAM_DIST);
+  camPos.y = hero.position.y + CAM_HEIGHT;
   camVel.set(0, 0, 0);
   camera.position.copy(camPos);
-  prevCamYaw = Math.atan2(-hero.forward.x, -hero.forward.z);
-  camTurnRate = 0;
+  camPathDelta = 0;
+  camPush = 0; fovImpact = 0;
 }
 // Pull the camera in along the hero->camera segment before it enters a tower.
 function cameraCollision(anchor, target) {
@@ -1230,22 +1475,57 @@ function cameraCollision(anchor, target) {
 }
 function updateCamera(dt) {
   const speed = hero.velocity.length();
-  const speedN = Math.min(1, speed / 50);
-  const dist = 10.5 + speedN * 4;
-  const height = 4.2 + speedN * 1.4;
+  const speedN = Math.min(1, speed / CAM_SPEED_REF);
   // Chase the horizontal heading: a steep climb must not drag the camera into
   // the street, so the offset uses forward flattened on Y.
   _camFwd.set(hero.forward.x, 0, hero.forward.z);
   if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
   _camFwd.normalize();
-  // Anchor behind the heading + above the hero; velocity feed-forward cancels
-  // the spring's steady-state lag on every axis (SB-009 did z only).
-  _desired.copy(hero.position).addScaledVector(_camFwd, -dist);
-  _desired.y = Math.max(2.4, hero.position.y + height);
-  _desired.addScaledVector(hero.velocity, (CAM_DAMP / CAM_K) * 0.55);
-  camVel.x += ((_desired.x - camPos.x) * CAM_K - camVel.x * CAM_DAMP) * dt;
-  camVel.y += ((_desired.y - camPos.y) * CAM_K - camVel.y * CAM_DAMP) * dt;
-  camVel.z += ((_desired.z - camPos.z) * CAM_K - camVel.z * CAM_DAMP) * dt;
+
+  // --- path framing: bend toward the next ring, clamped, eased ---
+  const next = nearestRing();
+  let targetDelta = 0;
+  if (next && next.pos) {
+    _camRingDir.copy(next.pos).sub(hero.position);
+    _camRingDir.y = 0;
+    if (_camRingDir.lengthSq() > 1e-6) {
+      _camRingDir.normalize();
+      const crossY = _camFwd.z * _camRingDir.x - _camFwd.x * _camRingDir.z;
+      const delta = Math.atan2(crossY, _camFwd.dot(_camRingDir));
+      targetDelta = THREE.MathUtils.clamp(delta, -CAM_PATH_CLAMP, CAM_PATH_CLAMP) * CAM_PATH_BLEND;
+    }
+  }
+  camPathDelta += (targetDelta - camPathDelta) * (1 - Math.exp(-CAM_PATH_RESPONSE * dt));
+  const pc = Math.cos(camPathDelta), ps = Math.sin(camPathDelta);
+  _camPathFwd.set(_camFwd.x * pc + _camFwd.z * ps, 0, -_camFwd.x * ps + _camFwd.z * pc).normalize();
+
+  // --- optional camera look (mouse drag / right stick); auto-recenters ---
+  if (camDragId === null && !camStickHeld) {
+    const recenter = 1 - Math.exp(-CONTROL_V4.CAM_RECENTER_RATE * dt);
+    camYawOffset += (0 - camYawOffset) * recenter;
+    camPitchOffset += (0 - camPitchOffset) * recenter;
+  }
+
+  // --- desired chase position: closer + calmer ---
+  camPush *= Math.exp(-12 * dt);
+  if (applied.reducedMotion) camPush = 0;
+  const dist = CAM_DIST + CAM_DIST_SPEED * speedN - camPush;
+  const height = CAM_HEIGHT + CAM_HEIGHT_SPEED * speedN;
+  _camOffset.copy(_camPathFwd).multiplyScalar(-dist);
+  _camOffset.y = height;
+  if (camYawOffset) _camOffset.applyAxisAngle(WORLD_UP, camYawOffset);
+  if (camPitchOffset) {
+    _camRight.crossVectors(_camPathFwd, WORLD_UP);
+    _camOffset.applyAxisAngle(_camRight, camPitchOffset);
+  }
+  _desired.copy(hero.position).add(_camOffset);
+  _desired.y = Math.max(2.4, _desired.y);
+  // Full-vector velocity feed-forward cancels the spring's steady-state lag
+  // at speed: lag = v·D/K, so feed exactly D/K of the velocity.
+  _desired.addScaledVector(hero.velocity, CAM_DAMP / CAM_SPRING_K);
+  camVel.x += ((_desired.x - camPos.x) * CAM_SPRING_K - camVel.x * CAM_DAMP) * dt;
+  camVel.y += ((_desired.y - camPos.y) * CAM_SPRING_K - camVel.y * CAM_DAMP) * dt;
+  camVel.z += ((_desired.z - camPos.z) * CAM_SPRING_K - camVel.z * CAM_DAMP) * dt;
   camPos.addScaledVector(camVel, dt);
   if (camPos.y < 1.6) camPos.y = 1.6;
   // Tower-safe pull-in (raycast-less: sphere samples along the segment).
@@ -1271,41 +1551,48 @@ function updateCamera(dt) {
   }
 
   camera.position.copy(camPos);
-  if (shake > 0.01) {
-    camera.position.x += (Math.random() - 0.5) * shake * 0.9;
-    camera.position.y += (Math.random() - 0.5) * shake * 0.9;
+  // --- shake: a budgeted, temporary modifier (never a permanent ride) ---
+  const shakeNow = applied.reducedMotion ? 0 : shake;
+  if (shakeNow > 0.01) {
+    camera.position.x += (Math.random() - 0.5) * shakeNow * 0.6;
+    camera.position.y += (Math.random() - 0.5) * shakeNow * 0.6;
   }
-  // Look ahead along the nose (plus a dash of velocity): read where you're going.
-  _look.copy(hero.position).addScaledVector(hero.forward, 7).addScaledVector(hero.velocity, 0.12);
+  // --- look-at: hero + forward*6 + next-ring direction*3 ---
+  _look.copy(hero.position).addScaledVector(hero.forward, CAM_LOOKAHEAD);
+  if (next && next.pos) {
+    _camRingDir.copy(next.pos).sub(hero.position).normalize();
+    _look.addScaledVector(_camRingDir, CAM_RING_LOOK);
+  }
   _look.y += 1.1;
   camera.lookAt(_look);
-  // Bank into the turn: measured yaw rate (heading change), smoothed, so the
-  // horizon tilts with the actual turn instead of raw key state.
-  const yawNow = Math.atan2(-hero.forward.x, -hero.forward.z);
-  let dy = yawNow - prevCamYaw;
-  if (dy > Math.PI) dy -= Math.PI * 2; else if (dy < -Math.PI) dy += Math.PI * 2;
-  prevCamYaw = yawNow;
-  if (dt > 0) camTurnRate += (dy / dt - camTurnRate) * (1 - Math.exp(-6 * dt));
-  mxSmooth += (readMx - mxSmooth) * (1 - Math.exp(-8 * dt));
-  const bankTarget = THREE.MathUtils.clamp(camTurnRate * 0.16 - mxSmooth * 0.05, -0.3, 0.3);
-  bank += (bankTarget - bank) * (1 - Math.exp(-6 * dt));
-  camera.rotateZ(bank);
-  // Subtle handheld drift at speed (deterministic sines, reduced-motion aware).
-  const drift = applied.reducedMotion ? 0 : speedN * 0.012;
+
+  // --- horizon locked: bank is always 0 (§2.6). The hero banks, not the frame. ---
+  bank = 0;
+  mxSmooth = 0;
+
+  // --- handheld drift only at idle, never while steering ---
+  const steering = Math.abs(_input.ix) + Math.abs(_input.iy) > 0.02;
+  const drift = (applied.reducedMotion || steering || speedN > 0.05) ? 0 : 0.008;
   if (drift > 0.001) {
     const tt = performance.now() * 0.001;
     camera.rotateX(Math.sin(tt * 7.3) * Math.sin(tt * 3.1) * drift);
     camera.rotateY(Math.sin(tt * 5.7 + 1.3) * Math.sin(tt * 2.9) * drift * 0.8);
   }
 
+  // --- FOV: 58 base (+ user setting offset) + 8·speedN + dash, bounds 50-78 ---
   fovKick = THREE.MathUtils.clamp(fovKick, -6, 10) * Math.exp(-3 * dt);
-  const targetFov = THREE.MathUtils.clamp(baseFov + CAM_BASE_FOV + speedN * CAM_SPEED_FOV + fovKick, FOV_MIN, FOV_MAX);
+  const impact = applied.reducedMotion ? 0 : fovImpact; fovImpact = 0; // exactly one frame
+  const fovBase = THREE.MathUtils.clamp(CAM_FOV_BASE + (applied.fov - 62), 50, 70);
+  const fovExtra = applied.reducedMotion ? 0 : speedN * CAM_FOV_SPEED + fovKick + impact;
+  const targetFov = THREE.MathUtils.clamp(fovBase + fovExtra, CAM_FOV_MIN, CAM_FOV_MAX);
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-8 * dt));
     camera.updateProjectionMatrix();
   }
-  shake *= Math.exp(-5 * dt);
+  shake *= Math.exp(-8 * dt);
 }
+// Ring threaded = impact, not shake (§2.6): one-frame FOV -2 and a 2 u push-in.
+function ringImpact() { fovImpact = -2; camPush = 2; }
 let readMx = 0;
 
 /* ---------------- SB-017 photo mode ----------------
@@ -2228,38 +2515,45 @@ function updateGrade(dt) {
   try { post.setGrade(_postGrade); } catch {}
 }
 
-/* ---------------- HUD ---------------- */
+/* ---------------- HUD (SB-042: §4.6 four-element budget) ---------------- */
 const hudCache = {};
-function setText(el, key, val) { if (hudCache[key] !== val) { hudCache[key] = val; el.textContent = val; } }
+function setText(el, key, val) { if (!el) return; if (hudCache[key] !== val) { hudCache[key] = val; el.textContent = val; } }
+// 4/4: one contextual prompt, max 2 s, then it is gone.
+let promptHideAt = 0;
+function showPrompt(text, ms = 2000) {
+  if (!els.ctxPrompt) return;
+  els.ctxPrompt.textContent = text;
+  els.ctxPrompt.classList.add("on");
+  promptHideAt = performance.now() + ms;
+}
+function updatePrompt() {
+  if (promptHideAt && performance.now() > promptHideAt) {
+    promptHideAt = 0;
+    els.ctxPrompt?.classList.remove("on");
+  }
+}
+// 3/4: reticle - dash pip now; flow arc + link numeral are SB-044's to fill.
+function updateReticle() {
+  const ready01 = Math.round(THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1) * 100) / 100;
+  if (hudCache.dashPip !== ready01) {
+    hudCache.dashPip = ready01;
+    if (els.dashPip) els.dashPip.style.strokeDasharray = `${ready01 * 100} 100`;
+  }
+  const link = combo > 1 ? `×${combo}` : "";
+  if (hudCache.link !== link) { hudCache.link = link; if (els.linkNum) els.linkNum.textContent = link; }
+}
 function updateHUD() {
   setText(els.score, "score", score);
   setText(els.timer, "timer", `${Math.ceil(timeLeft)}s`);
-  // SB-009: cache the danger toggle + bar transforms (rounded to 1%) so steady
-  // states (e.g. dash ready) don't rewrite styles 60x/s.
+  // SB-009: cache the danger toggle so steady states don't rewrite styles 60x/s.
   const danger = state === "playing" && timeLeft <= 10;
-  if (hudCache.danger !== danger) { hudCache.danger = danger; els.timer.classList.toggle("danger", danger); }
-  const frenzyOn = state === "playing" && timeLeft <= 10;
-  if (hudCache.frenzyOn !== frenzyOn) {
-    hudCache.frenzyOn = frenzyOn;
-    els.frenzy?.classList.toggle("on", frenzyOn);
-    els.timer.classList.toggle("frenzy-chip", frenzyOn);
-  }
+  if (hudCache.danger !== danger) { hudCache.danger = danger; els.timer?.classList.toggle("danger", danger); }
   if (state === "playing") updateMissionHUD();
-  // Live preview only mid-run; at game over meta.shards already includes the bank.
-  setText(els.shards, "shards", meta.shards + (state === "playing" || state === "paused" ? shardsEarned() : 0));
-  setText(els.best, "best", Math.max(bestForMode(), score));
-  const ready = (hero.dashReady01 ?? 1) >= 1;
-  if (hudCache.dashReady !== ready) { hudCache.dashReady = ready; els.dashWrap.classList.toggle("ready", ready); }
-  const dash01 = Math.round(THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1) * 100) / 100;
-  if (hudCache.dash01 !== dash01) { hudCache.dash01 = dash01; els.dash.style.transform = `scaleX(${dash01})`; }
-  const comboActive = combo > 1 && comboT > 0;
-  if (hudCache.comboActive !== comboActive) { hudCache.comboActive = comboActive; els.comboWrap.classList.toggle("active", comboActive); }
-  if (comboActive) {
-    const combo01 = Math.round(THREE.MathUtils.clamp(comboT / 3.5, 0, 1) * 100) / 100;
-    if (hudCache.combo01 !== combo01) { hudCache.combo01 = combo01; els.comboFill.style.transform = `scaleX(${combo01})`; }
-  }
-  else if (combo <= 1) els.combo.textContent = "";
-  syncAimChip(); // SB-028: pointer-lock state chip (only while flying, fine pointer)
+  updateReticle();
+  updatePrompt();
+  // Ground assist warning (§2.4): visible street glow below y=5.
+  const lowAlt = state === "playing" && hero.position.y < GROUND_ASSIST_Y;
+  if (hudCache.lowAlt !== lowAlt) { hudCache.lowAlt = lowAlt; els.groundGlow?.classList.toggle("on", lowAlt); }
   updateBossHud(); // SB-037: HP bar + phase pips while the Warden is engaged
 }
 
@@ -2285,12 +2579,13 @@ resize();
 
 const PICKUP_R = 2.8;
 function checkPickups(dt) {
+  // Rings are captured by the swept plane test (updateRingCapture, §2.5);
+  // the magnet upgrade only pulls an un-taken ring toward the hero.
   for (const r of world.rings || []) {
     if (r.taken) continue;
     const p = syncItem(r);
     if (!p) continue;
     const d = p.distanceTo(hero.position);
-    if (d < PICKUP_R) { world.onRing(r); continue; }
     if (magnetRadius > 0 && d < magnetRadius && d > 0.01) {
       _normal.copy(hero.position).sub(p).normalize();
       p.addScaledVector(_normal, (10 + magnetLevel() * 4) * dt);
@@ -2352,13 +2647,14 @@ function frame() {
     if (frenzyStartScore === null && timeLeft <= 10) frenzyStartScore = score; // SB-006 frenzy latch
     tickMission();
     if (featherHintOn && (stats.rings >= 1 || elapsed > 6)) hideFeatherHint(); // SB-012: learned by ring 1 (or 6s)
-    if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 1; els.combo.textContent = ""; } }
+    if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 1; if (els.combo) els.combo.textContent = ""; } }
     if (strikeQueued) { strikeQueued = false; doStrike(); } // SB-037: start before the hero steps
     const input = readInput(dt);
     readMx = input.mx;
     hero.update(dt, input, world);
+    updateRingCapture(); // SB-042: swept plane capture from the previous position (§2.5)
     // SB-021: input-layer brake authority. hero.js's air brake alone takes ~1s
-    // from cruise; this extra damping is what makes S/↓ stop in <0.6s while
+    // from cruise; this extra damping is what makes braking stop in <0.6s while
     // keeping the frozen hero contract untouched.
     if (input.brake) hero.velocity.multiplyScalar(Math.exp(-BRAKE_ASSIST * dt));
     dashQueued = false;
@@ -2497,7 +2793,90 @@ try {
     // SB-021 QA: the canonical input every source funnels into, plus the
     // tuning values so a harness can read the final scheme.
     getInput: () => ({ ..._input }),
-    getControls: () => ({ ACCEL, DRAG, MAX_SPEED, MAX_THROTTLE, THROTTLE_BOOST, TURN, BRAKE_ASSIST, deadzone: PAD_DEADZONE }),
+    getControls: () => ({
+      spec: "v4", ...CONTROL_V4,
+      keymap: { ...KEYMAP }, padmap: { ...PADMAP },
+      assist: {
+        base: assistBase, effective: assistEffective(),
+        pityRings: assistPityRings, missStreak: assistMissStreak,
+        captureR: captureRadius(), funnel: ASSIST_FUNNEL[assistEffective()] || 0,
+        captureRByTier: { ...ASSIST_CAPTURE_R }, funnelByTier: { ...ASSIST_FUNNEL },
+        pityMisses: PITY_MISSES, pityRings: PITY_RINGS, funnelRange: FUNNEL_RANGE,
+        funnelConeDeg: THREE.MathUtils.radToDeg(FUNNEL_CONE),
+      },
+      capture: { planeTol: RING_PLANE_TOL, fallbackR: RING_FALLBACK_R, missJudgeR: MISS_JUDGE_R },
+      brakeAssist: BRAKE_ASSIST, deadzone: PAD_DEADZONE,
+    }),
+    // SB-042 control harness hooks (§5.3 checks 1-10): deterministic reads and
+    // writes through the same code paths the game uses.
+    setAssist: (level) => setAssist(level),
+    getAssist: () => ({
+      base: assistBase, effective: assistEffective(),
+      pityRings: assistPityRings, missStreak: assistMissStreak,
+      captureR: captureRadius(), funnel: ASSIST_FUNNEL[assistEffective()] || 0,
+    }),
+    qa: {
+      teleport: (pos, dir, speed = 0) => {
+        if (Array.isArray(pos)) hero.position.set(pos[0], pos[1], pos[2]);
+        else if (pos) hero.position.set(pos.x, pos.y, pos.z);
+        _qaDir.set(0, 0, 0);
+        if (Array.isArray(dir)) _qaDir.fromArray(dir);
+        else if (dir) _qaDir.copy(dir);
+        else _qaDir.copy(hero.forward);
+        if (_qaDir.lengthSq() > 1e-8) {
+          _qaDir.normalize();
+          hero.forward.copy(_qaDir);
+          hero._yaw = Math.atan2(-_qaDir.x, -_qaDir.z);
+          hero._pitch = Math.asin(THREE.MathUtils.clamp(_qaDir.y, -1, 1));
+          hero._yawRate = 0;
+        }
+        hero.velocity.copy(hero.forward).multiplyScalar(Number(speed) || 0);
+        _prevHeroPos.copy(hero.position);
+        snapCamera();
+        return { pos: hero.position.toArray(), dir: hero.forward.toArray(), vel: hero.velocity.toArray() };
+      },
+      ringPose: (i) => {
+        const r = world.rings?.[i];
+        if (!r) return null;
+        const p = itemPos(r);
+        if (!p) return null;
+        const n = r.mesh ? r.mesh.getWorldDirection(new THREE.Vector3()) : new THREE.Vector3(0, 0, 1);
+        const right = new THREE.Vector3().crossVectors(n, WORLD_UP);
+        if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+        right.normalize();
+        return { pos: p.toArray(), normal: n.toArray(), right: right.toArray(), taken: !!r.taken, courseIndex: r.courseIndex, radius: ringRadiusOf(r) };
+      },
+      resetRing: (i) => {
+        const r = world.rings?.[i];
+        if (!r) return false;
+        r.taken = false; r._scored = false; r._pityCounted = false;
+        if (r.mesh) r.mesh.visible = true;
+        return true;
+      },
+      sweptProbe: (i, p0, p1, capR) => {
+        const r = world.rings?.[i];
+        if (!r) return null;
+        const a = new THREE.Vector3().fromArray(p0), b = new THREE.Vector3().fromArray(p1);
+        const res = sweptRingCross(r, a, b, Number.isFinite(capR) ? capR : captureRadius());
+        return { hit: res.hit, r: res.r, crossed: res.crossed };
+      },
+      stickMath: (x, y, deadzone) => {
+        const s = shapeStick(Number(x) || 0, Number(y) || 0,
+          Number.isFinite(deadzone) ? deadzone : CONTROL_V4.STICK_DEADZONE_TOUCH);
+        return { x: s.x, y: s.y, mag: s.mag };
+      },
+      cameraRoll: () => {
+        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+        return { bank, rightY: right.y, fov: camera.fov };
+      },
+      hudElements: () => {
+        const list = [...document.querySelectorAll(".hud-flight-line > *, #reticle, #ctx-prompt.on")];
+        return list.filter((el) => (el.checkVisibility
+          ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+          : el.getClientRects().length > 0)).map((el) => el.id || el.className);
+      },
+      steerSource: () => lastSteerSource,
+    },
     // SB-028 QA: flight state, camera collision audit, pointer-lock aim, renderer quality.
     getFlight: () => ({
       forward: hero.forward.toArray(), position: hero.position.toArray(), velocity: hero.velocity.toArray(),
@@ -2521,9 +2900,11 @@ try {
       return { frames: qaCamFrames, towerHits: qaCamTowerHits, maxPush: qaCamMaxPush, pullIns: camPullIns, safetyPushes: camSafetyPushes };
     },
     getAim: () => ({
-      locked: pointerLocked, x: aim.x, y: aim.y,
+      // SB-042: no pointer lock and no steering aim - this is camera look only.
+      locked: false, x: camYawOffset, y: camPitchOffset,
+      yaw: camYawOffset, pitch: camPitchOffset, dragging: camDragId !== null,
       sens: (() => { try { return applied.sensitivity; } catch { return 1; } })(),
-      chip: aimChipText, chipHidden: aimChip.hidden,
+      chip: "", chipHidden: true,
       bodyClass: document.body.classList.contains("mouse-aim"),
     }),
     getRendererInfo: () => ({
@@ -2638,6 +3019,7 @@ try {
 if (world && typeof world === "object") world.onBossEvent = onBossEvent;
 buildSettingsUI(); // SB-027: settings panel rows from the meta SETTINGS schema
 applySettings();    // and push the saved values into the live game
+renderAssistUI();   // SB-042: reflect the persisted assist level in the menu
 resetRun();
 setState("menu");
 renderModeSelect();
