@@ -75,6 +75,39 @@
 // (clouds, sun sprite) and the far silhouette band from the same values.
 // Tower, ground, landmark and prop meshes carry castShadow/receiveShadow
 // flags for SB-028's sun shadow map.
+// SB-034 Storm Warden boss: a giant hovering warden patrols a seeded arena in
+// the storm quarter (centre BOSS_CX/BOSS_CZ = the storm ring-chain centre,
+// BOSS_ARENA_R around it). Exposed contract:
+//   world.boss = {
+//     active: boolean      // encounter switch. The world flips it on the
+//                          // arena enter/leave edges (hysteresis-free, one
+//                          // edge each) and main may set it directly; while
+//                          // active the Warden attacks, otherwise it only
+//                          // patrols + animates.
+//     pos: THREE.Vector3   // live Warden centre, reused every frame: read it,
+//                          // never mutate it.
+//     radius: number       // collision radius (8u) for main's hit tests.
+//     hp01: number         // 0..1 health, READ-WRITE: main owns damage.
+//     phase: number        // 1..3, advances (never regresses) when hp01
+//                          // crosses 0.66 then 0.33; reset() rearms it.
+//     telegraphs: []       // ACTIVE slam telegraphs only, each
+//                          // { pos: Vector3 (ground/roof point, reused),
+//                          //   radius: number (slam radius), ttl: number
+//                          //   (seconds of charge left), kind: "ring"|"beam" }.
+//                          // Pooled + swap-remove pruned in update(); never
+//                          // keep a record across frames.
+//   }
+//   world.onBossEvent = (kind, data) => {}  // assigned by main. kinds:
+//     "telegraph" (data = the telegraph record, fired as it spawns)
+//     "slam"      (data = the record, fired once when its ttl hits 0; the
+//                  record is parked right after, so read it synchronously)
+//     "phase"     (data = world.boss, phase/hp01 already updated)
+// Phases: 1 = enraged pursuit (slow), 2 = strike storm, 3 = desperate. The
+// Warden hovers above every roof it can reach (never clips towers), orbits
+// the megatower landmark, faces the hero, and its telegraphs land on the
+// ground/roof under the hero. Everything is seeded from its own rng stream
+// (the ring course and city layout draw sequence is untouched) and the
+// per-frame update allocates nothing.
 import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
@@ -103,6 +136,24 @@ const PURSUER_ORBIT = 9; // close-range standoff: circle the hero instead of ram
 const PURSUER_FIRST = 3.4; // first spawn timer base (seconds after reset, + seeded jitter)
 const CELL = 20;
 const SPAWN = new THREE.Vector3(0, 14, 10);
+
+// ----- SB-034 Storm Warden boss tuning -----
+// Arena sits on the storm ring-chain centre: the 9-ring storm loop circles it
+// and the megatower landmark rises inside it, so the Warden orbits the tower
+// ring instead of ever trying to hover above it.
+const BOSS_CX = 125, BOSS_CZ = -135; // arena centre (storm band)
+const BOSS_ARENA_R = 60; // arena radius: engagement edge + telegraph clamp
+const BOSS_RADIUS = 8; // exposed collision radius (body + inner rings)
+const BOSS_PATROL = 46; // orbit radius of the patrol ring around the centre
+const BOSS_TELE_MAX = 6; // pooled slam telegraphs (ring decal + beam column)
+// Phase table, index 1..3 (see the header contract):
+//   1 enraged pursuit (slow) / 2 strike storm / 3 desperate
+const BOSS_SPEED = [0, 5, 9, 13]; // patrol/pursuit steering speed (u/s)
+const BOSS_CHASE = [0, 0.22, 0.45, 0.7]; // how hard the orbit target leans at the hero
+const BOSS_INTERVAL = [0, 4.6, 3.1, 1.9]; // seconds between slam volleys
+const BOSS_CHARGE = [0, 1.5, 1.15, 0.85]; // telegraph charge time before the slam
+const BOSS_SLAM_R = [0, 7, 8.5, 10]; // slam radius exposed on the telegraph
+const BOSS_VOLLEY = [0, 1, 2, 3]; // telegraphs per volley (phase 1..3)
 
 // ----- SB-029 environment v3 tuning -----
 const TOWER_CAP = 256; // preallocated instances per tower silhouette family
@@ -818,12 +869,126 @@ function buildFarCluster() {
   return mergeGeos(parts);
 }
 
+// ---------- SB-034 Storm Warden ----------
+// The Warden is built like the hero landmarks: primitives painted with a baked
+// key light and merged, so the whole body is 3 draw calls (armor, additive
+// glow, additive fins) plus the 3 shield rings, the eye halo sprite and one
+// point light. Its eye faces local +Z; _updateBoss yaws the group at the hero.
+function makeBossGlowTexture() {
+  // cool radial halo for the eye sprite (the sun sprite texture is warm)
+  const S = 256;
+  const c = document.createElement("canvas"); c.width = S; c.height = S;
+  const g = c.getContext("2d");
+  const rg = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  rg.addColorStop(0, "rgba(236,254,255,1)");
+  rg.addColorStop(0.18, "rgba(165,243,252,0.9)");
+  rg.addColorStop(0.45, "rgba(103,232,249,0.28)");
+  rg.addColorStop(0.75, "rgba(139,92,246,0.12)");
+  rg.addColorStop(1, "rgba(139,92,246,0)");
+  g.fillStyle = rg; g.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeTelegraphTexture() {
+  // Ground slam decal: hard outer warning ring, inner progress ring, 24 radial
+  // ticks and a faint violet fill. Drawn white-hot so the material colour and
+  // opacity can drive the charge without re-baking the texture.
+  const S = 256, cx = S / 2, cy = S / 2;
+  const c = document.createElement("canvas"); c.width = S; c.height = S;
+  const g = c.getContext("2d");
+  g.clearRect(0, 0, S, S);
+  const rg = g.createRadialGradient(cx, cy, 0, cx, cy, S * 0.46);
+  rg.addColorStop(0, "rgba(160,140,255,0.02)");
+  rg.addColorStop(0.7, "rgba(160,140,255,0.10)");
+  rg.addColorStop(0.9, "rgba(190,170,255,0.20)");
+  rg.addColorStop(1, "rgba(190,170,255,0)");
+  g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, S * 0.46, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = "rgba(255,255,255,0.95)"; g.lineWidth = 9;
+  g.beginPath(); g.arc(cx, cy, S * 0.455, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = "rgba(255,255,255,0.55)"; g.lineWidth = 2.5;
+  g.beginPath(); g.arc(cx, cy, S * 0.385, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = "rgba(255,255,255,0.8)"; g.lineWidth = 4;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const r0 = S * 0.40, r1 = i % 6 === 0 ? S * 0.445 : S * 0.425;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    g.stroke();
+  }
+  // centre diamond: the impact point reads even at a distance
+  g.strokeStyle = "rgba(255,255,255,0.9)"; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(cx, cy - 22); g.lineTo(cx + 22, cy); g.lineTo(cx, cy + 22); g.lineTo(cx - 22, cy); g.closePath(); g.stroke();
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildWardenArmor() {
+  const parts = [];
+  // stacked hexagonal torso: crown drum, core, hip drum, keel
+  parts.push(cyl(4.6, 3.2, 2.2, 6, 0x6a6e9e, { y: 3.7 }));
+  parts.push(cyl(3.2, 4.5, 5.0, 6, 0x4a4f7c, { y: 0.1 }));
+  parts.push(cyl(4.5, 3.0, 2.2, 6, 0x3e4268, { y: -3.5 }));
+  parts.push(cyl(2.4, 1.0, 2.6, 6, 0x30344f, { y: -5.7 }));
+  // six armor pylons + crown spikes: the storm-crown silhouette
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    parts.push(box(2.4, 5.6, 1.3, i % 2 ? 0x7a80b4 : 0x5a6090, { x: ca * 5.0, z: sa * 5.0, y: 0.4, ry: Math.PI / 2 - a }));
+    parts.push(box(1.1, 1.6, 0.5, 0x8f96c9, { x: ca * 5.6, z: sa * 5.6, y: -2.3, ry: Math.PI / 2 - a }));
+    parts.push(cyl(0, 0.75, 4.6, 4, 0x6f74a3, { x: ca * 5.4, z: sa * 5.4, y: 6.5, rx: sa * 0.5, rz: -ca * 0.5 }));
+  }
+  // east/west pauldrons widen the silhouette past the shield rings
+  for (const s of [-1, 1]) {
+    parts.push(box(3.8, 1.6, 3.0, 0x5a6090, { x: s * 6.6, y: 2.4 }));
+    parts.push(box(2.6, 0.8, 2.2, 0x8f96c9, { x: s * 7.4, y: 3.3 }));
+  }
+  // hanging talons under the keel
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.5;
+    parts.push(cyl(0, 0.5, 3.4, 4, 0x3c4160, { x: Math.cos(a) * 2.2, z: Math.sin(a) * 2.2, y: -7.0 }));
+  }
+  return mergeGeos(parts);
+}
+
+function buildWardenGlow() {
+  const parts = [];
+  // burning eye on the +Z face + its socket rings
+  parts.push(sph(0.95, 12, 0xdff6ff, { y: 0.6, z: 4.7, emissive: true }));
+  parts.push(torus(1.35, 0.14, 6, 24, 0x67e8f9, { y: 0.6, z: 4.6, emissive: true }));
+  parts.push(torus(1.95, 0.08, 4, 28, 0x8b5cf6, { y: 0.6, z: 4.5, emissive: true }));
+  // seam strips between the pylons
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    parts.push(box(0.22, 4.6, 0.22, 0x67e8f9, { x: Math.cos(a) * 3.4, z: Math.sin(a) * 3.4, y: 0.4, emissive: true }));
+  }
+  // crown halo + belt rune ring + chest sigil
+  parts.push(torus(3.6, 0.09, 4, 28, 0xa78bfa, { y: 5.5, rx: Math.PI / 2, emissive: true }));
+  parts.push(torus(4.8, 0.08, 4, 32, 0x67e8f9, { y: -2.5, rx: Math.PI / 2, emissive: true }));
+  parts.push(box(0.16, 3.2, 0.16, 0xe0f2ff, { y: -1.3, z: 4.35, emissive: true }));
+  return mergeGeos(parts);
+}
+
+function buildWardenFins() {
+  // crackling energy fins radiating from the back of the core (two blades each)
+  const parts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    parts.push(box(0.35, 0.9, 6.2, 0x7dd3fc, { x: ca * 6.4, z: sa * 6.4, y: 1.4, ry: Math.PI / 2 - a, rz: 0.18, emissive: true }));
+    parts.push(box(0.18, 0.5, 3.4, 0xe0f2ff, { x: ca * 7.6, z: sa * 7.6, y: 2.1, ry: Math.PI / 2 - a, rz: 0.32, emissive: true }));
+  }
+  return mergeGeos(parts);
+}
+
 export class World {
   constructor(scene) {
     this.scene = scene;
     this.bounds = { x: 220, z: 220, top: 90 };
     this.rings = []; this.drones = []; this.smashables = []; this.colliders = [];
     this.onRing = () => {}; this.onSmash = () => {}; this.onRescue = () => {};
+    this.onBossEvent = () => {}; // SB-034: (kind, data) => {} - see header contract
     this.group = new THREE.Group(); scene.add(this.group);
 
     // ----- sky: gradient dome + high cloud band + sun glow (SB-013) -----
@@ -1174,6 +1339,119 @@ export class World {
     this._lampMesh.count = 0;
     this._lampMesh.frustumCulled = false;
     this.group.add(this._lampMesh);
+
+    // ----- SB-034: Storm Warden boss + pooled slam telegraphs -----
+    // The whole Warden body is merged: armor (lit standard material with baked
+    // vertex colours), additive glow parts and additive energy fins. The 3
+    // shield rings are separate meshes because they counter-rotate, and the
+    // eye halo is one sprite. One point light makes the storm god cast violet
+    // light on the rooftops below it.
+    this._bossGroup = new THREE.Group();
+    this.group.add(this._bossGroup);
+    this._bossArmorMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, metalness: 0.45, roughness: 0.42,
+      emissive: 0x241a4d, emissiveIntensity: 1.0,
+    });
+    this._bossArmor = new THREE.Mesh(buildWardenArmor(), this._bossArmorMat);
+    this._bossGroup.add(this._bossArmor);
+    this._bossGlowMat = new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, opacity: 0.95,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    this._bossGlow = new THREE.Mesh(buildWardenGlow(), this._bossGlowMat);
+    this._bossGroup.add(this._bossGlow);
+    this._bossFinMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9, transparent: true, opacity: 0.7,
+      depthWrite: false, side: THREE.DoubleSide,
+    });
+    this._bossFins = new THREE.Mesh(buildWardenFins(), this._bossFinMat);
+    this._bossGroup.add(this._bossFins);
+    // shield rings: one flat halo, one steep gyro, one vertical - all precess
+    this._bossRingMat = new THREE.MeshStandardMaterial({
+      color: 0x9f7aea, emissive: 0x7c3aed, emissiveIntensity: 2.4, metalness: 0.55, roughness: 0.26,
+    });
+    this._bossRingMat2 = new THREE.MeshStandardMaterial({
+      color: 0x67e8f9, emissive: 0x0891b2, emissiveIntensity: 2.2, metalness: 0.5, roughness: 0.3,
+    });
+    this._bossRingA = new THREE.Mesh(new THREE.TorusGeometry(7.6, 0.22, 6, 48), this._bossRingMat);
+    this._bossRingA.rotation.x = Math.PI / 2 - 0.16;
+    this._bossRingB = new THREE.Mesh(new THREE.TorusGeometry(9.3, 0.16, 6, 56), this._bossRingMat);
+    this._bossRingB.rotation.set(Math.PI / 2.6, 0, 0.35);
+    this._bossRingC = new THREE.Mesh(new THREE.TorusGeometry(10.8, 0.12, 5, 64), this._bossRingMat2);
+    this._bossRingC.rotation.y = 0.5;
+    this._bossGroup.add(this._bossRingA, this._bossRingB, this._bossRingC);
+    this._bossEyeGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: makeBossGlowTexture(), transparent: true, opacity: 0.6,
+      depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    }));
+    this._bossEyeGlow.position.set(0, 0.6, 5.0);
+    this._bossEyeGlow.scale.set(4, 4, 1);
+    this._bossGroup.add(this._bossEyeGlow);
+    this._bossLight = new THREE.PointLight(0x8b5cf6, 500, 90, 2);
+    this._bossLight.position.set(0, 2, 4);
+    this._bossGroup.add(this._bossLight);
+    // phase colour targets (lerped in place every frame: no allocation)
+    this._bossRingBase = new THREE.Color(0x7c3aed);
+    this._bossRingHot = new THREE.Color(0xff2d6f);
+    // beam orientation temps (reused when a telegraph spawns)
+    this._bossUp = new THREE.Vector3(0, 1, 0);
+    this._bossBeamDir = new THREE.Vector3();
+    this._bossBeamQuat = new THREE.Quaternion();
+    this._bossTelePool = [];
+    {
+      const ringGeo = new THREE.PlaneGeometry(2, 2);
+      const ringTex = makeTelegraphTexture();
+      const beamGeo = new THREE.CylinderGeometry(1.6, 2.0, 1, 10, 1, true);
+      beamGeo.translate(0, 0.5, 0); // pivot at the ground: scale.y = column height
+      const coreGeo = new THREE.CylinderGeometry(0.55, 0.7, 1, 8, 1, true);
+      coreGeo.translate(0, 0.5, 0);
+      for (let i = 0; i < BOSS_TELE_MAX; i++) {
+        const ringMat = new THREE.MeshBasicMaterial({
+          map: ringTex, color: 0xc4b5fd, transparent: true, opacity: 0,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.renderOrder = 3;
+        ring.visible = false;
+        this.group.add(ring);
+        const beamMat = new THREE.MeshBasicMaterial({
+          color: 0x8b5cf6, transparent: true, opacity: 0,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+        });
+        const beam = new THREE.Mesh(beamGeo, beamMat);
+        const coreMat = new THREE.MeshBasicMaterial({
+          color: 0xe0f2ff, transparent: true, opacity: 0,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+        });
+        const core = new THREE.Mesh(coreGeo, coreMat);
+        const beamGroup = new THREE.Group();
+        beamGroup.add(beam, core);
+        beamGroup.visible = false;
+        this.group.add(beamGroup);
+        const rec = {
+          pos: new THREE.Vector3(), radius: 0, ttl: 0, kind: "ring",
+          active: false, _maxTtl: 0, _slot: null,
+        };
+        const slot = { rec, ring, ringMat, beamGroup, beam, core, beamMat, coreMat };
+        rec._slot = slot;
+        this._bossTelePool.push(slot);
+      }
+    }
+    this.boss = {
+      active: false,
+      pos: this._bossGroup.position, // reused: the group position IS the record
+      radius: BOSS_RADIUS,
+      hp01: 1,
+      phase: 1,
+      telegraphs: [],
+    };
+    // pre-reset defaults (reset() rearms everything for a seed)
+    this._bossRng = mulberry32(1);
+    this._bossOrbit = 0; this._bossOrbitSpeed = 0.12; this._bossPhase0 = 0;
+    this._bossMinR = 0; this._bossPatrol = BOSS_PATROL; this._bossMaxR = BOSS_PATROL;
+    this._bossHoverY = 40; this._bossInside = false; this._bossTimer = 0;
+
 
     // ----- SB-029: district atmosphere (exposed targets, updated in place) --
     // SB-028 owns fog application and reads this defensively; world never
@@ -1714,6 +1992,10 @@ export class World {
     this.pursuers.length = 0;
     this._updateAtmosphere(SPAWN); // district targets back to the core at spawn
     this._seeded = true;
+    // SB-034: last on purpose - the Warden's own rng stream and roof scans
+    // read the finished layout and never shift a single draw of the city or
+    // ring-course streams above.
+    this._resetBoss(seed);
   }
 
   update(dt, t, heroPos) {
@@ -1761,6 +2043,7 @@ export class World {
     }
     this._updateHazards(dt, heroPos);
     this._updatePursuers(dt, t, heroPos);
+    this._updateBoss(dt, t, heroPos); // SB-034: Warden patrol, phases, telegraphs
     this._updateRain(dt);
   }
 
@@ -1954,6 +2237,232 @@ export class World {
     slot.mesh.visible = true;
     slot.ring.visible = true;
     this.pursuers.push(rec);
+  }
+
+  // SB-034: (re)arm the Storm Warden for a seed. Runs at the very end of
+  // reset() on its own rng stream, so the city/ring draw sequences are
+  // untouched and every seed lays out the same fight twice.
+  _resetBoss(seed) {
+    const rng = mulberry32((((seed >>> 0) ^ 0xb055) >>> 0) || 1);
+    this._bossRng = rng;
+    this._bossOrbit = rng() * Math.PI * 2;
+    this._bossOrbitSpeed = 0.10 + rng() * 0.06;
+    this._bossPhase0 = rng() * Math.PI * 2;
+    // landmark reach from the arena centre (the megatower rises 160u+ inside
+    // this arena): the orbit and pursuit target are clamped outside it, so
+    // the body can never clip a landmark no matter where the hero flies.
+    let lmReach = 0;
+    for (const c of this.colliders) {
+      if (!c.landmark) continue;
+      // only landmarks near the arena shape the orbit (the rest are 100s of u
+      // away and would otherwise inflate the radius to the whole playfield)
+      const nx = Math.max(c.min.x, Math.min(BOSS_CX, c.max.x));
+      const nz = Math.max(c.min.z, Math.min(BOSS_CZ, c.max.z));
+      if (Math.hypot(nx - BOSS_CX, nz - BOSS_CZ) > BOSS_ARENA_R + 30) continue;
+      const fx = Math.max(Math.abs(c.min.x - BOSS_CX), Math.abs(c.max.x - BOSS_CX));
+      const fz = Math.max(Math.abs(c.min.z - BOSS_CZ), Math.abs(c.max.z - BOSS_CZ));
+      const rr = Math.hypot(fx, fz);
+      if (rr > lmReach) lmReach = rr;
+    }
+    this._bossMinR = Math.min(BOSS_ARENA_R + 14, lmReach + 17);
+    this._bossLmReach = lmReach;
+    this._bossPatrol = Math.max(BOSS_PATROL + (rng() - 0.5) * 4, this._bossMinR);
+    this._bossMaxR = Math.min(BOSS_ARENA_R + 14, this._bossPatrol + 3);
+    // hover above every roof the reachable path + body can cover (landmarks
+    // are excluded: the annulus above keeps them out from under the body).
+    // Only towers whose radial span overlaps the flight corridor matter --
+    // a spire inside the orbit or beyond the arena edge never sees the body.
+    let maxY = 0;
+    const inner = Math.max(0, this._bossMinR - 12);
+    const outer = this._bossMaxR + 12;
+    for (const c of this.colliders) {
+      if (c.landmark) continue;
+      const qx = Math.max(c.min.x, Math.min(BOSS_CX, c.max.x));
+      const qz = Math.max(c.min.z, Math.min(BOSS_CZ, c.max.z));
+      const near = Math.hypot(qx - BOSS_CX, qz - BOSS_CZ); // closest radial distance
+      const fx = Math.max(Math.abs(c.min.x - BOSS_CX), Math.abs(c.max.x - BOSS_CX));
+      const fz = Math.max(Math.abs(c.min.z - BOSS_CZ), Math.abs(c.max.z - BOSS_CZ));
+      const far = Math.hypot(fx, fz); // farthest corner (conservative)
+      if (far >= inner && near <= outer && c.max.y > maxY) maxY = c.max.y;
+    }
+    this._bossHoverY = Math.min(78, Math.max(34, maxY + 14)); // +14: ring C hangs 12 below the centre
+    this.boss.pos.set(
+      BOSS_CX + Math.cos(this._bossOrbit) * this._bossPatrol,
+      this._bossHoverY,
+      BOSS_CZ + Math.sin(this._bossOrbit) * this._bossPatrol);
+    this._bossGroup.rotation.set(0, 0, 0);
+    this.boss.active = false;
+    this.boss.hp01 = 1;
+    this.boss.phase = 1;
+    this._bossInside = false;
+    this._bossTimer = BOSS_INTERVAL[1] * 0.5;
+    this._bossLight.visible = false;
+    for (const slot of this._bossTelePool) {
+      slot.rec.active = false; slot.rec.ttl = 0;
+      slot.ring.visible = false; slot.beamGroup.visible = false;
+      slot.ringMat.opacity = 0; slot.beamMat.opacity = 0; slot.coreMat.opacity = 0;
+    }
+    this.boss.telegraphs.length = 0;
+  }
+
+  // SB-034: Storm Warden per-frame brain + body animation. Zero allocation:
+  // the group position IS boss.pos, all math is scalar or on shared temps,
+  // and telegraph records live in a preallocated pool (push/pop only when one
+  // spawns or slams, exactly like hazards/pursuers).
+  _updateBoss(dt, t, heroPos) {
+    const b = this.boss, grp = this._bossGroup;
+    // ---- phase machine: hp01 is owned by main; phases only advance ----
+    let hp = b.hp01;
+    if (!Number.isFinite(hp)) hp = 1;
+    hp = hp < 0 ? 0 : hp > 1 ? 1 : hp;
+    while (b.phase < 3 && hp <= (b.phase === 1 ? 0.66 : 0.33)) {
+      b.phase++;
+      this.onBossEvent("phase", b);
+    }
+    const ph = b.phase;
+    // ---- engagement edges: arm on arena entry, disarm on exit ----
+    if (heroPos) {
+      const ax = heroPos.x - BOSS_CX, az = heroPos.z - BOSS_CZ;
+      const inside = ax * ax + az * az < BOSS_ARENA_R * BOSS_ARENA_R;
+      if (inside && !this._bossInside) { b.active = true; this._bossTimer = 1.1; }
+      else if (!inside && this._bossInside) b.active = false;
+      this._bossInside = inside;
+    }
+    // ---- patrol: seeded orbit around the arena centre leaning at the hero
+    // (the megatower sits inside the orbit: the annulus clamp keeps it out) --
+    this._bossOrbit += dt * this._bossOrbitSpeed * (1 + (ph - 1) * 0.55);
+    let tx = BOSS_CX + Math.cos(this._bossOrbit) * this._bossPatrol;
+    let tz = BOSS_CZ + Math.sin(this._bossOrbit) * this._bossPatrol;
+    if (heroPos) {
+      const chase = BOSS_CHASE[ph];
+      const hx = THREE.MathUtils.clamp(heroPos.x, BOSS_CX - this._bossMaxR, BOSS_CX + this._bossMaxR);
+      const hz = THREE.MathUtils.clamp(heroPos.z, BOSS_CZ - this._bossMaxR, BOSS_CZ + this._bossMaxR);
+      tx += (hx - tx) * chase;
+      tz += (hz - tz) * chase;
+    }
+    const rx = tx - BOSS_CX, rz = tz - BOSS_CZ;
+    const rd = Math.hypot(rx, rz) || 1e-4;
+    const rc = Math.max(this._bossMinR, Math.min(this._bossMaxR, rd));
+    tx = BOSS_CX + (rx / rd) * rc;
+    tz = BOSS_CZ + (rz / rd) * rc;
+    const dx = tx - grp.position.x, dz = tz - grp.position.z;
+    const dl = Math.hypot(dx, dz);
+    const step = Math.min(dl, BOSS_SPEED[ph] * dt);
+    if (dl > 1e-4) { grp.position.x += (dx / dl) * step; grp.position.z += (dz / dl) * step; }
+    // radial clamp: chord-steering toward a fast-moving target can drift the
+    // body inward, so pin it to the safe annulus every frame (cheap hypot)
+    const bx = grp.position.x - BOSS_CX, bz = grp.position.z - BOSS_CZ;
+    const br = Math.hypot(bx, bz) || 1e-4;
+    const bcl = Math.max(this._bossMinR, Math.min(this._bossMaxR, br));
+    if (bcl !== br) {
+      grp.position.x = BOSS_CX + (bx / br) * bcl;
+      grp.position.z = BOSS_CZ + (bz / br) * bcl;
+    }
+    grp.position.y = this._bossHoverY + Math.sin(t * 0.8 + this._bossPhase0) * 1.3;
+    if (heroPos) grp.rotation.y = Math.atan2(heroPos.x - grp.position.x, heroPos.z - grp.position.z);
+    else grp.rotation.y += dt * 0.2;
+    grp.rotation.z = Math.sin(t * 0.7 + this._bossPhase0) * 0.04;
+    // ---- body animation (always on: the Warden is alive before the fight) --
+    this._bossRingA.rotation.y += dt * (0.6 + ph * 0.25);
+    this._bossRingB.rotation.y -= dt * (0.4 + ph * 0.2);
+    this._bossRingC.rotation.y += dt * (0.9 + ph * 0.3);
+    const fp = 1 + Math.sin(t * 3.1) * 0.07 + (ph - 1) * 0.05;
+    this._bossFins.scale.set(fp, 1 + Math.sin(t * 2.3) * 0.1, fp);
+    this._bossFinMat.opacity = 0.4 + 0.18 * Math.sin(t * 2.7) + 0.08 * (ph - 1);
+    this._bossGlowMat.opacity = 0.8 + 0.2 * Math.sin(t * 4.0);
+    this._bossEyeGlow.material.opacity = 0.35 + 0.15 * Math.sin(t * 2.4);
+    const es = 3.8 + Math.sin(t * 2.4) * 0.7 + (ph - 1) * 0.8;
+    this._bossEyeGlow.scale.set(es, es, 1);
+    // the point light is a real per-fragment cost in every lit material, so it
+    // only burns while the encounter is engaged (menus/free flight stay free)
+    this._bossLight.visible = b.active;
+    if (b.active) this._bossLight.intensity = 420 + 180 * Math.sin(t * 2.4) + (ph - 1) * 160;
+    this._bossRingMat.emissive.copy(this._bossRingBase).lerp(this._bossRingHot, (ph - 1) * 0.5);
+    this._bossRingMat.emissiveIntensity = 2.2 + Math.sin(t * 3.3) * 0.4;
+    // ---- attack cadence: only while engaged ----
+    if (b.active) {
+      this._bossTimer -= dt;
+      if (this._bossTimer <= 0) {
+        this._bossTimer = BOSS_INTERVAL[ph] * (0.85 + this._bossRng() * 0.3);
+        const n = BOSS_VOLLEY[ph];
+        for (let i = 0; i < n; i++) this._spawnBossTelegraph(i, ph, heroPos);
+      }
+    }
+    // ---- telegraphs: charge visuals, then one slam event + swap-remove ----
+    const tele = b.telegraphs;
+    for (let i = tele.length - 1; i >= 0; i--) {
+      const rec = tele[i], slot = rec._slot;
+      rec.ttl -= dt;
+      if (rec.ttl <= 0) {
+        this.onBossEvent("slam", rec);
+        slot.ring.visible = false;
+        slot.beamGroup.visible = false;
+        slot.ringMat.opacity = 0;
+        slot.beamMat.opacity = 0;
+        slot.coreMat.opacity = 0;
+        rec.active = false;
+        tele[i] = tele[tele.length - 1];
+        tele.pop();
+        continue;
+      }
+      const f = 1 - rec.ttl / rec._maxTtl; // 0 -> 1 over the charge
+      const pulse = 0.75 + 0.25 * Math.sin(t * 18 + rec._maxTtl * 7);
+      // the decal texture's warning ring sits at ~0.455 of the plane half
+      // extent, so scale by radius/0.455 to make the ring match the radius
+      slot.ring.scale.setScalar(rec.radius * (1.3 + 0.9 * f));
+      slot.ringMat.opacity = (0.25 + 0.6 * f) * pulse;
+      if (rec.kind === "beam") {
+        slot.beamMat.opacity = (0.1 + 0.4 * f * f) * pulse;
+        slot.coreMat.opacity = (0.2 + 0.7 * f * f) * pulse;
+      }
+    }
+  }
+
+  // SB-034: pull a pooled telegraph slot, aim a slam at the hero (scattered by
+  // the boss's own seeded stream, clamped inside the arena), and light its
+  // ground ring / charged beam. Fires onBossEvent("telegraph", record).
+  _spawnBossTelegraph(i, ph, heroPos) {
+    let slot = null;
+    for (let s = 0; s < this._bossTelePool.length; s++) {
+      if (!this._bossTelePool[s].rec.active) { slot = this._bossTelePool[s]; break; }
+    }
+    if (!slot) return;
+    const rng = this._bossRng, rec = slot.rec;
+    let x = heroPos ? heroPos.x : BOSS_CX, z = heroPos ? heroPos.z : BOSS_CZ;
+    const spread = 8 + i * 6;
+    x += (rng() - 0.5) * spread * 2;
+    z += (rng() - 0.5) * spread * 2;
+    const dx = x - BOSS_CX, dz = z - BOSS_CZ;
+    const dd = Math.hypot(dx, dz), maxR = BOSS_ARENA_R - BOSS_SLAM_R[ph];
+    if (dd > maxR) { x = BOSS_CX + (dx / dd) * maxR; z = BOSS_CZ + (dz / dd) * maxR; }
+    const gy = this._roofAt(x, z) + 0.14; // land on the roof, not inside the tower
+    rec.pos.set(x, gy, z);
+    rec.radius = BOSS_SLAM_R[ph];
+    rec.kind = ph >= 2 && i % 2 === 0 ? "beam" : "ring";
+    rec._maxTtl = BOSS_CHARGE[ph] + i * 0.16; // volley slams stagger, readable
+    rec.ttl = rec._maxTtl;
+    rec.active = true;
+    slot.ring.position.set(x, gy, z);
+    slot.ring.scale.setScalar(rec.radius * 1.3);
+    slot.ring.visible = true;
+    slot.ringMat.opacity = 0.35;
+    if (rec.kind === "beam") {
+      // charged column from the Warden's eye down to the marked point (the
+      // cylinder pivots at its base, so orient it along the boss -> ground
+      // vector and scale it to the distance: one quaternion, zero allocation)
+      const bx = this._bossGroup.position.x, by = this._bossGroup.position.y, bz = this._bossGroup.position.z;
+      slot.beamGroup.position.set(x, gy, z);
+      this._bossBeamDir.set(bx - x, by - gy, bz - z);
+      const bl = this._bossBeamDir.length() || 1;
+      this._bossBeamDir.multiplyScalar(1 / bl);
+      this._bossBeamQuat.setFromUnitVectors(this._bossUp, this._bossBeamDir);
+      slot.beamGroup.quaternion.copy(this._bossBeamQuat);
+      slot.beam.scale.y = bl;
+      slot.core.scale.y = bl;
+      slot.beamGroup.visible = true;
+    }
+    this.boss.telegraphs.push(rec);
+    this.onBossEvent("telegraph", rec);
   }
 
   // SB-019: rain streaks fall and wrap in a fixed storm-quarter volume. All
