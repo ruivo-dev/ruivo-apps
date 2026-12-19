@@ -1,6 +1,7 @@
 // The player avatar: stats, auto-attack, dash and class ability.
 
 import { audio } from "./audio.js";
+import { HeroAnimator } from "./anim.js";
 import { applyMeta } from "./meta.js";
 
 const angleTo = (x1, y1, x2, y2) => Math.atan2(y2 - y1, x2 - x1);
@@ -18,6 +19,7 @@ export class Player {
     this.sprite.setData("ref", this);
 
     this.shadow = scene.add.image(x, y + 14, "shadow").setDepth(4).setAlpha(0.55);
+    this.animator = new HeroAnimator(scene, this);
 
     this.stats = {
       maxHp: cls.hp,
@@ -114,6 +116,7 @@ export class Player {
     s.setAlpha(now < this.invulnUntil ? 0.55 + 0.45 * Math.sin(now / 45) : 1);
     this.shadow.setPosition(s.x, s.y + 15);
     this.shadow.setVisible(s.active);
+    this.animator.update(dt, now, len > 0.01);
 
     this.attackFx = Math.max(0, this.attackFx - dt);
   }
@@ -132,6 +135,7 @@ export class Player {
     if (!target) return;
     const angle = angleTo(this.sprite.x, this.sprite.y, target.x, target.y);
     this.aimAngle = angle;
+    this.animator.onAttack(angle);
     this.attackCount++;
     const guaranteed = this.stats.overcharge && this.attackCount % 6 === 0;
 
@@ -207,6 +211,7 @@ export class Player {
     this.invulnUntil = Math.max(this.invulnUntil, now + 230);
     this.dashReadyAt = now + this.stats.dashCd;
     audio.play("dash");
+    this.animator.onDash();
     this.scene.dashTrail(this);
   }
 
@@ -266,6 +271,7 @@ export class Player {
     const dmg = Math.max(1, amount * (1 - this.stats.damageReduction));
     this.stats.hp -= dmg;
     this.invulnUntil = now + 650;
+    this.animator.onHurt();
     this.scene.cameras.main.shake(120, 0.006);
     this.scene.cameras.main.flash(110, 130, 20, 30);
     audio.play("hurt");

@@ -16,6 +16,7 @@ import { CLASSES } from "../classes.js";
 import { ENEMIES } from "../enemies.js";
 import { Enemy, Boss, scaleForFloor } from "../enemy.js";
 import { Player } from "../player.js";
+import { animateEnemy } from "../anim.js";
 import { pickUpgrades, upgradeById, TAG_BONUSES } from "../upgrades.js";
 import { loadSave, writeSave } from "../save.js";
 
@@ -378,6 +379,22 @@ export class GameScene extends Phaser.Scene {
       .setDepth(3);
     this.roomObjects.push(dust);
 
+    const embers = this.add
+      .particles(0, 0, "spark", {
+        x: { min: WALL, max: VIEW.width - WALL },
+        y: VIEW.height - WALL,
+        lifespan: 7000,
+        speedY: { min: -26, max: -8 },
+        speedX: { min: -9, max: 9 },
+        scale: { start: 0.55, end: 0 },
+        alpha: { start: 0.4, end: 0 },
+        tint: 0xffb454,
+        frequency: 420,
+        blendMode: "ADD",
+      })
+      .setDepth(3);
+    this.roomObjects.push(embers);
+
     this.doorRects = [];
     for (const [dir, open] of Object.entries(room.doors)) {
       if (!open) continue;
@@ -552,6 +569,16 @@ export class GameScene extends Phaser.Scene {
       this.boss = new Boss(this, this.dungeonFloor);
       this.addEnemy(this.boss);
       this.emitBoss();
+      this.bossAura = this.add
+        .image(this.boss.x, this.boss.y, "glow")
+        .setDepth(3)
+        .setTint(0xa78bfa)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScale(3.2)
+        .setAlpha(0.16);
+      this.roomObjects.push(this.bossAura);
+      this.cameras.main.flash(350, 90, 30, 120);
+      this.shake(320, 0.01);
     });
   }
 
@@ -632,7 +659,12 @@ export class GameScene extends Phaser.Scene {
         );
         this.toast("↻ Chrono Reset");
       }
-      if (e.boss) this.onBossDefeated();
+      if (e.boss) {
+        this.hitstop(120);
+        this.onBossDefeated();
+      } else if (e.def.elite) {
+        this.hitstop(55);
+      }
     }
     this.checkRoomClear();
   }
@@ -665,6 +697,7 @@ export class GameScene extends Phaser.Scene {
     this.emitMap();
     this.drawWalls();
     audio.setMood("calm");
+    this.cameras.main.flash(500, 180, 160, 255);
     this.player.heal(this.player.stats.maxHp * 0.4);
     for (let i = 0; i < 24; i++) {
       this.dropPickup(
@@ -1239,7 +1272,14 @@ export class GameScene extends Phaser.Scene {
 
     this.player.update(dt, now, { x, y, dash, ability });
 
-    for (const e of [...this.enemies]) e.update(dt, now, this.player);
+    for (const e of [...this.enemies]) {
+      e.update(dt, now, this.player);
+      animateEnemy(this, e, now);
+      if (e.boss && this.bossAura) {
+        this.bossAura.setPosition(e.x, e.y + 8);
+        this.bossAura.setAlpha(0.14 + Math.sin(now / 300) * 0.04);
+      }
+    }
 
     this.updateHazards(dt, now);
     this.updateInteractables(now);
@@ -1352,6 +1392,44 @@ export class GameScene extends Phaser.Scene {
     }
     enemy.takeDamage(dmg, opts);
     if (from.stats.lifesteal) from.heal(dmg * from.stats.lifesteal, true);
+    if (opts.crit) {
+      this.hitstop(50);
+      this.impactFlash(enemy.x, enemy.y, from.cls?.color ?? 0xffffff, 1.5);
+    } else if (enemy.boss) {
+      this.hitstop(26);
+    }
+  }
+
+  // Brief freeze-frame on impactful hits. The scene clock keeps running, so
+  // delayed resumes are safe; a newer hitstop invalidates older ones.
+  hitstop(ms) {
+    if (this.uiPaused || this.over || this.dying) return;
+    this.hitstopToken = (this.hitstopToken ?? 0) + 1;
+    const token = this.hitstopToken;
+    this.physics.world.pause();
+    this.time.delayedCall(ms, () => {
+      if (token !== this.hitstopToken) return;
+      if (this.uiPaused || this.over || this.dying) return;
+      this.physics.world.resume();
+    });
+  }
+
+  impactFlash(x, y, color, scale = 1) {
+    const img = this.add
+      .image(x, y, "glow")
+      .setDepth(15)
+      .setTint(color)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setScale(0.2 * scale)
+      .setAlpha(0.85);
+    this.tweens.add({
+      targets: img,
+      scale: 0.7 * scale,
+      alpha: 0,
+      duration: 200,
+      ease: "Cubic.easeOut",
+      onComplete: () => img.destroy(),
+    });
   }
 
   aoeAt(x, y, radius, damage, opts = {}) {
@@ -1468,6 +1546,23 @@ export class GameScene extends Phaser.Scene {
   burst(x, y, color, count = 12) {
     if (this.sparkFx.setParticleTint) this.sparkFx.setParticleTint(color);
     this.sparkFx.explode(count, x, y);
+    if (count >= 14) {
+      const ring = this.add
+        .graphics()
+        .setDepth(15)
+        .setPosition(x, y)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      ring.lineStyle(2, color, 0.8);
+      ring.strokeCircle(0, 0, 16);
+      this.tweens.add({
+        targets: ring,
+        scale: 3.2,
+        alpha: 0,
+        duration: 380,
+        ease: "Cubic.easeOut",
+        onComplete: () => ring.destroy(),
+      });
+    }
   }
 
   ringBurst(x, y, color) {

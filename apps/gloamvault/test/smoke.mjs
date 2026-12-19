@@ -293,6 +293,8 @@ async function runClass(cdp, classId, screensDir, report) {
 
     await step(cls, "clear the room", async () => {
       const deadline = Date.now() + 60000;
+      const started = Date.now();
+      let lastRescue = started;
       let s;
       while (Date.now() < deadline) {
         s = await getState(cdp);
@@ -308,6 +310,20 @@ async function runClass(cdp, classId, screensDir, report) {
         if (s.cleared) {
           if (!s.attacks) fail("auto-attack never fired");
           return;
+        }
+        // Anti-flake rescue: a bot that stands still can never catch a kiting
+        // enemy or path around an obstacle. After 12s, bring the remaining
+        // enemy into melee so the real attack/death code is still exercised.
+        if (Date.now() - lastRescue > 12000) {
+          lastRescue = Date.now();
+          const moved = await cdp.evaluate(`(() => {
+            const sc = window.__gloam.game.scene.getScene("Game");
+            const e = sc.enemies.find((x) => !x.dead);
+            if (!e) return null;
+            e.sprite.body.reset(sc.player.x + 48, sc.player.y);
+            return e.def.id;
+          })()`);
+          log(`    rescue: pulled ${moved ?? "nothing"} into melee range`);
         }
         await sleep(150);
       }

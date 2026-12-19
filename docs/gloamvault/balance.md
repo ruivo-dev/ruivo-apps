@@ -118,3 +118,15 @@ Recorded, not fixed - these live outside GV-012's touch list.
 5. **Boss HP scaling is fragile** (`src/enemy.js`): the `Boss` constructor
    divides by `BOSS.hp ?? 100`, which only works because `BOSS` has no `hp`
    field today. Give `BOSS` an explicit base HP before adding one.
+
+## Found by the smoke test: kiting stall
+
+A stationary melee player can never reach a Rift Spitter: it keeps 210-310px
+away while the Warden's cleave reaches 100px. A human chases (Warden speed 185
+> spitter 82), so this is not a soft-lock, but it makes melee feel bad when the
+last enemy is a kiter.
+
+Suggested fix for a later balance pass: shrink the spitter's kite band
+(e.g. 150-230) or let it hold ground once it is the last enemy in the room.
+The smoke test now pulls a stalled enemy into melee after 12s so the harness
+does not flake on it.

@@ -1,5 +1,16 @@
 # Gloamvault changelog
 
+## 0.4.0 - 2026-12-19
+
+- Procedural animation layer (`src/anim.js`): hero idle breathing, stride
+  bounce with footstep dust, attack wind-up/strike/recover, dash stretch and
+  hurt wobble.
+- Enemy animation: locomotion squash and lean, ranged and slam wind-ups,
+  bomber fuse panic, boss breathing with a pulsing aura.
+- Impact pass: hitstop on crits, boss hits and elite/boss kills, impact
+  flashes, expanding death rings and ambient rising embers in every arena.
+- Smoke test: anti-flake rescue when a kiting enemy cannot be reached by the
+  stationary bot; kiting stall recorded in `docs/gloamvault/balance.md`.
 ## 0.3.0 - 2026-12-19
 
 - Room variety: fountain, shop, secret and hazard rooms, per-seed interior
