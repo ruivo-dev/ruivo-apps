@@ -115,6 +115,8 @@ const els = {
   timer: $("timer"), dash: $("dash-fill"), dashWrap: $("dash-wrap"), shards: $("shards"), best: $("best"),
   overlay: $("overlay"), overlayTitle: $("overlay-title"), overlayText: $("overlay-text"),
   playBtn: $("play-btn"), toMenuBtn: $("to-menu-btn"), muteBtn: $("mute-btn"), pauseBtn: $("pause-btn"),
+  photoBtn: $("photo-btn"), pausePhotoBtn: $("pause-photo-btn"),
+  photoBar: $("photo-bar"), photoCaptureBtn: $("photo-capture-btn"), photoResumeBtn: $("photo-resume-btn"), photoFlash: $("photo-flash"),
   pauseOverlay: $("pause-overlay"), resumeBtn: $("resume-btn"),
   pauseRestartBtn: $("pause-restart-btn"), pauseMenuBtn: $("pause-menu-btn"),
   runStats: $("run-stats"), shop: $("shop"), shopRow: $("shop-row"), shopShards: $("shop-shards"), versionNote: $("version-note"),
@@ -203,16 +205,15 @@ function sfx(name, arg) { try { sound[name]?.(arg); } catch {} }
 /* SB-012 first-run feather hint. Keyboard W = lift + thrust (binary), so the
    natural "hold W to fly forward" climbs straight over ring 1 (SB-009 sim:
    min distance 4.3u, touch-perfect line hits in 1.15s). The hint teaches the
-   feather technique ("tap W") during the very first run only; the seen-flag
-   lives in its own localStorage key — meta.js normalizeMeta drops unknown
-   fields, so a meta field would not survive a save/load round-trip, and
-   meta.js is SB-005's file (out of SB-012 scope). Shown once per browser
-   profile; hidden on first ring, after 6s, or on pause/run end. Coarse
-   pointers never see it (stick steering has no W). */
-const FEATHER_HINT_KEY = "skybound-feather-hint-seen-v1";
+   feather technique ("tap W") during the very first run only; shown once per
+   browser profile; hidden on first ring, after 6s, or on pause/run end.
+   Coarse pointers never see it (stick steering has no W).
+   SB-017: the seen-flag now lives in the meta schema (meta.hints.featherSeen,
+   normalizeMeta-safe). meta.loadMeta() migrates the old SB-012 ad-hoc
+   localStorage key ("skybound-feather-hint-seen-v1") into it on load. */
 let featherHintOn = false, featherShownOnce = false;
 function featherHintSeen() {
-  try { return localStorage.getItem(FEATHER_HINT_KEY) === "1"; } catch { return false; }
+  return meta.hints?.featherSeen === true;
 }
 function showFeatherHint() {
   if (featherHintOn || featherShownOnce || featherHintSeen()) return;
@@ -224,7 +225,9 @@ function hideFeatherHint() {
   if (!featherHintOn) return;
   featherHintOn = false;
   els.featherHint?.classList.remove("on");
-  try { localStorage.setItem(FEATHER_HINT_KEY, "1"); } catch {}
+  if (!meta.hints || typeof meta.hints !== "object") meta.hints = { featherSeen: false };
+  meta.hints.featherSeen = true;
+  saveMeta(meta);
 }
 
 /* ---------------- SB-015 online: daily board + ghost replay ----------------
@@ -397,6 +400,7 @@ function clearTransientInput() {
   els.brakeBtn.classList.remove("pressed");
 }
 function startRun() {
+  if (photoMode) exitPhotoMode(); // SB-017: never carry photo state into a fresh run
   sfx("resume"); sound.resume();
   clearTransientInput();
   resetRun();
@@ -413,6 +417,7 @@ function startRun() {
   showFeatherHint(); // SB-012: first-run only (localStorage flag), fine pointers only
 }
 function endRun() {
+  if (photoMode) exitPhotoMode(); // SB-017
   if (state !== "playing") return;
   lastRunScore = score; lastRunSeconds = elapsed; // SB-015: snapshot for online settle
   hideFeatherHint(); // SB-012: first run is over either way — don't flash it next run
@@ -446,6 +451,7 @@ function endRun() {
   sfx("gameOver");
 }
 function pauseGame() {
+  if (photoMode) exitPhotoMode(); // SB-017: blur/Start while framing closes photo first
   if (state !== "playing") return;
   hideFeatherHint();
   clearTransientInput();
@@ -454,6 +460,7 @@ function pauseGame() {
   els.resumeBtn.blur?.();
 }
 function resumeGame() {
+  if (photoMode) exitPhotoMode(); // SB-017
   if (state !== "paused") return;
   sound.resume();
   setState("playing");
@@ -465,6 +472,7 @@ function togglePause() {
   else if (state === "paused") resumeGame();
 }
 function goMenu() {
+  if (photoMode) exitPhotoMode(); // SB-017
   clearTransientInput();
   resetRun();
   setState("menu");
@@ -487,6 +495,12 @@ els.resumeBtn.addEventListener("click", () => { sfx("ui"); resumeGame(); });
 els.pauseRestartBtn.addEventListener("click", () => { sfx("ui"); startRun(); });
 els.pauseMenuBtn.addEventListener("click", () => { sfx("ui"); goMenu(); });
 els.pauseBtn.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseBtn.blur?.(); });
+// SB-017 photo mode entry points (HUD button while playing; panel button while paused —
+// the HUD sits under the pause overlay then, so it needs its own reachable button).
+els.photoBtn?.addEventListener("click", () => { togglePhotoMode(); els.photoBtn.blur?.(); });
+els.pausePhotoBtn?.addEventListener("click", () => { enterPhotoMode(); els.pausePhotoBtn.blur?.(); });
+els.photoResumeBtn?.addEventListener("click", () => { sfx("ui"); exitPhotoMode(); els.photoResumeBtn.blur?.(); });
+els.photoCaptureBtn?.addEventListener("click", () => { capturePhoto(); els.photoCaptureBtn.blur?.(); });
 function toggleMute() {
   sound.resume(); // SB-009: unmuting is a gesture — make sure the ctx is running
   meta.muted = !meta.muted;
@@ -684,6 +698,14 @@ addEventListener("keydown", (e) => {
   // SB-015: typing a pilot name must not steer the hero or trigger Enter-to-start.
   if (e.target?.closest?.("input, textarea, select")) return;
   const code = e.code;
+  // SB-017 photo mode keys: F/Esc/P/Enter resume; arrows orbit, +/- zoom.
+  if (photoMode) {
+    if (!e.repeat && (code === "KeyF" || code === "Escape" || code === "KeyP" || code === "Enter")) { exitPhotoMode(); return; }
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(code)) e.preventDefault();
+    photoKeyOrbit(code);
+    return;
+  }
+  if (!e.repeat && code === "KeyF") { enterPhotoMode(); return; }
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) && state === "playing") e.preventDefault();
   if (code === "Space" || code === "ShiftLeft" || code === "ShiftRight" || code === "KeyJ") {
     if (!e.repeat && state === "playing") dashQueued = true;
@@ -702,6 +724,7 @@ document.addEventListener("visibilitychange", () => {
 // Floating joystick: any pointer press on the left ~55% of the canvas while playing steers.
 canvas.addEventListener("pointerdown", (e) => {
   sound.resume();
+  if (photoMode) { photoPointerDown(e); return; } // SB-017: drag orbits (mouse + touch)
   if (state !== "playing" || touch.active) return;
   if (e.clientX > innerWidth * 0.55) return; // right thumb owns dash/brake buttons
   touch.active = true; touch.id = e.pointerId;
@@ -714,6 +737,7 @@ canvas.addEventListener("pointerdown", (e) => {
   try { canvas.setPointerCapture(e.pointerId); } catch {}
 });
 canvas.addEventListener("pointermove", (e) => {
+  if (photoMode) { photoPointerMove(e); return; } // SB-017
   if (!touch.active || e.pointerId !== touch.id) return;
   let dx = e.clientX - touch.ox, dy = e.clientY - touch.oy;
   const len = Math.hypot(dx, dy);
@@ -724,6 +748,7 @@ canvas.addEventListener("pointermove", (e) => {
   els.stickKnob.style.transform = `translate(-50%,-50%) translate(${dx}px,${dy}px)`;
 });
 function endStick(e) {
+  if (photoMode) { photoPointerUp(e); return; } // SB-017
   if (e.pointerId !== touch.id) return;
   touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.thrust = false;
   els.stick.classList.remove("on");
@@ -744,7 +769,7 @@ function bindHoldButton(el, onDown, onUp) {
   }
   el.addEventListener("contextmenu", (e) => e.preventDefault());
 }
-bindHoldButton(els.dashBtn, () => { if (state === "playing") dashQueued = true; });
+bindHoldButton(els.dashBtn, () => { if (state === "playing" && !photoMode) dashQueued = true; }); // SB-017: frozen in photo
 bindHoldButton(els.brakeBtn, () => { touch.brake = true; }, () => { touch.brake = false; });
 
 // Gamepad: axes steer, RT (btn7) thrusts, A (btn0) dashes, B/LT brakes, Start (btn9) pauses.
@@ -858,6 +883,154 @@ function updateCamera(dt) {
 }
 let readMx = 0;
 
+/* ---------------- SB-017 photo mode ----------------
+   F key / 📷 HUD button (playing) / 📷 panel button (paused) freezes the sim
+   and detaches the camera for a free orbit around the hero. Drag (mouse and
+   touch pointers) orbits, wheel / pinch / +/- zoom, arrows orbit too.
+   Capture downloads a PNG. Resume restores the chase camera EXACTLY: the
+   pre-photo spring position/velocity, camera transform/FOV, bank/shake all
+   snap back from the snapshot taken on entry, then normal chase resumes.
+   PNG strategy: render-on-demand, NOT preserveDrawingBuffer. The renderer
+   above keeps preserveDrawingBuffer:false, so there is zero steady-state
+   cost (no retained back-buffer copy, important on mobile GPUs); capture
+   does one fresh synchronous render and calls toBlob/toDataURL in the same
+   task, before compositing clears the buffer — reliable, cost = 1 frame. */
+let photoMode = false;
+let photoReturnState = null; // "playing" | "paused" — where resume returns to
+const photoTarget = new THREE.Vector3();
+const _photoTmp = new THREE.Vector3();
+let photoTheta = 0, photoPhi = 1.1, photoRadius = 14;
+const PHOTOPhi_MIN = 0.18, PHOTO_PHI_MAX = 1.48, PHOTO_R_MIN = 3, PHOTO_R_MAX = 60;
+const _savedCamPos = new THREE.Vector3(), _savedCamVel = new THREE.Vector3(), _savedCamQuat = new THREE.Quaternion();
+let _savedFov = 62, _savedMxSmooth = 0, _savedBank = 0, _savedShake = 0, _savedFovKick = 0, _savedReadMx = 0;
+const photoPointers = new Map();
+let photoPinchDist0 = 0, photoPinchRadius0 = 0;
+
+function enterPhotoMode() {
+  if (photoMode) return;
+  if (state !== "playing" && state !== "paused") return; // play or pause only
+  photoReturnState = state;
+  clearTransientInput(); // no stuck keys/dash/stick while frozen
+  // Snapshot the chase camera exactly for restore on resume.
+  _savedCamPos.copy(camPos); _savedCamVel.copy(camVel); _savedCamQuat.copy(camera.quaternion);
+  _savedFov = camera.fov; _savedMxSmooth = mxSmooth; _savedBank = bank;
+  _savedShake = shake; _savedFovKick = fovKick; _savedReadMx = readMx;
+  // Orbit starts from wherever the chase camera currently sits.
+  photoTarget.copy(hero.position); photoTarget.y += 0.8;
+  _photoTmp.copy(camera.position).sub(photoTarget);
+  const len = _photoTmp.length() || 12;
+  photoRadius = THREE.MathUtils.clamp(len, 4, 45);
+  photoPhi = THREE.MathUtils.clamp(Math.acos(THREE.MathUtils.clamp(_photoTmp.y / len, -1, 1)), PHOTOPhi_MIN, PHOTO_PHI_MAX);
+  photoTheta = Math.atan2(_photoTmp.x, _photoTmp.z);
+  photoPointers.clear(); photoPinchDist0 = 0;
+  photoMode = true;
+  document.body.classList.add("photo-mode");
+  canvas.classList.add("photo-orbit");
+  els.pauseOverlay?.classList.add("hidden"); // remembered via photoReturnState
+  updatePhotoCamera();
+  sfx("ui");
+}
+function exitPhotoMode() {
+  if (!photoMode) return;
+  photoMode = false;
+  document.body.classList.remove("photo-mode");
+  canvas.classList.remove("photo-orbit");
+  photoPointers.clear(); photoPinchDist0 = 0;
+  // Restore the chase camera exactly as it was on entry.
+  camPos.copy(_savedCamPos); camVel.copy(_savedCamVel);
+  mxSmooth = _savedMxSmooth; bank = _savedBank; readMx = _savedReadMx;
+  shake = _savedShake; fovKick = _savedFovKick;
+  camera.position.copy(_savedCamPos);
+  camera.quaternion.copy(_savedCamQuat);
+  if (camera.fov !== _savedFov) { camera.fov = _savedFov; camera.updateProjectionMatrix(); }
+  if (photoReturnState === "paused") els.pauseOverlay?.classList.remove("hidden");
+  photoReturnState = null;
+  clock.update(); // re-baseline: frozen wall-time must not jump the run (like resumeGame)
+  sfx("ui");
+}
+function togglePhotoMode() {
+  if (photoMode) exitPhotoMode(); else enterPhotoMode();
+}
+function updatePhotoCamera() {
+  const sp = Math.sin(photoPhi);
+  _desired.set(
+    photoTarget.x + photoRadius * sp * Math.sin(photoTheta),
+    Math.max(0.9, photoTarget.y + photoRadius * Math.cos(photoPhi)),
+    photoTarget.z + photoRadius * sp * Math.cos(photoTheta),
+  );
+  camera.position.copy(_desired);
+  camera.lookAt(photoTarget);
+  if (Math.abs(camera.fov - 55) > 0.01) { camera.fov = 55; camera.updateProjectionMatrix(); }
+}
+function photoKeyOrbit(code) {
+  const step = 0.14;
+  if (code === "ArrowLeft" || code === "KeyA") photoTheta += step;
+  else if (code === "ArrowRight" || code === "KeyD") photoTheta -= step;
+  else if (code === "ArrowUp" || code === "KeyW") photoPhi = Math.max(PHOTOPhi_MIN, photoPhi - step);
+  else if (code === "ArrowDown" || code === "KeyS") photoPhi = Math.min(PHOTO_PHI_MAX, photoPhi + step);
+  else if (code === "Equal" || code === "NumpadAdd") photoRadius = Math.max(PHOTO_R_MIN, photoRadius * 0.88);
+  else if (code === "Minus" || code === "NumpadSubtract") photoRadius = Math.min(PHOTO_R_MAX, photoRadius * 1.14);
+}
+function photoPointerDown(e) {
+  photoPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (photoPointers.size === 2) {
+    const pts = [...photoPointers.values()];
+    photoPinchDist0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    photoPinchRadius0 = photoRadius;
+  }
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+}
+function photoPointerMove(e) {
+  const prev = photoPointers.get(e.pointerId);
+  if (!prev) return;
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+  prev.x = e.clientX; prev.y = e.clientY;
+  if (photoPointers.size === 1) {
+    photoTheta -= dx * 0.005;
+    photoPhi = THREE.MathUtils.clamp(photoPhi - dy * 0.005, PHOTOPhi_MIN, PHOTO_PHI_MAX);
+  } else if (photoPointers.size === 2 && photoPinchDist0 > 0) {
+    const pts = [...photoPointers.values()];
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (dist > 0) photoRadius = THREE.MathUtils.clamp(photoPinchRadius0 * (photoPinchDist0 / dist), PHOTO_R_MIN, PHOTO_R_MAX);
+  }
+}
+function photoPointerUp(e) {
+  photoPointers.delete(e.pointerId);
+  if (photoPointers.size < 2) photoPinchDist0 = 0;
+}
+canvas.addEventListener("wheel", (e) => {
+  if (!photoMode) return;
+  e.preventDefault();
+  photoRadius = THREE.MathUtils.clamp(photoRadius * Math.exp(e.deltaY * 0.0012), PHOTO_R_MIN, PHOTO_R_MAX);
+}, { passive: false });
+function capturePhotoBlob() {
+  renderer.render(scene, camera); // render-on-demand (see section note), then read buffer in this task
+  return new Promise((resolve) => { try { canvas.toBlob((b) => resolve(b), "image/png"); } catch { resolve(null); } });
+}
+function capturePhotoDataUrl() {
+  renderer.render(scene, camera);
+  try { return canvas.toDataURL("image/png"); } catch { return null; }
+}
+async function capturePhoto() {
+  if (!photoMode) return false;
+  if (els.photoFlash) {
+    els.photoFlash.classList.add("go");
+    setTimeout(() => els.photoFlash?.classList.remove("go"), 70);
+  }
+  sfx("ui");
+  const blob = await capturePhotoBlob();
+  if (!blob) return false;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `skybound-photo-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 5000);
+  return true;
+}
+
 /* ---------------- HUD ---------------- */
 const hudCache = {};
 function setText(el, key, val) { if (hudCache[key] !== val) { hudCache[key] = val; el.textContent = val; } }
@@ -947,7 +1120,10 @@ function frame() {
   // SB-009: gamepad edges are polled exactly once per frame — in readInput while
   // playing, here in the non-playing branches (Start-button pause/resume).
   // Previously frame() + readInput() both polled getGamepads() every frame.
-  if (state === "playing") {
+  if (photoMode) {
+    // SB-017: sim frozen (no hero/world/fx/elapsed updates); orbit cam only.
+    updatePhotoCamera();
+  } else if (state === "playing") {
     dynResObserve(dynForcedMs ?? rawDt * 1000); // SB-012: sustained-dt tier steps (mobile cap only)
     elapsed += dt;
     timeLeft -= dt;
@@ -993,6 +1169,8 @@ function frame() {
 try {
   window.__skybound = {
     hero, world, meta, fx, startRun, endRun,
+    enterPhotoMode, exitPhotoMode, capturePhoto, capturePhotoBlob, capturePhotoDataUrl, // SB-017 QA
+    getPhoto: () => ({ active: photoMode, returnState: photoReturnState, theta: photoTheta, phi: photoPhi, radius: photoRadius, target: photoTarget.toArray() }), // SB-017 QA
     onlineClient: online, ghostGroup, // SB-015 QA: online client + ghost marker reads
     getOnline: () => ({
       pilotName: online?.pilotName || "", seed: onlineSeed(),
@@ -1008,7 +1186,8 @@ try {
       state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
       bonusShards, missionsDone, shardsEarned: shardsEarned(),
       frenzy: frenzyStartScore !== null, frenzyStartScore,
-      featherHint: featherHintOn, featherSeen: featherHintSeen(), // SB-012 QA reads
+      featherHint: featherHintOn, featherSeen: featherHintSeen(), // SB-012 QA reads (SB-017: meta-backed)
+      photo: { active: photoMode, returnState: photoReturnState, theta: photoTheta, phi: photoPhi, radius: photoRadius }, // SB-017 QA
       kbRamp: { x: kbRamp.x, y: kbRamp.y },
       dynRes: { tier: dynTier, tiers: [...DYN_TIERS], pixelRatio: renderer.getPixelRatio(), cap: pixelRatioCap() },
       mission: mission ? { label: mission.def.label, kind: mission.def.kind, progress: mission.progress, target: mission.def.target, reward: mission.def.reward, done: mission.done, endsIn: Math.max(0, mission.endsAt - elapsed) } : null,

@@ -4,6 +4,9 @@
 
 export const SCHEMA_VERSION = 1;
 export const META_KEY = "skybound-meta-v1";
+// SB-017: pre-schema home of the SB-012 first-run feather-hint seen-flag.
+// loadMeta() migrates it into meta.hints.featherSeen and removes the key.
+export const LEGACY_FEATHER_HINT_KEY = "skybound-feather-hint-seen-v1";
 
 // 3 levels each; costs[level] is the price to go from `level` to `level + 1`.
 export const UPGRADES = [
@@ -22,6 +25,7 @@ export function defaultMeta() {
     best: 0,
     scores: [], // top 5: [{ score, date }] newest schema; plain numbers migrate in
     muted: false,
+    hints: { featherSeen: false }, // SB-017: SB-012 first-run hint flag (was its own localStorage key)
   };
 }
 
@@ -67,17 +71,32 @@ export function normalizeMeta(raw) {
   m.best = Math.max(clampCount(raw.best), scores.length ? scores[0].score : 0);
   m.scores = scores;
   m.muted = raw.muted === true;
+  // SB-017: hint flags survive normalize; accept the nested schema shape plus
+  // flat legacy spellings so any partial/hand-edited save still sanitizes.
+  const rawHints = raw.hints && typeof raw.hints === "object" ? raw.hints : {};
+  m.hints.featherSeen = rawHints.featherSeen === true || raw.featherSeen === true || raw.featherHintSeen === true;
   return m;
 }
 
 export function loadMeta() {
   const s = storage();
   if (!s) return defaultMeta();
+  let meta;
   try {
     const raw = s.getItem(META_KEY);
-    if (!raw) return defaultMeta();
-    return normalizeMeta(JSON.parse(raw)); // corrupt JSON throws -> defaults below
-  } catch { return defaultMeta(); }
+    meta = raw ? normalizeMeta(JSON.parse(raw)) : defaultMeta(); // corrupt JSON throws -> defaults below
+  } catch { meta = defaultMeta(); }
+  // SB-017 migration: the SB-012 feather hint kept its seen-flag in its own
+  // localStorage key. Fold that into the schema once, persist, drop the old key.
+  // Legacy values other than "1" (absent/garbage) mean "not seen" — no migration.
+  try {
+    if (!meta.hints.featherSeen && s.getItem(LEGACY_FEATHER_HINT_KEY) === "1") {
+      meta.hints.featherSeen = true;
+      saveMeta(meta);
+      try { s.removeItem(LEGACY_FEATHER_HINT_KEY); } catch {}
+    }
+  } catch {}
+  return meta;
 }
 
 // Returns true if persisted. Caller owns save timing (buyUpgrade does not save).
