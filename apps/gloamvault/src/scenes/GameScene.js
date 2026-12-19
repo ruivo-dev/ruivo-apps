@@ -1,0 +1,1288 @@
+// The run: dungeon rooms, combat, loot, upgrades and floor descent.
+
+import { bus } from "../bus.js";
+import { audio } from "../audio.js";
+import {
+  VIEW,
+  WALL,
+  DOOR_GAP,
+  PLAY,
+  FONT,
+  BALANCE,
+  themeFor,
+} from "../config.js";
+import { generateDungeon, OPPOSITE } from "../dungeon.js";
+import { CLASSES } from "../classes.js";
+import { ENEMIES } from "../enemies.js";
+import { Enemy, Boss, scaleForFloor } from "../enemy.js";
+import { Player } from "../player.js";
+import { pickUpgrades, upgradeById } from "../upgrades.js";
+import { loadSave, writeSave } from "../save.js";
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+export class GameScene extends Phaser.Scene {
+  constructor() {
+    super("Game");
+  }
+
+  init(data) {
+    this.classId = data.classId ?? "warden";
+    this.retryData = data;
+  }
+
+  create() {
+    this.cls = CLASSES[this.classId];
+    this.theme = themeFor(1);
+    this.dungeonFloor = 1;
+    this.dungeon = generateDungeon(1, Date.now());
+    this.enemies = [];
+    this.roomObjects = [];
+    this.pendingSpawns = 0;
+    this.run = {
+      kills: 0,
+      gloam: 0,
+      rooms: 0,
+      bossKills: 0,
+      startedAt: Date.now(),
+    };
+    this.uiPaused = false;
+    this.pauseReason = null;
+    this.over = false;
+    this.dying = false;
+    this.transitioning = false;
+    this.touchFlags = { dash: false, ability: false };
+    this.hudTickAt = 0;
+
+    this.physics.world.setBounds(
+      WALL,
+      WALL,
+      VIEW.width - WALL * 2,
+      VIEW.height - WALL * 2,
+    );
+
+    this.setupGroups();
+    this.setupInput();
+    this.setupFx();
+
+    this.player = new Player(this, this.cls, PLAY.cx, PLAY.cy);
+    this.setupColliders();
+    this.setupBus();
+
+    audio.startMusic("calm");
+    this.loadRoom(this.dungeon.start, null, true);
+  }
+
+  // ------------------------------------------------------------------
+  // Setup
+  // ------------------------------------------------------------------
+  setupGroups() {
+    this.enemyGroup = this.physics.add.group();
+    this.playerBolts = this.physics.add.group({ maxSize: 160 });
+    this.enemyBolts = this.physics.add.group({ maxSize: 200 });
+    this.pickups = this.physics.add.group({ maxSize: 120 });
+  }
+
+  setupInput() {
+    this.keys = this.input.keyboard.addKeys(
+      "W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,SHIFT,E,ESC,P",
+    );
+    this.isTouch =
+      window.matchMedia?.("(pointer: coarse)")?.matches ??
+      this.sys.game.device.input.touch;
+
+    this.joystick = { active: false, id: null, ox: 0, oy: 0, vx: 0, vy: 0 };
+    this.joyG = this.add.graphics().setDepth(50).setScrollFactor(0);
+
+    const inStickZone = (p) => p.x < VIEW.width * 0.45 && p.y > VIEW.height * 0.4;
+    this.input.on("pointerdown", (p) => {
+      if (!this.isTouch || this.joystick.active || !inStickZone(p)) return;
+      this.joystick = { active: true, id: p.id, ox: p.x, oy: p.y, vx: 0, vy: 0 };
+    });
+    this.input.on("pointermove", (p) => {
+      if (!this.joystick.active || p.id !== this.joystick.id) return;
+      const dx = p.x - this.joystick.ox;
+      const dy = p.y - this.joystick.oy;
+      const d = Math.hypot(dx, dy) || 1;
+      const max = 58;
+      const k = Math.min(1, d / max);
+      this.joystick.vx = (dx / d) * k;
+      this.joystick.vy = (dy / d) * k;
+    });
+    const endStick = (p) => {
+      if (p.id !== this.joystick.id) return;
+      this.joystick = { active: false, id: null, ox: 0, oy: 0, vx: 0, vy: 0 };
+    };
+    this.input.on("pointerup", endStick);
+    this.input.on("pointerupoutside", endStick);
+
+    this.input.keyboard.on("keydown-ESC", () => this.togglePause());
+    this.input.keyboard.on("keydown-P", () => this.togglePause());
+  }
+
+  setupFx() {
+    this.sparkFx = this.add
+      .particles(0, 0, "spark", {
+        speed: { min: 40, max: 260 },
+        lifespan: { min: 160, max: 520 },
+        scale: { start: 1.1, end: 0 },
+        alpha: { start: 1, end: 0 },
+        blendMode: "ADD",
+        emitting: false,
+      })
+      .setDepth(16);
+  }
+
+  setupColliders() {
+    this.physics.add.overlap(
+      this.playerBolts,
+      this.enemyGroup,
+      this.onBoltHitsEnemy,
+      undefined,
+      this,
+    );
+    this.physics.add.overlap(
+      this.player.sprite,
+      this.enemyBolts,
+      this.onBoltHitsPlayer,
+      undefined,
+      this,
+    );
+    this.physics.add.overlap(
+      this.player.sprite,
+      this.enemyGroup,
+      this.onEnemyTouchesPlayer,
+      undefined,
+      this,
+    );
+  }
+
+  setupBus() {
+    const offs = [];
+    this.listen = (evt, fn) => offs.push(bus.on(evt, fn));
+
+    this.listen("ui:upgrade", ({ id }) => {
+      if (this.pauseReason !== "upgrade") return;
+      const upg = upgradeById(id);
+      if (upg) {
+        this.player.applyUpgrade(upg);
+        audio.play("upgrade");
+        this.toast(
+          `${upg.icon} ${upg.name}` +
+            (this.player.upgradeCounts[upg.id] > 1
+              ? ` · ${this.player.upgradeCounts[upg.id]}x`
+              : ""),
+        );
+      }
+      this.resumeFromUi();
+    });
+
+    this.listen("ui:resume", () => this.resumeFromPause());
+    this.listen("ui:abandon", () => {
+      if (this.over) return;
+      this.endRun("abandon");
+    });
+    this.listen("ui:descend", () => {
+      if (this.pauseReason !== "descend") return;
+      this.resumeFromUi();
+      this.descend();
+    });
+    this.listen("ui:cashout", () => {
+      if (this.pauseReason !== "descend") return;
+      this.endRun("cashout");
+    });
+    this.listen("input:dash", () => {
+      this.touchFlags.dash = true;
+    });
+    this.listen("input:ability", () => {
+      this.touchFlags.ability = true;
+    });
+
+    this.events.once("shutdown", () => {
+      for (const off of offs) off();
+      audio.stopMusic();
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Rooms
+  // ------------------------------------------------------------------
+  loadRoom(room, entryDir = null, first = false) {
+    this.clearRoomEntities();
+    this.currentRoom = room;
+    room.visited = true;
+    this.roomCleared = room.cleared;
+    this.boss = null;
+    this.pendingSpawns = 0;
+    this.theme = themeFor(this.dungeonFloor);
+
+    this.buildArena(room);
+    this.positionPlayer(entryDir, first);
+
+    if (room.type === "treasure" && !room.cleared) {
+      room.cleared = true;
+      this.roomCleared = true;
+      this.dropPickup(PLAY.cx, PLAY.cy, "heart", 1);
+      this.dropPickup(PLAY.cx - 22, PLAY.cy, "gloam", 5);
+      this.dropPickup(PLAY.cx + 22, PLAY.cy, "gloam", 5);
+      this.time.delayedCall(500, () => this.offerUpgrade({ minRarity: "rare" }));
+    } else if (!room.cleared) {
+      if (room.type === "boss") this.spawnBoss();
+      else this.spawnEnemies(room);
+    }
+
+    this.drawWalls();
+    this.emitHud();
+    this.emitMap();
+    this.doorGraceUntil = this.time.now + 450;
+    if (room.type === "boss" && !room.cleared) {
+      audio.setMood("boss");
+      audio.play("boss");
+    } else {
+      audio.setMood("calm");
+    }
+  }
+
+  positionPlayer(entryDir, first) {
+    const p = this.player.sprite;
+    if (first || !entryDir) {
+      p.setPosition(PLAY.cx, PLAY.cy);
+    } else {
+      const door = OPPOSITE[entryDir];
+      const inset = 72;
+      if (door === "n") p.setPosition(PLAY.cx, PLAY.top + inset);
+      else if (door === "s") p.setPosition(PLAY.cx, PLAY.bottom - inset);
+      else if (door === "w") p.setPosition(PLAY.left + inset, PLAY.cy);
+      else p.setPosition(PLAY.right - inset, PLAY.cy);
+    }
+    p.body.reset(p.x, p.y);
+    this.player.lastMove = { x: 1, y: 0 };
+  }
+
+  buildArena(room) {
+    const t = this.theme;
+    const floor = this.add
+      .tileSprite(VIEW.width / 2, VIEW.height / 2, VIEW.width, VIEW.height, "floor")
+      .setDepth(0);
+    this.roomObjects.push(floor);
+
+    const rune = this.add
+      .image(PLAY.cx, PLAY.cy, "rune")
+      .setDepth(1)
+      .setAlpha(0.09)
+      .setTint(t.accent)
+      .setScale(1.5);
+    this.tweens.add({ targets: rune, angle: 360, duration: 140000, repeat: -1 });
+    this.roomObjects.push(rune);
+
+    const torches = [
+      [54, 54],
+      [VIEW.width - 54, 54],
+      [54, VIEW.height - 54],
+      [VIEW.width - 54, VIEW.height - 54],
+    ];
+    for (const [x, y] of torches) {
+      const glow = this.add
+        .image(x, y, "glow")
+        .setDepth(2)
+        .setTint(0xffb454)
+        .setAlpha(0.13)
+        .setScale(1.5)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({
+        targets: glow,
+        alpha: 0.06,
+        scale: 1.3,
+        duration: 700 + Math.random() * 500,
+        yoyo: true,
+        repeat: -1,
+      });
+      const flame = this.add
+        .image(x, y, "spark")
+        .setDepth(3)
+        .setTint(0xffc46b)
+        .setScale(1.8)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({
+        targets: flame,
+        scale: 1.3,
+        alpha: 0.6,
+        duration: 320 + Math.random() * 180,
+        yoyo: true,
+        repeat: -1,
+      });
+      this.roomObjects.push(glow, flame);
+    }
+
+    const dust = this.add
+      .particles(0, 0, "spark", {
+        x: { min: WALL, max: VIEW.width - WALL },
+        y: { min: WALL, max: VIEW.height - WALL },
+        lifespan: 7000,
+        speedX: { min: -5, max: 5 },
+        speedY: { min: -10, max: -2 },
+        scale: { start: 0.35, end: 0 },
+        alpha: { start: 0.16, end: 0 },
+        frequency: 420,
+        quantity: 1,
+        tint: 0x8fa0b8,
+      })
+      .setDepth(3);
+    this.roomObjects.push(dust);
+
+    this.doorRects = [];
+    for (const [dir, open] of Object.entries(room.doors)) {
+      if (!open) continue;
+      const rect =
+        dir === "n"
+          ? new Phaser.Geom.Rectangle(PLAY.cx - DOOR_GAP / 2, WALL - 10, DOOR_GAP, 44)
+          : dir === "s"
+            ? new Phaser.Geom.Rectangle(PLAY.cx - DOOR_GAP / 2, VIEW.height - WALL - 34, DOOR_GAP, 44)
+            : dir === "w"
+              ? new Phaser.Geom.Rectangle(WALL - 10, PLAY.cy - DOOR_GAP / 2, 44, DOOR_GAP)
+              : new Phaser.Geom.Rectangle(VIEW.width - WALL - 34, PLAY.cy - DOOR_GAP / 2, 44, DOOR_GAP);
+      this.doorRects.push({ dir, rect });
+    }
+  }
+
+  drawWalls() {
+    if (this.wallG) this.wallG.destroy();
+    const g = this.add.graphics().setDepth(6);
+    this.wallG = g;
+    const t = this.theme;
+    const room = this.currentRoom;
+    const locked = !this.roomCleared;
+
+    const drawDoor = (side) => {
+      const accent = t.accent;
+      const horizontal = side === "n" || side === "s";
+      const y0 = side === "n" ? 0 : VIEW.height - WALL;
+      const x0 = side === "w" ? 0 : VIEW.width - WALL;
+      if (horizontal) {
+        const gx = PLAY.cx - DOOR_GAP / 2;
+        const gy = y0;
+        g.fillStyle(accent, 0.08);
+        g.fillRect(gx, gy, DOOR_GAP, WALL);
+        g.fillStyle(accent, 0.5);
+        g.fillRect(gx - 3, gy, 3, WALL);
+        g.fillRect(gx + DOOR_GAP, gy, 3, WALL);
+        if (locked) {
+          for (let i = 1; i <= 3; i++) {
+            g.fillStyle(accent, 0.32);
+            g.fillRect(gx + (DOOR_GAP / 4) * i - 2, gy + 2, 4, WALL - 4);
+          }
+          g.fillStyle(accent, 0.85);
+          g.fillCircle(PLAY.cx, gy + WALL / 2, 3);
+        } else {
+          g.fillStyle(accent, 0.16);
+          g.fillRect(gx, gy + WALL / 2 - 2, DOOR_GAP, 4);
+        }
+      } else {
+        const gx = x0;
+        const gy = PLAY.cy - DOOR_GAP / 2;
+        g.fillStyle(accent, 0.08);
+        g.fillRect(gx, gy, WALL, DOOR_GAP);
+        g.fillStyle(accent, 0.5);
+        g.fillRect(gx, gy - 3, WALL, 3);
+        g.fillRect(gx, gy + DOOR_GAP, WALL, 3);
+        if (locked) {
+          for (let i = 1; i <= 3; i++) {
+            g.fillStyle(accent, 0.32);
+            g.fillRect(gx + 2, gy + (DOOR_GAP / 4) * i - 2, WALL - 4, 4);
+          }
+          g.fillStyle(accent, 0.85);
+          g.fillCircle(gx + WALL / 2, PLAY.cy, 3);
+        } else {
+          g.fillStyle(accent, 0.16);
+          g.fillRect(gx + WALL / 2 - 2, gy, 4, DOOR_GAP);
+        }
+      }
+    };
+
+    const band = (x, y, w, h) => {
+      g.fillStyle(0x04070d, 0.9);
+      g.fillRect(x, y, w, h);
+      g.fillStyle(t.wall, 1);
+      g.fillRect(x + 2, y + 2, w - 4, h - 4);
+      g.fillStyle(0x2b3a52, 0.55);
+      if (w > h) g.fillRect(x + 2, y + h - 5, w - 4, 3);
+      else g.fillRect(x + w - 5, y + 2, 3, h - 4);
+      g.lineStyle(1, 0x0a101a, 0.65);
+      if (w > h) {
+        for (let bx = x + 26; bx < x + w; bx += 52) g.lineBetween(bx, y + 2, bx, y + h - 2);
+      } else {
+        for (let by = y + 26; by < y + h; by += 52) g.lineBetween(x + 2, by, x + w - 2, by);
+      }
+    };
+
+    const hasN = room.doors.n;
+    const hasS = room.doors.s;
+    const hasW = room.doors.w;
+    const hasE = room.doors.e;
+    const gap0 = PLAY.cx - DOOR_GAP / 2;
+    const gap1 = PLAY.cx + DOOR_GAP / 2;
+    const vgap0 = PLAY.cy - DOOR_GAP / 2;
+    const vgap1 = PLAY.cy + DOOR_GAP / 2;
+
+    // top
+    if (hasN) {
+      band(0, 0, gap0, WALL);
+      band(gap1, 0, VIEW.width - gap1, WALL);
+    } else band(0, 0, VIEW.width, WALL);
+    // bottom
+    if (hasS) {
+      band(0, VIEW.height - WALL, gap0, WALL);
+      band(gap1, VIEW.height - WALL, VIEW.width - gap1, WALL);
+    } else band(0, VIEW.height - WALL, VIEW.width, WALL);
+    // left
+    if (hasW) {
+      band(0, WALL, WALL, vgap0 - WALL);
+      band(0, vgap1, WALL, VIEW.height - WALL - vgap1);
+    } else band(0, WALL, WALL, VIEW.height - WALL * 2);
+    // right
+    if (hasE) {
+      band(VIEW.width - WALL, WALL, WALL, vgap0 - WALL);
+      band(VIEW.width - WALL, vgap1, WALL, VIEW.height - WALL - vgap1);
+    } else band(VIEW.width - WALL, WALL, WALL, VIEW.height - WALL * 2);
+
+    // corner posts
+    g.fillStyle(0x04070d, 1);
+    for (const [cx, cy] of [
+      [0, 0],
+      [VIEW.width - WALL, 0],
+      [0, VIEW.height - WALL],
+      [VIEW.width - WALL, VIEW.height - WALL],
+    ]) {
+      g.fillRect(cx, cy, WALL, WALL);
+    }
+
+    for (const side of Object.keys(room.doors)) drawDoor(side);
+  }
+
+  spawnEnemies(room) {
+    const count = BALANCE.roomEnemies(this.dungeonFloor, room.depth);
+    const scaling = scaleForFloor(this.dungeonFloor, room.depth);
+    const pool = Object.values(ENEMIES).filter(
+      (d) => d.weight > 0 && d.minDepth <= room.depth + (this.dungeonFloor - 1),
+    );
+    const total = pool.reduce((s, d) => s + d.weight, 0);
+    const pick = () => {
+      let roll = Math.random() * total;
+      for (const d of pool) {
+        roll -= d.weight;
+        if (roll <= 0) return d;
+      }
+      return pool[pool.length - 1] ?? ENEMIES.crawler;
+    };
+
+    const defs = [];
+    if (room.type === "elite") defs.push(ENEMIES.brute);
+    for (let i = defs.length; i < count; i++) defs.push(pick());
+
+    defs.forEach((def, i) => {
+      const pos = this.randomSpawnPoint();
+      this.time.delayedCall(i * 140, () => {
+        if (this.currentRoom !== room) return;
+        this.spawnPortal(pos.x, pos.y, () => {
+          if (this.currentRoom !== room || this.roomCleared) return;
+          const e = new Enemy(this, def, pos.x, pos.y, scaling);
+          this.addEnemy(e);
+        });
+      });
+    });
+  }
+
+  spawnBoss() {
+    this.spawnPortal(PLAY.cx, 170, () => {
+      if (this.currentRoom.type !== "boss") return;
+      this.boss = new Boss(this, this.dungeonFloor);
+      this.addEnemy(this.boss);
+      this.emitBoss();
+    });
+  }
+
+  summonShades(n) {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const x = clamp(this.boss.x + Math.cos(a) * 90, WALL + 40, VIEW.width - WALL - 40);
+      const y = clamp(this.boss.y + Math.sin(a) * 90, WALL + 40, VIEW.height - WALL - 40);
+      this.spawnPortal(x, y, () => {
+        if (!this.boss || this.boss.dead || this.roomCleared) return;
+        const e = new Enemy(this, ENEMIES.shade, x, y, scaleForFloor(this.dungeonFloor, 4));
+        this.addEnemy(e);
+      });
+    }
+  }
+
+  randomSpawnPoint() {
+    for (let i = 0; i < 40; i++) {
+      const x = WALL + 60 + Math.random() * (VIEW.width - WALL * 2 - 120);
+      const y = WALL + 60 + Math.random() * (VIEW.height - WALL * 2 - 120);
+      if (Math.hypot(x - this.player.x, y - this.player.y) > 170) return { x, y };
+    }
+    return { x: PLAY.cx, y: PLAY.top + 80 };
+  }
+
+  addEnemy(e) {
+    this.enemies.push(e);
+    this.enemyGroup.add(e.sprite);
+    e.sprite.setData("ref", e);
+  }
+
+  removeEnemy(e, byPlayer, x, y) {
+    const i = this.enemies.indexOf(e);
+    if (i >= 0) this.enemies.splice(i, 1);
+
+    if (byPlayer) {
+      this.run.kills++;
+      const loot = e.def.gloam ?? 1;
+      for (let k = 0; k < Math.min(8, loot); k++) {
+        this.dropPickup(
+          x + (Math.random() * 30 - 15),
+          y + (Math.random() * 30 - 15),
+          "gloam",
+          1,
+        );
+      }
+      if (Math.random() < (e.def.elite ? 0.35 : 0.07)) {
+        this.dropPickup(x, y, "heart", 1);
+      }
+      if (
+        this.player.stats.resetChance > 0 &&
+        Math.random() < this.player.stats.resetChance
+      ) {
+        this.player.abilityReadyAt = Math.min(
+          this.player.abilityReadyAt,
+          this.time.now,
+        );
+        this.toast("↻ Chrono Reset");
+      }
+      if (e.boss) this.onBossDefeated();
+    }
+    this.checkRoomClear();
+  }
+
+  checkRoomClear() {
+    if (this.roomCleared || this.transitioning) return;
+    if (this.enemies.some((e) => !e.dead) || this.pendingSpawns > 0) return;
+    this.roomCleared = true;
+    this.currentRoom.cleared = true;
+    this.run.rooms++;
+    this.drawWalls();
+    this.emitMap();
+    this.emitHud();
+    if (this.currentRoom.type !== "boss") {
+      audio.play("door");
+      this.toast("Room cleared");
+      this.time.delayedCall(400, () => {
+        if (this.currentRoom?.type !== "start") this.offerUpgrade();
+      });
+    }
+  }
+
+  onBossDefeated() {
+    this.run.bossKills++;
+    this.currentRoom.cleared = true;
+    this.roomCleared = true;
+    this.boss = null;
+    bus.emit("game:boss", null);
+    this.emitMap();
+    this.drawWalls();
+    audio.setMood("calm");
+    this.player.heal(this.player.stats.maxHp * 0.4);
+    for (let i = 0; i < 24; i++) {
+      this.dropPickup(
+        PLAY.cx + (Math.random() * 160 - 80),
+        PLAY.cy + (Math.random() * 160 - 80),
+        "gloam",
+        2,
+      );
+    }
+    this.dropPickup(PLAY.cx, PLAY.cy, "heart", 1);
+    this.toast("The Sentinel falls");
+    this.time.delayedCall(1100, () => this.offerDescend());
+  }
+
+  offerUpgrade(opts = {}) {
+    if (this.over || this.uiPaused) return;
+    const offers = pickUpgrades(this.player, 3, opts);
+    if (!offers.length) return;
+    this.uiPaused = true;
+    this.pauseReason = "upgrade";
+    this.physics.world.pause();
+    bus.emit("game:offers", {
+      offers: offers.map((o) => ({
+        id: o.id,
+        name: o.name,
+        icon: o.icon,
+        rarity: o.rarity,
+        desc: o.desc,
+      })),
+      floor: this.dungeonFloor,
+      room: this.currentRoom.type,
+    });
+  }
+
+  offerDescend() {
+    if (this.over) return;
+    this.uiPaused = true;
+    this.pauseReason = "descend";
+    this.physics.world.pause();
+    bus.emit("game:descend-offer", {
+      floor: this.dungeonFloor,
+      hp: Math.round(this.player.stats.hp),
+      maxHp: Math.round(this.player.stats.maxHp),
+      kills: this.run.kills,
+      gloam: this.run.gloam,
+    });
+  }
+
+  descend() {
+    this.dungeonFloor++;
+    this.dungeon = generateDungeon(this.dungeonFloor, Date.now() + this.dungeonFloor * 17);
+    this.player.heal(this.player.stats.maxHp * 0.25);
+    this.loadRoom(this.dungeon.start, null, true);
+    this.toast(`Floor ${this.dungeonFloor} · ${themeFor(this.dungeonFloor).name}`);
+    audio.play("descend");
+  }
+
+  goThroughDoor(dir) {
+    if (this.transitioning || !this.roomCleared) return;
+    const next = this.dungeon.rooms.get(
+      `${this.currentRoom.x + { n: 0, s: 0, e: 1, w: -1 }[dir]},${
+        this.currentRoom.y + { n: -1, s: 1, e: 0, w: 0 }[dir]
+      }`,
+    );
+    if (!next) return;
+    this.transitioning = true;
+    audio.play("door");
+    this.cameras.main.fadeOut(180, 0, 0, 0);
+    this.cameras.main.once(
+      Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
+      () => {
+        this.loadRoom(next, dir);
+        this.cameras.main.fadeIn(220, 0, 0, 0);
+        this.transitioning = false;
+      },
+    );
+  }
+
+  checkDoors() {
+    if (!this.roomCleared || this.transitioning) return;
+    for (const { dir, rect } of this.doorRects) {
+      if (Phaser.Geom.Rectangle.Contains(rect, this.player.x, this.player.y)) {
+        this.goThroughDoor(dir);
+        return;
+      }
+    }
+  }
+
+  clearRoomEntities() {
+    for (const e of [...this.enemies]) {
+      if (!e.dead) {
+        e.dead = true;
+        e.shadow?.destroy();
+        e.sprite?.destroy();
+      }
+    }
+    this.enemies = [];
+    if (this.enemyGroup) this.enemyGroup.clear(true, true);
+    for (const group of [this.playerBolts, this.enemyBolts, this.pickups]) {
+      if (!group) continue;
+      group.getChildren().forEach((c) => {
+        group.killAndHide(c);
+        if (c.body) c.body.enable = false;
+      });
+    }
+    for (const obj of this.roomObjects) {
+      this.tweens.killTweensOf(obj);
+      obj.destroy();
+    }
+    this.roomObjects = [];
+    if (this.wallG) {
+      this.wallG.destroy();
+      this.wallG = null;
+    }
+    this.boss = null;
+  }
+
+  // ------------------------------------------------------------------
+  // Per-frame
+  // ------------------------------------------------------------------
+  update(time, delta) {
+    if (this.over || this.dying) return;
+    const dt = Math.min(50, delta);
+    const now = this.time.now;
+
+    if (this.uiPaused) {
+      this.drawJoystick();
+      return;
+    }
+
+    const k = this.keys;
+    const left = k.A.isDown || k.LEFT.isDown;
+    const right = k.D.isDown || k.RIGHT.isDown;
+    const up = k.W.isDown || k.UP.isDown;
+    const down = k.S.isDown || k.DOWN.isDown;
+    let x = (right ? 1 : 0) - (left ? 1 : 0);
+    let y = (down ? 1 : 0) - (up ? 1 : 0);
+    if (this.joystick.active && (this.joystick.vx || this.joystick.vy)) {
+      x = this.joystick.vx;
+      y = this.joystick.vy;
+    }
+
+    const dash =
+      Phaser.Input.Keyboard.JustDown(k.SPACE) ||
+      Phaser.Input.Keyboard.JustDown(k.SHIFT) ||
+      this.touchFlags.dash;
+    const ability =
+      Phaser.Input.Keyboard.JustDown(k.E) || this.touchFlags.ability;
+    this.touchFlags.dash = false;
+    this.touchFlags.ability = false;
+
+    this.player.update(dt, now, { x, y, dash, ability });
+
+    for (const e of [...this.enemies]) e.update(dt, now, this.player);
+
+    this.updateBolts(now);
+    this.updatePickups(dt, now);
+    this.drawJoystick();
+
+    if (now >= this.hudTickAt) {
+      this.emitHud();
+      this.hudTickAt = now + 100;
+    }
+    if (now > this.doorGraceUntil) this.checkDoors();
+  }
+
+  drawJoystick() {
+    const g = this.joyG;
+    if (!g) return;
+    g.clear();
+    if (!this.joystick.active) return;
+    const { ox, oy, vx, vy } = this.joystick;
+    g.fillStyle(0xe8eef9, 0.06);
+    g.fillCircle(ox, oy, 58);
+    g.lineStyle(2, 0xe8eef9, 0.18);
+    g.strokeCircle(ox, oy, 58);
+    g.fillStyle(0x5eead4, 0.35);
+    g.fillCircle(ox + vx * 46, oy + vy * 46, 22);
+    g.lineStyle(2, 0x5eead4, 0.6);
+    g.strokeCircle(ox + vx * 46, oy + vy * 46, 22);
+  }
+
+  updateBolts(now) {
+    for (const b of this.playerBolts.getChildren()) {
+      if (!b.active) continue;
+      if (now > b.getData("expires")) {
+        this.killBolt(b, this.playerBolts);
+        continue;
+      }
+      if (b.getData("homing")) {
+        const target = this.nearestEnemy(b.x, b.y, 340);
+        if (target) {
+          const desired = Math.atan2(target.y - b.y, target.x - b.x);
+          const current = Math.atan2(b.body.velocity.y, b.body.velocity.x);
+          const next = Phaser.Math.Angle.RotateTo(current, desired, 0.16);
+          const speed = Math.hypot(b.body.velocity.x, b.body.velocity.y);
+          this.physics.velocityFromRotation(next, speed, b.body.velocity);
+        }
+      }
+    }
+    for (const b of this.enemyBolts.getChildren()) {
+      if (!b.active) continue;
+      if (now > b.getData("expires")) this.killBolt(b, this.enemyBolts);
+    }
+  }
+
+  updatePickups(dt, now) {
+    for (const p of this.pickups.getChildren()) {
+      if (!p.active) continue;
+      const dx = this.player.x - p.x;
+      const dy = this.player.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const magnet = 90 + this.player.stats.pickupRadius;
+      if (d < magnet) {
+        const speed = 240 + (magnet - d) * 3;
+        p.body.velocity.x = (dx / d) * speed;
+        p.body.velocity.y = (dy / d) * speed;
+      }
+      if (d < 24) this.collectPickup(p);
+    }
+  }
+
+  collectPickup(p) {
+    const kind = p.getData("kind");
+    if (kind === "gloam") {
+      this.run.gloam += p.getData("value") ?? 1;
+      audio.play("pickup");
+    } else if (kind === "heart") {
+      this.player.heal(18);
+      audio.play("heart");
+    }
+    this.burst(p.x, p.y, kind === "heart" ? 0xef4444 : 0x5eead4, 8);
+    this.pickups.killAndHide(p);
+    if (p.body) p.body.enable = false;
+    this.emitHud();
+  }
+
+  // ------------------------------------------------------------------
+  // Combat helpers
+  // ------------------------------------------------------------------
+  nearestEnemy(x, y, maxDist) {
+    let best = null;
+    let bestD = maxDist;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  damageEnemy(enemy, amount, opts = {}) {
+    if (!enemy || enemy.dead) return;
+    const from = opts.from ?? this.player;
+    let dmg = amount;
+    if (from.stats.executioner && enemy.hp / enemy.maxHp < 0.3) {
+      dmg *= 1 + from.stats.executioner;
+    }
+    enemy.takeDamage(dmg, opts);
+    if (from.stats.lifesteal) from.heal(dmg * from.stats.lifesteal, true);
+  }
+
+  aoeAt(x, y, radius, damage, opts = {}) {
+    this.explosionCircle(x, y, radius, opts.color ?? 0xffffff);
+    for (const e of [...this.enemies]) {
+      if (e.dead) continue;
+      if (Math.hypot(e.x - x, e.y - y) <= radius + e.radius) {
+        this.damageEnemy(e, damage, {
+          crit: Math.random() < this.player.stats.critChance,
+          knockback: opts.knockback ?? 220,
+        });
+        if (opts.stun && !e.boss) e.stunUntil = this.time.now + opts.stun;
+      }
+    }
+    this.shake(160, 0.008);
+  }
+
+  firePlayerBolt(opts) {
+    const b = this.playerBolts.get(opts.x, opts.y, "bolt");
+    if (!b) return;
+    b.setActive(true).setVisible(true);
+    b.setDepth(12);
+    b.setTint(opts.tint ?? 0xffffff);
+    b.setScale(opts.scale ?? 1);
+    b.setBlendMode(Phaser.BlendModes.ADD);
+    b.body.enable = true;
+    b.body.reset(opts.x, opts.y);
+    b.body.setCircle(5, 2, 2);
+    b.setData("hits", new Set());
+    b.setData("damage", opts.damage ?? 5);
+    b.setData("crit", !!opts.crit);
+    b.setData("pierce", opts.pierce ?? 0);
+    b.setData("splash", opts.splash ?? 0);
+    b.setData("burn", opts.burn ?? 0);
+    b.setData("homing", !!opts.homing);
+    b.setData("color", opts.tint ?? 0xffffff);
+    b.setData("expires", this.time.now + 1700);
+    this.physics.velocityFromRotation(
+      opts.angle,
+      opts.speed ?? 520,
+      b.body.velocity,
+    );
+  }
+
+  fireEnemyBolt({ x, y, angle, speed, damage, tint = 0xef4444, scale = 1 }) {
+    const b = this.enemyBolts.get(x, y, "bolt");
+    if (!b) return;
+    b.setActive(true).setVisible(true);
+    b.setDepth(11);
+    b.setTint(tint);
+    b.setScale(scale);
+    b.setBlendMode(Phaser.BlendModes.ADD);
+    b.body.enable = true;
+    b.body.reset(x, y);
+    b.body.setCircle(5, 2, 2);
+    b.setData("damage", damage ?? 6);
+    b.setData("expires", this.time.now + 2400);
+    this.physics.velocityFromRotation(angle, speed ?? 220, b.body.velocity);
+  }
+
+  killBolt(bolt, group) {
+    group.killAndHide(bolt);
+    if (bolt.body) bolt.body.enable = false;
+  }
+
+  onBoltHitsEnemy(bolt, sprite) {
+    if (!bolt.active || !sprite.active) return;
+    const enemy = sprite.getData("ref");
+    if (!enemy || enemy.dead) return;
+    let hits = bolt.getData("hits");
+    if (!hits) {
+      hits = new Set();
+      bolt.setData("hits", hits);
+    }
+    if (hits.has(enemy)) return;
+    hits.add(enemy);
+    this.damageEnemy(enemy, bolt.getData("damage"), {
+      crit: bolt.getData("crit"),
+      knockback: 90,
+    });
+    const splash = bolt.getData("splash");
+    if (splash > 0) {
+      for (const e of [...this.enemies]) {
+        if (e === enemy || e.dead) continue;
+        if (Math.hypot(e.x - enemy.x, e.y - enemy.y) <= splash) {
+          this.damageEnemy(e, bolt.getData("damage") * 0.45, {});
+        }
+      }
+      this.explosionCircle(enemy.x, enemy.y, splash, bolt.getData("color"));
+    }
+    const burn = bolt.getData("burn");
+    if (burn > 0) enemy.applyBurn(burn);
+    this.burst(bolt.x, bolt.y, bolt.getData("color"), 5);
+    const pierce = bolt.getData("pierce") ?? 0;
+    if (pierce > 0) bolt.setData("pierce", pierce - 1);
+    else this.killBolt(bolt, this.playerBolts);
+  }
+
+  onBoltHitsPlayer(playerSprite, bolt) {
+    if (!bolt.active) return;
+    this.player.takeDamage(bolt.getData("damage") ?? 6);
+    this.burst(bolt.x, bolt.y, 0xef4444, 6);
+    this.killBolt(bolt, this.enemyBolts);
+  }
+
+  onEnemyTouchesPlayer(playerSprite, sprite) {
+    const enemy = sprite.getData("ref");
+    if (enemy && !enemy.dead) enemy.touchPlayer(this.player);
+  }
+
+  // ------------------------------------------------------------------
+  // VFX
+  // ------------------------------------------------------------------
+  burst(x, y, color, count = 12) {
+    if (this.sparkFx.setParticleTint) this.sparkFx.setParticleTint(color);
+    this.sparkFx.explode(count, x, y);
+  }
+
+  ringBurst(x, y, color) {
+    const g = this.add
+      .graphics()
+      .setDepth(15)
+      .setPosition(x, y)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    g.lineStyle(3, color, 0.9);
+    g.strokeCircle(0, 0, 12);
+    this.tweens.add({
+      targets: g,
+      scale: 6,
+      alpha: 0,
+      duration: 420,
+      ease: "Cubic.easeOut",
+      onComplete: () => g.destroy(),
+    });
+  }
+
+  explosionCircle(x, y, radius, color) {
+    const g = this.add
+      .graphics()
+      .setDepth(14)
+      .setPosition(x, y)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    g.fillStyle(color, 0.18);
+    g.fillCircle(0, 0, radius);
+    g.lineStyle(2, color, 0.75);
+    g.strokeCircle(0, 0, radius);
+    this.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration: 300,
+      ease: "Cubic.easeOut",
+      onComplete: () => g.destroy(),
+    });
+  }
+
+  telegraphCircle(x, y, radius, duration, cb) {
+    const g = this.add
+      .graphics()
+      .setDepth(5)
+      .setPosition(x, y)
+      .setScale(0.2);
+    g.fillStyle(0xef4444, 0.12);
+    g.fillCircle(0, 0, radius);
+    g.lineStyle(2, 0xef4444, 0.75);
+    g.strokeCircle(0, 0, radius);
+    this.tweens.add({
+      targets: g,
+      scale: 1,
+      duration,
+      ease: "Sine.easeIn",
+      onComplete: () => {
+        g.destroy();
+        cb();
+      },
+    });
+  }
+
+  meleeArc(x, y, angle, range, arc, color) {
+    const g = this.add
+      .graphics()
+      .setDepth(14)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    g.fillStyle(color, 0.22);
+    g.slice(x, y, range, angle - arc / 2, angle + arc / 2, false);
+    g.fillPath();
+    g.lineStyle(2, color, 0.9);
+    g.beginPath();
+    g.arc(x, y, range, angle - arc / 2, angle + arc / 2, false);
+    g.strokePath();
+    this.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration: 190,
+      onComplete: () => g.destroy(),
+    });
+  }
+
+  dashTrail(player) {
+    for (let i = 0; i < 4; i++) {
+      this.time.delayedCall(i * 34, () => {
+        if (player.dead) return;
+        const ghost = this.add
+          .image(player.x, player.y, `hero-${player.cls.id}`)
+          .setDepth(9)
+          .setTint(player.cls.color)
+          .setAlpha(0.35)
+          .setBlendMode(Phaser.BlendModes.ADD);
+        this.tweens.add({
+          targets: ghost,
+          alpha: 0,
+          duration: 240,
+          onComplete: () => ghost.destroy(),
+        });
+      });
+    }
+  }
+
+  damageText(x, y, text, color = "#e8eef9", size = 14) {
+    const t = this.add
+      .text(x, y, text, {
+        fontFamily: FONT,
+        fontSize: `${size}px`,
+        color,
+        stroke: "#070b12",
+        strokeThickness: 3,
+        fontStyle: "bold",
+      })
+      .setOrigin(0.5)
+      .setDepth(20);
+    this.tweens.add({
+      targets: t,
+      y: y - 28,
+      alpha: 0,
+      duration: 620,
+      ease: "Cubic.easeOut",
+      onComplete: () => t.destroy(),
+    });
+  }
+
+  shake(duration, intensity) {
+    this.cameras.main.shake(duration, intensity);
+  }
+
+  spawnPortal(x, y, cb) {
+    this.pendingSpawns++;
+    const portal = this.add
+      .image(x, y, "portal")
+      .setDepth(5)
+      .setTint(0xa78bfa)
+      .setAlpha(0.9)
+      .setScale(0.2)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({
+      targets: portal,
+      scale: 1,
+      alpha: 0.4,
+      angle: 180,
+      duration: 520,
+      ease: "Sine.easeOut",
+      onComplete: () => {
+        portal.destroy();
+        this.pendingSpawns = Math.max(0, this.pendingSpawns - 1);
+        cb();
+        this.checkRoomClear();
+      },
+    });
+  }
+
+  dropPickup(x, y, kind, value = 1) {
+    const key = kind === "heart" ? "heart" : "shard";
+    const p = this.pickups.get(x, y, key);
+    if (!p) return;
+    p.setActive(true).setVisible(true);
+    p.setDepth(6);
+    p.setTint(kind === "heart" ? 0xef4444 : 0x5eead4);
+    p.setBlendMode(Phaser.BlendModes.ADD);
+    p.body.enable = true;
+    p.body.reset(x, y);
+    p.body.setCircle(6, key === "heart" ? 3 : 0, key === "heart" ? 2 : 0);
+    p.setData("kind", kind);
+    p.setData("value", value);
+    const a = Math.random() * Math.PI * 2;
+    p.body.velocity.x = Math.cos(a) * 80;
+    p.body.velocity.y = Math.sin(a) * 80;
+    p.body.drag.set(160);
+  }
+
+  // ------------------------------------------------------------------
+  // HUD / UI plumbing
+  // ------------------------------------------------------------------
+  emitHud() {
+    if (!this.player) return;
+    const now = this.time.now;
+    const s = this.player.stats;
+    bus.emit("hud", {
+      hp: Math.max(0, Math.round(s.hp)),
+      maxHp: Math.round(s.maxHp),
+      floor: this.dungeonFloor,
+      theme: this.theme?.name ?? "",
+      classId: this.cls.id,
+      className: this.cls.name,
+      classCss: this.cls.css,
+      glyph: this.cls.glyph,
+      dash: clamp(1 - (this.player.dashReadyAt - now) / s.dashCd, 0, 1),
+      ability: clamp(1 - (this.player.abilityReadyAt - now) / s.abilityCd, 0, 1),
+      abilityName: this.cls.ability.name,
+      gloam: this.run.gloam,
+      kills: this.run.kills,
+      damage: Math.round(s.damage),
+      crit: Math.round(s.critChance * 100),
+    });
+  }
+
+  emitBoss() {
+    if (!this.boss || this.boss.dead) {
+      bus.emit("game:boss", null);
+      return;
+    }
+    bus.emit("game:boss", {
+      name: this.boss.def.name,
+      hp: Math.max(0, Math.round(this.boss.hp)),
+      maxHp: this.boss.maxHp,
+    });
+  }
+
+  emitMap() {
+    if (!this.dungeon) return;
+    bus.emit("map", {
+      floor: this.dungeonFloor,
+      cols: this.dungeon.cols,
+      rows: this.dungeon.rows,
+      rooms: [...this.dungeon.rooms.values()].map((r) => ({
+        x: r.x,
+        y: r.y,
+        type: r.type,
+        cleared: r.cleared,
+        visited: r.visited,
+        current: r === this.currentRoom,
+      })),
+      current: this.currentRoom
+        ? { x: this.currentRoom.x, y: this.currentRoom.y }
+        : null,
+    });
+  }
+
+  toast(text) {
+    bus.emit("game:toast", { text });
+  }
+
+  togglePause() {
+    if (this.over || this.dying) return;
+    if (this.uiPaused) {
+      if (this.pauseReason === "pause") this.resumeFromPause();
+      return;
+    }
+    this.uiPaused = true;
+    this.pauseReason = "pause";
+    this.physics.world.pause();
+    bus.emit("game:pause", {
+      floor: this.dungeonFloor,
+      classId: this.classId,
+      className: this.cls.name,
+    });
+  }
+
+  resumeFromPause() {
+    if (this.pauseReason !== "pause") return;
+    this.resumeFromUi();
+    bus.emit("game:resume");
+  }
+
+  resumeFromUi() {
+    this.uiPaused = false;
+    this.pauseReason = null;
+    this.physics.world.resume();
+  }
+
+  onPlayerDeath() {
+    if (this.dying || this.over) return;
+    this.dying = true;
+    this.physics.world.pause();
+    this.burst(this.player.x, this.player.y, this.cls.color, 40);
+    this.ringBurst(this.player.x, this.player.y, this.cls.color);
+    this.player.sprite.setVisible(false);
+    this.player.shadow.setVisible(false);
+    this.shake(300, 0.014);
+    this.cameras.main.flash(200, 120, 10, 30);
+    audio.play("death");
+    this.time.delayedCall(1000, () => this.endRun("death"));
+  }
+
+  endRun(reason) {
+    if (this.over) return;
+    this.over = true;
+    this.uiPaused = true;
+    this.dying = false;
+    this.physics.world.pause();
+
+    const duration = Math.round((Date.now() - this.run.startedAt) / 1000);
+    const save = loadSave();
+    const banked = this.run.gloam;
+    const summary = {
+      reason,
+      floor: this.dungeonFloor,
+      kills: this.run.kills,
+      gloam: banked,
+      rooms: this.run.rooms,
+      bossKills: this.run.bossKills,
+      duration,
+      classId: this.classId,
+      className: this.cls.name,
+      classCss: this.cls.css,
+      glyph: this.cls.glyph,
+      best: Math.max(save.bestFloor, this.dungeonFloor),
+    };
+
+    writeSave({
+      gloam: save.gloam + banked,
+      bestFloor: summary.best,
+      runs: save.runs + 1,
+      kills: save.kills + this.run.kills,
+      bossKills: (save.bossKills ?? 0) + this.run.bossKills,
+      totalRooms: (save.totalRooms ?? 0) + this.run.rooms,
+      classPlays: {
+        ...save.classPlays,
+        [this.classId]: (save.classPlays?.[this.classId] ?? 0) + 1,
+      },
+    });
+
+    audio.stopMusic();
+    bus.emit("game:boss", null);
+    bus.emit("game:over", summary);
+  }
+}
