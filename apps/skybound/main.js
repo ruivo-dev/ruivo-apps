@@ -7,6 +7,7 @@ import { FX, Sound } from "./fx.js";
 import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta, modeBest, setModeBest, SETTINGS, SETTING_KEYS, getSetting, setSetting, paletteFor } from "./meta.js";
 import { SKYBOUND_VERSION } from "./version.js";
 import { createSkyboundOnline } from "./net.js"; // SB-015: SB-014 online client (daily board + ghosts)
+import { createPost, defaultGrade } from "./post.js"; // SB-032: core-only post composer (SB-031)
 
 /* ---------------- SB-021 control tuning (one-line tweaks) ----------------
    The whole control scheme is this block + readInput() below. Every source
@@ -126,6 +127,27 @@ function updateShadowCam() {
 const hero = new Hero(scene);
 const world = new World(scene);
 const fx = new FX(scene, camera);
+
+/* ---------------- SB-032: post composer + quality tier ----------------
+   The same coarse/narrow decision that caps the pixel ratio also picks the
+   post tier and the FX emission caps: mobile gets the low tier (no bloom or
+   aberration, DPR cap 1) so the composer never eats the fill budget, desktop
+   keeps the full chain. A composer that cannot start (no usable WebGL2
+   context) falls back to a direct render for good, with one warning. */
+function lowQualityTier() {
+  try { return matchMedia("(pointer:coarse)").matches || innerWidth <= 820; } catch { return innerWidth <= 820; }
+}
+const qualityTier = lowQualityTier() ? "low" : "high";
+let post = null, postFailed = false, postRenders = 0;
+try {
+  post = createPost(renderer, scene, camera, { quality: qualityTier });
+  post.resize(innerWidth, innerHeight);
+} catch (err) {
+  post = null; postFailed = true;
+  console.warn("[skybound] post-processing unavailable; rendering direct.", err);
+}
+try { fx.setQuality(qualityTier); } catch {}
+
 const sound = new Sound();
 const meta = normalizeMeta(loadMeta());
 sound.setMuted(meta.muted);
@@ -824,6 +846,7 @@ hero.onEvent = (kind, data) => {
   if (state !== "playing") return; // game-over victory coasting must not score
   if (kind === "dash") {
     fovKick = 8;
+    dashKick = 1; // SB-032: brief post-grade punch (suppressed under reduced motion)
     addShake(0.12);
     // SB-025 x SB-027: exact hero-space afterimages (dashKick's built-in copies
     // are camera-relative; with hero data available we prefer the real thing).
@@ -1662,6 +1685,9 @@ function applySettings(keys = null) {
     // fx.js exposes reducedMotion as a plain property (no setter): assign it so
     // the pooled FX honour the in-game setting too. fx.js itself stays untouched.
     try { fx.reducedMotion = on; } catch {}
+    // SB-032: the composer freezes/softens grain and suppresses the dash grade
+    // kick under reduced motion (same source of truth as fx + the CSS class).
+    try { post?.setReducedMotion(on); } catch {}
   }
   if (changed("fov")) {
     applied.fov = getSetting(meta, "fov");
@@ -1782,6 +1808,69 @@ els.settingsBtn?.addEventListener("click", () => { openSettings(); els.settingsB
 els.pauseSettingsBtn?.addEventListener("click", () => { openSettings(); els.pauseSettingsBtn.blur?.(); });
 els.settingsCloseBtn?.addEventListener("click", () => { closeSettings(); els.settingsCloseBtn.blur?.(); });
 
+/* ---------------- SB-032: atmosphere, storm and grade wiring ----------------
+   world.atmosphere (SB-029) is a record mutated in place by world.update every
+   frame: fogColor/sunColor (THREE.Color), fogNear/fogFar, a fogDensity hint and
+   the district name. We ease the live scene toward it so a district crossing
+   reads as weather rolling in, not a snap. Every value here is preallocated:
+   the per-frame path allocates nothing (Color.lerp mutates in place). */
+let fogNearLive = 80, fogFarLive = 320;
+let stormLevel = 0, lastStormSet = -1;
+let dashKick = 0, warmGrade = 0;
+const _liftBase = new THREE.Color(0.55, 0.72, 1.0).multiplyScalar(typeof defaultGrade.lift === "number" ? defaultGrade.lift : 0.006);
+const _liftWarm = new THREE.Color(0.95, 0.62, 0.28).multiplyScalar((typeof defaultGrade.lift === "number" ? defaultGrade.lift : 0.006) + 0.003);
+const _liftNow = new THREE.Color();
+const _postGrade = { exposure: defaultGrade.exposure, aberration: defaultGrade.aberration, saturation: defaultGrade.saturation, lift: _liftNow };
+let lastGradeE = -1, lastGradeA = -1, lastGradeS = -1;
+
+function updateAtmosphere(dt) {
+  const atm = world?.atmosphere;
+  if (!atm) return;
+  const k = 1 - Math.exp(-2.4 * Math.max(0, dt));
+  if (atm.fogColor && scene.fog?.color) scene.fog.color.lerp(atm.fogColor, k);
+  if (atm.sunColor) sun.color.lerp(atm.sunColor, k);
+  if (scene.fog) {
+    const dens = Number.isFinite(atm.fogDensity) ? atm.fogDensity : 0.45;
+    const nearT = Number.isFinite(atm.fogNear) ? atm.fogNear : 80;
+    // Density is a 0..1 hint: thicker air pulls the far plane in a little.
+    const farT = (Number.isFinite(atm.fogFar) ? atm.fogFar : 320) * (1 - (dens - 0.45) * 0.5);
+    fogNearLive += (nearT - fogNearLive) * k;
+    fogFarLive += (Math.max(fogNearLive + 20, farT) - fogFarLive) * k;
+    scene.fog.near = fogNearLive;
+    scene.fog.far = fogFarLive;
+  }
+}
+
+function updateStorm(dt) {
+  // 1 in Storm Rush or inside the east storm band (x > the district seam at
+  // 74, same edge the rain splashes use), 0 elsewhere; eased so the ambience
+  // swells as you cross in instead of popping.
+  const inBand = hero.position.x > 74;
+  const target = mode === "storm" || inBand ? 1 : 0;
+  stormLevel += (target - stormLevel) * (1 - Math.exp(-1.6 * Math.max(0, dt)));
+  if (Math.abs(stormLevel - lastStormSet) > 0.001) {
+    lastStormSet = stormLevel;
+    try { fx.setStorm?.(stormLevel); } catch {}
+  }
+}
+
+function updateGrade(dt) {
+  if (!post) return;
+  dashKick = Math.max(0, dashKick - dt * 2.6); // ~0.4s punch, decays back
+  const frenzyOn = frenzyStartScore !== null && state === "playing";
+  warmGrade += ((frenzyOn ? 1 : 0) - warmGrade) * (1 - Math.exp(-2.0 * Math.max(0, dt)));
+  const kick = applied.reducedMotion ? 0 : dashKick * dashKick; // reduced motion: no kick
+  _postGrade.exposure = defaultGrade.exposure + kick * 0.35;
+  _postGrade.aberration = defaultGrade.aberration + kick * 0.0045;
+  _postGrade.saturation = defaultGrade.saturation + warmGrade * 0.05;
+  _liftNow.copy(_liftBase).lerp(_liftWarm, warmGrade);
+  if (Math.abs(_postGrade.exposure - lastGradeE) < 0.0015 &&
+      Math.abs(_postGrade.aberration - lastGradeA) < 0.00015 &&
+      Math.abs(_postGrade.saturation - lastGradeS) < 0.0015) return;
+  lastGradeE = _postGrade.exposure; lastGradeA = _postGrade.aberration; lastGradeS = _postGrade.saturation;
+  try { post.setGrade(_postGrade); } catch {}
+}
+
 /* ---------------- HUD ---------------- */
 const hudCache = {};
 function setText(el, key, val) { if (hudCache[key] !== val) { hudCache[key] = val; el.textContent = val; } }
@@ -1827,6 +1916,7 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  try { post?.resize(w, h); } catch {} // SB-032: composer targets follow the canvas
 }
 addEventListener("resize", resize);
 addEventListener("orientationchange", resize);
@@ -1864,13 +1954,29 @@ function checkPickups(dt) {
   }
 }
 
+// SB-032: single render path for the loop - the composer when present, the
+// plain renderer otherwise. A composer failure mid-run disables it once and
+// falls back for good (never throws into the frame loop).
+function renderFrame(dt = 0) {
+  if (post) {
+    try { post.render(dt); postRenders++; return; }
+    catch (err) {
+      postFailed = true;
+      try { post.dispose(); } catch {}
+      post = null;
+      console.warn("[skybound] post render failed; rendering direct.", err);
+    }
+  }
+  renderer.render(scene, camera);
+}
+
 function frame() {
   requestAnimationFrame(frame);
   clock.update();
   const rawDt = clock.getDelta();
   // QA-only freeze (window.__skybound.setFrozen): stop simulation but keep
   // rendering, so a harness can pose the camera and screenshot a held frame.
-  if (qaFrozen) { renderer.render(scene, camera); return; }
+  if (qaFrozen) { renderFrame(0); return; }
   const dt = Math.min(rawDt, 0.05);
   const t = clock.getElapsed();
   // SB-009: gamepad edges are polled exactly once per frame — in readInput while
@@ -1927,9 +2033,12 @@ function frame() {
     if (state === "menu") { readMx = 0; updateCamera(dt); }
     else updateCamera(dt); // over: let the spring settle behind the panel
   }
+  updateAtmosphere(dt); // SB-032: world.atmosphere -> scene fog + sun tint (zero alloc)
+  updateStorm(dt);      // SB-032: fx storm ambience follows the east band / Storm Rush
+  updateGrade(dt);      // SB-032: dash punch + frenzy warmth (reduced-motion aware)
   updateHUD();
   updateShadowCam(); // SB-028: sun shadow frustum rides with the hero
-  renderer.render(scene, camera);
+  renderFrame(dt);
 }
 
 // Debug/QA handle (SB-006): lets headless playtests teleport the hero and read
@@ -1986,6 +2095,26 @@ try {
     }),
     refreshLeaderboard: () => refreshLeaderboard(), // SB-015 QA
     renderer, camera, sound, // SB-009 QA: renderer.info draw calls / pixel ratio reads
+    // SB-032 QA: post composer state (direct property per the wiring brief),
+    // atmosphere easing targets/live values and the grade reactions.
+    get post() { return post; },
+    getPost: () => ({
+      active: !!post, failed: postFailed, renders: postRenders, tier: qualityTier,
+      quality: post?.quality || null, enabled: post ? !!post.enabled : false,
+      pixelSize: post ? [post.pixelWidth, post.pixelHeight] : null,
+      grade: post ? { ...post.grade } : null,
+      reduced: !!(post && post._reduced), reducedMotion: applied.reducedMotion,
+      dashKick, warm: warmGrade, storm: stormLevel,
+      fog: scene.fog ? { color: scene.fog.color.getHexString(), near: scene.fog.near, far: scene.fog.far } : null,
+      sun: sun.color.getHexString(),
+      district: world?.atmosphere?.district || null,
+      target: world?.atmosphere ? {
+        fog: world.atmosphere.fogColor.getHexString(),
+        sun: world.atmosphere.sunColor.getHexString(),
+        density: world.atmosphere.fogDensity,
+        near: world.atmosphere.fogNear, far: world.atmosphere.fogFar,
+      } : null,
+    }),
     // SB-021 QA: the canonical input every source funnels into, plus the
     // tuning values so a harness can read the final scheme.
     getInput: () => ({ ..._input }),
