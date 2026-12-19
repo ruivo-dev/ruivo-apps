@@ -76,6 +76,8 @@ html, body {
   color: var(--ink);
   font-family: var(--font-ui);
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -92,7 +94,20 @@ button { font-family: inherit; }
   position: relative;
   overflow: hidden;
   background: #05080e;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
+
+/* While a run is live the page itself owns the gestures: no pull-to-refresh,
+   no double-tap zoom, no text selection under a finger. Screens keep their
+   normal scrolling because they are shown when this class is off. */
+body.is-playing {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.is-playing #game canvas { touch-action: none; }
 
 #game { position: absolute; inset: 0; }
 
@@ -118,7 +133,11 @@ button { font-family: inherit; }
   place-items: center;
   align-content: center;
   overflow-y: auto;
-  padding: clamp(14px, 3vw, 40px);
+  padding:
+    max(clamp(14px, 3vw, 40px), var(--safe-t))
+    max(clamp(14px, 3vw, 40px), var(--safe-r))
+    max(clamp(14px, 3vw, 40px), var(--safe-b))
+    max(clamp(14px, 3vw, 40px), var(--safe-l));
   transition: opacity 0.28s ease, visibility 0.28s;
 }
 .screen.is-hidden {
@@ -1066,7 +1085,7 @@ h2 {
 
 .hud-center {
   position: absolute;
-  top: 14px;
+  top: max(14px, var(--safe-t));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -1294,6 +1313,38 @@ body.is-touch .touch-controls { display: flex; }
 body.is-touch .hint { display: none; }
 body.is-touch .cd-label kbd { display: none; }
 
+/* Portrait on a phone: the vault is 16:9, so nudge toward landscape without
+   ever blocking play. The chip sits in the empty middle of the bottom rail. */
+.rotate-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(20px + var(--safe-b));
+  transform: translateX(-50%);
+  z-index: 12;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 180, 84, 0.38);
+  background: rgba(7, 11, 18, 0.72);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--amber);
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: rotate-nudge 3.6s ease-in-out infinite;
+}
+.rotate-glyph { display: inline-block; font-size: 13px; animation: rotate-turn 3.6s ease-in-out infinite; }
+@keyframes rotate-nudge { 50% { border-color: rgba(255, 180, 84, 0.72); } }
+@keyframes rotate-turn { 50% { transform: rotate(90deg); } }
+@media (orientation: portrait) and (pointer: coarse) {
+  body.is-playing .rotate-hint { display: inline-flex; }
+}
+
 /* ================================ toasts =============================== */
 
 .fade {
@@ -1398,7 +1449,7 @@ body.is-touch .cd-label kbd { display: none; }
   .statline { display: none; }
   .hud-left { top: max(10px, var(--safe-t)); left: max(10px, var(--safe-l)); }
   .hud-right { top: max(10px, var(--safe-t)); right: max(10px, var(--safe-r)); }
-  .hud-center { top: 60px; width: 72vw; }
+  .hud-center { top: calc(max(10px, var(--safe-t)) + 44px); width: min(320px, 78vw); }
   .hp-bar { width: 36vw; }
   .minimap { width: 78px; }
   .floor-pill { font-size: 9px; letter-spacing: 0.14em; padding: 6px 10px; }

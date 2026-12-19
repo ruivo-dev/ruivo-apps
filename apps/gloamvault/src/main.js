@@ -52,3 +52,11 @@ bus.on("ui:pause-request", () => {
 
 // Small handle for smoke tests and debugging from the console.
 window.__gloam = { game, bus };
+
+// PWA: after the first load the service worker keeps the shell around, so a
+// repeat visit still boots offline. Registration is best-effort.
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
