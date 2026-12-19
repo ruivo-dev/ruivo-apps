@@ -41,6 +41,19 @@
 // SB-013 sky: canvas-gradient dome + procedural cloud band + sun-glow sprites
 // (fog:false, shared horizon/fog colour) in a group that follows the hero
 // x/z in update(); colliders/rings/course are untouched by the sky pass.
+// world.pursuers (SB-023): read-only array of ACTIVE pursuit-drone records,
+// each { pos: THREE.Vector3 (the live drone position, reused every frame:
+// read it, never mutate it), radius: number (collision radius in world units),
+// id: number (unique per drone, monotonic), state: "chase" | "orbit" ("orbit"
+// = within standoff range, circling the hero) }. Records are pooled and
+// swap-remove pruned inside update() when a drone's ttl runs out or it falls
+// too far behind, so main must re-read the array each frame and never keep a
+// record across frames. Pursuit drones spawn from seeded towers on a timer that
+// tightens gently with elapsed time, steer at the hero with capped
+// acceleration and a max speed below hero cruise (they only catch you if you
+// slow down), wobble on deterministic sin noise, respect towers via
+// collideSphere push-out and drag a danger ring along the ground under them.
+// Spawning stays quiet until the hero leaves the spawn clearing.
 import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
@@ -58,11 +71,21 @@ const RAIN_COUNT = 220; // instanced rain streaks over the storm quarter
 const HAZARD_MAX = 4; // pooled lightning records (one active at a time in practice)
 const HAZARD_TTL = 0.42; // seconds a strike record (and its flash) lives
 const HAZARD_RADIUS = 6.5; // effect radius main may use for hit tests
+const PURSUER_MAX = 6; // pooled pursuit drones: hard cap on world.pursuers.length
+const PURSUER_RADIUS = 0.95; // collision radius exposed on each pursuer record
+const PURSUER_SPEED = 25; // max speed, below hero CRUISE_MAX (33): catchable only when the hero slows
+const PURSUER_SPEED_GAIN = 3; // + up to this much over 150s (still under hero cruise)
+const PURSUER_ACCEL = 36; // capped steering acceleration (u/s^2)
+const PURSUER_TTL = 26; // seconds a pursuit drone stays alive before giving up
+const PURSUER_DROP = 150; // despawn once further than this from the hero
+const PURSUER_ORBIT = 9; // close-range standoff: circle the hero instead of ramming
+const PURSUER_FIRST = 3.4; // first spawn timer base (seconds after reset, + seeded jitter)
 const CELL = 20;
 const SPAWN = new THREE.Vector3(0, 14, 10);
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
 const _m4 = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
@@ -588,6 +611,58 @@ export class World {
         bolt, light, mats,
       });
     }
+
+    // ----- pursuit drones (SB-023): pooled hunter meshes + ground danger
+    // rings; this.pursuers lists only ACTIVE records (see header contract) -----
+    this.pursuers = [];
+    this._pursuerPool = [];
+    this._pursuerId = 0;
+    this._pursuerClock = 0; // seconds since reset: drives the gentle difficulty ramp
+    this._pursuerTimer = 1e9; // armed by reset()
+    this._rngP = mulberry32(1); // own stream: never shifts the city/ring layout draws
+    const pBodyGeo = new THREE.OctahedronGeometry(0.72, 0);
+    pBodyGeo.scale(1.15, 0.72, 1.5);
+    const pBodyMat = new THREE.MeshStandardMaterial({ color: 0x2a2233, roughness: 0.35, metalness: 0.65 });
+    const pRotorGeo = new THREE.TorusGeometry(0.92, 0.075, 6, 20);
+    pRotorGeo.rotateX(Math.PI / 2); // lie flat so rotation.y spins it like a rotor
+    const pRotorMat = new THREE.MeshStandardMaterial({
+      color: 0xff8a4c, emissive: 0xff4d1a, emissiveIntensity: 2.2, roughness: 0.4,
+    });
+    const pEyeGeo = new THREE.SphereGeometry(0.2, 10, 8);
+    const pEyeMat = new THREE.MeshStandardMaterial({
+      color: 0xffd9d0, emissive: 0xff1f1f, emissiveIntensity: 2.4,
+    });
+    const pRingGeo = new THREE.RingGeometry(1.15, 1.95, 30);
+    const pRingMat = new THREE.MeshBasicMaterial({
+      color: 0xff5a3c, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide, fog: true,
+    });
+    this._pEyeMat = pEyeMat; // pulsed once per frame in _updatePursuers
+    this._pRingMat = pRingMat;
+    for (let i = 0; i < PURSUER_MAX; i++) {
+      const mesh = new THREE.Group();
+      mesh.add(new THREE.Mesh(pBodyGeo, pBodyMat));
+      const rotor = new THREE.Mesh(pRotorGeo, pRotorMat);
+      mesh.add(rotor);
+      const eye = new THREE.Mesh(pEyeGeo, pEyeMat);
+      eye.position.set(0, 0.06, 0.95); // +Z is the drone's front
+      mesh.add(eye);
+      mesh.visible = false;
+      this.group.add(mesh);
+      const ring = new THREE.Mesh(pRingGeo, pRingMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.renderOrder = 2;
+      ring.visible = false;
+      this.group.add(ring);
+      const slot = {
+        // rec.pos IS mesh.position: steering/collision mutate it in place and
+        // the mesh follows for free (zero per-frame copies or allocations).
+        rec: { pos: mesh.position, radius: PURSUER_RADIUS, id: -1, state: "idle", active: false, _slot: null },
+        mesh, ring, rotor, vel: new THREE.Vector3(), phase: 0, ttl: 0,
+      };
+      slot.rec._slot = slot;
+      this._pursuerPool.push(slot);
+    }
   }
 
   reset(seed) {
@@ -927,6 +1002,16 @@ export class World {
       s.bolt.visible = false; s.light.visible = false;
     }
     this.hazards.length = 0;
+
+    // ----- pursuit drones (SB-023): own seeded stream; records pooled + cleared -----
+    this._rngP = mulberry32((((seed >>> 0) ^ 0x9e23) >>> 0) || 1);
+    this._pursuerClock = 0;
+    this._pursuerTimer = PURSUER_FIRST + this._rngP() * 2.0;
+    for (const s of this._pursuerPool) {
+      s.rec.active = false; s.ttl = 0;
+      s.mesh.visible = false; s.ring.visible = false;
+    }
+    this.pursuers.length = 0;
     this._seeded = true;
   }
 
@@ -970,6 +1055,7 @@ export class World {
       }
     }
     this._updateHazards(dt, heroPos);
+    this._updatePursuers(dt, t, heroPos);
     this._updateRain(dt);
   }
 
@@ -1020,6 +1106,130 @@ export class World {
     slot.light.position.set(x, y + 2, z);
     slot.light.visible = true;
     this.hazards.push(h);
+  }
+
+  // SB-023: pursuit drones. Spawn cadence + steering happen entirely in the
+  // preallocated pool: no Vector3, mesh or array garbage per frame (only a
+  // push when a drone spawns, every few seconds). Each drone seeks the hero
+  // with capped acceleration and a speed cap below hero cruise, wobbles on
+  // deterministic sin noise, gets pushed out of towers by collideSphere and
+  // is swap-remove pruned when its ttl expires or it falls too far behind.
+  _updatePursuers(dt, t, heroPos) {
+    if (!heroPos || !this._seeded) return;
+    this._pursuerClock += dt;
+    const clock = this._pursuerClock;
+    const hx = heroPos.x, hy = heroPos.y, hz = heroPos.z;
+
+    // Spawn timer: stays quiet while the hero sits in the spawn clearing
+    // (menus), then tightens gently with elapsed time (difficulty ramp).
+    const sdx = hx - SPAWN.x, sdz = hz - SPAWN.z;
+    if (sdx * sdx + sdz * sdz > 400) {
+      this._pursuerTimer -= dt;
+      if (this._pursuerTimer <= 0) {
+        this._spawnPursuer(heroPos);
+        this._pursuerTimer = Math.max(3.4, 8.2 - clock * 0.035) + this._rngP() * 1.6;
+      }
+    }
+
+    const maxSpeed = PURSUER_SPEED + Math.min(PURSUER_SPEED_GAIN, clock * 0.02);
+    const maxStep = PURSUER_ACCEL * dt;
+    for (let i = this.pursuers.length - 1; i >= 0; i--) {
+      const rec = this.pursuers[i];
+      const slot = rec._slot;
+      const p = rec.pos, v = slot.vel;
+      slot.ttl -= dt;
+      const dx = hx - p.x, dy = hy - p.y, dz = hz - p.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (slot.ttl <= 0 || d2 > PURSUER_DROP * PURSUER_DROP) {
+        // despawn: park the pooled meshes, then swap-remove the record
+        slot.mesh.visible = false; slot.ring.visible = false;
+        rec.active = false; rec.state = "idle";
+        this.pursuers[i] = this.pursuers[this.pursuers.length - 1];
+        this.pursuers.pop();
+        continue;
+      }
+      const d = Math.sqrt(d2) || 1e-6;
+      // seek the hero; inside standoff range orbit instead of ramming
+      let tx, ty, tz;
+      if (d > PURSUER_ORBIT) { tx = dx / d; ty = dy / d; tz = dz / d; }
+      else {
+        tx = (-dz * 0.9 - dx * 0.25) / d;
+        ty = (dy * 0.5) / d;
+        tz = (dx * 0.9 - dz * 0.25) / d;
+      }
+      // wobble noise: deterministic per-drone sines, no rng in the hot loop
+      slot.phase += dt * 2.1;
+      tx += Math.sin(clock * 2.7 + slot.phase * 3.1) * 0.42;
+      ty += Math.cos(clock * 2.1 + slot.phase * 2.3) * 0.18;
+      tz += Math.cos(clock * 1.9 + slot.phase * 2.3) * 0.3;
+      const tl = Math.hypot(tx, ty, tz) || 1;
+      const sp = d < PURSUER_ORBIT ? maxSpeed * 0.8 : maxSpeed;
+      // steer = clamp(desired velocity - velocity, capped accel)
+      let sx = (tx / tl) * sp - v.x, sy = (ty / tl) * sp - v.y, sz = (tz / tl) * sp - v.z;
+      const sl = Math.hypot(sx, sy, sz);
+      if (sl > maxStep) { const k = maxStep / sl; sx *= k; sy *= k; sz *= k; }
+      v.x += sx; v.y += sy; v.z += sz;
+      p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
+      // tower/ground/bounds avoidance: same broadphase sphere push-out as hero
+      if (this.collideSphere(p, PURSUER_RADIUS, _v3)) {
+        const vn = v.x * _v3.x + v.y * _v3.y + v.z * _v3.z;
+        if (vn < 0) { v.x -= _v3.x * vn * 1.25; v.y -= _v3.y * vn * 1.25; v.z -= _v3.z * vn * 1.25; }
+      }
+      rec.state = d < PURSUER_ORBIT ? "orbit" : "chase";
+      // orient: +Z front along velocity, nose pitches with climb/dive
+      const hs = Math.hypot(v.x, v.z);
+      slot.mesh.rotation.y = Math.atan2(v.x, v.z);
+      slot.mesh.rotation.x = Math.asin(Math.max(-1, Math.min(1, v.y / (Math.hypot(hs, v.y) || 1)))) * 0.6;
+      slot.rotor.rotation.y += dt * 26;
+      // danger ring: hugs the ground (or the roof) directly under the drone
+      slot.ring.position.set(p.x, this._roofAt(p.x, p.z) + 0.07, p.z);
+      slot.ring.scale.setScalar(1 + 0.09 * Math.sin(t * 3.1 + slot.phase));
+    }
+    this._pEyeMat.emissiveIntensity = 2.0 + Math.sin(t * 7) * 0.9;
+    this._pRingMat.opacity = 0.22 + 0.1 * (0.5 + 0.5 * Math.sin(t * 2.6));
+  }
+
+  // Highest tower roof covering (x,z), else 0. Broadphase cell lookup only.
+  _roofAt(x, z) {
+    let y = 0;
+    const arr = this._grid.get((Math.floor(x / CELL) + 32) * 128 + (Math.floor(z / CELL) + 32));
+    if (arr) for (let a = 0; a < arr.length; a++) {
+      const c = this.colliders[arr[a]];
+      if (x >= c.min.x && x <= c.max.x && z >= c.min.z && z <= c.max.z && c.max.y > y) y = c.max.y;
+    }
+    return y;
+  }
+
+  // Pulls a free pool slot and drops it on a seeded tower roof 50..130u from
+  // the hero (fallback: behind the hero), aimed in at half speed.
+  _spawnPursuer(heroPos) {
+    let slot = null;
+    for (let i = 0; i < this._pursuerPool.length; i++) {
+      if (!this._pursuerPool[i].rec.active) { slot = this._pursuerPool[i]; break; }
+    }
+    if (!slot || !this.colliders.length) return;
+    let c = null;
+    for (let tries = 0; tries < 18; tries++) {
+      const cand = this.colliders[(this._rngP() * this.colliders.length) | 0];
+      const cx = (cand.min.x + cand.max.x) / 2, cz = (cand.min.z + cand.max.z) / 2;
+      const dx = cx - heroPos.x, dz = cz - heroPos.z;
+      const dd = dx * dx + dz * dz;
+      if (dd > 50 * 50 && dd < 130 * 130) { c = cand; break; }
+    }
+    const rec = slot.rec, p = rec.pos;
+    if (c) p.set((c.min.x + c.max.x) / 2, Math.min(c.max.y + 6, this.bounds.top - 8), (c.min.z + c.max.z) / 2);
+    else p.set(heroPos.x, Math.min(heroPos.y + 14, this.bounds.top - 8), heroPos.z + 60);
+    slot.vel.set(heroPos.x - p.x, heroPos.y - p.y, heroPos.z - p.z);
+    const dl = slot.vel.length() || 1;
+    slot.vel.multiplyScalar((PURSUER_SPEED * 0.5) / dl);
+    slot.phase = this._rngP() * Math.PI * 2;
+    slot.ttl = PURSUER_TTL + this._rngP() * 6;
+    rec.id = this._pursuerId++;
+    rec.state = "chase";
+    rec.active = true;
+    slot.mesh.visible = true;
+    slot.ring.visible = true;
+    this.pursuers.push(rec);
   }
 
   // SB-019: rain streaks fall and wrap in a fixed storm-quarter volume. All
