@@ -5,10 +5,10 @@ plain `git pull`. Everything below is committed and pushed.
 
 ## Live
 
-- **v0.30.0** is live:
-  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-061/062 living
-    world + render pass in the v2 slice; LD-058 accounts in the shipping game;
-    verify with `curl https://apps.ruivo.dev/lumen-drift/version.js`);
+- **v0.31.0** is live:
+  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-060 reporting;
+    LD-061/062 living world + render pass in the v2 slice; verify with
+    `curl https://apps.ruivo.dev/lumen-drift/version.js`);
   - open-world **v2 vertical slice** at
     <https://apps.ruivo.dev/lumen-drift-v2/> (experimental, standalone app);
   - portal card for the slice in `portal/index.html`.
@@ -185,12 +185,11 @@ Absolute fps on a real phone remains unverified (Pi runs SwiftShader) → LD-055
 
 ## Next steps, in order
 
-1. **LD-060** (todo) — abuse reporting and richer moderation controls.
-2. **LD-055** (todo) — real-device 390×844 mid-tier frame check of
+1. **LD-055** (todo) — real-device 390×844 mid-tier frame check of
    `/lumen-drift-v2/` (30 fps target; needs a physical phone / the user).
-3. **LD-056** (todo) — v2 cutover: port meta/online/audio layers, reconcile
+2. **LD-056** (todo) — v2 cutover: port meta/online/audio layers, reconcile
    `lumen-drift:explore2:v1` with legacy saves, keep rollback. Do after LD-055.
-4. **LD-021** (todo) — audio ear pass; needs a human on real speakers.
+3. **LD-021** (todo) — audio ear pass; needs a human on real speakers.
 
 ## Gate to run before any merge
 

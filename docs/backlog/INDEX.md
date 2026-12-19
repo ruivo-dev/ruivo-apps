@@ -65,6 +65,6 @@ Updated: 2026-12-19 · 62 items
 | LD-057 | WS-BE | Cloud save export and delete controls | done | ws57-cloudctl |
 | LD-058 | WS-BE | Real accounts and cross-device cloud save sign-in | done | ws58-accounts |
 | LD-059 | WS-BE | Ghost moderation and expiry | done | ws59-ghosts |
-| LD-060 | WS-BE | Abuse reporting and richer moderation controls | claimed | ws60-reporting |
+| LD-060 | WS-BE | Abuse reporting and richer moderation controls | done | ws60-reporting |
 | LD-061 | WS-OW | Living world: day cycle, weather and wildlife | done | orchestrator |
 | LD-062 | WS-OW | Open-world render quality: water, terrain detail, grading and sun shadows | done | orchestrator |
