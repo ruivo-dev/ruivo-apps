@@ -4,7 +4,7 @@ import * as THREE from "./three.module.min.js";
 import { Hero } from "./hero.js";
 import { World } from "./world.js";
 import { FX, Sound } from "./fx.js";
-import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta, modeBest, setModeBest, SETTINGS, SETTING_KEYS, getSetting, setSetting, paletteFor } from "./meta.js";
+import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta, modeBest, setModeBest, SETTINGS, SETTING_KEYS, getSetting, setSetting, paletteFor, GEAR, CONTRACTS, nextUnlock, mulberry32 } from "./meta.js";
 import { SKYBOUND_VERSION } from "./version.js";
 import { createSkyboundOnline } from "./net.js"; // SB-015: SB-014 online client (daily board + ghosts)
 import { createPost, defaultGrade } from "./post.js"; // SB-032: core-only post composer (SB-031)
@@ -170,6 +170,30 @@ const sound = new Sound();
 const meta = normalizeMeta(loadMeta());
 sound.setMuted(meta.muted);
 
+/* ---------------- SB-044 fun loop v2 state (declared before applyUpgrades) ----------------
+   FLOW 0-100 -> OVERDRIVE at 100; LINK is the ring chain 1..5. Exact §3.2/§3.3
+   values; the behaviour lives with the rest of the loop later in the file. */
+const FLOW_MAX = 100;
+const FLOW = Object.freeze({
+  RING: 8,            // × link
+  NEAR_MISS: 6,       // once per 0.8 s
+  PURSUER_DODGE: 12,
+  STORM_NEAR: 15,
+  SMASH: 5,
+  SPEED: 1.5,         // per second above 0.8·max
+  WALL_HIT: -25,
+  HIT: -40,           // pursuer / lightning
+  RING_MISS: -4,
+  NEAR_MISS_GAP: 0.8,
+  OVERDRIVE_SECONDS: 4,
+  DRAIN_PER_SEC: 25,
+  SPEED_BONUS: 0.15,
+});
+const LINK = Object.freeze({ MAX: 5, WINDOW: 2.5, SPEED_KICK: 2 });
+const LOOP_HARD_MAX = 68; // mirrors hero.js HARD_MAX (hero.js is SB-043's file)
+let flow = 0, overdriveT = 0, overdriveAbsorbed = false, overdriveStarts = 0;
+let link = 1, linkT = 0, nearMissFlowAt = -1, baseThrust = 1;
+
 // SB-027 wiring: every wave-5 FX call goes through tryFx so the call is
 // guarded (typeof check, try/catch) and QA can prove which hooks fired.
 const wireCounts = { lightningFlash: 0, rainSplash: 0, ringShatter: 0, dashAfterimages: 0, comboBurst: 0 };
@@ -218,8 +242,7 @@ let lastGhostPose = null, ghostLabel = "";
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  score: $("score"), combo: $("combo"), comboWrap: $("combo-wrap"), comboFill: $("combo-fill"),
-  timer: $("timer"), dash: $("dash-fill"), dashWrap: $("dash-wrap"), shards: $("shards"), best: $("best"),
+  score: $("score"), timer: $("timer"),
   overlay: $("overlay"), overlayTitle: $("overlay-title"), overlayText: $("overlay-text"),
   playBtn: $("play-btn"), toMenuBtn: $("to-menu-btn"), muteBtn: $("mute-btn"), pauseBtn: $("pause-btn"),
   photoBtn: $("photo-btn"), pausePhotoBtn: $("pause-photo-btn"),
@@ -227,7 +250,6 @@ const els = {
   pauseOverlay: $("pause-overlay"), resumeBtn: $("resume-btn"),
   pauseRestartBtn: $("pause-restart-btn"), pauseMenuBtn: $("pause-menu-btn"),
   runStats: $("run-stats"), shop: $("shop"), shopRow: $("shop-row"), shopShards: $("shop-shards"), versionNote: $("version-note"),
-  mission: $("mission"), missionText: $("mission-text"), missionFill: $("mission-fill"), frenzy: $("frenzy"),
   featherHint: $("feather-hint"),
   onlinePanel: $("online-panel"), board: $("leaderboard"), boardStatus: $("board-status"),
   boardSeed: $("board-seed"), yourRank: $("your-rank"), pilotName: $("pilot-name"),
@@ -235,11 +257,17 @@ const els = {
   ghostChip: $("ghost-chip"), ghostName: $("ghost-name"),
   pops: $("pops"), stick: $("stick"), stickKnob: $("stick-knob"),
   dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"), boostBtn: $("boost-btn"),
-  // SB-042 control v4 HUD: reticle (flow arc + link numeral + dash pip), one
-  // contextual prompt, ground warning, assist setting, touch pause.
+  // SB-042/044 HUD: reticle (flow arc + link numeral + dash pip), one
+  // contextual prompt, ground warning, contract line, touch pause.
   reticle: $("reticle"), flowArc: $("flow-arc"), dashPip: $("dash-pip"), linkNum: $("link-num"),
   ctxPrompt: $("ctx-prompt"), groundGlow: $("ground-glow"),
-  assistSelect: $("assist-select"), pauseFab: $("pause-fab"),
+  contractLine: $("contract-line"), contractText: $("contract-text"), contractFill: $("contract-fill"),
+  contractSelect: $("contract-select"),
+  pauseFab: $("pause-fab"),
+  // SB-044 results v2 (one primary action, gear pick, splits, unlock bar).
+  results: $("results-v2"), resRun: $("res-run"), resScore: $("res-score"), resDelta: $("res-delta"),
+  resSplits: $("res-splits"), gearRow: $("gear-row"), gearReroll: $("gear-reroll"), gearCharge: $("gear-charge"),
+  unlockName: $("unlock-name"), unlockPct: $("unlock-pct"), unlockFill: $("unlock-fill"),
   // SB-020 modes: HUD chip, menu selector, per-mode best labels, strike flash.
   modeChip: $("mode-chip"), modeSelect: $("mode-select"),
   modeClassicBtn: $("mode-classic"), modeStormBtn: $("mode-storm"),
@@ -266,9 +294,11 @@ function applyUpgrades() {
   // SB-002 hero divides dash cooldown by upgrades.dash, so invert meta's dashCd
   // cooldown-multiplier (<1 = faster recharge) into that divisor.
   const dashDivisor = m.dashCd > 0 ? 1 / m.dashCd : 1;
-  hero.upgrades = { ...(hero.upgrades || {}), thrust: m.thrust, dash: dashDivisor, dashCd: m.dashCd };
-  // §2.5: the magnet is an upgrade toy, not the baseline - level 0 has no pull.
-  magnetRadius = magnetLevel() > 0 ? MAGNET_BASE_RADIUS * m.magnetRadius : 0;
+  baseThrust = m.thrust;
+  hero.upgrades = { ...(hero.upgrades || {}), thrust: overdriveActive() ? m.thrust * (1 + FLOW.SPEED_BONUS) : m.thrust, dash: dashDivisor, dashCd: m.dashCd };
+  // §2.5: the magnet is an upgrade toy, not the baseline - level 0 has no pull
+  // unless the Lodestone gear is equipped (SB-044).
+  magnetRadius = magnetLevel() > 0 ? MAGNET_BASE_RADIUS * m.magnetRadius : (gearActive("lodestone") ? MAGNET_BASE_RADIUS : 0);
 }
 function upgradeMax(u) {
   if (Array.isArray(u.costs) && u.costs.length) return u.costs.length;
@@ -313,8 +343,228 @@ if (els.versionNote) els.versionNote.textContent = `v${SKYBOUND_VERSION}`;
 
 /* ---------------- State ---------------- */
 let state = "menu"; // menu | playing | paused | over
-let score = 0, combo = 1, comboT = 0, timeLeft = 90;
-const stats = { rings: 0, smashes: 0, rescues: 0, nearMiss: 0 };
+let score = 0, timeLeft = 90;
+const stats = { rings: 0, smashes: 0, rescues: 0, nearMiss: 0, dodges: 0 };
+
+/* ---------------- SB-044 fun loop v2: FLOW -> OVERDRIVE, ring LINK ----------------
+   Exact §3.2 / §3.3 values (state lives above, before applyUpgrades). FLOW is
+   the one meter: every skim feeds it, every hit drains it, 100 spends 4 s of
+   OVERDRIVE (score ×2, speed +15%, one hit absorbed). LINK is the ring chain
+   1..5: a miss drops one, a wall hit two. */
+function overdriveActive() { return overdriveT > 0; }
+function linkMult() { return 1 + 0.375 * (link - 1); } // ×1 .. ×2.5
+function gearActive(id) { return !!id && meta.gearEquipped === id; }
+function renderLink() {
+  const txt = link > 1 ? `LINK ${link}` : "";
+  if (els.linkNum && hudCache.link !== txt) { hudCache.link = txt; els.linkNum.textContent = txt; }
+}
+function addFlow(amount) {
+  if (!(amount > 0)) { flow = Math.max(0, flow + (Number(amount) || 0)); return flow; }
+  if (overdriveActive()) return flow; // the meter is draining; new gains wait
+  flow = Math.min(FLOW_MAX, flow + amount);
+  if (flow >= FLOW_MAX) startOverdrive();
+  return flow;
+}
+function startOverdrive() {
+  flow = FLOW_MAX;
+  overdriveStarts++;
+  overdriveT = FLOW.OVERDRIVE_SECONDS + (gearActive("longFuse") ? 2 : 0);
+  overdriveAbsorbed = false;
+  hero.upgrades.thrust = baseThrust * (1 + FLOW.SPEED_BONUS);
+  document.body.classList.add("overdrive");
+  popup("OVERDRIVE", null, "great");
+  sfx("pickup", 9);
+  try { fx.burst(hero.position, 0xffffff, 30, 12); } catch {}
+  recordContractEvent("overdrive");
+}
+function endOverdrive() {
+  overdriveT = 0;
+  hero.upgrades.thrust = baseThrust;
+  document.body.classList.remove("overdrive");
+}
+function updateOverdrive(dt) {
+  if (overdriveT <= 0) return;
+  overdriveT = Math.max(0, overdriveT - dt);
+  flow = Math.max(0, flow - FLOW.DRAIN_PER_SEC * dt);
+  if (overdriveT <= 0) endOverdrive();
+}
+// OVERDRIVE absorbs exactly one hit: no flow/link/score penalty, then it ends.
+function absorbHit() {
+  if (!overdriveActive() || overdriveAbsorbed) return false;
+  overdriveAbsorbed = true;
+  addShake(0.15);
+  popup("ABSORBED", hero.position, "great");
+  try { fx.burst(hero.position, 0xffffff, 16, 7); } catch {}
+  return true;
+}
+function noteLinkRing() {
+  if (linkT > 0) link = Math.min(LINK.MAX, link + 1);
+  linkT = LINK.WINDOW;
+  renderLink();
+  hero.velocity.addScaledVector(hero.forward, LINK.SPEED_KICK * link); // §3.3 speed kick
+}
+function breakLink(drop) {
+  link = Math.max(1, link - drop);
+  linkT = 0;
+  renderLink();
+}
+function resetLink() { link = 1; linkT = 0; renderLink(); }
+function updateLink(dt) {
+  if (linkT <= 0) return;
+  linkT = Math.max(0, linkT - dt);
+  if (linkT <= 0 && link > 1) { link = Math.max(1, link - 1); renderLink(); }
+}
+
+/* ---------------- SB-044 run contract (replaces rotating missions) ----------------
+   One objective per run, chosen by the player in the menu. One line in the
+   HUD, progress as a thin arc. Completion pays shards + a gear charge. */
+let contract = null;
+function startContract(id) {
+  const def = CONTRACTS.find((c) => c.id === id) || CONTRACTS[0];
+  contract = { def, progress: 0, done: false };
+  renderContractHUD();
+}
+function renderContractHUD() {
+  if (!contract) return;
+  const d = contract.def;
+  const n = Math.min(contract.progress, d.target);
+  if (els.contractText) els.contractText.textContent = contract.done ? `${d.short} ✓` : `${d.short} ${n}/${d.target}`;
+  if (els.contractFill) els.contractFill.style.width = `${Math.min(100, (n / d.target) * 100)}%`;
+  els.contractLine?.classList.toggle("done", contract.done);
+}
+function recordContractEvent(kind) {
+  if (!contract || contract.done) return;
+  const d = contract.def;
+  const hit = (d.id === "rings10" && kind === "ring") || (d.id === "near5" && kind === "nearMiss")
+    || (d.id === "flow2" && kind === "overdrive") || (d.id === "rescue2" && kind === "rescue");
+  if (!hit) return;
+  contract.progress++;
+  if (contract.progress >= d.target) completeContract();
+  renderContractHUD();
+}
+function contractHit() { // a hit breaks the "clean" contracts
+  if (!contract || contract.done) return;
+  if (contract.def.id === "rings10" || contract.def.id === "near5") { contract.progress = 0; renderContractHUD(); }
+}
+function completeContract() {
+  contract.done = true;
+  meta.shards += contract.def.reward;
+  meta.gearCharge += 1;
+  saveMeta(meta);
+  popup(`CONTRACT ✓ +${contract.def.reward}◆`, null, "great");
+  sfx("pickup", 9);
+  try { fx.burst(hero.position, 0xffd84d, 24, 9); } catch {}
+}
+
+/* ---------------- SB-044 gear pick (results screen) ---------------- */
+let gearOffer = [];
+function rollGearOffer() {
+  const rng = mulberry32((0x9e3779b9 ^ ((meta.runs + 1) * 2654435761)) >>> 0);
+  const pool = GEAR.map((g) => g.id).filter((id) => id !== meta.gearEquipped);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  gearOffer = pool.slice(0, 3);
+  renderGearOffer();
+}
+function renderGearOffer() {
+  if (!els.gearRow) return;
+  els.gearRow.replaceChildren();
+  for (const id of gearOffer) {
+    const g = GEAR.find((x) => x.id === id);
+    if (!g) continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "gear-card" + (meta.gearEquipped === id ? " on" : "");
+    btn.dataset.gear = id;
+    const name = document.createElement("b"); name.textContent = g.name;
+    const desc = document.createElement("span"); desc.textContent = g.desc;
+    btn.append(name, desc);
+    btn.addEventListener("click", () => pickGear(id));
+    els.gearRow.append(btn);
+  }
+  if (els.gearCharge) els.gearCharge.textContent = meta.gearCharge;
+  if (els.gearReroll) els.gearReroll.hidden = meta.gearCharge <= 0;
+}
+function pickGear(id) {
+  if (!GEAR.some((g) => g.id === id)) return;
+  meta.gearEquipped = id;
+  if (!meta.gear.includes(id)) meta.gear.push(id);
+  saveMeta(meta);
+  sfx("ui");
+  renderGearOffer();
+}
+function rerollGear() {
+  if (meta.gearCharge <= 0) return;
+  meta.gearCharge--;
+  saveMeta(meta);
+  sfx("ui");
+  rollGearOffer();
+}
+els.gearReroll?.addEventListener("click", () => { rerollGear(); els.gearReroll.blur?.(); });
+
+/* ---------------- SB-044 ghost splits + results v2 ---------------- */
+const runSplits = {};
+function noteSplit() {
+  const n = stats.rings;
+  if (n === 8 || n === 18 || n === 28) runSplits[n] = elapsed;
+}
+function fmtSplit(sec) {
+  const s = Math.max(0, sec);
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+}
+function renderSplits(base) {
+  if (!els.resSplits) return;
+  els.resSplits.replaceChildren();
+  for (const n of [8, 18, 28]) {
+    const row = document.createElement("div");
+    row.className = "res-split";
+    const label = document.createElement("span"); label.className = "rs-ring"; label.textContent = `RING ${n}`;
+    const val = document.createElement("span"); val.className = "rs-val";
+    const mine = runSplits[n];
+    const ref = base?.rings?.[n];
+    if (Number.isFinite(mine) && Number.isFinite(ref)) {
+      const d = mine - ref;
+      if (Math.abs(d) < 0.05) { val.textContent = "even"; val.classList.add("even"); }
+      else if (d < 0) { val.textContent = `ahead +${fmtSplit(-d)}`; val.classList.add("ahead"); }
+      else { val.textContent = `behind −${fmtSplit(d)}`; val.classList.add("behind"); }
+    } else { val.textContent = "--"; val.classList.add("none"); }
+    row.append(label, val);
+    els.resSplits.append(row);
+  }
+}
+function renderResults(prevBest, prevSplits) {
+  const delta = score - prevBest;
+  if (els.resRun) els.resRun.textContent = `RUN ${meta.runs}`;
+  if (els.resScore) els.resScore.textContent = score.toLocaleString();
+  if (els.resDelta) {
+    if (prevBest <= 0) els.resDelta.textContent = "first run on the board";
+    else if (delta >= 0) els.resDelta.textContent = `+${delta.toLocaleString()} from best`;
+    else {
+      const avg = stats.rings > 0 ? Math.max(1, Math.round(score / stats.rings)) : 100;
+      const short = Math.max(1, Math.ceil(-delta / avg));
+      els.resDelta.textContent = `−${(-delta).toLocaleString()} from best · ${short} ring${short === 1 ? "" : "s"} from a new best`;
+    }
+  }
+  renderSplits(prevSplits); // compare against the ghost you were chasing, not yourself
+  rollGearOffer();
+  const nu = nextUnlock(meta);
+  if (els.unlockName) els.unlockName.textContent = nu.name;
+  if (els.unlockPct) els.unlockPct.textContent = `${nu.pct}%`;
+  if (els.unlockFill) els.unlockFill.style.width = `${nu.pct}%`;
+}
+function applyGear() {
+  link = gearActive("headStart") ? 3 : 1;
+  linkT = gearActive("headStart") ? LINK.WINDOW : 0;
+  renderLink();
+}
+
+function setState(s) {
+  state = s;
+  document.body.dataset.state = s;
+}
+function sfx(name, arg) { try { sound[name]?.(arg); } catch {} }
 
 /* ---------------- SB-020 game modes ----------------
    Classic: the original 90s rules. Storm Rush: 60s, the storm quarter is the
@@ -324,7 +574,7 @@ const stats = { rings: 0, smashes: 0, rescues: 0, nearMiss: 0 };
 const MODES = {
   classic: {
     id: "classic", label: "CLASSIC", chip: "CLASSIC", seconds: 90,
-    blurb: "Thread the rings. Smash the billboards.<br>90 seconds. How high can your combo go?",
+    blurb: "Thread the rings. Skim the towers.<br>90 seconds. Keep the link alive.",
   },
   storm: {
     id: "storm", label: "STORM RUSH", chip: "⚡ STORM", seconds: 60,
@@ -340,18 +590,10 @@ const hazardNearKeys = new Set();
 let hazardQaId = 1;
 let shake = 0, fovKick = 0, bank = 0, mxSmooth = 0;
 let elapsed = 0, lastNearMiss = -1;
-// SB-006 tuning state: frenzy baseline score + mission bonus shards banked at run end.
-let frenzyStartScore = null, bonusShards = 0, missionsDone = 0, mission = null, missionIndex = -1;
 // SB-021 canonical steer state: the smoothed {mx,my,mz} every source (WASD,
 // arrows, gamepad stick, touch stick) funnels through in readInput(). Declared
 // here so clearTransientInput can reset it across pause/run boundaries.
 const steer = { mx: 0, my: 0, mz: 0 };
-
-function setState(s) {
-  state = s;
-  document.body.dataset.state = s;
-}
-function sfx(name, arg) { try { sound[name]?.(arg); } catch {} }
 
 /* ---------------- SB-020 mode selector ---------------- */
 function modeDef() { return MODES[mode] || MODES.classic; }
@@ -386,13 +628,17 @@ function setMode(next) {
 els.modeClassicBtn?.addEventListener("click", () => { sfx("ui"); setMode("classic"); els.modeClassicBtn.blur?.(); });
 els.modeStormBtn?.addEventListener("click", () => { sfx("ui"); setMode("storm"); els.modeStormBtn.blur?.(); });
 
-/* SB-042 assist setting (OFF / LIGHT / STRONG, persisted locally). */
-els.assistSelect?.addEventListener("click", (e) => {
-  const btn = e.target?.closest?.("[data-assist]");
-  if (!btn) return;
+/* SB-044: the run contract picker (one objective per run, player-chosen). */
+function renderContractSelect() {
+  if (!els.contractSelect) return;
+  els.contractSelect.value = meta.contract;
+}
+els.contractSelect?.addEventListener("change", () => {
+  meta.contract = CONTRACTS.some((c) => c.id === els.contractSelect.value) ? els.contractSelect.value : CONTRACTS[0].id;
+  saveMeta(meta);
   sfx("ui");
-  setAssist(btn.dataset.assist);
-  btn.blur?.();
+  startContract(meta.contract); // preview in the HUD line
+  els.contractSelect.blur?.();
 });
 els.pauseFab?.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseFab.blur?.(); });
 
@@ -577,12 +823,18 @@ function resetRun() {
   for (const list of [world.rings, world.smashables, world.drones]) for (const it of list || []) delete it._scored;
   hero.reset(new THREE.Vector3(0, 14, 10));
   resetBossFight(); // SB-037: HUD/intensity/strike state for the fresh Warden
-  score = 0; combo = 1; comboT = 0; timeLeft = modeDef().seconds;
-  stats.rings = stats.smashes = stats.rescues = stats.nearMiss = 0;
+  score = 0; timeLeft = modeDef().seconds;
+  stats.rings = stats.smashes = stats.rescues = stats.nearMiss = stats.dodges = 0;
   shake = 0; fovKick = 0; bank = 0; mxSmooth = 0;
   camYawOffset = 0; camPitchOffset = 0; camPathDelta = 0; camPush = 0; fovImpact = 0; // SB-042 camera v4
   elapsed = 0; lastNearMiss = -1;
-  frenzyStartScore = null; bonusShards = 0; missionsDone = 0;
+  // SB-044 fun loop v2: fresh flow/link/overdrive, gear and contract.
+  flow = 0; overdriveT = 0; overdriveAbsorbed = false; overdriveStarts = 0; nearMissFlowAt = -1;
+  document.body.classList.remove("overdrive");
+  for (const k of Object.keys(runSplits)) delete runSplits[k];
+  applyUpgrades(); // gear can change the magnet between runs
+  applyGear();
+  startContract(meta.contract);
   // SB-020 Storm Rush run state.
   stormHits = 0; stormNears = 0; stormFlashes = 0; lastHazard = null;
   hazardHitKeys.clear(); hazardNearKeys.clear();
@@ -593,7 +845,6 @@ function resetRun() {
   lastFlashAt = -1; lastFlashIntensity = 0;
   clearTimeout(pursuerWarnTimer);
   els.pursuerWarning?.classList.remove("on");
-  startMission(0);
   resetRingJudge(); // SB-042: pity/capture state for the fresh course
   snapCamera();
 }
@@ -637,38 +888,41 @@ function endRun() {
   lastRunScore = score; lastRunSeconds = elapsed; // SB-015: snapshot for online settle
   hideFeatherHint(); // SB-012: first run is over either way — don't flash it next run
   clearTransientInput();
+  endOverdrive(); // no OVERDRIVE state across the results boundary
   disarmBoss(); // SB-037: HUD/intensity off as the results panel comes up
-  const gained = shardsEarned(); // score/25, frenzy-window score ×2, + mission bonus shards (SB-006)
+  const gained = shardsEarned(); // score/25 (contract rewards are banked when earned)
   meta.shards += gained;
+  meta.runs = (Number(meta.runs) || 0) + 1;
+  const prevBest = bestForMode(); // before this run is written
+  const prevSplits = meta.splits; // ghost to compare against on the results screen
   setModeBest(meta, mode, score); // SB-020: per-mode best (also keeps legacy meta.best in sync)
   try { addScore(meta, score, new Date().toISOString().slice(0, 10)); } catch { addScore(meta, score); }
+  // SB-044 ghost splits: a new best run becomes the reference ghost.
+  if (score > prevBest && Object.keys(runSplits).length) meta.splits = { score, rings: { ...runSplits } };
   saveMeta(meta);
   try { hero.playVictory?.(); } catch {} // SB-024 x SB-027: arms-up pose behind the panel
   clearTimeout(pursuerWarnTimer);
   els.pursuerWarning?.classList.remove("on");
   setState("over");
   renderModeSelect(); // per-mode best labels / chip reflect the new record
-  els.overlayTitle.textContent = "TIME UP!";
-  els.overlayText.innerHTML = `${modeDef().label} · Score <b>${score}</b> · Best <b>${bestForMode()}</b><br>+${gained} shards banked. One more run?`;
-  els.runStats.hidden = false;
-  els.runStats.innerHTML =
-    `Rings <b>${stats.rings}</b> · Smashes <b>${stats.smashes}</b> · Rescues <b>${stats.rescues}</b> · Near misses <b>${stats.nearMiss}</b><br>` +
-    `Missions <b>${missionsDone}</b> · Mission shards <b>◆${bonusShards}</b>` +
-    (frenzyStartScore !== null ? ` · Frenzy <b>×2</b> final 10s` : "") +
-    (mode === "storm" ? `<br>Lightning hits <b>${stormHits}</b> · Bolts dodged <b>${stormNears}</b>` : "");
-  els.shop.hidden = false;
-  els.playBtn.textContent = "Fly again";
+  els.overlayTitle.textContent = "TIME UP";
+  els.overlayText.innerHTML = "";
+  els.runStats.hidden = true;           // no stat wall (§3.7)
+  els.shop.hidden = true;               // NO shop on results (§3.7)
+  if (els.results) els.results.hidden = false;
+  els.playBtn.textContent = "AGAIN";   // ONE primary action
   els.toMenuBtn.hidden = false;
-  // SB-015: show the daily leaderboard panel, then flush score+ghost and fill it.
+  // SB-015: flush score+ghost in the background; the board itself now lives in
+  // the menu (§3.7 moved it off results), so the panel stays hidden here.
   hideGhostMarker();
-  if (els.onlinePanel) els.onlinePanel.hidden = false;
+  if (els.onlinePanel) els.onlinePanel.hidden = true;
   syncPilotNameInput();
   if (els.board) els.board.replaceChildren();
   if (els.boardStatus) els.boardStatus.textContent = "Loading today's board…";
   if (els.yourRank) els.yourRank.hidden = true;
   void settleOnlineRun(lastRunScore, lastRunSeconds);
+  renderResults(prevBest, prevSplits); // headline, splits, gear pick, next-unlock bar
   els.overlay.classList.remove("hidden");
-  renderShop();
   sfx("gameOver");
 }
 function pauseGame() {
@@ -701,14 +955,17 @@ function goMenu() {
   els.overlayTitle.textContent = "Fly, hero.";
   els.overlayText.innerHTML = modeDef().blurb;
   els.runStats.hidden = true;
-  if (els.onlinePanel) els.onlinePanel.hidden = true; // SB-015: board lives on the game-over panel only
+  if (els.results) els.results.hidden = true;
+  if (els.onlinePanel) els.onlinePanel.hidden = false; // SB-044: the board lives in the menu now
   hideGhostMarker();
   els.shop.hidden = false;
   els.playBtn.textContent = "Take off";
   els.toMenuBtn.hidden = true;
   els.overlay.classList.remove("hidden");
   renderModeSelect();
+  renderContractSelect();
   renderShop();
+  void refreshLeaderboard(lastRunScore);
 }
 
 els.playBtn.addEventListener("click", () => { sfx("ui"); startRun(); });
@@ -756,103 +1013,24 @@ function popup(text, pos, cls = "good") {
   els.pops.append(el);
   setTimeout(() => el.remove(), 1000);
 }
-/* SB-006 scoring ramp: design-doc base values (skybound-design.md) × a combo
-   curve. Chain level `combo` (1..9) rises per ring/smash/rescue hit; effective
-   multiplier = combo + 0.25·(combo−1) (×1→1, ×3→3.5, ×5→6, ×9→11) so chained
-   hits ramp harder than the flat level suggests. Near-miss refreshes the 3.5s
-   window WITHOUT raising the chain (else hugging towers farms ×9 forever).
-   Wall hit still resets the chain (kind, per design doc). */
+/* SB-044 scoring: base values from the design doc, multiplied by the ring
+   LINK (rings only, ×1..×2.5) and by OVERDRIVE (everything, ×2). No combo
+   chain any more - §3.3 replaced it with link, and flow/overdrive replaced
+   frenzy. */
 const SCORE = { rings: 100, smashes: 150, rescues: 300, nearMiss: 50 };
-const COMBO_WINDOW = 3.5;
-const comboMult = (c) => c + 0.25 * (c - 1);
-function showCombo(pop = true) {
-  if (!els.combo) return;
-  els.combo.textContent = combo > 1 ? `×${combo} COMBO` : "";
-  if (!pop) return;
-  els.combo.classList.remove("pop-anim");
-  void els.combo.offsetWidth; // restart CSS pop animation
-  els.combo.classList.add("pop-anim");
-}
-function bumpCombo() {
-  combo = Math.min(9, combo + 1);
-  comboT = COMBO_WINDOW;
-  showCombo();
-  // SB-025 x SB-027: milestone burst at 3/5/7/9, anchored on the hero.
-  if (combo === 3 || combo === 5 || combo === 7 || combo === 9) tryFx("comboBurst", hero.position, combo);
-}
-function refreshCombo() {
-  comboT = COMBO_WINDOW;
-  if (combo > 1) showCombo(false);
-}
+function scoreMult() { return overdriveActive() ? 2 : 1; }
 function addShake(a) { shake = Math.min(CAM_SHAKE_MAX, shake + a); }
-function shardsEarned() {
-  // Frenzy (SB-006): score gained in the final 10s counts double toward shards.
-  const effective = frenzyStartScore === null ? score : frenzyStartScore + (score - frenzyStartScore) * 2;
-  return Math.floor(effective / 25) + bonusShards;
-}
-function addHit(base, pos, colorHex, label, kind, n = 24, speed = 8, skipBurst = false, opts = {}) {
-  const pts = Math.round(base * comboMult(combo));
+function shardsEarned() { return Math.floor(score / 25); }
+function addHit(base, pos, colorHex, label, kind, n = 24, speed = 8, skipBurst = false) {
+  const mult = (kind === "rings" ? linkMult() : 1) * scoreMult();
+  const pts = Math.round(base * mult);
   score += pts;
   if (kind) stats[kind] = (stats[kind] || 0) + 1;
   if (pos) {
     if (!skipBurst) { try { fx.burst(pos, colorHex, n, speed); } catch {} }
     popup(`${label} +${pts}`, pos, pts >= 300 ? "great" : "good");
   }
-  if (opts.advanceChain === false) refreshCombo(); else bumpCombo();
-  if (kind) recordMissionEvent(kind);
   return pts;
-}
-
-/* ---------------- Rotating 20s missions (SB-006) ----------------
-   One active mission at a time; complete it early → next one starts at once,
-   let the 20s window lapse → next one starts (missed). Rewards are bonus
-   shards banked at run end (shardsEarned). Cycle escalates targets. */
-const MISSION_WINDOW = 20;
-const MISSION_CYCLE = [
-  { kind: "rings", label: "Thread 3 rings", target: 3, reward: 15 },
-  { kind: "smashes", label: "Smash 2 targets", target: 2, reward: 20 },
-  { kind: "nearMiss", label: "Near-miss 2 towers", target: 2, reward: 10 },
-  { kind: "rings", label: "Thread 4 rings", target: 4, reward: 20 },
-  { kind: "rescues", label: "Rescue 1 drone", target: 1, reward: 25 },
-  { kind: "smashes", label: "Smash 3 targets", target: 3, reward: 25 },
-  { kind: "rings", label: "Thread 5 rings", target: 5, reward: 25 },
-  { kind: "nearMiss", label: "Near-miss 3 towers", target: 3, reward: 15 },
-];
-function startMission(index) {
-  missionIndex = index;
-  const def = MISSION_CYCLE[index % MISSION_CYCLE.length];
-  mission = { def, progress: 0, endsAt: elapsed + MISSION_WINDOW, done: false };
-  updateMissionHUD(true);
-}
-function completeMission() {
-  const { def } = mission;
-  mission.done = true;
-  missionsDone++;
-  bonusShards += def.reward;
-  popup(`MISSION ✓ +${def.reward}◆`, null, "great");
-  sfx("pickup", 9);
-  try { fx.burst(hero.position, 0xffd84d, 26, 9); } catch {}
-  startMission(missionIndex + 1);
-}
-function recordMissionEvent(kind) {
-  if (!mission || mission.done || mission.def.kind !== kind) return;
-  mission.progress++;
-  if (mission.progress >= mission.def.target) completeMission();
-  else updateMissionHUD(true);
-}
-function tickMission() {
-  if (!mission || mission.done) return;
-  if (elapsed >= mission.endsAt) {
-    popup("MISSION MISSED", null, "bad");
-    startMission(missionIndex + 1);
-  }
-}
-function updateMissionHUD(force = false) {
-  if (!mission || !els.missionText) return;
-  const left = Math.max(0, Math.ceil(mission.endsAt - elapsed));
-  const text = `${mission.def.label} · ${Math.min(mission.progress, mission.def.target)}/${mission.def.target} · ${left}s`;
-  if (force || hudCache.missionText !== text) { hudCache.missionText = text; els.missionText.textContent = text; }
-  if (els.missionFill) els.missionFill.style.width = `${Math.min(100, (mission.progress / mission.def.target) * 100)}%`;
 }
 function itemPos(item) { return item?.pos || item?.mesh?.position || item?.position || null; }
 function syncItem(item) {
@@ -870,9 +1048,14 @@ world.onRing = (ring) => {
   const ringHex = (() => { try { return ring.mesh?.material?.color?.getHex?.() ?? 0x22d3ee; } catch { return 0x22d3ee; } })();
   if (ring.mesh) ring.mesh.visible = false;
   ringImpact(); // SB-042 camera v4: 1-frame FOV -2 + 2 u push-in
+  noteLinkRing(); // §3.3: link 1..5, +2 u/s per link
+  addFlow(FLOW.RING * link); // §3.2: +8 × link
   addHit(SCORE.rings, pos, ringHex, "RING", "rings", 26, 9);
+  if (gearActive("slipstream")) { try { hero._dashCd = 0; hero._dashT = 0; } catch {} } // gear: dash refund
+  noteSplit(); // results v2 ghost splits at ring 8/18/28
+  recordContractEvent("ring");
   tryFx("ringShatter", pos, ringHex); // SB-025 x SB-027: torus fragments on pickup
-  sfx("pickup", combo);
+  sfx("pickup", link);
 };
 world.onSmash = (item) => {
   if (!item || item._scored || state !== "playing") return;
@@ -880,6 +1063,7 @@ world.onSmash = (item) => {
   const pos = itemPos(item);
   const useSmashFx = typeof fx.smashFX === "function"; // SB-004: burst+debris+shockwave+kick in one call
   addHit(SCORE.smashes, pos, 0xffb020, "SMASH", "smashes", 40, 12, useSmashFx);
+  addFlow(FLOW.SMASH); // §3.2: billboard smash +5
   if (useSmashFx) { try { fx.smashFX(pos, 0xffb020); } catch {} }
   else { try { fx.shockwave?.(pos, 0xffb020); } catch {} try { fx.kick?.(0.35); } catch {} }
   addShake(0.2);
@@ -891,6 +1075,7 @@ world.onRescue = (d) => {
   try { d.state = "rescued"; } catch {}
   const pos = itemPos(d);
   addHit(SCORE.rescues, pos, 0x7cfc9a, "RESCUED", "rescues", 30, 8);
+  recordContractEvent("rescue");
   try { fx.shockwave?.(pos, 0x7cfc9a); } catch {}
   sfx("rescue");
 };
@@ -910,8 +1095,11 @@ hero.onEvent = (kind, data) => {
     else { try { fx.kick?.(0.15); } catch {} }
     sfx("dash");
   } else if (kind === "wallHit") {
-    if (combo > 1) popup("WALL HIT · COMBO LOST", hero.position, "bad");
-    combo = 1; comboT = 0;
+    if (absorbHit()) { addShake(0.2); sfx("smash"); return; } // OVERDRIVE eats one hit
+    if (link > 1) popup("WALL HIT · LINK LOST", hero.position, "bad");
+    breakLink(2); // §3.3: wall hit drops link by 2
+    addFlow(FLOW.WALL_HIT); // §3.2: -25
+    contractHit();
     addShake(0.5);
     try { fx.kick?.(0.5); } catch {}
     sfx("smash");
@@ -919,11 +1107,14 @@ hero.onEvent = (kind, data) => {
     if (elapsed - lastNearMiss < 0.3) return; // throttle sfx/popup spam, scoring follows hero's edge events
     lastNearMiss = elapsed;
     const pos = data?.pos || itemPos(data) || hero.position;
-    // SB-006: near-miss pays and refreshes the combo window but does not raise
-    // the chain (anti-farm); hero's own 1.4s probe cooldown + the 0.3s throttle
-    // above bound its rate.
-    addHit(SCORE.nearMiss, pos, 0xffffff, "NEAR MISS", "nearMiss", 10, 6, false, { advanceChain: false });
-    if (typeof sound.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", combo);
+    // §3.2: near-miss feeds FLOW (+6, once per 0.8 s; Afterglow gear doubles).
+    if (elapsed - nearMissFlowAt >= FLOW.NEAR_MISS_GAP) {
+      nearMissFlowAt = elapsed;
+      addFlow(FLOW.NEAR_MISS * (gearActive("afterglow") ? 2 : 1));
+      recordContractEvent("nearMiss");
+    }
+    addHit(SCORE.nearMiss, pos, 0xffffff, "NEAR MISS", "nearMiss", 10, 6);
+    if (typeof sound.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", link);
   }
 };
 
@@ -1024,7 +1215,7 @@ addEventListener("keydown", (e) => {
     togglePause(); return;
   }
   if (!e.repeat && code === "KeyM") toggleMute();
-  if (!e.repeat && code === "Enter" && (state === "menu" || state === "over")) { startRun(); return; }
+  if (!e.repeat && (code === "Enter" || code === "Space") && (state === "menu" || state === "over")) { e.preventDefault(); startRun(); return; }
   keys.add(code);
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -1221,9 +1412,10 @@ function readInput(dt = 0) {
      14 u / 28° when the player is not steering >60° away;
    - capture radius follows the effective level: OFF 3.0 / LIGHT 3.4 / STRONG 3.8;
    - pity: 3 consecutive judged misses raise the effective level one step for
-     the next 3 rings, then it decays. Never surfaced in the HUD.
-   The base level is a main-owned setting (localStorage) until meta.js
-   SETTINGS can own it. Default LIGHT. */
+      the next 3 rings, then it decays. Never surfaced in the HUD.
+   SB-044: the base level now lives in meta SETTINGS (settings.assist, default
+   LIGHT) and is read on boot; the old standalone localStorage key is migrated
+   by loadMeta(). */
 const ASSIST_LEVELS = ["OFF", "LIGHT", "STRONG"];
 const ASSIST_RANK = { OFF: 0, LIGHT: 1, STRONG: 2 };
 const ASSIST_CAPTURE_R = { OFF: 3.0, LIGHT: 3.4, STRONG: 3.8 };
@@ -1236,17 +1428,15 @@ const PITY_RINGS = 3;
 const MISS_JUDGE_R = 10;      // plane crossings further out are not judged
 const RING_PLANE_TOL = 1.5;
 const RING_FALLBACK_R = 3.4;  // defensive until SB-040 exposes ring.radius
-const ASSIST_KEY = "skybound-assist-v1";
 const GROUND_ASSIST_Y = 5;
 const GROUND_PITCH_UP = 1.5;  // rad/s of pitch-up below y=5
 
-function loadAssistLevel() {
-  try { const v = localStorage.getItem(ASSIST_KEY); if (ASSIST_LEVELS.includes(v)) return v; } catch {}
-  return "LIGHT";
-}
-let assistBase = loadAssistLevel();
+let assistBase = "LIGHT";
 let assistPityRings = 0;   // rings left on the pity boost
 let assistMissStreak = 0;  // consecutive judged misses
+function readAssistSetting() {
+  try { return getSetting(meta, "assist") || "LIGHT"; } catch { return "LIGHT"; }
+}
 function assistEffective() {
   const rank = ASSIST_RANK[assistBase] ?? 1;
   return ASSIST_LEVELS[Math.min(2, rank + (assistPityRings > 0 ? 1 : 0))];
@@ -1256,19 +1446,14 @@ function setAssist(level, persist = true) {
   if (!ASSIST_LEVELS.includes(level)) return false;
   assistBase = level;
   assistPityRings = 0; assistMissStreak = 0;
-  renderAssistUI();
-  if (persist) { try { localStorage.setItem(ASSIST_KEY, level); } catch {} }
+  if (persist) {
+    setSetting(meta, "assist", level);
+    saveMeta(meta);
+  }
   return true;
 }
-function renderAssistUI() {
-  if (!els.assistSelect) return;
-  for (const btn of els.assistSelect.querySelectorAll("[data-assist]")) {
-    const on = btn.dataset.assist === assistBase;
-    btn.classList.toggle("on", on);
-    btn.setAttribute("aria-checked", on ? "true" : "false");
-  }
-}
 function noteRingMiss() {
+  addFlow(FLOW.RING_MISS); // §3.2: ring missed -4
   if (assistPityRings > 0) { assistPityRings--; return; } // a miss spends pity too
   assistMissStreak++;
   if (assistMissStreak >= PITY_MISSES) { assistPityRings = PITY_RINGS; assistMissStreak = 0; }
@@ -1804,9 +1989,17 @@ function stormFlash(intensity = 1) {
 }
 function onHazardHit(p) {
   stormHits++;
-  lastHazard = { kind: "hit", x: p.x, y: p.y, z: p.z, at: elapsed, comboBefore: combo };
+  lastHazard = { kind: "hit", x: p.x, y: p.y, z: p.z, at: elapsed, linkBefore: link };
+  _hazPoint.set(p.x, p.y, p.z);
+  if (absorbHit()) {
+    stormFlash(1.4);
+    if (typeof sound?.thunder === "function") sfx("thunder"); else sfx("smash");
+    return;
+  }
   score = Math.max(0, score - STORM_HIT_PENALTY);
-  combo = 1; comboT = 0; showCombo(false);
+  resetLink(); // §3.10: pursuer / lightning hit resets link
+  addFlow(FLOW.HIT); // §3.2: -40
+  contractHit();
   // Knockback impulse away from the strike point (upward bias so it reads).
   _normal.set(hero.position.x - p.x, hero.position.y - p.y + 0.75, hero.position.z - p.z);
   if (_normal.lengthSq() < 1e-4) _normal.set(0, 1, 0);
@@ -1814,7 +2007,6 @@ function onHazardHit(p) {
   hero.velocity.addScaledVector(_normal, 17);
   hero.velocity.y += 4;
   addShake(0.6);
-  _hazPoint.set(p.x, p.y, p.z);
   // SB-020 x SB-018: wire the flash into fx defensively (absent/renamed = no-op).
   try { fx.shockwave?.(_hazPoint, 0xcfe8ff); } catch {}
   try { fx.kick?.(0.7); } catch {}
@@ -1826,14 +2018,15 @@ function onHazardHit(p) {
 function onHazardNear(p) {
   stormNears++;
   lastHazard = { kind: "near", x: p.x, y: p.y, z: p.z, at: elapsed };
-  score += STORM_NEAR_BONUS;
-  refreshCombo(); // keeps a live chain alive, does not raise it
+  const bonus = STORM_NEAR_BONUS * (gearActive("stormChaser") ? 2 : 1);
+  score += bonus * scoreMult();
+  addFlow(FLOW.STORM_NEAR * (gearActive("stormChaser") ? 2 : 1)); // §3.2: storm bolt near +15
   addShake(0.12);
   _hazPoint.set(p.x, p.y, p.z);
   try { fx.shockwave?.(_hazPoint, 0xfff2a8); } catch {}
   try { fx.kick?.(0.15); } catch {}
-  popup(`NEAR BOLT +${STORM_NEAR_BONUS}`, _hazPoint, "great");
-  if (typeof sound?.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", combo);
+  popup(`NEAR BOLT +${bonus}`, _hazPoint, "great");
+  if (typeof sound?.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", link);
 }
 function updateHazards() {
   if (mode !== "storm" || state !== "playing") return;
@@ -1870,9 +2063,9 @@ function updateHazards() {
    re-read it every frame, never keep a record. Three reactions:
    - warning: within PURSUER_WARN_DIST, a throttled HUD vignette pulse + soft
      alarm (once per drone per 3s, global 1.1s gap);
-   - hit: within radius + 0.6 -> knockback away from the drone, combo reset,
-     -50 and a camera kick (1.2s global i-frames so one contact pays once);
-   - dodge: skim within 2.5u at speed -> bonus, once per drone id per run. */
+   - hit: within radius + 0.6 -> knockback away from the drone, link reset,
+     -50, FLOW -40 and a camera kick (1.2s global i-frames so one contact pays once);
+   - dodge: skim within 2.5u at speed -> bonus + FLOW +12, once per drone id per run. */
 const PURSUER_WARN_DIST = 13;
 const PURSUER_HIT_PAD = 0.6;
 const PURSUER_DODGE_DIST = 2.5;
@@ -1898,8 +2091,11 @@ function onPursuerWarning() {
 
 function onPursuerHit(rec) {
   pursuerHits++;
+  if (absorbHit()) { sfx("smash"); return; } // OVERDRIVE eats one hit
   score = Math.max(0, score - PURSUER_HIT_PENALTY);
-  combo = 1; comboT = 0; showCombo(false);
+  resetLink(); // §3.10: pursuer hit resets link
+  addFlow(FLOW.HIT); // §3.2: -40
+  contractHit();
   // Knockback away from the drone, with an upward bias so it reads.
   _pur.copy(hero.position).sub(rec.pos);
   if (_pur.lengthSq() < 1e-4) _pur.set(0, 1, 0);
@@ -1915,7 +2111,8 @@ function onPursuerHit(rec) {
 
 function onPursuerDodge(rec) {
   pursuerDodges++;
-  addHit(100, rec.pos, 0xa5f3fc, "DODGE", null, 14, 8, false, { advanceChain: false });
+  addFlow(FLOW.PURSUER_DODGE); // §3.2: pursuer dodge +12
+  addHit(100, rec.pos, 0xa5f3fc, "DODGE", null, 14, 8);
   sfx("nearMiss");
 }
 
@@ -2093,7 +2290,8 @@ function onBossSlam(rec) {
     if (heroInvulnT > 0) return; // brief i-frames: one slam pays once
     bossSlamsInside++;
     score = Math.max(0, score - BOSS_SLAM_PENALTY);
-    combo = 1; comboT = 0; showCombo(false);
+    resetLink(); // a slam is a hit: link resets, flow drains
+    addFlow(-25);
     _bossDelta.set(hero.position.x - rec.pos.x, 0.7, hero.position.z - rec.pos.z);
     if (_bossDelta.lengthSq() < 1e-4) _bossDelta.set(0, 1, 0);
     _bossDelta.normalize();
@@ -2109,7 +2307,8 @@ function onBossSlam(rec) {
     else sfx("smash");
   } else {
     bossSlamsOutside++;
-    addHit(BOSS_DODGE_BONUS, rec.pos, 0xa5f3fc, "DODGE", null, 14, 8, false, { advanceChain: false });
+    addHit(BOSS_DODGE_BONUS, rec.pos, 0xa5f3fc, "DODGE", null, 14, 8);
+    addFlow(10);
     sfx("nearMiss");
   }
 }
@@ -2276,7 +2475,7 @@ function onBossEvent(kind, data) {
    - colorblind -> world ring materials + HUD accent CSS vars (once per change)
    - highContrast / reducedMotion -> body classes (CSS) and fx.reducedMotion
    - mute -> Sound.setMuted + meta.muted (predates SETTINGS, kept separate) */
-const applied = { sensitivity: 1, invertY: false, reducedMotion: false, colorblind: "off", fov: 62, highContrast: false };
+const applied = { sensitivity: 1, invertY: false, reducedMotion: false, colorblind: "off", fov: 62, highContrast: false, assist: "LIGHT" };
 let baseFov = 62;
 let lastPaletteMode = null;
 const settingsInputs = {};
@@ -2320,6 +2519,11 @@ function applySettings(keys = null) {
   const changed = (k) => !keys || keys.includes(k);
   if (changed("sensitivity")) applied.sensitivity = getSetting(meta, "sensitivity");
   if (changed("invertY")) applied.invertY = getSetting(meta, "invertY");
+  if (changed("assist")) { // SB-044: assist is a meta SETTINGS enum now
+    applied.assist = getSetting(meta, "assist");
+    assistBase = ASSIST_LEVELS.includes(applied.assist) ? applied.assist : "LIGHT";
+    assistPityRings = 0; assistMissStreak = 0;
+  }
   if (changed("reducedMotion")) {
     const on = getSetting(meta, "reducedMotion") || osPrefersReducedMotion;
     applied.reducedMotion = on;
@@ -2501,8 +2705,8 @@ function updateGrade(dt) {
   phaseGradeKick = Math.max(0, phaseGradeKick - dt * 1.7);
   if (!post) return;
   dashKick = Math.max(0, dashKick - dt * 2.6); // ~0.4s punch, decays back
-  const frenzyOn = frenzyStartScore !== null && state === "playing";
-  warmGrade += ((frenzyOn ? 1 : 0) - warmGrade) * (1 - Math.exp(-2.0 * Math.max(0, dt)));
+  const hot = (overdriveActive() || flow > 70) && state === "playing"; // SB-044: flow heat
+  warmGrade += ((hot ? 1 : 0) - warmGrade) * (1 - Math.exp(-2.0 * Math.max(0, dt)));
   const kick = applied.reducedMotion ? 0 : dashKick * dashKick; // reduced motion: no kick
   _postGrade.exposure = defaultGrade.exposure + kick * 0.35 + phaseGradeKick * 0.18;
   _postGrade.aberration = defaultGrade.aberration + kick * 0.0045 + phaseGradeKick * 0.012;
@@ -2532,15 +2736,19 @@ function updatePrompt() {
     els.ctxPrompt?.classList.remove("on");
   }
 }
-// 3/4: reticle - dash pip now; flow arc + link numeral are SB-044's to fill.
+// 3/4: reticle - flow arc + link numeral + dash pip.
 function updateReticle() {
   const ready01 = Math.round(THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1) * 100) / 100;
   if (hudCache.dashPip !== ready01) {
     hudCache.dashPip = ready01;
     if (els.dashPip) els.dashPip.style.strokeDasharray = `${ready01 * 100} 100`;
   }
-  const link = combo > 1 ? `×${combo}` : "";
-  if (hudCache.link !== link) { hudCache.link = link; if (els.linkNum) els.linkNum.textContent = link; }
+  const f = Math.round(flow * 10) / 10;
+  if (hudCache.flow !== f) {
+    hudCache.flow = f;
+    if (els.flowArc) els.flowArc.style.strokeDasharray = `${f} 100`;
+  }
+  renderLink();
 }
 function updateHUD() {
   setText(els.score, "score", score);
@@ -2548,7 +2756,6 @@ function updateHUD() {
   // SB-009: cache the danger toggle so steady states don't rewrite styles 60x/s.
   const danger = state === "playing" && timeLeft <= 10;
   if (hudCache.danger !== danger) { hudCache.danger = danger; els.timer?.classList.toggle("danger", danger); }
-  if (state === "playing") updateMissionHUD();
   updateReticle();
   updatePrompt();
   // Ground assist warning (§2.4): visible street glow below y=5.
@@ -2644,10 +2851,9 @@ function frame() {
     elapsed += dt;
     timeLeft -= dt;
     if (timeLeft <= 0) { timeLeft = 0; endRun(); }
-    if (frenzyStartScore === null && timeLeft <= 10) frenzyStartScore = score; // SB-006 frenzy latch
-    tickMission();
     if (featherHintOn && (stats.rings >= 1 || elapsed > 6)) hideFeatherHint(); // SB-012: learned by ring 1 (or 6s)
-    if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 1; if (els.combo) els.combo.textContent = ""; } }
+    updateLink(dt);      // SB-044: link window decay
+    updateOverdrive(dt); // SB-044: overdrive drain + thrust restore
     if (strikeQueued) { strikeQueued = false; doStrike(); } // SB-037: start before the hero steps
     const input = readInput(dt);
     readMx = input.mx;
@@ -2663,7 +2869,10 @@ function frame() {
     updateHazards(); // SB-020: reads world.hazards || [] (Storm Rush only)
     updatePursuers(dt); // SB-023 x SB-027: warn / hit / dodge reactions
     updateRainSplashes(dt); // SB-025 x SB-027: storm-quarter splashes
-    const speedN = Math.min(1, hero.velocity.length() / 50); // SB-004 speed lines / wind audio (guarded: absent on stub fx)
+    const speed = hero.velocity.length();
+    const speedN = Math.min(1, speed / 50); // SB-004 speed lines / wind audio (guarded: absent on stub fx)
+    // §3.2: sustained speed above 80% of max feeds FLOW at +1.5/s.
+    if (!overdriveActive() && speed > LOOP_HARD_MAX * 0.8) addFlow(FLOW.SPEED * dt);
     try { fx.setSpeed01?.(speedN); } catch {}
     try { sound.setWind?.(speedN); } catch {}
     fx.update(dt);
@@ -2691,7 +2900,7 @@ function frame() {
   }
   updateAtmosphere(dt); // SB-032: world.atmosphere -> scene fog + sun tint (zero alloc)
   updateStorm(dt);      // SB-032: fx storm ambience follows the east band / Storm Rush
-  updateGrade(dt);      // SB-032: dash punch + frenzy warmth (reduced-motion aware)
+  updateGrade(dt);      // SB-032: dash punch + flow warmth (reduced-motion aware)
   updateHUD();
   updateShadowCam(); // SB-028: sun shadow frustum rides with the hero
   renderFrame(dt);
@@ -2941,16 +3150,24 @@ try {
     }),
     getWiring: () => ({ ...wireCounts }),
     getState: () => ({
-      state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
+      state, score, timeLeft, elapsed, stats: { ...stats },
       mode, modeSeconds: modeDef().seconds, best: bestForMode(), bests: { ...meta.bests },
-      bonusShards, missionsDone, shardsEarned: shardsEarned(),
-      frenzy: frenzyStartScore !== null, frenzyStartScore,
+      shardsEarned: shardsEarned(),
+      // SB-044 fun loop v2 surface (harness reads these directly).
+      flow: Math.round(flow * 100) / 100, link, linkT,
+      linkMult: linkMult(),
+      overdrive: overdriveActive(), overdriveT, overdriveStarts, overdriveAbsorbed,
+      nearMissFlowAt,
+      contract: contract ? { id: contract.def.id, label: contract.def.label, progress: contract.progress, target: contract.def.target, done: contract.done, reward: contract.def.reward } : null,
+      gear: { equipped: meta.gearEquipped, owned: [...meta.gear], charge: meta.gearCharge, offer: [...gearOffer] },
+      runs: meta.runs, splits: meta.splits ? { score: meta.splits.score, rings: { ...meta.splits.rings } } : null,
+      runSplits: { ...runSplits },
+      results: { shown: !!els.results && !els.results.hidden, again: els.playBtn ? els.playBtn.textContent : "", shopHidden: !!els.shop?.hidden, boardHidden: !!els.onlinePanel?.hidden },
       featherHint: featherHintOn, featherSeen: featherHintSeen(), // SB-012 QA reads (SB-017: meta-backed)
       photo: { active: photoMode, returnState: photoReturnState, theta: photoTheta, phi: photoPhi, radius: photoRadius }, // SB-017 QA
       victory: (() => { try { return { on: !!hero._victoryOn, blend: hero._victory || 0 }; } catch { return { on: false, blend: 0 }; } })(), // SB-024 x SB-027 QA
       steer: { x: steer.mx, y: steer.my, z: steer.mz },
       dynRes: { tier: dynTier, tiers: [...DYN_TIERS], pixelRatio: renderer.getPixelRatio(), cap: pixelRatioCap() },
-      mission: mission ? { label: mission.def.label, kind: mission.def.kind, progress: mission.progress, target: mission.def.target, reward: mission.def.reward, done: mission.done, endsIn: Math.max(0, mission.endsAt - elapsed) } : null,
     }),
     // SB-037 QA: the Storm Warden fight surface. Read everything the acceptance
     // harness checks (HUD, hp, phase pips, slam outcomes, VFX/audio wiring) and
@@ -3018,9 +3235,12 @@ try {
 // before the loop starts; resetBossFight() below seeds the HUD/intensity state.
 if (world && typeof world === "object") world.onBossEvent = onBossEvent;
 buildSettingsUI(); // SB-027: settings panel rows from the meta SETTINGS schema
-applySettings();    // and push the saved values into the live game
-renderAssistUI();   // SB-042: reflect the persisted assist level in the menu
+applySettings();    // and push the saved values into the live game (incl. SB-044 assist)
+assistBase = readAssistSetting(); // boot read: the assist level now lives in meta SETTINGS
 resetRun();
 setState("menu");
 renderModeSelect();
+renderContractSelect();
+if (els.onlinePanel) els.onlinePanel.hidden = false; // SB-044: the daily board lives in the menu
+void refreshLeaderboard();
 frame();

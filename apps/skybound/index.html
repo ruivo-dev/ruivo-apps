@@ -19,6 +19,11 @@
       <span class="hud-score" id="score">0</span>
       <span class="hud-timer" id="timer">90s</span>
     </div>
+    <!-- SB-044 run contract: one line + a thin progress arc under the clock -->
+    <div class="hud-contract" id="contract-line">
+      <span id="contract-text"></span>
+      <i class="hud-contract-bar"><b id="contract-fill"></b></i>
+    </div>
 
     <!-- SB-037: Storm Warden fight HUD (engaged only; Storm Rush) -->
     <div class="boss-hud" id="boss-hud" hidden>
@@ -93,7 +98,7 @@
         </div>
       </div>
       <h1 id="overlay-title">Fly, hero.</h1>
-      <p id="overlay-text">Thread the rings. Smash the billboards.<br>90 seconds. How high can your combo go?</p>
+      <p id="overlay-text">Thread the rings. Skim the towers.<br>90 seconds. Keep the link alive.</p>
 
       <!-- SB-020 mode selector (menu only; per-mode bests live in meta) -->
       <div class="mode-select" id="mode-select" role="radiogroup" aria-label="Game mode">
@@ -111,16 +116,38 @@
         </button>
       </div>
 
-      <!-- SB-042: assist setting (OFF / LIGHT / STRONG, default LIGHT). It is a
-           main-owned setting until meta.js SETTINGS can own it. -->
-      <div class="assist-select" id="assist-select" role="radiogroup" aria-label="Assist level">
-        <span class="assist-label" aria-hidden="true">ASSIST</span>
-        <button type="button" class="assist-btn" data-assist="OFF" role="radio" aria-checked="false">OFF</button>
-        <button type="button" class="assist-btn on" data-assist="LIGHT" role="radio" aria-checked="true">LIGHT</button>
-        <button type="button" class="assist-btn" data-assist="STRONG" role="radio" aria-checked="false">STRONG</button>
-      </div>
+      <!-- SB-044 run contract: one objective per run, chosen at takeoff -->
+      <label class="contract-pick" for="contract-select">
+        <span>CONTRACT</span>
+        <select id="contract-select">
+          <option value="rings10">Thread 10 rings without a wall hit</option>
+          <option value="near5">5 near-misses in a row</option>
+          <option value="flow2">Fill FLOW to 100 twice</option>
+          <option value="rescue2">Rescue 2 drones</option>
+        </select>
+      </label>
 
       <div class="run-stats" id="run-stats" hidden></div>
+
+      <!-- SB-044 results v2: huge score, ONE primary action (AGAIN), 3-card gear
+           pick, ghost splits, next-unlock bar. No shop, no stat wall, no shard math. -->
+      <div class="results-v2" id="results-v2" hidden>
+        <p class="res-run" id="res-run">RUN 1</p>
+        <div class="res-score" id="res-score">0</div>
+        <p class="res-delta" id="res-delta"></p>
+        <div class="res-splits" id="res-splits" aria-label="Ghost splits"></div>
+        <div class="gear-pick">
+          <div class="gear-head">
+            <span>CHOOSE GEAR</span>
+            <button type="button" class="gear-reroll" id="gear-reroll" hidden>REROLL ◆<span id="gear-charge">0</span></button>
+          </div>
+          <div class="gear-row" id="gear-row"></div>
+        </div>
+        <div class="unlock-bar">
+          <div class="unlock-line"><span id="unlock-name">Turbo Cape II</span><span id="unlock-pct">0%</span></div>
+          <div class="unlock-track"><i id="unlock-fill"></i></div>
+        </div>
+      </div>
 
       <div class="shop" id="shop">
         <div class="shop-head"><h2>Upgrades</h2><span class="shop-balance">◆ <span id="shop-shards">0</span></span></div>
