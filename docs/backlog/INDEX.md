@@ -58,5 +58,5 @@ Updated: 2026-12-19 · 54 items
 | LD-050 | WS-OW | Online asset sourcing pipeline: licensed CC0 library, cleanup and LOD tooling | done | ws33-flora |
 | LD-051 | WS-OW | Flight and camera v2 for a vertical open world: altitude, updrafts, airspace | done | ws32-world |
 | LD-052 | WS-OW | Open-world v2 vertical slice: assemble terrain, flora, structures and flight into one playable valley | done | ws36-slice |
-| LD-053 | WS-OW | Flora v3 polish: hero silhouettes and moss-rock grounding on terrain2 | todo | null |
+| LD-053 | WS-OW | Flora v3 polish: hero silhouettes and moss-rock grounding on terrain2 | claimed | ws37-flora |
 | LD-054 | WS-OW | Terrain2 valley carving + sky-anchor queries + minimap 2D atlas replacement | done | ws36-slice |
