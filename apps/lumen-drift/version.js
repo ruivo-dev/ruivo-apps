@@ -1,8 +1,15 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.33.0";
+export const VERSION = "0.34.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.34.0",
+    notes: [
+      "Clearer midground: the valley haze starts further out, so the arches, hills and hero trees keep their colour",
+      "Tighter, warmer sun disc with a stronger falloff halo",
+    ],
+  },
   {
     version: "0.33.0",
     notes: [

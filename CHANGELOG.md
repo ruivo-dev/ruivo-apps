@@ -4,6 +4,12 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.34.0 — 2026-12-19
+
+- Atmosphere tuning (LD-065 follow-up): terrain haze starts at 74u instead of
+  58u (still fully covered by the tile edge), keeping midground colour; the sun
+  disc is tighter with a stronger halo falloff. Full gate + smoke pass.
+
 ## 0.33.0 — 2026-12-19
 
 - Desktop post-processing for the shipping game (LD-065): new

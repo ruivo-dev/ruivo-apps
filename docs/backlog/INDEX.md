@@ -60,8 +60,8 @@ Updated: 2026-12-19 · 97 items
 | LD-052 | WS-OW | Open-world v2 vertical slice: assemble terrain, flora, structures and flight into one playable valley | done | ws36-slice |
 | LD-053 | WS-OW | Flora v3 polish: hero silhouettes and moss-rock grounding on terrain2 | done | ws37-flora |
 | LD-054 | WS-OW | Terrain2 valley carving + sky-anchor queries + minimap 2D atlas replacement | done | ws36-slice |
-| LD-055 | WS-OW | Real-device mobile frame check for the v2 slice after LD-053 | todo | null |
-| LD-056 | WS-OW | v2 cutover: port meta/online/audio and migrate legacy saves | todo | null |
+| LD-055 | WS-OW | Real-device mobile frame check for the v2 slice after LD-053 | cancelled | null |
+| LD-056 | WS-OW | v2 cutover: port meta/online/audio and migrate legacy saves | cancelled | null |
 | LD-057 | WS-BE | Cloud save export and delete controls | done | ws57-cloudctl |
 | LD-058 | WS-BE | Real accounts and cross-device cloud save sign-in | done | ws58-accounts |
 | LD-059 | WS-BE | Ghost moderation and expiry | done | ws59-ghosts |

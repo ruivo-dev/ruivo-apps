@@ -303,8 +303,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       // Giant pale sun hanging over the valley ahead
       vec3 moonDir = normalize(vec3(-0.22, 0.34, -1.0));
       float md = max(dot(d, moonDir), 0.0);
-      float moonDisc = smoothstep(0.9966, 0.9975, md);
-      float moonHalo = pow(max(md, 0.0001), 20.0) * 0.5 + pow(max(md, 0.0001), 120.0) * 0.4;
+      float moonDisc = smoothstep(0.9972, 0.9978, md);
+      float moonHalo = pow(max(md, 0.0001), 32.0) * 0.42 + pow(max(md, 0.0001), 180.0) * 0.5;
       col += mix(uOrb, vec3(1.0, 0.93, 0.78), 0.5) * moonHalo * 0.55;
       float moonBand = 0.5 + 0.5 * sin(d.y * 55.0 + d.x * 20.0 + 1.3);
       vec3 moonCol = mix(vec3(1.0, 0.93, 0.78), uSecondary, 0.18 + 0.16 * moonBand);
@@ -671,7 +671,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
       // Misty atmospheric perspective: fades into the sky's warm horizon haze
       // well before the terrain tile edge (LD-016 pushed the view distance).
-      float fog = smoothstep(58.0, 205.0, vDepth);
+      float fog = smoothstep(74.0, 224.0, vDepth);
       fog = fog * fog * (3.0 - 2.0 * fog);
       vec3 haze = mix(uHorizon, uOrb, 0.34) * mix(vec3(1.0), vRegionTint, 0.25);
       col = mix(col, haze, fog);
