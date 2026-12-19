@@ -52,6 +52,17 @@
       <p class="eyebrow">Alpine wingsuit descent</p>
       <h1>Summit<span>Rush</span></h1>
       <p class="lede">Launch from the summit, hug the ridgeline and thread the rings on your way down the massif. Dive to build speed, pull up to stretch the glide.</p>
+      <div class="pickers">
+        <div class="picker">
+          <p class="picker-label">Flyer</p>
+          <div id="pick-character" class="chips" aria-label="Choose your flyer"></div>
+        </div>
+        <div class="picker">
+          <p class="picker-label">Mountain</p>
+          <div id="pick-map" class="chips" aria-label="Choose your mountain"></div>
+        </div>
+      </div>
+      <p id="menu-level" class="menu-level"></p>
       <div class="keys">
         <div><kbd>↑</kbd><kbd>↓</kbd><span>Pitch / dive</span></div>
         <div><kbd>←</kbd><kbd>→</kbd><span>Bank &amp; turn</span></div>
@@ -79,7 +90,10 @@
         <div><dt>Top speed</dt><dd id="over-top">0 km/h</dd></div>
         <div><dt>Rings</dt><dd id="over-rings">0</dd></div>
         <div><dt>Score</dt><dd id="over-score">0</dd></div>
+        <div><dt>XP earned</dt><dd id="over-xp">+0</dd></div>
+        <div><dt>Level</dt><dd id="over-level">1</dd></div>
       </dl>
+      <p id="over-unlocks" class="unlocks hidden"></p>
       <p id="over-best" class="best">Best: 0</p>
       <div class="over-actions">
         <button id="btn-again" class="btn">Fly again ↟</button>

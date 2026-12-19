@@ -144,6 +144,12 @@ export class World {
     this.colliders = []; // { x, z, r, kind }
     this.colliderBuckets = new Map(); // z bucket -> colliders
     this.rings = [];
+    this.finishZ = COURSE.finishZ;
+
+    // Every world object lives under one group so a map switch can dispose it.
+    this.root = new THREE.Group();
+    this.root.name = "world";
+    scene.add(this.root);
 
     // Landmarks, hazards and life (all deterministic for a fixed seed).
     this.spires = [];
@@ -194,6 +200,20 @@ export class World {
 
   static bucketKey(z) {
     return Math.floor(z / 120);
+  }
+
+  // Tear the world down (used when switching mountains).
+  dispose() {
+    this.scene.remove(this.root);
+    this.root.traverse((o) => {
+      o.geometry?.dispose();
+      const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of mats) m.dispose();
+    });
+    this.root.clear();
+    this.colliders = [];
+    this.colliderBuckets.clear();
+    this.rings = [];
   }
 
   #addCollider(c) {
@@ -281,7 +301,7 @@ export class World {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
     this.terrain = new THREE.Mesh(geo, mat);
     this.terrain.frustumCulled = false;
-    this.scene.add(this.terrain);
+    this.root.add(this.terrain);
   }
 
   // --------------------------------------------------------- trees
@@ -331,7 +351,7 @@ export class World {
       placed++;
     }
     trunks.count = canopies.count = placed;
-    this.scene.add(trunks, canopies);
+    this.root.add(trunks, canopies);
   }
 
   // --------------------------------------------------------- rocks
@@ -373,7 +393,7 @@ export class World {
       placed++;
     }
     rocks.count = placed;
-    this.scene.add(rocks);
+    this.root.add(rocks);
   }
 
   // -------------------------------------------------------- arches
@@ -391,13 +411,13 @@ export class World {
       // Arc spans the valley: torus arc lies in XY, which is what we want.
       arch.rotation.z = 0;
       arch.rotation.y = (this.rand() - 0.5) * 0.3;
-      this.scene.add(arch);
+      this.root.add(arch);
 
       // Legs as rough rock pillars.
       for (const side of [-1, 1]) {
         const leg = new THREE.Mesh(new THREE.CylinderGeometry(26, 40, 220, 7), mat);
         leg.position.set(cx + side * radius, floor + 110, z);
-        this.scene.add(leg);
+        this.root.add(leg);
         this.#addCollider({ x: cx + side * radius, z, r: 42, top: 230, kind: "arch" });
       }
     }
@@ -448,7 +468,7 @@ export class World {
       placed++;
     }
     spires.count = placed;
-    this.scene.add(spires);
+    this.root.add(spires);
   }
 
   // ------------------------------------------ mountain-hole tunnels
@@ -472,14 +492,14 @@ export class World {
       tubeGeo.rotateX(Math.PI / 2);
       const tube = new THREE.Mesh(tubeGeo, innerMat);
       tube.position.set(cx, y0, z0);
-      this.scene.add(tube);
+      this.root.add(tube);
 
       // Rocky lips at both mouths.
       const rimGeo = new THREE.TorusGeometry(R + 4, 9, 8, 26);
       for (const dz of [-L / 2, L / 2]) {
         const rim = new THREE.Mesh(rimGeo, rimMat);
         rim.position.set(cx, y0, z0 + dz);
-        this.scene.add(rim);
+        this.root.add(rim);
       }
 
       // Chunky rock mass wrapping the bore.
@@ -510,7 +530,7 @@ export class World {
         }
       }
       chunks.count = ci;
-      this.scene.add(chunks);
+      this.root.add(chunks);
 
       // Solid flanks either side of the bore (vertical collider columns).
       // `top` is relative to the ground under each collider, and only covers
@@ -629,7 +649,7 @@ export class World {
     });
     const mesh = new THREE.Mesh(geo, this.waterfallMat);
     mesh.frustumCulled = false;
-    this.scene.add(mesh);
+    this.root.add(mesh);
 
     // Rising mist puffs at the base of each fall.
     const mg = new THREE.BufferGeometry();
@@ -670,7 +690,7 @@ export class World {
     });
     const mist = new THREE.Points(mg, this.mistMat);
     mist.frustumCulled = false;
-    this.scene.add(mist);
+    this.root.add(mist);
   }
 
   // ------------------------------------------------------ updrafts
@@ -747,7 +767,7 @@ export class World {
     });
     const wisps = new THREE.Points(geo, this.updraftMat);
     wisps.frustumCulled = false;
-    this.scene.add(wisps);
+    this.root.add(wisps);
   }
 
   // Updraft factor (0..1) at a point - exposed for future flight-model use.
@@ -790,14 +810,14 @@ export class World {
       }
       const curve = new THREE.CatmullRomCurve3(pts);
       const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.9, 5, false), cableMat);
-      this.scene.add(cable);
+      this.root.add(cable);
 
       // Hand ropes either side.
       for (const side of [-1, 1]) {
         const ropePts = pts.map((p) => new THREE.Vector3(p.x, p.y + 3.2, p.z + side * 2.6));
         const ropeCurve = new THREE.CatmullRomCurve3(ropePts);
         const rope = new THREE.Mesh(new THREE.TubeGeometry(ropeCurve, 36, 0.25, 4, false), cableMat);
-        this.scene.add(rope);
+        this.root.add(rope);
       }
 
       // Planked deck.
@@ -819,14 +839,14 @@ export class World {
         m.compose(p, q, s);
         planks.setMatrixAt(i, m);
       }
-      this.scene.add(planks);
+      this.root.add(planks);
 
       // Anchor towers are the only collidable part.
       for (const x of [x0, x1]) {
         const ground = heightAt(x, def.z);
         const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.2, 34, 6), towerMat);
         tower.position.set(x, ground + 17, def.z);
-        this.scene.add(tower);
+        this.root.add(tower);
         this.#addCollider({ x, z: def.z, r: 9, top: 36, kind: "bridge" });
       }
       this.bridges.push({ z: def.z, curve });
@@ -890,7 +910,7 @@ export class World {
       ring.rotation.y = yaw;
 
       const normal = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-      this.scene.add(ring);
+      this.root.add(ring);
       this.rings.push({
         mesh: ring,
         center: ring.position.clone(),
@@ -1010,7 +1030,7 @@ export class World {
       }
       this.birdFlocks.push(flock);
     }
-    this.scene.add(this.birdMesh);
+    this.root.add(this.birdMesh);
   }
 
   // -------------------------------------------------------- balloons
@@ -1060,7 +1080,7 @@ export class World {
       const ropeGeo = new THREE.BufferGeometry().setFromPoints(ropePts);
       g.add(new THREE.LineSegments(ropeGeo, ropeMat));
 
-      this.scene.add(g);
+      this.root.add(g);
       this.balloons.push({
         group: g,
         baseY: y,
@@ -1093,7 +1113,7 @@ export class World {
         new THREE.Vector3(11, 0, 0), new THREE.Vector3(0, -6, 0),
       ]);
       g.add(new THREE.LineSegments(lineGeo, ropeMat));
-      this.scene.add(g);
+      this.root.add(g);
       this.balloons.push({
         group: g,
         baseY: y,
@@ -1163,7 +1183,7 @@ export class World {
     }
     if (flags.instanceColor) flags.instanceColor.needsUpdate = true;
     this.flagMesh = flags;
-    this.scene.add(flags, poles);
+    this.root.add(flags, poles);
   }
 
   // ------------------------------------------------------- windsocks
@@ -1194,7 +1214,7 @@ export class World {
       const ground = heightAt(x, spot.z);
       const pole = new THREE.Mesh(poleGeo, poleMat);
       pole.position.set(x, ground + 9, spot.z);
-      this.scene.add(pole);
+      this.root.add(pole);
 
       const g = new THREE.Group();
       g.position.set(x, ground + 18, spot.z);
@@ -1206,7 +1226,7 @@ export class World {
       stripe.rotation.z = -Math.PI / 2;
       stripe.position.x = 5.6;
       g.add(stripe);
-      this.scene.add(g);
+      this.root.add(g);
       this.windsocks.push({
         group: g,
         phase: this.rand() * Math.PI * 2,
@@ -1248,7 +1268,7 @@ export class World {
         rot: this.rand() * Math.PI,
       });
     }
-    this.scene.add(this.cloudMesh);
+    this.root.add(this.cloudMesh);
   }
 
   // ------------------------------------------------- snow plumes
@@ -1271,7 +1291,7 @@ export class World {
       _m1.makeScale(0, 0, 0);
       this.plumeMesh.setMatrixAt(i, _m1);
     }
-    this.scene.add(this.plumeMesh);
+    this.root.add(this.plumeMesh);
   }
 
   #spawnPlume(pos, ground) {

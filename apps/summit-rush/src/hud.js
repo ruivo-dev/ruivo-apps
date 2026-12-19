@@ -88,6 +88,9 @@ export class Hud {
     // Overlays.
     this.start = $("start");
     this.startBest = $("start-best");
+    this.charPicker = $("pick-character");
+    this.mapPicker = $("pick-map");
+    this.menuLevel = $("menu-level");
     this.soundBtn = $("btn-sound");
     this.over = $("over");
     this.overEyebrow = $("over-eyebrow");
@@ -96,6 +99,9 @@ export class Hud {
     this.overTop = $("over-top");
     this.overRings = $("over-rings");
     this.overScore = $("over-score");
+    this.overXp = $("over-xp");
+    this.overLevel = $("over-level");
+    this.overUnlocks = $("over-unlocks");
     this.overBest = $("over-best");
     this.overGrade = $("over-grade");
     this.overGradeLabel = $("over-grade-label");
@@ -162,6 +168,38 @@ export class Hud {
       this.refreshBest();
       this.#syncSound();
     }
+  }
+
+  // Character / mountain chips on the start screen.
+  renderPickers({ characters = [], maps = [], selectedCharacter, selectedMap, onCharacter, onMap } = {}) {
+    this.#renderChips(this.charPicker, characters, selectedCharacter, onCharacter);
+    this.#renderChips(this.mapPicker, maps, selectedMap, onMap);
+  }
+
+  #renderChips(container, items, selectedId, onPick) {
+    if (!container) return;
+    container.textContent = "";
+    for (const it of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip" + (it.id === selectedId ? " chip-on" : "") + (it.locked ? " chip-locked" : "");
+      b.disabled = !!it.locked;
+      const name = document.createElement("span");
+      name.className = "chip-name";
+      name.textContent = it.name;
+      b.appendChild(name);
+      const sub = document.createElement("span");
+      sub.className = "chip-sub";
+      sub.textContent = it.locked ? `Locked - ${it.unlockHint || "keep flying"}` : it.sub || "";
+      b.appendChild(sub);
+      if (!it.locked) b.addEventListener("click", () => onPick?.(it.id));
+      container.appendChild(b);
+    }
+  }
+
+  setMenuLevel(profile) {
+    if (!this.menuLevel || !profile) return;
+    this.menuLevel.textContent = `Level ${profile.level} · ${fmt(profile.xp)} XP · ${profile.runs} run${profile.runs === 1 ? "" : "s"}`;
   }
 
   hideOver() {
@@ -429,13 +467,19 @@ export class Hud {
 
   // ----------------------------------------------------------- summary
 
-  showOver({ title, eyebrow, distance = 0, topSpeed = 0, rings = 0, score = 0, best = 0, grade } = {}) {
+  showOver({ title, eyebrow, distance = 0, topSpeed = 0, rings = 0, score = 0, best = 0, grade, xp = 0, level = 1, levelUp = false, unlocks = [] } = {}) {
     if (this.overEyebrow) this.overEyebrow.textContent = eyebrow;
     if (this.overTitle) this.overTitle.textContent = title;
     if (this.overDist) this.overDist.textContent = `${fmt(distance)} m`;
     if (this.overTop) this.overTop.textContent = `${Math.round(topSpeed)} km/h`;
     if (this.overRings) this.overRings.textContent = rings;
     if (this.overScore) this.overScore.textContent = fmt(score);
+    if (this.overXp) this.overXp.textContent = `+${fmt(xp)}`;
+    if (this.overLevel) this.overLevel.textContent = levelUp ? `${level} ↑` : String(level);
+    if (this.overUnlocks) {
+      this.overUnlocks.textContent = unlocks.length ? `Unlocked: ${unlocks.join(", ")}` : "";
+      this.overUnlocks.classList.toggle("hidden", !unlocks.length);
+    }
 
     const g = grade ?? gradeFor({ distance, rings, topSpeed });
     if (this.overGrade) {

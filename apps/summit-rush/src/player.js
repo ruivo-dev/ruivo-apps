@@ -134,7 +134,14 @@ export class Player {
     this._buffetRoll = 0;
     this._euler = new THREE.Euler(0, 0, 0, "YXZ");
     this._dir = new THREE.Vector3();
+    // Character multipliers (see characters.js).
+    this.stats = { speed: 1, glide: 1, turn: 1 };
     this.reset();
+  }
+
+  applyCharacter(character) {
+    if (!character?.stats) return;
+    this.stats = { speed: 1, glide: 1, turn: 1, ...character.stats };
   }
 
   reset() {
@@ -213,15 +220,15 @@ export class Player {
 
     // Bank turns the suit (more speed, tighter turn; less authority in a stall).
     const speedFactor = THREE.MathUtils.clamp(this.speed / 55, 0.55, 1.35);
-    this.yaw += this.roll * 0.95 * speedFactor * (1 - stallNow * 0.7) * dt;
+    this.yaw += this.roll * 0.95 * speedFactor * (1 - stallNow * 0.7) * (this.stats.turn ?? 1) * dt;
 
     // Path vector for this frame's attitude.
     this._euler.set(this.pitch, this.yaw, this.roll, "YXZ");
     this.forward.set(0, 0, -1).applyEuler(this._euler);
 
     // Speed: gravity along the flight path minus quadratic drag.
-    const gravityAlong = GRAVITY * -this.forward.y;
-    let drag = DRAG;
+    const gravityAlong = GRAVITY * -this.forward.y * (this.stats.speed ?? 1);
+    let drag = DRAG / (this.stats.glide ?? 1);
     let grav = 1;
     if (this.tuck) { drag *= TUCK_DRAG; grav *= TUCK_GRAVITY; }
     if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
@@ -267,7 +274,7 @@ export class Player {
       }
     }
 
-    if (this.pos.z < COURSE.finishZ) this.finished = true;
+    if (this.pos.z < (this.world.finishZ ?? COURSE.finishZ)) this.finished = true;
   }
 
   #startTrick(dir) {
