@@ -1,16 +1,169 @@
 // SB-005 owns this file. Contract: docs/skybound-design.md
-// PLACEHOLDER — SB-005 replaces with real persistence + upgrade defs.
+// Pure persistence logic: versioned localStorage schema, shard bank,
+// thrust/dash/magnet upgrades, top-5 scores, daily seed. No DOM, no three.
+
+export const SCHEMA_VERSION = 1;
+export const META_KEY = "skybound-meta-v1";
+
+// 3 levels each; costs[level] is the price to go from `level` to `level + 1`.
 export const UPGRADES = [
-  { id: "thrust", name: "Turbo Cape", desc: "+thrust", costs: [50, 120, 250] },
-  { id: "dash", name: "Blink Dash", desc: "faster dash recharge", costs: [60, 140, 280] },
-  { id: "magnet", name: "Orb Magnet", desc: "pull pickups in", costs: [40, 100, 200] },
+  { id: "thrust", name: "Turbo Cape", desc: "+thrust", baseCost: 50, costs: [50, 120, 250] },
+  { id: "dash", name: "Blink Dash", desc: "faster dash recharge", baseCost: 60, costs: [60, 140, 280] },
+  { id: "magnet", name: "Orb Magnet", desc: "pull pickups in", baseCost: 40, costs: [40, 100, 200] },
 ];
-const KEY = "skybound-meta-v1";
-export function loadMeta() {
-  try { const m = JSON.parse(localStorage.getItem(KEY)); if (m) return m; } catch {}
-  return { shards: 0, levels: { thrust: 0, dash: 0, magnet: 0 }, best: 0, scores: [], muted: false };
+
+const UPGRADE_IDS = UPGRADES.map((u) => u.id);
+
+export function defaultMeta() {
+  return {
+    version: SCHEMA_VERSION,
+    shards: 0,
+    levels: { thrust: 0, dash: 0, magnet: 0 },
+    best: 0,
+    scores: [], // top 5: [{ score, date }] newest schema; plain numbers migrate in
+    muted: false,
+  };
 }
-export function saveMeta(m) { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch {} }
-export function addScore(m, score) { m.scores.push(score); m.scores.sort((a, b) => b - a); m.scores = m.scores.slice(0, 5); return m.scores.indexOf(score); }
-export function dailySeed() { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+
+// localStorage may be absent (Node) or throw on access (Safari private mode).
+function storage() {
+  try { return globalThis.localStorage || null; } catch { return null; }
+}
+
+function clampCount(v, max = Number.MAX_SAFE_INTEGER) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(Math.floor(n), max);
+}
+
+function levelOf(meta, id) {
+  const up = UPGRADES.find((u) => u.id === id);
+  const raw = meta && meta.levels ? meta.levels[id] : 0;
+  return up ? clampCount(raw, up.costs.length) : 0;
+}
+
+function normalizeScores(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const e of raw) {
+    if (typeof e === "number") { // pre-SB-005 stub stored bare numbers
+      if (Number.isFinite(e) && e >= 0) out.push({ score: Math.floor(e), date: "" });
+    } else if (e && typeof e === "object" && Number.isFinite(Number(e.score)) && Number(e.score) >= 0) {
+      out.push({ score: Math.floor(Number(e.score)), date: typeof e.date === "string" ? e.date : "" });
+    }
+  }
+  out.sort((a, b) => b.score - a.score);
+  return out.slice(0, 5);
+}
+
+// Migration-safe sanitizer: any stored/partial/corrupt shape becomes a valid
+// current-schema meta. Unknown versions are sanitized best-effort, never dropped.
+export function normalizeMeta(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return defaultMeta();
+  const scores = normalizeScores(raw.scores);
+  const m = defaultMeta();
+  m.shards = clampCount(raw.shards);
+  for (const id of UPGRADE_IDS) m.levels[id] = levelOf(raw, id);
+  m.best = Math.max(clampCount(raw.best), scores.length ? scores[0].score : 0);
+  m.scores = scores;
+  m.muted = raw.muted === true;
+  return m;
+}
+
+export function loadMeta() {
+  const s = storage();
+  if (!s) return defaultMeta();
+  try {
+    const raw = s.getItem(META_KEY);
+    if (!raw) return defaultMeta();
+    return normalizeMeta(JSON.parse(raw)); // corrupt JSON throws -> defaults below
+  } catch { return defaultMeta(); }
+}
+
+// Returns true if persisted. Caller owns save timing (buyUpgrade does not save).
+export function saveMeta(m) {
+  const s = storage();
+  if (!s) return false;
+  try { s.setItem(META_KEY, JSON.stringify(normalizeMeta(m))); return true; } catch { return false; }
+}
+
+function resolveUpgrade(u) {
+  if (typeof u === "string") return UPGRADES.find((x) => x.id === u) || null;
+  if (u && typeof u === "object") return UPGRADES.find((x) => x.id === u.id) || null;
+  return null;
+}
+
+// Cost of the next level of upgrade `u` (object or id) given meta, or null if maxed/unknown.
+export function nextCost(u, meta) {
+  const up = resolveUpgrade(u);
+  if (!up) return null;
+  const lvl = levelOf(meta, up.id);
+  return lvl < up.costs.length ? up.costs[lvl] : null;
+}
+
+// Deducts shards and raises the level in place. False: unknown/maxed/insufficient.
+// Does not persist — call saveMeta(meta) after a successful purchase.
+export function buyUpgrade(meta, id) {
+  const up = resolveUpgrade(id);
+  if (!up || !meta || typeof meta !== "object") return false;
+  const cost = nextCost(up, meta);
+  if (cost === null) return false;
+  const shards = clampCount(meta.shards);
+  if (shards < cost) return false;
+  if (!meta.levels || typeof meta.levels !== "object") meta.levels = { thrust: 0, dash: 0, magnet: 0 };
+  meta.shards = shards - cost;
+  meta.levels[up.id] = levelOf(meta, up.id) + 1;
+  return true;
+}
+
+// Level 0 is neutral (×1) for every effect. Per level:
+//   thrust       ×(1 + 0.15·L)   → max ×1.45
+//   dashCd       ×(1 − 0.16·L)   → max ×0.52 (of the base 2.2s cooldown)
+//   magnetRadius ×(1 + 0.6·L)    → max ×2.8
+export function multipliers(meta) {
+  return {
+    thrust: 1 + 0.15 * levelOf(meta, "thrust"),
+    dashCd: Math.max(0.4, 1 - 0.16 * levelOf(meta, "dash")),
+    magnetRadius: 1 + 0.6 * levelOf(meta, "magnet"),
+  };
+}
+
+function todayStr(d = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// Inserts {score, date} into the top 5 (desc). Returns rank 0..4, or -1 if the
+// score is invalid or did not make the table. Also raises m.best.
+export function addScore(m, score, dateStr) {
+  if (!m || typeof m !== "object") return -1;
+  const s = Number(score);
+  if (!Number.isFinite(s) || s < 0) return -1;
+  const entry = { score: Math.floor(s), date: typeof dateStr === "string" && dateStr ? dateStr : todayStr() };
+  m.scores = normalizeScores(m.scores);
+  m.scores.push(entry);
+  m.scores.sort((a, b) => b.score - a.score);
+  const rank = m.scores.indexOf(entry);
+  m.scores = m.scores.slice(0, 5);
+  m.best = Math.max(clampCount(m.best), entry.score);
+  return rank < 5 ? rank : -1;
+}
+
+export function dailySeed(date) {
+  const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+
 export function mulberry32(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// Self-test (Node, fake localStorage). Repo has no package.json type:module,
+// so import a .mjs copy of this file:
+//   cp apps/skybound/meta.js /tmp/meta.mjs
+//   node --input-type=module -e "
+//     const s = new Map(); globalThis.localStorage = { getItem: k => s.get(k) ?? null, setItem: (k,v)=>s.set(k,v) };
+//     const m = await import('/tmp/meta.mjs');
+//     let meta = m.loadMeta(); meta.shards = 200;
+//     console.log(m.buyUpgrade(meta,'thrust'), m.nextCost('thrust',meta), m.multipliers(meta));
+//     console.log(m.addScore(meta, 1200, '2026-12-19'), m.addScore(meta, 300), meta.best);
+//     m.saveMeta(meta); console.log(JSON.stringify(m.loadMeta()) === JSON.stringify(m.normalizeMeta(meta)));
+//   "
