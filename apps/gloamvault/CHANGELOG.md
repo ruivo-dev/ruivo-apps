@@ -1,5 +1,14 @@
 # Gloamvault changelog
 
+## 0.7.0 - 2026-12-19
+
+- Living arena atmosphere (`src/atmosphere.js`): parallax glyphs behind the
+  walls, fog sheets, torch light shafts, wandering motes and floor shimmer -
+  fully procedural and capped for performance.
+- Impact anticipation: visible attack wind-ups, two-frame warm crit flashes
+  on the struck sprite and a brief slow-motion beat on boss kills.
+- Respects `prefers-reduced-motion` by toning down shake, flashes and
+  parallax.
 ## 0.6.1 - 2026-12-19
 
 - UI anti-slop audit across all nine screens: fixed the dead class-select
