@@ -108,7 +108,7 @@ Updated: 2026-12-19 · 111 items
 | SB-035 | WS-SKY | Boss VFX + audio kit: charge glow, slam shockwave, phase shift, defeat, thunder sting | done | sb35-bossvfx |
 | SB-036 | WS-SKY | Hero combat moves: strike pose set + hitstop + playStrike API | done | sb36-moves |
 | SB-037 | WS-SKY | Boss-fight wiring: strike damage, telegraph dodging, phase VFX/audio, victory | done | sb37-bossfight |
-| SB-038 | WS-SKY | Hero asset integration: CC0 rigged+animated hero model with GLTFLoader, procedural fallback | claimed | sb38-hero-asset |
+| SB-038 | WS-SKY | Hero asset integration: CC0 rigged+animated hero model with GLTFLoader, procedural fallback | done | sb38-hero-asset |
 | SB-039 | WS-SKY | Fun-loop teardown & R2 redesign spec (design doc only, scored rubric, target 8/10) | done | sb39-design |
 | SB-040 | WS-SKY | World readability & course flow pass: telegraph the path, cut visual noise, set pieces that teach | claimed | sb40-read |
 | SB-041 | WS-SKY | Feedback juice v3: every action layered (visual+audio), low-latency, satisfying | claimed | sb41-juice |
