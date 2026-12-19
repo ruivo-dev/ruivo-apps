@@ -54,6 +54,28 @@
 // slow down), wobble on deterministic sin noise, respect towers via
 // collideSphere push-out and drag a danger ring along the ground under them.
 // Spawning stays quiet until the hero leaves the spawn clearing.
+// SB-029 environmental art v3 (redesign R1): the city is now depth-layered -
+// near/mid towers stay instanced (3 silhouette families sharing one patched
+// material each, district identity via per-instance tint/glow attributes) and
+// a cheap unlit, fog-faded far silhouette band rings the playfield for
+// parallax from altitude. Four seeded hero landmarks flow with the ring
+// course: the spawn arch (concentric with ring 1), a megatower, a skybridge
+// and a hovering titan sign - each merged into ONE vertex-coloured unlit mesh
+// (one draw call, baked key light). Street detail v2: one baked avenue atlas
+// (crosswalks, lane arrows, neon shopfront strips, manholes) on a single
+// vertex-tinted ground plane (district hue comes from ground vertex colours,
+// replacing the 3 ground planes + 2 feather strips), rooftop service kits and
+// billboard frames on a fraction of towers, and lamp posts whose heads and
+// ground light-pools share one atlas draw. world.atmosphere exposes per-
+// district targets:
+//   { fogColor: Color, fogDensity: 0..1, sunColor: Color,
+//     district: "core"|"sunset"|"storm", fogNear, fogFar }
+// updated IN PLACE every frame as the hero crosses bands (smooth 36u blend).
+// SB-028 owns fog application and reads world.atmosphere defensively; this
+// file never writes scene.fog in update - it only tints its own sky layers
+// (clouds, sun sprite) and the far silhouette band from the same values.
+// Tower, ground, landmark and prop meshes carry castShadow/receiveShadow
+// flags for SB-028's sun shadow map.
 import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
@@ -83,6 +105,18 @@ const PURSUER_FIRST = 3.4; // first spawn timer base (seconds after reset, + see
 const CELL = 20;
 const SPAWN = new THREE.Vector3(0, 14, 10);
 
+// ----- SB-029 environment v3 tuning -----
+const TOWER_CAP = 256; // preallocated instances per tower silhouette family
+const FAR_COUNT = 64; // far silhouette band instances (1 draw call)
+const FAR_RADIUS = 290; // band base radius from the course centre
+const FAR_SPREAD = 80; // + up to this much radius
+const KIT_MAX = 200; // pooled rooftop service kits (AC/antenna)
+const FRAME_MAX = 90; // pooled rooftop billboard frames
+const LAMP_MAX = 150; // pooled street lamps (post + head + light pool)
+const COURSE_CX = 0, COURSE_CZ = -95; // ring-course centre (landmark/depth math)
+const ATM_BLEND = 36; // world-unit half-width of the district atmosphere blend
+const DISTRICT_EDGE = 74; // ground texture seam x of the old district overlays
+
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
@@ -90,6 +124,16 @@ const _m4 = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _s = new THREE.Vector3();
+const _c1 = new THREE.Color();
+const _cMid = new THREE.Color(0x9fb2c9); // aerial-perspective tint for mid-layer towers
+
+// SB-029 per-district tower palettes (diffuse tint + emissive window glow).
+const DISTRICT_TINT = [0xffffff, 0xffb27a, 0xa89aff]; // core / sunset / storm
+const DISTRICT_GLOW = [
+  [0x67e8f9, 0xfde68a, 0xffffff],
+  [0xffb020, 0xff8a5c, 0xffd9a0],
+  [0xc4b5fd, 0x818cf8, 0xe2e8f0],
+];
 
 // ---------- canvas textures (procedural, no assets) ----------
 
@@ -121,51 +165,90 @@ function makeFacade(seed, base, litColors) {
   return { map, emissiveMap };
 }
 
-function makeGroundTexture(variant = "core", rx = 30, ry = 30) {
-  const S = 256;
-  const warm = variant === "warm", storm = variant === "storm";
-  const rng = mulberry32(warm ? 0x5eED2 : storm ? 0x570b : 0x5eed);
+function makeGroundTexture() {
+  // SB-029 street atlas v2: one neutral 512 tile (30u of world at repeat 18)
+  // with the intersection centred, so every street gets crosswalks, stop
+  // bars, lane arrows, neon shopfront strips, manholes and curb highlights
+  // from a single texture. District hue is NOT baked here - the ground mesh
+  // multiplies it with per-vertex colours - so the same tile serves the cool
+  // core, the warm sunset band and the violet storm quarter.
+  const S = 512, BLOCK = 190;
   const c = document.createElement("canvas"); c.width = S; c.height = S;
   const g = c.getContext("2d");
-  // SB-016: warm variant = terracotta/asphalt streets under the sunset roofs.
-  // SB-019: storm variant = rain-slick violet/slate streets in the east band.
-  g.fillStyle = warm ? "#2e1d13" : storm ? "#161226" : "#131c28"; g.fillRect(0, 0, S, S);
-  // city blocks (one tile = one block + streets around it)
-  g.fillStyle = warm ? "#3d2717" : storm ? "#211a35" : "#182433"; g.fillRect(20, 20, S - 40, S - 40);
-  g.fillStyle = "rgba(255,255,255,0.03)";
-  for (let i = 0; i < 40; i++) g.fillRect(24 + rng() * (S - 48), 24 + rng() * (S - 48), 6, 6);
-  // streets on tile edges
-  g.fillStyle = warm ? "#211209" : storm ? "#0e0a1a" : "#0b1220"; g.fillRect(0, 0, S, 18); g.fillRect(0, S - 18, S, 18);
-  g.fillRect(0, 0, 18, S); g.fillRect(S - 18, 0, 18, S);
-  // lane dashes
-  g.fillStyle = warm ? "rgba(255,176,32,0.85)" : storm ? "rgba(167,139,250,0.8)" : "rgba(251,191,36,0.75)";
-  for (let x = 6; x < S; x += 26) { g.fillRect(x, 8, 12, 2); g.fillRect(x, S - 10, 12, 2); }
-  for (let y = 6; y < S; y += 26) { g.fillRect(8, y, 2, 12); g.fillRect(S - 10, y, 2, 12); }
-  // neon curbs
-  g.fillStyle = warm ? "rgba(255,122,89,0.65)" : storm ? "rgba(129,140,248,0.6)" : "rgba(34,211,238,0.55)";
-  g.fillRect(18, 18, S - 36, 2); g.fillRect(18, S - 20, S - 36, 2);
-  g.fillRect(18, 18, 2, S - 36); g.fillRect(S - 20, 18, 2, S - 36);
+  const rng = mulberry32(0x9ee7);
+  // asphalt base + grit
+  g.fillStyle = "#2a2f39"; g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 1500; i++) {
+    g.fillStyle = rng() < 0.5 ? "rgba(0,0,0,0.16)" : "rgba(255,255,255,0.045)";
+    g.fillRect(rng() * S, rng() * S, 1 + rng() * 2, 1 + rng() * 2);
+  }
+  // one block design, street-facing edges on its right/bottom, blitted into
+  // each corner with mirroring so all four faces read toward the streets
+  const shops = ["#67e8f9", "#f472b6", "#fbbf24", "#a3e635", "#e2e8f0", "#fb923c"];
+  const drawBlock = (cx, cy, sx, sy) => {
+    g.save(); g.translate(cx, cy); g.scale(sx, sy);
+    g.fillStyle = "#3a414c"; g.fillRect(0, 0, BLOCK, BLOCK); // sidewalk
+    g.fillStyle = "#232a34"; g.fillRect(16, 16, BLOCK - 32, BLOCK - 32);
+    g.fillStyle = "rgba(0,0,0,0.24)"; g.fillRect(30, 30, BLOCK - 60, BLOCK - 60); // inner lot
+    g.fillStyle = "rgba(148,163,184,0.5)";
+    g.fillRect(BLOCK - 3, 0, 3, BLOCK); g.fillRect(0, BLOCK - 3, BLOCK, 3); // curb
+    for (let x = 10; x < BLOCK - 14; x += 18 + ((rng() * 14) | 0)) {
+      const w = 8 + rng() * 10;
+      g.globalAlpha = 0.62 + rng() * 0.38;
+      g.fillStyle = shops[(rng() * shops.length) | 0];
+      g.fillRect(x, BLOCK - 14, w, 6); // shopfront facing the bottom street
+      g.globalAlpha = 1;
+      if (rng() < 0.4) { g.fillStyle = "rgba(15,23,42,0.85)"; g.fillRect(x - 1, BLOCK - 16, w + 2, 2); }
+    }
+    for (let y = 10; y < BLOCK - 14; y += 18 + ((rng() * 14) | 0)) {
+      const h = 8 + rng() * 10;
+      g.globalAlpha = 0.62 + rng() * 0.38;
+      g.fillStyle = shops[(rng() * shops.length) | 0];
+      g.fillRect(BLOCK - 14, y, 6, h); // shopfront facing the right street
+      g.globalAlpha = 1;
+    }
+    g.restore();
+  };
+  drawBlock(0, 0, 1, 1);
+  drawBlock(S, 0, -1, 1);
+  drawBlock(0, S, 1, -1);
+  drawBlock(S, S, -1, -1);
+  // crosswalks at the four sides of the central intersection (zebra bars run
+  // along the car direction, pedestrians cross over them)
+  g.fillStyle = "rgba(226,232,240,0.78)";
+  for (let y = 196; y < 316; y += 16) { g.fillRect(146, y, 40, 8); g.fillRect(326, y, 40, 8); }
+  for (let x = 196; x < 316; x += 16) { g.fillRect(x, 146, 8, 40); g.fillRect(x, 326, 8, 40); }
+  // stop bars on the right-hand approach lane
+  g.fillStyle = "rgba(226,232,240,0.85)";
+  g.fillRect(138, 258, 5, 54); g.fillRect(369, 200, 5, 54);
+  g.fillRect(200, 138, 54, 5); g.fillRect(258, 369, 54, 5);
+  // centre-line dashes (amber, classic city grid)
+  g.fillStyle = "rgba(245,183,60,0.85)";
+  for (let x = 0; x < S; x += 26) { if (x < 186 || x > 326) g.fillRect(x, 254, 15, 3); }
+  for (let y = 0; y < S; y += 26) { if (y < 186 || y > 326) g.fillRect(254, y, 3, 15); }
+  // lane arrows pointing into the intersection
+  const arrow = (x, y, ang) => {
+    g.save(); g.translate(x, y); g.rotate(ang);
+    g.fillStyle = "rgba(226,232,240,0.72)";
+    g.fillRect(-14, -3, 22, 6);
+    g.beginPath(); g.moveTo(8, -8); g.lineTo(20, 0); g.lineTo(8, 8); g.closePath(); g.fill();
+    g.restore();
+  };
+  arrow(108, 288, 0); // west approach -> east
+  arrow(404, 224, Math.PI); // east approach -> west
+  arrow(224, 108, Math.PI / 2); // north approach -> south
+  arrow(288, 404, -Math.PI / 2); // south approach -> north
+  // manholes + drain grates
+  for (const [mx, my] of [[110, 226], [402, 292], [270, 108], [236, 406]]) {
+    g.fillStyle = "#1b2028"; g.beginPath(); g.arc(mx, my, 7, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(148,163,184,0.35)"; g.lineWidth = 1.5; g.stroke();
+  }
+  g.fillStyle = "rgba(8,12,18,0.8)";
+  for (const [mx, my, w, h] of [[192, 90, 8, 22], [312, 410, 8, 22], [90, 318, 22, 8], [412, 196, 22, 8]]) g.fillRect(mx, my, w, h);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(rx, ry);
-  tex.anisotropy = 4;
-  return tex;
-}
-
-// SB-019: feathered district ground edge. White ramp (alphaMap reads the
-// green channel): fromOpaque=true fades opaque->clear left->right, false the
-// reverse, so a tint strip can dissolve the district seam at x = +-74.
-function makeEdgeFadeTexture(fromOpaque) {
-  const W = 64, H = 8;
-  const c = document.createElement("canvas"); c.width = W; c.height = H;
-  const g = c.getContext("2d");
-  const grad = g.createLinearGradient(0, 0, W, 0);
-  grad.addColorStop(0, fromOpaque ? "#ffffff" : "#000000");
-  grad.addColorStop(0.35, fromOpaque ? "#b4b4b4" : "#4b4b4b");
-  grad.addColorStop(1, fromOpaque ? "#000000" : "#ffffff");
-  g.fillStyle = grad; g.fillRect(0, 0, W, H);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(18, 18);
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -373,6 +456,317 @@ function distToSegmentXZ(px, pz, ax, az, bx, bz) {
   return Math.hypot(cx, cz);
 }
 
+function smooth01(a, b, x) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+// Per-instance tower tint: the standard material's diffuse is multiplied by
+// aTint and its facade emissive map by aGlow (attributes written on reset).
+// Keeps 3 materials for the whole city while districts keep their own window
+// colour - the reason 9 tower families could collapse to 3 draw calls.
+function patchTowerMaterial(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec3 aTint;\nattribute vec3 aGlow;\nvarying vec3 vTint;\nvarying vec3 vGlow;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTint = aTint;\nvGlow = aGlow;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vTint;\nvarying vec3 vGlow;")
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vTint;")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;");
+  };
+  mat.customProgramCacheKey = () => "sbTowerTint";
+}
+
+// District hue on the single ground plane: warm west band, violet east band,
+// blended over 36u and darkened toward the playfield rim. Multiplied with the
+// neutral street atlas, so one texture serves every district.
+function tintGround(geo) {
+  const pos = geo.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getY(i); // plane local y == world -z
+    const warm = smooth01(DISTRICT_EDGE - 18, DISTRICT_EDGE + 18, -x);
+    const storm = smooth01(DISTRICT_EDGE - 18, DISTRICT_EDGE + 18, x);
+    const edge = 1 - 0.3 * smooth01(130, 270, Math.hypot(x, z));
+    let r = 1, g = 1, b = 1;
+    r += (1.0 - r) * warm; g += (0.85 - g) * warm; b += (0.72 - b) * warm;
+    r += (0.80 - r) * storm; g += (0.78 - g) * storm; b += (1.0 - b) * storm;
+    col[i * 3] = r * edge; col[i * 3 + 1] = g * edge; col[i * 3 + 2] = b * edge;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+}
+
+// ---------- SB-029 merged vertex-coloured hero geometry ----------
+// Landmarks and street props are built ONCE at boot from primitives, with a
+// stylised key light baked into their vertex colours, then merged into a
+// single geometry so each landmark costs exactly one draw call. Unlit on
+// purpose: at skyline distance baked shading reads better than real lights
+// and costs nothing per frame.
+const _lm = new THREE.Matrix4();
+const _lq = new THREE.Quaternion();
+const _le = new THREE.Euler();
+const _lp = new THREE.Vector3();
+const _ls = new THREE.Vector3();
+const _shadeSun = new THREE.Vector3(-0.38, 0.31, -1).normalize();
+const _shadeC = new THREE.Color();
+
+function shadeGeo(g, colorHex, opt = {}) {
+  const p = g.attributes.position, n = g.attributes.normal;
+  const c = new Float32Array(p.count * 3);
+  _shadeC.setHex(colorHex);
+  const em = !!opt.emissive;
+  const amb = opt.ambient ?? 0.42, keyK = opt.key ?? 0.58, skyK = opt.sky ?? 0.16;
+  for (let i = 0; i < p.count; i++) {
+    let k = 1;
+    if (!em) {
+      const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
+      const key = Math.max(0, nx * _shadeSun.x + ny * _shadeSun.y + nz * _shadeSun.z);
+      k = amb + key * keyK + Math.max(0, ny) * skyK;
+    }
+    c[i * 3] = _shadeC.r * k; c[i * 3 + 1] = _shadeC.g * k; c[i * 3 + 2] = _shadeC.b * k;
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+  return g;
+}
+
+// Transform one primitive into the landmark's local space and paint it.
+function part(geo, colorHex, o = {}) {
+  _le.set(o.rx || 0, o.ry || 0, o.rz || 0);
+  _lq.setFromEuler(_le);
+  _lm.compose(_lp.set(o.x || 0, o.y || 0, o.z || 0), _lq, _ls.set(o.sx ?? 1, o.sy ?? 1, o.sz ?? 1));
+  geo.applyMatrix4(_lm);
+  return shadeGeo(geo, colorHex, o);
+}
+const box = (w, h, d, color, o) => part(new THREE.BoxGeometry(w, h, d), color, o);
+const cyl = (rt, rb, h, seg, color, o) => part(new THREE.CylinderGeometry(rt, rb, h, seg), color, o);
+const torus = (r, tube, rs, ts, color, o) => part(new THREE.TorusGeometry(r, tube, rs, ts), color, o);
+const sph = (r, seg, color, o) => part(new THREE.SphereGeometry(r, seg, Math.max(4, seg >> 1)), color, o);
+
+function remapUV(g, u0, v0, u1, v1) {
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+  return g;
+}
+
+// Merge painted primitives into one geometry (position/normal/color, plus uv
+// when every part has it). Indexed inputs are expanded first.
+function mergeGeos(parts) {
+  const flat = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+  const hasUV = flat.every((g) => !!g.attributes.uv);
+  let total = 0;
+  for (const g of flat) total += g.attributes.position.count;
+  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+  const uv = hasUV ? new Float32Array(total * 2) : null;
+  let o = 0;
+  for (const g of flat) {
+    const p = g.attributes.position;
+    pos.set(p.array, o * 3);
+    nor.set(g.attributes.normal.array, o * 3);
+    col.set(g.attributes.color.array, o * 3);
+    if (uv) uv.set(g.attributes.uv.array, o * 2);
+    o += p.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  out.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  if (uv) out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return out;
+}
+
+// --- landmark builders: local space, origin at ground centre (or the sign
+// centre for the titan), +Z facing the ring course; colliders are local AABBs
+// transformed into the world broadphase on reset ---
+function buildMegaTower() {
+  const parts = [];
+  const tiers = [[28, 28, 42, 0], [23, 23, 44, 42], [18, 18, 40, 86], [12, 12, 28, 126]];
+  for (let ti = 0; ti < tiers.length; ti++) {
+    const [w, h, y0] = [tiers[ti][0], tiers[ti][2], tiers[ti][3]];
+    const d = tiers[ti][1];
+    parts.push(box(w, h, d, ti % 2 ? 0x4b5d79 : 0x3a4a63, { y: y0 + h / 2 }));
+    parts.push(box(w + 1.0, 1.0, d + 1.0, 0x9b6dff, { y: y0 + h - 1, emissive: true }));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      parts.push(box(0.6, h, 0.6, 0x4cf2ff, { x: sx * w / 2, y: y0 + h / 2, z: sz * d / 2, emissive: true }));
+    }
+    for (let b = 0; b < 3; b++) {
+      parts.push(box(w + 0.4, 0.5, d + 0.4, 0xffc247, { y: y0 + 9 + b * 12, emissive: true }));
+    }
+    // lit window bands on each face: thin emissive slabs just proud of the wall
+    for (const sy of [-1, 1]) parts.push(box(w + 0.2, 3.2, 0.3, 0xffe9b8, { y: y0 + h * 0.55, z: sy * (d / 2 + 0.1), emissive: true }));
+  }
+  parts.push(cyl(2.6, 4.8, 12, 6, 0x56657f, { y: 160 }));
+  parts.push(cyl(0.4, 0.9, 34, 5, 0x9aa8bf, { y: 183 }));
+  parts.push(sph(1.7, 8, 0xff5fb4, { y: 201, emissive: true }));
+  parts.push(torus(18, 0.4, 4, 44, 0xb18cff, { y: 112, rx: Math.PI / 2, emissive: true }));
+  parts.push(torus(13, 0.3, 4, 36, 0x4cf2ff, { y: 142, rx: Math.PI / 2, emissive: true }));
+  parts.push(torus(8, 0.22, 4, 30, 0xffc247, { y: 160, rx: Math.PI / 2, emissive: true }));
+  // side annexes keep the base from reading as a single extruded block
+  parts.push(box(10, 18, 9, 0x43536e, { x: -20, y: 9, z: 5 }));
+  parts.push(box(9, 12, 10, 0x3a4a63, { x: 19, y: 6, z: -6 }));
+  parts.push(box(7, 8, 7, 0x4b5d79, { x: 17, y: 4, z: 13 }));
+  parts.push(box(11, 1.2, 10, 0x4cf2ff, { x: -20, y: 18.6, z: 5, emissive: true }));
+  const colliders = [
+    { min: [-14, 0, -14], max: [14, 42, 14] },
+    { min: [-11.5, 42, -11.5], max: [11.5, 86, 11.5] },
+    { min: [-9, 86, -9], max: [9, 126, 9] },
+    { min: [-6, 126, -6], max: [6, 160, 6] },
+  ];
+  return { geo: mergeGeos(parts), colliders };
+}
+
+function buildSkybridge() {
+  const parts = [];
+  const TX = 30, TH = 110, DECK = 78;
+  for (const sx of [-1, 1]) {
+    parts.push(box(12, TH, 12, 0x34415a, { x: sx * TX, y: TH / 2 }));
+    parts.push(box(13, 1.0, 13, 0x4cf2ff, { x: sx * TX, y: TH - 1, emissive: true }));
+    parts.push(box(8, 12, 8, 0x43536e, { x: sx * TX, y: TH + 6 }));
+    parts.push(cyl(0.3, 0.3, 16, 4, 0x95a4bb, { x: sx * TX, y: TH + 20 }));
+    parts.push(sph(0.6, 6, 0xff5fb4, { x: sx * TX, y: TH + 29, emissive: true }));
+    for (const sz of [-1, 1]) {
+      parts.push(box(0.5, TH - 8, 0.5, 0x7dd3fc, { x: sx * (TX + 6.1), y: TH / 2, z: sz * 6.1, emissive: true }));
+    }
+    for (let b = 0; b < 8; b++) {
+      parts.push(box(12.4, 0.5, 12.4, b % 2 ? 0xffc247 : 0x67e8f9, { x: sx * TX, y: 12 + b * 12, emissive: true }));
+    }
+  }
+  // deck spans the course between the two towers, high above the ring line
+  parts.push(box(60, 3, 10, 0x3a4759, { y: DECK }));
+  parts.push(box(60, 0.6, 10.6, 0x4cf2ff, { y: DECK + 1.8, emissive: true }));
+  parts.push(box(60, 0.4, 8, 0xff5fb4, { y: DECK - 1.8, emissive: true }));
+  for (let i = 0; i < 9; i++) {
+    parts.push(box(4.2, 0.5, 0.5, 0x8b9ab3, { x: -24 + i * 6, y: DECK - 5 + (i % 2) * 4, z: 4.9, rz: i % 2 ? 0.7 : -0.7 }));
+  }
+  // hanging holo panel under the deck
+  parts.push(box(24, 8, 0.6, 0xff5fb4, { y: DECK - 10, emissive: true }));
+  parts.push(box(19, 0.6, 0.7, 0x4cf2ff, { y: DECK - 10, z: 0.15, emissive: true }));
+  for (const sx of [-1, 1]) parts.push(box(0.25, 9, 0.25, 0x8b9ab3, { x: sx * 10.5, y: DECK - 5.5 }));
+  const colliders = [
+    { min: [-TX - 6, 0, -6], max: [-TX + 6, TH, 6] },
+    { min: [TX - 6, 0, -6], max: [TX + 6, TH, 6] },
+    { min: [-TX, DECK - 1.5, -5], max: [TX, DECK + 1.5, 5] },
+  ];
+  return { geo: mergeGeos(parts), colliders };
+}
+
+function buildArch() {
+  const parts = [];
+  const R = 14;
+  parts.push(torus(R, 1.7, 8, 56, 0x3a4a63));
+  parts.push(torus(R - 2.0, 0.32, 5, 48, 0x4cf2ff, { emissive: true }));
+  parts.push(torus(R + 2.0, 0.24, 4, 48, 0xff5fb4, { emissive: true }));
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    parts.push(box(0.7, 2.2, 2.1, 0xffc247, { x: Math.cos(a) * R, y: Math.sin(a) * R, rz: a, emissive: true }));
+  }
+  for (const sx of [-1, 1]) {
+    parts.push(box(4.6, 3.4, 4.6, 0x43536e, { x: sx * R * 0.63, y: -R + 1.7 }));
+    parts.push(box(5.2, 0.5, 5.2, 0x4cf2ff, { x: sx * R * 0.63, y: -R + 3.3, emissive: true }));
+  }
+  // landing pad glow at the gate's foot (part of the merged mesh, no extra call)
+  const pad = new THREE.RingGeometry(R * 0.72, R * 0.9, 48);
+  pad.rotateX(-Math.PI / 2);
+  parts.push(part(pad, 0x0e7490, { y: -R + 0.12, emissive: true }));
+  const pad2 = new THREE.RingGeometry(R * 0.3, R * 0.34, 40);
+  pad2.rotateX(-Math.PI / 2);
+  parts.push(part(pad2, 0x155e75, { y: -R + 0.12, emissive: true }));
+  return { geo: mergeGeos(parts), colliders: [] };
+}
+
+function buildTitanSign() {
+  const parts = [];
+  parts.push(box(24, 12, 1.6, 0x2b3546));
+  parts.push(box(22, 10, 1.8, 0x0e1420));
+  for (let i = 0; i < 9; i++) {
+    parts.push(box(19, 0.55, 1.9, i % 2 ? 0xff5fb4 : 0x4cf2ff, { y: -4 + i, emissive: true }));
+  }
+  parts.push(box(24.8, 0.7, 2.0, 0xffc247, { y: 6.2, emissive: true }));
+  parts.push(box(24.8, 0.7, 2.0, 0xffc247, { y: -6.2, emissive: true }));
+  parts.push(torus(16, 0.8, 6, 52, 0x8b5cf6));
+  parts.push(torus(16, 0.35, 5, 52, 0xc4b5fd, { emissive: true }));
+  parts.push(torus(13.4, 0.22, 4, 44, 0x4cf2ff, { ry: 0.45, emissive: true }));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.4;
+    parts.push(box(1.6, 0.5, 0.5, i % 2 ? 0x4cf2ff : 0xff5fb4, { x: Math.cos(a) * 19, y: Math.sin(a) * 19, rz: a, emissive: true }));
+  }
+  for (let i = 0; i < 4; i++) {
+    parts.push(box(0.5, 9 - i * 2, 0.5, 0x67e8f9, { x: -4 + i * 2.6, y: -10 - (9 - i * 2) / 2, emissive: true }));
+  }
+  return { geo: mergeGeos(parts), colliders: [{ min: [-12, -6.2, -1.2], max: [12, 6.2, 1.2] }] };
+}
+
+function buildRoofKit() {
+  const parts = [];
+  parts.push(box(2.2, 1.1, 1.6, 0x5a6577, { y: 0.55 }));
+  parts.push(box(2.5, 0.16, 1.9, 0x8b9ab3, { y: 1.14 }));
+  parts.push(cyl(0.5, 0.5, 0.1, 10, 0x2b3546, { x: -0.45, y: 1.2 }));
+  parts.push(cyl(0.17, 0.17, 2.2, 6, 0x6b7688, { x: 0.75, y: 1.1, z: 0.32 }));
+  parts.push(cyl(0.07, 0.12, 7, 5, 0x8b9ab3, { x: 0.9, y: 3.5, z: -0.55 }));
+  parts.push(box(1.5, 0.09, 0.09, 0x8b9ab3, { x: 0.9, y: 6.2, z: -0.55 }));
+  parts.push(sph(0.17, 6, 0xff4d6d, { x: 0.9, y: 7.1, z: -0.55, emissive: true }));
+  return mergeGeos(parts);
+}
+
+function buildBillboardFrame() {
+  const parts = [];
+  parts.push(box(0.35, 8, 0.35, 0x4a5568, { x: -3.4, y: 4 }));
+  parts.push(box(0.35, 8, 0.35, 0x4a5568, { x: 3.4, y: 4 }));
+  parts.push(box(8.6, 0.35, 0.5, 0x8b9ab3, { y: 11 }));
+  parts.push(box(8.4, 4.8, 0.3, 0x1a2230, { y: 8.4 }));
+  parts.push(box(7.2, 3.5, 0.36, 0xff5fb4, { y: 8.4, emissive: true }));
+  parts.push(box(5.6, 0.5, 0.4, 0x4cf2ff, { y: 8.1, z: 0.05, emissive: true }));
+  parts.push(box(4.2, 0.5, 0.4, 0xffc247, { y: 7.1, z: 0.05, emissive: true }));
+  return mergeGeos(parts);
+}
+
+function makeLampAtlas() {
+  const S = 128;
+  const c = document.createElement("canvas"); c.width = S; c.height = S;
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, S, S); // region C: flat white (pole)
+  const radial = (cx, cy, r, stops) => {
+    const rg = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+    for (const [t, col] of stops) rg.addColorStop(t, col);
+    g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+  };
+  // region A (bottom-left of texture space): warm light pool
+  g.clearRect(0, 0, 64, 64);
+  radial(32, 32, 31, [[0, "rgba(255,214,160,0.9)"], [0.5, "rgba(255,190,120,0.3)"], [1, "rgba(255,170,90,0)"]]);
+  // region B (bottom-right): lamp head glow
+  g.clearRect(64, 0, 64, 64);
+  radial(96, 32, 30, [[0, "rgba(255,244,214,1)"], [0.3, "rgba(255,214,150,0.75)"], [1, "rgba(255,190,110,0)"]]);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildLampGeometry() {
+  const parts = [];
+  const UV = { pool: [0, 0.5, 0.5, 1], head: [0.5, 0.5, 1, 1], flat: [0.5, 0, 1, 0.5] };
+  const add = (geo, color, o, region) => {
+    remapUV(geo, ...region);
+    parts.push(part(geo, color, o));
+  };
+  add(new THREE.BoxGeometry(0.16, 5.6, 0.16), 0x7b8699, { y: 2.8 }, UV.flat);
+  add(new THREE.BoxGeometry(0.14, 0.14, 1.5), 0x7b8699, { y: 5.5, z: 0.7 }, UV.flat);
+  add(new THREE.BoxGeometry(0.5, 0.22, 0.8), 0xfff1cf, { y: 5.42, z: 1.35 }, UV.head);
+  const pool = new THREE.PlaneGeometry(7, 7);
+  pool.rotateX(-Math.PI / 2);
+  add(pool, 0xffc27a, { y: 0.06, z: 1.2 }, UV.pool);
+  return mergeGeos(parts);
+}
+
+function buildFarCluster() {
+  // 3 towers + spire in one instance: a distant district block silhouette.
+  const parts = [];
+  const specs = [[-7, 0, 0, 14, 54, 14], [6, 0, -3, 11, 38, 11], [2, 0, 7, 9, 70, 9], [-2, 54, 0, 5, 26, 5]];
+  for (const [x, y0, z, w, h, d] of specs) {
+    parts.push(box(w, h, d, 0xffffff, { x, y: y0 + h / 2, z, ambient: 0.62, key: 0.4, sky: 0.08 }));
+  }
+  parts.push(cyl(0.4, 1.0, 18, 4, 0xffffff, { x: 2, y: 79, z: 7, ambient: 0.62, key: 0.4, sky: 0.08 }));
+  return mergeGeos(parts);
+}
+
 export class World {
   constructor(scene) {
     this.scene = scene;
@@ -404,6 +798,7 @@ export class World {
     );
     clouds.frustumCulled = false; clouds.renderOrder = -9;
     this._skyGroup.add(clouds);
+    this._cloudMat = clouds.material; // SB-029: tinted by district atmosphere
     const glowTex = makeGlowTexture();
     _v1.copy(_sunDir).multiplyScalar(SKY_RADIUS - 25);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -427,70 +822,32 @@ export class World {
     this._queryId = 0;
     this._seen = null; // Int32Array stamp per collider, sized on reset
 
-    // ----- ground: streets-grid texture over the whole playfield -----
+    // ----- ground: one avenue-atlas plane (SB-029) -----
+    // The old 3 ground planes + 2 feather strips are now ONE mesh: the street
+    // atlas is neutral and district hue comes from per-vertex colours, so the
+    // warm sunset band and the violet storm quarter blend smoothly instead of
+    // meeting at a hard seam. 1 draw call for the whole playfield floor.
+    const groundGeo = new THREE.PlaneGeometry(540, 540, 48, 48);
+    tintGround(groundGeo);
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(540, 540),
-      new THREE.MeshStandardMaterial({ map: makeGroundTexture(), roughness: 0.95, metalness: 0.05 })
+      groundGeo,
+      new THREE.MeshStandardMaterial({ map: makeGroundTexture(), roughness: 0.95, metalness: 0.05, vertexColors: true })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0, 0, -80);
+    ground.receiveShadow = true;
     this.group.add(ground);
-    // SB-016: warm street overlay over the district band (x < -74). Sits just
-    // above the core ground with polygon offset so the boundary reads as a
-    // district edge, not z-fighting. Tile size matches the core ground (~9u).
-    const districtGround = new THREE.Mesh(
-      new THREE.PlaneGeometry(132, 268),
-      new THREE.MeshStandardMaterial({
-        map: makeGroundTexture("warm", 15, 30), roughness: 0.95, metalness: 0.05,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-      })
-    );
-    districtGround.rotation.x = -Math.PI / 2;
-    districtGround.position.set(-140, 0.04, -84);
-    this.group.add(districtGround);
-    // SB-019: storm quarter overlay mirrors the sunset one on the east band.
-    const stormGround = new THREE.Mesh(
-      new THREE.PlaneGeometry(132, 268),
-      new THREE.MeshStandardMaterial({
-        map: makeGroundTexture("storm", 15, 30), roughness: 0.95, metalness: 0.05,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-      })
-    );
-    stormGround.rotation.x = -Math.PI / 2;
-    stormGround.position.set(140, 0.04, -84);
-    this.group.add(stormGround);
-    // SB-019 (SB-016 follow-up): feather the hard district seams at x = -74 and
-    // x = +74 with 30u gradient strips: the district street texture runs at
-    // the same tile scale, fading out over the core ground via alphaMap.
-    const addEdgeStrip = (x, alphaTex, groundTex) => {
-      const strip = new THREE.Mesh(
-        new THREE.PlaneGeometry(30, 268),
-        new THREE.MeshStandardMaterial({
-          map: groundTex, alphaMap: alphaTex, transparent: true, depthWrite: false,
-          roughness: 0.95, metalness: 0.05,
-          polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
-        })
-      );
-      strip.rotation.x = -Math.PI / 2;
-      strip.position.set(x, 0.06, -84);
-      this.group.add(strip);
-    };
-    addEdgeStrip(-59, makeEdgeFadeTexture(true), makeGroundTexture("warm", 3.4, 30));
-    addEdgeStrip(59, makeEdgeFadeTexture(false), makeGroundTexture("storm", 3.4, 30));
 
-    // ----- towers: 9 instanced families (3 core + 3 sunset + 3 storm), unit geos pivoted at base -----
+    // ----- towers: 3 instanced silhouette families (box / hex / 4-gon) -----
+    // SB-029: district identity moved from "9 families" to per-instance data.
+    // Each silhouette has ONE patched standard material: diffuse *= aTint and
+    // the facade emissive map *= aGlow, both InstancedBufferAttributes written
+    // on reset. 3 draw calls cover the whole city (near + mid layers), and the
+    // preallocated meshes below never churn GPU buffers between runs.
     const variants = [
-      { geo: new THREE.BoxGeometry(1, 1, 1), base: "#26344a", lit: ["#67e8f9", "#a5f3fc", "#fde68a", "#ffffff"] },
-      { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), base: "#1e2e3d", lit: ["#7dd3fc", "#fbbf24", "#e2e8f0"] },
-      { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), base: "#33283f", lit: ["#f0abfc", "#67e8f9", "#fde68a"] },
-      // sunset district families: same silhouettes, terracotta/plaster facades, amber-rose windows
-      { geo: new THREE.BoxGeometry(1, 1, 1), base: "#4a2c22", lit: ["#ffb020", "#ff8a5c", "#ffd9a0", "#fff3e0"] },
-      { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), base: "#3d2a33", lit: ["#ff9e7a", "#ffc46b", "#ffe8d6"] },
-      { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), base: "#54382a", lit: ["#ff7a59", "#ffb35c", "#fde68a"] },
-      // storm quarter families: violet/slate facades with cold lilac-indigo windows
-      { geo: new THREE.BoxGeometry(1, 1, 1), base: "#2a2540", lit: ["#c4b5fd", "#a5b4fc", "#e2e8f0", "#f0abfc"] },
-      { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), base: "#1f2438", lit: ["#93c5fd", "#c4b5fd", "#e2e8f0"] },
-      { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), base: "#322845", lit: ["#d8b4fe", "#818cf8", "#f5d0fe"] },
+      { geo: new THREE.BoxGeometry(1, 1, 1), base: "#3a4353", lit: ["#ffffff", "#f2f6ff", "#fff1d6"] },
+      { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), base: "#333d4d", lit: ["#ffffff", "#eef4ff", "#ffe9c9"] },
+      { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), base: "#2f3547", lit: ["#ffffff", "#f3ecff", "#fff0d9"] },
     ];
     this._towerTypes = variants.map((v, i) => {
       v.geo.translate(0, 0.5, 0); // scale y grows the tower up from the street
@@ -499,8 +856,28 @@ export class World {
         map: tex.map, emissiveMap: tex.emissiveMap, emissive: 0xffffff,
         emissiveIntensity: 1.15, roughness: 0.85, metalness: 0.15,
       });
+      patchTowerMaterial(mat);
       return { geo: v.geo, mat };
     });
+    this._towerMeshes = [];
+    this._towerTint = [];
+    this._towerGlow = [];
+    for (let t = 0; t < 3; t++) {
+      const { geo, mat } = this._towerTypes[t];
+      const tint = new THREE.InstancedBufferAttribute(new Float32Array(TOWER_CAP * 3), 3);
+      const glow = new THREE.InstancedBufferAttribute(new Float32Array(TOWER_CAP * 3), 3);
+      tint.setUsage(THREE.DynamicDrawUsage); glow.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute("aTint", tint);
+      geo.setAttribute("aGlow", glow);
+      const im = new THREE.InstancedMesh(geo, mat, TOWER_CAP);
+      im.count = 0;
+      im.frustumCulled = false;
+      im.castShadow = true; im.receiveShadow = true;
+      this.group.add(im);
+      this._towerMeshes.push(im);
+      this._towerTint.push(tint);
+      this._towerGlow.push(glow);
+    }
 
     // ----- rings (pooled): slots 0..15 core (cyan/pink), 16..24 sunset (amber/rose), 25..33 storm (violet/indigo) -----
     const ringGeo = new THREE.TorusGeometry(2.4, 0.28, 10, 28);
@@ -694,6 +1071,76 @@ export class World {
       slot.rec._slot = slot;
       this._pursuerPool.push(slot);
     }
+
+    // ----- SB-029: far silhouette band (1 draw call, unlit + fog-faded) -----
+    // A merged 3-tower cluster geometry instanced around the playfield at
+    // 290..370u from the course centre: cheap skyline depth behind the city
+    // that reads as parallax when the hero climbs. Matrices are seeded per run.
+    this._farMat = new THREE.MeshBasicMaterial({ color: 0x3a4966, fog: true });
+    this._farMesh = new THREE.InstancedMesh(buildFarCluster(), this._farMat, FAR_COUNT);
+    this._farMesh.count = 0;
+    this._farMesh.frustumCulled = false;
+    this.group.add(this._farMesh);
+
+    // ----- SB-029: 4 seeded hero landmarks, ONE shared unlit vertex-colour
+    // material. Each landmark is a single merged mesh (1 draw call); builders
+    // are pure geometry, positioned along the ring course in reset(). -----
+    this._lmMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true });
+    this._landmarks = [
+      { name: "arch", ...buildArch() },
+      { name: "megatower", ...buildMegaTower() },
+      { name: "skybridge", ...buildSkybridge() },
+      { name: "titan", ...buildTitanSign() },
+    ];
+    for (const lm of this._landmarks) {
+      lm.localColliders = lm.colliders;
+      lm.mesh = new THREE.Mesh(lm.geo, this._lmMat);
+      lm.mesh.castShadow = true; lm.mesh.receiveShadow = true;
+      this.group.add(lm.mesh);
+    }
+
+    // ----- SB-029: rooftop service kits + billboard frames + street lamps ---
+    // Kits/frames share one vertex-coloured standard material; lamps fold their
+    // warm ground light-pool into the same instanced geometry via the lamp
+    // atlas, so all street dressing costs 3 draw calls total.
+    this._kitMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.25 });
+    this._kitMesh = new THREE.InstancedMesh(buildRoofKit(), this._kitMat, KIT_MAX);
+    this._frameMesh = new THREE.InstancedMesh(buildBillboardFrame(), this._kitMat, FRAME_MAX);
+    for (const m of [this._kitMesh, this._frameMesh]) {
+      m.count = 0;
+      m.frustumCulled = false;
+      m.castShadow = true; m.receiveShadow = true;
+      this.group.add(m);
+    }
+    this._lampMat = new THREE.MeshBasicMaterial({
+      map: makeLampAtlas(), transparent: true, depthWrite: false, vertexColors: true, fog: true,
+    });
+    this._lampMesh = new THREE.InstancedMesh(buildLampGeometry(), this._lampMat, LAMP_MAX);
+    this._lampMesh.count = 0;
+    this._lampMesh.frustumCulled = false;
+    this.group.add(this._lampMesh);
+
+    // ----- SB-029: district atmosphere (exposed targets, updated in place) --
+    // SB-028 owns fog application and reads this defensively; world never
+    // writes scene.fog in update. Colors are THREE.Color instances mutated in
+    // place (zero allocation per frame), fogDensity is a normalised 0..1 hint.
+    this.atmosphere = {
+      fogColor: new THREE.Color(SKY_HORIZON),
+      fogDensity: 0.45,
+      sunColor: new THREE.Color(0xfff4e0),
+      district: "core",
+      fogNear: 80, fogFar: 320,
+    };
+    this._atmCore = new THREE.Color(SKY_HORIZON);
+    this._atmSunset = new THREE.Color(0xd9b49a);
+    this._atmStorm = new THREE.Color(0x8f92b8);
+    this._atmSunCore = new THREE.Color(0xfff4e0);
+    this._atmSunSunset = new THREE.Color(0xffd9a8);
+    this._atmSunStorm = new THREE.Color(0xcfd6ff);
+    this._atmWarmC = new THREE.Color(0xffd2a8);
+    this._atmStormC = new THREE.Color(0xb9a8ff);
+    this._atmTmp = new THREE.Color();
+    this._updateAtmosphere(SPAWN);
   }
 
   reset(seed) {
@@ -817,17 +1264,106 @@ export class World {
     this._districtPts = districtPts;
     this._stormPts = stormPts;
 
-    // ----- towers on a jittered lot grid, kept off the whole ordered ring line -----
-    // SB-016: lots with centre x < DISTRICT_X are the sunset district: warm
-    // families 3..5, lower roofs (9..30u, no tall walls), smaller footprints,
-    // sparser lots and every 4th lot column left as a wide avenue.
-    // SB-019: lots with centre x > STORM_X are the storm quarter: violet/slate
-    // families 6..8, taller spires, mirrored avenue cadence. Each branch draws
-    // the same rng count as the core branch, so lots after the band are stable.
-    for (const m of this._towerMeshes) { this.group.remove(m); m.dispose(); }
-    this._towerMeshes = [];
+    // ----- hero landmarks (SB-029): 4 seeded structures flowing with the
+    // ring course. Placed BEFORE the tower lots so towers avoid their
+    // footprints through the same overlap check; colliders carry `.landmark`
+    // so the lightning picker keeps striking plain towers.
     this.colliders = [];
-    const placed = [[], [], [], [], [], [], [], [], []]; // matrices per family: {x,z,w,h,d,rotY}
+    const rngL = mulberry32((((seed >>> 0) ^ 0x1a4d) >>> 0) || 1); // own stream: tower layout untouched
+    const clearanceToCourse = (x, z) => {
+      let best = 1e9;
+      for (let i = 0; i < coursePts.length; i++) {
+        const a = coursePts[i], b = coursePts[(i + 1) % coursePts.length];
+        const dd = distToSegmentXZ(x, z, a.x, a.z, b.x, b.z);
+        if (dd < best) best = dd;
+      }
+      return best;
+    };
+    const landmarkAABBs = (lm, x, z, rotY, s, y0, cb) => {
+      const cos = Math.cos(rotY), sin = Math.sin(rotY);
+      for (const lc of lm.localColliders) {
+        const lcx = ((lc.min[0] + lc.max[0]) / 2) * s, lcz = ((lc.min[2] + lc.max[2]) / 2) * s;
+        const hw = ((lc.max[0] - lc.min[0]) / 2) * s, hd = ((lc.max[2] - lc.min[2]) / 2) * s;
+        cb(x + lcx * cos + lcz * sin, z - lcx * sin + lcz * cos,
+          Math.abs(cos) * hw + Math.abs(sin) * hd, Math.abs(sin) * hw + Math.abs(cos) * hd,
+          lc.min[1] * s + y0, lc.max[1] * s + y0);
+      }
+    };
+    // mode: "cross" = local +Z along the course (fly-through gates),
+    //       "perp"  = local X across the course (bridges),
+    //       "face"  = local +Z looks back at the course (towers/signs).
+    const placeLandmark = (lm, anchorIdx, offMin, offMax, baseY, scale, mode, side = 0) => {
+      const p = coursePts[anchorIdx];
+      const nx = coursePts[(anchorIdx + 1) % coursePts.length];
+      const pv = coursePts[(anchorIdx - 1 + coursePts.length) % coursePts.length];
+      let dx = nx.x - pv.x, dz = nx.z - pv.z;
+      const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      // side != 0: step perpendicular to the local course direction (shape
+      // independent); side 0: radial outward from the course centre.
+      let ox = -dz * side, oz = dx * side;
+      if (!side) {
+        ox = p.x - COURSE_CX; oz = p.z - COURSE_CZ;
+        const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;
+      }
+      const off0 = offMin + rngL() * (offMax - offMin);
+      const bx = this.bounds.x - 22, bz = this.bounds.z - 22;
+      let x = THREE.MathUtils.clamp(p.x + ox * off0, -bx, bx);
+      let z = THREE.MathUtils.clamp(p.z + oz * off0, -bz, bz);
+      let rotY = 0;
+      for (let tries = 0; tries < 12; tries++) {
+        rotY = mode === "cross" ? Math.atan2(dx, dz)
+          : mode === "perp" ? Math.atan2(-dx, -dz)
+            : Math.atan2(p.x - x, p.z - z);
+        let ok = true;
+        // Only colliders that share the ring's altitude band matter for the
+        // fly-through corridor: a bridge deck 16u above the course is legal.
+        landmarkAABBs(lm, x, z, rotY, scale, baseY, (cx, cz, ew, ed, y0, y1) => {
+          if (y1 < p.y - 8 || y0 > p.y + 8) return;
+          if (clearanceToCourse(cx, cz) < Math.max(ew, ed) + 7) ok = false;
+        });
+        if (ok) break;
+        // Push the whole landmark away from the nearest course point: the
+        // seeded side offset can aim inward, so retries must not just extend it.
+        let best = 1e9, nx2 = 0, nz2 = 0;
+        for (let i = 0; i < coursePts.length; i++) {
+          const a = coursePts[i], b = coursePts[(i + 1) % coursePts.length];
+          const ex = b.x - a.x, ez = b.z - a.z;
+          const l2 = ex * ex + ez * ez || 1e-6;
+          let t = ((x - a.x) * ex + (z - a.z) * ez) / l2;
+          t = Math.max(0, Math.min(1, t));
+          const qx = a.x + t * ex, qz = a.z + t * ez;
+          const dd = (qx - x) * (qx - x) + (qz - z) * (qz - z);
+          if (dd < best) { best = dd; nx2 = qx; nz2 = qz; }
+        }
+        const ax = x - nx2, az = z - nz2, al = Math.hypot(ax, az) || 1;
+        x = THREE.MathUtils.clamp(x + (ax / al) * 14, -bx, bx);
+        z = THREE.MathUtils.clamp(z + (az / al) * 14, -bz, bz);
+      }
+      lm.mesh.position.set(x, baseY, z);
+      lm.mesh.rotation.set(0, rotY, 0);
+      lm.mesh.scale.setScalar(scale);
+      lm.x = x; lm.z = z; lm.rotY = rotY; lm.anchorIdx = anchorIdx; lm.baseY = baseY; lm.scale = scale;
+      landmarkAABBs(lm, x, z, rotY, scale, baseY, (cx, cz, ew, ed, y0, y1) => {
+        this.colliders.push({
+          min: new THREE.Vector3(cx - ew, y0, cz - ed),
+          max: new THREE.Vector3(cx + ew, y1, cz + ed),
+          landmark: true,
+        });
+      });
+    };
+    // arch: concentric with ring 1, its plane across the course (seeded height)
+    placeLandmark(this._landmarks[0], 0, 0, 0, coursePts[0].y, Math.min(1.7, Math.max(0.85, coursePts[0].y / 14)), "cross");
+    // megatower: beside the storm loop, the chain flows past it
+    placeLandmark(this._landmarks[1], 8, 30, 44, 0, 0.9 + rngL() * 0.2, "face", 1);
+    // skybridge: deck spans the course, towers clear on both sides
+    placeLandmark(this._landmarks[2], 17, 0, 8, 0, 1, "perp");
+    // titan sign: hovers beside the sunset loop, facing the flight line
+    placeLandmark(this._landmarks[3], 26, 32, 44, Math.min(72, Math.max(30, coursePts[26].y + 20 + rngL() * 8)), 1.05 + rngL() * 0.15, "face", -1);
+
+    // ----- towers on a jittered lot grid, kept off the whole ordered ring line -----
+    // SB-016/019 district flavour stays (lot cadence, heights, skip rates); the
+    // rng draw order is untouched so the v0.8.0 tower skeleton is preserved.
+    const placed = [[], [], []]; // per silhouette: {x,z,w,h,d,rotY,district,depth}
     let lotCol = -1;
     for (let gx = -178; gx <= 178; gx += 21) {
       lotCol++;
@@ -862,39 +1398,87 @@ export class World {
           if (rng() < 0.18) h = Math.max(h, 42 + rng() * 30);
         }
         const kind = (rng() * 3) | 0;
-        const type = inStorm ? 6 + kind : inDistrict ? 3 + kind : kind;
         const rotY = kind === 2 ? Math.PI / 4 : 0; // 4-sided family is diamond-oriented
+        // SB-029 depth layering: outer lots read as the mid layer (lower,
+        // dimmer, fog-tinted below) so the near canyon keeps hero scale.
+        const depth = smooth01(110, 230, Math.hypot(x - COURSE_CX, z - COURSE_CZ));
+        h *= 1 - depth * 0.22;
         // collider half-extents match the scaled geometry (unit geo spans -0.5..0.5):
         // box/hex reach w/2; the pi/4-rotated 4-gon reaches only w*cos(45deg)*0.5... plus pad
         const hw = kind === 2 ? w * 0.37 : w / 2;
         const hd = kind === 2 ? d * 0.37 : d / 2;
         let overlaps = false;
         for (const c of this.colliders) {
-          if (x - hw - 1.5 < c.max.x && x + hw + 1.5 > c.min.x &&
-              z - hd - 1.5 < c.max.z && z + hd + 1.5 > c.min.z) { overlaps = true; break; }
+          const pad = c.landmark ? 8 : 1.5; // hero landmarks get a plaza's breathing room
+          if (x - hw - pad < c.max.x && x + hw + pad > c.min.x &&
+              z - hd - pad < c.max.z && z + hd + pad > c.min.z) { overlaps = true; break; }
         }
         if (overlaps) continue;
-        placed[type].push({ x, z, w, h, d, rotY });
+        placed[kind].push({ x, z, w, h, d, rotY, district: inStorm ? 2 : inDistrict ? 1 : 0, depth });
         this.colliders.push({
           min: new THREE.Vector3(x - hw, 0, z - hd),
           max: new THREE.Vector3(x + hw, h, z + hd),
         });
       }
     }
-    placed.forEach((list, t) => {
-      if (!list.length) return;
-      const { geo, mat } = this._towerTypes[t];
-      const im = new THREE.InstancedMesh(geo, mat, list.length);
-      im.frustumCulled = false;
-      list.forEach((b, i) => {
+    // Write the preallocated instanced meshes: matrices + per-instance tint and
+    // window glow (district palette, dimmed with depth so the mid layer recedes).
+    for (let t = 0; t < 3; t++) {
+      const im = this._towerMeshes[t], list = placed[t];
+      const n = Math.min(list.length, TOWER_CAP);
+      im.count = n;
+      const tint = this._towerTint[t].array, glow = this._towerGlow[t].array;
+      for (let i = 0; i < n; i++) {
+        const b = list[i];
         _e.set(0, b.rotY, 0); _q.setFromEuler(_e);
         _m4.compose(_v1.set(b.x, 0, b.z), _q, _s.set(b.w, b.h, b.d));
         im.setMatrixAt(i, _m4);
-      });
+        _c1.setHex(DISTRICT_TINT[b.district]).lerp(_cMid, b.depth * 0.55);
+        tint[i * 3] = _c1.r; tint[i * 3 + 1] = _c1.g; tint[i * 3 + 2] = _c1.b;
+        _c1.setHex(DISTRICT_GLOW[b.district][i % 3]);
+        const gk = 1 - b.depth * 0.4;
+        glow[i * 3] = _c1.r * gk; glow[i * 3 + 1] = _c1.g * gk; glow[i * 3 + 2] = _c1.b * gk;
+      }
       im.instanceMatrix.needsUpdate = true;
-      this.group.add(im);
-      this._towerMeshes.push(im);
-    });
+      this._towerTint[t].needsUpdate = true;
+      this._towerGlow[t].needsUpdate = true;
+    }
+
+    // ----- rooftop service kits + billboard frames (SB-029) -----
+    // A fraction of towers get an AC/antenna cluster or a billboard frame; own
+    // seeded stream, so tower layout and the core rng sequence are untouched.
+    const rngK = mulberry32((((seed >>> 0) ^ 0x9a17) >>> 0) || 1);
+    let kitN = 0, frameN = 0;
+    for (const list of placed) for (const b of list) {
+      const roll = rngK();
+      if (roll < 0.30 && kitN < KIT_MAX) {
+        _e.set(0, rngK() * Math.PI * 2, 0); _q.setFromEuler(_e);
+        const sc = 0.8 + rngK() * 0.7;
+        _m4.compose(_v1.set(b.x + (rngK() - 0.5) * b.w * 0.35, b.h, b.z + (rngK() - 0.5) * b.d * 0.35), _q, _s.set(sc, sc, sc));
+        this._kitMesh.setMatrixAt(kitN++, _m4);
+      } else if (roll < 0.42 && frameN < FRAME_MAX) {
+        _e.set(0, rngK() * Math.PI * 2, 0); _q.setFromEuler(_e);
+        const sc = 0.8 + rngK() * 0.5;
+        _m4.compose(_v1.set(b.x, b.h, b.z), _q, _s.set(sc, sc, sc));
+        this._frameMesh.setMatrixAt(frameN++, _m4);
+      }
+    }
+    this._kitMesh.count = kitN; this._kitMesh.instanceMatrix.needsUpdate = true;
+    this._frameMesh.count = frameN; this._frameMesh.instanceMatrix.needsUpdate = true;
+
+    // ----- far silhouette band (SB-029): seeded ring of distant districts ---
+    const rngF = mulberry32((((seed >>> 0) ^ 0xfa4) >>> 0) || 1);
+    for (let i = 0; i < FAR_COUNT; i++) {
+      const a = (i / FAR_COUNT) * Math.PI * 2 + (rngF() - 0.5) * 0.06;
+      const rad = FAR_RADIUS + rngF() * FAR_SPREAD;
+      _e.set(0, a + Math.PI / 2, 0); _q.setFromEuler(_e);
+      _m4.compose(
+        _v1.set(COURSE_CX + Math.cos(a) * rad, -4, COURSE_CZ + Math.sin(a) * rad),
+        _q, _s.set(1.3 + rngF() * 1.3, 1.0 + rngF() * 1.2, 1.3 + rngF() * 1.3));
+      this._farMesh.setMatrixAt(i, _m4);
+    }
+    this._farMesh.count = FAR_COUNT;
+    this._farMesh.instanceMatrix.needsUpdate = true;
 
     // broadphase grid: collider index -> every XZ cell its AABB overlaps
     this._grid.clear();
@@ -910,10 +1494,33 @@ export class World {
       }
     });
     // storm-band tower AABBs: lightning picks its strike points from these
+    // (landmarks excluded: bolts belong on plain rooftops)
     this._stormColliders = [];
     for (const c of this.colliders) {
-      if ((c.min.x + c.max.x) / 2 > STORM_X) this._stormColliders.push(c);
+      if (!c.landmark && (c.min.x + c.max.x) / 2 > STORM_X) this._stormColliders.push(c);
     }
+
+    // ----- street lamps + light-pool decals (SB-029) -----
+    // Placed on street corners between lots (the broadphase tells us whether a
+    // tower already occupies the spot). One instanced mesh carries post, head
+    // and warm ground pool, so all street lighting is a single draw call.
+    const rngLamp = mulberry32((((seed >>> 0) ^ 0x1a3d) >>> 0) || 1);
+    let lampN = 0;
+    for (let gx = -168; gx <= 168 && lampN < LAMP_MAX; gx += 21) {
+      for (let gz = -196; gz <= 24 && lampN < LAMP_MAX; gz += 21) {
+        if (rngLamp() < 0.55) continue;
+        const x = gx + 10.5 + (rngLamp() - 0.5) * 4;
+        const z = gz + 10.5 + (rngLamp() - 0.5) * 4;
+        if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 8) continue;
+        if (this._roofAt(x, z) > 0.5) continue; // street level only
+        _e.set(0, rngLamp() * Math.PI * 2, 0); _q.setFromEuler(_e);
+        const sc = 0.85 + rngLamp() * 0.5;
+        _m4.compose(_v1.set(x, 0, z), _q, _s.set(sc, sc, sc));
+        this._lampMesh.setMatrixAt(lampN++, _m4);
+      }
+    }
+    this._lampMesh.count = lampN;
+    this._lampMesh.instanceMatrix.needsUpdate = true;
 
     // ----- smashables: billboards on tower faces near the course, crates on roofs/street -----
     const placeBillboard = (item, c, rp) => {
@@ -1043,6 +1650,7 @@ export class World {
       s.mesh.visible = false; s.ring.visible = false;
     }
     this.pursuers.length = 0;
+    this._updateAtmosphere(SPAWN); // district targets back to the core at spawn
     this._seeded = true;
   }
 
@@ -1051,6 +1659,7 @@ export class World {
     // Sky follows the hero in x/z only; y stays 0 so the dome horizon stays
     // glued to the ground plane at any altitude. No allocation: set() only.
     if (heroPos) this._skyGroup.position.set(heroPos.x, 0, heroPos.z);
+    if (heroPos) this._updateAtmosphere(heroPos);
     // rings: spin in-plane + gentle pulse; fire onRing within main's 2.6u
     for (let i = 0; i < this.rings.length; i++) {
       const r = this.rings[i];
@@ -1088,6 +1697,26 @@ export class World {
     this._updateHazards(dt, heroPos);
     this._updatePursuers(dt, t, heroPos);
     this._updateRain(dt);
+  }
+
+  // SB-029: per-district atmosphere. Writes the exposed world.atmosphere
+  // record IN PLACE (zero allocation) from the hero's x band, then tints this
+  // file's own sky layers + far silhouettes. SB-028 owns fog application and
+  // reads world.atmosphere defensively; the dome itself stays fog-coloured so
+  // the horizon seam stays invisible until the fog is applied there.
+  _updateAtmosphere(p) {
+    const atm = this.atmosphere;
+    const x = p ? p.x : 0;
+    const warm = smooth01(DISTRICT_EDGE - ATM_BLEND / 2, DISTRICT_EDGE + ATM_BLEND / 2, -x);
+    const storm = smooth01(DISTRICT_EDGE - ATM_BLEND / 2, DISTRICT_EDGE + ATM_BLEND / 2, x);
+    this._atmWarm = warm; this._atmStorm = storm;
+    atm.fogColor.copy(this._atmCore).lerp(this._atmSunset, warm).lerp(this._atmStorm, storm);
+    atm.sunColor.copy(this._atmSunCore).lerp(this._atmSunSunset, warm).lerp(this._atmSunStorm, storm);
+    atm.fogDensity = 0.45 + warm * 0.12 + storm * 0.23;
+    atm.district = storm > 0.5 ? "storm" : warm > 0.5 ? "sunset" : "core";
+    this._cloudMat.color.copy(this._atmTmp.setHex(0xffffff)).lerp(this._atmWarmC, warm * 0.5).lerp(this._atmStormC, storm * 0.5);
+    this._farMat.color.copy(this._atmTmp.setHex(0x3a4966)).lerp(this._atmWarmC, warm * 0.35).lerp(this._atmStormC, storm * 0.45);
+    this._sunSprite.material.color.copy(atm.sunColor);
   }
 
   // SB-019: seeded lightning over storm rooftops + pooled record prune. The
