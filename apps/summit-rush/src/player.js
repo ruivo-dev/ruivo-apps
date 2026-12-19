@@ -1,17 +1,31 @@
 // Wingsuit flight model: energy-based glide. Diving trades altitude for
 // speed, flaring trades speed back for altitude. Banking turns the suit.
+// Expert moves: tuck (Space), hard flare (Shift), double-tap barrel rolls.
 import * as THREE from "../vendor/three.module.js";
 import { COURSE, centerX, heightAt } from "./world.js";
 
 const GRAVITY = 9.81;
-const DRAG = 0.00075;
-const MAX_SPEED = 112;
-const MIN_SPEED = 12;
+const DRAG = 0.0005;
+const MAX_SPEED = 118;
+const MIN_SPEED = 10;
 const STALL_SPEED = 26;
 
 const MAX_BANK = 0.85; // radians
 const MAX_PITCH_UP = 0.85;
 const MAX_PITCH_DOWN = -1.15;
+const NEUTRAL_PITCH = -0.12; // natural glide attitude: slightly nose down
+
+// Modifier tuning (tuck = streamline, flare = airbrake + lift).
+const TUCK_DRAG = 0.6;
+const TUCK_GRAVITY = 1.3;
+const TUCK_PITCH = -0.16;
+const FLARE_DRAG = 1.55;
+const FLARE_GRAVITY = 0.45;
+const FLARE_PITCH = 0.22;
+
+const TRICK_TIME = 0.55; // seconds per barrel roll
+const TRICK_BONUS = 9; // speed gained on a clean trick
+const TRICK_WINDOW = 0.28; // max seconds between taps
 
 export class Input {
   constructor() {
@@ -21,13 +35,33 @@ export class Input {
     this.touchPitch = 0;
     this.touchRoll = 0;
     this.touchActive = false;
+    this.tuck = false; // Space held: streamlined dive
+    this.flare = false; // Shift held: hard flare
+    this.trick = 0; // queued barrel roll (+1 left, -1 right), consumed by Player
+    this._tapAt = { left: -Infinity, right: -Infinity };
 
     addEventListener("keydown", (e) => {
+      if (!e.repeat) this.#keyDown(e.code);
       this.keys.add(e.code);
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
     });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
     addEventListener("blur", () => this.keys.clear());
+  }
+
+  #keyDown(code) {
+    const now = (typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000;
+    if (code === "ArrowLeft" || code === "KeyA") this.#tap("left", 1, now);
+    else if (code === "ArrowRight" || code === "KeyD") this.#tap("right", -1, now);
+  }
+
+  #tap(side, dir, now) {
+    if (now - this._tapAt[side] < TRICK_WINDOW) {
+      this.trick = dir;
+      this._tapAt[side] = -Infinity; // no triple-tap retrigger
+    } else {
+      this._tapAt[side] = now;
+    }
   }
 
   attachTouch(el) {
@@ -67,6 +101,8 @@ export class Input {
     const left = (k.has("ArrowLeft") || k.has("KeyA") ? 1 : 0) - (k.has("ArrowRight") || k.has("KeyD") ? 1 : 0);
     this.pitch = THREE.MathUtils.clamp(up + this.touchPitch, -1, 1);
     this.roll = THREE.MathUtils.clamp(left + this.touchRoll, -1, 1);
+    this.tuck = k.has("Space");
+    this.flare = k.has("ShiftLeft") || k.has("ShiftRight");
   }
 }
 
@@ -85,7 +121,19 @@ export class Player {
     this.alive = true;
     this.crashedInto = null;
     this.nearMisses = 0;
+    // Extended state, safe for other systems (camera, HUD, audio) to read.
+    this.stall = 0; // 0 = clean air .. 1 = fully stalled
+    this.tuck = false;
+    this.flare = false;
+    this.trickActive = false;
+    this.trickDir = 0;
+    this.trickAngle = 0;
+    this._trickTime = 0;
+    this._buffetTime = 0;
+    this._buffetPitch = 0;
+    this._buffetRoll = 0;
     this._euler = new THREE.Euler(0, 0, 0, "YXZ");
+    this._dir = new THREE.Vector3();
     this.reset();
   }
 
@@ -101,13 +149,27 @@ export class Player {
     this.finished = false;
     this.crashedInto = null;
     this.nearMisses = 0;
+    this.stall = 0;
+    this.tuck = false;
+    this.flare = false;
+    this.trickActive = false;
+    this.trickDir = 0;
+    this.trickAngle = 0;
+    this._trickTime = 0;
+    this._buffetTime = 0;
+    this._buffetPitch = 0;
+    this._buffetRoll = 0;
+    if (this.input) this.input.trick = 0;
     this.#applyOrientation();
   }
 
   #applyOrientation() {
+    // Flight path from the clean attitude.
     this._euler.set(this.pitch, this.yaw, this.roll, "YXZ");
+    this.forward.set(0, 0, -1).applyEuler(this._euler);
+    // Visual attitude adds stall buffeting and the barrel-roll spin.
+    this._euler.set(this.pitch + this._buffetPitch, this.yaw, this.roll + this._buffetRoll + this.trickAngle, "YXZ");
     this.quat.setFromEuler(this._euler);
-    this.forward.set(0, 0, -1).applyQuaternion(this.quat);
     this.up.set(0, 1, 0).applyQuaternion(this.quat);
   }
 
@@ -116,34 +178,70 @@ export class Player {
   }
 
   update(dt) {
-    if (!this.alive) return;
+    // A barrel roll runs to completion even after a crash (visual only).
+    if (!this.alive) {
+      this.#updateTrick(dt);
+      this.#applyOrientation();
+      return;
+    }
     const inp = this.input;
+
+    if (inp.trick) {
+      const dir = inp.trick;
+      inp.trick = 0;
+      if (!this.trickActive) this.#startTrick(dir);
+    }
+    this.#updateTrick(dt);
+
+    this.tuck = !!inp.tuck;
+    this.flare = !!inp.flare;
 
     // Attitude: input drives bank/pitch targets, with natural stability.
     const targetBank = inp.roll * MAX_BANK;
+    const neutral = NEUTRAL_PITCH + (this.tuck ? TUCK_PITCH : 0) + (this.flare ? FLARE_PITCH : 0);
     const targetPitch = inp.pitch >= 0
-      ? inp.pitch * MAX_PITCH_UP
-      : inp.pitch * -MAX_PITCH_DOWN;
+      ? neutral + inp.pitch * (MAX_PITCH_UP - neutral)
+      : neutral + inp.pitch * (neutral - MAX_PITCH_DOWN);
     const bankEase = 1 - Math.exp(-7 * dt);
-    const pitchEase = 1 - Math.exp(-5 * dt);
+    const pitchEase = 1 - Math.exp(-5.5 * dt);
     this.roll += (targetBank - this.roll) * bankEase;
-    this.pitch += (targetPitch + 0.09 - this.pitch) * pitchEase;
+    this.pitch += (targetPitch - this.pitch) * pitchEase;
     this.pitch = THREE.MathUtils.clamp(this.pitch, MAX_PITCH_DOWN, MAX_PITCH_UP);
 
-    // Bank turns the suit (more speed, tighter turn).
+    // Stall factor: 0 above STALL_SPEED, 1 at MIN_SPEED.
+    const stallNow = THREE.MathUtils.clamp((STALL_SPEED - this.speed) / (STALL_SPEED - MIN_SPEED), 0, 1);
+
+    // Bank turns the suit (more speed, tighter turn; less authority in a stall).
     const speedFactor = THREE.MathUtils.clamp(this.speed / 55, 0.55, 1.35);
-    this.yaw += this.roll * 0.9 * speedFactor * dt;
-    this.#applyOrientation();
+    this.yaw += this.roll * 0.95 * speedFactor * (1 - stallNow * 0.7) * dt;
+
+    // Path vector for this frame's attitude.
+    this._euler.set(this.pitch, this.yaw, this.roll, "YXZ");
+    this.forward.set(0, 0, -1).applyEuler(this._euler);
 
     // Speed: gravity along the flight path minus quadratic drag.
-    this.speed += (GRAVITY * -this.forward.y - DRAG * this.speed * this.speed) * dt;
-    this.speed = THREE.MathUtils.clamp(this.speed, MIN_SPEED, MAX_SPEED);
+    const gravityAlong = GRAVITY * -this.forward.y;
+    let drag = DRAG;
+    let grav = 1;
+    if (this.tuck) { drag *= TUCK_DRAG; grav *= TUCK_GRAVITY; }
+    if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
+    if (this.trickActive) drag *= 0.75; // brief speed bonus window
+    this.speed += (gravityAlong * grav - drag * this.speed * this.speed) * dt;
+    const cap = this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED;
+    this.speed = THREE.MathUtils.clamp(this.speed, MIN_SPEED, cap);
+    this.stall = THREE.MathUtils.clamp((STALL_SPEED - this.speed) / (STALL_SPEED - MIN_SPEED), 0, 1);
+
+    // Nose buffeting while stalled (visual only: it does not steer the path).
+    this._buffetTime += dt;
+    const buffet = this.stall * 0.055;
+    this._buffetPitch = Math.sin(this._buffetTime * 41) * buffet * (0.6 + Math.random() * 0.8);
+    this._buffetRoll = Math.sin(this._buffetTime * 33 + 1.4) * buffet * (0.6 + Math.random() * 0.8);
+    this.#applyOrientation();
 
     // Direction, with stall sag when too slow to hold the nose up.
-    const dir = this.forward.clone();
-    if (this.speed < STALL_SPEED) {
-      const sag = (STALL_SPEED - this.speed) / STALL_SPEED;
-      dir.y -= sag * 1.6;
+    const dir = this._dir.copy(this.forward);
+    if (this.stall > 0) {
+      dir.y -= this.stall * 1.1;
       dir.normalize();
     }
 
@@ -170,6 +268,30 @@ export class Player {
     }
 
     if (this.pos.z < COURSE.finishZ) this.finished = true;
+  }
+
+  #startTrick(dir) {
+    this.trickActive = true;
+    this.trickDir = dir;
+    this.trickAngle = 0;
+    this._trickTime = 0;
+    this.speed += TRICK_BONUS; // the per-frame clamp applies the real cap
+  }
+
+  #updateTrick(dt) {
+    if (!this.trickActive) {
+      this.trickAngle = 0;
+      return;
+    }
+    this._trickTime += dt;
+    const t = Math.min(this._trickTime / TRICK_TIME, 1);
+    const ease = 1 - Math.pow(1 - t, 3);
+    this.trickAngle = this.trickDir * Math.PI * 2 * ease;
+    if (t >= 1) {
+      this.trickActive = false;
+      this.trickAngle = 0;
+      this.trickDir = 0;
+    }
   }
 
   #crash(what) {
