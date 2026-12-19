@@ -176,7 +176,7 @@ export class Hero {
     }
     geo.setIndex(tris);
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x8b5cf6, emissive: 0x3b1173, emissiveIntensity: 0.55,
+      color: 0x8b5cf6, emissive: 0x3b1173, emissiveIntensity: 0.38,
       roughness: 0.85, side: THREE.DoubleSide,
     });
     this._capeMesh = new THREE.Mesh(geo, mat);
@@ -185,7 +185,7 @@ export class Hero {
   }
 
   _capeAnchor(col, out) {
-    out.set(-CAPE_W / 2 + col * CAPE_DX, 0.8, 0.4);
+    out.set(-CAPE_W / 2 + col * CAPE_DX, 0.8, 0.48);
     out.applyQuaternion(this.group.quaternion);
     out.add(this.group.position);
     return out;
@@ -195,7 +195,7 @@ export class Hero {
     for (let r = 0; r < CAPE_ROWS; r++) for (let c = 0; c < CAPE_COLS; c++) {
       const i = r * CAPE_COLS + c;
       const w = CAPE_W * (1 + 0.35 * (r / (CAPE_ROWS - 1))); // flared rest grid (see _buildCape)
-      this._tmp.set(-w / 2 + c * (w / (CAPE_COLS - 1)), 0.8 - r * CAPE_DY, 0.42 + r * 0.04);
+      this._tmp.set(-w / 2 + c * (w / (CAPE_COLS - 1)), 0.8 - r * CAPE_DY, 0.5 + r * 0.04);
       this._tmp.applyQuaternion(this.group.quaternion).add(this.group.position);
       this._capePos[i].copy(this._tmp);
       this._capePrev[i].copy(this._tmp);
@@ -232,13 +232,15 @@ export class Hero {
     const v = this.velocity;
     // wind blows opposite hero velocity; cape streams behind and sags under its
     // own weight, so at cruise it trails back-and-down (readable from chase cam).
-    // SB-010: wind weaker + sag stronger than the old 0.8/-13 pairing — at ~0.8x
-    // velocity the cape blew almost straight back at the chase camera and
-    // foreshortened into a blob at the shoulders; ~43deg below horizontal at
-    // cruise keeps its length on screen and clear of the torso silhouette.
-    const windX = -v.x * 1.05, windY = -v.y * 0.3, windZ = -v.z * 1.05;
+    // SB-010: sag/wind ratio tuned so at cruise the cape streams ~30deg below
+    // horizontal — just shallower than the prone body axis (~25deg at full
+    // pitch) plus the pin offset off the back, so it hangs clear behind the
+    // torso/legs instead of crossing them like a mat, while still angled
+    // down enough to keep its length on screen from the chase cam. Faster
+    // (dash) flattens it toward horizontal: the snap.
+    const windX = -v.x * 1.7, windY = -v.y * 0.3, windZ = -v.z * 1.7;
     const speed = v.length();
-    const turbBase = 2.5 + speed * 0.2 + this._capeSnapped * 6;
+    const turbBase = 2.5 + speed * 0.38 + this._capeSnapped * 6;
 
     for (let s = 0; s < steps; s++) {
       // pin top row to shoulders
@@ -255,9 +257,9 @@ export class Hero {
         const ax = windX + Math.sin(t * 7.3 + col * 1.7 + row * 1.3 + s) * turb * 0.85;
         // vertical turbulence kept low: at the old 0.7x it lifted/curled the tip
         // back up over the shoulders after a dash instead of snapping flat-back
-        const ay = -19 + windY * 0.5 + Math.sin(t * 9.1 + row * 2.2 + col * 0.6) * turb * 0.42;
+        const ay = -19 + windY * 0.5 + Math.sin(t * 9.1 + row * 2.2 + col * 0.6) * turb * 0.55;
         // ripple travels pin->tip (phase walks down the rows) + flutter across cols
-        const az = windZ + Math.sin(t * 9.0 - row * 1.6 + col * 0.7) * turb * 0.75;
+        const az = windZ + Math.sin(t * 6.5 - row * 1.6 + col * 0.7) * turb * 0.85;
         // SB-010: damp velocity RELATIVE to the hero, not absolute. Absolute
         // damping reads as a ~3.2x headwind on co-moving points (at cruise
         // ~118 accel vs 19 gravity) and blew the cape flat toward the chase
