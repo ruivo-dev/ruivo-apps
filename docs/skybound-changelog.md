@@ -1,0 +1,56 @@
+# SKYBOUND — progress & changelog
+
+The player-facing progress log for SKYBOUND. The orchestrator updates this
+file on every merge/release. Release versions live in
+`apps/skybound/version.js`; the root `CHANGELOG.md` gets an entry at first
+deploy. Design: [skybound-design.md](skybound-design.md) ·
+Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
+
+Last updated: 2026-12-19 · Current version: **0.1.0** (in development, not yet deployed)
+
+## ✅ Implemented (merged to `skybound`)
+
+- **Playable scaffold** (`863c218`): menu → 90-second run → game over →
+  shards banked. Three.js 0.187 vendored, zero-build ES modules,
+  `scripts/build.sh` verified (`dist/skybound/` builds clean).
+- **SB-005 meta/upgrades** (`7593f0a`, merged `b5b796e`): versioned
+  localStorage schema with corrupt-save migration, shards bank, three
+  upgrades ×3 levels (thrust / dash cooldown / magnet), top-5 leaderboard
+  with dates, daily seed. Pure logic, Node-tested.
+- **Release tracking** (`634d162`): `apps/skybound/version.js` mirrors the
+  Lumen Drift pattern — orchestrator bumps version + changelog on deploy.
+
+## 🚧 In progress (threads running)
+
+| Item | Work | Branch | Thread |
+|---|---|---|---|
+| SB-001 | Shell: chase camera, HUD, menus, upgrade shop, touch/gamepad input | `sb1-shell` | [SB-001](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:56bd76fb-3aa4-485f-97dd-5bfcb948709c) |
+| SB-002 | Hero flight model + animated character + verlet cape | `sb2-hero` | [SB-002](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:56e00970-8808-4530-bc29-edfd62ab209d) |
+| SB-003 | Instanced canyon city, seeded ring course, smashables, rescue drones | `sb3-world` | [SB-003](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:8492b94a-8728-40ee-85f5-30bfb0d65446) |
+| SB-004 | Pooled particles/debris/shockwaves, speed feel, WebAudio synth SFX | `sb4-fx` | [SB-004](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:b9c4826b-8bf7-4cb4-a85f-b9d02dbb28e8) |
+| SB-008 | Research: licensed CC0 hero/city assets vs. staying procedural | `sb8-assets` | [SB-008](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:dc769f7d-7afc-40bf-9a8d-c5fb1cd5333a) |
+
+Follow-up already queued into SB-001 from SB-005: wire `multipliers()` +
+`buyUpgrade` into the on-screen upgrade shop.
+
+## 📋 Planned (backlog, dispatch order)
+
+- **SB-006 — Gameplay tuning** (wave 2, after wave-1 merges): scoring ramp,
+  near-miss bonuses, rotating 20-second missions, last-10-seconds frenzy.
+- **SB-009 — Perf & feel QA** (wave 3): mobile fps budget at 390×844,
+  first-60-seconds fun check, allocation/hot-loop sweep.
+- **SB-007 — Portal + first deploy** (wave 3): portal card, root
+  `CHANGELOG.md` entry, merge `skybound → main` → live at
+  apps.ruivo.dev/skybound. **Version target: 0.2.0 “first flight”** (vertical
+  slice: all wave-1 modules playable together).
+- **Post-launch candidates** (become SB items from thread feedback):
+  CC0 hero swap if SB-008 finds a winner, ghost replays / daily-seed
+  leaderboard (backend patterns exist in Lumen Drift LD-008/LD-037),
+  new districts/biomes, photo mode.
+
+## How this file is maintained
+
+Orchestrator rule (also in the 45-minute orchestration tick): on every
+merge, move the item from *In progress* to *Implemented* with its commit
+SHA, bump `apps/skybound/version.js` at deploy time, and trim stale
+follow-ups into real `SB-*` backlog items.
