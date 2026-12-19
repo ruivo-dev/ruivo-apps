@@ -13,6 +13,7 @@ export class Player {
     this.heroId = hero.id;
     this.wtype = hero.wtype;
     this.element = hero.element;
+    this.infuse = null;
     this.chain = hero.chain;
     this.tier = 1;
     this.range = hero.range;
@@ -188,7 +189,7 @@ export class Player {
       const crit = Math.random() < this.stats.crit;
       const dmg = c.dmg * this.stats.dmgMul * this.tierMul() * (crit ? 1.8 : 1);
       const ang = Math.atan2(e.y - this.y, e.x - this.x);
-      world.damageEnemy(e, dmg, ang, { element: this.element, crit, chain: c.chain });
+      world.damageEnemy(e, dmg, ang, { element: this.element, infuse: this.infuse, crit, chain: c.chain });
       if (this.stats.lifesteal && this.hp < this.maxHp) {
         this.hp = Math.min(this.maxHp, this.hp + dmg * this.stats.lifesteal);
       }
@@ -213,6 +214,7 @@ export class Player {
         color: el.glow,
         from: 'player',
         element: this.element,
+        infuse: this.infuse,
         pierce: true,
       });
     }

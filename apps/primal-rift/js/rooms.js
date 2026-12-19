@@ -18,9 +18,9 @@ export const THEMES = [
 function makeWaves(depth, rng) {
   const pool = ['imp', 'imp'];
   if (depth >= 2) pool.push('wisp');
-  if (depth >= 3) pool.push('shade');
-  if (depth >= 4) pool.push('brute');
-  if (depth >= 6) pool.push('brute', 'shade');
+  if (depth >= 3) pool.push('shade', 'charger');
+  if (depth >= 4) pool.push('brute', 'sentinel');
+  if (depth >= 6) pool.push('brute', 'shade', 'sentinel', 'charger');
 
   const waves = [];
   const n = 2 + Math.min(3, Math.floor(depth / 2));

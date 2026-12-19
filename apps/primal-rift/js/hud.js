@@ -33,7 +33,7 @@ function wrap(ctx, str, maxW, size) {
   return lines;
 }
 
-const RARITY = { common: '#9aa8c8', rare: '#6fd0ff', element: '#ffcf6d' };
+const RARITY = { common: '#9aa8c8', rare: '#6fd0ff', element: '#ffcf6d', epic: '#d78aff' };
 
 export function drawHUD(ctx, world) {
   ctx.save();
@@ -81,8 +81,12 @@ export function drawHUD(ctx, world) {
   ctx.beginPath(); ctx.arc(ox, oy, 22, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = el.glow;
   ctx.beginPath(); ctx.arc(ox, oy, 12 + Math.sin(world.time * 5) * 2, 0, Math.PI * 2); ctx.fill();
-  text(ctx, el.name.toUpperCase(), ox, oy + 40, 10, el.light, 'center');
+  text(ctx, el.name.toUpperCase() + (p.infuse ? ` + ${ELEMENTS[p.infuse].name.toUpperCase()}` : ''), ox, oy + 40, 10, el.light, 'center');
   text(ctx, p.weaponName.toUpperCase(), ox, oy + 54, 8, '#8c98b8', 'center');
+  if (p.infuse) {
+    ctx.fillStyle = ELEMENTS[p.infuse].color;
+    ctx.beginPath(); ctx.arc(ox + 20, oy - 15, 4, 0, Math.PI * 2); ctx.fill();
+  }
 
   // ---- dash pips
   for (let i = 0; i < p.dash.max; i++) {

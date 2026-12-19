@@ -94,6 +94,37 @@ export class Audio {
       case 'ui': this.tone(440, 0.05, 'square', 0.05); break;
       case 'wave': this.tone(160, 0.3, 'sawtooth', 0.07, 60); this.noise(0.25, 0.08, 500, 0.5); break;
       case 'tele': this.tone(880, 0.08, 'sine', 0.05, 60); break;
+      case 'select':
+        this.tone(523 * p, 0.06, 'square', 0.05);
+        this.tone(784 * p, 0.12, 'triangle', 0.06, 80, 0.04);
+        break;
+      case 'evolve':
+        this.tone(392 * p, 0.10, 'triangle', 0.07, 60);
+        this.tone(523 * p, 0.12, 'triangle', 0.06, 80, 0.08);
+        this.tone(784 * p, 0.22, 'sine', 0.06, 120, 0.16);
+        this.noise(0.18, 0.04, 3200, 1.4, 0.10);
+        break;
+      case 'bossphase':
+        this.tone(70, 0.45, 'sawtooth', 0.16, -20);
+        this.tone(140 * p, 0.30, 'square', 0.05, 30, 0.04);
+        this.noise(0.40, 0.16, 240, 0.4);
+        break;
+      case 'bossdie':
+        this.tone(120, 0.80, 'sawtooth', 0.15, -80);
+        this.tone(240, 0.60, 'square', 0.06, -140, 0.08);
+        this.noise(0.70, 0.20, 420, 0.4);
+        this.noise(0.40, 0.10, 1600, 0.7, 0.20);
+        break;
+      case 'reaction':
+        this.tone(560 * p, 0.09, 'square', 0.07, 240);
+        this.tone(840 * p, 0.16, 'sine', 0.06, 320, 0.03);
+        this.noise(0.10, 0.08, 1800, 0.9);
+        break;
+      case 'boon':
+        this.tone(523 * p, 0.09, 'triangle', 0.07);
+        this.tone(659 * p, 0.09, 'triangle', 0.06, 0, 0.06);
+        this.tone(784 * p, 0.20, 'sine', 0.06, 40, 0.12);
+        break;
       default: break;
     }
   }

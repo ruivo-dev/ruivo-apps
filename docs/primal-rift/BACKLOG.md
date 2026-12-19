@@ -38,7 +38,7 @@ Last updated: 2026-12-19
 | PR-013 | Heavy attack and charged cast | WS-2 | todo | — |
 | PR-014 | Deflect/parry enemy projectiles with attacks | WS-2 | todo | — |
 | PR-020 | Enemy FSM with wind-up telegraphs + attack token | WS-3 | done | orchestrator |
-| PR-021 | Roster expansion: brute, wisp, shade, elite variants | WS-3 | blocked | enemies-agent |
+| PR-021 | Roster expansion: brute, wisp, shade, elite variants | WS-3 | done | enemies-agent |
 | PR-022 | Boss: the Rift Warden (multi-phase) | WS-3 | done | orchestrator |
 | PR-023 | Arena hazards: fire vents, collapsing floor | WS-3 | todo | — |
 | PR-030 | Verlet ragdolls with constraints, walls, friction | WS-4 | done | orchestrator |
@@ -46,22 +46,22 @@ Last updated: 2026-12-19
 | PR-032 | Ragdoll-vs-ragdoll collision and pushable props | WS-4 | todo | — |
 | PR-033 | Kill slow-motion and impact emphasis | WS-4 | done | orchestrator |
 | PR-040 | Boons v1 (16 picks, 3 offered per chamber) | WS-5 | done | orchestrator |
-| PR-041 | Threshold hub + persistent Sigils bought with Embers | WS-5 | blocked | progression-agent |
-| PR-042 | Room types: elite, shop, rest, boss gate | WS-5 | blocked | progression-agent |
+| PR-041 | Threshold hub + persistent Sigils bought with Embers | WS-5 | done | progression-agent |
+| PR-042 | Room types: elite, shop, rest, boss gate | WS-5 | done | progression-agent |
 | PR-043 | Build synergy tags and set bonuses | WS-5 | todo | — |
 | PR-050 | Procedural pixel art v1 (player, imps, floor, HUD) | WS-6 | done | orchestrator |
-| PR-051 | Player character sheet and animation states | WS-6 | blocked | art-agent |
-| PR-052 | Enemy silhouettes that read at a glance | WS-6 | blocked | art-agent |
+| PR-051 | Player character sheet and animation states | WS-6 | done | art-agent |
+| PR-052 | Enemy silhouettes that read at a glance | WS-6 | done | art-agent |
 | PR-053 | Per-depth arena theming | WS-6 | done | orchestrator |
 | PR-060 | Synthesized SFX table | WS-7 | done | orchestrator |
-| PR-061 | Adaptive music (layers per depth/combat) | WS-7 | todo | — |
+| PR-061 | Adaptive music (layers per depth/combat) | WS-7 | done | audio-agent |
 | PR-070 | Headless Playwright smoke run (boot → fight → boons → depth) | WS-8 | done | orchestrator |
 | PR-071 | Deterministic replay regression tests | WS-8 | todo | — |
 | PR-072 | Balance pass: enemy pressure is too low (bot cleared depth 3 at 85 HP) | WS-8 | todo | — |
 | PR-080 | Hero/weapon framework + character select (Ember, Tide, Gale) | WS-2 | done | orchestrator |
 | PR-081 | Ranged elemental casts (bolt, wave, spikes, vortex, chain, pull bolt) | WS-2 | done | orchestrator |
 | PR-082 | Weapon evolution tiers (3 per run, announced) | WS-2 | done | orchestrator |
-| PR-083 | Hero element vs. boon infusion identity (element boons currently replace the hero element) | WS-5 | todo | — |
+| PR-083 | Hero element vs. boon infusion identity (element boons now infuse, never replace) | WS-5 | done | orchestrator |
 | PR-084 | Character-select portraits and hero-specific idle art | WS-6 | todo | — |
 | PR-085 | Add Stone, Storm and Null heroes | WS-2 | todo | — |
 | PR-086 | Per-weapon balance (bow/melee dps, kiting viability) | WS-8 | todo | — |
@@ -75,14 +75,25 @@ Last updated: 2026-12-19
 
 ## Active agents
 
-| Agent | Owns (files) | Items |
-|---|---|---|
-| elements-agent | `js/elements.js`, `js/spells.js`, `docs/primal-rift/elements.md` | PR-011 |
-| enemies-agent | `js/enemies.js`, `docs/primal-rift/bestiary.md` | PR-021 |
-| progression-agent | `js/boons.js`, `js/hub.js`, `docs/primal-rift/progression.md` | PR-041, PR-042 |
-| art-agent | `js/art.js`, `docs/primal-rift/art.md` | PR-051, PR-052 |
+Wave 1 complete: elements, enemies, progression, audio and art all landed and
+were integrated. No agents active.
 
 ## Log
+
+- **2026-12-19 (wave 1 done)** — SubQ-model agent wave completed:
+  - enemies-agent: sentinel (directional shield) and charger (anti-kite dash),
+    elite affixes (volatile/swift/armored), follow-up combos, retreats,
+    flanking, enrage; seeded deterministic AI.
+  - progression-agent: 32 weighted boons with tag synergy, 8 Sigils and the
+    Ember meta economy, room-type scheduler.
+  - audio-agent: adaptive layered music (drone/pulse/arp/boss) plus six cues,
+    wired into main + boss.
+  - art-agent: distinct Ember/Tide/Gale silhouettes, refined enemy looks,
+    tier glow, fallback riftling.
+  Integration: wave pool includes the new foes, element boons now infuse
+  instead of replacing the hero element, epic rarity color added. Headless
+  suite passes: all three hero kits connect, Gale run reaches depth 4 with a
+  tier-2 weapon, Warden clears phases 1→2→3, zero page errors.
 
 - **2026-12-19 (later)** — Second agent wave tried after the user reported the
   provider error gone; all four subagents (art, enemies, progression, audio)

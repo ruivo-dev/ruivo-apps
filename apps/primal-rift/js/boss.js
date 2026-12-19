@@ -62,7 +62,7 @@ export class Warden {
       world.addText(this.x, this.y - 34, `PHASE ${ph}`, PHASE[ph - 1].glow, 8);
       world.shake = Math.max(world.shake, 14);
       world.hitstop = Math.max(world.hitstop, 0.12);
-      world.audio.play('boom');
+      world.audio.play('bossphase');
     }
 
     const p = world.player;

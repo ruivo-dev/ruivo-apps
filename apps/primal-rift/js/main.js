@@ -5,6 +5,7 @@ import { WW, WH, PX, SW, SH, STEP, PLAY, DEPTHS } from './config.js';
 import { makeRng, clamp, dist, angleTo } from './rng.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
+import { Music } from './music.js';
 import { Particles } from './particles.js';
 import { Player } from './player.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
@@ -47,7 +48,8 @@ const VIGNETTE = (() => {
 const input = new Input();
 input.attach(window);
 const audio = new Audio();
-window.addEventListener('keydown', () => audio.init(), { once: true });
+const music = new Music();
+window.addEventListener('keydown', () => { audio.init(); music.start(audio); }, { once: true });
 
 const particles = new Particles(1500);
 const meta = loadMeta();
@@ -143,7 +145,7 @@ world.killBoss = (b, ang) => {
   world.slowmo = 0.55;
   world.flash = 0.05;
   world.addText(b.x, b.y - 30, 'WARDEN SLAIN', '#ffe28a', 8);
-  audio.play('die', -0.4);
+  audio.play('bossdie', -0.4);
   audio.play('boom', -0.3);
 };
 
@@ -168,7 +170,7 @@ world.damageEnemy = (e, dmg, ang, opts = {}) => {
     world.addText(e.x, e.y - 20, react.name, react.color, 6);
     particles.ring(e.x, e.y, react.color, 10, 55, 0.3);
     world.burst = { t: 0.15, x: e.x, y: e.y, color: react.color, r: 42 };
-    audio.play('crit', 0.1);
+    audio.play('reaction', 0.1);
     world.shake = Math.max(world.shake, 5);
     if (react.key === 'conduct') {
       const extra = world.enemies
@@ -193,6 +195,10 @@ world.damageEnemy = (e, dmg, ang, opts = {}) => {
     }
   }
   e.hurt(dmg, ang, world, opts);
+  if (opts.infuse && opts.infuse !== opts.element) {
+    const inf = ELEMENTS[opts.infuse];
+    if (inf) applyStatus(e, inf.status, 0.8);
+  }
   if (opts.noChain) return;
   if (opts.element === 'lightning' && !e.dead && e.statuses.shock) {
     const targets = world.enemies
@@ -294,6 +300,7 @@ world.spawnProjectile = (o) => {
 world.offerBoons = () => {
   world.choice = offerBoons(world.rng, world.boonIds, 3);
   audio.play('pick');
+  music.setMood({ combat: 0 });
 };
 
 world.playerDied = () => {
@@ -302,6 +309,7 @@ world.playerDied = () => {
   world.shake = 14;
   world.flash = 0.05;
   audio.play('die');
+  music.setMood({ combat: 0, boss: 0 });
   particles.burst(world.player.x, world.player.y, { n: 26, color: '#ff6d7a', speed: 90, life: 0.9, hot: true });
   if (world.ragdollsEnabled) {
     world.ragdolls.push(spawnHumanoid(world.player.x, world.player.y, {
@@ -343,6 +351,10 @@ function newRun(heroId = 'ember') {
   world.chamber = new Chamber(1, makeRng(world.rng.int(1, 1e9)));
   world.boss = null;
   world.chamber.start(world);
+  if (audio.ctx) music.start(audio);
+  music.setMood({ depth: world.depth, combat: 0, boss: 0, hp: 1 });
+  lastCombat = -1;
+  lastHpBucket = -1;
 }
 
 function nextChamber() {
@@ -352,6 +364,12 @@ function nextChamber() {
   world.hpLag = world.player.hp;
   world.chamber = new Chamber(world.depth, makeRng(world.rng.int(1, 1e9)));
   world.chamber.start(world);
+  music.setMood({
+    depth: world.depth,
+    combat: 0,
+    boss: world.chamber.isBoss ? 1 : 0,
+    hp: world.player.hp / world.player.maxHp,
+  });
 }
 
 function syncWeaponTier() {
@@ -362,7 +380,7 @@ function syncWeaponTier() {
     p.tier = tier;
     world.addText(p.x, p.y - 28, 'WEAPON EVOLVED', '#ffe28a', 7);
     world.particles.ring(p.x, p.y, '#ffe28a', 16, 90, 0.5);
-    world.audio.play('pick');
+    world.audio.play('evolve');
   }
 }
 
@@ -373,8 +391,23 @@ function pickBoon(i) {  const b = world.choice && world.choice[i];
   world.runBoons.push(b.name);
   world.choice = null;
   world.paused = false;
-  audio.play('pick');
+  audio.play('boon');
+  music.setMood({ combat: 0 });
   nextChamber();
+}
+
+let lastCombat = -1;
+let lastHpBucket = -1;
+
+function updateMusicMood() {
+  const p = world.player;
+  if (!p || world.mode !== 'run') return;
+  const combat = world.enemies.some((e) => !e.dead) ? 1 : 0;
+  const hpBucket = Math.ceil((p.hp / p.maxHp) * 10);
+  if (combat === lastCombat && hpBucket === lastHpBucket) return;
+  lastCombat = combat;
+  lastHpBucket = hpBucket;
+  music.setMood({ combat, boss: world.boss ? 1 : 0, hp: p.hp / p.maxHp });
 }
 
 // ---------------------------------------------------------------- tick
@@ -393,7 +426,8 @@ function tick() {
     if (input.tap('b3')) { newRun(HERO_ORDER[2]); return; }
     if (input.tap('light') || input.tap('confirm') || input.tap('cast')) {
       audio.init();
-      audio.play('ui');
+      music.start(audio);
+      audio.play('select');
       newRun(HERO_ORDER[world.selectIndex]);
     }
     return;
@@ -432,6 +466,7 @@ function tick() {
   separateBodies();
 
   world.chamber.update(dt, world);
+  updateMusicMood();
   updateProjectiles(dt);
 
   for (const rd of world.ragdolls) rd.update(dt, world.bounds);
@@ -570,6 +605,19 @@ function render() {
   if (p && p.alive) items.push({ y: p.y, f: () => p.draw(actx, world.time) });
   items.sort((a, b) => a.y - b.y);
   for (const it of items) it.f();
+
+  // status pips above foes: one colored dot per active element status
+  for (const e of world.enemies) {
+    if (e.dead || !e.statuses) continue;
+    let i = 0;
+    for (const k in e.statuses) {
+      const st = STATUS[k];
+      if (!st) continue;
+      actx.fillStyle = st.color;
+      actx.fillRect(Math.round(e.x) - 6 + i * 4, Math.round(e.y - e.r - 10), 2, 2);
+      i++;
+    }
+  }
 
   particles.draw(actx);
 }
