@@ -87,6 +87,7 @@ function dynResObserve(frameMs) {
     renderer.setSize(innerWidth, innerHeight, false);
   }
   dynWinT = 0; dynWinDt = 0; dynWinN = 0;
+  syncPostQuality(); // SB-033: once per 2s window, never in the per-frame hot path
 }
 applyPixelRatio();
 const scene = new THREE.Scene();
@@ -147,6 +148,35 @@ try {
   console.warn("[skybound] post-processing unavailable; rendering direct.", err);
 }
 try { fx.setQuality(qualityTier); } catch {}
+
+/* ---------------- SB-033: runtime post tier (follows dynamic resolution) ----------------
+   SB-032 made the post tier a boot decision. Now the composer follows the
+   existing dynamic-resolution tier: once it has stepped down to DPR <= 1.25
+   the post chain drops to "low" (no bloom/aberration, DPR cap 1); when it
+   recovers to 1.5 it may return to "high". Switches are limited to one per
+   POST_QUALITY_HYSTERESIS seconds of play (dynTime only advances while
+   playing) so a frame time sitting on a threshold cannot thrash the render
+   targets, and setQuality(sameTier) inside post.js is a no-op anyway.
+   Desktop (pixel-ratio cap 2) never moves dynTier and keeps its boot tier. */
+const POST_QUALITY_HYSTERESIS = 3; // seconds between switches
+let postQualityTier = qualityTier;
+let postQualityChangedAt = 0; // dynTime of the last switch; 0 = first switch waits one window
+function desiredPostQuality() {
+  if (!post) return null;
+  if (pixelRatioCap() > 1.5) return postQualityTier; // desktop: dyn tiers are frozen
+  return DYN_TIERS[dynTier] <= 1.25 ? "low" : "high";
+}
+function syncPostQuality(force = false) {
+  if (!post) return false;
+  const want = desiredPostQuality();
+  if (!want || want === postQualityTier) return false;
+  if (!force && dynTime - postQualityChangedAt < POST_QUALITY_HYSTERESIS) return false;
+  try { post.setQuality(want); } catch { return false; }
+  try { fx.setQuality(want); } catch {} // same tier decision for FX emission caps
+  postQualityTier = want;
+  postQualityChangedAt = dynTime;
+  return true;
+}
 
 const sound = new Sound();
 const meta = normalizeMeta(loadMeta());
@@ -1393,11 +1423,13 @@ canvas.addEventListener("wheel", (e) => {
   photoRadius = THREE.MathUtils.clamp(photoRadius * Math.exp(e.deltaY * 0.0012), PHOTO_R_MIN, PHOTO_R_MAX);
 }, { passive: false });
 function capturePhotoBlob() {
-  renderer.render(scene, camera); // render-on-demand (see section note), then read buffer in this task
+  // SB-033: render through the composer (bloom/grade included in the PNG);
+  // renderFrame falls back to the direct renderer when post is unavailable.
+  renderFrame(0);
   return new Promise((resolve) => { try { canvas.toBlob((b) => resolve(b), "image/png"); } catch { resolve(null); } });
 }
 function capturePhotoDataUrl() {
-  renderer.render(scene, camera);
+  renderFrame(0); // SB-033: same composer path as the downloaded PNG
   try { return canvas.toDataURL("image/png"); } catch { return null; }
 }
 async function capturePhoto() {
@@ -2099,9 +2131,17 @@ try {
     // atmosphere easing targets/live values and the grade reactions.
     get post() { return post; },
     getPost: () => ({
-      active: !!post, failed: postFailed, renders: postRenders, tier: qualityTier,
+      active: !!post, failed: postFailed, renders: postRenders,
+      tier: postQualityTier, bootTier: qualityTier,
       quality: post?.quality || null, enabled: post ? !!post.enabled : false,
       pixelSize: post ? [post.pixelWidth, post.pixelHeight] : null,
+      // SB-033: composer stats (tier/width/height/bloom/passes/drawCalls/bytes)
+      // + the dynamic switch bookkeeping the hysteresis harness reads.
+      stats: (() => { try { return post?.getStats() || null; } catch { return null; } })(),
+      qualitySync: {
+        hysteresis: POST_QUALITY_HYSTERESIS, changedAt: postQualityChangedAt,
+        dynTime, dynTier, desired: desiredPostQuality(),
+      },
       grade: post ? { ...post.grade } : null,
       reduced: !!(post && post._reduced), reducedMotion: applied.reducedMotion,
       dashKick, warm: warmGrade, storm: stormLevel,
@@ -2115,6 +2155,17 @@ try {
         near: world.atmosphere.fogNear, far: world.atmosphere.fogFar,
       } : null,
     }),
+    // SB-033 QA: force a post tier (also restarts the hysteresis window so the
+    // dynamic sync doesn't immediately undo it) and read the composer stats.
+    setPostQuality: (name) => {
+      if (!post || !["high", "medium", "low"].includes(name)) return post?.quality || null;
+      try { post.setQuality(name); } catch { return post?.quality || null; }
+      postQualityTier = post.quality;
+      postQualityChangedAt = dynTime;
+      try { fx.setQuality(postQualityTier); } catch {}
+      return postQualityTier;
+    },
+    getPostStats: () => { try { return post?.getStats() || null; } catch { return null; } },
     // SB-021 QA: the canonical input every source funnels into, plus the
     // tuning values so a harness can read the final scheme.
     getInput: () => ({ ..._input }),
