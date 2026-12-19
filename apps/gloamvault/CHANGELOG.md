@@ -1,5 +1,9 @@
 # Gloamvault changelog
 
+## 0.10.1 - 2026-12-19
+
+- Every regular enemy now has a two-frame idle/move animation (breathing
+  squash, bob and alternating legs) played through Phaser animations.
 ## 0.10.0 - 2026-12-19
 
 - 10 new relics with real build identities and two new synergy sets

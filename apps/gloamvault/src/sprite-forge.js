@@ -382,10 +382,13 @@ function fillPolygon(grid, points, ramp, toneFn) {
   }
 }
 
-function drawMonster(grid, cfg) {
+function drawMonster(grid, cfg, frame = 0) {
   const cx = 16;
-  const cy = cfg.small ? 19 : 17;
+  const bob = frame ? 1 : 0;
+  const cy = (cfg.small ? 19 : 17) + bob;
   const ramp = cfg.ramp;
+  const rx = (cfg.rx ?? 9) + (frame ? 1 : 0);
+  const ry = (cfg.ry ?? 8) - (frame ? 1 : 0);
 
   const shade = (x, y) => {
     let t = 2;
@@ -408,8 +411,6 @@ function drawMonster(grid, cfg) {
     circle(grid, cx, cy, r, ramp, 3);
     circle(grid, cx - 1, cy - 1, Math.max(1, r - 3), ramp, 4);
   } else {
-    const rx = cfg.rx ?? 9;
-    const ry = cfg.ry ?? 8;
     fillEllipse(grid, cx, cy, rx, ry, ramp, shade);
     if (cfg.body === "wisp") {
       for (let i = 0; i < 6; i++) {
@@ -453,14 +454,14 @@ function drawMonster(grid, cfg) {
 
   if (cfg.legs) {
     for (let i = 0; i < cfg.legs; i++) {
-      const x = cx - cfg.legs + 1 + i * 2;
-      const dir = i % 2 ? 1 : -1;
+      const x = cx - cfg.legs + 1 + i * 2 + (frame && i % 2 ? 1 : 0);
+      const dir = (i % 2 ? 1 : -1) * (frame ? -1 : 1);
       line(
         grid,
         x,
-        cy + (cfg.ry ?? 8) - 2,
+        cy + (ry ?? 8) - 2,
         x + dir,
-        cy + (cfg.ry ?? 8) + (cfg.legLen ?? 4),
+        cy + (ry ?? 8) + (cfg.legLen ?? 4),
         ramp,
         1,
         1,
@@ -518,13 +519,39 @@ function drawMonster(grid, cfg) {
 
 export function buildEnemySprites(scene) {
   for (const [key, cfg] of Object.entries(MONSTERS)) {
-    const grid = makeGrid();
-    drawMonster(grid, cfg);
-    outline(grid);
-    rimLight(grid);
+    const frames = [0, 1].map((frame) => {
+      const grid = makeGrid();
+      drawMonster(grid, cfg, frame);
+      outline(grid);
+      rimLight(grid);
+      const frameKey = `${key}-${frame}`;
+      if (scene.textures.exists(frameKey)) scene.textures.remove(frameKey);
+      bakeFrame(scene, frameKey, grid, 2);
+      return { key: frameKey };
+    });
+
+    // Keep the base key for anything that references the texture directly.
     if (scene.textures.exists(key)) scene.textures.remove(key);
-    bakeFrame(scene, key, grid, 2);
+    bakeFrame(scene, key, composeMonsterGrid(cfg, 0), 2);
+
+    const animKey = `mon-${key}`;
+    if (!scene.anims.exists(animKey)) {
+      scene.anims.create({
+        key: animKey,
+        frames,
+        frameRate: 2.6,
+        repeat: -1,
+      });
+    }
   }
+}
+
+function composeMonsterGrid(cfg, frame) {
+  const grid = makeGrid();
+  drawMonster(grid, cfg, frame);
+  outline(grid);
+  rimLight(grid);
+  return grid;
 }
 
 // ---------------------------------------------------------------------------

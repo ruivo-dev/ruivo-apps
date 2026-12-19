@@ -49,6 +49,7 @@ export class Enemy {
       this.sprite.height / 2 - def.radius,
     );
     this.sprite.setData("ref", this);
+    if (scene.anims.exists(`mon-${def.tex}`)) this.sprite.play(`mon-${def.tex}`);
     this.shadow = scene.add
       .image(x, y + def.radius, "shadow")
       .setDepth(4)
