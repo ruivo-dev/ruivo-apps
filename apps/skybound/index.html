@@ -57,8 +57,8 @@
     <span class="photo-hint">Drag / right stick to orbit · Scroll / pinch / triggers to zoom · F or Esc to resume</span>
   </div>
   <div id="photo-flash" aria-hidden="true"></div>
-  <!-- SB-020 Storm Rush: white strike flash (CSS opacity pulse, no per-frame cost) -->
-  <div id="storm-flash" aria-hidden="true"></div>
+  <!-- SB-027: pursuit-drone proximity vignette (pulsed by JS, throttled) -->
+  <div id="pursuer-warning" aria-hidden="true"></div>
 
   <div class="overlay" id="overlay">
     <div class="panel">
@@ -103,6 +103,7 @@
 
       <button id="play-btn">Take off</button>
       <button id="to-menu-btn" class="ghost-btn" hidden>Menu</button>
+      <div class="menu-tools"><button id="settings-btn" class="ghost-btn" type="button">⚙ Settings</button></div>
       <p class="controls-note">Auto-cruise flies forward · W/↑ climb · S/↓ brake · A/D or ←/→ steer · SPACE/SHIFT dash<br>P pause · F photo mode · Touch: left thumb steers · right buttons dash/brake · gamepad stick matches</p>
       <p class="version-note" id="version-note"></p>
     </div>
@@ -118,8 +119,21 @@
         <button id="pause-restart-btn" class="ghost-btn">Restart run</button>
         <button id="pause-menu-btn" class="ghost-btn">Menu</button>
         <button id="pause-photo-btn" class="ghost-btn">📷 Photo</button>
+        <button id="pause-settings-btn" class="ghost-btn">⚙ Settings</button>
       </div>
       <p class="controls-note">P / Esc or Start button resumes · F opens photo mode<br>Photo mode gamepad: right stick orbits · triggers zoom</p>
+    </div>
+  </div>
+
+  <!-- SB-027 settings (opened from the menu or the pause panel; fields are
+       generated from meta.js SETTINGS so the UI can never drift from the schema) -->
+  <div class="overlay hidden" id="settings-overlay">
+    <div class="panel panel-small settings-panel">
+      <div class="logo logo-small">SKYBOUND</div>
+      <h1>SETTINGS</h1>
+      <div class="settings-fields" id="settings-fields"></div>
+      <button id="settings-close-btn" type="button">Done</button>
+      <p class="controls-note">Changes apply instantly and are saved on this device.</p>
     </div>
   </div>
 

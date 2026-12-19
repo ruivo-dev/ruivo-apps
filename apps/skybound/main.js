@@ -4,7 +4,7 @@ import * as THREE from "./three.module.min.js";
 import { Hero } from "./hero.js";
 import { World } from "./world.js";
 import { FX, Sound } from "./fx.js";
-import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta, modeBest, setModeBest } from "./meta.js";
+import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta, modeBest, setModeBest, SETTINGS, SETTING_KEYS, getSetting, setSetting, paletteFor } from "./meta.js";
 import { SKYBOUND_VERSION } from "./version.js";
 import { createSkyboundOnline } from "./net.js"; // SB-015: SB-014 online client (daily board + ghosts)
 
@@ -92,6 +92,17 @@ const sound = new Sound();
 const meta = normalizeMeta(loadMeta());
 sound.setMuted(meta.muted);
 
+// SB-027 wiring: every wave-5 FX call goes through tryFx so the call is
+// guarded (typeof check, try/catch) and QA can prove which hooks fired.
+const wireCounts = { lightningFlash: 0, rainSplash: 0, ringShatter: 0, dashAfterimages: 0, comboBurst: 0 };
+function tryFx(name, ...args) {
+  const fn = fx?.[name];
+  if (typeof fn !== "function") return false;
+  try { fn.apply(fx, args); } catch { return false; }
+  wireCounts[name] = (wireCounts[name] || 0) + 1;
+  return true;
+}
+
 // SB-015 online client (created once at boot). net.js is failure-tolerant by
 // design (every call resolves with an empty-but-valid fallback, nothing
 // throws); the try/catch here additionally keeps even a construction failure
@@ -150,7 +161,10 @@ const els = {
   modeChip: $("mode-chip"), modeSelect: $("mode-select"),
   modeClassicBtn: $("mode-classic"), modeStormBtn: $("mode-storm"),
   modeClassicBest: $("mode-classic-best"), modeStormBest: $("mode-storm-best"),
-  stormFlash: $("storm-flash"),
+  // SB-027: pursuer warning vignette + settings panel (menu/pause gear).
+  pursuerWarning: $("pursuer-warning"),
+  settingsOverlay: $("settings-overlay"), settingsFields: $("settings-fields"),
+  settingsBtn: $("settings-btn"), pauseSettingsBtn: $("pause-settings-btn"), settingsCloseBtn: $("settings-close-btn"),
 };
 
 /* ---------------- Upgrades (meta: multipliers / nextCost / buyUpgrade) ---------------- */
@@ -230,7 +244,7 @@ const MODES = {
 let mode = "classic";
 // Storm Rush run state (SB-020): counters for the HUD/report + per-hazard
 // reaction keys so one strike pays at most once per kind per run.
-let stormHits = 0, stormNears = 0, stormFlashes = 0, lastHazard = null, stormFlashTimer = 0;
+let stormHits = 0, stormNears = 0, stormFlashes = 0, lastHazard = null, lastFlashAt = -1, lastFlashIntensity = 0;
 const hazardHitKeys = new Set();
 const hazardNearKeys = new Set();
 let hazardQaId = 1;
@@ -470,7 +484,13 @@ function resetRun() {
   // SB-020 Storm Rush run state.
   stormHits = 0; stormNears = 0; stormFlashes = 0; lastHazard = null;
   hazardHitKeys.clear(); hazardNearKeys.clear();
-  els.stormFlash?.classList.remove("go");
+  // SB-027 wave-5 wiring state: pursuer reactions, strike flashes, splashes.
+  pursuerWarns = 0; pursuerHits = 0; pursuerDodges = 0;
+  pursuerHitCd = 0; pursuerWarnCd = 0; rainSplashAcc = 0;
+  pursuerWarnedAt.clear(); pursuerDodgeIds.clear(); seenHazardIds.clear();
+  lastFlashAt = -1; lastFlashIntensity = 0;
+  clearTimeout(pursuerWarnTimer);
+  els.pursuerWarning?.classList.remove("on");
   startMission(0);
   snapCamera();
 }
@@ -511,6 +531,9 @@ function endRun() {
   setModeBest(meta, mode, score); // SB-020: per-mode best (also keeps legacy meta.best in sync)
   try { addScore(meta, score, new Date().toISOString().slice(0, 10)); } catch { addScore(meta, score); }
   saveMeta(meta);
+  try { hero.playVictory?.(); } catch {} // SB-024 x SB-027: arms-up pose behind the panel
+  clearTimeout(pursuerWarnTimer);
+  els.pursuerWarning?.classList.remove("on");
   setState("over");
   renderModeSelect(); // per-mode best labels / chip reflect the new record
   els.overlayTitle.textContent = "TIME UP!";
@@ -588,15 +611,18 @@ els.photoBtn?.addEventListener("click", () => { togglePhotoMode(); els.photoBtn.
 els.pausePhotoBtn?.addEventListener("click", () => { enterPhotoMode(); els.pausePhotoBtn.blur?.(); });
 els.photoResumeBtn?.addEventListener("click", () => { sfx("ui"); exitPhotoMode(); els.photoResumeBtn.blur?.(); });
 els.photoCaptureBtn?.addEventListener("click", () => { capturePhoto(); els.photoCaptureBtn.blur?.(); });
+function setMuted(muted, persist = true) {
+  meta.muted = !!muted;
+  try { sound.setMuted(meta.muted); } catch {}
+  if (persist) saveMeta(meta);
+  if (els.muteBtn) els.muteBtn.textContent = meta.muted ? "🔇" : "🔊";
+  if (settingsInputs.muted) settingsInputs.muted.checked = meta.muted;
+}
 function toggleMute() {
   sound.resume(); // SB-009: unmuting is a gesture — make sure the ctx is running
-  meta.muted = !meta.muted;
-  sound.setMuted(meta.muted);
-  saveMeta(meta);
-  els.muteBtn.textContent = meta.muted ? "🔇" : "🔊";
+  setMuted(!meta.muted);
 }
 els.muteBtn.addEventListener("click", () => { toggleMute(); els.muteBtn.blur?.(); });
-els.muteBtn.textContent = meta.muted ? "🔇" : "🔊";
 // SB-009: unlock audio on ANY first gesture (shop buys, menu taps on iOS where
 // only some handlers called resume). Sound.resume() no-ops once running.
 for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => sound.resume(), { capture: true });
@@ -638,6 +664,8 @@ function bumpCombo() {
   combo = Math.min(9, combo + 1);
   comboT = COMBO_WINDOW;
   showCombo();
+  // SB-025 x SB-027: milestone burst at 3/5/7/9, anchored on the hero.
+  if (combo === 3 || combo === 5 || combo === 7 || combo === 9) tryFx("comboBurst", hero.position, combo);
 }
 function refreshCombo() {
   comboT = COMBO_WINDOW;
@@ -725,8 +753,11 @@ function syncItem(item) {
 world.onRing = (ring) => {
   if (!ring || ring._scored || state !== "playing") return;
   ring._scored = true; ring.taken = true;
+  const pos = itemPos(ring);
+  const ringHex = (() => { try { return ring.mesh?.material?.color?.getHex?.() ?? 0x22d3ee; } catch { return 0x22d3ee; } })();
   if (ring.mesh) ring.mesh.visible = false;
-  addHit(SCORE.rings, itemPos(ring), 0x22d3ee, "RING", "rings", 26, 9);
+  addHit(SCORE.rings, pos, ringHex, "RING", "rings", 26, 9);
+  tryFx("ringShatter", pos, ringHex); // SB-025 x SB-027: torus fragments on pickup
   sfx("pickup", combo);
 };
 world.onSmash = (item) => {
@@ -751,10 +782,16 @@ world.onRescue = (d) => {
 };
 
 hero.onEvent = (kind, data) => {
+  if (state !== "playing") return; // game-over victory coasting must not score
   if (kind === "dash") {
     fovKick = 8;
     addShake(0.12);
-    if (typeof fx.dashKick === "function") { try { fx.dashKick(); } catch {} }
+    // SB-025 x SB-027: exact hero-space afterimages (dashKick's built-in copies
+    // are camera-relative; with hero data available we prefer the real thing).
+    if (typeof fx.dashAfterimages === "function") {
+      tryFx("dashAfterimages", hero.position, hero.velocity);
+      try { fx.kick?.(0.15); } catch {}
+    } else if (typeof fx.dashKick === "function") { try { fx.dashKick(); } catch {} }
     else { try { fx.kick?.(0.15); } catch {} }
     sfx("dash");
   } else if (kind === "wallHit") {
@@ -782,6 +819,8 @@ const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, brake: fals
 const STICK_R = 52;
 
 addEventListener("keydown", (e) => {
+  // SB-027: the settings panel owns the keyboard while it is open (Esc closes).
+  if (settingsOpen) { if (!e.repeat && e.code === "Escape") closeSettings(); return; }
   // SB-015: typing a pilot name must not steer the hero or trigger Enter-to-start.
   if (e.target?.closest?.("input, textarea, select")) return;
   const code = e.code;
@@ -921,8 +960,12 @@ function readInput(dt = 0) {
   const turnStep = d / TURN;
   // Brake-first: while braking, the downward steer fades out so S/↓ stops you
   // instead of power-diving into the street (hover assist then settles y).
-  const steerY = ty * (1 - brakeAxis);
-  steer.mx = rampTo(steer.mx, tx, turnStep);
+  // SB-026 x SB-027: sensitivity scales every steer source; invert Y flips the
+  // steer axis only (the brake axis stays physical: down still brakes).
+  const sens = applied.sensitivity;
+  const steerYRaw = applied.invertY ? -ty : ty;
+  const steerY = THREE.MathUtils.clamp(steerYRaw * sens, -1, 1) * (1 - brakeAxis);
+  steer.mx = rampTo(steer.mx, THREE.MathUtils.clamp(tx * sens, -1, 1), turnStep);
   steer.my = rampTo(steer.my, steerY, turnStep);
   const mag = Math.hypot(steer.mx, steer.my);
   if (mag > MAX_SPEED) { steer.mx *= MAX_SPEED / mag; steer.my *= MAX_SPEED / mag; }
@@ -994,7 +1037,7 @@ function updateCamera(dt) {
   camera.rotateZ(bank);
 
   fovKick *= Math.exp(-3 * dt);
-  const targetFov = 62 + speedN * 13 + fovKick;
+  const targetFov = baseFov + speedN * 13 + fovKick; // SB-027: base FOV from settings
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-8 * dt));
     camera.updateProjectionMatrix();
@@ -1178,6 +1221,7 @@ async function capturePhoto() {
 const STORM_HIT_PENALTY = 50;   // small score penalty on a strike hit
 const STORM_NEAR_BONUS = 100;   // reward for skimming a bolt (< radius*2)
 const STORM_HIT_RADIUS = 5;     // fallback when a hazard omits radius
+const seenHazardIds = new Set(); // SB-027: one lightning flash per strike record
 const _hazPoint = new THREE.Vector3();
 const _hazP = { x: 0, y: 0, z: 0 }; // reused: no per-frame allocation in the hazard loop
 
@@ -1200,15 +1244,12 @@ function hazardXYZ(h, out) {
 function hazardKey(h, p) {
   return `${Number.isFinite(h?.id) ? h.id : "?"}@${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}`;
 }
-function stormFlash(holdMs = 130) {
+function stormFlash(intensity = 1) {
   stormFlashes++;
-  if (!els.stormFlash) return;
-  els.stormFlash.classList.remove("go");
-  void els.stormFlash.offsetWidth; // restart the CSS fade
-  els.stormFlash.classList.add("go");
-  clearTimeout(stormFlashTimer);
-  // setTimeout survives page hide; the class removal is a no-op if gone.
-  stormFlashTimer = setTimeout(() => els.stormFlash?.classList.remove("go"), Math.max(40, holdMs));
+  lastFlashAt = elapsed; lastFlashIntensity = intensity;
+  // SB-027: the old #storm-flash CSS overlay path is retired in favour of
+  // SB-025's fx.lightningFlash (itself reduced-motion aware, pooled, capped).
+  tryFx("lightningFlash", intensity);
 }
 function onHazardHit(p) {
   stormHits++;
@@ -1227,7 +1268,7 @@ function onHazardHit(p) {
   try { fx.shockwave?.(_hazPoint, 0xcfe8ff); } catch {}
   try { fx.kick?.(0.7); } catch {}
   try { fx.burst?.(_hazPoint, 0xe0eaff, 26, 13); } catch {}
-  stormFlash();
+  stormFlash(1.4);
   popup(`STRUCK −${STORM_HIT_PENALTY}`, _hazPoint, "bad");
   if (typeof sound?.thunder === "function") sfx("thunder"); else sfx("smash");
 }
@@ -1251,21 +1292,309 @@ function updateHazards() {
     if (Number.isFinite(h.ttl) && h.ttl <= 0) continue;
     if (!hazardXYZ(h, _hazP)) continue;
     const p = _hazP;
+    // SB-027: a fresh strike is a lightning event for the FX layer (the old
+    // #storm-flash CSS overlay is retired); closer strikes flash brighter.
+    const strikeKey = hazardKey(h, p);
+    if (!seenHazardIds.has(strikeKey)) {
+      seenHazardIds.add(strikeKey);
+      const strikeDist = Math.hypot(hero.position.x - p.x, hero.position.y - p.y, hero.position.z - p.z);
+      stormFlash(THREE.MathUtils.clamp(1.3 - strikeDist / 90, 0.35, 1.3));
+    }
     const radius = Number.isFinite(h.radius) && h.radius > 0 ? h.radius : STORM_HIT_RADIUS;
     const dist = Math.hypot(hero.position.x - p.x, hero.position.y - p.y, hero.position.z - p.z);
     if (dist <= radius) {
-      const key = hazardKey(h, p);
-      if (hazardHitKeys.has(key)) continue;
-      hazardHitKeys.add(key);
+      if (hazardHitKeys.has(strikeKey)) continue;
+      hazardHitKeys.add(strikeKey);
       onHazardHit(p);
     } else if (dist < radius * 2) {
-      const key = hazardKey(h, p);
-      if (hazardNearKeys.has(key)) continue;
-      hazardNearKeys.add(key);
+      if (hazardNearKeys.has(strikeKey)) continue;
+      hazardNearKeys.add(strikeKey);
       onHazardNear(p);
     }
   }
 }
+
+/* ---------------- SB-023 x SB-027: pursuit-drone reactions ----------------
+   world.pursuers is SB-023's read-only pooled array (see world.js header):
+   re-read it every frame, never keep a record. Three reactions:
+   - warning: within PURSUER_WARN_DIST, a throttled HUD vignette pulse + soft
+     alarm (once per drone per 3s, global 1.1s gap);
+   - hit: within radius + 0.6 -> knockback away from the drone, combo reset,
+     -50 and a camera kick (1.2s global i-frames so one contact pays once);
+   - dodge: skim within 2.5u at speed -> bonus, once per drone id per run. */
+const PURSUER_WARN_DIST = 13;
+const PURSUER_HIT_PAD = 0.6;
+const PURSUER_DODGE_DIST = 2.5;
+const PURSUER_DODGE_SPEED = 20;
+const PURSUER_HIT_PENALTY = 50;
+let pursuerWarns = 0, pursuerHits = 0, pursuerDodges = 0;
+let pursuerHitCd = 0, pursuerWarnCd = 0, pursuerWarnTimer = 0;
+const pursuerWarnedAt = new Map(); // drone id -> elapsed of last warning
+const pursuerDodgeIds = new Set(); // drone ids already dodged this run
+const _pur = new THREE.Vector3();
+
+function onPursuerWarning() {
+  pursuerWarns++;
+  if (els.pursuerWarning) {
+    els.pursuerWarning.classList.remove("on");
+    void els.pursuerWarning.offsetWidth; // restart the pulse
+    els.pursuerWarning.classList.add("on");
+    clearTimeout(pursuerWarnTimer);
+    pursuerWarnTimer = setTimeout(() => els.pursuerWarning?.classList.remove("on"), 520);
+  }
+  if (typeof sound?.nearMiss === "function") sfx("nearMiss"); else sfx("ui");
+}
+
+function onPursuerHit(rec) {
+  pursuerHits++;
+  score = Math.max(0, score - PURSUER_HIT_PENALTY);
+  combo = 1; comboT = 0; showCombo(false);
+  // Knockback away from the drone, with an upward bias so it reads.
+  _pur.copy(hero.position).sub(rec.pos);
+  if (_pur.lengthSq() < 1e-4) _pur.set(0, 1, 0);
+  _pur.normalize();
+  hero.velocity.addScaledVector(_pur, 17);
+  hero.velocity.y += 4;
+  addShake(0.6);
+  try { fx.kick?.(0.6); } catch {}
+  try { fx.burst?.(rec.pos, 0xff8f8f, 22, 10); } catch {}
+  popup(`DRONE HIT −${PURSUER_HIT_PENALTY}`, rec.pos, "bad");
+  sfx("smash");
+}
+
+function onPursuerDodge(rec) {
+  pursuerDodges++;
+  addHit(100, rec.pos, 0xa5f3fc, "DODGE", null, 14, 8, false, { advanceChain: false });
+  sfx("nearMiss");
+}
+
+function updatePursuers(dt) {
+  if (state !== "playing") return;
+  if (pursuerHitCd > 0) pursuerHitCd = Math.max(0, pursuerHitCd - dt);
+  if (pursuerWarnCd > 0) pursuerWarnCd = Math.max(0, pursuerWarnCd - dt);
+  const list = world?.pursuers || [];
+  const speed = hero.velocity.length();
+  for (const rec of list) {
+    if (!rec || !rec.pos) continue;
+    const radius = Number.isFinite(rec.radius) && rec.radius > 0 ? rec.radius : 0.95;
+    const dist = rec.pos.distanceTo(hero.position);
+    const id = rec.id;
+    if (dist <= radius + PURSUER_HIT_PAD) {
+      if (pursuerHitCd <= 0) { onPursuerHit(rec); pursuerHitCd = 1.2; }
+      continue;
+    }
+    if (dist < PURSUER_WARN_DIST && pursuerWarnCd <= 0) {
+      const last = pursuerWarnedAt.get(id);
+      if (last === undefined || elapsed - last >= 3) {
+        pursuerWarnedAt.set(id, elapsed);
+        pursuerWarnCd = 1.1;
+        onPursuerWarning();
+      }
+    }
+    if (dist < PURSUER_DODGE_DIST && speed > PURSUER_DODGE_SPEED && !pursuerDodgeIds.has(id)) {
+      pursuerDodgeIds.add(id);
+      onPursuerDodge(rec);
+    }
+  }
+}
+
+// SB-025 x SB-027: rain splashes around the hero while flying the storm
+// quarter (x > 74 = the east band's feathered edge), throttled to ~8/s.
+const RAIN_SPLASH_GAP = 0.12;
+const _rainP = new THREE.Vector3();
+let rainSplashAcc = 0;
+function updateRainSplashes(dt) {
+  if (state !== "playing" || hero.position.x < 74) { rainSplashAcc = 0; return; }
+  rainSplashAcc += dt;
+  if (rainSplashAcc < RAIN_SPLASH_GAP) return;
+  rainSplashAcc = 0;
+  _rainP.set(hero.position.x + (Math.random() - 0.5) * 14, 0.2, hero.position.z + (Math.random() - 0.5) * 14);
+  tryFx("rainSplash", _rainP, 4);
+}
+
+// SB-027: idle input used to keep hero.update() alive after the run ends, so
+// SB-024's additive victory pose can blend in behind the game-over panel.
+const _idleInput = { mx: 0, my: 0, mz: 0, thrust: false, dash: false, brake: false };
+
+/* ---------------- SB-026 x SB-027: settings ----------------
+   SETTINGS (meta.js) is the single source of truth: the panel below is built
+   from its descriptors, every change goes through setSetting() + saveMeta(),
+   and applySettings() pushes the value into the live game immediately:
+   - sensitivity / invertY -> readInput() steer targets
+   - fov -> base FOV of the chase camera
+   - colorblind -> world ring materials + HUD accent CSS vars (once per change)
+   - highContrast / reducedMotion -> body classes (CSS) and fx.reducedMotion
+   - mute -> Sound.setMuted + meta.muted (predates SETTINGS, kept separate) */
+const applied = { sensitivity: 1, invertY: false, reducedMotion: false, colorblind: "off", fov: 62, highContrast: false };
+let baseFov = 62;
+let lastPaletteMode = null;
+const settingsInputs = {};
+let settingsOpen = false;
+const osPrefersReducedMotion = (() => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } })();
+const HUD_ACCENT_VARS = ["--sb-accent", "--sb-accent-2", "--sb-accent-3", "--sb-accent-gold"];
+const HUD_ACCENT_DEFAULTS = ["#a5d8ff", "#22d3ee", "#a5f3fc", "#ffd84d"];
+
+function applyColorblind(cbMode) {
+  if (cbMode === lastPaletteMode) return; // once per change
+  lastPaletteMode = cbMode;
+  let pal = null;
+  try { pal = paletteFor(cbMode); } catch { pal = null; }
+  if (!pal || !pal.length) return;
+  // Ring materials are shared per zone/parity in world.js; the zone counters
+  // keep the mapping stable no matter how the pooled ring array is ordered.
+  try {
+    let core = 0, district = 0, storm = 0;
+    for (const r of world.rings || []) {
+      const mat = r?.mesh?.material;
+      if (!mat || !mat.color) continue;
+      let slot;
+      if (r.storm) slot = 4 + (storm++ % 2);
+      else if (r.district) slot = 2 + (district++ % 2);
+      else slot = core++ % 2;
+      const hex = pal[slot % pal.length];
+      mat.color.set(hex);
+      if (mat.emissive) mat.emissive.set(hex).multiplyScalar(0.55);
+    }
+  } catch {}
+  // HUD accents: "off" restores the shipped CSS defaults.
+  try {
+    const root = document.documentElement.style;
+    const vals = cbMode === "off" ? HUD_ACCENT_DEFAULTS : [pal[0], pal[1], pal[2], pal[2]];
+    HUD_ACCENT_VARS.forEach((v, i) => root.setProperty(v, vals[i] || HUD_ACCENT_DEFAULTS[i]));
+    document.body.dataset.colorblind = cbMode;
+  } catch {}
+}
+
+function applySettings(keys = null) {
+  const changed = (k) => !keys || keys.includes(k);
+  if (changed("sensitivity")) applied.sensitivity = getSetting(meta, "sensitivity");
+  if (changed("invertY")) applied.invertY = getSetting(meta, "invertY");
+  if (changed("reducedMotion")) {
+    const on = getSetting(meta, "reducedMotion") || osPrefersReducedMotion;
+    applied.reducedMotion = on;
+    try { document.body.classList.toggle("reduce-motion", on); } catch {}
+    // fx.js exposes reducedMotion as a plain property (no setter): assign it so
+    // the pooled FX honour the in-game setting too. fx.js itself stays untouched.
+    try { fx.reducedMotion = on; } catch {}
+  }
+  if (changed("fov")) {
+    applied.fov = getSetting(meta, "fov");
+    baseFov = applied.fov;
+    // While paused/photo the chase loop is frozen, so nudge the live camera now.
+    if (state !== "playing" && !photoMode) { camera.fov = baseFov; camera.updateProjectionMatrix(); }
+  }
+  if (changed("highContrast")) {
+    applied.highContrast = getSetting(meta, "highContrast");
+    try { document.body.classList.toggle("high-contrast", applied.highContrast); } catch {}
+  }
+  if (changed("colorblind")) {
+    applied.colorblind = getSetting(meta, "colorblind");
+    applyColorblind(applied.colorblind);
+  }
+  if (changed("muted")) setMuted(meta.muted, false);
+}
+
+function fmtSetting(key, v) {
+  const spec = SETTINGS[key];
+  if (!spec) return String(v);
+  if (spec.type === "number") return Number.isInteger(spec.step) ? String(Math.round(v)) : Number(v).toFixed(2);
+  return String(v);
+}
+
+function updateSetting(key, value) {
+  const v = setSetting(meta, key, value); // normalizes/clamps against SETTINGS
+  saveMeta(meta);
+  applySettings([key]);
+  return v;
+}
+
+function buildSettingsUI() {
+  const box = els.settingsFields;
+  if (!box) return;
+  box.replaceChildren();
+  for (const key of SETTING_KEYS) {
+    const spec = SETTINGS[key];
+    if (!spec) continue;
+    const row = document.createElement("div");
+    row.className = `settings-row settings-${spec.type}`;
+    const label = document.createElement("label");
+    label.textContent = spec.label;
+    label.htmlFor = `set-${key}`;
+    if (spec.type === "number") {
+      const input = document.createElement("input");
+      input.type = "range"; input.id = `set-${key}`;
+      input.min = spec.min; input.max = spec.max; input.step = spec.step;
+      const out = document.createElement("output");
+      input.addEventListener("input", () => {
+        out.textContent = fmtSetting(key, Number(input.value));
+        updateSetting(key, Number(input.value));
+      });
+      settingsInputs[key] = input;
+      row.append(label, out, input);
+    } else if (spec.type === "boolean") {
+      const input = document.createElement("input");
+      input.type = "checkbox"; input.id = `set-${key}`;
+      input.addEventListener("change", () => updateSetting(key, input.checked));
+      settingsInputs[key] = input;
+      label.prepend(input);
+      row.append(label);
+    } else {
+      const sel = document.createElement("select");
+      sel.id = `set-${key}`;
+      for (const v of spec.values || []) {
+        const o = document.createElement("option");
+        o.value = v; o.textContent = v;
+        sel.append(o);
+      }
+      sel.addEventListener("change", () => updateSetting(key, sel.value));
+      settingsInputs[key] = sel;
+      row.append(label, sel);
+    }
+    box.append(row);
+  }
+  // Mute lives outside SETTINGS (it predates SB-026: meta.muted).
+  const mrow = document.createElement("div");
+  mrow.className = "settings-row settings-boolean";
+  const ml = document.createElement("label");
+  ml.htmlFor = "set-muted";
+  const mi = document.createElement("input");
+  mi.type = "checkbox"; mi.id = "set-muted";
+  mi.addEventListener("change", () => { sound.resume(); setMuted(mi.checked); });
+  settingsInputs.muted = mi;
+  ml.append(mi, document.createTextNode("Mute sound"));
+  mrow.append(ml);
+  box.append(mrow);
+}
+
+function syncSettingsUI() {
+  for (const key of SETTING_KEYS) {
+    const input = settingsInputs[key];
+    if (!input) continue;
+    const v = getSetting(meta, key);
+    if (input.type === "checkbox") input.checked = !!v;
+    else input.value = String(v);
+    const out = input.closest(".settings-row")?.querySelector("output");
+    if (out) out.textContent = fmtSetting(key, v);
+  }
+  if (settingsInputs.muted) settingsInputs.muted.checked = !!meta.muted;
+}
+
+function openSettings() {
+  if (photoMode) return;
+  syncSettingsUI();
+  settingsOpen = true;
+  els.settingsOverlay?.classList.remove("hidden");
+  sfx("ui");
+}
+function closeSettings() {
+  if (!settingsOpen) return;
+  settingsOpen = false;
+  els.settingsOverlay?.classList.add("hidden");
+  sfx("ui");
+}
+els.settingsBtn?.addEventListener("click", () => { openSettings(); els.settingsBtn.blur?.(); });
+els.pauseSettingsBtn?.addEventListener("click", () => { openSettings(); els.pauseSettingsBtn.blur?.(); });
+els.settingsCloseBtn?.addEventListener("click", () => { closeSettings(); els.settingsCloseBtn.blur?.(); });
 
 /* ---------------- HUD ---------------- */
 const hudCache = {};
@@ -1304,6 +1633,7 @@ function updateHUD() {
 // SB-009: THREE.Timer replaces the deprecated THREE.Clock (0.187 warns on
 // every load). Timer.update() also zeroes dt while document.hidden.
 const clock = new THREE.Timer();
+let qaFrozen = false; // QA-only frame freeze (window.__skybound.setFrozen)
 function resize() {
   const w = innerWidth, h = innerHeight;
   applyPixelRatio(); // SB-012: respects the current dynamic tier on mobile caps
@@ -1351,6 +1681,9 @@ function frame() {
   requestAnimationFrame(frame);
   clock.update();
   const rawDt = clock.getDelta();
+  // QA-only freeze (window.__skybound.setFrozen): stop simulation but keep
+  // rendering, so a harness can pose the camera and screenshot a held frame.
+  if (qaFrozen) { renderer.render(scene, camera); return; }
   const dt = Math.min(rawDt, 0.05);
   const t = clock.getElapsed();
   // SB-009: gamepad edges are polled exactly once per frame — in readInput while
@@ -1379,6 +1712,8 @@ function frame() {
     dashQueued = false;
     world.update(dt, t, hero.position);
     updateHazards(); // SB-020: reads world.hazards || [] (Storm Rush only)
+    updatePursuers(dt); // SB-023 x SB-027: warn / hit / dodge reactions
+    updateRainSplashes(dt); // SB-025 x SB-027: storm-quarter splashes
     const speedN = Math.min(1, hero.velocity.length() / 50); // SB-004 speed lines / wind audio (guarded: absent on stub fx)
     try { fx.setSpeed01?.(speedN); } catch {}
     try { sound.setWind?.(speedN); } catch {}
@@ -1398,6 +1733,9 @@ function frame() {
   } else {
     pollGamepadEdges(); // Start-button edges in menus (togglePause no-ops there)
     world.update(dt, t, hero.position);
+    // SB-024 x SB-027: keep the hero simulating after the run so the victory
+    // pose blends in; hero.onEvent ignores non-playing states, so it cannot score.
+    if (state === "over") hero.update(dt, _idleInput, world);
     fx.update(dt);
     if (state === "menu") { readMx = 0; updateCamera(dt); }
     else updateCamera(dt); // over: let the spring settle behind the panel
@@ -1420,19 +1758,29 @@ try {
     getStorm: () => ({
       mode, timeLeft, hits: stormHits, nears: stormNears, flashes: stormFlashes, last: lastHazard,
       active: (() => { try { return (world.hazards || []).length; } catch { return 0; } })(),
-      flashOn: !!els.stormFlash?.classList.contains("go"),
+      flashOn: lastFlashAt >= 0 && elapsed - lastFlashAt < 0.3,
+      lastFlashAt, lastFlashIntensity,
       heroVel: hero.velocity.toArray(),
     }),
     addHazard: (h = {}) => {
+      const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+      const x = num(h.x), y = num(h.y), z = num(h.z);
+      // SB-027: on the integrated build world owns the pooled hazard slots, so
+      // spawn through its own path (a hand-made record would break the pool
+      // prune). Older standalone branches keep the plain-record fallback.
+      if (typeof world._spawnHazard === "function") {
+        try { world._spawnHazard(x, y, z); } catch { return null; }
+        const arr = Array.isArray(world.hazards) ? world.hazards : [];
+        return arr[arr.length - 1] || null;
+      }
       let arr = null;
       try { arr = world.hazards; } catch {}
       if (!Array.isArray(arr)) { try { world.hazards = arr = []; } catch { arr = null; } }
       if (!arr) return null;
-      const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
       const rec = {
         // Real Vector3, matching SB-019's hazard contract (its world code may
         // call vector methods on pos; plain objects would only suit my reader).
-        pos: new THREE.Vector3(num(h.x), num(h.y), num(h.z)),
+        pos: new THREE.Vector3(x, y, z),
         radius: num(h.radius, 5), ttl: num(h.ttl, 30),
         id: Number.isFinite(h.id) ? h.id : hazardQaId++,
       };
@@ -1440,7 +1788,7 @@ try {
       return rec;
     },
     clearHazards: () => { try { if (Array.isArray(world.hazards)) world.hazards.length = 0; } catch {} },
-    stormFlash: (ms) => stormFlash(ms), // screenshot/QA: hold the strike flash
+    stormFlash: (intensity) => stormFlash(Number.isFinite(intensity) ? intensity : 1.2), // screenshot/QA hook
     onlineClient: online, ghostGroup, // SB-015 QA: online client + ghost marker reads
     getOnline: () => ({
       pilotName: online?.pilotName || "", seed: onlineSeed(),
@@ -1456,6 +1804,29 @@ try {
     getControls: () => ({ ACCEL, DRAG, MAX_SPEED, TURN, BRAKE_ASSIST, deadzone: PAD_DEADZONE }),
     setTimeLeft: (s) => { timeLeft = s; },
     setDynForcedMs: (ms) => { dynForcedMs = ms; }, // SB-012 QA: force measured frame ms (null = real dt)
+    setFrozen: (v) => { qaFrozen = !!v; }, // SB-027 QA: freeze sim, keep rendering for posed screenshots
+    getFrozen: () => qaFrozen,
+    // SB-027 QA: pursuit reactions, settings application, wave-5 FX wiring.
+    getPursuer: () => ({
+      active: (() => { try { return (world.pursuers || []).length; } catch { return 0; } })(),
+      warns: pursuerWarns, hits: pursuerHits, dodges: pursuerDodges,
+      hitCd: pursuerHitCd, warnCd: pursuerWarnCd,
+      warnedIds: [...pursuerWarnedAt.keys()], dodgedIds: [...pursuerDodgeIds],
+      warningOn: !!els.pursuerWarning?.classList.contains("on"),
+    }),
+    getSettings: () => ({
+      settings: { ...(meta.settings || {}) },
+      applied: { ...applied },
+      muted: !!meta.muted,
+      baseFov, cameraFov: camera.fov,
+      highContrast: document.body.classList.contains("high-contrast"),
+      reduceMotion: document.body.classList.contains("reduce-motion"),
+      fxReducedMotion: !!fx.reducedMotion,
+      colorblind: lastPaletteMode,
+      ringColors: (() => { try { return (world.rings || []).map((r) => r?.mesh?.material?.color?.getHexString?.() || null); } catch { return []; } })(),
+      panelOpen: settingsOpen,
+    }),
+    getWiring: () => ({ ...wireCounts }),
     getState: () => ({
       state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
       mode, modeSeconds: modeDef().seconds, best: bestForMode(), bests: { ...meta.bests },
@@ -1463,6 +1834,7 @@ try {
       frenzy: frenzyStartScore !== null, frenzyStartScore,
       featherHint: featherHintOn, featherSeen: featherHintSeen(), // SB-012 QA reads (SB-017: meta-backed)
       photo: { active: photoMode, returnState: photoReturnState, theta: photoTheta, phi: photoPhi, radius: photoRadius }, // SB-017 QA
+      victory: (() => { try { return { on: !!hero._victoryOn, blend: hero._victory || 0 }; } catch { return { on: false, blend: 0 }; } })(), // SB-024 x SB-027 QA
       steer: { x: steer.mx, y: steer.my, z: steer.mz },
       dynRes: { tier: dynTier, tiers: [...DYN_TIERS], pixelRatio: renderer.getPixelRatio(), cap: pixelRatioCap() },
       mission: mission ? { label: mission.def.label, kind: mission.def.kind, progress: mission.progress, target: mission.def.target, reward: mission.def.reward, done: mission.done, endsIn: Math.max(0, mission.endsAt - elapsed) } : null,
@@ -1470,6 +1842,8 @@ try {
   };
 } catch {}
 
+buildSettingsUI(); // SB-027: settings panel rows from the meta SETTINGS schema
+applySettings();    // and push the saved values into the live game
 resetRun();
 setState("menu");
 renderModeSelect();

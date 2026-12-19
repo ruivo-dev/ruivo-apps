@@ -1,4 +1,5 @@
 *{box-sizing:border-box;margin:0;padding:0}
+:root{--sb-accent:#a5d8ff;--sb-accent-2:#22d3ee;--sb-accent-3:#a5f3fc;--sb-accent-gold:#ffd84d}
 html,body{height:100%;overflow:hidden;background:#0b1220;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef6ff;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 #scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 
@@ -14,16 +15,17 @@ body[data-state="menu"] #photo-btn,body[data-state="over"] #photo-btn{display:no
 body[data-state="menu"] .best-chip,body[data-state="over"] .best-chip{display:none}
 /* SB-020 mode chip (HUD): shows the active mode while flying */
 body[data-state="menu"] #mode-chip,body[data-state="over"] #mode-chip{display:none}
-#mode-chip{font-size:12.5px;letter-spacing:.1em;color:#a5d8ff;border-color:rgba(165,216,255,.4)}
+#mode-chip{font-size:12.5px;letter-spacing:.1em;color:var(--sb-accent);border-color:rgba(165,216,255,.4)}
 #mode-chip.storm{color:#e9d5ff;border-color:rgba(196,181,253,.7);background:rgba(30,12,50,.68);text-shadow:0 0 10px rgba(167,139,250,.55)}
 
-/* SB-020 Storm Rush strike flash: one CSS opacity pulse per hit (no per-frame cost) */
-#storm-flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:9;transition:opacity .32s}
-#storm-flash.go{opacity:.7;transition:opacity .03s}
+/* SB-027: pursuit-drone proximity warning vignette (JS pulses it, throttled) */
+#pursuer-warning{position:fixed;inset:0;pointer-events:none;z-index:8;opacity:0;box-shadow:inset 0 0 90px 18px rgba(248,113,113,.5);transition:opacity .4s}
+#pursuer-warning.on{opacity:1;animation:pursuerpulse .36s ease-in-out infinite alternate;transition:opacity .06s}
+@keyframes pursuerpulse{from{opacity:.5}to{opacity:1}}
 
 /* Combo: big, pops on every hit, drains underneath */
 .combo-wrap{position:fixed;top:15%;left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;text-align:center;width:min(70vw,420px)}
-.combo{font-size:clamp(24px,5.5vw,44px);font-weight:900;letter-spacing:.06em;color:#ffd84d;text-shadow:0 2px 18px rgba(255,180,0,.55);min-height:1.2em}
+.combo{font-size:clamp(24px,5.5vw,44px);font-weight:900;letter-spacing:.06em;color:var(--sb-accent-gold);text-shadow:0 2px 18px rgba(255,180,0,.55);min-height:1.2em}
 .combo.pop-anim{animation:combopop .28s cubic-bezier(.2,1.6,.4,1)}
 @keyframes combopop{0%{transform:scale(1.55) rotate(-3deg)}100%{transform:scale(1) rotate(0)}}
 .combo-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;margin-top:2px;opacity:0;transition:opacity .2s}
@@ -45,14 +47,14 @@ body[data-state="playing"] .mission{opacity:1}
 
 /* Last-10s frenzy (SB-006): gold banner under the combo (in-flow inside
    .combo-wrap so it never collides with the combo text), frenzy score ×2 shards */
-.frenzy{margin-top:10px;pointer-events:none;font-size:clamp(15px,3.4vw,22px);font-weight:900;letter-spacing:.14em;color:#ffd84d;text-shadow:0 2px 16px rgba(255,180,0,.7);opacity:0;transition:opacity .2s;white-space:nowrap}
+.frenzy{margin-top:10px;pointer-events:none;font-size:clamp(15px,3.4vw,22px);font-weight:900;letter-spacing:.14em;color:var(--sb-accent-gold);text-shadow:0 2px 16px rgba(255,180,0,.7);opacity:0;transition:opacity .2s;white-space:nowrap}
 .frenzy.on{opacity:1;animation:frenzypulse .45s ease-in-out infinite alternate}
 @keyframes frenzypulse{from{transform:scale(1)}to{transform:scale(1.07)}}
 #timer.frenzy-chip{color:#ffd84d;border-color:rgba(255,216,77,.85)}
 
-.dash-wrap{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;font-size:11px;font-weight:800;letter-spacing:.12em;color:#a5d8ff;z-index:5}
+.dash-wrap{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--sb-accent);z-index:5}
 .dash-bar{width:130px;height:10px;border-radius:99px;background:rgba(255,255,255,.15);overflow:hidden;border:1px solid rgba(165,216,255,.4)}
-#dash-fill{height:100%;width:100%;background:linear-gradient(90deg,#38bdf8,#22d3ee,#a5f3fc);transform-origin:left center}
+#dash-fill{height:100%;width:100%;background:linear-gradient(90deg,#38bdf8,var(--sb-accent-2),var(--sb-accent-3));transform-origin:left center}
 .dash-wrap.ready .dash-bar{border-color:#7dd3fc;box-shadow:0 0 12px rgba(56,189,248,.65)}
 .hint{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));font-size:12px;color:rgba(238,246,255,.75);z-index:5;text-align:right}
 
@@ -193,10 +195,44 @@ body[data-state="over"] .mode-select{display:none}
 }
 @media (prefers-reduced-motion:reduce){
   #photo-flash{display:none}
-  #storm-flash{transition:none}
-  #storm-flash.go{opacity:.35;transition:none}
   .pop{animation-duration:.01s}
   .combo.pop-anim{animation:none}
   #timer.danger{animation:none}
   .frenzy.on{animation:none}
 }
+
+/* ---------- SB-027 settings panel ---------- */
+#settings-overlay{z-index:20;background:radial-gradient(ellipse at center,rgba(4,8,18,.72) 0%,rgba(4,8,18,.93) 75%)}
+.settings-panel{text-align:left;background:rgba(6,12,22,.95);box-shadow:0 18px 60px rgba(0,0,0,.75)}
+.settings-panel h1{text-align:center}
+.settings-fields{display:flex;flex-direction:column;gap:13px;margin:16px 0 6px}
+.settings-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px}
+.settings-row label{font-size:13.5px;font-weight:700;color:#cfe9ff}
+.settings-row input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--sb-accent-2);height:26px;cursor:pointer}
+.settings-row output{font-size:12px;font-weight:800;color:var(--sb-accent-gold);min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}
+.settings-row select{background:rgba(8,15,26,.8);border:1px solid rgba(125,211,252,.45);border-radius:9px;padding:7px 10px;font:inherit;font-size:13px;color:#fff;cursor:pointer;max-width:52vw}
+.settings-row select:focus-visible,.settings-row input:focus-visible{outline:2px solid rgba(255,216,77,.7);outline-offset:1px}
+.settings-row.settings-boolean label{display:flex;align-items:center;gap:10px;cursor:pointer}
+.settings-row input[type=checkbox]{width:18px;height:18px;accent-color:var(--sb-accent-2);cursor:pointer;flex:none}
+#settings-close-btn{margin-top:14px;font-size:17px;font-weight:900;color:#082f49;background:linear-gradient(180deg,#7dd3fc,#38bdf8);border:0;border-radius:999px;padding:12px 38px;cursor:pointer;display:block;margin-left:auto;margin-right:auto}
+#settings-close-btn:active{transform:scale(.96)}
+.menu-tools{margin-top:6px}
+
+/* ---------- SB-027 high contrast ---------- */
+body.high-contrast .chip,body.high-contrast .mission,body.high-contrast .ghost-chip,
+body.high-contrast .feather-hint,body.high-contrast .photo-bar{background:rgba(0,0,0,.9);border-color:#fff;color:#fff}
+body.high-contrast .hint,body.high-contrast .controls-note,body.high-contrast .version-note{color:#fff}
+body.high-contrast .panel{background:rgba(0,0,0,.88);border-color:#fff}
+body.high-contrast .panel p,body.high-contrast .run-stats{color:#fff}
+body.high-contrast .shop-card,body.high-contrast .online-panel,body.high-contrast .mode-btn{background:rgba(0,0,0,.9);border-color:#fff;color:#fff}
+body.high-contrast .mode-btn .mode-sub{color:#e2e8f0}
+body.high-contrast .pop{text-shadow:0 0 3px #000,0 2px 10px #000,0 0 14px #000}
+body.high-contrast .combo{text-shadow:0 0 4px #000,0 2px 18px rgba(255,180,0,.9)}
+body.high-contrast .board li.you{background:rgba(255,216,77,.35)}
+body.high-contrast #pursuer-warning{box-shadow:inset 0 0 110px 26px rgba(255,64,64,.75)}
+
+/* ---------- SB-027 reduced motion (in-game setting, on top of the OS query) ---------- */
+body.reduce-motion .pop{animation-duration:.01s}
+body.reduce-motion .combo.pop-anim,body.reduce-motion #timer.danger,
+body.reduce-motion .frenzy.on,body.reduce-motion #pursuer-warning.on{animation:none}
+body.reduce-motion #pursuer-warning{transition:none}
