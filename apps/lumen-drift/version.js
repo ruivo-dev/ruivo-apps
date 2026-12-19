@@ -1,8 +1,15 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.35.0";
+export const VERSION = "0.35.1";
 
 export const CHANGELOG = [
+  {
+    version: "0.35.1",
+    notes: [
+      "Keyboard controls use physical keys, so Shift, Caps Lock or your layout can no longer change or stick W, arrows or Shift",
+      "Softer arrow-key look: pitch and yaw respond at a holdable rate",
+    ],
+  },
   {
     version: "0.35.0",
     notes: [

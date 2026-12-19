@@ -4,6 +4,15 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.35.1 — 2026-12-19
+
+- Controls fix (LD-067): keyboard state now maps `e.code` (physical keys)
+  instead of `e.key`, so Shift/Caps Lock/layout cannot split or stick
+  W/arrows/Shift (`ShiftLeft` and `ShiftRight` share one identity).
+  Arrow-key look softened (pitch 1.25 → 0.8 rad/s, yaw 1.85 → 1.4 rad/s).
+  New `scripts/test-controls.mjs` covers the reported Shift+ArrowUp+W combo;
+  smoke passes.
+
 ## 0.35.0 — 2026-12-19
 
 - PC terrain resolution (LD-065 follow-up): the high tier's terrain grid goes
