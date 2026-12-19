@@ -178,6 +178,9 @@ export class Atmosphere {
     this.reduced = false;
     this.built = false;
     this.theme = null;
+    // 0..1 charge driven by the killstreak combo; brightens the torch shafts
+    // and motes so a hot chain makes the room itself feel alive.
+    this.tension = 0;
     this.glyphs = [];
     this.fog = [];
     this.shafts = [];
@@ -188,6 +191,13 @@ export class Atmosphere {
 
   setReducedMotion(on) {
     this.reduced = !!on;
+  }
+
+  // Combo charge, 0..1. Cheap setter: the update loop reads it, nothing is
+  // rebuilt or allocated.
+  setTension(k) {
+    const v = Number.isFinite(k) ? k : 0;
+    this.tension = Math.max(0, Math.min(1, v));
   }
 
   // Called once per room (and per floor): builds once, retints on theme change.
@@ -320,6 +330,7 @@ export class Atmosphere {
     // dt is in ms; the reduced-motion factor calms every drift at once.
     const k = (this.reduced ? 0.12 : 1) * (dt / 1000);
     const pulse = this.reduced ? 0.5 : 1;
+    const tension = this.tension;
 
     for (const g of this.glyphs) {
       g.img.x = wrap(g.img.x + g.vx * k, -WRAP.glyphs, VIEW.width + WRAP.glyphs);
@@ -339,7 +350,10 @@ export class Atmosphere {
     }
 
     for (const s of this.shafts) {
-      s.img.alpha = s.base * (0.8 + 0.2 * Math.sin(now / 380 + s.phase) * pulse);
+      s.img.alpha =
+        s.base *
+        (0.8 + 0.2 * Math.sin(now / 380 + s.phase) * pulse) *
+        (1 + tension * 0.7);
     }
 
     for (const m of this.motes) {
@@ -354,7 +368,10 @@ export class Atmosphere {
         WALL + WRAP.motes,
         VIEW.height - WALL - WRAP.motes,
       );
-      m.img.alpha = m.base * (0.55 + 0.45 * Math.sin(now / 900 + m.phase) * pulse);
+      m.img.alpha =
+        m.base *
+        (0.55 + 0.45 * Math.sin(now / 900 + m.phase) * pulse) *
+        (1 + tension * 0.5);
       m.dir += 0.25 * k;
     }
   }
