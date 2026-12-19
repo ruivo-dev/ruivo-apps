@@ -1,5 +1,15 @@
 # Gloamvault changelog
 
+## 0.16.0 - 2026-12-19
+
+- Self-hosted OFL font set: Instrument Serif for display, Instrument Sans
+  for body, JetBrains Mono for labels and numbers, Silkscreen for pixel
+  accents - no external font requests.
+- Upgrade cards now read as loot: rarity frames and gradients, medallion
+  icons with rotating glow, corner ornaments, stack badges, hover tilt and a
+  selection burst.
+- Class select and the vault shop share the same reward language, plus HUD
+  polish (rarity-coloured relic flashes, cleaner cooldown rings).
 ## 0.15.0 - 2026-12-19
 
 - Monster silhouettes reworked to be limb-driven and distinct: spider-legged

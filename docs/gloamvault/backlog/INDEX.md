@@ -25,7 +25,7 @@ Updated: 2026-12-19 · 23 items
 | GV-017 | GS-4 | UI anti-slop audit and cleanup | done | gv-ui |
 | GV-018 | GS-1 | Content and balance wave | done | gv-content |
 | GV-019 | GS-4 | Arena dressing and light pools | done | gloamvault |
-| GV-020 | GS-4 | Reward UI overhaul - upgrade cards that feel like loot | claimed | gv-ui-v2 |
+| GV-020 | GS-4 | Reward UI overhaul - upgrade cards that feel like loot | done | gv-ui-v2 |
 | GV-021 | GS-1 | Addictive reward cadence and buildcraft | done | gv-design |
 | GV-022 | GS-1 | Combat feel escalation and combo system | done | gv-combat-v2 |
 | GV-023 | GS-4 | Art wave 2 - creature silhouettes and room identity | done | gv-art-v2 |
