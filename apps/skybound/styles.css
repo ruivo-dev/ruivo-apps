@@ -12,23 +12,16 @@
   --ink-faint:rgba(165,216,255,.5);
   --glass:rgba(6,15,29,.55);
   --glass-2:rgba(9,21,38,.74);
-  --glass-3:rgba(4,10,20,.9);
   --line:rgba(148,226,255,.18);
   --line-2:rgba(148,226,255,.38);
-  --line-hot:rgba(148,226,255,.6);
   --cyan:#7dd3fc;
   --cyan-2:#22d3ee;
-  --cyan-deep:#0ea5e9;
   --gold:#ffd84d;
   --gold-2:#ffb020;
   --violet:#c4b5fd;
-  --violet-2:#a78bfa;
   --red:#ff8f8f;
   --shadow-lg:0 22px 60px rgba(0,0,0,.5);
   --shadow-md:0 12px 30px rgba(0,0,0,.38);
-  --r-sm:10px;
-  --r-md:14px;
-  --r-lg:20px;
   --r-xl:26px;
   --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",system-ui,"Helvetica Neue",Arial,sans-serif;
   --mono-num:tabular-nums lining-nums;
@@ -45,6 +38,7 @@
 html,body{height:100%;overflow:hidden;background:#050a14;font-family:var(--font);color:var(--ink)}
 body{-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 button{font-family:inherit;color:inherit}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 #scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 
 /* Cinematic grade over the 3D shot, under every UI layer. */
@@ -240,7 +234,7 @@ canvas.photo-orbit:active{cursor:grabbing}
    OVERLAYS + PANELS
    ========================================================================== */
 .overlay{position:fixed;inset:0;z-index:10;display:flex;overflow-y:auto;padding:max(16px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
-  background:radial-gradient(ellipse at 50% 42%,rgba(3,8,16,.3) 20%,rgba(2,6,14,.72) 100%);transition:opacity .28s,visibility .28s}
+  background:radial-gradient(ellipse at 50% 42%,rgba(3,8,16,.38) 18%,rgba(2,6,14,.76) 100%);transition:opacity .28s,visibility .28s}
 .overlay.hidden{opacity:0;visibility:hidden;pointer-events:none}
 /* margin:auto centres when there is room but stays scroll-reachable on short screens */
 .panel{margin:auto;min-width:0;width:min(100%,440px);text-align:center;padding:26px 26px 22px;border-radius:var(--r-xl);
@@ -256,6 +250,7 @@ canvas.photo-orbit:active{cursor:grabbing}
 .panel-menu{width:min(100%,620px);padding:clamp(6px,2vh,22px) 10px 16px;background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;display:flex;flex-direction:column;align-items:stretch}
 .brand{position:relative;margin:0 auto 2px;text-align:center}
 .brand::before{content:"";position:absolute;left:50%;top:46%;width:min(560px,92vw);height:150px;transform:translate(-50%,-50%);pointer-events:none;background:radial-gradient(ellipse at center,rgba(56,189,248,.22),rgba(14,116,144,.1) 45%,transparent 70%);filter:blur(8px)}
+.brand::after{content:"";display:block;width:min(340px,64vw);height:1px;margin:8px auto 0;background:linear-gradient(90deg,transparent,rgba(148,226,255,.55),transparent);box-shadow:0 0 14px rgba(56,189,248,.55)}
 .logo-hero{position:relative;display:inline-flex;justify-content:center;font-size:clamp(42px,8vw,74px);font-weight:900;letter-spacing:.015em;
   background:linear-gradient(178deg,#ffffff 4%,#e6fbff 28%,#a5e8ff 48%,#4fb6e6 66%,#1273a6 84%,#0a476d 100%);
   background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;
@@ -270,7 +265,7 @@ canvas.photo-orbit:active{cursor:grabbing}
 @keyframes logoShift{from{background-position:0% 0}to{background-position:100% 0}}
 .brand-tag{margin:0 0 10px;font-size:8.5px;font-weight:800;letter-spacing:.42em;text-indent:.42em;color:rgba(165,216,255,.62);text-transform:uppercase;text-shadow:0 1px 8px rgba(0,0,0,.85)}
 #overlay-title{margin:14px 0 6px;font-size:12.5px;font-weight:900;letter-spacing:.34em;text-indent:.34em;text-transform:uppercase;color:#d9f3ff;text-shadow:0 1px 10px rgba(0,0,0,.9)}
-#overlay-text{max-width:440px;margin:0 auto 6px;font-size:13px;line-height:1.6;color:var(--ink-dim);text-shadow:0 1px 10px rgba(0,0,0,.9)}
+#overlay-text{max-width:440px;margin:0 auto 6px;font-size:13px;line-height:1.6;color:#d6ecff;text-shadow:0 2px 6px #000,0 0 20px rgba(0,0,0,.85)}
 .shop-head h2,.mode-select::before,.panel-menu .controls-note,.panel-menu .version-note{text-shadow:0 1px 8px rgba(0,0,0,.85)}
 #overlay-text b{color:#fff;font-variant-numeric:var(--mono-num)}
 
@@ -301,7 +296,7 @@ body[data-state="over"] .mode-select{display:none}
 /* upgrade shop */
 .shop{margin:18px auto 0;width:100%;max-width:520px;text-align:left}
 .shop-head{display:flex;justify-content:space-between;align-items:baseline;padding:0 5px 8px}
-.shop-head h2{font-size:10px;font-weight:900;letter-spacing:.3em;text-transform:uppercase;color:var(--ink-faint)}
+.shop-head h2{font-size:9.5px;font-weight:900;letter-spacing:.28em;text-transform:uppercase;color:#cfe9ff;padding:4px 11px 3px;border-radius:999px;background:rgba(3,9,18,.62);border:1px solid var(--line);text-shadow:0 1px 6px #000}
 .shop-balance{font-weight:900;font-size:13px;color:var(--gold);font-variant-numeric:var(--mono-num);text-shadow:0 0 14px rgba(255,216,77,.45)}
 .shop-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .shop-card{position:relative;min-width:0;padding:12px 12px 11px;border-radius:14px;text-align:center;overflow:hidden;
@@ -346,18 +341,30 @@ body[data-state="over"] .mode-select{display:none}
 /* ============================================================================
    GAME OVER
    ========================================================================== */
-body[data-state="over"] .panel-menu{padding:24px 22px 20px;border-radius:var(--r-xl);background:linear-gradient(180deg,rgba(13,28,50,.88),rgba(4,10,20,.94));border:1px solid var(--line-2);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),var(--shadow-lg);backdrop-filter:blur(22px) saturate(1.3);-webkit-backdrop-filter:blur(22px) saturate(1.3)}
+body[data-state="over"] .panel-menu{padding:20px 22px 16px;border-radius:var(--r-xl);background:linear-gradient(180deg,rgba(13,28,50,.88),rgba(4,10,20,.94));border:1px solid var(--line-2);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),var(--shadow-lg);backdrop-filter:blur(22px) saturate(1.3);-webkit-backdrop-filter:blur(22px) saturate(1.3)}
 body[data-state="over"] .brand{display:none}
-body[data-state="over"] #overlay-title{font-size:clamp(26px,5vw,40px);letter-spacing:.14em;text-indent:.14em;margin:2px 0 8px;
+body[data-state="over"] #overlay-title{font-size:clamp(26px,5vw,40px);letter-spacing:.14em;text-indent:.14em;margin:0 0 4px;
   background:linear-gradient(180deg,#fff,#ffe9a3 55%,#ffb020);-webkit-background-clip:text;background-clip:text;color:transparent;
   filter:drop-shadow(0 0 18px rgba(255,180,32,.4))}
-body[data-state="over"] #overlay-text{display:block;max-width:480px;margin:0 auto;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;line-height:1.9;color:var(--ink-faint)}
+body[data-state="over"] #overlay-text{display:block;max-width:480px;margin:0 auto;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;line-height:1.7;color:var(--ink-faint)}
 body[data-state="over"] #overlay-text b{font-size:13.5px;color:#fff}
 body[data-state="over"] #overlay-text b:first-of-type{display:block;margin:4px auto 2px;font-size:clamp(48px,10vw,72px);line-height:1;letter-spacing:0;color:#fff;font-variant-numeric:var(--mono-num);
   text-shadow:0 0 30px rgba(125,211,252,.4),0 4px 0 rgba(2,20,34,.8)}
 body[data-state="over"] #overlay-text b:last-of-type{color:var(--gold)}
-body[data-state="over"] .run-stats{background:rgba(8,18,34,.55)}
+body[data-state="over"] .run-stats{background:rgba(8,18,34,.55);margin-top:9px;line-height:1.8;padding:9px 14px}
 body[data-state="over"] .shop{margin-top:14px}
+/* Title hierarchy: launch flow first (mode -> take off), upgrades after. */
+body[data-state="menu"] .panel-menu>*{order:10}
+body[data-state="menu"] .brand{order:1}
+body[data-state="menu"] #overlay-title{order:2}
+body[data-state="menu"] #overlay-text{order:3}
+body[data-state="menu"] .mode-select{order:4}
+body[data-state="menu"] .menu-actions{order:5}
+body[data-state="menu"] .menu-tools{order:6}
+body[data-state="menu"] #shop{order:7}
+body[data-state="menu"] .controls-note{order:8}
+body[data-state="menu"] #version-note{order:9}
+
 /* Results hierarchy: headline -> score -> breakdown -> retry, then the
    secondary panels (board, upgrades) below the fold-friendly fold line. */
 body[data-state="over"] .panel-menu>*{order:10}
@@ -367,11 +374,14 @@ body[data-state="over"] #run-stats{order:3}
 body[data-state="over"] .menu-actions{order:4}
 body[data-state="over"] #online-panel{order:5}
 body[data-state="over"] #shop{order:6}
-body[data-state="over"] .menu-tools{order:7}
-body[data-state="over"] .controls-note{order:8}
+body[data-state="over"] .menu-tools{order:7;display:none}
+body[data-state="over"] .controls-note{order:8;display:none}
 body[data-state="over"] #version-note{order:9}
-body[data-state="over"] #play-btn{margin-top:16px;background:linear-gradient(180deg,#fff8dc 0%,#ffe9a3 30%,#ffd84d 70%,#f59e0b 100%);box-shadow:inset 0 0 0 1px rgba(255,248,220,.8),inset 0 -3px 0 rgba(120,64,0,.4),0 12px 38px rgba(255,180,32,.4),0 2px 0 rgba(2,10,24,.65);color:#3a2500}
-body[data-state="over"] #to-menu-btn{display:inline-block}
+body[data-state="over"] #play-btn{margin-top:14px;padding:14px 38px;background:linear-gradient(180deg,#fff8dc 0%,#ffe9a3 30%,#ffd84d 70%,#f59e0b 100%);box-shadow:inset 0 0 0 1px rgba(255,248,220,.8),inset 0 -3px 0 rgba(120,64,0,.4),0 12px 38px rgba(255,180,32,.4),0 2px 0 rgba(2,10,24,.65);color:#3a2500}
+body[data-state="over"] #to-menu-btn{display:inline-block;margin-top:7px;padding:8px 20px;font-size:11px}
+body[data-state="over"] .online-panel{margin-top:12px;padding:12px 14px 10px}
+body[data-state="over"] .shop{margin-top:12px}
+body[data-state="over"] .shop-card{padding:10px 12px 9px}
 body[data-state="over"] .menu-tools .ghost-btn{color:var(--ink-dim)}
 body[data-state="over"] .version-note{display:none}
 
@@ -485,6 +495,16 @@ body.hc .settings-row input[type=checkbox]:checked{background:#ffd84d;border-col
 body.high-contrast .settings-row input[type=checkbox]:checked::before,
 body.hc .settings-row input[type=checkbox]:checked::before{background:#000}
 body.high-contrast #pursuer-warning,body.hc #pursuer-warning{box-shadow:inset 0 0 110px 26px rgba(255,64,64,.75)}
+body.high-contrast kbd,body.hc kbd{background:#000!important;border-color:#fff!important;color:#fff!important;box-shadow:none!important}
+body.high-contrast .dash-state::before,body.hc .dash-state::before{color:#fff!important;text-shadow:none!important}
+body.high-contrast #mode-chip,body.hc #mode-chip,
+body.high-contrast #mode-chip.storm,body.hc #mode-chip.storm{color:#fff!important;text-shadow:none!important}
+body.high-contrast #timer.danger,body.hc #timer.danger,
+body.high-contrast #timer.frenzy-chip,body.hc #timer.frenzy-chip{color:#ffd84d!important;text-shadow:none!important}
+body.high-contrast #dash-fill,body.hc #dash-fill{background:#fff;box-shadow:none}
+body.high-contrast #combo-fill,body.hc #combo-fill,
+body.high-contrast #mission-fill,body.hc #mission-fill{background:#ffd84d;box-shadow:none}
+body.high-contrast .shard-pill .pill-ico,body.hc .shard-pill .pill-ico{color:#ffd84d!important;text-shadow:none!important}
 
 /* ============================================================================
    REDUCED MOTION  (OS query + in-game body.reduce-motion)
@@ -568,6 +588,31 @@ body[data-state="menu"] .feather-hint,body[data-state="over"] .feather-hint{disp
   .hud-pill{padding:0 9px}
   .hud-mode{padding:0 8px;font-size:8px}
   .hud-stat{min-width:58px;padding:1px 8px}
+}
+/* Short landscape phones: keep the HUD one row, shrink the furniture and
+   centre the dash meter between the thumb zones. */
+@media (max-height:520px){
+  .hud{padding-top:max(6px,env(safe-area-inset-top))}
+  .hud-main{padding:4px;border-radius:12px}
+  .hud-stat{padding:0 9px;min-width:52px}
+  .hud-value{font-size:15px}
+  .hud-label{font-size:6.5px;letter-spacing:.2em}
+  .hud-mode{padding:0 7px;font-size:7.5px}
+  .hud-pill{height:25px;padding:0 8px;font-size:10px}
+  .icon-btn{width:30px;height:30px;border-radius:9px;font-size:12px}
+  .icon-btn svg{width:15px;height:15px}
+  .hud-side,.hud-icons{min-height:30px}
+  .mission{padding:5px 10px 8px;font-size:9px}
+  .combo-wrap{top:106px}
+  .combo{padding:6px 16px 8px;border-radius:12px;font-size:20px}
+  .combo::before{display:none}
+  .frenzy{padding:3px 10px;font-size:11px}
+  .dash-wrap{right:auto;left:50%;transform:translateX(-50%);bottom:max(8px,env(safe-area-inset-bottom));padding:4px 8px 4px 4px;gap:6px;border-radius:12px}
+  .dash-orb{width:32px;height:32px}
+  .dash-meta{min-width:74px;gap:2px}
+  .dash-bar{width:84px;height:7px}
+  .dash-head{display:none}
+  .feather-hint{top:40%}
 }
 @media (max-height:700px){
   .panel-menu{padding-top:2px}
