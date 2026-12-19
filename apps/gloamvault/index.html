@@ -80,6 +80,7 @@
             <p class="tagline">Three souls descend. The vault rearranges. Nothing comes back the same.</p>
             <div class="menu-actions">
               <button id="btn-play" class="btn btn-primary">Descend <span aria-hidden="true">↓</span></button>
+              <button id="btn-shop" class="btn btn-ghost">Vault shop <span class="shard" aria-hidden="true">◆</span></button>
               <button id="btn-how" class="btn btn-ghost">How to play</button>
             </div>
             <div class="menu-meta">
@@ -99,6 +100,21 @@
             <p class="screen-sub">Three paths into the Gloamvault. Each plays differently.</p>
           </header>
           <div id="class-cards" class="class-cards"></div>
+        </section>
+
+        <section id="screen-shop" class="screen shop is-hidden">
+          <header class="screen-head">
+            <button id="btn-shop-close" class="back-btn">← Back</button>
+            <p class="eyebrow">Between runs</p>
+            <h2>The vault remembers</h2>
+            <p class="screen-sub">Spend banked gloam on permanent gifts. Every rank follows you into the next descent.</p>
+            <div class="shop-balance">
+              <span class="shard" aria-hidden="true">◆</span>
+              <b id="shop-gloam">0</b>
+              <span>gloam banked</span>
+            </div>
+          </header>
+          <div id="shop-cards" class="shop-cards"></div>
         </section>
 
         <section id="screen-upgrades" class="screen screen-dim is-hidden">

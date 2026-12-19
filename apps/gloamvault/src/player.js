@@ -1,6 +1,7 @@
 // The player avatar: stats, auto-attack, dash and class ability.
 
 import { audio } from "./audio.js";
+import { applyMeta } from "./meta.js";
 
 const angleTo = (x1, y1, x2, y2) => Math.atan2(y2 - y1, x2 - x1);
 
@@ -45,6 +46,8 @@ export class Player {
       echoChance: 0,
       overcharge: false,
     };
+    // Permanent shop bonuses are baked in before the run starts.
+    applyMeta(this);
     this.upgradeCounts = {};
 
     this.nextAttackAt = 0;
