@@ -1,5 +1,14 @@
 # Gloamvault changelog
 
+## 0.6.1 - 2026-12-19
+
+- UI anti-slop audit across all nine screens: fixed the dead class-select
+  Back button, raised low-contrast text to AA, added keyboard focus rings,
+  `prefers-reduced-motion` support, safe-area insets, touch press states and
+  ARIA roles for bars/minimap.
+- Fixed how-to-play and game-over clipping on short landscape screens, toast
+  overlap with primary buttons, upgrade screen alignment and the ability
+  key hint.
 ## 0.6.0 - 2026-12-19
 
 - Hero sprite forge (`src/sprite-forge.js`): characters are composed from

@@ -22,5 +22,5 @@ Updated: 2026-12-19 · 18 items
 | GV-014 | GS-4 | Hero sprite forge and animation frames | done | gloamvault |
 | GV-015 | GS-4 | Enemy and boss silhouette pass | todo | null |
 | GV-016 | GS-4 | Living environment and impact anticipation | claimed | gv-atmosphere |
-| GV-017 | GS-4 | UI anti-slop audit and cleanup | claimed | gv-ui |
+| GV-017 | GS-4 | UI anti-slop audit and cleanup | done | gv-ui |
 | GV-018 | GS-1 | Content and balance wave | claimed | gv-content |
