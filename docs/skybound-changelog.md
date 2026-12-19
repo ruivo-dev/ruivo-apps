@@ -6,7 +6,17 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.3.0** (wave 2 merged, deploying to `main` → apps.ruivo.dev/skybound)
+Last updated: 2026-12-19 · Current version: **0.3.1** (SB-009 fixes, deploying to `main` → apps.ruivo.dev/skybound)
+
+## 🚀 v0.3.1 — perf & feel QA (2026-12-19)
+
+- **SB-009** (`ce9ed33` tip, 9 fix commits): mobile DPR tier 1.5 (+37% fps,
+  fill-bound confirmed), camera feed-forward (hero 55px→126px tall at
+  cruise on 390×844, cape readable), hot-loop cuts (fx particles, wind
+  events, input allocs, HUD writes), audio unlock, Timer migration,
+  bug sweep clean (blur/resize/storage-throw). Ring 1 at 1.15s verified.
+  Follow-ups filed: SB-012 (keyboard feather hint + dynamic res), SB-014
+  (daily leaderboard/ghost client).
 
 ## 🚀 v0.3.0 — wave 2 tuning (2026-12-19)
 
