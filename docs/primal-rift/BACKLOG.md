@@ -7,6 +7,10 @@ Status: `todo` · `claimed` · `in-progress` · `in-review` · `done` · `blocke
 
 Last updated: 2026-12-19
 
+Design: [DESIGN-PROGRESSION.md](./DESIGN-PROGRESSION.md) is the progression and
+run-structure plan (five-boss roster, 20-depth strata, doors, Threshold hub,
+Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
+
 ---
 
 ## Workstreams
@@ -65,6 +69,12 @@ Last updated: 2026-12-19
 | PR-084 | Character-select portraits and hero-specific idle art | WS-6 | todo | — |
 | PR-085 | Add Stone, Storm and Null heroes | WS-2 | todo | — |
 | PR-086 | Per-weapon balance (bow/melee dps, kiting viability) | WS-8 | todo | — |
+| PR-090 | Boss framework: data-driven `bosses.js` + shared Boss base (roadmap #1) | WS-3 | todo | — |
+| PR-091 | Threshold hub UI: tabs, Embers, two-press purchase (roadmap #2) | WS-5 | todo | — |
+| PR-092 | Room plan + door choice between chambers (roadmap #3) | WS-1 | todo | — |
+| PR-093 | Economy retune + save v2 migration (roadmap #4) | WS-5 | todo | — |
+| PR-094 | Cinder Colossus boss: vents, armor, overload (roadmap #5) | WS-3 | todo | — |
+| PR-095 | Tidebound Leviathan boss: flood, islands, spouts (roadmap #6) | WS-3 | todo | — |
 
 ---
 
