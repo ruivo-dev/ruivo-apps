@@ -4,6 +4,13 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.36.0 — 2026-12-19
+
+- PC density pass: the high tier raises ecosystem/fauna radius and caps (×1.08
+  radius, ×1.2 caps), effects ×1.15 and fog ×1.04 for a livelier valley on
+  desktop. Low/mid unchanged; the adaptive scaler still steps quality down on
+  slow frames. Smoke passes.
+
 ## 0.35.1 — 2026-12-19
 
 - Controls fix (LD-067): keyboard state now maps `e.code` (physical keys)
