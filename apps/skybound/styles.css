@@ -26,10 +26,11 @@ body[data-state="menu"] .best-chip,body[data-state="over"] .best-chip{display:no
 body[data-state="playing"] .mission{opacity:1}
 .mission-bar{height:5px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;margin-top:6px}
 #mission-fill{height:100%;width:0%;background:linear-gradient(90deg,#ffb020,#ffd84d);transition:width .2s}
-/* Last-10s frenzy (SB-006): gold banner, shards from frenzy score count double */
-.frenzy{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 108px);left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;font-size:clamp(15px,3.4vw,22px);font-weight:900;letter-spacing:.14em;color:#ffd84d;text-shadow:0 2px 16px rgba(255,180,0,.7);opacity:0;transition:opacity .2s;white-space:nowrap}
+/* Last-10s frenzy (SB-006): gold banner under the combo (in-flow inside
+   .combo-wrap so it never collides with the combo text), frenzy score ×2 shards */
+.frenzy{margin-top:10px;pointer-events:none;font-size:clamp(15px,3.4vw,22px);font-weight:900;letter-spacing:.14em;color:#ffd84d;text-shadow:0 2px 16px rgba(255,180,0,.7);opacity:0;transition:opacity .2s;white-space:nowrap}
 .frenzy.on{opacity:1;animation:frenzypulse .45s ease-in-out infinite alternate}
-@keyframes frenzypulse{from{transform:translateX(-50%) scale(1)}to{transform:translateX(-50%) scale(1.07)}}
+@keyframes frenzypulse{from{transform:scale(1)}to{transform:scale(1.07)}}
 #timer.frenzy-chip{color:#ffd84d;border-color:rgba(255,216,77,.85)}
 
 .dash-wrap{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;font-size:11px;font-weight:800;letter-spacing:.12em;color:#a5d8ff;z-index:5}
@@ -96,6 +97,7 @@ body.touch .hint{display:none}
 .shop-card .buy-btn:not(:disabled):active{transform:scale(.95)}
 
 @media (max-width:640px){
+  .mission{top:calc(max(12px,env(safe-area-inset-top)) + 86px)} /* HUD chips wrap to 2 rows here */
   .hint{display:none}
   .dash-bar{width:90px}
   .best-chip{display:none}

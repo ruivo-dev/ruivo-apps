@@ -562,7 +562,8 @@ function updateHUD() {
     els.timer.classList.toggle("frenzy-chip", frenzyOn);
   }
   if (state === "playing") updateMissionHUD();
-  setText(els.shards, "shards", meta.shards + shardsEarned());
+  // Live preview only mid-run; at game over meta.shards already includes the bank.
+  setText(els.shards, "shards", meta.shards + (state === "playing" || state === "paused" ? shardsEarned() : 0));
   setText(els.best, "best", Math.max(meta.best, score));
   const ready = (hero.dashReady01 ?? 1) >= 1;
   if (hudCache.dashReady !== ready) { hudCache.dashReady = ready; els.dashWrap.classList.toggle("ready", ready); }
