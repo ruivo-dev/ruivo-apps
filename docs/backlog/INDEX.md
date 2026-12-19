@@ -63,5 +63,5 @@ Updated: 2026-12-19 · 59 items
 | LD-055 | WS-OW | Real-device mobile frame check for the v2 slice after LD-053 | todo | null |
 | LD-056 | WS-OW | v2 cutover: port meta/online/audio and migrate legacy saves | todo | null |
 | LD-057 | WS-BE | Cloud save export and delete controls | done | ws57-cloudctl |
-| LD-058 | WS-BE | Real accounts and cross-device cloud save sign-in | todo | null |
-| LD-059 | WS-BE | Ghost moderation and expiry | todo | null |
+| LD-058 | WS-BE | Real accounts and cross-device cloud save sign-in | claimed | ws58-accounts |
+| LD-059 | WS-BE | Ghost moderation and expiry | claimed | ws59-ghosts |
