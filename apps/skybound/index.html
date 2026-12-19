@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="description" content="SKYBOUND — fly a caped hero through a neon canyon city. Dash, smash, rescue, combo. 90-second runs in your browser.">
+  <meta name="theme-color" content="#0b1220">
+  <title>SKYBOUND · apps.ruivo.dev</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+
+  <div class="hud" aria-live="polite">
+    <div class="chip score-chip">✦ <span id="score">0</span></div>
+    <div class="chip" id="timer">90s</div>
+    <div class="chip">◆ <span id="shards">0</span></div>
+    <button class="chip mute" id="mute-btn" aria-label="Toggle sound">🔊</button>
+  </div>
+  <div class="combo" id="combo"></div>
+  <div class="dash-wrap"><span>DASH</span><div class="dash-bar"><div id="dash-fill"></div></div></div>
+  <div class="hint">WASD / arrows · SHIFT or SPACE to dash · S brake · P pause</div>
+
+  <div class="overlay" id="overlay">
+    <div class="panel">
+      <div class="logo">SKYBOUND</div>
+      <h1 id="overlay-title">Fly, hero.</h1>
+      <p id="overlay-text">Thread the rings. Smash the billboards.<br>90 seconds. How high can your combo go?</p>
+      <button id="play-btn">Take off</button>
+      <p class="controls-note">WASD/arrows to fly · SPACE/SHIFT dash · touch left side to steer</p>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
