@@ -6,6 +6,7 @@ import { World } from "./world.js";
 import { FX, Sound } from "./fx.js";
 import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta } from "./meta.js";
 import { SKYBOUND_VERSION } from "./version.js";
+import { createSkyboundOnline } from "./net.js"; // SB-015: SB-014 online client (daily board + ghosts)
 
 const canvas = document.getElementById("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -73,6 +74,41 @@ const sound = new Sound();
 const meta = normalizeMeta(loadMeta());
 sound.setMuted(meta.muted);
 
+// SB-015 online client (created once at boot). net.js is failure-tolerant by
+// design (every call resolves with an empty-but-valid fallback, nothing
+// throws); the try/catch here additionally keeps even a construction failure
+// from touching the game — online stays null and every call site no-ops.
+let online = null;
+try {
+  let storage = null;
+  try { storage = globalThis.localStorage; } catch { /* blocked storage: session-only online */ }
+  online = createSkyboundOnline({
+    storage,
+    search: typeof location !== "undefined" ? location.search : "",
+  });
+} catch { online = null; }
+
+// SB-015 ghost replay marker: a translucent hero-colored capsule (long axis
+// rotated onto Z, the down-course facing) plus a halo torus, posed each frame
+// from net.js ghostAt(elapsed). Hidden whenever there is nothing to replay.
+const ghostGroup = new THREE.Group();
+{
+  const ghostMat = new THREE.MeshBasicMaterial({
+    color: 0x67e8f9, transparent: true, opacity: 0.32, depthWrite: false,
+  });
+  const capsuleGeo = new THREE.CapsuleGeometry(0.42, 1.15, 4, 12);
+  capsuleGeo.rotateX(Math.PI / 2); // capsule long axis Y -> Z
+  const capsule = new THREE.Mesh(capsuleGeo, ghostMat);
+  capsule.renderOrder = 5;
+  ghostGroup.add(capsule);
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 8, 32), ghostMat);
+  halo.renderOrder = 5;
+  ghostGroup.add(halo);
+  ghostGroup.visible = false;
+  scene.add(ghostGroup);
+}
+let lastGhostPose = null, ghostLabel = "";
+
 const $ = (id) => document.getElementById(id);
 const els = {
   score: $("score"), combo: $("combo"), comboWrap: $("combo-wrap"), comboFill: $("combo-fill"),
@@ -84,6 +120,10 @@ const els = {
   runStats: $("run-stats"), shop: $("shop"), shopRow: $("shop-row"), shopShards: $("shop-shards"), versionNote: $("version-note"),
   mission: $("mission"), missionText: $("mission-text"), missionFill: $("mission-fill"), frenzy: $("frenzy"),
   featherHint: $("feather-hint"),
+  onlinePanel: $("online-panel"), board: $("leaderboard"), boardStatus: $("board-status"),
+  boardSeed: $("board-seed"), yourRank: $("your-rank"), pilotName: $("pilot-name"),
+  saveNameBtn: $("save-name-btn"), nameStatus: $("name-status"),
+  ghostChip: $("ghost-chip"), ghostName: $("ghost-name"),
   pops: $("pops"), stick: $("stick"), stickKnob: $("stick-knob"),
   dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"),
 };
@@ -187,6 +227,153 @@ function hideFeatherHint() {
   try { localStorage.setItem(FEATHER_HINT_KEY, "1"); } catch {}
 }
 
+/* ---------------- SB-015 online: daily board + ghost replay ----------------
+   net.js contract (docs/skybound-online.md): beginRun() on run start,
+   recordGhostSample(dt, hero) per frame (records at 10 Hz internally),
+   flushRun({score, seconds}) at game over (submits when a pilot name is set
+   — seconds is bound-checked client-side but NOT sent, per SB-014 delta 2 —
+   and posts the ghost), fetchLeaderboard() for the panel shown below,
+   fetchGhost() at run start so the marker races alongside this run.
+   Every call is wrapped: offline/backend/storage failures must produce zero
+   console errors and never affect the run. */
+let lastRunScore = 0, lastRunSeconds = 0, lastFlush = null;
+let boardEntries = [], boardLoading = false;
+
+function onlineSeed() {
+  try { return online ? online.getSeed() : dailySeed(); } catch { return dailySeed(); }
+}
+function syncPilotNameInput() {
+  if (els.pilotName) els.pilotName.value = online?.pilotName || "";
+}
+function hideGhostMarker() {
+  ghostGroup.visible = false;
+  lastGhostPose = null;
+  if (els.ghostChip) els.ghostChip.hidden = true;
+}
+function updateGhostMarker(tSec) {
+  if (!online || state !== "playing") { hideGhostMarker(); return; }
+  let pose = null;
+  try { pose = online.ghostAt(tSec); } catch { pose = null; }
+  lastGhostPose = pose;
+  if (!pose || pose.done) { hideGhostMarker(); lastGhostPose = pose; return; }
+  ghostGroup.position.set(pose.x, pose.y, pose.z);
+  ghostGroup.quaternion.set(pose.qx, pose.qy, pose.qz, pose.qw);
+  ghostGroup.visible = true;
+  const name = ghostLabel || online.ghost?.name || "";
+  if (els.ghostChip) {
+    els.ghostChip.hidden = !name;
+    if (name && els.ghostName) els.ghostName.textContent = name;
+  }
+}
+async function refreshGhost() {
+  if (!online) return null;
+  try {
+    const ghost = await online.fetchGhost();
+    ghostLabel = ghost?.name || "";
+    return ghost;
+  } catch { ghostLabel = ""; return null; }
+}
+function renderLeaderboard(res, runScore) {
+  const entries = Array.isArray(res?.entries) ? res.entries : [];
+  boardEntries = entries;
+  if (els.boardSeed) els.boardSeed.textContent = `seed ${res?.seed ?? onlineSeed()}`;
+  if (els.board) {
+    els.board.replaceChildren();
+    const me = (online?.pilotName || "").toLowerCase();
+    for (const e of entries.slice(0, 5)) {
+      const li = document.createElement("li");
+      if (me && e.name.toLowerCase() === me) li.className = "you";
+      const rank = document.createElement("span"); rank.className = "b-rank"; rank.textContent = `#${e.rank}`;
+      const nm = document.createElement("span"); nm.className = "b-name"; nm.textContent = e.name;
+      const sc = document.createElement("span"); sc.className = "b-score"; sc.textContent = e.score.toLocaleString();
+      li.append(rank, nm, sc);
+      els.board.append(li);
+    }
+  }
+  if (els.boardStatus) {
+    if (!res?.ok) els.boardStatus.textContent = "Board unavailable right now — your run still counts locally. ✦";
+    else if (entries.length === 0) els.boardStatus.textContent = "No scores yet today — be the first! ✦";
+    else els.boardStatus.textContent = "";
+  }
+  if (els.yourRank) {
+    const me = (online?.pilotName || "").toLowerCase();
+    if (!me) {
+      els.yourRank.hidden = false;
+      els.yourRank.textContent = "Add a pilot name to claim your rank.";
+    } else if (res?.ok) {
+      const mine = entries.find((e) => e.name.toLowerCase() === me);
+      if (mine) {
+        els.yourRank.hidden = false;
+        els.yourRank.textContent = `Your rank: #${mine.rank} · ${mine.score.toLocaleString()} pts`;
+      } else if (entries.length >= 100) {
+        els.yourRank.hidden = false;
+        els.yourRank.textContent = "Your rank: outside today's top 100";
+      } else {
+        // Named but not on the board (e.g. score not yet posted / not a best):
+        // rank this run against the fetched board.
+        const above = entries.filter((e) => e.score > runScore).length;
+        els.yourRank.hidden = false;
+        els.yourRank.textContent = `Your rank: #${above + 1} · ${runScore.toLocaleString()} pts`;
+      }
+    } else {
+      els.yourRank.hidden = true;
+    }
+  }
+}
+async function refreshLeaderboard(runScore = lastRunScore) {
+  if (!online) {
+    renderLeaderboard({ ok: false, entries: [], seed: onlineSeed() }, runScore);
+    return null;
+  }
+  if (els.boardStatus) els.boardStatus.textContent = "Loading today's board…";
+  boardLoading = true;
+  let res = null;
+  try { res = await online.fetchLeaderboard({ limit: 100 }); } catch { res = null; }
+  boardLoading = false;
+  // Fetch wide (top-100) so "your rank" is exact even outside the top-5 rows
+  // the panel displays; net.js clamps the limit server-side anyway.
+  renderLeaderboard(res, runScore);
+  return res;
+}
+// Game-over settle: flushRun posts score (when named) + ghost first, then the
+// board refresh so a just-posted score shows in its ranked place.
+async function settleOnlineRun(runScore, runSeconds) {
+  if (!online) return;
+  try { lastFlush = await online.flushRun({ score: runScore, seconds: runSeconds }); }
+  catch { lastFlush = null; }
+  await refreshLeaderboard(runScore);
+}
+async function savePilotNameAndSubmit() {
+  if (!online) {
+    if (els.nameStatus) els.nameStatus.textContent = "Online unavailable — scores stay on this device.";
+    return;
+  }
+  const cleaned = online.setPilotName(els.pilotName?.value || "");
+  if (els.pilotName) els.pilotName.value = cleaned;
+  if (!cleaned) {
+    if (els.nameStatus) els.nameStatus.textContent = "Add a name to share your score.";
+    return;
+  }
+  if (els.nameStatus) els.nameStatus.textContent = `Flying as ${cleaned}.`;
+  if (state !== "over") return;
+  // Claim this run's score under the new name (net.js dedupes by local best,
+  // so re-saving after flushRun already posted is a no-op).
+  try {
+    const res = await online.submitRun({ score: lastRunScore, seconds: lastRunSeconds });
+    if (res?.ok && els.nameStatus) {
+      els.nameStatus.textContent = res.skipped ? `Saved as ${cleaned} — best already recorded.` : `Score posted as ${cleaned}! ✦`;
+    } else if (res && !res.ok && res.reason !== "offline" && els.nameStatus) {
+      els.nameStatus.textContent = res.message || "Score not recorded.";
+    }
+  } catch { /* offline: name is still remembered for next run */ }
+  await refreshLeaderboard(lastRunScore);
+}
+els.saveNameBtn?.addEventListener("click", () => { savePilotNameAndSubmit(); els.saveNameBtn.blur?.(); });
+els.pilotName?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); savePilotNameAndSubmit(); els.pilotName.blur?.(); }
+});
+syncPilotNameInput();
+
 function resetRun() {
   world.reset(dailySeed());
   // Pooled world items persist across runs; clear our per-run score flags.
@@ -213,6 +400,11 @@ function startRun() {
   sfx("resume"); sound.resume();
   clearTransientInput();
   resetRun();
+  // SB-015: fresh ghost recording for this run; fetch today's ghost to race.
+  try { online?.beginRun(); } catch {}
+  hideGhostMarker();
+  void refreshGhost();
+  if (els.onlinePanel) els.onlinePanel.hidden = true;
   setState("playing");
   els.overlay.classList.add("hidden");
   els.pauseOverlay.classList.add("hidden");
@@ -222,6 +414,7 @@ function startRun() {
 }
 function endRun() {
   if (state !== "playing") return;
+  lastRunScore = score; lastRunSeconds = elapsed; // SB-015: snapshot for online settle
   hideFeatherHint(); // SB-012: first run is over either way — don't flash it next run
   clearTransientInput();
   const gained = shardsEarned(); // score/25, frenzy-window score ×2, + mission bonus shards (SB-006)
@@ -240,6 +433,14 @@ function endRun() {
   els.shop.hidden = false;
   els.playBtn.textContent = "Fly again";
   els.toMenuBtn.hidden = false;
+  // SB-015: show the daily leaderboard panel, then flush score+ghost and fill it.
+  hideGhostMarker();
+  if (els.onlinePanel) els.onlinePanel.hidden = false;
+  syncPilotNameInput();
+  if (els.board) els.board.replaceChildren();
+  if (els.boardStatus) els.boardStatus.textContent = "Loading today's board…";
+  if (els.yourRank) els.yourRank.hidden = true;
+  void settleOnlineRun(lastRunScore, lastRunSeconds);
   els.overlay.classList.remove("hidden");
   renderShop();
   sfx("gameOver");
@@ -271,6 +472,8 @@ function goMenu() {
   els.overlayTitle.textContent = "Fly, hero.";
   els.overlayText.innerHTML = "Thread the rings. Smash the billboards.<br>90 seconds. How high can your combo go?";
   els.runStats.hidden = true;
+  if (els.onlinePanel) els.onlinePanel.hidden = true; // SB-015: board lives on the game-over panel only
+  hideGhostMarker();
   els.shop.hidden = false;
   els.playBtn.textContent = "Take off";
   els.toMenuBtn.hidden = true;
@@ -478,6 +681,8 @@ const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, thrust: fal
 const STICK_R = 52;
 
 addEventListener("keydown", (e) => {
+  // SB-015: typing a pilot name must not steer the hero or trigger Enter-to-start.
+  if (e.target?.closest?.("input, textarea, select")) return;
   const code = e.code;
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) && state === "playing") e.preventDefault();
   if (code === "Space" || code === "ShiftLeft" || code === "ShiftRight" || code === "KeyJ") {
@@ -764,6 +969,10 @@ function frame() {
     hero.position.x = THREE.MathUtils.clamp(hero.position.x, -world.bounds.x, world.bounds.x);
     hero.position.z = THREE.MathUtils.clamp(hero.position.z, -world.bounds.z - 40, world.bounds.z);
     hero.position.y = THREE.MathUtils.clamp(hero.position.y, 1, world.bounds.top);
+    // SB-015: record this run's ghost at ~10 Hz (net.js throttles internally)
+    // and race today's fetched ghost alongside via ghostAt(elapsed).
+    try { online?.recordGhostSample(dt, hero); } catch {}
+    updateGhostMarker(elapsed);
     updateCamera(dt);
   } else if (state === "paused") {
     pollGamepadEdges(); // Start button resumes
@@ -784,6 +993,14 @@ function frame() {
 try {
   window.__skybound = {
     hero, world, meta, fx, startRun, endRun,
+    onlineClient: online, ghostGroup, // SB-015 QA: online client + ghost marker reads
+    getOnline: () => ({
+      pilotName: online?.pilotName || "", seed: onlineSeed(),
+      frames: online?.frames.length || 0, runSeconds: online?.runSeconds || 0,
+      ghostName: online?.ghost?.name || ghostLabel, ghostPose: lastGhostPose,
+      ghostVisible: ghostGroup.visible, boardEntries, boardLoading, lastFlush,
+    }),
+    refreshLeaderboard: () => refreshLeaderboard(), // SB-015 QA
     renderer, camera, sound, // SB-009 QA: renderer.info draw calls / pixel ratio reads
     setTimeLeft: (s) => { timeLeft = s; },
     setDynForcedMs: (ms) => { dynForcedMs = ms; }, // SB-012 QA: force measured frame ms (null = real dt)
