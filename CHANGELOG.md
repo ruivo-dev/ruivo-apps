@@ -4,6 +4,33 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.25.0 — 2026-12-19
+
+- LD-039 cloud save auth and conflict merge (client + backend):
+  - Backend (`pi4-homelab` `4b2cc40`, live at https://api.ruivo.dev):
+    migration `003_save_auth` adds `token_hash`, `recovery_hash` and a CAS
+    `revision` to `saves`. The first auth-capable PUT issues a 192-bit token
+    (returned in `x-save-token`) and GET/PUT require it (401 otherwise).
+    Legacy rows stay readable by old cached clients until claimed; auth-capable
+    clients claim them on first GET/PUT. `POST /api/save/:id/recover` verifies
+    the save blob's `cloudRecovery` secret and rotates in a fresh token. Stale
+    `x-save-revision` PUTs return 409 with the current revision instead of
+    overwriting. CORS updated for the new headers.
+  - Client: `meta.js` embeds a random `cloudRecovery` secret and implements
+    `mergeSaves`/`mergeSave` (union owned unlocks + regions, max wallet /
+    odometer / counters, newer side's loadout, unknown keys preserved). The
+    token persists in `lumen-drift:save-token:v1` and the revision in
+    `lumen-drift:save-rev:v1`; 401 triggers recovery from the local save and
+    one retry; GET always merges local + remote and pushes back when the
+    merged result differs; a 409 conflict pulls, merges and retries once.
+  - Tests: backend `api/test` (30 pass) and live curl/client integration
+    checks; client `test-meta`/`test-net` (new merge, token/recovery and
+    409-retry cases), `test-world`, `test-onboarding`, `test-terrain2`,
+    `test-placement2`, `test-explore`, `test-flora`, `test-v2 --shots`,
+    `validate-assets`, and `smoke` all pass.
+- The shipping game at `/lumen-drift/` picks up the new cloud-save layer in
+  this release; v2 stays experimental at `/lumen-drift-v2/`.
+
 ## 0.24.0 — 2026-12-19
 
 - LD-053 flora v3: hero silhouettes now read at distance. Mid-ring crossed

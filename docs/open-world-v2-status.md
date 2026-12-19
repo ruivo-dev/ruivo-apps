@@ -5,9 +5,9 @@ plain `git pull`. Everything below is committed and pushed.
 
 ## Live
 
-- **v0.24.0** is live:
-  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (unchanged apart
-    from the version bump since v0.23.0; verify with
+- **v0.25.0** is live:
+  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-039 cloud-save
+    auth + conflict merge; v2 code unchanged; verify with
     `curl https://apps.ruivo.dev/lumen-drift/version.js`);
   - open-world **v2 vertical slice** at
     <https://apps.ruivo.dev/lumen-drift-v2/> (experimental, standalone app);
@@ -90,16 +90,27 @@ All within the slice gate (≤70 calls, ≤250k tris) and the 120k mobile tris
 target; flora draw calls stay 14 (7 near + 6 mid + 1 far points in wide views).
 Absolute fps on a real phone remains unverified (Pi runs SwiftShader) → LD-055.
 
+### Wave 4 — cloud save auth + merge (LD-039, merged `769e412`, v0.25.0)
+
+- Backend (`pi4-homelab` `4b2cc40`, live): migration `003_save_auth`
+  (`token_hash`, `recovery_hash`, CAS `revision`), token issued on first
+  save, 401 without `x-save-token`, legacy rows claimable, `POST
+  /api/save/:id/recover` rotates the token from the blob's `cloudRecovery`,
+  stale `x-save-revision` GETs 409, CORS updated.
+- Client: token/revision persistence, recovery-and-retry on 401, merge on GET
+  and 409 pull-merge-retry on PUT; `mergeSaves` unions unlocks/regions, maxes
+  wallets/counters/odometer, keeps the newer loadout and unknown keys.
+- Tests: backend `npm test` 30 pass; live curl + client integration checks;
+  `test-meta`, `test-net` (new auth/recovery/merge/409 cases) and full gate
+  pass.
+
 ## Next steps, in order
 
 1. **LD-055** (todo) — real-device 390×844 mid-tier frame check of
    `/lumen-drift-v2/` (30 fps target; needs a physical phone / the user).
-   LD-053 increased mid-card fill and pine tris, so this must be re-measured.
-2. **LD-039** (todo, unblocked — LD-038 is done) — cloud save auth token and
-   conflict merge in the shipping online layer.
-3. **LD-056** (todo) — v2 cutover: port meta/online/audio layers, reconcile
+2. **LD-056** (todo) — v2 cutover: port meta/online/audio layers, reconcile
    `lumen-drift:explore2:v1` with legacy saves, keep rollback. Do after LD-055.
-4. **LD-021** (todo) — audio ear pass; needs a human on real speakers.
+3. **LD-021** (todo) — audio ear pass; needs a human on real speakers.
 
 ## Gate to run before any merge
 

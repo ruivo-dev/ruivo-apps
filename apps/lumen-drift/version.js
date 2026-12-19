@@ -1,8 +1,15 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.24.0";
+export const VERSION = "0.25.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.25.0",
+    notes: [
+      "Cloud saves are protected by a per-profile token issued on first save; lost tokens recover from the local save's recovery secret",
+      "Divergent saves merge instead of overwriting: unlocks and regions are unioned, wallets take the max, and stale writes (409) re-merge and retry",
+    ],
+  },
   {
     version: "0.24.0",
     notes: [
