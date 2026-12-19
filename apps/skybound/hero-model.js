@@ -270,7 +270,8 @@ export class HeroModel {
       ear.rotateZ(Math.PI / 2);
       appendGeometry(acc, ear, localM(side * 0.255, -0.01, 0.02), headIdx, 0.25);
     }
-    // crest: swept twin-spike fin, coral like the cape, the 64 px top notch
+    // crest: swept twin-spike fin, the 64 px top notch. Two thin blades splayed
+    // into a V so the crest reads from BEHIND (the chase view), not just side-on.
     const crestShape = new THREE.Shape();
     crestShape.moveTo(-0.18, 0.0);
     crestShape.lineTo(0.22, 0.0);
@@ -279,10 +280,15 @@ export class HeroModel {
     crestShape.lineTo(-0.08, 0.36);
     crestShape.lineTo(-0.21, 0.12);
     crestShape.closePath();
-    const crest = new THREE.ExtrudeGeometry(crestShape, { depth: 0.07, bevelEnabled: false });
-    crest.translate(0, 0, -0.035);
-    const crestM = localM(0, 0.18, 0.02, 0, Math.PI / 2, 0);
-    appendGeometry(acc, crest, crestM, headIdx, 0.55);
+    for (const side of [-1, 1]) {
+      const crest = new THREE.ExtrudeGeometry(crestShape, { depth: 0.055, bevelEnabled: false });
+      crest.translate(0, 0, -0.0275);
+      const crestM = helmetM.clone()
+        .multiply(new THREE.Matrix4().makeTranslation(side * 0.035, 0.18, 0.02))
+        .multiply(new THREE.Matrix4().makeRotationZ(side * 0.26))
+        .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2));
+      appendGeometry(acc, crest, crestM, headIdx, 0.85);
+    }
     // chest emblem: one warm diamond, the only saturated dot on the torso
     const gem = new THREE.OctahedronGeometry(0.07);
     gem.scale(0.8, 1.2, 0.35);

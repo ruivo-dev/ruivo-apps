@@ -182,7 +182,10 @@ export class Hero {
     // SB-038: the rigged GLB loads behind the procedural body and swaps in when
     // ready; on failure the procedural hero simply stays (no pop, no reset).
     this._heroModel = new HeroModel();
-    this._heroModel.onReady = () => { this._body.visible = false; };
+    this._heroModel.onReady = () => {
+      this._body.visible = false;
+      this._body.removeFromParent(); // the GLB shell owns the hero: 1 mesh in the group
+    };
     this._heroModel.onFail = () => { this._body.visible = true; };
     this.group.add(this._heroModel.group);
     // SB-028 renderer contract: hero parts cast sun shadows (SB-029 owns the
@@ -282,163 +285,67 @@ export class Hero {
         : 1 - smooth01((t - def.contactEnd) / (def.dur - def.contactEnd));
   }
 
-  // ---------- procedural hero v2 (SB-022) ----------
-  // Local space: +Y feet->head, facing -Z, back +Z. Stylised caped-superhero
-  // proportions (head ~1/5 of height), helmet + visor + hair tuft, gloves,
-  // boots, belt emblem, chest badge, thruster backpack. Limbs are grouped
-  // pivots (shoulder->elbow, hip->knee) so the velocity poses read as
-  // animation instead of a stickman. Flat-shaded neon palette.
+  // ---------- fallback hero (only when the GLB cannot load) ----------
+  // Silhouette-first and inside the mesh budget: 10 meshes / 3 materials -
+  // helmet + visor + crest, shoulder line, taper to boots, twin-tail cape kept.
+  // Limb groups stay (elbow/knee are empty pivots) so _pose keeps working.
   _buildBody() {
-    const suit = new THREE.MeshStandardMaterial({ color: 0xff5a3c, roughness: 0.5, flatShading: true });
-    const suitDark = new THREE.MeshStandardMaterial({ color: 0x1e2b4a, roughness: 0.62, flatShading: true });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xf2b98a, roughness: 0.72 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x6b3f1d, roughness: 0.9, flatShading: true });
-    const accent = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0891b2, emissiveIntensity: 1.1, roughness: 0.35 });
-    const gold = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.42, metalness: 0.3, flatShading: true });
+    const shell = new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.55, flatShading: true });
+    const accent = new THREE.MeshStandardMaterial({ color: 0xfff1e0, emissive: 0x8a2c14, emissiveIntensity: 1.0, roughness: 0.35 });
+    const coral = new THREE.MeshStandardMaterial({ color: 0xff6a4d, emissive: 0x5a1208, emissiveIntensity: 0.55, roughness: 0.8 });
     const flameMat = new THREE.MeshBasicMaterial({
-      color: 0x67e8f9, transparent: true, opacity: 0.85,
+      color: 0xffb08a, transparent: true, opacity: 0.85,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this._visorMat = accent;
 
     this._body = new THREE.Group(); // bob applied here so this.position stays exact
     this.group.add(this._body);
+    const add = (parent, geo, mat, x, y, z) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      parent.add(m);
+      return m;
+    };
 
-    // --- torso: broad chest over a narrow waist, hero trunks + belt ---
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), suit);
-    chest.scale.set(1.2, 1.0, 0.82); chest.position.y = 0.42; this._body.add(chest);
-    const abs = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.19, 0.34, 12), suitDark);
-    abs.position.y = 0.03; this._body.add(abs);
-    const hips = new THREE.Mesh(new THREE.SphereGeometry(0.27, 12, 9), suit);
-    hips.scale.set(1.08, 0.72, 0.88); hips.position.y = -0.2; this._body.add(hips);
+    // torso: one tapered capsule, narrow waist
+    const torso = add(this._body, new THREE.CapsuleGeometry(0.22, 0.46, 4, 8), shell, 0, 0.16, 0);
+    torso.scale.set(1.2, 1, 0.8);
 
-    // chest badge: gold ring + cyan core
-    const badgeRing = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.024, 6, 12), gold);
-    badgeRing.position.set(0, 0.48, -0.24); this._body.add(badgeRing);
-    const badgeCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), accent);
-    badgeCore.scale.set(1, 1.25, 0.45); badgeCore.position.set(0, 0.48, -0.255); this._body.add(badgeCore);
+    // helmet-first head: dome + wraparound visor + crest fin
+    this._head = new THREE.Group(); this._head.position.y = 0.9; this._body.add(this._head);
+    const dome = add(this._head, new THREE.ConeGeometry(0.25, 0.44, 8), shell, 0, 0.16, 0);
+    dome.rotation.x = -0.08;
+    add(this._head, new THREE.BoxGeometry(0.34, 0.07, 0.09), accent, 0, 0.12, -0.20);
+    const crest = add(this._head, new THREE.ConeGeometry(0.055, 0.34, 4), coral, 0, 0.42, 0.05);
+    crest.rotation.x = 0.55;
 
-    // belt + buckle emblem
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.25, 0.11, 14), gold);
-    belt.position.y = -0.08; this._body.add(belt);
-    const buckleGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.055), accent);
-    buckleGem.scale.set(1.1, 1.2, 0.5); buckleGem.position.set(0, -0.08, -0.25); this._body.add(buckleGem);
+    // shoulders/arms: one capsule per side inside the shoulder pivot
+    const limb = (side, y, mat, r, len) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.32, y, 0);
+      add(pivot, new THREE.CapsuleGeometry(r, len, 4, 6), mat, 0, -len * 0.5 - r, 0);
+      const tip = new THREE.Group();
+      tip.position.y = -len - r * 2;
+      pivot.add(tip);
+      this._body.add(pivot);
+      return { root: pivot, tip };
+    };
+    const armL = limb(-1, 0.5, shell, 0.085, 0.3);
+    const armR = limb(1, 0.5, shell, 0.085, 0.3);
+    this._armL = { shoulder: armL.root, elbow: armL.tip };
+    this._armR = { shoulder: armR.root, elbow: armR.tip };
+    const legL = limb(-1, -0.22, coral, 0.095, 0.3);
+    const legR = limb(1, -0.22, coral, 0.095, 0.3);
+    this._legL = { hip: legL.root, knee: legL.tip };
+    this._legR = { hip: legR.root, knee: legR.tip };
 
-    // shoulder pads live on the arm rig (see _buildArm) so they follow the arm.
-
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.035, 6, 12), suitDark);
-    collar.rotation.x = Math.PI / 2; collar.position.y = 0.68; this._body.add(collar);
-
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.14, 10), suitDark);
-    neck.position.y = 0.72; this._body.add(neck);
-
-    // --- head: face + helmet cap/back shell + cyan eye visor + hair tuft ---
-    this._head = new THREE.Group(); this._head.position.y = 0.88; this._body.add(this._head);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 11), skin);
-    skull.position.set(0, 0.13, -0.01); this._head.add(skull);
-    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.135, 12, 8), skin);
-    jaw.scale.set(0.95, 0.8, 0.9); jaw.position.set(0, 0.02, -0.02); this._head.add(jaw);
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), skin);
-    nose.position.set(0, 0.1, -0.215); this._head.add(nose);
-    // cap stops above the visor so the face reads; a back shell covers the nape
-    const helmetTop = new THREE.Mesh(
-      new THREE.SphereGeometry(0.245, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), suitDark);
-    helmetTop.position.set(0, 0.14, 0.02); this._head.add(helmetTop);
-    const helmetBack = new THREE.Mesh(
-      new THREE.SphereGeometry(0.245, 16, 10, 0, Math.PI, 0, Math.PI * 0.72), suitDark);
-    helmetBack.position.set(0, 0.14, 0.02); this._head.add(helmetBack);
-    // ear guards close the side gap between cap and back shell
-    const earGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.05, 10);
-    const earL = new THREE.Mesh(earGeo, suitDark);
-    earL.rotation.z = Math.PI / 2; earL.position.set(-0.2, 0.14, 0.0); this._head.add(earL);
-    const earR = new THREE.Mesh(earGeo, suitDark);
-    earR.rotation.z = Math.PI / 2; earR.position.set(0.2, 0.14, 0.0); this._head.add(earR);
-    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), accent);
-    visor.scale.set(1.0, 0.3, 0.45); visor.position.set(0, 0.18, -0.17); this._head.add(visor);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.04, 0.07), suit);
-    brow.position.set(0, 0.235, -0.16); brow.rotation.x = -0.3; this._head.add(brow);
-    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.26, 6), suit);
-    crest.rotation.x = 1.35; crest.position.set(0, 0.38, 0.05); this._head.add(crest);
-    // hair tuft: spikes poking out under the helmet rim at the back, swept down
-    const tuftA = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 5), hairMat);
-    tuftA.rotation.set(2.35, 0, 0.3); tuftA.position.set(-0.06, 0.13, 0.16); this._head.add(tuftA);
-    const tuftB = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.15, 5), hairMat);
-    tuftB.rotation.set(2.45, 0, -0.35); tuftB.position.set(0.06, 0.11, 0.17); this._head.add(tuftB);
-
-    // --- arms: shoulder pivot -> upper arm -> elbow pivot -> forearm + glove ---
-    const upperGeo = new THREE.CapsuleGeometry(0.085, 0.2, 4, 8);
-    const foreGeo = new THREE.CapsuleGeometry(0.075, 0.18, 4, 8);
-    const gloveGeo = new THREE.SphereGeometry(0.095, 10, 8);
-    const cuffGeo = new THREE.CylinderGeometry(0.1, 0.085, 0.07, 10);
-    this._armL = this._buildArm(-1, upperGeo, foreGeo, gloveGeo, cuffGeo, suit, suitDark, gold);
-    this._armR = this._buildArm(1, upperGeo, foreGeo, gloveGeo, cuffGeo, suit, suitDark, gold);
-
-    // --- legs: hip pivot -> thigh -> knee pivot -> shin + boot ---
-    const thighGeo = new THREE.CapsuleGeometry(0.115, 0.24, 4, 8);
-    const shinGeo = new THREE.CapsuleGeometry(0.09, 0.18, 4, 8);
-    const footGeo = new THREE.BoxGeometry(0.17, 0.14, 0.28);
-    const toeGeo = new THREE.SphereGeometry(0.085, 10, 8);
-    const bootCuffGeo = new THREE.CylinderGeometry(0.105, 0.115, 0.1, 10);
-    this._legL = this._buildLeg(-1, thighGeo, shinGeo, footGeo, toeGeo, bootCuffGeo, suit, suitDark, gold);
-    this._legR = this._buildLeg(1, thighGeo, shinGeo, footGeo, toeGeo, bootCuffGeo, suit, suitDark, gold);
-
-    // --- thruster backpack: the flight source, with animated exhaust cones ---
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.44, 0.16), suitDark);
-    pack.position.set(0, 0.42, 0.3); this._body.add(pack);
-    const finGeo = new THREE.BoxGeometry(0.06, 0.3, 0.2);
-    const finL = new THREE.Mesh(finGeo, suit); finL.position.set(-0.24, 0.44, 0.32); finL.rotation.z = 0.18; this._body.add(finL);
-    const finR = new THREE.Mesh(finGeo, suit); finR.position.set(0.24, 0.44, 0.32); finR.rotation.z = -0.18; this._body.add(finR);
-    const nozzleGeo = new THREE.CylinderGeometry(0.075, 0.06, 0.12, 10);
-    const nozzleL = new THREE.Mesh(nozzleGeo, gold); nozzleL.position.set(-0.13, 0.2, 0.36); this._body.add(nozzleL);
-    const nozzleR = new THREE.Mesh(nozzleGeo, gold); nozzleR.position.set(0.13, 0.2, 0.36); this._body.add(nozzleR);
-    const flameGeo = new THREE.ConeGeometry(0.055, 0.34, 8);
-    flameGeo.rotateX(Math.PI);      // tip points -Y (away from the nozzle)
-    flameGeo.translate(0, -0.17, 0); // origin at the nozzle mouth so scale.y stretches the trail
-    this._flameL = new THREE.Mesh(flameGeo, flameMat); this._flameL.position.set(-0.13, 0.16, 0.36); this._body.add(this._flameL);
-    this._flameR = new THREE.Mesh(flameGeo, flameMat); this._flameR.position.set(0.13, 0.16, 0.36); this._body.add(this._flameR);
-  }
-
-  _buildArm(side, upperGeo, foreGeo, gloveGeo, cuffGeo, suit, dark, gold) {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.4, 0.6, 0);
-    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), dark);
-    pad.scale.set(1.1, 0.75, 1); pad.position.y = 0.02; shoulder.add(pad);
-    const upper = new THREE.Mesh(upperGeo, suit);
-    upper.position.y = -0.17; shoulder.add(upper);
-    const elbow = new THREE.Group();
-    elbow.position.y = -0.32; shoulder.add(elbow);
-    const fore = new THREE.Mesh(foreGeo, suit);
-    fore.position.y = -0.15; elbow.add(fore);
-    const cuff = new THREE.Mesh(cuffGeo, gold);
-    cuff.position.y = -0.26; elbow.add(cuff);
-    const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.16, 10), dark);
-    gauntlet.position.y = -0.33; elbow.add(gauntlet);
-    const glove = new THREE.Mesh(gloveGeo, dark);
-    glove.scale.set(1.05, 1.2, 1); glove.position.y = -0.44; elbow.add(glove);
-    this._body.add(shoulder);
-    return { shoulder, elbow };
-  }
-
-  _buildLeg(side, thighGeo, shinGeo, footGeo, toeGeo, cuffGeo, suit, dark, gold) {
-    const hip = new THREE.Group();
-    hip.position.set(side * 0.17, -0.26, 0);
-    const thigh = new THREE.Mesh(thighGeo, suit);
-    thigh.position.y = -0.17; hip.add(thigh);
-    const knee = new THREE.Group();
-    knee.position.y = -0.36; hip.add(knee);
-    const shin = new THREE.Mesh(shinGeo, suit);
-    shin.position.y = -0.16; knee.add(shin);
-    // tall hero boot: gold cuff at the top, dark shaft, chunky foot + gold toe
-    const cuff = new THREE.Mesh(cuffGeo, gold);
-    cuff.position.y = -0.08; knee.add(cuff);
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.13, 0.24, 10), dark);
-    shaft.position.y = -0.2; knee.add(shaft);
-    const foot = new THREE.Mesh(footGeo, dark);
-    foot.position.set(0, -0.4, -0.05); knee.add(foot);
-    const toe = new THREE.Mesh(toeGeo, gold);
-    toe.scale.set(1, 0.75, 1); toe.position.set(0, -0.42, -0.18); knee.add(toe);
-    this._body.add(hip);
-    return { hip, knee };
+    // thruster exhaust: one additive cone behind the waist (shared by both
+    // pose channels so the fallback stays inside the 10-mesh budget)
+    const flameGeo = new THREE.ConeGeometry(0.06, 0.34, 6);
+    flameGeo.rotateX(Math.PI);
+    this._flameL = add(this._body, flameGeo, flameMat, 0, -0.1, 0.3);
+    this._flameR = this._flameL;
   }
 
   // ---------- verlet cape v3: twin tails, world space, pinned at the shoulders ----------
@@ -688,14 +595,11 @@ export class Hero {
     this._poseTime += dt; // pose clock: frozen by hitstop, drives limb animation
     this._updateStrike(dt);
     // --- SB-043 flight v4: screen-space intent -> proportional yaw/pitch -----
-    // §2.2 frozen contract: ix, iy, boost, brake, dash. Legacy main.js fields
-    // are read ONLY as a fallback while SB-042 is in flight (mx/my + the old
-    // throttle axis); once ix/iy exist they are the only steer source.
-    const hasIntent = !!input && input.ix !== undefined;
-    const ix = clamp(hasIntent ? (input.ix || 0) : (input?.mx || 0), -1, 1);
-    const iy = clamp(hasIntent ? (input.iy || 0) : (input?.my || 0), -1, 1);
+    // Reads ONLY the frozen §2.2 contract: ix, iy, boost, brake, dash.
+    const ix = clamp(input?.ix || 0, -1, 1);
+    const iy = clamp(input?.iy || 0, -1, 1);
     const brake = !!input?.brake;
-    const boost = input?.boost !== undefined ? !!input.boost : (!hasIntent && (input?.throttle ?? 0) > 1.02);
+    const boost = !!input?.boost;
     const carve = 1 + TURN_CARVE_BRAKE * (brake ? 1 : 0) + TURN_CARVE_BOOST * (boost ? 1 : 0);
     const upT = Math.max(0.05, this.upgrades.thrust || 1);
     const upD = Math.max(0.05, this.upgrades.dash || 1);
