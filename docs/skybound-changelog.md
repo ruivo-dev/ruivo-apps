@@ -6,7 +6,18 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.2.0 “first flight”** (deploying to `main` → apps.ruivo.dev/skybound)
+Last updated: 2026-12-19 · Current version: **0.3.0** (wave 2 merged, deploying to `main` → apps.ruivo.dev/skybound)
+
+## 🚀 v0.3.0 — wave 2 tuning (2026-12-19)
+
+- **SB-006 gameplay tuning** (`3839d7a`+`a3d06c3`): scoring ramp ×1…×11
+  effective, near-miss pays without raising chain (anti-farm), rotating
+  20-second missions (rings/smashes/near-misses/rescues, ◆10–25 bonuses),
+  last-10s **Frenzy ×2 shards**, gentle difficulty climb in world layout.
+  Screenshot + CDP-verified (missions HUD, frenzy banner, game over).
+- **SB-011 shop layout** (`4a6270d`): panel clipping on short/narrow
+  screens fixed; all 3 upgrade cards visible at 0 shards, desktop+mobile.
+- **SB-010 cape** (merged earlier): streaming trapezoid cape, dash snap.
 
 ## 🚀 v0.2.0 — first flight (2026-12-19)
 
@@ -60,7 +71,7 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 | Item | Work | Branch | Thread |
 |---|---|---|---|
-| SB-006 + SB-011 | Gameplay tuning/missions + shop layout fix | `sb6-tune` | dispatched wave 2 |
+| SB-009 | Perf & feel QA: mobile fps budget, hot loops, bug sweep | `sb9-qa` | dispatched wave 3 |
 
 Wave 1 complete: SB-001 shell merged (`79dad7c` tip — incl. SB-004 FX hook
 wiring + two merge-compat fixes: world `taken` guard, inverted dashCd).

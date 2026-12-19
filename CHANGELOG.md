@@ -335,3 +335,9 @@ Full progress log: `docs/skybound-changelog.md`; release versions in
   flight + verlet cape, instanced neon canyon city, seeded 16-ring course,
   smashable billboards, rescue drones, pooled FX + WebAudio synth SFX, shard
   bank + upgrade shop (thrust/dash/magnet), touch + gamepad input. (SB-001..005, SB-008)
+
+### SKYBOUND 0.3.0 — 2026-12-19
+
+- Wave-2 tuning: combo scoring ramp (effective ×11), anti-farm near-miss,
+  rotating 20s missions with shard bonuses, last-10s Frenzy ×2 shards,
+  streaming verlet cape, shop/menu layout fixes. (SB-006, SB-010, SB-011)

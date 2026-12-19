@@ -70,9 +70,9 @@ Updated: 2026-12-19 · 70 items
 | SB-003 | WS-SKY | World: instanced canyon city, rings course, smashables, rescue drones, colliders | done | sb3-world |
 | SB-004 | WS-SKY | FX + synth audio: particles, shockwaves, speed feel, WebAudio SFX | done | sb4-fx |
 | SB-005 | WS-SKY | Meta persistence: shards, upgrades, leaderboard, daily seed | done | sb5-meta |
-| SB-006 | WS-SKY | Gameplay tuning pass: scoring ramp, near-miss, missions, difficulty | claimed | sb6-tune |
+| SB-006 | WS-SKY | Gameplay tuning pass: scoring ramp, near-miss, missions, difficulty | done | sb6-tune |
 | SB-007 | WS-SKY | Portal card, version/changelog, deploy to apps.ruivo.dev/skybound | done | orchestrator |
 | SB-008 | WS-SKY | Research: licensed CC0 hero/city assets + online sourcing pipeline | done | sb8-assets |
-| SB-009 | WS-SKY | Perf + feel QA: mobile frame budget, playtest thresholds, bug sweep | todo | null |
+| SB-009 | WS-SKY | Perf + feel QA: mobile frame budget, playtest thresholds, bug sweep | claimed | sb9-qa |
 | SB-010 | WS-SKY | Cape readability polish: un-bunch verlet cape at shoulders, chase-cam silhouette check | done | sb10-cape |
-| SB-011 | WS-SKY | Upgrade shop rows invisible at 0 shards on menu (renderShop cards not showing) | claimed | sb6-tune |
+| SB-011 | WS-SKY | Upgrade shop rows invisible at 0 shards on menu (renderShop cards not showing) | done | sb6-tune |
