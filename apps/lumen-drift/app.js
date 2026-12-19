@@ -3571,6 +3571,39 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let boardSubmitError = "";
   let lastBoardResult = null;
 
+  // LD-060: quiet report control. Sends only the entry kind and id; the note
+  // line carries the outcome and play never blocks on it.
+  function makeReportButton(kind, id, label) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "daily-board-report";
+    btn.textContent = "\u2691";
+    btn.title = "Report this " + kind;
+    btn.setAttribute("aria-label", "Report " + (label || kind));
+    btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      let out = null;
+      try {
+        out = await online.reportEntry({ kind, id });
+      } catch (err) {
+        out = { ok: false, reason: "error" };
+      }
+      if (out && out.ok) {
+        btn.textContent = "\u2713";
+        if (boardNoteEl) boardNoteEl.textContent = "Report sent. Thanks.";
+      } else {
+        btn.disabled = false;
+        if (boardNoteEl) {
+          boardNoteEl.textContent = out && out.reason === "offline"
+            ? "Offline. Report not sent."
+            : "Report failed.";
+        }
+      }
+    });
+    return btn;
+  }
+
   function renderBoard(result) {
     if (result && result.ok && Array.isArray(result.entries)) lastBoardResult = result;
     const entries = result && result.ok && Array.isArray(result.entries) ? result.entries : [];
@@ -3594,6 +3627,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         points.textContent = String(entry.best !== undefined ? entry.best : entry.score);
         points.title = "best score";
         row.append(rank, pilot, points);
+        if (Number.isSafeInteger(entry.id) && entry.id > 0) {
+          row.append(makeReportButton("leaderboard", entry.id, entry.name));
+        }
         boardListEl.appendChild(row);
       }
       if (!entries.length) {
@@ -3603,6 +3639,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
           ? "No pilots yet today"
           : (result && result.message ? result.message : "Board unavailable");
         boardListEl.appendChild(empty);
+      }
+      const ghost = online.ghost;
+      if (ghost && Number.isSafeInteger(ghost.id) && ghost.id > 0) {
+        const ghostRow = document.createElement("li");
+        ghostRow.className = "daily-board-ghost";
+        const ghostLabel = document.createElement("span");
+        ghostLabel.textContent = "Ghost \u00b7 " + (ghost.name || "Wanderer");
+        ghostRow.append(ghostLabel, makeReportButton("ghost", ghost.id, ghost.name));
+        boardListEl.appendChild(ghostRow);
       }
     }
     if (boardNoteEl) {

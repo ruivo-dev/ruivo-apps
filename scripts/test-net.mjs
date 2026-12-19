@@ -1063,6 +1063,58 @@ assert.equal(putFetch.calls.length, beforeTick + 1, "the tick pushed after the t
   assert.equal(delMeta.snapshot().lumen, 9);
 }
 
+// ---------- LD-060: reporting public entries ----------
+{
+  const reportFetch = mockFetch((call) => {
+    if (call.url.includes("/api/leaderboard")) {
+      return jsonResponse({ entries: [
+        { id: 41, name: "Ada", score: 70, seed: 5 },
+        { id: 42, name: "Ada", score: 90, seed: 5 },
+      ] });
+    }
+    if (call.url.endsWith("/api/reports")) {
+      assert.equal(call.method, "POST");
+      assert.deepEqual(call.body, { kind: "leaderboard", id: 42, reason: "abuse" });
+      return jsonResponse({ ok: true, report: { kind: "leaderboard", targetId: 42, count: 1 } }, { status: 202 });
+    }
+    return jsonResponse({ error: "unexpected" }, { status: 500 });
+  });
+  const reportOnline = createOnline({ storage: fakeStorage(), fetch: reportFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  const board = await reportOnline.fetchLeaderboard({ limit: 5 });
+  assert.equal(board.ok, true);
+  assert.equal(board.entries.length, 1, "duplicate pilots stay deduped");
+  assert.equal(board.entries[0].id, 42, "the surviving best row keeps its id");
+  const sent = await reportOnline.reportEntry({ kind: "leaderboard", id: 42, reason: "abuse" });
+  assert.equal(sent.ok, true);
+  assert.equal(sent.report.targetId, 42);
+  assert.equal((await reportOnline.reportEntry({ kind: "nope", id: 42 })).reason, "invalid");
+  assert.equal((await reportOnline.reportEntry({ kind: "ghost", id: 0 })).reason, "invalid");
+
+  const offlineReport = createOnline({
+    storage: fakeStorage(),
+    fetch: () => { throw new Error("must not call"); },
+    isOnline: () => false,
+    now: () => DAY,
+    crypto: null,
+  });
+  assert.equal((await offlineReport.reportEntry({ kind: "ghost", id: 7 })).reason, "offline");
+
+  const rejected = createOnline({
+    storage: fakeStorage(),
+    fetch: mockFetch(() => jsonResponse({ error: "no such entry" }, { status: 404 })),
+    isOnline: () => true,
+    now: () => DAY,
+    crypto: null,
+  });
+  const rejectedRes = await rejected.reportEntry({ kind: "leaderboard", id: 999 });
+  assert.equal(rejectedRes.ok, false);
+  assert.equal(rejectedRes.status, 404);
+
+  const ghost = sanitizeGhost({ id: 77, name: "Bo", score: 5, seed: 1, frames: [[0, 0, 0, 0], [1, 1, 1, 1]] });
+  assert.equal(ghost.id, 77, "ghosts keep their id for reporting");
+  assert.equal(sanitizeGhost({ name: "Bo", frames: [[0, 0, 0, 0], [1, 1, 1, 1]] }).id, null);
+}
+
 // ---------- Leaderboard ----------
 
 const boardStore = fakeStorage();
