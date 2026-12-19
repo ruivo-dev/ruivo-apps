@@ -59,6 +59,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-019 storm quarter** (`a326107`, merged): east-band violet/slate
+  district with taller spires, 220-quad instanced rain, 9-ring storm chain
+  inserted after core ring 5 (core rings exact across 7 seeds), documented
+  `world.hazards` API `{pos,radius,ttl,id}` with pooled bolt + flash light,
+  feathered ground edges at x=±74. 7-seed sweep 0 hits, 2000 collides 1.1ms.
+
 - **SB-020 game modes** (`1f3895d`, merged): Classic (90s) / **Storm Rush**
   (60s lightning survival) with mode selector, per-mode bests (legacy
   `best` migration), HUD mode chip, strike hit = knockback+combo reset
