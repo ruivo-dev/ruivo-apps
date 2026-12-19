@@ -21,6 +21,17 @@ body[data-state="menu"] .best-chip,body[data-state="over"] .best-chip{display:no
 .combo-wrap.active .combo-bar{opacity:1}
 #combo-fill{height:100%;width:100%;background:linear-gradient(90deg,#ffb020,#ffd84d);transform-origin:left center}
 
+/* Rotating 20s missions (SB-006): chip under the HUD, progress bar fills up */
+.mission{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 44px);left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;text-align:center;background:rgba(8,15,26,.62);border:1px solid rgba(255,216,77,.45);border-radius:14px;padding:7px 16px 9px;font-weight:800;font-size:13px;letter-spacing:.08em;color:#ffe9a3;backdrop-filter:blur(6px);opacity:0;transition:opacity .25s;max-width:92vw}
+body[data-state="playing"] .mission{opacity:1}
+.mission-bar{height:5px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;margin-top:6px}
+#mission-fill{height:100%;width:0%;background:linear-gradient(90deg,#ffb020,#ffd84d);transition:width .2s}
+/* Last-10s frenzy (SB-006): gold banner, shards from frenzy score count double */
+.frenzy{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 108px);left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;font-size:clamp(15px,3.4vw,22px);font-weight:900;letter-spacing:.14em;color:#ffd84d;text-shadow:0 2px 16px rgba(255,180,0,.7);opacity:0;transition:opacity .2s;white-space:nowrap}
+.frenzy.on{opacity:1;animation:frenzypulse .45s ease-in-out infinite alternate}
+@keyframes frenzypulse{from{transform:translateX(-50%) scale(1)}to{transform:translateX(-50%) scale(1.07)}}
+#timer.frenzy-chip{color:#ffd84d;border-color:rgba(255,216,77,.85)}
+
 .dash-wrap{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;font-size:11px;font-weight:800;letter-spacing:.12em;color:#a5d8ff;z-index:5}
 .dash-bar{width:130px;height:10px;border-radius:99px;background:rgba(255,255,255,.15);overflow:hidden;border:1px solid rgba(165,216,255,.4)}
 #dash-fill{height:100%;width:100%;background:linear-gradient(90deg,#38bdf8,#22d3ee,#a5f3fc);transform-origin:left center}
@@ -112,4 +123,5 @@ body.touch .hint{display:none}
   .pop{animation-duration:.01s}
   .combo.pop-anim{animation:none}
   #timer.danger{animation:none}
+  .frenzy.on{animation:none}
 }
