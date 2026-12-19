@@ -1131,7 +1131,7 @@ export class World {
     // A merged 3-tower cluster geometry instanced around the playfield at
     // 290..370u from the course centre: cheap skyline depth behind the city
     // that reads as parallax when the hero climbs. Matrices are seeded per run.
-    this._farMat = new THREE.MeshBasicMaterial({ color: 0x3a4966, fog: true });
+    this._farMat = new THREE.MeshBasicMaterial({ color: 0x4a5a74, fog: true });
     this._farMesh = new THREE.InstancedMesh(buildFarCluster(), this._farMat, FAR_COUNT);
     this._farMesh.count = 0;
     this._farMesh.frustumCulled = false;
@@ -1532,11 +1532,11 @@ export class World {
     for (let i = 0; i < FAR_COUNT; i++) {
       const inner = (i & 1) === 0;
       const a = (i / FAR_COUNT) * Math.PI * 2 + (rngF() - 0.5) * 0.08;
-      const rad = inner ? FAR_RADIUS - 45 + rngF() * 45 : FAR_RADIUS + 40 + rngF() * FAR_SPREAD;
+      const rad = inner ? FAR_RADIUS - 35 + rngF() * 40 : FAR_RADIUS + 40 + rngF() * FAR_SPREAD;
       _e.set(0, a + Math.PI / 2 + (inner ? 0 : Math.PI * 0.5), 0); _q.setFromEuler(_e);
       _m4.compose(
         _v1.set(COURSE_CX + Math.cos(a) * rad, -4, COURSE_CZ + Math.sin(a) * rad),
-        _q, _s.set(1.2 + rngF() * 1.1, (inner ? 0.8 : 1.2) + rngF() * (inner ? 0.9 : 1.3), 1.2 + rngF() * 1.1));
+        _q, _s.set(1.2 + rngF() * 1.1, (inner ? 0.42 : 1.15) + rngF() * (inner ? 0.5 : 1.35), 1.2 + rngF() * 1.1));
       this._farMesh.setMatrixAt(i, _m4);
     }
     this._farMesh.count = FAR_COUNT;
@@ -1722,6 +1722,9 @@ export class World {
     // glued to the ground plane at any altitude. No allocation: set() only.
     if (heroPos) this._skyGroup.position.set(heroPos.x, 0, heroPos.z);
     if (heroPos) this._updateAtmosphere(heroPos);
+    // the titan sign hovers: one mesh transform per frame, no allocation
+    const titan = this._landmarks[3];
+    titan.mesh.position.y = (titan.baseY || 0) + Math.sin(t * 0.7) * 0.7;
     // rings: spin in-plane + gentle pulse; fire onRing within main's 2.6u
     for (let i = 0; i < this.rings.length; i++) {
       const r = this.rings[i];
@@ -1776,7 +1779,7 @@ export class World {
     atm.fogDensity = 0.45 + warm * 0.12 + storm * 0.23;
     atm.district = storm > 0.5 ? "storm" : warm > 0.5 ? "sunset" : "core";
     this._cloudMat.color.copy(this._atmTmp.setHex(0xffffff)).lerp(this._atmWarmC, warm * 0.5).lerp(this._atmStormC, storm * 0.5);
-    this._farMat.color.copy(this._atmTmp.setHex(0x3a4966)).lerp(this._atmWarmC, warm * 0.35).lerp(this._atmStormC, storm * 0.45);
+    this._farMat.color.copy(this._atmTmp.setHex(0x4a5a74)).lerp(this._atmWarmC, warm * 0.35).lerp(this._atmStormC, storm * 0.45);
     this._sunSprite.material.color.copy(atm.sunColor);
   }
 
