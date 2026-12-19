@@ -202,8 +202,8 @@ body[data-state="over"] .mode-select{display:none}
 }
 
 /* ---------- SB-027 settings panel ---------- */
-#settings-overlay{z-index:20}
-.settings-panel{text-align:left}
+#settings-overlay{z-index:20;background:radial-gradient(ellipse at center,rgba(4,8,18,.72) 0%,rgba(4,8,18,.93) 75%)}
+.settings-panel{text-align:left;background:rgba(6,12,22,.95);box-shadow:0 18px 60px rgba(0,0,0,.75)}
 .settings-panel h1{text-align:center}
 .settings-fields{display:flex;flex-direction:column;gap:13px;margin:16px 0 6px}
 .settings-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px}

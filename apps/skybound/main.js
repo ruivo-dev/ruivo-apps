@@ -1633,6 +1633,7 @@ function updateHUD() {
 // SB-009: THREE.Timer replaces the deprecated THREE.Clock (0.187 warns on
 // every load). Timer.update() also zeroes dt while document.hidden.
 const clock = new THREE.Timer();
+let qaFrozen = false; // QA-only frame freeze (window.__skybound.setFrozen)
 function resize() {
   const w = innerWidth, h = innerHeight;
   applyPixelRatio(); // SB-012: respects the current dynamic tier on mobile caps
@@ -1680,6 +1681,9 @@ function frame() {
   requestAnimationFrame(frame);
   clock.update();
   const rawDt = clock.getDelta();
+  // QA-only freeze (window.__skybound.setFrozen): stop simulation but keep
+  // rendering, so a harness can pose the camera and screenshot a held frame.
+  if (qaFrozen) { renderer.render(scene, camera); return; }
   const dt = Math.min(rawDt, 0.05);
   const t = clock.getElapsed();
   // SB-009: gamepad edges are polled exactly once per frame — in readInput while
@@ -1759,15 +1763,24 @@ try {
       heroVel: hero.velocity.toArray(),
     }),
     addHazard: (h = {}) => {
+      const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+      const x = num(h.x), y = num(h.y), z = num(h.z);
+      // SB-027: on the integrated build world owns the pooled hazard slots, so
+      // spawn through its own path (a hand-made record would break the pool
+      // prune). Older standalone branches keep the plain-record fallback.
+      if (typeof world._spawnHazard === "function") {
+        try { world._spawnHazard(x, y, z); } catch { return null; }
+        const arr = Array.isArray(world.hazards) ? world.hazards : [];
+        return arr[arr.length - 1] || null;
+      }
       let arr = null;
       try { arr = world.hazards; } catch {}
       if (!Array.isArray(arr)) { try { world.hazards = arr = []; } catch { arr = null; } }
       if (!arr) return null;
-      const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
       const rec = {
         // Real Vector3, matching SB-019's hazard contract (its world code may
         // call vector methods on pos; plain objects would only suit my reader).
-        pos: new THREE.Vector3(num(h.x), num(h.y), num(h.z)),
+        pos: new THREE.Vector3(x, y, z),
         radius: num(h.radius, 5), ttl: num(h.ttl, 30),
         id: Number.isFinite(h.id) ? h.id : hazardQaId++,
       };
@@ -1791,6 +1804,8 @@ try {
     getControls: () => ({ ACCEL, DRAG, MAX_SPEED, TURN, BRAKE_ASSIST, deadzone: PAD_DEADZONE }),
     setTimeLeft: (s) => { timeLeft = s; },
     setDynForcedMs: (ms) => { dynForcedMs = ms; }, // SB-012 QA: force measured frame ms (null = real dt)
+    setFrozen: (v) => { qaFrozen = !!v; }, // SB-027 QA: freeze sim, keep rendering for posed screenshots
+    getFrozen: () => qaFrozen,
     // SB-027 QA: pursuit reactions, settings application, wave-5 FX wiring.
     getPursuer: () => ({
       active: (() => { try { return (world.pursuers || []).length; } catch { return 0; } })(),
