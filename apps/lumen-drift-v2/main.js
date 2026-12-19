@@ -31,6 +31,7 @@ import {
 } from "./models.js";
 import { createFloraPrototype } from "./flora-prototype.js";
 import { createTerrainAdapter } from "./terrain-adapter.js";
+import { createWonder } from "./wonder.js";
 import { REGION_HEX } from "../lumen-drift/world.js";
 
 const TAU = Math.PI * 2;
@@ -73,28 +74,11 @@ const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, SC
 const controls = createControls({ canvas });
 document.body.classList.add("playing");
 
-scene.add(new THREE.HemisphereLight(0xd8ecff, 0x4a6b4f, 1.15));
+const hemi = new THREE.HemisphereLight(0xd8ecff, 0x4a6b4f, 1.15);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2d8, 2.0);
 sun.position.set(-0.45, 0.8, 0.35).multiplyScalar(600);
 scene.add(sun);
-
-const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(2600, 24, 12),
-  new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: {
-      top: { value: new THREE.Color(0x3d7fc4) },
-      mid: { value: new THREE.Color(0x9fc8e8) },
-      bot: { value: new THREE.Color(0xe8f0e4) },
-    },
-    vertexShader: "varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
-    fragmentShader: "varying vec3 vP; uniform vec3 top; uniform vec3 mid; uniform vec3 bot;" +
-      "void main(){ float h=normalize(vP).y; vec3 c = h>0.12 ? mix(mid,top,smoothstep(0.12,0.65,h)) : mix(bot,mid,smoothstep(-0.08,0.12,h));" +
-      " gl_FragColor=vec4(c,1.0); }",
-  }),
-);
-sky.frustumCulled = false;
-scene.add(sky);
 
 // ---------------------------------------------------------------------------
 // Terrain + grammar placements (placement2 on the terrain2 query contract)
@@ -141,6 +125,12 @@ function groundAt(x, z) {
   }
   return h;
 }
+
+// Living world: sky, day cycle, weather and wildlife (wonder.js).
+const wonder = createWonder({
+  THREE, scene, camera, sun, hemi, groundAt, params, quality: profileName,
+  seed: terrain.seed, anchor: hamlet.center,
+});
 
 // ---------------------------------------------------------------------------
 // Chunked terrain streaming (from experiments/world2, pads included)
@@ -670,7 +660,6 @@ function placeRig(snap, dt) {
   camera.position.copy(_camPos);
   _look.copy(state.pos).addScaledVector(_fwd, 9);
   camera.lookAt(_look);
-  sky.position.copy(camera.position);
   water.position.x = Math.round(state.pos.x / 48) * 48;
   water.position.z = Math.round(state.pos.z / 48) * 48;
 }
@@ -716,6 +705,10 @@ function stepFlight(dt) {
     state.vel.y += state.lift * dt;
     state.vel.y = Math.min(state.vel.y, 24);
   }
+  // Weather wind is a gentle force, strongest in a storm; it never overrides
+  // control, it just asks the pilot to lean into it.
+  state.vel.x += wonder.gust.x * dt;
+  state.vel.z += wonder.gust.z * dt;
   state.pos.addScaledVector(state.vel, dt);
   if (state.pos.y > SCALE.ceiling) { state.pos.y = SCALE.ceiling; state.vel.y = Math.min(state.vel.y, 0); }
   const floorY = groundAt(state.pos.x, state.pos.z) + 2.3;
@@ -1099,6 +1092,7 @@ function frame() {
 
   applySkyHousePose(tSec);
   updateThermalParticles(tSec);
+  wonder.update(tSec, dt);
   updateFloraRings();
   flora.updateTime(tSec);
   flora.setFog(scene.fog.color, scene.fog.near, scene.fog.far);
@@ -1129,6 +1123,7 @@ function renderOnce() {
   applySkyHousePose(clock.elapsedTime);
   updateThermalParticles(clock.elapsedTime);
   placeRig(false, 0);
+  wonder.update(clock.elapsedTime, 0);
   updateFloraRings();
   flora.updateTime(clock.elapsedTime);
   flora.setFog(scene.fog.color, scene.fog.near, scene.fog.far);
@@ -1154,6 +1149,9 @@ window.__lumenV2 = {
   },
   atlasEntries,
   setView, teleport, renderOnce,
+  wonder,
+  setWeather(name) { return wonder.setWeather(name); },
+  setDayPhase(value) { wonder.setDayPhase(value); },
   streamUpdate, settle() { drainQueue(Infinity); },
   setPaused(v) { paused = !!v; },
   step(dt = 0.05, count = 1) { for (let i = 0; i < count; i++) stepFlight(dt); },
@@ -1188,6 +1186,7 @@ window.__lumenV2 = {
         completion: st.completion, discovered: explore.entries().filter((e) => e.discovered).length,
         region: st.region, currencies: st.currencies, route: st.route,
       },
+      wonder: wonder.stats(),
       firstDiscovery, fps: metrics.fps,
       calls_budget_ok: info.calls < 120,
     };
