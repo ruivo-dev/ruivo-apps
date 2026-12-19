@@ -1388,11 +1388,34 @@ export class GameScene extends Phaser.Scene {
   }
 
   updateBolts(now) {
+    const liveBolts = this.playerBolts.countActive();
     for (const b of this.playerBolts.getChildren()) {
       if (!b.active) continue;
       if (now > b.getData("expires")) {
         this.killBolt(b, this.playerBolts);
         continue;
+      }
+      // Short colour-matched trail behind player shots.
+      if (liveBolts < 48) {
+        const nextTrail = b.getData("nextTrail") ?? 0;
+        if (now >= nextTrail) {
+          b.setData("nextTrail", now + 38);
+          const ghost = this.add
+            .image(b.x, b.y, "bolt")
+            .setDepth(11)
+            .setTint(b.getData("color"))
+            .setScale(b.scaleX * 0.75)
+            .setAlpha(0.32)
+            .setBlendMode(Phaser.BlendModes.ADD);
+          this.tweens.add({
+            targets: ghost,
+            alpha: 0,
+            scale: 0.1,
+            duration: 210,
+            ease: "Cubic.easeOut",
+            onComplete: () => ghost.destroy(),
+          });
+        }
       }
       if (b.getData("homing")) {
         const target = this.nearestEnemy(b.x, b.y, 340);
@@ -1467,6 +1490,7 @@ export class GameScene extends Phaser.Scene {
     if (from.stats.executioner && enemy.hp / enemy.maxHp < 0.3) {
       dmg *= 1 + from.stats.executioner;
     }
+    enemy.hitAt = this.time.now;
     enemy.takeDamage(dmg, opts);
     if (from.stats.lifesteal) from.heal(dmg * from.stats.lifesteal, true);
     if (opts.crit) {
@@ -1821,6 +1845,10 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.shake(duration, intensity);
   }
 
+  onPlayerHurt() {
+    bus.emit("game:hurt");
+  }
+
   spawnPortal(x, y, cb) {
     this.pendingSpawns++;
     const portal = this.add
@@ -1956,8 +1984,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   onPlayerDeath() {
-    if (this.dying || this.over) return;
-    this.dying = true;
+    if (this.dying || this.over) return;    this.dying = true;
     this.physics.world.pause();
     this.burst(this.player.x, this.player.y, this.cls.color, 40);
     this.ringBurst(this.player.x, this.player.y, this.cls.color);

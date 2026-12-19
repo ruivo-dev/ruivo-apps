@@ -1,5 +1,9 @@
 # Gloamvault changelog
 
+## 0.9.1 - 2026-12-19
+
+- Projectile trails behind player shots and enemy hit-punch reactions.
+- A red damage vignette flashes at the screen edge when you take a hit.
 ## 0.9.0 - 2026-12-19
 
 - Boss forge: Vault Sentinel, Emberbound Colossus and Hollow Choir rebuilt as

@@ -299,6 +299,7 @@ export class Player {
     this.stats.hp -= dmg;
     this.invulnUntil = now + 650;
     this.animator.onHurt();
+    this.scene.onPlayerHurt?.();
     this.scene.cameras.main.shake(120, 0.006);
     this.scene.cameras.main.flash(110, 130, 20, 30);
     audio.play("hurt");

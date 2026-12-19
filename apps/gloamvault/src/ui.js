@@ -183,6 +183,13 @@ export class UI {
     bus.on("game:resume", () => this.hideAll());
     bus.on("game:boss", (d) => this.updateBoss(d));
     bus.on("game:toast", ({ text }) => this.toast(text));
+    bus.on("game:hurt", () => {
+      const el = $("hurt");
+      if (!el) return;
+      el.classList.add("is-on");
+      clearTimeout(this.hurtTimer);
+      this.hurtTimer = setTimeout(() => el.classList.remove("is-on"), 170);
+    });
 
     const save = loadSave();
     $("mute-btn").textContent = save.muted ? "∅" : "♪";
