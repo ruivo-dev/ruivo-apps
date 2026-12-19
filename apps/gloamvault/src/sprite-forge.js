@@ -190,7 +190,7 @@ const WEAPONS = {
   },
 };
 
-function drawWeapon(grid, weapon, pose, scale = 1) {
+function drawWeapon(grid, weapon, pose, scale = 1, glint = 0) {
   const [hx, hy] = weapon.hand;
   const [tx, ty] = weapon.tips[pose] ?? weapon.tips.idle;
   const ex = hx + (tx - hx) * scale;
@@ -205,6 +205,19 @@ function drawWeapon(grid, weapon, pose, scale = 1) {
     line(grid, hx, hy, ex, ey, "steel", 3, 2);
     line(grid, hx + px * 0.5, hy + py * 0.5, ex + px * 0.5, ey + py * 0.5, "steel", 4, 1);
     plot(grid, ex, ey, "steel", 4);
+    // Glint: a spark travelling up the blade, flaring wider on the strike.
+    const k = glint === 0 ? 0.3 : glint === 1 ? 0.62 : 0.85;
+    const gx = hx + (ex - hx) * k;
+    const gy = hy + (ey - hy) * k;
+    plot(grid, gx, gy, "steel", 4);
+    if (glint >= 1) {
+      plot(grid, gx + px, gy + py, "steel", 4);
+      plot(grid, gx - px, gy - py, "steel", 3);
+    }
+    if (glint >= 2) {
+      plot(grid, gx + px * 2, gy + py * 2, "steel", 3);
+      plot(grid, gx - px * 2, gy - py * 2, "steel", 3);
+    }
   } else if (weapon.kind === "bow") {
     const top = [hx, hy - 8];
     const bottom = [hx, hy + 8];
@@ -217,6 +230,10 @@ function drawWeapon(grid, weapon, pose, scale = 1) {
     }
     line(grid, top[0], top[1], ex, ey, "steel", 2, 1);
     line(grid, ex, ey, bottom[0], bottom[1], "steel", 2, 1);
+    if (glint) {
+      plot(grid, ex, ey, "steel", 4);
+      plot(grid, ex + 1, ey - 1, "steel", 3);
+    }
   } else {
     line(grid, hx, hy, ex, ey, "leather", 3, 1);
     line(grid, hx + 0.5, hy, ex + 0.5, ey, "leather", 2, 1);
@@ -225,22 +242,75 @@ function drawWeapon(grid, weapon, pose, scale = 1) {
     plot(grid, ex, ey - 3, "ember", 2);
     plot(grid, ex + 3, ey, "ember", 2);
     plot(grid, ex, ey + 3, "ember", 2);
+    if (glint) {
+      circle(grid, ex, ey, 1, "ember", 4);
+      plot(grid, ex + 2, ey - 2, "ember", 4);
+      if (glint >= 2) plot(grid, ex - 2, ey - 2, "ember", 3);
+    }
   }
 }
 
 // ---------------------------------------------------------------------------
 // Frame construction
 // ---------------------------------------------------------------------------
+
+// A cape/robe stamped row by row so its hem drifts with the sway pose while
+// the shoulders stay put.
+function stampDrift(grid, rows, x, y, ramp, drift = 0) {
+  for (let r = 0; r < rows.length; r++) {
+    const off = Math.round((drift * r) / Math.max(1, rows.length - 1));
+    stamp(grid, [rows[r]], x + off, y + r, ramp);
+  }
+}
+
+const WARDEN_CAPE = [
+  "..1222221..",
+  ".122332221.",
+  "1223322221.",
+  "1223322221.",
+  "1222222221.",
+  "1212222212.",
+  "1211221121.",
+  ".11.11.11..",
+];
+
+const EMBER_ROBE = [
+  "122222221",
+  "122322221",
+  "122222221",
+  "121212121",
+  ".1.1.1.1.",
+];
+
+function stampCloak(grid, rig, lx, lift, sway) {
+  if (rig.id === "warden") {
+    stampDrift(grid, WARDEN_CAPE, 9 + lx, 14 + lift, "amber", sway);
+  } else if (rig.id === "strider") {
+    // A scarf tail whipping behind the shoulder.
+    const sx = 10 + lx;
+    const sy = 14 + lift;
+    line(grid, sx, sy, sx - 4, sy + 2 + sway, "teal", 2, 1);
+    line(grid, sx - 4, sy + 2 + sway, sx - 7, sy - 1 + sway, "teal", 2, 1);
+    plot(grid, sx - 8, sy - 2 + sway, "teal", 3);
+  } else {
+    stampDrift(grid, EMBER_ROBE, 11 + lx, 19 + lift, "rose", sway);
+  }
+}
+
 const POSES = {
-  idle0: { legs: LEGS_A, bob: 0, lean: 0, weapon: "idle" },
-  idle1: { legs: LEGS_A, bob: -1, lean: 0, weapon: "idle" },
-  walk0: { legs: LEGS_A, bob: 0, lean: 1, weapon: "idle" },
-  walk1: { legs: LEGS_B, bob: -1, lean: 1, weapon: "idle" },
-  walk2: { legs: LEGS_B, bob: 0, lean: 1, weapon: "idle" },
-  walk3: { legs: LEGS_A, bob: -1, lean: 1, weapon: "idle" },
-  attack0: { legs: LEGS_A, bob: 0, lean: -1, weapon: "wind" },
-  attack1: { legs: LEGS_B, bob: 0, lean: 2, weapon: "strike" },
-  attack2: { legs: LEGS_A, bob: 0, lean: 1, weapon: "recover" },
+  idle0: { legs: LEGS_A, bob: 0, lean: 0, weapon: "idle", sway: 0, glint: 0 },
+  idle1: { legs: LEGS_A, bob: -1, lean: 0, weapon: "idle", sway: -1, glint: 1 },
+  idle2: { legs: LEGS_A, bob: 0, lean: 0, weapon: "idle", sway: 1, glint: 0 },
+  idle3: { legs: LEGS_A, bob: -1, lean: 0, weapon: "idle", sway: 0, glint: 1, blink: true },
+  idle4: { legs: LEGS_A, bob: 0, lean: 0, weapon: "idle", sway: 1, glint: 0 },
+  idle5: { legs: LEGS_A, bob: -1, lean: 0, weapon: "idle", sway: -1, glint: 1 },
+  walk0: { legs: LEGS_A, bob: 0, lean: 1, weapon: "idle", sway: -1, glint: 0 },
+  walk1: { legs: LEGS_B, bob: -1, lean: 1, weapon: "idle", sway: 1, glint: 1 },
+  walk2: { legs: LEGS_B, bob: 0, lean: 1, weapon: "idle", sway: -1, glint: 0 },
+  walk3: { legs: LEGS_A, bob: -1, lean: 1, weapon: "idle", sway: 1, glint: 1 },
+  attack0: { legs: LEGS_A, bob: 0, lean: -1, weapon: "wind", sway: 1, glint: 0 },
+  attack1: { legs: LEGS_B, bob: 0, lean: 2, weapon: "strike", sway: -1, glint: 2 },
+  attack2: { legs: LEGS_A, bob: 0, lean: 1, weapon: "recover", sway: 0, glint: 1 },
 };
 
 function composeFrame(rig, pose) {
@@ -248,9 +318,17 @@ function composeFrame(rig, pose) {
   const lift = pose.bob;
   const lx = pose.lean;
 
+  stampCloak(grid, rig, lx, lift, pose.sway ?? 0);
   stamp(grid, pose.legs, 12, 22, "leather");
   stamp(grid, TORSO, 11 + lx, 13 + lift, rig.ramp);
   stamp(grid, HEAD, 12 + lx, 5 + lift, rig.ramp);
+
+  // Blink: the idle's third frame drops the eyes to a shadowed lid.
+  if (pose.blink) {
+    plot(grid, 14 + lx, 8 + lift, rig.ramp, 1);
+    plot(grid, 16 + lx, 8 + lift, rig.ramp, 1);
+  }
+
   stamp(grid, ARM, 18 + lx, 14 + lift, rig.ramp);
 
   // Class accessories: a different material at the shoulders keeps the
@@ -269,7 +347,7 @@ function composeFrame(rig, pose) {
   // Belt buckle.
   plot(grid, 15 + lx, 17 + lift, "bone", 4);
 
-  drawWeapon(grid, WEAPONS[rig.id], pose.weapon);
+  drawWeapon(grid, WEAPONS[rig.id], pose.weapon, 1, pose.glint ?? 0);
 
   outline(grid);
   rimLight(grid);
@@ -316,7 +394,11 @@ const RIGS = {
 };
 
 const CLIPS = {
-  idle: { poses: ["idle0", "idle1"], frameRate: 2.8, repeat: -1 },
+  idle: {
+    poses: ["idle0", "idle1", "idle2", "idle3", "idle4", "idle5"],
+    frameRate: 2.4,
+    repeat: -1,
+  },
   walk: { poses: ["walk0", "walk1", "walk2", "walk3"], frameRate: 11, repeat: -1 },
   attack: { poses: ["attack0", "attack1", "attack2"], frameRate: 15, repeat: 0 },
 };
@@ -345,20 +427,20 @@ export function buildHeroSprites(scene) {
 }
 
 // ---------------------------------------------------------------------------
-// Monsters: one kit, per-type silhouettes. Overrides the hand-drawn enemy
-// textures from art.js under the same texture keys, so enemy data never has
-// to change.
+// Monsters: silhouette first. Each type speaks its own limb language - jointed
+// spider legs, hunched plate armor, floating tendrils, lanky charge legs - so
+// the cast reads apart at a glance even in a single colour.
 // ---------------------------------------------------------------------------
 const MONSTERS = {
-  crawler: { ramp: "violet", body: "blob", rx: 9, ry: 8, spikes: 7, eyes: 2, legs: 4, legLen: 4 },
-  spitter: { ramp: "emerald", body: "blob", rx: 10, ry: 9, eyes: 1, tentacles: 3 },
-  bomber: { ramp: "orange", body: "blob", rx: 9, ry: 9, eyes: 2, fuse: true, cracks: true },
-  brute: { ramp: "crimson", body: "hex", r: 12, eyes: 2, horns: 2, legs: 2, legLen: 3 },
-  shade: { ramp: "slate", body: "wisp", rx: 8, ry: 8, eyes: 2 },
-  charger: { ramp: "crimson", body: "blob", rx: 10, ry: 7, eyes: 2, horns: 2, legs: 4, legLen: 4 },
-  wisp: { ramp: "cyan", body: "orb", r: 7, eyes: 1, orbit: 3 },
-  splitter: { ramp: "violet", body: "blob", rx: 10, ry: 9, spikes: 4, eyes: 3, legs: 4, legLen: 3 },
-  splitling: { ramp: "violet", body: "blob", rx: 6, ry: 6, spikes: 3, eyes: 1, legs: 2, legLen: 3, small: true },
+  crawler: { ramp: "violet", kind: "crawler" },
+  spitter: { ramp: "emerald", kind: "spitter" },
+  bomber: { ramp: "orange", kind: "bomber" },
+  brute: { ramp: "crimson", kind: "brute" },
+  shade: { ramp: "slate", kind: "shade" },
+  charger: { ramp: "crimson", kind: "charger" },
+  wisp: { ramp: "cyan", kind: "wisp" },
+  splitter: { ramp: "violet", kind: "splitter" },
+  splitling: { ramp: "violet", kind: "splitling" },
 };
 
 function fillEllipse(grid, cx, cy, rx, ry, ramp, toneFn) {
@@ -399,151 +481,389 @@ function fillPolygon(grid, points, ramp, toneFn) {
   }
 }
 
-function drawMonster(grid, cfg, frame = 0) {
-  const cx = 16;
-  const bob = frame ? 1 : 0;
-  const cy = (cfg.small ? 19 : 17) + bob;
-  const ramp = cfg.ramp;
-  const rx = (cfg.rx ?? 9) + (frame ? 1 : 0);
-  const ry = (cfg.ry ?? 8) - (frame ? 1 : 0);
-
-  const shade = (x, y) => {
-    let t = 2;
-    if (y > cy + 3) t = 1;
-    else if (y < cy - 4) t = 3;
-    if (y < cy - 6 && x < cx) t = 4;
-    return t;
+// Vertical light on a rounded body: bright crown, mid flank, shadowed belly.
+function litBody(cx, cy, top = 4, mid = 3) {
+  return (x, y) => {
+    if (y < cy - top) return 4;
+    if (y < cy - 1) return mid;
+    if (y < cy + 3) return 2;
+    return 1;
   };
+}
 
-  if (cfg.body === "hex") {
-    const r = cfg.r ?? 11;
-    const pts = [];
-    for (let i = 0; i < 6; i++) {
-      const a = -Math.PI / 2 + (i / 6) * Math.PI * 2;
-      pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
-    }
-    fillPolygon(grid, pts, ramp, shade);
-  } else if (cfg.body === "orb") {
-    const r = cfg.r ?? 7;
-    circle(grid, cx, cy, r, ramp, 3);
-    circle(grid, cx - 1, cy - 1, Math.max(1, r - 3), ramp, 4);
-  } else {
-    fillEllipse(grid, cx, cy, rx, ry, ramp, shade);
-    if (cfg.body === "wisp") {
-      for (let i = 0; i < 6; i++) {
-        line(
-          grid,
-          cx - 2 + i,
-          cy + ry - 2 + i,
-          cx - 4 + i,
-          cy + ry + 2 + i,
-          ramp,
-          Math.max(0, 2 - Math.floor(i / 3)),
-          1,
-        );
-      }
-    }
+// A bent limb through joint points: mid-tone bone, bright joints, dark foot.
+function jointedLimb(grid, pts, ramp, tone = 2) {
+  for (let i = 0; i < pts.length - 1; i++) {
+    line(grid, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], ramp, tone, 1);
   }
+  for (let i = 1; i < pts.length - 1; i++) {
+    plot(grid, pts[i][0], pts[i][1], ramp, 3);
+  }
+  const tip = pts[pts.length - 1];
+  plot(grid, tip[0], tip[1], ramp, 1);
+}
 
-  if (cfg.spikes) {
-    const r = Math.max(cfg.rx ?? 9, cfg.ry ?? 8) - 1;
-    for (let i = 0; i < cfg.spikes; i++) {
-      const a = (i / cfg.spikes) * Math.PI * 2 + 0.3;
-      line(
+// Symmetric pair of 2x2 eyes.
+function twoEyes(grid, cx, cy, spread, pupil = "slate") {
+  for (const dx of [-spread - 1, spread]) {
+    plot(grid, cx + dx, cy, "bone", 4);
+    plot(grid, cx + dx + 1, cy, "bone", 4);
+    plot(grid, cx + dx, cy + 1, "bone", 3);
+    plot(grid, cx + dx + 1, cy + 1, pupil, 0);
+  }
+}
+
+// Crawler: low and wide, carried by eight jointed spider legs. The legs are
+// the silhouette; the body is only the hub.
+function drawCrawler(grid, cfg, frame) {
+  const R = cfg.ramp;
+  const cx = 16;
+  const cy = 17 + (frame ? 1 : 0);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      const step = frame && i % 2 ? 1 : 0;
+      jointedLimb(
         grid,
-        cx + Math.cos(a) * (r - 1),
-        cy + Math.sin(a) * (r - 1),
-        cx + Math.cos(a) * (r + 4),
-        cy + Math.sin(a) * (r + 4),
-        ramp,
+        [
+          [cx + side * (2 + i * 0.4), cy - 2 + i * 1.2],
+          [cx + side * (7 + i * 1.1), cy - 8 + i * 3 + step],
+          [cx + side * (9.5 + i * 1.4), cy + 3 + i * 1.9 - step],
+        ],
+        R,
         2,
-        1,
       );
-      plot(grid, cx + Math.cos(a) * (r + 4), cy + Math.sin(a) * (r + 4), ramp, 3);
     }
   }
+  // Abdomen behind, thorax forward.
+  fillEllipse(grid, cx, cy + 3, 5.6, 4.8, R, litBody(cx, cy + 3, 5, 3));
+  fillEllipse(grid, cx, cy - 3, 4.4, 3.6, R, litBody(cx, cy - 3, 4, 3));
+  // Mandibles.
+  line(grid, cx - 2, cy, cx - 3, cy + 4, "bone", 3, 1);
+  line(grid, cx + 2, cy, cx + 3, cy + 4, "bone", 3, 1);
+  // Eye cluster: two big, two small.
+  twoEyes(grid, cx, cy - 4, 2);
+  plot(grid, cx - 4, cy - 6, "bone", 3);
+  plot(grid, cx + 4, cy - 6, "bone", 3);
+}
 
-  for (let i = 0; i < (cfg.horns ?? 0); i++) {
-    const side = i % 2 === 0 ? -1 : 1;
-    line(grid, cx + side * 4, cy - 6, cx + side * 8, cy - 13, "bone", 3, 1);
-    plot(grid, cx + side * 8, cy - 13, "bone", 4);
+// Brute: hunched plate armor. Wide shoulders, a head sunk between them, long
+// arms ending in fists, squat legs.
+function drawBrute(grid, cfg, frame) {
+  const R = cfg.ramp;
+  const cx = 16;
+  const cy = 18 + (frame ? 1 : 0);
+  // Squat legs.
+  fillEllipse(grid, cx - 5, cy + 11, 3.6, 2.8, R, () => 1);
+  fillEllipse(grid, cx + 5, cy + 11, 3.6, 2.8, R, () => 1);
+  plot(grid, cx - 6, cy + 12, R, 2);
+  plot(grid, cx + 6, cy + 12, R, 2);
+  // Long arms ending in heavy fists, behind the torso.
+  for (const side of [-1, 1]) {
+    jointedLimb(
+      grid,
+      [
+        [cx + side * 7, cy - 6],
+        [cx + side * 12, cy + 1],
+        [cx + side * 11, cy + 8],
+      ],
+      R,
+      2,
+    );
+    fillEllipse(grid, cx + side * 11, cy + 10, 3.4, 3, R, (x, y) =>
+      y < cy + 10 ? 3 : 1,
+    );
+    plot(grid, cx + side * 12, cy + 9, R, 4);
   }
+  // Hunched torso: wide shoulders, pinched waist.
+  fillPolygon(
+    grid,
+    [
+      [cx - 9, cy - 7],
+      [cx + 9, cy - 7],
+      [cx + 8, cy + 1],
+      [cx + 5, cy + 8],
+      [cx - 5, cy + 8],
+      [cx - 8, cy + 1],
+    ],
+    R,
+    litBody(cx, cy, 6, 3),
+  );
+  // Plate bands and rivets.
+  for (let i = 0; i < 3; i++) {
+    line(grid, cx - 7 + i, cy - 4 + i * 3, cx + 7 - i, cy - 4 + i * 3, R, 4, 1);
+    plot(grid, cx - 6 + i, cy - 3 + i * 3, "steel", 3);
+    plot(grid, cx + 6 - i, cy - 3 + i * 3, "steel", 3);
+  }
+  // Pauldrons.
+  fillEllipse(grid, cx - 8, cy - 6, 4, 2.8, "steel", (x, y) => (y < cy - 6 ? 3 : 2));
+  fillEllipse(grid, cx + 8, cy - 6, 4, 2.8, "steel", (x, y) => (y < cy - 6 ? 3 : 2));
+  // Head sunk between the shoulders, visor glowing.
+  fillEllipse(grid, cx, cy - 2, 3.8, 3.2, R, (x, y) => (y < cy - 2 ? 3 : 2));
+  line(grid, cx - 2, cy - 2, cx + 2, cy - 2, "amber", 4, 1);
+  // Stub horns.
+  line(grid, cx - 4, cy - 4, cx - 6, cy - 8, "bone", 2, 1);
+  line(grid, cx + 4, cy - 4, cx + 6, cy - 8, "bone", 2, 1);
+  plot(grid, cx - 6, cy - 8, "bone", 4);
+  plot(grid, cx + 6, cy - 8, "bone", 4);
+}
 
-  if (cfg.legs) {
-    for (let i = 0; i < cfg.legs; i++) {
-      const x = cx - cfg.legs + 1 + i * 2 + (frame && i % 2 ? 1 : 0);
-      const dir = (i % 2 ? 1 : -1) * (frame ? -1 : 1);
-      line(
+// Shade: a hooded shroud, no legs, a void where the face should be.
+function drawShade(grid, cfg, frame) {
+  const R = cfg.ramp;
+  const cx = 16;
+  const cy = 15 + (frame ? 1 : 0);
+  fillPolygon(
+    grid,
+    [
+      [cx, cy - 9],
+      [cx + 6, cy - 4],
+      [cx + 8, cy + 4],
+      [cx + 3, cy + 2],
+      [cx + 2, cy + 9],
+      [cx - 1, cy + 4],
+      [cx - 5, cy + 10],
+      [cx - 8, cy + 3],
+      [cx - 6, cy - 4],
+    ],
+    R,
+    litBody(cx, cy, 6, 2),
+  );
+  // Hood opening.
+  fillEllipse(grid, cx, cy - 2, 4.4, 4.6, "slate", () => 0);
+  // Pale eyes in the dark.
+  plot(grid, cx - 2, cy - 2, "bone", 4);
+  plot(grid, cx - 2, cy - 1, "bone", 3);
+  plot(grid, cx + 2, cy - 2, "bone", 4);
+  plot(grid, cx + 2, cy - 1, "bone", 3);
+  // Wisps of hem.
+  line(grid, cx - 6, cy + 4, cx - 9, cy + 8, R, 1, 1);
+  line(grid, cx + 6, cy + 4, cx + 9, cy + 7, R, 1, 1);
+}
+
+// Wisp: a hollow lantern core trailing long tendrils.
+function drawWisp(grid, cfg, frame) {
+  const R = cfg.ramp;
+  const cx = 16;
+  const cy = 12 + (frame ? 1 : 0);
+  const sway = frame ? 1 : -1;
+  // Thick primary tendrils trailing from the lower rim.
+  for (let i = -1; i <= 1; i++) {
+    let x = cx + i * 4;
+    let y = cy + 5;
+    for (let s = 0; s < 6; s++) {
+      x += Math.sin(i * 1.4 + s * 0.8 + (frame ? 0.9 : 0)) * 1.1 + sway * 0.3;
+      y += 1.8;
+      const tone = Math.max(1, 3 - Math.floor(s / 2));
+      plot(grid, x, y, R, tone);
+      if (s < 4) plot(grid, x + (i >= 0 ? 1 : -1), y, R, Math.max(1, tone - 1));
+    }
+    plot(grid, x, y + 1, R, 3);
+  }
+  // Faint outer wisps.
+  for (const side of [-1, 1]) {
+    let x = cx + side * 7;
+    let y = cy + 2;
+    for (let s = 0; s < 4; s++) {
+      x += side * 0.6 + sway * 0.3;
+      y += 1.6;
+      plot(grid, x, y, R, Math.max(1, 2 - Math.floor(s / 2)));
+    }
+  }
+  // Hollow lantern core.
+  circle(grid, cx, cy, 7, R, 2);
+  circle(grid, cx - 0.5, cy - 1, 6, R, 3);
+  circle(grid, cx, cy + 0.5, 3.2, "slate", 0);
+  // A single watching eye and a faint mouth.
+  circle(grid, cx, cy - 1, 1.6, "bone", 4);
+  plot(grid, cx, cy - 1, "slate", 0);
+  line(grid, cx - 1, cy + 2, cx + 1, cy + 2, R, 1, 1);
+  // Veil flecks.
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    plot(grid, cx + Math.cos(a) * 8.4, cy + Math.sin(a) * 8.4, R, 2);
+  }
+}
+
+// Spitter: a rooted sac with a toothed maw and a seed pod on a stalk.
+function drawSpitter(grid, cfg, frame) {
+  const R = cfg.ramp;
+  const cx = 16;
+  const cy = 15 + (frame ? 1 : 0);
+  // Root legs.
+  for (let i = -1; i <= 1; i++) {
+    jointedLimb(
+      grid,
+      [
+        [cx + i * 3, cy + 6],
+        [cx + i * 5, cy + 10],
+        [cx + i * 7, cy + 13],
+      ],
+      R,
+      1,
+    );
+  }
+  // Bulbous sac.
+  fillEllipse(grid, cx, cy + 2, 8, 7, R, litBody(cx, cy + 2, 6, 3));
+  // Spitting maw.
+  circle(grid, cx - 1, cy - 1, 3.6, "slate", 0);
+  circle(grid, cx - 1, cy - 1, 2.2, R, 1);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    plot(grid, cx - 1 + Math.cos(a) * 3.4, cy - 1 + Math.sin(a) * 3.4, "bone", 4);
+  }
+  // Dripping glob.
+  plot(grid, cx - 1, cy + 4, R, 4);
+  // Stalk and seed pod.
+  line(grid, cx + 3, cy - 5, cx + 4, cy - 9, R, 1, 1);
+  fillEllipse(grid, cx + 5, cy - 11, 2, 3, R, (x, y) => (y < cy - 12 ? 4 : 3));
+  plot(grid, cx + 5, cy - 13, "bone", 4);
+  // One hooded eye above the maw.
+  circle(grid, cx + 3, cy - 4, 1.4, "bone", 4);
+  plot(grid, cx + 3, cy - 4, "slate", 0);
+}
+
+// Bomber: a round iron shell on stub legs, cracked and lit from inside.
+function drawBomber(grid, cfg, frame) {
+  const R = cfg.ramp;
+  const cx = 16;
+  const cy = 17 + (frame ? 1 : 0);
+  // Stub legs.
+  fillEllipse(grid, cx - 4, cy + 10, 3, 2.4, R, () => 1);
+  fillEllipse(grid, cx + 4, cy + 10, 3, 2.4, R, () => 1);
+  // Round iron shell.
+  fillEllipse(grid, cx, cy, 9, 8.4, R, litBody(cx, cy, 7, 3));
+  // Charred belly band.
+  fillEllipse(grid, cx, cy + 5, 6.6, 3.4, "slate", () => 1);
+  // Cracks leaking light.
+  line(grid, cx - 4, cy - 2, cx - 1, cy + 2, "amber", 4, 1);
+  line(grid, cx - 1, cy + 2, cx - 3, cy + 5, "amber", 3, 1);
+  line(grid, cx + 3, cy - 1, cx + 5, cy + 3, "amber", 4, 1);
+  // Worried eyes.
+  twoEyes(grid, cx, cy - 3, 2, "slate");
+  // Fuse.
+  line(grid, cx + 3, cy - 8, cx + 6, cy - 12, "leather", 2, 1);
+  circle(grid, cx + 6, cy - 13, 1.6, "ember", 4);
+  plot(grid, cx + 7, cy - 14, "amber", 4);
+  plot(grid, cx + 5, cy - 14, "amber", 3);
+}
+
+// Charger: lanky. Long thin legs, a lean body and a forward horn.
+function drawCharger(grid, cfg, frame) {
+  const R = cfg.ramp;
+  const cx = 16;
+  const cy = 14 + (frame ? 1 : 0);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 2; i++) {
+      const step = frame && i % 2 ? 1 : 0;
+      jointedLimb(
         grid,
-        x,
-        cy + (ry ?? 8) - 2,
-        x + dir,
-        cy + (ry ?? 8) + (cfg.legLen ?? 4),
-        ramp,
-        1,
+        [
+          [cx + side * (2 + i * 3), cy + 2],
+          [cx + side * (6 + i * 2), cy + 7 + i * 2 + step],
+          [cx + side * (7 + i * 2), cy + 12 + i * 2 - step],
+        ],
+        R,
         1,
       );
     }
   }
+  // Lean body.
+  fillEllipse(grid, cx, cy, 5.4, 4.4, R, litBody(cx, cy, 5, 3));
+  // Tail.
+  line(grid, cx - 5, cy, cx - 9, cy - 4, R, 1, 1);
+  plot(grid, cx - 10, cy - 5, R, 2);
+  // Neck and head thrust forward.
+  line(grid, cx + 1, cy - 3, cx + 4, cy - 8, R, 2, 2);
+  fillEllipse(grid, cx + 5, cy - 9, 3.2, 2.8, R, litBody(cx + 5, cy - 9, 4, 3));
+  // Long bone horn.
+  line(grid, cx + 6, cy - 10, cx + 11, cy - 13, "bone", 3, 1);
+  plot(grid, cx + 11, cy - 13, "bone", 4);
+  // Eyes.
+  plot(grid, cx + 4, cy - 9, "bone", 4);
+  plot(grid, cx + 5, cy - 9, "bone", 4);
+  plot(grid, cx + 5, cy - 8, "slate", 0);
+}
 
-  if (cfg.tentacles) {
-    for (let i = 0; i < cfg.tentacles; i++) {
-      const x0 = cx - 5 + i * 5;
-      line(grid, x0, cy + 7, x0 - 1, cy + 11, ramp, 2, 1);
-      line(grid, x0 - 1, cy + 11, x0 + 1, cy + 15, ramp, 1, 1);
-    }
+// Splitter: two lobes about to part, joined by a cleft, on pseudopod legs.
+function drawSplitter(grid, cfg, frame) {
+  const R = cfg.ramp;
+  const cx = 16;
+  const cy = 16 + (frame ? 1 : 0);
+  // Pseudopod legs.
+  for (let i = 0; i < 4; i++) {
+    const side = i % 2 ? 1 : -1;
+    const y = cy + 2 + Math.floor(i / 2) * 3;
+    jointedLimb(
+      grid,
+      [
+        [cx + side * 5, y],
+        [cx + side * 9, y + 2],
+        [cx + side * 10, y + 5],
+      ],
+      R,
+      1,
+    );
   }
+  // Two lobes about to part.
+  fillEllipse(grid, cx - 5, cy - 1, 6.6, 7, R, litBody(cx - 5, cy - 1, 5, 3));
+  fillEllipse(grid, cx + 5, cy, 6.6, 7, R, litBody(cx + 5, cy, 5, 3));
+  fillEllipse(grid, cx, cy + 6, 6, 4.4, R, litBody(cx, cy + 6, 4, 2));
+  // Cleavage.
+  line(grid, cx, cy - 8, cx - 1, cy - 2, "violet", 0, 1);
+  line(grid, cx - 1, cy - 2, cx + 1, cy + 4, "violet", 0, 1);
+  line(grid, cx + 1, cy + 4, cx, cy + 10, "violet", 0, 1);
+  // Nuclei.
+  circle(grid, cx - 6, cy - 2, 2, R, 4);
+  circle(grid, cx + 6, cy - 1, 2, R, 4);
+  plot(grid, cx - 6, cy - 2, "slate", 0);
+  plot(grid, cx + 6, cy - 1, "slate", 0);
+}
 
-  const eyeY = cy - 2;
-  if (cfg.eyes === 1) {
-    circle(grid, cx, eyeY, 3, "bone", 4);
-    plot(grid, cx, eyeY, "slate", 0);
-    plot(grid, cx, eyeY + 1, "slate", 0);
-    plot(grid, cx + 1, eyeY, "slate", 0);
-  } else if (cfg.eyes >= 2) {
-    const spread = cfg.eyes > 2 ? 4 : 3;
-    const spots =
-      cfg.eyes > 2
-        ? [[-spread, 0], [spread, 0], [0, -3]]
-        : [[-spread, 0], [spread, 0]];
-    for (const [dx, dy] of spots) {
-      plot(grid, cx + dx, eyeY + dy, "bone", 4);
-      plot(grid, cx + dx + 1, eyeY + dy, "bone", 4);
-      plot(grid, cx + dx, eyeY + dy + 1, "bone", 3);
-      plot(grid, cx + dx + 1, eyeY + dy + 1, "slate", 0);
-    }
+// Splitling: a small bud of the splitter, one nucleus and two legs.
+function drawSplitling(grid, cfg, frame) {
+  const R = cfg.ramp;
+  const cx = 16;
+  const cy = 18 + (frame ? 1 : 0);
+  for (let i = 0; i < 2; i++) {
+    const side = i ? 1 : -1;
+    jointedLimb(
+      grid,
+      [
+        [cx + side * 3, cy + 4],
+        [cx + side * 6, cy + 7],
+        [cx + side * 6, cy + 10],
+      ],
+      R,
+      1,
+    );
   }
+  fillEllipse(grid, cx, cy, 6, 5.6, R, litBody(cx, cy, 4, 3));
+  circle(grid, cx, cy - 1, 2.2, R, 4);
+  plot(grid, cx, cy - 1, "slate", 0);
+}
 
-  if (cfg.fuse) {
-    line(grid, cx + 3, cy - 8, cx + 6, cy - 12, "leather", 2, 1);
-    circle(grid, cx + 6, cy - 13, 1, "ember", 4);
-    plot(grid, cx + 6, cy - 14, "ember", 3);
-  }
-  if (cfg.cracks) {
-    line(grid, cx - 4, cy - 2, cx - 1, cy + 2, "orange", 0, 1);
-    line(grid, cx - 1, cy + 2, cx - 3, cy + 5, "orange", 0, 1);
-    line(grid, cx + 3, cy - 1, cx + 5, cy + 3, "orange", 0, 1);
-  }
+const MONSTER_SHAPES = {
+  crawler: drawCrawler,
+  spitter: drawSpitter,
+  bomber: drawBomber,
+  brute: drawBrute,
+  shade: drawShade,
+  charger: drawCharger,
+  wisp: drawWisp,
+  splitter: drawSplitter,
+  splitling: drawSplitling,
+};
 
-  if (cfg.orbit) {
-    for (let i = 0; i < cfg.orbit; i++) {
-      const a = (i / cfg.orbit) * Math.PI * 2;
-      plot(grid, cx + Math.cos(a) * 10, cy + Math.sin(a) * 7, ramp, 4);
-      plot(grid, cx + Math.cos(a) * 9, cy + Math.sin(a) * 6, ramp, 2);
-    }
-  }
+function drawMonster(grid, cfg, frame = 0) {
+  MONSTER_SHAPES[cfg.kind](grid, cfg, frame);
 }
 
 export function buildEnemySprites(scene) {
   for (const [key, cfg] of Object.entries(MONSTERS)) {
     const frames = [0, 1].map((frame) => {
-      const grid = makeGrid();
-      drawMonster(grid, cfg, frame);
-      outline(grid);
-      rimLight(grid);
       const frameKey = `${key}-${frame}`;
       if (scene.textures.exists(frameKey)) scene.textures.remove(frameKey);
-      bakeFrame(scene, frameKey, grid, 2);
+      bakeFrame(scene, frameKey, composeMonsterGrid(cfg, frame), 2);
       return { key: frameKey };
     });
 
@@ -576,90 +896,228 @@ function composeMonsterGrid(cfg, frame) {
 // ---------------------------------------------------------------------------
 function drawSentinel(grid) {
   const cx = 24;
-  const cy = 25;
+  const cy = 24;
+
+  // Phase halo: a broken rose ring and floating key-shards.
+  for (let i = 0; i < 30; i++) {
+    if (i % 3 === 0) continue;
+    const a = (i / 30) * Math.PI * 2;
+    plot(grid, cx + Math.cos(a) * 20, cy - 2 + Math.sin(a) * 19, "rose", i % 2 ? 1 : 2);
+  }
+  for (const [dx, dy] of [[-17, -16], [17, -14], [-19, 10], [19, 12]]) {
+    line(grid, cx + dx, cy + dy, cx + dx + Math.sign(dx) * 2, cy + dy + 4, "rose", 2, 1);
+    plot(grid, cx + dx, cy + dy, "rose", 4);
+  }
+
+  // Outer cloak, dark violet with a lit left edge.
   fillPolygon(
     grid,
-    [[cx - 11, cy + 2], [cx + 11, cy + 2], [cx + 7, cy + 19], [cx, cy + 22], [cx - 7, cy + 19]],
+    [
+      [cx - 4, cy - 14], [cx + 5, cy - 13], [cx + 13, cy - 4],
+      [cx + 11, cy + 10], [cx + 7, cy + 20], [cx + 2, cy + 16],
+      [cx - 2, cy + 22], [cx - 7, cy + 17], [cx - 11, cy + 21],
+      [cx - 12, cy + 8], [cx - 12, cy - 4],
+    ],
     "violet",
-    (x, y) => (y > cy + 12 ? 1 : y > cy + 6 ? 2 : 3),
+    (x, y) => (y < cy - 8 ? 3 : y < cy + 6 ? 2 : 1),
   );
-  for (let i = -2; i <= 2; i++) line(grid, cx + i * 4, cy + 18, cx + i * 5, cy + 23, "violet", 1, 1);
-  fillPolygon(grid, [[cx - 20, cy - 6], [cx - 10, cy - 10], [cx - 6, cy + 2], [cx - 16, cy + 4]], "violet", () => 3);
-  fillPolygon(grid, [[cx + 20, cy - 6], [cx + 10, cy - 10], [cx + 6, cy + 2], [cx + 16, cy + 4]], "violet", () => 3);
+
+  // Shoulder mantle.
+  fillPolygon(grid, [[cx - 18, cy - 8], [cx - 8, cy - 13], [cx - 3, cy - 3], [cx - 12, cy + 1]], "slate", (x, y) => (y < cy - 8 ? 3 : 2));
+  fillPolygon(grid, [[cx + 18, cy - 8], [cx + 8, cy - 13], [cx + 3, cy - 3], [cx + 12, cy + 1]], "slate", (x, y) => (y < cy - 8 ? 3 : 2));
+  line(grid, cx - 17, cy - 6, cx - 10, cy - 10, "violet", 4, 1);
+  line(grid, cx + 17, cy - 6, cx + 10, cy - 10, "violet", 4, 1);
+
+  // Arms and claws.
+  line(grid, cx - 15, cy - 1, cx - 18, cy + 8, "violet", 2, 2);
+  line(grid, cx + 15, cy - 1, cx + 18, cy + 8, "violet", 2, 2);
+  for (let i = -1; i <= 1; i++) {
+    line(grid, cx - 18, cy + 8, cx - 19 + i * 2, cy + 12, "bone", 3, 1);
+    line(grid, cx + 18, cy + 8, cx + 19 + i * 2, cy + 12, "bone", 3, 1);
+  }
+
+  // Armored chest.
   fillPolygon(
     grid,
-    [[cx, cy - 18], [cx + 12, cy - 10], [cx + 10, cy + 2], [cx, cy + 8], [cx - 10, cy + 2], [cx - 12, cy - 10]],
+    [
+      [cx, cy - 16], [cx + 10, cy - 8], [cx + 8, cy + 6],
+      [cx, cy + 13], [cx - 8, cy + 6], [cx - 10, cy - 8],
+    ],
     "violet",
     (x, y) => (y < cy - 10 ? 4 : y < cy - 2 ? 3 : 2),
   );
+  // Rib plates.
+  for (let i = 0; i < 3; i++) line(grid, cx - 6 + i, cy - 4 + i * 3, cx + 6 - i, cy - 4 + i * 3, "slate", 2, 1);
+  // Chest sigil.
+  circle(grid, cx, cy + 3, 3, "rose", 3);
+  circle(grid, cx, cy + 3, 1, "rose", 4);
+
+  // Masked head.
+  fillEllipse(grid, cx, cy - 10, 6, 5, "slate", (x, y) => (y < cy - 12 ? 3 : 1));
+  circle(grid, cx - 2, cy - 10, 1, "rose", 4);
+  circle(grid, cx + 2, cy - 10, 1, "rose", 4);
+  line(grid, cx - 2, cy - 6, cx + 2, cy - 6, "rose", 3, 1);
+  // Crown of bone shards.
   for (let i = -2; i <= 2; i++) {
-    line(grid, cx + i * 5, cy - 16, cx + i * 7, cy - 26, "bone", 3, 1);
-    plot(grid, cx + i * 7, cy - 26, "bone", 4);
+    line(grid, cx + i * 3, cy - 14, cx + i * 4, cy - 22 - Math.abs(i), "bone", 3, 1);
+    plot(grid, cx + i * 4, cy - 22 - Math.abs(i), "bone", 4);
   }
-  circle(grid, cx, cy - 6, 8, "slate", 0);
-  circle(grid, cx, cy - 6, 7, "violet", 1);
-  circle(grid, cx - 4, cy - 7, 2, "rose", 4);
-  circle(grid, cx + 4, cy - 7, 2, "rose", 4);
-  plot(grid, cx - 4, cy - 7, "bone", 4);
-  plot(grid, cx + 4, cy - 7, "bone", 4);
-  line(grid, cx - 3, cy + 1, cx + 3, cy + 1, "rose", 3, 1);
-  circle(grid, cx, cy + 8, 3, "rose", 3);
-  circle(grid, cx, cy + 8, 1, "rose", 4);
 }
 
 function drawColossus(grid) {
   const cx = 24;
-  const cy = 27;
-  fillPolygon(grid, [[cx - 14, cy + 2], [cx - 4, cy + 2], [cx - 6, cy + 16], [cx - 13, cy + 16]], "ember", () => 2);
-  fillPolygon(grid, [[cx + 14, cy + 2], [cx + 4, cy + 2], [cx + 6, cy + 16], [cx + 13, cy + 16]], "ember", () => 2);
-  fillEllipse(grid, cx, cy - 2, 16, 14, "ember", (x, y) =>
-    y < cy - 10 ? 4 : y < cy - 4 ? 3 : y < cy + 5 ? 2 : 1,
+  const cy = 25;
+
+  // Phase accent: an amber heat ring and rising cinders.
+  for (let i = 0; i < 24; i++) {
+    if (i % 4 === 0) continue;
+    const a = (i / 24) * Math.PI * 2;
+    plot(grid, cx + Math.cos(a) * 19, cy + Math.sin(a) * 17, "amber", i % 2 ? 1 : 2);
+  }
+  for (const [dx, dy] of [[-14, -18], [0, -20], [14, -17], [-18, -6], [18, -4]]) {
+    plot(grid, cx + dx, cy + dy, "amber", 3);
+    plot(grid, cx + dx + 1, cy + dy - 1, "ember", 4);
+  }
+
+  // Legs: layered stone, clawed.
+  for (const side of [-1, 1]) {
+    fillPolygon(
+      grid,
+      [
+        [cx + side * 4, cy + 6], [cx + side * 12, cy + 6],
+        [cx + side * 13, cy + 20], [cx + side * 5, cy + 20],
+      ],
+      "ember",
+      (x, y) => (y > cy + 15 ? 1 : y > cy + 10 ? 2 : 3),
+    );
+    for (let i = -1; i <= 1; i++) {
+      line(grid, cx + side * (9 + i * 3), cy + 20, cx + side * (10 + i * 3), cy + 22, "bone", 2, 1);
+    }
+  }
+
+  // Torso: broad chest tapering to a molten core.
+  fillEllipse(grid, cx, cy, 15, 13, "ember", (x, y) =>
+    y < cy - 8 ? 4 : y < cy - 2 ? 3 : y < cy + 5 ? 2 : 1,
   );
-  line(grid, cx - 15, cy - 8, cx - 21, cy + 6, "ember", 2, 3);
-  line(grid, cx + 15, cy - 8, cx + 21, cy + 6, "ember", 2, 3);
-  circle(grid, cx - 21, cy + 7, 3, "ember", 3);
-  circle(grid, cx + 21, cy + 7, 3, "ember", 3);
-  line(grid, cx - 8, cy - 14, cx - 14, cy - 22, "bone", 3, 2);
-  line(grid, cx + 8, cy - 14, cx + 14, cy - 22, "bone", 3, 2);
-  plot(grid, cx - 14, cy - 22, "bone", 4);
-  plot(grid, cx + 14, cy - 22, "bone", 4);
-  circle(grid, cx - 5, cy - 8, 2, "amber", 4);
-  circle(grid, cx + 5, cy - 8, 2, "amber", 4);
-  plot(grid, cx - 5, cy - 8, "bone", 4);
-  plot(grid, cx + 5, cy - 8, "bone", 4);
-  line(grid, cx - 3, cy - 2, cx + 2, cy + 3, "amber", 4, 1);
-  line(grid, cx + 2, cy + 3, cx - 1, cy + 8, "amber", 4, 1);
-  line(grid, cx + 6, cy - 1, cx + 9, cy + 4, "amber", 3, 1);
-  circle(grid, cx, cy + 1, 4, "ember", 4);
-  circle(grid, cx, cy + 1, 2, "amber", 4);
+  // Stone plates over the chest.
+  fillPolygon(grid, [[cx - 12, cy - 8], [cx - 2, cy - 11], [cx + 4, cy - 3], [cx - 6, cy + 2]], "crimson", (x, y) => (y < cy - 6 ? 3 : 2));
+  fillPolygon(grid, [[cx + 12, cy - 8], [cx + 2, cy - 11], [cx - 3, cy - 2], [cx + 7, cy + 3]], "crimson", (x, y) => (y < cy - 6 ? 3 : 2));
+  fillPolygon(grid, [[cx - 6, cy + 3], [cx + 6, cy + 3], [cx + 4, cy + 10], [cx - 4, cy + 10]], "crimson", () => 2);
+
+  // Molten cracks.
+  line(grid, cx - 9, cy - 4, cx - 3, cy + 1, "amber", 4, 1);
+  line(grid, cx - 3, cy + 1, cx - 5, cy + 7, "amber", 3, 1);
+  line(grid, cx + 8, cy - 2, cx + 4, cy + 4, "amber", 4, 1);
+  line(grid, cx + 2, cy - 9, cx + 5, cy - 4, "amber", 4, 1);
+  // Core.
+  circle(grid, cx, cy + 2, 5, "ember", 4);
+  circle(grid, cx, cy + 2, 3, "amber", 4);
+  circle(grid, cx, cy + 2, 1, "bone", 4);
+
+  // Arms: massive, hanging.
+  for (const side of [-1, 1]) {
+    fillPolygon(
+      grid,
+      [
+        [cx + side * 13, cy - 9], [cx + side * 19, cy - 5],
+        [cx + side * 20, cy + 9], [cx + side * 15, cy + 12],
+        [cx + side * 12, cy + 2],
+      ],
+      "ember",
+      (x, y) => (y < cy ? 3 : 2),
+    );
+    fillEllipse(grid, cx + side * 17, cy + 13, 4, 3.4, "ember", (x, y) => (y < cy + 13 ? 3 : 1));
+    line(grid, cx + side * 15, cy + 11, cx + side * 19, cy + 14, "amber", 4, 1);
+  }
+
+  // Shoulder vents with embers.
+  for (const side of [-1, 1]) {
+    circle(grid, cx + side * 12, cy - 9, 2.4, "crimson", 2);
+    plot(grid, cx + side * 12, cy - 10, "amber", 4);
+    line(grid, cx + side * 12, cy - 12, cx + side * 14, cy - 16, "ember", 2, 1);
+  }
+
+  // Small head, wide burning eyes.
+  fillEllipse(grid, cx, cy - 12, 4.4, 3.6, "ember", (x, y) => (y < cy - 12 ? 3 : 2));
+  circle(grid, cx - 2, cy - 12, 1, "amber", 4);
+  circle(grid, cx + 2, cy - 12, 1, "amber", 4);
+  line(grid, cx - 2, cy - 9, cx + 2, cy - 9, "crimson", 1, 1);
+
+  // Crown of broken horns.
+  line(grid, cx - 4, cy - 14, cx - 8, cy - 20, "bone", 2, 1);
+  line(grid, cx + 4, cy - 14, cx + 8, cy - 20, "bone", 2, 1);
+  plot(grid, cx - 8, cy - 20, "bone", 4);
+  plot(grid, cx + 8, cy - 20, "bone", 4);
 }
 
 function drawChoir(grid) {
   const cx = 24;
-  const cy = 24;
+  const cy = 23;
+
+  // Phase accent: a cyan halo of hanging notes.
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2;
+    plot(grid, cx + Math.cos(a) * 17, cy - 17 + Math.sin(a) * 6, "cyan", i % 2 ? 2 : 3);
+  }
+  for (const dx of [-13, -4, 5, 13]) {
+    line(grid, cx + dx, cy - 22, cx + dx, cy - 18, "cyan", 2, 1);
+    plot(grid, cx + dx, cy - 18, "cyan", 3);
+  }
+
+  // Robe: layered, ragged, many folds.
   fillPolygon(
     grid,
-    [[cx - 8, cy - 6], [cx + 8, cy - 6], [cx + 14, cy + 20], [cx, cy + 23], [cx - 14, cy + 20]],
+    [
+      [cx - 9, cy - 6], [cx + 9, cy - 6], [cx + 15, cy + 16],
+      [cx + 10, cy + 22], [cx + 5, cy + 18], [cx + 1, cy + 23],
+      [cx - 4, cy + 18], [cx - 9, cy + 22], [cx - 15, cy + 15],
+    ],
     "rose",
-    (x, y) => (y > cy + 10 ? 1 : y > cy + 2 ? 2 : 3),
+    (x, y) => (y > cy + 12 ? 1 : y > cy + 4 ? 2 : 3),
   );
   for (let i = -2; i <= 2; i++) line(grid, cx + i * 4, cy + 2, cx + i * 5, cy + 20, "rose", 1, 1);
-  line(grid, cx - 14, cy + 18, cx - 18, cy + 23, "rose", 2, 1);
-  line(grid, cx + 14, cy + 18, cx + 18, cy + 23, "rose", 2, 1);
-  fillEllipse(grid, cx, cy - 4, 11, 7, "rose", (x, y) => (y < cy - 7 ? 4 : 3));
-  fillEllipse(grid, cx, cy - 12, 8, 8, "rose", (x, y) =>
-    y < cy - 15 ? 4 : y < cy - 10 ? 3 : 2,
-  );
-  circle(grid, cx, cy - 11, 5, "slate", 0);
-  circle(grid, cx - 3, cy - 12, 1, "cyan", 4);
-  circle(grid, cx + 3, cy - 12, 1, "cyan", 4);
-  circle(grid, cx, cy - 9, 1, "cyan", 4);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    plot(grid, cx + Math.cos(a) * 11, cy - 20 + Math.sin(a) * 3, "cyan", 3);
+  line(grid, cx - 14, cy + 16, cx - 9, cy + 21, "violet", 3, 1);
+  line(grid, cx + 14, cy + 16, cx + 9, cy + 21, "violet", 3, 1);
+
+  // Organ pipes rising behind the shoulders.
+  for (let i = -3; i <= 3; i++) {
+    const h = 8 + (3 - Math.abs(i)) * 2;
+    line(grid, cx + i * 4, cy - 6, cx + i * 4, cy - 6 - h, i % 2 ? "violet" : "rose", 2, 2);
+    plot(grid, cx + i * 4, cy - 7 - h, "bone", 3);
   }
-  circle(grid, cx - 13, cy - 2, 2, "bone", 3);
-  circle(grid, cx + 13, cy - 2, 2, "bone", 3);
+
+  // Tendril arms.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      line(grid, cx + side * 12, cy + 2 + i * 3, cx + side * (17 + i), cy + 8 + i * 3, "rose", 2, 1);
+      plot(grid, cx + side * (17 + i), cy + 8 + i * 3, "rose", 3);
+    }
+  }
+
+  // Central mask.
+  fillEllipse(grid, cx, cy - 9, 8, 7, "rose", (x, y) => (y < cy - 12 ? 4 : 3));
+  circle(grid, cx, cy - 10, 5, "slate", 0);
+  circle(grid, cx - 2.5, cy - 11, 1, "cyan", 4);
+  circle(grid, cx + 2.5, cy - 11, 1, "cyan", 4);
+  circle(grid, cx, cy - 8, 1, "cyan", 4);
+  line(grid, cx - 3, cy - 6, cx + 3, cy - 6, "slate", 0, 1);
+
+  // Two lesser masks flanking.
+  for (const side of [-1, 1]) {
+    fillEllipse(grid, cx + side * 12, cy - 4, 4, 5, "rose", (x, y) => (y < cy - 5 ? 3 : 2));
+    circle(grid, cx + side * 12, cy - 5, 1.4, "slate", 0);
+    circle(grid, cx + side * 12, cy - 5, 0.6, "cyan", 4);
+  }
+
+  // Bone hands.
+  circle(grid, cx - 13, cy + 4, 2, "bone", 3);
+  circle(grid, cx + 13, cy + 4, 2, "bone", 3);
+
+  // Motes around the halo.
+  for (const [dx, dy] of [[-18, -10], [18, -8], [-16, 2], [17, 4]]) {
+    plot(grid, cx + dx, cy + dy, "cyan", 3);
+    plot(grid, cx + dx + 1, cy + dy - 1, "cyan", 2);
+  }
 }
 
 const BOSSES = {
