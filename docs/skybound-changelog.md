@@ -87,6 +87,16 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-042 control spec v4** (`f797cc0`, merged): ONE intent model
+  `{ix,iy,boost,brake,dash}` (contract frozen in main.js header) — mouse/
+  right-stick move the camera only; W/S/A/D steer, Shift boost, Ctrl brake,
+  Space dash; camera v4 (bank 0 while steering, path framing, FOV 50–78,
+  shake ≤0.35, tower pull-in); swept ring capture (no tunneling, radius
+  per assist tier 3.0/3.4/3.8); assist OFF/LIGHT/STRONG with pity ramp;
+  touch stick math; HUD cut to 4 in-flight elements. 14/14 CDP checks.
+  Follow-ups: hero response params (to SB-043), assist setting into meta
+  (SB-044), legacy input bridge removal after SB-043.
+
 - **SB-040 world readability** (`d7902e2`, merged): course shaping solver
   (max step 29.8u, max turn 54.5°, 0 tower hits across 7 seeds; was
   47–53u/63–72°), authored Hermite spawn funnel, next-3 ring emissive/scale
