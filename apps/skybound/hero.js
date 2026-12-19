@@ -82,8 +82,9 @@ const smooth01 = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
 const easeOutCubic = (u) => 1 - (1 - clamp(u, 0, 1)) ** 3;
 
 const CAPE_COLS = 8, CAPE_ROWS = 6;
-// SB-010: wider pin spacing (past the shoulder pivots at ±0.47) + longer cape so
-// it clears the torso silhouette from the chase cam instead of bunching at the pins.
+// SB-038: narrower/shorter than the SB-010 tuning so the cape reads as a cape
+// on the ~2.3 u rigged hero instead of covering the whole body from the chase
+// cam. Grid, constraints, wind, dash snap and zero-alloc update are unchanged.
 const CAPE_W = 0.86, CAPE_L = 1.65;
 const CAPE_DX = CAPE_W / (CAPE_COLS - 1), CAPE_DY = CAPE_L / (CAPE_ROWS - 1);
 const CAPE_ITER = 3;
@@ -139,7 +140,6 @@ export class Hero {
     this._eventData = { speed: 0 };
 
     // --- SB-038: real hero asset (async) + cape pin cache ---
-    this._hitAnimT = 0;              // hit-reaction window for the GLB state map
     this._capeAnchors = [];
     for (let c = 0; c < CAPE_COLS; c++) this._capeAnchors.push(new THREE.Vector3());
 
@@ -594,7 +594,6 @@ export class Hero {
     this._barrelT = 0; this._barrelDir = 1;
     this._turnRate = 0;
     this._victoryOn = false; this._victory = 0;
-    this._hitAnimT = 0;
     this._heroModel.reset();
     // SB-036: drop any strike/chain/hitstop so a new run starts neutral.
     this._strikeKind = null; this._strikeT = 0; this._strikeW = 0;
@@ -716,7 +715,6 @@ export class Hero {
             if (this._time >= this._wallHitReadyAt) {
               this._wallHitReadyAt = this._time + WALL_HIT_COOLDOWN;
               this._capeKick(this._normal, 0.05); // cape flings along the push-out
-              this._hitAnimT = 0.45;
               this._heroModel?.playOneShot("hit");
               this._eventData.speed = impact;
               this.onEvent("wallHit", this._eventData);
