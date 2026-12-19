@@ -39,6 +39,13 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-014 online client phase 1** (`7b425ab`, merged): new `net.js` —
+  daily-seed leaderboard + 10Hz ghost record/replay mirroring Lumen Drift
+  patterns, curl-verified against live api.ruivo.dev (see
+  [skybound-online.md](skybound-online.md)). Backend delta still needed
+  (per-game partition; LD `seconds` bound rejects SB scores so client omits
+  it). Wiring into the loop = SB-015 (after SB-012).
+
 - **SB-010 cape polish** (`36c950b`+`bfd3503`, merged): root cause was
   absolute-velocity damping acting as headwind; now relative-velocity
   damping, wider/longer trapezoid cape, sag/wind retune, traveling ripple.
