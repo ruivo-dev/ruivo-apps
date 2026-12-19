@@ -95,10 +95,10 @@ const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 600);
 scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x334155, 1.1));
 const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.position.set(40, 80, 30);
-// SB-028: the sun casts PCFSoft shadows from a tight ortho camera that follows
-// the hero (world.updateShadowCam below). SB-029 owns castShadow/receiveShadow
-// on world meshes; the hero already casts (hero.js). Tuned bias keeps the
-// thin tower faces and the cape free of acne/peter-panning.
+// SB-028: the sun casts PCF shadows from a tight ortho camera that follows the
+// hero (updateShadowCam below). SB-029 owns castShadow/receiveShadow on world
+// meshes; the hero already casts (hero.js). Tuned bias keeps the thin tower
+// faces and the cape free of acne/peter-panning.
 sun.castShadow = true;
 {
   const coarse = (() => { try { return matchMedia("(pointer:coarse)").matches; } catch { return false; } })();
@@ -864,16 +864,24 @@ const STICK_R = 52;
 const aim = { x: 0, y: 0 };
 const MOUSE_SENS = 0.0045;   // stick units per pixel at sensitivity 1
 const AIM_DECAY = 2.4;       // 1/s return to centre when the mouse stops
-const MOUSE_CLICK_GAIN = 0.7; // extra stick response right after a click (tap-turn)
 let pointerLocked = false;
 const aimChip = document.createElement("div");
 aimChip.className = "chip aim-chip";
 aimChip.id = "aim-chip";
 aimChip.hidden = true;
-document.querySelector(".hud")?.append(aimChip);
+// Top-left corner: the centred HUD row wraps under the mission chip on narrow
+// screens, so the aim state gets its own fixed spot (no CSS edit needed).
+aimChip.style.position = "fixed";
+aimChip.style.left = "max(12px, env(safe-area-inset-left))";
+aimChip.style.top = "max(12px, env(safe-area-inset-top))";
+aimChip.style.pointerEvents = "none";
+aimChip.style.zIndex = "6";
+aimChip.style.opacity = "0.92";
+document.body.append(aimChip);
 let aimChipText = "";
+const finePointer = (() => { try { return matchMedia("(pointer:fine)").matches; } catch { return true; } })();
 function syncAimChip() {
-  const show = state === "playing" && !photoMode && !touch.active;
+  const show = finePointer && state === "playing" && !photoMode && !touch.active;
   aimChip.hidden = !show;
   const text = pointerLocked ? "🎯 MOUSE AIM · ESC" : "🖱 CLICK TO AIM";
   if (aimChipText !== text) { aimChipText = text; aimChip.textContent = text; }
@@ -903,6 +911,8 @@ function releaseAimLock() {
 {
   const hint = document.querySelector(".hint");
   if (hint) hint.textContent = "Auto-cruise · W/↑ throttle up · S/↓ brake · A/D or ←/→ turn · mouse aim: click · SPACE dash · P pause · F photo";
+  const note = document.querySelector("#overlay .controls-note");
+  if (note) note.innerHTML = "Auto-cruise flies forward · W/↑ throttle up · S/↓ brake · A/D or ←/→ turn · mouse aim: click canvas, Esc releases · SPACE/SHIFT dash<br>P pause · F photo mode · Touch: left thumb steers, double-tap climbs · right buttons dash/brake · gamepad stick matches";
 }
 
 addEventListener("keydown", (e) => {
@@ -1993,6 +2003,7 @@ try {
       pullIns: camPullIns, safetyPushes: camSafetyPushes,
       audit: { on: qaCamAudit, frames: qaCamFrames, towerHits: qaCamTowerHits, maxPush: qaCamMaxPush },
     }),
+    snapCamera, // SB-028 QA: re-seat the chase camera (used by the pull-in proof)
     startCamAudit: () => {
       qaCamAudit = true; qaCamTowerHits = 0; qaCamFrames = 0; qaCamMaxPush = 0;
       camPullIns = 0; camSafetyPushes = 0;
