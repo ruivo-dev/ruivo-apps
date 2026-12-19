@@ -39,6 +39,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-012 feel** (`5c6555b`+`1339c5d`, merged): keyboard axis 150ms ramp
+  (taps nudge, holds climb; ring-1 by binary feather in CDP sim), first-run
+  "tap W gently" hint (own localStorage flag — schema home TBD), dynamic
+  resolution tier on mobile (1.5→1.25→1.0 by frame time, desktop untouched).
+  19/19 CDP checks, zero console errors.
+
 - **SB-014 online client phase 1** (`7b425ab`, merged): new `net.js` —
   daily-seed leaderboard + 10Hz ghost record/replay mirroring Lumen Drift
   patterns, curl-verified against live api.ruivo.dev (see
