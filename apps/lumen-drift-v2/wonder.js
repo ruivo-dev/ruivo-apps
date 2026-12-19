@@ -36,9 +36,9 @@ const WEATHER_CYCLE = [
 ];
 
 const DAY_SKY = {
-  top: [0x3d / 255, 0x7f / 255, 0xc4 / 255],
-  mid: [0x9f / 255, 0xc8 / 255, 0xe8 / 255],
-  bot: [0xe8 / 255, 0xf0 / 255, 0xe4 / 255],
+  top: [0x2f / 255, 0x6f / 255, 0xbe / 255],
+  mid: [0x86 / 255, 0xb8 / 255, 0xe0 / 255],
+  bot: [0xd8 / 255, 0xe6 / 255, 0xdc / 255],
 };
 const NIGHT_SKY = {
   top: [0x04 / 255, 0x07 / 255, 0x16 / 255],
@@ -134,6 +134,8 @@ const SKY_FRAGMENT = `
 
     c += vec3(flash);
     gl_FragColor = vec4(c, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -397,8 +399,14 @@ export function createWonder(options = {}) {
     skyUniforms.flash.value = flash * 0.55;
 
     if (sun) {
-      sun.position.copy(sunDir).multiplyScalar(600);
-      sun.intensity = 0.08 + dayFactor * 1.92 + flash * 0.6;
+      // Anchor the light (and its shadow frustum) around the viewer so the
+      // shadow map spends its texels where the player can see them.
+      sun.position.copy(camera.position).addScaledVector(sunDir, 400);
+      if (sun.target) {
+        sun.target.position.copy(camera.position);
+        sun.target.updateMatrixWorld();
+      }
+      sun.intensity = 0.08 + dayFactor * 1.52 + flash * 0.6;
       sun.color.setRGB(
         DAY_SUN[0] + (DUSK_SUN[0] - DAY_SUN[0]) * duskFactor,
         DAY_SUN[1] + (DUSK_SUN[1] - DAY_SUN[1]) * duskFactor,
@@ -406,7 +414,7 @@ export function createWonder(options = {}) {
       );
     }
     if (hemi) {
-      hemi.intensity = 0.34 + dayFactor * 0.81 + flash * 0.5;
+      hemi.intensity = 0.3 + dayFactor * 0.55 + flash * 0.5;
       hemi.color.setRGB(
         0.55 + dayFactor * 0.3,
         0.62 + dayFactor * 0.3,
@@ -415,7 +423,11 @@ export function createWonder(options = {}) {
     }
     if (scene.fog) {
       // Fog tracks the horizon so distant ridges dissolve into the sky.
-      scene.fog.color.setRGB(skyBot[0] * 0.92 + 0.04, skyBot[1] * 0.92 + 0.04, skyBot[2] * 0.92 + 0.05);
+      scene.fog.color.setRGB(
+        (skyBot[0] * 0.55 + skyMid[0] * 0.45) * 0.92,
+        (skyBot[1] * 0.55 + skyMid[1] * 0.45) * 0.92,
+        (skyBot[2] * 0.55 + skyMid[2] * 0.45) * 0.92,
+      );
     }
   }
 
@@ -534,6 +546,9 @@ export function createWonder(options = {}) {
     setWeather,
     stats,
     update,
+    get rain() { return weatherNow.rain; },
+    get wind() { return weatherNow.wind; },
+    get skyUniforms() { return skyUniforms; },
     get dayPhase() { return dayPhase; },
     setDayPhase(value) {
       const n = Number(value);

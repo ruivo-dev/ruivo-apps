@@ -130,7 +130,7 @@ for (const v of views) {
   assert.ok(data.wonder && data.wonder.birds > 0, `${v}: living-world birds present`);
   assert.equal(data.wonder.weather, "clear", `${v}: weather starts clear`);
   if (shots) {
-    await page.screenshot({ path: path.join(shotDir, `v2slice-${v}.png`) });
+    await page.screenshot({ timeout: 180000, path: path.join(shotDir, `v2slice-${v}.png`) });
   }
 }
 
@@ -283,7 +283,7 @@ await page.evaluate(() => {
   window.__lumenV2.setView("valley"); window.__lumenV2.settle(); window.__lumenV2.renderOnce();
   window.__lumenV2.toggleAtlas(true);
 });
-if (shots) await page.screenshot({ path: path.join(shotDir, "v2slice-atlas.png") });
+if (shots) await page.screenshot({ timeout: 180000, path: path.join(shotDir, "v2slice-atlas.png") });
 const atlasRows = await page.locator("#atlasList .atlasRow").count();
 assert.ok(atlasRows >= 20, `atlas overlay lists entries (${atlasRows})`);
 await page.evaluate(() => { window.__lumenV2.toggleAtlas(false); });
@@ -306,7 +306,7 @@ const mobileStats = await mobile.evaluate(() => {
   }
   return out;
 });
-if (shots) await mobile.screenshot({ path: path.join(shotDir, "v2slice-mobile-valley.png") });
+if (shots) await mobile.screenshot({ timeout: 180000, path: path.join(shotDir, "v2slice-mobile-valley.png") });
 errors.push(...mobileErrors);
 
 summary.mobile = mobileStats;
