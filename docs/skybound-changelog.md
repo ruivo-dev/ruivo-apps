@@ -87,6 +87,13 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-034 Storm Warden (world-side)** (`cc280b1`+`88354f6`, merged):
+  procedural boss with counter-rotating shield rings, fins, eye halo;
+  arena centered on the storm ring chain; documented `world.boss` API +
+  `onBossEvent("telegraph"|"slam"|"phase")`; 3-phase machine from hp01;
+  pooled ground-ring + beam telegraphs. 7 seeds bit-identical rings,
+  120s/seed no NaN, no-clip, 2000 collides 0.8–0.9ms. Wiring = SB-037.
+
 - **SB-033 post v2** (`52339ab`, merged): runtime `setQuality` (rebuild only
   on change, old targets disposed), `getStats()` API, photo capture renders
   through the composer (PNGs include bloom/grade), RT memory cap per tier
