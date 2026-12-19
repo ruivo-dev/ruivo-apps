@@ -58,6 +58,7 @@
           </div>
           <div id="minimap" class="minimap" role="img" aria-label="Minimap"></div>
           <div class="gloam-pill"><span class="shard" aria-hidden="true">◆</span><span id="gloam-count">0</span></div>
+          <div class="seed-pill" title="Seed for this run">SEED <b id="hud-seed">-</b></div>
         </div>
 
         <div class="hud-bottom">
@@ -92,9 +93,11 @@
             <p class="tagline">Three souls descend. The vault rearranges. Nothing comes back the same.</p>
             <div class="menu-actions">
               <button id="btn-play" class="btn btn-primary">Descend <span aria-hidden="true">↓</span></button>
+              <button id="btn-daily" class="btn btn-ghost">Daily Vault <span aria-hidden="true">☀</span></button>
               <button id="btn-shop" class="btn btn-ghost">Vault shop <span class="shard" aria-hidden="true">◆</span></button>
               <button id="btn-how" class="btn btn-ghost">How to play</button>
             </div>
+            <p id="daily-line" class="daily-line"></p>
             <div class="menu-meta">
               <span>Best floor <b id="menu-best">0</b></span>
               <span>Gloam <b id="menu-gloam">0</b></span>
@@ -109,6 +112,7 @@
             <button class="back-btn" data-back="menu">← Back</button>
             <p class="eyebrow">Choose your descent</p>
             <h2>Who walks into the dark?</h2>
+            <p id="class-mode" class="mode-banner is-hidden"></p>
           </header>
           <div id="class-cards" class="class-cards"></div>
         </section>
@@ -170,6 +174,7 @@
             <div id="over-stats" class="over-stats"></div>
             <div class="over-bank"><span>Gloam banked</span><b id="over-gloam">+0</b></div>
             <div class="panel-actions">
+              <button id="btn-share" class="btn btn-ghost">Share result</button>
               <button id="btn-retry" class="btn btn-primary">Descend again</button>
               <button id="btn-to-menu" class="btn btn-ghost">Main menu</button>
             </div>

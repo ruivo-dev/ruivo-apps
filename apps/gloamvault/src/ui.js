@@ -6,6 +6,14 @@ import { RARITY } from "./upgrades.js";
 import { audio } from "./audio.js";
 import { loadSave } from "./save.js";
 import { META_UPGRADES, getMetaRank, metaById, nextRankCost, buyMeta } from "./meta.js";
+import {
+  todayDaily,
+  dailySeed,
+  seedLabel,
+  randomSeed,
+  recordDaily,
+  shareText,
+} from "./daily.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -38,6 +46,9 @@ export class UI {
     this.hud = $("hud");
     this.active = null;
     this.lastClass = null;
+    this.dailyMode = false;
+    this.currentRun = null;
+    this.lastSummary = null;
     // Relics claimed through this UI during the current run, so an offer that
     // is already owned can show its upcoming stack count. Reset per run; the
     // scene never sends ranks in `game:offers`, so this stays purely presentational.
@@ -59,6 +70,14 @@ export class UI {
 
     $("btn-play").addEventListener("click", () => {
       audio.play("click");
+      this.dailyMode = false;
+      this.updateModeBanner();
+      this.show("class");
+    });
+    $("btn-daily").addEventListener("click", () => {
+      audio.play("click");
+      this.dailyMode = true;
+      this.updateModeBanner();
       this.show("class");
     });
     $("btn-shop").addEventListener("click", () => {
@@ -109,10 +128,18 @@ export class UI {
       audio.play("click");
       this.lastClass = card.dataset.class;
       this.relicCounts.clear();
+      const daily = this.dailyMode ? todayDaily() : null;
+      const seed = daily ? daily.seed : randomSeed();
+      this.currentRun = { seed, daily: daily?.key ?? null, startedAt: Date.now() };
+      $("hud-seed").textContent = seedLabel(seed);
       this.launch(() => {
         this.hideAll();
         this.setHud(true);
-        bus.emit("ui:class", { id: card.dataset.class });
+        bus.emit("ui:class", {
+          id: card.dataset.class,
+          seed,
+          daily: daily?.key ?? null,
+        });
       });
     });
 
@@ -176,11 +203,20 @@ export class UI {
     $("btn-retry").addEventListener("click", () => {
       audio.play("click");
       this.relicCounts.clear();
+      const dailyKey = this.currentRun?.daily ?? null;
+      const seed = dailyKey ? dailySeed(dailyKey) : randomSeed();
+      this.currentRun = { seed, daily: dailyKey, startedAt: Date.now() };
+      $("hud-seed").textContent = seedLabel(seed);
       this.launch(() => {
         this.hideAll();
         this.setHud(true);
-        bus.emit("ui:retry", { classId: this.lastClass });
+        bus.emit("ui:retry", { classId: this.lastClass, seed, daily: dailyKey });
       });
+    });
+    $("btn-share").addEventListener("click", async () => {
+      audio.play("click");
+      const ok = await this.copyText(shareText(this.lastSummary ?? {}));
+      this.toast(ok ? "Result copied" : "Could not copy the result");
     });
     $("btn-to-menu").addEventListener("click", () => {
       audio.play("click");
@@ -314,6 +350,52 @@ export class UI {
     $("menu-best").textContent = save.bestFloor ?? 0;
     $("menu-gloam").textContent = save.gloam ?? 0;
     $("menu-runs").textContent = save.runs ?? 0;
+    const daily = todayDaily();
+    const played = daily.record?.runs
+      ? ` · played · best floor ${daily.record.bestFloor ?? 0}`
+      : "";
+    $("daily-line").textContent = `Daily Vault ${daily.date} · seed ${daily.label}${played}`;
+  }
+
+  updateModeBanner() {
+    const el = $("class-mode");
+    if (!this.dailyMode) {
+      el.classList.add("is-hidden");
+      el.textContent = "";
+      return;
+    }
+    const daily = todayDaily();
+    const best = daily.record?.runs
+      ? ` · best floor ${daily.record.bestFloor ?? 0}`
+      : "";
+    el.classList.remove("is-hidden");
+    el.innerHTML = `<span class="mode-tag">Daily Vault</span> ${daily.date} · seed <b>${daily.label}</b>${best}`;
+  }
+
+  // Clipboard with the old textarea fallback for browsers that lack it.
+  async copyText(text) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      /* permission or insecure context: fall through */
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
   }
 
   renderShop() {
@@ -399,10 +481,29 @@ export class UI {
       abandon: ["You leave the dark", "Some runs end on your own terms."],
     };
     const [title, sub] = titles[d.reason] ?? titles.death;
-    $("over-eyebrow").textContent =
-      d.reason === "death" ? "Run ended" : "Run complete";
+    const dailyKey = d.daily ?? this.currentRun?.daily ?? null;
+    const seed = d.seed ?? this.currentRun?.seed ?? 0;
+    let dailyBest = null;
+    if (dailyKey) {
+      const entry = recordDaily(dailyKey, {
+        floor: d.floor,
+        kills: d.kills,
+        gloam: d.gloam,
+        duration: d.duration,
+        classId: d.classId,
+      });
+      dailyBest = entry.bestFloor;
+    }
+    this.lastSummary = { ...d, seed, daily: dailyKey };
+    $("over-eyebrow").textContent = dailyKey
+      ? `Daily Vault · ${d.reason === "death" ? "Run ended" : "Run complete"}`
+      : d.reason === "death"
+        ? "Run ended"
+        : "Run complete";
     $("over-title").textContent = title;
-    $("over-sub").textContent = sub;
+    $("over-sub").textContent = dailyKey
+      ? `${sub} Daily best: floor ${dailyBest ?? d.floor}.`
+      : sub;
     const mins = Math.floor(d.duration / 60);
     const secs = String(d.duration % 60).padStart(2, "0");
     $("over-stats").innerHTML = `
@@ -412,7 +513,8 @@ export class UI {
       <div><span>Rooms cleared</span><b>${d.rooms}</b></div>
       <div><span>Bosses felled</span><b>${d.bossKills}</b></div>
       <div><span>Time</span><b>${mins}:${secs}</b></div>
-      <div><span>Best floor</span><b>${d.best}</b></div>`;
+      <div><span>Best floor</span><b>${d.best}</b></div>
+      <div><span>Seed</span><b>${seedLabel(seed)}</b></div>`;
     $("over-gloam").textContent = `+${d.gloam}`;
     this.show("over");
   }

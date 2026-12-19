@@ -20,6 +20,7 @@ import { animateEnemy } from "../anim.js";
 import { decorateRoom } from "../decor.js";
 import { pickUpgrades, upgradeById, TAG_BONUSES } from "../upgrades.js";
 import { loadSave, writeSave } from "../save.js";
+import { floorSeed } from "../daily.js";
 import { createAtmosphere } from "../atmosphere.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -46,13 +47,17 @@ export class GameScene extends Phaser.Scene {
   init(data) {
     this.classId = data.classId ?? "warden";
     this.retryData = data;
+    // A daily run hands in its date-derived seed; free descent gets a fresh one.
+    this.seed = Number.isFinite(data.seed) ? data.seed >>> 0 : null;
+    this.dailyKey = typeof data.daily === "string" ? data.daily : null;
   }
 
   create() {
     this.cls = CLASSES[this.classId];
     this.theme = themeFor(1);
     this.dungeonFloor = 1;
-    this.dungeon = generateDungeon(1, Date.now());
+    this.baseSeed = this.seed ?? (Date.now() >>> 0);
+    this.dungeon = generateDungeon(1, floorSeed(this.baseSeed, 1));
     this.enemies = [];
     this.roomObjects = [];
     this.pendingSpawns = 0;
@@ -62,6 +67,8 @@ export class GameScene extends Phaser.Scene {
       rooms: 0,
       bossKills: 0,
       startedAt: Date.now(),
+      seed: this.baseSeed,
+      daily: this.dailyKey,
     };
     this.uiPaused = false;
     this.pauseReason = null;
@@ -996,7 +1003,10 @@ export class GameScene extends Phaser.Scene {
 
   descend() {
     this.dungeonFloor++;
-    this.dungeon = generateDungeon(this.dungeonFloor, Date.now() + this.dungeonFloor * 17);
+    this.dungeon = generateDungeon(
+      this.dungeonFloor,
+      floorSeed(this.baseSeed, this.dungeonFloor),
+    );
     this.player.heal(this.player.stats.maxHp * 0.25);
     this.loadRoom(this.dungeon.start, null, true);
     this.toast(`Floor ${this.dungeonFloor} · ${themeFor(this.dungeonFloor).name}`);
@@ -2567,6 +2577,8 @@ export class GameScene extends Phaser.Scene {
       classCss: this.cls.css,
       glyph: this.cls.glyph,
       best: Math.max(save.bestFloor, this.dungeonFloor),
+      seed: this.baseSeed,
+      daily: this.dailyKey,
     };
 
     writeSave({
