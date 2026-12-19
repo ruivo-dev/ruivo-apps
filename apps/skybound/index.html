@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="SKYBOUND — fly a caped hero through a neon canyon city. Dash, smash, rescue, combo. 90-second runs in your browser.">
+  <meta name="description" content="SKYBOUND — fly a caped hero through a neon canyon city. Dash, smash, rescue, combo. Classic 90s and Storm Rush 60s runs in your browser.">
   <meta name="theme-color" content="#0b1220">
   <title>SKYBOUND · apps.ruivo.dev</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -15,6 +15,7 @@
   <div class="hud" aria-live="polite">
     <div class="chip score-chip">✦ <span id="score">0</span></div>
     <div class="chip" id="timer">90s</div>
+    <div class="chip mode-chip" id="mode-chip">CLASSIC</div>
     <div class="chip">◆ <span id="shards">0</span></div>
     <div class="chip best-chip">BEST <span id="best">0</span></div>
     <button class="chip icon-btn" id="photo-btn" aria-label="Photo mode (F)">📷</button>
@@ -53,15 +54,32 @@
     <span class="photo-tag">📷 PHOTO</span>
     <button id="photo-capture-btn" type="button">Capture PNG</button>
     <button id="photo-resume-btn" class="ghost-btn" type="button">Resume</button>
-    <span class="photo-hint">Drag to orbit · Scroll / pinch to zoom · F or Esc to resume</span>
+    <span class="photo-hint">Drag / right stick to orbit · Scroll / pinch / triggers to zoom · F or Esc to resume</span>
   </div>
   <div id="photo-flash" aria-hidden="true"></div>
+  <!-- SB-020 Storm Rush: white strike flash (CSS opacity pulse, no per-frame cost) -->
+  <div id="storm-flash" aria-hidden="true"></div>
 
   <div class="overlay" id="overlay">
     <div class="panel">
       <div class="logo">SKYBOUND</div>
       <h1 id="overlay-title">Fly, hero.</h1>
       <p id="overlay-text">Thread the rings. Smash the billboards.<br>90 seconds. How high can your combo go?</p>
+
+      <!-- SB-020 mode selector (menu only; per-mode bests live in meta) -->
+      <div class="mode-select" id="mode-select" role="radiogroup" aria-label="Game mode">
+        <button type="button" class="mode-btn on" id="mode-classic" data-mode="classic" role="radio" aria-checked="true">
+          <span class="mode-name">Classic</span>
+          <span class="mode-sub">90s · full city</span>
+          <span class="mode-best" id="mode-classic-best">BEST 0</span>
+        </button>
+        <button type="button" class="mode-btn storm" id="mode-storm" data-mode="storm" role="radio" aria-checked="false">
+          <span class="mode-name">⚡ Storm Rush</span>
+          <span class="mode-sub">60s · lightning</span>
+          <span class="mode-best" id="mode-storm-best">BEST 0</span>
+        </button>
+      </div>
+
       <div class="run-stats" id="run-stats" hidden></div>
 
       <div class="shop" id="shop">
@@ -101,7 +119,7 @@
         <button id="pause-menu-btn" class="ghost-btn">Menu</button>
         <button id="pause-photo-btn" class="ghost-btn">📷 Photo</button>
       </div>
-      <p class="controls-note">P / Esc or Start button resumes · F opens photo mode</p>
+      <p class="controls-note">P / Esc or Start button resumes · F opens photo mode<br>Photo mode gamepad: right stick orbits · triggers zoom</p>
     </div>
   </div>
 

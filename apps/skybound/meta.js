@@ -4,6 +4,9 @@
 
 export const SCHEMA_VERSION = 1;
 export const META_KEY = "skybound-meta-v1";
+// SB-020: game modes. Classic = the original 90s run; Storm Rush = 60s in the
+// storm quarter with lightning hazards. Bests are tracked per mode.
+export const MODE_IDS = ["classic", "storm"];
 // SB-017: pre-schema home of the SB-012 first-run feather-hint seen-flag.
 // loadMeta() migrates it into meta.hints.featherSeen and removes the key.
 export const LEGACY_FEATHER_HINT_KEY = "skybound-feather-hint-seen-v1";
@@ -22,7 +25,8 @@ export function defaultMeta() {
     version: SCHEMA_VERSION,
     shards: 0,
     levels: { thrust: 0, dash: 0, magnet: 0 },
-    best: 0,
+    best: 0, // legacy aggregate, kept in sync (= max of bests) for old readers
+    bests: { classic: 0, storm: 0 }, // SB-020: per-mode personal bests
     scores: [], // top 5: [{ score, date }] newest schema; plain numbers migrate in
     muted: false,
     hints: { featherSeen: false }, // SB-017: SB-012 first-run hint flag (was its own localStorage key)
@@ -68,7 +72,15 @@ export function normalizeMeta(raw) {
   const m = defaultMeta();
   m.shards = clampCount(raw.shards);
   for (const id of UPGRADE_IDS) m.levels[id] = levelOf(raw, id);
-  m.best = Math.max(clampCount(raw.best), scores.length ? scores[0].score : 0);
+  // SB-020 per-mode bests. Migration: the old single numeric `best` was earned
+  // in Classic (the only mode), so it seeds bests.classic only when the save
+  // has no `bests` object yet. Once `bests` exists, the aggregate `best` is
+  // derived from it (a stale aggregate must not inflate Classic).
+  const rawBests = raw.bests && typeof raw.bests === "object" && !Array.isArray(raw.bests) ? raw.bests : null;
+  const legacyBest = clampCount(raw.best);
+  m.bests.classic = Math.max(clampCount(rawBests?.classic), rawBests ? 0 : legacyBest);
+  m.bests.storm = clampCount(rawBests?.storm);
+  m.best = Math.max(legacyBest, m.bests.classic, m.bests.storm, scores.length ? scores[0].score : 0);
   m.scores = scores;
   m.muted = raw.muted === true;
   // SB-017: hint flags survive normalize; accept the nested schema shape plus
@@ -168,6 +180,27 @@ export function addScore(m, score, dateStr) {
   return rank < 5 ? rank : -1;
 }
 
+// SB-020: per-mode best reads/writes. modeBest tolerates pre-SB-020 shapes
+// (no `bests` object): the legacy `best` counted as Classic, Storm starts 0.
+export function modeBest(m, mode) {
+  const id = MODE_IDS.includes(mode) ? mode : "classic";
+  const bests = m && typeof m.bests === "object" && m.bests ? m.bests : null;
+  if (bests) return clampCount(bests[id]);
+  return id === "classic" ? clampCount(m?.best) : 0;
+}
+
+// Raises the best for `mode` (never lowers) and re-derives the legacy
+// aggregate `best`. Does not persist — call saveMeta(meta) after.
+export function setModeBest(m, mode, score) {
+  if (!m || typeof m !== "object") return -1;
+  const id = MODE_IDS.includes(mode) ? mode : "classic";
+  if (!m.bests || typeof m.bests !== "object") m.bests = { classic: 0, storm: 0 };
+  const s = clampCount(score);
+  if (s > clampCount(m.bests[id])) m.bests[id] = s;
+  m.best = Math.max(clampCount(m.bests.classic), clampCount(m.bests.storm), clampCount(m.best));
+  return clampCount(m.bests[id]);
+}
+
 export function dailySeed(date) {
   const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
   return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
@@ -184,5 +217,8 @@ export function mulberry32(seed) { let a = seed >>> 0; return () => { a |= 0; a 
 //     let meta = m.loadMeta(); meta.shards = 200;
 //     console.log(m.buyUpgrade(meta,'thrust'), m.nextCost('thrust',meta), m.multipliers(meta));
 //     console.log(m.addScore(meta, 1200, '2026-12-19'), m.addScore(meta, 300), meta.best);
+//     console.log(m.setModeBest(meta,'storm',900), m.modeBest(meta,'storm'), meta.bests);
 //     m.saveMeta(meta); console.log(JSON.stringify(m.loadMeta()) === JSON.stringify(m.normalizeMeta(meta)));
 //   "
+// (SB-020 migration check: seed localStorage with '{"best":1234}' before
+// loadMeta() -> bests.classic === 1234, bests.storm === 0.)
