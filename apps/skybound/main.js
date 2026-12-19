@@ -9,7 +9,15 @@ import { SKYBOUND_VERSION } from "./version.js";
 
 const canvas = document.getElementById("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// SB-009: pixel-ratio tiers. Coarse-pointer / narrow screens cap at 1.5 (a
+// 390x844 phone at DPR 2 renders 780x1688 = 1.32Mpx through MSAA — fill-bound;
+// measured ~2x fps going DPR2->DPR1 on SwiftShader, so 1.5 recovers ~44% of
+// fragment work vs 2). Fine pointers (desktop) keep the sharper cap of 2.
+function pixelRatioCap() {
+  const coarse = matchMedia("(pointer:coarse)").matches;
+  return coarse || innerWidth <= 820 ? 1.5 : 2;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap()));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87b5d9);
 scene.fog = new THREE.Fog(0x87b5d9, 80, 320);
@@ -578,13 +586,16 @@ function updateHUD() {
 const clock = new THREE.Clock();
 function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap()));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
 addEventListener("resize", resize);
 addEventListener("orientationchange", resize);
+// SB-009: mobile URL-bar show/hide fires visualViewport resize before window
+// resize on some browsers; keep the canvas matched either way.
+try { visualViewport?.addEventListener("resize", resize); } catch {}
 resize();
 
 const PICKUP_R = 2.8;
