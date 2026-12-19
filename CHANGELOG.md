@@ -413,3 +413,15 @@ Full progress log: `docs/skybound-changelog.md`; release versions in
   pack (lightning flash, splashes, ring shatter, afterimages, combo
   bursts), stunt poses + victory, settings panel (sensitivity, invert,
   reduced motion, colorblind palettes, FOV, contrast, mute) persisted.
+
+### SKYBOUND 0.9.0 — 2026-12-19 (REDESIGN release)
+
+- Flight v3: velocity-target steering, yaw+bank, pointer-lock mouse aim,
+  throttle/brake semantics, spring chase camera with tower pull-in, real
+  shadows + ACES tone mapping.
+- Environment v3: depth-layered skyline with far silhouette band, 4 hero
+  landmarks, street atlas (crosswalks, lamp pools), per-district
+  atmosphere, 12 draw calls.
+- Cockpit-glass HUD and title-screen redesign.
+- Post pipeline: bloom, ACES grade, chromatic aberration, vignette,
+  grain, quality tiers; VFX v2; dash grade kicks; reduced-motion aware.

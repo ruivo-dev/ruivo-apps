@@ -6,7 +6,16 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.8.0** (gameplay wave, deploying to `main` → apps.ruivo.dev/skybound)
+Last updated: 2026-12-19 · Current version: **0.9.0** (REDESIGN release, deploying to `main` → apps.ruivo.dev/skybound)
+
+## 🚀 v0.9.0 — REDESIGN release (2026-12-19)
+
+R1 complete (SB-028..032): flight v3 + pointer-lock aim + banked chase cam
++ shadows/ACES; environment v3 (layered skyline, landmarks, street atlas,
+atmosphere); cockpit-glass HUD/title; post pipeline (bloom, grade,
+aberration, vignette, grain) wired with quality tiers; VFX v2; dash grade
+kicks and reduced-motion respect. 23/23 wiring harness; fog shifts
+verified per district; mobile low tier verified.
 
 ## 🚀 v0.8.0 — gameplay wave (2026-12-19)
 
