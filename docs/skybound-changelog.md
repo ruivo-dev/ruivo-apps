@@ -59,6 +59,19 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-020 game modes** (`1f3895d`, merged): Classic (90s) / **Storm Rush**
+  (60s lightning survival) with mode selector, per-mode bests (legacy
+  `best` migration), HUD mode chip, strike hit = knockback+combo reset
+  −50, near bolt +100, gamepad photo orbit. 38/38 browser harness + 24/24
+  meta tests.
+- **SB-022 hero model v2** (`563d953`, merged): full caped-hero rebuild —
+  helmet + cyan visor + hair, shoulder pads, gloves, boots, belt gem,
+  chest badge, thruster pack, grouped joints, hover bob. Procedural (no
+  CC0 asset: none ships cape/flight rig). Cape pins moved to new
+  shoulders, physics untouched, 30/30 contract harness.
+- **27 vendored agent skills** (`6e86c8b`): MengTo/Skills MIT set in
+  `.opencode/skills/` (three.js game dev, character rig, cloth, VFX, perf).
+
 - **SB-018 sound depth** (`2c9b46a`+`45589e2`, merged): adaptive 4-bar synth
   score (Am–F–C–G, 120bpm) — pad always, bass/drums from speed, arp from
   combo; master limiter (compressor + tanh soft-clip); one lookahead
