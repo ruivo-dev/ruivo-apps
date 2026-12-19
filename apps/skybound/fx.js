@@ -36,6 +36,7 @@
 import * as THREE from "./three.module.min.js";
 
 const MAX_PARTICLES = 2000;
+const MAX_SPARKS = 700;           // SB-031: fine, fast impact sparks (own small points)
 const MAX_DEBRIS = 260;
 const MAX_SHOCKWAVES = 18;
 const SPEED_LINE_COUNT = 80;
@@ -95,7 +96,8 @@ function makeDotTexture() {
   const g = c.getContext("2d");
   const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   grad.addColorStop(0, "rgba(255,255,255,1)");
-  grad.addColorStop(0.35, "rgba(255,255,255,0.85)");
+  grad.addColorStop(0.18, "rgba(255,255,255,0.9)");
+  grad.addColorStop(0.5, "rgba(255,255,255,0.25)");
   grad.addColorStop(1, "rgba(255,255,255,0)");
   g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(c);
@@ -157,6 +159,7 @@ export class FX {
     this._camInit = false;
 
     this._initParticles(scene);
+    this._initSparks(scene);
     this._initDebris(scene);
     this._initShockwaves(scene);
     this._initSpeedLines(scene);
@@ -206,7 +209,7 @@ export class FX {
     geo.setAttribute("position", new THREE.BufferAttribute(this._pPos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute("color", new THREE.BufferAttribute(this._pCol, 3).setUsage(THREE.DynamicDrawUsage));
     const mat = new THREE.PointsMaterial({
-      size: 0.55, map: this._dotTex, vertexColors: true, transparent: true,
+      size: 0.34, map: this._dotTex, vertexColors: true, transparent: true,
       opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
     });
     this._points = new THREE.Points(geo, mat);
@@ -268,6 +271,66 @@ export class FX {
     if (!anyAlive) return;
     this._points.geometry.attributes.position.needsUpdate = true;
     this._points.geometry.attributes.color.needsUpdate = true;
+  }
+
+  // ---------- SB-031: fine spark pool ----------
+  // Sparks are a separate Points pool with a much smaller world size than the
+  // chunky burst particles: at close range a 0.34-size burst point covers ~20px
+  // and reads as a blob, while these stay hair-fine streaks of light.
+  _initSparks(scene) {
+    this._sPos = new Float32Array(MAX_SPARKS * 3);
+    this._sCol = new Float32Array(MAX_SPARKS * 3);
+    this._sBase = new Float32Array(MAX_SPARKS * 3);
+    this._sVel = new Float32Array(MAX_SPARKS * 3);
+    this._sLife = new Float32Array(MAX_SPARKS);
+    this._sMaxLife = new Float32Array(MAX_SPARKS);
+    this._sGrav = new Float32Array(MAX_SPARKS);
+    this._sCursor = 0;
+    for (let i = 0; i < MAX_SPARKS; i++) this._sPos[i * 3 + 1] = -9999;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(this._sPos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute("color", new THREE.BufferAttribute(this._sCol, 3).setUsage(THREE.DynamicDrawUsage));
+    const mat = new THREE.PointsMaterial({
+      size: 0.16, map: this._dotTex, vertexColors: true, transparent: true,
+      opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+    });
+    this._sparks = new THREE.Points(geo, mat);
+    this._sparks.frustumCulled = false;
+    this._sparks.renderOrder = 21;
+    scene.add(this._sparks);
+  }
+
+  _emitSpark(px, py, pz, vx, vy, vz, r, g, b, life, gravity) {
+    const i = this._sCursor; this._sCursor = (this._sCursor + 1) % MAX_SPARKS;
+    const i3 = i * 3;
+    this._sPos[i3] = px; this._sPos[i3 + 1] = py; this._sPos[i3 + 2] = pz;
+    this._sVel[i3] = vx; this._sVel[i3 + 1] = vy; this._sVel[i3 + 2] = vz;
+    this._sBase[i3] = r; this._sBase[i3 + 1] = g; this._sBase[i3 + 2] = b;
+    this._sCol[i3] = r; this._sCol[i3 + 1] = g; this._sCol[i3 + 2] = b;
+    this._sLife[i] = life; this._sMaxLife[i] = life; this._sGrav[i] = gravity;
+  }
+
+  _updateSparks(dt) {
+    const pos = this._sPos, col = this._sCol, base = this._sBase, vel = this._sVel;
+    const drag = Math.exp(-0.7 * dt);
+    let any = false;
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      if (this._sLife[i] <= 0) continue;
+      any = true;
+      this._sLife[i] -= dt;
+      const i3 = i * 3;
+      if (this._sLife[i] <= 0) { pos[i3 + 1] = -9999; col[i3] = col[i3 + 1] = col[i3 + 2] = 0; continue; }
+      vel[i3] *= drag; vel[i3 + 2] *= drag;
+      vel[i3 + 1] = vel[i3 + 1] * drag - this._sGrav[i] * dt;
+      pos[i3] += vel[i3] * dt; pos[i3 + 1] += vel[i3 + 1] * dt; pos[i3 + 2] += vel[i3 + 2] * dt;
+      if (pos[i3 + 1] < 0.05) { pos[i3 + 1] = 0.05; vel[i3 + 1] *= -0.3; }
+      const f = this._sLife[i] / this._sMaxLife[i];
+      const bb = f * f * 0.9 + f * 0.1;
+      col[i3] = base[i3] * bb; col[i3 + 1] = base[i3 + 1] * bb; col[i3 + 2] = base[i3 + 2] * bb;
+    }
+    if (!any) return;
+    this._sparks.geometry.attributes.position.needsUpdate = true;
+    this._sparks.geometry.attributes.color.needsUpdate = true;
   }
 
   // ---------- debris (instanced boxes: gravity, spin, one bounce, shrink-fade) ----------
@@ -366,7 +429,7 @@ export class FX {
   // ---------- shockwaves (expanding camera-facing rings, pooled) ----------
   _initShockwaves(scene) {
     this._waves = [];
-    const geo = new THREE.RingGeometry(0.9, 1, 48);
+    const geo = new THREE.RingGeometry(0.965, 1, 64);
     for (let i = 0; i < MAX_SHOCKWAVES; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
@@ -375,7 +438,7 @@ export class FX {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 21;
       scene.add(mesh);
-      this._waves.push({ mesh, mat, life: 0, maxLife: 0.55, maxR: 9 });
+      this._waves.push({ mesh, mat, life: 0, maxLife: 0.55, maxR: 7.5 });
     }
     this._waveCursor = 0;
   }
@@ -397,7 +460,7 @@ export class FX {
       const t = 1 - w.life / w.maxLife;                 // 0..1
       const eased = 1 - Math.pow(1 - t, 3);             // easeOutCubic
       w.mesh.scale.setScalar(0.3 + eased * w.maxR);
-      w.mat.opacity = (1 - t) * 0.9;
+      w.mat.opacity = (1 - t) * (1 - t) * 0.85;
       if (this.camera) w.mesh.lookAt(this.camera.position);
     }
   }
@@ -430,8 +493,10 @@ export class FX {
 
   _slRespawn(i, scatter) {
     this._slAng[i] = Math.random() * TAU;
-    this._slRad[i] = 2.6 + Math.random() * 8.5;
-    this._slZ[i] = scatter ? (-2 - Math.random() * 32) : (-28 - Math.random() * 10);
+    // Spawn far out, with a radius proportional to depth: lines start at the
+    // screen's edge lanes instead of crossing the center, then sweep outward.
+    this._slZ[i] = scatter ? (-3 - Math.random() * 34) : (-26 - Math.random() * 12);
+    this._slRad[i] = -this._slZ[i] * (0.30 + Math.random() * 0.42);
     this._slSpd[i] = 0.7 + Math.random() * 0.6;
   }
 
@@ -439,32 +504,32 @@ export class FX {
     if (!this.camera) return;
     const s = this.speed01;
     const fade = s <= 0.24 ? 0 : Math.min(1, (s - 0.24) / 0.5);
-    this._slMat.opacity = fade * (0.34 + 0.22 * s);
+    this._slMat.opacity = fade * (0.26 + 0.18 * s);
     this._speedLines.visible = fade > 0.02;
     if (!this._speedLines.visible) return;
     const cam = this.camera;
     const active = this._quality === "low" ? SPEED_LINE_COUNT >> 1 : SPEED_LINE_COUNT;
     const speedZ = 16 + 54 * s;
-    const stretch = 0.5 + 9.5 * Math.pow(s, 1.3);
+    const stretch = 0.5 + 7 * Math.pow(s, 1.3);
     const cr = 0.70 + 0.24 * s, cg = 0.85 + 0.10 * s, cb = 1.0;
-    const radialPull = dt * (0.5 + 2.2 * s);
+    const outward = dt * (0.6 + 2.4 * s);
     for (let i = 0; i < active; i++) {
       this._slZ[i] += dt * speedZ * this._slSpd[i];
-      this._slRad[i] = Math.max(1.5, this._slRad[i] - radialPull * this._slSpd[i]);
+      this._slRad[i] += outward * this._slSpd[i];
       if (this._slZ[i] > -1.2) this._slRespawn(i, false);
       const x = Math.cos(this._slAng[i]) * this._slRad[i];
       const y = Math.sin(this._slAng[i]) * this._slRad[i] * 0.82;
       const z = this._slZ[i], i6 = i * 6;
       // taper length near the camera plane so streaks never blow up to screen-wide lines
       const nearF = 0.2 + 0.8 * Math.min(1, Math.max(0, (-z - 1.2) / 6));
-      const len = stretch * this._slSpd[i] * (0.5 + 0.5 * Math.min(1, this._slRad[i] / 10)) * nearF;
+      const len = stretch * this._slSpd[i] * nearF;
       this._tmpV.set(x, y, z).applyQuaternion(cam.quaternion).add(cam.position);
       this._tmpV2.set(x, y, z - len).applyQuaternion(cam.quaternion).add(cam.position);
       this._slPos[i6] = this._tmpV.x; this._slPos[i6 + 1] = this._tmpV.y; this._slPos[i6 + 2] = this._tmpV.z;
       this._slPos[i6 + 3] = this._tmpV2.x; this._slPos[i6 + 4] = this._tmpV2.y; this._slPos[i6 + 5] = this._tmpV2.z;
-      // head bright, tail almost black: additive blending turns that into a taper
+      // head bright, tail black: additive blending turns that into a taper
       this._slCol[i6] = cr; this._slCol[i6 + 1] = cg; this._slCol[i6 + 2] = cb;
-      this._slCol[i6 + 3] = cr * 0.03; this._slCol[i6 + 4] = cg * 0.03; this._slCol[i6 + 5] = cb * 0.03;
+      this._slCol[i6 + 3] = 0; this._slCol[i6 + 4] = 0; this._slCol[i6 + 5] = 0;
     }
     this._speedLines.geometry.attributes.position.needsUpdate = true;
     this._speedLines.geometry.attributes.color.needsUpdate = true;
@@ -548,7 +613,7 @@ export class FX {
     this._rsMaxLife = new Float32Array(MAX_RING_SHARDS);
     this._rsScale = new Float32Array(MAX_RING_SHARDS);
     this._rsCursor = 0;
-    const geo = new THREE.TorusGeometry(0.6, 0.06, 4, 8, Math.PI * 0.5);
+    const geo = new THREE.TorusGeometry(0.6, 0.04, 4, 10, Math.PI * 0.5);
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false,
       blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -590,7 +655,7 @@ export class FX {
       this._rsSpin[i3] = (Math.random() - 0.5) * 16; this._rsSpin[i3 + 1] = (Math.random() - 0.5) * 16; this._rsSpin[i3 + 2] = (Math.random() - 0.5) * 16;
       const ml = 0.6 + Math.random() * 0.45;
       this._rsLife[i] = ml; this._rsMaxLife[i] = ml;
-      this._rsScale[i] = 1.2 + Math.random() * 1.5;
+      this._rsScale[i] = 0.55 + Math.random() * 0.8;
       const b = 0.6 + Math.random() * 0.45;
       this._rsCol[i3] = Math.min(1, cr * b + 0.06);
       this._rsCol[i3 + 1] = Math.min(1, cg * b + 0.06);
@@ -882,11 +947,11 @@ export class FX {
       const r = Math.min(1, cr * (0.75 + hot) + 0.25 * hot);
       const g = Math.min(1, cg * (0.65 + hot * 0.8) + 0.18 * hot);
       const b = Math.min(1, cb * (0.5 + hot * 0.5) + 0.10 * hot);
-      this._emitParticle(px, py, pz, dx * sp, dy * sp, dz * sp, r, g, b,
+      this._emitSpark(px, py, pz, dx * sp, dy * sp, dz * sp, r, g, b,
         0.18 + Math.random() * 0.5, 4 + Math.random() * 8);
     }
-    this._points.geometry.attributes.position.needsUpdate = true;
-    this._points.geometry.attributes.color.needsUpdate = true;
+    this._sparks.geometry.attributes.position.needsUpdate = true;
+    this._sparks.geometry.attributes.color.needsUpdate = true;
   }
 
   // One-call smash feel for SB-001: debris + sparks + ring + shake.
@@ -928,6 +993,7 @@ export class FX {
     if (this._fovKick < 0.01) this._fovKick = 0;
 
     this._updateParticles(dt);
+    this._updateSparks(dt);
     this._updateDebris(dt);
     this._updateShockwaves(dt);
     this._updateSpeedLines(dt);

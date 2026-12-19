@@ -40,10 +40,10 @@ import * as THREE from "./three.module.min.js";
 // Grade defaults tuned for SKYBOUND's bright pastel city: gentle bloom on
 // the neon, a cool lift in the shadows, a soft vignette and light grain.
 export const defaultGrade = {
-  exposure: 1.06,        // linear exposure before the tone curve
+  exposure: 1.10,        // linear exposure before the tone curve
   saturation: 1.07,      // 1 = untouched
-  contrast: 1.045,       // applied after the ACES fit, around 0.5
-  lift: 0.012,           // raises blacks; number = cool tint, or [r,g,b]
+  contrast: 1.02,        // applied after the ACES fit, around 0.5
+  lift: 0.006,           // raises blacks; number = cool tint, or [r,g,b]
   vignette: 0.30,        // 0..1 corner darkening
   aberration: 0.0018,    // radial RGB split at the edges, in UV units
   bloomStrength: 0.55,   // composite weight of the two blurred mips
@@ -362,8 +362,15 @@ export class Post {
     this._brightMat.uniforms.uKnee.value = g.bloomKnee;
   }
 
-  setQuality(name) {
-    if (!QUALITY_TIERS[name]) return this;
+  // Accessibility: freeze and soften the grain (the in-game settings panel can
+  // call this alongside fx.reducedMotion).
+  setReducedMotion(on) {
+    this._reduced = !!on;
+    this._compositeMat.uniforms.uReduced.value = this._reduced ? 1 : 0;
+    return this;
+  }
+
+  setQuality(name) {    if (!QUALITY_TIERS[name]) return this;
     this.quality = name;
     this._tier = QUALITY_TIERS[name];
     this._dprCap = this._tier.dprCap;
