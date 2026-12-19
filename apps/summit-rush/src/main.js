@@ -31,6 +31,7 @@ import { OutputPass } from "../vendor/postprocessing/OutputPass.js";
 import { ShaderPass } from "../vendor/postprocessing/ShaderPass.js";
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
 import { dailyEntry } from "./daily.js";
+import { Avalanche } from "./avalanche.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -96,6 +97,15 @@ composer.addPass(new OutputPass());
 const gradePass = new ShaderPass(GradeShader);
 composer.addPass(gradePass);
 composer.setSize(innerWidth, innerHeight);
+
+// Quality tier: phones and weak machines skip bloom and heavy post.
+const lowPower =
+  (matchMedia("(pointer: coarse)").matches && innerWidth < 900) ||
+  (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+if (lowPower) {
+  bloom.enabled = false;
+  composer.setPixelRatio(1);
+}
 
 // Each mountain gets its own time of day (maps.js climate.hour).
 function applyMapSky(map) {
@@ -222,6 +232,7 @@ let outro = null; // { kind: "crash" | "finish", t } - hit-stop / runout before 
 let activeDaily = null;
 let ghostRecorder = null;
 let ghostPlayer = null;
+let avalanche = null;
 let chain = 0; // consecutive rings / near misses
 let chainAt = 0;
 let ringPoints = 0;
@@ -271,6 +282,10 @@ function startRun(daily = null) {
   );
   ghostRecorder = new GhostRecorder();
 
+  // Avalanche set piece: one chase stretch per mountain.
+  avalanche?.dispose();
+  avalanche = new Avalanche(scene, world, { speed: 44 + (currentMap.difficulty || 1) * 2 });
+
   chase.snap(player);
   hud.showStart(false);
   hud.hideOver();
@@ -283,6 +298,7 @@ function crashTitle(kind) {
   if (kind === "tree") return "Hugged a pine. Tightly.";
   if (kind === "rock") return "Rock: 1, wingsuit: 0.";
   if (kind === "arch") return "Clipped the arch.";
+  if (kind === "avalanche") return "Buried. The mountain wins.";
   return "Splatted on the ridge.";
 }
 
@@ -290,6 +306,8 @@ function endRun(finished) {
   state = "over";
   outro = null;
   hud.setPlaying(false);
+  avalanche?.dispose();
+  avalanche = null;
 
   saveGhost(currentMap.id, score, ghostRecorder?.samples || []);
   ghostRecorder = null;
@@ -405,6 +423,25 @@ function frame(now) {
 
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
+
+    // Avalanche pressure: it chases from behind, rewards the outrun.
+    if (avalanche) {
+      avalanche.update(dt, player);
+      if (avalanche.justStarted) {
+        avalanche.justStarted = false;
+        hud.flashRing("AVALANCHE!");
+        chase.shake = Math.max(chase.shake, 0.7);
+      }
+      if (avalanche.caught && player.alive) {
+        player.alive = false;
+        player.crashedInto = "avalanche";
+      }
+      if (avalanche.outran && !avalanche._rewarded) {
+        avalanche._rewarded = true;
+        stylePoints += 500;
+        hud.flashRing("OUTRAN IT! +500");
+      }
+    }
 
     // Style: completed tricks pay points; chaining them multiplies.
     if (!lastTrick && player.trickActive) {
@@ -526,6 +563,7 @@ window.__summitRush = {
   get state() { return state; },
   get outro() { return outro; },
   get ghost() { return ghostPlayer; },
+  get avalanche() { return avalanche; },
   bloom,
   composer,
   xpForLevel,
