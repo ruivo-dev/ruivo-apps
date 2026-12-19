@@ -6,7 +6,16 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.9.0** (REDESIGN release, deploying to `main` → apps.ruivo.dev/skybound)
+Last updated: 2026-12-19 · Current version: **0.10.0** (R2 rebuild + boss fight, deploying to `main`)
+
+## 🚀 v0.10.0 — R2 rebuild + boss fight (2026-12-19)
+
+SB-037..044 + SB-047 merged: boss fight (Storm Warden, HUD/strikes/
+telegraphs/phases/victory), control spec v4 (one intent model, swept
+capture, assist tiers, HUD budget), world readability (shaped course,
+guide ribbon, gateway), hero v3 (silhouette, 2 draw calls, 100ms yaw),
+fun loop v2 (Flow/Overdrive/Link, results v2, missions removed), photo
+filters. Remaining R2 items: SB-045 encounter pacing, SB-046 audio mix.
 
 ## 🚀 v0.9.0 — REDESIGN release (2026-12-19)
 
