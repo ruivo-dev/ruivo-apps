@@ -5,6 +5,7 @@ import { SW, SH, PX, DEPTHS } from './config.js';
 import { ELEMENTS } from './elements.js';
 import { BOONS } from './boons.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
+import { drawPlayer } from './art.js';
 
 const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
 
@@ -226,6 +227,26 @@ function drawDeath(ctx, world) {
   text(ctx, 'PRESS R TO RISE AGAIN', SW / 2, SH / 2 + 80, 18, '#f0e6cc', 'center');
 }
 
+const PREVIEW_CACHE = {};
+
+function heroPreview(ctx, hero, x, y, w, h) {
+  let c = PREVIEW_CACHE[hero.id];
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = 32; c.height = 40;
+    const cx = c.getContext('2d');
+    cx.imageSmoothingEnabled = false;
+    const p = {
+      x: 16, y: 28, element: hero.element, wtype: hero.wtype, heroId: hero.id,
+      tier: 1, moving: 0, dirAngle: 0.5, atk: { t: -1 }, iframes: 0, trail: [], hurtT: 0,
+    };
+    drawPlayer(cx, p, 0);
+    PREVIEW_CACHE[hero.id] = c;
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(c, x, y, w, h);
+}
+
 function drawSelect(ctx, world) {
   ctx.fillStyle = 'rgba(4,6,10,0.6)';
   ctx.fillRect(0, 0, SW, SH);
@@ -256,25 +277,18 @@ function drawSelect(ctx, world) {
       ctx.globalAlpha = 1;
     }
 
-    const ex = x + cw / 2, ey = y + 70;
-    ctx.save();
-    ctx.translate(ex, ey);
-    ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = el.dark;
-    ctx.fillRect(-30, -30, 60, 60);
+    const ex = x + cw / 2, ey = y + 84;
+    ctx.globalAlpha = 0.16;
     ctx.fillStyle = el.color;
-    ctx.fillRect(-22, -22, 44, 44);
-    ctx.fillStyle = el.glow;
-    ctx.fillRect(-12, -12, 24, 24);
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(-5, -5, 10, 10);
-    ctx.restore();
+    ctx.beginPath(); ctx.arc(ex, ey, 62, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    heroPreview(ctx, h, ex - 48, y + 22, 96, 120);
 
-    text(ctx, h.name, x + cw / 2, y + 150, 30, on ? '#fff' : '#c8d0e0', 'center');
-    text(ctx, h.title.toUpperCase(), x + cw / 2, y + 178, 10, el.light, 'center');
-    text(ctx, `${h.range} · ${h.weapon.toUpperCase()}`, x + cw / 2, y + 204, 10, '#8c98b8', 'center');
+    text(ctx, h.name, x + cw / 2, y + 172, 30, on ? '#fff' : '#c8d0e0', 'center');
+    text(ctx, h.title.toUpperCase(), x + cw / 2, y + 198, 10, el.light, 'center');
+    text(ctx, `${h.range} · ${h.weapon.toUpperCase()}`, x + cw / 2, y + 220, 10, '#8c98b8', 'center');
 
-    let ly = y + 244;
+    let ly = y + 256;
     for (const line of wrap(ctx, h.blurb, cw - 64, 13)) {
       text(ctx, line, x + cw / 2, ly, 13, '#b8c2dc', 'center', '500');
       ly += 22;
@@ -287,8 +301,8 @@ function drawSelect(ctx, world) {
       ctx.fillStyle = color;
       ctx.fillRect(x + 40, yy + 10, (cw - 80) * Math.min(1, val / max), 5);
     };
-    bar('VITALITY', h.hp, 130, y + 330, '#ff5d6c');
-    bar('MOBILITY', h.speed, 115, y + 362, '#6fd0ff');
+    bar('VITALITY', h.hp, 130, y + 338, '#ff5d6c');
+    bar('MOBILITY', h.speed, 115, y + 370, '#6fd0ff');
 
     text(ctx, String(i + 1), x + cw / 2, y + ch - 34, 18, on ? el.light : '#5a6888', 'center');
   });
