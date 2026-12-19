@@ -68,6 +68,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-026 settings schema** (`deccec6`, merged): meta v2 with settings
+  (sensitivity, invertY, reducedMotion, colorblind mode, FOV, highContrast),
+  clamped `getSetting`/`setSetting`, colorblind-safe ring palettes
+  (Machado-verified, min ΔE ≥33.6 vs base protan 1.9), v1 saves migrate in
+  place. 23/23 Node checks. UI wiring = SB-027.
+
 - **SB-019 storm quarter** (`a326107`, merged): east-band violet/slate
   district with taller spires, 220-quad instanced rain, 9-ring storm chain
   inserted after core ring 5 (core rings exact across 7 seeds), documented
