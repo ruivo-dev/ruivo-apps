@@ -59,6 +59,18 @@
       </div>
       <div class="ghost-chip" id="ghost-chip" hidden><span aria-hidden="true">👻</span> <span id="ghost-name"></span> ghost</div>
     </div>
+
+    <!-- SB-037: Storm Warden fight HUD (engaged only; Storm Rush) -->
+    <div class="boss-hud" id="boss-hud" hidden>
+      <div class="boss-title-row">
+        <span class="boss-name">STORM WARDEN</span>
+        <span class="boss-phase-label" id="boss-phase">PHASE 1</span>
+      </div>
+      <div class="boss-bar" id="boss-bar" role="progressbar" aria-label="Storm Warden health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+        <div class="boss-fill" id="boss-fill"></div>
+      </div>
+      <div class="boss-pips" id="boss-pips" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    </div>
   </div>
 
   <div class="combo-wrap" id="combo-wrap">
@@ -88,17 +100,19 @@
     <span><kbd>W</kbd><kbd>S</kbd> pitch</span>
     <span><kbd>A</kbd><kbd>D</kbd> steer</span>
     <span><kbd>SPACE</kbd> dash</span>
+    <span><kbd>J</kbd> strike</span>
     <span><kbd>P</kbd> pause</span>
     <span><kbd>F</kbd> photo</span>
   </div>
 
   <div id="pops" aria-hidden="true"></div>
 
-  <!-- Touch controls: floating joystick (left thumb) + dash/brake (right thumb) -->
+  <!-- Touch controls: floating joystick (left thumb) + strike/dash/brake (right thumb) -->
   <div class="touch-controls" aria-hidden="false">
     <div id="stick"><div id="stick-knob"></div></div>
     <button id="brake-btn" aria-label="Air brake">BRK</button>
     <button id="dash-btn" aria-label="Dash">⚡<span>DASH</span></button>
+    <button id="strike-btn" aria-label="Strike">👊<span>STRIKE</span></button>
   </div>
 
   <!-- SB-017 photo mode bar (visible only while body.photo-mode; HUD hides then) -->
@@ -111,6 +125,17 @@
   <div id="photo-flash" aria-hidden="true"></div>
   <!-- SB-027: pursuit-drone proximity vignette (pulsed by JS, throttled) -->
   <div id="pursuer-warning" aria-hidden="true"></div>
+
+  <!-- SB-037: boss slam telegraph danger, phase banner, victory overlay -->
+  <div id="boss-warning" aria-hidden="true">
+    <div class="bw-tag">⚠ <span id="boss-warning-count">SLAM</span></div>
+    <div class="bw-bar"><i id="boss-warning-fill"></i></div>
+  </div>
+  <div id="boss-banner" aria-live="assertive"></div>
+  <div id="boss-victory" aria-live="assertive" hidden>
+    <div class="bv-title">WARDEN DOWN</div>
+    <div class="bv-sub">+2000 · the storm breaks</div>
+  </div>
 
   <!-- ============ MENU / GAME OVER ============ -->
   <div class="overlay" id="overlay">

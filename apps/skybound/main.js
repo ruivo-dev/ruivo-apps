@@ -255,6 +255,12 @@ const els = {
   pursuerWarning: $("pursuer-warning"),
   settingsOverlay: $("settings-overlay"), settingsFields: $("settings-fields"),
   settingsBtn: $("settings-btn"), pauseSettingsBtn: $("pause-settings-btn"), settingsCloseBtn: $("settings-close-btn"),
+  // SB-037: Storm Warden boss HUD, telegraph warning, phase banner, victory.
+  bossHud: $("boss-hud"), bossBar: $("boss-bar"), bossFill: $("boss-fill"),
+  bossPhase: $("boss-phase"), bossPips: $("boss-pips"),
+  bossWarning: $("boss-warning"), bossWarningFill: $("boss-warning-fill"), bossWarningCount: $("boss-warning-count"),
+  bossBanner: $("boss-banner"), bossVictory: $("boss-victory"),
+  strikeBtn: $("strike-btn"),
 };
 
 /* ---------------- Upgrades (meta: multipliers / nextCost / buyUpgrade) ---------------- */
@@ -566,6 +572,7 @@ function resetRun() {
   // Pooled world items persist across runs; clear our per-run score flags.
   for (const list of [world.rings, world.smashables, world.drones]) for (const it of list || []) delete it._scored;
   hero.reset(new THREE.Vector3(0, 14, 10));
+  resetBossFight(); // SB-037: HUD/intensity/strike state for the fresh Warden
   score = 0; combo = 1; comboT = 0; timeLeft = modeDef().seconds;
   stats.rings = stats.smashes = stats.rescues = stats.nearMiss = 0;
   shake = 0; fovKick = 0; bank = 0; mxSmooth = 0;
@@ -588,11 +595,13 @@ function clearTransientInput() {
   keys.clear();
   steer.mx = 0; steer.my = 0; steer.mz = 0; // SB-021: no stuck ramp across pause/run boundaries
   dashQueued = false;
+  strikeQueued = false; // SB-037: no queued strike across pause/run boundaries
   releaseAimLock(); aim.x = 0; aim.y = 0; // SB-028: no stuck aim across pause/run boundaries
   touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.brake = false; touch.climbT = 0;
   els.stick.classList.remove("on");
   els.dashBtn.classList.remove("pressed");
   els.brakeBtn.classList.remove("pressed");
+  els.strikeBtn?.classList.remove("pressed");
 }
 function startRun() {
   if (photoMode) exitPhotoMode(); // SB-017: never carry photo state into a fresh run
@@ -617,6 +626,7 @@ function endRun() {
   lastRunScore = score; lastRunSeconds = elapsed; // SB-015: snapshot for online settle
   hideFeatherHint(); // SB-012: first run is over either way — don't flash it next run
   clearTransientInput();
+  disarmBoss(); // SB-037: HUD/intensity off as the results panel comes up
   const gained = shardsEarned(); // score/25, frenzy-window score ×2, + mission bonus shards (SB-006)
   meta.shards += gained;
   setModeBest(meta, mode, score); // SB-020: per-mode best (also keeps legacy meta.best in sync)
@@ -963,9 +973,9 @@ function releaseAimLock() {
 // is static HTML owned by SB-001; the copy ships with the input code here).
 {
   const hint = document.querySelector(".hint");
-  if (hint) hint.textContent = "Auto-cruise · W/↑ throttle up · S/↓ brake · A/D or ←/→ turn · mouse aim: click · SPACE dash · P pause · F photo";
+  if (hint) hint.textContent = "Auto-cruise · W/↑ throttle up · S/↓ brake · A/D or ←/→ turn · mouse aim: click · SPACE dash · J strike · P pause · F photo";
   const note = document.querySelector("#overlay .controls-note");
-  if (note) note.innerHTML = "Auto-cruise flies forward · W/↑ throttle up · S/↓ brake · A/D or ←/→ turn · mouse aim: click canvas, Esc releases · SPACE/SHIFT dash<br>P pause · F photo mode · Touch: left thumb steers, double-tap climbs · right buttons dash/brake · gamepad stick matches";
+  if (note) note.innerHTML = "Auto-cruise flies forward · W/↑ throttle up · S/↓ brake · A/D or ←/→ turn · mouse aim: click canvas, Esc releases · SPACE/SHIFT dash · J / click / pad X strike<br>P pause · F photo mode · Touch: left thumb steers, double-tap climbs · right buttons strike/dash/brake · gamepad stick matches";
 }
 
 addEventListener("keydown", (e) => {
@@ -983,8 +993,12 @@ addEventListener("keydown", (e) => {
   }
   if (!e.repeat && code === "KeyF") { enterPhotoMode(); return; }
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) && state === "playing") e.preventDefault();
-  if (code === "Space" || code === "ShiftLeft" || code === "ShiftRight" || code === "KeyJ") {
+  if (code === "Space" || code === "ShiftLeft" || code === "ShiftRight") {
     if (!e.repeat && state === "playing") dashQueued = true;
+  }
+  // SB-037: J is the strike key (the boss fight's attack input).
+  if (code === "KeyJ") {
+    if (!e.repeat && state === "playing") strikeQueued = true;
   }
   if (!e.repeat && (code === "KeyP" || code === "Escape")) {
     if (code === "Escape" && pointerLocked) return; // SB-028: Esc releases aim first, doesn't pause
@@ -1008,7 +1022,13 @@ canvas.addEventListener("pointerdown", (e) => {
   sound.resume();
   if (photoMode) { photoPointerDown(e); return; } // SB-017: drag orbits (mouse + touch)
   if (state !== "playing" || touch.active) return;
-  if (e.pointerType === "mouse") { requestAimLock(); return; } // SB-028: mouse aims, never strafes
+  if (e.pointerType === "mouse") {
+    // SB-037: once aim is locked, left-click is the alternate strike input;
+    // before that the click's job is capturing the pointer.
+    if (e.button === 0 && pointerLocked && state === "playing") strikeQueued = true;
+    else requestAimLock();
+    return;
+  }
   if (e.clientX > innerWidth * 0.55) return; // right thumb owns dash/brake buttons
   const now = performance.now();
   if (now - lastTapAt < 320 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 90) touch.climbT = 0.75;
@@ -1056,6 +1076,8 @@ function bindHoldButton(el, onDown, onUp) {
 }
 bindHoldButton(els.dashBtn, () => { if (state === "playing" && !photoMode) dashQueued = true; }); // SB-017: frozen in photo
 bindHoldButton(els.brakeBtn, () => { touch.brake = true; }, () => { touch.brake = false; });
+// SB-037: touch STRIKE button (queued like J; the hero owns the commitment).
+if (els.strikeBtn) bindHoldButton(els.strikeBtn, () => { if (state === "playing" && !photoMode) strikeQueued = true; });
 
 // Gamepad: the left stick is the same control as WASD/arrows (up = climb +
 // cruise, down = dive + brake), A/X dashes, B/LT brakes, RT overrides the
@@ -1069,6 +1091,7 @@ function pollGamepadEdges() {
   const edge = (i) => { const on = pressed(i); const was = !!padPrev[i]; padPrev[i] = on; return on && !was; };
   if (edge(9) || edge(8)) togglePause();
   if ((edge(0) || edge(3)) && state === "playing") dashQueued = true;
+  if (edge(2) && state === "playing") strikeQueued = true; // SB-037: X strikes
   return pad;
 }
 const PAD_DEADZONE = 0.12;
@@ -1657,6 +1680,306 @@ function updateRainSplashes(dt) {
 // SB-024's additive victory pose can blend in behind the game-over panel.
 const _idleInput = { mx: 0, my: 0, mz: 0, throttle: 0, thrust: false, dash: false, brake: false };
 
+/* ---------------- SB-037: Storm Warden boss fight wiring ----------------
+   world.boss (SB-034) is the encounter record; main owns damage (hp01 is
+   read-write), the BOSS HUD, strike input and reactions. fx/Sound boss kit =
+   SB-035, hero strikes = SB-036, post grade callback = SB-033's setGrade.
+   Storm Rush only: in Classic the encounter switch is forced inactive.
+   Engagement = world.boss.active (the arena enter/leave edge the world owns)
+   OR hero->warden distance < 90 (the item's engagement read; boss.pos orbits
+   inside the arena, so the distance alone would flicker at the arena rim -
+   active keeps the HUD latched while inside). */
+const BOSS_STRIKE_PAD = 2.5;      // reach beyond boss.radius for a strike to land
+const BOSS_HIT_PUNCH = 0.035;     // hp01 damage per punch/kick
+const BOSS_HIT_DIVE = 0.06;       // hp01 damage per dive
+const BOSS_HIT_IFRAMES = 0.25;    // s of hero i-frames after landing a strike
+const BOSS_SLAM_IFRAMES = 1.0;    // s of hero i-frames after taking a slam
+const BOSS_SLAM_PENALTY = 150;    // score lost to a slam
+const BOSS_DODGE_BONUS = 150;     // score for being outside a slam
+const BOSS_VICTORY_BONUS = 2000;
+const BOSS_BANNER_MS = 1700;
+const BOSS_VICTORY_MS = 3400;
+const STRIKE_CYCLE = ["punch", "kick", "dive"];
+
+let strikeQueued = false, strikeCycle = 0, strikeKind = null, strikeHitDone = true;
+let bossEngaged = false, bossDefeated = false;
+let bossHits = 0, bossSlamsInside = 0, bossSlamsOutside = 0, bossPhaseEvents = 0;
+let heroInvulnT = 0, phaseGradeKick = 0, lastBossIntensity = 0;
+let bossFill01 = -1, bossPipsShown = 0, bossWarningOn = false;
+let bossBannerTimer = 0, bossVictoryTimer = 0;
+const bossWiring = {
+  strikes: 0, hits: 0, charge: 0, slamFx: 0, phaseShift: 0, defeat: 0,
+  thunder: 0, hitTick: 0, intensityOn: 0, intensityOff: 0, lightning: 0,
+};
+const _bossContact = new THREE.Vector3();
+const _bossDelta = new THREE.Vector3();
+
+function bossApi() { return world && world.boss ? world.boss : null; }
+function bossDistance() {
+  const b = bossApi();
+  return b ? hero.position.distanceTo(b.pos) : Infinity;
+}
+// Guarded Sound call (the boss kit lives on SB-035's Sound class).
+function trySound(name, ...args) {
+  const fn = sound?.[name];
+  if (typeof fn !== "function") return false;
+  try { fn.apply(sound, args); return true; } catch { return false; }
+}
+// 0/1 boss music intensity, edge-only so the drone ramps once per engagement.
+function setBossIntensity(v) {
+  const level = v > 0 ? 1 : 0;
+  if (level === lastBossIntensity) return;
+  lastBossIntensity = level;
+  if (trySound("setBossIntensity", level)) bossWiring[level ? "intensityOn" : "intensityOff"]++;
+}
+function bossEngage(eng) {
+  if (bossEngaged === eng) return;
+  bossEngaged = eng;
+  els.bossHud?.toggleAttribute("hidden", !eng);
+  if (!eng) {
+    els.bossWarning?.classList.remove("on");
+    bossWarningOn = false;
+    setBossIntensity(0);
+    bossFill01 = -1; bossPipsShown = 0;
+    return;
+  }
+  bossFill01 = -1; bossPipsShown = 0;
+  setBossIntensity(1);
+  if (trySound("thunderSting")) bossWiring.thunder++;
+  const b = bossApi();
+  if (b) { try { fx.bossCharge?.(b.pos, 0.7); bossWiring.charge++; } catch {} }
+}
+
+// Start one strike, cycling punch -> kick -> dive. Only advances on a start
+// (hero stays committed through its contact window, so mash is bounded).
+function doStrike(kind) {
+  if (typeof hero?.playStrike !== "function") return false;
+  const k = STRIKE_CYCLE.includes(kind) ? kind : STRIKE_CYCLE[strikeCycle % STRIKE_CYCLE.length];
+  if (!hero.playStrike(k)) return false;
+  strikeCycle = (STRIKE_CYCLE.indexOf(k) + 1) % STRIKE_CYCLE.length;
+  strikeKind = k;
+  strikeHitDone = false;
+  bossWiring.strikes++;
+  return true;
+}
+
+// Contact point on the Warden's shell facing the hero (reused vector).
+function bossContactPoint(out) {
+  const b = bossApi();
+  if (!b) return out.copy(hero.position);
+  _bossDelta.copy(hero.position).sub(b.pos);
+  const d = _bossDelta.length() || 1;
+  return out.copy(b.pos).addScaledVector(_bossDelta, Math.min(1, (b.radius || 8) / d));
+}
+
+// One hit per strike's contact window, only inside reach, only while engaged.
+function checkBossStrike() {
+  if (!bossEngaged || bossDefeated || strikeHitDone || !hero.strikeContact) return;
+  const b = bossApi();
+  if (!b) return;
+  if (bossDistance() > (b.radius || 8) + BOSS_STRIKE_PAD) return;
+  strikeHitDone = true;
+  const dmg = strikeKind === "dive" ? BOSS_HIT_DIVE : BOSS_HIT_PUNCH;
+  b.hp01 = Math.max(0, (Number.isFinite(b.hp01) ? b.hp01 : 1) - dmg);
+  bossHits++;
+  bossWiring.hits++;
+  heroInvulnT = Math.max(heroInvulnT, BOSS_HIT_IFRAMES);
+  if (trySound("bossHitTick", Math.min(16, bossHits))) bossWiring.hitTick++;
+  bossContactPoint(_bossContact);
+  try { fx.bossCharge?.(b.pos, 0.95); bossWiring.charge++; } catch {}
+  try { fx.burst?.(_bossContact, 0xbfe6ff, 20, 12); } catch {}
+  try { fx.kick?.(0.2); } catch {}
+  try { hero.hitstop?.(60); } catch {}
+  popup(`−${Math.round(dmg * 100)}%`, _bossContact, "great");
+  if (b.hp01 <= 0) winBoss();
+}
+
+// Slam resolution: inside the ring = penalty + knockback + flash, outside =
+// dodge bonus. Called from world's "slam" event (record is parked right after,
+// so everything is read synchronously here).
+function onBossSlam(rec) {
+  if (!bossEngaged || bossDefeated || !rec || !rec.pos || state !== "playing") return;
+  const radius = Number.isFinite(rec.radius) && rec.radius > 0 ? rec.radius : 8;
+  const dist = Math.hypot(hero.position.x - rec.pos.x, hero.position.z - rec.pos.z);
+  try { fx.bossSlam?.(rec.pos, radius); bossWiring.slamFx++; } catch {}
+  if (dist <= radius) {
+    if (heroInvulnT > 0) return; // brief i-frames: one slam pays once
+    bossSlamsInside++;
+    score = Math.max(0, score - BOSS_SLAM_PENALTY);
+    combo = 1; comboT = 0; showCombo(false);
+    _bossDelta.set(hero.position.x - rec.pos.x, 0.7, hero.position.z - rec.pos.z);
+    if (_bossDelta.lengthSq() < 1e-4) _bossDelta.set(0, 1, 0);
+    _bossDelta.normalize();
+    hero.velocity.addScaledVector(_bossDelta, 15);
+    hero.velocity.y += 3;
+    heroInvulnT = BOSS_SLAM_IFRAMES;
+    addShake(0.8);
+    try { fx.kick?.(0.7); } catch {}
+    if (tryFx("lightningFlash", 1.2)) bossWiring.lightning++;
+    try { hero.hitstop?.(80); } catch {}
+    popup(`SLAM −${BOSS_SLAM_PENALTY}`, rec.pos, "bad");
+    if (trySound("thunderSting")) bossWiring.thunder++;
+    else sfx("smash");
+  } else {
+    bossSlamsOutside++;
+    addHit(BOSS_DODGE_BONUS, rec.pos, 0xa5f3fc, "DODGE", null, 14, 8, false, { advanceChain: false });
+    sfx("nearMiss");
+  }
+}
+
+function showBossBanner(text) {
+  if (!els.bossBanner) return;
+  els.bossBanner.textContent = text;
+  els.bossBanner.hidden = false;
+  els.bossBanner.classList.remove("on");
+  void els.bossBanner.offsetWidth; // restart the pop
+  els.bossBanner.classList.add("on");
+  clearTimeout(bossBannerTimer);
+  bossBannerTimer = setTimeout(() => {
+    els.bossBanner?.classList.remove("on");
+    if (els.bossBanner) els.bossBanner.hidden = true;
+  }, BOSS_BANNER_MS);
+}
+
+// Phase event from world (phase/hp01 already advanced): VFX + grade flash +
+// thunder + banner. The grade callback feeds updateGrade's decaying kick.
+function onBossPhase(data) {
+  const b = data || bossApi();
+  if (!b || bossDefeated || mode !== "storm" || state !== "playing") return;
+  bossPhaseEvents++;
+  const phase = Math.max(1, Math.min(3, b.phase | 0));
+  const onGrade = (k) => {
+    const kk = THREE.MathUtils.clamp(Number(k) || 0, 0, 1.5) * (applied.reducedMotion ? 0.3 : 1);
+    phaseGradeKick = Math.max(phaseGradeKick, kk);
+  };
+  try { fx.bossPhaseShift?.(b.pos, phase, onGrade); bossWiring.phaseShift++; } catch {}
+  if (trySound("thunderSting")) bossWiring.thunder++;
+  try { fx.bossCharge?.(b.pos, 1); bossWiring.charge++; } catch {}
+  addShake(0.3);
+  showBossBanner(`PHASE ${phase}`);
+}
+
+function showBossVictory() {
+  if (!els.bossVictory) return;
+  els.bossVictory.hidden = false;
+  els.bossVictory.classList.remove("on");
+  void els.bossVictory.offsetWidth;
+  els.bossVictory.classList.add("on");
+  clearTimeout(bossVictoryTimer);
+  bossVictoryTimer = setTimeout(() => {
+    els.bossVictory?.classList.remove("on");
+    if (els.bossVictory) els.bossVictory.hidden = true;
+    // The pose is a celebration, not a permanent stance: let the run resume.
+    try { if (hero._victoryOn) hero._victoryOn = false; } catch {}
+  }, BOSS_VICTORY_MS);
+}
+
+function winBoss() {
+  if (bossDefeated) return;
+  bossDefeated = true;
+  const b = bossApi();
+  if (b) {
+    b.hp01 = 0;
+    b.phase = 3; // no catch-up phase events after the kill
+    b.active = false;
+    try { fx.bossDefeat?.(b.pos); bossWiring.defeat++; } catch {}
+  }
+  bossEngage(false);
+  setBossIntensity(0);
+  score += BOSS_VICTORY_BONUS;
+  try { hero.playVictory?.(); } catch {}
+  sfx("pickup", 9);
+  if (trySound("thunderSting")) bossWiring.thunder++;
+  showBossVictory();
+}
+
+// Telegraph danger readout: world draws the ground rings/beams; the HUD gets
+// an edge warning whose ramp tracks the nearest slam's remaining charge.
+function updateBossTelegraphHud() {
+  if (!els.bossWarning) return;
+  const b = bossApi();
+  const list = bossEngaged && b ? b.telegraphs : null;
+  const n = list ? list.length : 0;
+  const on = n > 0;
+  if (on !== bossWarningOn) { bossWarningOn = on; els.bossWarning.classList.toggle("on", on); }
+  if (!on) { els.bossWarning.style.setProperty("--danger", "0"); return; }
+  let minTtl = Infinity;
+  for (const rec of list) { const ttl = Math.max(0, rec?.ttl || 0); if (ttl < minTtl) minTtl = ttl; }
+  const danger = THREE.MathUtils.clamp(1 - minTtl / 1.4, 0, 1);
+  els.bossWarning.style.setProperty("--danger", danger.toFixed(2));
+  if (els.bossWarningFill) els.bossWarningFill.style.transform = `scaleX(${danger.toFixed(2)})`;
+  if (els.bossWarningCount) {
+    const txt = n > 1 ? `${n} SLAMS` : "SLAM";
+    if (els.bossWarningCount.textContent !== txt) els.bossWarningCount.textContent = txt;
+  }
+}
+
+// Per-frame boss brain for main's side: Classic/post-victory disarm, engage
+// edges, strike contact, victory from external hp writes, telegraph HUD.
+function updateBoss(dt) {
+  const b = bossApi();
+  if (!b) return;
+  if (mode !== "storm" || bossDefeated) b.active = false; // gating main controls
+  if (heroInvulnT > 0) heroInvulnT = Math.max(0, heroInvulnT - dt);
+  const engaged = mode === "storm" && !bossDefeated && (!!b.active || bossDistance() < 90);
+  bossEngage(engaged);
+  if (!bossDefeated && Number.isFinite(b.hp01) && b.hp01 <= 0) { winBoss(); return; }
+  checkBossStrike();
+  updateBossTelegraphHud();
+}
+
+// HUD sync (called from updateHUD): 0.5% HP steps, phase pips.
+function updateBossHud() {
+  if (!els.bossHud || !bossEngaged) return;
+  const b = bossApi();
+  if (!b) return;
+  const hp = THREE.MathUtils.clamp(Number.isFinite(b.hp01) ? b.hp01 : 1, 0, 1);
+  const fill = Math.round(hp * 200) / 200;
+  if (fill !== bossFill01) {
+    bossFill01 = fill;
+    if (els.bossFill) els.bossFill.style.transform = `scaleX(${fill})`;
+    els.bossBar?.setAttribute("aria-valuenow", String(Math.round(fill * 100)));
+  }
+  const phase = Math.max(1, Math.min(3, b.phase | 0));
+  if (phase !== bossPipsShown) {
+    bossPipsShown = phase;
+    if (els.bossPhase) els.bossPhase.textContent = `PHASE ${phase}`;
+    const pips = els.bossPips?.children;
+    if (pips) for (let i = 0; i < pips.length; i++) pips[i].classList.toggle("on", i < phase);
+  }
+}
+
+function disarmBoss() {
+  bossEngage(false);
+  els.bossWarning?.classList.remove("on");
+  bossWarningOn = false;
+}
+
+// Fresh-run reset: world.reset() has already rearmed the Warden record.
+function resetBossFight() {
+  disarmBoss();
+  bossDefeated = false;
+  bossHits = 0; bossSlamsInside = 0; bossSlamsOutside = 0; bossPhaseEvents = 0;
+  heroInvulnT = 0; phaseGradeKick = 0;
+  strikeQueued = false; strikeCycle = 0; strikeKind = null; strikeHitDone = true;
+  bossFill01 = -1; bossPipsShown = 0;
+  clearTimeout(bossBannerTimer); clearTimeout(bossVictoryTimer);
+  els.bossBanner?.classList.remove("on"); if (els.bossBanner) els.bossBanner.hidden = true;
+  els.bossVictory?.classList.remove("on"); if (els.bossVictory) els.bossVictory.hidden = true;
+  els.bossHud?.setAttribute("hidden", "");
+  if (els.bossWarning) els.bossWarning.style.setProperty("--danger", "0");
+  for (const k of Object.keys(bossWiring)) bossWiring[k] = 0;
+  lastBossIntensity = 0;
+  trySound("setBossIntensity", 0);
+}
+
+// World event bridge (assigned once at boot below).
+function onBossEvent(kind, data) {
+  if (kind === "slam") onBossSlam(data);
+  else if (kind === "phase") onBossPhase(data);
+  // "telegraph": the world owns the ground ring/beam; the HUD polls the list.
+}
+
 /* ---------------- SB-026 x SB-027: settings ----------------
    SETTINGS (meta.js) is the single source of truth: the panel below is built
    from its descriptors, every change goes through setSetting() + saveMeta(),
@@ -1887,13 +2210,15 @@ function updateStorm(dt) {
 }
 
 function updateGrade(dt) {
+  // SB-037: boss phase grade flash decays even when the composer is absent.
+  phaseGradeKick = Math.max(0, phaseGradeKick - dt * 1.7);
   if (!post) return;
   dashKick = Math.max(0, dashKick - dt * 2.6); // ~0.4s punch, decays back
   const frenzyOn = frenzyStartScore !== null && state === "playing";
   warmGrade += ((frenzyOn ? 1 : 0) - warmGrade) * (1 - Math.exp(-2.0 * Math.max(0, dt)));
   const kick = applied.reducedMotion ? 0 : dashKick * dashKick; // reduced motion: no kick
-  _postGrade.exposure = defaultGrade.exposure + kick * 0.35;
-  _postGrade.aberration = defaultGrade.aberration + kick * 0.0045;
+  _postGrade.exposure = defaultGrade.exposure + kick * 0.35 + phaseGradeKick * 0.18;
+  _postGrade.aberration = defaultGrade.aberration + kick * 0.0045 + phaseGradeKick * 0.012;
   _postGrade.saturation = defaultGrade.saturation + warmGrade * 0.05;
   _liftNow.copy(_liftBase).lerp(_liftWarm, warmGrade);
   if (Math.abs(_postGrade.exposure - lastGradeE) < 0.0015 &&
@@ -1935,6 +2260,7 @@ function updateHUD() {
   }
   else if (combo <= 1) els.combo.textContent = "";
   syncAimChip(); // SB-028: pointer-lock state chip (only while flying, fine pointer)
+  updateBossHud(); // SB-037: HP bar + phase pips while the Warden is engaged
 }
 
 /* ---------------- Run loop ---------------- */
@@ -2027,6 +2353,7 @@ function frame() {
     tickMission();
     if (featherHintOn && (stats.rings >= 1 || elapsed > 6)) hideFeatherHint(); // SB-012: learned by ring 1 (or 6s)
     if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 1; els.combo.textContent = ""; } }
+    if (strikeQueued) { strikeQueued = false; doStrike(); } // SB-037: start before the hero steps
     const input = readInput(dt);
     readMx = input.mx;
     hero.update(dt, input, world);
@@ -2036,6 +2363,7 @@ function frame() {
     if (input.brake) hero.velocity.multiplyScalar(Math.exp(-BRAKE_ASSIST * dt));
     dashQueued = false;
     world.update(dt, t, hero.position);
+    updateBoss(dt); // SB-037: engagement edges, strike contact, slam/phase reactions
     updateHazards(); // SB-020: reads world.hazards || [] (Storm Rush only)
     updatePursuers(dt); // SB-023 x SB-027: warn / hit / dodge reactions
     updateRainSplashes(dt); // SB-025 x SB-027: storm-quarter splashes
@@ -2243,9 +2571,71 @@ try {
       dynRes: { tier: dynTier, tiers: [...DYN_TIERS], pixelRatio: renderer.getPixelRatio(), cap: pixelRatioCap() },
       mission: mission ? { label: mission.def.label, kind: mission.def.kind, progress: mission.progress, target: mission.def.target, reward: mission.def.reward, done: mission.done, endsIn: Math.max(0, mission.endsAt - elapsed) } : null,
     }),
+    // SB-037 QA: the Storm Warden fight surface. Read everything the acceptance
+    // harness checks (HUD, hp, phase pips, slam outcomes, VFX/audio wiring) and
+    // drive the fight without a 60s flight: warp, strike, set hp, fake a slam.
+    getBoss: () => {
+      const b = bossApi();
+      return {
+        present: !!b,
+        active: !!(b && b.active), engaged: bossEngaged, defeated: bossDefeated,
+        hp01: b ? b.hp01 : null, phase: b ? b.phase : null,
+        pos: b ? b.pos.toArray() : null, dist: b ? bossDistance() : null,
+        radius: b ? b.radius : null,
+        telegraphs: b && b.telegraphs ? b.telegraphs.length : 0,
+        hudShown: !!els.bossHud && !els.bossHud.hidden,
+        hudFill: bossFill01, hudPhase: els.bossPhase ? els.bossPhase.textContent : "",
+        phasePips: bossPipsShown,
+        warningOn: bossWarningOn,
+        warningDanger: els.bossWarning ? els.bossWarning.style.getPropertyValue("--danger") : null,
+        bannerOn: !!els.bossBanner?.classList.contains("on"),
+        bannerText: els.bossBanner ? els.bossBanner.textContent : "",
+        victoryShown: !!els.bossVictory && !els.bossVictory.hidden,
+        strikes: bossWiring.strikes, hits: bossHits, lastStrike: strikeKind,
+        slamsInside: bossSlamsInside, slamsOutside: bossSlamsOutside,
+        phaseEvents: bossPhaseEvents,
+        invuln: heroInvulnT, phaseGradeKick,
+        intensity: lastBossIntensity,
+        postAberration: post && post.grade ? post.grade.aberration : null,
+        score,
+        wiring: { ...bossWiring },
+      };
+    },
+    // Teleport in front of the Warden and re-seat the camera.
+    warpToBoss: (dist = 8) => {
+      const b = bossApi();
+      if (!b) return null;
+      const d = Number.isFinite(dist) ? dist : 8;
+      hero.position.copy(b.pos).addScaledVector(hero.forward, -d);
+      hero.position.y = Math.min(world.bounds.top - 2, b.pos.y - 2);
+      hero.velocity.set(0, 0, 0);
+      snapCamera();
+      return { hero: hero.position.toArray(), boss: b.pos.toArray() };
+    },
+    strikeBoss: (kind) => doStrike(kind), // queue through the real strike path
+    setBossHp: (v) => {
+      const b = bossApi();
+      if (!b) return null;
+      b.hp01 = THREE.MathUtils.clamp(Number(v) || 0, 0, 1);
+      if (b.hp01 <= 0) b.phase = 3; // skip the phase machine's catch-up events
+      return b.hp01;
+    },
+    // Dispatch a slam through the same onBossEvent bridge the world uses, so
+    // the inside/outside reactions are tested exactly as wired.
+    slamBoss: (atHero = true) => {
+      const rec = { pos: new THREE.Vector3(), radius: 8, ttl: 0, kind: "ring" };
+      rec.pos.copy(hero.position);
+      if (!atHero) rec.pos.x += 30;
+      rec.pos.y = 0.14;
+      if (typeof world.onBossEvent === "function") world.onBossEvent("slam", rec);
+      return { x: rec.pos.x, y: rec.pos.y, z: rec.pos.z, radius: rec.radius };
+    },
   };
 } catch {}
 
+// SB-037: bridge the Warden's world events (telegraph/slam/phase) into main
+// before the loop starts; resetBossFight() below seeds the HUD/intensity state.
+if (world && typeof world === "object") world.onBossEvent = onBossEvent;
 buildSettingsUI(); // SB-027: settings panel rows from the meta SETTINGS schema
 applySettings();    // and push the saved values into the live game
 resetRun();
