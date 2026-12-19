@@ -13,6 +13,8 @@ const STALL_SPEED = 26;
 const MAX_BANK = 0.85; // radians
 const MAX_PITCH_UP = 0.85;
 const MAX_PITCH_DOWN = -1.15;
+const MAX_PITCH_RATE_UP = 1.6; // rad/s cap while easing to the target attitude
+const MAX_PITCH_RATE_DOWN = 2.0;
 const NEUTRAL_PITCH = -0.12; // natural glide attitude: slightly nose down
 
 // Modifier tuning (tuck = streamline, flare = airbrake + lift).
@@ -210,9 +212,13 @@ export class Player {
       ? neutral + inp.pitch * (MAX_PITCH_UP - neutral)
       : neutral + inp.pitch * (neutral - MAX_PITCH_DOWN);
     const bankEase = 1 - Math.exp(-7 * dt);
-    const pitchEase = 1 - Math.exp(-5.5 * dt);
+    const pitchEase = 1 - Math.exp(-4.2 * dt);
     this.roll += (targetBank - this.roll) * bankEase;
-    this.pitch += (targetPitch - this.pitch) * pitchEase;
+    // Ease toward the target attitude but cap the angular rate: a key tap
+    // must not snap the nose (and the chase camera) several rad/s at once.
+    const pitchStep = (targetPitch - this.pitch) * pitchEase;
+    const maxStep = (targetPitch < this.pitch ? MAX_PITCH_RATE_DOWN : MAX_PITCH_RATE_UP) * dt;
+    this.pitch += THREE.MathUtils.clamp(pitchStep, -maxStep, maxStep);
     this.pitch = THREE.MathUtils.clamp(this.pitch, MAX_PITCH_DOWN, MAX_PITCH_UP);
 
     // Stall factor: 0 above STALL_SPEED, 1 at MIN_SPEED.
