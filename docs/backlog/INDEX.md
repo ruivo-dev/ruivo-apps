@@ -80,4 +80,4 @@ Updated: 2026-12-19 · 75 items
 | SB-012 | WS-SKY | Keyboard feather hint + dynamic resolution tier (from SB-009 follow-ups) | done | sb12-feel |
 | SB-013 | WS-SKY | Sky pass: gradient sky dome + sun glow (replace flat background color) | done | sb13-sky |
 | SB-014 | WS-SKY | Daily-seed leaderboard + ghost client (reuse Lumen Drift backend patterns) | done | sb14-online |
-| SB-015 | WS-SKY | Wire online client into game loop (leaderboard panel + ghost replay) | claimed | sb15-online |
+| SB-015 | WS-SKY | Wire online client into game loop (leaderboard panel + ghost replay) | in-review | sb15-online |

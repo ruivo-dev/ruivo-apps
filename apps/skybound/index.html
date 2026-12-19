@@ -29,6 +29,9 @@
 
   <div class="mission" id="mission"><span id="mission-text">MISSION</span><div class="mission-bar" aria-hidden="true"><div id="mission-fill"></div></div></div>
 
+  <!-- SB-015 ghost replay chip (shown while a fetched ghost is racing you) -->
+  <div class="ghost-chip" id="ghost-chip" hidden>👻 <span id="ghost-name"></span> ghost</div>
+
   <!-- SB-012 first-run keyboard hint (JS shows it once, then localStorage flag hides it forever) -->
   <div class="feather-hint" id="feather-hint">Tap <b>W</b> to climb gently — holding it climbs fast</div>
 
@@ -54,6 +57,20 @@
       <div class="shop" id="shop">
         <div class="shop-head"><h2>Upgrades</h2><span class="shop-balance">◆ <span id="shop-shards">0</span></span></div>
         <div class="shop-row" id="shop-row"></div>
+      </div>
+
+      <!-- SB-015 daily leaderboard (filled by net.js at game over; hidden in menu) -->
+      <div class="online-panel" id="online-panel" hidden>
+        <div class="online-head"><h2>Today&rsquo;s leaderboard</h2><span id="board-seed"></span></div>
+        <ol class="board" id="leaderboard"></ol>
+        <p class="board-status" id="board-status"></p>
+        <p class="board-rank" id="your-rank" hidden></p>
+        <div class="name-row">
+          <label for="pilot-name">Pilot name</label>
+          <input id="pilot-name" maxlength="24" placeholder="e.g. Nova" autocomplete="nickname">
+          <button id="save-name-btn" class="ghost-btn" type="button">Save name</button>
+        </div>
+        <p class="name-note" id="name-status"></p>
       </div>
 
       <button id="play-btn">Take off</button>
