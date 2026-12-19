@@ -490,11 +490,15 @@ export class FX {
     this._waveCursor = 0;
   }
 
-  shockwave(pos, colorHex) {
+  // maxR is optional (SB-035): boss bursts pass a tighter radius so a phase
+  // pop stays around the boss instead of filling the screen. Old calls are
+  // unchanged and get the original 7.5.
+  shockwave(pos, colorHex, maxR) {
     const w = this._waves[this._waveCursor]; this._waveCursor = (this._waveCursor + 1) % MAX_SHOCKWAVES;
     posXYZ(pos, this._tmpV);
     w.mesh.position.copy(this._tmpV);
     w.mat.color.setHex(colorHex | 0);
+    w.maxR = Number.isFinite(maxR) ? Math.max(1, Math.min(40, maxR)) : 7.5;
     w.life = w.maxLife; w.mesh.visible = true; w.mesh.scale.setScalar(0.3);
     if (this.camera) w.mesh.lookAt(this.camera.position);
   }
@@ -944,7 +948,7 @@ export class FX {
     for (let i = 0; i < MAX_BOSS_CHARGES; i++) {
       const mat = new THREE.MeshBasicMaterial({
         map: glowTex, color: 0xffffff, transparent: true, opacity: 0,
-        depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       });
       const mesh = new THREE.Mesh(quad, mat);
       mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 24;
@@ -1023,9 +1027,9 @@ export class FX {
     const flick = this.reducedMotion ? 1 : (0.9 + 0.1 * Math.sin(time * 29 + c.seed));
     c.mesh.position.set(c.x, c.y, c.z);
     if (this.camera) c.mesh.quaternion.copy(this.camera.quaternion);
-    const s = (1.1 + t * 3.6) * flick;
+    const s = (1.4 + t * 4.2) * flick;
     c.mesh.scale.set(s, s, 1);
-    c.mat.opacity = (0.16 + 0.62 * t) * flick;
+    c.mat.opacity = (0.22 + 0.7 * t) * flick;
     c.mat.color.setRGB(0.45 + 0.55 * t, 0.72 + 0.28 * t, 1);
     // Tendrils: jagged strands growing out of the core. Low tier / reduced
     // motion cut the strand count; reduced motion also slows the wobble.
@@ -1033,7 +1037,7 @@ export class FX {
       this.reducedMotion ? 5 : (this._quality === "low" ? 6 : CHARGE_STRANDS));
     const motion = this.reducedMotion ? 0.25 : 1;
     const pos = c.linePos, col = c.lineCol;
-    const reach = 0.5 + t * 1.7;
+    const reach = 0.6 + t * 2.2;
     let v = 0;
     for (let si = 0; si < strands; si++) {
       const a0 = (si / strands) * TAU + c.seed;
@@ -1049,8 +1053,8 @@ export class FX {
         const x1 = c.x + nx, y1 = c.y + ny, z1 = c.z + nz;
         pos[v] = lx; pos[v + 1] = ly; pos[v + 2] = lz;
         pos[v + 3] = x1; pos[v + 4] = y1; pos[v + 5] = z1;
-        const b0 = (0.9 - f1 * 0.35) * (0.45 + 0.55 * t);
-        const b1 = (0.9 - (f1 + 0.2) * 0.35) * (0.45 + 0.55 * t);
+        const b0 = (0.9 - f1 * 0.35) * (0.45 + 0.55 * t) * 1.25;
+        const b1 = (0.9 - (f1 + 0.2) * 0.35) * (0.45 + 0.55 * t) * 1.25;
         col[v] = b0 * 0.55; col[v + 1] = b0 * 0.85; col[v + 2] = b0;
         col[v + 3] = b1 * 0.75; col[v + 4] = b1; col[v + 5] = b1;
         v += 6;
@@ -1166,12 +1170,12 @@ export class FX {
     // Chromatic triplet: three slightly offset additive rings in R/G/B so the
     // phase pop reads even when the post grade is not available.
     this._tmpV2.copy(this._tmpV);
-    this.shockwave(this._tmpV2, hex);
+    this.shockwave(this._tmpV2, hex, 4.5 + ph);
     if (!this.reducedMotion) {
       this._tmpV2.x += 0.16;
-      this.shockwave(this._tmpV2, 0xff2f6a);
+      this.shockwave(this._tmpV2, 0xff2f6a, 4.5 + ph);
       this._tmpV2.x -= 0.32;
-      this.shockwave(this._tmpV2, 0x2f7bff);
+      this.shockwave(this._tmpV2, 0x2f7bff, 4.5 + ph);
     }
     let sn = this._n(16 + ph * 6);
     if (this.reducedMotion) sn = Math.max(4, sn >> 1);
@@ -1214,7 +1218,7 @@ export class FX {
     if (this.reducedMotion) n = Math.max(6, n >> 1);
     this.burst(this._tmpV, hex, n, 9 + s * 4);
     this.debrisBurst(this._tmpV, hex, this.reducedMotion ? 4 : 6 + s * 3, 7 + s * 2);
-    this.shockwave(this._tmpV, hex);
+    this.shockwave(this._tmpV, hex, 4 + s * 1.5);
     let sn = this._n(20 + s * 8);
     if (this.reducedMotion) sn = Math.max(4, sn >> 1);
     for (let k = 0; k < sn; k++) {
