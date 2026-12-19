@@ -111,6 +111,16 @@ finished or crashed (wall hit at speed = crash ends run early? No — wall hit
 kills combo + slowdown; run always lasts 90s unless timer ends it. Keep it
 kind: addiction > punishment.)
 
+## Worker environment rules (approval-prompt avoidance)
+
+Worker threads run `full-access`, but the harness still prompts once per
+session for any path **outside the worker's own worktree** (shared temp
+dir, `/tmp`, sibling worktrees) — and no tool can approve those prompts
+for the user. Therefore: all scratch (screenshots, harnesses, temp
+files) goes in `.sb-scratch/` inside your own worktree (untracked, never
+commit it), and launches pass `runtimeMode: "full-access"` explicitly.
+Orchestrator reads `.sb-scratch/` artifacts directly from the worktree.
+
 ## Verification per thread
 
 `bash scripts/build.sh` passes; serve `dist/` and screenshot your module in
