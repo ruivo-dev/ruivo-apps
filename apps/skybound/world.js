@@ -10,14 +10,15 @@
 // set, so main's own ring distance-check never double-fires.
 // SB-016 District 2 (sunset rooftops): the outer west band (x < DISTRICT_X)
 // gets warm-palette tower families, lower roofs, sparser/wider lots and a
-// warm ground overlay. The course inserts a district chain between core
-// rings 10 and 11 (course order indices 9 -> district -> 10): transit ring,
-// a 7-ring west-ellipse loop heading west->south->east into the sunset, and
-// an exit transit back to the core. Core rings are generated with the exact
-// pre-SB-016 seeded sequence (spawn + first 2 rings identical); district
-// points come from their own seeded stream, so reset(seed) stays fully
-// deterministic. Towers are cleared off the whole ordered course polyline,
-// so the core->district flow stays flyable at every seed.
+// warm ground overlay. The course inserts a district chain on the west side
+// between core rings 13 and 14 (course indices 12 -> district -> 13): the
+// southbound core flow turns south-west into an 8-ring low loop around the
+// district (south->west->north->east into the sunset) and exits east back
+// onto the core. Core rings are generated with the exact pre-SB-016 seeded
+// sequence (spawn + first 2 rings identical); district points come from
+// their own seeded stream, so reset(seed) stays fully deterministic.
+// Towers are cleared off the whole ordered course polyline, so the
+// core->district flow stays flyable at every seed.
 // SB-013 sky: canvas-gradient dome + procedural cloud band + sun-glow sprites
 // (fog:false, shared horizon/fog colour) in a group that follows the hero
 // x/z in update(); colliders/rings/course are untouched by the sky pass.
@@ -25,12 +26,12 @@ import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
 const CORE_RING_COUNT = 16;
-const DISTRICT_RING_COUNT = 9; // transit + 7 ellipse + exit transit
+const DISTRICT_RING_COUNT = 9; // 8 ellipse rings + exit transit
 const RING_COUNT = CORE_RING_COUNT + DISTRICT_RING_COUNT;
 const DRONE_COUNT = 7; // 5 core + 2 district
 const SMASH_COUNT = 18; // 8 core billboards + 4 core crates + 4 district billboards + 2 district crates
 const DISTRICT_X = -80; // tower centres west of this = sunset district band
-const DISTRICT_INSERT_AFTER = 9; // course-order index of the last core ring before the district chain
+const DISTRICT_INSERT_AFTER = 12; // core ring 13 (westmost, southbound) -> district loop -> core ring 14
 const CELL = 20;
 const SPAWN = new THREE.Vector3(0, 14, 10);
 
@@ -435,38 +436,37 @@ export class World {
       if (Math.abs(d) > 13) corePts[i].y = corePts[i - 1].y + Math.sign(d) * 13;
     }
     // SB-016 district chain: own seeded stream (core sequence untouched).
-    // Enters off core ring 10 (index 9, north-west bound) heading west,
-    // loops a low west ellipse west->south->east into the sunset, then exits
-    // north-east back onto core ring 11 (index 10).
+    // Enters off core ring 13 (index 12, westmost + southbound) turning
+    // south-west, loops a low west ellipse south->west->north->east into the
+    // sunset, then exits east from the loop's east point back onto core
+    // ring 14 (index 13) with the flow. Entry step and per-ring turns stay
+    // in the core course's envelope (~45deg corners, <=~47u steps).
     const rngD = mulberry32((((seed >>> 0) ^ 0xd157) >>> 0) || 1);
     const districtPts = [];
     {
-      const from = corePts[DISTRICT_INSERT_AFTER];
-      // transit ring: straight west along the north avenue
-      districtPts.push(new THREE.Vector3(from.x - 33, from.y + (rngD() - 0.5) * 4, from.z - 2));
-      const dcx = -112, dcz = -112, drx = 36, drz = 50;
+      const dcx = -120, dcz = -100, drx = 36, drz = 48;
       const yPhD = rngD() * Math.PI * 2;
-      for (let k = 0; k < 7; k++) {
-        const th = (-70 - k * 36) * Math.PI / 180; // decreasing: west, south, east around the loop
+      for (let k = 0; k < 8; k++) {
+        const th = (45 + k * 45) * Math.PI / 180; // increasing: south, west, north, east around the loop
         const x = dcx + Math.cos(th) * drx;
         const z = dcz + Math.sin(th) * drz;
         let y = 21 + Math.sin(th * 2 + yPhD) * 5 + (rngD() - 0.5) * 4;
         y = Math.max(10, Math.min(38, y));
         districtPts.push(new THREE.Vector3(x, y, z));
       }
-      // exit transit: midway between the loop's last ring and core ring 11
+      // exit transit: due south of the loop's east point, then east onto the core
       const lastD = districtPts[districtPts.length - 1];
       const nextCore = corePts[DISTRICT_INSERT_AFTER + 1];
       districtPts.push(new THREE.Vector3(
-        -84, (lastD.y + nextCore.y) / 2 + (rngD() - 0.5) * 4, -92));
+        -82, (lastD.y + nextCore.y) / 2 + (rngD() - 0.5) * 4, -74));
     }
-    // Ordered course (slots): core0..9, district slots 16..24, core10..15.
+    // Ordered course (slots): core0..12, district slots 16..24, core13..15.
     const courseSlots = [];
     for (let i = 0; i <= DISTRICT_INSERT_AFTER; i++) courseSlots.push(i);
     for (let i = 0; i < DISTRICT_RING_COUNT; i++) courseSlots.push(CORE_RING_COUNT + i);
     for (let i = DISTRICT_INSERT_AFTER + 1; i < CORE_RING_COUNT; i++) courseSlots.push(i);
     const coursePts = courseSlots.map((s) => (s < CORE_RING_COUNT ? corePts[s] : districtPts[s - CORE_RING_COUNT]));
-    // gentle altitude steps across the insertion seams onward (core 0..9 untouched)
+    // gentle altitude steps across the insertion seams onward (core 0..12 untouched)
     for (let k = DISTRICT_INSERT_AFTER + 1; k < coursePts.length; k++) {
       const d = coursePts[k].y - coursePts[k - 1].y;
       if (Math.abs(d) > 13) coursePts[k].y = coursePts[k - 1].y + Math.sign(d) * 13;
