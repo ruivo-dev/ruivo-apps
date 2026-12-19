@@ -2471,6 +2471,81 @@ body.photo .perf-stats {
   line-height: 1.45;
 }
 
+.hangar-account-body {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hangar-account-body .hangar-cloud-actions {
+  margin-left: 0;
+}
+
+.hangar-account-who {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.hangar-account-note {
+  margin: 0;
+  color: #8fa394;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.hangar-account-saves {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hangar-account-saves li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hangar-account-save {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hangar-account-save.is-current {
+  color: var(--text);
+}
+
+.hangar-account-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.hangar-account-form input {
+  min-width: 0;
+  flex: 1 1 120px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--stroke);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+}
+
+.hangar-account-form input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .hangar-foot {
   margin: 10px 0 0;
   color: #8fa394;

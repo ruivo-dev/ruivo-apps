@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.27.0";
+export const VERSION = "0.28.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.28.0",
+    notes: [
+      "Optional accounts: sign in from the hangar to keep your cloud save in sync across devices",
+      "Signing in on another device restores and merges your progress; sign out or revoke sessions any time",
+      "Play and save exactly as before without an account, even offline",
+    ],
+  },
   {
     version: "0.27.0",
     notes: [

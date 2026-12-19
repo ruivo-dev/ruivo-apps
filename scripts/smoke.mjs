@@ -217,6 +217,40 @@ if (cloudLabels.length !== 2 || cloudLabels[0] !== "Export save" || cloudLabels[
   await page.waitForSelector("#hangar:not(.is-open)", { timeout: 10000 });
 }
 
+// LD-058: the account panel stays local-first when signed out and offline.
+if ((await page.locator("#hangar.is-open").count()) === 0) {
+  await page.click("#hangar-btn");
+  await page.waitForSelector("#hangar.is-open", { timeout: 30000 });
+}
+const accountButtons = await page.locator("#hangar-account-body button").allTextContents();
+if (!accountButtons.includes("Sign in") || !accountButtons.includes("Create account")) {
+  errors.push("account-ui: unexpected buttons " + JSON.stringify(accountButtons));
+} else {
+  await page.locator("#hangar-account-body button", { hasText: "Sign in" }).first().click();
+  const accountForm = page.locator("#hangar-account-form, .hangar-account-form");
+  if ((await accountForm.count()) !== 1) {
+    errors.push("account-ui: sign-in form missing");
+  } else {
+    await accountForm.locator('input[name="username"]').fill("smoke_pilot");
+    await accountForm.locator('input[name="password"]').fill("smoke-password");
+    await accountForm.locator('button[type="submit"]').click();
+    try {
+      await page.waitForFunction(
+        () => /Offline\. Account actions need a connection\./.test(
+          document.getElementById("hangar-account-status")?.textContent || "",
+        ),
+        null,
+        { timeout: 10000 },
+      );
+    } catch (err) {
+      errors.push("account-ui: offline sign-in status missing");
+    }
+    await page.locator("#hangar-account-body button", { hasText: "Cancel" }).first().click();
+  }
+  await page.click(".hangar-close");
+  await page.waitForSelector("#hangar:not(.is-open)", { timeout: 10000 });
+}
+
 fs.mkdirSync(path.dirname(shotPath), { recursive: true });
 await page.screenshot({ path: shotPath, timeout: 180000 });
 

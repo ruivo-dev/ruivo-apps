@@ -700,9 +700,21 @@ export function createMetaProgression(deps = {}) {
   cloudStatus.setAttribute("role", "status");
   appendAll(cloudEl, cloudLabel, cloudActions, cloudStatus);
 
+  // LD-058: optional account sign-in and cross-device restore. app.js fills
+  // the body; signed-out players keep exactly the local/cloud-token flow.
+  const accountEl = makeEl(doc, "div", "hangar-cloud hangar-account");
+  accountEl.id = "hangar-account";
+  const accountLabel = makeEl(doc, "span", "hangar-cloud-label", "Account");
+  const accountBody = makeEl(doc, "div", "hangar-account-body");
+  accountBody.id = "hangar-account-body";
+  const accountStatus = makeEl(doc, "p", "hangar-cloud-status", "Optional \u00b7 play stays local without an account.");
+  accountStatus.id = "hangar-account-status";
+  accountStatus.setAttribute("role", "status");
+  appendAll(accountEl, accountLabel, accountBody, accountStatus);
+
   const foot = makeEl(doc, "p", "hangar-foot", "Saved on this device and synced to your cloud profile when online.");
 
-  appendAll(card, head, blurb, statsEl, tabsEl, grid, cloudEl, foot);
+  appendAll(card, head, blurb, statsEl, tabsEl, grid, cloudEl, accountEl, foot);
   panel.appendChild(card);
   doc.body.appendChild(panel);
 

@@ -5,9 +5,9 @@ plain `git pull`. Everything below is committed and pushed.
 
 ## Live
 
-- **v0.27.0** is live:
-  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-059 ghost
-    moderation/expiry; v2 code unchanged; verify with
+- **v0.28.0** is live:
+  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-058 optional
+    accounts and cross-device cloud saves; v2 code unchanged; verify with
     `curl https://apps.ruivo.dev/lumen-drift/version.js`);
   - open-world **v2 vertical slice** at
     <https://apps.ruivo.dev/lumen-drift-v2/> (experimental, standalone app);
@@ -132,10 +132,25 @@ Absolute fps on a real phone remains unverified (Pi runs SwiftShader) → LD-055
   empty/404 ghost fallback and rejected-post retry; live curl checks +
   migration applied; full release gate passes.
 
+### Wave 7 — accounts and cross-device saves (LD-058, merged `0c74711`, v0.28.0)
+
+- Backend (`pi4-homelab` `48bc0ea`, live): `api/src/account-auth.js`
+  (scrypt password hashes, hashed session tokens, `x-account-token`,
+  20-session cap), migration `005_accounts`, `/api/account/*` routes,
+  account-aware save GET/PUT/DELETE/create, CORS for the account header;
+  linked saves require the owning account session and refuse recovery.
+- Client: account session in `lumen-drift:account:v1`; hangar Account row
+  with inline sign-in/registration, account save list/restore, sign out and
+  two-step revoke; sign-in elsewhere restores the newest (or chosen) save,
+  merges with `mergeSaves` and pushes the merged blob once.
+- Tests: backend `npm test` 40 cases all pass with Postgres (throwaway
+  container); `test-net` covers register/link/login/restore/merge/explicit
+  pick/logout/revoke/expired/offline/account-scoped delete; smoke covers the
+  offline account form; live curl account flow passed on api.ruivo.dev.
+
 ## Next steps, in order
 
-1. **LD-058** (claimed, `ws58-accounts`) — real accounts and cross-device
-   cloud save sign-in.
+1. **LD-060** (todo) — abuse reporting and richer moderation controls.
 2. **LD-055** (todo) — real-device 390×844 mid-tier frame check of
    `/lumen-drift-v2/` (30 fps target; needs a physical phone / the user).
 3. **LD-056** (todo) — v2 cutover: port meta/online/audio layers, reconcile

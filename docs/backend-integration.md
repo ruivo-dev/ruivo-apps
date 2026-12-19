@@ -1,6 +1,6 @@
-# Backend integration: daily world, cloud saves, leaderboard, ghost ships (LD-008, LD-037, LD-038, LD-039, LD-057, LD-059)
+# Backend integration: daily world, cloud saves, accounts, leaderboard, ghost ships (LD-008, LD-037, LD-038, LD-039, LD-057, LD-058, LD-059)
 
-Status: LD-008/LD-039/LD-057/LD-059 client merged to `lumen-drift` (v0.27.0); backend shipped and deployed (`pi4-homelab` `e86e545`) · 2026-12-19
+Status: LD-008/LD-039/LD-057/LD-058/LD-059 client merged to `lumen-drift` (v0.28.0); backend shipped and deployed (`pi4-homelab` `48bc0ea`) · 2026-12-19
 
 The game is still a fully static Three.js app. Everything in this document is
 an optional layer on top of it: when the API is unreachable, disabled or slow,
@@ -22,12 +22,21 @@ The backend itself is deployed at https://api.ruivo.dev (source of truth:
 | PUT | `/api/save/:profileId` | cloud save push (opaque versioned JSON; `x-save-token`, optional `x-save-revision`) |
 | DELETE | `/api/save/:profileId` | delete the cloud copy only (needs `x-save-token`; local save untouched) |
 | POST | `/api/save/:profileId/recover` | `{ recovery }` - re-issue a save token from the save's recovery secret |
+| POST | `/api/account/register` | `{ username, password }` - create an account, returns a session token |
+| POST | `/api/account/login` | `{ username, password }` - sign in on this device, returns a session token |
+| POST | `/api/account/logout` | sign out this session (`x-account-token`) |
+| POST | `/api/account/revoke` | sign out every session of the account (`x-account-token`) |
+| GET | `/api/account/me` | `{ accountId, username, saves }` for the signed-in account |
+| GET | `/api/account/saves` | `{ saves: [{ profileId, updatedAt, revision }] }` |
+| POST | `/api/account/saves/link` | `{ profileId, recovery? }` - link this device's save to the account (`x-account-token`, optional `x-save-token`) |
 | GET | `/api/ghosts?seed=S&limit=N` | one recorded run to replay |
 | POST | `/api/ghosts` | `{ name, seed, score, frames }` - own run at session end |
 
 Save calls send `x-save-client: 2` (capability marker) and `x-save-token` once
 issued. `profileId` is a 20-character random id (`[A-Za-z0-9_-]`) kept in
-localStorage; the save token is the actual credential (LD-039).
+localStorage; the save token is the actual credential (LD-039). Account
+requests carry `x-account-token` instead; a save linked to an account accepts
+only that account's session token (LD-058).
 
 ## API base URL
 
@@ -73,6 +82,24 @@ Examples: `?api=http://localhost:8000` for local development,
   `x-save-revision` when known; a stale value gets `409` with the current
   revision instead of overwriting. The client then pulls, merges and retries
   the PUT once with the merged blob and fresh revision.
+- **Accounts and cross-device saves (LD-058).** Accounts are optional. The
+  hangar's Account row can create an account or sign in with a username and
+  password; the server stores only an scrypt hash with a per-account salt and
+  issues a random 192-bit session token (stored server-side as a SHA-256 hash,
+  sent as `x-account-token`, kept in `lumen-drift:account:v1`). The password is
+  never stored. Registering or signing in on a device links its existing cloud
+  save to the account (`POST /api/account/saves/link` proves ownership with the
+  save token or the save's recovery secret); the legacy save token and recovery
+  hash are then discarded server-side and the device uses the account session.
+  Signing in elsewhere lists the account's saves and restores the newest (or a
+  chosen) one: the client switches `profileId`, pulls, merges local and remote
+  progress with the usual `mergeSaves`, and pushes the merged blob once if it
+  differs. Sign out removes this device's session; "Revoke all" invalidates
+  every session of the account. Up to 20 sessions per account are kept (newest
+  first). A 401 from a save call means the session was revoked: the client
+  clears the stored session and keeps playing locally, with the exact same
+  offline fallback as signed-out play. `POST /api/save/:profileId/recover` is
+  refused (409) for linked saves - sign in instead.
 - On boot (never blocking) the save is pulled. If there is no local save it is
   imported. If both sides exist they are **merged** (`mergeSaves` in
   `meta.js`): `owned` unlocks and `regions` are unioned, wallet amounts
@@ -192,6 +219,7 @@ Client-side bounds are derived from the same loop math the game runs:
 | Timeout (3 s; 1.5 s at boot) | fallback seed | pull/push skipped | unavailable (quiet note) | post skipped |
 | HTTP error / 5xx | fallback seed | local copy kept | unavailable | post skipped |
 | `?api=off` or no `fetch` | cached or fallback | local only | unavailable | record locally, no post |
+| Account session revoked (401) | unaffected | session cleared, local only | unavailable | record locally, no post |
 
 Every network call resolves to `{ ok, status, error, data, updatedAt }` with
 `error` one of `null`, `"offline"`, `"timeout"` or `"http"` - nothing throws
@@ -210,6 +238,7 @@ into the game loop, and failures are silent in the UI (the board just reads
 | `lumen-drift:api-base:v1` | dev API override from `?api=` |
 | `lumen-drift:save-token:v1` | per-profile save token issued by the API (LD-039); cleared on cloud delete (LD-057) |
 | `lumen-drift:save-rev:v1` | last seen cloud save revision for CAS (LD-039); cleared on cloud delete (LD-057) |
+| `lumen-drift:account:v1` | `{ accountId, username, token }` account session (LD-058); token only, no password |
 | `lumen-drift:meta:v1` | existing meta blob (this is what the cloud save stores; includes `cloudRecovery`) |
 
 The save blob is the meta `exportSave()` object plus `profileId`; the backend
@@ -224,8 +253,11 @@ to read, overwrite or delete a claimed save. The token and recovery secret
 live in this browser's localStorage. The hangar can export the local save
 (including the recovery secret) or delete the cloud copy (LD-057). Pilot
 names, scores and ghost paths are still public to anyone reading the
-leaderboard/ghosts endpoints. Nothing else leaves the browser: no cookies, no
-fingerprinting, no email.
+leaderboard/ghosts endpoints. With an optional account (LD-058) the API also
+stores the username, a salted scrypt password hash and hashed session tokens;
+the session token lives in this browser's localStorage and can be revoked from
+the hangar. Nothing else leaves the browser: no cookies, no fingerprinting, no
+email.
 
 ## Backend implementation (LD-037/LD-038, shipped)
 
@@ -307,15 +339,22 @@ global), migration `004_ghost_expiry` (`ghosts_created_idx`), store
 in `api/src/validation.js` (applies to leaderboard/ghost names and save
 display-name fields), and tests for expiry/pruning, per-seed cap, moderation
 rejection and CORS/auth preservation.
+LD-058 adds `api/src/account-auth.js` (scrypt password hashing, 192-bit session
+tokens hashed with SHA-256, `x-account-token` parsing, 20-session cap),
+migration `005_accounts` (`accounts`, `account_sessions`, `saves.account_id`),
+account/session/link/list store methods, the `/api/account/*` routes, account
+auth integrated into save GET/PUT/DELETE/create, CORS for
+`x-account-token`/`X-Account-Token`, and tests in `api/test/` (fake store and
+Postgres integration).
 
-## Left for real accounts
+## Left for account follow-ups
 
-- Real accounts/sessions so saves can be listed and moved between devices via
-  a login rather than a local storage token.
 - Name ownership and rename policy beyond the per-seed unique best row;
   trusted server-issued run nonces/anti-cheat beyond the rate ceiling.
 - Abuse reporting / richer moderation beyond the lightweight static name
-  blocklist.
+  blocklist (LD-060).
+- Password reset / email or passkey recovery (accounts are username+password
+  only, with no recovery channel yet).
 
 ## Testing
 
@@ -325,7 +364,9 @@ rejection and CORS/auth preservation.
   JSON and cloud delete/401-retry/404/offline, leaderboard
   submit/fetch/dedupe/rank/bounds/best-only, ghost
   record/post/validate/pose interpolation/loop/fallback, empty/404 ghost pool
-  fallback and rejected-post retry (LD-059).
+  fallback and rejected-post retry (LD-059), account register/login/link/
+  restore/merge/logout/revoke/expired-session/offline fallbacks and
+  account-scoped cloud delete (LD-058).
 - `bash scripts/build.sh`, `node scripts/test-world.mjs`,
   `node scripts/test-onboarding.mjs`, `node scripts/test-meta.mjs`.
 - `node scripts/smoke.mjs .` (Playwright) runs with `?api=off` so the browser

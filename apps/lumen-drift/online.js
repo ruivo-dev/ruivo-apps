@@ -30,6 +30,7 @@ export const ONLINE_KEYS = Object.freeze({
   profile: "lumen-drift:profile-id:v1",
   token: "lumen-drift:save-token:v1",
   rev: "lumen-drift:save-rev:v1",
+  account: "lumen-drift:account:v1",
   name: "lumen-drift:pilot-name:v1",
   lastRun: "lumen-drift:last-run:v1",
   best: "lumen-drift:best-run:v1",
@@ -87,6 +88,7 @@ export function checkScoreBounds(score, seconds) {
 const UINT32_MAX = 0xffffffff;
 const PROFILE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const SAVE_TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
+const ACCOUNT_USERNAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$/;
 
 function headerTime(value) {
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;
@@ -536,6 +538,106 @@ export function createOnline(options = {}) {
   let lastPushed = "";
   let pushing = null;
 
+  // LD-058: optional account session on this device. The bearer token lives
+  // in localStorage just like the legacy save token; the password is never
+  // stored. Signed-out play continues to use the local profile/token flow.
+  function validAccount(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value) &&
+      Number.isInteger(value.accountId) && value.accountId > 0 &&
+      typeof value.username === "string" && ACCOUNT_USERNAME.test(value.username) &&
+      typeof value.token === "string" && SAVE_TOKEN.test(value.token);
+  }
+
+  let account = readJson(storage, ONLINE_KEYS.account);
+  if (!validAccount(account)) {
+    account = null;
+    if (safeGet(storage, ONLINE_KEYS.account) !== null) safeRemove(storage, ONLINE_KEYS.account);
+  }
+  let accountSaves = [];
+  let accountExpired = false;
+
+  function accountSummary() {
+    return account
+      ? { accountId: account.accountId, username: account.username, signedIn: true }
+      : null;
+  }
+
+  function persistAccount() {
+    if (account) writeJson(storage, ONLINE_KEYS.account, account);
+    else safeRemove(storage, ONLINE_KEYS.account);
+  }
+
+  function setAccount(value) {
+    if (!validAccount(value)) return null;
+    account = { accountId: value.accountId, username: value.username, token: value.token };
+    accountSaves = [];
+    accountExpired = false;
+    persistAccount();
+    return accountSummary();
+  }
+
+  function clearAccount(expired = false) {
+    account = null;
+    accountSaves = [];
+    accountExpired = !!expired;
+    persistAccount();
+  }
+
+  function accountState() {
+    return {
+      signedIn: !!account,
+      accountId: account ? account.accountId : null,
+      username: account ? account.username : "",
+      profileId,
+      saves: accountSaves.map((item) => ({ ...item })),
+      expired: accountExpired,
+    };
+  }
+
+  function accountSessionExpired(res) {
+    if (!res || res.status !== 401) return false;
+    const message = res.data && typeof res.data.error === "string" ? res.data.error : "";
+    return /account token|account sign-in/i.test(message);
+  }
+
+  function hasLocalSave() {
+    return safeGet(storage, META_KEY) !== null;
+  }
+
+  function cleanAccountSaves(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const item of raw) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      if (typeof item.profileId !== "string" || !PROFILE_ID.test(item.profileId)) continue;
+      if (seen.has(item.profileId)) continue;
+      seen.add(item.profileId);
+      out.push({
+        profileId: item.profileId,
+        updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : "",
+        revision: Number.isInteger(item.revision) && item.revision >= 0 ? item.revision : null,
+      });
+    }
+    return out;
+  }
+
+  function switchProfile(nextProfileId) {
+    if (typeof nextProfileId !== "string" || !PROFILE_ID.test(nextProfileId)) return false;
+    if (profileId === nextProfileId) return false;
+    profileId = nextProfileId;
+    safeSet(storage, ONLINE_KEYS.profile, profileId);
+    return true;
+  }
+
+  function discardLegacyCloudAuth() {
+    clearSaveToken();
+    saveRevision = null;
+    safeRemove(storage, ONLINE_KEYS.rev);
+    lastPushed = "";
+    savedRev = saveRev;
+  }
+
   // LD-039 per-profile auth token (issued by the server on first save and
   // re-issued from the local save's cloudRecovery secret if it is lost).
   let saveToken = safeGet(storage, ONLINE_KEYS.token) || "";
@@ -555,6 +657,11 @@ export function createOnline(options = {}) {
     saveToken = token;
     safeSet(storage, ONLINE_KEYS.token, token);
     return token;
+  }
+
+  function clearSaveToken() {
+    saveToken = "";
+    safeRemove(storage, ONLINE_KEYS.token);
   }
 
   // LD-039 CAS revision: sent as x-save-revision so a stale writer gets 409
@@ -581,11 +688,10 @@ export function createOnline(options = {}) {
   // remote credentials. The next local change will create a fresh cloud copy
   // and receive a new token; do not push the current state immediately.
   function clearCloudCredentials() {
-    saveToken = "";
+    clearSaveToken();
     saveRevision = null;
     lastPushed = "";
     savedRev = saveRev;
-    safeRemove(storage, ONLINE_KEYS.token);
     safeRemove(storage, ONLINE_KEYS.rev);
   }
 
@@ -645,8 +751,21 @@ export function createOnline(options = {}) {
     if (!meta) return { ok: false, imported: false, reason: "no-meta" };
     if (!net.enabled || !isOnline()) return { ok: false, imported: false, reason: "offline" };
     const hasLocal = safeGet(storage, META_KEY) !== null;
-    let res = await net.getSave(profileId, { token: saveToken });
+    const usingAccount = !!account;
+    let res = await net.getSave(profileId, usingAccount
+      ? { accountToken: account.token }
+      : { token: saveToken });
     let recovered = false;
+    if (res.status === 401 && usingAccount) {
+      if (accountSessionExpired(res)) {
+        clearAccount(true);
+        return {
+          ok: false, imported: false, reason: "account-expired",
+          unauthorized: true, expired: true, status: 401,
+        };
+      }
+      return { ok: false, imported: false, reason: "unauthorized", unauthorized: true, status: 401 };
+    }
     if (res.status === 401 && hasLocal) {
       const rec = await recoverSaveToken();
       if (rec.ok) {
@@ -736,17 +855,28 @@ export function createOnline(options = {}) {
       let payloadNow = payload;
       const send = (body) => net.putSave(profileId, body, {
         keepalive: !!opts.keepalive,
-        token: saveToken,
+        ...(account
+          ? { accountToken: account.token }
+          : { token: saveToken }),
         revision: saveRevision,
       }).then((out) => {
         if (out && out.ok) noteResponse(out);
         return out;
       });
-      let res = await send(blob);
-      if (res.status === 401) {
+      const retryAuth = async (out, body) => {
+        if (!out || out.status !== 401) return out;
+        if (account) {
+          if (accountSessionExpired(out)) {
+            clearAccount(true);
+            return { ...out, accountExpired: true };
+          }
+          return out;
+        }
         const rec = await recoverSaveToken();
-        if (rec.ok) res = await send(blob);
-      }
+        return rec.ok ? send(body) : out;
+      };
+      let res = await send(blob);
+      if (res.status === 401) res = await retryAuth(res, blob);
       // LD-039 conflict: another device wrote first. Pull, merge both sides
       // and retry once with the merged blob and the fresh revision.
       if (res.status === 409) {
@@ -763,10 +893,7 @@ export function createOnline(options = {}) {
             blob = mergedBlob;
             payloadNow = JSON.stringify(mergedBlob);
             res = await send(blob);
-            if (res.status === 401) {
-              const rec = await recoverSaveToken();
-              if (rec.ok) res = await send(blob);
-            }
+            if (res.status === 401) res = await retryAuth(res, blob);
           } else {
             res = pulled;
           }
@@ -795,7 +922,19 @@ export function createOnline(options = {}) {
     if (!net.enabled || !isOnline()) {
       return { ok: false, deleted: false, reason: "offline" };
     }
-    let res = await net.deleteSave(profileId, { token: saveToken });
+    const usingAccount = !!account;
+    const auth = () => (usingAccount ? { accountToken: account ? account.token : "" } : { token: saveToken });
+    let res = await net.deleteSave(profileId, auth());
+    if (res.status === 401 && usingAccount) {
+      if (accountSessionExpired(res)) {
+        clearAccount(true);
+        return {
+          ok: false, deleted: false, reason: "account-expired",
+          unauthorized: true, expired: true, status: 401,
+        };
+      }
+      return { ok: false, deleted: false, reason: "unauthorized", unauthorized: true, status: 401 };
+    }
     if (res.status === 401) {
       const rec = await recoverSaveToken();
       if (rec.ok) res = await net.deleteSave(profileId, { token: saveToken });
@@ -803,10 +942,12 @@ export function createOnline(options = {}) {
     if (res.ok) {
       const deleted = !(res.data && res.data.deleted === false);
       clearCloudCredentials();
+      accountSaves = accountSaves.filter((item) => item.profileId !== profileId);
       return { ok: true, deleted, reason: deleted ? "deleted" : "missing" };
     }
     if (res.status === 404) {
       clearCloudCredentials();
+      accountSaves = accountSaves.filter((item) => item.profileId !== profileId);
       return { ok: true, deleted: false, reason: "missing" };
     }
     if (res.status === 401) {
@@ -815,6 +956,373 @@ export function createOnline(options = {}) {
     return {
       ok: false,
       deleted: false,
+      reason: res.error || "http",
+      status: res.status || 0,
+    };
+  }
+
+  // ---------- Optional accounts (LD-058) ----------
+  // The account bearer token is stored in localStorage alongside the legacy
+  // save token. Password bytes are sent once to register/login and never
+  // stored. All account operations degrade to { ok: false, reason } so the
+  // local game keeps running offline.
+
+  function accountFailure(res, fallback) {
+    const message = res && res.data && typeof res.data.error === "string" ? res.data.error : "";
+    if (!res || !res.ok) {
+      if (res && res.status === 401) return "invalid-credentials";
+      if (res && res.status === 409) return "username-taken";
+      if (res && res.status === 400) return "rejected";
+    }
+    return message || fallback;
+  }
+
+  async function refreshAccountSaves() {
+    if (!account) return { ok: false, reason: "signed-out", saves: [] };
+    if (!net.enabled || !isOnline()) {
+      return { ok: false, reason: "offline", saves: accountSaves.map((item) => ({ ...item })) };
+    }
+    const res = await net.accountSaves(account.token);
+    if (res.ok && res.data && Array.isArray(res.data.saves)) {
+      accountSaves = cleanAccountSaves(res.data.saves);
+      return { ok: true, saves: accountSaves.map((item) => ({ ...item })) };
+    }
+    if (res.status === 401) {
+      clearAccount(true);
+      return { ok: false, reason: "account-expired", expired: true, saves: [] };
+    }
+    return {
+      ok: false,
+      reason: res.error || "http",
+      status: res.status || 0,
+      saves: accountSaves.map((item) => ({ ...item })),
+    };
+  }
+
+  function noteAccountSave(profileIdValue, revision, updatedAt) {
+    const existing = accountSaves.find((item) => item.profileId === profileIdValue);
+    const entry = {
+      profileId: profileIdValue,
+      updatedAt: typeof updatedAt === "string" ? updatedAt : (existing ? existing.updatedAt : ""),
+      revision: Number.isInteger(revision) && revision >= 0 ? revision : (existing ? existing.revision : null),
+    };
+    accountSaves = [entry, ...accountSaves.filter((item) => item.profileId !== profileIdValue)];
+  }
+
+  async function linkCurrentSave() {
+    if (!account) return { ok: false, linked: false, reason: "signed-out" };
+    if (!net.enabled || !isOnline()) return { ok: false, linked: false, reason: "offline" };
+    let recovery = "";
+    if (meta) {
+      try {
+        const local = meta.exportSave();
+        recovery = local && typeof local.cloudRecovery === "string" ? local.cloudRecovery : "";
+      } catch (err) {
+        recovery = "";
+      }
+    }
+    if (!saveToken && !recovery && saveRevision === null) {
+      return { ok: true, linked: false, reason: "none" };
+    }
+    const res = await net.accountLinkSave(profileId, {
+      accountToken: account.token,
+      token: saveToken,
+      recovery,
+    });
+    if (res.ok && res.data && res.data.linked) {
+      clearSaveToken();
+      const revision = Number.isInteger(res.data.revision) && res.data.revision >= 0 ? res.data.revision : null;
+      if (revision !== null) noteRevision(revision);
+      else {
+        saveRevision = null;
+        safeRemove(storage, ONLINE_KEYS.rev);
+      }
+      savedRev = saveRev;
+      lastPushed = "";
+      noteAccountSave(profileId, revision, typeof res.data.updatedAt === "string" ? res.data.updatedAt : "");
+      return {
+        ok: true,
+        linked: true,
+        alreadyLinked: !!res.data.alreadyLinked,
+        revision,
+      };
+    }
+    if (res.status === 404) return { ok: true, linked: false, reason: "none" };
+    if (res.status === 401) {
+      if (accountSessionExpired(res)) {
+        clearAccount(true);
+        return { ok: false, linked: false, reason: "account-expired", expired: true, status: 401 };
+      }
+      return { ok: false, linked: false, reason: "unauthorized", status: 401 };
+    }
+    if (res.status === 409) return { ok: false, linked: false, reason: "other-account", status: 409 };
+    return {
+      ok: false,
+      linked: false,
+      reason: res.error || "http",
+      status: res.status || 0,
+      error: res.data && typeof res.data.error === "string" ? res.data.error : null,
+    };
+  }
+
+  async function restoreAccountSave(targetProfileId) {
+    if (!account) return { ok: false, restored: false, reason: "signed-out" };
+    if (!net.enabled || !isOnline()) return { ok: false, restored: false, reason: "offline" };
+    let saves = accountSaves;
+    if (!saves.length) {
+      const listed = await refreshAccountSaves();
+      if (!listed.ok) {
+        return {
+          ok: false,
+          restored: false,
+          reason: listed.reason || "list-failed",
+          expired: !!listed.expired,
+        };
+      }
+      saves = accountSaves;
+    }
+    const wanted = typeof targetProfileId === "string" && targetProfileId ? targetProfileId : null;
+    let chosen = null;
+    if (wanted) {
+      chosen = saves.find((item) => item.profileId === wanted) || null;
+      if (!chosen) return { ok: false, restored: false, reason: "missing-save", profileId: wanted };
+    } else {
+      chosen = saves.find((item) => item.profileId === profileId) || saves[0] || null;
+    }
+    if (!chosen) {
+      return { ok: true, restored: false, reason: "no-saves", saves: [] };
+    }
+    const previousProfileId = profileId;
+    let switched = false;
+    if (chosen.profileId !== profileId) {
+      switched = switchProfile(chosen.profileId);
+    }
+    discardLegacyCloudAuth();
+    const pulled = await pullSave();
+    if (!pulled || !pulled.ok) {
+      return {
+        ok: false,
+        restored: false,
+        profileId,
+        previousProfileId,
+        switched,
+        reason: pulled ? pulled.reason : "pull-failed",
+        unauthorized: !!(pulled && pulled.unauthorized),
+        expired: !!(pulled && pulled.expired),
+        saves: accountSaves.map((item) => ({ ...item })),
+      };
+    }
+    let pushed = false;
+    let pushStatus = 0;
+    if (savePending()) {
+      const pushedRes = await flushSave();
+      pushed = !!(pushedRes && pushedRes.ok);
+      pushStatus = pushedRes && pushedRes.status ? pushedRes.status : 0;
+    }
+    if (saveRevision !== null) noteAccountSave(profileId, saveRevision, chosen.updatedAt);
+    return {
+      ok: true,
+      restored: true,
+      profileId,
+      previousProfileId,
+      switched,
+      imported: !!pulled.imported,
+      merged: !!pulled.merged,
+      recovered: !!pulled.recovered,
+      changedRemote: !!pulled.changedRemote,
+      pushed,
+      pushStatus,
+      revision: saveRevision,
+      saves: accountSaves.map((item) => ({ ...item })),
+    };
+  }
+
+  async function registerAccount(username, password) {
+    if (!net.enabled || !isOnline()) return { ok: false, reason: "offline", message: "Offline" };
+    const res = await net.accountRegister(username, password);
+    if (!res.ok) {
+      return {
+        ok: false,
+        reason: accountFailure(res, "register-failed"),
+        status: res.status || 0,
+        message: res.data && typeof res.data.error === "string" ? res.data.error : "Could not create account",
+      };
+    }
+    const data = res.data || {};
+    const accountValue = {
+      accountId: data.accountId,
+      username: data.username,
+      token: typeof data.token === "string" && data.token ? data.token : res.saveToken,
+    };
+    if (!setAccount(accountValue)) {
+      return { ok: false, reason: "invalid-response", status: res.status, message: "Account response was incomplete" };
+    }
+    const link = await linkCurrentSave();
+    if (link.expired) {
+      return { ok: false, reason: "account-expired", signedIn: false, account: null };
+    }
+    let pushed = false;
+    let pushStatus = 0;
+    if (link.ok && link.linked) {
+      await refreshAccountSaves();
+    } else if (!link.ok && link.reason === "other-account") {
+      // The local cloud profile already belongs to someone else; keep the
+      // session and local progress without reusing that profile.
+      const fresh = makeProfileId(cryptoObj, rand);
+      switchProfile(fresh);
+    } else if (hasLocalSave()) {
+      // No cloud copy exists yet for this local profile; create one under the
+      // new account immediately so another device can sign in and restore it.
+      markSaveDirty();
+      const pushRes = await flushSave();
+      pushed = !!(pushRes && pushRes.ok);
+      pushStatus = pushRes && pushRes.status ? pushRes.status : 0;
+      if (pushed) await refreshAccountSaves();
+    }
+    return {
+      ok: true,
+      signedIn: true,
+      account: accountSummary(),
+      linked: !!(link.ok && link.linked),
+      alreadyLinked: !!(link.ok && link.alreadyLinked),
+      linkReason: link.reason || null,
+      revision: saveRevision,
+      pushed,
+      pushStatus,
+      saves: accountSaves.map((item) => ({ ...item })),
+    };
+  }
+
+  async function loginAccount(username, password, opts = {}) {
+    if (!net.enabled || !isOnline()) return { ok: false, reason: "offline", message: "Offline" };
+    const res = await net.accountLogin(username, password);
+    if (!res.ok) {
+      const reason = res.status === 401 ? "invalid-credentials" : accountFailure(res, "login-failed");
+      return {
+        ok: false,
+        reason,
+        status: res.status || 0,
+        message: res.status === 401 ? "Invalid username or password" : (res.data && res.data.error) || "Could not sign in",
+      };
+    }
+    const data = res.data || {};
+    const accountValue = {
+      accountId: data.accountId,
+      username: data.username,
+      token: typeof data.token === "string" && data.token ? data.token : res.saveToken,
+    };
+    if (!setAccount(accountValue)) {
+      return { ok: false, reason: "invalid-response", status: res.status, message: "Account response was incomplete" };
+    }
+    const listed = await refreshAccountSaves();
+    if (!listed.ok) {
+      if (listed.reason === "account-expired") {
+        return { ok: false, reason: "account-expired", signedIn: false, account: null };
+      }
+      return {
+        ok: false,
+        reason: listed.reason || "list-failed",
+        signedIn: true,
+        account: accountSummary(),
+        saves: [],
+      };
+    }
+    if (accountSaves.length === 0) {
+      // The account has no cloud saves yet. Link this device's local cloud
+      // save if one exists, otherwise keep the local profile and create the
+      // first account save when the local save is flushed.
+      let link = null;
+      if (saveToken || saveRevision !== null || hasLocalSave()) {
+        link = await linkCurrentSave();
+        if (link.expired) {
+          return { ok: false, reason: "account-expired", signedIn: false, account: null };
+        }
+        if (link.ok && link.linked) await refreshAccountSaves();
+      }
+      if (accountSaves.length > 0) {
+        const restore = await restoreAccountSave();
+        return {
+          ok: restore.ok,
+          signedIn: true,
+          account: accountSummary(),
+          linked: true,
+          restored: restore.restored,
+          merge: restore,
+          saves: accountSaves.map((item) => ({ ...item })),
+          reason: restore.reason || null,
+        };
+      }
+      let pushed = false;
+      let pushStatus = 0;
+      if (hasLocalSave()) {
+        markSaveDirty();
+        const pushRes = await flushSave();
+        pushed = !!(pushRes && pushRes.ok);
+        pushStatus = pushRes && pushRes.status ? pushRes.status : 0;
+        if (pushed) await refreshAccountSaves();
+      }
+      return {
+        ok: true,
+        signedIn: true,
+        account: accountSummary(),
+        linked: false,
+        linkReason: link ? link.reason : "none",
+        restored: false,
+        pushed,
+        pushStatus,
+        saves: accountSaves.map((item) => ({ ...item })),
+      };
+    }
+    const restore = await restoreAccountSave(opts.profileId);
+    const out = {
+      ok: restore.ok,
+      signedIn: true,
+      account: accountSummary(),
+      linked: false,
+      restored: restore.restored,
+      merge: restore,
+      saves: accountSaves.map((item) => ({ ...item })),
+      reason: restore.reason || null,
+    };
+    if (!restore.ok && restore.expired) {
+      out.signedIn = false;
+      out.account = null;
+    }
+    return out;
+  }
+
+  async function logoutAccount() {
+    if (!account) return { ok: true, signedOut: true, alreadySignedOut: true, server: false, reason: null };
+    const token = account.token;
+    let server = false;
+    let reason = null;
+    if (net.enabled && isOnline()) {
+      const res = await net.accountLogout(token);
+      if (res.ok || res.status === 401) server = true;
+      else reason = res.error || "http";
+    } else {
+      reason = "offline";
+    }
+    if (account && account.token === token) clearAccount(false);
+    return { ok: true, signedOut: true, server, reason };
+  }
+
+  async function revokeAccountSessions() {
+    if (!account) return { ok: false, reason: "signed-out", revoked: 0 };
+    if (!net.enabled || !isOnline()) return { ok: false, reason: "offline", revoked: 0 };
+    const res = await net.accountRevoke(account.token);
+    if (res.ok && res.data && res.data.ok) {
+      const revoked = Number.isInteger(res.data.revoked) && res.data.revoked >= 0 ? res.data.revoked : 0;
+      clearAccount(false);
+      return { ok: true, signedOut: true, revoked };
+    }
+    if (res.status === 401) {
+      clearAccount(true);
+      return { ok: true, signedOut: true, revoked: 0, expired: true };
+    }
+    return {
+      ok: false,
+      revoked: 0,
       reason: res.error || "http",
       status: res.status || 0,
     };
@@ -1112,6 +1620,15 @@ export function createOnline(options = {}) {
     deleteCloudSave,
     backupSave,
     update,
+
+    accountState,
+    refreshAccountSaves,
+    registerAccount,
+    loginAccount,
+    logoutAccount,
+    revokeAccountSessions,
+    restoreAccountSave,
+    linkCurrentSave,
 
     fetchLeaderboard,
     submitScore,

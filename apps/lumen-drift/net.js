@@ -192,12 +192,19 @@ export function createNet(options = {}) {
     }
   }
 
-  function saveHeaders(token, extra, revision) {
+  function saveHeaders(token, extra, revision, accountToken) {
     const headers = { "x-save-client": "2" };
     if (token) headers["x-save-token"] = token;
+    if (accountToken) headers["x-account-token"] = accountToken;
     if (Number.isSafeInteger(revision) && revision >= 0) {
       headers["x-save-revision"] = String(revision);
     }
+    return { ...headers, ...(extra || {}) };
+  }
+
+  function accountHeaders(token, extra) {
+    const headers = {};
+    if (token) headers["x-account-token"] = token;
     return { ...headers, ...(extra || {}) };
   }
 
@@ -219,11 +226,11 @@ export function createNet(options = {}) {
     submitScore: (entry, opts) => request("POST", "/api/leaderboard", { ...opts, body: entry }),
     getSave: (profileId, opts = {}) => request("GET", "/api/save/" + encodeURIComponent(profileId), {
       ...opts,
-      headers: saveHeaders(opts.token, opts.headers),
+      headers: saveHeaders(opts.token, opts.headers, undefined, opts.accountToken),
     }),
     putSave: (profileId, blob, opts = {}) => request("PUT", "/api/save/" + encodeURIComponent(profileId), {
       ...opts,
-      headers: saveHeaders(opts.token, opts.headers, opts.revision),
+      headers: saveHeaders(opts.token, opts.headers, opts.revision, opts.accountToken),
       body: blob,
     }),
     recoverSave: (profileId, recovery, opts = {}) => request(
@@ -234,8 +241,43 @@ export function createNet(options = {}) {
     // LD-057: remove the cloud copy (local progress is untouched).
     deleteSave: (profileId, opts = {}) => request("DELETE", "/api/save/" + encodeURIComponent(profileId), {
       ...opts,
-      headers: saveHeaders(opts.token, opts.headers),
+      headers: saveHeaders(opts.token, opts.headers, undefined, opts.accountToken),
     }),
+
+    // LD-058: optional accounts and cross-device cloud saves.
+    accountRegister: (username, password, opts = {}) => request("POST", "/api/account/register", {
+      ...opts,
+      body: { username, password },
+    }),
+    accountLogin: (username, password, opts = {}) => request("POST", "/api/account/login", {
+      ...opts,
+      body: { username, password },
+    }),
+    accountMe: (token, opts = {}) => request("GET", "/api/account/me", {
+      ...opts,
+      headers: accountHeaders(token, opts.headers),
+    }),
+    accountSaves: (token, opts = {}) => request("GET", "/api/account/saves", {
+      ...opts,
+      headers: accountHeaders(token, opts.headers),
+    }),
+    accountLogout: (token, opts = {}) => request("POST", "/api/account/logout", {
+      ...opts,
+      headers: accountHeaders(token, opts.headers),
+    }),
+    accountRevoke: (token, opts = {}) => request("POST", "/api/account/revoke", {
+      ...opts,
+      headers: accountHeaders(token, opts.headers),
+    }),
+    accountLinkSave: (profileId, opts = {}) => {
+      const body = { profileId };
+      if (typeof opts.recovery === "string" && opts.recovery) body.recovery = opts.recovery;
+      return request("POST", "/api/account/saves/link", {
+        ...opts,
+        headers: saveHeaders(opts.token, opts.headers, undefined, opts.accountToken),
+        body,
+      });
+    },
     listGhosts: (opts = {}) => request("GET", "/api/ghosts", {
       ...opts,
       query: { seed: opts.seed, limit: opts.limit },

@@ -3262,6 +3262,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       if (photo.active) photo.setActive(false);
       if (controls.legendOpen) controls.toggleLegend(false);
       resetCloudDeleteConfirm();
+      refreshAccountPanel().catch(() => {});
     },
   });
   function applyMetaLoadout() {
@@ -3385,6 +3386,186 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     });
 
     cloudActionsEl.append(exportBtn, cloudDeleteBtn);
+  }
+
+  // LD-058: optional account sign-in and cross-device restore. The panel is
+  // separate from #hangar-cloud-actions so the local/cloud-token controls are
+  // untouched for signed-out players. Every action degrades to a quiet note
+  // when offline; the local save always keeps playing.
+  const accountBodyEl = document.getElementById("hangar-account-body");
+  const accountStatusEl = document.getElementById("hangar-account-status");
+  let accountFormMode = "";
+  let accountBusy = false;
+  let accountRevokeArmed = false;
+
+  function setAccountStatus(text) {
+    if (accountStatusEl) accountStatusEl.textContent = text;
+  }
+
+  function shortProfile(id) {
+    const value = String(id || "");
+    if (value.length <= 14) return value || "local";
+    return value.slice(0, 6) + "\u2026" + value.slice(-4);
+  }
+
+  function accountNote(text) {
+    const note = document.createElement("p");
+    note.className = "hangar-account-note";
+    note.textContent = text;
+    return note;
+  }
+
+  function accountBtn(label, kind) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "hangar-cloud-btn" + (kind ? " " + kind : "");
+    btn.textContent = label;
+    return btn;
+  }
+
+  function accountReason(res) {
+    const reason = res && res.reason;
+    if (reason === "offline" || reason === "timeout") return "Offline. Account actions need a connection.";
+    if (reason === "invalid-credentials") return "Invalid username or password.";
+    if (reason === "username-taken") return "That username is already taken.";
+    if (reason === "rejected") return "Check the username (3-32 chars) and password (8+ chars).";
+    if (reason === "account-expired") return "Session expired. Sign in again.";
+    if (reason === "other-account") return "This cloud save belongs to another account.";
+    if (reason === "missing-save") return "That cloud save no longer exists.";
+    return "Account action failed. Local save is unchanged.";
+  }
+
+  function renderAccount() {
+    if (!accountBodyEl) return;
+    const state = online.accountState();
+    accountBodyEl.textContent = "";
+    const row = document.createElement("div");
+    row.className = "hangar-cloud-actions";
+    if (state.signedIn) {
+      const who = document.createElement("span");
+      who.className = "hangar-account-who";
+      who.textContent = state.username;
+      row.append(who);
+      const out = accountBtn("Sign out");
+      out.addEventListener("click", () => runAccount(async () => online.logoutAccount(), "Signed out on this device."));
+      const revoke = accountBtn(accountRevokeArmed ? "Confirm revoke?" : "Revoke all", accountRevokeArmed ? "is-armed" : "is-danger");
+      revoke.addEventListener("click", () => {
+        if (!accountRevokeArmed) {
+          accountRevokeArmed = true;
+          setAccountStatus("Press again to sign out every device for this account.");
+          renderAccount();
+          return;
+        }
+        accountRevokeArmed = false;
+        runAccount(async () => online.revokeAccountSessions(), "All account sessions revoked.");
+      });
+      row.append(out, revoke);
+      accountBodyEl.append(row);
+      if (state.saves.length === 0) {
+        accountBodyEl.append(accountNote("No cloud saves on this account yet."));
+      } else {
+        const list = document.createElement("ul");
+        list.className = "hangar-account-saves";
+        for (const item of state.saves) {
+          const li = document.createElement("li");
+          const label = document.createElement("span");
+          const isCurrent = item.profileId === state.profileId;
+          label.className = "hangar-account-save" + (isCurrent ? " is-current" : "");
+          label.textContent = shortProfile(item.profileId) + (isCurrent ? " \u00b7 this device" : "");
+          li.append(label);
+          if (!isCurrent) {
+            const restore = accountBtn("Restore");
+            restore.addEventListener("click", () => {
+              runAccount(async () => online.restoreAccountSave(item.profileId), "Cloud save restored and merged.");
+            });
+            li.append(restore);
+          }
+          list.append(li);
+        }
+        accountBodyEl.append(list);
+      }
+    } else {
+      if (state.expired) accountBodyEl.append(accountNote("Session expired. Sign in again."));
+      const sign = accountBtn("Sign in");
+      sign.addEventListener("click", () => { accountFormMode = "login"; renderAccount(); });
+      const create = accountBtn("Create account");
+      create.addEventListener("click", () => { accountFormMode = "register"; renderAccount(); });
+      row.append(sign, create);
+      accountBodyEl.append(row);
+    }
+    if (accountFormMode && !state.signedIn) {
+      const form = document.createElement("form");
+      form.className = "hangar-account-form";
+      const user = document.createElement("input");
+      user.type = "text";
+      user.name = "username";
+      user.placeholder = "Username";
+      user.autocomplete = "username";
+      user.maxLength = 32;
+      const pass = document.createElement("input");
+      pass.type = "password";
+      pass.name = "password";
+      pass.placeholder = "Password";
+      pass.autocomplete = accountFormMode === "register" ? "new-password" : "current-password";
+      const submit = accountBtn(accountFormMode === "register" ? "Create" : "Sign in");
+      submit.type = "submit";
+      const cancel = accountBtn("Cancel");
+      cancel.addEventListener("click", () => { accountFormMode = ""; renderAccount(); });
+      form.append(user, pass, submit, cancel);
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const username = user.value.trim();
+        const password = pass.value;
+        if (!username || !password) {
+          setAccountStatus("Enter a username and password.");
+          return;
+        }
+        if (accountFormMode === "register") {
+          runAccount(async () => online.registerAccount(username, password), "Account created.");
+        } else {
+          runAccount(async () => online.loginAccount(username, password), "Signed in.");
+        }
+      });
+      accountBodyEl.append(form);
+      if (typeof user.focus === "function") user.focus();
+    }
+  }
+
+  async function runAccount(action, successNote) {
+    if (accountBusy) return;
+    accountBusy = true;
+    setAccountStatus("Working...");
+    let res = null;
+    try {
+      res = await action();
+    } catch (err) {
+      res = { ok: false, reason: "error" };
+    }
+    accountBusy = false;
+    if (res && res.ok) {
+      accountFormMode = "";
+      applyMetaLoadout();
+      meta.render();
+      const merge = res.merge || res;
+      let note = successNote;
+      if (merge && merge.merged) note += " Local and cloud progress were merged.";
+      if (merge && merge.pushStatus === 409) note += " Cloud copy was stale; retry in a moment.";
+      setAccountStatus(note);
+    } else {
+      setAccountStatus(accountReason(res));
+    }
+    renderAccount();
+  }
+
+  async function refreshAccountPanel() {
+    renderAccount();
+    if (!online.accountState().signedIn) return;
+    await online.refreshAccountSaves();
+    renderAccount();
+  }
+
+  if (accountBodyEl) {
+    renderAccount();
   }
 
   let boardSubmitError = "";

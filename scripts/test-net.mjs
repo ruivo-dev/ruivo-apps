@@ -679,6 +679,390 @@ assert.equal(putFetch.calls.length, beforeTick + 1, "the tick pushed after the t
   assert.equal(noLocalFetch.calls.length, 1, "no recovery attempted without a local save");
 }
 
+// ---------- LD-058: optional accounts and cross-device saves ----------
+
+// net.js account routes: bearer header, bodies and link payload.
+{
+  const accountToken = "A".repeat(32);
+  const saveToken = "S".repeat(32);
+  const accountFetch = mockFetch((call) => jsonResponse({ ok: true }));
+  const accountNet = createNet({ baseUrl: "https://api.test", fetch: accountFetch, timeoutMs: 50 });
+  await accountNet.accountRegister("Ada", "password1");
+  assert.equal(accountFetch.calls[0].url, "https://api.test/api/account/register");
+  assert.deepEqual(accountFetch.calls[0].body, { username: "Ada", password: "password1" });
+  await accountNet.accountLogin("Ada", "password1");
+  assert.equal(accountFetch.calls.at(-1).url, "https://api.test/api/account/login");
+  await accountNet.accountSaves(accountToken);
+  assert.equal(accountFetch.calls.at(-1).opts.headers["x-account-token"], accountToken);
+  await accountNet.accountLogout(accountToken);
+  assert.equal(accountFetch.calls.at(-1).method, "POST");
+  await accountNet.accountRevoke(accountToken);
+  assert.equal(accountFetch.calls.at(-1).url, "https://api.test/api/account/revoke");
+  await accountNet.accountLinkSave("p_link", { accountToken, token: saveToken, recovery: "R".repeat(24) });
+  const linkCall = accountFetch.calls.at(-1);
+  assert.equal(linkCall.url, "https://api.test/api/account/saves/link");
+  assert.equal(linkCall.opts.headers["x-account-token"], accountToken);
+  assert.equal(linkCall.opts.headers["x-save-token"], saveToken);
+  assert.equal(linkCall.body.profileId, "p_link");
+  assert.equal(linkCall.body.recovery, "R".repeat(24));
+}
+
+// Register on a device with an existing cloud save: link it, discard the
+// legacy token and keep the account session in localStorage.
+{
+  const accountToken = "A".repeat(32);
+  const legacyToken = "L".repeat(32);
+  const recovery = "R".repeat(24);
+  const regStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_reg",
+    "lumen-drift:save-token:v1": legacyToken,
+    "lumen-drift:save-rev:v1": "2",
+  });
+  const regMeta = createMetaState({ storage: regStore, now: () => 1000 });
+  regMeta.importSave({ v: 1, profileId: "p_reg", cloudRecovery: recovery, lumen: 4, updatedAt: 1000 });
+  const regFetch = mockFetch((call) => {
+    if (call.method === "POST" && call.url.endsWith("/api/account/register")) {
+      return jsonResponse({ accountId: 7, username: "Ada", token: accountToken }, {
+        status: 201, headers: { "x-account-token": accountToken },
+      });
+    }
+    if (call.method === "POST" && call.url.endsWith("/api/account/saves/link")) {
+      assert.equal(call.opts.headers["x-account-token"], accountToken);
+      assert.equal(call.opts.headers["x-save-token"], legacyToken);
+      assert.equal(call.body.profileId, "p_reg");
+      assert.equal(call.body.recovery, recovery);
+      return jsonResponse({
+        profileId: "p_reg", accountId: 7, linked: true, tokenDiscarded: true, revision: 3,
+      }, { headers: { "x-save-revision": "3" } });
+    }
+    if (call.method === "GET" && call.url.endsWith("/api/account/saves")) {
+      return jsonResponse({ saves: [{ profileId: "p_reg", updatedAt: "2026-12-19T00:00:00Z", revision: 3 }] });
+    }
+    return jsonResponse({ error: "unexpected" }, { status: 500 });
+  });
+  const regOnline = createOnline({ storage: regStore, fetch: regFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  regOnline.attachMeta({
+    exportSave: () => regMeta.exportSave(),
+    importSave: (blob) => regMeta.importSave(blob),
+    snapshot: () => regMeta.snapshot(),
+  });
+  const reg = await regOnline.registerAccount("Ada", "password1");
+  assert.equal(reg.ok, true);
+  assert.equal(reg.signedIn, true);
+  assert.equal(reg.linked, true);
+  assert.equal(reg.revision, 3);
+  assert.equal(regOnline.accountState().signedIn, true);
+  assert.equal(regOnline.accountState().username, "Ada");
+  assert.equal(regOnline.accountState().saves[0].profileId, "p_reg");
+  assert.equal(regStore.getItem("lumen-drift:save-token:v1"), null, "the legacy token is discarded after linking");
+  assert.equal(regStore.getItem("lumen-drift:save-rev:v1"), "3", "the linked revision is stored");
+  const storedAccount = JSON.parse(regStore.getItem("lumen-drift:account:v1"));
+  assert.equal(storedAccount.token, accountToken);
+  assert.equal(storedAccount.accountId, 7);
+}
+
+// Register with no cloud copy yet creates one under the account.
+{
+  const accountToken = "B".repeat(32);
+  const freshStore = fakeStorage({ "lumen-drift:profile-id:v1": "p_fresh" });
+  const freshMeta = createMetaState({ storage: freshStore, now: () => 1000 });
+  freshMeta.awardEvent({ kind: "payout" });
+  const freshFetch = mockFetch((call) => {
+    if (call.url.endsWith("/api/account/register")) {
+      return jsonResponse({ accountId: 8, username: "Bo1", token: accountToken }, { status: 201 });
+    }
+    if (call.url.endsWith("/api/account/saves/link")) {
+      return jsonResponse({ error: "no save for this profile" }, { status: 404 });
+    }
+    if (call.method === "PUT") {
+      assert.equal(call.opts.headers["x-account-token"], accountToken);
+      assert.equal(call.opts.headers["x-save-token"], undefined);
+      assert.equal(call.body.profileId, "p_fresh");
+      return jsonResponse({ profileId: "p_fresh", updatedAt: "3000", revision: 1, accountId: 8 }, {
+        headers: { "x-save-revision": "1" },
+      });
+    }
+    if (call.url.endsWith("/api/account/saves")) {
+      return jsonResponse({ saves: [{ profileId: "p_fresh", updatedAt: "3000", revision: 1 }] });
+    }
+    return jsonResponse({ error: "unexpected" }, { status: 500 });
+  });
+  const freshOnline = createOnline({ storage: freshStore, fetch: freshFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  freshOnline.attachMeta({
+    exportSave: () => freshMeta.exportSave(),
+    importSave: (blob) => freshMeta.importSave(blob),
+    snapshot: () => freshMeta.snapshot(),
+  });
+  const fresh = await freshOnline.registerAccount("Bo", "password2");
+  assert.equal(fresh.ok, true);
+  assert.equal(fresh.linked, false);
+  assert.equal(fresh.pushed, true);
+  assert.equal(freshOnline.accountState().saves[0].profileId, "p_fresh");
+  assert.equal(freshStore.getItem("lumen-drift:save-token:v1"), null, "account saves do not use legacy tokens");
+  assert.equal(freshStore.getItem("lumen-drift:save-rev:v1"), "1");
+}
+
+// Login on another device: switch to the account save, merge local progress,
+// then push the merged blob once with the account token.
+{
+  const accountToken = "C".repeat(32);
+  const recovery = "D".repeat(24);
+  const localStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_device",
+    "lumen-drift:save-token:v1": "T".repeat(32),
+    "lumen-drift:save-rev:v1": "2",
+  });
+  const localMeta = createMetaState({ storage: localStore, now: () => 1000 });
+  localMeta.importSave({
+    v: 1, profileId: "p_device", cloudRecovery: recovery, lumen: 5,
+    owned: { "skin:kite-classic": true }, updatedAt: 1000,
+  });
+  const remote = {
+    v: 1, profileId: "p_account", cloudRecovery: recovery, lumen: 10, earned: 10,
+    owned: { "skin:ember-moth": true }, equipped: { skin: "ember-moth" }, updatedAt: 2000,
+  };
+  const loginFetch = mockFetch((call) => {
+    if (call.url.endsWith("/api/account/login")) {
+      return jsonResponse({ accountId: 9, username: "Ada", token: accountToken });
+    }
+    if (call.url.endsWith("/api/account/saves")) {
+      return jsonResponse({ saves: [{ profileId: "p_account", updatedAt: "2026-12-19T00:00:00Z", revision: 4 }] });
+    }
+    if (call.method === "GET" && call.url.endsWith("/api/save/p_account")) {
+      assert.equal(call.opts.headers["x-account-token"], accountToken);
+      assert.equal(call.opts.headers["x-save-token"], undefined);
+      return jsonResponse(remote, { headers: { "x-save-revision": "4", "x-save-updated-at": "2000" } });
+    }
+    if (call.method === "PUT" && call.url.endsWith("/api/save/p_account")) {
+      assert.equal(call.opts.headers["x-account-token"], accountToken);
+      assert.equal(call.opts.headers["x-save-token"], undefined);
+      assert.equal(call.opts.headers["x-save-revision"], "4");
+      assert.ok(call.body.lumen >= 10, "the merged wallet keeps the larger balance");
+      assert.equal(call.body.owned["skin:kite-classic"], true, "local unlocks survive the merge");
+      assert.equal(call.body.owned["skin:ember-moth"], true, "remote unlocks survive the merge");
+      return jsonResponse({ profileId: "p_account", updatedAt: "4000", revision: 5 }, {
+        headers: { "x-save-revision": "5" },
+      });
+    }
+    return jsonResponse({ error: "unexpected" }, { status: 500 });
+  });
+  const loginOnline = createOnline({ storage: localStore, fetch: loginFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  loginOnline.attachMeta({
+    exportSave: () => localMeta.exportSave(),
+    importSave: (blob) => localMeta.importSave(blob),
+    snapshot: () => localMeta.snapshot(),
+  });
+  const login = await loginOnline.loginAccount("Ada", "password1");
+  assert.equal(login.ok, true);
+  assert.equal(login.signedIn, true);
+  assert.equal(login.restored, true);
+  assert.equal(login.merge.switched, true);
+  assert.equal(login.merge.pushed, true);
+  assert.equal(loginOnline.profileId, "p_account");
+  assert.equal(localStore.getItem("lumen-drift:profile-id:v1"), "p_account");
+  assert.equal(localStore.getItem("lumen-drift:save-token:v1"), null, "the old device token is discarded");
+  assert.equal(localStore.getItem("lumen-drift:save-rev:v1"), "5");
+  assert.equal(localMeta.snapshot().lumen, 10);
+  assert.equal(localMeta.isOwned("skin:kite-classic"), true);
+  assert.equal(localMeta.isOwned("skin:ember-moth"), true);
+  assert.equal(loginOnline.accountState().saves[0].profileId, "p_account");
+}
+
+// An explicit save choice restores that save, not the newest one.
+{
+  const accountToken = "E".repeat(32);
+  const pickStore = fakeStorage({ "lumen-drift:profile-id:v1": "p_current" });
+  const pickMeta = createMetaState({ storage: pickStore, now: () => 1000 });
+  pickMeta.importSave({ v: 1, profileId: "p_current", cloudRecovery: "G".repeat(24), lumen: 1, updatedAt: 1000 });
+  const pickFetch = mockFetch((call) => {
+    if (call.url.endsWith("/api/account/login")) {
+      return jsonResponse({ accountId: 10, username: "Cyd", token: accountToken });
+    }
+    if (call.url.endsWith("/api/account/saves")) {
+      return jsonResponse({ saves: [
+        { profileId: "p_newest", updatedAt: "2026-12-19T02:00:00Z", revision: 2 },
+        { profileId: "p_older", updatedAt: "2026-12-18T02:00:00Z", revision: 1 },
+      ] });
+    }
+    if (call.method === "GET" && call.url.endsWith("/api/save/p_older")) {
+      return jsonResponse({ v: 1, profileId: "p_older", cloudRecovery: "G".repeat(24), lumen: 8, updatedAt: 3000 }, {
+        headers: { "x-save-revision": "1" },
+      });
+    }
+    if (call.method === "PUT") {
+      return jsonResponse({ profileId: "p_older", updatedAt: "4000", revision: 2 }, {
+        headers: { "x-save-revision": "2" },
+      });
+    }
+    return jsonResponse({ error: "unexpected" }, { status: 500 });
+  });
+  const pickOnline = createOnline({ storage: pickStore, fetch: pickFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  pickOnline.attachMeta({
+    exportSave: () => pickMeta.exportSave(),
+    importSave: (blob) => pickMeta.importSave(blob),
+    snapshot: () => pickMeta.snapshot(),
+  });
+  const pick = await pickOnline.loginAccount("Cy", "password3", { profileId: "p_older" });
+  assert.equal(pick.ok, true);
+  assert.equal(pickOnline.profileId, "p_older");
+  assert.equal(pickMeta.snapshot().lumen, 8);
+  assert.ok(pickFetch.calls.some((call) => call.method === "GET" && call.url.endsWith("/api/save/p_older")));
+  assert.ok(!pickFetch.calls.some((call) => call.url.endsWith("/api/save/p_newest")), "the explicit choice wins");
+}
+
+// Login with no account saves links this device's cloud save; logout and
+// revoke clear the local session; offline sign-out still works locally.
+{
+  const accountToken = "F".repeat(32);
+  const linkStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_link",
+    "lumen-drift:save-token:v1": "H".repeat(32),
+  });
+  const linkMeta = createMetaState({ storage: linkStore, now: () => 1000 });
+  linkMeta.importSave({ v: 1, profileId: "p_link", cloudRecovery: "I".repeat(24), lumen: 6, updatedAt: 1000 });
+  let linkDone = false;
+  const linkFetch = mockFetch((call) => {
+    if (call.url.endsWith("/api/account/login")) {
+      return jsonResponse({ accountId: 11, username: "Dee", token: accountToken });
+    }
+    if (call.url.endsWith("/api/account/saves/link")) {
+      linkDone = true;
+      return jsonResponse({ profileId: "p_link", linked: true, tokenDiscarded: true, revision: 2 }, {
+        headers: { "x-save-revision": "2" },
+      });
+    }
+    if (call.url.endsWith("/api/account/saves")) {
+      return jsonResponse({ saves: linkDone
+        ? [{ profileId: "p_link", updatedAt: "2026-12-19T00:00:00Z", revision: 2 }]
+        : [] });
+    }
+    if (call.method === "GET" && call.url.endsWith("/api/save/p_link")) {
+      return jsonResponse({ v: 1, profileId: "p_link", cloudRecovery: "I".repeat(24), lumen: 6, updatedAt: 1000 }, {
+        headers: { "x-save-revision": "2" },
+      });
+    }
+    return jsonResponse({ error: "unexpected" }, { status: 500 });
+  });
+  const linkOnline = createOnline({ storage: linkStore, fetch: linkFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  linkOnline.attachMeta({
+    exportSave: () => linkMeta.exportSave(),
+    importSave: (blob) => linkMeta.importSave(blob),
+    snapshot: () => linkMeta.snapshot(),
+  });
+  const linkedLogin = await linkOnline.loginAccount("Dee", "password4");
+  assert.equal(linkedLogin.ok, true);
+  assert.equal(linkedLogin.linked, true);
+  assert.equal(linkedLogin.restored, true);
+  assert.equal(linkStore.getItem("lumen-drift:save-token:v1"), null);
+
+  let logoutCall = null;
+  const outFetch = mockFetch((call) => {
+    logoutCall = call;
+    return jsonResponse({ ok: true, accountId: 11 });
+  });
+  const outOnline = createOnline({ storage: linkStore, fetch: outFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  const signedOut = await outOnline.logoutAccount();
+  assert.equal(signedOut.ok, true);
+  assert.equal(signedOut.server, true);
+  assert.equal(logoutCall.opts.headers["x-account-token"], accountToken);
+  assert.equal(linkStore.getItem("lumen-drift:account:v1"), null, "sign-out clears the local session");
+  assert.equal(linkStore.getItem("lumen-drift:profile-id:v1"), "p_link", "local progress keeps its profile");
+
+  const revStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_rev",
+    "lumen-drift:account:v1": JSON.stringify({ accountId: 12, username: "Eve", token: "J".repeat(32) }),
+  });
+  const revFetch = mockFetch((call) => {
+    assert.equal(call.url.endsWith("/api/account/revoke"), true);
+    assert.equal(call.opts.headers["x-account-token"], "J".repeat(32));
+    return jsonResponse({ ok: true, accountId: 12, revoked: 2 });
+  });
+  const revOnline = createOnline({ storage: revStore, fetch: revFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  const revoked = await revOnline.revokeAccountSessions();
+  assert.deepEqual(revoked, { ok: true, signedOut: true, revoked: 2 });
+  assert.equal(revStore.getItem("lumen-drift:account:v1"), null);
+
+  const offStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_offacc",
+    "lumen-drift:account:v1": JSON.stringify({ accountId: 13, username: "Fox", token: "K".repeat(32) }),
+  });
+  const offOnline = createOnline({ storage: offStore, fetch: () => { throw new Error("must not call"); }, isOnline: () => false, now: () => DAY, crypto: null });
+  const offOut = await offOnline.logoutAccount();
+  assert.equal(offOut.ok, true);
+  assert.equal(offOut.server, false);
+  assert.equal(offOut.reason, "offline");
+  assert.equal(offStore.getItem("lumen-drift:account:v1"), null, "offline sign-out still clears the local token");
+}
+
+// A revoked session on a save call signs the device out locally and falls
+// back to local play; offline account actions stay quiet.
+{
+  const expiredStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_exp",
+    "lumen-drift:account:v1": JSON.stringify({ accountId: 14, username: "Gus", token: "L".repeat(32) }),
+  });
+  const expiredMeta = createMetaState({ storage: expiredStore, now: () => 1000 });
+  expiredMeta.importSave({ v: 1, profileId: "p_exp", cloudRecovery: "M".repeat(24), lumen: 2, updatedAt: 1000 });
+  const expiredFetch = mockFetch(() => jsonResponse({ error: "invalid account token" }, { status: 401 }));
+  const expiredOnline = createOnline({ storage: expiredStore, fetch: expiredFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  expiredOnline.attachMeta({
+    exportSave: () => expiredMeta.exportSave(),
+    importSave: (blob) => expiredMeta.importSave(blob),
+    snapshot: () => expiredMeta.snapshot(),
+  });
+  const expiredPull = await expiredOnline.pullSave();
+  assert.equal(expiredPull.ok, false);
+  assert.equal(expiredPull.reason, "account-expired");
+  assert.equal(expiredPull.expired, true);
+  assert.equal(expiredStore.getItem("lumen-drift:account:v1"), null);
+  assert.equal(expiredOnline.accountState().expired, true);
+  assert.equal(expiredMeta.snapshot().lumen, 2, "local play keeps its save");
+
+  const offlineAccount = createOnline({
+    storage: fakeStorage({ "lumen-drift:profile-id:v1": "p_quiet" }),
+    fetch: () => { throw new Error("must not call"); },
+    isOnline: () => false,
+    now: () => DAY,
+    crypto: null,
+  });
+  assert.equal((await offlineAccount.registerAccount("Ada", "password1")).reason, "offline");
+  assert.equal((await offlineAccount.loginAccount("Ada", "password1")).reason, "offline");
+  assert.equal((await offlineAccount.refreshAccountSaves()).reason, "signed-out");
+  assert.equal((await offlineAccount.restoreAccountSave()).reason, "signed-out");
+  assert.equal((await offlineAccount.revokeAccountSessions()).reason, "signed-out");
+}
+
+// Account save delete uses the account header, drops the local list entry and
+// keeps local progress.
+{
+  const accountToken = "N".repeat(32);
+  const delStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_acctdel",
+    "lumen-drift:account:v1": JSON.stringify({ accountId: 15, username: "Hal", token: accountToken }),
+    "lumen-drift:save-rev:v1": "3",
+  });
+  const delMeta = createMetaState({ storage: delStore, now: () => 1000 });
+  delMeta.importSave({ v: 1, profileId: "p_acctdel", cloudRecovery: "O".repeat(24), lumen: 9, updatedAt: 1000 });
+  const delFetch = mockFetch((call) => {
+    if (call.method === "DELETE") {
+      assert.equal(call.opts.headers["x-account-token"], accountToken);
+      return jsonResponse({ profileId: "p_acctdel", deleted: true });
+    }
+    return jsonResponse({ error: "unexpected" }, { status: 500 });
+  });
+  const delOnline = createOnline({ storage: delStore, fetch: delFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  delOnline.attachMeta({
+    exportSave: () => delMeta.exportSave(),
+    importSave: (blob) => delMeta.importSave(blob),
+    snapshot: () => delMeta.snapshot(),
+  });
+  const deleted = await delOnline.deleteCloudSave();
+  assert.deepEqual(deleted, { ok: true, deleted: true, reason: "deleted" });
+  assert.equal(delStore.getItem("lumen-drift:save-rev:v1"), null);
+  assert.equal(delStore.getItem("lumen-drift:account:v1"), JSON.stringify({ accountId: 15, username: "Hal", token: accountToken }));
+  assert.equal(delMeta.snapshot().lumen, 9);
+}
+
 // ---------- Leaderboard ----------
 
 const boardStore = fakeStorage();

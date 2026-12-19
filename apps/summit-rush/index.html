@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="description" content="Summit Rush — a wingsuit descent from the peak of an alpine massif. Dive, carve and thread the valley at full speed.">
+  <meta name="theme-color" content="#0b0f14">
+  <title>Summit Rush</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="game" aria-label="Summit Rush game canvas"></canvas>
+
+  <div id="hud" class="hud hidden" aria-live="polite">
+    <div class="hud-left">
+      <div class="stat"><span class="stat-label">Speed</span><span id="stat-speed" class="stat-value">0</span><span class="stat-unit">km/h</span></div>
+      <div class="stat"><span class="stat-label">Alt</span><span id="stat-alt" class="stat-value">0</span><span class="stat-unit">m</span></div>
+    </div>
+    <div class="hud-right">
+      <div class="stat"><span class="stat-label">Score</span><span id="stat-score" class="stat-value">0</span></div>
+      <div class="stat"><span class="stat-label">Distance</span><span id="stat-dist" class="stat-value">0</span><span class="stat-unit">m</span></div>
+    </div>
+    <div id="ring-flash" class="ring-flash"></div>
+  </div>
+
+  <div id="start" class="overlay">
+    <div class="panel">
+      <p class="eyebrow">Alpine wingsuit descent</p>
+      <h1>Summit<span>Rush</span></h1>
+      <p class="lede">Launch from the summit, hug the ridgeline and thread the rings on your way down the massif. Dive to build speed, pull up to stretch the glide.</p>
+      <div class="keys">
+        <div><kbd>↑</kbd><kbd>↓</kbd><span>Pitch / dive</span></div>
+        <div><kbd>←</kbd><kbd>→</kbd><span>Bank &amp; turn</span></div>
+        <div><kbd>Drag</kbd><span>Steer (touch)</span></div>
+      </div>
+      <button id="btn-start" class="btn">Launch ↟</button>
+      <button id="btn-sound" class="btn btn-ghost" aria-pressed="true">Sound: on</button>
+    </div>
+  </div>
+
+  <div id="over" class="overlay hidden">
+    <div class="panel">
+      <p id="over-eyebrow" class="eyebrow">Run over</p>
+      <h2 id="over-title">Splatted on the ridge</h2>
+      <dl class="summary">
+        <div><dt>Distance</dt><dd id="over-dist">0 m</dd></div>
+        <div><dt>Top speed</dt><dd id="over-top">0 km/h</dd></div>
+        <div><dt>Rings</dt><dd id="over-rings">0</dd></div>
+        <div><dt>Score</dt><dd id="over-score">0</dd></div>
+      </dl>
+      <p id="over-best" class="best">Best: 0</p>
+      <button id="btn-again" class="btn">Fly again ↟</button>
+    </div>
+  </div>
+
+  <noscript><p class="noscript">Summit Rush needs JavaScript and WebGL 2.</p></noscript>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
