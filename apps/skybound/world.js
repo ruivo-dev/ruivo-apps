@@ -1,13 +1,14 @@
 // SB-003 owns this file. Contract: docs/skybound-design.md
 //
-// Seeded neon canyon city: 6 InstancedMesh tower families (3 core + 3 sunset
-// district, <=6 draw calls), canvas-texture street ground, a 16-ring
-// elliptical core course (ring 1 is straight ahead of spawn, <3s at cruise
-// speed) flowing into a 9-ring District 2 segment, pooled billboard/crate
-// smashables and bobbing rescue drones. collideSphere() resolves against
-// tower AABBs via a 2-D XZ broadphase grid, the ground plane and bounds.
-// onRing/onSmash/onRescue are fired from update() with taken=true already
-// set, so main's own ring distance-check never double-fires.
+// Seeded neon canyon city: 9 InstancedMesh tower families (3 core + 3 sunset
+// district + 3 storm quarter, <=9 draw calls), canvas-texture street ground,
+// a 16-ring elliptical core course (ring 1 is straight ahead of spawn, <3s at
+// cruise speed) flowing into a 9-ring sunset segment and a 9-ring storm
+// segment, pooled billboard/crate smashables, bobbing rescue drones, an
+// instanced rain-streak field and pooled lightning hazards. collideSphere()
+// resolves against tower AABBs via a 2-D XZ broadphase grid, the ground plane
+// and bounds. onRing/onSmash/onRescue are fired from update() with taken=true
+// already set, so main's own ring distance-check never double-fires.
 // SB-016 District 2 (sunset rooftops): the outer west band (x < DISTRICT_X)
 // gets warm-palette tower families, lower roofs, sparser/wider lots and a
 // warm ground overlay. The course inserts a district chain on the west side
@@ -19,6 +20,24 @@
 // their own seeded stream, so reset(seed) stays fully deterministic.
 // Towers are cleared off the whole ordered course polyline, so the
 // core->district flow stays flyable at every seed.
+// SB-019 storm quarter: the outer east band (x > STORM_X) gets violet/slate
+// tower families (taller spires), a darker ground overlay and a subtle
+// instanced rain-streak field (fixed volume, zero-alloc update). The course
+// inserts a 9-ring storm chain between core rings 5 and 6 (east point,
+// northbound): a high 8-ring east ellipse plus an exit transit back onto the
+// core, from its own seeded stream. Both district seams are altitude-clamped
+// on district points only; the sunset clamp pass still starts at its v0.6.0
+// anchor, so core ring positions are bit-identical to v0.6.0 for every seed.
+// District ground overlays end in feathered gradient strips at x = +-74
+// instead of hard seam lines (SB-016 follow-up).
+// world.hazards (SB-019): read-only array of ACTIVE lightning hazard records,
+// each { pos: THREE.Vector3 (strike point above a storm rooftop), radius:
+// number (effect radius in world units), ttl: number (seconds remaining),
+// id: number (unique per strike, monotonic) }. Records are pooled and pruned
+// in update() once ttl <= 0; main may read it defensively as
+// `world.hazards || []` and must not mutate the array or records. Strikes use
+// their own seeded stream and only tick while the hero is in the east band;
+// each record's pooled flash mesh + brief point light hide with it.
 // SB-013 sky: canvas-gradient dome + procedural cloud band + sun-glow sprites
 // (fog:false, shared horizon/fog colour) in a group that follows the hero
 // x/z in update(); colliders/rings/course are untouched by the sky pass.
@@ -26,12 +45,19 @@ import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
 const CORE_RING_COUNT = 16;
-const DISTRICT_RING_COUNT = 9; // 8 ellipse rings + exit transit
-const RING_COUNT = CORE_RING_COUNT + DISTRICT_RING_COUNT;
+const DISTRICT_RING_COUNT = 9; // sunset: 8 ellipse rings + exit transit
+const STORM_RING_COUNT = 9; // storm: 8 ellipse rings + exit transit
+const RING_COUNT = CORE_RING_COUNT + DISTRICT_RING_COUNT + STORM_RING_COUNT;
 const DRONE_COUNT = 7; // 5 core + 2 district
 const SMASH_COUNT = 18; // 8 core billboards + 4 core crates + 4 district billboards + 2 district crates
 const DISTRICT_X = -80; // tower centres west of this = sunset district band
+const STORM_X = 80; // tower centres east of this = storm quarter band
 const DISTRICT_INSERT_AFTER = 12; // core ring 13 (westmost, southbound) -> district loop -> core ring 14
+const STORM_INSERT_AFTER = 4; // core ring 5 (eastmost, northbound) -> storm loop -> core ring 6
+const RAIN_COUNT = 220; // instanced rain streaks over the storm quarter
+const HAZARD_MAX = 4; // pooled lightning records (one active at a time in practice)
+const HAZARD_TTL = 0.42; // seconds a strike record (and its flash) lives
+const HAZARD_RADIUS = 6.5; // effect radius main may use for hit tests
 const CELL = 20;
 const SPAWN = new THREE.Vector3(0, 14, 10);
 
@@ -72,32 +98,80 @@ function makeFacade(seed, base, litColors) {
   return { map, emissiveMap };
 }
 
-function makeGroundTexture(warm = false, rx = 30, ry = 30) {
+function makeGroundTexture(variant = "core", rx = 30, ry = 30) {
   const S = 256;
-  const rng = mulberry32(warm ? 0x5eED2 : 0x5eed);
+  const warm = variant === "warm", storm = variant === "storm";
+  const rng = mulberry32(warm ? 0x5eED2 : storm ? 0x570b : 0x5eed);
   const c = document.createElement("canvas"); c.width = S; c.height = S;
   const g = c.getContext("2d");
   // SB-016: warm variant = terracotta/asphalt streets under the sunset roofs.
-  g.fillStyle = warm ? "#2e1d13" : "#131c28"; g.fillRect(0, 0, S, S);
+  // SB-019: storm variant = rain-slick violet/slate streets in the east band.
+  g.fillStyle = warm ? "#2e1d13" : storm ? "#161226" : "#131c28"; g.fillRect(0, 0, S, S);
   // city blocks (one tile = one block + streets around it)
-  g.fillStyle = warm ? "#3d2717" : "#182433"; g.fillRect(20, 20, S - 40, S - 40);
+  g.fillStyle = warm ? "#3d2717" : storm ? "#211a35" : "#182433"; g.fillRect(20, 20, S - 40, S - 40);
   g.fillStyle = "rgba(255,255,255,0.03)";
   for (let i = 0; i < 40; i++) g.fillRect(24 + rng() * (S - 48), 24 + rng() * (S - 48), 6, 6);
   // streets on tile edges
-  g.fillStyle = warm ? "#211209" : "#0b1220"; g.fillRect(0, 0, S, 18); g.fillRect(0, S - 18, S, 18);
+  g.fillStyle = warm ? "#211209" : storm ? "#0e0a1a" : "#0b1220"; g.fillRect(0, 0, S, 18); g.fillRect(0, S - 18, S, 18);
   g.fillRect(0, 0, 18, S); g.fillRect(S - 18, 0, 18, S);
   // lane dashes
-  g.fillStyle = warm ? "rgba(255,176,32,0.85)" : "rgba(251,191,36,0.75)";
+  g.fillStyle = warm ? "rgba(255,176,32,0.85)" : storm ? "rgba(167,139,250,0.8)" : "rgba(251,191,36,0.75)";
   for (let x = 6; x < S; x += 26) { g.fillRect(x, 8, 12, 2); g.fillRect(x, S - 10, 12, 2); }
   for (let y = 6; y < S; y += 26) { g.fillRect(8, y, 2, 12); g.fillRect(S - 10, y, 2, 12); }
   // neon curbs
-  g.fillStyle = warm ? "rgba(255,122,89,0.65)" : "rgba(34,211,238,0.55)";
+  g.fillStyle = warm ? "rgba(255,122,89,0.65)" : storm ? "rgba(129,140,248,0.6)" : "rgba(34,211,238,0.55)";
   g.fillRect(18, 18, S - 36, 2); g.fillRect(18, S - 20, S - 36, 2);
   g.fillRect(18, 18, 2, S - 36); g.fillRect(S - 20, 18, 2, S - 36);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(rx, ry);
   tex.anisotropy = 4;
+  return tex;
+}
+
+// SB-019: feathered district ground edge. White ramp (alphaMap reads the
+// green channel): fromOpaque=true fades opaque->clear left->right, false the
+// reverse, so a tint strip can dissolve the district seam at x = +-74.
+function makeEdgeFadeTexture(fromOpaque) {
+  const W = 64, H = 8;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const grad = g.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0, fromOpaque ? "#ffffff" : "#000000");
+  grad.addColorStop(0.35, fromOpaque ? "#b4b4b4" : "#4b4b4b");
+  grad.addColorStop(1, fromOpaque ? "#000000" : "#ffffff");
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+// SB-019: jagged additive bolt for the pooled lightning flash meshes.
+function makeBoltTexture() {
+  const W = 64, H = 256;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const rng = mulberry32(0xb017);
+  const pts = [];
+  let x = W / 2;
+  for (let y = 0; y <= H; y += H / 8) {
+    pts.push([x, y]);
+    x = Math.max(10, Math.min(W - 10, x + (rng() - 0.5) * 30));
+  }
+  const stroke = (width, style, path) => {
+    g.strokeStyle = style; g.lineWidth = width; g.lineJoin = "round"; g.lineCap = "round";
+    g.beginPath(); g.moveTo(path[0][0], path[0][1]);
+    for (let i = 1; i < path.length; i++) g.lineTo(path[i][0], path[i][1]);
+    g.stroke();
+  };
+  stroke(18, "rgba(96,130,255,0.26)", pts);
+  stroke(8, "rgba(160,190,255,0.6)", pts);
+  stroke(3.4, "rgba(236,243,255,0.95)", pts);
+  // short fork off the middle of the main bolt
+  const mid = pts[4];
+  stroke(5, "rgba(150,180,255,0.35)", [[mid[0], mid[1]], [mid[0] + 16, mid[1] + 22], [mid[0] + 8, mid[1] + 44]]);
+  stroke(1.8, "rgba(230,240,255,0.85)", [[mid[0], mid[1]], [mid[0] + 16, mid[1] + 22], [mid[0] + 8, mid[1] + 44]]);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
@@ -228,6 +302,17 @@ function makeCrateTexture() {
   return tex;
 }
 
+// Clamp a district chain's altitudes to <=13u steps against fixed core
+// endpoints, adjusting ONLY the chain points (core rings stay untouched).
+function clampChainY(pts, prevY, nextY) {
+  for (let pass = 0; pass < 3; pass++) {
+    let y = prevY;
+    for (const p of pts) { p.y = Math.max(y - 13, Math.min(y + 13, p.y)); y = p.y; }
+    y = nextY;
+    for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; p.y = Math.max(y - 13, Math.min(y + 13, p.y)); y = p.y; }
+  }
+}
+
 // XZ distance from point to segment (for keeping towers off the course line)
 function distToSegmentXZ(px, pz, ax, az, bx, bz) {
   const dx = bx - ax, dz = bz - az;
@@ -306,15 +391,44 @@ export class World {
     const districtGround = new THREE.Mesh(
       new THREE.PlaneGeometry(132, 268),
       new THREE.MeshStandardMaterial({
-        map: makeGroundTexture(true, 15, 30), roughness: 0.95, metalness: 0.05,
+        map: makeGroundTexture("warm", 15, 30), roughness: 0.95, metalness: 0.05,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       })
     );
     districtGround.rotation.x = -Math.PI / 2;
     districtGround.position.set(-140, 0.04, -84);
     this.group.add(districtGround);
+    // SB-019: storm quarter overlay mirrors the sunset one on the east band.
+    const stormGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(132, 268),
+      new THREE.MeshStandardMaterial({
+        map: makeGroundTexture("storm", 15, 30), roughness: 0.95, metalness: 0.05,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      })
+    );
+    stormGround.rotation.x = -Math.PI / 2;
+    stormGround.position.set(140, 0.04, -84);
+    this.group.add(stormGround);
+    // SB-019 (SB-016 follow-up): feather the hard district seams at x = -74 and
+    // x = +74 with 30u gradient strips: the district street texture runs at
+    // the same tile scale, fading out over the core ground via alphaMap.
+    const addEdgeStrip = (x, alphaTex, groundTex) => {
+      const strip = new THREE.Mesh(
+        new THREE.PlaneGeometry(30, 268),
+        new THREE.MeshStandardMaterial({
+          map: groundTex, alphaMap: alphaTex, transparent: true, depthWrite: false,
+          roughness: 0.95, metalness: 0.05,
+          polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+        })
+      );
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(x, 0.06, -84);
+      this.group.add(strip);
+    };
+    addEdgeStrip(-59, makeEdgeFadeTexture(true), makeGroundTexture("warm", 3.4, 30));
+    addEdgeStrip(59, makeEdgeFadeTexture(false), makeGroundTexture("storm", 3.4, 30));
 
-    // ----- towers: 6 instanced families (3 core + 3 SB-016 sunset), unit geos pivoted at base -----
+    // ----- towers: 9 instanced families (3 core + 3 sunset + 3 storm), unit geos pivoted at base -----
     const variants = [
       { geo: new THREE.BoxGeometry(1, 1, 1), base: "#26344a", lit: ["#67e8f9", "#a5f3fc", "#fde68a", "#ffffff"] },
       { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), base: "#1e2e3d", lit: ["#7dd3fc", "#fbbf24", "#e2e8f0"] },
@@ -323,6 +437,10 @@ export class World {
       { geo: new THREE.BoxGeometry(1, 1, 1), base: "#4a2c22", lit: ["#ffb020", "#ff8a5c", "#ffd9a0", "#fff3e0"] },
       { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), base: "#3d2a33", lit: ["#ff9e7a", "#ffc46b", "#ffe8d6"] },
       { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), base: "#54382a", lit: ["#ff7a59", "#ffb35c", "#fde68a"] },
+      // storm quarter families: violet/slate facades with cold lilac-indigo windows
+      { geo: new THREE.BoxGeometry(1, 1, 1), base: "#2a2540", lit: ["#c4b5fd", "#a5b4fc", "#e2e8f0", "#f0abfc"] },
+      { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), base: "#1f2438", lit: ["#93c5fd", "#c4b5fd", "#e2e8f0"] },
+      { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), base: "#322845", lit: ["#d8b4fe", "#818cf8", "#f5d0fe"] },
     ];
     this._towerTypes = variants.map((v, i) => {
       v.geo.translate(0, 0.5, 0); // scale y grows the tower up from the street
@@ -334,7 +452,7 @@ export class World {
       return { geo: v.geo, mat };
     });
 
-    // ----- rings (pooled): slots 0..15 core (cyan/pink), 16..24 district (amber/rose) -----
+    // ----- rings (pooled): slots 0..15 core (cyan/pink), 16..24 sunset (amber/rose), 25..33 storm (violet/indigo) -----
     const ringGeo = new THREE.TorusGeometry(2.4, 0.28, 10, 28);
     const ringMats = [
       new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0891b2, emissiveIntensity: 1.6, roughness: 0.35 }),
@@ -344,12 +462,19 @@ export class World {
       new THREE.MeshStandardMaterial({ color: 0xffb020, emissive: 0xd97706, emissiveIntensity: 1.7, roughness: 0.35 }),
       new THREE.MeshStandardMaterial({ color: 0xff6b4a, emissive: 0xc2410c, emissiveIntensity: 1.6, roughness: 0.35 }),
     ];
+    const stormRingMats = [
+      new THREE.MeshStandardMaterial({ color: 0xa78bfa, emissive: 0x6d28d9, emissiveIntensity: 1.7, roughness: 0.35 }),
+      new THREE.MeshStandardMaterial({ color: 0x818cf8, emissive: 0x4338ca, emissiveIntensity: 1.6, roughness: 0.35 }),
+    ];
     for (let i = 0; i < RING_COUNT; i++) {
-      const district = i >= CORE_RING_COUNT;
-      const mesh = new THREE.Mesh(ringGeo, district ? districtRingMats[(i - CORE_RING_COUNT) % 2] : ringMats[i % 2]);
+      const storm = i >= CORE_RING_COUNT + DISTRICT_RING_COUNT;
+      const district = !storm && i >= CORE_RING_COUNT;
+      const mesh = new THREE.Mesh(ringGeo,
+        storm ? stormRingMats[(i - CORE_RING_COUNT - DISTRICT_RING_COUNT) % 2]
+          : district ? districtRingMats[(i - CORE_RING_COUNT) % 2] : ringMats[i % 2]);
       mesh.frustumCulled = false;
       this.group.add(mesh);
-      this.rings.push({ pos: mesh.position.clone(), mesh, taken: false, _ring: mesh.position, district, courseIndex: -1 });
+      this.rings.push({ pos: mesh.position.clone(), mesh, taken: false, _ring: mesh.position, district, storm, courseIndex: -1 });
     }
     // ring.pos must stay the same Vector3 main reads; keep it synced to mesh.position on reset
 
@@ -405,6 +530,64 @@ export class World {
         _beaconMat: beaconMat, _rotors: rotors, _baseY: 0, _phase: 0,
       });
     }
+
+    // ----- rain streak field (SB-019): instanced thin quads over the storm
+    // quarter in a fixed volume; update() writes matrices from typed arrays
+    // (zero-alloc, no per-frame garbage) -----
+    const rainGeo = new THREE.PlaneGeometry(0.05, 1.5);
+    const rainMat = new THREE.MeshBasicMaterial({
+      color: 0xaab8ef, transparent: true, opacity: 0.3, depthWrite: false,
+      side: THREE.DoubleSide, fog: true,
+    });
+    this._rainMesh = new THREE.InstancedMesh(rainGeo, rainMat, RAIN_COUNT);
+    this._rainMesh.frustumCulled = false;
+    this.group.add(this._rainMesh);
+    const rngRain = mulberry32(0x5a17); // fixed stream: rain never shifts the seeded layout
+    this._rain = {
+      x: new Float32Array(RAIN_COUNT), y: new Float32Array(RAIN_COUNT),
+      z: new Float32Array(RAIN_COUNT), spd: new Float32Array(RAIN_COUNT),
+      yaw: new Float32Array(RAIN_COUNT), tilt: new Float32Array(RAIN_COUNT),
+    };
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      this._rain.x[i] = STORM_X - 6 + rngRain() * 116; // 74..190, the storm band
+      this._rain.z[i] = -215 + rngRain() * 260; // matches the storm ground overlay
+      this._rain.y[i] = rngRain() * 64;
+      this._rain.spd[i] = 26 + rngRain() * 18;
+      this._rain.yaw[i] = rngRain() * Math.PI * 2;
+      this._rain.tilt[i] = 0.06 + rngRain() * 0.1;
+    }
+
+    // ----- lightning hazards (SB-019): pooled flash meshes + brief point
+    // lights; this.hazards lists only active records (see header contract) -----
+    this.hazards = [];
+    this._hazardPool = [];
+    this._hazardId = 0;
+    this._stormColliders = []; // filled in reset() from the storm-band tower AABBs
+    this._rngH = mulberry32(1);
+    this._strikeTimer = 1e9; // no strikes until reset() seeds the cadence
+    const boltTex = makeBoltTexture();
+    for (let i = 0; i < HAZARD_MAX; i++) {
+      const bolt = new THREE.Group();
+      const mats = [];
+      for (const ry of [0, Math.PI / 2]) {
+        const mat = new THREE.MeshBasicMaterial({
+          map: boltTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+          depthWrite: false, fog: false, side: THREE.DoubleSide,
+        });
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+        plane.rotation.y = ry; plane.scale.set(11, 38, 1); plane.position.y = 19;
+        bolt.add(plane); mats.push(mat);
+      }
+      bolt.visible = false;
+      this.group.add(bolt);
+      const light = new THREE.PointLight(0xbfd0ff, 0, 90, 2);
+      light.visible = false;
+      this.group.add(light);
+      this._hazardPool.push({
+        rec: { pos: new THREE.Vector3(), radius: 0, ttl: 0, id: -1, active: false, _slot: null },
+        bolt, light, mats,
+      });
+    }
   }
 
   reset(seed) {
@@ -435,6 +618,32 @@ export class World {
       const d = corePts[i].y - corePts[i - 1].y;
       if (Math.abs(d) > 13) corePts[i].y = corePts[i - 1].y + Math.sign(d) * 13;
     }
+    // SB-019 storm chain: own seeded stream (core + sunset streams untouched).
+    // Enters off core ring 5 (index 4, eastmost + northbound) into a high east
+    // ellipse (west->north->east->south around it), then exits west from the
+    // loop's south point through a transit onto core ring 6 with the flow.
+    // Seam altitudes are clamped on the storm points only, so no core ring y
+    // is ever rewritten (the v0.6.0 core sequence stays bit-identical).
+    const rngS = mulberry32((((seed >>> 0) ^ 0x570b) >>> 0) || 1);
+    const stormPts = [];
+    {
+      const scx = 125, scz = -135, srx = 38, srz = 52;
+      const yPhS = rngS() * Math.PI * 2;
+      for (let k = 0; k < 8; k++) {
+        const th = (180 + k * 45) * Math.PI / 180; // west, north, east, south around the loop
+        const x = scx + Math.cos(th) * srx;
+        const z = scz + Math.sin(th) * srz;
+        let y = 22 + Math.sin(th * 2 + yPhS) * 6 + (rngS() - 0.5) * 4;
+        y = Math.max(11, Math.min(42, y));
+        stormPts.push(new THREE.Vector3(x, y, z));
+      }
+      // exit transit: west of the loop's south point, then onto core ring 6
+      const lastS = stormPts[stormPts.length - 1];
+      const nextCore = corePts[STORM_INSERT_AFTER + 1];
+      stormPts.push(new THREE.Vector3(
+        80, (lastS.y + nextCore.y) / 2 + (rngS() - 0.5) * 4, -118));
+      clampChainY(stormPts, corePts[STORM_INSERT_AFTER].y, nextCore.y);
+    }
     // SB-016 district chain: own seeded stream (core sequence untouched).
     // Enters off core ring 13 (index 12, westmost + southbound) turning
     // south-west, loops a low west ellipse south->west->north->east into the
@@ -460,14 +669,24 @@ export class World {
       districtPts.push(new THREE.Vector3(
         -82, (lastD.y + nextCore.y) / 2 + (rngD() - 0.5) * 4, -74));
     }
-    // Ordered course (slots): core0..12, district slots 16..24, core13..15.
+    // Ordered course (slots): core0..4, storm 25..33, core5..12, sunset 16..24,
+    // core13..15.
     const courseSlots = [];
-    for (let i = 0; i <= DISTRICT_INSERT_AFTER; i++) courseSlots.push(i);
+    for (let i = 0; i <= STORM_INSERT_AFTER; i++) courseSlots.push(i);
+    for (let i = 0; i < STORM_RING_COUNT; i++) courseSlots.push(CORE_RING_COUNT + DISTRICT_RING_COUNT + i);
+    for (let i = STORM_INSERT_AFTER + 1; i <= DISTRICT_INSERT_AFTER; i++) courseSlots.push(i);
     for (let i = 0; i < DISTRICT_RING_COUNT; i++) courseSlots.push(CORE_RING_COUNT + i);
     for (let i = DISTRICT_INSERT_AFTER + 1; i < CORE_RING_COUNT; i++) courseSlots.push(i);
-    const coursePts = courseSlots.map((s) => (s < CORE_RING_COUNT ? corePts[s] : districtPts[s - CORE_RING_COUNT]));
-    // gentle altitude steps across the insertion seams onward (core 0..12 untouched)
-    for (let k = DISTRICT_INSERT_AFTER + 1; k < coursePts.length; k++) {
+    const coursePts = courseSlots.map((s) => {
+      if (s < CORE_RING_COUNT) return corePts[s];
+      if (s < CORE_RING_COUNT + DISTRICT_RING_COUNT) return districtPts[s - CORE_RING_COUNT];
+      return stormPts[s - CORE_RING_COUNT - DISTRICT_RING_COUNT];
+    });
+    // SB-016 altitude clamp, anchored exactly where v0.6.0 started it (first
+    // sunset ring) so sunset + core 14..16 y values match v0.6.0 bit-for-bit.
+    // The storm chain was already seam-clamped above without touching core.
+    const sunsetAt = courseSlots.indexOf(CORE_RING_COUNT);
+    for (let k = sunsetAt; k < coursePts.length; k++) {
       const d = coursePts[k].y - coursePts[k - 1].y;
       if (Math.abs(d) > 13) coursePts[k].y = coursePts[k - 1].y + Math.sign(d) * 13;
     }
@@ -476,25 +695,33 @@ export class World {
       const p = coursePts[k];
       r.mesh.position.copy(p);
       r.mesh.lookAt(coursePts[(k + 1) % coursePts.length]);
-      r.mesh.rotateZ(rng() * Math.PI); // seeded roll so the spin doesn't sync-frame
+      // seeded roll so the spin doesn't sync-frame; storm rings draw from their
+      // own stream so the main rng keeps its exact v0.6.0 draw count (tower
+      // layout in the core stays identical).
+      r.mesh.rotateZ((r.storm ? rngS() : rng()) * Math.PI);
       r.mesh.scale.setScalar(1);
       r.mesh.visible = true;
       r.taken = false;
       r.district = courseSlots[k] >= CORE_RING_COUNT;
+      r.storm = courseSlots[k] >= CORE_RING_COUNT + DISTRICT_RING_COUNT;
       r.courseIndex = k;
       r.pos.copy(p);
     }
     this._coursePts = coursePts;
     this._districtPts = districtPts;
+    this._stormPts = stormPts;
 
     // ----- towers on a jittered lot grid, kept off the whole ordered ring line -----
     // SB-016: lots with centre x < DISTRICT_X are the sunset district: warm
     // families 3..5, lower roofs (9..30u, no tall walls), smaller footprints,
     // sparser lots and every 4th lot column left as a wide avenue.
+    // SB-019: lots with centre x > STORM_X are the storm quarter: violet/slate
+    // families 6..8, taller spires, mirrored avenue cadence. Each branch draws
+    // the same rng count as the core branch, so lots after the band are stable.
     for (const m of this._towerMeshes) { this.group.remove(m); m.dispose(); }
     this._towerMeshes = [];
     this.colliders = [];
-    const placed = [[], [], [], [], [], []]; // matrices per family: {x,z,w,h,d,rotY}
+    const placed = [[], [], [], [], [], [], [], [], []]; // matrices per family: {x,z,w,h,d,rotY}
     let lotCol = -1;
     for (let gx = -178; gx <= 178; gx += 21) {
       lotCol++;
@@ -503,9 +730,11 @@ export class World {
         const z = gz + (rng() - 0.5) * 9;
         if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 20) continue; // spawn clearing
         const inDistrict = x < DISTRICT_X;
+        const inStorm = x > STORM_X;
         if (inDistrict && lotCol % 4 === 3) continue; // wide north-south avenues in the district
-        const w = inDistrict ? 7 + rng() * 4 : 8 + rng() * 6;
-        const d = inDistrict ? 7 + rng() * 4 : 8 + rng() * 6;
+        if (inStorm && lotCol % 4 === 1) continue; // same cadence, storm quarter
+        const w = inStorm ? 7 + rng() * 5 : inDistrict ? 7 + rng() * 4 : 8 + rng() * 6;
+        const d = inStorm ? 7 + rng() * 5 : inDistrict ? 7 + rng() * 4 : 8 + rng() * 6;
         const halfDiag = Math.hypot(w, d) / 2;
         // canyon corridor: no tower may intrude on the ring line (torus r=2.4 + margin)
         let clear = true;
@@ -514,17 +743,20 @@ export class World {
           if (distToSegmentXZ(x, z, a.x, a.z, b.x, b.z) < halfDiag + 6.5) { clear = false; break; }
         }
         if (!clear) continue;
-        if (rng() < (inDistrict ? 0.28 : 0.12)) continue; // breathing gaps / side streets
+        if (rng() < (inDistrict ? 0.28 : inStorm ? 0.2 : 0.12)) continue; // breathing gaps / side streets
         let h;
         if (inDistrict) {
           h = 9 + Math.pow(rng(), 1.4) * 21; // low sunset rooftops
+        } else if (inStorm) {
+          h = 16 + Math.pow(rng(), 1.5) * 42; // storm quarter: taller violet spires
+          if (rng() < 0.18) h = Math.max(h, 48 + rng() * 24);
         } else {
           h = 12 + Math.pow(rng(), 1.6) * 58;
           // a few guaranteed tall canyon walls flanking the course
           if (rng() < 0.18) h = Math.max(h, 42 + rng() * 30);
         }
         const kind = (rng() * 3) | 0;
-        const type = inDistrict ? 3 + kind : kind;
+        const type = inStorm ? 6 + kind : inDistrict ? 3 + kind : kind;
         const rotY = kind === 2 ? Math.PI / 4 : 0; // 4-sided family is diamond-oriented
         // collider half-extents match the scaled geometry (unit geo spans -0.5..0.5):
         // box/hex reach w/2; the pi/4-rotated 4-gon reaches only w*cos(45deg)*0.5... plus pad
@@ -571,6 +803,11 @@ export class World {
         arr.push(idx);
       }
     });
+    // storm-band tower AABBs: lightning picks its strike points from these
+    this._stormColliders = [];
+    for (const c of this.colliders) {
+      if ((c.min.x + c.max.x) / 2 > STORM_X) this._stormColliders.push(c);
+    }
 
     // ----- smashables: billboards on tower faces near the course, crates on roofs/street -----
     const placeBillboard = (item, c, rp) => {
@@ -681,6 +918,15 @@ export class World {
       dr.pos.copy(dr.mesh.position);
       dr.state = "idle"; dr.taken = false; dr.mesh.visible = true;
     });
+
+    // ----- lightning cadence: own seeded stream; records pooled + cleared -----
+    this._rngH = mulberry32((((seed >>> 0) ^ 0x1197d) >>> 0) || 1);
+    this._strikeTimer = 1.2 + this._rngH() * 2.0;
+    for (const s of this._hazardPool) {
+      s.rec.active = false; s.rec.ttl = 0;
+      s.bolt.visible = false; s.light.visible = false;
+    }
+    this.hazards.length = 0;
     this._seeded = true;
   }
 
@@ -723,6 +969,74 @@ export class World {
         this.onSmash(s);
       }
     }
+    this._updateHazards(dt, heroPos);
+    this._updateRain(dt);
+  }
+
+  // SB-019: seeded lightning over storm rooftops + pooled record prune. The
+  // cadence only ticks while the hero is in the east band (cheap no-op
+  // elsewhere); every strike record lives HAZARD_TTL seconds in this.hazards.
+  _updateHazards(dt, heroPos) {
+    if (heroPos && heroPos.x > STORM_X - 50 && this._stormColliders.length) {
+      this._strikeTimer -= dt;
+      if (this._strikeTimer <= 0) {
+        this._strikeTimer = 2.2 + this._rngH() * 2.6;
+        const c = this._stormColliders[(this._rngH() * this._stormColliders.length) | 0];
+        this._spawnHazard((c.min.x + c.max.x) / 2, c.max.y + 1.5, (c.min.z + c.max.z) / 2);
+      }
+    }
+    // ttl decay + swap-remove prune (pooled: no allocation in this loop)
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      h.ttl -= dt;
+      const s = h._slot;
+      if (h.ttl <= 0) {
+        s.bolt.visible = false; s.light.visible = false; s.rec.active = false;
+        this.hazards[i] = this.hazards[this.hazards.length - 1];
+        this.hazards.pop();
+        continue;
+      }
+      const f = h.ttl / HAZARD_TTL;
+      // |sin| strobe: always bright right after a strike, never a long dark gap
+      const flick = 0.65 + 0.35 * Math.abs(Math.sin(h.ttl * 45 + h.id * 1.3));
+      for (let m = 0; m < s.mats.length; m++) s.mats[m].opacity = f * flick;
+      s.light.intensity = 900 * f * flick;
+    }
+  }
+
+  _spawnHazard(x, y, z) {
+    let slot = null;
+    for (const s of this._hazardPool) if (!s.rec.active) { slot = s; break; }
+    if (!slot) return;
+    const h = slot.rec;
+    h.pos.set(x, y, z);
+    h.radius = HAZARD_RADIUS;
+    h.ttl = HAZARD_TTL;
+    h.id = this._hazardId++;
+    h.active = true;
+    h._slot = slot;
+    slot.bolt.position.set(x, y, z);
+    slot.bolt.visible = true;
+    slot.light.position.set(x, y + 2, z);
+    slot.light.visible = true;
+    this.hazards.push(h);
+  }
+
+  // SB-019: rain streaks fall and wrap in a fixed storm-quarter volume. All
+  // state lives in typed arrays; matrices are written via shared temps.
+  _updateRain(dt) {
+    const R = this._rain, mesh = this._rainMesh;
+    _s.set(1, 1, 1);
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      let y = R.y[i] - R.spd[i] * dt;
+      if (y < 0) y += 64;
+      R.y[i] = y;
+      _e.set(0, R.yaw[i], R.tilt[i]);
+      _q.setFromEuler(_e);
+      _m4.compose(_v1.set(R.x[i], y, R.z[i]), _q, _s);
+      mesh.setMatrixAt(i, _m4);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   collideSphere(pos, radius, outNormal) {
