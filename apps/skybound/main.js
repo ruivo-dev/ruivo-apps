@@ -183,7 +183,7 @@ function resumeGame() {
   sound.resume();
   setState("playing");
   els.pauseOverlay.classList.add("hidden");
-  clock.getDelta(); // discard paused wall-time so the run doesn't jump
+  clock.update(); // re-baseline: discard paused wall-time so the run doesn't jump
 }
 function togglePause() {
   if (state === "playing") pauseGame();
@@ -600,7 +600,9 @@ function updateHUD() {
 }
 
 /* ---------------- Run loop ---------------- */
-const clock = new THREE.Clock();
+// SB-009: THREE.Timer replaces the deprecated THREE.Clock (0.187 warns on
+// every load). Timer.update() also zeroes dt while document.hidden.
+const clock = new THREE.Timer();
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap()));
@@ -646,8 +648,9 @@ function checkPickups(dt) {
 
 function frame() {
   requestAnimationFrame(frame);
+  clock.update();
   const dt = Math.min(clock.getDelta(), 0.05);
-  const t = clock.elapsedTime;
+  const t = clock.getElapsed();
   // SB-009: gamepad edges are polled exactly once per frame — in readInput while
   // playing, here in the non-playing branches (Start-button pause/resume).
   // Previously frame() + readInput() both polled getGamepads() every frame.
