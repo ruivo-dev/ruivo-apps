@@ -97,5 +97,5 @@ Updated: 2026-12-19 · 93 items
 | SB-027 | WS-SKY | Wire wave-5 APIs into main: pursuer reactions, new FX calls, victory pose, settings UI | done | sb27-wire |
 | SB-028 | WS-SKY | Flight, camera & input v3: mouse-aim option, yaw+bank turns, shadows+ACES renderer | claimed | sb28-flight |
 | SB-029 | WS-SKY | Environmental art v3: AAA skyline layers, landmarks, street detail, district atmosphere | claimed | sb29-env |
-| SB-030 | WS-SKY | HUD & menu redesign: AAA glass HUD, hero title screen, settings restyle | claimed | sb30-hud |
+| SB-030 | WS-SKY | HUD & menu redesign: AAA glass HUD, hero title screen, settings restyle | done | sb30-hud |
 | SB-031 | WS-SKY | VFX v2 + post-processing pipeline module (bloom, grade, aberration, vignette) | done | sb31-post |
