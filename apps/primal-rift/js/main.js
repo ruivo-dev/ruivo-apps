@@ -19,6 +19,7 @@ import { drawHUD } from './hud.js';
 import './boss.js';
 import './boss-cinder.js';
 import './boss-leviathan.js';
+import './boss-tempest.js';
 import {
   KILL_EMBERS, CLEAR_EMBERS, FIRST_CLEAR_BOSS, FIRST_VICTORY, ELITE_PREMIUM, applyPact,
 } from './economy.js';import { ELEMENTS, STATUS, applyStatus, reactionFor } from './elements.js';
