@@ -7,6 +7,7 @@ import { BOONS } from './boons.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
 import { drawPlayer } from './art.js';
 import { drawDoorChoices } from './doors.js';
+import { drawCardIcon } from './icons.js';
 
 const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
 
@@ -228,10 +229,11 @@ function drawBoons(ctx, world) {
     keycap(ctx, i + 1, x + 30, y + 30, rc);
 
     const pulse = 0.6 + Math.sin(world.time * 3 + i) * 0.4;
-    ctx.globalAlpha = 0.15 + pulse * 0.12;
-    medallion(ctx, x + cw / 2, y + 76, 30, rc, '#0c1016');
+    ctx.globalAlpha = 0.12 + pulse * 0.1;
+    ctx.fillStyle = rc;
+    ctx.beginPath(); ctx.arc(x + cw / 2, y + 76, 34, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
-    medallion(ctx, x + cw / 2, y + 76, 19, rc, rc);
+    drawCardIcon(ctx, b, x + cw / 2, y + 76, 96);
 
     text(ctx, b.rarity.toUpperCase(), x + cw / 2, y + 124, 10, rc, 'center');
     text(ctx, b.name.toUpperCase(), x + cw / 2, y + 154, 18, '#f0e6cc', 'center');
@@ -326,7 +328,7 @@ function drawRest(ctx, world) {
     const x = x0 + i * (cw + gap), y = 330;
     card(ctx, x, y, cw, ch, look.color);
     keycap(ctx, i + 1, x + 30, y + 30, look.color);
-    text(ctx, look.icon, x + cw / 2, y + 72, 44, look.color, 'center');
+    drawCardIcon(ctx, { kind: 'rest', id: o.id, accent: look.color }, x + cw / 2, y + 72, 68);
     text(ctx, o.title, x + cw / 2, y + 118, 20, '#f0e6cc', 'center');
     let ly = y + 150;
     for (const line of wrap(ctx, o.desc, cw - 56, 12)) {
@@ -353,8 +355,7 @@ function drawShop(ctx, world) {
     keycap(ctx, i + 1, x + 30, y + 30, it.sold ? '#4a5266' : rc);
 
     ctx.globalAlpha = it.sold ? 0.3 : 1;
-    medallion(ctx, x + cw / 2, y + 78, 18, rc, rc);
-    text(ctx, it.boon.name.toUpperCase(), x + cw / 2, y + 126, 17, it.sold ? '#4a5266' : '#f0e6cc', 'center');
+    drawCardIcon(ctx, it.boon, x + cw / 2, y + 78, 72);    text(ctx, it.boon.name.toUpperCase(), x + cw / 2, y + 126, 17, it.sold ? '#4a5266' : '#f0e6cc', 'center');
     text(ctx, it.rarity.toUpperCase(), x + cw / 2, y + 150, 10, it.sold ? '#3a4256' : rc, 'center');
     let ly = y + 180;
     for (const line of wrap(ctx, it.boon.desc, cw - 52, 12)) {

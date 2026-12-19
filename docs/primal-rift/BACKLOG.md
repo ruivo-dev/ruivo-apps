@@ -80,6 +80,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-098 | Frame-time cuts: render at sim rate, half-res x2 light, glow skip | WS-1 | done | orchestrator |
 | PR-099 | Tempest Sovereign boss (roadmap #10) | WS-3 | claimed | t3 thread |
 | PR-100 | Pause menu with abandon-run + card/menu redesign | WS-6 | done | orchestrator |
+| PR-101 | Card illustration system: motif library + unique rune medallions | WS-6 | done | orchestrator |
 
 ---
 
