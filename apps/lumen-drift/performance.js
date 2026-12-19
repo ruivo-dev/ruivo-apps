@@ -67,12 +67,14 @@ export const QUALITY_PRESETS = {
     name: "high",
     pixelRatioCap: 2,
     minQualityScale: 0.6,
-    effectScale: 1,
-    ecoRadiusScale: 1,
-    ecoCapScale: 1,
-    faunaRadiusScale: 1,
-    faunaCapScale: 1,
-    fogScale: 1,
+    // PC-first: desktop can afford a denser, livelier valley than the
+    // phone baseline; the adaptive scaler still steps these down if frames drop.
+    effectScale: 1.15,
+    ecoRadiusScale: 1.08,
+    ecoCapScale: 1.2,
+    faunaRadiusScale: 1.08,
+    faunaCapScale: 1.2,
+    fogScale: 1.04,
     // PC-first: a 2.25u near grid instead of 3u sharpens ridge silhouettes;
     // the adaptive scaler still protects frame time on weaker machines.
     terrainSegments: 200,
