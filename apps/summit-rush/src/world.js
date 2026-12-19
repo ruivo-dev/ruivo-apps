@@ -89,7 +89,17 @@ export function heightAt(x, z) {
   const ridge = (fbm(x * 0.0011 + 11.3, z * 0.0011 + 4.7) - 0.5) * 520 * corridor;
   const detail = (fbm(x * 0.006 + 3.1, z * 0.006 + 9.2, 3) - 0.5) * 46;
   const carve = Math.exp(-(d * d) / (2 * 380 * 380)) * 190;
-  return base + wall + shoulder + ridge + detail - carve;
+
+  // Layered spurs: buttresses that jut from the walls into the valley at an
+  // irregular rhythm, plus a higher back-ridge layer behind them. This is
+  // what gives the massif depth instead of one smooth V.
+  const wallT = THREE.MathUtils.clamp((d - 250) / 620, 0, 1);
+  const spurWave = Math.sin(z * 0.0042 + Math.sin(z * 0.0013) * 2.1);
+  const spur = Math.pow(Math.max(0, spurWave), 2.4) * wallT * 260;
+  const backWave = Math.pow(Math.max(0, Math.sin(z * 0.0017 + 1.3)), 2) * THREE.MathUtils.smoothstep(d, 800, 1600);
+  const backRidge = backWave * 420;
+
+  return base + wall + shoulder + ridge + detail + spur + backRidge - carve;
 }
 
 export function slopeAt(x, z) {
@@ -178,6 +188,24 @@ function shadowTexture() {
   ctx.fillRect(0, 0, 128, 128);
   _shadowTex = new THREE.CanvasTexture(c);
   return _shadowTex;
+}
+
+// Soft radial glow for gate halos.
+let _glowTex = null;
+function glowTexture() {
+  if (_glowTex) return _glowTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "rgba(255,255,255,0.9)");
+  g.addColorStop(0.25, "rgba(255,255,255,0.35)");
+  g.addColorStop(0.6, "rgba(255,255,255,0.08)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  _glowTex = new THREE.CanvasTexture(c);
+  return _glowTex;
 }
 
 // Terrain material: a MeshStandardMaterial patched with procedural rock
@@ -1726,6 +1754,15 @@ export class World {
       emissiveIntensity: 1.5,
       roughness: 0.4,
     });
+    const haloMat = new THREE.SpriteMaterial({
+      map: glowTexture(),
+      color: 0xffc46a,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this._ringMats = [normalMat, riskyMat];
 
     // Tighter ring spacing and smaller gates as difficulty rises.
     const spacing = 340 - t * 60; // 340 at 1 .. 280 at 5
@@ -1766,6 +1803,13 @@ export class World {
 
       const normal = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
       this.root.add(ring);
+
+      // Soft halo so a gate reads as a light source from far away.
+      const halo = new THREE.Sprite(haloMat);
+      halo.position.copy(ring.position);
+      halo.scale.setScalar(radius * 4.4);
+      halo.material.color.setHex(risky ? 0xff7a55 : 0xffc46a);
+      this.root.add(halo);
       this.rings.push({
         mesh: ring,
         center: ring.position.clone(),
@@ -2174,6 +2218,10 @@ export class World {
   #animate() {
     const dt = this.#tick();
     const t = this.time;
+    if (this._ringMats) {
+      const pulse = 1.25 + Math.sin(t * 2.4) * 0.35;
+      for (const m of this._ringMats) m.emissiveIntensity = pulse;
+    }
     if (this.waterfallMat) this.waterfallMat.uniforms.uTime.value = t;
     if (this.mistMat) this.mistMat.uniforms.uTime.value = t;
     if (this.updraftMat) this.updraftMat.uniforms.uTime.value = t;
