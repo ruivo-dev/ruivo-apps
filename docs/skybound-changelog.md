@@ -6,7 +6,16 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.6.0** (content wave, deploying to `main` → apps.ruivo.dev/skybound)
+Last updated: 2026-12-19 · Current version: **0.7.0** (feel wave, deployed to `main` → apps.ruivo.dev/skybound)
+
+## 🚀 v0.7.0 — feel wave (2026-12-19)
+
+All of wave 4 merged and verified: adaptive synth soundtrack (SB-018),
+game modes + Storm Rush survival (SB-020), hero model v2 (SB-022), storm
+quarter + hazards (SB-019), unified controls (SB-021: WASD≡arrows≡stick,
+auto-cruise, brake-first down, 0.13s ramp, tuning consts at top of
+main.js; 24/24 harness, brake cruise→stop 0.485s). Plus 27 vendored
+agent skills.
 
 ## 🚀 v0.6.0 — content wave (2026-12-19)
 

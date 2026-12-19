@@ -359,3 +359,15 @@ Full progress log: `docs/skybound-changelog.md`; release versions in
 - Wave-2 tuning: combo scoring ramp (effective ×11), anti-farm near-miss,
   rotating 20s missions with shard bonuses, last-10s Frenzy ×2 shards,
   streaming verlet cape, shop/menu layout fixes. (SB-006, SB-010, SB-011)
+
+### SKYBOUND 0.4.0–0.6.0 — 2026-12-19
+
+- 0.4.0: keyboard axis ramp + first-run hint, dynamic resolution on mobile.
+- 0.5.0: daily leaderboard, ghost racer, pilot name; gradient sky dome.
+- 0.6.0: photo mode + meta tidy; sunset district; 27 vendored agent skills.
+
+### SKYBOUND 0.7.0 — 2026-12-19
+
+- Feel wave: unified controls (WASD≡arrows≡stick, auto-cruise, brake,
+  tuning consts), hero model v2, Storm Rush mode + per-mode bests, storm
+  quarter with rain/lightning hazards, adaptive synth soundtrack.
