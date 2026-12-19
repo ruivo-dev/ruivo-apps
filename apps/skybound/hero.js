@@ -22,6 +22,9 @@ const NEAR_MISS_DIST = 2.2;
 const NEAR_MISS_SPEED = 17;
 const NEAR_MISS_COOLDOWN = 1.4;
 const WALL_HIT_COOLDOWN = 0.4;
+// SB-024 stunts: readable animation layered on the SB-022 rig.
+const BARREL_DUR = 0.35;           // dash barrel roll: one eased revolution, seconds
+const VICTORY_RATE = 8;            // additive victory pose blend rate (1/s)
 
 const CAPE_COLS = 8, CAPE_ROWS = 6;
 // SB-010: wider pin spacing (past the shoulder pivots at ±0.47) + longer cape so
@@ -55,6 +58,12 @@ export class Hero {
     this._yaw = 0; this._pitch = -0.12; this._roll = 0;
     this._smx = 0; this._smy = 0;
     this._capeSnapped = 0;         // decays; extra cape turbulence right after a dash
+    this._barrelT = 0;             // time left on the dash barrel roll
+    this._barrelDir = 1;           // roll direction: +1 right dash, -1 left
+    this._turnRate = 0;            // smoothed yaw rate (rad/s): hard-turn bank + arm tuck
+    this._prevYaw = 0;
+    this._victoryOn = false;       // game-over pose requested via playVictory()
+    this._victory = 0;             // 0..1 eased blend of the additive victory pose
 
     // --- reusable temps (zero allocations in update) ---
     this._normal = new THREE.Vector3();
@@ -77,6 +86,12 @@ export class Hero {
 
   get dashReady01() {
     return this._dashCd > 0 ? clamp(1 - this._dashT / this._dashCd, 0, 1) : 1;
+  }
+
+  // SB-024: additive victory pose for the game-over screen (arms up, gentle
+  // bob). Holds until the next reset(); safe to call every frame.
+  playVictory() {
+    this._victoryOn = true;
   }
 
   // ---------- procedural hero v2 (SB-022) ----------
@@ -405,6 +420,9 @@ export class Hero {
     this._wallHitReadyAt = 0; this._nearMissReadyAt = 0;
     this._yaw = 0; this._pitch = -0.12; this._roll = 0;
     this._smx = 0; this._smy = 0;
+    this._barrelT = 0; this._barrelDir = 1;
+    this._turnRate = 0; this._prevYaw = 0;
+    this._victoryOn = false; this._victory = 0;
     this.group.position.copy(this.position);
     this.group.rotation.set(this._pitch, this._yaw, this._roll);
     this.group.updateMatrixWorld(true);
@@ -425,6 +443,7 @@ export class Hero {
 
     if (this._dashT > 0) this._dashT = Math.max(0, this._dashT - dt);
     this._capeSnapped = Math.max(0, this._capeSnapped - dt * 1.6);
+    this._victory += ((this._victoryOn ? 1 : 0) - this._victory) * dampRate(VICTORY_RATE, dt);
 
     // --- dash (edge-triggered by main): impulse toward input-tilted forward ---
     if (input?.dash && this._dashT <= 0) {
@@ -435,6 +454,8 @@ export class Hero {
       this._dashCd = DASH_COOLDOWN / upD;
       this._dashT = this._dashCd;
       this._capeSnapped = 1;
+      this._barrelT = BARREL_DUR;
+      this._barrelDir = mx < 0 ? -1 : 1;
       this._capeKick(this._tmp.set(-this._dashDir.x, -this._dashDir.y, -this._dashDir.z), 0.03);
       this._eventData.speed = sp;
       this.onEvent("dash", this._eventData);
@@ -505,15 +526,31 @@ export class Hero {
       const targetYaw = Math.atan2(-v.x, -v.z);
       this._yaw = dampAngle(this._yaw, targetYaw, clamp(hSpeed * 0.14, 1.5, 5), dt);
     }
+    // SB-024: hard-turn detection from yaw rate (bank into it + inside-arm tuck)
+    if (dt > 0) {
+      let dy = this._yaw - this._prevYaw;
+      if (dy > Math.PI) dy -= Math.PI * 2; else if (dy < -Math.PI) dy += Math.PI * 2;
+      this._turnRate += (dy / dt - this._turnRate) * dampRate(9, dt);
+    }
+    this._prevYaw = this._yaw;
     const speedN = clamp(speed / CRUISE_MAX, 0, 1);
     const smoothN = speedN * speedN * (3 - 2 * speedN);
     const targetPitch = clamp(-0.12 - 1.02 * smoothN + v.y * 0.014, -1.45, 0.3);
     this._pitch += (targetPitch - this._pitch) * dampRate(5, dt);
-    const targetRoll = clamp(-this._smx * 0.55 - v.x * 0.006, -0.85, 0.85);
+    const turnBank = clamp((-this._smx * 0.85 - this._turnRate * 1.4) * 0.3, -0.35, 0.35);
+    const targetRoll = clamp(-this._smx * 0.55 - v.x * 0.006 + turnBank, -0.95, 0.95);
     this._roll += (targetRoll - this._roll) * dampRate(6, dt);
 
+    // SB-024: dash barrel roll, one eased revolution around the flight axis.
+    let barrel = 0;
+    if (this._barrelT > 0) {
+      this._barrelT = Math.max(0, this._barrelT - dt);
+      const bp = 1 - this._barrelT / BARREL_DUR;
+      barrel = this._barrelDir * bp * bp * (3 - 2 * bp) * Math.PI * 2;
+    }
+
     this.group.position.copy(this.position);
-    this.group.rotation.set(this._pitch, this._yaw, this._roll);
+    this.group.rotation.set(this._pitch, this._yaw, this._roll + barrel);
     this._pose(dt, speedN);
     if (dt > 0) this._updateCape(dt);
   }
@@ -521,33 +558,69 @@ export class Hero {
   // SB-022: drives the grouped limbs (shoulder->elbow, hip->knee) so poses read
   // as animation: arms sweep into a streamline at speed and flutter at idle,
   // legs kick with bent knees when idle, thruster flames stretch with thrust.
+  // SB-024 layers stunts on top: climb = forward tuck (knees up, arms back),
+  // dive = streamlined arms-forward, hard turn = deep bank + inside-arm tuck,
+  // dash = ball up through the barrel roll, victory = additive arms-up bob.
   // Numbers only — zero allocations.
   _pose(dt, speedN) {
     const t = this._time;
     const idle = 1 - speedN;
-    this._body.position.y = Math.sin(t * 2.1) * 0.05 * idle;
 
+    // --- SB-024 stunt signals ---
+    const liftSig = clamp(this._smy * 0.6 + this.velocity.y / 16, -1, 1);
+    const climb = Math.max(0, liftSig);
+    const dive = Math.max(0, -liftSig);
+    const turnR = clamp(this._smx * 0.85 + this._turnRate * 1.4, -1, 1); // +1 = hard right
+    const tuckR = Math.max(0, turnR), tuckL = Math.max(0, -turnR);
+    const vic = this._victory;
+    const rollP = this._barrelT > 0 ? 1 - this._barrelT / BARREL_DUR : 0;
+    const rollT = Math.sin(rollP * Math.PI); // 0 -> 1 -> 0 across the dash roll
+
+    this._body.position.y = Math.sin(t * 2.1) * 0.05 * idle
+      + Math.sin(t * 2.6) * 0.07 * vic;
+
+    // --- arms: streamline / tuck / dive / bank / roll / victory ---
     const flap = Math.sin(t * 5.2) * 0.2 * idle;
-    const armTrail = -1.15 * speedN;
-    const armOut = 0.26 * idle + 0.05;
-    this._armL.shoulder.rotation.set(armTrail + flap, 0, -armOut - this._smx * 0.3);
-    this._armR.shoulder.rotation.set(armTrail - flap, 0, armOut + this._smx * 0.3);
-    const elbowBend = -(0.38 * idle + 0.12);
-    this._armL.elbow.rotation.x = elbowBend - flap * 0.6;
-    this._armR.elbow.rotation.x = elbowBend + flap * 0.6;
+    const armX = -1.15 * speedN - 0.55 * climb + 2.55 * dive;
+    let elbow = -(0.38 * idle + 0.12) - 1.05 * climb + 0.55 * dive;
+    let armLX = armX + flap, armRX = armX - flap;
+    let armLZ = -(0.26 * idle + 0.05) - this._smx * 0.3;
+    let armRZ = (0.26 * idle + 0.05) + this._smx * 0.3;
+    // hard turn: pull the inside arm across the chest, leave the outside wide
+    armRZ -= tuckR * (armRZ + 0.5);
+    armLZ += tuckL * (0.5 - armLZ);
+    elbow -= (tuckR + tuckL) * 0.85;
+    armLX -= tuckL * 0.25; armRX -= tuckR * 0.25;
+    elbow -= rollT * 0.55; // dash: ball up mid-roll
+    // victory: arms up in a V with a gentle sway
+    armLX += vic * (2.65 + Math.sin(t * 2.6) * 0.06);
+    armRX += vic * (2.65 - Math.sin(t * 2.6) * 0.06);
+    armLZ -= vic * 0.5; armRZ += vic * 0.5;
+    elbow += vic * 0.3;
+    this._armL.shoulder.rotation.set(armLX, 0, armLZ);
+    this._armR.shoulder.rotation.set(armRX, 0, armRZ);
+    this._armL.elbow.rotation.x = elbow - flap * 0.6 - tuckL * 0.35;
+    this._armR.elbow.rotation.x = elbow + flap * 0.6 - tuckR * 0.35;
 
+    // --- legs: idle kick / climb knees-up / dive streamline / roll tuck ---
     const kick = Math.sin(t * 6.8) * 0.6 * idle;
-    this._legL.hip.rotation.set(-0.3 * speedN + kick, 0, 0.07 * idle + 0.02);
-    this._legR.hip.rotation.set(-0.3 * speedN - kick, 0, -0.07 * idle - 0.02);
-    this._legL.knee.rotation.x = -(0.06 + 0.5 * idle * (0.5 + 0.5 * Math.sin(t * 6.8 + 1.4)));
-    this._legR.knee.rotation.x = -(0.06 + 0.5 * idle * (0.5 + 0.5 * Math.sin(t * 6.8 + 3.2)));
+    const hipX = -0.3 * speedN + 1.15 * climb + 0.12 * dive + rollT * 0.4;
+    const kneeX = -0.06 - 1.45 * climb + 0.35 * dive - rollT * 0.5;
+    this._legL.hip.rotation.set(hipX + kick, 0, 0.07 * idle + 0.02 + climb * 0.06);
+    this._legR.hip.rotation.set(hipX - kick, 0, -0.07 * idle - 0.02 - climb * 0.06);
+    this._legL.knee.rotation.x = kneeX - 0.5 * idle * (0.5 + 0.5 * Math.sin(t * 6.8 + 1.4));
+    this._legR.knee.rotation.x = kneeX - 0.5 * idle * (0.5 + 0.5 * Math.sin(t * 6.8 + 3.2));
 
-    // head counter-pitches so Nova keeps looking where she's going when prone
-    this._head.rotation.set(-this._pitch * 0.55, -this._smx * 0.35, 0);
+    // head counter-pitches so Nova keeps looking where she's going when prone;
+    // looks up into a climb and toward the crowd in victory
+    this._head.rotation.set(
+      -this._pitch * 0.55 + climb * 0.22 - dive * 0.12 + vic * 0.22,
+      -this._smx * 0.35 + Math.sin(t * 2.6) * 0.05 * vic,
+      0);
 
-    // jetpack exhaust: idle flicker, long trail at speed/dash
+    // jetpack exhaust: idle flicker, long trail at speed/dash, little victory flare
     const flick = 0.9 + Math.sin(t * 23) * 0.08 + Math.sin(t * 37 + 1.7) * 0.05;
-    const flame = (0.8 + speedN * 1.35) * flick;
+    const flame = (0.8 + speedN * 1.35 + rollT * 0.6 + vic * 0.3) * flick;
     this._flameL.scale.set(1, flame, 1);
     this._flameR.scale.set(1, flame * 0.94, 1);
     if (this._visorMat) this._visorMat.emissiveIntensity = 1.05 + Math.sin(t * 3.1) * 0.12;
