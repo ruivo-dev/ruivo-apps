@@ -1218,3 +1218,22 @@ kbd {
   background: rgba(120, 190, 255, calc(var(--skim, 0) * 0.22));
   text-shadow: 0 0 12px rgba(140, 210, 255, 0.8);
 }
+
+/* ---------- livery swatches ---------- */
+
+.livery-row { display: flex; gap: 7px; margin: 4px 0 2px; min-height: 18px; }
+
+.livery {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  background: var(--swatch, #888);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.livery:hover:not(:disabled) { transform: scale(1.12); border-color: rgba(255, 255, 255, 0.55); }
+.livery-on { border-color: #fff; box-shadow: 0 0 10px var(--swatch, #888); }
+.livery-locked { opacity: 0.28; cursor: not-allowed; }

@@ -15,6 +15,7 @@ export function defaultProfile() {
     unlockedMaps: [MAPS[0].id],
     selectedCharacter: CHARACTERS[0].id,
     selectedMap: MAPS[0].id,
+    selectedLivery: {},
     daily: { date: null, best: 0 },
     settings: { reducedMotion: false },
   };
@@ -129,4 +130,11 @@ export function medalFor(map, bestScore = 0) {
 export function starsFor(map, best = {}) {
   const t = medalTargets(map);
   return [!!best.finished, (best.rings || 0) >= 8, (best.score || 0) >= t.gold];
+}
+
+// Total stars earned across every mountain (drives livery unlocks).
+export function totalStars(profile) {
+  let n = 0;
+  for (const m of MAPS) n += starsFor(m, profile?.bestByMap?.[m.id] || {}).filter(Boolean).length;
+  return n;
 }

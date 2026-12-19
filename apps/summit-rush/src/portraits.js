@@ -4,7 +4,7 @@
 import * as THREE from "../vendor/three.module.js";
 import { createFlyerModel, disposeFlyerModel } from "./models.js";
 
-export function renderFlyerPortraits(characters, size = 320) {
+export function renderFlyerPortraits(characters, size = 320, colorFor = null) {
   const out = {};
   let renderer = null;
   try {
@@ -29,7 +29,7 @@ export function renderFlyerPortraits(characters, size = 320) {
     scene.add(rim);
 
     for (const c of characters) {
-      const model = createFlyerModel(c);
+      const model = createFlyerModel(c, colorFor ? colorFor(c) : null);
       // Hero pose: nose down a touch, wings square to the camera.
       model.rotation.set(0.22, 0.35, 0.12);
       model.position.set(0, 0.1, 0);

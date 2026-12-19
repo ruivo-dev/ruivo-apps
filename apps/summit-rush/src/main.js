@@ -7,7 +7,7 @@ import { createSky } from "./sky.js";
 import { SpeedLines } from "./particles.js";
 import { Hud } from "./hud.js";
 import { Sound } from "./audio.js";
-import { CHARACTERS, characterById } from "./characters.js";
+import { CHARACTERS, characterById, liveryColors } from "./characters.js";
 import { MAPS, mapById, mapProgressSummary } from "./maps.js";
 import {
   loadProfile,
@@ -19,6 +19,7 @@ import {
   medalFor,
   medalTargets,
   starsFor,
+  totalStars,
 } from "./profile.js";
 import { createFlyerModel, updateFlyerModel, disposeFlyerModel } from "./models.js";
 import { renderFlyerPortraits } from "./portraits.js";
@@ -81,21 +82,33 @@ function setFlyer(character) {
     scene.remove(flyer);
     disposeFlyerModel(flyer);
   }
-  flyer = createFlyerModel(character);
+  flyer = createFlyerModel(character, liveryColors(character, profile.selectedLivery?.[character.id]));
   scene.add(flyer);
 }
 
 function renderPickers() {
   const portraits = flyerPortraits;
+  const stars = totalStars(profile);
   hud.renderPickers({
-    characters: CHARACTERS.map((c) => ({
-      id: c.id,
-      name: c.name,
-      sub: c.tagline,
-      portrait: portraits[c.id],
-      locked: !isCharacterUnlocked(profile, c.id),
-      unlockHint: `reach level ${c.unlockLevel}`,
-    })),
+    characters: CHARACTERS.map((c) => {
+      const selectedLivery = profile.selectedLivery?.[c.id] || c.liveries?.[0]?.id;
+      return {
+        id: c.id,
+        name: c.name,
+        sub: c.tagline,
+        portrait: portraits[c.id],
+        locked: !isCharacterUnlocked(profile, c.id),
+        unlockHint: `reach level ${c.unlockLevel}`,
+        liveries: (c.liveries || []).map((l) => ({
+          id: l.id,
+          name: l.name,
+          color: "#" + liveryColors(c, l.id).suit.toString(16).padStart(6, "0"),
+          selected: l.id === selectedLivery,
+          locked: stars < l.unlockStars,
+          unlockHint: `${l.unlockStars} stars`,
+        })),
+      };
+    }),
     maps: MAPS.map((m) => {
       const p = mapProgressSummary(m, profile);
       return {
@@ -122,14 +135,23 @@ function renderPickers() {
       ensureWorld(currentMap);
       renderPickers();
     },
+    onLivery: (liveryId) => {
+      const c = characterById(profile.selectedCharacter);
+      profile.selectedLivery = { ...(profile.selectedLivery || {}), [c.id]: liveryId };
+      saveProfile(profile);
+      setFlyer(c);
+      const shot = renderFlyerPortraits([c], 320, (ch) => liveryColors(ch, profile.selectedLivery?.[ch.id]));
+      if (shot[c.id]) flyerPortraits[c.id] = shot[c.id];
+      renderPickers();
+    },
   });
-  hud.setMenuLevel(profile);
+  hud.setMenuLevel(profile, stars);
 }
 
 // Boot the first mountain and flyer behind the menu.
 ensureWorld(currentMap);
 setFlyer(characterById(profile.selectedCharacter));
-const flyerPortraits = renderFlyerPortraits(CHARACTERS);
+const flyerPortraits = renderFlyerPortraits(CHARACTERS, 320, (c) => liveryColors(c, profile.selectedLivery?.[c.id]));
 renderPickers();
 
 let state = "menu"; // menu | flying | over

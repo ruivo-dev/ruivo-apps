@@ -45,9 +45,9 @@ function standard(color, roughness = 0.7, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness, flatShading: true, ...extra });
 }
 
-export function createFlyerModel(character) {
+export function createFlyerModel(character, colors = null) {
   const ch = character || {};
-  const c = { suit: 0xffffff, accent: 0x222222, helmet: 0xffffff, membrane: 0xcccccc, ...(ch.colors || {}) };
+  const c = { suit: 0xffffff, accent: 0x222222, helmet: 0xffffff, membrane: 0xcccccc, ...(colors || ch.colors || {}) };
   const group = new THREE.Group();
   group.name = `flyer-${ch.id || "unknown"}`;
 

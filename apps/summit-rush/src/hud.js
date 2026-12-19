@@ -200,6 +200,7 @@ export class Hud {
     this.startBest = $("start-best");
     this.charPicker = $("pick-character");
     this.mapPicker = $("pick-map");
+    this.liveryRow = $("livery-row");
     this.charTagline = $("char-tagline");
     this.menuLevel = $("menu-level");
     this.dailyBtn = $("btn-daily");
@@ -306,9 +307,28 @@ export class Hud {
     if (selectedMap) this.selectedMapId = selectedMap;
     this.#renderCards(this.charPicker, characters, selectedCharacter, onCharacter, "flyer");
     this.#renderCards(this.mapPicker, maps, selectedMap, onMap, "map");
+    this.#renderLiveries(characters.find((c) => c.id === selectedCharacter), payload.onLivery);
   }
 
-  setMenuLevel(profile) {
+  // Livery swatches for the selected flyer.
+  #renderLiveries(item, onPick) {
+    if (!this.liveryRow) return;
+    this.liveryRow.textContent = "";
+    if (!item?.liveries?.length) return;
+    for (const l of item.liveries) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "livery" + (l.selected ? " livery-on" : "") + (l.locked ? " livery-locked" : "");
+      b.disabled = !!l.locked;
+      b.title = l.locked ? `${l.name} - ${l.unlockHint}` : l.name;
+      b.setAttribute("aria-label", b.title);
+      b.style.setProperty("--swatch", l.color);
+      if (!l.locked) b.addEventListener("click", () => onPick?.(l.id));
+      this.liveryRow.appendChild(b);
+    }
+  }
+
+  setMenuLevel(profile, stars = null) {
     this.profile = profile || null;
     if (!profile) return;
     const prog = xpProgress(profile.xp || 0);
@@ -319,7 +339,8 @@ export class Hud {
       const runs = profile.runs || 0;
       const rings = profile.rings || 0;
       this.menuStats.textContent =
-        `${runs} run${runs === 1 ? "" : "s"} · ${rings} ring${rings === 1 ? "" : "s"} · ${fmt(prog.total)} XP total`;
+        `${runs} run${runs === 1 ? "" : "s"} · ${rings} ring${rings === 1 ? "" : "s"} · ${fmt(prog.total)} XP total` +
+        (stars != null ? ` · ${stars} ★` : "");
     }
     this.#syncMapBests();
     this.#syncHudLevel();
