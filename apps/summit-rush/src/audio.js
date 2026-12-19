@@ -94,6 +94,50 @@ export class Sound {
     this.highGain = highGain;
     this.windFilter = high;
     this.windGain = highGain;
+
+    this.#startMusic();
+  }
+
+  // Slow ambient pad under the wind: an evolving minor chord through a
+  // breathing lowpass. Routed through master, so mute covers it too.
+  #startMusic() {
+    const ctx = this.ctx;
+    if (!ctx || this.music) return;
+    const music = ctx.createGain();
+    music.gain.value = 0;
+    music.connect(this.master);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 480;
+    filter.Q.value = 0.5;
+    filter.connect(music);
+
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.045;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 170;
+    lfo.connect(lfoGain).connect(filter.frequency);
+    lfo.start();
+
+    const notes = [110, 164.81, 220, 329.63];
+    const oscs = [];
+    notes.forEach((f, i) => {
+      for (const det of [-5, 5]) {
+        const o = ctx.createOscillator();
+        o.type = i % 2 ? "triangle" : "sine";
+        o.frequency.value = f;
+        o.detune.value = det;
+        const g = ctx.createGain();
+        g.gain.value = 0.02 / (1 + i * 0.35);
+        o.connect(g).connect(filter);
+        o.start();
+        oscs.push(o);
+      }
+    });
+
+    music.gain.setTargetAtTime(1, ctx.currentTime, 5);
+    this.music = { music, filter, oscs, lfo };
   }
 
   setSpeed(speed, max = 112) {

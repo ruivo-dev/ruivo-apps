@@ -368,6 +368,8 @@ export class World {
     this.treeline = climate.treeline ?? 980;
     this.snowfall = climate.snowfall ?? 0.4;
     this.landmarkConfig = options.landmark ?? map?.landmark ?? null;
+    // Used to bake cast shadows + warm/cool grading into the terrain colors.
+    this.sunDir = (options.sunDir ?? new THREE.Vector3(-0.35, 0.55, 0.75)).clone().normalize();
     this.rand = mulberry32(seed);
     this.colliders = []; // { x, z, r, kind }
     this.colliderBuckets = new Map(); // z bucket -> colliders
@@ -539,35 +541,90 @@ export class World {
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    // Curvature ambient occlusion straight off the height grid: gullies and
-    // valley floors darken, ridge lines catch light. No extra height samples.
-    {
-      const nx = segX + 1;
-      const nz = segZ + 1;
-      const heights = new Float32Array(pos.count);
-      for (let i = 0; i < pos.count; i++) heights[i] = pos.getY(i);
-      for (let iz = 0; iz < nz; iz++) {
-        for (let ix = 0; ix < nx; ix++) {
-          const i = iz * nx + ix;
-          let sum = 0;
-          let n = 0;
-          for (let dz = -1; dz <= 1; dz++) {
-            for (let dx = -1; dx <= 1; dx++) {
-              if (!dx && !dz) continue;
-              const jz = iz + dz;
-              const jx = ix + dx;
-              if (jz < 0 || jz >= nz || jx < 0 || jx >= nx) continue;
-              sum += heights[jz * nx + jx];
-              n++;
-            }
+    // Shared height grid for AO and baked sun shadows.
+    const nx = segX + 1;
+    const nz = segZ + 1;
+    const heights = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) heights[i] = pos.getY(i);
+
+    // Curvature ambient occlusion: gullies and valley floors darken, ridge
+    // lines catch light. No extra height samples.
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const i = iz * nx + ix;
+        let sum = 0;
+        let n = 0;
+        for (let dz = -1; dz <= 1; dz++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dz) continue;
+            const jz = iz + dz;
+            const jx = ix + dx;
+            if (jz < 0 || jz >= nz || jx < 0 || jx >= nx) continue;
+            sum += heights[jz * nx + jx];
+            n++;
           }
-          const ao = THREE.MathUtils.clamp(1 + (heights[i] - sum / Math.max(1, n)) * 0.01, 0.6, 1.12);
-          colors[i * 3] *= ao;
-          colors[i * 3 + 1] *= ao;
-          colors[i * 3 + 2] *= ao;
         }
+        const ao = THREE.MathUtils.clamp(1 + (heights[i] - sum / Math.max(1, n)) * 0.01, 0.6, 1.12);
+        colors[i * 3] *= ao;
+        colors[i * 3 + 1] *= ao;
+        colors[i * 3 + 2] *= ao;
       }
-      // Steep faces also catch less sky.
+    }
+
+    // Baked cast shadows + warm/cool grading: march toward the sun across the
+    // height grid; anything taller than the ray puts this vertex in shade.
+    {
+      const sun = this.sunDir;
+      const horiz = Math.hypot(sun.x, sun.z) || 1e-3;
+      const dx = sun.x / horiz;
+      const dz = sun.z / horiz;
+      const rise = sun.y / horiz; // vertical metres per horizontal metre
+      // world z -> grid row
+      const zToRow = (z) => ((z - midZ) + length / 2) / (length / segZ);
+      const xToCol = (x) => (x + width / 2) / (width / segX);
+      const gridAt = (gx, gz) => {
+        const ix = Math.floor(gx);
+        const iz = Math.floor(gz);
+        if (ix < 0 || iz < 0 || ix >= nx - 1 || iz >= nz - 1) return -1e9;
+        const fx = gx - ix;
+        const fz = gz - iz;
+        const h00 = heights[iz * nx + ix];
+        const h10 = heights[iz * nx + ix + 1];
+        const h01 = heights[(iz + 1) * nx + ix];
+        const h11 = heights[(iz + 1) * nx + ix + 1];
+        return h00 + (h10 - h00) * fx + (h01 - h00) * fz + (h00 - h10 - h01 + h11) * fx * fz;
+      };
+      const shade = new THREE.Color(0x5c6d92);
+      const warm = new THREE.Color(0xffd9a8);
+      const nrm = geo.attributes.normal;
+      const steps = [25, 55, 95, 150, 220, 320, 450, 620];
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i) + midZ;
+        const y = heights[i];
+        const gx = xToCol(x);
+        const gz = zToRow(z);
+        let occlusion = 0;
+        for (const dstep of steps) {
+          const ray = y + rise * dstep;
+          const h = gridAt(gx + (dx * dstep) / (width / segX), gz + (dz * dstep) / (length / segZ));
+          occlusion = Math.max(occlusion, THREE.MathUtils.smoothstep(h - ray, 0, 60));
+          if (occlusion >= 1) break;
+        }
+        const lit = THREE.MathUtils.clamp(nrm.getX(i) * sun.x + nrm.getY(i) * sun.y + nrm.getZ(i) * sun.z, 0, 1);
+        const o = i * 3;
+        const col = new THREE.Color(colors[o], colors[o + 1], colors[o + 2]);
+        col.lerp(shade, occlusion * 0.55);
+        col.lerp(warm, (1 - occlusion) * lit * 0.22);
+        col.multiplyScalar(1 - occlusion * 0.28);
+        colors[o] = col.r;
+        colors[o + 1] = col.g;
+        colors[o + 2] = col.b;
+      }
+    }
+
+    // Steep faces also catch less sky.
+    {
       const nrm = geo.attributes.normal;
       for (let i = 0; i < nrm.count; i++) {
         const ao = 0.82 + 0.18 * Math.max(0, nrm.getY(i));

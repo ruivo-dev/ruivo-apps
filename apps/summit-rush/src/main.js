@@ -67,13 +67,14 @@ let builtMapId = null;
 function ensureWorld(map, seedOverride = null, keyOverride = null) {
   const key = keyOverride ?? map.id;
   if (world && builtMapId === key) return;
+  // Sky first: the terrain bakes its shadows against this hour's sun.
+  applyMapSky(map);
   if (world) world.dispose();
-  world = new World(scene, seedOverride ?? map.seed, { map });
+  world = new World(scene, seedOverride ?? map.seed, { map, sunDir: sky.palette?.dir });
   world.finishZ = map.finishZ;
   builtMapId = key;
   player.world = world;
   player.reset();
-  applyMapSky(map);
 }
 
 let flyer = null;
