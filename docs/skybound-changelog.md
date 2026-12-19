@@ -87,6 +87,29 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-043 hero v3** (`974d2d2`, merged): merged GLB shell into one
+  SkinnedMesh + helmet dome, wraparound visor, V-crest, pauldrons, chest
+  gem; palette remap + fresnel rim via onBeforeCompile; **2 draw calls**
+  (≤3 target); twin-tail cape with pleats at 15 Hz normals; flight v4
+  P-controller on §2.2 only — **90% yaw authority at 100ms**, min turn
+  radius **7.63u**. 36/36 harness, contract 20/20. Fallback hero kept.
+
+- **SB-047 post v3** (`e3a45d3`, merged): photo filters (`FILTERS`:
+  neon/noir/sunset/storm/clean) via grade-only switching (zero reallocs,
+  `null` restores base), letterbox mask in the composite shader (21:9
+  verified pixel-exact), FXAA-lite final pass (luma-clamped), stats
+  extended. Photo-mode UI wiring = SB-044/next main item.
+
+- **SB-042 control spec v4** (`f797cc0`, merged): ONE intent model
+  `{ix,iy,boost,brake,dash}` (contract frozen in main.js header) — mouse/
+  right-stick move the camera only; W/S/A/D steer, Shift boost, Ctrl brake,
+  Space dash; camera v4 (bank 0 while steering, path framing, FOV 50–78,
+  shake ≤0.35, tower pull-in); swept ring capture (no tunneling, radius
+  per assist tier 3.0/3.4/3.8); assist OFF/LIGHT/STRONG with pity ramp;
+  touch stick math; HUD cut to 4 in-flight elements. 14/14 CDP checks.
+  Follow-ups: hero response params (to SB-043), assist setting into meta
+  (SB-044), legacy input bridge removal after SB-043.
+
 - **SB-040 world readability** (`d7902e2`, merged): course shaping solver
   (max step 29.8u, max turn 54.5°, 0 tower hits across 7 seeds; was
   47–53u/63–72°), authored Hermite spawn funnel, next-3 ring emissive/scale

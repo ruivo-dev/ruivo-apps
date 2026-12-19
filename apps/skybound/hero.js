@@ -3,35 +3,45 @@
 // SB-036: combat moves on the same rig - playStrike("punch"|"kick"|"dive") with
 // windup/contact/recover easing, a one-shot strikeContact window, hitstop(ms)
 // that holds the pose while the cape keeps flowing, and a 3-hit chain.
-// Forward is -Z world (camera behind hero at +Z). Input {mx,my,thrust,dash(edge),brake}
-// with mx=my=0..±1 strafe/lift. upgrades = multipliers set by main from meta
+// Forward is -Z world (camera behind hero at +Z). SB-043 input is the frozen
+// §2.2 contract {ix, iy, boost, brake, dash(edge)} - screen-space intent.
+// upgrades = multipliers set by main from meta
 // (thrust scales thrust accel + cruise cap; dash divides cooldown and boosts impulse).
 import * as THREE from "./three.module.min.js";
 import { HeroModel } from "./hero-model.js";
 
 const RADIUS = 0.85;
 const GRAVITY_LITE = 3.2;          // gentle sink; pitch-up easily overcomes it, dives still gain speed
-const CRUISE_MAX = 33;             // x upgrades.thrust, target speed at full throttle
-const HARD_MAX = 68;
-// --- SB-028 flight v3: velocity-target steering -----------------------------
-// The hero flies where she points: turn input drives a smoothed yaw RATE (roll
-// banks proportionally to it), pitch input tilts the flight vector (climb/dive,
-// limited), and the velocity springs onto that nose direction instead of being
-// shoved by raw accel. Inputs feel immediate, the path stays smooth.
-const TURN_RATE = 1.9;             // rad/s of yaw at full turn deflection
-const TURN_RESPONSE = 6.5;         // 1/s smoothing of the yaw rate (bank follows it)
-const PITCH_UP_MAX = 0.62;         // rad, climb limit
-const PITCH_DOWN_MAX = 0.98;       // rad, dive limit
-const PITCH_RESPONSE = 7;          // 1/s pitch smoothing
-const PITCH_AUTOLEVEL = 1.1;       // 1/s return to level when the stick is centred
-const SPEED_SPRING = 4.2;          // 1/s pull toward the target speed
+// --- SB-043 flight v4: one intent model (docs/skybound-redesign-r2.md §2) -----
+// main sends {ix, iy, boost, brake, dash} only (§2.2). The stick is a
+// screen-space INTENT: the hero steers toward it with a proportional
+// controller, so small pushes make small corrections and a full push
+// saturates at a bounded turn rate. No rate ramps, no dual-purpose keys.
+// Values are the §2.7 shipping defaults; the file that owns each is noted.
+const CRUISE_SPEED = 28;           // u/s (hero) §2.7
+const BOOST_MULT = 1.45;           // hero
+const BRAKE_MULT = 0.35;           // hero
+const TURN_RATE_MAX = 3.2;         // rad/s at full intent (hero)
+const TURN_GAIN = 6.0;             // P gain: error (rad) -> yaw rate (hero)
+const TURN_RESPONSE = 24;          // 1/s yaw-rate smoothing: 90% authority < 150 ms
+const TURN_CARVE_BRAKE = 0.35;     // +35% turn rate while braking
+const TURN_CARVE_BOOST = -0.15;    // -15% while boosting
+const YAW_ARC_MAX = 50 * Math.PI / 180;   // full stick = 50° off the nose
+const PITCH_ARC_MAX = 35 * Math.PI / 180; // full stick = 35° pitch intent
+const PITCH_RATE_MAX = 2.6;        // rad/s
+const PITCH_LIMIT_UP = 0.90;       // rad
+const PITCH_LIMIT_DOWN = 1.10;     // rad
+const AUTO_LEVEL_DELAY = 0.35;     // s after the stick centres
+const AUTO_LEVEL_RATE = 0.8;       // rad/s
+const SPEED_SPRING = 5.0;          // 1/s pull toward the target speed
 const SPEED_DECAY = 0.85;          // 1/s bleed of excess speed (dash punch survives)
-const LATERAL_GRIP = 7.5;          // 1/s kill of sideways slip (carve, never drift)
-const DIVE_GAIN = 15;              // extra target speed pointing downhill
-const CLIMB_COST = 9;              // target-speed penalty pointing uphill
+const LATERAL_GRIP = 10;           // 1/s kill of sideways slip (carve, never drift)
+const DIVE_GAIN = 12;              // extra target speed pointing downhill
+const CLIMB_COST = 7;              // target-speed penalty pointing uphill
 const BANK_GAIN = 0.34;            // hero roll per rad/s of yaw rate (roll ∝ yaw rate)
-const DASH_COOLDOWN = 2.2;         // / upgrades.dash
-const DASH_IMPULSE = 25;           // * (0.7 + 0.3*upgrades.dash)
+const DASH_COOLDOWN = 1.6;         // / upgrades.dash
+const DASH_IMPULSE = 22;           // * (0.7 + 0.3*upgrades.dash)
+const HARD_MAX = 60;              // u/s ceiling
 const WALL_HIT_SPEED = 11;         // normal impact above this = wallHit event + velocity kill
 const NEAR_MISS_DIST = 2.2;
 const NEAR_MISS_SPEED = 17;
@@ -81,13 +91,34 @@ const STRIKE_DEFS = {
 const smooth01 = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
 const easeOutCubic = (u) => 1 - (1 - clamp(u, 0, 1)) ** 3;
 
-const CAPE_COLS = 8, CAPE_ROWS = 6;
-// SB-038: narrower/shorter than the SB-010 tuning so the cape reads as a cape
-// on the ~2.3 u rigged hero instead of covering the whole body from the chase
-// cam. Grid, constraints, wind, dash snap and zero-alloc update are unchanged.
-const CAPE_W = 0.86, CAPE_L = 1.65;
-const CAPE_DX = CAPE_W / (CAPE_COLS - 1), CAPE_DY = CAPE_L / (CAPE_ROWS - 1);
+// --- SB-043 cape v3: 8x4 grid split into TWO tails (§4.2), one draw call -----
+// Columns 0-3 are the left tail, 4-7 the right. The tails are separate strips
+// in one geometry: no cross constraint, so they part like a swallow-tail coat
+// and the 64 px silhouette keeps two lobes. Rest width 1.6 / length 1.6.
+const CAPE_COLS = 8, CAPE_ROWS = 4;
+const CAPE_TAIL_COLS = 4;                 // 4x4 per tail
+const CAPE_W = 1.6, CAPE_L = 1.6;         // rest width at the tips / length
+const CAPE_DY = CAPE_L / (CAPE_ROWS - 1);
 const CAPE_ITER = 3;
+const CAPE_NORMAL_HZ = 15;                // normals at most 15x/s (§4.2, perf)
+// Rest grid for the twin tails: each tail widens toward the tip then tapers
+// into a point (swallow-tail), splays outward so the split stays open, and
+// carries a pleat in depth so the cloth shades in folds instead of reading as
+// two flat boards. Column 0 is the left outer edge, column 7 the right outer
+// edge (pin order).
+const CAPE_ROW_FLARE = [1.0, 1.12, 1.16, 0.72];
+const capeRestX = (c, r) => {
+  const rf = r / (CAPE_ROWS - 1);
+  const tail = c < CAPE_TAIL_COLS ? -1 : 1;
+  const lc = c % CAPE_TAIL_COLS;
+  const halfW = (0.36 + 0.16 * rf) * 0.5 * CAPE_ROW_FLARE[r];
+  const center = tail * (0.18 + 0.18 * rf);
+  return center - halfW + lc * (2 * halfW / (CAPE_TAIL_COLS - 1));
+};
+const capeRestZ = (c, r) => {
+  const rf = r / (CAPE_ROWS - 1);
+  return r * CAPE_DY * 0.10 + Math.sin(c * 1.9) * 0.045 * (0.35 + 0.65 * rf);
+};
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const dampRate = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -111,6 +142,8 @@ export class Hero {
     this._visPitch = -0.12;        // cosmetic prone lean, separate from the flight pitch
     this._smx = 0; this._smy = 0;
     this._capeSnapped = 0;         // decays; extra cape turbulence right after a dash
+    this._capeNormalT = 0;         // seconds since the last cape normal rebuild (<=15 Hz)
+    this._pitchIdleT = 0;          // seconds since the last pitch intent (auto-level delay)
     this._barrelT = 0;             // time left on the dash barrel roll
     this._barrelDir = 1;           // roll direction: +1 right dash, -1 left
     this._turnRate = 0;            // smoothed yaw rate (rad/s): hard-turn bank + arm tuck
@@ -149,7 +182,10 @@ export class Hero {
     // SB-038: the rigged GLB loads behind the procedural body and swaps in when
     // ready; on failure the procedural hero simply stays (no pop, no reset).
     this._heroModel = new HeroModel();
-    this._heroModel.onReady = () => { this._body.visible = false; };
+    this._heroModel.onReady = () => {
+      this._body.visible = false;
+      this._body.removeFromParent(); // the GLB shell owns the hero: 1 mesh in the group
+    };
     this._heroModel.onFail = () => { this._body.visible = true; };
     this.group.add(this._heroModel.group);
     // SB-028 renderer contract: hero parts cast sun shadows (SB-029 owns the
@@ -249,204 +285,132 @@ export class Hero {
         : 1 - smooth01((t - def.contactEnd) / (def.dur - def.contactEnd));
   }
 
-  // ---------- procedural hero v2 (SB-022) ----------
-  // Local space: +Y feet->head, facing -Z, back +Z. Stylised caped-superhero
-  // proportions (head ~1/5 of height), helmet + visor + hair tuft, gloves,
-  // boots, belt emblem, chest badge, thruster backpack. Limbs are grouped
-  // pivots (shoulder->elbow, hip->knee) so the velocity poses read as
-  // animation instead of a stickman. Flat-shaded neon palette.
+  // ---------- fallback hero (only when the GLB cannot load) ----------
+  // Silhouette-first and inside the mesh budget: 10 meshes / 3 materials -
+  // helmet + visor + crest, shoulder line, taper to boots, twin-tail cape kept.
+  // Limb groups stay (elbow/knee are empty pivots) so _pose keeps working.
   _buildBody() {
-    const suit = new THREE.MeshStandardMaterial({ color: 0xff5a3c, roughness: 0.5, flatShading: true });
-    const suitDark = new THREE.MeshStandardMaterial({ color: 0x1e2b4a, roughness: 0.62, flatShading: true });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xf2b98a, roughness: 0.72 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x6b3f1d, roughness: 0.9, flatShading: true });
-    const accent = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0891b2, emissiveIntensity: 1.1, roughness: 0.35 });
-    const gold = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.42, metalness: 0.3, flatShading: true });
+    const shell = new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.55, flatShading: true });
+    const accent = new THREE.MeshStandardMaterial({ color: 0xfff1e0, emissive: 0x8a2c14, emissiveIntensity: 1.0, roughness: 0.35 });
+    const coral = new THREE.MeshStandardMaterial({ color: 0xff6a4d, emissive: 0x5a1208, emissiveIntensity: 0.55, roughness: 0.8 });
     const flameMat = new THREE.MeshBasicMaterial({
-      color: 0x67e8f9, transparent: true, opacity: 0.85,
+      color: 0xffb08a, transparent: true, opacity: 0.85,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this._visorMat = accent;
 
     this._body = new THREE.Group(); // bob applied here so this.position stays exact
     this.group.add(this._body);
+    const add = (parent, geo, mat, x, y, z) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      parent.add(m);
+      return m;
+    };
 
-    // --- torso: broad chest over a narrow waist, hero trunks + belt ---
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), suit);
-    chest.scale.set(1.2, 1.0, 0.82); chest.position.y = 0.42; this._body.add(chest);
-    const abs = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.19, 0.34, 12), suitDark);
-    abs.position.y = 0.03; this._body.add(abs);
-    const hips = new THREE.Mesh(new THREE.SphereGeometry(0.27, 12, 9), suit);
-    hips.scale.set(1.08, 0.72, 0.88); hips.position.y = -0.2; this._body.add(hips);
+    // torso: one tapered capsule, narrow waist
+    const torso = add(this._body, new THREE.CapsuleGeometry(0.22, 0.46, 4, 8), shell, 0, 0.16, 0);
+    torso.scale.set(1.2, 1, 0.8);
 
-    // chest badge: gold ring + cyan core
-    const badgeRing = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.024, 6, 12), gold);
-    badgeRing.position.set(0, 0.48, -0.24); this._body.add(badgeRing);
-    const badgeCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), accent);
-    badgeCore.scale.set(1, 1.25, 0.45); badgeCore.position.set(0, 0.48, -0.255); this._body.add(badgeCore);
+    // helmet-first head: dome + wraparound visor + crest fin
+    this._head = new THREE.Group(); this._head.position.y = 0.9; this._body.add(this._head);
+    const dome = add(this._head, new THREE.ConeGeometry(0.25, 0.44, 8), shell, 0, 0.16, 0);
+    dome.rotation.x = -0.08;
+    add(this._head, new THREE.BoxGeometry(0.34, 0.07, 0.09), accent, 0, 0.12, -0.20);
+    const crest = add(this._head, new THREE.ConeGeometry(0.055, 0.34, 4), coral, 0, 0.42, 0.05);
+    crest.rotation.x = 0.55;
 
-    // belt + buckle emblem
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.25, 0.11, 14), gold);
-    belt.position.y = -0.08; this._body.add(belt);
-    const buckleGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.055), accent);
-    buckleGem.scale.set(1.1, 1.2, 0.5); buckleGem.position.set(0, -0.08, -0.25); this._body.add(buckleGem);
+    // shoulders/arms: one capsule per side inside the shoulder pivot
+    const limb = (side, y, mat, r, len) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.32, y, 0);
+      add(pivot, new THREE.CapsuleGeometry(r, len, 4, 6), mat, 0, -len * 0.5 - r, 0);
+      const tip = new THREE.Group();
+      tip.position.y = -len - r * 2;
+      pivot.add(tip);
+      this._body.add(pivot);
+      return { root: pivot, tip };
+    };
+    const armL = limb(-1, 0.5, shell, 0.085, 0.3);
+    const armR = limb(1, 0.5, shell, 0.085, 0.3);
+    this._armL = { shoulder: armL.root, elbow: armL.tip };
+    this._armR = { shoulder: armR.root, elbow: armR.tip };
+    const legL = limb(-1, -0.22, coral, 0.095, 0.3);
+    const legR = limb(1, -0.22, coral, 0.095, 0.3);
+    this._legL = { hip: legL.root, knee: legL.tip };
+    this._legR = { hip: legR.root, knee: legR.tip };
 
-    // shoulder pads live on the arm rig (see _buildArm) so they follow the arm.
-
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.035, 6, 12), suitDark);
-    collar.rotation.x = Math.PI / 2; collar.position.y = 0.68; this._body.add(collar);
-
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.14, 10), suitDark);
-    neck.position.y = 0.72; this._body.add(neck);
-
-    // --- head: face + helmet cap/back shell + cyan eye visor + hair tuft ---
-    this._head = new THREE.Group(); this._head.position.y = 0.88; this._body.add(this._head);
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 11), skin);
-    skull.position.set(0, 0.13, -0.01); this._head.add(skull);
-    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.135, 12, 8), skin);
-    jaw.scale.set(0.95, 0.8, 0.9); jaw.position.set(0, 0.02, -0.02); this._head.add(jaw);
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), skin);
-    nose.position.set(0, 0.1, -0.215); this._head.add(nose);
-    // cap stops above the visor so the face reads; a back shell covers the nape
-    const helmetTop = new THREE.Mesh(
-      new THREE.SphereGeometry(0.245, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), suitDark);
-    helmetTop.position.set(0, 0.14, 0.02); this._head.add(helmetTop);
-    const helmetBack = new THREE.Mesh(
-      new THREE.SphereGeometry(0.245, 16, 10, 0, Math.PI, 0, Math.PI * 0.72), suitDark);
-    helmetBack.position.set(0, 0.14, 0.02); this._head.add(helmetBack);
-    // ear guards close the side gap between cap and back shell
-    const earGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.05, 10);
-    const earL = new THREE.Mesh(earGeo, suitDark);
-    earL.rotation.z = Math.PI / 2; earL.position.set(-0.2, 0.14, 0.0); this._head.add(earL);
-    const earR = new THREE.Mesh(earGeo, suitDark);
-    earR.rotation.z = Math.PI / 2; earR.position.set(0.2, 0.14, 0.0); this._head.add(earR);
-    const visor = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), accent);
-    visor.scale.set(1.0, 0.3, 0.45); visor.position.set(0, 0.18, -0.17); this._head.add(visor);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.04, 0.07), suit);
-    brow.position.set(0, 0.235, -0.16); brow.rotation.x = -0.3; this._head.add(brow);
-    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.26, 6), suit);
-    crest.rotation.x = 1.35; crest.position.set(0, 0.38, 0.05); this._head.add(crest);
-    // hair tuft: spikes poking out under the helmet rim at the back, swept down
-    const tuftA = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 5), hairMat);
-    tuftA.rotation.set(2.35, 0, 0.3); tuftA.position.set(-0.06, 0.13, 0.16); this._head.add(tuftA);
-    const tuftB = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.15, 5), hairMat);
-    tuftB.rotation.set(2.45, 0, -0.35); tuftB.position.set(0.06, 0.11, 0.17); this._head.add(tuftB);
-
-    // --- arms: shoulder pivot -> upper arm -> elbow pivot -> forearm + glove ---
-    const upperGeo = new THREE.CapsuleGeometry(0.085, 0.2, 4, 8);
-    const foreGeo = new THREE.CapsuleGeometry(0.075, 0.18, 4, 8);
-    const gloveGeo = new THREE.SphereGeometry(0.095, 10, 8);
-    const cuffGeo = new THREE.CylinderGeometry(0.1, 0.085, 0.07, 10);
-    this._armL = this._buildArm(-1, upperGeo, foreGeo, gloveGeo, cuffGeo, suit, suitDark, gold);
-    this._armR = this._buildArm(1, upperGeo, foreGeo, gloveGeo, cuffGeo, suit, suitDark, gold);
-
-    // --- legs: hip pivot -> thigh -> knee pivot -> shin + boot ---
-    const thighGeo = new THREE.CapsuleGeometry(0.115, 0.24, 4, 8);
-    const shinGeo = new THREE.CapsuleGeometry(0.09, 0.18, 4, 8);
-    const footGeo = new THREE.BoxGeometry(0.17, 0.14, 0.28);
-    const toeGeo = new THREE.SphereGeometry(0.085, 10, 8);
-    const bootCuffGeo = new THREE.CylinderGeometry(0.105, 0.115, 0.1, 10);
-    this._legL = this._buildLeg(-1, thighGeo, shinGeo, footGeo, toeGeo, bootCuffGeo, suit, suitDark, gold);
-    this._legR = this._buildLeg(1, thighGeo, shinGeo, footGeo, toeGeo, bootCuffGeo, suit, suitDark, gold);
-
-    // --- thruster backpack: the flight source, with animated exhaust cones ---
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.44, 0.16), suitDark);
-    pack.position.set(0, 0.42, 0.3); this._body.add(pack);
-    const finGeo = new THREE.BoxGeometry(0.06, 0.3, 0.2);
-    const finL = new THREE.Mesh(finGeo, suit); finL.position.set(-0.24, 0.44, 0.32); finL.rotation.z = 0.18; this._body.add(finL);
-    const finR = new THREE.Mesh(finGeo, suit); finR.position.set(0.24, 0.44, 0.32); finR.rotation.z = -0.18; this._body.add(finR);
-    const nozzleGeo = new THREE.CylinderGeometry(0.075, 0.06, 0.12, 10);
-    const nozzleL = new THREE.Mesh(nozzleGeo, gold); nozzleL.position.set(-0.13, 0.2, 0.36); this._body.add(nozzleL);
-    const nozzleR = new THREE.Mesh(nozzleGeo, gold); nozzleR.position.set(0.13, 0.2, 0.36); this._body.add(nozzleR);
-    const flameGeo = new THREE.ConeGeometry(0.055, 0.34, 8);
-    flameGeo.rotateX(Math.PI);      // tip points -Y (away from the nozzle)
-    flameGeo.translate(0, -0.17, 0); // origin at the nozzle mouth so scale.y stretches the trail
-    this._flameL = new THREE.Mesh(flameGeo, flameMat); this._flameL.position.set(-0.13, 0.16, 0.36); this._body.add(this._flameL);
-    this._flameR = new THREE.Mesh(flameGeo, flameMat); this._flameR.position.set(0.13, 0.16, 0.36); this._body.add(this._flameR);
+    // thruster exhaust: one additive cone behind the waist (shared by both
+    // pose channels so the fallback stays inside the 10-mesh budget)
+    const flameGeo = new THREE.ConeGeometry(0.06, 0.34, 6);
+    flameGeo.rotateX(Math.PI);
+    this._flameL = add(this._body, flameGeo, flameMat, 0, -0.1, 0.3);
+    this._flameR = this._flameL;
   }
 
-  _buildArm(side, upperGeo, foreGeo, gloveGeo, cuffGeo, suit, dark, gold) {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.4, 0.6, 0);
-    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), dark);
-    pad.scale.set(1.1, 0.75, 1); pad.position.y = 0.02; shoulder.add(pad);
-    const upper = new THREE.Mesh(upperGeo, suit);
-    upper.position.y = -0.17; shoulder.add(upper);
-    const elbow = new THREE.Group();
-    elbow.position.y = -0.32; shoulder.add(elbow);
-    const fore = new THREE.Mesh(foreGeo, suit);
-    fore.position.y = -0.15; elbow.add(fore);
-    const cuff = new THREE.Mesh(cuffGeo, gold);
-    cuff.position.y = -0.26; elbow.add(cuff);
-    const gauntlet = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.16, 10), dark);
-    gauntlet.position.y = -0.33; elbow.add(gauntlet);
-    const glove = new THREE.Mesh(gloveGeo, dark);
-    glove.scale.set(1.05, 1.2, 1); glove.position.y = -0.44; elbow.add(glove);
-    this._body.add(shoulder);
-    return { shoulder, elbow };
-  }
-
-  _buildLeg(side, thighGeo, shinGeo, footGeo, toeGeo, cuffGeo, suit, dark, gold) {
-    const hip = new THREE.Group();
-    hip.position.set(side * 0.17, -0.26, 0);
-    const thigh = new THREE.Mesh(thighGeo, suit);
-    thigh.position.y = -0.17; hip.add(thigh);
-    const knee = new THREE.Group();
-    knee.position.y = -0.36; hip.add(knee);
-    const shin = new THREE.Mesh(shinGeo, suit);
-    shin.position.y = -0.16; knee.add(shin);
-    // tall hero boot: gold cuff at the top, dark shaft, chunky foot + gold toe
-    const cuff = new THREE.Mesh(cuffGeo, gold);
-    cuff.position.y = -0.08; knee.add(cuff);
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.13, 0.24, 10), dark);
-    shaft.position.y = -0.2; knee.add(shaft);
-    const foot = new THREE.Mesh(footGeo, dark);
-    foot.position.set(0, -0.4, -0.05); knee.add(foot);
-    const toe = new THREE.Mesh(toeGeo, gold);
-    toe.scale.set(1, 0.75, 1); toe.position.set(0, -0.42, -0.18); knee.add(toe);
-    this._body.add(hip);
-    return { hip, knee };
-  }
-
-  // ---------- verlet cape (world space, pinned top row at the shoulders) ----------
+  // ---------- verlet cape v3: twin tails, world space, pinned at the shoulders ----------
   _buildCape(scene) {
     const n = CAPE_COLS * CAPE_ROWS;
     this._capePos = []; this._capePrev = [];
     for (let i = 0; i < n; i++) { this._capePos.push(new THREE.Vector3()); this._capePrev.push(new THREE.Vector3()); }
     this._capeCons = [];
     const idx = (c, r) => r * CAPE_COLS + c;
-    // SB-010: trapezoid rest shape — rows widen toward the tip (x1.35) so the
-    // cape reads as a flared superhero silhouette from behind instead of a
-    // constant-width ribbon. Rest lengths come from the flared rest grid;
-    // pins stay at CAPE_W spacing on the top row.
-    const restX = (c, r) => {
-      const w = CAPE_W * (1 + 0.35 * (r / (CAPE_ROWS - 1)));
-      return -w / 2 + c * (w / (CAPE_COLS - 1));
-    };
+    // Per-tail constraints only: structural + both shears, rest lengths from
+    // the splayed rest grid. No link across the split (that is what makes two
+    // tails read as two).
     const restLen = (c1, r1, c2, r2) =>
-      Math.hypot(restX(c2, r2) - restX(c1, r1), (r2 - r1) * CAPE_DY);
-    for (let r = 0; r < CAPE_ROWS; r++) for (let c = 0; c < CAPE_COLS; c++) {
-      if (c < CAPE_COLS - 1) this._capeCons.push([idx(c, r), idx(c + 1, r), restLen(c, r, c + 1, r)]);
-      if (r < CAPE_ROWS - 1) this._capeCons.push([idx(c, r), idx(c, r + 1), restLen(c, r, c, r + 1)]);
-      if (c < CAPE_COLS - 1 && r < CAPE_ROWS - 1) {
-        this._capeCons.push([idx(c, r), idx(c + 1, r + 1), restLen(c, r, c + 1, r + 1)]);
-        this._capeCons.push([idx(c + 1, r), idx(c, r + 1), restLen(c + 1, r, c, r + 1)]);
+      Math.hypot(capeRestX(c2, r2) - capeRestX(c1, r1), (r2 - r1) * CAPE_DY, capeRestZ(c2, r2) - capeRestZ(c1, r1));
+    for (let tail = 0; tail < 2; tail++) {
+      const c0 = tail * CAPE_TAIL_COLS;
+      for (let r = 0; r < CAPE_ROWS; r++) for (let c = c0; c < c0 + CAPE_TAIL_COLS; c++) {
+        if (c < c0 + CAPE_TAIL_COLS - 1) this._capeCons.push([idx(c, r), idx(c + 1, r), restLen(c, r, c + 1, r)]);
+        if (r < CAPE_ROWS - 1) this._capeCons.push([idx(c, r), idx(c, r + 1), restLen(c, r, c, r + 1)]);
+        if (c < c0 + CAPE_TAIL_COLS - 1 && r < CAPE_ROWS - 1) {
+          this._capeCons.push([idx(c, r), idx(c + 1, r + 1), restLen(c, r, c + 1, r + 1)]);
+          this._capeCons.push([idx(c + 1, r), idx(c, r + 1), restLen(c + 1, r, c, r + 1)]);
+        }
       }
     }
 
     const geo = new THREE.BufferGeometry();
     this._capePosAttr = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    this._capeNormalAttr = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
     geo.setAttribute("position", this._capePosAttr);
+    geo.setAttribute("normal", this._capeNormalAttr);
+    // Two strips: each tail emits its own quads, so there is no bridge across
+    // the split in the index buffer either.
     const tris = [];
-    for (let r = 0; r < CAPE_ROWS - 1; r++) for (let c = 0; c < CAPE_COLS - 1; c++) {
-      const a = idx(c, r), b = idx(c + 1, r), d = idx(c, r + 1), e = idx(c + 1, r + 1);
-      tris.push(a, d, b, b, d, e);
+    for (let tail = 0; tail < 2; tail++) {
+      const c0 = tail * CAPE_TAIL_COLS;
+      for (let r = 0; r < CAPE_ROWS - 1; r++) for (let c = c0; c < c0 + CAPE_TAIL_COLS - 1; c++) {
+        const a = idx(c, r), b = idx(c + 1, r), d = idx(c, r + 1), e = idx(c + 1, r + 1);
+        tris.push(a, d, b, b, d, e);
+      }
     }
     geo.setIndex(tris);
+    // Per-vertex gradient (hot coral at the pins -> deep ember at the tips) so
+    // the tails read as cloth with depth instead of two flat boards.
+    const colors = new Float32Array(n * 3);
+    for (let r = 0; r < CAPE_ROWS; r++) for (let c = 0; c < CAPE_COLS; c++) {
+      const i = r * CAPE_COLS + c, rf = r / (CAPE_ROWS - 1);
+      colors[i * 3] = 0.92 - 0.42 * rf;
+      colors[i * 3 + 1] = 0.36 - 0.26 * rf;
+      colors[i * 3 + 2] = 0.26 - 0.18 * rf;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
     const mat = new THREE.MeshStandardMaterial({
-      color: 0xff4d3d, emissive: 0x6b0f16, emissiveIntensity: 0.5,
-      roughness: 0.85, side: THREE.DoubleSide,
+      color: 0xffffff, vertexColors: true, emissive: 0x5a1208, emissiveIntensity: 0.45,
+      roughness: 0.8, side: THREE.DoubleSide,
     });
+    // Same warm fresnel as the shell so the tails stay the brightest silhouette
+    // edge against the city (0 extra passes, no extra draw call).
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        float capeRim = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.6);
+        totalEmissiveRadiance += vec3(1.0, 0.72, 0.55) * capeRim * 1.2;`);
+    };
+    mat.customProgramCacheKey = () => "nova-cape-v3";
     this._capeMesh = new THREE.Mesh(geo, mat);
     this._capeMesh.frustumCulled = false;
     scene.add(this._capeMesh);
@@ -459,7 +423,7 @@ export class Hero {
     if (this._heroModel && this._heroModel.active
         && this._heroModel.fillCapeAnchors(this._capeAnchors, CAPE_COLS)) return;
     for (let c = 0; c < CAPE_COLS; c++) {
-      this._capeAnchors[c].set(-CAPE_W / 2 + c * CAPE_DX, 0.68, 0.42)
+      this._capeAnchors[c].set(-0.45 + c * (0.9 / (CAPE_COLS - 1)), 0.68, 0.42)
         .applyQuaternion(this.group.quaternion)
         .add(this.group.position);
     }
@@ -476,24 +440,29 @@ export class Hero {
       if (r === 0) {
         this._tmp.copy(this._capeAnchors[c]);
       } else {
-        const w = CAPE_W * (1 + 0.35 * (r / (CAPE_ROWS - 1))); // flared rest grid (see _buildCape)
-        this._tmp.set(-w / 2 + c * (w / (CAPE_COLS - 1)), 0.68 - r * CAPE_DY, 0.44 + r * 0.04);
-        this._tmp.applyQuaternion(this.group.quaternion).add(this.group.position);
+        this._tmp.set(capeRestX(c, r) - capeRestX(c, 0), -r * CAPE_DY, capeRestZ(c, r) - capeRestZ(c, 0));
+        this._tmp.applyQuaternion(this.group.quaternion).add(this._capeAnchors[c]);
       }
       this._capePos[i].copy(this._tmp);
       this._capePrev[i].copy(this._tmp);
     }
-    this._syncCapeMesh();
+    this._syncCapeMesh(true);
   }
 
-  _syncCapeMesh() {
+  // Positions every frame (the cloth streams); normals at most CAPE_NORMAL_HZ
+  // times a second - the expensive part, and 15 Hz is invisible on cloth.
+  _syncCapeMesh(forceNormals = false) {
     const arr = this._capePosAttr.array;
     for (let i = 0; i < this._capePos.length; i++) {
       const p = this._capePos[i];
       arr[i * 3] = p.x; arr[i * 3 + 1] = p.y; arr[i * 3 + 2] = p.z;
     }
     this._capePosAttr.needsUpdate = true;
-    this._capeMesh.geometry.computeVertexNormals();
+    if (forceNormals || this._capeNormalT >= 1 / CAPE_NORMAL_HZ) {
+      this._capeNormalT = 0;
+      this._capeMesh.geometry.computeVertexNormals();
+      this._capeNormalAttr.needsUpdate = true;
+    }
   }
 
   // Give free cape points an immediate velocity kick along dir (scaled toward the tip).
@@ -578,6 +547,7 @@ export class Hero {
         }
       }
     }
+    this._capeNormalT += dt;
     this._syncCapeMesh();
   }
 
@@ -585,7 +555,7 @@ export class Hero {
     if (spawn) this.position.copy(spawn); else this.position.set(0, 14, 10);
     this.velocity.set(0, 0, 0);
     this._dashT = 0; this._dashCd = DASH_COOLDOWN;
-    this._time = 0; this._capeSnapped = 0;
+    this._time = 0; this._capeSnapped = 0; this._capeNormalT = 0; this._pitchIdleT = 0;
     this._wallHitReadyAt = 0; this._nearMissReadyAt = 0;
     this._yaw = 0; this._pitch = 0; this._roll = 0;
     this._yawRate = 0; this._visPitch = -0.12;
@@ -624,9 +594,13 @@ export class Hero {
     }
     this._poseTime += dt; // pose clock: frozen by hitstop, drives limb animation
     this._updateStrike(dt);
-    const mx = clamp(input?.mx || 0, -1, 1);
-    const my = clamp(input?.my || 0, -1, 1);
-    const thrust = !!input?.thrust, brake = !!input?.brake;
+    // --- SB-043 flight v4: screen-space intent -> proportional yaw/pitch -----
+    // Reads ONLY the frozen §2.2 contract: ix, iy, boost, brake, dash.
+    const ix = clamp(input?.ix || 0, -1, 1);
+    const iy = clamp(input?.iy || 0, -1, 1);
+    const brake = !!input?.brake;
+    const boost = !!input?.boost;
+    const carve = 1 + TURN_CARVE_BRAKE * (brake ? 1 : 0) + TURN_CARVE_BOOST * (boost ? 1 : 0);
     const upT = Math.max(0.05, this.upgrades.thrust || 1);
     const upD = Math.max(0.05, this.upgrades.dash || 1);
     const v = this.velocity;
@@ -635,15 +609,31 @@ export class Hero {
     this._capeSnapped = Math.max(0, this._capeSnapped - dt * 1.6);
     this._victory += ((this._victoryOn ? 1 : 0) - this._victory) * dampRate(VICTORY_RATE, dt);
 
-    // --- SB-028 steering: smoothed yaw RATE (bank ∝ it) + limited flight pitch ---
-    this._smx += (mx - this._smx) * dampRate(8, dt);
-    this._smy += (my - this._smy) * dampRate(8, dt);
-    this._yawRate += (-mx * TURN_RATE - this._yawRate) * dampRate(TURN_RESPONSE, dt);
+    // Yaw: the stick asks for an arc off the nose; the P controller turns
+    // toward it and saturates at TURN_RATE_MAX (brake tightens, boost widens).
+    // The camera follows the heading, so intent-relative-to-nose is the same
+    // thing screen-space intent means - §2.2 carries no camera basis.
+    const yawTarget = clamp(-ix * YAW_ARC_MAX * TURN_GAIN, -TURN_RATE_MAX * carve, TURN_RATE_MAX * carve);
+    this._yawRate += (yawTarget - this._yawRate) * dampRate(TURN_RESPONSE, dt);
     this._yaw += this._yawRate * dt;
-    const pitchGoal = my >= 0 ? my * PITCH_UP_MAX : my * PITCH_DOWN_MAX;
-    const pitchRate = Math.abs(my) < 0.05 ? PITCH_AUTOLEVEL : PITCH_RESPONSE;
-    this._pitch += ((Math.abs(my) < 0.05 ? 0 : pitchGoal) - this._pitch) * dampRate(pitchRate, dt);
-    this._pitch = clamp(this._pitch, -PITCH_DOWN_MAX, PITCH_UP_MAX);
+
+    // Pitch: P toward the intent arc, clamped to the flight limits. Auto-level
+    // only after AUTO_LEVEL_DELAY with no pitch intent, at AUTO_LEVEL_RATE.
+    if (Math.abs(iy) >= 0.05) {
+      this._pitchIdleT = 0;
+      const pTarget = clamp(iy * PITCH_ARC_MAX, -PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
+      const pRate = clamp((pTarget - this._pitch) * TURN_GAIN, -PITCH_RATE_MAX, PITCH_RATE_MAX);
+      this._pitch += pRate * dt;
+    } else {
+      this._pitchIdleT += dt;
+      if (this._pitchIdleT >= AUTO_LEVEL_DELAY) {
+        const step = AUTO_LEVEL_RATE * dt;
+        this._pitch = Math.abs(this._pitch) <= step ? 0 : this._pitch - Math.sign(this._pitch) * step;
+      }
+    }
+    this._pitch = clamp(this._pitch, -PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
+    this._smx += (ix - this._smx) * dampRate(18, dt);
+    this._smy += (iy - this._smy) * dampRate(18, dt);
     const cp = Math.cos(this._pitch);
     this.forward.set(-Math.sin(this._yaw) * cp, Math.sin(this._pitch), -Math.cos(this._yaw) * cp);
     this._right.set(Math.cos(this._yaw), 0, -Math.sin(this._yaw));
@@ -651,8 +641,8 @@ export class Hero {
 
     // --- dash (edge-triggered by main): impulse along the nose, steered a touch ---
     if (input?.dash && this._dashT <= 0) {
-      this._dashDir.copy(this.forward).addScaledVector(this._right, mx * 0.35);
-      this._dashDir.y += my * 0.2;
+      this._dashDir.copy(this.forward).addScaledVector(this._right, ix * 0.35);
+      this._dashDir.y += iy * 0.2;
       this._dashDir.normalize();
       v.addScaledVector(this._dashDir, DASH_IMPULSE * (0.7 + 0.3 * upD));
       const sp = v.length();
@@ -661,7 +651,7 @@ export class Hero {
       this._dashT = this._dashCd;
       this._capeSnapped = 1;
       this._barrelT = BARREL_DUR;
-      this._barrelDir = mx > 0 ? -1 : 1; // roll toward the turn side (right dash = clockwise from behind)
+      this._barrelDir = ix > 0 ? -1 : 1; // roll toward the turn side (right dash = clockwise from behind)
       this._capeKick(this._tmp.set(-this._dashDir.x, -this._dashDir.y, -this._dashDir.z), 0.03);
       this._heroModel?.playOneShot("dash");
       this._eventData.speed = sp;
@@ -669,13 +659,13 @@ export class Hero {
     }
 
     // --- velocity-target spring: fly where you point, carve don't drift ---
-    // Target speed = throttle (W boosts past cruise, S brakes) × upgrades, plus
-    // energy exchange: pointing downhill adds speed, uphill costs it.
-    const throttle = Number.isFinite(input?.throttle) ? clamp(input.throttle, -1, 1.35) : (thrust ? 1 : 0.5);
-    let speedTarget = CRUISE_MAX * upT * clamp(0.55 + 0.45 * Math.max(0, throttle), 0, 1.45);
+    // Target speed = cruise x upgrades, scaled by boost/brake, plus energy
+    // exchange: pointing downhill adds speed, uphill costs it.
+    let speedTarget = CRUISE_SPEED * upT;
+    if (boost) speedTarget *= BOOST_MULT;
+    if (brake) speedTarget *= BRAKE_MULT;
     speedTarget += Math.max(0, -this.forward.y) * DIVE_GAIN;
     speedTarget -= Math.max(0, this.forward.y) * CLIMB_COST;
-    if (brake) speedTarget = Math.min(speedTarget, 7);
     speedTarget = clamp(speedTarget, 4, HARD_MAX);
     const along = v.dot(this.forward);
     // sideways slip dies fast (a turn carves the path onto the new nose)
@@ -691,7 +681,7 @@ export class Hero {
     let speed = v.length();
     v.y -= GRAVITY_LITE * dt;
     v.y += Math.min(GRAVITY_LITE, speed * 0.1) * dt;
-    if (Math.abs(my) < 0.05 && Math.abs(this._pitch) < 0.08) v.y -= v.y * 1.4 * dt;
+    if (Math.abs(iy) < 0.05 && Math.abs(this._pitch) < 0.08) v.y -= v.y * 1.4 * dt;
     speed = v.length();
     if (speed > HARD_MAX) v.multiplyScalar(HARD_MAX / speed);
 
@@ -740,7 +730,7 @@ export class Hero {
 
     // --- orientation for the mesh: prone lean with speed (cosmetic, separate
     //     from the flight pitch), roll banked ∝ yaw rate ---
-    const speedN = clamp(speed / CRUISE_MAX, 0, 1);
+    const speedN = clamp(speed / CRUISE_SPEED, 0, 1);
     const smoothN = speedN * speedN * (3 - 2 * speedN);
     const visTarget = clamp(-0.12 - 1.02 * smoothN + this._pitch * 0.85 + v.y * 0.01, -1.45, 0.55);
     this._visPitch += (visTarget - this._visPitch) * dampRate(6, dt);
