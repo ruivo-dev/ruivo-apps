@@ -59,6 +59,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-018 sound depth** (`2c9b46a`+`45589e2`, merged): adaptive 4-bar synth
+  score (Am–F–C–G, 120bpm) — pad always, bass/drums from speed, arp from
+  combo; master limiter (compressor + tanh soft-clip); one lookahead
+  scheduler that survives tab throttling; mute silences all. 38/38
+  fake-audio checks, zero per-frame node allocs, backward-compatible API.
+
 - **SB-017 photo mode** (`6182386`, merged): F/button freezes sim, orbit
   cam (drag/wheel/pinch/keys), HUD hides, Capture downloads clean PNG
   (render-on-demand, zero steady-state cost), resume restores chase cam
