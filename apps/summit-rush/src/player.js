@@ -40,7 +40,8 @@ export class Input {
     this.tuck = false; // Space held: streamlined dive
     this.flare = false; // Shift held: hard flare
     this.trick = 0; // queued barrel roll (+1 left, -1 right), consumed by Player
-    this._tapAt = { left: -Infinity, right: -Infinity };
+    this.flip = 0; // queued flip (+1 back, -1 front), consumed by Player
+    this._tapAt = { left: -Infinity, right: -Infinity, up: -Infinity, down: -Infinity };
 
     addEventListener("keydown", (e) => {
       if (!e.repeat) this.#keyDown(e.code);
@@ -55,6 +56,18 @@ export class Input {
     const now = (typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000;
     if (code === "ArrowLeft" || code === "KeyA") this.#tap("left", 1, now);
     else if (code === "ArrowRight" || code === "KeyD") this.#tap("right", -1, now);
+    else if (code === "ArrowUp" || code === "KeyW") this.#tapFlip("up", now);
+    else if (code === "ArrowDown" || code === "KeyS") this.#tapFlip("down", now);
+  }
+
+  // Double-tap up/down queues a back/front flip.
+  #tapFlip(side, now) {
+    if (now - this._tapAt[side] < TRICK_WINDOW) {
+      this.flip = side === "up" ? 1 : -1;
+      this._tapAt[side] = -Infinity;
+    } else {
+      this._tapAt[side] = now;
+    }
   }
 
   #tap(side, dir, now) {
@@ -129,6 +142,7 @@ export class Player {
     this.flare = false;
     this.trickActive = false;
     this.trickDir = 0;
+    this.trickType = "roll";
     this.trickAngle = 0;
     this.skim = 0;
     this.skimDistance = 0;
@@ -168,6 +182,7 @@ export class Player {
     this.flare = false;
     this.trickActive = false;
     this.trickDir = 0;
+    this.trickType = "roll";
     this.trickAngle = 0;
     this.skim = 0;
     this.skimDistance = 0;
@@ -188,7 +203,9 @@ export class Player {
     this._euler.set(this.pitch, this.yaw, this.roll, "YXZ");
     this.forward.set(0, 0, -1).applyEuler(this._euler);
     // Visual attitude adds stall buffeting and the barrel-roll spin.
-    this._euler.set(this.pitch + this._buffetPitch, this.yaw, this.roll + this._buffetRoll + this.trickAngle, "YXZ");
+    const flipAngle = this.trickType === "flip" ? this.trickAngle : 0;
+    const rollAngle = this.trickType === "flip" ? 0 : this.trickAngle;
+    this._euler.set(this.pitch + this._buffetPitch + flipAngle, this.yaw, this.roll + this._buffetRoll + rollAngle, "YXZ");
     this.quat.setFromEuler(this._euler);
     this.up.set(0, 1, 0).applyQuaternion(this.quat);
   }
@@ -209,7 +226,12 @@ export class Player {
     if (inp.trick) {
       const dir = inp.trick;
       inp.trick = 0;
-      if (!this.trickActive) this.#startTrick(dir);
+      if (!this.trickActive) this.#startTrick(dir, "roll");
+    }
+    if (inp.flip) {
+      const dir = inp.flip;
+      inp.flip = 0;
+      if (!this.trickActive) this.#startTrick(dir, "flip");
     }
     this.#updateTrick(dt);
 
@@ -327,8 +349,9 @@ export class Player {
     if (this.pos.z < (this.world.finishZ ?? COURSE.finishZ)) this.finished = true;
   }
 
-  #startTrick(dir) {
+  #startTrick(dir, type = "roll") {
     this.trickActive = true;
+    this.trickType = type;
     this.trickDir = dir;
     this.trickAngle = 0;
     this._trickTime = 0;

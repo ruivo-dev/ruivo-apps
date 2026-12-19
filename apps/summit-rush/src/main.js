@@ -170,6 +170,9 @@ let ringPoints = 0;
 let lastNearMisses = 0;
 let stylePoints = 0;
 let lastTrick = false;
+let trickChain = 0;
+let lastTrickAt = 0;
+let activeTrickName = "Trick";
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
 
@@ -198,6 +201,8 @@ function startRun(daily = null) {
   lastNearMisses = 0;
   stylePoints = 0;
   lastTrick = false;
+  trickChain = 0;
+  lastTrickAt = 0;
 
   // Personal-best ghost (skipped on daily runs: different seed each day).
   ghostPlayer?.dispose();
@@ -342,11 +347,20 @@ function frame(now) {
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
 
-    // Style: completed barrel rolls and discharged surges pay points.
+    // Style: completed tricks pay points; chaining them multiplies.
+    if (!lastTrick && player.trickActive) {
+      activeTrickName = player.trickType === "flip"
+        ? (player.trickDir > 0 ? "Backflip" : "Frontflip")
+        : "Barrel roll";
+    }
     if (lastTrick && !player.trickActive && player.alive) {
-      const pts = 150 + Math.round(player.speed * 2);
+      const now = performance.now();
+      trickChain = now - lastTrickAt < 5000 ? trickChain + 1 : 1;
+      lastTrickAt = now;
+      const mult = Math.min(trickChain, 5);
+      const pts = (150 + Math.round(player.speed * 2)) * mult;
       stylePoints += pts;
-      hud.flashRing(`ROLL +${pts}`);
+      hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
     }
     lastTrick = player.trickActive;
     if (player.surgeFired) {

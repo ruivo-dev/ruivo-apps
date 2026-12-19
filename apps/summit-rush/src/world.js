@@ -622,7 +622,7 @@ export class World {
         const h11 = heights[(iz + 1) * nx + ix + 1];
         return h00 + (h10 - h00) * fx + (h01 - h00) * fz + (h00 - h10 - h01 + h11) * fx * fz;
       };
-      const shade = new THREE.Color(0x5c6d92);
+      const shade = new THREE.Color(0x4a5f96);
       const warm = new THREE.Color(0xffd9a8);
       const nrm = geo.attributes.normal;
       const steps = [25, 55, 95, 150, 220, 320, 450, 620];
