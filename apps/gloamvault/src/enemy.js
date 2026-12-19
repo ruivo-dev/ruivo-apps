@@ -49,6 +49,7 @@ export class Enemy {
       this.sprite.height / 2 - def.radius,
     );
     this.sprite.setData("ref", this);
+    if (scene.anims.exists(`mon-${def.tex}`)) this.sprite.play(`mon-${def.tex}`);
     this.shadow = scene.add
       .image(x, y + def.radius, "shadow")
       .setDepth(4)
@@ -109,6 +110,11 @@ export class Enemy {
     let chance = 0;
     if (room.type === "elite") chance = def.elite ? 1 : 0.45;
     else if (room.type === "combat" && (scene.dungeonFloor ?? 1) >= 3) chance = 0.08;
+    // Deeper rooms bite harder: the affix odds climb with depth, which is the
+    // rising half of the floor's sawtooth (reward rooms have no enemies).
+    if (chance > 0 && chance < 1) {
+      chance *= 1 + Math.min(0.15, 0.02 * (room.depth ?? 0));
+    }
     if (chance <= 0 || Math.random() >= chance) return;
 
     // At most two affixed enemies per room; the counter resets with the room.
@@ -297,10 +303,19 @@ export class Enemy {
   }
 
   kite(dx, dy, dist, now, player) {
-    if (dist < 210) {
+    // A lone kiter stops running: cornered, it holds ground inside melee
+    // reach (band from the enemy definition) so the last enemy of a room can
+    // always be finished by a melee class.
+    const alone =
+      (this.scene.enemies?.filter((e) => !e.dead).length ?? 1) <= 1;
+    const min = alone ? (this.def.kiteMinLast ?? 70) : (this.def.kiteMin ?? 210);
+    const max = alone ? (this.def.kiteMaxLast ?? 110) : (this.def.kiteMax ?? 310);
+    if (dist < min) {
       this.sprite.setVelocity((-dx / dist) * this.speed, (-dy / dist) * this.speed);
-    } else if (dist > 310) {
+    } else if (dist > max) {
       this.sprite.setVelocity((dx / dist) * this.speed, (dy / dist) * this.speed);
+    } else if (alone) {
+      this.sprite.setVelocity(0, 0);
     } else {
       this.sprite.setVelocity((-dy / dist) * this.speed * 0.6, (dx / dist) * this.speed * 0.6);
     }

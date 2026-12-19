@@ -162,8 +162,9 @@ export class ChaseCamera {
 
     // Stall rattle plus decaying impact shake.
     const rattle = player.alive && player.stall > 0.05 ? player.stall * 0.1 : 0;
+    const motion = player.reduceMotion ? 0.15 : 1;
     if (this.shake > 0.001 || rattle > 0) {
-      const s = Math.max(this.shake, rattle);
+      const s = Math.max(this.shake, rattle) * motion;
       this.camera.position.x += (Math.random() - 0.5) * s;
       this.camera.position.y += (Math.random() - 0.5) * s;
       this.camera.position.z += (Math.random() - 0.5) * s;

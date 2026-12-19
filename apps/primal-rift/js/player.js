@@ -2,7 +2,7 @@
 // Movement, dash and the attack timeline are shared; the hero's chain data and
 // weapon type decide what a swing actually does.
 
-import { ELEMENTS } from './elements.js';
+import { ELEMENTS, applyStatus } from './elements.js';
 import { HEROES } from './heroes.js';
 import { drawPlayer } from './art.js';
 import { clamp, dist, angleTo } from './rng.js';
@@ -34,6 +34,7 @@ export class Player {
     this.dash = { charges: 3, max: 3, cd: 0, t: 0, dx: 0, dy: 0, hit: null };
     this.atk = { t: -1, dur: 0, chain: 0, angle: 0, hit: null, lungeX: 0, lungeY: 0 };
     this.chainT = 0;
+    this.atkQueued = false;
     this.castCd = 0;
 
     this.stats = {
@@ -88,7 +89,15 @@ export class Player {
     const ax = input.axis();
 
     if (this.dash.t > 0) {
-      this.dash.t -= dt;
+      if (this.dash.t > 0) {
+        this.dash.t -= dt;
+        if (this.dash.t <= 0) {
+          const f = this.evoFlags || {};
+          if (f.dashRefund && this.dash.hit && this.dash.hit.size) {
+            this.dash.charges = Math.min(this.dash.max, this.dash.charges + 1);
+          }
+        }
+      }
       this.x += this.dash.dx * dt * (0.6 + 0.4 * (this.dash.t / 0.16));
       this.y += this.dash.dy * dt * (0.6 + 0.4 * (this.dash.t / 0.16));
       if (Math.floor(this.dash.t * 60) % 2 === 0) {
@@ -105,7 +114,8 @@ export class Player {
         }
       }
     } else {
-      const sp = this.speed * this.stats.speedMul;
+      const sp = this.speed * this.stats.speedMul
+        * (this.atk.t >= 0 ? (this.wtype === 'bow' ? 0.65 : 0.45) : 1);
       const tvx = ax.x * sp;
       const tvy = ax.y * sp;
       const rate = ax.m > 0 ? 12 : 16;
@@ -145,11 +155,14 @@ export class Player {
       if (this.atk.t >= this.atk.dur) {
         this.atk.t = -1;
         this.atk.hit = null;
+      } else if (this.atkQueued && this.atk.t >= c.a1) {
+        this.atkQueued = false;
+        this.tryAttack(world);
       }
     }
 
-    if (input.tap('light')) this.tryAttack(world);
-    if (input.tap('dash')) this.tryDash(input);
+    if (input.tap('light', 0.22)) this.tryAttack(world);
+    if (input.tap('dash')) this.tryDash(input, world);
     if (input.tap('cast')) this.tryCast(world);
 
     if (!this.moving && this.atk.t < 0) this.faceNearest(world);
@@ -160,11 +173,16 @@ export class Player {
   }
 
   tryAttack(world) {
-    if (this.dash.t > 0) return;
-    const cur = this.atk.t >= 0 ? this.chain[Math.min(this.atk.chain, this.chain.length - 1)] : null;
-    const canChain = this.atk.t >= 0 && this.atk.t > cur.a1;
-    if (this.atk.t >= 0 && !canChain) return;
-    const chain = canChain ? Math.min(this.chain.length - 1, this.atk.chain + 1) : 0;
+    if (this.dash.t > 0) { this.atkQueued = true; return; }
+    const len = this.chain.length;
+    let chain = 0;
+    if (this.atk.t >= 0) {
+      const cur = this.chain[Math.min(this.atk.chain, len - 1)];
+      if (this.atk.t <= cur.a1) { this.atkQueued = true; return; }
+      chain = (this.atk.chain + 1) % len;
+    } else if (this.chainT > 0) {
+      chain = (this.atk.chain + 1) % len;
+    }
     const c = this.chain[chain];
     this.atk = {
       t: 0, dur: c.dur, chain, angle: this.dirAngle, hit: null,
@@ -178,18 +196,52 @@ export class Player {
 
   sweep(world, c) {
     const reach = c.reach * this.tierMul();
+    const f = this.evoFlags || {};
+    const isFinisher = c === this.chain[this.chain.length - 1];
+    const arc = isFinisher && f.finisher360 ? Math.PI * 2 : c.arc;
     for (const e of world.enemies) {
       if (e.dead || this.atk.hit.has(e)) continue;
       const d = dist(this.x, this.y, e.x, e.y);
       if (d > reach + e.r) continue;
       let da = Math.atan2(e.y - this.y, e.x - this.x) - this.atk.angle;
       da = Math.atan2(Math.sin(da), Math.cos(da));
-      if (Math.abs(da) > c.arc / 2) continue;
+      if (Math.abs(da) > arc / 2) continue;
       this.atk.hit.add(e);
-      const crit = Math.random() < this.stats.crit;
-      const dmg = c.dmg * this.stats.dmgMul * this.tierMul() * (crit ? 1.8 : 1);
+      const crit = this._nextCrit || Math.random() < this.stats.crit;
+      this._nextCrit = false;
+      const critMul = f.critMul || 1.8;
+      let dmg = c.dmg * this.stats.dmgMul * this.tierMul() * (crit ? critMul : 1);
+      if (crit && f.executeBelow && e.hp / e.maxHp <= f.executeBelow) dmg *= 3;
       const ang = Math.atan2(e.y - this.y, e.x - this.x);
-      world.damageEnemy(e, dmg, ang, { element: this.element, infuse: this.infuse, crit, chain: c.chain });
+      world.damageEnemy(e, dmg, ang, {
+        element: this.element,
+        infuse: this.infuse,
+        crit,
+        chain: c.chain,
+        poiseMul: (isFinisher ? (f.finisherPoiseMul || 1) : 1) * (this.wtype === 'fist' ? 1.4 : 1),
+        heavy: isFinisher,
+      });
+      if (f.burnSpread && (this.element === 'fire' || this.infuse === 'fire')) {
+        for (const o of world.enemies) {
+          if (!o.dead && o !== e && dist(e.x, e.y, o.x, o.y) < 46) applyStatus(o, 'burn', f.burnPower || 1);
+        }
+      }
+      if (isFinisher && f.detonateBurn && e.statuses && e.statuses.burn) {
+        delete e.statuses.burn;
+        world.aoe(e.x, e.y, f.detonateBurn, 8 * this.stats.dmgMul, 'fire', { knock: 70 });
+      }
+      if (isFinisher && f.finisherPull) {
+        e.kx -= Math.cos(ang) * f.finisherPull;
+        e.ky -= Math.sin(ang) * f.finisherPull;
+        if (f.mudOnPull && e.statuses && e.statuses.soak) e.mudT = 2.5;
+      }
+      if (isFinisher && f.finisherWave) {
+        world.spawnProjectile({
+          x: this.x, y: this.y, vx: Math.cos(ang) * 300, vy: Math.sin(ang) * 300,
+          r: 8, dmg: c.dmg * this.stats.dmgMul, life: 0.55, color: '#3aa0ff',
+          from: 'player', element: 'water', pierce: true,
+        });
+      }
       if (this.stats.lifesteal && this.hp < this.maxHp) {
         this.hp = Math.min(this.maxHp, this.hp + dmg * this.stats.lifesteal);
       }
@@ -197,7 +249,8 @@ export class Player {
   }
 
   shoot(world, c) {
-    const n = c.shots || 1;
+    const f = this.evoFlags || {};
+    const n = (c.shots || 1) + (c.extraShots || 0);
     const a = this.atk.angle;
     const el = ELEMENTS[this.element] || ELEMENTS.fire;
     for (let i = 0; i < n; i++) {
@@ -216,11 +269,16 @@ export class Player {
         element: this.element,
         infuse: this.infuse,
         pierce: true,
+        pierceLeft: c.pierce || 0,
+        chainShot: f.chainShot || 0,
+        shock: !!f.shockOnHit || this.wtype === 'wand',
+        mark: !!f.markOnHit,
+        split: f.splitOnHit || 0,
       });
     }
   }
 
-  tryDash(input) {
+  tryDash(input, world) {
     if (this.dash.charges <= 0 || this.dash.t > 0) return;
     const ax = input.axis();
     const a = ax.m > 0 ? Math.atan2(ax.y, ax.x) : this.dirAngle;
@@ -233,6 +291,10 @@ export class Player {
     this.iframes = Math.max(this.iframes, 0.2);
     this.dirAngle = a;
     this.trail.push({ x: this.x, y: this.y, life: 0.22, max: 0.22 });
+    const f = this.evoFlags || {};
+    if (f.dashResetFinisher) this.chainT = 0;
+    if (f.dashGust) world.aoe(this.x, this.y, 30, 5 * this.stats.dmgMul, 'wind', { knock: 120 });
+    if (f.dashCrit) this._nextCrit = true;
   }
 
   tryCast(world) {
@@ -241,6 +303,8 @@ export class Player {
     const c = el.cast;
     this.castCd = c.cd * this.stats.castCdMul;
     world.castElement(this, el, c);
+    const f = this.evoFlags || {};
+    if (f.castPool) world.pendingCastPool = { x: this.x, y: this.y, t: 1.6, element: this.element };
   }
 
   hurt(dmg, fromX, fromY, world) {

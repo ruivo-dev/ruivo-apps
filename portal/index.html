@@ -3,9 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Small browser apps by ruivo.dev">
-  <meta name="theme-color" content="#0b0f14">
-  <title>ruivo apps</title>
+  <meta name="description" content="Browser games and tiny tools by ruivo.dev. Five games, a scratchpad and a timer — no accounts, no tracking, no installs.">
+  <meta name="theme-color" content="#06080d">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ruivo arcade · games &amp; tools">
+  <meta property="og:description" content="Five browser games and a couple of handy tools. No accounts, no tracking, no installs.">
+  <meta property="og:url" content="https://apps.ruivo.dev/">
+  <meta property="og:image" content="https://apps.ruivo.dev/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>ruivo arcade · games &amp; tools</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -16,99 +24,166 @@
         <span class="brand-dot" aria-hidden="true"></span>
         <span>ruivo<span class="brand-dim">.dev</span></span>
       </a>
-      <span class="badge">apps</span>
+      <nav class="nav" aria-label="Sections">
+        <a href="#games">Games</a>
+        <a href="#tools">Tools</a>
+        <a class="nav-out" href="https://ruivo.dev">ruivo.dev <span aria-hidden="true">↗</span></a>
+      </nav>
+      <span class="badge">arcade</span>
     </header>
 
     <section class="hero">
-      <h1>Small apps,<br>right in the browser.</h1>
-      <p class="lede">A growing collection of tiny tools. No accounts, no tracking — most run entirely on your device.</p>
+      <p class="eyebrow">apps.ruivo.dev <span class="dot" aria-hidden="true">·</span> the arcade</p>
+      <h1>Games to get lost in.<br><span class="grad">Tools to get on with it.</span></h1>
+      <p class="lede">A small arcade of hand-built browser games and everyday utilities. No accounts, no tracking, no installs.</p>
+      <div class="chips" aria-label="What's inside">
+        <span class="chip"><b>5</b> games</span>
+        <span class="chip"><b>2</b> tools</span>
+        <span class="chip">0 accounts</span>
+        <span class="chip">0 tracking</span>
+      </div>
     </section>
 
-    <section class="grid" aria-label="Apps">
-      <a class="card" href="/scratchpad/">
-        <div class="card-top">
-          <span class="card-icon" aria-hidden="true">✎</span>
-          <span class="tag">Notes</span>
-        </div>
-        <h2>Scratchpad</h2>
-        <p>Quick notes that auto-save in this browser. Copy, download, or clear whenever you like.</p>
-        <span class="open">Open app <span aria-hidden="true">→</span></span>
-      </a>
+    <section class="shelf" aria-label="A look at the games">
+      <div class="shelf-track">
+        <a class="shelf-item" href="/gloamvault/"><img src="shots/gloamvault.webp" alt="Gloamvault title screen" width="880" height="550" decoding="async"></a>
+        <a class="shelf-item" href="/skybound/"><img src="shots/skybound.webp" alt="Skybound title screen" width="880" height="550" decoding="async"></a>
+        <a class="shelf-item" href="/summit-rush/"><img src="shots/summit-rush.webp" alt="Summit Rush gameplay" width="880" height="550" decoding="async"></a>
+        <a class="shelf-item" href="/primal-rift/"><img src="shots/primal-rift.webp" alt="Primal Rift character select" width="880" height="550" decoding="async"></a>
+        <a class="shelf-item" href="/lumen-drift/"><img src="shots/lumen-drift.webp" alt="Lumen Drift gameplay" width="880" height="550" decoding="async"></a>
+        <a class="shelf-item" href="/gloamvault/" aria-hidden="true" tabindex="-1"><img src="shots/gloamvault.webp" alt="" width="880" height="550" decoding="async"></a>
+        <a class="shelf-item" href="/skybound/" aria-hidden="true" tabindex="-1"><img src="shots/skybound.webp" alt="" width="880" height="550" decoding="async"></a>
+        <a class="shelf-item" href="/summit-rush/" aria-hidden="true" tabindex="-1"><img src="shots/summit-rush.webp" alt="" width="880" height="550" decoding="async"></a>
+        <a class="shelf-item" href="/primal-rift/" aria-hidden="true" tabindex="-1"><img src="shots/primal-rift.webp" alt="" width="880" height="550" decoding="async"></a>
+        <a class="shelf-item" href="/lumen-drift/" aria-hidden="true" tabindex="-1"><img src="shots/lumen-drift.webp" alt="" width="880" height="550" decoding="async"></a>
+      </div>
+    </section>
 
-      <a class="card" href="/timer/">
-        <div class="card-top">
-          <span class="card-icon" aria-hidden="true">◷</span>
-          <span class="tag">Utility</span>
+    <section id="games" class="section">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">01 <span class="dot" aria-hidden="true">/</span> play</p>
+          <h2>Games</h2>
         </div>
-        <h2>Timer</h2>
-        <p>A simple countdown timer with presets and a gentle chime when time is up.</p>
-        <span class="open">Open app <span aria-hidden="true">→</span></span>
-      </a>
+        <p class="section-note">Five rabbit holes. Pick one.</p>
+      </div>
 
-      <a class="card" href="/lumen-drift/">
-        <div class="card-top">
-          <span class="card-icon" aria-hidden="true">✦</span>
-          <span class="tag">Experiment</span>
+      <div class="grid grid-games">
+        <a class="game-card" href="/gloamvault/" style="--glow: #f5b544">
+          <div class="cover">
+            <img src="shots/gloamvault.webp" alt="Gloamvault title screen" width="880" height="550" loading="lazy" decoding="async">
+            <span class="genre"><span class="genre-dot" aria-hidden="true"></span>Roguelite</span>
+            <span class="cover-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+          </div>
+          <div class="card-body">
+            <div class="card-title"><h3>Gloamvault</h3><span class="arrow" aria-hidden="true">→</span></div>
+            <p>Descend into a shifting vault. Choose a soul, stack relics and keep going until the dark pushes back.</p>
+            <div class="meta"><span>WASD / touch</span><span>Solo run</span></div>
+          </div>
+        </a>
+
+        <a class="game-card" href="/skybound/" style="--glow: #38bdf8">
+          <div class="cover">
+            <img src="shots/skybound.webp" alt="Skybound title screen" width="880" height="550" loading="lazy" decoding="async">
+            <span class="genre"><span class="genre-dot" aria-hidden="true"></span>Arcade flight</span>
+            <span class="cover-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+          </div>
+          <div class="card-body">
+            <div class="card-title"><h3>Skybound</h3><span class="arrow" aria-hidden="true">→</span></div>
+            <p>Thread neon rings, smash billboards and rescue drones in 90-second runs above a canyon city.</p>
+            <div class="meta"><span>WASD / gamepad</span><span>90s runs</span></div>
+          </div>
+        </a>
+
+        <a class="game-card" href="/summit-rush/" style="--glow: #fb923c">
+          <div class="cover">
+            <img src="shots/summit-rush.webp" alt="Summit Rush gameplay" width="880" height="550" loading="lazy" decoding="async">
+            <span class="genre"><span class="genre-dot" aria-hidden="true"></span>Wingsuit</span>
+            <span class="cover-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+          </div>
+          <div class="card-body">
+            <div class="card-title"><h3>Summit Rush</h3><span class="arrow" aria-hidden="true">→</span></div>
+            <p>Drop off an alpine summit, carve the valley and thread the rings before the mountain catches up.</p>
+            <div class="meta"><span>Arrows / touch</span><span>Endless descent</span></div>
+          </div>
+        </a>
+
+        <a class="game-card" href="/primal-rift/" style="--glow: #fb7185">
+          <div class="cover">
+            <img src="shots/primal-rift.webp" alt="Primal Rift character select" width="880" height="550" loading="lazy" decoding="async">
+            <span class="genre"><span class="genre-dot" aria-hidden="true"></span>Action roguelike</span>
+            <span class="cover-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+          </div>
+          <div class="card-body">
+            <div class="card-title"><h3>Primal Rift</h3><span class="arrow" aria-hidden="true">→</span></div>
+            <p>Dash, chain attacks and bend six elements to your will as you fight your way down the rift.</p>
+            <div class="meta"><span>WASD + keys</span><span>Depth run</span></div>
+          </div>
+        </a>
+
+        <a class="game-card" href="/lumen-drift/" style="--glow: #5eead4">
+          <div class="cover">
+            <img src="shots/lumen-drift.webp" alt="Lumen Drift gameplay" width="880" height="550" loading="lazy" decoding="async">
+            <span class="genre"><span class="genre-dot" aria-hidden="true"></span>Exploration</span>
+            <span class="cover-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+          </div>
+          <div class="card-body">
+            <div class="card-title"><h3>Lumen Drift</h3><span class="arrow" aria-hidden="true">→</span></div>
+            <p>Skim a living alien valley, follow the drifting lights and watch each season bloom into a new color.</p>
+            <div class="meta"><span>WASD / touch</span><span>Seasonal world</span></div>
+          </div>
+        </a>
+
+        <div class="game-card card-soon">
+          <div class="soon-art" aria-hidden="true">
+            <span class="coin">＋</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title"><h3>More in the vault</h3><span class="tag-soon">Soon</span></div>
+            <p>New games and tools land here as they're built. Check back, or refresh the dark.</p>
+            <div class="meta"><span>In the works</span></div>
+          </div>
         </div>
-        <h2>Lumen Drift</h2>
-        <p>Pilot a seed-pod skiff through a living alien valley of glowing flora and drifting sky creatures, and watch each season bloom into a new color. Arrows or touch.</p>
-        <span class="open">Open app <span aria-hidden="true">→</span></span>
-      </a>
+      </div>
+    </section>
 
-      <a class="card" href="/gloamvault/">
-        <div class="card-top">
-          <span class="card-icon" aria-hidden="true">⛨</span>
-          <span class="tag">Game</span>
+    <section id="tools" class="section">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">02 <span class="dot" aria-hidden="true">/</span> use</p>
+          <h2>Tools</h2>
         </div>
-        <h2>Gloamvault</h2>
-        <p>A browser roguelite. Choose a class, clear shifting vault rooms, stack relics and descend as deep as the dark allows. WASD or touch.</p>
-        <span class="open">Open app <span aria-hidden="true">→</span></span>
-      </a>
+        <p class="section-note">Small, fast, and they stay on your device.</p>
+      </div>
 
+      <div class="grid grid-tools">
+        <a class="tool-card" href="/scratchpad/" style="--glow: #5eead4">
+          <span class="tool-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17zM13.5 6.5l3 3"/></svg>
+          </span>
+          <span class="tool-body">
+            <span class="tool-title-row"><h3>Scratchpad</h3><span class="arrow" aria-hidden="true">→</span></span>
+            <p>Quick notes that autosave in this browser. Copy, download or clear them whenever.</p>
+            <span class="meta"><span>Autosaves locally</span></span>
+          </span>
+        </a>
 
-      <a class="card" href="/skybound/">
-        <div class="card-top">
-          <span class="card-icon" aria-hidden="true">✦</span>
-          <span class="tag">Game</span>
-        </div>
-        <h2>Skybound</h2>
-        <p>Fly a caped hero through a neon canyon city — thread rings, smash billboards, rescue drones, chain combos in 90-second runs. WASD, touch or gamepad.</p>
-        <span class="open">Open app <span aria-hidden="true">→</span></span>
-      </a>
-
-      <a class="card" href="/summit-rush/">
-        <div class="card-top">
-          <span class="card-icon" aria-hidden="true">↟</span>
-          <span class="tag">Game</span>
-        </div>
-        <h2>Summit Rush</h2>
-        <p>A wingsuit descent from the summit of an alpine massif. Dive to build speed, carve the valley and thread the rings on the way down. Arrows or touch.</p>
-        <span class="open">Open app <span aria-hidden="true">→</span></span>
-      </a>
-
-      <a class="card" href="/primal-rift/">
-        <div class="card-top">
-          <span class="card-icon" aria-hidden="true">◈</span>
-          <span class="tag">Game</span>
-        </div>
-        <h2>Primal Rift</h2>
-        <p>A top-down elemental action roguelike. Chain attacks, dash through danger, cast Fire, Water, Earth, Wind, Lightning or Void, and stack boons as you descend. WASD + keyboard.</p>
-        <span class="open">Open app <span aria-hidden="true">→</span></span>
-      </a>
-
-      <div class="card card-muted" aria-label="More apps coming soon">
-        <div class="card-top">
-          <span class="card-icon" aria-hidden="true">＋</span>
-          <span class="tag">Soon</span>
-        </div>
-        <h2>More to come</h2>
-        <p>New tiny tools will land here as they're built.</p>
+        <a class="tool-card" href="/timer/" style="--glow: #a78bfa">
+          <span class="tool-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M9.5 3h5"/></svg>
+          </span>
+          <span class="tool-body">
+            <span class="tool-title-row"><h3>Timer</h3><span class="arrow" aria-hidden="true">→</span></span>
+            <p>A countdown with presets and a gentle chime when time is up.</p>
+            <span class="meta"><span>Presets · chime</span></span>
+          </span>
+        </a>
       </div>
     </section>
 
     <footer class="footer">
       <span>Made for <a href="https://ruivo.dev">ruivo.dev</a></span>
-      <span>Static · No tracking</span>
+      <span>Static · No tracking · Runs on your device</span>
     </footer>
   </main>
 </body>

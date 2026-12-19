@@ -3,6 +3,7 @@
 // ring gates, birds, balloons, flags and drifting cloud shreds. Pure math +
 // three.js, no external assets.
 import * as THREE from "../vendor/three.module.js";
+import { makeRockTexture, makeSnowTexture } from "./textures.js";
 import { mapBySeed } from "./maps.js";
 
 export const COURSE = {
@@ -88,7 +89,17 @@ export function heightAt(x, z) {
   const ridge = (fbm(x * 0.0011 + 11.3, z * 0.0011 + 4.7) - 0.5) * 520 * corridor;
   const detail = (fbm(x * 0.006 + 3.1, z * 0.006 + 9.2, 3) - 0.5) * 46;
   const carve = Math.exp(-(d * d) / (2 * 380 * 380)) * 190;
-  return base + wall + shoulder + ridge + detail - carve;
+
+  // Layered spurs: buttresses that jut from the walls into the valley at an
+  // irregular rhythm, plus a higher back-ridge layer behind them. This is
+  // what gives the massif depth instead of one smooth V.
+  const wallT = THREE.MathUtils.clamp((d - 250) / 620, 0, 1);
+  const spurWave = Math.sin(z * 0.0042 + Math.sin(z * 0.0013) * 2.1);
+  const spur = Math.pow(Math.max(0, spurWave), 2.4) * wallT * 260;
+  const backWave = Math.pow(Math.max(0, Math.sin(z * 0.0017 + 1.3)), 2) * THREE.MathUtils.smoothstep(d, 800, 1600);
+  const backRidge = backWave * 420;
+
+  return base + wall + shoulder + ridge + detail + spur + backRidge - carve;
 }
 
 export function slopeAt(x, z) {
@@ -152,6 +163,176 @@ function cloudTexture() {
 
 // Merge transformed geometries into one vertex-colored geometry so a whole
 // tree (trunk + canopy layers) renders as a single instanced draw call.
+// Detail textures are baked once and shared across every mountain rebuild.
+let _rockTex = null;
+let _snowTex = null;
+function rockTexture() {
+  return (_rockTex ??= makeRockTexture());
+}
+function snowTexture() {
+  return (_snowTex ??= makeSnowTexture());
+}
+
+// Soft dark blob used to ground props on the terrain.
+let _shadowTex = null;
+function shadowTexture() {
+  if (_shadowTex) return _shadowTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "rgba(0,0,0,0.55)");
+  g.addColorStop(0.55, "rgba(0,0,0,0.3)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  _shadowTex = new THREE.CanvasTexture(c);
+  return _shadowTex;
+}
+
+// Soft radial glow for gate halos.
+let _glowTex = null;
+function glowTexture() {
+  if (_glowTex) return _glowTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "rgba(255,255,255,0.9)");
+  g.addColorStop(0.25, "rgba(255,255,255,0.35)");
+  g.addColorStop(0.6, "rgba(255,255,255,0.08)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  _glowTex = new THREE.CanvasTexture(c);
+  return _glowTex;
+}
+
+// Terrain material: a MeshStandardMaterial patched with procedural rock
+// strata, granular snow and normal perturbation. No texture files - all
+// evaluated in world space so detail never repeats visibly.
+function makeTerrainMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRock = { value: rockTexture() };
+    shader.uniforms.uSnow = { value: snowTexture() };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;`,
+      )
+      .replace(
+        "#include <beginnormal_vertex>",
+        `#include <beginnormal_vertex>
+vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+uniform sampler2D uRock;
+uniform sampler2D uSnow;
+
+vec3 triSample(sampler2D tex, vec3 p, vec3 n, float scale) {
+  vec3 blend = pow(abs(n), vec3(4.0));
+  blend /= max(1e-4, blend.x + blend.y + blend.z);
+  vec3 x = texture2D(tex, p.zy * scale).rgb;
+  vec3 y = texture2D(tex, p.xz * scale).rgb;
+  vec3 z = texture2D(tex, p.xy * scale).rgb;
+  return x * blend.x + y * blend.y + z * blend.z;
+}
+
+float thash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float tnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = thash(i);
+  float b = thash(i + vec2(1.0, 0.0));
+  float c = thash(i + vec2(0.0, 1.0));
+  float d = thash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float tfbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 3; i++) {
+    v += a * tnoise(p);
+    p = p * 2.03 + 17.1;
+    a *= 0.5;
+  }
+  return v;
+}`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+{
+  vec3 wp = vWorldPos;
+  vec3 wn = normalize(vWorldNormal);
+  float dist = length(wp - cameraPosition);
+  float fade = 1.0 - smoothstep(500.0, 2400.0, dist);
+  if (fade > 0.001) {
+    float big = tfbm(wp.xz * 0.006 + wp.y * 0.004);
+    float grain = tfbm(wp.xz * 0.06 + wp.y * 0.045);
+    float faceUp = clamp(wn.y, 0.0, 1.0);
+    float strata = sin(wp.y * 0.22 + big * 6.0) * 0.5 + 0.5;
+    float rockAmt = smoothstep(0.35, 0.9, 1.0 - faceUp + grain * 0.25);
+    vec3 rockTint = vec3(0.80 + big * 0.35) * mix(vec3(1.0), vec3(0.94, 0.90, 0.84), strata * 0.6);
+    vec3 snowTint = vec3(0.96, 0.98, 1.0) * (0.9 + grain * 0.16);
+    vec3 tint = mix(snowTint, rockTint, rockAmt);
+    // Baked HD detail: sharp rock grain and fine snow, triplanar so the
+    // pattern never lines up with the mesh or repeats along the valley.
+    vec3 rockTex = triSample(uRock, wp, wn, 0.18) * 0.62 + triSample(uRock, wp, wn, 0.045) * 0.38;
+    vec3 snowTex = triSample(uSnow, wp, wn, 0.18) * 0.65 + triSample(uSnow, wp, wn, 0.07) * 0.35;
+    vec3 texMod = mix(snowTex * 1.05, rockTex * 2.05, rockAmt);
+    tint *= texMod;
+    diffuseColor.rgb *= clamp(mix(vec3(1.0), tint, fade), vec3(0.18), vec3(1.65));
+  }
+}`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+{
+  vec3 wp = vWorldPos;
+  vec3 wn = normalize(vWorldNormal);
+  float dist = length(wp - cameraPosition);
+  float fade = 1.0 - smoothstep(260.0, 1100.0, dist);
+  if (fade > 0.001) {
+    vec2 np = wp.xz * 0.09 + wp.y * 0.06;
+    float e = 0.2;
+    float h0 = tfbm(np);
+    float hx = tfbm(np + vec2(e, 0.0));
+    float hz = tfbm(np + vec2(0.0, e));
+    vec3 grad = vec3(hx - h0, 0.0, hz - h0) / e;
+    vec3 t = normalize(cross(vec3(0.0, 1.0, 0.0), wn) + vec3(0.0001));
+    vec3 bt = cross(wn, t);
+    vec3 wn2 = normalize(wn + (t * grad.x + bt * grad.z) * 0.5 * fade);
+    vec3 nView = normalize((viewMatrix * vec4(wn2, 0.0)).xyz);
+    normal = normalize(mix(normal, nView, fade * 0.8));
+  }
+}`,
+      );
+  };
+  mat.customProgramCacheKey = () => "terrain-detail-v2";
+  return mat;
+}
+
 function mergeColored(parts) {
   const positions = [];
   const normals = [];
@@ -215,6 +396,8 @@ export class World {
     this.treeline = climate.treeline ?? 980;
     this.snowfall = climate.snowfall ?? 0.4;
     this.landmarkConfig = options.landmark ?? map?.landmark ?? null;
+    // Used to bake cast shadows + warm/cool grading into the terrain colors.
+    this.sunDir = (options.sunDir ?? new THREE.Vector3(-0.35, 0.55, 0.75)).clone().normalize();
     this.rand = mulberry32(seed);
     this.colliders = []; // { x, z, r, kind }
     this.colliderBuckets = new Map(); // z bucket -> colliders
@@ -297,6 +480,13 @@ export class World {
     this.landmarks = [];
   }
 
+  // Textured stone for structures (shares the baked rock texture).
+  #stoneMaterial(color = this.palette.rock, { flatShading = true } = {}) {
+    const tex = rockTexture();
+    tex.repeat.set(3, 3);
+    return new THREE.MeshStandardMaterial({ map: tex, color, roughness: 1, flatShading });
+  }
+
   #addCollider(c) {
     this.colliders.push(c);
     const k = World.bucketKey(c.z);
@@ -327,8 +517,8 @@ export class World {
   #buildTerrain() {
     const width = COURSE.halfWidth * 2;
     const length = COURSE.terrainFromZ - COURSE.terrainToZ;
-    const segX = 260;
-    const segZ = 760;
+    const segX = 340;
+    const segZ = 900;
     const geo = new THREE.PlaneGeometry(width, length, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     // Center of the plane sits at z = midway between the bounds.
@@ -379,7 +569,101 @@ export class World {
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+    // Shared height grid for AO and baked sun shadows.
+    const nx = segX + 1;
+    const nz = segZ + 1;
+    const heights = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) heights[i] = pos.getY(i);
+
+    // Curvature ambient occlusion: gullies and valley floors darken, ridge
+    // lines catch light. No extra height samples.
+    for (let iz = 0; iz < nz; iz++) {
+      for (let ix = 0; ix < nx; ix++) {
+        const i = iz * nx + ix;
+        let sum = 0;
+        let n = 0;
+        for (let dz = -1; dz <= 1; dz++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dz) continue;
+            const jz = iz + dz;
+            const jx = ix + dx;
+            if (jz < 0 || jz >= nz || jx < 0 || jx >= nx) continue;
+            sum += heights[jz * nx + jx];
+            n++;
+          }
+        }
+        const ao = THREE.MathUtils.clamp(1 + (heights[i] - sum / Math.max(1, n)) * 0.01, 0.6, 1.12);
+        colors[i * 3] *= ao;
+        colors[i * 3 + 1] *= ao;
+        colors[i * 3 + 2] *= ao;
+      }
+    }
+
+    // Baked cast shadows + warm/cool grading: march toward the sun across the
+    // height grid; anything taller than the ray puts this vertex in shade.
+    {
+      const sun = this.sunDir;
+      const horiz = Math.hypot(sun.x, sun.z) || 1e-3;
+      const dx = sun.x / horiz;
+      const dz = sun.z / horiz;
+      const rise = sun.y / horiz; // vertical metres per horizontal metre
+      // world z -> grid row
+      const zToRow = (z) => ((z - midZ) + length / 2) / (length / segZ);
+      const xToCol = (x) => (x + width / 2) / (width / segX);
+      const gridAt = (gx, gz) => {
+        const ix = Math.floor(gx);
+        const iz = Math.floor(gz);
+        if (ix < 0 || iz < 0 || ix >= nx - 1 || iz >= nz - 1) return -1e9;
+        const fx = gx - ix;
+        const fz = gz - iz;
+        const h00 = heights[iz * nx + ix];
+        const h10 = heights[iz * nx + ix + 1];
+        const h01 = heights[(iz + 1) * nx + ix];
+        const h11 = heights[(iz + 1) * nx + ix + 1];
+        return h00 + (h10 - h00) * fx + (h01 - h00) * fz + (h00 - h10 - h01 + h11) * fx * fz;
+      };
+      const shade = new THREE.Color(0x4a5f96);
+      const warm = new THREE.Color(0xffd9a8);
+      const nrm = geo.attributes.normal;
+      const steps = [25, 55, 95, 150, 220, 320, 450, 620];
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i) + midZ;
+        const y = heights[i];
+        const gx = xToCol(x);
+        const gz = zToRow(z);
+        let occlusion = 0;
+        for (const dstep of steps) {
+          const ray = y + rise * dstep;
+          const h = gridAt(gx + (dx * dstep) / (width / segX), gz + (dz * dstep) / (length / segZ));
+          occlusion = Math.max(occlusion, THREE.MathUtils.smoothstep(h - ray, 0, 60));
+          if (occlusion >= 1) break;
+        }
+        const lit = THREE.MathUtils.clamp(nrm.getX(i) * sun.x + nrm.getY(i) * sun.y + nrm.getZ(i) * sun.z, 0, 1);
+        const o = i * 3;
+        const col = new THREE.Color(colors[o], colors[o + 1], colors[o + 2]);
+        col.lerp(shade, occlusion * 0.55);
+        col.lerp(warm, (1 - occlusion) * lit * 0.22);
+        col.multiplyScalar(1 - occlusion * 0.28);
+        colors[o] = col.r;
+        colors[o + 1] = col.g;
+        colors[o + 2] = col.b;
+      }
+    }
+
+    // Steep faces also catch less sky.
+    {
+      const nrm = geo.attributes.normal;
+      for (let i = 0; i < nrm.count; i++) {
+        const ao = 0.82 + 0.18 * Math.max(0, nrm.getY(i));
+        colors[i * 3] *= ao;
+        colors[i * 3 + 1] *= ao;
+        colors[i * 3 + 2] *= ao;
+      }
+      geo.attributes.color.needsUpdate = true;
+    }
+
+    const mat = makeTerrainMaterial();
     this.terrain = new THREE.Mesh(geo, mat);
     // The height field is sampled at `z + midZ` (see above), so the mesh must
     // be drawn at that same offset. Without this every prop, collider and
@@ -431,7 +715,46 @@ export class World {
     ];
 
     const total = 1500 + this.difficulty * 220;
+    this._shadowT = [];
     for (const sp of species) this.#plantSpecies(sp, Math.round(total * sp.share));
+    this.#buildTreeShadows();
+  }
+
+  // Soft contact shadows under the forest so trees sit in the ground.
+  #buildTreeShadows() {
+    const list = this._shadowT || [];
+    if (!list.length) return;
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      map: shadowTexture(),
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+    mesh.frustumCulled = false;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const nrm = new THREE.Vector3();
+    const e = 8;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      const hx = heightAt(t.x + e, t.z) - heightAt(t.x - e, t.z);
+      const hz = heightAt(t.x, t.z + e) - heightAt(t.x, t.z - e);
+      nrm.set(-hx, 2 * e, -hz).normalize();
+      p.set(t.x + nrm.x * 0.5, t.h + nrm.y * 0.5, t.z + nrm.z * 0.5);
+      q.setFromUnitVectors(up, nrm);
+      const r = 5.5 * t.s;
+      sc.set(r, 1, r);
+      m.compose(p, q, sc);
+      mesh.setMatrixAt(i, m);
+    }
+    this.root.add(mesh);
   }
 
   // One instanced species, scattered along the valley.
@@ -469,7 +792,10 @@ export class World {
       const v = 0.82 + this.rand() * 0.26;
       color.setRGB(v, v, v);
       mesh.setColorAt(placed, color);
-      if (sp.collider) this.#addCollider({ x, z, r: sp.collider * s, top: sp.top * s, kind: "tree" });
+      if (sp.collider) {
+        this.#addCollider({ x, z, r: sp.collider * s, top: sp.top * s, kind: "tree" });
+        this._shadowT?.push({ x, z, h, s });
+      }
       placed++;
     }
     mesh.count = placed;
@@ -480,7 +806,7 @@ export class World {
 
   // Scatter one instanced rock shape along the slopes.
   #placeRocks(geo, count, { minS = 3, spanS = 14, slopeMin = 0.45, maxH = 1300, colliderMin = 8, stretch = [0.5, 1.1] } = {}) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+    const mat = new THREE.MeshStandardMaterial({ map: rockTexture(), color: 0xffffff, roughness: 1, flatShading: true });
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     mesh.frustumCulled = false;
 
@@ -514,7 +840,7 @@ export class World {
       mesh.setMatrixAt(placed, m);
       // Keep the stone readable: dark albedo turns to black under the
       // bright snow, so stay in a warm mid-grey range with variation.
-      color.setHSL(0.08 + this.rand() * 0.03, 0.1 + this.rand() * 0.08, 0.36 + this.rand() * 0.22);
+      color.setHSL(0.08 + this.rand() * 0.03, 0.1 + this.rand() * 0.08, 0.62 + this.rand() * 0.28);
       mesh.setColorAt(placed, color);
       if (s > colliderMin) this.#addCollider({ x, z, r: s * 0.8, top: s * 1.4, kind: "rock" });
       placed++;
@@ -544,16 +870,8 @@ export class World {
   }
 
   #buildArches() {
-    const mat = new THREE.MeshStandardMaterial({
-      color: this.palette.rock,
-      roughness: 1,
-      flatShading: true,
-    });
-    const darkMat = new THREE.MeshStandardMaterial({
-      color: this.palette.darkRock,
-      roughness: 1,
-      flatShading: true,
-    });
+    const mat = this.#stoneMaterial(this.palette.rock);
+    const darkMat = this.#stoneMaterial(this.palette.darkRock);
     // More arches as difficulty rises, spread evenly down the course.
     const count = 5 + Math.round(this.hazard * 4);
     const v = new THREE.Vector3();
@@ -620,7 +938,7 @@ export class World {
       }
       geo.computeVertexNormals();
     }
-    const mat = new THREE.MeshStandardMaterial({ color: 0x6b6157, roughness: 1, flatShading: true });
+    const mat = this.#stoneMaterial(0xb8ad9f);
     const spires = new THREE.InstancedMesh(geo, mat, count);
     spires.frustumCulled = false;
 
@@ -667,16 +985,9 @@ export class World {
   #buildTunnels() {
     const zs = [this.#courseZ(0.24), this.#courseZ(0.68)];
     if (this.difficulty >= 4) zs.push(this.#courseZ(0.46));
-    const rimMat = new THREE.MeshStandardMaterial({
-      color: this.palette.rock,
-      roughness: 1,
-      flatShading: true,
-    });
-    const innerMat = new THREE.MeshStandardMaterial({
-      color: this.palette.darkRock,
-      roughness: 1,
-      side: THREE.BackSide,
-    });
+    const rimMat = this.#stoneMaterial(this.palette.rock);
+    const innerMat = this.#stoneMaterial(new THREE.Color(this.palette.darkRock).multiplyScalar(1.6), { flatShading: false });
+    innerMat.side = THREE.BackSide;
     const chunkGeo = new THREE.IcosahedronGeometry(1, 0);
     const chunkMat = new THREE.MeshStandardMaterial({
       color: this.palette.rock,
@@ -1293,11 +1604,7 @@ export class World {
     const x = cx + side * (260 + rand() * 80);
     const floor = heightAt(x, z);
     const h = 300 + rand() * 90;
-    const mat = new THREE.MeshStandardMaterial({
-      color: this.palette.darkRock,
-      roughness: 0.9,
-      flatShading: true,
-    });
+    const mat = this.#stoneMaterial(new THREE.Color(this.palette.darkRock).multiplyScalar(2.1));
     const geo = new THREE.CylinderGeometry(14, 34, h, 6);
     geo.translate(0, h / 2, 0);
     const stone = new THREE.Mesh(geo, mat);
@@ -1447,6 +1754,21 @@ export class World {
       emissiveIntensity: 1.5,
       roughness: 0.4,
     });
+    const boostMat = new THREE.MeshStandardMaterial({
+      color: 0x7fe6ff,
+      emissive: 0x2bc4ff,
+      emissiveIntensity: 1.6,
+      roughness: 0.35,
+    });
+    const haloMat = new THREE.SpriteMaterial({
+      map: glowTexture(),
+      color: 0xffc46a,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this._ringMats = [normalMat, riskyMat, boostMat];
 
     // Tighter ring spacing and smaller gates as difficulty rises.
     const spacing = 340 - t * 60; // 340 at 1 .. 280 at 5
@@ -1466,6 +1788,7 @@ export class World {
       const cx = centerX(z);
       const floor = heightAt(cx, z);
       const risky = k % riskyEvery === riskyEvery - 2;
+      const boost = !risky && k % 6 === 3;
       const radius = (risky ? 12 : 13) - t * 1.5;
       let x = this.#ringPathX(z);
       let y = floor + 100 + Math.sin(z * 0.0035 + 1.2) * 60;
@@ -1477,21 +1800,29 @@ export class World {
       }
       if (!this.#ringClear(x, y, z, radius)) continue;
 
-      const ring = new THREE.Mesh(geo, risky ? riskyMat : normalMat);
+      const ring = new THREE.Mesh(geo, risky ? riskyMat : boost ? boostMat : normalMat);
       ring.position.set(x, y, z);
       // Detection radius shrinks with difficulty - shrink the visible gate too.
       ring.scale.setScalar(radius / 13);
-      const aheadX = this.#ringPathX(z - 40);
-      const yaw = Math.atan2(aheadX - x, -40);
-      ring.rotation.y = yaw;
+      // Every gate faces the same way - straight down the valley - so the
+      // slalom reads consistently instead of twisting with the path.
+      ring.rotation.y = 0;
 
-      const normal = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      const normal = new THREE.Vector3(0, 0, 1);
       this.root.add(ring);
+
+      // Soft halo so a gate reads as a light source from far away.
+      const halo = new THREE.Sprite(haloMat);
+      halo.position.copy(ring.position);
+      halo.scale.setScalar(radius * 4.4);
+      halo.material.color.setHex(risky ? 0xff7a55 : boost ? 0x66e0ff : 0xffc46a);
+      this.root.add(halo);
       this.rings.push({
         mesh: ring,
         center: ring.position.clone(),
         normal,
         radius,
+        boost,
         passed: false,
         risky,
         points: risky ? 500 : 250,
@@ -1895,6 +2226,10 @@ export class World {
   #animate() {
     const dt = this.#tick();
     const t = this.time;
+    if (this._ringMats) {
+      const pulse = 1.25 + Math.sin(t * 2.4) * 0.35;
+      for (const m of this._ringMats) m.emissiveIntensity = pulse;
+    }
     if (this.waterfallMat) this.waterfallMat.uniforms.uTime.value = t;
     if (this.mistMat) this.mistMat.uniforms.uTime.value = t;
     if (this.updraftMat) this.updraftMat.uniforms.uTime.value = t;

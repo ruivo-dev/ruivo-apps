@@ -19,6 +19,16 @@ const TYPE_GLYPH = {
 
 const RARITY_CLASS = { common: "r-common", rare: "r-rare", epic: "r-epic" };
 
+const ROOM_CONTEXT = {
+  start: { glyph: "⌂", label: "Threshold" },
+  combat: { glyph: "·", label: "Room cleared" },
+  elite: { glyph: "✸", label: "Elite cleared" },
+  treasure: { glyph: "◈", label: "Treasure" },
+  boss: { glyph: "☠", label: "Sentinel" },
+};
+
+const CORNERS = `<span class="card-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`;
+
 export class UI {
   constructor() {
     this.screens = {};
@@ -28,6 +38,10 @@ export class UI {
     this.hud = $("hud");
     this.active = null;
     this.lastClass = null;
+    // Relics claimed through this UI during the current run, so an offer that
+    // is already owned can show its upcoming stack count. Reset per run; the
+    // scene never sends ranks in `game:offers`, so this stays purely presentational.
+    this.relicCounts = new Map();
 
     this.renderClassCards();
     this.bind();
@@ -94,6 +108,7 @@ export class UI {
       audio.init();
       audio.play("click");
       this.lastClass = card.dataset.class;
+      this.relicCounts.clear();
       if (
         window.matchMedia("(pointer: coarse)").matches &&
         window.matchMedia("(orientation: portrait)").matches
@@ -109,10 +124,39 @@ export class UI {
 
     $("upgrade-cards").addEventListener("click", (e) => {
       const card = e.target.closest("[data-upgrade]");
+      if (!card || card.classList.contains("is-claimed")) return;
+      const id = card.dataset.upgrade;
+      const rarity = card.dataset.rarity ?? "common";
+      card.classList.add("is-claimed");
+      this.relicCounts.set(id, (this.relicCounts.get(id) ?? 0) + 1);
+      // Let the claim burst play before the screen closes.
+      setTimeout(() => {
+        this.hideAll();
+        this.flashRelic(rarity);
+        bus.emit("ui:upgrade", { id });
+      }, 420);
+    });
+
+    // Pointer-driven tilt/parallax on the loot cards (mouse only).
+    const deck = $("upgrade-cards");
+    deck.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const card = e.target.closest("[data-upgrade]");
       if (!card) return;
-      audio.play("click");
-      this.hideAll();
-      bus.emit("ui:upgrade", { id: card.dataset.upgrade });
+      const r = card.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width - 0.5;
+      const y = (e.clientY - r.top) / r.height - 0.5;
+      card.style.setProperty("--tilt-x", `${(-y * 7).toFixed(2)}deg`);
+      card.style.setProperty("--tilt-y", `${(x * 9).toFixed(2)}deg`);
+      card.style.setProperty("--mx", `${((x + 0.5) * 100).toFixed(1)}%`);
+      card.style.setProperty("--my", `${((y + 0.5) * 100).toFixed(1)}%`);
+    });
+    deck.addEventListener("pointerout", (e) => {
+      const card = e.target.closest?.("[data-upgrade]");
+      if (!card || card.contains(e.relatedTarget)) return;
+      for (const prop of ["--tilt-x", "--tilt-y", "--mx", "--my"]) {
+        card.style.removeProperty(prop);
+      }
     });
 
     $("btn-resume").addEventListener("click", () => {
@@ -137,6 +181,7 @@ export class UI {
     });
     $("btn-retry").addEventListener("click", () => {
       audio.play("click");
+      this.relicCounts.clear();
       this.launch(() => {
         this.hideAll();
         this.setHud(true);
@@ -183,6 +228,13 @@ export class UI {
     bus.on("game:resume", () => this.hideAll());
     bus.on("game:boss", (d) => this.updateBoss(d));
     bus.on("game:toast", ({ text }) => this.toast(text));
+    bus.on("game:hurt", () => {
+      const el = $("hurt");
+      if (!el) return;
+      el.classList.add("is-on");
+      clearTimeout(this.hurtTimer);
+      this.hurtTimer = setTimeout(() => el.classList.remove("is-on"), 170);
+    });
 
     const save = loadSave();
     $("mute-btn").textContent = save.muted ? "∅" : "♪";
@@ -200,8 +252,11 @@ export class UI {
       const dpsPct = Math.round(((c.damage * c.attackRate) / 40) * 100);
       return `
         <button class="class-card" data-class="${c.id}" style="--accent:${c.css}">
-          <div class="class-glyph">${c.glyph}</div>
-          <div class="class-role">${c.role}</div>
+          ${CORNERS}
+          <span class="class-head">
+            <span class="class-medallion" aria-hidden="true"><span class="class-glyph">${c.glyph}</span></span>
+            <span class="class-role">${c.role}</span>
+          </span>
           <h3>${c.name}</h3>
           <p class="class-blurb">${c.blurb}</p>
           <div class="class-bars">
@@ -271,8 +326,9 @@ export class UI {
       ).join("");
       return `
         <button class="meta-card ${state}" data-meta="${upg.id}" aria-disabled="${maxed || !affordable}">
+          ${CORNERS}
           <span class="meta-top">
-            <span class="meta-icon" aria-hidden="true">${upg.icon}</span>
+            <span class="meta-medallion" aria-hidden="true"><span class="meta-icon">${upg.icon}</span></span>
             <span class="meta-tag"${cls ? ` style="--tag:${cls.css}"` : ""}>${cls ? cls.name : "All classes"}</span>
           </span>
           <span class="meta-name">${upg.name}</span>
@@ -286,21 +342,37 @@ export class UI {
   }
 
   showUpgrades({ offers, floor, room }) {
-    $("upgrade-eyebrow").textContent =
-      room === "treasure"
-        ? `Treasure · floor ${floor}`
-        : `Floor ${floor} · room cleared`;
+    const ctx = ROOM_CONTEXT[room] ?? ROOM_CONTEXT.combat;
+    $("upgrade-eyebrow").textContent = `${ctx.glyph} ${ctx.label} · Floor ${floor}`;
     $("upgrade-cards").innerHTML = offers
-      .map(
-        (o) => `
-        <button class="upgrade-card ${RARITY_CLASS[o.rarity]}" data-upgrade="${o.id}">
-          <span class="up-rarity">${RARITY[o.rarity].label}</span>
-          <span class="up-icon">${o.icon}</span>
+      .map((o, i) => {
+        const owned = this.relicCounts.get(o.id) ?? 0;
+        const cursed = o.name.startsWith("☠");
+        const badge = owned
+          ? `×${owned + 1}`
+          : cursed
+            ? "Curse"
+            : "New";
+        const badgeCls = owned || cursed ? "" : " is-new";
+        return `
+        <button class="upgrade-card ${RARITY_CLASS[o.rarity]}${cursed ? " is-cursed" : ""}"
+          data-upgrade="${o.id}" data-rarity="${o.rarity}" style="--i:${i}"
+          aria-label="${o.name} - ${RARITY[o.rarity].label}${owned ? `, stack ${owned + 1}` : ""}. ${o.desc}">
+          <span class="up-frame" aria-hidden="true"></span>
+          ${CORNERS}
+          <span class="up-head">
+            <span class="up-rarity"><span class="up-gem" aria-hidden="true"></span>${RARITY[o.rarity].label}</span>
+            <span class="up-badge${badgeCls}" aria-hidden="true">${badge}</span>
+          </span>
+          <span class="up-medallion" aria-hidden="true">
+            <span class="up-icon">${o.icon}</span>
+            <span class="up-burst">${"<i></i>".repeat(10)}</span>
+          </span>
           <span class="up-name">${o.name}</span>
           <span class="up-desc">${o.desc}</span>
           <span class="up-take">Claim <span aria-hidden="true">→</span></span>
-        </button>`,
-      )
+        </button>`;
+      })
       .join("");
     this.show("upgrades");
   }
@@ -349,8 +421,22 @@ export class UI {
     $("boss-name").textContent = d.name;
     const bossPct = Math.max(0, (d.hp / d.maxHp) * 100);
     $("boss-fill").style.width = `${bossPct}%`;
+    $("boss-hp").textContent = `${Math.max(0, Math.round(d.hp))} / ${d.maxHp}`;
+    wrap.classList.toggle("is-critical", bossPct <= 25);
     $("boss-bar").setAttribute("aria-valuenow", String(Math.round(bossPct)));
     $("boss-bar").setAttribute("aria-valuetext", `${d.name} ${Math.max(0, Math.round(d.hp))} / ${d.maxHp}`);
+  }
+
+  // Edge flash in the relic's rarity colour once the claim resolves.
+  flashRelic(rarity) {
+    const el = $("relic-flash");
+    if (!el) return;
+    el.style.setProperty("--flash", RARITY[rarity]?.css ?? "#5eead4");
+    el.classList.remove("is-on");
+    void el.offsetWidth;
+    el.classList.add("is-on");
+    clearTimeout(this.flashTimer);
+    this.flashTimer = setTimeout(() => el.classList.remove("is-on"), 900);
   }
 
   // ---------------------------------------------------------------- HUD

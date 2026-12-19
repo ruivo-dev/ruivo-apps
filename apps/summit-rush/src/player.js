@@ -40,7 +40,8 @@ export class Input {
     this.tuck = false; // Space held: streamlined dive
     this.flare = false; // Shift held: hard flare
     this.trick = 0; // queued barrel roll (+1 left, -1 right), consumed by Player
-    this._tapAt = { left: -Infinity, right: -Infinity };
+    this.flip = 0; // queued flip (+1 back, -1 front), consumed by Player
+    this._tapAt = { left: -Infinity, right: -Infinity, up: -Infinity, down: -Infinity };
 
     addEventListener("keydown", (e) => {
       if (!e.repeat) this.#keyDown(e.code);
@@ -55,6 +56,18 @@ export class Input {
     const now = (typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000;
     if (code === "ArrowLeft" || code === "KeyA") this.#tap("left", 1, now);
     else if (code === "ArrowRight" || code === "KeyD") this.#tap("right", -1, now);
+    else if (code === "ArrowUp" || code === "KeyW") this.#tapFlip("up", now);
+    else if (code === "ArrowDown" || code === "KeyS") this.#tapFlip("down", now);
+  }
+
+  // Double-tap up/down queues a back/front flip.
+  #tapFlip(side, now) {
+    if (now - this._tapAt[side] < TRICK_WINDOW) {
+      this.flip = side === "up" ? 1 : -1;
+      this._tapAt[side] = -Infinity;
+    } else {
+      this._tapAt[side] = now;
+    }
   }
 
   #tap(side, dir, now) {
@@ -129,9 +142,14 @@ export class Player {
     this.flare = false;
     this.trickActive = false;
     this.trickDir = 0;
+    this.trickType = "roll";
     this.trickAngle = 0;
     this.skim = 0;
     this.skimDistance = 0;
+    this._boostT = 0;
+    this.surge = 0;
+    this.surgeActive = 0;
+    this.surgeFired = false;
     this._trickTime = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
@@ -165,9 +183,14 @@ export class Player {
     this.flare = false;
     this.trickActive = false;
     this.trickDir = 0;
+    this.trickType = "roll";
     this.trickAngle = 0;
     this.skim = 0;
     this.skimDistance = 0;
+    this._boostT = 0;
+    this.surge = 0;
+    this.surgeActive = 0;
+    this.surgeFired = false;
     this._trickTime = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
@@ -182,13 +205,21 @@ export class Player {
     this._euler.set(this.pitch, this.yaw, this.roll, "YXZ");
     this.forward.set(0, 0, -1).applyEuler(this._euler);
     // Visual attitude adds stall buffeting and the barrel-roll spin.
-    this._euler.set(this.pitch + this._buffetPitch, this.yaw, this.roll + this._buffetRoll + this.trickAngle, "YXZ");
+    const flipAngle = this.trickType === "flip" ? this.trickAngle : 0;
+    const rollAngle = this.trickType === "flip" ? 0 : this.trickAngle;
+    this._euler.set(this.pitch + this._buffetPitch + flipAngle, this.yaw, this.roll + this._buffetRoll + rollAngle, "YXZ");
     this.quat.setFromEuler(this._euler);
     this.up.set(0, 1, 0).applyQuaternion(this.quat);
   }
 
   get altitude() {
     return this.pos.y - heightAt(this.pos.x, this.pos.z);
+  }
+
+  // Boost gates: a short upward swoop with extra speed.
+  applyBoost() {
+    this._boostT = 0.9;
+    this.speed = Math.min(this.speed + 10, MAX_SPEED * 1.25);
   }
 
   update(dt) {
@@ -203,7 +234,12 @@ export class Player {
     if (inp.trick) {
       const dir = inp.trick;
       inp.trick = 0;
-      if (!this.trickActive) this.#startTrick(dir);
+      if (!this.trickActive) this.#startTrick(dir, "roll");
+    }
+    if (inp.flip) {
+      const dir = inp.flip;
+      inp.flip = 0;
+      if (!this.trickActive) this.#startTrick(dir, "flip");
     }
     this.#updateTrick(dt);
 
@@ -224,6 +260,11 @@ export class Player {
     const pitchStep = (targetPitch - this.pitch) * pitchEase;
     const maxStep = (targetPitch < this.pitch ? MAX_PITCH_RATE_DOWN : MAX_PITCH_RATE_UP) * dt;
     this.pitch += THREE.MathUtils.clamp(pitchStep, -maxStep, maxStep);
+    if (this._boostT > 0) {
+      this._boostT -= dt;
+      this.pitch = Math.min(MAX_PITCH_UP, this.pitch + 1.7 * dt);
+      this.speed = Math.min(this.speed + 32 * dt, MAX_SPEED * 1.3);
+    }
     this.pitch = THREE.MathUtils.clamp(this.pitch, MAX_PITCH_DOWN, MAX_PITCH_UP);
 
     // Stall factor: 0 above STALL_SPEED, 1 at MIN_SPEED.
@@ -245,7 +286,7 @@ export class Player {
     if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
     if (this.trickActive) drag *= 0.75; // brief speed bonus window
     this.speed += (gravityAlong * grav - drag * this.speed * this.speed) * dt;
-    const cap = (this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED) + (this.skim || 0) * 16;
+    const cap = (this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED) + (this.skim || 0) * 16 + (this.surgeActive > 0 ? 26 : 0);
     this.speed = THREE.MathUtils.clamp(this.speed, MIN_SPEED, cap);
     this.stall = THREE.MathUtils.clamp((STALL_SPEED - this.speed) / (STALL_SPEED - MIN_SPEED), 0, 1);
 
@@ -271,6 +312,8 @@ export class Player {
       this._windT = (this._windT ?? 0) + dt;
       const gust = Math.sin(this._windT * 1.7) * 0.6 + Math.sin(this._windT * 0.53 + 2) * 0.4;
       this.pos.x += wind * gust * 3.2 * dt * (0.5 + this.speed / 110);
+      // Tailwind adds speed, headwind takes it.
+      this.speed = Math.max(MIN_SPEED, this.speed + wind * gust * 1.8 * dt);
     }
 
     // Terrain / prop collisions.
@@ -301,13 +344,27 @@ export class Player {
     if (this.skim > 0) {
       this.speed = Math.min(this.speed + 16 * this.skim * dt, MAX_SPEED * 1.2);
       this.skimDistance += this.speed * dt * this.skim;
+      // Surge: hold the skim long enough and it discharges a burst.
+      this.surge = Math.min(1, this.surge + dt * 0.9 * this.skim);
+      if (this.surge >= 1 && this.surgeActive <= 0) {
+        this.surgeActive = 2.2;
+        this.surgeFired = true;
+      }
+    } else if (this.surgeActive <= 0) {
+      this.surge = Math.max(0, this.surge - dt * 0.3);
+    }
+    if (this.surgeActive > 0) {
+      this.surgeActive -= dt;
+      this.speed = Math.min(this.speed + 24 * dt, MAX_SPEED * 1.35);
+      if (this.surgeActive <= 0) this.surge = 0;
     }
 
     if (this.pos.z < (this.world.finishZ ?? COURSE.finishZ)) this.finished = true;
   }
 
-  #startTrick(dir) {
+  #startTrick(dir, type = "roll") {
     this.trickActive = true;
+    this.trickType = type;
     this.trickDir = dir;
     this.trickAngle = 0;
     this._trickTime = 0;

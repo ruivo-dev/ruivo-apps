@@ -110,14 +110,17 @@ export class Particles {
   }
 
   glow(gctx, ox = 0, oy = 0) {
+    let drew = false;
     for (const p of this.list) {
       if (!p.hot) continue;
+      drew = true;
       const k = p.life / p.max;
       gctx.globalAlpha = k * 0.22;
       gctx.fillStyle = p.color;
       gctx.fillRect(Math.round(p.x + ox), Math.round(p.y + oy), 2, 2);
     }
     gctx.globalAlpha = 1;
+    return drew;
   }
 
   clear() { this.list.length = 0; }

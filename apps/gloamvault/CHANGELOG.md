@@ -1,5 +1,79 @@
 # Gloamvault changelog
 
+## 0.16.0 - 2026-12-19
+
+- Self-hosted OFL font set: Instrument Serif for display, Instrument Sans
+  for body, JetBrains Mono for labels and numbers, Silkscreen for pixel
+  accents - no external font requests.
+- Upgrade cards now read as loot: rarity frames and gradients, medallion
+  icons with rotating glow, corner ornaments, stack badges, hover tilt and a
+  selection burst.
+- Class select and the vault shop share the same reward language, plus HUD
+  polish (rarity-coloured relic flashes, cleaner cooldown rings).
+## 0.15.0 - 2026-12-19
+
+- Monster silhouettes reworked to be limb-driven and distinct: spider-legged
+  crawlers, hunched armored brutes, tendrilled wisps, lanky chargers and more.
+- 23 new theme prop and floor textures with five distinct per-theme room
+  sets, so each vault looks like its own place.
+- Hero idle detail (blink, cloak sway, weapon glint) and a boss detail pass.
+## 0.14.0 - 2026-12-19
+
+- Killstreak combo: a 2.6s window, multiplier capped at x3, extra gloam
+  shards, and an in-canvas meter with tier colours, pips and pulsing glow.
+  Taking a hit resets it.
+- Near-miss "graze" rewards when you slip a projectile.
+- Impact escalation: boss intro name card, phase-transition bursts,
+  boss-kill slow motion and a room-clear flourish.
+## 0.13.0 - 2026-12-19
+
+- Audio engine: master compressor and a generated convolution reverb for a
+  roomier mix.
+- Layered adaptive music - drone, arpeggio and boss pulse that shift with the
+  mood instead of restarting, so boss transitions are smooth.
+- Class-specific ability sounds: Warden slam, Strider volley, Emberwright
+  nova.
+- Low-HP heartbeat layer plus coin and heartbeat cues and pitch jitter on
+  hits so repeats do not sound mechanical.
+## 0.12.0 - 2026-12-19
+
+- Curated relic offers: tag affinity weighted by the build you already have,
+  with dry-streak pity and capped stacking.
+- New build-defining (enabling) relics alongside the plain stat ones.
+- Between-room risk forks: elite-vs-safe doors, cursed chests and two-item
+  shops where you can never buy everything.
+- Enemy pressure retuned against the slower player attack rates; the
+  difficulty sawtooth is documented in `docs/gloamvault/balance.md`.
+- Meta payout floor so even a short run banks something.
+## 0.11.0 - 2026-12-19
+
+- Class balance: slower, chunkier basic attacks (Warden 1.4/s, Strider 2.2/s,
+  Emberwright 1.0/s) so combat reads as deliberate strikes instead of spam.
+- Melee classes no longer commit an attack against a target outside their
+  actual cleave.
+## 0.10.2 - 2026-12-19
+
+- Hero overhaul: better proportions (smaller head, taller cloak, real legs),
+  class accessories (steel pauldrons, trailing scarf, ember motes), a belt
+  buckle, and half-size baking so heroes sit at the right scale next to the
+  enemies and the room.
+## 0.10.1 - 2026-12-19
+
+- Every regular enemy now has a two-frame idle/move animation (breathing
+  squash, bob and alternating legs) played through Phaser animations.
+## 0.10.0 - 2026-12-19
+
+- 10 new relics with real build identities and two new synergy sets
+  (Hunter, Storm).
+- Rift Spitter kite band tightened: melee classes can now finish a room
+  against a lone spitter.
+- Floor modifiers that change how each floor plays.
+- Difficulty curve retuned across floors 1-5; the numbers and reasoning live
+  in `docs/gloamvault/balance.md`.
+## 0.9.1 - 2026-12-19
+
+- Projectile trails behind player shots and enemy hit-punch reactions.
+- A red damage vignette flashes at the screen edge when you take a hit.
 ## 0.9.0 - 2026-12-19
 
 - Boss forge: Vault Sentinel, Emberbound Colossus and Hollow Choir rebuilt as

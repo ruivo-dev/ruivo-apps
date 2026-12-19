@@ -24,6 +24,20 @@ import { createAtmosphere } from "../atmosphere.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+// Combo palette: teal -> amber -> rose -> violet -> gold as the chain climbs.
+const comboColor = (n) =>
+  n >= 20
+    ? 0xffe08a
+    : n >= 15
+      ? 0xc4b5fd
+      : n >= 10
+        ? 0xf472b6
+        : n >= 5
+          ? 0xffb454
+          : 0x5eead4;
+
+const cssHex = (c) => `#${(c >>> 0).toString(16).padStart(6, "0")}`;
+
 export class GameScene extends Phaser.Scene {
   constructor() {
     super("Game");
@@ -61,6 +75,22 @@ export class GameScene extends Phaser.Scene {
     this.interactables = [];
     this.obstacleRects = [];
 
+    // Combat feel: killstreak combo, floating-text lanes, boss phase and
+    // room-clear flourishes. All of it is drawn in-canvas.
+    this.combo = {
+      count: 0,
+      mult: 1,
+      expiresAt: 0,
+      window: 2600,
+      peak: 0,
+      punch: 0,
+    };
+    this.floatLanes = [];
+    this.bossPhaseSeen = 0;
+    this.roomHadCombat = false;
+    this.roomFlourished = false;
+    this.grazeAt = -1e9;
+
     this.physics.world.setBounds(
       WALL,
       WALL,
@@ -72,6 +102,7 @@ export class GameScene extends Phaser.Scene {
     this.setupInput();
     this.setupFx();
     this.setupMotionPreferences();
+    this.setupCombatFeel();
 
     this.atmosphere = createAtmosphere(this);
     this.atmosphere.setReducedMotion(this.reducedMotion);
@@ -148,6 +179,41 @@ export class GameScene extends Phaser.Scene {
     // Pre-attack tell: a short arc/aim glint that fills in just before the
     // auto-attack lands. Redrawn every frame, never a physics object.
     this.attackTell = this.add.graphics().setDepth(13);
+  }
+
+  // The combo meter lives in-canvas (ui.js is owned elsewhere): a glow, a
+  // number and a decay bar under the health rail. Created once, then only
+  // mutated per frame so the update loop never allocates.
+  setupCombatFeel() {
+    this.comboX = 26;
+    this.comboY = 96;
+    this.comboGlow = this.add
+      .image(this.comboX + 30, this.comboY, "glow")
+      .setDepth(30)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setVisible(false);
+    this.comboG = this.add.graphics().setDepth(31);
+    this.comboNum = this.add
+      .text(this.comboX, this.comboY - 2, "×1.0", {
+        fontFamily: FONT,
+        fontSize: "26px",
+        color: "#5eead4",
+        fontStyle: "bold",
+        stroke: "#070b12",
+        strokeThickness: 4,
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(32)
+      .setVisible(false);
+    this.comboLabel = this.add
+      .text(this.comboX + 2, this.comboY + 16, "COMBO 0", {
+        fontFamily: FONT,
+        fontSize: "9px",
+        color: "#8fa0b8",
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(32)
+      .setVisible(false);
   }
 
   // Honour prefers-reduced-motion for the whole scene, including effects
@@ -298,6 +364,10 @@ export class GameScene extends Phaser.Scene {
     this.roomCleared = room.cleared;
     this.boss = null;
     this.pendingSpawns = 0;
+    this.resetCombo(true);
+    this.bossPhaseSeen = 0;
+    this.roomHadCombat = false;
+    this.roomFlourished = false;
     this.theme = themeFor(this.dungeonFloor);
 
     this.buildArena(room);
@@ -563,6 +633,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   spawnEnemies(room) {
+    this.roomHadCombat = true;
     const count = BALANCE.roomEnemies(this.dungeonFloor, room.depth);
     const scaling = scaleForFloor(this.dungeonFloor, room.depth);
     const pool = Object.values(ENEMIES).filter(
@@ -596,11 +667,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   spawnBoss() {
+    this.roomHadCombat = true;
     this.spawnPortal(PLAY.cx, 170, () => {
       if (this.currentRoom.type !== "boss") return;
       this.boss = new Boss(this, this.dungeonFloor);
       this.addEnemy(this.boss);
+      this.bossPhaseSeen = this.boss.phase;
       this.emitBoss();
+      this.showBossCard(this.boss);
       this.bossAura = this.add
         .image(this.boss.x, this.boss.y, "glow")
         .setDepth(3)
@@ -666,8 +740,11 @@ export class GameScene extends Phaser.Scene {
 
     if (byPlayer) {
       this.run.kills++;
+      this.registerKill(x, y, e);
       const loot = e.def.gloam ?? 1;
-      for (let k = 0; k < Math.min(8, loot); k++) {
+      // A live chain pays out a few extra shards - small, visible, capped.
+      const drops = Math.min(10, loot + this.comboLootBonus());
+      for (let k = 0; k < drops; k++) {
         this.dropPickup(
           x + (Math.random() * 30 - 15),
           y + (Math.random() * 30 - 15),
@@ -693,7 +770,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (e.boss) {
         this.hitstop(120);
-        this.onBossDefeated();
+        this.onBossDefeated(x, y);
       } else if (e.def.elite) {
         this.hitstop(55);
       }
@@ -711,6 +788,7 @@ export class GameScene extends Phaser.Scene {
     this.drawWalls();
     this.emitMap();
     this.emitHud();
+    this.roomClearFlourish();
     if (this.currentRoom.type !== "boss") {
       audio.play("door");
       this.toast("Room cleared");
@@ -720,17 +798,137 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  onBossDefeated() {
+  // The beat when the last foe falls: a short slow-mo, the doors flaring
+  // open and a reward portal rising in the middle of the room.
+  roomClearFlourish() {
+    if (!this.roomHadCombat || this.roomFlourished) return;
+    this.roomFlourished = true;
+    this.flareDoors();
+    if (this.currentRoom?.type !== "start") this.riseRewardPortal();
+    this.slowMotion(180, 0.5);
+  }
+
+  flareDoors() {
+    const accent = this.theme?.accent ?? 0x5eead4;
+    for (const { dir, rect } of this.doorRects ?? []) {
+      const horizontal = dir === "n" || dir === "s";
+      const cx = rect.x + rect.width / 2;
+      const cy = rect.y + rect.height / 2;
+      const g = this.add
+        .graphics()
+        .setDepth(7)
+        .setPosition(cx, cy)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      if (horizontal) {
+        g.fillStyle(accent, 0.4);
+        g.fillRect(-rect.width / 2, -2, rect.width, 4);
+        g.fillStyle(0xffffff, 0.55);
+        g.fillRect(-rect.width / 2 + 8, -1, rect.width - 16, 2);
+      } else {
+        g.fillStyle(accent, 0.4);
+        g.fillRect(-2, -rect.height / 2, 4, rect.height);
+        g.fillStyle(0xffffff, 0.55);
+        g.fillRect(-1, -rect.height / 2 + 8, 2, rect.height - 16);
+      }
+      this.roomObjects.push(g);
+      this.tweens.add({
+        targets: g,
+        alpha: { from: 0.25, to: 0.95 },
+        scaleX: horizontal ? 1.18 : 2,
+        scaleY: horizontal ? 2 : 1.18,
+        yoyo: true,
+        duration: 240,
+        ease: "Cubic.easeOut",
+        onComplete: () => g.destroy(),
+      });
+    }
+  }
+
+  riseRewardPortal() {
+    const accent = this.theme?.accent ?? 0x5eead4;
+    const x = PLAY.cx;
+    const y = PLAY.cy;
+    const ring = this.add
+      .image(x, y + 44, "rune")
+      .setDepth(3)
+      .setTint(accent)
+      .setAlpha(0)
+      .setScale(0.2);
+    const glow = this.add
+      .image(x, y + 44, "glow")
+      .setDepth(2)
+      .setTint(accent)
+      .setAlpha(0)
+      .setScale(0.4)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    const portal = this.add
+      .image(x, y + 44, "portal")
+      .setDepth(4)
+      .setTint(accent)
+      .setAlpha(0)
+      .setScale(0.2)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.roomObjects.push(ring, glow, portal);
+    this.tweens.add({
+      targets: [ring, glow, portal],
+      y: y - 6,
+      alpha: { from: 0, to: 0.55 },
+      duration: 520,
+      ease: "Cubic.easeOut",
+    });
+    this.tweens.add({
+      targets: portal,
+      angle: 240,
+      scaleX: 1.15,
+      scaleY: 1.15,
+      duration: 900,
+      ease: "Sine.easeOut",
+    });
+    this.tweens.add({
+      targets: ring,
+      angle: 180,
+      scaleX: 0.7,
+      scaleY: 0.7,
+      duration: 900,
+      ease: "Sine.easeOut",
+    });
+    this.tweens.add({
+      targets: glow,
+      scaleX: 1.4,
+      scaleY: 1.4,
+      duration: 900,
+      ease: "Sine.easeOut",
+    });
+    this.time.delayedCall(1100, () => {
+      // The room may have changed and torn the portal down already.
+      if (!portal.active) return;
+      this.tweens.add({
+        targets: [ring, glow, portal],
+        alpha: 0,
+        duration: 420,
+        onComplete: () => {
+          ring.destroy();
+          glow.destroy();
+          portal.destroy();
+        },
+      });
+    });
+  }
+
+  onBossDefeated(x = PLAY.cx, y = PLAY.cy) {
     this.run.bossKills++;
     this.currentRoom.cleared = true;
     this.roomCleared = true;
     this.boss = null;
+    this.bossPhaseSeen = 0;
     bus.emit("game:boss", null);
     this.emitMap();
     this.drawWalls();
     audio.setMood("calm");
     this.cameras.main.flash(500, 180, 160, 255);
-    this.slowMotion(340, 0.35);
+    // A longer, deeper kill beat than a normal hitstop.
+    this.slowMotion(560, 0.22);
+    this.bossKillBurst(x, y);
     this.player.heal(this.player.stats.maxHp * 0.4);
     for (let i = 0; i < 24; i++) {
       this.dropPickup(
@@ -1314,12 +1512,14 @@ export class GameScene extends Phaser.Scene {
         this.bossAura.setAlpha(0.14 + Math.sin(now / 300) * 0.04);
       }
     }
+    this.checkBossPhase();
 
     this.updateHazards(dt, now);
     this.updateInteractables(now);
     this.updateBolts(now);
     this.updatePickups(dt, now);
     this.updateAttackTell(now);
+    this.updateCombo(dt, now);
     this.atmosphere?.update(dt, now);
     this.drawJoystick();
 
@@ -1388,11 +1588,34 @@ export class GameScene extends Phaser.Scene {
   }
 
   updateBolts(now) {
+    const liveBolts = this.playerBolts.countActive();
     for (const b of this.playerBolts.getChildren()) {
       if (!b.active) continue;
       if (now > b.getData("expires")) {
         this.killBolt(b, this.playerBolts);
         continue;
+      }
+      // Short colour-matched trail behind player shots.
+      if (liveBolts < 48) {
+        const nextTrail = b.getData("nextTrail") ?? 0;
+        if (now >= nextTrail) {
+          b.setData("nextTrail", now + 38);
+          const ghost = this.add
+            .image(b.x, b.y, "bolt")
+            .setDepth(11)
+            .setTint(b.getData("color"))
+            .setScale(b.scaleX * 0.75)
+            .setAlpha(0.32)
+            .setBlendMode(Phaser.BlendModes.ADD);
+          this.tweens.add({
+            targets: ghost,
+            alpha: 0,
+            scale: 0.1,
+            duration: 210,
+            ease: "Cubic.easeOut",
+            onComplete: () => ghost.destroy(),
+          });
+        }
       }
       if (b.getData("homing")) {
         const target = this.nearestEnemy(b.x, b.y, 340);
@@ -1407,8 +1630,38 @@ export class GameScene extends Phaser.Scene {
     }
     for (const b of this.enemyBolts.getChildren()) {
       if (!b.active) continue;
-      if (now > b.getData("expires")) this.killBolt(b, this.enemyBolts);
+      if (now > b.getData("expires")) {
+        this.killBolt(b, this.enemyBolts);
+        continue;
+      }
+      this.checkGraze(b, now);
     }
+  }
+
+  // Near-miss reward: a shot that slips past inside i-frames (or just close)
+  // sparks a "grazed" flourish and refunds a sliver of ability cooldown.
+  checkGraze(bolt, now) {
+    if (bolt.getData("grazed")) return;
+    const p = this.player;
+    if (!p || p.dead) return;
+    const d = Math.hypot(bolt.x - p.x, bolt.y - p.y);
+    const iframe = now < p.invulnUntil;
+    // Too close means it is a hit, not a graze.
+    if (d < p.radius + 4) return;
+    if (d > p.radius + (iframe ? 26 : 17)) return;
+
+    bolt.setData("grazed", true);
+    if (now - this.grazeAt < 90) return;
+    this.grazeAt = now;
+
+    const col = iframe ? 0x5eead4 : 0xffe08a;
+    const mx = (bolt.x + p.x) / 2;
+    const my = (bolt.y + p.y) / 2;
+    this.burst(mx, my, col, iframe ? 10 : 6);
+    const refund = iframe ? 160 : 90;
+    p.abilityReadyAt = Math.max(now, p.abilityReadyAt - refund);
+    this.damageText(p.x, p.y - 26, iframe ? "GRAZED" : "NEAR", cssHex(col), 11);
+    audio.play("pickup");
   }
 
   updatePickups(dt, now) {
@@ -1460,6 +1713,131 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
+  // ------------------------------------------------------------------
+  // Combo / killstreak
+  // ------------------------------------------------------------------
+  registerKill(x, y, e) {
+    const c = this.combo;
+    if (!c) return;
+    const now = this.time.now;
+    if (now > c.expiresAt) c.count = 0;
+    c.count++;
+    c.peak = Math.max(c.peak, c.count);
+    c.expiresAt = now + c.window;
+    c.mult = 1 + Math.min(2, c.count * 0.08);
+    c.punch = 1;
+
+    const col = comboColor(c.count);
+    if (c.count % 5 === 0) {
+      this.ringBurst(x, y, col);
+      this.burst(x, y, col, 10);
+      this.damageText(
+        x,
+        y - (e?.def?.radius ?? 16) - 20,
+        `CHAIN ×${c.mult.toFixed(1)}`,
+        cssHex(col),
+        12,
+      );
+      audio.play("crit");
+    } else if (c.count >= 3) {
+      this.burst(x, y, col, 3);
+    }
+  }
+
+  comboLootBonus() {
+    return Math.min(3, Math.floor((this.combo?.count ?? 0) / 5));
+  }
+
+  resetCombo(quiet = false) {
+    const c = this.combo;
+    if (!c) return;
+    if (!quiet && c.count >= 5) {
+      this.damageText(
+        this.player.x,
+        this.player.y - 30,
+        "COMBO LOST",
+        "#ef4444",
+        11,
+      );
+    }
+    c.count = 0;
+    c.mult = 1;
+    c.expiresAt = 0;
+    c.punch = 0;
+    c._numText = null;
+    c._labelText = null;
+    c._col = null;
+    this.comboG?.clear();
+    this.comboGlow?.setVisible(false);
+    this.comboNum?.setVisible(false);
+    this.comboLabel?.setVisible(false);
+    this.atmosphere?.setTension(0);
+  }
+
+  updateCombo(dt, now) {
+    const c = this.combo;
+    const g = this.comboG;
+    if (!c || !g) return;
+    if (c.count > 0 && now >= c.expiresAt) this.resetCombo(true);
+    c.punch = Math.max(0, c.punch - dt / 240);
+    const active = c.count > 0;
+    this.comboGlow.setVisible(active);
+    this.comboNum.setVisible(active);
+    this.comboLabel.setVisible(active);
+    g.clear();
+    if (!active) {
+      this.atmosphere?.setTension(0);
+      return;
+    }
+
+    const x = this.comboX;
+    const y = this.comboY;
+    const col = comboColor(c.count);
+    const hot = Math.min(1, c.count / 18);
+    const frac = clamp((c.expiresAt - now) / c.window, 0, 1);
+    const pulse = this.reducedMotion ? 0 : 0.5 + 0.5 * Math.sin(now / 90);
+
+    // Left accent and one pip per five kills.
+    g.fillStyle(col, 0.85);
+    g.fillRect(x - 8, y - 13, 2, 27);
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle(col, i < Math.min(5, Math.ceil(c.count / 5)) ? 0.9 : 0.14);
+      g.fillCircle(x + 2 + i * 9, y - 20, 1.6);
+    }
+    // Decay bar: the window draining until the chain drops.
+    g.fillStyle(0xffffff, 0.07);
+    g.fillRect(x, y + 24, 112, 2);
+    g.fillStyle(col, 0.55 + hot * 0.35);
+    g.fillRect(x, y + 24, 112 * frac, 2);
+
+    this.comboGlow
+      .setPosition(x + 30, y)
+      .setAlpha(0.12 + hot * 0.2 + c.punch * 0.18)
+      .setScale(0.75 + hot * 0.9 + c.punch * 0.45 + pulse * 0.05);
+
+    // Text/colour setters rebuild the text texture, so only touch them when
+    // the value actually changes.
+    const numText = `×${c.mult.toFixed(1)}`;
+    if (c._numText !== numText) {
+      c._numText = numText;
+      this.comboNum.setText(numText);
+    }
+    const labelText = `COMBO ${c.count}`;
+    if (c._labelText !== labelText) {
+      c._labelText = labelText;
+      this.comboLabel.setText(labelText);
+    }
+    if (c._col !== col) {
+      c._col = col;
+      this.comboNum.setColor(cssHex(col));
+      this.comboLabel.setColor(cssHex(col));
+      this.comboGlow.setTint(col);
+    }
+    this.comboNum.setScale(1 + c.punch * 0.26);
+    this.comboLabel.setAlpha(0.7);
+    this.atmosphere?.setTension(hot * 0.8 + c.punch * 0.2);
+  }
+
   damageEnemy(enemy, amount, opts = {}) {
     if (!enemy || enemy.dead) return;
     const from = opts.from ?? this.player;
@@ -1467,6 +1845,7 @@ export class GameScene extends Phaser.Scene {
     if (from.stats.executioner && enemy.hp / enemy.maxHp < 0.3) {
       dmg *= 1 + from.stats.executioner;
     }
+    enemy.hitAt = this.time.now;
     enemy.takeDamage(dmg, opts);
     if (from.stats.lifesteal) from.heal(dmg * from.stats.lifesteal, true);
     if (opts.crit) {
@@ -1474,10 +1853,15 @@ export class GameScene extends Phaser.Scene {
       // cut-out that the default hit flash uses. Applied in the same tick as
       // the damage so the white tint never reaches the screen.
       this.warmCritFlash(enemy);
-      this.hitstop(50);
+      // Crit freeze scales a little with the chain so a hot combo lands
+      // heavier, but stays inside the 1-2 frame range that reads as impact
+      // rather than a stutter.
+      const chain = Math.min(1, (this.combo?.count ?? 0) / 12);
+      this.hitstop(58 + Math.round(chain * 20));
       this.impactFlash(enemy.x, enemy.y, 0xffb454, 1.5);
+      this.shake(45, 0.004);
     } else if (enemy.boss) {
-      this.hitstop(26);
+      this.hitstop(22);
     }
   }
 
@@ -1714,6 +2098,161 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  // A full-width canvas name card when a Sentinel arrives.
+  showBossCard(boss) {
+    const def = boss?.def;
+    if (!def) return;
+    const hue = def.hue ?? 0xa78bfa;
+    const cx = VIEW.width / 2;
+    const cy = 80;
+    const g = this.add.graphics().setDepth(24);
+    g.lineStyle(1, hue, 0.75);
+    g.lineBetween(cx - 220, cy + 6, cx - 96, cy + 6);
+    g.lineBetween(cx + 96, cy + 6, cx + 220, cy + 6);
+    g.fillStyle(hue, 0.9);
+    g.fillCircle(cx - 90, cy + 6, 2);
+    g.fillCircle(cx + 90, cy + 6, 2);
+    const title = this.add
+      .text(cx, cy, def.name.toUpperCase(), {
+        fontFamily: FONT,
+        fontSize: "26px",
+        color: "#f5f3ff",
+        fontStyle: "bold",
+        stroke: "#070b12",
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(25);
+    const sub = this.add
+      .text(cx, cy + 24, `FLOOR ${this.dungeonFloor} · ${(this.theme?.name ?? "THE VAULT").toUpperCase()}`, {
+        fontFamily: FONT,
+        fontSize: "9px",
+        color: "#c4b5fd",
+      })
+      .setOrigin(0.5)
+      .setDepth(25);
+
+    for (const o of [g, title, sub]) o.setAlpha(0);
+    const hold = this.reducedMotion ? 420 : 900;
+    this.tweens.add({
+      targets: [g, title, sub],
+      alpha: 1,
+      duration: 170,
+      hold,
+      yoyo: true,
+    });
+    if (!this.reducedMotion) {
+      title.setScale(1.22);
+      this.tweens.add({
+        targets: title,
+        scaleX: 1,
+        scaleY: 1,
+        duration: 620,
+        ease: "Cubic.easeOut",
+      });
+    }
+    this.time.delayedCall(hold + 520, () => {
+      g.destroy();
+      title.destroy();
+      sub.destroy();
+    });
+  }
+
+  // The boss owns its phase logic (enemy.js); the scene just watches the
+  // phase number and answers each step up with a burst.
+  checkBossPhase() {
+    const b = this.boss;
+    if (!b || b.dead) {
+      this.bossPhaseSeen = 0;
+      return;
+    }
+    if (!this.bossPhaseSeen) {
+      this.bossPhaseSeen = b.phase;
+      return;
+    }
+    if (b.phase > this.bossPhaseSeen) {
+      this.bossPhaseSeen = b.phase;
+      this.bossPhaseBurst(b);
+    }
+  }
+
+  bossPhaseBurst(b) {
+    const hue = b.def.hue ?? 0xa78bfa;
+    const x = b.x;
+    const y = b.y;
+    this.ringBurst(x, y, hue);
+    this.explosionCircle(x, y, 150, hue);
+    this.burst(x, y, hue, 26);
+    this.shake(220, 0.009);
+    const r = (hue >> 16) & 255;
+    const g = (hue >> 8) & 255;
+    const bl = hue & 255;
+    this.cameras.main.flash(
+      160,
+      Math.round(r * 0.4),
+      Math.round(g * 0.4),
+      Math.round(bl * 0.4),
+    );
+    const ring = this.add
+      .graphics()
+      .setDepth(14)
+      .setPosition(x, y)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    ring.lineStyle(3, hue, 0.9);
+    ring.strokeCircle(0, 0, 18);
+    ring.lineStyle(1, 0xffffff, 0.6);
+    ring.strokeCircle(0, 0, 10);
+    this.tweens.add({
+      targets: ring,
+      scale: 5.5,
+      alpha: 0,
+      duration: 520,
+      ease: "Cubic.easeOut",
+      onComplete: () => ring.destroy(),
+    });
+    this.hitstop(60);
+    this.damageText(x, y - 60, `PHASE ${b.phase}`, "#ffe08a", 16);
+  }
+
+  bossKillBurst(x, y) {
+    this.ringBurst(x, y, 0xffe08a);
+    this.ringBurst(x, y, 0xa78bfa);
+    this.explosionCircle(x, y, 220, 0xffe08a);
+    this.burst(x, y, 0xffe08a, 30);
+    this.showCenterWord("SENTINEL FELLED", "#ffe08a");
+  }
+
+  showCenterWord(text, color = "#ffe08a") {
+    const t = this.add
+      .text(VIEW.width / 2, 148, text, {
+        fontFamily: FONT,
+        fontSize: "22px",
+        color,
+        fontStyle: "bold",
+        stroke: "#070b12",
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(26)
+      .setAlpha(0)
+      .setScale(1.25);
+    this.tweens.add({
+      targets: t,
+      scaleX: 1,
+      scaleY: 1,
+      duration: 240,
+      ease: "Cubic.easeOut",
+    });
+    this.tweens.add({
+      targets: t,
+      alpha: 1,
+      duration: 200,
+      hold: 760,
+      yoyo: true,
+      onComplete: () => t.destroy(),
+    });
+  }
+
   explosionCircle(x, y, radius, color) {
     const g = this.add
       .graphics()
@@ -1795,9 +2334,26 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  // Floating numbers stack in lanes above the target instead of printing on
+  // top of each other. Lanes expire fast, so the list stays tiny.
   damageText(x, y, text, color = "#e8eef9", size = 14) {
+    const now = this.time.now;
+    const lanes = this.floatLanes ?? (this.floatLanes = []);
+    for (let i = lanes.length - 1; i >= 0; i--) {
+      const f = lanes[i];
+      if (!f.obj.active || now - f.at > 700) lanes.splice(i, 1);
+    }
+    let stack = 0;
+    for (const f of lanes) {
+      if (Math.abs(f.x - x) < 36) stack++;
+    }
+    const lane = Math.min(4, stack);
+    const laneH = Math.max(15, size + 4);
+    const tx = x + (lane % 2 === 0 ? 0 : 5);
+    const ty = y - lane * laneH;
+
     const t = this.add
-      .text(x, y, text, {
+      .text(tx, ty, text, {
         fontFamily: FONT,
         fontSize: `${size}px`,
         color,
@@ -1806,12 +2362,21 @@ export class GameScene extends Phaser.Scene {
         fontStyle: "bold",
       })
       .setOrigin(0.5)
-      .setDepth(20);
+      .setDepth(20 + lane)
+      .setScale(size >= 15 ? 1.3 : 1.05);
+    lanes.push({ x, at: now, obj: t });
+    if (lanes.length > 40) {
+      const old = lanes.shift();
+      this.tweens.killTweensOf(old.obj);
+      old.obj.destroy();
+    }
     this.tweens.add({
       targets: t,
-      y: y - 28,
+      y: ty - 30 - lane * 3,
+      scaleX: 1,
+      scaleY: 1,
       alpha: 0,
-      duration: 620,
+      duration: 560 + lane * 50,
       ease: "Cubic.easeOut",
       onComplete: () => t.destroy(),
     });
@@ -1819,6 +2384,11 @@ export class GameScene extends Phaser.Scene {
 
   shake(duration, intensity) {
     this.cameras.main.shake(duration, intensity);
+  }
+
+  onPlayerHurt() {
+    this.resetCombo();
+    bus.emit("game:hurt");
   }
 
   spawnPortal(x, y, cb) {
@@ -1956,8 +2526,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   onPlayerDeath() {
-    if (this.dying || this.over) return;
-    this.dying = true;
+    if (this.dying || this.over) return;    this.dying = true;
     this.physics.world.pause();
     this.burst(this.player.x, this.player.y, this.cls.color, 40);
     this.ringBurst(this.player.x, this.player.y, this.cls.color);

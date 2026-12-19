@@ -7,7 +7,7 @@ import { createSky } from "./sky.js";
 import { SpeedLines } from "./particles.js";
 import { Hud } from "./hud.js";
 import { Sound } from "./audio.js";
-import { CHARACTERS, characterById } from "./characters.js";
+import { CHARACTERS, characterById, liveryColors } from "./characters.js";
 import { MAPS, mapById, mapProgressSummary } from "./maps.js";
 import {
   loadProfile,
@@ -19,12 +19,19 @@ import {
   medalFor,
   medalTargets,
   starsFor,
+  totalStars,
 } from "./profile.js";
 import { createFlyerModel, updateFlyerModel, disposeFlyerModel } from "./models.js";
 import { renderFlyerPortraits } from "./portraits.js";
 import { Snowfall, PowderSpray } from "./particles.js";
+import { EffectComposer } from "../vendor/postprocessing/EffectComposer.js";
+import { RenderPass } from "../vendor/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "../vendor/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "../vendor/postprocessing/OutputPass.js";
+import { ShaderPass } from "../vendor/postprocessing/ShaderPass.js";
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
 import { dailyEntry } from "./daily.js";
+import { Avalanche } from "./avalanche.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -37,6 +44,68 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 7000);
 let sky = createSky(scene);
 let skyHour = null;
+
+// Final grade: vignette, edge chromatic aberration and a whisper of grain.
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uVignette: { value: 0.55 },
+    uGrain: { value: 0.045 },
+    uAberration: { value: 0.0016 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uVignette;
+    uniform float uGrain;
+    uniform float uAberration;
+    varying vec2 vUv;
+    float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 uv = vUv;
+      vec2 dir = uv - 0.5;
+      float r2 = dot(dir, dir);
+      vec2 off = dir * uAberration * (0.3 + r2 * 2.0);
+      vec3 col;
+      col.r = texture2D(tDiffuse, uv + off).r;
+      col.g = texture2D(tDiffuse, uv).g;
+      col.b = texture2D(tDiffuse, uv - off).b;
+      float vig = smoothstep(0.85, 0.25, r2 * 1.4);
+      col *= mix(1.0, vig, uVignette);
+      float g = rand(uv * 1000.0 + fract(uTime) * 100.0) - 0.5;
+      col += g * uGrain;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
+
+// Post chain: scene -> bloom -> tone map/output -> grade.
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.45, 0.9);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const gradePass = new ShaderPass(GradeShader);
+composer.addPass(gradePass);
+composer.setSize(innerWidth, innerHeight);
+
+// Quality tier: phones and weak machines skip bloom and heavy post.
+const lowPower =
+  (matchMedia("(pointer: coarse)").matches && innerWidth < 900) ||
+  (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+if (lowPower) {
+  bloom.enabled = false;
+  composer.setPixelRatio(1);
+}
 
 // Each mountain gets its own time of day (maps.js climate.hour).
 function applyMapSky(map) {
@@ -66,13 +135,14 @@ let builtMapId = null;
 function ensureWorld(map, seedOverride = null, keyOverride = null) {
   const key = keyOverride ?? map.id;
   if (world && builtMapId === key) return;
+  // Sky first: the terrain bakes its shadows against this hour's sun.
+  applyMapSky(map);
   if (world) world.dispose();
-  world = new World(scene, seedOverride ?? map.seed, { map });
+  world = new World(scene, seedOverride ?? map.seed, { map, sunDir: sky.palette?.dir });
   world.finishZ = map.finishZ;
   builtMapId = key;
   player.world = world;
   player.reset();
-  applyMapSky(map);
 }
 
 let flyer = null;
@@ -81,21 +151,33 @@ function setFlyer(character) {
     scene.remove(flyer);
     disposeFlyerModel(flyer);
   }
-  flyer = createFlyerModel(character);
+  flyer = createFlyerModel(character, liveryColors(character, profile.selectedLivery?.[character.id]));
   scene.add(flyer);
 }
 
 function renderPickers() {
   const portraits = flyerPortraits;
+  const stars = totalStars(profile);
   hud.renderPickers({
-    characters: CHARACTERS.map((c) => ({
-      id: c.id,
-      name: c.name,
-      sub: c.tagline,
-      portrait: portraits[c.id],
-      locked: !isCharacterUnlocked(profile, c.id),
-      unlockHint: `reach level ${c.unlockLevel}`,
-    })),
+    characters: CHARACTERS.map((c) => {
+      const selectedLivery = profile.selectedLivery?.[c.id] || c.liveries?.[0]?.id;
+      return {
+        id: c.id,
+        name: c.name,
+        sub: c.tagline,
+        portrait: portraits[c.id],
+        locked: !isCharacterUnlocked(profile, c.id),
+        unlockHint: `reach level ${c.unlockLevel}`,
+        liveries: (c.liveries || []).map((l) => ({
+          id: l.id,
+          name: l.name,
+          color: "#" + liveryColors(c, l.id).suit.toString(16).padStart(6, "0"),
+          selected: l.id === selectedLivery,
+          locked: stars < l.unlockStars,
+          unlockHint: `${l.unlockStars} stars`,
+        })),
+      };
+    }),
     maps: MAPS.map((m) => {
       const p = mapProgressSummary(m, profile);
       return {
@@ -122,14 +204,23 @@ function renderPickers() {
       ensureWorld(currentMap);
       renderPickers();
     },
+    onLivery: (liveryId) => {
+      const c = characterById(profile.selectedCharacter);
+      profile.selectedLivery = { ...(profile.selectedLivery || {}), [c.id]: liveryId };
+      saveProfile(profile);
+      setFlyer(c);
+      const shot = renderFlyerPortraits([c], 320, (ch) => liveryColors(ch, profile.selectedLivery?.[ch.id]));
+      if (shot[c.id]) flyerPortraits[c.id] = shot[c.id];
+      renderPickers();
+    },
   });
-  hud.setMenuLevel(profile);
+  hud.setMenuLevel(profile, stars);
 }
 
 // Boot the first mountain and flyer behind the menu.
 ensureWorld(currentMap);
 setFlyer(characterById(profile.selectedCharacter));
-const flyerPortraits = renderFlyerPortraits(CHARACTERS);
+const flyerPortraits = renderFlyerPortraits(CHARACTERS, 320, (c) => liveryColors(c, profile.selectedLivery?.[c.id]));
 renderPickers();
 
 let state = "menu"; // menu | flying | over
@@ -141,6 +232,22 @@ let outro = null; // { kind: "crash" | "finish", t } - hit-stop / runout before 
 let activeDaily = null;
 let ghostRecorder = null;
 let ghostPlayer = null;
+let avalanche = null;
+let chain = 0; // consecutive rings / near misses
+let chainAt = 0;
+let ringPoints = 0;
+let lastNearMisses = 0;
+let stylePoints = 0;
+let lastTrick = false;
+let trickChain = 0;
+let lastTrickAt = 0;
+let activeTrickName = "Trick";
+const CHAIN_WINDOW = 5000; // ms to keep a chain alive
+const CHAIN_MAX = 8;
+
+function chainMultiplier() {
+  return Math.max(1, Math.min(chain, CHAIN_MAX));
+}
 
 function startRun(daily = null) {
   activeDaily = daily;
@@ -157,6 +264,14 @@ function startRun(daily = null) {
   score = 0;
   topSpeed = 0;
   outro = null;
+  chain = 0;
+  chainAt = 0;
+  ringPoints = 0;
+  lastNearMisses = 0;
+  stylePoints = 0;
+  lastTrick = false;
+  trickChain = 0;
+  lastTrickAt = 0;
 
   // Personal-best ghost (skipped on daily runs: different seed each day).
   ghostPlayer?.dispose();
@@ -166,6 +281,10 @@ function startRun(daily = null) {
     daily ? null : loadGhost(map.id),
   );
   ghostRecorder = new GhostRecorder();
+
+  // Avalanche set piece: one chase stretch per mountain.
+  avalanche?.dispose();
+  avalanche = new Avalanche(scene, world, { speed: 44 + (currentMap.difficulty || 1) * 2 });
 
   chase.snap(player);
   hud.showStart(false);
@@ -179,6 +298,7 @@ function crashTitle(kind) {
   if (kind === "tree") return "Hugged a pine. Tightly.";
   if (kind === "rock") return "Rock: 1, wingsuit: 0.";
   if (kind === "arch") return "Clipped the arch.";
+  if (kind === "avalanche") return "Buried. The mountain wins.";
   return "Splatted on the ridge.";
 }
 
@@ -186,6 +306,8 @@ function endRun(finished) {
   state = "over";
   outro = null;
   hud.setPlaying(false);
+  avalanche?.dispose();
+  avalanche = null;
 
   saveGhost(currentMap.id, score, ghostRecorder?.samples || []);
   ghostRecorder = null;
@@ -252,10 +374,22 @@ function renderDaily() {
 dailyBtn?.addEventListener("click", () => startRun(dailyEntry()));
 renderDaily();
 
+// Accessibility: reduced camera shake, persisted in the profile.
+player.reduceMotion = !!profile.settings?.reducedMotion;
+hud.setMotionState(player.reduceMotion);
+document.getElementById("btn-motion")?.addEventListener("click", () => {
+  const on = !player.reduceMotion;
+  player.reduceMotion = on;
+  profile.settings = { ...(profile.settings || {}), reducedMotion: on };
+  saveProfile(profile);
+  hud.setMotionState(on);
+});
+
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
 });
 
 let last = performance.now();
@@ -290,17 +424,95 @@ function frame(now) {
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
 
+    // Avalanche pressure: it chases from behind, rewards the outrun.
+    if (avalanche) {
+      avalanche.update(dt, player);
+      if (avalanche.justStarted) {
+        avalanche.justStarted = false;
+        hud.flashRing("AVALANCHE!");
+        chase.shake = Math.max(chase.shake, 0.7);
+      }
+      if (avalanche.caught && player.alive) {
+        player.alive = false;
+        player.crashedInto = "avalanche";
+      }
+      if (avalanche.outran && !avalanche._rewarded) {
+        avalanche._rewarded = true;
+        stylePoints += 500;
+        hud.flashRing("OUTRAN IT! +500");
+      }
+    }
+
+    // Style: completed tricks pay points; chaining them multiplies.
+    if (!lastTrick && player.trickActive) {
+      activeTrickName = player.trickType === "flip"
+        ? (player.trickDir > 0 ? "Backflip" : "Frontflip")
+        : "Barrel roll";
+    }
+    if (lastTrick && !player.trickActive && player.alive) {
+      const now = performance.now();
+      trickChain = now - lastTrickAt < 5000 ? trickChain + 1 : 1;
+      lastTrickAt = now;
+      const mult = Math.min(trickChain, 5);
+      const pts = (150 + Math.round(player.speed * 2)) * mult;
+      stylePoints += pts;
+      hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
+    }
+    lastTrick = player.trickActive;
+    if (player.surgeFired) {
+      player.surgeFired = false;
+      hud.flashRing("SURGE!");
+      sound.ring();
+    }
+
     const ring = world.checkRing(player.pos);
     if (ring) {
+      const now = performance.now();
+      chain = now - chainAt < CHAIN_WINDOW ? chain + 1 : 1;
+      chainAt = now;
       rings++;
-      hud.flashRing("RING +250");
+      const bonus = 250 * chainMultiplier();
+      ringPoints += bonus;
+      if (ring.boost) {
+        player.applyBoost();
+        hud.flashRing(`BOOST! +${bonus}`);
+        hud.showHint("boost", "Boost gates launch you skyward");
+      } else {
+        hud.flashRing(chain > 1 ? `RING ×${chainMultiplier()} +${bonus}` : `RING +${bonus}`);
+      }
+      hud.showHint("ring", "Chain rings within 5s to multiply them");
       sound.ring();
+    } else if (performance.now() - chainAt > CHAIN_WINDOW && chain > 0) {
+      chain = 0;
+    }
+
+    // Near misses keep the chain alive (and score a little).
+    if (player.nearMisses > lastNearMisses) {
+      lastNearMisses = player.nearMisses;
+      chainAt = performance.now();
+      chain = Math.max(1, chain);
     }
 
     distance = Math.max(distance, COURSE.startZ - player.pos.z);
     topSpeed = Math.max(topSpeed, player.speed * 3.6);
-    score = Math.round(distance) + rings * 250 + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
-    hud.update({ speedKmh: player.speed * 3.6, altitude: player.altitude, score, distance, rings });
+    score = Math.round(distance) + ringPoints + stylePoints + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
+    hud.update({
+      speedKmh: player.speed * 3.6,
+      altitude: player.altitude,
+      score,
+      distance,
+      rings,
+      skim: player.skim,
+      surgeActive: player.surgeActive > 0,
+      combo: chain >= 2 ? chain : 0,
+    });
+
+    // Contextual teaching: each hint fires once, when the player first does
+    // the thing it explains.
+    if (input.pitch < -0.5) hud.showHint("dive", "Hold ↓ to dive - trade height for speed");
+    if (Math.abs(player.roll) > 0.5) hud.showHint("bank", "Bank to carve the valley");
+    if (player.skim > 0.2) hud.showHint("skim", "Ground effect - skim low for speed");
+    if (player.stall > 0.5) hud.showHint("stall", "Stalling - pull up or dive to regain speed");
     sound.setSpeed(player.speed);
     speedLines.update(player, dt);
     chase.update(player, dt);
@@ -335,7 +547,8 @@ function frame(now) {
   snowfall.update(camera, dt, currentMap.climate?.snowfall ?? 0.4, currentMap.wind ?? 1);
   powder.update(player, dt);
 
-  renderer.render(scene, camera);
+  gradePass.uniforms.uTime.value = now * 0.001;
+  composer.render();
 }
 
 requestAnimationFrame(frame);
@@ -350,5 +563,8 @@ window.__summitRush = {
   get state() { return state; },
   get outro() { return outro; },
   get ghost() { return ghostPlayer; },
+  get avalanche() { return avalanche; },
+  bloom,
+  composer,
   xpForLevel,
 };

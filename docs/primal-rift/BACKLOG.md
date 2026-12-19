@@ -71,10 +71,23 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-086 | Per-weapon balance (bow/melee dps, kiting viability) | WS-8 | todo | — |
 | PR-090 | Boss framework: data-driven `bosses.js` + shared Boss base (roadmap #1) | WS-3 | done | t3 thread |
 | PR-091 | Threshold hub UI: tabs, Embers, two-press purchase (roadmap #2) | WS-5 | done | t3 thread |
-| PR-092 | Room plan + door choice between chambers (roadmap #3) | WS-1 | todo | — |
-| PR-093 | Economy retune + save v2 migration (roadmap #4) | WS-5 | todo | — |
-| PR-094 | Cinder Colossus boss: vents, armor, overload (roadmap #5) | WS-3 | todo | — |
-| PR-095 | Tidebound Leviathan boss: flood, islands, spouts (roadmap #6) | WS-3 | todo | — |
+| PR-092 | Room plan + door choice between chambers (roadmap #3) | WS-1 | done | t3 thread |
+| PR-093 | Economy retune + save v2 migration (roadmap #4) | WS-5 | done | t3 thread + orchestrator |
+| PR-094 | Cinder Colossus boss: vents, armor, overload (roadmap #5) | WS-3 | done | t3 thread |
+| PR-095 | Tidebound Leviathan boss: flood, islands, spouts (roadmap #6) | WS-3 | done | t3 thread |
+| PR-096 | Weapon evolution branches + keyboard choice UI (roadmap #7) | WS-2 | done | t3 thread |
+| PR-097 | Attack feel: buffered chain, attack steering, finisher hitstop | WS-2 | done | orchestrator |
+| PR-098 | Frame-time cuts: render at sim rate, half-res x2 light, glow skip | WS-1 | done | orchestrator |
+| PR-099 | Tempest Sovereign boss (roadmap #10) | WS-3 | done | t3 thread |
+| PR-100 | Pause menu with abandon-run + card/menu redesign | WS-6 | done | orchestrator |
+| PR-101 | Card illustration system: motif library + unique rune medallions | WS-6 | done | orchestrator |
+| PR-102 | Painted card illustrations via image model (blocked: API balance empty) | WS-6 | blocked | image gen |
+| PR-103 | UX: tier-up replaces the boon offer; reward toast | WS-6 | done | orchestrator |
+| PR-104 | UX: alternating rewards + auto-skip doors with no real choice | WS-6 | done | orchestrator |
+| PR-105 | Victory flow: seal the Rift at depth 20, bank run, return to Threshold | WS-1 | done | orchestrator |
+| PR-106 | Stone hero: Earth gauntlets, heavy poise chain, fist art | WS-2 | done | orchestrator |
+| PR-107 | Hollow Sovereign final boss (roadmap #10 complete) | WS-3 | done | t3 thread |
+| PR-108 | Storm hero: Lightning arc wand, ranged chain identity | WS-2 | done | orchestrator |
 
 ---
 

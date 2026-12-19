@@ -4,6 +4,62 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.39.0 — 2026-12-19
+
+- Progression depth (LD-068): hangar Upgrades tab with three lumen-bought,
+  three-level tracks - Tuned Engine (thrust/top speed), Rudder Weave
+  (yaw/pitch) and Lift Vanes (climb/dive). Levels persist in the save, merge by
+  max across devices and apply to the flight model immediately on purchase.
+  `test-meta` covers level curves, purchase caps, reload and merge; smoke
+  checks the tab renders all three tracks. Full unit gate and smoke pass.
+
+## 0.38.0 — 2026-12-19
+
+- Weather layer (LD-068): new `apps/lumen-drift/weather.js` with a
+  camera-following rain `LineSegments` pool and a slow
+  clear → drizzle → rain → storm cycle; the palette cools and dims with the
+  storm gloom (shared with the day/night tint). `?weather=` pins a state and
+  `?debug=1` exposes `weather`/`setWeather`. Cosmetic only - the gameplay gust
+  system is untouched. Full unit gate and smoke pass.
+
+## 0.37.0 — 2026-12-19
+
+- Living world day/night cycle (LD-068): a 10-minute cycle tints the shared
+  palette toward night (terrain and horizon darken, accent/orb glow stays),
+  the sky deepens to indigo and reveals a twinkling star field. Season colour
+  transitions keep running underneath; `?day=0..1` pins the phase and
+  `?cycle=off` freezes it, and `?debug=1` exposes `setDayPhase()`/`livingWorld()`.
+  Low/mid tiers get the same logic; smoke and the full unit gate pass.
+
+## 0.36.0 — 2026-12-19
+
+- PC density pass: the high tier raises ecosystem/fauna radius and caps (×1.08
+  radius, ×1.2 caps), effects ×1.15 and fog ×1.04 for a livelier valley on
+  desktop. Low/mid unchanged; the adaptive scaler still steps quality down on
+  slow frames. Smoke passes.
+
+## 0.35.1 — 2026-12-19
+
+- Controls fix (LD-067): keyboard state now maps `e.code` (physical keys)
+  instead of `e.key`, so Shift/Caps Lock/layout cannot split or stick
+  W/arrows/Shift (`ShiftLeft` and `ShiftRight` share one identity).
+  Arrow-key look softened (pitch 1.25 → 0.8 rad/s, yaw 1.85 → 1.4 rad/s).
+  New `scripts/test-controls.mjs` covers the reported Shift+ArrowUp+W combo;
+  smoke passes.
+
+## 0.35.0 — 2026-12-19
+
+- PC terrain resolution (LD-065 follow-up): the high tier's terrain grid goes
+  from 150 to 200 segments (2.25u near grid), sharpening ridge silhouettes.
+  Low/mid tiers are unchanged and the adaptive scaler still protects frame
+  time. Full gate + smoke pass.
+
+## 0.34.0 — 2026-12-19
+
+- Atmosphere tuning (LD-065 follow-up): terrain haze starts at 74u instead of
+  58u (still fully covered by the tile edge), keeping midground colour; the sun
+  disc is tighter with a stronger halo falloff. Full gate + smoke pass.
+
 ## 0.33.0 — 2026-12-19
 
 - Desktop post-processing for the shipping game (LD-065): new

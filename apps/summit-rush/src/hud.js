@@ -178,6 +178,10 @@ export class Hud {
     this.comboValue = $("combo-value");
     this.ringFlash = $("ring-flash");
     this.pullup = $("pullup");
+    this.skimEl = $("skim");
+    this.hintEl = $("hint");
+    this._hints = new Set();
+    this._hintTimer = null;
 
     // Progression instruments.
     this.hudLevel = $("hud-level");
@@ -199,6 +203,7 @@ export class Hud {
     this.startBest = $("start-best");
     this.charPicker = $("pick-character");
     this.mapPicker = $("pick-map");
+    this.liveryRow = $("livery-row");
     this.charTagline = $("char-tagline");
     this.menuLevel = $("menu-level");
     this.dailyBtn = $("btn-daily");
@@ -305,9 +310,28 @@ export class Hud {
     if (selectedMap) this.selectedMapId = selectedMap;
     this.#renderCards(this.charPicker, characters, selectedCharacter, onCharacter, "flyer");
     this.#renderCards(this.mapPicker, maps, selectedMap, onMap, "map");
+    this.#renderLiveries(characters.find((c) => c.id === selectedCharacter), payload.onLivery);
   }
 
-  setMenuLevel(profile) {
+  // Livery swatches for the selected flyer.
+  #renderLiveries(item, onPick) {
+    if (!this.liveryRow) return;
+    this.liveryRow.textContent = "";
+    if (!item?.liveries?.length) return;
+    for (const l of item.liveries) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "livery" + (l.selected ? " livery-on" : "") + (l.locked ? " livery-locked" : "");
+      b.disabled = !!l.locked;
+      b.title = l.locked ? `${l.name} - ${l.unlockHint}` : l.name;
+      b.setAttribute("aria-label", b.title);
+      b.style.setProperty("--swatch", l.color);
+      if (!l.locked) b.addEventListener("click", () => onPick?.(l.id));
+      this.liveryRow.appendChild(b);
+    }
+  }
+
+  setMenuLevel(profile, stars = null) {
     this.profile = profile || null;
     if (!profile) return;
     const prog = xpProgress(profile.xp || 0);
@@ -318,7 +342,8 @@ export class Hud {
       const runs = profile.runs || 0;
       const rings = profile.rings || 0;
       this.menuStats.textContent =
-        `${runs} run${runs === 1 ? "" : "s"} · ${rings} ring${rings === 1 ? "" : "s"} · ${fmt(prog.total)} XP total`;
+        `${runs} run${runs === 1 ? "" : "s"} · ${rings} ring${rings === 1 ? "" : "s"} · ${fmt(prog.total)} XP total` +
+        (stars != null ? ` · ${stars} ★` : "");
     }
     this.#syncMapBests();
     this.#syncHudLevel();
@@ -332,7 +357,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surgeActive = false } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -361,9 +386,33 @@ export class Hud {
       this.comboExternal = true;
       this.#setCombo(combo);
     }
+    if (skim != null && this.skimEl) {
+      const on = skim > 0.05 || surgeActive;
+      this.skimEl.classList.toggle("hidden", !on);
+      if (on) {
+        this.skimEl.style.setProperty("--skim", surgeActive ? "1" : skim.toFixed(2));
+        this.skimEl.classList.toggle("surge", !!surgeActive);
+        this.skimEl.textContent = surgeActive ? "Surge!" : "Ground effect";
+      }
+    }
 
     this.#checkCombo();
     this.#updatePullup(alt);
+  }
+
+  // One-line teaching hints, each shown once per session.
+  showHint(id, text, ms = 3800) {
+    if (!this.hintEl || this._hints.has(id)) return;
+    this._hints.add(id);
+    this.hintEl.textContent = text;
+    this.hintEl.classList.remove("hidden");
+    void this.hintEl.offsetWidth;
+    this.hintEl.classList.add("show");
+    clearTimeout(this._hintTimer);
+    this._hintTimer = setTimeout(() => {
+      this.hintEl.classList.remove("show");
+      this._hintTimer = setTimeout(() => this.hintEl.classList.add("hidden"), 400);
+    }, ms);
   }
 
   flashRing(text) {
@@ -738,6 +787,14 @@ export class Hud {
     if (!this.dailyBtn) return;
     this.dailyBtn.textContent = text || "";
     this.dailyBtn.classList.toggle("hidden", !text);
+  }
+
+  // Accessibility: reduced camera shake.
+  setMotionState(reduced) {
+    const btn = $("btn-motion");
+    if (!btn) return;
+    btn.textContent = reduced ? "Reduce shake: on" : "Reduce shake: off";
+    btn.setAttribute("aria-pressed", String(!!reduced));
   }
 
   setSoundState(on) {

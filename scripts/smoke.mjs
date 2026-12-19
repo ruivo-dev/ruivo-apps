@@ -247,6 +247,10 @@ if (!accountButtons.includes("Sign in") || !accountButtons.includes("Create acco
     }
     await page.locator("#hangar-account-body button", { hasText: "Cancel" }).first().click();
   }
+  // LD-068: the Upgrades tab lists the three gameplay tracks.
+  await page.locator(".hangar-tab", { hasText: "Upgrades" }).first().click();
+  const upgradeCards = await page.locator('.hangar-grid[data-tab="upgrade"] .hangar-item').count();
+  if (upgradeCards !== 3) errors.push("upgrade-tab: expected 3 tracks, got " + upgradeCards);
   await page.click(".hangar-close");
   await page.waitForSelector("#hangar:not(.is-open)", { timeout: 10000 });
 }

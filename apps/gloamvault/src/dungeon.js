@@ -2,7 +2,7 @@
 // Room identities and their interior templates are decided here so a seed
 // always produces the same floor.
 
-import { PLAY } from "./config.js";
+import { PLAY, BALANCE, floorModifier } from "./config.js";
 
 export const DIRS = [
   { id: "n", dx: 0, dy: -1 },
@@ -88,9 +88,70 @@ const OBSTACLE_COUNT = {
   hazard: 2,
 };
 
+const neighborsOf = (rooms, room) =>
+  DIRS.map((d) => rooms.get(`${room.x + d.dx},${room.y + d.dy}`)).filter(
+    Boolean,
+  );
+
+// Decision density: arrange the floor so at least one junction offers a real
+// either/or - an elite door next to a treasure door, a hazard next to a
+// fountain. Types are swapped between existing rooms, never added, so room
+// counts, the boss and the difficulty budget stay exactly as generated. The
+// player sees both room glyphs on the map before choosing a door.
+function arrangeForks(rooms, rng) {
+  const all = [...rooms.values()];
+  const locked = new Set(["start", "boss", "secret"]);
+  const parents = shuffled(
+    all.filter(
+      (r) => !locked.has(r.type) && Object.keys(r.doors).length >= 2,
+    ),
+    rng,
+  );
+  const used = new Set();
+  const pairs = [
+    ["elite", "treasure"],
+    ["hazard", "fountain"],
+    ["elite", "shop"],
+  ];
+  let placed = 0;
+  for (const [riskType, rewardType] of pairs) {
+    for (const parent of parents) {
+      if (used.has(parent.key)) continue;
+      const nbrs = neighborsOf(rooms, parent).filter(
+        (r) => !used.has(r.key) && !locked.has(r.type),
+      );
+      if (nbrs.length < 2) continue;
+      const [a, b] = shuffled(nbrs, rng);
+      const risk = all.find(
+        (r) => r.type === riskType && r !== a && r !== b && !used.has(r.key),
+      );
+      const reward = all.find(
+        (r) =>
+          r.type === rewardType &&
+          r !== a &&
+          r !== b &&
+          r !== risk &&
+          !used.has(r.key),
+      );
+      if (!risk || !reward) continue;
+      const typeA = a.type;
+      const typeB = b.type;
+      a.type = riskType;
+      risk.type = typeA;
+      b.type = rewardType;
+      reward.type = typeB;
+      for (const r of [parent, a, b, risk, reward]) used.add(r.key);
+      placed++;
+      break;
+    }
+  }
+  return placed;
+}
+
 // Fill a room with its template pieces. Hazards are picked first so
-// obstacles can dodge them.
-function decorateRoom(room, floor, rng) {
+// obstacles can dodge them. The floor modifier can force embers into fights
+// and thicken the ruin.
+function decorateRoom(room, floor, rng, mod = floorModifier(floor)) {
   room.obstacles = [];
   room.hazards = [];
 
@@ -98,10 +159,16 @@ function decorateRoom(room, floor, rng) {
   if (room.type === "hazard") hazardCount = 2;
   else if (room.type === "combat" && floor >= 2 && rng() < 0.35) hazardCount = 1;
   else if (room.type === "elite" && floor >= 3 && rng() < 0.5) hazardCount = 1;
+  // Ember Tide: every fight gets an ember, even if it already rolled a hazard.
+  const forceEmber =
+    !!mod.combatEmber &&
+    (room.type === "combat" || room.type === "elite");
+  if (forceEmber && hazardCount === 0) hazardCount = 1;
 
   const slots = shuffled(HAZARD_SLOTS, rng);
   const kinds =
     hazardCount >= 2 ? ["spike", "ember"] : [rng() < 0.5 ? "spike" : "ember"];
+  if (forceEmber) kinds[0] = "ember";
   for (let i = 0; i < hazardCount && i < slots.length; i++) {
     const kind = kinds[i % kinds.length];
     const s = slots[i];
@@ -112,7 +179,7 @@ function decorateRoom(room, floor, rng) {
     }
   }
 
-  let count = OBSTACLE_COUNT[room.type] ?? 0;
+  let count = (OBSTACLE_COUNT[room.type] ?? 0) + (mod.obstacleBonus ?? 0);
   if (count > 0 && rng() < 0.3) count -= 1;
   const taken = [...room.hazards];
   for (const slot of shuffled(OBSTACLE_SLOTS, rng)) {
@@ -126,11 +193,12 @@ function decorateRoom(room, floor, rng) {
 
 export function generateDungeon(floor, seed = Date.now()) {
   const rng = mulberry32(seed);
+  const mod = floorModifier(floor);
   const cols = 7;
   const rows = 7;
   const sx = 3;
   const sy = 3;
-  const target = Math.min(16, 10 + (floor - 1));
+  const target = BALANCE.roomsPerFloor(floor);
 
   const cells = new Map();
   cells.set(`${sx},${sy}`, { x: sx, y: sy });
@@ -228,20 +296,33 @@ export function generateDungeon(floor, seed = Date.now()) {
 
   const treasure = take((r) => r.depth >= 2) ?? take(() => true);
   if (treasure) treasure.type = "treasure";
+  if (mod.extraTreasure) {
+    const treasure2 = take((r) => r.depth >= 2) ?? take(() => true);
+    if (treasure2) treasure2.type = "treasure";
+  }
   const elite = take((r) => r.depth >= 2) ?? take(() => true);
   if (elite) elite.type = "elite";
   if (floor >= 2) {
     const elite2 = take((r) => r.depth >= 2) ?? take(() => true);
     if (elite2) elite2.type = "elite";
   }
+  if (mod.extraElite) {
+    const elite3 = take((r) => r.depth >= 2) ?? take(() => true);
+    if (elite3) elite3.type = "elite";
+  }
 
-  const hazardCount = floor >= 3 ? 2 : 1;
+  const hazardCount = (floor >= 3 ? 2 : 1) + (mod.hazardRooms ?? 0);
   for (let i = 0; i < hazardCount; i++) {
     const hazard = take((r) => r.depth >= 1) ?? take(() => true);
     if (hazard) hazard.type = "hazard";
   }
 
-  for (const r of rooms.values()) decorateRoom(r, floor, rng);
+  const forks = arrangeForks(rooms, rng);
+
+  for (const r of rooms.values()) {
+    r.modifier = mod.id;
+    decorateRoom(r, floor, rng, mod);
+  }
 
   return {
     floor,
@@ -251,6 +332,7 @@ export function generateDungeon(floor, seed = Date.now()) {
     start: rooms.get(startKey),
     boss: rooms.get(bossKey),
     seed,
+    forks,
   };
 }
 

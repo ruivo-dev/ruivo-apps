@@ -10,15 +10,25 @@ import { Particles } from './particles.js';
 import { Player } from './player.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
 import { Enemy, ET } from './enemies.js';
-import { Chamber } from './rooms.js';
+import { Chamber, makeRunPlan, planAt, RUN_DEPTHS } from './rooms.js';
+import { makeDoorState, moveDoor, confirmDoor } from './doors.js';
+import { makeBoss, bossForDepth } from './bosses.js';
 import { spawnHumanoid } from './ragdoll.js';
 import { offerBoons } from './boons.js';
 import { drawHUD } from './hud.js';
-import { Warden } from './boss.js';
-import { ELEMENTS, STATUS, applyStatus, reactionFor } from './elements.js';
-import { loadMeta, saveMeta } from './save.js';
+import './boss.js';
+import './boss-cinder.js';
+import './boss-leviathan.js';
+import './boss-tempest.js';
+import './boss-hollow.js';
+import {
+  KILL_EMBERS, CLEAR_EMBERS, FIRST_CLEAR_BOSS, FIRST_VICTORY, ELITE_PREMIUM, applyPact,
+} from './economy.js';import { ELEMENTS, STATUS, applyStatus, reactionFor } from './elements.js';
+import { loadMeta, saveMeta, grantUnlock } from './save.js';
 import { makeHub, applyPermanent } from './hub.js';
 import { makeHubState, updateHub, drawHub } from './hub-ui.js';
+import { optionsFor, applyEvolution } from './evolutions.js';
+import { drawEvolutionChoice, updateEvolutionChoice } from './evolution-ui.js';
 
 // ---------------------------------------------------------------- canvases
 function makeCanvas(w, h) {
@@ -33,6 +43,7 @@ const view = document.getElementById('view');
 const vctx = view.getContext('2d');
 const [artC, actx] = makeCanvas(WW, WH);        // world art
 const [lightC, lctx] = makeCanvas(WW / 2, WH / 2); // soft light map
+const [light2C, l2ctx] = makeCanvas(WW / 2, WH / 2); // doubled light map (x2)
 const [glowC, gctx] = makeCanvas(WW, WH);       // emissive halos
 const [litC, litx] = makeCanvas(WW, WH);        // scene x light
 
@@ -69,12 +80,19 @@ const world = {
   enemies: [], ragdolls: [], texts: [], projectiles: [],
   chamber: null,
   boss: null,
+  runPlan: null,
+  doorState: null,
   depth: 1,
   time: 0, clock: 0, frame: 0,
   hitstop: 0, slowmo: 0, shake: 0, flash: 0,
   paused: false, dead: false, choice: null,
   boonIds: [], runBoons: [],
   embersEarned: 0, combo: 0, comboT: 0, hpLag: 100,
+  toast: null,
+  combatClears: 0,
+  bonusEarned: 0, runHeat: 0, runEliteRooms: 0, runBosses: 0, runFirstClears: 0,
+  runStartedAt: 0, victory: false,
+  won: false, wonBanked: 0,
   token: null,
   burst: { t: 0, x: 0, y: 0, color: '#ffffff', r: 0 },
   meta,
@@ -121,15 +139,17 @@ world.killEnemy = (e, ang) => {
   world.comboT = 2.4;
   world.playersKills = (world.playersKills || 0) + 1;
   world.player.kills++;
-  world.embersEarned += (def.xp || 1) + world.depth;
+  world.embersEarned += e.elite ? KILL_EMBERS.elite : KILL_EMBERS.normal;
+  world.meta.stats.totalKills++;
   world.shake = Math.max(world.shake, 8);
   world.hitstop = Math.max(world.hitstop, 0.07);
   world.slowmo = Math.max(world.slowmo, 0.18);
   audio.play('die');
 };
 
-world.spawnBoss = (x, y) => {
-  const b = new Warden(x, y, world.depth);
+world.spawnBoss = (x, y, id = null) => {
+  const bossId = id || bossForDepth(world.depth) || 'rift_warden';
+  const b = makeBoss(bossId, x, y, world.depth, world.rng);
   world.enemies.push(b);
   world.boss = b;
 };
@@ -148,7 +168,15 @@ world.killBoss = (b, ang) => {
   world.combo += 5;
   world.comboT = 3;
   world.player.kills++;
-  world.embersEarned += 30 + world.depth * 6;
+  const bossId = b.id || (b.def && b.def.id) || b.type || 'rift_warden';
+  const firstClear = grantUnlock(world.meta, `boss:${bossId}`);
+  const victory = world.depth >= 20 && world.meta.stats.victories === 0;
+  world.meta.stats.bossKills[bossId] = (world.meta.stats.bossKills[bossId] || 0) + 1;
+  world.runBosses++;
+  if (firstClear) world.runFirstClears++;
+  world.embersEarned += KILL_EMBERS.boss + CLEAR_EMBERS.boss;
+  world.bonusEarned += (firstClear ? FIRST_CLEAR_BOSS : 0) + (victory ? FIRST_VICTORY : 0);
+  if (victory) world.victory = true;
   world.shake = 18;
   world.hitstop = 0.16;
   world.slowmo = 0.55;
@@ -173,6 +201,9 @@ function zapLine(a, b) {
 
 world.damageEnemy = (e, dmg, ang, opts = {}) => {
   if (e.dead) return;
+  const f = (world.player && world.player.evoFlags) || {};
+  if (e.statuses && e.statuses.soak && f.soakedAmp) dmg *= 1 + f.soakedAmp;
+  if (e.statuses && e.statuses.mark && f.markedAmp) dmg *= 1 + f.markedAmp;
   const react = opts.element ? reactionFor(opts.element, e.statuses) : null;
   if (react) {
     dmg *= 1 + react.dmg;
@@ -307,10 +338,65 @@ world.spawnProjectile = (o) => {
 };
 
 world.offerBoons = () => {
+  const rt = world.chamber && world.chamber.roomType;
+  if (rt && rt !== 'boss') {
+    world.embersEarned += CLEAR_EMBERS[rt] ?? 0;
+    if (rt === 'elite') {
+      world.runEliteRooms++;
+      world.embersEarned += ELITE_PREMIUM;
+    }
+  }
+
+  const p = world.player;
+  const isCombat = rt === 'fight' || rt === 'elite' || rt === 'boss';
+
+  if (rt === 'boss' && world.depth >= RUN_DEPTHS) {
+    winRun();
+    return;
+  }
+
+  if (isCombat) world.combatClears++;
+  const rewardMoment = rt === 'boss' || world.combatClears % 2 === 1;
+
+  // Evolution is a reward, and it replaces the boon offer: one screen, one pick.
+  const nextTier = Math.min(3, p.tier + 1);
+  if (rewardMoment && world.depth >= 3 && nextTier > p.tier) {
+    const options = optionsFor(p.heroId, nextTier, p.evoIds || []);
+    if (options.length) {
+      world.evoChoice = { options, index: 0, tier: nextTier };
+      world.evoIndex = 0;
+      audio.play('pick');
+      music.setMood({ combat: 0 });
+      return;
+    }
+    p.tier = nextTier;
+  }
+
+  if (!rewardMoment) {
+    // off-beat clears pay out instead of opening a screen
+    world.embersEarned += 12;
+    p.hp = Math.min(p.maxHp, p.hp + 6);
+    world.toast = { text: '+12 EMBERS', color: '#ffcf6d', t: 2 };
+    openNextDoors();
+    return;
+  }
+
   world.choice = offerBoons(world.rng, world.boonIds, 3);
   audio.play('pick');
   music.setMood({ combat: 0 });
 };
+
+function openNextDoors() {
+  const ds = makeDoorState(world.runPlan, world.depth + 1, world.rng);
+  const types = new Set(ds.doors.map((d) => d.type));
+  if (types.size <= 1) {
+    // no real choice: walk straight in
+    world.doorState = null;
+    enterChamber(world.depth + 1, ds.doors[0].type);
+  } else {
+    world.doorState = ds;
+  }
+}
 
 world.playerDied = () => {
   if (world.dead) return;
@@ -325,9 +411,17 @@ world.playerDied = () => {
       angle: Math.random() * 6.28, power: 2, color: '#ff8a5c', accent: '#7a3a2a',
     }));
   }
-  meta.embers += world.embersEarned;
+  const banked = applyPact(world.embersEarned, world.runHeat) + (world.bonusEarned || 0);
+  meta.embers += banked;
+  meta.stats.lifetimeEmbers += banked;
   meta.bestDepth = Math.max(meta.bestDepth, world.depth);
   meta.runs++;
+  if (world.victory) {
+    meta.clears++;
+    meta.stats.victories++;
+    const t = world.clock - world.runStartedAt;
+    meta.stats.bestTime = meta.stats.bestTime == null ? t : Math.min(meta.stats.bestTime, t);
+  }
   saveMeta(meta);
 };
 
@@ -338,16 +432,31 @@ function newRun(heroId = 'ember') {
   world.hero = hero;
   world.player = new Player(WW / 2, WH / 2, hero);
   if (world.hub) applyPermanent(world.player, world.hub);
+  world.player.evoIds = [];
+  world.player.evoFlags = {};
+  world.evoChoice = null;
   world.enemies = [];
   world.ragdolls = [];
   world.texts = [];
   world.projectiles = [];
+  world.pendingCastPool = null;
   world.depth = 1;
   world.boonIds = [];
   world.runBoons = [];
   world.embersEarned = 0;
+  world.bonusEarned = 0;
+  world.runHeat = 0;
+  world.runEliteRooms = 0;
+  world.runBosses = 0;
+  world.runFirstClears = 0;
+  world.runStartedAt = world.clock;
+  world.victory = false;
+  world.won = false;
+  world.wonBanked = 0;
   world.combo = 0;
   world.comboT = 0;
+  world.toast = null;
+  world.combatClears = 0;
   world.hpLag = world.player.maxHp;
   world.dead = false;
   world.choice = null;
@@ -358,7 +467,9 @@ function newRun(heroId = 'ember') {
   world.shake = 0;
   world.flash = 0;
   particles.clear();
-  world.chamber = new Chamber(1, makeRng(world.rng.int(1, 1e9)));
+  world.runPlan = makeRunPlan(world.rng);
+  world.doorState = null;
+  world.chamber = new Chamber(1, makeRng(world.rng.int(1, 1e9)), 'fight');
   world.boss = null;
   world.chamber.start(world);
   if (audio.ctx) music.start(audio);
@@ -367,31 +478,23 @@ function newRun(heroId = 'ember') {
   lastHpBucket = -1;
 }
 
-function nextChamber() {
-  world.depth++;
-  syncWeaponTier();
-  world.player.hp = Math.min(world.player.maxHp, world.player.hp + 18);
-  world.hpLag = world.player.hp;
-  world.chamber = new Chamber(world.depth, makeRng(world.rng.int(1, 1e9)));
+function enterChamber(depth, type) {
+  world.depth = depth;
+  world.chamber = new Chamber(depth, makeRng(world.rng.int(1, 1e9)), type);
   world.chamber.start(world);
   music.setMood({
-    depth: world.depth,
+    depth,
     combat: 0,
     boss: world.chamber.isBoss ? 1 : 0,
     hp: world.player.hp / world.player.maxHp,
   });
+  lastCombat = -1;
+  lastHpBucket = -1;
 }
 
-function syncWeaponTier() {
-  const p = world.player;
-  if (!p) return;
-  const tier = Math.min(3, 1 + Math.floor((world.depth - 1) / 2));
-  if (tier > p.tier) {
-    p.tier = tier;
-    world.addText(p.x, p.y - 28, 'WEAPON EVOLVED', '#ffe28a', 7);
-    world.particles.ring(p.x, p.y, '#ffe28a', 16, 90, 0.5);
-    world.audio.play('evolve');
-  }
+function nextChamber() {
+  const plan = planAt(world.runPlan, world.depth + 1);
+  enterChamber(world.depth + 1, plan.doors[0].type);
 }
 
 function pickBoon(i) {  const b = world.choice && world.choice[i];
@@ -403,7 +506,8 @@ function pickBoon(i) {  const b = world.choice && world.choice[i];
   world.paused = false;
   audio.play('boon');
   music.setMood({ combat: 0 });
-  nextChamber();
+  world.toast = { text: b.name.toUpperCase(), color: '#ffcf6d', t: 2 };
+  openNextDoors();
 }
 
 let lastCombat = -1;
@@ -418,6 +522,56 @@ function updateMusicMood() {
   lastCombat = combat;
   lastHpBucket = hpBucket;
   music.setMood({ combat, boss: world.boss ? 1 : 0, hp: p.hp / p.maxHp });
+}
+
+function resolveRest(i) {
+  const res = world.chamber.resolveRest(world, i);
+  if (!res.ok) return;
+  if (res.rerollBoons) world.rerollNextBoons = true;
+  audio.play('pick');
+  openNextDoors();
+}
+
+function buyShop(i) {
+  const res = world.chamber.buy(world, i);
+  if (!res.ok) return;
+  res.boon.apply(world.player);
+  world.boonIds.push(res.boon.id);
+  world.runBoons.push(res.boon.name);
+  audio.play('boon');
+}
+
+function winRun() {
+  if (world.won) return;
+  world.won = true;
+  const banked = applyPact(world.embersEarned, world.runHeat) + (world.bonusEarned || 0);
+  meta.embers += banked;
+  meta.stats.lifetimeEmbers += banked;
+  meta.bestDepth = Math.max(meta.bestDepth, world.depth);
+  meta.runs++;
+  meta.clears++;
+  meta.stats.victories++;
+  const t = world.clock - world.runStartedAt;
+  meta.stats.bestTime = meta.stats.bestTime == null ? t : Math.min(meta.stats.bestTime, t);
+  saveMeta(meta);
+  world.wonBanked = banked;
+  world.shake = 16;
+  world.flash = 0.05;
+  audio.play('bossdie');
+}
+
+function abandonRun() {
+  const banked = applyPact(world.embersEarned, world.runHeat) + (world.bonusEarned || 0);
+  meta.embers += banked;
+  meta.stats.lifetimeEmbers += banked;
+  meta.bestDepth = Math.max(meta.bestDepth, world.depth);
+  meta.runs++;
+  saveMeta(meta);
+  world.paused = false;
+  world.mode = 'hub';
+  world.hubState = makeHubState(meta);
+  music.setMood({ combat: 0, boss: 0 });
+  audio.play('select');
 }
 
 // ---------------------------------------------------------------- tick
@@ -447,11 +601,22 @@ function tick() {
     if (input.tap('b1')) { newRun(HERO_ORDER[0]); return; }
     if (input.tap('b2')) { newRun(HERO_ORDER[1]); return; }
     if (input.tap('b3')) { newRun(HERO_ORDER[2]); return; }
+    if (input.tap('b4')) { newRun(HERO_ORDER[3]); return; }
+    if (input.tap('b5')) { newRun(HERO_ORDER[4]); return; }
     if (input.tap('light') || input.tap('confirm') || input.tap('cast')) {
       audio.init();
       music.start(audio);
       audio.play('select');
       newRun(HERO_ORDER[world.selectIndex]);
+    }
+    return;
+  }
+
+  if (world.won) {
+    if (input.tap('restart', 0.4) || input.tap('confirm', 0.4)) {
+      world.won = false;
+      world.mode = 'hub';
+      world.hubState = makeHubState(meta);
     }
     return;
   }
@@ -467,6 +632,26 @@ function tick() {
     return;
   }
 
+  if (world.evoChoice) {
+    const r = updateEvolutionChoice(input, world.evoChoice);
+    world.evoChoice.index = r.index;
+    world.evoIndex = r.index;
+    if (r.picked) {
+      const evo = world.evoChoice.options[r.index];
+      const res = applyEvolution(world.player, evo.id);
+      if (res.ok) {
+        world.player.tier = res.evo.tier;
+        world.addText(world.player.x, world.player.y - 28, 'WEAPON EVOLVED', '#ffe28a', 7);
+        world.particles.ring(world.player.x, world.player.y, '#ffe28a', 16, 90, 0.5);
+        world.audio.play('evolve');
+        world.toast = { text: res.evo.name.toUpperCase(), color: '#ffe28a', t: 2 };
+      }
+      world.evoChoice = null;
+      openNextDoors();
+    }
+    return;
+  }
+
   if (world.choice) {
     if (input.tap('b1')) pickBoon(0);
     else if (input.tap('b2')) pickBoon(1);
@@ -474,11 +659,56 @@ function tick() {
     return;
   }
 
+  if (world.doorState) {
+    if (input.tap('left')) moveDoor(world.doorState, -1);
+    if (input.tap('right')) moveDoor(world.doorState, 1);
+    if (input.tap('b1')) world.doorState.index = 0;
+    if (input.tap('b2')) world.doorState.index = 1;
+    if (input.tap('confirm') || input.tap('light')) {
+      const { type, next } = confirmDoor(world.doorState);
+      world.doorState = null;
+      audio.play('select');
+      enterChamber(next.depth, type);
+    }
+    return;
+  }
+
+  if (world.chamber && world.chamber.state === 'rest') {
+    if (input.tap('b1')) resolveRest(0);
+    else if (input.tap('b2')) resolveRest(1);
+    else if (input.tap('b3')) resolveRest(2);
+    return;
+  }
+
+  if (world.chamber && world.chamber.state === 'shop') {
+    if (input.tap('b1')) buyShop(0);
+    else if (input.tap('b2')) buyShop(1);
+    else if (input.tap('b3')) buyShop(2);
+    if (input.tap('cast')) world.chamber.rerollShop(world);
+    if (input.tap('confirm') || input.tap('light')) {
+      world.chamber.leaveShop();
+      openNextDoors();
+    }
+    return;
+  }
+
   if (input.tap('pause')) {
     world.paused = !world.paused;
+    if (world.paused) world.pauseIndex = 0;
     audio.play('ui');
   }
-  if (world.paused) return;
+  if (world.paused) {
+    if (input.tap('up') || input.tap('down')) {
+      world.pauseIndex = (world.pauseIndex + 1) % 2;
+      audio.play('ui');
+    }
+    if (input.tap('confirm') || input.tap('light')) {
+      if (world.pauseIndex === 0) world.paused = false;
+      else abandonRun();
+    }
+    if (input.tap('restart', 0.3)) abandonRun();
+    return;
+  }
 
   if (world.hitstop > 0) { world.hitstop -= STEP; return; }
 
@@ -502,9 +732,23 @@ function tick() {
   particles.update(dt);
   updateTexts(dt);
 
+  if (world.pendingCastPool) {
+    world.pendingCastPool.t -= dt;
+    if (world.pendingCastPool.t <= 0) {
+      const pool = world.pendingCastPool;
+      world.pendingCastPool = null;
+      world.aoe(pool.x, pool.y, 34, 8 * world.player.stats.dmgMul, pool.element, { knock: 20 });
+    }
+  }
+
   if (world.comboT > 0) {
     world.comboT -= dt;
     if (world.comboT <= 0) world.combo = 0;
+  }
+
+  if (world.toast) {
+    world.toast.t -= dt;
+    if (world.toast.t <= 0) world.toast = null;
   }
 
   world.hpLag = Math.max(p.hp, world.hpLag - 26 * dt);
@@ -593,7 +837,17 @@ function updateProjectiles(dt) {
         pr.hitSet.add(e);
         if (pr.blast) { explodeSpell(pr); kill = true; break; }
         world.damageEnemy(e, pr.dmg, Math.atan2(pr.vy, pr.vx), { element: pr.element, knock: 80 });
-        if (!pr.pierce) { kill = true; break; }
+        if (pr.mark) applyStatus(e, 'mark', 1);
+        if (pr.shock) applyStatus(e, 'shock', 1);
+        if (pr.chainShot) {
+          const next = world.enemies.find((o) => !o.dead && o !== e && dist(e.x, e.y, o.x, o.y) < 90);
+          if (next) {
+            zapLine(e, next);
+            world.damageEnemy(next, pr.dmg * pr.chainShot, angleTo(e.x, e.y, next.x, next.y), { element: pr.element, noChain: true });
+          }
+        }
+        if (pr.pierceLeft > 0) pr.pierceLeft--;
+        else if (!pr.pierce) { kill = true; break; }
       }
     } else if (pr.from !== 'player' && !kill && p && p.alive) {
       if (dist(pr.x, pr.y, p.x, p.y) < pr.r + p.r) {
@@ -698,17 +952,23 @@ function lightAdd(x, y, radius, hex, strength = 1) {
 function composite() {
   lights();
 
+  // x2 the light map at half resolution (cheap) instead of a second full-res pass
+  l2ctx.globalCompositeOperation = 'copy';
+  l2ctx.drawImage(lightC, 0, 0);
+  l2ctx.globalCompositeOperation = 'lighter';
+  l2ctx.drawImage(lightC, 0, 0);
+
   // scene x light
   litx.globalCompositeOperation = 'copy';
   litx.drawImage(artC, 0, 0);
   litx.globalCompositeOperation = 'multiply';
   litx.imageSmoothingEnabled = true;
-  litx.drawImage(lightC, 0, 0, WW, WH);
+  litx.drawImage(light2C, 0, 0, WW, WH);
   litx.imageSmoothingEnabled = false;
 
   // halo layer
   gctx.clearRect(0, 0, WW, WH);
-  particles.glow(gctx);
+  const hasGlow = particles.glow(gctx);
 
   const shakeX = world.shake > 0.3 ? snap((Math.random() * 2 - 1) * world.shake) : 0;
   const shakeY = world.shake > 0.3 ? snap((Math.random() * 2 - 1) * world.shake * 0.6) : 0;
@@ -717,15 +977,15 @@ function composite() {
   vctx.globalCompositeOperation = 'source-over';
   vctx.imageSmoothingEnabled = false;
   vctx.drawImage(litC, sway - shakeX, -shakeY, SW, SH);
-  vctx.globalCompositeOperation = 'lighter';
-  vctx.drawImage(litC, sway - shakeX, -shakeY, SW, SH);
 
-  vctx.globalCompositeOperation = 'lighter';
-  vctx.imageSmoothingEnabled = true;
-  vctx.globalAlpha = 0.9;
-  vctx.drawImage(glowC, sway - shakeX, -shakeY, SW, SH);
-  vctx.globalAlpha = 1;
-  vctx.imageSmoothingEnabled = false;
+  if (hasGlow) {
+    vctx.globalCompositeOperation = 'lighter';
+    vctx.imageSmoothingEnabled = true;
+    vctx.globalAlpha = 0.9;
+    vctx.drawImage(glowC, sway - shakeX, -shakeY, SW, SH);
+    vctx.globalAlpha = 1;
+    vctx.imageSmoothingEnabled = false;
+  }
 
   vctx.globalCompositeOperation = 'source-over';
   vctx.drawImage(VIGNETTE, 0, 0);
@@ -752,6 +1012,9 @@ function composite() {
     drawHub(vctx, world.hubState, world.hub, world, world.clock);
   } else {
     drawHUD(vctx, world);
+    if (world.evoChoice) {
+      drawEvolutionChoice(vctx, world.evoChoice.options, { evoIndex: world.evoChoice.index }, world.clock);
+    }
   }
 }
 
@@ -768,8 +1031,9 @@ function loop(now) {
   acc += dt;
   let n = 0;
   while (acc >= STEP && n < 4) { acc -= STEP; n++; tick(); }
-  render();
-  composite();
+  // render at simulation rate, not display rate: on 120/144 Hz screens this
+  // removes the frames the fixed step never advanced
+  if (n > 0) { render(); composite(); }
 }
 
 // ---------------------------------------------------------------- test hooks

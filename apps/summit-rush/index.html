@@ -42,6 +42,8 @@
     </div>
 
     <div id="pullup" class="pullup hidden">Pull up!</div>
+    <div id="hint" class="hint hidden" aria-live="polite"></div>
+    <div id="skim" class="skim hidden" aria-hidden="true">Ground effect</div>
     <div id="combo" class="combo hidden"><span id="combo-value" class="combo-value">×2</span><span class="combo-label">combo</span></div>
     <div id="ring-flash" class="ring-flash"></div>
     <div class="hud-xp" aria-hidden="true">
@@ -65,6 +67,7 @@
           <p id="char-tagline" class="char-tagline"></p>
         </div>
         <div id="pick-character" class="flyer-rail" role="group" aria-labelledby="pick-character-label"></div>
+        <div id="livery-row" class="livery-row" role="group" aria-label="Livery"></div>
       </section>
 
       <section class="poster-maps" aria-labelledby="pick-map-label">
@@ -136,6 +139,7 @@
       <div class="stack">
         <button id="btn-resume" class="btn">Resume</button>
         <button id="btn-pause-restart" class="btn btn-ghost">Restart run</button>
+        <button id="btn-motion" class="btn btn-ghost" aria-pressed="false">Reduce shake: off</button>
         <button id="btn-quit" class="btn btn-ghost">Quit to menu</button>
       </div>
     </div>
@@ -150,6 +154,9 @@
 
   <noscript><p class="noscript">Summit Rush needs JavaScript and WebGL 2.</p></noscript>
 
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

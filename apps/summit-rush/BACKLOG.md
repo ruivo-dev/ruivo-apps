@@ -20,6 +20,9 @@ thread prompt - agents never self-assign.
 | WS-6 | Mountains | SR-11, SR-12 |
 | WS-7 | Progression UX | SR-13, SR-14 |
 | WS-8 | Depth & mastery | SR-16 - SR-20 |
+| WS-9 | Terrain & survival | SR-21, SR-22 |
+| WS-10 | Speed juice | SR-23, SR-24 |
+| WS-11 | Presentation | SR-25, SR-26, SR-27 |
 
 ## Progression foundation (shipped by the orchestrator)
 

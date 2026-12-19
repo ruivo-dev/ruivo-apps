@@ -175,6 +175,14 @@ export function animateEnemy(scene, e, now) {
     sx *= 1 - Math.sin(now / 360) * 0.025;
   }
 
+  // Hit reaction: a short punch and wobble on the struck frame.
+  const hitK = 1 - Math.min(1, (now - (e.hitAt ?? -1e9)) / 150);
+  if (hitK > 0) {
+    sx *= 1 + hitK * 0.24;
+    sy *= 1 - hitK * 0.12;
+    angle += Math.sin(now / 20) * 9 * hitK;
+  }
+
   e.sprite.setScale(sx, sy);
-  e.sprite.setAngle(clamp(angle, -10, 10));
+  e.sprite.setAngle(clamp(angle, -14, 14));
 }

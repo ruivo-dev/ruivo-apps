@@ -7,16 +7,16 @@ import { COURSE, centerX, heightAt } from "./world.js";
 
 // Anchor palette (bright alpine day). `skyPalette(hour)` warms these toward
 // dusk; the constants stay exported for anything that imported them.
-export const HORIZON = new THREE.Color(0xbcd2e8);
-export const ZENITH = new THREE.Color(0x3d6ea8);
+export const HORIZON = new THREE.Color(0xcfe2f5);
+export const ZENITH = new THREE.Color(0x2a5fc4);
 export const SUN_DIR = new THREE.Vector3(-0.35, 0.55, 0.75).normalize();
 
 // Fixed, flattering time of day by default (late golden hour).
 export const DEFAULT_HOUR = 16.4;
 
-const DUSK_HORIZON = new THREE.Color(0xffc0a0);
-const DUSK_ZENITH = new THREE.Color(0x3b5288);
-const DUSK_SUN = new THREE.Color(0xff8f4a);
+const DUSK_HORIZON = new THREE.Color(0xff9a63);
+const DUSK_ZENITH = new THREE.Color(0x2b3f8a);
+const DUSK_SUN = new THREE.Color(0xff7a3a);
 const DAY_SUN = new THREE.Color(0xfff2d0);
 const WARM_WHITE = new THREE.Color(0xffffff);
 const GROUND_WARM = new THREE.Color(0x6a4a34);

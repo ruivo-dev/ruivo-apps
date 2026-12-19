@@ -1,8 +1,55 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.33.0";
+export const VERSION = "0.39.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.39.0",
+    notes: [
+      "Hangar Upgrades tab: spend lumen on Tuned Engine, Rudder Weave and Lift Vanes (3 levels each)",
+      "Upgrades carry across devices with your cloud save and merge to the highest level",
+    ],
+  },
+  {
+    version: "0.38.0",
+    notes: [
+      "Weather: drifting rain veils and a storm mood that cools and dims the valley, cycling on its own",
+      "Pin it with ?weather=clear|drizzle|rain|storm",
+    ],
+  },
+  {
+    version: "0.37.0",
+    notes: [
+      "Living world: a slow day-night cycle darkens the valley into a starry night and brings the glows forward",
+      "The season palette keeps working underneath - night is a tint, not a new world",
+    ],
+  },
+  {
+    version: "0.36.0",
+    notes: [
+      "Denser, livelier valley on desktop: more flora, creatures and effects while the adaptive scaler still guards frame rate",
+    ],
+  },
+  {
+    version: "0.35.1",
+    notes: [
+      "Keyboard controls use physical keys, so Shift, Caps Lock or your layout can no longer change or stick W, arrows or Shift",
+      "Softer arrow-key look: pitch and yaw respond at a holdable rate",
+    ],
+  },
+  {
+    version: "0.35.0",
+    notes: [
+      "Sharper terrain silhouettes on desktop: the near grid is 2.25u instead of 3u",
+    ],
+  },
+  {
+    version: "0.34.0",
+    notes: [
+      "Clearer midground: the valley haze starts further out, so the arches, hills and hero trees keep their colour",
+      "Tighter, warmer sun disc with a stronger falloff halo",
+    ],
+  },
   {
     version: "0.33.0",
     notes: [

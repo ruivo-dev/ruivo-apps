@@ -781,5 +781,523 @@ export function buildTextures(scene) {
   }
   bake("coins", 30, 16);
 
+  // ---- Theme dressing sets ------------------------------------------
+  // Each vault theme gets its own props and floor wear. They share the dark
+  // outline and upper-left light of the rest of the set, but no theme is a
+  // recolour of another.
+
+  // Cinder Deep: soot, obsidian and molten seams.
+  {
+    const r = rng(4242);
+    for (let i = 0; i < 42; i++) {
+      g.fillStyle(r() > 0.5 ? 0x1a0f0c : 0x120b0a, 0.35 + r() * 0.3);
+      g.fillEllipse(r() * 192, r() * 192, 14 + r() * 40, 8 + r() * 22);
+    }
+    for (let i = 0; i < 30; i++) {
+      g.fillStyle(r() > 0.5 ? 0x7c2d12 : 0xea580c, 0.2 + r() * 0.4);
+      g.fillRect(r() * 192, r() * 192, 1 + r() * 2, 1 + r() * 2);
+    }
+    g.lineStyle(1, 0x0a0605, 0.6);
+    for (let i = 0; i < 7; i++) {
+      let x = r() * 192;
+      let y = r() * 192;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let s = 0; s < 4; s++) {
+        x += r() * 26 - 13;
+        y += r() * 26 - 13;
+        g.lineTo(x, y);
+      }
+      g.strokePath();
+    }
+    bake("floor-ash", 192, 192);
+  }
+
+  // Molten vent.
+  g.fillStyle(0x000000, 0.35);
+  g.fillEllipse(17, 29, 28, 6);
+  g.fillStyle(0x1a1210, 1);
+  g.fillEllipse(17, 24, 27, 11);
+  g.fillStyle(0x2b1d18, 1);
+  g.fillEllipse(17, 22, 24, 9);
+  g.fillStyle(0x0b0706, 1);
+  g.fillEllipse(17, 21, 17, 6);
+  g.fillStyle(0x7c2d12, 1);
+  g.fillEllipse(17, 20, 13, 4.6);
+  g.fillStyle(0xea580c, 1);
+  g.fillEllipse(17, 19, 9, 3.4);
+  g.fillStyle(0xfdba74, 1);
+  g.fillEllipse(17, 19, 4, 1.6);
+  g.fillStyle(0xea580c, 0.85);
+  polygon(g, [[17, 18], [13, 12], [18, 14]]);
+  g.fillStyle(0xfb923c, 0.85);
+  polygon(g, [[18, 17], [20, 10], [21, 15]]);
+  bake("cinder-vent", 34, 32);
+
+  // Obsidian spike cluster.
+  g.fillStyle(0x000000, 0.3);
+  g.fillEllipse(16, 47, 26, 6);
+  g.fillStyle(0x1c1626, 1);
+  polygon(g, [[15, 3], [22, 30], [15, 46], [9, 30]]);
+  g.fillStyle(0x2c2440, 1);
+  polygon(g, [[15, 3], [15, 46], [9, 30]]);
+  g.fillStyle(0x120e1a, 1);
+  polygon(g, [[24, 16], [29, 36], [24, 47], [19, 36]]);
+  g.fillStyle(0x2c2440, 1);
+  polygon(g, [[8, 22], [12, 40], [7, 46], [3, 36]]);
+  g.lineStyle(1, 0xfb923c, 0.5);
+  g.lineBetween(10, 40, 15, 44);
+  g.lineBetween(20, 38, 23, 43);
+  bake("cinder-spike", 32, 50);
+
+  // Ash mound.
+  g.fillStyle(0x000000, 0.3);
+  g.fillEllipse(20, 15, 36, 5);
+  g.fillStyle(0x1a1512, 1);
+  g.fillEllipse(20, 12, 34, 9);
+  g.fillStyle(0x2a221d, 1);
+  g.fillEllipse(16, 10, 22, 7);
+  g.fillStyle(0x3a302a, 1);
+  g.fillEllipse(12, 9, 12, 4);
+  g.fillStyle(0xfb923c, 0.5);
+  g.fillRect(22, 10, 2, 1);
+  g.fillRect(9, 11, 1, 1);
+  bake("cinder-ash", 40, 18);
+
+  // Charred skull.
+  g.fillStyle(0x000000, 0.28);
+  g.fillEllipse(13, 17, 24, 4);
+  g.fillStyle(0x241a16, 1);
+  g.fillEllipse(13, 9, 18, 12);
+  g.fillStyle(0x352621, 1);
+  g.fillEllipse(11, 7, 12, 7);
+  g.fillStyle(0x0b0706, 1);
+  g.fillEllipse(8, 9, 4, 4);
+  g.fillEllipse(15, 9, 4, 4);
+  g.fillStyle(0xfb923c, 0.9);
+  g.fillRect(8, 9, 2, 2);
+  g.fillRect(15, 9, 2, 2);
+  g.fillStyle(0x241a16, 1);
+  g.fillRect(9, 13, 8, 4);
+  g.fillStyle(0x0b0706, 1);
+  for (let x = 10; x < 17; x += 2) g.fillRect(x, 13, 1, 4);
+  bake("cinder-skull", 26, 20);
+
+  // Glowing floor crack.
+  {
+    const r = rng(909);
+    const pts = [];
+    let x = 2;
+    let y = 7;
+    for (let i = 0; i < 7; i++) {
+      x += 7;
+      y = 4 + r() * 7;
+      pts.push([x, y]);
+    }
+    g.lineStyle(2, 0x1a0a05, 0.95);
+    g.beginPath();
+    g.moveTo(2, 7);
+    for (const p of pts) g.lineTo(p[0], p[1]);
+    g.strokePath();
+    g.lineStyle(1, 0xea580c, 0.9);
+    g.beginPath();
+    g.moveTo(2, 7);
+    for (const p of pts) g.lineTo(p[0], p[1]);
+    g.strokePath();
+    g.fillStyle(0xfdba74, 0.9);
+    for (const p of pts) g.fillRect(p[0] - 1, p[1], 2, 1);
+    bake("crack-ember", 54, 14);
+  }
+
+  // Frost Archive: rime, ice and pale light.
+  {
+    const r = rng(5150);
+    for (let i = 0; i < 34; i++) {
+      g.fillStyle(r() > 0.5 ? 0x7dd3fc : 0xbae6fd, 0.05 + r() * 0.11);
+      g.fillEllipse(r() * 192, r() * 192, 12 + r() * 34, 8 + r() * 22);
+    }
+    g.lineStyle(1, 0xbae6fd, 0.22);
+    for (let i = 0; i < 9; i++) {
+      let x = r() * 192;
+      let y = r() * 192;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let s = 0; s < 4; s++) {
+        x += r() * 22 - 11;
+        y += r() * 22 - 11;
+        g.lineTo(x, y);
+      }
+      g.strokePath();
+    }
+    g.fillStyle(0xe0f2fe, 0.5);
+    for (let i = 0; i < 20; i++) {
+      const x = r() * 192;
+      const y = r() * 192;
+      g.fillRect(x, y, 1, 1);
+      g.fillRect(x - 1, y, 3, 1);
+      g.fillRect(x, y - 1, 1, 3);
+    }
+    bake("floor-frost", 192, 192);
+  }
+
+  // Frozen pillar.
+  g.fillStyle(0x000000, 0.32);
+  g.fillEllipse(22, 74, 38, 8);
+  g.fillStyle(0x0b1420, 1);
+  g.fillRect(10, 12, 24, 60);
+  g.fillStyle(0x123047, 1);
+  g.fillRect(9, 10, 24, 60);
+  g.fillStyle(0x1e4a63, 1);
+  g.fillRect(9, 10, 5, 60);
+  g.fillStyle(0x7dd3fc, 0.85);
+  g.fillRect(9, 10, 2, 60);
+  g.fillStyle(0x0b1420, 1);
+  for (let x = 16; x < 32; x += 6) g.fillRect(x, 14, 1, 54);
+  g.lineStyle(1, 0xbae6fd, 0.6);
+  g.lineBetween(14, 22, 20, 34);
+  g.lineBetween(20, 34, 17, 48);
+  g.lineBetween(27, 18, 24, 30);
+  g.fillStyle(0xdbeafe, 1);
+  g.fillEllipse(20, 9, 30, 8);
+  g.fillStyle(0x93c5fd, 1);
+  g.fillEllipse(20, 12, 30, 4);
+  g.fillStyle(0xbae6fd, 1);
+  polygon(g, [[12, 68], [16, 68], [14, 76]]);
+  polygon(g, [[20, 70], [24, 70], [22, 77]]);
+  polygon(g, [[27, 67], [31, 67], [29, 74]]);
+  bake("frost-pillar", 44, 78);
+
+  // Ice shard cluster.
+  g.fillStyle(0x000000, 0.28);
+  g.fillEllipse(14, 39, 24, 4);
+  g.fillStyle(0x155e75, 1);
+  polygon(g, [[14, 2], [22, 24], [14, 40], [8, 24]]);
+  g.fillStyle(0x22d3ee, 1);
+  polygon(g, [[14, 2], [14, 40], [8, 24]]);
+  g.fillStyle(0xcffafe, 0.9);
+  polygon(g, [[14, 4], [11, 24], [14, 34]]);
+  g.fillStyle(0x0e7490, 1);
+  polygon(g, [[21, 18], [26, 32], [21, 40], [17, 32]]);
+  g.fillStyle(0x67e8f9, 0.9);
+  polygon(g, [[6, 16], [10, 32], [6, 40], [3, 30]]);
+  g.fillStyle(0xffffff, 0.8);
+  g.fillRect(13, 6, 1, 5);
+  bake("frost-shard", 28, 42);
+
+  // Snow drift.
+  g.fillStyle(0x000000, 0.25);
+  g.fillEllipse(21, 13, 38, 4);
+  g.fillStyle(0x93c5fd, 0.9);
+  g.fillEllipse(21, 11, 36, 8);
+  g.fillStyle(0xdbeafe, 1);
+  g.fillEllipse(18, 9, 28, 7);
+  g.fillStyle(0xf0f9ff, 1);
+  g.fillEllipse(13, 8, 14, 4);
+  bake("frost-drift", 42, 16);
+
+  // Ceiling icicles.
+  g.fillStyle(0x0b1420, 1);
+  g.fillRect(0, 0, 26, 4);
+  g.fillStyle(0x1e4a63, 1);
+  g.fillRect(0, 2, 26, 2);
+  g.fillStyle(0xbae6fd, 1);
+  polygon(g, [[4, 4], [10, 4], [7, 26]]);
+  polygon(g, [[12, 4], [18, 4], [14, 32]]);
+  polygon(g, [[20, 4], [25, 4], [22, 20]]);
+  g.fillStyle(0x7dd3fc, 1);
+  polygon(g, [[7, 4], [10, 4], [7, 26]]);
+  g.fillStyle(0xeff6ff, 0.7);
+  g.fillRect(13, 6, 1, 10);
+  bake("frost-icicle", 26, 32);
+
+  // Frozen brazier.
+  g.fillStyle(0x000000, 0.35);
+  g.fillEllipse(15, 32, 26, 6);
+  g.fillStyle(0x0b1420, 1);
+  g.fillRect(12, 18, 6, 12);
+  g.fillStyle(0x1e4a63, 1);
+  g.fillRect(12, 18, 2, 12);
+  g.fillStyle(0x123047, 1);
+  g.fillEllipse(15, 18, 26, 8);
+  g.fillStyle(0x1e4a63, 1);
+  g.fillEllipse(15, 16, 24, 7);
+  g.fillStyle(0x0b1420, 1);
+  g.fillEllipse(15, 15, 16, 4);
+  g.fillStyle(0x0891b2, 1);
+  g.fillEllipse(15, 14, 12, 4);
+  g.fillStyle(0x67e8f9, 1);
+  g.fillEllipse(15, 13, 7, 3);
+  g.fillStyle(0xcffafe, 0.9);
+  polygon(g, [[15, 3], [12, 12], [18, 12]]);
+  g.fillStyle(0xe0f2fe, 1);
+  polygon(g, [[15, 5], [14, 12], [17, 12]]);
+  bake("frost-brazier", 30, 36);
+
+  // Frozen crack.
+  {
+    const r = rng(311);
+    g.lineStyle(1, 0x93c5fd, 0.8);
+    g.beginPath();
+    g.moveTo(2, 6);
+    let x = 2;
+    for (let i = 0; i < 7; i++) {
+      x += 6;
+      g.lineTo(x, 3 + r() * 6);
+    }
+    g.strokePath();
+    g.lineStyle(1, 0xe0f2fe, 0.6);
+    g.lineBetween(6, 7, 44, 6);
+    g.fillStyle(0xe0f2fe, 0.8);
+    for (let i = 0; i < 6; i++) g.fillRect(r() * 46, r() * 10, 1, 1);
+    bake("crack-frost", 50, 12);
+  }
+
+  // Hollow Choir: wax, porcelain and organ pipes.
+  {
+    const r = rng(2027);
+    for (let i = 0; i < 26; i++) {
+      g.fillStyle(r() > 0.5 ? 0xf9a8d4 : 0xfbcfe8, 0.08 + r() * 0.14);
+      g.fillEllipse(r() * 192, r() * 192, 10 + r() * 30, 5 + r() * 16);
+    }
+    for (let i = 0; i < 8; i++) {
+      const x = r() * 192;
+      const y = r() * 192;
+      g.fillStyle(0xfbcfe8, 0.35);
+      g.fillEllipse(x, y, 4, 10);
+      g.fillStyle(0xf9a8d4, 0.3);
+      g.fillEllipse(x, y + 8, 6, 4);
+    }
+    g.fillStyle(0x2a1020, 0.5);
+    for (let i = 0; i < 10; i++) g.fillRect(r() * 192, r() * 192, 1 + r() * 3, 1 + r() * 2);
+    bake("floor-wax", 192, 192);
+  }
+
+  // Pipe organ.
+  g.fillStyle(0x000000, 0.3);
+  g.fillEllipse(20, 63, 36, 5);
+  g.fillStyle(0x1c0f18, 1);
+  g.fillRect(3, 8, 34, 52);
+  g.fillStyle(0x2e1727, 1);
+  g.fillRect(3, 8, 31, 50);
+  g.fillStyle(0x45223a, 1);
+  g.fillRect(3, 8, 6, 50);
+  [26, 36, 44, 34, 24].forEach((h, i) => {
+    const x = 7 + i * 6;
+    g.fillStyle(0x1c0f18, 1);
+    g.fillRect(x, 56 - h, 6, h + 2);
+    g.fillStyle(i % 2 ? 0xf472b6 : 0xc084fc, 1);
+    g.fillRect(x + 1, 56 - h, 4, h);
+    g.fillStyle(0xfbcfe8, 0.85);
+    g.fillRect(x + 1, 56 - h, 1, h - 4);
+    g.fillStyle(0x1c0f18, 1);
+    g.fillRect(x + 1, 56 - h, 4, 3);
+  });
+  g.fillStyle(0x1c0f18, 1);
+  g.fillRect(1, 56, 38, 8);
+  g.fillStyle(0x45223a, 1);
+  g.fillRect(1, 56, 38, 2);
+  g.fillStyle(0xf472b6, 0.5);
+  g.fillRect(3, 61, 34, 1);
+  bake("choir-organ", 40, 66);
+
+  // Porcelain mask.
+  g.fillStyle(0x000000, 0.25);
+  g.fillEllipse(12, 26, 18, 3);
+  g.fillStyle(0xf9a8d4, 1);
+  g.fillEllipse(12, 13, 18, 20);
+  g.fillStyle(0xfbcfe8, 1);
+  g.fillEllipse(11, 11, 14, 16);
+  g.fillStyle(0x1c0f18, 1);
+  g.fillEllipse(7, 12, 5, 7);
+  g.fillEllipse(17, 12, 5, 7);
+  g.fillStyle(0xc084fc, 1);
+  g.fillEllipse(7, 13, 2, 3);
+  g.fillEllipse(17, 13, 2, 3);
+  g.fillStyle(0x1c0f18, 1);
+  g.fillEllipse(12, 20, 4, 3);
+  g.fillStyle(0xf472b6, 0.8);
+  g.fillEllipse(5, 18, 3, 2);
+  g.fillEllipse(19, 18, 3, 2);
+  g.lineStyle(1, 0x9d174d, 0.7);
+  g.lineBetween(12, 4, 10, 9);
+  g.lineBetween(10, 9, 13, 13);
+  bake("choir-mask", 24, 28);
+
+  // Candle cluster.
+  g.fillStyle(0x000000, 0.3);
+  g.fillEllipse(12, 31, 22, 4);
+  for (const [x, y, h] of [[6, 26, 10], [12, 24, 14], [18, 27, 8]]) {
+    g.fillStyle(0x3b1d33, 1);
+    g.fillRect(x - 2, y - h, 5, h);
+    g.fillStyle(0xe9d5ff, 1);
+    g.fillRect(x - 1, y - h, 3, h);
+    g.fillStyle(0xfbcfe8, 1);
+    g.fillRect(x - 1, y - h, 1, h);
+    g.fillStyle(0x1c0f18, 1);
+    g.fillRect(x - 2, y - 2, 5, 3);
+    g.fillStyle(0xf472b6, 0.95);
+    g.fillEllipse(x, y - h - 3, 4, 6);
+    g.fillStyle(0xffe4f1, 1);
+    g.fillEllipse(x, y - h - 3, 2, 4);
+  }
+  g.fillStyle(0xf9a8d4, 0.8);
+  g.fillEllipse(8, 30, 8, 3);
+  g.fillEllipse(16, 31, 6, 2);
+  bake("choir-candles", 24, 34);
+
+  // Open hymnal.
+  g.fillStyle(0x000000, 0.25);
+  g.fillEllipse(14, 16, 24, 3);
+  g.fillStyle(0x2e1727, 1);
+  polygon(g, [[2, 8], [14, 5], [26, 8], [26, 16], [14, 13], [2, 16]]);
+  g.fillStyle(0xf5e6d3, 1);
+  polygon(g, [[4, 7], [14, 4.5], [14, 12], [4, 15]]);
+  g.fillStyle(0xfdf6ec, 1);
+  polygon(g, [[14, 4.5], [24, 7], [24, 15], [14, 12]]);
+  g.lineStyle(1, 0x9d174d, 0.6);
+  for (let i = 0; i < 3; i++) {
+    g.lineBetween(6, 8 + i * 2, 12, 7 + i * 2);
+    g.lineBetween(16, 7 + i * 2, 22, 8 + i * 2);
+  }
+  g.fillStyle(0xf472b6, 0.8);
+  g.fillRect(13, 4, 2, 9);
+  bake("choir-hymnal", 28, 18);
+
+  // Wax dribble.
+  g.fillStyle(0xf9a8d4, 0.55);
+  g.fillEllipse(24, 6, 44, 5);
+  g.fillStyle(0xfbcfe8, 0.7);
+  g.fillEllipse(14, 6, 10, 3);
+  g.fillStyle(0xf472b6, 0.5);
+  g.fillEllipse(34, 7, 8, 3);
+  g.lineStyle(2, 0xf9a8d4, 0.5);
+  g.lineBetween(4, 5, 44, 7);
+  bake("crack-wax", 50, 12);
+
+  // The Last Vault: gilding, coin light and idol gold.
+  {
+    const r = rng(881);
+    for (let i = 0; i < 18; i++) {
+      g.fillStyle(r() > 0.5 ? 0xffe08a : 0xd4a017, 0.05 + r() * 0.1);
+      g.fillEllipse(r() * 192, r() * 192, 10 + r() * 26, 6 + r() * 16);
+    }
+    g.lineStyle(1, 0xffe08a, 0.18);
+    for (let i = 0; i < 8; i++) {
+      let x = r() * 192;
+      let y = r() * 192;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let s = 0; s < 4; s++) {
+        x += r() * 22 - 11;
+        y += r() * 22 - 11;
+        g.lineTo(x, y);
+      }
+      g.strokePath();
+    }
+    g.fillStyle(0xffe08a, 0.45);
+    for (let i = 0; i < 18; i++) g.fillRect(r() * 192, r() * 192, 1 + r() * 2, 1);
+    bake("floor-gilt", 192, 192);
+  }
+
+  // Golden idol.
+  g.fillStyle(0x000000, 0.3);
+  g.fillEllipse(17, 58, 30, 6);
+  g.fillStyle(0x3a2c10, 1);
+  g.fillRect(4, 48, 26, 10);
+  g.fillStyle(0x6b5218, 1);
+  g.fillRect(4, 48, 26, 3);
+  g.fillStyle(0x8a6a1e, 1);
+  g.fillRect(2, 52, 30, 3);
+  g.fillStyle(0x6b5218, 1);
+  polygon(g, [[17, 14], [24, 30], [26, 50], [8, 50], [10, 30]]);
+  g.fillStyle(0xd4a017, 1);
+  polygon(g, [[17, 15], [22, 30], [23, 49], [11, 49], [12, 30]]);
+  g.fillStyle(0xffe08a, 1);
+  polygon(g, [[17, 15], [17, 48], [11, 48], [12, 30]]);
+  g.fillStyle(0xd4a017, 1);
+  g.fillRect(6, 22, 4, 18);
+  g.fillRect(24, 22, 4, 18);
+  g.fillStyle(0x8a6a1e, 1);
+  g.fillRect(27, 10, 2, 42);
+  g.fillEllipse(28, 9, 5, 5);
+  g.fillStyle(0xd4a017, 1);
+  g.fillEllipse(17, 11, 10, 11);
+  g.fillStyle(0xffe08a, 1);
+  g.fillEllipse(16, 10, 6, 7);
+  g.fillStyle(0x6b5218, 1);
+  g.fillEllipse(15, 11, 2, 2);
+  g.fillEllipse(19, 11, 2, 2);
+  g.fillStyle(0xffe08a, 1);
+  polygon(g, [[11, 6], [23, 6], [21, 2], [17, 4], [13, 2]]);
+  g.fillStyle(0xd4a017, 1);
+  g.fillRect(12, 6, 10, 2);
+  bake("vault-statue", 34, 62);
+
+  // Gilded urn.
+  g.fillStyle(0x000000, 0.28);
+  g.fillEllipse(12, 29, 20, 4);
+  g.fillStyle(0x6b5218, 1);
+  g.fillEllipse(12, 20, 16, 18);
+  g.fillStyle(0xd4a017, 1);
+  g.fillEllipse(12, 20, 13, 16);
+  g.fillStyle(0xffe08a, 1);
+  g.fillEllipse(9, 18, 5, 11);
+  g.fillStyle(0x8a6a1e, 1);
+  g.fillRect(7, 6, 10, 4);
+  g.fillStyle(0xd4a017, 1);
+  g.fillRect(6, 4, 12, 3);
+  g.fillStyle(0xffe08a, 1);
+  g.fillRect(6, 4, 12, 1);
+  g.fillStyle(0x8a6a1e, 1);
+  g.fillRect(4, 12, 16, 2);
+  g.fillRect(5, 26, 14, 2);
+  g.fillStyle(0xffe08a, 0.9);
+  g.fillRect(10, 12, 2, 16);
+  bake("vault-urn", 24, 32);
+
+  // Candelabra.
+  g.fillStyle(0x000000, 0.3);
+  g.fillEllipse(14, 43, 22, 4);
+  g.fillStyle(0x6b5218, 1);
+  g.fillRect(12, 28, 4, 14);
+  g.fillStyle(0xd4a017, 1);
+  g.fillRect(13, 26, 2, 16);
+  g.fillStyle(0xd4a017, 1);
+  g.fillEllipse(14, 40, 14, 5);
+  g.fillStyle(0xffe08a, 1);
+  g.fillEllipse(14, 39, 10, 3);
+  g.lineStyle(2, 0xd4a017, 1);
+  g.lineBetween(4, 30, 14, 26);
+  g.lineBetween(24, 30, 14, 26);
+  g.lineStyle(2, 0x8a6a1e, 1);
+  g.lineBetween(4, 30, 4, 24);
+  g.lineBetween(24, 30, 24, 24);
+  for (const [x, y] of [[4, 22], [14, 18], [24, 22]]) {
+    g.fillStyle(0xf5e6d3, 1);
+    g.fillRect(x - 1, y, 3, 6);
+    g.fillStyle(0xffe08a, 0.95);
+    g.fillEllipse(x, y - 2, 3, 5);
+    g.fillStyle(0xffffff, 1);
+    g.fillEllipse(x, y - 2, 1, 3);
+  }
+  bake("vault-candelabra", 28, 46);
+
+  // Gilded crack.
+  {
+    const r = rng(611);
+    g.lineStyle(1, 0xffe08a, 0.7);
+    g.beginPath();
+    g.moveTo(2, 6);
+    let x = 2;
+    for (let i = 0; i < 7; i++) {
+      x += 6;
+      g.lineTo(x, 3 + r() * 6);
+    }
+    g.strokePath();
+    g.fillStyle(0xffffff, 0.6);
+    for (let i = 0; i < 5; i++) g.fillRect(r() * 46, r() * 10, 1, 1);
+    bake("crack-gilt", 50, 12);
+  }
+
   g.destroy();
 }

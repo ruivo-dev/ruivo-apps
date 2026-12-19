@@ -94,6 +94,107 @@ export class Sound {
     this.highGain = highGain;
     this.windFilter = high;
     this.windGain = highGain;
+
+    this.#startMusic();
+  }
+
+  // Slow ambient pad under the wind: an evolving minor chord through a
+  // breathing lowpass. Routed through master, so mute covers it too.
+  #startMusic() {
+    const ctx = this.ctx;
+    if (!ctx || this.music) return;
+    const music = ctx.createGain();
+    music.gain.value = 0;
+    music.connect(this.master);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 480;
+    filter.Q.value = 0.5;
+    filter.connect(music);
+
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.045;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 170;
+    lfo.connect(lfoGain).connect(filter.frequency);
+    lfo.start();
+
+    const notes = [110, 164.81, 220, 329.63];
+    const oscs = [];
+    notes.forEach((f, i) => {
+      for (const det of [-5, 5]) {
+        const o = ctx.createOscillator();
+        o.type = i % 2 ? "triangle" : "sine";
+        o.frequency.value = f;
+        o.detune.value = det;
+        const g = ctx.createGain();
+        g.gain.value = 0.02 / (1 + i * 0.35);
+        o.connect(g).connect(filter);
+        o.start();
+        oscs.push(o);
+      }
+    });
+
+    music.gain.setTargetAtTime(1, ctx.currentTime, 5);
+    this.music = { music, filter, oscs, lfo };
+    this.#startBeat();
+  }
+
+  // Soft heartbeat under the pad: kick on the floor, hats off the grid.
+  #startBeat() {
+    const ctx = this.ctx;
+    if (!ctx || this.beatTimer) return;
+    // Beat bus: the faster you fly, the louder the groove gets.
+    this.beatBus = ctx.createGain();
+    this.beatBus.gain.value = 0.35;
+    this.beatBus.connect(this.master);
+    this._beatStep = 0;
+    this._beatLen = 60 / 112 / 2; // eighth notes at 112 bpm
+    this._nextBeatAt = ctx.currentTime + 1;
+    this.beatTimer = setInterval(() => this.#scheduleBeat(), 60);
+  }
+
+  #scheduleBeat() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    while (this._nextBeatAt < ctx.currentTime + 0.2) {
+      const t = this._nextBeatAt;
+      const step = this._beatStep % 8;
+      if (step === 0 || step === 4) this.#kick(t);
+      if (step % 2 === 1) this.#hat(t);
+      if (step === 6) this.#hat(t, 0.045);
+      this._beatStep++;
+      this._nextBeatAt += this._beatLen;
+    }
+  }
+
+  #kick(when) {
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(130, when);
+    o.frequency.exponentialRampToValueAtTime(45, when + 0.12);
+    g.gain.setValueAtTime(0.14, when);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + 0.18);
+    o.connect(g).connect(this.beatBus || this.master);
+    o.start(when);
+    o.stop(when + 0.2);
+  }
+
+  #hat(when, vol = 0.03) {
+    if (!this.noise) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = this.ctx.createBiquadFilter();
+    f.type = "highpass";
+    f.frequency.value = 7000;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, when);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + 0.05);
+    src.connect(f).connect(g).connect(this.beatBus || this.master);
+    src.start(when);
+    src.stop(when + 0.06);
   }
 
   setSpeed(speed, max = 112) {
@@ -104,6 +205,7 @@ export class Sound {
     this.lowFilter.frequency.setTargetAtTime(140 + t * 300, now, 0.15);
     this.highGain.gain.setTargetAtTime(0.008 + t * t * 0.1, now, 0.1);
     this.highFilter.frequency.setTargetAtTime(700 + t * 2600, now, 0.1);
+    this.beatBus?.gain.setTargetAtTime(0.25 + t * 0.85, now, 0.25);
   }
 
   #blip(freq, when, dur, type = "sine", vol = 0.14) {

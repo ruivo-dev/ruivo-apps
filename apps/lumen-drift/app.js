@@ -20,6 +20,7 @@ import { createOnboarding, guidedBeacon } from "./onboarding.js";
 import { createMetaProgression } from "./meta.js";
 import { createOnline, ghostPose, ghostReplay } from "./online.js";
 import { createPost } from "./post.js";
+import { createWeather } from "./weather.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
 
 (async () => {
@@ -158,6 +159,41 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const curRock = new THREE.Color(PALETTES[0].rock);
   const curMoss = new THREE.Color(PALETTES[0].moss);
 
+  // Living world (LD-068): the season palette is the daytime base; a slow day
+  // cycle tints the shared colour objects toward night without touching any
+  // shader (every material already holds these same references).
+  const baseAccent = curAccent.clone();
+  const baseSecondary = curSecondary.clone();
+  const baseDeep = curDeep.clone();
+  const baseHorizon = curHorizon.clone();
+  const baseOrb = curOrb.clone();
+  const baseRock = curRock.clone();
+  const baseMoss = curMoss.clone();
+  const CYCLE_SECONDS = 600;
+  const dayParam = new URLSearchParams(window.location.search);
+  const cycleOff = dayParam.get("cycle") === "off";
+  const pinnedDay = dayParam.has("day") ? Number(dayParam.get("day")) : null;
+  let dayPhase = Number.isFinite(pinnedDay) ? ((pinnedDay % 1) + 1) % 1 : 0.3;
+  let nightAmount = 0;
+  const _nightCol = new THREE.Color();
+  function updateLivingWorld(dt) {
+    if (!cycleOff && dt > 0) dayPhase = (dayPhase + dt / CYCLE_SECONDS) % 1;
+    // Phase 0 = sunrise, 0.25 = noon, 0.5 = sunset, 0.75 = midnight.
+    const elevation = Math.sin(dayPhase * Math.PI * 2);
+    const night = 1 - Math.min(1, Math.max(0, (elevation + 0.12) / 0.4));
+    nightAmount = night;
+    const storm = weather ? weather.gloom : 0;
+    skyUniforms.uNight.value = Math.min(1, night + storm * 0.55);
+    const dark = (1 - night * 0.68) * (1 - storm * 0.55);
+    curRock.copy(baseRock).multiplyScalar(dark);
+    curMoss.copy(baseMoss).multiplyScalar(dark * 0.96);
+    curDeep.copy(baseDeep).multiplyScalar(1 - night * 0.45).lerp(_nightCol.setRGB(0.03, 0.05, 0.12), night * 0.3);
+    curHorizon.copy(baseHorizon).multiplyScalar(1 - night * 0.55);
+    curAccent.copy(baseAccent).multiplyScalar(1 - night * 0.12);
+    curSecondary.copy(baseSecondary).multiplyScalar(1 - night * 0.2);
+    curOrb.copy(baseOrb).multiplyScalar(1 - night * 0.05);
+  }
+
   const targetAccent = new THREE.Color(PALETTES[0].accent);
   const targetSecondary = new THREE.Color(PALETTES[0].secondary);
   const targetDeep = new THREE.Color(PALETTES[0].deep);
@@ -193,6 +229,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     curOrb.setHex(p.orb);
     curRock.setHex(p.rock);
     curMoss.setHex(p.moss);
+    baseAccent.copy(curAccent);
+    baseSecondary.copy(curSecondary);
+    baseDeep.copy(curDeep);
+    baseHorizon.copy(curHorizon);
+    baseOrb.copy(curOrb);
+    baseRock.copy(curRock);
+    baseMoss.copy(curMoss);
   }
 
   // ---------- Renderer ----------
@@ -218,6 +261,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 820);
+  const weather = createWeather({ THREE, scene, camera, quality: qualityTier, params: qualityParam });
 
   // Optional desktop post chain (bloom + grade + vignette). The game keeps
   // its linear output convention, so the composite adds no colour-space
@@ -252,6 +296,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const skyFrag = `
     uniform float uTime;
     uniform float uPulse;
+    uniform float uNight;
     uniform vec3 uAccent;
     uniform vec3 uSecondary;
     uniform vec3 uDeep;
@@ -303,8 +348,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       // Giant pale sun hanging over the valley ahead
       vec3 moonDir = normalize(vec3(-0.22, 0.34, -1.0));
       float md = max(dot(d, moonDir), 0.0);
-      float moonDisc = smoothstep(0.9966, 0.9975, md);
-      float moonHalo = pow(max(md, 0.0001), 20.0) * 0.5 + pow(max(md, 0.0001), 120.0) * 0.4;
+      float moonDisc = smoothstep(0.9972, 0.9978, md);
+      float moonHalo = pow(max(md, 0.0001), 32.0) * 0.42 + pow(max(md, 0.0001), 180.0) * 0.5;
       col += mix(uOrb, vec3(1.0, 0.93, 0.78), 0.5) * moonHalo * 0.55;
       float moonBand = 0.5 + 0.5 * sin(d.y * 55.0 + d.x * 20.0 + 1.3);
       vec3 moonCol = mix(vec3(1.0, 0.93, 0.78), uSecondary, 0.18 + 0.16 * moonBand);
@@ -336,6 +381,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       col += mix(uOrb, uAccent, 0.4) * mote * smoothstep(0.0, 0.2, y) * 0.5;
 
       col *= 1.0 + uPulse * 0.16;
+      // Living world (LD-068): night deepens the sky toward indigo and lets
+      // the stars through; the sun/moon and horizon keep their glow.
+      vec3 nightSky = mix(uDeep * 0.5, vec3(0.05, 0.07, 0.16), 0.65);
+      col = mix(col, nightSky + col * 0.18, uNight);
+      vec2 starCell = floor(d.xz / (abs(y) + 0.4) * 90.0);
+      float starRnd = hash21(starCell + 5.0);
+      float star = step(0.992, starRnd) * smoothstep(0.45, 0.0, length(fract(d.xz / (abs(y) + 0.4) * 90.0) - 0.5));
+      star *= smoothstep(0.02, 0.3, y) * (0.55 + 0.45 * sin(uTime * 1.7 + starRnd * 40.0));
+      col += vec3(0.85, 0.9, 1.0) * star * uNight * 0.9;
       gl_FragColor = vec4(col, 1.0);
     }
   `;
@@ -343,6 +397,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const skyUniforms = {
     uTime: { value: 0 },
     uPulse: { value: 0 },
+    uNight: { value: 0 },
     uAccent: { value: curAccent },
     uSecondary: { value: curSecondary },
     uDeep: { value: curDeep },
@@ -671,7 +726,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
       // Misty atmospheric perspective: fades into the sky's warm horizon haze
       // well before the terrain tile edge (LD-016 pushed the view distance).
-      float fog = smoothstep(58.0, 205.0, vDepth);
+      float fog = smoothstep(74.0, 224.0, vDepth);
       fog = fog * fog * (3.0 - 2.0 * fog);
       vec3 haze = mix(uHorizon, uOrb, 0.34) * mix(vec3(1.0), vRegionTint, 0.25);
       col = mix(col, haze, fog);
@@ -972,6 +1027,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     window.__lumenDebug = {
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
       terrainUniforms, online,
+      setDayPhase: (value) => { dayPhase = ((Number(value) % 1) + 1) % 1; updateLivingWorld(0); },
+      livingWorld: () => ({ dayPhase, night: nightAmount, cycle: !cycleOff, ...weather.stats() }),
+      weather,
+      setWeather: (value) => weather.setWeather(value),
       paused: false,
       // Deterministic stepping for slow software-rendered harnesses: runs the
       // same simulation as animate() without drawing, `seconds` at a time.
@@ -3268,6 +3327,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const meta = createMetaProgression({
     onLoadout: () => {
       applyMetaLoadout();
+      applyUpgrades();
       online.markSaveDirty();
     },
     onOpen: () => {
@@ -3291,6 +3351,24 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     refreshGhostSkin();
   }
   applyMetaLoadout();
+
+  // LD-068 gameplay upgrades: keep the stock flight numbers, then apply the
+  // capped multipliers bought in the hangar. Re-applied on every loadout
+  // change so a purchase lands immediately.
+  const FLIGHT_STOCK = { ...FLIGHT };
+  let upgradeTurn = 1;
+  function applyUpgrades() {
+    const up = meta.state.upgradeStats();
+    FLIGHT.thrust = FLIGHT_STOCK.thrust * up.thrust;
+    FLIGHT.reverseThrust = FLIGHT_STOCK.reverseThrust * up.thrust;
+    FLIGHT.strafeThrust = FLIGHT_STOCK.strafeThrust * up.thrust;
+    FLIGHT.maxSpeed = FLIGHT_STOCK.maxSpeed * up.speed;
+    FLIGHT.maxBoostSpeed = FLIGHT_STOCK.maxBoostSpeed * up.speed;
+    FLIGHT.verticalThrust = FLIGHT_STOCK.verticalThrust * up.lift;
+    upgradeTurn = up.turn;
+  }
+  applyUpgrades();
+
   if (window.__lumenDebug) window.__lumenDebug.meta = meta;
 
   // ---------- Cloud save + daily board (LD-008) ----------
@@ -4107,15 +4185,16 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // software-rendered harnesses (scripts/first-minute.mjs).
   function simulate(dt) {
     time += dt;
+    weather.update(dt, time);
 
     const input = controls.sample(dt);
     onboarding.update(dt, input, started);
 
     if (started) {
       // Aim first: `look` is a per-frame angular delta in radians.
-      const yawStep = -input.look.x;
+      const yawStep = -input.look.x * upgradeTurn;
       yaw += yawStep;
-      pitch = clamp(pitch + input.look.y, FLIGHT.pitchMin, FLIGHT.pitchMax);
+      pitch = clamp(pitch + input.look.y * upgradeTurn, FLIGHT.pitchMin, FLIGHT.pitchMax);
       yawRate = damp(yawRate, dt > 0 ? yawStep / dt : 0, 10, dt);
 
       // Smooth translation intent so taps ease in and out.
@@ -4233,13 +4312,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     keepInValley(dt);
 
     const blend = 1 - Math.exp(-2.2 * dt);
-    curAccent.lerp(targetAccent, blend);
-    curSecondary.lerp(targetSecondary, blend);
-    curDeep.lerp(targetDeep, blend);
-    curHorizon.lerp(targetHorizon, blend);
-    curOrb.lerp(targetOrb, blend);
-    curRock.lerp(targetRock, blend);
-    curMoss.lerp(targetMoss, blend);
+    baseAccent.lerp(targetAccent, blend);
+    baseSecondary.lerp(targetSecondary, blend);
+    baseDeep.lerp(targetDeep, blend);
+    baseHorizon.lerp(targetHorizon, blend);
+    baseOrb.lerp(targetOrb, blend);
+    baseRock.lerp(targetRock, blend);
+    baseMoss.lerp(targetMoss, blend);
+    updateLivingWorld(dt);
 
     pulse = Math.max(0, pulse - dt * 1.7);
     skyUniforms.uTime.value = time;

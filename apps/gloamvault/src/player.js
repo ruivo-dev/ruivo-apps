@@ -26,8 +26,8 @@ export class Player {
     this.shadow = scene.add
       .image(x, y + 14, "shadow")
       .setDepth(4)
-      .setAlpha(0.55)
-      .setScale(1.15, 1);
+      .setAlpha(0.5)
+      .setScale(0.9, 0.9);
     this.animator = new HeroAnimator(scene, this);
 
     this.stats = {
@@ -116,9 +116,14 @@ export class Player {
       this.heal(this.stats.regen * (dt / 1000), true);
     }
 
-    // Auto-attack the nearest enemy in range.
+    // Auto-attack the nearest enemy in range. Melee only commits when the
+    // target is actually inside the cleave, not the acquisition buffer.
     if (now >= this.nextAttackAt) {
-      const target = this.scene.nearestEnemy(s.x, s.y, this.stats.range + 40);
+      const reach =
+        this.cls.attackStyle === "melee"
+          ? this.stats.range
+          : this.stats.range + 40;
+      const target = this.scene.nearestEnemy(s.x, s.y, reach);
       if (target) {
         this.aimAngle = angleTo(s.x, s.y, target.x, target.y);
         this.attack(now);
@@ -144,6 +149,7 @@ export class Player {
     this.sprite.anims.play(animKey, true);
 
     this.attackFx = Math.max(0, this.attackFx - dt);
+    audio.setLowHp(this.stats.hp / this.stats.maxHp < 0.25 && !this.dead);
   }
 
   rollDamage(base, guaranteedCrit = false) {
@@ -152,10 +158,12 @@ export class Player {
   }
 
   attack(now) {
+    const reach =
+      this.cls.attackStyle === "melee" ? this.stats.range : this.stats.range + 40;
     const target = this.scene.nearestEnemy(
       this.sprite.x,
       this.sprite.y,
-      this.stats.range + 40,
+      reach,
     );
     if (!target) return;
     const angle = angleTo(this.sprite.x, this.sprite.y, target.x, target.y);
@@ -287,7 +295,7 @@ export class Player {
         });
       }
     }
-    audio.play("ability");
+    audio.play(`ability-${this.cls.id}`);
     this.scene.ringBurst(this.sprite.x, this.sprite.y, this.cls.color);
     this.abilityReadyAt = now + this.stats.abilityCd;
   }
@@ -299,6 +307,7 @@ export class Player {
     this.stats.hp -= dmg;
     this.invulnUntil = now + 650;
     this.animator.onHurt();
+    this.scene.onPlayerHurt?.();
     this.scene.cameras.main.shake(120, 0.006);
     this.scene.cameras.main.flash(110, 130, 20, 30);
     audio.play("hurt");
@@ -317,6 +326,7 @@ export class Player {
       } else {
         this.stats.hp = 0;
         this.dead = true;
+        audio.setLowHp(false);
         this.scene.onPlayerDeath();
       }
     }
