@@ -1754,6 +1754,12 @@ export class World {
       emissiveIntensity: 1.5,
       roughness: 0.4,
     });
+    const boostMat = new THREE.MeshStandardMaterial({
+      color: 0x7fe6ff,
+      emissive: 0x2bc4ff,
+      emissiveIntensity: 1.6,
+      roughness: 0.35,
+    });
     const haloMat = new THREE.SpriteMaterial({
       map: glowTexture(),
       color: 0xffc46a,
@@ -1762,7 +1768,7 @@ export class World {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    this._ringMats = [normalMat, riskyMat];
+    this._ringMats = [normalMat, riskyMat, boostMat];
 
     // Tighter ring spacing and smaller gates as difficulty rises.
     const spacing = 340 - t * 60; // 340 at 1 .. 280 at 5
@@ -1782,6 +1788,7 @@ export class World {
       const cx = centerX(z);
       const floor = heightAt(cx, z);
       const risky = k % riskyEvery === riskyEvery - 2;
+      const boost = !risky && k % 6 === 3;
       const radius = (risky ? 12 : 13) - t * 1.5;
       let x = this.#ringPathX(z);
       let y = floor + 100 + Math.sin(z * 0.0035 + 1.2) * 60;
@@ -1793,7 +1800,7 @@ export class World {
       }
       if (!this.#ringClear(x, y, z, radius)) continue;
 
-      const ring = new THREE.Mesh(geo, risky ? riskyMat : normalMat);
+      const ring = new THREE.Mesh(geo, risky ? riskyMat : boost ? boostMat : normalMat);
       ring.position.set(x, y, z);
       // Detection radius shrinks with difficulty - shrink the visible gate too.
       ring.scale.setScalar(radius / 13);
@@ -1808,13 +1815,14 @@ export class World {
       const halo = new THREE.Sprite(haloMat);
       halo.position.copy(ring.position);
       halo.scale.setScalar(radius * 4.4);
-      halo.material.color.setHex(risky ? 0xff7a55 : 0xffc46a);
+      halo.material.color.setHex(risky ? 0xff7a55 : boost ? 0x66e0ff : 0xffc46a);
       this.root.add(halo);
       this.rings.push({
         mesh: ring,
         center: ring.position.clone(),
         normal,
         radius,
+        boost,
         passed: false,
         risky,
         points: risky ? 500 : 250,

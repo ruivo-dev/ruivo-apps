@@ -377,7 +377,12 @@ function frame(now) {
       rings++;
       const bonus = 250 * chainMultiplier();
       ringPoints += bonus;
-      hud.flashRing(chain > 1 ? `RING ×${chainMultiplier()} +${bonus}` : `RING +${bonus}`);
+      if (ring.boost) {
+        player.applyBoost();
+        hud.flashRing(`BOOST! +${bonus}`);
+      } else {
+        hud.flashRing(chain > 1 ? `RING ×${chainMultiplier()} +${bonus}` : `RING +${bonus}`);
+      }
       sound.ring();
     } else if (performance.now() - chainAt > CHAIN_WINDOW && chain > 0) {
       chain = 0;

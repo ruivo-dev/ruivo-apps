@@ -146,6 +146,7 @@ export class Player {
     this.trickAngle = 0;
     this.skim = 0;
     this.skimDistance = 0;
+    this._boostT = 0;
     this.surge = 0;
     this.surgeActive = 0;
     this.surgeFired = false;
@@ -186,6 +187,7 @@ export class Player {
     this.trickAngle = 0;
     this.skim = 0;
     this.skimDistance = 0;
+    this._boostT = 0;
     this.surge = 0;
     this.surgeActive = 0;
     this.surgeFired = false;
@@ -212,6 +214,12 @@ export class Player {
 
   get altitude() {
     return this.pos.y - heightAt(this.pos.x, this.pos.z);
+  }
+
+  // Boost gates: a short upward swoop with extra speed.
+  applyBoost() {
+    this._boostT = 0.9;
+    this.speed = Math.min(this.speed + 10, MAX_SPEED * 1.25);
   }
 
   update(dt) {
@@ -252,6 +260,11 @@ export class Player {
     const pitchStep = (targetPitch - this.pitch) * pitchEase;
     const maxStep = (targetPitch < this.pitch ? MAX_PITCH_RATE_DOWN : MAX_PITCH_RATE_UP) * dt;
     this.pitch += THREE.MathUtils.clamp(pitchStep, -maxStep, maxStep);
+    if (this._boostT > 0) {
+      this._boostT -= dt;
+      this.pitch = Math.min(MAX_PITCH_UP, this.pitch + 1.7 * dt);
+      this.speed = Math.min(this.speed + 32 * dt, MAX_SPEED * 1.3);
+    }
     this.pitch = THREE.MathUtils.clamp(this.pitch, MAX_PITCH_DOWN, MAX_PITCH_UP);
 
     // Stall factor: 0 above STALL_SPEED, 1 at MIN_SPEED.

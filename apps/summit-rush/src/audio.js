@@ -138,6 +138,59 @@ export class Sound {
 
     music.gain.setTargetAtTime(1, ctx.currentTime, 5);
     this.music = { music, filter, oscs, lfo };
+    this.#startBeat();
+  }
+
+  // Soft heartbeat under the pad: kick on the floor, hats off the grid.
+  #startBeat() {
+    const ctx = this.ctx;
+    if (!ctx || this.beatTimer) return;
+    this._beatStep = 0;
+    this._beatLen = 60 / 112 / 2; // eighth notes at 112 bpm
+    this._nextBeatAt = ctx.currentTime + 1;
+    this.beatTimer = setInterval(() => this.#scheduleBeat(), 60);
+  }
+
+  #scheduleBeat() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    while (this._nextBeatAt < ctx.currentTime + 0.2) {
+      const t = this._nextBeatAt;
+      const step = this._beatStep % 8;
+      if (step === 0 || step === 4) this.#kick(t);
+      if (step % 2 === 1) this.#hat(t);
+      if (step === 6) this.#hat(t, 0.045);
+      this._beatStep++;
+      this._nextBeatAt += this._beatLen;
+    }
+  }
+
+  #kick(when) {
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(130, when);
+    o.frequency.exponentialRampToValueAtTime(45, when + 0.12);
+    g.gain.setValueAtTime(0.14, when);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + 0.18);
+    o.connect(g).connect(this.master);
+    o.start(when);
+    o.stop(when + 0.2);
+  }
+
+  #hat(when, vol = 0.03) {
+    if (!this.noise) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = this.ctx.createBiquadFilter();
+    f.type = "highpass";
+    f.frequency.value = 7000;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, when);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + 0.05);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(when);
+    src.stop(when + 0.06);
   }
 
   setSpeed(speed, max = 112) {
