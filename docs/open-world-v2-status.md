@@ -5,9 +5,9 @@ plain `git pull`. Everything below is committed and pushed.
 
 ## Live
 
-- **v0.26.0** is live:
-  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-057 save data
-    controls; v2 code unchanged; verify with
+- **v0.27.0** is live:
+  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-059 ghost
+    moderation/expiry; v2 code unchanged; verify with
     `curl https://apps.ruivo.dev/lumen-drift/version.js`);
   - open-world **v2 vertical slice** at
     <https://apps.ruivo.dev/lumen-drift-v2/> (experimental, standalone app);
@@ -119,15 +119,28 @@ Absolute fps on a real phone remains unverified (Pi runs SwiftShader) → LD-055
   drives hangar buttons + download + offline confirm; live Node integration
   verified delete/recover/recreate. Docs updated.
 
+### Wave 6 — ghost moderation + expiry (LD-059, merged `3c79005`, v0.27.0)
+
+- Backend (`pi4-homelab` `e86e545`, live): `api/src/ghost-policy.js`
+  (14-day retention, 25 per seed, 500 global), migration `004_ghost_expiry`,
+  `pruneGhosts` on read/write in `listGhosts`/`addGhost`, clock-driven prune.
+- Moderation: blocklist with leetspeak/separator handling in `validation.js`
+  for leaderboard/ghost names and save display-name fields (`400 name
+  contains blocked language`); ordinary names remain valid.
+- Tests: backend 34 cases (31 pass, 3 Postgres-gated skips) covering expiry
+  boundary, per-seed cap, moderation and CORS/auth; `test-net` covers
+  empty/404 ghost fallback and rejected-post retry; live curl checks +
+  migration applied; full release gate passes.
+
 ## Next steps, in order
 
-1. **LD-058** (todo) — real accounts and cross-device cloud save sign-in.
-2. **LD-059** (todo) — ghost moderation and expiry.
-3. **LD-055** (todo) — real-device 390×844 mid-tier frame check of
+1. **LD-058** (claimed, `ws58-accounts`) — real accounts and cross-device
+   cloud save sign-in.
+2. **LD-055** (todo) — real-device 390×844 mid-tier frame check of
    `/lumen-drift-v2/` (30 fps target; needs a physical phone / the user).
-4. **LD-056** (todo) — v2 cutover: port meta/online/audio layers, reconcile
+3. **LD-056** (todo) — v2 cutover: port meta/online/audio layers, reconcile
    `lumen-drift:explore2:v1` with legacy saves, keep rollback. Do after LD-055.
-5. **LD-021** (todo) — audio ear pass; needs a human on real speakers.
+4. **LD-021** (todo) — audio ear pass; needs a human on real speakers.
 
 ## Gate to run before any merge
 

@@ -4,6 +4,21 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.27.0 — 2026-12-19
+
+- LD-059 ghost moderation and expiry (backend + client coverage):
+  - Backend (`pi4-homelab` `e86e545`, live): migration `004_ghost_expiry`;
+    ghosts older than **14 days**, beyond **25 per seed** (best scores kept)
+    or **500 globally** are pruned on `GET` and `POST /api/ghosts`.
+  - Lightweight name moderation (`name contains blocked language`, 400) with
+    leetspeak/separator handling on leaderboard/ghost names and save
+    display-name fields; ordinary names keep existing validation.
+  - Client: empty/404 ghost pools fall back silently to no ghost, and a
+    rejected ghost post stays retryable. Backend `npm test` 34 cases (31 pass,
+    3 Postgres-gated skips); `test-net` and full release gate pass; live curl
+    checks passed on api.ruivo.dev.
+  - Docs: `docs/backend-integration.md` records retention/caps/moderation.
+
 ## 0.26.0 — 2026-12-19
 
 - LD-057 save data controls (client + backend):

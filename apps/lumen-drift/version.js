@@ -1,8 +1,15 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.26.0";
+export const VERSION = "0.27.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.27.0",
+    notes: [
+      "Ghost ships now expire after 14 days and pools are capped per seed, so replay lists stay fresh",
+      "Names with obvious abuse are rejected on the leaderboard, ghost ships and save profiles",
+    ],
+  },
   {
     version: "0.26.0",
     notes: [
