@@ -35,6 +35,7 @@ const els = {
   pauseOverlay: $("pause-overlay"), resumeBtn: $("resume-btn"),
   pauseRestartBtn: $("pause-restart-btn"), pauseMenuBtn: $("pause-menu-btn"),
   runStats: $("run-stats"), shop: $("shop"), shopRow: $("shop-row"), shopShards: $("shop-shards"), versionNote: $("version-note"),
+  mission: $("mission"), missionText: $("mission-text"), missionFill: $("mission-fill"), frenzy: $("frenzy"),
   pops: $("pops"), stick: $("stick"), stickKnob: $("stick-knob"),
   dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"),
 };
@@ -99,6 +100,8 @@ let score = 0, combo = 1, comboT = 0, timeLeft = 90;
 const stats = { rings: 0, smashes: 0, rescues: 0, nearMiss: 0 };
 let shake = 0, fovKick = 0, bank = 0, mxSmooth = 0;
 let elapsed = 0, lastNearMiss = -1;
+// SB-006 tuning state: frenzy baseline score + mission bonus shards banked at run end.
+let frenzyStartScore = null, bonusShards = 0, missionsDone = 0, mission = null, missionIndex = -1;
 
 function setState(s) {
   state = s;
@@ -114,6 +117,9 @@ function resetRun() {
   score = 0; combo = 1; comboT = 0; timeLeft = 90;
   stats.rings = stats.smashes = stats.rescues = stats.nearMiss = 0;
   shake = 0; fovKick = 0; bank = 0; mxSmooth = 0;
+  elapsed = 0; lastNearMiss = -1;
+  frenzyStartScore = null; bonusShards = 0; missionsDone = 0;
+  startMission(0);
   snapCamera();
 }
 function clearTransientInput() {
@@ -137,7 +143,7 @@ function startRun() {
 function endRun() {
   if (state !== "playing") return;
   clearTransientInput();
-  const gained = Math.floor(score / 25);
+  const gained = shardsEarned(); // score/25, frenzy-window score ×2, + mission bonus shards (SB-006)
   meta.shards += gained;
   meta.best = Math.max(meta.best, score);
   try { addScore(meta, score, new Date().toISOString().slice(0, 10)); } catch { addScore(meta, score); }
@@ -147,7 +153,9 @@ function endRun() {
   els.overlayText.innerHTML = `Score <b>${score}</b> · Best <b>${meta.best}</b><br>+${gained} shards banked. One more run?`;
   els.runStats.hidden = false;
   els.runStats.innerHTML =
-    `Rings <b>${stats.rings}</b> · Smashes <b>${stats.smashes}</b> · Rescues <b>${stats.rescues}</b> · Near misses <b>${stats.nearMiss}</b>`;
+    `Rings <b>${stats.rings}</b> · Smashes <b>${stats.smashes}</b> · Rescues <b>${stats.rescues}</b> · Near misses <b>${stats.nearMiss}</b><br>` +
+    `Missions <b>${missionsDone}</b> · Mission shards <b>◆${bonusShards}</b>` +
+    (frenzyStartScore !== null ? ` · Frenzy <b>×2</b> final 10s` : "");
   els.shop.hidden = false;
   els.playBtn.textContent = "Fly again";
   els.toMenuBtn.hidden = false;
@@ -220,25 +228,100 @@ function popup(text, pos, cls = "good") {
   els.pops.append(el);
   setTimeout(() => el.remove(), 1000);
 }
-function bumpCombo() {
-  combo = Math.min(9, combo + 1);
-  comboT = 3.5;
+/* SB-006 scoring ramp: design-doc base values (skybound-design.md) × a combo
+   curve. Chain level `combo` (1..9) rises per ring/smash/rescue hit; effective
+   multiplier = combo + 0.25·(combo−1) (×1→1, ×3→3.5, ×5→6, ×9→11) so chained
+   hits ramp harder than the flat level suggests. Near-miss refreshes the 3.5s
+   window WITHOUT raising the chain (else hugging towers farms ×9 forever).
+   Wall hit still resets the chain (kind, per design doc). */
+const SCORE = { rings: 100, smashes: 150, rescues: 300, nearMiss: 50 };
+const COMBO_WINDOW = 3.5;
+const comboMult = (c) => c + 0.25 * (c - 1);
+function showCombo(pop = true) {
   els.combo.textContent = combo > 1 ? `×${combo} COMBO` : "";
+  if (!pop) return;
   els.combo.classList.remove("pop-anim");
   void els.combo.offsetWidth; // restart CSS pop animation
   els.combo.classList.add("pop-anim");
 }
+function bumpCombo() {
+  combo = Math.min(9, combo + 1);
+  comboT = COMBO_WINDOW;
+  showCombo();
+}
+function refreshCombo() {
+  comboT = COMBO_WINDOW;
+  if (combo > 1) showCombo(false);
+}
 function addShake(a) { shake = Math.min(1, shake + a); }
-function addHit(base, pos, colorHex, label, kind, n = 24, speed = 8, skipBurst = false) {
-  const pts = base * combo;
+function shardsEarned() {
+  // Frenzy (SB-006): score gained in the final 10s counts double toward shards.
+  const effective = frenzyStartScore === null ? score : frenzyStartScore + (score - frenzyStartScore) * 2;
+  return Math.floor(effective / 25) + bonusShards;
+}
+function addHit(base, pos, colorHex, label, kind, n = 24, speed = 8, skipBurst = false, opts = {}) {
+  const pts = Math.round(base * comboMult(combo));
   score += pts;
   if (kind) stats[kind] = (stats[kind] || 0) + 1;
   if (pos) {
     if (!skipBurst) { try { fx.burst(pos, colorHex, n, speed); } catch {} }
     popup(`${label} +${pts}`, pos, pts >= 300 ? "great" : "good");
   }
-  bumpCombo();
+  if (opts.advanceChain === false) refreshCombo(); else bumpCombo();
+  if (kind) recordMissionEvent(kind);
   return pts;
+}
+
+/* ---------------- Rotating 20s missions (SB-006) ----------------
+   One active mission at a time; complete it early → next one starts at once,
+   let the 20s window lapse → next one starts (missed). Rewards are bonus
+   shards banked at run end (shardsEarned). Cycle escalates targets. */
+const MISSION_WINDOW = 20;
+const MISSION_CYCLE = [
+  { kind: "rings", label: "Thread 3 rings", target: 3, reward: 15 },
+  { kind: "smashes", label: "Smash 2 targets", target: 2, reward: 20 },
+  { kind: "nearMiss", label: "Near-miss 2 towers", target: 2, reward: 10 },
+  { kind: "rings", label: "Thread 4 rings", target: 4, reward: 20 },
+  { kind: "rescues", label: "Rescue 1 drone", target: 1, reward: 25 },
+  { kind: "smashes", label: "Smash 3 targets", target: 3, reward: 25 },
+  { kind: "rings", label: "Thread 5 rings", target: 5, reward: 25 },
+  { kind: "nearMiss", label: "Near-miss 3 towers", target: 3, reward: 15 },
+];
+function startMission(index) {
+  missionIndex = index;
+  const def = MISSION_CYCLE[index % MISSION_CYCLE.length];
+  mission = { def, progress: 0, endsAt: elapsed + MISSION_WINDOW, done: false };
+  updateMissionHUD(true);
+}
+function completeMission() {
+  const { def } = mission;
+  mission.done = true;
+  missionsDone++;
+  bonusShards += def.reward;
+  popup(`MISSION ✓ +${def.reward}◆`, null, "great");
+  sfx("pickup", 9);
+  try { fx.burst(hero.position, 0xffd84d, 26, 9); } catch {}
+  startMission(missionIndex + 1);
+}
+function recordMissionEvent(kind) {
+  if (!mission || mission.done || mission.def.kind !== kind) return;
+  mission.progress++;
+  if (mission.progress >= mission.def.target) completeMission();
+  else updateMissionHUD(true);
+}
+function tickMission() {
+  if (!mission || mission.done) return;
+  if (elapsed >= mission.endsAt) {
+    popup("MISSION MISSED", null, "bad");
+    startMission(missionIndex + 1);
+  }
+}
+function updateMissionHUD(force = false) {
+  if (!mission || !els.missionText) return;
+  const left = Math.max(0, Math.ceil(mission.endsAt - elapsed));
+  const text = `${mission.def.label} · ${Math.min(mission.progress, mission.def.target)}/${mission.def.target} · ${left}s`;
+  if (force || hudCache.missionText !== text) { hudCache.missionText = text; els.missionText.textContent = text; }
+  if (els.missionFill) els.missionFill.style.width = `${Math.min(100, (mission.progress / mission.def.target) * 100)}%`;
 }
 function itemPos(item) { return item?.pos || item?.mesh?.position || item?.position || null; }
 function syncItem(item) {
@@ -253,7 +336,7 @@ world.onRing = (ring) => {
   if (!ring || ring._scored || state !== "playing") return;
   ring._scored = true; ring.taken = true;
   if (ring.mesh) ring.mesh.visible = false;
-  addHit(100, itemPos(ring), 0x22d3ee, "RING", "rings", 26, 9);
+  addHit(SCORE.rings, itemPos(ring), 0x22d3ee, "RING", "rings", 26, 9);
   sfx("pickup", combo);
 };
 world.onSmash = (item) => {
@@ -261,7 +344,7 @@ world.onSmash = (item) => {
   item.taken = true; item._scored = true;
   const pos = itemPos(item);
   const useSmashFx = typeof fx.smashFX === "function"; // SB-004: burst+debris+shockwave+kick in one call
-  addHit(150, pos, 0xffb020, "SMASH", "smashes", 40, 12, useSmashFx);
+  addHit(SCORE.smashes, pos, 0xffb020, "SMASH", "smashes", 40, 12, useSmashFx);
   if (useSmashFx) { try { fx.smashFX(pos, 0xffb020); } catch {} }
   else { try { fx.shockwave?.(pos, 0xffb020); } catch {} try { fx.kick?.(0.35); } catch {} }
   addShake(0.35);
@@ -272,7 +355,7 @@ world.onRescue = (d) => {
   d.taken = true; d._scored = true;
   try { d.state = "rescued"; } catch {}
   const pos = itemPos(d);
-  addHit(300, pos, 0x7cfc9a, "RESCUED", "rescues", 30, 8);
+  addHit(SCORE.rescues, pos, 0x7cfc9a, "RESCUED", "rescues", 30, 8);
   try { fx.shockwave?.(pos, 0x7cfc9a); } catch {}
   sfx("rescue");
 };
@@ -294,7 +377,10 @@ hero.onEvent = (kind, data) => {
     if (elapsed - lastNearMiss < 0.3) return; // throttle sfx/popup spam, scoring follows hero's edge events
     lastNearMiss = elapsed;
     const pos = data?.pos || itemPos(data) || hero.position;
-    addHit(50, pos, 0xffffff, "NEAR MISS", "nearMiss", 10, 6);
+    // SB-006: near-miss pays and refreshes the combo window but does not raise
+    // the chain (anti-farm); hero's own 1.4s probe cooldown + the 0.3s throttle
+    // above bound its rate.
+    addHit(SCORE.nearMiss, pos, 0xffffff, "NEAR MISS", "nearMiss", 10, 6, false, { advanceChain: false });
     if (typeof sound.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", combo);
   }
 };
@@ -469,7 +555,15 @@ function updateHUD() {
   setText(els.score, "score", score);
   setText(els.timer, "timer", `${Math.ceil(timeLeft)}s`);
   els.timer.classList.toggle("danger", state === "playing" && timeLeft <= 10);
-  setText(els.shards, "shards", meta.shards + Math.floor(score / 25));
+  const frenzyOn = state === "playing" && timeLeft <= 10;
+  if (hudCache.frenzyOn !== frenzyOn) {
+    hudCache.frenzyOn = frenzyOn;
+    els.frenzy?.classList.toggle("on", frenzyOn);
+    els.timer.classList.toggle("frenzy-chip", frenzyOn);
+  }
+  if (state === "playing") updateMissionHUD();
+  // Live preview only mid-run; at game over meta.shards already includes the bank.
+  setText(els.shards, "shards", meta.shards + (state === "playing" || state === "paused" ? shardsEarned() : 0));
   setText(els.best, "best", Math.max(meta.best, score));
   const ready = (hero.dashReady01 ?? 1) >= 1;
   if (hudCache.dashReady !== ready) { hudCache.dashReady = ready; els.dashWrap.classList.toggle("ready", ready); }
@@ -531,6 +625,8 @@ function frame() {
     elapsed += dt;
     timeLeft -= dt;
     if (timeLeft <= 0) { timeLeft = 0; endRun(); }
+    if (frenzyStartScore === null && timeLeft <= 10) frenzyStartScore = score; // SB-006 frenzy latch
+    tickMission();
     if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 1; els.combo.textContent = ""; } }
     const input = readInput();
     readMx = input.mx;
@@ -557,6 +653,21 @@ function frame() {
   updateHUD();
   renderer.render(scene, camera);
 }
+
+// Debug/QA handle (SB-006): lets headless playtests teleport the hero and read
+// run state. Additive only — no contract surface changes.
+try {
+  window.__skybound = {
+    hero, world, meta, fx, startRun, endRun,
+    setTimeLeft: (s) => { timeLeft = s; },
+    getState: () => ({
+      state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
+      bonusShards, missionsDone, shardsEarned: shardsEarned(),
+      frenzy: frenzyStartScore !== null, frenzyStartScore,
+      mission: mission ? { label: mission.def.label, kind: mission.def.kind, progress: mission.progress, target: mission.def.target, reward: mission.def.reward, done: mission.done, endsIn: Math.max(0, mission.endsAt - elapsed) } : null,
+    }),
+  };
+} catch {}
 
 resetRun();
 setState("menu");

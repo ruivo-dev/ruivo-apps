@@ -21,6 +21,18 @@ body[data-state="menu"] .best-chip,body[data-state="over"] .best-chip{display:no
 .combo-wrap.active .combo-bar{opacity:1}
 #combo-fill{height:100%;width:100%;background:linear-gradient(90deg,#ffb020,#ffd84d);transform-origin:left center}
 
+/* Rotating 20s missions (SB-006): chip under the HUD, progress bar fills up */
+.mission{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 44px);left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;text-align:center;background:rgba(8,15,26,.62);border:1px solid rgba(255,216,77,.45);border-radius:14px;padding:7px 16px 9px;font-weight:800;font-size:13px;letter-spacing:.08em;color:#ffe9a3;backdrop-filter:blur(6px);opacity:0;transition:opacity .25s;max-width:92vw}
+body[data-state="playing"] .mission{opacity:1}
+.mission-bar{height:5px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden;margin-top:6px}
+#mission-fill{height:100%;width:0%;background:linear-gradient(90deg,#ffb020,#ffd84d);transition:width .2s}
+/* Last-10s frenzy (SB-006): gold banner under the combo (in-flow inside
+   .combo-wrap so it never collides with the combo text), frenzy score ×2 shards */
+.frenzy{margin-top:10px;pointer-events:none;font-size:clamp(15px,3.4vw,22px);font-weight:900;letter-spacing:.14em;color:#ffd84d;text-shadow:0 2px 16px rgba(255,180,0,.7);opacity:0;transition:opacity .2s;white-space:nowrap}
+.frenzy.on{opacity:1;animation:frenzypulse .45s ease-in-out infinite alternate}
+@keyframes frenzypulse{from{transform:scale(1)}to{transform:scale(1.07)}}
+#timer.frenzy-chip{color:#ffd84d;border-color:rgba(255,216,77,.85)}
+
 .dash-wrap{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;font-size:11px;font-weight:800;letter-spacing:.12em;color:#a5d8ff;z-index:5}
 .dash-bar{width:130px;height:10px;border-radius:99px;background:rgba(255,255,255,.15);overflow:hidden;border:1px solid rgba(165,216,255,.4)}
 #dash-fill{height:100%;width:100%;background:linear-gradient(90deg,#38bdf8,#22d3ee,#a5f3fc);transform-origin:left center}
@@ -48,10 +60,13 @@ body.touch[data-state="playing"] .touch-controls{display:block}
 body.touch .hint{display:none}
 
 /* ---------- Overlays / menus ---------- */
-.overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,transparent 28%,rgba(4,8,18,.74));z-index:10;transition:opacity .25s;overflow-y:auto;padding:16px 0}
+.overlay{position:fixed;inset:0;display:flex;background:radial-gradient(ellipse at center,transparent 28%,rgba(4,8,18,.74));z-index:10;transition:opacity .25s;overflow-y:auto;padding:16px 12px}
 .overlay.hidden{opacity:0;pointer-events:none}
-.panel{text-align:center;padding:26px 28px;max-width:min(94vw,560px);width:100%;background:rgba(6,12,22,.55);border:1px solid rgba(125,211,252,.22);border-radius:22px;backdrop-filter:blur(8px);box-shadow:0 18px 60px rgba(0,0,0,.45)}
-.panel-small{max-width:min(94vw,400px)}
+/* margin:auto (not align/justify-center): centers when there's room, but stays
+   scroll-reachable from the top when the panel is taller than the viewport
+   (SB-011: short screens clipped the panel's top/bottom via flex centering). */
+.panel{margin:auto;min-width:0;text-align:center;padding:26px 28px;width:min(100%,560px);background:rgba(6,12,22,.55);border:1px solid rgba(125,211,252,.22);border-radius:22px;backdrop-filter:blur(8px);box-shadow:0 18px 60px rgba(0,0,0,.45)}
+.panel-small{width:min(100%,400px)}
 .logo{font-size:clamp(38px,9vw,64px);font-weight:900;letter-spacing:.08em;background:linear-gradient(180deg,#fff,#7dd3fc 55%,#0369a1);-webkit-background-clip:text;background-clip:text;color:transparent;line-height:1.05}
 .logo-small{font-size:clamp(26px,6vw,38px)}
 .panel h1{font-size:clamp(20px,4vw,28px);margin:6px 0 10px}
@@ -63,7 +78,7 @@ body.touch .hint{display:none}
 .ghost-btn{margin-top:10px;font-size:15px;font-weight:700;color:#bae6fd;background:rgba(125,211,252,.10);border:1px solid rgba(125,211,252,.45);border-radius:999px;padding:10px 24px;cursor:pointer}
 .ghost-btn:active{transform:scale(.96)}
 .pause-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-.controls-note{margin-top:14px;font-size:12px;color:rgba(207,233,255,.7)}
+.controls-note{margin-top:14px;font-size:12px;color:rgba(207,233,255,.7);overflow-wrap:break-word}
 .version-note{margin-top:8px;font-size:11px;letter-spacing:.12em;color:rgba(165,216,255,.55)}
 
 /* Upgrade shop row (built from meta UPGRADES in main.js) */
@@ -71,10 +86,10 @@ body.touch .hint{display:none}
 .shop-head{display:flex;justify-content:space-between;align-items:baseline;padding:0 4px 8px}
 .shop-head h2{font-size:15px;letter-spacing:.16em;text-transform:uppercase;color:#7dd3fc}
 .shop-balance{font-weight:800;color:#ffd84d}
-.shop-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.shop-card{background:rgba(13,26,43,.78);border:1px solid rgba(125,211,252,.28);border-radius:14px;padding:12px 12px 10px;text-align:center}
-.shop-card h3{font-size:15px;margin-bottom:3px}
-.shop-card .desc{font-size:11.5px;color:#a5d8ff;line-height:1.35;min-height:2.6em}
+.shop-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.shop-card{min-width:0;background:rgba(13,26,43,.78);border:1px solid rgba(125,211,252,.28);border-radius:14px;padding:12px 12px 10px;text-align:center}
+.shop-card h3{font-size:15px;margin-bottom:3px;overflow-wrap:break-word}
+.shop-card .desc{font-size:11.5px;color:#a5d8ff;line-height:1.35;min-height:2.6em;overflow-wrap:break-word}
 .shop-card .pips{color:#ffd84d;letter-spacing:.25em;font-size:13px;margin:6px 0 2px;min-height:1.2em}
 .shop-card .lvl{font-size:11px;color:rgba(207,233,255,.75)}
 .shop-card .buy-btn{margin-top:8px;width:100%;font-size:13px;font-weight:800;color:#082f49;background:linear-gradient(180deg,#7dd3fc,#38bdf8);border:0;border-radius:999px;padding:8px 6px;cursor:pointer}
@@ -82,19 +97,33 @@ body.touch .hint{display:none}
 .shop-card .buy-btn:not(:disabled):active{transform:scale(.95)}
 
 @media (max-width:640px){
+  .mission{top:calc(max(12px,env(safe-area-inset-top)) + 86px)} /* HUD chips wrap to 2 rows here */
   .hint{display:none}
   .dash-bar{width:90px}
   .best-chip{display:none}
   .shop-row{grid-template-columns:1fr}
-  .shop-card{display:grid;grid-template-columns:1fr auto;column-gap:10px;text-align:left;align-items:center}
+  .shop-card{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;text-align:left;align-items:center}
   .shop-card h3{grid-column:1}.shop-card .desc{grid-column:1;min-height:0}
   .shop-card .pips{grid-column:1;margin:2px 0 0}
   .shop-card .lvl{display:none}
   .shop-card .buy-btn{grid-column:2;grid-row:1/4;width:auto;margin-top:0;padding:9px 16px}
   .panel{padding:20px 18px}
 }
+/* Short viewports (landscape phones, scaled displays): compact the panel so
+   the whole menu incl. all 3 shop cards fits without scrolling (SB-011). */
+@media (max-height:680px){
+  .panel{padding:16px 20px}
+  .logo{font-size:clamp(28px,7vh,44px)}
+  .panel h1{font-size:20px;margin:2px 0 6px}
+  .shop{margin-top:12px}
+  .shop-card .desc{min-height:0}
+  #play-btn,#resume-btn{margin-top:12px;padding:11px 36px;font-size:17px}
+  .controls-note{margin-top:10px}
+  .run-stats{margin-top:8px;line-height:1.45}
+}
 @media (prefers-reduced-motion:reduce){
   .pop{animation-duration:.01s}
   .combo.pop-anim{animation:none}
   #timer.danger{animation:none}
+  .frenzy.on{animation:none}
 }

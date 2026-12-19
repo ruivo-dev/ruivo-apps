@@ -240,7 +240,11 @@ export class World {
       let x = Math.sin(a) * 58 * radial;
       let z = -95 - Math.cos(a) * 78 * radial;
       let y = 23 + Math.sin(a * 2 + yPhase) * 10 + (rng() - 0.5) * 5;
-      y = Math.max(9, Math.min(44, y));
+      // SB-006 gentle difficulty: later course rings climb (+0..5u) so the back
+      // half of the loop floats higher than the opening straight (ring 1 exempt
+      // via the i===0 override below; consecutive-step clamp still applies).
+      y += (i / (RING_COUNT - 1)) * 5 - 2;
+      y = Math.max(9, Math.min(48, y));
       if (i === 0) { x = 0; y = SPAWN.y; z = -16; }
       ringPts.push(new THREE.Vector3(x, y, z));
     }
@@ -394,7 +398,8 @@ export class World {
     const droneRings = [2, 5, 8, 11, 14];
     this.drones.forEach((dr, i) => {
       const rp = ringPts[droneRings[i] % RING_COUNT];
-      let x = rp.x, y = Math.min(62, rp.y + 5 + rng() * 5), z = rp.z;
+      // SB-006: later rescue drones hover a touch higher off their rings.
+      let x = rp.x, y = Math.min(64, rp.y + 5 + i * 1.5 + rng() * 5), z = rp.z;
       for (let tries = 0; tries < 12; tries++) {
         x = rp.x + (rng() - 0.5) * 2 + (rng() < 0.5 ? -1 : 1) * (8 + rng() * 7);
         z = rp.z + (rng() - 0.5) * 16;
