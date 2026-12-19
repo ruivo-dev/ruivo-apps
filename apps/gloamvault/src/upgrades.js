@@ -130,6 +130,32 @@ export const UPGRADES = [
       p.stats.regen += 0.5;
     },
   },
+  {
+    id: "keen-eye",
+    name: "Keen Eye",
+    icon: "◉",
+    rarity: "common",
+    max: 4,
+    tags: ["hunter", "crit"],
+    desc: "+4% crit chance, +10% crit damage",
+    apply: (p) => {
+      p.stats.critChance += 0.04;
+      p.stats.critMult += 0.1;
+    },
+  },
+  {
+    id: "gloam-lantern",
+    name: "Gloam Lantern",
+    icon: "⌾",
+    rarity: "common",
+    max: 4,
+    tags: ["arcane"],
+    desc: "+40 pickup radius, +0.3 HP per second",
+    apply: (p) => {
+      p.stats.pickupRadius += 40;
+      p.stats.regen += 0.3;
+    },
+  },
 
   // ---- Rare ---------------------------------------------------------
   {
@@ -251,6 +277,86 @@ export const UPGRADES = [
       p.stats.thorns += 14;
     },
   },
+  {
+    id: "hunters-mark",
+    name: "Hunter's Mark",
+    icon: "➹",
+    rarity: "rare",
+    max: 3,
+    tags: ["hunter", "crit"],
+    desc: "+8% crit chance, +20% damage to enemies below 30% HP",
+    apply: (p) => {
+      p.stats.critChance += 0.08;
+      p.stats.executioner += 0.2;
+    },
+  },
+  {
+    id: "sanguine-fang",
+    name: "Sanguine Fang",
+    icon: "❥",
+    rarity: "rare",
+    max: 3,
+    tags: ["blood", "swift"],
+    desc: "+3% lifesteal, +8% attack speed",
+    apply: (p) => {
+      p.stats.lifesteal += 0.03;
+      p.stats.attackRate *= 1.08;
+    },
+  },
+  {
+    id: "cinder-lash",
+    name: "Cinder Lash",
+    icon: "♨",
+    rarity: "rare",
+    max: 3,
+    tags: ["burn"],
+    desc: "+25% burn, +12 splash radius",
+    apply: (p) => {
+      p.stats.burn *= 1.25;
+      p.stats.splash += 12;
+    },
+  },
+  {
+    id: "bastion-heart",
+    name: "Bastion Heart",
+    icon: "▣",
+    rarity: "rare",
+    max: 3,
+    tags: ["bulwark"],
+    desc: "+10% max HP, contact foes take 10 damage",
+    apply: (p) => {
+      const gain = Math.round(p.stats.maxHp * 0.1);
+      p.stats.maxHp += gain;
+      p.stats.hp = Math.min(p.stats.maxHp, p.stats.hp + gain);
+      p.stats.thorns += 10;
+    },
+  },
+  {
+    id: "storm-sigil",
+    name: "Storm Sigil",
+    icon: "⌁",
+    rarity: "rare",
+    max: 2,
+    tags: ["storm", "arcane"],
+    desc: "-12% ability cooldown, +15% ability power",
+    apply: (p) => {
+      p.stats.abilityCd *= 0.88;
+      p.stats.abilityPower *= 1.15;
+    },
+  },
+  {
+    id: "splinter-core",
+    name: "Splinter Core",
+    icon: "✳",
+    rarity: "rare",
+    max: 3,
+    tags: ["projectile", "swift"],
+    desc: "+1 pierce, +6% attack speed",
+    apply: (p) => {
+      p.stats.pierce += 1;
+      p.stats.attackRate *= 1.06;
+    },
+  },
 
   // ---- Epic ---------------------------------------------------------
   {
@@ -287,6 +393,32 @@ export const UPGRADES = [
     desc: "Every 6th attack is a guaranteed critical",
     apply: (p) => {
       p.stats.overcharge = true;
+    },
+  },
+  {
+    id: "thunderhead",
+    name: "Thunderhead",
+    icon: "☈",
+    rarity: "epic",
+    max: 1,
+    tags: ["storm"],
+    desc: "+35% ability power, -10% ability cooldown",
+    apply: (p) => {
+      p.stats.abilityPower *= 1.35;
+      p.stats.abilityCd *= 0.9;
+    },
+  },
+  {
+    id: "ricochet-rune",
+    name: "Ricochet Rune",
+    icon: "⤴",
+    rarity: "epic",
+    max: 1,
+    tags: ["projectile"],
+    desc: "+1 projectile, +1 pierce",
+    apply: (p) => {
+      p.stats.projectiles += 1;
+      p.stats.pierce += 1;
     },
   },
 
@@ -510,6 +642,32 @@ export const TAG_BONUSES = {
         desc: "+10% damage",
         apply: (p) => {
           p.stats.damage *= 1.1;
+        },
+      },
+    ],
+  },
+  hunter: {
+    label: "Hunter",
+    tiers: [
+      {
+        count: 2,
+        desc: "+25% damage to low-HP enemies and +5% crit chance",
+        apply: (p) => {
+          p.stats.executioner += 0.25;
+          p.stats.critChance += 0.05;
+        },
+      },
+    ],
+  },
+  storm: {
+    label: "Storm",
+    tiers: [
+      {
+        count: 2,
+        desc: "+20% ability power and -10% ability cooldown",
+        apply: (p) => {
+          p.stats.abilityPower *= 1.2;
+          p.stats.abilityCd *= 0.9;
         },
       },
     ],
