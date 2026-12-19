@@ -17,6 +17,8 @@ import { drawHUD } from './hud.js';
 import { Warden } from './boss.js';
 import { ELEMENTS, STATUS, applyStatus, reactionFor } from './elements.js';
 import { loadMeta, saveMeta } from './save.js';
+import { makeHub, applyPermanent } from './hub.js';
+import { makeHubState, updateHub, drawHub } from './hub-ui.js';
 
 // ---------------------------------------------------------------- canvases
 function makeCanvas(w, h) {
@@ -59,8 +61,10 @@ const world = {
   input, audio, particles,
   player: null,
   hero: null,
-  mode: 'select',
+  mode: 'hub',
   selectIndex: 0,
+  hub: null,
+  hubState: null,
   ragdollsEnabled: false,
   enemies: [], ragdolls: [], texts: [], projectiles: [],
   chamber: null,
@@ -74,8 +78,13 @@ const world = {
   token: null,
   burst: { t: 0, x: 0, y: 0, color: '#ffffff', r: 0 },
   meta,
+  hub: null,
+  hubState: null,
   bounds: { x: PLAY.x, y: PLAY.y, w: PLAY.w, h: PLAY.h },
 };
+
+world.hub = makeHub(meta);
+world.hubState = makeHubState(meta);
 
 // ---------------------------------------------------------------- world API
 world.addText = (x, y, str, color, size = 5) => {
@@ -328,6 +337,7 @@ function newRun(heroId = 'ember') {
   world.mode = 'run';
   world.hero = hero;
   world.player = new Player(WW / 2, WH / 2, hero);
+  if (world.hub) applyPermanent(world.player, world.hub);
   world.enemies = [];
   world.ragdolls = [];
   world.texts = [];
@@ -417,6 +427,19 @@ function tick() {
 
   if (input.tap('mute')) audio.muted = !audio.muted;
 
+  if (world.mode === 'hub') {
+    const { launch, changed } = updateHub(input, world.hubState, world.hub);
+    if (changed) saveMeta(world.hub.meta);
+    if (world.hubState.muted !== audio.muted) audio.muted = world.hubState.muted;
+    if (launch) {
+      audio.init();
+      music.start(audio);
+      audio.play('select');
+      world.mode = 'select';
+    }
+    return;
+  }
+
   if (world.mode === 'select') {
     const n = HERO_ORDER.length;
     if (input.tap('left') || input.tap('up')) world.selectIndex = (world.selectIndex + n - 1) % n;
@@ -436,6 +459,11 @@ function tick() {
   if (world.dead) {
     updateTexts(STEP);
     if (input.tap('restart', 0.4)) newRun(world.hero ? world.hero.id : 'ember');
+    if (input.tap('pause', 0.4)) {
+      world.dead = false;
+      world.mode = 'hub';
+      world.hubState = makeHubState(world.hub.meta);
+    }
     return;
   }
 
@@ -720,7 +748,11 @@ function composite() {
     vctx.globalCompositeOperation = 'source-over';
   }
 
-  drawHUD(vctx, world);
+  if (world.mode === 'hub') {
+    drawHub(vctx, world.hubState, world.hub, world, world.clock);
+  } else {
+    drawHUD(vctx, world);
+  }
 }
 
 function snap(v) { return Math.round(v / PX) * PX; }

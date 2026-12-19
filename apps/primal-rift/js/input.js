@@ -12,6 +12,7 @@ const BIND = {
   KeyE: 'special', KeyC: 'special',
   KeyQ: 'ult',
   Escape: 'pause', KeyP: 'pause',
+  Tab: 'tab',
   Enter: 'confirm',
   Digit1: 'b1', Digit2: 'b2', Digit3: 'b3',
   KeyR: 'restart',

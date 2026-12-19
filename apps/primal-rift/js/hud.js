@@ -224,7 +224,7 @@ function drawDeath(ctx, world) {
   text(ctx, 'YOU FELL', SW / 2, SH / 2 - 90, 52, '#ff5d6c', 'center');
   text(ctx, `${world.hero ? world.hero.name + ' · ' : ''}DEPTH ${world.depth} · ${world.player.kills} SLAIN`, SW / 2, SH / 2 - 30, 18, '#d8b0b8', 'center');
   text(ctx, `+${world.embersEarned} EMBERS BANKED`, SW / 2, SH / 2 + 10, 16, '#ffcf6d', 'center');
-  text(ctx, 'PRESS R TO RISE AGAIN', SW / 2, SH / 2 + 80, 18, '#f0e6cc', 'center');
+  text(ctx, 'PRESS R TO RISE AGAIN · ESC FOR THE THRESHOLD', SW / 2, SH / 2 + 80, 18, '#f0e6cc', 'center');
 }
 
 const PREVIEW_CACHE = {};
