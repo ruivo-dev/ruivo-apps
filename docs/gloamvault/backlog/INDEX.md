@@ -23,5 +23,5 @@ Updated: 2026-12-19 · 19 items
 | GV-015 | GS-4 | Enemy and boss silhouette pass | done | gloamvault |
 | GV-016 | GS-4 | Living environment and impact anticipation | done | gv-atmosphere |
 | GV-017 | GS-4 | UI anti-slop audit and cleanup | done | gv-ui |
-| GV-018 | GS-1 | Content and balance wave | claimed | gv-content |
+| GV-018 | GS-1 | Content and balance wave | done | gv-content |
 | GV-019 | GS-4 | Arena dressing and light pools | done | gloamvault |

@@ -1,5 +1,14 @@
 # Gloamvault changelog
 
+## 0.10.0 - 2026-12-19
+
+- 10 new relics with real build identities and two new synergy sets
+  (Hunter, Storm).
+- Rift Spitter kite band tightened: melee classes can now finish a room
+  against a lone spitter.
+- Floor modifiers that change how each floor plays.
+- Difficulty curve retuned across floors 1-5; the numbers and reasoning live
+  in `docs/gloamvault/balance.md`.
 ## 0.9.1 - 2026-12-19
 
 - Projectile trails behind player shots and enemy hit-punch reactions.
