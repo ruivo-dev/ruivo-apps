@@ -1127,18 +1127,23 @@ const STORM_HIT_PENALTY = 50;   // small score penalty on a strike hit
 const STORM_NEAR_BONUS = 100;   // reward for skimming a bolt (< radius*2)
 const STORM_HIT_RADIUS = 5;     // fallback when a hazard omits radius
 const _hazPoint = new THREE.Vector3();
+const _hazP = { x: 0, y: 0, z: 0 }; // reused: no per-frame allocation in the hazard loop
 
-function hazardXYZ(h) {
+// Reads a hazard pos (Vector3, array or {x,y,z}) into `out`; false if unusable.
+function hazardXYZ(h, out) {
   const p = h?.pos || h?.position;
-  if (!p) return null;
+  if (!p) return false;
   if (Array.isArray(p)) {
-    const x = +p[0], y = +p[1], z = +p[2];
-    return Number.isFinite(x) ? { x, y: Number.isFinite(y) ? y : 0, z: Number.isFinite(z) ? z : 0 } : null;
+    const x = +p[0];
+    if (!Number.isFinite(x)) return false;
+    out.x = x; out.y = Number.isFinite(+p[1]) ? +p[1] : 0; out.z = Number.isFinite(+p[2]) ? +p[2] : 0;
+    return true;
   }
   if (typeof p.x === "number") {
-    return { x: p.x, y: Number.isFinite(p.y) ? p.y : 0, z: Number.isFinite(p.z) ? p.z : 0 };
+    out.x = p.x; out.y = Number.isFinite(p.y) ? p.y : 0; out.z = Number.isFinite(p.z) ? p.z : 0;
+    return true;
   }
-  return null;
+  return false;
 }
 function hazardKey(h, p) {
   return `${Number.isFinite(h?.id) ? h.id : "?"}@${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}`;
@@ -1192,8 +1197,8 @@ function updateHazards() {
   for (const h of hazards) {
     if (!h) continue;
     if (Number.isFinite(h.ttl) && h.ttl <= 0) continue;
-    const p = hazardXYZ(h);
-    if (!p) continue;
+    if (!hazardXYZ(h, _hazP)) continue;
+    const p = _hazP;
     const radius = Number.isFinite(h.radius) && h.radius > 0 ? h.radius : STORM_HIT_RADIUS;
     const dist = Math.hypot(hero.position.x - p.x, hero.position.y - p.y, hero.position.z - p.z);
     if (dist <= radius) {
@@ -1369,7 +1374,9 @@ try {
       if (!arr) return null;
       const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
       const rec = {
-        pos: { x: num(h.x), y: num(h.y), z: num(h.z) },
+        // Real Vector3, matching SB-019's hazard contract (its world code may
+        // call vector methods on pos; plain objects would only suit my reader).
+        pos: new THREE.Vector3(num(h.x), num(h.y), num(h.z)),
         radius: num(h.radius, 5), ttl: num(h.ttl, 30),
         id: Number.isFinite(h.id) ? h.id : hazardQaId++,
       };

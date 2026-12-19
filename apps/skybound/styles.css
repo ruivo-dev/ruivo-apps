@@ -19,7 +19,7 @@ body[data-state="menu"] #mode-chip,body[data-state="over"] #mode-chip{display:no
 
 /* SB-020 Storm Rush strike flash: one CSS opacity pulse per hit (no per-frame cost) */
 #storm-flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:9;transition:opacity .32s}
-#storm-flash.go{opacity:.78;transition:opacity .03s}
+#storm-flash.go{opacity:.7;transition:opacity .03s}
 
 /* Combo: big, pops on every hit, drains underneath */
 .combo-wrap{position:fixed;top:15%;left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;text-align:center;width:min(70vw,420px)}
