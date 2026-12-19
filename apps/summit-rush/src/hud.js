@@ -65,6 +65,21 @@ function titleCase(text) {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
 }
 
+// Three-slot star row (filled / empty) for a mountain's achievements.
+function starRow(stars = []) {
+  const el = document.createElement("span");
+  el.className = "stars";
+  el.setAttribute("role", "img");
+  el.setAttribute("aria-label", `${stars.filter(Boolean).length} of ${stars.length} stars`);
+  for (const on of stars) {
+    const s = document.createElement("span");
+    s.className = on ? "star on" : "star";
+    s.textContent = "★";
+    el.appendChild(s);
+  }
+  return el;
+}
+
 // Deterministic mountain silhouette for a map card, from its id + difficulty.
 function mountainArt(map = {}) {
   const NS = "http://www.w3.org/2000/svg";
@@ -186,6 +201,7 @@ export class Hud {
     this.mapPicker = $("pick-map");
     this.charTagline = $("char-tagline");
     this.menuLevel = $("menu-level");
+    this.dailyBtn = $("btn-daily");
     this.soundBtn = $("btn-sound");
     this.over = $("over");
     this.overEyebrow = $("over-eyebrow");
@@ -200,6 +216,7 @@ export class Hud {
     this.overBest = $("over-best");
     this.overGrade = $("over-grade");
     this.overGradeLabel = $("over-grade-label");
+    this.overMedal = $("over-medal");
     this.overPersonal = $("over-personal");
     this.shareBtn = $("btn-share");
     this.pauseOverlay = $("pause");
@@ -643,6 +660,7 @@ export class Hud {
         best.className = "map-best";
         best.textContent = this.#mapBestLabel(it);
         meta.appendChild(best);
+        if (Array.isArray(it.stars)) meta.appendChild(starRow(it.stars));
         card.appendChild(meta);
       }
 
@@ -715,6 +733,13 @@ export class Hud {
     this.setSoundState(!muted);
   }
 
+  // Today's daily-challenge label under the mountain rail.
+  setDaily(text) {
+    if (!this.dailyBtn) return;
+    this.dailyBtn.textContent = text || "";
+    this.dailyBtn.classList.toggle("hidden", !text);
+  }
+
   setSoundState(on) {
     if (!this.soundBtn) return;
     this.soundBtn.classList.toggle("off", !on);
@@ -759,6 +784,8 @@ export class Hud {
     levelUp = false,
     unlocks = [],
     mapId,
+    medal = null,
+    medalNext = 0,
   } = {}) {
     if (this.overEyebrow) this.overEyebrow.textContent = eyebrow;
     if (this.overTitle) this.overTitle.textContent = title;
@@ -784,6 +811,16 @@ export class Hud {
       this.overGrade.className = `grade grade-${g.toLowerCase()}`;
     }
     if (this.overGradeLabel) this.overGradeLabel.textContent = GRADE_COPY[g] ?? "";
+
+    if (this.overMedal) {
+      if (medal) {
+        this.overMedal.textContent = `${medal} medal`;
+        this.overMedal.className = `over-medal medal-${medal}`;
+      } else {
+        this.overMedal.textContent = `Bronze at ${fmt(medalNext)}`;
+        this.overMedal.className = "over-medal";
+      }
+    }
 
     const map = mapById(mapId || this.selectedMapId || this.profile?.selectedMap);
     const personal = score > 0 && score >= best;

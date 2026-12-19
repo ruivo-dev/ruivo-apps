@@ -19,9 +19,11 @@ thread prompt - agents never self-assign.
 | WS-5 | Characters | SR-09, SR-10 |
 | WS-6 | Mountains | SR-11, SR-12 |
 | WS-7 | Progression UX | SR-13, SR-14 |
+| WS-8 | Depth & mastery | SR-16 - SR-20 |
 | WS-5 | Characters | SR-09, SR-10 |
 | WS-6 | Mountains | SR-11, SR-12 |
 | WS-7 | Progression UX | SR-13, SR-14 |
+| WS-8 | Depth & mastery | SR-16 - SR-20 |
 
 ## Progression foundation (shipped by the orchestrator)
 

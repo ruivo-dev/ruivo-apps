@@ -130,6 +130,8 @@ export class Player {
     this.trickActive = false;
     this.trickDir = 0;
     this.trickAngle = 0;
+    this.skim = 0;
+    this.skimDistance = 0;
     this._trickTime = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
@@ -164,6 +166,8 @@ export class Player {
     this.trickActive = false;
     this.trickDir = 0;
     this.trickAngle = 0;
+    this.skim = 0;
+    this.skimDistance = 0;
     this._trickTime = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
@@ -241,7 +245,7 @@ export class Player {
     if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
     if (this.trickActive) drag *= 0.75; // brief speed bonus window
     this.speed += (gravityAlong * grav - drag * this.speed * this.speed) * dt;
-    const cap = this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED;
+    const cap = (this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED) + (this.skim || 0) * 16;
     this.speed = THREE.MathUtils.clamp(this.speed, MIN_SPEED, cap);
     this.stall = THREE.MathUtils.clamp((STALL_SPEED - this.speed) / (STALL_SPEED - MIN_SPEED), 0, 1);
 
@@ -287,6 +291,16 @@ export class Player {
         this.nearMisses++;
         setTimeout(() => { c.skimmed = false; }, 1500);
       }
+    }
+
+    // Ground effect: skimming the slope at speed is faster (and braver).
+    const alt = this.pos.y - ground;
+    this.skim = alt < 14 && this.speed > 34
+      ? THREE.MathUtils.clamp(1 - alt / 14, 0, 1)
+      : 0;
+    if (this.skim > 0) {
+      this.speed = Math.min(this.speed + 16 * this.skim * dt, MAX_SPEED * 1.2);
+      this.skimDistance += this.speed * dt * this.skim;
     }
 
     if (this.pos.z < (this.world.finishZ ?? COURSE.finishZ)) this.finished = true;

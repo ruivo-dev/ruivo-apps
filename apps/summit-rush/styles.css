@@ -1157,3 +1157,45 @@ kbd {
 .flyer-rail .card-top { flex-direction: column; align-items: stretch; gap: 4px; }
 .flyer-rail .card-heading { text-align: center; }
 .flyer-rail .card-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- medals & stars ---------- */
+
+.over-medal {
+  margin: 8px 0 14px;
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border: 1px solid var(--line);
+  color: var(--dim);
+}
+
+.over-medal.medal-gold { color: #ffd76a; border-color: rgba(255, 215, 106, 0.5); background: rgba(255, 215, 106, 0.1); }
+.over-medal.medal-silver { color: #d7e2ee; border-color: rgba(215, 226, 238, 0.45); background: rgba(215, 226, 238, 0.08); }
+.over-medal.medal-bronze { color: #e0a276; border-color: rgba(224, 162, 118, 0.45); background: rgba(224, 162, 118, 0.08); }
+
+.stars { display: inline-flex; gap: 2px; margin-left: 6px; }
+.stars .star { font-size: 11px; line-height: 1; color: rgba(255, 255, 255, 0.18); }
+.stars .star.on { color: var(--accent); text-shadow: 0 0 8px rgba(255, 184, 77, 0.6); }
+
+/* ---------- daily challenge ---------- */
+
+.daily-btn {
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--dim);
+  font: 600 11px/1.2 var(--font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.daily-btn:hover { color: var(--ink); border-color: var(--accent); }

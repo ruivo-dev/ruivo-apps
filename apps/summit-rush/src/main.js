@@ -16,10 +16,15 @@ import {
   isCharacterUnlocked,
   isMapUnlocked,
   xpForLevel,
+  medalFor,
+  medalTargets,
+  starsFor,
 } from "./profile.js";
 import { createFlyerModel, updateFlyerModel, disposeFlyerModel } from "./models.js";
 import { renderFlyerPortraits } from "./portraits.js";
 import { Snowfall, PowderSpray } from "./particles.js";
+import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
+import { dailyEntry } from "./daily.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -58,12 +63,13 @@ const sound = new Sound();
 let world = null;
 let builtMapId = null;
 
-function ensureWorld(map) {
-  if (world && builtMapId === map.id) return;
+function ensureWorld(map, seedOverride = null, keyOverride = null) {
+  const key = keyOverride ?? map.id;
+  if (world && builtMapId === key) return;
   if (world) world.dispose();
-  world = new World(scene, map.seed);
+  world = new World(scene, seedOverride ?? map.seed, { map });
   world.finishZ = map.finishZ;
-  builtMapId = map.id;
+  builtMapId = key;
   player.world = world;
   player.reset();
   applyMapSky(map);
@@ -96,6 +102,7 @@ function renderPickers() {
         id: m.id,
         name: m.name,
         sub: p.bestScore > 0 ? `best ${p.bestScore.toLocaleString("en-US")}` : m.tagline,
+        stars: starsFor(m, profile.bestByMap?.[m.id] || {}),
         locked: !isMapUnlocked(profile, m.id),
         unlockHint: `reach level ${m.unlockLevel}`,
       };
@@ -130,11 +137,17 @@ let distance = 0;
 let rings = 0;
 let score = 0;
 let topSpeed = 0;
+let outro = null; // { kind: "crash" | "finish", t } - hit-stop / runout before the summary
+let activeDaily = null;
+let ghostRecorder = null;
+let ghostPlayer = null;
 
-function startRun() {
-  const map = mapById(profile.selectedMap);
+function startRun(daily = null) {
+  activeDaily = daily;
+  const map = daily ? daily.map : mapById(profile.selectedMap);
   currentMap = map;
-  ensureWorld(map);
+  if (daily) ensureWorld(map, daily.seed, `daily:${daily.date}`);
+  else ensureWorld(map);
   player.applyCharacter(characterById(profile.selectedCharacter));
   player.wind = map.wind ?? 0;
   player.reset();
@@ -143,6 +156,17 @@ function startRun() {
   rings = 0;
   score = 0;
   topSpeed = 0;
+  outro = null;
+
+  // Personal-best ghost (skipped on daily runs: different seed each day).
+  ghostPlayer?.dispose();
+  ghostPlayer = new GhostPlayer(
+    scene,
+    characterById(profile.selectedCharacter),
+    daily ? null : loadGhost(map.id),
+  );
+  ghostRecorder = new GhostRecorder();
+
   chase.snap(player);
   hud.showStart(false);
   hud.hideOver();
@@ -160,7 +184,19 @@ function crashTitle(kind) {
 
 function endRun(finished) {
   state = "over";
+  outro = null;
   hud.setPlaying(false);
+
+  saveGhost(currentMap.id, score, ghostRecorder?.samples || []);
+  ghostRecorder = null;
+  ghostPlayer?.dispose();
+  ghostPlayer = null;
+
+  if (activeDaily) {
+    const prev = profile.daily?.date === activeDaily.date ? profile.daily.best || 0 : 0;
+    profile.daily = { date: activeDaily.date, best: Math.max(prev, score) };
+    activeDaily = null;
+  }
 
   const result = grantRun(profile, {
     mapId: currentMap.id,
@@ -173,6 +209,7 @@ function endRun(finished) {
   saveProfile(profile);
 
   const best = profile.bestByMap[currentMap.id]?.score ?? score;
+  const targets = medalTargets(currentMap);
   hud.showOver({
     eyebrow: finished ? "Run complete" : "Run over",
     title: finished ? "Valley runout. Butter." : crashTitle(player.crashedInto),
@@ -181,6 +218,9 @@ function endRun(finished) {
     rings,
     score,
     best,
+    mapId: currentMap.id,
+    medal: medalFor(currentMap, score),
+    medalNext: targets.bronze,
     xp: result.xpGained,
     level: profile.level,
     levelUp: result.levelUps > 0,
@@ -191,8 +231,8 @@ function endRun(finished) {
   renderPickers();
 }
 
-document.getElementById("btn-start").addEventListener("click", startRun);
-document.getElementById("btn-again").addEventListener("click", startRun);
+document.getElementById("btn-start").addEventListener("click", () => startRun());
+document.getElementById("btn-again").addEventListener("click", () => startRun());
 const soundBtn = document.getElementById("btn-sound");
 soundBtn.addEventListener("click", () => {
   const on = sound.toggle();
@@ -201,6 +241,16 @@ soundBtn.addEventListener("click", () => {
 addEventListener("keydown", (e) => {
   if (state === "over" && (e.code === "Enter" || e.code === "Space" || e.code === "KeyR")) startRun();
 });
+
+// Daily challenge: one mountain + seed per day, shared by everyone.
+const dailyBtn = document.getElementById("btn-daily");
+function renderDaily() {
+  const d = dailyEntry();
+  const best = profile.daily?.date === d.date ? profile.daily.best : 0;
+  hud.setDaily(`Daily · ${d.map.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}`);
+}
+dailyBtn?.addEventListener("click", () => startRun(dailyEntry()));
+renderDaily();
 
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
@@ -211,12 +261,34 @@ addEventListener("resize", () => {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const rawDt = Math.min((now - last) / 1000, 0.05);
   last = now;
   input.update();
 
+  // Outro timing: hit-stop + slow-mo after a crash, auto-flare after a finish.
+  let timeScale = 1;
+  if (outro) {
+    outro.t += rawDt;
+    if (outro.kind === "crash") timeScale = outro.t < 0.16 ? 0 : outro.t < 0.8 ? 0.35 : 1;
+    if (outro.t > (outro.kind === "crash" ? 1.15 : 1.9)) {
+      const kind = outro.kind;
+      outro = null;
+      endRun(kind === "finish");
+    }
+  }
+  const dt = rawDt * timeScale;
+
   if (state === "flying") {
+    const realInput = player.input;
+    if (outro?.kind === "finish") {
+      // Ride the runout: pull up and flare into the valley floor.
+      player.input = { pitch: 1, roll: 0, tuck: false, flare: true, trick: 0 };
+    }
     player.update(dt);
+    if (outro?.kind === "finish") player.input = realInput;
+
+    ghostRecorder?.update(player, dt);
+    ghostPlayer?.update(dt);
 
     const ring = world.checkRing(player.pos);
     if (ring) {
@@ -227,14 +299,14 @@ function frame(now) {
 
     distance = Math.max(distance, COURSE.startZ - player.pos.z);
     topSpeed = Math.max(topSpeed, player.speed * 3.6);
-    score = Math.round(distance) + rings * 250 + player.nearMisses * 10;
+    score = Math.round(distance) + rings * 250 + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
     hud.update({ speedKmh: player.speed * 3.6, altitude: player.altitude, score, distance, rings });
     sound.setSpeed(player.speed);
     speedLines.update(player, dt);
     chase.update(player, dt);
 
-    if (!player.alive) endRun(false);
-    else if (player.finished) endRun(true);
+    if (!player.alive && !outro) outro = { kind: "crash", t: 0 };
+    else if (player.finished && !outro) outro = { kind: "finish", t: 0 };
   } else if (state === "menu") {
     // Cinematic vista: high behind the summit, drifting gently, looking down
     // the valley the run will follow.
@@ -276,5 +348,7 @@ window.__summitRush = {
   get map() { return currentMap; },
   startRun,
   get state() { return state; },
+  get outro() { return outro; },
+  get ghost() { return ghostPlayer; },
   xpForLevel,
 };
