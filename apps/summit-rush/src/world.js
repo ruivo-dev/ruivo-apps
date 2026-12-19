@@ -163,6 +163,23 @@ function snowTexture() {
   return (_snowTex ??= makeSnowTexture());
 }
 
+// Soft dark blob used to ground props on the terrain.
+let _shadowTex = null;
+function shadowTexture() {
+  if (_shadowTex) return _shadowTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "rgba(0,0,0,0.55)");
+  g.addColorStop(0.55, "rgba(0,0,0,0.3)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  _shadowTex = new THREE.CanvasTexture(c);
+  return _shadowTex;
+}
+
 // Terrain material: a MeshStandardMaterial patched with procedural rock
 // strata, granular snow and normal perturbation. No texture files - all
 // evaluated in world space so detail never repeats visibly.
@@ -252,8 +269,8 @@ float tfbm(vec2 p) {
     vec3 tint = mix(snowTint, rockTint, rockAmt);
     // Baked HD detail: sharp rock grain and fine snow, triplanar so the
     // pattern never lines up with the mesh or repeats along the valley.
-    vec3 rockTex = triSample(uRock, wp, wn, 0.18);
-    vec3 snowTex = triSample(uSnow, wp, wn, 0.18);
+    vec3 rockTex = triSample(uRock, wp, wn, 0.18) * 0.62 + triSample(uRock, wp, wn, 0.045) * 0.38;
+    vec3 snowTex = triSample(uSnow, wp, wn, 0.18) * 0.65 + triSample(uSnow, wp, wn, 0.07) * 0.35;
     vec3 texMod = mix(snowTex * 1.05, rockTex * 2.05, rockAmt);
     tint *= texMod;
     diffuseColor.rgb *= clamp(mix(vec3(1.0), tint, fade), vec3(0.18), vec3(1.65));
@@ -470,8 +487,8 @@ export class World {
   #buildTerrain() {
     const width = COURSE.halfWidth * 2;
     const length = COURSE.terrainFromZ - COURSE.terrainToZ;
-    const segX = 260;
-    const segZ = 760;
+    const segX = 340;
+    const segZ = 900;
     const geo = new THREE.PlaneGeometry(width, length, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     // Center of the plane sits at z = midway between the bounds.
@@ -522,12 +539,38 @@ export class World {
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    // Cheap sky occlusion: steep faces catch less sky light, which reads as
-    // depth on the walls without any shadow map.
+    // Curvature ambient occlusion straight off the height grid: gullies and
+    // valley floors darken, ridge lines catch light. No extra height samples.
     {
+      const nx = segX + 1;
+      const nz = segZ + 1;
+      const heights = new Float32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) heights[i] = pos.getY(i);
+      for (let iz = 0; iz < nz; iz++) {
+        for (let ix = 0; ix < nx; ix++) {
+          const i = iz * nx + ix;
+          let sum = 0;
+          let n = 0;
+          for (let dz = -1; dz <= 1; dz++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (!dx && !dz) continue;
+              const jz = iz + dz;
+              const jx = ix + dx;
+              if (jz < 0 || jz >= nz || jx < 0 || jx >= nx) continue;
+              sum += heights[jz * nx + jx];
+              n++;
+            }
+          }
+          const ao = THREE.MathUtils.clamp(1 + (heights[i] - sum / Math.max(1, n)) * 0.01, 0.6, 1.12);
+          colors[i * 3] *= ao;
+          colors[i * 3 + 1] *= ao;
+          colors[i * 3 + 2] *= ao;
+        }
+      }
+      // Steep faces also catch less sky.
       const nrm = geo.attributes.normal;
       for (let i = 0; i < nrm.count; i++) {
-        const ao = 0.7 + 0.3 * Math.max(0, nrm.getY(i));
+        const ao = 0.82 + 0.18 * Math.max(0, nrm.getY(i));
         colors[i * 3] *= ao;
         colors[i * 3 + 1] *= ao;
         colors[i * 3 + 2] *= ao;
@@ -587,7 +630,46 @@ export class World {
     ];
 
     const total = 1500 + this.difficulty * 220;
+    this._shadowT = [];
     for (const sp of species) this.#plantSpecies(sp, Math.round(total * sp.share));
+    this.#buildTreeShadows();
+  }
+
+  // Soft contact shadows under the forest so trees sit in the ground.
+  #buildTreeShadows() {
+    const list = this._shadowT || [];
+    if (!list.length) return;
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      map: shadowTexture(),
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+    mesh.frustumCulled = false;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const nrm = new THREE.Vector3();
+    const e = 8;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      const hx = heightAt(t.x + e, t.z) - heightAt(t.x - e, t.z);
+      const hz = heightAt(t.x, t.z + e) - heightAt(t.x, t.z - e);
+      nrm.set(-hx, 2 * e, -hz).normalize();
+      p.set(t.x + nrm.x * 0.5, t.h + nrm.y * 0.5, t.z + nrm.z * 0.5);
+      q.setFromUnitVectors(up, nrm);
+      const r = 5.5 * t.s;
+      sc.set(r, 1, r);
+      m.compose(p, q, sc);
+      mesh.setMatrixAt(i, m);
+    }
+    this.root.add(mesh);
   }
 
   // One instanced species, scattered along the valley.
@@ -625,7 +707,10 @@ export class World {
       const v = 0.82 + this.rand() * 0.26;
       color.setRGB(v, v, v);
       mesh.setColorAt(placed, color);
-      if (sp.collider) this.#addCollider({ x, z, r: sp.collider * s, top: sp.top * s, kind: "tree" });
+      if (sp.collider) {
+        this.#addCollider({ x, z, r: sp.collider * s, top: sp.top * s, kind: "tree" });
+        this._shadowT?.push({ x, z, h, s });
+      }
       placed++;
     }
     mesh.count = placed;
@@ -636,7 +721,7 @@ export class World {
 
   // Scatter one instanced rock shape along the slopes.
   #placeRocks(geo, count, { minS = 3, spanS = 14, slopeMin = 0.45, maxH = 1300, colliderMin = 8, stretch = [0.5, 1.1] } = {}) {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+    const mat = new THREE.MeshStandardMaterial({ map: rockTexture(), color: 0xffffff, roughness: 1, flatShading: true });
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     mesh.frustumCulled = false;
 
@@ -670,7 +755,7 @@ export class World {
       mesh.setMatrixAt(placed, m);
       // Keep the stone readable: dark albedo turns to black under the
       // bright snow, so stay in a warm mid-grey range with variation.
-      color.setHSL(0.08 + this.rand() * 0.03, 0.1 + this.rand() * 0.08, 0.36 + this.rand() * 0.22);
+      color.setHSL(0.08 + this.rand() * 0.03, 0.1 + this.rand() * 0.08, 0.62 + this.rand() * 0.28);
       mesh.setColorAt(placed, color);
       if (s > colliderMin) this.#addCollider({ x, z, r: s * 0.8, top: s * 1.4, kind: "rock" });
       placed++;
