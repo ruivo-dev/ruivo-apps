@@ -1,8 +1,12 @@
 // SB-005 owns this file. Contract: docs/skybound-design.md
 // Pure persistence logic: versioned localStorage schema, shard bank,
 // thrust/dash/magnet upgrades, top-5 scores, daily seed. No DOM, no three.
+// SB-026 adds the player-settings schema (v2) and the colorblind-safe ring
+// palettes. Still pure data/logic: no DOM, no three.
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+// Storage key stays v1 on purpose: the version lives inside the payload, so
+// existing v1 saves are read and migrated in place instead of being orphaned.
 export const META_KEY = "skybound-meta-v1";
 // SB-020: game modes. Classic = the original 90s run; Storm Rush = 60s in the
 // storm quarter with lightning hazards. Bests are tracked per mode.
@@ -20,6 +24,92 @@ export const UPGRADES = [
 
 const UPGRADE_IDS = UPGRADES.map((u) => u.id);
 
+// SB-026: player settings. This descriptor is the single source of truth for
+// defaults, limits and enum values, so the settings UI (SB-027) and the
+// normalize/get/set helpers below can never drift apart.
+export const SETTINGS = Object.freeze({
+  sensitivity: Object.freeze({ type: "number", def: 1.0, min: 0.4, max: 2.5, step: 0.05, label: "Look sensitivity" }),
+  invertY: Object.freeze({ type: "boolean", def: false, label: "Invert Y" }),
+  reducedMotion: Object.freeze({ type: "boolean", def: false, label: "Reduced motion" }),
+  colorblind: Object.freeze({ type: "enum", def: "off", values: Object.freeze(["off", "deuteranopia", "protanopia", "tritanopia"]), label: "Colorblind mode" }),
+  fov: Object.freeze({ type: "number", def: 62, min: 50, max: 80, step: 1, label: "Field of view" }),
+  highContrast: Object.freeze({ type: "boolean", def: false, label: "High contrast" }),
+});
+export const SETTING_KEYS = Object.freeze(Object.keys(SETTINGS));
+
+// SB-026: base ring palette in world ring order (core cyan/pink, sunset
+// amber/rose, storm violet/indigo). Plain hex strings so any consumer can do
+// new THREE.Color(hex) or use it as a CSS value.
+export const RING_COLORS = Object.freeze([
+  "#22d3ee", "#f472b6", "#ffb020", "#ff6b4a", "#a78bfa", "#818cf8",
+]);
+
+// Colorblind-safe variants, same length/order contract as RING_COLORS. Chosen
+// to stay pairwise distinct after simulating each deficiency (Machado 2009,
+// severity 1.0): the base palette collapses violet/indigo under protanopia and
+// red/green pairs elsewhere, so each mode gets its own re-map.
+export const RING_PALETTES = Object.freeze({
+  off: RING_COLORS,
+  deuteranopia: Object.freeze(["#22d3ee", "#7cfc9a", "#f0e442", "#d55e00", "#009e73", "#0072b2"]),
+  protanopia: Object.freeze(["#22d3ee", "#7cfc9a", "#facc15", "#d55e00", "#818cf8", "#f43f5e"]),
+  tritanopia: Object.freeze(["#00e5ff", "#0072b2", "#f0e442", "#d55e00", "#cc79a7", "#b388ff"]),
+});
+
+const BOOL_TRUE = new Set([true, 1, "1", "true", "on", "yes"]);
+const BOOL_FALSE = new Set([false, 0, "0", "false", "off", "no"]);
+
+// Validates/clamps one setting value. Unknown keys -> undefined. Invalid or
+// missing values fall back to the descriptor default; numeric strings from
+// hand-edited saves are accepted, out-of-range numbers are clamped.
+export function normalizeSetting(key, value) {
+  const spec = SETTINGS[key];
+  if (!spec) return undefined;
+  if (spec.type === "boolean") {
+    const v = typeof value === "string" ? value.trim().toLowerCase() : value;
+    if (BOOL_TRUE.has(v)) return true;
+    if (BOOL_FALSE.has(v)) return false;
+    return spec.def;
+  }
+  if (spec.type === "number") {
+    if (value === null || value === undefined || value === "") return spec.def;
+    const n = Number(value);
+    if (Number.isNaN(n)) return spec.def;
+    return Math.min(spec.max, Math.max(spec.min, n));
+  }
+  const id = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return spec.values.includes(id) ? id : spec.def;
+}
+
+export function defaultSettings() {
+  const out = {};
+  for (const key of SETTING_KEYS) out[key] = SETTINGS[key].def;
+  return out;
+}
+
+// Reads one setting off a meta object (partial/corrupt shapes safe).
+export function getSetting(meta, key) {
+  if (!SETTINGS[key]) return undefined;
+  const raw = meta && meta.settings && typeof meta.settings === "object" ? meta.settings[key] : undefined;
+  return normalizeSetting(key, raw);
+}
+
+// Mutates meta.settings[key] with the normalized value and returns it.
+// Unknown key or non-object meta -> undefined, no mutation.
+export function setSetting(meta, key, value) {
+  if (!meta || typeof meta !== "object" || !SETTINGS[key]) return undefined;
+  const v = normalizeSetting(key, value);
+  if (!meta.settings || typeof meta.settings !== "object") meta.settings = defaultSettings();
+  meta.settings[key] = v;
+  return v;
+}
+
+// Ring colors for a colorblind mode; unknown modes fall back to the base
+// palette. Returns a fresh array so callers may mutate/sort it freely.
+export function paletteFor(colorblind) {
+  const id = normalizeSetting("colorblind", colorblind);
+  return (RING_PALETTES[id] || RING_PALETTES.off).slice();
+}
+
 export function defaultMeta() {
   return {
     version: SCHEMA_VERSION,
@@ -30,6 +120,7 @@ export function defaultMeta() {
     scores: [], // top 5: [{ score, date }] newest schema; plain numbers migrate in
     muted: false,
     hints: { featherSeen: false }, // SB-017: SB-012 first-run hint flag (was its own localStorage key)
+    settings: defaultSettings(), // SB-026: sensitivity/invertY/reducedMotion/colorblind/fov/highContrast
   };
 }
 
@@ -87,6 +178,11 @@ export function normalizeMeta(raw) {
   // flat legacy spellings so any partial/hand-edited save still sanitizes.
   const rawHints = raw.hints && typeof raw.hints === "object" ? raw.hints : {};
   m.hints.featherSeen = rawHints.featherSeen === true || raw.featherSeen === true || raw.featherHintSeen === true;
+  // SB-026: settings schema (v2). v1 saves have no `settings` at all, so every
+  // field normalizes independently: missing/partial/corrupt objects fill from
+  // descriptor defaults, valid values survive, out-of-range values clamp.
+  const rawSettings = raw.settings && typeof raw.settings === "object" && !Array.isArray(raw.settings) ? raw.settings : {};
+  for (const key of SETTING_KEYS) m.settings[key] = normalizeSetting(key, rawSettings[key]);
   return m;
 }
 
@@ -209,15 +305,16 @@ export function dailySeed(date) {
 export function mulberry32(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
 // Self-test (Node, fake localStorage). Repo has no package.json type:module,
-// so import a .mjs copy of this file:
-//   cp apps/skybound/meta.js /tmp/meta.mjs
+// so import a .mjs copy of this file (keep scratch inside the worktree):
+//   mkdir -p .sb-scratch && cp apps/skybound/meta.js .sb-scratch/meta.mjs
 //   node --input-type=module -e "
 //     const s = new Map(); globalThis.localStorage = { getItem: k => s.get(k) ?? null, setItem: (k,v)=>s.set(k,v) };
-//     const m = await import('/tmp/meta.mjs');
+//     const m = await import('./.sb-scratch/meta.mjs');
 //     let meta = m.loadMeta(); meta.shards = 200;
 //     console.log(m.buyUpgrade(meta,'thrust'), m.nextCost('thrust',meta), m.multipliers(meta));
 //     console.log(m.addScore(meta, 1200, '2026-12-19'), m.addScore(meta, 300), meta.best);
 //     console.log(m.setModeBest(meta,'storm',900), m.modeBest(meta,'storm'), meta.bests);
+//     console.log(m.setSetting(meta,'sensitivity',99), m.getSetting(meta,'sensitivity'), m.paletteFor('deuteranopia'));
 //     m.saveMeta(meta); console.log(JSON.stringify(m.loadMeta()) === JSON.stringify(m.normalizeMeta(meta)));
 //   "
 // (SB-020 migration check: seed localStorage with '{"best":1234}' before
