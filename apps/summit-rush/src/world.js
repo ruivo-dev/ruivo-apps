@@ -3,6 +3,7 @@
 // ring gates, birds, balloons, flags and drifting cloud shreds. Pure math +
 // three.js, no external assets.
 import * as THREE from "../vendor/three.module.js";
+import { mapBySeed } from "./maps.js";
 
 export const COURSE = {
   startZ: 60,
@@ -10,6 +11,19 @@ export const COURSE = {
   terrainFromZ: 420,
   terrainToZ: -9300,
   halfWidth: 1900,
+};
+
+// Base terrain palette. Each mountain can override any of these colors from
+// maps.js to give the valley its own light (world-owned shading, fog stays in
+// sky.js).
+const DEFAULT_PALETTE = {
+  snow: 0xf4f8ff,
+  rock: 0x6d6357,
+  darkRock: 0x4b443c,
+  grass: 0x5c7040,
+  forest: 0x3c5030,
+  scree: 0x8a8172,
+  ice: 0xcfe9f4,
 };
 
 // ---------------------------------------------------------------- noise
@@ -137,14 +151,44 @@ function cloudTexture() {
 // ------------------------------------------------------------ world
 
 export class World {
-  constructor(scene, seed = 7) {
+  constructor(scene, seed = 7, options = {}) {
+    // Legacy form `new World(scene, seed)` keeps working: the catalog entry
+    // for that seed supplies the mountain's difficulty, palette, landmark,
+    // wind and finish line. Callers can override anything explicitly:
+    //   new World(scene, seed, { difficulty, finishZ, palette, landmark, wind })
+    // Passing the options object as the second argument is also accepted.
+    if (seed && typeof seed === "object") {
+      options = seed;
+      seed = 7;
+    }
+    const map = options.map || mapBySeed(seed);
     this.scene = scene;
+    this.map = map;
+    this.mapId = map?.id || null;
     this.seed = seed;
+    this.difficulty = THREE.MathUtils.clamp(
+      Math.round(options.difficulty ?? map?.difficulty ?? 1),
+      1,
+      5,
+    );
+    // 0 at the easiest tier, 1 at the hardest - builders scale off this.
+    this.hazard = (this.difficulty - 1) / 4;
+    // Wind strength multiplier: ambience here, exposed for player.js later.
+    this.wind = options.wind ?? map?.wind ?? 1;
+    this.palette = {
+      ...DEFAULT_PALETTE,
+      ...(map?.palette || {}),
+      ...(options.palette || {}),
+    };
+    this.landmarkConfig = options.landmark ?? map?.landmark ?? null;
     this.rand = mulberry32(seed);
     this.colliders = []; // { x, z, r, kind }
     this.colliderBuckets = new Map(); // z bucket -> colliders
     this.rings = [];
-    this.finishZ = COURSE.finishZ;
+    this.finishZ = options.finishZ ?? map?.finishZ ?? COURSE.finishZ;
+    this.courseLength = Math.max(1200, COURSE.startZ - this.finishZ);
+    // Ring corridor width narrows with difficulty.
+    this.corridorScale = 1.15 - this.hazard * 0.3;
 
     // Every world object lives under one group so a map switch can dispose it.
     this.root = new THREE.Group();
@@ -153,6 +197,7 @@ export class World {
 
     // Landmarks, hazards and life (all deterministic for a fixed seed).
     this.spires = [];
+    this.landmarks = [];
     this.tunnels = [];
     this.waterfalls = [];
     this.updrafts = [];
@@ -182,6 +227,7 @@ export class World {
     this.#buildWaterfalls();
     this.#buildUpdrafts();
     this.#buildBridges();
+    this.#buildLandmarks();
     this.#buildRings();
     this.#buildBirds();
     this.#buildBalloons();
@@ -214,6 +260,7 @@ export class World {
     this.colliders = [];
     this.colliderBuckets.clear();
     this.rings = [];
+    this.landmarks = [];
   }
 
   #addCollider(c) {
@@ -255,12 +302,12 @@ export class World {
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
 
-    const snow = new THREE.Color(0xf4f8ff);
-    const rock = new THREE.Color(0x6d6357);
-    const darkRock = new THREE.Color(0x4b443c);
-    const grass = new THREE.Color(0x5c7040);
-    const forest = new THREE.Color(0x3c5030);
-    const scree = new THREE.Color(0x8a8172);
+    const snow = new THREE.Color(this.palette.snow);
+    const rock = new THREE.Color(this.palette.rock);
+    const darkRock = new THREE.Color(this.palette.darkRock);
+    const grass = new THREE.Color(this.palette.grass);
+    const forest = new THREE.Color(this.palette.forest);
+    const scree = new THREE.Color(this.palette.scree);
     const col = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -307,7 +354,8 @@ export class World {
   // --------------------------------------------------------- trees
 
   #buildTrees() {
-    const count = 2600;
+    // Denser forests on harder mountains (2600 at difficulty 1 .. 3800 at 5).
+    const count = 2300 + this.difficulty * 300;
     const trunkGeo = new THREE.CylinderGeometry(0.5, 0.9, 6, 5);
     trunkGeo.translate(0, 3, 0);
     const canopyGeo = new THREE.ConeGeometry(4, 15, 6);
@@ -357,7 +405,8 @@ export class World {
   // --------------------------------------------------------- rocks
 
   #buildRocks() {
-    const count = 900;
+    // More loose rock the harder the mountain (900 at 1 .. 1700 at 5).
+    const count = 700 + this.difficulty * 200;
     const geo = new THREE.IcosahedronGeometry(1, 0);
     const mat = new THREE.MeshStandardMaterial({ color: 0x7a7468, roughness: 1, flatShading: true });
     const rocks = new THREE.InstancedMesh(geo, mat, count);
@@ -398,10 +447,21 @@ export class World {
 
   // -------------------------------------------------------- arches
 
+  // z position at a fraction of the course (0 = start, 1 = finish line).
+  #courseZ(f) {
+    return COURSE.startZ - this.courseLength * f;
+  }
+
   #buildArches() {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x6a6156, roughness: 1, flatShading: true });
-    const zs = [-1250, -2600, -3900, -5200, -6800, -7900];
-    for (const z of zs) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: this.palette.rock,
+      roughness: 1,
+      flatShading: true,
+    });
+    // More arches as difficulty rises, spread evenly down the course.
+    const count = 5 + Math.round(this.hazard * 4);
+    for (let i = 0; i < count; i++) {
+      const z = this.#courseZ((i + 1) / (count + 1));
       const cx = centerX(z);
       const floor = heightAt(cx, z);
       const radius = 190 + this.rand() * 70;
@@ -426,7 +486,8 @@ export class World {
   // ------------------------------------------------- spires & needles
 
   #buildSpires() {
-    const count = 34;
+    // The main mid-air hazard: 34 needles at difficulty 1, 66 at 5.
+    const count = 26 + this.difficulty * 8;
     const geo = new THREE.CylinderGeometry(1.4, 5.5, 60, 5);
     geo.translate(0, 30, 0);
     const mat = new THREE.MeshStandardMaterial({ color: 0x6b6157, roughness: 1, flatShading: true });
@@ -444,7 +505,7 @@ export class World {
     let guard = 0;
     while (placed < count && guard < count * 50) {
       guard++;
-      const z = -520 - this.rand() * 7700;
+      const z = this.#courseZ(0.06 + this.rand() * 0.9);
       const cx = centerX(z);
       const side = this.rand() < 0.5 ? -1 : 1;
       const x = cx + side * (150 + this.rand() * 560);
@@ -474,11 +535,24 @@ export class World {
   // ------------------------------------------ mountain-hole tunnels
 
   #buildTunnels() {
-    const zs = [-2050, -5980];
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0x6a6156, roughness: 1, flatShading: true });
-    const innerMat = new THREE.MeshStandardMaterial({ color: 0x554d45, roughness: 1, side: THREE.BackSide });
+    const zs = [this.#courseZ(0.24), this.#courseZ(0.68)];
+    if (this.difficulty >= 4) zs.push(this.#courseZ(0.46));
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: this.palette.rock,
+      roughness: 1,
+      flatShading: true,
+    });
+    const innerMat = new THREE.MeshStandardMaterial({
+      color: this.palette.darkRock,
+      roughness: 1,
+      side: THREE.BackSide,
+    });
     const chunkGeo = new THREE.IcosahedronGeometry(1, 0);
-    const chunkMat = new THREE.MeshStandardMaterial({ color: 0x6d6357, roughness: 1, flatShading: true });
+    const chunkMat = new THREE.MeshStandardMaterial({
+      color: this.palette.rock,
+      roughness: 1,
+      flatShading: true,
+    });
 
     for (const z0 of zs) {
       const cx = centerX(z0);
@@ -560,7 +634,7 @@ export class World {
     let vi = 0;
 
     for (let w = 0; w < 5; w++) {
-      const z = -780 - w * 1480 - this.rand() * 420;
+      const z = this.#courseZ((w + 0.55) / 5.6) - this.rand() * 220;
       const cx = centerX(z);
       const side = w % 2 === 0 ? -1 : 1;
       const topX = cx + side * (860 + this.rand() * 160);
@@ -696,14 +770,10 @@ export class World {
   // ------------------------------------------------------ updrafts
 
   #buildUpdrafts() {
-    const spots = [
-      { z: -1000, side: -1 },
-      { z: -2400, side: 1 },
-      { z: -3900, side: -1 },
-      { z: -5150, side: 1 },
-      { z: -6550, side: -1 },
-      { z: -7750, side: 1 },
-    ];
+    const spots = [];
+    for (let i = 0; i < 6; i++) {
+      spots.push({ z: this.#courseZ((i + 0.5) / 6), side: i % 2 === 0 ? -1 : 1 });
+    }
 
     const positions = [];
     const seeds = [];
@@ -787,8 +857,8 @@ export class World {
 
   #buildBridges() {
     const defs = [
-      { z: -2780, span: 640, sag: 95 },
-      { z: -6350, span: 540, sag: 75 },
+      { z: this.#courseZ(0.32), span: 640, sag: 95 },
+      { z: this.#courseZ(0.74), span: 540, sag: 75 },
     ];
     const cableMat = new THREE.MeshStandardMaterial({ color: 0x3a3128, roughness: 0.9 });
     const plankMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 1 });
@@ -853,10 +923,370 @@ export class World {
     }
   }
 
+  // ------------------------------------------------------ landmarks
+  // One signature feature per mountain, configured in maps.js. Each builder
+  // gets its own rng stream so the landmark sits in the same place no matter
+  // how difficulty changes the hazard counts. Everything is added to
+  // `this.root`, so World.dispose() tears it down with the rest.
+
+  #iceMaterial(opts = {}) {
+    return new THREE.MeshStandardMaterial({
+      color: this.palette.ice,
+      roughness: 0.18,
+      metalness: 0.1,
+      flatShading: true,
+      ...opts,
+    });
+  }
+
+  #buildLandmarks() {
+    const cfg = this.landmarkConfig;
+    if (!cfg) return;
+    const rand = mulberry32((this.seed ^ 0x9e3779b9) >>> 0);
+    const z = THREE.MathUtils.clamp(
+      cfg.z ?? this.#courseZ(0.45),
+      this.finishZ + 350,
+      COURSE.startZ - 650,
+    );
+    const builders = {
+      iceLake: this.#landmarkIceLake,
+      colossalArch: this.#landmarkColossalArch,
+      hangingGlacier: this.#landmarkHangingGlacier,
+      monolith: this.#landmarkMonolith,
+      iceCascade: this.#landmarkIceCascade,
+    };
+    const build = builders[cfg.kind];
+    if (build) build.call(this, z, rand, cfg);
+  }
+
+  // Frozen tarn on the valley floor, ringed with ice shards and a frozen spire.
+  #landmarkIceLake(z, rand, cfg) {
+    const cx = centerX(z);
+    const level = heightAt(cx, z) + 6;
+    const radius = 150 + rand() * 40;
+
+    // Disc draped over the bowl: flat at the ice level, hugging the shore
+    // where the walls rise through it (never floating above the ground).
+    const geo = new THREE.CircleGeometry(radius, 64);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const wx = cx + pos.getX(i);
+      const wz = z + pos.getZ(i);
+      pos.setY(i, Math.max(level, heightAt(wx, wz) + 1.5));
+    }
+    geo.computeVertexNormals();
+    const lake = new THREE.Mesh(
+      geo,
+      this.#iceMaterial({ roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.9 }),
+    );
+    lake.position.set(cx, 0, z);
+    this.root.add(lake);
+
+    // Cracked plates drawn on the ice.
+    const crackPts = [];
+    for (let i = 0; i < 18; i++) {
+      const a0 = rand() * Math.PI * 2;
+      const r0 = rand() * radius * 0.8;
+      const a1 = a0 + (rand() - 0.5) * 1.4;
+      const r1 = Math.min(radius * 0.96, r0 + 24 + rand() * 70);
+      for (const [a, r] of [[a0, r0], [a1, r1]]) {
+        const wx = cx + Math.cos(a) * r;
+        const wz = z + Math.sin(a) * r;
+        crackPts.push(new THREE.Vector3(wx, Math.max(level, heightAt(wx, wz) + 1.5) + 0.4, wz));
+      }
+    }
+    const crackGeo = new THREE.BufferGeometry().setFromPoints(crackPts);
+    this.root.add(new THREE.LineSegments(
+      crackGeo,
+      new THREE.LineBasicMaterial({ color: 0x6f93a6, transparent: true, opacity: 0.75 }),
+    ));
+
+    // Shore shards.
+    const shardMat = this.#iceMaterial({ roughness: 0.25 });
+    const shardGeo = new THREE.ConeGeometry(2.6, 16, 4);
+    shardGeo.translate(0, 8, 0);
+    const shards = new THREE.InstancedMesh(shardGeo, shardMat, 24);
+    shards.frustumCulled = false;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const s = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    for (let i = 0; i < 24; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = radius * (0.75 + rand() * 0.2);
+      const wx = cx + Math.cos(a) * r;
+      const wz = z + Math.sin(a) * r;
+      p.set(wx, heightAt(wx, wz) - 1, wz);
+      e.set((rand() - 0.5) * 0.7, rand() * Math.PI, (rand() - 0.5) * 0.7);
+      q.setFromEuler(e);
+      const sc = 0.7 + rand() * 1.6;
+      s.set(sc, sc * (0.8 + rand()), sc);
+      m.compose(p, q, s);
+      shards.setMatrixAt(i, m);
+    }
+    this.root.add(shards);
+
+    // Frozen spire marks the tarn from the ring path.
+    const spireGeo = new THREE.ConeGeometry(7, 46, 5);
+    spireGeo.translate(0, 23, 0);
+    const spire = new THREE.Mesh(spireGeo, shardMat);
+    spire.position.set(cx + 24, level, z - 18);
+    spire.rotation.y = rand() * Math.PI;
+    this.root.add(spire);
+
+    this.landmarks.push({ kind: cfg.kind, name: cfg.name, x: cx, y: level, z });
+  }
+
+  // Colossal gate arch over the valley, hung with icicles.
+  #landmarkColossalArch(z, rand, cfg) {
+    const cx = centerX(z);
+    const floor = heightAt(cx, z);
+    const radius = 380 + rand() * 90;
+    const tube = 42 + rand() * 16;
+    const mat = new THREE.MeshStandardMaterial({
+      color: this.palette.rock,
+      roughness: 1,
+      flatShading: true,
+    });
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 8, 40, Math.PI), mat);
+    arch.position.set(cx, floor + 20, z);
+    arch.rotation.y = (rand() - 0.5) * 0.2;
+    this.root.add(arch);
+
+    for (const side of [-1, 1]) {
+      const h = 300;
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(tube * 0.85, tube * 1.4, h, 8), mat);
+      leg.position.set(cx + side * radius, floor + h / 2 - 10, z);
+      this.root.add(leg);
+      this.#addCollider({ x: cx + side * radius, z, r: tube + 18, top: h + 40, kind: "arch" });
+    }
+
+    // Icicles hanging from the underside of the span.
+    const iceMat = this.#iceMaterial({ roughness: 0.25 });
+    const icicleGeo = new THREE.ConeGeometry(5, 34, 5);
+    icicleGeo.translate(0, -17, 0);
+    const icicles = new THREE.InstancedMesh(icicleGeo, iceMat, 18);
+    icicles.frustumCulled = false;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    for (let i = 0; i < 18; i++) {
+      const a = Math.PI * (0.12 + 0.76 * rand());
+      p.set(
+        cx + Math.cos(a) * radius,
+        floor + 20 + Math.sin(a) * (radius - tube) - 4,
+        z + (rand() - 0.5) * 40,
+      );
+      q.identity();
+      const sc = 0.6 + rand() * 1.1;
+      s.set(sc, sc * (0.7 + rand() * 0.8), sc);
+      m.compose(p, q, s);
+      icicles.setMatrixAt(i, m);
+    }
+    this.root.add(icicles);
+
+    this.landmarks.push({ kind: cfg.kind, name: cfg.name, x: cx, y: floor + radius, z });
+  }
+
+  // Glacier tongue hanging off the valley wall, seracs on its back.
+  #landmarkHangingGlacier(z, rand, cfg) {
+    const side = cfg.side ?? -1;
+    const cx = centerX(z);
+    const anchorX = cx + side * 640;
+    const anchorY = heightAt(anchorX, z);
+    const group = new THREE.Group();
+    group.position.set(anchorX, anchorY + 150, z);
+    const iceMat = this.#iceMaterial({ roughness: 0.32, metalness: 0.05 });
+    const tongueLen = 320 + rand() * 80;
+
+    const tongue = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), iceMat);
+    tongue.scale.set(tongueLen * 0.5, 38, 78);
+    tongue.position.set(-side * tongueLen * 0.45, 0, 0);
+    group.add(tongue);
+
+    const seracGeo = new THREE.ConeGeometry(12, 40, 5);
+    seracGeo.translate(0, 20, 0);
+    const seracs = new THREE.InstancedMesh(seracGeo, iceMat, 22);
+    seracs.frustumCulled = false;
+
+    const icicleGeo = new THREE.ConeGeometry(3.5, 26, 5);
+    icicleGeo.translate(0, -13, 0);
+    const icicles = new THREE.InstancedMesh(icicleGeo, iceMat, 16);
+    icicles.frustumCulled = false;
+
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const s = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    for (let i = 0; i < 22; i++) {
+      const f = rand();
+      p.set(-side * (40 + f * tongueLen * 0.8), 20 + rand() * 16, (rand() - 0.5) * 120);
+      e.set((rand() - 0.5) * 0.5, rand() * Math.PI, (rand() - 0.5) * 0.5);
+      q.setFromEuler(e);
+      const sc = 0.7 + rand() * 1.3;
+      s.set(sc, sc * (0.7 + rand() * 0.8), sc);
+      m.compose(p, q, s);
+      seracs.setMatrixAt(i, m);
+    }
+    for (let i = 0; i < 16; i++) {
+      p.set(-side * (80 + rand() * tongueLen * 0.7), -2 - rand() * 8, (rand() - 0.5) * 130);
+      e.set((rand() - 0.5) * 0.4, 0, (rand() - 0.5) * 0.4);
+      q.setFromEuler(e);
+      const sc = 0.7 + rand() * 1.2;
+      s.set(sc, sc * (0.8 + rand()), sc);
+      m.compose(p, q, s);
+      icicles.setMatrixAt(i, m);
+    }
+    group.add(seracs, icicles);
+    this.root.add(group);
+
+    const tipX = anchorX - side * tongueLen * 0.7;
+    const ground = heightAt(tipX, z);
+    this.#addCollider({
+      x: tipX,
+      z,
+      r: 90,
+      top: Math.max(80, anchorY + 190 - ground),
+      kind: "glacier",
+    });
+    this.landmarks.push({ kind: cfg.kind, name: cfg.name, x: tipX, y: anchorY + 170, z });
+  }
+
+  // Colossal standing stone with a glowing rune band.
+  #landmarkMonolith(z, rand, cfg) {
+    const side = cfg.side ?? 1;
+    const cx = centerX(z);
+    const x = cx + side * (260 + rand() * 80);
+    const floor = heightAt(x, z);
+    const h = 300 + rand() * 90;
+    const mat = new THREE.MeshStandardMaterial({
+      color: this.palette.darkRock,
+      roughness: 0.9,
+      flatShading: true,
+    });
+    const geo = new THREE.CylinderGeometry(14, 34, h, 6);
+    geo.translate(0, h / 2, 0);
+    const stone = new THREE.Mesh(geo, mat);
+    stone.position.set(x, floor - 4, z);
+    stone.rotation.y = rand() * Math.PI;
+    this.root.add(stone);
+
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: 0xff7a45,
+      emissive: 0xff3d1f,
+      emissiveIntensity: 1.8,
+      roughness: 0.5,
+    });
+    const band = new THREE.Mesh(new THREE.TorusGeometry(22, 1.8, 6, 24), bandMat);
+    band.position.set(x, floor + h * 0.72, z);
+    band.rotation.x = Math.PI / 2;
+    this.root.add(band);
+
+    // Shattered rubble at the base.
+    const rubbleGeo = new THREE.IcosahedronGeometry(1, 0);
+    const rubble = new THREE.InstancedMesh(rubbleGeo, mat, 14);
+    rubble.frustumCulled = false;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const s = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    for (let i = 0; i < 14; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 26 + rand() * 34;
+      p.set(x + Math.cos(a) * r, floor + rand() * 4, z + Math.sin(a) * r);
+      e.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+      q.setFromEuler(e);
+      const sc = 4 + rand() * 10;
+      s.set(sc, sc * (0.5 + rand() * 0.6), sc);
+      m.compose(p, q, s);
+      rubble.setMatrixAt(i, m);
+    }
+    this.root.add(rubble);
+
+    this.#addCollider({ x, z, r: 30, top: h, kind: "spire" });
+    this.landmarks.push({ kind: cfg.kind, name: cfg.name, x, y: floor + h, z });
+  }
+
+  // Frozen cascade down the valley wall into a frozen pool.
+  #landmarkIceCascade(z, rand, cfg) {
+    const side = cfg.side ?? 1;
+    const cx = centerX(z);
+    const topX = cx + side * 760;
+    const botX = cx + side * 280;
+    const topZ = z - 70;
+    const botZ = z + 70;
+    const steps = 16;
+    const positions = [];
+    const indices = [];
+    let vi = 0;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = topX + (botX - topX) * t;
+      const zz = topZ + (botZ - topZ) * t;
+      const y = heightAt(x, zz) + 2.5 + (1 - t) * 8;
+      const width = 20 + 48 * t;
+      positions.push(x, y, zz - width / 2, x, y, zz + width / 2);
+      if (i < steps) {
+        const a = vi + i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const mat = this.#iceMaterial({
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      roughness: 0.2,
+    });
+    this.root.add(new THREE.Mesh(geo, mat));
+
+    // Frozen pool at the base.
+    const baseY = heightAt(botX, botZ);
+    const pool = new THREE.Mesh(
+      new THREE.CircleGeometry(46 + rand() * 20, 32),
+      this.#iceMaterial({ roughness: 0.1, metalness: 0.25 }),
+    );
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(botX, baseY + 1.2, botZ);
+    this.root.add(pool);
+
+    // Icicle fringe where the cascade meets the pool.
+    const icicleGeo = new THREE.ConeGeometry(3, 22, 5);
+    icicleGeo.translate(0, 11, 0);
+    const icicles = new THREE.InstancedMesh(icicleGeo, mat, 12);
+    icicles.frustumCulled = false;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    for (let i = 0; i < 12; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = 20 + rand() * 34;
+      p.set(botX + Math.cos(a) * r, baseY, botZ + Math.sin(a) * r);
+      q.identity();
+      const sc = 0.6 + rand() * 1.3;
+      s.set(sc, sc * (0.7 + rand()), sc);
+      m.compose(p, q, s);
+      icicles.setMatrixAt(i, m);
+    }
+    this.root.add(icicles);
+
+    this.landmarks.push({ kind: cfg.kind, name: cfg.name, x: botX, y: baseY + 8, z: botZ });
+  }
+
   // --------------------------------------------------------- rings
 
   #ringPathX(z) {
-    return centerX(z) + Math.sin(z * 0.0021 + 0.4) * 240 + Math.sin(z * 0.0047 + 2.1) * 110;
+    const c = this.corridorScale;
+    return centerX(z) + Math.sin(z * 0.0021 + 0.4) * 240 * c + Math.sin(z * 0.0047 + 2.1) * 110 * c;
   }
 
   // True when a ring at (x, y, z) clears the terrain and every collider.
@@ -873,6 +1303,7 @@ export class World {
   }
 
   #buildRings() {
+    const t = this.hazard;
     const geo = new THREE.TorusGeometry(13, 0.9, 10, 48);
     const normalMat = new THREE.MeshStandardMaterial({
       color: 0xffb84d,
@@ -887,24 +1318,39 @@ export class World {
       roughness: 0.4,
     });
 
+    // Tighter ring spacing and smaller gates as difficulty rises.
+    const spacing = 340 - t * 60; // 340 at 1 .. 280 at 5
+    const riskyEvery = Math.max(3, 5 - Math.round(t * 2)); // 5 .. 3
+    const attempts = 10 + this.difficulty * 2;
+
+    // Evenly distributed from just below the summit to just before the
+    // finish, so every mountain ends its ring line near its finish line.
+    const firstZ = -380;
+    const lastZ = this.finishZ + 220;
+    const count = Math.max(6, Math.round((firstZ - lastZ) / spacing));
+    const step = (firstZ - lastZ) / count;
+
     let i = 0;
-    for (let z = -380; z > COURSE.finishZ + 240; z -= 320) {
+    for (let k = 0; k <= count; k++) {
+      const z = firstZ - k * step;
       const cx = centerX(z);
       const floor = heightAt(cx, z);
-      const risky = i % 5 === 3;
-      const radius = risky ? 12 : 13;
+      const risky = k % riskyEvery === riskyEvery - 2;
+      const radius = (risky ? 12 : 13) - t * 1.5;
       let x = this.#ringPathX(z);
       let y = floor + 100 + Math.sin(z * 0.0035 + 1.2) * 60;
       if (risky) y = floor + 36 + this.rand() * 20;
 
-      for (let attempt = 0; attempt < 10 && !this.#ringClear(x, y, z, radius); attempt++) {
-        x = cx + (x - cx) * 0.7 + (this.rand() - 0.5) * 120;
+      for (let attempt = 0; attempt < attempts && !this.#ringClear(x, y, z, radius); attempt++) {
+        x = cx + (x - cx) * 0.7 + (this.rand() - 0.5) * 120 * (1.2 - t * 0.4);
         if (attempt > 4) y += 40;
       }
       if (!this.#ringClear(x, y, z, radius)) continue;
 
       const ring = new THREE.Mesh(geo, risky ? riskyMat : normalMat);
       ring.position.set(x, y, z);
+      // Detection radius shrinks with difficulty - shrink the visible gate too.
+      ring.scale.setScalar(radius / 13);
       const aheadX = this.#ringPathX(z - 40);
       const yaw = Math.atan2(aheadX - x, -40);
       ring.rotation.y = yaw;
@@ -1004,7 +1450,7 @@ export class World {
     this.birdMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
     for (let f = 0; f < flockCount; f++) {
-      const z = -520 - f * 920 - this.rand() * 240;
+      const z = this.#courseZ((f + 0.5) / flockCount) - this.rand() * 120;
       const cx = centerX(z);
       const x = cx + (this.rand() * 2 - 1) * 420;
       const y = heightAt(x, z) + 130 + this.rand() * 220;
@@ -1037,12 +1483,12 @@ export class World {
 
   #buildBalloons() {
     const defs = [
-      { z: -1450, side: -1, hue: 0.02 },
-      { z: -2900, side: 1, hue: 0.55 },
-      { z: -4300, side: -1, hue: 0.85 },
-      { z: -5900, side: 1, hue: 0.12 },
-      { z: -7200, side: -1, hue: 0.32 },
-    ];
+      { f: 0.17, side: -1, hue: 0.02 },
+      { f: 0.34, side: 1, hue: 0.55 },
+      { f: 0.5, side: -1, hue: 0.85 },
+      { f: 0.68, side: 1, hue: 0.12 },
+      { f: 0.84, side: -1, hue: 0.32 },
+    ].map((d) => ({ ...d, z: this.#courseZ(d.f) }));
     const basketMat = new THREE.MeshStandardMaterial({ color: 0x4a3420, roughness: 1 });
     const ropeMat = new THREE.LineBasicMaterial({ color: 0x33261a });
 
@@ -1091,7 +1537,8 @@ export class World {
     }
 
     // A couple of paragliders sharing the same gentle drift.
-    for (const z of [-3800, -6800]) {
+    for (const f of [0.44, 0.79]) {
+      const z = this.#courseZ(f);
       const x = centerX(z) + (this.rand() * 2 - 1) * 320;
       const ground = heightAt(x, z);
       const y = ground + 210 + this.rand() * 140;
@@ -1127,14 +1574,10 @@ export class World {
   // ---------------------------------------------------------- flags
 
   #buildFlags() {
-    const spots = [
-      { z: -1100, side: -1 },
-      { z: -2350, side: 1 },
-      { z: -3700, side: -1 },
-      { z: -4900, side: 1 },
-      { z: -6150, side: -1 },
-      { z: -7450, side: 1 },
-    ];
+    const spots = [];
+    for (let i = 0; i < 6; i++) {
+      spots.push({ z: this.#courseZ((i + 0.5) / 6), side: i % 2 === 0 ? -1 : 1 });
+    }
     const perLine = 9;
     const flagGeo = new THREE.PlaneGeometry(3.4, 2.3);
     flagGeo.translate(0, -1.15, 0); // hang from the top edge
@@ -1189,13 +1632,10 @@ export class World {
   // ------------------------------------------------------- windsocks
 
   #buildWindsocks() {
-    const spots = [
-      { z: -1650, side: 1 },
-      { z: -3050, side: -1 },
-      { z: -4550, side: 1 },
-      { z: -5600, side: -1 },
-      { z: -7050, side: 1 },
-    ];
+    const spots = [];
+    for (let i = 0; i < 5; i++) {
+      spots.push({ z: this.#courseZ((i + 0.5) / 5), side: i % 2 === 0 ? 1 : -1 });
+    }
     const poleGeo = new THREE.CylinderGeometry(0.4, 0.6, 18, 5);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x5a4a34, roughness: 1 });
     const sockMat = new THREE.MeshStandardMaterial({
@@ -1372,11 +1812,12 @@ export class World {
 
   #animateFlags() {
     const t = this.time;
+    const w = this.wind;
     let i = 0;
     for (const f of this.flags) {
       _e1.set(
-        Math.sin(t * f.speed + f.phase) * 0.25,
-        f.baseYaw + Math.sin(t * f.speed * 0.7 + f.phase) * 0.3,
+        Math.sin(t * f.speed * w + f.phase) * 0.25 * w,
+        f.baseYaw + Math.sin(t * f.speed * 0.7 * w + f.phase) * 0.3 * w,
         0,
       );
       _q1.setFromEuler(_e1);
@@ -1389,12 +1830,13 @@ export class World {
 
   #animateClouds() {
     const t = this.time;
+    const w = this.wind;
     let i = 0;
     for (const c of this.clouds) {
       _v1.set(
-        c.x + Math.sin(t * c.speed + c.phase) * 70,
+        c.x + Math.sin(t * c.speed * w + c.phase) * 70,
         c.y,
-        c.z + Math.cos(t * c.speed * 0.7 + c.phase) * 30,
+        c.z + Math.cos(t * c.speed * 0.7 * w + c.phase) * 30,
       );
       _e1.set(0, c.rot + Math.sin(t * 0.02 + c.phase) * 0.05, 0);
       _q1.setFromEuler(_e1);
@@ -1416,9 +1858,10 @@ export class World {
 
   #animateWindsocks() {
     const t = this.time;
-    for (const w of this.windsocks) {
-      w.group.rotation.y = w.baseYaw + Math.sin(t * 0.4 + w.phase) * 0.5;
-      w.group.rotation.x = Math.sin(t * 0.9 + w.phase) * 0.1;
+    const w = Math.min(1.7, this.wind);
+    for (const sock of this.windsocks) {
+      sock.group.rotation.y = sock.baseYaw + Math.sin(t * 0.4 * w + sock.phase) * 0.5 * w;
+      sock.group.rotation.x = Math.sin(t * 0.9 * w + sock.phase) * 0.1 * w;
     }
   }
 
