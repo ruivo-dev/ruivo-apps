@@ -39,6 +39,13 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-013 sky dome** (`2be87cf`, merged via recovery thread): procedural
+  gradient dome + sun glow + cloud wisps, fog-matched horizon (#b9c6bd),
+  follows hero, zero alloc. Screenshot-verified in-game.
+
+SB-015 online wiring has pushed its first commit (`096e861`) — review/merge
+in progress as of this entry.
+
 - **SB-012 feel** (`5c6555b`+`1339c5d`, merged): keyboard axis 150ms ramp
   (taps nudge, holds climb; ring-1 by binary feather in CDP sim), first-run
   "tap W gently" hint (own localStorage flag — schema home TBD), dynamic
