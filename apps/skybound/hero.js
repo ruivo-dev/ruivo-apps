@@ -1,5 +1,8 @@
 // SB-002 owns this file. Contract: docs/skybound-design.md
 // Spring-damper flight model + procedural hero + verlet cape (8x6, pinned at shoulders).
+// SB-036: combat moves on the same rig - playStrike("punch"|"kick"|"dive") with
+// windup/contact/recover easing, a one-shot strikeContact window, hitstop(ms)
+// that holds the pose while the cape keeps flowing, and a 3-hit chain.
 // Forward is -Z world (camera behind hero at +Z). Input {mx,my,thrust,dash(edge),brake}
 // with mx=my=0..±1 strafe/lift. upgrades = multipliers set by main from meta
 // (thrust scales thrust accel + cruise cap; dash divides cooldown and boosts impulse).
@@ -37,6 +40,46 @@ const WALL_HIT_COOLDOWN = 0.4;
 const BARREL_DUR = 0.35;           // dash barrel roll: one eased revolution, seconds
 const VICTORY_RATE = 8;            // additive victory pose blend rate (1/s)
 
+// --- SB-036 combat moves -----------------------------------------------------
+// A strike is a short keyed pose over the flight pose: anticipation -> contact
+// (held for the contact window) -> recovery. Strike poses take precedence over
+// the barrel roll; the roll's clock pauses and resumes after the strike.
+const STRIKE_CHAIN = ["punch", "punch", "kick"]; // 3-hit chain inside the window
+const STRIKE_CHAIN_WINDOW = 0.5;   // s from a strike's start to chain the next
+const STRIKE_CONTACT = 0.06;       // s strikeContact reads true (main hits once)
+const HITSTOP_MAX = 0.5;           // s cap for one hitstop request
+// Pose channels in one fixed order, so the per-frame pose blend is a flat loop
+// over a preallocated Float32Array (zero allocations).
+const P_ALX = 0, P_ALZ = 1, P_EL = 2;   // left shoulder x/z, elbow x
+const P_ARX = 3, P_ARZ = 4, P_ER = 5;   // right shoulder x/z, elbow x
+const P_HL = 6, P_KL = 7;               // left hip x, knee x
+const P_HR = 8, P_KR = 9;               // right hip x, knee x
+const P_TWIST = 10, P_BODYX = 11;       // body yaw / pitch offsets
+const P_HEADY = 12, P_HEADX = 13;       // head yaw / pitch
+const STRIKE_FIELDS = 14;
+const ZERO_POSE = new Array(STRIKE_FIELDS).fill(0);
+// dur = whole move; contactStart..contactEnd = the ~60ms damage window;
+// anticip = cocked pose, contact = extended pose. All seconds / radians.
+const STRIKE_DEFS = {
+  punch: {
+    dur: 0.18, anticipEnd: 0.05, contactStart: 0.065, contactEnd: 0.065 + STRIKE_CONTACT,
+    anticip: [0.9, -0.3, -1.0, -0.8, 0.5, 1.6, 0.25, -0.5, -0.2, -0.6, -0.35, -0.08, 0.28, 0.04],
+    contact: [-0.35, -0.5, -1.7, 1.65, -0.15, -0.08, 0.5, -0.3, -0.4, -0.85, 0.45, 0.1, -0.3, -0.06],
+  },
+  kick: {
+    dur: 0.22, anticipEnd: 0.07, contactStart: 0.085, contactEnd: 0.085 + STRIKE_CONTACT,
+    anticip: [0.55, -0.5, -1.1, 0.35, 0.5, -1.2, -0.15, -0.3, 1.2, -1.9, -0.18, -0.12, 0.12, 0.08],
+    contact: [-0.65, -0.8, -0.5, -0.5, 0.85, -0.55, -0.55, -1.15, 2.2, -0.06, 0.15, 0.28, -0.08, -0.1],
+  },
+  dive: {
+    dur: 0.3, anticipEnd: 0.09, contactStart: 0.11, contactEnd: 0.11 + STRIKE_CONTACT,
+    anticip: [-0.75, -0.4, -1.5, -0.75, 0.4, -1.5, 0.95, -1.7, 0.95, -1.7, 0, -0.2, 0, 0.18],
+    contact: [2.35, 0.15, 0.05, 2.35, -0.15, 0.05, -0.55, -0.15, -0.55, -0.15, 0, 0.14, 0, -0.22],
+  },
+};
+const smooth01 = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
+const easeOutCubic = (u) => 1 - (1 - clamp(u, 0, 1)) ** 3;
+
 const CAPE_COLS = 8, CAPE_ROWS = 6;
 // SB-010: wider pin spacing (past the shoulder pivots at ±0.47) + longer cape so
 // it clears the torso silhouette from the chase cam instead of bunching at the pins.
@@ -72,6 +115,18 @@ export class Hero {
     this._victoryOn = false;       // game-over pose requested via playVictory()
     this._victory = 0;             // 0..1 eased blend of the additive victory pose
 
+    // --- SB-036 combat state (all predeclared: strikes never add own fields) ---
+    this._strikeKind = null;       // active "punch" | "kick" | "dive" or null
+    this._strikeT = 0;             // seconds into the active strike (frozen in hitstop)
+    this._strikeW = 0;             // 0..1 blend of the strike pose over the flight pose
+    this._chainStep = 0;           // 0..2 index into STRIKE_CHAIN
+    this._lastStrikeAt = -Infinity; // this._time when the last strike started
+    this._hitstopT = 0;            // seconds of hitstop left
+    this._poseTime = 0;            // pose clock: stops during hitstop (cape keeps its own)
+    this._speedN = 0;              // last normalised speed, for posing during hitstop
+    this._spose = new Float32Array(STRIKE_FIELDS); // evaluated strike pose
+    this.strikeContact = false;    // true during the contact window (~60ms)
+
     // --- reusable temps (zero allocations in update) ---
     this._normal = new THREE.Vector3();
     this._probePos = new THREE.Vector3();
@@ -102,6 +157,82 @@ export class Hero {
   // bob). Holds until the next reset(); safe to call every frame.
   playVictory() {
     this._victoryOn = true;
+  }
+
+  // SB-036: start a strike ("punch" | "kick" | "dive"). Returns true when one
+  // started. A strike is committed through its contact window; re-triggering
+  // during the recovery (or within STRIKE_CHAIN_WINDOW after starting one)
+  // chains punch -> punch -> kick. Explicit kick/dive reset the chain.
+  playStrike(kind) {
+    const req = kind === "kick" || kind === "dive" ? kind : "punch";
+    if (this._hitstopT > 0) return false; // committed while the impact holds
+    if (this._strikeKind) {
+      const def = STRIKE_DEFS[this._strikeKind];
+      if (this._strikeT < def.contactEnd) return false; // still winding up / hitting
+    }
+    const withinWindow = this._time - this._lastStrikeAt <= STRIKE_CHAIN_WINDOW;
+    if (req === "punch") {
+      this._chainStep = withinWindow && this._chainStep < 2 ? this._chainStep + 1 : 0;
+    } else {
+      this._chainStep = 0;
+    }
+    const play = req === "punch" && this._chainStep === 2 ? STRIKE_CHAIN[2] : req;
+    this._strikeKind = play;
+    this._strikeT = 0;
+    this._lastStrikeAt = this._time;
+    this.strikeContact = false;
+    return true;
+  }
+
+  get striking() {
+    return this._strikeKind !== null;
+  }
+
+  // SB-036: freeze the hero's pose and simulation for ms milliseconds (max-
+  // combined, like every hitstop), while the cape keeps flowing in update().
+  hitstop(ms) {
+    const s = Math.min(HITSTOP_MAX, Math.max(0, Number(ms) || 0) / 1000);
+    this._hitstopT = Math.max(this._hitstopT, s);
+  }
+
+  // Advance the strike clock; sets the contact flag exactly once per move.
+  _updateStrike(sdt) {
+    if (!this._strikeKind) { this.strikeContact = false; return; }
+    this._strikeT += sdt;
+    const def = STRIKE_DEFS[this._strikeKind];
+    if (this._strikeT >= def.dur) {
+      this._strikeKind = null;
+      this._strikeT = def.dur;
+      this._strikeW = 0;
+      this.strikeContact = false;
+      return;
+    }
+    this.strikeContact = this._strikeT >= def.contactStart && this._strikeT < def.contactEnd;
+  }
+
+  // Evaluate the active strike into this._spose + this._strikeW. Reads the
+  // frozen strike clock, so a hitstop holds the exact same pose (no allocs).
+  _evalStrikePose() {
+    const def = STRIKE_DEFS[this._strikeKind];
+    const t = this._strikeT;
+    let a, b, u;
+    if (t < def.anticipEnd) {            // windup: settle into the cocked pose
+      a = ZERO_POSE; b = def.anticip; u = smooth01(t / def.anticipEnd);
+    } else if (t < def.contactStart) {   // snap: cocked -> extended, fast out
+      a = def.anticip; b = def.contact;
+      u = easeOutCubic((t - def.anticipEnd) / (def.contactStart - def.anticipEnd));
+    } else if (t < def.contactEnd) {     // contact: hold the impact pose
+      a = def.contact; b = def.contact; u = 0;
+    } else {                            // recover: ease back to the flight pose
+      a = def.contact; b = ZERO_POSE;
+      u = smooth01((t - def.contactEnd) / (def.dur - def.contactEnd));
+    }
+    const P = this._spose;
+    for (let i = 0; i < STRIKE_FIELDS; i++) P[i] = a[i] + (b[i] - a[i]) * u;
+    this._strikeW = t < def.anticipEnd
+      ? smooth01(t / def.anticipEnd)
+      : t < def.contactEnd ? 1
+        : 1 - smooth01((t - def.contactEnd) / (def.dur - def.contactEnd));
   }
 
   // ---------- procedural hero v2 (SB-022) ----------
@@ -435,6 +566,12 @@ export class Hero {
     this._barrelT = 0; this._barrelDir = 1;
     this._turnRate = 0;
     this._victoryOn = false; this._victory = 0;
+    // SB-036: drop any strike/chain/hitstop so a new run starts neutral.
+    this._strikeKind = null; this._strikeT = 0; this._strikeW = 0;
+    this.strikeContact = false;
+    this._chainStep = 0; this._lastStrikeAt = -Infinity;
+    this._hitstopT = 0; this._poseTime = 0; this._speedN = 0;
+    this._spose.fill(0);
     this.group.position.copy(this.position);
     this.group.rotation.set(this._visPitch, this._yaw, this._roll);
     this.group.updateMatrixWorld(true);
@@ -445,7 +582,19 @@ export class Hero {
   update(dt, input, world) {
     if (!(dt > 0)) dt = 0;
     dt = Math.min(dt, 0.05); // clamp physics dt; cape substeps further (stable at spikes)
-    this._time += dt;
+    this._time += dt; // always runs: cape turbulence and chain windows use it
+    // SB-036 hitstop: hold the pose and the simulation, but keep the cape
+    // flowing (verlet keeps integrating from the frozen velocity + wind).
+    if (this._hitstopT > 0) {
+      this._hitstopT = Math.max(0, this._hitstopT - dt);
+      this._updateStrike(0);
+      this.group.position.copy(this.position);
+      this._pose(0, this._speedN);
+      if (dt > 0) this._updateCape(dt);
+      return;
+    }
+    this._poseTime += dt; // pose clock: frozen by hitstop, drives limb animation
+    this._updateStrike(dt);
     const mx = clamp(input?.mx || 0, -1, 1);
     const my = clamp(input?.my || 0, -1, 1);
     const thrust = !!input?.thrust, brake = !!input?.brake;
@@ -568,8 +717,10 @@ export class Hero {
     this._roll += (targetRoll - this._roll) * dampRate(7, dt);
 
     // SB-024: dash barrel roll, one eased revolution around the flight axis.
+    // SB-036: a strike owns the limbs while it plays; the roll's clock pauses
+    // (not cancels) and resumes after, so the two never fight.
     let barrel = 0;
-    if (this._barrelT > 0) {
+    if (this._barrelT > 0 && !this._strikeKind) {
       this._barrelT = Math.max(0, this._barrelT - dt);
       const bp = 1 - this._barrelT / BARREL_DUR;
       barrel = this._barrelDir * bp * bp * (3 - 2 * bp) * Math.PI * 2;
@@ -578,6 +729,7 @@ export class Hero {
     this.group.position.copy(this.position);
     this.group.rotation.set(this._visPitch, this._yaw, this._roll + barrel);
     this._pose(dt, speedN);
+    this._speedN = speedN;
     if (dt > 0) this._updateCape(dt);
   }
 
@@ -589,7 +741,7 @@ export class Hero {
   // dash = ball up through the barrel roll, victory = additive arms-up bob.
   // Numbers only — zero allocations.
   _pose(dt, speedN) {
-    const t = this._time;
+    const t = this._poseTime; // SB-036: pose clock freezes during hitstop
     const idle = 1 - speedN;
 
     // --- SB-024 stunt signals ---
@@ -599,11 +751,17 @@ export class Hero {
     const turnR = clamp(this._smx * 0.85 + this._turnRate * 1.4, -1, 1); // +1 = hard right
     const tuckR = Math.max(0, turnR), tuckL = Math.max(0, -turnR);
     const vic = this._victory;
-    const rollP = this._barrelT > 0 ? 1 - this._barrelT / BARREL_DUR : 0;
+    // SB-036: the barrel pose yields to an active strike (the roll resumes after).
+    const rollP = !this._strikeKind && this._barrelT > 0 ? 1 - this._barrelT / BARREL_DUR : 0;
     const rollT = Math.sin(rollP * Math.PI); // 0 -> 1 -> 0 across the dash roll
 
-    this._body.position.y = Math.sin(t * 2.1) * 0.05 * idle
-      + Math.sin(t * 2.6) * 0.07 * vic;
+    // --- SB-036 strike blend: evaluate once, then override the stunt pose ---
+    let sw = 0;
+    if (this._strikeKind) { this._evalStrikePose(); sw = this._strikeW; }
+    const S = this._spose;
+
+    this._body.position.y = (Math.sin(t * 2.1) * 0.05 * idle
+      + Math.sin(t * 2.6) * 0.07 * vic) * (1 - sw);
 
     // --- arms: streamline / tuck / dive / bank / roll / victory ---
     const flap = Math.sin(t * 5.2) * 0.2 * idle;
@@ -623,26 +781,50 @@ export class Hero {
     armRX += vic * (2.65 - Math.sin(t * 2.6) * 0.06);
     armLZ -= vic * 0.5; armRZ += vic * 0.5;
     elbow += vic * 0.3;
+    let elbowLX = elbow - flap * 0.6 - tuckL * 0.35;
+    let elbowRX = elbow + flap * 0.6 - tuckR * 0.35;
+    if (sw > 0) { // SB-036: the strike pose wins over every stunt layer
+      armLX += (S[P_ALX] - armLX) * sw;
+      armLZ += (S[P_ALZ] - armLZ) * sw;
+      elbowLX += (S[P_EL] - elbowLX) * sw;
+      armRX += (S[P_ARX] - armRX) * sw;
+      armRZ += (S[P_ARZ] - armRZ) * sw;
+      elbowRX += (S[P_ER] - elbowRX) * sw;
+    }
     this._armL.shoulder.rotation.set(armLX, 0, armLZ);
     this._armR.shoulder.rotation.set(armRX, 0, armRZ);
-    this._armL.elbow.rotation.x = elbow - flap * 0.6 - tuckL * 0.35;
-    this._armR.elbow.rotation.x = elbow + flap * 0.6 - tuckR * 0.35;
+    this._armL.elbow.rotation.x = elbowLX;
+    this._armR.elbow.rotation.x = elbowRX;
 
     // --- legs: idle kick / climb knees-up / dive streamline / roll tuck ---
     const kick = Math.sin(t * 6.8) * 0.6 * idle;
     const hipX = -0.3 * speedN + 1.15 * climb + 0.12 * dive + rollT * 0.4;
     const kneeX = -0.06 - 1.45 * climb + 0.35 * dive - rollT * 0.5;
-    this._legL.hip.rotation.set(hipX + kick, 0, 0.07 * idle + 0.02 + climb * 0.06);
-    this._legR.hip.rotation.set(hipX - kick, 0, -0.07 * idle - 0.02 - climb * 0.06);
-    this._legL.knee.rotation.x = kneeX - 0.5 * idle * (0.5 + 0.5 * Math.sin(t * 6.8 + 1.4));
-    this._legR.knee.rotation.x = kneeX - 0.5 * idle * (0.5 + 0.5 * Math.sin(t * 6.8 + 3.2));
+    let hipLX = hipX + kick, hipRX = hipX - kick;
+    let kneeLX = kneeX - 0.5 * idle * (0.5 + 0.5 * Math.sin(t * 6.8 + 1.4));
+    let kneeRX = kneeX - 0.5 * idle * (0.5 + 0.5 * Math.sin(t * 6.8 + 3.2));
+    if (sw > 0) {
+      hipLX += (S[P_HL] - hipLX) * sw;
+      kneeLX += (S[P_KL] - kneeLX) * sw;
+      hipRX += (S[P_HR] - hipRX) * sw;
+      kneeRX += (S[P_KR] - kneeRX) * sw;
+    }
+    this._legL.hip.rotation.set(hipLX, 0, 0.07 * idle + 0.02 + climb * 0.06);
+    this._legR.hip.rotation.set(hipRX, 0, -0.07 * idle - 0.02 - climb * 0.06);
+    this._legL.knee.rotation.x = kneeLX;
+    this._legR.knee.rotation.x = kneeRX;
 
     // head counter-pitches so Nova keeps looking where she's going when prone;
     // looks up into a climb and toward the crowd in victory
-    this._head.rotation.set(
-      -this._visPitch * 0.55 + climb * 0.22 - dive * 0.12 + vic * 0.22,
-      -this._smx * 0.35 + Math.sin(t * 2.6) * 0.05 * vic,
-      0);
+    let headX = -this._visPitch * 0.55 + climb * 0.22 - dive * 0.12 + vic * 0.22;
+    let headY = -this._smx * 0.35 + Math.sin(t * 2.6) * 0.05 * vic;
+    if (sw > 0) {
+      headX += (S[P_HEADX] - headX) * sw;
+      headY += (S[P_HEADY] - headY) * sw;
+    }
+    this._head.rotation.set(headX, headY, 0);
+    // SB-036: torso twist/lean sells the cross and the kick (zero when idle)
+    this._body.rotation.set(S[P_BODYX] * sw, S[P_TWIST] * sw, 0);
 
     // jetpack exhaust: idle flicker, long trail at speed/dash, little victory flare
     const flick = 0.9 + Math.sin(t * 23) * 0.08 + Math.sin(t * 37 + 1.7) * 0.05;
