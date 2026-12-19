@@ -158,6 +158,40 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const curRock = new THREE.Color(PALETTES[0].rock);
   const curMoss = new THREE.Color(PALETTES[0].moss);
 
+  // Living world (LD-068): the season palette is the daytime base; a slow day
+  // cycle tints the shared colour objects toward night without touching any
+  // shader (every material already holds these same references).
+  const baseAccent = curAccent.clone();
+  const baseSecondary = curSecondary.clone();
+  const baseDeep = curDeep.clone();
+  const baseHorizon = curHorizon.clone();
+  const baseOrb = curOrb.clone();
+  const baseRock = curRock.clone();
+  const baseMoss = curMoss.clone();
+  const CYCLE_SECONDS = 600;
+  const dayParam = new URLSearchParams(window.location.search);
+  const cycleOff = dayParam.get("cycle") === "off";
+  const pinnedDay = dayParam.has("day") ? Number(dayParam.get("day")) : null;
+  let dayPhase = Number.isFinite(pinnedDay) ? ((pinnedDay % 1) + 1) % 1 : 0.3;
+  let nightAmount = 0;
+  const _nightCol = new THREE.Color();
+  function updateLivingWorld(dt) {
+    if (!cycleOff && dt > 0) dayPhase = (dayPhase + dt / CYCLE_SECONDS) % 1;
+    // Phase 0 = sunrise, 0.25 = noon, 0.5 = sunset, 0.75 = midnight.
+    const elevation = Math.sin(dayPhase * Math.PI * 2);
+    const night = 1 - Math.min(1, Math.max(0, (elevation + 0.12) / 0.4));
+    nightAmount = night;
+    skyUniforms.uNight.value = night;
+    const dark = 1 - night * 0.68;
+    curRock.copy(baseRock).multiplyScalar(dark);
+    curMoss.copy(baseMoss).multiplyScalar(dark * 0.96);
+    curDeep.copy(baseDeep).multiplyScalar(1 - night * 0.45).lerp(_nightCol.setRGB(0.03, 0.05, 0.12), night * 0.3);
+    curHorizon.copy(baseHorizon).multiplyScalar(1 - night * 0.55);
+    curAccent.copy(baseAccent).multiplyScalar(1 - night * 0.12);
+    curSecondary.copy(baseSecondary).multiplyScalar(1 - night * 0.2);
+    curOrb.copy(baseOrb).multiplyScalar(1 - night * 0.05);
+  }
+
   const targetAccent = new THREE.Color(PALETTES[0].accent);
   const targetSecondary = new THREE.Color(PALETTES[0].secondary);
   const targetDeep = new THREE.Color(PALETTES[0].deep);
@@ -193,6 +227,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     curOrb.setHex(p.orb);
     curRock.setHex(p.rock);
     curMoss.setHex(p.moss);
+    baseAccent.copy(curAccent);
+    baseSecondary.copy(curSecondary);
+    baseDeep.copy(curDeep);
+    baseHorizon.copy(curHorizon);
+    baseOrb.copy(curOrb);
+    baseRock.copy(curRock);
+    baseMoss.copy(curMoss);
   }
 
   // ---------- Renderer ----------
@@ -252,6 +293,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const skyFrag = `
     uniform float uTime;
     uniform float uPulse;
+    uniform float uNight;
     uniform vec3 uAccent;
     uniform vec3 uSecondary;
     uniform vec3 uDeep;
@@ -336,6 +378,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       col += mix(uOrb, uAccent, 0.4) * mote * smoothstep(0.0, 0.2, y) * 0.5;
 
       col *= 1.0 + uPulse * 0.16;
+      // Living world (LD-068): night deepens the sky toward indigo and lets
+      // the stars through; the sun/moon and horizon keep their glow.
+      vec3 nightSky = mix(uDeep * 0.5, vec3(0.05, 0.07, 0.16), 0.65);
+      col = mix(col, nightSky + col * 0.18, uNight);
+      vec2 starCell = floor(d.xz / (abs(y) + 0.4) * 90.0);
+      float starRnd = hash21(starCell + 5.0);
+      float star = step(0.992, starRnd) * smoothstep(0.45, 0.0, length(fract(d.xz / (abs(y) + 0.4) * 90.0) - 0.5));
+      star *= smoothstep(0.02, 0.3, y) * (0.55 + 0.45 * sin(uTime * 1.7 + starRnd * 40.0));
+      col += vec3(0.85, 0.9, 1.0) * star * uNight * 0.9;
       gl_FragColor = vec4(col, 1.0);
     }
   `;
@@ -343,6 +394,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const skyUniforms = {
     uTime: { value: 0 },
     uPulse: { value: 0 },
+    uNight: { value: 0 },
     uAccent: { value: curAccent },
     uSecondary: { value: curSecondary },
     uDeep: { value: curDeep },
@@ -972,6 +1024,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     window.__lumenDebug = {
       world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
       terrainUniforms, online,
+      setDayPhase: (value) => { dayPhase = ((Number(value) % 1) + 1) % 1; updateLivingWorld(0); },
+      livingWorld: () => ({ dayPhase, night: nightAmount, cycle: !cycleOff }),
       paused: false,
       // Deterministic stepping for slow software-rendered harnesses: runs the
       // same simulation as animate() without drawing, `seconds` at a time.
@@ -4233,13 +4287,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     keepInValley(dt);
 
     const blend = 1 - Math.exp(-2.2 * dt);
-    curAccent.lerp(targetAccent, blend);
-    curSecondary.lerp(targetSecondary, blend);
-    curDeep.lerp(targetDeep, blend);
-    curHorizon.lerp(targetHorizon, blend);
-    curOrb.lerp(targetOrb, blend);
-    curRock.lerp(targetRock, blend);
-    curMoss.lerp(targetMoss, blend);
+    baseAccent.lerp(targetAccent, blend);
+    baseSecondary.lerp(targetSecondary, blend);
+    baseDeep.lerp(targetDeep, blend);
+    baseHorizon.lerp(targetHorizon, blend);
+    baseOrb.lerp(targetOrb, blend);
+    baseRock.lerp(targetRock, blend);
+    baseMoss.lerp(targetMoss, blend);
+    updateLivingWorld(dt);
 
     pulse = Math.max(0, pulse - dt * 1.7);
     skyUniforms.uTime.value = time;
