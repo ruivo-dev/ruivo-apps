@@ -7,6 +7,9 @@
 // tower AABBs via a 2-D XZ broadphase grid, the ground plane and bounds.
 // onRing/onSmash/onRescue are fired from update() with taken=true already
 // set, so main's own ring distance-check never double-fires.
+// SB-013 sky: canvas-gradient dome + procedural cloud band + sun-glow sprites
+// (fog:false, shared horizon/fog colour) in a group that follows the hero
+// x/z in update(); colliders/rings/course are untouched by the sky pass.
 import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
@@ -98,6 +101,103 @@ function makeBillboardTexture() {
   return tex;
 }
 
+// ---------- sky dome, sun glow, cloud band (SB-013, canvas textures only) ----------
+// The dome equator colour and the scene fog colour are the same constant
+// (SKY_HORIZON), so fogged towers/ground melt into the sky at the horizon
+// with no seam. The sky group only translates with the hero (x/z, in
+// update) and never rotates, so gradient horizon stays glued to the ground
+// plane and the sun keeps a fixed bearing while the course loops under it.
+// All sky materials set fog:false — at r=450 they would otherwise be fully
+// fogged out — and the transparent layers write no depth.
+const SKY_RADIUS = 450; // < camera far plane (600) even while following the hero
+const SKY_HORIZON = 0xb9c6bd;
+const _sunDir = new THREE.Vector3(-0.38, 0.31, -1).normalize(); // ahead-left-up from spawn (course faces -Z)
+
+function makeSkyTexture() {
+  // Canvas rows are uniform across x, so neither the longitude wrap nor the
+  // pole pinch can show a seam: top/bottom rows are solid colours. Canvas
+  // y=0 is the zenith pole, y=H/2 the horizon equator, y=H the nadir pole.
+  const W = 128, H = 512;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0.0, "#17457f");  // zenith: deep blue
+  grad.addColorStop(0.26, "#2f6298");
+  grad.addColorStop(0.38, "#5b8ab4");
+  grad.addColorStop(0.46, "#9db4b8");
+  grad.addColorStop(0.5, "#b9c6bd");  // horizon equator == SKY_HORIZON / fog colour
+  grad.addColorStop(0.56, "#abb9b2");
+  grad.addColorStop(0.72, "#9caeaa");
+  grad.addColorStop(1.0, "#93a5a4");  // nadir pole (below the ground plane)
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function makeGlowTexture() {
+  const S = 256;
+  const c = document.createElement("canvas"); c.width = S; c.height = S;
+  const g = c.getContext("2d");
+  const rg = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  rg.addColorStop(0, "rgba(255,250,232,1)");
+  rg.addColorStop(0.16, "rgba(255,226,164,0.9)");
+  rg.addColorStop(0.42, "rgba(255,196,112,0.32)");
+  rg.addColorStop(0.7, "rgba(255,178,96,0.10)");
+  rg.addColorStop(1, "rgba(255,178,96,0)");
+  g.fillStyle = rg; g.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeCloudTexture() {
+  // Transparent canvas, soft flattened puffs in a high band only (roughly
+  // 20-50 deg elevation). Puffs are drawn at x-W/x/x+W and the texture
+  // repeats 3x around the dome, so the longitude wrap is seamless; a final
+  // destination-in vertical mask melts the band out before the horizon and
+  // leaves both poles fully transparent.
+  const W = 1024, H = 512;
+  const rng = mulberry32(0xc10d5);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const puff = (x, y, r, a) => {
+    for (const ox of [-W, 0, W]) {
+      g.save(); g.translate(x + ox, y); g.scale(1, 0.42);
+      const rg = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      rg.addColorStop(0, `rgba(255,252,245,${a})`);
+      rg.addColorStop(0.6, `rgba(255,252,245,${a * 0.45})`);
+      rg.addColorStop(1, "rgba(255,252,245,0)");
+      g.fillStyle = rg;
+      g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
+  };
+  for (let i = 0; i < 90; i++) {
+    const cx = rng() * W;
+    const cy = 118 + rng() * 78; // canvas y for ~21-48 deg elevation
+    const n = 5 + ((rng() * 4) | 0);
+    for (let j = 0; j < n; j++) {
+      puff(cx + (rng() - 0.5) * 150, cy + (rng() - 0.5) * 26, 22 + rng() * 46, 0.05 + rng() * 0.07);
+    }
+  }
+  for (let i = 0; i < 14; i++) puff(rng() * W, 130 + rng() * 60, 60 + rng() * 90, 0.035); // wisps
+  g.globalCompositeOperation = "destination-in";
+  const mask = g.createLinearGradient(0, 0, 0, H);
+  mask.addColorStop(0, "rgba(0,0,0,0)");
+  mask.addColorStop(0.21, "rgba(0,0,0,0)");
+  mask.addColorStop(0.3, "rgba(0,0,0,1)");
+  mask.addColorStop(0.42, "rgba(0,0,0,1)");
+  mask.addColorStop(0.48, "rgba(0,0,0,0)");
+  mask.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = mask; g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = "source-over";
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  tex.anisotropy = 4;
+  return tex;
+}
+
 function makeCrateTexture() {
   const c = document.createElement("canvas"); c.width = 128; c.height = 128;
   const g = c.getContext("2d");
@@ -128,6 +228,48 @@ export class World {
     this.rings = []; this.drones = []; this.smashables = []; this.colliders = [];
     this.onRing = () => {}; this.onSmash = () => {}; this.onRescue = () => {};
     this.group = new THREE.Group(); scene.add(this.group);
+
+    // ----- sky: gradient dome + high cloud band + sun glow (SB-013) -----
+    // Render order paints dome -> clouds -> sun; every layer is frustumCulled
+    // off because the group follows the hero, so bounds tests would be noise.
+    // The constructor runs after main sets scene.background/fog, so retint
+    // both to the dome's equator colour here (fog range is left untouched).
+    this._skyGroup = new THREE.Group();
+    this._skyGroup.position.set(SPAWN.x, 0, SPAWN.z);
+    scene.add(this._skyGroup);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(SKY_RADIUS, 32, 20),
+      new THREE.MeshBasicMaterial({ map: makeSkyTexture(), side: THREE.BackSide, depthWrite: false, fog: false })
+    );
+    dome.frustumCulled = false; dome.renderOrder = -10;
+    this._skyGroup.add(dome);
+    const clouds = new THREE.Mesh(
+      new THREE.SphereGeometry(SKY_RADIUS - 12, 32, 20),
+      new THREE.MeshBasicMaterial({
+        map: makeCloudTexture(), transparent: true, opacity: 0.62,
+        side: THREE.BackSide, depthWrite: false, fog: false,
+      })
+    );
+    clouds.frustumCulled = false; clouds.renderOrder = -9;
+    this._skyGroup.add(clouds);
+    const glowTex = makeGlowTexture();
+    _v1.copy(_sunDir).multiplyScalar(SKY_RADIUS - 25);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, transparent: true, opacity: 0.5, depthWrite: false, fog: false,
+    }));
+    halo.position.copy(_v1); halo.scale.set(190, 190, 1);
+    halo.frustumCulled = false; halo.renderOrder = -8;
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, transparent: true, opacity: 0.95, depthWrite: false, fog: false,
+    }));
+    core.position.copy(_v1); core.scale.set(64, 64, 1);
+    core.frustumCulled = false; core.renderOrder = -7;
+    this._skyGroup.add(halo, core);
+    this._sunSprite = core;
+    if (scene.fog && scene.fog.color) scene.fog.color.setHex(SKY_HORIZON);
+    else scene.fog = new THREE.Fog(SKY_HORIZON, 80, 320);
+    scene.background = new THREE.Color(SKY_HORIZON);
+
     this._grid = new Map();
     this._towerMeshes = [];
     this._queryId = 0;
@@ -419,6 +561,9 @@ export class World {
 
   update(dt, t, heroPos) {
     dt = Math.min(dt || 0, 0.05);
+    // Sky follows the hero in x/z only; y stays 0 so the dome horizon stays
+    // glued to the ground plane at any altitude. No allocation: set() only.
+    if (heroPos) this._skyGroup.position.set(heroPos.x, 0, heroPos.z);
     // rings: spin in-plane + gentle pulse; fire onRing within main's 2.6u
     for (let i = 0; i < this.rings.length; i++) {
       const r = this.rings[i];
