@@ -44,7 +44,7 @@ Updated: 2026-12-19 · 56 items
 | LD-036 | WS-R | Upgrade Three.js to current release | done | ws23-three |
 | LD-037 | WS-BE | Ghost ships v2: full pose replay instead of a marker | done | ws28-online |
 | LD-038 | WS-BE | Leaderboard integrity: per-pilot best, score bounds, run checks | done | ws28-online |
-| LD-039 | WS-BE | Cloud save auth token and conflict merge | todo | null |
+| LD-039 | WS-BE | Cloud save auth token and conflict merge | claimed | ws39-cloudsave |
 | LD-040 | WS-PERF | Cut draw calls: merge static ship and structure detail meshes | done | ws27-perf |
 | LD-041 | WS-FEEL | Onboarding tuning: first-flight calm and playtest thresholds | done | ws29-polish |
 | LD-042 | WS-PERF | Live mobile measurement at 390x844 and tier tuning | done | ws27-perf |
