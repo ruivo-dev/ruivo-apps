@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.28.0";
+export const VERSION = "0.29.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.29.0",
+    notes: [
+      "Open-world slice: a living sky with drifting clouds, a slow day cycle and stars after dusk",
+      "Weather rolls through clear, breeze, rain and storms, with wind that pushes the ship",
+      "Birds circle the valley landmarks and fireflies come out at night",
+    ],
+  },
   {
     version: "0.28.0",
     notes: [

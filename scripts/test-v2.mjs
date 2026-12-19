@@ -127,12 +127,47 @@ for (const v of views) {
   assert.ok(data.triangles > 1000 && data.triangles <= 250000, `${v}: triangles within design budget <=250k (${data.triangles})`);
   assert.ok(data.flora.totalInstances >= 1200 || v === "summit", `${v}: flora instances (${data.flora.totalInstances})`);
   assert.equal(data.flora.libraryAssets, 3, "three CC0 library assets loaded");
+  assert.ok(data.wonder && data.wonder.birds > 0, `${v}: living-world birds present`);
+  assert.equal(data.wonder.weather, "clear", `${v}: weather starts clear`);
   if (shots) {
     await page.screenshot({ path: path.join(shotDir, `v2slice-${v}.png`) });
   }
 }
 
 // Invariants from the design/build contract.
+// Living world (wonder.js): storm brings rain + wind, night brings stars +
+// fireflies, and neither pushes the slice over its draw-call budget.
+const storm = await page.evaluate(() => {
+  const dbg = window.__lumenV2;
+  dbg.setView("summit");
+  dbg.settle();
+  dbg.setDayPhase(0.2);
+  dbg.setWeather("storm");
+  dbg.setPaused(true);
+  dbg.renderOnce();
+  return dbg.getStats();
+});
+assert.equal(storm.wonder.weather, "storm", "storm pinned");
+assert.ok(storm.wonder.rainDrops > 0, `storm rain visible (${storm.wonder.rainDrops})`);
+assert.ok(storm.wonder.wind > 0.5, `storm wind (${storm.wonder.wind})`);
+assert.ok(storm.calls <= 70, `storm draw calls within budget (${storm.calls})`);
+const night = await page.evaluate(() => {
+  const dbg = window.__lumenV2;
+  dbg.setWeather("clear");
+  dbg.setDayPhase(0.72);
+  dbg.setView("hamlet");
+  dbg.settle();
+  dbg.setPaused(true);
+  dbg.renderOnce();
+  return dbg.getStats();
+});
+assert.equal(night.wonder.day, 0, "midnight is night");
+assert.ok(night.wonder.stars > 0.3, `stars fade in at night (${night.wonder.stars})`);
+assert.ok(night.wonder.fireflies > 0, `fireflies at night (${night.wonder.fireflies})`);
+assert.ok(night.calls <= 70, `night draw calls within budget (${night.calls})`);
+await page.evaluate(() => { window.__lumenV2.setDayPhase(0.22); });
+summary.wonder = { storm: storm.wonder, night: night.wonder };
+
 const base = summary.views.valley;
 assert.equal(base.ceiling, 280, "flight ceiling 280u");
 assert.equal(base.structures.hamletPlots, 6, "hamlet has 6 grammar-placed houses");
