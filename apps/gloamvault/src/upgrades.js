@@ -2,10 +2,56 @@
 // Relics carry synergy tags; cursed relics trade a strong boon for a real
 // downside and are only offered once a run is deep enough.
 
+// `weight` is the floor-1 weight, `growth` is added per floor after that and
+// `minFloor` gates a rarity out of the early pool entirely. Rares start
+// appearing immediately; epics wait until floor 2 so the first floor teaches
+// the basics instead of handing out a run-defining relic in room two.
 export const RARITY = {
-  common: { label: "Common", css: "#8fa0b8", weight: 10 },
-  rare: { label: "Rare", css: "#5eead4", weight: 5 },
-  epic: { label: "Epic", css: "#ffb454", weight: 2 },
+  common: { label: "Common", css: "#8fa0b8", weight: 10, growth: -0.7, minFloor: 1 },
+  rare: { label: "Rare", css: "#5eead4", weight: 5, growth: 0.45, minFloor: 1 },
+  epic: { label: "Epic", css: "#ffb454", weight: 2, growth: 0.3, minFloor: 2 },
+};
+
+// Offer curation. The vault leans toward the build you already have, but
+// never so hard that the offer becomes predictable:
+//   - every matching tag adds `affinity` to the weight multiplier,
+//   - a tag that has been dry for `tagPityAfter` offers gets a bonus,
+//   - every stack you already own dims that relic's weight,
+//   - a dry streak of only-common offers slowly boosts rare/epic odds.
+// See docs/gloamvault/balance.md (GV-021) for the tuning rationale.
+export const OFFER = {
+  affinity: 0.4,
+  affinityCap: 3,
+  maxMult: 2.4,
+  duplicateDim: 0.55,
+  pityAfter: 2,
+  pityStep: 0.25,
+  pityCap: 1.75,
+  tagPityAfter: 2,
+  tagPityBonus: 0.6,
+  cursedPityAfter: 3,
+};
+
+// Hard caps on the stats that compound into nonsense when stacked. Damage,
+// max HP and the ability multipliers stay uncapped on purpose - that is the
+// roguelite power fantasy - but rate/volume stats stop where the next stack
+// would stop changing the screen (projectile soup, permanent crits, immortal
+// lifesteal). Applied in the relics' own apply(), documented in balance.md.
+export const STAT_CAPS = {
+  projectiles: 6,
+  pierce: 5,
+  attackRate: 6,
+  critChance: 0.6,
+  lifesteal: 0.15,
+  resetChance: 0.45,
+  echoChance: 0.5,
+  splash: 140,
+  burn: 40,
+};
+
+const capped = (stats, key, value = stats[key]) => {
+  const cap = STAT_CAPS[key];
+  stats[key] = cap === undefined ? value : Math.min(cap, value);
 };
 
 export const UPGRADES = [
@@ -42,7 +88,7 @@ export const UPGRADES = [
     tags: ["swift"],
     desc: "+10% attack speed",
     apply: (p) => {
-      p.stats.attackRate *= 1.1;
+      capped(p.stats, "attackRate", p.stats.attackRate * 1.1);
     },
   },
   {
@@ -91,7 +137,7 @@ export const UPGRADES = [
     tags: ["crit"],
     desc: "+5% critical chance",
     apply: (p) => {
-      p.stats.critChance += 0.05;
+      capped(p.stats, "critChance", p.stats.critChance + 0.05);
     },
   },
   {
@@ -139,7 +185,7 @@ export const UPGRADES = [
     tags: ["hunter", "crit"],
     desc: "+4% crit chance, +10% crit damage",
     apply: (p) => {
-      p.stats.critChance += 0.04;
+      capped(p.stats, "critChance", p.stats.critChance + 0.04);
       p.stats.critMult += 0.1;
     },
   },
@@ -171,7 +217,7 @@ export const UPGRADES = [
         p.stats.damage *= 1.12;
         p.stats.range *= 1.08;
       } else {
-        p.stats.projectiles += 1;
+        capped(p.stats, "projectiles", p.stats.projectiles + 1);
       }
     },
   },
@@ -184,7 +230,7 @@ export const UPGRADES = [
     tags: ["projectile"],
     desc: "+1 projectile pierce",
     apply: (p) => {
-      p.stats.pierce += 1;
+      capped(p.stats, "pierce", p.stats.pierce + 1);
     },
   },
   {
@@ -196,7 +242,7 @@ export const UPGRADES = [
     tags: ["blood"],
     desc: "+2.5% lifesteal",
     apply: (p) => {
-      p.stats.lifesteal += 0.025;
+      capped(p.stats, "lifesteal", p.stats.lifesteal + 0.025);
     },
   },
   {
@@ -249,8 +295,8 @@ export const UPGRADES = [
     tags: ["burn"],
     desc: "+20 splash radius, +50% burn",
     apply: (p) => {
-      p.stats.splash += 20;
-      p.stats.burn *= 1.5;
+      capped(p.stats, "splash", p.stats.splash + 20);
+      capped(p.stats, "burn", p.stats.burn * 1.5);
     },
   },
   {
@@ -262,7 +308,7 @@ export const UPGRADES = [
     tags: ["arcane"],
     desc: "15% chance on kill to reset your ability",
     apply: (p) => {
-      p.stats.resetChance += 0.15;
+      capped(p.stats, "resetChance", p.stats.resetChance + 0.15);
     },
   },
   {
@@ -286,7 +332,7 @@ export const UPGRADES = [
     tags: ["hunter", "crit"],
     desc: "+8% crit chance, +20% damage to enemies below 30% HP",
     apply: (p) => {
-      p.stats.critChance += 0.08;
+      capped(p.stats, "critChance", p.stats.critChance + 0.08);
       p.stats.executioner += 0.2;
     },
   },
@@ -299,8 +345,8 @@ export const UPGRADES = [
     tags: ["blood", "swift"],
     desc: "+3% lifesteal, +8% attack speed",
     apply: (p) => {
-      p.stats.lifesteal += 0.03;
-      p.stats.attackRate *= 1.08;
+      capped(p.stats, "lifesteal", p.stats.lifesteal + 0.03);
+      capped(p.stats, "attackRate", p.stats.attackRate * 1.08);
     },
   },
   {
@@ -312,8 +358,8 @@ export const UPGRADES = [
     tags: ["burn"],
     desc: "+25% burn, +12 splash radius",
     apply: (p) => {
-      p.stats.burn *= 1.25;
-      p.stats.splash += 12;
+      capped(p.stats, "burn", p.stats.burn * 1.25);
+      capped(p.stats, "splash", p.stats.splash + 12);
     },
   },
   {
@@ -353,8 +399,8 @@ export const UPGRADES = [
     tags: ["projectile", "swift"],
     desc: "+1 pierce, +6% attack speed",
     apply: (p) => {
-      p.stats.pierce += 1;
-      p.stats.attackRate *= 1.06;
+      capped(p.stats, "pierce", p.stats.pierce + 1);
+      capped(p.stats, "attackRate", p.stats.attackRate * 1.06);
     },
   },
 
@@ -380,7 +426,7 @@ export const UPGRADES = [
     tags: ["projectile"],
     desc: "Attacks have a 25% chance to strike twice",
     apply: (p) => {
-      p.stats.echoChance += 0.25;
+      capped(p.stats, "echoChance", p.stats.echoChance + 0.25);
     },
   },
   {
@@ -417,8 +463,97 @@ export const UPGRADES = [
     tags: ["projectile"],
     desc: "+1 projectile, +1 pierce",
     apply: (p) => {
-      p.stats.projectiles += 1;
-      p.stats.pierce += 1;
+      capped(p.stats, "projectiles", p.stats.projectiles + 1);
+      capped(p.stats, "pierce", p.stats.pierce + 1);
+    },
+  },
+
+  // ---- Enablers ------------------------------------------------------
+  // These are not bigger numbers: each one changes what you do with the
+  // controls you already have, or what a build is allowed to become. They
+  // are all max 1 so their lines cannot be stacked into a new baseline.
+  {
+    id: "blink-strike",
+    name: "Blink Strike",
+    icon: "⌁",
+    rarity: "rare",
+    max: 1,
+    tags: ["swift"],
+    desc: "Your dash detonates a shockwave (90% attack damage)",
+    apply: (p) => {
+      const base = p.dash;
+      p.dash = function (now, mx, my) {
+        base.call(this, now, mx, my);
+        if (this.dead || this.scene?.over || this.scene?.uiPaused) return;
+        this.scene.aoeAt(this.x, this.y, 86, this.stats.damage * 0.9, {
+          color: 0x5eead4,
+          knockback: 260,
+        });
+      };
+    },
+  },
+  {
+    id: "last-light",
+    name: "Last Light",
+    icon: "☾",
+    rarity: "epic",
+    max: 1,
+    tags: ["blood", "bulwark"],
+    desc: "Lose 35% max HP · +8% lifesteal, +18 thorns, +50% execute",
+    apply: (p) => {
+      const lost = Math.round(p.stats.maxHp * 0.35);
+      p.stats.maxHp = Math.max(20, p.stats.maxHp - lost);
+      p.stats.hp = Math.min(p.stats.hp, p.stats.maxHp);
+      capped(p.stats, "lifesteal", p.stats.lifesteal + 0.08);
+      p.stats.thorns += 18;
+      p.stats.executioner += 0.5;
+    },
+  },
+  {
+    id: "hollow-point",
+    name: "Hollow Point",
+    icon: "➹",
+    rarity: "rare",
+    max: 1,
+    tags: ["hunter", "projectile"],
+    desc: "+1 pierce · +45% execute · crits hit 25% harder",
+    apply: (p) => {
+      capped(p.stats, "pierce", p.stats.pierce + 1);
+      p.stats.executioner += 0.45;
+      p.stats.critMult += 0.25;
+    },
+  },
+  {
+    id: "overclock",
+    name: "Overclock",
+    icon: "◈",
+    rarity: "epic",
+    max: 1,
+    tags: ["storm", "crit"],
+    desc: "Every 6th attack is a guaranteed crit · -15% ability cooldown",
+    apply: (p) => {
+      p.stats.overcharge = true;
+      p.stats.abilityCd *= 0.85;
+    },
+  },
+  {
+    id: "thorn-crown",
+    name: "Thorn Crown",
+    icon: "✸",
+    rarity: "rare",
+    max: 1,
+    tags: ["bulwark", "blood"],
+    desc: "+20 thorns · each hit you take heals 4% max HP",
+    apply: (p) => {
+      p.stats.thorns += 20;
+      const base = p.takeDamage;
+      p.takeDamage = function (amount, source) {
+        const hit = base.call(this, amount, source);
+        if (hit && source && !this.dead) {
+          this.heal(this.stats.maxHp * 0.04, true);
+        }
+        return hit;
+      };
     },
   },
 
@@ -459,12 +594,17 @@ export const UPGRADES = [
     tags: ["projectile"],
     desc: "+2 projectiles · -15% attack speed",
     apply: (p) => {
-      p.stats.projectiles += 2;
+      const before = p.stats.projectiles;
+      capped(p.stats, "projectiles", before + 2);
       p.stats.attackRate *= 0.85;
+      (p.curseState ??= {})["frenzy-lens"] = {
+        projectiles: p.stats.projectiles - before,
+      };
     },
     undo: (p) => {
-      p.stats.projectiles = Math.max(1, p.stats.projectiles - 2);
+      p.stats.projectiles -= p.curseState?.["frenzy-lens"]?.projectiles ?? 0;
       p.stats.attackRate /= 0.85;
+      delete p.curseState?.["frenzy-lens"];
     },
   },
   {
@@ -477,12 +617,17 @@ export const UPGRADES = [
     tags: ["blood"],
     desc: "+5% lifesteal · hearts no longer drop",
     apply: (p) => {
-      p.stats.lifesteal += 0.05;
+      const before = p.stats.lifesteal;
+      capped(p.stats, "lifesteal", before + 0.05);
       p.stats.noHearts = true;
+      (p.curseState ??= {})["leech-heart"] = {
+        lifesteal: p.stats.lifesteal - before,
+      };
     },
     undo: (p) => {
-      p.stats.lifesteal -= 0.05;
+      p.stats.lifesteal -= p.curseState?.["leech-heart"]?.lifesteal ?? 0;
       p.stats.noHearts = false;
+      delete p.curseState?.["leech-heart"];
     },
   },
   {
@@ -513,14 +658,22 @@ export const UPGRADES = [
     tags: ["burn"],
     desc: "+80% burn, +20 splash · -15% move speed",
     apply: (p) => {
-      p.stats.burn *= 1.8;
-      p.stats.splash += 20;
+      const burn = p.stats.burn;
+      const splash = p.stats.splash;
+      capped(p.stats, "burn", burn * 1.8);
+      capped(p.stats, "splash", splash + 20);
       p.stats.speed *= 0.85;
+      (p.curseState ??= {})["ashen-crown"] = {
+        burn: p.stats.burn - burn,
+        splash: p.stats.splash - splash,
+      };
     },
     undo: (p) => {
-      p.stats.burn /= 1.8;
-      p.stats.splash = Math.max(0, p.stats.splash - 20);
+      const state = p.curseState?.["ashen-crown"];
+      p.stats.burn -= state?.burn ?? 0;
+      p.stats.splash = Math.max(0, p.stats.splash - (state?.splash ?? 0));
       p.stats.speed /= 0.85;
+      delete p.curseState?.["ashen-crown"];
     },
   },
 ];
@@ -535,8 +688,8 @@ export const TAG_BONUSES = {
         count: 2,
         desc: "+20% burn and +10 splash",
         apply: (p) => {
-          p.stats.burn *= 1.2;
-          p.stats.splash += 10;
+          capped(p.stats, "burn", p.stats.burn * 1.2);
+          capped(p.stats, "splash", p.stats.splash + 10);
         },
       },
     ],
@@ -548,15 +701,15 @@ export const TAG_BONUSES = {
         count: 2,
         desc: "+1 projectile",
         apply: (p) => {
-          p.stats.projectiles += 1;
+          capped(p.stats, "projectiles", p.stats.projectiles + 1);
         },
       },
       {
         count: 4,
         desc: "+1 pierce and +8% attack speed",
         apply: (p) => {
-          p.stats.pierce += 1;
-          p.stats.attackRate *= 1.08;
+          capped(p.stats, "pierce", p.stats.pierce + 1);
+          capped(p.stats, "attackRate", p.stats.attackRate * 1.08);
         },
       },
     ],
@@ -568,7 +721,7 @@ export const TAG_BONUSES = {
         count: 2,
         desc: "+6% crit chance",
         apply: (p) => {
-          p.stats.critChance += 0.06;
+          capped(p.stats, "critChance", p.stats.critChance + 0.06);
         },
       },
       {
@@ -654,7 +807,7 @@ export const TAG_BONUSES = {
         desc: "+25% damage to low-HP enemies and +5% crit chance",
         apply: (p) => {
           p.stats.executioner += 0.25;
-          p.stats.critChance += 0.05;
+          capped(p.stats, "critChance", p.stats.critChance + 0.05);
         },
       },
     ],
@@ -677,6 +830,28 @@ export const TAG_BONUSES = {
 const byId = new Map(UPGRADES.map((u) => [u.id, u]));
 export const upgradeById = (id) => byId.get(id);
 
+// How much a rarity weighs on a given floor (0 = gated out).
+export function rarityWeight(rarity, floor = 1) {
+  const def = RARITY[rarity];
+  if (!def || floor < (def.minFloor ?? 1)) return 0;
+  return Math.max(0.5, def.weight + (def.growth ?? 0) * (floor - 1));
+}
+
+const tagCountsOf = (player) => {
+  const counts = {};
+  for (const [id, n] of Object.entries(player.upgradeCounts ?? {})) {
+    for (const tag of byId.get(id)?.tags ?? []) {
+      counts[tag] = (counts[tag] ?? 0) + n;
+    }
+  }
+  return counts;
+};
+
+// Pity/bookkeeping lives on the player so it resets with the run and needs
+// no save schema change.
+const memoryOf = (player) =>
+  (player._offerMemory ??= { dry: 0, cursedDry: 0, tagDry: {} });
+
 export function pickUpgrades(
   player,
   count = 3,
@@ -685,30 +860,102 @@ export function pickUpgrades(
   // Curses only surface once the run has some weight behind it, and never
   // more than two can be carried.
   const allowCurse = (floor >= 2 || relicCount >= 3) && curseCount < 2;
-  const pool = UPGRADES.filter((u) => {
-    if ((player.upgradeCounts[u.id] ?? 0) >= u.max) return false;
-    if (u.cursed && !allowCurse) return false;
-    if (minRarity === "rare" && u.rarity === "common") return false;
-    if (minRarity === "epic" && u.rarity !== "epic") return false;
-    return true;
-  });
+  const mem = memoryOf(player);
+  const tagCounts = tagCountsOf(player);
+
+  const buildPool = (min) =>
+    UPGRADES.filter((u) => {
+      if ((player.upgradeCounts[u.id] ?? 0) >= u.max) return false;
+      if (u.cursed && !allowCurse) return false;
+      if (rarityWeight(u.rarity, floor) <= 0) return false;
+      if (min === "rare" && u.rarity === "common") return false;
+      if (min === "epic" && u.rarity !== "epic") return false;
+      return true;
+    });
+  // A treasure chest asking for a rarity the floor cannot roll still pays
+  // out: fall back to the full pool instead of offering nothing.
+  let pool = buildPool(minRarity);
+  if (!pool.length && minRarity) pool = buildPool(null);
+
+  const weightOf = (u) => {
+    let w = rarityWeight(u.rarity, floor);
+    if (w <= 0) return 0;
+    const owned = player.upgradeCounts[u.id] ?? 0;
+    w /= 1 + OFFER.duplicateDim * owned;
+    let affinity = 0;
+    for (const tag of u.tags ?? []) {
+      affinity += Math.min(OFFER.affinityCap, tagCounts[tag] ?? 0);
+      if ((mem.tagDry[tag] ?? 0) >= OFFER.tagPityAfter) affinity += OFFER.tagPityBonus;
+    }
+    w *= Math.min(OFFER.maxMult, 1 + OFFER.affinity * affinity);
+    if (u.rarity !== "common" && mem.dry >= OFFER.pityAfter) {
+      w *= Math.min(
+        OFFER.pityCap,
+        1 + OFFER.pityStep * (mem.dry - OFFER.pityAfter + 1),
+      );
+    }
+    return w;
+  };
+
   const picks = [];
   let bag = [...pool];
   while (picks.length < count && bag.length) {
-    const total = bag.reduce((sum, u) => sum + RARITY[u.rarity].weight, 0);
-    let roll = Math.random() * total;
+    const weights = bag.map(weightOf);
+    const total = weights.reduce((a, b) => a + b, 0);
     let chosen = bag[bag.length - 1];
-    for (const u of bag) {
-      roll -= RARITY[u.rarity].weight;
-      if (roll <= 0) {
-        chosen = u;
-        break;
+    if (total > 0) {
+      let roll = Math.random() * total;
+      for (let i = 0; i < bag.length; i++) {
+        roll -= weights[i];
+        if (roll <= 0) {
+          chosen = bag[i];
+          break;
+        }
       }
+    } else {
+      chosen = bag[Math.floor(Math.random() * bag.length)];
     }
     picks.push(chosen);
     bag.splice(bag.indexOf(chosen), 1);
     // At most one cursed relic per offer.
     if (chosen.cursed) bag = bag.filter((u) => !u.cursed);
+  }
+
+  // Cursed-chest cadence: after a few clean offers, one offer carries a
+  // power-with-a-price option. It is one of three, never forced on the
+  // player, so it stays a decision instead of a tax.
+  if (allowCurse && count >= 3 && picks.length) {
+    if (picks.some((u) => u.cursed)) {
+      mem.cursedDry = 0;
+    } else if ((mem.cursedDry ?? 0) >= OFFER.cursedPityAfter) {
+      const cursed = UPGRADES.filter(
+        (u) =>
+          u.cursed &&
+          (player.upgradeCounts[u.id] ?? 0) < u.max &&
+          !picks.includes(u),
+      );
+      if (cursed.length) {
+        picks[picks.length - 1] = cursed[Math.floor(Math.random() * cursed.length)];
+        mem.cursedDry = 0;
+      } else {
+        mem.cursedDry = (mem.cursedDry ?? 0) + 1;
+      }
+    } else {
+      mem.cursedDry = (mem.cursedDry ?? 0) + 1;
+    }
+  }
+
+  // Bookkeeping only for real three-card offers; shop rolls must not move
+  // the pity counters.
+  if (count >= 3) {
+    mem.dry = picks.some((u) => u.rarity !== "common") ? 0 : (mem.dry ?? 0) + 1;
+    const offeredTags = new Set(picks.flatMap((u) => u.tags ?? []));
+    for (const [tag, n] of Object.entries(tagCounts)) {
+      if (n < 2) continue;
+      mem.tagDry[tag] = offeredTags.has(tag)
+        ? 0
+        : (mem.tagDry[tag] ?? 0) + 1;
+    }
   }
   return picks;
 }

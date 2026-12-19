@@ -78,19 +78,30 @@ export const floorModifier = (floor) =>
 
 // Difficulty curve. Every floor is a fresh dungeon; the player keeps
 // their build, so scaling has to outpace upgrade greed.
+//
+// Sawtooth: each floor opens at depth 0 (a dip - you just descended and
+// healed 25%), climbs with room depth through the combat rooms, dips again at
+// the safe treasure/shop/fountain rooms, and peaks at the boss in the deepest
+// room. Reward rooms are placed among the deeper rooms on purpose: the map
+// reads as climb -> reward dip -> climb higher -> boss.
+//
+// GV-021 tuned this against a post-nerf no-relic DPS of roughly 24 for
+// Warden/Strider and ~20 + burn for Emberwright (see balance.md). The HP
+// floor term was trimmed slightly so slower attacks do not turn trash into
+// sponges; the threat comes from damage, speed and spawn density instead.
 export const BALANCE = {
   roomsPerFloor: (floor) =>
     Math.min(16, 10 + (floor - 1) + (floorModifier(floor).extraRoom ?? 0)),
-  enemyHealth: (floor, depth) => 1 + 0.32 * (floor - 1) + 0.05 * depth,
-  enemyDamage: (floor, depth) => 1 + 0.2 * (floor - 1) + 0.03 * depth,
-  enemySpeed: (floor) => 1 + 0.04 * (floor - 1),
+  enemyHealth: (floor, depth) => 1 + 0.3 * (floor - 1) + 0.055 * depth,
+  enemyDamage: (floor, depth) => 1 + 0.22 * (floor - 1) + 0.035 * depth,
+  enemySpeed: (floor) => 1 + 0.05 * (floor - 1),
   roomEnemies: (floor, depth) =>
     Math.min(
       9,
       Math.round(
-        2.2 +
-          depth * 0.65 +
-          (floor - 1) * 1.15 +
+        2.5 +
+          depth * 0.72 +
+          (floor - 1) * 1.25 +
           (floorModifier(floor).enemyBonus ?? 0),
       ),
     ),
