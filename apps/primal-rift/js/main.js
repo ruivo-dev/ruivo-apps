@@ -10,12 +10,13 @@ import { Particles } from './particles.js';
 import { Player } from './player.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
 import { Enemy, ET } from './enemies.js';
-import { Chamber } from './rooms.js';
+import { Chamber, makeRunPlan, planAt } from './rooms.js';
+import { makeDoorState, moveDoor, confirmDoor } from './doors.js';
+import { makeBoss, bossForDepth } from './bosses.js';
 import { spawnHumanoid } from './ragdoll.js';
 import { offerBoons } from './boons.js';
 import { drawHUD } from './hud.js';
-import { Warden } from './boss.js';
-import { ELEMENTS, STATUS, applyStatus, reactionFor } from './elements.js';
+import './boss.js';import { ELEMENTS, STATUS, applyStatus, reactionFor } from './elements.js';
 import { loadMeta, saveMeta } from './save.js';
 import { makeHub, applyPermanent } from './hub.js';
 import { makeHubState, updateHub, drawHub } from './hub-ui.js';
@@ -69,6 +70,8 @@ const world = {
   enemies: [], ragdolls: [], texts: [], projectiles: [],
   chamber: null,
   boss: null,
+  runPlan: null,
+  doorState: null,
   depth: 1,
   time: 0, clock: 0, frame: 0,
   hitstop: 0, slowmo: 0, shake: 0, flash: 0,
@@ -128,8 +131,9 @@ world.killEnemy = (e, ang) => {
   audio.play('die');
 };
 
-world.spawnBoss = (x, y) => {
-  const b = new Warden(x, y, world.depth);
+world.spawnBoss = (x, y, id = null) => {
+  const bossId = id || bossForDepth(world.depth) || 'rift_warden';
+  const b = makeBoss(bossId, x, y, world.depth, world.rng);
   world.enemies.push(b);
   world.boss = b;
 };
@@ -358,7 +362,9 @@ function newRun(heroId = 'ember') {
   world.shake = 0;
   world.flash = 0;
   particles.clear();
-  world.chamber = new Chamber(1, makeRng(world.rng.int(1, 1e9)));
+  world.runPlan = makeRunPlan(world.rng);
+  world.doorState = null;
+  world.chamber = new Chamber(1, makeRng(world.rng.int(1, 1e9)), 'fight');
   world.boss = null;
   world.chamber.start(world);
   if (audio.ctx) music.start(audio);
@@ -367,19 +373,24 @@ function newRun(heroId = 'ember') {
   lastHpBucket = -1;
 }
 
-function nextChamber() {
-  world.depth++;
+function enterChamber(depth, type) {
+  world.depth = depth;
   syncWeaponTier();
-  world.player.hp = Math.min(world.player.maxHp, world.player.hp + 18);
-  world.hpLag = world.player.hp;
-  world.chamber = new Chamber(world.depth, makeRng(world.rng.int(1, 1e9)));
+  world.chamber = new Chamber(depth, makeRng(world.rng.int(1, 1e9)), type);
   world.chamber.start(world);
   music.setMood({
-    depth: world.depth,
+    depth,
     combat: 0,
     boss: world.chamber.isBoss ? 1 : 0,
     hp: world.player.hp / world.player.maxHp,
   });
+  lastCombat = -1;
+  lastHpBucket = -1;
+}
+
+function nextChamber() {
+  const plan = planAt(world.runPlan, world.depth + 1);
+  enterChamber(world.depth + 1, plan.doors[0].type);
 }
 
 function syncWeaponTier() {
@@ -403,7 +414,7 @@ function pickBoon(i) {  const b = world.choice && world.choice[i];
   world.paused = false;
   audio.play('boon');
   music.setMood({ combat: 0 });
-  nextChamber();
+  world.doorState = makeDoorState(world.runPlan, world.depth + 1, world.rng);
 }
 
 let lastCombat = -1;
@@ -418,6 +429,23 @@ function updateMusicMood() {
   lastCombat = combat;
   lastHpBucket = hpBucket;
   music.setMood({ combat, boss: world.boss ? 1 : 0, hp: p.hp / p.maxHp });
+}
+
+function resolveRest(i) {
+  const res = world.chamber.resolveRest(world, i);
+  if (!res.ok) return;
+  if (res.rerollBoons) world.rerollNextBoons = true;
+  audio.play('pick');
+  world.doorState = makeDoorState(world.runPlan, world.depth + 1, world.rng);
+}
+
+function buyShop(i) {
+  const res = world.chamber.buy(world, i);
+  if (!res.ok) return;
+  res.boon.apply(world.player);
+  world.boonIds.push(res.boon.id);
+  world.runBoons.push(res.boon.name);
+  audio.play('boon');
 }
 
 // ---------------------------------------------------------------- tick
@@ -471,6 +499,39 @@ function tick() {
     if (input.tap('b1')) pickBoon(0);
     else if (input.tap('b2')) pickBoon(1);
     else if (input.tap('b3')) pickBoon(2);
+    return;
+  }
+
+  if (world.doorState) {
+    if (input.tap('left')) moveDoor(world.doorState, -1);
+    if (input.tap('right')) moveDoor(world.doorState, 1);
+    if (input.tap('b1')) world.doorState.index = 0;
+    if (input.tap('b2')) world.doorState.index = 1;
+    if (input.tap('confirm') || input.tap('light')) {
+      const { type, next } = confirmDoor(world.doorState);
+      world.doorState = null;
+      audio.play('select');
+      enterChamber(next.depth, type);
+    }
+    return;
+  }
+
+  if (world.chamber && world.chamber.state === 'rest') {
+    if (input.tap('b1')) resolveRest(0);
+    else if (input.tap('b2')) resolveRest(1);
+    else if (input.tap('b3')) resolveRest(2);
+    return;
+  }
+
+  if (world.chamber && world.chamber.state === 'shop') {
+    if (input.tap('b1')) buyShop(0);
+    else if (input.tap('b2')) buyShop(1);
+    else if (input.tap('b3')) buyShop(2);
+    if (input.tap('cast')) world.chamber.rerollShop(world);
+    if (input.tap('confirm') || input.tap('light')) {
+      world.chamber.leaveShop();
+      world.doorState = makeDoorState(world.runPlan, world.depth + 1, world.rng);
+    }
     return;
   }
 

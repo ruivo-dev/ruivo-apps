@@ -71,7 +71,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-086 | Per-weapon balance (bow/melee dps, kiting viability) | WS-8 | todo | — |
 | PR-090 | Boss framework: data-driven `bosses.js` + shared Boss base (roadmap #1) | WS-3 | done | t3 thread |
 | PR-091 | Threshold hub UI: tabs, Embers, two-press purchase (roadmap #2) | WS-5 | done | t3 thread |
-| PR-092 | Room plan + door choice between chambers (roadmap #3) | WS-1 | todo | — |
+| PR-092 | Room plan + door choice between chambers (roadmap #3) | WS-1 | done | t3 thread |
 | PR-093 | Economy retune + save v2 migration (roadmap #4) | WS-5 | todo | — |
 | PR-094 | Cinder Colossus boss: vents, armor, overload (roadmap #5) | WS-3 | todo | — |
 | PR-095 | Tidebound Leviathan boss: flood, islands, spouts (roadmap #6) | WS-3 | todo | — |

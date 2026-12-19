@@ -6,6 +6,7 @@ import { ELEMENTS } from './elements.js';
 import { BOONS } from './boons.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
 import { drawPlayer } from './art.js';
+import { drawDoorChoices } from './doors.js';
 
 const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
 
@@ -141,7 +142,7 @@ export function drawHUD(ctx, world) {
   }
 
   // ---- banner
-  if (world.chamber.banner > 0) {
+  if (world.chamber.banner > 0 && !world.doorState && !world.choice) {
     const k = Math.min(1, world.chamber.banner);
     ctx.globalAlpha = Math.min(1, k * 1.5);
     const wid = 3 + (1 - k) * 8;
@@ -158,6 +159,9 @@ export function drawHUD(ctx, world) {
   }
 
   if (world.choice) drawBoons(ctx, world);
+  if (world.doorState) drawDoorChoices(ctx, world.doorState, world, world.clock);
+  if (world.chamber && world.chamber.state === 'rest') drawRest(ctx, world);
+  if (world.chamber && world.chamber.state === 'shop') drawShop(ctx, world);
   if (world.paused) drawPause(ctx, world);
   if (world.dead) drawDeath(ctx, world);
 
@@ -245,6 +249,56 @@ function heroPreview(ctx, hero, x, y, w, h) {
   }
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(c, x, y, w, h);
+}
+
+function drawRest(ctx, world) {
+  ctx.fillStyle = 'rgba(4,6,10,0.6)';
+  ctx.fillRect(0, 0, SW, SH);
+  text(ctx, 'SANCTUM', SW / 2, 240, 34, '#f0e6cc', 'center');
+  text(ctx, 'TAKE ONE', SW / 2, 274, 12, '#8c98b8', 'center');
+  const opts = world.chamber.rest.options;
+  const cw = 300, gap = 32;
+  const total = opts.length * cw + (opts.length - 1) * gap;
+  const x0 = (SW - total) / 2;
+  opts.forEach((o, i) => {
+    const x = x0 + i * (cw + gap), y = 330;
+    ctx.fillStyle = 'rgba(12,16,26,0.95)';
+    ctx.fillRect(x, y, cw, 180);
+    ctx.strokeStyle = '#3a4a6a';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, cw - 1, 179);
+    text(ctx, String(i + 1), x + cw / 2, y + 36, 24, '#8fd8ff', 'center');
+    text(ctx, o.title, x + cw / 2, y + 80, 20, '#f0e6cc', 'center');
+    text(ctx, o.desc, x + cw / 2, y + 116, 12, '#b8c2dc', 'center', '500');
+  });
+}
+
+function drawShop(ctx, world) {
+  const shop = world.chamber.shop;
+  ctx.fillStyle = 'rgba(4,6,10,0.6)';
+  ctx.fillRect(0, 0, SW, SH);
+  text(ctx, 'MERCHANT RIFT', SW / 2, 210, 34, '#f0e6cc', 'center');
+  text(ctx, `PURSE ${Math.floor(world.embersEarned || 0)}`, SW / 2, 244, 12, '#ffcf6d', 'center');
+  const cw = 300, gap = 32;
+  const x0 = (SW - (3 * cw + 2 * gap)) / 2;
+  shop.stock.forEach((it, i) => {
+    const x = x0 + i * (cw + gap), y = 300;
+    ctx.fillStyle = 'rgba(12,16,26,0.95)';
+    ctx.fillRect(x, y, cw, 240);
+    ctx.strokeStyle = it.sold ? '#333a4a' : (world.embersEarned >= it.price ? (RARITY[it.rarity] || '#9aa8c8') : '#5a3038');
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, cw - 1, 239);
+    text(ctx, String(i + 1), x + cw / 2, y + 32, 22, '#8fd8ff', 'center');
+    text(ctx, it.boon.name.toUpperCase(), x + cw / 2, y + 84, 18, it.sold ? '#4a5266' : '#f0e6cc', 'center');
+    text(ctx, it.rarity.toUpperCase(), x + cw / 2, y + 110, 10, RARITY[it.rarity] || '#9aa8c8', 'center');
+    let ly = y + 150;
+    for (const line of wrap(ctx, it.boon.desc, cw - 56, 12)) {
+      text(ctx, line, x + cw / 2, ly, 12, '#b8c2dc', 'center', '500');
+      ly += 20;
+    }
+    text(ctx, it.sold ? 'SOLD' : `${it.price} EMBERS`, x + cw / 2, y + 212, 13, it.sold ? '#4a5266' : '#ffcf6d', 'center');
+  });
+  text(ctx, 'J / ENTER LEAVE   ·   K REROLL', SW / 2, 600, 12, '#6c7893', 'center');
 }
 
 function drawSelect(ctx, world) {
