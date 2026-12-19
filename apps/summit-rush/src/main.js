@@ -24,6 +24,11 @@ import {
 import { createFlyerModel, updateFlyerModel, disposeFlyerModel } from "./models.js";
 import { renderFlyerPortraits } from "./portraits.js";
 import { Snowfall, PowderSpray } from "./particles.js";
+import { EffectComposer } from "../vendor/postprocessing/EffectComposer.js";
+import { RenderPass } from "../vendor/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "../vendor/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "../vendor/postprocessing/OutputPass.js";
+import { ShaderPass } from "../vendor/postprocessing/ShaderPass.js";
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
 import { dailyEntry } from "./daily.js";
 
@@ -38,6 +43,59 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 7000);
 let sky = createSky(scene);
 let skyHour = null;
+
+// Final grade: vignette, edge chromatic aberration and a whisper of grain.
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uVignette: { value: 0.55 },
+    uGrain: { value: 0.045 },
+    uAberration: { value: 0.0016 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uVignette;
+    uniform float uGrain;
+    uniform float uAberration;
+    varying vec2 vUv;
+    float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 uv = vUv;
+      vec2 dir = uv - 0.5;
+      float r2 = dot(dir, dir);
+      vec2 off = dir * uAberration * (0.3 + r2 * 2.0);
+      vec3 col;
+      col.r = texture2D(tDiffuse, uv + off).r;
+      col.g = texture2D(tDiffuse, uv).g;
+      col.b = texture2D(tDiffuse, uv - off).b;
+      float vig = smoothstep(0.85, 0.25, r2 * 1.4);
+      col *= mix(1.0, vig, uVignette);
+      float g = rand(uv * 1000.0 + fract(uTime) * 100.0) - 0.5;
+      col += g * uGrain;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
+
+// Post chain: scene -> bloom -> tone map/output -> grade.
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.45, 0.9);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const gradePass = new ShaderPass(GradeShader);
+composer.addPass(gradePass);
+composer.setSize(innerWidth, innerHeight);
 
 // Each mountain gets its own time of day (maps.js climate.hour).
 function applyMapSky(map) {
@@ -313,6 +371,7 @@ addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
 });
 
 let last = performance.now();
@@ -451,7 +510,8 @@ function frame(now) {
   snowfall.update(camera, dt, currentMap.climate?.snowfall ?? 0.4, currentMap.wind ?? 1);
   powder.update(player, dt);
 
-  renderer.render(scene, camera);
+  gradePass.uniforms.uTime.value = now * 0.001;
+  composer.render();
 }
 
 requestAnimationFrame(frame);
@@ -466,5 +526,7 @@ window.__summitRush = {
   get state() { return state; },
   get outro() { return outro; },
   get ghost() { return ghostPlayer; },
+  bloom,
+  composer,
   xpForLevel,
 };
