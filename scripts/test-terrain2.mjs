@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import {
   createTerrain2, heightAt, normalAt, slopeAt, waterDistanceAt, regionAt,
-  isBuildable, riverCenterX, FLIGHT_CEILING, TODAY_CRUISE_CEILING, WATER_LEVEL,
-  altitudeBandAt,
+  isBuildable, riverCenterX, tributaryCenterZ, FLIGHT_CEILING, TODAY_CRUISE_CEILING, WATER_LEVEL,
+  altitudeBandAt, valleyDistanceAt, valleyHalfWidthAt, valleyFactorAt, inValley,
+  isSkyAnchor, SKY_ANCHOR_MIN_Y, HARBOUR_CLEARANCE,
 } from "../apps/lumen-drift/terrain2.js";
 import { REGION_IDS } from "../apps/lumen-drift/world.js";
 
@@ -94,5 +95,33 @@ for (let x = -1150; x <= 1150; x += 173)
     assert.ok(Number.isFinite(heightAt(x, z)));
     assert.ok(Number.isFinite(slopeAt(x, z)));
   }
+
+// Valley carving (LD-054): 300-600u wide valley along the river axis.
+for (let z = -800; z <= 800; z += 211) {
+  const cx = riverCenterX(z);
+  const hw = valleyHalfWidthAt(z);
+  assert.ok(hw >= 150 && hw <= 300, `valley half-width in range at z=${z}: ${hw}`);
+  assert.ok(valleyFactorAt(cx, z) < 0.05, `valley factor ~0 on axis at z=${z}`);
+  assert.ok(inValley(cx, z), `river centre is in the valley at z=${z}`);
+  // Rim check on whichever side is clear of the tributary valley (the factor
+  // is the min of both valleys, so a point near the tributary axis is inside
+  // that valley instead).
+  const rimX = [cx + hw + 40, cx - hw - 40].find((x) => Math.abs(z - tributaryCenterZ(x)) > 320);
+  if (rimX !== undefined) {
+    assert.ok(valleyFactorAt(rimX, z) > 0.95, `valley factor ~1 past the rim at z=${z}`);
+    assert.ok(!inValley(rimX, z), `outside valley past rim at z=${z}`);
+  } // else: confluence zone, both valleys overlap legitimately
+  assert.ok(valleyDistanceAt(cx, z) < 1, "valley distance 0 on the axis");
+}
+
+// Sky anchors (LD-054): altitude gate + harbour clearance + dry land below.
+assert.ok(SKY_ANCHOR_MIN_Y >= 90 && HARBOUR_CLEARANCE > 0);
+const skyPt = t.summit; // dry land, well above the water table
+assert.equal(isSkyAnchor(skyPt.x, skyPt.z, 50), false, "below sky band rejected");
+assert.equal(isSkyAnchor(skyPt.x, skyPt.z, FLIGHT_CEILING), false, "above ceiling gate rejected");
+assert.equal(isSkyAnchor(skyPt.x, skyPt.z, 200), true, "sky band over dry land accepted");
+const harbour = { x: skyPt.x, z: skyPt.z };
+assert.equal(isSkyAnchor(skyPt.x, skyPt.z, 200, { harbours: [harbour] }), false, "inside harbour clearance rejected");
+assert.equal(isSkyAnchor(skyPt.x + HARBOUR_CLEARANCE + 30, skyPt.z, 200, { harbours: [harbour] }), true, "outside clearance accepted");
 
 console.log(`terrain2.js checks passed (summit ${t.heightAt(t.summit.x, t.summit.z).toFixed(1)}u, scan max ${scanMax.toFixed(1)}u, ceiling ${FLIGHT_CEILING}u)`);

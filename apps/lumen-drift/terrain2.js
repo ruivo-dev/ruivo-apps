@@ -165,6 +165,29 @@ export function createTerrain2(options = {}) {
     return height * Math.exp(-(d2 / (radius * radius)) * 2.1);
   }
 
+  // LD-054: valley carving. The river/tributary axes carry a 300-600u wide
+  // valley (half-width 150-300u, gently varying along the axis) where cell
+  // peaks are suppressed so the corridor reads as open valley floor between
+  // ranges — the density/sightline laws in docs/open-world-design.md bind to
+  // valleyFactorAt (0 on the axis, 1 at the valley rim).
+  const valleyHalfWidthAt = (z) => 225 + 75 * Math.sin(z * 0.0011 + rp[1]);
+  const valleyHalfWidthTribAt = (x) => 190 + 55 * Math.sin(x * 0.0013 + rp[3]);
+  function valleyDistanceAt(x, z) {
+    return Math.min(Math.abs(x - riverCenterX(z)), Math.abs(z - tributaryCenterZ(x)));
+  }
+  function valleyFactorAt(x, z) {
+    const dMain = Math.abs(x - riverCenterX(z));
+    const hwMain = valleyHalfWidthAt(z);
+    const fMain = smoothstep(hwMain * 0.35, hwMain, dMain);
+    const dTrib = Math.abs(z - tributaryCenterZ(x));
+    const hwTrib = valleyHalfWidthTribAt(x);
+    const fTrib = smoothstep(hwTrib * 0.35, hwTrib, dTrib);
+    return Math.min(fMain, fTrib);
+  }
+  function inValley(x, z) {
+    return valleyFactorAt(x, z) < 0.5;
+  }
+
   function heightAt(x, z) {
     // Mountain province mask (low frequency) with a soft rim fade.
     const rim = Math.hypot(x, z);
@@ -182,7 +205,8 @@ export function createTerrain2(options = {}) {
     let cellH = 0;
     for (let j = -1; j <= 1; j++)
       for (let i = -1; i <= 1; i++) cellH += cellPeakAt(x, z, ccx + i, ccz + j);
-    h += cellH * (0.22 + 0.78 * mask);
+    // Valley carving (LD-054): suppress cell peaks on the valley floor.
+    h += cellH * (0.22 + 0.78 * mask) * (0.3 + 0.7 * valleyFactorAt(x, z));
 
     for (const p of heroPeaks) h += gaussPeak(x, z, p);
 
@@ -287,6 +311,24 @@ export function createTerrain2(options = {}) {
     return true;
   }
 
+  // LD-054: sky anchors. isBuildable() is ground-only; sky placement (flying
+  // houses, harbour moorings, thermal markers) needs an altitude-aware gate:
+  // inside the sky bands, above dry land, and outside the no-fly clearance
+  // radius around moored harbours.
+  const SKY_ANCHOR_MIN_Y = 90;
+  const HARBOUR_CLEARANCE = 60;
+  function isSkyAnchor(x, z, y, opts = {}) {
+    if (y < SKY_ANCHOR_MIN_Y || y > FLIGHT_CEILING - 10) return false;
+    if (heightAt(x, z) < WATER_LEVEL + 0.5) return false; // not over open water
+    const clearance = opts.clearance === undefined ? HARBOUR_CLEARANCE : opts.clearance;
+    const harbours = opts.harbours || [];
+    for (const h of harbours) {
+      const r = (h.clearance === undefined ? clearance : h.clearance);
+      if (Math.hypot(x - h.x, z - h.z) < r) return false;
+    }
+    return true;
+  }
+
   function thermalLiftAt(x, z, y) {
     let lift = 0;
     for (const t of thermals) {
@@ -308,6 +350,8 @@ export function createTerrain2(options = {}) {
     seed, regionPhase,
     heightAt, normalAt, slopeAt, waterDistanceAt,
     regionAt, regionWeightsAt, isBuildable, thermalLiftAt,
+    valleyDistanceAt, valleyHalfWidthAt, valleyHalfWidthTribAt, valleyFactorAt, inValley,
+    isSkyAnchor, SKY_ANCHOR_MIN_Y, HARBOUR_CLEARANCE,
     riverCenterX, tributaryCenterZ,
     heroPeaks, lakes, thermals, summit,
     WATER_LEVEL, WORLD_RADIUS, FLIGHT_CEILING, TILE_SIZE,
@@ -325,6 +369,14 @@ export const regionAt = _default.regionAt;
 export const regionWeightsAt = _default.regionWeightsAt;
 export const isBuildable = _default.isBuildable;
 export const thermalLiftAt = _default.thermalLiftAt;
+export const valleyDistanceAt = _default.valleyDistanceAt;
+export const valleyHalfWidthAt = _default.valleyHalfWidthAt;
+export const valleyHalfWidthTribAt = _default.valleyHalfWidthTribAt;
+export const valleyFactorAt = _default.valleyFactorAt;
+export const inValley = _default.inValley;
+export const isSkyAnchor = _default.isSkyAnchor;
+export const SKY_ANCHOR_MIN_Y = _default.SKY_ANCHOR_MIN_Y;
+export const HARBOUR_CLEARANCE = _default.HARBOUR_CLEARANCE;
 export const riverCenterX = _default.riverCenterX;
 export const tributaryCenterZ = _default.tributaryCenterZ;
 export const heroPeaks = _default.heroPeaks;
