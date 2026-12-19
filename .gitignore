@@ -7,3 +7,4 @@ dist/
 .commandcode/
 experiments/engines/.cache/
 experiments/engines/vendor/
+.tmp/

@@ -1,5 +1,14 @@
 # Gloamvault changelog
 
+## 0.3.0 - 2026-12-19
+
+- Room variety: fountain, shop, secret and hazard rooms, per-seed interior
+  obstacles, spike and ember hazards, safe start and boss at the deepest room.
+- Cursed relics with real tradeoffs, synergy tags and set bonuses, gated
+  offers by floor and relic count.
+- Zero-dependency headless-Chrome smoke test (`apps/gloamvault/test`) that
+  plays a full run for all three classes and fails on any page/console error.
+- Balance findings recorded in `docs/gloamvault/balance.md`.
 ## 0.2.0 - 2026-12-19
 
 - Meta progression shop on the main menu: spend banked gloam on 9 permanent
