@@ -513,13 +513,17 @@ function updateCamera(dt) {
   const dist = 10.5 + speedN * 3.5;
   const height = 4.2 + speedN * 1.3;
   // Anchor behind (+Z, course runs toward -Z) and above hero, lagging sideways velocity.
+  // SB-009: z feed-forward (velocity * damping/k) cancels the spring's steady-state
+  // ramp lag — without it camPos trails the anchor by ~v*7/18 (≈12u at cruise 33),
+  // doubling the designed 12.8u chase distance to ~24u and shrinking the hero
+  // (measured 31x55px body at 390x844). Lateral/vertical spring lag is unchanged.
+  const k = 18, damping = 7;
   _desired.set(
     hero.position.x - hero.velocity.x * 0.06,
     Math.max(2, hero.position.y + height),
-    hero.position.z + dist,
+    hero.position.z + dist + hero.velocity.z * (damping / k),
   );
   // Spring-damper (semi-implicit): slight underdamping gives the chase its springy lag.
-  const k = 18, damping = 7;
   camVel.x += ((_desired.x - camPos.x) * k - camVel.x * damping) * dt;
   camVel.y += ((_desired.y - camPos.y) * k - camVel.y * damping) * dt;
   camVel.z += ((_desired.z - camPos.z) * k - camVel.z * damping) * dt;
