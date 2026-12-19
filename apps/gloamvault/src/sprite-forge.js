@@ -86,8 +86,8 @@ const ARM = [".13", "133", "133", "133", ".13", ".11"];
 // ---------------------------------------------------------------------------
 // Grid helpers
 // ---------------------------------------------------------------------------
-function makeGrid() {
-  return Array.from({ length: GRID }, () => Array(GRID).fill(null));
+function makeGrid(size = GRID) {
+  return Array.from({ length: size }, () => Array(size).fill(null));
 }
 
 function stamp(grid, rows, x, y, ramp) {
@@ -97,7 +97,7 @@ function stamp(grid, rows, x, y, ramp) {
       if (ch === ".") continue;
       const gx = Math.round(x + c);
       const gy = Math.round(y + r);
-      if (gx < 0 || gy < 0 || gx >= GRID || gy >= GRID) continue;
+      if (gx < 0 || gy < 0 || gx >= grid.length || gy >= grid.length) continue;
       grid[gy][gx] = { ramp, tone: Number(ch) };
     }
   }
@@ -106,7 +106,7 @@ function stamp(grid, rows, x, y, ramp) {
 function plot(grid, x, y, ramp, tone) {
   const gx = Math.round(x);
   const gy = Math.round(y);
-  if (gx < 0 || gy < 0 || gx >= GRID || gy >= GRID) return;
+  if (gx < 0 || gy < 0 || gx >= grid.length || gy >= grid.length) return;
   grid[gy][gx] = { ramp, tone };
 }
 
@@ -141,9 +141,10 @@ function circle(grid, cx, cy, radius, ramp, tone) {
 // One selective outline around the whole silhouette, in the darkest tone of
 // the material it touches.
 function outline(grid) {
+  const n = grid.length;
   const add = [];
-  for (let y = 0; y < GRID; y++) {
-    for (let x = 0; x < GRID; x++) {
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
       if (grid[y][x]) continue;
       const near =
         grid[y - 1]?.[x] ?? grid[y + 1]?.[x] ?? grid[y][x - 1] ?? grid[y][x + 1];
@@ -155,8 +156,9 @@ function outline(grid) {
 
 // Warm rim on the silhouette edge that faces the light (upper right).
 function rimLight(grid) {
-  for (let y = 0; y < GRID; y++) {
-    for (let x = 0; x < GRID; x++) {
+  const n = grid.length;
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
       const cell = grid[y][x];
       if (!cell || cell.isOutline) continue;
       const openUp = !grid[y - 1]?.[x];
@@ -261,21 +263,22 @@ function composeFrame(rig, pose) {
 // Baking
 // ---------------------------------------------------------------------------
 function bakeFrame(scene, key, grid, scale = SCALE) {
-  const size = GRID * scale;
+  const n = grid.length;
+  const size = n * scale;
   const tex = scene.textures.createCanvas(key, size, size);
   if (!tex) return;
   const ctx = tex.context;
   const off = document.createElement("canvas");
-  off.width = GRID;
-  off.height = GRID;
+  off.width = n;
+  off.height = n;
   const octx = off.getContext("2d");
-  const img = octx.createImageData(GRID, GRID);
-  for (let y = 0; y < GRID; y++) {
-    for (let x = 0; x < GRID; x++) {
+  const img = octx.createImageData(n, n);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
       const cell = grid[y][x];
       if (!cell) continue;
       const [r, g, b] = rampColor(cell.ramp, cell.tone);
-      const i = (y * GRID + x) * 4;
+      const i = (y * n + x) * 4;
       img.data[i] = r;
       img.data[i + 1] = g;
       img.data[i + 2] = b;
@@ -296,9 +299,9 @@ const RIGS = {
 };
 
 const CLIPS = {
-  idle: { poses: ["idle0", "idle1"], frameRate: 2.4, repeat: -1 },
-  walk: { poses: ["walk0", "walk1", "walk2", "walk3"], frameRate: 9, repeat: -1 },
-  attack: { poses: ["attack0", "attack1", "attack2"], frameRate: 14, repeat: 0 },
+  idle: { poses: ["idle0", "idle1"], frameRate: 2.8, repeat: -1 },
+  walk: { poses: ["walk0", "walk1", "walk2", "walk3"], frameRate: 11, repeat: -1 },
+  attack: { poses: ["attack0", "attack1", "attack2"], frameRate: 15, repeat: 0 },
 };
 
 export function buildHeroSprites(scene) {
@@ -517,6 +520,114 @@ export function buildEnemySprites(scene) {
   for (const [key, cfg] of Object.entries(MONSTERS)) {
     const grid = makeGrid();
     drawMonster(grid, cfg);
+    outline(grid);
+    rimLight(grid);
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+    bakeFrame(scene, key, grid, 2);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bosses: bespoke 48-grid compositions, baked at the same 96px as before.
+// ---------------------------------------------------------------------------
+function drawSentinel(grid) {
+  const cx = 24;
+  const cy = 25;
+  fillPolygon(
+    grid,
+    [[cx - 11, cy + 2], [cx + 11, cy + 2], [cx + 7, cy + 19], [cx, cy + 22], [cx - 7, cy + 19]],
+    "violet",
+    (x, y) => (y > cy + 12 ? 1 : y > cy + 6 ? 2 : 3),
+  );
+  for (let i = -2; i <= 2; i++) line(grid, cx + i * 4, cy + 18, cx + i * 5, cy + 23, "violet", 1, 1);
+  fillPolygon(grid, [[cx - 20, cy - 6], [cx - 10, cy - 10], [cx - 6, cy + 2], [cx - 16, cy + 4]], "violet", () => 3);
+  fillPolygon(grid, [[cx + 20, cy - 6], [cx + 10, cy - 10], [cx + 6, cy + 2], [cx + 16, cy + 4]], "violet", () => 3);
+  fillPolygon(
+    grid,
+    [[cx, cy - 18], [cx + 12, cy - 10], [cx + 10, cy + 2], [cx, cy + 8], [cx - 10, cy + 2], [cx - 12, cy - 10]],
+    "violet",
+    (x, y) => (y < cy - 10 ? 4 : y < cy - 2 ? 3 : 2),
+  );
+  for (let i = -2; i <= 2; i++) {
+    line(grid, cx + i * 5, cy - 16, cx + i * 7, cy - 26, "bone", 3, 1);
+    plot(grid, cx + i * 7, cy - 26, "bone", 4);
+  }
+  circle(grid, cx, cy - 6, 8, "slate", 0);
+  circle(grid, cx, cy - 6, 7, "violet", 1);
+  circle(grid, cx - 4, cy - 7, 2, "rose", 4);
+  circle(grid, cx + 4, cy - 7, 2, "rose", 4);
+  plot(grid, cx - 4, cy - 7, "bone", 4);
+  plot(grid, cx + 4, cy - 7, "bone", 4);
+  line(grid, cx - 3, cy + 1, cx + 3, cy + 1, "rose", 3, 1);
+  circle(grid, cx, cy + 8, 3, "rose", 3);
+  circle(grid, cx, cy + 8, 1, "rose", 4);
+}
+
+function drawColossus(grid) {
+  const cx = 24;
+  const cy = 27;
+  fillPolygon(grid, [[cx - 14, cy + 2], [cx - 4, cy + 2], [cx - 6, cy + 16], [cx - 13, cy + 16]], "ember", () => 2);
+  fillPolygon(grid, [[cx + 14, cy + 2], [cx + 4, cy + 2], [cx + 6, cy + 16], [cx + 13, cy + 16]], "ember", () => 2);
+  fillEllipse(grid, cx, cy - 2, 16, 14, "ember", (x, y) =>
+    y < cy - 10 ? 4 : y < cy - 4 ? 3 : y < cy + 5 ? 2 : 1,
+  );
+  line(grid, cx - 15, cy - 8, cx - 21, cy + 6, "ember", 2, 3);
+  line(grid, cx + 15, cy - 8, cx + 21, cy + 6, "ember", 2, 3);
+  circle(grid, cx - 21, cy + 7, 3, "ember", 3);
+  circle(grid, cx + 21, cy + 7, 3, "ember", 3);
+  line(grid, cx - 8, cy - 14, cx - 14, cy - 22, "bone", 3, 2);
+  line(grid, cx + 8, cy - 14, cx + 14, cy - 22, "bone", 3, 2);
+  plot(grid, cx - 14, cy - 22, "bone", 4);
+  plot(grid, cx + 14, cy - 22, "bone", 4);
+  circle(grid, cx - 5, cy - 8, 2, "amber", 4);
+  circle(grid, cx + 5, cy - 8, 2, "amber", 4);
+  plot(grid, cx - 5, cy - 8, "bone", 4);
+  plot(grid, cx + 5, cy - 8, "bone", 4);
+  line(grid, cx - 3, cy - 2, cx + 2, cy + 3, "amber", 4, 1);
+  line(grid, cx + 2, cy + 3, cx - 1, cy + 8, "amber", 4, 1);
+  line(grid, cx + 6, cy - 1, cx + 9, cy + 4, "amber", 3, 1);
+  circle(grid, cx, cy + 1, 4, "ember", 4);
+  circle(grid, cx, cy + 1, 2, "amber", 4);
+}
+
+function drawChoir(grid) {
+  const cx = 24;
+  const cy = 24;
+  fillPolygon(
+    grid,
+    [[cx - 8, cy - 6], [cx + 8, cy - 6], [cx + 14, cy + 20], [cx, cy + 23], [cx - 14, cy + 20]],
+    "rose",
+    (x, y) => (y > cy + 10 ? 1 : y > cy + 2 ? 2 : 3),
+  );
+  for (let i = -2; i <= 2; i++) line(grid, cx + i * 4, cy + 2, cx + i * 5, cy + 20, "rose", 1, 1);
+  line(grid, cx - 14, cy + 18, cx - 18, cy + 23, "rose", 2, 1);
+  line(grid, cx + 14, cy + 18, cx + 18, cy + 23, "rose", 2, 1);
+  fillEllipse(grid, cx, cy - 4, 11, 7, "rose", (x, y) => (y < cy - 7 ? 4 : 3));
+  fillEllipse(grid, cx, cy - 12, 8, 8, "rose", (x, y) =>
+    y < cy - 15 ? 4 : y < cy - 10 ? 3 : 2,
+  );
+  circle(grid, cx, cy - 11, 5, "slate", 0);
+  circle(grid, cx - 3, cy - 12, 1, "cyan", 4);
+  circle(grid, cx + 3, cy - 12, 1, "cyan", 4);
+  circle(grid, cx, cy - 9, 1, "cyan", 4);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    plot(grid, cx + Math.cos(a) * 11, cy - 20 + Math.sin(a) * 3, "cyan", 3);
+  }
+  circle(grid, cx - 13, cy - 2, 2, "bone", 3);
+  circle(grid, cx + 13, cy - 2, 2, "bone", 3);
+}
+
+const BOSSES = {
+  sentinel: drawSentinel,
+  colossus: drawColossus,
+  choir: drawChoir,
+};
+
+export function buildBossSprites(scene) {
+  for (const [key, draw] of Object.entries(BOSSES)) {
+    const grid = makeGrid(48);
+    draw(grid);
     outline(grid);
     rimLight(grid);
     if (scene.textures.exists(key)) scene.textures.remove(key);

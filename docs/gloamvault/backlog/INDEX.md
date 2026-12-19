@@ -20,7 +20,7 @@ Updated: 2026-12-19 · 19 items
 | GV-012 | GS-6 | Balance pass and automated browser smoke test | done | gv-qa-2 |
 | GV-013 | GS-4 | Animation and impact pass | done | gloamvault |
 | GV-014 | GS-4 | Hero sprite forge and animation frames | done | gloamvault |
-| GV-015 | GS-4 | Enemy and boss silhouette pass | todo | null |
+| GV-015 | GS-4 | Enemy and boss silhouette pass | done | gloamvault |
 | GV-016 | GS-4 | Living environment and impact anticipation | done | gv-atmosphere |
 | GV-017 | GS-4 | UI anti-slop audit and cleanup | done | gv-ui |
 | GV-018 | GS-1 | Content and balance wave | claimed | gv-content |

@@ -1,5 +1,15 @@
 # Gloamvault changelog
 
+## 0.9.0 - 2026-12-19
+
+- Boss forge: Vault Sentinel, Emberbound Colossus and Hollow Choir rebuilt as
+  bespoke 48-grid pixel creatures with crown spikes, ember cores, halos and
+  glowing eyes.
+- Snappier walk/attack animation cadence.
+- Smoother movement: acceleration and deceleration instead of instant
+  velocity, and an eased dash.
+- UI transitions: a fade veil between screens and runs, staggered card
+  entrances and button press states.
 ## 0.8.0 - 2026-12-19
 
 - Arena dressing (`src/decor.js`): corner braziers with flickering flames and

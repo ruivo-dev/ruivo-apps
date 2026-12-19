@@ -100,9 +100,16 @@ export class Player {
     }
 
     if (now < this.dashUntil) {
-      s.setVelocity(this.dashDir.x * 720, this.dashDir.y * 720);
+      const k = (this.dashUntil - now) / 150;
+      const sp = 720 * (0.55 + 0.45 * k);
+      s.setVelocity(this.dashDir.x * sp, this.dashDir.y * sp);
     } else {
-      s.setVelocity(mx * this.stats.speed, my * this.stats.speed);
+      const targetX = mx * this.stats.speed;
+      const targetY = my * this.stats.speed;
+      const rate = len > 0.01 ? 16 : 22;
+      const accel = 1 - Math.exp(-rate * (dt / 1000));
+      s.body.velocity.x += (targetX - s.body.velocity.x) * accel;
+      s.body.velocity.y += (targetY - s.body.velocity.y) * accel;
     }
 
     if (this.stats.regen > 0 && this.stats.hp < this.stats.maxHp) {

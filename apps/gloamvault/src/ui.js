@@ -94,15 +94,17 @@ export class UI {
       audio.init();
       audio.play("click");
       this.lastClass = card.dataset.class;
-      this.hideAll();
-      this.setHud(true);
       if (
         window.matchMedia("(pointer: coarse)").matches &&
         window.matchMedia("(orientation: portrait)").matches
       ) {
         this.toast("Rotate your phone for a bigger vault");
       }
-      bus.emit("ui:class", { id: card.dataset.class });
+      this.launch(() => {
+        this.hideAll();
+        this.setHud(true);
+        bus.emit("ui:class", { id: card.dataset.class });
+      });
     });
 
     $("upgrade-cards").addEventListener("click", (e) => {
@@ -135,9 +137,11 @@ export class UI {
     });
     $("btn-retry").addEventListener("click", () => {
       audio.play("click");
-      this.hideAll();
-      this.setHud(true);
-      bus.emit("ui:retry", { classId: this.lastClass });
+      this.launch(() => {
+        this.hideAll();
+        this.setHud(true);
+        bus.emit("ui:retry", { classId: this.lastClass });
+      });
     });
     $("btn-to-menu").addEventListener("click", () => {
       audio.play("click");
@@ -232,6 +236,16 @@ export class UI {
 
   setHud(visible) {
     this.hud.classList.toggle("is-hidden", !visible);
+  }
+
+  // Fade the screen out, run the transition, then fade back in.
+  launch(fn) {
+    const fade = $("fade");
+    fade.classList.add("is-on");
+    setTimeout(() => {
+      fn();
+      setTimeout(() => fade.classList.remove("is-on"), 140);
+    }, 280);
   }
 
   refreshMenu() {
