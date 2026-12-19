@@ -1131,9 +1131,9 @@ hero.onEvent = (kind, data) => {
 
    No field is overloaded. Mouse / right stick / right-half touch drag move the
    CAMERA only - they never write ix/iy. hero.js must read nothing else.
-   SB-043: implement the hero response to exactly these five fields. The legacy
-   bridge fields at the bottom of readInput() (mx/my/throttle/thrust) exist only
-   until SB-043 lands and must then be deleted here and in hero.js.
+   SB-043 implemented the hero response to exactly these five fields and
+   SB-044 deleted the legacy bridge (mx/my/throttle/thrust), so main now emits
+   the frozen contract and nothing more.
    ========================================================================== */
 const CONTROL_V4 = Object.freeze({
   INPUT_RAMP: 0.09,        // s, neutral -> full intent (one smoothing stage only)
@@ -1324,12 +1324,10 @@ function shapeStick(x, y, deadzone) {
   return _stick;
 }
 // SB-009: reused input object (hero.update reads it synchronously) instead of
-// one fresh object literal per frame. §2.2 contract fields first; the legacy
-// bridge fields below them are SB-043's to delete.
-const _input = {
-  ix: 0, iy: 0, boost: false, brake: false, dash: false,
-  mx: 0, my: 0, mz: 1, throttle: 1, thrust: true,
-};
+// one fresh object literal per frame. Exactly the §2.2 contract fields - the
+// pre-SB-043 bridge (mx/my/throttle/thrust) is gone now that hero v3 consumes
+// only these five.
+const _input = { ix: 0, iy: 0, boost: false, brake: false, dash: false };
 let ixSm = 0, iySm = 0, lastSteerSource = "keys";
 // §2.1: one linear smoothing stage for every source (INPUT_RAMP seconds
 // neutral -> full). No second ramp, no per-source filter.
@@ -1396,13 +1394,7 @@ function readInput(dt = 0) {
   _input.ix = ixSm; _input.iy = iySm;
   _input.boost = boost; _input.brake = brake; _input.dash = dashQueued;
   // QA/compat mirror of the canonical steer (getState().steer).
-  steer.mx = ixSm; steer.my = iySm; steer.mz = _input.throttle;
-  // ---- legacy bridge for the pre-SB-043 hero (delete with SB-043) ----
-  _input.mx = _input.ix;
-  _input.my = _input.iy;
-  _input.throttle = boost ? 1.35 : (brake ? 0 : 1);
-  _input.mz = _input.throttle;
-  _input.thrust = true;
+  steer.mx = ixSm; steer.my = iySm; steer.mz = 1;
   return _input;
 }
 
@@ -2162,7 +2154,7 @@ function updateRainSplashes(dt) {
 
 // SB-027: idle input used to keep hero.update() alive after the run ends, so
 // SB-024's additive victory pose can blend in behind the game-over panel.
-const _idleInput = { mx: 0, my: 0, mz: 0, throttle: 0, thrust: false, dash: false, brake: false };
+const _idleInput = { ix: 0, iy: 0, boost: false, brake: false, dash: false };
 
 /* ---------------- SB-037: Storm Warden boss fight wiring ----------------
    world.boss (SB-034) is the encounter record; main owns damage (hp01 is
@@ -2856,7 +2848,6 @@ function frame() {
     updateOverdrive(dt); // SB-044: overdrive drain + thrust restore
     if (strikeQueued) { strikeQueued = false; doStrike(); } // SB-037: start before the hero steps
     const input = readInput(dt);
-    readMx = input.mx;
     hero.update(dt, input, world);
     updateRingCapture(); // SB-042: swept plane capture from the previous position (§2.5)
     // SB-021: input-layer brake authority. hero.js's air brake alone takes ~1s
