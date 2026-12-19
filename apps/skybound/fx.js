@@ -450,6 +450,11 @@ export class Sound {
   _applyWind(now = false) {
     if (!this.ctx || !this._windGain) return;
     const v = clamp01(this._wind01);
+    // SB-009: main calls setWind every frame; scheduling 3 setTargetAtTime
+    // automation events 60x/s is wasteful zipper-noise churn. Skip near-identical
+    // values (audibly unchanged) — real speed changes still land next call.
+    if (!now && this._windApplied !== undefined && Math.abs(v - this._windApplied) < 0.02) return;
+    this._windApplied = v;
     const t = this.ctx.currentTime;
     const g = Math.pow(v, 1.5) * 0.32;
     const f = 300 + v * 800;
