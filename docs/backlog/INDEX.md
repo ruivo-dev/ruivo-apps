@@ -69,8 +69,8 @@ Updated: 2026-12-19 · 68 items
 | SB-002 | WS-SKY | Hero flight model + verlet cape + character animation | claimed | sb2-hero |
 | SB-003 | WS-SKY | World: instanced canyon city, rings course, smashables, rescue drones, colliders | claimed | sb3-world |
 | SB-004 | WS-SKY | FX + synth audio: particles, shockwaves, speed feel, WebAudio SFX | claimed | sb4-fx |
-| SB-005 | WS-SKY | Meta persistence: shards, upgrades, leaderboard, daily seed | claimed | sb5-meta |
+| SB-005 | WS-SKY | Meta persistence: shards, upgrades, leaderboard, daily seed | done | sb5-meta |
 | SB-006 | WS-SKY | Gameplay tuning pass: scoring ramp, near-miss, missions, difficulty | todo | null |
 | SB-007 | WS-SKY | Portal card, version/changelog, deploy to apps.ruivo.dev/skybound | todo | null |
-| SB-008 | WS-SKY | Research: licensed CC0 hero/city assets + online sourcing pipeline | todo | null |
+| SB-008 | WS-SKY | Research: licensed CC0 hero/city assets + online sourcing pipeline | claimed | sb8-assets |
 | SB-009 | WS-SKY | Perf + feel QA: mobile frame budget, playtest thresholds, bug sweep | todo | null |
