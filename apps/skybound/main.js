@@ -392,7 +392,6 @@ els.assistSelect?.addEventListener("click", (e) => {
   if (!btn) return;
   sfx("ui");
   setAssist(btn.dataset.assist);
-  showPrompt(`ASSIST · ${assistBase}`);
   btn.blur?.();
 });
 els.pauseFab?.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseFab.blur?.(); });
