@@ -545,8 +545,13 @@ export class Sound {
     if (!ctx || this.muted) return;
     if (ctx.state !== "running") { this._nextNoteT = ctx.currentTime; return; }
     const now = ctx.currentTime;
-    // Tab was throttled/paused: drop the backlog instead of firing a burst.
-    if (this._nextNoteT < now - 0.25) this._nextNoteT = now + 0.02;
+    // Tab was throttled/paused: skip whole grid steps to catch up instead of
+    // bunching a burst of late notes (keeps the 4-bar phase intact).
+    if (this._nextNoteT < now) {
+      const skip = Math.ceil((now - this._nextNoteT) / MUSIC_STEP);
+      this._nextNoteT += skip * MUSIC_STEP;
+      this._musicStep = (this._musicStep + skip) % MUSIC_STEPS;
+    }
     while (this._nextNoteT < now + MUSIC_LOOKAHEAD) {
       this._scheduleStep(this._musicStep, this._nextNoteT);
       this._nextNoteT += MUSIC_STEP;
