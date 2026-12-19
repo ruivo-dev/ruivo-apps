@@ -5,8 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Gloamvault - a browser roguelite. Three classes, one shifting vault, endless descent. Playable at apps.ruivo.dev">
   <meta name="theme-color" content="#070b12">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Gloamvault">
+  <meta name="format-detection" content="telephone=no">
   <title>Gloamvault · apps.ruivo.dev</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -190,6 +197,10 @@
       </div>
 
       <div id="toasts" class="toasts" aria-live="polite"></div>
+      <div id="rotate-hint" class="rotate-hint" role="status" aria-live="polite" aria-label="Rotate your phone to landscape for a wider vault">
+        <span class="rotate-glyph" aria-hidden="true">⟳</span>
+        <span aria-hidden="true">Rotate</span>
+      </div>
       <div id="fade" class="fade" aria-hidden="true"></div>
     </div>
   </main>

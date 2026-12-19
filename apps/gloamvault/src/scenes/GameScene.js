@@ -133,11 +133,15 @@ export class GameScene extends Phaser.Scene {
       "W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,SHIFT,E,ESC,P",
     );
     this.isTouch =
-      window.matchMedia?.("(pointer: coarse)")?.matches ??
+      window.matchMedia?.("(pointer: coarse)")?.matches ||
+      (navigator.maxTouchPoints ?? 0) > 0 ||
       this.sys.game.device.input.touch;
 
     this.joystick = { active: false, id: null, ox: 0, oy: 0, vx: 0, vy: 0 };
     this.joyG = this.add.graphics().setDepth(50).setScrollFactor(0);
+    // Phaser keeps one pointer by default; extra pointers let a second finger
+    // rest on the canvas (the dash/ability buttons are DOM and need none).
+    this.input.addPointer(2);
 
     const inStickZone = (p) => p.x < VIEW.width * 0.45 && p.y > VIEW.height * 0.4;
     this.input.on("pointerdown", (p) => {
@@ -148,11 +152,13 @@ export class GameScene extends Phaser.Scene {
       if (!this.joystick.active || p.id !== this.joystick.id) return;
       const dx = p.x - this.joystick.ox;
       const dy = p.y - this.joystick.oy;
-      const d = Math.hypot(dx, dy) || 1;
+      const d = Math.hypot(dx, dy);
+      // Dead zone so a resting thumb does not drift, then a linear ramp to the rim.
+      const dead = 7;
       const max = 58;
-      const k = Math.min(1, d / max);
-      this.joystick.vx = (dx / d) * k;
-      this.joystick.vy = (dy / d) * k;
+      const k = d <= dead ? 0 : Math.min(1, (d - dead) / (max - dead));
+      this.joystick.vx = d ? (dx / d) * k : 0;
+      this.joystick.vy = d ? (dy / d) * k : 0;
     });
     const endStick = (p) => {
       if (p.id !== this.joystick.id) return;

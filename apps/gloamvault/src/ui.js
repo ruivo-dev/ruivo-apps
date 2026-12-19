@@ -109,12 +109,6 @@ export class UI {
       audio.play("click");
       this.lastClass = card.dataset.class;
       this.relicCounts.clear();
-      if (
-        window.matchMedia("(pointer: coarse)").matches &&
-        window.matchMedia("(orientation: portrait)").matches
-      ) {
-        this.toast("Rotate your phone for a bigger vault");
-      }
       this.launch(() => {
         this.hideAll();
         this.setHud(true);
@@ -211,6 +205,7 @@ export class UI {
       const el = $(id);
       el.addEventListener("pointerdown", (e) => {
         e.preventDefault();
+        this.buzz(id === "touch-dash" ? 8 : 12);
         bus.emit(evt);
       });
     }
@@ -229,6 +224,7 @@ export class UI {
     bus.on("game:boss", (d) => this.updateBoss(d));
     bus.on("game:toast", ({ text }) => this.toast(text));
     bus.on("game:hurt", () => {
+      this.buzz(18);
       const el = $("hurt");
       if (!el) return;
       el.classList.add("is-on");
@@ -291,6 +287,16 @@ export class UI {
 
   setHud(visible) {
     this.hud.classList.toggle("is-hidden", !visible);
+    document.body.classList.toggle("is-playing", visible);
+  }
+
+  // Short haptic taps on phones that support them; silently ignored elsewhere.
+  buzz(ms) {
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+      /* unsupported or blocked */
+    }
   }
 
   // Fade the screen out, run the transition, then fade back in.
