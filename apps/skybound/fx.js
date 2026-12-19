@@ -747,13 +747,16 @@ export class FX {
       this._rsVel[i3] = nx * sp; this._rsVel[i3 + 1] = ny * sp + 1.6; this._rsVel[i3 + 2] = nz * sp;
       this._rsRot[i3] = Math.random() * TAU; this._rsRot[i3 + 1] = Math.random() * TAU; this._rsRot[i3 + 2] = Math.random() * TAU;
       this._rsSpin[i3] = (Math.random() - 0.5) * 16; this._rsSpin[i3 + 1] = (Math.random() - 0.5) * 16; this._rsSpin[i3 + 2] = (Math.random() - 0.5) * 16;
-      const ml = 0.6 + Math.random() * 0.45;
+      const ml = 0.5 + Math.random() * 0.4;
       this._rsLife[i] = ml; this._rsMaxLife[i] = ml;
-      this._rsScale[i] = 0.55 + Math.random() * 0.8;
-      const b = 0.6 + Math.random() * 0.45;
-      this._rsCol[i3] = Math.min(1, cr * b + 0.06);
-      this._rsCol[i3 + 1] = Math.min(1, cg * b + 0.06);
-      this._rsCol[i3 + 2] = Math.min(1, cb * b + 0.06);
+      this._rsScale[i] = 0.35 + Math.random() * 0.5;
+      // Mostly saturated, with a hot white minority: additive overlap then
+      // reads as coloured shards with a bright core, not a white knot.
+      const hot = Math.random() < 0.16;
+      const b = hot ? 1 : 0.35 + Math.random() * 0.35;
+      this._rsCol[i3] = Math.min(1, cr * b + (hot ? 0.25 : 0.02));
+      this._rsCol[i3 + 1] = Math.min(1, cg * b + (hot ? 0.25 : 0.02));
+      this._rsCol[i3 + 2] = Math.min(1, cb * b + (hot ? 0.25 : 0.02));
       c.setRGB(this._rsCol[i3], this._rsCol[i3 + 1], this._rsCol[i3 + 2]);
       this._rsMesh.setColorAt(i, c);
     }
@@ -1036,11 +1039,13 @@ export class FX {
     }
     this._isMesh.instanceMatrix.needsUpdate = true;
     if (this._isMesh.instanceColor) this._isMesh.instanceColor.needsUpdate = true;
+    this._isMesh.visible = false;   // no streaks yet: no draw call
     scene.add(this._isMesh);
   }
 
   _emitInputStreak(x, y, z, vx, vy, vz, r, g, b, sx, sy, life) {
     const i = this._isCursor; this._isCursor = (this._isCursor + 1) % MAX_INPUT_STREAKS;
+    this._isMesh.visible = true;
     const i3 = i * 3;
     this._isPos[i3] = x; this._isPos[i3 + 1] = y; this._isPos[i3 + 2] = z;
     this._isVel[i3] = vx; this._isVel[i3 + 1] = vy; this._isVel[i3 + 2] = vz;
@@ -1081,6 +1086,8 @@ export class FX {
       this._isMesh.instanceMatrix.needsUpdate = true;
       if (this._isMesh.instanceColor) this._isMesh.instanceColor.needsUpdate = true;
     }
+    // One draw call is only paid while a streak is alive.
+    this._isMesh.visible = any;
   }
 
   // Where input effects live when the caller has no hero position to hand:
@@ -1198,6 +1205,63 @@ export class FX {
     this._points.geometry.attributes.position.needsUpdate = true;
     this._points.geometry.attributes.color.needsUpdate = true;
     this._inputTurns++;
+  }
+
+  // Near miss: a cold white-blue lateral snap past the hero plus a few
+  // grazing sparks. Deliberately unlike smash (warm debris) and pickup
+  // (ring shards): thin, fast, and gone in a quarter second.
+  nearMissStreak(pos, side = 1, strength = 1) {
+    const sd = side < 0 ? -1 : 1;
+    const st = clamp01(Number.isFinite(strength) ? strength : 1);
+    if (pos) posXYZ(pos, this._juicePos); else this._focus(this._juicePos);
+    this._dirVec(null, this._juiceDir);
+    const p = this._juicePos, d = this._juiceDir;
+    this._cx.crossVectors(d, this._unitY);
+    if (this._cx.lengthSq() < 1e-4) this._cx.copy(this._unitX);
+    this._cx.normalize().multiplyScalar(-sd);
+    let n = this._n(7, 2);
+    if (this.reducedMotion) n = Math.max(2, n >> 1);
+    for (let k = 0; k < n; k++) {
+      const sp = 6 + Math.random() * 8 * (0.5 + st);
+      this._emitSpark(
+        p.x + this._cx.x * (0.2 + Math.random() * 0.5),
+        p.y + (Math.random() - 0.4) * 0.5,
+        p.z + this._cx.z * (0.2 + Math.random() * 0.5),
+        this._cx.x * sp + d.x * 3, 0.5 + Math.random() * 1.5, this._cx.z * sp + d.z * 3,
+        0.75 + Math.random() * 0.25, 0.9, 1, 0.10 + Math.random() * 0.18, 3,
+      );
+    }
+    if (!this.reducedMotion) {
+      for (let k = 0; k < 3; k++) {
+        this._emitInputStreak(
+          p.x + this._cx.x * k * 0.22, p.y + (k - 1) * 0.12, p.z + this._cx.z * k * 0.22,
+          this._cx.x * (9 + k * 3), 0.2, this._cx.z * (9 + k * 3),
+          0.8, 0.95, 1, 0.10, 1.5 + k * 0.4, 0.10 + st * 0.04,
+        );
+      }
+    }
+    this._sparks.geometry.attributes.position.needsUpdate = true;
+    this._sparks.geometry.attributes.color.needsUpdate = true;
+  }
+
+  // Drone rescue: a green lift ring, upward motes and a soft shockwave -- reads
+  // as "saved something" instead of another explosion.
+  rescueBurst(pos) {
+    posXYZ(pos, this._juicePos);
+    this.shockwave(this._juicePos, 0x7cfc9a, 4.5);
+    let n = this._n(16, 4);
+    if (this.reducedMotion) n = Math.max(4, n >> 1);
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * TAU, r = 0.4 + Math.random() * 0.8;
+      this._emitParticle(
+        this._juicePos.x + Math.cos(a) * r, this._juicePos.y + Math.random() * 0.4,
+        this._juicePos.z + Math.sin(a) * r,
+        Math.cos(a) * 0.8, 2.5 + Math.random() * 2.5, Math.sin(a) * 0.8,
+        0.45 + Math.random() * 0.2, 1, 0.6, 0.5 + Math.random() * 0.4, -0.6,
+      );
+    }
+    this._points.geometry.attributes.position.needsUpdate = true;
+    this._points.geometry.attributes.color.needsUpdate = true;
   }
 
   // Exact control edges from main: { thrust, brake, mx } as the hero sees
@@ -1729,7 +1793,7 @@ export class Sound {
     this._bossLevel = 0;              // SB-035: 0..1, from setBossIntensity
     // SB-041: mix trims, speed band and the 4-voice one-shot budget.
     this._mix = { music: MIX_DEFAULT.music, sfx: MIX_DEFAULT.sfx, ui: MIX_DEFAULT.ui };
-    this._mixMusic = null; this._mixSfx = null; this._mixUi = null;
+    this._mixMusic = null;
     this._band = 0;
     this._voiceEnd = new Float64Array(SFX_MAX_VOICES * 2);
     this._voicePrio = new Uint8Array(SFX_MAX_VOICES * 2);
@@ -1881,10 +1945,12 @@ export class Sound {
 
   // QA/introspection snapshot (plain object; never called from the tick).
   getMusicState() {
+    let active = 0;
+    if (this.ctx) for (let i = 0; i < this._voiceEnd.length; i++) if (this._voiceEnd[i] > this.ctx.currentTime) active++;
     return {
       speed: this._speedSm, band: this._band, combo: this._combo, boss: this._bossLevel,
       pad: this._lvlPad, bass: this._lvlBass, arp: this._lvlArp, perc: this._lvlPerc,
-      activeVoices: this._activeVoices, droppedVoices: this._droppedVoices,
+      activeVoices: active, droppedVoices: this._droppedVoices,
       mix: { music: this._mix.music, sfx: this._mix.sfx, ui: this._mix.ui },
     };
   }
@@ -2024,7 +2090,7 @@ export class Sound {
     this._windSrc = null;
     try { if (this.ctx && this.ctx.close) this.ctx.close(); } catch { /* ignore */ }
     this.ctx = null;
-    this._mixMusic = null; this._mixSfx = null; this._mixUi = null;
+    this._mixMusic = null;
     this._voiceEnd.fill(0); this._voicePrio.fill(0);
     this._activeVoices = 0;
   }
@@ -2073,7 +2139,7 @@ export class Sound {
   // priority: a full budget sheds the lowest-priority event for something more
   // important (rescue over a near-miss tick), never the other way round.
   _claimVoice(prio, dur) {
-    if (!this.ctx) return false;
+    if (!this.ctx || this.muted) return false;
     const now = this.ctx.currentTime;
     const ends = this._voiceEnd, prios = this._voicePrio;
     let active = 0, lowest = -1, lowestPrio = 255;
@@ -2118,8 +2184,8 @@ export class Sound {
       else { try { node.gain.setTargetAtTime(v, t, 0.05); } catch { node.gain.value = v; } }
     };
     set(this._mixMusic, this._mix.music);
-    set(this._mixSfx, this._mix.sfx);
-    set(this._mixUi, this._mix.ui);
+    set(this._sfxBus, this._mix.sfx);
+    set(this._uiBus, this._mix.ui);
   }
 
   // Pitch climbs a pentatonic ladder with combo step (1..~11+). SB-041: the
@@ -2281,12 +2347,14 @@ export class Sound {
   }
 
   gameOver() {
-    if (!this._ensure() || !this._claimVoice(SFX_PRIO.rescue, 1.1)) return;
+    if (!this._ensure()) return;
     // SB-018: settle the score back to the calm menu bed and duck it under
-    // the sting, so the next menu visit starts quiet.
+    // the sting, so the next menu visit starts quiet. (State settles even when
+    // muted; the sting itself is voice-capped.)
     this._wind01 = 0; this._speedSm = 0; this._combo = 1; this._comboAt = 0;
     this._applyWind(true);
     this._duckMusic();
+    if (!this._claimVoice(SFX_PRIO.rescue, 1.1)) return;
     const notes = [523.25, 440, 349.23, 261.63]; // C5 A4 F4 C4
     notes.forEach((f, i) => {
       const last = i === notes.length - 1;
