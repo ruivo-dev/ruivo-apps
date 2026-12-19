@@ -1,21 +1,36 @@
 // SB-003 owns this file. Contract: docs/skybound-design.md
 //
-// Seeded neon canyon city: 3 InstancedMesh tower families (<=3 draw calls),
-// canvas-texture street ground, a 16-ring elliptical course (ring 1 is
-// straight ahead of spawn, <3s at cruise speed), pooled billboard/crate
+// Seeded neon canyon city: 6 InstancedMesh tower families (3 core + 3 sunset
+// district, <=6 draw calls), canvas-texture street ground, a 16-ring
+// elliptical core course (ring 1 is straight ahead of spawn, <3s at cruise
+// speed) flowing into a 9-ring District 2 segment, pooled billboard/crate
 // smashables and bobbing rescue drones. collideSphere() resolves against
 // tower AABBs via a 2-D XZ broadphase grid, the ground plane and bounds.
 // onRing/onSmash/onRescue are fired from update() with taken=true already
 // set, so main's own ring distance-check never double-fires.
+// SB-016 District 2 (sunset rooftops): the outer west band (x < DISTRICT_X)
+// gets warm-palette tower families, lower roofs, sparser/wider lots and a
+// warm ground overlay. The course inserts a district chain between core
+// rings 10 and 11 (course order indices 9 -> district -> 10): transit ring,
+// a 7-ring west-ellipse loop heading west->south->east into the sunset, and
+// an exit transit back to the core. Core rings are generated with the exact
+// pre-SB-016 seeded sequence (spawn + first 2 rings identical); district
+// points come from their own seeded stream, so reset(seed) stays fully
+// deterministic. Towers are cleared off the whole ordered course polyline,
+// so the core->district flow stays flyable at every seed.
 // SB-013 sky: canvas-gradient dome + procedural cloud band + sun-glow sprites
 // (fog:false, shared horizon/fog colour) in a group that follows the hero
 // x/z in update(); colliders/rings/course are untouched by the sky pass.
 import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
-const RING_COUNT = 16;
-const DRONE_COUNT = 5;
-const SMASH_COUNT = 12;
+const CORE_RING_COUNT = 16;
+const DISTRICT_RING_COUNT = 9; // transit + 7 ellipse + exit transit
+const RING_COUNT = CORE_RING_COUNT + DISTRICT_RING_COUNT;
+const DRONE_COUNT = 7; // 5 core + 2 district
+const SMASH_COUNT = 18; // 8 core billboards + 4 core crates + 4 district billboards + 2 district crates
+const DISTRICT_X = -80; // tower centres west of this = sunset district band
+const DISTRICT_INSERT_AFTER = 9; // course-order index of the last core ring before the district chain
 const CELL = 20;
 const SPAWN = new THREE.Vector3(0, 14, 10);
 
@@ -56,30 +71,31 @@ function makeFacade(seed, base, litColors) {
   return { map, emissiveMap };
 }
 
-function makeGroundTexture() {
+function makeGroundTexture(warm = false, rx = 30, ry = 30) {
   const S = 256;
-  const rng = mulberry32(0x5eed);
+  const rng = mulberry32(warm ? 0x5eED2 : 0x5eed);
   const c = document.createElement("canvas"); c.width = S; c.height = S;
   const g = c.getContext("2d");
-  g.fillStyle = "#131c28"; g.fillRect(0, 0, S, S);
+  // SB-016: warm variant = terracotta/asphalt streets under the sunset roofs.
+  g.fillStyle = warm ? "#2e1d13" : "#131c28"; g.fillRect(0, 0, S, S);
   // city blocks (one tile = one block + streets around it)
-  g.fillStyle = "#182433"; g.fillRect(20, 20, S - 40, S - 40);
+  g.fillStyle = warm ? "#3d2717" : "#182433"; g.fillRect(20, 20, S - 40, S - 40);
   g.fillStyle = "rgba(255,255,255,0.03)";
   for (let i = 0; i < 40; i++) g.fillRect(24 + rng() * (S - 48), 24 + rng() * (S - 48), 6, 6);
   // streets on tile edges
-  g.fillStyle = "#0b1220"; g.fillRect(0, 0, S, 18); g.fillRect(0, S - 18, S, 18);
+  g.fillStyle = warm ? "#211209" : "#0b1220"; g.fillRect(0, 0, S, 18); g.fillRect(0, S - 18, S, 18);
   g.fillRect(0, 0, 18, S); g.fillRect(S - 18, 0, 18, S);
   // lane dashes
-  g.fillStyle = "rgba(251,191,36,0.75)";
+  g.fillStyle = warm ? "rgba(255,176,32,0.85)" : "rgba(251,191,36,0.75)";
   for (let x = 6; x < S; x += 26) { g.fillRect(x, 8, 12, 2); g.fillRect(x, S - 10, 12, 2); }
   for (let y = 6; y < S; y += 26) { g.fillRect(8, y, 2, 12); g.fillRect(S - 10, y, 2, 12); }
   // neon curbs
-  g.fillStyle = "rgba(34,211,238,0.55)";
+  g.fillStyle = warm ? "rgba(255,122,89,0.65)" : "rgba(34,211,238,0.55)";
   g.fillRect(18, 18, S - 36, 2); g.fillRect(18, S - 20, S - 36, 2);
   g.fillRect(18, 18, 2, S - 36); g.fillRect(S - 20, 18, 2, S - 36);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(30, 30);
+  tex.repeat.set(rx, ry);
   tex.anisotropy = 4;
   return tex;
 }
@@ -283,12 +299,29 @@ export class World {
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0, 0, -80);
     this.group.add(ground);
+    // SB-016: warm street overlay over the district band (x < -74). Sits just
+    // above the core ground with polygon offset so the boundary reads as a
+    // district edge, not z-fighting. Tile size matches the core ground (~9u).
+    const districtGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(132, 268),
+      new THREE.MeshStandardMaterial({
+        map: makeGroundTexture(true, 15, 30), roughness: 0.95, metalness: 0.05,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      })
+    );
+    districtGround.rotation.x = -Math.PI / 2;
+    districtGround.position.set(-140, 0.04, -84);
+    this.group.add(districtGround);
 
-    // ----- towers: 3 instanced families, shared unit geometries pivoted at base -----
+    // ----- towers: 6 instanced families (3 core + 3 SB-016 sunset), unit geos pivoted at base -----
     const variants = [
       { geo: new THREE.BoxGeometry(1, 1, 1), base: "#26344a", lit: ["#67e8f9", "#a5f3fc", "#fde68a", "#ffffff"] },
       { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), base: "#1e2e3d", lit: ["#7dd3fc", "#fbbf24", "#e2e8f0"] },
       { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), base: "#33283f", lit: ["#f0abfc", "#67e8f9", "#fde68a"] },
+      // sunset district families: same silhouettes, terracotta/plaster facades, amber-rose windows
+      { geo: new THREE.BoxGeometry(1, 1, 1), base: "#4a2c22", lit: ["#ffb020", "#ff8a5c", "#ffd9a0", "#fff3e0"] },
+      { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), base: "#3d2a33", lit: ["#ff9e7a", "#ffc46b", "#ffe8d6"] },
+      { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), base: "#54382a", lit: ["#ff7a59", "#ffb35c", "#fde68a"] },
     ];
     this._towerTypes = variants.map((v, i) => {
       v.geo.translate(0, 0.5, 0); // scale y grows the tower up from the street
@@ -300,17 +333,22 @@ export class World {
       return { geo: v.geo, mat };
     });
 
-    // ----- rings (pooled) -----
+    // ----- rings (pooled): slots 0..15 core (cyan/pink), 16..24 district (amber/rose) -----
     const ringGeo = new THREE.TorusGeometry(2.4, 0.28, 10, 28);
     const ringMats = [
       new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0891b2, emissiveIntensity: 1.6, roughness: 0.35 }),
       new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xbe185d, emissiveIntensity: 1.5, roughness: 0.35 }),
     ];
+    const districtRingMats = [
+      new THREE.MeshStandardMaterial({ color: 0xffb020, emissive: 0xd97706, emissiveIntensity: 1.7, roughness: 0.35 }),
+      new THREE.MeshStandardMaterial({ color: 0xff6b4a, emissive: 0xc2410c, emissiveIntensity: 1.6, roughness: 0.35 }),
+    ];
     for (let i = 0; i < RING_COUNT; i++) {
-      const mesh = new THREE.Mesh(ringGeo, ringMats[i % 2]);
+      const district = i >= CORE_RING_COUNT;
+      const mesh = new THREE.Mesh(ringGeo, district ? districtRingMats[(i - CORE_RING_COUNT) % 2] : ringMats[i % 2]);
       mesh.frustumCulled = false;
       this.group.add(mesh);
-      this.rings.push({ pos: mesh.position.clone(), mesh, taken: false, _ring: mesh.position });
+      this.rings.push({ pos: mesh.position.clone(), mesh, taken: false, _ring: mesh.position, district, courseIndex: -1 });
     }
     // ring.pos must stay the same Vector3 main reads; keep it synced to mesh.position on reset
 
@@ -325,7 +363,7 @@ export class World {
       map: makeCrateTexture(), emissive: 0x92400e, emissiveIntensity: 0.35, roughness: 0.8,
     });
     for (let i = 0; i < SMASH_COUNT; i++) {
-      const isBillboard = i < 8;
+      const isBillboard = i < 8 || (i >= 12 && i < 16); // SB-016: slots 12..15 = district billboards
       const mesh = new THREE.Mesh(isBillboard ? this._bbGeo : this._crateGeo,
         isBillboard ? this._bbMat : this._crateMat);
       this.group.add(mesh);
@@ -371,13 +409,14 @@ export class World {
   reset(seed) {
     const rng = mulberry32((seed >>> 0) || 1);
 
-    // ----- ring course: seeded elliptical loop around the canyon -----
-    // a=pi is the south-middle point (0,14,-16-ish): ~26u straight ahead of
-    // spawn (0,14,10) facing -Z -> under 3s at cruise/dash speed.
-    const ringPts = [];
+    // ----- ring course: seeded elliptical core loop + SB-016 district chain -----
+    // Core loop first, with the exact pre-SB-016 seeded sequence so spawn and
+    // the first 2 rings are identical for a given seed (a=pi is the
+    // south-middle point (0,14,-16): ~26u straight ahead of spawn facing -Z).
+    const corePts = [];
     const yPhase = rng() * Math.PI * 2;
-    for (let i = 0; i < RING_COUNT; i++) {
-      const a = Math.PI - i * (Math.PI * 2 / RING_COUNT); // head east & north first
+    for (let i = 0; i < CORE_RING_COUNT; i++) {
+      const a = Math.PI - i * (Math.PI * 2 / CORE_RING_COUNT); // head east & north first
       const radial = 1 + (rng() - 0.5) * 0.14;
       let x = Math.sin(a) * 58 * radial;
       let z = -95 - Math.cos(a) * 78 * radial;
@@ -385,59 +424,112 @@ export class World {
       // SB-006 gentle difficulty: later course rings climb (+0..5u) so the back
       // half of the loop floats higher than the opening straight (ring 1 exempt
       // via the i===0 override below; consecutive-step clamp still applies).
-      y += (i / (RING_COUNT - 1)) * 5 - 2;
+      y += (i / (CORE_RING_COUNT - 1)) * 5 - 2;
       y = Math.max(9, Math.min(48, y));
       if (i === 0) { x = 0; y = SPAWN.y; z = -16; }
-      ringPts.push(new THREE.Vector3(x, y, z));
+      corePts.push(new THREE.Vector3(x, y, z));
     }
-    // guarantee gentle altitude steps between consecutive rings
-    for (let i = 1; i < RING_COUNT; i++) {
-      const d = ringPts[i].y - ringPts[i - 1].y;
-      if (Math.abs(d) > 13) ringPts[i].y = ringPts[i - 1].y + Math.sign(d) * 13;
+    // guarantee gentle altitude steps between consecutive core rings
+    for (let i = 1; i < CORE_RING_COUNT; i++) {
+      const d = corePts[i].y - corePts[i - 1].y;
+      if (Math.abs(d) > 13) corePts[i].y = corePts[i - 1].y + Math.sign(d) * 13;
     }
-    for (let i = 0; i < RING_COUNT; i++) {
-      const r = this.rings[i];
-      const p = ringPts[i];
+    // SB-016 district chain: own seeded stream (core sequence untouched).
+    // Enters off core ring 10 (index 9, north-west bound) heading west,
+    // loops a low west ellipse west->south->east into the sunset, then exits
+    // north-east back onto core ring 11 (index 10).
+    const rngD = mulberry32((((seed >>> 0) ^ 0xd157) >>> 0) || 1);
+    const districtPts = [];
+    {
+      const from = corePts[DISTRICT_INSERT_AFTER];
+      // transit ring: straight west along the north avenue
+      districtPts.push(new THREE.Vector3(from.x - 33, from.y + (rngD() - 0.5) * 4, from.z - 2));
+      const dcx = -112, dcz = -112, drx = 36, drz = 50;
+      const yPhD = rngD() * Math.PI * 2;
+      for (let k = 0; k < 7; k++) {
+        const th = (-70 - k * 36) * Math.PI / 180; // decreasing: west, south, east around the loop
+        const x = dcx + Math.cos(th) * drx;
+        const z = dcz + Math.sin(th) * drz;
+        let y = 21 + Math.sin(th * 2 + yPhD) * 5 + (rngD() - 0.5) * 4;
+        y = Math.max(10, Math.min(38, y));
+        districtPts.push(new THREE.Vector3(x, y, z));
+      }
+      // exit transit: midway between the loop's last ring and core ring 11
+      const lastD = districtPts[districtPts.length - 1];
+      const nextCore = corePts[DISTRICT_INSERT_AFTER + 1];
+      districtPts.push(new THREE.Vector3(
+        -84, (lastD.y + nextCore.y) / 2 + (rngD() - 0.5) * 4, -92));
+    }
+    // Ordered course (slots): core0..9, district slots 16..24, core10..15.
+    const courseSlots = [];
+    for (let i = 0; i <= DISTRICT_INSERT_AFTER; i++) courseSlots.push(i);
+    for (let i = 0; i < DISTRICT_RING_COUNT; i++) courseSlots.push(CORE_RING_COUNT + i);
+    for (let i = DISTRICT_INSERT_AFTER + 1; i < CORE_RING_COUNT; i++) courseSlots.push(i);
+    const coursePts = courseSlots.map((s) => (s < CORE_RING_COUNT ? corePts[s] : districtPts[s - CORE_RING_COUNT]));
+    // gentle altitude steps across the insertion seams onward (core 0..9 untouched)
+    for (let k = DISTRICT_INSERT_AFTER + 1; k < coursePts.length; k++) {
+      const d = coursePts[k].y - coursePts[k - 1].y;
+      if (Math.abs(d) > 13) coursePts[k].y = coursePts[k - 1].y + Math.sign(d) * 13;
+    }
+    for (let k = 0; k < courseSlots.length; k++) {
+      const r = this.rings[courseSlots[k]];
+      const p = coursePts[k];
       r.mesh.position.copy(p);
-      const next = ringPts[(i + 1) % RING_COUNT];
-      _v1.copy(next); if (i === RING_COUNT - 1) _v1.copy(ringPts[0]);
-      r.mesh.lookAt(_v1);
+      r.mesh.lookAt(coursePts[(k + 1) % coursePts.length]);
       r.mesh.rotateZ(rng() * Math.PI); // seeded roll so the spin doesn't sync-frame
       r.mesh.scale.setScalar(1);
       r.mesh.visible = true;
       r.taken = false;
+      r.district = courseSlots[k] >= CORE_RING_COUNT;
+      r.courseIndex = k;
       r.pos.copy(p);
     }
+    this._coursePts = coursePts;
+    this._districtPts = districtPts;
 
-    // ----- towers on a jittered lot grid, kept off the ring line -----
+    // ----- towers on a jittered lot grid, kept off the whole ordered ring line -----
+    // SB-016: lots with centre x < DISTRICT_X are the sunset district: warm
+    // families 3..5, lower roofs (9..30u, no tall walls), smaller footprints,
+    // sparser lots and every 4th lot column left as a wide avenue.
     for (const m of this._towerMeshes) { this.group.remove(m); m.dispose(); }
     this._towerMeshes = [];
     this.colliders = [];
-    const placed = [[], [], []]; // matrices per family: {x,z,w,h,d,rotY}
+    const placed = [[], [], [], [], [], []]; // matrices per family: {x,z,w,h,d,rotY}
+    let lotCol = -1;
     for (let gx = -178; gx <= 178; gx += 21) {
+      lotCol++;
       for (let gz = -206; gz <= 34; gz += 21) {
         const x = gx + (rng() - 0.5) * 9;
         const z = gz + (rng() - 0.5) * 9;
         if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 20) continue; // spawn clearing
-        const w = 8 + rng() * 6, d = 8 + rng() * 6;
+        const inDistrict = x < DISTRICT_X;
+        if (inDistrict && lotCol % 4 === 3) continue; // wide north-south avenues in the district
+        const w = inDistrict ? 7 + rng() * 4 : 8 + rng() * 6;
+        const d = inDistrict ? 7 + rng() * 4 : 8 + rng() * 6;
         const halfDiag = Math.hypot(w, d) / 2;
         // canyon corridor: no tower may intrude on the ring line (torus r=2.4 + margin)
         let clear = true;
-        for (let i = 0; i < RING_COUNT; i++) {
-          const a = ringPts[i], b = ringPts[(i + 1) % RING_COUNT];
+        for (let i = 0; i < coursePts.length; i++) {
+          const a = coursePts[i], b = coursePts[(i + 1) % coursePts.length];
           if (distToSegmentXZ(x, z, a.x, a.z, b.x, b.z) < halfDiag + 6.5) { clear = false; break; }
         }
         if (!clear) continue;
-        if (rng() < 0.12) continue; // breathing gaps / side streets
-        let h = 12 + Math.pow(rng(), 1.6) * 58;
-        // a few guaranteed tall canyon walls flanking the course
-        if (rng() < 0.18) h = Math.max(h, 42 + rng() * 30);
-        const type = (rng() * 3) | 0;
-        const rotY = type === 2 ? Math.PI / 4 : 0; // 4-sided family is diamond-oriented
+        if (rng() < (inDistrict ? 0.28 : 0.12)) continue; // breathing gaps / side streets
+        let h;
+        if (inDistrict) {
+          h = 9 + Math.pow(rng(), 1.4) * 21; // low sunset rooftops
+        } else {
+          h = 12 + Math.pow(rng(), 1.6) * 58;
+          // a few guaranteed tall canyon walls flanking the course
+          if (rng() < 0.18) h = Math.max(h, 42 + rng() * 30);
+        }
+        const kind = (rng() * 3) | 0;
+        const type = inDistrict ? 3 + kind : kind;
+        const rotY = kind === 2 ? Math.PI / 4 : 0; // 4-sided family is diamond-oriented
         // collider half-extents match the scaled geometry (unit geo spans -0.5..0.5):
         // box/hex reach w/2; the pi/4-rotated 4-gon reaches only w*cos(45deg)*0.5... plus pad
-        const hw = type === 2 ? w * 0.37 : w / 2;
-        const hd = type === 2 ? d * 0.37 : d / 2;
+        const hw = kind === 2 ? w * 0.37 : w / 2;
+        const hd = kind === 2 ? d * 0.37 : d / 2;
         let overlaps = false;
         for (const c of this.colliders) {
           if (x - hw - 1.5 < c.max.x && x + hw + 1.5 > c.min.x &&
@@ -481,25 +573,9 @@ export class World {
     });
 
     // ----- smashables: billboards on tower faces near the course, crates on roofs/street -----
-    const nearTowers = this.colliders
-      .map((c, idx) => {
-        let best = 1e9, bi = 0;
-        for (let i = 0; i < RING_COUNT; i++) {
-          const dx = (c.min.x + c.max.x) / 2 - ringPts[i].x, dz = (c.min.z + c.max.z) / 2 - ringPts[i].z;
-          const dd = dx * dx + dz * dz; if (dd < best) { best = dd; bi = i; }
-        }
-        return { c, idx, dist: Math.sqrt(best), ring: bi };
-      })
-      .filter((t) => t.c.max.y > 14)
-      .sort((a, b) => a.dist - b.dist);
-    let placedCount = 0;
-    for (const t of nearTowers) {
-      if (placedCount >= 8) break;
-      if (placedCount > 0 && rng() < 0.45) continue; // seed-scatter which near towers get one
-      const c = t.c, rp = ringPts[t.ring];
+    const placeBillboard = (item, c, rp) => {
       const cx = (c.min.x + c.max.x) / 2, cz = (c.min.z + c.max.z) / 2;
       const dx = rp.x - cx, dz = rp.z - cz;
-      const item = this.smashables[placedCount++];
       item.taken = false; item.mesh.visible = true;
       if (Math.abs(dx) > Math.abs(dz)) {
         const side = Math.sign(dx) || 1;
@@ -512,20 +588,40 @@ export class World {
       }
       item.mesh.position.y = Math.max(8, Math.min(c.max.y - 2.5, rp.y + (rng() - 0.5) * 6));
       item.pos.copy(item.mesh.position);
-    }
-    for (let i = placedCount; i < 8; i++) { // unused pool slots stay hidden off-course
-      const item = this.smashables[i];
+    };
+    const hideSmashable = (item) => {
       item.taken = true; item.mesh.visible = false; item.mesh.position.set(0, -50, 0); item.pos.copy(item.mesh.position);
+    };
+    const towersNear = (pts, minH, districtBand) => this.colliders
+      .map((c, idx) => {
+        const cx = (c.min.x + c.max.x) / 2, cz = (c.min.z + c.max.z) / 2;
+        let best = 1e9, bi = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const dx = cx - pts[i].x, dz = cz - pts[i].z;
+          const dd = dx * dx + dz * dz; if (dd < best) { best = dd; bi = i; }
+        }
+        return { c, idx, dist: Math.sqrt(best), ring: bi, cx };
+      })
+      .filter((t) => t.c.max.y > minH && (districtBand === null || (t.cx < DISTRICT_X) === districtBand))
+      .sort((a, b) => a.dist - b.dist);
+    const nearTowers = towersNear(corePts, 14, null);
+    let placedCount = 0;
+    for (const t of nearTowers) {
+      if (placedCount >= 8) break;
+      if (placedCount > 0 && rng() < 0.45) continue; // seed-scatter which near towers get one
+      placeBillboard(this.smashables[placedCount++], t.c, corePts[t.ring]);
     }
-    // crates: street-level beside the line + on low roofs near rings
-    for (let i = 8; i < SMASH_COUNT; i++) {
+    for (let i = placedCount; i < 8; i++) hideSmashable(this.smashables[i]);
+    // crates: street-level beside the core line + on low roofs near core rings
+    for (let i = 8; i < 12; i++) {
       const item = this.smashables[i];
-      const rp = ringPts[(rng() * RING_COUNT) | 0];
+      const rp = corePts[(rng() * CORE_RING_COUNT) | 0];
       item.taken = false; item.mesh.visible = true;
       item.mesh.rotation.set(0, rng() * Math.PI, 0);
       if (i % 2 === 0) { // rooftop crate
         const low = nearTowers.filter((t) => t.c.max.y < 30);
         const t = low.length ? low[(rng() * low.length) | 0] : nearTowers[0];
+        if (!t) { hideSmashable(item); continue; }
         const c = t.c;
         item.mesh.position.set(
           (c.min.x + c.max.x) / 2 + (rng() - 0.5) * 4, c.max.y + 0.9,
@@ -535,13 +631,42 @@ export class World {
       }
       item.pos.copy(item.mesh.position);
     }
+    // SB-016 district smashables: billboards on low sunset roofs + 2 crates by the district chain
+    const nearDistrictTowers = towersNear(districtPts, 13, true);
+    let districtPlaced = 0;
+    for (const t of nearDistrictTowers) {
+      if (districtPlaced >= 4) break;
+      if (districtPlaced > 0 && rng() < 0.4) continue;
+      placeBillboard(this.smashables[12 + districtPlaced++], t.c, districtPts[t.ring]);
+    }
+    for (let i = districtPlaced; i < 4; i++) hideSmashable(this.smashables[12 + i]);
+    for (let i = 16; i < SMASH_COUNT; i++) {
+      const item = this.smashables[i];
+      const rp = districtPts[(rng() * districtPts.length) | 0];
+      item.taken = false; item.mesh.visible = true;
+      item.mesh.rotation.set(0, rng() * Math.PI, 0);
+      if (i % 2 === 0) { // rooftop crate on a low district tower
+        const t = nearDistrictTowers.length ? nearDistrictTowers[(rng() * nearDistrictTowers.length) | 0] : null;
+        if (!t) { hideSmashable(item); continue; }
+        const c = t.c;
+        item.mesh.position.set(
+          (c.min.x + c.max.x) / 2 + (rng() - 0.5) * 4, c.max.y + 0.9,
+          (c.min.z + c.max.z) / 2 + (rng() - 0.5) * 4);
+      } else { // street crate beside the district chain
+        item.mesh.position.set(rp.x + (rng() < 0.5 ? -1 : 1) * (9 + rng() * 5), 0.9, rp.z + (rng() - 0.5) * 10);
+      }
+      item.pos.copy(item.mesh.position);
+    }
 
-    // ----- rescue drones: hover a little off selected rings -----
-    const droneRings = [2, 5, 8, 11, 14];
+    // ----- rescue drones: hover a little off selected rings (5 core + 2 district) -----
+    const droneAnchors = [corePts[2], corePts[5], corePts[8], corePts[11], corePts[14],
+      districtPts[2], districtPts[5]];
     this.drones.forEach((dr, i) => {
-      const rp = ringPts[droneRings[i] % RING_COUNT];
+      const rp = droneAnchors[i % droneAnchors.length];
       // SB-006: later rescue drones hover a touch higher off their rings.
-      let x = rp.x, y = Math.min(64, rp.y + 5 + i * 1.5 + rng() * 5), z = rp.z;
+      // SB-016: district drones cap lower, over the low sunset roofs.
+      const yCap = i < 5 ? 64 : 42;
+      let x = rp.x, y = Math.min(yCap, rp.y + 5 + i * 1.5 + rng() * 5), z = rp.z;
       for (let tries = 0; tries < 12; tries++) {
         x = rp.x + (rng() - 0.5) * 2 + (rng() < 0.5 ? -1 : 1) * (8 + rng() * 7);
         z = rp.z + (rng() - 0.5) * 16;
