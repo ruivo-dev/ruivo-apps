@@ -106,4 +106,4 @@ Updated: 2026-12-19 · 101 items
 | SB-033 | WS-SKY | Post pipeline v2: dynamic quality switching, stats API, photo capture through composer | claimed | sb33-post2 |
 | SB-034 | WS-SKY | Boss encounter world-side: the Storm Warden (arena, phases, telegraphs, world.boss API) | claimed | sb34-boss |
 | SB-035 | WS-SKY | Boss VFX + audio kit: charge glow, slam shockwave, phase shift, defeat, thunder sting | claimed | sb35-bossvfx |
-| SB-036 | WS-SKY | Hero combat moves: strike pose set + hitstop + playStrike API | claimed | sb36-moves |
+| SB-036 | WS-SKY | Hero combat moves: strike pose set + hitstop + playStrike API | done | sb36-moves |
