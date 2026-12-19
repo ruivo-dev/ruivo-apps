@@ -67,6 +67,12 @@ export const ENEMIES = {
     gloam: 2,
     shootCd: 1700,
     boltSpeed: 230,
+    // Kite band. A lone spitter corners itself: it holds ground well inside
+    // melee reach so a Warden can always finish the last enemy of a room.
+    kiteMin: 190,
+    kiteMax: 290,
+    kiteMinLast: 70,
+    kiteMaxLast: 110,
   },
   bomber: {
     id: "bomber",
@@ -244,16 +250,16 @@ export const BOSSES = [
     affixable: false,
     gloam: 55,
     speed: 48,
-    contact: 18,
+    contact: 14,
     style: "lumber",
     intro: "The Emberbound Colossus rises",
     phaseText: ["The Colossus stokes its heart", "The Colossus is consumed"],
     attacks: {
-      slam: { cd: [3200, 2600, 2000], telegraph: 720, radius: 120 },
+      slam: { cd: [3200, 2600, 2000], telegraph: 720, radius: 108 },
       radial: {
         cd: [4200, 3400, 2600],
         telegraph: 480,
-        count: [8, 10, 14],
+        count: [7, 9, 12],
         speed: 150,
         tint: 0xfb923c,
         scale: 1.2,

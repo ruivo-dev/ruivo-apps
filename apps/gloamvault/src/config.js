@@ -32,17 +32,70 @@ export const COLORS = {
 export const FONT =
   '"Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif';
 
+// Floor modifiers. One per floor, cycling every five floors. They change how
+// a floor plays, not just how hard it hits: room dressing, extra elites and
+// how many enemies spawn. dungeon.js reads these when building the floor and
+// BALANCE.roomEnemies folds in `enemyBonus`.
+export const FLOOR_MODIFIERS = [
+  {
+    id: "steady",
+    name: "Steady Vault",
+    desc: "The vault holds its shape.",
+  },
+  {
+    id: "ember-tide",
+    name: "Ember Tide",
+    desc: "Combat rooms smoulder: every fight has an ember hazard.",
+    combatEmber: true,
+  },
+  {
+    id: "frozen-archive",
+    name: "Frozen Archive",
+    desc: "More ruin blocks and an extra hazard room.",
+    obstacleBonus: 1,
+    hazardRooms: 1,
+  },
+  {
+    id: "restless-choir",
+    name: "Restless Choir",
+    desc: "An extra elite stalks the floor.",
+    extraElite: true,
+  },
+  {
+    id: "gilded-dark",
+    name: "Gilded Dark",
+    desc: "An extra treasure room, but every room sends one more foe.",
+    extraTreasure: true,
+    enemyBonus: 1,
+  },
+];
+
+export const floorModifier = (floor) =>
+  FLOOR_MODIFIERS[
+    ((Math.max(1, floor) - 1) % FLOOR_MODIFIERS.length + FLOOR_MODIFIERS.length) %
+      FLOOR_MODIFIERS.length
+  ];
+
 // Difficulty curve. Every floor is a fresh dungeon; the player keeps
 // their build, so scaling has to outpace upgrade greed.
 export const BALANCE = {
-  roomsPerFloor: (floor) => Math.min(16, 10 + Math.floor((floor - 1) * 1.5)),
-  enemyHealth: (floor, depth) => 1 + 0.34 * (floor - 1) + 0.05 * depth,
-  enemyDamage: (floor, depth) => 1 + 0.22 * (floor - 1) + 0.03 * depth,
+  roomsPerFloor: (floor) =>
+    Math.min(16, 10 + (floor - 1) + (floorModifier(floor).extraRoom ?? 0)),
+  enemyHealth: (floor, depth) => 1 + 0.32 * (floor - 1) + 0.05 * depth,
+  enemyDamage: (floor, depth) => 1 + 0.2 * (floor - 1) + 0.03 * depth,
   enemySpeed: (floor) => 1 + 0.04 * (floor - 1),
   roomEnemies: (floor, depth) =>
-    Math.min(10, Math.round(2.5 + depth * 0.7 + (floor - 1) * 1.2)),
-  bossHealth: (floor) => 620 * (1 + 0.55 * (floor - 1)),
-  bossDamage: (floor) => 1 + 0.3 * (floor - 1),
+    Math.min(
+      9,
+      Math.round(
+        2.2 +
+          depth * 0.65 +
+          (floor - 1) * 1.15 +
+          (floorModifier(floor).enemyBonus ?? 0),
+      ),
+    ),
+  bossHealth: (floor) => 620 * (1 + 0.5 * (floor - 1)),
+  bossDamage: (floor) => 0.9 + 0.22 * (floor - 1),
 };
 
 export const FLOOR_THEMES = [

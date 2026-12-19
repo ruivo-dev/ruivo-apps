@@ -297,10 +297,19 @@ export class Enemy {
   }
 
   kite(dx, dy, dist, now, player) {
-    if (dist < 210) {
+    // A lone kiter stops running: cornered, it holds ground inside melee
+    // reach (band from the enemy definition) so the last enemy of a room can
+    // always be finished by a melee class.
+    const alone =
+      (this.scene.enemies?.filter((e) => !e.dead).length ?? 1) <= 1;
+    const min = alone ? (this.def.kiteMinLast ?? 70) : (this.def.kiteMin ?? 210);
+    const max = alone ? (this.def.kiteMaxLast ?? 110) : (this.def.kiteMax ?? 310);
+    if (dist < min) {
       this.sprite.setVelocity((-dx / dist) * this.speed, (-dy / dist) * this.speed);
-    } else if (dist > 310) {
+    } else if (dist > max) {
       this.sprite.setVelocity((dx / dist) * this.speed, (dy / dist) * this.speed);
+    } else if (alone) {
+      this.sprite.setVelocity(0, 0);
     } else {
       this.sprite.setVelocity((-dy / dist) * this.speed * 0.6, (dx / dist) * this.speed * 0.6);
     }

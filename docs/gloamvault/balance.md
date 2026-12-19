@@ -4,6 +4,98 @@ Measured findings from the GV-012 smoke test and one-off balance probes
 (Dec 2026). This is a findings list for a later balance pass - no tuning was
 applied in GV-012. Numbers are from the build at the time of writing.
 
+## GV-018 content and balance pass
+
+The first tuning pass, driven by the GV-012 findings plus a scripted probe (one
+combat room per class per floor with a chase bot, then a 10s idle boss fight,
+no relics, headless Chrome 1280×800). The probe is a floor of skill, not a
+skill model: it never dodges and starts every floor with base stats.
+
+### Difficulty curve changes (`src/config.js` `BALANCE`)
+
+| knob | before | after | why |
+|---|---|---|---|
+| `enemyHealth` | `1 + 0.34(f-1) + 0.05d` | `1 + 0.32(f-1) + 0.05d` | Trash HP compounds with the room cap; no-relic probes were being swarmed down on floors 3-5. |
+| `enemyDamage` | `1 + 0.22(f-1) + 0.03d` | `1 + 0.2(f-1) + 0.03d` | Same spike, one hit at a time: a floor-5 crawler hit for 17×9 = 153% of a Strider's max HP. |
+| `roomEnemies` | `min(10, round(2.5 + 0.7d + 1.2(f-1)))` | `min(9, round(2.2 + 0.65d + 1.15(f-1) + mod.enemyBonus))` | Fewer simultaneous bodies: less swarm burst and frame-time headroom. Floor-1 depth-8 room: 8 → 7. |
+| `bossHealth` | `620 * (1 + 0.55(f-1))` | `620 * (1 + 0.5(f-1))` | Low-DPS classes took too long per boss. Floor 5: 1984 → 1860. |
+| `bossDamage` | `1 + 0.3(f-1)` | `0.9 + 0.22(f-1)` | The floor-1 Sentinel could take a third of a low-HP class per volley. Floor 1: 1.0 → 0.9, floor 5: 2.2 → 1.78. |
+| `roomsPerFloor` | dead code (`10 + 1.5(f-1)`) | `10 + (f-1) + mod.extraRoom`, used by `dungeon.js` | Removes the two sources of truth (old code note 2). Room counts stay 10/11/12/13/14. |
+
+### Boss tuning (`src/enemies.js`, Emberbound Colossus)
+
+Floors 2 and 5 are the Colossus, and the idle probe died there on every class
+while the Sentinel and Choir floors survived. It hugs the player, so contact
+was its dominant damage. Contact 18 → 14, slam radius 120 → 108, radial bolt
+count `[8, 10, 14]` → `[7, 9, 12]`. It still hits hardest when it lands.
+
+### Kiting stall (fixed)
+
+The Rift Spitter's kite band was 210-310px while a Warden's cleave reaches
+~113px. The band is now 190-290px normally, and **70-110px with a hold-ground
+strafe when it is the last living enemy**, so a melee player can always finish
+the room. Verified with a scratch probe: a stationary Warden cleared a lone
+spitter in 5.2s at full HP. The fix lives in `Enemy.kite()` (`src/enemy.js`),
+which was not in the item's Touch list but also not on its do-not-edit list;
+the band itself is data in `src/enemies.js`.
+
+### Floor modifiers (`src/config.js` `FLOOR_MODIFIERS`, applied in `src/dungeon.js`)
+
+One per floor, cycling every five floors:
+
+| floor | modifier | effect |
+|---|---|---|
+| 1 | Steady Vault | none |
+| 2 | Ember Tide | every combat/elite room gets an ember hazard |
+| 3 | Frozen Archive | +1 ruin block per room, +1 hazard room |
+| 4 | Restless Choir | +1 elite room |
+| 5 | Gilded Dark | +1 treasure room, +1 enemy per room |
+
+### New relics (`src/upgrades.js`)
+
+Ten relics that lean on build tags rather than raw stats: Keen Eye, Gloam
+Lantern (common); Hunter's Mark, Sanguine Fang, Cinder Lash, Bastion Heart,
+Storm Sigil, Splinter Core (rare); Thunderhead, Ricochet Rune (epic). Two new
+synergy sets: **Hunter** (2: +25% damage to low-HP enemies, +5% crit) and
+**Storm** (2: +20% ability power, -10% ability cooldown). Pool: 27 → 37
+relics.
+
+### New scaling table
+
+| floor | rooms | crawler HP @d1 | crawler damage @d1 | enemies/room @d1 | enemies/room @d8 | boss HP | boss damage ×0.7 |
+|---|---|---|---|---|---|---|---|
+| 1 | 10 | 25 | 9 | 3 | 7 | 620 | 8.8 |
+| 2 | 11 | 33 | 11 | 4 | 9 | 930 | 11.0 |
+| 3 | 12 | 41 | 13 | 5 | 9 | 1240 | 13.1 |
+| 4 | 13 | 48 | 15 | 6 | 9 | 1550 | 15.3 |
+| 5 | 14 | 56 | 16 | 8 | 9 | 1860 | 17.4 |
+
+### Probe results (before → after)
+
+One combat room and one boss per class per floor, no relics:
+
+| class | rooms cleared | boss fights survived |
+|---|---|---|
+| Warden | 2/5 → 3/5 | 3/5 → 3/5 |
+| Strider | 1/5 → 2/5 | 3/5 → 3/5 |
+| Emberwright | 1/5 → 1/5 | 3/5 → 3/5 |
+| **total** | **4/15 → 6/15** | **9/15 → 9/15** |
+
+Average boss HP lost in the final boss probe: Warden 71, Strider 62,
+Emberwright 54 (baseline 78 / 68 / 54). Room samples are one room each with
+random composition, so treat them as directional. The remaining boss deaths
+are all the Colossus floors with an idle player standing in contact range -
+expected, not a curve failure.
+
+### FPS
+
+Smoke test after the pass: Warden 61 avg / 60 min, Strider 61/60,
+Emberwright 61/61. The floor-5 boss probe dips to ~52 min / 55 avg in
+headless Chrome; bolt/particle pooling in `GameScene` is the follow-up (not
+this item's files).
+
+## GV-012 baseline findings (historical)
+
 ## Method
 
 - **Smoke test** (`apps/gloamvault/test/smoke.mjs`): full scripted runs, three
@@ -17,7 +109,7 @@ applied in GV-012. Numbers are from the build at the time of writing.
 - Scaling numbers are read directly from `src/config.js` (`BALANCE`) and
   `src/enemies.js`.
 
-## Scaling table (from `BALANCE`)
+## Scaling table (GV-012 baseline, kept for history)
 
 | floor | rooms generated (dungeon.js) | crawler HP @depth 1 | crawler damage @depth 1 | enemies/room @depth 1 | enemies/room @depth 8 | boss HP | boss bolt damage ×0.7 |
 |---|---|---|---|---|---|---|---|
@@ -130,3 +222,6 @@ Suggested fix for a later balance pass: shrink the spitter's kite band
 (e.g. 150-230) or let it hold ground once it is the last enemy in the room.
 The smoke test now pulls a stalled enemy into melee after 12s so the harness
 does not flake on it.
+
+*(Fixed in GV-018: the band is 190-290, and a lone spitter holds ground at
+70-110. See the GV-018 section above.)*
