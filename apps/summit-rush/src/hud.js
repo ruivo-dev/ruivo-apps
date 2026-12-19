@@ -65,6 +65,41 @@ function titleCase(text) {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
 }
 
+// Deterministic mountain silhouette for a map card, from its id + difficulty.
+function mountainArt(map = {}) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 120 44");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.classList.add("map-art");
+  svg.classList.add(`map-art-d${Math.min(5, Math.max(1, map.difficulty ?? 1))}`);
+
+  let s = 7;
+  for (const ch of String(map.id || "peak")) s = (s * 31 + ch.charCodeAt(0)) >>> 0;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+
+  const peaks = 2 + (map.difficulty ?? 1);
+  const step = 120 / peaks;
+  let d = "M0 44";
+  for (let i = 0; i < peaks; i++) {
+    const x = step * i;
+    const h = 12 + rnd() * 26;
+    d += ` L${(x + step * 0.5).toFixed(1)} ${(44 - h).toFixed(1)} L${(x + step).toFixed(1)} ${(44 - h * 0.35).toFixed(1)}`;
+  }
+  d += " L120 44 Z";
+
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", d);
+  svg.appendChild(path);
+
+  // A little snow cap line on the tallest peak.
+  const cap = document.createElementNS(NS, "path");
+  cap.setAttribute("d", "M" + d.split(" L").slice(1, 3).join(" L"));
+  cap.classList.add("map-art-cap");
+  svg.appendChild(cap);
+  return svg;
+}
+
 function difficultyPips(difficulty) {
   const el = document.createElement("span");
   el.className = "pips";
@@ -149,6 +184,7 @@ export class Hud {
     this.startBest = $("start-best");
     this.charPicker = $("pick-character");
     this.mapPicker = $("pick-map");
+    this.charTagline = $("char-tagline");
     this.menuLevel = $("menu-level");
     this.soundBtn = $("btn-sound");
     this.over = $("over");
@@ -539,11 +575,27 @@ export class Hud {
         const avatar = document.createElement("span");
         avatar.className = "card-avatar";
         avatar.setAttribute("aria-hidden", "true");
-        avatar.textContent = (it.name || "?").slice(0, 1).toUpperCase();
+        if (it.portrait) {
+          const img = document.createElement("img");
+          img.src = it.portrait;
+          img.alt = "";
+          img.decoding = "async";
+          avatar.appendChild(img);
+        } else {
+          avatar.textContent = (it.name || "?").slice(0, 1).toUpperCase();
+        }
         const colors = entry.colors || {};
         if (colors.suit != null) avatar.style.setProperty("--suit", hex(colors.suit));
         if (colors.accent != null) avatar.style.setProperty("--accent", hex(colors.accent));
         top.appendChild(avatar);
+      }
+
+      if (kind === "map") {
+        const art = document.createElement("span");
+        art.className = "card-art";
+        art.setAttribute("aria-hidden", "true");
+        art.appendChild(mountainArt(entry));
+        card.appendChild(art);
       }
 
       const heading = document.createElement("span");
@@ -607,6 +659,10 @@ export class Hud {
     }
 
     if (focusedId) container.querySelector(`[data-id="${focusedId}"]`)?.focus();
+    if (kind === "flyer" && this.charTagline) {
+      const sel = items.find((i) => i.id === selectedId);
+      this.charTagline.textContent = sel?.sub || "";
+    }
   }
 
   // Arrow keys move between cards; Enter/Space are the native button press.
@@ -656,8 +712,14 @@ export class Hud {
     if (!this.soundBtn) return;
     const muted = storedMute();
     if (muted === null) return;
-    this.soundBtn.textContent = muted ? "Sound: off" : "Sound: on";
-    this.soundBtn.setAttribute("aria-pressed", String(!muted));
+    this.setSoundState(!muted);
+  }
+
+  setSoundState(on) {
+    if (!this.soundBtn) return;
+    this.soundBtn.classList.toggle("off", !on);
+    this.soundBtn.setAttribute("aria-pressed", String(on));
+    this.soundBtn.setAttribute("aria-label", on ? "Mute sound" : "Turn sound on");
   }
 
   refreshBest() {

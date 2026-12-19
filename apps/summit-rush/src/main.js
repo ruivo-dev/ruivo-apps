@@ -18,6 +18,7 @@ import {
   xpForLevel,
 } from "./profile.js";
 import { createFlyerModel, updateFlyerModel, disposeFlyerModel } from "./models.js";
+import { renderFlyerPortraits } from "./portraits.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -65,11 +66,13 @@ function setFlyer(character) {
 }
 
 function renderPickers() {
+  const portraits = flyerPortraits;
   hud.renderPickers({
     characters: CHARACTERS.map((c) => ({
       id: c.id,
       name: c.name,
       sub: c.tagline,
+      portrait: portraits[c.id],
       locked: !isCharacterUnlocked(profile, c.id),
       unlockHint: `reach level ${c.unlockLevel}`,
     })),
@@ -105,6 +108,7 @@ function renderPickers() {
 // Boot the first mountain and flyer behind the menu.
 ensureWorld(currentMap);
 setFlyer(characterById(profile.selectedCharacter));
+const flyerPortraits = renderFlyerPortraits(CHARACTERS);
 renderPickers();
 
 let state = "menu"; // menu | flying | over
@@ -177,8 +181,7 @@ document.getElementById("btn-again").addEventListener("click", startRun);
 const soundBtn = document.getElementById("btn-sound");
 soundBtn.addEventListener("click", () => {
   const on = sound.toggle();
-  soundBtn.textContent = on ? "Sound: on" : "Sound: off";
-  soundBtn.setAttribute("aria-pressed", String(on));
+  hud.setSoundState(on);
 });
 addEventListener("keydown", (e) => {
   if (state === "over" && (e.code === "Enter" || e.code === "Space" || e.code === "KeyR")) startRun();
@@ -218,14 +221,16 @@ function frame(now) {
     if (!player.alive) endRun(false);
     else if (player.finished) endRun(true);
   } else if (state === "menu") {
+    // Cinematic vista: high behind the summit, drifting gently, looking down
+    // the valley the run will follow.
     const t = now * 0.00018;
     camera.up.set(0, 1, 0);
     camera.position.set(
-      player.pos.x + Math.sin(t) * 46,
-      player.pos.y + 10,
-      player.pos.z + Math.cos(t) * 46,
+      player.pos.x + Math.sin(t) * 18,
+      player.pos.y + 60,
+      player.pos.z + 130 + Math.cos(t) * 12,
     );
-    camera.lookAt(player.pos.x, player.pos.y - 6, player.pos.z - 60);
+    camera.lookAt(player.pos.x, player.pos.y - 90, player.pos.z - 620);
   } else {
     chase.update(player, dt);
   }
