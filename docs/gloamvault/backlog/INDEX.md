@@ -28,4 +28,4 @@ Updated: 2026-12-19 · 23 items
 | GV-020 | GS-4 | Reward UI overhaul - upgrade cards that feel like loot | claimed | gv-ui-v2 |
 | GV-021 | GS-1 | Addictive reward cadence and buildcraft | done | gv-design |
 | GV-022 | GS-1 | Combat feel escalation and combo system | done | gv-combat-v2 |
-| GV-023 | GS-4 | Art wave 2 - creature silhouettes and room identity | claimed | gv-art-v2 |
+| GV-023 | GS-4 | Art wave 2 - creature silhouettes and room identity | done | gv-art-v2 |

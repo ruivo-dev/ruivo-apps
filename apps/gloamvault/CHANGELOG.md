@@ -1,5 +1,12 @@
 # Gloamvault changelog
 
+## 0.15.0 - 2026-12-19
+
+- Monster silhouettes reworked to be limb-driven and distinct: spider-legged
+  crawlers, hunched armored brutes, tendrilled wisps, lanky chargers and more.
+- 23 new theme prop and floor textures with five distinct per-theme room
+  sets, so each vault looks like its own place.
+- Hero idle detail (blink, cloak sway, weapon glint) and a boss detail pass.
 ## 0.14.0 - 2026-12-19
 
 - Killstreak combo: a 2.6s window, multiplier capped at x3, extra gloam
