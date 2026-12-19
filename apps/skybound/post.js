@@ -43,8 +43,8 @@
 //   (and they always dispose the targets they replace).
 // - Memory (SB-033): each tier caps the scene target at maxPixels so a DPR 2
 //   retina canvas cannot balloon the MSAA HalfFloat buffers (a 2560x1600
-//   scene target at 4x MSAA + depth is ~197 MB; the 1.44 Mpx cap bounds the
-//   whole chain to ~76 MB). Pixel-budget math is in _estimateBytes().
+//   scene target at 4x MSAA + depth is ~188 MiB; the 1.44 Mpx cap bounds the
+//   whole chain to ~73 MiB). Pixel-budget math is in _estimateBytes().
 import * as THREE from "./three.module.min.js";
 
 // Grade defaults tuned for SKYBOUND's bright pastel city: gentle bloom on
@@ -65,10 +65,10 @@ export const defaultGrade = {
 // Quality tiers: pixel-ratio cap for the post targets, bloom chain and MSAA.
 // maxPixels caps the scene target (and therefore every mip derived from it):
 // at 4x MSAA a HalfFloat RGBA scene target costs 32 B/px color + 16 B/px depth,
-// so 1.44 Mpx is ~69 MB worst case for the scene plus ~7 MB of bloom mips.
-// Mobile runs the renderer at DPR <= 1.5 (0.74 Mpx on a 390x844 phone = ~39 MB);
-// the cap only bites on DPR 2 retina desktops/tablets, where it turns a 217 MB
-// chain into 76 MB.
+// so 1.44 Mpx is ~66 MiB worst case for the scene plus ~7 MiB of bloom mips.
+// Mobile runs the renderer at DPR <= 1.5 (0.74 Mpx on a 390x844 phone = ~37 MiB);
+// the cap only bites on DPR 2 retina desktops/tablets, where it turns a 207 MiB
+// chain into 73 MiB.
 export const QUALITY_TIERS = {
   high:   { dprCap: 2,   bloom: "full",    aberration: true, msaa: 4, maxPixels: 1440000 },
   medium: { dprCap: 1.5, bloom: "quarter", aberration: true, msaa: 2, maxPixels: 921600 },
@@ -255,7 +255,6 @@ export class Post {
     this._allocCount = 0;
     this._lastPasses = 0;
     this._lastDrawCalls = 0;
-    this._lastBloom = false;
 
     // Full-screen quad (one mesh, materials swapped per pass).
     this._quadScene = new THREE.Scene();
@@ -430,7 +429,7 @@ export class Post {
       tier: this.quality,
       width: this.pixelWidth,
       height: this.pixelHeight,
-      bloom: this._lastBloom,
+      bloom: tier.bloom !== "off" && this.grade.bloomStrength > 0.001,
       bloomMips: tier.bloom,
       passes: this._lastPasses,
       drawCalls: this._lastDrawCalls,
@@ -475,7 +474,7 @@ export class Post {
 
   render(dt) {
     const r = this.renderer;
-    this._lastPasses = 0; this._lastDrawCalls = 0; this._lastBloom = false;
+    this._lastPasses = 0; this._lastDrawCalls = 0;
     if (!this.enabled) {
       r.render(this.scene, this.camera);
       this._lastDrawCalls = r.info.render.calls;
@@ -491,7 +490,6 @@ export class Post {
 
     const tier = this._tier;
     const bloom = tier.bloom !== "off" && this.grade.bloomStrength > 0.001;
-    this._lastBloom = bloom;
     if (bloom) {
       const bm = this._brightMat.uniforms;
       bm.tScene.value = this._rtScene.texture;
