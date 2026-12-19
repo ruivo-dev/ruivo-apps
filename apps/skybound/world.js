@@ -1,7 +1,7 @@
 // SB-003 owns this file. Contract: docs/skybound-design.md
 //
-// Seeded neon canyon city: 9 InstancedMesh tower families (3 core + 3 sunset
-// district + 3 storm quarter, <=9 draw calls), canvas-texture street ground,
+// Seeded neon canyon city: 3 instanced tower silhouette families (box / hex /
+// 4-gon; per-instance district tint since SB-029), canvas-texture street ground,
 // a 16-ring elliptical core course (ring 1 is straight ahead of spawn, <3s at
 // cruise speed) flowing into a 9-ring sunset segment and a 9-ring storm
 // segment, pooled billboard/crate smashables, bobbing rescue drones, an
@@ -11,7 +11,8 @@
 // already set, so main's own ring distance-check never double-fires.
 // SB-016 District 2 (sunset rooftops): the outer west band (x < DISTRICT_X)
 // gets warm-palette tower families, lower roofs, sparser/wider lots and a
-// warm ground overlay. The course inserts a district chain on the west side
+// warm ground tint (SB-029: vertex colours on the single ground plane).
+// The course inserts a district chain on the west side
 // between core rings 13 and 14 (course indices 12 -> district -> 13): the
 // southbound core flow turns south-west into an 8-ring low loop around the
 // district (south->west->north->east into the sunset) and exits east back
@@ -21,15 +22,13 @@
 // Towers are cleared off the whole ordered course polyline, so the
 // core->district flow stays flyable at every seed.
 // SB-019 storm quarter: the outer east band (x > STORM_X) gets violet/slate
-// tower families (taller spires), a darker ground overlay and a subtle
+// tower families (taller spires), a darker ground tint and a subtle
 // instanced rain-streak field (fixed volume, zero-alloc update). The course
 // inserts a 9-ring storm chain between core rings 5 and 6 (east point,
 // northbound): a high 8-ring east ellipse plus an exit transit back onto the
 // core, from its own seeded stream. Both district seams are altitude-clamped
 // on district points only; the sunset clamp pass still starts at its v0.6.0
 // anchor, so core ring positions are bit-identical to v0.6.0 for every seed.
-// District ground overlays end in feathered gradient strips at x = +-74
-// instead of hard seam lines (SB-016 follow-up).
 // world.hazards (SB-019): read-only array of ACTIVE lightning hazard records,
 // each { pos: THREE.Vector3 (strike point above a storm rooftop), radius:
 // number (effect radius in world units), ttl: number (seconds remaining),
