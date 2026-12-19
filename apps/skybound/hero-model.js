@@ -53,10 +53,20 @@ export class HeroModel {
 
   _onLoad(gltf) {
     const model = gltf.scene;
+    const seenMaterials = new Set();
     model.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.frustumCulled = false; // skinned bounds move with the pose
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.frustumCulled = false; // skinned bounds move with the pose
+      // Gentle self-illumination so the dark robe still reads against the neon
+      // canyon at chase distance (same map, low intensity, no extra texture).
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (!m || seenMaterials.has(m) || !m.map) continue;
+        seenMaterials.add(m);
+        m.emissiveMap = m.map;
+        m.emissive.setHex(0xffffff);
+        m.emissiveIntensity = 0.14;
+        m.needsUpdate = true;
       }
     });
     this._model = model;

@@ -23,4 +23,5 @@ educational and commercial projects." The itch.io page metadata also lists
 - Downscaled the single `mage_texture` atlas from 1024x1024 to 512x512.
 - Pruned unused data, deduplicated, welded.
 
-No other files come from the pack. The resulting `hero.glb` is 586,436 B.
+No other files come from the pack. The resulting `hero.glb` is 585,924 B
+(one 512x512 texture, 9 animation clips).
