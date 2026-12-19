@@ -4,6 +4,20 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.32.0 — 2026-12-19
+
+- LD-063 PC-quality pass for the open-world v2 slice:
+  - Desktop defaults to the `high` profile (`ultra` available), with DPR 2 and
+    2048² shadows; the phone/mid profile and its ≤70-call gate are unchanged.
+  - New `post.js` (no addons): bloom, filmic shoulder, saturation, split-tone
+    and vignette, composited from a linear target with a single sRGB encode.
+  - Adaptive resolution (0.6–1.0 backing-store scale) holds a frame-time
+    budget; the shadow map refreshes only when the viewer moves.
+  - Terrain normal perturbation from the baked detail field + stronger colour
+    separation; more detailed ship model with a sun shadow on desktop.
+  - `test-v2` green on the pinned mid profile; desktop shot harness green with
+    post enabled (69 calls / 108.8k tris).
+
 ## 0.31.0 — 2026-12-19
 
 - LD-060 abuse reporting and moderation controls:

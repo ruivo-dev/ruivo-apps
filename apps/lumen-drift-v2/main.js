@@ -33,6 +33,7 @@ import { createFloraPrototype } from "./flora-prototype.js";
 import { createTerrainAdapter } from "./terrain-adapter.js";
 import { createWonder } from "./wonder.js";
 import { createRiverWater } from "./water.js";
+import { createPost } from "./post.js";
 import { REGION_HEX } from "../lumen-drift/world.js";
 
 const TAU = Math.PI * 2;
@@ -44,11 +45,16 @@ function smoothstep(a, b, x) {
 
 const params = new URLSearchParams(location.search);
 const PROFILES = {
-  low: { radius: 440, segs: [16, 8, 4], pixelRatio: 1 },
-  mid: { radius: 560, segs: [24, 12, 6], pixelRatio: 1.5 },
-  high: { radius: 650, segs: [28, 14, 7], pixelRatio: 2 },
+  low: { radius: 440, segs: [16, 8, 4], pixelRatio: 1, shadow: 1024 },
+  mid: { radius: 560, segs: [24, 12, 6], pixelRatio: 1.5, shadow: 1024 },
+  high: { radius: 650, segs: [28, 14, 7], pixelRatio: 2, shadow: 2048 },
+  ultra: { radius: 820, segs: [36, 18, 9], pixelRatio: 2, shadow: 2048 },
 };
-const profileName = PROFILES[params.get("quality")] ? params.get("quality") : "mid";
+// Default to the desktop profile on a wide viewport; phones and the
+// deterministic headless gate stay on mid unless asked otherwise.
+const profileName = PROFILES[params.get("quality")]
+  ? params.get("quality")
+  : (typeof innerWidth === "number" && innerWidth >= 900 ? "high" : "mid");
 const P = PROFILES[profileName];
 
 const SCALE = {
@@ -71,6 +77,35 @@ renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// The sun and the structures are near-static: refresh the shadow map only
+// when the viewer has moved or the sun has turned, never every frame.
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+
+// Adaptive resolution: hold a frame-time budget by scaling the backing store,
+// not by dropping content. 1 = the profile's pixel ratio, 0.6 = floor.
+const MAX_DPR = Math.min(devicePixelRatio || 1, P.pixelRatio);
+let renderScale = 1;
+function applyRenderScale() {
+  renderer.setPixelRatio(Math.max(0.6, MAX_DPR * renderScale));
+  renderer.setSize(innerWidth, innerHeight, false);
+}
+let perfAcc = 0;
+let perfFrames = 0;
+function adaptQuality(dt) {
+  perfAcc += dt;
+  perfFrames++;
+  if (perfAcc < 2) return;
+  const avg = perfAcc / perfFrames;
+  perfAcc = 0;
+  perfFrames = 0;
+  const next = avg > 0.028 ? renderScale - 0.1 : avg < 0.016 ? renderScale + 0.05 : renderScale;
+  const clamped = Math.max(0.6, Math.min(1, next));
+  if (Math.abs(clamped - renderScale) > 0.001) {
+    renderScale = clamped;
+    applyRenderScale();
+  }
+}
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xc9d7dc, SCALE.fogNearValley, P.radius * 1.18);
@@ -79,12 +114,22 @@ const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, SC
 const controls = createControls({ canvas });
 document.body.classList.add("playing");
 
+// Desktop post chain (bloom + grade + vignette). Off on the mid/low gate
+// profile and with ?post=off; forced on with ?post=on.
+const postEnabled = params.get("post") === "on"
+  || (params.get("post") !== "off" && (profileName === "high" || profileName === "ultra"));
+const post = postEnabled ? createPost({ THREE, renderer, scene, camera }) : null;
+function renderFrame() {
+  if (post) post.render();
+  else renderer.render(scene, camera);
+}
+
 const hemi = new THREE.HemisphereLight(0xd8ecff, 0x4a6b4f, 1.15);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2d8, 2.0);
 sun.position.set(-0.45, 0.8, 0.35).multiplyScalar(600);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(P.shadow, P.shadow);
 sun.shadow.camera.left = -85;
 sun.shadow.camera.right = 85;
 sun.shadow.camera.top = 85;
@@ -158,6 +203,7 @@ const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughnes
 // bank. Adapted from the landscape-texturing skill notes.
 terrainMat.onBeforeCompile = (shader) => {
   shader.uniforms.uWaterLevel = { value: WATER_LEVEL };
+  shader.uniforms.uDetail = { value: wonder.noiseTexture };
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNormal;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(position, 1.0)).xyz;\n  vWNormal = normalize(mat3(modelMatrix) * normal);');
@@ -166,26 +212,30 @@ terrainMat.onBeforeCompile = (shader) => {
       varying vec3 vWPos;
       varying vec3 vWNormal;
       uniform float uWaterLevel;
-      float thHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-      float thNoise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        float a = thHash(i), b = thHash(i + vec2(1.0, 0.0));
-        float c = thHash(i + vec2(0.0, 1.0)), d = thHash(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-      }
-      float thFbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { v += a * thNoise(p); p *= 2.07; a *= 0.5; } return v; }`)
+      uniform sampler2D uDetail;`)
     .replace('#include <color_fragment>', `#include <color_fragment>
       float thSlope = 1.0 - clamp(vWNormal.y, 0.0, 1.0);
-      float thGrain = thFbm(vWPos.xz * 0.55);
-      float thPatch = thFbm(vWPos.xz * 0.06 + 17.0);
-      // Foot-scale grain plus a slow hue patch: the ground stops reading as
-      // one flat plastic sheet without any texture fetch.
-      diffuseColor.rgb *= 0.82 + 0.34 * thGrain;
-      diffuseColor.rgb *= mix(vec3(0.88, 0.95, 0.92), vec3(1.04, 1.0, 0.95), thPatch);
+      // Two taps into the baked tileable field (G = fine, R = broad) instead
+      // of per-pixel fbm: foot-scale grain plus a slow hue patch.
+      float thGrain = texture2D(uDetail, vWPos.xz * 0.06).g;
+      float thPatch = texture2D(uDetail, vWPos.xz * 0.008).r;
+      diffuseColor.rgb *= 0.78 + 0.42 * thGrain;
+      diffuseColor.rgb *= mix(vec3(0.8, 0.9, 0.86), vec3(1.08, 1.02, 0.94), thPatch);
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.82, 0.8, 0.78), smoothstep(0.35, 0.75, thSlope));
       float thWet = 1.0 - smoothstep(0.2, 2.6, vWPos.y - uWaterLevel);
       diffuseColor.rgb *= 1.0 - thWet * 0.28;`)
+    .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      // Relief from the same baked field: perturb the world normal with the
+      // local gradient of the fine channel, then return to view space. This is
+      // what stops the slopes reading as smooth plastic.
+      vec2 thUv = vWPos.xz * 0.06;
+      float thE = 0.35;
+      float thH0 = texture2D(uDetail, thUv).g;
+      float thHx = texture2D(uDetail, thUv + vec2(thE * 0.06, 0.0)).g;
+      float thHz = texture2D(uDetail, thUv + vec2(0.0, thE * 0.06)).g;
+      vec3 thWN = normalize(vWNormal + vec3(thH0 - thHx, 0.0, thH0 - thHz) * 2.2);
+      normal = normalize((viewMatrix * vec4(thWN, 0.0)).xyz);
+`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, 0.45, thWet);`);
 };
@@ -532,6 +582,7 @@ ship.scale.setScalar(SHIP_SCALE);
   buildShip(sb, gb);
   const sm = new THREE.Mesh(sb.merge(), opaqueMat);
   sm.name = "player-ship-opaque";
+  if (profileName === "high" || profileName === "ultra") sm.castShadow = true;
   const sg = new THREE.Mesh(gb.merge(), glowMat);
   sg.name = "player-ship-glow";
   ship.add(sm, sg);
@@ -1100,7 +1151,7 @@ function updateHud(dt, force) {
   hudRegion.textContent = region.name;
   hudSpeed.textContent = state.vel.length().toFixed(0);
   hudLift.textContent = state.lift > 0.5 ? `▲ THERMAL LIFT +${state.lift.toFixed(0)}` : "";
-  const info = renderer.info.render;
+  const info = post ? post.lastStats : renderer.info.render;
   statsEl.innerHTML =
     `slice ${profileName} · tiles ${tiles.size} · calls ${info.calls} · tris ${(info.triangles / 1000).toFixed(1)}k` +
     ` · flora ${flora.stats().totalInstances} · ${metrics.fps.toFixed(0)} fps`;
@@ -1178,10 +1229,24 @@ function processEvents() {
   }
 }
 
+let shadowTick = 0;
+const lastShadowAt = new THREE.Vector3(Infinity, 0, 0);
+function refreshShadowMap(dt) {
+  shadowTick += dt;
+  if (shadowTick < 0.5) return;
+  shadowTick = 0;
+  if (camera.position.distanceToSquared(lastShadowAt) > 4) {
+    lastShadowAt.copy(camera.position);
+    renderer.shadowMap.needsUpdate = true;
+  }
+}
+
 function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (paused) { renderer.render(scene, camera); return; }
+  if (paused) { renderFrame(); return; }
+  adaptQuality(dt);
+  refreshShadowMap(dt);
   const tSec = clock.elapsedTime;
   metrics.frames++; metrics.acc += dt;
   if (metrics.acc >= 0.5) { metrics.fps = metrics.frames / metrics.acc; metrics.frames = 0; metrics.acc = 0; }
@@ -1211,7 +1276,7 @@ function frame() {
   explore.update(dt, state.pos.x, state.pos.y, state.pos.z, true);
   processEvents();
   drawMinimap(tSec, state.pos.x, state.pos.z);
-  renderer.render(scene, camera);
+  renderFrame();
   updateHud(dt);
 }
 requestAnimationFrame(frame);
@@ -1220,9 +1285,11 @@ addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight, false);
+  if (post) post.resize();
 });
 
 function renderOnce() {
+  renderer.shadowMap.needsUpdate = true;
   applySkyHousePose(clock.elapsedTime);
   updateThermalParticles(clock.elapsedTime);
   placeRig(false, 0);
@@ -1235,7 +1302,7 @@ function renderOnce() {
   explore.update(0.02, state.pos.x, state.pos.y, state.pos.z, true);
   processEvents();
   drawMinimap(clock.elapsedTime, state.pos.x, state.pos.z);
-  renderer.render(scene, camera);
+  renderFrame();
   updateHud(0, true);
 }
 
@@ -1262,12 +1329,13 @@ window.__lumenV2 = {
   step(dt = 0.05, count = 1) { for (let i = 0; i < count; i++) stepFlight(dt); },
   toggleAtlas, renderAtlas: renderAtlasOverlay,
   getStats() {
-    const info = renderer.info.render;
+    const info = post ? post.lastStats : renderer.info.render;
     const fs = flora.stats();
     const st = explore.stats();
     const band = altitudeBandAt(state.pos.y);
     return {
-      calls: info.calls, triangles: info.triangles, tiles: tiles.size,
+      calls: info.calls, triangles: info.triangles, tiles: tiles.size, renderScale,
+      post: !!post, profile: profileName,
       queued: buildQueue.length, settled: settled(),
       altitude: state.pos.y, agl: state.pos.y - groundAt(state.pos.x, state.pos.z),
       band: band.id, bandLabel: band.label,

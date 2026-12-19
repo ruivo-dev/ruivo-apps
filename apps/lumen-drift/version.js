@@ -1,8 +1,15 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.31.0";
+export const VERSION = "0.32.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.32.0",
+    notes: [
+      "Open-world slice goes PC-first: desktop quality profiles plus an ultra tier, with bloom, colour grade and vignette",
+      "Terrain catches the light with real surface relief, the ship model is more detailed, and adaptive resolution holds the frame rate",
+    ],
+  },
   {
     version: "0.31.0",
     notes: [
