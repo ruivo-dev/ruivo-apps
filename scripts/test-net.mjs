@@ -919,6 +919,53 @@ badGhostOnline.setGhost(null);
 assert.equal(badGhostOnline.ghost, null);
 assert.equal(badGhostOnline.ghostFallback, null);
 
+// LD-059: expired/empty ghost pool and 404/400 responses are silent fallbacks;
+// a rejected ghost post is not marked posted, so a later retry still works.
+let moderationMode = "empty";
+const moderationFetch = mockFetch((call) => {
+  if (call.url.includes("/api/seed/today")) return jsonResponse({ date: "2026-12-18", seed: 42 });
+  if (call.url.includes("/api/ghosts") && call.method === "GET") {
+    if (moderationMode === "404") return jsonResponse({ error: "not found" }, { status: 404 });
+    return jsonResponse({ ghosts: [] });
+  }
+  if (call.url.includes("/api/ghosts") && call.method === "POST") {
+    if (moderationMode === "rejected") {
+      return jsonResponse({ error: "name contains blocked language" }, { status: 400 });
+    }
+    return jsonResponse({ ghost: { id: 9 } }, { status: 201 });
+  }
+  return jsonResponse({});
+});
+const moderationOnline = createOnline({
+  storage: fakeStorage(),
+  fetch: moderationFetch,
+  isOnline: () => true,
+  now: () => DAY,
+  crypto: null,
+});
+await moderationOnline.resolveDaySeed();
+moderationOnline.setPilotName("Ada");
+assert.equal(await moderationOnline.fetchGhost(), null, "empty pool leaves no ghost");
+assert.equal(moderationOnline.ghostFallback, null);
+moderationMode = "404";
+assert.equal(await moderationOnline.fetchGhost(), null, "404 leaves no ghost");
+moderationOnline.beginRun();
+for (let i = 0; i < 100; i++) {
+  moderationOnline.recordGhost(0.1, i * 0.4, 5, -i * 0.4, 0);
+}
+moderationMode = "rejected";
+const rejectedGhost = await moderationOnline.postGhost({ score: 7 });
+assert.equal(rejectedGhost.ok, false);
+assert.equal(rejectedGhost.status, 400);
+assert.match(rejectedGhost.data.error, /blocked/);
+moderationMode = "accept";
+const retriedGhost = await moderationOnline.postGhost({ score: 7 });
+assert.equal(retriedGhost.ok, true, "rejected post was not marked as sent");
+assert.equal(
+  moderationFetch.calls.filter((c) => c.method === "POST" && c.url.includes("/api/ghosts")).length,
+  2,
+);
+
 // ---------- Session end: score, ghost and save in one best-effort flush ----------
 
 const runStore = fakeStorage();

@@ -1,6 +1,6 @@
-# Backend integration: daily world, cloud saves, leaderboard, ghost ships (LD-008, LD-037, LD-038, LD-039)
+# Backend integration: daily world, cloud saves, leaderboard, ghost ships (LD-008, LD-037, LD-038, LD-039, LD-057, LD-059)
 
-Status: LD-008/LD-039/LD-057 client merged to `lumen-drift` (v0.26.0); backend shipped and deployed (`pi4-homelab` `57c8339`) · 2026-12-19
+Status: LD-008/LD-039/LD-057/LD-059 client merged to `lumen-drift` (v0.27.0); backend shipped and deployed (`pi4-homelab` `e86e545`) · 2026-12-19
 
 The game is still a fully static Three.js app. Everything in this document is
 an optional layer on top of it: when the API is unreachable, disabled or slow,
@@ -170,6 +170,17 @@ Client-side bounds are derived from the same loop math the game runs:
   - With `?debug=1`, `__lumenDebug.forceGhost(raw)` injects a ghost without
     network (pass `undefined` to clear) and `__lumenDebug.getGhost()` reports
     mode/reason, visibility, draw calls, loop count and current pose.
+- **Moderation and expiry (LD-059).** Public display names (leaderboard, ghost
+  ships, and `name`/`pilotName`/`displayName`/`playerName` fields in save
+  blobs) go through a lightweight server-side blocklist with common leetspeak
+  folding and separator handling. Blocked names get `400
+  {"error":"name contains blocked language"}`; ordinary names keep the existing
+  validation. Ghost pools keep **14 days** (`GHOST_RETENTION_DAYS`), at most
+  **25 per seed** (highest scores kept) and **500 globally**; expired or
+  overflow rows are pruned on both `GET`/`POST /api/ghosts`. A missing/expired
+  pool returns `{"ghosts":[]}` and the client falls back silently with no
+  ghost. A rejected ghost post (`400`) is not marked sent, so a later retry can
+  still post it.
 
 ## Fallback matrix
 
@@ -290,6 +301,12 @@ accessible to old clients; the first auth-capable GET/PUT claims them.
 LD-057 adds authenticated `DELETE /api/save/:profileId` (401 without token,
 404 when missing, 200 `{ profileId, deleted: true }`) and allows `DELETE` in
 CORS, with tests for token enforcement, removal and legacy-claim-then-delete.
+LD-059 adds `api/src/ghost-policy.js` (14-day retention, 25 per seed, 500
+global), migration `004_ghost_expiry` (`ghosts_created_idx`), store
+`pruneGhosts` called by `listGhosts`/`addGhost`, the name moderation blocklist
+in `api/src/validation.js` (applies to leaderboard/ghost names and save
+display-name fields), and tests for expiry/pruning, per-seed cap, moderation
+rejection and CORS/auth preservation.
 
 ## Left for real accounts
 
@@ -297,7 +314,8 @@ CORS, with tests for token enforcement, removal and legacy-claim-then-delete.
   a login rather than a local storage token.
 - Name ownership and rename policy beyond the per-seed unique best row;
   trusted server-issued run nonces/anti-cheat beyond the rate ceiling.
-- Ghost moderation and expiry.
+- Abuse reporting / richer moderation beyond the lightweight static name
+  blocklist.
 
 ## Testing
 
@@ -306,7 +324,8 @@ CORS, with tests for token enforcement, removal and legacy-claim-then-delete.
   pull/import/push/merge, save auth token/recovery/409 retry, save backup
   JSON and cloud delete/401-retry/404/offline, leaderboard
   submit/fetch/dedupe/rank/bounds/best-only, ghost
-  record/post/validate/pose interpolation/loop/fallback.
+  record/post/validate/pose interpolation/loop/fallback, empty/404 ghost pool
+  fallback and rejected-post retry (LD-059).
 - `bash scripts/build.sh`, `node scripts/test-world.mjs`,
   `node scripts/test-onboarding.mjs`, `node scripts/test-meta.mjs`.
 - `node scripts/smoke.mjs .` (Playwright) runs with `?api=off` so the browser
