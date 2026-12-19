@@ -47,12 +47,6 @@ const CAPE_ITER = 3;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const dampRate = (rate, dt) => 1 - Math.exp(-rate * dt);
 
-function dampAngle(cur, target, k, dt) {
-  let d = (target - cur) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2;
-  return cur + d * dampRate(k, dt);
-}
-
 export class Hero {
   constructor(scene) {
     this.position = new THREE.Vector3(0, 14, 10);
@@ -75,7 +69,6 @@ export class Hero {
     this._barrelT = 0;             // time left on the dash barrel roll
     this._barrelDir = 1;           // roll direction: +1 right dash, -1 left
     this._turnRate = 0;            // smoothed yaw rate (rad/s): hard-turn bank + arm tuck
-    this._prevYaw = 0;
     this._victoryOn = false;       // game-over pose requested via playVictory()
     this._victory = 0;             // 0..1 eased blend of the additive victory pose
 
@@ -440,7 +433,7 @@ export class Hero {
     this.forward.set(0, 0, -1);
     this._smx = 0; this._smy = 0;
     this._barrelT = 0; this._barrelDir = 1;
-    this._turnRate = 0; this._prevYaw = 0;
+    this._turnRate = 0;
     this._victoryOn = false; this._victory = 0;
     this.group.position.copy(this.position);
     this.group.rotation.set(this._visPitch, this._yaw, this._roll);
@@ -510,8 +503,9 @@ export class Hero {
     this._tmp2.copy(this.forward).multiplyScalar(along);
     this._tmp.copy(v).sub(this._tmp2);
     v.addScaledVector(this._tmp, -dampRate(LATERAL_GRIP, dt));
-    // speed springs to target; overspeed (dash, dive) bleeds slower so punch survives
-    const k = along > speedTarget ? SPEED_DECAY : SPEED_SPRING;
+    // speed springs to target; overspeed (dash, dive) bleeds slower so punch survives,
+    // but braking is authoritative
+    const k = brake ? 6 : along > speedTarget ? SPEED_DECAY : SPEED_SPRING;
     v.addScaledVector(this.forward, (speedTarget - along) * dampRate(k, dt));
     // weight + wing lift (at cruise, lift ≈ gravity: level flight holds altitude),
     // and a hover assist that settles the bounce when the stick is centred
@@ -570,7 +564,7 @@ export class Hero {
     const smoothN = speedN * speedN * (3 - 2 * speedN);
     const visTarget = clamp(-0.12 - 1.02 * smoothN + this._pitch * 0.85 + v.y * 0.01, -1.45, 0.55);
     this._visPitch += (visTarget - this._visPitch) * dampRate(6, dt);
-    const targetRoll = clamp(this._yawRate * BANK_GAIN - this._smx * 0.12 - v.x * 0.004, -0.95, 0.95);
+    const targetRoll = clamp(this._yawRate * BANK_GAIN - this._smx * 0.12, -0.95, 0.95);
     this._roll += (targetRoll - this._roll) * dampRate(7, dt);
 
     // SB-024: dash barrel roll, one eased revolution around the flight axis.
