@@ -87,6 +87,13 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-035 boss VFX kit** (`b47482e`+`59886f4`, merged): `bossCharge(pos,t01)`
+  tendrils, `bossSlam(pos,radius)` double ring + dust + debris + kick,
+  `bossPhaseShift(pos,phase,onGrade?)` with post-grade callback,
+  `bossDefeat(pos)` 3-burst sequence + embers; Sound `thunderSting`,
+  `bossHitTick(combo)`, `setBossIntensity` (pad duck + drone). 76 checks,
+  heap +0.19MB over 20k effects, reduced-motion + quality aware.
+
 - **SB-036 hero combat moves** (`9df7aef`, merged): `playStrike` punch/kick/
   dive with windup→contact→recover, `strikeContact` 60ms window (one edge),
   `hitstop(ms)` (pose frozen, cape flows), punch→punch→kick chain within
