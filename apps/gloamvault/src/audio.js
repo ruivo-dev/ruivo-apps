@@ -30,15 +30,44 @@ class AudioEngine {
     this.master.gain.value = this.muted ? 0 : 0.85;
     this.master.connect(this.ctx.destination);
 
+    // Gentle glue so stacked effects never clip.
+    this.comp = this.ctx.createDynamicsCompressor();
+    this.comp.threshold.value = -14;
+    this.comp.knee.value = 18;
+    this.comp.ratio.value = 5;
+    this.comp.attack.value = 0.004;
+    this.comp.release.value = 0.18;
+    this.comp.connect(this.master);
+
     this.sfx = this.ctx.createGain();
     this.sfx.gain.value = 0.55;
-    this.sfx.connect(this.master);
+    this.sfx.connect(this.comp);
 
     this.music = this.ctx.createGain();
     this.music.gain.value = 0.16;
-    this.music.connect(this.master);
+    this.music.connect(this.comp);
 
-    // A dotted delay for the music box arpeggio.
+    // Generated room reverb: a decaying noise impulse through a convolver.
+    const rate = this.ctx.sampleRate;
+    const len = Math.floor(rate * 1.5);
+    const impulse = this.ctx.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3.4;
+      }
+    }
+    this.reverb = this.ctx.createConvolver();
+    this.reverb.buffer = impulse;
+    this.reverbGain = this.ctx.createGain();
+    this.reverbGain.gain.value = 0.22;
+    this.reverb.connect(this.reverbGain);
+    this.reverbGain.connect(this.comp);
+    this.reverbSend = this.ctx.createGain();
+    this.reverbSend.gain.value = 0.3;
+    this.reverbSend.connect(this.reverb);
+
+    // Dotted delay for the music box arpeggio.
     this.delay = this.ctx.createDelay(1.5);
     this.delay.delayTime.value = 0.46;
     this.feedback = this.ctx.createGain();
@@ -83,6 +112,7 @@ class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(g);
     g.connect(dest ?? this.sfx);
+    if (this.reverbSend) g.connect(this.reverbSend);
     osc.start(t0);
     osc.stop(t0 + dur + 0.05);
   }
@@ -105,6 +135,7 @@ class AudioEngine {
     src.connect(filter);
     filter.connect(g);
     g.connect(dest ?? this.sfx);
+    if (this.reverbSend) g.connect(this.reverbSend);
     src.start();
   }
 
@@ -154,6 +185,30 @@ class AudioEngine {
         this.chord([220, 330, 440, 660], { dur: 0.6, gain: 0.07 });
         this.noise({ dur: 0.3, gain: 0.1, freq: 1400, q: 0.9 });
         break;
+      case "ability-warden":
+        this.tone({ freq: 90, type: "sawtooth", dur: 0.5, gain: 0.16, slideTo: 40 });
+        this.noise({ dur: 0.4, gain: 0.16, freq: 400, q: 0.7 });
+        this.chord([147, 220, 294], { dur: 0.7, gain: 0.06, type: "triangle" });
+        break;
+      case "ability-strider":
+        for (let i = 0; i < 5; i++) {
+          this.tone({ freq: 1200 + i * 180, type: "square", dur: 0.06, gain: 0.04, when: i * 0.035, slideTo: 600 });
+        }
+        this.noise({ dur: 0.22, gain: 0.1, freq: 2600, q: 1.4 });
+        break;
+      case "ability-emberwright":
+        this.tone({ freq: 320, type: "sine", dur: 0.5, gain: 0.12, slideTo: 640 });
+        this.chord([440, 554, 660, 880], { dur: 0.8, gain: 0.05, type: "sine" });
+        this.noise({ dur: 0.5, gain: 0.1, freq: 1800, q: 0.8 });
+        break;
+      case "coin":
+        this.tone({ freq: 1320, type: "square", dur: 0.05, gain: 0.04 });
+        this.tone({ freq: 1760, type: "square", dur: 0.09, gain: 0.035, when: 0.035 });
+        break;
+      case "heartbeat":
+        this.tone({ freq: 62, type: "sine", dur: 0.1, gain: 0.16, slideTo: 40 });
+        this.tone({ freq: 54, type: "sine", dur: 0.12, gain: 0.12, when: 0.16, slideTo: 36 });
+        break;
       case "pickup":
         this.tone({ freq: 660, type: "triangle", dur: 0.08, gain: 0.07 });
         this.tone({ freq: 990, type: "triangle", dur: 0.12, gain: 0.07, when: 0.06 });
@@ -195,9 +250,8 @@ class AudioEngine {
     this.mood = mood;
     if (!this.ctx || this.musicTimer) return;
     this.step = 0;
-    const tick = () => this.playMusicStep();
-    this.musicTimer = setInterval(tick, mood === "boss" ? 360 : 520);
-    tick();
+    this.musicTimer = setInterval(() => this.playMusicStep(), 500);
+    this.playMusicStep();
   }
 
   stopMusic() {
@@ -205,52 +259,86 @@ class AudioEngine {
     this.musicTimer = null;
   }
 
+  // Layers adapt on the next step instead of restarting the loop.
   setMood(mood) {
-    if (this.mood === mood) return;
     this.mood = mood;
-    this.stopMusic();
-    this.startMusic(mood);
+  }
+
+  setLowHp(active) {
+    if (active === this.lowHp) return;
+    this.lowHp = active;
+    if (active && this.ctx) {
+      this.lowHpTimer = setInterval(() => this.play("heartbeat"), 760);
+    } else if (this.lowHpTimer) {
+      clearInterval(this.lowHpTimer);
+      this.lowHpTimer = null;
+    }
+  }
+
+  setVolumes({ music, sfx } = {}) {
+    if (typeof music === "number" && this.music) this.music.gain.value = music;
+    if (typeof sfx === "number" && this.sfx) this.sfx.gain.value = sfx;
   }
 
   playMusicStep() {
     if (!this.ctx || this.muted) return;
     const boss = this.mood === "boss";
     const s = this.step++;
-    // A minor-ish wander: sparse, low, and behind the action.
     const scale = boss
       ? [55, 65.4, 82.4, 98, 110, 130.8]
-      : [110, 130.8, 164.8, 196, 220, 261.6, 329.6];
-    const note = scale[(s * 3) % scale.length];
-    if (s % 2 === 0) {
+      : [110, 130.8, 164.8, 196, 220, 261.6, 329.6, 392];
+
+    if (s % 8 === 0) {
+      this.tone({
+        freq: boss ? 41.2 : 55,
+        type: "sine",
+        dur: 3.6,
+        gain: boss ? 0.07 : 0.05,
+        dest: this.music,
+      });
+      this.tone({
+        freq: boss ? 82.4 : 110,
+        type: "triangle",
+        dur: 3.0,
+        gain: 0.02,
+        dest: this.music,
+      });
+    }
+
+    if (boss || s % 2 === 0) {
+      const note = scale[(s * 3) % scale.length];
       this.tone({
         freq: note,
         type: boss ? "sawtooth" : "triangle",
-        dur: boss ? 0.5 : 0.9,
+        dur: boss ? 0.4 : 0.9,
         gain: boss ? 0.05 : 0.035,
         dest: this.music,
       });
       this.tone({
         freq: note,
         type: "sine",
-        dur: boss ? 0.5 : 0.9,
+        dur: boss ? 0.4 : 0.9,
         gain: 0.02,
         dest: this.delay,
       });
     }
-    if (s % 8 === 0) {
+
+    if (boss && s % 2 === 1) {
       this.tone({
-        freq: boss ? 41.2 : 55,
+        freq: 70,
         type: "sine",
-        dur: 2.4,
-        gain: 0.05,
+        dur: 0.12,
+        gain: 0.08,
+        slideTo: 40,
         dest: this.music,
       });
     }
+
     if (!boss && s % 4 === 2) {
       this.tone({
-        freq: note * 2,
+        freq: scale[(s + 3) % scale.length] * 2,
         type: "sine",
-        dur: 0.6,
+        dur: 0.7,
         gain: 0.015,
         dest: this.delay,
       });

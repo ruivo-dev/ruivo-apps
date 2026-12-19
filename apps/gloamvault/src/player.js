@@ -149,6 +149,7 @@ export class Player {
     this.sprite.anims.play(animKey, true);
 
     this.attackFx = Math.max(0, this.attackFx - dt);
+    audio.setLowHp(this.stats.hp / this.stats.maxHp < 0.25 && !this.dead);
   }
 
   rollDamage(base, guaranteedCrit = false) {
@@ -294,7 +295,7 @@ export class Player {
         });
       }
     }
-    audio.play("ability");
+    audio.play(`ability-${this.cls.id}`);
     this.scene.ringBurst(this.sprite.x, this.sprite.y, this.cls.color);
     this.abilityReadyAt = now + this.stats.abilityCd;
   }
@@ -325,6 +326,7 @@ export class Player {
       } else {
         this.stats.hp = 0;
         this.dead = true;
+        audio.setLowHp(false);
         this.scene.onPlayerDeath();
       }
     }

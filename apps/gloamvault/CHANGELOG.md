@@ -1,5 +1,15 @@
 # Gloamvault changelog
 
+## 0.13.0 - 2026-12-19
+
+- Audio engine: master compressor and a generated convolution reverb for a
+  roomier mix.
+- Layered adaptive music - drone, arpeggio and boss pulse that shift with the
+  mood instead of restarting, so boss transitions are smooth.
+- Class-specific ability sounds: Warden slam, Strider volley, Emberwright
+  nova.
+- Low-HP heartbeat layer plus coin and heartbeat cues and pitch jitter on
+  hits so repeats do not sound mechanical.
 ## 0.12.0 - 2026-12-19
 
 - Curated relic offers: tag affinity weighted by the build you already have,
