@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.29.0";
+export const VERSION = "0.30.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.30.0",
+    notes: [
+      "Open-world slice render pass: the river is shaded per pixel with ripples, sky reflection and sun glitter",
+      "Terrain gains multi-scale grain, hue patches, slope rock and a damp riverbank band",
+      "Structures cast real sun shadows, colour grading is consistent, and the slice stays inside its draw-call budget",
+    ],
+  },
   {
     version: "0.29.0",
     notes: [

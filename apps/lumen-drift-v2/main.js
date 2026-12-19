@@ -32,6 +32,7 @@ import {
 import { createFloraPrototype } from "./flora-prototype.js";
 import { createTerrainAdapter } from "./terrain-adapter.js";
 import { createWonder } from "./wonder.js";
+import { createRiverWater } from "./water.js";
 import { REGION_HEX } from "../lumen-drift/world.js";
 
 const TAU = Math.PI * 2;
@@ -66,6 +67,10 @@ const canvas = document.getElementById("stage");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, P.pixelRatio));
 renderer.setSize(innerWidth, innerHeight, false);
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xc9d7dc, SCALE.fogNearValley, P.radius * 1.18);
@@ -78,7 +83,18 @@ const hemi = new THREE.HemisphereLight(0xd8ecff, 0x4a6b4f, 1.15);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff2d8, 2.0);
 sun.position.set(-0.45, 0.8, 0.35).multiplyScalar(600);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -85;
+sun.shadow.camera.right = 85;
+sun.shadow.camera.top = 85;
+sun.shadow.camera.bottom = -85;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 500;
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.6;
 scene.add(sun);
+scene.add(sun.target);
 
 // ---------------------------------------------------------------------------
 // Terrain + grammar placements (placement2 on the terrain2 query contract)
@@ -136,6 +152,43 @@ const wonder = createWonder({
 // Chunked terrain streaming (from experiments/world2, pads included)
 // ---------------------------------------------------------------------------
 const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+// Multi-scale surface detail in the fragment shader (no extra draw calls):
+// world-space grain and patches break the flat vertex colour, steep faces
+// cool toward rock, and a damp band just above the waterline darkens the
+// bank. Adapted from the landscape-texturing skill notes.
+terrainMat.onBeforeCompile = (shader) => {
+  shader.uniforms.uWaterLevel = { value: WATER_LEVEL };
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNormal;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(position, 1.0)).xyz;\n  vWNormal = normalize(mat3(modelMatrix) * normal);');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying vec3 vWPos;
+      varying vec3 vWNormal;
+      uniform float uWaterLevel;
+      float thHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float thNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = thHash(i), b = thHash(i + vec2(1.0, 0.0));
+        float c = thHash(i + vec2(0.0, 1.0)), d = thHash(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+      float thFbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { v += a * thNoise(p); p *= 2.07; a *= 0.5; } return v; }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float thSlope = 1.0 - clamp(vWNormal.y, 0.0, 1.0);
+      float thGrain = thFbm(vWPos.xz * 0.55);
+      float thPatch = thFbm(vWPos.xz * 0.06 + 17.0);
+      // Foot-scale grain plus a slow hue patch: the ground stops reading as
+      // one flat plastic sheet without any texture fetch.
+      diffuseColor.rgb *= 0.82 + 0.34 * thGrain;
+      diffuseColor.rgb *= mix(vec3(0.88, 0.95, 0.92), vec3(1.04, 1.0, 0.95), thPatch);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.82, 0.8, 0.78), smoothstep(0.35, 0.75, thSlope));
+      float thWet = 1.0 - smoothstep(0.2, 2.6, vWPos.y - uWaterLevel);
+      diffuseColor.rgb *= 1.0 - thWet * 0.28;`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, 0.45, thWet);`);
+};
 const tiles = new Map();
 const buildQueue = [];
 
@@ -171,7 +224,7 @@ function vertexColor(x, z, h, slope, out) {
       snowMask = Math.min(1, (h - 148) / 32);
       tmpCol.lerp(COL.snow, snowMask);
     }
-    const regionMix = 0.45 * (1 - snowMask * 0.85) * (1 - Math.min(0.5, Math.max(0, slope - 0.8) * 0.35));
+    const regionMix = 0.3 * (1 - snowMask * 0.85) * (1 - Math.min(0.5, Math.max(0, slope - 0.8) * 0.35));
     tmpCol.r += (pr - tmpCol.r) * regionMix;
     tmpCol.g += (pg - tmpCol.g) * regionMix;
     tmpCol.b += (pb - tmpCol.b) * regionMix;
@@ -228,6 +281,7 @@ function buildTile(cx, cz, segs) {
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, terrainMat);
   mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
   mesh.name = "tile";
   scene.add(mesh);
   return mesh;
@@ -280,13 +334,8 @@ function drainQueue(budget) {
 }
 const settled = () => buildQueue.length === 0;
 
-const water = new THREE.Mesh(
-  new THREE.PlaneGeometry(P.radius * 3.1, P.radius * 3.1),
-  new THREE.MeshPhongMaterial({ color: 0x2b6f8f, transparent: true, opacity: 0.6, shininess: 90 }),
-);
-water.rotation.x = -Math.PI / 2;
-water.position.y = WATER_LEVEL;
-water.name = "water";
+const river = createRiverWater({ THREE, radius: P.radius, level: WATER_LEVEL, wonder });
+const water = river.mesh;
 scene.add(water);
 
 // ---------------------------------------------------------------------------
@@ -398,6 +447,8 @@ opaqueBuilder.withBase(poseMatrix(mooring.x, mooring.padHeight, mooring.z, moori
 
 const staticMesh = new THREE.Mesh(opaqueBuilder.merge(), opaqueMat);
 staticMesh.name = "static-structures";
+staticMesh.castShadow = true;
+staticMesh.receiveShadow = true;
 scene.add(staticMesh);
 const staticGlow = new THREE.Mesh(glowBuilder.merge(), glowMat);
 staticGlow.name = "static-glow";
@@ -486,6 +537,56 @@ ship.scale.setScalar(SHIP_SCALE);
   ship.add(sm, sg);
 }
 scene.add(ship);
+
+// Cheap contact shadows: one InstancedMesh of soft blobs under the hamlet
+// houses, shrine, mooring, flying house and the ship. One draw call total,
+// no shadow-map pass, and it grounds every structure at every view.
+const shadowMesh = (() => {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 128;
+  const ctx = cv.getContext("2d");
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0, "rgba(0,0,0,0.6)");
+  grad.addColorStop(0.55, "rgba(0,0,0,0.28)");
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const spots = hamlet.plots.map((p) => ({ x: p.x, y: p.padHeight + 0.06, z: p.z, s: 7.5 }));
+  spots.push({ x: shrine.x, y: shrine.padHeight + 0.06, z: shrine.z, s: 5.5 });
+  spots.push({ x: mooring.x, y: mooring.padHeight + 0.06, z: mooring.z, s: 12 });
+  spots.push({ x: flyBase.x, y: mooring.padHeight + 0.06, z: flyBase.z, s: 10 });
+  const mesh = new THREE.InstancedMesh(
+    geo,
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.5 }),
+    spots.length + 1,
+  );
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < spots.length; i++) {
+    const sp = spots[i];
+    m.makeScale(sp.s, 1, sp.s);
+    m.setPosition(sp.x, sp.y, sp.z);
+    mesh.setMatrixAt(i, m);
+  }
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.renderOrder = 2;
+  scene.add(mesh);
+  return mesh;
+})();
+const shipShadowIndex = shadowMesh.count - 1;
+
+function updateShipShadow() {
+  const gy = groundAt(state.pos.x, state.pos.z);
+  const agl = state.pos.y - gy;
+  const fade = 1 - smoothstep(18, 45, agl);
+  const scale = (1 + Math.min(agl, 30) * 0.05) * 9 * fade;
+  const m = new THREE.Matrix4().makeScale(scale, 1, scale);
+  m.setPosition(state.pos.x, gy + 0.08, state.pos.z);
+  shadowMesh.setMatrixAt(shipShadowIndex, m);
+  shadowMesh.instanceMatrix.needsUpdate = true;
+}
 
 // ---------------------------------------------------------------------------
 // Thermals: translucent column + spiralling particles
@@ -1093,6 +1194,8 @@ function frame() {
   applySkyHousePose(tSec);
   updateThermalParticles(tSec);
   wonder.update(tSec, dt);
+  river.update(tSec, scene.fog);
+  updateShipShadow();
   updateFloraRings();
   flora.updateTime(tSec);
   flora.setFog(scene.fog.color, scene.fog.near, scene.fog.far);
@@ -1124,6 +1227,8 @@ function renderOnce() {
   updateThermalParticles(clock.elapsedTime);
   placeRig(false, 0);
   wonder.update(clock.elapsedTime, 0);
+  river.update(clock.elapsedTime, scene.fog);
+  updateShipShadow();
   updateFloraRings();
   flora.updateTime(clock.elapsedTime);
   flora.setFog(scene.fog.color, scene.fog.near, scene.fog.far);
@@ -1187,6 +1292,7 @@ window.__lumenV2 = {
         region: st.region, currencies: st.currencies, route: st.route,
       },
       wonder: wonder.stats(),
+      water: { shader: river.material.type, shadow: true },
       firstDiscovery, fps: metrics.fps,
       calls_budget_ok: info.calls < 120,
     };

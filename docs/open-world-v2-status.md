@@ -5,10 +5,10 @@ plain `git pull`. Everything below is committed and pushed.
 
 ## Live
 
-- **v0.29.0** is live:
-  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-061 living world
-    in the v2 slice; LD-058 accounts in the shipping game; verify with
-    `curl https://apps.ruivo.dev/lumen-drift/version.js`);
+- **v0.30.0** is live:
+  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-061/062 living
+    world + render pass in the v2 slice; LD-058 accounts in the shipping game;
+    verify with `curl https://apps.ruivo.dev/lumen-drift/version.js`);
   - open-world **v2 vertical slice** at
     <https://apps.ruivo.dev/lumen-drift-v2/> (experimental, standalone app);
   - portal card for the slice in `portal/index.html`.
@@ -166,6 +166,22 @@ Absolute fps on a real phone remains unverified (Pi runs SwiftShader) → LD-055
   direction across sky/light, continuous day/night weights with usable night
   ambient, bounded faded particle volumes, and the silhouette-first VFX pass
   order.
+
+### Wave 9 — render quality (LD-062, v0.30.0)
+
+- **Water** (`apps/lumen-drift-v2/water.js`): one `ShaderMaterial` plane -
+  per-pixel analytic wave normals with per-wave footprint fade, Schlick
+  fresnel into the sky gradient, sun glitter on the shared sun direction,
+  rain rings, stylised reflection tint and scene fog.
+- **Terrain**: fragment detail on the existing standard material (fbm grain,
+  slow hue patches, slope rock, wet band + lower roughness at the bank);
+  region tint softened to 0.3.
+- **Grading + shadows**: `NeutralToneMapping` consistently applied to sky,
+  terrain and water; 1024² sun shadow map (one extra call for the merged
+  structure mesh) with terrain receiving; instanced contact blobs for pads and
+  ship.
+- **Budget**: valley 63, hamlet 57, storm summit 70, night 57 calls; refreshed
+  `v2slice-*.png`.
 
 ## Next steps, in order
 

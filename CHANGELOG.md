@@ -4,6 +4,24 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.30.0 — 2026-12-19
+
+- LD-062 open-world render quality pass:
+  - Water (`apps/lumen-drift-v2/water.js`): one shader plane with per-pixel
+    wave normals from analytic derivatives, per-wave footprint fade, Schlick
+    fresnel into the sky gradient, sun glitter aligned with the light, rain
+    rings, stylised reflection tint and scene fog.
+  - Terrain: fragment-shader detail on the existing material (world-space fbm
+    grain, slow hue patches, slope-aware rock, wet band above the waterline
+    with lower roughness). No new draw calls.
+  - Grading: `NeutralToneMapping`, with the sky and water shaders running the
+    same tone-map/output chunks; region tint softened 0.45 → 0.3.
+  - Sun shadows: 1024² map, ±85u frustum anchored on the viewer, static
+    structure mesh casts (one extra call), terrain receives; the ship and
+    structure pads share one instanced contact-shadow blob.
+  - Budget: valley 63, hamlet 57, storm summit 70, night 57 calls; `test-v2`
+    green with zero console errors; shots refreshed.
+
 ## 0.29.0 — 2026-12-19
 
 - LD-061 living world for the open-world v2 slice:
