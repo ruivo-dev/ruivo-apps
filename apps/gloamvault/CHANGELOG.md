@@ -1,5 +1,11 @@
 # Gloamvault changelog
 
+## 0.11.0 - 2026-12-19
+
+- Class balance: slower, chunkier basic attacks (Warden 1.4/s, Strider 2.2/s,
+  Emberwright 1.0/s) so combat reads as deliberate strikes instead of spam.
+- Melee classes no longer commit an attack against a target outside their
+  actual cleave.
 ## 0.10.2 - 2026-12-19
 
 - Hero overhaul: better proportions (smaller head, taller cloak, real legs),

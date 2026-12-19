@@ -116,9 +116,14 @@ export class Player {
       this.heal(this.stats.regen * (dt / 1000), true);
     }
 
-    // Auto-attack the nearest enemy in range.
+    // Auto-attack the nearest enemy in range. Melee only commits when the
+    // target is actually inside the cleave, not the acquisition buffer.
     if (now >= this.nextAttackAt) {
-      const target = this.scene.nearestEnemy(s.x, s.y, this.stats.range + 40);
+      const reach =
+        this.cls.attackStyle === "melee"
+          ? this.stats.range
+          : this.stats.range + 40;
+      const target = this.scene.nearestEnemy(s.x, s.y, reach);
       if (target) {
         this.aimAngle = angleTo(s.x, s.y, target.x, target.y);
         this.attack(now);
@@ -152,10 +157,12 @@ export class Player {
   }
 
   attack(now) {
+    const reach =
+      this.cls.attackStyle === "melee" ? this.stats.range : this.stats.range + 40;
     const target = this.scene.nearestEnemy(
       this.sprite.x,
       this.sprite.y,
-      this.stats.range + 40,
+      reach,
     );
     if (!target) return;
     const angle = angleTo(this.sprite.x, this.sprite.y, target.x, target.y);
