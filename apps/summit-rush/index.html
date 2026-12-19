@@ -44,33 +44,50 @@
     <div id="pullup" class="pullup hidden">Pull up!</div>
     <div id="combo" class="combo hidden"><span id="combo-value" class="combo-value">×2</span><span class="combo-label">combo</span></div>
     <div id="ring-flash" class="ring-flash"></div>
+    <div class="hud-xp" aria-hidden="true">
+      <span id="hud-level" class="hud-level">Lv 1</span>
+      <span class="hud-xp-track"><span id="hud-xp-fill" class="hud-xp-fill"></span></span>
+    </div>
     <div id="joystick" class="joystick hidden" aria-hidden="true"><div id="joystick-knob" class="joystick-knob"></div></div>
   </div>
 
   <div id="start" class="overlay">
-    <div class="panel">
-      <p class="eyebrow">Alpine wingsuit descent</p>
-      <h1>Summit<span>Rush</span></h1>
-      <p class="lede">Launch from the summit, hug the ridgeline and thread the rings on your way down the massif. Dive to build speed, pull up to stretch the glide.</p>
-      <div class="pickers">
-        <div class="picker">
-          <p class="picker-label">Flyer</p>
-          <div id="pick-character" class="chips" aria-label="Choose your flyer"></div>
+    <div class="panel panel-start">
+      <div class="start-head">
+        <p class="eyebrow">Alpine wingsuit descent</p>
+        <h1>Summit<span>Rush</span></h1>
+        <p class="lede">Launch from the summit, hug the ridgeline and thread the rings on your way down the massif. Dive to build speed, pull up to stretch the glide.</p>
+      </div>
+      <div class="start-select">
+        <div class="pickers">
+          <section class="picker" aria-labelledby="pick-character-label">
+            <p id="pick-character-label" class="picker-label">Flyer</p>
+            <div id="pick-character" class="cards cards-flyer" role="group" aria-labelledby="pick-character-label"></div>
+          </section>
+          <section class="picker" aria-labelledby="pick-map-label">
+            <p id="pick-map-label" class="picker-label">Mountain</p>
+            <div id="pick-map" class="cards cards-map" role="group" aria-labelledby="pick-map-label"></div>
+          </section>
         </div>
-        <div class="picker">
-          <p class="picker-label">Mountain</p>
-          <div id="pick-map" class="chips" aria-label="Choose your mountain"></div>
+        <div id="menu-level" class="menu-level" aria-live="polite">
+          <div class="menu-level-top">
+            <span id="menu-level-badge" class="level-badge">Lv 1</span>
+            <span id="menu-xp-text" class="menu-xp-text"></span>
+          </div>
+          <div class="xp-track"><span id="menu-xp-fill" class="xp-fill"></span></div>
+          <p id="menu-stats" class="menu-stats"></p>
         </div>
       </div>
-      <p id="menu-level" class="menu-level"></p>
-      <div class="keys">
-        <div><kbd>↑</kbd><kbd>↓</kbd><span>Pitch / dive</span></div>
-        <div><kbd>←</kbd><kbd>→</kbd><span>Bank &amp; turn</span></div>
-        <div><kbd>Drag</kbd><span>Steer (touch)</span></div>
+      <div class="start-foot">
+        <div class="keys">
+          <div><kbd>↑</kbd><kbd>↓</kbd><span>Pitch / dive</span></div>
+          <div><kbd>←</kbd><kbd>→</kbd><span>Bank &amp; turn</span></div>
+          <div><kbd>Drag</kbd><span>Steer (touch)</span></div>
+        </div>
+        <p id="start-best" class="best">No runs yet - set the first mark.</p>
+        <button id="btn-start" class="btn">Launch ↟</button>
+        <button id="btn-sound" class="btn btn-ghost" aria-pressed="true">Sound: on</button>
       </div>
-      <p id="start-best" class="best">No runs yet - set the first mark.</p>
-      <button id="btn-start" class="btn">Launch ↟</button>
-      <button id="btn-sound" class="btn btn-ghost" aria-pressed="true">Sound: on</button>
     </div>
   </div>
 
@@ -93,6 +110,15 @@
         <div><dt>XP earned</dt><dd id="over-xp">+0</dd></div>
         <div><dt>Level</dt><dd id="over-level">1</dd></div>
       </dl>
+      <div id="over-xp-meter" class="xp-meter">
+        <div class="xp-meter-head">
+          <span id="over-level-badge" class="level-badge">Lv 1</span>
+          <span id="over-xp-text" class="xp-meter-text"></span>
+        </div>
+        <div class="xp-track"><span id="over-xp-fill" class="xp-fill"></span></div>
+        <p id="over-levelup" class="levelup hidden"></p>
+        <p id="over-next" class="next-unlock"></p>
+      </div>
       <p id="over-unlocks" class="unlocks hidden"></p>
       <p id="over-best" class="best">Best: 0</p>
       <div class="over-actions">
@@ -113,6 +139,8 @@
       </div>
     </div>
   </div>
+
+  <div id="unlock-celebrate" class="unlock-celebrate hidden" aria-live="assertive"></div>
 
   <div class="rotate-hint" aria-hidden="true">
     <span class="rotate-icon">⟳</span>

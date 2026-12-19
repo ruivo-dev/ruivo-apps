@@ -1,6 +1,9 @@
 // DOM HUD, overlays, combo meter and touch affordances.
 
-import { storedMute } from "./audio.js";
+import { storedMute, LEVEL_UP_EVENT } from "./audio.js";
+import { CHARACTERS } from "./characters.js";
+import { MAPS, mapById, mapProgressSummary } from "./maps.js";
+import { levelForXp, xpForLevel } from "./profile.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -13,6 +16,12 @@ const BEST_KEY = "summit-rush-best";
 const COURSE_LENGTH = 8660; // metres, used for grading
 const RING_TOTAL = 25; // rings in a clean course, used for grading
 
+const STAT_KEYS = [
+  ["speed", "Speed"],
+  ["glide", "Glide"],
+  ["turn", "Turn"],
+];
+
 const GRADE_COPY = {
   S: "Summit legend",
   A: "Clean descent",
@@ -21,6 +30,8 @@ const GRADE_COPY = {
 };
 
 const fmt = (n) => Math.round(n).toLocaleString("en-US");
+
+const hex = (n) => `#${(n >>> 0).toString(16).padStart(6, "0").slice(-6)}`;
 
 // Letter grade for a finished run. S is a near-perfect course, C the floor.
 export function gradeFor({ distance = 0, rings = 0, topSpeed = 0 } = {}) {
@@ -32,6 +43,39 @@ export function gradeFor({ distance = 0, rings = 0, topSpeed = 0 } = {}) {
   if (points >= 0.6) return "A";
   if (points >= 0.35) return "B";
   return "C";
+}
+
+// All XP rules live in profile.js; this only shapes them for display.
+function xpProgress(xp) {
+  const total = Math.max(0, Math.round(Number(xp) || 0));
+  const level = levelForXp(total);
+  const base = xpForLevel(level);
+  const next = xpForLevel(level + 1);
+  const span = Math.max(1, next - base);
+  const into = Math.min(span, Math.max(0, total - base));
+  return { total, level, base, next, span, into, pct: (into / span) * 100 };
+}
+
+// Stat multipliers sit around 1.0; map 0.8..1.2 onto 0..100 so 1.0 is centre.
+function statPct(value) {
+  return Math.max(4, Math.min(100, ((value - 0.8) / 0.4) * 100));
+}
+
+function titleCase(text) {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+}
+
+function difficultyPips(difficulty) {
+  const el = document.createElement("span");
+  el.className = "pips";
+  el.setAttribute("role", "img");
+  el.setAttribute("aria-label", `Difficulty ${difficulty} of 3`);
+  for (let i = 1; i <= 3; i++) {
+    const pip = document.createElement("i");
+    pip.className = i <= difficulty ? "pip pip-on" : "pip";
+    el.appendChild(pip);
+  }
+  return el;
 }
 
 function readBest() {
@@ -85,6 +129,21 @@ export class Hud {
     this.ringFlash = $("ring-flash");
     this.pullup = $("pullup");
 
+    // Progression instruments.
+    this.hudLevel = $("hud-level");
+    this.hudXpFill = $("hud-xp-fill");
+    this.menuLevelBadge = $("menu-level-badge");
+    this.menuXpText = $("menu-xp-text");
+    this.menuXpFill = $("menu-xp-fill");
+    this.menuStats = $("menu-stats");
+    this.overXpMeter = $("over-xp-meter");
+    this.overLevelBadge = $("over-level-badge");
+    this.overXpText = $("over-xp-text");
+    this.overXpFill = $("over-xp-fill");
+    this.overLevelUp = $("over-levelup");
+    this.overNext = $("over-next");
+    this.unlockCelebrate = $("unlock-celebrate");
+
     // Overlays.
     this.start = $("start");
     this.startBest = $("start-best");
@@ -127,10 +186,17 @@ export class Hud {
     this.shareLine = "";
     this.tapeH = 0;
 
+    // Progression state: the profile is owned by main.js, cached here for UI.
+    this.profile = null;
+    this.selectedMapId = null;
+    this.unlockTimer = 0;
+
     this.#buildTape();
     this.#bindPause();
     this.#bindJoystick();
     this.#bindShare();
+    this.#bindPickerKeys(this.charPicker);
+    this.#bindPickerKeys(this.mapPicker);
     this.#syncSound();
     this.refreshBest();
 
@@ -159,51 +225,56 @@ export class Hud {
       this.ringsExternal = false;
       this.comboExternal = false;
       this.tapeH = this.altWindow?.clientHeight || 0;
+      this.#hideCelebration();
+      this.#syncHudLevel();
     }
   }
 
   showStart(on) {
     this.start?.classList.toggle("hidden", !on);
     if (on) {
+      this.#hideCelebration();
       this.refreshBest();
       this.#syncSound();
     }
   }
 
-  // Character / mountain chips on the start screen.
-  renderPickers({ characters = [], maps = [], selectedCharacter, selectedMap, onCharacter, onMap } = {}) {
-    this.#renderChips(this.charPicker, characters, selectedCharacter, onCharacter);
-    this.#renderChips(this.mapPicker, maps, selectedMap, onMap);
-  }
-
-  #renderChips(container, items, selectedId, onPick) {
-    if (!container) return;
-    container.textContent = "";
-    for (const it of items) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "chip" + (it.id === selectedId ? " chip-on" : "") + (it.locked ? " chip-locked" : "");
-      b.disabled = !!it.locked;
-      const name = document.createElement("span");
-      name.className = "chip-name";
-      name.textContent = it.name;
-      b.appendChild(name);
-      const sub = document.createElement("span");
-      sub.className = "chip-sub";
-      sub.textContent = it.locked ? `Locked - ${it.unlockHint || "keep flying"}` : it.sub || "";
-      b.appendChild(sub);
-      if (!it.locked) b.addEventListener("click", () => onPick?.(it.id));
-      container.appendChild(b);
-    }
+  // Character / mountain selectors on the start screen.
+  renderPickers(payload = {}) {
+    const {
+      characters = [],
+      maps = [],
+      selectedCharacter,
+      selectedMap,
+      onCharacter,
+      onMap,
+    } = payload;
+    if (selectedMap) this.selectedMapId = selectedMap;
+    this.#renderCards(this.charPicker, characters, selectedCharacter, onCharacter, "flyer");
+    this.#renderCards(this.mapPicker, maps, selectedMap, onMap, "map");
   }
 
   setMenuLevel(profile) {
-    if (!this.menuLevel || !profile) return;
-    this.menuLevel.textContent = `Level ${profile.level} · ${fmt(profile.xp)} XP · ${profile.runs} run${profile.runs === 1 ? "" : "s"}`;
+    this.profile = profile || null;
+    if (!profile) return;
+    const prog = xpProgress(profile.xp || 0);
+    if (this.menuLevelBadge) this.menuLevelBadge.textContent = `Lv ${prog.level}`;
+    if (this.menuXpText) this.menuXpText.textContent = `${fmt(prog.into)} / ${fmt(prog.span)} XP to level ${prog.level + 1}`;
+    if (this.menuXpFill) this.menuXpFill.style.width = `${prog.pct.toFixed(1)}%`;
+    if (this.menuStats) {
+      const runs = profile.runs || 0;
+      const rings = profile.rings || 0;
+      this.menuStats.textContent =
+        `${runs} run${runs === 1 ? "" : "s"} · ${rings} ring${rings === 1 ? "" : "s"} · ${fmt(prog.total)} XP total`;
+    }
+    this.#syncMapBests();
+    this.#syncHudLevel();
+    this.refreshBest();
   }
 
   hideOver() {
     this.over?.classList.add("hidden");
+    this.#hideCelebration();
   }
 
   // ------------------------------------------------------------ in-run
@@ -436,6 +507,149 @@ export class Hud {
     canvas.addEventListener("pointercancel", end);
   }
 
+  // ------------------------------------------------------------ selectors
+
+  #renderCards(container, items, selectedId, onPick, kind) {
+    if (!container) return;
+    const focusedId = container.contains(document.activeElement)
+      ? document.activeElement?.dataset?.id
+      : null;
+    container.textContent = "";
+    const catalog = kind === "flyer" ? CHARACTERS : MAPS;
+
+    for (const it of items) {
+      const entry = catalog.find((c) => c.id === it.id) || {};
+      const locked = !!it.locked;
+      const selected = it.id === selectedId;
+      const card = document.createElement("button");
+      card.type = "button";
+      card.dataset.id = it.id;
+      card.className =
+        "card " +
+        (kind === "flyer" ? "card-flyer " : "card-map ") +
+        (selected ? "card-on " : "") +
+        (locked ? "card-locked" : "");
+      card.setAttribute("aria-pressed", String(selected));
+      if (locked) card.setAttribute("aria-disabled", "true");
+
+      const top = document.createElement("span");
+      top.className = "card-top";
+
+      if (kind === "flyer") {
+        const avatar = document.createElement("span");
+        avatar.className = "card-avatar";
+        avatar.setAttribute("aria-hidden", "true");
+        avatar.textContent = (it.name || "?").slice(0, 1).toUpperCase();
+        const colors = entry.colors || {};
+        if (colors.suit != null) avatar.style.setProperty("--suit", hex(colors.suit));
+        if (colors.accent != null) avatar.style.setProperty("--accent", hex(colors.accent));
+        top.appendChild(avatar);
+      }
+
+      const heading = document.createElement("span");
+      heading.className = "card-heading";
+      const name = document.createElement("span");
+      name.className = "card-name";
+      name.textContent = it.name;
+      const sub = document.createElement("span");
+      sub.className = "card-sub";
+      // main.js packs "best N" into the subtitle for maps; the meta row owns it.
+      const subText = kind === "map" && /^best\s/i.test(it.sub || "") ? "" : it.sub;
+      sub.textContent = subText || entry.tagline || "";
+      heading.append(name, sub);
+      top.appendChild(heading);
+      card.appendChild(top);
+
+      if (kind === "flyer" && entry.stats) {
+        const stats = document.createElement("span");
+        stats.className = "stats";
+        for (const [key, label] of STAT_KEYS) {
+          const value = entry.stats[key] ?? 1;
+          const row = document.createElement("span");
+          row.className = "stat-row";
+          row.title = `${label} ×${value.toFixed(2)}`;
+          const statName = document.createElement("span");
+          statName.className = "stat-name";
+          statName.textContent = label;
+          const track = document.createElement("span");
+          track.className = "stat-track";
+          const fill = document.createElement("span");
+          fill.className = "stat-fill";
+          fill.style.width = `${statPct(value).toFixed(0)}%`;
+          track.appendChild(fill);
+          row.append(statName, track);
+          stats.appendChild(row);
+        }
+        card.appendChild(stats);
+      }
+
+      if (kind === "map") {
+        const meta = document.createElement("span");
+        meta.className = "map-meta";
+        meta.appendChild(difficultyPips(entry.difficulty ?? 1));
+        const best = document.createElement("span");
+        best.className = "map-best";
+        best.textContent = this.#mapBestLabel(it);
+        meta.appendChild(best);
+        card.appendChild(meta);
+      }
+
+      if (locked) {
+        const lock = document.createElement("span");
+        lock.className = "card-lock";
+        lock.textContent = `Locked · ${titleCase(it.unlockHint || "keep flying to unlock")}`;
+        card.appendChild(lock);
+      } else {
+        card.addEventListener("click", () => onPick?.(it.id));
+      }
+
+      container.appendChild(card);
+    }
+
+    if (focusedId) container.querySelector(`[data-id="${focusedId}"]`)?.focus();
+  }
+
+  // Arrow keys move between cards; Enter/Space are the native button press.
+  #bindPickerKeys(container) {
+    if (!container) return;
+    container.addEventListener("keydown", (e) => {
+      const cards = [...container.querySelectorAll(".card")];
+      if (!cards.length) return;
+      const i = cards.indexOf(document.activeElement);
+      if (i < 0) return;
+      let next = null;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") next = cards[(i + 1) % cards.length];
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = cards[(i - 1 + cards.length) % cards.length];
+      else if (e.key === "Home") next = cards[0];
+      else if (e.key === "End") next = cards[cards.length - 1];
+      if (!next) return;
+      e.preventDefault();
+      next.focus();
+    });
+  }
+
+  #mapBestLabel(it) {
+    const map = MAPS.find((m) => m.id === it.id);
+    if (map && this.profile) {
+      const best = mapProgressSummary(map, this.profile).bestScore;
+      return best > 0 ? `Best ${fmt(best)}` : "Not flown";
+    }
+    // Before the profile is cached, main.js puts "best N" in the subtitle.
+    if (it.sub && /^best\s/i.test(it.sub)) return it.sub.replace(/^best/i, "Best");
+    return "Not flown";
+  }
+
+  #syncMapBests() {
+    if (!this.profile || !this.mapPicker) return;
+    for (const card of this.mapPicker.querySelectorAll(".card-map")) {
+      const map = MAPS.find((m) => m.id === card.dataset.id);
+      const el = card.querySelector(".map-best");
+      if (!map || !el) continue;
+      const best = mapProgressSummary(map, this.profile).bestScore;
+      el.textContent = best > 0 ? `Best ${fmt(best)}` : "Not flown";
+    }
+  }
+
   // ------------------------------------------------------------ extras
 
   #syncSound() {
@@ -447,10 +661,12 @@ export class Hud {
   }
 
   refreshBest() {
-    const best = readBest();
-    if (this.startBest) {
-      this.startBest.textContent = best > 0 ? `Personal best: ${fmt(best)}` : "No runs yet - set the first mark.";
-    }
+    if (!this.startBest) return;
+    const profileBest = this.profile
+      ? Math.max(0, ...Object.values(this.profile.bestByMap || {}).map((b) => b?.score || 0))
+      : 0;
+    const best = profileBest || readBest();
+    this.startBest.textContent = best > 0 ? `Personal best: ${fmt(best)}` : "No runs yet - set the first mark.";
   }
 
   #bindShare() {
@@ -467,7 +683,21 @@ export class Hud {
 
   // ----------------------------------------------------------- summary
 
-  showOver({ title, eyebrow, distance = 0, topSpeed = 0, rings = 0, score = 0, best = 0, grade, xp = 0, level = 1, levelUp = false, unlocks = [] } = {}) {
+  showOver({
+    title,
+    eyebrow,
+    distance = 0,
+    topSpeed = 0,
+    rings = 0,
+    score = 0,
+    best = 0,
+    grade,
+    xp = 0,
+    level = 1,
+    levelUp = false,
+    unlocks = [],
+    mapId,
+  } = {}) {
     if (this.overEyebrow) this.overEyebrow.textContent = eyebrow;
     if (this.overTitle) this.overTitle.textContent = title;
     if (this.overDist) this.overDist.textContent = `${fmt(distance)} m`;
@@ -475,11 +705,16 @@ export class Hud {
     if (this.overRings) this.overRings.textContent = rings;
     if (this.overScore) this.overScore.textContent = fmt(score);
     if (this.overXp) this.overXp.textContent = `+${fmt(xp)}`;
-    if (this.overLevel) this.overLevel.textContent = levelUp ? `${level} ↑` : String(level);
-    if (this.overUnlocks) {
-      this.overUnlocks.textContent = unlocks.length ? `Unlocked: ${unlocks.join(", ")}` : "";
-      this.overUnlocks.classList.toggle("hidden", !unlocks.length);
-    }
+
+    // The profile cached from setMenuLevel is the pre-run state, so the meter
+    // animates from where the player was to where this run took them.
+    const gained = Math.max(0, Math.round(Number(xp) || 0));
+    const before = this.profile ? this.profile.xp || 0 : Math.max(0, xpForLevel(level) - gained);
+    const after = before + gained;
+    const prog = xpProgress(after);
+    const leveled = this.profile ? prog.level > xpProgress(before).level : !!levelUp;
+
+    if (this.overLevel) this.overLevel.textContent = leveled ? `${prog.level} ↑` : String(prog.level);
 
     const g = grade ?? gradeFor({ distance, rings, topSpeed });
     if (this.overGrade) {
@@ -488,15 +723,135 @@ export class Hud {
     }
     if (this.overGradeLabel) this.overGradeLabel.textContent = GRADE_COPY[g] ?? "";
 
+    const map = mapById(mapId || this.selectedMapId || this.profile?.selectedMap);
     const personal = score > 0 && score >= best;
     this.overPersonal?.classList.toggle("hidden", !personal);
-    if (this.overBest) this.overBest.textContent = personal ? `Personal best: ${fmt(score)}` : `Best: ${fmt(best)}`;
+    if (this.overBest) this.overBest.textContent = personal ? `${map.name} best: ${fmt(score)}` : `${map.name} best: ${fmt(best)}`;
 
     this.shareLine =
       `Summit Rush - grade ${g}: ${fmt(distance)} m, ${rings} ring${rings === 1 ? "" : "s"}, ` +
       `top ${Math.round(topSpeed)} km/h, ${fmt(score)} pts. Beat it: apps.ruivo.dev/summit-rush/`;
 
+    // Show the panel first so the XP bar has a visible start to animate from.
     this.over?.classList.remove("hidden");
+
+    this.#animateXp(before, prog, leveled);
+    this.#renderNextUnlock(prog);
+    this.#renderUnlocks(unlocks);
+    this.#showUnlockCelebration(unlocks);
     this.refreshBest();
+  }
+
+  #animateXp(before, prog, leveled) {
+    if (this.overLevelBadge) this.overLevelBadge.textContent = `Lv ${prog.level}`;
+    if (this.overXpText) this.overXpText.textContent = `${fmt(prog.into)} / ${fmt(prog.span)} XP`;
+
+    if (this.overXpFill) {
+      const base = xpForLevel(prog.level);
+      const span = Math.max(1, xpForLevel(prog.level + 1) - base);
+      const from = Math.max(0, Math.min(100, ((before - base) / span) * 100));
+      this.overXpFill.classList.add("no-anim");
+      this.overXpFill.style.width = `${from.toFixed(1)}%`;
+      void this.overXpFill.offsetWidth;
+      this.overXpFill.classList.remove("no-anim");
+      this.overXpFill.style.width = `${prog.pct.toFixed(1)}%`;
+    }
+
+    this.overXpMeter?.classList.toggle("leveled", leveled);
+
+    if (!this.overLevelUp) return;
+    this.overLevelUp.classList.toggle("hidden", !leveled);
+    if (!leveled) return;
+    this.overLevelUp.textContent = `Level ${prog.level} reached`;
+    this.overLevelUp.classList.remove("pulse");
+    void this.overLevelUp.offsetWidth;
+    this.overLevelUp.classList.add("pulse");
+    // audio.js listens for this so the chime plays without touching main.js.
+    window.dispatchEvent(new CustomEvent(LEVEL_UP_EVENT, { detail: { level: prog.level } }));
+  }
+
+  #renderNextUnlock(prog) {
+    if (!this.overNext) return;
+    const upcoming = [
+      ...CHARACTERS.map((c) => ({ type: "flyer", name: c.name, at: c.unlockLevel || 0 })),
+      ...MAPS.map((m) => ({ type: "mountain", name: m.name, at: m.unlockLevel || 0 })),
+    ].filter((i) => i.at > prog.level);
+    if (!upcoming.length) {
+      this.overNext.textContent = "Every flyer and mountain unlocked. The massif is yours.";
+      return;
+    }
+    upcoming.sort((a, b) => a.at - b.at);
+    const at = upcoming[0].at;
+    const names = upcoming.filter((i) => i.at === at).map((i) => i.name).join(" & ");
+    const need = Math.max(0, xpForLevel(at) - prog.total);
+    this.overNext.textContent = `Next unlock: ${names} at level ${at} · ${fmt(need)} XP to go`;
+  }
+
+  #unlockEntries(unlocks = []) {
+    return (unlocks || [])
+      .map((u) => {
+        if (u && typeof u === "object") return { type: u.type || "unlock", name: u.name || "" };
+        const name = String(u);
+        if (CHARACTERS.some((c) => c.name === name)) return { type: "character", name };
+        if (MAPS.some((m) => m.name === name)) return { type: "map", name };
+        return { type: "unlock", name };
+      })
+      .filter((u) => u.name);
+  }
+
+  #renderUnlocks(unlocks) {
+    if (!this.overUnlocks) return;
+    const entries = this.#unlockEntries(unlocks);
+    this.overUnlocks.textContent = "";
+    this.overUnlocks.classList.toggle("hidden", !entries.length);
+    for (const u of entries) {
+      const chip = document.createElement("span");
+      chip.className = "unlock-chip";
+      const kind = u.type === "character" ? "Flyer" : u.type === "map" ? "Mountain" : "Unlock";
+      chip.textContent = `${kind} · ${u.name}`;
+      this.overUnlocks.appendChild(chip);
+    }
+  }
+
+  #showUnlockCelebration(unlocks) {
+    const el = this.unlockCelebrate;
+    if (!el) return;
+    clearTimeout(this.unlockTimer);
+    el.textContent = "";
+    const entries = this.#unlockEntries(unlocks);
+    if (!entries.length) {
+      el.classList.add("hidden");
+      return;
+    }
+    entries.forEach((u, i) => {
+      const row = document.createElement("div");
+      row.className = "unlock-row";
+      row.style.animationDelay = `${i * 140}ms`;
+      const eyebrow = document.createElement("span");
+      eyebrow.className = "unlock-eyebrow";
+      eyebrow.textContent =
+        u.type === "character" ? "New flyer unlocked" : u.type === "map" ? "New mountain unlocked" : "New unlock";
+      const name = document.createElement("span");
+      name.className = "unlock-name";
+      name.textContent = u.name;
+      row.append(eyebrow, name);
+      el.appendChild(row);
+    });
+    el.classList.remove("hidden");
+    this.unlockTimer = setTimeout(() => el.classList.add("hidden"), 4600);
+  }
+
+  #hideCelebration() {
+    clearTimeout(this.unlockTimer);
+    this.unlockCelebrate?.classList.add("hidden");
+  }
+
+  // ------------------------------------------------------------ level
+
+  #syncHudLevel() {
+    if (!this.profile) return;
+    const prog = xpProgress(this.profile.xp || 0);
+    if (this.hudLevel) this.hudLevel.textContent = `Lv ${prog.level}`;
+    if (this.hudXpFill) this.hudXpFill.style.width = `${prog.pct.toFixed(1)}%`;
   }
 }
