@@ -688,9 +688,21 @@ export function createMetaProgression(deps = {}) {
 
   const grid = makeEl(doc, "div", "hangar-grid");
 
-  const foot = makeEl(doc, "p", "hangar-foot", "Saved on this device \u00b7 cloud profiles arrive with the backend (LD-008).");
+  // LD-057: save backup/delete controls are wired by app.js once online is
+  // attached; the hangar only provides the slots and styling.
+  const cloudEl = makeEl(doc, "div", "hangar-cloud");
+  cloudEl.id = "hangar-cloud";
+  const cloudLabel = makeEl(doc, "span", "hangar-cloud-label", "Save data");
+  const cloudActions = makeEl(doc, "div", "hangar-cloud-actions");
+  cloudActions.id = "hangar-cloud-actions";
+  const cloudStatus = makeEl(doc, "p", "hangar-cloud-status", "Local save \u00b7 cloud sync available when online.");
+  cloudStatus.id = "hangar-cloud-status";
+  cloudStatus.setAttribute("role", "status");
+  appendAll(cloudEl, cloudLabel, cloudActions, cloudStatus);
 
-  appendAll(card, head, blurb, statsEl, tabsEl, grid, foot);
+  const foot = makeEl(doc, "p", "hangar-foot", "Saved on this device and synced to your cloud profile when online.");
+
+  appendAll(card, head, blurb, statsEl, tabsEl, grid, cloudEl, foot);
   panel.appendChild(card);
   doc.body.appendChild(panel);
 

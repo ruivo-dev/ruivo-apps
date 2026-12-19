@@ -577,6 +577,29 @@ export function createOnline(options = {}) {
     else if (bodyRev !== null) noteRevision(bodyRev);
   }
 
+  // LD-057: after a cloud delete the local save is still valid, but it has no
+  // remote credentials. The next local change will create a fresh cloud copy
+  // and receive a new token; do not push the current state immediately.
+  function clearCloudCredentials() {
+    saveToken = "";
+    saveRevision = null;
+    lastPushed = "";
+    savedRev = saveRev;
+    safeRemove(storage, ONLINE_KEYS.token);
+    safeRemove(storage, ONLINE_KEYS.rev);
+  }
+
+  // Snapshot of the local save blob for a user-downloaded backup. It includes
+  // the recovery secret, so the user can restore the cloud profile later.
+  function backupSave() {
+    if (!meta) return null;
+    try {
+      return { ...meta.exportSave(), profileId };
+    } catch (err) {
+      return null;
+    }
+  }
+
   function attachMeta(api) {
     if (!api || typeof api.exportSave !== "function" || typeof api.importSave !== "function" ||
         typeof api.snapshot !== "function") return false;
@@ -763,6 +786,38 @@ export function createOnline(options = {}) {
       return { ok: false, status: 0, error: "offline", data: null, updatedAt: null };
     });
     return pushing;
+  }
+
+  // LD-057: delete only the cloud copy, keeping local progression. Clears the
+  // stored token/revision so a stale credential is never reused; the next
+  // local change creates a new cloud save and a new token.
+  async function deleteCloudSave() {
+    if (!net.enabled || !isOnline()) {
+      return { ok: false, deleted: false, reason: "offline" };
+    }
+    let res = await net.deleteSave(profileId, { token: saveToken });
+    if (res.status === 401) {
+      const rec = await recoverSaveToken();
+      if (rec.ok) res = await net.deleteSave(profileId, { token: saveToken });
+    }
+    if (res.ok) {
+      const deleted = !(res.data && res.data.deleted === false);
+      clearCloudCredentials();
+      return { ok: true, deleted, reason: deleted ? "deleted" : "missing" };
+    }
+    if (res.status === 404) {
+      clearCloudCredentials();
+      return { ok: true, deleted: false, reason: "missing" };
+    }
+    if (res.status === 401) {
+      return { ok: false, deleted: false, reason: "unauthorized", unauthorized: true, status: 401 };
+    }
+    return {
+      ok: false,
+      deleted: false,
+      reason: res.error || "http",
+      status: res.status || 0,
+    };
   }
 
   // Frame tick: push the save on a throttle, never on every change.
@@ -1054,6 +1109,8 @@ export function createOnline(options = {}) {
     pullSave,
     markSaveDirty,
     flushSave,
+    deleteCloudSave,
+    backupSave,
     update,
 
     fetchLeaderboard,

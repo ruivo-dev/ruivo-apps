@@ -231,6 +231,11 @@ export function createNet(options = {}) {
       "/api/save/" + encodeURIComponent(profileId) + "/recover",
       { ...opts, headers: saveHeaders(opts.token, opts.headers), body: { recovery } },
     ),
+    // LD-057: remove the cloud copy (local progress is untouched).
+    deleteSave: (profileId, opts = {}) => request("DELETE", "/api/save/" + encodeURIComponent(profileId), {
+      ...opts,
+      headers: saveHeaders(opts.token, opts.headers),
+    }),
     listGhosts: (opts = {}) => request("GET", "/api/ghosts", {
       ...opts,
       query: { seed: opts.seed, limit: opts.limit },

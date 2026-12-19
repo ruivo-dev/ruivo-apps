@@ -154,7 +154,11 @@ the remote copy.
   an `aria-label` describing its state.
 - **Hangar panel**: balance, lifetime stats, three tabs (Ship skins / Trails /
   Postcards) and a card grid. Buying equips immediately; owned items can be
-  re-equipped at any time. Postcards show "Visited" once collected.
+  re-equipped at any time. Postcards show "Visited" once collected. A
+  **Save data** row (LD-057) provides "Export save" (JSON backup of the local
+  blob including the cloud recovery key) and two-step "Delete cloud save"
+  (remote copy only; local progress stays; next change creates a fresh cloud
+  save + token).
 - **Toasts** (`meta-toast`, top centre): region postcards and the first time
   an item becomes affordable in a session. Delivery/landmark awards are
   silent - the wallet badge is the feedback.

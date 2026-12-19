@@ -170,6 +170,13 @@ assert.equal(recoverCall.status, 200);
 assert.equal(authFetch.calls.at(-1).method, "POST");
 assert.deepEqual(authFetch.calls.at(-1).body, { recovery: "R".repeat(24) });
 assert.equal(authFetch.calls.at(-1).opts.headers["x-save-client"], "2");
+// LD-057: authenticated save delete helper.
+await authNet.deleteSave("p 1", { token: TOKEN_A });
+assert.equal(authFetch.calls.at(-1).url, "https://api.test/api/save/p%201");
+assert.equal(authFetch.calls.at(-1).method, "DELETE");
+assert.equal(authFetch.calls.at(-1).opts.headers["x-save-token"], TOKEN_A);
+assert.equal(authFetch.calls.at(-1).opts.headers["x-save-client"], "2");
+assert.equal("x-save-revision" in authFetch.calls.at(-1).opts.headers, false);
 // Without a token no x-save-token header is sent.
 await authNet.getSave("p1");
 assert.equal("x-save-token" in authFetch.calls.at(-1).opts.headers, false);
@@ -517,6 +524,141 @@ assert.equal(putFetch.calls.length, beforeTick + 1, "the tick pushed after the t
   assert.equal(casMeta.isOwned("skin:ember-moth"), true);
   assert.equal(casMeta.isOwned("trail:apricot-ember"), true);
   assert.equal(casStore.getItem("lumen-drift:save-rev:v1"), "3");
+}
+
+// ---------- LD-057: export backup, delete cloud copy, fresh token on next save ----------
+{
+  const tokenA = "T" + "A".repeat(31);
+  const tokenB = "T" + "B".repeat(31);
+  const rec = "E".repeat(24);
+  const delStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_del",
+    "lumen-drift:save-token:v1": tokenA,
+    "lumen-drift:save-rev:v1": "4",
+  });
+  const delMeta = createMetaState({ storage: delStore, now: () => 1000 });
+  delMeta.importSave({ v: 1, profileId: "p_del", cloudRecovery: rec, lumen: 7, owned: { "skin:kite-classic": true }, updatedAt: 1000 });
+  const delFetch = mockFetch((call) => {
+    if (call.method === "DELETE") {
+      assert.equal(call.opts.headers["x-save-token"], tokenA);
+      return jsonResponse({ profileId: "p_del", deleted: true });
+    }
+    if (call.method === "PUT") {
+      assert.equal(call.opts.headers["x-save-token"], undefined, "next save creates without a stale token");
+      return jsonResponse({ profileId: "p_del", updatedAt: "3000", revision: 1, token: tokenB }, {
+        headers: { "x-save-token": tokenB, "x-save-revision": "1" },
+      });
+    }
+    return jsonResponse({ error: "unexpected" }, { status: 500 });
+  });
+  const delOnline = createOnline({ storage: delStore, fetch: delFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  const delAdapter = {
+    exportSave: () => delMeta.exportSave(),
+    importSave: (blob) => delMeta.importSave(blob),
+    snapshot: () => delMeta.snapshot(),
+  };
+  assert.equal(delOnline.backupSave(), null, "no backup before meta is attached");
+  delOnline.attachMeta(delAdapter);
+  const backup = delOnline.backupSave();
+  assert.equal(backup.profileId, "p_del");
+  assert.equal(backup.lumen, 7);
+  assert.equal(backup.cloudRecovery, rec);
+  assert.deepEqual(JSON.parse(JSON.stringify(backup)), backup, "backup is plain JSON");
+
+  const deleted = await delOnline.deleteCloudSave();
+  assert.deepEqual(deleted, { ok: true, deleted: true, reason: "deleted" });
+  assert.equal(delStore.getItem("lumen-drift:save-token:v1"), null, "token cleared");
+  assert.equal(delStore.getItem("lumen-drift:save-rev:v1"), null, "revision cleared");
+  assert.equal(delMeta.snapshot().lumen, 7, "local progress kept");
+  assert.equal(delMeta.isOwned("skin:kite-classic"), true);
+
+  // No automatic re-push; the next local change recreates the cloud save.
+  const afterDelete = await delOnline.flushSave();
+  assert.equal(afterDelete.skipped, true);
+  assert.equal(delFetch.calls.length, 1);
+  delMeta.awardEvent({ kind: "payout" });
+  delOnline.markSaveDirty();
+  const recreated = await delOnline.flushSave();
+  assert.equal(recreated.ok, true);
+  assert.equal(delFetch.calls.length, 2);
+  assert.equal(delFetch.calls[1].method, "PUT");
+  assert.equal(delStore.getItem("lumen-drift:save-token:v1"), tokenB);
+  assert.equal(delStore.getItem("lumen-drift:save-rev:v1"), "1");
+}
+
+// Delete recovers a lost token from the local save and retries once.
+{
+  const rec = "F".repeat(24);
+  const oldToken = "O".repeat(32);
+  const newToken = "N".repeat(32);
+  const recStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_delrec",
+    "lumen-drift:save-token:v1": oldToken,
+    "lumen-drift:save-rev:v1": "2",
+  });
+  const recMeta = createMetaState({ storage: recStore, now: () => 1000 });
+  recMeta.importSave({ v: 1, profileId: "p_delrec", cloudRecovery: rec, lumen: 3, updatedAt: 1000 });
+  const recFetch = mockFetch((call) => {
+    if (call.method === "POST" && call.url.endsWith("/recover")) {
+      assert.deepEqual(call.body, { recovery: rec });
+      return jsonResponse({ profileId: "p_delrec", token: newToken });
+    }
+    if (call.method === "DELETE") {
+      const sent = call.opts.headers["x-save-token"];
+      if (sent === newToken) return jsonResponse({ profileId: "p_delrec", deleted: true });
+      return jsonResponse({ error: "invalid save token" }, { status: 401 });
+    }
+    return jsonResponse({ error: "unexpected" }, { status: 500 });
+  });
+  const recOnline = createOnline({ storage: recStore, fetch: recFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  recOnline.attachMeta({
+    exportSave: () => recMeta.exportSave(),
+    importSave: (blob) => recMeta.importSave(blob),
+    snapshot: () => recMeta.snapshot(),
+  });
+  const recDeleted = await recOnline.deleteCloudSave();
+  assert.equal(recDeleted.ok, true);
+  assert.equal(recFetch.calls.length, 3, "DELETE 401, recover, DELETE retry");
+  assert.equal(recFetch.calls[0].opts.headers["x-save-token"], oldToken);
+  assert.equal(recFetch.calls[2].opts.headers["x-save-token"], newToken);
+  assert.equal(recStore.getItem("lumen-drift:save-token:v1"), null);
+  assert.equal(recStore.getItem("lumen-drift:save-rev:v1"), null);
+}
+
+// Delete offline or unauthorized leaves credentials alone; 404 clears them.
+{
+  const offStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_off",
+    "lumen-drift:save-token:v1": "S".repeat(32),
+  });
+  const offOnline = createOnline({ storage: offStore, fetch: () => { throw new Error("must not call"); }, isOnline: () => false, now: () => DAY, crypto: null });
+  const offRes = await offOnline.deleteCloudSave();
+  assert.equal(offRes.ok, false);
+  assert.equal(offRes.reason, "offline");
+  assert.equal(offStore.getItem("lumen-drift:save-token:v1"), "S".repeat(32));
+
+  const missStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_missing",
+    "lumen-drift:save-token:v1": "S".repeat(32),
+    "lumen-drift:save-rev:v1": "9",
+  });
+  const missMeta = createMetaState({ storage: missStore, now: () => 1000 });
+  const missOnline = createOnline({
+    storage: missStore,
+    fetch: mockFetch(() => jsonResponse({ error: "no save for this profile" }, { status: 404 })),
+    isOnline: () => true,
+    now: () => DAY,
+    crypto: null,
+  });
+  missOnline.attachMeta({
+    exportSave: () => missMeta.exportSave(),
+    importSave: (blob) => missMeta.importSave(blob),
+    snapshot: () => missMeta.snapshot(),
+  });
+  const missRes = await missOnline.deleteCloudSave();
+  assert.deepEqual(missRes, { ok: true, deleted: false, reason: "missing" });
+  assert.equal(missStore.getItem("lumen-drift:save-token:v1"), null);
+  assert.equal(missStore.getItem("lumen-drift:save-rev:v1"), null);
 }
 
 // 401 with no local save cannot recover: one GET only, unauthorized result.

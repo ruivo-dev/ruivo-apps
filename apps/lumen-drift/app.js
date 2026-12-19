@@ -3261,6 +3261,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     onOpen: () => {
       if (photo.active) photo.setActive(false);
       if (controls.legendOpen) controls.toggleLegend(false);
+      resetCloudDeleteConfirm();
     },
   });
   function applyMetaLoadout() {
@@ -3294,6 +3295,97 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       meta.render();
     }
   }).catch(() => {});
+
+  // LD-057: hangar save-data controls. Export downloads the local blob (with
+  // its recovery key) as JSON; delete removes only the cloud copy and keeps
+  // local progress, clearing the stored token/revision so nothing stale is
+  // reused. Two-step confirm avoids a blocking dialog.
+  const cloudActionsEl = document.getElementById("hangar-cloud-actions");
+  const cloudStatusEl = document.getElementById("hangar-cloud-status");
+  let cloudDeleteBtn = null;
+  let cloudDeleteArmed = false;
+
+  function setCloudStatus(text) {
+    if (cloudStatusEl) cloudStatusEl.textContent = text;
+  }
+
+  function resetCloudDeleteConfirm() {
+    cloudDeleteArmed = false;
+    if (!cloudDeleteBtn) return;
+    cloudDeleteBtn.textContent = "Delete cloud save";
+    cloudDeleteBtn.classList.remove("is-armed");
+    cloudDeleteBtn.setAttribute("aria-label", "Delete cloud save copy (local save stays)");
+  }
+
+  if (cloudActionsEl) {
+    const exportBtn = document.createElement("button");
+    exportBtn.type = "button";
+    exportBtn.className = "hangar-cloud-btn";
+    exportBtn.textContent = "Export save";
+    exportBtn.setAttribute("aria-label", "Download a JSON backup of the local save");
+    exportBtn.addEventListener("click", () => {
+      const blob = online.backupSave();
+      if (!blob) {
+        setCloudStatus("Local save unavailable.");
+        return;
+      }
+      try {
+        const json = JSON.stringify(blob, null, 2);
+        const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+        const link = document.createElement("a");
+        const id = String(blob.profileId || "local").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) || "local";
+        link.href = url;
+        link.download = "lumen-drift-save-" + id + ".json";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setCloudStatus("Backup downloaded. It includes your cloud recovery key; keep it private.");
+      } catch (err) {
+        setCloudStatus("Export unavailable on this browser.");
+      }
+    });
+
+    cloudDeleteBtn = document.createElement("button");
+    cloudDeleteBtn.type = "button";
+    cloudDeleteBtn.className = "hangar-cloud-btn is-danger";
+    resetCloudDeleteConfirm();
+    cloudDeleteBtn.addEventListener("click", async () => {
+      if (cloudDeleteBtn.disabled) return;
+      if (!cloudDeleteArmed) {
+        cloudDeleteArmed = true;
+        cloudDeleteBtn.textContent = "Confirm delete?";
+        cloudDeleteBtn.classList.add("is-armed");
+        cloudDeleteBtn.setAttribute("aria-label", "Press again to delete the cloud save copy");
+        setCloudStatus("Press again to delete the cloud copy. Local save stays on this device.");
+        return;
+      }
+      resetCloudDeleteConfirm();
+      cloudDeleteBtn.disabled = true;
+      setCloudStatus("Deleting cloud copy...");
+      let res = null;
+      try {
+        res = await online.deleteCloudSave();
+      } catch (err) {
+        res = { ok: false, deleted: false, reason: "offline" };
+      }
+      cloudDeleteBtn.disabled = false;
+      if (res && res.ok) {
+        setCloudStatus(res.deleted
+          ? "Cloud copy deleted. Local save kept."
+          : "No cloud copy found. Local save kept.");
+        meta.showToast("Save data", res.deleted ? "Cloud copy deleted" : "No cloud copy found");
+      } else if (res && (res.reason === "offline" || res.reason === "timeout")) {
+        setCloudStatus("Offline. Cloud copy unchanged.");
+      } else if (res && res.unauthorized) {
+        setCloudStatus("Cloud delete unauthorized. Local save kept.");
+      } else {
+        setCloudStatus("Cloud delete failed. Local save kept.");
+      }
+    });
+
+    cloudActionsEl.append(exportBtn, cloudDeleteBtn);
+  }
 
   let boardSubmitError = "";
   let lastBoardResult = null;

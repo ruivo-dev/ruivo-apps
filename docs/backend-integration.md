@@ -20,6 +20,7 @@ The backend itself is deployed at https://api.ruivo.dev (source of truth:
 | POST | `/api/leaderboard` | `{ name, score, seed, seconds? }` - run score submission |
 | GET | `/api/save/:profileId` | cloud save restore (blob + `x-save-updated-at`, `x-save-revision`; needs `x-save-token`) |
 | PUT | `/api/save/:profileId` | cloud save push (opaque versioned JSON; `x-save-token`, optional `x-save-revision`) |
+| DELETE | `/api/save/:profileId` | delete the cloud copy only (needs `x-save-token`; local save untouched) |
 | POST | `/api/save/:profileId/recover` | `{ recovery }` - re-issue a save token from the save's recovery secret |
 | GET | `/api/ghosts?seed=S&limit=N` | one recorded run to replay |
 | POST | `/api/ghosts` | `{ name, seed, score, frames }` - own run at session end |
@@ -83,6 +84,17 @@ Examples: `?api=http://localhost:8000` for local development,
 - Changes are pushed on a throttle (`SAVE_PUSH_SECONDS = 8`) through
   `update(dt)`, and flushed on `pagehide` / hidden tab with `keepalive`.
   Identical blobs are not re-sent.
+- **Save data controls (LD-057).** The hangar's "Save data" row offers:
+  - **Export save** - downloads `lumen-drift-save-<profileId>.json`, a pretty
+    JSON backup of the local save blob (including `cloudRecovery`; the UI
+    warns to keep it private).
+  - **Delete cloud save** - two-step confirm, then authenticated
+    `DELETE /api/save/:profileId` (recovers a lost token once, like GET/PUT).
+    Only the remote row is removed; local progress, settings and unlocks stay.
+    Success/404 clears the stored token and revision; local changes made
+    before the delete are marked saved so it does not immediately recreate the
+    cloud copy. The next local change creates a fresh cloud save and token.
+    Offline or failed deletes leave credentials and the cloud copy unchanged.
 
 ## Leaderboard
 
@@ -185,8 +197,8 @@ into the game loop, and failures are silent in the UI (the board just reads
 | `lumen-drift:last-run:v1` | `{ score, seed, date, at, submitted, seconds? }` |
 | `lumen-drift:best-run:v1` | `{ "seed:lowercase(name)": { name, seed, score, at } }` - per-pilot best |
 | `lumen-drift:api-base:v1` | dev API override from `?api=` |
-| `lumen-drift:save-token:v1` | per-profile save token issued by the API (LD-039) |
-| `lumen-drift:save-rev:v1` | last seen cloud save revision for CAS (LD-039) |
+| `lumen-drift:save-token:v1` | per-profile save token issued by the API (LD-039); cleared on cloud delete (LD-057) |
+| `lumen-drift:save-rev:v1` | last seen cloud save revision for CAS (LD-039); cleared on cloud delete (LD-057) |
 | `lumen-drift:meta:v1` | existing meta blob (this is what the cloud save stores; includes `cloudRecovery`) |
 
 The save blob is the meta `exportSave()` object plus `profileId`; the backend
@@ -197,10 +209,12 @@ stores it opaquely and returns it unchanged.
 The cloud save is protected by a random per-profile bearer token (stored only
 as a SHA-256 hash server-side) plus a recovery secret embedded in the blob
 (also stored only as a hash). Knowing a `profileId` alone is no longer enough
-to read or overwrite a claimed save. The token and recovery secret live in
-this browser's localStorage. Pilot names, scores and ghost paths are still
-public to anyone reading the leaderboard/ghosts endpoints. Nothing else leaves
-the browser: no cookies, no fingerprinting, no email.
+to read, overwrite or delete a claimed save. The token and recovery secret
+live in this browser's localStorage. The hangar can export the local save
+(including the recovery secret) or delete the cloud copy (LD-057). Pilot
+names, scores and ghost paths are still public to anyone reading the
+leaderboard/ghosts endpoints. Nothing else leaves the browser: no cookies, no
+fingerprinting, no email.
 
 ## Backend implementation (LD-037/LD-038, shipped)
 
@@ -262,32 +276,35 @@ The client half is merged to `lumen-drift`, and the backend half was implemented
    timestamps that are non-finite/non-monotonic in `parseGhost`. No response
    shape change is required for the client replay.
 
-## Backend implementation (LD-039 save auth)
+## Backend implementation (LD-039 save auth, LD-057 delete)
 
 Backend commit adds migration `003_save_auth` (`token_hash`, `recovery_hash`,
 `revision` on `saves`), `api/src/save-auth.js` (token generation, SHA-256
 hashing, constant-time compare, `x-save-token` parsing, capability/legacy
 helpers), store methods `createSave`/`claimSave`/`claimSaveToken`/
-`updateSaveBlob` (CAS on `x-save-revision`)/`rotateSaveToken`, the recover
-route, CORS `x-save-token`/`x-save-client`/`x-save-revision` and exposed
-`X-Save-Token`/`X-Save-Revision`, plus tests in `api/test/` (fake store and
-Postgres integration). Legacy rows with NULL `token_hash` remain accessible to
-old clients; the first auth-capable GET/PUT claims them.
+`updateSaveBlob` (CAS on `x-save-revision`)/`rotateSaveToken`/`deleteSave`,
+the recover route, CORS `x-save-token`/`x-save-client`/`x-save-revision` and
+exposed `X-Save-Token`/`X-Save-Revision`, plus tests in `api/test/` (fake
+store and Postgres integration). Legacy rows with NULL `token_hash` remain
+accessible to old clients; the first auth-capable GET/PUT claims them.
+LD-057 adds authenticated `DELETE /api/save/:profileId` (401 without token,
+404 when missing, 200 `{ profileId, deleted: true }`) and allows `DELETE` in
+CORS, with tests for token enforcement, removal and legacy-claim-then-delete.
 
 ## Left for real accounts
 
-- Real accounts/sessions so saves can be listed, deleted, exported and moved
-  between devices via a login rather than a local storage token.
+- Real accounts/sessions so saves can be listed and moved between devices via
+  a login rather than a local storage token.
 - Name ownership and rename policy beyond the per-seed unique best row;
   trusted server-issued run nonces/anti-cheat beyond the rate ceiling.
-- A delete/export path for the cloud copy.
 - Ghost moderation and expiry.
 
 ## Testing
 
 - `node scripts/test-net.mjs` - mocked fetch only, no real network: base URL
   resolution, timeout/offline/HTTP fallbacks, per-date seed caching, save
-  pull/import/push/merge, save auth token/recovery/409 retry, leaderboard
+  pull/import/push/merge, save auth token/recovery/409 retry, save backup
+  JSON and cloud delete/401-retry/404/offline, leaderboard
   submit/fetch/dedupe/rank/bounds/best-only, ghost
   record/post/validate/pose interpolation/loop/fallback.
 - `bash scripts/build.sh`, `node scripts/test-world.mjs`,

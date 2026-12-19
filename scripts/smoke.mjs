@@ -183,6 +183,40 @@ await page.waitForTimeout(1200);
 await page.keyboard.up("ArrowUp");
 await page.waitForTimeout(2500);
 const score = await page.locator("#score").textContent();
+
+// LD-057: hangar save-data controls (export backup, two-step cloud delete).
+await page.click("#hangar-btn");
+await page.waitForSelector("#hangar.is-open", { timeout: 30000 });
+const cloudLabels = await page.locator("#hangar-cloud-actions button").allTextContents();
+if (cloudLabels.length !== 2 || cloudLabels[0] !== "Export save" || cloudLabels[1] !== "Delete cloud save") {
+  errors.push("cloud-controls: unexpected buttons " + JSON.stringify(cloudLabels));
+} else {
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 30000 }),
+    page.locator("#hangar-cloud-actions button").nth(0).click(),
+  ]);
+  if (!/^lumen-drift-save-[A-Za-z0-9_-]*\.json$/.test(download.suggestedFilename())) {
+    errors.push("cloud-controls: unexpected backup filename " + download.suggestedFilename());
+  }
+  const deleteBtn = page.locator("#hangar-cloud-actions button").nth(1);
+  await deleteBtn.click();
+  if ((await deleteBtn.textContent()) !== "Confirm delete?") {
+    errors.push("cloud-controls: delete did not arm");
+  }
+  await deleteBtn.click();
+  try {
+    await page.waitForFunction(
+      () => /Offline\. Cloud copy unchanged\./.test(document.getElementById("hangar-cloud-status")?.textContent || ""),
+      null,
+      { timeout: 10000 },
+    );
+  } catch (err) {
+    errors.push("cloud-controls: offline delete status missing");
+  }
+  await page.click(".hangar-close");
+  await page.waitForSelector("#hangar:not(.is-open)", { timeout: 10000 });
+}
+
 fs.mkdirSync(path.dirname(shotPath), { recursive: true });
 await page.screenshot({ path: shotPath, timeout: 180000 });
 
