@@ -27,6 +27,15 @@ Last updated: 2026-12-19 · Current version: **0.1.0** (in development, not yet 
   with velocity wind + dash snap. Recovery-committed after the original
   thread crashed pre-commit; known follow-up SB-010 (cape reads bunched at
   shoulders — polish in wave 2).
+- **SB-004 FX + audio** (`8023ba6`, merged): pooled particles (zero-alloc
+  bursts), shockwaves, debris, speed lines; full WebAudio synth — pickup
+  ladder rises with combo (508→1521 Hz), dash whoosh, smash, rescue, wind
+  loop. Recovery-committed; SB-001 wires `setSpeed01/setWind/smashFX/
+  dashKick/nearMiss` hooks (steered).
+- **SB-008 asset research** (`8847740`, merged): CC0 shortlist with license
+  proof ([skybound-assets.md](skybound-assets.md)). **Decision: keep the
+  procedural hero + instanced city** — no CC0 rig has a flight cape;
+  exception pre-approved: Poly Haven 1k HDR sky for reflections.
 - **Integration fix**: vendored `three.core.min.js` (0.187.0) alongside
   `three.module.min.js` — the module imports it; without it the game 404s
   in-browser. Caught by SB-003, fixed by orchestrator on merge.
@@ -38,8 +47,6 @@ Last updated: 2026-12-19 · Current version: **0.1.0** (in development, not yet 
 | Item | Work | Branch | Thread |
 |---|---|---|---|
 | SB-001 | Shell: chase camera, HUD, menus, upgrade shop, touch/gamepad input | `sb1-shell` | [SB-001](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:56bd76fb-3aa4-485f-97dd-5bfcb948709c) |
-| SB-004 | Pooled particles/debris/shockwaves, speed feel, WebAudio synth SFX | `sb4-fx` | [SB-004](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:b9c4826b-8bf7-4cb4-a85f-b9d02dbb28e8) |
-| SB-008 | Research: licensed CC0 hero/city assets vs. staying procedural | `sb8-assets` | [SB-008](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:dc769f7d-7afc-40bf-9a8d-c5fb1cd5333a) |
 
 Follow-up already queued into SB-001 from SB-005: wire `multipliers()` +
 `buyUpgrade` into the on-screen upgrade shop.
