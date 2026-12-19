@@ -1,9 +1,14 @@
 // Tiny WebAudio wind + chimes, synthesized live (no audio assets).
 //
 // Public API (kept): ensure(), setSpeed(v), ring(), crash(), finish(),
-// toggle(). Added: stall(), nearMiss(), setEnabled(on), storedMute().
+// toggle(). Added: stall(), nearMiss(), setEnabled(on), storedMute(),
+// levelUp(). The HUD announces level-ups with LEVEL_UP_EVENT on window and
+// every Sound instance listens, so the chime plays without main.js wiring it.
 
 const MUTE_KEY = "summit-rush-muted";
+
+// Fired on window when a run pushes the profile to a new level.
+export const LEVEL_UP_EVENT = "summitrush:levelup";
 
 // null when the player never chose, otherwise the persisted mute state.
 export function storedMute() {
@@ -34,6 +39,7 @@ export class Sound {
     this.noise = null;
     this.combo = 0;
     this.lastRingAt = -1e9;
+    addEventListener(LEVEL_UP_EVENT, () => this.levelUp());
   }
 
   ensure() {
@@ -173,6 +179,19 @@ export class Sound {
     });
     this.#blip(1568, t + 0.56, 0.7, "sine", 0.09);
     this.#noiseBurst(t + 0.54, 0.5, 3200, 0.05, 1.2);
+  }
+
+  // Short rising flourish when a run levels the profile up.
+  levelUp() {
+    if (!this.ctx || !this.enabled) return;
+    const t = this.ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((f, i) => {
+      this.#blip(f, t + i * 0.09, 0.28, "triangle", 0.11);
+      this.#blip(f * 2, t + i * 0.09, 0.14, "sine", 0.04);
+    });
+    this.#blip(1568, t + 0.48, 0.6, "sine", 0.08);
+    this.#noiseBurst(t + 0.06, 0.4, 5200, 0.035, 1.6);
   }
 
   // Buffeting warning while the suit is stalled (SR-01 can call this).
