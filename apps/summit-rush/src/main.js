@@ -19,6 +19,7 @@ import {
 } from "./profile.js";
 import { createFlyerModel, updateFlyerModel, disposeFlyerModel } from "./models.js";
 import { renderFlyerPortraits } from "./portraits.js";
+import { Snowfall, PowderSpray } from "./particles.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -29,7 +30,17 @@ renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 7000);
-const sky = createSky(scene);
+let sky = createSky(scene);
+let skyHour = null;
+
+// Each mountain gets its own time of day (maps.js climate.hour).
+function applyMapSky(map) {
+  const hour = map.climate?.hour;
+  if (hour == null || hour === skyHour) return;
+  sky.dispose();
+  sky = createSky(scene, { hour });
+  skyHour = hour;
+}
 
 let profile = loadProfile();
 let currentMap = mapById(profile.selectedMap);
@@ -39,6 +50,8 @@ input.attachTouch(canvas);
 const player = new Player(null, input);
 const chase = new ChaseCamera(camera);
 const speedLines = new SpeedLines(scene);
+const snowfall = new Snowfall(scene);
+const powder = new PowderSpray(scene);
 const hud = new Hud();
 const sound = new Sound();
 
@@ -53,6 +66,7 @@ function ensureWorld(map) {
   builtMapId = map.id;
   player.world = world;
   player.reset();
+  applyMapSky(map);
 }
 
 let flyer = null;
@@ -122,6 +136,7 @@ function startRun() {
   currentMap = map;
   ensureWorld(map);
   player.applyCharacter(characterById(profile.selectedCharacter));
+  player.wind = map.wind ?? 0;
   player.reset();
   setFlyer(characterById(profile.selectedCharacter));
   distance = 0;
@@ -244,6 +259,9 @@ function frame(now) {
   // Keep the sky dome centered on the viewer: the course runs far outside its
   // radius, and from outside the dome the sky would render black.
   if (sky?.dome) sky.dome.position.copy(camera.position);
+  sky.update(dt);
+  snowfall.update(camera, dt, currentMap.climate?.snowfall ?? 0.4, currentMap.wind ?? 1);
+  powder.update(player, dt);
 
   renderer.render(scene, camera);
 }

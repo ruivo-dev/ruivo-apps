@@ -464,5 +464,17 @@ export function createSky(scene, options = {}) {
       for (const cloud of clouds) cloud.material.uniforms.uTime.value = elapsed;
       glitter.material.uniforms.uTime.value = elapsed;
     },
+    // Tear the whole sky down so another time of day can replace it.
+    dispose() {
+      for (const obj of [dome, hemi, sun, fill, cloudHigh, cloudLow, puffs, glitter, flare, haze]) {
+        scene.remove(obj);
+        obj.traverse?.((o) => {
+          o.geometry?.dispose();
+          const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+          for (const m of mats) m.dispose();
+        });
+      }
+      scene.fog = null;
+    },
   };
 }

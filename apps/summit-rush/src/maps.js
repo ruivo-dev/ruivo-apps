@@ -1,14 +1,18 @@
 // Mountain catalog. Each map is a level: its own seed (decoration layout),
-// course length (finishZ), difficulty tier, wind flavor, terrain palette and
-// one signature landmark. Unlock rules live in profile.js - this file only
-// describes mountains.
+// course length (finishZ), difficulty tier, wind flavor, terrain palette,
+// climate and one signature landmark. Unlock rules live in profile.js - this
+// file only describes mountains.
 //
-// Fields consumed by world.js:
+// Fields consumed by world.js / main.js / sky.js:
 //   seed        deterministic layout seed
 //   finishZ     finish line (negative z, downhill)
 //   difficulty  1 (forgiving) .. 5 (hard)
-//   wind        wind-strength multiplier (ambience now, flight model later)
+//   wind        wind-strength multiplier (lateral gusts in the flight model)
 //   palette     optional hex overrides blended into the terrain shading
+//   climate     { snowline, treeline, hour, snowfall }
+//                 snowline/treeline  world metre heights for the snow and tree bands
+//                 hour               time of day for the sky (see sky.js)
+//                 snowfall           0..1 flake density around the camera
 //   landmark    { kind, name, z, side? } built by world.js
 export const MAPS = [
   {
@@ -22,6 +26,7 @@ export const MAPS = [
     wind: 0.8,
     // Classic alpine: snow, dark pines, grey scree (world defaults).
     palette: {},
+    climate: { snowline: 1120, treeline: 990, hour: 16.4, snowfall: 0.45 },
     landmark: { kind: "iceLake", name: "Mirror Tarn", z: -3200 },
   },
   {
@@ -34,13 +39,14 @@ export const MAPS = [
     unlockLevel: 2,
     wind: 1.05,
     palette: {
-      snow: 0xedf3fb,
-      rock: 0x5f5c58,
-      darkRock: 0x413e3a,
-      grass: 0x4f6248,
-      forest: 0x2f4436,
-      scree: 0x7f7c74,
+      snow: 0xeef4fd,
+      rock: 0x565a5e,
+      darkRock: 0x383b3e,
+      grass: 0x55685a,
+      forest: 0x2c4238,
+      scree: 0x84888c,
     },
+    climate: { snowline: 950, treeline: 860, hour: 9.2, snowfall: 0.3 },
     landmark: { kind: "colossalArch", name: "The Needle Gate", z: -4300 },
   },
   {
@@ -53,13 +59,14 @@ export const MAPS = [
     unlockLevel: 4,
     wind: 1.25,
     palette: {
-      snow: 0xe9eff3,
-      rock: 0x5b5349,
-      darkRock: 0x3c362f,
-      grass: 0x47562f,
-      forest: 0x2a3c25,
-      scree: 0x776f63,
+      snow: 0xe4ebe9,
+      rock: 0x534d43,
+      darkRock: 0x342f28,
+      grass: 0x40542a,
+      forest: 0x233420,
+      scree: 0x6d6659,
     },
+    climate: { snowline: 1320, treeline: 1140, hour: 13.5, snowfall: 0.15 },
     landmark: { kind: "hangingGlacier", name: "The Hanging Giant", z: -3700, side: -1 },
   },
   {
@@ -72,13 +79,14 @@ export const MAPS = [
     unlockLevel: 6,
     wind: 1.5,
     palette: {
-      snow: 0xf5efe6,
-      rock: 0x7c5a48,
-      darkRock: 0x54382c,
-      grass: 0x6a5c38,
-      forest: 0x3f3a26,
-      scree: 0x8f7360,
+      snow: 0xf7efe4,
+      rock: 0x8a4f36,
+      darkRock: 0x5c3120,
+      grass: 0x8a6b3a,
+      forest: 0x4a3a24,
+      scree: 0xb07a5c,
     },
+    climate: { snowline: 1900, treeline: 560, hour: 17.7, snowfall: 0 },
     landmark: { kind: "monolith", name: "The Red Obelisk", z: -3400, side: 1 },
   },
   {
@@ -91,13 +99,14 @@ export const MAPS = [
     unlockLevel: 8,
     wind: 1.8,
     palette: {
-      snow: 0xe9f2fb,
-      rock: 0x5c6168,
-      darkRock: 0x3e4248,
-      grass: 0x4c5c5e,
-      forest: 0x35434a,
-      scree: 0x777f84,
+      snow: 0xe6f0fb,
+      rock: 0x4e565f,
+      darkRock: 0x333940,
+      grass: 0x44565a,
+      forest: 0x2c3c44,
+      scree: 0x6f7a82,
     },
+    climate: { snowline: 780, treeline: 640, hour: 7.4, snowfall: 1 },
     landmark: { kind: "iceCascade", name: "The Weeping Wall", z: -3100, side: 1 },
   },
 ];

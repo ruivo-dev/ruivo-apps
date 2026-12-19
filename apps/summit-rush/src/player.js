@@ -168,6 +168,7 @@ export class Player {
     this._buffetTime = 0;
     this._buffetPitch = 0;
     this._buffetRoll = 0;
+    this._windT = 0;
     if (this.input) this.input.trick = 0;
     this.#applyOrientation();
   }
@@ -259,6 +260,14 @@ export class Player {
     }
 
     this.pos.addScaledVector(dir, this.speed * dt);
+
+    // Crosswind: the mountain pushes the suit sideways (map wind multiplier).
+    const wind = this.wind ?? 0;
+    if (wind > 0) {
+      this._windT = (this._windT ?? 0) + dt;
+      const gust = Math.sin(this._windT * 1.7) * 0.6 + Math.sin(this._windT * 0.53 + 2) * 0.4;
+      this.pos.x += wind * gust * 3.2 * dt * (0.5 + this.speed / 110);
+    }
 
     // Terrain / prop collisions.
     const ground = heightAt(this.pos.x, this.pos.z);
