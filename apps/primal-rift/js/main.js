@@ -7,6 +7,7 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Particles } from './particles.js';
 import { Player } from './player.js';
+import { HEROES, HERO_ORDER } from './heroes.js';
 import { Enemy, ET } from './enemies.js';
 import { Chamber } from './rooms.js';
 import { spawnHumanoid } from './ragdoll.js';
@@ -55,6 +56,10 @@ const world = {
   rng: makeRng((Date.now() ^ 0x9e3779b9) >>> 0),
   input, audio, particles,
   player: null,
+  hero: null,
+  mode: 'select',
+  selectIndex: 0,
+  ragdollsEnabled: false,
   enemies: [], ragdolls: [], texts: [], projectiles: [],
   chamber: null,
   boss: null,
@@ -88,14 +93,16 @@ world.spawnEnemy = (type, x, y) => {
 
 world.killEnemy = (e, ang) => {
   const def = e.def || ET[e.type] || ET.imp;
-  world.ragdolls.push(spawnHumanoid(e.x, e.y, {
-    angle: ang,
-    power: e.type === 'brute' ? 2 : 1.4,
-    scale: e.type === 'brute' ? 1.45 : 1,
-    color: def.accent,
-    accent: def.color,
-  }));
-  if (world.ragdolls.length > 12) world.ragdolls.shift();
+  if (world.ragdollsEnabled) {
+    world.ragdolls.push(spawnHumanoid(e.x, e.y, {
+      angle: ang,
+      power: e.type === 'brute' ? 2 : 1.4,
+      scale: e.type === 'brute' ? 1.45 : 1,
+      color: def.accent,
+      accent: def.color,
+    }));
+    if (world.ragdolls.length > 12) world.ragdolls.shift();
+  }
   particles.burst(e.x, e.y, { n: 14, color: def.accent, speed: 80, life: 0.5, hot: true });
   particles.burst(e.x, e.y, { n: 8, color: def.color, speed: 45, life: 0.7 });
   particles.ring(e.x, e.y, def.accent, 12, 70, 0.4);
@@ -118,10 +125,12 @@ world.spawnBoss = (x, y) => {
 
 world.killBoss = (b, ang) => {
   world.boss = null;
-  world.ragdolls.push(spawnHumanoid(b.x, b.y, {
-    angle: ang, power: 2.8, scale: 2.4, color: '#e0c8ff', accent: '#6a5a8a',
-  }));
-  if (world.ragdolls.length > 12) world.ragdolls.shift();
+  if (world.ragdollsEnabled) {
+    world.ragdolls.push(spawnHumanoid(b.x, b.y, {
+      angle: ang, power: 2.8, scale: 2.4, color: '#e0c8ff', accent: '#6a5a8a',
+    }));
+    if (world.ragdolls.length > 12) world.ragdolls.shift();
+  }
   particles.burst(b.x, b.y, { n: 44, color: '#e0c8ff', speed: 150, life: 1.1, hot: true });
   particles.burst(b.x, b.y, { n: 26, color: '#ffcf6d', speed: 95, life: 1.3 });
   particles.ring(b.x, b.y, '#ffffff', 30, 240, 0.8);
@@ -218,48 +227,66 @@ world.aoe = (x, y, radius, dmg, element, opts = {}) => {
 world.castElement = (caster, el, c) => {
   const p = caster;
   audio.play('cast');
-  world.burst = { t: 0.18, x: p.x, y: p.y, color: el.color, r: c.radius * 1.4 };
-  particles.ring(p.x, p.y, el.light, 14, c.radius * 1.4, 0.3);
-  p.iframes = Math.max(p.iframes, 0.12);
+  p.iframes = Math.max(p.iframes, 0.15);
+  const tierMul = 1 + (p.tier - 1) * 0.3;
+  const dmg = c.dmg * tierMul;
+  const a = p.dirAngle;
+  const range = c.range ?? 60;
+
+  if (c.kind === 'bolt') {
+    world.burst = { t: 0.18, x: p.x, y: p.y, color: el.color, r: 36 };
+    particles.ring(p.x, p.y, el.light, 10, 55, 0.25);
+    world.spawnProjectile({
+      x: p.x + Math.cos(a) * 10, y: p.y + Math.sin(a) * 10,
+      vx: Math.cos(a) * 200, vy: Math.sin(a) * 200,
+      r: 6, dmg, life: (range + 50) / 200, color: el.glow,
+      from: 'player', element: el.key, blast: c.radius, pull: !!c.pull,
+    });
+    return;
+  }
 
   if (c.kind === 'chain') {
     const targets = world.enemies
-      .filter((e) => !e.dead && dist(p.x, p.y, e.x, e.y) < c.radius)
-      .sort((a, b) => dist(p.x, p.y, a.x, a.y) - dist(p.x, p.y, b.x, b.y))
+      .filter((e) => !e.dead && dist(p.x, p.y, e.x, e.y) < range)
+      .sort((q, w) => dist(p.x, p.y, q.x, q.y) - dist(p.x, p.y, w.x, w.y))
       .slice(0, 4);
     let from = { x: p.x, y: p.y };
     for (const e of targets) {
       zapLine(from, e);
-      world.damageEnemy(e, c.dmg, angleTo(p.x, p.y, e.x, e.y), {
+      world.damageEnemy(e, dmg, angleTo(p.x, p.y, e.x, e.y), {
         element: 'lightning', knock: 40, noChain: true,
       });
       from = e;
     }
-  } else if (c.kind === 'pull') {
+    world.burst = { t: 0.16, x: p.x, y: p.y, color: el.color, r: 50 };
+    return;
+  }
+
+  const x = p.x + Math.cos(a) * range;
+  const y = p.y + Math.sin(a) * range;
+  world.burst = { t: 0.18, x, y, color: el.color, r: c.radius * 1.5 };
+  particles.ring(x, y, el.light, 14, c.radius * 1.4, 0.3);
+  world.aoe(x, y, c.radius, dmg, el.key, { knock: c.kind === 'spikes' ? 180 : 90 });
+
+  if (c.kind === 'vortex' || c.kind === 'wave') {
+    const outward = c.kind === 'wave';
     for (const e of world.enemies) {
-      if (e.dead || dist(p.x, p.y, e.x, e.y) > c.radius) continue;
-      const a = angleTo(e.x, e.y, p.x, p.y);
-      e.kx += Math.cos(a) * 130;
-      e.ky += Math.sin(a) * 130;
-      world.damageEnemy(e, c.dmg, a, { element: el.key, knock: 20 });
+      if (e.dead || dist(x, y, e.x, e.y) > c.radius + e.r) continue;
+      const ea = angleTo(x, y, e.x, e.y);
+      const k = outward ? 170 : -150;
+      e.kx += Math.cos(ea) * k;
+      e.ky += Math.sin(ea) * k;
     }
-  } else if (c.kind === 'vortex') {
-    for (const e of world.enemies) {
-      if (e.dead || dist(p.x, p.y, e.x, e.y) > c.radius) continue;
-      const a = angleTo(p.x, p.y, e.x, e.y);
-      e.kx += Math.cos(a) * 150;
-      e.ky += Math.sin(a) * 150;
-      world.damageEnemy(e, c.dmg, a, { element: el.key, knock: 30 });
-    }
-  } else {
-    world.aoe(p.x, p.y, c.radius, c.dmg, el.key, { knock: c.kind === 'spikes' ? 160 : 90 });
   }
 };
 
 world.spawnProjectile = (o) => {
   world.projectiles.push({
-    x: o.x, y: o.y, vx: o.vx, vy: o.vy, r: o.r ?? 4,
-    dmg: o.dmg ?? 6, life: o.life ?? 3, color: o.color ?? '#ffb0d0',
+    ...o,
+    r: o.r ?? 4,
+    dmg: o.dmg ?? 6,
+    life: o.life ?? 3,
+    color: o.color ?? '#ffb0d0',
     t: 0,
   });
 };
@@ -276,9 +303,11 @@ world.playerDied = () => {
   world.flash = 0.05;
   audio.play('die');
   particles.burst(world.player.x, world.player.y, { n: 26, color: '#ff6d7a', speed: 90, life: 0.9, hot: true });
-  world.ragdolls.push(spawnHumanoid(world.player.x, world.player.y, {
-    angle: Math.random() * 6.28, power: 2, color: '#ff8a5c', accent: '#7a3a2a',
-  }));
+  if (world.ragdollsEnabled) {
+    world.ragdolls.push(spawnHumanoid(world.player.x, world.player.y, {
+      angle: Math.random() * 6.28, power: 2, color: '#ff8a5c', accent: '#7a3a2a',
+    }));
+  }
   meta.embers += world.embersEarned;
   meta.bestDepth = Math.max(meta.bestDepth, world.depth);
   meta.runs++;
@@ -286,8 +315,11 @@ world.playerDied = () => {
 };
 
 // ---------------------------------------------------------------- run setup
-function newRun() {
-  world.player = new Player(WW / 2, WH / 2);
+function newRun(heroId = 'ember') {
+  const hero = HEROES[heroId] || HEROES.ember;
+  world.mode = 'run';
+  world.hero = hero;
+  world.player = new Player(WW / 2, WH / 2, hero);
   world.enemies = [];
   world.ragdolls = [];
   world.texts = [];
@@ -315,14 +347,26 @@ function newRun() {
 
 function nextChamber() {
   world.depth++;
+  syncWeaponTier();
   world.player.hp = Math.min(world.player.maxHp, world.player.hp + 18);
   world.hpLag = world.player.hp;
   world.chamber = new Chamber(world.depth, makeRng(world.rng.int(1, 1e9)));
   world.chamber.start(world);
 }
 
-function pickBoon(i) {
-  const b = world.choice && world.choice[i];
+function syncWeaponTier() {
+  const p = world.player;
+  if (!p) return;
+  const tier = Math.min(3, 1 + Math.floor((world.depth - 1) / 2));
+  if (tier > p.tier) {
+    p.tier = tier;
+    world.addText(p.x, p.y - 28, 'WEAPON EVOLVED', '#ffe28a', 7);
+    world.particles.ring(p.x, p.y, '#ffe28a', 16, 90, 0.5);
+    world.audio.play('pick');
+  }
+}
+
+function pickBoon(i) {  const b = world.choice && world.choice[i];
   if (!b) return;
   b.apply(world.player);
   world.boonIds.push(b.id);
@@ -340,9 +384,24 @@ function tick() {
 
   if (input.tap('mute')) audio.muted = !audio.muted;
 
+  if (world.mode === 'select') {
+    const n = HERO_ORDER.length;
+    if (input.tap('left') || input.tap('up')) world.selectIndex = (world.selectIndex + n - 1) % n;
+    if (input.tap('right') || input.tap('down')) world.selectIndex = (world.selectIndex + 1) % n;
+    if (input.tap('b1')) { newRun(HERO_ORDER[0]); return; }
+    if (input.tap('b2')) { newRun(HERO_ORDER[1]); return; }
+    if (input.tap('b3')) { newRun(HERO_ORDER[2]); return; }
+    if (input.tap('light') || input.tap('confirm') || input.tap('cast')) {
+      audio.init();
+      audio.play('ui');
+      newRun(HERO_ORDER[world.selectIndex]);
+    }
+    return;
+  }
+
   if (world.dead) {
     updateTexts(STEP);
-    if (input.tap('restart', 0.4)) newRun();
+    if (input.tap('restart', 0.4)) newRun(world.hero ? world.hero.id : 'ember');
     return;
   }
 
@@ -435,6 +494,19 @@ function separateBodies() {
   }
 }
 
+function explodeSpell(pr) {
+  if (pr.pull) {
+    for (const e of world.enemies) {
+      if (e.dead || dist(pr.x, pr.y, e.x, e.y) > pr.blast + e.r) continue;
+      const a = angleTo(e.x, e.y, pr.x, pr.y);
+      e.kx += Math.cos(a) * 140;
+      e.ky += Math.sin(a) * 140;
+    }
+  }
+  world.aoe(pr.x, pr.y, pr.blast, pr.dmg, pr.element, { knock: 70 });
+  world.particles.ring(pr.x, pr.y, pr.color, 12, 80, 0.3);
+}
+
 function updateProjectiles(dt) {
   const p = world.player;
   for (let i = world.projectiles.length - 1; i >= 0; i--) {
@@ -446,14 +518,32 @@ function updateProjectiles(dt) {
     if (world.frame % 2 === 0) {
       particles.spawn({ kind: 'spark', x: pr.x, y: pr.y, vx: 0, vy: 0, life: 0.2, color: pr.color, hot: true });
     }
-    let kill = pr.life <= 0 || pr.x < world.bounds.x || pr.x > world.bounds.x + world.bounds.w
+    const out = pr.x < world.bounds.x || pr.x > world.bounds.x + world.bounds.w
       || pr.y < world.bounds.y || pr.y > world.bounds.y + world.bounds.h;
-    if (!kill && p.alive && dist(pr.x, pr.y, p.x, p.y) < pr.r + p.r) {
-      p.hurt(pr.dmg, pr.x, pr.y, world);
-      particles.burst(pr.x, pr.y, { n: 10, color: pr.color, speed: 60, life: 0.35, hot: true });
-      kill = true;
+    let kill = pr.life <= 0 || out;
+
+    if (pr.from === 'player' && !kill) {
+      if (!pr.hitSet) pr.hitSet = new Set();
+      for (const e of world.enemies) {
+        if (e.dead || pr.hitSet.has(e)) continue;
+        if (dist(pr.x, pr.y, e.x, e.y) > pr.r + e.r) continue;
+        pr.hitSet.add(e);
+        if (pr.blast) { explodeSpell(pr); kill = true; break; }
+        world.damageEnemy(e, pr.dmg, Math.atan2(pr.vy, pr.vx), { element: pr.element, knock: 80 });
+        if (!pr.pierce) { kill = true; break; }
+      }
+    } else if (pr.from !== 'player' && !kill && p && p.alive) {
+      if (dist(pr.x, pr.y, p.x, p.y) < pr.r + p.r) {
+        p.hurt(pr.dmg, pr.x, pr.y, world);
+        particles.burst(pr.x, pr.y, { n: 10, color: pr.color, speed: 60, life: 0.35, hot: true });
+        kill = true;
+      }
     }
-    if (kill) world.projectiles.splice(i, 1);
+
+    if (kill) {
+      if (pr.from === 'player' && pr.blast) explodeSpell(pr);
+      world.projectiles.splice(i, 1);
+    }
   }
 }
 
@@ -477,7 +567,7 @@ function render() {
     });
   }
   const p = world.player;
-  if (p.alive) items.push({ y: p.y, f: () => p.draw(actx, world.time) });
+  if (p && p.alive) items.push({ y: p.y, f: () => p.draw(actx, world.time) });
   items.sort((a, b) => a.y - b.y);
   for (const it of items) it.f();
 
@@ -496,7 +586,7 @@ function lights() {
   }
 
   const p = world.player;
-  if (p.alive) {
+  if (p && p.alive) {
     const el = ELEMENTS[p.element] || ELEMENTS.fire;
     lightAdd(p.x, p.y, 110, el.color, 1);
   }
@@ -566,7 +656,7 @@ function composite() {
 
   // low-health heartbeat
   const p = world.player;
-  if (p.alive && p.hp / p.maxHp < 0.3) {
+  if (p && p.alive && p.hp / p.maxHp < 0.3) {
     const beat = Math.pow(Math.abs(Math.sin(world.time * 4)), 3);
     const g = vctx.createRadialGradient(SW / 2, SH / 2, SH * 0.3, SW / 2, SH / 2, SH * 0.75);
     g.addColorStop(0, 'rgba(0,0,0,0)');
@@ -615,6 +705,8 @@ window.__game = {
   set(o) { Object.assign(world, o); },
   spawn(type, x, y) { world.spawnEnemy(type, x, y); },
   spawnBoss(x = 320, y = 110) { world.spawnBoss(x, y); },
+  start(heroId = 'ember') { newRun(heroId); },
+  select(i) { world.selectIndex = i; },
   resume() { manual = false; },
 };
 window.__step = (n = 1) => {
@@ -624,7 +716,7 @@ window.__step = (n = 1) => {
   composite();
 };
 
-newRun();
+world.chamber = new Chamber(1, makeRng(world.rng.int(1, 1e9)));
 render();
 composite();
 requestAnimationFrame(loop);

@@ -4,6 +4,7 @@
 import { SW, SH, PX, DEPTHS } from './config.js';
 import { ELEMENTS } from './elements.js';
 import { BOONS } from './boons.js';
+import { HEROES, HERO_ORDER } from './heroes.js';
 
 const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
 
@@ -35,9 +36,14 @@ function wrap(ctx, str, maxW, size) {
 const RARITY = { common: '#9aa8c8', rare: '#6fd0ff', element: '#ffcf6d' };
 
 export function drawHUD(ctx, world) {
-  const p = world.player;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
+  if (world.mode === 'select' || !world.player) {
+    drawSelect(ctx, world);
+    ctx.restore();
+    return;
+  }
+  const p = world.player;
 
   // ---- floating world text (damage numbers, status words)
   for (const t of world.texts) {
@@ -76,6 +82,7 @@ export function drawHUD(ctx, world) {
   ctx.fillStyle = el.glow;
   ctx.beginPath(); ctx.arc(ox, oy, 12 + Math.sin(world.time * 5) * 2, 0, Math.PI * 2); ctx.fill();
   text(ctx, el.name.toUpperCase(), ox, oy + 40, 10, el.light, 'center');
+  text(ctx, p.weaponName.toUpperCase(), ox, oy + 54, 8, '#8c98b8', 'center');
 
   // ---- dash pips
   for (let i = 0; i < p.dash.max; i++) {
@@ -193,6 +200,7 @@ function drawPause(ctx, world) {
   ctx.fillStyle = 'rgba(4,6,10,0.78)';
   ctx.fillRect(0, 0, SW, SH);
   text(ctx, 'PAUSED', SW / 2, SH / 2 - 120, 46, '#f0e6cc', 'center');
+  text(ctx, `${world.hero ? world.hero.name : ''} · ${world.player.weaponName.toUpperCase()} · DEPTH ${world.depth}`, SW / 2, SH / 2 - 80, 13, '#8c98b8', 'center');
   const lines = [
     'WASD / ARROWS   move',
     'J               attack (3-hit chain)',
@@ -209,7 +217,77 @@ function drawDeath(ctx, world) {
   ctx.fillStyle = 'rgba(10,2,6,0.78)';
   ctx.fillRect(0, 0, SW, SH);
   text(ctx, 'YOU FELL', SW / 2, SH / 2 - 90, 52, '#ff5d6c', 'center');
-  text(ctx, `DEPTH ${world.depth} · ${world.player.kills} SLAIN`, SW / 2, SH / 2 - 30, 18, '#d8b0b8', 'center');
+  text(ctx, `${world.hero ? world.hero.name + ' · ' : ''}DEPTH ${world.depth} · ${world.player.kills} SLAIN`, SW / 2, SH / 2 - 30, 18, '#d8b0b8', 'center');
   text(ctx, `+${world.embersEarned} EMBERS BANKED`, SW / 2, SH / 2 + 10, 16, '#ffcf6d', 'center');
   text(ctx, 'PRESS R TO RISE AGAIN', SW / 2, SH / 2 + 80, 18, '#f0e6cc', 'center');
+}
+
+function drawSelect(ctx, world) {
+  ctx.fillStyle = 'rgba(4,6,10,0.6)';
+  ctx.fillRect(0, 0, SW, SH);
+
+  text(ctx, 'PRIMAL RIFT', SW / 2, 140, 64, '#f0e6cc', 'center');
+  text(ctx, 'CHOOSE YOUR RIFTWALKER', SW / 2, 196, 15, '#8c98b8', 'center');
+
+  const cw = 360, ch = 440, gap = 44;
+  const total = HERO_ORDER.length * cw + (HERO_ORDER.length - 1) * gap;
+  const x0 = (SW - total) / 2;
+
+  HERO_ORDER.forEach((id, i) => {
+    const h = HEROES[id];
+    const el = ELEMENTS[h.element];
+    const x = x0 + i * (cw + gap);
+    const y = 290;
+    const on = i === world.selectIndex;
+
+    ctx.fillStyle = on ? 'rgba(22,28,44,0.97)' : 'rgba(12,16,26,0.9)';
+    ctx.fillRect(x, y, cw, ch);
+    ctx.strokeStyle = on ? el.light : '#2a3346';
+    ctx.lineWidth = on ? 3 : 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
+    if (on) {
+      ctx.globalAlpha = 0.1;
+      ctx.fillStyle = el.color;
+      ctx.fillRect(x, y, cw, ch);
+      ctx.globalAlpha = 1;
+    }
+
+    const ex = x + cw / 2, ey = y + 70;
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = el.dark;
+    ctx.fillRect(-30, -30, 60, 60);
+    ctx.fillStyle = el.color;
+    ctx.fillRect(-22, -22, 44, 44);
+    ctx.fillStyle = el.glow;
+    ctx.fillRect(-12, -12, 24, 24);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(-5, -5, 10, 10);
+    ctx.restore();
+
+    text(ctx, h.name, x + cw / 2, y + 150, 30, on ? '#fff' : '#c8d0e0', 'center');
+    text(ctx, h.title.toUpperCase(), x + cw / 2, y + 178, 10, el.light, 'center');
+    text(ctx, `${h.range} · ${h.weapon.toUpperCase()}`, x + cw / 2, y + 204, 10, '#8c98b8', 'center');
+
+    let ly = y + 244;
+    for (const line of wrap(ctx, h.blurb, cw - 64, 13)) {
+      text(ctx, line, x + cw / 2, ly, 13, '#b8c2dc', 'center', '500');
+      ly += 22;
+    }
+
+    const bar = (label, val, max, yy, color) => {
+      text(ctx, label, x + 40, yy, 9, '#6c7893', 'left');
+      ctx.fillStyle = '#1a2232';
+      ctx.fillRect(x + 40, yy + 10, cw - 80, 5);
+      ctx.fillStyle = color;
+      ctx.fillRect(x + 40, yy + 10, (cw - 80) * Math.min(1, val / max), 5);
+    };
+    bar('VITALITY', h.hp, 130, y + 330, '#ff5d6c');
+    bar('MOBILITY', h.speed, 115, y + 362, '#6fd0ff');
+
+    text(ctx, String(i + 1), x + cw / 2, y + ch - 34, 18, on ? el.light : '#5a6888', 'center');
+  });
+
+  text(ctx, '← → SELECT   ·   J / ENTER CONFIRM   ·   1 2 3 QUICK PICK', SW / 2, 810, 13, '#6c7893', 'center');
 }

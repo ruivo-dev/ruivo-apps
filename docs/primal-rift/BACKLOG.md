@@ -33,7 +33,7 @@ Last updated: 2026-12-19
 | PR-003 | Arena props: pillars, rubble, breakables | WS-1 | todo | — |
 | PR-004 | Options menu (shake, mute, pixel scale) | WS-1 | todo | — |
 | PR-010 | Player controller: move, 3-hit chain, dash i-frames, cast | WS-2 | done | orchestrator |
-| PR-011 | Six elements: distinct statuses, casts, feedback | WS-2 | blocked | elements-agent |
+| PR-011 | Six elements: distinct statuses, casts, feedback | WS-2 | done | orchestrator (agents blocked) |
 | PR-012 | Element reactions (soak+shock, burn+gust, mark amp) | WS-2 | done | orchestrator |
 | PR-013 | Heavy attack and charged cast | WS-2 | todo | — |
 | PR-014 | Deflect/parry enemy projectiles with attacks | WS-2 | todo | — |
@@ -58,6 +58,13 @@ Last updated: 2026-12-19
 | PR-070 | Headless Playwright smoke run (boot → fight → boons → depth) | WS-8 | done | orchestrator |
 | PR-071 | Deterministic replay regression tests | WS-8 | todo | — |
 | PR-072 | Balance pass: enemy pressure is too low (bot cleared depth 3 at 85 HP) | WS-8 | todo | — |
+| PR-080 | Hero/weapon framework + character select (Ember, Tide, Gale) | WS-2 | done | orchestrator |
+| PR-081 | Ranged elemental casts (bolt, wave, spikes, vortex, chain, pull bolt) | WS-2 | done | orchestrator |
+| PR-082 | Weapon evolution tiers (3 per run, announced) | WS-2 | done | orchestrator |
+| PR-083 | Hero element vs. boon infusion identity (element boons currently replace the hero element) | WS-5 | todo | — |
+| PR-084 | Character-select portraits and hero-specific idle art | WS-6 | todo | — |
+| PR-085 | Add Stone, Storm and Null heroes | WS-2 | todo | — |
+| PR-086 | Per-weapon balance (bow/melee dps, kiting viability) | WS-8 | todo | — |
 
 ---
 
@@ -77,6 +84,12 @@ Last updated: 2026-12-19
 
 ## Log
 
+- **2026-12-19 (later)** — Combat identity v2: hero/weapon framework and
+  character select (Ember = close blade, Tide = mid spear, Gale = long bow);
+  ranged elemental casts; three-tier weapon evolution. Ragdoll corpses parked
+  (`ragdollsEnabled = false`) since they didn't match monster silhouettes.
+  Headless checks: all three kits damage and kill a dummy, Gale run reached
+  depth 4 with a tier-2 weapon, no page errors.
 - **2026-12-19 (later)** — Orchestrator continued solo: elemental reactions
   (conduct / firestorm / mud / detonate) wired into damage; enemy reach and
   strike lunge tuned (bot now ends the 3-depth run at ~80 HP); Rift Warden boss

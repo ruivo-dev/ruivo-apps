@@ -7,7 +7,7 @@ export const ELEMENTS = {
     color: '#ff7a3c', dark: '#8e2f18', light: '#ffd9a0', glow: '#ff5a1f',
     status: 'burn',
     blurb: 'Burns. Damage over time that stacks with aggression.',
-    cast: { kind: 'nova', radius: 46, dmg: 16, cd: 1.6 },
+    cast: { kind: 'bolt', radius: 40, dmg: 16, cd: 1.6, range: 90 },
     dash: { kind: 'trail', dmg: 8 },
   },
   water: {
@@ -15,7 +15,7 @@ export const ELEMENTS = {
     color: '#3aa0ff', dark: '#163e6e', light: '#a8dcff', glow: '#2f8cff',
     status: 'soak',
     blurb: 'Soaks. Slows, and conducts lightning between wet foes.',
-    cast: { kind: 'wave', radius: 58, dmg: 10, cd: 1.4 },
+    cast: { kind: 'wave', radius: 80, dmg: 10, cd: 1.4, range: 45 },
     dash: { kind: 'wave', dmg: 6 },
   },
   earth: {
@@ -23,7 +23,7 @@ export const ELEMENTS = {
     color: '#b98a4a', dark: '#573d20', light: '#e8c48c', glow: '#d19a4e',
     status: 'quake',
     blurb: 'Quakes. Heavy poise damage; shatters armored foes.',
-    cast: { kind: 'spikes', radius: 40, dmg: 22, cd: 1.9 },
+    cast: { kind: 'spikes', radius: 40, dmg: 22, cd: 1.9, range: 55 },
     dash: { kind: 'slam', dmg: 12 },
   },
   wind: {
@@ -31,7 +31,7 @@ export const ELEMENTS = {
     color: '#6fe8c0', dark: '#1d5e4c', light: '#c8fff0', glow: '#4fe0b0',
     status: 'gust',
     blurb: 'Gusts. Hurls foes away and feeds your own momentum.',
-    cast: { kind: 'vortex', radius: 52, dmg: 8, cd: 1.2 },
+    cast: { kind: 'vortex', radius: 85, dmg: 8, cd: 1.2, range: 55 },
     dash: { kind: 'blink', dmg: 4 },
   },
   lightning: {
@@ -39,7 +39,7 @@ export const ELEMENTS = {
     color: '#ffe66d', dark: '#6e5a12', light: '#fffbe0', glow: '#ffd633',
     status: 'shock',
     blurb: 'Shocks. Arcs to nearby foes, and farther through soaked ones.',
-    cast: { kind: 'chain', radius: 70, dmg: 14, cd: 1.5 },
+    cast: { kind: 'chain', radius: 150, dmg: 14, cd: 1.5, range: 150 },
     dash: { kind: 'zap', dmg: 10 },
   },
   void: {
@@ -47,7 +47,7 @@ export const ELEMENTS = {
     color: '#c07aff', dark: '#3f1d63', light: '#ecc8ff', glow: '#a64dff',
     status: 'mark',
     blurb: 'Marks. Marked foes take extra damage from everything.',
-    cast: { kind: 'pull', radius: 64, dmg: 9, cd: 1.8 },
+    cast: { kind: 'bolt', radius: 46, dmg: 9, cd: 1.8, range: 80, pull: true },
     dash: { kind: 'phase', dmg: 6 },
   },
 };

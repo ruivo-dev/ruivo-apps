@@ -73,14 +73,37 @@ Six attunements. One is equipped at a time; boons can switch it mid-run.
 **Reactions** (planned, PR-012): Water + Lightning = chain through soaked foes;
 Fire + Wind = spreading burn; Earth + Soaked = mud slow; Void + any = amplified.
 
-## 6. The Riftwalker
+## 6. Riftwalkers (heroes)
 
-- Glass-cannon generalist. 100 HP, 3 dash charges, no weapon lock.
-- Light chain: 13 / 15 / 24 damage, lunging, third hit wide.
-- Dash: 0.16 s of i-frames, damages with the equipped element, leaves after-images.
-- Cast: element-specific, ~1.2–1.9 s cooldown.
+Character-first design: you pick a Riftwalker at the start of a run; a hero is
+an **element + weapon family + range band**.
+
+| Hero | Element | Weapon | Range | Identity |
+|---|---|---|---|---|
+| Ember | Fire | Cinderblade | Close | fast 3-hit chain, burn stacks |
+| Tide | Water | Tidal Trident | Mid | piercing thrusts, soak |
+| Gale | Wind | Storm Bow | Long | piercing arrows, knockback |
+
+Later heroes: **Stone** (Earth, quake gauntlets), **Storm** (Lightning, arc
+wand), **Null** (Void, rift scythe).
+
+Shared kit:
+- 3 dash charges, 0.16 s of i-frames, elemental dash damage, after-images.
+- One ranged elemental cast on `K`, ~1.2–1.9 s cooldown, scaled by weapon tier.
 - Boon stats: damage, speed, crit, max HP, dash charges, lifesteal, cast speed,
   knockback, armor.
+
+**Weapon evolution:** each weapon has three tiers per run
+(e.g. Cinderblade → Blazing Edge → Phoenix Fang). Tiers raise damage and reach,
+and the third tier makes the finisher detonate your element. Tier ups happen as
+depth increases and are announced in the HUD.
+
+## 6a. Parked: ragdoll corpses
+
+Verlet ragdolls exist in `js/ragdoll.js` but corpse spawning is disabled
+(`world.ragdollsEnabled = false`): humanoid corpses did not match the monster
+silhouettes. Deaths are matching elemental shatters for now; the physics module
+stays for future props/objects.
 
 ## 7. Bestiary (planned)
 

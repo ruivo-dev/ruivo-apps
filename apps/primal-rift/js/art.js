@@ -101,9 +101,50 @@ export function drawPlayer(ctx, p, time) {
   pxCircle(ctx, x, y - 2, 1.6, el.glow);
   if (pulse > 0.8) pxCircle(ctx, x, y - 2, 0.7, '#fff');
 
-  // weapon: a crescent wake during a swing, resting blade otherwise
+  // hero accent
+  if (p.heroId === 'ember') {
+    const fl = Math.sin(time * 12) > 0 ? 1 : 0;
+    pxRect(ctx, x - 1, y - 13 - fl, 2, 2, el.light);
+    pxRect(ctx, x, y - 15 - fl, 1, 2, '#fff2c0');
+  } else if (p.heroId === 'tide') {
+    pxRect(ctx, x - 4, y - 10, 8, 1, el.light);
+    pxRect(ctx, x - 2, y - 12, 4, 2, el.dark);
+  } else if (p.heroId === 'gale') {
+    pxLine(ctx, x - 5, y - 6, x - 9, y - 2, 1, el.light);
+    pxLine(ctx, x - 5, y - 4, x - 10, y + 1, 1, el.dark);
+  }
+
+  // weapon, per family
   const atk = p.atk;
-  if (atk && atk.t >= 0) {
+  const swinging = atk && atk.t >= 0;
+  if (p.wtype === 'bow') {
+    const a = p.dirAngle;
+    const side = a + Math.PI / 2;
+    for (let i = -2; i <= 2; i++) {
+      const aa = side + i * 0.22;
+      pxRect(ctx, x + Math.cos(aa) * 6, y - 1 + Math.sin(aa) * 6, 1, 1, '#8a6a3a');
+    }
+    pxLine(ctx, x + Math.cos(side) * 6, y - 1 + Math.sin(side) * 6,
+      x - Math.cos(side) * 6, y - 1 - Math.sin(side) * 6, 1, '#d8c8a0');
+    if (swinging) {
+      const k = Math.min(1, atk.t / atk.dur);
+      if (k < 0.7) {
+        pxLine(ctx, x + Math.cos(a) * 4, y - 1 + Math.sin(a) * 4,
+          x + Math.cos(a) * (10 + k * 10), y - 1 + Math.sin(a) * (10 + k * 10), 1, el.light);
+        ctx.globalAlpha = 0.5 * (1 - k);
+        pxLine(ctx, x, y - 1, x + Math.cos(a) * 22, y - 1 + Math.sin(a) * 22, 1, '#fff');
+        ctx.globalAlpha = 1;
+      }
+    }
+  } else if (p.wtype === 'spear') {
+    const a = swinging ? atk.angle : p.dirAngle;
+    const k = swinging ? Math.min(1, atk.t / atk.dur) : 0;
+    const reach = 11 + (swinging ? Math.sin(k * Math.PI) * 16 : 0);
+    pxLine(ctx, x - Math.cos(a) * 3, y - 1 - Math.sin(a) * 3,
+      x + Math.cos(a) * reach, y - 1 + Math.sin(a) * reach, 1, '#c8b890');
+    pxLine(ctx, x + Math.cos(a) * reach, y - 1 + Math.sin(a) * reach,
+      x + Math.cos(a) * (reach + 4), y - 1 + Math.sin(a) * (reach + 4), 2, el.glow);
+  } else if (swinging) {
     const k = Math.min(1, atk.t / atk.dur);
     const a = atk.angle - 1.15 + k * 2.3;
     const len = 15 - k * 3;

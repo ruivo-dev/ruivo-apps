@@ -1,29 +1,32 @@
-// The Riftwalker: top-down movement, a three-hit light chain, an elemental
-// cast and a charge-based dash with i-frames. All timing is in fixed steps.
+// The Riftwalker: one controller, three weapon families (blade / spear / bow).
+// Movement, dash and the attack timeline are shared; the hero's chain data and
+// weapon type decide what a swing actually does.
 
 import { ELEMENTS } from './elements.js';
+import { HEROES } from './heroes.js';
 import { drawPlayer } from './art.js';
 import { clamp, dist, angleTo } from './rng.js';
 
-const CHAIN = [
-  { dur: 0.26, a0: 0.07, a1: 0.15, reach: 30, arc: 1.5, dmg: 13, lunge: 70 },
-  { dur: 0.28, a0: 0.08, a1: 0.17, reach: 33, arc: 1.6, dmg: 15, lunge: 80 },
-  { dur: 0.40, a0: 0.13, a1: 0.25, reach: 38, arc: 1.9, dmg: 24, lunge: 110 },
-];
-
 export class Player {
-  constructor(x, y) {
+  constructor(x, y, hero = HEROES.ember) {
+    this.hero = hero;
+    this.heroId = hero.id;
+    this.wtype = hero.wtype;
+    this.element = hero.element;
+    this.chain = hero.chain;
+    this.tier = 1;
+    this.range = hero.range;
+
     this.x = x; this.y = y;
     this.vx = 0; this.vy = 0;
     this.r = 6;
-    this.maxHp = 100; this.hp = 100;
-    this.speed = 96;
+    this.maxHp = hero.hp; this.hp = hero.hp;
+    this.speed = hero.speed;
     this.dirAngle = 0;
     this.moving = 0;
     this.iframes = 0;
     this.hurtT = 0;
     this.kills = 0;
-    this.element = 'fire';
     this.trail = [];
     this.bob = 0;
 
@@ -41,14 +44,17 @@ export class Player {
       lifesteal: 0,
       castCdMul: 1,
       knockMul: 1,
+      armor: 0,
     };
   }
 
   get alive() { return this.hp > 0; }
+  get weaponName() { return this.hero.tierNames[Math.min(2, this.tier - 1)]; }
+  tierMul() { return 1 + (this.tier - 1) * 0.25; }
 
   faceNearest(world) {
     let best = null;
-    let bd = 90;
+    let bd = this.wtype === 'bow' ? 260 : 90;
     for (const e of world.enemies) {
       if (e.dead) continue;
       const d = dist(this.x, this.y, e.x, e.y);
@@ -65,7 +71,6 @@ export class Player {
     if (this.castCd > 0) this.castCd -= dt;
     if (this.chainT > 0) this.chainT -= dt; else this.atk.chain = 0;
 
-    // dash recharge
     if (this.dash.charges < this.dash.max) {
       this.dash.cd -= dt;
       if (this.dash.cd <= 0) {
@@ -74,7 +79,6 @@ export class Player {
       }
     }
 
-    // afterimages
     for (let i = this.trail.length - 1; i >= 0; i--) {
       this.trail[i].life -= dt;
       if (this.trail[i].life <= 0) this.trail.splice(i, 1);
@@ -82,7 +86,6 @@ export class Player {
 
     const ax = input.axis();
 
-    // dash: overrides movement
     if (this.dash.t > 0) {
       this.dash.t -= dt;
       this.x += this.dash.dx * dt * (0.6 + 0.4 * (this.dash.t / 0.16));
@@ -90,7 +93,6 @@ export class Player {
       if (Math.floor(this.dash.t * 60) % 2 === 0) {
         this.trail.push({ x: this.x, y: this.y, life: 0.22, max: 0.22 });
       }
-      // elemental dash damage once per enemy
       if (this.dash.hit) {
         for (const e of world.enemies) {
           if (e.dead || this.dash.hit.has(e)) continue;
@@ -118,7 +120,6 @@ export class Player {
       }
     }
 
-    // lunge during an attack
     if (this.atk.t >= 0 && this.atk.lungeX) {
       this.x += this.atk.lungeX * dt;
       this.y += this.atk.lungeY * dt;
@@ -126,33 +127,32 @@ export class Player {
       this.atk.lungeY *= 0.8;
     }
 
-    // attack timeline
     if (this.atk.t >= 0) {
       this.atk.t += dt;
-      const k = this.atk.chain;
-      const c = CHAIN[k];
+      const c = this.chain[Math.min(this.atk.chain, this.chain.length - 1)];
       if (this.atk.hit === null && this.atk.t >= c.a0) {
         this.atk.hit = new Set();
         world.audio.play('swing');
+        if (c.shot) this.shoot(world, c);
+        // tier-3 finishers detonate
+        if (this.tier >= 3 && this.atk.chain === this.chain.length - 1) {
+          world.aoe(this.x + Math.cos(this.atk.angle) * 18, this.y + Math.sin(this.atk.angle) * 18,
+            30, 9 * this.stats.dmgMul, this.element, { knock: 100 });
+        }
       }
-      if (this.atk.hit && this.atk.t <= c.a1) {
-        this.sweep(world, c);
-      }
+      if (!c.shot && this.atk.hit && this.atk.t <= c.a1) this.sweep(world, c);
       if (this.atk.t >= this.atk.dur) {
         this.atk.t = -1;
         this.atk.hit = null;
       }
     }
 
-    // actions
     if (input.tap('light')) this.tryAttack(world);
     if (input.tap('dash')) this.tryDash(input);
     if (input.tap('cast')) this.tryCast(world);
 
-    // auto-face when standing still
     if (!this.moving && this.atk.t < 0) this.faceNearest(world);
 
-    // clamp to the arena
     const b = world.bounds;
     this.x = clamp(this.x, b.x + this.r, b.x + b.w - this.r);
     this.y = clamp(this.y, b.y + this.r, b.y + b.h - this.r);
@@ -160,10 +160,11 @@ export class Player {
 
   tryAttack(world) {
     if (this.dash.t > 0) return;
-    const canChain = this.atk.t >= 0 && this.atk.t > CHAIN[this.atk.chain].a1;
+    const cur = this.atk.t >= 0 ? this.chain[Math.min(this.atk.chain, this.chain.length - 1)] : null;
+    const canChain = this.atk.t >= 0 && this.atk.t > cur.a1;
     if (this.atk.t >= 0 && !canChain) return;
-    const chain = canChain ? Math.min(2, this.atk.chain + 1) : 0;
-    const c = CHAIN[chain];
+    const chain = canChain ? Math.min(this.chain.length - 1, this.atk.chain + 1) : 0;
+    const c = this.chain[chain];
     this.atk = {
       t: 0, dur: c.dur, chain, angle: this.dirAngle, hit: null,
       lungeX: Math.cos(this.dirAngle) * c.lunge,
@@ -175,28 +176,45 @@ export class Player {
   }
 
   sweep(world, c) {
+    const reach = c.reach * this.tierMul();
     for (const e of world.enemies) {
       if (e.dead || this.atk.hit.has(e)) continue;
       const d = dist(this.x, this.y, e.x, e.y);
-      if (d > c.reach + e.r) continue;
+      if (d > reach + e.r) continue;
       let da = Math.atan2(e.y - this.y, e.x - this.x) - this.atk.angle;
       da = Math.atan2(Math.sin(da), Math.cos(da));
       if (Math.abs(da) > c.arc / 2) continue;
       this.atk.hit.add(e);
       const crit = Math.random() < this.stats.crit;
-      const dmg = c.dmg * this.stats.dmgMul * (crit ? 1.8 : 1);
+      const dmg = c.dmg * this.stats.dmgMul * this.tierMul() * (crit ? 1.8 : 1);
       const ang = Math.atan2(e.y - this.y, e.x - this.x);
       world.damageEnemy(e, dmg, ang, { element: this.element, crit, chain: c.chain });
       if (this.stats.lifesteal && this.hp < this.maxHp) {
         this.hp = Math.min(this.maxHp, this.hp + dmg * this.stats.lifesteal);
       }
     }
-    // kick corpses and loose debris around
-    for (const rd of world.ragdolls) {
-      const d = dist(this.x, this.y, rd.p[1].x, rd.p[1].y);
-      if (d < c.reach + 6) {
-        rd.kick(Math.cos(this.atk.angle) * 70, Math.sin(this.atk.angle) * 70);
-      }
+  }
+
+  shoot(world, c) {
+    const n = c.shots || 1;
+    const a = this.atk.angle;
+    const el = ELEMENTS[this.element] || ELEMENTS.fire;
+    for (let i = 0; i < n; i++) {
+      const spread = n > 1 ? (i - (n - 1) / 2) * 0.1 : 0;
+      const aa = a + spread;
+      world.spawnProjectile({
+        x: this.x + Math.cos(aa) * 8,
+        y: this.y + Math.sin(aa) * 8,
+        vx: Math.cos(aa) * 280,
+        vy: Math.sin(aa) * 280,
+        r: 5,
+        dmg: c.dmg * this.stats.dmgMul * this.tierMul(),
+        life: (c.reach || 180) / 280,
+        color: el.glow,
+        from: 'player',
+        element: this.element,
+        pierce: true,
+      });
     }
   }
 
