@@ -218,7 +218,7 @@ export class Player {
         infuse: this.infuse,
         crit,
         chain: c.chain,
-        poiseMul: isFinisher ? (f.finisherPoiseMul || 1) : 1,
+        poiseMul: (isFinisher ? (f.finisherPoiseMul || 1) : 1) * (this.wtype === 'fist' ? 1.4 : 1),
         heavy: isFinisher,
       });
       if (f.burnSpread && (this.element === 'fire' || this.infuse === 'fire')) {

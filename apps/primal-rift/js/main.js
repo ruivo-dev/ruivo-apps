@@ -600,6 +600,7 @@ function tick() {
     if (input.tap('b1')) { newRun(HERO_ORDER[0]); return; }
     if (input.tap('b2')) { newRun(HERO_ORDER[1]); return; }
     if (input.tap('b3')) { newRun(HERO_ORDER[2]); return; }
+    if (input.tap('b4')) { newRun(HERO_ORDER[3]); return; }
     if (input.tap('light') || input.tap('confirm') || input.tap('cast')) {
       audio.init();
       music.start(audio);

@@ -95,6 +95,11 @@ const HERO_LOOK = {
     trim: '#d8fff0', metal: BONE, metalD: '#6a5a40', eye: '#e8fff8',
     stance: 3,
   },
+  stone: {
+    cloth: '#6a5236', clothD: '#3a2c1c', clothL: '#b08a5a',
+    trim: '#e8c48c', metal: '#a8a090', metalD: '#4a4034', eye: '#ffe6b0',
+    stance: 5,
+  },
 };
 
 function heroKey(p) {
@@ -135,6 +140,7 @@ export function drawPlayer(ctx, p, time) {
   const swinging = p.atk && p.atk.t >= 0;
   if (p.wtype === 'bow') drawBow(ctx, x, y, el, L, time, p, a, swinging);
   else if (p.wtype === 'spear') drawTrident(ctx, x, y, el, L, time, p, a, swinging);
+  else if (p.wtype === 'fist') drawFist(ctx, x, y, el, L, time, p, a, swinging);
   else drawBlade(ctx, x, y, el, L, time, p, a, swinging);
 
   // hurt flash: a hot ring plus a light wash, so the silhouette survives
@@ -309,8 +315,35 @@ function drawBlade(ctx, x, y, el, L, time, p, a, swinging) {
   tierSpark(ctx, tx, ty, el, p.tier, time);
 }
 
-function drawTrident(ctx, x, y, el, L, time, p, a, swinging) {
+function drawFist(ctx, x, y, el, L, time, p, a, swinging) {
   const atk = p.atk;
+  const k = swinging && atk.dur > 0 ? Math.min(1, atk.t / atk.dur) : 0;
+  const aim = swinging ? atk.angle : a;
+  const ext = swinging ? 5 + Math.sin(k * Math.PI) * 10 : 4;
+
+  for (const off of [-0.42, 0.42]) {
+    const aa = aim + off;
+    const gx = x + Math.cos(aa) * ext;
+    const gy = y - 2 + Math.sin(aa) * ext;
+    pxRect(ctx, gx - 2, gy - 2, 4, 4, L.metalD);
+    pxRect(ctx, gx - 1, gy - 2, 3, 3, el.color);
+    pxRect(ctx, gx, gy - 2, 1, 1, el.light);
+    pxRect(ctx, gx - 1, gy + 1, 3, 1, '#3a2c1c');
+  }
+
+  if (swinging && k > 0.3) {
+    const cx = x + Math.cos(aim) * 9;
+    const cy = y - 2 + Math.sin(aim) * 9;
+    ctx.globalAlpha = (1 - k) * 0.8;
+    pxRing(ctx, cx, cy, 6 + k * 5, el.light);
+    if (atk.chain === 2) pxRing(ctx, cx, cy, 9 + k * 6, el.color);
+    ctx.globalAlpha = 1;
+  }
+
+  tierSpark(ctx, x + Math.cos(aim) * (ext + 4), y - 2 + Math.sin(aim) * (ext + 4), el, p.tier, time);
+}
+
+function drawTrident(ctx, x, y, el, L, time, p, a, swinging) {  const atk = p.atk;
   let aim = a;
   let reach = 12;
   if (swinging && atk.dur > 0) {

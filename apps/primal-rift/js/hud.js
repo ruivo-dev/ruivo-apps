@@ -488,5 +488,5 @@ function drawSelect(ctx, world) {
     text(ctx, String(i + 1), x + cw / 2, y + ch - 34, 18, on ? el.light : '#5a6888', 'center');
   });
 
-  text(ctx, '← → SELECT   ·   J / ENTER CONFIRM   ·   1 2 3 QUICK PICK', SW / 2, 810, 13, '#6c7893', 'center');
+  text(ctx, '← → SELECT   ·   J / ENTER CONFIRM   ·   1–4 QUICK PICK', SW / 2, 810, 13, '#6c7893', 'center');
 }

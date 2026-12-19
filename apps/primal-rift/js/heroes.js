@@ -64,6 +64,25 @@ export const HEROES = {
       { dur: 0.38, a0: 0.13, a1: 0.15, reach: 240, arc: 0, dmg: 26, lunge: 0, shot: true, shots: 2 },
     ],
   },
+
+  stone: {
+    id: 'stone',
+    name: 'STONE',
+    title: 'The Quakefist',
+    element: 'earth',
+    weapon: 'Quake Gauntlets',
+    wtype: 'fist',
+    range: 'CLOSE',
+    blurb: 'A mountain that punches back. Slow, heavy blows that shatter poise and shake the floor.',
+    hp: 130,
+    speed: 82,
+    tierNames: ['Quake Gauntlets', 'Tectonic Fists', 'Worldbreaker'],
+    chain: [
+      { dur: 0.32, a0: 0.11, a1: 0.19, reach: 26, arc: 1.7, dmg: 18, lunge: 70 },
+      { dur: 0.36, a0: 0.12, a1: 0.21, reach: 28, arc: 1.8, dmg: 20, lunge: 80 },
+      { dur: 0.50, a0: 0.19, a1: 0.33, reach: 32, arc: 2.2, dmg: 34, lunge: 110 },
+    ],
+  },
 };
 
-export const HERO_ORDER = ['ember', 'tide', 'gale'];
+export const HERO_ORDER = ['ember', 'tide', 'gale', 'stone'];
