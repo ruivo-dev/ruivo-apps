@@ -1,10 +1,11 @@
 // All DOM UI: menu, class select, HUD, upgrade cards, pause, descend, game over.
 
 import { bus } from "./bus.js";
-import { CLASS_LIST } from "./classes.js";
+import { CLASS_LIST, CLASSES } from "./classes.js";
 import { RARITY } from "./upgrades.js";
 import { audio } from "./audio.js";
 import { loadSave } from "./save.js";
+import { META_UPGRADES, getMetaRank, metaById, nextRankCost, buyMeta } from "./meta.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -21,7 +22,7 @@ const RARITY_CLASS = { common: "r-common", rare: "r-rare", epic: "r-epic" };
 export class UI {
   constructor() {
     this.screens = {};
-    for (const id of ["menu", "class", "upgrades", "pause", "descend", "over", "how"]) {
+    for (const id of ["menu", "class", "shop", "upgrades", "pause", "descend", "over", "how"]) {
       this.screens[id] = $(`screen-${id}`);
     }
     this.hud = $("hud");
@@ -45,6 +46,31 @@ export class UI {
     $("btn-play").addEventListener("click", () => {
       audio.play("click");
       this.show("class");
+    });
+    $("btn-shop").addEventListener("click", () => {
+      audio.play("click");
+      this.renderShop();
+      this.show("shop");
+    });
+    $("btn-shop-close").addEventListener("click", () => {
+      audio.play("click");
+      this.show("menu");
+      this.refreshMenu();
+    });
+    $("shop-cards").addEventListener("click", (e) => {
+      const card = e.target.closest("[data-meta]");
+      if (!card) return;
+      const upg = metaById(card.dataset.meta);
+      const result = buyMeta(card.dataset.meta);
+      if (result.ok) {
+        audio.play("upgrade");
+        this.toast(`${upg?.name ?? "Upgrade"} · rank ${result.rank}`);
+      } else {
+        audio.play("click");
+        this.toast(result.reason === "maxed" ? "Already maxed" : "Not enough gloam");
+      }
+      this.renderShop();
+      this.refreshMenu();
     });
     $("btn-how").addEventListener("click", () => this.show("how"));
     $("btn-how-close").addEventListener("click", () => this.show("menu"));
@@ -200,6 +226,36 @@ export class UI {
     $("menu-best").textContent = save.bestFloor ?? 0;
     $("menu-gloam").textContent = save.gloam ?? 0;
     $("menu-runs").textContent = save.runs ?? 0;
+  }
+
+  renderShop() {
+    const gloam = loadSave().gloam ?? 0;
+    $("shop-gloam").textContent = gloam;
+    $("shop-cards").innerHTML = META_UPGRADES.map((upg) => {
+      const rank = getMetaRank(upg.id);
+      const cost = nextRankCost(upg);
+      const maxed = cost === null;
+      const affordable = !maxed && gloam >= cost;
+      const state = maxed ? "is-maxed" : affordable ? "is-affordable" : "is-locked";
+      const cls = upg.classId ? CLASSES[upg.classId] : null;
+      const pips = Array.from(
+        { length: upg.maxRank },
+        (_, i) => `<i${i < rank ? ' class="is-on"' : ""}></i>`,
+      ).join("");
+      return `
+        <button class="meta-card ${state}" data-meta="${upg.id}" aria-disabled="${maxed || !affordable}">
+          <span class="meta-top">
+            <span class="meta-icon" aria-hidden="true">${upg.icon}</span>
+            <span class="meta-tag"${cls ? ` style="--tag:${cls.css}"` : ""}>${cls ? cls.name : "All classes"}</span>
+          </span>
+          <span class="meta-name">${upg.name}</span>
+          <span class="meta-desc">${upg.desc}</span>
+          <span class="meta-foot">
+            <span class="rank-pips" role="img" aria-label="Rank ${rank} of ${upg.maxRank}">${pips}</span>
+            <span class="meta-buy">${maxed ? "Maxed" : `<span class="shard" aria-hidden="true">◆</span> ${cost}`}</span>
+          </span>
+        </button>`;
+    }).join("");
   }
 
   showUpgrades({ offers, floor, room }) {

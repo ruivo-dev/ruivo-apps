@@ -2,28 +2,56 @@
 
 const KEY = "gloamvault.save.v1";
 
-const DEFAULTS = {
-  gloam: 0,
-  spent: 0,
-  bestFloor: 0,
-  runs: 0,
-  kills: 0,
-  bossKills: 0,
-  totalRooms: 0,
-  classPlays: {},
-  meta: {},
-  muted: false,
+let cache = null;
+
+const isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+// Anything that is not a non-negative finite number becomes the fallback.
+const count = (value, fallback = 0) => {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 };
 
-let cache = null;
+const counterMap = (value) => {
+  const out = {};
+  if (!isRecord(value)) return out;
+  for (const [key, raw] of Object.entries(value)) {
+    const n = count(raw, 0);
+    if (n > 0) out[key] = n;
+  }
+  return out;
+};
+
+// Old, hand-edited or corrupt saves must never break boot: every field is
+// checked against its expected shape and unknown values fall back to defaults.
+export function sanitizeSave(raw) {
+  const src = isRecord(raw) ? raw : {};
+  const meta = {};
+  for (const [id, rank] of Object.entries(counterMap(src.meta))) {
+    meta[id] = rank;
+  }
+  return {
+    gloam: count(src.gloam),
+    spent: count(src.spent),
+    bestFloor: count(src.bestFloor),
+    runs: count(src.runs),
+    kills: count(src.kills),
+    bossKills: count(src.bossKills),
+    totalRooms: count(src.totalRooms),
+    classPlays: counterMap(src.classPlays),
+    meta,
+    muted: src.muted === true,
+  };
+}
 
 export function loadSave() {
   if (cache) return cache;
   try {
     const raw = localStorage.getItem(KEY);
-    cache = raw ? { ...DEFAULTS, ...JSON.parse(raw) } : { ...DEFAULTS };
+    cache = sanitizeSave(raw ? JSON.parse(raw) : null);
   } catch {
-    cache = { ...DEFAULTS };
+    // No localStorage (private mode), unreadable storage or corrupt JSON.
+    cache = sanitizeSave(null);
   }
   return cache;
 }
@@ -40,7 +68,7 @@ export function writeSave(patch = {}) {
 }
 
 export function resetSave() {
-  cache = { ...DEFAULTS };
+  cache = sanitizeSave(null);
   try {
     localStorage.removeItem(KEY);
   } catch {
