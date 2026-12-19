@@ -6,7 +6,15 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.1.0** (in development, not yet deployed)
+Last updated: 2026-12-19 · Current version: **0.2.0 “first flight”** (deploying to `main` → apps.ruivo.dev/skybound)
+
+## 🚀 v0.2.0 — first flight (2026-12-19)
+
+Vertical slice complete and verified end-to-end (headless Chrome smoke:
+menu renders, auto-play reaches hero+city+rings in-world, no console crash;
+mobile 390×844 menu verified). Portal card added; root `CHANGELOG.md` gained
+a SKYBOUND section. Known issues filed: SB-011 (shop cards clipped on
+desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
@@ -46,8 +54,11 @@ Last updated: 2026-12-19 · Current version: **0.1.0** (in development, not yet 
 
 | Item | Work | Branch | Thread |
 |---|---|---|---|
-| SB-001 | Shell: chase camera, HUD, menus, upgrade shop, touch/gamepad input | `sb1-shell` | [SB-001](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:56bd76fb-3aa4-485f-97dd-5bfcb948709c) |
+| SB-006 + SB-011 | Gameplay tuning/missions + shop layout fix | `sb6-tune` | dispatched wave 2 |
+| SB-010 | Cape readability polish | `sb10-cape` | dispatched wave 2 |
 
+Wave 1 complete: SB-001 shell merged (`79dad7c` tip — incl. SB-004 FX hook
+wiring + two merge-compat fixes: world `taken` guard, inverted dashCd).
 Follow-up already queued into SB-001 from SB-005: wire `multipliers()` +
 `buyUpgrade` into the on-screen upgrade shop.
 
