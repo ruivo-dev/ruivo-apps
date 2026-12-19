@@ -78,6 +78,15 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-029 environment art v3** (`5108391`+`5108391`, merged): 3 instanced
+  tower silhouettes w/ facade atlas (12 window patterns, per-instance
+  tint/glow), far silhouette band, 4 hero landmarks flowing with the course
+  (spawn arch concentric with ring 1, megatower, skybridge, hovering titan
+  sign), street atlas v2 on one vertex-tinted ground, rooftop kits, lamp
+  pools, `world.atmosphere` per district, shadow flags. 12 draw calls
+  city+landmarks, 7-seed sweep 0 hits, 2000 collides 1.1ms, zero-alloc.
+  Wiring = SB-032.
+
 - **SB-028 flight/camera/input v3** (`bb6e231`, merged): velocity-target
   flight with yaw+bank and limited pitch, `hero.forward`; pointer-lock
   mouse aim (+HUD chip, Esc), W throttle / S brake, gamepad+touch v3;
