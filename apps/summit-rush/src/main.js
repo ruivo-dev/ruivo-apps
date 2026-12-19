@@ -380,9 +380,11 @@ function frame(now) {
       if (ring.boost) {
         player.applyBoost();
         hud.flashRing(`BOOST! +${bonus}`);
+        hud.showHint("boost", "Boost gates launch you skyward");
       } else {
         hud.flashRing(chain > 1 ? `RING ×${chainMultiplier()} +${bonus}` : `RING +${bonus}`);
       }
+      hud.showHint("ring", "Chain rings within 5s to multiply them");
       sound.ring();
     } else if (performance.now() - chainAt > CHAIN_WINDOW && chain > 0) {
       chain = 0;
@@ -408,6 +410,13 @@ function frame(now) {
       surgeActive: player.surgeActive > 0,
       combo: chain >= 2 ? chain : 0,
     });
+
+    // Contextual teaching: each hint fires once, when the player first does
+    // the thing it explains.
+    if (input.pitch < -0.5) hud.showHint("dive", "Hold ↓ to dive - trade height for speed");
+    if (Math.abs(player.roll) > 0.5) hud.showHint("bank", "Bank to carve the valley");
+    if (player.skim > 0.2) hud.showHint("skim", "Ground effect - skim low for speed");
+    if (player.stall > 0.5) hud.showHint("stall", "Stalling - pull up or dive to regain speed");
     sound.setSpeed(player.speed);
     speedLines.update(player, dt);
     chase.update(player, dt);

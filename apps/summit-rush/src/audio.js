@@ -145,6 +145,10 @@ export class Sound {
   #startBeat() {
     const ctx = this.ctx;
     if (!ctx || this.beatTimer) return;
+    // Beat bus: the faster you fly, the louder the groove gets.
+    this.beatBus = ctx.createGain();
+    this.beatBus.gain.value = 0.35;
+    this.beatBus.connect(this.master);
     this._beatStep = 0;
     this._beatLen = 60 / 112 / 2; // eighth notes at 112 bpm
     this._nextBeatAt = ctx.currentTime + 1;
@@ -173,7 +177,7 @@ export class Sound {
     o.frequency.exponentialRampToValueAtTime(45, when + 0.12);
     g.gain.setValueAtTime(0.14, when);
     g.gain.exponentialRampToValueAtTime(0.0001, when + 0.18);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(this.beatBus || this.master);
     o.start(when);
     o.stop(when + 0.2);
   }
@@ -188,7 +192,7 @@ export class Sound {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(vol, when);
     g.gain.exponentialRampToValueAtTime(0.0001, when + 0.05);
-    src.connect(f).connect(g).connect(this.master);
+    src.connect(f).connect(g).connect(this.beatBus || this.master);
     src.start(when);
     src.stop(when + 0.06);
   }
@@ -201,6 +205,7 @@ export class Sound {
     this.lowFilter.frequency.setTargetAtTime(140 + t * 300, now, 0.15);
     this.highGain.gain.setTargetAtTime(0.008 + t * t * 0.1, now, 0.1);
     this.highFilter.frequency.setTargetAtTime(700 + t * 2600, now, 0.1);
+    this.beatBus?.gain.setTargetAtTime(0.25 + t * 0.85, now, 0.25);
   }
 
   #blip(freq, when, dur, type = "sine", vol = 0.14) {

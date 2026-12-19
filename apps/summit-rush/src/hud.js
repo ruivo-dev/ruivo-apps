@@ -179,6 +179,9 @@ export class Hud {
     this.ringFlash = $("ring-flash");
     this.pullup = $("pullup");
     this.skimEl = $("skim");
+    this.hintEl = $("hint");
+    this._hints = new Set();
+    this._hintTimer = null;
 
     // Progression instruments.
     this.hudLevel = $("hud-level");
@@ -395,6 +398,21 @@ export class Hud {
 
     this.#checkCombo();
     this.#updatePullup(alt);
+  }
+
+  // One-line teaching hints, each shown once per session.
+  showHint(id, text, ms = 3800) {
+    if (!this.hintEl || this._hints.has(id)) return;
+    this._hints.add(id);
+    this.hintEl.textContent = text;
+    this.hintEl.classList.remove("hidden");
+    void this.hintEl.offsetWidth;
+    this.hintEl.classList.add("show");
+    clearTimeout(this._hintTimer);
+    this._hintTimer = setTimeout(() => {
+      this.hintEl.classList.remove("show");
+      this._hintTimer = setTimeout(() => this.hintEl.classList.add("hidden"), 400);
+    }, ms);
   }
 
   flashRing(text) {
