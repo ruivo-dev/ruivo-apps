@@ -87,6 +87,18 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-039 R2 redesign spec** (`6413df7`, merged): harsh evidence-based
+  teardown + control spec v4 (tuning table), fun loop v2 (flow/overdrive/
+  link, reward cadence, cut list), art fixes, implementation plan, and a
+  10-criterion rubric. **Current 47/100 (avg 4.7) → target ≥80.** Worst:
+  player silhouette 3, control clarity 4, fun-in-10s 4. Headline bugs:
+  three steering models fighting, invisible 2.8u ring capture inside a
+  2.4u torus, 17.4u min turn radius, camera banking while aiming.
+- **R2 implementation plan filed:** SB-042 (main: controls/camera/capture/
+  assist/HUD), SB-043 (hero v3 silhouette), SB-044 (loop/results/meta),
+  SB-045 (encounters/boss pacing), SB-046 (audio mix). Dispatch as files
+  free up (SB-037/038/040/041 in flight).
+
 - **SB-034 Storm Warden (world-side)** (`cc280b1`+`88354f6`, merged):
   procedural boss with counter-rotating shield rings, fins, eye halo;
   arena centered on the storm ring chain; documented `world.boss` API +
