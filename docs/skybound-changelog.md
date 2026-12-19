@@ -6,7 +6,17 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.5.0** (online + sky, deploying to `main` → apps.ruivo.dev/skybound)
+Last updated: 2026-12-19 · Current version: **0.6.0** (content wave, deploying to `main` → apps.ruivo.dev/skybound)
+
+## 🚀 v0.6.0 — content wave (2026-12-19)
+
+- **SB-016 sunset district** (`f5dd3a3`): west band of the canyon, 3 warm
+  tower families, low roofs (9–30u), own 9-ring amber/rose chain inserted
+  after core ring 13, +billboards/crates/drones. Core sequence untouched
+  (all 16 original ring positions identical). 7-seed kinematic collision
+  sweep: 0 tower hits, 2000 collides = 2.1ms. A 179° hairpin in v1 was
+  caught by the harness and fixed before review.
+- **SB-017 photo mode** (see previous entry).
 
 ## 🚀 v0.5.0 — online live (2026-12-19)
 
