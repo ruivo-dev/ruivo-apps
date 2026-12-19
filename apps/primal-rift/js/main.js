@@ -501,6 +501,20 @@ function buyShop(i) {
   audio.play('boon');
 }
 
+function abandonRun() {
+  const banked = applyPact(world.embersEarned, world.runHeat) + (world.bonusEarned || 0);
+  meta.embers += banked;
+  meta.stats.lifetimeEmbers += banked;
+  meta.bestDepth = Math.max(meta.bestDepth, world.depth);
+  meta.runs++;
+  saveMeta(meta);
+  world.paused = false;
+  world.mode = 'hub';
+  world.hubState = makeHubState(meta);
+  music.setMood({ combat: 0, boss: 0 });
+  audio.play('select');
+}
+
 // ---------------------------------------------------------------- tick
 function tick() {
   world.clock += STEP;
@@ -608,9 +622,21 @@ function tick() {
 
   if (input.tap('pause')) {
     world.paused = !world.paused;
+    if (world.paused) world.pauseIndex = 0;
     audio.play('ui');
   }
-  if (world.paused) return;
+  if (world.paused) {
+    if (input.tap('up') || input.tap('down')) {
+      world.pauseIndex = (world.pauseIndex + 1) % 2;
+      audio.play('ui');
+    }
+    if (input.tap('confirm') || input.tap('light')) {
+      if (world.pauseIndex === 0) world.paused = false;
+      else abandonRun();
+    }
+    if (input.tap('restart', 0.3)) abandonRun();
+    return;
+  }
 
   if (world.hitstop > 0) { world.hitstop -= STEP; return; }
 

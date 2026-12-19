@@ -78,6 +78,8 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-096 | Weapon evolution branches + keyboard choice UI (roadmap #7) | WS-2 | done | t3 thread |
 | PR-097 | Attack feel: buffered chain, attack steering, finisher hitstop | WS-2 | done | orchestrator |
 | PR-098 | Frame-time cuts: render at sim rate, half-res x2 light, glow skip | WS-1 | done | orchestrator |
+| PR-099 | Tempest Sovereign boss (roadmap #10) | WS-3 | claimed | t3 thread |
+| PR-100 | Pause menu with abandon-run + card/menu redesign | WS-6 | done | orchestrator |
 
 ---
 
