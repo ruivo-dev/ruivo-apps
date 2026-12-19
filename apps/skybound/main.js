@@ -480,6 +480,9 @@ function padAxis(pad, i) {
   const v = pad?.axes?.[i] || 0;
   return Math.abs(v) < 0.15 ? 0 : v;
 }
+// SB-009: reused input object (hero.update reads it synchronously) instead of
+// one fresh object literal per frame.
+const _input = { mx: 0, my: 0, thrust: false, dash: false, brake: false };
 function readInput() {
   const pad = pollGamepadEdges();
   const kbMx = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
@@ -488,12 +491,11 @@ function readInput() {
   let mx, my;
   if (touch.active) { mx = touch.mx; my = touch.my; }
   else { mx = THREE.MathUtils.clamp(kbMx + padMx, -1, 1); my = THREE.MathUtils.clamp(kbMy + padMy, -1, 1); }
-  return {
-    mx, my,
-    thrust: !!(keys.has("KeyW") || keys.has("ArrowUp") || touch.thrust || (pad?.buttons[7]?.value > 0.25)),
-    dash: dashQueued,
-    brake: !!(keys.has("KeyS") || keys.has("ArrowDown") || touch.brake || pad?.buttons[1]?.pressed || (pad?.buttons[6]?.value > 0.25)),
-  };
+  _input.mx = mx; _input.my = my;
+  _input.thrust = !!(keys.has("KeyW") || keys.has("ArrowUp") || touch.thrust || (pad?.buttons[7]?.value > 0.25));
+  _input.dash = dashQueued;
+  _input.brake = !!(keys.has("KeyS") || keys.has("ArrowDown") || touch.brake || pad?.buttons[1]?.pressed || (pad?.buttons[6]?.value > 0.25));
+  return _input;
 }
 
 /* ---------------- Camera: spring chase + banking + FOV kick ---------------- */
@@ -635,7 +637,9 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
-  pollGamepadEdges(); // Start-button pause edges work in menus too; axes are read in readInput.
+  // SB-009: gamepad edges are polled exactly once per frame — in readInput while
+  // playing, here in the non-playing branches (Start-button pause/resume).
+  // Previously frame() + readInput() both polled getGamepads() every frame.
   if (state === "playing") {
     elapsed += dt;
     timeLeft -= dt;
@@ -658,8 +662,10 @@ function frame() {
     hero.position.y = THREE.MathUtils.clamp(hero.position.y, 1, world.bounds.top);
     updateCamera(dt);
   } else if (state === "paused") {
+    pollGamepadEdges(); // Start button resumes
     // Frozen frame: render only (no world/hero/fx updates, camera held).
   } else {
+    pollGamepadEdges(); // Start-button edges in menus (togglePause no-ops there)
     world.update(dt, t, hero.position);
     fx.update(dt);
     if (state === "menu") { readMx = 0; updateCamera(dt); }
