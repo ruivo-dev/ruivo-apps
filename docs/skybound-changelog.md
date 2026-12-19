@@ -6,7 +6,17 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.3.1** (SB-009 fixes, deploying to `main` → apps.ruivo.dev/skybound)
+Last updated: 2026-12-19 · Current version: **0.5.0** (online + sky, deploying to `main` → apps.ruivo.dev/skybound)
+
+## 🚀 v0.5.0 — online live (2026-12-19)
+
+- **SB-015 online wiring** (`096e861`): daily leaderboard panel (top-5 +
+  rank + pilot name), 10Hz ghost recording, translucent ghost racer
+  replaying the board-top run. Fake-fetch harness 17/17, offline graceful.
+  Backend per-game partition still pending (docs/skybound-online.md).
+- **SB-013 sky** + **v0.4.0 SB-012 feel** included in this deploy line.
+- Next wave filed: SB-016 sunset district (world), SB-017 photo mode +
+  meta tidy (main/meta) — dispatched in parallel.
 
 ## 🚀 v0.3.1 — perf & feel QA (2026-12-19)
 
