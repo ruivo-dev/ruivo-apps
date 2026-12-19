@@ -87,6 +87,15 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-040 world readability** (`d7902e2`, merged): course shaping solver
+  (max step 29.8u, max turn 54.5°, 0 tower hits across 7 seeds; was
+  47–53u/63–72°), authored Hermite spawn funnel, next-3 ring emissive/scale
+  hierarchy + dashed guide ribbon (1 instanced draw), first pursuer gated
+  behind first smash, storm gateway landmark, facade glow unified per
+  district, far band dimmed. 14 draw calls static city, heap flat.
+  NOTE: core-ring bit-identical invariant intentionally retired (old
+  course was the defect); per-seed determinism proven.
+
 - **SB-041 feedback juice v3** (`acdfea8`+`a868c78`, merged): input
   micro-feedback (thrust puff/brake flare/turn streak, 1 shared instanced
   draw hidden when idle), pickup escalation tiers 0–4 with audio layers,
