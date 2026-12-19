@@ -175,9 +175,11 @@ export function cardIcon(card) {
   const pal = palette(card);
   const h = hash(key);
 
-  // medallion disc + rarity ring
+  // medallion disc, lit from above
   pxCircle(x, 12, 12, 11, '#080b11');
-  pxCircle(x, 12, 12, 10, '#111726');
+  pxCircle(x, 12, 11, 10, '#0e1420');
+  pxCircle(x, 12, 9, 7, '#141c2c');
+  pxCircle(x, 12, 8, 4, '#1a2338');
   pxRing(x, 12, 12, 10, pal.ring);
   pxRing(x, 12, 12, 9, '#0b0f18');
 
@@ -188,7 +190,29 @@ export function cardIcon(card) {
     pxRect(x, 12 + Math.cos(a) * 9.5, 12 + Math.sin(a) * 9.5, 1, 1, pal.ring);
   }
 
-  MOTIFS[motifFor(card)](x, 12, 12, pal);
+  const motif = motifFor(card);
+  const pass = (cx, cy, p) => MOTIFS[motif](x, cx, cy, p);
+
+  // drop shadow
+  pass(13, 13, { d: 'rgba(0,0,0,0)', m: '#05070b', l: '#0a0e16', h: '#0a0e16' });
+  // soft glow in the motif's own color
+  x.globalAlpha = 0.14;
+  for (const [ox, oy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
+    pass(12 + ox, 12 + oy, { d: 'rgba(0,0,0,0)', m: pal.m, l: pal.m, h: pal.m });
+  }
+  x.globalAlpha = 1;
+  // body
+  pass(12, 12, pal);
+  // top-left rim
+  x.globalAlpha = 0.38;
+  pass(11, 11, { d: 'rgba(0,0,0,0)', m: pal.h, l: pal.h, h: pal.h });
+  x.globalAlpha = 1;
+
+  // accent sparkle, placed from the card hash
+  const ax = 5 + (h % 4);
+  const ay = 5 + ((h >> 4) % 4);
+  pxDiamond(x, ax, ay, 1, 2, pal.l);
+  pxRect(x, ax, ay, 1, 1, pal.h);
 
   // orbiting sparks, unique per card
   const sparks = 2 + (h % 3);

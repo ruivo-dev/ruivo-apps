@@ -8,6 +8,7 @@ import { HEROES, HERO_ORDER } from './heroes.js';
 import { drawPlayer } from './art.js';
 import { drawDoorChoices } from './doors.js';
 import { drawCardIcon } from './icons.js';
+import { cardArt, artKeyFor, drawCover } from './cardart.js';
 
 const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
 
@@ -39,13 +40,7 @@ function wrap(ctx, str, maxW, size) {
 const RARITY = { common: '#9aa8c8', rare: '#6fd0ff', element: '#ffcf6d', epic: '#d78aff' };
 
 // Shared card furniture: accent ribbon, corner ticks, dark panel.
-function card(ctx, x, y, w, h, accent, selected = false) {
-  ctx.fillStyle = selected ? 'rgba(20,26,40,0.97)' : 'rgba(12,16,26,0.94)';
-  ctx.fillRect(x, y, w, h);
-  ctx.globalAlpha = selected ? 0.16 : 0.09;
-  ctx.fillStyle = accent;
-  ctx.fillRect(x, y, w, 10);
-  ctx.globalAlpha = 1;
+function cardFrame(ctx, x, y, w, h, accent, selected = false) {
   ctx.strokeStyle = selected ? accent : 'rgba(90,105,140,0.55)';
   ctx.lineWidth = selected ? 3 : 1;
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
@@ -55,6 +50,16 @@ function card(ctx, x, y, w, h, accent, selected = false) {
   ctx.fillRect(x + w - t, y, t, 2); ctx.fillRect(x + w - 2, y, 2, t);
   ctx.fillRect(x, y + h - 2, t, 2); ctx.fillRect(x, y + h - t, 2, t);
   ctx.fillRect(x + w - t, y + h - 2, t, 2); ctx.fillRect(x + w - 2, y + h - t, 2, t);
+}
+
+function card(ctx, x, y, w, h, accent, selected = false) {
+  ctx.fillStyle = selected ? 'rgba(20,26,40,0.97)' : 'rgba(12,16,26,0.94)';
+  ctx.fillRect(x, y, w, h);
+  ctx.globalAlpha = selected ? 0.16 : 0.09;
+  ctx.fillStyle = accent;
+  ctx.fillRect(x, y, w, 10);
+  ctx.globalAlpha = 1;
+  cardFrame(ctx, x, y, w, h, accent, selected);
 }
 
 function keycap(ctx, n, x, y, color) {
