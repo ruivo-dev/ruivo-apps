@@ -1,5 +1,5 @@
 import { buildTextures } from "../art.js";
-import { buildHeroSprites } from "../sprite-forge.js";
+import { buildHeroSprites, buildEnemySprites } from "../sprite-forge.js";
 import { bus } from "../bus.js";
 
 export class BootScene extends Phaser.Scene {
@@ -10,6 +10,7 @@ export class BootScene extends Phaser.Scene {
   create() {
     buildTextures(this);
     buildHeroSprites(this);
+    buildEnemySprites(this);
     bus.emit("boot:ready");
   }
 }

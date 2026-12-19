@@ -17,6 +17,7 @@ import { ENEMIES } from "../enemies.js";
 import { Enemy, Boss, scaleForFloor } from "../enemy.js";
 import { Player } from "../player.js";
 import { animateEnemy } from "../anim.js";
+import { decorateRoom } from "../decor.js";
 import { pickUpgrades, upgradeById, TAG_BONUSES } from "../upgrades.js";
 import { loadSave, writeSave } from "../save.js";
 import { createAtmosphere } from "../atmosphere.js";
@@ -377,50 +378,22 @@ export class GameScene extends Phaser.Scene {
     const rune = this.add
       .image(PLAY.cx, PLAY.cy, "rune")
       .setDepth(1)
-      .setAlpha(0.09)
+      .setAlpha(0.13)
       .setTint(t.accent)
-      .setScale(1.5);
+      .setScale(1.45);
     this.tweens.add({ targets: rune, angle: 360, duration: 140000, repeat: -1 });
-    this.roomObjects.push(rune);
+    const runeInner = this.add
+      .image(PLAY.cx, PLAY.cy, "rune")
+      .setDepth(1)
+      .setAlpha(0.08)
+      .setTint(t.accent)
+      .setScale(0.7)
+      .setFlipY(true);
+    this.tweens.add({ targets: runeInner, angle: -360, duration: 90000, repeat: -1 });
+    this.roomObjects.push(rune, runeInner);
 
-    const torches = [
-      [54, 54],
-      [VIEW.width - 54, 54],
-      [54, VIEW.height - 54],
-      [VIEW.width - 54, VIEW.height - 54],
-    ];
-    for (const [x, y] of torches) {
-      const glow = this.add
-        .image(x, y, "glow")
-        .setDepth(2)
-        .setTint(0xffb454)
-        .setAlpha(0.13)
-        .setScale(1.5)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({
-        targets: glow,
-        alpha: 0.06,
-        scale: 1.3,
-        duration: 700 + Math.random() * 500,
-        yoyo: true,
-        repeat: -1,
-      });
-      const flame = this.add
-        .image(x, y, "spark")
-        .setDepth(3)
-        .setTint(0xffc46b)
-        .setScale(1.8)
-        .setBlendMode(Phaser.BlendModes.ADD);
-      this.tweens.add({
-        targets: flame,
-        scale: 1.3,
-        alpha: 0.6,
-        duration: 320 + Math.random() * 180,
-        yoyo: true,
-        repeat: -1,
-      });
-      this.roomObjects.push(glow, flame);
-    }
+    // Props, braziers, grime and light pools.
+    this.roomObjects.push(...decorateRoom(this, room, t, this.dungeonFloor));
 
     const dust = this.add
       .particles(0, 0, "spark", {

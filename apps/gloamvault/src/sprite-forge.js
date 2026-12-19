@@ -17,6 +17,13 @@ const RAMPS = {
   steel: ["#060a12", "#334155", "#64748b", "#cbd5e1", "#ffffff"],
   leather: ["#0b0704", "#3f2a14", "#7c4a1e", "#b97a3c", "#f0c48a"],
   ember: ["#1a0600", "#7c2d12", "#ea580c", "#fdba74", "#fff7ed"],
+  bone: ["#0c0a06", "#5c5340", "#a8a090", "#e2ddd0", "#fffdf5"],
+  violet: ["#0d0618", "#3b1d63", "#7c3aed", "#a78bfa", "#e9d5ff"],
+  emerald: ["#03150f", "#065f46", "#059669", "#34d399", "#d1fae5"],
+  orange: ["#1a0800", "#7c2d12", "#ea580c", "#fb923c", "#ffedd5"],
+  crimson: ["#180205", "#7f1d1d", "#dc2626", "#f87171", "#fee2e2"],
+  slate: ["#050810", "#1e293b", "#475569", "#94a3b8", "#e2e8f0"],
+  cyan: ["#031018", "#155e75", "#0891b2", "#22d3ee", "#cffafe"],
 };
 
 const hexToRgb = (hex) => [
@@ -253,8 +260,8 @@ function composeFrame(rig, pose) {
 // ---------------------------------------------------------------------------
 // Baking
 // ---------------------------------------------------------------------------
-function bakeFrame(scene, key, grid) {
-  const size = GRID * SCALE;
+function bakeFrame(scene, key, grid, scale = SCALE) {
+  const size = GRID * scale;
   const tex = scene.textures.createCanvas(key, size, size);
   if (!tex) return;
   const ctx = tex.context;
@@ -314,5 +321,205 @@ export function buildHeroSprites(scene) {
         });
       }
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Monsters: one kit, per-type silhouettes. Overrides the hand-drawn enemy
+// textures from art.js under the same texture keys, so enemy data never has
+// to change.
+// ---------------------------------------------------------------------------
+const MONSTERS = {
+  crawler: { ramp: "violet", body: "blob", rx: 9, ry: 8, spikes: 7, eyes: 2, legs: 4, legLen: 4 },
+  spitter: { ramp: "emerald", body: "blob", rx: 10, ry: 9, eyes: 1, tentacles: 3 },
+  bomber: { ramp: "orange", body: "blob", rx: 9, ry: 9, eyes: 2, fuse: true, cracks: true },
+  brute: { ramp: "crimson", body: "hex", r: 12, eyes: 2, horns: 2, legs: 2, legLen: 3 },
+  shade: { ramp: "slate", body: "wisp", rx: 8, ry: 8, eyes: 2 },
+  charger: { ramp: "crimson", body: "blob", rx: 10, ry: 7, eyes: 2, horns: 2, legs: 4, legLen: 4 },
+  wisp: { ramp: "cyan", body: "orb", r: 7, eyes: 1, orbit: 3 },
+  splitter: { ramp: "violet", body: "blob", rx: 10, ry: 9, spikes: 4, eyes: 3, legs: 4, legLen: 3 },
+  splitling: { ramp: "violet", body: "blob", rx: 6, ry: 6, spikes: 3, eyes: 1, legs: 2, legLen: 3, small: true },
+};
+
+function fillEllipse(grid, cx, cy, rx, ry, ramp, toneFn) {
+  for (let y = -ry; y <= ry; y++) {
+    for (let x = -rx; x <= rx; x++) {
+      if ((x * x) / (rx * rx) + (y * y) / (ry * ry) <= 1.02) {
+        plot(grid, cx + x, cy + y, ramp, toneFn(cx + x, cy + y));
+      }
+    }
+  }
+}
+
+function fillPolygon(grid, points, ramp, toneFn) {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const minX = Math.floor(Math.min(...xs));
+  const maxX = Math.ceil(Math.max(...xs));
+  const minY = Math.floor(Math.min(...ys));
+  const maxY = Math.ceil(Math.max(...ys));
+  const inside = (x, y) => {
+    let hit = false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const [xi, yi] = points[i];
+      const [xj, yj] = points[j];
+      if (
+        yi > y !== yj > y &&
+        x < ((xj - xi) * (y - yi)) / (yj - yi) + xi
+      ) {
+        hit = !hit;
+      }
+    }
+    return hit;
+  };
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      if (inside(x + 0.5, y + 0.5)) plot(grid, x, y, ramp, toneFn(x, y));
+    }
+  }
+}
+
+function drawMonster(grid, cfg) {
+  const cx = 16;
+  const cy = cfg.small ? 19 : 17;
+  const ramp = cfg.ramp;
+
+  const shade = (x, y) => {
+    let t = 2;
+    if (y > cy + 3) t = 1;
+    else if (y < cy - 4) t = 3;
+    if (y < cy - 6 && x < cx) t = 4;
+    return t;
+  };
+
+  if (cfg.body === "hex") {
+    const r = cfg.r ?? 11;
+    const pts = [];
+    for (let i = 0; i < 6; i++) {
+      const a = -Math.PI / 2 + (i / 6) * Math.PI * 2;
+      pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+    }
+    fillPolygon(grid, pts, ramp, shade);
+  } else if (cfg.body === "orb") {
+    const r = cfg.r ?? 7;
+    circle(grid, cx, cy, r, ramp, 3);
+    circle(grid, cx - 1, cy - 1, Math.max(1, r - 3), ramp, 4);
+  } else {
+    const rx = cfg.rx ?? 9;
+    const ry = cfg.ry ?? 8;
+    fillEllipse(grid, cx, cy, rx, ry, ramp, shade);
+    if (cfg.body === "wisp") {
+      for (let i = 0; i < 6; i++) {
+        line(
+          grid,
+          cx - 2 + i,
+          cy + ry - 2 + i,
+          cx - 4 + i,
+          cy + ry + 2 + i,
+          ramp,
+          Math.max(0, 2 - Math.floor(i / 3)),
+          1,
+        );
+      }
+    }
+  }
+
+  if (cfg.spikes) {
+    const r = Math.max(cfg.rx ?? 9, cfg.ry ?? 8) - 1;
+    for (let i = 0; i < cfg.spikes; i++) {
+      const a = (i / cfg.spikes) * Math.PI * 2 + 0.3;
+      line(
+        grid,
+        cx + Math.cos(a) * (r - 1),
+        cy + Math.sin(a) * (r - 1),
+        cx + Math.cos(a) * (r + 4),
+        cy + Math.sin(a) * (r + 4),
+        ramp,
+        2,
+        1,
+      );
+      plot(grid, cx + Math.cos(a) * (r + 4), cy + Math.sin(a) * (r + 4), ramp, 3);
+    }
+  }
+
+  for (let i = 0; i < (cfg.horns ?? 0); i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    line(grid, cx + side * 4, cy - 6, cx + side * 8, cy - 13, "bone", 3, 1);
+    plot(grid, cx + side * 8, cy - 13, "bone", 4);
+  }
+
+  if (cfg.legs) {
+    for (let i = 0; i < cfg.legs; i++) {
+      const x = cx - cfg.legs + 1 + i * 2;
+      const dir = i % 2 ? 1 : -1;
+      line(
+        grid,
+        x,
+        cy + (cfg.ry ?? 8) - 2,
+        x + dir,
+        cy + (cfg.ry ?? 8) + (cfg.legLen ?? 4),
+        ramp,
+        1,
+        1,
+      );
+    }
+  }
+
+  if (cfg.tentacles) {
+    for (let i = 0; i < cfg.tentacles; i++) {
+      const x0 = cx - 5 + i * 5;
+      line(grid, x0, cy + 7, x0 - 1, cy + 11, ramp, 2, 1);
+      line(grid, x0 - 1, cy + 11, x0 + 1, cy + 15, ramp, 1, 1);
+    }
+  }
+
+  const eyeY = cy - 2;
+  if (cfg.eyes === 1) {
+    circle(grid, cx, eyeY, 3, "bone", 4);
+    plot(grid, cx, eyeY, "slate", 0);
+    plot(grid, cx, eyeY + 1, "slate", 0);
+    plot(grid, cx + 1, eyeY, "slate", 0);
+  } else if (cfg.eyes >= 2) {
+    const spread = cfg.eyes > 2 ? 4 : 3;
+    const spots =
+      cfg.eyes > 2
+        ? [[-spread, 0], [spread, 0], [0, -3]]
+        : [[-spread, 0], [spread, 0]];
+    for (const [dx, dy] of spots) {
+      plot(grid, cx + dx, eyeY + dy, "bone", 4);
+      plot(grid, cx + dx + 1, eyeY + dy, "bone", 4);
+      plot(grid, cx + dx, eyeY + dy + 1, "bone", 3);
+      plot(grid, cx + dx + 1, eyeY + dy + 1, "slate", 0);
+    }
+  }
+
+  if (cfg.fuse) {
+    line(grid, cx + 3, cy - 8, cx + 6, cy - 12, "leather", 2, 1);
+    circle(grid, cx + 6, cy - 13, 1, "ember", 4);
+    plot(grid, cx + 6, cy - 14, "ember", 3);
+  }
+  if (cfg.cracks) {
+    line(grid, cx - 4, cy - 2, cx - 1, cy + 2, "orange", 0, 1);
+    line(grid, cx - 1, cy + 2, cx - 3, cy + 5, "orange", 0, 1);
+    line(grid, cx + 3, cy - 1, cx + 5, cy + 3, "orange", 0, 1);
+  }
+
+  if (cfg.orbit) {
+    for (let i = 0; i < cfg.orbit; i++) {
+      const a = (i / cfg.orbit) * Math.PI * 2;
+      plot(grid, cx + Math.cos(a) * 10, cy + Math.sin(a) * 7, ramp, 4);
+      plot(grid, cx + Math.cos(a) * 9, cy + Math.sin(a) * 6, ramp, 2);
+    }
+  }
+}
+
+export function buildEnemySprites(scene) {
+  for (const [key, cfg] of Object.entries(MONSTERS)) {
+    const grid = makeGrid();
+    drawMonster(grid, cfg);
+    outline(grid);
+    rimLight(grid);
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+    bakeFrame(scene, key, grid, 2);
   }
 }

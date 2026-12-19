@@ -1,5 +1,16 @@
 # Gloamvault changelog
 
+## 0.8.0 - 2026-12-19
+
+- Arena dressing (`src/decor.js`): corner braziers with flickering flames and
+  warm light pools, broken pillars, tattered banners, hanging chains, rubble,
+  bones, floor cracks, grime and treasure-room coin hoards - seeded per room
+  and floor, all procedural.
+- Monster forge: all nine regular enemies are now real pixel creatures built
+  on the same 5-tone ramp pipeline as the heroes (spiky crawlers, one-eyed
+  spitters, fused bombers, horned brutes, shades, chargers, wisps, splitters
+  and splitlings).
+- Double rune ring at the arena heart and a soft light pool over the room.
 ## 0.7.0 - 2026-12-19
 
 - Living arena atmosphere (`src/atmosphere.js`): parallax glyphs behind the

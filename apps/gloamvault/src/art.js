@@ -619,5 +619,167 @@ export function buildTextures(scene) {
   }
   bake("portal", 64, 64);
 
+  // ---- Environment dressing -----------------------------------------
+  // Warm light pool (tinted at use).
+  radialGlow(g, 128, 128, 124, 0xffffff, 0.5, 26);
+  bake("light-pool", 256, 256);
+
+  // Large-scale grime / cracks overlay (white so it can be tinted).
+  {
+    const r = rng(9001);
+    for (let i = 0; i < 22; i++) {
+      const x = r() * 256;
+      const y = r() * 256;
+      const rad = 8 + r() * 34;
+      g.fillStyle(0xffffff, 0.05 + r() * 0.06);
+      g.fillEllipse(x, y, rad * 1.7, rad);
+    }
+    g.lineStyle(1, 0xffffff, 0.16);
+    for (let i = 0; i < 10; i++) {
+      let x = r() * 256;
+      let y = r() * 256;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let s = 0; s < 5; s++) {
+        x += r() * 18 - 9;
+        y += r() * 18 - 9;
+        g.lineTo(x, y);
+      }
+      g.strokePath();
+    }
+  }
+  bake("grime", 256, 256);
+
+  // Broken pillar.
+  g.fillStyle(0x000000, 0.35);
+  g.fillEllipse(22, 68, 40, 10);
+  g.fillStyle(0x1a2232, 1);
+  g.fillRect(8, 10, 28, 56);
+  g.fillStyle(0x2a3448, 1);
+  g.fillRect(8, 12, 26, 54);
+  g.fillStyle(0x3d4a63, 1);
+  g.fillRect(8, 12, 5, 54);
+  g.fillStyle(0x0b0f18, 1);
+  for (let x = 15; x < 32; x += 6) g.fillRect(x, 16, 1, 48);
+  g.fillStyle(0x33405a, 1);
+  g.fillRect(4, 4, 36, 10);
+  g.fillStyle(0x4a5a78, 1);
+  g.fillRect(4, 4, 36, 3);
+  g.fillStyle(0x2a3448, 1);
+  g.fillRect(2, 64, 40, 7);
+  g.fillStyle(0x3d4a63, 1);
+  g.fillRect(2, 64, 40, 2);
+  g.fillStyle(0x2f4a3a, 0.8);
+  g.fillEllipse(12, 64, 10, 4);
+  g.fillEllipse(30, 66, 8, 3);
+  bake("pillar", 44, 72);
+
+  // Brazier.
+  g.fillStyle(0x000000, 0.35);
+  g.fillEllipse(15, 32, 26, 6);
+  g.fillStyle(0x2a3448, 1);
+  g.fillRect(12, 18, 6, 12);
+  g.fillStyle(0x3d4a63, 1);
+  g.fillRect(12, 18, 2, 12);
+  g.fillStyle(0x1a2232, 1);
+  g.fillEllipse(15, 18, 26, 8);
+  g.fillStyle(0x33405a, 1);
+  g.fillEllipse(15, 16, 24, 7);
+  g.fillStyle(0x0b0f18, 1);
+  g.fillEllipse(15, 15, 16, 4);
+  g.fillStyle(0xff7a1a, 1);
+  g.fillEllipse(15, 14, 12, 4);
+  g.fillStyle(0xffc46b, 1);
+  g.fillEllipse(15, 13, 7, 3);
+  bake("brazier", 30, 36);
+
+  // Tattered banner.
+  g.fillStyle(0x2a2118, 1);
+  g.fillRect(2, 2, 22, 3);
+  g.fillStyle(0xffffff, 1);
+  g.beginPath();
+  g.moveTo(4, 5);
+  g.lineTo(22, 5);
+  g.lineTo(22, 46);
+  g.lineTo(17, 40);
+  g.lineTo(13, 48);
+  g.lineTo(9, 41);
+  g.lineTo(4, 46);
+  g.closePath();
+  g.fillPath();
+  g.fillStyle(0x000000, 0.28);
+  g.fillRect(4, 5, 5, 41);
+  g.fillStyle(0x000000, 0.18);
+  g.fillRect(16, 5, 6, 41);
+  bake("banner", 26, 52);
+
+  // Rubble.
+  g.fillStyle(0x000000, 0.3);
+  g.fillEllipse(19, 18, 34, 6);
+  g.fillStyle(0x232c3f, 1);
+  g.fillEllipse(12, 14, 16, 10);
+  g.fillStyle(0x33405a, 1);
+  g.fillEllipse(24, 15, 14, 9);
+  g.fillStyle(0x1a2232, 1);
+  g.fillEllipse(31, 16, 9, 6);
+  g.fillStyle(0x3d4a63, 1);
+  g.fillEllipse(11, 12, 6, 4);
+  bake("rubble", 38, 22);
+
+  // Bones.
+  g.fillStyle(0x000000, 0.28);
+  g.fillEllipse(16, 16, 30, 5);
+  g.fillStyle(0xcfd6c4, 1);
+  g.fillCircle(10, 10, 5);
+  g.fillRect(7, 12, 7, 4);
+  g.fillStyle(0x8f978a, 1);
+  g.fillCircle(10, 10, 2);
+  g.fillStyle(0x070b12, 1);
+  g.fillCircle(9, 9, 1);
+  g.fillCircle(12, 9, 1);
+  g.lineStyle(2, 0xcfd6c4, 1);
+  g.lineBetween(16, 13, 29, 7);
+  g.lineBetween(16, 8, 29, 14);
+  bake("bones", 34, 20);
+
+  // Chain.
+  g.lineStyle(1, 0x3d4a63, 1);
+  for (let y = 0; y < 58; y += 6) {
+    g.strokeEllipse(5, y + 3, 4, 6);
+  }
+  bake("chain", 10, 60);
+
+  // Floor crack decal.
+  {
+    const r = rng(77);
+    g.lineStyle(1, 0x05080e, 0.9);
+    let x = 2;
+    g.beginPath();
+    g.moveTo(x, 6);
+    for (let i = 0; i < 7; i++) {
+      x += 6;
+      g.lineTo(x, 4 + r() * 6);
+    }
+    g.strokePath();
+    g.lineStyle(1, 0x2b3a52, 0.5);
+    g.lineBetween(6, 5, 44, 8);
+  }
+  bake("crack", 50, 12);
+
+  // Coin pile.
+  g.fillStyle(0x000000, 0.3);
+  g.fillEllipse(15, 14, 28, 5);
+  for (const [x, y, c] of [
+    [8, 11, 0xffb454], [14, 12, 0xd97706], [20, 11, 0xffb454],
+    [11, 8, 0xfbbf24], [17, 8, 0xffb454], [24, 9, 0xd97706],
+    [14, 6, 0xffe08a],
+  ]) {
+    g.fillStyle(c, 1);
+    g.fillEllipse(x, y, 7, 4);
+    g.fillStyle(0xfff3c4, 0.7);
+    g.fillEllipse(x - 1, y - 1, 3, 1.5);
+  }
+  bake("coins", 30, 16);
+
   g.destroy();
 }
