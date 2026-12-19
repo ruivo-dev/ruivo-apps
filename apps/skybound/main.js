@@ -46,8 +46,10 @@ const MAGNET_BASE_RADIUS = 4;
 let magnetRadius = MAGNET_BASE_RADIUS;
 function applyUpgrades() {
   const m = multipliers(meta); // { thrust, dashCd, magnetRadius(multiplier) }
-  // hero.upgrades.dash carries the dash-cooldown multiplier (dashCd), per hero contract mapping.
-  hero.upgrades = { ...(hero.upgrades || {}), thrust: m.thrust, dash: m.dashCd, dashCd: m.dashCd };
+  // SB-002 hero divides dash cooldown by upgrades.dash, so invert meta's dashCd
+  // cooldown-multiplier (<1 = faster recharge) into that divisor.
+  const dashDivisor = m.dashCd > 0 ? 1 / m.dashCd : 1;
+  hero.upgrades = { ...(hero.upgrades || {}), thrust: m.thrust, dash: dashDivisor, dashCd: m.dashCd };
   magnetRadius = MAGNET_BASE_RADIUS * m.magnetRadius;
 }
 function upgradeMax(u) {
@@ -106,6 +108,8 @@ function sfx(name, arg) { try { sound[name]?.(arg); } catch {} }
 
 function resetRun() {
   world.reset(dailySeed());
+  // Pooled world items persist across runs; clear our per-run score flags.
+  for (const list of [world.rings, world.smashables, world.drones]) for (const it of list || []) delete it._scored;
   hero.reset(new THREE.Vector3(0, 14, 10));
   score = 0; combo = 1; comboT = 0; timeLeft = 90;
   stats.rings = stats.smashes = stats.rescues = stats.nearMiss = 0;
@@ -225,12 +229,12 @@ function bumpCombo() {
   els.combo.classList.add("pop-anim");
 }
 function addShake(a) { shake = Math.min(1, shake + a); }
-function addHit(base, pos, colorHex, label, kind, n = 24, speed = 8) {
+function addHit(base, pos, colorHex, label, kind, n = 24, speed = 8, skipBurst = false) {
   const pts = base * combo;
   score += pts;
   if (kind) stats[kind] = (stats[kind] || 0) + 1;
   if (pos) {
-    try { fx.burst(pos, colorHex, n, speed); } catch {}
+    if (!skipBurst) { try { fx.burst(pos, colorHex, n, speed); } catch {} }
     popup(`${label} +${pts}`, pos, pts >= 300 ? "great" : "good");
   }
   bumpCombo();
@@ -243,27 +247,28 @@ function syncItem(item) {
   return p;
 }
 
+// SB-003 world pre-sets taken=true / state="rescued" before firing these, and
+// world.update also runs in menu/over — so guard on our own _scored flag + state.
 world.onRing = (ring) => {
-  if (!ring || ring.taken) return;
-  ring.taken = true;
+  if (!ring || ring._scored || state !== "playing") return;
+  ring._scored = true; ring.taken = true;
   if (ring.mesh) ring.mesh.visible = false;
   addHit(100, itemPos(ring), 0x22d3ee, "RING", "rings", 26, 9);
   sfx("pickup", combo);
 };
 world.onSmash = (item) => {
-  if (!item || item.taken || item._scored) return;
+  if (!item || item._scored || state !== "playing") return;
   item.taken = true; item._scored = true;
   const pos = itemPos(item);
-  addHit(150, pos, 0xffb020, "SMASH", "smashes", 40, 12);
-  try { fx.shockwave?.(pos, 0xffb020); } catch {}
-  try { fx.kick?.(0.35); } catch {}
+  const useSmashFx = typeof fx.smashFX === "function"; // SB-004: burst+debris+shockwave+kick in one call
+  addHit(150, pos, 0xffb020, "SMASH", "smashes", 40, 12, useSmashFx);
+  if (useSmashFx) { try { fx.smashFX(pos, 0xffb020); } catch {} }
+  else { try { fx.shockwave?.(pos, 0xffb020); } catch {} try { fx.kick?.(0.35); } catch {} }
   addShake(0.35);
   sfx("smash");
 };
 world.onRescue = (d) => {
-  if (!d || d.taken || d._scored) return;
-  const st = typeof d.state === "string" ? d.state.toLowerCase() : "";
-  if (/rescu|saved|done|complete/.test(st)) return;
+  if (!d || d._scored || state !== "playing") return;
   d.taken = true; d._scored = true;
   try { d.state = "rescued"; } catch {}
   const pos = itemPos(d);
@@ -276,7 +281,8 @@ hero.onEvent = (kind, data) => {
   if (kind === "dash") {
     fovKick = 8;
     addShake(0.12);
-    try { fx.kick?.(0.15); } catch {}
+    if (typeof fx.dashKick === "function") { try { fx.dashKick(); } catch {} }
+    else { try { fx.kick?.(0.15); } catch {} }
     sfx("dash");
   } else if (kind === "wallHit") {
     if (combo > 1) popup("WALL HIT · COMBO LOST", hero.position, "bad");
@@ -289,7 +295,7 @@ hero.onEvent = (kind, data) => {
     lastNearMiss = elapsed;
     const pos = data?.pos || itemPos(data) || hero.position;
     addHit(50, pos, 0xffffff, "NEAR MISS", "nearMiss", 10, 6);
-    sfx("pickup", combo);
+    if (typeof sound.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", combo);
   }
 };
 
@@ -531,6 +537,9 @@ function frame() {
     hero.update(dt, input, world);
     dashQueued = false;
     world.update(dt, t, hero.position);
+    const speedN = Math.min(1, hero.velocity.length() / 50); // SB-004 speed lines / wind audio (guarded: absent on stub fx)
+    try { fx.setSpeed01?.(speedN); } catch {}
+    try { sound.setWind?.(speedN); } catch {}
     fx.update(dt);
     checkPickups(dt);
     hero.position.x = THREE.MathUtils.clamp(hero.position.x, -world.bounds.x, world.bounds.x);
