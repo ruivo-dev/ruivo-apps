@@ -4,6 +4,23 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.29.0 — 2026-12-19
+
+- LD-061 living world for the open-world v2 slice:
+  - `wonder.js`: one sky shader (horizon gradient, sun disk + halo sharing the
+    directional light, drifting FBM clouds, stars after dusk, lightning
+    flash), a slow day cycle driving sky/light/fog, and a weather state
+    machine (clear → breeze → rain → storm) blending cloud cover, wind and
+    rain; wind feeds the flight model as a gentle gust.
+  - Wildlife: instanced birds circling the landmarks (wings folded in the
+    vertex shader) and fireflies at night; rain is one bounded `LineSegments`
+    pool around the camera.
+  - Cost: +3 draw calls at most (birds always; rain/fireflies only when
+    active); every view stays within the ≤70 calls slice gate. `test-v2`
+    asserts birds per view, storm rain/wind, night stars/fireflies and budgets
+    (storm 63 calls, night 57, summit in rain 69, zero errors); shots
+    refreshed.
+
 ## 0.28.0 — 2026-12-19
 
 - LD-058 optional accounts and cross-device cloud save sign-in:

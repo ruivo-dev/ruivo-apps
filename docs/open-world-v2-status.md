@@ -5,9 +5,9 @@ plain `git pull`. Everything below is committed and pushed.
 
 ## Live
 
-- **v0.28.0** is live:
-  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-058 optional
-    accounts and cross-device cloud saves; v2 code unchanged; verify with
+- **v0.29.0** is live:
+  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-061 living world
+    in the v2 slice; LD-058 accounts in the shipping game; verify with
     `curl https://apps.ruivo.dev/lumen-drift/version.js`);
   - open-world **v2 vertical slice** at
     <https://apps.ruivo.dev/lumen-drift-v2/> (experimental, standalone app);
@@ -147,6 +147,25 @@ Absolute fps on a real phone remains unverified (Pi runs SwiftShader) → LD-055
   container); `test-net` covers register/link/login/restore/merge/explicit
   pick/logout/revoke/expired/offline/account-scoped delete; smoke covers the
   offline account form; live curl account flow passed on api.ruivo.dev.
+
+### Wave 8 — living world (LD-061, v0.29.0)
+
+- **New `apps/lumen-drift-v2/wonder.js`**: one sky dome shader (gradient, sun
+  disk + halo on the directional light's direction, 3-octave FBM cloud banks,
+  dusk stars, lightning flash term); slow day cycle (`?day=0..1`,
+  `?cycle=off`) driving sky colours, sun/hemisphere intensity and fog colour;
+  weather machine (`?weather=clear|breeze|rain|storm`) blending cloud, wind
+  and rain; rain as one `LineSegments` pool wrapped around the camera; wind
+  gust consumed by `stepFlight`; instanced birds with a vertex-shader wing
+  flap; night fireflies.
+- **Budget**: at most +3 draw calls (birds always, rain/fireflies only when
+  active). `test-v2` asserts birds per view, storm rain/wind, midnight stars
+  and fireflies, and the ≤70-call budget in all states (storm 63, night 57,
+  summit in rain 69); refreshed `v2slice-*.png`.
+- Reference ideas (not code) from the MengTo agent-skills library: shared sun
+  direction across sky/light, continuous day/night weights with usable night
+  ambient, bounded faded particle volumes, and the silhouette-first VFX pass
+  order.
 
 ## Next steps, in order
 

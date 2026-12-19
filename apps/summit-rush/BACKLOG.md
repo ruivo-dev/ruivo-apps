@@ -13,9 +13,22 @@ thread prompt - agents never self-assign.
 | Stream | Theme | Items |
 |---|---|---|
 | WS-1 | Flight & camera | SR-01, SR-02 |
-| WS-2 | World & hazards | SR-03, SR-04 |
+| WS-2 | World & hazards | SR-03, SR-04, SR-15 |
 | WS-3 | Atmosphere & VFX | SR-05, SR-06 |
 | WS-4 | HUD, meta & audio | SR-07, SR-08 |
+| WS-5 | Characters | SR-09, SR-10 |
+| WS-6 | Mountains | SR-11, SR-12 |
+| WS-7 | Progression UX | SR-13, SR-14 |
+| WS-5 | Characters | SR-09, SR-10 |
+| WS-6 | Mountains | SR-11, SR-12 |
+| WS-7 | Progression UX | SR-13, SR-14 |
+
+## Progression foundation (shipped by the orchestrator)
+
+`src/profile.js` (XP, levels, unlocks, persistence), `src/characters.js`,
+`src/maps.js`, `src/models.js`, plus the select pickers on the start screen
+and XP on the run summary. Rules live in `profile.js` only - UI must read
+them from there.
 
 ## Ground rules for threads
 
