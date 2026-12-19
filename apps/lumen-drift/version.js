@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.22.0";
+export const VERSION = "0.23.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.23.0",
+    notes: [
+      "Open-world v2 vertical slice is playable at /lumen-drift-v2/ (experimental)",
+      "Bigger valley, 280u sky, flying houses on moorings, thermals and a 2D discovery atlas",
+      "The shipping game at /lumen-drift/ is unchanged",
+    ],
+  },
   {
     version: "0.22.0",
     notes: [

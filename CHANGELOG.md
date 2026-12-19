@@ -4,6 +4,24 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.23.0 — 2026-12-19
+
+- Open-world v2 vertical slice (LD-052/LD-054) is playable at
+  <https://apps.ruivo.dev/lumen-drift-v2/>: a new standalone app built from
+  `terrain2` (280u ceiling, valley carving, chunked streaming), `placement2`
+  (6-house Mosslight Hamlet, Lantern Shrine, mega mooring with a flying
+  house 52u above it), merged structure meshes, thermal columns, free-flight
+  altitude camera/fog, flora v2 LOD rings (1,435 instances, CC0 library at
+  LOD0/LOD2) and `explore2`'s 28-entry atlas with a 2D atlas minimap (`M`).
+  Mid-tier 1280x800 budget measured at 60 calls / 89k tris in the valley
+  (44-71k in other views), inside the <=70 calls / <=250k tris slice gate.
+- LD-054 finished: the v2 slice's minimap is the 2D explore2 atlas itself
+  (no z-bucket / `canyonCenter` code), with thermal rings, discovered vs
+  undiscovered entries, the first-light pulse and player arrow.
+- The shipping game at `/lumen-drift/` is unchanged apart from this version
+  bump; v2 is experimental until the real-device frame check and LD-053
+  polish land. `scripts/test-v2.mjs` joins the build gate.
+
 ## 0.22.0 — 2026-12-18
 
 - LD-040 draw-call pass: the player ship's 72 static detail meshes are baked
