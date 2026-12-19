@@ -93,4 +93,4 @@ Updated: 2026-12-19 · 88 items
 | SB-024 | WS-SKY | Hero stunts & pose set v3: dash barrel roll, climb tuck, hard-turn bank, victory pose | done | sb24-stunts |
 | SB-025 | WS-SKY | Storm FX pack: lightning flash API, rain splashes, ring shatter, dash afterimages | done | sb25-fx |
 | SB-026 | WS-SKY | Settings & accessibility schema in meta: sensitivity, invert, reduced motion, colorblind, FOV | done | sb26-settings |
-| SB-027 | WS-SKY | Wire wave-5 APIs into main: pursuer reactions, new FX calls, victory pose, settings UI | claimed | sb27-wire |
+| SB-027 | WS-SKY | Wire wave-5 APIs into main: pursuer reactions, new FX calls, victory pose, settings UI | done | sb27-wire |

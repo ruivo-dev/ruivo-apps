@@ -388,3 +388,10 @@ Full progress log: `docs/skybound-changelog.md`; release versions in
 - Feel wave: unified controls (WASD≡arrows≡stick, auto-cruise, brake,
   tuning consts), hero model v2, Storm Rush mode + per-mode bests, storm
   quarter with rain/lightning hazards, adaptive synth soundtrack.
+
+### SKYBOUND 0.8.0 — 2026-12-19
+
+- Gameplay wave: pursuit drones with warning/hit/dodge reactions, storm FX
+  pack (lightning flash, splashes, ring shatter, afterimages, combo
+  bursts), stunt poses + victory, settings panel (sensitivity, invert,
+  reduced motion, colorblind palettes, FOV, contrast, mute) persisted.

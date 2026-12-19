@@ -1,7 +1,8 @@
 // SKYBOUND release version + changelog (mirrors lumen-drift/version.js pattern).
 // Orchestrator bumps on merge/deploy: minor for features, patch for fixes.
-export const SKYBOUND_VERSION = "0.7.0";
+export const SKYBOUND_VERSION = "0.8.0";
 export const SKYBOUND_CHANGELOG = [
+  { v: "0.8.0", date: "2026-12-19", notes: "Wave 5 live: pursuit drones that hunt you (warning, hit, dodge bonus), storm FX (lightning flash, rain splashes, ring shatter, dash afterimages, combo bursts), stunt poses (barrel roll, tuck, bank, victory), and a settings panel (sensitivity, invert, reduced motion, colorblind palettes, FOV, high contrast, mute) that persists." },
   { v: "0.7.0", date: "2026-12-19", notes: "Big feel wave: unified controls (WASD≡arrows≡stick, auto-cruise, brake, tuning consts), hero model v2 (helmet+visor, pads, gloves, boots, thruster pack, grouped limbs), Storm Rush mode with lightning survival + per-mode bests, storm quarter district with rain and hazards, adaptive synth soundtrack, 27 vendored dev skills." },
   { v: "0.6.0", date: "2026-12-19", notes: "Content wave: photo mode (F, orbit, PNG capture) + meta hint-flag tidy (SB-017); sunset district west of the canyon with warm towers, low roofs and its own 9-ring chain inserted after core ring 13, plus district billboards/crates/drones (SB-016). 7-seed collision sweep clean." },
   { v: "0.5.0", date: "2026-12-19", notes: "Online live + sky: daily-seed leaderboard panel with rank + pilot name, ghost racer marker replaying the best run (SB-015), gradient sky dome with sun glow (SB-013). Backend per-game partition still pending on api service (client degrades gracefully)." },

@@ -6,7 +6,17 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.7.0** (feel wave, deployed to `main` → apps.ruivo.dev/skybound)
+Last updated: 2026-12-19 · Current version: **0.8.0** (gameplay wave, deploying to `main` → apps.ruivo.dev/skybound)
+
+## 🚀 v0.8.0 — gameplay wave (2026-12-19)
+
+Wave 5 complete: pursuit drones (SB-023) with full reactions wired
+(SB-027): proximity warnings, contact hits (knockback/combo reset/−50/
+i-frames), speed dodge bonuses; storm FX pack live (lightning flash
+replaces the CSS overlay, rain splashes, ring shatter, dash afterimages,
+combo bursts at 3/5/7/9); hero stunt poses + victory on game over
+(SB-024); settings panel with persisted accessibility options
+(SB-026/027). SB-027 harness 37/37, zero console errors in both modes.
 
 ## 🚀 v0.7.0 — feel wave (2026-12-19)
 
