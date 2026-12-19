@@ -67,7 +67,7 @@ Updated: 2026-12-19 · 68 items
 | LD-059 | WS-BE | Ghost moderation and expiry | done | ws59-ghosts |
 | SB-001 | WS-SKY | SKYBOUND shell: renderer, chase camera, HUD, run loop, input wiring | claimed | sb1-shell |
 | SB-002 | WS-SKY | Hero flight model + verlet cape + character animation | claimed | sb2-hero |
-| SB-003 | WS-SKY | World: instanced canyon city, rings course, smashables, rescue drones, colliders | claimed | sb3-world |
+| SB-003 | WS-SKY | World: instanced canyon city, rings course, smashables, rescue drones, colliders | done | sb3-world |
 | SB-004 | WS-SKY | FX + synth audio: particles, shockwaves, speed feel, WebAudio SFX | claimed | sb4-fx |
 | SB-005 | WS-SKY | Meta persistence: shards, upgrades, leaderboard, daily seed | done | sb5-meta |
 | SB-006 | WS-SKY | Gameplay tuning pass: scoring ramp, near-miss, missions, difficulty | todo | null |

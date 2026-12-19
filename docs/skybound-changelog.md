@@ -17,6 +17,14 @@ Last updated: 2026-12-19 · Current version: **0.1.0** (in development, not yet 
   localStorage schema with corrupt-save migration, shards bank, three
   upgrades ×3 levels (thrust / dash cooldown / magnet), top-5 leaderboard
   with dates, daily seed. Pure logic, Node-tested.
+- **SB-003 city world** (`2eab302`, merged): instanced neon canyon city
+  (3 draw calls for towers), seeded 16-ring course (first ring 2.6s from
+  spawn), 12 smashable billboards/crates, 5 rescue drones, AABB colliders
+  with spatial broadphase. Headless-verified: callbacks fire once, sphere
+  pushed out of towers/ground/bounds, 2000 collide calls in 0.8ms.
+- **Integration fix**: vendored `three.core.min.js` (0.187.0) alongside
+  `three.module.min.js` — the module imports it; without it the game 404s
+  in-browser. Caught by SB-003, fixed by orchestrator on merge.
 - **Release tracking** (`634d162`): `apps/skybound/version.js` mirrors the
   Lumen Drift pattern — orchestrator bumps version + changelog on deploy.
 
@@ -26,7 +34,6 @@ Last updated: 2026-12-19 · Current version: **0.1.0** (in development, not yet 
 |---|---|---|---|
 | SB-001 | Shell: chase camera, HUD, menus, upgrade shop, touch/gamepad input | `sb1-shell` | [SB-001](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:56bd76fb-3aa4-485f-97dd-5bfcb948709c) |
 | SB-002 | Hero flight model + animated character + verlet cape | `sb2-hero` | [SB-002](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:56e00970-8808-4530-bc29-edfd62ab209d) |
-| SB-003 | Instanced canyon city, seeded ring course, smashables, rescue drones | `sb3-world` | [SB-003](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:8492b94a-8728-40ee-85f5-30bfb0d65446) |
 | SB-004 | Pooled particles/debris/shockwaves, speed feel, WebAudio synth SFX | `sb4-fx` | [SB-004](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:b9c4826b-8bf7-4cb4-a85f-b9d02dbb28e8) |
 | SB-008 | Research: licensed CC0 hero/city assets vs. staying procedural | `sb8-assets` | [SB-008](t3-thread://v2/770824ea-5a1b-4773-aa6e-2eda498b9c3e/mcp:dc769f7d-7afc-40bf-9a8d-c5fb1cd5333a) |
 
