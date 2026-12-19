@@ -69,31 +69,12 @@ const SKY_FRAGMENT = `
   uniform float cloudTime;
   uniform float starStrength;
   uniform float flash;
+  uniform sampler2D uCloudTex;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
-  }
-  float noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    float a = hash21(i);
-    float b = hash21(i + vec2(1.0, 0.0));
-    float c = hash21(i + vec2(0.0, 1.0));
-    float d = hash21(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-  }
-  float fbm(vec2 p) {
-    float v = 0.0;
-    float a = 0.5;
-    for (int i = 0; i < 3; i++) {
-      v += a * noise(p);
-      p *= 2.03;
-      a *= 0.5;
-    }
-    return v;
   }
 
   void main() {
@@ -120,8 +101,9 @@ const SKY_FRAGMENT = `
 
     if (h > 0.015) {
       vec2 cp = d.xz / (d.y + 0.12) * 0.9 + vec2(cloudTime * 0.006, cloudTime * 0.002);
-      float n = fbm(cp * 1.4);
-      float n2 = fbm(cp * 3.1 + 7.0);
+      // Two taps into one baked tileable field (R = broad, G = fine).
+      float n = texture2D(uCloudTex, cp * 0.035).r;
+      float n2 = texture2D(uCloudTex, cp * 0.078 + 0.31).g;
       float cover = smoothstep(1.0 - cloud, 1.05 - cloud * 0.55, n * 0.75 + n2 * 0.35);
       cover *= smoothstep(0.015, 0.14, h);
       // Thick overcast is dark and flat; thin cloud edges stay bright. The
@@ -146,6 +128,53 @@ function lerpColor(out, a, b, t) {
   return out;
 }
 
+// One tileable noise field baked on a canvas: R = broad fbm, G = fine fbm,
+// B = very broad mask. Sampled instead of doing the noise math per pixel.
+function bakeCloudTexture(THREE, rng, size = 256) {
+  function lattice(cells) {
+    const grid = new Float32Array(cells * cells);
+    for (let i = 0; i < grid.length; i++) grid[i] = rng();
+    const at = (x, y) => grid[((y % cells) + cells) % cells * cells + (((x % cells) + cells) % cells)];
+    return (gx, gy) => {
+      const x0 = Math.floor(gx), y0 = Math.floor(gy);
+      const fx = gx - x0, fy = gy - y0;
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+      const top = a + (b - a) * sx;
+      const bot = c + (d - c) * sx;
+      return top + (bot - top) * sy;
+    };
+  }
+  const octaves = (base) => {
+    const layers = [lattice(base), lattice(base * 2), lattice(base * 4)];
+    return (x, y) => layers[0](x, y) * 0.55 + layers[1](x, y) * 0.3 + layers[2](x, y) * 0.15;
+  };
+  const broad = octaves(3);
+  const fine = octaves(6);
+  const mask = octaves(2);
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = size;
+  const ctx = cv.getContext("2d");
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * 18, v = (y / size) * 18;
+      const o = (y * size + x) * 4;
+      img.data[o] = Math.round(broad(u, v) * 255);
+      img.data[o + 1] = Math.round(fine(u, v) * 255);
+      img.data[o + 2] = Math.round(mask(u * 0.5, v * 0.5) * 255);
+      img.data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
 export function createWonder(options = {}) {
   const THREE = options.THREE;
   if (!THREE) throw new Error("wonder: THREE namespace required");
@@ -165,6 +194,7 @@ export function createWonder(options = {}) {
       : { rain: 420, birds: 24, fireflies: 90 };
 
   // ---------- Sky dome ----------
+  const cloudTex = bakeCloudTexture(THREE, rng);
   const skyUniforms = {
     top: { value: new THREE.Color(DAY_SKY.top[0], DAY_SKY.top[1], DAY_SKY.top[2]) },
     mid: { value: new THREE.Color(DAY_SKY.mid[0], DAY_SKY.mid[1], DAY_SKY.mid[2]) },
@@ -176,6 +206,7 @@ export function createWonder(options = {}) {
     cloudTime: { value: 0 },
     starStrength: { value: 0 },
     flash: { value: 0 },
+    uCloudTex: { value: cloudTex },
   };
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(2600, 32, 16),
@@ -546,6 +577,7 @@ export function createWonder(options = {}) {
     setWeather,
     stats,
     update,
+    get noiseTexture() { return cloudTex; },
     get rain() { return weatherNow.rain; },
     get wind() { return weatherNow.wind; },
     get skyUniforms() { return skyUniforms; },

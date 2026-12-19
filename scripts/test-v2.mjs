@@ -100,7 +100,7 @@ page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
 page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
 page.on("requestfailed", (r) => errors.push("requestfailed: " + r.url() + " " + (r.failure()?.errorText || "")));
 
-await page.goto(`http://127.0.0.1:${port}/lumen-drift-v2/?fresh=1`, { waitUntil: "load" });
+await page.goto(`http://127.0.0.1:${port}/lumen-drift-v2/?fresh=1&quality=mid`, { waitUntil: "load" });
 await page.waitForFunction(() => window.__lumenV2 && window.__lumenV2.ready === true, null, { timeout: 240000 });
 
 const shotDir = path.join(repo, "docs", "art", "openworld");
@@ -293,7 +293,7 @@ const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
 const mobileErrors = [];
 mobile.on("pageerror", (e) => mobileErrors.push("pageerror: " + e.message));
 mobile.on("console", (m) => { if (m.type() === "error") mobileErrors.push("console: " + m.text()); });
-await mobile.goto(`http://127.0.0.1:${port}/lumen-drift-v2/?fresh=1`, { waitUntil: "load" });
+await mobile.goto(`http://127.0.0.1:${port}/lumen-drift-v2/?fresh=1&quality=mid`, { waitUntil: "load" });
 await mobile.waitForFunction(() => window.__lumenV2 && window.__lumenV2.ready === true, null, { timeout: 240000 });
 const mobileStats = await mobile.evaluate(() => {
   const dbg = window.__lumenV2;

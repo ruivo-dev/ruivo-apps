@@ -5,9 +5,9 @@ plain `git pull`. Everything below is committed and pushed.
 
 ## Live
 
-- **v0.31.0** is live:
-  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-060 reporting;
-    LD-061/062 living world + render pass in the v2 slice; verify with
+- **v0.32.0** is live:
+  - shipping game at <https://apps.ruivo.dev/lumen-drift/> (LD-063 PC-quality
+    pass on the v2 slice; LD-060 reporting; verify with
     `curl https://apps.ruivo.dev/lumen-drift/version.js`);
   - open-world **v2 vertical slice** at
     <https://apps.ruivo.dev/lumen-drift-v2/> (experimental, standalone app);
@@ -182,6 +182,19 @@ Absolute fps on a real phone remains unverified (Pi runs SwiftShader) → LD-055
   ship.
 - **Budget**: valley 63, hamlet 57, storm summit 70, night 57 calls; refreshed
   `v2slice-*.png`.
+
+### Wave 10 — PC quality (LD-063, v0.32.0)
+
+- Desktop-first profiles (low/mid/high/ultra; default high at ≥900 px wide)
+  with DPR 2 and 2048² shadows; `test-v2` pins mid so the slice gate stays
+  deterministic.
+- `post.js` hand-rolled chain: scene target → bright pass → separable blur →
+  composite (bloom, filmic shoulder, saturation, split-tone, vignette); linear
+  target, one sRGB encode, no double tone mapping.
+- Adaptive resolution and one-shot shadow updates; terrain normal relief from
+  the baked detail texture; richer ship model with a desktop sun shadow.
+- Evidence: `test-v2` green; desktop shot harness green with post (69 calls,
+  108.8k tris at 1280×800).
 
 ## Next steps, in order
 

@@ -432,17 +432,34 @@ export function buildFlyingHouse(b, g) {
 
 /** Kite-class scout, raw length ~2.83u (scaled 0.86 in the scene -> 2.43u). */
 export function buildShip(b, g) {
+  // Fuselage: nose cone, barrel and a tapered tail section.
   b.cone(0.34, 1.2, 7, PALETTE.shipHull, { y: 0, z: 0.9, rx: Math.PI / 2 });
   b.cyl(0.42, 0.5, 1.2, 8, PALETTE.shipHull, { z: -0.15, rx: Math.PI / 2 });
+  b.cyl(0.34, 0.24, 0.5, 8, PALETTE.shipHull, { z: -0.98, rx: Math.PI / 2 });
+  // Canopy and its frame ring.
   b.sphere(0.26, PALETTE.glass, { y: 0.36, z: -0.35, sx: 1, sy: 0.75, sz: 1.5 });
+  // Main wing, swept root panels and capped tips.
   b.box(3.0, 0.08, 0.9, PALETTE.shipWing, { y: 0, z: -0.1 });
+  for (const sx of [-1, 1]) {
+    b.box(0.9, 0.07, 0.55, PALETTE.shipWing, { x: sx * 1.05, y: 0.01, z: 0.18, ry: sx * 0.35 });
+    b.box(0.35, 0.1, 0.5, PALETTE.shipDeep, { x: sx * 1.55, y: 0, z: -0.25, ry: sx * 0.2 });
+    b.box(0.06, 0.28, 0.4, PALETTE.shipWing, { x: sx * 1.62, y: 0.12, z: -0.25 });
+    b.cyl(0.05, 0.05, 0.85, 5, PALETTE.shipDeep, { x: sx * 0.95, y: -0.02, z: -0.12, rz: Math.PI / 2 });
+  }
+  // Tail fin, tailplane and ventral fin.
   b.box(0.1, 0.9, 0.8, PALETTE.shipWing, { y: 0.5, z: -0.98 });
   b.box(1.2, 0.06, 0.5, PALETTE.shipWing, { y: 0.05, z: -0.98 });
+  b.box(0.08, 0.5, 0.35, PALETTE.shipDeep, { y: 0.45, z: -1.2 });
+  b.box(0.5, 0.06, 0.35, PALETTE.shipDeep, { y: -0.18, z: -0.9 });
+  // Engine nacelle, intake lip and glow.
   b.cyl(0.28, 0.34, 0.4, 8, PALETTE.shipDeep, { z: -1.0, rx: Math.PI / 2 });
+  b.cyl(0.2, 0.28, 0.25, 8, PALETTE.shipHull, { z: -1.25, rx: Math.PI / 2 });
   g.sphere(0.2, GLOW.engine, { z: -1.2 });
   g.cyl(0.12, 0.12, 0.04, 6, GLOW.engine, { z: -1.24, rx: Math.PI / 2 });
   g.sphere(0.065, GLOW.wingtip, { x: 1.45, y: 0, z: -0.1 });
   g.sphere(0.065, GLOW.wingtip, { x: -1.45, y: 0, z: -0.1 });
+  // Mast antenna.
+  b.cyl(0.02, 0.02, 0.6, 4, PALETTE.shipDeep, { y: 0.55, z: 0.1 });
 }
 
 /** Parasol tree for scale context on the valley slopes. */
