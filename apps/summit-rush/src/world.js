@@ -327,8 +327,8 @@ export class World {
   #buildTerrain() {
     const width = COURSE.halfWidth * 2;
     const length = COURSE.terrainFromZ - COURSE.terrainToZ;
-    const segX = 200;
-    const segZ = 620;
+    const segX = 260;
+    const segZ = 760;
     const geo = new THREE.PlaneGeometry(width, length, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     // Center of the plane sits at z = midway between the bounds.
@@ -478,13 +478,11 @@ export class World {
 
   // --------------------------------------------------------- rocks
 
-  #buildRocks() {
-    // More loose rock the harder the mountain (900 at 1 .. 1700 at 5).
-    const count = 700 + this.difficulty * 200;
-    const geo = new THREE.IcosahedronGeometry(1, 0);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x7a7468, roughness: 1, flatShading: true });
-    const rocks = new THREE.InstancedMesh(geo, mat, count);
-    rocks.frustumCulled = false;
+  // Scatter one instanced rock shape along the slopes.
+  #placeRocks(geo, count, { minS = 3, spanS = 14, slopeMin = 0.45, maxH = 1300, colliderMin = 8, stretch = [0.5, 1.1] } = {}) {
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    mesh.frustumCulled = false;
 
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -501,22 +499,41 @@ export class World {
       const x = centerX(z) + (this.rand() * 2 - 1) * 1200;
       const h = heightAt(x, z);
       const slope = slopeAt(x, z);
-      if (slope < 0.5 || h > 1150) continue;
+      if (slope < slopeMin || h > maxH) continue;
 
-      const s = 3 + this.rand() * 16;
+      const s = minS + this.rand() * spanS;
       p.set(x, h - s * 0.35, z);
       e.set(this.rand() * Math.PI, this.rand() * Math.PI, this.rand() * Math.PI);
       q.setFromEuler(e);
-      scale.set(s, s * (0.5 + this.rand() * 0.6), s);
+      scale.set(
+        s * (0.7 + this.rand() * 0.6),
+        s * (stretch[0] + this.rand() * (stretch[1] - stretch[0])),
+        s * (0.7 + this.rand() * 0.6),
+      );
       m.compose(p, q, scale);
-      rocks.setMatrixAt(placed, m);
-      color.setHSL(0.09, 0.06 + this.rand() * 0.05, 0.3 + this.rand() * 0.18);
-      rocks.setColorAt(placed, color);
-      if (s > 5) this.#addCollider({ x, z, r: s * 0.8, top: s * 1.2, kind: "rock" });
+      mesh.setMatrixAt(placed, m);
+      // Keep the stone readable: dark albedo turns to black under the
+      // bright snow, so stay in a warm mid-grey range with variation.
+      color.setHSL(0.08 + this.rand() * 0.03, 0.1 + this.rand() * 0.08, 0.36 + this.rand() * 0.22);
+      mesh.setColorAt(placed, color);
+      if (s > colliderMin) this.#addCollider({ x, z, r: s * 0.8, top: s * 1.4, kind: "rock" });
       placed++;
     }
-    rocks.count = placed;
-    this.root.add(rocks);
+    mesh.count = placed;
+    this.root.add(mesh);
+  }
+
+  #buildRocks() {
+    // Loose boulders everywhere, sharp shards on the flanks, and big cliff
+    // outcrops where the walls get steep - a rock kit instead of one blob.
+    const boulder = new THREE.IcosahedronGeometry(1, 0);
+    const shard = new THREE.ConeGeometry(1, 3.4, 5);
+    shard.translate(0, 1.4, 0);
+    const slab = new THREE.BoxGeometry(1.2, 0.5, 1.8);
+
+    this.#placeRocks(boulder, 500 + this.difficulty * 120, { minS: 3, spanS: 14 });
+    this.#placeRocks(shard, 150 + this.difficulty * 30, { minS: 4, spanS: 12, slopeMin: 0.6, stretch: [0.9, 1.6] });
+    this.#placeRocks(slab, 60 + this.difficulty * 15, { minS: 12, spanS: 30, slopeMin: 0.9, maxH: 1500, stretch: [0.8, 1.4] });
   }
 
   // -------------------------------------------------------- arches
@@ -532,27 +549,52 @@ export class World {
       roughness: 1,
       flatShading: true,
     });
+    const darkMat = new THREE.MeshStandardMaterial({
+      color: this.palette.darkRock,
+      roughness: 1,
+      flatShading: true,
+    });
     // More arches as difficulty rises, spread evenly down the course.
     const count = 5 + Math.round(this.hazard * 4);
+    const v = new THREE.Vector3();
     for (let i = 0; i < count; i++) {
       const z = this.#courseZ((i + 1) / (count + 1));
       const cx = centerX(z);
       const floor = heightAt(cx, z);
       const radius = 190 + this.rand() * 70;
-      const geo = new THREE.TorusGeometry(radius, 26, 7, 24, Math.PI);
+
+      // A broken natural arch: a torus whose shell is chewed up by noise.
+      const geo = new THREE.TorusGeometry(radius, 26, 8, 28, Math.PI);
+      const pos = geo.attributes.position;
+      for (let k = 0; k < pos.count; k++) {
+        v.fromBufferAttribute(pos, k);
+        const n = fbm(v.x * 0.012 + 5.2, v.y * 0.012 + 1.4, 3) - 0.5;
+        const chip = fbm(v.x * 0.05 + 9.1, v.y * 0.05 + 3.3, 2) - 0.5;
+        v.multiplyScalar(1 + n * 0.22 + chip * 0.06);
+        pos.setXYZ(k, v.x, v.y, v.z);
+      }
+      geo.computeVertexNormals();
       const arch = new THREE.Mesh(geo, mat);
       arch.position.set(cx, floor + 6, z);
-      // Arc spans the valley: torus arc lies in XY, which is what we want.
-      arch.rotation.z = 0;
       arch.rotation.y = (this.rand() - 0.5) * 0.3;
       this.root.add(arch);
 
-      // Legs as rough rock pillars.
+      // Legs: stacked, tumbled boulders instead of a smooth pillar.
       for (const side of [-1, 1]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(26, 40, 220, 7), mat);
-        leg.position.set(cx + side * radius, floor + 110, z);
-        this.root.add(leg);
-        this.#addCollider({ x: cx + side * radius, z, r: 42, top: 230, kind: "arch" });
+        let y = floor - 4;
+        for (let k = 0; k < 4; k++) {
+          const r = 34 * (1 - k * 0.16) * (0.85 + this.rand() * 0.4);
+          const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), k % 2 ? darkMat : mat);
+          rock.position.set(
+            cx + side * radius + (this.rand() - 0.5) * 18,
+            y + r * 0.7,
+            z + (this.rand() - 0.5) * 16,
+          );
+          rock.rotation.set(this.rand() * Math.PI, this.rand() * Math.PI, this.rand() * Math.PI);
+          this.root.add(rock);
+          y += r * 1.05;
+        }
+        this.#addCollider({ x: cx + side * radius, z, r: 46, top: 230, kind: "arch" });
       }
     }
   }
@@ -564,6 +606,20 @@ export class World {
     const count = 26 + this.difficulty * 8;
     const geo = new THREE.CylinderGeometry(1.4, 5.5, 60, 5);
     geo.translate(0, 30, 0);
+    // Chew the needle up so it reads as rock, not a cylinder.
+    {
+      const pos = geo.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const n = fbm(v.x * 0.14 + 3.7, v.y * 0.09 + 8.1, 3) - 0.5;
+        const taper = 1 - Math.min(1, v.y / 90) * 0.4;
+        v.x *= 1 + n * 0.7 * taper;
+        v.z *= 1 + n * 0.7 * taper;
+        pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      geo.computeVertexNormals();
+    }
     const mat = new THREE.MeshStandardMaterial({ color: 0x6b6157, roughness: 1, flatShading: true });
     const spires = new THREE.InstancedMesh(geo, mat, count);
     spires.frustumCulled = false;
