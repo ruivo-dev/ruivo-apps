@@ -107,9 +107,9 @@ const SPAWN = new THREE.Vector3(0, 14, 10);
 
 // ----- SB-029 environment v3 tuning -----
 const TOWER_CAP = 256; // preallocated instances per tower silhouette family
-const FAR_COUNT = 64; // far silhouette band instances (1 draw call)
-const FAR_RADIUS = 290; // band base radius from the course centre
-const FAR_SPREAD = 80; // + up to this much radius
+const FAR_COUNT = 96; // far silhouette band instances (1 draw call, 2 rows)
+const FAR_RADIUS = 285; // band base radius from the course centre
+const FAR_SPREAD = 85; // + up to this much radius
 const KIT_MAX = 200; // pooled rooftop service kits (AC/antenna)
 const FRAME_MAX = 90; // pooled rooftop billboard frames
 const LAMP_MAX = 150; // pooled street lamps (post + head + light pool)
@@ -508,14 +508,15 @@ function smooth01(a, b, x) {
 function patchTowerMaterial(mat) {
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec3 aTint;\nattribute vec3 aGlow;\nattribute vec2 aSeed;\nvarying vec3 vTint;\nvarying vec3 vGlow;")
+      .replace("#include <common>", "#include <common>\nattribute vec3 aTint;\nattribute vec3 aGlow;\nattribute vec2 aSeed;\nvarying vec3 vTint;\nvarying vec3 vGlow;\nvarying float vUp;")
+      .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\nvUp = objectNormal.y; // instances only yaw: object +Y == world up")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvTint = aTint;\nvGlow = aGlow;")
       // pick one of the 4 facade atlas variants per instance
       .replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv = vMapUv * 0.5 + aSeed;\nvEmissiveMapUv = vEmissiveMapUv * 0.5 + aSeed;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vTint;\nvarying vec3 vGlow;")
-      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vTint;")
-      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;");
+      .replace("#include <common>", "#include <common>\nvarying vec3 vTint;\nvarying vec3 vGlow;\nvarying float vUp;")
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vTint;\nif ( vUp > 0.9 ) diffuseColor.rgb = vec3( 0.035, 0.045, 0.06 ); // dark roof cap")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow * step( vUp, 0.9 );");
   };
   mat.customProgramCacheKey = () => "sbTowerTint";
 }
@@ -537,6 +538,15 @@ function tintGround(geo) {
     col[i * 3] = r * edge; col[i * 3 + 1] = g * edge; col[i * 3 + 2] = b * edge;
   }
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+}
+
+// SB-029: box towers are a two-tier silhouette (shaft + set-back crown) in
+// ONE unit geometry, so every box tower reads as a built tower instead of a
+// single extrusion without costing another draw call.
+function makeBoxTowerGeo() {
+  const a = new THREE.BoxGeometry(1, 0.84, 1); a.translate(0, 0.42, 0);
+  const b = new THREE.BoxGeometry(0.68, 0.16, 0.68); b.translate(0, 0.92, 0);
+  return mergeGeos([shadeGeo(a, 0xffffff, { emissive: true }), shadeGeo(b, 0xffffff, { emissive: true })]);
 }
 
 // ---------- SB-029 merged vertex-coloured hero geometry ----------
@@ -774,7 +784,7 @@ function makeLampAtlas() {
   };
   // region A (bottom-left of texture space): warm light pool
   g.clearRect(0, 0, 64, 64);
-  radial(32, 32, 31, [[0, "rgba(255,214,160,0.9)"], [0.5, "rgba(255,190,120,0.3)"], [1, "rgba(255,170,90,0)"]]);
+  radial(32, 32, 31, [[0, "rgba(255,214,160,1)"], [0.5, "rgba(255,190,120,0.38)"], [1, "rgba(255,170,90,0)"]]);
   // region B (bottom-right): lamp head glow
   g.clearRect(64, 0, 64, 64);
   radial(96, 32, 30, [[0, "rgba(255,244,214,1)"], [0.3, "rgba(255,214,150,0.75)"], [1, "rgba(255,190,110,0)"]]);
@@ -791,10 +801,10 @@ function buildLampGeometry() {
   };
   add(new THREE.BoxGeometry(0.16, 5.6, 0.16), 0x7b8699, { y: 2.8 }, UV.flat);
   add(new THREE.BoxGeometry(0.14, 0.14, 1.5), 0x7b8699, { y: 5.5, z: 0.7 }, UV.flat);
-  add(new THREE.BoxGeometry(0.5, 0.22, 0.8), 0xfff1cf, { y: 5.42, z: 1.35 }, UV.head);
-  const pool = new THREE.PlaneGeometry(7, 7);
+  add(new THREE.BoxGeometry(0.62, 0.26, 1.0), 0xfff6dd, { y: 5.42, z: 1.35 }, UV.head);
+  const pool = new THREE.PlaneGeometry(9, 9);
   pool.rotateX(-Math.PI / 2);
-  add(pool, 0xffc27a, { y: 0.06, z: 1.2 }, UV.pool);
+  add(pool, 0xffd9a0, { y: 0.06, z: 1.2 }, UV.pool);
   return mergeGeos(parts);
 }
 
@@ -887,12 +897,12 @@ export class World {
     // on reset. 3 draw calls cover the whole city (near + mid layers), and the
     // preallocated meshes below never churn GPU buffers between runs.
     const variants = [
-      { geo: new THREE.BoxGeometry(1, 1, 1), base: "#3a4353", lit: ["#ffffff", "#f2f6ff", "#fff1d6"] },
-      { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), base: "#333d4d", lit: ["#ffffff", "#eef4ff", "#ffe9c9"] },
-      { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), base: "#2f3547", lit: ["#ffffff", "#f3ecff", "#fff0d9"] },
+      { geo: makeBoxTowerGeo(), pivot: false, base: "#3a4353", lit: ["#ffffff", "#f2f6ff", "#fff1d6"] },
+      { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), pivot: true, base: "#333d4d", lit: ["#ffffff", "#eef4ff", "#ffe9c9"] },
+      { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), pivot: true, base: "#2f3547", lit: ["#ffffff", "#f3ecff", "#fff0d9"] },
     ];
     this._towerTypes = variants.map((v, i) => {
-      v.geo.translate(0, 0.5, 0); // scale y grows the tower up from the street
+      if (v.pivot) v.geo.translate(0, 0.5, 0); // scale y grows the tower up from the street
       const tex = makeFacade(0x1000 + i * 7919, v.base, v.lit);
       const mat = new THREE.MeshStandardMaterial({
         map: tex.map, emissiveMap: tex.emissiveMap, emissive: 0xffffff,
@@ -1516,15 +1526,18 @@ export class World {
     this._kitMesh.count = kitN; this._kitMesh.instanceMatrix.needsUpdate = true;
     this._frameMesh.count = frameN; this._frameMesh.instanceMatrix.needsUpdate = true;
 
-    // ----- far silhouette band (SB-029): seeded ring of distant districts ---
+    // ----- far silhouette band (SB-029): two seeded rows of distant
+    // districts - a lower nearer row that fills the horizon gaps and a
+    // taller farther row that reads as skyline behind it (1 draw call) ---
     const rngF = mulberry32((((seed >>> 0) ^ 0xfa4) >>> 0) || 1);
     for (let i = 0; i < FAR_COUNT; i++) {
-      const a = (i / FAR_COUNT) * Math.PI * 2 + (rngF() - 0.5) * 0.06;
-      const rad = FAR_RADIUS + rngF() * FAR_SPREAD;
-      _e.set(0, a + Math.PI / 2, 0); _q.setFromEuler(_e);
+      const inner = (i & 1) === 0;
+      const a = (i / FAR_COUNT) * Math.PI * 2 + (rngF() - 0.5) * 0.08;
+      const rad = inner ? FAR_RADIUS - 45 + rngF() * 45 : FAR_RADIUS + 40 + rngF() * FAR_SPREAD;
+      _e.set(0, a + Math.PI / 2 + (inner ? 0 : Math.PI * 0.5), 0); _q.setFromEuler(_e);
       _m4.compose(
         _v1.set(COURSE_CX + Math.cos(a) * rad, -4, COURSE_CZ + Math.sin(a) * rad),
-        _q, _s.set(1.3 + rngF() * 1.3, 1.0 + rngF() * 1.2, 1.3 + rngF() * 1.3));
+        _q, _s.set(1.2 + rngF() * 1.1, (inner ? 0.8 : 1.2) + rngF() * (inner ? 0.9 : 1.3), 1.2 + rngF() * 1.1));
       this._farMesh.setMatrixAt(i, _m4);
     }
     this._farMesh.count = FAR_COUNT;
