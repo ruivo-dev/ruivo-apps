@@ -87,6 +87,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-033 post v2** (`52339ab`, merged): runtime `setQuality` (rebuild only
+  on change, old targets disposed), `getStats()` API, photo capture renders
+  through the composer (PNGs include bloom/grade), RT memory cap per tier
+  (DPR2 high: 72.7 MiB GPU vs 207 uncapped; phone 37.4 MiB), dynamic tier
+  follows dyn-res with 3s hysteresis. 22/22 harness, no texture leak.
+
 - **SB-035 boss VFX kit** (`b47482e`+`59886f4`, merged): `bossCharge(pos,t01)`
   tendrils, `bossSlam(pos,radius)` double ring + dust + debris + kick,
   `bossPhaseShift(pos,phase,onGrade?)` with post-grade callback,
