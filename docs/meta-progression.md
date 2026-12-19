@@ -104,6 +104,7 @@ One localStorage key: `lumen-drift:meta:v1` (separate from the journey blob
 {
   "v": 1,
   "profileId": null,
+  "cloudRecovery": "q3V8k...32-char secret",
   "lumen": 34,
   "earned": 120,
   "spent": 86,
@@ -121,6 +122,7 @@ One localStorage key: `lumen-drift:meta:v1` (separate from the journey blob
 |---|---|---|
 | `v` | number | schema version written by this client (1) |
 | `profileId` | string \| null | reserved for the LD-008 cloud profile |
+| `cloudRecovery` | string | random recovery secret for the LD-039 save-token recovery route |
 | `lumen` / `earned` / `spent` | non-negative int | wallet |
 | `owned` | object of `kind:id` → true | item keys from `ITEMS` |
 | `equipped` | object of kind → id | validated against owned; falls back to the default |
@@ -136,8 +138,12 @@ newer build or the backend can add fields without this client dropping them.
 Private mode / blocked storage simply keeps the profile session-only.
 
 `exportSave()` / `importSave(blob)` are the cloud-save seam: they emit and
-accept this exact JSON. Merge and conflict policy is deliberately not decided
-here.
+accept this exact JSON. `mergeSaves(local, remote)` / `mergeSave(blob)`
+(LD-039) merge a divergent cloud copy: `owned` and `regions` are unioned,
+wallets (`lumen`/`earned`/`spent`), `odometer`/`distancePaid` and counters
+take the componentwise max, `equipped` comes from the newer `updatedAt` side,
+unknown top-level fields favour the newer side, and `cloudRecovery` prefers
+the remote copy.
 
 ## UI
 
@@ -158,7 +164,8 @@ here.
 ## Deliberately left for LD-008 (backend)
 
 - **Cloud saves**: the same blob stored per profile, `profileId` filled in,
-  with merge/conflict policy (last-write-wins vs. max-of-both wallets).
+  with merge/conflict policy (LD-039: union unlocks, max wallets, CAS
+  revision, token + recovery auth).
 - **Leaderboards and ghost ships**: the counters here are local only.
 - **Daily seeded worlds**: progression is per-profile, not per-seed.
 - **Anti-cheat / validation**: a client wallet is trustworthy for a cosmetic

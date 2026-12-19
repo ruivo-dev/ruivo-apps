@@ -135,6 +135,45 @@ assert.equal(disabledNet.enabled, false);
 assert.equal((await disabledNet.seedToday()).ok, false);
 assert.equal(disabledCalls, 0, "a disabled API never calls fetch");
 
+// ---------- LD-039: save auth headers, token/recovery routes ----------
+const TOKEN_A = "A".repeat(32);
+const TOKEN_B = "B".repeat(32);
+const authFetch = mockFetch(() => jsonResponse({ profileId: "p1", updatedAt: "123", revision: 3 }, {
+  headers: {
+    "x-save-token": TOKEN_B,
+    "x-save-updated-at": "2026-12-19T00:00:00Z",
+    "x-save-revision": "3",
+  },
+}));
+const authNet = createNet({ baseUrl: "https://api.test", fetch: authFetch, timeoutMs: 50 });
+const saveGet = await authNet.getSave("p 1", { token: TOKEN_A });
+assert.equal(saveGet.ok, true);
+assert.equal(saveGet.saveToken, TOKEN_B);
+assert.equal(saveGet.updatedAt, "2026-12-19T00:00:00Z");
+assert.equal(saveGet.saveRevision, 3);
+assert.equal(authFetch.calls.at(-1).url, "https://api.test/api/save/p%201");
+assert.equal(authFetch.calls.at(-1).opts.headers["x-save-token"], TOKEN_A);
+assert.equal(authFetch.calls.at(-1).opts.headers["x-save-client"], "2");
+
+await authNet.putSave("p1", { lumen: 3 }, { token: TOKEN_A, revision: 2 });
+assert.equal(authFetch.calls.at(-1).method, "PUT");
+assert.equal(authFetch.calls.at(-1).opts.headers["x-save-token"], TOKEN_A);
+assert.equal(authFetch.calls.at(-1).opts.headers["x-save-client"], "2");
+assert.equal(authFetch.calls.at(-1).opts.headers["x-save-revision"], "2");
+assert.deepEqual(authFetch.calls.at(-1).body, { lumen: 3 });
+await authNet.putSave("p1", { lumen: 4 }, { token: TOKEN_A });
+assert.equal("x-save-revision" in authFetch.calls.at(-1).opts.headers, false, "no revision header without a known revision");
+
+const recoverCall = await authNet.recoverSave("p1", "R".repeat(24));
+assert.equal(authFetch.calls.at(-1).url, "https://api.test/api/save/p1/recover");
+assert.equal(recoverCall.status, 200);
+assert.equal(authFetch.calls.at(-1).method, "POST");
+assert.deepEqual(authFetch.calls.at(-1).body, { recovery: "R".repeat(24) });
+assert.equal(authFetch.calls.at(-1).opts.headers["x-save-client"], "2");
+// Without a token no x-save-token header is sent.
+await authNet.getSave("p1");
+assert.equal("x-save-token" in authFetch.calls.at(-1).opts.headers, false);
+
 // ---------- Daily seed: network, per-date cache, fallback ----------
 
 const dayStore = fakeStorage();
@@ -268,6 +307,235 @@ assert.equal(putFetch.calls.length, beforeTick, "not yet: the throttle is still 
 pushOnline.update(SAVE_PUSH_SECONDS);
 await new Promise((resolve) => setTimeout(resolve, 0));
 assert.equal(putFetch.calls.length, beforeTick + 1, "the tick pushed after the throttle");
+
+// ---------- LD-039: issued token, lost-token recovery, conflict merge ----------
+
+// First PUT makes the server issue the token; later requests send it.
+{
+  const tokenStore = fakeStorage();
+  const tokenMeta = createMetaState({ storage: tokenStore, now: () => 100 });
+  tokenMeta.awardEvent({ kind: "payout" });
+  const issued = "S".repeat(32);
+  let tokenFetch;
+  tokenFetch = mockFetch((call) => {
+    if (call.method === "PUT") {
+      const sent = call.opts.headers["x-save-token"];
+      if (!sent) return jsonResponse({ profileId: "p_token", updatedAt: 3000, token: issued }, { headers: { "x-save-token": issued } });
+      assert.equal(sent, issued, "later pushes carry the issued token");
+      return jsonResponse({ profileId: "p_token", updatedAt: 4000 });
+    }
+    return jsonResponse({ error: "unexpected" }, { status: 500 });
+  });
+  const tokenOnline = createOnline({ storage: tokenStore, fetch: tokenFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  tokenOnline.attachMeta({
+    exportSave: () => tokenMeta.exportSave(),
+    importSave: (blob) => tokenMeta.importSave(blob),
+    snapshot: () => tokenMeta.snapshot(),
+  });
+  tokenOnline.markSaveDirty();
+  const firstPut = await tokenOnline.flushSave();
+  assert.equal(firstPut.ok, true);
+  assert.equal(tokenStore.getItem(ONLINE_KEYS.token), issued, "the issued token is persisted");
+  assert.equal(tokenFetch.calls[0].opts.headers["x-save-client"], "2");
+  assert.equal(tokenFetch.calls[0].opts.headers["x-save-token"], undefined);
+  assert.match(tokenFetch.calls[0].body.cloudRecovery, /^[A-Za-z0-9_-]{16,128}$/);
+
+  tokenMeta.awardEvent({ kind: "payout" });
+  tokenOnline.markSaveDirty();
+  const secondPut = await tokenOnline.flushSave();
+  assert.equal(secondPut.ok, true);
+  assert.equal(tokenFetch.calls.at(-1).opts.headers["x-save-token"], issued);
+}
+
+// Lost token + divergent local/remote edits: recover from local save, merge,
+// then push the merged blob; a later rotation recovers on PUT too.
+{
+  const recovery = "R".repeat(24);
+  const localBlob = {
+    v: 1,
+    profileId: "p_merge",
+    cloudRecovery: recovery,
+    lumen: 25,
+    earned: 40,
+    spent: 15,
+    owned: { "skin:kite-classic": true, "trail:season-ribbon": true, "skin:ember-moth": true },
+    equipped: { skin: "ember-moth", trail: "season-ribbon" },
+    regions: { moss: true },
+    odometer: 700,
+    distancePaid: 500,
+    counters: { deliveries: 2, lights: 10, chapters: 1, landmarks: 0, structures: 0 },
+    updatedAt: 1000,
+  };
+  const remoteBlob = {
+    v: 1,
+    profileId: "p_merge",
+    cloudRecovery: recovery,
+    lumen: 50,
+    earned: 70,
+    spent: 20,
+    owned: { "skin:kite-classic": true, "trail:season-ribbon": true, "trail:apricot-ember": true },
+    equipped: { skin: "kite-classic", trail: "apricot-ember" },
+    regions: { crystal: true },
+    odometer: 900,
+    distancePaid: 900,
+    counters: { deliveries: 5, lights: 30, chapters: 0, landmarks: 1, structures: 2 },
+    updatedAt: 2000,
+  };
+  const mergeStore = fakeStorage();
+  const mergeMeta = createMetaState({ storage: mergeStore, now: () => 1500 });
+  mergeMeta.importSave(localBlob);
+  assert.equal(mergeStore.getItem(ONLINE_KEYS.token), null, "the token is lost/absent locally");
+  let activeToken = "T1" + "T".repeat(30);
+  let recoverCalls = 0;
+  let putCalls = 0;
+  const mergeFetch = mockFetch((call) => {
+    if (call.url.endsWith("/recover")) {
+      recoverCalls += 1;
+      if (call.body.recovery !== recovery) return jsonResponse({ error: "invalid recovery secret" }, { status: 401 });
+      return jsonResponse({ profileId: "p_merge", token: activeToken });
+    }
+    if (call.opts.headers["x-save-token"] !== activeToken) {
+      return jsonResponse({ error: "save token required" }, { status: 401 });
+    }
+    if (call.method === "GET") {
+      return jsonResponse(remoteBlob, { headers: { "x-save-updated-at": "2000" } });
+    }
+    putCalls += 1;
+    return jsonResponse({ profileId: "p_merge", updatedAt: "3000" });
+  });
+  const mergeOnline = createOnline({ storage: mergeStore, fetch: mergeFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  mergeOnline.attachMeta({
+    exportSave: () => mergeMeta.exportSave(),
+    importSave: (blob) => mergeMeta.importSave(blob),
+    snapshot: () => mergeMeta.snapshot(),
+  });
+  const pulledMerge = await mergeOnline.pullSave();
+  assert.equal(pulledMerge.ok, true);
+  assert.equal(pulledMerge.recovered, true, "the lost token was recovered from the local save");
+  assert.equal(pulledMerge.imported, true);
+  assert.equal(pulledMerge.merged, true);
+  assert.equal(recoverCalls, 1);
+  assert.equal(mergeStore.getItem(ONLINE_KEYS.token), activeToken);
+  assert.equal(mergeFetch.calls[0].opts.headers["x-save-token"], undefined, "first GET had no token");
+  assert.equal(mergeFetch.calls[1].url, "https://api.ruivo.dev/api/save/" + mergeOnline.profileId + "/recover");
+  assert.equal(mergeMeta.snapshot().lumen, 50, "merged wallet keeps the max");
+  assert.equal(mergeMeta.isOwned("skin:ember-moth"), true, "local unlock kept");
+  assert.equal(mergeMeta.isOwned("trail:apricot-ember"), true, "remote unlock kept");
+  assert.equal(mergeMeta.isOwned("postcard:moss"), true);
+  assert.equal(mergeMeta.isOwned("postcard:crystal"), true);
+  assert.equal(mergeMeta.equippedItem("trail").id, "apricot-ember");
+
+  // The merge changed the server copy too, so flush pushes the combined save.
+  const pushedMerge = await mergeOnline.flushSave();
+  assert.equal(pushedMerge.ok, true);
+  assert.equal(putCalls, 1);
+  const mergePut = mergeFetch.calls.at(-1);
+  assert.equal(mergePut.method, "PUT");
+  assert.equal(mergePut.opts.headers["x-save-token"], activeToken);
+  assert.equal(mergePut.body.lumen, 50);
+  assert.equal(mergePut.body.owned["skin:ember-moth"], true);
+  assert.equal(mergePut.body.owned["trail:apricot-ember"], true);
+  assert.equal(mergePut.body.cloudRecovery, recovery);
+
+  // Token rotated server-side: the next push recovers and retries once.
+  activeToken = "T2" + "T".repeat(30);
+  mergeMeta.awardEvent({ kind: "payout" });
+  mergeOnline.markSaveDirty();
+  const afterRotate = await mergeOnline.flushSave();
+  assert.equal(afterRotate.ok, true, "a rotated token is recovered on PUT");
+  assert.equal(recoverCalls, 2);
+  assert.equal(putCalls, 2, "only the retried PUT succeeded");
+  assert.equal(mergeFetch.calls.at(-1).opts.headers["x-save-token"], activeToken);
+  assert.equal(mergeStore.getItem(ONLINE_KEYS.token), activeToken);
+}
+
+// 409 CAS conflict: pull + merge remote, retry PUT with the fresh revision.
+{
+  const rec = "C".repeat(24);
+  const casStore = fakeStorage({
+    "lumen-drift:profile-id:v1": "p_cas",
+    "lumen-drift:save-token:v1": TOKEN_A,
+    "lumen-drift:save-rev:v1": "1",
+  });
+  const casMeta = createMetaState({ storage: casStore, now: () => 1500 });
+  casMeta.importSave({
+    v: 1,
+    profileId: "p_cas",
+    cloudRecovery: rec,
+    lumen: 10,
+    earned: 10,
+    owned: { "skin:kite-classic": true, "trail:season-ribbon": true, "skin:ember-moth": true },
+    equipped: { skin: "ember-moth" },
+    odometer: 100,
+    updatedAt: 1500,
+  });
+  const remoteBlob = {
+    v: 1,
+    profileId: "p_cas",
+    cloudRecovery: rec,
+    lumen: 20,
+    earned: 20,
+    owned: { "skin:kite-classic": true, "trail:season-ribbon": true, "trail:apricot-ember": true },
+    equipped: { skin: "kite-classic", trail: "apricot-ember" },
+    odometer: 300,
+    updatedAt: 2000,
+  };
+  const casFetch = mockFetch((call) => {
+    if (call.method === "GET") {
+      return jsonResponse(remoteBlob, {
+        headers: { "x-save-revision": "2", "x-save-updated-at": "2000" },
+      });
+    }
+    if (call.opts.headers["x-save-revision"] === "1") {
+      return jsonResponse({ error: "save conflict" }, {
+        status: 409,
+        headers: { "x-save-revision": "2" },
+      });
+    }
+    assert.equal(call.opts.headers["x-save-revision"], "2", "retry uses the fresh revision");
+    assert.equal(call.opts.headers["x-save-token"], TOKEN_A);
+    assert.equal(call.body.lumen, 20);
+    assert.equal(call.body.owned["skin:ember-moth"], true);
+    assert.equal(call.body.owned["trail:apricot-ember"], true);
+    return jsonResponse({ profileId: "p_cas", updatedAt: "3000", revision: 3 }, {
+      headers: { "x-save-revision": "3", "x-save-updated-at": "3000" },
+    });
+  });
+  const casOnline = createOnline({ storage: casStore, fetch: casFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  casOnline.attachMeta({
+    exportSave: () => casMeta.exportSave(),
+    importSave: (blob) => casMeta.importSave(blob),
+    snapshot: () => casMeta.snapshot(),
+  });
+  casOnline.markSaveDirty();
+  const casResult = await casOnline.flushSave();
+  assert.equal(casResult.ok, true);
+  assert.equal(casFetch.calls.length, 3, "PUT 409, GET pull, PUT retry");
+  assert.equal(casFetch.calls[0].opts.headers["x-save-revision"], "1");
+  assert.equal(casFetch.calls[2].method, "PUT");
+  assert.equal(casMeta.snapshot().lumen, 20);
+  assert.equal(casMeta.isOwned("skin:ember-moth"), true);
+  assert.equal(casMeta.isOwned("trail:apricot-ember"), true);
+  assert.equal(casStore.getItem("lumen-drift:save-rev:v1"), "3");
+}
+
+// 401 with no local save cannot recover: one GET only, unauthorized result.
+{
+  const noLocalStore = fakeStorage();
+  const noLocalMeta = createMetaState({ storage: noLocalStore, now: () => 100 });
+  const noLocalFetch = mockFetch(() => jsonResponse({ error: "save token required" }, { status: 401 }));
+  const noLocalOnline = createOnline({ storage: noLocalStore, fetch: noLocalFetch, isOnline: () => true, now: () => DAY, crypto: null });
+  noLocalOnline.attachMeta({
+    exportSave: () => noLocalMeta.exportSave(),
+    importSave: (blob) => noLocalMeta.importSave(blob),
+    snapshot: () => noLocalMeta.snapshot(),
+  });
+  const unauth = await noLocalOnline.pullSave();
+  assert.equal(unauth.ok, false);
+  assert.equal(unauth.unauthorized, true);
+  assert.equal(unauth.imported, false);
+  assert.equal(noLocalFetch.calls.length, 1, "no recovery attempted without a local save");
+}
 
 // ---------- Leaderboard ----------
 

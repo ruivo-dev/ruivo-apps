@@ -27,6 +27,44 @@ import { REGION_IDS, REGION_NAMES, REGION_HEX } from "./world.js";
 export const META_KEY = "lumen-drift:meta:v1";
 export const META_VERSION = 1;
 
+// LD-039: the recovery secret travels in the save blob (`cloudRecovery`), so
+// a client that still has its local save can recover a lost auth token.
+const SECRET_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
+const SECRET_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+function validSecret(value) {
+  return typeof value === "string" && SECRET_PATTERN.test(value);
+}
+
+export function makeCloudRecovery() {
+  let bytes = null;
+  try {
+    if (typeof crypto !== "undefined" && crypto && typeof crypto.getRandomValues === "function") {
+      bytes = new Uint8Array(32);
+      crypto.getRandomValues(bytes);
+    }
+  } catch (err) {
+    bytes = null;
+  }
+  let out = "";
+  for (let i = 0; i < 32; i++) {
+    const n = bytes ? bytes[i] : Math.floor(Math.random() * 256);
+    out += SECRET_ALPHABET[n % SECRET_ALPHABET.length];
+  }
+  return out;
+}
+
+function stableStringify(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(stableStringify).join(",") + "]";
+  const keys = Object.keys(value).sort();
+  return "{" + keys.map((key) => JSON.stringify(key) + ":" + stableStringify(value[key])).join(",") + "}";
+}
+
+export function sameSaveBlob(a, b) {
+  return stableStringify(a) === stableStringify(b);
+}
+
 export const LUMEN = Object.freeze({ id: "lumen", name: "Lumen", glyph: "\u273a" });
 
 // Award table. Delivery lumen is per delivered light (combo multiplier
@@ -149,6 +187,7 @@ function freshData() {
   return {
     v: META_VERSION,
     profileId: null, // reserved for the LD-008 cloud profile
+    cloudRecovery: makeCloudRecovery(), // LD-039 recovery secret (in the save blob)
     lumen: 0,
     earned: 0,
     spent: 0,
@@ -173,6 +212,7 @@ function sanitize(raw) {
     if (!(key in data)) extras[key] = raw[key];
   }
   data.profileId = typeof raw.profileId === "string" ? raw.profileId : null;
+  data.cloudRecovery = validSecret(raw.cloudRecovery) ? raw.cloudRecovery : "";
   data.lumen = toInt(raw.lumen, 0);
   data.earned = Math.max(toInt(raw.earned, 0), data.lumen);
   data.spent = toInt(raw.spent, 0);
@@ -215,6 +255,64 @@ function sanitize(raw) {
   return { data, extras };
 }
 
+// LD-039 conflict merge: boot-time pull no longer discards one side.
+//   - owned items and visited regions are unioned (no earned item is lost);
+//   - wallet fields take the max of both sides (no inflation/double-count);
+//   - odometer, distancePaid and counters take the componentwise max;
+//   - equipped comes from the newer side (all its items are in the union);
+//   - unknown top-level fields favour the newer side, filling gaps from the
+//     older; cloudRecovery prefers the server copy so server recovery works.
+export function mergeSaves(localRaw, remoteRaw) {
+  const local = sanitize(localRaw);
+  const remote = sanitize(remoteRaw);
+  const l = local.data;
+  const r = remote.data;
+  const newer = (r.updatedAt || 0) > (l.updatedAt || 0) ? remote : local;
+  const older = newer === remote ? local : remote;
+
+  const owned = { ...l.owned };
+  for (const key of Object.keys(r.owned)) if (r.owned[key]) owned[key] = true;
+  owned["skin:kite-classic"] = true;
+  owned["trail:season-ribbon"] = true;
+
+  const regions = { ...l.regions };
+  for (const id of Object.keys(r.regions)) if (r.regions[id]) regions[id] = true;
+
+  const counters = {};
+  for (const key of Object.keys(l.counters)) {
+    counters[key] = Math.max(l.counters[key], r.counters[key] || 0);
+  }
+
+  const odometer = Math.max(l.odometer, r.odometer);
+  const distancePaid = Math.min(odometer, Math.max(l.distancePaid, r.distancePaid));
+  const lumen = Math.max(l.lumen, r.lumen);
+  const earned = Math.max(l.earned, r.earned, lumen);
+  const spent = Math.max(l.spent, r.spent);
+
+  let cloudRecovery = "";
+  if (validSecret(r.cloudRecovery)) cloudRecovery = r.cloudRecovery;
+  else if (validSecret(l.cloudRecovery)) cloudRecovery = l.cloudRecovery;
+
+  const profileId = l.profileId || r.profileId || null;
+  const extras = { ...older.extras, ...newer.extras };
+  return {
+    v: META_VERSION,
+    profileId,
+    cloudRecovery,
+    lumen,
+    earned,
+    spent,
+    owned,
+    equipped: { ...newer.data.equipped },
+    regions,
+    odometer,
+    distancePaid,
+    counters,
+    updatedAt: Math.max(l.updatedAt, r.updatedAt),
+    ...extras,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Pure state core - exercised by scripts/test-meta.mjs.
 // ---------------------------------------------------------------------------
@@ -235,6 +333,16 @@ export function createMetaState(options = {}) {
     if (!raw) return false;
     try {
       const clean = sanitize(JSON.parse(raw));
+      if (!clean.data.cloudRecovery) {
+        clean.data.cloudRecovery = makeCloudRecovery();
+        try {
+          // Persist the recovery secret without touching updatedAt so an
+          // upgraded legacy save can recover a lost token on the next boot.
+          if (storage) storage.setItem(META_KEY, JSON.stringify({ ...clean.data, ...clean.extras }));
+        } catch (err) {
+          // Private mode: session-only.
+        }
+      }
       data = clean.data;
       extras = clean.extras;
       return true;
@@ -248,7 +356,7 @@ export function createMetaState(options = {}) {
   }
 
   function save() {
-    data.updatedAt = now();
+    data.updatedAt = Math.max(toInt(now(), 0), data.updatedAt);
     try {
       if (storage) storage.setItem(META_KEY, JSON.stringify({ ...data, ...extras }));
     } catch (err) {
@@ -383,13 +491,34 @@ export function createMetaState(options = {}) {
   }
 
   // Cloud-save seam for LD-008: replace the local profile with a server blob.
-  // Merge/conflict policy belongs to the backend; this just validates it.
+  // Field-level merge lives in mergeSaves() (LD-039) and is called by online.
   function importSave(raw) {
     const clean = sanitize(raw);
+    if (!clean.data.cloudRecovery) {
+      clean.data.cloudRecovery = validSecret(data.cloudRecovery) ? data.cloudRecovery : makeCloudRecovery();
+    }
     data = clean.data;
     extras = clean.extras;
     save();
     return snapshot();
+  }
+
+  // Merge a remote blob into the local profile in place (LD-039). Returns
+  // whether anything changed locally plus a snapshot.
+  function mergeSave(raw) {
+    const localRaw = { ...data, ...extras };
+    const merged = mergeSaves(localRaw, raw);
+    const changed = !sameSaveBlob(localRaw, merged);
+    if (changed) {
+      const clean = sanitize(merged);
+      if (!clean.data.cloudRecovery) {
+        clean.data.cloudRecovery = validSecret(data.cloudRecovery) ? data.cloudRecovery : makeCloudRecovery();
+      }
+      data = clean.data;
+      extras = clean.extras;
+      save();
+    }
+    return { changed, snapshot: snapshot() };
   }
 
   function reset() {
@@ -410,6 +539,7 @@ export function createMetaState(options = {}) {
     snapshot,
     exportSave,
     importSave,
+    mergeSave,
     save,
     reset,
     awardEvent,

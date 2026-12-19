@@ -1,6 +1,6 @@
-# Backend integration: daily world, cloud saves, leaderboard, ghost ships (LD-008, LD-037, LD-038)
+# Backend integration: daily world, cloud saves, leaderboard, ghost ships (LD-008, LD-037, LD-038, LD-039)
 
-Status: LD-008 client on `ws26-client`; LD-037/LD-038 client on `ws28-online` (merged to `lumen-drift`); LD-037/LD-038 backend shipped and deployed (`pi4-homelab` `d253844`) · 2026-12-18
+Status: LD-008/LD-039 client on `ws39-cloudsave`; LD-037/LD-038 client merged to `lumen-drift`; LD-037/LD-038/LD-039 backend in `pi4-homelab` · 2026-12-19
 
 The game is still a fully static Three.js app. Everything in this document is
 an optional layer on top of it: when the API is unreachable, disabled or slow,
@@ -18,13 +18,15 @@ The backend itself is deployed at https://api.ruivo.dev (source of truth:
 | GET | `/api/seed/today` | `{ date, seed }` - the shared daily world seed |
 | GET | `/api/leaderboard?limit=N&seed=S` | daily top-N panel on the intro card |
 | POST | `/api/leaderboard` | `{ name, score, seed, seconds? }` - run score submission |
-| GET | `/api/save/:profileId` | cloud save restore (blob + `x-save-updated-at`) |
-| PUT | `/api/save/:profileId` | cloud save push (opaque versioned JSON) |
+| GET | `/api/save/:profileId` | cloud save restore (blob + `x-save-updated-at`, `x-save-revision`; needs `x-save-token`) |
+| PUT | `/api/save/:profileId` | cloud save push (opaque versioned JSON; `x-save-token`, optional `x-save-revision`) |
+| POST | `/api/save/:profileId/recover` | `{ recovery }` - re-issue a save token from the save's recovery secret |
 | GET | `/api/ghosts?seed=S&limit=N` | one recorded run to replay |
 | POST | `/api/ghosts` | `{ name, seed, score, frames }` - own run at session end |
 
-No auth is sent. `profileId` is a 20-character random id (`[A-Za-z0-9_-]`) kept
-in localStorage; the API treats it as the whole identity of a cloud save.
+Save calls send `x-save-client: 2` (capability marker) and `x-save-token` once
+issued. `profileId` is a 20-character random id (`[A-Za-z0-9_-]`) kept in
+localStorage; the save token is the actual credential (LD-039).
 
 ## API base URL
 
@@ -54,16 +56,33 @@ Examples: `?api=http://localhost:8000` for local development,
 ## Cloud saves
 
 - One profile per browser: `lumen-drift:profile-id:v1`.
-- On boot (never blocking) the save is pulled. It is imported only when the
-  local `lumen-drift:meta:v1` blob is **missing**, or when the remote
-  `updatedAt` (header or blob field) is **newer** than the local one. A 404 or
-  an older remote blob leaves the local profile untouched.
+- **Save auth (LD-039).** The first auth-capable `PUT` creates the save and
+  returns a random 192-bit `token` (response body + `x-save-token`); the
+  client stores it in `lumen-drift:save-token:v1` and sends it as
+  `x-save-token` on every GET/PUT. Legacy pre-LD-039 rows stay readable by old
+  cached clients until claimed; auth-capable clients claim them on the first
+  GET/PUT. The save blob carries a random `cloudRecovery` secret (32 chars of
+  `[A-Za-z0-9_-]`, generated once per profile and persisted locally). On a
+  401 the client calls `POST /api/save/:profileId/recover` with
+  `{ recovery }`; the server verifies its hash and rotates in a fresh token,
+  which replaces the stored one and the request is retried once. Only hashes
+  (`token_hash`, `recovery_hash`) are stored server-side.
+- **CAS revision.** Every GET/PUT returns `x-save-revision` (monotonic
+  integer, persisted in `lumen-drift:save-rev:v1`). PUT sends
+  `x-save-revision` when known; a stale value gets `409` with the current
+  revision instead of overwriting. The client then pulls, merges and retries
+  the PUT once with the merged blob and fresh revision.
+- On boot (never blocking) the save is pulled. If there is no local save it is
+  imported. If both sides exist they are **merged** (`mergeSaves` in
+  `meta.js`): `owned` unlocks and `regions` are unioned, wallet amounts
+  (`lumen`/`earned`/`spent`), `odometer`/`distancePaid` and counters take the
+  max of both sides, `equipped` comes from the newer side (by `updatedAt`),
+  unknown top-level fields favour the newer side and `cloudRecovery` prefers
+  the server copy. If the merged blob differs from the remote copy it is
+  marked dirty and pushed back. A 404 leaves the local profile untouched.
 - Changes are pushed on a throttle (`SAVE_PUSH_SECONDS = 8`) through
   `update(dt)`, and flushed on `pagehide` / hidden tab with `keepalive`.
   Identical blobs are not re-sent.
-- Conflict policy is deliberately minimal: boot-time last-write-wins by
-  `updatedAt`, then the local copy is authoritative and pushes over the cloud
-  copy. There is no merge of two divergent wallets.
 
 ## Leaderboard
 
@@ -166,19 +185,22 @@ into the game loop, and failures are silent in the UI (the board just reads
 | `lumen-drift:last-run:v1` | `{ score, seed, date, at, submitted, seconds? }` |
 | `lumen-drift:best-run:v1` | `{ "seed:lowercase(name)": { name, seed, score, at } }` - per-pilot best |
 | `lumen-drift:api-base:v1` | dev API override from `?api=` |
-| `lumen-drift:meta:v1` | existing meta blob (this is what the cloud save stores) |
+| `lumen-drift:save-token:v1` | per-profile save token issued by the API (LD-039) |
+| `lumen-drift:save-rev:v1` | last seen cloud save revision for CAS (LD-039) |
+| `lumen-drift:meta:v1` | existing meta blob (this is what the cloud save stores; includes `cloudRecovery`) |
 
 The save blob is the meta `exportSave()` object plus `profileId`; the backend
 stores it opaquely and returns it unchanged.
 
 ## Privacy note
 
-The cloud save has **no authentication**: knowing (or guessing) a
-`profileId` is enough to read and overwrite it. Ids are random 20-char strings
-and are never displayed, but they are not secrets in any cryptographic sense.
-Pilot names, scores and ghost paths are public to anyone reading the
-leaderboard/ghosts endpoints. Nothing else leaves the browser: no cookies, no
-fingerprinting, no email.
+The cloud save is protected by a random per-profile bearer token (stored only
+as a SHA-256 hash server-side) plus a recovery secret embedded in the blob
+(also stored only as a hash). Knowing a `profileId` alone is no longer enough
+to read or overwrite a claimed save. The token and recovery secret live in
+this browser's localStorage. Pilot names, scores and ghost paths are still
+public to anyone reading the leaderboard/ghosts endpoints. Nothing else leaves
+the browser: no cookies, no fingerprinting, no email.
 
 ## Backend implementation (LD-037/LD-038, shipped)
 
@@ -240,22 +262,34 @@ The client half is merged to `lumen-drift`, and the backend half was implemented
    timestamps that are non-finite/non-monotonic in `parseGhost`. No response
    shape change is required for the client replay.
 
-## Left for a future auth pass
+## Backend implementation (LD-039 save auth)
 
-- Real accounts/sessions so a profile id is not a bearer token (and saves can
-  be revoked or moved between devices).
+Backend commit adds migration `003_save_auth` (`token_hash`, `recovery_hash`,
+`revision` on `saves`), `api/src/save-auth.js` (token generation, SHA-256
+hashing, constant-time compare, `x-save-token` parsing, capability/legacy
+helpers), store methods `createSave`/`claimSave`/`claimSaveToken`/
+`updateSaveBlob` (CAS on `x-save-revision`)/`rotateSaveToken`, the recover
+route, CORS `x-save-token`/`x-save-client`/`x-save-revision` and exposed
+`X-Save-Token`/`X-Save-Revision`, plus tests in `api/test/` (fake store and
+Postgres integration). Legacy rows with NULL `token_hash` remain accessible to
+old clients; the first auth-capable GET/PUT claims them.
+
+## Left for real accounts
+
+- Real accounts/sessions so saves can be listed, deleted, exported and moved
+  between devices via a login rather than a local storage token.
 - Name ownership and rename policy beyond the per-seed unique best row;
   trusted server-issued run nonces/anti-cheat beyond the rate ceiling.
-- Save merge policy (e.g. max-of-both wallets) instead of boot-time
-  last-write-wins, plus a delete/export path for the cloud copy.
+- A delete/export path for the cloud copy.
 - Ghost moderation and expiry.
 
 ## Testing
 
 - `node scripts/test-net.mjs` - mocked fetch only, no real network: base URL
   resolution, timeout/offline/HTTP fallbacks, per-date seed caching, save
-  pull/import/push, leaderboard submit/fetch/dedupe/rank/bounds/best-only,
-  ghost record/post/validate/pose interpolation/loop/fallback.
+  pull/import/push/merge, save auth token/recovery/409 retry, leaderboard
+  submit/fetch/dedupe/rank/bounds/best-only, ghost
+  record/post/validate/pose interpolation/loop/fallback.
 - `bash scripts/build.sh`, `node scripts/test-world.mjs`,
   `node scripts/test-onboarding.mjs`, `node scripts/test-meta.mjs`.
 - `node scripts/smoke.mjs .` (Playwright) runs with `?api=off` so the browser

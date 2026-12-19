@@ -16,6 +16,8 @@ import {
   DEFAULT_EQUIPPED,
   itemKey,
   itemByKey,
+  mergeSaves,
+  sameSaveBlob,
   createMetaState,
   createMetaProgression,
 } from "../apps/lumen-drift/meta.js";
@@ -198,6 +200,96 @@ assert.equal(cloud.snapshot().lumen, 42);
 assert.equal(cloud.snapshot().profileId, "player-1");
 assert.equal(cloud.equippedItem("skin").id, "tide-glass");
 assert.equal(cloud.exportSave().profileId, "player-1");
+assert.match(cloud.exportSave().cloudRecovery, /^[A-Za-z0-9_-]{16,128}$/, "every save carries a recovery secret");
+
+// A remote blob without a recovery secret keeps the local one on import.
+const localRecovery = cloud.exportSave().cloudRecovery;
+cloud.importSave({ lumen: 43, updatedAt: 10 });
+assert.equal(cloud.exportSave().cloudRecovery, localRecovery, "import preserves the local recovery secret");
+
+// A legacy local blob persists a recovery secret on load without bumping updatedAt.
+const legacyStore = fakeStorage({
+  [META_KEY]: JSON.stringify({ v: 1, lumen: 9, updatedAt: 1234 }),
+});
+const legacyMeta = createMetaState({ storage: legacyStore, now: () => 9999 });
+assert.match(legacyMeta.exportSave().cloudRecovery, /^[A-Za-z0-9_-]{16,128}$/);
+assert.equal(legacyMeta.snapshot().updatedAt, 1234, "upgrading a legacy save does not reorder pulls");
+const storedLegacy = JSON.parse(legacyStore.getItem(META_KEY));
+assert.equal(storedLegacy.cloudRecovery, legacyMeta.exportSave().cloudRecovery, "the secret is persisted for later recovery");
+
+// ---------- LD-039 merge: wallets/unlocks union, max wallet, idempotent ----------
+const mRecovery = "M".repeat(24);
+const localBlob = {
+  v: 1,
+  profileId: "p_merge",
+  cloudRecovery: mRecovery,
+  lumen: 25,
+  earned: 40,
+  spent: 15,
+  owned: { "skin:kite-classic": true, "trail:season-ribbon": true, "skin:ember-moth": true },
+  equipped: { skin: "ember-moth", trail: "season-ribbon" },
+  regions: { moss: true },
+  odometer: 1200,
+  distancePaid: 1000,
+  counters: { deliveries: 2, lights: 10, chapters: 1, landmarks: 0, structures: 0 },
+  updatedAt: 100,
+  localOnlyExtra: "keep",
+  sharedExtra: "local",
+};
+const remoteBlobMerge = {
+  v: 1,
+  profileId: "p_merge",
+  cloudRecovery: mRecovery,
+  lumen: 50,
+  earned: 70,
+  spent: 20,
+  owned: { "skin:kite-classic": true, "trail:season-ribbon": true, "trail:apricot-ember": true },
+  equipped: { skin: "kite-classic", trail: "apricot-ember" },
+  regions: { crystal: true },
+  odometer: 900,
+  distancePaid: 500,
+  counters: { deliveries: 5, lights: 30, chapters: 0, landmarks: 1, structures: 2 },
+  updatedAt: 200,
+  remoteOnlyExtra: "yes",
+  sharedExtra: "remote",
+};
+const mergedBlob = mergeSaves(localBlob, remoteBlobMerge);
+assert.equal(mergedBlob.lumen, 50, "wallet takes the max of both sides");
+assert.equal(mergedBlob.earned, 70);
+assert.equal(mergedBlob.spent, 20);
+assert.equal(mergedBlob.owned["skin:ember-moth"], true, "local unlock survives");
+assert.equal(mergedBlob.owned["trail:apricot-ember"], true, "remote unlock survives");
+assert.equal(mergedBlob.regions.moss, true);
+assert.equal(mergedBlob.regions.crystal, true);
+assert.deepEqual(mergedBlob.equipped, { skin: "kite-classic", trail: "apricot-ember" }, "newer side's loadout wins");
+assert.equal(mergedBlob.odometer, 1200);
+assert.equal(mergedBlob.distancePaid, 1000);
+assert.deepEqual(mergedBlob.counters, { deliveries: 5, lights: 30, chapters: 1, landmarks: 1, structures: 2 });
+assert.equal(mergedBlob.cloudRecovery, mRecovery);
+assert.equal(mergedBlob.localOnlyExtra, "keep");
+assert.equal(mergedBlob.remoteOnlyExtra, "yes");
+assert.equal(mergedBlob.sharedExtra, "remote", "newer side wins unknown-key conflicts");
+assert.equal(mergedBlob.updatedAt, 200);
+assert.ok(sameSaveBlob(mergeSaves(mergedBlob, remoteBlobMerge), mergedBlob), "merge is idempotent");
+assert.ok(sameSaveBlob(mergeSaves(mergedBlob, mergedBlob), mergedBlob));
+
+// State-level mergeSave applies the merge in place and reports changes once.
+const mergeState = createMetaState({ storage: fakeStorage(), now: () => 50 });
+mergeState.importSave(localBlob);
+const firstMerge = mergeState.mergeSave(remoteBlobMerge);
+assert.equal(firstMerge.changed, true);
+assert.equal(firstMerge.snapshot.lumen, 50);
+assert.equal(mergeState.isOwned("skin:ember-moth"), true);
+assert.equal(mergeState.isOwned("trail:apricot-ember"), true);
+assert.equal(mergeState.isOwned("postcard:moss"), true);
+assert.equal(mergeState.isOwned("postcard:crystal"), true);
+assert.equal(mergeState.equippedItem("trail").id, "apricot-ember");
+assert.equal(mergeState.mergeSave(remoteBlobMerge).changed, false, "second merge is a no-op");
+// A remote blob with a different recovery secret adopts the remote one.
+const otherRecovery = "N".repeat(24);
+const remoteOther = { ...remoteBlobMerge, cloudRecovery: otherRecovery, updatedAt: 300 };
+const mergedOther = mergeSaves(mergeState.exportSave(), remoteOther);
+assert.equal(mergedOther.cloudRecovery, otherRecovery);
 
 // Reset clears the wallet and storage.
 const resetSnap = meta.reset();

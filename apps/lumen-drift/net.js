@@ -126,10 +126,26 @@ export function createNet(options = {}) {
     return qs ? url + (url.includes("?") ? "&" : "?") + qs : url;
   }
 
+  function emptyResult(ok, status, error) {
+    return {
+      ok,
+      status,
+      error,
+      data: null,
+      updatedAt: null,
+      saveToken: null,
+      saveRevision: null,
+    };
+  }
+
+  function parseRevision(value) {
+    if (typeof value !== "string" || !/^\d{1,15}$/.test(value.trim())) return null;
+    const revision = Number(value.trim());
+    return Number.isSafeInteger(revision) ? revision : null;
+  }
+
   async function request(method, path, opts = {}) {
-    if (!baseUrl || !fetchImpl) {
-      return { ok: false, status: 0, error: "offline", data: null, updatedAt: null };
-    }
+    if (!baseUrl || !fetchImpl) return emptyResult(false, 0, "offline");
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     const timeout = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : defaultTimeout;
     let timer = null;
@@ -160,16 +176,29 @@ export function createNet(options = {}) {
         data = null; // empty or non-JSON body
       }
       const updatedAt = headerOf(res, "x-save-updated-at");
-      if (!res.ok) return { ok: false, status: res.status, error: "http", data, updatedAt };
-      return { ok: true, status: res.status, error: null, data, updatedAt };
+      const saveToken = headerOf(res, "x-save-token");
+      const saveRevision = parseRevision(headerOf(res, "x-save-revision"));
+      if (!res.ok) {
+        return { ok: false, status: res.status, error: "http", data, updatedAt, saveToken, saveRevision };
+      }
+      return { ok: true, status: res.status, error: null, data, updatedAt, saveToken, saveRevision };
     } catch (err) {
       const name = err && err.name;
       const message = String((err && err.message) || "");
       const aborted = name === "AbortError" || /abort/i.test(message);
-      return { ok: false, status: 0, error: aborted ? "timeout" : "offline", data: null, updatedAt: null };
+      return emptyResult(false, 0, aborted ? "timeout" : "offline");
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  function saveHeaders(token, extra, revision) {
+    const headers = { "x-save-client": "2" };
+    if (token) headers["x-save-token"] = token;
+    if (Number.isSafeInteger(revision) && revision >= 0) {
+      headers["x-save-revision"] = String(revision);
+    }
+    return { ...headers, ...(extra || {}) };
   }
 
   return {
@@ -188,8 +217,20 @@ export function createNet(options = {}) {
       query: { limit: opts.limit, seed: opts.seed },
     }),
     submitScore: (entry, opts) => request("POST", "/api/leaderboard", { ...opts, body: entry }),
-    getSave: (profileId, opts) => request("GET", "/api/save/" + encodeURIComponent(profileId), opts),
-    putSave: (profileId, blob, opts) => request("PUT", "/api/save/" + encodeURIComponent(profileId), { ...opts, body: blob }),
+    getSave: (profileId, opts = {}) => request("GET", "/api/save/" + encodeURIComponent(profileId), {
+      ...opts,
+      headers: saveHeaders(opts.token, opts.headers),
+    }),
+    putSave: (profileId, blob, opts = {}) => request("PUT", "/api/save/" + encodeURIComponent(profileId), {
+      ...opts,
+      headers: saveHeaders(opts.token, opts.headers, opts.revision),
+      body: blob,
+    }),
+    recoverSave: (profileId, recovery, opts = {}) => request(
+      "POST",
+      "/api/save/" + encodeURIComponent(profileId) + "/recover",
+      { ...opts, headers: saveHeaders(opts.token, opts.headers), body: { recovery } },
+    ),
     listGhosts: (opts = {}) => request("GET", "/api/ghosts", {
       ...opts,
       query: { seed: opts.seed, limit: opts.limit },

@@ -22,12 +22,14 @@
  */
 
 import { DEFAULT_SEED } from "./world.js";
-import { META_KEY } from "./meta.js";
+import { META_KEY, mergeSaves, sameSaveBlob } from "./meta.js";
 import { createNet, resolveApiBase } from "./net.js";
 
 export const ONLINE_KEYS = Object.freeze({
   seed: "lumen-drift:daily-seed:v1",
   profile: "lumen-drift:profile-id:v1",
+  token: "lumen-drift:save-token:v1",
+  rev: "lumen-drift:save-rev:v1",
   name: "lumen-drift:pilot-name:v1",
   lastRun: "lumen-drift:last-run:v1",
   best: "lumen-drift:best-run:v1",
@@ -84,6 +86,18 @@ export function checkScoreBounds(score, seconds) {
 
 const UINT32_MAX = 0xffffffff;
 const PROFILE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const SAVE_TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
+
+function headerTime(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "string" && value) {
+    const asNumber = Number(value);
+    if (Number.isFinite(asNumber)) return asNumber;
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
 
 // ---------- Small guarded storage helpers ----------
 
@@ -522,6 +536,47 @@ export function createOnline(options = {}) {
   let lastPushed = "";
   let pushing = null;
 
+  // LD-039 per-profile auth token (issued by the server on first save and
+  // re-issued from the local save's cloudRecovery secret if it is lost).
+  let saveToken = safeGet(storage, ONLINE_KEYS.token) || "";
+  if (typeof saveToken !== "string" || !SAVE_TOKEN.test(saveToken)) saveToken = "";
+  let saveRevision = null;
+  {
+    const storedRev = safeGet(storage, ONLINE_KEYS.rev);
+    if (typeof storedRev === "string" && /^\d{1,15}$/.test(storedRev)) {
+      const parsed = Number(storedRev);
+      if (Number.isSafeInteger(parsed)) saveRevision = parsed;
+    }
+  }
+
+  function setSaveToken(value) {
+    const token = typeof value === "string" && SAVE_TOKEN.test(value) ? value : "";
+    if (!token) return "";
+    saveToken = token;
+    safeSet(storage, ONLINE_KEYS.token, token);
+    return token;
+  }
+
+  // LD-039 CAS revision: sent as x-save-revision so a stale writer gets 409
+  // instead of overwriting another device's progress.
+  function noteRevision(value) {
+    const revision = typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+      ? value
+      : null;
+    if (revision === null) return null;
+    saveRevision = revision;
+    safeSet(storage, ONLINE_KEYS.rev, String(revision));
+    return revision;
+  }
+
+  function noteResponse(res) {
+    if (!res || !res.ok) return;
+    const headerRev = Number.isSafeInteger(res.saveRevision) ? res.saveRevision : null;
+    const bodyRev = res.data && typeof res.data.revision === "number" ? res.data.revision : null;
+    if (headerRev !== null) noteRevision(headerRev);
+    else if (bodyRev !== null) noteRevision(bodyRev);
+  }
+
   function attachMeta(api) {
     if (!api || typeof api.exportSave !== "function" || typeof api.importSave !== "function" ||
         typeof api.snapshot !== "function") return false;
@@ -537,32 +592,103 @@ export function createOnline(options = {}) {
     return saveRev !== savedRev;
   }
 
+  async function recoverSaveToken() {
+    if (!meta) return { ok: false, reason: "no-meta" };
+    let local = null;
+    try {
+      local = meta.exportSave();
+    } catch (err) {
+      local = null;
+    }
+    const recovery = local && typeof local.cloudRecovery === "string" ? local.cloudRecovery : "";
+    if (!recovery) return { ok: false, reason: "no-recovery" };
+    const res = await net.recoverSave(profileId, recovery);
+    const token = res && res.ok && res.data && typeof res.data.token === "string" ? res.data.token : "";
+    if (!token || !SAVE_TOKEN.test(token)) {
+      return {
+        ok: false,
+        reason: res && res.status === 401 ? "recover-rejected" : (res && res.error) || "recover-failed",
+        status: res ? res.status : 0,
+      };
+    }
+    setSaveToken(token);
+    if (res && res.ok && res.data && typeof res.data.revision === "number") {
+      noteRevision(res.data.revision);
+    }
+    return { ok: true, token };
+  }
+
   async function pullSave() {
     if (!meta) return { ok: false, imported: false, reason: "no-meta" };
     if (!net.enabled || !isOnline()) return { ok: false, imported: false, reason: "offline" };
-    const res = await net.getSave(profileId);
+    const hasLocal = safeGet(storage, META_KEY) !== null;
+    let res = await net.getSave(profileId, { token: saveToken });
+    let recovered = false;
+    if (res.status === 401 && hasLocal) {
+      const rec = await recoverSaveToken();
+      if (rec.ok) {
+        recovered = true;
+        res = await net.getSave(profileId, { token: saveToken });
+      }
+    }
+    if (res.status === 401) {
+      return { ok: false, imported: false, reason: "unauthorized", unauthorized: true, status: 401 };
+    }
+    if (res.ok && res.saveToken) setSaveToken(res.saveToken);
+    noteResponse(res);
     if (!res.ok || !res.data || typeof res.data !== "object" || Array.isArray(res.data)) {
-      return { ok: false, imported: false, reason: res.error || "http" };
+      return {
+        ok: false,
+        imported: false,
+        reason: res.error || "http",
+        status: res.status || 0,
+        unauthorized: res.status === 401,
+      };
     }
     const blob = res.data;
-    let localSnap = {};
+    let localRaw = null;
     try {
-      localSnap = meta.snapshot() || {};
+      localRaw = meta.exportSave() || {};
     } catch (err) {
-      localSnap = {};
+      localRaw = {};
     }
-    const remoteAt = Math.max(Number(res.updatedAt) || 0, Number(blob.updatedAt) || 0);
-    const localAt = Number(localSnap.updatedAt) || 0;
-    const hasLocal = safeGet(storage, META_KEY) !== null;
-    if (!hasLocal || remoteAt > localAt) {
+    const remoteAt = Math.max(headerTime(res.updatedAt), Number(blob.updatedAt) || 0);
+    if (!hasLocal) {
       try {
         meta.importSave(blob);
       } catch (err) {
         return { ok: false, imported: false, reason: "import-failed" };
       }
-      return { ok: true, imported: true, updatedAt: remoteAt };
+      let after = blob;
+      try {
+        after = meta.exportSave() || blob;
+      } catch (err) {
+        after = blob;
+      }
+      const changedRemote = !sameSaveBlob(after, blob);
+      if (changedRemote) markSaveDirty();
+      return { ok: true, imported: true, merged: false, recovered, changedRemote, updatedAt: remoteAt };
     }
-    return { ok: true, imported: false, updatedAt: remoteAt };
+    // LD-039: merge wallets/unlocks instead of discarding either side.
+    const merged = mergeSaves(localRaw, blob);
+    const changedLocal = !sameSaveBlob(localRaw, merged);
+    if (changedLocal) {
+      try {
+        meta.importSave(merged);
+      } catch (err) {
+        return { ok: false, imported: false, reason: "import-failed" };
+      }
+    }
+    const changedRemote = !sameSaveBlob(merged, blob);
+    if (changedRemote) markSaveDirty();
+    return {
+      ok: true,
+      imported: changedLocal,
+      merged: changedLocal,
+      recovered,
+      changedRemote,
+      updatedAt: remoteAt,
+    };
   }
 
   function flushSave(opts = {}) {
@@ -582,16 +708,59 @@ export function createOnline(options = {}) {
       savedRev = rev;
       return Promise.resolve({ ok: true, unchanged: true });
     }
-    pushing = net.putSave(profileId, blob, { keepalive: !!opts.keepalive }).then((res) => {
+    pushing = (async () => {
+      let currentRev = rev;
+      let payloadNow = payload;
+      const send = (body) => net.putSave(profileId, body, {
+        keepalive: !!opts.keepalive,
+        token: saveToken,
+        revision: saveRevision,
+      }).then((out) => {
+        if (out && out.ok) noteResponse(out);
+        return out;
+      });
+      let res = await send(blob);
+      if (res.status === 401) {
+        const rec = await recoverSaveToken();
+        if (rec.ok) res = await send(blob);
+      }
+      // LD-039 conflict: another device wrote first. Pull, merge both sides
+      // and retry once with the merged blob and the fresh revision.
+      if (res.status === 409) {
+        const pulled = await pullSave();
+        if (pulled && pulled.ok) {
+          let mergedBlob;
+          try {
+            mergedBlob = { ...meta.exportSave(), profileId };
+          } catch (err) {
+            mergedBlob = null;
+          }
+          if (mergedBlob) {
+            currentRev = saveRev;
+            blob = mergedBlob;
+            payloadNow = JSON.stringify(mergedBlob);
+            res = await send(blob);
+            if (res.status === 401) {
+              const rec = await recoverSaveToken();
+              if (rec.ok) res = await send(blob);
+            }
+          } else {
+            res = pulled;
+          }
+        }
+      }
       if (res.ok) {
-        savedRev = rev;
-        lastPushed = payload;
+        if (res.saveToken) setSaveToken(res.saveToken);
+        if (res.data && typeof res.data.token === "string") setSaveToken(res.data.token);
+        noteResponse(res);
+        savedRev = currentRev;
+        lastPushed = payloadNow;
       }
       pushing = null;
       return res;
-    }, () => {
+    })().catch(() => {
       pushing = null;
-      return { ok: false, status: 0, error: "offline", data: null };
+      return { ok: false, status: 0, error: "offline", data: null, updatedAt: null };
     });
     return pushing;
   }
