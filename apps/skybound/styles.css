@@ -12,6 +12,14 @@ html,body{height:100%;overflow:hidden;background:#0b1220;font-family:system-ui,-
 body[data-state="menu"] #pause-btn,body[data-state="over"] #pause-btn{display:none}
 body[data-state="menu"] #photo-btn,body[data-state="over"] #photo-btn{display:none}
 body[data-state="menu"] .best-chip,body[data-state="over"] .best-chip{display:none}
+/* SB-020 mode chip (HUD): shows the active mode while flying */
+body[data-state="menu"] #mode-chip,body[data-state="over"] #mode-chip{display:none}
+#mode-chip{font-size:12.5px;letter-spacing:.1em;color:#a5d8ff;border-color:rgba(165,216,255,.4)}
+#mode-chip.storm{color:#e9d5ff;border-color:rgba(196,181,253,.7);background:rgba(30,12,50,.68);text-shadow:0 0 10px rgba(167,139,250,.55)}
+
+/* SB-020 Storm Rush strike flash: one CSS opacity pulse per hit (no per-frame cost) */
+#storm-flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:9;transition:opacity .32s}
+#storm-flash.go{opacity:.78;transition:opacity .03s}
 
 /* Combo: big, pops on every hit, drains underneath */
 .combo-wrap{position:fixed;top:15%;left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;text-align:center;width:min(70vw,420px)}
@@ -103,6 +111,18 @@ canvas.photo-orbit:active{cursor:grabbing}
 .run-stats{margin:12px auto 0;font-size:14px;color:#a5d8ff;line-height:1.7}
 .run-stats b{color:#fff}
 
+/* SB-020 mode selector (menu): two cards, active one glows; per-mode best shown */
+.mode-select{display:flex;gap:10px;justify-content:center;margin:16px auto 2px;max-width:440px}
+.mode-btn{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px;align-items:center;padding:9px 10px;border-radius:14px;border:1px solid rgba(125,211,252,.35);background:rgba(13,26,43,.7);color:#cfe9ff;font:inherit;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
+.mode-btn .mode-name{font-weight:900;font-size:14px;letter-spacing:.04em;white-space:nowrap}
+.mode-btn .mode-sub{font-size:11px;color:rgba(207,233,255,.72)}
+.mode-btn .mode-best{font-size:10.5px;letter-spacing:.12em;color:rgba(255,216,77,.85);font-weight:800}
+.mode-btn.on{border-color:#7dd3fc;background:linear-gradient(180deg,rgba(56,189,248,.3),rgba(13,26,43,.85));box-shadow:0 0 18px rgba(56,189,248,.28)}
+.mode-btn.storm.on{border-color:#c4b5fd;background:linear-gradient(180deg,rgba(139,92,246,.32),rgba(20,12,38,.88));box-shadow:0 0 18px rgba(167,139,250,.3)}
+.mode-btn:active{transform:scale(.97)}
+body[data-state="over"] .mode-select{display:none}
+@media (max-width:400px){.mode-btn .mode-sub{display:none}.mode-btn .mode-name{font-size:13px}}
+
 /* SB-015 daily leaderboard panel (game-over only) + ghost chip */
 .online-panel{margin:18px auto 0;max-width:420px;background:rgba(13,26,43,.78);border:1px solid rgba(255,216,77,.35);border-radius:16px;padding:14px 16px 12px;text-align:left}
 .online-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding-bottom:8px}
@@ -173,6 +193,8 @@ canvas.photo-orbit:active{cursor:grabbing}
 }
 @media (prefers-reduced-motion:reduce){
   #photo-flash{display:none}
+  #storm-flash{transition:none}
+  #storm-flash.go{opacity:.35;transition:none}
   .pop{animation-duration:.01s}
   .combo.pop-anim{animation:none}
   #timer.danger{animation:none}

@@ -4,7 +4,7 @@ import * as THREE from "./three.module.min.js";
 import { Hero } from "./hero.js";
 import { World } from "./world.js";
 import { FX, Sound } from "./fx.js";
-import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta } from "./meta.js";
+import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta, modeBest, setModeBest } from "./meta.js";
 import { SKYBOUND_VERSION } from "./version.js";
 import { createSkyboundOnline } from "./net.js"; // SB-015: SB-014 online client (daily board + ghosts)
 
@@ -128,6 +128,11 @@ const els = {
   ghostChip: $("ghost-chip"), ghostName: $("ghost-name"),
   pops: $("pops"), stick: $("stick"), stickKnob: $("stick-knob"),
   dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"),
+  // SB-020 modes: HUD chip, menu selector, per-mode best labels, strike flash.
+  modeChip: $("mode-chip"), modeSelect: $("mode-select"),
+  modeClassicBtn: $("mode-classic"), modeStormBtn: $("mode-storm"),
+  modeClassicBest: $("mode-classic-best"), modeStormBest: $("mode-storm-best"),
+  stormFlash: $("storm-flash"),
 };
 
 /* ---------------- Upgrades (meta: multipliers / nextCost / buyUpgrade) ---------------- */
@@ -188,6 +193,29 @@ if (els.versionNote) els.versionNote.textContent = `v${SKYBOUND_VERSION}`;
 let state = "menu"; // menu | playing | paused | over
 let score = 0, combo = 1, comboT = 0, timeLeft = 90;
 const stats = { rings: 0, smashes: 0, rescues: 0, nearMiss: 0 };
+
+/* ---------------- SB-020 game modes ----------------
+   Classic: the original 90s rules. Storm Rush: 60s, the storm quarter is the
+   playground and lightning hazards (world.hazards, SB-019) go live. Mode is a
+   menu-time choice only; bests are tracked per mode in meta (bests.classic /
+   bests.storm, migrated from the legacy numeric `best`). */
+const MODES = {
+  classic: {
+    id: "classic", label: "CLASSIC", chip: "CLASSIC", seconds: 90,
+    blurb: "Thread the rings. Smash the billboards.<br>90 seconds. How high can your combo go?",
+  },
+  storm: {
+    id: "storm", label: "STORM RUSH", chip: "⚡ STORM", seconds: 60,
+    blurb: "Storm quarter. Lightning is live.<br>60 seconds. Dodge bolts, chase the flash.",
+  },
+};
+let mode = "classic";
+// Storm Rush run state (SB-020): counters for the HUD/report + per-hazard
+// reaction keys so one strike pays at most once per kind per run.
+let stormHits = 0, stormNears = 0, stormFlashes = 0, lastHazard = null, stormFlashTimer = 0;
+const hazardHitKeys = new Set();
+const hazardNearKeys = new Set();
+let hazardQaId = 1;
 let shake = 0, fovKick = 0, bank = 0, mxSmooth = 0;
 let elapsed = 0, lastNearMiss = -1;
 // SB-006 tuning state: frenzy baseline score + mission bonus shards banked at run end.
@@ -201,6 +229,39 @@ function setState(s) {
   document.body.dataset.state = s;
 }
 function sfx(name, arg) { try { sound[name]?.(arg); } catch {} }
+
+/* ---------------- SB-020 mode selector ---------------- */
+function modeDef() { return MODES[mode] || MODES.classic; }
+function bestForMode(m = mode) { try { return modeBest(meta, m); } catch { return 0; } }
+function renderModeSelect() {
+  const def = modeDef();
+  for (const [id, btn] of [["classic", els.modeClassicBtn], ["storm", els.modeStormBtn]]) {
+    if (!btn) continue;
+    const on = mode === id;
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-checked", on ? "true" : "false");
+  }
+  if (els.modeClassicBest) els.modeClassicBest.textContent = `BEST ${bestForMode("classic")}`;
+  if (els.modeStormBest) els.modeStormBest.textContent = `BEST ${bestForMode("storm")}`;
+  if (els.modeChip) {
+    els.modeChip.textContent = def.chip;
+    els.modeChip.classList.toggle("storm", mode === "storm");
+  }
+  try { document.body.dataset.mode = mode; } catch {}
+  if (els.overlayText && state === "menu") els.overlayText.innerHTML = def.blurb;
+}
+function setMode(next) {
+  if (!MODES[next]) return false;
+  if (state === "playing" || state === "paused") return false; // menu-time choice only
+  if (mode === next) { renderModeSelect(); return true; }
+  mode = next;
+  timeLeft = modeDef().seconds; // preview the mode's clock in the menu
+  renderModeSelect();
+  updateHUD();
+  return true;
+}
+els.modeClassicBtn?.addEventListener("click", () => { sfx("ui"); setMode("classic"); els.modeClassicBtn.blur?.(); });
+els.modeStormBtn?.addEventListener("click", () => { sfx("ui"); setMode("storm"); els.modeStormBtn.blur?.(); });
 
 /* SB-012 first-run feather hint. Keyboard W = lift + thrust (binary), so the
    natural "hold W to fly forward" climbs straight over ring 1 (SB-009 sim:
@@ -382,11 +443,15 @@ function resetRun() {
   // Pooled world items persist across runs; clear our per-run score flags.
   for (const list of [world.rings, world.smashables, world.drones]) for (const it of list || []) delete it._scored;
   hero.reset(new THREE.Vector3(0, 14, 10));
-  score = 0; combo = 1; comboT = 0; timeLeft = 90;
+  score = 0; combo = 1; comboT = 0; timeLeft = modeDef().seconds;
   stats.rings = stats.smashes = stats.rescues = stats.nearMiss = 0;
   shake = 0; fovKick = 0; bank = 0; mxSmooth = 0;
   elapsed = 0; lastNearMiss = -1;
   frenzyStartScore = null; bonusShards = 0; missionsDone = 0;
+  // SB-020 Storm Rush run state.
+  stormHits = 0; stormNears = 0; stormFlashes = 0; lastHazard = null;
+  hazardHitKeys.clear(); hazardNearKeys.clear();
+  els.stormFlash?.classList.remove("go");
   startMission(0);
   snapCamera();
 }
@@ -424,17 +489,19 @@ function endRun() {
   clearTransientInput();
   const gained = shardsEarned(); // score/25, frenzy-window score ×2, + mission bonus shards (SB-006)
   meta.shards += gained;
-  meta.best = Math.max(meta.best, score);
+  setModeBest(meta, mode, score); // SB-020: per-mode best (also keeps legacy meta.best in sync)
   try { addScore(meta, score, new Date().toISOString().slice(0, 10)); } catch { addScore(meta, score); }
   saveMeta(meta);
   setState("over");
+  renderModeSelect(); // per-mode best labels / chip reflect the new record
   els.overlayTitle.textContent = "TIME UP!";
-  els.overlayText.innerHTML = `Score <b>${score}</b> · Best <b>${meta.best}</b><br>+${gained} shards banked. One more run?`;
+  els.overlayText.innerHTML = `${modeDef().label} · Score <b>${score}</b> · Best <b>${bestForMode()}</b><br>+${gained} shards banked. One more run?`;
   els.runStats.hidden = false;
   els.runStats.innerHTML =
     `Rings <b>${stats.rings}</b> · Smashes <b>${stats.smashes}</b> · Rescues <b>${stats.rescues}</b> · Near misses <b>${stats.nearMiss}</b><br>` +
     `Missions <b>${missionsDone}</b> · Mission shards <b>◆${bonusShards}</b>` +
-    (frenzyStartScore !== null ? ` · Frenzy <b>×2</b> final 10s` : "");
+    (frenzyStartScore !== null ? ` · Frenzy <b>×2</b> final 10s` : "") +
+    (mode === "storm" ? `<br>Lightning hits <b>${stormHits}</b> · Bolts dodged <b>${stormNears}</b>` : "");
   els.shop.hidden = false;
   els.playBtn.textContent = "Fly again";
   els.toMenuBtn.hidden = false;
@@ -478,7 +545,7 @@ function goMenu() {
   setState("menu");
   els.pauseOverlay.classList.add("hidden");
   els.overlayTitle.textContent = "Fly, hero.";
-  els.overlayText.innerHTML = "Thread the rings. Smash the billboards.<br>90 seconds. How high can your combo go?";
+  els.overlayText.innerHTML = modeDef().blurb;
   els.runStats.hidden = true;
   if (els.onlinePanel) els.onlinePanel.hidden = true; // SB-015: board lives on the game-over panel only
   hideGhostMarker();
@@ -486,6 +553,7 @@ function goMenu() {
   els.playBtn.textContent = "Take off";
   els.toMenuBtn.hidden = true;
   els.overlay.classList.remove("hidden");
+  renderModeSelect();
   renderShop();
 }
 
@@ -971,6 +1039,23 @@ function photoKeyOrbit(code) {
   else if (code === "Equal" || code === "NumpadAdd") photoRadius = Math.max(PHOTO_R_MIN, photoRadius * 0.88);
   else if (code === "Minus" || code === "NumpadSubtract") photoRadius = Math.min(PHOTO_R_MAX, photoRadius * 1.14);
 }
+// SB-020 follow-up (from SB-017): gamepad in photo mode. Right stick orbits,
+// triggers zoom, Start/B resumes. Polled only while photo mode is open, so it
+// never disturbs the normal pad edge state used for pause/dash.
+function pollPhotoGamepad(dt) {
+  let pad = null;
+  try { for (const p of navigator.getGamepads?.() || []) if (p && p.connected) { pad = p; break; } } catch {}
+  if (!pad) return;
+  const rx = padAxis(pad, 2), ry = padAxis(pad, 3);
+  if (rx) photoTheta -= rx * 2.6 * dt;
+  if (ry) photoPhi = THREE.MathUtils.clamp(photoPhi + ry * 1.8 * dt, PHOTOPhi_MIN, PHOTO_PHI_MAX);
+  const rt = pad?.buttons?.[7]?.value || 0, lt = pad?.buttons?.[6]?.value || 0;
+  if (rt > 0.05) photoRadius = THREE.MathUtils.clamp(photoRadius * Math.exp(-rt * 1.9 * dt), PHOTO_R_MIN, PHOTO_R_MAX);
+  if (lt > 0.05) photoRadius = THREE.MathUtils.clamp(photoRadius * Math.exp(lt * 1.9 * dt), PHOTO_R_MIN, PHOTO_R_MAX);
+  const pressed = (i) => !!(pad.buttons[i]?.pressed || pad.buttons[i]?.value > 0.3);
+  const edge = (i) => { const on = pressed(i); const was = !!padPrev[i]; padPrev[i] = on; return on && !was; };
+  if (edge(9) || edge(1)) exitPhotoMode(); // Start / B resume
+}
 function photoPointerDown(e) {
   photoPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (photoPointers.size === 2) {
@@ -1031,6 +1116,100 @@ async function capturePhoto() {
   return true;
 }
 
+/* ---------------- SB-020 Storm Rush: lightning hazards ----------------
+   world.hazards is SB-019's contract (docs/backlog/items/SB-019.md):
+   [{ pos: THREE.Vector3, radius, ttl, id }], populated/pruned by world.update.
+   This branch also runs standalone (world has no hazards), so every read is
+   `world.hazards || []` and every field is validated here. Reactions are
+   keyed by id+rounded position per kind so a recreated or id-recycled record
+   can never double-pay within a run. Classic ignores hazards entirely. */
+const STORM_HIT_PENALTY = 50;   // small score penalty on a strike hit
+const STORM_NEAR_BONUS = 100;   // reward for skimming a bolt (< radius*2)
+const STORM_HIT_RADIUS = 5;     // fallback when a hazard omits radius
+const _hazPoint = new THREE.Vector3();
+
+function hazardXYZ(h) {
+  const p = h?.pos || h?.position;
+  if (!p) return null;
+  if (Array.isArray(p)) {
+    const x = +p[0], y = +p[1], z = +p[2];
+    return Number.isFinite(x) ? { x, y: Number.isFinite(y) ? y : 0, z: Number.isFinite(z) ? z : 0 } : null;
+  }
+  if (typeof p.x === "number") {
+    return { x: p.x, y: Number.isFinite(p.y) ? p.y : 0, z: Number.isFinite(p.z) ? p.z : 0 };
+  }
+  return null;
+}
+function hazardKey(h, p) {
+  return `${Number.isFinite(h?.id) ? h.id : "?"}@${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}`;
+}
+function stormFlash(holdMs = 130) {
+  stormFlashes++;
+  if (!els.stormFlash) return;
+  els.stormFlash.classList.remove("go");
+  void els.stormFlash.offsetWidth; // restart the CSS fade
+  els.stormFlash.classList.add("go");
+  clearTimeout(stormFlashTimer);
+  // setTimeout survives page hide; the class removal is a no-op if gone.
+  stormFlashTimer = setTimeout(() => els.stormFlash?.classList.remove("go"), Math.max(40, holdMs));
+}
+function onHazardHit(p) {
+  stormHits++;
+  lastHazard = { kind: "hit", x: p.x, y: p.y, z: p.z, at: elapsed, comboBefore: combo };
+  score = Math.max(0, score - STORM_HIT_PENALTY);
+  combo = 1; comboT = 0; showCombo(false);
+  // Knockback impulse away from the strike point (upward bias so it reads).
+  _normal.set(hero.position.x - p.x, hero.position.y - p.y + 0.75, hero.position.z - p.z);
+  if (_normal.lengthSq() < 1e-4) _normal.set(0, 1, 0);
+  _normal.normalize();
+  hero.velocity.addScaledVector(_normal, 17);
+  hero.velocity.y += 4;
+  addShake(0.6);
+  _hazPoint.set(p.x, p.y, p.z);
+  // SB-020 x SB-018: wire the flash into fx defensively (absent/renamed = no-op).
+  try { fx.shockwave?.(_hazPoint, 0xcfe8ff); } catch {}
+  try { fx.kick?.(0.7); } catch {}
+  try { fx.burst?.(_hazPoint, 0xe0eaff, 26, 13); } catch {}
+  stormFlash();
+  popup(`STRUCK −${STORM_HIT_PENALTY}`, _hazPoint, "bad");
+  if (typeof sound?.thunder === "function") sfx("thunder"); else sfx("smash");
+}
+function onHazardNear(p) {
+  stormNears++;
+  lastHazard = { kind: "near", x: p.x, y: p.y, z: p.z, at: elapsed };
+  score += STORM_NEAR_BONUS;
+  refreshCombo(); // keeps a live chain alive, does not raise it
+  addShake(0.12);
+  _hazPoint.set(p.x, p.y, p.z);
+  try { fx.shockwave?.(_hazPoint, 0xfff2a8); } catch {}
+  try { fx.kick?.(0.15); } catch {}
+  popup(`NEAR BOLT +${STORM_NEAR_BONUS}`, _hazPoint, "great");
+  if (typeof sound?.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", combo);
+}
+function updateHazards() {
+  if (mode !== "storm" || state !== "playing") return;
+  const hazards = world?.hazards || [];
+  for (const h of hazards) {
+    if (!h) continue;
+    if (Number.isFinite(h.ttl) && h.ttl <= 0) continue;
+    const p = hazardXYZ(h);
+    if (!p) continue;
+    const radius = Number.isFinite(h.radius) && h.radius > 0 ? h.radius : STORM_HIT_RADIUS;
+    const dist = Math.hypot(hero.position.x - p.x, hero.position.y - p.y, hero.position.z - p.z);
+    if (dist <= radius) {
+      const key = hazardKey(h, p);
+      if (hazardHitKeys.has(key)) continue;
+      hazardHitKeys.add(key);
+      onHazardHit(p);
+    } else if (dist < radius * 2) {
+      const key = hazardKey(h, p);
+      if (hazardNearKeys.has(key)) continue;
+      hazardNearKeys.add(key);
+      onHazardNear(p);
+    }
+  }
+}
+
 /* ---------------- HUD ---------------- */
 const hudCache = {};
 function setText(el, key, val) { if (hudCache[key] !== val) { hudCache[key] = val; el.textContent = val; } }
@@ -1050,7 +1229,7 @@ function updateHUD() {
   if (state === "playing") updateMissionHUD();
   // Live preview only mid-run; at game over meta.shards already includes the bank.
   setText(els.shards, "shards", meta.shards + (state === "playing" || state === "paused" ? shardsEarned() : 0));
-  setText(els.best, "best", Math.max(meta.best, score));
+  setText(els.best, "best", Math.max(bestForMode(), score));
   const ready = (hero.dashReady01 ?? 1) >= 1;
   if (hudCache.dashReady !== ready) { hudCache.dashReady = ready; els.dashWrap.classList.toggle("ready", ready); }
   const dash01 = Math.round(THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1) * 100) / 100;
@@ -1122,6 +1301,7 @@ function frame() {
   // Previously frame() + readInput() both polled getGamepads() every frame.
   if (photoMode) {
     // SB-017: sim frozen (no hero/world/fx/elapsed updates); orbit cam only.
+    pollPhotoGamepad(dt); // SB-020: right stick orbit, triggers zoom, Start/B resume
     updatePhotoCamera();
   } else if (state === "playing") {
     dynResObserve(dynForcedMs ?? rawDt * 1000); // SB-012: sustained-dt tier steps (mobile cap only)
@@ -1137,6 +1317,7 @@ function frame() {
     hero.update(dt, input, world);
     dashQueued = false;
     world.update(dt, t, hero.position);
+    updateHazards(); // SB-020: reads world.hazards || [] (Storm Rush only)
     const speedN = Math.min(1, hero.velocity.length() / 50); // SB-004 speed lines / wind audio (guarded: absent on stub fx)
     try { fx.setSpeed01?.(speedN); } catch {}
     try { sound.setWind?.(speedN); } catch {}
@@ -1171,6 +1352,32 @@ try {
     hero, world, meta, fx, startRun, endRun,
     enterPhotoMode, exitPhotoMode, capturePhoto, capturePhotoBlob, capturePhotoDataUrl, // SB-017 QA
     getPhoto: () => ({ active: photoMode, returnState: photoReturnState, theta: photoTheta, phi: photoPhi, radius: photoRadius, target: photoTarget.toArray() }), // SB-017 QA
+    // SB-020 QA: mode switch + fake storm hazards (world.hazards is SB-019's,
+    // absent on this branch, so addHazard creates it when it can).
+    setMode: (m) => setMode(m),
+    getMode: () => mode,
+    getStorm: () => ({
+      mode, timeLeft, hits: stormHits, nears: stormNears, flashes: stormFlashes, last: lastHazard,
+      active: (() => { try { return (world.hazards || []).length; } catch { return 0; } })(),
+      flashOn: !!els.stormFlash?.classList.contains("go"),
+      heroVel: hero.velocity.toArray(),
+    }),
+    addHazard: (h = {}) => {
+      let arr = null;
+      try { arr = world.hazards; } catch {}
+      if (!Array.isArray(arr)) { try { world.hazards = arr = []; } catch { arr = null; } }
+      if (!arr) return null;
+      const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+      const rec = {
+        pos: { x: num(h.x), y: num(h.y), z: num(h.z) },
+        radius: num(h.radius, 5), ttl: num(h.ttl, 30),
+        id: Number.isFinite(h.id) ? h.id : hazardQaId++,
+      };
+      arr.push(rec);
+      return rec;
+    },
+    clearHazards: () => { try { if (Array.isArray(world.hazards)) world.hazards.length = 0; } catch {} },
+    stormFlash: (ms) => stormFlash(ms), // screenshot/QA: hold the strike flash
     onlineClient: online, ghostGroup, // SB-015 QA: online client + ghost marker reads
     getOnline: () => ({
       pilotName: online?.pilotName || "", seed: onlineSeed(),
@@ -1184,6 +1391,7 @@ try {
     setDynForcedMs: (ms) => { dynForcedMs = ms; }, // SB-012 QA: force measured frame ms (null = real dt)
     getState: () => ({
       state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
+      mode, modeSeconds: modeDef().seconds, best: bestForMode(), bests: { ...meta.bests },
       bonusShards, missionsDone, shardsEarned: shardsEarned(),
       frenzy: frenzyStartScore !== null, frenzyStartScore,
       featherHint: featherHintOn, featherSeen: featherHintSeen(), // SB-012 QA reads (SB-017: meta-backed)
@@ -1197,4 +1405,5 @@ try {
 
 resetRun();
 setState("menu");
+renderModeSelect();
 frame();
