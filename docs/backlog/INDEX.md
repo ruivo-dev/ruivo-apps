@@ -82,4 +82,4 @@ Updated: 2026-12-19 · 77 items
 | SB-014 | WS-SKY | Daily-seed leaderboard + ghost client (reuse Lumen Drift backend patterns) | done | sb14-online |
 | SB-015 | WS-SKY | Wire online client into game loop (leaderboard panel + ghost replay) | done | sb15-online |
 | SB-016 | WS-SKY | District 2: sunset rooftops variant (palette + layout + ring course v2) | claimed | sb16-district |
-| SB-017 | WS-SKY | Photo mode (pause-orbit capture + PNG export) + meta schema tidy for hint flag | claimed | sb17-photo |
+| SB-017 | WS-SKY | Photo mode (pause-orbit capture + PNG export) + meta schema tidy for hint flag | done | sb17-photo |
