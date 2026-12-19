@@ -34,11 +34,11 @@
   <!-- SB-015 ghost replay chip (shown while a fetched ghost is racing you) -->
   <div class="ghost-chip" id="ghost-chip" hidden>👻 <span id="ghost-name"></span> ghost</div>
 
-  <!-- SB-012 first-run keyboard hint (JS shows it once, then the meta.hints.featherSeen flag hides it forever) -->
-  <div class="feather-hint" id="feather-hint">Tap <b>W</b> to climb gently — holding it climbs fast</div>
+  <!-- SB-012 first-run hint (JS shows it once, then the meta.hints.featherSeen flag hides it forever). SB-021: copy matches the unified scheme. -->
+  <div class="feather-hint" id="feather-hint">Auto-cruise on · <b>W/↑</b> climbs · <b>S/↓</b> brakes</div>
 
   <div class="dash-wrap" id="dash-wrap"><span>DASH</span><div class="dash-bar"><div id="dash-fill"></div></div></div>
-  <div class="hint">WASD / arrows fly · SPACE or SHIFT dash · S brake · P pause · F photo · gamepad supported</div>
+  <div class="hint">Auto-cruise · W/↑ climb · S/↓ brake · A D / ← → steer · SPACE/SHIFT dash · P pause · F photo</div>
 
   <div id="pops" aria-hidden="true"></div>
 
@@ -103,7 +103,7 @@
 
       <button id="play-btn">Take off</button>
       <button id="to-menu-btn" class="ghost-btn" hidden>Menu</button>
-      <p class="controls-note">WASD/arrows to fly · SPACE/SHIFT dash · S brake · P pause · F photo mode<br>Touch: left thumb steers · right button dashes · gamepad works too</p>
+      <p class="controls-note">Auto-cruise flies forward · W/↑ climb · S/↓ brake · A/D or ←/→ steer · SPACE/SHIFT dash<br>P pause · F photo mode · Touch: left thumb steers · right buttons dash/brake · gamepad stick matches</p>
       <p class="version-note" id="version-note"></p>
     </div>
   </div>

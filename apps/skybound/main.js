@@ -8,6 +8,24 @@ import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCos
 import { SKYBOUND_VERSION } from "./version.js";
 import { createSkyboundOnline } from "./net.js"; // SB-015: SB-014 online client (daily board + ghosts)
 
+/* ---------------- SB-021 control tuning (one-line tweaks) ----------------
+   The whole control scheme is this block + readInput() below. Every source
+   (WASD, arrows, gamepad stick, touch stick) produces the same canonical
+   {mx,my,mz} target, so tuning here changes all of them together.
+   - ACCEL: 1/s ramp of the forward axis (mz) back up toward cruise.
+   - DRAG:  1/s ramp of mz into the brake (higher = S/↓ bites faster).
+   - MAX_SPEED: cruise target of mz (1 = canonical full-forward).
+   - TURN: seconds for the steer axes (mx/my) to travel neutral -> full
+     deflection and back. 0.13s sits in the 120-150ms feel window.
+   - BRAKE_ASSIST: extra 1/s velocity damping while braking. hero.js's own
+     air brake (BRAKE_DRAG 2.7) alone takes ~1s to stop from cruise; this
+     input-layer assist is what makes S/↓ stop in well under 0.6s. */
+const ACCEL = 9;
+const DRAG = 18;
+const MAX_SPEED = 1;
+const TURN = 0.13;
+const BRAKE_ASSIST = 6;
+
 const canvas = document.getElementById("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
 // SB-009: pixel-ratio tiers. Coarse-pointer / narrow screens cap at 1.5 (a
@@ -220,9 +238,10 @@ let shake = 0, fovKick = 0, bank = 0, mxSmooth = 0;
 let elapsed = 0, lastNearMiss = -1;
 // SB-006 tuning state: frenzy baseline score + mission bonus shards banked at run end.
 let frenzyStartScore = null, bonusShards = 0, missionsDone = 0, mission = null, missionIndex = -1;
-// SB-012 keyboard ramp state: binary key axes smoothed toward their target in
-// readInput (see KB_RAMP_S there). Declared here so clearTransientInput can reset it.
-const kbRamp = { x: 0, y: 0 };
+// SB-021 canonical steer state: the smoothed {mx,my,mz} every source (WASD,
+// arrows, gamepad stick, touch stick) funnels through in readInput(). Declared
+// here so clearTransientInput can reset it across pause/run boundaries.
+const steer = { mx: 0, my: 0, mz: 0 };
 
 function setState(s) {
   state = s;
@@ -457,9 +476,9 @@ function resetRun() {
 }
 function clearTransientInput() {
   keys.clear();
-  kbRamp.x = 0; kbRamp.y = 0; // SB-012: no stuck ramp value across pause/run boundaries
+  steer.mx = 0; steer.my = 0; steer.mz = 0; // SB-021: no stuck ramp across pause/run boundaries
   dashQueued = false;
-  touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.thrust = false; touch.brake = false;
+  touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.brake = false;
   els.stick.classList.remove("on");
   els.dashBtn.classList.remove("pressed");
   els.brakeBtn.classList.remove("pressed");
@@ -759,7 +778,7 @@ hero.onEvent = (kind, data) => {
 /* ---------------- Input: keyboard + touch stick + gamepad ---------------- */
 const keys = new Set();
 let dashQueued = false;
-const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, thrust: false, brake: false };
+const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, brake: false };
 const STICK_R = 52;
 
 addEventListener("keydown", (e) => {
@@ -797,7 +816,7 @@ canvas.addEventListener("pointerdown", (e) => {
   if (e.clientX > innerWidth * 0.55) return; // right thumb owns dash/brake buttons
   touch.active = true; touch.id = e.pointerId;
   touch.ox = e.clientX; touch.oy = e.clientY;
-  touch.mx = 0; touch.my = 0; touch.thrust = false;
+  touch.mx = 0; touch.my = 0;
   if (e.pointerType === "touch" || e.pointerType === "pen") document.body.classList.add("touch");
   els.stick.classList.add("on");
   els.stick.style.transform = `translate(${touch.ox - 57}px, ${touch.oy - 57}px)`;
@@ -812,13 +831,12 @@ canvas.addEventListener("pointermove", (e) => {
   if (len > STICK_R) { dx = dx / len * STICK_R; dy = dy / len * STICK_R; }
   touch.mx = dx / STICK_R;
   touch.my = -dy / STICK_R;
-  touch.thrust = len / STICK_R > 0.25;
   els.stickKnob.style.transform = `translate(-50%,-50%) translate(${dx}px,${dy}px)`;
 });
 function endStick(e) {
   if (photoMode) { photoPointerUp(e); return; } // SB-017
   if (e.pointerId !== touch.id) return;
-  touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.thrust = false;
+  touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0;
   els.stick.classList.remove("on");
 }
 canvas.addEventListener("pointerup", endStick);
@@ -840,7 +858,9 @@ function bindHoldButton(el, onDown, onUp) {
 bindHoldButton(els.dashBtn, () => { if (state === "playing" && !photoMode) dashQueued = true; }); // SB-017: frozen in photo
 bindHoldButton(els.brakeBtn, () => { touch.brake = true; }, () => { touch.brake = false; });
 
-// Gamepad: axes steer, RT (btn7) thrusts, A (btn0) dashes, B/LT brakes, Start (btn9) pauses.
+// Gamepad: the left stick is the same control as WASD/arrows (up = climb +
+// cruise, down = dive + brake), A/X dashes, B/LT brakes, RT overrides the
+// brake, Start pauses. No separate thrust button is needed: cruise is baseline.
 const padPrev = [];
 function pollGamepadEdges() {
   let pad = null;
@@ -852,38 +872,70 @@ function pollGamepadEdges() {
   if ((edge(0) || edge(3)) && state === "playing") dashQueued = true;
   return pad;
 }
+const PAD_DEADZONE = 0.12;
 function padAxis(pad, i) {
   const v = pad?.axes?.[i] || 0;
-  return Math.abs(v) < 0.15 ? 0 : v;
+  const a = Math.abs(v);
+  if (a <= PAD_DEADZONE) return 0;
+  // Rescale past the deadzone so the stick stays continuous: no jitter at
+  // rest, no jump when it leaves the deadzone.
+  return Math.sign(v) * Math.min(1, (a - PAD_DEADZONE) / (1 - PAD_DEADZONE));
 }
 // SB-009: reused input object (hero.update reads it synchronously) instead of
-// one fresh object literal per frame.
-const _input = { mx: 0, my: 0, thrust: false, dash: false, brake: false };
-// SB-012: keyboard axes are binary (a key is either held or not), which makes
-// lift all-or-nothing — a 100ms W tap used to deliver a full-strength climb
-// impulse, so feathering ring 1 meant sub-100ms tap timing. Ramp the keyboard
-// axes linearly over 150ms toward their binary target (both directions), so a
-// short tap is a gentle nudge and a hold still reaches full lift/thrust feel.
-// Touch stick and gamepad are already analog and bypass the ramp untouched.
-const KB_RAMP_S = 0.15;
-function kbRamped(cur, target, dt) {
-  const step = Math.max(0, dt) / KB_RAMP_S;
+// one fresh object literal per frame. SB-021: mz is the canonical forward axis
+// (+1 cruise, -1 brake); hero.js consumes the thrust/brake booleans derived
+// from it, so every source produces the identical canonical input.
+const _input = { mx: 0, my: 0, mz: 0, thrust: false, dash: false, brake: false };
+// SB-021: one linear ramp for every source. A neutral->full steer swing takes
+// TURN seconds (120-150ms feel window), so a tap is a nudge and a hold reaches
+// full authority; the forward axis uses ACCEL forward and DRAG into the brake.
+function rampTo(cur, target, step) {
   return cur + Math.max(-step, Math.min(step, target - cur));
 }
 function readInput(dt = 0) {
   const pad = pollGamepadEdges();
-  const kbMx = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
-  const kbMy = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
-  kbRamp.x = kbRamped(kbRamp.x, kbMx, dt);
-  kbRamp.y = kbRamped(kbRamp.y, kbMy, dt);
-  const padMx = padAxis(pad, 0), padMy = -padAxis(pad, 1);
-  let mx, my;
-  if (touch.active) { mx = touch.mx; my = touch.my; }
-  else { mx = THREE.MathUtils.clamp(kbRamp.x + padMx, -1, 1); my = THREE.MathUtils.clamp(kbRamp.y + padMy, -1, 1); }
-  _input.mx = mx; _input.my = my;
-  _input.thrust = !!(keys.has("KeyW") || keys.has("ArrowUp") || touch.thrust || (pad?.buttons[7]?.value > 0.25));
+  const d = Math.max(0, dt);
+
+  // ---- raw target: screen/camera-relative steer (right = +mx, up = +my) ----
+  // WASD and arrows are EXACT aliases: each direction checks both key sets in
+  // the same expression, so W≡↑, S≡↓, A≡←, D≡→ by construction.
+  const held = (...codes) => codes.some((c) => keys.has(c));
+  let tx = (held("KeyD", "ArrowRight") ? 1 : 0) - (held("KeyA", "ArrowLeft") ? 1 : 0);
+  let ty = (held("KeyW", "ArrowUp") ? 1 : 0) - (held("KeyS", "ArrowDown") ? 1 : 0);
+  if (touch.active) { tx = touch.mx; ty = touch.my; } // absolute stick replaces the digital sum
+  else {
+    tx = THREE.MathUtils.clamp(tx + padAxis(pad, 0), -1, 1);
+    ty = THREE.MathUtils.clamp(ty - padAxis(pad, 1), -1, 1);
+  }
+
+  // ---- brake axis [0,1]: S/↓ (or any stick pulled down), BRK, pad B/LT ----
+  let brakeAxis = Math.max(0, -ty);
+  if (held("KeyS", "ArrowDown")) brakeAxis = Math.max(brakeAxis, 1);
+  if (touch.brake) brakeAxis = Math.max(brakeAxis, 1);
+  const padBrake = Math.max(pad?.buttons[1]?.value || 0, pad?.buttons[6]?.value || 0);
+  if (pad?.buttons[1]?.pressed) brakeAxis = Math.max(brakeAxis, 1);
+  brakeAxis = Math.max(brakeAxis, padBrake);
+  if ((pad?.buttons[7]?.value || 0) > 0.25) brakeAxis = 0; // RT powers out of a brake
+
+  // ---- canonical ramp + cap ----
+  const turnStep = d / TURN;
+  // Brake-first: while braking, the downward steer fades out so S/↓ stops you
+  // instead of power-diving into the street (hover assist then settles y).
+  const steerY = ty * (1 - brakeAxis);
+  steer.mx = rampTo(steer.mx, tx, turnStep);
+  steer.my = rampTo(steer.my, steerY, turnStep);
+  const mag = Math.hypot(steer.mx, steer.my);
+  if (mag > MAX_SPEED) { steer.mx *= MAX_SPEED / mag; steer.my *= MAX_SPEED / mag; }
+  // Forward axis: 0 brake = MAX_SPEED cruise, 0.5 = neutral, 1 = full brake (-1).
+  const mzTarget = MAX_SPEED - (MAX_SPEED + 1) * brakeAxis;
+  steer.mz = rampTo(steer.mz, mzTarget, d * (mzTarget > steer.mz ? ACCEL : DRAG));
+
+  _input.mx = steer.mx;
+  _input.my = steer.my;
+  _input.mz = steer.mz;
+  _input.thrust = steer.mz > 0.02; // auto-forward cruise baseline: true unless braking
+  _input.brake = steer.mz < -0.02;
   _input.dash = dashQueued;
-  _input.brake = !!(keys.has("KeyS") || keys.has("ArrowDown") || touch.brake || pad?.buttons[1]?.pressed || (pad?.buttons[6]?.value > 0.25));
   return _input;
 }
 
@@ -1320,6 +1372,10 @@ function frame() {
     const input = readInput(dt);
     readMx = input.mx;
     hero.update(dt, input, world);
+    // SB-021: input-layer brake authority. hero.js's air brake alone takes ~1s
+    // from cruise; this extra damping is what makes S/↓ stop in <0.6s while
+    // keeping the frozen hero contract untouched.
+    if (input.brake) hero.velocity.multiplyScalar(Math.exp(-BRAKE_ASSIST * dt));
     dashQueued = false;
     world.update(dt, t, hero.position);
     updateHazards(); // SB-020: reads world.hazards || [] (Storm Rush only)
@@ -1394,6 +1450,10 @@ try {
     }),
     refreshLeaderboard: () => refreshLeaderboard(), // SB-015 QA
     renderer, camera, sound, // SB-009 QA: renderer.info draw calls / pixel ratio reads
+    // SB-021 QA: the canonical input every source funnels into, plus the
+    // tuning values so a harness can read the final scheme.
+    getInput: () => ({ ..._input }),
+    getControls: () => ({ ACCEL, DRAG, MAX_SPEED, TURN, BRAKE_ASSIST, deadzone: PAD_DEADZONE }),
     setTimeLeft: (s) => { timeLeft = s; },
     setDynForcedMs: (ms) => { dynForcedMs = ms; }, // SB-012 QA: force measured frame ms (null = real dt)
     getState: () => ({
@@ -1403,7 +1463,7 @@ try {
       frenzy: frenzyStartScore !== null, frenzyStartScore,
       featherHint: featherHintOn, featherSeen: featherHintSeen(), // SB-012 QA reads (SB-017: meta-backed)
       photo: { active: photoMode, returnState: photoReturnState, theta: photoTheta, phi: photoPhi, radius: photoRadius }, // SB-017 QA
-      kbRamp: { x: kbRamp.x, y: kbRamp.y },
+      steer: { x: steer.mx, y: steer.my, z: steer.mz },
       dynRes: { tier: dynTier, tiers: [...DYN_TIERS], pixelRatio: renderer.getPixelRatio(), cap: pixelRatioCap() },
       mission: mission ? { label: mission.def.label, kind: mission.def.kind, progress: mission.progress, target: mission.def.target, reward: mission.def.reward, done: mission.done, endsIn: Math.max(0, mission.endsAt - elapsed) } : null,
     }),
