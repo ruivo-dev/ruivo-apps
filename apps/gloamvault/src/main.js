@@ -15,6 +15,7 @@ const game = new Phaser.Game({
   width: VIEW.width,
   height: VIEW.height,
   backgroundColor: "#070b12",
+  pixelArt: true,
   roundPixels: true,
   scale: {
     mode: Phaser.Scale.FIT,

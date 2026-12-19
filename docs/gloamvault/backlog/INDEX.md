@@ -19,7 +19,7 @@ Updated: 2026-12-19 · 18 items
 | GV-011 | GS-5 | Achievements and a stats screen | todo | null |
 | GV-012 | GS-6 | Balance pass and automated browser smoke test | done | gv-qa-2 |
 | GV-013 | GS-4 | Animation and impact pass | done | gloamvault |
-| GV-014 | GS-4 | Hero sprite forge and animation frames | claimed | gloamvault |
+| GV-014 | GS-4 | Hero sprite forge and animation frames | done | gloamvault |
 | GV-015 | GS-4 | Enemy and boss silhouette pass | todo | null |
 | GV-016 | GS-4 | Living environment and impact anticipation | claimed | gv-atmosphere |
 | GV-017 | GS-4 | UI anti-slop audit and cleanup | claimed | gv-ui |

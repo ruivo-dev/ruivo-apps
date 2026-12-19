@@ -1,5 +1,13 @@
 # Gloamvault changelog
 
+## 0.6.0 - 2026-12-19
+
+- Hero sprite forge (`src/sprite-forge.js`): characters are composed from
+  part maps over 5-tone material ramps, with a single selective outline and
+  rim light, then baked into textures at boot.
+- Animated heroes: idle, walk and attack clips per class, played from the
+  player's movement and combat state.
+- Pixel-perfect rendering (Phaser `pixelArt` mode).
 ## 0.5.0 - 2026-12-19
 
 - New enemy archetypes: Charger (telegraphed line dash, stunned after hitting
