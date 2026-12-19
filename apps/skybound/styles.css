@@ -111,6 +111,21 @@ body[data-state="playing"] .mission{opacity:1;transform:none}
 .ghost-chip{display:inline-flex;align-items:center;gap:6px;max-width:92vw;padding:5px 13px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.08em;color:#cffafe;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   background:var(--glass);border:1px solid rgba(103,232,249,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 
+/* --- SB-037 Storm Warden boss HUD (inside .hud, engaged only) --- */
+.boss-hud{display:flex;flex-direction:column;align-items:center;gap:5px;width:min(92vw,460px);padding:8px 14px 7px;border-radius:14px;pointer-events:none;
+  background:linear-gradient(180deg,rgba(46,16,50,.72),rgba(10,6,18,.8));border:1px solid rgba(196,181,253,.45);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 12px 30px rgba(0,0,0,.45),0 0 28px rgba(139,92,246,.22);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.boss-title-row{display:flex;align-items:center;justify-content:space-between;width:100%;gap:10px}
+.boss-name{font-size:11px;font-weight:900;letter-spacing:.32em;text-indent:.32em;color:#f3e8ff;text-shadow:0 0 16px rgba(196,181,253,.65)}
+.boss-phase-label{font-size:9px;font-weight:900;letter-spacing:.18em;color:#c4b5fd;text-shadow:0 0 10px rgba(167,139,250,.7)}
+.boss-bar{position:relative;width:100%;height:12px;border-radius:99px;overflow:hidden;background:rgba(20,10,32,.9);border:1px solid rgba(196,181,253,.35);box-shadow:inset 0 1px 3px rgba(0,0,0,.6)}
+.boss-fill{position:absolute;inset:0;transform-origin:left center;transform:scaleX(1);background:linear-gradient(90deg,#7c3aed,#c084fc 55%,#ff2d6f);box-shadow:0 0 18px rgba(192,132,252,.75);transition:transform .18s ease-out}
+.boss-bar::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 4.6%,rgba(8,4,14,.92) 4.6% 5%)}
+.boss-pips{display:flex;gap:6px;padding-top:1px}
+.boss-pips i{width:26px;height:3px;border-radius:99px;background:rgba(196,181,253,.22);transition:background .2s,box-shadow .2s}
+.boss-pips i.on{background:#c4b5fd;box-shadow:0 0 8px rgba(196,181,253,.9)}
+
 /* --- first-run hint --- */
 .feather-hint{position:fixed;top:31%;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;max-width:92vw;padding:10px 18px;border-radius:12px;
   font-weight:800;font-size:clamp(12.5px,2.6vw,15px);letter-spacing:.03em;text-align:center;color:#ffe9a3;
@@ -202,6 +217,12 @@ body.touch[data-state="playing"] .touch-controls{display:block}
 #dash-btn span{font-size:10px;letter-spacing:.16em}
 #dash-btn.pressed,#brake-btn.pressed{background:radial-gradient(circle at 50% 30%,rgba(125,211,252,.85),rgba(14,116,144,.85));transform:scale(.93)}
 #brake-btn{right:calc(max(22px,env(safe-area-inset-right)) + 102px);bottom:calc(max(26px,env(safe-area-inset-bottom)) + 18px);width:62px;height:62px;font-size:12px;letter-spacing:.08em}
+/* SB-037: strike button, stacked above dash */
+#strike-btn{position:fixed;z-index:8;right:max(22px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 108px);width:70px;height:70px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;font-size:20px;font-weight:900;letter-spacing:.06em;color:#f3e8ff;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;
+  border:1.5px solid rgba(196,181,253,.6);background:radial-gradient(circle at 50% 30%,rgba(56,30,92,.72),rgba(6,8,20,.72));backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 0 24px rgba(139,92,246,.3),0 10px 26px rgba(0,0,0,.4)}
+#strike-btn span{font-size:9px;letter-spacing:.14em}
+#strike-btn.pressed{background:radial-gradient(circle at 50% 30%,rgba(196,181,253,.9),rgba(76,29,149,.9));transform:scale(.93)}
 body.touch .hint{display:none}
 
 /* ============================================================================
@@ -229,6 +250,24 @@ canvas.photo-orbit:active{cursor:grabbing}
 #pursuer-warning{position:fixed;inset:0;z-index:8;pointer-events:none;opacity:0;box-shadow:inset 0 0 90px 18px rgba(248,113,113,.5);transition:opacity .4s}
 #pursuer-warning.on{opacity:1;animation:pursuerpulse .36s ease-in-out infinite alternate;transition:opacity .06s}
 @keyframes pursuerpulse{from{opacity:.5}to{opacity:1}}
+
+/* --- SB-037 boss slam telegraph danger, phase banner, victory --- */
+#boss-warning{position:fixed;inset:0;z-index:7;pointer-events:none;opacity:0;transition:opacity .18s;box-shadow:inset 0 0 110px 22px rgba(255,45,85,.55)}
+#boss-warning.on{opacity:calc(.35 + var(--danger,0)*.65)}
+#boss-warning .bw-tag{position:absolute;left:50%;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 190px);transform:translateX(-50%);display:inline-flex;align-items:center;gap:6px;padding:5px 14px;border-radius:999px;font-size:11px;font-weight:900;letter-spacing:.2em;text-indent:.2em;color:#ffe4ea;white-space:nowrap;
+  background:linear-gradient(180deg,rgba(72,10,26,.78),rgba(20,4,10,.82));border:1px solid rgba(255,90,120,.6);box-shadow:0 0 24px rgba(255,45,85,.45)}
+#boss-warning .bw-bar{position:absolute;left:50%;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 176px);transform:translateX(-50%);width:170px;height:4px;border-radius:99px;background:rgba(255,255,255,.18);overflow:hidden}
+#boss-warning-fill{display:block;height:100%;width:100%;transform-origin:left center;transform:scaleX(0);border-radius:inherit;background:linear-gradient(90deg,#ff8f8f,#ff2d55);box-shadow:0 0 12px rgba(255,45,85,.9)}
+#boss-banner{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%) scale(.82);z-index:9;pointer-events:none;white-space:nowrap;opacity:0;transition:opacity .18s,transform .3s cubic-bezier(.2,1.6,.35,1);
+  font-size:clamp(30px,6vw,58px);font-weight:900;letter-spacing:.24em;text-indent:.24em;color:#f3e8ff;
+  text-shadow:0 0 24px rgba(192,132,252,.9),0 0 70px rgba(124,58,237,.7),0 4px 20px rgba(0,0,0,.6)}
+#boss-banner.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#boss-victory{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;pointer-events:none;opacity:0;transition:opacity .35s;
+  background:radial-gradient(ellipse at 50% 45%,rgba(124,58,237,.22),transparent 62%)}
+#boss-victory.on{opacity:1}
+#boss-victory .bv-title{font-size:clamp(38px,8vw,84px);font-weight:900;letter-spacing:.18em;text-indent:.18em;color:#fff;text-shadow:0 0 30px rgba(255,216,77,.8),0 0 90px rgba(255,45,111,.6),0 6px 24px rgba(0,0,0,.7)}
+#boss-victory .bv-sub{font-size:clamp(12px,2vw,16px);font-weight:800;letter-spacing:.18em;color:var(--gold);text-shadow:0 0 18px rgba(255,216,77,.7)}
+body.photo-mode #boss-warning,body.photo-mode #boss-banner,body.photo-mode #boss-victory{display:none!important}
 
 /* ============================================================================
    OVERLAYS + PANELS
@@ -518,6 +557,7 @@ body.high-contrast .shard-pill .pill-ico,body.hc .shard-pill .pill-ico{color:#ff
   .combo.pop-anim{animation:none}
   #timer.danger{animation:none}
   .frenzy.on{animation:none}
+  #boss-banner,#boss-victory,#boss-warning,.boss-fill{transition:none}
 }
 body.reduce-motion .logo-hero,body.reduce-motion .logo-hero span,
 body.reduce-motion .dash-wrap.ready .dash-ring-arc{animation:none}
@@ -526,6 +566,7 @@ body.reduce-motion .pop{animation-duration:.01s}
 body.reduce-motion .combo.pop-anim,body.reduce-motion #timer.danger,
 body.reduce-motion .frenzy.on,body.reduce-motion #pursuer-warning.on{animation:none}
 body.reduce-motion #pursuer-warning{transition:none}
+body.reduce-motion #boss-banner,body.reduce-motion #boss-victory,body.reduce-motion #boss-warning,body.reduce-motion .boss-fill{transition:none}
 
 /* ============================================================================
    STATE VISIBILITY
