@@ -73,7 +73,9 @@ export const QUALITY_PRESETS = {
     faunaRadiusScale: 1,
     faunaCapScale: 1,
     fogScale: 1,
-    terrainSegments: 150,
+    // PC-first: a 2.25u near grid instead of 3u sharpens ridge silhouettes;
+    // the adaptive scaler still protects frame time on weaker machines.
+    terrainSegments: 200,
     minimapHz: 20,
     visitorCount: 6,
   },
