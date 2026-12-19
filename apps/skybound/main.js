@@ -211,6 +211,7 @@ els.pauseRestartBtn.addEventListener("click", () => { sfx("ui"); startRun(); });
 els.pauseMenuBtn.addEventListener("click", () => { sfx("ui"); goMenu(); });
 els.pauseBtn.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseBtn.blur?.(); });
 function toggleMute() {
+  sound.resume(); // SB-009: unmuting is a gesture — make sure the ctx is running
   meta.muted = !meta.muted;
   sound.setMuted(meta.muted);
   saveMeta(meta);
@@ -218,6 +219,9 @@ function toggleMute() {
 }
 els.muteBtn.addEventListener("click", () => { toggleMute(); els.muteBtn.blur?.(); });
 els.muteBtn.textContent = meta.muted ? "🔇" : "🔊";
+// SB-009: unlock audio on ANY first gesture (shop buys, menu taps on iOS where
+// only some handlers called resume). Sound.resume() no-ops once running.
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => sound.resume(), { capture: true });
 
 /* ---------------- Scoring / combo / popups ---------------- */
 const _proj = new THREE.Vector3();
