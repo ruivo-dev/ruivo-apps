@@ -7,6 +7,7 @@
 // with mx=my=0..±1 strafe/lift. upgrades = multipliers set by main from meta
 // (thrust scales thrust accel + cruise cap; dash divides cooldown and boosts impulse).
 import * as THREE from "./three.module.min.js";
+import { HeroModel } from "./hero-model.js";
 
 const RADIUS = 0.85;
 const GRAVITY_LITE = 3.2;          // gentle sink; pitch-up easily overcomes it, dives still gain speed
@@ -83,7 +84,7 @@ const easeOutCubic = (u) => 1 - (1 - clamp(u, 0, 1)) ** 3;
 const CAPE_COLS = 8, CAPE_ROWS = 6;
 // SB-010: wider pin spacing (past the shoulder pivots at ±0.47) + longer cape so
 // it clears the torso silhouette from the chase cam instead of bunching at the pins.
-const CAPE_W = 1.14, CAPE_L = 2.25;
+const CAPE_W = 0.86, CAPE_L = 1.65;
 const CAPE_DX = CAPE_W / (CAPE_COLS - 1), CAPE_DY = CAPE_L / (CAPE_ROWS - 1);
 const CAPE_ITER = 3;
 
@@ -137,9 +138,20 @@ export class Hero {
     this._tmp2 = new THREE.Vector3();
     this._eventData = { speed: 0 };
 
+    // --- SB-038: real hero asset (async) + cape pin cache ---
+    this._hitAnimT = 0;              // hit-reaction window for the GLB state map
+    this._capeAnchors = [];
+    for (let c = 0; c < CAPE_COLS; c++) this._capeAnchors.push(new THREE.Vector3());
+
     this.group = new THREE.Group();
     this.group.rotation.order = "YXZ"; // yaw, then pitch (prone lean), then roll (bank)
     this._buildBody();
+    // SB-038: the rigged GLB loads behind the procedural body and swaps in when
+    // ready; on failure the procedural hero simply stays (no pop, no reset).
+    this._heroModel = new HeroModel();
+    this._heroModel.onReady = () => { this._body.visible = false; };
+    this._heroModel.onFail = () => { this._body.visible = true; };
+    this.group.add(this._heroModel.group);
     // SB-028 renderer contract: hero parts cast sun shadows (SB-029 owns the
     // receive side on world meshes). Cape stays off: it's a dynamic cloth.
     this.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
@@ -157,6 +169,7 @@ export class Hero {
   // bob). Holds until the next reset(); safe to call every frame.
   playVictory() {
     this._victoryOn = true;
+    this._heroModel?.setVictory(true);
   }
 
   // SB-036: start a strike ("punch" | "kick" | "dive"). Returns true when one
@@ -181,6 +194,7 @@ export class Hero {
     this._strikeT = 0;
     this._lastStrikeAt = this._time;
     this.strikeContact = false;
+    this._heroModel?.playOneShot(play === "kick" ? "strike_kick" : "strike_punch");
     return true;
   }
 
@@ -430,7 +444,7 @@ export class Hero {
     }
     geo.setIndex(tris);
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x8b5cf6, emissive: 0x3b1173, emissiveIntensity: 0.38,
+      color: 0xff4d3d, emissive: 0x6b0f16, emissiveIntensity: 0.5,
       roughness: 0.85, side: THREE.DoubleSide,
     });
     this._capeMesh = new THREE.Mesh(geo, mat);
@@ -438,21 +452,34 @@ export class Hero {
     scene.add(this._capeMesh);
   }
 
+  // SB-038: refresh the 8 pin positions once per frame. With the GLB active
+  // they ride the chest/spine bone so the cape follows the animation; otherwise
+  // they use the old shoulder line on the group transform. Zero allocations.
+  _fillCapeAnchors() {
+    if (this._heroModel && this._heroModel.active
+        && this._heroModel.fillCapeAnchors(this._capeAnchors, CAPE_COLS)) return;
+    for (let c = 0; c < CAPE_COLS; c++) {
+      this._capeAnchors[c].set(-CAPE_W / 2 + c * CAPE_DX, 0.68, 0.42)
+        .applyQuaternion(this.group.quaternion)
+        .add(this.group.position);
+    }
+  }
+
   _capeAnchor(col, out) {
-    // SB-022: pin row rides the new shoulder line (shoulder pivots at ±0.4,
-    // y 0.6) and clears the thruster backpack (back face z 0.38).
-    out.set(-CAPE_W / 2 + col * CAPE_DX, 0.68, 0.42);
-    out.applyQuaternion(this.group.quaternion);
-    out.add(this.group.position);
-    return out;
+    return out.copy(this._capeAnchors[col]);
   }
 
   _resetCape() {
+    this._fillCapeAnchors();
     for (let r = 0; r < CAPE_ROWS; r++) for (let c = 0; c < CAPE_COLS; c++) {
       const i = r * CAPE_COLS + c;
-      const w = CAPE_W * (1 + 0.35 * (r / (CAPE_ROWS - 1))); // flared rest grid (see _buildCape)
-      this._tmp.set(-w / 2 + c * (w / (CAPE_COLS - 1)), 0.68 - r * CAPE_DY, 0.44 + r * 0.04);
-      this._tmp.applyQuaternion(this.group.quaternion).add(this.group.position);
+      if (r === 0) {
+        this._tmp.copy(this._capeAnchors[c]);
+      } else {
+        const w = CAPE_W * (1 + 0.35 * (r / (CAPE_ROWS - 1))); // flared rest grid (see _buildCape)
+        this._tmp.set(-w / 2 + c * (w / (CAPE_COLS - 1)), 0.68 - r * CAPE_DY, 0.44 + r * 0.04);
+        this._tmp.applyQuaternion(this.group.quaternion).add(this.group.position);
+      }
       this._capePos[i].copy(this._tmp);
       this._capePrev[i].copy(this._tmp);
     }
@@ -479,6 +506,7 @@ export class Hero {
   }
 
   _updateCape(dt) {
+    this._fillCapeAnchors();
     const steps = clamp(Math.ceil(dt / (1 / 120)), 1, 4);
     const h = dt / steps, h2 = h * h;
     // extra damping right after a dash/wall kick eats the whip energy so the
@@ -566,6 +594,8 @@ export class Hero {
     this._barrelT = 0; this._barrelDir = 1;
     this._turnRate = 0;
     this._victoryOn = false; this._victory = 0;
+    this._hitAnimT = 0;
+    this._heroModel.reset();
     // SB-036: drop any strike/chain/hitstop so a new run starts neutral.
     this._strikeKind = null; this._strikeT = 0; this._strikeW = 0;
     this.strikeContact = false;
@@ -634,6 +664,7 @@ export class Hero {
       this._barrelT = BARREL_DUR;
       this._barrelDir = mx > 0 ? -1 : 1; // roll toward the turn side (right dash = clockwise from behind)
       this._capeKick(this._tmp.set(-this._dashDir.x, -this._dashDir.y, -this._dashDir.z), 0.03);
+      this._heroModel?.playOneShot("dash");
       this._eventData.speed = sp;
       this.onEvent("dash", this._eventData);
     }
@@ -685,6 +716,8 @@ export class Hero {
             if (this._time >= this._wallHitReadyAt) {
               this._wallHitReadyAt = this._time + WALL_HIT_COOLDOWN;
               this._capeKick(this._normal, 0.05); // cape flings along the push-out
+              this._hitAnimT = 0.45;
+              this._heroModel?.playOneShot("hit");
               this._eventData.speed = impact;
               this.onEvent("wallHit", this._eventData);
             }
@@ -729,8 +762,22 @@ export class Hero {
     this.group.position.copy(this.position);
     this.group.rotation.set(this._visPitch, this._yaw, this._roll + barrel);
     this._pose(dt, speedN);
+    this._updateHeroModel(dt, speedN, brake);
     this._speedN = speedN;
     if (dt > 0) this._updateCape(dt);
+  }
+
+  // SB-038: drive the GLB mixer from the same flight state the procedural rig
+  // reads. One-shots (dash/strike/hit/victory) are triggered at their events;
+  // this only picks the resting locomotion clip and advances the mixer.
+  _updateHeroModel(dt, speedN, brake) {
+    const hm = this._heroModel;
+    if (!hm || !hm.active) return;
+    const state = brake ? "brake"
+      : (this._smy > 0.25 || this.velocity.y > 2.5) ? "climb"
+        : speedN > 0.18 ? "cruise" : "idle";
+    hm.setLocomotion(state, speedN);
+    hm.update(dt);
   }
 
   // SB-022: drives the grouped limbs (shoulder->elbow, hip->knee) so poses read
@@ -741,6 +788,7 @@ export class Hero {
   // dash = ball up through the barrel roll, victory = additive arms-up bob.
   // Numbers only — zero allocations.
   _pose(dt, speedN) {
+    if (this._heroModel && this._heroModel.active) return; // SB-038: GLB owns the pose
     const t = this._poseTime; // SB-036: pose clock freezes during hitstop
     const idle = 1 - speedN;
 
