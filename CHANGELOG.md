@@ -4,6 +4,29 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.26.0 — 2026-12-19
+
+- LD-057 save data controls (client + backend):
+  - Hangar gains a "Save data" row: **Export save** downloads
+    `lumen-drift-save-<profileId>.json`, a JSON backup of the local save blob
+    (including the cloud recovery key, with a "keep it private" note).
+    **Delete cloud save** uses a two-step confirm and only deletes the remote
+    copy; local progress, unlocks and settings stay intact.
+  - Backend (`pi4-homelab` `57c8339`, live): `DELETE /api/save/:profileId`
+    requires the save token (401 without it, 404 when missing), deletes the
+    row + hashes and returns `{ profileId, deleted: true }`; CORS allows
+    `DELETE`. A legacy unclaimed row must be claimed first.
+  - Delete clears the stored token/revision and resets the saved marker so no
+    stale credential is reused and the current state is not pushed back
+    immediately; the next local change creates a fresh cloud save and token.
+    Offline/unauthorized deletes leave both credentials and the cloud copy
+    untouched; 404 clears stale credentials.
+  - Lost tokens recover via `/recover` and retry DELETE once. Tests: backend
+    31 cases; client `test-net` (delete helper, backup JSON, credential
+    clearing, recreate with fresh token, 401 recovery, 404, offline) and
+    `smoke` now drives the hangar controls (download filename + offline
+    two-step confirm); live client integration against api.ruivo.dev passed.
+
 ## 0.25.0 — 2026-12-19
 
 - LD-039 cloud save auth and conflict merge (client + backend):

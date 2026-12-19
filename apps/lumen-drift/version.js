@@ -1,8 +1,15 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.25.0";
+export const VERSION = "0.26.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.26.0",
+    notes: [
+      "Hangar Save data controls: Export save downloads a JSON backup, and Delete cloud save removes only the cloud copy with a two-step confirm",
+      "Cloud delete requires your save token, recovers a lost token once, and keeps local progress untouched",
+    ],
+  },
   {
     version: "0.25.0",
     notes: [

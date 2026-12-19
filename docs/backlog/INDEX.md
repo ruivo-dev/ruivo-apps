@@ -62,6 +62,6 @@ Updated: 2026-12-19 · 59 items
 | LD-054 | WS-OW | Terrain2 valley carving + sky-anchor queries + minimap 2D atlas replacement | done | ws36-slice |
 | LD-055 | WS-OW | Real-device mobile frame check for the v2 slice after LD-053 | todo | null |
 | LD-056 | WS-OW | v2 cutover: port meta/online/audio and migrate legacy saves | todo | null |
-| LD-057 | WS-BE | Cloud save export and delete controls | claimed | ws57-cloudctl |
+| LD-057 | WS-BE | Cloud save export and delete controls | done | ws57-cloudctl |
 | LD-058 | WS-BE | Real accounts and cross-device cloud save sign-in | todo | null |
 | LD-059 | WS-BE | Ghost moderation and expiry | todo | null |

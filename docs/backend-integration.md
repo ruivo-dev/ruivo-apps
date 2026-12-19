@@ -1,6 +1,6 @@
 # Backend integration: daily world, cloud saves, leaderboard, ghost ships (LD-008, LD-037, LD-038, LD-039)
 
-Status: LD-008/LD-039 client merged to `lumen-drift` (v0.25.0); LD-037/LD-038/LD-039 backend shipped and deployed (`pi4-homelab` `4b2cc40`) · 2026-12-19
+Status: LD-008/LD-039/LD-057 client merged to `lumen-drift` (v0.26.0); backend shipped and deployed (`pi4-homelab` `57c8339`) · 2026-12-19
 
 The game is still a fully static Three.js app. Everything in this document is
 an optional layer on top of it: when the API is unreachable, disabled or slow,
