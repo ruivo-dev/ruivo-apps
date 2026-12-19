@@ -84,6 +84,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-102 | Painted card illustrations via image model (blocked: API balance empty) | WS-6 | blocked | image gen |
 | PR-103 | UX: tier-up replaces the boon offer; reward toast | WS-6 | done | orchestrator |
 | PR-104 | UX: alternating rewards + auto-skip doors with no real choice | WS-6 | done | orchestrator |
+| PR-105 | Victory flow: seal the Rift at depth 20, bank run, return to Threshold | WS-1 | done | orchestrator |
 
 ---
 

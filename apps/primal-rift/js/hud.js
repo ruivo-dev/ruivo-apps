@@ -221,6 +221,7 @@ export function drawHUD(ctx, world) {
   if (world.chamber && world.chamber.state === 'rest') drawRest(ctx, world);
   if (world.chamber && world.chamber.state === 'shop') drawShop(ctx, world);
   if (world.paused) drawPause(ctx, world);
+  if (world.won) drawVictory(ctx, world);
   if (world.dead) drawDeath(ctx, world);
 
   ctx.restore();
@@ -397,6 +398,35 @@ function drawShop(ctx, world) {
     }
   });
   text(ctx, 'J / ENTER LEAVE   ·   K REROLL', SW / 2, 640, 12, '#6c7893', 'center');
+}
+
+function drawVictory(ctx, world) {
+  ctx.fillStyle = 'rgba(4,10,8,0.84)';
+  ctx.fillRect(0, 0, SW, SH);
+  const gold = '#ffe28a';
+  text(ctx, 'THE RIFT IS SEALED', SW / 2, SH / 2 - 150, 46, gold, 'center');
+  text(ctx, `${world.hero ? world.hero.name : ''} · ${world.player.weaponName.toUpperCase()}`, SW / 2, SH / 2 - 100, 14, '#c8d4ee', 'center', '500');
+
+  const t = Math.max(0, world.clock - world.runStartedAt);
+  const mm = Math.floor(t / 60);
+  const ss = String(Math.floor(t % 60)).padStart(2, '0');
+  const stats = [
+    ['DEPTH', world.depth],
+    ['SLAIN', world.player.kills],
+    ['TIME', `${mm}:${ss}`],
+    ['EMBERS', `+${world.wonBanked}`],
+  ];
+  stats.forEach(([k, v], i) => {
+    const x = SW / 2 - 300 + i * 200;
+    text(ctx, String(v), x, SH / 2 - 20, 30, '#ffffff', 'center');
+    text(ctx, k, x, SH / 2 + 10, 10, '#8c98b8', 'center');
+  });
+
+  ctx.fillStyle = 'rgba(255,226,138,0.35)';
+  ctx.fillRect(SW / 2 - 320, SH / 2 + 46, 640, 1);
+  text(ctx, `BOONS ${world.runBoons.length} · BEST DEPTH ${world.meta.bestDepth} · VICTORIES ${world.meta.stats.victories}`,
+    SW / 2, SH / 2 + 78, 12, '#9aa8c8', 'center', '500');
+  text(ctx, 'PRESS R TO RETURN TO THE THRESHOLD', SW / 2, SH / 2 + 150, 16, gold, 'center');
 }
 
 function drawSelect(ctx, world) {

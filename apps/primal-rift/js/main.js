@@ -10,7 +10,7 @@ import { Particles } from './particles.js';
 import { Player } from './player.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
 import { Enemy, ET } from './enemies.js';
-import { Chamber, makeRunPlan, planAt } from './rooms.js';
+import { Chamber, makeRunPlan, planAt, RUN_DEPTHS } from './rooms.js';
 import { makeDoorState, moveDoor, confirmDoor } from './doors.js';
 import { makeBoss, bossForDepth } from './bosses.js';
 import { spawnHumanoid } from './ragdoll.js';
@@ -91,6 +91,7 @@ const world = {
   combatClears: 0,
   bonusEarned: 0, runHeat: 0, runEliteRooms: 0, runBosses: 0, runFirstClears: 0,
   runStartedAt: 0, victory: false,
+  won: false, wonBanked: 0,
   token: null,
   burst: { t: 0, x: 0, y: 0, color: '#ffffff', r: 0 },
   meta,
@@ -347,6 +348,12 @@ world.offerBoons = () => {
 
   const p = world.player;
   const isCombat = rt === 'fight' || rt === 'elite' || rt === 'boss';
+
+  if (rt === 'boss' && world.depth >= RUN_DEPTHS) {
+    winRun();
+    return;
+  }
+
   if (isCombat) world.combatClears++;
   const rewardMoment = rt === 'boss' || world.combatClears % 2 === 1;
 
@@ -443,6 +450,8 @@ function newRun(heroId = 'ember') {
   world.runFirstClears = 0;
   world.runStartedAt = world.clock;
   world.victory = false;
+  world.won = false;
+  world.wonBanked = 0;
   world.combo = 0;
   world.comboT = 0;
   world.toast = null;
@@ -531,6 +540,25 @@ function buyShop(i) {
   audio.play('boon');
 }
 
+function winRun() {
+  if (world.won) return;
+  world.won = true;
+  const banked = applyPact(world.embersEarned, world.runHeat) + (world.bonusEarned || 0);
+  meta.embers += banked;
+  meta.stats.lifetimeEmbers += banked;
+  meta.bestDepth = Math.max(meta.bestDepth, world.depth);
+  meta.runs++;
+  meta.clears++;
+  meta.stats.victories++;
+  const t = world.clock - world.runStartedAt;
+  meta.stats.bestTime = meta.stats.bestTime == null ? t : Math.min(meta.stats.bestTime, t);
+  saveMeta(meta);
+  world.wonBanked = banked;
+  world.shake = 16;
+  world.flash = 0.05;
+  audio.play('bossdie');
+}
+
 function abandonRun() {
   const banked = applyPact(world.embersEarned, world.runHeat) + (world.bonusEarned || 0);
   meta.embers += banked;
@@ -577,6 +605,15 @@ function tick() {
       music.start(audio);
       audio.play('select');
       newRun(HERO_ORDER[world.selectIndex]);
+    }
+    return;
+  }
+
+  if (world.won) {
+    if (input.tap('restart', 0.4) || input.tap('confirm', 0.4)) {
+      world.won = false;
+      world.mode = 'hub';
+      world.hubState = makeHubState(meta);
     }
     return;
   }
