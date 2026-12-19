@@ -455,7 +455,7 @@ export class Hero {
       this._dashT = this._dashCd;
       this._capeSnapped = 1;
       this._barrelT = BARREL_DUR;
-      this._barrelDir = mx < 0 ? -1 : 1;
+      this._barrelDir = mx > 0 ? -1 : 1; // roll toward the strafe side (right dash = clockwise from behind)
       this._capeKick(this._tmp.set(-this._dashDir.x, -this._dashDir.y, -this._dashDir.z), 0.03);
       this._eventData.speed = sp;
       this.onEvent("dash", this._eventData);
