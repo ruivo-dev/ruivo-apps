@@ -18,6 +18,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-010 cape polish** (`36c950b`+`bfd3503`, merged): root cause was
+  absolute-velocity damping acting as headwind; now relative-velocity
+  damping, wider/longer trapezoid cape, sag/wind retune, traveling ripple.
+  Screenshot-verified cruise/dash/turn (cape 37×35px blob → 54×68px clear
+  streaming shape). Hero still small at chase distance = camera item for QA.
+
 - **Playable scaffold** (`863c218`): menu → 90-second run → game over →
   shards banked. Three.js 0.187 vendored, zero-build ES modules,
   `scripts/build.sh` verified (`dist/skybound/` builds clean).
@@ -55,7 +61,6 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 | Item | Work | Branch | Thread |
 |---|---|---|---|
 | SB-006 + SB-011 | Gameplay tuning/missions + shop layout fix | `sb6-tune` | dispatched wave 2 |
-| SB-010 | Cape readability polish | `sb10-cape` | dispatched wave 2 |
 
 Wave 1 complete: SB-001 shell merged (`79dad7c` tip — incl. SB-004 FX hook
 wiring + two merge-compat fixes: world `taken` guard, inverted dashCd).

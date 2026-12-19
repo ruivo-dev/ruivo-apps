@@ -74,5 +74,5 @@ Updated: 2026-12-19 · 70 items
 | SB-007 | WS-SKY | Portal card, version/changelog, deploy to apps.ruivo.dev/skybound | done | orchestrator |
 | SB-008 | WS-SKY | Research: licensed CC0 hero/city assets + online sourcing pipeline | done | sb8-assets |
 | SB-009 | WS-SKY | Perf + feel QA: mobile frame budget, playtest thresholds, bug sweep | todo | null |
-| SB-010 | WS-SKY | Cape readability polish: un-bunch verlet cape at shoulders, chase-cam silhouette check | claimed | sb10-cape |
+| SB-010 | WS-SKY | Cape readability polish: un-bunch verlet cape at shoulders, chase-cam silhouette check | done | sb10-cape |
 | SB-011 | WS-SKY | Upgrade shop rows invisible at 0 shards on menu (renderShop cards not showing) | claimed | sb6-tune |
