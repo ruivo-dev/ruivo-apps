@@ -140,6 +140,37 @@ assert.equal(base.structures.pathPoints >= 10, true, "hamlet street points prese
 assert.ok(base.flora.rings.near.total + base.flora.rings.mid.total + base.flora.rings.far.total >= 1200, "flora LOD rings populated");
 assert.ok(base.flora.rings.near.meshes + base.flora.rings.mid.meshes <= 14, `flora draw calls within LD-047 budget (${base.flora.rings.near.meshes + base.flora.rings.mid.meshes})`);
 
+// LD-053: independent grounding audit over terrain2 + pad-blend clearance.
+const groundAudit = base.flora.grounding;
+assert.ok(groundAudit && groundAudit.checked >= 1200, `flora grounding audit checked ${groundAudit && groundAudit.checked} instances`);
+assert.ok(groundAudit.maxFloat <= 0.05, `no floating flora props (max float ${groundAudit.maxFloat}u)`);
+assert.ok(groundAudit.maxEmbedBeyondSink <= 0.05, `no buried flora props beyond sink (max ${groundAudit.maxEmbedBeyondSink}u)`);
+summary.grounding = groundAudit;
+const padAudit = await page.evaluate(() => {
+  const dbg = window.__lumenV2;
+  const inst = dbg.flora.instances();
+  const ox = dbg.floraOrigin.x, oz = dbg.floraOrigin.z;
+  let insidePadBlend = 0, minPadGap = Infinity, padMismatch = 0, maxPadMismatch = 0, rawDiff = 0;
+  for (const it of inst) {
+    const wx = it.x + ox, wz = it.z + oz;
+    const fr = it.footRadius;
+    for (const p of dbg.padPlots) {
+      // Footprint must clear the pad's 2.2u blend ring entirely.
+      const gap = Math.hypot(wx - p.x, wz - p.z) - fr - (p.padRadius + 2.2);
+      if (gap < minPadGap) minPadGap = gap;
+      if (gap < 0) insidePadBlend++;
+    }
+    const raw = dbg.terrain.heightAt(wx, wz);
+    const diff = Math.abs(raw - it.terrainY);
+    if (diff > 1e-6) { padMismatch++; if (diff > maxPadMismatch) maxPadMismatch = diff; }
+    rawDiff += Math.abs(raw - it.minGround);
+  }
+  return { instances: inst.length, insidePadBlend, minPadGap, padMismatch, maxPadMismatch };
+});
+assert.equal(padAudit.insidePadBlend, 0, `flora footprints clear every pad blend ring (min gap ${padAudit.minPadGap.toFixed(2)}u)`);
+assert.equal(padAudit.padMismatch, 0, `flora terrainY matches raw terrain2 heightAt (mismatches ${padAudit.padMismatch}, max ${padAudit.maxPadMismatch})`);
+summary.padAudit = padAudit;
+
 // Structures grounded on the pads: sky-house hovers above the mooring spire.
 await page.evaluate(() => {
   const dbg = window.__lumenV2;

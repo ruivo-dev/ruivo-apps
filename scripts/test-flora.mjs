@@ -32,8 +32,10 @@ try {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 let shotPath = null;
+let silhouetteDir = null;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--shot") shotPath = path.resolve(args[++i]);
+  if (args[i] === "--silhouettes") silhouetteDir = path.resolve(args[++i]);
 }
 
 const mime = {
@@ -146,6 +148,19 @@ try {
   report.push(`flora draw calls: ${floraDrawCalls} · scene calls: ${s.render.calls} · scene tris: ${s.render.triangles} · points rendered: ${s.render.points}`);
   if (!(s.render.calls > 0 && s.render.triangles > 0)) errors.push("renderer.info shows empty frame");
   if (s.render.calls > floraDrawCalls + 4) errors.push(`unexpected extra draw calls: scene ${s.render.calls} vs flora ${floraDrawCalls}`);
+  if (floraDrawCalls > 14) errors.push(`flora draw calls exceed LD-047 budget <=14 (${floraDrawCalls})`);
+  if (s.render.triangles > 120000) errors.push(`flora scene triangles exceed mobile target <=120k (${s.render.triangles})`);
+
+  // LD-053: grounding audit (no floating / over-buried props) over the terrain contract.
+  if (!s.grounding || !(s.grounding.checked > 0)) {
+    errors.push("grounding audit missing from stats");
+  } else {
+    const g = s.grounding;
+    report.push(`grounding: ${g.checked} props, max float ${g.maxFloat}u, max embed beyond sink ${g.maxEmbedBeyondSink}u, max seat drop ${g.maxSeatDrop}u`);
+    if (g.checked < s.totalInstances) errors.push(`grounding audit checked ${g.checked}/${s.totalInstances}`);
+    if (g.maxFloat > 0.05) errors.push(`floating prop detected: max float ${g.maxFloat}u > 0.05u`);
+    if (g.maxEmbedBeyondSink > 0.05) errors.push(`buried prop detected: ${g.maxEmbedBeyondSink}u below base+sink > 0.05u`);
+  }
 
   // Library meshes present in the prototype
   const libIds = s.libraryAssets.map((a) => a.id);
@@ -186,6 +201,25 @@ try {
     fs.mkdirSync(path.dirname(shotPath), { recursive: true });
     fs.writeFileSync(shotPath, Buffer.from(dataUrl.split(",")[1], "base64"));
     report.push(`screenshot: ${shotPath}`);
+  }
+
+  // LD-053: hero silhouette distance pairs (50m = near ring, 150m = mid cards).
+  if (silhouetteDir) {
+    fs.mkdirSync(silhouetteDir, { recursive: true });
+    for (const species of ["parasolTree", "mossPine", "fernCrown"]) {
+      for (const dist of [50, 150]) {
+        const dataUrl = await page.evaluate(({ species, dist }) => {
+          const d = window.__floraDebug;
+          d.pause(true);
+          d.focusHero(species, 0, dist, 0.72, 0.16);
+          d.renderAt(1.4);
+          return document.getElementById("scene").toDataURL("image/png");
+        }, { species, dist });
+        const out = path.join(silhouetteDir, `flora-v3-${species}-${dist}m.png`);
+        fs.writeFileSync(out, Buffer.from(dataUrl.split(",")[1], "base64"));
+        report.push(`silhouette: ${out}`);
+      }
+    }
   }
 
   if (errors.length) {

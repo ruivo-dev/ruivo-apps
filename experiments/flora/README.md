@@ -20,12 +20,35 @@ Headless validation (zero-console-error boot + assertions + metrics):
 bash scripts/build.sh
 node scripts/test-world.mjs
 node scripts/validate-assets.mjs
-NODE_PATH=/home/ruivo/workspace/lumen-harness/node_modules node scripts/test-flora.mjs
+NODE_PATH=/home/ruivo/workspace/lumen-harness/node_modules node scripts/test-flora.mjs [--silhouettes docs/art/openworld]
 ```
 
 Camera: drag to orbit / look, wheel to zoom, `WASD` pan/move, `Q/E` down/up,
 `F` toggles orbit ↔ free flight, `Shift` boosts. Presets: Wide valley, Hero
 close-up, Groundcover, LOD rings.
+
+## LD-053 update — hero silhouettes + grounding (2026-12-19)
+
+- **Mid cards fixed + upgraded:** the mid-ring crossed card was previously
+  scaled only by `inst.scale`, so a 7–9 u hero rendered as a ~1 u card and
+  vanished into the fog at 150 m. It now scales by `def.height * inst.scale`
+  and uses 3 crossed planes (6 tris/instance); parasol and pine cards paint
+  layered asymmetric foliage clusters instead of stacked cones.
+- **Pine near boughs:** five lobed, vertex-coloured boughs are merged into
+  the Kenney pine geometry at load time (204 → 524 tris), breaking the
+  near silhouette without a new material or draw call.
+- **Grounding:** every prop samples its footprint (8 rim + 4 inner points)
+  and seats at the lowest terrain sample minus `sink`. `stats().grounding`
+  independently audits 1,821 props (12 rim + 6 inner + centre): max float
+  **-0.010 u**, max embed beyond sink **+0.006 u**. In the v2 slice the same
+  rule runs against pad-blended `groundAt` with pads excluded by a 4.0 u
+  margin (1,435 instances, min pad gap 3.59 u, 0 raw-terrain mismatches).
+- **Budget:** flora draw calls stay **14** (7 near meshes + 6 mid meshes + 1
+  far points); wide valley scene 86,164 tris (near 58,812, mid 4,458).
+- **Evidence:** `flora-v3-{parasolTree,mossPine,fernCrown}-{50m,150m}.png`;
+  `node scripts/test-flora.mjs --silhouettes <dir>` regenerates them.
+  `test-flora.mjs` asserts grounding, ≤14 flora calls and ≤120k scene tris;
+  `test-v2.mjs` asserts grounding + pad clearance on the slice.
 
 ## What is in the prototype
 
@@ -250,6 +273,7 @@ All in `docs/art/openworld/`, prefix `flora-`:
 - [`flora-v2-library-assets.png`](../../docs/art/openworld/flora-v2-library-assets.png) — library pine + Poly Haven fern + moss rock in frame
 - [`flora-v2-lod-rings.png`](../../docs/art/openworld/flora-v2-lod-rings.png) — elevated view of near hero meshes / mid cards / far points
 - [`flora-v2-wind-t1.65.png`](../../docs/art/openworld/flora-v2-wind-t1.65.png) — wind sway frame at t = 1.65 s
+- `flora-v3-{parasolTree,mossPine,fernCrown}-{50m,150m}.png` — LD-053 hero silhouette pair per species (50 m near ring, 150 m mid cards)
 
 ## Debug hooks (`window.__floraDebug`)
 

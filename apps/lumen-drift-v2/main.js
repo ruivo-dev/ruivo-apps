@@ -753,13 +753,24 @@ const floraRegions = createTerrainAdapter({ seed: terrain.seed });
 const FLORA_CX = hamlet.center.x;
 const FLORA_CZ = hamlet.center.z;
 const FLORA_SLOPE_SCALE = 0.45;
+const FLORA_PAD_MARGIN = 4.0; // > PAD_BLEND 2.2 + max footprint radius 1.6, so pads and blend stay clear
+function inFloraPad(wx, wz) {
+  for (let i = 0; i < plots.length; i++) {
+    const p = plots[i];
+    const dx = wx - p.x, dz = wz - p.z;
+    const r = p.padRadius + FLORA_PAD_MARGIN;
+    if (dx * dx + dz * dz < r * r) return true;
+  }
+  return false;
+}
 const floraSlopeAt = (x, z) => terrain.slopeAt(x + FLORA_CX, z + FLORA_CZ) * FLORA_SLOPE_SCALE;
 function floraIsBuildable(x, z, opts = {}) {
   const maxSlope = opts.maxSlope === undefined ? 0.5 : opts.maxSlope;
   const waterMargin = opts.waterMargin === undefined ? 3 : opts.waterMargin;
   const minAboveWater = opts.minAboveWater === undefined ? 0.8 : opts.minAboveWater;
   const wx = x + FLORA_CX, wz = z + FLORA_CZ;
-  const h = terrain.heightAt(wx, wz);
+  if (inFloraPad(wx, wz)) return false;
+  const h = groundAt(wx, wz);
   if (h > (opts.maxHeight === undefined ? Infinity : opts.maxHeight)) return false;
   if (opts.allowWater !== true) {
     if (h < WATER_LEVEL + minAboveWater) return false;
@@ -772,7 +783,11 @@ const floraTerrain = {
   seed: terrain.seed,
   WATER_LEVEL,
   contract: ["heightAt", "slopeAt", "waterDistanceAt", "isBuildable", "regionAt", "regionWeightsAt"],
-  heightAt: (x, z) => terrain.heightAt(x + FLORA_CX, z + FLORA_CZ),
+  // LD-053: pads are excluded from placement (4.0u margin beyond the pad
+  // radius, covering the 2.2u blend plus the 1.6u max footprint), so groundAt
+  // equals raw terrain2 for every flora instance and the streamed tiles, seats
+  // and audit all agree.
+  heightAt: (x, z) => groundAt(x + FLORA_CX, z + FLORA_CZ),
   slopeAt: floraSlopeAt,
   waterDistanceAt: (x, z) => terrain.waterDistanceAt(x + FLORA_CX, z + FLORA_CZ),
   isBuildable: floraIsBuildable,
@@ -1127,6 +1142,8 @@ function renderOnce() {
 window.__lumenV2 = {
   ready: true,
   terrain, explore, placements, flora, profile: profileName,
+  floraOrigin: { x: FLORA_CX, z: FLORA_CZ },
+  padPlots: plots.map((p) => ({ x: p.x, z: p.z, padRadius: p.padRadius })),
   targets: {
     spawn: { x: spawnX, y: spawnY, z: spawnZ },
     hamlet: { x: hamlet.center.x, y: hamlet.center.padHeight, z: hamlet.center.z, plots: hamlet.plots.length },
@@ -1161,6 +1178,7 @@ window.__lumenV2 = {
         totalInstances: fs.totalInstances, rings: fs.rings,
         libraryAssets: fs.libraryAssets.length, textures: fs.textures,
         species: Object.keys(fs.species).length,
+        grounding: fs.grounding,
       },
       structures: {
         hamletPlots: hamlet.plots.length, pathPoints: hamlet.pathPoints.length,

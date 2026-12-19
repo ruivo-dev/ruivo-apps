@@ -387,6 +387,103 @@ function buildParasolTreeGeo(THREE) {
   return mergeGeos(THREE, geos, false);
 }
 
+// LD-053: a crossed multi-plane card geometry for the mid ring. Three planes
+// at 60 deg give every hero a volumetric layered silhouette (six tris) instead
+// of a flat two-plane cross, for +2 tris per mid instance.
+function buildCrossedCardsGeo(THREE, planes = 3, w = 0.94, h = 1.0) {
+  const geos = [];
+  for (let i = 0; i < planes; i++) {
+    const q = cardQuadGeo(THREE, w, h);
+    q.rotateY((i / planes) * Math.PI);
+    geos.push(q);
+  }
+  return mergeGeos(THREE, geos, true);
+}
+
+// LD-053: near pine boughs. A lobed, vertex-coloured bough merged into the
+// library pine geometry at load, so the near silhouette breaks the symmetric
+// stacked-cone read without spending an extra draw call (flora budget <=14).
+function pineBoughGeo(THREE, spec) {
+  const seg = spec.seg || 8;
+  const rings = spec.rings || 3;
+  const R = spec.radius, H = spec.height;
+  const droop = spec.droop === undefined ? R * 0.35 : spec.droop;
+  const lobes = spec.lobes || 4;
+  const seed = spec.seed || 0;
+  const pos = [], col = [], idx = [];
+  const c = new THREE.Color();
+  const deep = new THREE.Color(0x35543a);
+  const mid = new THREE.Color(0x6d8a54);
+  const rim = new THREE.Color(0xd6d29a);
+  const under = new THREE.Color(0x4f4a36);
+  function pt(t, a) {
+    const lob = 1 + 0.12 * Math.cos(lobes * a + seed) * t * t;
+    const rad = R * t * lob;
+    const y = H * (1 - t * t) - droop * t * t;
+    return { x: Math.cos(a) * rad, y, z: Math.sin(a) * rad };
+  }
+  for (let r = 0; r < rings; r++) {
+    const t = r / (rings - 1);
+    for (let s = 0; s <= seg; s++) {
+      const a = (s / seg) * TAU;
+      const p = pt(t, a);
+      pos.push(p.x, p.y, p.z);
+      c.copy(deep).lerp(mid, 0.25 + t * 0.7).lerp(rim, Math.pow(t, 3) * 0.55);
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  for (let r = 0; r < rings - 1; r++) {
+    for (let s = 0; s < seg; s++) {
+      const q0 = r * (seg + 1) + s, q1 = q0 + 1, q2 = q0 + seg + 1, q3 = q2 + 1;
+      idx.push(q0, q1, q2, q1, q3, q2);
+    }
+  }
+  // closed underside so boughs read solid from below
+  const topCount = rings * (seg + 1);
+  for (let r = 0; r < rings; r++) {
+    const t = r / (rings - 1);
+    for (let s = 0; s <= seg; s++) {
+      const a = (s / seg) * TAU;
+      const p = pt(t, a);
+      pos.push(p.x * 0.98, p.y - 0.05, p.z * 0.98);
+      c.copy(under).lerp(deep, 0.35 + t * 0.3);
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  for (let r = 0; r < rings - 1; r++) {
+    for (let s = 0; s < seg; s++) {
+      const u0 = topCount + r * (seg + 1) + s, u1 = u0 + 1, u2 = u0 + seg + 1, u3 = u2 + 1;
+      idx.push(u0, u2, u1, u1, u2, u3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function buildPineBoughsGeo(THREE) {
+  const boughs = [
+    { x: 0.55, y: 1.55, z: 0.35, radius: 1.55, height: 1.0, rotY: 0.4, tiltX: 0.28, tiltZ: -0.22, seed: 0.7 },
+    { x: -0.62, y: 2.55, z: -0.28, radius: 1.45, height: 0.95, rotY: 2.2, tiltX: -0.26, tiltZ: 0.25, seed: 2.1 },
+    { x: 0.2, y: 3.55, z: -0.6, radius: 1.35, height: 0.9, rotY: 4.0, tiltX: 0.3, tiltZ: 0.18, seed: 3.7 },
+    { x: -0.35, y: 4.5, z: 0.5, radius: 1.18, height: 0.82, rotY: 5.3, tiltX: -0.22, tiltZ: -0.24, seed: 5.1 },
+    { x: 0.12, y: 5.35, z: 0.05, radius: 0.95, height: 0.72, rotY: 1.2, tiltX: 0.15, tiltZ: 0.12, seed: 6.4 },
+  ];
+  const geos = [];
+  for (const b of boughs) {
+    const g = pineBoughGeo(THREE, { radius: b.radius, height: b.height, seg: 8, rings: 3, seed: b.seed });
+    g.rotateX(b.tiltX);
+    g.rotateZ(b.tiltZ);
+    g.rotateY(b.rotY);
+    g.translate(b.x, b.y, b.z);
+    geos.push(g);
+  }
+  return mergeGeos(THREE, geos, false);
+}
+
 function cardQuadGeo(THREE, w, h) {
   const hw = w / 2;
   const pos = [
@@ -646,70 +743,93 @@ function drawParasolCard(ctx, w, h) {
   scallopTier(ctx, w * 0.5, h * 0.44, w * 0.42, h * 0.2, 5, 0.6, 1.3, colors);
   scallopTier(ctx, w * 0.5, h * 0.3, w * 0.28, h * 0.14, 6, 2.3, 2.7, colors);
   scallopTier(ctx, w * 0.49, h * 0.19, w * 0.17, h * 0.09, 4, 4.1, 4.1, colors);
+  // LD-053: two offset canopy clusters break the umbrella's symmetry at range.
+  scallopTier(ctx, w * 0.32, h * 0.4, w * 0.22, h * 0.11, 4, 1.8, 2.9, colors);
+  scallopTier(ctx, w * 0.69, h * 0.36, w * 0.2, h * 0.1, 4, 3.4, 3.8, colors);
   drawBell(ctx, w * 0.25, h * 0.62, w * 0.055, 1);
   drawBell(ctx, w * 0.68, h * 0.65, w * 0.05, 2);
   drawBell(ctx, w * 0.48, h * 0.11, w * 0.06, 3);
 }
 
 function drawPineCard(ctx, w, h) {
+  // LD-053: layered asymmetric foliage clusters (not stacked cones): seven
+  // overlapping scalloped bough blobs, offset left/right with lit upper rims
+  // and a visible trunk break so the silhouette reads as a real pine at 150m.
   ctx.save();
   ctx.fillStyle = "#6a4a34";
   ctx.beginPath();
-  ctx.moveTo(w * 0.47, h);
-  ctx.lineTo(w * 0.5, h * 0.25);
-  ctx.lineTo(w * 0.53, h * 0.25);
+  ctx.moveTo(w * 0.46, h);
+  ctx.lineTo(w * 0.49, h * 0.28);
+  ctx.lineTo(w * 0.52, h * 0.28);
   ctx.lineTo(w * 0.55, h);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = "#b98a67";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.535, h * 0.96);
+  ctx.lineTo(w * 0.525, h * 0.55);
+  ctx.stroke();
   ctx.restore();
-  const tiers = [
-    { y: h * 0.3, rx: w * 0.18, ry: h * 0.15 },
-    { y: h * 0.47, rx: w * 0.30, ry: h * 0.18 },
-    { y: h * 0.66, rx: w * 0.40, ry: h * 0.2 },
+  const colors = { deep: "#3f5a3e", mid: "#6d8a54", rim: "#d9d49a" };
+  // [cx, cy, rx, ry, phase, seed] back to front, bottom-up
+  const clusters = [
+    [0.5, 0.8, 0.38, 0.155, 0.0, 1.2],
+    [0.33, 0.66, 0.26, 0.145, -0.3, 2.4],
+    [0.68, 0.62, 0.25, 0.145, 0.28, 3.1],
+    [0.5, 0.5, 0.31, 0.16, 0.06, 4.6],
+    [0.41, 0.36, 0.225, 0.135, -0.16, 5.7],
+    [0.61, 0.3, 0.2, 0.12, 0.16, 6.3],
+    [0.5, 0.18, 0.125, 0.105, 0.0, 7.4],
   ];
-  const colors = { deep: "#3f5a3e", mid: "#6d8a54", rim: "#d9d49a", under: "#5c4a3a", underDark: "#493a2d" };
-  for (const T of tiers) {
+  for (const [cx, cy, rx, ry, phase, seed] of clusters) {
     ctx.save();
     ctx.beginPath();
-    const n = 26;
+    const n = 42;
     for (let i = 0; i <= n; i++) {
       const t = i / n;
-      const a = Math.PI + t * Math.PI;
-      const r = 0.82 + 0.18 * Math.abs(Math.cos(t * Math.PI * 4));
-      const x = w / 2 + Math.cos(a) * T.rx * r;
-      const y = T.y + Math.sin(a) * T.ry * (0.7 + 0.3 * r);
+      const a = Math.PI * 2 * t;
+      const scallop = 1 + 0.14 * Math.cos(a * 7 + seed * 2.1) + 0.07 * Math.sin(a * 3 + phase * 5);
+      const x = w * (cx + Math.cos(a) * rx * scallop);
+      const y = h * (cy + Math.sin(a) * ry * scallop);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
-    ctx.lineTo(w * 0.5, T.y + T.ry * 0.42);
     ctx.closePath();
     ctx.fillStyle = colors.deep;
     ctx.fill();
-    ctx.restore();
-    // mid fill
+    // mid body slightly lifted
     ctx.beginPath();
     for (let i = 0; i <= n; i++) {
       const t = i / n;
-      const a = Math.PI + t * Math.PI;
-      const r = 0.82 + 0.18 * Math.abs(Math.cos(t * Math.PI * 4));
-      const x = w / 2 + Math.cos(a) * T.rx * 0.8 * r;
-      const y = T.y + 3 + Math.sin(a) * T.ry * 0.72 * r;
+      const a = Math.PI * 2 * t;
+      const scallop = 1 + 0.14 * Math.cos(a * 7 + seed * 2.1);
+      const x = w * (cx + Math.cos(a) * rx * 0.78 * scallop);
+      const y = h * (cy - 0.014 + Math.sin(a) * ry * 0.66 * scallop);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.closePath();
     ctx.fillStyle = colors.mid;
     ctx.fill();
+    // lit bough strokes on the upper arc
     ctx.strokeStyle = colors.rim;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.2;
     ctx.lineCap = "round";
-    for (let k = 0; k < 5; k++) {
-      const t = (k + 0.3) / 5;
-      const a = Math.PI + t * Math.PI;
-      const r = 0.82 + 0.18 * Math.abs(Math.cos(t * Math.PI * 4));
+    for (let k = 0; k < 4; k++) {
+      const a0 = Math.PI + (0.22 + k * 0.19) * Math.PI;
+      const a1 = a0 + 0.14;
+      const s0 = 1 + 0.14 * Math.cos(a0 * 7 + seed * 2.1);
+      const s1 = 1 + 0.14 * Math.cos(a1 * 7 + seed * 2.1);
       ctx.beginPath();
-      ctx.moveTo(w / 2 + Math.cos(a + 0.12) * T.rx * 0.75 * r, T.y + 2 + Math.sin(a + 0.12) * T.ry * 0.65 * r);
-      ctx.lineTo(w / 2 + Math.cos(a - 0.12) * T.rx * 0.75 * r, T.y + 2 + Math.sin(a - 0.12) * T.ry * 0.65 * r);
+      ctx.moveTo(w * (cx + Math.cos(a0) * rx * 0.82 * s0), h * (cy + Math.sin(a0) * ry * 0.72 * s0));
+      ctx.lineTo(w * (cx + Math.cos(a1) * rx * 0.82 * s1), h * (cy + Math.sin(a1) * ry * 0.72 * s1));
       ctx.stroke();
     }
+    // soft under-shadow crescent
+    ctx.fillStyle = "rgba(50, 62, 44, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(w * cx, h * (cy + ry * 0.42), w * rx * 0.62, h * ry * 0.24, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
   }
 }
 
@@ -973,13 +1093,14 @@ function speciesDefs(THREE, textures, library) {
       name: "Parasol Lantern Tree",
       tier: "hero",
       height: 8.8,
+      footRadius: 0.95,
       perHa: 1.0,
       regionWeights: { moss: 1.25, crystal: 0.45, autumn: 1.15, wetland: 0.85 },
       scale: [0.82, 1.24],
       rotJitter: 0.05,
       nearRadius: 62,
-      midRadius: 150,
-      farRadius: 250,
+      midRadius: 165,
+      farRadius: 260,
       sink: 0.12,
       minWater: 4.0,
       maxWater: 999,
@@ -1000,13 +1121,14 @@ function speciesDefs(THREE, textures, library) {
       name: "Moss Pine (Kenney library LOD0)",
       tier: "hero",
       height: 7.0,
+      footRadius: 0.5,
       perHa: 0.9,
       regionWeights: { moss: 1.15, crystal: 0.75, autumn: 1.2, wetland: 0.9 },
       scale: [0.86, 1.3],
       rotJitter: 0.04,
       nearRadius: 62,
-      midRadius: 150,
-      farRadius: 250,
+      midRadius: 165,
+      farRadius: 260,
       sink: 0.1,
       minWater: 4.0,
       maxWater: 999,
@@ -1027,13 +1149,14 @@ function speciesDefs(THREE, textures, library) {
       name: "Fern Crown Tree",
       tier: "hero",
       height: 8.1,
+      footRadius: 0.6,
       perHa: 0.8,
       regionWeights: { moss: 0.95, crystal: 0.5, autumn: 1.05, wetland: 1.35 },
       scale: [0.82, 1.22],
       rotJitter: 0.055,
       nearRadius: 62,
-      midRadius: 150,
-      farRadius: 250,
+      midRadius: 165,
+      farRadius: 260,
       sink: 0.12,
       minWater: 3.6,
       maxWater: 999,
@@ -1055,6 +1178,7 @@ function speciesDefs(THREE, textures, library) {
       name: "Fern Patch (Poly Haven library LOD0)",
       tier: "ground",
       height: 1.1,
+      footRadius: 0.45,
       perHa: 30,
       regionWeights: { moss: 1.3, crystal: 0.35, autumn: 0.95, wetland: 1.4 },
       scale: [0.72, 1.32],
@@ -1082,6 +1206,7 @@ function speciesDefs(THREE, textures, library) {
       name: "Grass Tuft",
       tier: "ground",
       height: 0.78,
+      footRadius: 0.22,
       perHa: 240,
       regionWeights: { moss: 1.25, crystal: 0.45, autumn: 1.0, wetland: 1.25 },
       scale: [0.65, 1.25],
@@ -1109,6 +1234,7 @@ function speciesDefs(THREE, textures, library) {
       name: "Moss Rock (Poly Haven library LOD0)",
       tier: "prop",
       height: 1.8,
+      footRadius: 1.0,
       perHa: 5,
       regionWeights: { moss: 0.9, crystal: 1.45, autumn: 0.85, wetland: 0.8 },
       scale: [0.8, 1.6],
@@ -1221,8 +1347,13 @@ export async function createFloraPrototype(THREE, opts = {}) {
     loadGltf(THREE, LIB + "polyhaven-fern-02/LOD0.gltf"),
     loadGltf(THREE, LIB + "polyhaven-rock-moss-01/LOD0.gltf"),
   ]);
+  // LD-053: merge lobed boughs into the library pine near geometry so its
+  // silhouette breaks the symmetric cone at 50m without adding a draw call.
+  const pineBoughsGeo = buildPineBoughsGeo(THREE);
+  pine.geometry = mergeGeos(THREE, [pine.geometry, pineBoughsGeo], false);
+  pine.tris += (pineBoughsGeo.index ? pineBoughsGeo.index.count : pineBoughsGeo.attributes.position.count) / 3;
   const libraryAssets = [
-    { id: "kenney-pine-round-a", lod: "LOD0", tris: pine.tris, role: "mossPine hero near mesh" },
+    { id: "kenney-pine-round-a", lod: "LOD0", tris: pine.tris, role: "mossPine hero near mesh (+LD-053 boughs)" },
     { id: "polyhaven-fern-02", lod: "LOD0", tris: fern.tris, role: "fernPatch groundcover near mesh" },
     { id: "polyhaven-rock-moss-01", lod: "LOD0", tris: rock.tris, role: "mossRock prop near mesh" },
   ];
@@ -1236,7 +1367,7 @@ export async function createFloraPrototype(THREE, opts = {}) {
   };
 
   const defs = speciesDefs(THREE, textures, library);
-  const crossedCardGeo = cardQuadGeo(THREE, 0.9, 1.0);
+  const crossedCardGeo = buildCrossedCardsGeo(THREE, 3, 0.94, 1.0);
 
   // ---------- Deterministic placement ----------
   const hash01 = (ix, iz, salt) => terrain.hash01(ix, iz, salt);
@@ -1287,6 +1418,28 @@ export async function createFloraPrototype(THREE, opts = {}) {
   const instancesBySpecies = new Map();
   const statsBySpecies = new Map();
   const reg4 = [0, 0, 0, 0];
+
+  // LD-053 grounding: seat every prop at the lowest terrain sample under its
+  // footprint (minus sink), so nothing floats on a slope and the uphill side
+  // embeds naturally. Footprint radius scales with the instance.
+  function seatProp(def, x, z, scale) {
+    const fr = (def.footRadius || 0.4) * scale;
+    const terrainY = terrain.heightAt(x, z);
+    let minH = terrainY;
+    // Sample the footprint rim plus one inner ring so a prop can't hover on a
+    // ridge between sparse samples.
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + 0.37;
+      const h = terrain.heightAt(x + Math.cos(a) * fr, z + Math.sin(a) * fr);
+      if (h < minH) minH = h;
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + 0.37;
+      const h = terrain.heightAt(x + Math.cos(a) * fr * 0.55, z + Math.sin(a) * fr * 0.55);
+      if (h < minH) minH = h;
+    }
+    return { y: minH - def.sink, footRadius: fr, terrainY, minGround: minH, seatDrop: terrainY - minH };
+  }
 
   for (let si = 0; si < defs.length; si++) {
     const def = defs[si];
@@ -1340,8 +1493,9 @@ export async function createFloraPrototype(THREE, opts = {}) {
 
       if (tooClose(x, z, def.clearRadius)) continue;
 
-      const y = terrain.heightAt(x, z) - def.sink; // query contract: heightAt
       const scale = lerp(def.scale[0], def.scale[1], rng());
+      const seat = seatProp(def, x, z, scale); // query contract: heightAt
+      const y = seat.y;
       const rotY = rng() * TAU;
       const tiltX = (rng() - 0.5) * def.rotJitter * 2;
       const tiltZ = (rng() - 0.5) * def.rotJitter * 2;
@@ -1366,6 +1520,10 @@ export async function createFloraPrototype(THREE, opts = {}) {
         waterDist: wd,
         slope,
         clearing: clearingAt(x, z),
+        footRadius: seat.footRadius,
+        terrainY: seat.terrainY,
+        minGround: seat.minGround,
+        seatDrop: seat.seatDrop,
       };
       list.push(inst);
       registerPlaced(x, z, def.clearRadius);
@@ -1446,7 +1604,7 @@ export async function createFloraPrototype(THREE, opts = {}) {
       const g = part.geometry;
       return sum + (g.index ? g.index.count : g.attributes.position.count) / 3;
     }, 0);
-    def.midTrisPerInstance = 4;
+    def.midTrisPerInstance = 6;
   }
 
   // One far point cloud for the whole flora.
@@ -1513,7 +1671,11 @@ export async function createFloraPrototype(THREE, opts = {}) {
         } else if (d < def.midRadius) {
           dummy.position.set(inst.x, inst.y, inst.z);
           dummy.rotation.set(inst.tiltX * 0.5, inst.rotY, inst.tiltZ * 0.5);
-          dummy.scale.set(inst.scale, inst.scale, inst.scale);
+          // LD-053: the crossed card is a unit quad; scale it to the species'
+          // height (was only inst.scale, so 150m cards were 1u tall and
+          // vanished into the fog instead of reading as hero silhouettes).
+          const ms = inst.scale * def.height;
+          dummy.scale.set(ms, ms, ms);
           dummy.updateMatrix();
           def.midMesh.setMatrixAt(nMid, dummy.matrix);
           _col.setRGB(inst.color[0], inst.color[1], inst.color[2]);
@@ -1643,6 +1805,7 @@ export async function createFloraPrototype(THREE, opts = {}) {
       textures: Object.keys(textures).length + 2,
       negativeSpace: NEGATIVE_SPACE,
       terrainContract: terrain.contract || ["heightAt", "slopeAt", "waterDistanceAt", "isBuildable", "regionAt"],
+      grounding: groundingAudit(),
       cameraAssetHash: lastCamX,
     };
   }
@@ -1659,6 +1822,74 @@ export async function createFloraPrototype(THREE, opts = {}) {
     return instancesBySpecies.get(id) || [];
   }
 
+  // LD-053: independent grounding audit over the terrain query contract.
+  // Verifies every prop's base sits on the lowest terrain sample under its
+  // footprint (minus sink): float > 0 would be a hovering prop, embed beyond
+  // the sink budget would be a buried one.
+  function groundingAudit() {
+    let maxFloat = -Infinity, maxEmbedBeyondSink = 0, maxDrop = 0, checked = 0, worst = null;
+    const bySpecies = {};
+    for (const def of defs) {
+      const list = instancesBySpecies.get(def.id) || [];
+      let sFloat = -Infinity, sEmbed = 0;
+      for (const inst of list) {
+        const fr = inst.footRadius || (def.footRadius || 0.4) * inst.scale;
+        let minH = terrain.heightAt(inst.x, inst.z);
+        const centerH = minH;
+        // Independent dense audit: 12 rim samples + 6 inner samples at a
+        // different angular phase than seatProp, plus the centre.
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * TAU + 0.11;
+          const h = terrain.heightAt(inst.x + Math.cos(a) * fr, inst.z + Math.sin(a) * fr);
+          if (h < minH) minH = h;
+        }
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * TAU + 0.11;
+          const h = terrain.heightAt(inst.x + Math.cos(a) * fr * 0.55, inst.z + Math.sin(a) * fr * 0.55);
+          if (h < minH) minH = h;
+        }
+        const float = inst.y - minH; // <= 0 means the base is at/below the lowest footprint ground
+        const embedBeyondSink = (minH - inst.y) - def.sink;
+        const drop = centerH - minH;
+        if (float > maxFloat) maxFloat = float;
+        if (embedBeyondSink > maxEmbedBeyondSink) maxEmbedBeyondSink = embedBeyondSink;
+        if (drop > maxDrop) maxDrop = drop;
+        if (float > sFloat) sFloat = float;
+        if (embedBeyondSink > sEmbed) sEmbed = embedBeyondSink;
+        if (!worst || float > worst.float) {
+          worst = { species: def.id, x: +inst.x.toFixed(2), z: +inst.z.toFixed(2), y: +inst.y.toFixed(3), minGround: +minH.toFixed(3), float: +float.toFixed(4), slope: +inst.slope.toFixed(3) };
+        }
+        checked++;
+      }
+      bySpecies[def.id] = { checked: list.length, maxFloat: sFloat === -Infinity ? 0 : +sFloat.toFixed(4), maxEmbedBeyondSink: +sEmbed.toFixed(4) };
+    }
+    return {
+      checked,
+      rule: "baseY = min(terrain over footprint) - sink",
+      maxFloat: maxFloat === -Infinity ? 0 : +maxFloat.toFixed(4),
+      maxEmbedBeyondSink: +maxEmbedBeyondSink.toFixed(4),
+      maxSeatDrop: +maxDrop.toFixed(3),
+      bySpecies,
+      worst,
+    };
+  }
+
+  // Flat instance list for audit/debug (survey-local coordinates).
+  function instances() {
+    const out = [];
+    for (const def of defs) {
+      const list = instancesBySpecies.get(def.id) || [];
+      for (const inst of list) {
+        out.push({
+          species: def.id, tier: def.tier, sink: def.sink,
+          x: inst.x, y: inst.y, z: inst.z, scale: inst.scale,
+          footRadius: inst.footRadius, terrainY: inst.terrainY, minGround: inst.minGround, slope: inst.slope,
+        });
+      }
+    }
+    return out;
+  }
+
   // Initial ring build around a default camera; main calls again with the real camera.
   rebuildRings(new THREE.Vector3(0, 18, 60), true);
 
@@ -1671,6 +1902,8 @@ export async function createFloraPrototype(THREE, opts = {}) {
     updateTime,
     setPixelRatio,
     stats,
+    groundingAudit,
+    instances,
     getHeroInstances,
     getSpeciesPositions,
     libraryAssets,
