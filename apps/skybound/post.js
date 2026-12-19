@@ -1,7 +1,8 @@
-// SB-031 owns this file: core-only post-processing composer for SKYBOUND.
-// Contract: docs/skybound-design.md (module table) + docs/backlog/items/SB-031.md
+// SB-033 owns this file (SB-031 built it): core-only post-processing composer
+// for SKYBOUND. Contract: docs/skybound-design.md (module table) +
+// docs/backlog/items/SB-031.md (original) + SB-033.md (v2).
 //
-// USAGE (SB-032 wires this into main.js; main.js is untouched by this item):
+// USAGE (wired into main.js by SB-032):
 //
 //   import { createPost, defaultGrade } from "./post.js";
 //
@@ -17,8 +18,12 @@
 //   // runtime grade tweaks (all keys optional, merged over the current grade):
 //   post.setGrade({ bloomStrength: 0.7, aberration: 0.002, vignette: 0.35 });
 //
-//   // mobile tier: "high" | "medium" | "low" ("low" turns bloom + aberration off)
-//   post.setQuality("low");
+//   // runtime tier switching (SB-033): targets are reallocated ONLY when the
+//   // tier actually changes; calling it with the current tier is a no-op.
+//   post.setQuality("low");   // "high" | "medium" | "low" ("low" = no bloom/aberration)
+//
+//   // QA/debug snapshot (SB-033):
+//   post.getStats(); // { tier, width, height, bloom, passes, drawCalls, bytes, ... }
 //
 //   // teardown:
 //   post.dispose();
@@ -34,7 +39,12 @@
 // - Tone mapping is not applied while rendering into a render target in
 //   r187, so the scene RT stays linear; the composite does the tone map once.
 // - Everything is preallocated: render() only writes uniforms and switches
-//   render targets. resize() is the only place that allocates (and disposes).
+//   render targets. resize()/setQuality() are the only places that allocate
+//   (and they always dispose the targets they replace).
+// - Memory (SB-033): each tier caps the scene target at maxPixels so a DPR 2
+//   retina canvas cannot balloon the MSAA HalfFloat buffers (a 2560x1600
+//   scene target at 4x MSAA + depth is ~188 MiB; the 1.44 Mpx cap bounds the
+//   whole chain to ~73 MiB). Pixel-budget math is in _estimateBytes().
 import * as THREE from "./three.module.min.js";
 
 // Grade defaults tuned for SKYBOUND's bright pastel city: gentle bloom on
@@ -53,10 +63,16 @@ export const defaultGrade = {
 };
 
 // Quality tiers: pixel-ratio cap for the post targets, bloom chain and MSAA.
+// maxPixels caps the scene target (and therefore every mip derived from it):
+// at 4x MSAA a HalfFloat RGBA scene target costs 32 B/px color + 16 B/px depth,
+// so 1.44 Mpx is ~66 MiB worst case for the scene plus ~7 MiB of bloom mips.
+// Mobile runs the renderer at DPR <= 1.5 (0.74 Mpx on a 390x844 phone = ~37 MiB);
+// the cap only bites on DPR 2 retina desktops/tablets, where it turns a 207 MiB
+// chain into 73 MiB.
 export const QUALITY_TIERS = {
-  high:   { dprCap: 2,   bloom: "full",    aberration: true, msaa: 4 },
-  medium: { dprCap: 1.5, bloom: "quarter", aberration: true, msaa: 2 },
-  low:    { dprCap: 1,   bloom: "off",     aberration: false, msaa: 0 },
+  high:   { dprCap: 2,   bloom: "full",    aberration: true, msaa: 4, maxPixels: 1440000 },
+  medium: { dprCap: 1.5, bloom: "quarter", aberration: true, msaa: 2, maxPixels: 921600 },
+  low:    { dprCap: 1,   bloom: "off",     aberration: false, msaa: 0, maxPixels: 518400 },
 };
 
 const _size = new THREE.Vector2();
@@ -234,6 +250,11 @@ export class Post {
     this._lastNow = 0;
     this._cssW = 0; this._cssH = 0;
     this.pixelWidth = 0; this.pixelHeight = 0;
+    // SB-033 QA counters: allocs proves setQuality only reallocates on an
+    // actual tier change; passes/drawCalls/bloom describe the last frame.
+    this._allocCount = 0;
+    this._lastPasses = 0;
+    this._lastDrawCalls = 0;
 
     // Full-screen quad (one mesh, materials swapped per pass).
     this._quadScene = new THREE.Scene();
@@ -287,18 +308,32 @@ export class Post {
     this._alloc();
   }
 
-  // CSS pixels; internal targets are capped by the quality tier's pixel ratio.
+  // CSS pixels; internal targets are capped by the quality tier's pixel ratio
+  // and its maxPixels budget (SB-033).
   resize(w, h) {
     w = Math.max(1, Math.round(w || 1));
     h = Math.max(1, Math.round(h || 1));
     this._cssW = w; this._cssH = h;
-    const dpr = Math.min(this.renderer.getPixelRatio() || 1, this._dprCap);
-    const pw = Math.max(2, Math.round(w * dpr));
-    const ph = Math.max(2, Math.round(h * dpr));
+    const [pw, ph] = this._computeSize(w, h);
     if (pw === this.pixelWidth && ph === this.pixelHeight) return this;
     this.pixelWidth = pw; this.pixelHeight = ph;
     this._alloc();
     return this;
+  }
+
+  // The one place that turns CSS size + tier into target pixels: pixel ratio is
+  // clamped by the tier's dprCap, then the result is scaled down to maxPixels.
+  _computeSize(cssW, cssH) {
+    const dpr = Math.min(this.renderer.getPixelRatio() || 1, this._dprCap);
+    let pw = Math.max(2, Math.round(Math.max(1, cssW) * dpr));
+    let ph = Math.max(2, Math.round(Math.max(1, cssH) * dpr));
+    const maxPx = this._tier.maxPixels || 0;
+    if (maxPx > 0 && pw * ph > maxPx) {
+      const s = Math.sqrt(maxPx / (pw * ph));
+      pw = Math.max(2, Math.floor(pw * s));
+      ph = Math.max(2, Math.floor(ph * s));
+    }
+    return [pw, ph];
   }
 
   _alloc() {
@@ -318,17 +353,17 @@ export class Post {
     this._quarterB = makeTarget(qw, qh, { type: this._rtType });
 
     this._compositeMat.uniforms.uResolution.value.set(pw, ph);
+    this._allocCount++;
   }
 
   // Keep targets in step with the renderer without requiring main to call
   // resize() every frame (a cheap comparison, no allocation).
   _syncSize() {
     this.renderer.getSize(_size);
-    const dpr = Math.min(this.renderer.getPixelRatio() || 1, this._dprCap);
-    const pw = Math.max(2, Math.round(_size.x * dpr));
-    const ph = Math.max(2, Math.round(_size.y * dpr));
-    if (pw !== this.pixelWidth || ph !== this.pixelHeight || _size.x !== this._cssW || _size.y !== this._cssH) {
-      this._cssW = Math.round(_size.x); this._cssH = Math.round(_size.y);
+    const w = Math.round(_size.x), h = Math.round(_size.y);
+    const [pw, ph] = this._computeSize(w, h);
+    this._cssW = w; this._cssH = h;
+    if (pw !== this.pixelWidth || ph !== this.pixelHeight) {
       this.pixelWidth = pw; this.pixelHeight = ph;
       this._alloc();
     }
@@ -370,14 +405,51 @@ export class Post {
     return this;
   }
 
-  setQuality(name) {    if (!QUALITY_TIERS[name]) return this;
+  // SB-033: runtime tier switch. Same tier = no-op (no realloc). A real change
+  // rebuilds the targets because MSAA sample count and the bloom chain are
+  // baked into them; the old targets are disposed by _alloc().
+  setQuality(name) {
+    if (!QUALITY_TIERS[name] || name === this.quality) return this;
     this.quality = name;
     this._tier = QUALITY_TIERS[name];
     this._dprCap = this._tier.dprCap;
     this._applyGradeUniforms();
-    // Re-evaluate the pixel-ratio cap even at the same CSS size.
-    this.resize(this._cssW || 1, this._cssH || 1);
+    const [pw, ph] = this._computeSize(this._cssW || 1, this._cssH || 1);
+    this.pixelWidth = pw; this.pixelHeight = ph;
+    this._alloc();
     return this;
+  }
+
+  // SB-033: QA/debug snapshot. bytes is the estimated GPU memory of the whole
+  // target chain (see _estimateBytes); allocs counts target rebuilds so a
+  // harness can prove setQuality(sameTier) does not reallocate.
+  getStats() {
+    const tier = this._tier;
+    return {
+      tier: this.quality,
+      width: this.pixelWidth,
+      height: this.pixelHeight,
+      bloom: tier.bloom !== "off" && this.grade.bloomStrength > 0.001,
+      bloomMips: tier.bloom,
+      passes: this._lastPasses,
+      drawCalls: this._lastDrawCalls,
+      msaa: tier.msaa,
+      allocs: this._allocCount,
+      maxPixels: tier.maxPixels,
+      bytes: this._estimateBytes(),
+    };
+  }
+
+  // GPU bytes held by the render targets: scene color (RGBA half = 8 B/px or
+  // 8-bit = 4 B/px) + depth (4 B/px), both per MSAA sample, plus two half and
+  // two quarter mip targets.
+  _estimateBytes() {
+    const bpp = this._rtType === THREE.HalfFloatType ? 8 : 4;
+    const px = Math.max(1, this.pixelWidth * this.pixelHeight);
+    const samples = Math.max(1, this._tier.msaa);
+    const scene = px * (bpp + 4) * samples;
+    const mips = Math.floor(px / 4) * bpp * 2 + Math.floor(px / 16) * bpp * 2;
+    return scene + mips;
   }
 
   _advance(dt) {
@@ -396,17 +468,25 @@ export class Post {
     this._quad.material = material;
     this.renderer.setRenderTarget(target);
     this.renderer.render(this._quadScene, this._quadCam);
+    this._lastPasses++;
+    this._lastDrawCalls += this.renderer.info.render.calls;
   }
 
   render(dt) {
     const r = this.renderer;
-    if (!this.enabled) { r.render(this.scene, this.camera); return this; }
+    this._lastPasses = 0; this._lastDrawCalls = 0;
+    if (!this.enabled) {
+      r.render(this.scene, this.camera);
+      this._lastDrawCalls = r.info.render.calls;
+      return this;
+    }
     if (this._autoResize) this._syncSize();
     this._advance(dt);
 
     const prev = r.getRenderTarget();
     r.setRenderTarget(this._rtScene);
     r.render(this.scene, this.camera);
+    this._lastDrawCalls += r.info.render.calls;
 
     const tier = this._tier;
     const bloom = tier.bloom !== "off" && this.grade.bloomStrength > 0.001;
@@ -444,9 +524,7 @@ export class Post {
     cu.tBloomQuarter.value = bloom && tier.bloom === "full" ? this._quarterA.texture : this._rtScene.texture;
     cu.uBloomStrength.value = bloom ? this.grade.bloomStrength : 0;
 
-    r.setRenderTarget(prev);
-    this._quad.material = this._compositeMat;
-    r.render(this._quadScene, this._quadCam);
+    this._pass(this._compositeMat, prev);
     return this;
   }
 
