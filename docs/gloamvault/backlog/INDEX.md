@@ -7,7 +7,7 @@ Updated: 2026-12-19 · 12 items
 | ID | Stream | Title | Status | Owner |
 |----|--------|-------|--------|-------|
 | GV-001 | GS-6 | Foundation vertical slice | done | gloamvault |
-| GV-002 | GS-2 | Meta progression shop | todo | null |
+| GV-002 | GS-2 | Meta progression shop | done | gv-meta |
 | GV-003 | GS-1 | Enemy roster expansion and elite affixes | todo | null |
 | GV-004 | GS-1 | Boss variety - three sentinels | todo | null |
 | GV-005 | GS-3 | Room variety, hazards and special rooms | todo | null |

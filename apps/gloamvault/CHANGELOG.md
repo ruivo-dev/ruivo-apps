@@ -1,5 +1,14 @@
 # Gloamvault changelog
 
+## 0.2.0 - 2026-12-19
+
+- Meta progression shop on the main menu: spend banked gloam on 9 permanent
+  upgrades (6 account-wide + one perk per class) with rank caps and rising
+  costs.
+- Save sanitization: corrupt, partial or old saves fall back to safe defaults
+  instead of breaking boot.
+- Permanent bonuses are applied when a run starts (starting HP begins full).
+
 ## 0.1.0 - 2026-12-19
 
 First playable slice.
