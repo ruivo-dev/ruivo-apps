@@ -312,6 +312,33 @@ function makeCloudTexture() {
   return tex;
 }
 
+// SB-023: soft ground decal under pursuit drones - hot ring, faint fill,
+// tick marks - so the danger reads from the chase camera, not just up close.
+function makeDangerTexture() {
+  const S = 128;
+  const c = document.createElement("canvas"); c.width = S; c.height = S;
+  const g = c.getContext("2d");
+  const cx = S / 2, cy = S / 2;
+  const rg = g.createRadialGradient(cx, cy, 0, cx, cy, S / 2);
+  rg.addColorStop(0, "rgba(255,90,40,0.05)");
+  rg.addColorStop(0.52, "rgba(255,90,40,0.12)");
+  rg.addColorStop(0.62, "rgba(255,150,80,0.9)");
+  rg.addColorStop(0.7, "rgba(255,90,40,0.35)");
+  rg.addColorStop(0.86, "rgba(255,60,20,0.12)");
+  rg.addColorStop(1, "rgba(255,60,20,0)");
+  g.fillStyle = rg; g.fillRect(0, 0, S, S);
+  g.strokeStyle = "rgba(255,180,120,0.95)"; g.lineWidth = 3;
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * S * 0.4, cy + Math.sin(a) * S * 0.4);
+    g.lineTo(cx + Math.cos(a) * S * 0.47, cy + Math.sin(a) * S * 0.47);
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function makeCrateTexture() {
   const c = document.createElement("canvas"); c.width = 128; c.height = 128;
   const g = c.getContext("2d");
@@ -620,21 +647,24 @@ export class World {
     this._pursuerClock = 0; // seconds since reset: drives the gentle difficulty ramp
     this._pursuerTimer = 1e9; // armed by reset()
     this._rngP = mulberry32(1); // own stream: never shifts the city/ring layout draws
-    const pBodyGeo = new THREE.OctahedronGeometry(0.72, 0);
-    pBodyGeo.scale(1.15, 0.72, 1.5);
-    const pBodyMat = new THREE.MeshStandardMaterial({ color: 0x2a2233, roughness: 0.35, metalness: 0.65 });
-    const pRotorGeo = new THREE.TorusGeometry(0.92, 0.075, 6, 20);
+    const pBodyGeo = new THREE.SphereGeometry(0.55, 8, 6);
+    pBodyGeo.scale(1.3, 0.62, 1.7); // faceted saucer
+    const pBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x4a3d5e, roughness: 0.32, metalness: 0.55,
+      emissive: 0x2a1c46, emissiveIntensity: 0.9,
+    });
+    const pRotorGeo = new THREE.TorusGeometry(1.06, 0.065, 6, 22);
     pRotorGeo.rotateX(Math.PI / 2); // lie flat so rotation.y spins it like a rotor
     const pRotorMat = new THREE.MeshStandardMaterial({
       color: 0xff8a4c, emissive: 0xff4d1a, emissiveIntensity: 2.2, roughness: 0.4,
     });
-    const pEyeGeo = new THREE.SphereGeometry(0.2, 10, 8);
+    const pEyeGeo = new THREE.SphereGeometry(0.22, 10, 8);
     const pEyeMat = new THREE.MeshStandardMaterial({
-      color: 0xffd9d0, emissive: 0xff1f1f, emissiveIntensity: 2.4,
+      color: 0x1a0505, emissive: 0xff2020, emissiveIntensity: 3.0, roughness: 0.3,
     });
-    const pRingGeo = new THREE.RingGeometry(1.15, 1.95, 30);
+    const pRingGeo = new THREE.PlaneGeometry(5.8, 5.8);
     const pRingMat = new THREE.MeshBasicMaterial({
-      color: 0xff5a3c, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending,
+      map: makeDangerTexture(), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending,
       depthWrite: false, side: THREE.DoubleSide, fog: true,
     });
     this._pEyeMat = pEyeMat; // pulsed once per frame in _updatePursuers
@@ -643,6 +673,7 @@ export class World {
       const mesh = new THREE.Group();
       mesh.add(new THREE.Mesh(pBodyGeo, pBodyMat));
       const rotor = new THREE.Mesh(pRotorGeo, pRotorMat);
+      rotor.position.y = 0.14; // ring the upper body so it reads as a rotor disc
       mesh.add(rotor);
       const eye = new THREE.Mesh(pEyeGeo, pEyeMat);
       eye.position.set(0, 0.06, 0.95); // +Z is the drone's front
@@ -1185,8 +1216,8 @@ export class World {
       slot.ring.position.set(p.x, this._roofAt(p.x, p.z) + 0.07, p.z);
       slot.ring.scale.setScalar(1 + 0.09 * Math.sin(t * 3.1 + slot.phase));
     }
-    this._pEyeMat.emissiveIntensity = 2.0 + Math.sin(t * 7) * 0.9;
-    this._pRingMat.opacity = 0.22 + 0.1 * (0.5 + 0.5 * Math.sin(t * 2.6));
+    this._pEyeMat.emissiveIntensity = 2.4 + Math.sin(t * 7) * 1.0;
+    this._pRingMat.opacity = 0.42 + 0.16 * (0.5 + 0.5 * Math.sin(t * 2.6));
   }
 
   // Highest tower roof covering (x,z), else 0. Broadphase cell lookup only.
