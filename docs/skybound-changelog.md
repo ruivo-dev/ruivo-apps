@@ -68,6 +68,11 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-024 hero stunts v3** (`488b7e8`+`c4f50b7`, merged): dash barrel roll
+  (strafe-correct direction, 0.35s), climb tuck, dive streamline, hard-turn
+  bank with inside-arm tuck, additive `playVictory()` pose. 20/20 contract
+  checks, cape untouched. SB-027 wires `playVictory()` on game over.
+
 - **SB-025 storm FX pack** (`f05ce2f`, merged): additive pooled effects —
   `lightningFlash` (reduced-motion aware), rain splashes, ring shatter
   (14 torus fragments, instanced), dash afterimages, combo milestone
