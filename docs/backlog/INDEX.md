@@ -86,5 +86,5 @@ Updated: 2026-12-19 · 82 items
 | SB-018 | WS-SKY | Sound & music depth: adaptive synth score, layers by combo/speed, master limiter | done | sb18-audio |
 | SB-019 | WS-SKY | Storm quarter district + lightning hazards + soften district ground edge | done | sb19-storm |
 | SB-020 | WS-SKY | Game modes (Classic / Storm Rush) + lightning survival + gamepad photo orbit | done | sb20-modes |
-| SB-021 | WS-SKY | Controls overhaul v2: unified directional scheme, full WASD+arrows aliasing, feel tuning | claimed | sb21-controls |
+| SB-021 | WS-SKY | Controls overhaul v2: unified directional scheme, full WASD+arrows aliasing, feel tuning | done | sb21-controls |
 | SB-022 | WS-SKY | Hero model v2: readable caped-hero silhouette (procedural or small CC0), not a stickman | done | sb22-hero-model |
