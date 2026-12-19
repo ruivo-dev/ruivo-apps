@@ -3,6 +3,7 @@
 // ring gates, birds, balloons, flags and drifting cloud shreds. Pure math +
 // three.js, no external assets.
 import * as THREE from "../vendor/three.module.js";
+import { makeRockTexture, makeSnowTexture } from "./textures.js";
 import { mapBySeed } from "./maps.js";
 
 export const COURSE = {
@@ -152,12 +153,24 @@ function cloudTexture() {
 
 // Merge transformed geometries into one vertex-colored geometry so a whole
 // tree (trunk + canopy layers) renders as a single instanced draw call.
+// Detail textures are baked once and shared across every mountain rebuild.
+let _rockTex = null;
+let _snowTex = null;
+function rockTexture() {
+  return (_rockTex ??= makeRockTexture());
+}
+function snowTexture() {
+  return (_snowTex ??= makeSnowTexture());
+}
+
 // Terrain material: a MeshStandardMaterial patched with procedural rock
 // strata, granular snow and normal perturbation. No texture files - all
 // evaluated in world space so detail never repeats visibly.
 function makeTerrainMaterial() {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRock = { value: rockTexture() };
+    shader.uniforms.uSnow = { value: snowTexture() };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -182,6 +195,17 @@ vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
         `#include <common>
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+uniform sampler2D uRock;
+uniform sampler2D uSnow;
+
+vec3 triSample(sampler2D tex, vec3 p, vec3 n, float scale) {
+  vec3 blend = pow(abs(n), vec3(4.0));
+  blend /= max(1e-4, blend.x + blend.y + blend.z);
+  vec3 x = texture2D(tex, p.zy * scale).rgb;
+  vec3 y = texture2D(tex, p.xz * scale).rgb;
+  vec3 z = texture2D(tex, p.xy * scale).rgb;
+  return x * blend.x + y * blend.y + z * blend.z;
+}
 
 float thash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -226,7 +250,13 @@ float tfbm(vec2 p) {
     vec3 rockTint = vec3(0.80 + big * 0.35) * mix(vec3(1.0), vec3(0.94, 0.90, 0.84), strata * 0.6);
     vec3 snowTint = vec3(0.96, 0.98, 1.0) * (0.9 + grain * 0.16);
     vec3 tint = mix(snowTint, rockTint, rockAmt);
-    diffuseColor.rgb *= mix(vec3(1.0), tint, fade);
+    // Baked HD detail: sharp rock grain and fine snow, triplanar so the
+    // pattern never lines up with the mesh or repeats along the valley.
+    vec3 rockTex = triSample(uRock, wp, wn, 0.18);
+    vec3 snowTex = triSample(uSnow, wp, wn, 0.18);
+    vec3 texMod = mix(snowTex * 1.05, rockTex * 2.05, rockAmt);
+    tint *= texMod;
+    diffuseColor.rgb *= clamp(mix(vec3(1.0), tint, fade), vec3(0.18), vec3(1.65));
   }
 }`,
       )
@@ -401,6 +431,13 @@ export class World {
     this.colliderBuckets.clear();
     this.rings = [];
     this.landmarks = [];
+  }
+
+  // Textured stone for structures (shares the baked rock texture).
+  #stoneMaterial(color = this.palette.rock, { flatShading = true } = {}) {
+    const tex = rockTexture();
+    tex.repeat.set(3, 3);
+    return new THREE.MeshStandardMaterial({ map: tex, color, roughness: 1, flatShading });
   }
 
   #addCollider(c) {
@@ -663,16 +700,8 @@ export class World {
   }
 
   #buildArches() {
-    const mat = new THREE.MeshStandardMaterial({
-      color: this.palette.rock,
-      roughness: 1,
-      flatShading: true,
-    });
-    const darkMat = new THREE.MeshStandardMaterial({
-      color: this.palette.darkRock,
-      roughness: 1,
-      flatShading: true,
-    });
+    const mat = this.#stoneMaterial(this.palette.rock);
+    const darkMat = this.#stoneMaterial(this.palette.darkRock);
     // More arches as difficulty rises, spread evenly down the course.
     const count = 5 + Math.round(this.hazard * 4);
     const v = new THREE.Vector3();
@@ -739,7 +768,7 @@ export class World {
       }
       geo.computeVertexNormals();
     }
-    const mat = new THREE.MeshStandardMaterial({ color: 0x6b6157, roughness: 1, flatShading: true });
+    const mat = this.#stoneMaterial(0xb8ad9f);
     const spires = new THREE.InstancedMesh(geo, mat, count);
     spires.frustumCulled = false;
 
@@ -786,16 +815,9 @@ export class World {
   #buildTunnels() {
     const zs = [this.#courseZ(0.24), this.#courseZ(0.68)];
     if (this.difficulty >= 4) zs.push(this.#courseZ(0.46));
-    const rimMat = new THREE.MeshStandardMaterial({
-      color: this.palette.rock,
-      roughness: 1,
-      flatShading: true,
-    });
-    const innerMat = new THREE.MeshStandardMaterial({
-      color: this.palette.darkRock,
-      roughness: 1,
-      side: THREE.BackSide,
-    });
+    const rimMat = this.#stoneMaterial(this.palette.rock);
+    const innerMat = this.#stoneMaterial(new THREE.Color(this.palette.darkRock).multiplyScalar(1.6), { flatShading: false });
+    innerMat.side = THREE.BackSide;
     const chunkGeo = new THREE.IcosahedronGeometry(1, 0);
     const chunkMat = new THREE.MeshStandardMaterial({
       color: this.palette.rock,
@@ -1412,11 +1434,7 @@ export class World {
     const x = cx + side * (260 + rand() * 80);
     const floor = heightAt(x, z);
     const h = 300 + rand() * 90;
-    const mat = new THREE.MeshStandardMaterial({
-      color: this.palette.darkRock,
-      roughness: 0.9,
-      flatShading: true,
-    });
+    const mat = this.#stoneMaterial(new THREE.Color(this.palette.darkRock).multiplyScalar(2.1));
     const geo = new THREE.CylinderGeometry(14, 34, h, 6);
     geo.translate(0, h / 2, 0);
     const stone = new THREE.Mesh(geo, mat);
