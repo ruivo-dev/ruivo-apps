@@ -87,6 +87,14 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-038 hero asset** (`7a32a5a`, merged): real rigged+animated CC0 hero
+  (KayKit Adventurers 2.0 Mage, CC0, license saved) at **0.56 MB**
+  `hero.glb` with one 512 atlas; vendored r187 `GLTFLoader`; new
+  `hero-model.js` (one AnimationMixer, chest-bone cape anchors); 9 clip
+  states with 0.15s crossfades (idle/cruise/climb/brake/dash/kick/punch/
+  hit/victory); procedural fallback proven (94/94 harness both paths);
+  all hero contracts + verlet cape preserved; mixer 0.004 ms/frame.
+
 - **SB-037 boss-fight wiring** (`44846af`, merged): BOSS HUD (segmented HP,
   phase pips), strike input (J/click/gamepad X/touch STRIKE) → damage via
   `strikeContact` with hitstop/i-frames/hit ticks, telegraph edge warning,
