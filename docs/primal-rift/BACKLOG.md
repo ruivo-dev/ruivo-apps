@@ -1,0 +1,93 @@
+# PRIMAL RIFT — Backlog
+
+Live task board for the game. One row per item; agents work only on items
+explicitly assigned to them and never self-assign.
+
+Status: `todo` · `claimed` · `in-progress` · `in-review` · `done` · `blocked`
+
+Last updated: 2026-12-19
+
+---
+
+## Workstreams
+
+| WS | Name | Owner area |
+|---|---|---|
+| WS-1 | Engine & feel | loop, layers, input, HUD, tooling |
+| WS-2 | Combat & elements | player kit, elements, reactions |
+| WS-3 | Enemies & encounters | roster, AI, boss, hazards |
+| WS-4 | Physics | ragdolls, impulses, props |
+| WS-5 | Progression | boons, hub, meta, room types |
+| WS-6 | Art | characters, silhouettes, theming |
+| WS-7 | Audio | SFX, music |
+| WS-8 | QA | harness, replays, balance |
+
+---
+
+## Items
+
+| ID | Title | WS | Status | Owner |
+|---|---|---|---|---|
+| PR-001 | Foundation: modules, fixed-step loop, layered render, input buffer, HUD, test hooks | WS-1 | done | orchestrator |
+| PR-002 | In-repo headless test harness (`scripts/smoke.mjs`) | WS-1 | todo | — |
+| PR-003 | Arena props: pillars, rubble, breakables | WS-1 | todo | — |
+| PR-004 | Options menu (shake, mute, pixel scale) | WS-1 | todo | — |
+| PR-010 | Player controller: move, 3-hit chain, dash i-frames, cast | WS-2 | done | orchestrator |
+| PR-011 | Six elements: distinct statuses, casts, feedback | WS-2 | blocked | elements-agent |
+| PR-012 | Element reactions (soak+shock, burn+gust, mark amp) | WS-2 | done | orchestrator |
+| PR-013 | Heavy attack and charged cast | WS-2 | todo | — |
+| PR-014 | Deflect/parry enemy projectiles with attacks | WS-2 | todo | — |
+| PR-020 | Enemy FSM with wind-up telegraphs + attack token | WS-3 | done | orchestrator |
+| PR-021 | Roster expansion: brute, wisp, shade, elite variants | WS-3 | blocked | enemies-agent |
+| PR-022 | Boss: the Rift Warden (multi-phase) | WS-3 | done | orchestrator |
+| PR-023 | Arena hazards: fire vents, collapsing floor | WS-3 | todo | — |
+| PR-030 | Verlet ragdolls with constraints, walls, friction | WS-4 | done | orchestrator |
+| PR-031 | Attacks and dashes punt corpses | WS-4 | done | orchestrator |
+| PR-032 | Ragdoll-vs-ragdoll collision and pushable props | WS-4 | todo | — |
+| PR-033 | Kill slow-motion and impact emphasis | WS-4 | done | orchestrator |
+| PR-040 | Boons v1 (16 picks, 3 offered per chamber) | WS-5 | done | orchestrator |
+| PR-041 | Threshold hub + persistent Sigils bought with Embers | WS-5 | blocked | progression-agent |
+| PR-042 | Room types: elite, shop, rest, boss gate | WS-5 | blocked | progression-agent |
+| PR-043 | Build synergy tags and set bonuses | WS-5 | todo | — |
+| PR-050 | Procedural pixel art v1 (player, imps, floor, HUD) | WS-6 | done | orchestrator |
+| PR-051 | Player character sheet and animation states | WS-6 | blocked | art-agent |
+| PR-052 | Enemy silhouettes that read at a glance | WS-6 | blocked | art-agent |
+| PR-053 | Per-depth arena theming | WS-6 | todo | — |
+| PR-060 | Synthesized SFX table | WS-7 | done | orchestrator |
+| PR-061 | Adaptive music (layers per depth/combat) | WS-7 | todo | — |
+| PR-070 | Headless Playwright smoke run (boot → fight → boons → depth) | WS-8 | done | orchestrator |
+| PR-071 | Deterministic replay regression tests | WS-8 | todo | — |
+| PR-072 | Balance pass: enemy pressure is too low (bot cleared depth 3 at 85 HP) | WS-8 | todo | — |
+
+---
+
+> **Blocked:** subagent sessions cannot run while OpenCode Go is the active
+> provider ("Switch to an OpenCode Go model to keep going"). The four items
+> above stay assigned; the orchestrator continues them solo until a compatible
+> model is selected.
+
+## Active agents
+
+| Agent | Owns (files) | Items |
+|---|---|---|
+| elements-agent | `js/elements.js`, `js/spells.js`, `docs/primal-rift/elements.md` | PR-011 |
+| enemies-agent | `js/enemies.js`, `docs/primal-rift/bestiary.md` | PR-021 |
+| progression-agent | `js/boons.js`, `js/hub.js`, `docs/primal-rift/progression.md` | PR-041, PR-042 |
+| art-agent | `js/art.js`, `docs/primal-rift/art.md` | PR-051, PR-052 |
+
+## Log
+
+- **2026-12-19 (later)** — Orchestrator continued solo: elemental reactions
+  (conduct / firestorm / mud / detonate) wired into damage; enemy reach and
+  strike lunge tuned (bot now ends the 3-depth run at ~80 HP); Rift Warden boss
+  added with three phases, telegraphed slam/volley/charge/beam/summon, a boss
+  HUD bar, and a slow-motion death. Headless boss fight passes (phases 1→2→3,
+  kill, no page errors).
+- **2026-12-19 (later)** — First agent wave failed to start: all four subagent
+  sessions errored with "OpenCode Go is active. Switch to an OpenCode Go model
+  to keep going." No files were written. Items moved to `blocked`; orchestrator
+  continues solo: combat reactions + enemy pressure tuning.
+- **2026-12-19** — Foundation landed: playable chamber loop with waves, boons,
+  depth progression, ragdoll deaths, HUD, synth SFX, and a passing headless
+  smoke run (boot → 26 kills → 2 boons → depth 3, no page errors). First agent
+  wave dispatched (elements, enemies, progression, art).
