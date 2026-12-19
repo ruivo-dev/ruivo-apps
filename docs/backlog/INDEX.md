@@ -117,4 +117,4 @@ Updated: 2026-12-19 · 112 items
 | SB-044 | WS-SKY | Fun loop v2: flow/overdrive/link, results v2 with gear pick, run contract, remove missions+results-shop | claimed | sb44-loop |
 | SB-045 | WS-SKY | Encounter pacing: pursuer teaching, boss gate, storm band timing, readable telegraphs | todo | null |
 | SB-046 | WS-SKY | Audio mix v2: music states tied to flow tiers, boss duck, bus balance | todo | null |
-| SB-047 | WS-SKY | Post v3: photo filters (cinematic presets), letterbox mode, FXAA-lite | claimed | sb47-post3 |
+| SB-047 | WS-SKY | Post v3: photo filters (cinematic presets), letterbox mode, FXAA-lite | done | sb47-post3 |
