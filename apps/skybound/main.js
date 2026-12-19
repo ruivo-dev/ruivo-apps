@@ -44,6 +44,7 @@ const els = {
   pauseRestartBtn: $("pause-restart-btn"), pauseMenuBtn: $("pause-menu-btn"),
   runStats: $("run-stats"), shop: $("shop"), shopRow: $("shop-row"), shopShards: $("shop-shards"), versionNote: $("version-note"),
   mission: $("mission"), missionText: $("mission-text"), missionFill: $("mission-fill"), frenzy: $("frenzy"),
+  featherHint: $("feather-hint"),
   pops: $("pops"), stick: $("stick"), stickKnob: $("stick-knob"),
   dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"),
 };
@@ -110,12 +111,42 @@ let shake = 0, fovKick = 0, bank = 0, mxSmooth = 0;
 let elapsed = 0, lastNearMiss = -1;
 // SB-006 tuning state: frenzy baseline score + mission bonus shards banked at run end.
 let frenzyStartScore = null, bonusShards = 0, missionsDone = 0, mission = null, missionIndex = -1;
+// SB-012 keyboard ramp state: binary key axes smoothed toward their target in
+// readInput (see KB_RAMP_S there). Declared here so clearTransientInput can reset it.
+const kbRamp = { x: 0, y: 0 };
 
 function setState(s) {
   state = s;
   document.body.dataset.state = s;
 }
 function sfx(name, arg) { try { sound[name]?.(arg); } catch {} }
+
+/* SB-012 first-run feather hint. Keyboard W = lift + thrust (binary), so the
+   natural "hold W to fly forward" climbs straight over ring 1 (SB-009 sim:
+   min distance 4.3u, touch-perfect line hits in 1.15s). The hint teaches the
+   feather technique ("tap W") during the very first run only; the seen-flag
+   lives in its own localStorage key — meta.js normalizeMeta drops unknown
+   fields, so a meta field would not survive a save/load round-trip, and
+   meta.js is SB-005's file (out of SB-012 scope). Shown once per browser
+   profile; hidden on first ring, after 6s, or on pause/run end. Coarse
+   pointers never see it (stick steering has no W). */
+const FEATHER_HINT_KEY = "skybound-feather-hint-seen-v1";
+let featherHintOn = false, featherShownOnce = false;
+function featherHintSeen() {
+  try { return localStorage.getItem(FEATHER_HINT_KEY) === "1"; } catch { return false; }
+}
+function showFeatherHint() {
+  if (featherHintOn || featherShownOnce || featherHintSeen()) return;
+  try { if (matchMedia("(pointer:coarse)").matches) return; } catch {}
+  featherHintOn = true; featherShownOnce = true;
+  els.featherHint?.classList.add("on");
+}
+function hideFeatherHint() {
+  if (!featherHintOn) return;
+  featherHintOn = false;
+  els.featherHint?.classList.remove("on");
+  try { localStorage.setItem(FEATHER_HINT_KEY, "1"); } catch {}
+}
 
 function resetRun() {
   world.reset(dailySeed());
@@ -132,6 +163,7 @@ function resetRun() {
 }
 function clearTransientInput() {
   keys.clear();
+  kbRamp.x = 0; kbRamp.y = 0; // SB-012: no stuck ramp value across pause/run boundaries
   dashQueued = false;
   touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.thrust = false; touch.brake = false;
   els.stick.classList.remove("on");
@@ -147,9 +179,11 @@ function startRun() {
   els.pauseOverlay.classList.add("hidden");
   els.playBtn.blur?.();
   popup("GO!", null, "great");
+  showFeatherHint(); // SB-012: first-run only (localStorage flag), fine pointers only
 }
 function endRun() {
   if (state !== "playing") return;
+  hideFeatherHint(); // SB-012: first run is over either way — don't flash it next run
   clearTransientInput();
   const gained = shardsEarned(); // score/25, frenzy-window score ×2, + mission bonus shards (SB-006)
   meta.shards += gained;
@@ -173,6 +207,7 @@ function endRun() {
 }
 function pauseGame() {
   if (state !== "playing") return;
+  hideFeatherHint();
   clearTransientInput();
   setState("paused");
   els.pauseOverlay.classList.remove("hidden");
@@ -487,14 +522,27 @@ function padAxis(pad, i) {
 // SB-009: reused input object (hero.update reads it synchronously) instead of
 // one fresh object literal per frame.
 const _input = { mx: 0, my: 0, thrust: false, dash: false, brake: false };
-function readInput() {
+// SB-012: keyboard axes are binary (a key is either held or not), which makes
+// lift all-or-nothing — a 100ms W tap used to deliver a full-strength climb
+// impulse, so feathering ring 1 meant sub-100ms tap timing. Ramp the keyboard
+// axes linearly over 150ms toward their binary target (both directions), so a
+// short tap is a gentle nudge and a hold still reaches full lift/thrust feel.
+// Touch stick and gamepad are already analog and bypass the ramp untouched.
+const KB_RAMP_S = 0.15;
+function kbRamped(cur, target, dt) {
+  const step = Math.max(0, dt) / KB_RAMP_S;
+  return cur + Math.max(-step, Math.min(step, target - cur));
+}
+function readInput(dt = 0) {
   const pad = pollGamepadEdges();
   const kbMx = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
   const kbMy = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+  kbRamp.x = kbRamped(kbRamp.x, kbMx, dt);
+  kbRamp.y = kbRamped(kbRamp.y, kbMy, dt);
   const padMx = padAxis(pad, 0), padMy = -padAxis(pad, 1);
   let mx, my;
   if (touch.active) { mx = touch.mx; my = touch.my; }
-  else { mx = THREE.MathUtils.clamp(kbMx + padMx, -1, 1); my = THREE.MathUtils.clamp(kbMy + padMy, -1, 1); }
+  else { mx = THREE.MathUtils.clamp(kbRamp.x + padMx, -1, 1); my = THREE.MathUtils.clamp(kbRamp.y + padMy, -1, 1); }
   _input.mx = mx; _input.my = my;
   _input.thrust = !!(keys.has("KeyW") || keys.has("ArrowUp") || touch.thrust || (pad?.buttons[7]?.value > 0.25));
   _input.dash = dashQueued;
@@ -660,8 +708,9 @@ function frame() {
     if (timeLeft <= 0) { timeLeft = 0; endRun(); }
     if (frenzyStartScore === null && timeLeft <= 10) frenzyStartScore = score; // SB-006 frenzy latch
     tickMission();
+    if (featherHintOn && (stats.rings >= 1 || elapsed > 6)) hideFeatherHint(); // SB-012: learned by ring 1 (or 6s)
     if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 1; els.combo.textContent = ""; } }
-    const input = readInput();
+    const input = readInput(dt);
     readMx = input.mx;
     hero.update(dt, input, world);
     dashQueued = false;
@@ -700,6 +749,8 @@ try {
       state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
       bonusShards, missionsDone, shardsEarned: shardsEarned(),
       frenzy: frenzyStartScore !== null, frenzyStartScore,
+      featherHint: featherHintOn, featherSeen: featherHintSeen(), // SB-012 QA reads
+      kbRamp: { x: kbRamp.x, y: kbRamp.y },
       mission: mission ? { label: mission.def.label, kind: mission.def.kind, progress: mission.progress, target: mission.def.target, reward: mission.def.reward, done: mission.done, endsIn: Math.max(0, mission.endsAt - elapsed) } : null,
     }),
   };
