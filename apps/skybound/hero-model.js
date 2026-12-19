@@ -1,21 +1,149 @@
-// SB-038 owns this file. Async CC0 rigged hero (KayKit Adventurers Mage +
-// Rig_Medium clips, see assets/hero/LICENSE.md) loaded behind the procedural
-// placeholder in hero.js. The procedural hero stays as the fallback whenever
-// the GLB fails to load. Animation state mapping, 0.15s crossfades, one mixer,
-// zero per-frame allocations.
+// SB-043 owns this file. Hero v3 "Nova, helmet-first" - built from the SB-038
+// CC0 KayKit rig (assets/hero/LICENSE.md) on the SB-042 input contract.
+//
+// Silhouette-first budget: the six GLB skinned meshes are merged into ONE
+// SkinnedMesh (one material = one draw call), the mage's head/hair mesh is
+// dropped (the face is slop at every distance; §4.2 says "Face: none"), and a
+// helmet dome + wraparound visor + crest fin + shoulder blades are appended to
+// the same geometry, skinned to the head/chest bones. Total hero draw calls:
+// shell 1 + verlet cape 1 = 2 (budget 3).
+//
+// Readability: a palette remap (navy shell -> warm white accents) plus a
+// fresnel rim are injected into the standard material with onBeforeCompile -
+// zero extra passes, still shadowed, still skinned. `aAccent` is a per-vertex
+// 0..1 channel (0 shell, 0.5 coral, 1 warm white) so helmet/visor/crest read
+// without a second material.
 import * as THREE from "./three.module.min.js";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 
 export const HERO_ASSET_URL = "./assets/hero/hero.glb";
 const FADE = 0.15;
-const MODEL_SCALE = 1.05;   // rig is ~2.2 u tall -> ~2.3 u hero
-const MODEL_Y = -1.15;      // rig origin is at the feet; capsule centre is 0
+const MODEL_SCALE = 1.0;    // ~1.9 u silhouette at the rig's world scale (§4.2)
+const MODEL_Y = -0.92;      // rig origin is at the feet; capsule centre is 0
 const SWAP_DUR = 0.18;      // brief scale settle when the GLB replaces the placeholder
-const CAPE_HALF_WIDTH = 0.41; // rig units; top row pin span before the chest bone scale
+const CAPE_HALF_WIDTH = 0.36; // rig units; pin span across the shoulders (hero.js owns the 8x4 twin-tail grid)
 const ONE_SHOT_MAX = { dash: 0.75, hit: 0.45, strike_punch: 0.35, strike_kick: 0.4, victory: Infinity };
 
 // Hero-facing state names -> clip names baked into hero.glb.
 const LOOP_CLIP = { idle: "idle", cruise: "cruise", climb: "climb", brake: "brake" };
+
+// Palette (§4.2): shell navy, cape coral, accent warm white.
+const SHELL = new THREE.Color(0x0b1220);
+const CORAL = new THREE.Color(0xff6a4d);
+const WARM = new THREE.Color(0xfff1e0);
+
+// --- one-time geometry helpers (load-time only; never in update) -------------
+// Append a THREE geometry to the accumulator with a rigid bone binding.
+// `matrix` places it in rig space, `bone` is the skin joint it rides, and
+// `accent` is the per-vertex palette channel (0 shell .. 1 warm white).
+function makeAccumulator() {
+  return { pos: [], nor: [], uv: [], joint: [], weight: [], accent: [], index: [], count: 0 };
+}
+
+const _m3 = new THREE.Matrix3();
+const _v = new THREE.Vector3();
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+function appendGeometry(acc, geo, matrix, bone, accent) {
+  const pos = geo.getAttribute("position");
+  const nor = geo.getAttribute("normal");
+  const uv = geo.getAttribute("uv");
+  const idx = geo.index;
+  if (matrix) _m3.getNormalMatrix(matrix);
+  for (let i = 0; i < pos.count; i++) {
+    _v.fromBufferAttribute(pos, i);
+    if (matrix) _v.applyMatrix4(matrix);
+    acc.pos.push(_v.x, _v.y, _v.z);
+    if (nor) {
+      _v.fromBufferAttribute(nor, i);
+      if (matrix) _v.applyMatrix3(_m3).normalize();
+      acc.nor.push(_v.x, _v.y, _v.z);
+    } else {
+      acc.nor.push(0, 1, 0);
+    }
+    if (uv) acc.uv.push(uv.getX(i), uv.getY(i)); else acc.uv.push(0, 0);
+    acc.joint.push(bone, 0, 0, 0);
+    acc.weight.push(1, 0, 0, 0);
+    acc.accent.push(accent);
+  }
+  if (idx) {
+    for (let i = 0; i < idx.count; i++) acc.index.push(acc.count + idx.getX(i));
+  } else {
+    for (let i = 0; i < pos.count; i++) acc.index.push(acc.count + i);
+  }
+  acc.count += pos.count;
+}
+
+// Copy a GLB skinned primitive verbatim (it already carries joints/weights).
+function appendSkinned(acc, geo, accent) {
+  const pos = geo.getAttribute("position");
+  const nor = geo.getAttribute("normal");
+  const uv = geo.getAttribute("uv");
+  const joint = geo.getAttribute("skinIndex");
+  const weight = geo.getAttribute("skinWeight");
+  const idx = geo.index;
+  for (let i = 0; i < pos.count; i++) {
+    acc.pos.push(pos.getX(i), pos.getY(i), pos.getZ(i));
+    acc.nor.push(nor ? nor.getX(i) : 0, nor ? nor.getY(i) : 1, nor ? nor.getZ(i) : 0);
+    acc.uv.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+    acc.joint.push(joint.getX(i), joint.getY(i), joint.getZ(i), joint.getW(i));
+    acc.weight.push(weight.getX(i), weight.getY(i), weight.getZ(i), weight.getW(i));
+    acc.accent.push(accent);
+  }
+  if (idx) {
+    for (let i = 0; i < idx.count; i++) acc.index.push(acc.count + idx.getX(i));
+  } else {
+    for (let i = 0; i < pos.count; i++) acc.index.push(acc.count + i);
+  }
+  acc.count += pos.count;
+}
+
+// Faceted look: strip the index and rebuild normals so every face is flat.
+function flat(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  g.computeVertexNormals();
+  return g;
+}
+
+function buildGeometry(acc) {  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(acc.pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(acc.nor, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(acc.uv, 2));
+  geo.setAttribute("skinIndex", new THREE.Uint8BufferAttribute(acc.joint, 4));
+  geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(acc.weight, 4));
+  geo.setAttribute("aAccent", new THREE.Float32BufferAttribute(acc.accent, 1));
+  geo.setIndex(acc.index);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+// --- the Nova look ---------------------------------------------------------
+// Palette remap + fresnel rim folded into the existing standard material.
+function patchHeroMaterial(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aAccent;\nvarying float vAccent;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvAccent = aAccent;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vAccent;")
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        // Palette remap: the atlas is treated as detail/luminance only, so the
+        // hero owns exactly two hues + neutral (§4.2) instead of the mage's
+        // purple/orange/skin rainbow. Keeps AO and cloth folds from the map.
+        float luma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        vec3 shellCol = mix(vec3(0.006, 0.010, 0.024), vec3(0.045, 0.075, 0.130), smoothstep(0.06, 0.62, luma));
+        vec3 accentCol = mix(vec3(1.0, 0.416, 0.302), vec3(1.0, 0.945, 0.878), smoothstep(0.45, 0.95, vAccent));
+        diffuseColor.rgb = mix(shellCol, accentCol, smoothstep(0.18, 0.55, vAccent));`)
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        // Rim: brightest object at cruise, 1.5 at grazing (§4.2/§4.3).
+        float rimF = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 3.2) * (1.0 - 0.55 * vAccent);
+        totalEmissiveRadiance += vec3(1.0, 0.945, 0.878) * rimF * 1.5;
+        totalEmissiveRadiance += mix(vec3(1.0, 0.416, 0.302), vec3(1.0, 0.945, 0.878), vAccent) * smoothstep(0.3, 1.0, vAccent) * 1.1;`);
+  };
+  mat.customProgramCacheKey = () => "nova-hero-v3";
+  mat.needsUpdate = true;
+  return mat;
+}
 
 export class HeroModel {
   constructor(url = HERO_ASSET_URL) {
@@ -43,6 +171,7 @@ export class HeroModel {
     this._anchorBone = null;
     this._swapT = 0;
     this._speedN = 0;
+    this.material = null;
 
     try {
       new GLTFLoader().load(url, (gltf) => this._onLoad(gltf), undefined, (err) => this._onError(err));
@@ -53,22 +182,155 @@ export class HeroModel {
 
   _onLoad(gltf) {
     const model = gltf.scene;
-    const seenMaterials = new Set();
+    model.updateMatrixWorld(true);
+
+    // Collect the skinned primitives; the head mesh (face + hair blob) is
+    // dropped - the helmet below replaces it.
+    const prims = [];
+    const allPrims = [];
+    let skeleton = null;
+    let bindMatrix = null;
     model.traverse((o) => {
-      if (!o.isMesh) return;
-      o.castShadow = true;
-      o.frustumCulled = false; // skinned bounds move with the pose
-      // Gentle self-illumination so the dark robe still reads against the neon
-      // canyon at chase distance (same map, low intensity, no extra texture).
-      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-        if (!m || seenMaterials.has(m) || !m.map) continue;
-        seenMaterials.add(m);
-        m.emissiveMap = m.map;
-        m.emissive.setHex(0xffffff);
-        m.emissiveIntensity = 0.14;
-        m.needsUpdate = true;
-      }
+      if (!o.isSkinnedMesh) return;
+      allPrims.push(o);
+      if (!skeleton) { skeleton = o.skeleton; bindMatrix = o.bindMatrix; }
+      if (/head/i.test(o.name)) return;
+      prims.push(o);
     });
+    if (!skeleton || !prims.length) { this._onError(new Error("no skinned meshes")); return; }
+
+    let headIdx = -1, chestIdx = -1;
+    for (let i = 0; i < skeleton.bones.length; i++) {
+      const n = skeleton.bones[i].name;
+      if (n === "head") headIdx = i;
+      if (n === "chest") chestIdx = i;
+    }
+    if (headIdx < 0) headIdx = 0;
+    if (chestIdx < 0) chestIdx = 0;
+
+    // Bind-space bone frames (mesh space = rig space; all mesh nodes share the
+    // rig's identity transform). inverse(IBM) = bone world matrix at bind.
+    const headBind = new THREE.Matrix4().copy(skeleton.boneInverses[headIdx]).invert();
+    const chestBind = new THREE.Matrix4().copy(skeleton.boneInverses[chestIdx]).invert();
+    const headPos = new THREE.Vector3().setFromMatrixPosition(headBind);
+    const chestPos = new THREE.Vector3().setFromMatrixPosition(chestBind);
+
+    const acc = makeAccumulator();
+    let bodyStart = -1, bodyCount = 0;
+    for (const o of prims) {
+      if (/body/i.test(o.name)) { bodyStart = acc.count; bodyCount = o.geometry.getAttribute("position").count; }
+      appendSkinned(acc, o.geometry, 0);
+    }
+    // Taper the robe: the mage's bell hem is what makes the hero a blob. Below
+    // the belt, pull x/z in toward the legs so the silhouette narrows to the
+    // boots (§4.2 "taper to boots"). Weights are untouched, so the skirt still
+    // follows the hips; only the bind-space shape changes.
+    if (bodyStart >= 0) {
+      for (let i = bodyStart; i < bodyStart + bodyCount; i++) {
+        const y = acc.pos[i * 3 + 1];
+        const k = y < 1.0 ? 0.74 + 0.26 * clamp01((y - 0.42) / 0.58) : 1;
+        acc.pos[i * 3] *= k;
+        acc.pos[i * 3 + 2] *= k;
+        acc.nor[i * 3] *= 1 / k;
+        acc.nor[i * 3 + 2] *= 1 / k;
+        const nl = Math.hypot(acc.nor[i * 3], acc.nor[i * 3 + 1], acc.nor[i * 3 + 2]) || 1;
+        acc.nor[i * 3] /= nl; acc.nor[i * 3 + 1] /= nl; acc.nor[i * 3 + 2] /= nl;
+      }
+    }
+
+    // --- helmet: helmet-first, no face (§4.2) --------------------------------
+    // hc sits above the head bone; every piece is rigid-bound to it.
+    const hc = headPos.clone().add(new THREE.Vector3(0, 0.18, 0));
+    const helmetM = new THREE.Matrix4().makeTranslation(hc.x, hc.y, hc.z);
+    const localM = (x, y, z, rx = 0, ry = 0, rz = 0) => helmetM.clone()
+      .multiply(new THREE.Matrix4().makeTranslation(x, y, z))
+      .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
+    // faceted crown: low-segment cap, flat normals -> deliberate, not a bald ball
+    const dome = flat(new THREE.SphereGeometry(0.27, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.60));
+    dome.scale(1.0, 1.10, 1.16);
+    appendGeometry(acc, dome, helmetM, headIdx, 0.04);
+    // nape shell closes the back of the helmet down past the brow
+    const nape = flat(new THREE.SphereGeometry(0.265, 8, 5, Math.PI * 0.5, Math.PI, Math.PI * 0.18, Math.PI * 0.72));
+    nape.scale(1.0, 1.05, 1.12);
+    appendGeometry(acc, nape, helmetM, headIdx, 0.04);
+    // brow ridge juts over the visor
+    const brow = new THREE.BoxGeometry(0.42, 0.055, 0.12);
+    appendGeometry(acc, brow, localM(0, 0.075, 0.20, -0.18), headIdx, 0.12);
+    // wraparound visor band - the one bright horizontal the helmet needs. The
+    // rig faces +Z in its own frame (the model group flips it by PI).
+    const visor = new THREE.CylinderGeometry(0.272, 0.262, 0.10, 16, 1, true, -1.28, 2.56);
+    appendGeometry(acc, visor, localM(0, -0.035, 0.015, -0.10), headIdx, 1.0);
+    // jaw guard: tapered wedge under the visor
+    const jaw = new THREE.CylinderGeometry(0.20, 0.145, 0.16, 6, 1, false, -1.2, 2.4);
+    jaw.rotateY(-Math.PI / 2);
+    appendGeometry(acc, jaw, localM(0, -0.135, 0.10, 0.22), headIdx, 0.10);
+    // ear discs anchor the helmet sides
+    for (const side of [-1, 1]) {
+      const ear = new THREE.CylinderGeometry(0.075, 0.075, 0.05, 8);
+      ear.rotateZ(Math.PI / 2);
+      appendGeometry(acc, ear, localM(side * 0.255, -0.01, 0.02), headIdx, 0.25);
+    }
+    // crest: swept twin-spike fin, the 64 px top notch. Two thin blades splayed
+    // into a V so the crest reads from BEHIND (the chase view), not just side-on.
+    const crestShape = new THREE.Shape();
+    crestShape.moveTo(-0.18, 0.0);
+    crestShape.lineTo(0.22, 0.0);
+    crestShape.lineTo(0.10, 0.28);
+    crestShape.lineTo(0.02, 0.20);
+    crestShape.lineTo(-0.08, 0.36);
+    crestShape.lineTo(-0.21, 0.12);
+    crestShape.closePath();
+    for (const side of [-1, 1]) {
+      const crest = new THREE.ExtrudeGeometry(crestShape, { depth: 0.055, bevelEnabled: false });
+      crest.translate(0, 0, -0.0275);
+      const crestM = helmetM.clone()
+        .multiply(new THREE.Matrix4().makeTranslation(side * 0.035, 0.18, 0.02))
+        .multiply(new THREE.Matrix4().makeRotationZ(side * 0.26))
+        .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2));
+      appendGeometry(acc, crest, crestM, headIdx, 0.85);
+    }
+    // chest emblem: one warm diamond, the only saturated dot on the torso
+    const gem = new THREE.OctahedronGeometry(0.07);
+    gem.scale(0.8, 1.2, 0.35);
+    appendGeometry(acc, gem, new THREE.Matrix4().makeTranslation(chestPos.x, chestPos.y + 0.10, chestPos.z + 0.36), chestIdx, 1.0);
+
+    // --- shoulder blades: the 40%-height silhouette line -------------------
+    for (const side of [-1, 1]) {
+      const padShape = new THREE.Shape();
+      padShape.moveTo(-0.14, -0.08);
+      padShape.lineTo(0.16, -0.03);
+      padShape.lineTo(0.12, 0.08);
+      padShape.lineTo(-0.11, 0.06);
+      padShape.closePath();
+      const pad = new THREE.ExtrudeGeometry(padShape, { depth: 0.24, bevelEnabled: false });
+      pad.translate(0, 0, -0.12);
+      pad.rotateY(Math.PI / 2); // blade runs front-back, flares in X
+      const padM = new THREE.Matrix4().makeTranslation(chestPos.x + side * 0.29, chestPos.y + 0.14, chestPos.z)
+        .multiply(new THREE.Matrix4().makeRotationZ(side * -0.40));
+      appendGeometry(acc, pad, padM, chestIdx, 0.22);
+      // warm leading edge on each pad: a thin strip, not a white slab
+      const edge = new THREE.BoxGeometry(0.035, 0.05, 0.26);
+      const edgeM = new THREE.Matrix4().makeTranslation(chestPos.x + side * 0.41, chestPos.y + 0.19, chestPos.z)
+        .multiply(new THREE.Matrix4().makeRotationZ(side * -0.40));
+      appendGeometry(acc, edge, edgeM, chestIdx, 1.0);
+    }
+
+    const geo = buildGeometry(acc);
+    const srcMat = prims[0].material;
+    this.material = patchHeroMaterial(srcMat);
+    const merged = new THREE.SkinnedMesh(geo, this.material);
+    merged.name = "Nova_Shell";
+    merged.castShadow = true;
+    merged.frustumCulled = false; // skinned bounds move with the pose
+    merged.bind(skeleton, bindMatrix);
+    merged.bindMode = prims[0].bindMode;
+    merged.position.copy(prims[0].position);
+    merged.rotation.copy(prims[0].rotation);
+    merged.scale.copy(prims[0].scale);
+    for (const o of allPrims) o.parent.remove(o);
+    model.getObjectByName("Rig_Medium")?.add(merged) ?? model.add(merged);
+    this._shell = merged;
+
     this._model = model;
     this._pivot.add(model);
 
@@ -76,7 +338,7 @@ export class HeroModel {
     for (const clip of gltf.animations) {
       if (!clip.name) continue;
       const action = this._mixer.clipAction(clip);
-      const looping = clip.name in LOOP_CLIP || clip.name === "idle" || clip.name === "cruise" || clip.name === "climb" || clip.name === "brake";
+      const looping = clip.name in LOOP_CLIP;
       action.setLoop(looping ? THREE.LoopRepeat : THREE.LoopOnce, looping ? Infinity : 1);
       action.clampWhenFinished = !looping;
       action.enabled = true;
@@ -185,7 +447,7 @@ export class HeroModel {
     const m = bone.matrixWorld;
     for (let c = 0; c < cols; c++) {
       const u = cols > 1 ? c / (cols - 1) : 0.5;
-      anchors[c].set((u - 0.5) * CAPE_HALF_WIDTH * 2, 0.12, -0.18).applyMatrix4(m);
+      anchors[c].set((u - 0.5) * CAPE_HALF_WIDTH * 2, 0.14, -0.20).applyMatrix4(m);
     }
     return true;
   }
