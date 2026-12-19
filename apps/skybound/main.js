@@ -604,7 +604,7 @@ function clearTransientInput() {
   ixSm = 0; iySm = 0; // SB-042: the single intent ramp restarts neutral
   dashQueued = false;
   strikeQueued = false; // SB-037: no queued strike across pause/run boundaries
-  camYawOffset = 0; camPitchOffset = 0; camDragId = null; // SB-042: no stuck camera look
+  camYawOffset = 0; camPitchOffset = 0; camDragId = null; camStickHeld = false; // SB-042: no stuck camera look
   touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.brake = false; touch.boost = false;
   els.stick?.classList.remove("on");
   els.dashBtn?.classList.remove("pressed");
@@ -627,7 +627,9 @@ function startRun() {
   els.pauseOverlay.classList.add("hidden");
   els.playBtn.blur?.();
   popup("GO!", null, "great");
-  showPrompt("AUTO-CRUISE · A/D TURN · W/S CLIMB/DIVE"); // SB-042: one contextual prompt
+  // One contextual prompt, device-appropriate and short enough for 390 px.
+  const coarse = (() => { try { return matchMedia("(pointer:coarse)").matches; } catch { return false; } })();
+  showPrompt(coarse ? "STICK STEERS · AUTO-CRUISE" : "A/D TURN · W/S CLIMB/DIVE");
   showFeatherHint(); // SB-012: first-run only (localStorage flag), fine pointers only
 }
 function endRun() {
@@ -979,7 +981,7 @@ const PADMAP = Object.freeze({
 /* SB-042 camera look: mouse drag / right stick / right-half drag. This block
    writes ONLY the camera orbit offsets (consumed by updateCamera v4); it can
    never touch ix/iy. Pointer lock and the CLICK TO AIM chip are gone. */
-let camDragId = null, camDragX = 0, camDragY = 0;
+let camDragId = null, camDragX = 0, camDragY = 0, camStickHeld = false;
 canvas.addEventListener("pointerdown", (e) => {
   if (e.pointerType !== "mouse" || state !== "playing" || photoMode) return;
   camDragId = e.pointerId; camDragX = e.clientX; camDragY = e.clientY;
@@ -1185,6 +1187,14 @@ function readInput(dt = 0) {
   const step = d / CONTROL_V4.INPUT_RAMP;
   ixSm = rampTo(ixSm, ixT, step);
   iySm = rampTo(iySm, iyT, step);
+
+  // §2.3: right stick / mouse drag move the CAMERA only - never ix/iy.
+  const rx = padRaw(pad, 2), ry = padRaw(pad, 3);
+  camStickHeld = Math.abs(rx) > 0 || Math.abs(ry) > 0;
+  if (camStickHeld) {
+    camYawOffset -= rx * 2.2 * d;
+    camPitchOffset = THREE.MathUtils.clamp(camPitchOffset - ry * 1.6 * d, -0.6, 0.6);
+  }
 
   // ---- buttons: each key does exactly one job (§2.3) ----
   const padBoost = (pad?.buttons[7]?.value || 0) > 0.25;
@@ -1491,7 +1501,7 @@ function updateCamera(dt) {
   _camPathFwd.set(_camFwd.x * pc + _camFwd.z * ps, 0, -_camFwd.x * ps + _camFwd.z * pc).normalize();
 
   // --- optional camera look (mouse drag / right stick); auto-recenters ---
-  if (camDragId === null) {
+  if (camDragId === null && !camStickHeld) {
     const recenter = 1 - Math.exp(-CONTROL_V4.CAM_RECENTER_RATE * dt);
     camYawOffset += (0 - camYawOffset) * recenter;
     camPitchOffset += (0 - camPitchOffset) * recenter;
@@ -1499,6 +1509,7 @@ function updateCamera(dt) {
 
   // --- desired chase position: closer + calmer ---
   camPush *= Math.exp(-12 * dt);
+  if (applied.reducedMotion) camPush = 0;
   const dist = CAM_DIST + CAM_DIST_SPEED * speedN - camPush;
   const height = CAM_HEIGHT + CAM_HEIGHT_SPEED * speedN;
   _camOffset.copy(_camPathFwd).multiplyScalar(-dist);
@@ -1571,9 +1582,10 @@ function updateCamera(dt) {
 
   // --- FOV: 58 base (+ user setting offset) + 8·speedN + dash, bounds 50-78 ---
   fovKick = THREE.MathUtils.clamp(fovKick, -6, 10) * Math.exp(-3 * dt);
-  const impact = fovImpact; fovImpact = 0; // exactly one frame
+  const impact = applied.reducedMotion ? 0 : fovImpact; fovImpact = 0; // exactly one frame
   const fovBase = THREE.MathUtils.clamp(CAM_FOV_BASE + (applied.fov - 62), 50, 70);
-  const targetFov = THREE.MathUtils.clamp(fovBase + speedN * CAM_FOV_SPEED + fovKick + impact, CAM_FOV_MIN, CAM_FOV_MAX);
+  const fovExtra = applied.reducedMotion ? 0 : speedN * CAM_FOV_SPEED + fovKick + impact;
+  const targetFov = THREE.MathUtils.clamp(fovBase + fovExtra, CAM_FOV_MIN, CAM_FOV_MAX);
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-8 * dt));
     camera.updateProjectionMatrix();
