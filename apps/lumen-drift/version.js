@@ -1,8 +1,15 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.32.0";
+export const VERSION = "0.33.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.33.0",
+    notes: [
+      "Desktop finish for the shipping game: bloom on lights, a warmer grade and a soft vignette",
+      "The open-world v2 experiment was retired so the game has one focused home",
+    ],
+  },
   {
     version: "0.32.0",
     notes: [

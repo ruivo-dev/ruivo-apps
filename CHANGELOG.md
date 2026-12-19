@@ -4,6 +4,16 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.33.0 — 2026-12-19
+
+- Desktop post-processing for the shipping game (LD-065): new
+  `apps/lumen-drift/post.js` with bloom, contrast, saturation, split-tone and
+  vignette on the high quality tier (`?post=off` disables). The composite keeps
+  the game's linear output convention and the stats overlay reports the scene
+  pass, not the composite. Full gate + smoke pass with post active.
+- Open-world v2 slice retired (LD-064): `apps/lumen-drift-v2/`, its test
+  harness, portal card and v2slice art removed; history remains in git.
+
 ## 0.32.0 — 2026-12-19
 
 - LD-063 PC-quality pass for the open-world v2 slice:

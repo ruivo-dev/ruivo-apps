@@ -12,7 +12,8 @@
  * shrine, engine, windows, fireflies) is exactly what bloom flatters, and the
  * grade/vignette give the frame a deliberate finish instead of raw renderer
  * output. Desktop only: `?post=off` or a low profile falls back to the direct
- * render path.
+ * render path. Lumen Drift v1 writes linear colour to the canvas by design, so
+ * the composite deliberately performs no sRGB encode.
  */
 
 const VERTEX = `
@@ -65,24 +66,22 @@ const COMPOSITE_FRAGMENT = `
     vec3 bloom = texture2D(tBloom, vUv).rgb;
     c += bloom * uBloom;
     c *= uExposure;
-    // Gentle filmic shoulder + grade.
-    c = c / (c + vec3(0.72)) * 1.35;
-    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(l), c, uSaturation);
+    // Grade where the eye sees it: the canvas displays this linear buffer
+    // roughly as sqrt, so work in that space and return to linear.
+    vec3 d = sqrt(clamp(c, 0.0, 1.0));
+    d = mix(d, d * d * (3.0 - 2.0 * d), 0.4);
+    float l = dot(d, vec3(0.2126, 0.7152, 0.0722));
+    d = mix(vec3(l), d, uSaturation);
     // Warm highlights, cool shadows.
-    c += vec3(0.018, 0.012, 0.004) * smoothstep(0.35, 1.0, l);
-    c -= vec3(0.004, 0.006, 0.012) * (1.0 - smoothstep(0.0, 0.45, l));
-    vec2 d = vUv - 0.5;
-    float vig = 1.0 - dot(d, d) * uVignette;
-    c *= clamp(vig, 0.0, 1.0);
-    gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
-    // The scene target holds linear values (tone mapping already applied by
-    // the materials), so the final pass owns the sRGB encode.
-    #include <colorspace_fragment>
+    d += vec3(0.02, 0.012, 0.0) * smoothstep(0.5, 1.0, l);
+    d -= vec3(0.0, 0.004, 0.012) * (1.0 - smoothstep(0.0, 0.5, l));
+    vec2 dv = vUv - 0.5;
+    d *= clamp(1.0 - dot(dv, dv) * uVignette, 0.0, 1.0);
+    gl_FragColor = vec4(clamp(d * d, 0.0, 1.0), 1.0);
   }
 `;
 
-export function createPost({ THREE, renderer, scene, camera, bloom = 0.85, threshold = 0.72, vignette = 0.9, exposure = 1.02, saturation = 1.06 }) {
+export function createPost({ THREE, renderer, scene, camera, bloom = 0.4, threshold = 0.78, vignette = 0.9, exposure = 1.0, saturation = 1.12 }) {
   const quadScene = new THREE.Scene();
   const quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);
