@@ -88,6 +88,7 @@ const world = {
   boonIds: [], runBoons: [],
   embersEarned: 0, combo: 0, comboT: 0, hpLag: 100,
   toast: null,
+  combatClears: 0,
   bonusEarned: 0, runHeat: 0, runEliteRooms: 0, runBosses: 0, runFirstClears: 0,
   runStartedAt: 0, victory: false,
   token: null,
@@ -344,25 +345,50 @@ world.offerBoons = () => {
     }
   }
 
-  // A weapon tier-up IS the reward: one screen, one decision.
   const p = world.player;
-  const tier = Math.min(3, 1 + Math.floor((world.depth - 1) / 2));
-  if (p && tier > p.tier) {
-    const options = optionsFor(p.heroId, tier, p.evoIds || []);
+  const isCombat = rt === 'fight' || rt === 'elite' || rt === 'boss';
+  if (isCombat) world.combatClears++;
+  const rewardMoment = rt === 'boss' || world.combatClears % 2 === 1;
+
+  // Evolution is a reward, and it replaces the boon offer: one screen, one pick.
+  const nextTier = Math.min(3, p.tier + 1);
+  if (rewardMoment && world.depth >= 3 && nextTier > p.tier) {
+    const options = optionsFor(p.heroId, nextTier, p.evoIds || []);
     if (options.length) {
-      world.evoChoice = { options, index: 0, tier };
+      world.evoChoice = { options, index: 0, tier: nextTier };
       world.evoIndex = 0;
       audio.play('pick');
       music.setMood({ combat: 0 });
       return;
     }
-    p.tier = tier;
+    p.tier = nextTier;
+  }
+
+  if (!rewardMoment) {
+    // off-beat clears pay out instead of opening a screen
+    world.embersEarned += 12;
+    p.hp = Math.min(p.maxHp, p.hp + 6);
+    world.toast = { text: '+12 EMBERS', color: '#ffcf6d', t: 2 };
+    openNextDoors();
+    return;
   }
 
   world.choice = offerBoons(world.rng, world.boonIds, 3);
   audio.play('pick');
   music.setMood({ combat: 0 });
 };
+
+function openNextDoors() {
+  const ds = makeDoorState(world.runPlan, world.depth + 1, world.rng);
+  const types = new Set(ds.doors.map((d) => d.type));
+  if (types.size <= 1) {
+    // no real choice: walk straight in
+    world.doorState = null;
+    enterChamber(world.depth + 1, ds.doors[0].type);
+  } else {
+    world.doorState = ds;
+  }
+}
 
 world.playerDied = () => {
   if (world.dead) return;
@@ -420,6 +446,7 @@ function newRun(heroId = 'ember') {
   world.combo = 0;
   world.comboT = 0;
   world.toast = null;
+  world.combatClears = 0;
   world.hpLag = world.player.maxHp;
   world.dead = false;
   world.choice = null;
@@ -470,7 +497,7 @@ function pickBoon(i) {  const b = world.choice && world.choice[i];
   audio.play('boon');
   music.setMood({ combat: 0 });
   world.toast = { text: b.name.toUpperCase(), color: '#ffcf6d', t: 2 };
-  world.doorState = makeDoorState(world.runPlan, world.depth + 1, world.rng);
+  openNextDoors();
 }
 
 let lastCombat = -1;
@@ -492,7 +519,7 @@ function resolveRest(i) {
   if (!res.ok) return;
   if (res.rerollBoons) world.rerollNextBoons = true;
   audio.play('pick');
-  world.doorState = makeDoorState(world.runPlan, world.depth + 1, world.rng);
+  openNextDoors();
 }
 
 function buyShop(i) {
@@ -580,7 +607,7 @@ function tick() {
         world.toast = { text: res.evo.name.toUpperCase(), color: '#ffe28a', t: 2 };
       }
       world.evoChoice = null;
-      world.doorState = makeDoorState(world.runPlan, world.depth + 1, world.rng);
+      openNextDoors();
     }
     return;
   }
@@ -620,7 +647,7 @@ function tick() {
     if (input.tap('cast')) world.chamber.rerollShop(world);
     if (input.tap('confirm') || input.tap('light')) {
       world.chamber.leaveShop();
-      world.doorState = makeDoorState(world.runPlan, world.depth + 1, world.rng);
+      openNextDoors();
     }
     return;
   }
