@@ -87,6 +87,13 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-037 boss-fight wiring** (`44846af`, merged): BOSS HUD (segmented HP,
+  phase pips), strike input (J/click/gamepad X/touch STRIKE) → damage via
+  `strikeContact` with hitstop/i-frames/hit ticks, telegraph edge warning,
+  slam hit (−150, knockback) vs dodge (+150), phase banner + grade flash +
+  thunder, victory (bossDefeat, +2000, WARDEN DOWN), Classic gating.
+  31/31 CDP checks, zero console errors. Deploys with v0.10.0.
+
 - **SB-039 R2 redesign spec** (`6413df7`, merged): harsh evidence-based
   teardown + control spec v4 (tuning table), fun loop v2 (flow/overdrive/
   link, reward cadence, cut list), art fixes, implementation plan, and a
