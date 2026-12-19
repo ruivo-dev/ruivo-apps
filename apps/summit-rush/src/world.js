@@ -1804,11 +1804,11 @@ export class World {
       ring.position.set(x, y, z);
       // Detection radius shrinks with difficulty - shrink the visible gate too.
       ring.scale.setScalar(radius / 13);
-      const aheadX = this.#ringPathX(z - 40);
-      const yaw = Math.atan2(aheadX - x, -40);
-      ring.rotation.y = yaw;
+      // Every gate faces the same way - straight down the valley - so the
+      // slalom reads consistently instead of twisting with the path.
+      ring.rotation.y = 0;
 
-      const normal = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      const normal = new THREE.Vector3(0, 0, 1);
       this.root.add(ring);
 
       // Soft halo so a gate reads as a light source from far away.
