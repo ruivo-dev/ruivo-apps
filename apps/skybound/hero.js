@@ -24,7 +24,9 @@ const NEAR_MISS_COOLDOWN = 1.4;
 const WALL_HIT_COOLDOWN = 0.4;
 
 const CAPE_COLS = 8, CAPE_ROWS = 6;
-const CAPE_W = 0.92, CAPE_L = 1.65;
+// SB-010: wider pin spacing (past the shoulder pivots at ±0.47) + longer cape so
+// it clears the torso silhouette from the chase cam instead of bunching at the pins.
+const CAPE_W = 1.14, CAPE_L = 2.25;
 const CAPE_DX = CAPE_W / (CAPE_COLS - 1), CAPE_DY = CAPE_L / (CAPE_ROWS - 1);
 const CAPE_ITER = 3;
 
@@ -145,13 +147,22 @@ export class Hero {
     for (let i = 0; i < n; i++) { this._capePos.push(new THREE.Vector3()); this._capePrev.push(new THREE.Vector3()); }
     this._capeCons = [];
     const idx = (c, r) => r * CAPE_COLS + c;
-    const diag = Math.hypot(CAPE_DX, CAPE_DY);
+    // SB-010: trapezoid rest shape — rows widen toward the tip (x1.35) so the
+    // cape reads as a flared superhero silhouette from behind instead of a
+    // constant-width ribbon. Rest lengths come from the flared rest grid;
+    // pins stay at CAPE_W spacing on the top row.
+    const restX = (c, r) => {
+      const w = CAPE_W * (1 + 0.35 * (r / (CAPE_ROWS - 1)));
+      return -w / 2 + c * (w / (CAPE_COLS - 1));
+    };
+    const restLen = (c1, r1, c2, r2) =>
+      Math.hypot(restX(c2, r2) - restX(c1, r1), (r2 - r1) * CAPE_DY);
     for (let r = 0; r < CAPE_ROWS; r++) for (let c = 0; c < CAPE_COLS; c++) {
-      if (c < CAPE_COLS - 1) this._capeCons.push([idx(c, r), idx(c + 1, r), CAPE_DX]);
-      if (r < CAPE_ROWS - 1) this._capeCons.push([idx(c, r), idx(c, r + 1), CAPE_DY]);
+      if (c < CAPE_COLS - 1) this._capeCons.push([idx(c, r), idx(c + 1, r), restLen(c, r, c + 1, r)]);
+      if (r < CAPE_ROWS - 1) this._capeCons.push([idx(c, r), idx(c, r + 1), restLen(c, r, c, r + 1)]);
       if (c < CAPE_COLS - 1 && r < CAPE_ROWS - 1) {
-        this._capeCons.push([idx(c, r), idx(c + 1, r + 1), diag]);
-        this._capeCons.push([idx(c + 1, r), idx(c, r + 1), diag]);
+        this._capeCons.push([idx(c, r), idx(c + 1, r + 1), restLen(c, r, c + 1, r + 1)]);
+        this._capeCons.push([idx(c + 1, r), idx(c, r + 1), restLen(c + 1, r, c, r + 1)]);
       }
     }
 
@@ -174,7 +185,7 @@ export class Hero {
   }
 
   _capeAnchor(col, out) {
-    out.set(-CAPE_W / 2 + col * CAPE_DX, 0.8, 0.34);
+    out.set(-CAPE_W / 2 + col * CAPE_DX, 0.8, 0.4);
     out.applyQuaternion(this.group.quaternion);
     out.add(this.group.position);
     return out;
@@ -183,7 +194,8 @@ export class Hero {
   _resetCape() {
     for (let r = 0; r < CAPE_ROWS; r++) for (let c = 0; c < CAPE_COLS; c++) {
       const i = r * CAPE_COLS + c;
-      this._tmp.set(-CAPE_W / 2 + c * CAPE_DX, 0.8 - r * CAPE_DY, 0.36 + r * 0.04);
+      const w = CAPE_W * (1 + 0.35 * (r / (CAPE_ROWS - 1))); // flared rest grid (see _buildCape)
+      this._tmp.set(-w / 2 + c * (w / (CAPE_COLS - 1)), 0.8 - r * CAPE_DY, 0.42 + r * 0.04);
       this._tmp.applyQuaternion(this.group.quaternion).add(this.group.position);
       this._capePos[i].copy(this._tmp);
       this._capePrev[i].copy(this._tmp);
@@ -213,14 +225,20 @@ export class Hero {
   _updateCape(dt) {
     const steps = clamp(Math.ceil(dt / (1 / 120)), 1, 4);
     const h = dt / steps, h2 = h * h;
-    const damp = Math.exp(-3.2 * h);
+    // extra damping right after a dash/wall kick eats the whip energy so the
+    // cape stretches flat-back and settles instead of flipping over the pins
+    const damp = Math.exp(-(4.0 + this._capeSnapped * 9) * h);
     const t = this._time;
     const v = this.velocity;
     // wind blows opposite hero velocity; cape streams behind and sags under its
-    // own weight, so at cruise it trails back-and-down (readable from chase cam)
-    const windX = -v.x * 0.8, windY = -v.y * 0.3, windZ = -v.z * 0.8;
+    // own weight, so at cruise it trails back-and-down (readable from chase cam).
+    // SB-010: wind weaker + sag stronger than the old 0.8/-13 pairing — at ~0.8x
+    // velocity the cape blew almost straight back at the chase camera and
+    // foreshortened into a blob at the shoulders; ~43deg below horizontal at
+    // cruise keeps its length on screen and clear of the torso silhouette.
+    const windX = -v.x * 1.05, windY = -v.y * 0.3, windZ = -v.z * 1.05;
     const speed = v.length();
-    const turbBase = 3 + speed * 0.22 + this._capeSnapped * 26;
+    const turbBase = 2.5 + speed * 0.2 + this._capeSnapped * 6;
 
     for (let s = 0; s < steps; s++) {
       // pin top row to shoulders
@@ -234,12 +252,23 @@ export class Hero {
         const row = Math.floor(i / CAPE_COLS), col = i % CAPE_COLS;
         const rowFrac = row / (CAPE_ROWS - 1);
         const turb = turbBase * rowFrac;
-        const ax = windX + Math.sin(t * 7.3 + col * 1.7 + row * 1.3 + s) * turb;
-        const ay = -13 + windY * 0.4 + Math.sin(t * 9.1 + row * 2.2 + col * 0.6) * turb * 0.7;
-        const az = windZ + Math.cos(t * 8.2 + col * 2.1 + row * 0.9) * turb * 0.6;
-        const vx = (p.x - pv.x) * damp, vy = (p.y - pv.y) * damp, vz = (p.z - pv.z) * damp;
+        const ax = windX + Math.sin(t * 7.3 + col * 1.7 + row * 1.3 + s) * turb * 0.85;
+        // vertical turbulence kept low: at the old 0.7x it lifted/curled the tip
+        // back up over the shoulders after a dash instead of snapping flat-back
+        const ay = -19 + windY * 0.5 + Math.sin(t * 9.1 + row * 2.2 + col * 0.6) * turb * 0.42;
+        // ripple travels pin->tip (phase walks down the rows) + flutter across cols
+        const az = windZ + Math.sin(t * 9.0 - row * 1.6 + col * 0.7) * turb * 0.75;
+        // SB-010: damp velocity RELATIVE to the hero, not absolute. Absolute
+        // damping reads as a ~3.2x headwind on co-moving points (at cruise
+        // ~118 accel vs 19 gravity) and blew the cape flat toward the chase
+        // camera — the bunching. Relative damping leaves that job to the
+        // explicit wind term above, so sag/wind ratio actually sets the angle.
+        const vx = (p.x - pv.x - v.x * h) * damp + v.x * h;
+        const vy = (p.y - pv.y - v.y * h) * damp + v.y * h;
+        const vz = (p.z - pv.z - v.z * h) * damp + v.z * h;
         pv.copy(p);
         p.x += vx + ax * h2; p.y += vy + ay * h2; p.z += vz + az * h2;
+        if (p.y < 0.12) p.y = 0.12; // never drape through the ground plane
       }
       for (let it = 0; it < CAPE_ITER; it++) {
         for (let k = 0; k < this._capeCons.length; k++) {
@@ -257,6 +286,9 @@ export class Hero {
         for (let c = 0; c < CAPE_COLS; c++) { // re-pin after each iteration
           this._capeAnchor(c, this._tmp);
           this._capePos[c].copy(this._tmp);
+        }
+        for (let i = CAPE_COLS; i < this._capePos.length; i++) {
+          if (this._capePos[i].y < 0.12) this._capePos[i].y = 0.12;
         }
       }
     }
@@ -301,7 +333,7 @@ export class Hero {
       this._dashCd = DASH_COOLDOWN / upD;
       this._dashT = this._dashCd;
       this._capeSnapped = 1;
-      this._capeKick(this._tmp.set(-this._dashDir.x, -this._dashDir.y, -this._dashDir.z), 0.09);
+      this._capeKick(this._tmp.set(-this._dashDir.x, -this._dashDir.y, -this._dashDir.z), 0.03);
       this._eventData.speed = sp;
       this.onEvent("dash", this._eventData);
     }
@@ -340,7 +372,7 @@ export class Hero {
             v.addScaledVector(this._normal, impact * 0.16); // small bounce off
             if (this._time >= this._wallHitReadyAt) {
               this._wallHitReadyAt = this._time + WALL_HIT_COOLDOWN;
-              this._capeKick(this._normal, 0.07); // cape flings along the push-out
+              this._capeKick(this._normal, 0.05); // cape flings along the push-out
               this._eventData.speed = impact;
               this.onEvent("wallHit", this._eventData);
             }
