@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.23.0";
+export const VERSION = "0.24.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.24.0",
+    notes: [
+      "Flora v3 (LD-053): hero silhouettes read at 50m and 150m - mid cards scale to species height with layered foliage clusters, and pine near meshes grow merged lobed boughs",
+      "Flora and rocks seat on the lowest ground under their footprint, with a grounding audit covering every prop",
+      "Open-world v2 slice: pads are cleared of flora with raw-terrain agreement across all 1,435 instances; flora stays within 14 draw calls",
+    ],
+  },
   {
     version: "0.23.0",
     notes: [

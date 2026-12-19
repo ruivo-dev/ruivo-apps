@@ -5,17 +5,17 @@ plain `git pull`. Everything below is committed and pushed.
 
 ## Live
 
-- **v0.23.0** is live:
+- **v0.24.0** is live:
   - shipping game at <https://apps.ruivo.dev/lumen-drift/> (unchanged apart
-    from the version bump since v0.22.0; verify with
+    from the version bump since v0.23.0; verify with
     `curl https://apps.ruivo.dev/lumen-drift/version.js`);
   - open-world **v2 vertical slice** at
     <https://apps.ruivo.dev/lumen-drift-v2/> (experimental, standalone app);
-  - portal card for the slice added in `portal/index.html`.
+  - portal card for the slice in `portal/index.html`.
 
-## Open-world wave 1 — merged into `lumen-drift`
+## Completed waves
 
-All of LD-044…LD-051 are merged (`87380ab`) and marked `done`:
+### Wave 1 — LD-044…LD-051 (merged `87380ab`)
 
 | Item | Artefact |
 | --- | --- |
@@ -26,13 +26,11 @@ All of LD-044…LD-051 are merged (`87380ab`) and marked `done`:
 | LD-048 | `apps/lumen-drift/placement2.js` — hamlet/shrine/flying-house grammar |
 | LD-049 | `apps/lumen-drift/explore2.js` — discovery atlas, vistas, routes, postcards |
 
-## Wave 2 — vertical slice landed (LD-052 + LD-054 done)
-
-Merged via `ws36-slice` (`cfd232d` → merge `4621130`):
+### Wave 2 — vertical slice (LD-052 + LD-054, merged `4621130`, v0.23.0)
 
 - **New app `apps/lumen-drift-v2/`**: `main.js`, `index.html`, `models.js`,
   `flora-prototype.js`, `terrain-adapter.js`, `gltf-loader.js` and
-  `assets/library/` (CC0, 1.5 MB). Builds to `dist/lumen-drift-v2/`.
+  `assets/library/` (CC0, 1.3 MB). Builds to `dist/lumen-drift-v2/`.
 - **Terrain/flight**: terrain2 chunked 192u streaming tiles (LOD 24/12/6 segs),
   valley carving, pads flattened into the ground, 280u ceiling, altitude
   camera/fog scaling, thermal columns with lift + particles, soft world rim,
@@ -40,39 +38,68 @@ Merged via `ws36-slice` (`cfd232d` → merge `4621130`):
 - **Structures**: grammar-placed 6-house Mosslight Hamlet at stage z≈220, mega
   mooring spire with flying house 52u above the pad (tethers, bob/drift) and
   Lantern Shrine; merged opaque + additive glow meshes; hamlet paths.
-- **Flora**: LD-047 LOD rings on terrain2, survey shifted to the stage centre,
-  score 1,435 instances; library pine LOD0, fern LOD2, moss rock LOD2 (LOD2
-  chosen to hold the triangle budget); slope gate compressed ×0.45 for
-  terrain2's steep banks.
 - **Explore**: explore2 28-entry atlas, first-light discovery goal, optional
   Lantern → Sky-Harbour route, 2D atlas minimap + `M` atlas overlay.
-- **Measured budget** (mid tier, SwiftShader, frozen poses): valley 60 calls /
-  89k tris; hamlet 53-54 / 69-71k; skyhouse 57-58 / 44-46k; summit 66 / 24k —
-  inside the design gate ≤70 calls / ≤250k tris and below the mobile 120k
-  tris target; v0.22.0 mobile mid measured 80 calls / 112k tris. Absolute fps
-  on a real phone is still unverified (Pi runs SwiftShader).
-- **Evidence**: `docs/art/openworld/v2slice-*.png` (roads: valley, hamlet,
-  shrine, skyhouse, mooring, summit, thermal, atlas, mobile-valley) and
-  `scripts/test-v2.mjs` (headless gate, zero console errors).
 - **LD-054**: terrain2 valley mask + sky-anchor queries (`isSkyAnchor`,
-  clearance 60u) and the 2D atlas minimap replacement in the v2 slice; no
-  `canyonCenter` code in `apps/lumen-drift-v2/`.
-- Decision: shipping game stays at `/lumen-drift/` for now; the slice beats it
-  on the measurable gates but needs a real-device frame check and LD-053
-  polish before cutover.
+  clearance 60u); the slice minimap is the explore2 2D atlas (no
+  `canyonCenter`/z-bucket code in `apps/lumen-drift-v2/`).
+
+### Wave 3 — flora v3 polish (LD-053, merged `6ee5ab2`, v0.24.0)
+
+- **Hero silhouettes fixed + upgraded** (`experiments/flora/prototype.js` and
+  `apps/lumen-drift-v2/flora-prototype.js`):
+  - mid-ring crossed cards now scale by `def.height * inst.scale` (they were
+    ~1u tall, so 150m heroes disappeared into fog) and use 3 planes (6 tris);
+  - `drawPineCard` paints seven layered asymmetric bough clusters,
+    `drawParasolCard` adds two offset canopy clusters;
+  - mossPine's Kenney library mesh gets five lobed, vertex-coloured boughs
+    merged at load (204 → 524 tris, still one draw call). Card-overlay idea
+    was dropped to keep flora at ≤14 draw calls.
+- **Grounding**:
+  - `seatProp()` samples the footprint (8 rim + 4 inner points) and seats at
+    the lowest terrain sample minus `sink`;
+  - `stats().grounding` independent dense audit (12 rim + 6 inner + centre):
+    1,821 prototype props, max float **-0.0101u**, max embed beyond sink
+    **+0.0061u**; mossRock max float -0.1317u / +0.0214u;
+  - v2 slice uses pad-blended `groundAt` as flora `heightAt` and excludes pads
+    with a 4.0u margin (2.2u blend + 1.6u max footprint): 1,435 props, min pad
+    gap 3.59u, zero pad-blend overlap, zero raw-terrain2 mismatches.
+- **Evidence**: `docs/art/openworld/flora-v3-{parasolTree,mossPine,fernCrown}-{50m,150m}.png`
+  (regenerate with `node scripts/test-flora.mjs --silhouettes docs/art/openworld`)
+  and refreshed `v2slice-*.png` from `node scripts/test-v2.mjs . --shots`.
+- **Tests**: `scripts/test-flora.mjs` asserts grounding, ≤14 flora calls and
+  ≤120k scene tris; `scripts/test-v2.mjs` asserts the grounding audit,
+  pad-blend clearance and raw-terrain agreement.
+
+### Measured budget (v0.24.0, mid tier, SwiftShader, frozen poses)
+
+| View | Draw calls | Triangles |
+| --- | ---: | ---: |
+| valley | 60 | 94,552 |
+| hamlet | 54 | 77,336 |
+| shrine | 57 | 32,698 |
+| skyhouse | 58 | 54,804 |
+| mooring | 55 | 74,636 |
+| summit | 66 | 23,806 |
+| thermal | 54 | 29,370 |
+| mobile valley (390×844) | 60 | 94,552 |
+| mobile hamlet | 53 | 75,048 |
+| mobile skyhouse | 57 | 52,516 |
+
+All within the slice gate (≤70 calls, ≤250k tris) and the 120k mobile tris
+target; flora draw calls stay 14 (7 near + 6 mid + 1 far points in wide views).
+Absolute fps on a real phone remains unverified (Pi runs SwiftShader) → LD-055.
 
 ## Next steps, in order
 
-1. **LD-053** (todo, unclaimed) — flora v3 hero silhouettes + moss-rock
-   grounding on terrain2; also fixes flora sampling raw terrain heights vs
-   pad-flattened tiles, within the ≤14 flora calls budget.
-2. **Real-device frame check** of `/lumen-drift-v2/` at 390×844 mid tier
-   (30 fps target) — Pi SwiftShader cannot measure absolute fps.
-3. **LD-039** — cloud save auth token + conflict merge (unblocked; LD-038
-   deployed).
-4. Cutover plan when v2 replaces the shipping game: port meta/online/audio
-   and decide how `explore2`'s own storage key relates to old saves.
-5. **LD-021** — audio ear pass; needs a human on real speakers.
+1. **LD-055** (todo) — real-device 390×844 mid-tier frame check of
+   `/lumen-drift-v2/` (30 fps target; needs a physical phone / the user).
+   LD-053 increased mid-card fill and pine tris, so this must be re-measured.
+2. **LD-039** (todo, unblocked — LD-038 is done) — cloud save auth token and
+   conflict merge in the shipping online layer.
+3. **LD-056** (todo) — v2 cutover: port meta/online/audio layers, reconcile
+   `lumen-drift:explore2:v1` with legacy saves, keep rollback. Do after LD-055.
+4. **LD-021** (todo) — audio ear pass; needs a human on real speakers.
 
 ## Gate to run before any merge
 
@@ -80,7 +107,8 @@ Merged via `ws36-slice` (`cfd232d` → merge `4621130`):
 export PATH=/usr/bin:$PATH           # the ~/.local node shim is broken on the Pi
 bash scripts/build.sh
 for t in world onboarding meta net terrain2 placement2 explore; do node scripts/test-$t.mjs; done
-NODE_PATH=/home/ruivo/workspace/lumen-harness/node_modules node scripts/test-v2.mjs .
+NODE_PATH=/home/ruivo/workspace/lumen-harness/node_modules node scripts/test-flora.mjs --silhouettes docs/art/openworld
+NODE_PATH=/home/ruivo/workspace/lumen-harness/node_modules node scripts/test-v2.mjs . --shots
 node scripts/validate-assets.mjs
 NODE_PATH=/home/ruivo/workspace/lumen-harness/node_modules node scripts/smoke.mjs .   # 2-4 min on Pi
 ```

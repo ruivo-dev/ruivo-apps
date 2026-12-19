@@ -4,6 +4,26 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.24.0 — 2026-12-19
+
+- LD-053 flora v3: hero silhouettes now read at distance. Mid-ring crossed
+  cards scale to each species' height (a bug left them ~1u tall, so 150m
+  heroes vanished into fog), use 3 planes (6 tris) and layered asymmetric
+  foliage clusters; mossPine's Kenney library mesh gains five merged lobed
+  boughs (524 tris, same draw call), and parasol/pine cards break their
+  stacked-cone silhouettes. Evidence: `flora-v3-*-{50m,150m}.png`.
+- Grounding: every flora/rock prop samples its footprint (rim + inner ring)
+  and seats on the lowest terrain sample minus `sink`. The audit covers all
+  1,821 prototype props (max float -0.010u, max embed beyond sink 0.006u)
+  and all 1,435 v2 slice props; the slice excludes pads with a 4.0u margin
+  so every flora seat agrees with raw terrain2 (`groundAt` == `heightAt`).
+- Flora draw calls stay at the LD-047 ceiling of 14 (7 near + 6 mid + 1 far
+  points); slice mid-tier budget stays ~61 calls / 94k tris in the valley.
+  `scripts/test-flora.mjs` asserts grounding, <=14 calls and the 120k mobile
+  tri target; `scripts/test-v2.mjs` asserts grounding + pad clearance.
+- The shipping game at `/lumen-drift/` is unchanged apart from this version
+  bump; v2 stays experimental pending the real-device frame check (LD-055).
+
 ## 0.23.0 — 2026-12-19
 
 - Open-world v2 vertical slice (LD-052/LD-054) is playable at
