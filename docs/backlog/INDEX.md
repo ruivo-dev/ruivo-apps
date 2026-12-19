@@ -73,4 +73,4 @@ Updated: 2026-12-19 · 68 items
 | LD-065 | WS-10 | Desktop post-processing for the shipping game | done | orchestrator |
 | LD-066 | WS-OW | v1 art direction pass: terrain strata, scale hierarchy and hero models | todo | null |
 | LD-067 | WS-R | Controls: physical-key mapping and gentler keyboard look | done | orchestrator |
-| LD-068 | WS-R | Next-level v1: living world, progression depth and hero content | todo | null |
+| LD-068 | WS-R | Next-level v1: living world, progression depth and hero content | in-progress | null |

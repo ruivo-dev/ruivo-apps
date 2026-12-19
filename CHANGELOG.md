@@ -4,6 +4,15 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.37.0 — 2026-12-19
+
+- Living world day/night cycle (LD-068): a 10-minute cycle tints the shared
+  palette toward night (terrain and horizon darken, accent/orb glow stays),
+  the sky deepens to indigo and reveals a twinkling star field. Season colour
+  transitions keep running underneath; `?day=0..1` pins the phase and
+  `?cycle=off` freezes it, and `?debug=1` exposes `setDayPhase()`/`livingWorld()`.
+  Low/mid tiers get the same logic; smoke and the full unit gate pass.
+
 ## 0.36.0 — 2026-12-19
 
 - PC density pass: the high tier raises ecosystem/fauna radius and caps (×1.08
