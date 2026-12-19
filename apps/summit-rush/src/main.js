@@ -141,6 +141,16 @@ let outro = null; // { kind: "crash" | "finish", t } - hit-stop / runout before 
 let activeDaily = null;
 let ghostRecorder = null;
 let ghostPlayer = null;
+let chain = 0; // consecutive rings / near misses
+let chainAt = 0;
+let ringPoints = 0;
+let lastNearMisses = 0;
+const CHAIN_WINDOW = 5000; // ms to keep a chain alive
+const CHAIN_MAX = 8;
+
+function chainMultiplier() {
+  return Math.max(1, Math.min(chain, CHAIN_MAX));
+}
 
 function startRun(daily = null) {
   activeDaily = daily;
@@ -157,6 +167,10 @@ function startRun(daily = null) {
   score = 0;
   topSpeed = 0;
   outro = null;
+  chain = 0;
+  chainAt = 0;
+  ringPoints = 0;
+  lastNearMisses = 0;
 
   // Personal-best ghost (skipped on daily runs: different seed each day).
   ghostPlayer?.dispose();
@@ -252,6 +266,17 @@ function renderDaily() {
 dailyBtn?.addEventListener("click", () => startRun(dailyEntry()));
 renderDaily();
 
+// Accessibility: reduced camera shake, persisted in the profile.
+player.reduceMotion = !!profile.settings?.reducedMotion;
+hud.setMotionState(player.reduceMotion);
+document.getElementById("btn-motion")?.addEventListener("click", () => {
+  const on = !player.reduceMotion;
+  player.reduceMotion = on;
+  profile.settings = { ...(profile.settings || {}), reducedMotion: on };
+  saveProfile(profile);
+  hud.setMotionState(on);
+});
+
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -292,15 +317,37 @@ function frame(now) {
 
     const ring = world.checkRing(player.pos);
     if (ring) {
+      const now = performance.now();
+      chain = now - chainAt < CHAIN_WINDOW ? chain + 1 : 1;
+      chainAt = now;
       rings++;
-      hud.flashRing("RING +250");
+      const bonus = 250 * chainMultiplier();
+      ringPoints += bonus;
+      hud.flashRing(chain > 1 ? `RING ×${chainMultiplier()} +${bonus}` : `RING +${bonus}`);
       sound.ring();
+    } else if (performance.now() - chainAt > CHAIN_WINDOW && chain > 0) {
+      chain = 0;
+    }
+
+    // Near misses keep the chain alive (and score a little).
+    if (player.nearMisses > lastNearMisses) {
+      lastNearMisses = player.nearMisses;
+      chainAt = performance.now();
+      chain = Math.max(1, chain);
     }
 
     distance = Math.max(distance, COURSE.startZ - player.pos.z);
     topSpeed = Math.max(topSpeed, player.speed * 3.6);
-    score = Math.round(distance) + rings * 250 + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
-    hud.update({ speedKmh: player.speed * 3.6, altitude: player.altitude, score, distance, rings });
+    score = Math.round(distance) + ringPoints + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
+    hud.update({
+      speedKmh: player.speed * 3.6,
+      altitude: player.altitude,
+      score,
+      distance,
+      rings,
+      skim: player.skim,
+      combo: chain >= 2 ? chain : 0,
+    });
     sound.setSpeed(player.speed);
     speedLines.update(player, dt);
     chase.update(player, dt);

@@ -16,6 +16,7 @@ export function defaultProfile() {
     selectedCharacter: CHARACTERS[0].id,
     selectedMap: MAPS[0].id,
     daily: { date: null, best: 0 },
+    settings: { reducedMotion: false },
   };
 }
 

@@ -178,6 +178,7 @@ export class Hud {
     this.comboValue = $("combo-value");
     this.ringFlash = $("ring-flash");
     this.pullup = $("pullup");
+    this.skimEl = $("skim");
 
     // Progression instruments.
     this.hudLevel = $("hud-level");
@@ -332,7 +333,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -360,6 +361,11 @@ export class Hud {
       // The host owns combo timing when it passes a value each frame.
       this.comboExternal = true;
       this.#setCombo(combo);
+    }
+    if (skim != null && this.skimEl) {
+      const on = skim > 0.05;
+      this.skimEl.classList.toggle("hidden", !on);
+      if (on) this.skimEl.style.setProperty("--skim", skim.toFixed(2));
     }
 
     this.#checkCombo();
@@ -738,6 +744,14 @@ export class Hud {
     if (!this.dailyBtn) return;
     this.dailyBtn.textContent = text || "";
     this.dailyBtn.classList.toggle("hidden", !text);
+  }
+
+  // Accessibility: reduced camera shake.
+  setMotionState(reduced) {
+    const btn = $("btn-motion");
+    if (!btn) return;
+    btn.textContent = reduced ? "Reduce shake: on" : "Reduce shake: off";
+    btn.setAttribute("aria-pressed", String(!!reduced));
   }
 
   setSoundState(on) {
