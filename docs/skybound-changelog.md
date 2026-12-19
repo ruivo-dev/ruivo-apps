@@ -87,6 +87,14 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-041 feedback juice v3** (`acdfea8`+`a868c78`, merged): input
+  micro-feedback (thrust puff/brake flare/turn streak, 1 shared instanced
+  draw hidden when idle), pickup escalation tiers 0–4 with audio layers,
+  distinct event signatures, 4-voice SFX cap with priority stealing,
+  speed-band music with hysteresis, `setMix({music,sfx,ui})` and a hard
+  0.95 master ceiling. 104/104 harness, heap +128 KiB over 20k effects.
+  Main wiring of exact input audio = follow-up in SB-042+.
+
 - **SB-038 hero asset** (`7a32a5a`, merged): real rigged+animated CC0 hero
   (KayKit Adventurers 2.0 Mage, CC0, license saved) at **0.56 MB**
   `hero.glb` with one 512 atlas; vendored r187 `GLTFLoader`; new
