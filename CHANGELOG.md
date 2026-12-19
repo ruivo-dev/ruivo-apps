@@ -4,6 +4,24 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.28.0 — 2026-12-19
+
+- LD-058 optional accounts and cross-device cloud save sign-in:
+  - Backend (`pi4-homelab` `48bc0ea`, live): migration `005_accounts`
+    (`accounts`, `account_sessions`, `saves.account_id`); scrypt password
+    hashes with per-account salts; 192-bit session tokens stored as SHA-256
+    hashes and sent as `x-account-token`; 20 sessions per account; legacy saves
+    are linked with save-token/recovery proof and their token/recovery hashes
+    are discarded; linked saves refuse recovery (`409`).
+  - Client: hangar Account row (sign in / create account, save list with
+    restore, sign out, two-step revoke all). Sign-in on another device
+    switches profile, pulls, merges local+remote progress and pushes once.
+    Revoked/expired sessions clear locally and fall back to offline play;
+    signed-out play is unchanged.
+  - Tests: `test-net` account register/link/login/restore/merge/explicit save/
+    logout/revoke/expired/offline/account delete; smoke covers the offline
+    account form. Full release gate passes.
+
 ## 0.27.0 — 2026-12-19
 
 - LD-059 ghost moderation and expiry (backend + client coverage):
