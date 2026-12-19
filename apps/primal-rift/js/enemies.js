@@ -480,7 +480,7 @@ export class Enemy {
     this.hitT = 0.12;
 
     // poise
-    const poiseDmg = total * (opts.element === 'earth' ? 1.2 : 0.7);
+    const poiseDmg = total * (opts.element === 'earth' ? 1.2 : 0.7) * (opts.poiseMul || 1);
     this.poise -= poiseDmg;
     if (this.poise <= 0) {
       this.poise = this.maxPoise;

@@ -24,6 +24,8 @@ import {
 import { loadMeta, saveMeta, grantUnlock } from './save.js';
 import { makeHub, applyPermanent } from './hub.js';
 import { makeHubState, updateHub, drawHub } from './hub-ui.js';
+import { optionsFor, applyEvolution } from './evolutions.js';
+import { drawEvolutionChoice, updateEvolutionChoice } from './evolution-ui.js';
 
 // ---------------------------------------------------------------- canvases
 function makeCanvas(w, h) {
@@ -192,6 +194,9 @@ function zapLine(a, b) {
 
 world.damageEnemy = (e, dmg, ang, opts = {}) => {
   if (e.dead) return;
+  const f = (world.player && world.player.evoFlags) || {};
+  if (e.statuses && e.statuses.soak && f.soakedAmp) dmg *= 1 + f.soakedAmp;
+  if (e.statuses && e.statuses.mark && f.markedAmp) dmg *= 1 + f.markedAmp;
   const react = opts.element ? reactionFor(opts.element, e.statuses) : null;
   if (react) {
     dmg *= 1 + react.dmg;
@@ -373,10 +378,14 @@ function newRun(heroId = 'ember') {
   world.hero = hero;
   world.player = new Player(WW / 2, WH / 2, hero);
   if (world.hub) applyPermanent(world.player, world.hub);
+  world.player.evoIds = [];
+  world.player.evoFlags = {};
+  world.evoChoice = null;
   world.enemies = [];
   world.ragdolls = [];
   world.texts = [];
   world.projectiles = [];
+  world.pendingCastPool = null;
   world.depth = 1;
   world.boonIds = [];
   world.runBoons = [];
@@ -433,14 +442,18 @@ function nextChamber() {
 
 function syncWeaponTier() {
   const p = world.player;
-  if (!p) return;
+  if (!p || world.evoChoice) return;
   const tier = Math.min(3, 1 + Math.floor((world.depth - 1) / 2));
-  if (tier > p.tier) {
+  if (tier <= p.tier) return;
+  const options = optionsFor(p.heroId, tier, p.evoIds || []);
+  if (!options.length) {
     p.tier = tier;
-    world.addText(p.x, p.y - 28, 'WEAPON EVOLVED', '#ffe28a', 7);
-    world.particles.ring(p.x, p.y, '#ffe28a', 16, 90, 0.5);
-    world.audio.play('evolve');
+    return;
   }
+  world.evoChoice = { options, index: 0, tier };
+  world.evoIndex = 0;
+  audio.play('pick');
+  music.setMood({ combat: 0 });
 }
 
 function pickBoon(i) {  const b = world.choice && world.choice[i];
@@ -533,6 +546,24 @@ function tick() {
     return;
   }
 
+  if (world.evoChoice) {
+    const r = updateEvolutionChoice(input, world.evoChoice);
+    world.evoChoice.index = r.index;
+    world.evoIndex = r.index;
+    if (r.picked) {
+      const evo = world.evoChoice.options[r.index];
+      const res = applyEvolution(world.player, evo.id);
+      if (res.ok) {
+        world.player.tier = res.evo.tier;
+        world.addText(world.player.x, world.player.y - 28, 'WEAPON EVOLVED', '#ffe28a', 7);
+        world.particles.ring(world.player.x, world.player.y, '#ffe28a', 16, 90, 0.5);
+        world.audio.play('evolve');
+      }
+      world.evoChoice = null;
+    }
+    return;
+  }
+
   if (world.choice) {
     if (input.tap('b1')) pickBoon(0);
     else if (input.tap('b2')) pickBoon(1);
@@ -600,6 +631,15 @@ function tick() {
 
   particles.update(dt);
   updateTexts(dt);
+
+  if (world.pendingCastPool) {
+    world.pendingCastPool.t -= dt;
+    if (world.pendingCastPool.t <= 0) {
+      const pool = world.pendingCastPool;
+      world.pendingCastPool = null;
+      world.aoe(pool.x, pool.y, 34, 8 * world.player.stats.dmgMul, pool.element, { knock: 20 });
+    }
+  }
 
   if (world.comboT > 0) {
     world.comboT -= dt;
@@ -692,7 +732,17 @@ function updateProjectiles(dt) {
         pr.hitSet.add(e);
         if (pr.blast) { explodeSpell(pr); kill = true; break; }
         world.damageEnemy(e, pr.dmg, Math.atan2(pr.vy, pr.vx), { element: pr.element, knock: 80 });
-        if (!pr.pierce) { kill = true; break; }
+        if (pr.mark) applyStatus(e, 'mark', 1);
+        if (pr.shock) applyStatus(e, 'shock', 1);
+        if (pr.chainShot) {
+          const next = world.enemies.find((o) => !o.dead && o !== e && dist(e.x, e.y, o.x, o.y) < 90);
+          if (next) {
+            zapLine(e, next);
+            world.damageEnemy(next, pr.dmg * pr.chainShot, angleTo(e.x, e.y, next.x, next.y), { element: pr.element, noChain: true });
+          }
+        }
+        if (pr.pierceLeft > 0) pr.pierceLeft--;
+        else if (!pr.pierce) { kill = true; break; }
       }
     } else if (pr.from !== 'player' && !kill && p && p.alive) {
       if (dist(pr.x, pr.y, p.x, p.y) < pr.r + p.r) {
@@ -851,6 +901,9 @@ function composite() {
     drawHub(vctx, world.hubState, world.hub, world, world.clock);
   } else {
     drawHUD(vctx, world);
+    if (world.evoChoice) {
+      drawEvolutionChoice(vctx, world.evoChoice.options, { evoIndex: world.evoChoice.index }, world.clock);
+    }
   }
 }
 
