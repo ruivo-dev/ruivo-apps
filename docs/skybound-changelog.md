@@ -49,6 +49,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-017 photo mode** (`6182386`, merged): F/button freezes sim, orbit
+  cam (drag/wheel/pinch/keys), HUD hides, Capture downloads clean PNG
+  (render-on-demand, zero steady-state cost), resume restores chase cam
+  exactly. Feather-hint flag migrated into meta schema. 22/22 harness.
+  Optional follow-up: gamepad orbit in photo mode.
+
 - **SB-013 sky dome** (`2be87cf`, merged via recovery thread): procedural
   gradient dome + sun glow + cloud wisps, fog-matched horizon (#b9c6bd),
   follows hero, zero alloc. Screenshot-verified in-game.
