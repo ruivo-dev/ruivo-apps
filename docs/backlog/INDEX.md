@@ -92,4 +92,4 @@ Updated: 2026-12-19 · 87 items
 | SB-023 | WS-SKY | Pursuit drones: chasing enemies with steering AI, exposed pursuers API | claimed | sb23-pursuers |
 | SB-024 | WS-SKY | Hero stunts & pose set v3: dash barrel roll, climb tuck, hard-turn bank, victory pose | claimed | sb24-stunts |
 | SB-025 | WS-SKY | Storm FX pack: lightning flash API, rain splashes, ring shatter, dash afterimages | claimed | sb25-fx |
-| SB-026 | WS-SKY | Settings & accessibility schema in meta: sensitivity, invert, reduced motion, colorblind, FOV | claimed | sb26-settings |
+| SB-026 | WS-SKY | Settings & accessibility schema in meta: sensitivity, invert, reduced motion, colorblind, FOV | done | sb26-settings |
