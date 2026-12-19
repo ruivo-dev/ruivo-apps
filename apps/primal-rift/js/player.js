@@ -34,6 +34,7 @@ export class Player {
     this.dash = { charges: 3, max: 3, cd: 0, t: 0, dx: 0, dy: 0, hit: null };
     this.atk = { t: -1, dur: 0, chain: 0, angle: 0, hit: null, lungeX: 0, lungeY: 0 };
     this.chainT = 0;
+    this.atkQueued = false;
     this.castCd = 0;
 
     this.stats = {
@@ -113,7 +114,8 @@ export class Player {
         }
       }
     } else {
-      const sp = this.speed * this.stats.speedMul;
+      const sp = this.speed * this.stats.speedMul
+        * (this.atk.t >= 0 ? (this.wtype === 'bow' ? 0.65 : 0.45) : 1);
       const tvx = ax.x * sp;
       const tvy = ax.y * sp;
       const rate = ax.m > 0 ? 12 : 16;
@@ -153,10 +155,13 @@ export class Player {
       if (this.atk.t >= this.atk.dur) {
         this.atk.t = -1;
         this.atk.hit = null;
+      } else if (this.atkQueued && this.atk.t >= c.a1) {
+        this.atkQueued = false;
+        this.tryAttack(world);
       }
     }
 
-    if (input.tap('light')) this.tryAttack(world);
+    if (input.tap('light', 0.22)) this.tryAttack(world);
     if (input.tap('dash')) this.tryDash(input, world);
     if (input.tap('cast')) this.tryCast(world);
 
@@ -168,11 +173,16 @@ export class Player {
   }
 
   tryAttack(world) {
-    if (this.dash.t > 0) return;
-    const cur = this.atk.t >= 0 ? this.chain[Math.min(this.atk.chain, this.chain.length - 1)] : null;
-    const canChain = this.atk.t >= 0 && this.atk.t > cur.a1;
-    if (this.atk.t >= 0 && !canChain) return;
-    const chain = canChain ? Math.min(this.chain.length - 1, this.atk.chain + 1) : 0;
+    if (this.dash.t > 0) { this.atkQueued = true; return; }
+    const len = this.chain.length;
+    let chain = 0;
+    if (this.atk.t >= 0) {
+      const cur = this.chain[Math.min(this.atk.chain, len - 1)];
+      if (this.atk.t <= cur.a1) { this.atkQueued = true; return; }
+      chain = (this.atk.chain + 1) % len;
+    } else if (this.chainT > 0) {
+      chain = (this.atk.chain + 1) % len;
+    }
     const c = this.chain[chain];
     this.atk = {
       t: 0, dur: c.dur, chain, angle: this.dirAngle, hit: null,
@@ -209,6 +219,7 @@ export class Player {
         crit,
         chain: c.chain,
         poiseMul: isFinisher ? (f.finisherPoiseMul || 1) : 1,
+        heavy: isFinisher,
       });
       if (f.burnSpread && (this.element === 'fire' || this.infuse === 'fire')) {
         for (const o of world.enemies) {

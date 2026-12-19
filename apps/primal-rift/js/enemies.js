@@ -520,8 +520,8 @@ export class Enemy {
     }
 
     world.audio.play(opts.crit ? 'crit' : 'hit');
-    world.hitstop = Math.max(world.hitstop, opts.crit ? 0.09 : 0.05);
-    world.shake = Math.max(world.shake, opts.crit ? 9 : 5);
+    world.hitstop = Math.max(world.hitstop, opts.heavy ? 0.1 : opts.crit ? 0.09 : 0.05);
+    world.shake = Math.max(world.shake, opts.heavy ? 10 : opts.crit ? 9 : 5);
     world.flash = Math.max(world.flash, opts.crit ? 0.06 : 0.03);
 
     if (this.hp <= 0) this.die(world, ang);

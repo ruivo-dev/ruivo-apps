@@ -76,6 +76,8 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-094 | Cinder Colossus boss: vents, armor, overload (roadmap #5) | WS-3 | done | t3 thread |
 | PR-095 | Tidebound Leviathan boss: flood, islands, spouts (roadmap #6) | WS-3 | done | t3 thread |
 | PR-096 | Weapon evolution branches + keyboard choice UI (roadmap #7) | WS-2 | done | t3 thread |
+| PR-097 | Attack feel: buffered chain, attack steering, finisher hitstop | WS-2 | done | orchestrator |
+| PR-098 | Frame-time cuts: render at sim rate, half-res x2 light, glow skip | WS-1 | done | orchestrator |
 
 ---
 

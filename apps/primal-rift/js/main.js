@@ -41,6 +41,7 @@ const view = document.getElementById('view');
 const vctx = view.getContext('2d');
 const [artC, actx] = makeCanvas(WW, WH);        // world art
 const [lightC, lctx] = makeCanvas(WW / 2, WH / 2); // soft light map
+const [light2C, l2ctx] = makeCanvas(WW / 2, WH / 2); // doubled light map (x2)
 const [glowC, gctx] = makeCanvas(WW, WH);       // emissive halos
 const [litC, litx] = makeCanvas(WW, WH);        // scene x light
 
@@ -848,17 +849,23 @@ function lightAdd(x, y, radius, hex, strength = 1) {
 function composite() {
   lights();
 
+  // x2 the light map at half resolution (cheap) instead of a second full-res pass
+  l2ctx.globalCompositeOperation = 'copy';
+  l2ctx.drawImage(lightC, 0, 0);
+  l2ctx.globalCompositeOperation = 'lighter';
+  l2ctx.drawImage(lightC, 0, 0);
+
   // scene x light
   litx.globalCompositeOperation = 'copy';
   litx.drawImage(artC, 0, 0);
   litx.globalCompositeOperation = 'multiply';
   litx.imageSmoothingEnabled = true;
-  litx.drawImage(lightC, 0, 0, WW, WH);
+  litx.drawImage(light2C, 0, 0, WW, WH);
   litx.imageSmoothingEnabled = false;
 
   // halo layer
   gctx.clearRect(0, 0, WW, WH);
-  particles.glow(gctx);
+  const hasGlow = particles.glow(gctx);
 
   const shakeX = world.shake > 0.3 ? snap((Math.random() * 2 - 1) * world.shake) : 0;
   const shakeY = world.shake > 0.3 ? snap((Math.random() * 2 - 1) * world.shake * 0.6) : 0;
@@ -867,15 +874,15 @@ function composite() {
   vctx.globalCompositeOperation = 'source-over';
   vctx.imageSmoothingEnabled = false;
   vctx.drawImage(litC, sway - shakeX, -shakeY, SW, SH);
-  vctx.globalCompositeOperation = 'lighter';
-  vctx.drawImage(litC, sway - shakeX, -shakeY, SW, SH);
 
-  vctx.globalCompositeOperation = 'lighter';
-  vctx.imageSmoothingEnabled = true;
-  vctx.globalAlpha = 0.9;
-  vctx.drawImage(glowC, sway - shakeX, -shakeY, SW, SH);
-  vctx.globalAlpha = 1;
-  vctx.imageSmoothingEnabled = false;
+  if (hasGlow) {
+    vctx.globalCompositeOperation = 'lighter';
+    vctx.imageSmoothingEnabled = true;
+    vctx.globalAlpha = 0.9;
+    vctx.drawImage(glowC, sway - shakeX, -shakeY, SW, SH);
+    vctx.globalAlpha = 1;
+    vctx.imageSmoothingEnabled = false;
+  }
 
   vctx.globalCompositeOperation = 'source-over';
   vctx.drawImage(VIGNETTE, 0, 0);
@@ -921,8 +928,9 @@ function loop(now) {
   acc += dt;
   let n = 0;
   while (acc >= STEP && n < 4) { acc -= STEP; n++; tick(); }
-  render();
-  composite();
+  // render at simulation rate, not display rate: on 120/144 Hz screens this
+  // removes the frames the fixed step never advanced
+  if (n > 0) { render(); composite(); }
 }
 
 // ---------------------------------------------------------------- test hooks
