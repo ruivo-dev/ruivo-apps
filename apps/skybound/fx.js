@@ -2,6 +2,11 @@
 // Pooled particles / shockwaves / debris / speed-lines + WebAudio synth Sound.
 // No assets, no external calls, no per-burst allocations (all pools preallocated).
 //
+// SB-018 (audio depth) added to Sound below: an adaptive 4-bar synth score
+// (pad bed + speed-driven bass/kick + combo-driven arp/hats), a soft-clip
+// master limiter, and a single lookahead scheduler. Sound's original API is
+// unchanged; all additions are optional methods.
+//
 // Stub API preserved: FX.burst, FX.shockwave, FX.kick, FX.speedFov, FX.update
 // (main reads fx.shakeAmt), Sound.resume/setMuted/pickup/smash/dash/rescue/ui/gameOver.
 // Additive (backward compatible): FX.setSpeed01(v) [+ FX.setWind alias],
@@ -17,6 +22,25 @@ const MAX_DEBRIS = 260;
 const MAX_SHOCKWAVES = 18;
 const SPEED_LINE_COUNT = 80;
 const TAU = Math.PI * 2;
+
+// ---- SB-018 adaptive score constants (4-bar Am-F-C-G loop @120bpm) ----
+// The scheduler works on a 16th-note grid (64 steps = 4 bars = 8s) and only
+// ever does scalar math; every note pattern is a module-level constant so the
+// tick allocates nothing beyond the WebAudio nodes it schedules.
+const MUSIC_STEP = 60 / 120 / 4;       // 16th note = 0.125s
+const MUSIC_STEPS = 64;                // 4 bars x 16 steps
+const MUSIC_LOOKAHEAD = 0.22;          // schedule ~200ms ahead
+const MUSIC_TICK_MS = 50;              // single lookahead scheduler interval
+const MUSIC_ROOT = [110.0, 87.31, 130.81, 98.0];              // A2 F2 C3 G2
+const MUSIC_CHORD = [
+  [220.0, 261.63, 329.63],             // Am
+  [174.61, 220.0, 261.63],             // F
+  [261.63, 329.63, 392.0],             // C
+  [196.0, 246.94, 293.66],             // G
+];
+// per-16th bass multiplier: root on 0/3/8, octave on 6/14, fifth on 11
+const MUSIC_BASS_AT = [1, 0, 0, 1, 0, 0, 2, 0, 1, 0, 0, 1.5, 0, 0, 2, 0];
+const smooth01 = (v) => { const t = v <= 0 ? 0 : v >= 1 ? 1 : v; return t * t * (3 - 2 * t); };
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const posXYZ = (p, out) => {
@@ -43,6 +67,17 @@ function makeDotTexture() {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+// SB-018: tanh soft-clip curve for the master limiter (bounded output, no
+// harsh digital clipping when score + SFX stack up).
+function makeSoftClipCurve() {
+  const n = 1024, curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / (n - 1) - 1;
+    curve[i] = Math.tanh(x * 1.8);
+  }
+  return curve;
 }
 
 export class FX {
@@ -409,6 +444,15 @@ export class Sound {
     this.ctx = null; this.muted = false;
     this._wind01 = 0;
     this._lastPlay = Object.create(null);
+    // SB-018 score state: plain scalars only (no per-tick allocations).
+    this._musicTimer = 0;              // single lookahead scheduler id
+    this._nextNoteT = 0;               // next 16th to schedule (ctx seconds)
+    this._musicStep = 0;               // 0..63, wraps every 4 bars
+    this._speedSm = 0;                 // smoothed speed proxy for layer targets
+    this._combo = 1;                   // from pickup(step)
+    this._comboAt = 0;
+    this._lvlPad = 0; this._lvlBass = 0; this._lvlArp = 0; this._lvlPerc = 0;
+    this._musicTickFn = () => this._musicTick();
   }
 
   _ensure() {
@@ -420,16 +464,28 @@ export class Sound {
       this.ctx = ctx;
       this._master = ctx.createGain();
       this._master.gain.value = this.muted ? 0 : 0.9;
+      // SB-018: limiter chain = compressor (fast attack, high ratio) into a
+      // tanh soft clip, so stacked score layers + SFX can never hard-clip.
       const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -18; comp.knee.value = 18; comp.ratio.value = 6;
+      comp.threshold.value = -12; comp.knee.value = 8; comp.ratio.value = 10;
       comp.attack.value = 0.003; comp.release.value = 0.18;
-      this._master.connect(comp); comp.connect(ctx.destination);
-      // shared 2s white-noise buffer (dash/smash/wind/crackle)
+      const clip = ctx.createWaveShaper();
+      clip.curve = makeSoftClipCurve();
+      clip.oversample = "none";
+      this._master.connect(comp); comp.connect(clip); clip.connect(ctx.destination);
+      // Music buses hang off the same master, so mute silences the score too.
+      this._musicBus = ctx.createGain(); this._musicBus.gain.value = 1; this._musicBus.connect(this._master);
+      this._padBus = ctx.createGain(); this._padBus.gain.value = 0; this._padBus.connect(this._musicBus);
+      this._bassBus = ctx.createGain(); this._bassBus.gain.value = 0; this._bassBus.connect(this._musicBus);
+      this._arpBus = ctx.createGain(); this._arpBus.gain.value = 0; this._arpBus.connect(this._musicBus);
+      this._percBus = ctx.createGain(); this._percBus.gain.value = 0; this._percBus.connect(this._musicBus);
+      // shared 2s white-noise buffer (dash/smash/wind/hats)
       const len = Math.floor(ctx.sampleRate * 2);
       this._noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = this._noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
       this._startWind();
+      this._startMusic();
       return ctx;
     } catch { this.ctx = null; return null; }
   }
@@ -466,10 +522,151 @@ export class Sound {
     if (this._windSrc) this._windSrc.playbackRate.setTargetAtTime(0.85 + v * 0.45, t, 0.2);
   }
 
+  // ---------- SB-018 adaptive score ----------
+  // One lookahead scheduler owns the music: a single interval schedules the
+  // next ~200ms of 16th-note grid, then stops. Mute/stop/dispose clear it.
+  _startMusic() {
+    if (this._musicTimer || this.muted || !this.ctx) return;
+    if (this.ctx.state !== "running") return; // wait for a gesture-driven resume
+    if (this._nextNoteT < this.ctx.currentTime) this._nextNoteT = this.ctx.currentTime + 0.05;
+    this._musicTimer = setInterval(this._musicTickFn, MUSIC_TICK_MS);
+  }
+
+  _stopMusic() {
+    if (!this._musicTimer) return;
+    clearInterval(this._musicTimer);
+    this._musicTimer = 0;
+  }
+
+  stopMusic() { this._stopMusic(); }   // additive: optional hard stop
+
+  _musicTick() {
+    const ctx = this.ctx;
+    if (!ctx || this.muted) return;
+    if (ctx.state !== "running") { this._nextNoteT = ctx.currentTime; return; }
+    const now = ctx.currentTime;
+    // Tab was throttled/paused: skip whole grid steps to catch up instead of
+    // bunching a burst of late notes (keeps the 4-bar phase intact).
+    if (this._nextNoteT < now) {
+      const skip = Math.ceil((now - this._nextNoteT) / MUSIC_STEP);
+      this._nextNoteT += skip * MUSIC_STEP;
+      this._musicStep = (this._musicStep + skip) % MUSIC_STEPS;
+    }
+    while (this._nextNoteT < now + MUSIC_LOOKAHEAD) {
+      this._scheduleStep(this._musicStep, this._nextNoteT);
+      this._nextNoteT += MUSIC_STEP;
+      this._musicStep = (this._musicStep + 1) % MUSIC_STEPS;
+    }
+    this._updateLayers(now);
+  }
+
+  _updateLayers(now) {
+    // Combo decays back to the calm bed 3.5s after the last pickup (same
+    // window gameplay uses), so the chase layer follows the actual chain.
+    if (this._combo > 1 && now - this._comboAt > 3.5) this._combo = 1;
+    this._speedSm += (this._wind01 - this._speedSm) * 0.2;
+    const s = this._speedSm;
+    const c = Math.min(1, (this._combo - 1) / 6);
+    const padT = 0.55 + 0.1 * s;
+    const bassT = smooth01((s - 0.08) / 0.35) * 0.9;
+    const arpT = c * (0.45 + 0.55 * s) * 0.9;
+    const percT = smooth01((s - 0.2) / 0.5) * 0.8;
+    // Only retarget when audibly changed: no AudioParam spam from the tick.
+    if (Math.abs(padT - this._lvlPad) > 0.02) { this._lvlPad = padT; this._padBus.gain.setTargetAtTime(padT, now, 0.2); }
+    if (Math.abs(bassT - this._lvlBass) > 0.02) { this._lvlBass = bassT; this._bassBus.gain.setTargetAtTime(bassT, now, 0.15); }
+    if (Math.abs(arpT - this._lvlArp) > 0.02) { this._lvlArp = arpT; this._arpBus.gain.setTargetAtTime(arpT, now, 0.15); }
+    if (Math.abs(percT - this._lvlPerc) > 0.02) { this._lvlPerc = percT; this._percBus.gain.setTargetAtTime(percT, now, 0.15); }
+  }
+
+  _scheduleStep(step, t) {
+    const bar = step >> 4;
+    const inBar = step & 15;
+    if (inBar === 0) this._pad(bar, t);
+    if (this._lvlBass > 0.02) {
+      const m = MUSIC_BASS_AT[inBar];
+      if (m) this._bass(MUSIC_ROOT[bar] * m, t, inBar === 0 ? 0.22 : 0.13);
+    }
+    if (this._lvlArp > 0.02 && (inBar & 1) === 0) {
+      const a = inBar >> 1;
+      this._arp(MUSIC_CHORD[bar][a % 3] * (a >= 4 ? 2 : 1), t);
+    }
+    if (this._lvlPerc > 0.02) {
+      if (inBar === 0 || inBar === 8) this._kick(t);
+      if ((inBar & 3) === 2) this._hat(t);
+    }
+  }
+
+  // Shared one-oscillator envelope voice (attack + exponential tail = click-free).
+  _voice(type, freq, t0, dur, peak, bus, attack, freqEnd) {
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (freqEnd) osc.frequency.exponentialRampToValueAtTime(freqEnd, t0 + dur * 0.8);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g); g.connect(bus);
+    osc.start(t0); osc.stop(t0 + dur + 0.03);
+  }
+
+  _pad(bar, t0) {
+    const tones = MUSIC_CHORD[bar];
+    const dur = MUSIC_STEP * 16;      // one bar
+    for (let i = 0; i < 3; i++) {
+      this._voice("triangle", tones[i], t0, dur, 0.035, this._padBus, 0.35);
+      this._voice("sawtooth", tones[i] * 1.004, t0, dur, 0.011, this._padBus, 0.45);
+    }
+  }
+
+  _bass(freq, t0, dur) {
+    this._voice("triangle", freq, t0, dur, 0.075, this._bassBus, 0.008);
+    this._voice("sine", freq * 0.5, t0, dur, 0.05, this._bassBus, 0.008);
+  }
+
+  _arp(freq, t0) {
+    this._voice("square", freq, t0, 0.11, 0.02, this._arpBus, 0.004);
+    this._voice("sine", freq * 2, t0, 0.08, 0.012, this._arpBus, 0.004);
+  }
+
+  _kick(t0) {
+    this._voice("sine", 140, t0, 0.16, 0.16, this._percBus, 0.004, 42);
+  }
+
+  _hat(t0) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this._noiseBuf;
+    const flt = ctx.createBiquadFilter();
+    flt.type = "highpass"; flt.frequency.value = 6200;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.03, t0 + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05);
+    src.connect(flt); flt.connect(g); g.connect(this._percBus);
+    src.start(t0, (t0 * 7.3) % 1.5); src.stop(t0 + 0.07);
+  }
+
+  _duckMusic() {
+    if (!this._musicBus) return;
+    const t = this.ctx.currentTime;
+    try { this._musicBus.gain.cancelScheduledValues(t); } catch { /* ignore */ }
+    this._musicBus.gain.setTargetAtTime(0.2, t, 0.04);
+    this._musicBus.gain.setTargetAtTime(1, t + 1.15, 0.5);
+  }
+
   resume() {
     const ctx = this._ensure();
-    if (ctx && ctx.state === "suspended") {
-      try { return ctx.resume(); } catch { /* ignore */ }
+    if (ctx) {
+      this._startMusic();
+      if (ctx.state === "suspended") {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.then === "function") p.then(() => this._startMusic());
+          return p;
+        } catch { /* ignore */ }
+      }
     }
     return undefined;
   }
@@ -479,6 +676,18 @@ export class Sound {
     if (this.ctx && this._master) {
       try { this._master.gain.setTargetAtTime(this.muted ? 0 : 0.9, this.ctx.currentTime, 0.03); } catch { /* ignore */ }
     }
+    // SB-018: nothing is scheduled while muted; unmute restarts the one scheduler.
+    if (this.muted) this._stopMusic(); else this._startMusic();
+  }
+
+  // Additive: tear the audio graph down (tests / hot reload). A later call to
+  // resume()/any SFX lazily builds a fresh context.
+  dispose() {
+    this._stopMusic();
+    try { if (this._windSrc) this._windSrc.stop(); } catch { /* ignore */ }
+    this._windSrc = null;
+    try { if (this.ctx && this.ctx.close) this.ctx.close(); } catch { /* ignore */ }
+    this.ctx = null;
   }
 
   setWind(v) { this._wind01 = clamp01(Number.isFinite(v) ? v : 0); this._applyWind(); }
@@ -523,7 +732,10 @@ export class Sound {
   // Pitch climbs a pentatonic ladder with combo step (1..~11+).
   pickup(step = 1) {
     if (!this._ensure()) return;
-    const idx = Math.min(10, Math.max(0, Math.round(clampNum(step, 1, 99, 1)) - 1));
+    const combo = clampNum(step, 1, 99, 1);
+    // SB-018: the same combo drives the chase layer; decays in _updateLayers.
+    this._combo = combo; this._comboAt = this.ctx.currentTime;
+    const idx = Math.min(10, Math.max(0, Math.round(combo) - 1));
     const semi = PENTA[idx % 5] + 12 * Math.floor(idx / 5);
     const f = 523.25 * Math.pow(2, semi / 12);          // C5 + ladder
     this._tone({ type: "sine", freq: f * 0.97, freqEnd: f, dur: 0.22, peak: 0.30 });
@@ -580,6 +792,11 @@ export class Sound {
 
   gameOver() {
     if (!this._ensure()) return;
+    // SB-018: settle the score back to the calm menu bed and duck it under
+    // the sting, so the next menu visit starts quiet.
+    this._wind01 = 0; this._speedSm = 0; this._combo = 1; this._comboAt = 0;
+    this._applyWind(true);
+    this._duckMusic();
     const notes = [523.25, 440, 349.23, 261.63]; // C5 A4 F4 C4
     notes.forEach((f, i) => {
       const last = i === notes.length - 1;
