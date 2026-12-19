@@ -87,6 +87,13 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-043 hero v3** (`974d2d2`, merged): merged GLB shell into one
+  SkinnedMesh + helmet dome, wraparound visor, V-crest, pauldrons, chest
+  gem; palette remap + fresnel rim via onBeforeCompile; **2 draw calls**
+  (≤3 target); twin-tail cape with pleats at 15 Hz normals; flight v4
+  P-controller on §2.2 only — **90% yaw authority at 100ms**, min turn
+  radius **7.63u**. 36/36 harness, contract 20/20. Fallback hero kept.
+
 - **SB-047 post v3** (`e3a45d3`, merged): photo filters (`FILTERS`:
   neon/noir/sunset/storm/clean) via grade-only switching (zero reallocs,
   `null` restores base), letterbox mask in the composite shader (21:9
