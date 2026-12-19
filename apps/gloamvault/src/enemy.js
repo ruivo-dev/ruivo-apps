@@ -110,6 +110,11 @@ export class Enemy {
     let chance = 0;
     if (room.type === "elite") chance = def.elite ? 1 : 0.45;
     else if (room.type === "combat" && (scene.dungeonFloor ?? 1) >= 3) chance = 0.08;
+    // Deeper rooms bite harder: the affix odds climb with depth, which is the
+    // rising half of the floor's sawtooth (reward rooms have no enemies).
+    if (chance > 0 && chance < 1) {
+      chance *= 1 + Math.min(0.15, 0.02 * (room.depth ?? 0));
+    }
     if (chance <= 0 || Math.random() >= chance) return;
 
     // At most two affixed enemies per room; the counter resets with the room.

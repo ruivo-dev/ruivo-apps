@@ -88,6 +88,66 @@ const OBSTACLE_COUNT = {
   hazard: 2,
 };
 
+const neighborsOf = (rooms, room) =>
+  DIRS.map((d) => rooms.get(`${room.x + d.dx},${room.y + d.dy}`)).filter(
+    Boolean,
+  );
+
+// Decision density: arrange the floor so at least one junction offers a real
+// either/or - an elite door next to a treasure door, a hazard next to a
+// fountain. Types are swapped between existing rooms, never added, so room
+// counts, the boss and the difficulty budget stay exactly as generated. The
+// player sees both room glyphs on the map before choosing a door.
+function arrangeForks(rooms, rng) {
+  const all = [...rooms.values()];
+  const locked = new Set(["start", "boss", "secret"]);
+  const parents = shuffled(
+    all.filter(
+      (r) => !locked.has(r.type) && Object.keys(r.doors).length >= 2,
+    ),
+    rng,
+  );
+  const used = new Set();
+  const pairs = [
+    ["elite", "treasure"],
+    ["hazard", "fountain"],
+    ["elite", "shop"],
+  ];
+  let placed = 0;
+  for (const [riskType, rewardType] of pairs) {
+    for (const parent of parents) {
+      if (used.has(parent.key)) continue;
+      const nbrs = neighborsOf(rooms, parent).filter(
+        (r) => !used.has(r.key) && !locked.has(r.type),
+      );
+      if (nbrs.length < 2) continue;
+      const [a, b] = shuffled(nbrs, rng);
+      const risk = all.find(
+        (r) => r.type === riskType && r !== a && r !== b && !used.has(r.key),
+      );
+      const reward = all.find(
+        (r) =>
+          r.type === rewardType &&
+          r !== a &&
+          r !== b &&
+          r !== risk &&
+          !used.has(r.key),
+      );
+      if (!risk || !reward) continue;
+      const typeA = a.type;
+      const typeB = b.type;
+      a.type = riskType;
+      risk.type = typeA;
+      b.type = rewardType;
+      reward.type = typeB;
+      for (const r of [parent, a, b, risk, reward]) used.add(r.key);
+      placed++;
+      break;
+    }
+  }
+  return placed;
+}
+
 // Fill a room with its template pieces. Hazards are picked first so
 // obstacles can dodge them. The floor modifier can force embers into fights
 // and thicken the ruin.
@@ -257,6 +317,8 @@ export function generateDungeon(floor, seed = Date.now()) {
     if (hazard) hazard.type = "hazard";
   }
 
+  const forks = arrangeForks(rooms, rng);
+
   for (const r of rooms.values()) {
     r.modifier = mod.id;
     decorateRoom(r, floor, rng, mod);
@@ -270,6 +332,7 @@ export function generateDungeon(floor, seed = Date.now()) {
     start: rooms.get(startKey),
     boss: rooms.get(bossKey),
     seed,
+    forks,
   };
 }
 
