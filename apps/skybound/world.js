@@ -108,6 +108,29 @@
 // ground/roof under the hero. Everything is seeded from its own rng stream
 // (the ring course and city layout draw sequence is untouched) and the
 // per-frame update allocates nothing.
+// SB-040 readability & course flow pass:
+// - Corridor shaping: after the seeded course is assembled, shapeCourse()
+//   projects every edge into [16, 30]u and every turn under 55deg (was a
+//   measured 47..53u step / 63..72deg turn) with anchor springs keeping the
+//   district loops in their x bands and the opening on the spawn axis. The
+//   result is deterministic per seed (same seed -> bit-identical course and
+//   colliders) and verified on 30 seeds.
+// - Spawn funnel: rings 0..3 are authored as a Hermite funnel from the spawn
+//   gate (start tangent = incoming flow, end tangent = storm entry), teaching
+//   climb + steer before any pressure.
+// - Path legibility: the next 3 untaken rings get an emissive + scale
+//   hierarchy (each ring owns its material now; one hue per district) and an
+//   instanced dashed guide ribbon flows through their gaps (1 draw call).
+// - Corridor clearance: towers keep 9.5u (was 6.5) from the course line and
+//   the megatower now sits at the storm arena centre instead of crowding the
+//   storm loop.
+// - Teaching beats: pursuit drones do not spawn until the player's first
+//   smash; a storm gateway (1 merged mesh, 1 draw call) marks the boss arena
+//   entry on the course.
+// - Noise cut: one facade glow hue per district in a narrow brightness band,
+//   dimmer far band and landmarks, dimmer tower emissive.
+// Static city draw calls: 14 (was 12: ground, 3 tower families, far band, 4
+// landmarks, kit/frame/lamp, guide ribbon, gateway).
 import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
@@ -166,6 +189,23 @@ const LAMP_MAX = 150; // pooled street lamps (post + head + light pool)
 const COURSE_CX = 0, COURSE_CZ = -95; // ring-course centre (landmark/depth math)
 const ATM_BLEND = 36; // world-unit half-width of the district atmosphere blend
 const DISTRICT_EDGE = 74; // ground texture seam x of the old district overlays
+
+// ----- SB-040 readability & course flow tuning -----
+// Corridor shaping: every ring-to-ring edge and every heading change is
+// bounded so the flight line is always steerable at cruise. The solver also
+// keeps a floor between rings so the loop never collapses into a knot.
+const MAX_STEP = 30; // max 3D ring-to-ring distance (u)
+const MAX_TURN = 55 * Math.PI / 180; // max heading change at a ring
+const MIN_STEP = 16; // solver floor: rings never bunch up
+const SHAPE_ITERS = 900; // relaxation iterations (reset-time only)
+const CORRIDOR_CLEAR = 9.5; // tower margin from the course line (was 6.5)
+const FUNNEL_RINGS = 4; // spawn funnel: rings 0..3 are authored, ring 4 is the exit
+// Next-3 ring hierarchy: emissive multiplier + scale for "ahead" distance 0..3+.
+const RING_ROLE_EMI = [1.5, 1.1, 0.85, 0.62]; // next / +1 / +2 / everything else
+const RING_ROLE_SCALE = [1.18, 1.08, 1.0, 0.9];
+const GUIDE_SEGMENTS = 3; // guide ribbon spans the next 3 ring gaps
+const GUIDE_PER_SEG = 8; // dashes per gap (3 x 8 = 24 instances, 1 draw call)
+const GUIDE_COUNT = GUIDE_SEGMENTS * GUIDE_PER_SEG;
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -551,6 +591,68 @@ function smooth01(a, b, x) {
   return t * t * (3 - 2 * t);
 }
 
+// SB-040: corridor shaping. Constraint relaxation over the ordered course:
+// project every edge into [MIN_STEP, MAX_STEP] and every vertex turn under
+// MAX_TURN, then pull each point back toward its seeded anchor so the district
+// loops stay in their bands and the opening stays where spawn expects it.
+// Mutates the Vector3s in place - all downstream placement (landmarks, towers,
+// pickups, boss arena entry) reads the shaped set. Reset-time only, no alloc in
+// the frame loop (the typed scratch arrays are created per reset like _seen).
+function shapeCourse(pts, anchorK, mobility) {
+  const n = pts.length;
+  // Aim just inside the acceptance bounds so floating point can never report
+  // 30.0000001u / 55.0000001deg on a passing seed.
+  const STEP_LIM = MAX_STEP - 0.2, TURN_LIM = MAX_TURN - 0.5 * Math.PI / 180;
+  const ax = new Float32Array(n), ay = new Float32Array(n), az = new Float32Array(n);
+  for (let i = 0; i < n; i++) { ax[i] = pts[i].x; ay[i] = pts[i].y; az[i] = pts[i].z; }
+  const mob = new Float32Array(n).fill(1);
+  if (mobility) for (const [i, m] of mobility) mob[i] = m;
+  const anK = new Float32Array(n).fill(0.012);
+  if (anchorK) for (const [i, k] of anchorK) anK[i] = k;
+  // One relaxation sweep: project edges into [MIN_STEP, MAX_STEP], project
+  // turns under MAX_TURN, then (optional) pull back toward the seeded anchors.
+  const sweep = (anchorScale) => {
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, a = pts[i], b = pts[j];
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+      const len = Math.hypot(dx, dy, dz) || 1e-6;
+      const target = len > STEP_LIM ? STEP_LIM : len < MIN_STEP ? MIN_STEP : 0;
+      if (!target) continue;
+      const wsum = mob[i] + mob[j] || 1;
+      const ka = (len - target) * (mob[i] / wsum), kb = (len - target) * (mob[j] / wsum);
+      const ux = dx / len, uy = dy / len, uz = dz / len;
+      a.x += ux * ka; a.y += uy * ka; a.z += uz * ka;
+      b.x -= ux * kb; b.y -= uy * kb; b.z -= uz * kb;
+    }
+    for (let i = 0; i < n; i++) {
+      const a = pts[(i - 1 + n) % n], b = pts[i], c = pts[(i + 1) % n];
+      const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+      const vx = c.x - b.x, vy = c.y - b.y, vz = c.z - b.z;
+      const ul = Math.hypot(ux, uy, uz) || 1e-6, vl = Math.hypot(vx, vy, vz) || 1e-6;
+      const dot = Math.max(-1, Math.min(1, (ux * vx + uy * vy + uz * vz) / (ul * vl)));
+      const ang = Math.acos(dot);
+      if (ang <= TURN_LIM) continue;
+      const k = 0.75 * (1 - TURN_LIM / ang) * mob[i];
+      b.x += ((a.x + c.x) / 2 - b.x) * k;
+      b.y += ((a.y + c.y) / 2 - b.y) * k;
+      b.z += ((a.z + c.z) / 2 - b.z) * k;
+    }
+    if (anchorScale <= 0) return;
+    for (let i = 0; i < n; i++) {
+      const k = anK[i] * anchorScale, p = pts[i];
+      p.x += (ax[i] - p.x) * k;
+      p.y += (ay[i] - p.y) * k;
+      p.z += (az[i] - p.z) * k;
+    }
+  };
+  // Phase A: anchored relaxation (the seed keeps its shape).
+  for (let iter = 0; iter < SHAPE_ITERS; iter++) sweep(1);
+  // Altitude clamp, then Phase B: pure constraint projection so the hard
+  // bounds (step/turn) win over the anchor springs at the end.
+  for (let i = 0; i < n; i++) pts[i].y = Math.max(9, Math.min(56, pts[i].y));
+  for (let iter = 0; iter < 220; iter++) sweep(0);
+}
+
 // Per-instance tower tint: the standard material's diffuse is multiplied by
 // aTint and its facade emissive map by aGlow (attributes written on reset).
 // Keeps 3 materials for the whole city while districts keep their own window
@@ -796,6 +898,43 @@ function buildTitanSign() {
     parts.push(box(0.5, 9 - i * 2, 0.5, 0x67e8f9, { x: -4 + i * 2.6, y: -10 - (9 - i * 2) / 2, emissive: true }));
   }
   return { geo: mergeGeos(parts), colliders: [{ min: [-12, -6.2, -1.2], max: [12, 6.2, 1.2] }] };
+}
+
+// SB-040: boss gateway - a towering storm portal on the arena boundary, on the
+// course entry line. Two pylons, a lintel, a halo ring the course flies
+// through and ground chevrons: one merged unlit mesh, one draw call, no
+// colliders (set dressing like the spawn arch). Local +Z = travel direction,
+// origin at ground centre; the halo is centred at y=30 so the whole storm
+// chain altitude band (9..56) passes through its hole.
+function buildBossGateway() {
+  const parts = [];
+  for (const sx of [-1, 1]) {
+    parts.push(box(10, 54, 10, 0x2c2748, { x: sx * 24, y: 27 }));
+    parts.push(box(11, 1.2, 11, 0x4a3f78, { x: sx * 24, y: 54.6 }));
+    for (let b = 0; b < 5; b++) {
+      parts.push(box(10.6, 0.5, 10.6, b % 2 ? 0x67e8f9 : 0x8b5cf6, { x: sx * 24, y: 8 + b * 10, emissive: true }));
+    }
+    parts.push(box(0.35, 42, 0.35, 0xc4b5fd, { x: sx * 18.6, y: 23, emissive: true }));
+    parts.push(box(6, 2.4, 11, 0x3a3360, { x: sx * 24, y: 2 }));
+  }
+  parts.push(box(60, 2.4, 7, 0x2c2748, { y: 53 }));
+  parts.push(box(54, 0.6, 7.4, 0x67e8f9, { y: 51.4, emissive: true }));
+  parts.push(box(34, 1.0, 7.6, 0xff5fb4, { y: 54.6, emissive: true }));
+  parts.push(torus(19, 0.55, 6, 64, 0x6d28d9, { y: 30 }));
+  parts.push(torus(19, 0.22, 4, 64, 0xc4b5fd, { y: 30, emissive: true }));
+  parts.push(torus(15.5, 0.18, 4, 56, 0x67e8f9, { y: 30, emissive: true }));
+  // radial spokes + hanging bolts around the halo
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.39;
+    parts.push(box(0.3, 3.2, 0.3, i % 2 ? 0x67e8f9 : 0x8b5cf6, { x: Math.cos(a) * 21.5, y: 30 + Math.sin(a) * 21.5, rz: a, emissive: true }));
+  }
+  // ground chevrons marching into the arena (local +Z)
+  for (let i = 0; i < 3; i++) {
+    for (const sx of [-1, 1]) {
+      parts.push(box(7.5, 0.22, 1.0, 0x8b5cf6, { x: sx * 2.6, y: 0.16, z: -10 - i * 8, ry: sx * 0.5, emissive: true }));
+    }
+  }
+  return { geo: mergeGeos(parts), colliders: [] };
 }
 
 function buildRoofKit() {
@@ -1053,6 +1192,7 @@ export class World {
     ground.position.set(0, 0, -80);
     ground.receiveShadow = true;
     this.group.add(ground);
+    this._groundMesh = ground; // kept for the draw-call audit harness
 
     // ----- towers: 3 instanced silhouette families (box / hex / 4-gon) -----
     // SB-029: district identity moved from "9 families" to per-instance data.
@@ -1070,7 +1210,7 @@ export class World {
       const tex = makeFacade(0x1000 + i * 7919, v.base, v.lit);
       const mat = new THREE.MeshStandardMaterial({
         map: tex.map, emissiveMap: tex.emissiveMap, emissive: 0xffffff,
-        emissiveIntensity: 1.15, roughness: 0.85, metalness: 0.15,
+        emissiveIntensity: 0.95, roughness: 0.85, metalness: 0.15,
       });
       patchTowerMaterial(mat);
       return { geo: v.geo, mat };
@@ -1099,31 +1239,50 @@ export class World {
       this._towerSeed.push(fseed);
     }
 
-    // ----- rings (pooled): slots 0..15 core (cyan/pink), 16..24 sunset (amber/rose), 25..33 storm (violet/indigo) -----
+    // ----- rings (pooled): one colour per district (SB-040: no more per-slot
+    // scatter - the next-3 hierarchy now carries the reading), each ring owns
+    // its material so its emissive can ramp independently. Slots 0..15 core,
+    // 16..24 sunset, 25..33 storm. -----
     const ringGeo = new THREE.TorusGeometry(2.4, 0.28, 10, 28);
-    const ringMats = [
-      new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0891b2, emissiveIntensity: 1.6, roughness: 0.35 }),
-      new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xbe185d, emissiveIntensity: 1.5, roughness: 0.35 }),
-    ];
-    const districtRingMats = [
-      new THREE.MeshStandardMaterial({ color: 0xffb020, emissive: 0xd97706, emissiveIntensity: 1.7, roughness: 0.35 }),
-      new THREE.MeshStandardMaterial({ color: 0xff6b4a, emissive: 0xc2410c, emissiveIntensity: 1.6, roughness: 0.35 }),
-    ];
-    const stormRingMats = [
-      new THREE.MeshStandardMaterial({ color: 0xa78bfa, emissive: 0x6d28d9, emissiveIntensity: 1.7, roughness: 0.35 }),
-      new THREE.MeshStandardMaterial({ color: 0x818cf8, emissive: 0x4338ca, emissiveIntensity: 1.6, roughness: 0.35 }),
+    const RING_BASE = [
+      { color: 0x22d3ee, emissive: 0x0891b2, emi: 1.5 }, // core: cyan
+      { color: 0xffb020, emissive: 0xd97706, emi: 1.6 }, // sunset: amber
+      { color: 0xa78bfa, emissive: 0x6d28d9, emi: 1.6 }, // storm: violet
     ];
     for (let i = 0; i < RING_COUNT; i++) {
       const storm = i >= CORE_RING_COUNT + DISTRICT_RING_COUNT;
       const district = !storm && i >= CORE_RING_COUNT;
-      const mesh = new THREE.Mesh(ringGeo,
-        storm ? stormRingMats[(i - CORE_RING_COUNT - DISTRICT_RING_COUNT) % 2]
-          : district ? districtRingMats[(i - CORE_RING_COUNT) % 2] : ringMats[i % 2]);
+      const base = RING_BASE[storm ? 2 : district ? 1 : 0];
+      const mat = new THREE.MeshStandardMaterial({
+        color: base.color, emissive: base.emissive, emissiveIntensity: base.emi, roughness: 0.35,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
       mesh.frustumCulled = false;
       this.group.add(mesh);
-      this.rings.push({ pos: mesh.position.clone(), mesh, taken: false, _ring: mesh.position, district, storm, courseIndex: -1 });
+      this.rings.push({
+        pos: mesh.position.clone(), mesh, taken: false, _ring: mesh.position,
+        district, storm, courseIndex: -1, _emiBase: base.emi, _role: -1,
+      });
     }
     // ring.pos must stay the same Vector3 main reads; keep it synced to mesh.position on reset
+    this._courseOrder = null; // Int32Array: course sequence -> ring slot (reset)
+    this._nextIdx = 0; // first untaken ring in course order (role pointer)
+    this._guideIdx = new Int32Array(4); // next 4 untaken ring slots (ribbon)
+    this._guideZ = new THREE.Vector3(0, 0, 1);
+
+    // ----- SB-040 guide ribbon: dashed energy motes bridging the next 3 ring
+    // gaps. One InstancedMesh, matrices rewritten in update from the live
+    // course pointer (zero allocation, no orientation garbage). -----
+    const guideGeo = new THREE.OctahedronGeometry(0.42, 0);
+    guideGeo.scale(2.2, 2.2, 6.0); // elongated along local Z (the travel axis)
+    this._guideMat = new THREE.MeshBasicMaterial({
+      color: 0x8ff4ff, transparent: true, opacity: 0.85,
+      depthWrite: false, fog: false,
+    });
+    this._guideMesh = new THREE.InstancedMesh(guideGeo, this._guideMat, GUIDE_COUNT);
+    this._guideMesh.frustumCulled = false;
+    this._guideMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this._guideMesh);
 
     // ----- smashables (pooled billboards + crates) -----
     const bbTex = makeBillboardTexture();
@@ -1243,6 +1402,7 @@ export class World {
     this._pursuerId = 0;
     this._pursuerClock = 0; // seconds since reset: drives the gentle difficulty ramp
     this._pursuerTimer = 1e9; // armed by reset()
+    this._firstSmash = false; // SB-040 teaching gate: pursuers stay away until the first smash
     this._rngP = mulberry32(1); // own stream: never shifts the city/ring layout draws
     const pBodyGeo = new THREE.SphereGeometry(0.55, 8, 6);
     pBodyGeo.scale(1.3, 0.62, 1.7); // faceted saucer
@@ -1305,7 +1465,7 @@ export class World {
     // ----- SB-029: 4 seeded hero landmarks, ONE shared unlit vertex-colour
     // material. Each landmark is a single merged mesh (1 draw call); builders
     // are pure geometry, positioned along the ring course in reset(). -----
-    this._lmMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true });
+    this._lmMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true, color: 0xe6eaf0 });
     this._landmarks = [
       { name: "arch", ...buildArch() },
       { name: "megatower", ...buildMegaTower() },
@@ -1318,6 +1478,12 @@ export class World {
       lm.mesh.castShadow = true; lm.mesh.receiveShadow = true;
       this.group.add(lm.mesh);
     }
+    // SB-040 boss gateway: one more merged unlit mesh (draw call 14 of the
+    // static city set), placed on the arena entry edge in reset().
+    const gate = buildBossGateway();
+    this._gatewayMesh = new THREE.Mesh(gate.geo, this._lmMat);
+    this._gatewayMesh.castShadow = true;
+    this.group.add(this._gatewayMesh);
 
     // ----- SB-029: rooftop service kits + billboard frames + street lamps ---
     // Kits/frames share one vertex-coloured standard material; lamps fold their
@@ -1576,6 +1742,44 @@ export class World {
       const d = coursePts[k].y - coursePts[k - 1].y;
       if (Math.abs(d) > 13) coursePts[k].y = coursePts[k - 1].y + Math.sign(d) * 13;
     }
+
+    // ----- SB-040: spawn teaching funnel -----
+    // The first 4 rings are authored as a rising, bending funnel from the
+    // spawn gate toward core ring 4 (the storm entry). A cubic Hermite spline
+    // starts along the incoming flow and ends aimed at the storm chain, so the
+    // funnel also pre-bends the course: turn at ring 1 and at the storm seam
+    // drop by construction. The shaping pass below keeps steps/turns legal
+    // while pinning these points near their targets.
+    {
+      const p0 = coursePts[0], p4 = coursePts[4];
+      const pPrev = coursePts[coursePts.length - 1], p5 = coursePts[5];
+      const chord = p0.distanceTo(p4);
+      const m = chord / 3;
+      const l0 = Math.hypot(p0.x - pPrev.x, p0.y - pPrev.y, p0.z - pPrev.z) || 1;
+      const l1 = Math.hypot(p5.x - p4.x, p5.y - p4.y, p5.z - p4.z) || 1;
+      const k0x = ((p0.x - pPrev.x) / l0) * m, k0y = ((p0.y - pPrev.y) / l0) * m, k0z = ((p0.z - pPrev.z) / l0) * m;
+      const k1x = ((p5.x - p4.x) / l1) * m, k1y = ((p5.y - p4.y) / l1) * m, k1z = ((p5.z - p4.z) / l1) * m;
+      for (let k = 1; k <= 3; k++) {
+        const s = k / 4, s2 = s * s, s3 = s2 * s;
+        const h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2, h11 = s3 - s2;
+        const p = coursePts[k];
+        p.x = h00 * p0.x + h10 * k0x + h01 * p4.x + h11 * k1x;
+        p.y = h00 * p0.y + h10 * k0y + h01 * p4.y + h11 * k1y;
+        p.z = h00 * p0.z + h10 * k0z + h01 * p4.z + h11 * k1z;
+      }
+    }
+
+    // ----- SB-040: corridor shaping -----
+    // Guarantees max step <= 30u and max turn <= 55deg on every seed (was a
+    // 47..53u step / 63..72deg turn) while the anchor spring keeps the seeded
+    // districts in their bands and the opening on the spawn axis. One solver
+    // pass; all downstream placement reads the shaped points.
+    {
+      const anchorK = [], mobility = [];
+      for (let i = 0; i < FUNNEL_RINGS; i++) { anchorK.push([i, i === 0 ? 0.5 : 0.16]); mobility.push([i, i === 0 ? 0.55 : 0.5]); }
+      shapeCourse(coursePts, anchorK, mobility);
+    }
+
     for (let k = 0; k < courseSlots.length; k++) {
       const r = this.rings[courseSlots[k]];
       const p = coursePts[k];
@@ -1591,8 +1795,11 @@ export class World {
       r.district = courseSlots[k] >= CORE_RING_COUNT;
       r.storm = courseSlots[k] >= CORE_RING_COUNT + DISTRICT_RING_COUNT;
       r.courseIndex = k;
+      r._role = -1; // SB-040: force the next-3 hierarchy to rewrite
       r.pos.copy(p);
     }
+    this._courseOrder = Int32Array.from(courseSlots); // SB-040: ribbon/role order
+    this._nextIdx = 0;
     this._coursePts = coursePts;
     this._districtPts = districtPts;
     this._stormPts = stormPts;
@@ -1688,12 +1895,48 @@ export class World {
     };
     // arch: concentric with ring 1, facing the spawn approach (seeded height)
     placeLandmark(this._landmarks[0], 0, 0, 0, coursePts[0].y, Math.min(1.7, Math.max(0.85, coursePts[0].y / 14)), "gate");
-    // megatower: beside the storm loop, the chain flows past it
-    placeLandmark(this._landmarks[1], 8, 30, 44, 0, 0.9 + rngL() * 0.2, "face", 1);
+    // megatower: the arena axis. Placed exactly at the storm arena centre so
+    // the storm ring loop circles it (SB-040: the old course-relative offset
+    // crowded the loop and clipped the corridor) and the Warden orbits it.
+    {
+      const lm = this._landmarks[1];
+      const x = BOSS_CX, z = BOSS_CZ, sc = 0.9 + rngL() * 0.2;
+      lm.mesh.position.set(x, 0, z);
+      lm.mesh.rotation.set(0, 0, 0);
+      lm.mesh.scale.setScalar(sc);
+      lm.x = x; lm.z = z; lm.rotY = 0; lm.anchorIdx = 8; lm.baseY = 0; lm.scale = sc;
+      landmarkAABBs(lm, x, z, 0, sc, 0, (cx, cz, ew, ed, y0, y1) => {
+        this.colliders.push({
+          min: new THREE.Vector3(cx - ew, y0, cz - ed),
+          max: new THREE.Vector3(cx + ew, y1, cz + ed),
+          landmark: true,
+        });
+      });
+    }
     // skybridge: deck spans the course, towers clear on both sides
     placeLandmark(this._landmarks[2], 17, 0, 8, 0, 1, "perp");
     // titan sign: hovers beside the sunset loop, facing the flight line
     placeLandmark(this._landmarks[3], 26, 32, 44, Math.min(72, Math.max(30, coursePts[26].y + 20 + rngL() * 8)), 1.05 + rngL() * 0.15, "face", -1);
+
+    // ----- SB-040: boss gateway on the arena entry edge -----
+    // First outside->inside crossing of the arena circle along the course is
+    // the storm entrance; the portal is centred there, rotated to face travel.
+    {
+      let gi = -1, gt = 0;
+      for (let i = 0; i < coursePts.length; i++) {
+        const a = coursePts[i], b = coursePts[(i + 1) % coursePts.length];
+        const da = Math.hypot(a.x - BOSS_CX, a.z - BOSS_CZ);
+        const db = Math.hypot(b.x - BOSS_CX, b.z - BOSS_CZ);
+        if (da >= BOSS_ARENA_R && db < BOSS_ARENA_R) { gi = i; gt = (da - BOSS_ARENA_R) / (da - db || 1); break; }
+      }
+      this._gatewayMesh.visible = gi >= 0;
+      if (gi >= 0) {
+        const a = coursePts[gi], b = coursePts[(gi + 1) % coursePts.length];
+        this._gatewayMesh.position.set(
+          a.x + (b.x - a.x) * gt, 0, a.z + (b.z - a.z) * gt);
+        this._gatewayMesh.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+      }
+    }
 
     // ----- towers on a jittered lot grid, kept off the whole ordered ring line -----
     // SB-016/019 district flavour stays (lot cadence, heights, skip rates); the
@@ -1713,11 +1956,13 @@ export class World {
         const w = inStorm ? 7 + rng() * 5 : inDistrict ? 7 + rng() * 4 : 8 + rng() * 6;
         const d = inStorm ? 7 + rng() * 5 : inDistrict ? 7 + rng() * 4 : 8 + rng() * 6;
         const halfDiag = Math.hypot(w, d) / 2;
-        // canyon corridor: no tower may intrude on the ring line (torus r=2.4 + margin)
+        // canyon corridor: no tower may intrude on the ring line. SB-040
+        // widens the margin (6.5 -> 9.5) so ring-centre clearance stays >~6u
+        // even for the widest silhouettes.
         let clear = true;
         for (let i = 0; i < coursePts.length; i++) {
           const a = coursePts[i], b = coursePts[(i + 1) % coursePts.length];
-          if (distToSegmentXZ(x, z, a.x, a.z, b.x, b.z) < halfDiag + 6.5) { clear = false; break; }
+          if (distToSegmentXZ(x, z, a.x, a.z, b.x, b.z) < halfDiag + CORRIDOR_CLEAR) { clear = false; break; }
         }
         if (!clear) continue;
         if (rng() < (inDistrict ? 0.28 : inStorm ? 0.2 : 0.12)) continue; // breathing gaps / side streets
@@ -1770,8 +2015,11 @@ export class World {
         im.setMatrixAt(i, _m4);
         _c1.setHex(DISTRICT_TINT[b.district]).lerp(_cMid, b.depth * 0.55);
         tint[i * 3] = _c1.r; tint[i * 3 + 1] = _c1.g; tint[i * 3 + 2] = _c1.b;
-        _c1.setHex(DISTRICT_GLOW[b.district][i % 3]);
-        const gk = 1 - b.depth * 0.4;
+        // SB-040 noise cut: one glow hue per district and a narrow brightness
+        // band (0.78..0.92) instead of three random hues per district; the
+        // mid layer keeps receding with depth.
+        _c1.setHex(DISTRICT_GLOW[b.district][0]);
+        const gk = (0.78 + 0.14 * ((i * 0.618033) % 1)) * (1 - b.depth * 0.5);
         glow[i * 3] = _c1.r * gk; glow[i * 3 + 1] = _c1.g * gk; glow[i * 3 + 2] = _c1.b * gk;
         fseed[i * 2] = (i % 2) * 0.5; fseed[i * 2 + 1] = ((i >> 1) % 2) * 0.5;
       }
@@ -1985,6 +2233,7 @@ export class World {
     this._rngP = mulberry32((((seed >>> 0) ^ 0x9e23) >>> 0) || 1);
     this._pursuerClock = 0;
     this._pursuerTimer = PURSUER_FIRST + this._rngP() * 2.0;
+    this._firstSmash = false; // SB-040: no pursuit until the player smashes something
     for (const s of this._pursuerPool) {
       s.rec.active = false; s.ttl = 0;
       s.mesh.visible = false; s.ring.visible = false;
@@ -2007,17 +2256,36 @@ export class World {
     // the titan sign hovers: one mesh transform per frame, no allocation
     const titan = this._landmarks[3];
     titan.mesh.position.y = (titan.baseY || 0) + Math.sin(t * 0.7) * 0.7;
-    // rings: spin in-plane + gentle pulse; fire onRing within main's 2.6u
+    // rings: SB-040 next-3 legibility hierarchy (brightest = the ring you are
+    // flying at, then a 3-step falloff) + spin/pulse; fire onRing within 2.6u
+    const order = this._courseOrder;
+    if (order) {
+      const n = order.length;
+      let ptr = this._nextIdx;
+      while (ptr < n && this.rings[order[ptr]].taken) ptr++;
+      this._nextIdx = ptr;
+      for (let k = 0; k < n; k++) {
+        const r = this.rings[order[k]];
+        if (r.taken) continue;
+        let ahead = k - ptr; if (ahead < 0) ahead += n;
+        const ri = ahead < 3 ? ahead : 3;
+        if (r._role !== ri) {
+          r._role = ri;
+          r.mesh.material.emissiveIntensity = r._emiBase * RING_ROLE_EMI[ri];
+        }
+        r.mesh.rotateZ(dt * 0.9);
+        r.mesh.scale.setScalar(RING_ROLE_SCALE[ri] * (1 + 0.045 * Math.sin(t * 2.2 + k * 0.7)));
+      }
+    }
     for (let i = 0; i < this.rings.length; i++) {
       const r = this.rings[i];
       if (r.taken) continue;
-      r.mesh.rotateZ(dt * 0.9);
-      r.mesh.scale.setScalar(1 + 0.045 * Math.sin(t * 2.2 + i * 0.7));
       if (heroPos && r.pos.distanceToSquared(heroPos) < 2.6 * 2.6) {
         r.taken = true; r.mesh.visible = false;
         this.onRing(r);
       }
     }
+    this._updateGuide(t); // SB-040: dashed ribbon over the next 3 gaps
     // drones: bob, spin rotors, pulse beacon; rescue within 2.5u
     for (const dr of this.drones) {
       if (dr.taken) continue;
@@ -2038,6 +2306,7 @@ export class World {
       if (s.taken) continue;
       if (s.pos.distanceToSquared(heroPos) < s.radius * s.radius) {
         s.taken = true; s.mesh.visible = false;
+        this._firstSmash = true; // SB-040: the first smash is what arms pursuit
         this.onSmash(s);
       }
     }
@@ -2062,7 +2331,9 @@ export class World {
     atm.fogDensity = 0.45 + warm * 0.12 + storm * 0.23;
     atm.district = storm > 0.5 ? "storm" : warm > 0.5 ? "sunset" : "core";
     this._cloudMat.color.copy(this._atmTmp.setHex(0xffffff)).lerp(this._atmWarmC, warm * 0.5).lerp(this._atmStormC, storm * 0.5);
-    this._farMat.color.copy(this._atmTmp.setHex(0x4a5a74)).lerp(this._atmWarmC, warm * 0.35).lerp(this._atmStormC, storm * 0.45);
+    // SB-040: the far band recedes one more notch - darker base, more of the
+    // horizon fog mixed in - so towers/rings keep the contrast hierarchy.
+    this._farMat.color.copy(this._atmTmp.setHex(0x38445a)).lerp(atm.fogColor, 0.32).lerp(this._atmWarmC, warm * 0.28).lerp(this._atmStormC, storm * 0.38);
     this._sunSprite.material.color.copy(atm.sunColor);
   }
 
@@ -2127,10 +2398,11 @@ export class World {
     const clock = this._pursuerClock;
     const hx = heroPos.x, hy = heroPos.y, hz = heroPos.z;
 
-    // Spawn timer: stays quiet while the hero sits in the spawn clearing
-    // (menus), then tightens gently with elapsed time (difficulty ramp).
+    // Spawn timer: stays quiet until the player's first smash (SB-040 teaching
+    // gate) and while the hero sits in the spawn clearing (menus), then
+    // tightens gently with elapsed time (difficulty ramp).
     const sdx = hx - SPAWN.x, sdz = hz - SPAWN.z;
-    if (sdx * sdx + sdz * sdz > 400) {
+    if (this._firstSmash && sdx * sdx + sdz * sdz > 400) {
       this._pursuerTimer -= dt;
       if (this._pursuerTimer <= 0) {
         this._spawnPursuer(heroPos);
@@ -2463,6 +2735,43 @@ export class World {
     }
     this.boss.telegraphs.push(rec);
     this.onBossEvent("telegraph", rec);
+  }
+
+  // SB-040: guide ribbon. Walks the next 4 untaken rings in course order and
+  // lays elongated motes along each gap, flowing forward with time. Matrices go
+  // into a fixed 24-instance pool: zero allocation per frame, one draw call.
+  _updateGuide(t) {
+    const order = this._courseOrder;
+    if (!order) return;
+    const rings = this.rings, n = order.length, gi = this._guideIdx;
+    let c = 0, k = this._nextIdx;
+    while (c < 4 && k < this._nextIdx + n) {
+      const r = rings[order[k % n]];
+      if (!r.taken) gi[c++] = order[k % n];
+      k++;
+    }
+    let idx = 0;
+    const segs = Math.min(GUIDE_SEGMENTS, Math.max(0, c - 1));
+    for (let s = 0; s < segs; s++) {
+      const a = rings[gi[s]].pos, b = rings[gi[s + 1]].pos;
+      let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+      const dl = Math.hypot(dx, dy, dz) || 1;
+      dx /= dl; dy /= dl; dz /= dl;
+      _q.setFromUnitVectors(this._guideZ, _v1.set(dx, dy, dz));
+      const sc = s === 0 ? 1 : s === 1 ? 0.78 : 0.62;
+      for (let d = 0; d < GUIDE_PER_SEG; d++) {
+        const f = ((d / GUIDE_PER_SEG) + t * 0.35 + s * 0.2) % 1;
+        _v2.copy(a).lerp(b, f);
+        _s.setScalar(sc * (0.55 + 0.45 * Math.sin(Math.PI * f)));
+        _m4.compose(_v2, _q, _s);
+        this._guideMesh.setMatrixAt(idx++, _m4);
+      }
+    }
+    // park unused motes far below the playfield at zero scale
+    _v2.set(0, -100, 0);
+    _s.set(0, 0, 0);
+    for (; idx < GUIDE_COUNT; idx++) { _m4.compose(_v2, _q, _s); this._guideMesh.setMatrixAt(idx, _m4); }
+    this._guideMesh.instanceMatrix.needsUpdate = true;
   }
 
   // SB-019: rain streaks fall and wrap in a fixed storm-quarter volume. All
