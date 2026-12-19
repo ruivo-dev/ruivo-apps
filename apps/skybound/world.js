@@ -2254,23 +2254,36 @@ export class World {
     let lmReach = 0;
     for (const c of this.colliders) {
       if (!c.landmark) continue;
+      // only landmarks near the arena shape the orbit (the rest are 100s of u
+      // away and would otherwise inflate the radius to the whole playfield)
+      const nx = Math.max(c.min.x, Math.min(BOSS_CX, c.max.x));
+      const nz = Math.max(c.min.z, Math.min(BOSS_CZ, c.max.z));
+      if (Math.hypot(nx - BOSS_CX, nz - BOSS_CZ) > BOSS_ARENA_R + 30) continue;
       const fx = Math.max(Math.abs(c.min.x - BOSS_CX), Math.abs(c.max.x - BOSS_CX));
       const fz = Math.max(Math.abs(c.min.z - BOSS_CZ), Math.abs(c.max.z - BOSS_CZ));
       const rr = Math.hypot(fx, fz);
       if (rr > lmReach) lmReach = rr;
     }
-    this._bossMinR = Math.min(BOSS_ARENA_R - 6, lmReach + 17);
+    this._bossMinR = Math.min(BOSS_ARENA_R + 14, lmReach + 17);
+    this._bossLmReach = lmReach;
     this._bossPatrol = Math.max(BOSS_PATROL + (rng() - 0.5) * 4, this._bossMinR);
-    this._bossMaxR = Math.min(BOSS_ARENA_R - 6, this._bossPatrol + 3);
+    this._bossMaxR = Math.min(BOSS_ARENA_R + 14, this._bossPatrol + 3);
     // hover above every roof the reachable path + body can cover (landmarks
     // are excluded: the annulus above keeps them out from under the body).
+    // Only towers whose radial span overlaps the flight corridor matter --
+    // a spire inside the orbit or beyond the arena edge never sees the body.
     let maxY = 0;
-    const scan = this._bossMaxR + 14;
+    const inner = Math.max(0, this._bossMinR - 12);
+    const outer = this._bossMaxR + 12;
     for (const c of this.colliders) {
       if (c.landmark) continue;
       const qx = Math.max(c.min.x, Math.min(BOSS_CX, c.max.x));
       const qz = Math.max(c.min.z, Math.min(BOSS_CZ, c.max.z));
-      if (Math.hypot(qx - BOSS_CX, qz - BOSS_CZ) <= scan && c.max.y > maxY) maxY = c.max.y;
+      const near = Math.hypot(qx - BOSS_CX, qz - BOSS_CZ); // closest radial distance
+      const fx = Math.max(Math.abs(c.min.x - BOSS_CX), Math.abs(c.max.x - BOSS_CX));
+      const fz = Math.max(Math.abs(c.min.z - BOSS_CZ), Math.abs(c.max.z - BOSS_CZ));
+      const far = Math.hypot(fx, fz); // farthest corner (conservative)
+      if (far >= inner && near <= outer && c.max.y > maxY) maxY = c.max.y;
     }
     this._bossHoverY = Math.min(78, Math.max(34, maxY + 14)); // +14: ring C hangs 12 below the centre
     this.boss.pos.set(
@@ -2336,6 +2349,15 @@ export class World {
     const dl = Math.hypot(dx, dz);
     const step = Math.min(dl, BOSS_SPEED[ph] * dt);
     if (dl > 1e-4) { grp.position.x += (dx / dl) * step; grp.position.z += (dz / dl) * step; }
+    // radial clamp: chord-steering toward a fast-moving target can drift the
+    // body inward, so pin it to the safe annulus every frame (cheap hypot)
+    const bx = grp.position.x - BOSS_CX, bz = grp.position.z - BOSS_CZ;
+    const br = Math.hypot(bx, bz) || 1e-4;
+    const bcl = Math.max(this._bossMinR, Math.min(this._bossMaxR, br));
+    if (bcl !== br) {
+      grp.position.x = BOSS_CX + (bx / br) * bcl;
+      grp.position.z = BOSS_CZ + (bz / br) * bcl;
+    }
     grp.position.y = this._bossHoverY + Math.sin(t * 0.8 + this._bossPhase0) * 1.3;
     if (heroPos) grp.rotation.y = Math.atan2(heroPos.x - grp.position.x, heroPos.z - grp.position.z);
     else grp.rotation.y += dt * 0.2;
