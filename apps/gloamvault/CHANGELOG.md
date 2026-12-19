@@ -1,5 +1,11 @@
 # Gloamvault changelog
 
+## 0.10.2 - 2026-12-19
+
+- Hero overhaul: better proportions (smaller head, taller cloak, real legs),
+  class accessories (steel pauldrons, trailing scarf, ember motes), a belt
+  buckle, and half-size baking so heroes sit at the right scale next to the
+  enemies and the room.
 ## 0.10.1 - 2026-12-19
 
 - Every regular enemy now has a two-frame idle/move animation (breathing

@@ -7,7 +7,7 @@
 // parts (stance, bob, weapon pose) so every class stays coherent.
 
 const GRID = 32;
-const SCALE = 3; // 32px art grid -> 96px texture
+const SCALE = 2; // 32px art grid -> 64px texture
 
 // 5 tones per material: [outline, shadow, mid, light, highlight]
 const RAMPS = {
@@ -45,43 +45,42 @@ function rampColor(ramp, tone) {
 // Shared body parts. Rows use digits 0-4 as ramp tones, "." is transparent.
 // ---------------------------------------------------------------------------
 const HEAD = [
-  "..11111..",
-  ".1222221.",
-  "122333221",
-  "123404321",
-  "123000321",
-  "122333221",
-  ".1222221.",
-  "..11111..",
+  "..111..",
+  ".12221.",
+  "1223221",
+  "1240421",
+  "1230321",
+  "1223221",
+  ".12221.",
+  "..111..",
 ];
 
 const TORSO = [
-  ".1222221.",
-  "123333321",
-  "123333321",
-  "123222321",
-  "123333321",
+  ".1333331.",
+  "134333431",
+  "133333331",
+  "133333331",
+  "132222331",
+  "133333331",
   "122333221",
-  ".1222221.",
+  "122222221",
 ];
 
 const LEGS_A = [
-  "..12..21..",
-  "..12..21..",
-  "..12..21..",
-  ".112..211.",
-  ".111..111.",
+  ".12.21.",
+  ".12.21.",
+  ".12.21.",
+  ".11.11.",
 ];
 
 const LEGS_B = [
-  "...1221...",
-  "...1221...",
-  "...1221...",
-  "..112211..",
-  "..111111..",
+  "..1221.",
+  "..1221.",
+  "..1221.",
+  "..1111.",
 ];
 
-const ARM = [".13", "133", "133", "133", ".13", ".11"];
+const ARM = ["13", "13", "13", "13", "11"];
 
 // ---------------------------------------------------------------------------
 // Grid helpers
@@ -176,18 +175,18 @@ function rimLight(grid) {
 const WEAPONS = {
   warden: {
     kind: "sword",
-    hand: [19, 19],
-    tips: { idle: [21, 5], wind: [11, 8], strike: [30, 21], recover: [26, 13] },
+    hand: [19, 18],
+    tips: { idle: [21, 7], wind: [12, 10], strike: [30, 21], recover: [26, 14] },
   },
   strider: {
     kind: "bow",
-    hand: [18, 18],
-    tips: { idle: [23, 18], wind: [15, 18], strike: [24, 18], recover: [21, 18] },
+    hand: [18, 17],
+    tips: { idle: [23, 17], wind: [15, 17], strike: [24, 17], recover: [21, 17] },
   },
   emberwright: {
     kind: "staff",
-    hand: [19, 19],
-    tips: { idle: [23, 6], wind: [14, 8], strike: [28, 13], recover: [25, 9] },
+    hand: [19, 18],
+    tips: { idle: [22, 7], wind: [14, 9], strike: [28, 14], recover: [25, 10] },
   },
 };
 
@@ -247,11 +246,29 @@ const POSES = {
 function composeFrame(rig, pose) {
   const grid = makeGrid();
   const lift = pose.bob;
+  const lx = pose.lean;
 
-  stamp(grid, pose.legs, 11, 21, "leather");
-  stamp(grid, TORSO, 11 + pose.lean, 14 + lift, rig.ramp);
-  stamp(grid, HEAD, 11 + pose.lean, 6 + lift, rig.ramp);
-  stamp(grid, ARM, 18 + pose.lean, 15 + lift, rig.ramp);
+  stamp(grid, pose.legs, 12, 22, "leather");
+  stamp(grid, TORSO, 11 + lx, 13 + lift, rig.ramp);
+  stamp(grid, HEAD, 12 + lx, 5 + lift, rig.ramp);
+  stamp(grid, ARM, 18 + lx, 14 + lift, rig.ramp);
+
+  // Class accessories: a different material at the shoulders keeps the
+  // silhouettes distinct even in one colour.
+  if (rig.id === "warden") {
+    stamp(grid, ["13", "11"], 10 + lx, 14 + lift, "steel");
+    stamp(grid, ["31", "11"], 19 + lx, 14 + lift, "steel");
+  } else if (rig.id === "strider") {
+    line(grid, 10 + lx, 13 + lift, 5 + lx, 16 + lift, "teal", 3, 2);
+    line(grid, 5 + lx, 16 + lift, 3 + lx, 15 + lift, "teal", 2, 1);
+  } else {
+    plot(grid, 9 + lx, 15 + lift, "ember", 4);
+    plot(grid, 10 + lx, 17 + lift, "ember", 2);
+  }
+
+  // Belt buckle.
+  plot(grid, 15 + lx, 17 + lift, "bone", 4);
+
   drawWeapon(grid, WEAPONS[rig.id], pose.weapon);
 
   outline(grid);

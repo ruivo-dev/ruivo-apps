@@ -26,8 +26,8 @@ export class Player {
     this.shadow = scene.add
       .image(x, y + 14, "shadow")
       .setDepth(4)
-      .setAlpha(0.55)
-      .setScale(1.15, 1);
+      .setAlpha(0.5)
+      .setScale(0.9, 0.9);
     this.animator = new HeroAnimator(scene, this);
 
     this.stats = {
