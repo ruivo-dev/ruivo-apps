@@ -1,0 +1,85 @@
+# SKYBOUND — progress & changelog
+
+The player-facing progress log for SKYBOUND. The orchestrator updates this
+file on every merge/release. Release versions live in
+`apps/skybound/version.js`; the root `CHANGELOG.md` gets an entry at first
+deploy. Design: [skybound-design.md](skybound-design.md) ·
+Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
+
+Last updated: 2026-12-19 · Current version: **0.2.0 “first flight”** (deploying to `main` → apps.ruivo.dev/skybound)
+
+## 🚀 v0.2.0 — first flight (2026-12-19)
+
+Vertical slice complete and verified end-to-end (headless Chrome smoke:
+menu renders, auto-play reaches hero+city+rings in-world, no console crash;
+mobile 390×844 menu verified). Portal card added; root `CHANGELOG.md` gained
+a SKYBOUND section. Known issues filed: SB-011 (shop cards clipped on
+desktop / text overflow mobile), SB-010 (cape bunching).
+
+## ✅ Implemented (merged to `skybound`)
+
+- **Playable scaffold** (`863c218`): menu → 90-second run → game over →
+  shards banked. Three.js 0.187 vendored, zero-build ES modules,
+  `scripts/build.sh` verified (`dist/skybound/` builds clean).
+- **SB-005 meta/upgrades** (`7593f0a`, merged `b5b796e`): versioned
+  localStorage schema with corrupt-save migration, shards bank, three
+  upgrades ×3 levels (thrust / dash cooldown / magnet), top-5 leaderboard
+  with dates, daily seed. Pure logic, Node-tested.
+- **SB-003 city world** (`2eab302`, merged): instanced neon canyon city
+  (3 draw calls for towers), seeded 16-ring course (first ring 2.6s from
+  spawn), 12 smashable billboards/crates, 5 rescue drones, AABB colliders
+  with spatial broadphase. Headless-verified: callbacks fire once, sphere
+  pushed out of towers/ground/bounds, 2000 collide calls in 0.8ms.
+- **SB-002 hero + cape** (`ff3869b`, merged): spring-damper flight model,
+  dash with cooldown, procedural hero (streamline/kick poses), verlet cape
+  with velocity wind + dash snap. Recovery-committed after the original
+  thread crashed pre-commit; known follow-up SB-010 (cape reads bunched at
+  shoulders — polish in wave 2).
+- **SB-004 FX + audio** (`8023ba6`, merged): pooled particles (zero-alloc
+  bursts), shockwaves, debris, speed lines; full WebAudio synth — pickup
+  ladder rises with combo (508→1521 Hz), dash whoosh, smash, rescue, wind
+  loop. Recovery-committed; SB-001 wires `setSpeed01/setWind/smashFX/
+  dashKick/nearMiss` hooks (steered).
+- **SB-008 asset research** (`8847740`, merged): CC0 shortlist with license
+  proof ([skybound-assets.md](skybound-assets.md)). **Decision: keep the
+  procedural hero + instanced city** — no CC0 rig has a flight cape;
+  exception pre-approved: Poly Haven 1k HDR sky for reflections.
+- **Integration fix**: vendored `three.core.min.js` (0.187.0) alongside
+  `three.module.min.js` — the module imports it; without it the game 404s
+  in-browser. Caught by SB-003, fixed by orchestrator on merge.
+- **Release tracking** (`634d162`): `apps/skybound/version.js` mirrors the
+  Lumen Drift pattern — orchestrator bumps version + changelog on deploy.
+
+## 🚧 In progress (threads running)
+
+| Item | Work | Branch | Thread |
+|---|---|---|---|
+| SB-006 + SB-011 | Gameplay tuning/missions + shop layout fix | `sb6-tune` | dispatched wave 2 |
+| SB-010 | Cape readability polish | `sb10-cape` | dispatched wave 2 |
+
+Wave 1 complete: SB-001 shell merged (`79dad7c` tip — incl. SB-004 FX hook
+wiring + two merge-compat fixes: world `taken` guard, inverted dashCd).
+Follow-up already queued into SB-001 from SB-005: wire `multipliers()` +
+`buyUpgrade` into the on-screen upgrade shop.
+
+## 📋 Planned (backlog, dispatch order)
+
+- **SB-006 — Gameplay tuning** (wave 2, after wave-1 merges): scoring ramp,
+  near-miss bonuses, rotating 20-second missions, last-10-seconds frenzy.
+- **SB-009 — Perf & feel QA** (wave 3): mobile fps budget at 390×844,
+  first-60-seconds fun check, allocation/hot-loop sweep.
+- **SB-007 — Portal + first deploy** (wave 3): portal card, root
+  `CHANGELOG.md` entry, merge `skybound → main` → live at
+  apps.ruivo.dev/skybound. **Version target: 0.2.0 “first flight”** (vertical
+  slice: all wave-1 modules playable together).
+- **Post-launch candidates** (become SB items from thread feedback):
+  CC0 hero swap if SB-008 finds a winner, ghost replays / daily-seed
+  leaderboard (backend patterns exist in Lumen Drift LD-008/LD-037),
+  new districts/biomes, photo mode.
+
+## How this file is maintained
+
+Orchestrator rule (also in the 45-minute orchestration tick): on every
+merge, move the item from *In progress* to *Implemented* with its commit
+SHA, bump `apps/skybound/version.js` at deploy time, and trim stale
+follow-ups into real `SB-*` backlog items.

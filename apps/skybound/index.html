@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="SKYBOUND — fly a caped hero through a neon canyon city. Dash, smash, rescue, combo. 90-second runs in your browser.">
+  <meta name="theme-color" content="#0b1220">
+  <title>SKYBOUND · apps.ruivo.dev</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-state="menu">
+  <canvas id="scene" aria-hidden="true"></canvas>
+
+  <div class="hud" aria-live="polite">
+    <div class="chip score-chip">✦ <span id="score">0</span></div>
+    <div class="chip" id="timer">90s</div>
+    <div class="chip">◆ <span id="shards">0</span></div>
+    <div class="chip best-chip">BEST <span id="best">0</span></div>
+    <button class="chip icon-btn" id="pause-btn" aria-label="Pause or resume (P)">⏸</button>
+    <button class="chip icon-btn" id="mute-btn" aria-label="Toggle sound (M)">🔊</button>
+  </div>
+
+  <div class="combo-wrap" id="combo-wrap">
+    <div class="combo" id="combo"></div>
+    <div class="combo-bar" aria-hidden="true"><div id="combo-fill"></div></div>
+  </div>
+
+  <div class="dash-wrap" id="dash-wrap"><span>DASH</span><div class="dash-bar"><div id="dash-fill"></div></div></div>
+  <div class="hint">WASD / arrows fly · SPACE or SHIFT dash · S brake · P pause · gamepad supported</div>
+
+  <div id="pops" aria-hidden="true"></div>
+
+  <!-- Touch controls: floating joystick (left thumb) + dash/brake (right thumb) -->
+  <div class="touch-controls" aria-hidden="false">
+    <div id="stick"><div id="stick-knob"></div></div>
+    <button id="brake-btn" aria-label="Air brake">BRK</button>
+    <button id="dash-btn" aria-label="Dash">⚡<span>DASH</span></button>
+  </div>
+
+  <div class="overlay" id="overlay">
+    <div class="panel">
+      <div class="logo">SKYBOUND</div>
+      <h1 id="overlay-title">Fly, hero.</h1>
+      <p id="overlay-text">Thread the rings. Smash the billboards.<br>90 seconds. How high can your combo go?</p>
+      <div class="run-stats" id="run-stats" hidden></div>
+
+      <div class="shop" id="shop">
+        <div class="shop-head"><h2>Upgrades</h2><span class="shop-balance">◆ <span id="shop-shards">0</span></span></div>
+        <div class="shop-row" id="shop-row"></div>
+      </div>
+
+      <button id="play-btn">Take off</button>
+      <button id="to-menu-btn" class="ghost-btn" hidden>Menu</button>
+      <p class="controls-note">WASD/arrows to fly · SPACE/SHIFT dash · S brake · P pause<br>Touch: left thumb steers · right button dashes · gamepad works too</p>
+      <p class="version-note" id="version-note"></p>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="pause-overlay">
+    <div class="panel panel-small">
+      <div class="logo logo-small">SKYBOUND</div>
+      <h1 id="pause-title">PAUSED</h1>
+      <p>Take a breath, hero.</p>
+      <button id="resume-btn">Resume</button>
+      <div class="pause-row">
+        <button id="pause-restart-btn" class="ghost-btn">Restart run</button>
+        <button id="pause-menu-btn" class="ghost-btn">Menu</button>
+      </div>
+      <p class="controls-note">P / Esc or Start button resumes</p>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>

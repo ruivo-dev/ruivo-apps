@@ -341,3 +341,15 @@ when deploying.
 
 - Free-flight steering (turn 360°, climb, dive) and world-space streaming for
   terrain, props, orbs and sky creatures.
+
+## SKYBOUND (separate app — versions independent of Lumen Drift above)
+
+Full progress log: `docs/skybound-changelog.md`; release versions in
+`apps/skybound/version.js`.
+
+### SKYBOUND 0.2.0 — 2026-12-19
+
+- First flight vertical slice at `/skybound/`: caped hero with spring-damper
+  flight + verlet cape, instanced neon canyon city, seeded 16-ring course,
+  smashable billboards, rescue drones, pooled FX + WebAudio synth SFX, shard
+  bank + upgrade shop (thrust/dash/magnet), touch + gamepad input. (SB-001..005, SB-008)
