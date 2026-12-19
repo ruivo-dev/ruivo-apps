@@ -68,6 +68,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-023 pursuit drones** (`a0a5f8b`+`aad0566`, merged): hunting saucer
+  drones with steering AI (accel 36, max 25–28 u/s vs hero cruise 33),
+  orbit standoff, tower avoidance, ground danger decals, documented
+  `world.pursuers` API, pool capped at 6, spawn cadence tightens with run
+  time. 60s sim clean, 2000 collides 1.42ms. Reactions wired by SB-027.
+
 - **SB-024 hero stunts v3** (`488b7e8`+`c4f50b7`, merged): dash barrel roll
   (strafe-correct direction, 0.35s), climb tuck, dive streamline, hard-turn
   bank with inside-arm tuck, additive `playVictory()` pose. 20/20 contract
