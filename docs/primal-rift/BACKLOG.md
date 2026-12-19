@@ -52,7 +52,7 @@ Last updated: 2026-12-19
 | PR-050 | Procedural pixel art v1 (player, imps, floor, HUD) | WS-6 | done | orchestrator |
 | PR-051 | Player character sheet and animation states | WS-6 | blocked | art-agent |
 | PR-052 | Enemy silhouettes that read at a glance | WS-6 | blocked | art-agent |
-| PR-053 | Per-depth arena theming | WS-6 | todo | — |
+| PR-053 | Per-depth arena theming | WS-6 | done | orchestrator |
 | PR-060 | Synthesized SFX table | WS-7 | done | orchestrator |
 | PR-061 | Adaptive music (layers per depth/combat) | WS-7 | todo | — |
 | PR-070 | Headless Playwright smoke run (boot → fight → boons → depth) | WS-8 | done | orchestrator |
@@ -84,6 +84,12 @@ Last updated: 2026-12-19
 
 ## Log
 
+- **2026-12-19 (later)** — Second agent wave tried after the user reported the
+  provider error gone; all four subagents (art, enemies, progression, audio)
+  failed again with "OpenCode Go is active. Switch to an OpenCode Go model to
+  keep going." No files written. Orchestrator continued solo: per-depth arena
+  theming (7 palettes driving floor, walls, glyph, braziers, fissures and the
+  light-map ambient), verified headlessly with no page errors.
 - **2026-12-19 (later)** — Combat identity v2: hero/weapon framework and
   character select (Ember = close blade, Tide = mid spear, Gale = long bow);
   ranged elemental casts; three-tier weapon evolution. Ragdoll corpses parked

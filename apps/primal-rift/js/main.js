@@ -576,7 +576,7 @@ function render() {
 
 function lights() {
   lctx.globalCompositeOperation = 'source-over';
-  lctx.fillStyle = 'rgb(78,84,110)';
+  lctx.fillStyle = world.chamber.theme ? world.chamber.theme.ambient : 'rgb(78,84,110)';
   lctx.fillRect(0, 0, lightC.width, lightC.height);
   lctx.globalCompositeOperation = 'lighter';
 
