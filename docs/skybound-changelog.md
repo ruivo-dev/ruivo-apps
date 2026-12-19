@@ -87,6 +87,12 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-036 hero combat moves** (`9df7aef`, merged): `playStrike` punch/kick/
+  dive with windup→contact→recover, `strikeContact` 60ms window (one edge),
+  `hitstop(ms)` (pose frozen, cape flows), punch→punch→kick chain within
+  0.5s, strike precedence over barrel roll. 86/86 harness checks, zero-alloc.
+  Wiring = SB-037.
+
 - **SB-029 environment art v3** (`5108391`+`5108391`, merged): 3 instanced
   tower silhouettes w/ facade atlas (12 window patterns, per-instance
   tint/glow), far silhouette band, 4 hero landmarks flowing with the course
