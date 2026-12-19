@@ -37,7 +37,9 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// r187 removed PCFSoftShadowMap (it self-downgrades to PCF with a warning);
+// soft edges now come from the light's shadow.radius below, sampled by PCF.
+renderer.shadowMap.type = THREE.PCFShadowMap;
 // SB-009: pixel-ratio tiers. Coarse-pointer / narrow screens cap at 1.5 (a
 // 390x844 phone at DPR 2 renders 780x1688 = 1.32Mpx through MSAA — fill-bound;
 // measured ~2x fps going DPR2->DPR1 on SwiftShader, so 1.5 recovers ~44% of
@@ -108,6 +110,7 @@ sun.castShadow = true;
   sc.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
+  sun.shadow.radius = coarse ? 3 : 5; // PCF disk radius in texels = soft edge (r187's PCFSoft replacement)
 }
 scene.add(sun);
 scene.add(sun.target);
