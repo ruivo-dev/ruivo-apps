@@ -271,7 +271,7 @@ export class Player {
         pierce: true,
         pierceLeft: c.pierce || 0,
         chainShot: f.chainShot || 0,
-        shock: !!f.shockOnHit,
+        shock: !!f.shockOnHit || this.wtype === 'wand',
         mark: !!f.markOnHit,
         split: f.splitOnHit || 0,
       });

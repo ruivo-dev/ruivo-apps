@@ -87,6 +87,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-105 | Victory flow: seal the Rift at depth 20, bank run, return to Threshold | WS-1 | done | orchestrator |
 | PR-106 | Stone hero: Earth gauntlets, heavy poise chain, fist art | WS-2 | done | orchestrator |
 | PR-107 | Hollow Sovereign final boss (roadmap #10 complete) | WS-3 | done | t3 thread |
+| PR-108 | Storm hero: Lightning arc wand, ranged chain identity | WS-2 | done | orchestrator |
 
 ---
 

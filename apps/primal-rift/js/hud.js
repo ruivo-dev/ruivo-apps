@@ -436,8 +436,11 @@ function drawSelect(ctx, world) {
   text(ctx, 'PRIMAL RIFT', SW / 2, 140, 64, '#f0e6cc', 'center');
   text(ctx, 'CHOOSE YOUR RIFTWALKER', SW / 2, 196, 15, '#8c98b8', 'center');
 
-  const cw = 360, ch = 440, gap = 44;
-  const total = HERO_ORDER.length * cw + (HERO_ORDER.length - 1) * gap;
+  const n = HERO_ORDER.length;
+  const gap = 34;
+  const cw = Math.min(360, Math.floor((SW - 140 - (n - 1) * gap) / n));
+  const ch = 440;
+  const total = n * cw + (n - 1) * gap;
   const x0 = (SW - total) / 2;
 
   HERO_ORDER.forEach((id, i) => {
@@ -488,5 +491,5 @@ function drawSelect(ctx, world) {
     text(ctx, String(i + 1), x + cw / 2, y + ch - 34, 18, on ? el.light : '#5a6888', 'center');
   });
 
-  text(ctx, '← → SELECT   ·   J / ENTER CONFIRM   ·   1–4 QUICK PICK', SW / 2, 810, 13, '#6c7893', 'center');
+  text(ctx, `← → SELECT   ·   J / ENTER CONFIRM   ·   1–${HERO_ORDER.length} QUICK PICK`, SW / 2, 810, 13, '#6c7893', 'center');
 }

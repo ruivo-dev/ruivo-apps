@@ -83,6 +83,25 @@ export const HEROES = {
       { dur: 0.50, a0: 0.19, a1: 0.33, reach: 32, arc: 2.2, dmg: 34, lunge: 110 },
     ],
   },
+
+  storm: {
+    id: 'storm',
+    name: 'STORM',
+    title: 'The Arc Wand',
+    element: 'lightning',
+    weapon: 'Arc Wand',
+    wtype: 'wand',
+    range: 'MID-LONG',
+    blurb: 'Rides the current. Quick bolts that arc to whatever is already shocked.',
+    hp: 95,
+    speed: 100,
+    tierNames: ['Arc Wand', 'Storm Rod', 'Thunderheart'],
+    chain: [
+      { dur: 0.26, a0: 0.07, a1: 0.09, reach: 150, arc: 0, dmg: 9, lunge: 15, shot: true },
+      { dur: 0.28, a0: 0.08, a1: 0.10, reach: 160, arc: 0, dmg: 11, lunge: 15, shot: true },
+      { dur: 0.40, a0: 0.13, a1: 0.15, reach: 200, arc: 0, dmg: 19, lunge: 0, shot: true, shots: 2 },
+    ],
+  },
 };
 
-export const HERO_ORDER = ['ember', 'tide', 'gale', 'stone'];
+export const HERO_ORDER = ['ember', 'tide', 'gale', 'stone', 'storm'];

@@ -100,6 +100,11 @@ const HERO_LOOK = {
     trim: '#e8c48c', metal: '#a8a090', metalD: '#4a4034', eye: '#ffe6b0',
     stance: 5,
   },
+  storm: {
+    cloth: '#5e5020', clothD: '#302810', clothL: '#a08a30',
+    trim: '#fff3a0', metal: '#c8c0a0', metalD: '#5a5238', eye: '#fffbe0',
+    stance: 3,
+  },
 };
 
 function heroKey(p) {
@@ -141,6 +146,7 @@ export function drawPlayer(ctx, p, time) {
   if (p.wtype === 'bow') drawBow(ctx, x, y, el, L, time, p, a, swinging);
   else if (p.wtype === 'spear') drawTrident(ctx, x, y, el, L, time, p, a, swinging);
   else if (p.wtype === 'fist') drawFist(ctx, x, y, el, L, time, p, a, swinging);
+  else if (p.wtype === 'wand') drawWand(ctx, x, y, el, L, time, p, a, swinging);
   else drawBlade(ctx, x, y, el, L, time, p, a, swinging);
 
   // hurt flash: a hot ring plus a light wash, so the silhouette survives
@@ -341,6 +347,29 @@ function drawFist(ctx, x, y, el, L, time, p, a, swinging) {
   }
 
   tierSpark(ctx, x + Math.cos(aim) * (ext + 4), y - 2 + Math.sin(aim) * (ext + 4), el, p.tier, time);
+}
+
+function drawWand(ctx, x, y, el, L, time, p, a, swinging) {
+  const k = swinging && p.atk.dur > 0 ? Math.min(1, p.atk.t / p.atk.dur) : 0;
+  const aim = swinging ? p.atk.angle : a;
+  const tipX = x + Math.cos(aim) * 10;
+  const tipY = y - 2 + Math.sin(aim) * 10;
+
+  pxLine(ctx, x, y - 1, tipX, tipY, 2, L.metalD);
+  pxLine(ctx, x, y - 1, tipX, tipY, 1, L.trim);
+  pxCircle(ctx, tipX, tipY, 2, el.color);
+  pxRect(ctx, tipX, tipY, 1, 1, '#ffffff');
+
+  if (k > 0) {
+    ctx.globalAlpha = 1 - k;
+    pxRing(ctx, tipX, tipY, 4 + k * 5, el.light);
+    ctx.globalAlpha = 1;
+  }
+  // idle arc between the wand tip and the hand
+  if (!swinging && Math.sin(time * 7) > 0.6) {
+    pxRect(ctx, x + Math.cos(aim) * 6 + 1, y - 1 + Math.sin(aim) * 6, 1, 1, el.light);
+  }
+  tierSpark(ctx, tipX, tipY, el, p.tier, time);
 }
 
 function drawTrident(ctx, x, y, el, L, time, p, a, swinging) {  const atk = p.atk;
