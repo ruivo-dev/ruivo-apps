@@ -28,7 +28,7 @@ renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 7000);
-createSky(scene);
+const sky = createSky(scene);
 
 let profile = loadProfile();
 let currentMap = mapById(profile.selectedMap);
@@ -235,6 +235,10 @@ function frame(now) {
     flyer.quaternion.copy(player.quat);
     updateFlyerModel(flyer, dt, player, now * 0.001);
   }
+
+  // Keep the sky dome centered on the viewer: the course runs far outside its
+  // radius, and from outside the dome the sky would render black.
+  if (sky?.dome) sky.dome.position.copy(camera.position);
 
   renderer.render(scene, camera);
 }

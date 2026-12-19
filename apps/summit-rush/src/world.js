@@ -347,6 +347,10 @@ export class World {
 
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
     this.terrain = new THREE.Mesh(geo, mat);
+    // The height field is sampled at `z + midZ` (see above), so the mesh must
+    // be drawn at that same offset. Without this every prop, collider and
+    // altitude reading is ~4440 units out of sync with the visible ground.
+    this.terrain.position.z = midZ;
     this.terrain.frustumCulled = false;
     this.root.add(this.terrain);
   }
