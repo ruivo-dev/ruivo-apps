@@ -2,9 +2,10 @@
 // Pure persistence logic: versioned localStorage schema, shard bank,
 // thrust/dash/magnet upgrades, top-5 scores, daily seed. No DOM, no three.
 // SB-026 adds the player-settings schema (v2) and the colorblind-safe ring
-// palettes. Still pure data/logic: no DOM, no three.
+// palettes. SB-044 adds v3: assist joins SETTINGS, gear picks, run contracts,
+// run count and best-run splits. Still pure data/logic: no DOM, no three.
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 // Storage key stays v1 on purpose: the version lives inside the payload, so
 // existing v1 saves are read and migrated in place instead of being orphaned.
 export const META_KEY = "skybound-meta-v1";
@@ -14,6 +15,9 @@ export const MODE_IDS = ["classic", "storm"];
 // SB-017: pre-schema home of the SB-012 first-run feather-hint seen-flag.
 // loadMeta() migrates it into meta.hints.featherSeen and removes the key.
 export const LEGACY_FEATHER_HINT_KEY = "skybound-feather-hint-seen-v1";
+// SB-044: pre-v3 home of the assist level (SB-042 wrote it here). loadMeta()
+// migrates it into meta.settings.assist and removes the key.
+export const LEGACY_ASSIST_KEY = "skybound-assist-v1";
 
 // 3 levels each; costs[level] is the price to go from `level` to `level + 1`.
 export const UPGRADES = [
@@ -23,6 +27,28 @@ export const UPGRADES = [
 ];
 
 const UPGRADE_IDS = UPGRADES.map((u) => u.id);
+
+// SB-044: gear picks are run modifiers, not stats. Three are offered on the
+// results screen; the picked one is equipped for the next run.
+export const GEAR = Object.freeze([
+  { id: "headStart", name: "Head Start", desc: "Begin the run at LINK 3" },
+  { id: "slipstream", name: "Slipstream", desc: "Threading a ring refunds your dash" },
+  { id: "afterglow", name: "Afterglow", desc: "Near-misses feed FLOW twice as hard" },
+  { id: "lodestone", name: "Lodestone", desc: "Magnet pull even at level 0" },
+  { id: "longFuse", name: "Long Fuse", desc: "OVERDRIVE lasts 2 s longer" },
+  { id: "stormChaser", name: "Storm Chaser", desc: "Storm near-misses pay double" },
+]);
+export const GEAR_IDS = Object.freeze(GEAR.map((g) => g.id));
+
+// SB-044: one player-chosen objective per run (replaces the rotating 20 s
+// missions). Completion pays shards + one gear charge.
+export const CONTRACTS = Object.freeze([
+  { id: "rings10", short: "10 RINGS · NO WALL", label: "Thread 10 rings without a wall hit", target: 10, reward: 25 },
+  { id: "near5", short: "5 NEAR-MISSES", label: "5 near-misses in a row", target: 5, reward: 25 },
+  { id: "flow2", short: "2 OVERDRIVES", label: "Fill FLOW to 100 twice", target: 2, reward: 25 },
+  { id: "rescue2", short: "2 RESCUES", label: "Rescue 2 drones", target: 2, reward: 25 },
+]);
+export const CONTRACT_IDS = Object.freeze(CONTRACTS.map((c) => c.id));
 
 // SB-026: player settings. This descriptor is the single source of truth for
 // defaults, limits and enum values, so the settings UI (SB-027) and the
@@ -34,6 +60,8 @@ export const SETTINGS = Object.freeze({
   colorblind: Object.freeze({ type: "enum", def: "off", values: Object.freeze(["off", "deuteranopia", "protanopia", "tritanopia"]), label: "Colorblind mode" }),
   fov: Object.freeze({ type: "number", def: 62, min: 50, max: 80, step: 1, label: "Field of view" }),
   highContrast: Object.freeze({ type: "boolean", def: false, label: "High contrast" }),
+  // SB-044 (follow-up from SB-042): the assist level now lives in the schema.
+  assist: Object.freeze({ type: "enum", def: "LIGHT", values: Object.freeze(["OFF", "LIGHT", "STRONG"]), label: "Assist" }),
 });
 export const SETTING_KEYS = Object.freeze(Object.keys(SETTINGS));
 
@@ -76,8 +104,10 @@ export function normalizeSetting(key, value) {
     if (Number.isNaN(n)) return spec.def;
     return Math.min(spec.max, Math.max(spec.min, n));
   }
-  const id = typeof value === "string" ? value.trim().toLowerCase() : "";
-  return spec.values.includes(id) ? id : spec.def;
+  const id = typeof value === "string" ? value.trim() : "";
+  // Case-insensitive match so "LIGHT" and "light" both land on the enum value.
+  const match = spec.values.find((v) => v.toLowerCase() === id.toLowerCase());
+  return match || spec.def;
 }
 
 export function defaultSettings() {
@@ -120,7 +150,14 @@ export function defaultMeta() {
     scores: [], // top 5: [{ score, date }] newest schema; plain numbers migrate in
     muted: false,
     hints: { featherSeen: false }, // SB-017: SB-012 first-run hint flag (was its own localStorage key)
-    settings: defaultSettings(), // SB-026: sensitivity/invertY/reducedMotion/colorblind/fov/highContrast
+    settings: defaultSettings(), // SB-026: sensitivity/invertY/reducedMotion/colorblind/fov/highContrast (+ SB-044 assist)
+    // ---- SB-044 fun-loop v2 (all migration-safe: old saves default these) ----
+    runs: 0,                 // finished runs; the results headline reads RUN n
+    gear: [],                // gear ids ever picked
+    gearEquipped: null,      // gear active on the next run
+    gearCharge: 0,           // contract completions; one pays for a gear reroll
+    contract: "rings10",     // player-chosen run contract id
+    splits: null,            // best run's split times: { score, rings: { 8, 18, 28 } }
   };
 }
 
@@ -155,6 +192,19 @@ function normalizeScores(raw) {
   return out.slice(0, 5);
 }
 
+// SB-044: best-run splits (seconds at ring 8/18/28). Unknown/malformed
+// entries are dropped, so an old or hand-edited save simply has no ghost.
+function normalizeSplits(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const rings = {};
+  for (const n of [8, 18, 28]) {
+    const v = Number(raw.rings?.[n]);
+    if (Number.isFinite(v) && v >= 0) rings[n] = Math.round(v * 100) / 100;
+  }
+  if (!Object.keys(rings).length) return null;
+  return { score: clampCount(raw.score), rings };
+}
+
 // Migration-safe sanitizer: any stored/partial/corrupt shape becomes a valid
 // current-schema meta. Unknown versions are sanitized best-effort, never dropped.
 export function normalizeMeta(raw) {
@@ -183,16 +233,26 @@ export function normalizeMeta(raw) {
   // descriptor defaults, valid values survive, out-of-range values clamp.
   const rawSettings = raw.settings && typeof raw.settings === "object" && !Array.isArray(raw.settings) ? raw.settings : {};
   for (const key of SETTING_KEYS) m.settings[key] = normalizeSetting(key, rawSettings[key]);
+  // SB-044: gear/contracts/runs/splits. Every field is independent, so a v1 or
+  // v2 save keeps shards/levels/bests/settings/hints and just gains defaults.
+  m.runs = clampCount(raw.runs);
+  const rawGear = Array.isArray(raw.gear) ? raw.gear : [];
+  m.gear = [...new Set(rawGear.filter((id) => GEAR_IDS.includes(id)))];
+  m.gearEquipped = GEAR_IDS.includes(raw.gearEquipped) ? raw.gearEquipped : null;
+  m.gearCharge = clampCount(raw.gearCharge);
+  m.contract = CONTRACT_IDS.includes(raw.contract) ? raw.contract : CONTRACTS[0].id;
+  m.splits = normalizeSplits(raw.splits);
   return m;
 }
 
 export function loadMeta() {
   const s = storage();
   if (!s) return defaultMeta();
-  let meta;
+  let meta, rawObj = null;
   try {
     const raw = s.getItem(META_KEY);
-    meta = raw ? normalizeMeta(JSON.parse(raw)) : defaultMeta(); // corrupt JSON throws -> defaults below
+    rawObj = raw ? JSON.parse(raw) : null;
+    meta = rawObj ? normalizeMeta(rawObj) : defaultMeta(); // corrupt JSON throws -> defaults below
   } catch { meta = defaultMeta(); }
   // SB-017 migration: the SB-012 feather hint kept its seen-flag in its own
   // localStorage key. Fold that into the schema once, persist, drop the old key.
@@ -202,6 +262,17 @@ export function loadMeta() {
       meta.hints.featherSeen = true;
       saveMeta(meta);
       try { s.removeItem(LEGACY_FEATHER_HINT_KEY); } catch {}
+    }
+  } catch {}
+  // SB-044 migration: assist moved from its own key (SB-042) into SETTINGS.
+  // Only migrate when the save has no assist yet, so a schema value always wins.
+  try {
+    const legacyAssist = s.getItem(LEGACY_ASSIST_KEY);
+    const alreadyInSchema = !!(rawObj && rawObj.settings && typeof rawObj.settings === "object" && "assist" in rawObj.settings);
+    if (legacyAssist !== null && !alreadyInSchema) {
+      meta.settings.assist = normalizeSetting("assist", legacyAssist);
+      saveMeta(meta);
+      try { s.removeItem(LEGACY_ASSIST_KEY); } catch {}
     }
   } catch {}
   return meta;
@@ -300,6 +371,28 @@ export function setModeBest(m, mode, score) {
 export function dailySeed(date) {
   const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
   return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+
+// SB-044: the next thing the shard bank is working toward. The closest upgrade
+// wins (highest progress); when everything is maxed it falls back to the
+// gear-charge cosmetic track so the bar always has an honest target.
+const ROMAN = ["I", "II", "III", "IV", "V"];
+export function nextUnlock(meta) {
+  let best = null;
+  for (const u of UPGRADES) {
+    const cost = nextCost(u, meta);
+    if (cost === null) continue;
+    const shards = clampCount(meta?.shards);
+    const pct = Math.min(100, Math.round((shards / cost) * 100));
+    const item = {
+      id: u.id, kind: "upgrade", name: `${u.name} ${ROMAN[Math.min(ROMAN.length - 1, levelOf(meta, u.id) + 1)]}`,
+      cost, shards, pct,
+    };
+    if (!best || pct > best.pct) best = item;
+  }
+  if (best) return best;
+  const charge = clampCount(meta?.gearCharge) % 3;
+  return { id: "cosmetic", kind: "cosmetic", name: "Trail Sigil", cost: 3, shards: charge, pct: Math.round((charge / 3) * 100) };
 }
 
 export function mulberry32(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }

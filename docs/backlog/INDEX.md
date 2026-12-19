@@ -114,7 +114,7 @@ Updated: 2026-12-19 · 112 items
 | SB-041 | WS-SKY | Feedback juice v3: every action layered (visual+audio), low-latency, satisfying | done | sb41-juice |
 | SB-042 | WS-SKY | Control spec v4 in main: one steering model, camera v4, swept capture, assist, HUD budget | done | sb42-controls |
 | SB-043 | WS-SKY | Hero v3: silhouette-first model, flight response v4, cape perf (≤3 draw calls) | done | sb43-hero |
-| SB-044 | WS-SKY | Fun loop v2: flow/overdrive/link, results v2 with gear pick, run contract, remove missions+results-shop | claimed | sb44-loop |
+| SB-044 | WS-SKY | Fun loop v2: flow/overdrive/link, results v2 with gear pick, run contract, remove missions+results-shop | in-review | sb44-loop |
 | SB-045 | WS-SKY | Encounter pacing: pursuer teaching, boss gate, storm band timing, readable telegraphs | todo | null |
 | SB-046 | WS-SKY | Audio mix v2: music states tied to flow tiers, boss duck, bus balance | todo | null |
 | SB-047 | WS-SKY | Post v3: photo filters (cinematic presets), letterbox mode, FXAA-lite | done | sb47-post3 |
