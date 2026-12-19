@@ -16,8 +16,12 @@ import { makeBoss, bossForDepth } from './bosses.js';
 import { spawnHumanoid } from './ragdoll.js';
 import { offerBoons } from './boons.js';
 import { drawHUD } from './hud.js';
-import './boss.js';import { ELEMENTS, STATUS, applyStatus, reactionFor } from './elements.js';
-import { loadMeta, saveMeta } from './save.js';
+import './boss.js';
+import './boss-cinder.js';
+import {
+  KILL_EMBERS, CLEAR_EMBERS, FIRST_CLEAR_BOSS, FIRST_VICTORY, ELITE_PREMIUM, applyPact,
+} from './economy.js';import { ELEMENTS, STATUS, applyStatus, reactionFor } from './elements.js';
+import { loadMeta, saveMeta, grantUnlock } from './save.js';
 import { makeHub, applyPermanent } from './hub.js';
 import { makeHubState, updateHub, drawHub } from './hub-ui.js';
 
@@ -78,6 +82,8 @@ const world = {
   paused: false, dead: false, choice: null,
   boonIds: [], runBoons: [],
   embersEarned: 0, combo: 0, comboT: 0, hpLag: 100,
+  bonusEarned: 0, runHeat: 0, runEliteRooms: 0, runBosses: 0, runFirstClears: 0,
+  runStartedAt: 0, victory: false,
   token: null,
   burst: { t: 0, x: 0, y: 0, color: '#ffffff', r: 0 },
   meta,
@@ -124,7 +130,8 @@ world.killEnemy = (e, ang) => {
   world.comboT = 2.4;
   world.playersKills = (world.playersKills || 0) + 1;
   world.player.kills++;
-  world.embersEarned += (def.xp || 1) + world.depth;
+  world.embersEarned += e.elite ? KILL_EMBERS.elite : KILL_EMBERS.normal;
+  world.meta.stats.totalKills++;
   world.shake = Math.max(world.shake, 8);
   world.hitstop = Math.max(world.hitstop, 0.07);
   world.slowmo = Math.max(world.slowmo, 0.18);
@@ -152,7 +159,15 @@ world.killBoss = (b, ang) => {
   world.combo += 5;
   world.comboT = 3;
   world.player.kills++;
-  world.embersEarned += 30 + world.depth * 6;
+  const bossId = b.id || (b.def && b.def.id) || b.type || 'rift_warden';
+  const firstClear = grantUnlock(world.meta, `boss:${bossId}`);
+  const victory = world.depth >= 20 && world.meta.stats.victories === 0;
+  world.meta.stats.bossKills[bossId] = (world.meta.stats.bossKills[bossId] || 0) + 1;
+  world.runBosses++;
+  if (firstClear) world.runFirstClears++;
+  world.embersEarned += KILL_EMBERS.boss + CLEAR_EMBERS.boss;
+  world.bonusEarned += (firstClear ? FIRST_CLEAR_BOSS : 0) + (victory ? FIRST_VICTORY : 0);
+  if (victory) world.victory = true;
   world.shake = 18;
   world.hitstop = 0.16;
   world.slowmo = 0.55;
@@ -311,6 +326,14 @@ world.spawnProjectile = (o) => {
 };
 
 world.offerBoons = () => {
+  const rt = world.chamber && world.chamber.roomType;
+  if (rt && rt !== 'boss') {
+    world.embersEarned += CLEAR_EMBERS[rt] ?? 0;
+    if (rt === 'elite') {
+      world.runEliteRooms++;
+      world.embersEarned += ELITE_PREMIUM;
+    }
+  }
   world.choice = offerBoons(world.rng, world.boonIds, 3);
   audio.play('pick');
   music.setMood({ combat: 0 });
@@ -329,9 +352,17 @@ world.playerDied = () => {
       angle: Math.random() * 6.28, power: 2, color: '#ff8a5c', accent: '#7a3a2a',
     }));
   }
-  meta.embers += world.embersEarned;
+  const banked = applyPact(world.embersEarned, world.runHeat) + (world.bonusEarned || 0);
+  meta.embers += banked;
+  meta.stats.lifetimeEmbers += banked;
   meta.bestDepth = Math.max(meta.bestDepth, world.depth);
   meta.runs++;
+  if (world.victory) {
+    meta.clears++;
+    meta.stats.victories++;
+    const t = world.clock - world.runStartedAt;
+    meta.stats.bestTime = meta.stats.bestTime == null ? t : Math.min(meta.stats.bestTime, t);
+  }
   saveMeta(meta);
 };
 
@@ -350,6 +381,13 @@ function newRun(heroId = 'ember') {
   world.boonIds = [];
   world.runBoons = [];
   world.embersEarned = 0;
+  world.bonusEarned = 0;
+  world.runHeat = 0;
+  world.runEliteRooms = 0;
+  world.runBosses = 0;
+  world.runFirstClears = 0;
+  world.runStartedAt = world.clock;
+  world.victory = false;
   world.combo = 0;
   world.comboT = 0;
   world.hpLag = world.player.maxHp;

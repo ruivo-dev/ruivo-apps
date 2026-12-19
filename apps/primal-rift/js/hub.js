@@ -3,17 +3,22 @@
 // object from save.js and buySigil() mutates only that object, so the caller
 // decides when to persist.
 
+import { SIGIL_COSTS, sigilRankCost } from './economy.js';
+
 // ------------------------------------------------------------------ sigils
-// `cost` is the price of rank 1; rank N costs `cost * N` (see sigilCost).
+// Costs and rank caps live in economy.js so the hub and the economy doc cannot
+// drift. `cost` is the price of rank 1; rank N costs `cost * N` (see sigilCost).
+const sigil = (id, name, desc) => ({ id, name, desc, ...SIGIL_COSTS[id] });
+
 export const SIGILS = [
-  { id: 'vital_ember', name: 'Vital Ember', desc: '+12 max health per rank.', cost: 40, maxRank: 5 },
-  { id: 'fleet_sigil', name: 'Fleet Sigil', desc: '+4% move speed per rank.', cost: 35, maxRank: 5 },
-  { id: 'war_sigil', name: 'War Sigil', desc: '+6% damage per rank.', cost: 50, maxRank: 5 },
-  { id: 'keen_sigil', name: 'Keen Sigil', desc: '+3% crit chance per rank.', cost: 60, maxRank: 3 },
-  { id: 'ward_sigil', name: 'Ward Sigil', desc: 'Take 3% less damage per rank.', cost: 60, maxRank: 3 },
-  { id: 'rift_sigil', name: 'Rift Sigil', desc: '+1 dash charge per rank.', cost: 80, maxRank: 2 },
-  { id: 'blood_sigil', name: 'Blood Sigil', desc: 'Heal 2% of damage dealt per rank.', cost: 55, maxRank: 4 },
-  { id: 'quick_sigil', name: 'Quick Sigil', desc: 'Casts 6% faster per rank.', cost: 45, maxRank: 4 },
+  sigil('vital_ember', 'Vital Ember', '+12 max health per rank.'),
+  sigil('fleet_sigil', 'Fleet Sigil', '+4% move speed per rank.'),
+  sigil('war_sigil', 'War Sigil', '+6% damage per rank.'),
+  sigil('keen_sigil', 'Keen Sigil', '+3% crit chance per rank.'),
+  sigil('ward_sigil', 'Ward Sigil', 'Take 3% less damage per rank.'),
+  sigil('rift_sigil', 'Rift Sigil', '+1 dash charge per rank.'),
+  sigil('blood_sigil', 'Blood Sigil', 'Heal 2% of damage dealt per rank.'),
+  sigil('quick_sigil', 'Quick Sigil', 'Casts 6% faster per rank.'),
 ];
 
 const SIGIL_BY_ID = new Map(SIGILS.map((s) => [s.id, s]));
@@ -21,7 +26,7 @@ const SIGIL_ENTRY = /^sigil:([a-z_]+):(\d+)$/;
 
 /** Price of the next rank, given how many ranks are already owned. */
 export function sigilCost(sigil, rank) {
-  return sigil.cost * (rank + 1);
+  return sigilRankCost(sigil.cost, rank);
 }
 
 export function sigilById(id) {
