@@ -4,6 +4,15 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.39.0 — 2026-12-19
+
+- Progression depth (LD-068): hangar Upgrades tab with three lumen-bought,
+  three-level tracks - Tuned Engine (thrust/top speed), Rudder Weave
+  (yaw/pitch) and Lift Vanes (climb/dive). Levels persist in the save, merge by
+  max across devices and apply to the flight model immediately on purchase.
+  `test-meta` covers level curves, purchase caps, reload and merge; smoke
+  checks the tab renders all three tracks. Full unit gate and smoke pass.
+
 ## 0.38.0 — 2026-12-19
 
 - Weather layer (LD-068): new `apps/lumen-drift/weather.js` with a

@@ -3327,6 +3327,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const meta = createMetaProgression({
     onLoadout: () => {
       applyMetaLoadout();
+      applyUpgrades();
       online.markSaveDirty();
     },
     onOpen: () => {
@@ -3350,6 +3351,24 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     refreshGhostSkin();
   }
   applyMetaLoadout();
+
+  // LD-068 gameplay upgrades: keep the stock flight numbers, then apply the
+  // capped multipliers bought in the hangar. Re-applied on every loadout
+  // change so a purchase lands immediately.
+  const FLIGHT_STOCK = { ...FLIGHT };
+  let upgradeTurn = 1;
+  function applyUpgrades() {
+    const up = meta.state.upgradeStats();
+    FLIGHT.thrust = FLIGHT_STOCK.thrust * up.thrust;
+    FLIGHT.reverseThrust = FLIGHT_STOCK.reverseThrust * up.thrust;
+    FLIGHT.strafeThrust = FLIGHT_STOCK.strafeThrust * up.thrust;
+    FLIGHT.maxSpeed = FLIGHT_STOCK.maxSpeed * up.speed;
+    FLIGHT.maxBoostSpeed = FLIGHT_STOCK.maxBoostSpeed * up.speed;
+    FLIGHT.verticalThrust = FLIGHT_STOCK.verticalThrust * up.lift;
+    upgradeTurn = up.turn;
+  }
+  applyUpgrades();
+
   if (window.__lumenDebug) window.__lumenDebug.meta = meta;
 
   // ---------- Cloud save + daily board (LD-008) ----------
@@ -4173,9 +4192,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
     if (started) {
       // Aim first: `look` is a per-frame angular delta in radians.
-      const yawStep = -input.look.x;
+      const yawStep = -input.look.x * upgradeTurn;
       yaw += yawStep;
-      pitch = clamp(pitch + input.look.y, FLIGHT.pitchMin, FLIGHT.pitchMax);
+      pitch = clamp(pitch + input.look.y * upgradeTurn, FLIGHT.pitchMin, FLIGHT.pitchMax);
       yawRate = damp(yawRate, dt > 0 ? yawStep / dt : 0, 10, dt);
 
       // Smooth translation intent so taps ease in and out.

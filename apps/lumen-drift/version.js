@@ -1,8 +1,15 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.38.0";
+export const VERSION = "0.39.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.39.0",
+    notes: [
+      "Hangar Upgrades tab: spend lumen on Tuned Engine, Rudder Weave and Lift Vanes (3 levels each)",
+      "Upgrades carry across devices with your cloud save and merge to the highest level",
+    ],
+  },
   {
     version: "0.38.0",
     notes: [
