@@ -17,7 +17,46 @@ function pixelRatioCap() {
   const coarse = matchMedia("(pointer:coarse)").matches;
   return coarse || innerWidth <= 820 ? 1.5 : 2;
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap()));
+// SB-012 dynamic resolution, mobile tier only (desktop cap 2 is untouched):
+// every accumulated 2s window of playing frames, if the average frame time
+// exceeds 22ms step the pixel-ratio tier down (1.5 -> 1.25 -> 1.0); if it
+// falls below 16.5ms (~60fps — hysteresis vs the 22ms trip so tiers don't
+// oscillate) step back up. The 2s window plus a >=2s since-last-step guard
+// bounds steps to at most one per window — no resize thrash. Measured from
+// the raw (unclamped) rAF delta while playing; menus/paused don't accumulate
+// (the fill-bound moment that matters is mid-run). dynForcedMs is a QA hook
+// (window.__skybound.setDynForcedMs) that forces the measured frame ms so the
+// tier logic is demonstrable in a harness without a slow device.
+const DYN_TIERS = [1.5, 1.25, 1.0];
+const DYN_WINDOW_S = 2;
+const DYN_SLOW_MS = 22;
+const DYN_FAST_MS = 16.5;
+let dynTier = 0;
+let dynWinT = 0, dynWinDt = 0, dynWinN = 0, dynTime = 0, dynLastStepAt = -Infinity;
+let dynForcedMs = null;
+function applyPixelRatio() {
+  const cap = pixelRatioCap();
+  const tierCap = cap <= 1.5 ? DYN_TIERS[dynTier] : cap;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, cap, tierCap));
+}
+function dynResObserve(frameMs) {
+  const step = Math.min(Math.max(0, frameMs) / 1000, 0.1);
+  dynTime += step; dynWinT += step; dynWinDt += step; dynWinN++;
+  if (dynWinT < DYN_WINDOW_S) return;
+  const avgMs = (dynWinDt / Math.max(1, dynWinN)) * 1000;
+  let moved = false;
+  if (pixelRatioCap() <= 1.5 && dynTime - dynLastStepAt >= DYN_WINDOW_S) {
+    if (avgMs > DYN_SLOW_MS && dynTier < DYN_TIERS.length - 1) { dynTier++; moved = true; }
+    else if (avgMs < DYN_FAST_MS && dynTier > 0) { dynTier--; moved = true; }
+  }
+  if (moved) {
+    dynLastStepAt = dynTime;
+    applyPixelRatio();
+    renderer.setSize(innerWidth, innerHeight, false);
+  }
+  dynWinT = 0; dynWinDt = 0; dynWinN = 0;
+}
+applyPixelRatio();
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87b5d9);
 scene.fog = new THREE.Fog(0x87b5d9, 80, 320);
@@ -653,7 +692,7 @@ function updateHUD() {
 const clock = new THREE.Timer();
 function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap()));
+  applyPixelRatio(); // SB-012: respects the current dynamic tier on mobile caps
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -697,12 +736,14 @@ function checkPickups(dt) {
 function frame() {
   requestAnimationFrame(frame);
   clock.update();
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
   const t = clock.getElapsed();
   // SB-009: gamepad edges are polled exactly once per frame — in readInput while
   // playing, here in the non-playing branches (Start-button pause/resume).
   // Previously frame() + readInput() both polled getGamepads() every frame.
   if (state === "playing") {
+    dynResObserve(dynForcedMs ?? rawDt * 1000); // SB-012: sustained-dt tier steps (mobile cap only)
     elapsed += dt;
     timeLeft -= dt;
     if (timeLeft <= 0) { timeLeft = 0; endRun(); }
@@ -745,12 +786,14 @@ try {
     hero, world, meta, fx, startRun, endRun,
     renderer, camera, sound, // SB-009 QA: renderer.info draw calls / pixel ratio reads
     setTimeLeft: (s) => { timeLeft = s; },
+    setDynForcedMs: (ms) => { dynForcedMs = ms; }, // SB-012 QA: force measured frame ms (null = real dt)
     getState: () => ({
       state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
       bonusShards, missionsDone, shardsEarned: shardsEarned(),
       frenzy: frenzyStartScore !== null, frenzyStartScore,
       featherHint: featherHintOn, featherSeen: featherHintSeen(), // SB-012 QA reads
       kbRamp: { x: kbRamp.x, y: kbRamp.y },
+      dynRes: { tier: dynTier, tiers: [...DYN_TIERS], pixelRatio: renderer.getPixelRatio(), cap: pixelRatioCap() },
       mission: mission ? { label: mission.def.label, kind: mission.def.kind, progress: mission.progress, target: mission.def.target, reward: mission.def.reward, done: mission.done, endsIn: Math.max(0, mission.endsAt - elapsed) } : null,
     }),
   };
