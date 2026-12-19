@@ -1,5 +1,15 @@
 # Gloamvault changelog
 
+## 0.5.0 - 2026-12-19
+
+- New enemy archetypes: Charger (telegraphed line dash, stunned after hitting
+  a wall), Wisp (blinks near you, fires slow homing motes) and Splitter
+  (splits into two Splitlings on death).
+- Four elite affixes with visible tells - shielded, enraged, volatile and
+  regenerating - and richer elite rewards.
+- Three bosses cycling by floor: Vault Sentinel, Emberbound Colossus and
+  Hollow Choir, each with HP-triggered phases, summons, charges and an intro
+  beat.
 ## 0.4.0 - 2026-12-19
 
 - Procedural animation layer (`src/anim.js`): hero idle breathing, stride

@@ -8,8 +8,8 @@ Updated: 2026-12-19 · 13 items
 |----|--------|-------|--------|-------|
 | GV-001 | GS-6 | Foundation vertical slice | done | gloamvault |
 | GV-002 | GS-2 | Meta progression shop | done | gv-meta |
-| GV-003 | GS-1 | Enemy roster expansion and elite affixes | todo | null |
-| GV-004 | GS-1 | Boss variety - three sentinels | todo | null |
+| GV-003 | GS-1 | Enemy roster expansion and elite affixes | done | gv-combat |
+| GV-004 | GS-1 | Boss variety - three sentinels | done | gv-combat |
 | GV-005 | GS-3 | Room variety, hazards and special rooms | done | gv-world |
 | GV-006 | GS-3 | Relic and curse system | done | gv-world |
 | GV-007 | GS-4 | Presentation pass - art, effects, accessibility | todo | null |
