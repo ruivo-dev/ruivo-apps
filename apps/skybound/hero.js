@@ -6,15 +6,26 @@
 import * as THREE from "./three.module.min.js";
 
 const RADIUS = 0.85;
-const GRAVITY_LITE = 3.2;          // gentle sink; lift input easily overcomes it, dives still gain speed
-const STRAFE_ACCEL = 38;
-const LIFT_ACCEL = 36;
-const THRUST_ACCEL = 44;           // x upgrades.thrust
-const DRIFT_ACCEL = 5;             // faint forward drift without thrust so idle flight flows
-const DRAG = 0.55;
-const BRAKE_DRAG = 2.7;
-const CRUISE_MAX = 33;             // x upgrades.thrust, soft cap (extra drag above it)
+const GRAVITY_LITE = 3.2;          // gentle sink; pitch-up easily overcomes it, dives still gain speed
+const CRUISE_MAX = 33;             // x upgrades.thrust, target speed at full throttle
 const HARD_MAX = 68;
+// --- SB-028 flight v3: velocity-target steering -----------------------------
+// The hero flies where she points: turn input drives a smoothed yaw RATE (roll
+// banks proportionally to it), pitch input tilts the flight vector (climb/dive,
+// limited), and the velocity springs onto that nose direction instead of being
+// shoved by raw accel. Inputs feel immediate, the path stays smooth.
+const TURN_RATE = 1.9;             // rad/s of yaw at full turn deflection
+const TURN_RESPONSE = 6.5;         // 1/s smoothing of the yaw rate (bank follows it)
+const PITCH_UP_MAX = 0.62;         // rad, climb limit
+const PITCH_DOWN_MAX = 0.98;       // rad, dive limit
+const PITCH_RESPONSE = 7;          // 1/s pitch smoothing
+const PITCH_AUTOLEVEL = 1.1;       // 1/s return to level when the stick is centred
+const SPEED_SPRING = 4.2;          // 1/s pull toward the target speed
+const SPEED_DECAY = 0.85;          // 1/s bleed of excess speed (dash punch survives)
+const LATERAL_GRIP = 7.5;          // 1/s kill of sideways slip (carve, never drift)
+const DIVE_GAIN = 15;              // extra target speed pointing downhill
+const CLIMB_COST = 9;              // target-speed penalty pointing uphill
+const BANK_GAIN = 0.34;            // hero roll per rad/s of yaw rate (roll ∝ yaw rate)
 const DASH_COOLDOWN = 2.2;         // / upgrades.dash
 const DASH_IMPULSE = 25;           // * (0.7 + 0.3*upgrades.dash)
 const WALL_HIT_SPEED = 11;         // normal impact above this = wallHit event + velocity kill
@@ -36,12 +47,6 @@ const CAPE_ITER = 3;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const dampRate = (rate, dt) => 1 - Math.exp(-rate * dt);
 
-function dampAngle(cur, target, k, dt) {
-  let d = (target - cur) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2;
-  return cur + d * dampRate(k, dt);
-}
-
 export class Hero {
   constructor(scene) {
     this.position = new THREE.Vector3(0, 14, 10);
@@ -50,18 +55,20 @@ export class Hero {
     this.onEvent = () => {};
 
     // --- flight state ---
+    this.forward = new THREE.Vector3(0, 0, -1); // unit nose direction, for the camera (SB-028)
     this._dashT = 0;               // time left on cooldown
     this._dashCd = DASH_COOLDOWN;  // duration of current cooldown (for dashReady01)
     this._time = 0;
     this._wallHitReadyAt = 0;
     this._nearMissReadyAt = 0;
-    this._yaw = 0; this._pitch = -0.12; this._roll = 0;
+    this._yaw = 0; this._pitch = 0; this._roll = 0;
+    this._yawRate = 0;             // smoothed rad/s, bank ∝ this (SB-028)
+    this._visPitch = -0.12;        // cosmetic prone lean, separate from the flight pitch
     this._smx = 0; this._smy = 0;
     this._capeSnapped = 0;         // decays; extra cape turbulence right after a dash
     this._barrelT = 0;             // time left on the dash barrel roll
     this._barrelDir = 1;           // roll direction: +1 right dash, -1 left
     this._turnRate = 0;            // smoothed yaw rate (rad/s): hard-turn bank + arm tuck
-    this._prevYaw = 0;
     this._victoryOn = false;       // game-over pose requested via playVictory()
     this._victory = 0;             // 0..1 eased blend of the additive victory pose
 
@@ -69,7 +76,7 @@ export class Hero {
     this._normal = new THREE.Vector3();
     this._probePos = new THREE.Vector3();
     this._probeNormal = new THREE.Vector3();
-    this._accel = new THREE.Vector3();
+    this._right = new THREE.Vector3(1, 0, 0);
     this._dashDir = new THREE.Vector3();
     this._tmp = new THREE.Vector3();
     this._tmp2 = new THREE.Vector3();
@@ -78,6 +85,9 @@ export class Hero {
     this.group = new THREE.Group();
     this.group.rotation.order = "YXZ"; // yaw, then pitch (prone lean), then roll (bank)
     this._buildBody();
+    // SB-028 renderer contract: hero parts cast sun shadows (SB-029 owns the
+    // receive side on world meshes). Cape stays off: it's a dynamic cloth.
+    this.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     scene.add(this.group);
 
     this._buildCape(scene);
@@ -418,13 +428,15 @@ export class Hero {
     this._dashT = 0; this._dashCd = DASH_COOLDOWN;
     this._time = 0; this._capeSnapped = 0;
     this._wallHitReadyAt = 0; this._nearMissReadyAt = 0;
-    this._yaw = 0; this._pitch = -0.12; this._roll = 0;
+    this._yaw = 0; this._pitch = 0; this._roll = 0;
+    this._yawRate = 0; this._visPitch = -0.12;
+    this.forward.set(0, 0, -1);
     this._smx = 0; this._smy = 0;
     this._barrelT = 0; this._barrelDir = 1;
-    this._turnRate = 0; this._prevYaw = 0;
+    this._turnRate = 0;
     this._victoryOn = false; this._victory = 0;
     this.group.position.copy(this.position);
-    this.group.rotation.set(this._pitch, this._yaw, this._roll);
+    this.group.rotation.set(this._visPitch, this._yaw, this._roll);
     this.group.updateMatrixWorld(true);
     this._resetCape();
     this._pose(0, 0);
@@ -445,9 +457,25 @@ export class Hero {
     this._capeSnapped = Math.max(0, this._capeSnapped - dt * 1.6);
     this._victory += ((this._victoryOn ? 1 : 0) - this._victory) * dampRate(VICTORY_RATE, dt);
 
-    // --- dash (edge-triggered by main): impulse toward input-tilted forward ---
+    // --- SB-028 steering: smoothed yaw RATE (bank ∝ it) + limited flight pitch ---
+    this._smx += (mx - this._smx) * dampRate(8, dt);
+    this._smy += (my - this._smy) * dampRate(8, dt);
+    this._yawRate += (-mx * TURN_RATE - this._yawRate) * dampRate(TURN_RESPONSE, dt);
+    this._yaw += this._yawRate * dt;
+    const pitchGoal = my >= 0 ? my * PITCH_UP_MAX : my * PITCH_DOWN_MAX;
+    const pitchRate = Math.abs(my) < 0.05 ? PITCH_AUTOLEVEL : PITCH_RESPONSE;
+    this._pitch += ((Math.abs(my) < 0.05 ? 0 : pitchGoal) - this._pitch) * dampRate(pitchRate, dt);
+    this._pitch = clamp(this._pitch, -PITCH_DOWN_MAX, PITCH_UP_MAX);
+    const cp = Math.cos(this._pitch);
+    this.forward.set(-Math.sin(this._yaw) * cp, Math.sin(this._pitch), -Math.cos(this._yaw) * cp);
+    this._right.set(Math.cos(this._yaw), 0, -Math.sin(this._yaw));
+    this._turnRate = this._yawRate; // SB-024 pose reads this as the hard-turn signal
+
+    // --- dash (edge-triggered by main): impulse along the nose, steered a touch ---
     if (input?.dash && this._dashT <= 0) {
-      this._dashDir.set(mx * 0.5, my * 0.4, -1).normalize();
+      this._dashDir.copy(this.forward).addScaledVector(this._right, mx * 0.35);
+      this._dashDir.y += my * 0.2;
+      this._dashDir.normalize();
       v.addScaledVector(this._dashDir, DASH_IMPULSE * (0.7 + 0.3 * upD));
       const sp = v.length();
       if (sp > HARD_MAX) v.multiplyScalar(HARD_MAX / sp);
@@ -455,24 +483,36 @@ export class Hero {
       this._dashT = this._dashCd;
       this._capeSnapped = 1;
       this._barrelT = BARREL_DUR;
-      this._barrelDir = mx > 0 ? -1 : 1; // roll toward the strafe side (right dash = clockwise from behind)
+      this._barrelDir = mx > 0 ? -1 : 1; // roll toward the turn side (right dash = clockwise from behind)
       this._capeKick(this._tmp.set(-this._dashDir.x, -this._dashDir.y, -this._dashDir.z), 0.03);
       this._eventData.speed = sp;
       this.onEvent("dash", this._eventData);
     }
 
-    // --- spring-damper-ish accel model: input accel + gravity-lite + drag ---
-    this._accel.set(mx * STRAFE_ACCEL, my * LIFT_ACCEL - GRAVITY_LITE, thrust ? -THRUST_ACCEL * upT : -DRIFT_ACCEL);
-    if (Math.abs(my) < 0.05) this._accel.y += -v.y * 1.6; // hover assist: settle instead of sinking
-    if (brake) { this._accel.x *= 0.25; this._accel.z = this._accel.z > 0 ? 0 : this._accel.z * 0.15; }
-    const drag = brake ? BRAKE_DRAG : DRAG;
-    v.addScaledVector(this._accel, dt);
-    v.multiplyScalar(Math.exp(-drag * dt));
-    // soft cruise cap: excess speed decays exponentially toward it (dives/dash
-    // can exceed briefly and bleed back instead of hitting a hard wall)
+    // --- velocity-target spring: fly where you point, carve don't drift ---
+    // Target speed = throttle (W boosts past cruise, S brakes) × upgrades, plus
+    // energy exchange: pointing downhill adds speed, uphill costs it.
+    const throttle = Number.isFinite(input?.throttle) ? clamp(input.throttle, -1, 1.35) : (thrust ? 1 : 0.5);
+    let speedTarget = CRUISE_MAX * upT * clamp(0.55 + 0.45 * Math.max(0, throttle), 0, 1.45);
+    speedTarget += Math.max(0, -this.forward.y) * DIVE_GAIN;
+    speedTarget -= Math.max(0, this.forward.y) * CLIMB_COST;
+    if (brake) speedTarget = Math.min(speedTarget, 7);
+    speedTarget = clamp(speedTarget, 4, HARD_MAX);
+    const along = v.dot(this.forward);
+    // sideways slip dies fast (a turn carves the path onto the new nose)
+    this._tmp2.copy(this.forward).multiplyScalar(along);
+    this._tmp.copy(v).sub(this._tmp2);
+    v.addScaledVector(this._tmp, -dampRate(LATERAL_GRIP, dt));
+    // speed springs to target; overspeed (dash, dive) bleeds slower so punch survives,
+    // but braking is authoritative
+    const k = brake ? 6 : along > speedTarget ? SPEED_DECAY : SPEED_SPRING;
+    v.addScaledVector(this.forward, (speedTarget - along) * dampRate(k, dt));
+    // weight + wing lift (at cruise, lift ≈ gravity: level flight holds altitude),
+    // and a hover assist that settles the bounce when the stick is centred
     let speed = v.length();
-    const maxS = CRUISE_MAX * upT;
-    if (speed > maxS) v.multiplyScalar((maxS + (speed - maxS) * Math.exp(-6 * dt)) / speed);
+    v.y -= GRAVITY_LITE * dt;
+    v.y += Math.min(GRAVITY_LITE, speed * 0.1) * dt;
+    if (Math.abs(my) < 0.05 && Math.abs(this._pitch) < 0.08) v.y -= v.y * 1.4 * dt;
     speed = v.length();
     if (speed > HARD_MAX) v.multiplyScalar(HARD_MAX / speed);
 
@@ -518,28 +558,14 @@ export class Hero {
       }
     }
 
-    // --- orientation: yaw to velocity heading, pitch prone with speed/dive, roll into strafe ---
-    this._smx += (mx - this._smx) * dampRate(8, dt);
-    this._smy += (my - this._smy) * dampRate(8, dt);
-    const hSpeed = Math.hypot(v.x, v.z);
-    if (hSpeed > 2) {
-      const targetYaw = Math.atan2(-v.x, -v.z);
-      this._yaw = dampAngle(this._yaw, targetYaw, clamp(hSpeed * 0.14, 1.5, 5), dt);
-    }
-    // SB-024: hard-turn detection from yaw rate (bank into it + inside-arm tuck)
-    if (dt > 0) {
-      let dy = this._yaw - this._prevYaw;
-      if (dy > Math.PI) dy -= Math.PI * 2; else if (dy < -Math.PI) dy += Math.PI * 2;
-      this._turnRate += (dy / dt - this._turnRate) * dampRate(9, dt);
-    }
-    this._prevYaw = this._yaw;
+    // --- orientation for the mesh: prone lean with speed (cosmetic, separate
+    //     from the flight pitch), roll banked ∝ yaw rate ---
     const speedN = clamp(speed / CRUISE_MAX, 0, 1);
     const smoothN = speedN * speedN * (3 - 2 * speedN);
-    const targetPitch = clamp(-0.12 - 1.02 * smoothN + v.y * 0.014, -1.45, 0.3);
-    this._pitch += (targetPitch - this._pitch) * dampRate(5, dt);
-    const turnBank = clamp((-this._smx * 0.85 - this._turnRate * 1.4) * 0.3, -0.35, 0.35);
-    const targetRoll = clamp(-this._smx * 0.55 - v.x * 0.006 + turnBank, -0.95, 0.95);
-    this._roll += (targetRoll - this._roll) * dampRate(6, dt);
+    const visTarget = clamp(-0.12 - 1.02 * smoothN + this._pitch * 0.85 + v.y * 0.01, -1.45, 0.55);
+    this._visPitch += (visTarget - this._visPitch) * dampRate(6, dt);
+    const targetRoll = clamp(this._yawRate * BANK_GAIN - this._smx * 0.12, -0.95, 0.95);
+    this._roll += (targetRoll - this._roll) * dampRate(7, dt);
 
     // SB-024: dash barrel roll, one eased revolution around the flight axis.
     let barrel = 0;
@@ -550,7 +576,7 @@ export class Hero {
     }
 
     this.group.position.copy(this.position);
-    this.group.rotation.set(this._pitch, this._yaw, this._roll + barrel);
+    this.group.rotation.set(this._visPitch, this._yaw, this._roll + barrel);
     this._pose(dt, speedN);
     if (dt > 0) this._updateCape(dt);
   }
@@ -614,7 +640,7 @@ export class Hero {
     // head counter-pitches so Nova keeps looking where she's going when prone;
     // looks up into a climb and toward the crowd in victory
     this._head.rotation.set(
-      -this._pitch * 0.55 + climb * 0.22 - dive * 0.12 + vic * 0.22,
+      -this._visPitch * 0.55 + climb * 0.22 - dive * 0.12 + vic * 0.22,
       -this._smx * 0.35 + Math.sin(t * 2.6) * 0.05 * vic,
       0);
 
