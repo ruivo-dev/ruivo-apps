@@ -15,6 +15,13 @@
 // [+ Sound.setSpeed01 alias], Sound.nearMiss() (tick for near-miss).
 // SB-001 wiring suggestion: per frame fx.setSpeed01(speedN); sound.setWind(speedN);
 // on smash fx.smashFX(pos, hex) instead of burst+kick; on near-miss sound.nearMiss().
+//
+// SB-025 (storm FX pack) adds pooled additive effects: lightningFlash,
+// rainSplash, ringShatter, dashAfterimages (auto-fired by dashKick) and
+// comboBurst. Every pool is preallocated with a hard cap, the hot paths only
+// write into existing typed arrays, and prefers-reduced-motion (read once at
+// init) halves counts and turns the flash into a faint tint. The API above and
+// the Sound class are unchanged.
 import * as THREE from "./three.module.min.js";
 
 const MAX_PARTICLES = 2000;
@@ -22,6 +29,15 @@ const MAX_DEBRIS = 260;
 const MAX_SHOCKWAVES = 18;
 const SPEED_LINE_COUNT = 80;
 const TAU = Math.PI * 2;
+
+// ---- SB-025 additive FX pools (preallocated; these are hard caps) ----
+const MAX_RING_SHARDS = 96;       // torus-arc fragments, instanced (one draw call)
+const RING_SHATTER_N = 14;        // fragments per ringShatter call
+const MAX_AFTERIMAGES = 12;       // dash trail quads
+const AFTERIMAGES_PER_DASH = 3;   // "3 fading copies" per dash
+const FLASH_DECAY_PER_S = 5;      // full flash -> 0 in ~200ms
+const MAX_SPLASH = 18;            // droplets per rainSplash call
+const COMBO_RAMP = [0x22d3ee, 0x7cfc9a, 0xffd84d, 0xff9f43, 0xff5d8f, 0xc77dff];
 
 // ---- SB-018 adaptive score constants (4-bar Am-F-C-G loop @120bpm) ----
 // The scheduler works on a 16th-note grid (64 steps = 4 bars = 8s) and only
@@ -69,6 +85,21 @@ function makeDotTexture() {
   return tex;
 }
 
+// SB-025: soft radial streak sprite for dash afterimages (generated once).
+function makeStreakTexture() {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext("2d");
+  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, "rgba(255,255,255,0.95)");
+  grad.addColorStop(0.45, "rgba(255,255,255,0.5)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 // SB-018: tanh soft-clip curve for the master limiter (bounded output, no
 // harsh digital clipping when score + SFX stack up).
 function makeSoftClipCurve() {
@@ -104,6 +135,19 @@ export class FX {
     this._initDebris(scene);
     this._initShockwaves(scene);
     this._initSpeedLines(scene);
+    this._initRingShards(scene);
+    this._initAfterimages(scene);
+
+    // SB-025: motion preference is read once at init (browser only; Node
+    // harnesses and non-DOM environments keep the full-motion default).
+    this.reducedMotion = false;
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      try { this.reducedMotion = !!window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { /* ignore */ }
+    }
+    this._flashLevel = 0;
+    this._flashOpacity = 0;        // introspection/tests; the DOM overlay mirrors it
+    this._flashEl = null;
+    this._flashShown = -1;
   }
 
   // ---------- particles ----------
@@ -369,6 +413,244 @@ export class FX {
     this._speedLines.geometry.attributes.position.needsUpdate = true;
   }
 
+  // ---------- SB-025: storm FX pack (additive, pooled, reduced-motion aware) ----------
+  // Shared particle-pool write used by the new effects (burst() is untouched).
+  _emitParticle(px, py, pz, vx, vy, vz, r, g, b, life, gravity) {
+    const i = this._pCursor; this._pCursor = (this._pCursor + 1) % MAX_PARTICLES;
+    const i3 = i * 3;
+    this._pPos[i3] = px; this._pPos[i3 + 1] = py; this._pPos[i3 + 2] = pz;
+    this._pVel[i3] = vx; this._pVel[i3 + 1] = vy; this._pVel[i3 + 2] = vz;
+    this._pBase[i3] = r; this._pBase[i3 + 1] = g; this._pBase[i3 + 2] = b;
+    this._pCol[i3] = r; this._pCol[i3 + 1] = g; this._pCol[i3 + 2] = b;
+    this._pLife[i] = life; this._pMaxLife[i] = life; this._pGrav[i] = gravity;
+  }
+
+  // Full-screen white/blue flash decaying over ~200ms. Reduced motion keeps a
+  // faint tint instead of a strobe (preference read once in the constructor).
+  // The overlay div is created lazily, only in a DOM environment.
+  lightningFlash(intensity = 1) {
+    const v = Number.isFinite(intensity) ? Math.max(0, Math.min(2, intensity)) : 1;
+    this._flashLevel = Math.min(1.5, this._flashLevel + 0.55 + v * 0.55);
+    if (!this._flashEl && typeof document !== "undefined") {
+      const el = document.createElement("div");
+      el.id = "sb-fx-flash";
+      el.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:60;opacity:0;" +
+        "background:linear-gradient(165deg,#f2f8ff 0%,#cfe2ff 42%,#8fb6ff 100%);mix-blend-mode:screen;";
+      (document.body || document.documentElement).appendChild(el);
+      this._flashEl = el;
+    }
+  }
+
+  _updateFlash(dt) {
+    if (this._flashLevel <= 0) {
+      if (this._flashOpacity !== 0) {
+        this._flashOpacity = 0;
+        if (this._flashEl) { this._flashEl.style.opacity = "0"; this._flashShown = 0; }
+      }
+      return;
+    }
+    this._flashLevel = Math.max(0, this._flashLevel - dt * FLASH_DECAY_PER_S);
+    const op = this._flashLevel * (this.reducedMotion ? 0.12 : 0.62);
+    this._flashOpacity = op;
+    if (this._flashEl) {
+      const q = Math.round(op * 100) / 100;
+      if (q !== this._flashShown) { this._flashShown = q; this._flashEl.style.opacity = String(q); }
+    }
+  }
+
+  // Ring of droplets kicked up where rain hits (near the hero). Pooled.
+  rainSplash(pos, n = 8) {
+    posXYZ(pos, this._tmpV);
+    const px = this._tmpV.x, py = this._tmpV.y, pz = this._tmpV.z;
+    let count = Math.max(1, Math.min(MAX_SPLASH, n | 0));
+    if (this.reducedMotion) count = Math.max(1, count >> 1);
+    for (let k = 0; k < count; k++) {
+      const a = Math.random() * TAU;
+      const sp = 0.5 + Math.random() * 1.7;
+      const life = 0.16 + Math.random() * 0.22;
+      this._emitParticle(
+        px + Math.cos(a) * 0.3, py + 0.02, pz + Math.sin(a) * 0.3,
+        Math.cos(a) * sp, 1.5 + Math.random() * 2.2, Math.sin(a) * sp,
+        0.6 + Math.random() * 0.2, 0.78 + Math.random() * 0.18, 1,
+        life, 15,
+      );
+    }
+    this._points.geometry.attributes.position.needsUpdate = true;
+    this._points.geometry.attributes.color.needsUpdate = true;
+  }
+
+  // Ring fragments (torus arcs) burst outward from a taken ring. One pooled
+  // instanced mesh; per-instance state lives in flat typed arrays.
+  _initRingShards(scene) {
+    this._rsPos = new Float32Array(MAX_RING_SHARDS * 3);
+    this._rsVel = new Float32Array(MAX_RING_SHARDS * 3);
+    this._rsRot = new Float32Array(MAX_RING_SHARDS * 3);
+    this._rsSpin = new Float32Array(MAX_RING_SHARDS * 3);
+    this._rsCol = new Float32Array(MAX_RING_SHARDS * 3);
+    this._rsLife = new Float32Array(MAX_RING_SHARDS);
+    this._rsMaxLife = new Float32Array(MAX_RING_SHARDS);
+    this._rsScale = new Float32Array(MAX_RING_SHARDS);
+    this._rsCursor = 0;
+    const geo = new THREE.TorusGeometry(0.6, 0.06, 4, 8, Math.PI * 0.5);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    this._rsMesh = new THREE.InstancedMesh(geo, mat, MAX_RING_SHARDS);
+    this._rsMesh.frustumCulled = false;
+    this._rsMesh.renderOrder = 23;
+    this._rsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const c = new THREE.Color(0);
+    this._tmpM.makeScale(0, 0, 0);
+    for (let i = 0; i < MAX_RING_SHARDS; i++) {
+      this._rsMesh.setMatrixAt(i, this._tmpM);
+      this._rsMesh.setColorAt(i, c);
+    }
+    this._rsMesh.instanceMatrix.needsUpdate = true;
+    if (this._rsMesh.instanceColor) this._rsMesh.instanceColor.needsUpdate = true;
+    scene.add(this._rsMesh);
+  }
+
+  ringShatter(pos, colorHex = 0x22d3ee) {
+    posXYZ(pos, this._tmpV);
+    hexRGB(colorHex, this._col);
+    const px = this._tmpV.x, py = this._tmpV.y, pz = this._tmpV.z;
+    const cr = this._col[0], cg = this._col[1], cb = this._col[2];
+    let n = RING_SHATTER_N;
+    if (this.reducedMotion) n >>= 1;
+    const c = this._tmpColor;
+    for (let k = 0; k < n; k++) {
+      const i = this._rsCursor; this._rsCursor = (this._rsCursor + 1) % MAX_RING_SHARDS;
+      const i3 = i * 3;
+      const a = (k / n) * TAU + Math.random() * 0.35;
+      const dx = Math.cos(a), dy = Math.sin(a) * 0.55 + (Math.random() - 0.5) * 0.4, dz = Math.sin(a) * 0.85;
+      const inv = 1 / Math.max(0.001, Math.hypot(dx, dy, dz));
+      const nx = dx * inv, ny = dy * inv, nz = dz * inv;
+      this._rsPos[i3] = px + nx * 1.0; this._rsPos[i3 + 1] = py + ny * 1.0; this._rsPos[i3 + 2] = pz + nz * 1.0;
+      const sp = 3 + Math.random() * 4.6;
+      this._rsVel[i3] = nx * sp; this._rsVel[i3 + 1] = ny * sp + 1.6; this._rsVel[i3 + 2] = nz * sp;
+      this._rsRot[i3] = Math.random() * TAU; this._rsRot[i3 + 1] = Math.random() * TAU; this._rsRot[i3 + 2] = Math.random() * TAU;
+      this._rsSpin[i3] = (Math.random() - 0.5) * 16; this._rsSpin[i3 + 1] = (Math.random() - 0.5) * 16; this._rsSpin[i3 + 2] = (Math.random() - 0.5) * 16;
+      const ml = 0.6 + Math.random() * 0.45;
+      this._rsLife[i] = ml; this._rsMaxLife[i] = ml;
+      this._rsScale[i] = 1.2 + Math.random() * 1.5;
+      const b = 0.6 + Math.random() * 0.45;
+      this._rsCol[i3] = Math.min(1, cr * b + 0.06);
+      this._rsCol[i3 + 1] = Math.min(1, cg * b + 0.06);
+      this._rsCol[i3 + 2] = Math.min(1, cb * b + 0.06);
+      c.setRGB(this._rsCol[i3], this._rsCol[i3 + 1], this._rsCol[i3 + 2]);
+      this._rsMesh.setColorAt(i, c);
+    }
+    if (this._rsMesh.instanceColor) this._rsMesh.instanceColor.needsUpdate = true;
+  }
+
+  _updateRingShards(dt) {
+    let any = false;
+    const c = this._tmpColor;
+    for (let i = 0; i < MAX_RING_SHARDS; i++) {
+      if (this._rsLife[i] <= 0) continue;
+      any = true;
+      this._rsLife[i] -= dt;
+      const i3 = i * 3;
+      if (this._rsLife[i] <= 0) {
+        this._tmpM.makeScale(0, 0, 0);
+        this._rsMesh.setMatrixAt(i, this._tmpM);
+        continue;
+      }
+      this._rsVel[i3 + 1] -= 9 * dt;
+      this._rsPos[i3] += this._rsVel[i3] * dt;
+      this._rsPos[i3 + 1] += this._rsVel[i3 + 1] * dt;
+      this._rsPos[i3 + 2] += this._rsVel[i3 + 2] * dt;
+      this._rsRot[i3] += this._rsSpin[i3] * dt;
+      this._rsRot[i3 + 1] += this._rsSpin[i3 + 1] * dt;
+      this._rsRot[i3 + 2] += this._rsSpin[i3 + 2] * dt;
+      const frac = this._rsLife[i] / this._rsMaxLife[i];
+      const s = this._rsScale[i] * (0.35 + 0.65 * frac);
+      this._tmpE.set(this._rsRot[i3], this._rsRot[i3 + 1], this._rsRot[i3 + 2]);
+      this._tmpQ.setFromEuler(this._tmpE);
+      this._tmpV.set(this._rsPos[i3], this._rsPos[i3 + 1], this._rsPos[i3 + 2]);
+      this._tmpS.set(s, s, s * 0.6);
+      this._tmpM.compose(this._tmpV, this._tmpQ, this._tmpS);
+      this._rsMesh.setMatrixAt(i, this._tmpM);
+      c.setRGB(this._rsCol[i3] * frac, this._rsCol[i3 + 1] * frac, this._rsCol[i3 + 2] * frac);
+      this._rsMesh.setColorAt(i, c);
+    }
+    if (any) {
+      this._rsMesh.instanceMatrix.needsUpdate = true;
+      if (this._rsMesh.instanceColor) this._rsMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // Fading streak quads left behind a dash (3 per dash, camera-billboarded).
+  _initAfterimages(scene) {
+    this._ai = [];
+    const geo = new THREE.PlaneGeometry(1, 1);
+    const streak = makeStreakTexture();   // one shared sprite for every copy
+    for (let i = 0; i < MAX_AFTERIMAGES; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x9be8ff, map: streak, transparent: true, opacity: 0,
+        depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.visible = false; mesh.frustumCulled = false; mesh.renderOrder = 23;
+      scene.add(mesh);
+      this._ai.push({ mesh, mat, life: 0, maxLife: 0.4, sx: 0.5, sy: 1.2 });
+    }
+    this._aiCursor = 0;
+  }
+
+  dashAfterimages(pos, dir, colorHex = 0x9be8ff) {
+    posXYZ(pos, this._tmpV);
+    if (dir) posXYZ(dir, this._tmpV2);
+    else if (this.camera) this.camera.getWorldDirection(this._tmpV2);
+    else this._tmpV2.set(0, 0, -1);
+    if (this._tmpV2.lengthSq() < 1e-6) this._tmpV2.set(0, 0, -1);
+    this._tmpV2.normalize();
+    const n = this.reducedMotion ? 2 : AFTERIMAGES_PER_DASH;
+    for (let k = 0; k < n; k++) {
+      const a = this._ai[this._aiCursor];
+      this._aiCursor = (this._aiCursor + 1) % MAX_AFTERIMAGES;
+      const back = 0.8 + k * 0.8;
+      const side = (k - (n - 1) * 0.5) * 0.28;  // fan the copies out a little
+      a.mesh.position.set(
+        this._tmpV.x - this._tmpV2.x * back + (Math.random() - 0.5) * 0.3 - this._tmpV2.z * side,
+        this._tmpV.y - this._tmpV2.y * back + (Math.random() - 0.5) * 0.3,
+        this._tmpV.z - this._tmpV2.z * back + this._tmpV2.x * side,
+      );
+      if (this.camera) a.mesh.quaternion.copy(this.camera.quaternion);
+      else a.mesh.lookAt(this._tmpV3.copy(this._tmpV).add(this._tmpV2));
+      a.mat.color.setHex(colorHex | 0);
+      a.sx = 0.38 + k * 0.08; a.sy = 1.15 + k * 0.25;
+      a.mesh.scale.set(a.sx, a.sy, 1);
+      a.maxLife = 0.4; a.life = a.maxLife;
+      a.mesh.visible = true;
+    }
+  }
+
+  _updateAfterimages(dt) {
+    for (const a of this._ai) {
+      if (a.life <= 0) continue;
+      a.life -= dt;
+      if (a.life <= 0) { a.life = 0; a.mesh.visible = false; a.mat.opacity = 0; continue; }
+      const f = a.life / a.maxLife;
+      a.mat.opacity = f * f * 0.55;
+      const g = 1 + (1 - f) * 0.8;
+      a.mesh.scale.set(a.sx * g, a.sy * g, 1);
+    }
+  }
+
+  // Combo milestone: color ramps with the chain step and the burst grows a
+  // little each step (all counts capped, so a long chain stays bounded).
+  comboBurst(pos, step = 1) {
+    const s = Math.max(1, Math.min(24, step | 0 || 1));
+    const hex = COMBO_RAMP[(s - 1) % COMBO_RAMP.length];
+    let n = Math.min(44, 14 + s * 3);
+    if (this.reducedMotion) n = Math.max(8, n >> 1);
+    this.burst(pos, hex, n, 7 + Math.min(6, s * 0.5));
+    this.shockwave(pos, hex);
+    this.kick(Math.min(0.3, 0.08 + s * 0.015));
+  }
+
   // ---------- speed / fov / shake (stub-compatible) ----------
   setSpeed01(v) {
     this._speedTarget = clamp01(Number.isFinite(v) ? v : 0);
@@ -376,7 +658,19 @@ export class FX {
   }
   setWind(v) { this.setSpeed01(v); }   // alias so either wiring works
 
-  dashKick() { this._fovKick = 8; }    // additive: design target +8deg FOV on dash
+  dashKick() {
+    this._fovKick = 8;    // additive: design target +8deg FOV on dash
+    // SB-025: streak afterimages trail the hero. No hero mesh is handed to FX,
+    // so place them camera-relative (SB-027 may call dashAfterimages(pos, dir)
+    // with exact hero data instead).
+    if (this.camera) {
+      this.camera.getWorldDirection(this._tmpV2);
+      this._tmpV.copy(this.camera.position).addScaledVector(this._tmpV2, 6);
+      this.dashAfterimages(this._tmpV, this._tmpV2);
+    } else {
+      this.dashAfterimages(this._tmpV.set(0, 1.5, 0), null);
+    }
+  }
 
   kick(amount) {
     const a = Number.isFinite(amount) ? amount : 0;
@@ -430,6 +724,9 @@ export class FX {
     this._updateDebris(dt);
     this._updateShockwaves(dt);
     this._updateSpeedLines(dt);
+    this._updateRingShards(dt);
+    this._updateAfterimages(dt);
+    this._updateFlash(dt);
   }
 }
 
