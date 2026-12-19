@@ -49,8 +49,8 @@
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-const KEY_LOOK_YAW = 1.85;    // rad/s, arrow keys
-const KEY_LOOK_PITCH = 1.25;  // rad/s, arrow keys
+const KEY_LOOK_YAW = 1.4;     // rad/s, arrow keys
+const KEY_LOOK_PITCH = 0.8;   // rad/s, arrow keys (pitch range is ~1.65 rad)
 const MOUSE_LOOK = 0.0022;    // rad per px
 const TOUCH_LOOK = 0.0042;    // rad per px
 const GAMEPAD_LOOK = 2.1;     // rad/s at full right stick
@@ -63,6 +63,22 @@ const MOVE_KEYS = new Set([
   "arrowleft", "arrowright", "arrowup", "arrowdown",
   " ", "c", "shift", "x", "h",
 ]);
+
+// Physical-key mapping (e.code): unaffected by Shift, Caps Lock or layout.
+// Using e.key here made Shift+W arrive as a different key on some browsers
+// and let Shift+Arrow combinations stick; e.code keeps one identity per key.
+const CODE_KEYS = {
+  KeyW: "w", KeyA: "a", KeyS: "s", KeyD: "d",
+  ArrowLeft: "arrowleft", ArrowRight: "arrowright",
+  ArrowUp: "arrowup", ArrowDown: "arrowdown",
+  Space: " ", KeyC: "c", ShiftLeft: "shift", ShiftRight: "shift",
+  KeyX: "x", KeyH: "h", KeyL: "l", Slash: "/", Escape: "escape",
+};
+
+export function keyName(e) {
+  if (e && e.code && CODE_KEYS[e.code]) return CODE_KEYS[e.code];
+  return e && e.key ? e.key.toLowerCase() : "";
+}
 
 function axis(value, deadzone) {
   const v = clamp(value, -1, 1);
@@ -344,7 +360,7 @@ export function createControls(deps = {}) {
   function onKeyDown(e) {
     if (!win || e.metaKey || e.ctrlKey || e.altKey) return;
     if (isTypingTarget(e.target)) return;
-    const k = e.key ? e.key.toLowerCase() : "";
+    const k = keyName(e);
 
     if (k === "?" || k === "/") {
       if (e.repeat) return;
@@ -372,7 +388,7 @@ export function createControls(deps = {}) {
   }
 
   function onKeyUp(e) {
-    keys.delete(e.key ? e.key.toLowerCase() : "");
+    keys.delete(keyName(e));
   }
 
   function onBlur() {
