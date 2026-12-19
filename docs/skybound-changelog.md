@@ -78,6 +78,13 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-030 HUD/menu redesign** (`1d2fddd`+`7451069`, merged): "cockpit
+  glass" UI v2 — single score/time/mode capsule, shard+best pills, icon
+  row, mission card, stacked combo badge, segmented dash ring with READY,
+  safe-area + high-contrast variant; title with layered-glow wordmark,
+  mode tabs, launch order, kbd-chip legend; results hierarchy; settings
+  with custom sliders/toggles. 63/63 DOM ids preserved, 0 page errors.
+
 - **SB-031 post pipeline + VFX v2** (`fe834f2`, merged): new core-only
   `post.js` composer (HalfFloat RT → bright pass → blur mips → composite
   with ACES grade, edge-weighted aberration, vignette, animated grain,
