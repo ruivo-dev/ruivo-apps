@@ -78,6 +78,14 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-028 flight/camera/input v3** (`bb6e231`, merged): velocity-target
+  flight with yaw+bank and limited pitch, `hero.forward`; pointer-lock
+  mouse aim (+HUD chip, Esc), W throttle / S brake, gamepad+touch v3;
+  spring chase camera with look-ahead, bank, bounded FOV, per-frame tower
+  pull-in; ACESFilmic + sRGB + PCF shadows with hero-following sun
+  frustum. 35/35 CDP checks, 60s audit 3633 frames 0 tower hits, 60fps
+  with shadows. Note: r187 removed PCFSoftShadowMap → PCF+radius.
+
 - **SB-030 HUD/menu redesign** (`1d2fddd`+`7451069`, merged): "cockpit
   glass" UI v2 — single score/time/mode capsule, shard+best pills, icon
   row, mission card, stacked combo badge, segmented dash ring with READY,
