@@ -87,6 +87,7 @@ const world = {
   paused: false, dead: false, choice: null,
   boonIds: [], runBoons: [],
   embersEarned: 0, combo: 0, comboT: 0, hpLag: 100,
+  toast: null,
   bonusEarned: 0, runHeat: 0, runEliteRooms: 0, runBosses: 0, runFirstClears: 0,
   runStartedAt: 0, victory: false,
   token: null,
@@ -342,6 +343,22 @@ world.offerBoons = () => {
       world.embersEarned += ELITE_PREMIUM;
     }
   }
+
+  // A weapon tier-up IS the reward: one screen, one decision.
+  const p = world.player;
+  const tier = Math.min(3, 1 + Math.floor((world.depth - 1) / 2));
+  if (p && tier > p.tier) {
+    const options = optionsFor(p.heroId, tier, p.evoIds || []);
+    if (options.length) {
+      world.evoChoice = { options, index: 0, tier };
+      world.evoIndex = 0;
+      audio.play('pick');
+      music.setMood({ combat: 0 });
+      return;
+    }
+    p.tier = tier;
+  }
+
   world.choice = offerBoons(world.rng, world.boonIds, 3);
   audio.play('pick');
   music.setMood({ combat: 0 });
@@ -402,6 +419,7 @@ function newRun(heroId = 'ember') {
   world.victory = false;
   world.combo = 0;
   world.comboT = 0;
+  world.toast = null;
   world.hpLag = world.player.maxHp;
   world.dead = false;
   world.choice = null;
@@ -425,7 +443,6 @@ function newRun(heroId = 'ember') {
 
 function enterChamber(depth, type) {
   world.depth = depth;
-  syncWeaponTier();
   world.chamber = new Chamber(depth, makeRng(world.rng.int(1, 1e9)), type);
   world.chamber.start(world);
   music.setMood({
@@ -443,22 +460,6 @@ function nextChamber() {
   enterChamber(world.depth + 1, plan.doors[0].type);
 }
 
-function syncWeaponTier() {
-  const p = world.player;
-  if (!p || world.evoChoice) return;
-  const tier = Math.min(3, 1 + Math.floor((world.depth - 1) / 2));
-  if (tier <= p.tier) return;
-  const options = optionsFor(p.heroId, tier, p.evoIds || []);
-  if (!options.length) {
-    p.tier = tier;
-    return;
-  }
-  world.evoChoice = { options, index: 0, tier };
-  world.evoIndex = 0;
-  audio.play('pick');
-  music.setMood({ combat: 0 });
-}
-
 function pickBoon(i) {  const b = world.choice && world.choice[i];
   if (!b) return;
   b.apply(world.player);
@@ -468,6 +469,7 @@ function pickBoon(i) {  const b = world.choice && world.choice[i];
   world.paused = false;
   audio.play('boon');
   music.setMood({ combat: 0 });
+  world.toast = { text: b.name.toUpperCase(), color: '#ffcf6d', t: 2 };
   world.doorState = makeDoorState(world.runPlan, world.depth + 1, world.rng);
 }
 
@@ -575,8 +577,10 @@ function tick() {
         world.addText(world.player.x, world.player.y - 28, 'WEAPON EVOLVED', '#ffe28a', 7);
         world.particles.ring(world.player.x, world.player.y, '#ffe28a', 16, 90, 0.5);
         world.audio.play('evolve');
+        world.toast = { text: res.evo.name.toUpperCase(), color: '#ffe28a', t: 2 };
       }
       world.evoChoice = null;
+      world.doorState = makeDoorState(world.runPlan, world.depth + 1, world.rng);
     }
     return;
   }
@@ -673,6 +677,11 @@ function tick() {
   if (world.comboT > 0) {
     world.comboT -= dt;
     if (world.comboT <= 0) world.combo = 0;
+  }
+
+  if (world.toast) {
+    world.toast.t -= dt;
+    if (world.toast.t <= 0) world.toast = null;
   }
 
   world.hpLag = Math.max(p.hp, world.hpLag - 26 * dt);

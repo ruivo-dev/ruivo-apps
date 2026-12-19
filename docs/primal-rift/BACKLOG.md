@@ -82,6 +82,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-100 | Pause menu with abandon-run + card/menu redesign | WS-6 | done | orchestrator |
 | PR-101 | Card illustration system: motif library + unique rune medallions | WS-6 | done | orchestrator |
 | PR-102 | Painted card illustrations via image model (blocked: API balance empty) | WS-6 | blocked | image gen |
+| PR-103 | UX: tier-up replaces the boon offer; reward toast | WS-6 | done | orchestrator |
 
 ---
 

@@ -197,6 +197,17 @@ export function drawHUD(ctx, world) {
     ctx.globalAlpha = 1;
   }
 
+  // ---- toast: confirmation of the last reward
+  if (world.toast) {
+    const k = Math.min(1, world.toast.t);
+    ctx.globalAlpha = Math.min(1, k * 1.6);
+    text(ctx, world.toast.text, SW / 2, 252, 16, world.toast.color, 'center');
+    ctx.globalAlpha *= 0.4;
+    ctx.fillStyle = world.toast.color;
+    ctx.fillRect(SW / 2 - 60, 266, 120, 1);
+    ctx.globalAlpha = 1;
+  }
+
   // ---- low health vignette handled in composite; a heartbeat word here
   if (p.hp > 0 && p.hp / p.maxHp < 0.3) {
     const beat = Math.abs(Math.sin(world.time * 4));
