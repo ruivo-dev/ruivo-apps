@@ -152,6 +152,112 @@ function cloudTexture() {
 
 // Merge transformed geometries into one vertex-colored geometry so a whole
 // tree (trunk + canopy layers) renders as a single instanced draw call.
+// Terrain material: a MeshStandardMaterial patched with procedural rock
+// strata, granular snow and normal perturbation. No texture files - all
+// evaluated in world space so detail never repeats visibly.
+function makeTerrainMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;`,
+      )
+      .replace(
+        "#include <beginnormal_vertex>",
+        `#include <beginnormal_vertex>
+vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+
+float thash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float tnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = thash(i);
+  float b = thash(i + vec2(1.0, 0.0));
+  float c = thash(i + vec2(0.0, 1.0));
+  float d = thash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float tfbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 3; i++) {
+    v += a * tnoise(p);
+    p = p * 2.03 + 17.1;
+    a *= 0.5;
+  }
+  return v;
+}`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+{
+  vec3 wp = vWorldPos;
+  vec3 wn = normalize(vWorldNormal);
+  float dist = length(wp - cameraPosition);
+  float fade = 1.0 - smoothstep(500.0, 2400.0, dist);
+  if (fade > 0.001) {
+    float big = tfbm(wp.xz * 0.006 + wp.y * 0.004);
+    float grain = tfbm(wp.xz * 0.06 + wp.y * 0.045);
+    float faceUp = clamp(wn.y, 0.0, 1.0);
+    float strata = sin(wp.y * 0.22 + big * 6.0) * 0.5 + 0.5;
+    float rockAmt = smoothstep(0.35, 0.9, 1.0 - faceUp + grain * 0.25);
+    vec3 rockTint = vec3(0.80 + big * 0.35) * mix(vec3(1.0), vec3(0.94, 0.90, 0.84), strata * 0.6);
+    vec3 snowTint = vec3(0.96, 0.98, 1.0) * (0.9 + grain * 0.16);
+    vec3 tint = mix(snowTint, rockTint, rockAmt);
+    diffuseColor.rgb *= mix(vec3(1.0), tint, fade);
+  }
+}`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+{
+  vec3 wp = vWorldPos;
+  vec3 wn = normalize(vWorldNormal);
+  float dist = length(wp - cameraPosition);
+  float fade = 1.0 - smoothstep(260.0, 1100.0, dist);
+  if (fade > 0.001) {
+    vec2 np = wp.xz * 0.09 + wp.y * 0.06;
+    float e = 0.2;
+    float h0 = tfbm(np);
+    float hx = tfbm(np + vec2(e, 0.0));
+    float hz = tfbm(np + vec2(0.0, e));
+    vec3 grad = vec3(hx - h0, 0.0, hz - h0) / e;
+    vec3 t = normalize(cross(vec3(0.0, 1.0, 0.0), wn) + vec3(0.0001));
+    vec3 bt = cross(wn, t);
+    vec3 wn2 = normalize(wn + (t * grad.x + bt * grad.z) * 0.5 * fade);
+    vec3 nView = normalize((viewMatrix * vec4(wn2, 0.0)).xyz);
+    normal = normalize(mix(normal, nView, fade * 0.8));
+  }
+}`,
+      );
+  };
+  mat.customProgramCacheKey = () => "terrain-detail-v2";
+  return mat;
+}
+
 function mergeColored(parts) {
   const positions = [];
   const normals = [];
@@ -379,7 +485,20 @@ export class World {
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+    // Cheap sky occlusion: steep faces catch less sky light, which reads as
+    // depth on the walls without any shadow map.
+    {
+      const nrm = geo.attributes.normal;
+      for (let i = 0; i < nrm.count; i++) {
+        const ao = 0.7 + 0.3 * Math.max(0, nrm.getY(i));
+        colors[i * 3] *= ao;
+        colors[i * 3 + 1] *= ao;
+        colors[i * 3 + 2] *= ao;
+      }
+      geo.attributes.color.needsUpdate = true;
+    }
+
+    const mat = makeTerrainMaterial();
     this.terrain = new THREE.Mesh(geo, mat);
     // The height field is sampled at `z + midZ` (see above), so the mesh must
     // be drawn at that same offset. Without this every prop, collider and
