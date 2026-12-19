@@ -17,6 +17,7 @@
     <div class="chip" id="timer">90s</div>
     <div class="chip">◆ <span id="shards">0</span></div>
     <div class="chip best-chip">BEST <span id="best">0</span></div>
+    <button class="chip icon-btn" id="photo-btn" aria-label="Photo mode (F)">📷</button>
     <button class="chip icon-btn" id="pause-btn" aria-label="Pause or resume (P)">⏸</button>
     <button class="chip icon-btn" id="mute-btn" aria-label="Toggle sound (M)">🔊</button>
   </div>
@@ -24,10 +25,19 @@
   <div class="combo-wrap" id="combo-wrap">
     <div class="combo" id="combo"></div>
     <div class="combo-bar" aria-hidden="true"><div id="combo-fill"></div></div>
+    <div class="frenzy" id="frenzy">★ FRENZY — SHARDS ×2 ★</div>
   </div>
 
+  <div class="mission" id="mission"><span id="mission-text">MISSION</span><div class="mission-bar" aria-hidden="true"><div id="mission-fill"></div></div></div>
+
+  <!-- SB-015 ghost replay chip (shown while a fetched ghost is racing you) -->
+  <div class="ghost-chip" id="ghost-chip" hidden>👻 <span id="ghost-name"></span> ghost</div>
+
+  <!-- SB-012 first-run keyboard hint (JS shows it once, then the meta.hints.featherSeen flag hides it forever) -->
+  <div class="feather-hint" id="feather-hint">Tap <b>W</b> to climb gently — holding it climbs fast</div>
+
   <div class="dash-wrap" id="dash-wrap"><span>DASH</span><div class="dash-bar"><div id="dash-fill"></div></div></div>
-  <div class="hint">WASD / arrows fly · SPACE or SHIFT dash · S brake · P pause · gamepad supported</div>
+  <div class="hint">WASD / arrows fly · SPACE or SHIFT dash · S brake · P pause · F photo · gamepad supported</div>
 
   <div id="pops" aria-hidden="true"></div>
 
@@ -37,6 +47,15 @@
     <button id="brake-btn" aria-label="Air brake">BRK</button>
     <button id="dash-btn" aria-label="Dash">⚡<span>DASH</span></button>
   </div>
+
+  <!-- SB-017 photo mode bar (visible only while body.photo-mode; HUD hides then) -->
+  <div class="photo-bar" id="photo-bar">
+    <span class="photo-tag">📷 PHOTO</span>
+    <button id="photo-capture-btn" type="button">Capture PNG</button>
+    <button id="photo-resume-btn" class="ghost-btn" type="button">Resume</button>
+    <span class="photo-hint">Drag to orbit · Scroll / pinch to zoom · F or Esc to resume</span>
+  </div>
+  <div id="photo-flash" aria-hidden="true"></div>
 
   <div class="overlay" id="overlay">
     <div class="panel">
@@ -50,9 +69,23 @@
         <div class="shop-row" id="shop-row"></div>
       </div>
 
+      <!-- SB-015 daily leaderboard (filled by net.js at game over; hidden in menu) -->
+      <div class="online-panel" id="online-panel" hidden>
+        <div class="online-head"><h2>Today&rsquo;s leaderboard</h2><span id="board-seed"></span></div>
+        <ol class="board" id="leaderboard"></ol>
+        <p class="board-status" id="board-status"></p>
+        <p class="board-rank" id="your-rank" hidden></p>
+        <div class="name-row">
+          <label for="pilot-name">Pilot name</label>
+          <input id="pilot-name" maxlength="24" placeholder="e.g. Nova" autocomplete="nickname">
+          <button id="save-name-btn" class="ghost-btn" type="button">Save name</button>
+        </div>
+        <p class="name-note" id="name-status"></p>
+      </div>
+
       <button id="play-btn">Take off</button>
       <button id="to-menu-btn" class="ghost-btn" hidden>Menu</button>
-      <p class="controls-note">WASD/arrows to fly · SPACE/SHIFT dash · S brake · P pause<br>Touch: left thumb steers · right button dashes · gamepad works too</p>
+      <p class="controls-note">WASD/arrows to fly · SPACE/SHIFT dash · S brake · P pause · F photo mode<br>Touch: left thumb steers · right button dashes · gamepad works too</p>
       <p class="version-note" id="version-note"></p>
     </div>
   </div>
@@ -66,8 +99,9 @@
       <div class="pause-row">
         <button id="pause-restart-btn" class="ghost-btn">Restart run</button>
         <button id="pause-menu-btn" class="ghost-btn">Menu</button>
+        <button id="pause-photo-btn" class="ghost-btn">📷 Photo</button>
       </div>
-      <p class="controls-note">P / Esc or Start button resumes</p>
+      <p class="controls-note">P / Esc or Start button resumes · F opens photo mode</p>
     </div>
   </div>
 

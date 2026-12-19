@@ -6,10 +6,58 @@ import { World } from "./world.js";
 import { FX, Sound } from "./fx.js";
 import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta } from "./meta.js";
 import { SKYBOUND_VERSION } from "./version.js";
+import { createSkyboundOnline } from "./net.js"; // SB-015: SB-014 online client (daily board + ghosts)
 
 const canvas = document.getElementById("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// SB-009: pixel-ratio tiers. Coarse-pointer / narrow screens cap at 1.5 (a
+// 390x844 phone at DPR 2 renders 780x1688 = 1.32Mpx through MSAA — fill-bound;
+// measured ~2x fps going DPR2->DPR1 on SwiftShader, so 1.5 recovers ~44% of
+// fragment work vs 2). Fine pointers (desktop) keep the sharper cap of 2.
+function pixelRatioCap() {
+  const coarse = matchMedia("(pointer:coarse)").matches;
+  return coarse || innerWidth <= 820 ? 1.5 : 2;
+}
+// SB-012 dynamic resolution, mobile tier only (desktop cap 2 is untouched):
+// every accumulated 2s window of playing frames, if the average frame time
+// exceeds 22ms step the pixel-ratio tier down (1.5 -> 1.25 -> 1.0); if it
+// falls below 16.5ms (~60fps — hysteresis vs the 22ms trip so tiers don't
+// oscillate) step back up. The 2s window plus a >=2s since-last-step guard
+// bounds steps to at most one per window — no resize thrash. Measured from
+// the raw (unclamped) rAF delta while playing; menus/paused don't accumulate
+// (the fill-bound moment that matters is mid-run). dynForcedMs is a QA hook
+// (window.__skybound.setDynForcedMs) that forces the measured frame ms so the
+// tier logic is demonstrable in a harness without a slow device.
+const DYN_TIERS = [1.5, 1.25, 1.0];
+const DYN_WINDOW_S = 2;
+const DYN_SLOW_MS = 22;
+const DYN_FAST_MS = 16.5;
+let dynTier = 0;
+let dynWinT = 0, dynWinDt = 0, dynWinN = 0, dynTime = 0, dynLastStepAt = -Infinity;
+let dynForcedMs = null;
+function applyPixelRatio() {
+  const cap = pixelRatioCap();
+  const tierCap = cap <= 1.5 ? DYN_TIERS[dynTier] : cap;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, cap, tierCap));
+}
+function dynResObserve(frameMs) {
+  const step = Math.min(Math.max(0, frameMs) / 1000, 0.1);
+  dynTime += step; dynWinT += step; dynWinDt += step; dynWinN++;
+  if (dynWinT < DYN_WINDOW_S) return;
+  const avgMs = (dynWinDt / Math.max(1, dynWinN)) * 1000;
+  let moved = false;
+  if (pixelRatioCap() <= 1.5 && dynTime - dynLastStepAt >= DYN_WINDOW_S) {
+    if (avgMs > DYN_SLOW_MS && dynTier < DYN_TIERS.length - 1) { dynTier++; moved = true; }
+    else if (avgMs < DYN_FAST_MS && dynTier > 0) { dynTier--; moved = true; }
+  }
+  if (moved) {
+    dynLastStepAt = dynTime;
+    applyPixelRatio();
+    renderer.setSize(innerWidth, innerHeight, false);
+  }
+  dynWinT = 0; dynWinDt = 0; dynWinN = 0;
+}
+applyPixelRatio();
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87b5d9);
 scene.fog = new THREE.Fog(0x87b5d9, 80, 320);
@@ -26,15 +74,58 @@ const sound = new Sound();
 const meta = normalizeMeta(loadMeta());
 sound.setMuted(meta.muted);
 
+// SB-015 online client (created once at boot). net.js is failure-tolerant by
+// design (every call resolves with an empty-but-valid fallback, nothing
+// throws); the try/catch here additionally keeps even a construction failure
+// from touching the game — online stays null and every call site no-ops.
+let online = null;
+try {
+  let storage = null;
+  try { storage = globalThis.localStorage; } catch { /* blocked storage: session-only online */ }
+  online = createSkyboundOnline({
+    storage,
+    search: typeof location !== "undefined" ? location.search : "",
+  });
+} catch { online = null; }
+
+// SB-015 ghost replay marker: a translucent hero-colored capsule (long axis
+// rotated onto Z, the down-course facing) plus a halo torus, posed each frame
+// from net.js ghostAt(elapsed). Hidden whenever there is nothing to replay.
+const ghostGroup = new THREE.Group();
+{
+  const ghostMat = new THREE.MeshBasicMaterial({
+    color: 0x67e8f9, transparent: true, opacity: 0.32, depthWrite: false,
+  });
+  const capsuleGeo = new THREE.CapsuleGeometry(0.42, 1.15, 4, 12);
+  capsuleGeo.rotateX(Math.PI / 2); // capsule long axis Y -> Z
+  const capsule = new THREE.Mesh(capsuleGeo, ghostMat);
+  capsule.renderOrder = 5;
+  ghostGroup.add(capsule);
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 8, 32), ghostMat);
+  halo.renderOrder = 5;
+  ghostGroup.add(halo);
+  ghostGroup.visible = false;
+  scene.add(ghostGroup);
+}
+let lastGhostPose = null, ghostLabel = "";
+
 const $ = (id) => document.getElementById(id);
 const els = {
   score: $("score"), combo: $("combo"), comboWrap: $("combo-wrap"), comboFill: $("combo-fill"),
   timer: $("timer"), dash: $("dash-fill"), dashWrap: $("dash-wrap"), shards: $("shards"), best: $("best"),
   overlay: $("overlay"), overlayTitle: $("overlay-title"), overlayText: $("overlay-text"),
   playBtn: $("play-btn"), toMenuBtn: $("to-menu-btn"), muteBtn: $("mute-btn"), pauseBtn: $("pause-btn"),
+  photoBtn: $("photo-btn"), pausePhotoBtn: $("pause-photo-btn"),
+  photoBar: $("photo-bar"), photoCaptureBtn: $("photo-capture-btn"), photoResumeBtn: $("photo-resume-btn"), photoFlash: $("photo-flash"),
   pauseOverlay: $("pause-overlay"), resumeBtn: $("resume-btn"),
   pauseRestartBtn: $("pause-restart-btn"), pauseMenuBtn: $("pause-menu-btn"),
   runStats: $("run-stats"), shop: $("shop"), shopRow: $("shop-row"), shopShards: $("shop-shards"), versionNote: $("version-note"),
+  mission: $("mission"), missionText: $("mission-text"), missionFill: $("mission-fill"), frenzy: $("frenzy"),
+  featherHint: $("feather-hint"),
+  onlinePanel: $("online-panel"), board: $("leaderboard"), boardStatus: $("board-status"),
+  boardSeed: $("board-seed"), yourRank: $("your-rank"), pilotName: $("pilot-name"),
+  saveNameBtn: $("save-name-btn"), nameStatus: $("name-status"),
+  ghostChip: $("ghost-chip"), ghostName: $("ghost-name"),
   pops: $("pops"), stick: $("stick"), stickKnob: $("stick-knob"),
   dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"),
 };
@@ -99,12 +190,192 @@ let score = 0, combo = 1, comboT = 0, timeLeft = 90;
 const stats = { rings: 0, smashes: 0, rescues: 0, nearMiss: 0 };
 let shake = 0, fovKick = 0, bank = 0, mxSmooth = 0;
 let elapsed = 0, lastNearMiss = -1;
+// SB-006 tuning state: frenzy baseline score + mission bonus shards banked at run end.
+let frenzyStartScore = null, bonusShards = 0, missionsDone = 0, mission = null, missionIndex = -1;
+// SB-012 keyboard ramp state: binary key axes smoothed toward their target in
+// readInput (see KB_RAMP_S there). Declared here so clearTransientInput can reset it.
+const kbRamp = { x: 0, y: 0 };
 
 function setState(s) {
   state = s;
   document.body.dataset.state = s;
 }
 function sfx(name, arg) { try { sound[name]?.(arg); } catch {} }
+
+/* SB-012 first-run feather hint. Keyboard W = lift + thrust (binary), so the
+   natural "hold W to fly forward" climbs straight over ring 1 (SB-009 sim:
+   min distance 4.3u, touch-perfect line hits in 1.15s). The hint teaches the
+   feather technique ("tap W") during the very first run only; shown once per
+   browser profile; hidden on first ring, after 6s, or on pause/run end.
+   Coarse pointers never see it (stick steering has no W).
+   SB-017: the seen-flag now lives in the meta schema (meta.hints.featherSeen,
+   normalizeMeta-safe). meta.loadMeta() migrates the old SB-012 ad-hoc
+   localStorage key ("skybound-feather-hint-seen-v1") into it on load. */
+let featherHintOn = false, featherShownOnce = false;
+function featherHintSeen() {
+  return meta.hints?.featherSeen === true;
+}
+function showFeatherHint() {
+  if (featherHintOn || featherShownOnce || featherHintSeen()) return;
+  try { if (matchMedia("(pointer:coarse)").matches) return; } catch {}
+  featherHintOn = true; featherShownOnce = true;
+  els.featherHint?.classList.add("on");
+}
+function hideFeatherHint() {
+  if (!featherHintOn) return;
+  featherHintOn = false;
+  els.featherHint?.classList.remove("on");
+  if (!meta.hints || typeof meta.hints !== "object") meta.hints = { featherSeen: false };
+  meta.hints.featherSeen = true;
+  saveMeta(meta);
+}
+
+/* ---------------- SB-015 online: daily board + ghost replay ----------------
+   net.js contract (docs/skybound-online.md): beginRun() on run start,
+   recordGhostSample(dt, hero) per frame (records at 10 Hz internally),
+   flushRun({score, seconds}) at game over (submits when a pilot name is set
+   — seconds is bound-checked client-side but NOT sent, per SB-014 delta 2 —
+   and posts the ghost), fetchLeaderboard() for the panel shown below,
+   fetchGhost() at run start so the marker races alongside this run.
+   Every call is wrapped: offline/backend/storage failures must produce zero
+   console errors and never affect the run. */
+let lastRunScore = 0, lastRunSeconds = 0, lastFlush = null;
+let boardEntries = [], boardLoading = false;
+
+function onlineSeed() {
+  try { return online ? online.getSeed() : dailySeed(); } catch { return dailySeed(); }
+}
+function syncPilotNameInput() {
+  if (els.pilotName) els.pilotName.value = online?.pilotName || "";
+}
+function hideGhostMarker() {
+  ghostGroup.visible = false;
+  lastGhostPose = null;
+  if (els.ghostChip) els.ghostChip.hidden = true;
+}
+function updateGhostMarker(tSec) {
+  if (!online || state !== "playing") { hideGhostMarker(); return; }
+  let pose = null;
+  try { pose = online.ghostAt(tSec); } catch { pose = null; }
+  lastGhostPose = pose;
+  if (!pose || pose.done) { hideGhostMarker(); lastGhostPose = pose; return; }
+  ghostGroup.position.set(pose.x, pose.y, pose.z);
+  ghostGroup.quaternion.set(pose.qx, pose.qy, pose.qz, pose.qw);
+  ghostGroup.visible = true;
+  const name = ghostLabel || online.ghost?.name || "";
+  if (els.ghostChip) {
+    els.ghostChip.hidden = !name;
+    if (name && els.ghostName) els.ghostName.textContent = name;
+  }
+}
+async function refreshGhost() {
+  if (!online) return null;
+  try {
+    const ghost = await online.fetchGhost();
+    ghostLabel = ghost?.name || "";
+    return ghost;
+  } catch { ghostLabel = ""; return null; }
+}
+function renderLeaderboard(res, runScore) {
+  const entries = Array.isArray(res?.entries) ? res.entries : [];
+  boardEntries = entries;
+  if (els.boardSeed) els.boardSeed.textContent = `seed ${res?.seed ?? onlineSeed()}`;
+  if (els.board) {
+    els.board.replaceChildren();
+    const me = (online?.pilotName || "").toLowerCase();
+    for (const e of entries.slice(0, 5)) {
+      const li = document.createElement("li");
+      if (me && e.name.toLowerCase() === me) li.className = "you";
+      const rank = document.createElement("span"); rank.className = "b-rank"; rank.textContent = `#${e.rank}`;
+      const nm = document.createElement("span"); nm.className = "b-name"; nm.textContent = e.name;
+      const sc = document.createElement("span"); sc.className = "b-score"; sc.textContent = e.score.toLocaleString();
+      li.append(rank, nm, sc);
+      els.board.append(li);
+    }
+  }
+  if (els.boardStatus) {
+    if (!res?.ok) els.boardStatus.textContent = "Board unavailable right now — your run still counts locally. ✦";
+    else if (entries.length === 0) els.boardStatus.textContent = "No scores yet today — be the first! ✦";
+    else els.boardStatus.textContent = "";
+  }
+  if (els.yourRank) {
+    const me = (online?.pilotName || "").toLowerCase();
+    if (!me) {
+      els.yourRank.hidden = false;
+      els.yourRank.textContent = "Add a pilot name to claim your rank.";
+    } else if (res?.ok) {
+      const mine = entries.find((e) => e.name.toLowerCase() === me);
+      if (mine) {
+        els.yourRank.hidden = false;
+        els.yourRank.textContent = `Your rank: #${mine.rank} · ${mine.score.toLocaleString()} pts`;
+      } else if (entries.length >= 100) {
+        els.yourRank.hidden = false;
+        els.yourRank.textContent = "Your rank: outside today's top 100";
+      } else {
+        // Named but not on the board (e.g. score not yet posted / not a best):
+        // rank this run against the fetched board.
+        const above = entries.filter((e) => e.score > runScore).length;
+        els.yourRank.hidden = false;
+        els.yourRank.textContent = `Your rank: #${above + 1} · ${runScore.toLocaleString()} pts`;
+      }
+    } else {
+      els.yourRank.hidden = true;
+    }
+  }
+}
+async function refreshLeaderboard(runScore = lastRunScore) {
+  if (!online) {
+    renderLeaderboard({ ok: false, entries: [], seed: onlineSeed() }, runScore);
+    return null;
+  }
+  if (els.boardStatus) els.boardStatus.textContent = "Loading today's board…";
+  boardLoading = true;
+  let res = null;
+  try { res = await online.fetchLeaderboard({ limit: 100 }); } catch { res = null; }
+  boardLoading = false;
+  // Fetch wide (top-100) so "your rank" is exact even outside the top-5 rows
+  // the panel displays; net.js clamps the limit server-side anyway.
+  renderLeaderboard(res, runScore);
+  return res;
+}
+// Game-over settle: flushRun posts score (when named) + ghost first, then the
+// board refresh so a just-posted score shows in its ranked place.
+async function settleOnlineRun(runScore, runSeconds) {
+  if (!online) return;
+  try { lastFlush = await online.flushRun({ score: runScore, seconds: runSeconds }); }
+  catch { lastFlush = null; }
+  await refreshLeaderboard(runScore);
+}
+async function savePilotNameAndSubmit() {
+  if (!online) {
+    if (els.nameStatus) els.nameStatus.textContent = "Online unavailable — scores stay on this device.";
+    return;
+  }
+  const cleaned = online.setPilotName(els.pilotName?.value || "");
+  if (els.pilotName) els.pilotName.value = cleaned;
+  if (!cleaned) {
+    if (els.nameStatus) els.nameStatus.textContent = "Add a name to share your score.";
+    return;
+  }
+  if (els.nameStatus) els.nameStatus.textContent = `Flying as ${cleaned}.`;
+  if (state !== "over") return;
+  // Claim this run's score under the new name (net.js dedupes by local best,
+  // so re-saving after flushRun already posted is a no-op).
+  try {
+    const res = await online.submitRun({ score: lastRunScore, seconds: lastRunSeconds });
+    if (res?.ok && els.nameStatus) {
+      els.nameStatus.textContent = res.skipped ? `Saved as ${cleaned} — best already recorded.` : `Score posted as ${cleaned}! ✦`;
+    } else if (res && !res.ok && res.reason !== "offline" && els.nameStatus) {
+      els.nameStatus.textContent = res.message || "Score not recorded.";
+    }
+  } catch { /* offline: name is still remembered for next run */ }
+  await refreshLeaderboard(lastRunScore);
+}
+els.saveNameBtn?.addEventListener("click", () => { savePilotNameAndSubmit(); els.saveNameBtn.blur?.(); });
+els.pilotName?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); savePilotNameAndSubmit(); els.pilotName.blur?.(); }
+});
+syncPilotNameInput();
 
 function resetRun() {
   world.reset(dailySeed());
@@ -114,10 +385,14 @@ function resetRun() {
   score = 0; combo = 1; comboT = 0; timeLeft = 90;
   stats.rings = stats.smashes = stats.rescues = stats.nearMiss = 0;
   shake = 0; fovKick = 0; bank = 0; mxSmooth = 0;
+  elapsed = 0; lastNearMiss = -1;
+  frenzyStartScore = null; bonusShards = 0; missionsDone = 0;
+  startMission(0);
   snapCamera();
 }
 function clearTransientInput() {
   keys.clear();
+  kbRamp.x = 0; kbRamp.y = 0; // SB-012: no stuck ramp value across pause/run boundaries
   dashQueued = false;
   touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.thrust = false; touch.brake = false;
   els.stick.classList.remove("on");
@@ -125,19 +400,29 @@ function clearTransientInput() {
   els.brakeBtn.classList.remove("pressed");
 }
 function startRun() {
+  if (photoMode) exitPhotoMode(); // SB-017: never carry photo state into a fresh run
   sfx("resume"); sound.resume();
   clearTransientInput();
   resetRun();
+  // SB-015: fresh ghost recording for this run; fetch today's ghost to race.
+  try { online?.beginRun(); } catch {}
+  hideGhostMarker();
+  void refreshGhost();
+  if (els.onlinePanel) els.onlinePanel.hidden = true;
   setState("playing");
   els.overlay.classList.add("hidden");
   els.pauseOverlay.classList.add("hidden");
   els.playBtn.blur?.();
   popup("GO!", null, "great");
+  showFeatherHint(); // SB-012: first-run only (localStorage flag), fine pointers only
 }
 function endRun() {
+  if (photoMode) exitPhotoMode(); // SB-017
   if (state !== "playing") return;
+  lastRunScore = score; lastRunSeconds = elapsed; // SB-015: snapshot for online settle
+  hideFeatherHint(); // SB-012: first run is over either way — don't flash it next run
   clearTransientInput();
-  const gained = Math.floor(score / 25);
+  const gained = shardsEarned(); // score/25, frenzy-window score ×2, + mission bonus shards (SB-006)
   meta.shards += gained;
   meta.best = Math.max(meta.best, score);
   try { addScore(meta, score, new Date().toISOString().slice(0, 10)); } catch { addScore(meta, score); }
@@ -147,33 +432,47 @@ function endRun() {
   els.overlayText.innerHTML = `Score <b>${score}</b> · Best <b>${meta.best}</b><br>+${gained} shards banked. One more run?`;
   els.runStats.hidden = false;
   els.runStats.innerHTML =
-    `Rings <b>${stats.rings}</b> · Smashes <b>${stats.smashes}</b> · Rescues <b>${stats.rescues}</b> · Near misses <b>${stats.nearMiss}</b>`;
+    `Rings <b>${stats.rings}</b> · Smashes <b>${stats.smashes}</b> · Rescues <b>${stats.rescues}</b> · Near misses <b>${stats.nearMiss}</b><br>` +
+    `Missions <b>${missionsDone}</b> · Mission shards <b>◆${bonusShards}</b>` +
+    (frenzyStartScore !== null ? ` · Frenzy <b>×2</b> final 10s` : "");
   els.shop.hidden = false;
   els.playBtn.textContent = "Fly again";
   els.toMenuBtn.hidden = false;
+  // SB-015: show the daily leaderboard panel, then flush score+ghost and fill it.
+  hideGhostMarker();
+  if (els.onlinePanel) els.onlinePanel.hidden = false;
+  syncPilotNameInput();
+  if (els.board) els.board.replaceChildren();
+  if (els.boardStatus) els.boardStatus.textContent = "Loading today's board…";
+  if (els.yourRank) els.yourRank.hidden = true;
+  void settleOnlineRun(lastRunScore, lastRunSeconds);
   els.overlay.classList.remove("hidden");
   renderShop();
   sfx("gameOver");
 }
 function pauseGame() {
+  if (photoMode) exitPhotoMode(); // SB-017: blur/Start while framing closes photo first
   if (state !== "playing") return;
+  hideFeatherHint();
   clearTransientInput();
   setState("paused");
   els.pauseOverlay.classList.remove("hidden");
   els.resumeBtn.blur?.();
 }
 function resumeGame() {
+  if (photoMode) exitPhotoMode(); // SB-017
   if (state !== "paused") return;
   sound.resume();
   setState("playing");
   els.pauseOverlay.classList.add("hidden");
-  clock.getDelta(); // discard paused wall-time so the run doesn't jump
+  clock.update(); // re-baseline: discard paused wall-time so the run doesn't jump
 }
 function togglePause() {
   if (state === "playing") pauseGame();
   else if (state === "paused") resumeGame();
 }
 function goMenu() {
+  if (photoMode) exitPhotoMode(); // SB-017
   clearTransientInput();
   resetRun();
   setState("menu");
@@ -181,6 +480,8 @@ function goMenu() {
   els.overlayTitle.textContent = "Fly, hero.";
   els.overlayText.innerHTML = "Thread the rings. Smash the billboards.<br>90 seconds. How high can your combo go?";
   els.runStats.hidden = true;
+  if (els.onlinePanel) els.onlinePanel.hidden = true; // SB-015: board lives on the game-over panel only
+  hideGhostMarker();
   els.shop.hidden = false;
   els.playBtn.textContent = "Take off";
   els.toMenuBtn.hidden = true;
@@ -194,7 +495,14 @@ els.resumeBtn.addEventListener("click", () => { sfx("ui"); resumeGame(); });
 els.pauseRestartBtn.addEventListener("click", () => { sfx("ui"); startRun(); });
 els.pauseMenuBtn.addEventListener("click", () => { sfx("ui"); goMenu(); });
 els.pauseBtn.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseBtn.blur?.(); });
+// SB-017 photo mode entry points (HUD button while playing; panel button while paused —
+// the HUD sits under the pause overlay then, so it needs its own reachable button).
+els.photoBtn?.addEventListener("click", () => { togglePhotoMode(); els.photoBtn.blur?.(); });
+els.pausePhotoBtn?.addEventListener("click", () => { enterPhotoMode(); els.pausePhotoBtn.blur?.(); });
+els.photoResumeBtn?.addEventListener("click", () => { sfx("ui"); exitPhotoMode(); els.photoResumeBtn.blur?.(); });
+els.photoCaptureBtn?.addEventListener("click", () => { capturePhoto(); els.photoCaptureBtn.blur?.(); });
 function toggleMute() {
+  sound.resume(); // SB-009: unmuting is a gesture — make sure the ctx is running
   meta.muted = !meta.muted;
   sound.setMuted(meta.muted);
   saveMeta(meta);
@@ -202,6 +510,9 @@ function toggleMute() {
 }
 els.muteBtn.addEventListener("click", () => { toggleMute(); els.muteBtn.blur?.(); });
 els.muteBtn.textContent = meta.muted ? "🔇" : "🔊";
+// SB-009: unlock audio on ANY first gesture (shop buys, menu taps on iOS where
+// only some handlers called resume). Sound.resume() no-ops once running.
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => sound.resume(), { capture: true });
 
 /* ---------------- Scoring / combo / popups ---------------- */
 const _proj = new THREE.Vector3();
@@ -220,25 +531,100 @@ function popup(text, pos, cls = "good") {
   els.pops.append(el);
   setTimeout(() => el.remove(), 1000);
 }
-function bumpCombo() {
-  combo = Math.min(9, combo + 1);
-  comboT = 3.5;
+/* SB-006 scoring ramp: design-doc base values (skybound-design.md) × a combo
+   curve. Chain level `combo` (1..9) rises per ring/smash/rescue hit; effective
+   multiplier = combo + 0.25·(combo−1) (×1→1, ×3→3.5, ×5→6, ×9→11) so chained
+   hits ramp harder than the flat level suggests. Near-miss refreshes the 3.5s
+   window WITHOUT raising the chain (else hugging towers farms ×9 forever).
+   Wall hit still resets the chain (kind, per design doc). */
+const SCORE = { rings: 100, smashes: 150, rescues: 300, nearMiss: 50 };
+const COMBO_WINDOW = 3.5;
+const comboMult = (c) => c + 0.25 * (c - 1);
+function showCombo(pop = true) {
   els.combo.textContent = combo > 1 ? `×${combo} COMBO` : "";
+  if (!pop) return;
   els.combo.classList.remove("pop-anim");
   void els.combo.offsetWidth; // restart CSS pop animation
   els.combo.classList.add("pop-anim");
 }
+function bumpCombo() {
+  combo = Math.min(9, combo + 1);
+  comboT = COMBO_WINDOW;
+  showCombo();
+}
+function refreshCombo() {
+  comboT = COMBO_WINDOW;
+  if (combo > 1) showCombo(false);
+}
 function addShake(a) { shake = Math.min(1, shake + a); }
-function addHit(base, pos, colorHex, label, kind, n = 24, speed = 8, skipBurst = false) {
-  const pts = base * combo;
+function shardsEarned() {
+  // Frenzy (SB-006): score gained in the final 10s counts double toward shards.
+  const effective = frenzyStartScore === null ? score : frenzyStartScore + (score - frenzyStartScore) * 2;
+  return Math.floor(effective / 25) + bonusShards;
+}
+function addHit(base, pos, colorHex, label, kind, n = 24, speed = 8, skipBurst = false, opts = {}) {
+  const pts = Math.round(base * comboMult(combo));
   score += pts;
   if (kind) stats[kind] = (stats[kind] || 0) + 1;
   if (pos) {
     if (!skipBurst) { try { fx.burst(pos, colorHex, n, speed); } catch {} }
     popup(`${label} +${pts}`, pos, pts >= 300 ? "great" : "good");
   }
-  bumpCombo();
+  if (opts.advanceChain === false) refreshCombo(); else bumpCombo();
+  if (kind) recordMissionEvent(kind);
   return pts;
+}
+
+/* ---------------- Rotating 20s missions (SB-006) ----------------
+   One active mission at a time; complete it early → next one starts at once,
+   let the 20s window lapse → next one starts (missed). Rewards are bonus
+   shards banked at run end (shardsEarned). Cycle escalates targets. */
+const MISSION_WINDOW = 20;
+const MISSION_CYCLE = [
+  { kind: "rings", label: "Thread 3 rings", target: 3, reward: 15 },
+  { kind: "smashes", label: "Smash 2 targets", target: 2, reward: 20 },
+  { kind: "nearMiss", label: "Near-miss 2 towers", target: 2, reward: 10 },
+  { kind: "rings", label: "Thread 4 rings", target: 4, reward: 20 },
+  { kind: "rescues", label: "Rescue 1 drone", target: 1, reward: 25 },
+  { kind: "smashes", label: "Smash 3 targets", target: 3, reward: 25 },
+  { kind: "rings", label: "Thread 5 rings", target: 5, reward: 25 },
+  { kind: "nearMiss", label: "Near-miss 3 towers", target: 3, reward: 15 },
+];
+function startMission(index) {
+  missionIndex = index;
+  const def = MISSION_CYCLE[index % MISSION_CYCLE.length];
+  mission = { def, progress: 0, endsAt: elapsed + MISSION_WINDOW, done: false };
+  updateMissionHUD(true);
+}
+function completeMission() {
+  const { def } = mission;
+  mission.done = true;
+  missionsDone++;
+  bonusShards += def.reward;
+  popup(`MISSION ✓ +${def.reward}◆`, null, "great");
+  sfx("pickup", 9);
+  try { fx.burst(hero.position, 0xffd84d, 26, 9); } catch {}
+  startMission(missionIndex + 1);
+}
+function recordMissionEvent(kind) {
+  if (!mission || mission.done || mission.def.kind !== kind) return;
+  mission.progress++;
+  if (mission.progress >= mission.def.target) completeMission();
+  else updateMissionHUD(true);
+}
+function tickMission() {
+  if (!mission || mission.done) return;
+  if (elapsed >= mission.endsAt) {
+    popup("MISSION MISSED", null, "bad");
+    startMission(missionIndex + 1);
+  }
+}
+function updateMissionHUD(force = false) {
+  if (!mission || !els.missionText) return;
+  const left = Math.max(0, Math.ceil(mission.endsAt - elapsed));
+  const text = `${mission.def.label} · ${Math.min(mission.progress, mission.def.target)}/${mission.def.target} · ${left}s`;
+  if (force || hudCache.missionText !== text) { hudCache.missionText = text; els.missionText.textContent = text; }
+  if (els.missionFill) els.missionFill.style.width = `${Math.min(100, (mission.progress / mission.def.target) * 100)}%`;
 }
 function itemPos(item) { return item?.pos || item?.mesh?.position || item?.position || null; }
 function syncItem(item) {
@@ -253,7 +639,7 @@ world.onRing = (ring) => {
   if (!ring || ring._scored || state !== "playing") return;
   ring._scored = true; ring.taken = true;
   if (ring.mesh) ring.mesh.visible = false;
-  addHit(100, itemPos(ring), 0x22d3ee, "RING", "rings", 26, 9);
+  addHit(SCORE.rings, itemPos(ring), 0x22d3ee, "RING", "rings", 26, 9);
   sfx("pickup", combo);
 };
 world.onSmash = (item) => {
@@ -261,7 +647,7 @@ world.onSmash = (item) => {
   item.taken = true; item._scored = true;
   const pos = itemPos(item);
   const useSmashFx = typeof fx.smashFX === "function"; // SB-004: burst+debris+shockwave+kick in one call
-  addHit(150, pos, 0xffb020, "SMASH", "smashes", 40, 12, useSmashFx);
+  addHit(SCORE.smashes, pos, 0xffb020, "SMASH", "smashes", 40, 12, useSmashFx);
   if (useSmashFx) { try { fx.smashFX(pos, 0xffb020); } catch {} }
   else { try { fx.shockwave?.(pos, 0xffb020); } catch {} try { fx.kick?.(0.35); } catch {} }
   addShake(0.35);
@@ -272,7 +658,7 @@ world.onRescue = (d) => {
   d.taken = true; d._scored = true;
   try { d.state = "rescued"; } catch {}
   const pos = itemPos(d);
-  addHit(300, pos, 0x7cfc9a, "RESCUED", "rescues", 30, 8);
+  addHit(SCORE.rescues, pos, 0x7cfc9a, "RESCUED", "rescues", 30, 8);
   try { fx.shockwave?.(pos, 0x7cfc9a); } catch {}
   sfx("rescue");
 };
@@ -294,7 +680,10 @@ hero.onEvent = (kind, data) => {
     if (elapsed - lastNearMiss < 0.3) return; // throttle sfx/popup spam, scoring follows hero's edge events
     lastNearMiss = elapsed;
     const pos = data?.pos || itemPos(data) || hero.position;
-    addHit(50, pos, 0xffffff, "NEAR MISS", "nearMiss", 10, 6);
+    // SB-006: near-miss pays and refreshes the combo window but does not raise
+    // the chain (anti-farm); hero's own 1.4s probe cooldown + the 0.3s throttle
+    // above bound its rate.
+    addHit(SCORE.nearMiss, pos, 0xffffff, "NEAR MISS", "nearMiss", 10, 6, false, { advanceChain: false });
     if (typeof sound.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", combo);
   }
 };
@@ -306,7 +695,17 @@ const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, thrust: fal
 const STICK_R = 52;
 
 addEventListener("keydown", (e) => {
+  // SB-015: typing a pilot name must not steer the hero or trigger Enter-to-start.
+  if (e.target?.closest?.("input, textarea, select")) return;
   const code = e.code;
+  // SB-017 photo mode keys: F/Esc/P/Enter resume; arrows orbit, +/- zoom.
+  if (photoMode) {
+    if (!e.repeat && (code === "KeyF" || code === "Escape" || code === "KeyP" || code === "Enter")) { exitPhotoMode(); return; }
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(code)) e.preventDefault();
+    photoKeyOrbit(code);
+    return;
+  }
+  if (!e.repeat && code === "KeyF") { enterPhotoMode(); return; }
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) && state === "playing") e.preventDefault();
   if (code === "Space" || code === "ShiftLeft" || code === "ShiftRight" || code === "KeyJ") {
     if (!e.repeat && state === "playing") dashQueued = true;
@@ -325,6 +724,7 @@ document.addEventListener("visibilitychange", () => {
 // Floating joystick: any pointer press on the left ~55% of the canvas while playing steers.
 canvas.addEventListener("pointerdown", (e) => {
   sound.resume();
+  if (photoMode) { photoPointerDown(e); return; } // SB-017: drag orbits (mouse + touch)
   if (state !== "playing" || touch.active) return;
   if (e.clientX > innerWidth * 0.55) return; // right thumb owns dash/brake buttons
   touch.active = true; touch.id = e.pointerId;
@@ -337,6 +737,7 @@ canvas.addEventListener("pointerdown", (e) => {
   try { canvas.setPointerCapture(e.pointerId); } catch {}
 });
 canvas.addEventListener("pointermove", (e) => {
+  if (photoMode) { photoPointerMove(e); return; } // SB-017
   if (!touch.active || e.pointerId !== touch.id) return;
   let dx = e.clientX - touch.ox, dy = e.clientY - touch.oy;
   const len = Math.hypot(dx, dy);
@@ -347,6 +748,7 @@ canvas.addEventListener("pointermove", (e) => {
   els.stickKnob.style.transform = `translate(-50%,-50%) translate(${dx}px,${dy}px)`;
 });
 function endStick(e) {
+  if (photoMode) { photoPointerUp(e); return; } // SB-017
   if (e.pointerId !== touch.id) return;
   touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.thrust = false;
   els.stick.classList.remove("on");
@@ -367,7 +769,7 @@ function bindHoldButton(el, onDown, onUp) {
   }
   el.addEventListener("contextmenu", (e) => e.preventDefault());
 }
-bindHoldButton(els.dashBtn, () => { if (state === "playing") dashQueued = true; });
+bindHoldButton(els.dashBtn, () => { if (state === "playing" && !photoMode) dashQueued = true; }); // SB-017: frozen in photo
 bindHoldButton(els.brakeBtn, () => { touch.brake = true; }, () => { touch.brake = false; });
 
 // Gamepad: axes steer, RT (btn7) thrusts, A (btn0) dashes, B/LT brakes, Start (btn9) pauses.
@@ -386,20 +788,35 @@ function padAxis(pad, i) {
   const v = pad?.axes?.[i] || 0;
   return Math.abs(v) < 0.15 ? 0 : v;
 }
-function readInput() {
+// SB-009: reused input object (hero.update reads it synchronously) instead of
+// one fresh object literal per frame.
+const _input = { mx: 0, my: 0, thrust: false, dash: false, brake: false };
+// SB-012: keyboard axes are binary (a key is either held or not), which makes
+// lift all-or-nothing — a 100ms W tap used to deliver a full-strength climb
+// impulse, so feathering ring 1 meant sub-100ms tap timing. Ramp the keyboard
+// axes linearly over 150ms toward their binary target (both directions), so a
+// short tap is a gentle nudge and a hold still reaches full lift/thrust feel.
+// Touch stick and gamepad are already analog and bypass the ramp untouched.
+const KB_RAMP_S = 0.15;
+function kbRamped(cur, target, dt) {
+  const step = Math.max(0, dt) / KB_RAMP_S;
+  return cur + Math.max(-step, Math.min(step, target - cur));
+}
+function readInput(dt = 0) {
   const pad = pollGamepadEdges();
   const kbMx = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
   const kbMy = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+  kbRamp.x = kbRamped(kbRamp.x, kbMx, dt);
+  kbRamp.y = kbRamped(kbRamp.y, kbMy, dt);
   const padMx = padAxis(pad, 0), padMy = -padAxis(pad, 1);
   let mx, my;
   if (touch.active) { mx = touch.mx; my = touch.my; }
-  else { mx = THREE.MathUtils.clamp(kbMx + padMx, -1, 1); my = THREE.MathUtils.clamp(kbMy + padMy, -1, 1); }
-  return {
-    mx, my,
-    thrust: !!(keys.has("KeyW") || keys.has("ArrowUp") || touch.thrust || (pad?.buttons[7]?.value > 0.25)),
-    dash: dashQueued,
-    brake: !!(keys.has("KeyS") || keys.has("ArrowDown") || touch.brake || pad?.buttons[1]?.pressed || (pad?.buttons[6]?.value > 0.25)),
-  };
+  else { mx = THREE.MathUtils.clamp(kbRamp.x + padMx, -1, 1); my = THREE.MathUtils.clamp(kbRamp.y + padMy, -1, 1); }
+  _input.mx = mx; _input.my = my;
+  _input.thrust = !!(keys.has("KeyW") || keys.has("ArrowUp") || touch.thrust || (pad?.buttons[7]?.value > 0.25));
+  _input.dash = dashQueued;
+  _input.brake = !!(keys.has("KeyS") || keys.has("ArrowDown") || touch.brake || pad?.buttons[1]?.pressed || (pad?.buttons[6]?.value > 0.25));
+  return _input;
 }
 
 /* ---------------- Camera: spring chase + banking + FOV kick ---------------- */
@@ -419,13 +836,17 @@ function updateCamera(dt) {
   const dist = 10.5 + speedN * 3.5;
   const height = 4.2 + speedN * 1.3;
   // Anchor behind (+Z, course runs toward -Z) and above hero, lagging sideways velocity.
+  // SB-009: z feed-forward (velocity * damping/k) cancels the spring's steady-state
+  // ramp lag — without it camPos trails the anchor by ~v*7/18 (≈12u at cruise 33),
+  // doubling the designed 12.8u chase distance to ~24u and shrinking the hero
+  // (measured 31x55px body at 390x844). Lateral/vertical spring lag is unchanged.
+  const k = 18, damping = 7;
   _desired.set(
     hero.position.x - hero.velocity.x * 0.06,
     Math.max(2, hero.position.y + height),
-    hero.position.z + dist,
+    hero.position.z + dist + hero.velocity.z * (damping / k),
   );
   // Spring-damper (semi-implicit): slight underdamping gives the chase its springy lag.
-  const k = 18, damping = 7;
   camVel.x += ((_desired.x - camPos.x) * k - camVel.x * damping) * dt;
   camVel.y += ((_desired.y - camPos.y) * k - camVel.y * damping) * dt;
   camVel.z += ((_desired.z - camPos.z) * k - camVel.z * damping) * dt;
@@ -462,35 +883,203 @@ function updateCamera(dt) {
 }
 let readMx = 0;
 
+/* ---------------- SB-017 photo mode ----------------
+   F key / 📷 HUD button (playing) / 📷 panel button (paused) freezes the sim
+   and detaches the camera for a free orbit around the hero. Drag (mouse and
+   touch pointers) orbits, wheel / pinch / +/- zoom, arrows orbit too.
+   Capture downloads a PNG. Resume restores the chase camera EXACTLY: the
+   pre-photo spring position/velocity, camera transform/FOV, bank/shake all
+   snap back from the snapshot taken on entry, then normal chase resumes.
+   PNG strategy: render-on-demand, NOT preserveDrawingBuffer. The renderer
+   above keeps preserveDrawingBuffer:false, so there is zero steady-state
+   cost (no retained back-buffer copy, important on mobile GPUs); capture
+   does one fresh synchronous render and calls toBlob/toDataURL in the same
+   task, before compositing clears the buffer — reliable, cost = 1 frame. */
+let photoMode = false;
+let photoReturnState = null; // "playing" | "paused" — where resume returns to
+const photoTarget = new THREE.Vector3();
+const _photoTmp = new THREE.Vector3();
+let photoTheta = 0, photoPhi = 1.1, photoRadius = 14;
+const PHOTOPhi_MIN = 0.18, PHOTO_PHI_MAX = 1.48, PHOTO_R_MIN = 3, PHOTO_R_MAX = 60;
+const _savedCamPos = new THREE.Vector3(), _savedCamVel = new THREE.Vector3(), _savedCamQuat = new THREE.Quaternion();
+let _savedFov = 62, _savedMxSmooth = 0, _savedBank = 0, _savedShake = 0, _savedFovKick = 0, _savedReadMx = 0;
+const photoPointers = new Map();
+let photoPinchDist0 = 0, photoPinchRadius0 = 0;
+
+function enterPhotoMode() {
+  if (photoMode) return;
+  if (state !== "playing" && state !== "paused") return; // play or pause only
+  photoReturnState = state;
+  clearTransientInput(); // no stuck keys/dash/stick while frozen
+  // Snapshot the chase camera exactly for restore on resume.
+  _savedCamPos.copy(camPos); _savedCamVel.copy(camVel); _savedCamQuat.copy(camera.quaternion);
+  _savedFov = camera.fov; _savedMxSmooth = mxSmooth; _savedBank = bank;
+  _savedShake = shake; _savedFovKick = fovKick; _savedReadMx = readMx;
+  // Orbit starts from wherever the chase camera currently sits.
+  photoTarget.copy(hero.position); photoTarget.y += 0.8;
+  _photoTmp.copy(camera.position).sub(photoTarget);
+  const len = _photoTmp.length() || 12;
+  photoRadius = THREE.MathUtils.clamp(len, 4, 45);
+  photoPhi = THREE.MathUtils.clamp(Math.acos(THREE.MathUtils.clamp(_photoTmp.y / len, -1, 1)), PHOTOPhi_MIN, PHOTO_PHI_MAX);
+  photoTheta = Math.atan2(_photoTmp.x, _photoTmp.z);
+  photoPointers.clear(); photoPinchDist0 = 0;
+  photoMode = true;
+  document.body.classList.add("photo-mode");
+  canvas.classList.add("photo-orbit");
+  els.pauseOverlay?.classList.add("hidden"); // remembered via photoReturnState
+  updatePhotoCamera();
+  sfx("ui");
+}
+function exitPhotoMode() {
+  if (!photoMode) return;
+  photoMode = false;
+  document.body.classList.remove("photo-mode");
+  canvas.classList.remove("photo-orbit");
+  photoPointers.clear(); photoPinchDist0 = 0;
+  // Restore the chase camera exactly as it was on entry.
+  camPos.copy(_savedCamPos); camVel.copy(_savedCamVel);
+  mxSmooth = _savedMxSmooth; bank = _savedBank; readMx = _savedReadMx;
+  shake = _savedShake; fovKick = _savedFovKick;
+  camera.position.copy(_savedCamPos);
+  camera.quaternion.copy(_savedCamQuat);
+  if (camera.fov !== _savedFov) { camera.fov = _savedFov; camera.updateProjectionMatrix(); }
+  if (photoReturnState === "paused") els.pauseOverlay?.classList.remove("hidden");
+  photoReturnState = null;
+  clock.update(); // re-baseline: frozen wall-time must not jump the run (like resumeGame)
+  sfx("ui");
+}
+function togglePhotoMode() {
+  if (photoMode) exitPhotoMode(); else enterPhotoMode();
+}
+function updatePhotoCamera() {
+  const sp = Math.sin(photoPhi);
+  _desired.set(
+    photoTarget.x + photoRadius * sp * Math.sin(photoTheta),
+    Math.max(0.9, photoTarget.y + photoRadius * Math.cos(photoPhi)),
+    photoTarget.z + photoRadius * sp * Math.cos(photoTheta),
+  );
+  camera.position.copy(_desired);
+  camera.lookAt(photoTarget);
+  if (Math.abs(camera.fov - 55) > 0.01) { camera.fov = 55; camera.updateProjectionMatrix(); }
+}
+function photoKeyOrbit(code) {
+  const step = 0.14;
+  if (code === "ArrowLeft" || code === "KeyA") photoTheta += step;
+  else if (code === "ArrowRight" || code === "KeyD") photoTheta -= step;
+  else if (code === "ArrowUp" || code === "KeyW") photoPhi = Math.max(PHOTOPhi_MIN, photoPhi - step);
+  else if (code === "ArrowDown" || code === "KeyS") photoPhi = Math.min(PHOTO_PHI_MAX, photoPhi + step);
+  else if (code === "Equal" || code === "NumpadAdd") photoRadius = Math.max(PHOTO_R_MIN, photoRadius * 0.88);
+  else if (code === "Minus" || code === "NumpadSubtract") photoRadius = Math.min(PHOTO_R_MAX, photoRadius * 1.14);
+}
+function photoPointerDown(e) {
+  photoPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (photoPointers.size === 2) {
+    const pts = [...photoPointers.values()];
+    photoPinchDist0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    photoPinchRadius0 = photoRadius;
+  }
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+}
+function photoPointerMove(e) {
+  const prev = photoPointers.get(e.pointerId);
+  if (!prev) return;
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+  prev.x = e.clientX; prev.y = e.clientY;
+  if (photoPointers.size === 1) {
+    photoTheta -= dx * 0.005;
+    photoPhi = THREE.MathUtils.clamp(photoPhi - dy * 0.005, PHOTOPhi_MIN, PHOTO_PHI_MAX);
+  } else if (photoPointers.size === 2 && photoPinchDist0 > 0) {
+    const pts = [...photoPointers.values()];
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (dist > 0) photoRadius = THREE.MathUtils.clamp(photoPinchRadius0 * (photoPinchDist0 / dist), PHOTO_R_MIN, PHOTO_R_MAX);
+  }
+}
+function photoPointerUp(e) {
+  photoPointers.delete(e.pointerId);
+  if (photoPointers.size < 2) photoPinchDist0 = 0;
+}
+canvas.addEventListener("wheel", (e) => {
+  if (!photoMode) return;
+  e.preventDefault();
+  photoRadius = THREE.MathUtils.clamp(photoRadius * Math.exp(e.deltaY * 0.0012), PHOTO_R_MIN, PHOTO_R_MAX);
+}, { passive: false });
+function capturePhotoBlob() {
+  renderer.render(scene, camera); // render-on-demand (see section note), then read buffer in this task
+  return new Promise((resolve) => { try { canvas.toBlob((b) => resolve(b), "image/png"); } catch { resolve(null); } });
+}
+function capturePhotoDataUrl() {
+  renderer.render(scene, camera);
+  try { return canvas.toDataURL("image/png"); } catch { return null; }
+}
+async function capturePhoto() {
+  if (!photoMode) return false;
+  if (els.photoFlash) {
+    els.photoFlash.classList.add("go");
+    setTimeout(() => els.photoFlash?.classList.remove("go"), 70);
+  }
+  sfx("ui");
+  const blob = await capturePhotoBlob();
+  if (!blob) return false;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `skybound-photo-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 5000);
+  return true;
+}
+
 /* ---------------- HUD ---------------- */
 const hudCache = {};
 function setText(el, key, val) { if (hudCache[key] !== val) { hudCache[key] = val; el.textContent = val; } }
 function updateHUD() {
   setText(els.score, "score", score);
   setText(els.timer, "timer", `${Math.ceil(timeLeft)}s`);
-  els.timer.classList.toggle("danger", state === "playing" && timeLeft <= 10);
-  setText(els.shards, "shards", meta.shards + Math.floor(score / 25));
+  // SB-009: cache the danger toggle + bar transforms (rounded to 1%) so steady
+  // states (e.g. dash ready) don't rewrite styles 60x/s.
+  const danger = state === "playing" && timeLeft <= 10;
+  if (hudCache.danger !== danger) { hudCache.danger = danger; els.timer.classList.toggle("danger", danger); }
+  const frenzyOn = state === "playing" && timeLeft <= 10;
+  if (hudCache.frenzyOn !== frenzyOn) {
+    hudCache.frenzyOn = frenzyOn;
+    els.frenzy?.classList.toggle("on", frenzyOn);
+    els.timer.classList.toggle("frenzy-chip", frenzyOn);
+  }
+  if (state === "playing") updateMissionHUD();
+  // Live preview only mid-run; at game over meta.shards already includes the bank.
+  setText(els.shards, "shards", meta.shards + (state === "playing" || state === "paused" ? shardsEarned() : 0));
   setText(els.best, "best", Math.max(meta.best, score));
   const ready = (hero.dashReady01 ?? 1) >= 1;
   if (hudCache.dashReady !== ready) { hudCache.dashReady = ready; els.dashWrap.classList.toggle("ready", ready); }
-  els.dash.style.transform = `scaleX(${THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1)})`;
+  const dash01 = Math.round(THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1) * 100) / 100;
+  if (hudCache.dash01 !== dash01) { hudCache.dash01 = dash01; els.dash.style.transform = `scaleX(${dash01})`; }
   const comboActive = combo > 1 && comboT > 0;
-  els.comboWrap.classList.toggle("active", comboActive);
-  if (comboActive) els.comboFill.style.transform = `scaleX(${THREE.MathUtils.clamp(comboT / 3.5, 0, 1)})`;
+  if (hudCache.comboActive !== comboActive) { hudCache.comboActive = comboActive; els.comboWrap.classList.toggle("active", comboActive); }
+  if (comboActive) {
+    const combo01 = Math.round(THREE.MathUtils.clamp(comboT / 3.5, 0, 1) * 100) / 100;
+    if (hudCache.combo01 !== combo01) { hudCache.combo01 = combo01; els.comboFill.style.transform = `scaleX(${combo01})`; }
+  }
   else if (combo <= 1) els.combo.textContent = "";
 }
 
 /* ---------------- Run loop ---------------- */
-const clock = new THREE.Clock();
+// SB-009: THREE.Timer replaces the deprecated THREE.Clock (0.187 warns on
+// every load). Timer.update() also zeroes dt while document.hidden.
+const clock = new THREE.Timer();
 function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  applyPixelRatio(); // SB-012: respects the current dynamic tier on mobile caps
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
 addEventListener("resize", resize);
 addEventListener("orientationchange", resize);
+// SB-009: mobile URL-bar show/hide fires visualViewport resize before window
+// resize on some browsers; keep the canvas matched either way.
+try { visualViewport?.addEventListener("resize", resize); } catch {}
 resize();
 
 const PICKUP_R = 2.8;
@@ -524,15 +1113,26 @@ function checkPickups(dt) {
 
 function frame() {
   requestAnimationFrame(frame);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const t = clock.elapsedTime;
-  pollGamepadEdges(); // Start-button pause edges work in menus too; axes are read in readInput.
-  if (state === "playing") {
+  clock.update();
+  const rawDt = clock.getDelta();
+  const dt = Math.min(rawDt, 0.05);
+  const t = clock.getElapsed();
+  // SB-009: gamepad edges are polled exactly once per frame — in readInput while
+  // playing, here in the non-playing branches (Start-button pause/resume).
+  // Previously frame() + readInput() both polled getGamepads() every frame.
+  if (photoMode) {
+    // SB-017: sim frozen (no hero/world/fx/elapsed updates); orbit cam only.
+    updatePhotoCamera();
+  } else if (state === "playing") {
+    dynResObserve(dynForcedMs ?? rawDt * 1000); // SB-012: sustained-dt tier steps (mobile cap only)
     elapsed += dt;
     timeLeft -= dt;
     if (timeLeft <= 0) { timeLeft = 0; endRun(); }
+    if (frenzyStartScore === null && timeLeft <= 10) frenzyStartScore = score; // SB-006 frenzy latch
+    tickMission();
+    if (featherHintOn && (stats.rings >= 1 || elapsed > 6)) hideFeatherHint(); // SB-012: learned by ring 1 (or 6s)
     if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 1; els.combo.textContent = ""; } }
-    const input = readInput();
+    const input = readInput(dt);
     readMx = input.mx;
     hero.update(dt, input, world);
     dashQueued = false;
@@ -545,10 +1145,16 @@ function frame() {
     hero.position.x = THREE.MathUtils.clamp(hero.position.x, -world.bounds.x, world.bounds.x);
     hero.position.z = THREE.MathUtils.clamp(hero.position.z, -world.bounds.z - 40, world.bounds.z);
     hero.position.y = THREE.MathUtils.clamp(hero.position.y, 1, world.bounds.top);
+    // SB-015: record this run's ghost at ~10 Hz (net.js throttles internally)
+    // and race today's fetched ghost alongside via ghostAt(elapsed).
+    try { online?.recordGhostSample(dt, hero); } catch {}
+    updateGhostMarker(elapsed);
     updateCamera(dt);
   } else if (state === "paused") {
+    pollGamepadEdges(); // Start button resumes
     // Frozen frame: render only (no world/hero/fx updates, camera held).
   } else {
+    pollGamepadEdges(); // Start-button edges in menus (togglePause no-ops there)
     world.update(dt, t, hero.position);
     fx.update(dt);
     if (state === "menu") { readMx = 0; updateCamera(dt); }
@@ -557,6 +1163,37 @@ function frame() {
   updateHUD();
   renderer.render(scene, camera);
 }
+
+// Debug/QA handle (SB-006): lets headless playtests teleport the hero and read
+// run state. Additive only — no contract surface changes.
+try {
+  window.__skybound = {
+    hero, world, meta, fx, startRun, endRun,
+    enterPhotoMode, exitPhotoMode, capturePhoto, capturePhotoBlob, capturePhotoDataUrl, // SB-017 QA
+    getPhoto: () => ({ active: photoMode, returnState: photoReturnState, theta: photoTheta, phi: photoPhi, radius: photoRadius, target: photoTarget.toArray() }), // SB-017 QA
+    onlineClient: online, ghostGroup, // SB-015 QA: online client + ghost marker reads
+    getOnline: () => ({
+      pilotName: online?.pilotName || "", seed: onlineSeed(),
+      frames: online?.frames.length || 0, runSeconds: online?.runSeconds || 0,
+      ghostName: online?.ghost?.name || ghostLabel, ghostPose: lastGhostPose,
+      ghostVisible: ghostGroup.visible, boardEntries, boardLoading, lastFlush,
+    }),
+    refreshLeaderboard: () => refreshLeaderboard(), // SB-015 QA
+    renderer, camera, sound, // SB-009 QA: renderer.info draw calls / pixel ratio reads
+    setTimeLeft: (s) => { timeLeft = s; },
+    setDynForcedMs: (ms) => { dynForcedMs = ms; }, // SB-012 QA: force measured frame ms (null = real dt)
+    getState: () => ({
+      state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
+      bonusShards, missionsDone, shardsEarned: shardsEarned(),
+      frenzy: frenzyStartScore !== null, frenzyStartScore,
+      featherHint: featherHintOn, featherSeen: featherHintSeen(), // SB-012 QA reads (SB-017: meta-backed)
+      photo: { active: photoMode, returnState: photoReturnState, theta: photoTheta, phi: photoPhi, radius: photoRadius }, // SB-017 QA
+      kbRamp: { x: kbRamp.x, y: kbRamp.y },
+      dynRes: { tier: dynTier, tiers: [...DYN_TIERS], pixelRatio: renderer.getPixelRatio(), cap: pixelRatioCap() },
+      mission: mission ? { label: mission.def.label, kind: mission.def.kind, progress: mission.progress, target: mission.def.target, reward: mission.def.reward, done: mission.done, endsIn: Math.max(0, mission.endsAt - elapsed) } : null,
+    }),
+  };
+} catch {}
 
 resetRun();
 setState("menu");

@@ -1,0 +1,51 @@
+# Gloamvault changelog
+
+## 0.4.0 - 2026-12-19
+
+- Procedural animation layer (`src/anim.js`): hero idle breathing, stride
+  bounce with footstep dust, attack wind-up/strike/recover, dash stretch and
+  hurt wobble.
+- Enemy animation: locomotion squash and lean, ranged and slam wind-ups,
+  bomber fuse panic, boss breathing with a pulsing aura.
+- Impact pass: hitstop on crits, boss hits and elite/boss kills, impact
+  flashes, expanding death rings and ambient rising embers in every arena.
+- Smoke test: anti-flake rescue when a kiting enemy cannot be reached by the
+  stationary bot; kiting stall recorded in `docs/gloamvault/balance.md`.
+## 0.3.0 - 2026-12-19
+
+- Room variety: fountain, shop, secret and hazard rooms, per-seed interior
+  obstacles, spike and ember hazards, safe start and boss at the deepest room.
+- Cursed relics with real tradeoffs, synergy tags and set bonuses, gated
+  offers by floor and relic count.
+- Zero-dependency headless-Chrome smoke test (`apps/gloamvault/test`) that
+  plays a full run for all three classes and fails on any page/console error.
+- Balance findings recorded in `docs/gloamvault/balance.md`.
+## 0.2.0 - 2026-12-19
+
+- Meta progression shop on the main menu: spend banked gloam on 9 permanent
+  upgrades (6 account-wide + one perk per class) with rank caps and rising
+  costs.
+- Save sanitization: corrupt, partial or old saves fall back to safe defaults
+  instead of breaking boot.
+- Permanent bonuses are applied when a run starts (starting HP begins full).
+
+## 0.1.0 - 2026-12-19
+
+First playable slice.
+
+- Phaser 4.3 foundation, vendored and served statically from GitHub Pages.
+- Three classes: Warden (melee), Strider (ranged), Emberwright (homing + burn).
+- Procedural room-based floors: random-walk layout, BFS depth, boss at the
+  deepest room, treasure and elite rooms, minimap.
+- Enemies: Gloam Crawler, Rift Spitter, Cinder Bomber, Vault Brute; the Vault
+  Sentinel boss with phases and summons.
+- Auto-attack combat, dash with i-frames, class abilities, crits, knockback,
+  burn, splash, lifesteal, thorns, revives.
+- 21 stackable relics with rarity-weighted offers after every room.
+- Floor descent loop with scaling difficulty and five vault themes.
+- Banked meta currency (gloam), best-floor record and run stats in
+  `localStorage`.
+- Full HUD, class select, pause, upgrade, descend and run-summary screens.
+- Touch joystick + buttons, responsive HUD for phones.
+- Procedural art and WebAudio synth soundtrack/SFX - zero external assets
+  beyond Phaser.

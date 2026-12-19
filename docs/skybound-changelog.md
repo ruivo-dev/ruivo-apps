@@ -6,7 +6,48 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.2.0 “first flight”** (deploying to `main` → apps.ruivo.dev/skybound)
+Last updated: 2026-12-19 · Current version: **0.6.0** (content wave, deploying to `main` → apps.ruivo.dev/skybound)
+
+## 🚀 v0.6.0 — content wave (2026-12-19)
+
+- **SB-016 sunset district** (`f5dd3a3`): west band of the canyon, 3 warm
+  tower families, low roofs (9–30u), own 9-ring amber/rose chain inserted
+  after core ring 13, +billboards/crates/drones. Core sequence untouched
+  (all 16 original ring positions identical). 7-seed kinematic collision
+  sweep: 0 tower hits, 2000 collides = 2.1ms. A 179° hairpin in v1 was
+  caught by the harness and fixed before review.
+- **SB-017 photo mode** (see previous entry).
+
+## 🚀 v0.5.0 — online live (2026-12-19)
+
+- **SB-015 online wiring** (`096e861`): daily leaderboard panel (top-5 +
+  rank + pilot name), 10Hz ghost recording, translucent ghost racer
+  replaying the board-top run. Fake-fetch harness 17/17, offline graceful.
+  Backend per-game partition still pending (docs/skybound-online.md).
+- **SB-013 sky** + **v0.4.0 SB-012 feel** included in this deploy line.
+- Next wave filed: SB-016 sunset district (world), SB-017 photo mode +
+  meta tidy (main/meta) — dispatched in parallel.
+
+## 🚀 v0.3.1 — perf & feel QA (2026-12-19)
+
+- **SB-009** (`ce9ed33` tip, 9 fix commits): mobile DPR tier 1.5 (+37% fps,
+  fill-bound confirmed), camera feed-forward (hero 55px→126px tall at
+  cruise on 390×844, cape readable), hot-loop cuts (fx particles, wind
+  events, input allocs, HUD writes), audio unlock, Timer migration,
+  bug sweep clean (blur/resize/storage-throw). Ring 1 at 1.15s verified.
+  Follow-ups filed: SB-012 (keyboard feather hint + dynamic res), SB-014
+  (daily leaderboard/ghost client).
+
+## 🚀 v0.3.0 — wave 2 tuning (2026-12-19)
+
+- **SB-006 gameplay tuning** (`3839d7a`+`a3d06c3`): scoring ramp ×1…×11
+  effective, near-miss pays without raising chain (anti-farm), rotating
+  20-second missions (rings/smashes/near-misses/rescues, ◆10–25 bonuses),
+  last-10s **Frenzy ×2 shards**, gentle difficulty climb in world layout.
+  Screenshot + CDP-verified (missions HUD, frenzy banner, game over).
+- **SB-011 shop layout** (`4a6270d`): panel clipping on short/narrow
+  screens fixed; all 3 upgrade cards visible at 0 shards, desktop+mobile.
+- **SB-010 cape** (merged earlier): streaming trapezoid cape, dash snap.
 
 ## 🚀 v0.2.0 — first flight (2026-12-19)
 
@@ -17,6 +58,38 @@ a SKYBOUND section. Known issues filed: SB-011 (shop cards clipped on
 desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
+
+- **SB-017 photo mode** (`6182386`, merged): F/button freezes sim, orbit
+  cam (drag/wheel/pinch/keys), HUD hides, Capture downloads clean PNG
+  (render-on-demand, zero steady-state cost), resume restores chase cam
+  exactly. Feather-hint flag migrated into meta schema. 22/22 harness.
+  Optional follow-up: gamepad orbit in photo mode.
+
+- **SB-013 sky dome** (`2be87cf`, merged via recovery thread): procedural
+  gradient dome + sun glow + cloud wisps, fog-matched horizon (#b9c6bd),
+  follows hero, zero alloc. Screenshot-verified in-game.
+
+SB-015 online wiring has pushed its first commit (`096e861`) — review/merge
+in progress as of this entry.
+
+- **SB-012 feel** (`5c6555b`+`1339c5d`, merged): keyboard axis 150ms ramp
+  (taps nudge, holds climb; ring-1 by binary feather in CDP sim), first-run
+  "tap W gently" hint (own localStorage flag — schema home TBD), dynamic
+  resolution tier on mobile (1.5→1.25→1.0 by frame time, desktop untouched).
+  19/19 CDP checks, zero console errors.
+
+- **SB-014 online client phase 1** (`7b425ab`, merged): new `net.js` —
+  daily-seed leaderboard + 10Hz ghost record/replay mirroring Lumen Drift
+  patterns, curl-verified against live api.ruivo.dev (see
+  [skybound-online.md](skybound-online.md)). Backend delta still needed
+  (per-game partition; LD `seconds` bound rejects SB scores so client omits
+  it). Wiring into the loop = SB-015 (after SB-012).
+
+- **SB-010 cape polish** (`36c950b`+`bfd3503`, merged): root cause was
+  absolute-velocity damping acting as headwind; now relative-velocity
+  damping, wider/longer trapezoid cape, sag/wind retune, traveling ripple.
+  Screenshot-verified cruise/dash/turn (cape 37×35px blob → 54×68px clear
+  streaming shape). Hero still small at chase distance = camera item for QA.
 
 - **Playable scaffold** (`863c218`): menu → 90-second run → game over →
   shards banked. Three.js 0.187 vendored, zero-build ES modules,
@@ -54,8 +127,7 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 | Item | Work | Branch | Thread |
 |---|---|---|---|
-| SB-006 + SB-011 | Gameplay tuning/missions + shop layout fix | `sb6-tune` | dispatched wave 2 |
-| SB-010 | Cape readability polish | `sb10-cape` | dispatched wave 2 |
+| SB-009 | Perf & feel QA: mobile fps budget, hot loops, bug sweep | `sb9-qa` | dispatched wave 3 |
 
 Wave 1 complete: SB-001 shell merged (`79dad7c` tip — incl. SB-004 FX hook
 wiring + two merge-compat fixes: world `taken` guard, inverted dashCd).
