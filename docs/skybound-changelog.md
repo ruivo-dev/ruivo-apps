@@ -78,6 +78,14 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-031 post pipeline + VFX v2** (`fe834f2`, merged): new core-only
+  `post.js` composer (HalfFloat RT → bright pass → blur mips → composite
+  with ACES grade, edge-weighted aberration, vignette, animated grain,
+  quality tiers, reduced-motion aware; one full-screen quad, no examples
+  imports). `fx.js` v2: tapered speed lines, impact spark cones, dash
+  chromatic smear, storm motes, `setQuality`. 95/95 fx checks + 19/19
+  browser post checks. **SB-032 wires it into the render loop.**
+
 - **SB-023 pursuit drones** (`a0a5f8b`+`aad0566`, merged): hunting saucer
   drones with steering AI (accel 36, max 25–28 u/s vs hero cruise 33),
   orbit standoff, tower avoidance, ground danger decals, documented
