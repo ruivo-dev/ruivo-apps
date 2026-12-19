@@ -1,41 +1,42 @@
-# Gloamvault - agent skills
+# Gloamvault agent skills
 
-Curated third-party skills live in `.opencode/skills/` at the repo root, so
-every agent working in this repo (including T3 threads in worktrees based on
-`main`) can load them with the `skill` tool.
+Project-level skills for Gloamvault threads live in `.opencode/skills/`
+(OpenCode discovers them automatically for any session working in this repo).
+They are curated from [MengTo/Skills](https://github.com/MengTo/Skills)
+(MIT, © 2026 Meng To) - see `.opencode/skills/.notice.md` for attribution.
 
-Vendored from **MengTo/Skills** (MIT, © 2026 Meng To) at commit
-`edf092b8dcd15d886a0e0c213bde7f0bb5d34d33`. Attribution and the full licence
-text: `.opencode/skills/.notice.md`.
+Nothing under `.opencode/` ships: `scripts/build.sh` only copies `portal/` and
+`apps/*/` into `dist/`.
 
 ## Installed
 
 | Skill | Use it for |
 |---|---|
-| `pixel-game` | 2D browser action-game structure, fixed-step loop, hitstop, enemy telegraphs, save/menus |
-| `design-action-combat` | attack timing, dodge windows, hit contact, boss phases, combat feedback |
-| `tune-enemy-ai` | aggro, spacing, attack choice, retreats, boss behaviour, AI regression tests |
-| `design-game-encounters` | arena layout, enemy composition, spawn pacing, reward cadence |
-| `create-game-vfx` | readable, performance-safe effects, telegraphs, damage feedback |
-| `animated-pixel-backgrounds` | parallax, atmosphere, rain, embers, light shafts for menu/arena backdrops |
-| `build-elemental-spells` | fire/lightning/frost spell behaviour, travel, contact, elemental reactions |
-| `game-dev-combat-animation` | combat animation standards and review (mostly 3D, but the readability rules transfer) |
-| `game-dev-combat-skill-polish` | scoring and polishing combat skills out of 10 |
-| `build-game-audio-feedback` | action sounds, combat layers, music states, mobile audio unlock |
-| `test-playable-web-games` | deterministic browser QA, controls, mobile, save flows, release checks |
-| `ship-web-games` | release builds, deployment verification, smoke tests, rollback notes |
-| `no-ai-design-slop` | passive quality gate while building UI |
-| `audit-ai-design-slop` | evidence-backed UI review / cleanup plan |
-| `design-first-ui-prompting` | spec-driven prompts for UI work |
-| `workflow-score-to-target` | rubric-based "score it, then improve to target" loops |
+| `pixel-game` | 2D browser action-game architecture: fixed-step loop, hitstop, sprite strips, enemy state machines, telegraphs, hit feel, HUD, save, menus, headless-test hooks |
+| `design-action-combat` | Attack timing, dodge/guard windows, contact, boss phases, combat feedback, deterministic combat tests |
+| `tune-enemy-ai` | Aggro, spacing, attack choice, telegraphs, retreats, boss behavior, AI regression tests |
+| `create-game-vfx` | Readable, performance-safe effects: impacts, status effects, trails, telegraphs, quality tiers, reduced-motion |
+| `design-game-encounters` | Arena layout, enemy composition, spawn pacing, objectives, reward cadence, difficulty validation |
+| `animated-pixel-backgrounds` | Living 2D backdrops: parallax, drifting clouds, embers, motes, fireflies, fog, rain, light shafts |
+| `build-game-audio-feedback` | Action SFX, combat layers, music states, mix priorities, mute, mobile audio unlock |
+| `test-playable-web-games` | End-to-end browser QA: deterministic fixtures, controls, mobile, save flows, console checks, perf smoke tests |
+| `ship-web-games` | Release builds, deployment verification, release notes, rollback readiness |
+| `game-dev-combat-animation` | A written standard for combat animation readability and per-frame review |
+| `game-dev-combat-skill-polish` | Score combat skills out of 10 with blind judges, then raise the weakest ones |
+| `build-elemental-spells` | Fire/lightning/frost spell implementation principles (targeting, travel, contact, status) |
+| `no-ai-design-slop` | Passive quality gate for UI work: remove generic AI design defaults |
+| `audit-ai-design-slop` | Evidence-backed anti-slop review of a screen or design code |
+| `design-first-ui-prompting` | Spec-driven prompts for UI generation, typography and spacing rules |
+| `workflow-score-to-target` | Rubric-scored iteration until a target score is reached |
 
-## Conventions
+## Using them
 
-- Load a skill with the `skill` tool by its exact ID (the directory name).
-- Skills are guidance, not authority: the Gloamvault brief and backlog items
-  win when they disagree.
-- They are MIT-licensed third-party content: do not hand-edit them in place.
-  To update, re-copy from upstream and update the commit hash in
-  `.opencode/skills/.notice.md`.
-- Skills are not shipped to the browser: `scripts/build.sh` only copies
-  `portal/` and `apps/*/`.
+Ask a thread to load a skill by id (the harness exposes them as `@skill-id`)
+or read `.opencode/skills/<id>/SKILL.md` directly. Threads working in a
+worktree only see these skills once their worktree is based on a commit that
+contains this directory.
+
+## Updating
+
+Re-copy the directories from the upstream repo, update the source commit in
+`.opencode/skills/.notice.md`, and keep the upstream MIT notice.
