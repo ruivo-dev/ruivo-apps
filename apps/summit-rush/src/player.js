@@ -132,6 +132,9 @@ export class Player {
     this.trickAngle = 0;
     this.skim = 0;
     this.skimDistance = 0;
+    this.surge = 0;
+    this.surgeActive = 0;
+    this.surgeFired = false;
     this._trickTime = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
@@ -168,6 +171,9 @@ export class Player {
     this.trickAngle = 0;
     this.skim = 0;
     this.skimDistance = 0;
+    this.surge = 0;
+    this.surgeActive = 0;
+    this.surgeFired = false;
     this._trickTime = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
@@ -245,7 +251,7 @@ export class Player {
     if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
     if (this.trickActive) drag *= 0.75; // brief speed bonus window
     this.speed += (gravityAlong * grav - drag * this.speed * this.speed) * dt;
-    const cap = (this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED) + (this.skim || 0) * 16;
+    const cap = (this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED) + (this.skim || 0) * 16 + (this.surgeActive > 0 ? 26 : 0);
     this.speed = THREE.MathUtils.clamp(this.speed, MIN_SPEED, cap);
     this.stall = THREE.MathUtils.clamp((STALL_SPEED - this.speed) / (STALL_SPEED - MIN_SPEED), 0, 1);
 
@@ -271,6 +277,8 @@ export class Player {
       this._windT = (this._windT ?? 0) + dt;
       const gust = Math.sin(this._windT * 1.7) * 0.6 + Math.sin(this._windT * 0.53 + 2) * 0.4;
       this.pos.x += wind * gust * 3.2 * dt * (0.5 + this.speed / 110);
+      // Tailwind adds speed, headwind takes it.
+      this.speed = Math.max(MIN_SPEED, this.speed + wind * gust * 1.8 * dt);
     }
 
     // Terrain / prop collisions.
@@ -301,6 +309,19 @@ export class Player {
     if (this.skim > 0) {
       this.speed = Math.min(this.speed + 16 * this.skim * dt, MAX_SPEED * 1.2);
       this.skimDistance += this.speed * dt * this.skim;
+      // Surge: hold the skim long enough and it discharges a burst.
+      this.surge = Math.min(1, this.surge + dt * 0.9 * this.skim);
+      if (this.surge >= 1 && this.surgeActive <= 0) {
+        this.surgeActive = 2.2;
+        this.surgeFired = true;
+      }
+    } else if (this.surgeActive <= 0) {
+      this.surge = Math.max(0, this.surge - dt * 0.3);
+    }
+    if (this.surgeActive > 0) {
+      this.surgeActive -= dt;
+      this.speed = Math.min(this.speed + 24 * dt, MAX_SPEED * 1.35);
+      if (this.surgeActive <= 0) this.surge = 0;
     }
 
     if (this.pos.z < (this.world.finishZ ?? COURSE.finishZ)) this.finished = true;

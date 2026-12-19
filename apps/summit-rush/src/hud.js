@@ -354,7 +354,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surgeActive = false } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -384,9 +384,13 @@ export class Hud {
       this.#setCombo(combo);
     }
     if (skim != null && this.skimEl) {
-      const on = skim > 0.05;
+      const on = skim > 0.05 || surgeActive;
       this.skimEl.classList.toggle("hidden", !on);
-      if (on) this.skimEl.style.setProperty("--skim", skim.toFixed(2));
+      if (on) {
+        this.skimEl.style.setProperty("--skim", surgeActive ? "1" : skim.toFixed(2));
+        this.skimEl.classList.toggle("surge", !!surgeActive);
+        this.skimEl.textContent = surgeActive ? "Surge!" : "Ground effect";
+      }
     }
 
     this.#checkCombo();

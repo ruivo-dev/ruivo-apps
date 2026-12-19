@@ -167,6 +167,8 @@ let chain = 0; // consecutive rings / near misses
 let chainAt = 0;
 let ringPoints = 0;
 let lastNearMisses = 0;
+let stylePoints = 0;
+let lastTrick = false;
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
 
@@ -193,6 +195,8 @@ function startRun(daily = null) {
   chainAt = 0;
   ringPoints = 0;
   lastNearMisses = 0;
+  stylePoints = 0;
+  lastTrick = false;
 
   // Personal-best ghost (skipped on daily runs: different seed each day).
   ghostPlayer?.dispose();
@@ -337,6 +341,19 @@ function frame(now) {
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
 
+    // Style: completed barrel rolls and discharged surges pay points.
+    if (lastTrick && !player.trickActive && player.alive) {
+      const pts = 150 + Math.round(player.speed * 2);
+      stylePoints += pts;
+      hud.flashRing(`ROLL +${pts}`);
+    }
+    lastTrick = player.trickActive;
+    if (player.surgeFired) {
+      player.surgeFired = false;
+      hud.flashRing("SURGE!");
+      sound.ring();
+    }
+
     const ring = world.checkRing(player.pos);
     if (ring) {
       const now = performance.now();
@@ -360,7 +377,7 @@ function frame(now) {
 
     distance = Math.max(distance, COURSE.startZ - player.pos.z);
     topSpeed = Math.max(topSpeed, player.speed * 3.6);
-    score = Math.round(distance) + ringPoints + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
+    score = Math.round(distance) + ringPoints + stylePoints + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
     hud.update({
       speedKmh: player.speed * 3.6,
       altitude: player.altitude,
@@ -368,6 +385,7 @@ function frame(now) {
       distance,
       rings,
       skim: player.skim,
+      surgeActive: player.surgeActive > 0,
       combo: chain >= 2 ? chain : 0,
     });
     sound.setSpeed(player.speed);

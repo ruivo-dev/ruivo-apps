@@ -1237,3 +1237,10 @@ kbd {
 .livery:hover:not(:disabled) { transform: scale(1.12); border-color: rgba(255, 255, 255, 0.55); }
 .livery-on { border-color: #fff; box-shadow: 0 0 10px var(--swatch, #888); }
 .livery-locked { opacity: 0.28; cursor: not-allowed; }
+
+.skim.surge {
+  color: #ffe9b0;
+  border-color: rgba(255, 200, 90, 0.9);
+  background: rgba(255, 180, 60, 0.28);
+  text-shadow: 0 0 16px rgba(255, 190, 70, 0.9);
+}
