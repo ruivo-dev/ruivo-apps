@@ -919,8 +919,11 @@ function readInput(dt = 0) {
 
   // ---- canonical ramp + cap ----
   const turnStep = d / TURN;
+  // Brake-first: while braking, the downward steer fades out so S/↓ stops you
+  // instead of power-diving into the street (hover assist then settles y).
+  const steerY = ty * (1 - brakeAxis);
   steer.mx = rampTo(steer.mx, tx, turnStep);
-  steer.my = rampTo(steer.my, ty, turnStep);
+  steer.my = rampTo(steer.my, steerY, turnStep);
   const mag = Math.hypot(steer.mx, steer.my);
   if (mag > MAX_SPEED) { steer.mx *= MAX_SPEED / mag; steer.my *= MAX_SPEED / mag; }
   // Forward axis: 0 brake = MAX_SPEED cruise, 0.5 = neutral, 1 = full brake (-1).
