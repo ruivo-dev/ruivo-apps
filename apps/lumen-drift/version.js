@@ -1,8 +1,15 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.30.0";
+export const VERSION = "0.31.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.31.0",
+    notes: [
+      "Report a leaderboard entry or the replayed ghost ship with one quiet flag button",
+      "Reports are deduped and bounded server-side, and operators can hide reported rows from the public lists",
+    ],
+  },
   {
     version: "0.30.0",
     notes: [

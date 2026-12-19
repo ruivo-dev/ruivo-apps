@@ -1,6 +1,6 @@
-# Backend integration: daily world, cloud saves, accounts, leaderboard, ghost ships (LD-008, LD-037, LD-038, LD-039, LD-057, LD-058, LD-059)
+# Backend integration: daily world, cloud saves, accounts, leaderboard, ghost ships, reports (LD-008, LD-037, LD-038, LD-039, LD-057, LD-058, LD-059, LD-060)
 
-Status: LD-008/LD-039/LD-057/LD-058/LD-059 client merged to `lumen-drift` (v0.28.0); backend shipped and deployed (`pi4-homelab` `48bc0ea`) · 2026-12-19
+Status: LD-008/LD-039/LD-057/LD-058/LD-059/LD-060 client merged to `lumen-drift` (v0.31.0); backend shipped and deployed (`pi4-homelab` `4c02807`) · 2026-12-19
 
 The game is still a fully static Three.js app. Everything in this document is
 an optional layer on top of it: when the API is unreachable, disabled or slow,
@@ -31,6 +31,7 @@ The backend itself is deployed at https://api.ruivo.dev (source of truth:
 | POST | `/api/account/saves/link` | `{ profileId, recovery? }` - link this device's save to the account (`x-account-token`, optional `x-save-token`) |
 | GET | `/api/ghosts?seed=S&limit=N` | one recorded run to replay |
 | POST | `/api/ghosts` | `{ name, seed, score, frames }` - own run at session end |
+| POST | `/api/reports` | `{ kind: "leaderboard"\|"ghost", id, reason? }` - flag a public entry |
 
 Save calls send `x-save-client: 2` (capability marker) and `x-save-token` once
 issued. `profileId` is a 20-character random id (`[A-Za-z0-9_-]`) kept in
@@ -209,6 +210,23 @@ Client-side bounds are derived from the same loop math the game runs:
   ghost. A rejected ghost post (`400`) is not marked sent, so a later retry can
   still post it.
 
+## Reporting and moderation (LD-060)
+
+- The daily board's rows and the replayed ghost ship carry a quiet flag button.
+  It sends only `{ kind, id, reason: "other" }` - no name, score or save data -
+  and the button disables while the call runs. Success shows `Report sent.
+  Thanks.` in the board note; offline shows `Offline. Report not sent.`;
+  anything else resets the button.
+- The server dedupes per (target, reason) and keeps a counter, so repeat
+  reports cannot grow the table. Open reports are capped at 5,000 and resolved
+  ones are pruned after 90 days. Only existing public rows can be reported
+  (404 otherwise), with a 1 KB body cap and the normal write rate limit.
+- Operator routes (`GET /api/admin/reports`, `POST /api/admin/hide`) require
+  the `x-admin-token` header matching the server's `ADMIN_TOKEN`. Hiding a row
+  removes it from the public leaderboard/ghost lists (it stays hidden across
+  later score writes) and marks its reports `hidden`; restoring marks them
+  `dismissed`. Without `ADMIN_TOKEN` configured both routes answer 401.
+
 ## Fallback matrix
 
 | Situation | Daily seed | Cloud save | Leaderboard | Ghosts |
@@ -351,8 +369,7 @@ Postgres integration).
 
 - Name ownership and rename policy beyond the per-seed unique best row;
   trusted server-issued run nonces/anti-cheat beyond the rate ceiling.
-- Abuse reporting / richer moderation beyond the lightweight static name
-  blocklist (LD-060).
+- Abuse reporting review UI for operators beyond the JSON admin routes.
 - Password reset / email or passkey recovery (accounts are username+password
   only, with no recovery channel yet).
 
@@ -366,7 +383,8 @@ Postgres integration).
   record/post/validate/pose interpolation/loop/fallback, empty/404 ghost pool
   fallback and rejected-post retry (LD-059), account register/login/link/
   restore/merge/logout/revoke/expired-session/offline fallbacks and
-  account-scoped cloud delete (LD-058).
+  account-scoped cloud delete (LD-058), and report payload/offline/rejection
+  plus leaderboard/ghost id retention (LD-060).
 - `bash scripts/build.sh`, `node scripts/test-world.mjs`,
   `node scripts/test-onboarding.mjs`, `node scripts/test-meta.mjs`.
 - `node scripts/smoke.mjs .` (Playwright) runs with `?api=off` so the browser

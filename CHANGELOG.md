@@ -4,6 +4,24 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.31.0 — 2026-12-19
+
+- LD-060 abuse reporting and moderation controls:
+  - Backend (`pi4-homelab` `4c02807`, live): migration `006_reports`
+    (`reports` table, `hidden` flags on leaderboard/ghosts); `POST /api/reports`
+    accepts an existing public entry `{kind, id, reason?}`, dedupes per
+    (target, reason) with a counter, caps open reports at 5,000 and prunes
+    resolved ones after 90 days; `GET /api/admin/reports` and
+    `POST /api/admin/hide` are operator routes guarded by `ADMIN_TOKEN`; hidden
+    rows leave the public lists and stay hidden across later score writes.
+  - Client: flag button on each daily-board row and on the replayed ghost row;
+    sends only kind + id, disables while sending, and reports the outcome in
+    the board note with an offline fallback. Leaderboard/ghost ids now survive
+    the client mapping.
+  - Tests: backend 43 cases all pass with Postgres (report dedupe, hide/
+    restore, retention cap, admin auth); `test-net` covers report payload/
+    offline/rejection and id retention; full client gate and smoke pass.
+
 ## 0.30.0 — 2026-12-19
 
 - LD-062 open-world render quality pass:

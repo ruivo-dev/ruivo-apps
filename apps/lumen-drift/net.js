@@ -224,6 +224,8 @@ export function createNet(options = {}) {
       query: { limit: opts.limit, seed: opts.seed },
     }),
     submitScore: (entry, opts) => request("POST", "/api/leaderboard", { ...opts, body: entry }),
+    // LD-060: flag a public leaderboard entry or ghost by id.
+    report: (payload, opts) => request("POST", "/api/reports", { ...opts, body: payload }),
     getSave: (profileId, opts = {}) => request("GET", "/api/save/" + encodeURIComponent(profileId), {
       ...opts,
       headers: saveHeaders(opts.token, opts.headers, undefined, opts.accountToken),

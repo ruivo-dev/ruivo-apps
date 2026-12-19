@@ -227,6 +227,7 @@ export function sanitizeGhost(raw) {
     score: Math.max(0, Math.floor(Number(raw.score) || 0)),
     seed: Number.isInteger(raw.seed) ? raw.seed >>> 0 : null,
     frames,
+    id: Number.isSafeInteger(raw.id) && raw.id > 0 ? raw.id : null,
   };
 }
 
@@ -1369,6 +1370,7 @@ export function createOnline(options = {}) {
           score,
           best: score,
           seed: Number.isInteger(raw.seed) ? raw.seed >>> 0 : day.seed,
+          id: Number.isSafeInteger(raw.id) && raw.id > 0 ? raw.id : null,
         });
       }
     }
@@ -1445,6 +1447,25 @@ export function createOnline(options = {}) {
     const message = serverError ||
       (reason === "timeout" ? "Request timed out" : reason === "offline" ? "Offline" : "Score not recorded");
     return { ...res, ok: false, reason, message };
+  }
+
+  // LD-060: report a public entry. No name or save data leaves the browser -
+  // the server already has the row; only its kind and id are sent.
+  async function reportEntry(opts = {}) {
+    const kind = opts.kind === "ghost" ? "ghost" : opts.kind === "leaderboard" ? "leaderboard" : "";
+    const id = Number(opts.id);
+    if (!kind || !Number.isSafeInteger(id) || id < 1) {
+      return { ok: false, reason: "invalid", report: null };
+    }
+    if (!net.enabled || !isOnline()) {
+      return { ok: false, reason: "offline", report: null };
+    }
+    const reason = ["abuse", "spam", "offensive", "other"].includes(opts.reason) ? opts.reason : "other";
+    const res = await net.report({ kind, id, reason });
+    if (res.ok) {
+      return { ok: true, reason: null, report: res.data && res.data.report ? res.data.report : null };
+    }
+    return { ok: false, reason: res.error || "http", status: res.status || 0, report: null };
   }
 
   // ---------- Ghost ships ----------
@@ -1632,6 +1653,7 @@ export function createOnline(options = {}) {
 
     fetchLeaderboard,
     submitScore,
+    reportEntry,
 
     beginRun,
     resumeRun,
