@@ -59,6 +59,8 @@ const COMPOSITE_FRAG = /* glsl */ `
   uniform float uFlash;
   uniform float uExposure;
   uniform float uTime;
+  uniform float uPixel;
+  uniform vec2 uPixelRes;
 
   vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -68,25 +70,39 @@ const COMPOSITE_FRAG = /* glsl */ `
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
   }
 
+  // Compact ordered Bayer, used on the low-res pixel grid.
+  float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+  float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+
   void main() {
     vec3 scene = texture2D(tScene, vUv).rgb;
     vec3 bloom = texture2D(tBloom, vUv).rgb;
     vec3 col = scene + bloom * uBloom;
     col += uFlash * vec3(1.0, 0.94, 0.82);
 
+    // In pixel mode every per-fragment effect is evaluated on the low-res
+    // grid, so one block stays one flat colour instead of a gradient.
+    vec2 pix = uPixel > 0.5 ? (floor(vUv * uPixelRes) + 0.5) / uPixelRes : vUv;
+
     // Cool the shadows, warm the highlights.
     float l = max(col.r, max(col.g, col.b));
     col = mix(col * vec3(0.82, 0.88, 1.12), col * vec3(1.08, 1.0, 0.94), smoothstep(0.1, 1.2, l));
 
-    float vig = smoothstep(1.3, 0.32, length((vUv - 0.5) * vec2(1.22, 1.0)));
+    float vig = smoothstep(1.3, 0.32, length((pix - 0.5) * vec2(1.22, 1.0)));
     col *= mix(0.58, 1.0, vig);
 
     // A whisper of film grain so gradients do not band.
-    float grain = (hash(vUv * 420.0 + fract(uTime) * 61.0) - 0.5) * 0.018;
+    float grain = (hash(pix * 420.0 + fract(uTime) * 61.0) - 0.5) * 0.018;
     col += grain;
 
     col = aces(col * uExposure);
     col = pow(col, vec3(1.0 / 2.2));
+
+    if (uPixel > 0.5) {
+      float levels = 26.0;
+      float d = bayer4(floor(vUv * uPixelRes)) - 0.5;
+      col = clamp(floor(col * levels + d + 0.5) / levels, 0.0, 1.0);
+    }
     gl_FragColor = vec4(col, 1.0);
   }
 `;
@@ -804,6 +820,10 @@ export function createView(canvas, { bloom = true } = {}) {
     depthBuffer: true,
     samples: renderer.capabilities.isWebGL2 ? 4 : 0,
   });
+  // The scene target is upscaled as whole pixels, never filtered.
+  sceneRT.texture.minFilter = THREE.NearestFilter;
+  sceneRT.texture.magFilter = THREE.NearestFilter;
+  sceneRT.texture.generateMipmaps = false;
   const brightRT = new THREE.WebGLRenderTarget(size.x / 2, size.y / 2, { type: targetType, depthBuffer: false });
   const blurA = new THREE.WebGLRenderTarget(size.x / 2, size.y / 2, { type: targetType, depthBuffer: false });
   const blurB = new THREE.WebGLRenderTarget(size.x / 2, size.y / 2, { type: targetType, depthBuffer: false });
@@ -824,12 +844,25 @@ export function createView(canvas, { bloom = true } = {}) {
     uFlash: { value: 0 },
     uExposure: { value: 1.12 },
     uTime: { value: 0 },
+    uPixel: { value: 1 },
+    uPixelRes: { value: new THREE.Vector2(1, 1) },
   });
 
   let bloomEnabled = bloom;
   function setBloom(on) {
     bloomEnabled = on;
     composite.uniforms.uBloom.value = on ? 1.35 : 0;
+  }
+
+  // Pixel mode: the world renders into a low-res target and is upscaled as
+  // hard blocks; the DOM HUD above it stays crisp, which is what keeps the
+  // look deliberate rather than blurry.
+  let pixelated = true;
+  const pixelSize = () => Math.max(2, Math.round(window.innerWidth / 680));
+  function setPixel(on) {
+    pixelated = Boolean(on);
+    composite.uniforms.uPixel.value = pixelated ? 1 : 0;
+    resize();
   }
 
   function runPass(p, target) {
@@ -914,11 +947,15 @@ export function createView(canvas, { bloom = true } = {}) {
     projectEdges();
 
     renderer.getDrawingBufferSize(size);
-    sceneRT.setSize(size.x, size.y);
-    brightRT.setSize(Math.max(1, size.x / 2), Math.max(1, size.y / 2));
-    blurA.setSize(Math.max(1, size.x / 2), Math.max(1, size.y / 2));
-    blurB.setSize(Math.max(1, size.x / 2), Math.max(1, size.y / 2));
-    blurPass.uniforms.uDirection.value.set(1 / (size.x / 2), 0);
+    const pixel = pixelated ? pixelSize() : 1;
+    const rw = Math.max(1, Math.floor(window.innerWidth / pixel));
+    const rh = Math.max(1, Math.floor(window.innerHeight / pixel));
+    sceneRT.setSize(rw, rh);
+    brightRT.setSize(Math.max(1, Math.floor(rw / 2)), Math.max(1, Math.floor(rh / 2)));
+    blurA.setSize(Math.max(1, Math.floor(rw / 2)), Math.max(1, Math.floor(rh / 2)));
+    blurB.setSize(Math.max(1, Math.floor(rw / 2)), Math.max(1, Math.floor(rh / 2)));
+    composite.uniforms.uPixelRes.value.set(rw, rh);
+    blurPass.uniforms.uDirection.value.set(1 / Math.max(1, rw / 2), 0);
   }
   window.addEventListener("resize", resize);
   resize();
@@ -1016,7 +1053,7 @@ export function createView(canvas, { bloom = true } = {}) {
   return {
     renderer, scene, camera, boardGroup,
     setStage, syncPegs, setBalls, trail, burst, ring, shake, flash, setSkin,
-    setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose, setBloom, setReducedMotion,
+    setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose, setBloom, setPixel, setReducedMotion,
     glowTex,
   };
 }

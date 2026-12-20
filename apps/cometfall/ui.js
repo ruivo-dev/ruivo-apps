@@ -309,6 +309,7 @@ export function createUI() {
   function showPause(settings) {
     $("opt-motion").checked = Boolean(settings.reduceMotion);
     $("opt-bloom").checked = settings.bloom !== false;
+    $("opt-pixel").checked = settings.pixel !== false;
     openScreen("pause-screen");
   }
 
@@ -402,6 +403,7 @@ export function createUI() {
     on("share-btn", copyShare);
     on("opt-motion", (e) => handlers.onSetting("reduceMotion", e.target.checked));
     on("opt-bloom", (e) => handlers.onSetting("bloom", e.target.checked));
+    on("opt-pixel", (e) => handlers.onSetting("pixel", e.target.checked));
   }
 
   return {

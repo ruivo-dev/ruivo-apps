@@ -52,7 +52,7 @@ const DEFAULTS = {
   stardust: 0,
   runs: 0,
   perks: { core: 0, tilt: 0, lens: 0, twin: 0 },
-  settings: { muted: false, reduceMotion: false, bloom: true },
+  settings: { muted: false, reduceMotion: false, bloom: true, pixel: true },
   daily: { date: null, best: 0 },
   skins: { unlocked: ["ember"], selected: "ember" },
   achievements: {},
@@ -77,6 +77,7 @@ function sanitize(raw) {
   save.settings.muted = Boolean(raw.settings?.muted);
   save.settings.reduceMotion = Boolean(raw.settings?.reduceMotion);
   save.settings.bloom = raw.settings?.bloom !== false;
+  save.settings.pixel = raw.settings?.pixel !== false;
   if (typeof raw.daily?.date === "string") save.daily.date = raw.daily.date;
   save.daily.best = Math.max(0, num(raw.daily?.best, 0));
 
