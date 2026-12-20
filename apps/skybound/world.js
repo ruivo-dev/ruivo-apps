@@ -145,6 +145,31 @@
 //   telegraph. world.boss.arena exposes { x, z, r } for main/harness
 //   navigation. Nothing here is time-based: the world never guesses the run
 //   clock, main owns the timeline.
+// SB-050 comic-ink action world (R3 - user-chosen bold comic direction):
+// - Art: flat bright paper palette (cream/rose/mint/indigo skyline), ink
+//   window frames and rim shading, halftone dots on facades and the street
+//   atlas, chunky climbable rooftop props (water tower/vent/antenna), comic
+//   billboard bursts (POW!/SKY!/BAM!/ZAP!) with halftone fills, flat banded
+//   sky with a halftone sun and paper-cut clouds.
+// - Citizens (new API): world.citizens = pooled array of ACTIVE records,
+//   each { pos: THREE.Vector3 (reused every frame: read it, never mutate it),
+//   radius: number (rescue proximity), id: number (unique, monotonic),
+//   state: "waiting" | "safe" }. world.onCitizen = (citizen) => {} is
+//   assigned by main and fires ONCE when the hero flies within radius: the
+//   record flips to "safe", waves for CITIZEN_SAFE_T seconds, is pruned, and
+//   the pool respawns another on a rooftop near the course on a timer.
+//   Bounded (<= CITIZEN_MAX active), zero-alloc update, deterministic per
+//   seed (its own rng stream: the city/course draw sequence is untouched).
+// - Quest marker (new API): world.setQuestTarget({ pos, kind } | null)
+//   shows ONE floating comic bubble with a down arrow above the target and
+//   hides it on null. kind: "citizen" | "drone" | "boss" | "ring" swaps the
+//   icon/colour (unknown kinds fall back to "ring"); pos may be a Vector3 or
+//   any {x,y,z} and is COPIED into a reused vector. Main owns quest logic.
+// - Boss towers: world.bossTowers = 3 records { x, z, h, style } - tall,
+//   distinct towers with beacon caps ringing the Warden arena. Visual only:
+//   they add no colliders, so the course corridor and boss flight math are
+//   untouched. Static city draw calls: 17 (SB-040's 14 + boss towers +
+//   citizens + quest marker), still under the 18 budget.
 import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
@@ -230,15 +255,21 @@ const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _s = new THREE.Vector3();
 const _c1 = new THREE.Color();
-const _cMid = new THREE.Color(0x9fb2c9); // aerial-perspective tint for mid-layer towers
+const _cMid = new THREE.Color(0xbcc6e2); // comic paper haze for the mid-layer towers
 
-// SB-029 per-district tower palettes (diffuse tint + emissive window glow).
-const DISTRICT_TINT = [0xffffff, 0xffb27a, 0xa89aff]; // core / sunset / storm
-const DISTRICT_GLOW = [
-  [0x67e8f9, 0xfde68a, 0xffffff],
-  [0xffb020, 0xff8a5c, 0xffd9a0],
-  [0xc4b5fd, 0x818cf8, 0xe2e8f0],
+// ----- SB-050 comic-ink tuning -----
+// Flat "construction paper" skyline: each district draws from this palette and
+// the facade atlas supplies the ink linework on top.
+const PAPER_CREAM = 0xffeeb4, PAPER_ROSE = 0xffbfd0, PAPER_MINT = 0xb4efd7, PAPER_INDIGO = 0xbfc7ff;
+const PAPER = [PAPER_CREAM, PAPER_ROSE, PAPER_MINT, PAPER_INDIGO];
+const DISTRICT_PAPER = [
+  [PAPER_CREAM, PAPER_MINT],   // core
+  [PAPER_ROSE, PAPER_CREAM],   // sunset
+  [PAPER_INDIGO, PAPER_MINT],  // storm
 ];
+// One lit-window hue per district keeps the comic page calm while the paper
+// walls carry the district identity.
+const DISTRICT_GLOW = [0xffd166, 0xff8a5c, 0x9bf6ff];
 
 // ---------- canvas textures (procedural, no assets) ----------
 
@@ -246,52 +277,62 @@ const DISTRICT_GLOW = [
 // The tower shader offsets UVs per instance (aSeed), so 3 materials cover 12
 // distinct window patterns: no repeated facade across the city, same 3 draw
 // calls. Windows are baked near-white; district colour comes from aGlow.
+// SB-050 comic facade: flat paper wall, chunky ink window frames, flat lit
+// panes, a halftone shadow rising from the street and awning-striped shops.
+// Windows are baked near-white in the emissive map; district colour comes
+// from aGlow (the tower shader patches the material).
 function drawFacade(m, e, seed, base, litColors, ox, oy) {
-  const W = 128, H = 256, COLS = 8, ROWS = 20;
+  const W = 128, H = 256, COLS = 6, ROWS = 14;
   const rng = mulberry32(seed);
   m.save(); m.translate(ox, oy);
   e.save(); e.translate(ox, oy);
   m.fillStyle = base; m.fillRect(0, 0, W, H);
   e.fillStyle = "#000"; e.fillRect(0, 0, W, H);
   const cw = W / COLS, ch = H / ROWS;
+  // halftone shadow: dots grow toward the street
+  m.fillStyle = "rgba(27,27,42,0.42)";
+  for (let y = H * 0.52; y < H; y += 5) {
+    const k = (y - H * 0.52) / (H * 0.48);
+    for (let x = ((y / 5) & 1) * 3; x < W; x += 6) {
+      m.beginPath(); m.arc(x, y, 0.6 + k * 1.5, 0, Math.PI * 2); m.fill();
+    }
+  }
   for (let y = 0; y < ROWS; y++) {
-    // floor slab + shadow line give vertical scale at any window pattern
-    m.fillStyle = "rgba(255,255,255,0.05)"; m.fillRect(0, y * ch, W, 2);
-    m.fillStyle = "rgba(0,0,0,0.20)"; m.fillRect(0, y * ch + ch - 2, W, 2);
-    const ribbon = rng() < 0.16; // whole-floor glazing
+    m.fillStyle = "rgba(27,27,42,0.20)"; m.fillRect(0, y * ch, W, 1.5); // floor line
     for (let x = 0; x < COLS; x++) {
+      const px = x * cw + 5, py = y * ch + 4, pw = cw - 10, ph = ch - 9;
+      if (pw < 4 || ph < 4) continue;
       const lit = rng();
-      if (ribbon) {
-        if (lit < 0.5) {
-          const c = litColors[(rng() * litColors.length) | 0];
-          m.fillStyle = c; m.fillRect(x * cw + 1, y * ch + 5, cw - 2, ch - 10);
-          e.fillStyle = c; e.fillRect(x * cw + 1, y * ch + 5, cw - 2, ch - 10);
-        }
-        continue;
-      }
-      const px = x * cw + 3, py = y * ch + 4, pw = cw - 6, ph = ch - 8;
-      if (lit < 0.40) {
+      m.fillStyle = "#1b1b2a";
+      m.fillRect(px - 1.5, py - 1.5, pw + 3, ph + 3); // ink frame
+      if (lit < 0.36) {
         const c = litColors[(rng() * litColors.length) | 0];
         m.fillStyle = c; m.fillRect(px, py, pw, ph);
         e.fillStyle = c; e.fillRect(px, py, pw, ph);
-        m.fillStyle = "rgba(10,14,20,0.7)"; m.fillRect(px + pw / 2 - 0.5, py, 1, ph); // mullion
+        m.fillStyle = "rgba(27,27,42,0.22)"; // blind slats
+        for (let sy = py + 2; sy < py + ph; sy += 4) m.fillRect(px, sy, pw, 1);
       } else {
-        m.fillStyle = "rgba(8,14,22,0.82)"; m.fillRect(px, py, pw, ph);
+        m.fillStyle = "#39405c"; m.fillRect(px, py, pw, ph);
+        m.fillStyle = "rgba(255,255,255,0.24)"; m.fillRect(px, py, pw, 2); // sky glint
       }
-      if (rng() < 0.1) { m.fillStyle = "rgba(255,255,255,0.12)"; m.fillRect(x * cw, y * ch + ch - 3, cw, 2); } // balcony ledge
     }
   }
-  // ground floors: wide shopfront glazing, brighter than the offices above
-  m.fillStyle = "rgba(255,255,255,0.07)"; m.fillRect(0, H - ch * 2, W, ch * 2);
-  for (let x = 0; x < COLS; x++) if (rng() < 0.7) {
+  // ink parapet + corner posts
+  m.fillStyle = "#1b1b2a";
+  m.fillRect(0, 0, W, 5);
+  m.fillRect(0, 0, 3, H); m.fillRect(W - 3, 0, 3, H);
+  // ground floor: big comic shopfronts with striped awnings
+  const gy = H - ch * 1.6;
+  m.fillStyle = "#1b1b2a"; m.fillRect(0, gy - 2, W, 2);
+  for (let x = 0; x < COLS; x++) {
+    const px = x * cw + 3, pw = cw - 6;
     const c = litColors[(rng() * litColors.length) | 0];
-    m.fillStyle = c; m.fillRect(x * cw + 2, H - ch * 2 + 4, cw - 4, ch * 2 - 8);
-    e.fillStyle = c; e.fillRect(x * cw + 2, H - ch * 2 + 4, cw - 4, ch * 2 - 8);
+    m.fillStyle = c; m.fillRect(px, gy + 3, pw, ch * 1.6 - 6);
+    e.fillStyle = c; e.fillRect(px, gy + 3, pw, ch * 1.6 - 6);
+    m.fillStyle = "#1b1b2a";
+    for (let s = 0; s < 5; s++) m.fillRect(px + s * (pw / 5), gy - 6, pw / 10, 6); // awning stripes
+    m.fillRect(px + pw / 2 - 0.75, gy + 3, 1.5, ch * 1.6 - 6); // mullion
   }
-  // parapet + corner mullions
-  m.fillStyle = "rgba(0,0,0,0.4)"; m.fillRect(0, 0, W, 7);
-  m.fillStyle = "rgba(255,255,255,0.07)";
-  m.fillRect(0, 0, 2, H); m.fillRect(W - 2, 0, 2, H);
   m.restore(); e.restore();
 }
 
@@ -311,46 +352,57 @@ function makeFacade(seed, base, litColors) {
 }
 
 function makeGroundTexture() {
-  // SB-029 street atlas v2: one neutral 512 tile (30u of world at repeat 18)
-  // with the intersection centred, so every street gets crosswalks, stop
-  // bars, lane arrows, neon shopfront strips, manholes and curb highlights
-  // from a single texture. District hue is NOT baked here - the ground mesh
-  // multiplies it with per-vertex colours - so the same tile serves the cool
-  // core, the warm sunset band and the violet storm quarter.
+  // SB-050 comic street atlas: warm paper asphalt, pastel block roofs with fat
+  // ink outlines, black zebra crosswalks, flat shopfront strips and a coarse
+  // halftone that thickens away from the intersection. One neutral tile (30u
+  // of world at repeat 18); district hue still comes from ground vertex
+  // colours, so the same page serves core, sunset and storm.
   const S = 512, BLOCK = 190;
   const c = document.createElement("canvas"); c.width = S; c.height = S;
   const g = c.getContext("2d");
   const rng = mulberry32(0x9ee7);
-  // asphalt base + grit
-  g.fillStyle = "#2a2f39"; g.fillRect(0, 0, S, S);
-  for (let i = 0; i < 1500; i++) {
-    g.fillStyle = rng() < 0.5 ? "rgba(0,0,0,0.16)" : "rgba(255,255,255,0.045)";
-    g.fillRect(rng() * S, rng() * S, 1 + rng() * 2, 1 + rng() * 2);
+  // paper streets + ink grit
+  g.fillStyle = "#efe5cd"; g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = rng() < 0.5 ? "rgba(27,27,42,0.05)" : "rgba(255,255,255,0.25)";
+    g.fillRect(rng() * S, rng() * S, 1 + rng() * 3, 1 + rng() * 2);
   }
-  // one block design, street-facing edges on its right/bottom, blitted into
-  // each corner with mirroring so all four faces read toward the streets
-  const shops = ["#67e8f9", "#f472b6", "#fbbf24", "#a3e635", "#e2e8f0", "#fb923c"];
+  const blockPal = ["#ffd9e0", "#d6f5e4", "#d9dcff", "#fff3d6"];
+  const shops = ["#ff4d6d", "#ffb703", "#00b4d8", "#7ae582", "#ff7ad9"];
+  let corner = 0;
   const drawBlock = (cx, cy, sx, sy) => {
+    const pal = blockPal[corner++ % blockPal.length];
     g.save(); g.translate(cx, cy); g.scale(sx, sy);
-    g.fillStyle = "#3a414c"; g.fillRect(0, 0, BLOCK, BLOCK); // sidewalk
-    g.fillStyle = "#232a34"; g.fillRect(16, 16, BLOCK - 32, BLOCK - 32);
-    g.fillStyle = "rgba(0,0,0,0.24)"; g.fillRect(30, 30, BLOCK - 60, BLOCK - 60); // inner lot
-    g.fillStyle = "rgba(148,163,184,0.5)";
-    g.fillRect(BLOCK - 3, 0, 3, BLOCK); g.fillRect(0, BLOCK - 3, BLOCK, 3); // curb
-    for (let x = 10; x < BLOCK - 14; x += 18 + ((rng() * 14) | 0)) {
-      const w = 8 + rng() * 10;
-      g.globalAlpha = 0.62 + rng() * 0.38;
-      g.fillStyle = shops[(rng() * shops.length) | 0];
-      g.fillRect(x, BLOCK - 14, w, 6); // shopfront facing the bottom street
-      g.globalAlpha = 1;
-      if (rng() < 0.4) { g.fillStyle = "rgba(15,23,42,0.85)"; g.fillRect(x - 1, BLOCK - 16, w + 2, 2); }
+    g.fillStyle = "#f7efdd"; g.fillRect(0, 0, BLOCK, BLOCK); // sidewalk paper
+    g.fillStyle = pal; g.fillRect(14, 14, BLOCK - 28, BLOCK - 28); // building slab
+    g.strokeStyle = "#1b1b2a"; g.lineWidth = 5; g.strokeRect(14, 14, BLOCK - 28, BLOCK - 28);
+    // rooftop clutter: tiny comic boxes with ink outlines
+    for (let i = 0; i < 8; i++) {
+      const x = 30 + rng() * (BLOCK - 70), y = 30 + rng() * (BLOCK - 70);
+      const w = 10 + rng() * 22, h = 8 + rng() * 16;
+      g.fillStyle = rng() < 0.5 ? "rgba(255,255,255,0.6)" : "rgba(27,27,42,0.14)";
+      g.fillRect(x, y, w, h);
+      g.strokeStyle = "#1b1b2a"; g.lineWidth = 2; g.strokeRect(x, y, w, h);
     }
-    for (let y = 10; y < BLOCK - 14; y += 18 + ((rng() * 14) | 0)) {
-      const h = 8 + rng() * 10;
-      g.globalAlpha = 0.62 + rng() * 0.38;
+    // halftone shadow along the street-facing edges
+    g.fillStyle = "rgba(27,27,42,0.55)";
+    for (let x = 18; x < BLOCK - 14; x += 7) {
+      const k = 1 - x / BLOCK;
+      if (k < 0.12) continue;
+      for (let r = 0; r < 4; r++) { g.beginPath(); g.arc(x, BLOCK - 8 - r * 5, 1.1 + k * 1.5, 0, 7); g.fill(); }
+    }
+    // shopfront strip facing the streets (bottom + right)
+    for (let x = 10; x < BLOCK - 14; x += 20 + ((rng() * 16) | 0)) {
+      const w = 12 + rng() * 12;
       g.fillStyle = shops[(rng() * shops.length) | 0];
-      g.fillRect(BLOCK - 14, y, 6, h); // shopfront facing the right street
-      g.globalAlpha = 1;
+      g.fillRect(x, BLOCK - 16, w, 10);
+      g.strokeStyle = "#1b1b2a"; g.lineWidth = 2; g.strokeRect(x, BLOCK - 16, w, 10);
+    }
+    for (let y = 10; y < BLOCK - 14; y += 20 + ((rng() * 16) | 0)) {
+      const h = 12 + rng() * 12;
+      g.fillStyle = shops[(rng() * shops.length) | 0];
+      g.fillRect(BLOCK - 16, y, 10, h);
+      g.strokeStyle = "#1b1b2a"; g.lineWidth = 2; g.strokeRect(BLOCK - 16, y, 10, h);
     }
     g.restore();
   };
@@ -358,38 +410,39 @@ function makeGroundTexture() {
   drawBlock(S, 0, -1, 1);
   drawBlock(0, S, 1, -1);
   drawBlock(S, S, -1, -1);
-  // crosswalks at the four sides of the central intersection (zebra bars run
-  // along the car direction, pedestrians cross over them)
-  g.fillStyle = "rgba(226,232,240,0.78)";
-  for (let y = 196; y < 316; y += 16) { g.fillRect(146, y, 40, 8); g.fillRect(326, y, 40, 8); }
-  for (let x = 196; x < 316; x += 16) { g.fillRect(x, 146, 8, 40); g.fillRect(x, 326, 8, 40); }
-  // stop bars on the right-hand approach lane
-  g.fillStyle = "rgba(226,232,240,0.85)";
-  g.fillRect(138, 258, 5, 54); g.fillRect(369, 200, 5, 54);
-  g.fillRect(200, 138, 54, 5); g.fillRect(258, 369, 54, 5);
-  // centre-line dashes (amber, classic city grid)
-  g.fillStyle = "rgba(245,183,60,0.85)";
-  for (let x = 0; x < S; x += 26) { if (x < 186 || x > 326) g.fillRect(x, 254, 15, 3); }
-  for (let y = 0; y < S; y += 26) { if (y < 186 || y > 326) g.fillRect(254, y, 3, 15); }
-  // lane arrows pointing into the intersection
+  // fat ink crosswalks at the four sides of the central intersection
+  g.fillStyle = "#1b1b2a";
+  for (let y = 196; y < 316; y += 18) { g.fillRect(146, y, 40, 9); g.fillRect(326, y, 40, 9); }
+  for (let x = 196; x < 316; x += 18) { g.fillRect(x, 146, 9, 40); g.fillRect(x, 326, 9, 40); }
+  // centre-line dashes
+  for (let x = 0; x < S; x += 30) { if (x < 186 || x > 326) g.fillRect(x, 253, 16, 5); }
+  for (let y = 0; y < S; y += 30) { if (y < 186 || y > 326) g.fillRect(253, y, 5, 16); }
+  // lane arrows into the intersection
   const arrow = (x, y, ang) => {
     g.save(); g.translate(x, y); g.rotate(ang);
-    g.fillStyle = "rgba(226,232,240,0.72)";
+    g.fillStyle = "#1b1b2a";
     g.fillRect(-14, -3, 22, 6);
     g.beginPath(); g.moveTo(8, -8); g.lineTo(20, 0); g.lineTo(8, 8); g.closePath(); g.fill();
     g.restore();
   };
-  arrow(108, 288, 0); // west approach -> east
-  arrow(404, 224, Math.PI); // east approach -> west
-  arrow(224, 108, Math.PI / 2); // north approach -> south
-  arrow(288, 404, -Math.PI / 2); // south approach -> north
+  arrow(108, 288, 0); arrow(404, 224, Math.PI); arrow(224, 108, Math.PI / 2); arrow(288, 404, -Math.PI / 2);
   // manholes + drain grates
   for (const [mx, my] of [[110, 226], [402, 292], [270, 108], [236, 406]]) {
-    g.fillStyle = "#1b2028"; g.beginPath(); g.arc(mx, my, 7, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = "rgba(148,163,184,0.35)"; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = "#1b1b2a"; g.beginPath(); g.arc(mx, my, 7, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(255,255,255,0.35)"; g.lineWidth = 1.5; g.stroke();
   }
-  g.fillStyle = "rgba(8,12,18,0.8)";
+  g.fillStyle = "rgba(27,27,42,0.8)";
   for (const [mx, my, w, h] of [[192, 90, 8, 22], [312, 410, 8, 22], [90, 318, 22, 8], [412, 196, 22, 8]]) g.fillRect(mx, my, w, h);
+  // coarse halftone in the streets, thickest away from the intersection
+  g.fillStyle = "rgba(27,27,42,0.34)";
+  for (let y = 4; y < S; y += 9) for (let x = 4; x < S; x += 9) {
+    const inStreet = x < 146 || x > 366 || y < 146 || y > 366;
+    if (!inStreet) continue;
+    const d = Math.hypot(x - 256, y - 256) / 362;
+    if (d < 0.38) continue;
+    const r = Math.min(2.6, (d - 0.38) * 4.6);
+    if (r > 0.35) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  }
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(18, 18);
@@ -397,7 +450,8 @@ function makeGroundTexture() {
   return tex;
 }
 
-// SB-019: jagged additive bolt for the pooled lightning flash meshes.
+// SB-050: jagged comic bolt for the pooled lightning flash meshes - fat warm
+// halo, saturated yellow body, hot white core (additive, so no ink outline).
 function makeBoltTexture() {
   const W = 64, H = 256;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
@@ -415,30 +469,122 @@ function makeBoltTexture() {
     for (let i = 1; i < path.length; i++) g.lineTo(path[i][0], path[i][1]);
     g.stroke();
   };
-  stroke(18, "rgba(96,130,255,0.26)", pts);
-  stroke(8, "rgba(160,190,255,0.6)", pts);
-  stroke(3.4, "rgba(236,243,255,0.95)", pts);
-  // short fork off the middle of the main bolt
+  stroke(20, "rgba(255,190,60,0.22)", pts);
+  stroke(9, "rgba(255,214,90,0.75)", pts);
+  stroke(4.2, "rgba(255,250,220,0.98)", pts);
   const mid = pts[4];
-  stroke(5, "rgba(150,180,255,0.35)", [[mid[0], mid[1]], [mid[0] + 16, mid[1] + 22], [mid[0] + 8, mid[1] + 44]]);
-  stroke(1.8, "rgba(230,240,255,0.85)", [[mid[0], mid[1]], [mid[0] + 16, mid[1] + 22], [mid[0] + 8, mid[1] + 44]]);
+  const fork = [[mid[0], mid[1]], [mid[0] + 16, mid[1] + 22], [mid[0] + 8, mid[1] + 44]];
+  stroke(6, "rgba(255,200,70,0.5)", fork);
+  stroke(2.0, "rgba(255,252,230,0.92)", fork);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function makeBillboardTexture() {
-  const c = document.createElement("canvas"); c.width = 256; c.height = 144;
+// SB-050: comic billboard art. Four flat burst panels share one drawing
+// routine: paper field, coarse halftone, fat ink burst outline, white inner
+// flash and a chunky action word with an offset ink shadow.
+function burstPath(g, cx, cy, spikes, r0, r1, rot) {
+  g.beginPath();
+  for (let i = 0; i < spikes * 2; i++) {
+    const a = rot + (i / (spikes * 2)) * Math.PI * 2;
+    const r = i % 2 ? r0 : r1;
+    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+    if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+  }
+  g.closePath();
+}
+
+function makeBillboardArt(word, bg, burstCol, textCol, seed) {
+  const W = 256, H = 144;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
   const g = c.getContext("2d");
-  const grad = g.createLinearGradient(0, 0, 256, 144);
-  grad.addColorStop(0, "#ff2e88"); grad.addColorStop(0.55, "#ff7a18"); grad.addColorStop(1, "#ffb020");
-  g.fillStyle = grad; g.fillRect(0, 0, 256, 144);
-  g.fillStyle = "rgba(0,0,0,0.18)";
-  for (let i = -2; i < 8; i++) { g.save(); g.translate(i * 44, 0); g.rotate(0.5); g.fillRect(0, -40, 14, 240); g.restore(); }
-  g.fillStyle = "#fff"; g.font = "900 52px system-ui, sans-serif"; g.textAlign = "center";
-  g.fillText("SMASH!", 128, 84);
-  g.font = "700 17px system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,0.9)";
-  g.fillText("· SKYBOUND ·", 128, 116);
-  g.strokeStyle = "#fff"; g.lineWidth = 6; g.strokeRect(5, 5, 246, 134);
+  const rng = mulberry32(seed);
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // halftone field
+  g.fillStyle = "rgba(27,27,42,0.30)";
+  for (let y = 5; y < H; y += 7) for (let x = (y % 14 ? 3 : 6); x < W; x += 8) {
+    if (rng() < 0.12) continue;
+    g.beginPath(); g.arc(x, y, 1.0 + rng() * 0.8, 0, 7); g.fill();
+  }
+  const rot = -0.3 + rng() * 0.6;
+  // ink burst, colour burst, white flash
+  burstPath(g, 128, 72, 12, 34, 78, rot);
+  g.fillStyle = "#1b1b2a"; g.fill();
+  burstPath(g, 128, 72, 12, 28, 68, rot);
+  g.fillStyle = burstCol; g.fill();
+  burstPath(g, 128, 72, 10, 16, 42, rot + 0.12);
+  g.fillStyle = "rgba(255,255,255,0.55)"; g.fill();
+  // word with an offset ink shadow
+  g.font = "900 42px system-ui, sans-serif"; g.textAlign = "center";
+  g.fillStyle = "#1b1b2a"; g.fillText(word, 132, 88);
+  g.fillStyle = textCol; g.fillText(word, 128, 84);
+  // panel border + corner tag
+  g.strokeStyle = "#1b1b2a"; g.lineWidth = 8; g.strokeRect(4, 4, W - 8, H - 8);
+  g.fillStyle = "#fff8e8"; g.font = "800 11px system-ui, sans-serif";
+  g.fillText("SKYBOUND CITY", 128, 132);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeBillboardTextures() {
+  return [
+    makeBillboardArt("POW!", "#ffd9e0", "#ffce3d", "#ff3d6e", 0xb11),
+    makeBillboardArt("SKY!", "#d6f5e4", "#4cc9f0", "#ffffff", 0xb22),
+    makeBillboardArt("BAM!", "#d9dcff", "#ff7ad9", "#ffffff", 0xb33),
+    makeBillboardArt("ZAP!", "#fff3d6", "#7ae582", "#1b6e3a", 0xb44),
+  ];
+}
+
+// SB-050: one comic speech bubble per quest kind. Drawn once at boot (4 small
+// canvases), swapped on the single marker sprite - no per-call allocation.
+const QUEST_SPEC = {
+  citizen: { fill: "#ffe3ef", accent: "#ff4d8d", label: "HELP" },
+  drone: { fill: "#dcffe9", accent: "#16c47f", label: "DRONE" },
+  boss: { fill: "#e8dcff", accent: "#7c3aed", label: "BOSS" },
+  ring: { fill: "#dcf7ff", accent: "#0ea5c6", label: "GO" },
+};
+
+function makeQuestTexture(kind) {
+  const S = 256;
+  const c = document.createElement("canvas"); c.width = S; c.height = S;
+  const g = c.getContext("2d");
+  const spec = QUEST_SPEC[kind];
+  // bubble: fat paper ellipse with a heavy ink outline + down arrow tail
+  g.save(); g.translate(128, 104);
+  g.beginPath(); g.ellipse(0, 0, 92, 70, 0, 0, Math.PI * 2);
+  g.fillStyle = "#1b1b2a"; g.fill();
+  g.beginPath(); g.ellipse(0, 0, 84, 62, 0, 0, Math.PI * 2);
+  g.fillStyle = spec.fill; g.fill();
+  g.beginPath(); g.moveTo(-20, 50); g.lineTo(0, 94); g.lineTo(22, 48); g.closePath();
+  g.fillStyle = "#1b1b2a"; g.fill();
+  g.beginPath(); g.moveTo(-13, 52); g.lineTo(0, 82); g.lineTo(15, 50); g.closePath();
+  g.fillStyle = spec.fill; g.fill();
+  g.restore();
+  // halftone corner inside the bubble
+  g.fillStyle = "rgba(27,27,42,0.20)";
+  for (let y = 48; y < 100; y += 8) for (let x = 44; x < 92 + (100 - y); x += 8) {
+    g.beginPath(); g.arc(x, y, 1.6, 0, 7); g.fill();
+  }
+  // icon per kind
+  g.fillStyle = spec.accent; g.strokeStyle = "#1b1b2a"; g.lineWidth = 6;
+  if (kind === "citizen") {
+    g.beginPath(); g.moveTo(0, 22); g.bezierCurveTo(-28, -2, -17, -30, 0, -15);
+    g.bezierCurveTo(17, -30, 28, -2, 0, 22); g.fill(); g.stroke();
+  } else if (kind === "drone") {
+    g.beginPath(); g.ellipse(0, 2, 18, 11, 0, 0, 7); g.fill(); g.stroke();
+    g.lineWidth = 8; g.beginPath(); g.moveTo(-26, -12); g.lineTo(26, -12); g.stroke();
+    g.beginPath(); g.arc(-22, -12, 8, 0, 7); g.arc(22, -12, 8, 0, 7); g.fill();
+  } else if (kind === "boss") {
+    g.beginPath(); g.moveTo(-24, 2); g.quadraticCurveTo(0, -22, 24, 2); g.quadraticCurveTo(0, 26, -24, 2);
+    g.fill(); g.stroke();
+    g.fillStyle = "#1b1b2a"; g.beginPath(); g.arc(0, 2, 7, 0, 7); g.fill();
+  } else {
+    g.lineWidth = 10; g.beginPath(); g.arc(0, 2, 20, 0, 7); g.stroke();
+    g.lineWidth = 5; g.beginPath(); g.arc(0, 2, 10, 0, 7); g.stroke();
+  }
+  // label
+  g.fillStyle = "#1b1b2a"; g.font = "900 22px system-ui, sans-serif"; g.textAlign = "center";
+  g.fillText(spec.label, 128, 150);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -452,25 +598,29 @@ function makeBillboardTexture() {
 // All sky materials set fog:false — at r=450 they would otherwise be fully
 // fogged out — and the transparent layers write no depth.
 const SKY_RADIUS = 450; // < camera far plane (600) even while following the hero
-const SKY_HORIZON = 0xb9c6bd;
+const SKY_HORIZON = 0xf2e3c8; // warm paper horizon (also the fog colour)
 const _sunDir = new THREE.Vector3(-0.38, 0.31, -1).normalize(); // ahead-left-up from spawn (course faces -Z)
 
 function makeSkyTexture() {
-  // Canvas rows are uniform across x, so neither the longitude wrap nor the
-  // pole pinch can show a seam: top/bottom rows are solid colours. Canvas
-  // y=0 is the zenith pole, y=H/2 the horizon equator, y=H the nadir pole.
+  // SB-050 comic sky: hard-edged flat bands from an indigo zenith through sky
+  // blue and pale mint into the cream horizon (the equator row is exactly
+  // SKY_HORIZON, so fogged geometry melts into it). Canvas rows are uniform
+  // across x, so neither the longitude wrap nor the pole pinch can show a
+  // seam: top/bottom rows are solid colours.
   const W = 128, H = 512;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const g = c.getContext("2d");
   const grad = g.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0.0, "#17457f");  // zenith: deep blue
-  grad.addColorStop(0.26, "#2f6298");
-  grad.addColorStop(0.38, "#5b8ab4");
-  grad.addColorStop(0.46, "#9db4b8");
-  grad.addColorStop(0.5, "#b9c6bd");  // horizon equator == SKY_HORIZON / fog colour
-  grad.addColorStop(0.56, "#abb9b2");
-  grad.addColorStop(0.72, "#9caeaa");
-  grad.addColorStop(1.0, "#93a5a4");  // nadir pole (below the ground plane)
+  const bands = [
+    [0.00, "#5f8fd0"], [0.20, "#5f8fd0"],
+    [0.20, "#7fb2df"], [0.34, "#7fb2df"],
+    [0.34, "#9fd3e6"], [0.42, "#9fd3e6"],
+    [0.42, "#c9ece7"], [0.455, "#c9ece7"],
+    [0.455, "#efe2c6"], [0.50, "#f2e3c8"],   // horizon equator == SKY_HORIZON
+    [0.50, "#f0e0c2"], [0.62, "#eddec0"],
+    [0.62, "#e9d9ba"], [1.00, "#e2d2b2"],    // nadir pole (below the ground plane)
+  ];
+  for (const [t, col] of bands) grad.addColorStop(t, col);
   g.fillStyle = grad; g.fillRect(0, 0, W, H);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -478,51 +628,57 @@ function makeSkyTexture() {
 }
 
 function makeGlowTexture() {
+  // SB-050 comic sun: a solid warm core inside a chunky halftone corona -
+  // flat dots shrinking outward, no soft blur. Shared by the big halo sprite
+  // and the small core sprite, so it reads at both sizes.
   const S = 256;
   const c = document.createElement("canvas"); c.width = S; c.height = S;
   const g = c.getContext("2d");
-  const rg = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-  rg.addColorStop(0, "rgba(255,250,232,1)");
-  rg.addColorStop(0.16, "rgba(255,226,164,0.9)");
-  rg.addColorStop(0.42, "rgba(255,196,112,0.32)");
-  rg.addColorStop(0.7, "rgba(255,178,96,0.10)");
-  rg.addColorStop(1, "rgba(255,178,96,0)");
-  g.fillStyle = rg; g.fillRect(0, 0, S, S);
+  const cx = S / 2, cy = S / 2;
+  const dots = (r0, r1, step, maxR, color) => {
+    g.fillStyle = color;
+    for (let y = -S / 2; y < S / 2; y += step) for (let x = -S / 2; x < S / 2; x += step) {
+      const d = Math.hypot(x + step / 2, y + step / 2);
+      if (d < r0 || d > r1) continue;
+      const k = 1 - (d - r0) / (r1 - r0);
+      const r = maxR * Math.sqrt(k);
+      if (r < 0.4) continue;
+      g.beginPath(); g.arc(cx + x + step / 2, cy + y + step / 2, r, 0, Math.PI * 2); g.fill();
+    }
+  };
+  dots(38, 104, 7, 4.6, "rgba(255,232,150,0.95)");
+  dots(88, 126, 7, 4.0, "rgba(255,205,120,0.7)");
+  g.fillStyle = "#fff6cf"; g.beginPath(); g.arc(cx, cy, 50, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "rgba(255,226,120,0.9)"; g.beginPath(); g.arc(cx, cy, 40, 0, Math.PI * 2); g.fill();
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 function makeCloudTexture() {
-  // Transparent canvas, soft flattened puffs in a high band only (roughly
-  // 20-50 deg elevation). Puffs are drawn at x-W/x/x+W and the texture
-  // repeats 3x around the dome, so the longitude wrap is seamless; a final
-  // destination-in vertical mask melts the band out before the horizon and
-  // leaves both poles fully transparent.
+  // SB-050 paper-cut clouds: hard-edged flat puffs (no blur) with a flat cool
+  // underside, so they read as cut paper against the banded sky. Puffs are
+  // drawn at x-W/x/x+W and the texture repeats 3x around the dome, so the
+  // longitude wrap is seamless; a final destination-in vertical mask melts
+  // the band out before the horizon and leaves both poles transparent.
   const W = 1024, H = 512;
   const rng = mulberry32(0xc10d5);
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const g = c.getContext("2d");
-  const puff = (x, y, r, a) => {
+  const puff = (x, y, r, a, col) => {
     for (const ox of [-W, 0, W]) {
       g.save(); g.translate(x + ox, y); g.scale(1, 0.42);
-      const rg = g.createRadialGradient(0, 0, 0, 0, 0, r);
-      rg.addColorStop(0, `rgba(255,252,245,${a})`);
-      rg.addColorStop(0.6, `rgba(255,252,245,${a * 0.45})`);
-      rg.addColorStop(1, "rgba(255,252,245,0)");
-      g.fillStyle = rg;
+      g.fillStyle = col || `rgba(255,252,246,${a})`;
       g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
       g.restore();
     }
   };
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 30; i++) {
     const cx = rng() * W;
-    const cy = 118 + rng() * 78; // canvas y for ~21-48 deg elevation
+    const cy = 118 + rng() * 74; // canvas y for ~21-47 deg elevation
     const n = 5 + ((rng() * 4) | 0);
-    for (let j = 0; j < n; j++) {
-      puff(cx + (rng() - 0.5) * 150, cy + (rng() - 0.5) * 26, 22 + rng() * 46, 0.05 + rng() * 0.07);
-    }
+    for (let j = 0; j < n; j++) puff(cx + (rng() - 0.5) * 150, cy + (rng() - 0.5) * 18, 24 + rng() * 42, 0.55 + rng() * 0.3);
+    for (let j = 0; j < 3; j++) puff(cx + (rng() - 0.5) * 110, cy + 12, 20 + rng() * 26, 0, "rgba(130,150,200,0.18)");
   }
-  for (let i = 0; i < 14; i++) puff(rng() * W, 130 + rng() * 60, 60 + rng() * 90, 0.035); // wisps
   g.globalCompositeOperation = "destination-in";
   const mask = g.createLinearGradient(0, 0, 0, H);
   mask.addColorStop(0, "rgba(0,0,0,0)");
@@ -570,12 +726,15 @@ function makeDangerTexture() {
 function makeCrateTexture() {
   const c = document.createElement("canvas"); c.width = 128; c.height = 128;
   const g = c.getContext("2d");
-  g.fillStyle = "#d97706"; g.fillRect(0, 0, 128, 128);
-  g.fillStyle = "#b45309"; g.fillRect(10, 10, 108, 108);
-  g.strokeStyle = "#fde68a"; g.lineWidth = 10; g.strokeRect(8, 8, 112, 112);
-  g.beginPath(); g.moveTo(12, 12); g.lineTo(116, 116); g.moveTo(116, 12); g.lineTo(12, 116);
+  g.fillStyle = "#f2a03d"; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = "#ffc46b"; g.fillRect(9, 9, 110, 110);
+  g.strokeStyle = "#1b1b2a"; g.lineWidth = 9; g.strokeRect(5, 5, 118, 118);
+  g.beginPath(); g.moveTo(14, 14); g.lineTo(114, 114); g.moveTo(114, 14); g.lineTo(14, 114);
   g.lineWidth = 8; g.stroke();
-  g.fillStyle = "#fff7ed"; g.beginPath(); g.arc(64, 64, 13, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#fff8e8"; g.beginPath(); g.arc(64, 64, 17, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = "#1b1b2a"; g.lineWidth = 4; g.stroke();
+  g.fillStyle = "#1b1b2a"; g.font = "900 24px system-ui, sans-serif"; g.textAlign = "center";
+  g.fillText("!", 64, 73);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -682,7 +841,10 @@ function patchTowerMaterial(mat) {
       .replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv = vMapUv * 0.5 + aSeed;\nvEmissiveMapUv = vEmissiveMapUv * 0.5 + aSeed;");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vTint;\nvarying vec3 vGlow;\nvarying float vUp;")
-      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vTint;\nif ( vUp > 0.9 ) diffuseColor.rgb = vec3( 0.035, 0.045, 0.06 ); // dark roof cap")
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= vTint;\nif ( vUp > 0.9 ) diffuseColor.rgb = vec3( 0.05, 0.05, 0.08 ); // ink roof cap")
+      // SB-050 ink rim: silhouette edges burn to ink so every tower reads as a
+      // drawn panel against the paper sky (one fresnel term, no extra pass).
+      .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nfloat sbRim = 1.0 - abs( dot( normalize( normal ), normalize( vViewPosition ) ) );\ndiffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.05, 0.05, 0.085 ), smoothstep( 0.62, 0.92, sbRim ) * 0.95 );")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow * step( vUp, 0.9 );");
   };
   mat.customProgramCacheKey = () => "sbTowerTint";
@@ -736,6 +898,7 @@ function shadeGeo(g, colorHex, opt = {}) {
   _shadeC.setHex(colorHex);
   const em = !!opt.emissive;
   const amb = opt.ambient ?? 0.42, keyK = opt.key ?? 0.58, skyK = opt.sky ?? 0.16;
+  const gain = opt.gain ?? 1; // SB-050: >1 lets beacon caps bloom through the post bright pass
   for (let i = 0; i < p.count; i++) {
     let k = 1;
     if (!em) {
@@ -743,7 +906,7 @@ function shadeGeo(g, colorHex, opt = {}) {
       const key = Math.max(0, nx * _shadeSun.x + ny * _shadeSun.y + nz * _shadeSun.z);
       k = amb + key * keyK + Math.max(0, ny) * skyK;
     }
-    c[i * 3] = _shadeC.r * k; c[i * 3 + 1] = _shadeC.g * k; c[i * 3 + 2] = _shadeC.b * k;
+    c[i * 3] = _shadeC.r * k * gain; c[i * 3 + 1] = _shadeC.g * k * gain; c[i * 3 + 2] = _shadeC.b * k * gain;
   }
   g.setAttribute("color", new THREE.BufferAttribute(c, 3));
   return g;
@@ -798,33 +961,38 @@ function mergeGeos(parts) {
 // centre for the titan), +Z facing the ring course; colliders are local AABBs
 // transformed into the world broadphase on reset ---
 function buildMegaTower() {
+  // SB-050 comic repaint: cream/rose paper slabs, fat ink separation bands,
+  // red corner strips and yellow window bands - a hero landmark in primaries.
   const parts = [];
   const tiers = [[28, 28, 42, 0], [23, 23, 44, 42], [18, 18, 40, 86], [12, 12, 28, 126]];
   for (let ti = 0; ti < tiers.length; ti++) {
     const [w, h, y0] = [tiers[ti][0], tiers[ti][2], tiers[ti][3]];
     const d = tiers[ti][1];
-    parts.push(box(w, h, d, ti % 2 ? 0x4b5d79 : 0x3a4a63, { y: y0 + h / 2 }));
-    parts.push(box(w + 1.0, 1.0, d + 1.0, 0x9b6dff, { y: y0 + h - 1, emissive: true }));
+    parts.push(box(w, h, d, ti % 2 ? 0xffd9e0 : 0xfff3d6, { y: y0 + h / 2 }));
+    parts.push(box(w + 1.0, 1.4, d + 1.0, 0x1b1b2a, { y: y0 + h - 1 }));
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      parts.push(box(0.6, h, 0.6, 0x4cf2ff, { x: sx * w / 2, y: y0 + h / 2, z: sz * d / 2, emissive: true }));
+      parts.push(box(0.7, h, 0.7, 0xff4d6d, { x: sx * w / 2, y: y0 + h / 2, z: sz * d / 2, emissive: true }));
     }
     for (let b = 0; b < 3; b++) {
-      parts.push(box(w + 0.4, 0.5, d + 0.4, 0xffc247, { y: y0 + 9 + b * 12, emissive: true }));
+      parts.push(box(w + 0.4, 0.6, d + 0.4, 0xffce3d, { y: y0 + 9 + b * 12, emissive: true }));
     }
-    // lit window bands on each face: thin emissive slabs just proud of the wall
-    for (const sy of [-1, 1]) parts.push(box(w + 0.2, 3.2, 0.3, 0xffe9b8, { y: y0 + h * 0.55, z: sy * (d / 2 + 0.1), emissive: true }));
+    // window bands: ink frames with a few lit panes
+    for (const sy of [-1, 1]) {
+      parts.push(box(w + 0.2, 3.2, 0.3, 0x1b1b2a, { y: y0 + h * 0.55, z: sy * (d / 2 + 0.1) }));
+      parts.push(box(w * 0.6, 1.5, 0.34, 0x9bf6ff, { y: y0 + h * 0.55, z: sy * (d / 2 + 0.2), emissive: true }));
+    }
   }
-  parts.push(cyl(2.6, 4.8, 12, 6, 0x56657f, { y: 160 }));
-  parts.push(cyl(0.4, 0.9, 34, 5, 0x9aa8bf, { y: 183 }));
-  parts.push(sph(1.7, 8, 0xff5fb4, { y: 201, emissive: true }));
-  parts.push(torus(18, 0.4, 4, 44, 0xb18cff, { y: 112, rx: Math.PI / 2, emissive: true }));
-  parts.push(torus(13, 0.3, 4, 36, 0x4cf2ff, { y: 142, rx: Math.PI / 2, emissive: true }));
-  parts.push(torus(8, 0.22, 4, 30, 0xffc247, { y: 160, rx: Math.PI / 2, emissive: true }));
+  parts.push(cyl(2.6, 4.8, 12, 6, 0x1b1b2a, { y: 160 }));
+  parts.push(cyl(0.4, 0.9, 34, 5, 0xffce3d, { y: 183 }));
+  parts.push(sph(1.7, 8, 0xff4d6d, { y: 201, emissive: true }));
+  parts.push(torus(18, 0.4, 4, 44, 0xff4d6d, { y: 112, rx: Math.PI / 2, emissive: true }));
+  parts.push(torus(13, 0.3, 4, 36, 0xffce3d, { y: 142, rx: Math.PI / 2, emissive: true }));
+  parts.push(torus(8, 0.22, 4, 30, 0x4cc9f0, { y: 160, rx: Math.PI / 2, emissive: true }));
   // side annexes keep the base from reading as a single extruded block
-  parts.push(box(10, 18, 9, 0x43536e, { x: -20, y: 9, z: 5 }));
-  parts.push(box(9, 12, 10, 0x3a4a63, { x: 19, y: 6, z: -6 }));
-  parts.push(box(7, 8, 7, 0x4b5d79, { x: 17, y: 4, z: 13 }));
-  parts.push(box(11, 1.2, 10, 0x4cf2ff, { x: -20, y: 18.6, z: 5, emissive: true }));
+  parts.push(box(10, 18, 9, 0xffd9e0, { x: -20, y: 9, z: 5 }));
+  parts.push(box(9, 12, 10, 0xd9dcff, { x: 19, y: 6, z: -6 }));
+  parts.push(box(7, 8, 7, 0xd6f5e4, { x: 17, y: 4, z: 13 }));
+  parts.push(box(11, 1.2, 10, 0x1b1b2a, { x: -20, y: 18.6, z: 5 }));
   const colliders = [
     { min: [-14, 0, -14], max: [14, 42, 14] },
     { min: [-11.5, 42, -11.5], max: [11.5, 86, 11.5] },
@@ -835,32 +1003,36 @@ function buildMegaTower() {
 }
 
 function buildSkybridge() {
+  // SB-050 comic repaint: indigo paper towers, ink structural bands, a cream
+  // deck with red/cyan signal strips and a pink holo panel.
   const parts = [];
   const TX = 30, TH = 110, DECK = 78;
   for (const sx of [-1, 1]) {
-    parts.push(box(12, TH, 12, 0x34415a, { x: sx * TX, y: TH / 2 }));
-    parts.push(box(13, 1.0, 13, 0x4cf2ff, { x: sx * TX, y: TH - 1, emissive: true }));
-    parts.push(box(8, 12, 8, 0x43536e, { x: sx * TX, y: TH + 6 }));
-    parts.push(cyl(0.3, 0.3, 16, 4, 0x95a4bb, { x: sx * TX, y: TH + 20 }));
-    parts.push(sph(0.6, 6, 0xff5fb4, { x: sx * TX, y: TH + 29, emissive: true }));
+    parts.push(box(12, TH, 12, 0xd9dcff, { x: sx * TX, y: TH / 2 }));
+    parts.push(box(13, 1.2, 13, 0x1b1b2a, { x: sx * TX, y: TH - 1 }));
+    parts.push(box(8, 12, 8, 0x1b1b2a, { x: sx * TX, y: TH + 6 }));
+    parts.push(cyl(0.3, 0.3, 16, 4, 0x1b1b2a, { x: sx * TX, y: TH + 20 }));
+    parts.push(sph(0.6, 6, 0xff4d6d, { x: sx * TX, y: TH + 29, emissive: true }));
     for (const sz of [-1, 1]) {
-      parts.push(box(0.5, TH - 8, 0.5, 0x7dd3fc, { x: sx * (TX + 6.1), y: TH / 2, z: sz * 6.1, emissive: true }));
+      parts.push(box(0.5, TH - 8, 0.5, 0x4cc9f0, { x: sx * (TX + 6.1), y: TH / 2, z: sz * 6.1, emissive: true }));
     }
     for (let b = 0; b < 8; b++) {
-      parts.push(box(12.4, 0.5, 12.4, b % 2 ? 0xffc247 : 0x67e8f9, { x: sx * TX, y: 12 + b * 12, emissive: true }));
+      parts.push(box(12.4, 0.6, 12.4, b % 2 ? 0xffce3d : 0x1b1b2a, { x: sx * TX, y: 12 + b * 12, emissive: b % 2 === 1 }));
     }
+    // paper windows
+    for (let wy = 0; wy < 7; wy++) parts.push(box(12.2, 2.2, 0.4, 0xfff3d6, { x: sx * TX, y: 10 + wy * 13, z: 6.1 }));
   }
   // deck spans the course between the two towers, high above the ring line
-  parts.push(box(60, 3, 10, 0x3a4759, { y: DECK }));
-  parts.push(box(60, 0.6, 10.6, 0x4cf2ff, { y: DECK + 1.8, emissive: true }));
-  parts.push(box(60, 0.4, 8, 0xff5fb4, { y: DECK - 1.8, emissive: true }));
+  parts.push(box(60, 3, 10, 0xfff3d6, { y: DECK }));
+  parts.push(box(60, 0.7, 10.6, 0x1b1b2a, { y: DECK + 1.8 }));
+  parts.push(box(60, 0.5, 8, 0xff4d6d, { y: DECK - 1.8, emissive: true }));
   for (let i = 0; i < 9; i++) {
-    parts.push(box(4.2, 0.5, 0.5, 0x8b9ab3, { x: -24 + i * 6, y: DECK - 5 + (i % 2) * 4, z: 4.9, rz: i % 2 ? 0.7 : -0.7 }));
+    parts.push(box(4.2, 0.5, 0.5, 0x1b1b2a, { x: -24 + i * 6, y: DECK - 5 + (i % 2) * 4, z: 4.9, rz: i % 2 ? 0.7 : -0.7 }));
   }
   // hanging holo panel under the deck
-  parts.push(box(24, 8, 0.6, 0xff5fb4, { y: DECK - 10, emissive: true }));
-  parts.push(box(19, 0.6, 0.7, 0x4cf2ff, { y: DECK - 10, z: 0.15, emissive: true }));
-  for (const sx of [-1, 1]) parts.push(box(0.25, 9, 0.25, 0x8b9ab3, { x: sx * 10.5, y: DECK - 5.5 }));
+  parts.push(box(24, 8, 0.6, 0xff4d6d, { y: DECK - 10, emissive: true }));
+  parts.push(box(19, 0.7, 0.7, 0x4cc9f0, { y: DECK - 10, z: 0.15, emissive: true }));
+  for (const sx of [-1, 1]) parts.push(box(0.25, 9, 0.25, 0x1b1b2a, { x: sx * 10.5, y: DECK - 5.5 }));
   const colliders = [
     { min: [-TX - 6, 0, -6], max: [-TX + 6, TH, 6] },
     { min: [TX - 6, 0, -6], max: [TX + 6, TH, 6] },
@@ -870,47 +1042,51 @@ function buildSkybridge() {
 }
 
 function buildArch() {
+  // SB-050 comic repaint: a red ink ring with a yellow halo and tick lights,
+  // cream gate pillars and a bold target pad at the foot.
   const parts = [];
   const R = 14;
-  parts.push(torus(R, 1.7, 8, 56, 0x3a4a63));
-  parts.push(torus(R - 2.0, 0.32, 5, 48, 0x4cf2ff, { emissive: true }));
-  parts.push(torus(R + 2.0, 0.24, 4, 48, 0xff5fb4, { emissive: true }));
+  parts.push(torus(R, 1.7, 8, 56, 0xff4d6d));
+  parts.push(torus(R - 2.0, 0.32, 5, 48, 0x1b1b2a));
+  parts.push(torus(R + 2.0, 0.24, 4, 48, 0xffce3d, { emissive: true }));
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
-    parts.push(box(0.7, 2.2, 2.1, 0xffc247, { x: Math.cos(a) * R, y: Math.sin(a) * R, rz: a, emissive: true }));
+    parts.push(box(0.7, 2.2, 2.1, i % 2 ? 0xffce3d : 0x4cc9f0, { x: Math.cos(a) * R, y: Math.sin(a) * R, rz: a, emissive: true }));
   }
   for (const sx of [-1, 1]) {
-    parts.push(box(4.6, 3.4, 4.6, 0x43536e, { x: sx * R * 0.63, y: -R + 1.7 }));
-    parts.push(box(5.2, 0.5, 5.2, 0x4cf2ff, { x: sx * R * 0.63, y: -R + 3.3, emissive: true }));
+    parts.push(box(4.6, 3.4, 4.6, 0xfff3d6, { x: sx * R * 0.63, y: -R + 1.7 }));
+    parts.push(box(5.2, 0.5, 5.2, 0x1b1b2a, { x: sx * R * 0.63, y: -R + 3.3 }));
   }
   // landing pad glow at the gate's foot (part of the merged mesh, no extra call)
   const pad = new THREE.RingGeometry(R * 0.72, R * 0.9, 48);
   pad.rotateX(-Math.PI / 2);
-  parts.push(part(pad, 0x0e7490, { y: -R + 0.12, emissive: true }));
+  parts.push(part(pad, 0xff4d6d, { y: -R + 0.12, emissive: true }));
   const pad2 = new THREE.RingGeometry(R * 0.3, R * 0.34, 40);
   pad2.rotateX(-Math.PI / 2);
-  parts.push(part(pad2, 0x155e75, { y: -R + 0.12, emissive: true }));
+  parts.push(part(pad2, 0xffce3d, { y: -R + 0.12, emissive: true }));
   return { geo: mergeGeos(parts), colliders: [] };
 }
 
 function buildTitanSign() {
+  // SB-050 comic repaint: an ink-framed paper comic panel with red/yellow
+  // stripes and a hot-pink halo - a giant in-world comic cover.
   const parts = [];
-  parts.push(box(24, 12, 1.6, 0x2b3546));
-  parts.push(box(22, 10, 1.8, 0x0e1420));
+  parts.push(box(24, 12, 1.6, 0x1b1b2a));
+  parts.push(box(22, 10, 1.8, 0xfff3d6));
   for (let i = 0; i < 9; i++) {
-    parts.push(box(19, 0.55, 1.9, i % 2 ? 0xff5fb4 : 0x4cf2ff, { y: -4 + i, emissive: true }));
+    parts.push(box(19, 0.55, 1.9, i % 2 ? 0xff4d6d : 0xffce3d, { y: -4 + i, emissive: true }));
   }
-  parts.push(box(24.8, 0.7, 2.0, 0xffc247, { y: 6.2, emissive: true }));
-  parts.push(box(24.8, 0.7, 2.0, 0xffc247, { y: -6.2, emissive: true }));
-  parts.push(torus(16, 0.8, 6, 52, 0x8b5cf6));
-  parts.push(torus(16, 0.35, 5, 52, 0xc4b5fd, { emissive: true }));
-  parts.push(torus(13.4, 0.22, 4, 44, 0x4cf2ff, { ry: 0.45, emissive: true }));
+  parts.push(box(24.8, 0.7, 2.0, 0x4cc9f0, { y: 6.2, emissive: true }));
+  parts.push(box(24.8, 0.7, 2.0, 0x4cc9f0, { y: -6.2, emissive: true }));
+  parts.push(torus(16, 0.8, 6, 52, 0xff4d6d));
+  parts.push(torus(16, 0.35, 5, 52, 0xffce3d, { emissive: true }));
+  parts.push(torus(13.4, 0.22, 4, 44, 0x4cc9f0, { ry: 0.45, emissive: true }));
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.4;
-    parts.push(box(1.6, 0.5, 0.5, i % 2 ? 0x4cf2ff : 0xff5fb4, { x: Math.cos(a) * 19, y: Math.sin(a) * 19, rz: a, emissive: true }));
+    parts.push(box(1.6, 0.5, 0.5, i % 2 ? 0x1b1b2a : 0xffce3d, { x: Math.cos(a) * 19, y: Math.sin(a) * 19, rz: a, emissive: i % 2 === 1 }));
   }
   for (let i = 0; i < 4; i++) {
-    parts.push(box(0.5, 9 - i * 2, 0.5, 0x67e8f9, { x: -4 + i * 2.6, y: -10 - (9 - i * 2) / 2, emissive: true }));
+    parts.push(box(0.5, 9 - i * 2, 0.5, 0xff4d6d, { x: -4 + i * 2.6, y: -10 - (9 - i * 2) / 2, emissive: true }));
   }
   return { geo: mergeGeos(parts), colliders: [{ min: [-12, -6.2, -1.2], max: [12, 6.2, 1.2] }] };
 }
@@ -971,46 +1147,161 @@ function buildBossBeacon() {
   return mergeGeos(parts);
 }
 
-function buildRoofKit() {
+// SB-050: three distinct comic towers ringing the Warden arena - a needle
+// obelisk, a twin-spire block and a drum lighthouse - merged into ONE mesh
+// (one draw call) with bright beacon caps baked into vertex colours at gain
+// > 1 so they bloom through the post bright pass. Visual only: no colliders.
+function buildBossTowers() {
   const parts = [];
-  parts.push(box(2.2, 1.1, 1.6, 0x5a6577, { y: 0.55 }));
-  parts.push(box(2.5, 0.16, 1.9, 0x8b9ab3, { y: 1.14 }));
-  parts.push(cyl(0.5, 0.5, 0.1, 10, 0x2b3546, { x: -0.45, y: 1.2 }));
-  parts.push(cyl(0.17, 0.17, 2.2, 6, 0x6b7688, { x: 0.75, y: 1.1, z: 0.32 }));
-  parts.push(cyl(0.07, 0.12, 7, 5, 0x8b9ab3, { x: 0.9, y: 3.5, z: -0.55 }));
-  parts.push(box(1.5, 0.09, 0.09, 0x8b9ab3, { x: 0.9, y: 6.2, z: -0.55 }));
-  parts.push(sph(0.17, 6, 0xff4d6d, { x: 0.9, y: 7.1, z: -0.55, emissive: true }));
+  const mk = (px, pz) => {
+    const P = (geo, color, o = {}) => parts.push(part(geo, color, { ...o, x: (o.x || 0) + px, z: (o.z || 0) + pz }));
+    return {
+      box: (w, h, d, color, o) => P(new THREE.BoxGeometry(w, h, d), color, o),
+      cyl: (rt, rb, h, seg, color, o) => P(new THREE.CylinderGeometry(rt, rb, h, seg), color, o),
+      cone: (r, h, seg, color, o) => P(new THREE.ConeGeometry(r, h, seg), color, o),
+      sph: (r, seg, color, o) => P(new THREE.SphereGeometry(r, seg, Math.max(4, seg >> 1)), color, o),
+    };
+  };
+  // style 0 - "needle": stepped obelisk with a beacon lantern, at local (0, +R)
+  {
+    const A = mk(0, BOSS_TOWER_R);
+    A.box(16, 10, 16, 0xffd9e0, { y: 5 });
+    A.box(17, 1.2, 17, 0x1b1b2a, { y: 10.6 });
+    A.box(11, 34, 11, 0xfff3d6, { y: 28 });
+    A.box(12, 1.2, 12, 0x1b1b2a, { y: 45.6 });
+    A.box(7.5, 26, 7.5, 0xd6f5e4, { y: 59 });
+    A.box(8.5, 1.0, 8.5, 0x1b1b2a, { y: 72.5 });
+    A.cyl(1.4, 3.4, 20, 6, 0xd9dcff, { y: 83 });
+    A.cone(2.6, 7, 6, 0x1b1b2a, { y: 96.5 });
+    A.cyl(2.2, 2.2, 5, 8, 0xffce3d, { y: 102.5, emissive: true, gain: 1.7 });
+    A.cyl(3.0, 3.0, 0.5, 8, 0xff4d6d, { y: 100.4, emissive: true, gain: 1.9 });
+    A.box(0.3, 8, 0.3, 0x1b1b2a, { y: 109 });
+    A.box(3.2, 2, 0.2, 0xff4d6d, { x: 1.6, y: 111, emissive: true, gain: 1.4 });
+  }
+  // style 1 - "twin": two shafts joined by a sky bridge, at local (+0.866R, -0.5R)
+  {
+    const B = mk(60.62, -35);
+    for (const sx of [-8, 8]) {
+      B.box(9, 70, 9, 0xd9dcff, { x: sx, y: 35 });
+      B.box(10, 1.2, 10, 0x1b1b2a, { x: sx, y: 70.6 });
+      B.box(6, 16, 6, 0xffd9e0, { x: sx, y: 79 });
+      B.cone(3.4, 5, 4, 0x1b1b2a, { x: sx, y: 89.5 });
+      B.cyl(2.2, 2.2, 0.6, 8, 0xff4d6d, { x: sx, y: 91.6, emissive: true, gain: 1.8 });
+      B.sph(1.5, 8, 0xffce3d, { x: sx, y: 94, emissive: true, gain: 1.6 });
+    }
+    B.box(25, 6, 7, 0xd6f5e4, { y: 46 });
+    B.box(25, 0.8, 7.4, 0x1b1b2a, { y: 49.4 });
+    B.box(7, 8, 7, 0xffce3d, { y: 52 });
+    B.sph(2.2, 8, 0xff4d6d, { y: 58, emissive: true, gain: 1.5 });
+  }
+  // style 2 - "drum lighthouse", at local (-0.866R, -0.5R)
+  {
+    const C = mk(-60.62, -35);
+    C.cyl(13, 15, 12, 10, 0xfff3d6, { y: 6 });
+    C.cyl(13.5, 13.5, 1.4, 10, 0x1b1b2a, { y: 12.7 });
+    C.cyl(9, 11.5, 30, 10, 0xffd9e0, { y: 28 });
+    C.cyl(10, 10, 1.2, 10, 0x1b1b2a, { y: 43.6 });
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + 0.4;
+      C.box(2.2, 44, 6, 0xd6f5e4, { x: Math.cos(a) * 10, z: Math.sin(a) * 10, y: 30, ry: -a });
+    }
+    C.cyl(7, 9, 26, 10, 0xd9dcff, { y: 57 });
+    C.cyl(8, 8, 1.2, 10, 0x1b1b2a, { y: 70.6 });
+    C.cyl(5, 5.5, 22, 8, 0xfff3d6, { y: 82 });
+    C.cyl(5.8, 5.8, 1.2, 8, 0x1b1b2a, { y: 93.6 });
+    C.cyl(6.5, 4.0, 6, 8, 0x1b1b2a, { y: 97 });
+    C.cyl(3.6, 3.6, 6, 8, 0xffce3d, { y: 103, emissive: true, gain: 1.7 }); // lantern room
+    C.cyl(4.4, 4.4, 0.6, 8, 0xff4d6d, { y: 106.4, emissive: true, gain: 1.9 });
+    C.cone(3.0, 7, 8, 0x1b1b2a, { y: 109.6 });
+    C.cyl(0.4, 0.9, 12, 5, 0x1b1b2a, { y: 119 });
+    C.sph(1.2, 6, 0xff4d6d, { y: 126, emissive: true, gain: 1.8 });
+  }
+  return mergeGeos(parts);
+}
+
+// SB-050: a little comic citizen - paper head, red jacket, arms up in a V,
+// ink legs and hair - standing on a yellow rescue disc. One merged geometry,
+// instanced (one draw call) and vertex-coloured.
+function buildCitizen() {
+  const parts = [];
+  const disc = new THREE.CircleGeometry(0.56, 14);
+  disc.rotateX(-Math.PI / 2);
+  parts.push(part(disc, 0xffce3d, { y: 0.02, emissive: true }));
+  parts.push(box(0.16, 0.42, 0.16, 0x1b1b2a, { x: -0.14, y: 0.32 }));
+  parts.push(box(0.16, 0.42, 0.16, 0x1b1b2a, { x: 0.14, y: 0.32 }));
+  parts.push(box(0.46, 0.60, 0.30, 0xff4d6d, { y: 0.78 }));
+  parts.push(box(0.10, 0.50, 0.10, 0xff4d6d, { x: -0.30, y: 1.02, rz: 0.7 }));
+  parts.push(box(0.10, 0.50, 0.10, 0xff4d6d, { x: 0.30, y: 1.02, rz: -0.7 }));
+  parts.push(sph(0.08, 6, 0xffe0bd, { x: -0.48, y: 1.22 }));
+  parts.push(sph(0.08, 6, 0xffe0bd, { x: 0.48, y: 1.22 }));
+  parts.push(sph(0.24, 8, 0xffe0bd, { y: 1.32 }));
+  parts.push(sph(0.25, 8, 0x1b1b2a, { y: 1.40, sy: 0.6 }));
+  return mergeGeos(parts);
+}
+
+function buildRoofKit() {
+  // SB-050 chunky comic rooftop kit: a climbable-looking water tower (ink
+  // legs, paper tank, ink cone hat, ladder), a vent stack and an antenna mast
+  // - merged into one instance geometry, so the whole rooftop layer is still
+  // one draw call.
+  const parts = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    parts.push(box(0.16, 1.9, 0.16, 0x1b1b2a, { x: sx * 0.75, y: 0.95, z: sz * 0.75 }));
+    parts.push(box(0.24, 0.16, 0.24, 0x1b1b2a, { x: sx * 0.75, y: 1.95, z: sz * 0.75 }));
+  }
+  parts.push(box(1.7, 0.14, 1.7, 0x1b1b2a, { y: 2.0 }));
+  parts.push(cyl(1.05, 1.05, 1.7, 10, 0xffd9e0, { y: 2.95 }));
+  parts.push(cyl(1.1, 1.1, 0.16, 10, 0x1b1b2a, { y: 3.85 }));
+  parts.push(cyl(0.12, 1.15, 0.78, 10, 0x1b1b2a, { y: 4.32 }));
+  parts.push(sph(0.14, 6, 0xffce3d, { y: 4.82, emissive: true }));
+  for (let i = 0; i < 5; i++) parts.push(box(0.5, 0.07, 0.07, 0x1b1b2a, { x: 1.12, y: 2.3 + i * 0.34, z: 0.2 }));
+  // vent stack
+  parts.push(box(1.5, 0.9, 1.1, 0xd6f5e4, { x: -1.7, z: 0.7, y: 0.45 }));
+  parts.push(box(1.7, 0.14, 1.3, 0x1b1b2a, { x: -1.7, z: 0.7, y: 0.95 }));
+  parts.push(cyl(0.3, 0.3, 0.5, 8, 0x1b1b2a, { x: -1.7, z: 0.7, y: 1.2 }));
+  // antenna mast
+  parts.push(cyl(0.05, 0.12, 3.4, 5, 0x1b1b2a, { x: 1.4, z: -0.9, y: 1.7 }));
+  parts.push(box(0.9, 0.07, 0.07, 0x1b1b2a, { x: 1.4, z: -0.9, y: 2.9 }));
+  parts.push(sph(0.16, 6, 0xff4d6d, { x: 1.4, z: -0.9, y: 3.5, emissive: true }));
   return mergeGeos(parts);
 }
 
 function buildBillboardFrame() {
+  // SB-050: a rooftop comic billboard - ink posts, fat ink frame, bright flat
+  // panel with a lightning slash and a "!" - same shared kit material.
   const parts = [];
-  parts.push(box(0.35, 8, 0.35, 0x4a5568, { x: -3.4, y: 4 }));
-  parts.push(box(0.35, 8, 0.35, 0x4a5568, { x: 3.4, y: 4 }));
-  parts.push(box(8.6, 0.35, 0.5, 0x8b9ab3, { y: 11 }));
-  parts.push(box(8.4, 4.8, 0.3, 0x1a2230, { y: 8.4 }));
-  parts.push(box(7.2, 3.5, 0.36, 0xff5fb4, { y: 8.4, emissive: true }));
-  parts.push(box(5.6, 0.5, 0.4, 0x4cf2ff, { y: 8.1, z: 0.05, emissive: true }));
-  parts.push(box(4.2, 0.5, 0.4, 0xffc247, { y: 7.1, z: 0.05, emissive: true }));
+  parts.push(box(0.45, 8, 0.45, 0x1b1b2a, { x: -3.4, y: 4 }));
+  parts.push(box(0.45, 8, 0.45, 0x1b1b2a, { x: 3.4, y: 4 }));
+  parts.push(box(8.8, 0.5, 0.6, 0x1b1b2a, { y: 11 }));
+  parts.push(box(8.4, 4.8, 0.3, 0x1b1b2a, { y: 8.4 }));
+  parts.push(box(7.4, 3.8, 0.36, 0xffce3d, { y: 8.4, emissive: true }));
+  parts.push(box(1.1, 3.0, 0.42, 0xff3d6e, { y: 8.4, z: 0.05, rz: 0.5, emissive: true }));
+  parts.push(box(0.7, 1.4, 0.44, 0xffffff, { y: 9.2, z: 0.06, emissive: true }));
+  parts.push(box(0.7, 1.4, 0.44, 0xffffff, { y: 7.6, z: 0.06, emissive: true }));
   return mergeGeos(parts);
 }
 
 function makeLampAtlas() {
+  // SB-050: region A = halftone light pool, region B = flat bulb, region C =
+  // flat white (post). Same region layout as the SB-029 atlas, comic fills.
   const S = 128;
   const c = document.createElement("canvas"); c.width = S; c.height = S;
   const g = c.getContext("2d");
-  g.fillStyle = "#ffffff"; g.fillRect(0, 0, S, S); // region C: flat white (pole)
-  const radial = (cx, cy, r, stops) => {
-    const rg = g.createRadialGradient(cx, cy, 0, cx, cy, r);
-    for (const [t, col] of stops) rg.addColorStop(t, col);
-    g.fillStyle = rg; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
-  };
-  // region A (bottom-left of texture space): warm light pool
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, S, S); // region C
+  // region A (bottom-left): warm halftone pool
   g.clearRect(0, 0, 64, 64);
-  radial(32, 32, 31, [[0, "rgba(255,214,160,1)"], [0.5, "rgba(255,190,120,0.38)"], [1, "rgba(255,170,90,0)"]]);
-  // region B (bottom-right): lamp head glow
+  g.fillStyle = "rgba(255,214,160,0.95)";
+  for (let y = 2; y < 64; y += 6) for (let x = 2; x < 64; x += 6) {
+    const d = Math.hypot(x - 32, y - 32) / 45;
+    if (d > 1) continue;
+    g.beginPath(); g.arc(x, y, (1 - d) * 3.1, 0, Math.PI * 2); g.fill();
+  }
+  // region B (bottom-right): flat lamp bulb
   g.clearRect(64, 0, 64, 64);
-  radial(96, 32, 30, [[0, "rgba(255,244,214,1)"], [0.3, "rgba(255,214,150,0.75)"], [1, "rgba(255,190,110,0)"]]);
+  g.fillStyle = "rgba(255,226,130,0.9)";
+  g.beginPath(); g.arc(96, 32, 26, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#fff6cf";
+  g.beginPath(); g.arc(96, 32, 15, 0, Math.PI * 2); g.fill();
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -1022,9 +1313,9 @@ function buildLampGeometry() {
     remapUV(geo, ...region);
     parts.push(part(geo, color, o));
   };
-  add(new THREE.BoxGeometry(0.16, 5.6, 0.16), 0x7b8699, { y: 2.8 }, UV.flat);
-  add(new THREE.BoxGeometry(0.14, 0.14, 1.5), 0x7b8699, { y: 5.5, z: 0.7 }, UV.flat);
-  add(new THREE.BoxGeometry(0.62, 0.26, 1.0), 0xfff6dd, { y: 5.42, z: 1.35 }, UV.head);
+  add(new THREE.BoxGeometry(0.16, 5.6, 0.16), 0x1b1b2a, { y: 2.8 }, UV.flat);
+  add(new THREE.BoxGeometry(0.14, 0.14, 1.5), 0x1b1b2a, { y: 5.5, z: 0.7 }, UV.flat);
+  add(new THREE.BoxGeometry(0.62, 0.26, 1.0), 0xffe28a, { y: 5.42, z: 1.35 }, UV.head);
   const pool = new THREE.PlaneGeometry(9, 9);
   pool.rotateX(-Math.PI / 2);
   add(pool, 0xffd9a0, { y: 0.06, z: 1.2 }, UV.pool);
@@ -1155,6 +1446,13 @@ function buildWardenFins() {
   return mergeGeos(parts);
 }
 
+const CITIZEN_MAX = 4; // hard cap on world.citizens.length (pooled)
+const CITIZEN_RADIUS = 4.2; // rescue proximity exposed on each record (u)
+const CITIZEN_SAFE_T = 2.6; // seconds a rescued citizen waves before pruning
+const CITIZEN_INTERVAL = 3.4; // base spawn interval (seconds)
+const CITIZEN_CANDIDATES = 64; // rooftop spawn points prepared per reset
+const BOSS_TOWER_R = 70; // boss towers ring the arena centre at this radius
+
 export class World {
   constructor(scene) {
     this.scene = scene;
@@ -1237,16 +1535,16 @@ export class World {
     // on reset. 3 draw calls cover the whole city (near + mid layers), and the
     // preallocated meshes below never churn GPU buffers between runs.
     const variants = [
-      { geo: makeBoxTowerGeo(), pivot: false, base: "#3a4353", lit: ["#ffffff", "#f2f6ff", "#fff1d6"] },
-      { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), pivot: true, base: "#333d4d", lit: ["#ffffff", "#eef4ff", "#ffe9c9"] },
-      { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), pivot: true, base: "#2f3547", lit: ["#ffffff", "#f3ecff", "#fff0d9"] },
+      { geo: makeBoxTowerGeo(), pivot: false, base: "#fdf8ec", lit: ["#ffffff", "#fff6e8", "#ffe9c9"] },
+      { geo: new THREE.CylinderGeometry(0.39, 0.5, 1, 6), pivot: true, base: "#fff7ea", lit: ["#ffffff", "#fff3e0", "#ffe4b8"] },
+      { geo: new THREE.CylinderGeometry(0.31, 0.5, 1, 4), pivot: true, base: "#f7f2e4", lit: ["#ffffff", "#f7f0ff", "#fff0d9"] },
     ];
     this._towerTypes = variants.map((v, i) => {
       if (v.pivot) v.geo.translate(0, 0.5, 0); // scale y grows the tower up from the street
       const tex = makeFacade(0x1000 + i * 7919, v.base, v.lit);
       const mat = new THREE.MeshStandardMaterial({
         map: tex.map, emissiveMap: tex.emissiveMap, emissive: 0xffffff,
-        emissiveIntensity: 0.95, roughness: 0.85, metalness: 0.15,
+        emissiveIntensity: 1.25, roughness: 0.95, metalness: 0.02,
       });
       patchTowerMaterial(mat);
       return { geo: v.geo, mat };
@@ -1321,11 +1619,9 @@ export class World {
     this.group.add(this._guideMesh);
 
     // ----- smashables (pooled billboards + crates) -----
-    const bbTex = makeBillboardTexture();
+    const bbTexes = makeBillboardTextures(); // SB-050: 4 comic burst panels
     this._bbGeo = new THREE.BoxGeometry(4.2, 2.4, 0.35);
-    this._bbMat = new THREE.MeshStandardMaterial({
-      map: bbTex, emissiveMap: bbTex, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.6,
-    });
+    this._bbMats = bbTexes.map((tex) => new THREE.MeshBasicMaterial({ map: tex, fog: true }));
     this._crateGeo = new THREE.BoxGeometry(1.7, 1.7, 1.7);
     this._crateMat = new THREE.MeshStandardMaterial({
       map: makeCrateTexture(), emissive: 0x92400e, emissiveIntensity: 0.35, roughness: 0.8,
@@ -1333,7 +1629,7 @@ export class World {
     for (let i = 0; i < SMASH_COUNT; i++) {
       const isBillboard = i < 8 || (i >= 12 && i < 16); // SB-016: slots 12..15 = district billboards
       const mesh = new THREE.Mesh(isBillboard ? this._bbGeo : this._crateGeo,
-        isBillboard ? this._bbMat : this._crateMat);
+        isBillboard ? this._bbMats[i % 4] : this._crateMat);
       this.group.add(mesh);
       this.smashables.push({
         pos: mesh.position.clone(), mesh, taken: false,
@@ -1666,6 +1962,66 @@ export class World {
     this._bossMinR = 0; this._bossPatrol = BOSS_PATROL; this._bossMaxR = BOSS_PATROL;
     this._bossHoverY = 40; this._bossInside = false; this._bossTimer = 0;
 
+    // ----- SB-050: boss towers ringing the Warden arena (visual only) -----
+    // One merged mesh with baked beacon caps (gain > 1 blooms in post). Their
+    // yaw is solved at reset for clearance from the gateway and city towers;
+    // no colliders are added, so the course corridor and boss math are
+    // untouched. world.bossTowers exposes the 3 placements for main/harness.
+    this._bossTowersMesh = new THREE.Mesh(buildBossTowers(), this._lmMat);
+    this._bossTowersMesh.position.set(BOSS_CX, 0, BOSS_CZ); // geometry rings local origin
+    this._bossTowersMesh.castShadow = true;
+    this._bossTowersMesh.receiveShadow = true;
+    this.group.add(this._bossTowersMesh);
+    this.bossTowers = [
+      { x: 0, z: 0, h: 0, style: 0 },
+      { x: 0, z: 0, h: 0, style: 1 },
+      { x: 0, z: 0, h: 0, style: 2 },
+    ];
+
+    // ----- SB-050: citizens (pooled, bounded) -----
+    // 4 fixed slots; this.citizens lists only ACTIVE records. The instance
+    // mesh is always 4 instances (inactive slots collapse to zero scale), so
+    // the draw-call count never changes. Records are pushed/popped, never
+    // allocated after the capacity prewarm below.
+    this.citizens = [];
+    this.onCitizen = () => {};
+    this._citizenId = 0;
+    this._citizenTimer = 0;
+    this._citizenNext = 0;
+    this._citizenCand = []; // rooftop spawn points, rebuilt at reset
+    this._citizenPool = [];
+    this._rngC = mulberry32(1);
+    const citGeo = buildCitizen();
+    this._citizenMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true });
+    this._citizenMesh = new THREE.InstancedMesh(citGeo, this._citizenMat, CITIZEN_MAX);
+    this._citizenMesh.count = CITIZEN_MAX;
+    this._citizenMesh.frustumCulled = false;
+    this.group.add(this._citizenMesh);
+    for (let i = 0; i < CITIZEN_MAX; i++) {
+      const rec = { pos: new THREE.Vector3(), radius: CITIZEN_RADIUS, id: -1, state: "idle" };
+      const slot = { rec, index: i, active: false, age: 0, safeT: 0, phase: 0 };
+      rec._slot = slot;
+      this._citizenPool.push(slot);
+      this.citizens.push(rec); // prewarm the exposed array's capacity...
+    }
+    this.citizens.length = 0; // ...then start empty: spawns never allocate
+
+    // ----- SB-050: one comic quest marker (bubble + arrow) -----
+    // setQuestTarget copies the target into a reused vector and swaps one of
+    // the 4 prebaked sprite materials; main owns the quest logic.
+    this._quest = { pos: new THREE.Vector3(), kind: "ring", active: false };
+    this._questMats = {};
+    for (const k of ["citizen", "drone", "boss", "ring"]) {
+      this._questMats[k] = new THREE.SpriteMaterial({
+        map: makeQuestTexture(k), transparent: true, depthWrite: false, fog: false,
+      });
+    }
+    this._questSprite = new THREE.Sprite(this._questMats.ring);
+    this._questSprite.scale.set(9, 9, 1);
+    this._questSprite.renderOrder = 6;
+    this._questSprite.visible = false;
+    this.group.add(this._questSprite);
+
 
     // ----- SB-029: district atmosphere (exposed targets, updated in place) --
     // SB-028 owns fog application and reads this defensively; world never
@@ -1673,14 +2029,14 @@ export class World {
     // place (zero allocation per frame), fogDensity is a normalised 0..1 hint.
     this.atmosphere = {
       fogColor: new THREE.Color(SKY_HORIZON),
-      fogDensity: 0.45,
+      fogDensity: 0.40,
       sunColor: new THREE.Color(0xfff4e0),
       district: "core",
-      fogNear: 80, fogFar: 320,
+      fogNear: 105, fogFar: 380,
     };
     this._atmCore = new THREE.Color(SKY_HORIZON);
-    this._atmSunset = new THREE.Color(0xd9b49a);
-    this._atmStorm = new THREE.Color(0x8f92b8);
+    this._atmSunset = new THREE.Color(0xf6d0c8);
+    this._atmStorm = new THREE.Color(0xd8d4f0);
     this._atmSunCore = new THREE.Color(0xfff4e0);
     this._atmSunSunset = new THREE.Color(0xffd9a8);
     this._atmSunStorm = new THREE.Color(0xcfd6ff);
@@ -2063,13 +2419,12 @@ export class World {
         _e.set(0, b.rotY, 0); _q.setFromEuler(_e);
         _m4.compose(_v1.set(b.x, 0, b.z), _q, _s.set(b.w, b.h, b.d));
         im.setMatrixAt(i, _m4);
-        _c1.setHex(DISTRICT_TINT[b.district]).lerp(_cMid, b.depth * 0.55);
+        _c1.setHex(DISTRICT_PAPER[b.district][i & 1]).lerp(_cMid, b.depth * 0.72);
         tint[i * 3] = _c1.r; tint[i * 3 + 1] = _c1.g; tint[i * 3 + 2] = _c1.b;
-        // SB-040 noise cut: one glow hue per district and a narrow brightness
-        // band (0.78..0.92) instead of three random hues per district; the
-        // mid layer keeps receding with depth.
-        _c1.setHex(DISTRICT_GLOW[b.district][0]);
-        const gk = (0.78 + 0.14 * ((i * 0.618033) % 1)) * (1 - b.depth * 0.5);
+        // SB-050: one lit-window hue per district, brightness banded so the
+        // near canyon keeps the strongest contrast against the paper walls.
+        _c1.setHex(DISTRICT_GLOW[b.district]);
+        const gk = (1.0 + 0.2 * ((i * 0.618033) % 1)) * (1 - b.depth * 0.45);
         glow[i * 3] = _c1.r * gk; glow[i * 3 + 1] = _c1.g * gk; glow[i * 3 + 2] = _c1.b * gk;
         fseed[i * 2] = (i % 2) * 0.5; fseed[i * 2 + 1] = ((i >> 1) % 2) * 0.5;
       }
@@ -2295,6 +2650,11 @@ export class World {
     // read the finished layout and never shift a single draw of the city or
     // ring-course streams above.
     this._resetBoss(seed);
+    // SB-050: own rng streams again - citizens, boss-tower yaw and the quest
+    // marker are all downstream of the finished layout.
+    this._resetCitizens(seed);
+    this._placeBossTowers();
+    this.setQuestTarget(null);
   }
 
   // SB-045: main's run timeline drives the encounter switches. Only the keys
@@ -2322,6 +2682,178 @@ export class World {
     const on = !!this._gatewayPlaced && !!this.pacing.bossGate;
     this._gatewayMesh.visible = on;
     this._beaconMesh.visible = on;
+  }
+
+  // ----- SB-050: quest marker ------------------------------------------------
+  // ONE marker: a comic speech bubble with a down arrow. The target position
+  // is copied (main may pass a live ring/drone position or a plain object);
+  // kind swaps between the 4 prebaked sprite materials. No allocation.
+  setQuestTarget(target) {
+    const q = this._quest, spr = this._questSprite;
+    const p = target && target.pos;
+    if (!p || typeof p !== "object") {
+      q.active = false; spr.visible = false;
+      return null;
+    }
+    const x = +p.x, y = +p.y, z = +p.z;
+    q.pos.set(Number.isFinite(x) ? x : 0, Number.isFinite(y) ? y : 0, Number.isFinite(z) ? z : 0);
+    const k = target.kind;
+    q.kind = this._questMats[k] ? k : "ring";
+    spr.material = this._questMats[q.kind];
+    q.active = true; spr.visible = true;
+    return q;
+  }
+
+  _updateQuest(t) {
+    if (!this._quest.active) return;
+    const q = this._quest, spr = this._questSprite;
+    spr.position.set(q.pos.x, q.pos.y + 7.5 + Math.sin(t * 3.2) * 0.6, q.pos.z);
+    const sc = 9 * (1 + 0.06 * Math.sin(t * 5.2));
+    spr.scale.set(sc, sc, 1);
+  }
+
+  // ----- SB-050: citizens ----------------------------------------------------
+  // Rooftop spawn points are gathered from the finished city layout on the
+  // item's own rng stream, so the city/ring draw sequences are untouched and
+  // the same seed always produces the same citizen cycle.
+  _resetCitizens(seed) {
+    const rng = mulberry32((((seed >>> 0) ^ 0x0c17) >>> 0) || 1);
+    this._rngC = rng;
+    this.citizens.length = 0;
+    for (const s of this._citizenPool) {
+      s.active = false; s.age = 0; s.safeT = 0; s.phase = 0;
+      s.rec.state = "idle"; s.rec.id = -1;
+    }
+    const cand = this._citizenCand;
+    cand.length = 0;
+    const pts = this._coursePts || [];
+    for (let ci = 0; ci < this.colliders.length && cand.length < CITIZEN_CANDIDATES; ci++) {
+      const c = this.colliders[ci];
+      if (c.landmark) continue;
+      const cx = (c.min.x + c.max.x) / 2, cz = (c.min.z + c.max.z) / 2, h = c.max.y;
+      if (h < 8 || h > 72) continue;
+      let near = 1e9;
+      for (let i = 0; i < pts.length; i += 2) {
+        const dd = Math.hypot(cx - pts[i].x, cz - pts[i].z);
+        if (dd < near) near = dd;
+      }
+      if (near > 55) continue; // only rooftops near the flight line
+      cand.push({ x: cx, y: h, z: cz });
+    }
+    this._citizenTimer = 0.5 + rng() * 1.2;
+    this._citizenNext = (rng() * Math.max(1, cand.length)) | 0;
+  }
+
+  _spawnCitizen() {
+    let slot = null;
+    for (let i = 0; i < this._citizenPool.length; i++) {
+      if (!this._citizenPool[i].active) { slot = this._citizenPool[i]; break; }
+    }
+    const cand = this._citizenCand;
+    if (!slot || !cand.length) return;
+    const ci = this._citizenNext % cand.length;
+    const c = cand[ci];
+    this._citizenNext = (ci + 1 + ((this._rngC() * 3) | 0)) % cand.length;
+    const rec = slot.rec;
+    rec.pos.set(c.x, c.y + 0.1, c.z);
+    rec.id = this._citizenId++;
+    rec.state = "waiting";
+    slot.active = true; slot.age = 0; slot.safeT = 0; slot.phase = this._rngC() * Math.PI * 2;
+    this.citizens.push(rec);
+  }
+
+  _updateCitizens(dt, t, heroPos) {
+    if (!this._seeded) return;
+    // spawn cadence: keep rooftops populated while under the cap
+    if (this._citizenCand.length && this.citizens.length < CITIZEN_MAX) {
+      this._citizenTimer -= dt;
+      if (this._citizenTimer <= 0) {
+        this._citizenTimer = CITIZEN_INTERVAL + this._rngC() * 2.6;
+        this._spawnCitizen();
+      }
+    }
+    // rescue test + safe timer + swap-remove prune
+    for (let i = this.citizens.length - 1; i >= 0; i--) {
+      const rec = this.citizens[i], s = rec._slot;
+      s.age += dt;
+      if (rec.state === "waiting") {
+        if (heroPos && rec.pos.distanceToSquared(heroPos) < rec.radius * rec.radius) {
+          rec.state = "safe"; // flip BEFORE the callback: it can never refire
+          s.safeT = CITIZEN_SAFE_T;
+          this.onCitizen(rec);
+        }
+      } else {
+        s.safeT -= dt;
+        if (s.safeT <= 0) {
+          s.active = false; rec.state = "idle";
+          this.citizens[i] = this.citizens[this.citizens.length - 1];
+          this.citizens.pop();
+          this._citizenTimer = Math.min(this._citizenTimer, 0.4);
+        }
+      }
+    }
+    // instance matrices: slot index == instance index; inactive = zero scale
+    for (let i = 0; i < CITIZEN_MAX; i++) {
+      const s = this._citizenPool[i];
+      if (!s.active) {
+        _m4.makeScale(0, 0, 0);
+        this._citizenMesh.setMatrixAt(i, _m4);
+        continue;
+      }
+      const rec = s.rec;
+      const pop = Math.min(1, s.age * 4);
+      let y = rec.pos.y, sc = pop, yaw = s.phase;
+      if (rec.state === "safe") {
+        const f = 1 - s.safeT / CITIZEN_SAFE_T;
+        y += Math.abs(Math.sin(f * Math.PI * 3)) * 1.1; // happy hop
+        sc = pop * (1 + 0.25 * Math.sin(f * Math.PI)) * Math.min(1, s.safeT * 2.5);
+        yaw += f * 6;
+      } else {
+        y += Math.sin(t * 2.6 + s.phase) * 0.18; // waiting bob
+        sc *= 1 + 0.04 * Math.sin(t * 5 + s.phase);
+        if (heroPos) yaw = Math.atan2(heroPos.x - rec.pos.x, heroPos.z - rec.pos.z);
+      }
+      _e.set(0, yaw, 0); _q.setFromEuler(_e);
+      _m4.compose(_v1.set(rec.pos.x, y, rec.pos.z), _q, _s.set(sc, sc, sc));
+      this._citizenMesh.setMatrixAt(i, _m4);
+    }
+    this._citizenMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // ----- SB-050: boss towers ------------------------------------------------
+  // The 3 towers are one merged mesh at the arena centre; only its yaw is
+  // solved here. Candidate yaws are scored by their worst clearance to the
+  // gateway and to tall city towers, so the ring never grows out of a roof.
+  _placeBossTowers() {
+    const gate = this._gatewayMesh.position;
+    let bestRot = 0, bestScore = -1;
+    for (let k = 0; k < 12; k++) {
+      const rot = (k * Math.PI) / 6;
+      let score = 1e9;
+      for (let i = 0; i < 3; i++) {
+        const a = rot + (i * Math.PI * 2) / 3;
+        const x = BOSS_CX + Math.sin(a) * BOSS_TOWER_R;
+        const z = BOSS_CZ + Math.cos(a) * BOSS_TOWER_R;
+        score = Math.min(score, Math.hypot(x - gate.x, z - gate.z));
+        for (const c of this.colliders) {
+          if (c.landmark) continue;
+          const dx = Math.max(c.min.x - x, 0, x - c.max.x);
+          const dz = Math.max(c.min.z - z, 0, z - c.max.z);
+          score = Math.min(score, Math.hypot(dx, dz) + (c.max.y > 35 ? 0 : 26));
+        }
+      }
+      if (score > bestScore) { bestScore = score; bestRot = rot; }
+    }
+    this._bossTowersMesh.rotation.y = bestRot;
+    const heights = [112, 96, 129];
+    for (let i = 0; i < 3; i++) {
+      const a = bestRot + (i * Math.PI * 2) / 3;
+      const tw = this.bossTowers[i];
+      tw.x = BOSS_CX + Math.sin(a) * BOSS_TOWER_R;
+      tw.z = BOSS_CZ + Math.cos(a) * BOSS_TOWER_R;
+      tw.h = heights[i];
+      tw.style = i;
+    }
   }
 
   update(dt, t, heroPos) {
@@ -2395,6 +2927,8 @@ export class World {
     this._updateHazards(dt, heroPos);
     this._updatePursuers(dt, t, heroPos);
     this._updateBoss(dt, t, heroPos); // SB-034: Warden patrol, phases, telegraphs
+    this._updateCitizens(dt, t, heroPos); // SB-050: rescue bubbles on rooftops
+    this._updateQuest(t); // SB-050: one comic quest marker
     this._updateRain(dt);
   }
 
@@ -2413,9 +2947,9 @@ export class World {
     atm.fogDensity = 0.45 + warm * 0.12 + storm * 0.23;
     atm.district = storm > 0.5 ? "storm" : warm > 0.5 ? "sunset" : "core";
     this._cloudMat.color.copy(this._atmTmp.setHex(0xffffff)).lerp(this._atmWarmC, warm * 0.5).lerp(this._atmStormC, storm * 0.5);
-    // SB-040: the far band recedes one more notch - darker base, more of the
-    // horizon fog mixed in - so towers/rings keep the contrast hierarchy.
-    this._farMat.color.copy(this._atmTmp.setHex(0x38445a)).lerp(atm.fogColor, 0.32).lerp(this._atmWarmC, warm * 0.28).lerp(this._atmStormC, storm * 0.38);
+    // SB-050: flat paper silhouette - pale indigo skyline melting into the
+    // band's fog colour so the far city reads as one more comic layer.
+    this._farMat.color.copy(this._atmTmp.setHex(0x6f7cc0)).lerp(atm.fogColor, 0.30).lerp(this._atmWarmC, warm * 0.28).lerp(this._atmStormC, storm * 0.38);
     this._sunSprite.material.color.copy(atm.sunColor);
   }
 
