@@ -360,6 +360,104 @@ function mergeColored(parts) {
 }
 
 
+// ------------------------------------------------- carved cliff forms
+// Rock forms that stand proud of the height field. Each is one merged,
+// vertex-coloured geometry with a cheap baked AO gradient (dark bases and
+// undersides, bright sky-facing tops), so instancing them stays cheap.
+
+function bakeCliffAO(geo, baseColor = 0xc9c0b2) {
+  const pos = geo.attributes.position;
+  const nrm = geo.attributes.normal;
+  const existing = geo.attributes.color;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const span = Math.max(1e-3, maxY - minY);
+  const base = new THREE.Color(baseColor);
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = (pos.getY(i) - minY) / span;
+    const ny = nrm ? nrm.getY(i) : 1;
+    const upward = Math.max(0, ny);
+    const downward = Math.max(0, -ny);
+    // Height gradient + sky exposure + crevice/underside occlusion.
+    let ao = 0.42 + 0.58 * THREE.MathUtils.smoothstep(t, 0, 0.8);
+    ao *= 0.7 + 0.3 * upward;
+    ao *= 1 - downward * 0.3;
+    if (existing) {
+      colors[i * 3] = existing.getX(i) * ao;
+      colors[i * 3 + 1] = existing.getY(i) * ao;
+      colors[i * 3 + 2] = existing.getZ(i) * ao;
+    } else {
+      colors[i * 3] = base.r * ao;
+      colors[i * 3 + 1] = base.g * ao;
+      colors[i * 3 + 2] = base.b * ao;
+    }
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+// Mushroom-capped slab: narrow root, flared lip - reads as an overhang.
+function makeOverhangGeometry() {
+  const geo = new THREE.CylinderGeometry(1.35, 0.72, 1.5, 9, 4);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const t = (v.y + 0.75) / 1.5;
+    const flare = 0.7 + t * 0.55;
+    const n = fbm(v.x * 1.6 + 3.1, v.z * 1.9 + v.y * 1.3 + 7.4, 3) - 0.5;
+    const wobble = 1 + n * 0.5;
+    v.x *= flare * wobble;
+    v.z *= flare * wobble;
+    v.y += (fbm(v.x * 2.7 + 1.2, v.z * 2.7 + 5.6, 2) - 0.5) * 0.18;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return bakeCliffAO(geo);
+}
+
+// Thin shelf that juts from a wall face.
+function makeLedgeGeometry() {
+  const geo = new THREE.CylinderGeometry(1.2, 0.8, 0.34, 10, 1);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = fbm(v.x * 2.2 + 9.4, v.z * 2.6 + v.y * 1.7 + 4.8, 3) - 0.5;
+    v.x *= 1 + n * 0.4;
+    v.z *= 1 + n * 0.4;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return bakeCliffAO(geo, 0xd2cabc);
+}
+
+// Stacked stone column with a cap rock - a hoodoo.
+function makeHoodooGeometry() {
+  const geo = mergeColored([
+    { geo: new THREE.CylinderGeometry(0.85, 1.25, 1.3, 7), color: 0x8e8477, y: 0.65 },
+    { geo: new THREE.CylinderGeometry(0.6, 0.82, 1.5, 7), color: 0x9c9284, y: 1.85 },
+    { geo: new THREE.CylinderGeometry(0.92, 0.66, 0.5, 8), color: 0xb0a695, y: 2.8 },
+  ]);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = fbm(v.x * 1.4 + 8.2, v.y * 2.1 + v.z * 1.1 + 2.7, 3) - 0.5;
+    v.x *= 1 + n * 0.34;
+    v.z *= 1 + n * 0.34;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return bakeCliffAO(geo);
+}
+
 export class World {
   constructor(scene, seed = 7, options = {}) {
     // Legacy form `new World(scene, seed)` keeps working: the catalog entry
@@ -414,6 +512,8 @@ export class World {
 
     // Landmarks, hazards and life (all deterministic for a fixed seed).
     this.spires = [];
+    this.cliffs = [];
+    this._contactShadows = [];
     this.landmarks = [];
     this.tunnels = [];
     this.waterfalls = [];
@@ -438,6 +538,7 @@ export class World {
     this.#buildTerrain();
     this.#buildTrees();
     this.#buildRocks();
+    this.#buildCliffs();
     this.#buildArches();
     this.#buildSpires();
     this.#buildTunnels();
@@ -452,6 +553,7 @@ export class World {
     this.#buildWindsocks();
     this.#buildClouds();
     this.#buildPlumes();
+    this.#buildContactShadows();
 
     // Prime the animated instances once so nothing flashes at the origin on
     // the first rendered frame. The terrain is always on screen
@@ -478,6 +580,9 @@ export class World {
     this.colliderBuckets.clear();
     this.rings = [];
     this.landmarks = [];
+    this.cliffs = [];
+    this._contactShadows = [];
+    this._shadowT = [];
   }
 
   // Textured stone for structures (shares the baked rock texture).
@@ -492,6 +597,17 @@ export class World {
     const k = World.bucketKey(c.z);
     if (!this.colliderBuckets.has(k)) this.colliderBuckets.set(k, []);
     this.colliderBuckets.get(k).push(c);
+    // Structures ground themselves with a contact shadow. Trees already have
+    // their own instanced shadow layer, so they opt out here.
+    if (c.kind !== "tree" && c.shadow !== false) {
+      this.#addContactShadow(c.x, c.z, Math.max(8, (c.r || 12) * 1.35));
+    }
+  }
+
+  // Queue a soft contact shadow / ambient-occlusion decal at (x, z).
+  #addContactShadow(x, z, radius, y = heightAt(x, z)) {
+    if (!(radius > 0)) return;
+    this._contactShadows.push({ x, z, y, r: radius });
   }
 
   // Colliders near a z position (checks neighbouring buckets).
@@ -842,6 +958,7 @@ export class World {
       // bright snow, so stay in a warm mid-grey range with variation.
       color.setHSL(0.08 + this.rand() * 0.03, 0.1 + this.rand() * 0.08, 0.62 + this.rand() * 0.28);
       mesh.setColorAt(placed, color);
+      this.#addContactShadow(x, z, s * 1.05, h);
       if (s > colliderMin) this.#addCollider({ x, z, r: s * 0.8, top: s * 1.4, kind: "rock" });
       placed++;
     }
@@ -860,6 +977,142 @@ export class World {
     this.#placeRocks(boulder, 500 + this.difficulty * 120, { minS: 3, spanS: 14 });
     this.#placeRocks(shard, 150 + this.difficulty * 30, { minS: 4, spanS: 12, slopeMin: 0.6, stretch: [0.9, 1.6] });
     this.#placeRocks(slab, 60 + this.difficulty * 15, { minS: 12, spanS: 30, slopeMin: 0.9, maxH: 1500, stretch: [0.8, 1.4] });
+  }
+
+  // -------------------------------------------- carved cliffs & hoodoos
+  // Overhangs, ledges and hoodoos are separate instanced meshes, not edits to
+  // the height field: the terrain keeps its cheap heightAt()/collision math
+  // while the silhouette gets real relief. Own rng stream, so the rest of the
+  // world layout for a seed is unchanged.
+
+  #buildCliffs() {
+    const rand = mulberry32((this.seed ^ 0x85ebca6b) >>> 0);
+    const mat = new THREE.MeshStandardMaterial({
+      map: rockTexture(),
+      vertexColors: true,
+      roughness: 1,
+      flatShading: true,
+    });
+    const overhangGeo = makeOverhangGeometry();
+    const ledgeGeo = makeLedgeGeometry();
+    const hoodooGeo = makeHoodooGeometry();
+
+    const up = new THREE.Vector3(0, 1, 0);
+    const nrm = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const qy = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    const m = new THREE.Matrix4();
+    const color = new THREE.Color();
+    const e = 10;
+    const spanZ = COURSE.terrainFromZ - COURSE.terrainToZ;
+
+    const sample = (x, z) => {
+      const h = heightAt(x, z);
+      const hx = heightAt(x + e, z) - heightAt(x - e, z);
+      const hz = heightAt(x, z + e) - heightAt(x, z - e);
+      nrm.set(-hx, 2 * e, -hz).normalize();
+      return { x, z, h, slope: Math.hypot(hx, hz) / (2 * e), nx: nrm.x, ny: nrm.y, nz: nrm.z };
+    };
+
+    const build = (geo, list, upright, collider) => {
+      if (!list.length) return;
+      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      mesh.frustumCulled = false;
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        nrm.set(t.nx, t.ny, t.nz);
+        // Hoodoos stay mostly vertical; slabs follow the wall.
+        if (upright) nrm.lerp(up, 0.6).normalize();
+        const lift = upright ? 0.2 : 0.5;
+        p.set(t.x + nrm.x * lift, t.h - 0.5, t.z + nrm.z * lift);
+        q.setFromUnitVectors(up, nrm);
+        qy.setFromAxisAngle(up, t.yaw);
+        q.multiply(qy);
+        s.set(t.sx, t.sy, t.sz);
+        m.compose(p, q, s);
+        mesh.setMatrixAt(i, m);
+        color.setHSL(0.08 + rand() * 0.02, 0.06 + rand() * 0.05, 0.86 + rand() * 0.18);
+        mesh.setColorAt(i, color);
+        if (collider && t.sx > collider.min) {
+          this.#addCollider({
+            x: t.x,
+            z: t.z,
+            r: t.sx * collider.r,
+            top: t.sy * collider.top,
+            kind: collider.kind,
+          });
+        }
+      }
+      this.root.add(mesh);
+      this.cliffs.push(mesh);
+    };
+
+    // Overhang slabs: fat caps leaning out of the steep walls.
+    const overhangs = [];
+    let guard = 0;
+    while (overhangs.length < 90 + this.difficulty * 22 && guard < 5000) {
+      guard++;
+      const z = COURSE.terrainFromZ - rand() * spanZ;
+      const side = rand() < 0.5 ? -1 : 1;
+      const x = centerX(z) + side * (540 + rand() * 900);
+      const t = sample(x, z);
+      if (t.slope < 0.75 || t.h > 1780) continue;
+      const sx = 9 + rand() * 17;
+      overhangs.push({
+        ...t,
+        sx,
+        sy: sx * (0.45 + rand() * 0.4),
+        sz: sx * (0.75 + rand() * 0.5),
+        yaw: rand() * Math.PI * 2,
+      });
+    }
+    build(overhangGeo, overhangs, false, null);
+    for (const t of overhangs) this.#addContactShadow(t.x, t.z, t.sx * 1.4, t.h);
+
+    // Ledges: thin shelves stacked on the wall faces.
+    const ledges = [];
+    guard = 0;
+    while (ledges.length < 120 + this.difficulty * 26 && guard < 5000) {
+      guard++;
+      const z = COURSE.terrainFromZ - rand() * spanZ;
+      const side = rand() < 0.5 ? -1 : 1;
+      const x = centerX(z) + side * (520 + rand() * 950);
+      const t = sample(x, z);
+      if (t.slope < 0.5 || t.h > 1820) continue;
+      const sx = 10 + rand() * 22;
+      ledges.push({
+        ...t,
+        sx,
+        sy: sx * (0.3 + rand() * 0.6),
+        sz: sx * (0.6 + rand() * 0.5),
+        yaw: rand() * Math.PI * 2,
+      });
+    }
+    build(ledgeGeo, ledges, false, null);
+    for (const t of ledges) this.#addContactShadow(t.x, t.z, t.sx * 1.5, t.h);
+
+    // Hoodoos: freestanding stacks on the shelves, the only cliff colliders.
+    const hoodoos = [];
+    guard = 0;
+    while (hoodoos.length < 34 + this.difficulty * 9 && guard < 3000) {
+      guard++;
+      const z = COURSE.terrainFromZ - rand() * spanZ;
+      const side = rand() < 0.5 ? -1 : 1;
+      const x = centerX(z) + side * (560 + rand() * 820);
+      const t = sample(x, z);
+      if (t.slope < 0.2 || t.slope > 1.2 || t.h > 1760) continue;
+      const sx = 5 + rand() * 9;
+      hoodoos.push({
+        ...t,
+        sx,
+        sy: sx * (1.1 + rand() * 1.1),
+        sz: sx * (0.7 + rand() * 0.5),
+        yaw: rand() * Math.PI * 2,
+      });
+    }
+    build(hoodooGeo, hoodoos, true, { r: 1.05, top: 2.6, min: 7, kind: "hoodoo" });
   }
 
   // -------------------------------------------------------- arches
@@ -1988,6 +2241,7 @@ export class World {
       g.add(new THREE.LineSegments(ropeGeo, ropeMat));
 
       this.root.add(g);
+      this.#addContactShadow(x, def.z, 18, ground);
       this.balloons.push({
         group: g,
         baseY: y,
@@ -2022,6 +2276,7 @@ export class World {
       ]);
       g.add(new THREE.LineSegments(lineGeo, ropeMat));
       this.root.add(g);
+      this.#addContactShadow(x, z, 14, ground);
       this.balloons.push({
         group: g,
         baseY: y,
@@ -2068,6 +2323,7 @@ export class World {
         _q1.identity();
         m.compose(p, _q1, s);
         poles.setMatrixAt(pi++, m);
+        this.#addContactShadow(x, spot.z + dz, 9, ground);
       }
       for (let i = 0; i < perLine; i++) {
         const t = (i + 0.5) / perLine;
@@ -2116,6 +2372,7 @@ export class World {
       const pole = new THREE.Mesh(poleGeo, poleMat);
       pole.position.set(x, ground + 9, spot.z);
       this.root.add(pole);
+      this.#addContactShadow(x, spot.z, 9, ground);
 
       const g = new THREE.Group();
       g.position.set(x, ground + 18, spot.z);
@@ -2209,6 +2466,55 @@ export class World {
       p.life = p.maxLife;
       p.size = 2.5 + this.rand() * 4.5;
     }
+  }
+
+  // ------------------------------------------------ contact shadows / AO
+  // One instanced quad layer for the whole world: a tighter contact shadow
+  // plus a wide, faint ambient skirt, both aligned to the slope normal so
+  // they hug walls instead of floating. Two draw calls total.
+
+  #buildContactShadows() {
+    const list = this._contactShadows;
+    if (!list.length) return;
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const up = new THREE.Vector3(0, 1, 0);
+    const nrm = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const m = new THREE.Matrix4();
+    const e = 8;
+
+    const makeLayer = (opacity, spread) => {
+      const mat = new THREE.MeshBasicMaterial({
+        map: shadowTexture(),
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
+        toneMapped: false,
+      });
+      const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 1;
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        const hx = heightAt(t.x + e, t.z) - heightAt(t.x - e, t.z);
+        const hz = heightAt(t.x, t.z + e) - heightAt(t.x, t.z - e);
+        nrm.set(-hx, 2 * e, -hz).normalize();
+        p.set(t.x + nrm.x * 0.6, t.y + nrm.y * 0.6, t.z + nrm.z * 0.6);
+        q.setFromUnitVectors(up, nrm);
+        const r = t.r * spread * 2;
+        s.set(r, 1, r);
+        m.compose(p, q, s);
+        mesh.setMatrixAt(i, m);
+      }
+      this.root.add(mesh);
+    };
+    makeLayer(0.5, 1);
+    makeLayer(0.2, 2.1);
   }
 
   // ------------------------------------------------------ animation
