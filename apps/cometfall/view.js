@@ -686,6 +686,62 @@ export function createView(canvas, { bloom = true } = {}) {
     }
   }
 
+  function drawKelp() {
+    // Swaying silhouettes hugging the edges, two depths. Behind the porthole.
+    const calm = reduceMotion ? 0.25 : 1;
+    const strands = [
+      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: "#0d3441" },
+      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: "#11434f" },
+      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: "#0d3441" },
+      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: "#11434f" },
+    ];
+    const segs = 18;
+    for (const s of strands) {
+      ctx.fillStyle = s.color;
+      for (let i = 0; i < segs; i += 1) {
+        const u = i / segs;
+        const y = h - u * s.len;
+        const x = s.x + Math.sin(clock * s.speed * calm + u * 2.6) * s.amp * u;
+        ctx.fillRect(Math.round(x), Math.round(y), 3, Math.ceil(s.len / segs) + 1);
+        if (i % 4 === 1) {
+          const dir = i % 8 === 1 ? 1 : -1;
+          ctx.fillRect(Math.round(x + dir * 3), Math.round(y), 4, 1);
+          ctx.fillRect(Math.round(x + dir * 6), Math.round(y - 1), 2, 1);
+        }
+      }
+    }
+  }
+
+  function drawBubbles() {
+    for (let i = 0; i < 16; i += 1) {
+      const depth = (i % 3) + 1;
+      const speed = (6 + depth * 5) * (reduceMotion ? 0.3 : 1);
+      const x = ((i * 73 + Math.sin(clock * 0.4 + i) * 10) % w + w) % w;
+      const y = h - ((i * 61 + clock * speed) % (h + 30));
+      const size = depth;
+      ctx.fillStyle = rgba(0x9ff2e4, 0.12 + depth * 0.05);
+      ctx.fillRect(Math.round(x), Math.round(y), size, size);
+      ctx.fillStyle = rgba(0xbff8f0, 0.3);
+      ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+    }
+  }
+
+  function drawShimmer() {
+    // Caustic lines near the surface, three slow waves.
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 3; i += 1) {
+      const y = 18 + i * 16 + Math.sin(clock * 0.5 + i) * 4;
+      ctx.strokeStyle = rgba(0x9ff2e4, 0.045 + i * 0.01);
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 4) {
+        const yy = y + Math.sin(x * 0.05 + clock * (0.6 + i * 0.2)) * 2;
+        if (x === 0) ctx.moveTo(x, yy);
+        else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+  }
+
   // ------------------------------------------------------------ shake / flash
 
   let shakeAmt = 0;
@@ -718,7 +774,10 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (backdrop) ctx.drawImage(backdrop, 0, 0);
     else { ctx.fillStyle = "#03060c"; ctx.fillRect(0, 0, w, h); }
+    drawKelp();
+    drawBubbles();
     drawPlankton();
+    drawShimmer();
 
     ctx.save();
     ctx.translate(sx, sy);
