@@ -317,7 +317,8 @@ function drawBlade(ctx, x, y, el, L, time, p, a, swinging) {
     const ph = swingPhase(p);
     const span = atk.chain === 2 ? 1.5 : 1.25;
     aim = atk.angle - span + ph.k * span * 2;
-    len = atk.chain === 2 ? 17 : 14;
+    const cd = p.chain && p.chain[Math.min(atk.chain, p.chain.length - 1)];
+    len = cd ? Math.min(30, Math.max(12, cd.reach * 0.82)) : (atk.chain === 2 ? 17 : 14);
 
     // layered crescent: wide hot leading edge, tapering elemental tail
     const layers = 6;
@@ -352,9 +353,9 @@ function drawBlade(ctx, x, y, el, L, time, p, a, swinging) {
 
 function drawFist(ctx, x, y, el, L, time, p, a, swinging) {
   const atk = p.atk;
-  const k = swinging && atk.dur > 0 ? Math.min(1, atk.t / atk.dur) : 0;
+  const ph = swinging && atk.dur > 0 ? swingPhase(p) : { k: 0, speed: 0, phase: 'idle' };
   const aim = swinging ? atk.angle : a;
-  const ext = swinging ? 5 + Math.sin(k * Math.PI) * 10 : 4;
+  const ext = swinging ? Math.max(2, 4 + ph.k * 10) : 4;
 
   for (const off of [-0.42, 0.42]) {
     const aa = aim + off;
@@ -366,12 +367,12 @@ function drawFist(ctx, x, y, el, L, time, p, a, swinging) {
     pxRect(ctx, gx - 1, gy + 1, 3, 1, '#3a2c1c');
   }
 
-  if (swinging && k > 0.3) {
+  if (swinging && ph.speed > 0.2) {
     const cx = x + Math.cos(aim) * 9;
     const cy = y - 2 + Math.sin(aim) * 9;
-    ctx.globalAlpha = (1 - k) * 0.8;
-    pxRing(ctx, cx, cy, 6 + k * 5, el.light);
-    if (atk.chain === 2) pxRing(ctx, cx, cy, 9 + k * 6, el.color);
+    ctx.globalAlpha = ph.speed * 0.8;
+    pxRing(ctx, cx, cy, 6 + ph.speed * 5, el.light);
+    if (atk.chain === 2) pxRing(ctx, cx, cy, 9 + ph.speed * 6, el.color);
     ctx.globalAlpha = 1;
   }
 
@@ -379,7 +380,7 @@ function drawFist(ctx, x, y, el, L, time, p, a, swinging) {
 }
 
 function drawWand(ctx, x, y, el, L, time, p, a, swinging) {
-  const k = swinging && p.atk.dur > 0 ? Math.min(1, p.atk.t / p.atk.dur) : 0;
+  const ph = swinging && p.atk.dur > 0 ? swingPhase(p) : { k: 0, speed: 0 };
   const aim = swinging ? p.atk.angle : a;
   const tipX = x + Math.cos(aim) * 10;
   const tipY = y - 2 + Math.sin(aim) * 10;
@@ -389,9 +390,9 @@ function drawWand(ctx, x, y, el, L, time, p, a, swinging) {
   pxCircle(ctx, tipX, tipY, 2, el.color);
   pxRect(ctx, tipX, tipY, 1, 1, '#ffffff');
 
-  if (k > 0) {
-    ctx.globalAlpha = 1 - k;
-    pxRing(ctx, tipX, tipY, 4 + k * 5, el.light);
+  if (ph.speed > 0) {
+    ctx.globalAlpha = ph.speed;
+    pxRing(ctx, tipX, tipY, 4 + ph.speed * 5, el.light);
     ctx.globalAlpha = 1;
   }
   // idle arc between the wand tip and the hand
@@ -403,8 +404,8 @@ function drawWand(ctx, x, y, el, L, time, p, a, swinging) {
 
 function drawScythe(ctx, x, y, el, L, time, p, a, swinging) {
   const atk = p.atk;
-  const k = swinging && atk.dur > 0 ? Math.min(1, atk.t / atk.dur) : 0;
-  const aim = swinging ? atk.angle - 1.0 + k * 2.0 : a + 0.7;
+  const ph = swinging && atk.dur > 0 ? swingPhase(p) : { k: 1, speed: 0 };
+  const aim = swinging ? atk.angle - 1.3 + ph.k * 2.6 : a + 0.7;
   const len = 13;
 
   pxLine(ctx, x, y - 1, x + Math.cos(aim) * len, y - 1 + Math.sin(aim) * len, 1, L.metalD);
@@ -415,9 +416,9 @@ function drawScythe(ctx, x, y, el, L, time, p, a, swinging) {
     const r = 6 - Math.abs(i - 2);
     pxLine(ctx, tipX, tipY, tipX + Math.cos(aa) * r, tipY + Math.sin(aa) * r, 2, i === 2 ? el.light : el.color);
   }
-  if (swinging && k > 0.2) {
-    ctx.globalAlpha = (1 - k) * 0.6;
-    pxRing(ctx, x, y - 1, 10 + k * 8, el.light);
+  if (swinging && ph.speed > 0.15) {
+    ctx.globalAlpha = ph.speed * 0.6;
+    pxRing(ctx, x, y - 1, 10 + ph.speed * 8, el.light);
     ctx.globalAlpha = 1;
   }
   tierSpark(ctx, tipX, tipY, el, p.tier, time);

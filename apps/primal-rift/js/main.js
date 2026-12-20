@@ -108,7 +108,7 @@ world.hubState = makeHubState(meta);
 
 // ---------------------------------------------------------------- world API
 world.addText = (x, y, str, color, size = 5) => {
-  world.texts.push({ x, y, str, color, size, life: 0.85, max: 0.85, vy: -22 });
+  world.texts.push({ x, y, str, color, size, life: 0.55, max: 0.55, vy: -26 });
   if (world.texts.length > 48) world.texts.shift();
 };
 
