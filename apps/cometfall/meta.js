@@ -14,8 +14,8 @@ export const PERKS = [
   {
     id: "core",
     icon: "☄",
-    name: "Deeper Core",
-    desc: "+1 comet at the start of every run.",
+    name: "Deep Current",
+    desc: "+1 pearl at the start of every run.",
     max: 3,
     cost: (level) => 6 + level * 5,
   },
@@ -30,7 +30,7 @@ export const PERKS = [
   {
     id: "lens",
     icon: "◈",
-    name: "Graviton Lens",
+    name: "Keen Lens",
     desc: "+6% score from every peg.",
     max: 5,
     cost: (level) => 4 + level * 3,
@@ -38,8 +38,8 @@ export const PERKS = [
   {
     id: "twin",
     icon: "⚭",
-    name: "Twin Tail",
-    desc: "+8% chance a drop splits into two comets.",
+    name: "Split Pearl",
+    desc: "+8% chance a drop splits into two pearls.",
     max: 3,
     cost: (level) => 9 + level * 6,
   },

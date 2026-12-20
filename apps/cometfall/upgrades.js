@@ -36,11 +36,11 @@ export function baseMods(perks = {}) {
 export const UPGRADES = [
   {
     id: "comet",
-    name: "Twin Comet",
+    name: "Twin Pearl",
     icon: "☄",
     rarity: "common",
     max: 4,
-    desc: "+1 comet at the start of every stage.",
+    desc: "+1 pearl at the start of every stage.",
     apply: (m) => { m.extraComets += 1; },
   },
   {
@@ -58,21 +58,21 @@ export const UPGRADES = [
     icon: "◌",
     rarity: "common",
     max: 3,
-    desc: "Pegs bounce the comet 10% harder.",
+    desc: "Pegs bounce the pearl 10% harder.",
     apply: (m) => { m.bounce += 0.1; },
   },
   {
     id: "radius",
-    name: "Heavy Core",
+    name: "Heavy Pearl",
     icon: "●",
     rarity: "common",
     max: 3,
-    desc: "A 12% larger comet: more pegs per drop.",
+    desc: "A 12% larger pearl: more pegs per drop.",
     apply: (m) => { m.radius += 0.12; },
   },
   {
     id: "score",
-    name: "Fine Lens",
+    name: "Fine Facet",
     icon: "◇",
     rarity: "common",
     max: 5,
@@ -85,16 +85,16 @@ export const UPGRADES = [
     icon: "✧",
     rarity: "rare",
     max: 2,
-    desc: "Keep 25% more of your combo when a comet drains.",
+    desc: "Keep 25% more of your combo when a pearl drains.",
     apply: (m) => { m.comboKeep += 0.25; },
   },
   {
     id: "magnet",
-    name: "Gravity Well",
+    name: "Vortex",
     icon: "◎",
     rarity: "rare",
     max: 2,
-    desc: "Nearby pegs gently pull the comet in.",
+    desc: "Nearby pegs gently pull the pearl in.",
     apply: (m) => { m.magnet += 1; },
   },
   {
@@ -112,7 +112,7 @@ export const UPGRADES = [
     icon: "⚭",
     rarity: "rare",
     max: 3,
-    desc: "+20% chance a drop splits into two comets.",
+    desc: "+20% chance a drop splits into two pearls.",
     apply: (m) => { m.multiball += 0.2; },
   },
   {
@@ -126,7 +126,7 @@ export const UPGRADES = [
   },
   {
     id: "crit",
-    name: "Flare Point",
+    name: "Glimmer",
     icon: "✸",
     rarity: "rare",
     max: 3,
@@ -139,7 +139,7 @@ export const UPGRADES = [
     icon: "◷",
     rarity: "rare",
     max: 1,
-    desc: "The world slows as the comet nears the drain.",
+    desc: "The world slows as the pearl nears the drain.",
     apply: (m) => { m.slowDrain = true; },
   },
   {
@@ -153,7 +153,7 @@ export const UPGRADES = [
   },
   {
     id: "jackpot",
-    name: "Starved Lens",
+    name: "Hungry Lens",
     icon: "★",
     rarity: "rare",
     max: 2,
@@ -171,7 +171,7 @@ export const UPGRADES = [
   },
   {
     id: "luck",
-    name: "Fortune Orbit",
+    name: "Lucky Current",
     icon: "☾",
     rarity: "epic",
     max: 2,
@@ -180,11 +180,11 @@ export const UPGRADES = [
   },
   {
     id: "heal",
-    name: "Ember Heart",
+    name: "Coral Heart",
     icon: "♥",
     rarity: "epic",
     max: 2,
-    desc: "+1 comet now, and +1 more on every stage clear.",
+    desc: "+1 pearl now, and +1 more on every stage clear.",
     apply: (m) => { m.cometHeal += 1; },
   },
 ];

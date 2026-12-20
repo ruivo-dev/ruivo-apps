@@ -136,7 +136,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.startMusic();
     audio.setIntensity(0.15);
     startStage();
-    if (state.tutorial) ui.toast("Move to aim · release to drop · N nudges", 4200);
+    if (state.tutorial) ui.toast("Move to aim · release to drop · N for a nudge", 4200);
   }
 
   function startRun() {
@@ -252,8 +252,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.score += 150;
       state.jackpot = Math.min(100, state.jackpot + 8);
       const spot = view.project(ball.x, BOARD.minY + 0.2);
-      ui.popup("+1 comet", spot.x, spot.y, "crystal");
-      ui.toast("Vault gate: comet recovered", 1400);
+      ui.popup("+1 pearl", spot.x, spot.y, "crystal");
+      ui.toast("Gate: pearl recovered", 1400);
       view.ring(ball.x, BOARD.minY + 0.1, PEG_COLORS.crystal, { size: 1.6, life: 0.6 });
       view.flash(0.08);
       audio.pop("crystal");
@@ -357,7 +357,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       view.flash(0.12);
     } else if (peg.type === "heart") {
       state.comets += 1;
-      ui.toast("+1 comet", 1600);
+      ui.toast("+1 pearl", 1600);
     } else if (peg.type === "bomb" && depth < 3) {
       explode(peg, depth);
     } else if (peg.type === "guard") {
@@ -386,7 +386,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.score += Math.round(2000 * multNow());
       state.jackpot = Math.min(100, state.jackpot + 25);
       checkJackpot();
-      ui.banner("Warden broken", "★");
+      ui.banner("Leviathan broken", "★");
       award("warden-broken");
     }
 
@@ -494,7 +494,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.score += windfall;
       state.comets += 2;
       state.stageIndex += 1;
-      ui.banner("Vault overflow", `+${windfall} · +2 comets`);
+      ui.banner("Vault overflow", `+${windfall} · +2 pearls`);
       ui.toast("Every force mastered: the vault pays out", 2400);
       startStage();
       return;

@@ -209,7 +209,7 @@ export function createUI() {
     $("title-dust").textContent = save.stardust;
     const daily = $("daily-btn");
     const fresh = save.daily.date === todayKey();
-    daily.textContent = fresh && save.daily.best ? `Daily drop · ${save.daily.best.toLocaleString("en-US")} ✓` : "Daily drop";
+    daily.textContent = fresh && save.daily.best ? `Daily dive · ${save.daily.best.toLocaleString("en-US")} ✓` : "Daily dive";
     const skin = skinById(save.skins?.selected);
     const hex = `#${skin.color.toString(16).padStart(6, "0")}`;
     $("skin-dot").style.background = hex;
@@ -265,7 +265,7 @@ export function createUI() {
   window.addEventListener("keydown", keydown);
 
   function showGameOver({ score, stage, combo, dust, record, daily, dailyDate }) {
-    $("over-eyebrow").textContent = daily ? "Daily drop sealed" : record ? "A new deepest fall" : "The vault holds";
+    $("over-eyebrow").textContent = daily ? "Daily dive sealed" : record ? "A new deepest fall" : "The abyss holds";
     $("over-score").textContent = score.toLocaleString("en-US");
     $("over-stage").textContent = stage;
     $("over-combo").textContent = `×${Number(combo.toFixed(1))}`;
@@ -274,7 +274,7 @@ export function createUI() {
     const share = $("share-line");
     if (daily) {
       $("share-text").textContent =
-        `Cometfall Daily ${dailyDate ?? todayKey()} · ${Math.round(score).toLocaleString("en-US")} pts · stage ${stage} · ×${Number(combo.toFixed(1))}`;
+        `Abyssfall Daily ${dailyDate ?? todayKey()} · ${Math.round(score).toLocaleString("en-US")} pts · stage ${stage} · ×${Number(combo.toFixed(1))}`;
       share.hidden = false;
     } else {
       share.hidden = true;
