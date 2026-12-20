@@ -194,13 +194,13 @@ export const COMIC_PRESETS = Object.freeze({
     id: "ink",
     label: "Ink",
     grade: Object.freeze({
-      exposure: 1.12, saturation: 1.18, contrast: 1.12,
-      lift: [0.012, 0.006, 0.004], vignette: 0.48, aberration: 0.0006,
-      bloomStrength: 0.22, bloomThreshold: 1.05, bloomKnee: 0.4, grain: 0.014,
+      exposure: 1.24, saturation: 1.28, contrast: 1.02,
+      lift: [0.01, 0.005, 0.0], vignette: 0.34, aberration: 0.0006,
+      bloomStrength: 0.55, bloomThreshold: 0.9, bloomKnee: 0.5, grain: 0.012,
     }),
     comic: Object.freeze({
-      inkStrength: 1.0, inkThickness: 1.0, posterize: 5, halftone: 0.55,
-      halftoneScale: 1.0, paper: 0.4, paperGrain: 0.05,
+      inkStrength: 1.0, inkThickness: 1.0, posterize: 5, halftone: 0.42,
+      halftoneScale: 1.0, paper: 0.55, paperGrain: 0.05,
       inkColor: [0.016, 0.02, 0.035],
     }),
   }),
@@ -213,8 +213,8 @@ export const COMIC_PRESETS = Object.freeze({
       bloomStrength: 0.75, bloomThreshold: 0.85, bloomKnee: 0.5, grain: 0.02,
     }),
     comic: Object.freeze({
-      inkStrength: 1.15, inkThickness: 0.85, posterize: 6, halftone: 0.35,
-      halftoneScale: 0.85, paper: 0.12, paperGrain: 0.035,
+      inkStrength: 1.15, inkThickness: 0.85, posterize: 6, halftone: 0.4,
+      halftoneScale: 0.85, paper: 0.18, paperGrain: 0.035,
       inkColor: [0.03, 0.005, 0.06],
     }),
   }),
@@ -222,13 +222,13 @@ export const COMIC_PRESETS = Object.freeze({
     id: "sunsetInk",
     label: "Sunset Ink",
     grade: Object.freeze({
-      exposure: 1.14, saturation: 1.2, contrast: 1.05,
-      lift: [0.05, 0.02, 0.004], vignette: 0.42, aberration: 0.0014,
-      bloomStrength: 0.55, bloomThreshold: 0.85, bloomKnee: 0.6, grain: 0.02,
+      exposure: 1.18, saturation: 1.25, contrast: 1.02,
+      lift: [0.06, 0.025, 0.004], vignette: 0.4, aberration: 0.0014,
+      bloomStrength: 0.6, bloomThreshold: 0.85, bloomKnee: 0.6, grain: 0.018,
     }),
     comic: Object.freeze({
-      inkStrength: 1.0, inkThickness: 1.2, posterize: 4, halftone: 0.65,
-      halftoneScale: 1.2, paper: 0.55, paperGrain: 0.065,
+      inkStrength: 1.0, inkThickness: 1.2, posterize: 4, halftone: 0.6,
+      halftoneScale: 1.2, paper: 0.6, paperGrain: 0.06,
       inkColor: [0.09, 0.035, 0.02],
     }),
   }),
@@ -413,19 +413,28 @@ void main() {
   col = (col - 0.5) * uContrast + 0.5;
   col = max(col, vec3(0.0));
 
-  // ---- SB-049 posterize: hue-preserving value bands ---------------------
-  // Quantise the brightest channel (value) and rescale RGB by the same
-  // factor: colours keep their hue instead of shifting band by band.
+  float vig = smoothstep(0.32, 0.95, length(d) * 1.12);
+  col *= 1.0 - uVignette * vig;
+
+  col = linearToSRGB(col);
+
+  // ---- SB-049 comic print pass (display space) -------------------------
+  // Posterize, halftone and ink are applied after the sRGB encode so band
+  // widths, dot sizes and line thresholds match what the eye sees; the
+  // default path (all params 0) is identical to the pre-SB-049 output.
+
+  // Posterize: hue-preserving value bands. Quantise the brightest channel
+  // and rescale RGB by the same factor so colours keep their hue.
   if (uPosterize >= 2.0) {
     float v = max(max(col.r, col.g), col.b);
     float q = floor(v * uPosterize + 0.5) / uPosterize;
     col *= q / max(v, 1e-4);
   }
 
-  // ---- SB-049 halftone: 15-degree screen dots in shadows/midtones ------
+  // Halftone: 15-degree screen dots in shadows/midtones.
   float toneLuma = dot(col, LUMA);
   if (uHalftone > 0.0) {
-    float inkAmt = (1.0 - smoothstep(0.05, 0.72, toneLuma)) * uHalftone;
+    float inkAmt = (1.0 - smoothstep(0.08, 0.66, toneLuma)) * uHalftone;
     // Cell in device pixels, normalised so the pattern reads the same at
     // 800p and on a phone (DPR included since gl_FragCoord is physical).
     float cell = max(2.5, 4.5 * uHalftoneScale * (uResolution.y / 800.0));
@@ -438,26 +447,27 @@ void main() {
     col = mix(col, uInkColor, dots * inkAmt * 0.8);
   }
 
-  // ---- SB-049 ink edges: depth silhouettes + normal creases ------------
+  // Ink edges: depth silhouettes + normal creases.
   if (uInkStrength > 0.0) {
+    // Hand-drawn wobble: a low-frequency UV jitter (sub-texel) so the line
+    // weight breathes instead of reading as a machined CAD outline.
+    vec2 wob = vec2(
+      hash12(uv * 91.0 + 13.1),
+      hash12(uv * 83.0 + 47.7)) - 0.5;
+    vec2 iuv = uv + wob * uInkTexel * 0.9;
     // Thick silhouette: the widest depth jump over two radii. Thin interior:
     // the normal break at a tighter radius.
-    float sil = max(depthDiscontinuity(uv, 1.0),
-                    depthDiscontinuity(uv, 1.0 + uInkThickness));
-    float edgeDepth = smoothstep(0.035, 0.11, sil);
-    float edgeNormal = smoothstep(0.34, 0.8, normalDiscontinuity(uv, 1.0 + uInkThickness * 0.5));
+    float sil = max(depthDiscontinuity(iuv, 1.0),
+                    depthDiscontinuity(iuv, 1.0 + uInkThickness * 2.0));
+    float edgeDepth = smoothstep(0.03, 0.1, sil);
+    float edgeNormal = smoothstep(0.3, 0.72, normalDiscontinuity(iuv, 1.0 + uInkThickness));
     float ink = clamp(max(edgeDepth, edgeNormal * 0.85), 0.0, 1.0);
     // Fade line weight with distance so far towers don't boil into noise.
     ink *= mix(1.0, 0.62, smoothstep(140.0, 520.0, viewDepth(uv)));
     col = mix(col, uInkColor, ink * uInkStrength);
   }
 
-  float vig = smoothstep(0.32, 0.95, length(d) * 1.12);
-  col *= 1.0 - uVignette * vig;
-
-  col = linearToSRGB(col);
-
-  // ---- SB-049 paper: warm tint (sky reads as paper) + static grain ------
+  // Paper: warm tint (the sky reads as paper) + static fibrous grain.
   if (uPaper > 0.0 || uPaperGrain > 0.0) {
     float lp = dot(col, LUMA);
     col = mix(col, col * vec3(1.055, 1.005, 0.895), uPaper * 0.65);
@@ -620,7 +630,7 @@ export class Post {
     // for the extra render, and a 1x1 white texture keeps the composite's
     // depth/normal samplers valid while the comic pipeline is off.
     this._inkRT = null;
-    this._inkNormalMat = new THREE.MeshNormalMaterial({ fog: false, side: THREE.FrontSide });
+    this._inkNormalMat = new THREE.MeshNormalMaterial({ side: THREE.FrontSide });
     this._dummyTex = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, THREE.RGBAFormat);
     this._dummyTex.needsUpdate = true;
     this._compositeMat = makeMaterial(COMPOSITE_FRAG, {
@@ -1093,12 +1103,22 @@ export class Post {
   // SB-049: render view normals + depth for the ink detector. The scene's
   // override material is swapped only for this one render and always restored
   // (try/finally), and shadow auto-update is paused because the main pass
-  // already produced this frame's shadow map.
+  // already produced this frame's shadow map. Particles, lines, sprites and
+  // transparent quads (rain, glow cards) are hidden for the prepass: they
+  // would otherwise smear flat normals across the outlines.
   _renderInkPass() {
     const r = this.renderer, scene = this.scene;
     const prevOverride = scene.overrideMaterial;
     const prevTarget = r.getRenderTarget();
     const prevShadowAuto = r.shadowMap ? r.shadowMap.autoUpdate : null;
+    const hidden = this._inkHidden || (this._inkHidden = []);
+    scene.traverseVisible((o) => {
+      if (o === scene) return;
+      if (o.isPoints || o.isLine || o.isSprite || (o.material && o.material.transparent)) {
+        o.visible = false;
+        hidden.push(o);
+      }
+    });
     scene.overrideMaterial = this._inkNormalMat;
     if (r.shadowMap) r.shadowMap.autoUpdate = false;
     try {
@@ -1107,6 +1127,8 @@ export class Post {
       this._lastDrawCalls += r.info.render.calls;
     } finally {
       scene.overrideMaterial = prevOverride;
+      for (const o of hidden) o.visible = true;
+      hidden.length = 0;
       if (r.shadowMap && prevShadowAuto !== null) r.shadowMap.autoUpdate = prevShadowAuto;
       r.setRenderTarget(prevTarget);
     }
