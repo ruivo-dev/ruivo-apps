@@ -93,7 +93,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-111 | Monster overhaul: signature move sets, 4 new foes, group tactics | WS-3 | claimed | t3 thread |
 | PR-112 | Player verbs: heavy attack, Rift Charge, per-hero special + ultimate | WS-2 | claimed | t3 thread |
 | PR-113 | Room events + elemental hazards | WS-1 | claimed | t3 thread |
-| PR-114 | VFX and juice overhaul | WS-6 | claimed | t3 thread |
+| PR-114 | VFX and juice overhaul | WS-6 | done | t3 thread |
 
 ---
 
