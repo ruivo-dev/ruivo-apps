@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.4.0";
+export const VERSION = "0.4.1";
 
 export const CHANGELOG = [
+  {
+    version: "0.4.1",
+    notes: [
+      "Custom 16x16 pixel sigils for every upgrade, in the draft cards and the build rail.",
+      "Living abyss: parallax kelp, rising bubbles and caustic shimmer, with plankton that scatter and bubbles that pop as the pearl passes.",
+      "Pixel-taste pass: whole-number scaling with letterboxing, flat water bands with narrow dithered seams, hue-shifting ramps and depth-correct kelp.",
+    ],
+  },
   {
     version: "0.4.0",
     notes: [

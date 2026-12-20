@@ -24,5 +24,5 @@ Updated: 2026-12-20 · 20 items
 | CF-016 | WS-SHIP | In-game changelog and version screen | done | cf-core |
 | CF-017 | WS-FX | Pixel-art render mode with ordered dither | done | cf-core |
 | CF-018 | WS-FX | 2D pixel renderer and deep-sea theme | done | cf-core |
-| CF-019 | WS-FX | Pixel sigils and living background | in-review | cf-core |
-| CF-020 | WS-FX | Pixel-taste pass: integer scaling, dither discipline, hue ramps | in-review | cf-core |
+| CF-019 | WS-FX | Pixel sigils and living background | done | cf-core |
+| CF-020 | WS-FX | Pixel-taste pass: integer scaling, dither discipline, hue ramps | done | cf-core |
