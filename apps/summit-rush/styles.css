@@ -511,8 +511,9 @@ kbd {
 
 .summary dd { margin: 0; font-family: var(--mono); font-size: 22px; font-weight: 700; line-height: 1.1; }
 
-/* Score is the run's headline number: full row, larger, accented. */
-.summary-score { grid-column: 1 / -1; }
+/* Score keeps its larger accented number, but stays a normal grid cell:
+   spanning the full row left a hole beside Rings and pushed the panel past
+   the fold on 1280x800 laptops. */
 .summary-score dd { font-size: clamp(28px, 6vw, 36px); color: var(--accent); }
 
 .pause-hint {
@@ -1077,6 +1078,21 @@ kbd {
 }
 .flyer-rail::-webkit-scrollbar, .map-rail::-webkit-scrollbar { display: none; }
 
+/* Fade the rail edge while there is more to scroll, so a clipped card reads
+   as "keep going" instead of "layout bug". Toggled from hud.js. */
+.flyer-rail.can-right, .map-rail.can-right {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
+}
+.flyer-rail.can-left, .map-rail.can-left {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 26px);
+  mask-image: linear-gradient(90deg, transparent, #000 26px);
+}
+.flyer-rail.can-left.can-right, .map-rail.can-left.can-right {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 26px, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 26px, #000 calc(100% - 26px), transparent);
+}
+
 .flyer-rail .card-flyer {
   flex: 0 0 118px;
   padding: 7px;
@@ -1168,14 +1184,16 @@ kbd {
 /* Short desktop windows (1280x800 laptops): trim the poster so the launch
    button, best line and controls hint all fit without an inner scroll. */
 @media (max-height: 820px) and (min-width: 761px) {
-  .poster { padding: 18px 24px; }
-  .poster-head { margin-bottom: 10px; }
-  .poster-flyers, .poster-maps { margin-bottom: 8px; }
-  .flyer-rail .card-flyer { flex-basis: 110px; }
-  .map-rail .card-map { flex-basis: 160px; }
-  .map-art { height: 30px; }
-  .poster .menu-level { margin-bottom: 10px; }
-  .controls-hint { margin-top: 8px; }
+  .poster { padding: 14px 20px; }
+  .poster-head { margin-bottom: 8px; }
+  .poster-flyers, .poster-maps { margin-bottom: 6px; }
+  .wordmark { font-size: clamp(36px, 6vw, 56px); }
+  .flyer-rail .card-flyer { flex-basis: 100px; }
+  .map-rail .card-map { flex-basis: 140px; }
+  .map-art { height: 26px; }
+  .poster .menu-level { margin-bottom: 8px; }
+  .poster-foot { gap: 6px; }
+  .controls-hint { margin-top: 6px; }
 }
 
 @media (max-width: 760px) {
@@ -1260,6 +1278,7 @@ kbd {
   width: 18px;
   height: 18px;
   padding: 0;
+  touch-action: manipulation;
   border: 2px solid rgba(255, 255, 255, 0.22);
   border-radius: 50%;
   background: var(--swatch, #888);
@@ -1316,3 +1335,11 @@ kbd {
 }
 
 .hint.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Touch targets. Kept at the end of the sheet on purpose: these must win
+   over the base .livery / .daily-btn rules above. */
+@media (pointer: coarse), (max-width: 520px) {
+  .livery-row { gap: 10px; margin: 6px 0 4px; min-height: 30px; }
+  .livery { width: 30px; height: 30px; }
+  .daily-btn { min-height: 44px; }
+}

@@ -260,6 +260,8 @@ export class Hud {
     this.#bindShare();
     this.#bindPickerKeys(this.charPicker);
     this.#bindPickerKeys(this.mapPicker);
+    this.#watchRail(this.charPicker);
+    this.#watchRail(this.mapPicker);
     this.#syncSound();
     this.refreshBest();
 
@@ -765,6 +767,7 @@ export class Hud {
     }
 
     if (focusedId) container.querySelector(`[data-id="${focusedId}"]`)?.focus();
+    container._updateRail?.();
     if (kind === "flyer" && this.charTagline) {
       const sel = items.find((i) => i.id === selectedId);
       this.charTagline.textContent = sel?.sub || "";
@@ -788,6 +791,21 @@ export class Hud {
       e.preventDefault();
       next.focus();
     });
+  }
+
+  // Keep the rail's edge fades in sync with what is actually scrollable.
+  #watchRail(container) {
+    if (!container) return;
+    const update = () => {
+      const max = container.scrollWidth - container.clientWidth;
+      container.classList.toggle("can-left", container.scrollLeft > 2);
+      container.classList.toggle("can-right", container.scrollLeft < max - 2);
+    };
+    container.addEventListener("scroll", update, { passive: true });
+    addEventListener("resize", update);
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(update).observe(container);
+    container._updateRail = update;
+    update();
   }
 
   #mapBestLabel(it) {
@@ -913,8 +931,8 @@ export class Hud {
         this.overMedal.textContent = `${medal} medal`;
         this.overMedal.className = `over-medal medal-${medal}`;
       } else {
-        this.overMedal.textContent = `Bronze at ${fmt(medalNext)}`;
-        this.overMedal.className = "over-medal";
+        this.overMedal.textContent = medalNext ? `Next medal: Bronze at ${fmt(medalNext)}` : "";
+        this.overMedal.className = medalNext ? "over-medal" : "over-medal hidden";
       }
     }
 
