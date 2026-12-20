@@ -160,6 +160,7 @@ export function drawHUD(ctx, world) {
   text(ctx, `DEPTH ${world.depth}`, SW - 48, 44, 18, '#dfe7ff', 'right');
   text(ctx, (DEPTHS[Math.min(DEPTHS.length - 1, world.depth - 1)] || '').toUpperCase(), SW - 48, 68, 11, '#7f8db0', 'right');
   text(ctx, `FOES ${world.enemies.filter((e) => !e.dead).length + (world.chamber.pending.length || 0)}`, SW - 48, 92, 11, '#7f8db0', 'right');
+  if (world.runHeat > 0) text(ctx, `HEAT ${world.runHeat}`, SW - 48, 116, 11, '#ff9a5c', 'right');
 
   // ---- boss bar
   if (world.boss && !world.boss.dead) {

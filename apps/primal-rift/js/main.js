@@ -27,6 +27,7 @@ import {
 import { loadMeta, saveMeta, grantUnlock } from './save.js';
 import { makeHub, applyPermanent } from './hub.js';
 import { makeHubState, updateHub, drawHub } from './hub-ui.js';
+import { pactMods, pactHeat } from './pacts.js';
 import { optionsFor, applyEvolution } from './evolutions.js';
 import { drawEvolutionChoice, updateEvolutionChoice } from './evolution-ui.js';
 
@@ -117,7 +118,14 @@ world.takeToken = (e) => {
 world.releaseToken = (e) => { if (world.token === e) world.token = null; };
 
 world.spawnEnemy = (type, x, y) => {
-  world.enemies.push(new Enemy(type, x, y, world.depth, world.rng));
+  const e = new Enemy(type, x, y, world.depth, world.rng);
+  const m = world.pactMods;
+  if (m) {
+    if (m.enemyHpMul !== 1) { e.maxHp = Math.round(e.maxHp * m.enemyHpMul); e.hp = e.maxHp; }
+    e.dmg *= m.enemyDmgMul;
+    e.speed *= m.enemySpeedMul;
+  }
+  world.enemies.push(e);
 };
 
 world.killEnemy = (e, ang) => {
@@ -150,6 +158,11 @@ world.killEnemy = (e, ang) => {
 world.spawnBoss = (x, y, id = null) => {
   const bossId = id || bossForDepth(world.depth) || 'rift_warden';
   const b = makeBoss(bossId, x, y, world.depth, world.rng);
+  const m = world.pactMods;
+  if (m && m.bossMul !== 1) {
+    b.maxHp = Math.round(b.maxHp * m.bossMul);
+    b.hp = b.maxHp;
+  }
   world.enemies.push(b);
   world.boss = b;
 };
@@ -435,6 +448,13 @@ function newRun(heroId = 'ember') {
   world.player.evoIds = [];
   world.player.evoFlags = {};
   world.evoChoice = null;
+  const pactIds = (world.hubState && world.hubState.pacts) || [];
+  world.pactMods = pactMods(pactIds);
+  world.runHeat = pactHeat(pactIds);
+  if (world.pactMods.playerHpMul !== 1) {
+    world.player.maxHp = Math.round(world.player.maxHp * world.pactMods.playerHpMul);
+    world.player.hp = world.player.maxHp;
+  }
   world.enemies = [];
   world.ragdolls = [];
   world.texts = [];
@@ -445,7 +465,7 @@ function newRun(heroId = 'ember') {
   world.runBoons = [];
   world.embersEarned = 0;
   world.bonusEarned = 0;
-  world.runHeat = 0;
+  world.runHeat = pactHeat(pactIds);
   world.runEliteRooms = 0;
   world.runBosses = 0;
   world.runFirstClears = 0;
@@ -586,6 +606,8 @@ function tick() {
     if (changed) saveMeta(world.hub.meta);
     if (world.hubState.muted !== audio.muted) audio.muted = world.hubState.muted;
     if (launch) {
+      world.hub.meta.pact = (world.hubState.pacts || []).slice();
+      saveMeta(world.hub.meta);
       audio.init();
       music.start(audio);
       audio.play('select');

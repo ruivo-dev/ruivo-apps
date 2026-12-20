@@ -89,6 +89,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-107 | Hollow Sovereign final boss (roadmap #10 complete) | WS-3 | done | t3 thread |
 | PR-108 | Storm hero: Lightning arc wand, ranged chain identity | WS-2 | done | orchestrator |
 | PR-109 | Null hero: Void rift scythe, wide reaping arcs (roster complete) | WS-2 | done | orchestrator |
+| PR-110 | Pact of the Rift: 7 difficulty modifiers, Heat multiplier, Threshold tab | WS-5 | done | orchestrator |
 
 ---
 
