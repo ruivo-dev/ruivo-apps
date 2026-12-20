@@ -45,6 +45,12 @@ export function loadProfile() {
     // Sanitize selections against the catalogs.
     if (!CHARACTERS.some((c) => c.id === merged.selectedCharacter)) merged.selectedCharacter = base.selectedCharacter;
     if (!MAPS.some((m) => m.id === merged.selectedMap)) merged.selectedMap = base.selectedMap;
+    // Migration: maps that need no level are always playable, including for
+    // profiles saved before a map existed.
+    merged.unlockedMaps = Array.isArray(merged.unlockedMaps) ? merged.unlockedMaps : [];
+    for (const m of MAPS) {
+      if (!m.unlockLevel && !merged.unlockedMaps.includes(m.id)) merged.unlockedMaps.push(m.id);
+    }
     merged.level = levelForXp(merged.xp || 0);
     return merged;
   } catch {
