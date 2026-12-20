@@ -131,6 +131,14 @@
 //   dimmer far band and landmarks, dimmer tower emissive.
 // Static city draw calls: 14 (was 12: ground, 3 tower families, far band, 4
 // landmarks, kit/frame/lamp, guide ribbon, gateway).
+// SB-045 encounter pacing (world half):
+//   world.pacing = { stormFront, pair, bossGate } - set by main through
+//   setPacing({ stormFront?, pair?, bossGate? }) at the run's pacing beats.
+//   stormFront tightens the lightning cadence, pair tightens the pursuit
+//   spawn cadence, bossGate reveals the storm gateway + its beacon column and
+//   arms the Warden while the hero is inside the arena. world.boss.arena
+//   exposes { x, z, r } for main/harness navigation. Nothing here is time-based:
+//   the world never guesses the run clock, main owns the timeline.
 import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
@@ -937,6 +945,25 @@ function buildBossGateway() {
   return { geo: mergeGeos(parts), colliders: [] };
 }
 
+// SB-045: boss-gate beacon - a tall additive storm column that marks the
+// gateway from anywhere in the city once main opens the boss beat at ~80 s.
+// Merged like every landmark (one draw call), no colliders: it is light, not
+// architecture. Local origin at the ground under the gateway halo.
+function buildBossBeacon() {
+  const parts = [];
+  parts.push(cyl(2.4, 5.2, 132, 8, 0x6d28d9, { y: 66, emissive: true, ambient: 1 }));
+  parts.push(cyl(0.8, 1.5, 132, 6, 0xe0f2ff, { y: 66, emissive: true, ambient: 1 }));
+  parts.push(torus(7.0, 0.28, 4, 36, 0xc4b5fd, { y: 3.4, rx: Math.PI / 2, emissive: true }));
+  parts.push(torus(4.6, 0.18, 4, 28, 0x67e8f9, { y: 3.4, rx: Math.PI / 2, emissive: true }));
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + 0.4;
+    parts.push(box(0.5, 10 + i * 3, 0.5, i % 2 ? 0x67e8f9 : 0x8b5cf6, {
+      x: Math.cos(a) * 8.5, z: Math.sin(a) * 8.5, y: 18 + i * 4, emissive: true, ambient: 1,
+    }));
+  }
+  return mergeGeos(parts);
+}
+
 function buildRoofKit() {
   const parts = [];
   parts.push(box(2.2, 1.1, 1.6, 0x5a6577, { y: 0.55 }));
@@ -1128,6 +1155,8 @@ export class World {
     this.rings = []; this.drones = []; this.smashables = []; this.colliders = [];
     this.onRing = () => {}; this.onSmash = () => {}; this.onRescue = () => {};
     this.onBossEvent = () => {}; // SB-034: (kind, data) => {} - see header contract
+    // SB-045: pacing switches owned by main's run timeline (no allocation).
+    this.pacing = { stormFront: false, pair: false, bossGate: false };
     this.group = new THREE.Group(); scene.add(this.group);
 
     // ----- sky: gradient dome + high cloud band + sun glow (SB-013) -----
@@ -1483,7 +1512,18 @@ export class World {
     const gate = buildBossGateway();
     this._gatewayMesh = new THREE.Mesh(gate.geo, this._lmMat);
     this._gatewayMesh.castShadow = true;
+    this._gatewayMesh.visible = false; // SB-045: main opens it at the boss beat
     this.group.add(this._gatewayMesh);
+    // SB-045: the beacon column above the gateway (1 draw call while open).
+    this._beaconMat = new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, opacity: 0.34,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    });
+    this._beaconMesh = new THREE.Mesh(buildBossBeacon(), this._beaconMat);
+    this._beaconMesh.visible = false;
+    this._beaconMesh.frustumCulled = false;
+    this.group.add(this._beaconMesh);
+    this._gatewayPlaced = false;
 
     // ----- SB-029: rooftop service kits + billboard frames + street lamps ---
     // Kits/frames share one vertex-coloured standard material; lamps fold their
@@ -1611,6 +1651,7 @@ export class World {
       hp01: 1,
       phase: 1,
       telegraphs: [],
+      arena: { x: BOSS_CX, z: BOSS_CZ, r: BOSS_ARENA_R }, // SB-045: navigation read
     };
     // pre-reset defaults (reset() rearms everything for a seed)
     this._bossRng = mulberry32(1);
@@ -1929,13 +1970,15 @@ export class World {
         const db = Math.hypot(b.x - BOSS_CX, b.z - BOSS_CZ);
         if (da >= BOSS_ARENA_R && db < BOSS_ARENA_R) { gi = i; gt = (da - BOSS_ARENA_R) / (da - db || 1); break; }
       }
-      this._gatewayMesh.visible = gi >= 0;
+      this._gatewayPlaced = gi >= 0;
       if (gi >= 0) {
         const a = coursePts[gi], b = coursePts[(gi + 1) % coursePts.length];
         this._gatewayMesh.position.set(
           a.x + (b.x - a.x) * gt, 0, a.z + (b.z - a.z) * gt);
         this._gatewayMesh.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+        this._beaconMesh.position.copy(this._gatewayMesh.position);
       }
+      this._syncGate(); // SB-045: visibility follows pacing.bossGate
     }
 
     // ----- towers on a jittered lot grid, kept off the whole ordered ring line -----
@@ -2247,6 +2290,29 @@ export class World {
     this._resetBoss(seed);
   }
 
+  // SB-045: main's run timeline drives the encounter switches. Only the keys
+  // present in `p` change; returns the live pacing record (never allocates).
+  setPacing(p) {
+    if (p && typeof p === "object") {
+      const pc = this.pacing;
+      if (p.stormFront !== undefined) pc.stormFront = !!p.stormFront;
+      if (p.pair !== undefined) pc.pair = !!p.pair;
+      if (p.bossGate !== undefined) {
+        pc.bossGate = !!p.bossGate;
+        this._syncGate();
+      }
+    }
+    return this.pacing;
+  }
+
+  // Gateway + beacon visibility from the boss-gate switch. The gateway is the
+  // landmark the course flies through; the beacon is the cross-city read.
+  _syncGate() {
+    const on = !!this._gatewayPlaced && !!this.pacing.bossGate;
+    this._gatewayMesh.visible = on;
+    this._beaconMesh.visible = on;
+  }
+
   update(dt, t, heroPos) {
     dt = Math.min(dt || 0, 0.05);
     // Sky follows the hero in x/z only; y stays 0 so the dome horizon stays
@@ -2256,6 +2322,11 @@ export class World {
     // the titan sign hovers: one mesh transform per frame, no allocation
     const titan = this._landmarks[3];
     titan.mesh.position.y = (titan.baseY || 0) + Math.sin(t * 0.7) * 0.7;
+    // SB-045: beacon breathes while the boss gate is open (no allocation).
+    if (this._beaconMesh.visible) {
+      this._beaconMat.opacity = 0.28 + 0.10 * (0.5 + 0.5 * Math.sin(t * 2.4));
+      this._beaconMesh.rotation.y = t * 0.25;
+    }
     // rings: SB-040 next-3 legibility hierarchy (brightest = the ring you are
     // flying at, then a 3-step falloff) + spin/pulse; fire onRing within 2.6u
     const order = this._courseOrder;
