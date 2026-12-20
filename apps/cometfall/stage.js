@@ -203,16 +203,25 @@ export function generateStage(index, rng, options = {}) {
       const a = (i / 6) * Math.PI * 2 + phase;
       const guard = {
         id: pegs.length, x: Math.cos(a) * 1.9, y: -0.2 + Math.sin(a) * 2.2, r: PEG_R * 1.15,
-        type: "guard", hp: 2, maxHp: 2, alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
+        type: "guard", hp: 2, maxHp: 2, alive: true, cool: 0, glow: 0, popT: 0, flash: 0, orbitAngle: a,
       };
       pegs.push(guard);
       guards.push(guard);
     }
     const bossPegs = [eye, ...guards];
+    // The guard ring rotates during the fight, so clear the whole orbit
+    // corridor (sampled) rather than only the six spawn spots.
+    const orbit = [];
+    for (let i = 0; i < 24; i += 1) {
+      const a = (i / 24) * Math.PI * 2;
+      orbit.push([Math.cos(a) * 1.9, -0.2 + Math.sin(a) * 2.2]);
+    }
     for (let i = pegs.length - 1; i >= 0; i -= 1) {
       const p = pegs[i];
       if (bossPegs.includes(p)) continue;
-      if (bossPegs.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < b.r + p.r + 0.06)) pegs.splice(i, 1);
+      const hitsBoss = bossPegs.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < b.r + p.r + 0.06);
+      const inOrbit = orbit.some(([x, y]) => Math.hypot(x - p.x, y - p.y) < PEG_R + 0.5);
+      if (hitsBoss || inOrbit) pegs.splice(i, 1);
     }
     pegs.forEach((p, index) => { p.id = index; });
   }

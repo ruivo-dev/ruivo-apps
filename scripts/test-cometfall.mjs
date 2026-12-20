@@ -9,6 +9,7 @@ import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
+import { ACHIEVEMENTS, unlock, cycleSkin } from "../apps/cometfall/unlocks.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -115,6 +116,40 @@ test("boss pegs never overlap other pegs", () => {
   }
 });
 
+test("the rotating guard ring never overlaps the vault", () => {
+  for (let stage = 5; stage <= 25; stage += 5) {
+    for (let seed = 0; seed < 5; seed += 1) {
+      const s = generateStage(stage, mulberry32(stage * 100 + seed));
+      const guards = s.pegs.filter((p) => p.type === "guard");
+      const others = s.pegs.filter((p) => p.type !== "guard");
+      assert.ok(guards.length > 0, `stage ${stage} guards`);
+      for (let step = 0; step < 16; step += 1) {
+        for (const g of guards) {
+          const a = (g.orbitAngle ?? 0) + step * 0.4;
+          const x = Math.cos(a) * 1.9;
+          const y = -0.2 + Math.sin(a) * 2.2;
+          for (const p of others) {
+            const d = Math.hypot(x - p.x, y - p.y);
+            assert.ok(d >= g.r + p.r - 0.03, `stage ${stage} seed ${seed}: guard overlaps ${p.type} at ${d.toFixed(2)}`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("boss drafts are luckier", () => {
+  const value = (cards) => cards.reduce((sum, c) => sum + (c.rarity === "epic" ? 3 : c.rarity === "rare" ? 2 : 1), 0);
+  let plain = 0;
+  let lucky = 0;
+  for (let seed = 0; seed < 120; seed += 1) {
+    const run = { mods: baseMods(), owned: new Map() };
+    plain += value(draft(run, mulberry32(seed)));
+    lucky += value(draft(run, mulberry32(seed), 2));
+  }
+  assert.ok(lucky > plain, `lucky ${lucky} vs plain ${plain}`);
+});
+
 test("draft runs dry only when every force is maxed", () => {
   const run = { mods: baseMods(), owned: new Map(UPGRADES.map((u) => [u.id, u.max])) };
   assert.equal(draft(run, mulberry32(1)).length, 0);
@@ -165,6 +200,29 @@ test("each anomaly applies exactly its declared rule", () => {
   // Run-level anomalies must not touch the board at all.
   assert.equal(sameBoard(generateStage(6, mulberry32(31), { forceAnomaly: byId("comet-rain") })), sameBoard(base));
   assert.equal(sameBoard(generateStage(6, mulberry32(31), { forceAnomaly: byId("twin-moons") })), sameBoard(base));
+});
+
+test("souvenirs unlock once, grant their skin and survive the save", () => {
+  const save = freshSave();
+  assert.equal(save.skins.selected, "ember");
+  assert.ok(unlock(save, "first-jackpot"));
+  assert.equal(unlock(save, "first-jackpot"), null, "unlocks are idempotent");
+  assert.ok(save.skins.unlocked.includes("rose"));
+  assert.equal(cycleSkin(save).id, "rose");
+  assert.equal(save.skins.selected, "rose");
+  assert.equal(ACHIEVEMENTS.length, 6);
+
+  // Hostile or stale save data falls back to Ember and known ids only.
+  const store = new Map();
+  store.getItem = () => JSON.stringify({
+    skins: { unlocked: ["ember", "nope", "azure"], selected: "nope" },
+    achievements: { "first-jackpot": true, hacked: true },
+  });
+  const loaded = loadSave(store);
+  assert.deepEqual(loaded.skins.unlocked, ["ember", "azure"]);
+  assert.equal(loaded.skins.selected, "ember");
+  assert.ok(loaded.achievements["first-jackpot"]);
+  assert.equal(loaded.achievements.hacked, undefined);
 });
 
 test("meta save banks runs, buys perks and survives corruption", () => {

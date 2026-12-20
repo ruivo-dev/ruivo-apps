@@ -107,8 +107,13 @@ world.hub = makeHub(meta);
 world.hubState = makeHubState(meta);
 
 // ---------------------------------------------------------------- world API
-world.addText = (x, y, str, color, size = 5) => {
-  world.texts.push({ x, y, str, color, size, life: 0.85, max: 0.85, vy: -22 });
+world.addText = (x, y, str, color, size = 5, owner = null) => {
+  if (owner) {
+    for (let i = world.texts.length - 1; i >= 0; i--) {
+      if (world.texts[i].owner === owner) world.texts.splice(i, 1);
+    }
+  }
+  world.texts.push({ x, y, str, color, size, owner, life: 0.38, max: 0.38, vy: -30 });
   if (world.texts.length > 48) world.texts.shift();
 };
 

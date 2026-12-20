@@ -11,6 +11,8 @@ import { createUI } from "./ui.js";
 import { createAudio } from "./audio.js";
 import { createGame } from "./game.js";
 import { loadSave, persist } from "./meta.js";
+import { VERSION, CHANGELOG } from "./version.js";
+import { cycleSkin, skinById } from "./unlocks.js";
 
 function boot() {
   const canvas = document.getElementById("scene");
@@ -29,7 +31,9 @@ function boot() {
   function applySettings() {
     document.body.classList.toggle("reduce-motion", save.settings.reduceMotion);
     view.setBloom(save.settings.bloom);
+    view.setPixel(save.settings.pixel !== false);
     view.setReducedMotion(save.settings.reduceMotion);
+    view.setSkin(skinById(save.skins.selected).color);
     audio.setMuted(save.settings.muted);
     ui.setMuted(save.settings.muted);
   }
@@ -46,12 +50,20 @@ function boot() {
     onMeta: () => { unlock(); game.showMeta(); },
     onMetaBack: () => game.backFromMeta(),
     onHowBack: () => ui.showTitle(save),
+    onLog: () => ui.showLog(VERSION, CHANGELOG, () => ui.showTitle(save)),
+    onLogPause: () => ui.showLog(VERSION, CHANGELOG, () => ui.showPause(save.settings)),
     onRetry: () => { unlock(); game.startRun(); },
     onHome: () => game.showTitle(),
     onResume: () => game.togglePause(),
     onQuit: () => game.abandon(),
     onPause: () => game.togglePause(),
     onMute: toggleMute,
+    onSkin: () => {
+      const skin = cycleSkin(save);
+      persist(save);
+      view.setSkin(skin.color);
+      ui.showTitle(save);
+    },
     onNudge: () => game.nudge(),
     onSetting: (key, value) => {
       save.settings[key] = value;

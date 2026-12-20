@@ -953,7 +953,6 @@ export class Enemy {
           s.tick = STATUS.burn.tick;
           const dmg = STATUS.burn.dmg * s.power;
           this.hp -= dmg;
-          world.addText(this.x + (this.vnoise(1) - 0.5) * 8, this.y - 10, `${Math.round(dmg)}`, STATUS.burn.color, 5);
           world.particles.spawn({ kind: 'spark', x: this.x, y: this.y - 2, vx: (this.vnoise(2) - 0.5) * 10, vy: -16, life: 0.4, color: STATUS.burn.color, hot: true, drag: 1.5 });
           if (this.hp <= 0 && !this.dead) { this.die(world, this.rng.next() * 6.28); return; }
         }
@@ -1020,7 +1019,7 @@ export class Enemy {
 
     const tint = this.elite ? AFFIXES[this.affix].tint : this.def.accent;
     const color = opts.crit ? '#ffe66d' : '#ffd9c4';
-    world.addText(this.x + (this.vnoise(5) - 0.5) * 6, this.y - 12, `${Math.round(total)}${opts.crit ? '!' : ''}`, color, opts.crit ? 7 : 5);
+    world.addText(this.x + (this.vnoise(5) - 0.5) * 6, this.y - this.r - 15, `${Math.round(total)}${opts.crit ? '!' : ''}`, color, opts.crit ? 7 : 5, this);
     if (blocked) world.addText(this.x, this.y - 18, 'BLOCK', '#8fd8ff', 5);
 
     world.particles.burst(this.x, this.y, {

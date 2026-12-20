@@ -96,7 +96,11 @@
         <span>Deepest <b id="best-stage">0</b></span>
         <span>Stardust <b id="title-dust">0</b></span>
       </div>
+      <button class="skin-btn" id="skin-btn" type="button" aria-label="Change comet skin">
+        <i id="skin-dot"></i><span id="skin-name">Ember</span>
+      </button>
       <button class="how-btn" id="how-btn" type="button">How to play</button>
+      <button class="how-btn" id="log-btn" type="button">Release ledger</button>
     </section>
 
     <!-- Upgrade draft -->
@@ -137,11 +141,13 @@
       <div class="menu">
         <button class="btn primary" id="resume-btn" type="button">Resume</button>
         <button class="btn" id="pause-meta-btn" type="button">Star forge</button>
+        <button class="btn ghost" id="pause-log-btn" type="button">Release ledger</button>
         <button class="btn ghost" id="quit-btn" type="button">Abandon run</button>
       </div>
       <div class="toggles">
         <label class="toggle"><input type="checkbox" id="opt-motion"> Reduce motion</label>
         <label class="toggle"><input type="checkbox" id="opt-bloom"> Bloom</label>
+        <label class="toggle"><input type="checkbox" id="opt-pixel"> Pixel mode</label>
       </div>
     </section>
 
@@ -151,6 +157,8 @@
       <h2 class="screen-title">Star <em>forge</em></h2>
       <p class="screen-sub">Spend stardust on permanent edges. Dust: <b id="meta-dust">0</b></p>
       <div class="perks" id="perks"></div>
+      <h3 class="meta-sub">Souvenirs <b id="ach-count">0/6</b></h3>
+      <div class="achievements" id="achievements"></div>
       <button class="btn primary" id="meta-back-btn" type="button">Back</button>
     </section>
 
@@ -163,9 +171,20 @@
         <li>Every peg you strike charges the <b>combo multiplier</b>. Keep the comet alive to keep it climbing.</li>
         <li>Break every glowing <b>ward</b> to clear the stage. Cyan crystals feed the <b>jackpot</b>.</li>
         <li><b>Nudge</b> (N or the button) tilts the board to save a falling comet or force a cluster. Limited charges.</li>
+        <li>A comet that drains through the sliding <b>vault gate</b> is recovered. It catches twice per stage.</li>
+        <li>Some chambers carry an <b>anomaly</b> - a rule twist shown under the HUD. Read it before you drop.</li>
         <li>Clear a stage to draft a <b>force</b> and descend. Out of comets, the run ends.</li>
       </ol>
       <button class="btn primary" id="how-back-btn" type="button">Got it</button>
+    </section>
+
+    <!-- Release ledger -->
+    <section id="log-screen" class="screen log-screen">
+      <p class="eyebrow">Vault record</p>
+      <h2 class="screen-title">Release <em>ledger</em></h2>
+      <p class="screen-sub">Cometfall <b id="log-version">v0.0.0</b></p>
+      <div class="log-list" id="log-list"></div>
+      <button class="btn primary" id="log-back-btn" type="button">Back</button>
     </section>
 
     <div class="fatal" id="fatal" hidden>

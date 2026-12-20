@@ -3,6 +3,20 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Cometfall 0.3.0 — 2026-12-20
+
+- Pixel mode (CF-017): the 3D vault renders into a half-resolution target,
+  upscaled nearest-neighbour and quantised to 26 levels with a 4x4 Bayer
+  dither on the pixel grid; the DOM HUD stays crisp. Pause-menu toggle,
+  persisted in the save.
+- Souvenirs (CF-015): five comet skins and six achievements. Skins unlock with
+  achievements, are selectable on the title, and only retint the comet.
+- Warden boss pass (CF-011): the guard ring orbits (the orbit corridor is
+  cleared at generation), the eye pulses, and boss clears bias the next draft
+  toward rare/epic forces.
+- Force sigil draft cards and feel details: peg hit-kick, drain near-miss
+  feedback, segmented combo gauge.
+
 ## Cometfall 0.2.0 — 2026-12-20
 
 - Vault anomalies (CF-014): six per-stage rule twists rolled from the stage

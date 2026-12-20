@@ -7,8 +7,9 @@
  */
 
 import { todayKey } from "./meta.js";
+import { ACHIEVEMENTS, skinById } from "./unlocks.js";
 
-const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen"];
+const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen", "log-screen"];
 
 export function createUI() {
   const $ = (id) => document.getElementById(id);
@@ -46,6 +47,7 @@ export function createUI() {
   const last = {};
   let draftPick = null;
   let lastFocus = null;
+  let logBack = null;
 
   function openScreen(id) {
     for (const s of SCREENS) $(s)?.classList.toggle("open", s === id);
@@ -95,12 +97,19 @@ export function createUI() {
       refs.wards.textContent = s.wards;
     }
     if (s.mult !== last.mult || s.prism !== last.prism) {
+      const prev = last.mult ?? 1;
       last.mult = s.mult;
       last.prism = s.prism;
       refs.comboMult.textContent = `×${Number(s.mult.toFixed(1))}${s.prism ? " ◆" : ""}`;
       refs.comboMult.style.color = s.prism ? "var(--crystal)" : "";
       refs.comboWrap.classList.toggle("bump", s.mult > 1);
       setTimeout(() => refs.comboWrap.classList.remove("bump"), 130);
+      if (s.mult >= 2 && Math.floor(s.mult) > Math.floor(prev)) {
+        refs.comboWrap.classList.remove("milestone");
+        void refs.comboWrap.offsetWidth;
+        refs.comboWrap.classList.add("milestone");
+        setTimeout(() => refs.comboWrap.classList.remove("milestone"), 520);
+      }
     }
     if (s.comboFill !== last.comboFill) {
       last.comboFill = s.comboFill;
@@ -201,6 +210,11 @@ export function createUI() {
     const daily = $("daily-btn");
     const fresh = save.daily.date === todayKey();
     daily.textContent = fresh && save.daily.best ? `Daily drop · ${save.daily.best.toLocaleString("en-US")} ✓` : "Daily drop";
+    const skin = skinById(save.skins?.selected);
+    const hex = `#${skin.color.toString(16).padStart(6, "0")}`;
+    $("skin-dot").style.background = hex;
+    $("skin-dot").style.color = hex;
+    $("skin-name").textContent = skin.name;
     openScreen("title-screen");
     setPlayChrome(false);
   }
@@ -213,12 +227,12 @@ export function createUI() {
       btn.type = "button";
       btn.className = `card ${card.rarity}`;
       const stacks = owned.get(card.id) ?? 0;
+      const pips = Array.from({ length: card.max }, (_, pip) => `<i class="${pip < stacks ? "on" : ""}"></i>`).join("");
       btn.innerHTML = `
-        <span class="rarity">${card.rarity}</span>
-        <span class="icon">${card.icon}</span>
+        <span class="sigil"><span class="icon">${card.icon}</span></span>
         <h3>${card.name}</h3>
         <p>${card.desc}</p>
-        ${stacks ? `<span class="stacks">owned ×${stacks} · max ${card.max}</span>` : `<span class="stacks">new force</span>`}
+        <span class="pips" aria-label="${stacks} of ${card.max} owned">${pips}</span>
         <span class="key">${i + 1}</span>`;
       btn.addEventListener("click", () => choose(card));
       wrap.appendChild(btn);
@@ -234,6 +248,12 @@ export function createUI() {
   }
 
   function keydown(event) {
+    if (event.key === "Escape" && logBack) {
+      closeLog();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (!draftPick) return;
     const index = Number(event.key) - 1;
     if (index >= 0 && index < 3) {
@@ -289,6 +309,7 @@ export function createUI() {
   function showPause(settings) {
     $("opt-motion").checked = Boolean(settings.reduceMotion);
     $("opt-bloom").checked = settings.bloom !== false;
+    $("opt-pixel").checked = settings.pixel !== false;
     openScreen("pause-screen");
   }
 
@@ -319,11 +340,43 @@ export function createUI() {
       }
     };
     render();
+    const achWrap = $("achievements");
+    const owned = ACHIEVEMENTS.filter((a) => save.achievements?.[a.id]).length;
+    $("ach-count").textContent = `${owned}/${ACHIEVEMENTS.length}`;
+    achWrap.innerHTML = "";
+    for (const ach of ACHIEVEMENTS) {
+      const on = Boolean(save.achievements?.[ach.id]);
+      const node = document.createElement("span");
+      node.className = `ach ${on ? "on" : ""}`;
+      node.innerHTML = `<i>${ach.icon}</i><span><b>${ach.name}</b><small>${ach.desc}</small></span>`;
+      achWrap.appendChild(node);
+    }
     openScreen("meta-screen");
   }
 
   function showHow() {
     openScreen("how-screen");
+  }
+
+  function showLog(version, entries, onBack) {
+    $("log-version").textContent = `v${version}`;
+    const wrap = $("log-list");
+    wrap.innerHTML = "";
+    for (const entry of entries) {
+      const block = document.createElement("article");
+      block.className = "log-entry";
+      const notes = entry.notes.map((note) => `<li>${note}</li>`).join("");
+      block.innerHTML = `<h3>v${entry.version}</h3><ul>${notes}</ul>`;
+      wrap.appendChild(block);
+    }
+    logBack = onBack;
+    openScreen("log-screen");
+  }
+
+  function closeLog() {
+    const back = logBack;
+    logBack = null;
+    back?.();
   }
 
   function bind(handlers) {
@@ -336,20 +389,25 @@ export function createUI() {
     on("meta-back-btn", handlers.onMetaBack);
     on("how-btn", () => showHow());
     on("how-back-btn", handlers.onHowBack);
+    on("log-btn", handlers.onLog);
+    on("pause-log-btn", handlers.onLogPause);
+    on("log-back-btn", closeLog);
     on("retry-btn", handlers.onRetry);
     on("home-btn", handlers.onHome);
     on("resume-btn", handlers.onResume);
     on("quit-btn", handlers.onQuit);
     on("pause-btn", handlers.onPause);
     on("mute-btn", handlers.onMute);
+    on("skin-btn", handlers.onSkin);
     on("nudge-btn", handlers.onNudge);
     on("share-btn", copyShare);
     on("opt-motion", (e) => handlers.onSetting("reduceMotion", e.target.checked));
     on("opt-bloom", (e) => handlers.onSetting("bloom", e.target.checked));
+    on("opt-pixel", (e) => handlers.onSetting("pixel", e.target.checked));
   }
 
   return {
     refs, bind, setHUD, banner, toast, popup, setHint, setMuted, setPlayChrome,
-    showTitle, showDraft, showGameOver, showPause, showMeta, showHow, openScreen, closeScreens,
+    showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, openScreen, closeScreens,
   };
 }

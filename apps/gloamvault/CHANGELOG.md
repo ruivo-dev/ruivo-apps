@@ -1,5 +1,14 @@
 # Gloamvault changelog
 
+## 0.19.0 - 2026-12-20
+
+- Enemies no longer stack on one another: bodies push each other apart, and
+  bosses push but are never pushed.
+- Enemy attacks now glint and chime just before they land, so telegraphs are
+  readable even in a crowd.
+- Persistent low-life vignette below 25% HP.
+- The HP bar has a lagging trail behind the fill, so each hit reads as a
+  slice instead of a jump.
 ## 0.18.0 - 2026-12-20
 
 - Accessibility settings persisted in save: screen-shake intensity (full /

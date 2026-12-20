@@ -1,0 +1,25 @@
+/* KAGAMI shell. The canvas backing store is fixed at 480x270 art pixels; only
+   its CSS size changes, always by a whole-number factor (set in JS), so every
+   art pixel stays a square block at any window size. */
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #0b0a12;
+  overflow: hidden;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+#view {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  outline: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}

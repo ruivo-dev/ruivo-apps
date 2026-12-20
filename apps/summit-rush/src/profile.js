@@ -17,6 +17,7 @@ export function defaultProfile() {
     selectedMap: MAPS[0].id,
     selectedLivery: {},
     daily: { date: null, best: 0 },
+    missions: {},
     settings: { reducedMotion: false },
   };
 }
@@ -73,12 +74,20 @@ export function grantRun(profile, run) {
   const xpGained =
     Math.round((run.distance || 0) / 8) +
     (run.rings || 0) * 20 +
-    (run.finished ? 150 : 0);
+    (run.finished ? 150 : 0) +
+    (run.missionXp || 0);
 
   p.xp = (p.xp || 0) + xpGained;
   p.runs = (p.runs || 0) + 1;
   p.rings = (p.rings || 0) + (run.rings || 0);
   p.level = levelForXp(p.xp);
+
+  if (run.missions?.length) {
+    p.missions = p.missions || {};
+    const done = new Set(p.missions[run.mapId] || []);
+    for (const id of run.missions) done.add(id);
+    p.missions[run.mapId] = [...done];
+  }
 
   const best = p.bestByMap[run.mapId] || { score: 0, distance: 0 };
   best.score = Math.max(best.score || 0, run.score || 0);

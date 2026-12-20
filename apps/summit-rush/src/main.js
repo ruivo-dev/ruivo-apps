@@ -9,6 +9,7 @@ import { Hud } from "./hud.js";
 import { Sound } from "./audio.js";
 import { CHARACTERS, characterById, liveryColors } from "./characters.js";
 import { MAPS, mapById, mapProgressSummary } from "./maps.js";
+import { missionsFor, completedMissionIds } from "./missions.js";
 import {
   loadProfile,
   saveProfile,
@@ -33,6 +34,8 @@ import { createSpeedBlurPass, createDofPass, setSpeed as setFxSpeed, speedToAmou
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
 import { dailyEntry } from "./daily.js";
 import { Avalanche } from "./avalanche.js";
+import { AdaptiveResolution } from "./quality.js";
+import { FlyerCrowd } from "./npcs.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -119,6 +122,16 @@ if (lowPower) {
   dofPass.enabled = false;
 }
 
+// Adaptive resolution: start at the sharpest ratio this device can show and
+// step down only if frames actually miss the budget (then back up when they
+// recover). Trades post pixels, never gameplay.
+const maxRatio = Math.min(devicePixelRatio, lowPower ? 2 : 1.5);
+const resSteps = [...new Set([1, 1.25, 1.5, maxRatio].filter((r) => r <= maxRatio + 1e-3))].sort((a, b) => a - b);
+const adaptive = new AdaptiveResolution({
+  steps: resSteps,
+  onChange: (ratio) => composer.setPixelRatio(ratio),
+});
+
 // Each mountain gets its own time of day (maps.js climate.hour).
 function applyMapSky(map) {
   const hour = map.climate?.hour;
@@ -203,6 +216,12 @@ function renderPickers() {
     }),
     selectedCharacter: profile.selectedCharacter,
     selectedMap: profile.selectedMap,
+    missions: missionsFor(mapById(profile.selectedMap)).map((m) => ({
+      id: m.id,
+      title: m.title,
+      xp: m.xp,
+      done: completedMissionIds(profile, profile.selectedMap).has(m.templateId),
+    })),
     onCharacter: (id) => {
       profile.selectedCharacter = id;
       saveProfile(profile);
@@ -232,6 +251,8 @@ function renderPickers() {
 // Boot the first mountain and flyer behind the menu.
 ensureWorld(currentMap);
 setFlyer(characterById(profile.selectedCharacter));
+const crowd = new FlyerCrowd(scene, 3);
+crowd.reset(player);
 const flyerPortraits = renderFlyerPortraits(CHARACTERS, 320, (c) => liveryColors(c, profile.selectedLivery?.[c.id]));
 renderPickers();
 
@@ -254,11 +275,49 @@ let lastTrick = false;
 let trickChain = 0;
 let lastTrickAt = 0;
 let activeTrickName = "Trick";
+let proxMult = 1;
+let ridePoints = 0;
+let ringLine = 0; // consecutive rings hit in the current line
+let expectedRing = 0; // index of the next ring the line needs
+let linesCleared = 0;
+let longestChain = 1;
+let rideTime = 0;
+let bestTrick = { name: "", pts: 0 };
+let activeMissions = [];
+let riskyRings = 0;
+let tricksLanded = 0;
+let avalancheOutran = 0;
+let lowLineTime = 0;
+let kickerCooldown = 0;
+const LINE_LEN = 5;
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
 
 function chainMultiplier() {
   return Math.max(1, Math.min(chain, CHAIN_MAX));
+}
+
+// Mid-run mission check: completing one flashes and tops up the flow meter.
+const missionStats = { rings: 0, riskyRings: 0, tricks: 0, lines: 0, rideTime: 0, avalancheOutran: 0, lowLineTime: 0, topSpeed: 0 };
+function checkMissions() {
+  Object.assign(missionStats, {
+    rings,
+    riskyRings,
+    tricks: tricksLanded,
+    lines: linesCleared,
+    rideTime,
+    avalancheOutran,
+    lowLineTime,
+    topSpeed,
+  });
+  for (const m of activeMissions) {
+    if (m.completed) continue;
+    if ((missionStats[m.metric] || 0) < m.target) continue;
+    m.completed = true;
+    m.newly = true;
+    hud.flashRing(`MISSION ${m.title}`);
+    player.chargeSurge(0.2);
+  }
 }
 
 function startRun(daily = null) {
@@ -284,6 +343,23 @@ function startRun(daily = null) {
   lastTrick = false;
   trickChain = 0;
   lastTrickAt = 0;
+  proxMult = 1;
+  ridePoints = 0;
+  ringLine = 0;
+  expectedRing = 0;
+  linesCleared = 0;
+  longestChain = 1;
+  rideTime = 0;
+  bestTrick = { name: "", pts: 0 };
+  riskyRings = 0;
+  tricksLanded = 0;
+  avalancheOutran = 0;
+  lowLineTime = 0;
+  kickerCooldown = 0;
+  // Three goals for this mountain; ones already earned stay checked.
+  const doneMissions = completedMissionIds(profile, currentMap.id);
+  activeMissions = missionsFor(currentMap).map((m) => ({ ...m, completed: doneMissions.has(m.templateId) }));
+  crowd.reset(player);
 
   // Personal-best ghost (skipped on daily runs: different seed each day).
   ghostPlayer?.dispose();
@@ -332,12 +408,16 @@ function endRun(finished) {
     activeDaily = null;
   }
 
+  const newMissions = activeMissions.filter((m) => m.newly);
+  const missionXp = newMissions.reduce((sum, m) => sum + m.xp, 0);
   const result = grantRun(profile, {
     mapId: currentMap.id,
     distance,
     rings,
     score,
     finished,
+    missions: newMissions.map((m) => m.templateId),
+    missionXp,
   });
   profile = result.profile;
   saveProfile(profile);
@@ -359,6 +439,13 @@ function endRun(finished) {
     level: profile.level,
     levelUp: result.levelUps > 0,
     unlocks: result.unlocked.map((u) => u.name),
+    highlights: [
+      ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
+      bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
+      longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
+      linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
+      rideTime > 0.5 ? `avalanche ride ${rideTime.toFixed(0)}s` : null,
+    ].filter(Boolean),
   });
   if (finished) sound.finish();
   else sound.crash();
@@ -409,6 +496,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const rawDt = Math.min((now - last) / 1000, 0.05);
   last = now;
+  adaptive.sample(rawDt * 1000);
   input.update();
 
   // Outro timing: hit-stop + slow-mo after a crash, auto-flare after a finish.
@@ -435,6 +523,41 @@ function frame(now) {
 
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
+    crowd.update(dt, player, now * 0.001);
+
+    // Low-line risk: the closer to the slope, the bigger the score multiplier
+    // (and the faster the flow meter charges).
+    const proxT = THREE.MathUtils.clamp(1 - player.altitude / 120, 0, 1);
+    proxMult = 1 + proxT * 2;
+    if (proxT > 0.5) lowLineTime += dt;
+    if (proxT > 0 && player.alive) player.chargeSurge(dt * 0.12 * proxT);
+
+    // Terrain as a toy: thermal columns lift you (world applies the lift) and
+    // pay; ridge lips launch you when you cross them low and fast.
+    const lift = world.updraftAt(player.pos.x, player.pos.z, player.pos.y);
+    if (lift > 0 && player.alive) {
+      player.chargeSurge(dt * 0.4 * lift);
+      stylePoints += dt * 60 * lift;
+      hud.showHint("thermal", "Thermal column - ride it up for height");
+    }
+    kickerCooldown = Math.max(0, kickerCooldown - dt);
+    if (player.alive && kickerCooldown <= 0 && player.speed > 45 && player.altitude < 20) {
+      const x = player.pos.x;
+      const z = player.pos.z;
+      const h0 = heightAt(x, z);
+      // Convex break: the ground falls away faster ahead than behind.
+      const slopeAhead = (h0 - heightAt(x, z - 22)) / 22;
+      const slopeBehind = (heightAt(x, z + 22) - h0) / 22;
+      if (slopeAhead > 0.35 && slopeAhead > slopeBehind + 0.15) {
+        kickerCooldown = 2.5;
+        player.applyKicker();
+        player.chargeSurge(0.15);
+        stylePoints += 150;
+        hud.flashRing("KICKER! +150");
+        hud.showHint("kicker", "Ridge lip - stay low to launch off it");
+        sound.nearMiss();
+      }
+    }
 
     // Avalanche pressure: it chases from behind, rewards the outrun.
     if (avalanche) {
@@ -451,8 +574,15 @@ function frame(now) {
       }
       if (avalanche.outran && !avalanche._rewarded) {
         avalanche._rewarded = true;
+        avalancheOutran = 1;
         stylePoints += 500;
         hud.flashRing("OUTRAN IT! +500");
+      }
+      // Riding the pressure wave: staying close to the wall pays.
+      if (avalanche.ride > 0.05) {
+        player.chargeSurge(dt * 0.5 * avalanche.ride);
+        ridePoints += dt * 40 * avalanche.ride;
+        rideTime += dt;
       }
     }
 
@@ -467,9 +597,11 @@ function frame(now) {
       trickChain = now - lastTrickAt < 5000 ? trickChain + 1 : 1;
       lastTrickAt = now;
       const mult = Math.min(trickChain, 5);
-      const pts = (150 + Math.round(player.speed * 2)) * mult;
+      const pts = Math.round((150 + Math.round(player.speed * 2)) * mult * proxMult);
       stylePoints += pts;
       hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
+      if (pts > bestTrick.pts) bestTrick = { name: `${activeTrickName}${mult > 1 ? ` ×${mult}` : ""}`, pts };
+      tricksLanded++;
       player.chargeSurge(0.14);
     }
     lastTrick = player.trickActive;
@@ -485,20 +617,41 @@ function frame(now) {
       chain = now - chainAt < CHAIN_WINDOW ? chain + 1 : 1;
       chainAt = now;
       rings++;
-      const bonus = 250 * chainMultiplier();
+      if (ring.risky) riskyRings++;
+      longestChain = Math.max(longestChain, chain);
+      ringLine++;
+      expectedRing = ring.index + 1;
+      const bonus = Math.round(250 * chainMultiplier() * proxMult);
       ringPoints += bonus;
       player.chargeSurge(ring.risky ? 0.16 : ring.boost ? 0.12 : 0.09);
-      if (ring.boost) {
+      if (ringLine >= LINE_LEN) {
+        // A full line is a slalom clean: pay it like one.
+        const lineBonus = Math.round(1000 * chainMultiplier() * proxMult);
+        stylePoints += lineBonus;
+        linesCleared++;
+        ringLine = 0;
+        player.chargeSurge(0.12);
+        hud.flashRing(`LINE CLEAR +${lineBonus}`);
+      } else if (ring.boost) {
         player.applyBoost();
-        hud.flashRing(`BOOST! +${bonus}`);
+        hud.flashRing(`BOOST! ${ringLine}/${LINE_LEN} +${bonus}`);
         hud.showHint("boost", "Boost gates launch you skyward");
       } else {
-        hud.flashRing(chain > 1 ? `RING ×${chainMultiplier()} +${bonus}` : `RING +${bonus}`);
+        hud.flashRing(`RING ${ringLine}/${LINE_LEN} +${bonus}`);
       }
       hud.showHint("ring", "Chain rings within 5s to multiply them");
       sound.ring();
     } else if (performance.now() - chainAt > CHAIN_WINDOW && chain > 0) {
       chain = 0;
+    }
+
+    // A ring slipping behind you breaks the line.
+    if (ringLine > 0) {
+      const next = world.rings[expectedRing];
+      if (next && !next.passed && player.pos.z < next.center.z - 30) {
+        if (ringLine >= 2) hud.flashRing("LINE LOST");
+        ringLine = 0;
+      }
     }
 
     // Near misses keep the chain alive (and score a little).
@@ -511,10 +664,12 @@ function frame(now) {
 
     distance = Math.max(distance, COURSE.startZ - player.pos.z);
     topSpeed = Math.max(topSpeed, player.speed * 3.6);
-    score = Math.round(distance) + ringPoints + stylePoints + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
+    score = Math.round(distance) + ringPoints + stylePoints + Math.round(ridePoints) + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
+    checkMissions();
     hud.update({
       speedKmh: player.speed * 3.6,
       altitude: player.altitude,
+      prox: proxMult,
       score,
       distance,
       rings,
@@ -584,6 +739,11 @@ window.__summitRush = {
   chase,
   centerX,
   heightAt,
+  quality: adaptive,
+  crowd,
+  hud,
+  endRun,
+  get prox() { return proxMult; },
   get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },

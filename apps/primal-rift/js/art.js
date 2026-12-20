@@ -127,12 +127,22 @@ export function drawPlayer(ctx, p, time) {
   const L = HERO_LOOK[key];
   const step = p.moving ? Math.sin(time * 12) : 0;
   const bob = p.moving ? Math.round(step) * 0.5 : Math.sin(time * 3) * 0.4;
-  const x = Math.round(p.x);
-  const y = Math.round(p.y + bob);
+
+  // commit the body to the swing: lean in through the active window, less
+  // pull-back on later chain hits so the combo flows instead of resetting
+  let leanX = 0, leanY = 0;
+  if (p.atk && p.atk.t >= 0) {
+    const ph = swingPhase(p);
+    const commit = (ph.phase === 'wind' ? ph.k * 0.55 : ph.k) * (p.atk.chain === 0 ? 1 : 0.55);
+    leanX = Math.cos(p.atk.angle) * commit * 5.0;
+    leanY = Math.sin(p.atk.angle) * commit * 3.0;
+  }
+  const x = Math.round(p.x + leanX);
+  const y = Math.round(p.y + bob + leanY);
   const a = p.dirAngle || 0;
   const face = Math.cos(a) >= 0 ? 1 : -1;
 
-  shadow(ctx, x, y + 7, L.stance + 2, 2, 0.45);
+  shadow(ctx, Math.round(p.x), Math.round(p.y) + 7, L.stance + 2, 2, 0.45);
 
   // dash after-images
   for (const t of p.trail || []) {
@@ -298,21 +308,59 @@ function tierSpark(ctx, tx, ty, el, tier, time) {
   }
 }
 
+export function swingPhase(p) {
+  const atk = p.atk;
+  const c = p.chain && p.chain[Math.min(atk.chain, p.chain.length - 1)];
+  if (!c) return { k: 1, speed: 0, phase: 'active' };
+  const t = atk.t;
+  const cont = atk.chain > 0 ? 0.35 : 0;
+  if (t < c.a0) {
+    const w = t / Math.max(0.001, c.a0);
+    const start = atk.chain > 0 ? cont : -0.28;
+    return { k: start * (1 - w), speed: 0.35, phase: 'wind' };
+  }
+  if (t <= c.a1) {
+    const prog = (t - c.a0) / Math.max(0.001, c.a1 - c.a0);
+    return { k: cont + (1 - cont) * prog, speed: 1, phase: 'active' };
+  }
+  const r = Math.min(1, (t - c.a1) / 0.14);
+  const hold = r < 0.35 ? 0 : (r - 0.35) / 0.65;
+  return { k: 1 + hold * 0.22, speed: 1 - hold * 0.85, phase: 'follow' };
+}
+
 function drawBlade(ctx, x, y, el, L, time, p, a, swinging) {
   const atk = p.atk;
   let aim = a + 0.9;
   let len = 9;
   if (swinging && atk.dur > 0) {
-    const k = Math.min(1, atk.t / atk.dur);
-    aim = atk.angle - 1.15 + k * 2.3;
-    len = 11 + (atk.chain === 2 ? 3 : 0) - k * 2;
-    // slash wake, brightest on the leading edge
-    for (let i = 0; i < 4; i++) {
-      const aa = aim - i * 0.14;
-      ctx.globalAlpha = (1 - i / 4) * 0.65;
-      pxLine(ctx, x + Math.cos(aa) * 4, y - 2 + Math.sin(aa) * 4,
-        x + Math.cos(aa) * len, y - 2 + Math.sin(aa) * len, i > 1 ? 1 : 2, el.light);
+    const ph = swingPhase(p);
+    const span = atk.chain === 2 ? 1.5 : 1.25;
+    aim = atk.angle - span + ph.k * span * 2;
+    const cd = p.chain && p.chain[Math.min(atk.chain, p.chain.length - 1)];
+    const reach = cd ? Math.min(30, Math.max(14, cd.reach * 0.82)) : 16;
+    const bladeLen = cd ? Math.min(17, 11 + cd.dmg * 0.22) : 12;
+
+    // crescent wake: a tapered band along the arc, thin at the tail and
+    // fullest at the blade, so it reads as slashed air rather than a spear
+    const steps = 14;
+    const trailSpan = 1.2;
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1);
+      const aa = aim - (1 - t) * trailSpan;
+      const outer = 5 + t * (reach - 5);
+      const inner = outer - (1.5 + t * 5.5);
+      ctx.globalAlpha = t * t * (0.12 + ph.speed * 0.5);
+      pxLine(ctx, x + Math.cos(aa) * inner, y - 2 + Math.sin(aa) * inner,
+        x + Math.cos(aa) * outer, y - 2 + Math.sin(aa) * outer,
+        t > 0.75 ? 2 : 1,
+        t > 0.85 ? '#ffffff' : t > 0.5 ? el.light : el.color);
     }
+    // the blade itself: fixed length, hot core
+    ctx.globalAlpha = 1;
+    pxLine(ctx, x + Math.cos(aim) * 3, y - 2 + Math.sin(aim) * 3,
+      x + Math.cos(aim) * bladeLen, y - 2 + Math.sin(aim) * bladeLen, 2, '#ffffff');
+    pxLine(ctx, x + Math.cos(aim) * 3, y - 2 + Math.sin(aim) * 3,
+      x + Math.cos(aim) * (bladeLen - 2), y - 2 + Math.sin(aim) * (bladeLen - 2), 1, el.light);
     ctx.globalAlpha = 1;
   }
   const hx = x + Math.cos(aim) * 3, hy = y - 2 + Math.sin(aim) * 3;
@@ -329,9 +377,9 @@ function drawBlade(ctx, x, y, el, L, time, p, a, swinging) {
 
 function drawFist(ctx, x, y, el, L, time, p, a, swinging) {
   const atk = p.atk;
-  const k = swinging && atk.dur > 0 ? Math.min(1, atk.t / atk.dur) : 0;
+  const ph = swinging && atk.dur > 0 ? swingPhase(p) : { k: 0, speed: 0, phase: 'idle' };
   const aim = swinging ? atk.angle : a;
-  const ext = swinging ? 5 + Math.sin(k * Math.PI) * 10 : 4;
+  const ext = swinging ? Math.max(2, 4 + ph.k * 10) : 4;
 
   for (const off of [-0.42, 0.42]) {
     const aa = aim + off;
@@ -343,12 +391,12 @@ function drawFist(ctx, x, y, el, L, time, p, a, swinging) {
     pxRect(ctx, gx - 1, gy + 1, 3, 1, '#3a2c1c');
   }
 
-  if (swinging && k > 0.3) {
+  if (swinging && ph.speed > 0.2) {
     const cx = x + Math.cos(aim) * 9;
     const cy = y - 2 + Math.sin(aim) * 9;
-    ctx.globalAlpha = (1 - k) * 0.8;
-    pxRing(ctx, cx, cy, 6 + k * 5, el.light);
-    if (atk.chain === 2) pxRing(ctx, cx, cy, 9 + k * 6, el.color);
+    ctx.globalAlpha = ph.speed * 0.8;
+    pxRing(ctx, cx, cy, 6 + ph.speed * 5, el.light);
+    if (atk.chain === 2) pxRing(ctx, cx, cy, 9 + ph.speed * 6, el.color);
     ctx.globalAlpha = 1;
   }
 
@@ -356,7 +404,7 @@ function drawFist(ctx, x, y, el, L, time, p, a, swinging) {
 }
 
 function drawWand(ctx, x, y, el, L, time, p, a, swinging) {
-  const k = swinging && p.atk.dur > 0 ? Math.min(1, p.atk.t / p.atk.dur) : 0;
+  const ph = swinging && p.atk.dur > 0 ? swingPhase(p) : { k: 0, speed: 0 };
   const aim = swinging ? p.atk.angle : a;
   const tipX = x + Math.cos(aim) * 10;
   const tipY = y - 2 + Math.sin(aim) * 10;
@@ -366,9 +414,9 @@ function drawWand(ctx, x, y, el, L, time, p, a, swinging) {
   pxCircle(ctx, tipX, tipY, 2, el.color);
   pxRect(ctx, tipX, tipY, 1, 1, '#ffffff');
 
-  if (k > 0) {
-    ctx.globalAlpha = 1 - k;
-    pxRing(ctx, tipX, tipY, 4 + k * 5, el.light);
+  if (ph.speed > 0) {
+    ctx.globalAlpha = ph.speed;
+    pxRing(ctx, tipX, tipY, 4 + ph.speed * 5, el.light);
     ctx.globalAlpha = 1;
   }
   // idle arc between the wand tip and the hand
@@ -380,8 +428,8 @@ function drawWand(ctx, x, y, el, L, time, p, a, swinging) {
 
 function drawScythe(ctx, x, y, el, L, time, p, a, swinging) {
   const atk = p.atk;
-  const k = swinging && atk.dur > 0 ? Math.min(1, atk.t / atk.dur) : 0;
-  const aim = swinging ? atk.angle - 1.0 + k * 2.0 : a + 0.7;
+  const ph = swinging && atk.dur > 0 ? swingPhase(p) : { k: 1, speed: 0 };
+  const aim = swinging ? atk.angle - 1.3 + ph.k * 2.6 : a + 0.7;
   const len = 13;
 
   pxLine(ctx, x, y - 1, x + Math.cos(aim) * len, y - 1 + Math.sin(aim) * len, 1, L.metalD);
@@ -392,9 +440,9 @@ function drawScythe(ctx, x, y, el, L, time, p, a, swinging) {
     const r = 6 - Math.abs(i - 2);
     pxLine(ctx, tipX, tipY, tipX + Math.cos(aa) * r, tipY + Math.sin(aa) * r, 2, i === 2 ? el.light : el.color);
   }
-  if (swinging && k > 0.2) {
-    ctx.globalAlpha = (1 - k) * 0.6;
-    pxRing(ctx, x, y - 1, 10 + k * 8, el.light);
+  if (swinging && ph.speed > 0.15) {
+    ctx.globalAlpha = ph.speed * 0.6;
+    pxRing(ctx, x, y - 1, 10 + ph.speed * 8, el.light);
     ctx.globalAlpha = 1;
   }
   tierSpark(ctx, tipX, tipY, el, p.tier, time);
@@ -490,15 +538,18 @@ export function drawEnemy(ctx, e, time) {
   const seed = e.seed || 0;
   const floaty = e.type === 'wisp' || e.type === 'shade';
   const bob = Math.sin(time * 5 + seed) * (floaty ? 1.5 : 0.5);
-  const x = Math.round(e.x);
+  const rec = Math.min(1, (e.hitT || 0) * 10);
+  const x = Math.round(e.x + Math.max(-5, Math.min(5, (e.kx || 0) * 0.035)) * rec);
   const y = Math.round(e.y + bob);
   const face = e.face || 1;
 
   shadow(ctx, x, Math.round(e.y + r + 2), r + (e.type === 'brute' ? 3 : 0), 2, floaty ? 0.3 : 0.42);
 
   if (e.hitT > 0) {
-    ctx.globalAlpha = 0.75;
-    pxCircle(ctx, x, y, r + 2, '#ffe0c0');
+    const k = Math.min(1, e.hitT * 8);
+    ctx.globalAlpha = k * 0.85;
+    pxRing(ctx, x, y, r + 1, '#ffe0c0');
+    pxRing(ctx, x, y, r + 2, '#ffa860');
     ctx.globalAlpha = 1;
   }
 

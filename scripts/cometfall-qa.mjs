@@ -26,7 +26,7 @@ try {
 }
 
 const args = process.argv.slice(2);
-const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, out: "/tmp/opencode/cometfall-qa" };
+const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, out: "/tmp/opencode/cometfall-qa" };
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--stage") opts.stage = Number(args[++i]) || 0;
   else if (args[i] === "--anomaly") opts.anomaly = args[++i] ?? "";
@@ -36,6 +36,7 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--fast") opts.fast = true;
   else if (args[i] === "--smart") opts.smart = true;
   else if (args[i] === "--daily") opts.daily = true;
+  else if (args[i] === "--gate") opts.gate = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
 fs.mkdirSync(opts.out, { recursive: true });
@@ -131,8 +132,59 @@ await page.waitForTimeout(6000);
 
 if (opts.stage) {
   await shot(`stage-${opts.stage}-aim`);
+  if (opts.stage % 5 === 0) {
+    // The Warden's guard ring must actually orbit while aiming.
+    const orbit = await page.evaluate(async () => {
+      const g = window.cometfall.game.state.stage.pegs.find((p) => p.type === "guard" && p.alive);
+      const before = { x: g.x, y: g.y };
+      await new Promise((r) => setTimeout(r, 700));
+      return { before, after: { x: g.x, y: g.y } };
+    });
+    const moved = Math.hypot(orbit.after.x - orbit.before.x, orbit.after.y - orbit.before.y) > 0.01;
+    console.log(JSON.stringify({ guardOrbit: { ...orbit, moved } }));
+    if (!moved) errors.push("guard ring did not orbit");
+  }
 } else {
   await shot("title");
+  if (!opts.daily && !opts.gate) {
+    // Release ledger: opens from the title, shows the version, closes on Escape.
+    await page.click("#log-btn");
+    await page.waitForTimeout(500);
+    await shot("release-ledger");
+    const ledger = await page.evaluate(() => ({
+      open: document.getElementById("log-screen").classList.contains("open"),
+      version: document.getElementById("log-version").textContent,
+      entries: document.querySelectorAll("#log-list .log-entry").length,
+    }));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    ledger.closed = await page.evaluate(() => !document.getElementById("log-screen").classList.contains("open"));
+    console.log(JSON.stringify({ ledger }, null, 2));
+    if (!ledger.open || !ledger.closed || !ledger.entries) errors.push("release ledger did not open/close with Escape");
+  }
+  if (opts.gate) {
+    // A comet draining through the vault gate must refund a comet, twice.
+    await page.click("#play-btn");
+    await page.waitForTimeout(1800);
+    const gateRun = await page.evaluate(async () => {
+      const g = window.cometfall.game;
+      const before = g.state.comets;
+      g.state.mode = "drop";
+      g.state.gatePhase = 0;
+      g.state.gateCatches = 2;
+      g.state.balls = [{ x: 0, y: -8.4, vx: 0, vy: -4, r: 0.18, alive: true, age: 3, stuck: 0, nearDrain: true }];
+      await new Promise((r) => setTimeout(r, 500));
+      return { before, after: g.state.comets, catches: g.state.gateCatches, mode: g.state.mode };
+    });
+    await shot("gate-catch");
+    console.log(JSON.stringify({ gate: gateRun }, null, 2));
+    if (gateRun.after !== gateRun.before + 1) errors.push("vault gate did not refund a comet");
+    if (gateRun.catches !== 1) errors.push("vault gate did not spend a catch");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
   if (opts.daily) {
     // The Daily Drop must be identical on two fresh loads of the same day.
     const read = () => page.evaluate(() => {
@@ -216,12 +268,13 @@ for (let i = 0; i < (opts.flowOnly ? 0 : opts.drops); i += 1) {
   await page.waitForFunction(
     () => window.cometfall && !["drop", "clear"].includes(window.cometfall.game.state.mode),
     null,
-    { timeout: 30000 },
-  ).catch(() => console.log("warn: shot still in flight after 30s"));
+    { timeout: 45000 },
+  ).catch(() => console.log("warn: shot still in flight after 45s"));
   await page.waitForTimeout(500);
   await shot(`after-${i + 1}`);
   const mode = await page.evaluate(() => window.cometfall.game.state.mode);
   if (mode === "draft") {
+    await page.waitForTimeout(600);
     await shot("draft");
     await page.keyboard.press("1");
     await page.waitForTimeout(900);
@@ -240,6 +293,7 @@ const mode = state.mode;
 if (mode !== "over" && !opts.mobile) {
   await page.evaluate(() => window.cometfall.game.debugClear());
   await page.waitForFunction(() => window.cometfall.game.state.mode === "draft", null, { timeout: 60000 });
+  await page.waitForTimeout(600);
   await shot("flow-draft");
   const before = await page.evaluate(() => window.cometfall.game.state.stageIndex);
   await page.keyboard.press("1");

@@ -44,6 +44,7 @@
     <div id="pullup" class="pullup hidden" role="status">Pull up!</div>
     <div id="hint" class="hint hidden" aria-live="polite"></div>
     <div id="skim" class="skim hidden" aria-hidden="true">Ground effect</div>
+    <div id="prox" class="prox hidden" aria-hidden="true"><span id="prox-mult" class="prox-mult">×1.0</span><span class="prox-label">Low line</span></div>
     <div id="combo" class="combo hidden"><span id="combo-value" class="combo-value">×2</span><span class="combo-label">combo</span></div>
     <div id="ring-flash" class="ring-flash" aria-live="polite" aria-atomic="true"></div>
     <div class="hud-xp" aria-hidden="true">
@@ -73,6 +74,7 @@
       <section class="poster-maps" aria-labelledby="pick-map-label">
         <p id="pick-map-label" class="picker-label">Mountain</p>
         <div id="pick-map" class="map-rail" role="group" aria-labelledby="pick-map-label"></div>
+        <ul id="mission-list" class="mission-list" aria-label="Missions for this mountain"></ul>
         <button id="btn-daily" class="daily-btn" type="button"></button>
       </section>
 
@@ -114,6 +116,7 @@
         <div><dt>XP earned</dt><dd id="over-xp">+0</dd></div>
         <div><dt>Level</dt><dd id="over-level">1</dd></div>
       </dl>
+      <p id="over-highlights" class="over-highlights hidden"></p>
       <div id="over-xp-meter" class="xp-meter">
         <div class="xp-meter-head">
           <span id="over-level-badge" class="level-badge">Lv 1</span>
