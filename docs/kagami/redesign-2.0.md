@@ -154,3 +154,41 @@ harder boss.
 - A player can explain their build in one sentence after ten minutes.
 - The S-rank Bloom is reachable in the first stage.
 - The hub reads as warm, colourful and alive, not a blue test map.
+
+---
+
+## Movement is the brand
+
+KAGAMI is a movement game that happens to have swords.
+
+- Dash is core, not a cooldown: short recovery, dash-cancel out of any attack
+  recovery, dash-attack, flip-dash, chain pull. Every attack displaces the
+  player or the enemy.
+- Hades pace: 0.2-0.3 s between chain swings, attacks cancel into dash, dash
+  has i-frames, enemies get knocked around and die loudly.
+- Camera leads the movement, punches on impact, zooms on finishers and slows
+  on a perfect parry.
+- The first 20 seconds of play include a dash and a hit.
+- Enemies are many and readable early; density creates the Hades pressure.
+
+## Modern, uncluttered
+
+"Modern" here means confident restraint, not more ornament.
+
+- **HUD**: one location line, never stacked. Resources sit at the edge of the
+  play field: a thin petal HP row, a Luster ring around the player, talisman
+  marks as small glyphs. Rank is one big letter. Contextual prompts only.
+  Combat chrome hides during dialogue and cut-ins. No box per system.
+- **World composition**: fewer props, bigger shapes, one focal point per room
+  (the moon, a torii, the boss). Warm practicals against a cool night, value
+  separation before detail, foreground framing, contact shadows.
+- **Type**: one pixel face, two sizes maximum, generous letter spacing.
+- **Motion**: parallax, lantern flicker, petal drift, water shimmer, cloth
+  sway, enemy anticipation. Always moving, never noisy.
+- References for the feel: Hyper Light Drifter's restraint, Hades' punch,
+  Dead Cells' readability.
+
+## Not bland: the checklist
+
+Every screen must pass: a focal point, a warm light, a cool shadow, a moving
+thing, a readable silhouette, and at most three text elements.
