@@ -135,7 +135,9 @@ function boot() {
 
   let last = performance.now();
   function frame(now) {
-    const dt = Math.min(0.1, (now - last) / 1000);
+    // The first rAF timestamp can predate the boot-time performance.now()
+    // (long boot under heavy load), so never let dt go negative.
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     game.update(dt);
     requestAnimationFrame(frame);

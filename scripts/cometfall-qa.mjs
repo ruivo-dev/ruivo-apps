@@ -315,9 +315,14 @@ if (await page.isVisible("#over-meta-btn")) {
   await page.waitForTimeout(600);
   await shot("flow-back");
 }
-const perf = await page.evaluate(() => window.cometfall.view.renderer.info.render);
+const perf = await page.evaluate(() => {
+  const renderer = window.cometfall.view.renderer;
+  if (renderer) return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+  const canvas = document.getElementById("scene");
+  return { calls: null, triangles: null, canvas: `${canvas.width}x${canvas.height}` };
+});
 
-console.log(JSON.stringify({ state, render: { calls: perf.calls, triangles: perf.triangles }, errors }, null, 2));
+console.log(JSON.stringify({ state, render: perf, errors }, null, 2));
 
 await browser.close();
 server.close();
