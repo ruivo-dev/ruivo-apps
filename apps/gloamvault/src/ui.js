@@ -4,7 +4,7 @@ import { bus } from "./bus.js";
 import { CLASS_LIST, CLASSES } from "./classes.js";
 import { RARITY } from "./upgrades.js";
 import { audio } from "./audio.js";
-import { loadSave, resetSave } from "./save.js";
+import { loadSave, resetSave, writeSave } from "./save.js";
 import { META_UPGRADES, getMetaRank, metaById, nextRankCost, buyMeta } from "./meta.js";
 import {
   todayDaily,
@@ -15,6 +15,7 @@ import {
   shareText,
 } from "./daily.js";
 import { achievementState, checkAchievements } from "./achievements.js";
+import { normalizeSettings } from "./config.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -41,7 +42,7 @@ const CORNERS = `<span class="card-corners" aria-hidden="true"><i></i><i></i><i>
 export class UI {
   constructor() {
     this.screens = {};
-    for (const id of ["menu", "class", "shop", "stats", "upgrades", "pause", "descend", "over", "how"]) {
+    for (const id of ["menu", "class", "shop", "stats", "upgrades", "pause", "descend", "over", "how", "settings"]) {
       this.screens[id] = $(`screen-${id}`);
     }
     this.hud = $("hud");
@@ -109,6 +110,25 @@ export class UI {
     $("btn-how").addEventListener("click", () => {
       audio.play("click");
       this.show("how");
+    });
+    $("btn-settings").addEventListener("click", () => {
+      audio.play("click");
+      this.renderSettings();
+      this.show("settings");
+    });
+    $("screen-settings").addEventListener("click", (e) => {
+      const seg = e.target.closest("[data-shake]");
+      if (seg) {
+        this.setSettings({ shake: seg.dataset.shake });
+        return;
+      }
+      if (e.target.closest("#set-flash")) {
+        this.setSettings({ reduceFlash: !loadSave().settings.reduceFlash });
+        return;
+      }
+      if (e.target.closest("#set-outline")) {
+        this.setSettings({ enemyOutline: !loadSave().settings.enemyOutline });
+      }
     });
     $("btn-stats").addEventListener("click", () => {
       audio.play("click");
@@ -392,6 +412,25 @@ export class UI {
       : "";
     el.classList.remove("is-hidden");
     el.innerHTML = `<span class="mode-tag">Daily Vault</span> ${daily.date} · seed <b>${daily.label}</b>${best}`;
+  }
+
+  // ---------------------------------------------------------------- settings
+  renderSettings() {
+    const s = loadSave().settings;
+    for (const el of document.querySelectorAll("#screen-settings [data-shake]")) {
+      el.setAttribute("aria-pressed", String(el.dataset.shake === s.shake));
+    }
+    $("set-flash").setAttribute("aria-checked", String(!!s.reduceFlash));
+    $("set-outline").setAttribute("aria-checked", String(!!s.enemyOutline));
+  }
+
+  setSettings(patch) {
+    const next = normalizeSettings({ ...loadSave().settings, ...patch });
+    writeSave({ settings: next });
+    // The live GameScene listens for this and re-applies every effect gate.
+    bus.emit("settings:changed", next);
+    this.renderSettings();
+    audio.play("click");
   }
 
   // Clipboard with the old textarea fallback for browsers that lack it.

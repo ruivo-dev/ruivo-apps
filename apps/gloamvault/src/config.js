@@ -119,3 +119,36 @@ export const FLOOR_THEMES = [
 
 export const themeFor = (floor) =>
   FLOOR_THEMES[(floor - 1) % FLOOR_THEMES.length];
+
+// Accessibility settings. They live in the save file so a player's choices
+// survive a run, a reload and a vault reset (resetSave keeps them by design
+// unless the whole save is wiped).
+export const DEFAULT_SETTINGS = {
+  shake: "full", // "full" | "reduced" | "off"
+  reduceFlash: false,
+  enemyOutline: false,
+};
+
+export const SHAKE_SCALE = { full: 1, reduced: 0.35, off: 0 };
+
+// Anything unknown or malformed falls back to the default, so an old or
+// hand-edited save can never break the scene.
+export function normalizeSettings(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  return {
+    shake: Object.prototype.hasOwnProperty.call(SHAKE_SCALE, src.shake)
+      ? src.shake
+      : DEFAULT_SETTINGS.shake,
+    reduceFlash: src.reduceFlash === true,
+    enemyOutline: src.enemyOutline === true,
+  };
+}
+
+// Particle / effect budgets. Every effect that spawns a variable number of
+// objects clamps against these so a busy room cannot spiral.
+export const FX_BUDGET = {
+  particles: 240, // live spark particles
+  burst: 36, // one burst call
+  trails: 64, // live projectile ghosts
+  dissolvers: 10, // concurrent death dissolves
+};

@@ -1,5 +1,7 @@
 // localStorage-backed meta progression.
 
+import { normalizeSettings } from "./config.js";
+
 const KEY = "gloamvault.save.v1";
 
 let cache = null;
@@ -65,6 +67,7 @@ export function sanitizeSave(raw) {
     meta,
     daily: dailyMap(src.daily),
     muted: src.muted === true,
+    settings: normalizeSettings(src.settings),
   };
 }
 
@@ -92,9 +95,11 @@ export function writeSave(patch = {}) {
 }
 
 export function resetSave() {
-  cache = sanitizeSave(null);
+  // Accessibility choices are not progress: a vault reset keeps them.
+  const keep = loadSave().settings;
+  cache = sanitizeSave({ settings: keep });
   try {
-    localStorage.removeItem(KEY);
+    localStorage.setItem(KEY, JSON.stringify(cache));
   } catch {
     /* ignore */
   }
