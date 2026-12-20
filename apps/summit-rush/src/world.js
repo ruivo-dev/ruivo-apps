@@ -3,7 +3,7 @@
 // ring gates, birds, balloons, flags and drifting cloud shreds. Pure math +
 // three.js, no external assets.
 import * as THREE from "../vendor/three.module.js";
-import { makeRockTexture, makeSnowTexture } from "./textures.js";
+import { makeRockTexture, makeSnowTexture, normalFromTexture } from "./textures.js";
 import { mapBySeed } from "./maps.js";
 
 export const COURSE = {
@@ -171,6 +171,11 @@ function rockTexture() {
 }
 function snowTexture() {
   return (_snowTex ??= makeSnowTexture());
+}
+// Surface relief for the stone, derived from the same procedural texture.
+let _rockNormal = null;
+function rockNormalTexture() {
+  return (_rockNormal ??= normalFromTexture(rockTexture(), 2.2));
 }
 
 // Soft dark blob used to ground props on the terrain.
@@ -589,7 +594,7 @@ export class World {
   #stoneMaterial(color = this.palette.rock, { flatShading = true } = {}) {
     const tex = rockTexture();
     tex.repeat.set(3, 3);
-    return new THREE.MeshStandardMaterial({ map: tex, color, roughness: 1, flatShading });
+    return new THREE.MeshStandardMaterial({ map: tex, normalMap: rockNormalTexture(), normalScale: new THREE.Vector2(0.55, 0.55), color, roughness: 1, flatShading });
   }
 
   #addCollider(c) {
@@ -922,7 +927,7 @@ export class World {
 
   // Scatter one instanced rock shape along the slopes.
   #placeRocks(geo, count, { minS = 3, spanS = 14, slopeMin = 0.45, maxH = 1300, colliderMin = 8, stretch = [0.5, 1.1] } = {}) {
-    const mat = new THREE.MeshStandardMaterial({ map: rockTexture(), color: 0xffffff, roughness: 1, flatShading: true });
+    const mat = new THREE.MeshStandardMaterial({ map: rockTexture(), normalMap: rockNormalTexture(), normalScale: new THREE.Vector2(0.8, 0.8), color: 0xffffff, roughness: 1, flatShading: true });
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     mesh.frustumCulled = false;
 
