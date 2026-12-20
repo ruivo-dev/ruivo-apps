@@ -1,6 +1,6 @@
 // Summit Rush - entry point and game loop.
 import * as THREE from "../vendor/three.module.js";
-import { World, COURSE } from "./world.js";
+import { World, COURSE, centerX, heightAt } from "./world.js";
 import { Player, Input } from "./player.js";
 import { ChaseCamera } from "./camera.js";
 import { createSky } from "./sky.js";
@@ -111,7 +111,10 @@ const lowPower =
   (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
 if (lowPower) {
   bloom.enabled = false;
-  composer.setPixelRatio(1);
+  // Match the renderer's pixel ratio: at 1x on a 2-3x phone screen the whole
+  // image was upscaled and read as blurry. Bloom - the expensive pass - is
+  // already off here, so the remaining chain is just the scene + grade.
+  composer.setPixelRatio(Math.min(devicePixelRatio, 2));
   speedBlurPass.enabled = false;
   dofPass.enabled = false;
 }
@@ -575,6 +578,8 @@ window.__summitRush = {
   player,
   camera,
   chase,
+  centerX,
+  heightAt,
   get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },
