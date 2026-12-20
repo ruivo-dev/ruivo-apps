@@ -771,6 +771,37 @@ button { font: inherit; color: inherit; }
 .perk .p-pips i { width: 14px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); }
 .perk .p-pips i.on { background: var(--gold); box-shadow: 0 0 8px rgba(232, 195, 122, 0.6); }
 
+/* ---------- release ledger ---------- */
+
+.log-list {
+  width: min(100%, 560px);
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+  text-align: left;
+  margin: 18px 0 22px;
+  padding-right: 8px;
+  display: grid;
+  gap: 14px;
+}
+.log-entry { border-left: 2px solid rgba(255, 180, 94, 0.35); padding-left: 14px; }
+.log-entry h3 {
+  margin: 0 0 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  color: var(--comet);
+}
+.log-entry ul {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  display: grid;
+  gap: 6px;
+}
+.log-entry li::marker { color: var(--dim); }
+
 /* ---------- how to ---------- */
 
 .how-list {

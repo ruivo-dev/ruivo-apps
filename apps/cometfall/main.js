@@ -11,6 +11,7 @@ import { createUI } from "./ui.js";
 import { createAudio } from "./audio.js";
 import { createGame } from "./game.js";
 import { loadSave, persist } from "./meta.js";
+import { VERSION, CHANGELOG } from "./version.js";
 
 function boot() {
   const canvas = document.getElementById("scene");
@@ -46,6 +47,8 @@ function boot() {
     onMeta: () => { unlock(); game.showMeta(); },
     onMetaBack: () => game.backFromMeta(),
     onHowBack: () => ui.showTitle(save),
+    onLog: () => ui.showLog(VERSION, CHANGELOG, () => ui.showTitle(save)),
+    onLogPause: () => ui.showLog(VERSION, CHANGELOG, () => ui.showPause(save.settings)),
     onRetry: () => { unlock(); game.startRun(); },
     onHome: () => game.showTitle(),
     onResume: () => game.togglePause(),

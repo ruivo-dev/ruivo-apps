@@ -97,6 +97,7 @@
         <span>Stardust <b id="title-dust">0</b></span>
       </div>
       <button class="how-btn" id="how-btn" type="button">How to play</button>
+      <button class="how-btn" id="log-btn" type="button">Release ledger</button>
     </section>
 
     <!-- Upgrade draft -->
@@ -137,6 +138,7 @@
       <div class="menu">
         <button class="btn primary" id="resume-btn" type="button">Resume</button>
         <button class="btn" id="pause-meta-btn" type="button">Star forge</button>
+        <button class="btn ghost" id="pause-log-btn" type="button">Release ledger</button>
         <button class="btn ghost" id="quit-btn" type="button">Abandon run</button>
       </div>
       <div class="toggles">
@@ -168,6 +170,15 @@
         <li>Clear a stage to draft a <b>force</b> and descend. Out of comets, the run ends.</li>
       </ol>
       <button class="btn primary" id="how-back-btn" type="button">Got it</button>
+    </section>
+
+    <!-- Release ledger -->
+    <section id="log-screen" class="screen log-screen">
+      <p class="eyebrow">Vault record</p>
+      <h2 class="screen-title">Release <em>ledger</em></h2>
+      <p class="screen-sub">Cometfall <b id="log-version">v0.0.0</b></p>
+      <div class="log-list" id="log-list"></div>
+      <button class="btn primary" id="log-back-btn" type="button">Back</button>
     </section>
 
     <div class="fatal" id="fatal" hidden>
