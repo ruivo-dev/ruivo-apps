@@ -681,29 +681,34 @@ function keeperRows() {
 }
 
 // Foreground branch, top-left, drawn over the scene at 1.2x parallax.
+// It is unlit (fx layer), so it carries its own rim and bright blossom tones.
 function frondRows() {
   const P = new Paint(96, 40);
-  // Branch.
-  P.line(0, 8, 34, 18, 'k');
-  P.line(0, 9, 34, 19, 'p');
-  P.line(34, 18, 64, 10, 'k');
-  P.line(34, 19, 64, 11, 'p');
-  P.line(64, 10, 92, 14, 'k');
+  // Branch, moon-rimmed.
+  P.line(0, 9, 34, 19, 'k');
+  P.line(0, 10, 34, 20, 'P');
+  P.line(34, 19, 64, 11, 'k');
+  P.line(34, 20, 64, 12, 'P');
+  P.line(64, 11, 92, 15, 'k');
+  P.line(64, 12, 92, 16, 'P');
+  P.line(0, 8, 34, 18, 'm');
+  P.line(34, 18, 64, 10, 'm');
   // Leaves / blossoms.
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 20; i++) {
     const x = 6 + Math.floor(hash(i, 1, 51) * 84);
-    const y = 4 + Math.floor(hash(i, 2, 51) * 22);
-    const big = hash(i, 3, 51) > 0.55;
-    P.set(x, y, big ? 'A' : 'a');
-    P.set(x + 1, y, big ? 'B' : 'A');
+    const y = 3 + Math.floor(hash(i, 2, 51) * 24);
+    const big = hash(i, 3, 51) > 0.5;
+    P.set(x, y, big ? 'B' : 'A');
+    P.set(x + 1, y, big ? 'A' : 'B');
     if (big) P.set(x, y + 1, 'a');
-    if (hash(i, 4, 51) > 0.8) P.set(x + 2, y - 1, 'B');
+    if (hash(i, 4, 51) > 0.78) P.set(x + 2, y - 1, 'B');
   }
   // Jade leaves.
   for (let i = 0; i < 8; i++) {
     const x = 10 + i * 10;
-    P.line(x, 22, x + 5, 18, 'j');
-    P.set(x + 5, 17, 'J');
+    P.line(x, 23, x + 5, 19, 'j');
+    P.set(x + 5, 18, 'J');
+    P.set(x + 6, 18, 'q');
   }
   return P.out();
 }

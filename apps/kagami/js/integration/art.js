@@ -701,20 +701,25 @@ function drawHubLife(r, room, layer, time) {
 
 // Near foreground at 1.2x: a sakura frond hanging into frame and grass along
 // the bottom edge. Unlit silhouette (fx layer), so it never fights the floor.
+// Anchored to the frame with a slow drift - a foreground plate that slides with
+// the whole camera would leave the screen in big rooms.
 function drawForeground(r, layer, time) {
   const g = r.fxCtx;
   const frond = propSprite('frond', layer);
   const sway = Math.round(Math.sin(time * 0.7) * 2);
-  const x = Math.round(-r.camera.x * 1.2) - 24 + sway;
-  const y = Math.round(-r.camera.y * 1.2) - 6;
+  const drift = Math.round(Math.sin(time * 0.31) * 3);
+  // Left frond, hanging in from the lower-left corner.
   g.globalAlpha = 0.92;
-  g.drawImage(frond.frames[0], x, y);
+  g.drawImage(frond.frames[0], -18 + drift + sway, 186 + Math.round(Math.cos(time * 0.47) * 2));
+  // Right frond, one step lower, so the frame is framed both ways.
+  g.drawImage(frond.frames[0], 402 - drift - sway, 204 + Math.round(Math.sin(time * 0.53) * 2));
   g.globalAlpha = 1;
   // Bottom grass line, sparse, from the room's own jade.
+  const edge = Math.round(Math.sin(time * 0.4) * 3);
   for (let i = 0; i < 9; i++) {
-    const gx = (i * 61 + Math.round(-r.camera.x * 1.15)) % 496;
+    const gx = (i * 61 + edge + 496) % 496;
     const h = 4 + Math.floor(hash(i, 2, 77) * 7);
-    g.fillStyle = color(layer === 'reflection' ? 'jade0' : 'jade0');
+    g.fillStyle = color('jade0');
     for (let k = 0; k < h; k++) {
       g.fillRect(gx + (k % 2), 270 - k, 1, 1);
     }
