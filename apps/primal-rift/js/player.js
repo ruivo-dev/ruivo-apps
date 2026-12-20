@@ -217,7 +217,7 @@ export class Player {
         if (heavy) {
           this.heavyImpact(world, c);
         } else {
-          world.audio.play('swing');
+          world.audio.play('swing', this.atk.chain * 0.12);
           if (c.shot) this.shoot(world, c);
           // tier-3 finishers detonate
           if (this.tier >= 3 && this.atk.chain === this.chain.length - 1) {
@@ -238,6 +238,11 @@ export class Player {
     }
 
     if (input.tap('light', 0.22)) this.tryAttack(world);
+    // hold to keep the chain going
+    if (input.held('light')) {
+      if (this.atk.t >= 0) this.atkQueued = true;
+      else this.tryAttack(world);
+    }
     if (input.tap('dash')) this.tryDash(input, world);
     if (input.tap('cast')) this.tryCast(world);
     if (input.tap('special')) this.trySpecial(world);
