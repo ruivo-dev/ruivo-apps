@@ -10,6 +10,7 @@ import { createBall, stepBall } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
 import { ACHIEVEMENTS, unlock, cycleSkin } from "../apps/cometfall/unlocks.js";
+import { ICONS, SIZE, PALETTE, iconGrid } from "../apps/cometfall/icons.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -223,6 +224,18 @@ test("souvenirs unlock once, grant their skin and survive the save", () => {
   assert.equal(loaded.skins.selected, "ember");
   assert.ok(loaded.achievements["first-jackpot"]);
   assert.equal(loaded.achievements.hacked, undefined);
+});
+
+test("every upgrade has a valid 16x16 pixel sigil", () => {
+  for (const upgrade of UPGRADES) {
+    assert.ok(ICONS[upgrade.id], `missing icon for ${upgrade.id}`);
+    const rows = iconGrid(upgrade.id);
+    assert.equal(rows.length, SIZE, `${upgrade.id} height`);
+    for (const row of rows) {
+      assert.equal(row.length, SIZE, `${upgrade.id} row width`);
+      for (const ch of row) assert.ok(ch === "." || PALETTE[ch], `bad colour ${ch} in ${upgrade.id}`);
+    }
+  }
 });
 
 test("meta save banks runs, buys perks and survives corruption", () => {

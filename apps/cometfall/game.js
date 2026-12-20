@@ -82,7 +82,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function buildList() {
     return [...state.owned.entries()].map(([id, count]) => {
       const up = byId(id);
-      return { icon: up?.icon ?? "?", name: up?.name ?? id, count };
+      return { id, icon: up?.icon ?? "?", name: up?.name ?? id, count };
     });
   }
 
