@@ -6,6 +6,8 @@
  * write can never brick the game.
  */
 
+import { SKINS, ACHIEVEMENTS } from "./unlocks.js";
+
 const KEY = "cometfall.save.v1";
 
 export const PERKS = [
@@ -52,6 +54,8 @@ const DEFAULTS = {
   perks: { core: 0, tilt: 0, lens: 0, twin: 0 },
   settings: { muted: false, reduceMotion: false, bloom: true },
   daily: { date: null, best: 0 },
+  skins: { unlocked: ["ember"], selected: "ember" },
+  achievements: {},
 };
 
 function num(value, fallback) {
@@ -75,6 +79,20 @@ function sanitize(raw) {
   save.settings.bloom = raw.settings?.bloom !== false;
   if (typeof raw.daily?.date === "string") save.daily.date = raw.daily.date;
   save.daily.best = Math.max(0, num(raw.daily?.best, 0));
+
+  // Souvenirs: only known ids survive, Ember is always available and the
+  // selected skin must be one that is actually unlocked.
+  const knownSkins = SKINS.map((s) => s.id);
+  save.skins.unlocked = ["ember"];
+  if (Array.isArray(raw.skins?.unlocked)) {
+    for (const id of raw.skins.unlocked) if (knownSkins.includes(id) && !save.skins.unlocked.includes(id)) save.skins.unlocked.push(id);
+  }
+  if (typeof raw.skins?.selected === "string" && save.skins.unlocked.includes(raw.skins.selected)) {
+    save.skins.selected = raw.skins.selected;
+  }
+  for (const achievement of ACHIEVEMENTS) {
+    if (raw.achievements?.[achievement.id]) save.achievements[achievement.id] = true;
+  }
   return save;
 }
 

@@ -12,6 +12,7 @@ import { createAudio } from "./audio.js";
 import { createGame } from "./game.js";
 import { loadSave, persist } from "./meta.js";
 import { VERSION, CHANGELOG } from "./version.js";
+import { cycleSkin, skinById } from "./unlocks.js";
 
 function boot() {
   const canvas = document.getElementById("scene");
@@ -31,6 +32,7 @@ function boot() {
     document.body.classList.toggle("reduce-motion", save.settings.reduceMotion);
     view.setBloom(save.settings.bloom);
     view.setReducedMotion(save.settings.reduceMotion);
+    view.setSkin(skinById(save.skins.selected).color);
     audio.setMuted(save.settings.muted);
     ui.setMuted(save.settings.muted);
   }
@@ -55,6 +57,12 @@ function boot() {
     onQuit: () => game.abandon(),
     onPause: () => game.togglePause(),
     onMute: toggleMute,
+    onSkin: () => {
+      const skin = cycleSkin(save);
+      persist(save);
+      view.setSkin(skin.color);
+      ui.showTitle(save);
+    },
     onNudge: () => game.nudge(),
     onSetting: (key, value) => {
       save.settings[key] = value;

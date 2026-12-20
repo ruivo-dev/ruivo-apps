@@ -493,6 +493,14 @@ export function createView(canvas, { bloom = true } = {}) {
     ballPool.push({ mesh, glow });
   }
 
+  // Skins only retint the comet: head, glow and trail share one hue.
+  const skinColor = new THREE.Color(0xffb45e);
+  function setSkin(hex) {
+    skinColor.set(hex);
+    ballMat.color.copy(skinColor).lerp(white, 0.3).multiplyScalar(2.4);
+    for (const slot of ballPool) slot.glow.material.color.copy(skinColor).multiplyScalar(1.9);
+  }
+
   function setBalls(balls) {
     for (let i = 0; i < ballPool.length; i += 1) {
       const slot = ballPool[i];
@@ -609,7 +617,7 @@ export function createView(canvas, { bloom = true } = {}) {
         size: 0.16 + Math.min(0.18, speed * 0.01) + Math.random() * 0.06,
         gravity: 0,
         drag: 0.92,
-        r: 2.6, g: 1.2, b: 0.42,
+        r: skinColor.r * 3.0, g: skinColor.g * 2.2, b: skinColor.b * 1.6,
       });
     }
     // An occasional bright ember so the tail has a hot core, not just haze.
@@ -622,7 +630,7 @@ export function createView(canvas, { bloom = true } = {}) {
         size: 0.09 + Math.random() * 0.07,
         gravity: 0,
         drag: 0.9,
-        r: 3.6, g: 2.1, b: 0.8,
+        r: skinColor.r * 4.0, g: skinColor.g * 2.8, b: skinColor.b * 2.0,
       });
     }
   }
@@ -1003,7 +1011,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
   return {
     renderer, scene, camera, boardGroup,
-    setStage, syncPegs, setBalls, trail, burst, ring, shake, flash,
+    setStage, syncPegs, setBalls, trail, burst, ring, shake, flash, setSkin,
     setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose, setBloom, setReducedMotion,
     glowTex,
   };

@@ -7,6 +7,7 @@
  */
 
 import { todayKey } from "./meta.js";
+import { ACHIEVEMENTS, skinById } from "./unlocks.js";
 
 const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen", "log-screen"];
 
@@ -209,6 +210,11 @@ export function createUI() {
     const daily = $("daily-btn");
     const fresh = save.daily.date === todayKey();
     daily.textContent = fresh && save.daily.best ? `Daily drop · ${save.daily.best.toLocaleString("en-US")} ✓` : "Daily drop";
+    const skin = skinById(save.skins?.selected);
+    const hex = `#${skin.color.toString(16).padStart(6, "0")}`;
+    $("skin-dot").style.background = hex;
+    $("skin-dot").style.color = hex;
+    $("skin-name").textContent = skin.name;
     openScreen("title-screen");
     setPlayChrome(false);
   }
@@ -221,12 +227,12 @@ export function createUI() {
       btn.type = "button";
       btn.className = `card ${card.rarity}`;
       const stacks = owned.get(card.id) ?? 0;
+      const pips = Array.from({ length: card.max }, (_, pip) => `<i class="${pip < stacks ? "on" : ""}"></i>`).join("");
       btn.innerHTML = `
-        <span class="rarity">${card.rarity}</span>
-        <span class="icon">${card.icon}</span>
+        <span class="sigil"><span class="icon">${card.icon}</span></span>
         <h3>${card.name}</h3>
         <p>${card.desc}</p>
-        ${stacks ? `<span class="stacks">owned ×${stacks} · max ${card.max}</span>` : `<span class="stacks">new force</span>`}
+        <span class="pips" aria-label="${stacks} of ${card.max} owned">${pips}</span>
         <span class="key">${i + 1}</span>`;
       btn.addEventListener("click", () => choose(card));
       wrap.appendChild(btn);
@@ -333,6 +339,17 @@ export function createUI() {
       }
     };
     render();
+    const achWrap = $("achievements");
+    const owned = ACHIEVEMENTS.filter((a) => save.achievements?.[a.id]).length;
+    $("ach-count").textContent = `${owned}/${ACHIEVEMENTS.length}`;
+    achWrap.innerHTML = "";
+    for (const ach of ACHIEVEMENTS) {
+      const on = Boolean(save.achievements?.[ach.id]);
+      const node = document.createElement("span");
+      node.className = `ach ${on ? "on" : ""}`;
+      node.innerHTML = `<i>${ach.icon}</i><span><b>${ach.name}</b><small>${ach.desc}</small></span>`;
+      achWrap.appendChild(node);
+    }
     openScreen("meta-screen");
   }
 
@@ -380,6 +397,7 @@ export function createUI() {
     on("quit-btn", handlers.onQuit);
     on("pause-btn", handlers.onPause);
     on("mute-btn", handlers.onMute);
+    on("skin-btn", handlers.onSkin);
     on("nudge-btn", handlers.onNudge);
     on("share-btn", copyShare);
     on("opt-motion", (e) => handlers.onSetting("reduceMotion", e.target.checked));

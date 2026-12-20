@@ -12,6 +12,8 @@ import { createBall, stepBall } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
 import { ANOMALIES } from "./anomalies.js";
 import { bankRun, runDust, buyPerk, PERKS, todayKey } from "./meta.js";
+import { unlock } from "./unlocks.js";
+
 
 const STEP = 1 / 120;
 
@@ -65,6 +67,15 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function persist() {
     onSave?.();
+  }
+
+  /** Record a souvenir, its skin unlock and the toast that announces it. */
+  function award(id) {
+    const achievement = unlock(save, id);
+    if (!achievement) return;
+    persist();
+    ui.toast(`Souvenir · ${achievement.name}`, 2400);
+    audio.upgrade();
   }
 
   // ---------------------------------------------------------------- hud
@@ -151,6 +162,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.mult = 1;
     if (state.stageIndex > 1) state.comets += state.mods.extraComets;
     if (anomaly?.cometBonus) state.comets += anomaly.cometBonus;
+    if (state.stageIndex >= 10) award("stage-10");
     state.mode = "aim";
     state.acc = 0;
     state.timeScale = 1;
@@ -246,6 +258,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.hitCount += 1;
     state.mult = multNow();
     state.bestCombo = Math.max(state.bestCombo, state.mult);
+    if (state.mult >= 10) award("combo-10");
 
     const base = BASE_SCORE[peg.type] ?? 10;
     const gain = Math.round(base * multNow() * state.mods.scoreMult * (crit ? 3 : 1));
@@ -349,6 +362,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.jackpot = Math.min(100, state.jackpot + 25);
       checkJackpot();
       ui.banner("Warden broken", "★");
+      award("warden-broken");
     }
 
     if (peg.type !== "peg") pushHUD();
@@ -376,6 +390,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     view.flash(0.5, 2);
     view.shake(0.4);
     ui.banner("Jackpot", "★ stellar burst ★");
+    award("first-jackpot");
     for (let i = 0; i < 10; i += 1) {
       view.burst((state.rng() - 0.5) * 8, (state.rng() - 0.5) * 11, PEG_COLORS.crystal, { count: 18, speed: 8, size: 0.16, life: 1.1 });
     }
@@ -498,6 +513,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
       dailyDate: state.dailyDate,
     };
     state.lastOver = summary;
+    if (state.score >= 10000) award("run-10k");
+    if (state.daily) award("daily-drop");
     ui.setPlayChrome(false);
     ui.showGameOver(summary);
     audio.gameOver();

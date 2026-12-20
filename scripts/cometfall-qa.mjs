@@ -262,6 +262,7 @@ for (let i = 0; i < (opts.flowOnly ? 0 : opts.drops); i += 1) {
   await shot(`after-${i + 1}`);
   const mode = await page.evaluate(() => window.cometfall.game.state.mode);
   if (mode === "draft") {
+    await page.waitForTimeout(600);
     await shot("draft");
     await page.keyboard.press("1");
     await page.waitForTimeout(900);
@@ -280,6 +281,7 @@ const mode = state.mode;
 if (mode !== "over" && !opts.mobile) {
   await page.evaluate(() => window.cometfall.game.debugClear());
   await page.waitForFunction(() => window.cometfall.game.state.mode === "draft", null, { timeout: 60000 });
+  await page.waitForTimeout(600);
   await shot("flow-draft");
   const before = await page.evaluate(() => window.cometfall.game.state.stageIndex);
   await page.keyboard.press("1");
