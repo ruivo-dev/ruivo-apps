@@ -1,5 +1,11 @@
 # Gloamvault changelog
 
+## 0.21.1 - 2026-12-20
+
+- Fixed the black screen after rotating a phone from portrait to landscape:
+  Phaser's follow-lerp camera state went NaN and rendered nothing. The camera
+  is now positioned manually each frame with a NaN guard, and the portrait
+  arena floor covers the full scroll range.
 ## 0.21.0 - 2026-12-20
 
 - A visible failure screen instead of a silent black one: uncaught errors and

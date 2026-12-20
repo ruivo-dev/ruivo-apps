@@ -522,8 +522,10 @@ export class GameScene extends Phaser.Scene {
 
   buildArena(room) {
     const t = this.theme;
+    const fw = this.portraitPlay ? VIEW.width + 1200 : VIEW.width;
+    const fh = this.portraitPlay ? VIEW.height + 600 : VIEW.height;
     const floor = this.add
-      .tileSprite(VIEW.width / 2, VIEW.height / 2, VIEW.width + 640, VIEW.height + 400, "floor")
+      .tileSprite(VIEW.width / 2, VIEW.height / 2, fw, fh, "floor")
       .setDepth(0)
       // Every vault shifts the whole arena's hue, not just the rune: the
       // shared tile is tinted toward the theme's accent.
@@ -1854,6 +1856,7 @@ export class GameScene extends Phaser.Scene {
     this.updateAttackTell(now);
     this.updateCombo(dt, now);
     this.atmosphere?.update(dt, now);
+    if (this.portraitPlay) this.frameCamera();
     this.drawJoystick();
     this.drawEdgeIndicators();
 
@@ -1893,24 +1896,37 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  // Portrait phones: let the camera follow the hero so the narrow visible
-  // slice stays centred on the action; desktop/landscape keeps the whole
-  // room framed.
+  // Portrait phones: the camera follows the hero manually so the narrow
+  // visible slice stays centred on the action; desktop/landscape keeps the
+  // whole room framed. Manual scrolling avoids Phaser's follow-lerp state,
+  // which can go NaN across an orientation change.
   applyViewMode() {
     if (!this.player) return;
-    const cam = this.cameras.main;
     const portrait = window.innerHeight > window.innerWidth;
     const coarse = window.matchMedia?.("(pointer: coarse)")?.matches ?? false;
     this.portraitPlay = portrait && coarse;
-    if (this.portraitPlay) {
-      cam.setBounds(-180, 0, VIEW.width + 360, VIEW.height);
-      cam.startFollow(this.player.sprite, true, 0.14, 0);
-    } else {
-      cam.setBounds(0, 0, VIEW.width, VIEW.height);
-      cam.stopFollow();
-      cam.centerOn(VIEW.cx, VIEW.cy);
-    }
     this.edgeG?.setVisible(this.portraitPlay);
+    this.frameCamera();
+  }
+
+  frameCamera() {
+    const cam = this.cameras.main;
+    if (!this.player || !cam) return;
+    if (!Number.isFinite(cam.scrollX) || !Number.isFinite(cam.scrollY)) {
+      cam.scrollX = 0;
+      cam.scrollY = 0;
+    }
+    if (this.portraitPlay) {
+      cam.scrollX = Phaser.Math.Clamp(
+        this.player.x - cam.width / 2,
+        -560,
+        560,
+      );
+      cam.scrollY = 0;
+    } else {
+      cam.scrollX = 0;
+      cam.scrollY = 0;
+    }
   }
 
   // Chevrons at the edges of the visible slice for enemies outside it.
