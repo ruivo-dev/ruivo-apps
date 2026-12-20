@@ -171,14 +171,14 @@ function stoneTile(opts = {}) {
   return P.out();
 }
 
-// Warm raked gravel: gold-tan grit with a moon rim.
+// Warm raked gravel: dark earth with gold grit and a moon rim.
 function gravelTile() {
-  const P = groundBase({ base: 'g', lit: 'G', dark: 'p', edgeLit: 'G', edgeDark: 'K', seed: 4, density: 0.2 });
+  const P = groundBase({ base: 'p', lit: 'P', dark: 'k', edgeLit: 'm', edgeDark: 'K', seed: 4, density: 0.18 });
   // Rake lines, two long curves, not noise.
   for (let y = 4; y < TILE_H - 2; y += 4) {
     for (let x = 2; x < TILE_W - 2; x++) {
       if (!insideDiamond(x, y)) continue;
-      P.set(x, y, hash(x, 1, 9) > 0.3 ? 'G' : 'g');
+      P.set(x, y, hash(x, 1, 9) > 0.3 ? 'P' : 'p');
     }
   }
   for (let n = 0; n < 18; n++) {
@@ -231,9 +231,11 @@ function waterTile(frame = 0) {
   for (let y = 0; y < TILE_H; y++) {
     const { x0, x1 } = SPANS[y];
     for (let x = x0; x <= x1; x++) {
-      const wave = Math.sin((x + frame * 3) * 0.7 + y * 1.9) > 0.62;
-      P.set(x, y, wave ? 'W' : 'w');
-      if (wave && hash(x, y, frame + 3) > 0.7) P.set(x, y, 'M');
+      // Deep water, one darker toward the bottom of the diamond.
+      const deep = y > 9;
+      const wave = Math.sin((x + frame * 3) * 0.7 + y * 1.9) > 0.72;
+      P.set(x, y, wave ? 'W' : deep ? 'i' : 'w');
+      if (wave && hash(x, y, frame + 3) > 0.72) P.set(x, y, 'M');
     }
   }
   for (let y = 0; y < TILE_H; y++) {
@@ -392,50 +394,59 @@ function cliffTile() {
 }
 
 function wallTile() {
-  const P = new Paint(32, 24);
+  const H = 32;
+  const P = new Paint(32, H);
+  // Front faces first: the prism silhouette below the diamond's midline.
+  // Rows 8..24 are the full-width sides, rows 25..31 the bottom tail.
+  for (let y = 8; y < H; y++) {
+    let x0;
+    let x1;
+    if (y <= 24) { x0 = 0; x1 = 31; } else { const s = SPANS[y - 16]; x0 = s.x0; x1 = s.x1; }
+    for (let x = x0; x <= x1; x++) {
+      const left = x < 16;
+      let ch = left ? 'V' : 'v';
+      const u = y - 8;
+      if (y >= 29) ch = 'k';
+      else if ((x + u) % 7 === 0) ch = left ? 'x' : 'V';
+      else if ((x + u) % 11 === 5) ch = left ? 'V' : 'p';
+      if (left && x === x0) ch = 'p';
+      if (!left && x === x1) ch = 'K';
+      P.set(x, y, ch);
+    }
+  }
+  // A gold sill and a shadow line where the wall meets the floor.
+  for (let y = 25; y < 29; y++) {
+    const s = SPANS[y - 16];
+    for (let x = s.x0; x <= s.x1; x++) if ((x + y) % 3) P.set(x, y, y === 25 ? 'G' : 'g');
+  }
   // Top: warm stone coping with a gold cap.
   for (let y = 0; y < 16; y++) {
     const { x0, x1 } = SPANS[y];
     for (let x = x0; x <= x1; x++) {
-      const r = hash(x, y, 16);
-      P.set(x, y, r > 0.8 ? 'P' : r < 0.14 ? 'k' : 'p');
+      const rr = hash(x, y, 16);
+      P.set(x, y, rr > 0.8 ? 'P' : rr < 0.14 ? 'k' : 'p');
     }
     P.set(x0, y, y < 4 ? 'Y' : 'P');
     P.set(x1, y, 'K');
   }
-  // Front faces: vermilion plaster with ink sill.
-  for (let d = 8; d < 16; d++) {
-    const { x0, x1 } = SPANS[d];
-    const y = 8 + d; // rows 16..23
-    for (let x = x0; x <= x1; x++) {
-      const left = x < 16;
-      let ch = left ? 'V' : 'v';
-      if (y >= 22) ch = 'k';
-      else if ((x + d) % 7 === 0) ch = left ? 'x' : 'V';
-      P.set(x, y, ch);
-    }
-    P.set(x0, y, 'p');
-    P.set(x1, y, 'K');
-  }
-  // Gold pin caps.
-  P.set(2, 17, 'G');
-  P.set(29, 17, 'G');
-  P.set(2, 16, 'Y');
-  P.set(29, 16, 'Y');
+  // Gold pin caps at the near corners.
+  P.set(0, 8, 'Y');
+  P.set(31, 8, 'G');
   return P.out();
 }
 
 // A cracked wall: the one wall you can break reads as cracked before you hit it.
 function crackedWallTile() {
-  const P = new Paint(32, 24);
+  const P = new Paint(32, 32);
   P.stamp(wallTile(), 0, 0);
-  P.line(13, 16, 15, 19, 'x');
-  P.line(15, 19, 12, 22, 'x');
-  P.line(12, 22, 14, 23, 'v');
-  P.line(15, 17, 17, 18, 'v');
-  P.set(12, 17, 'Y');
-  P.set(14, 20, 'Y');
-  P.set(13, 23, 'Y');
+  P.line(13, 12, 15, 18, 'x');
+  P.line(15, 18, 12, 24, 'x');
+  P.line(12, 24, 14, 28, 'v');
+  P.line(15, 13, 17, 16, 'v');
+  P.set(12, 14, 'Y');
+  P.set(14, 21, 'Y');
+  P.set(13, 27, 'Y');
+  P.set(16, 19, 'Z');
   return P.out();
 }
 
@@ -724,8 +735,8 @@ export const TILES = {
   bridge: { w: 32, h: 16, frames: [bridgeTile()] },
   stairs: { w: 32, h: 16, frames: [stairsTile()] },
   cliff: { w: 32, h: 32, anchor: [16, 31], frames: [cliffTile()] },
-  wall: { w: 32, h: 24, anchor: [16, 23], frames: [wallTile()] },
-  wall_cracked: { w: 32, h: 24, anchor: [16, 23], frames: [crackedWallTile()] },
+  wall: { w: 32, h: 32, anchor: [16, 31], frames: [wallTile()] },
+  wall_cracked: { w: 32, h: 32, anchor: [16, 31], frames: [crackedWallTile()] },
   shadow: { w: 22, h: 10, anchor: [11, 5], frames: [contactShadow()] },
   decal_petals: { w: 16, h: 8, frames: [(() => { const P = new Paint(16, 8); petals(P, 5, 10); return P.out(); })()] },
   decal_moss: { w: 16, h: 8, frames: [(() => { const P = new Paint(16, 8); moss(P); return P.out(); })()] },

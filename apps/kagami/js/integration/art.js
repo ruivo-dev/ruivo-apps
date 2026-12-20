@@ -87,10 +87,10 @@ function makeTileSet(layer, region, calm = false) {
     cache.set(ch.charCodeAt(0), bakeRows(art.rows, art.legend, art.w, art.h));
   }
   for (const [kind, ch] of Object.entries(WALL_CHARS)) {
-    // Walls are one 8px step tall; the art includes the footprint at its base.
+    // Walls are two 8px steps tall: the art includes the footprint at its base.
     // A breakable wall gets its own cracked art so the secret reads.
     const art = tileArt(kind === 'breakable' ? 'wall_cracked' : 'wall', { layer });
-    tiles[ch.charCodeAt(0)] = { height: 1 };
+    tiles[ch.charCodeAt(0)] = { height: 2 };
     cache.set(ch.charCodeAt(0), bakeRows(art.rows, art.legend, art.w, art.h));
   }
   return { tiles, _cache: cache };
@@ -262,9 +262,20 @@ function drawEnemy(ctx, sx, sy, e, o, layer) {
 // Public adapter: the `art` object combat entities call.
 // ---------------------------------------------------------------------------
 
+// Contact shadow under a drawn body: one hard 2:1 ellipse, no blur. It seats
+// the character on the floor instead of floating over it.
+function bodyShadow(ctx, x, y, rx = 6, ry = 2) {
+  ctx.fillStyle = 'rgba(11,10,18,0.5)';
+  for (let dy = -ry; dy <= ry; dy++) {
+    const span = Math.floor(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry + 0.5))));
+    if (span > 0) ctx.fillRect(Math.round(x) - span, Math.round(y) + dy, span * 2 + 1, 1);
+  }
+}
+
 export const ART = {
   draw(kind, ctx, sx, sy, e, o = {}) {
     const layer = o.layer || (e && e.world && e.world.layer) || 'living';
+    bodyShadow(ctx, sx, sy, kind === 'hina' ? 7 : 6, 2);
     if (kind === 'hina') return drawHina(ctx, sx, sy, e, o, layer);
     return drawEnemy(ctx, sx, sy, e, o, layer);
   },
