@@ -117,6 +117,13 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-049 comic-ink post** (`987e659`, merged): depth+normal ink edge
+  pass, posterize (5 bands), halftone, paper tint/grain, `COMIC_PRESETS`
+  (`ink`/`inkNeon`/`sunsetInk`) + `setComic()`, display-space print pass,
+  transparent objects skipped in the ink prepass, quality-tier aware
+  (low = no halftone). Verified on the real scene at 1280×800 and
+  390×844. Wiring to the live game = SB-053.
+
 - **SB-043 hero v3** (`974d2d2`, merged): merged GLB shell into one
   SkinnedMesh + helmet dome, wraparound visor, V-crest, pauldrons, chest
   gem; palette remap + fresnel rim via onBeforeCompile; **2 draw calls**
