@@ -4,7 +4,7 @@ import { bus } from "./bus.js";
 import { CLASS_LIST, CLASSES } from "./classes.js";
 import { RARITY } from "./upgrades.js";
 import { audio } from "./audio.js";
-import { loadSave } from "./save.js";
+import { loadSave, resetSave } from "./save.js";
 import { META_UPGRADES, getMetaRank, metaById, nextRankCost, buyMeta } from "./meta.js";
 import {
   todayDaily,
@@ -14,6 +14,7 @@ import {
   recordDaily,
   shareText,
 } from "./daily.js";
+import { achievementState, checkAchievements } from "./achievements.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,7 +41,7 @@ const CORNERS = `<span class="card-corners" aria-hidden="true"><i></i><i></i><i>
 export class UI {
   constructor() {
     this.screens = {};
-    for (const id of ["menu", "class", "shop", "upgrades", "pause", "descend", "over", "how"]) {
+    for (const id of ["menu", "class", "shop", "stats", "upgrades", "pause", "descend", "over", "how"]) {
       this.screens[id] = $(`screen-${id}`);
     }
     this.hud = $("hud");
@@ -108,6 +109,27 @@ export class UI {
     $("btn-how").addEventListener("click", () => {
       audio.play("click");
       this.show("how");
+    });
+    $("btn-stats").addEventListener("click", () => {
+      audio.play("click");
+      this.renderStats();
+      this.show("stats");
+    });
+    $("btn-reset").addEventListener("click", () => {
+      audio.play("click");
+      $("reset-confirm").classList.remove("is-hidden");
+    });
+    $("btn-reset-cancel").addEventListener("click", () => {
+      audio.play("click");
+      $("reset-confirm").classList.add("is-hidden");
+    });
+    $("btn-reset-yes").addEventListener("click", () => {
+      audio.play("click");
+      resetSave();
+      $("reset-confirm").classList.add("is-hidden");
+      this.renderStats();
+      this.refreshMenu();
+      this.toast("The vault forgets");
     });
     $("btn-how-close").addEventListener("click", () => {
       audio.play("click");
@@ -429,6 +451,66 @@ export class UI {
     }).join("");
   }
 
+  formatTime(seconds = 0) {
+    const s = Math.max(0, Math.round(seconds));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+    return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+  }
+
+  renderStats() {
+    const save = loadSave();
+    const earned = (save.gloam ?? 0) + (save.spent ?? 0);
+    const days = Object.values(save.daily ?? {}).filter((d) => (d?.runs ?? 0) > 0)
+      .length;
+    const totals = [
+      ["Runs", save.runs ?? 0],
+      ["Best floor", save.bestFloor ?? 0],
+      ["Kills", save.kills ?? 0],
+      ["Sentinels", save.bossKills ?? 0],
+      ["Rooms", save.totalRooms ?? 0],
+      ["Gloam earned", earned],
+      ["Gloam spent", save.spent ?? 0],
+      ["Time in vault", this.formatTime(save.playTime)],
+      ["Daily vaults", days],
+    ];
+    $("stats-totals").innerHTML = totals
+      .map(
+        ([label, value]) =>
+          `<div class="stat-tile"><span>${label}</span><b>${value}</b></div>`,
+      )
+      .join("");
+
+    $("stats-classes").innerHTML = CLASS_LIST.map((c) => {
+      const runs = save.classPlays?.[c.id] ?? 0;
+      const best = save.classBest?.[c.id] ?? 0;
+      return `
+        <div class="class-stat" style="--accent:${c.css}">
+          <span class="class-stat-name"><span aria-hidden="true">${c.glyph}</span> ${c.name}</span>
+          <span class="class-stat-row"><span>Runs</span><b>${runs}</b></span>
+          <span class="class-stat-row"><span>Best floor</span><b>${best}</b></span>
+        </div>`;
+    }).join("");
+
+    const state = achievementState();
+    const unlocked = state.filter((a) => a.unlockedAt).length;
+    $("achv-count").textContent = `${unlocked} / ${state.length}`;
+    $("achv-grid").innerHTML = state
+      .map(
+        (a) => `
+        <div class="achv ${a.unlockedAt ? "is-unlocked" : "is-locked"}">
+          <span class="achv-icon" aria-hidden="true">${a.icon}</span>
+          <span class="achv-body">
+            <span class="achv-name">${a.name}</span>
+            <span class="achv-desc">${a.desc}</span>
+          </span>
+          <span class="achv-state">${a.unlockedAt ? "Unlocked" : "Locked"}</span>
+        </div>`,
+      )
+      .join("");
+  }
+
   showUpgrades({ offers, floor, room }) {
     const ctx = ROOM_CONTEXT[room] ?? ROOM_CONTEXT.combat;
     $("upgrade-eyebrow").textContent = `${ctx.glyph} ${ctx.label} · Floor ${floor}`;
@@ -516,7 +598,20 @@ export class UI {
       <div><span>Best floor</span><b>${d.best}</b></div>
       <div><span>Seed</span><b>${seedLabel(seed)}</b></div>`;
     $("over-gloam").textContent = `+${d.gloam}`;
+    const fresh = checkAchievements({
+      ...d,
+      seed,
+      daily: dailyKey,
+      noHitRooms: d.noHitRooms ?? 0,
+      curses: d.curses ?? 0,
+    });
     this.show("over");
+    fresh.forEach((a, i) => {
+      setTimeout(
+        () => this.toast(`Achievement · ${a.name}`, "achv"),
+        600 + i * 650,
+      );
+    });
   }
 
   updateBoss(d) {
@@ -591,9 +686,9 @@ export class UI {
       .join("");
   }
 
-  toast(text) {
+  toast(text, kind = "") {
     const el = document.createElement("div");
-    el.className = "toast";
+    el.className = kind ? `toast is-${kind}` : "toast";
     el.textContent = text;
     $("toasts").append(el);
     setTimeout(() => el.remove(), 2400);
