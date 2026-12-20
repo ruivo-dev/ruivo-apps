@@ -102,6 +102,20 @@ export function makeRuntimeRoom(def) {
       return WALL_KIND_OF[ch] || null;
     },
 
+    // A cracked wall can be struck open: drop it from collision and from the
+    // drawn rows in every layer that had it. Returns true if something broke.
+    breakWall(tx, ty) {
+      let broke = false;
+      for (const l of Object.keys(layers)) {
+        if (wallKinds[l].get(tx + ',' + ty) !== 'breakable') continue;
+        wallKinds[l].delete(tx + ',' + ty);
+        const row = layers[l].walls[ty] || '';
+        layers[l].walls[ty] = row.slice(0, tx) + '.' + row.slice(tx + 1);
+        broke = true;
+      }
+      return broke;
+    },
+
     exitAt(tx, ty) {
       for (const dir of EXIT_KEYS) {
         const ex = exits[dir];
@@ -123,7 +137,9 @@ export function makeRuntimeRoom(def) {
 
     // Where a body appears when it enters through `dir` (the exit it used).
     // Backtracking re-enters through the same door, so use the reciprocal one.
-    spawnFor(dir, fallback = null) {
+    // Step inward until there is real floor: the tile behind an exit can be a
+    // void moat (boss arenas) or a wall, and landing there traps the body.
+    spawnFor(dir, fallback = null, layer = 'living') {
       const back = exits[OPPOSITE[dir]] || exits[dir];
       if (back) {
         const [x, y] = back.at;
@@ -134,6 +150,35 @@ export function makeRuntimeRoom(def) {
         else if (x <= 0) ox = 1;
         else if (x >= w - 1) ox = -1;
         else oy = 1; // interior door: step off it
+        const onExit = (tx, ty) => Object.values(exits).some((ex) => {
+          const ew = ex.w || 1;
+          const eh = ex.h || 1;
+          return tx >= ex.at[0] && ty >= ex.at[1] && tx < ex.at[0] + ew && ty < ex.at[1] + eh;
+        });
+        // Breadth-first from the door for the nearest real floor that is not
+        // another exit tile. Straight-line stepping fails when the whole
+        // column behind a door is void (the mirror seam), and landing on the
+        // exit itself would bounce the player straight back out.
+        const layers = layer === 'living' ? ['living'] : [layer, 'living'];
+        for (const l of layers) {
+          const seen = new Set([x + ',' + y]);
+          const queue = [[x, y]];
+          while (queue.length) {
+            const [cx, cy] = queue.shift();
+            if (!(cx === x && cy === y) && !room.solidAt(cx, cy, l) && !onExit(cx, cy)) {
+              return { x: cx + 0.5, y: cy + 0.5, layer: l };
+            }
+            for (const [dx, dy] of [[ox, oy], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const nx = cx + dx;
+              const ny = cy + dy;
+              if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+              const k = nx + ',' + ny;
+              if (seen.has(k)) continue;
+              seen.add(k);
+              queue.push([nx, ny]);
+            }
+          }
+        }
         return { x: x + ox + 0.5, y: y + oy + 0.5, layer: 'living' };
       }
       if (checkpoint) return { x: checkpoint.at[0] + 0.5, y: checkpoint.at[1] + 0.5, layer: checkpoint.layer || 'living' };

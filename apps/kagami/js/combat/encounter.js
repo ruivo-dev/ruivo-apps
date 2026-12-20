@@ -97,10 +97,10 @@ export class Encounter {
     const list = this.enemies;
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
-      if (a.dead) continue;
+      if (a.dead || a.defeated) continue;
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
-        if (b.dead) continue;
+        if (b.dead || b.defeated) continue;
         if (Math.abs(a.z - b.z) > 24) continue;
         separateBodies(a, b, 0.5);
       }

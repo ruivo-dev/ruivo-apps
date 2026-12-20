@@ -257,9 +257,13 @@ export function drawHud(ctx, state, art) {
   drawStageLine(ctx, state, p);
   drawHpPetals(ctx, state, p);
   drawLuster(ctx, state, p, t);
-  drawCombo(ctx, state, p, t);
+  // A dialogue is a scene: the combo box and talisman slips would sit on the
+  // panel, so they step out while someone is speaking.
+  if (!state.dialogue) {
+    drawCombo(ctx, state, p, t);
+    drawTalismans(ctx, state, p);
+  }
   drawBossBar(ctx, state, p);
-  drawTalismans(ctx, state, p);
 }
 
 // ---------------------------------------------------------------------------

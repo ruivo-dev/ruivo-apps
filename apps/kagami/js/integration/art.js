@@ -71,21 +71,25 @@ const REGION_GROUND = {
   sanctum: { '.': 'ground_stone', ',': 'ground_sakura' },
 };
 
+// Quiet floors for big open rooms: no per-tile rim, no salt-and-pepper.
+const CALM_GROUND = { '.': 'ground_stone_calm', ',': 'ground_sakura_calm' };
+
 export const WALL_CHARS = { wall: 'W', gate: 'G', breakable: 'B', mirror: 'M', ward: 'V', screen: 'C' };
 export const WALL_KIND_OF = Object.fromEntries(Object.entries(WALL_CHARS).map(([kind, ch]) => [ch, kind]));
 
-function makeTileSet(layer, region) {
+function makeTileSet(layer, region, calm = false) {
   const tiles = {};
   const cache = new Map();
   for (const ch of Object.keys(GROUND_ART)) {
-    const name = (REGION_GROUND[region] && REGION_GROUND[region][ch]) || GROUND_ART[ch];
+    const name = (calm && CALM_GROUND[ch]) || (REGION_GROUND[region] && REGION_GROUND[region][ch]) || GROUND_ART[ch];
     const art = tileArt(name, { layer });
     tiles[ch.charCodeAt(0)] = { height: 0 };
     cache.set(ch.charCodeAt(0), bakeRows(art.rows, art.legend, art.w, art.h));
   }
   for (const [kind, ch] of Object.entries(WALL_CHARS)) {
     // Walls are one 8px step tall; the art includes the footprint at its base.
-    const art = tileArt(kind === 'screen' ? 'wall' : 'wall', { layer });
+    // A breakable wall gets its own cracked art so the secret reads.
+    const art = tileArt(kind === 'breakable' ? 'wall_cracked' : 'wall', { layer });
     tiles[ch.charCodeAt(0)] = { height: 1 };
     cache.set(ch.charCodeAt(0), bakeRows(art.rows, art.legend, art.w, art.h));
   }
@@ -93,11 +97,11 @@ function makeTileSet(layer, region) {
 }
 
 const TILESETS = new Map();
-export function tilesetFor(layer, region = 'shrine') {
-  const key = layer + ':' + region;
+export function tilesetFor(layer, region = 'shrine', calm = false) {
+  const key = layer + ':' + region + (calm ? ':calm' : '');
   let set = TILESETS.get(key);
   if (!set) {
-    set = makeTileSet(layer, region);
+    set = makeTileSet(layer, region, calm);
     TILESETS.set(key, set);
   }
   return set;
@@ -275,6 +279,8 @@ export function prewarmArt() {
     tilesetFor('living', region);
     tilesetFor('reflection', region);
   }
+  tilesetFor('living', 'shrine', true);
+  tilesetFor('reflection', 'shrine', true);
   for (const kind of Object.keys(PROP_ART)) {
     propSprite(kind, 'living');
     propSprite(kind, 'reflection');
@@ -297,7 +303,7 @@ function groundPlate(room, layer) {
   let byLayer = groundPlates.get(room);
   if (!byLayer) { byLayer = {}; groundPlates.set(room, byLayer); }
   if (byLayer[key]) return byLayer[key];
-  const ts = tilesetFor(layer, room.region || 'shrine');
+  const ts = tilesetFor(layer, room.region || 'shrine', room.kind === 'hub');
   const L = room.layer(layer);
   const w = (room.w + room.h) * 16;
   const h = (room.w + room.h) * 8;
@@ -406,7 +412,7 @@ const PROP_LIGHT = {
 
 export function drawRoomArt(r, room, layer, time) {
   drawBackdrop(r, layer, time);
-  const ts = tilesetFor(layer, room.region || 'shrine');
+  const ts = tilesetFor(layer, room.region || 'shrine', room.kind === 'hub');
   const L = room.layer(layer);
 
   // Ground is flat: bake the whole floor once per room and blit it as one
