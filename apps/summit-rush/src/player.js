@@ -222,6 +222,17 @@ export class Player {
     this.speed = Math.min(this.speed + 10, MAX_SPEED * 1.25);
   }
 
+  // Charge the surge meter from a clean moment (skim, ring, near miss, trick).
+  // At full it discharges automatically for a short speed burst.
+  chargeSurge(amount) {
+    if (this.surgeActive > 0 || amount <= 0) return;
+    this.surge = Math.min(1, this.surge + amount);
+    if (this.surge >= 1) {
+      this.surgeActive = 2.2;
+      this.surgeFired = true;
+    }
+  }
+
   update(dt) {
     // A barrel roll runs to completion even after a crash (visual only).
     if (!this.alive) {
@@ -345,11 +356,7 @@ export class Player {
       this.speed = Math.min(this.speed + 16 * this.skim * dt, MAX_SPEED * 1.2);
       this.skimDistance += this.speed * dt * this.skim;
       // Surge: hold the skim long enough and it discharges a burst.
-      this.surge = Math.min(1, this.surge + dt * 0.9 * this.skim);
-      if (this.surge >= 1 && this.surgeActive <= 0) {
-        this.surgeActive = 2.2;
-        this.surgeFired = true;
-      }
+      this.chargeSurge(dt * 0.9 * this.skim);
     } else if (this.surgeActive <= 0) {
       this.surge = Math.max(0, this.surge - dt * 0.3);
     }

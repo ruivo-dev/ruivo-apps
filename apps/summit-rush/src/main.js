@@ -470,6 +470,7 @@ function frame(now) {
       const pts = (150 + Math.round(player.speed * 2)) * mult;
       stylePoints += pts;
       hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
+      player.chargeSurge(0.14);
     }
     lastTrick = player.trickActive;
     if (player.surgeFired) {
@@ -486,6 +487,7 @@ function frame(now) {
       rings++;
       const bonus = 250 * chainMultiplier();
       ringPoints += bonus;
+      player.chargeSurge(ring.risky ? 0.16 : ring.boost ? 0.12 : 0.09);
       if (ring.boost) {
         player.applyBoost();
         hud.flashRing(`BOOST! +${bonus}`);
@@ -504,6 +506,7 @@ function frame(now) {
       lastNearMisses = player.nearMisses;
       chainAt = performance.now();
       chain = Math.max(1, chain);
+      player.chargeSurge(0.05);
     }
 
     distance = Math.max(distance, COURSE.startZ - player.pos.z);
@@ -516,7 +519,8 @@ function frame(now) {
       distance,
       rings,
       skim: player.skim,
-      surgeActive: player.surgeActive > 0,
+      surge: player.surge,
+      surgeActive: player.surgeActive,
       combo: chain >= 2 ? chain : 0,
     });
 

@@ -365,7 +365,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surgeActive = false } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0 } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -394,13 +394,15 @@ export class Hud {
       this.comboExternal = true;
       this.#setCombo(combo);
     }
-    if (skim != null && this.skimEl) {
-      const on = skim > 0.05 || surgeActive;
+    if (this.skimEl) {
+      const active = surgeActive > 0;
+      const on = active || skim > 0.05 || surge > 0.02;
       this.skimEl.classList.toggle("hidden", !on);
       if (on) {
-        this.skimEl.style.setProperty("--skim", surgeActive ? "1" : skim.toFixed(2));
-        this.skimEl.classList.toggle("surge", !!surgeActive);
-        this.skimEl.textContent = surgeActive ? "Surge!" : "Ground effect";
+        this.skimEl.style.setProperty("--skim", active ? "1" : (skim || 0).toFixed(2));
+        this.skimEl.style.setProperty("--surge", active ? (surgeActive / 2.2).toFixed(2) : surge.toFixed(2));
+        this.skimEl.classList.toggle("surge", active);
+        this.skimEl.textContent = active ? "Surge!" : skim > 0.05 ? "Ground effect" : "Flow";
       }
     }
 
