@@ -219,6 +219,9 @@ const rooms = [
       { rect: [3, 3, 20, 14], ground: ',' },
       { rect: [0, 0, 26, 2], ground: ' ' }, { rect: [0, 18, 26, 2], ground: ' ' },
       { rect: [0, 0, 2, 20], ground: ' ' }, { rect: [24, 0, 2, 20], ground: ' ' },
+      // The scroll border must not swallow its own doors: a one-tile landing
+      // inside each exit so leaving the arena is possible at all.
+      { rect: [24, 10, 2, 1], ground: '.' }, { rect: [13, 18, 1, 1], ground: '.' },
       { rect: [5, 5, 3, 1], wall: 'wall' }, { rect: [18, 5, 3, 1], wall: 'wall' },
       { rect: [5, 14, 3, 1], wall: 'wall' }, { rect: [18, 14, 3, 1], wall: 'wall' },
       { rect: [10, 8, 6, 4], ground: 'w' },

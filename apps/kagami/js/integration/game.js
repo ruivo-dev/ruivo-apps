@@ -15,7 +15,7 @@ import { createMirror, drawMirror, updateMirror, otherLayer } from '../world/mir
 import { createTransition, startTransition, updateTransition, isTransitioning, drawTransition } from '../world/transition.js';
 import { createAmbient, updateAmbient, drawAmbient, setAmbientMode } from '../world/ambient.js';
 import { canStand, resolveOverlap } from '../world/collision.js';
-import { Player, FLIP_COST } from '../combat/player.js';
+import { Player, FLIP_COST, FRAME_DATA } from '../combat/player.js';
 import { InputBuffer } from '../combat/input.js';
 import { Feel } from '../combat/feel.js';
 import { ComboTracker } from '../combat/combo.js';
@@ -29,7 +29,7 @@ import { makeRuntimeRoom, buildMapStages, regionOf, stageName } from './rooms.js
 import { createBoss, createArena, isMiniBoss } from './bosses.js';
 import { enemyDefFor } from './enemies.js';
 import { DIALOGUE, SPEAKERS } from '../content/dialogue.js';
-import { ROOMS, CHARM_BY_ID, TALISMAN_BY_ID } from '../content/index.js';
+import { ROOMS, CHARM_BY_ID, TALISMAN_BY_ID, BOSSES, MINI_BOSSES } from '../content/index.js';
 import {
   createProgress, grant, serialize, deserialize, deriveStats, checkpoint as setCheckpoint,
   defeatBoss, defeatMiniBoss, findSecret, onDeath, equipCharm, equipTalisman,
@@ -85,7 +85,7 @@ const REGION_AMBIENT = {
   sanctum: 'rgb(86,82,120)',
 };
 const CP_LABEL = {
-  hub: 'Moonmirror Shrine', gate: 'Shrine Gate', bell: 'Bell Pavilion', well: 'Lantern Well',
+  hub: 'Courtyard', gate: 'Shrine Gate', bell: 'Bell Pavilion', well: 'Lantern Well',
   widow_gate: 'Widow Gate', widow_arena: 'Bell Dais', bamboo_landing: 'Bamboo Landing',
   crane_perch: 'Crane Perch', cloudfall: 'Cloudfall Shrine', crane_gate: 'Crane Gate',
   crane_arena: 'Ink Sky', ink_stair: 'Ink Stair', ink_mirror: 'Ink Mirror', deep: 'Deep Shrine',
@@ -496,7 +496,6 @@ class Game {
     this.syncDerivedStats();
     this.enterRoom('shrine_hub', { fromCheckpoint: true, snap: true });
     this.saveProgress();
-    this.toast('THE ROAD UNDER THE SHRINE');
     if (this.touch) this.touch.setVisible(true);
   }
 
@@ -598,6 +597,9 @@ class Game {
     this.room = makeRuntimeRoom(def);
     this.visited.add(id);
     this.dialogue = null;
+    // A toast belongs to the room that raised it; the new room sets its own.
+    this.toastMsg = '';
+    this.toastT = 0;
     this.arena = null;
     this.boss = null;
     this.activeEncounters.length = 0;
@@ -612,9 +614,27 @@ class Game {
     if (at) spawn = { x: toUnit(at[0]), y: toUnit(at[1]), layer };
     else if (fromCheckpoint && this.progress.checkpoint.id) {
       spawn = this.spawnAtCheckpoint(this.progress.checkpoint.layer || layer);
-    } else spawn = this.room.spawnFor(dir || 'south');
+    } else {
+      // spawnFor works in room tiles; the combat layer works in units.
+      const s = this.room.spawnFor(dir || 'south', null, layer);
+      spawn = { x: s.x * U, y: s.y * U, layer: s.layer };
+    }
 
     this.layer = spawn.layer || layer;
+    // Never wake up inside geometry: some exits open onto a void moat or a
+    // wall (the boss arenas' scroll edge, the mirror seam). Nudge to the
+    // nearest standing spot before the body exists.
+    {
+      const r = this.player.radius / U;
+      const spot = { x: spawn.x / U, y: spawn.y / U };
+      if (!canStand(this.room, this.layer, spot.x, spot.y, r)) {
+        const out = { x: spot.x, y: spot.y };
+        if (resolveOverlap(this.room, this.layer, spot, r, out)) {
+          spawn.x = out.x * U;
+          spawn.y = out.y * U;
+        }
+      }
+    }
     this.mirror.layer = this.layer;
     this.mirror.from = this.layer;
     this.mirror.to = this.layer;
@@ -666,12 +686,26 @@ class Game {
     if (def.kind === 'hub') this.showHint('THE HUB · FORGE, ALTAR AND GALLERY AWAIT', 4);
 
     this.spawnRoomEncounters();
+    const objective = this.objective();
+    if (objective) this.toast(objective, 2.5);
     return true;
+  }
+
+  // One line that says what this room wants from the player.
+  objective() {
+    if (this.boss && !this.boss.defeated) return 'OBJECTIVE · DEFEAT ' + this.boss.def.name.toUpperCase();
+    const locked = this.activeEncounters.find((rec) => !rec.cleared && rec.enc.lock);
+    if (locked) return 'OBJECTIVE · CLEAR THE ROOM';
+    if (this.roomId === 'shrine_hub') return 'OBJECTIVE · CHOOSE A GATE';
+    return null;
   }
 
   spawnAtCheckpoint(layer = 'living') {
     const cp = this.room.checkpoint;
-    if (!cp) return this.room.spawnFor('north');
+    if (!cp) {
+      const s = this.room.spawnFor('north');
+      return { x: s.x * U, y: s.y * U, layer: s.layer };
+    }
     const [tx, ty] = cp.at;
     const l = cp.layer || layer;
     for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, -1]]) {
@@ -724,11 +758,12 @@ class Game {
       this.progress.flags['seen:' + enc.dialogue] = true;
     }
 
-    if (enc.boss) {
-      this.arena = createArena(enc.boss, this.layer);
+    if (enc.boss || enc.miniBoss) {
+      const bossId = enc.boss || enc.miniBoss;
+      this.arena = createArena(bossId, this.layer);
       const bx = toUnit(Math.floor(this.room.w / 2));
       const by = toUnit(Math.max(2, Math.floor(this.room.h / 2) - 2));
-      const boss = createBoss(enc.boss, this.world, { arena: this.arena, x: bx, y: by });
+      const boss = createBoss(bossId, this.world, { arena: this.arena, x: bx, y: by });
       if (boss) {
         this.boss = boss;
         this.encounter.spawnBoss(boss);
@@ -809,33 +844,36 @@ class Game {
     const ty = this.tileY();
     const ex = this.room.exitAt(tx, ty);
     if (!ex) return;
-    if (!this.canTakeExit(ex)) {
-      if (this.sealedT <= 0) {
-        this.toast(ex.requires?.startsWith('defeat:') ? 'A POWER STILL SLEEPS BEYOND' : 'THE WAY IS SEALED');
-        this.sealedT = 2.5;
-        audio.sfx('ui_cancel');
-      }
-      return;
-    }
     const dir = Object.entries(this.room.exits).find(([, e]) => e === ex)?.[0] || null;
-    const storyReq = this.storyGate(dir);
-    if (storyReq && !this.canTakeExit({ requires: storyReq })) {
+    const sealed = this.exitSeal(ex, dir);
+    if (sealed) {
       if (this.sealedT <= 0) {
-        this.toast('A POWER STILL SLEEPS BEYOND');
+        this.toast(sealed, 2.5);
         this.sealedT = 2.5;
         audio.sfx('ui_cancel');
-      }
-      return;
-    }
-    if (this.exitsLocked) {
-      if (this.sealedT <= 0) {
-        this.toast('STILL SOMETHING HERE');
-        this.sealedT = 2;
       }
       return;
     }
     audio.sfx('door_open');
     startTransition(this.transition, { roomId: ex.to, dir, at: null, layer: this.layer });
+  }
+
+  // Null when the exit is open, otherwise the line that says why it is not.
+  exitSeal(ex, dir = null) {
+    if (this.exitsLocked) return 'SEALED · CLEAR THE ROOM';
+    const req = ex?.requires || (dir ? this.storyGate(dir) : null);
+    if (!req || this.canTakeExit({ requires: req })) return null;
+    return this.sealReason(req);
+  }
+
+  sealReason(req) {
+    if (!req) return 'THE WAY IS SEALED';
+    if (req.startsWith('defeat:')) {
+      const id = req.slice(7);
+      const name = BOSSES[id]?.name || MINI_BOSSES[id]?.name || id.replace(/_/g, ' ');
+      return 'SEALED · DEFEAT ' + String(name).toUpperCase();
+    }
+    return 'SEALED · THE STORY IS NOT DONE HERE';
   }
 
   // Story order on the hub's four doors: a later stage opens only after the
@@ -1077,6 +1115,24 @@ class Game {
 
     const sdt = dt * this.feel.timeScale();
 
+    // Luster is earned in combat, but two moments must never dead-end on it:
+    // a boss phase that demands a flip, and traversal outside a fight. Outside
+    // combat it trickles back to one flip's worth (never toward the ultimate);
+    // a required boss flip always lends the light.
+    if (this.boss && this.boss.awaitingFlip) {
+      if (this.player.luster < FLIP_COST) {
+        this.player.luster = FLIP_COST;
+        if (!this._lentLight) { this._lentLight = true; this.toast('THE MIRROR LENDS YOU LIGHT', 2.5); }
+      }
+    } else {
+      this._lentLight = false;
+      let threat = false;
+      for (const e of this.encounter.enemies) if (!e.dead && !e.defeated) { threat = true; break; }
+      if (!threat && this.player.luster < FLIP_COST) {
+        this.player.luster = Math.min(FLIP_COST, this.player.luster + 12 * dt);
+      }
+    }
+
     // The mirror is a visual state driven by the player's flip verb.
     this.mirrorCtx.room = this.room;
     this.mirrorCtx.player = this.player;
@@ -1091,6 +1147,8 @@ class Game {
     updateAmbient(this.ambient, dt, toTile(this.player.x), toTile(this.player.y));
 
     this.watchPlayer();
+    this.keepPlayerUnstuck();
+    this.checkBreakableWalls();
     this.updateEncounters();
     this.checkExit();
     this.checkHubServices();
@@ -1113,6 +1171,52 @@ class Game {
       (p.vx - p.vy) * 0.5, (p.vx + p.vy) * 0.25,
       threatX, threatY,
     );
+  }
+
+  // Striking a cracked ("breakable") wall opens it. The wall is a real wall
+  // until the blow lands: one swing, then the secret room is walkable.
+  checkBreakableWalls() {
+    const p = this.player;
+    if (p.state !== 'attack' || !this.room) return;
+    const A = FRAME_DATA[p.attackName];
+    if (!A) return;
+    const s0 = A.startup / 60;
+    const a1 = (A.startup + A.active) / 60;
+    if (p.t < s0 || p.t > a1) return;
+    const tx = Math.floor((p.x + p.dirX * 22) / U);
+    const ty = Math.floor((p.y + p.dirY * 22) / U);
+    if (this.room.wallKindAt(tx, ty, this.layer) !== 'breakable') return;
+    if (!this.room.breakWall(tx, ty)) return;
+    audio.sfx('hit_armor');
+    this.feel.request({ shake: 6, hitstop: 0.04 });
+    this.spawnVfxAt('hit', (tx + 0.5) * U, (ty + 0.5) * U, 8);
+    this.toast('THE CRACKED WALL GIVES WAY', 2);
+    this.saveProgress();
+  }
+
+  // Knockback and body separation move bodies without collision, so a hit can
+  // shove the player into a wall or the koi pool. If that happens, walk them
+  // back to the nearest standing tile instead of leaving them trapped.
+  keepPlayerUnstuck() {
+    const p = this.player;
+    if (!this.room || p.dead) return;
+    const r = p.radius / U;
+    const spot = { x: p.x / U, y: p.y / U };
+    if (canStand(this.room, this.layer, spot.x, spot.y, r)) return;
+    const RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    for (let ring = 1; ring <= 24; ring++) {
+      const d = ring * 0.25;
+      for (const [ox, oy] of RING) {
+        const x = spot.x + ox * d;
+        const y = spot.y + oy * d;
+        if (!canStand(this.room, this.layer, x, y, r)) continue;
+        p.x = x * U;
+        p.y = y * U;
+        p.vx = p.vy = 0;
+        p.kbx = p.kby = 0;
+        return;
+      }
+    }
   }
 
   watchPlayer() {
@@ -1188,8 +1292,8 @@ class Game {
   respawn() {
     const info = onDeath(this.progress);
     const cp = this.progress.checkpoint;
-    this.toast(info.line || 'THE SHRINE KEEPS EVERYTHING');
     this.enterRoom(cp.room, { at: null, fromCheckpoint: true, snap: true });
+    this.toast(info.line || 'THE SHRINE KEEPS EVERYTHING', 3);
     this.player.hp = this.player.maxHp;
     this.player.luster = Math.max(this.player.luster, this.player.maxLuster * 0.5);
     this.player.state = 'idle';
@@ -1315,8 +1419,65 @@ class Game {
     this.drawBanner(c);
     this.drawToast(c);
     this.drawHint(c);
+    this.drawWayfinding(c);
     if (this.dialogue) this.drawDialogue(c);
     if (this.menuOpen) this.menu.draw(c);
+  }
+
+  // Every door in the room gets a marker with its destination, and a reason
+  // when it is sealed. This is the map: the exits are the only edges.
+  drawWayfinding(c) {
+    if (!this.room || this.menuOpen || this.dialogue) return;
+    const view = this.view();
+    for (const [dir, ex] of Object.entries(this.room.exits)) {
+      const s = view.toScreen((ex.at[0] + 0.5) * U, (ex.at[1] + 0.5) * U, 0);
+      if (s.x < -8 || s.x > VIEW_W + 8 || s.y < -8 || s.y > VIEW_H + 8) continue;
+      const sealed = this.exitSeal(ex, dir);
+      // While a fight locks every door, one shared reason lives in the
+      // objective toast; repeating it under each marker is noise.
+      const reason = sealed && !this.exitsLocked ? sealed : null;
+      const x = Math.round(s.x);
+      const y = Math.round(s.y);
+      const col = sealed ? UI_PAL.verm2 : UI_PAL.gold2;
+      // A flat 2:1 gate diamond on the floor, dark-backed so it reads anywhere.
+      c.fillStyle = 'rgba(11,10,18,0.6)';
+      c.fillRect(x - 6, y - 3, 13, 8);
+      c.fillStyle = col;
+      c.fillRect(x - 1, y - 3, 3, 1);
+      c.fillRect(x - 3, y - 2, 7, 1);
+      c.fillRect(x - 5, y - 1, 11, 1);
+      c.fillRect(x - 5, y, 11, 1);
+      c.fillRect(x - 3, y + 1, 7, 1);
+      c.fillRect(x - 1, y + 2, 3, 1);
+      c.fillStyle = sealed ? UI_PAL.ink0 : UI_PAL.moon3;
+      c.fillRect(x, y - 1, 1, 2);
+      if (sealed) {
+        c.fillStyle = UI_PAL.verm2;
+        c.fillRect(x - 2, y, 5, 1);
+      }
+      const name = String(ROOMS[ex.to]?.name || ex.to).toUpperCase();
+      const tw = themeWidth(name, 1);
+      // Labels sit inward from the door, toward the room: the HUD owns the
+      // screen edges, so a label there would collide with it.
+      const ix = VIEW_W / 2 - x;
+      const iy = VIEW_H / 2 - y;
+      const il = Math.hypot(ix, iy) || 1;
+      const anchorX = x + Math.round((ix / il) * 24);
+      const anchorY = y + Math.round((iy / il) * 18);
+      const lx = Math.max(4, Math.min(VIEW_W - tw - 4, anchorX - Math.floor(tw / 2)));
+      const ly = Math.max(16, Math.min(VIEW_H - 12, anchorY));
+      c.fillStyle = 'rgba(11,10,18,0.72)';
+      c.fillRect(lx - 2, ly - 1, tw + 4, 9);
+      themeText(c, name, lx, ly, sealed ? UI_PAL.moon1 : UI_PAL.moon3, 1);
+      if (reason) {
+        const rw = themeWidth(reason, 1);
+        const rx = Math.max(4, Math.min(VIEW_W - rw - 4, lx + Math.floor(tw / 2) - Math.floor(rw / 2)));
+        const ry = Math.max(15, Math.min(VIEW_H - 11, ly + 9));
+        c.fillStyle = 'rgba(11,10,18,0.72)';
+        c.fillRect(rx - 2, ry - 1, rw + 4, 9);
+        themeText(c, reason, rx, ry, UI_PAL.verm3, 1);
+      }
+    }
   }
 
   hudState() {
@@ -1335,6 +1496,7 @@ class Game {
     });
     return {
       time: this.feel.time,
+      dialogue: Boolean(this.dialogue),
       settings: this.settingsStore.get(),
       player: {
         hp: p.hp, maxHp: p.maxHp, luster: p.luster, maxLuster: p.maxLuster,
@@ -1402,12 +1564,14 @@ class Game {
     if (this.toastT <= 0 || !this.toastMsg) return;
     const w = themeWidth(this.toastMsg, 1) + 16;
     const x = Math.round(VIEW_W / 2 - w / 2);
+    // The boss bar owns the top strip while a boss is alive.
+    const y = this.boss && !this.boss.defeated ? 34 : 22;
     c.fillStyle = 'rgba(11,10,18,0.82)';
-    c.fillRect(x, 22, w, 15);
+    c.fillRect(x, y, w, 15);
     c.fillStyle = UI_PAL.gold1;
-    c.fillRect(x, 22, w, 1);
-    c.fillRect(x, 36, w, 1);
-    themeText(c, this.toastMsg, VIEW_W / 2, 27, UI_PAL.gold3, 1, 1);
+    c.fillRect(x, y, w, 1);
+    c.fillRect(x, y + 14, w, 1);
+    themeText(c, this.toastMsg, VIEW_W / 2, y + 5, UI_PAL.gold3, 1, 1);
   }
 
   drawHint(c) {

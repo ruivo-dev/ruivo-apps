@@ -175,6 +175,8 @@ export class Boss extends Enemy {
     } else if (this.defeatStage === 1 && this.defeatT > 2.2) {
       this.defeatStage = 2;
       this.z = 0;
+      this.feel?.particles?.spawn?.('puff', { x: this.x, y: this.y, z: 6, r0: 4, r1: 22, life: 0.5, col: '#8fa3c8' });
+      this.gone = true;
     }
   }
 
@@ -223,6 +225,14 @@ export class Boss extends Enemy {
   }
 
   draw(r, art) {
+    if (this.gone) return;
+    // The body sinks into the painting after the defeat beat instead of
+    // standing at the door as a corpse.
+    const fade = this.defeated ? Math.max(0, Math.min(1, 1 - (this.defeatT - 1.2) / 0.8)) : 1;
+    if (fade <= 0) return;
+    const ctx = r.ctx;
+    const prevAlpha = ctx.globalAlpha;
+    if (fade < 1) ctx.globalAlpha = prevAlpha * fade;
     // Vulnerability ring under the body.
     if (this.vulnerableNow) {
       const s = r.toScreen(this.x, this.y, 0);
@@ -239,5 +249,6 @@ export class Boss extends Enemy {
       r.ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 6, 3, 3);
     }
     super.draw(r, art);
+    ctx.globalAlpha = prevAlpha;
   }
 }

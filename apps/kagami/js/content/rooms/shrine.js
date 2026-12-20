@@ -188,7 +188,9 @@ const rooms = [
     encounters: [
       {
         id: 'understage_ring', trigger: 'enter', lock: true,
-        spawns: [{ type: 'bellOni', at: [8, 7] }, { type: 'kasa', at: [15, 11] }, { type: 'chochin', at: [5, 13] }],
+        // The bell reliquary (the walled box at 4..9 x 4..10) is sealed in both
+        // layers; the oni must spawn on the open floor or the exit can never unlock.
+        spawns: [{ type: 'bellOni', at: [8, 12] }, { type: 'kasa', at: [15, 11] }, { type: 'chochin', at: [5, 13] }],
         reward: { petals: 24 },
       },
     ],

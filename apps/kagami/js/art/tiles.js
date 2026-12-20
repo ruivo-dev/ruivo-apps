@@ -117,23 +117,31 @@ function puddle(P) {
 }
 
 function stoneTile(opts = {}) {
-  const P = groundBase({ base: 'M', lit: 'N', dark: 'm', edgeLit: 'N', edgeDark: 'p', seed: 2, density: 0.045, ...opts });
-  // Flagstone seams: broken lines, never a full grid.
-  for (const y of [5, 12]) {
+  const calm = !!opts.calm;
+  const P = groundBase({
+    base: 'M', lit: calm ? 'M' : 'N', dark: 'm', seed: 2,
+    edgeLit: calm ? null : 'N', edgeDark: calm ? null : 'p',
+    density: calm ? 0.02 : 0.045, ...opts,
+  });
+  // Flagstone seams: broken lines, never a full grid. A calm floor keeps one
+  // faint seam so it still reads as stone, not a flat colour.
+  for (const y of calm ? [7] : [5, 12]) {
     for (let x = 0; x < TILE_W; x++) {
-      if (!insideDiamond(x, y) || hash(x, y, 21) < 0.3) continue;
-      P.set(x, y, 'p');
-      if (hash(x, y, 22) > 0.7) P.set(x, y - 1, 'm');
+      if (!insideDiamond(x, y) || hash(x, y, 21) < (calm ? 0.62 : 0.3)) continue;
+      P.set(x, y, calm ? 'm' : 'p');
+      if (!calm && hash(x, y, 22) > 0.7) P.set(x, y - 1, 'm');
     }
   }
-  for (const x of [8, 22]) {
-    for (let y = 0; y < TILE_H; y++) {
-      if (!insideDiamond(x, y) || hash(x, y, 23) < 0.24) continue;
-      P.set(x, y, 'p');
-      if (hash(x, y, 24) > 0.7) P.set(x + 1, y, 'm');
+  if (!calm) {
+    for (const x of [8, 22]) {
+      for (let y = 0; y < TILE_H; y++) {
+        if (!insideDiamond(x, y) || hash(x, y, 23) < 0.24) continue;
+        P.set(x, y, 'p');
+        if (hash(x, y, 24) > 0.7) P.set(x + 1, y, 'm');
+      }
     }
   }
-  if (opts.crack !== false) cracks(P);
+  if (opts.crack !== false && !calm) cracks(P);
   return P.out();
 }
 
@@ -159,10 +167,15 @@ function grassTile() {
   return P.out();
 }
 
-function sakuraTile() {
-  const P = groundBase({ base: 'M', lit: 'N', dark: 'm', edgeLit: 'N', edgeDark: 'p', seed: 8 });
-  petals(P, 3, 14);
-  petals(P, 17, 8);
+function sakuraTile(opts = {}) {
+  const calm = !!opts.calm;
+  const P = groundBase({
+    base: 'M', lit: calm ? 'M' : 'N', dark: 'm', seed: 8,
+    edgeLit: calm ? null : 'N', edgeDark: calm ? null : 'p',
+    density: calm ? 0.02 : 0.14,
+  });
+  petals(P, 3, calm ? 3 : 14);
+  petals(P, 17, calm ? 2 : 8);
   return P.out();
 }
 
@@ -280,6 +293,20 @@ function wallTile() {
   P.set(29, 17, 'G');
   P.set(2, 16, 'Y');
   P.set(29, 16, 'Y');
+  return P.out();
+}
+
+// A cracked wall: the one wall you can break reads as cracked before you hit it.
+function crackedWallTile() {
+  const P = new Paint(32, 24);
+  P.stamp(wallTile(), 0, 0);
+  P.line(13, 16, 15, 19, 'x');
+  P.line(15, 19, 12, 22, 'x');
+  P.line(12, 22, 14, 23, 'v');
+  P.line(15, 17, 17, 18, 'v');
+  P.set(12, 17, 'Y');
+  P.set(14, 20, 'Y');
+  P.set(13, 23, 'Y');
   return P.out();
 }
 
@@ -436,6 +463,10 @@ export function contactShadow(rx = 10, ry = 4) {
 
 export const TILES = {
   ground_stone: { w: 32, h: 16, frames: [stoneTile()] },
+  // Calm variants: same stone, no per-tile rim or salt-and-pepper, for rooms
+  // where characters have to read over a large open floor (the hub courtyard).
+  ground_stone_calm: { w: 32, h: 16, frames: [stoneTile({ calm: true })] },
+  ground_sakura_calm: { w: 32, h: 16, frames: [sakuraTile({ calm: true })] },
   ground_gravel: { w: 32, h: 16, frames: [gravelTile()] },
   ground_grass: { w: 32, h: 16, frames: [grassTile()] },
   ground_sakura: { w: 32, h: 16, frames: [sakuraTile()] },
@@ -444,6 +475,7 @@ export const TILES = {
   stairs: { w: 32, h: 16, frames: [stairsTile()] },
   cliff: { w: 32, h: 32, anchor: [16, 31], frames: [cliffTile()] },
   wall: { w: 32, h: 24, anchor: [16, 23], frames: [wallTile()] },
+  wall_cracked: { w: 32, h: 24, anchor: [16, 23], frames: [crackedWallTile()] },
   shadow: { w: 22, h: 10, anchor: [11, 5], frames: [contactShadow()] },
   decal_petals: { w: 16, h: 8, frames: [(() => { const P = new Paint(16, 8); petals(P, 5, 10); return P.out(); })()] },
   decal_moss: { w: 16, h: 8, frames: [(() => { const P = new Paint(16, 8); moss(P); return P.out(); })()] },
