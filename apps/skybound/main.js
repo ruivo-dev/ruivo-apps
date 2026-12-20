@@ -353,6 +353,18 @@ const stats = { rings: 0, smashes: 0, rescues: 0, nearMiss: 0, dodges: 0 };
    1..5: a miss drops one, a wall hit two. */
 function overdriveActive() { return overdriveT > 0; }
 function linkMult() { return 1 + 0.375 * (link - 1); } // ×1 .. ×2.5
+// SB-046: the fun loop's music tier (0..3). OVERDRIVE opens the score fully; a
+// live LINK chain lifts it (link 3-4 = +1, 5 = +2); FLOW fills the rest.
+const FLOW_TIER_EDGES = [25, 50, 75];
+function flowTier() {
+  if (overdriveActive()) return 3;
+  let t = 0;
+  if (flow >= FLOW_TIER_EDGES[2]) t = 3;
+  else if (flow >= FLOW_TIER_EDGES[1]) t = 2;
+  else if (flow >= FLOW_TIER_EDGES[0]) t = 1;
+  const lift = linkT > 0 ? Math.min(2, Math.floor((link - 1) / 2)) : 0;
+  return Math.min(3, t + lift);
+}
 function gearActive(id) { return !!id && meta.gearEquipped === id; }
 function renderLink() {
   const txt = link > 1 ? `LINK ${link}` : "";
@@ -905,6 +917,7 @@ function resetRun() {
   for (const k of Object.keys(runSplits)) delete runSplits[k];
   applyUpgrades(); // gear can change the magnet between runs
   applyGear();
+  trySound("setFlowTier", flowTier()); // SB-046: fresh score state (link gear may lift it)
   startContract(meta.contract);
   // SB-020 Storm Rush run state.
   stormHits = 0; stormNears = 0; stormFlashes = 0; stormBlocked = 0; stormBlockedUnarmed = 0; stormBlockedOffscreen = 0; lastHazard = null;
@@ -962,6 +975,7 @@ function endRun() {
   hideFeatherHint(); // SB-012: first run is over either way — don't flash it next run
   clearTransientInput();
   endOverdrive(); // no OVERDRIVE state across the results boundary
+  trySound("setFlowTier", 0); // SB-046: results settle the score to the calm bed
   disarmBoss(); // SB-037: HUD/intensity off as the results panel comes up
   const gained = shardsEarned(); // score/25 (contract rewards are banked when earned)
   meta.shards += gained;
@@ -2989,6 +3003,7 @@ function frame() {
     if (!overdriveActive() && speed > LOOP_HARD_MAX * 0.8) addFlow(FLOW.SPEED * dt);
     try { fx.setSpeed01?.(speedN); } catch {}
     try { sound.setWind?.(speedN); } catch {}
+    trySound("setFlowTier", flowTier()); // SB-046: flow/overdrive/link drive the score
     fx.update(dt);
     checkPickups(dt);
     hero.position.x = THREE.MathUtils.clamp(hero.position.x, -world.bounds.x, world.bounds.x);
@@ -3024,7 +3039,7 @@ function frame() {
 // run state. Additive only — no contract surface changes.
 try {
   window.__skybound = {
-    hero, world, meta, fx, startRun, endRun,
+    hero, world, meta, fx, sound, startRun, endRun,
     enterPhotoMode, exitPhotoMode, capturePhoto, capturePhotoBlob, capturePhotoDataUrl, // SB-017 QA
     getPhoto: () => ({ active: photoMode, returnState: photoReturnState, theta: photoTheta, phi: photoPhi, radius: photoRadius, target: photoTarget.toArray() }), // SB-017 QA
     // SB-020 QA: mode switch + fake storm hazards (world.hazards is SB-019's,
@@ -3264,6 +3279,16 @@ try {
       pixelRatio: renderer.getPixelRatio(),
     }),
     setTimeLeft: (s) => { timeLeft = s; },
+    // SB-046 QA: drive the fun-loop music tiers without flying a whole run.
+    // flowTier() itself stays the one mapping (read via getState().flowTier).
+    setFlowQa: (v) => { flow = Math.max(0, Math.min(FLOW_MAX, Number(v) || 0)); return flow; },
+    setLinkQa: (n) => {
+      link = Math.max(1, Math.min(LINK.MAX, Math.round(Number(n) || 1)));
+      linkT = link > 1 ? LINK.WINDOW : 0;
+      renderLink();
+      return link;
+    },
+    setOverdriveQa: (on) => { if (on) startOverdrive(); else endOverdrive(); return overdriveActive(); },
     setDynForcedMs: (ms) => { dynForcedMs = ms; }, // SB-012 QA: force measured frame ms (null = real dt)
     setFrozen: (v) => { qaFrozen = !!v; }, // SB-027 QA: freeze sim, keep rendering for posed screenshots
     getFrozen: () => qaFrozen,
@@ -3289,13 +3314,14 @@ try {
       panelOpen: settingsOpen,
     }),
     getWiring: () => ({ ...wireCounts }),
+    getMusic: () => { try { return sound.getMusicState(); } catch { return null; } }, // SB-046: tier/band/boss/mix snapshot
     getState: () => ({
       state, score, timeLeft, elapsed, stats: { ...stats },
       mode, modeSeconds: modeDef().seconds, best: bestForMode(), bests: { ...meta.bests },
       shardsEarned: shardsEarned(),
       // SB-044 fun loop v2 surface (harness reads these directly).
       flow: Math.round(flow * 100) / 100, link, linkT,
-      linkMult: linkMult(),
+      linkMult: linkMult(), flowTier: flowTier(),
       overdrive: overdriveActive(), overdriveT, overdriveStarts, overdriveAbsorbed,
       nearMissFlowAt,
       contract: contract ? { id: contract.def.id, label: contract.def.label, progress: contract.progress, target: contract.def.target, done: contract.done, reward: contract.def.reward } : null,
