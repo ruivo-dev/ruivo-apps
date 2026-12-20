@@ -117,6 +117,20 @@ desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
 
+- **SB-050 comic city + action API** (`4fa4f1c`, merged): flat bright comic
+  palette, chunky rooftop props, canvas comic billboards, halftone ground;
+  `world.citizens` + `onCitizen` (bounded ≤4), `setQuestTarget({pos,kind})`
+  comic marker, boss tower beacons. 7-seed corridor guarantees hold,
+  draw calls ≤18, zero-alloc.
+- **SB-051 comic hero v4** (`c996ab8`, merged): toon-band shell + inverted
+  hull ink outline (3 draw calls), bold palette, exaggerated head/hands/
+  feet; `grounded`/`jump()`/`land()` verbs with run/land/jump poses.
+  Harness 20/20 contract + 14/14 verbs.
+- **SB-052 comic cover UI** (`cbf7767`, merged): title screen as a real
+  comic cover (masthead, issue number, price, "approved by the sky code",
+  barcode), comic HUD lettering, `.pow` burst contract, panel-grid
+  results, comic settings. All main.js DOM ids preserved, desktop+mobile.
+
 - **SB-049 comic-ink post** (`987e659`, merged): depth+normal ink edge
   pass, posterize (5 bands), halftone, paper tint/grain, `COMIC_PRESETS`
   (`ink`/`inkNeon`/`sunsetInk`) + `setComic()`, display-space print pass,
