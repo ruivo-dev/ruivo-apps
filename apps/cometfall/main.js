@@ -31,6 +31,7 @@ function boot() {
   function applySettings() {
     document.body.classList.toggle("reduce-motion", save.settings.reduceMotion);
     view.setBloom(save.settings.bloom);
+    view.setPixel(save.settings.pixel !== false);
     view.setReducedMotion(save.settings.reduceMotion);
     view.setSkin(skinById(save.skins.selected).color);
     audio.setMuted(save.settings.muted);
