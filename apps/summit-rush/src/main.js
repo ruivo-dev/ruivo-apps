@@ -38,6 +38,7 @@ import { AdaptiveResolution } from "./quality.js";
 import { FlyerCrowd } from "./npcs.js";
 import { StyleRank } from "./style.js";
 import { Director } from "./director.js";
+import { BlobShadow } from "./blob.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -253,6 +254,7 @@ function renderPickers() {
 // Boot the first mountain and flyer behind the menu.
 ensureWorld(currentMap);
 setFlyer(characterById(profile.selectedCharacter));
+const flyerShadow = new BlobShadow(scene);
 const crowd = new FlyerCrowd(scene, lowPower ? 3 : 5, {
   lowPower,
   onEvent: (type) => {
@@ -788,6 +790,7 @@ function frame(now) {
     flyer.position.copy(player.pos);
     flyer.quaternion.copy(player.quat);
     updateFlyerModel(flyer, dt, player, now * 0.001);
+    flyerShadow.update(player.pos.x, player.pos.z, player.altitude, 11);
   }
 
   // Keep the sky dome centered on the viewer: the course runs far outside its

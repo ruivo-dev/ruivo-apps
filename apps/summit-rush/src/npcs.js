@@ -9,6 +9,7 @@ import * as THREE from "../vendor/three.module.js";
 import { createFlyerModel, updateFlyerModel } from "./models.js";
 import { CHARACTERS, liveryColors } from "./characters.js";
 import { heightAt } from "./world.js";
+import { BlobShadow } from "./blob.js";
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const TRICK_TIME = 0.9;
@@ -37,8 +38,11 @@ export class FlyerCrowd {
       const group = createFlyerModel(ch, liveryColors(ch));
       group.visible = false;
       scene.add(group);
+      const blob = new BlobShadow(scene);
+      blob.mesh.visible = false;
       this.items.push({
         group,
+        blob,
         ch,
         role: ROLES[i % ROLES.length],
         roleIndex: i % ROLES.length,
@@ -183,6 +187,8 @@ export class FlyerCrowd {
       updateFlyerModel(n.group, dt, fake, t + n.phase);
 
       n.group.visible = Math.abs(n.z - player.pos.z) < 800;
+      n.blob.mesh.visible = n.group.visible;
+      if (n.group.visible) n.blob.update(n.x, n.z, n.y - heightAt(n.x, n.z), 8);
 
       // Formation bonus: a close pass tops up the flow meter.
       n.passCooldown = Math.max(0, n.passCooldown - dt);
