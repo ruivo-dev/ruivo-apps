@@ -1840,6 +1840,7 @@ export class GameScene extends Phaser.Scene {
         this.bossAura.setAlpha(0.14 + Math.sin(now / 300) * 0.04);
       }
     }
+    this.separateEnemies();
     this.updateEnemyOutlines();
     this.checkBossPhase();
 
@@ -1859,8 +1860,36 @@ export class GameScene extends Phaser.Scene {
     if (now > this.doorGraceUntil) this.checkDoors();
   }
 
-  drawJoystick() {
-    const g = this.joyG;
+  // Bodies never overlap: push stacked enemies apart each frame. Bosses
+  // push others but are never pushed themselves.
+  separateEnemies() {
+    const list = this.enemies;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (a.dead || !a.sprite?.body) continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (b.dead || !b.sprite?.body) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const min = a.radius + b.radius;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= min * min || d2 === 0) continue;
+        const d = Math.sqrt(d2);
+        const overlap = min - d;
+        const nx = dx / d;
+        const ny = dy / d;
+        const shareA = a.boss ? 0 : b.boss ? 1 : 0.5;
+        const shareB = b.boss ? 0 : a.boss ? 1 : 0.5;
+        a.sprite.body.position.x -= nx * overlap * shareA;
+        a.sprite.body.position.y -= ny * overlap * shareA;
+        b.sprite.body.position.x += nx * overlap * shareB;
+        b.sprite.body.position.y += ny * overlap * shareB;
+      }
+    }
+  }
+
+  drawJoystick() {    const g = this.joyG;
     if (!g) return;
     g.clear();
     if (!this.joystick.active) return;

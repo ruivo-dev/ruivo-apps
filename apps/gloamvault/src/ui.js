@@ -689,6 +689,9 @@ export class UI {
     $("hp-bar").setAttribute("aria-valuenow", String(Math.round(pct * 100)));
     $("hp-bar").setAttribute("aria-valuetext", `${Math.round(s.hp)} / ${Math.round(s.maxHp)}`);
     $("hp-text").textContent = `${s.hp} / ${s.maxHp}`;
+    const lag = $("hp-lag");
+    if (lag) lag.style.width = `${pct * 100}%`;
+    $("hurt").classList.toggle("is-low", pct < 0.25 && s.hp > 0);
     $("hud-glyph").textContent = s.glyph;
     $("hud-glyph").style.color = s.classCss;
     $("hud-glyph").style.borderColor = s.classCss;

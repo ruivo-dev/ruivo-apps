@@ -2,6 +2,8 @@
 // textures, so life comes from transform animation (squash/stretch, lean,
 // wind-up) plus particles - no sprite sheets required.
 
+import { audio } from "./audio.js";
+
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const easeOut = (t) => 1 - (1 - t) ** 3;
 
@@ -145,8 +147,9 @@ export function animateEnemy(scene, e, now) {
   }
 
   // Ranged wind-up: swell just before the shot.
+  let wind = 0;
   if (e.def.behavior === "kite") {
-    const wind = clamp(1 - (e.nextShootAt - now) / 260, 0, 1);
+    wind = clamp(1 - (e.nextShootAt - now) / 260, 0, 1);
     if (wind > 0) {
       sy *= 1 + wind * 0.2;
       sx *= 1 + wind * 0.14;
@@ -155,11 +158,31 @@ export function animateEnemy(scene, e, now) {
 
   // Brute slam wind-up.
   if (e.def.behavior === "brute") {
-    const wind = clamp(1 - (e.nextSlamAt - now) / 420, 0, 1);
+    wind = Math.max(wind, clamp(1 - (e.nextSlamAt - now) / 420, 0, 1));
     if (wind > 0 && speed < 60) {
       sy *= 1 + wind * 0.24;
       sx *= 1 + wind * 0.18;
     }
+  }
+
+  // The glint is the tell: a bright spark + chime just before the blow.
+  if (wind > 0.65 && now > (e.glintAt ?? 0)) {
+    e.glintAt = now + 1400;
+    const glint = scene.add
+      .image(e.x, e.y - (e.def.radius ?? 12) - 6, "spark")
+      .setDepth(16)
+      .setTint(0xfff3c4)
+      .setScale(2.2)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    scene.tweens.add({
+      targets: glint,
+      scale: 0.4,
+      alpha: 0,
+      duration: 260,
+      ease: "Cubic.easeOut",
+      onComplete: () => glint.destroy(),
+    });
+    audio.play("tell");
   }
 
   // Bomber fuse panic.

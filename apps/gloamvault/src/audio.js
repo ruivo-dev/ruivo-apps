@@ -209,6 +209,10 @@ class AudioEngine {
         this.tone({ freq: 62, type: "sine", dur: 0.1, gain: 0.16, slideTo: 40 });
         this.tone({ freq: 54, type: "sine", dur: 0.12, gain: 0.12, when: 0.16, slideTo: 36 });
         break;
+      case "tell":
+        this.tone({ freq: 1480, type: "sine", dur: 0.12, gain: 0.05, slideTo: 1180 });
+        this.tone({ freq: 2960, type: "sine", dur: 0.06, gain: 0.02 });
+        break;
       case "pickup":
         this.tone({ freq: 660, type: "triangle", dur: 0.08, gain: 0.07 });
         this.tone({ freq: 990, type: "triangle", dur: 0.12, gain: 0.07, when: 0.06 });
