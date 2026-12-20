@@ -192,8 +192,9 @@ export function generateStage(index, rng) {
     };
     pegs.push(eye);
     const guards = [];
+    const phase = rand();
     for (let i = 0; i < 6; i += 1) {
-      const a = (i / 6) * Math.PI * 2 + rand();
+      const a = (i / 6) * Math.PI * 2 + phase;
       const guard = {
         id: pegs.length, x: Math.cos(a) * 1.9, y: -0.2 + Math.sin(a) * 2.2, r: PEG_R * 1.15,
         type: "guard", hp: 2, maxHp: 2, alive: true, cool: 0, glow: 0, popT: 0, flash: 0,

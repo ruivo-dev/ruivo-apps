@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { BOARD, BALL_R } from "../apps/cometfall/constants.js";
 import { generateStage, mulberry32, wardsLeft, PEG_R } from "../apps/cometfall/stage.js";
 import { createBall, stepBall } from "../apps/cometfall/sim.js";
-import { baseMods, draft, applyUpgrade } from "../apps/cometfall/upgrades.js";
+import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
 
 let passed = 0;
@@ -96,6 +96,27 @@ test("drafts are unique, respect stacks and apply modifiers", () => {
   applyUpgrade(run, comet);
   assert.ok(run.mods.extraComets >= 1);
   assert.equal(run.owned.get("comet"), 1);
+});
+
+test("boss pegs never overlap other pegs", () => {
+  for (let stage = 5; stage <= 25; stage += 5) {
+    for (let seed = 0; seed < 10; seed += 1) {
+      const s = generateStage(stage, mulberry32(stage * 100 + seed));
+      for (let i = 0; i < s.pegs.length; i += 1) {
+        for (let j = i + 1; j < s.pegs.length; j += 1) {
+          const a = s.pegs[i];
+          const b = s.pegs[j];
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          assert.ok(d >= a.r + b.r - 0.03, `stage ${stage} seed ${seed}: ${a.type}/${b.type} at ${d.toFixed(2)}`);
+        }
+      }
+    }
+  }
+});
+
+test("draft runs dry only when every force is maxed", () => {
+  const run = { mods: baseMods(), owned: new Map(UPGRADES.map((u) => [u.id, u.max])) };
+  assert.equal(draft(run, mulberry32(1)).length, 0);
 });
 
 test("meta save banks runs, buys perks and survives corruption", () => {
