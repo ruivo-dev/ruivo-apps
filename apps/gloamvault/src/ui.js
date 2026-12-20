@@ -4,8 +4,17 @@ import { bus } from "./bus.js";
 import { CLASS_LIST, CLASSES } from "./classes.js";
 import { RARITY } from "./upgrades.js";
 import { audio } from "./audio.js";
-import { loadSave } from "./save.js";
+import { loadSave, resetSave } from "./save.js";
 import { META_UPGRADES, getMetaRank, metaById, nextRankCost, buyMeta } from "./meta.js";
+import {
+  todayDaily,
+  dailySeed,
+  seedLabel,
+  randomSeed,
+  recordDaily,
+  shareText,
+} from "./daily.js";
+import { achievementState, checkAchievements } from "./achievements.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -32,12 +41,15 @@ const CORNERS = `<span class="card-corners" aria-hidden="true"><i></i><i></i><i>
 export class UI {
   constructor() {
     this.screens = {};
-    for (const id of ["menu", "class", "shop", "upgrades", "pause", "descend", "over", "how"]) {
+    for (const id of ["menu", "class", "shop", "stats", "upgrades", "pause", "descend", "over", "how"]) {
       this.screens[id] = $(`screen-${id}`);
     }
     this.hud = $("hud");
     this.active = null;
     this.lastClass = null;
+    this.dailyMode = false;
+    this.currentRun = null;
+    this.lastSummary = null;
     // Relics claimed through this UI during the current run, so an offer that
     // is already owned can show its upcoming stack count. Reset per run; the
     // scene never sends ranks in `game:offers`, so this stays purely presentational.
@@ -59,6 +71,14 @@ export class UI {
 
     $("btn-play").addEventListener("click", () => {
       audio.play("click");
+      this.dailyMode = false;
+      this.updateModeBanner();
+      this.show("class");
+    });
+    $("btn-daily").addEventListener("click", () => {
+      audio.play("click");
+      this.dailyMode = true;
+      this.updateModeBanner();
       this.show("class");
     });
     $("btn-shop").addEventListener("click", () => {
@@ -90,6 +110,27 @@ export class UI {
       audio.play("click");
       this.show("how");
     });
+    $("btn-stats").addEventListener("click", () => {
+      audio.play("click");
+      this.renderStats();
+      this.show("stats");
+    });
+    $("btn-reset").addEventListener("click", () => {
+      audio.play("click");
+      $("reset-confirm").classList.remove("is-hidden");
+    });
+    $("btn-reset-cancel").addEventListener("click", () => {
+      audio.play("click");
+      $("reset-confirm").classList.add("is-hidden");
+    });
+    $("btn-reset-yes").addEventListener("click", () => {
+      audio.play("click");
+      resetSave();
+      $("reset-confirm").classList.add("is-hidden");
+      this.renderStats();
+      this.refreshMenu();
+      this.toast("The vault forgets");
+    });
     $("btn-how-close").addEventListener("click", () => {
       audio.play("click");
       this.show("menu");
@@ -109,16 +150,18 @@ export class UI {
       audio.play("click");
       this.lastClass = card.dataset.class;
       this.relicCounts.clear();
-      if (
-        window.matchMedia("(pointer: coarse)").matches &&
-        window.matchMedia("(orientation: portrait)").matches
-      ) {
-        this.toast("Rotate your phone for a bigger vault");
-      }
+      const daily = this.dailyMode ? todayDaily() : null;
+      const seed = daily ? daily.seed : randomSeed();
+      this.currentRun = { seed, daily: daily?.key ?? null, startedAt: Date.now() };
+      $("hud-seed").textContent = seedLabel(seed);
       this.launch(() => {
         this.hideAll();
         this.setHud(true);
-        bus.emit("ui:class", { id: card.dataset.class });
+        bus.emit("ui:class", {
+          id: card.dataset.class,
+          seed,
+          daily: daily?.key ?? null,
+        });
       });
     });
 
@@ -182,11 +225,20 @@ export class UI {
     $("btn-retry").addEventListener("click", () => {
       audio.play("click");
       this.relicCounts.clear();
+      const dailyKey = this.currentRun?.daily ?? null;
+      const seed = dailyKey ? dailySeed(dailyKey) : randomSeed();
+      this.currentRun = { seed, daily: dailyKey, startedAt: Date.now() };
+      $("hud-seed").textContent = seedLabel(seed);
       this.launch(() => {
         this.hideAll();
         this.setHud(true);
-        bus.emit("ui:retry", { classId: this.lastClass });
+        bus.emit("ui:retry", { classId: this.lastClass, seed, daily: dailyKey });
       });
+    });
+    $("btn-share").addEventListener("click", async () => {
+      audio.play("click");
+      const ok = await this.copyText(shareText(this.lastSummary ?? {}));
+      this.toast(ok ? "Result copied" : "Could not copy the result");
     });
     $("btn-to-menu").addEventListener("click", () => {
       audio.play("click");
@@ -211,6 +263,7 @@ export class UI {
       const el = $(id);
       el.addEventListener("pointerdown", (e) => {
         e.preventDefault();
+        this.buzz(id === "touch-dash" ? 8 : 12);
         bus.emit(evt);
       });
     }
@@ -229,6 +282,7 @@ export class UI {
     bus.on("game:boss", (d) => this.updateBoss(d));
     bus.on("game:toast", ({ text }) => this.toast(text));
     bus.on("game:hurt", () => {
+      this.buzz(18);
       const el = $("hurt");
       if (!el) return;
       el.classList.add("is-on");
@@ -291,6 +345,16 @@ export class UI {
 
   setHud(visible) {
     this.hud.classList.toggle("is-hidden", !visible);
+    document.body.classList.toggle("is-playing", visible);
+  }
+
+  // Short haptic taps on phones that support them; silently ignored elsewhere.
+  buzz(ms) {
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+      /* unsupported or blocked */
+    }
   }
 
   // Fade the screen out, run the transition, then fade back in.
@@ -308,6 +372,52 @@ export class UI {
     $("menu-best").textContent = save.bestFloor ?? 0;
     $("menu-gloam").textContent = save.gloam ?? 0;
     $("menu-runs").textContent = save.runs ?? 0;
+    const daily = todayDaily();
+    const played = daily.record?.runs
+      ? ` · played · best floor ${daily.record.bestFloor ?? 0}`
+      : "";
+    $("daily-line").textContent = `Daily Vault ${daily.date} · seed ${daily.label}${played}`;
+  }
+
+  updateModeBanner() {
+    const el = $("class-mode");
+    if (!this.dailyMode) {
+      el.classList.add("is-hidden");
+      el.textContent = "";
+      return;
+    }
+    const daily = todayDaily();
+    const best = daily.record?.runs
+      ? ` · best floor ${daily.record.bestFloor ?? 0}`
+      : "";
+    el.classList.remove("is-hidden");
+    el.innerHTML = `<span class="mode-tag">Daily Vault</span> ${daily.date} · seed <b>${daily.label}</b>${best}`;
+  }
+
+  // Clipboard with the old textarea fallback for browsers that lack it.
+  async copyText(text) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      /* permission or insecure context: fall through */
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
   }
 
   renderShop() {
@@ -339,6 +449,66 @@ export class UI {
           </span>
         </button>`;
     }).join("");
+  }
+
+  formatTime(seconds = 0) {
+    const s = Math.max(0, Math.round(seconds));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+    return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+  }
+
+  renderStats() {
+    const save = loadSave();
+    const earned = (save.gloam ?? 0) + (save.spent ?? 0);
+    const days = Object.values(save.daily ?? {}).filter((d) => (d?.runs ?? 0) > 0)
+      .length;
+    const totals = [
+      ["Runs", save.runs ?? 0],
+      ["Best floor", save.bestFloor ?? 0],
+      ["Kills", save.kills ?? 0],
+      ["Sentinels", save.bossKills ?? 0],
+      ["Rooms", save.totalRooms ?? 0],
+      ["Gloam earned", earned],
+      ["Gloam spent", save.spent ?? 0],
+      ["Time in vault", this.formatTime(save.playTime)],
+      ["Daily vaults", days],
+    ];
+    $("stats-totals").innerHTML = totals
+      .map(
+        ([label, value]) =>
+          `<div class="stat-tile"><span>${label}</span><b>${value}</b></div>`,
+      )
+      .join("");
+
+    $("stats-classes").innerHTML = CLASS_LIST.map((c) => {
+      const runs = save.classPlays?.[c.id] ?? 0;
+      const best = save.classBest?.[c.id] ?? 0;
+      return `
+        <div class="class-stat" style="--accent:${c.css}">
+          <span class="class-stat-name"><span aria-hidden="true">${c.glyph}</span> ${c.name}</span>
+          <span class="class-stat-row"><span>Runs</span><b>${runs}</b></span>
+          <span class="class-stat-row"><span>Best floor</span><b>${best}</b></span>
+        </div>`;
+    }).join("");
+
+    const state = achievementState();
+    const unlocked = state.filter((a) => a.unlockedAt).length;
+    $("achv-count").textContent = `${unlocked} / ${state.length}`;
+    $("achv-grid").innerHTML = state
+      .map(
+        (a) => `
+        <div class="achv ${a.unlockedAt ? "is-unlocked" : "is-locked"}">
+          <span class="achv-icon" aria-hidden="true">${a.icon}</span>
+          <span class="achv-body">
+            <span class="achv-name">${a.name}</span>
+            <span class="achv-desc">${a.desc}</span>
+          </span>
+          <span class="achv-state">${a.unlockedAt ? "Unlocked" : "Locked"}</span>
+        </div>`,
+      )
+      .join("");
   }
 
   showUpgrades({ offers, floor, room }) {
@@ -393,10 +563,29 @@ export class UI {
       abandon: ["You leave the dark", "Some runs end on your own terms."],
     };
     const [title, sub] = titles[d.reason] ?? titles.death;
-    $("over-eyebrow").textContent =
-      d.reason === "death" ? "Run ended" : "Run complete";
+    const dailyKey = d.daily ?? this.currentRun?.daily ?? null;
+    const seed = d.seed ?? this.currentRun?.seed ?? 0;
+    let dailyBest = null;
+    if (dailyKey) {
+      const entry = recordDaily(dailyKey, {
+        floor: d.floor,
+        kills: d.kills,
+        gloam: d.gloam,
+        duration: d.duration,
+        classId: d.classId,
+      });
+      dailyBest = entry.bestFloor;
+    }
+    this.lastSummary = { ...d, seed, daily: dailyKey };
+    $("over-eyebrow").textContent = dailyKey
+      ? `Daily Vault · ${d.reason === "death" ? "Run ended" : "Run complete"}`
+      : d.reason === "death"
+        ? "Run ended"
+        : "Run complete";
     $("over-title").textContent = title;
-    $("over-sub").textContent = sub;
+    $("over-sub").textContent = dailyKey
+      ? `${sub} Daily best: floor ${dailyBest ?? d.floor}.`
+      : sub;
     const mins = Math.floor(d.duration / 60);
     const secs = String(d.duration % 60).padStart(2, "0");
     $("over-stats").innerHTML = `
@@ -406,9 +595,23 @@ export class UI {
       <div><span>Rooms cleared</span><b>${d.rooms}</b></div>
       <div><span>Bosses felled</span><b>${d.bossKills}</b></div>
       <div><span>Time</span><b>${mins}:${secs}</b></div>
-      <div><span>Best floor</span><b>${d.best}</b></div>`;
+      <div><span>Best floor</span><b>${d.best}</b></div>
+      <div><span>Seed</span><b>${seedLabel(seed)}</b></div>`;
     $("over-gloam").textContent = `+${d.gloam}`;
+    const fresh = checkAchievements({
+      ...d,
+      seed,
+      daily: dailyKey,
+      noHitRooms: d.noHitRooms ?? 0,
+      curses: d.curses ?? 0,
+    });
     this.show("over");
+    fresh.forEach((a, i) => {
+      setTimeout(
+        () => this.toast(`Achievement · ${a.name}`, "achv"),
+        600 + i * 650,
+      );
+    });
   }
 
   updateBoss(d) {
@@ -483,9 +686,9 @@ export class UI {
       .join("");
   }
 
-  toast(text) {
+  toast(text, kind = "") {
     const el = document.createElement("div");
-    el.className = "toast";
+    el.className = kind ? `toast is-${kind}` : "toast";
     el.textContent = text;
     $("toasts").append(el);
     setTimeout(() => el.remove(), 2400);

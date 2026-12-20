@@ -22,6 +22,26 @@ const counterMap = (value) => {
   return out;
 };
 
+// Daily Vault results, one small record per UTC day, keyed by YYYY-MM-DD.
+const dailyMap = (value) => {
+  const out = {};
+  if (!isRecord(value)) return out;
+  for (const [key, raw] of Object.entries(value)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !isRecord(raw)) continue;
+    const entry = {
+      runs: count(raw.runs),
+      bestFloor: count(raw.bestFloor),
+      bestKills: count(raw.bestKills),
+      bestGloam: count(raw.bestGloam),
+      bestTime: count(raw.bestTime),
+      bestClass: typeof raw.bestClass === "string" ? raw.bestClass : null,
+      at: count(raw.at),
+    };
+    if (entry.runs > 0) out[key] = entry;
+  }
+  return out;
+};
+
 // Old, hand-edited or corrupt saves must never break boot: every field is
 // checked against its expected shape and unknown values fall back to defaults.
 export function sanitizeSave(raw) {
@@ -39,7 +59,11 @@ export function sanitizeSave(raw) {
     bossKills: count(src.bossKills),
     totalRooms: count(src.totalRooms),
     classPlays: counterMap(src.classPlays),
+    classBest: counterMap(src.classBest),
+    achievements: counterMap(src.achievements),
+    playTime: count(src.playTime),
     meta,
+    daily: dailyMap(src.daily),
     muted: src.muted === true,
   };
 }

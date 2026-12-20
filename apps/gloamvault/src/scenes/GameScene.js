@@ -20,6 +20,7 @@ import { animateEnemy } from "../anim.js";
 import { decorateRoom } from "../decor.js";
 import { pickUpgrades, upgradeById, TAG_BONUSES } from "../upgrades.js";
 import { loadSave, writeSave } from "../save.js";
+import { floorSeed } from "../daily.js";
 import { createAtmosphere } from "../atmosphere.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -46,13 +47,17 @@ export class GameScene extends Phaser.Scene {
   init(data) {
     this.classId = data.classId ?? "warden";
     this.retryData = data;
+    // A daily run hands in its date-derived seed; free descent gets a fresh one.
+    this.seed = Number.isFinite(data.seed) ? data.seed >>> 0 : null;
+    this.dailyKey = typeof data.daily === "string" ? data.daily : null;
   }
 
   create() {
     this.cls = CLASSES[this.classId];
     this.theme = themeFor(1);
     this.dungeonFloor = 1;
-    this.dungeon = generateDungeon(1, Date.now());
+    this.baseSeed = this.seed ?? (Date.now() >>> 0);
+    this.dungeon = generateDungeon(1, floorSeed(this.baseSeed, 1));
     this.enemies = [];
     this.roomObjects = [];
     this.pendingSpawns = 0;
@@ -61,7 +66,10 @@ export class GameScene extends Phaser.Scene {
       gloam: 0,
       rooms: 0,
       bossKills: 0,
+      noHitRooms: 0,
       startedAt: Date.now(),
+      seed: this.baseSeed,
+      daily: this.dailyKey,
     };
     this.uiPaused = false;
     this.pauseReason = null;
@@ -133,11 +141,15 @@ export class GameScene extends Phaser.Scene {
       "W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,SHIFT,E,ESC,P",
     );
     this.isTouch =
-      window.matchMedia?.("(pointer: coarse)")?.matches ??
+      window.matchMedia?.("(pointer: coarse)")?.matches ||
+      (navigator.maxTouchPoints ?? 0) > 0 ||
       this.sys.game.device.input.touch;
 
     this.joystick = { active: false, id: null, ox: 0, oy: 0, vx: 0, vy: 0 };
     this.joyG = this.add.graphics().setDepth(50).setScrollFactor(0);
+    // Phaser keeps one pointer by default; extra pointers let a second finger
+    // rest on the canvas (the dash/ability buttons are DOM and need none).
+    this.input.addPointer(2);
 
     const inStickZone = (p) => p.x < VIEW.width * 0.45 && p.y > VIEW.height * 0.4;
     this.input.on("pointerdown", (p) => {
@@ -148,11 +160,13 @@ export class GameScene extends Phaser.Scene {
       if (!this.joystick.active || p.id !== this.joystick.id) return;
       const dx = p.x - this.joystick.ox;
       const dy = p.y - this.joystick.oy;
-      const d = Math.hypot(dx, dy) || 1;
+      const d = Math.hypot(dx, dy);
+      // Dead zone so a resting thumb does not drift, then a linear ramp to the rim.
+      const dead = 7;
       const max = 58;
-      const k = Math.min(1, d / max);
-      this.joystick.vx = (dx / d) * k;
-      this.joystick.vy = (dy / d) * k;
+      const k = d <= dead ? 0 : Math.min(1, (d - dead) / (max - dead));
+      this.joystick.vx = d ? (dx / d) * k : 0;
+      this.joystick.vy = d ? (dy / d) * k : 0;
     });
     const endStick = (p) => {
       if (p.id !== this.joystick.id) return;
@@ -373,6 +387,9 @@ export class GameScene extends Phaser.Scene {
     this.buildArena(room);
     this.atmosphere?.setup(this.theme);
     this.positionPlayer(entryDir, first);
+    // Per-room damage ledger: a fight cleared without losing HP is flawless.
+    this.roomDamage = 0;
+    this.lastHp = this.player.stats.hp;
 
     if (!room.cleared) {
       if (room.type === "treasure") {
@@ -784,6 +801,10 @@ export class GameScene extends Phaser.Scene {
     this.roomCleared = true;
     this.currentRoom.cleared = true;
     this.run.rooms++;
+    if (this.roomHadCombat && this.roomDamage === 0) {
+      this.run.noHitRooms++;
+      this.toast("◇ Flawless room");
+    }
     this.discoverAdjacentSecrets(this.currentRoom);
     this.drawWalls();
     this.emitMap();
@@ -990,7 +1011,10 @@ export class GameScene extends Phaser.Scene {
 
   descend() {
     this.dungeonFloor++;
-    this.dungeon = generateDungeon(this.dungeonFloor, Date.now() + this.dungeonFloor * 17);
+    this.dungeon = generateDungeon(
+      this.dungeonFloor,
+      floorSeed(this.baseSeed, this.dungeonFloor),
+    );
     this.player.heal(this.player.stats.maxHp * 0.25);
     this.loadRoom(this.dungeon.start, null, true);
     this.toast(`Floor ${this.dungeonFloor} · ${themeFor(this.dungeonFloor).name}`);
@@ -1503,6 +1527,10 @@ export class GameScene extends Phaser.Scene {
     this.touchFlags.ability = false;
 
     this.player.update(dt, now, { x, y, dash, ability });
+    if (this.player.stats.hp < this.lastHp) {
+      this.roomDamage += this.lastHp - this.player.stats.hp;
+    }
+    this.lastHp = this.player.stats.hp;
 
     for (const e of [...this.enemies]) {
       e.update(dt, now, this.player);
@@ -2561,6 +2589,10 @@ export class GameScene extends Phaser.Scene {
       classCss: this.cls.css,
       glyph: this.cls.glyph,
       best: Math.max(save.bestFloor, this.dungeonFloor),
+      seed: this.baseSeed,
+      daily: this.dailyKey,
+      curses: this.countCurses(),
+      noHitRooms: this.run.noHitRooms,
     };
 
     writeSave({
@@ -2570,9 +2602,17 @@ export class GameScene extends Phaser.Scene {
       kills: save.kills + this.run.kills,
       bossKills: (save.bossKills ?? 0) + this.run.bossKills,
       totalRooms: (save.totalRooms ?? 0) + this.run.rooms,
+      playTime: (save.playTime ?? 0) + duration,
       classPlays: {
         ...save.classPlays,
         [this.classId]: (save.classPlays?.[this.classId] ?? 0) + 1,
+      },
+      classBest: {
+        ...save.classBest,
+        [this.classId]: Math.max(
+          save.classBest?.[this.classId] ?? 0,
+          this.dungeonFloor,
+        ),
       },
     });
 
