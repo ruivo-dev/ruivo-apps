@@ -56,6 +56,8 @@
       </div>
     </header>
 
+    <div class="anomaly-chip hidden" id="anomaly-chip" aria-live="polite"></div>
+
     <div class="side-rail">
       <div class="nudges" id="nudges" aria-label="Nudges left"></div>
       <div class="build" id="build" aria-label="Upgrades this run"></div>
@@ -117,6 +119,10 @@
         <div><span>Stardust</span><b id="over-dust">0</b></div>
       </div>
       <p class="record" id="record-line" hidden>New record</p>
+      <p class="share-line" id="share-line" hidden>
+        <span id="share-text"></span>
+        <button class="share-btn" id="share-btn" type="button">Copy</button>
+      </p>
       <div class="menu">
         <button class="btn primary" id="retry-btn" type="button">One more drop</button>
         <button class="btn ghost" id="over-meta-btn" type="button">Star forge</button>

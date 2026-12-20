@@ -114,7 +114,7 @@ function boot() {
   const params = new URLSearchParams(location.search);
   if (params.has("stage")) {
     game.startRun();
-    game.debugJump(Math.max(1, Number(params.get("stage")) || 1));
+    game.debugJump(Math.max(1, Number(params.get("stage")) || 1), params.get("anomaly") || undefined);
   } else {
     game.showTitle();
   }

@@ -26,14 +26,16 @@ try {
 }
 
 const args = process.argv.slice(2);
-const opts = { stage: 0, drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, out: "/tmp/opencode/cometfall-qa" };
+const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, out: "/tmp/opencode/cometfall-qa" };
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--stage") opts.stage = Number(args[++i]) || 0;
+  else if (args[i] === "--anomaly") opts.anomaly = args[++i] ?? "";
   else if (args[i] === "--drops") opts.drops = Math.max(1, Number(args[++i]) || 1);
   else if (args[i] === "--mobile") opts.mobile = true;
   else if (args[i] === "--flow-only") opts.flowOnly = true;
   else if (args[i] === "--fast") opts.fast = true;
   else if (args[i] === "--smart") opts.smart = true;
+  else if (args[i] === "--daily") opts.daily = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
 fs.mkdirSync(opts.out, { recursive: true });
@@ -104,7 +106,7 @@ async function shot(name) {
   console.log("shot", file);
 }
 
-const url = `http://127.0.0.1:${port}/${opts.stage ? `?stage=${opts.stage}` : ""}`;
+const url = `http://127.0.0.1:${port}/${opts.stage ? `?stage=${opts.stage}${opts.anomaly ? `&anomaly=${opts.anomaly}` : ""}` : ""}`;
 await page.goto(url, { waitUntil: "load" });
 const booted = await page
   .waitForFunction(() => Boolean(window.cometfall), null, { timeout: 30000 })
@@ -131,6 +133,58 @@ if (opts.stage) {
   await shot(`stage-${opts.stage}-aim`);
 } else {
   await shot("title");
+  if (opts.daily) {
+    // The Daily Drop must be identical on two fresh loads of the same day.
+    const read = () => page.evaluate(() => {
+      const g = window.cometfall.game.state;
+      return {
+        daily: g.daily,
+        date: g.dailyDate,
+        layout: g.stage.pegs.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)},${p.type}`).join("|"),
+      };
+    });
+    await page.click("#daily-btn");
+    await page.waitForTimeout(1600);
+    await shot("daily-aim");
+    const first = await read();
+    await page.evaluate(() => window.cometfall.game.drop());
+    await page.waitForFunction(() => !["drop", "clear"].includes(window.cometfall.game.state.mode), null, { timeout: 40000 }).catch(() => {});
+    await shot("daily-after-drop");
+    const after = await page.evaluate(() => {
+      const g = window.cometfall.game.state;
+      return { comets: g.comets, score: g.score, daily: g.daily };
+    });
+    // End the daily run and check the shareable result line.
+    await page.evaluate(() => window.cometfall.game.debugOver());
+    await page.waitForFunction(() => window.cometfall.game.state.mode === "over", null, { timeout: 20000 });
+    await page.waitForTimeout(700);
+    await shot("daily-game-over");
+    const share = await page.evaluate(() => {
+      const line = document.getElementById("share-line");
+      return { visible: line && !line.hidden, text: document.getElementById("share-text")?.textContent ?? "" };
+    });
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(() => Boolean(window.cometfall), null, { timeout: 30000 });
+    await page.waitForTimeout(1000);
+    await page.click("#daily-btn");
+    await page.waitForTimeout(1200);
+    const second = await read();
+    const result = {
+      dailyFlag: first.daily && second.daily,
+      sameDate: first.date === second.date,
+      sameLayout: first.layout === second.layout,
+      pegs: first.layout.split("|").length,
+      after,
+      share,
+    };
+    console.log(JSON.stringify(result, null, 2));
+    if (!result.sameLayout) errors.push("daily layout is not deterministic across reloads");
+    if (!share.visible || !share.text.includes(first.date)) errors.push("daily share line missing or wrong");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
   await page.click("#play-btn");
   await page.waitForTimeout(1800);
   await shot("aim");

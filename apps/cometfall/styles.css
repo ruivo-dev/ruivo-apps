@@ -112,6 +112,23 @@ button { font: inherit; color: inherit; }
   margin-top: 1px;
 }
 
+.anomaly-chip {
+  align-self: center;
+  margin-top: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  background: rgba(192, 132, 252, 0.08);
+  color: #dcc4ff;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: anomaly-in 0.4s var(--ease);
+}
+@keyframes anomaly-in { from { opacity: 0; transform: translateY(-6px); } }
+
 .combo {
   position: relative;
   display: grid;
@@ -673,6 +690,37 @@ button { font: inherit; color: inherit; }
   animation: glow-pulse 1.8s ease-in-out infinite;
 }
 @keyframes glow-pulse { 50% { text-shadow: 0 0 22px rgba(232, 195, 122, 0.8); } }
+
+.share-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 16px 0 0;
+  padding: 8px 10px 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.share-line[hidden] { display: none; }
+.share-btn {
+  pointer-events: auto;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 180, 94, 0.4);
+  background: rgba(255, 180, 94, 0.1);
+  color: var(--comet);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.share-btn:hover { background: rgba(255, 180, 94, 0.2); }
 
 /* ---------- meta ---------- */
 

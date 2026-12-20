@@ -40,6 +40,7 @@ export function createUI() {
     muteSlash: $("mute-slash"),
     sideRail: document.querySelector(".side-rail"),
     bottomBar: document.querySelector(".bottom-bar"),
+    anomalyChip: $("anomaly-chip"),
   };
 
   const last = {};
@@ -137,6 +138,12 @@ export function createUI() {
     if (s.canNudge !== last.canNudge) {
       last.canNudge = s.canNudge;
       refs.nudgeBtn.disabled = !s.canNudge;
+    }
+    const anomaly = s.anomaly ?? "";
+    if (anomaly !== last.anomaly) {
+      last.anomaly = anomaly;
+      refs.anomalyChip.textContent = anomaly;
+      refs.anomalyChip.classList.toggle("hidden", !anomaly);
     }
     if (s.buildKey !== last.buildKey) {
       last.buildKey = s.buildKey;
@@ -237,14 +244,46 @@ export function createUI() {
   }
   window.addEventListener("keydown", keydown);
 
-  function showGameOver({ score, stage, combo, dust, record, daily }) {
+  function showGameOver({ score, stage, combo, dust, record, daily, dailyDate }) {
     $("over-eyebrow").textContent = daily ? "Daily drop sealed" : record ? "A new deepest fall" : "The vault holds";
     $("over-score").textContent = score.toLocaleString("en-US");
     $("over-stage").textContent = stage;
     $("over-combo").textContent = `×${Number(combo.toFixed(1))}`;
     $("over-dust").textContent = `+${dust}`;
     $("record-line").hidden = !record;
+    const share = $("share-line");
+    if (daily) {
+      $("share-text").textContent =
+        `Cometfall Daily ${dailyDate ?? todayKey()} · ${Math.round(score).toLocaleString("en-US")} pts · stage ${stage} · ×${Number(combo.toFixed(1))}`;
+      share.hidden = false;
+    } else {
+      share.hidden = true;
+    }
     openScreen("over-screen");
+  }
+
+  async function copyShare() {
+    const text = $("share-text").textContent;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Result copied", 1400);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand("copy");
+        toast("Result copied", 1400);
+      } catch {
+        toast("Copy failed", 1600);
+      }
+      area.remove();
+    }
   }
 
   function showPause(settings) {
@@ -304,6 +343,7 @@ export function createUI() {
     on("pause-btn", handlers.onPause);
     on("mute-btn", handlers.onMute);
     on("nudge-btn", handlers.onNudge);
+    on("share-btn", copyShare);
     on("opt-motion", (e) => handlers.onSetting("reduceMotion", e.target.checked));
     on("opt-bloom", (e) => handlers.onSetting("bloom", e.target.checked));
   }

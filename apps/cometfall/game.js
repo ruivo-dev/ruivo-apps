@@ -10,6 +10,7 @@ import { BOARD, BALL_R, PEG_COLORS } from "./constants.js";
 import { generateStage, wardsLeft, mulberry32, seedFromString } from "./stage.js";
 import { createBall, stepBall } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
+import { ANOMALIES } from "./anomalies.js";
 import { bankRun, runDust, buyPerk, PERKS, todayKey } from "./meta.js";
 
 const STEP = 1 / 120;
@@ -88,6 +89,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       jackpot: state.jackpot,
       nudges: state.nudges,
       canNudge: state.mode === "drop" && state.nudges > 0,
+      anomaly: state.stage?.anomaly?.chip ?? "",
       build: buildList(),
       buildKey: [...state.owned.entries()].map(([id, n]) => `${id}${n}`).join(","),
     });
@@ -132,21 +134,24 @@ export function createGame({ view, ui, audio, save, onSave }) {
     resetRun({ daily: true, date, seed: seedFromString(`cometfall:${date}`) });
   }
 
-  function startStage() {
-    state.stage = generateStage(state.stageIndex, state.rng);
+  function startStage(options = {}) {
+    state.stage = generateStage(state.stageIndex, state.rng, options);
     view.setStage(state.stage.pegs, state.stage.theme);
     state.balls = [];
-    state.nudges = state.mods.nudgeMax;
+    const anomaly = state.stage.anomaly;
+    state.nudges = state.mods.nudgeMax + (anomaly?.nudgeBonus ?? 0);
     state.prism = 0;
     state.combo = 0;
     state.mult = 1;
     if (state.stageIndex > 1) state.comets += state.mods.extraComets;
+    if (anomaly?.cometBonus) state.comets += anomaly.cometBonus;
     state.mode = "aim";
     state.acc = 0;
     state.timeScale = 1;
     view.setAiming(true);
     aim(state.aimX);
-    ui.banner(`Stage ${state.stageIndex}`, state.stage.name);
+    ui.banner(`Stage ${state.stageIndex}`, anomaly ? `${state.stage.name} · ${anomaly.name}` : state.stage.name);
+    if (anomaly) ui.toast(anomaly.hint, 2600);
     pushHUD();
   }
 
@@ -165,7 +170,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     view.setAiming(false);
     state.comets = Math.max(0, state.comets - 1);
     state.balls = [];
-    const twin = state.rng() < state.mods.multiball;
+    const split = state.rng() < state.mods.multiball;
+    const twin = split || Boolean(state.stage?.anomaly?.twin);
     const r = BALL_R * state.mods.radius;
     if (twin) {
       state.balls.push(createBall(state.aimX - 0.26, BOARD.spawnY, { r, vx: -0.9, vy: -1.5 }));
@@ -455,6 +461,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       dust: result.dust,
       record: result.record,
       daily: state.daily,
+      dailyDate: state.dailyDate,
     };
     state.lastOver = summary;
     ui.setPlayChrome(false);
@@ -526,10 +533,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   /** QA route: jump straight to a stage with comets to spare. */
-  function debugJump(stageIndex) {
+  function debugJump(stageIndex, anomalyId) {
     state.stageIndex = Math.max(1, stageIndex | 0);
     state.comets = 99;
-    startStage();
+    const anomaly = anomalyId ? ANOMALIES.find((a) => a.id === anomalyId) ?? null : undefined;
+    startStage(anomaly === undefined ? {} : { forceAnomaly: anomaly });
   }
 
   /** QA route: break every ward and run the clear -> draft flow. */

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { BOARD, BALL_R } from "../apps/cometfall/constants.js";
 import { generateStage, mulberry32, wardsLeft, PEG_R } from "../apps/cometfall/stage.js";
+import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
@@ -117,6 +118,53 @@ test("boss pegs never overlap other pegs", () => {
 test("draft runs dry only when every force is maxed", () => {
   const run = { mods: baseMods(), owned: new Map(UPGRADES.map((u) => [u.id, u.max])) };
   assert.equal(draft(run, mulberry32(1)).length, 0);
+});
+
+test("anomalies are deterministic, stage-gated and boss-safe", () => {
+  const a = generateStage(7, mulberry32(4242));
+  const b = generateStage(7, mulberry32(4242));
+  assert.equal(a.anomaly?.id ?? null, b.anomaly?.id ?? null);
+  assert.equal(a.pegs.length, b.pegs.length);
+
+  for (let seed = 0; seed < 200; seed += 1) {
+    assert.equal(rollAnomaly(1, mulberry32(seed)), null, "stage 1 has no anomaly");
+    const bossAnomaly = rollAnomaly(10, mulberry32(seed), { boss: true });
+    if (bossAnomaly) assert.ok(bossAnomaly.boss, `${bossAnomaly.id} must be boss-safe`);
+  }
+  const seen = new Set();
+  for (let seed = 0; seed < 500; seed += 1) {
+    const anomaly = rollAnomaly(6, mulberry32(seed));
+    if (anomaly) seen.add(anomaly.id);
+  }
+  assert.equal(seen.size, ANOMALIES.length, `all anomalies reachable, saw ${[...seen]}`);
+});
+
+test("each anomaly applies exactly its declared rule", () => {
+  const base = generateStage(6, mulberry32(31), { forceAnomaly: null });
+  const sameBoard = (s) => s.pegs.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.type},${p.hp}`).join("|");
+  const byId = (id) => ANOMALIES.find((a) => a.id === id);
+  const crystals = (s) => s.pegs.filter((p) => p.type === "crystal").length;
+
+  const bloom = generateStage(6, mulberry32(31), { forceAnomaly: byId("crystal-bloom") });
+  assert.equal(crystals(bloom), crystals(base) + byId("crystal-bloom").crystalBonus);
+  assert.equal(wardsLeft(bloom), wardsLeft(base));
+
+  const surge = generateStage(6, mulberry32(31), { forceAnomaly: byId("ward-surge") });
+  for (const ward of surge.wards.filter((p) => p.type === "ward")) {
+    assert.equal(ward.hp, 2, "stage 6 ward gains the surge hp");
+  }
+  assert.ok(surge.wards.length > 0);
+
+  const hollow = generateStage(6, mulberry32(31), { forceAnomaly: byId("hollow-vault") });
+  assert.ok(hollow.pegs.length < base.pegs.length && hollow.pegs.length >= 45);
+  assert.ok(wardsLeft(hollow) > 0);
+
+  const dense = generateStage(6, mulberry32(31), { forceAnomaly: byId("dense-vault") });
+  assert.ok(dense.pegs.length > base.pegs.length);
+
+  // Run-level anomalies must not touch the board at all.
+  assert.equal(sameBoard(generateStage(6, mulberry32(31), { forceAnomaly: byId("comet-rain") })), sameBoard(base));
+  assert.equal(sameBoard(generateStage(6, mulberry32(31), { forceAnomaly: byId("twin-moons") })), sameBoard(base));
 });
 
 test("meta save banks runs, buys perks and survives corruption", () => {

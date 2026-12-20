@@ -8,6 +8,7 @@
  */
 
 import { BOARD } from "./constants.js";
+import { rollAnomaly } from "./anomalies.js";
 
 export const PEG_R = 0.19;
 
@@ -148,7 +149,7 @@ function sprinkle(rng, stage) {
 
 const PATTERNS = [grid, rings, diamond, columns, spiral, sprinkle];
 
-export function generateStage(index, rng) {
+export function generateStage(index, rng, options = {}) {
   const stage = Math.max(1, index | 0);
   const rand = rng ?? mulberry32(stage * 7919);
   const boss = stage % 5 === 0;
@@ -183,6 +184,11 @@ export function generateStage(index, rng) {
     flash: 0,
   }));
 
+  // One readable twist per stage; rolled from the stage rng so it is
+  // deterministic for a seed (and therefore for the Daily Drop). QA can force
+  // one (or null) to exercise a specific rule.
+  const anomaly = "forceAnomaly" in options ? options.forceAnomaly : rollAnomaly(stage, rand, { boss });
+
   if (boss) {
     // One big eye in the middle, ringed by guard wards. Clear a small arena
     // around them so nothing overlaps or squeezes the comet.
@@ -211,6 +217,30 @@ export function generateStage(index, rng) {
     pegs.forEach((p, index) => { p.id = index; });
   }
 
+  // Anomalies that reshape the board run before dressing, so the ward
+  // objective is still dealt from the final peg field.
+  if (anomaly?.thin) {
+    const normal = pegs.filter((p) => p.type === "peg");
+    const room = Math.max(0, pegs.length - 45);
+    const remove = Math.min(room, Math.floor(normal.length * anomaly.thin));
+    for (let i = 0; i < remove; i += 1) {
+      const [gone] = normal.splice(Math.floor(rand() * normal.length), 1);
+      pegs.splice(pegs.indexOf(gone), 1);
+    }
+  }
+  if (anomaly?.extraPegs) {
+    let added = 0;
+    for (let tries = 0; tries < anomaly.extraPegs * 10 && added < anomaly.extraPegs; tries += 1) {
+      const x = X_MIN + rand() * (X_MAX - X_MIN);
+      const y = Y_MIN + rand() * (Y_MAX - Y_MIN);
+      const clear = pegs.every((p) => Math.hypot(p.x - x, p.y - y) >= Math.max(MIN_GAP, p.r + PEG_R + 0.06));
+      if (!clear) continue;
+      pegs.push({ id: pegs.length, x, y, r: PEG_R, type: "peg", hp: 1, maxHp: 1, alive: true, cool: 0, glow: 0, popT: 0, flash: 0 });
+      added += 1;
+    }
+  }
+  pegs.forEach((p, index) => { p.id = index; });
+
   // Low pegs get fewer decorate roles so a ward is never glued to the drain.
   const playable = pegs.filter((p) => p.y < Y_MAX - 0.4 && p.y > Y_MIN + 0.4);
 
@@ -231,14 +261,15 @@ export function generateStage(index, rng) {
   };
 
   const wardCount = boss ? 2 : Math.min(6, 1 + Math.ceil(stage / 2));
-  const wardHp = boss ? 1 : 1 + Math.floor(stage / 10);
+  const wardHp = boss ? 1 : 1 + Math.floor(stage / 10) + (anomaly?.wardHpBonus ?? 0);
   const wards = take(wardCount, null, boss ? 2.6 : 1.8);
   for (const p of wards) {
     p.r = PEG_R * 1.35;
     dress(p, "ward", wardHp);
   }
 
-  const crystals = take(stage >= 2 ? 3 + Math.min(5, stage) : 2, null, 1.4);
+  const crystalBase = stage >= 2 ? 3 + Math.min(5, stage) : 2;
+  const crystals = take(crystalBase + (anomaly?.crystalBonus ?? 0), null, 1.4);
   for (const p of crystals) dress(p, "crystal", 1);
 
   if (stage >= 2) {
@@ -261,6 +292,7 @@ export function generateStage(index, rng) {
     pegs,
     wards: pegs.filter((p) => p.type === "ward" || p.type === "warden"),
     theme: (stage - 1) % 6,
+    anomaly,
   };
 }
 
