@@ -194,14 +194,15 @@ export const byId = (id) => UPGRADES.find((u) => u.id === id);
 const WEIGHT = { common: 62, rare: 30, epic: 12 };
 
 /** Weighted draft of up to three cards that are not maxed out. */
-export function draft(run, rng = Math.random) {
+export function draft(run, rng = Math.random, luckBonus = 0) {
   const owned = run.owned;
   const pool = UPGRADES.filter((u) => (owned.get(u.id) ?? 0) < u.max);
+  const luck = run.mods.luck + luckBonus;
   const picks = [];
   while (picks.length < 3 && pool.length) {
     let total = 0;
     const weights = pool.map((u) => {
-      const w = WEIGHT[u.rarity] * (1 + (u.rarity === "epic" ? run.mods.luck * 0.8 : u.rarity === "rare" ? run.mods.luck * 0.4 : 0));
+      const w = WEIGHT[u.rarity] * (1 + (u.rarity === "epic" ? luck * 0.8 : u.rarity === "rare" ? luck * 0.4 : 0));
       total += w;
       return w;
     });

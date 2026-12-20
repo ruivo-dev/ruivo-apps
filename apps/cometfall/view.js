@@ -357,6 +357,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
   let pegList = [];
   let themeIndex = 0;
+  let pegClock = 0;
 
   const baseColor = (peg) => {
     const hex = PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
@@ -377,6 +378,7 @@ export function createView(canvas, { bloom = true } = {}) {
     const boost = 1 + glow * 3.4;
     const base = peg.baseColor;
     const depth = Math.max(0.001, 0.62 * (1 - pop));
+    const pulse = peg.type === "warden" ? 1 + Math.sin(pegClock * 3.2) * 0.06 : 1;
 
     // Dark glass body.
     tmpPos.set(peg.x, peg.y, 0.32);
@@ -394,7 +396,7 @@ export function createView(canvas, { bloom = true } = {}) {
     pegFacet.setColorAt(index, tmpColor.copy(base).multiplyScalar(0.9 * boost));
 
     // Neon rim.
-    const rim = peg.r * 1.02 * shrink;
+    const rim = peg.r * 1.02 * shrink * pulse;
     tmpPos.set(peg.x, peg.y, 0.74);
     tmpScale.set(rim, rim, 1);
     tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
@@ -411,7 +413,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
     // Halo on the pegs that matter; it dims as a ward loses hp.
     const haloed = peg.type === "ward" || peg.type === "warden" || peg.type === "guard";
-    const halo = haloed ? peg.r * (peg.type === "warden" ? 2.2 : 1.62) * shrink : 0;
+    const halo = haloed ? peg.r * (peg.type === "warden" ? 2.2 : 1.62) * shrink * pulse : 0;
     const hpFrac = peg.maxHp > 1 ? Math.max(0, peg.hp) / peg.maxHp : 1;
     tmpPos.set(peg.x, peg.y, 0.78);
     tmpScale.set(halo, halo, 1);
@@ -459,7 +461,7 @@ export function createView(canvas, { bloom = true } = {}) {
       if (peg.glow > 0) peg.glow = Math.max(0, peg.glow - dt * 5.5);
       if (!peg.alive && peg.popT < 1) peg.popT = Math.min(1, peg.popT + dt * 4.2);
       if (wasAppear < 1) peg.appear = Math.min(1, wasAppear + dt * 6);
-      if (wasGlow > 0 || peg.glow !== wasGlow || wasPop !== peg.popT || wasAppear !== peg.appear || (!peg.alive && peg.popT < 1)) {
+      if (wasGlow > 0 || peg.glow !== wasGlow || wasPop !== peg.popT || wasAppear !== peg.appear || (!peg.alive && peg.popT < 1) || peg.orbit) {
         writePeg(peg, i);
         dirty = true;
       }
@@ -947,6 +949,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
     stars.rotation.z += dt * 0.004;
     nebula.position.x = Math.sin(time * 0.05) * 0.4;
+    pegClock = time;
 
     syncPegs(dt);
     setBalls(balls ?? []);
