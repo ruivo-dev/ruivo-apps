@@ -124,6 +124,6 @@ Updated: 2026-12-20 · 121 items
 | SB-048 | WS-SKY | R2 rubric re-score on deployed build (independent) + gap list for next wave | todo | null |
 | SB-049 | WS-SKY | Comic-ink post pipeline: ink edges, posterize, halftone, paper grain | done | sb49-ink |
 | SB-050 | WS-SKY | Comic city art + action-world API: citizens, quest markers, boss towers | claimed | sb50-world |
-| SB-051 | WS-SKY | Comic hero v4: ink outline, expressive proportions, land/run/jump poses | claimed | sb51-hero |
+| SB-051 | WS-SKY | Comic hero v4: ink outline, expressive proportions, land/run/jump poses | in-review | sb51-hero |
 | SB-052 | WS-SKY | Comic HUD & cover UI: bold lettering, speech bubbles, POW bursts, cover title | claimed | sb52-ui |
 | SB-053 | WS-SKY | Action verbs in main: land/jump/run, melee citizens rescue, quest chain, comic post on | claimed | sb53-verbs |
