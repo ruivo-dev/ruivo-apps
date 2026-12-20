@@ -95,6 +95,7 @@
               <button id="btn-play" class="btn btn-primary">Descend <span aria-hidden="true">↓</span></button>
               <button id="btn-daily" class="btn btn-ghost">Daily Vault <span aria-hidden="true">☀</span></button>
               <button id="btn-shop" class="btn btn-ghost">Vault shop <span class="shard" aria-hidden="true">◆</span></button>
+              <button id="btn-stats" class="btn btn-ghost">Vault records</button>
               <button id="btn-how" class="btn btn-ghost">How to play</button>
             </div>
             <p id="daily-line" class="daily-line"></p>
@@ -130,6 +131,34 @@
             </div>
           </header>
           <div id="shop-cards" class="shop-cards"></div>
+        </section>
+
+        <section id="screen-stats" class="screen stats is-hidden">
+          <header class="screen-head">
+            <button class="back-btn" data-back="menu">← Back</button>
+            <p class="eyebrow">The vault remembers</p>
+            <h2>Vault records</h2>
+            <p class="screen-sub">Every descent leaves a mark, even the ones that end badly.</p>
+          </header>
+          <div class="stats-wrap">
+            <div id="stats-totals" class="stats-totals"></div>
+            <div id="stats-classes" class="stats-classes"></div>
+            <div class="achv-head">
+              <h3>Achievements</h3>
+              <span id="achv-count" class="achv-count"></span>
+            </div>
+            <div id="achv-grid" class="achv-grid"></div>
+            <div class="stats-danger">
+              <button id="btn-reset" class="btn btn-danger">Reset progress</button>
+              <div id="reset-confirm" class="reset-confirm is-hidden" role="alertdialog" aria-labelledby="reset-title">
+                <p id="reset-title"><b>Reset everything?</b> Runs, achievements, daily records and every shop rank are erased. This cannot be undone.</p>
+                <div class="panel-actions">
+                  <button id="btn-reset-cancel" class="btn btn-ghost">Keep my vault</button>
+                  <button id="btn-reset-yes" class="btn btn-danger">Reset everything</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <section id="screen-upgrades" class="screen screen-dim upgrades is-hidden">

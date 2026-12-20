@@ -66,6 +66,7 @@ export class GameScene extends Phaser.Scene {
       gloam: 0,
       rooms: 0,
       bossKills: 0,
+      noHitRooms: 0,
       startedAt: Date.now(),
       seed: this.baseSeed,
       daily: this.dailyKey,
@@ -386,6 +387,9 @@ export class GameScene extends Phaser.Scene {
     this.buildArena(room);
     this.atmosphere?.setup(this.theme);
     this.positionPlayer(entryDir, first);
+    // Per-room damage ledger: a fight cleared without losing HP is flawless.
+    this.roomDamage = 0;
+    this.lastHp = this.player.stats.hp;
 
     if (!room.cleared) {
       if (room.type === "treasure") {
@@ -797,6 +801,10 @@ export class GameScene extends Phaser.Scene {
     this.roomCleared = true;
     this.currentRoom.cleared = true;
     this.run.rooms++;
+    if (this.roomHadCombat && this.roomDamage === 0) {
+      this.run.noHitRooms++;
+      this.toast("◇ Flawless room");
+    }
     this.discoverAdjacentSecrets(this.currentRoom);
     this.drawWalls();
     this.emitMap();
@@ -1519,6 +1527,10 @@ export class GameScene extends Phaser.Scene {
     this.touchFlags.ability = false;
 
     this.player.update(dt, now, { x, y, dash, ability });
+    if (this.player.stats.hp < this.lastHp) {
+      this.roomDamage += this.lastHp - this.player.stats.hp;
+    }
+    this.lastHp = this.player.stats.hp;
 
     for (const e of [...this.enemies]) {
       e.update(dt, now, this.player);
@@ -2579,6 +2591,8 @@ export class GameScene extends Phaser.Scene {
       best: Math.max(save.bestFloor, this.dungeonFloor),
       seed: this.baseSeed,
       daily: this.dailyKey,
+      curses: this.countCurses(),
+      noHitRooms: this.run.noHitRooms,
     };
 
     writeSave({
@@ -2588,9 +2602,17 @@ export class GameScene extends Phaser.Scene {
       kills: save.kills + this.run.kills,
       bossKills: (save.bossKills ?? 0) + this.run.bossKills,
       totalRooms: (save.totalRooms ?? 0) + this.run.rooms,
+      playTime: (save.playTime ?? 0) + duration,
       classPlays: {
         ...save.classPlays,
         [this.classId]: (save.classPlays?.[this.classId] ?? 0) + 1,
+      },
+      classBest: {
+        ...save.classBest,
+        [this.classId]: Math.max(
+          save.classBest?.[this.classId] ?? 0,
+          this.dungeonFloor,
+        ),
       },
     });
 
