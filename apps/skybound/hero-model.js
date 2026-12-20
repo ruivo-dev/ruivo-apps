@@ -40,11 +40,11 @@ const YELLOW = new THREE.Color(0xffc81f);
 const TEAL = new THREE.Color(0x1fe0c8);
 const INK = new THREE.Color(0x0b0810);
 const INK_THICKNESS = 0.028;  // inverted-hull expansion in rig units (~1.5% height)
-const HEAD_SCALE = 1.18;      // comic head ratio: helmet reads at chase distance
-const HAND_SCALE = 1.6;       // oversized gloves
-const FOOT_SCALE = 1.45;      // oversized boots
+const HEAD_SCALE = 1.10;      // comic head ratio: helmet reads at chase distance
+const HAND_SCALE = 1.9;       // oversized gloves
+const FOOT_SCALE = 1.65;      // oversized boots
 // 3-step ramp: shadow / mid / lit. NearestFilter keeps the bands hard.
-const TOON_STEPS = [0.30, 0.66, 1.0];
+const TOON_STEPS = [0.36, 0.70, 1.0];
 
 function makeToonRamp() {
   const data = new Uint8Array(TOON_STEPS.length * 4);
@@ -70,6 +70,9 @@ function makeAccumulator() {
 const _m3 = new THREE.Matrix3();
 const _v = new THREE.Vector3();
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+// additive bone layer temps (no per-frame allocation)
+const _xAxis = new THREE.Vector3(1, 0, 0);
+const _qAdd = new THREE.Quaternion();
 
 function appendGeometry(acc, geo, matrix, bone, accent) {
   const pos = geo.getAttribute("position");
@@ -152,7 +155,6 @@ function makeHeroMaterial(srcMat) {
     color: 0xffffff,
     map: srcMat && srcMat.map ? srcMat.map : null,
     gradientMap: makeToonRamp(),
-    flatShading: true, // faceted planes read as ink shapes, not a soft blob
   });
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -165,13 +167,12 @@ function makeHeroMaterial(srcMat) {
         // default, yellow for mid accents (gloves/crest/gem), teal at the top
         // of the accent range (visor, pauldron edge).
         float luma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        vec3 suitCol = mix(vec3(0.23, 0.02, 0.05), vec3(0.85, 0.12, 0.16), smoothstep(0.06, 0.62, luma));
-        vec3 midCol = mix(vec3(0.70, 0.42, 0.05), vec3(1.0, 0.78, 0.12), smoothstep(0.1, 0.7, luma));
-        vec3 accentCol = mix(midCol, vec3(0.12, 0.88, 0.78), smoothstep(0.55, 0.95, vAccent));
+        vec3 suitCol = mix(vec3(0.34, 0.03, 0.06), vec3(1.0, 0.15, 0.18), smoothstep(0.06, 0.62, luma));
+        vec3 midCol = mix(vec3(0.78, 0.46, 0.04), vec3(1.0, 0.82, 0.10), smoothstep(0.1, 0.7, luma));
+        vec3 accentCol = mix(midCol, vec3(0.10, 0.92, 0.82), smoothstep(0.55, 0.95, vAccent));
         diffuseColor.rgb = mix(suitCol, accentCol, smoothstep(0.22, 0.55, vAccent));
-        // Hard ink terminator: darken the shadow band toward the ink color so
-        // the toon bands read as drawn shapes with a black edge.
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.03, 0.07), 0.18);`)
+        // Hard ink terminator: a touch of ink keeps the bands drawn, not muddy.
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.03, 0.07), 0.10);`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         // Hot rim (comic highlight), stronger on the suit, weaker on the visor.
         float rimF = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 3.0) * (1.0 - 0.5 * vAccent);
@@ -231,6 +232,10 @@ export class HeroModel {
     this._stretch = 0;  // 0..1 jump stretch
     this._lean = 0;     // rad, forward lean (+ = nose down toward -Z)
     this._bob = 0;      // rig units, run-cycle bounce
+    // SB-051 additive bone layer (run cycle / crouch / take-off), applied
+    // after the mixer so it layers over whatever GLB clip is playing.
+    this._runW = 0; this._runPhase = 0; this._landW = 0; this._jumpW = 0;
+    this._bone = null;
 
     try {
       new GLTFLoader().load(url, (gltf) => this._onLoad(gltf), undefined, (err) => this._onError(err));
@@ -265,8 +270,8 @@ export class HeroModel {
       const n = skeleton.bones[i].name;
       if (n === "head") headIdx = i;
       if (n === "chest") chestIdx = i;
-      if (/^hand\./.test(n)) handIdx.push(i);
-      if (/^(foot|toes)\./.test(n)) footIdx.push(i);
+      if (/^hand/i.test(n)) handIdx.push(i);
+      if (/^(foot|toes)/i.test(n)) footIdx.push(i);
     }
     if (headIdx < 0) headIdx = 0;
     if (chestIdx < 0) chestIdx = 0;
@@ -307,7 +312,7 @@ export class HeroModel {
     // blended wrist/ankle verts scale by their weight (no seam pop).
     const _center = new THREE.Vector3();
     const _boneM = new THREE.Matrix4();
-    const expandAround = (boneList, factor) => {
+    const emphasizeBone = (boneList, factor, accent) => {
       for (const bi of boneList) {
         _boneM.copy(skeleton.boneInverses[bi]).invert();
         _center.setFromMatrixPosition(_boneM);
@@ -321,11 +326,13 @@ export class HeroModel {
           acc.pos[i * 3] = _center.x + (acc.pos[i * 3] - _center.x) * k;
           acc.pos[i * 3 + 1] = _center.y + (acc.pos[i * 3 + 1] - _center.y) * k;
           acc.pos[i * 3 + 2] = _center.z + (acc.pos[i * 3 + 2] - _center.z) * k;
+          // yellow gloves/boots: blend the accent channel toward 0.5
+          acc.accent[i] += (accent - acc.accent[i]) * w;
         }
       }
     };
-    expandAround(handIdx, HAND_SCALE);
-    expandAround(footIdx, FOOT_SCALE);
+    emphasizeBone(handIdx, HAND_SCALE, 0.5);
+    emphasizeBone(footIdx, FOOT_SCALE, 0.5);
 
     // --- helmet: helmet-first, no face (§4.2) --------------------------------
     // hc sits above the head bone; every piece is rigid-bound to it and the
@@ -453,6 +460,19 @@ export class HeroModel {
       this._actions.set(clip.name, action);
     }
     this._anchorBone = model.getObjectByName("chest") || model.getObjectByName("spine") || model.getObjectByName("hips");
+    // Limbs for the additive action layer. GLTFLoader sanitizes bone names
+    // ("upperleg.l" -> "upperlegl"), so match by pattern + side. Missing bones
+    // are simply skipped.
+    const sideBone = (prefix, side) => {
+      const re = new RegExp(`^${prefix}\\.?${side}$`, "i");
+      return skeleton.bones.find((b) => re.test(b.name)) || null;
+    };
+    this._bone = {
+      hipL: sideBone("upperleg", "l"), hipR: sideBone("upperleg", "r"),
+      kneeL: sideBone("lowerleg", "l"), kneeR: sideBone("lowerleg", "r"),
+      armL: sideBone("upperarm", "l"), armR: sideBone("upperarm", "r"),
+      elbowL: sideBone("lowerarm", "l"), elbowR: sideBone("lowerarm", "r"),
+    };
 
     this.ready = true;
     this.active = true;
@@ -538,6 +558,7 @@ export class HeroModel {
     this._speedN = 0;
     this._swapT = 1;
     this._squash = 0; this._stretch = 0; this._lean = 0; this._bob = 0;
+    this._runW = 0; this._runPhase = 0; this._landW = 0; this._jumpW = 0;
     this.group.scale.setScalar(MODEL_SCALE);
     this.group.rotation.x = 0;
     this.group.position.y = MODEL_Y;
@@ -571,6 +592,55 @@ export class HeroModel {
     this._bob = bob;
   }
 
+  // SB-051: additive limb layer. runW/landW/jumpW are 0..1 pose weights and
+  // runPhase is the stride phase; everything is applied after the mixer.
+  setActionBones(runW, runPhase, landW, jumpW) {
+    this._runW = runW;
+    this._runPhase = runPhase;
+    this._landW = landW;
+    this._jumpW = jumpW;
+  }
+
+  _addBoneRot(bone, angle) {
+    if (!bone || Math.abs(angle) < 1e-4) return;
+    _qAdd.setFromAxisAngle(_xAxis, angle);
+    bone.quaternion.multiply(_qAdd);
+  }
+
+  _applyActionBones() {
+    const b = this._bone;
+    if (!b) return;
+    const runW = this._runW, landW = this._landW, jumpW = this._jumpW;
+    if (runW > 0.01) {
+      const s = Math.sin(this._runPhase);
+      this._addBoneRot(b.hipL, s * 0.85 * runW);
+      this._addBoneRot(b.hipR, -s * 0.85 * runW);
+      this._addBoneRot(b.kneeL, -Math.max(0, -s) * 1.15 * runW);
+      this._addBoneRot(b.kneeR, -Math.max(0, s) * 1.15 * runW);
+      this._addBoneRot(b.armL, -s * 0.7 * runW);
+      this._addBoneRot(b.armR, s * 0.7 * runW);
+      this._addBoneRot(b.elbowL, -0.55 * runW);
+      this._addBoneRot(b.elbowR, -0.55 * runW);
+    }
+    if (landW > 0.01) {
+      this._addBoneRot(b.hipL, -0.75 * landW);
+      this._addBoneRot(b.hipR, -0.75 * landW);
+      this._addBoneRot(b.kneeL, 1.15 * landW);
+      this._addBoneRot(b.kneeR, 1.15 * landW);
+      this._addBoneRot(b.armL, -0.5 * landW);
+      this._addBoneRot(b.armR, -0.5 * landW);
+    }
+    if (jumpW > 0.01) {
+      // take-off: lead knee drives up, trailing leg extends, both arms sweep up
+      this._addBoneRot(b.hipL, 0.55 * jumpW);
+      this._addBoneRot(b.hipR, -0.45 * jumpW);
+      this._addBoneRot(b.kneeL, -1.25 * jumpW);
+      this._addBoneRot(b.kneeR, -0.45 * jumpW);
+      this._addBoneRot(b.armL, 1.25 * jumpW);
+      this._addBoneRot(b.armR, 1.25 * jumpW);
+    }
+  }
+
   update(dt) {
     if (!this.active) return;
     let swap = 1;
@@ -596,5 +666,6 @@ export class HeroModel {
       }
     }
     this._mixer.update(dt);
+    this._applyActionBones();
   }
 }

@@ -262,6 +262,7 @@ export class Hero {
     if (this._grounded) return;
     this._grounded = true;
     this._landT = 0;
+    this._poseName = "land"; // visible immediately; update() refines it
     const impact = clamp(-this.velocity.y / 16, 0, 1);
     this._squash = Math.max(this._squash, 0.45 + impact * 0.55);
     this._stretch = 0;
@@ -278,6 +279,7 @@ export class Hero {
     this._lastGroundAt = -Infinity; // no coyote re-jump off your own take-off
     this._jumpT = 0;
     this._landT = Infinity;
+    this._poseName = "jump"; // visible immediately; update() refines it
     this._squash = 0;
     this._stretch = 1;
     this.velocity.y = Math.max(this.velocity.y, JUMP_IMPULSE);
@@ -497,8 +499,10 @@ export class Hero {
       gradientMap: rampTex, side: THREE.DoubleSide,
     });
     mat.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
-        float capeEdge = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.4);
+      // after normal_fragment_begin: `normal` is view-space, so normal.z is the
+      // facing term against the camera (no vViewPosition needed on toon).
+      shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", `#include <normal_fragment_begin>
+        float capeEdge = pow(1.0 - abs(normal.z), 2.4);
         diffuseColor.rgb *= 1.0 - capeEdge * 0.85;`);
     };
     mat.customProgramCacheKey = () => "nova-cape-ink";
@@ -868,10 +872,14 @@ export class Hero {
     const speedN = clamp(speed / CRUISE_SPEED, 0, 1);
     const smoothN = speedN * speedN * (3 - 2 * speedN);
     // SB-051: grounded = upright run with a forward lean, not the prone flight
-    // silhouette; airborne keeps the existing prone-with-speed curve.
+    // silhouette. The jump keeps a chest-up take-off arc for its pose window
+    // instead of snapping straight into the prone flight curve.
+    const flightVis = clamp(-0.12 - 1.02 * smoothN + this._pitch * 0.85 + v.y * 0.01, -1.45, 0.55);
+    const jumpVis = clamp(0.04 + this._pitch * 0.35 - smoothN * 0.22, -0.25, 0.3);
+    const jumpMix = !grounded && this._jumpT < JUMP_POSE_DUR ? 1 - this._jumpT / JUMP_POSE_DUR : 0;
     const visTarget = grounded
-      ? clamp(-0.16 - 0.20 * smoothN + this._pitch * 0.35, -0.5, 0.15)
-      : clamp(-0.12 - 1.02 * smoothN + this._pitch * 0.85 + v.y * 0.01, -1.45, 0.55);
+      ? clamp(-0.06 - 0.10 * smoothN + this._pitch * 0.25, -0.30, 0.12)
+      : flightVis + (jumpVis - flightVis) * jumpMix;
     this._visPitch += (visTarget - this._visPitch) * dampRate(grounded ? 10 : 6, dt);
     const targetRoll = clamp(this._yawRate * BANK_GAIN - this._smx * 0.12, -0.95, 0.95);
     this._roll += (targetRoll - this._roll) * dampRate(7, dt);
@@ -915,19 +923,22 @@ export class Hero {
     // SB-051: the action pose picks the clip family; the existing flight poses
     // stay underneath for the fly state.
     const pose = this._poseName;
-    const state = pose === "run" ? "cruise"
-      : pose === "jump" ? "climb"
-        : pose === "land" ? "brake"
-          : brake ? "brake"
-            : (this._smy > 0.25 || this.velocity.y > 2.5) ? "climb"
-              : speedN > 0.18 ? "cruise" : "idle";
+    // Grounded poses keep the upright idle clip as a base; the run cycle,
+    // crouch and stretch are additive bone layers on top (never a flight
+    // clip played on the floor). Airborne keeps the flight clip family.
+    const onFoot = pose === "run" || pose === "land" || pose === "jump";
+    const state = onFoot ? "idle"
+      : brake ? "brake"
+        : (this._smy > 0.25 || this.velocity.y > 2.5) ? "climb"
+          : speedN > 0.18 ? "cruise" : "idle";
     hm.setLocomotion(state, speedN);
     hm.setActionPose(
       this._squash,
       this._stretch,
-      -0.12 * this._runBlend + 0.10 * this._jumpBlend,
+      -0.07 * this._runBlend + 0.10 * this._jumpBlend,
       Math.abs(Math.sin(this._runPhase)) * 0.035 * this._runBlend,
     );
+    hm.setActionBones(this._runBlend, this._runPhase, this._landBlend, this._jumpBlend);
     hm.update(dt);
   }
 
