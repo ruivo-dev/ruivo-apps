@@ -1,19 +1,28 @@
-// Chambers: the arena art (themed per depth), the wave director, and the
-// 20-depth run plan that decides what each depth is.
+// Chambers: the arena art (themed per depth), the wave director, the arena
+// hazards, the chamber events, and the 20-depth run plan that decides what
+// each depth is.
 //
 // A run is five strata of four depths (DESIGN-PROGRESSION 2.1). Each stratum
 // has the same skeleton: a forced fight, a fight/elite choice, a rest/shop
 // choice and a boss gate. makeRunPlan() turns that into 20 concrete entries;
 // Chamber consults the room type it is given and behaves accordingly.
 //
+// A combat chamber is an encounter, not an empty box with waves: it rolls one
+// event (clear / survive / crystals / hold / hunt) and seeds a set of elemental
+// arena hazards. The event is the clear condition; when it finishes the
+// chamber moves to `reward` exactly like a normal wave clear. See
+// docs/primal-rift/events.md for the public API and integration notes.
+//
 // Determinism: every roll (plan order, elite chance, wave composition, elite
-// affix, shop stock) comes from the seeded rng passed in. No Math.random.
+// affix, event pick, hazard placement, shop stock) comes from the seeded rng
+// passed in. No Math.random.
 
 import { WW, WH, PLAY } from './config.js';
 import { pxRect, pxCircle, pxRing } from './art.js';
-import { clamp, makeRng } from './rng.js';
+import { clamp, dist, makeRng } from './rng.js';
 import { bossById, bossForDepth } from './bosses.js';
 import { offerBoons } from './boons.js';
+import { makeHazardField } from './hazards.js';
 
 // One palette per depth band. Ambient feeds the light map in main.js.
 export const THEMES = [
@@ -175,6 +184,39 @@ function makeWaves(depth, rng, extraWaves = 0) {
   return waves;
 }
 
+// ------------------------------------------------------------------ events
+
+// The clear condition rolled for a combat chamber. `clear` is the original
+// wave director; the others are encounter objectives layered over it.
+export const EVENT_TYPES = {
+  clear:    { id: 'clear',    name: 'Clear the Chamber',    banner: 'CLEAR THE CHAMBER' },
+  survive:  { id: 'survive',  name: 'Survive',              banner: 'SURVIVE' },
+  crystals: { id: 'crystals', name: 'Shatter the Crystals', banner: 'SHATTER THE CRYSTALS' },
+  hold:     { id: 'hold',     name: 'Hold the Zone',        banner: 'HOLD THE ZONE' },
+  hunt:     { id: 'hunt',     name: 'Hunt the Elite',       banner: 'HUNT THE ELITE' },
+  boss:     { id: 'boss',     name: 'Slay the Boss',        banner: 'BOSS GATE' },
+};
+
+const EVENT_WEIGHTS = {
+  fight: [['clear', 34], ['survive', 22], ['crystals', 16], ['hold', 16], ['hunt', 12]],
+  elite: [['hunt', 34], ['clear', 18], ['survive', 16], ['crystals', 16], ['hold', 16]],
+};
+
+/** Roll the chamber event for a room type. Pure seeded rng. */
+export function pickChamberEvent(rng, roomType) {
+  if (roomType === 'boss') return EVENT_TYPES.boss;
+  if (roomType === 'rest' || roomType === 'shop') return null;
+  const table = EVENT_WEIGHTS[roomType] || EVENT_WEIGHTS.fight;
+  let total = 0;
+  for (const [, w] of table) total += w;
+  let roll = rng.next() * total;
+  for (const [id, w] of table) {
+    roll -= w;
+    if (roll <= 0) return EVENT_TYPES[id];
+  }
+  return EVENT_TYPES.clear;
+}
+
 // ------------------------------------------------------------------ utility rooms
 
 export const SHOP_PRICE = { common: 30, rare: 55, element: 60, epic: 85 };
@@ -198,6 +240,81 @@ function makeShopStock(rng, ownedIds = []) {
     sold: false,
   }));
   return { stock, rerollCost: 15, purchases: 0 };
+}
+
+// A chamber objective that lives in world.enemies so the existing combat
+// pipeline (player sweep, projectiles, world.damageEnemy) can break it without
+// any changes to main.js or player.js. It implements the small slice of the
+// Enemy interface those systems touch: x/y/r/hp/maxHp/dead/statuses,
+// update(), hurt() and draw().
+class EventCrystal {
+  constructor(x, y, theme, hp, rng) {
+    this.type = 'event_crystal';
+    this.x = x;
+    this.y = y;
+    this.r = 8;
+    this.maxHp = hp;
+    this.hp = hp;
+    this.dead = false;
+    this.statuses = {};
+    this.theme = theme;
+    this.def = { color: theme.glyph, accent: theme.accent };
+    this.seed = rng ? rng.range(0, Math.PI * 2) : 0;
+    this.t = 0;
+    this.hitT = 0;
+  }
+
+  update(dt) {
+    this.t += dt;
+    if (this.hitT > 0) this.hitT -= dt;
+  }
+
+  hurt(dmg, ang, world = {}) {
+    if (this.dead) return;
+    const total = Math.max(1, dmg);
+    this.hp -= total;
+    this.hitT = 0.12;
+    if (world.addText) world.addText(this.x, this.y - 14, `${Math.round(total)}`, '#ffd9f0', 5);
+    if (world.particles) {
+      world.particles.burst(this.x, this.y, { n: 6, color: this.def.accent, speed: 40, life: 0.3, hot: true });
+    }
+    if (this.hp <= 0) this.die(world);
+  }
+
+  die(world = {}) {
+    if (this.dead) return;
+    this.dead = true;
+    this.hp = 0;
+    if (world.particles) {
+      world.particles.burst(this.x, this.y, { n: 16, color: this.def.accent, speed: 70, life: 0.5, hot: true });
+      world.particles.ring(this.x, this.y, '#ecc8ff', 12, 44, 0.35);
+    }
+    if (world.audio) world.audio.play('die');
+    if (world.addText) world.addText(this.x, this.y - 18, 'SHATTERED', '#ecc8ff', 6);
+  }
+
+  draw(ctx, time) {
+    const x = Math.round(this.x);
+    const y = Math.round(this.y);
+    const th = this.theme;
+    const k = 0.5 + Math.sin(time * 3 + this.seed) * 0.25;
+
+    ctx.globalAlpha = 0.2 + k * 0.2;
+    pxRing(ctx, x, y - 4, 13, th.accent);
+    ctx.globalAlpha = 1;
+
+    pxRect(ctx, x - 5, y + 5, 11, 2, 'rgba(0,0,0,0.45)');
+    pxRect(ctx, x - 1, y - 15, 3, 19, th.glyph);
+    pxRect(ctx, x - 3, y - 10, 7, 13, th.glyph);
+    pxRect(ctx, x - 2, y - 12, 2, 12, th.accent);
+    pxRect(ctx, x - 1, y - 17, 2, 3, th.accent);
+    pxRect(ctx, x - 5, y + 5, 11, 2, th.edge);
+    if (this.hitT > 0) {
+      ctx.globalAlpha = 0.7;
+      pxCircle(ctx, x, y - 4, 6, '#ffffff');
+      ctx.globalAlpha = 1;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ chamber
@@ -240,12 +357,42 @@ export class Chamber {
     this.rest = this.isRest ? makeRestState() : null;
     this.shop = this.isShop ? makeShopStock(this.rng) : null;
 
+    // Encounter layer -----------------------------------------------------
+    // One event per combat chamber: it is the clear condition (see
+    // docs/primal-rift/events.md). `clear` keeps the original wave director.
+    this.event = pickChamberEvent(this.rng, this.roomType);
+    this.eventId = this.event ? this.event.id : null;
+    this.eventState = this.event ? 'active' : 'idle';
+    this.progress = 0;
+    this.objectiveText = '';
+    this.eventT = 0;
+    this.eventDuration = 0;
+    this.supportT = 3.0;
+    this.eventTarget = null;
+    this.crystals = [];
+    this.holdZone = null;
+    this.holdHeld = 0;
+    this.holdNeeded = 0;
+    this.holdInside = false;
+
+    // Arena hazards: seeded, themed, and skipped for utility and boss rooms
+    // (bosses bring their own arena mechanics).
+    this.hazards = (!this.isRest && !this.isShop && !this.isBoss)
+      ? makeHazardField(depth, this.rng, this.theme, { elite: this.isElite })
+      : null;
+
     this.lights = [
       { x: 70, y: 70, r: 96, hex: this.theme.brazier, fl: 1 },
       { x: WW - 70, y: 70, r: 96, hex: this.theme.brazier, fl: 2 },
       { x: 70, y: WH - 70, r: 96, hex: this.theme.brazier, fl: 3 },
       { x: WW - 70, y: WH - 70, r: 96, hex: this.theme.brazier, fl: 4 },
     ];
+    if (this.hazards) {
+      for (const l of this.hazards.lightAnchors()) {
+        l.baseR = l.r;
+        this.lights.push(l);
+      }
+    }
     this.decor = [];
     for (let i = 0; i < 34; i++) {
       this.decor.push({
@@ -263,6 +410,8 @@ export class Chamber {
       const y = this.rng.range(PLAY.y + 50, PLAY.y + PLAY.h - 50);
       this.fissures.push({ x, y, a: this.rng.range(0, 6.28), len: this.rng.int(14, 32), ph: this.rng.range(0, 6) });
     }
+
+    this.refreshObjective();
   }
 
   start(world) {
@@ -287,6 +436,167 @@ export class Chamber {
       return;
     }
     this.queueWave(world);
+    this.startEvent(world);
+  }
+
+  // ---------------------------------------------------------- event API
+
+  /**
+   * Seed the rolled event: crystals, zone, hunt target or a timer.
+   * Public state after this: chamber.event, chamber.eventId,
+   * chamber.objectiveText, chamber.progress.
+   */
+  startEvent(world) {
+    const id = this.eventId;
+    if (id === 'survive') {
+      this.eventDuration = 16 + Math.min(26, this.depth * 2);
+      this.bannerText = 'SURVIVE';
+    } else if (id === 'crystals') {
+      this.spawnCrystals(world);
+      this.bannerText = 'SHATTER THE CRYSTALS';
+    } else if (id === 'hold') {
+      this.makeHoldZone();
+      this.bannerText = 'HOLD THE ZONE';
+    } else if (id === 'hunt') {
+      this.spawnHuntTarget(world);
+      this.bannerText = 'HUNT THE ELITE';
+    } else if (id === 'clear') {
+      this.bannerText = 'CLEAR THE CHAMBER';
+    }
+    this.refreshObjective();
+  }
+
+  spawnCrystals(world) {
+    const n = 3;
+    const hp = 16 + this.depth * 3;
+    for (let i = 0; i < n; i++) {
+      const pt = this.spawnPoint(this.rng, world.player);
+      const c = new EventCrystal(pt.x, pt.y, this.theme, hp, this.rng);
+      world.enemies.push(c);
+      this.crystals.push(c);
+    }
+  }
+
+  spawnHuntTarget(world) {
+    const type = this.rng.pick(enemyPool(this.depth));
+    const pt = this.spawnPoint(this.rng, world.player);
+    const before = world.enemies.length;
+    world.spawnEnemy(type, pt.x, pt.y);
+    const foe = world.enemies[before] || world.enemies[world.enemies.length - 1];
+    if (!foe) return;
+    if (typeof foe.applyAffix === 'function') {
+      foe.applyAffix(this.rng.pick(['volatile', 'swift', 'armored']));
+    }
+    foe.isEventTarget = true;
+    this.eventTarget = foe;
+  }
+
+  makeHoldZone() {
+    this.holdZone = {
+      x: this.rng.range(PLAY.x + 80, PLAY.x + PLAY.w - 80),
+      y: this.rng.range(PLAY.y + 60, PLAY.y + PLAY.h - 60),
+      r: 36,
+    };
+    this.holdNeeded = 6 + Math.min(8, this.depth * 0.35);
+    this.holdHeld = 0;
+  }
+
+  refreshObjective() {
+    const id = this.eventId;
+    if (!this.event) { this.objectiveText = ''; return; }
+    if (id === 'survive') this.objectiveText = `SURVIVE ${Math.ceil(this.eventDuration)}s`;
+    else if (id === 'crystals') this.objectiveText = `SHATTER CRYSTALS 0/${this.crystals.length || 3}`;
+    else if (id === 'hold') this.objectiveText = 'HOLD THE ZONE 0%';
+    else if (id === 'hunt') this.objectiveText = 'HUNT THE ELITE';
+    else if (id === 'boss') this.objectiveText = this.bossDef ? `SLAY ${this.bossDef.name}` : 'SLAY THE WARDEN';
+    else this.objectiveText = 'CLEAR THE CHAMBER';
+  }
+
+  /** Keep pressure on during objective events: recycle waves while they last. */
+  maintainPressure(dt, world) {
+    this.supportT -= dt;
+    const alive = world.enemies.filter((e) => !e.dead).length;
+    if (this.supportT > 0 || alive >= 7 || this.pending.length) return;
+    this.supportT = 3.6;
+    this.pending.push(...makeWave(this.depth, this.rng, 0));
+    this.spawnT = Math.max(this.spawnT, 0.3);
+  }
+
+  updateEvent(dt, world) {
+    this.eventT += dt;
+    this.maintainPressure(dt, world);
+    const id = this.eventId;
+
+    if (id === 'survive') {
+      const left = Math.max(0, this.eventDuration - this.eventT);
+      this.progress = this.eventDuration > 0 ? 1 - left / this.eventDuration : 1;
+      this.objectiveText = `SURVIVE ${Math.ceil(left)}s`;
+      if (left <= 0) this.finish(world);
+      return;
+    }
+
+    if (id === 'crystals') {
+      const total = this.crystals.length || 1;
+      const broken = this.crystals.filter((c) => c.dead).length;
+      this.progress = broken / total;
+      this.objectiveText = `SHATTER CRYSTALS ${broken}/${total}`;
+      if (broken >= total) this.finish(world);
+      return;
+    }
+
+    if (id === 'hold') {
+      const p = world.player;
+      const inside = !!(p && p.alive && this.holdZone
+        && dist(p.x, p.y, this.holdZone.x, this.holdZone.y) <= this.holdZone.r);
+      this.holdInside = inside;
+      if (inside) this.holdHeld = Math.min(this.holdNeeded, this.holdHeld + dt);
+      else this.holdHeld = Math.max(0, this.holdHeld - dt * 0.5);
+      this.progress = this.holdNeeded ? this.holdHeld / this.holdNeeded : 0;
+      this.objectiveText = `HOLD THE ZONE ${Math.floor(this.progress * 100)}%`;
+      if (this.holdHeld >= this.holdNeeded) this.finish(world);
+      return;
+    }
+
+    if (id === 'hunt') {
+      const t = this.eventTarget;
+      const killed = !t || t.dead;
+      this.progress = killed ? 1 : clamp(1 - t.hp / Math.max(1, t.maxHp), 0, 1);
+      this.objectiveText = killed ? 'ELITE SLAIN' : 'HUNT THE ELITE';
+      if (killed) this.finish(world);
+    }
+  }
+
+  /** End the encounter: reward state, no leftover foes, boon offer. */
+  finish(world) {
+    if (this.state !== 'fight') return;
+    this.state = 'reward';
+    this.eventState = 'done';
+    this.progress = 1;
+    this.pending.length = 0;
+    this.banish(world);
+    world.offerBoons();
+  }
+
+  /**
+   * Objective events can end with foes still standing. Mark them dead and
+   * release the attack token so the next chamber starts clean (no reward is
+   * paid for banished foes; the event clear pays the chamber bounty).
+   */
+  banish(world) {
+    for (const e of world.enemies) {
+      if (e.dead) continue;
+      e.dead = true;
+      e.hp = 0;
+      if (world.releaseToken) world.releaseToken(e);
+      if (world.particles) world.particles.ring(e.x, e.y, this.theme.accent, 6, 22, 0.25);
+    }
+  }
+
+  syncHazardLights() {
+    if (!this.hazards) return;
+    for (const l of this.lights) {
+      if (l.hazard) l.r = l.baseR * (0.55 + (l.hazard.glow || 0) * 0.45);
+    }
   }
 
   queueWave(world) {
@@ -326,6 +636,13 @@ export class Chamber {
     if (this.banner > 0) this.banner -= dt;
     if (this.state !== 'fight') return;
 
+    // Arena hazards run for every combat chamber that has them.
+    if (this.hazards) {
+      this.hazards.update(dt, world);
+      this.syncHazardLights();
+    }
+    if (world.dead) return;
+
     if (this.pending.length) {
       this.spawnT -= dt;
       if (this.spawnT <= 0) {
@@ -335,16 +652,21 @@ export class Chamber {
       }
     }
 
-    const alive = world.enemies.filter((e) => !e.dead).length;
-    if (alive === 0 && this.pending.length === 0) {
-      this.wave++;
-      if (this.wave < this.waves.length) {
-        this.queueWave(world);
-      } else {
-        this.state = 'reward';
-        world.offerBoons();
+    // `clear` and the boss gate keep the original wave director behaviour.
+    if (!this.event || this.eventId === 'clear' || this.eventId === 'boss') {
+      const alive = world.enemies.filter((e) => !e.dead).length;
+      if (alive === 0 && this.pending.length === 0) {
+        this.wave++;
+        if (this.wave < this.waves.length) {
+          this.queueWave(world);
+        } else {
+          this.finish(world);
+        }
       }
+      return;
     }
+
+    this.updateEvent(dt, world);
   }
 
   // ---------------------------------------------------------- rest room API
@@ -486,8 +808,29 @@ export class Chamber {
       ctx.globalAlpha = 1;
     }
 
-    // braziers
+    // arena hazards sit on the floor, under bodies and walls
+    if (this.hazards) this.hazards.draw(ctx, time);
+
+    // hold-the-zone objective
+    if (this.holdZone) {
+      const z = this.holdZone;
+      const pulse = 0.5 + Math.sin(time * 3) * 0.2;
+      ctx.globalAlpha = 0.1 + pulse * 0.06 + (this.holdInside ? 0.08 : 0);
+      pxCircle(ctx, z.x, z.y, z.r, th.glyph);
+      ctx.globalAlpha = this.holdInside ? 0.8 : 0.4;
+      pxRing(ctx, z.x, z.y, z.r, th.accent);
+      pxRing(ctx, z.x, z.y, z.r - 4, th.glyph);
+      const n = Math.round(this.progress * 16);
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + (i / 16) * Math.PI * 2;
+        pxRect(ctx, z.x + Math.cos(a) * (z.r - 9), z.y + Math.sin(a) * (z.r - 9), 2, 2, th.accent);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // braziers (hazard lights are light-map anchors only, not braziers)
     for (const l of this.lights) {
+      if (l.hazard) continue;
       pxCircle(ctx, l.x, l.y, 5, '#2a2118');
       pxCircle(ctx, l.x, l.y - 1, 3, '#4a3520');
       const fl = 0.7 + Math.sin(time * 9 + l.fl) * 0.2 + Math.sin(time * 23 + l.fl * 0.3) * 0.1;
@@ -533,6 +876,30 @@ export class Chamber {
       pxRect(ctx, x - 6, y - 6, 12, 12, th.wall);
       pxRect(ctx, x - 4, y - 4, 8, 8, th.edge);
       pxRect(ctx, x - 2, y - 2, 4, 4, th.accent);
+    }
+
+    // hunt target marker (drawn over the arena so it never gets lost)
+    if (this.eventTarget && !this.eventTarget.dead) {
+      const e = this.eventTarget;
+      ctx.globalAlpha = 0.5 + Math.sin(time * 6) * 0.25;
+      pxRing(ctx, e.x, e.y, e.r + 9, '#ff9a5e');
+      pxRect(ctx, e.x - 1, e.y - e.r - 21, 3, 5, '#ffcf6d');
+      pxRect(ctx, e.x - 2, e.y - e.r - 15, 5, 2, '#ffcf6d');
+      ctx.globalAlpha = 1;
+    }
+
+    // objective progress, tucked into the bottom wall band
+    if (this.event && this.eventState === 'active' && this.eventId !== 'clear' && this.eventId !== 'boss') {
+      const bw = 92;
+      const bh = 4;
+      const bx = WW / 2 - bw / 2;
+      const by = WH - PLAY.y + 9;
+      const color = this.eventId === 'hunt' ? '#ff9a5e'
+        : this.eventId === 'hold' ? '#6fe8c0'
+          : this.eventId === 'crystals' ? '#c07aff' : '#ffcf6d';
+      pxRect(ctx, bx - 1, by - 1, bw + 2, bh + 2, '#0a0c10');
+      pxRect(ctx, bx, by, bw, bh, '#1c2230');
+      pxRect(ctx, bx, by, Math.round(bw * clamp(this.progress, 0, 1)), bh, color);
     }
   }
 }
