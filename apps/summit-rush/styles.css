@@ -1005,6 +1005,9 @@ kbd {
 .av-meter.is-danger .av-fill { background: var(--danger); }
 .av-meter.is-danger .av-gap,
 .av-meter.is-danger .av-state { color: #ffb3b3; }
+.av-meter.is-riding { border-color: rgba(255, 200, 90, 0.85); box-shadow: 0 0 18px rgba(255, 190, 70, 0.35); }
+.av-meter.is-riding .av-fill { background: #ffc86a; }
+.av-meter.is-riding .av-state { color: #ffe0a8; }
 @media (prefers-reduced-motion: no-preference) {
   .av-meter.is-danger { animation: avPulse 0.9s ease-in-out infinite; }
   @keyframes avPulse { 50% { box-shadow: 0 0 20px rgba(255, 82, 82, 0.4); } }
@@ -1360,6 +1363,28 @@ kbd {
   background: #ffc86a;
   box-shadow: 0 0 10px rgba(255, 190, 70, 0.9);
 }
+
+/* Low-line proximity multiplier. */
+.prox {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16% + 36px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 184, 77, calc(0.25 + var(--prox, 0) * 0.6));
+  background: rgba(255, 168, 60, calc(var(--prox, 0) * 0.2));
+  color: #ffe6bd;
+  font: 800 11px/1 var(--font);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-shadow: 0 0 12px rgba(255, 190, 90, 0.8);
+}
+.prox-mult { font: 800 13px/1 var(--mono); letter-spacing: 0.02em; color: var(--accent); }
+.prox-label { opacity: 0.75; font-size: 9px; }
 
 /* ---------- onboarding hints ---------- */
 

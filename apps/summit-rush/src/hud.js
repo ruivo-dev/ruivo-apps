@@ -179,6 +179,8 @@ export class Hud {
     this.ringFlash = $("ring-flash");
     this.pullup = $("pullup");
     this.skimEl = $("skim");
+    this.proxEl = $("prox");
+    this.proxMultEl = $("prox-mult");
     this.hintEl = $("hint");
     this._hints = new Set();
     this._hintTimer = null;
@@ -365,7 +367,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0 } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1 } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -403,6 +405,15 @@ export class Hud {
         this.skimEl.style.setProperty("--surge", active ? (surgeActive / 2.2).toFixed(2) : surge.toFixed(2));
         this.skimEl.classList.toggle("surge", active);
         this.skimEl.textContent = active ? "Surge!" : skim > 0.05 ? "Ground effect" : "Flow";
+      }
+    }
+
+    if (this.proxEl) {
+      const on = prox > 1.08;
+      this.proxEl.classList.toggle("hidden", !on);
+      if (on) {
+        this.proxEl.style.setProperty("--prox", ((prox - 1) / 2).toFixed(2));
+        if (this.proxMultEl) this.proxMultEl.textContent = `×${prox.toFixed(1)}`;
       }
     }
 

@@ -34,6 +34,7 @@ import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
 import { dailyEntry } from "./daily.js";
 import { Avalanche } from "./avalanche.js";
 import { AdaptiveResolution } from "./quality.js";
+import { FlyerCrowd } from "./npcs.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -243,6 +244,8 @@ function renderPickers() {
 // Boot the first mountain and flyer behind the menu.
 ensureWorld(currentMap);
 setFlyer(characterById(profile.selectedCharacter));
+const crowd = new FlyerCrowd(scene, 3);
+crowd.reset(player);
 const flyerPortraits = renderFlyerPortraits(CHARACTERS, 320, (c) => liveryColors(c, profile.selectedLivery?.[c.id]));
 renderPickers();
 
@@ -265,6 +268,8 @@ let lastTrick = false;
 let trickChain = 0;
 let lastTrickAt = 0;
 let activeTrickName = "Trick";
+let proxMult = 1;
+let ridePoints = 0;
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
 
@@ -295,6 +300,9 @@ function startRun(daily = null) {
   lastTrick = false;
   trickChain = 0;
   lastTrickAt = 0;
+  proxMult = 1;
+  ridePoints = 0;
+  crowd.reset(player);
 
   // Personal-best ghost (skipped on daily runs: different seed each day).
   ghostPlayer?.dispose();
@@ -447,6 +455,13 @@ function frame(now) {
 
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
+    crowd.update(dt, player, now * 0.001);
+
+    // Low-line risk: the closer to the slope, the bigger the score multiplier
+    // (and the faster the flow meter charges).
+    const proxT = THREE.MathUtils.clamp(1 - player.altitude / 120, 0, 1);
+    proxMult = 1 + proxT * 2;
+    if (proxT > 0 && player.alive) player.chargeSurge(dt * 0.12 * proxT);
 
     // Avalanche pressure: it chases from behind, rewards the outrun.
     if (avalanche) {
@@ -466,6 +481,11 @@ function frame(now) {
         stylePoints += 500;
         hud.flashRing("OUTRAN IT! +500");
       }
+      // Riding the pressure wave: staying close to the wall pays.
+      if (avalanche.ride > 0.05) {
+        player.chargeSurge(dt * 0.5 * avalanche.ride);
+        ridePoints += dt * 40 * avalanche.ride;
+      }
     }
 
     // Style: completed tricks pay points; chaining them multiplies.
@@ -479,7 +499,7 @@ function frame(now) {
       trickChain = now - lastTrickAt < 5000 ? trickChain + 1 : 1;
       lastTrickAt = now;
       const mult = Math.min(trickChain, 5);
-      const pts = (150 + Math.round(player.speed * 2)) * mult;
+      const pts = Math.round((150 + Math.round(player.speed * 2)) * mult * proxMult);
       stylePoints += pts;
       hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
       player.chargeSurge(0.14);
@@ -497,7 +517,7 @@ function frame(now) {
       chain = now - chainAt < CHAIN_WINDOW ? chain + 1 : 1;
       chainAt = now;
       rings++;
-      const bonus = 250 * chainMultiplier();
+      const bonus = Math.round(250 * chainMultiplier() * proxMult);
       ringPoints += bonus;
       player.chargeSurge(ring.risky ? 0.16 : ring.boost ? 0.12 : 0.09);
       if (ring.boost) {
@@ -523,10 +543,11 @@ function frame(now) {
 
     distance = Math.max(distance, COURSE.startZ - player.pos.z);
     topSpeed = Math.max(topSpeed, player.speed * 3.6);
-    score = Math.round(distance) + ringPoints + stylePoints + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
+    score = Math.round(distance) + ringPoints + stylePoints + Math.round(ridePoints) + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
     hud.update({
       speedKmh: player.speed * 3.6,
       altitude: player.altitude,
+      prox: proxMult,
       score,
       distance,
       rings,
@@ -597,6 +618,8 @@ window.__summitRush = {
   centerX,
   heightAt,
   quality: adaptive,
+  crowd,
+  get prox() { return proxMult; },
   get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },
