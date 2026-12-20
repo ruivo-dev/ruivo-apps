@@ -1609,6 +1609,28 @@ body.is-touch .cd-label kbd { display: none; }
 }
 .fade.is-on { opacity: 1; pointer-events: auto; }
 
+.fatal {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  background: rgba(5, 8, 14, 0.94);
+  backdrop-filter: blur(6px);
+}
+.fatal-msg {
+  max-width: 60ch;
+  color: var(--dim);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
 .hurt-vignette {
   position: absolute;
   inset: 0;

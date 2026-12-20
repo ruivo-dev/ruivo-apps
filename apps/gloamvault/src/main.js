@@ -58,6 +58,33 @@ bus.on("ui:pause-request", () => {
 // Small handle for smoke tests and debugging from the console.
 window.__gloam = { game, bus };
 
+// Never fail to a silent black screen: surface the error and offer recovery.
+function showFatal(err) {
+  console.error("[gloamvault] fatal:", err);
+  document.getElementById("fade")?.classList.remove("is-on");
+  const panel = document.getElementById("fatal");
+  if (!panel) return;
+  panel.classList.remove("is-hidden");
+  const msg = document.getElementById("fatal-msg");
+  if (msg) msg.textContent = String(err?.message ?? err ?? "Unknown error").slice(0, 240);
+}
+window.addEventListener("error", (e) => showFatal(e.error ?? e.message));
+window.addEventListener("unhandledrejection", (e) => showFatal(e.reason));
+
+document.getElementById("fatal-reload")?.addEventListener("click", () => location.reload());
+document.getElementById("fatal-reset")?.addEventListener("click", async () => {
+  try {
+    localStorage.clear();
+    const regs = await navigator.serviceWorker?.getRegistrations?.();
+    await Promise.all((regs ?? []).map((r) => r.unregister()));
+    const keys = await caches?.keys?.();
+    await Promise.all((keys ?? []).map((k) => caches.delete(k)));
+  } catch {
+    /* best effort */
+  }
+  location.reload();
+});
+
 // PWA: after the first load the service worker keeps the shell around, so a
 // repeat visit still boots offline. Registration is best-effort.
 if ("serviceWorker" in navigator && window.isSecureContext) {
