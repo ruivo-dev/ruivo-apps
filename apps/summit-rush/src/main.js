@@ -439,6 +439,7 @@ function frame(now) {
       if (avalanche.justStarted) {
         avalanche.justStarted = false;
         hud.flashRing("AVALANCHE!");
+        hud.showHint("avalanche", "Avalanche behind you - keep your speed up!");
         chase.shake = Math.max(chase.shake, 0.7);
       }
       if (avalanche.caught && player.alive) {

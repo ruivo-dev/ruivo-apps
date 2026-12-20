@@ -971,6 +971,48 @@ kbd {
   to { opacity: 1; transform: none; }
 }
 
+/* Avalanche chase indicator (built by avalanche.js). */
+.av-meter {
+  position: fixed;
+  top: 46px;
+  left: 50%;
+  z-index: 6;
+  width: min(250px, 64vw);
+  padding: 9px 12px 8px;
+  transform: translateX(-50%);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  backdrop-filter: blur(8px);
+  color: var(--ink);
+  font: 700 10.5px/1.3 var(--font);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s linear, border-color 0.25s;
+}
+.av-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.av-title { color: var(--dim); }
+.av-gap { font: 700 13px/1 var(--mono); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.av-track { margin-top: 7px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.av-fill { width: 3%; height: 100%; border-radius: inherit; background: #78b6ff; transition: width 0.15s linear, background-color 0.25s; }
+.av-state { margin-top: 6px; font-size: 9px; letter-spacing: 0.2em; color: var(--dim); }
+.av-meter.is-warn { border-color: rgba(255, 184, 77, 0.45); }
+.av-meter.is-warn .av-fill { background: var(--accent); }
+.av-meter.is-warn .av-gap { color: #ffd79a; }
+.av-meter.is-danger { border-color: rgba(255, 82, 82, 0.55); }
+.av-meter.is-danger .av-fill { background: var(--danger); }
+.av-meter.is-danger .av-gap,
+.av-meter.is-danger .av-state { color: #ffb3b3; }
+@media (prefers-reduced-motion: no-preference) {
+  .av-meter.is-danger { animation: avPulse 0.9s ease-in-out infinite; }
+  @keyframes avPulse { 50% { box-shadow: 0 0 20px rgba(255, 82, 82, 0.4); } }
+}
+@media (max-width: 520px) {
+  .av-meter { width: min(210px, 56vw); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .card,
   .xp-fill,
