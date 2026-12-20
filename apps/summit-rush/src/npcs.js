@@ -11,9 +11,9 @@ import { centerX, heightAt } from "./world.js";
 
 const KINDS = [
   // speed m/s, clearance above the slope, lateral lane, seconds between tricks
-  { id: "cruiser", speed: [36, 52], clearance: [70, 150], lane: [0.3, 1.0], trick: [9, 18], weave: 1.0 },
-  { id: "racer", speed: [72, 98], clearance: [90, 170], lane: [0.08, 0.45], trick: [14, 26], weave: 0.55 },
-  { id: "trickster", speed: [40, 56], clearance: [85, 170], lane: [0.15, 0.7], trick: [4, 8], weave: 1.3 },
+  { id: "cruiser", speed: [36, 52], lane: [0.3, 1.0], trick: [9, 18], weave: 1.0 },
+  { id: "racer", speed: [72, 98], lane: [0.08, 0.45], trick: [14, 26], weave: 0.55 },
+  { id: "trickster", speed: [40, 56], lane: [0.15, 0.7], trick: [4, 8], weave: 1.3 },
 ];
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -24,6 +24,8 @@ const PASS_COOLDOWN = 6;
 export class FlyerCrowd {
   constructor(scene, count = 4) {
     this.items = [];
+    this.playerX = 0;
+    this.playerY = 0;
     this._e = new THREE.Euler(0, 0, 0, "YXZ");
     this._dir = new THREE.Vector3();
     this._here = new THREE.Vector3();
@@ -62,13 +64,18 @@ export class FlyerCrowd {
 
   #spawn(n, player, initial = false) {
     // Recycle ahead of the player so there is always company down the valley.
-    const z = player.pos.z - (initial ? rand(120, 480) : rand(180, 480));
+    const z = player.pos.z - (initial ? rand(35, 110) : rand(45, 130));
     n.z = z;
-    n.x = centerX(z) + rand(-180, 180);
-    n.y = heightAt(n.x, z) + rand(60, 150);
-    n.speed = rand(n.kind.speed[0], n.kind.speed[1]);
+    n.x = player.pos.x + rand(-20, 20);
+    const floor = heightAt(n.x, z);
+    // Stay near the player's flight band instead of hugging the terrain.
+    n.dy = rand(-18, 18);
+    n.y = THREE.MathUtils.clamp(player.pos.y + n.dy, floor + 30, floor + 280);
+    // Speeds relative to the player's: racers overtake, cruisers get passed,
+    // tricksters hang around at your pace.
+    const rel = n.kind.id === "racer" ? rand(25, 40) : n.kind.id === "cruiser" ? rand(-7, 7) : rand(-3, 3);
+    n.speed = Math.max(22, player.speed + rel);
     n.lane = rand(n.kind.lane[0], n.kind.lane[1]);
-    n.clearance = rand(n.kind.clearance[0], n.kind.clearance[1]);
     n.phase = Math.random() * Math.PI * 2;
     n.trickT = 0;
     n.trickSpin = 0;
@@ -78,17 +85,24 @@ export class FlyerCrowd {
     n.group.visible = false;
   }
 
-  // Where this flyer wants to be at a given z: a weaving lane above the slope.
+  // Where this flyer wants to be at a given z: a weaving lane near the
+  // player's altitude, kept above the slope.
   #path(n, z, out) {
-    const x = centerX(z) + Math.sin(z * 0.0032 + n.phase) * 240 * n.lane * n.kind.weave;
-    const y = heightAt(x, z) + n.clearance + Math.sin(z * 0.004 + n.phase * 2) * 25;
+    // Weave around the player's line, not the valley centre, so the crowd is
+    // actually around you instead of drifting off to the walls.
+    const x = this.playerX + Math.sin(z * 0.0032 + n.phase) * 25 * n.lane * n.kind.weave;
+    const floor = heightAt(x, z);
+    const y = THREE.MathUtils.clamp(this.playerY + n.dy, floor + 22, floor + 260) +
+      Math.sin(z * 0.004 + n.phase * 2) * 10;
     return out.set(x, y, z);
   }
 
   update(dt, player, t = 0) {
+    this.playerX = player.pos.x;
+    this.playerY = player.pos.y;
     for (const n of this.items) {
       // Recycle when left behind or far ahead.
-      if (n.z > player.pos.z + 450 || n.z < player.pos.z - 1300) this.#spawn(n, player);
+      if (n.z > player.pos.z + 380 || n.z < player.pos.z - 1000) this.#spawn(n, player);
 
       n.z -= n.speed * dt;
 
