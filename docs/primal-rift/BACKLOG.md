@@ -95,6 +95,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-113 | Room events + elemental hazards | WS-1 | done | t3 thread |
 | PR-114 | VFX and juice overhaul | WS-6 | done | t3 thread |
 | PR-115 | Combat feel pass: anticipation/follow-through, layered slash wake, rim hit flash, hold-to-attack | WS-2 | done | orchestrator |
+| PR-116 | Mobile: touch stick + action buttons, menu touch bar, responsive layout | WS-1 | done | orchestrator |
 
 ---
 

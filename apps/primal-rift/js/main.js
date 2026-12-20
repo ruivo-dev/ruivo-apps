@@ -28,6 +28,7 @@ import {
 import { loadMeta, saveMeta, grantUnlock } from './save.js';
 import { makeHub, applyPermanent } from './hub.js';
 import { makeHubState, updateHub, drawHub } from './hub-ui.js';
+import { attachTouch, drawTouch } from './touch.js';
 import { pactMods, pactHeat } from './pacts.js';
 import { optionsFor, applyEvolution } from './evolutions.js';
 import { drawEvolutionChoice, updateEvolutionChoice } from './evolution-ui.js';
@@ -105,6 +106,7 @@ const world = {
 
 world.hub = makeHub(meta);
 world.hubState = makeHubState(meta);
+attachTouch(view, input, () => world.mode);
 
 // ---------------------------------------------------------------- world API
 world.addText = (x, y, str, color, size = 5, owner = null) => {
@@ -1052,6 +1054,7 @@ function composite() {
       drawEvolutionChoice(vctx, world.evoChoice.options, { evoIndex: world.evoChoice.index }, world.clock);
     }
   }
+  drawTouch(vctx, input, world.mode);
 }
 
 function snap(v) { return Math.round(v / PX) * PX; }

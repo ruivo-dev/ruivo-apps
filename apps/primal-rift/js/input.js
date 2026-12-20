@@ -26,6 +26,8 @@ export class Input {
     this.pressed = {};
     this.clock = 0;
     this.any = false;
+    this.touchVec = { x: 0, y: 0, m: 0 };
+    this.touchActive = false;
   }
 
   attach(target = window) {
@@ -57,7 +59,17 @@ export class Input {
 
   held(a) { return !!this.down[a]; }
 
+  /** Inject an action from a touch control (same path as a key press). */
+  pressAction(a) {
+    this.down[a] = true;
+    this.pressed[a] = this.clock;
+    this.any = true;
+  }
+
+  releaseAction(a) { this.down[a] = false; }
+
   axis() {
+    if (this.touchVec && this.touchVec.m > 0.18) return this.touchVec;
     const x = (this.held('right') ? 1 : 0) - (this.held('left') ? 1 : 0);
     const y = (this.held('down') ? 1 : 0) - (this.held('up') ? 1 : 0);
     const m = Math.hypot(x, y);
