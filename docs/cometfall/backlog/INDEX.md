@@ -23,4 +23,4 @@ Updated: 2026-12-20 · 18 items
 | CF-015 | WS-GAME | Comet skins and milestone achievements | done | cf-core |
 | CF-016 | WS-SHIP | In-game changelog and version screen | done | cf-core |
 | CF-017 | WS-FX | Pixel-art render mode with ordered dither | done | cf-core |
-| CF-018 | WS-FX | 2D pixel renderer and deep-sea theme | in-review | cf-core |
+| CF-018 | WS-FX | 2D pixel renderer and deep-sea theme | done | cf-core |

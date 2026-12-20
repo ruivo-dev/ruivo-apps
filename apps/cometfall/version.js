@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.4.0",
+    notes: [
+      "Deep-sea rework: the cosmic vault becomes a bioluminescent abyss, and the game is now Abyssfall.",
+      "True 2D pixel renderer: one art grid, nearest-neighbour upscale, ordered dither and a limited palette. three.js is gone.",
+      "The comet is a pearl, the Star forge is the Pearl forge, stardust is silt, the Daily drop is the Daily dive and the Warden is the Leviathan.",
+    ],
+  },
   {
     version: "0.3.0",
     notes: [
