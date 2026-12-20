@@ -6,31 +6,31 @@ Updated: 2026-12-20 · 28 items
 
 | ID | Stream | Title | Status | Owner |
 |----|--------|-------|--------|-------|
-| KG-001 | WS-1 | Isometric renderer and fixed-step loop | in-review | kagami/ws1-engine |
-| KG-002 | WS-1 | Player controller and iso collision | in-review | kagami/ws1-engine |
-| KG-003 | WS-1 | Room graph, transitions and save | in-review | kagami/ws1-engine |
-| KG-004 | WS-1 | Mirror Flip world system | in-review | kagami/ws1-engine |
-| KG-005 | WS-2 | Player combat verbs | in-review | kagami/ws2-combat |
-| KG-006 | WS-2 | Enemy framework and three archetypes | in-review | kagami/ws2-combat |
-| KG-007 | WS-2 | Hit feel and combo rank | in-review | kagami/ws2-combat |
-| KG-008 | WS-2 | Boss framework and the Ink Crane | in-review | kagami/ws2-combat |
-| KG-009 | WS-3 | Palette and pixel toolkit | in-review | kagami/ws3-art |
-| KG-010 | WS-3 | Shrine courtyard tileset and props | in-review | kagami/ws3-art |
-| KG-011 | WS-3 | Hina sprite set and portrait | in-review | kagami/ws3-art |
-| KG-012 | WS-3 | Spirit bestiary sprites | in-review | kagami/ws3-art |
-| KG-013 | WS-3 | VFX library | in-review | kagami/ws3-art |
-| KG-014 | WS-3 | Title screen and parallax plates | in-review | kagami/ws3-art |
-| KG-015 | WS-3 | Pixel UI kit | in-review | kagami/ws3-art |
-| KG-016 | WS-4 | Region 1 room graph | in-review | kagami/ws4-content |
-| KG-017 | WS-4 | Regions 2 and 3 room graphs | in-review | kagami/ws4-content |
-| KG-018 | WS-4 | Loot, charms and progression curve | in-review | kagami/ws4-content |
-| KG-019 | WS-4 | NPCs, dialogue and shrine hub | in-review | kagami/ws4-content |
-| KG-020 | WS-4 | Boss roster and arena briefs | in-review | kagami/ws4-content |
-| KG-021 | WS-5 | Music system | in-review | kagami/ws5-audio |
-| KG-022 | WS-5 | SFX set | in-review | kagami/ws5-audio |
-| KG-023 | WS-5 | Mix and audio accessibility | in-review | kagami/ws5-audio |
-| KG-024 | WS-6 | Title, intro and save slots | in-review | kagami/ws6-ui |
-| KG-025 | WS-6 | HUD and menus | in-review | kagami/ws6-ui |
-| KG-026 | WS-6 | Mobile touch controls | in-review | kagami/ws6-ui |
-| KG-027 | WS-6 | Accessibility | in-review | kagami/ws6-ui |
-| KG-028 | WS-6 | Performance and deploy smoke | in-review | kagami/ws6-ui |
+| KG-001 | WS-1 | Isometric renderer and fixed-step loop | done | kagami/ws1-engine |
+| KG-002 | WS-1 | Player controller and iso collision | done | kagami/ws1-engine |
+| KG-003 | WS-1 | Room graph, transitions and save | done | kagami/ws1-engine |
+| KG-004 | WS-1 | Mirror Flip world system | done | kagami/ws1-engine |
+| KG-005 | WS-2 | Player combat verbs | done | kagami/ws2-combat |
+| KG-006 | WS-2 | Enemy framework and three archetypes | done | kagami/ws2-combat |
+| KG-007 | WS-2 | Hit feel and combo rank | done | kagami/ws2-combat |
+| KG-008 | WS-2 | Boss framework and the Ink Crane | done | kagami/ws2-combat |
+| KG-009 | WS-3 | Palette and pixel toolkit | done | kagami/ws3-art |
+| KG-010 | WS-3 | Shrine courtyard tileset and props | done | kagami/ws3-art |
+| KG-011 | WS-3 | Hina sprite set and portrait | done | kagami/ws3-art |
+| KG-012 | WS-3 | Spirit bestiary sprites | done | kagami/ws3-art |
+| KG-013 | WS-3 | VFX library | done | kagami/ws3-art |
+| KG-014 | WS-3 | Title screen and parallax plates | done | kagami/ws3-art |
+| KG-015 | WS-3 | Pixel UI kit | done | kagami/ws3-art |
+| KG-016 | WS-4 | Region 1 room graph | done | kagami/ws4-content |
+| KG-017 | WS-4 | Regions 2 and 3 room graphs | done | kagami/ws4-content |
+| KG-018 | WS-4 | Loot, charms and progression curve | done | kagami/ws4-content |
+| KG-019 | WS-4 | NPCs, dialogue and shrine hub | done | kagami/ws4-content |
+| KG-020 | WS-4 | Boss roster and arena briefs | done | kagami/ws4-content |
+| KG-021 | WS-5 | Music system | done | kagami/ws5-audio |
+| KG-022 | WS-5 | SFX set | done | kagami/ws5-audio |
+| KG-023 | WS-5 | Mix and audio accessibility | done | kagami/ws5-audio |
+| KG-024 | WS-6 | Title, intro and save slots | done | kagami/ws6-ui |
+| KG-025 | WS-6 | HUD and menus | done | kagami/ws6-ui |
+| KG-026 | WS-6 | Mobile touch controls | done | kagami/ws6-ui |
+| KG-027 | WS-6 | Accessibility | done | kagami/ws6-ui |
+| KG-028 | WS-6 | Performance and deploy smoke | done | kagami/ws6-ui |
