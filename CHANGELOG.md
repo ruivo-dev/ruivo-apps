@@ -557,3 +557,14 @@ Full progress log: `docs/skybound-changelog.md`; release versions in
 - Storm Warden boss fight: HP HUD with phases, strike combat with hitstop,
   telegraph dodging, phase flashes, victory.
 - Photo filters/letterbox/FXAA; feedback juice v3 (voice cap, mix buses).
+
+### SKYBOUND 0.12.0 — 2026-12-20 (COMIC-INK OVERHAUL)
+
+- Comic-ink post pipeline: depth/normal ink edges, posterize, halftone,
+  paper grain, `setComic()` presets.
+- Comic city: flat bright palette, comic billboards, rooftop props;
+  citizens, quest markers and boss towers API.
+- Comic hero v4: ink outline shell, toon bands, bold proportions,
+  land/run/jump verbs.
+- Comic-cover title screen, HUD lettering, POW bursts, panel results.
+- Action verbs: rooftop land/run/jump, citizen rescue, 3-step quest chain.

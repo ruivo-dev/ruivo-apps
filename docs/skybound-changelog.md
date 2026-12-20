@@ -6,7 +6,16 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-20 · Current version: **0.11.0** (R2 complete, deploying to `main`)
+Last updated: 2026-12-20 · Current version: **0.12.0** (COMIC-INK OVERHAUL, deploying to `main`)
+
+## 🚀 v0.12.0 — COMIC-INK OVERHAUL (2026-12-20)
+
+R3 complete (SB-049..053): ink-edged, posterized, halftoned post pipeline
+with comic presets; comic city palette/props/billboards + citizens, quest
+markers and boss towers API; comic hero v4 with ink shell, bold
+proportions and land/run/jump verbs; comic-cover title and HUD lettering
+with POW bursts; and the action layer - rooftop land/run/jump, citizen
+rescues, 3-step quest chain - all wired into the live game.
 
 ## 🚀 v0.11.0 — R2 complete (2026-12-20)
 
