@@ -127,12 +127,22 @@ export function drawPlayer(ctx, p, time) {
   const L = HERO_LOOK[key];
   const step = p.moving ? Math.sin(time * 12) : 0;
   const bob = p.moving ? Math.round(step) * 0.5 : Math.sin(time * 3) * 0.4;
-  const x = Math.round(p.x);
-  const y = Math.round(p.y + bob);
+
+  // commit the body to the swing: lean in through the active window, less
+  // pull-back on later chain hits so the combo flows instead of resetting
+  let leanX = 0, leanY = 0;
+  if (p.atk && p.atk.t >= 0) {
+    const ph = swingPhase(p);
+    const commit = (ph.phase === 'wind' ? ph.k * 0.45 : ph.k) * (p.atk.chain === 0 ? 1 : 0.55);
+    leanX = Math.cos(p.atk.angle) * commit * 2.4;
+    leanY = Math.sin(p.atk.angle) * commit * 1.6;
+  }
+  const x = Math.round(p.x + leanX);
+  const y = Math.round(p.y + bob + leanY);
   const a = p.dirAngle || 0;
   const face = Math.cos(a) >= 0 ? 1 : -1;
 
-  shadow(ctx, x, y + 7, L.stance + 2, 2, 0.45);
+  shadow(ctx, Math.round(p.x), Math.round(p.y) + 7, L.stance + 2, 2, 0.45);
 
   // dash after-images
   for (const t of p.trail || []) {
