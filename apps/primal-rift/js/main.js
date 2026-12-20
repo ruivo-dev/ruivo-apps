@@ -66,6 +66,7 @@ input.attach(window);
 const audio = new Audio();
 const music = new Music();
 window.addEventListener('keydown', () => { audio.init(); music.start(audio); }, { once: true });
+window.addEventListener('pointerdown', () => { audio.init(); music.start(audio); }, { once: true });
 
 const particles = new Particles(1500);
 const meta = loadMeta();
