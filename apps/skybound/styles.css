@@ -111,6 +111,21 @@ body[data-state="playing"] .mission{opacity:1;transform:none}
 .ghost-chip{display:inline-flex;align-items:center;gap:6px;max-width:92vw;padding:5px 13px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.08em;color:#cffafe;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   background:var(--glass);border:1px solid rgba(103,232,249,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 
+/* --- SB-037 Storm Warden boss HUD (inside .hud, engaged only) --- */
+.boss-hud{display:flex;flex-direction:column;align-items:center;gap:5px;width:min(92vw,460px);padding:8px 14px 7px;border-radius:14px;pointer-events:none;
+  background:linear-gradient(180deg,rgba(46,16,50,.72),rgba(10,6,18,.8));border:1px solid rgba(196,181,253,.45);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 12px 30px rgba(0,0,0,.45),0 0 28px rgba(139,92,246,.22);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.boss-title-row{display:flex;align-items:center;justify-content:space-between;width:100%;gap:10px}
+.boss-name{font-size:11px;font-weight:900;letter-spacing:.32em;text-indent:.32em;color:#f3e8ff;text-shadow:0 0 16px rgba(196,181,253,.65)}
+.boss-phase-label{font-size:9px;font-weight:900;letter-spacing:.18em;color:#c4b5fd;text-shadow:0 0 10px rgba(167,139,250,.7)}
+.boss-bar{position:relative;width:100%;height:12px;border-radius:99px;overflow:hidden;background:rgba(20,10,32,.9);border:1px solid rgba(196,181,253,.35);box-shadow:inset 0 1px 3px rgba(0,0,0,.6)}
+.boss-fill{position:absolute;inset:0;transform-origin:left center;transform:scaleX(1);background:linear-gradient(90deg,#7c3aed,#c084fc 55%,#ff2d6f);box-shadow:0 0 18px rgba(192,132,252,.75);transition:transform .18s ease-out}
+.boss-bar::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 4.6%,rgba(8,4,14,.92) 4.6% 5%)}
+.boss-pips{display:flex;gap:6px;padding-top:1px}
+.boss-pips i{width:26px;height:3px;border-radius:99px;background:rgba(196,181,253,.22);transition:background .2s,box-shadow .2s}
+.boss-pips i.on{background:#c4b5fd;box-shadow:0 0 8px rgba(196,181,253,.9)}
+
 /* --- first-run hint --- */
 .feather-hint{position:fixed;top:31%;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;max-width:92vw;padding:10px 18px;border-radius:12px;
   font-weight:800;font-size:clamp(12.5px,2.6vw,15px);letter-spacing:.03em;text-align:center;color:#ffe9a3;
@@ -198,10 +213,16 @@ body.touch[data-state="playing"] .touch-controls{display:block}
 #dash-btn,#brake-btn{position:fixed;z-index:8;border-radius:50%;border:1.5px solid rgba(165,216,255,.55);color:#e0f2fe;font-weight:900;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;
   background:radial-gradient(circle at 50% 30%,rgba(30,58,92,.7),rgba(4,10,20,.7));backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 10px 26px rgba(0,0,0,.4)}
-#dash-btn{right:max(22px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 8px);width:88px;height:88px;font-size:26px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-color:rgba(125,211,252,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 0 26px rgba(56,189,248,.28),0 12px 30px rgba(0,0,0,.45)}
+#dash-btn{right:max(22px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 8px);width:64px;height:64px;font-size:26px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-color:rgba(125,211,252,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 0 26px rgba(56,189,248,.28),0 12px 30px rgba(0,0,0,.45)}
 #dash-btn span{font-size:10px;letter-spacing:.16em}
 #dash-btn.pressed,#brake-btn.pressed{background:radial-gradient(circle at 50% 30%,rgba(125,211,252,.85),rgba(14,116,144,.85));transform:scale(.93)}
 #brake-btn{right:calc(max(22px,env(safe-area-inset-right)) + 102px);bottom:calc(max(26px,env(safe-area-inset-bottom)) + 18px);width:62px;height:62px;font-size:12px;letter-spacing:.08em}
+/* SB-037: strike button, stacked above dash */
+#strike-btn{position:fixed;z-index:8;right:max(22px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 108px);width:70px;height:70px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;font-size:20px;font-weight:900;letter-spacing:.06em;color:#f3e8ff;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;
+  border:1.5px solid rgba(196,181,253,.6);background:radial-gradient(circle at 50% 30%,rgba(56,30,92,.72),rgba(6,8,20,.72));backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 0 24px rgba(139,92,246,.3),0 10px 26px rgba(0,0,0,.4)}
+#strike-btn span{font-size:9px;letter-spacing:.14em}
+#strike-btn.pressed{background:radial-gradient(circle at 50% 30%,rgba(196,181,253,.9),rgba(76,29,149,.9));transform:scale(.93)}
 body.touch .hint{display:none}
 
 /* ============================================================================
@@ -229,6 +250,24 @@ canvas.photo-orbit:active{cursor:grabbing}
 #pursuer-warning{position:fixed;inset:0;z-index:8;pointer-events:none;opacity:0;box-shadow:inset 0 0 90px 18px rgba(248,113,113,.5);transition:opacity .4s}
 #pursuer-warning.on{opacity:1;animation:pursuerpulse .36s ease-in-out infinite alternate;transition:opacity .06s}
 @keyframes pursuerpulse{from{opacity:.5}to{opacity:1}}
+
+/* --- SB-037 boss slam telegraph danger, phase banner, victory --- */
+#boss-warning{position:fixed;inset:0;z-index:7;pointer-events:none;opacity:0;transition:opacity .18s;box-shadow:inset 0 0 110px 22px rgba(255,45,85,.55)}
+#boss-warning.on{opacity:calc(.35 + var(--danger,0)*.65)}
+#boss-warning .bw-tag{position:absolute;left:50%;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 190px);transform:translateX(-50%);display:inline-flex;align-items:center;gap:6px;padding:5px 14px;border-radius:999px;font-size:11px;font-weight:900;letter-spacing:.2em;text-indent:.2em;color:#ffe4ea;white-space:nowrap;
+  background:linear-gradient(180deg,rgba(72,10,26,.78),rgba(20,4,10,.82));border:1px solid rgba(255,90,120,.6);box-shadow:0 0 24px rgba(255,45,85,.45)}
+#boss-warning .bw-bar{position:absolute;left:50%;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 176px);transform:translateX(-50%);width:170px;height:4px;border-radius:99px;background:rgba(255,255,255,.18);overflow:hidden}
+#boss-warning-fill{display:block;height:100%;width:100%;transform-origin:left center;transform:scaleX(0);border-radius:inherit;background:linear-gradient(90deg,#ff8f8f,#ff2d55);box-shadow:0 0 12px rgba(255,45,85,.9)}
+#boss-banner{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%) scale(.82);z-index:9;pointer-events:none;white-space:nowrap;opacity:0;transition:opacity .18s,transform .3s cubic-bezier(.2,1.6,.35,1);
+  font-size:clamp(30px,6vw,58px);font-weight:900;letter-spacing:.24em;text-indent:.24em;color:#f3e8ff;
+  text-shadow:0 0 24px rgba(192,132,252,.9),0 0 70px rgba(124,58,237,.7),0 4px 20px rgba(0,0,0,.6)}
+#boss-banner.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#boss-victory{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;pointer-events:none;opacity:0;transition:opacity .35s;
+  background:radial-gradient(ellipse at 50% 45%,rgba(124,58,237,.22),transparent 62%)}
+#boss-victory.on{opacity:1}
+#boss-victory .bv-title{font-size:clamp(38px,8vw,84px);font-weight:900;letter-spacing:.18em;text-indent:.18em;color:#fff;text-shadow:0 0 30px rgba(255,216,77,.8),0 0 90px rgba(255,45,111,.6),0 6px 24px rgba(0,0,0,.7)}
+#boss-victory .bv-sub{font-size:clamp(12px,2vw,16px);font-weight:800;letter-spacing:.18em;color:var(--gold);text-shadow:0 0 18px rgba(255,216,77,.7)}
+body.photo-mode #boss-warning,body.photo-mode #boss-banner,body.photo-mode #boss-victory{display:none!important}
 
 /* ============================================================================
    OVERLAYS + PANELS
@@ -518,6 +557,7 @@ body.high-contrast .shard-pill .pill-ico,body.hc .shard-pill .pill-ico{color:#ff
   .combo.pop-anim{animation:none}
   #timer.danger{animation:none}
   .frenzy.on{animation:none}
+  #boss-banner,#boss-victory,#boss-warning,.boss-fill{transition:none}
 }
 body.reduce-motion .logo-hero,body.reduce-motion .logo-hero span,
 body.reduce-motion .dash-wrap.ready .dash-ring-arc{animation:none}
@@ -526,6 +566,7 @@ body.reduce-motion .pop{animation-duration:.01s}
 body.reduce-motion .combo.pop-anim,body.reduce-motion #timer.danger,
 body.reduce-motion .frenzy.on,body.reduce-motion #pursuer-warning.on{animation:none}
 body.reduce-motion #pursuer-warning{transition:none}
+body.reduce-motion #boss-banner,body.reduce-motion #boss-victory,body.reduce-motion #boss-warning,body.reduce-motion .boss-fill{transition:none}
 
 /* ============================================================================
    STATE VISIBILITY
@@ -628,4 +669,126 @@ body[data-state="menu"] .feather-hint,body[data-state="over"] .feather-hint{disp
   .panel{padding:18px 20px}
   body[data-state="over"] .panel-menu{padding:18px 20px}
   .run-stats{margin-top:9px;line-height:1.7}
+}
+
+/* ============================================================================
+   SB-042 CONTROL SPEC v4 - §4.6 four-element flight HUD
+   Score + timer (top centre), reticle with flow arc / link numeral / dash pip
+   (bottom centre), one contextual prompt. Everything else is menu/results.
+   ========================================================================== */
+.hud-flight-line{display:flex;align-items:baseline;gap:16px;font-variant-numeric:tabular-nums;text-shadow:0 2px 10px rgba(2,6,14,.92),0 0 22px rgba(2,6,14,.7)}
+.hud-score{font-size:20px;font-weight:900;letter-spacing:.02em;color:#f4fbff}
+.hud-timer{font-size:12px;font-weight:800;letter-spacing:.14em;color:var(--sb-accent)}
+.hud-timer.danger{color:#ffb4a2}
+
+.reticle{position:fixed;left:50%;bottom:max(84px,calc(env(safe-area-inset-bottom) + 84px));transform:translateX(-50%);width:80px;height:80px;z-index:5;pointer-events:none;opacity:0;transition:opacity .2s}
+body[data-state="playing"] .reticle{opacity:1}
+.reticle svg{width:100%;height:100%;transform:rotate(-90deg)}
+.reticle circle{fill:none}
+.ret-track{stroke:rgba(148,226,255,.16);stroke-width:1.5}
+.ret-flow{stroke:var(--sb-accent-2);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:0 100;transition:stroke-dasharray .15s linear}
+.ret-dash-track{stroke:rgba(148,226,255,.12);stroke-width:2}
+.ret-dash{stroke:var(--sb-accent-3);stroke-width:2;stroke-linecap:round;stroke-dasharray:100 100}
+.ret-link{position:absolute;left:calc(100% + 4px);top:50%;transform:translateY(-50%);font-size:12px;font-weight:900;letter-spacing:.08em;color:#ffe9a3;text-shadow:0 1px 8px rgba(0,0,0,.85)}
+
+.ctx-prompt{position:fixed;left:50%;bottom:max(176px,calc(env(safe-area-inset-bottom) + 176px));transform:translateX(-50%) translateY(6px);z-index:6;pointer-events:none;padding:6px 14px;border-radius:6px;max-width:92vw;overflow:hidden;text-overflow:ellipsis;
+  background:rgba(11,18,32,.7);border:1px solid rgba(148,226,255,.18);font-size:12px;font-weight:800;letter-spacing:.12em;color:#dff3ff;white-space:nowrap;
+  opacity:0;transition:opacity .18s,transform .18s}
+.ctx-prompt.on{opacity:1;transform:translateX(-50%)}
+
+.ground-glow{position:fixed;inset:auto 0 0 0;height:42vh;z-index:4;pointer-events:none;opacity:0;transition:opacity .25s;
+  background:linear-gradient(0deg,rgba(255,150,60,.35),rgba(255,120,40,.12) 42%,transparent 78%)}
+.ground-glow.on{opacity:1;animation:groundpulse 1.1s ease-in-out infinite alternate}
+@keyframes groundpulse{from{opacity:.55}to{opacity:1}}
+
+/* SB-044: run contract picker (menu) - the assist row moved into SETTINGS. */
+.contract-pick{display:flex;align-items:center;justify-content:center;gap:8px;margin:12px auto 0;width:min(460px,100%);padding:6px 10px;border-radius:12px;background:rgba(8,18,34,.6);border:1px solid var(--line)}
+.contract-pick>span{flex:none;font-size:8.5px;font-weight:900;letter-spacing:.24em;color:var(--ink-faint)}
+.contract-pick select{flex:1;min-width:0;padding:8px 10px;border-radius:8px;font:inherit;font-size:11.5px;color:#e8fbff;cursor:pointer;background:rgba(4,12,24,.85);border:1px solid rgba(125,211,252,.35)}
+.contract-pick select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+
+/* Touch-only pause affordance (a control, not a HUD readout). */
+.pause-fab{display:none}
+body[data-state="playing"] .pause-fab{align-items:center;justify-content:center}
+@media (pointer:coarse){body[data-state="playing"] .pause-fab{display:flex}}
+body.touch[data-state="playing"] .pause-fab{display:flex}
+.pause-fab{position:fixed;z-index:8;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));width:36px;height:36px;border-radius:50%;
+  border:1px solid rgba(165,216,255,.45);background:rgba(11,18,32,.55);color:#dff3ff;font-size:11px;font-weight:900;letter-spacing:.05em;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);cursor:pointer}
+
+/* Boost pad (§2.3 touch scheme), stacked above BRK. */
+#boost-btn{position:fixed;z-index:8;right:calc(max(22px,env(safe-area-inset-right)) + 102px);bottom:calc(max(26px,env(safe-area-inset-bottom)) + 88px);width:62px;height:62px;border-radius:50%;
+  border:1.5px solid rgba(125,253,230,.55);color:#e0fff7;font-weight:900;font-size:10px;letter-spacing:.08em;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none;
+  background:radial-gradient(circle at 50% 30%,rgba(16,72,64,.7),rgba(4,18,16,.7));backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 10px 26px rgba(0,0,0,.4)}
+#boost-btn.pressed{background:radial-gradient(circle at 50% 30%,rgba(125,253,230,.85),rgba(13,90,78,.85));transform:scale(.93)}
+#stick{width:112px;height:112px}
+
+/* Reduced motion: the new flight HUD goes still too. */
+@media (prefers-reduced-motion:reduce){.ground-glow.on{animation:none}}
+body.reduce-motion .ground-glow.on{animation:none}
+
+/* Coarse pointers: lift the reticle above the thumb buttons (the buttons own
+   the bottom corners); the prompt rides above it. */
+@media (pointer:coarse){
+  .reticle{bottom:max(210px,calc(env(safe-area-inset-bottom) + 210px));width:64px;height:64px}
+  .ctx-prompt{bottom:max(292px,calc(env(safe-area-inset-bottom) + 292px))}
+}
+
+/* ============================================================================
+   SB-044 FUN LOOP v2 - flow/overdrive/link HUD, run contract, results v2
+   ========================================================================== */
+/* Contract line rides under the score/timer cluster (same HUD element, no
+   fifth readout). */
+.hud-contract{display:flex;flex-direction:column;align-items:center;gap:3px;margin-top:-2px;pointer-events:none;font-size:9px;font-weight:800;letter-spacing:.18em;color:rgba(207,233,255,.62);text-transform:uppercase;text-shadow:0 1px 8px rgba(0,0,0,.9)}
+.hud-contract-bar{display:block;width:96px;height:2px;border-radius:99px;background:rgba(148,226,255,.16);overflow:hidden}
+.hud-contract-bar b{display:block;height:100%;width:0%;background:linear-gradient(90deg,#22d3ee,#a5f3fc);transition:width .2s}
+.hud-contract.done{color:#ffe9a3}
+.hud-contract.done .hud-contract-bar b{background:linear-gradient(90deg,#ffb020,#ffd84d)}
+
+/* OVERDRIVE: reticle and score go white - a state change, not a number. */
+body.overdrive .ret-flow{stroke:#fff;filter:drop-shadow(0 0 6px rgba(255,255,255,.9))}
+body.overdrive .ret-link{color:#fff}
+body.overdrive .hud-score{color:#fff;text-shadow:0 0 18px rgba(255,255,255,.6),0 2px 10px rgba(2,6,14,.92)}
+body.overdrive .scene-grade{background:radial-gradient(ellipse at 50% 44%,transparent 30%,rgba(2,6,14,.42) 100%),linear-gradient(180deg,rgba(2,6,14,.4),transparent 22%,transparent 72%,rgba(2,6,14,.5))}
+
+/* Results v2: huge score, ghost splits, 3 gear cards, next-unlock bar. */
+.results-v2{width:100%;max-width:520px;margin:6px auto 0;text-align:center}
+.res-run{margin:0;font-size:10px;font-weight:900;letter-spacing:.34em;text-indent:.34em;text-transform:uppercase;color:var(--ink-faint)}
+.res-score{font-size:clamp(56px,13vw,92px);line-height:.95;font-weight:900;letter-spacing:-.02em;color:#fff;font-variant-numeric:var(--mono-num);text-shadow:0 0 34px rgba(125,211,252,.38),0 4px 0 rgba(2,20,34,.8)}
+.res-delta{margin:6px 0 0;font-size:12px;font-weight:800;letter-spacing:.1em;color:#ffe9a3}
+.res-splits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0 0}
+.res-split{display:flex;flex-direction:column;gap:2px;padding:7px 6px;border-radius:10px;background:rgba(8,18,34,.55);border:1px solid var(--line)}
+.rs-ring{font-size:8.5px;font-weight:900;letter-spacing:.16em;color:var(--ink-faint)}
+.rs-val{font-size:11px;font-weight:900;font-variant-numeric:var(--mono-num)}
+.rs-val.ahead{color:#7cfc9a}.rs-val.behind{color:#ffb4a2}.rs-val.even,.rs-val.none{color:var(--ink-dim)}
+.gear-pick{margin-top:14px}
+.gear-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:0 4px 7px;font-size:9px;font-weight:900;letter-spacing:.26em;color:#cfe9ff;text-transform:uppercase}
+.gear-reroll{padding:4px 10px;border-radius:999px;border:1px solid rgba(255,216,77,.4);background:rgba(255,216,77,.08);color:var(--gold);font:inherit;font-size:9px;font-weight:900;letter-spacing:.12em;cursor:pointer}
+.gear-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.gear-card{display:flex;flex-direction:column;gap:4px;padding:11px 9px;border-radius:12px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(16,32,54,.62),rgba(5,12,24,.74));color:#dff3ff;font:inherit;text-align:left;cursor:pointer;transition:border-color .15s,background .15s,transform .12s}
+.gear-card b{font-size:11.5px;letter-spacing:.02em}
+.gear-card span{font-size:9.5px;line-height:1.35;color:var(--ink-dim)}
+.gear-card:hover{border-color:rgba(125,211,252,.55)}
+.gear-card.on{border-color:rgba(255,216,77,.7);background:linear-gradient(180deg,rgba(56,44,10,.65),rgba(16,12,4,.8));box-shadow:0 0 18px rgba(255,216,77,.2)}
+.gear-card:active{transform:scale(.97)}
+.unlock-bar{margin:16px auto 0;width:100%;max-width:420px;text-align:left}
+.unlock-line{display:flex;justify-content:space-between;gap:10px;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#dff3ff}
+.unlock-line span:last-child{color:var(--gold);font-variant-numeric:var(--mono-num)}
+.unlock-track{margin-top:5px;height:5px;border-radius:99px;background:rgba(148,226,255,.14);overflow:hidden}
+.unlock-track i{display:block;height:100%;width:0%;border-radius:inherit;background:linear-gradient(90deg,#0ea5e9,#7dd3fc,#ffd84d);transition:width .35s}
+
+/* Results hierarchy: the run summary owns the screen; shop and board moved
+   to the menu (SB-044 / §3.7). */
+body[data-state="over"] #overlay-title,body[data-state="over"] #overlay-text{display:none}
+body[data-state="over"] #shop,body[data-state="over"] #online-panel,body[data-state="over"] .contract-pick{display:none}
+body[data-state="over"] #results-v2{order:2}
+body[data-state="over"] .menu-actions{order:3}
+body[data-state="over"] .menu-tools{display:none}
+body[data-state="menu"] .contract-pick{order:4}
+@media (max-width:400px){
+  .gear-card{padding:9px 7px}
+  .gear-card b{font-size:10.5px}
+  .gear-card span{font-size:9px}
+  .res-splits{gap:4px}
 }

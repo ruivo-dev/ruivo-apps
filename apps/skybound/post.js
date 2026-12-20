@@ -1,7 +1,9 @@
-// SB-031 owns this file: core-only post-processing composer for SKYBOUND.
-// Contract: docs/skybound-design.md (module table) + docs/backlog/items/SB-031.md
+// SB-047 owns this file (SB-031 built it, SB-033 made v2): core-only
+// post-processing composer for SKYBOUND. Contract: docs/skybound-design.md
+// (module table) + docs/backlog/items/SB-031.md (original) + SB-033.md (v2) +
+// SB-047.md (v3: photo filters, letterbox, FXAA-lite).
 //
-// USAGE (SB-032 wires this into main.js; main.js is untouched by this item):
+// USAGE (wired into main.js by SB-032):
 //
 //   import { createPost, defaultGrade } from "./post.js";
 //
@@ -17,8 +19,24 @@
 //   // runtime grade tweaks (all keys optional, merged over the current grade):
 //   post.setGrade({ bloomStrength: 0.7, aberration: 0.002, vignette: 0.35 });
 //
-//   // mobile tier: "high" | "medium" | "low" ("low" turns bloom + aberration off)
-//   post.setQuality("low");
+//   // SB-047 photo filters (grade-only: switching NEVER reallocates targets):
+//   post.setFilter("noir");   // "neon" | "noir" | "sunset" | "storm" | "clean"
+//   post.setFilter(null);     // back to the unfiltered grade
+//
+//   // SB-047 letterbox: black bars for a target aspect in the composite pass
+//   // (no extra draw call). 0 turns it off. UI hiding is main's job.
+//   post.setLetterbox(2.39);
+//
+//   // SB-047 FXAA-lite: constructor option, off by default. setAA toggles it
+//   // at runtime (only the AA target is rebuilt, on an actual change).
+//   // createPost(renderer, scene, camera, { aa: "fxaa" });
+//
+//   // runtime tier switching (SB-033): targets are reallocated ONLY when the
+//   // tier actually changes; calling it with the current tier is a no-op.
+//   post.setQuality("low");   // "high" | "medium" | "low" ("low" = no bloom/aberration)
+//
+//   // QA/debug snapshot (SB-033):
+//   post.getStats(); // { tier, width, height, bloom, passes, drawCalls, bytes, ... }
 //
 //   // teardown:
 //   post.dispose();
@@ -34,7 +52,12 @@
 // - Tone mapping is not applied while rendering into a render target in
 //   r187, so the scene RT stays linear; the composite does the tone map once.
 // - Everything is preallocated: render() only writes uniforms and switches
-//   render targets. resize() is the only place that allocates (and disposes).
+//   render targets. resize()/setQuality() are the only places that allocate
+//   (and they always dispose the targets they replace).
+// - Memory (SB-033): each tier caps the scene target at maxPixels so a DPR 2
+//   retina canvas cannot balloon the MSAA HalfFloat buffers (a 2560x1600
+//   scene target at 4x MSAA + depth is ~188 MiB; the 1.44 Mpx cap bounds the
+//   whole chain to ~73 MiB). Pixel-budget math is in _estimateBytes().
 import * as THREE from "./three.module.min.js";
 
 // Grade defaults tuned for SKYBOUND's bright pastel city: gentle bloom on
@@ -53,11 +76,72 @@ export const defaultGrade = {
 };
 
 // Quality tiers: pixel-ratio cap for the post targets, bloom chain and MSAA.
+// maxPixels caps the scene target (and therefore every mip derived from it):
+// at 4x MSAA a HalfFloat RGBA scene target costs 32 B/px color + 16 B/px depth,
+// so 1.44 Mpx is ~66 MiB worst case for the scene plus ~7 MiB of bloom mips.
+// Mobile runs the renderer at DPR <= 1.5 (0.74 Mpx on a 390x844 phone = ~37 MiB);
+// the cap only bites on DPR 2 retina desktops/tablets, where it turns a 207 MiB
+// chain into 73 MiB.
 export const QUALITY_TIERS = {
-  high:   { dprCap: 2,   bloom: "full",    aberration: true, msaa: 4 },
-  medium: { dprCap: 1.5, bloom: "quarter", aberration: true, msaa: 2 },
-  low:    { dprCap: 1,   bloom: "off",     aberration: false, msaa: 0 },
+  high:   { dprCap: 2,   bloom: "full",    aberration: true, msaa: 4, maxPixels: 1440000 },
+  medium: { dprCap: 1.5, bloom: "quarter", aberration: true, msaa: 2, maxPixels: 921600 },
+  low:    { dprCap: 1,   bloom: "off",     aberration: false, msaa: 0, maxPixels: 518400 },
 };
+
+// SB-047 photo filters. Each preset is a partial grade merged over the base
+// grade (what setGrade wrote), so switching filters is grade-uniform-only:
+// no render target is touched. FILTERS is the data the photo-mode UI (SB-044)
+// lists; `grade` keys are the same ones defaultGrade documents.
+//   neon   punchy contrast + slight magenta lift
+//   noir   desaturate + vignette up + grain up
+//   sunset warm lift, soft bloom
+//   storm  cool shadows, aberration up, exposure down 0.1
+//   clean  neutral (the default look)
+export const FILTERS = Object.freeze([
+  {
+    id: "neon",
+    label: "Neon",
+    grade: {
+      exposure: 1.12, saturation: 1.30, contrast: 1.24,
+      lift: [0.022, 0.004, 0.020], vignette: 0.30, aberration: 0.0028,
+      bloomStrength: 0.72, bloomThreshold: 0.85, grain: 0.032,
+    },
+  },
+  {
+    id: "noir",
+    label: "Noir",
+    grade: {
+      exposure: 1.06, saturation: 0.14, contrast: 1.20,
+      lift: [0.004, 0.004, 0.006], vignette: 0.62, aberration: 0.0008,
+      bloomStrength: 0.34, grain: 0.095,
+    },
+  },
+  {
+    id: "sunset",
+    label: "Sunset",
+    grade: {
+      exposure: 1.16, saturation: 1.12, contrast: 1.0,
+      lift: [0.055, 0.026, 0.008], vignette: 0.22, aberration: 0.0020,
+      bloomStrength: 0.78, bloomThreshold: 0.78, bloomKnee: 0.62, grain: 0.028,
+    },
+  },
+  {
+    id: "storm",
+    label: "Storm",
+    grade: {
+      exposure: 1.00, saturation: 0.90, contrast: 1.09,
+      lift: [0.0, 0.012, 0.032], vignette: 0.40, aberration: 0.0044,
+      bloomStrength: 0.6, grain: 0.048,
+    },
+  },
+  {
+    id: "clean",
+    label: "Clean",
+    grade: Object.freeze({ ...defaultGrade }),
+  },
+]);
+const FILTER_BY_ID = Object.create(null);
+for (const f of FILTERS) FILTER_BY_ID[f.id] = f;
 
 const _size = new THREE.Vector2();
 const _buf = new THREE.Vector2();
@@ -128,6 +212,7 @@ uniform float uBloomStrength;
 uniform float uGrain;
 uniform float uReduced;
 uniform vec3 uLift;
+uniform vec2 uBar;
 varying vec2 vUv;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -183,7 +268,59 @@ void main() {
   float n = hash12(uv * uResolution + vec2(uTime * 61.7, uTime * 37.9));
   col += (n - 0.5) * uGrain * mix(1.0, 0.35, uReduced);
 
+  // SB-047 letterbox: hard black bars for a target aspect. uBar is the
+  // fraction of width/height hidden on each side (0,0 when off), so this is
+  // free inside the composite quad - no extra draw call.
+  vec2 barMask = step(uBar, uv) * step(uBar, 1.0 - uv);
+  col *= barMask.x * barMask.y;
+
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
+// SB-047 FXAA-lite (console variant: 5 luma taps + 4 blend taps). Runs as an
+// optional final pass on the composited LDR image; it only blends along
+// detected edges and clamps to the local luma range, so bloom gradients are
+// not smeared. uBar repeats the letterbox mask so bars stay pure black.
+const FXAA_FRAG = /* glsl */`
+uniform sampler2D tDiffuse;
+uniform vec2 uTexel;
+uniform vec2 uBar;
+varying vec2 vUv;
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+void main() {
+  vec2 uv = vUv;
+  vec3 rgbM = texture2D(tDiffuse, uv).rgb;
+
+  float lM  = luma(rgbM);
+  float lNW = luma(texture2D(tDiffuse, uv + vec2(-uTexel.x,  uTexel.y)).rgb);
+  float lNE = luma(texture2D(tDiffuse, uv + vec2( uTexel.x,  uTexel.y)).rgb);
+  float lSW = luma(texture2D(tDiffuse, uv + vec2(-uTexel.x, -uTexel.y)).rgb);
+  float lSE = luma(texture2D(tDiffuse, uv + vec2( uTexel.x, -uTexel.y)).rgb);
+
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+
+  // Edge direction from the diagonal luma gradient, scaled to a small
+  // texel-space step and clamped so one hot pixel cannot smear the frame.
+  vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+  float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+  float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+  dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * uTexel;
+
+  vec3 rgbA = 0.5 * (
+    texture2D(tDiffuse, uv + dir * (1.0 / 3.0 - 0.5)).rgb +
+    texture2D(tDiffuse, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+  vec3 rgbB = rgbA * 0.5 + 0.25 * (
+    texture2D(tDiffuse, uv + dir * -0.5).rgb +
+    texture2D(tDiffuse, uv + dir *  0.5).rgb);
+
+  float lB = luma(rgbB);
+  vec3 rgb = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+
+  vec2 barMask = step(uBar, uv) * step(uBar, 1.0 - uv);
+  gl_FragColor = vec4(rgb * barMask.x * barMask.y, 1.0);
 }`;
 
 function makeMaterial(frag, uniforms) {
@@ -225,6 +362,13 @@ export class Post {
     this._dprCap = Number.isFinite(opts.pixelRatio) ? opts.pixelRatio : this._tier.dprCap;
 
     this.grade = Object.assign({}, defaultGrade, opts.grade || {});
+    // SB-047: the unfiltered grade is kept separately so a photo filter can
+    // never compound and setFilter(null) restores exactly what setGrade wrote.
+    this._baseGrade = Object.assign({}, this.grade);
+    this.filter = null;
+    this.letterbox = 0;      // target aspect for black bars; 0 = off
+    this.aa = opts.aa === "fxaa" ? "fxaa" : "none"; // FXAA-lite is opt-in
+    this._bar = new THREE.Vector2(0, 0);
     this._reduced = opts.reducedMotion !== undefined
       ? !!opts.reducedMotion
       : (typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -234,6 +378,11 @@ export class Post {
     this._lastNow = 0;
     this._cssW = 0; this._cssH = 0;
     this.pixelWidth = 0; this.pixelHeight = 0;
+    // SB-033 QA counters: allocs proves setQuality only reallocates on an
+    // actual tier change; passes/drawCalls/bloom describe the last frame.
+    this._allocCount = 0;
+    this._lastPasses = 0;
+    this._lastDrawCalls = 0;
 
     // Full-screen quad (one mesh, materials swapped per pass).
     this._quadScene = new THREE.Scene();
@@ -270,6 +419,12 @@ export class Post {
       uGrain: { value: this.grade.grain },
       uReduced: { value: this._reduced ? 1 : 0 },
       uLift: { value: new THREE.Vector3(0, 0, 0) },
+      uBar: { value: this._bar }, // shared with the FXAA pass: one update, both
+    });
+    this._aaMat = makeMaterial(FXAA_FRAG, {
+      tDiffuse: { value: null },
+      uTexel: { value: new THREE.Vector2(1, 1) },
+      uBar: { value: this._bar },
     });
 
     // HalfFloat keeps HDR highlights for the bloom threshold; fall back to
@@ -281,24 +436,38 @@ export class Post {
     this._rtType = this._canHalf ? THREE.HalfFloatType : THREE.UnsignedByteType;
 
     this._rtScene = null; this._halfA = null; this._halfB = null;
-    this._quarterA = null; this._quarterB = null;
+    this._quarterA = null; this._quarterB = null; this._aaTarget = null;
 
     this._applyGradeUniforms();
     this._alloc();
   }
 
-  // CSS pixels; internal targets are capped by the quality tier's pixel ratio.
+  // CSS pixels; internal targets are capped by the quality tier's pixel ratio
+  // and its maxPixels budget (SB-033).
   resize(w, h) {
     w = Math.max(1, Math.round(w || 1));
     h = Math.max(1, Math.round(h || 1));
     this._cssW = w; this._cssH = h;
-    const dpr = Math.min(this.renderer.getPixelRatio() || 1, this._dprCap);
-    const pw = Math.max(2, Math.round(w * dpr));
-    const ph = Math.max(2, Math.round(h * dpr));
+    const [pw, ph] = this._computeSize(w, h);
     if (pw === this.pixelWidth && ph === this.pixelHeight) return this;
     this.pixelWidth = pw; this.pixelHeight = ph;
     this._alloc();
     return this;
+  }
+
+  // The one place that turns CSS size + tier into target pixels: pixel ratio is
+  // clamped by the tier's dprCap, then the result is scaled down to maxPixels.
+  _computeSize(cssW, cssH) {
+    const dpr = Math.min(this.renderer.getPixelRatio() || 1, this._dprCap);
+    let pw = Math.max(2, Math.round(Math.max(1, cssW) * dpr));
+    let ph = Math.max(2, Math.round(Math.max(1, cssH) * dpr));
+    const maxPx = this._tier.maxPixels || 0;
+    if (maxPx > 0 && pw * ph > maxPx) {
+      const s = Math.sqrt(maxPx / (pw * ph));
+      pw = Math.max(2, Math.floor(pw * s));
+      ph = Math.max(2, Math.floor(ph * s));
+    }
+    return [pw, ph];
   }
 
   _alloc() {
@@ -318,27 +487,99 @@ export class Post {
     this._quarterB = makeTarget(qw, qh, { type: this._rtType });
 
     this._compositeMat.uniforms.uResolution.value.set(pw, ph);
+    this._updateLetterboxUniforms();
+    this._setAATarget();
+    this._allocCount++;
+  }
+
+  // SB-047: letterbox math lives on the CPU: given the target aspect and the
+  // canvas pixel aspect, hide the excess on the wide or tall axis. uBar is a
+  // fraction per side, consumed by both the composite and FXAA shaders.
+  _updateLetterboxUniforms() {
+    const target = this.letterbox > 0 ? this.letterbox : 0;
+    const pw = this.pixelWidth || 0, ph = this.pixelHeight || 0;
+    if (!target || pw <= 0 || ph <= 0) {
+      this._bar.set(0, 0);
+    } else {
+      const canvasAspect = pw / ph;
+      if (canvasAspect > target) this._bar.set((1 - target / canvasAspect) / 2, 0);
+      else this._bar.set(0, (1 - canvasAspect / target) / 2);
+    }
+  }
+
+  // SB-047: the FXAA pass needs one LDR full-res target. It only exists while
+  // AA is on, so the default path keeps the exact v2 memory footprint.
+  _setAATarget() {
+    if (this._aaTarget) { this._aaTarget.dispose(); this._aaTarget = null; }
+    if (this.aa !== "fxaa") return;
+    this._aaTarget = makeTarget(this.pixelWidth || 2, this.pixelHeight || 2);
+    this._aaMat.uniforms.uTexel.value.set(1 / this._aaTarget.width, 1 / this._aaTarget.height);
   }
 
   // Keep targets in step with the renderer without requiring main to call
   // resize() every frame (a cheap comparison, no allocation).
   _syncSize() {
     this.renderer.getSize(_size);
-    const dpr = Math.min(this.renderer.getPixelRatio() || 1, this._dprCap);
-    const pw = Math.max(2, Math.round(_size.x * dpr));
-    const ph = Math.max(2, Math.round(_size.y * dpr));
-    if (pw !== this.pixelWidth || ph !== this.pixelHeight || _size.x !== this._cssW || _size.y !== this._cssH) {
-      this._cssW = Math.round(_size.x); this._cssH = Math.round(_size.y);
+    const w = Math.round(_size.x), h = Math.round(_size.y);
+    const [pw, ph] = this._computeSize(w, h);
+    this._cssW = w; this._cssH = h;
+    if (pw !== this.pixelWidth || ph !== this.pixelHeight) {
       this.pixelWidth = pw; this.pixelHeight = ph;
       this._alloc();
     }
   }
 
+  // SB-047: setGrade writes the *base* grade; an active photo filter is
+  // re-applied on top, so main's dynamic kicks still land underneath it.
   setGrade(partial = {}) {
     for (const k of Object.keys(partial)) {
-      if (partial[k] !== undefined) this.grade[k] = partial[k];
+      if (partial[k] !== undefined) this._baseGrade[k] = partial[k];
     }
+    this._deriveGrade();
     this._applyGradeUniforms();
+    return this;
+  }
+
+  // SB-047 photo filters. Grade uniforms only - no target is allocated,
+  // resized or recreated, so a filter switch is free on the GPU.
+  setFilter(name) {
+    const id = name == null ? null : String(name);
+    const preset = id ? FILTER_BY_ID[id] : null;
+    if (id && !preset) return this;          // unknown id: keep the current look
+    const next = preset ? preset.id : null;
+    if (next === this.filter) return this;
+    this.filter = next;
+    this._deriveGrade();
+    this._applyGradeUniforms();
+    return this;
+  }
+
+  // effective grade = base grade + active preset overrides (same object kept,
+  // so external references to post.grade stay live).
+  _deriveGrade() {
+    const g = this.grade;
+    for (const k of Object.keys(g)) delete g[k];
+    Object.assign(g, this._baseGrade);
+    const preset = this.filter ? FILTER_BY_ID[this.filter] : null;
+    if (preset) Object.assign(g, preset.grade);
+  }
+
+  // SB-047 letterbox: aspect is the target ratio (2.39, 21/9, ...); 0/off
+  // removes the bars. Only two uniforms change - no reallocation.
+  setLetterbox(aspect = 0) {
+    const a = Number(aspect);
+    this.letterbox = Number.isFinite(a) && a > 0 ? a : 0;
+    this._updateLetterboxUniforms();
+    return this;
+  }
+
+  // SB-047 FXAA-lite toggle. Only the AA target is rebuilt, and only when
+  // the mode actually changes.
+  setAA(mode) {
+    const next = mode === "fxaa" ? "fxaa" : "none";
+    if (next === this.aa) return this;
+    this.aa = next;
+    this._setAATarget();
     return this;
   }
 
@@ -370,14 +611,55 @@ export class Post {
     return this;
   }
 
-  setQuality(name) {    if (!QUALITY_TIERS[name]) return this;
+  // SB-033: runtime tier switch. Same tier = no-op (no realloc). A real change
+  // rebuilds the targets because MSAA sample count and the bloom chain are
+  // baked into them; the old targets are disposed by _alloc().
+  setQuality(name) {
+    if (!QUALITY_TIERS[name] || name === this.quality) return this;
     this.quality = name;
     this._tier = QUALITY_TIERS[name];
     this._dprCap = this._tier.dprCap;
     this._applyGradeUniforms();
-    // Re-evaluate the pixel-ratio cap even at the same CSS size.
-    this.resize(this._cssW || 1, this._cssH || 1);
+    const [pw, ph] = this._computeSize(this._cssW || 1, this._cssH || 1);
+    this.pixelWidth = pw; this.pixelHeight = ph;
+    this._alloc();
     return this;
+  }
+
+  // SB-033: QA/debug snapshot. bytes is the estimated GPU memory of the whole
+  // target chain (see _estimateBytes); allocs counts target rebuilds so a
+  // harness can prove setQuality(sameTier) does not reallocate.
+  getStats() {
+    const tier = this._tier;
+    return {
+      tier: this.quality,
+      width: this.pixelWidth,
+      height: this.pixelHeight,
+      bloom: tier.bloom !== "off" && this.grade.bloomStrength > 0.001,
+      bloomMips: tier.bloom,
+      passes: this._lastPasses,
+      drawCalls: this._lastDrawCalls,
+      msaa: tier.msaa,
+      allocs: this._allocCount,
+      maxPixels: tier.maxPixels,
+      filter: this.filter,
+      letterbox: this.letterbox,
+      aa: this.aa,
+      bytes: this._estimateBytes(),
+    };
+  }
+
+  // GPU bytes held by the render targets: scene color (RGBA half = 8 B/px or
+  // 8-bit = 4 B/px) + depth (4 B/px), both per MSAA sample, plus two half and
+  // two quarter mip targets.
+  _estimateBytes() {
+    const bpp = this._rtType === THREE.HalfFloatType ? 8 : 4;
+    const px = Math.max(1, this.pixelWidth * this.pixelHeight);
+    const samples = Math.max(1, this._tier.msaa);
+    const scene = px * (bpp + 4) * samples;
+    const mips = Math.floor(px / 4) * bpp * 2 + Math.floor(px / 16) * bpp * 2;
+    const aa = this._aaTarget ? px * 4 : 0; // FXAA target is 8-bit RGBA
+    return scene + mips + aa;
   }
 
   _advance(dt) {
@@ -396,17 +678,25 @@ export class Post {
     this._quad.material = material;
     this.renderer.setRenderTarget(target);
     this.renderer.render(this._quadScene, this._quadCam);
+    this._lastPasses++;
+    this._lastDrawCalls += this.renderer.info.render.calls;
   }
 
   render(dt) {
     const r = this.renderer;
-    if (!this.enabled) { r.render(this.scene, this.camera); return this; }
+    this._lastPasses = 0; this._lastDrawCalls = 0;
+    if (!this.enabled) {
+      r.render(this.scene, this.camera);
+      this._lastDrawCalls = r.info.render.calls;
+      return this;
+    }
     if (this._autoResize) this._syncSize();
     this._advance(dt);
 
     const prev = r.getRenderTarget();
     r.setRenderTarget(this._rtScene);
     r.render(this.scene, this.camera);
+    this._lastDrawCalls += r.info.render.calls;
 
     const tier = this._tier;
     const bloom = tier.bloom !== "off" && this.grade.bloomStrength > 0.001;
@@ -444,19 +734,22 @@ export class Post {
     cu.tBloomQuarter.value = bloom && tier.bloom === "full" ? this._quarterA.texture : this._rtScene.texture;
     cu.uBloomStrength.value = bloom ? this.grade.bloomStrength : 0;
 
-    r.setRenderTarget(prev);
-    this._quad.material = this._compositeMat;
-    r.render(this._quadScene, this._quadCam);
+    const useAA = this.aa === "fxaa" && !!this._aaTarget;
+    this._pass(this._compositeMat, useAA ? this._aaTarget : prev);
+    if (useAA) {
+      this._aaMat.uniforms.tDiffuse.value = this._aaTarget.texture;
+      this._pass(this._aaMat, prev);
+    }
     return this;
   }
 
   dispose() {
-    for (const rt of [this._rtScene, this._halfA, this._halfB, this._quarterA, this._quarterB]) {
+    for (const rt of [this._rtScene, this._halfA, this._halfB, this._quarterA, this._quarterB, this._aaTarget]) {
       if (rt) rt.dispose();
     }
-    this._rtScene = this._halfA = this._halfB = this._quarterA = this._quarterB = null;
+    this._rtScene = this._halfA = this._halfB = this._quarterA = this._quarterB = this._aaTarget = null;
     this._brightMat.dispose(); this._blurMat.dispose();
-    this._downMat.dispose(); this._compositeMat.dispose();
+    this._downMat.dispose(); this._compositeMat.dispose(); this._aaMat.dispose();
     this._quad.geometry.dispose();
     this.enabled = false;
   }

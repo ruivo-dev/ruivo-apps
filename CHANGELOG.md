@@ -523,3 +523,18 @@ Full progress log: `docs/skybound-changelog.md`; release versions in
 - Cockpit-glass HUD and title-screen redesign.
 - Post pipeline: bloom, ACES grade, chromatic aberration, vignette,
   grain, quality tiers; VFX v2; dash grade kicks; reduced-motion aware.
+
+### SKYBOUND 0.10.0 — 2026-12-19 (R2 rebuild + boss fight)
+
+- Controls v4: one intent model (WASD steer, Shift boost, Ctrl brake,
+  Space dash, mouse = camera only), swept ring capture, assist tiers with
+  pity ramp, 4-element flight HUD.
+- Readable course: shaped corridor (≤30u step, ≤55° turn), guide ribbon,
+  next-3 ring hierarchy, spawn funnel, gated encounters, storm gateway.
+- Hero v3: helmet/visor/V-crest, twin-tail cape, 2 draw calls, 90% yaw
+  authority at 100ms, min radius 7.63u.
+- Fun loop v2: Flow → Overdrive → Link, run contracts, results v2 with
+  gear pick and ghost splits; rotating missions removed.
+- Storm Warden boss fight: HP HUD with phases, strike combat with hitstop,
+  telegraph dodging, phase flashes, victory.
+- Photo filters/letterbox/FXAA; feedback juice v3 (voice cap, mix buses).

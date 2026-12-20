@@ -6,7 +6,16 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.9.0** (REDESIGN release, deploying to `main` → apps.ruivo.dev/skybound)
+Last updated: 2026-12-19 · Current version: **0.10.0** (R2 rebuild + boss fight, deploying to `main`)
+
+## 🚀 v0.10.0 — R2 rebuild + boss fight (2026-12-19)
+
+SB-037..044 + SB-047 merged: boss fight (Storm Warden, HUD/strikes/
+telegraphs/phases/victory), control spec v4 (one intent model, swept
+capture, assist tiers, HUD budget), world readability (shaped course,
+guide ribbon, gateway), hero v3 (silhouette, 2 draw calls, 100ms yaw),
+fun loop v2 (Flow/Overdrive/Link, results v2, missions removed), photo
+filters. Remaining R2 items: SB-045 encounter pacing, SB-046 audio mix.
 
 ## 🚀 v0.9.0 — REDESIGN release (2026-12-19)
 
@@ -86,6 +95,99 @@ a SKYBOUND section. Known issues filed: SB-011 (shop cards clipped on
 desktop / text overflow mobile), SB-010 (cape bunching).
 
 ## ✅ Implemented (merged to `skybound`)
+
+- **SB-043 hero v3** (`974d2d2`, merged): merged GLB shell into one
+  SkinnedMesh + helmet dome, wraparound visor, V-crest, pauldrons, chest
+  gem; palette remap + fresnel rim via onBeforeCompile; **2 draw calls**
+  (≤3 target); twin-tail cape with pleats at 15 Hz normals; flight v4
+  P-controller on §2.2 only — **90% yaw authority at 100ms**, min turn
+  radius **7.63u**. 36/36 harness, contract 20/20. Fallback hero kept.
+
+- **SB-047 post v3** (`e3a45d3`, merged): photo filters (`FILTERS`:
+  neon/noir/sunset/storm/clean) via grade-only switching (zero reallocs,
+  `null` restores base), letterbox mask in the composite shader (21:9
+  verified pixel-exact), FXAA-lite final pass (luma-clamped), stats
+  extended. Photo-mode UI wiring = SB-044/next main item.
+
+- **SB-042 control spec v4** (`f797cc0`, merged): ONE intent model
+  `{ix,iy,boost,brake,dash}` (contract frozen in main.js header) — mouse/
+  right-stick move the camera only; W/S/A/D steer, Shift boost, Ctrl brake,
+  Space dash; camera v4 (bank 0 while steering, path framing, FOV 50–78,
+  shake ≤0.35, tower pull-in); swept ring capture (no tunneling, radius
+  per assist tier 3.0/3.4/3.8); assist OFF/LIGHT/STRONG with pity ramp;
+  touch stick math; HUD cut to 4 in-flight elements. 14/14 CDP checks.
+  Follow-ups: hero response params (to SB-043), assist setting into meta
+  (SB-044), legacy input bridge removal after SB-043.
+
+- **SB-040 world readability** (`d7902e2`, merged): course shaping solver
+  (max step 29.8u, max turn 54.5°, 0 tower hits across 7 seeds; was
+  47–53u/63–72°), authored Hermite spawn funnel, next-3 ring emissive/scale
+  hierarchy + dashed guide ribbon (1 instanced draw), first pursuer gated
+  behind first smash, storm gateway landmark, facade glow unified per
+  district, far band dimmed. 14 draw calls static city, heap flat.
+  NOTE: core-ring bit-identical invariant intentionally retired (old
+  course was the defect); per-seed determinism proven.
+
+- **SB-041 feedback juice v3** (`acdfea8`+`a868c78`, merged): input
+  micro-feedback (thrust puff/brake flare/turn streak, 1 shared instanced
+  draw hidden when idle), pickup escalation tiers 0–4 with audio layers,
+  distinct event signatures, 4-voice SFX cap with priority stealing,
+  speed-band music with hysteresis, `setMix({music,sfx,ui})` and a hard
+  0.95 master ceiling. 104/104 harness, heap +128 KiB over 20k effects.
+  Main wiring of exact input audio = follow-up in SB-042+.
+
+- **SB-038 hero asset** (`7a32a5a`, merged): real rigged+animated CC0 hero
+  (KayKit Adventurers 2.0 Mage, CC0, license saved) at **0.56 MB**
+  `hero.glb` with one 512 atlas; vendored r187 `GLTFLoader`; new
+  `hero-model.js` (one AnimationMixer, chest-bone cape anchors); 9 clip
+  states with 0.15s crossfades (idle/cruise/climb/brake/dash/kick/punch/
+  hit/victory); procedural fallback proven (94/94 harness both paths);
+  all hero contracts + verlet cape preserved; mixer 0.004 ms/frame.
+
+- **SB-037 boss-fight wiring** (`44846af`, merged): BOSS HUD (segmented HP,
+  phase pips), strike input (J/click/gamepad X/touch STRIKE) → damage via
+  `strikeContact` with hitstop/i-frames/hit ticks, telegraph edge warning,
+  slam hit (−150, knockback) vs dodge (+150), phase banner + grade flash +
+  thunder, victory (bossDefeat, +2000, WARDEN DOWN), Classic gating.
+  31/31 CDP checks, zero console errors. Deploys with v0.10.0.
+
+- **SB-039 R2 redesign spec** (`6413df7`, merged): harsh evidence-based
+  teardown + control spec v4 (tuning table), fun loop v2 (flow/overdrive/
+  link, reward cadence, cut list), art fixes, implementation plan, and a
+  10-criterion rubric. **Current 47/100 (avg 4.7) → target ≥80.** Worst:
+  player silhouette 3, control clarity 4, fun-in-10s 4. Headline bugs:
+  three steering models fighting, invisible 2.8u ring capture inside a
+  2.4u torus, 17.4u min turn radius, camera banking while aiming.
+- **R2 implementation plan filed:** SB-042 (main: controls/camera/capture/
+  assist/HUD), SB-043 (hero v3 silhouette), SB-044 (loop/results/meta),
+  SB-045 (encounters/boss pacing), SB-046 (audio mix). Dispatch as files
+  free up (SB-037/038/040/041 in flight).
+
+- **SB-034 Storm Warden (world-side)** (`cc280b1`+`88354f6`, merged):
+  procedural boss with counter-rotating shield rings, fins, eye halo;
+  arena centered on the storm ring chain; documented `world.boss` API +
+  `onBossEvent("telegraph"|"slam"|"phase")`; 3-phase machine from hp01;
+  pooled ground-ring + beam telegraphs. 7 seeds bit-identical rings,
+  120s/seed no NaN, no-clip, 2000 collides 0.8–0.9ms. Wiring = SB-037.
+
+- **SB-033 post v2** (`52339ab`, merged): runtime `setQuality` (rebuild only
+  on change, old targets disposed), `getStats()` API, photo capture renders
+  through the composer (PNGs include bloom/grade), RT memory cap per tier
+  (DPR2 high: 72.7 MiB GPU vs 207 uncapped; phone 37.4 MiB), dynamic tier
+  follows dyn-res with 3s hysteresis. 22/22 harness, no texture leak.
+
+- **SB-035 boss VFX kit** (`b47482e`+`59886f4`, merged): `bossCharge(pos,t01)`
+  tendrils, `bossSlam(pos,radius)` double ring + dust + debris + kick,
+  `bossPhaseShift(pos,phase,onGrade?)` with post-grade callback,
+  `bossDefeat(pos)` 3-burst sequence + embers; Sound `thunderSting`,
+  `bossHitTick(combo)`, `setBossIntensity` (pad duck + drone). 76 checks,
+  heap +0.19MB over 20k effects, reduced-motion + quality aware.
+
+- **SB-036 hero combat moves** (`9df7aef`, merged): `playStrike` punch/kick/
+  dive with windup→contact→recover, `strikeContact` 60ms window (one edge),
+  `hitstop(ms)` (pose frozen, cape flows), punch→punch→kick chain within
+  0.5s, strike precedence over barrel roll. 86/86 harness checks, zero-alloc.
+  Wiring = SB-037.
 
 - **SB-029 environment art v3** (`5108391`+`5108391`, merged): 3 instanced
   tower silhouettes w/ facade atlas (12 window patterns, per-instance

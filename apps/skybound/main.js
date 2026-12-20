@@ -4,29 +4,17 @@ import * as THREE from "./three.module.min.js";
 import { Hero } from "./hero.js";
 import { World } from "./world.js";
 import { FX, Sound } from "./fx.js";
-import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta, modeBest, setModeBest, SETTINGS, SETTING_KEYS, getSetting, setSetting, paletteFor } from "./meta.js";
+import { loadMeta, saveMeta, addScore, dailySeed, UPGRADES, multipliers, nextCost, buyUpgrade, normalizeMeta, modeBest, setModeBest, SETTINGS, SETTING_KEYS, getSetting, setSetting, paletteFor, GEAR, CONTRACTS, nextUnlock, mulberry32 } from "./meta.js";
 import { SKYBOUND_VERSION } from "./version.js";
 import { createSkyboundOnline } from "./net.js"; // SB-015: SB-014 online client (daily board + ghosts)
 import { createPost, defaultGrade } from "./post.js"; // SB-032: core-only post composer (SB-031)
 
-/* ---------------- SB-021 control tuning (one-line tweaks) ----------------
-   The whole control scheme is this block + readInput() below. Every source
-   (WASD, arrows, gamepad stick, touch stick) produces the same canonical
-   {mx,my,mz} target, so tuning here changes all of them together.
-   - ACCEL: 1/s ramp of the forward axis (mz) back up toward cruise.
-   - DRAG:  1/s ramp of mz into the brake (higher = S/↓ bites faster).
-   - MAX_SPEED: cruise target of mz (1 = canonical full-forward).
-   - TURN: seconds for the steer axes (mx/my) to travel neutral -> full
-     deflection and back. 0.13s sits in the 120-150ms feel window.
-   - BRAKE_ASSIST: extra 1/s velocity damping while braking. hero.js's own
-     air brake (BRAKE_DRAG 2.7) alone takes ~1s to stop from cruise; this
-     input-layer assist is what makes S/↓ stop in well under 0.6s. */
-const ACCEL = 9;
-const DRAG = 18;
-const MAX_SPEED = 1;
-const MAX_THROTTLE = 1.35;   // SB-028: W/↑ throttle-up ceiling (cruise is 1)
-const THROTTLE_BOOST = 0.35;
-const TURN = 0.13;
+/* ---------------- SB-042 control tuning ----------------
+   The authoritative control spec is CONTROL_V4 below (input) plus §2.7 of
+   docs/skybound-redesign-r2.md (flight values live in hero.js/SB-043).
+   BRAKE_ASSIST is the one input-layer brake damping kept from SB-021: it is
+   what lets a brake hold stop in well under 0.6 s while hero.js keeps its own
+   air brake. No key drives it; it follows the §2.2 brake field. */
 const BRAKE_ASSIST = 6;
 
 const canvas = document.getElementById("scene");
@@ -87,6 +75,7 @@ function dynResObserve(frameMs) {
     renderer.setSize(innerWidth, innerHeight, false);
   }
   dynWinT = 0; dynWinDt = 0; dynWinN = 0;
+  syncPostQuality(); // SB-033: once per 2s window, never in the per-frame hot path
 }
 applyPixelRatio();
 const scene = new THREE.Scene();
@@ -148,9 +137,62 @@ try {
 }
 try { fx.setQuality(qualityTier); } catch {}
 
+/* ---------------- SB-033: runtime post tier (follows dynamic resolution) ----------------
+   SB-032 made the post tier a boot decision. Now the composer follows the
+   existing dynamic-resolution tier: once it has stepped down to DPR <= 1.25
+   the post chain drops to "low" (no bloom/aberration, DPR cap 1); when it
+   recovers to 1.5 it may return to "high". Switches are limited to one per
+   POST_QUALITY_HYSTERESIS seconds of play (dynTime only advances while
+   playing) so a frame time sitting on a threshold cannot thrash the render
+   targets, and setQuality(sameTier) inside post.js is a no-op anyway.
+   Desktop (pixel-ratio cap 2) never moves dynTier and keeps its boot tier. */
+const POST_QUALITY_HYSTERESIS = 3; // seconds between switches
+let postQualityTier = qualityTier;
+let postQualityChangedAt = 0; // dynTime of the last switch; 0 = first switch waits one window
+function desiredPostQuality() {
+  if (!post) return null;
+  if (pixelRatioCap() > 1.5) return postQualityTier; // desktop: dyn tiers are frozen
+  return DYN_TIERS[dynTier] <= 1.25 ? "low" : "high";
+}
+function syncPostQuality(force = false) {
+  if (!post) return false;
+  const want = desiredPostQuality();
+  if (!want || want === postQualityTier) return false;
+  if (!force && dynTime - postQualityChangedAt < POST_QUALITY_HYSTERESIS) return false;
+  try { post.setQuality(want); } catch { return false; }
+  try { fx.setQuality(want); } catch {} // same tier decision for FX emission caps
+  postQualityTier = want;
+  postQualityChangedAt = dynTime;
+  return true;
+}
+
 const sound = new Sound();
 const meta = normalizeMeta(loadMeta());
 sound.setMuted(meta.muted);
+
+/* ---------------- SB-044 fun loop v2 state (declared before applyUpgrades) ----------------
+   FLOW 0-100 -> OVERDRIVE at 100; LINK is the ring chain 1..5. Exact §3.2/§3.3
+   values; the behaviour lives with the rest of the loop later in the file. */
+const FLOW_MAX = 100;
+const FLOW = Object.freeze({
+  RING: 8,            // × link
+  NEAR_MISS: 6,       // once per 0.8 s
+  PURSUER_DODGE: 12,
+  STORM_NEAR: 15,
+  SMASH: 5,
+  SPEED: 1.5,         // per second above 0.8·max
+  WALL_HIT: -25,
+  HIT: -40,           // pursuer / lightning
+  RING_MISS: -4,
+  NEAR_MISS_GAP: 0.8,
+  OVERDRIVE_SECONDS: 4,
+  DRAIN_PER_SEC: 25,
+  SPEED_BONUS: 0.15,
+});
+const LINK = Object.freeze({ MAX: 5, WINDOW: 2.5, SPEED_KICK: 2 });
+const LOOP_HARD_MAX = 68; // mirrors hero.js HARD_MAX (hero.js is SB-043's file)
+let flow = 0, overdriveT = 0, overdriveAbsorbed = false, overdriveStarts = 0;
+let link = 1, linkT = 0, nearMissFlowAt = -1, baseThrust = 1;
 
 // SB-027 wiring: every wave-5 FX call goes through tryFx so the call is
 // guarded (typeof check, try/catch) and QA can prove which hooks fired.
@@ -200,8 +242,7 @@ let lastGhostPose = null, ghostLabel = "";
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  score: $("score"), combo: $("combo"), comboWrap: $("combo-wrap"), comboFill: $("combo-fill"),
-  timer: $("timer"), dash: $("dash-fill"), dashWrap: $("dash-wrap"), shards: $("shards"), best: $("best"),
+  score: $("score"), timer: $("timer"),
   overlay: $("overlay"), overlayTitle: $("overlay-title"), overlayText: $("overlay-text"),
   playBtn: $("play-btn"), toMenuBtn: $("to-menu-btn"), muteBtn: $("mute-btn"), pauseBtn: $("pause-btn"),
   photoBtn: $("photo-btn"), pausePhotoBtn: $("pause-photo-btn"),
@@ -209,14 +250,24 @@ const els = {
   pauseOverlay: $("pause-overlay"), resumeBtn: $("resume-btn"),
   pauseRestartBtn: $("pause-restart-btn"), pauseMenuBtn: $("pause-menu-btn"),
   runStats: $("run-stats"), shop: $("shop"), shopRow: $("shop-row"), shopShards: $("shop-shards"), versionNote: $("version-note"),
-  mission: $("mission"), missionText: $("mission-text"), missionFill: $("mission-fill"), frenzy: $("frenzy"),
   featherHint: $("feather-hint"),
   onlinePanel: $("online-panel"), board: $("leaderboard"), boardStatus: $("board-status"),
   boardSeed: $("board-seed"), yourRank: $("your-rank"), pilotName: $("pilot-name"),
   saveNameBtn: $("save-name-btn"), nameStatus: $("name-status"),
   ghostChip: $("ghost-chip"), ghostName: $("ghost-name"),
   pops: $("pops"), stick: $("stick"), stickKnob: $("stick-knob"),
-  dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"),
+  dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"), boostBtn: $("boost-btn"),
+  // SB-042/044 HUD: reticle (flow arc + link numeral + dash pip), one
+  // contextual prompt, ground warning, contract line, touch pause.
+  reticle: $("reticle"), flowArc: $("flow-arc"), dashPip: $("dash-pip"), linkNum: $("link-num"),
+  ctxPrompt: $("ctx-prompt"), groundGlow: $("ground-glow"),
+  contractLine: $("contract-line"), contractText: $("contract-text"), contractFill: $("contract-fill"),
+  contractSelect: $("contract-select"),
+  pauseFab: $("pause-fab"),
+  // SB-044 results v2 (one primary action, gear pick, splits, unlock bar).
+  results: $("results-v2"), resRun: $("res-run"), resScore: $("res-score"), resDelta: $("res-delta"),
+  resSplits: $("res-splits"), gearRow: $("gear-row"), gearReroll: $("gear-reroll"), gearCharge: $("gear-charge"),
+  unlockName: $("unlock-name"), unlockPct: $("unlock-pct"), unlockFill: $("unlock-fill"),
   // SB-020 modes: HUD chip, menu selector, per-mode best labels, strike flash.
   modeChip: $("mode-chip"), modeSelect: $("mode-select"),
   modeClassicBtn: $("mode-classic"), modeStormBtn: $("mode-storm"),
@@ -225,6 +276,12 @@ const els = {
   pursuerWarning: $("pursuer-warning"),
   settingsOverlay: $("settings-overlay"), settingsFields: $("settings-fields"),
   settingsBtn: $("settings-btn"), pauseSettingsBtn: $("pause-settings-btn"), settingsCloseBtn: $("settings-close-btn"),
+  // SB-037: Storm Warden boss HUD, telegraph warning, phase banner, victory.
+  bossHud: $("boss-hud"), bossBar: $("boss-bar"), bossFill: $("boss-fill"),
+  bossPhase: $("boss-phase"), bossPips: $("boss-pips"),
+  bossWarning: $("boss-warning"), bossWarningFill: $("boss-warning-fill"), bossWarningCount: $("boss-warning-count"),
+  bossBanner: $("boss-banner"), bossVictory: $("boss-victory"),
+  strikeBtn: $("strike-btn"),
 };
 
 /* ---------------- Upgrades (meta: multipliers / nextCost / buyUpgrade) ---------------- */
@@ -237,8 +294,11 @@ function applyUpgrades() {
   // SB-002 hero divides dash cooldown by upgrades.dash, so invert meta's dashCd
   // cooldown-multiplier (<1 = faster recharge) into that divisor.
   const dashDivisor = m.dashCd > 0 ? 1 / m.dashCd : 1;
-  hero.upgrades = { ...(hero.upgrades || {}), thrust: m.thrust, dash: dashDivisor, dashCd: m.dashCd };
-  magnetRadius = MAGNET_BASE_RADIUS * m.magnetRadius;
+  baseThrust = m.thrust;
+  hero.upgrades = { ...(hero.upgrades || {}), thrust: overdriveActive() ? m.thrust * (1 + FLOW.SPEED_BONUS) : m.thrust, dash: dashDivisor, dashCd: m.dashCd };
+  // §2.5: the magnet is an upgrade toy, not the baseline - level 0 has no pull
+  // unless the Lodestone gear is equipped (SB-044).
+  magnetRadius = magnetLevel() > 0 ? MAGNET_BASE_RADIUS * m.magnetRadius : (gearActive("lodestone") ? MAGNET_BASE_RADIUS : 0);
 }
 function upgradeMax(u) {
   if (Array.isArray(u.costs) && u.costs.length) return u.costs.length;
@@ -283,8 +343,228 @@ if (els.versionNote) els.versionNote.textContent = `v${SKYBOUND_VERSION}`;
 
 /* ---------------- State ---------------- */
 let state = "menu"; // menu | playing | paused | over
-let score = 0, combo = 1, comboT = 0, timeLeft = 90;
-const stats = { rings: 0, smashes: 0, rescues: 0, nearMiss: 0 };
+let score = 0, timeLeft = 90;
+const stats = { rings: 0, smashes: 0, rescues: 0, nearMiss: 0, dodges: 0 };
+
+/* ---------------- SB-044 fun loop v2: FLOW -> OVERDRIVE, ring LINK ----------------
+   Exact §3.2 / §3.3 values (state lives above, before applyUpgrades). FLOW is
+   the one meter: every skim feeds it, every hit drains it, 100 spends 4 s of
+   OVERDRIVE (score ×2, speed +15%, one hit absorbed). LINK is the ring chain
+   1..5: a miss drops one, a wall hit two. */
+function overdriveActive() { return overdriveT > 0; }
+function linkMult() { return 1 + 0.375 * (link - 1); } // ×1 .. ×2.5
+function gearActive(id) { return !!id && meta.gearEquipped === id; }
+function renderLink() {
+  const txt = link > 1 ? `LINK ${link}` : "";
+  if (els.linkNum && hudCache.link !== txt) { hudCache.link = txt; els.linkNum.textContent = txt; }
+}
+function addFlow(amount) {
+  if (!(amount > 0)) { flow = Math.max(0, flow + (Number(amount) || 0)); return flow; }
+  if (overdriveActive()) return flow; // the meter is draining; new gains wait
+  flow = Math.min(FLOW_MAX, flow + amount);
+  if (flow >= FLOW_MAX) startOverdrive();
+  return flow;
+}
+function startOverdrive() {
+  flow = FLOW_MAX;
+  overdriveStarts++;
+  overdriveT = FLOW.OVERDRIVE_SECONDS + (gearActive("longFuse") ? 2 : 0);
+  overdriveAbsorbed = false;
+  hero.upgrades.thrust = baseThrust * (1 + FLOW.SPEED_BONUS);
+  document.body.classList.add("overdrive");
+  popup("OVERDRIVE", null, "great");
+  sfx("pickup", 9);
+  try { fx.burst(hero.position, 0xffffff, 30, 12); } catch {}
+  recordContractEvent("overdrive");
+}
+function endOverdrive() {
+  overdriveT = 0;
+  hero.upgrades.thrust = baseThrust;
+  document.body.classList.remove("overdrive");
+}
+function updateOverdrive(dt) {
+  if (overdriveT <= 0) return;
+  overdriveT = Math.max(0, overdriveT - dt);
+  flow = Math.max(0, flow - FLOW.DRAIN_PER_SEC * dt);
+  if (overdriveT <= 0) endOverdrive();
+}
+// OVERDRIVE absorbs exactly one hit: no flow/link/score penalty, then it ends.
+function absorbHit() {
+  if (!overdriveActive() || overdriveAbsorbed) return false;
+  overdriveAbsorbed = true;
+  addShake(0.15);
+  popup("ABSORBED", hero.position, "great");
+  try { fx.burst(hero.position, 0xffffff, 16, 7); } catch {}
+  return true;
+}
+function noteLinkRing() {
+  if (linkT > 0) link = Math.min(LINK.MAX, link + 1);
+  linkT = LINK.WINDOW;
+  renderLink();
+  hero.velocity.addScaledVector(hero.forward, LINK.SPEED_KICK * link); // §3.3 speed kick
+}
+function breakLink(drop) {
+  link = Math.max(1, link - drop);
+  linkT = 0;
+  renderLink();
+}
+function resetLink() { link = 1; linkT = 0; renderLink(); }
+function updateLink(dt) {
+  if (linkT <= 0) return;
+  linkT = Math.max(0, linkT - dt);
+  if (linkT <= 0 && link > 1) { link = Math.max(1, link - 1); renderLink(); }
+}
+
+/* ---------------- SB-044 run contract (replaces rotating missions) ----------------
+   One objective per run, chosen by the player in the menu. One line in the
+   HUD, progress as a thin arc. Completion pays shards + a gear charge. */
+let contract = null;
+function startContract(id) {
+  const def = CONTRACTS.find((c) => c.id === id) || CONTRACTS[0];
+  contract = { def, progress: 0, done: false };
+  renderContractHUD();
+}
+function renderContractHUD() {
+  if (!contract) return;
+  const d = contract.def;
+  const n = Math.min(contract.progress, d.target);
+  if (els.contractText) els.contractText.textContent = contract.done ? `${d.short} ✓` : `${d.short} ${n}/${d.target}`;
+  if (els.contractFill) els.contractFill.style.width = `${Math.min(100, (n / d.target) * 100)}%`;
+  els.contractLine?.classList.toggle("done", contract.done);
+}
+function recordContractEvent(kind) {
+  if (!contract || contract.done) return;
+  const d = contract.def;
+  const hit = (d.id === "rings10" && kind === "ring") || (d.id === "near5" && kind === "nearMiss")
+    || (d.id === "flow2" && kind === "overdrive") || (d.id === "rescue2" && kind === "rescue");
+  if (!hit) return;
+  contract.progress++;
+  if (contract.progress >= d.target) completeContract();
+  renderContractHUD();
+}
+function contractHit() { // a hit breaks the "clean" contracts
+  if (!contract || contract.done) return;
+  if (contract.def.id === "rings10" || contract.def.id === "near5") { contract.progress = 0; renderContractHUD(); }
+}
+function completeContract() {
+  contract.done = true;
+  meta.shards += contract.def.reward;
+  meta.gearCharge += 1;
+  saveMeta(meta);
+  popup(`CONTRACT ✓ +${contract.def.reward}◆`, null, "great");
+  sfx("pickup", 9);
+  try { fx.burst(hero.position, 0xffd84d, 24, 9); } catch {}
+}
+
+/* ---------------- SB-044 gear pick (results screen) ---------------- */
+let gearOffer = [];
+function rollGearOffer() {
+  const rng = mulberry32((0x9e3779b9 ^ ((meta.runs + 1) * 2654435761)) >>> 0);
+  const pool = GEAR.map((g) => g.id).filter((id) => id !== meta.gearEquipped);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  gearOffer = pool.slice(0, 3);
+  renderGearOffer();
+}
+function renderGearOffer() {
+  if (!els.gearRow) return;
+  els.gearRow.replaceChildren();
+  for (const id of gearOffer) {
+    const g = GEAR.find((x) => x.id === id);
+    if (!g) continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "gear-card" + (meta.gearEquipped === id ? " on" : "");
+    btn.dataset.gear = id;
+    const name = document.createElement("b"); name.textContent = g.name;
+    const desc = document.createElement("span"); desc.textContent = g.desc;
+    btn.append(name, desc);
+    btn.addEventListener("click", () => pickGear(id));
+    els.gearRow.append(btn);
+  }
+  if (els.gearCharge) els.gearCharge.textContent = meta.gearCharge;
+  if (els.gearReroll) els.gearReroll.hidden = meta.gearCharge <= 0;
+}
+function pickGear(id) {
+  if (!GEAR.some((g) => g.id === id)) return;
+  meta.gearEquipped = id;
+  if (!meta.gear.includes(id)) meta.gear.push(id);
+  saveMeta(meta);
+  sfx("ui");
+  renderGearOffer();
+}
+function rerollGear() {
+  if (meta.gearCharge <= 0) return;
+  meta.gearCharge--;
+  saveMeta(meta);
+  sfx("ui");
+  rollGearOffer();
+}
+els.gearReroll?.addEventListener("click", () => { rerollGear(); els.gearReroll.blur?.(); });
+
+/* ---------------- SB-044 ghost splits + results v2 ---------------- */
+const runSplits = {};
+function noteSplit() {
+  const n = stats.rings;
+  if (n === 8 || n === 18 || n === 28) runSplits[n] = elapsed;
+}
+function fmtSplit(sec) {
+  const s = Math.max(0, sec);
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+}
+function renderSplits(base) {
+  if (!els.resSplits) return;
+  els.resSplits.replaceChildren();
+  for (const n of [8, 18, 28]) {
+    const row = document.createElement("div");
+    row.className = "res-split";
+    const label = document.createElement("span"); label.className = "rs-ring"; label.textContent = `RING ${n}`;
+    const val = document.createElement("span"); val.className = "rs-val";
+    const mine = runSplits[n];
+    const ref = base?.rings?.[n];
+    if (Number.isFinite(mine) && Number.isFinite(ref)) {
+      const d = mine - ref;
+      if (Math.abs(d) < 0.05) { val.textContent = "even"; val.classList.add("even"); }
+      else if (d < 0) { val.textContent = `ahead +${fmtSplit(-d)}`; val.classList.add("ahead"); }
+      else { val.textContent = `behind −${fmtSplit(d)}`; val.classList.add("behind"); }
+    } else { val.textContent = "--"; val.classList.add("none"); }
+    row.append(label, val);
+    els.resSplits.append(row);
+  }
+}
+function renderResults(prevBest, prevSplits) {
+  const delta = score - prevBest;
+  if (els.resRun) els.resRun.textContent = `RUN ${meta.runs}`;
+  if (els.resScore) els.resScore.textContent = score.toLocaleString();
+  if (els.resDelta) {
+    if (prevBest <= 0) els.resDelta.textContent = "first run on the board";
+    else if (delta >= 0) els.resDelta.textContent = `+${delta.toLocaleString()} from best`;
+    else {
+      const avg = stats.rings > 0 ? Math.max(1, Math.round(score / stats.rings)) : 100;
+      const short = Math.max(1, Math.ceil(-delta / avg));
+      els.resDelta.textContent = `−${(-delta).toLocaleString()} from best · ${short} ring${short === 1 ? "" : "s"} from a new best`;
+    }
+  }
+  renderSplits(prevSplits); // compare against the ghost you were chasing, not yourself
+  rollGearOffer();
+  const nu = nextUnlock(meta);
+  if (els.unlockName) els.unlockName.textContent = nu.name;
+  if (els.unlockPct) els.unlockPct.textContent = `${nu.pct}%`;
+  if (els.unlockFill) els.unlockFill.style.width = `${nu.pct}%`;
+}
+function applyGear() {
+  link = gearActive("headStart") ? 3 : 1;
+  linkT = gearActive("headStart") ? LINK.WINDOW : 0;
+  renderLink();
+}
+
+function setState(s) {
+  state = s;
+  document.body.dataset.state = s;
+}
+function sfx(name, arg) { try { sound[name]?.(arg); } catch {} }
 
 /* ---------------- SB-020 game modes ----------------
    Classic: the original 90s rules. Storm Rush: 60s, the storm quarter is the
@@ -294,7 +574,7 @@ const stats = { rings: 0, smashes: 0, rescues: 0, nearMiss: 0 };
 const MODES = {
   classic: {
     id: "classic", label: "CLASSIC", chip: "CLASSIC", seconds: 90,
-    blurb: "Thread the rings. Smash the billboards.<br>90 seconds. How high can your combo go?",
+    blurb: "Thread the rings. Skim the towers.<br>90 seconds. Keep the link alive.",
   },
   storm: {
     id: "storm", label: "STORM RUSH", chip: "⚡ STORM", seconds: 60,
@@ -310,18 +590,10 @@ const hazardNearKeys = new Set();
 let hazardQaId = 1;
 let shake = 0, fovKick = 0, bank = 0, mxSmooth = 0;
 let elapsed = 0, lastNearMiss = -1;
-// SB-006 tuning state: frenzy baseline score + mission bonus shards banked at run end.
-let frenzyStartScore = null, bonusShards = 0, missionsDone = 0, mission = null, missionIndex = -1;
 // SB-021 canonical steer state: the smoothed {mx,my,mz} every source (WASD,
 // arrows, gamepad stick, touch stick) funnels through in readInput(). Declared
 // here so clearTransientInput can reset it across pause/run boundaries.
 const steer = { mx: 0, my: 0, mz: 0 };
-
-function setState(s) {
-  state = s;
-  document.body.dataset.state = s;
-}
-function sfx(name, arg) { try { sound[name]?.(arg); } catch {} }
 
 /* ---------------- SB-020 mode selector ---------------- */
 function modeDef() { return MODES[mode] || MODES.classic; }
@@ -355,6 +627,20 @@ function setMode(next) {
 }
 els.modeClassicBtn?.addEventListener("click", () => { sfx("ui"); setMode("classic"); els.modeClassicBtn.blur?.(); });
 els.modeStormBtn?.addEventListener("click", () => { sfx("ui"); setMode("storm"); els.modeStormBtn.blur?.(); });
+
+/* SB-044: the run contract picker (one objective per run, player-chosen). */
+function renderContractSelect() {
+  if (!els.contractSelect) return;
+  els.contractSelect.value = meta.contract;
+}
+els.contractSelect?.addEventListener("change", () => {
+  meta.contract = CONTRACTS.some((c) => c.id === els.contractSelect.value) ? els.contractSelect.value : CONTRACTS[0].id;
+  saveMeta(meta);
+  sfx("ui");
+  startContract(meta.contract); // preview in the HUD line
+  els.contractSelect.blur?.();
+});
+els.pauseFab?.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseFab.blur?.(); });
 
 /* SB-012 first-run feather hint. Keyboard W = lift + thrust (binary), so the
    natural "hold W to fly forward" climbs straight over ring 1 (SB-009 sim:
@@ -536,11 +822,19 @@ function resetRun() {
   // Pooled world items persist across runs; clear our per-run score flags.
   for (const list of [world.rings, world.smashables, world.drones]) for (const it of list || []) delete it._scored;
   hero.reset(new THREE.Vector3(0, 14, 10));
-  score = 0; combo = 1; comboT = 0; timeLeft = modeDef().seconds;
-  stats.rings = stats.smashes = stats.rescues = stats.nearMiss = 0;
+  resetBossFight(); // SB-037: HUD/intensity/strike state for the fresh Warden
+  score = 0; timeLeft = modeDef().seconds;
+  stats.rings = stats.smashes = stats.rescues = stats.nearMiss = stats.dodges = 0;
   shake = 0; fovKick = 0; bank = 0; mxSmooth = 0;
+  camYawOffset = 0; camPitchOffset = 0; camPathDelta = 0; camPush = 0; fovImpact = 0; // SB-042 camera v4
   elapsed = 0; lastNearMiss = -1;
-  frenzyStartScore = null; bonusShards = 0; missionsDone = 0;
+  // SB-044 fun loop v2: fresh flow/link/overdrive, gear and contract.
+  flow = 0; overdriveT = 0; overdriveAbsorbed = false; overdriveStarts = 0; nearMissFlowAt = -1;
+  document.body.classList.remove("overdrive");
+  for (const k of Object.keys(runSplits)) delete runSplits[k];
+  applyUpgrades(); // gear can change the magnet between runs
+  applyGear();
+  startContract(meta.contract);
   // SB-020 Storm Rush run state.
   stormHits = 0; stormNears = 0; stormFlashes = 0; lastHazard = null;
   hazardHitKeys.clear(); hazardNearKeys.clear();
@@ -551,18 +845,22 @@ function resetRun() {
   lastFlashAt = -1; lastFlashIntensity = 0;
   clearTimeout(pursuerWarnTimer);
   els.pursuerWarning?.classList.remove("on");
-  startMission(0);
+  resetRingJudge(); // SB-042: pity/capture state for the fresh course
   snapCamera();
 }
 function clearTransientInput() {
   keys.clear();
   steer.mx = 0; steer.my = 0; steer.mz = 0; // SB-021: no stuck ramp across pause/run boundaries
+  ixSm = 0; iySm = 0; // SB-042: the single intent ramp restarts neutral
   dashQueued = false;
-  releaseAimLock(); aim.x = 0; aim.y = 0; // SB-028: no stuck aim across pause/run boundaries
-  touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.brake = false; touch.climbT = 0;
-  els.stick.classList.remove("on");
-  els.dashBtn.classList.remove("pressed");
-  els.brakeBtn.classList.remove("pressed");
+  strikeQueued = false; // SB-037: no queued strike across pause/run boundaries
+  camYawOffset = 0; camPitchOffset = 0; camDragId = null; camStickHeld = false; // SB-042: no stuck camera look
+  touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.brake = false; touch.boost = false;
+  els.stick?.classList.remove("on");
+  els.dashBtn?.classList.remove("pressed");
+  els.brakeBtn?.classList.remove("pressed");
+  els.boostBtn?.classList.remove("pressed");
+  els.strikeBtn?.classList.remove("pressed");
 }
 function startRun() {
   if (photoMode) exitPhotoMode(); // SB-017: never carry photo state into a fresh run
@@ -579,6 +877,9 @@ function startRun() {
   els.pauseOverlay.classList.add("hidden");
   els.playBtn.blur?.();
   popup("GO!", null, "great");
+  // One contextual prompt, device-appropriate and short enough for 390 px.
+  const coarse = (() => { try { return matchMedia("(pointer:coarse)").matches; } catch { return false; } })();
+  showPrompt(coarse ? "STICK STEERS · AUTO-CRUISE" : "A/D TURN · W/S CLIMB/DIVE");
   showFeatherHint(); // SB-012: first-run only (localStorage flag), fine pointers only
 }
 function endRun() {
@@ -587,37 +888,41 @@ function endRun() {
   lastRunScore = score; lastRunSeconds = elapsed; // SB-015: snapshot for online settle
   hideFeatherHint(); // SB-012: first run is over either way — don't flash it next run
   clearTransientInput();
-  const gained = shardsEarned(); // score/25, frenzy-window score ×2, + mission bonus shards (SB-006)
+  endOverdrive(); // no OVERDRIVE state across the results boundary
+  disarmBoss(); // SB-037: HUD/intensity off as the results panel comes up
+  const gained = shardsEarned(); // score/25 (contract rewards are banked when earned)
   meta.shards += gained;
+  meta.runs = (Number(meta.runs) || 0) + 1;
+  const prevBest = bestForMode(); // before this run is written
+  const prevSplits = meta.splits; // ghost to compare against on the results screen
   setModeBest(meta, mode, score); // SB-020: per-mode best (also keeps legacy meta.best in sync)
   try { addScore(meta, score, new Date().toISOString().slice(0, 10)); } catch { addScore(meta, score); }
+  // SB-044 ghost splits: a new best run becomes the reference ghost.
+  if (score > prevBest && Object.keys(runSplits).length) meta.splits = { score, rings: { ...runSplits } };
   saveMeta(meta);
   try { hero.playVictory?.(); } catch {} // SB-024 x SB-027: arms-up pose behind the panel
   clearTimeout(pursuerWarnTimer);
   els.pursuerWarning?.classList.remove("on");
   setState("over");
   renderModeSelect(); // per-mode best labels / chip reflect the new record
-  els.overlayTitle.textContent = "TIME UP!";
-  els.overlayText.innerHTML = `${modeDef().label} · Score <b>${score}</b> · Best <b>${bestForMode()}</b><br>+${gained} shards banked. One more run?`;
-  els.runStats.hidden = false;
-  els.runStats.innerHTML =
-    `Rings <b>${stats.rings}</b> · Smashes <b>${stats.smashes}</b> · Rescues <b>${stats.rescues}</b> · Near misses <b>${stats.nearMiss}</b><br>` +
-    `Missions <b>${missionsDone}</b> · Mission shards <b>◆${bonusShards}</b>` +
-    (frenzyStartScore !== null ? ` · Frenzy <b>×2</b> final 10s` : "") +
-    (mode === "storm" ? `<br>Lightning hits <b>${stormHits}</b> · Bolts dodged <b>${stormNears}</b>` : "");
-  els.shop.hidden = false;
-  els.playBtn.textContent = "Fly again";
+  els.overlayTitle.textContent = "TIME UP";
+  els.overlayText.innerHTML = "";
+  els.runStats.hidden = true;           // no stat wall (§3.7)
+  els.shop.hidden = true;               // NO shop on results (§3.7)
+  if (els.results) els.results.hidden = false;
+  els.playBtn.textContent = "AGAIN";   // ONE primary action
   els.toMenuBtn.hidden = false;
-  // SB-015: show the daily leaderboard panel, then flush score+ghost and fill it.
+  // SB-015: flush score+ghost in the background; the board itself now lives in
+  // the menu (§3.7 moved it off results), so the panel stays hidden here.
   hideGhostMarker();
-  if (els.onlinePanel) els.onlinePanel.hidden = false;
+  if (els.onlinePanel) els.onlinePanel.hidden = true;
   syncPilotNameInput();
   if (els.board) els.board.replaceChildren();
   if (els.boardStatus) els.boardStatus.textContent = "Loading today's board…";
   if (els.yourRank) els.yourRank.hidden = true;
   void settleOnlineRun(lastRunScore, lastRunSeconds);
+  renderResults(prevBest, prevSplits); // headline, splits, gear pick, next-unlock bar
   els.overlay.classList.remove("hidden");
-  renderShop();
   sfx("gameOver");
 }
 function pauseGame() {
@@ -650,14 +955,17 @@ function goMenu() {
   els.overlayTitle.textContent = "Fly, hero.";
   els.overlayText.innerHTML = modeDef().blurb;
   els.runStats.hidden = true;
-  if (els.onlinePanel) els.onlinePanel.hidden = true; // SB-015: board lives on the game-over panel only
+  if (els.results) els.results.hidden = true;
+  if (els.onlinePanel) els.onlinePanel.hidden = false; // SB-044: the board lives in the menu now
   hideGhostMarker();
   els.shop.hidden = false;
   els.playBtn.textContent = "Take off";
   els.toMenuBtn.hidden = true;
   els.overlay.classList.remove("hidden");
   renderModeSelect();
+  renderContractSelect();
   renderShop();
+  void refreshLeaderboard(lastRunScore);
 }
 
 els.playBtn.addEventListener("click", () => { sfx("ui"); startRun(); });
@@ -665,7 +973,7 @@ els.toMenuBtn.addEventListener("click", () => { sfx("ui"); goMenu(); });
 els.resumeBtn.addEventListener("click", () => { sfx("ui"); resumeGame(); });
 els.pauseRestartBtn.addEventListener("click", () => { sfx("ui"); startRun(); });
 els.pauseMenuBtn.addEventListener("click", () => { sfx("ui"); goMenu(); });
-els.pauseBtn.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseBtn.blur?.(); });
+els.pauseBtn?.addEventListener("click", () => { sfx("ui"); togglePause(); els.pauseBtn.blur?.(); });
 // SB-017 photo mode entry points (HUD button while playing; panel button while paused —
 // the HUD sits under the pause overlay then, so it needs its own reachable button).
 els.photoBtn?.addEventListener("click", () => { togglePhotoMode(); els.photoBtn.blur?.(); });
@@ -683,7 +991,7 @@ function toggleMute() {
   sound.resume(); // SB-009: unmuting is a gesture — make sure the ctx is running
   setMuted(!meta.muted);
 }
-els.muteBtn.addEventListener("click", () => { toggleMute(); els.muteBtn.blur?.(); });
+els.muteBtn?.addEventListener("click", () => { toggleMute(); els.muteBtn.blur?.(); });
 // SB-009: unlock audio on ANY first gesture (shop buys, menu taps on iOS where
 // only some handlers called resume). Sound.resume() no-ops once running.
 for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => sound.resume(), { capture: true });
@@ -705,102 +1013,24 @@ function popup(text, pos, cls = "good") {
   els.pops.append(el);
   setTimeout(() => el.remove(), 1000);
 }
-/* SB-006 scoring ramp: design-doc base values (skybound-design.md) × a combo
-   curve. Chain level `combo` (1..9) rises per ring/smash/rescue hit; effective
-   multiplier = combo + 0.25·(combo−1) (×1→1, ×3→3.5, ×5→6, ×9→11) so chained
-   hits ramp harder than the flat level suggests. Near-miss refreshes the 3.5s
-   window WITHOUT raising the chain (else hugging towers farms ×9 forever).
-   Wall hit still resets the chain (kind, per design doc). */
+/* SB-044 scoring: base values from the design doc, multiplied by the ring
+   LINK (rings only, ×1..×2.5) and by OVERDRIVE (everything, ×2). No combo
+   chain any more - §3.3 replaced it with link, and flow/overdrive replaced
+   frenzy. */
 const SCORE = { rings: 100, smashes: 150, rescues: 300, nearMiss: 50 };
-const COMBO_WINDOW = 3.5;
-const comboMult = (c) => c + 0.25 * (c - 1);
-function showCombo(pop = true) {
-  els.combo.textContent = combo > 1 ? `×${combo} COMBO` : "";
-  if (!pop) return;
-  els.combo.classList.remove("pop-anim");
-  void els.combo.offsetWidth; // restart CSS pop animation
-  els.combo.classList.add("pop-anim");
-}
-function bumpCombo() {
-  combo = Math.min(9, combo + 1);
-  comboT = COMBO_WINDOW;
-  showCombo();
-  // SB-025 x SB-027: milestone burst at 3/5/7/9, anchored on the hero.
-  if (combo === 3 || combo === 5 || combo === 7 || combo === 9) tryFx("comboBurst", hero.position, combo);
-}
-function refreshCombo() {
-  comboT = COMBO_WINDOW;
-  if (combo > 1) showCombo(false);
-}
-function addShake(a) { shake = Math.min(1, shake + a); }
-function shardsEarned() {
-  // Frenzy (SB-006): score gained in the final 10s counts double toward shards.
-  const effective = frenzyStartScore === null ? score : frenzyStartScore + (score - frenzyStartScore) * 2;
-  return Math.floor(effective / 25) + bonusShards;
-}
-function addHit(base, pos, colorHex, label, kind, n = 24, speed = 8, skipBurst = false, opts = {}) {
-  const pts = Math.round(base * comboMult(combo));
+function scoreMult() { return overdriveActive() ? 2 : 1; }
+function addShake(a) { shake = Math.min(CAM_SHAKE_MAX, shake + a); }
+function shardsEarned() { return Math.floor(score / 25); }
+function addHit(base, pos, colorHex, label, kind, n = 24, speed = 8, skipBurst = false) {
+  const mult = (kind === "rings" ? linkMult() : 1) * scoreMult();
+  const pts = Math.round(base * mult);
   score += pts;
   if (kind) stats[kind] = (stats[kind] || 0) + 1;
   if (pos) {
     if (!skipBurst) { try { fx.burst(pos, colorHex, n, speed); } catch {} }
     popup(`${label} +${pts}`, pos, pts >= 300 ? "great" : "good");
   }
-  if (opts.advanceChain === false) refreshCombo(); else bumpCombo();
-  if (kind) recordMissionEvent(kind);
   return pts;
-}
-
-/* ---------------- Rotating 20s missions (SB-006) ----------------
-   One active mission at a time; complete it early → next one starts at once,
-   let the 20s window lapse → next one starts (missed). Rewards are bonus
-   shards banked at run end (shardsEarned). Cycle escalates targets. */
-const MISSION_WINDOW = 20;
-const MISSION_CYCLE = [
-  { kind: "rings", label: "Thread 3 rings", target: 3, reward: 15 },
-  { kind: "smashes", label: "Smash 2 targets", target: 2, reward: 20 },
-  { kind: "nearMiss", label: "Near-miss 2 towers", target: 2, reward: 10 },
-  { kind: "rings", label: "Thread 4 rings", target: 4, reward: 20 },
-  { kind: "rescues", label: "Rescue 1 drone", target: 1, reward: 25 },
-  { kind: "smashes", label: "Smash 3 targets", target: 3, reward: 25 },
-  { kind: "rings", label: "Thread 5 rings", target: 5, reward: 25 },
-  { kind: "nearMiss", label: "Near-miss 3 towers", target: 3, reward: 15 },
-];
-function startMission(index) {
-  missionIndex = index;
-  const def = MISSION_CYCLE[index % MISSION_CYCLE.length];
-  mission = { def, progress: 0, endsAt: elapsed + MISSION_WINDOW, done: false };
-  updateMissionHUD(true);
-}
-function completeMission() {
-  const { def } = mission;
-  mission.done = true;
-  missionsDone++;
-  bonusShards += def.reward;
-  popup(`MISSION ✓ +${def.reward}◆`, null, "great");
-  sfx("pickup", 9);
-  try { fx.burst(hero.position, 0xffd84d, 26, 9); } catch {}
-  startMission(missionIndex + 1);
-}
-function recordMissionEvent(kind) {
-  if (!mission || mission.done || mission.def.kind !== kind) return;
-  mission.progress++;
-  if (mission.progress >= mission.def.target) completeMission();
-  else updateMissionHUD(true);
-}
-function tickMission() {
-  if (!mission || mission.done) return;
-  if (elapsed >= mission.endsAt) {
-    popup("MISSION MISSED", null, "bad");
-    startMission(missionIndex + 1);
-  }
-}
-function updateMissionHUD(force = false) {
-  if (!mission || !els.missionText) return;
-  const left = Math.max(0, Math.ceil(mission.endsAt - elapsed));
-  const text = `${mission.def.label} · ${Math.min(mission.progress, mission.def.target)}/${mission.def.target} · ${left}s`;
-  if (force || hudCache.missionText !== text) { hudCache.missionText = text; els.missionText.textContent = text; }
-  if (els.missionFill) els.missionFill.style.width = `${Math.min(100, (mission.progress / mission.def.target) * 100)}%`;
 }
 function itemPos(item) { return item?.pos || item?.mesh?.position || item?.position || null; }
 function syncItem(item) {
@@ -817,9 +1047,15 @@ world.onRing = (ring) => {
   const pos = itemPos(ring);
   const ringHex = (() => { try { return ring.mesh?.material?.color?.getHex?.() ?? 0x22d3ee; } catch { return 0x22d3ee; } })();
   if (ring.mesh) ring.mesh.visible = false;
+  ringImpact(); // SB-042 camera v4: 1-frame FOV -2 + 2 u push-in
+  noteLinkRing(); // §3.3: link 1..5, +2 u/s per link
+  addFlow(FLOW.RING * link); // §3.2: +8 × link
   addHit(SCORE.rings, pos, ringHex, "RING", "rings", 26, 9);
+  if (gearActive("slipstream")) { try { hero._dashCd = 0; hero._dashT = 0; } catch {} } // gear: dash refund
+  noteSplit(); // results v2 ghost splits at ring 8/18/28
+  recordContractEvent("ring");
   tryFx("ringShatter", pos, ringHex); // SB-025 x SB-027: torus fragments on pickup
-  sfx("pickup", combo);
+  sfx("pickup", link);
 };
 world.onSmash = (item) => {
   if (!item || item._scored || state !== "playing") return;
@@ -827,9 +1063,10 @@ world.onSmash = (item) => {
   const pos = itemPos(item);
   const useSmashFx = typeof fx.smashFX === "function"; // SB-004: burst+debris+shockwave+kick in one call
   addHit(SCORE.smashes, pos, 0xffb020, "SMASH", "smashes", 40, 12, useSmashFx);
+  addFlow(FLOW.SMASH); // §3.2: billboard smash +5
   if (useSmashFx) { try { fx.smashFX(pos, 0xffb020); } catch {} }
   else { try { fx.shockwave?.(pos, 0xffb020); } catch {} try { fx.kick?.(0.35); } catch {} }
-  addShake(0.35);
+  addShake(0.2);
   sfx("smash");
 };
 world.onRescue = (d) => {
@@ -838,6 +1075,7 @@ world.onRescue = (d) => {
   try { d.state = "rescued"; } catch {}
   const pos = itemPos(d);
   addHit(SCORE.rescues, pos, 0x7cfc9a, "RESCUED", "rescues", 30, 8);
+  recordContractEvent("rescue");
   try { fx.shockwave?.(pos, 0x7cfc9a); } catch {}
   sfx("rescue");
 };
@@ -845,9 +1083,9 @@ world.onRescue = (d) => {
 hero.onEvent = (kind, data) => {
   if (state !== "playing") return; // game-over victory coasting must not score
   if (kind === "dash") {
-    fovKick = 8;
+    fovKick = CAM_FOV_DASH;
     dashKick = 1; // SB-032: brief post-grade punch (suppressed under reduced motion)
-    addShake(0.12);
+    addShake(0.05);
     // SB-025 x SB-027: exact hero-space afterimages (dashKick's built-in copies
     // are camera-relative; with hero data available we prefer the real thing).
     if (typeof fx.dashAfterimages === "function") {
@@ -857,86 +1095,98 @@ hero.onEvent = (kind, data) => {
     else { try { fx.kick?.(0.15); } catch {} }
     sfx("dash");
   } else if (kind === "wallHit") {
-    if (combo > 1) popup("WALL HIT · COMBO LOST", hero.position, "bad");
-    combo = 1; comboT = 0;
-    addShake(0.55);
+    if (absorbHit()) { addShake(0.2); sfx("smash"); return; } // OVERDRIVE eats one hit
+    if (link > 1) popup("WALL HIT · LINK LOST", hero.position, "bad");
+    breakLink(2); // §3.3: wall hit drops link by 2
+    addFlow(FLOW.WALL_HIT); // §3.2: -25
+    contractHit();
+    addShake(0.5);
     try { fx.kick?.(0.5); } catch {}
     sfx("smash");
   } else if (kind === "nearMiss") {
     if (elapsed - lastNearMiss < 0.3) return; // throttle sfx/popup spam, scoring follows hero's edge events
     lastNearMiss = elapsed;
     const pos = data?.pos || itemPos(data) || hero.position;
-    // SB-006: near-miss pays and refreshes the combo window but does not raise
-    // the chain (anti-farm); hero's own 1.4s probe cooldown + the 0.3s throttle
-    // above bound its rate.
-    addHit(SCORE.nearMiss, pos, 0xffffff, "NEAR MISS", "nearMiss", 10, 6, false, { advanceChain: false });
-    if (typeof sound.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", combo);
+    // §3.2: near-miss feeds FLOW (+6, once per 0.8 s; Afterglow gear doubles).
+    if (elapsed - nearMissFlowAt >= FLOW.NEAR_MISS_GAP) {
+      nearMissFlowAt = elapsed;
+      addFlow(FLOW.NEAR_MISS * (gearActive("afterglow") ? 2 : 1));
+      recordContractEvent("nearMiss");
+    }
+    addHit(SCORE.nearMiss, pos, 0xffffff, "NEAR MISS", "nearMiss", 10, 6);
+    if (typeof sound.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", link);
   }
 };
 
-/* ---------------- Input: keyboard + pointer-lock aim + touch stick + gamepad ---------------- */
+/* ============================================================================
+   SB-042 CONTROL SPEC v4 - FROZEN INPUT CONTRACT (§2.2, do not change here)
+   ============================================================================
+   main.js produces exactly ONE object per frame; hero.update() consumes it:
+
+     ix    -1..1  screen-space steer intent (already deadzoned/curved/ramped)
+     iy    -1..1  screen-space steer intent (up = climb)
+     boost bool   hold: +45% target speed, wider turn radius
+     brake bool   hold: -65% target speed, +35% turn rate
+     dash  bool   ONE-SHOT edge: impulse along the nose (consumed per frame)
+
+   No field is overloaded. Mouse / right stick / right-half touch drag move the
+   CAMERA only - they never write ix/iy. hero.js must read nothing else.
+   SB-043 implemented the hero response to exactly these five fields and
+   SB-044 deleted the legacy bridge (mx/my/throttle/thrust), so main now emits
+   the frozen contract and nothing more.
+   ========================================================================== */
+const CONTROL_V4 = Object.freeze({
+  INPUT_RAMP: 0.09,        // s, neutral -> full intent (one smoothing stage only)
+  STICK_DEADZONE_PAD: 0.12,
+  STICK_DEADZONE_TOUCH: 0.10,
+  STICK_SATURATION: 0.95,   // raw magnitude that maps to full intent
+  STICK_CURVE_EXP: 1.35,
+  TOUCH_STICK_R: 56,       // px
+  MOUSE_CAM_SENS: 0.0025,   // rad/px
+  CAM_RECENTER_RATE: 1.5,   // 1/s
+  YAW_ARC_MAX: THREE.MathUtils.degToRad(50),
+  PITCH_ARC_MAX: THREE.MathUtils.degToRad(35),
+});
 const keys = new Set();
 let dashQueued = false;
-const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, brake: false, climbT: 0 };
-const STICK_R = 52;
+const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, brake: false, boost: false };
+const TOUCH_STICK_R = CONTROL_V4.TOUCH_STICK_R;
 
-/* SB-028 pointer-lock mouse aim. Clicking the canvas while flying captures the
-   pointer; mouse deltas feed a self-centring virtual stick (aim.x/aim.y) that
-   adds to the keyboard stick. Esc releases (the browser owns that), and the HUD
-   chip mirrors the state. Sensitivity setting scales the deltas. */
-const aim = { x: 0, y: 0 };
-const MOUSE_SENS = 0.0045;   // stick units per pixel at sensitivity 1
-const AIM_DECAY = 2.4;       // 1/s return to centre when the mouse stops
-let pointerLocked = false;
-const aimChip = document.createElement("div");
-aimChip.className = "chip aim-chip";
-aimChip.id = "aim-chip";
-aimChip.hidden = true;
-// Top-left corner: the centred HUD row wraps under the mission chip on narrow
-// screens, so the aim state gets its own fixed spot (no CSS edit needed).
-aimChip.style.position = "fixed";
-aimChip.style.left = "max(12px, env(safe-area-inset-left))";
-aimChip.style.top = "max(12px, env(safe-area-inset-top))";
-aimChip.style.pointerEvents = "none";
-aimChip.style.zIndex = "6";
-aimChip.style.opacity = "0.92";
-document.body.append(aimChip);
-let aimChipText = "";
-const finePointer = (() => { try { return matchMedia("(pointer:fine)").matches; } catch { return true; } })();
-function syncAimChip() {
-  const show = finePointer && state === "playing" && !photoMode && !touch.active;
-  aimChip.hidden = !show;
-  const text = pointerLocked ? "🎯 MOUSE AIM · ESC" : "🖱 CLICK TO AIM";
-  if (aimChipText !== text) { aimChipText = text; aimChip.textContent = text; }
-}
-function requestAimLock() {
-  if (pointerLocked || photoMode) return;
-  try { const p = canvas.requestPointerLock?.(); p?.catch?.(() => {}); } catch {}
-}
-document.addEventListener("pointerlockchange", () => {
-  pointerLocked = document.pointerLockElement === canvas;
-  aim.x = 0; aim.y = 0;
-  document.body.classList.toggle("mouse-aim", pointerLocked);
-  syncAimChip();
+// One key, one job (§2.3). Aliases share an action; nothing owns two actions.
+const KEYMAP = Object.freeze({
+  KeyW: "pitchUp", ArrowUp: "pitchUp",
+  KeyS: "pitchDown", ArrowDown: "pitchDown",
+  KeyA: "yawLeft", ArrowLeft: "yawLeft",
+  KeyD: "yawRight", ArrowRight: "yawRight",
+  ShiftLeft: "boost", ShiftRight: "boost",
+  ControlLeft: "brake", ControlRight: "brake",
+  Space: "dash",
 });
-document.addEventListener("pointerlockerror", () => { pointerLocked = false; syncAimChip(); });
-addEventListener("mousemove", (e) => {
-  if (!pointerLocked) return;
-  const s = MOUSE_SENS * applied.sensitivity;
-  aim.x = THREE.MathUtils.clamp(aim.x + e.movementX * s, -1, 1);
-  aim.y = THREE.MathUtils.clamp(aim.y - e.movementY * s, -1, 1);
+const PADMAP = Object.freeze({
+  steerX: "left stick X", steerY: "left stick Y",
+  boost: "RT", brake: "LT", dash: "A / X", strike: "B", pause: "Start",
+  cameraX: "right stick X", cameraY: "right stick Y",
 });
-function releaseAimLock() {
-  try { if (document.pointerLockElement) document.exitPointerLock(); } catch {}
-}
-// Keep the on-screen control hint truthful for the v3 scheme (the line itself
-// is static HTML owned by SB-001; the copy ships with the input code here).
-{
-  const hint = document.querySelector(".hint");
-  if (hint) hint.textContent = "Auto-cruise · W/↑ throttle up · S/↓ brake · A/D or ←/→ turn · mouse aim: click · SPACE dash · P pause · F photo";
-  const note = document.querySelector("#overlay .controls-note");
-  if (note) note.innerHTML = "Auto-cruise flies forward · W/↑ throttle up · S/↓ brake · A/D or ←/→ turn · mouse aim: click canvas, Esc releases · SPACE/SHIFT dash<br>P pause · F photo mode · Touch: left thumb steers, double-tap climbs · right buttons dash/brake · gamepad stick matches";
-}
+
+/* SB-042 camera look: mouse drag / right stick / right-half drag. This block
+   writes ONLY the camera orbit offsets (consumed by updateCamera v4); it can
+   never touch ix/iy. Pointer lock and the CLICK TO AIM chip are gone. */
+let camDragId = null, camDragX = 0, camDragY = 0, camStickHeld = false;
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "mouse" || state !== "playing" || photoMode) return;
+  camDragId = e.pointerId; camDragX = e.clientX; camDragY = e.clientY;
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== camDragId) return;
+  const dx = e.clientX - camDragX, dy = e.clientY - camDragY;
+  camDragX = e.clientX; camDragY = e.clientY;
+  camYawOffset -= dx * CONTROL_V4.MOUSE_CAM_SENS;
+  camPitchOffset = THREE.MathUtils.clamp(camPitchOffset - dy * CONTROL_V4.MOUSE_CAM_SENS, -0.6, 0.6);
+});
+function endCamDrag(e) { if (e.pointerId === camDragId) camDragId = null; }
+canvas.addEventListener("pointerup", endCamDrag);
+canvas.addEventListener("pointercancel", endCamDrag);
 
 addEventListener("keydown", (e) => {
   // SB-027: the settings panel owns the keyboard while it is open (Esc closes).
@@ -953,15 +1203,19 @@ addEventListener("keydown", (e) => {
   }
   if (!e.repeat && code === "KeyF") { enterPhotoMode(); return; }
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) && state === "playing") e.preventDefault();
-  if (code === "Space" || code === "ShiftLeft" || code === "ShiftRight" || code === "KeyJ") {
+  // §2.3: SPACE is the only dash key (Shift is boost, Ctrl is brake now).
+  if (code === "Space") {
     if (!e.repeat && state === "playing") dashQueued = true;
   }
+  // SB-037: J is the strike key (the boss fight's attack input).
+  if (code === "KeyJ") {
+    if (!e.repeat && state === "playing") strikeQueued = true;
+  }
   if (!e.repeat && (code === "KeyP" || code === "Escape")) {
-    if (code === "Escape" && pointerLocked) return; // SB-028: Esc releases aim first, doesn't pause
     togglePause(); return;
   }
   if (!e.repeat && code === "KeyM") toggleMute();
-  if (!e.repeat && code === "Enter" && (state === "menu" || state === "over")) { startRun(); return; }
+  if (!e.repeat && (code === "Enter" || code === "Space") && (state === "menu" || state === "over")) { e.preventDefault(); startRun(); return; }
   keys.add(code);
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -970,26 +1224,22 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTransientInput(); if (state === "playing") pauseGame(); }
 });
 
-// Floating joystick: any touch press on the left ~55% of the canvas while
-// playing steers. SB-028: mouse presses engage pointer-lock aim instead, and a
-// double-tap on the stick half fires a climb pulse.
-let lastTapAt = 0, lastTapX = 0, lastTapY = 0;
+// Floating joystick: any touch press on the left 60% of the canvas while
+// playing steers (§2.3). The stick is a screen-space intent source; the touch
+// deadzone/saturation math is applied in readInput. No double-tap gesture.
 canvas.addEventListener("pointerdown", (e) => {
   sound.resume();
   if (photoMode) { photoPointerDown(e); return; } // SB-017: drag orbits (mouse + touch)
   if (state !== "playing" || touch.active) return;
-  if (e.pointerType === "mouse") { requestAimLock(); return; } // SB-028: mouse aims, never strafes
-  if (e.clientX > innerWidth * 0.55) return; // right thumb owns dash/brake buttons
-  const now = performance.now();
-  if (now - lastTapAt < 320 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 90) touch.climbT = 0.75;
-  lastTapAt = now; lastTapX = e.clientX; lastTapY = e.clientY;
+  if (e.pointerType === "mouse") return; // mouse is camera look only (§2.3)
+  if (e.clientX > innerWidth * 0.6) return; // right thumb owns dash/brake/boost buttons
   touch.active = true; touch.id = e.pointerId;
   touch.ox = e.clientX; touch.oy = e.clientY;
   touch.mx = 0; touch.my = 0;
   if (e.pointerType === "touch" || e.pointerType === "pen") document.body.classList.add("touch");
-  els.stick.classList.add("on");
-  els.stick.style.transform = `translate(${touch.ox - 57}px, ${touch.oy - 57}px)`;
-  els.stickKnob.style.transform = "translate(-50%,-50%)";
+  els.stick?.classList.add("on");
+  if (els.stick) els.stick.style.transform = `translate(${touch.ox - TOUCH_STICK_R}px, ${touch.oy - TOUCH_STICK_R}px)`;
+  if (els.stickKnob) els.stickKnob.style.transform = "translate(-50%,-50%)";
   try { canvas.setPointerCapture(e.pointerId); } catch {}
 });
 canvas.addEventListener("pointermove", (e) => {
@@ -997,16 +1247,17 @@ canvas.addEventListener("pointermove", (e) => {
   if (!touch.active || e.pointerId !== touch.id) return;
   let dx = e.clientX - touch.ox, dy = e.clientY - touch.oy;
   const len = Math.hypot(dx, dy);
-  if (len > STICK_R) { dx = dx / len * STICK_R; dy = dy / len * STICK_R; }
-  touch.mx = dx / STICK_R;
-  touch.my = -dy / STICK_R;
-  els.stickKnob.style.transform = `translate(-50%,-50%) translate(${dx}px,${dy}px)`;
+  if (len > TOUCH_STICK_R) { dx = dx / len * TOUCH_STICK_R; dy = dy / len * TOUCH_STICK_R; }
+  // Raw stick [-1,1]; deadzone/saturation/curve happen once, in readInput.
+  touch.mx = dx / TOUCH_STICK_R;
+  touch.my = -dy / TOUCH_STICK_R;
+  if (els.stickKnob) els.stickKnob.style.transform = `translate(-50%,-50%) translate(${dx}px,${dy}px)`;
 });
 function endStick(e) {
   if (photoMode) { photoPointerUp(e); return; } // SB-017
   if (e.pointerId !== touch.id) return;
   touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0;
-  els.stick.classList.remove("on");
+  els.stick?.classList.remove("on");
 }
 canvas.addEventListener("pointerup", endStick);
 canvas.addEventListener("pointercancel", endStick);
@@ -1026,10 +1277,12 @@ function bindHoldButton(el, onDown, onUp) {
 }
 bindHoldButton(els.dashBtn, () => { if (state === "playing" && !photoMode) dashQueued = true; }); // SB-017: frozen in photo
 bindHoldButton(els.brakeBtn, () => { touch.brake = true; }, () => { touch.brake = false; });
+if (els.boostBtn) bindHoldButton(els.boostBtn, () => { touch.boost = true; }, () => { touch.boost = false; });
+// SB-037: touch STRIKE button (queued like J; the hero owns the commitment).
+if (els.strikeBtn) bindHoldButton(els.strikeBtn, () => { if (state === "playing" && !photoMode) strikeQueued = true; });
 
-// Gamepad: the left stick is the same control as WASD/arrows (up = climb +
-// cruise, down = dive + brake), A/X dashes, B/LT brakes, RT overrides the
-// brake, Start pauses. No separate thrust button is needed: cruise is baseline.
+// Gamepad §2.3: left stick steers, RT boosts, LT brakes, A/X dashes, B strikes,
+// Start pauses, right stick moves the camera (never the steering intent).
 const padPrev = [];
 function pollGamepadEdges() {
   let pad = null;
@@ -1039,109 +1292,331 @@ function pollGamepadEdges() {
   const edge = (i) => { const on = pressed(i); const was = !!padPrev[i]; padPrev[i] = on; return on && !was; };
   if (edge(9) || edge(8)) togglePause();
   if ((edge(0) || edge(3)) && state === "playing") dashQueued = true;
+  if (edge(2) && state === "playing") strikeQueued = true; // SB-037: B strikes
   return pad;
 }
 const PAD_DEADZONE = 0.12;
+function padRaw(pad, i) {
+  const v = pad?.axes?.[i];
+  return Number.isFinite(v) ? THREE.MathUtils.clamp(v, -1, 1) : 0;
+}
 function padAxis(pad, i) {
   const v = pad?.axes?.[i] || 0;
   const a = Math.abs(v);
   if (a <= PAD_DEADZONE) return 0;
   // Rescale past the deadzone so the stick stays continuous: no jitter at
-  // rest, no jump when it leaves the deadzone.
+  // rest, no jump when it leaves the deadzone. (Photo-mode orbit uses this;
+  // the flight stick goes through shapeStick for the §2.7 curve instead.)
   return Math.sign(v) * Math.min(1, (a - PAD_DEADZONE) / (1 - PAD_DEADZONE));
 }
+// Touch-stick math (§2.7): deadzone -> rescale to saturation -> expo curve.
+// Direction is preserved; magnitude is the curved radius. Reused object.
+const _stick = { x: 0, y: 0, mag: 0 };
+function shapeStick(x, y, deadzone) {
+  const mag = Math.hypot(x, y);
+  if (!(mag > deadzone)) { _stick.x = 0; _stick.y = 0; _stick.mag = 0; return _stick; }
+  const span = Math.max(1e-6, CONTROL_V4.STICK_SATURATION - deadzone);
+  const n = Math.min(1, (mag - deadzone) / span);
+  const curved = Math.pow(n, CONTROL_V4.STICK_CURVE_EXP);
+  _stick.x = (x / mag) * curved;
+  _stick.y = (y / mag) * curved;
+  _stick.mag = curved;
+  return _stick;
+}
 // SB-009: reused input object (hero.update reads it synchronously) instead of
-// one fresh object literal per frame. SB-021: mz is the canonical forward axis
-// (+1 cruise, -1 brake); hero.js consumes the thrust/brake booleans derived
-// from it, so every source produces the identical canonical input.
-const _input = { mx: 0, my: 0, mz: 0, throttle: 0, thrust: false, dash: false, brake: false };
-// SB-021: one linear ramp for every source. A neutral->full steer swing takes
-// TURN seconds (120-150ms feel window), so a tap is a nudge and a hold reaches
-// full authority; the forward axis uses ACCEL forward and DRAG into the brake.
+// one fresh object literal per frame. Exactly the §2.2 contract fields - the
+// pre-SB-043 bridge (mx/my/throttle/thrust) is gone now that hero v3 consumes
+// only these five.
+const _input = { ix: 0, iy: 0, boost: false, brake: false, dash: false };
+let ixSm = 0, iySm = 0, lastSteerSource = "keys";
+// §2.1: one linear smoothing stage for every source (INPUT_RAMP seconds
+// neutral -> full). No second ramp, no per-source filter.
 function rampTo(cur, target, step) {
   return cur + Math.max(-step, Math.min(step, target - cur));
 }
 function readInput(dt = 0) {
   const pad = pollGamepadEdges();
   const d = Math.max(0, dt);
-
-  // SB-028: mouse aim is a self-centring stick: flick to turn, release to level.
-  if (pointerLocked) { const dec = Math.exp(-AIM_DECAY * d); aim.x *= dec; aim.y *= dec; }
-
-  // ---- raw target: screen/camera-relative steer (right = +mx turn, up = +my climb) ----
-  // WASD and arrows are EXACT aliases: each direction checks both key sets in
-  // the same expression, so W≡↑, S≡↓, A≡←, D≡→ by construction.
   const held = (...codes) => codes.some((c) => keys.has(c));
-  let tx = (held("KeyD", "ArrowRight") ? 1 : 0) - (held("KeyA", "ArrowLeft") ? 1 : 0);
-  let ty = (held("KeyW", "ArrowUp") ? 1 : 0) - (held("KeyS", "ArrowDown") ? 1 : 0);
-  if (touch.active) { tx = touch.mx; ty = touch.my; } // absolute stick replaces the digital sum
-  if (touch.climbT > 0) { touch.climbT = Math.max(0, touch.climbT - d); ty = Math.max(ty, 1); } // SB-028 double-tap climbs
-  tx = THREE.MathUtils.clamp(tx + aim.x + padAxis(pad, 0), -1, 1);
-  ty = THREE.MathUtils.clamp(ty + aim.y - padAxis(pad, 1), -1, 1);
 
-  // ---- brake axis [0,1]: S/↓ (or any stick pulled down), BRK, pad B/LT ----
-  let brakeAxis = Math.max(0, -ty);
-  if (held("KeyS", "ArrowDown")) brakeAxis = Math.max(brakeAxis, 1);
-  if (touch.brake) brakeAxis = Math.max(brakeAxis, 1);
-  const padBrake = Math.max(pad?.buttons[1]?.value || 0, pad?.buttons[6]?.value || 0);
-  if (pad?.buttons[1]?.pressed) brakeAxis = Math.max(brakeAxis, 1);
-  brakeAxis = Math.max(brakeAxis, padBrake);
-  const padThrottle = (pad?.buttons[7]?.value || 0) > 0.25;
-  if (padThrottle) brakeAxis = 0; // RT powers out of a brake
+  // ---- ONE source of ix/iy: touch stick > gamepad left stick > keys ----
+  let rawX = 0, rawY = 0;
+  if (touch.active) {
+    const s = shapeStick(touch.mx, touch.my, CONTROL_V4.STICK_DEADZONE_TOUCH);
+    rawX = s.x; rawY = s.y; lastSteerSource = "touch";
+  } else {
+    const px = padRaw(pad, 0), py = -padRaw(pad, 1); // pad up = +iy
+    if (Math.hypot(px, py) > 0) {
+      const s = shapeStick(px, py, CONTROL_V4.STICK_DEADZONE_PAD);
+      rawX = s.x; rawY = s.y; lastSteerSource = "gamepad";
+    } else {
+      rawX = (held("KeyD", "ArrowRight") ? 1 : 0) - (held("KeyA", "ArrowLeft") ? 1 : 0);
+      rawY = (held("KeyW", "ArrowUp") ? 1 : 0) - (held("KeyS", "ArrowDown") ? 1 : 0);
+      lastSteerSource = "keys";
+    }
+  }
+  // SB-026 x SB-027 settings: sensitivity scales the intent, invertY flips only
+  // the vertical steer axis.
+  rawX = THREE.MathUtils.clamp(rawX * applied.sensitivity, -1, 1);
+  rawY = THREE.MathUtils.clamp((applied.invertY ? -rawY : rawY) * applied.sensitivity, -1, 1);
 
-  // ---- canonical ramp + cap ----
-  const turnStep = d / TURN;
-  // Brake-first: while braking, the downward steer fades out so S/↓ stops you
-  // instead of power-diving into the street (hover assist then settles y).
-  // SB-026 x SB-027: sensitivity scales every steer source; invert Y flips the
-  // steer axis only (the brake axis stays physical: down still brakes).
-  const sens = applied.sensitivity;
-  const steerYRaw = applied.invertY ? -ty : ty;
-  const steerY = THREE.MathUtils.clamp(steerYRaw * sens, -1, 1) * (1 - brakeAxis);
-  steer.mx = rampTo(steer.mx, THREE.MathUtils.clamp(tx * sens, -1, 1), turnStep);
-  steer.my = rampTo(steer.my, steerY, turnStep);
-  const mag = Math.hypot(steer.mx, steer.my);
-  if (mag > MAX_SPEED) { steer.mx *= MAX_SPEED / mag; steer.my *= MAX_SPEED / mag; }
-  // Forward axis: 0 brake = MAX_SPEED cruise, 0.5 = neutral, 1 = full brake (-1).
-  // SB-028: W/↑ (or RT) is throttle-up past cruise; S/↓ brakes as before.
-  let mzTarget = MAX_SPEED - (MAX_SPEED + 1) * brakeAxis;
-  if (held("KeyW", "ArrowUp") || padThrottle) mzTarget = Math.min(MAX_THROTTLE, mzTarget + THROTTLE_BOOST);
-  steer.mz = rampTo(steer.mz, mzTarget, d * (mzTarget > steer.mz ? ACCEL : DRAG));
+  // ---- assist funnel (§2.4) bends the desired direction, never fights ----
+  const fun = applyFunnelToIntent(rawX, rawY);
+  let ixT = fun.ix, iyT = fun.iy;
 
-  _input.mx = steer.mx;
-  _input.my = steer.my;
-  _input.mz = steer.mz;
-  _input.throttle = steer.mz; // SB-028: true throttle axis for the flight spring
-  _input.thrust = steer.mz > 0.02; // auto-forward cruise baseline: true unless braking
-  _input.brake = steer.mz < -0.02;
-  _input.dash = dashQueued;
+  // ---- ground assist (§2.4): gentle pitch-up below y=5, no hard floor ----
+  const lowAlt = state === "playing" && hero.position.y < GROUND_ASSIST_Y;
+  if (lowAlt) {
+    const low01 = 1 - THREE.MathUtils.clamp(hero.position.y / GROUND_ASSIST_Y, 0, 1);
+    iyT = THREE.MathUtils.clamp(iyT + (GROUND_PITCH_UP * d * low01) / CONTROL_V4.PITCH_ARC_MAX, -1, 1);
+  }
+
+  // ---- ONE 90 ms ramp into the frozen contract ----
+  const step = d / CONTROL_V4.INPUT_RAMP;
+  ixSm = rampTo(ixSm, ixT, step);
+  iySm = rampTo(iySm, iyT, step);
+
+  // §2.3: right stick / mouse drag move the CAMERA only - never ix/iy.
+  const rx = padRaw(pad, 2), ry = padRaw(pad, 3);
+  camStickHeld = Math.abs(rx) > 0 || Math.abs(ry) > 0;
+  if (camStickHeld) {
+    camYawOffset -= rx * 2.2 * d;
+    camPitchOffset = THREE.MathUtils.clamp(camPitchOffset - ry * 1.6 * d, -0.6, 0.6);
+  }
+
+  // ---- buttons: each key does exactly one job (§2.3) ----
+  const padBoost = (pad?.buttons[7]?.value || 0) > 0.25;
+  const padBrake = (pad?.buttons[6]?.value || 0) > 0.25 || !!pad?.buttons[6]?.pressed;
+  const boost = held("ShiftLeft", "ShiftRight") || padBoost || touch.boost;
+  const touchHardTurn = touch.active && Math.hypot(touch.mx, touch.my) > 0.85;
+  const brake = held("ControlLeft", "ControlRight") || padBrake || touch.brake || (touchHardTurn && !boost);
+
+  _input.ix = ixSm; _input.iy = iySm;
+  _input.boost = boost; _input.brake = brake; _input.dash = dashQueued;
+  // QA/compat mirror of the canonical steer (getState().steer).
+  steer.mx = ixSm; steer.my = iySm; steer.mz = 1;
   return _input;
 }
 
-/* ---------------- Camera v3: spring chase + bank + FOV + collision ----------------
-   SB-028. The chase spring runs on the hero's horizontal heading with full-vector
-   velocity feed-forward (no steady-state lag), looks ahead along hero.forward,
-   banks with the measured turn rate, widens FOV with speed (bounded), and is
-   collision-free: every frame the hero->camera segment is sampled against
-   world.collideSphere and the camera pulls in before the first tower. */
+/* ---------------- SB-042: assist, funnel, pity ramp, swept ring capture ----------------
+   Assist is a nudge, never a magnet (§2.4):
+   - funnel: bend the desired direction toward the next un-taken ring inside
+     14 u / 28° when the player is not steering >60° away;
+   - capture radius follows the effective level: OFF 3.0 / LIGHT 3.4 / STRONG 3.8;
+   - pity: 3 consecutive judged misses raise the effective level one step for
+      the next 3 rings, then it decays. Never surfaced in the HUD.
+   SB-044: the base level now lives in meta SETTINGS (settings.assist, default
+   LIGHT) and is read on boot; the old standalone localStorage key is migrated
+   by loadMeta(). */
+const ASSIST_LEVELS = ["OFF", "LIGHT", "STRONG"];
+const ASSIST_RANK = { OFF: 0, LIGHT: 1, STRONG: 2 };
+const ASSIST_CAPTURE_R = { OFF: 3.0, LIGHT: 3.4, STRONG: 3.8 };
+const ASSIST_FUNNEL = { OFF: 0, LIGHT: 0.25, STRONG: 0.45 };
+const FUNNEL_RANGE = 14;
+const FUNNEL_CONE = THREE.MathUtils.degToRad(28);
+const FUNNEL_AWAY = THREE.MathUtils.degToRad(60);
+const PITY_MISSES = 3;
+const PITY_RINGS = 3;
+const MISS_JUDGE_R = 10;      // plane crossings further out are not judged
+const RING_PLANE_TOL = 1.5;
+const RING_FALLBACK_R = 3.4;  // defensive until SB-040 exposes ring.radius
+const GROUND_ASSIST_Y = 5;
+const GROUND_PITCH_UP = 1.5;  // rad/s of pitch-up below y=5
+
+let assistBase = "LIGHT";
+let assistPityRings = 0;   // rings left on the pity boost
+let assistMissStreak = 0;  // consecutive judged misses
+function readAssistSetting() {
+  try { return getSetting(meta, "assist") || "LIGHT"; } catch { return "LIGHT"; }
+}
+function assistEffective() {
+  const rank = ASSIST_RANK[assistBase] ?? 1;
+  return ASSIST_LEVELS[Math.min(2, rank + (assistPityRings > 0 ? 1 : 0))];
+}
+function captureRadius() { return ASSIST_CAPTURE_R[assistEffective()] ?? 3.4; }
+function setAssist(level, persist = true) {
+  if (!ASSIST_LEVELS.includes(level)) return false;
+  assistBase = level;
+  assistPityRings = 0; assistMissStreak = 0;
+  if (persist) {
+    setSetting(meta, "assist", level);
+    saveMeta(meta);
+  }
+  return true;
+}
+function noteRingMiss() {
+  addFlow(FLOW.RING_MISS); // §3.2: ring missed -4
+  if (assistPityRings > 0) { assistPityRings--; return; } // a miss spends pity too
+  assistMissStreak++;
+  if (assistMissStreak >= PITY_MISSES) { assistPityRings = PITY_RINGS; assistMissStreak = 0; }
+}
+function noteRingHit() {
+  assistMissStreak = 0;
+  if (assistPityRings > 0) assistPityRings--;
+}
+
+// --- hero-relative intent basis (the mouse camera can never move ix/iy) ---
+const _heroFlat = new THREE.Vector3();
+const _heroUp = new THREE.Vector3();
+const _intentDir = new THREE.Vector3();
+const _ringDir = new THREE.Vector3();
+const _bentDir = new THREE.Vector3();
+const _intentResult = { ix: 0, iy: 0 };
+function heroBasis() {
+  _heroFlat.set(hero.forward.x, 0, hero.forward.z);
+  if (_heroFlat.lengthSq() < 1e-6) _heroFlat.set(0, 0, -1);
+  _heroFlat.normalize();
+  _heroUp.crossVectors(hero._right, hero.forward).normalize();
+}
+function intentToDir(ix, iy, out) {
+  out.copy(hero.forward);
+  out.applyAxisAngle(_heroUp, -ix * CONTROL_V4.YAW_ARC_MAX);
+  out.applyAxisAngle(hero._right, iy * CONTROL_V4.PITCH_ARC_MAX);
+  return out.normalize();
+}
+function dirToIntent(dir, out) {
+  const x = dir.dot(hero._right);
+  const pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
+  out.ix = THREE.MathUtils.clamp(Math.atan2(x, dir.dot(_heroFlat)) / CONTROL_V4.YAW_ARC_MAX, -1, 1);
+  out.iy = THREE.MathUtils.clamp(pitch / CONTROL_V4.PITCH_ARC_MAX, -1, 1);
+  return out;
+}
+function nearestRing() {
+  let best = null, bestD = Infinity;
+  for (const r of world.rings || []) {
+    if (!r || r.taken) continue;
+    const p = itemPos(r);
+    if (!p) continue;
+    const d = p.distanceTo(hero.position);
+    if (d < bestD) { bestD = d; best = r; }
+  }
+  return best ? { ring: best, pos: itemPos(best), dist: bestD } : null;
+}
+function applyFunnelToIntent(ix, iy) {
+  _intentResult.ix = ix; _intentResult.iy = iy;
+  const strength = ASSIST_FUNNEL[assistEffective()] || 0;
+  if (strength <= 0 || state !== "playing") return _intentResult;
+  const near = nearestRing();
+  if (!near || !near.pos || near.dist > FUNNEL_RANGE) return _intentResult;
+  heroBasis();
+  _ringDir.copy(near.pos).sub(hero.position).normalize();
+  const headingAngle = hero.forward.angleTo(_ringDir);
+  if (headingAngle > FUNNEL_CONE) return _intentResult;
+  intentToDir(ix, iy, _intentDir);
+  if (_intentDir.angleTo(_ringDir) > FUNNEL_AWAY) return _intentResult; // player said no
+  const alignment = Math.max(0, Math.cos(headingAngle));
+  const w = strength * (1 - near.dist / FUNNEL_RANGE) * alignment;
+  if (w <= 1e-4) return _intentResult;
+  _bentDir.copy(_intentDir).lerp(_ringDir, Math.min(1, w)).normalize();
+  return dirToIntent(_bentDir, _intentResult);
+}
+
+// --- swept ring capture (§2.5): plane crossing, not a point sphere ---
+const _prevHeroPos = new THREE.Vector3();
+const _heroPosNow = new THREE.Vector3();
+const _ringNormal = new THREE.Vector3();
+const _ringSeg = new THREE.Vector3();
+const _ringCross = new THREE.Vector3();
+function ringRadiusOf(r) {
+  return Number.isFinite(r?.radius) && r.radius > 0 ? r.radius : RING_FALLBACK_R;
+}
+// Returns { hit, r, crossed }. r = distance from ring centre at the crossing.
+function sweptRingCross(r, p0, p1, captureR) {
+  const C = itemPos(r);
+  if (!C) return { hit: false, r: Infinity, crossed: false };
+  if (r.mesh) r.mesh.getWorldDirection(_ringNormal);
+  else _ringNormal.set(0, 0, 1);
+  const d0 = _ringSeg.copy(p0).sub(C).dot(_ringNormal);
+  const d1 = _ringSeg.copy(p1).sub(C).dot(_ringNormal);
+  let t = -1;
+  if ((d0 <= 0 && d1 >= 0) || (d0 >= 0 && d1 <= 0)) {
+    if (d0 !== d1) t = d0 / (d0 - d1);
+    else t = 1;
+  } else if (Math.abs(d1) < RING_PLANE_TOL && Math.abs(d1) < Math.abs(d0) - 1e-6) {
+    t = 1; // within the plane tolerance and still moving toward the plane
+  }
+  if (t < 0) return { hit: false, r: Infinity, crossed: false };
+  _ringCross.copy(p0).lerp(p1, THREE.MathUtils.clamp(t, 0, 1));
+  const rAt = _ringCross.distanceTo(C);
+  return { hit: rAt <= captureR, r: rAt, crossed: true };
+}
+function captureRing(r) {
+  r.taken = true;
+  r._pityCounted = true;
+  if (r.mesh) r.mesh.visible = false;
+  noteRingHit();
+  world.onRing(r); // scores/effects through the existing bridge (guards _scored)
+  // Rings skipped in course order feed the NEXT ring's pity, not this one.
+  const idx = Number.isFinite(r.courseIndex) ? r.courseIndex : -1;
+  if (idx >= 0) for (const o of world.rings || []) {
+    if (!o || o === r || o.taken || o._pityCounted) continue;
+    if (Number.isFinite(o.courseIndex) && o.courseIndex < idx) { o._pityCounted = true; noteRingMiss(); }
+  }
+}
+function resetRingJudge() {
+  assistPityRings = 0; assistMissStreak = 0;
+  for (const r of world.rings || []) { if (r) r._pityCounted = false; }
+  _prevHeroPos.copy(hero.position);
+}
+function updateRingCapture() {
+  if (state !== "playing") { _prevHeroPos.copy(hero.position); return; }
+  _heroPosNow.copy(hero.position);
+  const capR = captureRadius();
+  for (const r of world.rings || []) {
+    if (!r || r.taken) continue;
+    const res = sweptRingCross(r, _prevHeroPos, _heroPosNow, capR);
+    if (!res.crossed) continue;
+    if (res.hit) captureRing(r);
+    else if (!r._pityCounted && res.r <= MISS_JUDGE_R) { r._pityCounted = true; noteRingMiss(); }
+  }
+  _prevHeroPos.copy(_heroPosNow);
+}
+
+/* ---------------- Camera v4 (§2.6): horizon-locked, path-framed chase ----------------
+   The camera is a tool with a job: keep the hero and the next ring framed, stay
+   behind the line, and never move the horizon under the player's hands.
+   - bank is always 0 (the hero banks, not the frame) - CAM_BANK 0;
+   - position chases blend(hero forward, toward next ring, 0.35), clamped ±35°;
+   - look-at = hero + forward*6 + next-ring direction*3;
+   - distance 9.5 + 2.5·speedN, height 3.2 + 0.8·speedN, spring K26/D11;
+   - FOV 58 (+ user offset) + 8·speedN + dash kick, hard bounds 50-78;
+   - shake budget 0.35 max; handheld drift only at idle, never while steering;
+   - threading a ring is impact, not shake: 1-frame FOV -2 and a 2 u push-in;
+   - tower pull-in from v3 is kept as-is (it was good engineering). */
 const camPos = new THREE.Vector3(0, 18, 22);
 const camVel = new THREE.Vector3();
 const _desired = new THREE.Vector3();
 const _look = new THREE.Vector3();
 const _normal = new THREE.Vector3();
 const _camFwd = new THREE.Vector3();
+const _camPathFwd = new THREE.Vector3();
 const _camDir = new THREE.Vector3();
 const _camProbe = new THREE.Vector3();
 const _camAnchor = new THREE.Vector3();
 const _camNormal = new THREE.Vector3();
-const CAM_K = 20, CAM_DAMP = 8;      // spring stiffness / damping
+const _camOffset = new THREE.Vector3();
+const _camRingDir = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _qaDir = new THREE.Vector3(); // SB-042 QA teleport helper
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const CAM_DIST = 9.5, CAM_DIST_SPEED = 2.5;
+const CAM_HEIGHT = 3.2, CAM_HEIGHT_SPEED = 0.8;
+const CAM_SPRING_K = 26, CAM_DAMP = 11;
 const CAM_RADIUS = 0.9;              // clearance sphere used for the pull-in
 const CAM_MIN_DIST = 2.6;            // closest the camera may be dragged in
-const CAM_STEPS = 9;                // samples along the hero->camera segment
-const CAM_BASE_FOV = 2;              // flight framing offset on top of the FOV setting
-const CAM_SPEED_FOV = 14;            // max speed kick
-const FOV_MIN = 48, FOV_MAX = 98;    // hard bounds: the kick can never run away
-let prevCamYaw = 0, camTurnRate = 0;
+const CAM_STEPS = 9;                 // samples along the hero->camera segment
+const CAM_LOOKAHEAD = 6.0;
+const CAM_RING_LOOK = 3.0;
+const CAM_PATH_BLEND = 0.35;
+const CAM_PATH_CLAMP = THREE.MathUtils.degToRad(35);
+const CAM_PATH_RESPONSE = 7;
+const CAM_FOV_BASE = 58, CAM_FOV_SPEED = 8, CAM_FOV_DASH = 4;
+const CAM_FOV_MIN = 50, CAM_FOV_MAX = 78;
+const CAM_SHAKE_MAX = 0.35;
+const CAM_SPEED_REF = 60;
+let camYawOffset = 0, camPitchOffset = 0; // optional look, auto-recenters (§2.3)
+let camPathDelta = 0;                    // smoothed path-framing bend (rad)
+let camPush = 0, fovImpact = 0;          // ring impact: 2 u push-in, 1-frame FOV -2
 let camPullIns = 0, camSafetyPushes = 0; // QA counters (window.__skybound.getCameraAudit)
 let qaCamAudit = false, qaCamTowerHits = 0, qaCamFrames = 0, qaCamMaxPush = 0;
 
@@ -1149,12 +1624,12 @@ function snapCamera() {
   _camFwd.set(hero.forward.x, 0, hero.forward.z);
   if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
   _camFwd.normalize();
-  camPos.copy(hero.position).addScaledVector(_camFwd, -11);
-  camPos.y = hero.position.y + 4.5;
+  camPos.copy(hero.position).addScaledVector(_camFwd, -CAM_DIST);
+  camPos.y = hero.position.y + CAM_HEIGHT;
   camVel.set(0, 0, 0);
   camera.position.copy(camPos);
-  prevCamYaw = Math.atan2(-hero.forward.x, -hero.forward.z);
-  camTurnRate = 0;
+  camPathDelta = 0;
+  camPush = 0; fovImpact = 0;
 }
 // Pull the camera in along the hero->camera segment before it enters a tower.
 function cameraCollision(anchor, target) {
@@ -1177,22 +1652,57 @@ function cameraCollision(anchor, target) {
 }
 function updateCamera(dt) {
   const speed = hero.velocity.length();
-  const speedN = Math.min(1, speed / 50);
-  const dist = 10.5 + speedN * 4;
-  const height = 4.2 + speedN * 1.4;
+  const speedN = Math.min(1, speed / CAM_SPEED_REF);
   // Chase the horizontal heading: a steep climb must not drag the camera into
   // the street, so the offset uses forward flattened on Y.
   _camFwd.set(hero.forward.x, 0, hero.forward.z);
   if (_camFwd.lengthSq() < 1e-6) _camFwd.set(0, 0, -1);
   _camFwd.normalize();
-  // Anchor behind the heading + above the hero; velocity feed-forward cancels
-  // the spring's steady-state lag on every axis (SB-009 did z only).
-  _desired.copy(hero.position).addScaledVector(_camFwd, -dist);
-  _desired.y = Math.max(2.4, hero.position.y + height);
-  _desired.addScaledVector(hero.velocity, (CAM_DAMP / CAM_K) * 0.55);
-  camVel.x += ((_desired.x - camPos.x) * CAM_K - camVel.x * CAM_DAMP) * dt;
-  camVel.y += ((_desired.y - camPos.y) * CAM_K - camVel.y * CAM_DAMP) * dt;
-  camVel.z += ((_desired.z - camPos.z) * CAM_K - camVel.z * CAM_DAMP) * dt;
+
+  // --- path framing: bend toward the next ring, clamped, eased ---
+  const next = nearestRing();
+  let targetDelta = 0;
+  if (next && next.pos) {
+    _camRingDir.copy(next.pos).sub(hero.position);
+    _camRingDir.y = 0;
+    if (_camRingDir.lengthSq() > 1e-6) {
+      _camRingDir.normalize();
+      const crossY = _camFwd.z * _camRingDir.x - _camFwd.x * _camRingDir.z;
+      const delta = Math.atan2(crossY, _camFwd.dot(_camRingDir));
+      targetDelta = THREE.MathUtils.clamp(delta, -CAM_PATH_CLAMP, CAM_PATH_CLAMP) * CAM_PATH_BLEND;
+    }
+  }
+  camPathDelta += (targetDelta - camPathDelta) * (1 - Math.exp(-CAM_PATH_RESPONSE * dt));
+  const pc = Math.cos(camPathDelta), ps = Math.sin(camPathDelta);
+  _camPathFwd.set(_camFwd.x * pc + _camFwd.z * ps, 0, -_camFwd.x * ps + _camFwd.z * pc).normalize();
+
+  // --- optional camera look (mouse drag / right stick); auto-recenters ---
+  if (camDragId === null && !camStickHeld) {
+    const recenter = 1 - Math.exp(-CONTROL_V4.CAM_RECENTER_RATE * dt);
+    camYawOffset += (0 - camYawOffset) * recenter;
+    camPitchOffset += (0 - camPitchOffset) * recenter;
+  }
+
+  // --- desired chase position: closer + calmer ---
+  camPush *= Math.exp(-12 * dt);
+  if (applied.reducedMotion) camPush = 0;
+  const dist = CAM_DIST + CAM_DIST_SPEED * speedN - camPush;
+  const height = CAM_HEIGHT + CAM_HEIGHT_SPEED * speedN;
+  _camOffset.copy(_camPathFwd).multiplyScalar(-dist);
+  _camOffset.y = height;
+  if (camYawOffset) _camOffset.applyAxisAngle(WORLD_UP, camYawOffset);
+  if (camPitchOffset) {
+    _camRight.crossVectors(_camPathFwd, WORLD_UP);
+    _camOffset.applyAxisAngle(_camRight, camPitchOffset);
+  }
+  _desired.copy(hero.position).add(_camOffset);
+  _desired.y = Math.max(2.4, _desired.y);
+  // Full-vector velocity feed-forward cancels the spring's steady-state lag
+  // at speed: lag = v·D/K, so feed exactly D/K of the velocity.
+  _desired.addScaledVector(hero.velocity, CAM_DAMP / CAM_SPRING_K);
+  camVel.x += ((_desired.x - camPos.x) * CAM_SPRING_K - camVel.x * CAM_DAMP) * dt;
+  camVel.y += ((_desired.y - camPos.y) * CAM_SPRING_K - camVel.y * CAM_DAMP) * dt;
+  camVel.z += ((_desired.z - camPos.z) * CAM_SPRING_K - camVel.z * CAM_DAMP) * dt;
   camPos.addScaledVector(camVel, dt);
   if (camPos.y < 1.6) camPos.y = 1.6;
   // Tower-safe pull-in (raycast-less: sphere samples along the segment).
@@ -1218,41 +1728,48 @@ function updateCamera(dt) {
   }
 
   camera.position.copy(camPos);
-  if (shake > 0.01) {
-    camera.position.x += (Math.random() - 0.5) * shake * 0.9;
-    camera.position.y += (Math.random() - 0.5) * shake * 0.9;
+  // --- shake: a budgeted, temporary modifier (never a permanent ride) ---
+  const shakeNow = applied.reducedMotion ? 0 : shake;
+  if (shakeNow > 0.01) {
+    camera.position.x += (Math.random() - 0.5) * shakeNow * 0.6;
+    camera.position.y += (Math.random() - 0.5) * shakeNow * 0.6;
   }
-  // Look ahead along the nose (plus a dash of velocity): read where you're going.
-  _look.copy(hero.position).addScaledVector(hero.forward, 7).addScaledVector(hero.velocity, 0.12);
+  // --- look-at: hero + forward*6 + next-ring direction*3 ---
+  _look.copy(hero.position).addScaledVector(hero.forward, CAM_LOOKAHEAD);
+  if (next && next.pos) {
+    _camRingDir.copy(next.pos).sub(hero.position).normalize();
+    _look.addScaledVector(_camRingDir, CAM_RING_LOOK);
+  }
   _look.y += 1.1;
   camera.lookAt(_look);
-  // Bank into the turn: measured yaw rate (heading change), smoothed, so the
-  // horizon tilts with the actual turn instead of raw key state.
-  const yawNow = Math.atan2(-hero.forward.x, -hero.forward.z);
-  let dy = yawNow - prevCamYaw;
-  if (dy > Math.PI) dy -= Math.PI * 2; else if (dy < -Math.PI) dy += Math.PI * 2;
-  prevCamYaw = yawNow;
-  if (dt > 0) camTurnRate += (dy / dt - camTurnRate) * (1 - Math.exp(-6 * dt));
-  mxSmooth += (readMx - mxSmooth) * (1 - Math.exp(-8 * dt));
-  const bankTarget = THREE.MathUtils.clamp(camTurnRate * 0.16 - mxSmooth * 0.05, -0.3, 0.3);
-  bank += (bankTarget - bank) * (1 - Math.exp(-6 * dt));
-  camera.rotateZ(bank);
-  // Subtle handheld drift at speed (deterministic sines, reduced-motion aware).
-  const drift = applied.reducedMotion ? 0 : speedN * 0.012;
+
+  // --- horizon locked: bank is always 0 (§2.6). The hero banks, not the frame. ---
+  bank = 0;
+  mxSmooth = 0;
+
+  // --- handheld drift only at idle, never while steering ---
+  const steering = Math.abs(_input.ix) + Math.abs(_input.iy) > 0.02;
+  const drift = (applied.reducedMotion || steering || speedN > 0.05) ? 0 : 0.008;
   if (drift > 0.001) {
     const tt = performance.now() * 0.001;
     camera.rotateX(Math.sin(tt * 7.3) * Math.sin(tt * 3.1) * drift);
     camera.rotateY(Math.sin(tt * 5.7 + 1.3) * Math.sin(tt * 2.9) * drift * 0.8);
   }
 
+  // --- FOV: 58 base (+ user setting offset) + 8·speedN + dash, bounds 50-78 ---
   fovKick = THREE.MathUtils.clamp(fovKick, -6, 10) * Math.exp(-3 * dt);
-  const targetFov = THREE.MathUtils.clamp(baseFov + CAM_BASE_FOV + speedN * CAM_SPEED_FOV + fovKick, FOV_MIN, FOV_MAX);
+  const impact = applied.reducedMotion ? 0 : fovImpact; fovImpact = 0; // exactly one frame
+  const fovBase = THREE.MathUtils.clamp(CAM_FOV_BASE + (applied.fov - 62), 50, 70);
+  const fovExtra = applied.reducedMotion ? 0 : speedN * CAM_FOV_SPEED + fovKick + impact;
+  const targetFov = THREE.MathUtils.clamp(fovBase + fovExtra, CAM_FOV_MIN, CAM_FOV_MAX);
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-8 * dt));
     camera.updateProjectionMatrix();
   }
-  shake *= Math.exp(-5 * dt);
+  shake *= Math.exp(-8 * dt);
 }
+// Ring threaded = impact, not shake (§2.6): one-frame FOV -2 and a 2 u push-in.
+function ringImpact() { fovImpact = -2; camPush = 2; }
 let readMx = 0;
 
 /* ---------------- SB-017 photo mode ----------------
@@ -1393,11 +1910,13 @@ canvas.addEventListener("wheel", (e) => {
   photoRadius = THREE.MathUtils.clamp(photoRadius * Math.exp(e.deltaY * 0.0012), PHOTO_R_MIN, PHOTO_R_MAX);
 }, { passive: false });
 function capturePhotoBlob() {
-  renderer.render(scene, camera); // render-on-demand (see section note), then read buffer in this task
+  // SB-033: render through the composer (bloom/grade included in the PNG);
+  // renderFrame falls back to the direct renderer when post is unavailable.
+  renderFrame(0);
   return new Promise((resolve) => { try { canvas.toBlob((b) => resolve(b), "image/png"); } catch { resolve(null); } });
 }
 function capturePhotoDataUrl() {
-  renderer.render(scene, camera);
+  renderFrame(0); // SB-033: same composer path as the downloaded PNG
   try { return canvas.toDataURL("image/png"); } catch { return null; }
 }
 async function capturePhoto() {
@@ -1462,9 +1981,17 @@ function stormFlash(intensity = 1) {
 }
 function onHazardHit(p) {
   stormHits++;
-  lastHazard = { kind: "hit", x: p.x, y: p.y, z: p.z, at: elapsed, comboBefore: combo };
+  lastHazard = { kind: "hit", x: p.x, y: p.y, z: p.z, at: elapsed, linkBefore: link };
+  _hazPoint.set(p.x, p.y, p.z);
+  if (absorbHit()) {
+    stormFlash(1.4);
+    if (typeof sound?.thunder === "function") sfx("thunder"); else sfx("smash");
+    return;
+  }
   score = Math.max(0, score - STORM_HIT_PENALTY);
-  combo = 1; comboT = 0; showCombo(false);
+  resetLink(); // §3.10: pursuer / lightning hit resets link
+  addFlow(FLOW.HIT); // §3.2: -40
+  contractHit();
   // Knockback impulse away from the strike point (upward bias so it reads).
   _normal.set(hero.position.x - p.x, hero.position.y - p.y + 0.75, hero.position.z - p.z);
   if (_normal.lengthSq() < 1e-4) _normal.set(0, 1, 0);
@@ -1472,7 +1999,6 @@ function onHazardHit(p) {
   hero.velocity.addScaledVector(_normal, 17);
   hero.velocity.y += 4;
   addShake(0.6);
-  _hazPoint.set(p.x, p.y, p.z);
   // SB-020 x SB-018: wire the flash into fx defensively (absent/renamed = no-op).
   try { fx.shockwave?.(_hazPoint, 0xcfe8ff); } catch {}
   try { fx.kick?.(0.7); } catch {}
@@ -1484,14 +2010,15 @@ function onHazardHit(p) {
 function onHazardNear(p) {
   stormNears++;
   lastHazard = { kind: "near", x: p.x, y: p.y, z: p.z, at: elapsed };
-  score += STORM_NEAR_BONUS;
-  refreshCombo(); // keeps a live chain alive, does not raise it
+  const bonus = STORM_NEAR_BONUS * (gearActive("stormChaser") ? 2 : 1);
+  score += bonus * scoreMult();
+  addFlow(FLOW.STORM_NEAR * (gearActive("stormChaser") ? 2 : 1)); // §3.2: storm bolt near +15
   addShake(0.12);
   _hazPoint.set(p.x, p.y, p.z);
   try { fx.shockwave?.(_hazPoint, 0xfff2a8); } catch {}
   try { fx.kick?.(0.15); } catch {}
-  popup(`NEAR BOLT +${STORM_NEAR_BONUS}`, _hazPoint, "great");
-  if (typeof sound?.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", combo);
+  popup(`NEAR BOLT +${bonus}`, _hazPoint, "great");
+  if (typeof sound?.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", link);
 }
 function updateHazards() {
   if (mode !== "storm" || state !== "playing") return;
@@ -1528,9 +2055,9 @@ function updateHazards() {
    re-read it every frame, never keep a record. Three reactions:
    - warning: within PURSUER_WARN_DIST, a throttled HUD vignette pulse + soft
      alarm (once per drone per 3s, global 1.1s gap);
-   - hit: within radius + 0.6 -> knockback away from the drone, combo reset,
-     -50 and a camera kick (1.2s global i-frames so one contact pays once);
-   - dodge: skim within 2.5u at speed -> bonus, once per drone id per run. */
+   - hit: within radius + 0.6 -> knockback away from the drone, link reset,
+     -50, FLOW -40 and a camera kick (1.2s global i-frames so one contact pays once);
+   - dodge: skim within 2.5u at speed -> bonus + FLOW +12, once per drone id per run. */
 const PURSUER_WARN_DIST = 13;
 const PURSUER_HIT_PAD = 0.6;
 const PURSUER_DODGE_DIST = 2.5;
@@ -1556,8 +2083,11 @@ function onPursuerWarning() {
 
 function onPursuerHit(rec) {
   pursuerHits++;
+  if (absorbHit()) { sfx("smash"); return; } // OVERDRIVE eats one hit
   score = Math.max(0, score - PURSUER_HIT_PENALTY);
-  combo = 1; comboT = 0; showCombo(false);
+  resetLink(); // §3.10: pursuer hit resets link
+  addFlow(FLOW.HIT); // §3.2: -40
+  contractHit();
   // Knockback away from the drone, with an upward bias so it reads.
   _pur.copy(hero.position).sub(rec.pos);
   if (_pur.lengthSq() < 1e-4) _pur.set(0, 1, 0);
@@ -1573,7 +2103,8 @@ function onPursuerHit(rec) {
 
 function onPursuerDodge(rec) {
   pursuerDodges++;
-  addHit(100, rec.pos, 0xa5f3fc, "DODGE", null, 14, 8, false, { advanceChain: false });
+  addFlow(FLOW.PURSUER_DODGE); // §3.2: pursuer dodge +12
+  addHit(100, rec.pos, 0xa5f3fc, "DODGE", null, 14, 8);
   sfx("nearMiss");
 }
 
@@ -1623,7 +2154,309 @@ function updateRainSplashes(dt) {
 
 // SB-027: idle input used to keep hero.update() alive after the run ends, so
 // SB-024's additive victory pose can blend in behind the game-over panel.
-const _idleInput = { mx: 0, my: 0, mz: 0, throttle: 0, thrust: false, dash: false, brake: false };
+const _idleInput = { ix: 0, iy: 0, boost: false, brake: false, dash: false };
+
+/* ---------------- SB-037: Storm Warden boss fight wiring ----------------
+   world.boss (SB-034) is the encounter record; main owns damage (hp01 is
+   read-write), the BOSS HUD, strike input and reactions. fx/Sound boss kit =
+   SB-035, hero strikes = SB-036, post grade callback = SB-033's setGrade.
+   Storm Rush only: in Classic the encounter switch is forced inactive.
+   Engagement = world.boss.active (the arena enter/leave edge the world owns)
+   OR hero->warden distance < 90 (the item's engagement read; boss.pos orbits
+   inside the arena, so the distance alone would flicker at the arena rim -
+   active keeps the HUD latched while inside). */
+const BOSS_STRIKE_PAD = 2.5;      // reach beyond boss.radius for a strike to land
+const BOSS_HIT_PUNCH = 0.035;     // hp01 damage per punch/kick
+const BOSS_HIT_DIVE = 0.06;       // hp01 damage per dive
+const BOSS_HIT_IFRAMES = 0.25;    // s of hero i-frames after landing a strike
+const BOSS_SLAM_IFRAMES = 1.0;    // s of hero i-frames after taking a slam
+const BOSS_SLAM_PENALTY = 150;    // score lost to a slam
+const BOSS_DODGE_BONUS = 150;     // score for being outside a slam
+const BOSS_VICTORY_BONUS = 2000;
+const BOSS_BANNER_MS = 1700;
+const BOSS_VICTORY_MS = 3400;
+const STRIKE_CYCLE = ["punch", "kick", "dive"];
+
+let strikeQueued = false, strikeCycle = 0, strikeKind = null, strikeHitDone = true;
+let bossEngaged = false, bossDefeated = false;
+let bossHits = 0, bossSlamsInside = 0, bossSlamsOutside = 0, bossPhaseEvents = 0;
+let heroInvulnT = 0, phaseGradeKick = 0, lastBossIntensity = 0;
+let bossFill01 = -1, bossPipsShown = 0, bossWarningOn = false;
+let bossBannerTimer = 0, bossVictoryTimer = 0;
+const bossWiring = {
+  strikes: 0, hits: 0, charge: 0, slamFx: 0, phaseShift: 0, defeat: 0,
+  thunder: 0, hitTick: 0, intensityOn: 0, intensityOff: 0, lightning: 0,
+};
+const _bossContact = new THREE.Vector3();
+const _bossDelta = new THREE.Vector3();
+
+function bossApi() { return world && world.boss ? world.boss : null; }
+function bossDistance() {
+  const b = bossApi();
+  return b ? hero.position.distanceTo(b.pos) : Infinity;
+}
+// Guarded Sound call (the boss kit lives on SB-035's Sound class).
+function trySound(name, ...args) {
+  const fn = sound?.[name];
+  if (typeof fn !== "function") return false;
+  try { fn.apply(sound, args); return true; } catch { return false; }
+}
+// 0/1 boss music intensity, edge-only so the drone ramps once per engagement.
+function setBossIntensity(v) {
+  const level = v > 0 ? 1 : 0;
+  if (level === lastBossIntensity) return;
+  lastBossIntensity = level;
+  if (trySound("setBossIntensity", level)) bossWiring[level ? "intensityOn" : "intensityOff"]++;
+}
+function bossEngage(eng) {
+  if (bossEngaged === eng) return;
+  bossEngaged = eng;
+  els.bossHud?.toggleAttribute("hidden", !eng);
+  if (!eng) {
+    els.bossWarning?.classList.remove("on");
+    bossWarningOn = false;
+    setBossIntensity(0);
+    bossFill01 = -1; bossPipsShown = 0;
+    return;
+  }
+  bossFill01 = -1; bossPipsShown = 0;
+  setBossIntensity(1);
+  if (trySound("thunderSting")) bossWiring.thunder++;
+  const b = bossApi();
+  if (b) { try { fx.bossCharge?.(b.pos, 0.7); bossWiring.charge++; } catch {} }
+}
+
+// Start one strike, cycling punch -> kick -> dive. Only advances on a start
+// (hero stays committed through its contact window, so mash is bounded).
+function doStrike(kind) {
+  if (typeof hero?.playStrike !== "function") return false;
+  const k = STRIKE_CYCLE.includes(kind) ? kind : STRIKE_CYCLE[strikeCycle % STRIKE_CYCLE.length];
+  if (!hero.playStrike(k)) return false;
+  strikeCycle = (STRIKE_CYCLE.indexOf(k) + 1) % STRIKE_CYCLE.length;
+  strikeKind = k;
+  strikeHitDone = false;
+  bossWiring.strikes++;
+  return true;
+}
+
+// Contact point on the Warden's shell facing the hero (reused vector).
+function bossContactPoint(out) {
+  const b = bossApi();
+  if (!b) return out.copy(hero.position);
+  _bossDelta.copy(hero.position).sub(b.pos);
+  const d = _bossDelta.length() || 1;
+  return out.copy(b.pos).addScaledVector(_bossDelta, Math.min(1, (b.radius || 8) / d));
+}
+
+// One hit per strike's contact window, only inside reach, only while engaged.
+function checkBossStrike() {
+  if (!bossEngaged || bossDefeated || strikeHitDone || !hero.strikeContact) return;
+  const b = bossApi();
+  if (!b) return;
+  if (bossDistance() > (b.radius || 8) + BOSS_STRIKE_PAD) return;
+  strikeHitDone = true;
+  const dmg = strikeKind === "dive" ? BOSS_HIT_DIVE : BOSS_HIT_PUNCH;
+  b.hp01 = Math.max(0, (Number.isFinite(b.hp01) ? b.hp01 : 1) - dmg);
+  bossHits++;
+  bossWiring.hits++;
+  heroInvulnT = Math.max(heroInvulnT, BOSS_HIT_IFRAMES);
+  if (trySound("bossHitTick", Math.min(16, bossHits))) bossWiring.hitTick++;
+  bossContactPoint(_bossContact);
+  try { fx.bossCharge?.(b.pos, 0.95); bossWiring.charge++; } catch {}
+  try { fx.burst?.(_bossContact, 0xbfe6ff, 20, 12); } catch {}
+  try { fx.kick?.(0.2); } catch {}
+  try { hero.hitstop?.(60); } catch {}
+  popup(`−${Math.round(dmg * 100)}%`, _bossContact, "great");
+  if (b.hp01 <= 0) winBoss();
+}
+
+// Slam resolution: inside the ring = penalty + knockback + flash, outside =
+// dodge bonus. Called from world's "slam" event (record is parked right after,
+// so everything is read synchronously here).
+function onBossSlam(rec) {
+  if (!bossEngaged || bossDefeated || !rec || !rec.pos || state !== "playing") return;
+  const radius = Number.isFinite(rec.radius) && rec.radius > 0 ? rec.radius : 8;
+  const dist = Math.hypot(hero.position.x - rec.pos.x, hero.position.z - rec.pos.z);
+  try { fx.bossSlam?.(rec.pos, radius); bossWiring.slamFx++; } catch {}
+  if (dist <= radius) {
+    if (heroInvulnT > 0) return; // brief i-frames: one slam pays once
+    bossSlamsInside++;
+    score = Math.max(0, score - BOSS_SLAM_PENALTY);
+    resetLink(); // a slam is a hit: link resets, flow drains
+    addFlow(-25);
+    _bossDelta.set(hero.position.x - rec.pos.x, 0.7, hero.position.z - rec.pos.z);
+    if (_bossDelta.lengthSq() < 1e-4) _bossDelta.set(0, 1, 0);
+    _bossDelta.normalize();
+    hero.velocity.addScaledVector(_bossDelta, 15);
+    hero.velocity.y += 3;
+    heroInvulnT = BOSS_SLAM_IFRAMES;
+    addShake(0.8);
+    try { fx.kick?.(0.7); } catch {}
+    if (tryFx("lightningFlash", 1.2)) bossWiring.lightning++;
+    try { hero.hitstop?.(80); } catch {}
+    popup(`SLAM −${BOSS_SLAM_PENALTY}`, rec.pos, "bad");
+    if (trySound("thunderSting")) bossWiring.thunder++;
+    else sfx("smash");
+  } else {
+    bossSlamsOutside++;
+    addHit(BOSS_DODGE_BONUS, rec.pos, 0xa5f3fc, "DODGE", null, 14, 8);
+    addFlow(10);
+    sfx("nearMiss");
+  }
+}
+
+function showBossBanner(text) {
+  if (!els.bossBanner) return;
+  els.bossBanner.textContent = text;
+  els.bossBanner.hidden = false;
+  els.bossBanner.classList.remove("on");
+  void els.bossBanner.offsetWidth; // restart the pop
+  els.bossBanner.classList.add("on");
+  clearTimeout(bossBannerTimer);
+  bossBannerTimer = setTimeout(() => {
+    els.bossBanner?.classList.remove("on");
+    if (els.bossBanner) els.bossBanner.hidden = true;
+  }, BOSS_BANNER_MS);
+}
+
+// Phase event from world (phase/hp01 already advanced): VFX + grade flash +
+// thunder + banner. The grade callback feeds updateGrade's decaying kick.
+function onBossPhase(data) {
+  const b = data || bossApi();
+  if (!b || bossDefeated || mode !== "storm" || state !== "playing") return;
+  bossPhaseEvents++;
+  const phase = Math.max(1, Math.min(3, b.phase | 0));
+  const onGrade = (k) => {
+    const kk = THREE.MathUtils.clamp(Number(k) || 0, 0, 1.5) * (applied.reducedMotion ? 0.3 : 1);
+    phaseGradeKick = Math.max(phaseGradeKick, kk);
+  };
+  try { fx.bossPhaseShift?.(b.pos, phase, onGrade); bossWiring.phaseShift++; } catch {}
+  if (trySound("thunderSting")) bossWiring.thunder++;
+  try { fx.bossCharge?.(b.pos, 1); bossWiring.charge++; } catch {}
+  addShake(0.3);
+  showBossBanner(`PHASE ${phase}`);
+}
+
+function showBossVictory() {
+  if (!els.bossVictory) return;
+  els.bossVictory.hidden = false;
+  els.bossVictory.classList.remove("on");
+  void els.bossVictory.offsetWidth;
+  els.bossVictory.classList.add("on");
+  clearTimeout(bossVictoryTimer);
+  bossVictoryTimer = setTimeout(() => {
+    els.bossVictory?.classList.remove("on");
+    if (els.bossVictory) els.bossVictory.hidden = true;
+    // The pose is a celebration, not a permanent stance: let the run resume.
+    try { if (hero._victoryOn) hero._victoryOn = false; } catch {}
+  }, BOSS_VICTORY_MS);
+}
+
+function winBoss() {
+  if (bossDefeated) return;
+  bossDefeated = true;
+  const b = bossApi();
+  if (b) {
+    b.hp01 = 0;
+    b.phase = 3; // no catch-up phase events after the kill
+    b.active = false;
+    try { fx.bossDefeat?.(b.pos); bossWiring.defeat++; } catch {}
+  }
+  bossEngage(false);
+  setBossIntensity(0);
+  score += BOSS_VICTORY_BONUS;
+  try { hero.playVictory?.(); } catch {}
+  sfx("pickup", 9);
+  if (trySound("thunderSting")) bossWiring.thunder++;
+  showBossVictory();
+}
+
+// Telegraph danger readout: world draws the ground rings/beams; the HUD gets
+// an edge warning whose ramp tracks the nearest slam's remaining charge.
+function updateBossTelegraphHud() {
+  if (!els.bossWarning) return;
+  const b = bossApi();
+  const list = bossEngaged && b ? b.telegraphs : null;
+  const n = list ? list.length : 0;
+  const on = n > 0;
+  if (on !== bossWarningOn) { bossWarningOn = on; els.bossWarning.classList.toggle("on", on); }
+  if (!on) { els.bossWarning.style.setProperty("--danger", "0"); return; }
+  let minTtl = Infinity;
+  for (const rec of list) { const ttl = Math.max(0, rec?.ttl || 0); if (ttl < minTtl) minTtl = ttl; }
+  const danger = THREE.MathUtils.clamp(1 - minTtl / 1.4, 0, 1);
+  els.bossWarning.style.setProperty("--danger", danger.toFixed(2));
+  if (els.bossWarningFill) els.bossWarningFill.style.transform = `scaleX(${danger.toFixed(2)})`;
+  if (els.bossWarningCount) {
+    const txt = n > 1 ? `${n} SLAMS` : "SLAM";
+    if (els.bossWarningCount.textContent !== txt) els.bossWarningCount.textContent = txt;
+  }
+}
+
+// Per-frame boss brain for main's side: Classic/post-victory disarm, engage
+// edges, strike contact, victory from external hp writes, telegraph HUD.
+function updateBoss(dt) {
+  const b = bossApi();
+  if (!b) return;
+  if (mode !== "storm" || bossDefeated) b.active = false; // gating main controls
+  if (heroInvulnT > 0) heroInvulnT = Math.max(0, heroInvulnT - dt);
+  const engaged = mode === "storm" && !bossDefeated && (!!b.active || bossDistance() < 90);
+  bossEngage(engaged);
+  if (!bossDefeated && Number.isFinite(b.hp01) && b.hp01 <= 0) { winBoss(); return; }
+  checkBossStrike();
+  updateBossTelegraphHud();
+}
+
+// HUD sync (called from updateHUD): 0.5% HP steps, phase pips.
+function updateBossHud() {
+  if (!els.bossHud || !bossEngaged) return;
+  const b = bossApi();
+  if (!b) return;
+  const hp = THREE.MathUtils.clamp(Number.isFinite(b.hp01) ? b.hp01 : 1, 0, 1);
+  const fill = Math.round(hp * 200) / 200;
+  if (fill !== bossFill01) {
+    bossFill01 = fill;
+    if (els.bossFill) els.bossFill.style.transform = `scaleX(${fill})`;
+    els.bossBar?.setAttribute("aria-valuenow", String(Math.round(fill * 100)));
+  }
+  const phase = Math.max(1, Math.min(3, b.phase | 0));
+  if (phase !== bossPipsShown) {
+    bossPipsShown = phase;
+    if (els.bossPhase) els.bossPhase.textContent = `PHASE ${phase}`;
+    const pips = els.bossPips?.children;
+    if (pips) for (let i = 0; i < pips.length; i++) pips[i].classList.toggle("on", i < phase);
+  }
+}
+
+function disarmBoss() {
+  bossEngage(false);
+  els.bossWarning?.classList.remove("on");
+  bossWarningOn = false;
+}
+
+// Fresh-run reset: world.reset() has already rearmed the Warden record.
+function resetBossFight() {
+  disarmBoss();
+  bossDefeated = false;
+  bossHits = 0; bossSlamsInside = 0; bossSlamsOutside = 0; bossPhaseEvents = 0;
+  heroInvulnT = 0; phaseGradeKick = 0;
+  strikeQueued = false; strikeCycle = 0; strikeKind = null; strikeHitDone = true;
+  bossFill01 = -1; bossPipsShown = 0;
+  clearTimeout(bossBannerTimer); clearTimeout(bossVictoryTimer);
+  els.bossBanner?.classList.remove("on"); if (els.bossBanner) els.bossBanner.hidden = true;
+  els.bossVictory?.classList.remove("on"); if (els.bossVictory) els.bossVictory.hidden = true;
+  els.bossHud?.setAttribute("hidden", "");
+  if (els.bossWarning) els.bossWarning.style.setProperty("--danger", "0");
+  for (const k of Object.keys(bossWiring)) bossWiring[k] = 0;
+  lastBossIntensity = 0;
+  trySound("setBossIntensity", 0);
+}
+
+// World event bridge (assigned once at boot below).
+function onBossEvent(kind, data) {
+  if (kind === "slam") onBossSlam(data);
+  else if (kind === "phase") onBossPhase(data);
+  // "telegraph": the world owns the ground ring/beam; the HUD polls the list.
+}
 
 /* ---------------- SB-026 x SB-027: settings ----------------
    SETTINGS (meta.js) is the single source of truth: the panel below is built
@@ -1634,7 +2467,7 @@ const _idleInput = { mx: 0, my: 0, mz: 0, throttle: 0, thrust: false, dash: fals
    - colorblind -> world ring materials + HUD accent CSS vars (once per change)
    - highContrast / reducedMotion -> body classes (CSS) and fx.reducedMotion
    - mute -> Sound.setMuted + meta.muted (predates SETTINGS, kept separate) */
-const applied = { sensitivity: 1, invertY: false, reducedMotion: false, colorblind: "off", fov: 62, highContrast: false };
+const applied = { sensitivity: 1, invertY: false, reducedMotion: false, colorblind: "off", fov: 62, highContrast: false, assist: "LIGHT" };
 let baseFov = 62;
 let lastPaletteMode = null;
 const settingsInputs = {};
@@ -1678,6 +2511,11 @@ function applySettings(keys = null) {
   const changed = (k) => !keys || keys.includes(k);
   if (changed("sensitivity")) applied.sensitivity = getSetting(meta, "sensitivity");
   if (changed("invertY")) applied.invertY = getSetting(meta, "invertY");
+  if (changed("assist")) { // SB-044: assist is a meta SETTINGS enum now
+    applied.assist = getSetting(meta, "assist");
+    assistBase = ASSIST_LEVELS.includes(applied.assist) ? applied.assist : "LIGHT";
+    assistPityRings = 0; assistMissStreak = 0;
+  }
   if (changed("reducedMotion")) {
     const on = getSetting(meta, "reducedMotion") || osPrefersReducedMotion;
     applied.reducedMotion = on;
@@ -1855,13 +2693,15 @@ function updateStorm(dt) {
 }
 
 function updateGrade(dt) {
+  // SB-037: boss phase grade flash decays even when the composer is absent.
+  phaseGradeKick = Math.max(0, phaseGradeKick - dt * 1.7);
   if (!post) return;
   dashKick = Math.max(0, dashKick - dt * 2.6); // ~0.4s punch, decays back
-  const frenzyOn = frenzyStartScore !== null && state === "playing";
-  warmGrade += ((frenzyOn ? 1 : 0) - warmGrade) * (1 - Math.exp(-2.0 * Math.max(0, dt)));
+  const hot = (overdriveActive() || flow > 70) && state === "playing"; // SB-044: flow heat
+  warmGrade += ((hot ? 1 : 0) - warmGrade) * (1 - Math.exp(-2.0 * Math.max(0, dt)));
   const kick = applied.reducedMotion ? 0 : dashKick * dashKick; // reduced motion: no kick
-  _postGrade.exposure = defaultGrade.exposure + kick * 0.35;
-  _postGrade.aberration = defaultGrade.aberration + kick * 0.0045;
+  _postGrade.exposure = defaultGrade.exposure + kick * 0.35 + phaseGradeKick * 0.18;
+  _postGrade.aberration = defaultGrade.aberration + kick * 0.0045 + phaseGradeKick * 0.012;
   _postGrade.saturation = defaultGrade.saturation + warmGrade * 0.05;
   _liftNow.copy(_liftBase).lerp(_liftWarm, warmGrade);
   if (Math.abs(_postGrade.exposure - lastGradeE) < 0.0015 &&
@@ -1871,38 +2711,49 @@ function updateGrade(dt) {
   try { post.setGrade(_postGrade); } catch {}
 }
 
-/* ---------------- HUD ---------------- */
+/* ---------------- HUD (SB-042: §4.6 four-element budget) ---------------- */
 const hudCache = {};
-function setText(el, key, val) { if (hudCache[key] !== val) { hudCache[key] = val; el.textContent = val; } }
+function setText(el, key, val) { if (!el) return; if (hudCache[key] !== val) { hudCache[key] = val; el.textContent = val; } }
+// 4/4: one contextual prompt, max 2 s, then it is gone.
+let promptHideAt = 0;
+function showPrompt(text, ms = 2000) {
+  if (!els.ctxPrompt) return;
+  els.ctxPrompt.textContent = text;
+  els.ctxPrompt.classList.add("on");
+  promptHideAt = performance.now() + ms;
+}
+function updatePrompt() {
+  if (promptHideAt && performance.now() > promptHideAt) {
+    promptHideAt = 0;
+    els.ctxPrompt?.classList.remove("on");
+  }
+}
+// 3/4: reticle - flow arc + link numeral + dash pip.
+function updateReticle() {
+  const ready01 = Math.round(THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1) * 100) / 100;
+  if (hudCache.dashPip !== ready01) {
+    hudCache.dashPip = ready01;
+    if (els.dashPip) els.dashPip.style.strokeDasharray = `${ready01 * 100} 100`;
+  }
+  const f = Math.round(flow * 10) / 10;
+  if (hudCache.flow !== f) {
+    hudCache.flow = f;
+    if (els.flowArc) els.flowArc.style.strokeDasharray = `${f} 100`;
+  }
+  renderLink();
+}
 function updateHUD() {
   setText(els.score, "score", score);
   setText(els.timer, "timer", `${Math.ceil(timeLeft)}s`);
-  // SB-009: cache the danger toggle + bar transforms (rounded to 1%) so steady
-  // states (e.g. dash ready) don't rewrite styles 60x/s.
+  // SB-009: cache the danger toggle so steady states don't rewrite styles 60x/s.
   const danger = state === "playing" && timeLeft <= 10;
-  if (hudCache.danger !== danger) { hudCache.danger = danger; els.timer.classList.toggle("danger", danger); }
-  const frenzyOn = state === "playing" && timeLeft <= 10;
-  if (hudCache.frenzyOn !== frenzyOn) {
-    hudCache.frenzyOn = frenzyOn;
-    els.frenzy?.classList.toggle("on", frenzyOn);
-    els.timer.classList.toggle("frenzy-chip", frenzyOn);
-  }
-  if (state === "playing") updateMissionHUD();
-  // Live preview only mid-run; at game over meta.shards already includes the bank.
-  setText(els.shards, "shards", meta.shards + (state === "playing" || state === "paused" ? shardsEarned() : 0));
-  setText(els.best, "best", Math.max(bestForMode(), score));
-  const ready = (hero.dashReady01 ?? 1) >= 1;
-  if (hudCache.dashReady !== ready) { hudCache.dashReady = ready; els.dashWrap.classList.toggle("ready", ready); }
-  const dash01 = Math.round(THREE.MathUtils.clamp(hero.dashReady01 ?? 1, 0, 1) * 100) / 100;
-  if (hudCache.dash01 !== dash01) { hudCache.dash01 = dash01; els.dash.style.transform = `scaleX(${dash01})`; }
-  const comboActive = combo > 1 && comboT > 0;
-  if (hudCache.comboActive !== comboActive) { hudCache.comboActive = comboActive; els.comboWrap.classList.toggle("active", comboActive); }
-  if (comboActive) {
-    const combo01 = Math.round(THREE.MathUtils.clamp(comboT / 3.5, 0, 1) * 100) / 100;
-    if (hudCache.combo01 !== combo01) { hudCache.combo01 = combo01; els.comboFill.style.transform = `scaleX(${combo01})`; }
-  }
-  else if (combo <= 1) els.combo.textContent = "";
-  syncAimChip(); // SB-028: pointer-lock state chip (only while flying, fine pointer)
+  if (hudCache.danger !== danger) { hudCache.danger = danger; els.timer?.classList.toggle("danger", danger); }
+  updateReticle();
+  updatePrompt();
+  // Ground assist warning (§2.4): visible street glow below y=5.
+  const lowAlt = state === "playing" && hero.position.y < GROUND_ASSIST_Y;
+  if (hudCache.lowAlt !== lowAlt) { hudCache.lowAlt = lowAlt; els.groundGlow?.classList.toggle("on", lowAlt); }
+  updateBossHud(); // SB-037: HP bar + phase pips while the Warden is engaged
 }
 
 /* ---------------- Run loop ---------------- */
@@ -1927,12 +2778,13 @@ resize();
 
 const PICKUP_R = 2.8;
 function checkPickups(dt) {
+  // Rings are captured by the swept plane test (updateRingCapture, §2.5);
+  // the magnet upgrade only pulls an un-taken ring toward the hero.
   for (const r of world.rings || []) {
     if (r.taken) continue;
     const p = syncItem(r);
     if (!p) continue;
     const d = p.distanceTo(hero.position);
-    if (d < PICKUP_R) { world.onRing(r); continue; }
     if (magnetRadius > 0 && d < magnetRadius && d > 0.01) {
       _normal.copy(hero.position).sub(p).normalize();
       p.addScaledVector(_normal, (10 + magnetLevel() * 4) * dt);
@@ -1991,23 +2843,27 @@ function frame() {
     elapsed += dt;
     timeLeft -= dt;
     if (timeLeft <= 0) { timeLeft = 0; endRun(); }
-    if (frenzyStartScore === null && timeLeft <= 10) frenzyStartScore = score; // SB-006 frenzy latch
-    tickMission();
     if (featherHintOn && (stats.rings >= 1 || elapsed > 6)) hideFeatherHint(); // SB-012: learned by ring 1 (or 6s)
-    if (comboT > 0) { comboT -= dt; if (comboT <= 0) { combo = 1; els.combo.textContent = ""; } }
+    updateLink(dt);      // SB-044: link window decay
+    updateOverdrive(dt); // SB-044: overdrive drain + thrust restore
+    if (strikeQueued) { strikeQueued = false; doStrike(); } // SB-037: start before the hero steps
     const input = readInput(dt);
-    readMx = input.mx;
     hero.update(dt, input, world);
+    updateRingCapture(); // SB-042: swept plane capture from the previous position (§2.5)
     // SB-021: input-layer brake authority. hero.js's air brake alone takes ~1s
-    // from cruise; this extra damping is what makes S/↓ stop in <0.6s while
+    // from cruise; this extra damping is what makes braking stop in <0.6s while
     // keeping the frozen hero contract untouched.
     if (input.brake) hero.velocity.multiplyScalar(Math.exp(-BRAKE_ASSIST * dt));
     dashQueued = false;
     world.update(dt, t, hero.position);
+    updateBoss(dt); // SB-037: engagement edges, strike contact, slam/phase reactions
     updateHazards(); // SB-020: reads world.hazards || [] (Storm Rush only)
     updatePursuers(dt); // SB-023 x SB-027: warn / hit / dodge reactions
     updateRainSplashes(dt); // SB-025 x SB-027: storm-quarter splashes
-    const speedN = Math.min(1, hero.velocity.length() / 50); // SB-004 speed lines / wind audio (guarded: absent on stub fx)
+    const speed = hero.velocity.length();
+    const speedN = Math.min(1, speed / 50); // SB-004 speed lines / wind audio (guarded: absent on stub fx)
+    // §3.2: sustained speed above 80% of max feeds FLOW at +1.5/s.
+    if (!overdriveActive() && speed > LOOP_HARD_MAX * 0.8) addFlow(FLOW.SPEED * dt);
     try { fx.setSpeed01?.(speedN); } catch {}
     try { sound.setWind?.(speedN); } catch {}
     fx.update(dt);
@@ -2035,7 +2891,7 @@ function frame() {
   }
   updateAtmosphere(dt); // SB-032: world.atmosphere -> scene fog + sun tint (zero alloc)
   updateStorm(dt);      // SB-032: fx storm ambience follows the east band / Storm Rush
-  updateGrade(dt);      // SB-032: dash punch + frenzy warmth (reduced-motion aware)
+  updateGrade(dt);      // SB-032: dash punch + flow warmth (reduced-motion aware)
   updateHUD();
   updateShadowCam(); // SB-028: sun shadow frustum rides with the hero
   renderFrame(dt);
@@ -2099,9 +2955,17 @@ try {
     // atmosphere easing targets/live values and the grade reactions.
     get post() { return post; },
     getPost: () => ({
-      active: !!post, failed: postFailed, renders: postRenders, tier: qualityTier,
+      active: !!post, failed: postFailed, renders: postRenders,
+      tier: postQualityTier, bootTier: qualityTier,
       quality: post?.quality || null, enabled: post ? !!post.enabled : false,
       pixelSize: post ? [post.pixelWidth, post.pixelHeight] : null,
+      // SB-033: composer stats (tier/width/height/bloom/passes/drawCalls/bytes)
+      // + the dynamic switch bookkeeping the hysteresis harness reads.
+      stats: (() => { try { return post?.getStats() || null; } catch { return null; } })(),
+      qualitySync: {
+        hysteresis: POST_QUALITY_HYSTERESIS, changedAt: postQualityChangedAt,
+        dynTime, dynTier, desired: desiredPostQuality(),
+      },
       grade: post ? { ...post.grade } : null,
       reduced: !!(post && post._reduced), reducedMotion: applied.reducedMotion,
       dashKick, warm: warmGrade, storm: stormLevel,
@@ -2115,10 +2979,104 @@ try {
         near: world.atmosphere.fogNear, far: world.atmosphere.fogFar,
       } : null,
     }),
+    // SB-033 QA: force a post tier (also restarts the hysteresis window so the
+    // dynamic sync doesn't immediately undo it) and read the composer stats.
+    setPostQuality: (name) => {
+      if (!post || !["high", "medium", "low"].includes(name)) return post?.quality || null;
+      try { post.setQuality(name); } catch { return post?.quality || null; }
+      postQualityTier = post.quality;
+      postQualityChangedAt = dynTime;
+      try { fx.setQuality(postQualityTier); } catch {}
+      return postQualityTier;
+    },
+    getPostStats: () => { try { return post?.getStats() || null; } catch { return null; } },
     // SB-021 QA: the canonical input every source funnels into, plus the
     // tuning values so a harness can read the final scheme.
     getInput: () => ({ ..._input }),
-    getControls: () => ({ ACCEL, DRAG, MAX_SPEED, MAX_THROTTLE, THROTTLE_BOOST, TURN, BRAKE_ASSIST, deadzone: PAD_DEADZONE }),
+    getControls: () => ({
+      spec: "v4", ...CONTROL_V4,
+      keymap: { ...KEYMAP }, padmap: { ...PADMAP },
+      assist: {
+        base: assistBase, effective: assistEffective(),
+        pityRings: assistPityRings, missStreak: assistMissStreak,
+        captureR: captureRadius(), funnel: ASSIST_FUNNEL[assistEffective()] || 0,
+        captureRByTier: { ...ASSIST_CAPTURE_R }, funnelByTier: { ...ASSIST_FUNNEL },
+        pityMisses: PITY_MISSES, pityRings: PITY_RINGS, funnelRange: FUNNEL_RANGE,
+        funnelConeDeg: THREE.MathUtils.radToDeg(FUNNEL_CONE),
+      },
+      capture: { planeTol: RING_PLANE_TOL, fallbackR: RING_FALLBACK_R, missJudgeR: MISS_JUDGE_R },
+      brakeAssist: BRAKE_ASSIST, deadzone: PAD_DEADZONE,
+    }),
+    // SB-042 control harness hooks (§5.3 checks 1-10): deterministic reads and
+    // writes through the same code paths the game uses.
+    setAssist: (level) => setAssist(level),
+    getAssist: () => ({
+      base: assistBase, effective: assistEffective(),
+      pityRings: assistPityRings, missStreak: assistMissStreak,
+      captureR: captureRadius(), funnel: ASSIST_FUNNEL[assistEffective()] || 0,
+    }),
+    qa: {
+      teleport: (pos, dir, speed = 0) => {
+        if (Array.isArray(pos)) hero.position.set(pos[0], pos[1], pos[2]);
+        else if (pos) hero.position.set(pos.x, pos.y, pos.z);
+        _qaDir.set(0, 0, 0);
+        if (Array.isArray(dir)) _qaDir.fromArray(dir);
+        else if (dir) _qaDir.copy(dir);
+        else _qaDir.copy(hero.forward);
+        if (_qaDir.lengthSq() > 1e-8) {
+          _qaDir.normalize();
+          hero.forward.copy(_qaDir);
+          hero._yaw = Math.atan2(-_qaDir.x, -_qaDir.z);
+          hero._pitch = Math.asin(THREE.MathUtils.clamp(_qaDir.y, -1, 1));
+          hero._yawRate = 0;
+        }
+        hero.velocity.copy(hero.forward).multiplyScalar(Number(speed) || 0);
+        _prevHeroPos.copy(hero.position);
+        snapCamera();
+        return { pos: hero.position.toArray(), dir: hero.forward.toArray(), vel: hero.velocity.toArray() };
+      },
+      ringPose: (i) => {
+        const r = world.rings?.[i];
+        if (!r) return null;
+        const p = itemPos(r);
+        if (!p) return null;
+        const n = r.mesh ? r.mesh.getWorldDirection(new THREE.Vector3()) : new THREE.Vector3(0, 0, 1);
+        const right = new THREE.Vector3().crossVectors(n, WORLD_UP);
+        if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+        right.normalize();
+        return { pos: p.toArray(), normal: n.toArray(), right: right.toArray(), taken: !!r.taken, courseIndex: r.courseIndex, radius: ringRadiusOf(r) };
+      },
+      resetRing: (i) => {
+        const r = world.rings?.[i];
+        if (!r) return false;
+        r.taken = false; r._scored = false; r._pityCounted = false;
+        if (r.mesh) r.mesh.visible = true;
+        return true;
+      },
+      sweptProbe: (i, p0, p1, capR) => {
+        const r = world.rings?.[i];
+        if (!r) return null;
+        const a = new THREE.Vector3().fromArray(p0), b = new THREE.Vector3().fromArray(p1);
+        const res = sweptRingCross(r, a, b, Number.isFinite(capR) ? capR : captureRadius());
+        return { hit: res.hit, r: res.r, crossed: res.crossed };
+      },
+      stickMath: (x, y, deadzone) => {
+        const s = shapeStick(Number(x) || 0, Number(y) || 0,
+          Number.isFinite(deadzone) ? deadzone : CONTROL_V4.STICK_DEADZONE_TOUCH);
+        return { x: s.x, y: s.y, mag: s.mag };
+      },
+      cameraRoll: () => {
+        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+        return { bank, rightY: right.y, fov: camera.fov };
+      },
+      hudElements: () => {
+        const list = [...document.querySelectorAll(".hud-flight-line > *, #reticle, #ctx-prompt.on")];
+        return list.filter((el) => (el.checkVisibility
+          ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+          : el.getClientRects().length > 0)).map((el) => el.id || el.className);
+      },
+      steerSource: () => lastSteerSource,
+    },
     // SB-028 QA: flight state, camera collision audit, pointer-lock aim, renderer quality.
     getFlight: () => ({
       forward: hero.forward.toArray(), position: hero.position.toArray(), velocity: hero.velocity.toArray(),
@@ -2142,9 +3100,11 @@ try {
       return { frames: qaCamFrames, towerHits: qaCamTowerHits, maxPush: qaCamMaxPush, pullIns: camPullIns, safetyPushes: camSafetyPushes };
     },
     getAim: () => ({
-      locked: pointerLocked, x: aim.x, y: aim.y,
+      // SB-042: no pointer lock and no steering aim - this is camera look only.
+      locked: false, x: camYawOffset, y: camPitchOffset,
+      yaw: camYawOffset, pitch: camPitchOffset, dragging: camDragId !== null,
       sens: (() => { try { return applied.sensitivity; } catch { return 1; } })(),
-      chip: aimChipText, chipHidden: aimChip.hidden,
+      chip: "", chipHidden: true,
       bodyClass: document.body.classList.contains("mouse-aim"),
     }),
     getRendererInfo: () => ({
@@ -2181,23 +3141,97 @@ try {
     }),
     getWiring: () => ({ ...wireCounts }),
     getState: () => ({
-      state, score, combo, comboT, timeLeft, elapsed, stats: { ...stats },
+      state, score, timeLeft, elapsed, stats: { ...stats },
       mode, modeSeconds: modeDef().seconds, best: bestForMode(), bests: { ...meta.bests },
-      bonusShards, missionsDone, shardsEarned: shardsEarned(),
-      frenzy: frenzyStartScore !== null, frenzyStartScore,
+      shardsEarned: shardsEarned(),
+      // SB-044 fun loop v2 surface (harness reads these directly).
+      flow: Math.round(flow * 100) / 100, link, linkT,
+      linkMult: linkMult(),
+      overdrive: overdriveActive(), overdriveT, overdriveStarts, overdriveAbsorbed,
+      nearMissFlowAt,
+      contract: contract ? { id: contract.def.id, label: contract.def.label, progress: contract.progress, target: contract.def.target, done: contract.done, reward: contract.def.reward } : null,
+      gear: { equipped: meta.gearEquipped, owned: [...meta.gear], charge: meta.gearCharge, offer: [...gearOffer] },
+      runs: meta.runs, splits: meta.splits ? { score: meta.splits.score, rings: { ...meta.splits.rings } } : null,
+      runSplits: { ...runSplits },
+      results: { shown: !!els.results && !els.results.hidden, again: els.playBtn ? els.playBtn.textContent : "", shopHidden: !!els.shop?.hidden, boardHidden: !!els.onlinePanel?.hidden },
       featherHint: featherHintOn, featherSeen: featherHintSeen(), // SB-012 QA reads (SB-017: meta-backed)
       photo: { active: photoMode, returnState: photoReturnState, theta: photoTheta, phi: photoPhi, radius: photoRadius }, // SB-017 QA
       victory: (() => { try { return { on: !!hero._victoryOn, blend: hero._victory || 0 }; } catch { return { on: false, blend: 0 }; } })(), // SB-024 x SB-027 QA
       steer: { x: steer.mx, y: steer.my, z: steer.mz },
       dynRes: { tier: dynTier, tiers: [...DYN_TIERS], pixelRatio: renderer.getPixelRatio(), cap: pixelRatioCap() },
-      mission: mission ? { label: mission.def.label, kind: mission.def.kind, progress: mission.progress, target: mission.def.target, reward: mission.def.reward, done: mission.done, endsIn: Math.max(0, mission.endsAt - elapsed) } : null,
     }),
+    // SB-037 QA: the Storm Warden fight surface. Read everything the acceptance
+    // harness checks (HUD, hp, phase pips, slam outcomes, VFX/audio wiring) and
+    // drive the fight without a 60s flight: warp, strike, set hp, fake a slam.
+    getBoss: () => {
+      const b = bossApi();
+      return {
+        present: !!b,
+        active: !!(b && b.active), engaged: bossEngaged, defeated: bossDefeated,
+        hp01: b ? b.hp01 : null, phase: b ? b.phase : null,
+        pos: b ? b.pos.toArray() : null, dist: b ? bossDistance() : null,
+        radius: b ? b.radius : null,
+        telegraphs: b && b.telegraphs ? b.telegraphs.length : 0,
+        hudShown: !!els.bossHud && !els.bossHud.hidden,
+        hudFill: bossFill01, hudPhase: els.bossPhase ? els.bossPhase.textContent : "",
+        phasePips: bossPipsShown,
+        warningOn: bossWarningOn,
+        warningDanger: els.bossWarning ? els.bossWarning.style.getPropertyValue("--danger") : null,
+        bannerOn: !!els.bossBanner?.classList.contains("on"),
+        bannerText: els.bossBanner ? els.bossBanner.textContent : "",
+        victoryShown: !!els.bossVictory && !els.bossVictory.hidden,
+        strikes: bossWiring.strikes, hits: bossHits, lastStrike: strikeKind,
+        slamsInside: bossSlamsInside, slamsOutside: bossSlamsOutside,
+        phaseEvents: bossPhaseEvents,
+        invuln: heroInvulnT, phaseGradeKick,
+        intensity: lastBossIntensity,
+        postAberration: post && post.grade ? post.grade.aberration : null,
+        score,
+        wiring: { ...bossWiring },
+      };
+    },
+    // Teleport in front of the Warden and re-seat the camera.
+    warpToBoss: (dist = 8) => {
+      const b = bossApi();
+      if (!b) return null;
+      const d = Number.isFinite(dist) ? dist : 8;
+      hero.position.copy(b.pos).addScaledVector(hero.forward, -d);
+      hero.position.y = Math.min(world.bounds.top - 2, b.pos.y - 2);
+      hero.velocity.set(0, 0, 0);
+      snapCamera();
+      return { hero: hero.position.toArray(), boss: b.pos.toArray() };
+    },
+    strikeBoss: (kind) => doStrike(kind), // queue through the real strike path
+    setBossHp: (v) => {
+      const b = bossApi();
+      if (!b) return null;
+      b.hp01 = THREE.MathUtils.clamp(Number(v) || 0, 0, 1);
+      if (b.hp01 <= 0) b.phase = 3; // skip the phase machine's catch-up events
+      return b.hp01;
+    },
+    // Dispatch a slam through the same onBossEvent bridge the world uses, so
+    // the inside/outside reactions are tested exactly as wired.
+    slamBoss: (atHero = true) => {
+      const rec = { pos: new THREE.Vector3(), radius: 8, ttl: 0, kind: "ring" };
+      rec.pos.copy(hero.position);
+      if (!atHero) rec.pos.x += 30;
+      rec.pos.y = 0.14;
+      if (typeof world.onBossEvent === "function") world.onBossEvent("slam", rec);
+      return { x: rec.pos.x, y: rec.pos.y, z: rec.pos.z, radius: rec.radius };
+    },
   };
 } catch {}
 
+// SB-037: bridge the Warden's world events (telegraph/slam/phase) into main
+// before the loop starts; resetBossFight() below seeds the HUD/intensity state.
+if (world && typeof world === "object") world.onBossEvent = onBossEvent;
 buildSettingsUI(); // SB-027: settings panel rows from the meta SETTINGS schema
-applySettings();    // and push the saved values into the live game
+applySettings();    // and push the saved values into the live game (incl. SB-044 assist)
+assistBase = readAssistSetting(); // boot read: the assist level now lives in meta SETTINGS
 resetRun();
 setState("menu");
 renderModeSelect();
+renderContractSelect();
+if (els.onlinePanel) els.onlinePanel.hidden = false; // SB-044: the daily board lives in the menu
+void refreshLeaderboard();
 frame();
