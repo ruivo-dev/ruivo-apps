@@ -999,10 +999,11 @@ export class World {
       const slope = slopeAt(x, z);
       if (slope > 0.85 || h > 1750) continue;
 
-      const w = 26 + rand() * 44;
-      const d = 26 + rand() * 44;
-      // Taller near the line - the canyon walls of downtown.
-      const tall = 70 + rand() * 250 * (1 - Math.min(1, Math.abs(x - line) / 900));
+      const w = 30 + rand() * 50;
+      const d = 30 + rand() * 50;
+      // Megatowers: hundreds of metres of glass either side of the line, so
+      // the run reads as a descent between skyscrapers rather than a street.
+      const tall = 160 + rand() * 440 * (1 - Math.min(1, Math.abs(x - line) / 900));
       p.set(x, h - 18, z);
       q.setFromAxisAngle(UP_AXIS, rand() * Math.PI * 2);
       s.set(w, tall + 18, d);
