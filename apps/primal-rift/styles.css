@@ -18,6 +18,34 @@ body {
   image-rendering: crisp-edges;
   display: block;
   outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#rotate { display: none; }
+
+@media (orientation: portrait) and (pointer: coarse) {
+  #view { width: 100vw; height: 56.25vw; }
+  #rotate {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    gap: 10px;
+    text-align: center;
+    background: rgba(4, 6, 10, 0.94);
+    color: #ffe28a;
+    font-size: 20px;
+    letter-spacing: 0.12em;
+    z-index: 5;
+  }
+  #rotate span { color: #8c98b8; font-size: 12px; letter-spacing: 0.06em; }
+}
+
+@media (pointer: coarse) {
+  #hint { display: none; }
 }
 
 #hint {
