@@ -953,7 +953,7 @@ export class Enemy {
           s.tick = STATUS.burn.tick;
           const dmg = STATUS.burn.dmg * s.power;
           this.hp -= dmg;
-          world.addText(this.x + (this.vnoise(1) - 0.5) * 8, this.y - 10, `${Math.round(dmg)}`, STATUS.burn.color, 5);
+          world.addText(this.x + (this.vnoise(1) - 0.5) * 8, this.y - 10, `${Math.round(dmg)}`, STATUS.burn.color, 3);
           world.particles.spawn({ kind: 'spark', x: this.x, y: this.y - 2, vx: (this.vnoise(2) - 0.5) * 10, vy: -16, life: 0.4, color: STATUS.burn.color, hot: true, drag: 1.5 });
           if (this.hp <= 0 && !this.dead) { this.die(world, this.rng.next() * 6.28); return; }
         }
