@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Cometfall — a cosmic drop roguelite. Aim a comet, break the wards, stack upgrades and chase the jackpot. One more drop.">
+  <meta name="theme-color" content="#060714">
+  <title>Cometfall · apps.ruivo.dev</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div id="ui">
+    <header class="hud" id="hud">
+      <div class="hud-left">
+        <div class="stat">
+          <span class="label">Score</span>
+          <span class="value" id="score">0</span>
+        </div>
+        <div class="stat stage-stat">
+          <span class="label">Stage</span>
+          <span class="value" id="stage">1</span>
+          <span class="stage-name" id="stage-name">The Shallows</span>
+        </div>
+        <div class="stat ward-stat">
+          <span class="label">Wards</span>
+          <span class="value" id="wards">0</span>
+        </div>
+      </div>
+
+      <div class="combo" id="combo-wrap" aria-live="polite">
+        <div class="combo-track"><i id="combo-fill"></i></div>
+        <span class="combo-mult" id="combo-mult">×1</span>
+        <span class="combo-label" id="combo-label">combo</span>
+      </div>
+
+      <div class="hud-right">
+        <div class="comets" id="comets" aria-label="Comets left"></div>
+        <div class="jackpot" id="jackpot" aria-label="Jackpot charge">
+          <i id="jackpot-fill"></i>
+          <span>★</span>
+        </div>
+        <button class="icon-btn" id="mute-btn" type="button" aria-label="Mute" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path id="mute-path" d="M4 9.5h3.4L12 5.2v13.6L7.4 14.5H4z" fill="currentColor"/>
+            <path id="mute-waves" d="M15.2 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <path id="mute-slash" d="M15 9l5 6M20 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" class="hidden"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="pause-btn" type="button" aria-label="Pause">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M8 5.5v13M16 5.5v13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="anomaly-chip hidden" id="anomaly-chip" aria-live="polite"></div>
+
+    <div class="side-rail">
+      <div class="nudges" id="nudges" aria-label="Nudges left"></div>
+      <div class="build" id="build" aria-label="Upgrades this run"></div>
+    </div>
+
+    <div class="bottom-bar">
+      <p class="hint" id="hint">Drag to aim · click or space to drop · N to nudge</p>
+      <button class="nudge-btn" id="nudge-btn" type="button">Nudge <span id="nudge-count">3</span></button>
+    </div>
+
+    <div id="popups" class="popups" aria-hidden="true"></div>
+    <div id="banner" class="banner" aria-live="polite"></div>
+    <div id="toast" class="toast" role="status"></div>
+    <div class="boss-bar hidden" id="boss-bar">
+      <span>Warden</span>
+      <i><b id="boss-fill"></b></i>
+    </div>
+
+    <!-- Title -->
+    <section id="title-screen" class="screen title-screen">
+      <div class="brand-mark" aria-hidden="true">
+        <span class="orbit orbit-a"></span>
+        <span class="orbit orbit-b"></span>
+        <span class="core"></span>
+      </div>
+      <p class="eyebrow">A cosmic drop roguelite</p>
+      <h1 class="logo">Comet<span>fall</span></h1>
+      <p class="tagline">Aim the comet. Break the wards. Keep the vault falling.</p>
+      <div class="menu">
+        <button class="btn primary" id="play-btn" type="button">Begin descent</button>
+        <button class="btn" id="daily-btn" type="button">Daily drop</button>
+        <button class="btn ghost" id="meta-btn" type="button">Star forge</button>
+      </div>
+      <div class="best-line">
+        <span>Best <b id="best-score">0</b></span>
+        <span>Deepest <b id="best-stage">0</b></span>
+        <span>Stardust <b id="title-dust">0</b></span>
+      </div>
+      <button class="how-btn" id="how-btn" type="button">How to play</button>
+    </section>
+
+    <!-- Upgrade draft -->
+    <section id="draft-screen" class="screen draft-screen">
+      <p class="eyebrow">Stage cleared</p>
+      <h2 class="screen-title">Choose a <em>force</em></h2>
+      <p class="screen-sub" id="draft-sub">Stack it. Break the next chamber with it.</p>
+      <div class="cards" id="cards"></div>
+      <p class="key-hint">Press 1 – 3 to choose</p>
+    </section>
+
+    <!-- Game over -->
+    <section id="over-screen" class="screen over-screen">
+      <p class="eyebrow" id="over-eyebrow">The vault holds</p>
+      <h2 class="screen-title">Run <em>over</em></h2>
+      <div class="summary">
+        <div><span>Score</span><b id="over-score">0</b></div>
+        <div><span>Stage</span><b id="over-stage">1</b></div>
+        <div><span>Best combo</span><b id="over-combo">×1</b></div>
+        <div><span>Stardust</span><b id="over-dust">0</b></div>
+      </div>
+      <p class="record" id="record-line" hidden>New record</p>
+      <p class="share-line" id="share-line" hidden>
+        <span id="share-text"></span>
+        <button class="share-btn" id="share-btn" type="button">Copy</button>
+      </p>
+      <div class="menu">
+        <button class="btn primary" id="retry-btn" type="button">One more drop</button>
+        <button class="btn ghost" id="over-meta-btn" type="button">Star forge</button>
+        <button class="btn ghost" id="home-btn" type="button">Title</button>
+      </div>
+    </section>
+
+    <!-- Pause -->
+    <section id="pause-screen" class="screen pause-screen">
+      <p class="eyebrow">Held in orbit</p>
+      <h2 class="screen-title">Paused</h2>
+      <div class="menu">
+        <button class="btn primary" id="resume-btn" type="button">Resume</button>
+        <button class="btn" id="pause-meta-btn" type="button">Star forge</button>
+        <button class="btn ghost" id="quit-btn" type="button">Abandon run</button>
+      </div>
+      <div class="toggles">
+        <label class="toggle"><input type="checkbox" id="opt-motion"> Reduce motion</label>
+        <label class="toggle"><input type="checkbox" id="opt-bloom"> Bloom</label>
+      </div>
+    </section>
+
+    <!-- Meta -->
+    <section id="meta-screen" class="screen meta-screen">
+      <p class="eyebrow">Between runs</p>
+      <h2 class="screen-title">Star <em>forge</em></h2>
+      <p class="screen-sub">Spend stardust on permanent edges. Dust: <b id="meta-dust">0</b></p>
+      <div class="perks" id="perks"></div>
+      <button class="btn primary" id="meta-back-btn" type="button">Back</button>
+    </section>
+
+    <!-- How to play -->
+    <section id="how-screen" class="screen how-screen">
+      <p class="eyebrow">Field manual</p>
+      <h2 class="screen-title">How to <em>fall</em></h2>
+      <ol class="how-list">
+        <li><b>Aim</b> with the pointer or ← → and <b>drop</b> with click / Space.</li>
+        <li>Every peg you strike charges the <b>combo multiplier</b>. Keep the comet alive to keep it climbing.</li>
+        <li>Break every glowing <b>ward</b> to clear the stage. Cyan crystals feed the <b>jackpot</b>.</li>
+        <li><b>Nudge</b> (N or the button) tilts the board to save a falling comet or force a cluster. Limited charges.</li>
+        <li>Clear a stage to draft a <b>force</b> and descend. Out of comets, the run ends.</li>
+      </ol>
+      <button class="btn primary" id="how-back-btn" type="button">Got it</button>
+    </section>
+
+    <div class="fatal" id="fatal" hidden>
+      <p>Cometfall could not start on this device.</p>
+      <p id="fatal-detail"></p>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
