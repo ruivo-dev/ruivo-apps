@@ -8,7 +8,7 @@
 
 import { todayKey } from "./meta.js";
 
-const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen"];
+const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen", "log-screen"];
 
 export function createUI() {
   const $ = (id) => document.getElementById(id);
@@ -46,6 +46,7 @@ export function createUI() {
   const last = {};
   let draftPick = null;
   let lastFocus = null;
+  let logBack = null;
 
   function openScreen(id) {
     for (const s of SCREENS) $(s)?.classList.toggle("open", s === id);
@@ -241,6 +242,12 @@ export function createUI() {
   }
 
   function keydown(event) {
+    if (event.key === "Escape" && logBack) {
+      closeLog();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (!draftPick) return;
     const index = Number(event.key) - 1;
     if (index >= 0 && index < 3) {
@@ -333,6 +340,27 @@ export function createUI() {
     openScreen("how-screen");
   }
 
+  function showLog(version, entries, onBack) {
+    $("log-version").textContent = `v${version}`;
+    const wrap = $("log-list");
+    wrap.innerHTML = "";
+    for (const entry of entries) {
+      const block = document.createElement("article");
+      block.className = "log-entry";
+      const notes = entry.notes.map((note) => `<li>${note}</li>`).join("");
+      block.innerHTML = `<h3>v${entry.version}</h3><ul>${notes}</ul>`;
+      wrap.appendChild(block);
+    }
+    logBack = onBack;
+    openScreen("log-screen");
+  }
+
+  function closeLog() {
+    const back = logBack;
+    logBack = null;
+    back?.();
+  }
+
   function bind(handlers) {
     const on = (id, fn) => $(id)?.addEventListener("click", fn);
     on("play-btn", handlers.onPlay);
@@ -343,6 +371,9 @@ export function createUI() {
     on("meta-back-btn", handlers.onMetaBack);
     on("how-btn", () => showHow());
     on("how-back-btn", handlers.onHowBack);
+    on("log-btn", handlers.onLog);
+    on("pause-log-btn", handlers.onLogPause);
+    on("log-back-btn", closeLog);
     on("retry-btn", handlers.onRetry);
     on("home-btn", handlers.onHome);
     on("resume-btn", handlers.onResume);
@@ -357,6 +388,6 @@ export function createUI() {
 
   return {
     refs, bind, setHUD, banner, toast, popup, setHint, setMuted, setPlayChrome,
-    showTitle, showDraft, showGameOver, showPause, showMeta, showHow, openScreen, closeScreens,
+    showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, openScreen, closeScreens,
   };
 }

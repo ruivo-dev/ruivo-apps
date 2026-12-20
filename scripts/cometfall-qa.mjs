@@ -134,6 +134,22 @@ if (opts.stage) {
   await shot(`stage-${opts.stage}-aim`);
 } else {
   await shot("title");
+  if (!opts.daily && !opts.gate) {
+    // Release ledger: opens from the title, shows the version, closes on Escape.
+    await page.click("#log-btn");
+    await page.waitForTimeout(500);
+    await shot("release-ledger");
+    const ledger = await page.evaluate(() => ({
+      open: document.getElementById("log-screen").classList.contains("open"),
+      version: document.getElementById("log-version").textContent,
+      entries: document.querySelectorAll("#log-list .log-entry").length,
+    }));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    ledger.closed = await page.evaluate(() => !document.getElementById("log-screen").classList.contains("open"));
+    console.log(JSON.stringify({ ledger }, null, 2));
+    if (!ledger.open || !ledger.closed || !ledger.entries) errors.push("release ledger did not open/close with Escape");
+  }
   if (opts.gate) {
     // A comet draining through the vault gate must refund a comet, twice.
     await page.click("#play-btn");
