@@ -281,7 +281,7 @@ const DISTRICT_GLOW = [0xffd166, 0xff8a5c, 0x9bf6ff];
 // Windows are baked near-white in the emissive map; district colour comes
 // from aGlow (the tower shader patches the material).
 function drawFacade(m, e, seed, base, litColors, ox, oy) {
-  const W = 128, H = 256, COLS = 5, ROWS = 11;
+  const W = 128, H = 256, COLS = 4, ROWS = 9;
   const rng = mulberry32(seed);
   m.save(); m.translate(ox, oy);
   e.save(); e.translate(ox, oy);
@@ -311,7 +311,7 @@ function drawFacade(m, e, seed, base, litColors, ox, oy) {
         m.fillStyle = "rgba(27,27,42,0.22)"; // blind slats
         for (let sy = py + 2; sy < py + ph; sy += 4) m.fillRect(px, sy, pw, 1);
       } else {
-        m.fillStyle = "#39405c"; m.fillRect(px, py, pw, ph);
+        m.fillStyle = "#4a5875"; m.fillRect(px, py, pw, ph);
         m.fillStyle = "rgba(255,255,255,0.24)"; m.fillRect(px, py, pw, 2); // sky glint
       }
     }
@@ -611,10 +611,10 @@ function makeSkyTexture() {
   const g = c.getContext("2d");
   const grad = g.createLinearGradient(0, 0, 0, H);
   const bands = [
-    [0.00, "#5f8fd0"], [0.20, "#5f8fd0"],
-    [0.20, "#7fb2df"], [0.34, "#7fb2df"],
-    [0.34, "#9fd3e6"], [0.42, "#9fd3e6"],
-    [0.42, "#c9ece7"], [0.455, "#c9ece7"],
+    [0.00, "#3f7fd0"], [0.20, "#3f7fd0"],
+    [0.20, "#63a6e2"], [0.34, "#63a6e2"],
+    [0.34, "#8fd0e8"], [0.42, "#8fd0e8"],
+    [0.42, "#c2ece8"], [0.455, "#c2ece8"],
     [0.455, "#efe2c6"], [0.50, "#f2e3c8"],   // horizon equator == SKY_HORIZON
     [0.50, "#f0e0c2"], [0.62, "#eddec0"],
     [0.62, "#e9d9ba"], [1.00, "#e2d2b2"],    // nadir pole (below the ground plane)
@@ -2444,9 +2444,9 @@ export class World {
     let kitN = 0, frameN = 0;
     for (const list of placed) for (const b of list) {
       const roll = rngK();
-      if (roll < 0.30 && kitN < KIT_MAX) {
+      if (roll < 0.38 && kitN < KIT_MAX) {
         _e.set(0, rngK() * Math.PI * 2, 0); _q.setFromEuler(_e);
-        const sc = 0.8 + rngK() * 0.7;
+        const sc = 1.15 + rngK() * 0.85;
         _m4.compose(_v1.set(b.x + (rngK() - 0.5) * b.w * 0.35, b.h, b.z + (rngK() - 0.5) * b.d * 0.35), _q, _s.set(sc, sc, sc));
         this._kitMesh.setMatrixAt(kitN++, _m4);
       } else if (roll < 0.42 && frameN < FRAME_MAX) {
