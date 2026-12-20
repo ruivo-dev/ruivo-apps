@@ -46,7 +46,9 @@ export function createView(canvas, { bloom = true } = {}) {
 
   let w = 1;      // art width
   let h = 1;      // art height
-  let px = 2;     // art pixel size in CSS px
+  let px = 2;     // art pixel size in CSS px (always an integer)
+  let offX = 0;   // canvas offset inside the viewport
+  let offY = 0;
   let scale = 1;  // world units -> art pixels
   let cx = 0;
   let cy = 0;
@@ -60,10 +62,10 @@ export function createView(canvas, { bloom = true } = {}) {
 
   const artX = (x) => cx + x * scale;
   const artY = (y) => cy - y * scale;
-  const project = (x, y) => ({ x: artX(x) * px, y: artY(y) * px });
+  const project = (x, y) => ({ x: artX(x) * px + offX, y: artY(y) * px + offY });
 
   function aimFromScreen(clientX) {
-    const x = (clientX / px - cx) / Math.max(1, scale);
+    const x = ((clientX - offX) / px - cx) / Math.max(1, scale);
     return Math.max(BOARD.minX + 0.45, Math.min(BOARD.maxX - 0.45, x));
   }
 
@@ -78,25 +80,38 @@ export function createView(canvas, { bloom = true } = {}) {
     c.height = h;
     const g = c.getContext("2d");
 
-    // Water column, quantised with an ordered dither so the gradient bands
-    // read as pixel art rather than a smooth CSS gradient.
-    const tops = [[24, 58, 84], [18, 46, 70], [16, 54, 62], [30, 44, 78], [34, 48, 62], [18, 52, 76]];
-    const top = tops[themeIndex % tops.length];
-    const mid = [8, 20, 36];
-    const bot = [2, 5, 11];
-    const levels = 7;
+    // Water column as a handful of flat bands with a narrow dithered seam
+    // between them (wide dither reads as a screen door). The ramp shifts hue
+    // as it darkens: teal near the surface, indigo, then a violet ink floor.
+    const themes = [
+      [[29, 74, 99], [18, 49, 74], [13, 27, 54], [10, 13, 34]],
+      [[24, 70, 82], [16, 46, 64], [12, 26, 50], [10, 13, 34]],
+      [[20, 78, 74], [14, 50, 58], [12, 28, 50], [10, 13, 34]],
+      [[38, 62, 92], [22, 42, 70], [14, 25, 52], [10, 13, 34]],
+      [[44, 64, 78], [26, 44, 62], [15, 27, 48], [10, 13, 34]],
+      [[22, 68, 92], [15, 44, 68], [12, 25, 52], [10, 13, 34]],
+    ];
+    const stops = themes[themeIndex % themes.length];
+    const grad = (t) => {
+      const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+      const i = Math.min(stops.length - 2, Math.floor(x));
+      const k = x - i;
+      return stops[i].map((v, j) => v + (stops[i + 1][j] - v) * k);
+    };
+
+    const BANDS = 9;
     for (let y = 0; y < h; y += 1) {
-      const t = y / h;
-      const base = t < 0.5
-        ? top.map((v, i) => v + (mid[i] - v) * (t / 0.5))
-        : mid.map((v, i) => v + (bot[i] - v) * ((t - 0.5) / 0.5));
+      const pos = (y / h) * BANDS;
+      const i = Math.floor(pos);
+      const u = pos - i;
+      const a = grad((i + 0.5) / BANDS);
+      const b = grad((i + 1.5) / BANDS);
+      // Flat for most of the band; hand over in the last 31%.
+      const k = u < 0.69 ? 0 : (u - 0.69) / 0.31;
       for (let x = 0; x < w; x += 1) {
-        const d = bayer(x, y);
-        const col = base.map((v) => {
-          const q = Math.round(((v / 255) * levels + d) / levels * 255);
-          return Math.max(0, Math.min(255, q));
-        });
-        g.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`;
+        const threshold = (BAYER[y & 3][x & 3] + 0.5) / 16;
+        const col = k > threshold ? b : a;
+        g.fillStyle = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
         g.fillRect(x, y, 1, 1);
       }
     }
@@ -107,10 +122,10 @@ export function createView(canvas, { bloom = true } = {}) {
     for (let i = 0; i < 4; i += 1) {
       const x = w * (0.2 + i * 0.22) + Math.sin(i * 2.1) * w * 0.05;
       const width = 10 + i * 6;
-      const grad = g.createLinearGradient(0, 0, 0, h * 0.8);
-      grad.addColorStop(0, "rgba(90, 160, 180, 0.14)");
-      grad.addColorStop(1, "rgba(90, 160, 180, 0)");
-      g.fillStyle = grad;
+      const grad2 = g.createLinearGradient(0, 0, 0, h * 0.8);
+      grad2.addColorStop(0, "rgba(90, 160, 180, 0.14)");
+      grad2.addColorStop(1, "rgba(90, 160, 180, 0)");
+      g.fillStyle = grad2;
       g.beginPath();
       g.moveTo(x, 0);
       g.lineTo(x + width, 0);
@@ -129,11 +144,22 @@ export function createView(canvas, { bloom = true } = {}) {
   function resize() {
     const cssW = window.innerWidth;
     const cssH = window.innerHeight;
-    px = pixelated ? Math.max(2, Math.round(cssW / 640)) : 1;
+    // Largest whole-number scale: one art pixel is always exactly S CSS px,
+    // so nothing shimmers. The leftover is a letterbox of at most S-1 px.
+    const target = pixelated ? Math.max(2, Math.round(cssW / 640)) : 1;
+    px = target;
     w = Math.max(1, Math.floor(cssW / px));
     h = Math.max(1, Math.floor(cssH / px));
+    const dispW = w * px;
+    const dispH = h * px;
+    offX = Math.floor((cssW - dispW) / 2);
+    offY = Math.floor((cssH - dispH) / 2);
     canvas.width = w;
     canvas.height = h;
+    canvas.style.width = `${dispW}px`;
+    canvas.style.height = `${dispH}px`;
+    canvas.style.left = `${offX}px`;
+    canvas.style.top = `${offY}px`;
     canvas.style.imageRendering = "pixelated";
     ctx.imageSmoothingEnabled = false;
 
@@ -677,12 +703,35 @@ export function createView(canvas, { bloom = true } = {}) {
     }
   }
 
+  let liveBalls = [];
+
+  /** Repel a background element from the nearest live pearl, in art px. */
+  function ballPush(x, y) {
+    let dx = 0;
+    let dy = 0;
+    let near = 0;
+    for (const ball of liveBalls) {
+      if (!ball?.alive) continue;
+      const bx = artX(ball.x);
+      const by = artY(ball.y);
+      const d = Math.hypot(x - bx, y - by);
+      if (d < 56 && d > 0.01) {
+        const k = (1 - d / 56) * 13;
+        dx += ((x - bx) / d) * k;
+        dy += ((y - by) / d) * k;
+        near = Math.max(near, 1 - d / 56);
+      }
+    }
+    return { dx, dy, near };
+  }
+
   function drawPlankton() {
     for (let i = 0; i < 26; i += 1) {
       const x = ((i * 97 + clock * 3 + Math.sin(clock * 0.5 + i) * 6) % w + w) % w;
       const y = ((i * 53 + clock * 1.4) % h + h) % h;
-      ctx.fillStyle = rgba(0x6fe7ff, 0.10 + 0.08 * Math.sin(clock + i));
-      ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+      const push = ballPush(x, y);
+      ctx.fillStyle = rgba(0x6fe7ff, 0.10 + 0.08 * Math.sin(clock + i) + push.near * 0.35);
+      ctx.fillRect(Math.round(x + push.dx), Math.round(y + push.dy), 1, 1);
     }
   }
 
@@ -690,10 +739,10 @@ export function createView(canvas, { bloom = true } = {}) {
     // Swaying silhouettes hugging the edges, two depths. Behind the porthole.
     const calm = reduceMotion ? 0.25 : 1;
     const strands = [
-      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: "#0d3441" },
-      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: "#11434f" },
-      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: "#0d3441" },
-      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: "#11434f" },
+      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: "#0a1f2b" },
+      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: "#14374a" },
+      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: "#0a1f2b" },
+      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: "#14374a" },
     ];
     const segs = 18;
     for (const s of strands) {
@@ -718,11 +767,13 @@ export function createView(canvas, { bloom = true } = {}) {
       const speed = (6 + depth * 5) * (reduceMotion ? 0.3 : 1);
       const x = ((i * 73 + Math.sin(clock * 0.4 + i) * 10) % w + w) % w;
       const y = h - ((i * 61 + clock * speed) % (h + 30));
+      const push = ballPush(x, y);
+      if (push.near > 0.55) continue; // the pearl pops it
       const size = depth;
       ctx.fillStyle = rgba(0x9ff2e4, 0.12 + depth * 0.05);
-      ctx.fillRect(Math.round(x), Math.round(y), size, size);
+      ctx.fillRect(Math.round(x + push.dx), Math.round(y + push.dy), size, size);
       ctx.fillStyle = rgba(0xbff8f0, 0.3);
-      ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+      ctx.fillRect(Math.round(x + push.dx), Math.round(y + push.dy), 1, 1);
     }
   }
 
@@ -761,6 +812,7 @@ export function createView(canvas, { bloom = true } = {}) {
   function render(dt, balls) {
     time += dt;
     clock = time;
+    liveBalls = balls ?? [];
     syncPegs(dt);
     for (const ball of balls ?? []) trail(ball);
     updateParticles(dt);
