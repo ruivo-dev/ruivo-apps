@@ -43,10 +43,10 @@ Updated: 2026-12-20 · 44 items
 | KG-035 | WS-8 | Wayfinding and objective legibility | done | kagami/polish |
 | KG-036 | WS-8 | Visual polish on the integrated build | done | kagami/polish |
 | KG-037 | WS-8 | Integrated QA and redeploy | done | kagami/polish |
-| KG-038 | WS-9 | Dual-form combat and mirror cancel | claimed | kagami/action |
-| KG-039 | WS-9 | Arena encounters with waves and elites | claimed | kagami/action |
-| KG-040 | WS-9 | Memory drafting and buildcraft | claimed | kagami/action |
-| KG-041 | WS-9 | Rank, Bloom, executions and boss upgrade | claimed | kagami/action |
-| KG-042 | WS-10 | Full-colour art overhaul | claimed | kagami/presentation |
-| KG-043 | WS-10 | HUD and UI hierarchy | claimed | kagami/presentation |
-| KG-044 | WS-10 | First-minute presentation | claimed | kagami/presentation |
+| KG-038 | WS-9 | Dual-form combat and mirror cancel | done | kagami/action |
+| KG-039 | WS-9 | Arena encounters with waves and elites | done | kagami/action |
+| KG-040 | WS-9 | Memory drafting and buildcraft | done | kagami/action |
+| KG-041 | WS-9 | Rank, Bloom, executions and boss upgrade | done | kagami/action |
+| KG-042 | WS-10 | Full-colour art overhaul | done | kagami/presentation |
+| KG-043 | WS-10 | HUD and UI hierarchy | done | kagami/presentation |
+| KG-044 | WS-10 | First-minute presentation | done | kagami/presentation |

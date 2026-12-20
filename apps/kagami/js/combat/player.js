@@ -35,8 +35,8 @@ export const EXECUTE_FRAMES = 34;
 export const EXECUTE_HIT_FRAME = 10;
 export const EXECUTE_RANGE = 30;
 
-const RUN_SPEED = 96;
-const DASH_SPEED = 300;
+const RUN_SPEED = 140;
+const DASH_SPEED = 360;
 const BLOOM_ATTACK_SPEED = 1.25;
 
 export class Player extends Entity {
@@ -185,7 +185,7 @@ export class Player extends Entity {
   startDash(input) {
     this.state = 'dash';
     this.t = 0;
-    this.dashCd = 10 * F;
+    this.dashCd = 6 * F;
     this.dashBurnFired = false;
     if (input && (input.ax || input.ay)) {
       const ax = input.ax;
@@ -395,12 +395,12 @@ export class Player extends Entity {
     const speed = RUN_SPEED;
     if (moving) {
       this.faceDir(this.moveX, this.moveY);
-      this.vx += (this.moveX * speed - this.vx) * (1 - Math.exp(-14 * dt));
-      this.vy += (this.moveY * speed - this.vy) * (1 - Math.exp(-14 * dt));
+      this.vx += (this.moveX * speed - this.vx) * (1 - Math.exp(-22 * dt));
+      this.vy += (this.moveY * speed - this.vy) * (1 - Math.exp(-22 * dt));
       this.state = 'run';
     } else {
-      this.vx *= Math.exp(-14 * dt);
-      this.vy *= Math.exp(-14 * dt);
+      this.vx *= Math.exp(-20 * dt);
+      this.vy *= Math.exp(-20 * dt);
       this.state = 'idle';
     }
     this.move(dt, world);
