@@ -214,6 +214,7 @@
         <button data-screen="intro">Intro</button>
         <button data-screen="slots">Records</button>
         <button data-screen="hud">HUD</button>
+        <button data-screen="hud" data-case="well">HUD · Well Shrine</button>
         <button data-screen="menus" data-menu="pause">Pause</button>
         <button data-screen="menus" data-menu="charms">Charms</button>
         <button data-screen="menus" data-menu="talismans">Talismans</button>
@@ -380,7 +381,7 @@ let saveClock = Date.UTC(2026, 11, 20, 18, 0, 0);
 const saveStore = createSaveStore({ storage: memoryStorage(), now: () => (saveClock += 60000) });
 
 const STAGES = [
-  { id: 'shrine', name: 'Vermilion Shrine', checkpoints: [['gate', 'Torii Gate'], ['bell', 'Bell Pavilion'], ['hall', 'Mirror Hall']] },
+  { id: 'shrine', name: 'Vermilion Shrine', checkpoints: [['hub', 'Courtyard'], ['gate', 'Torii Gate'], ['bell', 'Bell Pavilion'], ['hall', 'Mirror Hall'], ['well', 'Lantern Well']] },
   { id: 'bamboo', name: 'Bamboo Sea of Clouds', checkpoints: [['pier', 'Cloud Pier'], ['koi', 'Koi Steps']] },
   { id: 'inkwell', name: 'Inkwell Depths', checkpoints: [['brush', 'Brush Gate'], ['ward', 'Paper Ward'], ['well', 'Ink Well']] },
   { id: 'sanctum', name: 'Moonmirror Sanctum', checkpoints: [['door', 'Sanctum Door'], ['screen', 'Folding Screen']] },
@@ -877,6 +878,18 @@ const nav = document.getElementById('screen-nav');
 nav.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-screen]');
   if (!button) return;
+  // KG-043 repro: the Well Shrine room and its Lantern Well checkpoint used
+  // to draw as two location labels on top of each other.
+  if (button.dataset.case === 'well') {
+    mock.stage.id = 'shrine';
+    mock.stage.name = 'Well Shrine';
+    mock.stage.checkpointId = 'well';
+    mock.stage.checkpointName = 'Lantern Well';
+    stageSelect.value = 'shrine';
+    populateCheckpoints();
+    checkpointSelect.value = 'well';
+    log('Well Shrine · checkpoint Lantern Well');
+  }
   go(button.dataset.screen, button.dataset.menu);
 });
 
@@ -1141,6 +1154,10 @@ window.__step = function (count) {
   draw();
   return steps;
 };
+
+// Dev hooks: the lab's mock state and current screen, for deterministic checks.
+window.__mock = mock;
+window.__labScreen = () => screen;
 
 // ---------------------------------------------------------------------------
 // Smoke checks

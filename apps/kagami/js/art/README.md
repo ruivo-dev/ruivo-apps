@@ -52,9 +52,13 @@ compileSprite({
 - `TITLE.draw(ctx, { time, cam, reflection })` renders one 480x270 frame.
   Plates are baked on first draw, then only blitted.
 - `ui` functions draw in 480x270 screen space and expect integer coordinates.
-- Tile props are anchored at their feet; walls and cliffs are 32x24 (a 32x16
-  footprint plus an 8 px face), a backwards-compatible extension of the tile
-  contract.
+- Tile props are anchored at their feet; walls are 32x32 (a 32x16 footprint
+  plus a 16 px face, two 8 px steps) and cliffs are 32x32 (footprint plus a
+  16 px face), a backwards-compatible extension of the tile contract. The
+  renderer's tileset entry for a wall declares `height: 2`.
+- Hub-life props (`sakura_tree`, `fox_spirit`, `shrine_keeper`) and the
+  foreground `frond` are ordinary props in `PROPS`; the integration maps the
+  hub's NPC data onto them.
 
 ## Verification
 
