@@ -820,6 +820,7 @@ window.__summitRush = {
   heightAt,
   quality: adaptive,
   crowd,
+  scene,
   hud,
   endRun,
   style,
