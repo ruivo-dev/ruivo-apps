@@ -102,6 +102,25 @@ export const HEROES = {
       { dur: 0.40, a0: 0.13, a1: 0.15, reach: 200, arc: 0, dmg: 19, lunge: 0, shot: true, shots: 2 },
     ],
   },
+
+  null: {
+    id: 'null',
+    name: 'NULL',
+    title: 'The Rift Scythe',
+    element: 'void',
+    weapon: 'Rift Scythe',
+    wtype: 'scythe',
+    range: 'MID',
+    blurb: 'Harvests what the dark marks. Wide reaping arcs that drag foes into the void.',
+    hp: 100,
+    speed: 95,
+    tierNames: ['Rift Scythe', 'Eventide', 'Oblivion’s Edge'],
+    chain: [
+      { dur: 0.30, a0: 0.09, a1: 0.17, reach: 36, arc: 1.9, dmg: 14, lunge: 70 },
+      { dur: 0.32, a0: 0.10, a1: 0.19, reach: 38, arc: 2.0, dmg: 16, lunge: 80 },
+      { dur: 0.46, a0: 0.15, a1: 0.29, reach: 44, arc: 2.4, dmg: 27, lunge: 110 },
+    ],
+  },
 };
 
-export const HERO_ORDER = ['ember', 'tide', 'gale', 'stone', 'storm'];
+export const HERO_ORDER = ['ember', 'tide', 'gale', 'stone', 'storm', 'null'];

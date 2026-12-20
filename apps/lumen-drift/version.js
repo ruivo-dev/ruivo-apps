@@ -1,8 +1,15 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.39.0";
+export const VERSION = "0.40.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.40.0",
+    notes: [
+      "Field notes: discovering landmarks and structures leaves a line of lore in your save, with a small lumen reward",
+      "Field notes travel with your cloud save and show their count in the hangar",
+    ],
+  },
   {
     version: "0.39.0",
     notes: [

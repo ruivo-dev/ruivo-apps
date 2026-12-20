@@ -14,10 +14,12 @@
 
 import { SW, SH } from './config.js';
 import { SIGILS, sigilById, sigilCost, buySigil } from './hub.js';
+import { PACTS, pactById, pactHeat } from './pacts.js';
+import { pactMultiplier } from './economy.js';
 
 const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
 
-export const HUB_TABS = ['SIGILS', 'CODEX', 'OPTIONS'];
+export const HUB_TABS = ['SIGILS', 'CODEX', 'OPTIONS', 'PACT'];
 
 // A purchase is two presses: the first arms the card for this many seconds,
 // the second confirms. Movement and Escape disarm.
@@ -44,6 +46,7 @@ export function makeHubState(meta) {
     toast: null,       // { text, tone, until }
     muted: false,
     reducedMotion: false,
+    pacts: meta && Array.isArray(meta.pact) ? meta.pact.slice() : [],
     clock: 0,          // fallback clock when the input has no `clock`
     hint: !meta || !meta.runs,
   };
@@ -87,7 +90,7 @@ function moveFocus(state, dir, cols, last) {
 }
 
 function tabColumns(tab) {
-  return tab === 0 ? 4 : tab === 1 ? 2 : 1;
+  return tab === 0 ? 4 : tab === 3 ? 3 : tab === 1 ? 2 : 1;
 }
 
 function codexEntries(hub) {
@@ -99,6 +102,7 @@ function tabItems(tab, state, hub) {
   if (tab === 0) return SIGILS.map((s) => ({ id: s.id, kind: 'sigil' }));
   if (tab === 1) return codexEntries(hub).map((s) => ({ id: s.id, kind: 'codex' }));
   if (tab === 2) return OPTIONS.map((o) => ({ id: o.id, kind: 'option' }));
+  if (tab === 3) return PACTS.map((p) => ({ id: `pact:${p.id}`, kind: 'pact' }));
   return [];
 }
 
@@ -170,6 +174,8 @@ export function updateHub(input, state, hub) {
       }
     } else if (state.tab === 2) {
       toggleOption(state, item);
+    } else if (state.tab === 3 && item) {
+      togglePact(state, item.id.replace('pact:', ''), now);
     }
   }
 
@@ -177,6 +183,20 @@ export function updateHub(input, state, hub) {
   if (input.tap('restart')) launch = true;
 
   return { launch, changed };
+}
+
+function togglePact(state, id, now) {
+  const p = pactById(id);
+  if (!p) return;
+  if (!Array.isArray(state.pacts)) state.pacts = [];
+  const i = state.pacts.indexOf(id);
+  if (i >= 0) {
+    state.pacts.splice(i, 1);
+    say(state, `${p.name.toUpperCase()} OFF`, 'info', now);
+  } else {
+    state.pacts.push(id);
+    say(state, `${p.name.toUpperCase()} ON · HEAT +${p.heat}`, 'good', now);
+  }
 }
 
 function actSigil(state, hub, id, now) {
@@ -661,8 +681,52 @@ function drawOptions(ctx, state, t) {
   });
 }
 
-function drawEmpty(ctx, title, sub) {
-  const w = 900;
+function drawPact(ctx, state, t) {
+  const ids = state.pacts || [];
+  const heat = pactHeat(ids);
+  const mult = pactMultiplier(heat);
+
+  text(ctx, `HEAT ${heat}`, 96, 300, 24, '#ffcf6d', 'left');
+  text(ctx, `EMBER REWARD ×${mult.toFixed(2)}`, SW - 96, 300, 14, '#e8c48c', 'right');
+  ctx.fillStyle = 'rgba(60,72,102,0.5)';
+  ctx.fillRect(96, 316, SW - 192, 3);
+  ctx.fillStyle = '#ff9a5c';
+  ctx.fillRect(96, 316, (SW - 192) * Math.min(1, heat / 12), 3);
+
+  const cw = 420, ch = 120, gap = 28, cols = 3;
+  const x0 = (SW - (cols * cw + (cols - 1) * gap)) / 2;
+  PACTS.forEach((p, i) => {
+    const x = x0 + (i % cols) * (cw + gap);
+    const y = 348 + Math.floor(i / cols) * (ch + 24);
+    const on = ids.includes(p.id);
+    const focused = i === state.focus;
+
+    ctx.fillStyle = on ? 'rgba(40,28,20,0.95)' : 'rgba(12,16,26,0.86)';
+    rr(ctx, x, y, cw, ch, 8);
+    ctx.fill();
+    ctx.strokeStyle = focused ? '#ffcf6d' : on ? 'rgba(255,160,90,0.6)' : 'rgba(60,72,102,0.7)';
+    ctx.lineWidth = focused ? 2 : 1;
+    rr(ctx, x + 0.5, y + 0.5, cw - 1, ch - 1, 8);
+    ctx.stroke();
+
+    text(ctx, p.name.toUpperCase(), x + 24, y + 34, 18, on ? '#ffcf6d' : '#e8eefc');
+    text(ctx, p.desc, x + 24, y + 62, 12, '#9aa8c8', 'left', '500');
+    text(ctx, `+${p.heat} HEAT`, x + cw - 24, y + 34, 11, on ? '#ff9a5c' : '#6c7893', 'right');
+
+    ctx.fillStyle = on ? 'rgba(255,207,109,0.18)' : 'rgba(60,72,102,0.28)';
+    rr(ctx, x + cw - 104, y + ch - 42, 80, 26, 13);
+    ctx.fill();
+    ctx.strokeStyle = on ? '#ffcf6d' : 'rgba(120,132,168,0.5)';
+    ctx.lineWidth = 1.5;
+    rr(ctx, x + cw - 103.5, y + ch - 41.5, 79, 25, 13);
+    ctx.stroke();
+    text(ctx, on ? 'ON' : 'OFF', x + cw - 64, y + ch - 28, 11, on ? '#ffcf6d' : '#8c98b8', 'center');
+  });
+
+  text(ctx, 'PACT HEAT RAISES EMBER PAYOUTS · J TOGGLES · R DESCENDS', SW / 2, 792, 11, '#6c7893', 'center', '500');
+}
+
+function drawEmpty(ctx, title, sub) {  const w = 900;
   const h = 220;
   const x = (SW - w) / 2;
   const y = 420;
@@ -754,7 +818,8 @@ export function drawHub(ctx, state, hub, world, time) {
   drawBackdrop(ctx, state, t);
   drawHeader(ctx, state, meta, t);
   drawTabs(ctx, state, t);
-  if (state.tab === 1) drawCodex(ctx, state, safeHub, meta, t);
+  if (state.tab === 3) drawPact(ctx, state, t);
+  else if (state.tab === 1) drawCodex(ctx, state, safeHub, meta, t);
   else if (state.tab === 2) drawOptions(ctx, state, t);
   else drawSigils(ctx, state, safeHub, meta, t);
   drawToast(ctx, state);

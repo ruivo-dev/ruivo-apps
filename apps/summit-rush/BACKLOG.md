@@ -12,7 +12,7 @@ thread prompt - agents never self-assign.
 
 | Stream | Theme | Items |
 |---|---|---|
-| WS-1 | Flight & camera | SR-01, SR-02 |
+| WS-1 | Flight & camera | SR-01, SR-02, SR-29 |
 | WS-2 | World & hazards | SR-03, SR-04, SR-15 |
 | WS-3 | Atmosphere & VFX | SR-05, SR-06 |
 | WS-4 | HUD, meta & audio | SR-07, SR-08 |
@@ -23,6 +23,7 @@ thread prompt - agents never self-assign.
 | WS-9 | Terrain & survival | SR-21, SR-22 |
 | WS-10 | Speed juice | SR-23, SR-24 |
 | WS-11 | Presentation | SR-25, SR-26, SR-27 |
+| WS-12 | Polish & audit | SR-28 |
 
 ## Progression foundation (shipped by the orchestrator)
 

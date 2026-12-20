@@ -4,7 +4,6 @@ import * as THREE from "../vendor/three.module.js";
 import { heightAt } from "./world.js";
 
 const SPEED_FOV = 30; // extra degrees of FOV at top speed
-const SPEED_PULLBACK = 4.5; // metres further back at top speed
 const CRASH_PULLBACK = 16;
 const CRASH_TIME = 2.6; // seconds for the post-impact pull-back to settle
 const NEAR_MISS_FOV = 5.5;
@@ -30,16 +29,29 @@ export class ChaseCamera {
     this._e = new THREE.Euler(0, 0, 0, "YXZ");
     this._offset = new THREE.Vector3();
     this._desired = new THREE.Vector3();
+    this._lastPlayerPos = new THREE.Vector3();
+    this._playerDelta = new THREE.Vector3();
     this._lookTarget = new THREE.Vector3();
     this._upTarget = new THREE.Vector3();
   }
 
-  #offsetFor(speedT, crash) {
+  // The speed FOV widens the world for the rush, but a plain pull-back made
+  // the flyer shrink to ~43% of its cruise size. Dollying the camera in by the
+  // same ratio as the FOV widening keeps the hero's apparent size constant
+  // while the scenery still stretches around it.
+  #offsetFor(speedT, crash, comp = 1) {
     return this._offset.set(
-      0.8,
-      3.2 + speedT * 0.6 + crash * 4.5,
-      12 + speedT * SPEED_PULLBACK + crash * CRASH_PULLBACK,
+      0.8 * comp,
+      (3.2 + speedT * 0.6) * comp + speedT * 0.9 + crash * 4.5,
+      12 * comp + crash * CRASH_PULLBACK,
     );
+  }
+
+  // tan(base/2) / tan(speedFov/2): the distance ratio that preserves the
+  // on-screen size of the subject when the FOV widens.
+  #dollyComp(baseFov, speedT) {
+    const half = (f) => Math.tan(THREE.MathUtils.degToRad(f) * 0.5);
+    return half(baseFov) / Math.max(half(baseFov + speedT * SPEED_FOV), 0.0001);
   }
 
   // Rings passed so far, read off the world (main marks them via checkRing).
@@ -68,6 +80,7 @@ export class ChaseCamera {
     this._ringsPassed = this.#ringsPassed(player);
     this._alive = player.alive;
     this._trick = !!player.trickActive;
+    this._lastPlayerPos.copy(player.pos);
     this.camera.position.copy(this.pos);
     this.camera.up.copy(this.up);
     this.camera.lookAt(this.look);
@@ -113,10 +126,17 @@ export class ChaseCamera {
     // ---- follow position --------------------------------------------------
     this._e.set(player.pitch * 0.35, player.yaw, player.roll * 0.35, "YXZ");
     this._q.setFromEuler(this._e);
-    this.#offsetFor(speedT, this.crash * this.crash); // eased pull-back
+    this.#offsetFor(speedT, this.crash * this.crash, this.#dollyComp(baseFov, speedT));
     const desired = this._desired.copy(this._offset).applyQuaternion(this._q).add(player.pos);
 
     const followRate = player.alive ? 7.5 - speedT * 2.5 : 2.6;
+    // Carry the player's own translation instead of lerping the absolute
+    // position: smoothing the absolute position left the camera trailing
+    // ~23 m behind at top speed (44 m after a crash), which shrank the hero
+    // to a speck. Only the offset and rotation are eased now.
+    this._playerDelta.subVectors(player.pos, this._lastPlayerPos);
+    this._lastPlayerPos.copy(player.pos);
+    this.pos.add(this._playerDelta);
     this.pos.lerp(desired, 1 - Math.exp(-followRate * dt));
 
     // ---- clearance: never clip terrain or props ---------------------------

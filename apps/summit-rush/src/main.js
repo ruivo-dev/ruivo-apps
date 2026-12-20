@@ -29,6 +29,7 @@ import { RenderPass } from "../vendor/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "../vendor/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "../vendor/postprocessing/OutputPass.js";
 import { ShaderPass } from "../vendor/postprocessing/ShaderPass.js";
+import { createSpeedBlurPass, createDofPass, setSpeed as setFxSpeed, speedToAmount } from "./postfx.js";
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
 import { dailyEntry } from "./daily.js";
 import { Avalanche } from "./avalanche.js";
@@ -96,6 +97,12 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const gradePass = new ShaderPass(GradeShader);
 composer.addPass(gradePass);
+
+// Speed juice: radial blur + a subtle depth-of-field, both driven by airspeed.
+const speedBlurPass = new ShaderPass(createSpeedBlurPass({ strength: 0.9 }));
+const dofPass = new ShaderPass(createDofPass());
+composer.addPass(speedBlurPass);
+composer.addPass(dofPass);
 composer.setSize(innerWidth, innerHeight);
 
 // Quality tier: phones and weak machines skip bloom and heavy post.
@@ -105,6 +112,8 @@ const lowPower =
 if (lowPower) {
   bloom.enabled = false;
   composer.setPixelRatio(1);
+  speedBlurPass.enabled = false;
+  dofPass.enabled = false;
 }
 
 // Each mountain gets its own time of day (maps.js climate.hour).
@@ -548,6 +557,13 @@ function frame(now) {
   powder.update(player, dt);
 
   gradePass.uniforms.uTime.value = now * 0.001;
+  const fxT = state === "flying" ? speedToAmount(player.speed) : 0;
+  // Only pay for the extra passes once you are actually moving fast.
+  const fxOn = fxT > 0.3 && !lowPower;
+  speedBlurPass.enabled = fxOn;
+  dofPass.enabled = fxOn;
+  setFxSpeed(speedBlurPass, fxT * 0.85);
+  setFxSpeed(dofPass, fxT * 0.6);
   composer.render();
 }
 
@@ -556,6 +572,9 @@ requestAnimationFrame(frame);
 // Debug handle for tooling and tests (harmless in production).
 window.__summitRush = {
   player,
+  camera,
+  chase,
+  get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },
   get map() { return currentMap; },
@@ -566,5 +585,7 @@ window.__summitRush = {
   get avalanche() { return avalanche; },
   bloom,
   composer,
+  speedBlurPass,
+  dofPass,
   xpForLevel,
 };

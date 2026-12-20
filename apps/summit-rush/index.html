@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Summit Rush — a wingsuit descent from the peak of an alpine massif. Dive, carve and thread the valley at full speed.">
   <meta name="theme-color" content="#0b0f14">
   <title>Summit Rush</title>
@@ -12,7 +12,7 @@
 <body>
   <canvas id="game" aria-label="Summit Rush game canvas"></canvas>
 
-  <div id="hud" class="hud hidden" aria-live="polite">
+  <div id="hud" class="hud hidden">
     <div class="hud-bar">
       <div class="hud-left">
         <div class="gauge">
@@ -41,11 +41,11 @@
       </div>
     </div>
 
-    <div id="pullup" class="pullup hidden">Pull up!</div>
+    <div id="pullup" class="pullup hidden" role="status">Pull up!</div>
     <div id="hint" class="hint hidden" aria-live="polite"></div>
     <div id="skim" class="skim hidden" aria-hidden="true">Ground effect</div>
     <div id="combo" class="combo hidden"><span id="combo-value" class="combo-value">×2</span><span class="combo-label">combo</span></div>
-    <div id="ring-flash" class="ring-flash"></div>
+    <div id="ring-flash" class="ring-flash" aria-live="polite" aria-atomic="true"></div>
     <div class="hud-xp" aria-hidden="true">
       <span id="hud-level" class="hud-level">Lv 1</span>
       <span class="hud-xp-track"><span id="hud-xp-fill" class="hud-xp-fill"></span></span>
@@ -94,7 +94,7 @@
     </div>
   </div>
 
-  <div id="over" class="overlay hidden">
+  <div id="over" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="over-title">
     <div class="panel">
       <p id="over-eyebrow" class="eyebrow">Run over</p>
       <h2 id="over-title">Splatted on the ridge</h2>
@@ -110,7 +110,7 @@
         <div><dt>Distance</dt><dd id="over-dist">0 m</dd></div>
         <div><dt>Top speed</dt><dd id="over-top">0 km/h</dd></div>
         <div><dt>Rings</dt><dd id="over-rings">0</dd></div>
-        <div><dt>Score</dt><dd id="over-score">0</dd></div>
+        <div class="summary-score"><dt>Score</dt><dd id="over-score">0</dd></div>
         <div><dt>XP earned</dt><dd id="over-xp">+0</dd></div>
         <div><dt>Level</dt><dd id="over-level">1</dd></div>
       </dl>
@@ -132,16 +132,17 @@
     </div>
   </div>
 
-  <div id="pause" class="overlay hidden">
+  <div id="pause" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
     <div class="panel panel-compact">
       <p class="eyebrow">Paused</p>
-      <h2>Catch your breath</h2>
+      <h2 id="pause-title">Catch your breath</h2>
       <div class="stack">
         <button id="btn-resume" class="btn">Resume</button>
         <button id="btn-pause-restart" class="btn btn-ghost">Restart run</button>
         <button id="btn-motion" class="btn btn-ghost" aria-pressed="false">Reduce shake: off</button>
         <button id="btn-quit" class="btn btn-ghost">Quit to menu</button>
       </div>
+      <p class="pause-hint"><kbd>Esc</kbd> or <kbd>P</kbd> to resume</p>
     </div>
   </div>
 

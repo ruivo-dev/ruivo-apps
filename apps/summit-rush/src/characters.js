@@ -18,6 +18,8 @@
 // unlockLabel below) and fall back to `reach level ${unlockLevel}`.
 // Liveries repaint a flyer; each unlocks at a total-star count (profile.js
 // sums stars across mountains). `colors` overrides the flyer's base palette.
+// `quips` holds one-liners per moment (launch / ring / boost / nearMiss /
+// crash) for hud.showQuip(kind); it is purely cosmetic and never affects flight.
 const SHARED_LIVERIES = [
   { id: "flock", name: "Flock", unlockStars: 0, colors: {} },
   { id: "gilded", name: "Gilded", unlockStars: 6, colors: { suit: 0xf5c04a, accent: 0x3a2b12, helmet: 0xffe9b0, membrane: 0xffd98a } },
@@ -33,6 +35,13 @@ export const CHARACTERS = [
     stats: { speed: 1, glide: 1, turn: 1 },
     colors: { suit: 0xff8a3d, accent: 0x1b2430, helmet: 0xf4e9d8, membrane: 0xffb37a },
     liveries: SHARED_LIVERIES,
+    quips: {
+      launch: ["Summit's clear. Let's make it count.", "Wings out. Eyes down the valley."],
+      ring: ["Clean through.", "That's one more line in the ledger."],
+      boost: ["Riding the gate.", "Free speed. Take it."],
+      nearMiss: ["Close enough to read the rock.", "Shaved it."],
+      crash: ["Kestrel down. The mountain noticed.", "That ridge came out of nowhere."],
+    },
     unlockLevel: 0,
     unlock: { type: "level", level: 0, label: "Ready from the start" },
   },
@@ -44,6 +53,13 @@ export const CHARACTERS = [
     stats: { speed: 1.12, glide: 0.94, turn: 0.88 },
     colors: { suit: 0x3d7bff, accent: 0x0d1524, helmet: 0xdce9ff, membrane: 0x7aa8ff },
     liveries: SHARED_LIVERIES,
+    quips: {
+      launch: ["Gravity's my copilot.", "Dive first. Think later."],
+      ring: ["Threaded it.", "Too easy at this speed."],
+      boost: ["Yes - more of that.", "Gate speed is free speed."],
+      nearMiss: ["Missed by a feather.", "Paint's still on the suit."],
+      crash: ["Told you it was close.", "Rock wins this round."],
+    },
     unlockLevel: 2,
     unlock: { type: "level", level: 2, label: "Reach level 2" },
   },
@@ -55,6 +71,13 @@ export const CHARACTERS = [
     stats: { speed: 0.92, glide: 1.14, turn: 0.95 },
     colors: { suit: 0xe8e4d8, accent: 0x5a5648, helmet: 0xffffff, membrane: 0xf5f0e0 },
     liveries: SHARED_LIVERIES,
+    quips: {
+      launch: ["Patience. The valley is long.", "Let the wing do the work."],
+      ring: ["Smooth as a horizon.", "Effortless."],
+      boost: ["A little push never hurts.", "Caught the gate cleanly."],
+      nearMiss: ["A near miss is still a miss.", "Careful now."],
+      crash: ["Folded a wing. Rude.", "The air ran out before I did."],
+    },
     unlockLevel: 3,
     unlock: { type: "level", level: 3, label: "Reach level 3" },
   },
@@ -66,6 +89,13 @@ export const CHARACTERS = [
     stats: { speed: 0.98, glide: 0.96, turn: 1.16 },
     colors: { suit: 0x8a4bff, accent: 0x170f26, helmet: 0xe6d8ff, membrane: 0xb98aff },
     liveries: SHARED_LIVERIES,
+    quips: {
+      launch: ["Knife's out. Let's carve.", "Tight lines only."],
+      ring: ["Cut it fine.", "Right through the middle."],
+      boost: ["Gate, then edge.", "Speed with an angle."],
+      nearMiss: ["That was my margin.", "One coat of paint left."],
+      crash: ["Turned too late.", "The rock didn't yield."],
+    },
     unlockLevel: 4,
     unlock: { type: "level", level: 4, label: "Reach level 4" },
   },
@@ -77,6 +107,13 @@ export const CHARACTERS = [
     stats: { speed: 1.08, glide: 0.92, turn: 1.06 },
     colors: { suit: 0xa63a3a, accent: 0x2a1414, helmet: 0xf2ddd0, membrane: 0xd97070 },
     liveries: SHARED_LIVERIES,
+    quips: {
+      launch: ["Full send. No warm-up.", "Fast is the only plan."],
+      ring: ["Blinked and made it.", "Quick hands."],
+      boost: ["More speed. Obviously.", "The gate likes me."],
+      nearMiss: ["Whipped past that one.", "Too fast to hit it."],
+      crash: ["Overshot the line.", "Speed doesn't turn."],
+    },
     unlockLevel: 5,
     unlock: { type: "level", level: 5, label: "Reach level 5" },
   },
@@ -88,6 +125,13 @@ export const CHARACTERS = [
     stats: { speed: 0.9, glide: 1.18, turn: 0.92 },
     colors: { suit: 0x3a3630, accent: 0xd9c9a8, helmet: 0xe8dcc4, membrane: 0x8a7c63 },
     liveries: SHARED_LIVERIES,
+    quips: {
+      launch: ["Long glide. Long view.", "Let the mountain come to me."],
+      ring: ["Drifted right through.", "Easy does it."],
+      boost: ["A gift of height and speed.", "Thank you, gate."],
+      nearMiss: ["The rock was patient.", "Nearly traded a feather."],
+      crash: ["Soared into a ridge.", "The long way down ended early."],
+    },
     unlockLevel: 6,
     unlock: { type: "level", level: 6, label: "Reach level 6" },
   },
@@ -99,6 +143,13 @@ export const CHARACTERS = [
     stats: { speed: 1.02, glide: 1.06, turn: 0.9 },
     colors: { suit: 0x1f8a7a, accent: 0x0d2622, helmet: 0xeaf1e6, membrane: 0x5fd0bc },
     liveries: SHARED_LIVERIES,
+    quips: {
+      launch: ["Cruise mode. Mostly.", "Efficiency is underrated."],
+      ring: ["Efficient line.", "Right on the rail."],
+      boost: ["Free energy. I'll take it.", "That gate knew me."],
+      nearMiss: ["Wide, but alive.", "Barn door nearly closed."],
+      crash: ["Turn radius: too honest.", "Mountain didn't move."],
+    },
     unlockLevel: 7,
     unlock: { type: "level", level: 7, label: "Reach level 7" },
   },
@@ -110,6 +161,13 @@ export const CHARACTERS = [
     stats: { speed: 1.05, glide: 0.97, turn: 1.1 },
     colors: { suit: 0x2a2438, accent: 0xc03a8a, helmet: 0xb9aed0, membrane: 0x7a55a6 },
     liveries: SHARED_LIVERIES,
+    quips: {
+      launch: ["Greedy lines. Thin lift.", "Let's take something that isn't ours."],
+      ring: ["Mine.", "Greed pays once in a while."],
+      boost: ["More. Always more.", "That gate owed me."],
+      nearMiss: ["Nearly bit it.", "The rock flinched."],
+      crash: ["Greed got the last turn.", "Should have banked earlier."],
+    },
     // Two paths: level 9, or the skill route (5 rings in one run).
     unlockLevel: 9,
     unlock: { type: "run", stat: "rings", atLeast: 5, label: "Finish a run with 5 rings" },

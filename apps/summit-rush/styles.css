@@ -47,7 +47,12 @@ html, body {
     calc(var(--pad) + env(safe-area-inset-left));
   pointer-events: none;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
+  /* Edge scrim only: instruments stay legible over bright snow without
+     putting boxes around the whole HUD. */
+  background:
+    linear-gradient(180deg, rgba(4, 8, 12, 0.46), transparent 150px),
+    linear-gradient(0deg, rgba(4, 8, 12, 0.4), transparent 220px);
 }
 
 .hud-bar {
@@ -65,9 +70,10 @@ html, body {
 
 .stat-label {
   font-size: 10px;
+  font-weight: 600;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.62);
+  color: rgba(255, 255, 255, 0.78);
 }
 
 .stat-value {
@@ -77,7 +83,7 @@ html, body {
   line-height: 1;
 }
 
-.stat-unit { font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+.stat-unit { font-size: 11px; color: rgba(255, 255, 255, 0.72); }
 
 /* speed gauge */
 
@@ -378,41 +384,6 @@ html, body {
 
 .panel-compact { width: min(420px, 100%); }
 
-/* Start screen: brand and loadout side by side, stacked on phones. */
-.panel-start {
-  width: min(880px, 100%);
-  display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-  grid-template-areas:
-    "head select"
-    "foot select";
-  align-items: center;
-  column-gap: clamp(20px, 4vw, 44px);
-  text-align: left;
-}
-
-.start-head { grid-area: head; align-self: end; }
-.start-foot { grid-area: foot; align-self: start; }
-.start-select { grid-area: select; align-self: center; }
-
-.panel-start .eyebrow { margin-bottom: 8px; }
-.panel-start h1 { margin-bottom: 10px; }
-.panel-start .lede { margin: 0 0 18px; }
-
-.start-foot .keys { margin: 0 0 12px; max-width: none; }
-.start-foot .keys div { justify-content: flex-start; }
-.start-foot .best { margin: 0 0 12px; }
-.start-foot .btn { width: 100%; }
-.start-foot .btn-ghost { margin-top: 8px; }
-
-@media (max-width: 760px) {
-  .panel-start {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "head" "select" "foot";
-    row-gap: 14px;
-  }
-}
-
 .eyebrow {
   margin: 0 0 10px;
   font-size: 11px;
@@ -499,6 +470,16 @@ kbd {
 
 .btn-ghost:hover { color: var(--ink); box-shadow: none; }
 
+/* One visible keyboard focus language for every control. */
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.daily-btn:focus-visible,
+.livery:focus-visible,
+.card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .over-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .over-actions .btn-ghost { margin-top: 0; }
 
@@ -528,7 +509,21 @@ kbd {
   margin-bottom: 6px;
 }
 
-.summary dd { margin: 0; font-family: var(--mono); font-size: 22px; font-weight: 700; }
+.summary dd { margin: 0; font-family: var(--mono); font-size: 22px; font-weight: 700; line-height: 1.1; }
+
+/* Score keeps its larger accented number, but stays a normal grid cell:
+   spanning the full row left a hole beside Rings and pushed the panel past
+   the fold on 1280x800 laptops. */
+.summary-score dd { font-size: clamp(28px, 6vw, 36px); color: var(--accent); }
+
+.pause-hint {
+  margin: 16px 0 0;
+  color: var(--dim);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.pause-hint kbd { min-width: 22px; padding: 1px 5px; font-size: 10px; }
 
 .best { color: var(--dim); font-size: 13px; margin: 0 0 18px; }
 
@@ -653,6 +648,10 @@ kbd {
   .keys { margin-bottom: 16px; }
   .grade { width: 56px; height: 56px; border-radius: 15px; font-size: 28px; }
   .combo { top: 64%; }
+  /* Keep the 2x3 summary tidy on phones instead of leaving a hole beside
+     Rings when Score spans the full row. */
+  .summary-score { grid-column: auto; }
+  .summary-score dd { font-size: 22px; }
 }
 
 @media (max-height: 520px) {
@@ -727,7 +726,8 @@ kbd {
 
 .card-on .card-name { color: #ffe2b0; }
 
-.card-locked { opacity: 0.58; cursor: not-allowed; }
+.card-locked { opacity: 0.72; cursor: not-allowed; }
+.card-locked .card-avatar { filter: grayscale(0.7); }
 
 .card-top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 
@@ -751,8 +751,8 @@ kbd {
 .card-name { font-weight: 800; font-size: 13px; letter-spacing: -0.01em; }
 
 .card-sub {
-  font-size: 10px;
-  line-height: 1.3;
+  font-size: 10.5px;
+  line-height: 1.35;
   color: var(--dim);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -765,7 +765,7 @@ kbd {
 .stat-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 6px; }
 
 .stat-name {
-  font-size: 8.5px;
+  font-size: 9px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: rgba(159, 176, 195, 0.85);
@@ -794,16 +794,16 @@ kbd {
 
 .pip-on { background: var(--accent); box-shadow: 0 0 6px rgba(255, 184, 77, 0.5); }
 
-.map-best { font: 600 9.5px/1 var(--mono); color: var(--dim); white-space: nowrap; }
+.map-best { font: 600 10px/1 var(--mono); color: var(--dim); white-space: nowrap; }
 
 .card-lock {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: rgba(255, 184, 77, 0.8);
+  color: rgba(255, 184, 77, 0.9);
 }
 
 .card-lock::before { content: "⌑"; font-size: 11px; line-height: 1; }
@@ -856,10 +856,10 @@ kbd {
 
 .menu-stats {
   margin: 0;
-  font-size: 10px;
+  font-size: 10.5px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(159, 176, 195, 0.75);
+  color: rgba(159, 176, 195, 0.88);
 }
 
 .xp-meter {
@@ -902,7 +902,7 @@ kbd {
   100% { transform: scale(1); }
 }
 
-.next-unlock { margin: 0; font-size: 10.5px; line-height: 1.4; color: var(--dim); }
+.next-unlock { margin: 0; font-size: 10.5px; line-height: 1.4; color: var(--dim); text-wrap: pretty; }
 
 .unlocks {
   display: flex;
@@ -976,9 +976,24 @@ kbd {
   .xp-fill,
   .hud-xp-fill,
   .unlock-row,
-  .levelup.pulse {
+  .levelup.pulse,
+  .combo.bump,
+  .pullup,
+  .hud.danger::after,
+  .rotate-icon {
     animation: none !important;
     transition: none !important;
+  }
+
+  .hint { transition: none !important; }
+
+  /* Keep the ring callout, but fade it instead of punching in and out. */
+  .ring-flash.pop { animation: ringFade 0.7s ease-out; }
+
+  @keyframes ringFade {
+    0% { opacity: 0; }
+    18% { opacity: 1; }
+    100% { opacity: 0; }
   }
 }
 
@@ -1020,7 +1035,12 @@ kbd {
   text-align: left;
 }
 
-.poster-head { margin-bottom: 16px; }
+.poster-head { margin-bottom: 14px; }
+
+/* Sections breathe in a fixed rhythm so the launch button reads as the end
+   of the setup, not another item in the rail. */
+.poster-flyers { margin-bottom: 12px; }
+.poster-maps { margin-bottom: 12px; }
 
 .wordmark {
   margin: 0;
@@ -1043,10 +1063,10 @@ kbd {
 
 .hook { margin: 10px 0 0; color: var(--dim); font-size: 14px; letter-spacing: 0.01em; }
 
-.selector-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
-.char-tagline { margin: 0; color: var(--dim); font-size: 11px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
+.selector-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.char-tagline { margin: 0; color: var(--dim); font-size: 11.5px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
 
-.poster .picker-label { margin-bottom: 6px; }
+.poster .picker-label { margin-bottom: 7px; }
 
 .flyer-rail, .map-rail {
   display: flex;
@@ -1057,6 +1077,21 @@ kbd {
   scrollbar-width: none;
 }
 .flyer-rail::-webkit-scrollbar, .map-rail::-webkit-scrollbar { display: none; }
+
+/* Fade the rail edge while there is more to scroll, so a clipped card reads
+   as "keep going" instead of "layout bug". Toggled from hud.js. */
+.flyer-rail.can-right, .map-rail.can-right {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
+}
+.flyer-rail.can-left, .map-rail.can-left {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 26px);
+  mask-image: linear-gradient(90deg, transparent, #000 26px);
+}
+.flyer-rail.can-left.can-right, .map-rail.can-left.can-right {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 26px, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 26px, #000 calc(100% - 26px), transparent);
+}
 
 .flyer-rail .card-flyer {
   flex: 0 0 118px;
@@ -1117,7 +1152,7 @@ kbd {
   grid-template-areas: "launch sound" "best best";
   gap: 8px;
   align-items: center;
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .btn-launch { grid-area: launch; width: 100%; font-size: 17px; padding: 15px 24px; }
@@ -1135,15 +1170,31 @@ kbd {
 .poster-foot .best { grid-area: best; margin: 2px 0 0; text-align: center; font-size: 11px; }
 
 .controls-hint {
-  margin: 10px 0 0;
+  margin: 12px 0 0;
   text-align: center;
   color: var(--dim);
-  font-size: 11px;
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 
 .controls-hint kbd { min-width: 20px; padding: 1px 4px; font-size: 10px; }
 
 .poster .menu-level { margin-top: 6px; }
+
+/* Short desktop windows (1280x800 laptops): trim the poster so the launch
+   button, best line and controls hint all fit without an inner scroll. */
+@media (max-height: 820px) and (min-width: 761px) {
+  .poster { padding: 14px 20px; }
+  .poster-head { margin-bottom: 8px; }
+  .poster-flyers, .poster-maps { margin-bottom: 6px; }
+  .wordmark { font-size: clamp(36px, 6vw, 56px); }
+  .flyer-rail .card-flyer { flex-basis: 100px; }
+  .map-rail .card-map { flex-basis: 140px; }
+  .map-art { height: 26px; }
+  .poster .menu-level { margin-bottom: 8px; }
+  .poster-foot { gap: 6px; }
+  .controls-hint { margin-top: 6px; }
+}
 
 @media (max-width: 760px) {
   .overlay-start { justify-content: center; }
@@ -1191,7 +1242,7 @@ kbd {
   border-radius: 12px;
   background: transparent;
   color: var(--dim);
-  font: 600 11px/1.2 var(--font);
+  font: 600 11.5px/1.2 var(--font);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   cursor: pointer;
@@ -1227,6 +1278,7 @@ kbd {
   width: 18px;
   height: 18px;
   padding: 0;
+  touch-action: manipulation;
   border: 2px solid rgba(255, 255, 255, 0.22);
   border-radius: 50%;
   background: var(--swatch, #888);
@@ -1255,17 +1307,39 @@ kbd {
   padding: 7px 14px;
   border-radius: 999px;
   font-size: 12px;
+  line-height: 1.35;
   letter-spacing: 0.04em;
   color: var(--ink);
-  background: rgba(10, 16, 24, 0.6);
-  border: 1px solid var(--line);
+  background: rgba(10, 16, 24, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   opacity: 0;
   transition: opacity 0.35s ease, transform 0.35s ease;
   pointer-events: none;
   white-space: nowrap;
-  max-width: 90vw;
+  max-width: min(90vw, 520px);
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: center;
+}
+
+/* Flyer quips can run longer than a teaching hint: wrap them instead of
+   clipping, and tint the pill with the flyer's accent. */
+.hint.quip {
+  white-space: normal;
+  border-radius: 14px;
+  border-color: rgba(255, 184, 77, 0.38);
+  color: #fff3dd;
+  font-size: 12.5px;
+  font-style: italic;
+  padding: 8px 16px;
 }
 
 .hint.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Touch targets. Kept at the end of the sheet on purpose: these must win
+   over the base .livery / .daily-btn rules above. */
+@media (pointer: coarse), (max-width: 520px) {
+  .livery-row { gap: 10px; margin: 6px 0 4px; min-height: 30px; }
+  .livery { width: 30px; height: 30px; }
+  .daily-btn { min-height: 44px; }
+}

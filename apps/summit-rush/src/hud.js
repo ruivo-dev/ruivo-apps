@@ -1,7 +1,7 @@
 // DOM HUD, overlays, combo meter and touch affordances.
 
 import { storedMute, LEVEL_UP_EVENT } from "./audio.js";
-import { CHARACTERS } from "./characters.js";
+import { CHARACTERS, characterById } from "./characters.js";
 import { MAPS, mapById, mapProgressSummary } from "./maps.js";
 import { levelForXp, xpForLevel } from "./profile.js";
 
@@ -182,6 +182,9 @@ export class Hud {
     this.hintEl = $("hint");
     this._hints = new Set();
     this._hintTimer = null;
+    this._lineKind = "";
+    this._lineUntil = 0;
+    this._lastQuip = new Map();
 
     // Progression instruments.
     this.hudLevel = $("hud-level");
@@ -243,9 +246,11 @@ export class Hud {
     this.ringsExternal = false;
     this.shareLine = "";
     this.tapeH = 0;
+    this._lastFocus = null;
 
     // Progression state: the profile is owned by main.js, cached here for UI.
     this.profile = null;
+    this.selectedCharacterId = null;
     this.selectedMapId = null;
     this.unlockTimer = 0;
 
@@ -255,6 +260,8 @@ export class Hud {
     this.#bindShare();
     this.#bindPickerKeys(this.charPicker);
     this.#bindPickerKeys(this.mapPicker);
+    this.#watchRail(this.charPicker);
+    this.#watchRail(this.mapPicker);
     this.#syncSound();
     this.refreshBest();
 
@@ -307,6 +314,7 @@ export class Hud {
       onCharacter,
       onMap,
     } = payload;
+    if (selectedCharacter) this.selectedCharacterId = selectedCharacter;
     if (selectedMap) this.selectedMapId = selectedMap;
     this.#renderCards(this.charPicker, characters, selectedCharacter, onCharacter, "flyer");
     this.#renderCards(this.mapPicker, maps, selectedMap, onMap, "map");
@@ -400,19 +408,46 @@ export class Hud {
     this.#updatePullup(alt);
   }
 
-  // One-line teaching hints, each shown once per session.
-  showHint(id, text, ms = 3800) {
-    if (!this.hintEl || this._hints.has(id)) return;
-    this._hints.add(id);
+  // Shared one-line slot above the joystick: teaching hints and flyer quips.
+  #showLine(text, ms, kind = "hint") {
+    if (!this.hintEl || !text) return;
     this.hintEl.textContent = text;
+    this.hintEl.classList.toggle("quip", kind === "quip");
     this.hintEl.classList.remove("hidden");
     void this.hintEl.offsetWidth;
     this.hintEl.classList.add("show");
+    this._lineKind = kind;
+    this._lineUntil = performance.now() + ms;
     clearTimeout(this._hintTimer);
     this._hintTimer = setTimeout(() => {
       this.hintEl.classList.remove("show");
       this._hintTimer = setTimeout(() => this.hintEl.classList.add("hidden"), 400);
     }, ms);
+  }
+
+  // One-line teaching hints, each shown once per session.
+  showHint(id, text, ms = 3800) {
+    if (!this.hintEl || this._hints.has(id)) return;
+    this._hints.add(id);
+    this.#showLine(text, ms, "hint");
+  }
+
+  // A selected flyer's one-liner for a moment (launch / ring / boost /
+  // nearMiss / crash). Never repeats the previous line for the same moment.
+  // Returns false when the flyer has no line or a teaching hint is still up.
+  showQuip(kind = "launch", ms = 2600) {
+    if (!this.hintEl) return false;
+    if (performance.now() < this._lineUntil && this._lineKind === "hint") return false;
+    const character = characterById(this.selectedCharacterId || this.profile?.selectedCharacter);
+    const pool = character?.quips?.[kind];
+    if (!Array.isArray(pool) || !pool.length) return false;
+    const key = `${character.id}:${kind}`;
+    const last = this._lastQuip.get(key);
+    let pick = pool[Math.floor(Math.random() * pool.length)];
+    if (pool.length > 1 && pick === last) pick = pool[(pool.indexOf(pick) + 1) % pool.length];
+    this._lastQuip.set(key, pick);
+    this.#showLine(pick, ms, "quip");
+    return true;
   }
 
   flashRing(text) {
@@ -552,10 +587,16 @@ export class Hud {
   showPause() {
     $("joystick")?.classList.add("hidden");
     this.pauseOverlay?.classList.remove("hidden");
+    // Move keyboard focus into the dialog so Tab cannot wander into the HUD
+    // underneath it.
+    this._lastFocus = document.activeElement;
+    $("btn-resume")?.focus({ preventScroll: true });
   }
 
   hidePause() {
     this.pauseOverlay?.classList.add("hidden");
+    if (this._lastFocus?.isConnected) this._lastFocus.focus({ preventScroll: true });
+    this._lastFocus = null;
   }
 
   #freeze() {
@@ -726,6 +767,7 @@ export class Hud {
     }
 
     if (focusedId) container.querySelector(`[data-id="${focusedId}"]`)?.focus();
+    container._updateRail?.();
     if (kind === "flyer" && this.charTagline) {
       const sel = items.find((i) => i.id === selectedId);
       this.charTagline.textContent = sel?.sub || "";
@@ -749,6 +791,21 @@ export class Hud {
       e.preventDefault();
       next.focus();
     });
+  }
+
+  // Keep the rail's edge fades in sync with what is actually scrollable.
+  #watchRail(container) {
+    if (!container) return;
+    const update = () => {
+      const max = container.scrollWidth - container.clientWidth;
+      container.classList.toggle("can-left", container.scrollLeft > 2);
+      container.classList.toggle("can-right", container.scrollLeft < max - 2);
+    };
+    container.addEventListener("scroll", update, { passive: true });
+    addEventListener("resize", update);
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(update).observe(container);
+    container._updateRail = update;
+    update();
   }
 
   #mapBestLabel(it) {
@@ -874,8 +931,8 @@ export class Hud {
         this.overMedal.textContent = `${medal} medal`;
         this.overMedal.className = `over-medal medal-${medal}`;
       } else {
-        this.overMedal.textContent = `Bronze at ${fmt(medalNext)}`;
-        this.overMedal.className = "over-medal";
+        this.overMedal.textContent = medalNext ? `Next medal: Bronze at ${fmt(medalNext)}` : "";
+        this.overMedal.className = medalNext ? "over-medal" : "over-medal hidden";
       }
     }
 
@@ -890,6 +947,7 @@ export class Hud {
 
     // Show the panel first so the XP bar has a visible start to animate from.
     this.over?.classList.remove("hidden");
+    $("btn-again")?.focus({ preventScroll: true });
 
     this.#animateXp(before, prog, leveled);
     this.#renderNextUnlock(prog);

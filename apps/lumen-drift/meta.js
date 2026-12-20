@@ -76,6 +76,7 @@ export const AWARDS = Object.freeze({
   region: 3,
   distanceStep: 500,
   distance: 1,
+  fragment: 2,
 });
 
 // ---------------------------------------------------------------------------
@@ -222,6 +223,7 @@ function freshData() {
     distancePaid: 0,
     counters: { deliveries: 0, lights: 0, chapters: 0, landmarks: 0, structures: 0 },
     upgrades: {},
+    fragments: {},
     updatedAt: 0,
   };
 }
@@ -276,6 +278,12 @@ function sanitize(raw) {
     data.upgrades[item.id] = Math.min(item.max, toInt(upgrades[item.id], 0));
   }
 
+  if (raw.fragments && typeof raw.fragments === "object" && !Array.isArray(raw.fragments)) {
+    for (const id of Object.keys(raw.fragments)) {
+      if (raw.fragments[id] && /^[A-Za-z0-9:_-]{1,80}$/.test(id)) data.fragments[id] = true;
+    }
+  }
+
   data.odometer = toNumber(raw.odometer, 0);
   data.distancePaid = Math.min(data.odometer, toNumber(raw.distancePaid, 0));
   if (raw.counters && typeof raw.counters === "object") {
@@ -320,6 +328,9 @@ export function mergeSaves(localRaw, remoteRaw) {
     upgrades[id] = Math.max(upgrades[id] || 0, r.upgrades[id] || 0);
   }
 
+  const fragments = { ...l.fragments };
+  for (const id of Object.keys(r.fragments)) if (r.fragments[id]) fragments[id] = true;
+
   const odometer = Math.max(l.odometer, r.odometer);
   const distancePaid = Math.min(odometer, Math.max(l.distancePaid, r.distancePaid));
   const lumen = Math.max(l.lumen, r.lumen);
@@ -346,6 +357,7 @@ export function mergeSaves(localRaw, remoteRaw) {
     distancePaid,
     counters,
     upgrades,
+    fragments,
     updatedAt: Math.max(l.updatedAt, r.updatedAt),
     ...extras,
   };
@@ -416,8 +428,24 @@ export function createMetaState(options = {}) {
       distancePaid: data.distancePaid,
       counters: { ...data.counters },
       upgrades: { ...data.upgrades },
+      fragments: Object.keys(data.fragments).filter((id) => data.fragments[id]),
       updatedAt: data.updatedAt,
     };
+  }
+
+  // Field notes (LD-068 hero content): one line per place, paid once and
+  // carried in the save so a second device keeps the collection.
+  function hasFragment(id) {
+    return typeof id === "string" && !!data.fragments[id];
+  }
+
+  function collectFragment(id) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9:_-]{1,80}$/.test(id) || data.fragments[id]) return null;
+    data.fragments[id] = true;
+    data.lumen += AWARDS.fragment;
+    data.earned += AWARDS.fragment;
+    save();
+    return { id, lumen: AWARDS.fragment, count: Object.keys(data.fragments).length };
   }
 
   function upgradeLevel(id) {
@@ -621,6 +649,8 @@ export function createMetaState(options = {}) {
     equippedItem,
     upgradeLevel,
     upgradeStats,
+    hasFragment,
+    collectFragment,
   };
 }
 
@@ -936,7 +966,8 @@ export function createMetaProgression(deps = {}) {
       snap.earned + " lumen earned \u00b7 " +
       snap.counters.chapters + " chapter" + (snap.counters.chapters === 1 ? "" : "s") + " bloomed \u00b7 " +
       snap.regions.length + " region" + (snap.regions.length === 1 ? "" : "s") + " visited \u00b7 " +
-      Math.round(snap.odometer) + " units flown";
+      Math.round(snap.odometer) + " units flown \u00b7 " +
+      snap.fragments.length + " field note" + (snap.fragments.length === 1 ? "" : "s");
 
     for (const tab of TABS) {
       const btn = tabButtons[tab.id];

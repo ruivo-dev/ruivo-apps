@@ -266,6 +266,9 @@ export class Chamber {
   }
 
   start(world) {
+    if (this.shop && world.pactMods && world.pactMods.shopMul !== 1) {
+      for (const it of this.shop.stock) it.price = Math.round(it.price * world.pactMods.shopMul);
+    }
     if (this.isBoss) {
       this.waves = [[]];
       this.wave = 0;
@@ -289,6 +292,8 @@ export class Chamber {
   queueWave(world) {
     const list = this.waves[this.wave] || [];
     this.pending = list.slice();
+    const extra = (world.pactMods && world.pactMods.extraFoes) || 0;
+    for (let i = 0; i < extra; i++) this.pending.push(this.rng.pick(['imp', 'wisp']));
     this.spawnT = 0.6;
     this.banner = 2.2;
     this.bannerText = this.wave === this.waves.length - 1 ? 'FINAL WAVE' : `WAVE ${this.wave + 1}`;

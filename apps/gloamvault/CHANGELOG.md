@@ -1,5 +1,25 @@
 # Gloamvault changelog
 
+## 0.18.0 - 2026-12-20
+
+- Accessibility settings persisted in save: screen-shake intensity (full /
+  reduced / off), flash reduction and high-contrast enemy outlines, with UI
+  controls and every effect respecting them.
+- Floor themes now genuinely recolour the arena: floor tint, wall accents and
+  ambient glow, not just the rune.
+- Art pass: rim-light fix, class gear (Warden kite shield and crest, Strider
+  hood and quiver, Emberwright wide-brim hat) and baked high-contrast enemy
+  frames.
+- Attack feedback: stronger crit flash and hit-stop, projectile trails, death
+  dissolves, a door-transition sweep and a boss intro beat.
+## 0.17.0 - 2026-12-20
+
+- Installable PWA: manifest, icons, offline service worker, safe-area
+  insets, multi-touch controls and zoom/scroll prevention for phones.
+- Daily Vault: a date-derived deterministic seed, per-day completion and
+  best result, and shareable run summaries with a clipboard fallback.
+- Achievements and a stats screen: data-driven unlocks with toasts, lifetime
+  and per-class totals, and a confirmed progress reset. Old saves migrate.
 ## 0.16.0 - 2026-12-19
 
 - Self-hosted OFL font set: Instrument Serif for display, Instrument Sans

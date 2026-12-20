@@ -153,20 +153,32 @@ function outline(grid) {
   for (const [x, y, ramp] of add) grid[y][x] = { ramp, tone: 0, isOutline: true };
 }
 
-// Warm rim on the silhouette edge that faces the light (upper right).
+// Warm rim on the silhouette edge that faces the light (upper right) and a
+// cool occlusion on the far edge. Runs after outline(), so an outline cell
+// counts as empty air: the silhouette is what the eye sees, not the ink.
 function rimLight(grid) {
   const n = grid.length;
+  const solid = (x, y) => {
+    const cell = grid[y]?.[x];
+    return !!cell && !cell.isOutline;
+  };
+  const rims = [];
+  const shades = [];
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
       const cell = grid[y][x];
       if (!cell || cell.isOutline) continue;
-      const openUp = !grid[y - 1]?.[x];
-      const openRight = !grid[y]?.[x + 1];
-      if (openUp || openRight) {
-        cell.tone = Math.min(4, cell.tone + 1);
-      }
+      const openUp = !solid(x, y - 1);
+      const openRight = !solid(x + 1, y);
+      const openDown = !solid(x, y + 1);
+      const openLeft = !solid(x - 1, y);
+      if (openUp) rims.push([cell, 4]);
+      else if (openRight) rims.push([cell, 3]);
+      else if (openDown || openLeft) shades.push(cell);
     }
   }
+  for (const [cell, tone] of rims) cell.tone = Math.max(cell.tone, tone);
+  for (const cell of shades) cell.tone = Math.max(1, cell.tone - 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -282,6 +294,64 @@ const EMBER_ROBE = [
   ".1.1.1.1.",
 ];
 
+// Class-defining gear. At 1x the silhouette has to say who the hero is before
+// the colour does, so each class gets one big readable shape: the warden a
+// kite shield and a crest, the strider a hood and a quiver, the emberwright a
+// wide-brim hat.
+const WARDEN_SHIELD = [
+  ".122221.",
+  "12333321",
+  "12344321",
+  "12333321",
+  "12222221",
+  ".122221.",
+  "..121...",
+  "...1....",
+];
+
+const WARDEN_CREST = [
+  "..1..",
+  ".131.",
+  "13331",
+  "1331.",
+  ".11..",
+];
+
+const EMBER_HAT = [
+  "....1....",
+  "...131...",
+  "..13331..",
+  ".1333331.",
+  "133333331",
+  "111111111",
+];
+
+function stampClassGear(grid, rig, lx, lift) {
+  if (rig.id === "warden") {
+    stamp(grid, WARDEN_CREST, 13 + lx, 1 + lift, "amber");
+    stamp(grid, WARDEN_SHIELD, 3 + lx, 15 + lift, "steel");
+    plot(grid, 7 + lx, 18 + lift, "amber", 4);
+    plot(grid, 6 + lx, 18 + lift, "amber", 3);
+    plot(grid, 8 + lx, 18 + lift, "amber", 3);
+  } else if (rig.id === "strider") {
+    // Hood pulled low, a quiver over one shoulder.
+    line(grid, 11 + lx, 9 + lift, 12 + lx, 4 + lift, "teal", 2, 1);
+    line(grid, 12 + lx, 4 + lift, 16 + lx, 3 + lift, "teal", 2, 1);
+    line(grid, 16 + lx, 3 + lift, 19 + lx, 6 + lift, "teal", 2, 1);
+    line(grid, 19 + lx, 6 + lift, 18 + lx, 10 + lift, "teal", 1, 1);
+    stamp(grid, ["12", "12", "12", "11"], 7 + lx, 13 + lift, "leather");
+    plot(grid, 7 + lx, 12 + lift, "bone", 4);
+    plot(grid, 8 + lx, 12 + lift, "bone", 3);
+  } else {
+    stamp(grid, EMBER_HAT, 11 + lx, 0 + lift, "rose");
+    // Stray cinders orbiting the staff hand.
+    plot(grid, 7 + lx, 13 + lift, "ember", 3);
+    plot(grid, 24 + lx, 9 + lift, "ember", 2);
+    plot(grid, 5 + lx, 21 + lift, "ember", 2);
+    plot(grid, 24 + lx, 20 + lift, "ember", 3);
+  }
+}
+
 function stampCloak(grid, rig, lx, lift, sway) {
   if (rig.id === "warden") {
     stampDrift(grid, WARDEN_CAPE, 9 + lx, 14 + lift, "amber", sway);
@@ -347,6 +417,8 @@ function composeFrame(rig, pose) {
   // Belt buckle.
   plot(grid, 15 + lx, 17 + lift, "bone", 4);
 
+  stampClassGear(grid, rig, lx, lift);
+
   drawWeapon(grid, WEAPONS[rig.id], pose.weapon, 1, pose.glint ?? 0);
 
   outline(grid);
@@ -385,6 +457,31 @@ function bakeFrame(scene, key, grid, scale = SCALE) {
   ctx.clearRect(0, 0, size, size);
   ctx.drawImage(off, 0, 0, size, size);
   tex.refresh();
+}
+
+// A bright, one-cell dilated silhouette baked next to every enemy frame. The
+// high-contrast accessibility option draws this behind the sprite, so the
+// outline follows the actual animation frame instead of a generic ring.
+function bakeHcOutline(scene, key, grid, scale = SCALE) {
+  const hcKey = `hc-${key}`;
+  if (scene.textures.exists(hcKey)) scene.textures.remove(hcKey);
+  const n = grid.length;
+  const out = makeGrid(n);
+  const solid = (x, y) =>
+    x >= 0 && y >= 0 && x < n && y < n && !!grid[y][x];
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      let near = solid(x, y);
+      for (let oy = -1; oy <= 1 && !near; oy++) {
+        for (let ox = -1; ox <= 1 && !near; ox++) {
+          // Orthogonal only: a tight, readable rim instead of a fat halo.
+          if (Math.abs(ox) + Math.abs(oy) === 1) near = solid(x + ox, y + oy);
+        }
+      }
+      if (near) out[y][x] = { ramp: "bone", tone: 4 };
+    }
+  }
+  bakeFrame(scene, hcKey, out, scale);
 }
 
 const RIGS = {
@@ -863,13 +960,17 @@ export function buildEnemySprites(scene) {
     const frames = [0, 1].map((frame) => {
       const frameKey = `${key}-${frame}`;
       if (scene.textures.exists(frameKey)) scene.textures.remove(frameKey);
-      bakeFrame(scene, frameKey, composeMonsterGrid(cfg, frame), 2);
+      const grid = composeMonsterGrid(cfg, frame);
+      bakeFrame(scene, frameKey, grid, 2);
+      bakeHcOutline(scene, frameKey, grid, 2);
       return { key: frameKey };
     });
 
     // Keep the base key for anything that references the texture directly.
     if (scene.textures.exists(key)) scene.textures.remove(key);
-    bakeFrame(scene, key, composeMonsterGrid(cfg, 0), 2);
+    const baseGrid = composeMonsterGrid(cfg, 0);
+    bakeFrame(scene, key, baseGrid, 2);
+    bakeHcOutline(scene, key, baseGrid, 2);
 
     const animKey = `mon-${key}`;
     if (!scene.anims.exists(animKey)) {
@@ -1134,5 +1235,6 @@ export function buildBossSprites(scene) {
     rimLight(grid);
     if (scene.textures.exists(key)) scene.textures.remove(key);
     bakeFrame(scene, key, grid, 2);
+    bakeHcOutline(scene, key, grid, 2);
   }
 }

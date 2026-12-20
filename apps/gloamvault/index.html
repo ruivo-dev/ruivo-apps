@@ -5,8 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Gloamvault - a browser roguelite. Three classes, one shifting vault, endless descent. Playable at apps.ruivo.dev">
   <meta name="theme-color" content="#070b12">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Gloamvault">
+  <meta name="format-detection" content="telephone=no">
   <title>Gloamvault · apps.ruivo.dev</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -51,6 +58,7 @@
           </div>
           <div id="minimap" class="minimap" role="img" aria-label="Minimap"></div>
           <div class="gloam-pill"><span class="shard" aria-hidden="true">◆</span><span id="gloam-count">0</span></div>
+          <div class="seed-pill" title="Seed for this run">SEED <b id="hud-seed">-</b></div>
         </div>
 
         <div class="hud-bottom">
@@ -85,9 +93,13 @@
             <p class="tagline">Three souls descend. The vault rearranges. Nothing comes back the same.</p>
             <div class="menu-actions">
               <button id="btn-play" class="btn btn-primary">Descend <span aria-hidden="true">↓</span></button>
+              <button id="btn-daily" class="btn btn-ghost">Daily Vault <span aria-hidden="true">☀</span></button>
               <button id="btn-shop" class="btn btn-ghost">Vault shop <span class="shard" aria-hidden="true">◆</span></button>
+              <button id="btn-stats" class="btn btn-ghost">Vault records</button>
               <button id="btn-how" class="btn btn-ghost">How to play</button>
+              <button id="btn-settings" class="btn btn-ghost">Settings <span aria-hidden="true">⚙</span></button>
             </div>
+            <p id="daily-line" class="daily-line"></p>
             <div class="menu-meta">
               <span>Best floor <b id="menu-best">0</b></span>
               <span>Gloam <b id="menu-gloam">0</b></span>
@@ -102,6 +114,7 @@
             <button class="back-btn" data-back="menu">← Back</button>
             <p class="eyebrow">Choose your descent</p>
             <h2>Who walks into the dark?</h2>
+            <p id="class-mode" class="mode-banner is-hidden"></p>
           </header>
           <div id="class-cards" class="class-cards"></div>
         </section>
@@ -119,6 +132,34 @@
             </div>
           </header>
           <div id="shop-cards" class="shop-cards"></div>
+        </section>
+
+        <section id="screen-stats" class="screen stats is-hidden">
+          <header class="screen-head">
+            <button class="back-btn" data-back="menu">← Back</button>
+            <p class="eyebrow">The vault remembers</p>
+            <h2>Vault records</h2>
+            <p class="screen-sub">Every descent leaves a mark, even the ones that end badly.</p>
+          </header>
+          <div class="stats-wrap">
+            <div id="stats-totals" class="stats-totals"></div>
+            <div id="stats-classes" class="stats-classes"></div>
+            <div class="achv-head">
+              <h3>Achievements</h3>
+              <span id="achv-count" class="achv-count"></span>
+            </div>
+            <div id="achv-grid" class="achv-grid"></div>
+            <div class="stats-danger">
+              <button id="btn-reset" class="btn btn-danger">Reset progress</button>
+              <div id="reset-confirm" class="reset-confirm is-hidden" role="alertdialog" aria-labelledby="reset-title">
+                <p id="reset-title"><b>Reset everything?</b> Runs, achievements, daily records and every shop rank are erased. This cannot be undone.</p>
+                <div class="panel-actions">
+                  <button id="btn-reset-cancel" class="btn btn-ghost">Keep my vault</button>
+                  <button id="btn-reset-yes" class="btn btn-danger">Reset everything</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <section id="screen-upgrades" class="screen screen-dim upgrades is-hidden">
@@ -163,6 +204,7 @@
             <div id="over-stats" class="over-stats"></div>
             <div class="over-bank"><span>Gloam banked</span><b id="over-gloam">+0</b></div>
             <div class="panel-actions">
+              <button id="btn-share" class="btn btn-ghost">Share result</button>
               <button id="btn-retry" class="btn btn-primary">Descend again</button>
               <button id="btn-to-menu" class="btn btn-ghost">Main menu</button>
             </div>
@@ -187,9 +229,50 @@
           </div>
         </section>
 
+        <section id="screen-settings" class="screen screen-dim settings is-hidden">
+          <header class="screen-head">
+            <button class="back-btn" data-back="menu">← Back</button>
+            <p class="eyebrow">Comfort in the dark</p>
+            <h2>Settings</h2>
+            <p class="screen-sub">Make the vault readable and calm. Choices are saved on this device and never change the run.</p>
+          </header>
+          <div class="settings-panel">
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span id="set-shake-label" class="setting-name">Screen shake</span>
+                <span class="setting-desc">Camera kick on hits, slams and boss arrivals.</span>
+              </div>
+              <div class="seg" role="group" aria-labelledby="set-shake-label">
+                <button class="seg-btn" data-shake="full" aria-pressed="true">Full</button>
+                <button class="seg-btn" data-shake="reduced" aria-pressed="false">Reduced</button>
+                <button class="seg-btn" data-shake="off" aria-pressed="false">Off</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span id="set-flash-label" class="setting-name">Reduce flashes</span>
+                <span class="setting-desc">Dims full-screen flashes on crits, deaths and boss beats.</span>
+              </div>
+              <button id="set-flash" class="switch" role="switch" aria-checked="false" aria-labelledby="set-flash-label"><span aria-hidden="true"></span></button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span id="set-outline-label" class="setting-name">Enemy outlines</span>
+                <span class="setting-desc">A high-contrast rim around foes so they never vanish into the gloom.</span>
+              </div>
+              <button id="set-outline" class="switch" role="switch" aria-checked="false" aria-labelledby="set-outline-label"><span aria-hidden="true"></span></button>
+            </div>
+            <p class="settings-note">The vault also follows your system's reduced-motion preference.</p>
+          </div>
+        </section>
+
       </div>
 
       <div id="toasts" class="toasts" aria-live="polite"></div>
+      <div id="rotate-hint" class="rotate-hint" role="status" aria-live="polite" aria-label="Rotate your phone to landscape for a wider vault">
+        <span class="rotate-glyph" aria-hidden="true">⟳</span>
+        <span aria-hidden="true">Rotate</span>
+      </div>
       <div id="fade" class="fade" aria-hidden="true"></div>
     </div>
   </main>

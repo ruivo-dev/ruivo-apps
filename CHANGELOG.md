@@ -1,8 +1,27 @@
 # Changelog
 
-All notable Lumen Drift changes, newest first. The version shown on the game's
-intro screen comes from `apps/lumen-drift/version.js`, so bump both together
-when deploying.
+All notable app changes, newest first. Each app also keeps its own changelog
+in `apps/<app>/version.js`; bump both together when deploying.
+
+## Cometfall 0.2.0 — 2026-12-20
+
+- Vault anomalies (CF-014): six per-stage rule twists rolled from the stage
+  seed - crystal bloom, comet rain, ward surge, hollow vault, dense vault and
+  twin moons. Each is announced on the stage banner and shown as a HUD chip;
+  boss stages only draw boss-safe twists. New `apps/cometfall/anomalies.js`.
+- Daily Drop (CF-010): the run summary shows a shareable result line with a
+  Copy button. Daily bests stay separate from all-time bests.
+- QA: `scripts/cometfall-qa.mjs` gains `--daily` (same layout across reloads,
+  share line) and `--anomaly`; desktop and mobile flows are clean. Logic suite
+  is at 11 checks.
+
+## 0.40.0 — 2026-12-20
+
+- Hero content, first slice (LD-068): field notes. Discovering a landmark or
+  structure leaves a deterministic line of lore in the save, paid once (+2
+  lumen) and toasted after the discovery message. Notes persist, merge across
+  devices with the cloud save and are counted in the hangar stats line.
+  `test-meta` covers payout-once, reload and merge; smoke passes.
 
 ## 0.39.0 — 2026-12-19
 
