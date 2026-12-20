@@ -147,6 +147,8 @@ export class Player {
     this.skim = 0;
     this.skimDistance = 0;
     this._boostT = 0;
+    this.zen = false;
+    this._bumpT = 0;
     this.surge = 0;
     this.surgeActive = 0;
     this.surgeFired = false;
@@ -240,6 +242,7 @@ export class Player {
   }
 
   update(dt) {
+    this._bumpT = Math.max(0, this._bumpT - dt);
     // A barrel roll runs to completion even after a crash (visual only).
     if (!this.alive) {
       this.#updateTrick(dt);
@@ -401,6 +404,17 @@ export class Player {
   }
 
   #crash(what) {
+    // Zen mode: shrug it off - bleed speed and hop clear instead of ending
+    // the run. The short cooldown stops an embedded prop from draining you
+    // every frame.
+    if (this.zen) {
+      if (this._bumpT <= 0) {
+        this._bumpT = 0.8;
+        this.speed = Math.max(MIN_SPEED, this.speed * 0.6);
+        this.pos.y += 6;
+      }
+      return;
+    }
     this.alive = false;
     this.crashedInto = what;
     this.speed = 0;

@@ -89,12 +89,15 @@ export function grantRun(profile, run) {
     p.missions[run.mapId] = [...done];
   }
 
-  const best = p.bestByMap[run.mapId] || { score: 0, distance: 0 };
-  best.score = Math.max(best.score || 0, run.score || 0);
-  best.distance = Math.max(best.distance || 0, Math.round(run.distance || 0));
-  best.rings = Math.max(best.rings || 0, run.rings || 0);
-  best.finished = !!best.finished || !!run.finished;
-  p.bestByMap[run.mapId] = best;
+  // Casual runs (zen) still earn XP but never touch the record book.
+  if (!run.casual) {
+    const best = p.bestByMap[run.mapId] || { score: 0, distance: 0 };
+    best.score = Math.max(best.score || 0, run.score || 0);
+    best.distance = Math.max(best.distance || 0, Math.round(run.distance || 0));
+    best.rings = Math.max(best.rings || 0, run.rings || 0);
+    best.finished = !!best.finished || !!run.finished;
+    p.bestByMap[run.mapId] = best;
+  }
 
   const unlocked = [];
   for (const c of CHARACTERS) {

@@ -267,10 +267,12 @@ const crowd = new FlyerCrowd(scene, lowPower ? 3 : 5, {
   },
 });
 crowd.reset(player);
+const weatherEl = document.getElementById("weather");
 const flyerPortraits = renderFlyerPortraits(CHARACTERS, 320, (c) => liveryColors(c, profile.selectedLivery?.[c.id]));
 renderPickers();
 
 let state = "menu"; // menu | flying | over
+let mode = profile.mode || "descent"; // descent | survival | zen
 let distance = 0;
 let rings = 0;
 let score = 0;
@@ -354,6 +356,7 @@ function startRun(daily = null) {
   else ensureWorld(map);
   player.applyCharacter(characterById(profile.selectedCharacter));
   player.wind = map.wind ?? 0;
+  player.zen = mode === "zen";
   player.reset();
   setFlyer(characterById(profile.selectedCharacter));
   distance = 0;
@@ -405,7 +408,18 @@ function startRun(daily = null) {
 
   // Avalanche set piece: one chase stretch per mountain.
   avalanche?.dispose();
-  avalanche = new Avalanche(scene, world, { speed: 44 + (currentMap.difficulty || 1) * 2 });
+  avalanche = mode === "zen" ? null : new Avalanche(scene, world, {
+    speed: (mode === "survival" ? 52 : 44) + (currentMap.difficulty || 1) * 2,
+  });
+  if (avalanche && mode === "survival") {
+    // No breathing room: the wall is already rolling at the start.
+    avalanche.active = true;
+    avalanche.justStarted = true;
+    avalanche.frontZ = player.pos.z + 150;
+    avalanche.gap = 150;
+    avalanche._prevGap = 150;
+    avalanche.group.visible = true;
+  }
 
   chase.snap(player);
   hud.showStart(false);
@@ -453,6 +467,7 @@ function endRun(finished) {
     finished,
     missions: newMissions.map((m) => m.templateId),
     missionXp,
+    casual: mode === "zen",
   });
   profile = result.profile;
   saveProfile(profile);
@@ -468,8 +483,8 @@ function endRun(finished) {
     score,
     best,
     mapId: currentMap.id,
-    medal: medalFor(currentMap, score),
-    medalNext: targets.bronze,
+    medal: mode === "zen" ? null : medalFor(currentMap, score),
+    medalNext: mode === "zen" ? 0 : targets.bronze,
     xp: result.xpGained,
     level: profile.level,
     levelUp: result.levelUps > 0,
@@ -490,6 +505,20 @@ function endRun(finished) {
 
 document.getElementById("btn-start").addEventListener("click", () => startRun());
 document.getElementById("btn-again").addEventListener("click", () => startRun());
+
+// Mode picker: Descent (standard), Survival (avalanche from the first metre),
+// Zen (no crashes, no avalanche).
+const modeBtns = [...document.querySelectorAll(".mode-btn")];
+function setMode(m) {
+  mode = m;
+  profile.mode = m;
+  saveProfile(profile);
+  for (const b of modeBtns) b.classList.toggle("is-on", b.dataset.mode === m);
+  const launch = document.getElementById("btn-start");
+  if (launch) launch.textContent = m === "survival" ? "Survive ↟" : m === "zen" ? "Cruise ↟" : "Launch ↟";
+}
+for (const b of modeBtns) b.addEventListener("click", () => setMode(b.dataset.mode));
+setMode(mode);
 const soundBtn = document.getElementById("btn-sound");
 soundBtn.addEventListener("click", () => {
   const on = sound.toggle();
@@ -555,7 +584,7 @@ function frame(now) {
       player.input = { pitch: 1, roll: 0, tuck: false, flare: true, trick: 0 };
     }
     // The director's gust and squall ride on top of the map's own weather.
-    player.wind = (currentMap.wind ?? 0) + (director?.gust || 0);
+    player.wind = (currentMap.wind ?? 0) + (director?.gust || 0) + (director?.squall || 0) * 0.8;
     player.update(dt);
     if (outro?.kind === "finish") player.input = realInput;
 
@@ -766,6 +795,7 @@ function frame(now) {
   if (sky?.dome) sky.dome.position.copy(camera.position);
   sky.update(dt);
   snowfall.update(camera, dt, (currentMap.climate?.snowfall ?? 0.4) + (director?.squall || 0) * 0.5, currentMap.wind ?? 1);
+  if (weatherEl) weatherEl.style.opacity = ((director?.squall || 0) * 0.55).toFixed(2);
   powder.update(player, dt);
 
   gradePass.uniforms.uTime.value = now * 0.001;
