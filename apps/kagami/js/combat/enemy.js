@@ -117,6 +117,20 @@ export class Enemy extends Entity {
     this.spawnY = this.y;
     this.textTop = def.textTop ?? def.height;
     this.hitAt = -99;
+    // 2.0: marks, status riders and elite affixes.
+    this.mirrorMark = 0;
+    this.mirrorMarkBy = null;
+    this.slowT = 0;
+    this.slowK = 1;
+    this.burnT = 0;
+    this.burnTick = 0;
+    this.elite = false;
+    this.affix = null;
+    this.lastFormHit = null;
+    this.explodeT = 0;
+    this.exploded = false;
+    this.parryNeed = 0;
+    this.parries = 0;
   }
 
   stagger(seconds = 1.2) {
@@ -140,7 +154,7 @@ export class Enemy extends Entity {
     }
   }
 
-  // Returns { landed, blocked, killed, crit, word, dmg }
+  // Return: 'parry' | 'block' | 'dodge' | 'hurt' | 'dead'
   hurt(dmg, postureDmg, fromX, fromY, o = {}) {
     if (this.dead) return { landed: false };
     const fromBack = this.facingDot(fromX, fromY) < -0.25 && this.state !== 'stagger';
@@ -162,6 +176,19 @@ export class Enemy extends Entity {
       posture = 999;
       crit = true;
       word = 'BACKSTAB';
+    }
+
+    // Mirrorbound elites punish one-form spam: alternating forms cuts deeper.
+    if (this.affix === 'mirrorbound' && o.form) {
+      if (this.lastFormHit === o.form) {
+        final *= 0.55;
+        word = word || 'MIRRORED';
+      } else if (this.lastFormHit) {
+        final *= 1.3;
+        crit = true;
+        word = word || 'SHIFTED';
+      }
+      this.lastFormHit = o.form;
     }
 
     if (this.shielded && !o.guardBreak && !o.heavy) {
@@ -211,7 +238,28 @@ export class Enemy extends Entity {
     this.applyKnockback(fromX, fromY, 320);
     // Face down when struck from behind, on the back otherwise.
     this.fallBack = this.facingDot(fromX, fromY) > 0;
+    if (this.affix === 'explosive') this.explodeT = 0.45;
     this.feel?.kill?.(this, this.x, this.y, this.z + this.height * 0.5);
+  }
+
+  // A foe that answers a perfect parry (the Mirror Thief counts them).
+  onPlayerParry(player) {
+    if (this.parryNeed <= 0) return;
+    this.parries++;
+    this.feel?.word?.(this, `PARRY ${this.parries}/${this.parryNeed}`, '#c9d8ee');
+    if (this.parries >= this.parryNeed) this.onParryDemandMet?.();
+  }
+
+  explode() {
+    if (this.exploded) return;
+    this.exploded = true;
+    const p = this.world?.player;
+    if (p && !p.dead && Math.hypot(p.x - this.x, p.y - this.y) < 42) {
+      p.hurt(10, this.x, this.y, { heavy: true, src: this });
+    }
+    this.feel?.request({ shake: 8, hitstop: 0.05 });
+    this.feel?.particles?.spawn?.('ring', { x: this.x, y: this.y, z: 1, r0: 4, r1: 30, life: 0.35, col: '#ff8a5c', w: 2, flat: 0.5 });
+    this.feel?.hooks?.sfx?.('heavy-hit');
   }
 
   update(dt, ctx = {}) {
@@ -230,9 +278,26 @@ export class Enemy extends Entity {
       this.vy *= Math.exp(-7 * dt);
       this.move(dt, world);
       if (this.z > 0 || this.vz > 0) this.updateAir(dt);
+      if (this.explodeT > 0) {
+        this.explodeT -= dt;
+        if (this.explodeT <= 0) this.explode();
+      }
       return;
     }
     if (this.stunT > 0 && this.state !== 'stagger') this.stunT -= dt;
+
+    // Status riders from memories: ink slows, foxfire burns.
+    if (this.slowT > 0) this.slowT = Math.max(0, this.slowT - dt);
+    if (this.burnT > 0) {
+      this.burnT = Math.max(0, this.burnT - dt);
+      this.burnTick += dt;
+      if (this.burnTick >= 0.35) {
+        this.burnTick = 0;
+        this.hp -= 2;
+        if (this.hp <= 0) this.kill(this.x + 8, this.y);
+        else this.feel?.word?.(this, 'BURN', '#ffb45a');
+      }
+    }
 
     const hasPlayer = player && !player.dead;
     const dx = hasPlayer ? player.x - this.x : 0;
@@ -310,6 +375,8 @@ export class Enemy extends Entity {
       this.turnT = 0;
     }
     let v = !behind && ad > this.def.range * 0.8 ? this.def.speed : 0;
+    if (v && this.slowT > 0) v *= this.slowK;
+    if (v && this.speedMul) v *= this.speedMul;
     if (v && this.world && this.world.solidAt) {
       const ahead = 14;
       if (this.world.solidAt(this.x + fx * ahead, this.y + fy * ahead, this.world.layer)) v = 0;
@@ -323,7 +390,7 @@ export class Enemy extends Entity {
       this.t = 0;
       this.glint = false;
       this.chainCount = 0;
-      this.windScale = 1;
+      this.windScale = this.windMul ?? 1;
       this.faceDir(fx, fy);
     }
   }
@@ -518,6 +585,30 @@ export class Enemy extends Entity {
           r.ctx.fillRect(sx + w / 2 + 3, yy + 1, 2, 1);
         }
       }
+    }
+
+    // Mirror mark: a small silver diamond that counts down.
+    if (!this.dead && this.mirrorMark > 0) {
+      const my = sy - this.textTop - 14;
+      r.ctx.fillStyle = '#c9d8ee';
+      r.ctx.fillRect(sx - 2, my, 5, 1);
+      r.ctx.fillRect(sx - 1, my - 1, 3, 3);
+      r.ctx.fillRect(sx - 2, my + 2, 5, 1);
+      r.ctx.fillStyle = '#f2f7ff';
+      r.ctx.fillRect(sx, my, 1, 1);
+      r.ctx.fillStyle = '#33478f';
+      r.ctx.fillRect(sx - 1, my + 3, 3, 1);
+    }
+
+    // Elite seal: a vermilion stamp under the name.
+    if (this.elite && !this.dead) {
+      r.ctx.fillStyle = '#7a1f2b';
+      r.ctx.fillRect(sx - 6, sy - this.textTop - 18, 13, 7);
+      r.ctx.fillStyle = '#e8503a';
+      r.ctx.fillRect(sx - 5, sy - this.textTop - 17, 11, 1);
+      r.ctx.fillRect(sx - 5, sy - this.textTop - 13, 11, 1);
+      r.ctx.fillStyle = '#ffe6a1';
+      r.ctx.fillRect(sx - 1, sy - this.textTop - 16, 3, 3);
     }
 
     if (this.state === 'stagger') {

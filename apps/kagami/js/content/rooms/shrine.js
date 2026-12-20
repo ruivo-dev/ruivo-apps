@@ -21,6 +21,13 @@ const rooms = [
     tutorial: 'move',
     encounters: [
       { id: 'gate_arrival', trigger: 'enter', spawns: [], dialogue: 'prologue_missing_moon', reward: {} },
+      // The first fight is in the first room after the intro: two lanterns
+      // that were already waiting. No lock, so the road stays open.
+      {
+        id: 'gate_shadows', trigger: 'enter',
+        spawns: [{ type: 'chochin', at: [7, 6] }, { type: 'chochin', at: [17, 7] }],
+        reward: { petals: 8 },
+      },
     ],
     music: 'shrine_calm', ambient: ['petals'],
     notes: 'No enemies. The first screen must show the path, the shrine behind and the moon above.',

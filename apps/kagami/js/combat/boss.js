@@ -29,6 +29,13 @@ export class Boss extends Enemy {
     this.poise = 1e9;
     this.ignoresSolids = true; // it flies over its own painting
     this.textTop = def.textTop ?? def.height + 6;
+    // KG-041: a phase can demand a parry chain instead of a flip.
+    this.awaitingParry = false;
+    this.parryNeed = 0;
+    this.parries = 0;
+    this.copiedTags = [];
+    this.copiedCapstones = [];
+    this.dmgMul = 1;
     this.enterPhase(0, true);
   }
 
@@ -49,6 +56,9 @@ export class Boss extends Enemy {
     this.invulnT = this.transitionT + 0.35;
     this.vulnerable = 0;
     this.awaitingFlip = false;
+    this.awaitingParry = false;
+    this.parries = 0;
+    this.parryNeed = ph.requiresParry ? (ph.parryCount ?? 2) : 0;
     this.patternIndex = 0;
     this.atk = null;
     this.state = 'chase';
@@ -60,6 +70,9 @@ export class Boss extends Enemy {
       if (ph.requiresFlip) {
         this.awaitingFlip = true;
         this.phaseState = 'await-flip';
+      } else if (ph.requiresParry) {
+        this.awaitingParry = true;
+        this.phaseState = this.transitionT > 0 ? 'transition' : 'await-parry';
       }
     }
     ph.onEnter?.(this);
@@ -120,6 +133,10 @@ export class Boss extends Enemy {
 
   hurt(dmg, postureDmg, fromX, fromY, o = {}) {
     if (this.defeated) return { landed: false };
+    if (this.awaitingParry) {
+      this.feel?.word?.(this, 'PARRY THE RING', '#c9d8ee');
+      return { landed: false, immune: true };
+    }
     if (this.phaseState !== 'active' || this.invulnT > 0) {
       this.feel?.word?.(this, 'IMMUNE', '#8fa3c8');
       return { landed: false, immune: true };
@@ -197,7 +214,16 @@ export class Boss extends Enemy {
       this.vy *= Math.exp(-8 * dt);
       this.updateKnockback(dt);
       this.move(dt, ctx.world ?? this.world);
-      if (this.transitionT <= 0) this.phaseState = this.awaitingFlip ? 'await-flip' : 'active';
+      if (this.transitionT <= 0) {
+        this.phaseState = this.awaitingFlip ? 'await-flip' : this.awaitingParry ? 'await-parry' : 'active';
+      }
+      return;
+    }
+
+    if (this.phaseState === 'await-parry') {
+      // It fights at full strength, but the ring must be answered first.
+      if (this.vulnerable > 0) this.vulnerable -= dt;
+      super.update(dt, ctx);
       return;
     }
 
@@ -224,6 +250,28 @@ export class Boss extends Enemy {
     super.update(dt, ctx);
   }
 
+  // KG-041: the parry-demanding phase. Every perfect parry answers one ring;
+  // when the last one lands the phase opens a real vulnerability window.
+  onPlayerParry(player) {
+    if (!this.awaitingParry) {
+      super.onPlayerParry(player);
+      return;
+    }
+    this.parries++;
+    this.feel?.word?.(this, `RING ${this.parries}/${this.parryNeed}`, '#f2c14e');
+    this.feel?.hooks?.sfx?.('bell');
+    this.feel?.request({ hitstop: 0.05, shake: 4 });
+    if (this.parries >= this.parryNeed) {
+      this.awaitingParry = false;
+      this.phaseState = 'active';
+      this.invulnT = 0;
+      this.vulnerable = this.phaseDef?.parryWindow ?? 6;
+      this.feel?.bannerText('THE RING IS ANSWERED', 'STRIKE NOW');
+      this.feel?.hooks?.sfx?.('boss-expose');
+      this.phaseDef?.onParryDone?.(this);
+    }
+  }
+
   draw(r, art) {
     if (this.gone) return;
     // The body sinks into the painting after the defeat beat instead of
@@ -247,6 +295,15 @@ export class Boss extends Enemy {
       const s = r.toScreen(this.x, this.y, this.z + this.height);
       r.ctx.fillStyle = ((this.t * 10) | 0) % 2 ? '#8fa3c8' : '#c9d8ee';
       r.ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 6, 3, 3);
+    }
+    if (this.awaitingParry) {
+      const s = r.toScreen(this.x, this.y, this.z + this.height);
+      const pulse = ((this.t * 8) | 0) % 2;
+      r.ctx.fillStyle = pulse ? '#f2c14e' : '#a8752e';
+      r.ctx.fillRect(Math.round(s.x) - 4, Math.round(s.y) - 6, 9, 2);
+      r.ctx.fillRect(Math.round(s.x) - 3, Math.round(s.y) - 8, 7, 1);
+      r.ctx.fillStyle = '#ffe6a1';
+      r.ctx.fillRect(Math.round(s.x), Math.round(s.y) - 5, 1, 1);
     }
     super.draw(r, art);
     ctx.globalAlpha = prevAlpha;
