@@ -105,6 +105,11 @@ const HERO_LOOK = {
     trim: '#fff3a0', metal: '#c8c0a0', metalD: '#5a5238', eye: '#fffbe0',
     stance: 3,
   },
+  null: {
+    cloth: '#4a2a66', clothD: '#241234', clothL: '#8a5ab0',
+    trim: '#e0c0ff', metal: '#b0a8c0', metalD: '#4a4258', eye: '#f0e0ff',
+    stance: 4,
+  },
 };
 
 function heroKey(p) {
@@ -147,6 +152,7 @@ export function drawPlayer(ctx, p, time) {
   else if (p.wtype === 'spear') drawTrident(ctx, x, y, el, L, time, p, a, swinging);
   else if (p.wtype === 'fist') drawFist(ctx, x, y, el, L, time, p, a, swinging);
   else if (p.wtype === 'wand') drawWand(ctx, x, y, el, L, time, p, a, swinging);
+  else if (p.wtype === 'scythe') drawScythe(ctx, x, y, el, L, time, p, a, swinging);
   else drawBlade(ctx, x, y, el, L, time, p, a, swinging);
 
   // hurt flash: a hot ring plus a light wash, so the silhouette survives
@@ -368,6 +374,28 @@ function drawWand(ctx, x, y, el, L, time, p, a, swinging) {
   // idle arc between the wand tip and the hand
   if (!swinging && Math.sin(time * 7) > 0.6) {
     pxRect(ctx, x + Math.cos(aim) * 6 + 1, y - 1 + Math.sin(aim) * 6, 1, 1, el.light);
+  }
+  tierSpark(ctx, tipX, tipY, el, p.tier, time);
+}
+
+function drawScythe(ctx, x, y, el, L, time, p, a, swinging) {
+  const atk = p.atk;
+  const k = swinging && atk.dur > 0 ? Math.min(1, atk.t / atk.dur) : 0;
+  const aim = swinging ? atk.angle - 1.0 + k * 2.0 : a + 0.7;
+  const len = 13;
+
+  pxLine(ctx, x, y - 1, x + Math.cos(aim) * len, y - 1 + Math.sin(aim) * len, 1, L.metalD);
+  const tipX = x + Math.cos(aim) * len;
+  const tipY = y - 1 + Math.sin(aim) * len;
+  for (let i = 0; i < 5; i++) {
+    const aa = aim + Math.PI / 2 + (i - 2) * 0.24;
+    const r = 6 - Math.abs(i - 2);
+    pxLine(ctx, tipX, tipY, tipX + Math.cos(aa) * r, tipY + Math.sin(aa) * r, 2, i === 2 ? el.light : el.color);
+  }
+  if (swinging && k > 0.2) {
+    ctx.globalAlpha = (1 - k) * 0.6;
+    pxRing(ctx, x, y - 1, 10 + k * 8, el.light);
+    ctx.globalAlpha = 1;
   }
   tierSpark(ctx, tipX, tipY, el, p.tier, time);
 }

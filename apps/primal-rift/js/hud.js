@@ -473,9 +473,12 @@ function drawSelect(ctx, world) {
     text(ctx, `${h.range} · ${h.weapon.toUpperCase()}`, x + cw / 2, y + 220, 10, '#8c98b8', 'center');
 
     let ly = y + 256;
-    for (const line of wrap(ctx, h.blurb, cw - 64, 13)) {
-      text(ctx, line, x + cw / 2, ly, 13, '#b8c2dc', 'center', '500');
-      ly += 22;
+    const narrow = cw < 310;
+    const descSize = narrow ? 11 : 13;
+    const lines = wrap(ctx, h.blurb, cw - (narrow ? 40 : 64), descSize).slice(0, narrow ? 3 : 8);
+    for (const line of lines) {
+      text(ctx, line, x + cw / 2, ly, descSize, '#b8c2dc', 'center', '500');
+      ly += narrow ? 18 : 22;
     }
 
     const bar = (label, val, max, yy, color) => {

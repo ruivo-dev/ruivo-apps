@@ -14,7 +14,7 @@ const BIND = {
   Escape: 'pause', KeyP: 'pause',
   Tab: 'tab',
   Enter: 'confirm',
-  Digit1: 'b1', Digit2: 'b2', Digit3: 'b3', Digit4: 'b4', Digit5: 'b5',
+  Digit1: 'b1', Digit2: 'b2', Digit3: 'b3', Digit4: 'b4', Digit5: 'b5', Digit6: 'b6',
   KeyR: 'restart',
   KeyM: 'mute',
 };
