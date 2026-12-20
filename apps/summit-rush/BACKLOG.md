@@ -14,11 +14,11 @@ thread prompt - agents never self-assign.
 |---|---|---|
 | WS-1 | Flight & camera | SR-01, SR-02, SR-29 |
 | WS-2 | World & hazards | SR-03, SR-04, SR-15, SR-35, SR-38, SR-39 |
-| WS-3 | Atmosphere & VFX | SR-05, SR-06 |
+| WS-3 | Atmosphere & VFX | SR-05, SR-06, SR-41 |
 | WS-4 | HUD, meta & audio | SR-07, SR-08 |
 | WS-5 | Characters | SR-09, SR-10 |
 | WS-6 | Mountains | SR-11, SR-12 |
-| WS-7 | Progression UX | SR-13, SR-14 |
+| WS-7 | Progression UX | SR-13, SR-14, SR-42 |
 | WS-8 | Depth & mastery | SR-16 - SR-20, SR-34, SR-36, SR-37, SR-40 |
 | WS-9 | Terrain & survival | SR-21, SR-22, SR-30 |
 | WS-10 | Speed juice | SR-23, SR-24 |
