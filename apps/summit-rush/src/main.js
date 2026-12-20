@@ -33,6 +33,7 @@ import { createSpeedBlurPass, createDofPass, setSpeed as setFxSpeed, speedToAmou
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
 import { dailyEntry } from "./daily.js";
 import { Avalanche } from "./avalanche.js";
+import { AdaptiveResolution } from "./quality.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -118,6 +119,16 @@ if (lowPower) {
   speedBlurPass.enabled = false;
   dofPass.enabled = false;
 }
+
+// Adaptive resolution: start at the sharpest ratio this device can show and
+// step down only if frames actually miss the budget (then back up when they
+// recover). Trades post pixels, never gameplay.
+const maxRatio = Math.min(devicePixelRatio, lowPower ? 2 : 1.5);
+const resSteps = [...new Set([1, 1.25, 1.5, maxRatio].filter((r) => r <= maxRatio + 1e-3))].sort((a, b) => a - b);
+const adaptive = new AdaptiveResolution({
+  steps: resSteps,
+  onChange: (ratio) => composer.setPixelRatio(ratio),
+});
 
 // Each mountain gets its own time of day (maps.js climate.hour).
 function applyMapSky(map) {
@@ -409,6 +420,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const rawDt = Math.min((now - last) / 1000, 0.05);
   last = now;
+  adaptive.sample(rawDt * 1000);
   input.update();
 
   // Outro timing: hit-stop + slow-mo after a crash, auto-flare after a finish.
@@ -584,6 +596,7 @@ window.__summitRush = {
   chase,
   centerX,
   heightAt,
+  quality: adaptive,
   get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },
