@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// Cometfall logic smoke tests: stage generation, physics invariants, upgrades,
+// meta save handling. Run: node scripts/test-cometfall.mjs
+
+import assert from "node:assert/strict";
+import { BOARD, BALL_R } from "../apps/cometfall/constants.js";
+import { generateStage, mulberry32, wardsLeft } from "../apps/cometfall/stage.js";
+import { createBall, stepBall } from "../apps/cometfall/sim.js";
+import { baseMods, draft, applyUpgrade } from "../apps/cometfall/upgrades.js";
+import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
+
+let passed = 0;
+function test(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log(`ok   ${name}`);
+  } catch (error) {
+    console.error(`FAIL ${name}`);
+    console.error(error);
+    process.exitCode = 1;
+  }
+}
+
+test("stage generation is deterministic per seed", () => {
+  const a = generateStage(4, mulberry32(1234));
+  const b = generateStage(4, mulberry32(1234));
+  assert.equal(a.pegs.length, b.pegs.length);
+  for (let i = 0; i < a.pegs.length; i += 1) {
+    assert.equal(a.pegs[i].x.toFixed(4), b.pegs[i].x.toFixed(4));
+    assert.equal(a.pegs[i].y.toFixed(4), b.pegs[i].y.toFixed(4));
+  }
+});
+
+test("pegs stay on the board and keep passable spacing", () => {
+  for (let stage = 1; stage <= 20; stage += 1) {
+    const s = generateStage(stage, mulberry32(stage * 99));
+    for (const p of s.pegs) {
+      assert.ok(p.x > BOARD.minX && p.x < BOARD.maxX, `stage ${stage} peg x`);
+      assert.ok(p.y > BOARD.minY && p.y < BOARD.maxY, `stage ${stage} peg y`);
+    }
+    const normal = s.pegs.filter((p) => p.type === "peg");
+    for (let i = 0; i < normal.length; i += 1) {
+      for (let j = i + 1; j < normal.length; j += 1) {
+        const d = Math.hypot(normal[i].x - normal[j].x, normal[i].y - normal[j].y);
+        assert.ok(d >= 0.79, `stage ${stage} spacing ${d.toFixed(2)}`);
+      }
+    }
+  }
+});
+
+test("every stage has ward targets, boss stages have a warden", () => {
+  for (let stage = 1; stage <= 12; stage += 1) {
+    const s = generateStage(stage, mulberry32(stage));
+    assert.ok(s.wards.length > 0, `stage ${stage} wards`);
+    assert.equal(wardsLeft(s), s.wards.length);
+    if (stage % 5 === 0) assert.ok(s.pegs.some((p) => p.type === "warden"), `stage ${stage} warden`);
+  }
+});
+
+test("a comet drains on an empty board", () => {
+  const ball = createBall(0, BOARD.maxY - 0.5);
+  let drained = false;
+  const mods = baseMods();
+  for (let i = 0; i < 120 * 6 && !drained; i += 1) {
+    stepBall(ball, [], 1 / 120, mods, (type) => { if (type === "drain") drained = true; });
+  }
+  assert.ok(drained, "expected a drain");
+});
+
+test("a comet never tunnels inside a peg or outside the walls", () => {
+  const stage = generateStage(6, mulberry32(7));
+  const ball = createBall(0.3, BOARD.maxY - 0.4);
+  const mods = baseMods();
+  let hits = 0;
+  for (let i = 0; i < 120 * 25 && ball.alive; i += 1) {
+    stepBall(ball, stage.pegs, 1 / 120, mods, (type) => { if (type === "peg") hits += 1; });
+    for (const p of stage.pegs) {
+      if (!p.alive) continue;
+      const d = Math.hypot(ball.x - p.x, ball.y - p.y);
+      assert.ok(d >= ball.r + p.r - 0.02, `overlap ${d.toFixed(3)} vs ${(ball.r + p.r).toFixed(3)}`);
+    }
+    assert.ok(ball.x >= BOARD.minX - 0.5 && ball.x <= BOARD.maxX + 0.5, "inside walls");
+  }
+  assert.ok(hits > 0, "expected peg hits");
+});
+
+test("drafts are unique, respect stacks and apply modifiers", () => {
+  const run = { mods: baseMods(), owned: new Map() };
+  const rng = mulberry32(5);
+  const cards = draft(run, rng);
+  assert.equal(cards.length, 3);
+  assert.equal(new Set(cards.map((c) => c.id)).size, 3);
+  const comet = cards.find((c) => c.id === "comet") ?? { id: "comet", apply: (m) => { m.extraComets += 1; }, max: 4 };
+  applyUpgrade(run, comet);
+  assert.ok(run.mods.extraComets >= 1);
+  assert.equal(run.owned.get("comet"), 1);
+});
+
+test("meta save banks runs, buys perks and survives corruption", () => {
+  const save = freshSave();
+  const earned = runDust({ score: 5000, stage: 4 });
+  const { dust, record } = bankRun(save, { score: 5000, stage: 4, bestCombo: 3.5, dust: earned });
+  assert.equal(dust, earned);
+  assert.ok(record);
+  assert.equal(save.bestScore, 5000);
+  assert.equal(save.bestStage, 4);
+  save.stardust = 100;
+  const cost = perkCost(save, "core");
+  assert.ok(buyPerk(save, "core"));
+  assert.equal(save.perks.core, 1);
+  assert.equal(save.stardust, 100 - cost);
+
+  const store = new Map();
+  store.getItem = () => "{ not json";
+  const corrupt = loadSave(store);
+  assert.equal(corrupt.bestScore, 0);
+  assert.equal(corrupt.perks.core, 0);
+});
+
+console.log(`\n${passed} checks passed${process.exitCode ? " (with failures)" : ""}`);

@@ -1,0 +1,297 @@
+/**
+ * ui.js - the DOM layer.
+ *
+ * The canvas draws the world; this draws the readable part: HUD, banners,
+ * floating numbers, draft cards, title, meta forge, pause and game over.
+ * It never owns game state - it renders what game.js hands it.
+ */
+
+const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen"];
+
+export function createUI() {
+  const $ = (id) => document.getElementById(id);
+  const refs = {
+    ui: $("ui"),
+    hud: $("hud"),
+    score: $("score"),
+    stage: $("stage"),
+    stageName: $("stage-name"),
+    wards: $("wards"),
+    comboWrap: $("combo-wrap"),
+    comboFill: $("combo-fill"),
+    comboMult: $("combo-mult"),
+    comets: $("comets"),
+    jackpot: $("jackpot"),
+    jackpotFill: $("jackpot-fill"),
+    nudges: $("nudges"),
+    nudgeCount: $("nudge-count"),
+    nudgeBtn: $("nudge-btn"),
+    build: $("build"),
+    popups: $("popups"),
+    banner: $("banner"),
+    toast: $("toast"),
+    hint: $("hint"),
+    muteBtn: $("mute-btn"),
+    muteWaves: $("mute-waves"),
+    muteSlash: $("mute-slash"),
+    sideRail: document.querySelector(".side-rail"),
+    bottomBar: document.querySelector(".bottom-bar"),
+  };
+
+  const last = {};
+  let draftPick = null;
+
+  function openScreen(id) {
+    for (const s of SCREENS) $(s)?.classList.toggle("open", s === id);
+  }
+  function closeScreens() {
+    openScreen(null);
+  }
+
+  function setPlayChrome(visible) {
+    for (const el of [refs.hud, refs.sideRail, refs.bottomBar]) {
+      el?.classList.toggle("hidden", !visible);
+    }
+  }
+
+  function setHUD(s) {
+    if (s.score !== last.score) {
+      last.score = s.score;
+      refs.score.textContent = Math.round(s.score).toLocaleString("en-US");
+    }
+    if (s.stage !== last.stage) {
+      last.stage = s.stage;
+      refs.stage.textContent = s.stage;
+    }
+    if (s.stageName !== last.stageName) {
+      last.stageName = s.stageName;
+      refs.stageName.textContent = s.stageName;
+    }
+    if (s.wards !== last.wards) {
+      last.wards = s.wards;
+      refs.wards.textContent = s.wards;
+    }
+    if (s.mult !== last.mult || s.prism !== last.prism) {
+      last.mult = s.mult;
+      last.prism = s.prism;
+      refs.comboMult.textContent = `×${Number(s.mult.toFixed(1))}${s.prism ? " ◆" : ""}`;
+      refs.comboMult.style.color = s.prism ? "var(--crystal)" : "";
+      refs.comboWrap.classList.toggle("bump", s.mult > 1);
+      setTimeout(() => refs.comboWrap.classList.remove("bump"), 130);
+    }
+    if (s.comboFill !== last.comboFill) {
+      last.comboFill = s.comboFill;
+      refs.comboFill.style.width = `${Math.min(100, s.comboFill * 100)}%`;
+    }
+    if (s.combo > 0 !== last.comboLive) {
+      last.comboLive = s.combo > 0;
+      refs.comboWrap.classList.toggle("live", s.combo > 0);
+    }
+    if (s.comets !== last.comets) {
+      last.comets = s.comets;
+      refs.comets.innerHTML = "";
+      const shown = Math.min(8, s.comets);
+      for (let i = 0; i < shown; i += 1) refs.comets.appendChild(document.createElement("i"));
+      if (s.comets > 8) {
+        const more = document.createElement("span");
+        more.textContent = `+${s.comets - 8}`;
+        more.style.cssText = "font-size:10px;color:var(--dim);font-family:var(--mono)";
+        refs.comets.appendChild(more);
+      }
+      if (s.comets === 0) {
+        const spent = document.createElement("i");
+        spent.className = "spent";
+        refs.comets.appendChild(spent);
+      }
+    }
+    if (s.jackpot !== last.jackpot) {
+      last.jackpot = s.jackpot;
+      refs.jackpotFill.style.height = `${Math.min(100, s.jackpot)}%`;
+      refs.jackpot.classList.toggle("full", s.jackpot >= 100);
+    }
+    if (s.nudges !== last.nudges) {
+      last.nudges = s.nudges;
+      refs.nudgeCount.textContent = s.nudges;
+      refs.nudgeBtn.disabled = s.nudges <= 0;
+      refs.nudges.innerHTML = "";
+      for (let i = 0; i < Math.min(6, s.nudges); i += 1) refs.nudges.appendChild(document.createElement("i"));
+      if (s.nudges === 0) {
+        const spent = document.createElement("i");
+        spent.className = "spent";
+        refs.nudges.appendChild(spent);
+      }
+    }
+    if (s.buildKey !== last.buildKey) {
+      last.buildKey = s.buildKey;
+      refs.build.innerHTML = "";
+      for (const chip of s.build ?? []) {
+        const node = document.createElement("span");
+        node.className = "chip";
+        node.title = `${chip.name} ×${chip.count}`;
+        node.textContent = chip.icon;
+        refs.build.appendChild(node);
+      }
+    }
+  }
+
+  function banner(kicker, text) {
+    refs.banner.innerHTML = `${kicker ? `<small>${kicker}</small>` : ""}${text}`;
+    refs.banner.classList.remove("show");
+    void refs.banner.offsetWidth;
+    refs.banner.classList.add("show");
+  }
+
+  let toastTimer = 0;
+  function toast(text, ms = 2200) {
+    refs.toast.textContent = text;
+    refs.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => refs.toast.classList.remove("show"), ms);
+  }
+
+  function popup(text, x, y, cls = "") {
+    if (refs.popups.childElementCount > 24) return;
+    const node = document.createElement("span");
+    node.className = `popup ${cls}`;
+    node.textContent = text;
+    node.style.left = `${x}px`;
+    node.style.top = `${y}px`;
+    refs.popups.appendChild(node);
+    setTimeout(() => node.remove(), 950);
+  }
+
+  function setHint(text) {
+    refs.hint.textContent = text;
+  }
+
+  function setMuted(muted) {
+    refs.muteBtn.setAttribute("aria-pressed", String(muted));
+    refs.muteWaves.classList.toggle("hidden", muted);
+    refs.muteSlash.classList.toggle("hidden", !muted);
+  }
+
+  function showTitle(save) {
+    $("best-score").textContent = save.bestScore.toLocaleString("en-US");
+    $("best-stage").textContent = save.bestStage;
+    $("title-dust").textContent = save.stardust;
+    const daily = $("daily-btn");
+    if (save.daily.best) daily.textContent = `Daily drop · ${save.daily.best.toLocaleString("en-US")}`;
+    openScreen("title-screen");
+    setPlayChrome(false);
+  }
+
+  function showDraft(cards, owned, onPick) {
+    const wrap = $("cards");
+    wrap.innerHTML = "";
+    cards.forEach((card, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `card ${card.rarity}`;
+      const stacks = owned.get(card.id) ?? 0;
+      btn.innerHTML = `
+        <span class="rarity">${card.rarity}</span>
+        <span class="icon">${card.icon}</span>
+        <h3>${card.name}</h3>
+        <p>${card.desc}</p>
+        ${stacks ? `<span class="stacks">owned ×${stacks} · max ${card.max}</span>` : `<span class="stacks">new force</span>`}
+        <span class="key">${i + 1}</span>`;
+      btn.addEventListener("click", () => choose(card));
+      wrap.appendChild(btn);
+    });
+    $("draft-sub").textContent = "Stack it. Break the next chamber with it.";
+    openScreen("draft-screen");
+    draftPick = (card) => {
+      draftPick = null;
+      closeScreens();
+      onPick(card);
+    };
+    const choose = (card) => draftPick?.(card);
+  }
+
+  function keydown(event) {
+    if (!draftPick) return;
+    const index = Number(event.key) - 1;
+    if (index >= 0 && index < 3) {
+      const card = $("cards").children[index];
+      card?.click();
+      event.preventDefault();
+    }
+  }
+  window.addEventListener("keydown", keydown);
+
+  function showGameOver({ score, stage, combo, dust, record, daily }) {
+    $("over-eyebrow").textContent = daily ? "Daily drop sealed" : record ? "A new deepest fall" : "The vault holds";
+    $("over-score").textContent = score.toLocaleString("en-US");
+    $("over-stage").textContent = stage;
+    $("over-combo").textContent = `×${Number(combo.toFixed(1))}`;
+    $("over-dust").textContent = `+${dust}`;
+    $("record-line").hidden = !record;
+    openScreen("over-screen");
+  }
+
+  function showPause(settings) {
+    $("opt-motion").checked = Boolean(settings.reduceMotion);
+    $("opt-bloom").checked = settings.bloom !== false;
+    openScreen("pause-screen");
+  }
+
+  function showMeta(save, handlers) {
+    const wrap = $("perks");
+    $("meta-dust").textContent = save.stardust;
+    const render = () => {
+      $("meta-dust").textContent = save.stardust;
+      wrap.innerHTML = "";
+      for (const perk of handlers.perks) {
+        const level = save.perks[perk.id] ?? 0;
+        const cost = level >= perk.max ? Infinity : perk.cost(level);
+        const node = document.createElement("button");
+        node.type = "button";
+        node.className = `perk ${level >= perk.max ? "maxed" : save.stardust < cost ? "cant" : ""}`;
+        node.innerHTML = `
+          <span class="p-icon">${perk.icon}</span>
+          <span>
+            <h4>${perk.name}</h4>
+            <p>${perk.desc}</p>
+            <span class="p-pips">${Array.from({ length: perk.max }, (_, i) => `<i class="${i < level ? "on" : ""}"></i>`).join("")}</span>
+            <span class="p-cost">${level >= perk.max ? "MAX" : `${cost} stardust`}</span>
+          </span>`;
+        node.addEventListener("click", () => {
+          if (handlers.onBuy(perk.id)) render();
+        });
+        wrap.appendChild(node);
+      }
+    };
+    render();
+    openScreen("meta-screen");
+  }
+
+  function showHow() {
+    openScreen("how-screen");
+  }
+
+  function bind(handlers) {
+    const on = (id, fn) => $(id)?.addEventListener("click", fn);
+    on("play-btn", handlers.onPlay);
+    on("daily-btn", handlers.onDaily);
+    on("meta-btn", handlers.onMeta);
+    on("over-meta-btn", handlers.onMeta);
+    on("pause-meta-btn", handlers.onMeta);
+    on("meta-back-btn", handlers.onMetaBack);
+    on("how-btn", () => showHow());
+    on("how-back-btn", handlers.onHowBack);
+    on("retry-btn", handlers.onRetry);
+    on("home-btn", handlers.onHome);
+    on("resume-btn", handlers.onResume);
+    on("quit-btn", handlers.onQuit);
+    on("pause-btn", handlers.onPause);
+    on("mute-btn", handlers.onMute);
+    on("nudge-btn", handlers.onNudge);
+    on("opt-motion", (e) => handlers.onSetting("reduceMotion", e.target.checked));
+    on("opt-bloom", (e) => handlers.onSetting("bloom", e.target.checked));
+  }
+
+  return {
+    refs, bind, setHUD, banner, toast, popup, setHint, setMuted, setPlayChrome,
+    showTitle, showDraft, showGameOver, showPause, showMeta, showHow, openScreen, closeScreens,
+  };
+}

@@ -1,0 +1,255 @@
+/**
+ * stage.js - seeded chamber generation.
+ *
+ * A stage is a bag of pegs on the board plane. Patterns are generated as
+ * candidate points, filtered by a minimum spacing (so the comet can always
+ * pass between two pegs), then dressed with a handful of special pegs.
+ * Deterministic for a given rng, so the Daily Drop is identical all day.
+ */
+
+import { BOARD } from "./constants.js";
+
+export const PEG_R = 0.19;
+
+export const STAGE_NAMES = [
+  "The Shallows",
+  "Glass Reef",
+  "Ember Drift",
+  "Prism Hollow",
+  "The Warden's Eye",
+  "Deep Vault",
+  "Hollow Choir",
+  "The Long Fall",
+];
+
+export function stageName(index) {
+  if (index <= STAGE_NAMES.length) return STAGE_NAMES[index - 1];
+  return `Vault ${index - STAGE_NAMES.length + 1}`;
+}
+
+/** Mulberry32 - small, fast, seedable. */
+export function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function seedFromString(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+const X_MIN = BOARD.minX + 0.55;
+const X_MAX = BOARD.maxX - 0.55;
+const Y_MIN = BOARD.minY + 0.9;
+const Y_MAX = BOARD.maxY - 1.2;
+const MIN_GAP = 0.8;
+
+function grid(rng, stage) {
+  const pts = [];
+  const rowGap = Math.max(0.92, 1.18 - stage * 0.02);
+  const colGap = 1.02;
+  let row = 0;
+  for (let y = Y_MAX; y >= Y_MIN; y -= rowGap, row += 1) {
+    const offset = row % 2 ? colGap / 2 : 0;
+    for (let x = X_MIN + offset; x <= X_MAX; x += colGap) {
+      if (rng() < 0.12 + Math.min(0.18, stage * 0.02)) continue;
+      pts.push([x + (rng() - 0.5) * 0.12, y + (rng() - 0.5) * 0.08]);
+    }
+  }
+  return pts;
+}
+
+function rings(rng, stage) {
+  const pts = [];
+  const cx = 0;
+  const cy = -0.4;
+  const count = 3 + (stage % 3);
+  for (let ring = 0; ring < count; ring += 1) {
+    const radius = 1.1 + ring * 1.05;
+    const n = Math.max(6, Math.round(radius * 5.2));
+    const phase = rng() * Math.PI * 2;
+    for (let i = 0; i < n; i += 1) {
+      const a = phase + (i / n) * Math.PI * 2;
+      const x = cx + Math.cos(a) * radius;
+      const y = cy + Math.sin(a) * radius * 1.12;
+      if (x > X_MIN && x < X_MAX && y > Y_MIN && y < Y_MAX) pts.push([x, y]);
+    }
+  }
+  return pts;
+}
+
+function diamond(rng, stage) {
+  const pts = [];
+  const cy = 0.2;
+  const layers = 4 + (stage % 3);
+  for (let layer = 0; layer < layers; layer += 1) {
+    const rx = 1.0 + layer * 0.92;
+    const ry = 1.3 + layer * 1.15;
+    const n = 4 + layer * 2;
+    for (let i = 0; i < n; i += 1) {
+      const a = (i / n) * Math.PI * 2 + Math.PI / 4 + layer * 0.13;
+      const x = Math.cos(a) * rx;
+      const y = cy + Math.sin(a) * ry;
+      if (x > X_MIN && x < X_MAX && y > Y_MIN && y < Y_MAX) pts.push([x, y]);
+    }
+  }
+  return pts;
+}
+
+function columns(rng, stage) {
+  const pts = [];
+  const cols = 5 + (stage % 2);
+  for (let c = 0; c < cols; c += 1) {
+    const x = X_MIN + ((X_MAX - X_MIN) / (cols - 1)) * c;
+    const amp = 0.4 + rng() * 0.6;
+    const freq = 0.5 + rng() * 0.6;
+    const phase = rng() * Math.PI * 2;
+    for (let y = Y_MIN; y <= Y_MAX; y += 0.92) {
+      pts.push([x + Math.sin(y * freq + phase) * amp * 0.45, y]);
+    }
+  }
+  return pts;
+}
+
+function spiral(rng, stage) {
+  const pts = [];
+  const turns = 3.2 + (stage % 2) * 0.8;
+  const n = 70 + stage * 6;
+  const phase = rng() * Math.PI * 2;
+  for (let i = 0; i < n; i += 1) {
+    const t = i / n;
+    const a = phase + t * turns * Math.PI * 2;
+    const radius = 0.55 + t * 5.1;
+    const x = Math.cos(a) * radius * 0.92;
+    const y = Math.sin(a) * radius * 1.28 - 0.4;
+    if (x > X_MIN && x < X_MAX && y > Y_MIN && y < Y_MAX) pts.push([x, y]);
+  }
+  return pts;
+}
+
+function sprinkle(rng, stage) {
+  const pts = [];
+  const n = 54 + stage * 5;
+  for (let i = 0; i < n; i += 1) {
+    pts.push([X_MIN + rng() * (X_MAX - X_MIN), Y_MIN + rng() * (Y_MAX - Y_MIN)]);
+  }
+  return pts;
+}
+
+const PATTERNS = [grid, rings, diamond, columns, spiral, sprinkle];
+
+export function generateStage(index, rng) {
+  const stage = Math.max(1, index | 0);
+  const rand = rng ?? mulberry32(stage * 7919);
+  const boss = stage % 5 === 0;
+  const pattern = PATTERNS[(stage + Math.floor(rand() * PATTERNS.length)) % PATTERNS.length];
+  const candidates = pattern(rand, stage);
+
+  // Keep points inside the play area and spaced so the comet can pass.
+  const kept = [];
+  for (const [x, y] of candidates) {
+    if (x < X_MIN || x > X_MAX || y < Y_MIN || y > Y_MAX) continue;
+    let ok = true;
+    for (const p of kept) {
+      const dx = p.x - x;
+      const dy = p.y - y;
+      if (dx * dx + dy * dy < MIN_GAP * MIN_GAP) { ok = false; break; }
+    }
+    if (ok) kept.push({ x, y });
+  }
+
+  const pegs = kept.map((p, id) => ({
+    id,
+    x: p.x,
+    y: p.y,
+    r: PEG_R,
+    type: "peg",
+    hp: 1,
+    maxHp: 1,
+    alive: true,
+    cool: 0,
+    glow: 0,
+    popT: 0,
+    flash: 0,
+  }));
+
+  // Low pegs get fewer decorate roles so a ward is never glued to the drain.
+  const playable = pegs.filter((p) => p.y < Y_MAX - 0.4 && p.y > Y_MIN + 0.4);
+
+  const take = (count, filter, minDist = 1.7) => {
+    const chosen = [];
+    const pool = playable.filter((p) => p.type === "peg" && (!filter || filter(p)));
+    for (let guard = 0; guard < 400 && chosen.length < count && pool.length; guard += 1) {
+      const p = pool.splice(Math.floor(rand() * pool.length), 1)[0];
+      if (chosen.every((c) => Math.hypot(c.x - p.x, c.y - p.y) > minDist)) chosen.push(p);
+    }
+    return chosen;
+  };
+
+  const dress = (peg, type, hp) => {
+    peg.type = type;
+    peg.hp = hp;
+    peg.maxHp = hp;
+  };
+
+  const wardCount = boss ? 2 : Math.min(8, 1 + Math.ceil(stage / 2));
+  const wardHp = boss ? 4 + Math.floor(stage / 5) : 1 + Math.floor(stage / 5);
+  const wards = take(wardCount, null, boss ? 2.6 : 1.8);
+  for (const p of wards) {
+    p.r = PEG_R * 1.35;
+    dress(p, "ward", wardHp);
+  }
+
+  if (boss) {
+    // One big eye in the middle, ringed by guard wards.
+    const eye = {
+      id: pegs.length, x: 0, y: -0.2, r: 0.62, type: "warden", hp: 10 + stage * 2, maxHp: 10 + stage * 2,
+      alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
+    };
+    pegs.push(eye);
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2 + rand();
+      pegs.push({
+        id: pegs.length, x: Math.cos(a) * 1.9, y: -0.2 + Math.sin(a) * 2.2, r: PEG_R * 1.15,
+        type: "guard", hp: 2, maxHp: 2, alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
+      });
+    }
+  }
+
+  const crystals = take(stage >= 2 ? 3 + Math.min(5, stage) : 2, null, 1.4);
+  for (const p of crystals) dress(p, "crystal", 1);
+
+  if (stage >= 2) {
+    for (const p of take(1 + Math.min(2, Math.floor(stage / 3)), null, 2.2)) dress(p, "prism", 1);
+  }
+  if (stage >= 3) {
+    for (const p of take(1 + Math.min(3, Math.floor(stage / 4)), null, 2.0)) dress(p, "bomb", 1);
+  }
+  if (stage >= 4 && rand() < 0.55) {
+    for (const p of take(1, null, 2.4)) dress(p, "heart", 1);
+  }
+
+  return {
+    index: stage,
+    name: stageName(stage),
+    boss,
+    pegs,
+    wards: pegs.filter((p) => p.type === "ward" || p.type === "warden"),
+    theme: (stage - 1) % 6,
+  };
+}
+
+/** How many live ward targets remain (guards do not count). */
+export function wardsLeft(stage) {
+  return stage.pegs.filter((p) => p.alive && (p.type === "ward" || p.type === "warden")).length;
+}

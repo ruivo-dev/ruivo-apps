@@ -1,0 +1,147 @@
+/**
+ * main.js - boot, input and the frame loop.
+ *
+ * Everything the player touches turns into a call on the game; the game
+ * turns state into view/HUD/audio. This file also owns the browser edges:
+ * audio unlock, keyboard and pointer, visibility pause, settings.
+ */
+
+import { createView } from "./view.js";
+import { createUI } from "./ui.js";
+import { createAudio } from "./audio.js";
+import { createGame } from "./game.js";
+import { loadSave, persist } from "./meta.js";
+
+function boot() {
+  const canvas = document.getElementById("scene");
+  const save = loadSave();
+  const ui = createUI();
+  const audio = createAudio();
+  const view = createView(canvas, { bloom: save.settings.bloom });
+  const game = createGame({ view, ui, audio, save, onSave: () => persist(save) });
+
+  let unlocked = false;
+  function unlock() {
+    if (unlocked) return;
+    unlocked = true;
+    audio.unlock();
+  }
+
+  function applySettings() {
+    document.body.classList.toggle("reduce-motion", save.settings.reduceMotion);
+    view.setBloom(save.settings.bloom);
+    view.setReducedMotion(save.settings.reduceMotion);
+    audio.setMuted(save.settings.muted);
+    ui.setMuted(save.settings.muted);
+  }
+
+  function toggleMute() {
+    save.settings.muted = !save.settings.muted;
+    persist(save);
+    applySettings();
+  }
+
+  ui.bind({
+    onPlay: () => { unlock(); game.startRun(); },
+    onDaily: () => { unlock(); game.startDaily(); },
+    onMeta: () => { unlock(); game.showMeta(); },
+    onMetaBack: () => game.backFromMeta(),
+    onHowBack: () => ui.showTitle(save),
+    onRetry: () => { unlock(); game.startRun(); },
+    onHome: () => game.showTitle(),
+    onResume: () => game.togglePause(),
+    onQuit: () => game.abandon(),
+    onPause: () => game.togglePause(),
+    onMute: toggleMute,
+    onNudge: () => game.nudge(),
+    onSetting: (key, value) => {
+      save.settings[key] = value;
+      persist(save);
+      applySettings();
+    },
+  });
+
+  applySettings();
+
+  // ------------------------------------------------------------ input
+
+  canvas.addEventListener("pointermove", (event) => {
+    if (game.state.mode === "aim") game.aim(view.aimFromScreen(event.clientX));
+  });
+  canvas.addEventListener("pointerdown", (event) => {
+    unlock();
+    if (game.state.mode !== "aim") return;
+    game.aim(view.aimFromScreen(event.clientX));
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* not all pointers capture */ }
+  });
+  canvas.addEventListener("pointerup", () => {
+    if (game.state.mode === "aim") game.drop();
+  });
+
+  window.addEventListener("keydown", (event) => {
+    unlock();
+    const mode = game.state.mode;
+    const key = event.key;
+    if (key === " " || key === "Spacebar") {
+      if (mode === "aim") { game.drop(); event.preventDefault(); }
+      return;
+    }
+    if (key === "ArrowLeft" || key === "a" || key === "A") {
+      if (mode === "aim") { game.aimBy(-0.36); event.preventDefault(); }
+      return;
+    }
+    if (key === "ArrowRight" || key === "d" || key === "D") {
+      if (mode === "aim") { game.aimBy(0.36); event.preventDefault(); }
+      return;
+    }
+    if (key === "n" || key === "N") { game.nudge(); return; }
+    if (key === "m" || key === "M") { toggleMute(); return; }
+    if (key === "Escape") {
+      if (mode === "meta") { game.backFromMeta(); return; }
+      if (["aim", "drop", "clear", "pause"].includes(mode)) game.togglePause();
+      return;
+    }
+    if (key === "r" || key === "R") {
+      if (mode === "over") game.startRun();
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && ["aim", "drop", "clear"].includes(game.state.mode)) game.togglePause();
+  });
+
+  // ------------------------------------------------------------ debug routes
+
+  const params = new URLSearchParams(location.search);
+  if (params.has("stage")) {
+    game.startRun();
+    game.debugJump(Math.max(1, Number(params.get("stage")) || 1));
+  } else {
+    game.showTitle();
+  }
+
+  // ------------------------------------------------------------ loop
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    game.update(dt);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // Expose a tiny handle for QA and the console; harmless in production.
+  window.cometfall = { game, view, save, ui, audio };
+}
+
+try {
+  boot();
+} catch (error) {
+  console.error(error);
+  const fatal = document.getElementById("fatal");
+  if (fatal) {
+    fatal.hidden = false;
+    document.getElementById("fatal-detail").textContent = String(error?.message ?? error);
+  }
+}

@@ -1,0 +1,576 @@
+/**
+ * game.js - the run.
+ *
+ * Owns the state machine (title / aim / drop / clear / draft / pause / meta /
+ * over), the score and combo, the stage flow and the bridge between the
+ * simulation, the view, the HUD and the audio. main.js only feeds it input.
+ */
+
+import { BOARD, BALL_R, PEG_COLORS } from "./constants.js";
+import { generateStage, wardsLeft, mulberry32, seedFromString } from "./stage.js";
+import { createBall, stepBall } from "./sim.js";
+import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
+import { bankRun, runDust, buyPerk, PERKS } from "./meta.js";
+
+const STEP = 1 / 120;
+
+const BASE_SCORE = {
+  peg: 20,
+  ward: 90,
+  warden: 160,
+  guard: 30,
+  crystal: 110,
+  bomb: 80,
+  prism: 65,
+  heart: 55,
+};
+
+function todayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function createGame({ view, ui, audio, save, onSave }) {
+  const state = {
+    mode: "title",
+    stageIndex: 1,
+    stage: null,
+    balls: [],
+    comets: 5,
+    score: 0,
+    combo: 0,
+    mult: 1,
+    bestCombo: 1,
+    jackpot: 0,
+    nudges: 3,
+    prism: 0,
+    mods: baseMods(save.perks),
+    owned: new Map(),
+    hitCount: 0,
+    aimX: 0,
+    rng: Math.random,
+    daily: false,
+    dailyDate: null,
+    timeScale: 1,
+    acc: 0,
+    clearTimer: 0,
+    pausedFrom: null,
+    metaFrom: "title",
+    ambientTimer: 0,
+    tutorial: false,
+  };
+
+  const multNow = () => Math.min(15, 1 + Math.floor(state.combo / 4) * 0.5) * (state.prism > 0 ? 2 : 1);
+
+  function persist() {
+    onSave?.();
+  }
+
+  // ---------------------------------------------------------------- hud
+
+  function buildList() {
+    return [...state.owned.entries()].map(([id, count]) => {
+      const up = byId(id);
+      return { icon: up?.icon ?? "?", name: up?.name ?? id, count };
+    });
+  }
+
+  function pushHUD() {
+    ui.setHUD({
+      score: state.score,
+      stage: state.stageIndex,
+      stageName: state.stage?.name ?? "",
+      wards: state.stage ? wardsLeft(state.stage) : 0,
+      mult: multNow(),
+      prism: state.prism > 0,
+      combo: state.combo,
+      comboFill: (state.combo % 6) / 6,
+      comets: state.comets,
+      jackpot: state.jackpot,
+      nudges: state.nudges,
+      build: buildList(),
+      buildKey: [...state.owned.entries()].map(([id, n]) => `${id}${n}`).join(","),
+    });
+  }
+
+  // ---------------------------------------------------------------- run flow
+
+  function resetRun({ daily = false, seed, date = null } = {}) {
+    state.mode = "aim";
+    state.stageIndex = 1;
+    state.score = 0;
+    state.combo = 0;
+    state.mult = 1;
+    state.bestCombo = 1;
+    state.jackpot = 0;
+    state.prism = 0;
+    state.hitCount = 0;
+    state.owned = new Map();
+    state.mods = baseMods(save.perks);
+    state.comets = 6 + state.mods.extraComets;
+    state.timeScale = 1;
+    state.acc = 0;
+    state.clearTimer = 0;
+    state.daily = daily;
+    state.dailyDate = daily ? date ?? todayKey() : null;
+    state.rng = seed != null ? mulberry32(seed) : mulberry32((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
+    state.tutorial = save.runs === 0;
+    ui.setPlayChrome(true);
+    ui.closeScreens();
+    audio.startMusic();
+    audio.setIntensity(0.15);
+    startStage();
+    if (state.tutorial) ui.toast("Move to aim · release to drop · N nudges", 4200);
+  }
+
+  function startRun() {
+    resetRun();
+  }
+
+  function startDaily() {
+    const date = todayKey();
+    resetRun({ daily: true, date, seed: seedFromString(`cometfall:${date}`) });
+  }
+
+  function startStage() {
+    state.stage = generateStage(state.stageIndex, state.rng);
+    view.setStage(state.stage.pegs, state.stage.theme);
+    state.balls = [];
+    state.nudges = state.mods.nudgeMax;
+    state.prism = 0;
+    state.combo = 0;
+    state.mult = 1;
+    state.mode = "aim";
+    state.acc = 0;
+    state.timeScale = 1;
+    view.setAiming(true);
+    aim(state.aimX);
+    ui.banner(`Stage ${state.stageIndex}`, state.stage.name);
+    pushHUD();
+  }
+
+  function aim(x) {
+    state.aimX = Math.max(BOARD.minX + 0.45, Math.min(BOARD.maxX - 0.45, x));
+    if (state.mode === "aim") view.setAim(state.aimX);
+  }
+
+  function aimBy(dx) {
+    aim(state.aimX + dx);
+  }
+
+  function drop() {
+    if (state.mode !== "aim") return;
+    state.mode = "drop";
+    view.setAiming(false);
+    state.comets = Math.max(0, state.comets - 1);
+    state.balls = [];
+    const twin = state.rng() < state.mods.multiball;
+    const r = BALL_R * state.mods.radius;
+    if (twin) {
+      state.balls.push(createBall(state.aimX - 0.26, BOARD.spawnY, { r, vx: -0.9, vy: -1.5 }));
+      state.balls.push(createBall(state.aimX + 0.26, BOARD.spawnY, { r, vx: 0.9, vy: -1.5 }));
+    } else {
+      state.balls.push(createBall(state.aimX, BOARD.spawnY, { r, vx: (state.rng() - 0.5) * 0.35, vy: -1.6 }));
+    }
+    state.acc = 0;
+    audio.drop();
+    view.shake(0.03);
+    pushHUD();
+  }
+
+  function nudge() {
+    if (state.mode !== "drop" || state.nudges <= 0) return;
+    const live = state.balls.filter((b) => b.alive);
+    if (!live.length) return;
+    state.nudges -= 1;
+    for (const ball of live) {
+      ball.vy += 3.1;
+      ball.vx += (state.rng() - 0.5) * 2.6 + Math.sign(-ball.x) * 0.35;
+    }
+    audio.nudge();
+    view.shake(0.16);
+    pushHUD();
+  }
+
+  // ---------------------------------------------------------------- physics
+
+  function event(type, data) {
+    if (type === "peg") hitPeg(data.peg, data);
+    else if (type === "drain") audio.drain();
+  }
+
+  function hitPeg(peg, data) {
+    if (!peg.alive) return;
+    const crit = state.rng() < state.mods.crit;
+    const wardish = peg.type === "ward" || peg.type === "warden" || peg.type === "guard";
+    const damage = 1 + (wardish ? state.mods.wardDamage : 0);
+    peg.hp -= damage;
+    peg.glow = 1;
+
+    state.combo += 1;
+    state.hitCount += 1;
+    state.mult = multNow();
+    state.bestCombo = Math.max(state.bestCombo, state.mult);
+
+    const base = BASE_SCORE[peg.type] ?? 10;
+    const gain = Math.round(base * multNow() * state.mods.scoreMult * (crit ? 3 : 1));
+    state.score += gain;
+
+    const spot = view.project(data.x, data.y);
+    const cls = crit ? "crit" : peg.type === "ward" || peg.type === "warden" ? "ward" : peg.type === "crystal" ? "crystal" : "";
+    if (crit || peg.type !== "peg" || state.hitCount % 2 === 0) ui.popup(`${crit ? "CRIT " : ""}+${gain}`, spot.x, spot.y, cls);
+
+    audio.peg(Math.min(1, state.combo / 32), Math.min(1, (data.speed ?? 6) / 16));
+    view.burst(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { count: crit ? 10 : 4, speed: crit ? 6 : 3.2, size: 0.1, life: 0.45 });
+
+    if (crit) view.shake(0.08);
+
+    if (peg.type === "crystal") {
+      state.jackpot = Math.min(100, state.jackpot + 18 * state.mods.jackpotGain);
+      checkJackpot();
+    }
+
+    if (state.mods.chain && state.hitCount % 6 === 0) chainZap(peg);
+
+    if (state.mods.echo && state.rng() < state.mods.echo) {
+      state.score += Math.round(gain * 0.6);
+      view.burst(data.x, data.y, 0xffe066, { count: 5, speed: 4, size: 0.09, life: 0.5 });
+    }
+
+    if (peg.hp <= 0) killPeg(peg);
+  }
+
+  function chainZap(from) {
+    let best = null;
+    let bestD = Infinity;
+    for (const p of state.stage.pegs) {
+      if (!p.alive || p === from) continue;
+      const d = Math.hypot(p.x - from.x, p.y - from.y);
+      if (d < bestD) { bestD = d; best = p; }
+    }
+    if (!best) return;
+    view.burst(best.x, best.y, 0x9f7bff, { count: 8, speed: 5, size: 0.11, life: 0.4 });
+    best.glow = 1;
+    best.hp -= 1;
+    state.score += Math.round(30 * multNow() * state.mods.scoreMult);
+    if (best.hp <= 0) killPeg(best);
+  }
+
+  function killPeg(peg, depth = 0) {
+    if (!peg.alive) return;
+    peg.alive = false;
+    peg.hp = 0;
+
+    const color = PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
+    const big = peg.type !== "peg" && peg.type !== "guard";
+    view.burst(peg.x, peg.y, color, {
+      count: big ? 26 : 12,
+      speed: big ? 8 : 5,
+      size: big ? 0.17 : 0.12,
+      life: 0.8,
+      gravity: -3,
+    });
+
+    const bonus = Math.round((BASE_SCORE[peg.type] ?? 10) * 3 * multNow());
+    state.score += bonus;
+    audio.pop(peg.type === "warden" ? "ward" : peg.type);
+
+    if (peg.type === "crystal") {
+      state.jackpot = Math.min(100, state.jackpot + 26 * state.mods.jackpotGain);
+      checkJackpot();
+    } else if (peg.type === "prism") {
+      state.prism = 6 + state.mods.prismTime;
+      ui.toast("Prism light: score doubled", 1800);
+      view.flash(0.12);
+    } else if (peg.type === "heart") {
+      state.comets += 1;
+      ui.toast("+1 comet", 1600);
+    } else if (peg.type === "bomb" && depth < 3) {
+      explode(peg, depth);
+    } else if (peg.type === "ward") {
+      audio.wardBreak();
+      view.flash(0.07);
+      view.shake(0.1);
+      state.jackpot = Math.min(100, state.jackpot + 6);
+    } else if (peg.type === "warden") {
+      audio.wardBreak();
+      view.flash(0.35, 2.5);
+      view.shake(0.45);
+      state.score += Math.round(2000 * multNow());
+      state.jackpot = Math.min(100, state.jackpot + 25);
+      ui.banner("Warden broken", "★");
+    }
+
+    if (peg.type !== "peg") pushHUD();
+  }
+
+  function explode(peg, depth) {
+    view.shake(0.3);
+    view.flash(0.14);
+    view.burst(peg.x, peg.y, PEG_COLORS.bomb, { count: 44, speed: 11, size: 0.2, life: 0.9, gravity: -2 });
+    for (const other of state.stage.pegs) {
+      if (!other.alive || other === peg) continue;
+      if (Math.hypot(other.x - peg.x, other.y - peg.y) > 2.05) continue;
+      other.glow = 1;
+      other.hp -= 1;
+      if (other.hp <= 0) killPeg(other, depth + 1);
+    }
+  }
+
+  function checkJackpot() {
+    if (state.jackpot < 100) return;
+    state.jackpot = 0;
+    const gain = Math.round(1200 * multNow());
+    state.score += gain;
+    audio.jackpot();
+    view.flash(0.5, 2);
+    view.shake(0.4);
+    ui.banner("Jackpot", "★ stellar burst ★");
+    for (let i = 0; i < 10; i += 1) {
+      view.burst((state.rng() - 0.5) * 8, (state.rng() - 0.5) * 11, PEG_COLORS.crystal, { count: 18, speed: 8, size: 0.16, life: 1.1 });
+    }
+    pushHUD();
+  }
+
+  function physicsStep(dt) {
+    for (const peg of state.stage.pegs) {
+      if (peg.cool > 0) peg.cool = Math.max(0, peg.cool - dt);
+    }
+    for (const ball of state.balls) {
+      if (ball.alive) stepBall(ball, state.stage.pegs, dt, state.mods, event);
+    }
+  }
+
+  function updateDrop(dt) {
+    const danger = state.mods.slowDrain && state.balls.some((b) => b.alive && b.nearDrain);
+    const target = danger ? 0.35 : 1;
+    state.timeScale += (target - state.timeScale) * Math.min(1, dt * 8);
+    state.acc += dt * state.timeScale;
+    let steps = 0;
+    while (state.acc >= STEP && steps < 12) {
+      physicsStep(STEP);
+      state.acc -= STEP;
+      steps += 1;
+    }
+    if (steps === 12) state.acc = 0;
+
+    if (wardsLeft(state.stage) === 0) {
+      stageCleared();
+      return;
+    }
+    if (!state.balls.some((b) => b.alive)) endShot();
+  }
+
+  function endShot() {
+    // The combo cools rather than dies, so a stage can build a real multiplier.
+    state.combo = Math.floor(state.combo * (0.5 + state.mods.comboKeep));
+    state.mult = multNow();
+    state.balls = [];
+    state.timeScale = 1;
+    if (state.comets <= 0) {
+      gameOver();
+      return;
+    }
+    state.mode = "aim";
+    view.setAiming(true);
+    view.setAim(state.aimX);
+    audio.setIntensity(0.15);
+  }
+
+  function stageCleared() {
+    if (state.mode !== "drop") return;
+    state.mode = "clear";
+    state.clearTimer = 1.3;
+    const bonus = 500 + state.stageIndex * 250 + state.comets * 80;
+    state.score += bonus;
+    for (const ball of state.balls) {
+      if (ball.alive) view.burst(ball.x, ball.y, PEG_COLORS.crystal, { count: 20, speed: 7, size: 0.15, life: 0.8 });
+      ball.alive = false;
+    }
+    audio.stageClear();
+    audio.setIntensity(0.1);
+    view.flash(0.22);
+    view.shake(0.22);
+    ui.banner("Stage clear", `+${bonus}`);
+    pushHUD();
+  }
+
+  function showDraft() {
+    state.mode = "draft";
+    const cards = draft(state, state.rng);
+    ui.showDraft(cards, state.owned, pickUpgrade);
+  }
+
+  function pickUpgrade(card) {
+    applyUpgrade(state, card);
+    if (card.id === "heal") state.comets += 1;
+    state.comets += 2 + state.mods.cometHeal;
+    state.stageIndex += 1;
+    audio.upgrade();
+    ui.toast(`${card.name} acquired`, 1800);
+    startStage();
+  }
+
+  function gameOver() {
+    if (state.mode === "over") return;
+    state.mode = "over";
+    state.balls = [];
+    view.setAiming(false);
+    const dust = runDust({ score: state.score, stage: state.stageIndex });
+    const result = bankRun(save, {
+      score: state.score,
+      stage: state.stageIndex,
+      bestCombo: state.bestCombo,
+      dust,
+      daily: state.daily,
+      dailyDate: state.dailyDate,
+    });
+    persist();
+    ui.setPlayChrome(false);
+    ui.showGameOver({ score: state.score, stage: state.stageIndex, combo: state.bestCombo, dust: result.dust, record: result.record, daily: state.daily });
+    audio.gameOver();
+    audio.stopMusic();
+    pushHUD();
+  }
+
+  // ---------------------------------------------------------------- screens
+
+  function showTitle() {
+    state.mode = "title";
+    state.balls = [];
+    view.setAiming(false);
+    showcase();
+    ui.showTitle(save);
+    audio.stopMusic();
+  }
+
+  function showcase() {
+    state.stage = generateStage(2 + Math.floor(Math.random() * 6), mulberry32((Math.random() * 0xffffffff) >>> 0));
+    state.stageIndex = state.stage.index;
+    view.setStage(state.stage.pegs, state.stage.theme);
+    state.ambientTimer = 0;
+  }
+
+  function togglePause() {
+    if (state.mode === "pause") {
+      state.mode = state.pausedFrom ?? "aim";
+      ui.closeScreens();
+      return;
+    }
+    if (!["aim", "drop", "clear"].includes(state.mode)) return;
+    state.pausedFrom = state.mode;
+    state.mode = "pause";
+    ui.showPause(save.settings);
+  }
+
+  function showMeta() {
+    if (state.mode === "meta") return;
+    state.metaFrom = state.mode;
+    state.mode = "meta";
+    ui.showMeta(save, {
+      perks: PERKS,
+      onBuy: (id) => {
+        if (!buyPerk(save, id)) return false;
+        persist();
+        return true;
+      },
+    });
+  }
+
+  function backFromMeta() {
+    if (state.metaFrom === "pause") {
+      state.mode = "pause";
+      ui.showPause(save.settings);
+    } else if (state.metaFrom === "over") {
+      state.mode = "over";
+      ui.showTitle(save);
+    } else {
+      state.mode = "title";
+      ui.showTitle(save);
+    }
+  }
+
+  function abandon() {
+    if (state.mode === "pause") gameOver();
+  }
+
+  /** QA route: jump straight to a stage with comets to spare. */
+  function debugJump(stageIndex) {
+    state.stageIndex = Math.max(1, stageIndex | 0);
+    state.comets = 99;
+    startStage();
+  }
+
+  /** QA route: break every ward and run the clear -> draft flow. */
+  function debugClear() {
+    if (!state.stage || state.mode === "over" || state.mode === "draft") return;
+    for (const peg of state.stage.pegs) {
+      if (peg.type === "ward" || peg.type === "warden") {
+        peg.alive = false;
+        peg.hp = 0;
+        peg.popT = 1;
+      }
+    }
+    state.mode = "drop";
+    stageCleared();
+  }
+
+  /** QA route: end the run now. */
+  function debugOver() {
+    if (state.mode !== "over") {
+      state.comets = 0;
+      gameOver();
+    }
+  }
+
+  // ---------------------------------------------------------------- loop
+
+  function update(dt) {
+    const step = Math.min(0.05, dt);
+
+    if (state.mode === "drop") {
+      updateDrop(step);
+    } else if (state.mode === "clear") {
+      state.clearTimer -= step;
+      if (state.clearTimer <= 0) showDraft();
+    } else if (state.mode === "title") {
+      state.ambientTimer -= step;
+      if (state.ambientTimer <= 0 && state.stage) {
+        state.ambientTimer = 0.5 + Math.random() * 0.7;
+        const peg = state.stage.pegs[Math.floor(Math.random() * state.stage.pegs.length)];
+        if (peg) {
+          peg.glow = 0.8;
+          view.burst(peg.x, peg.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { count: 3, speed: 2, size: 0.08, life: 0.7 });
+        }
+      }
+    }
+
+    if (state.prism > 0 && state.mode !== "pause") state.prism = Math.max(0, state.prism - step);
+
+    const intensity = state.mode === "drop" ? Math.min(1, 0.25 + state.combo / 55) : 0.14;
+    audio.setIntensity(intensity);
+    audio.update(step);
+    view.render(step, state.balls);
+    if (state.mode === "drop" || state.mode === "aim") pushHUD();
+  }
+
+  return {
+    state,
+    startRun,
+    startDaily,
+    drop,
+    nudge,
+    aim,
+    aimBy,
+    update,
+    togglePause,
+    showTitle,
+    showMeta,
+    backFromMeta,
+    abandon,
+    pickUpgrade,
+    debugJump,
+    debugClear,
+    debugOver,
+  };
+}

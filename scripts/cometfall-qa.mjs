@@ -1,0 +1,199 @@
+#!/usr/bin/env node
+/**
+ * scripts/cometfall-qa.mjs - headless playtest for Cometfall.
+ *
+ * Serves apps/cometfall, drives it with Playwright and writes screenshots
+ * you can actually look at. Exits non-zero when the page logs an error.
+ *
+ *   NODE_PATH=<node_modules with playwright-core> node scripts/cometfall-qa.mjs [--stage N] [--drops N] [--mobile] [--out DIR]
+ *
+ * Chromium is found in the Playwright cache (or CHROME_PATH).
+ */
+
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+let chromium;
+try {
+  ({ chromium } = require("playwright-core"));
+} catch {
+  console.error("playwright-core not found. Set NODE_PATH to a node_modules containing it.");
+  process.exit(1);
+}
+
+const args = process.argv.slice(2);
+const opts = { stage: 0, drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, out: "/tmp/opencode/cometfall-qa" };
+for (let i = 0; i < args.length; i += 1) {
+  if (args[i] === "--stage") opts.stage = Number(args[++i]) || 0;
+  else if (args[i] === "--drops") opts.drops = Math.max(1, Number(args[++i]) || 1);
+  else if (args[i] === "--mobile") opts.mobile = true;
+  else if (args[i] === "--flow-only") opts.flowOnly = true;
+  else if (args[i] === "--fast") opts.fast = true;
+  else if (args[i] === "--smart") opts.smart = true;
+  else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
+}
+fs.mkdirSync(opts.out, { recursive: true });
+
+const root = path.resolve("apps/cometfall");
+const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png" };
+const server = http.createServer((req, res) => {
+  const urlPath = decodeURIComponent(req.url.split("?")[0]);
+  let file = path.resolve(root, "." + urlPath);
+  if (urlPath.endsWith("/")) file = path.join(file, "index.html");
+  if ((file !== root && !file.startsWith(root + path.sep)) || !fs.existsSync(file)) {
+    res.writeHead(404);
+    res.end("not found");
+    return;
+  }
+  res.writeHead(200, { "content-type": mime[path.extname(file)] || "application/octet-stream" });
+  fs.createReadStream(file).pipe(res);
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const port = server.address().port;
+
+function findChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const roots = [path.join(os.homedir(), ".cache", "ms-playwright"), path.join(os.homedir(), "Library", "Caches", "ms-playwright")];
+  const found = [];
+  const walk = (dir, depth) => {
+    if (depth > 4) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const p = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(p, depth + 1);
+      else if (entry.name === "chrome-headless-shell" || entry.name === "chrome") found.push(p);
+    }
+  };
+  for (const r of roots) walk(r, 0);
+  found.sort().reverse();
+  return found.find((p) => p.includes("headless")) || found[0];
+}
+
+const executablePath = findChrome();
+if (!executablePath) {
+  console.error("No Chromium found. Set CHROME_PATH.");
+  server.close();
+  process.exit(1);
+}
+
+const browser = await chromium.launch({
+  executablePath,
+  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
+});
+const page = await browser.newPage({
+  viewport: opts.mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+  deviceScaleFactor: 1,
+  hasTouch: opts.mobile,
+  isMobile: opts.mobile,
+});
+
+const errors = [];
+page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
+page.on("requestfailed", (r) => errors.push("requestfailed: " + r.url()));
+
+let shotIndex = 0;
+async function shot(name) {
+  const file = path.join(opts.out, `${String(++shotIndex).padStart(2, "0")}-${name}.png`);
+  await page.screenshot({ path: file, timeout: 60000 });
+  console.log("shot", file);
+}
+
+const url = `http://127.0.0.1:${port}/${opts.stage ? `?stage=${opts.stage}` : ""}`;
+await page.goto(url, { waitUntil: "load" });
+await page.waitForFunction(() => Boolean(window.cometfall), null, { timeout: 10000 });
+const fatal = await page.evaluate(() => {
+  const el = document.getElementById("fatal");
+  return el && !el.hidden ? { text: el.textContent.trim(), detail: document.getElementById("fatal-detail")?.textContent } : null;
+});
+if (fatal) {
+  console.error("FATAL SCREEN:", fatal);
+  errors.push("fatal screen: " + fatal.detail);
+}
+await page.waitForTimeout(6000);
+
+if (opts.stage) {
+  await shot(`stage-${opts.stage}-aim`);
+} else {
+  await shot("title");
+  await page.click("#play-btn");
+  await page.waitForTimeout(1800);
+  await shot("aim");
+}
+
+if (opts.fast) await page.evaluate(() => window.cometfall.view.setBloom(false));
+const box = await page.locator("#scene").boundingBox();
+for (let i = 0; i < (opts.flowOnly ? 0 : opts.drops); i += 1) {
+  let x = box.x + box.width * (0.3 + 0.4 * Math.random());
+  if (opts.smart) {
+    const target = await page.evaluate(() => {
+      const g = window.cometfall.game.state;
+      const wards = g.stage.pegs.filter((p) => p.alive && (p.type === "ward" || p.type === "warden"));
+      const pool = wards.length ? wards : g.stage.pegs;
+      const peg = pool[Math.floor(Math.random() * pool.length)];
+      return window.cometfall.view.project(peg.x, peg.y);
+    });
+    x = target.x;
+  }
+  const y = box.y + box.height * 0.45;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.waitForTimeout(800);
+  await shot(`drop-${i + 1}`);
+  await page.waitForFunction(
+    () => window.cometfall && !["drop", "clear"].includes(window.cometfall.game.state.mode),
+    null,
+    { timeout: 30000 },
+  ).catch(() => console.log("warn: shot still in flight after 30s"));
+  await page.waitForTimeout(500);
+  await shot(`after-${i + 1}`);
+  const mode = await page.evaluate(() => window.cometfall.game.state.mode);
+  if (mode === "draft") {
+    await shot("draft");
+    await page.keyboard.press("1");
+    await page.waitForTimeout(900);
+    await shot("next-stage");
+  }
+  if (mode === "over") break;
+}
+
+const state = await page.evaluate(() => {
+  const g = window.cometfall.game.state;
+  return { mode: g.mode, stage: g.stageIndex, score: g.score, comets: g.comets, combo: g.combo, pegs: g.stage?.pegs.length ?? 0 };
+});
+
+// Flow proof: clear -> draft -> next stage -> game over -> meta forge.
+const mode = state.mode;
+if (mode !== "over" && !opts.mobile) {
+  await page.evaluate(() => window.cometfall.game.debugClear());
+  await page.waitForFunction(() => window.cometfall.game.state.mode === "draft", null, { timeout: 60000 });
+  await shot("flow-draft");
+  const before = await page.evaluate(() => window.cometfall.game.state.stageIndex);
+  await page.keyboard.press("1");
+  await page.waitForFunction((b) => window.cometfall.game.state.stageIndex > b, before, { timeout: 30000 });
+  await shot("flow-next-stage");
+}
+await page.evaluate(() => window.cometfall.game.debugOver());
+await page.waitForFunction(() => window.cometfall.game.state.mode === "over", null, { timeout: 30000 });
+await shot("flow-game-over");
+if (await page.isVisible("#over-meta-btn")) {
+  await page.click("#over-meta-btn");
+  await page.waitForTimeout(800);
+  await shot("flow-meta");
+  await page.click("#meta-back-btn");
+  await page.waitForTimeout(600);
+  await shot("flow-back");
+}
+const perf = await page.evaluate(() => window.cometfall.view.renderer.info.render);
+
+console.log(JSON.stringify({ state, render: { calls: perf.calls, triangles: perf.triangles }, errors }, null, 2));
+
+await browser.close();
+server.close();
+if (errors.length) process.exitCode = 1;
