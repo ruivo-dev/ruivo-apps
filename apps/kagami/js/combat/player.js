@@ -14,30 +14,37 @@ import { Entity, inCone } from '../entities/entity.js';
 
 const F = 1 / 60;
 
+// Reach +12% and lunge +10% from the WS-8 playtest: the blade read short of
+// what the arc draws. The slash VFX is derived from `reach`, so art and hitbox
+// still agree.
 export const FRAME_DATA = {
-  light1: { startup: 4, active: 3, recovery: 7, dmg: 6, posture: 8, reach: 30, arcDeg: 80, lunge: 230, chain: 'light2' },
-  light2: { startup: 4, active: 3, recovery: 7, dmg: 7, posture: 9, reach: 32, arcDeg: 80, lunge: 240, chain: 'light3' },
-  light3: { startup: 5, active: 4, recovery: 9, dmg: 9, posture: 12, reach: 34, arcDeg: 85, lunge: 250, chain: 'light4' },
+  light1: { startup: 4, active: 3, recovery: 7, dmg: 6, posture: 8, reach: 34, arcDeg: 80, lunge: 253, chain: 'light2' },
+  light2: { startup: 4, active: 3, recovery: 7, dmg: 7, posture: 9, reach: 36, arcDeg: 80, lunge: 264, chain: 'light3' },
+  light3: { startup: 5, active: 4, recovery: 9, dmg: 9, posture: 12, reach: 38, arcDeg: 85, lunge: 275, chain: 'light4' },
   light4: {
-    startup: 7, active: 5, recovery: 12, dmg: 14, posture: 22, reach: 38, arcDeg: 70,
-    lunge: 260, launch: true, finisher: true,
+    startup: 7, active: 5, recovery: 12, dmg: 14, posture: 22, reach: 43, arcDeg: 70,
+    lunge: 286, launch: true, finisher: true,
   },
   heavy: {
-    startup: 12, active: 4, recovery: 16, dmg: 20, posture: 38, reach: 44, arcDeg: 55,
-    lunge: 180, guardBreak: true, heavy: true,
+    startup: 12, active: 4, recovery: 16, dmg: 20, posture: 38, reach: 49, arcDeg: 55,
+    lunge: 198, guardBreak: true, heavy: true,
   },
 };
 
 export const PARRY_FRAMES = 10;
 export const PARRY_RECOVERY = 6;
-export const DASH_FRAMES = 16;
-export const DASH_IFRAME = [3, 12]; // middle only, never the ends
+export const DASH_FRAMES = 20;
+export const DASH_IFRAME = [4, 14]; // middle only, never the ends
 export const FLIP_COST = 20;
 export const FLIP_FRAMES = 12;
 export const ULTIMATE_FRAMES = 45;
 
-const RUN_SPEED = 96;
-const DASH_SPEED = 300;
+// Tuned for a 480x270 view (WS-8 feedback): the old 96 px/s read as a walk.
+// 140 px/s over a room that is ~15 tiles wide crosses a screen in ~1.7 s.
+const RUN_SPEED = 140;
+const ACCEL_RATE = 22;
+const STOP_RATE = 26;
+const DASH_SPEED = 400;
 
 export class Player extends Entity {
   constructor(world = null, opts = {}) {
@@ -51,6 +58,7 @@ export class Player extends Entity {
       rng: opts.rng ?? null,
     });
     this.world = world;
+    this.cornerAssist = true;
     this.feel = opts.feel ?? world?.feel ?? null;
     this.combo = opts.combo ?? world?.combo ?? null;
     this.particles = opts.particles ?? world?.particles ?? null;
@@ -283,12 +291,12 @@ export class Player extends Entity {
     const speed = RUN_SPEED;
     if (moving) {
       this.faceDir(this.moveX, this.moveY);
-      this.vx += (this.moveX * speed - this.vx) * (1 - Math.exp(-14 * dt));
-      this.vy += (this.moveY * speed - this.vy) * (1 - Math.exp(-14 * dt));
+      this.vx += (this.moveX * speed - this.vx) * (1 - Math.exp(-ACCEL_RATE * dt));
+      this.vy += (this.moveY * speed - this.vy) * (1 - Math.exp(-ACCEL_RATE * dt));
       this.state = 'run';
     } else {
-      this.vx *= Math.exp(-14 * dt);
-      this.vy *= Math.exp(-14 * dt);
+      this.vx *= Math.exp(-STOP_RATE * dt);
+      this.vy *= Math.exp(-STOP_RATE * dt);
       this.state = 'idle';
     }
     this.move(dt, world);
@@ -397,7 +405,8 @@ export class Player extends Entity {
     const t0 = DASH_IFRAME[0] * F;
     const t1 = DASH_IFRAME[1] * F;
     this.dashInv = this.t >= t0 && this.t < t1;
-    const k = Math.max(0.25, 1 - (this.t / (DASH_FRAMES * F)) * 0.7);
+    // Long, flat burst: ~120 px over 20 frames (was ~56 px over 16).
+    const k = Math.max(0.7, 1 - (this.t / (DASH_FRAMES * F)) * 0.2);
     this.vx = this.dirX * DASH_SPEED * k;
     this.vy = this.dirY * DASH_SPEED * k;
     if (this.particles && ((this.t * 60) | 0) % 3 === 0) {

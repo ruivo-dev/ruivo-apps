@@ -157,22 +157,52 @@ export class Entity {
   // Ground velocity integration with optional world collision. The world
   // contract is duck-typed: solidAt(x, y, layer) and bounds are optional.
   move(dt, world) {
-    const nx = this.x + this.vx * dt;
-    const ny = this.y + this.vy * dt;
+    const dx = this.vx * dt;
+    const dy = this.vy * dt;
     if (world && world.solidAt && !this.ignoresSolids) {
-      if (!world.solidAt(nx, this.y, world.layer)) this.x = nx;
-      else this.vx = 0;
-      if (!world.solidAt(this.x, ny, world.layer)) this.y = ny;
-      else this.vy = 0;
+      const x0 = this.x;
+      const y0 = this.y;
+      if (dx) {
+        if (!world.solidAt(this.x + dx, this.y, world.layer)) this.x += dx;
+        else this.vx = 0;
+      }
+      if (dy) {
+        if (!world.solidAt(this.x, this.y + dy, world.layer)) this.y += dy;
+        else this.vy = 0;
+      }
+      // Corner-cut assistance: a blocked axis next to a free one is usually a
+      // doorway frame, not a wall. Nudge sideways (at most one body radius)
+      // while keeping the wanted move, so 1-tile doors swallow the body.
+      if (this.cornerAssist) {
+        if (dy && this.y === y0) this.cutCorner(world, 0, dy);
+        else if (dx && this.x === x0) this.cutCorner(world, dx, 0);
+      }
     } else {
-      this.x = nx;
-      this.y = ny;
+      this.x += dx;
+      this.y += dy;
     }
     if (world && world.bounds) {
       const b = world.bounds;
       this.x = clamp(this.x, b.minX, b.maxX);
       this.y = clamp(this.y, b.minY, b.maxY);
     }
+  }
+
+  // Try a small perpendicular nudge that lets the wanted move through.
+  cutCorner(world, mx, my) {
+    const r = this.radius;
+    const nx = my !== 0 ? 1 : 0;
+    const ny = mx !== 0 ? 1 : 0;
+    for (const d of [0.7, -0.7, 0.4, -0.4, 0.15, -0.15]) {
+      const px = this.x + nx * d * r;
+      const py = this.y + ny * d * r;
+      if (world.solidAt(px, py, world.layer)) continue;
+      if (world.solidAt(px + mx * 2, py + my * 2, world.layer)) continue;
+      this.x = px;
+      this.y = py;
+      return true;
+    }
+    return false;
   }
 
   // Warm hit flash: two frames on the step clock, never a mix to white.

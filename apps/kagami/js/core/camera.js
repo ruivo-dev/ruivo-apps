@@ -50,8 +50,9 @@ export function createCamera({ viewW = VIEW_W, viewH = VIEW_H } = {}) {
     // px/py: the focus point in projected view pixels (pre-camera).
     // vx/vy: its velocity in view px/s. threatX/Y: optional fight target.
     update(dt, px, py, vx = 0, vy = 0, threatX = null, threatY = null) {
-      let tx = px + clamp(vx * 0.32, -56, 56);
-      let ty = py + clamp(vy * 0.28, -40, 40);
+      // Lead the direction of travel so the player sees where they are going.
+      let tx = px + clamp(vx * 0.38, -64, 64);
+      let ty = py + clamp(vy * 0.34, -48, 48);
       if (threatX !== null) {
         const dx = threatX - px, dy = threatY - py;
         if (dx * dx + dy * dy < 260 * 260) {

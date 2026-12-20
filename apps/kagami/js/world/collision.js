@@ -25,6 +25,25 @@ export function canStand(room, layer, x, y, r) {
   return true;
 }
 
+// A blocked axis is not always a wall: a doorway frame catches the square
+// footprint a few pixels off centre. Nudge sideways (never more than the body
+// radius) toward the side where the wanted move is free, so doorways and
+// corners swallow a body instead of wedging it.
+function cornerAssist(body, mx, my, room, layer, r) {
+  const nx = my !== 0 ? 1 : 0;
+  const ny = mx !== 0 ? 1 : 0;
+  for (const d of [0.7, -0.7, 0.4, -0.4, 0.15, -0.15]) {
+    const px = body.x + nx * d * r;
+    const py = body.y + ny * d * r;
+    if (!canStand(room, layer, px, py, r)) continue;
+    if (!canStand(room, layer, px + mx, py + my, r)) continue;
+    body.x = px;
+    body.y = py;
+    return true;
+  }
+  return false;
+}
+
 // Move by (dx, dy), axis-separated and substepped.
 // Returns 0 when free, or a bitmask: 1 = hit on x, 2 = hit on y.
 export function moveBody(body, dx, dy, room, layer, r = body.r) {
@@ -33,15 +52,22 @@ export function moveBody(body, dx, dy, room, layer, r = body.r) {
   const steps = Math.max(1, Math.ceil(dist / Math.max(0.02, r * 0.5)));
   const sx = dx / steps, sy = dy / steps;
   for (let i = 0; i < steps; i++) {
+    let assisted = false;
     if (sx !== 0) {
       if (canStand(room, layer, body.x + sx, body.y, r)) body.x += sx;
-      else hit |= 1;
+      else {
+        hit |= 1;
+        if (sy === 0) assisted = cornerAssist(body, sx, 0, room, layer, r);
+      }
     }
     if (sy !== 0) {
       if (canStand(room, layer, body.x, body.y + sy, r)) body.y += sy;
-      else hit |= 2;
+      else {
+        hit |= 2;
+        if (sx === 0) assisted = cornerAssist(body, 0, sy, room, layer, r);
+      }
     }
-    if (hit === 3) break;
+    if (hit === 3 && !assisted) break;
   }
   return hit;
 }
