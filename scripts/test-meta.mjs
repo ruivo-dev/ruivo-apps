@@ -166,6 +166,28 @@ assert.equal(meta.addDistance(NaN), 0);
   assert.equal(merged.upgrades.lift, 2);
 }
 
+// ---------- Field notes (LD-068 hero content) ----------
+{
+  const fragStore = fakeStorage();
+  const fragMeta = createMetaState({ storage: fragStore, now: () => 1000 });
+  assert.equal(fragMeta.hasFragment("note:beacon:1"), false);
+  const firstNote = fragMeta.collectFragment("note:beacon:1");
+  assert.equal(firstNote.lumen, AWARDS.fragment);
+  assert.equal(firstNote.count, 1);
+  assert.equal(fragMeta.hasFragment("note:beacon:1"), true);
+  assert.equal(fragMeta.collectFragment("note:beacon:1"), null, "a field note pays once");
+  assert.equal(fragMeta.collectFragment("bad id!"), null);
+  assert.ok(fragMeta.snapshot().fragments.includes("note:beacon:1"));
+  const reloadedNotes = createMetaState({ storage: fragStore, now: () => 1000 });
+  assert.equal(reloadedNotes.hasFragment("note:beacon:1"), true, "notes survive a reload");
+  const mergedNotes = mergeSaves(
+    { fragments: { "note:a": true } },
+    { fragments: { "note:b": true } },
+  );
+  assert.equal(mergedNotes.fragments["note:a"], true);
+  assert.equal(mergedNotes.fragments["note:b"], true, "notes merge across devices");
+}
+
 // ---------- Region postcards ----------
 assert.equal(meta.visitRegion("moss"), true);
 assert.equal(meta.visitRegion("moss"), false, "a region pays once");
