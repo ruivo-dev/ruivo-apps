@@ -126,4 +126,4 @@ Updated: 2026-12-20 · 121 items
 | SB-050 | WS-SKY | Comic city art + action-world API: citizens, quest markers, boss towers | done | sb50-world |
 | SB-051 | WS-SKY | Comic hero v4: ink outline, expressive proportions, land/run/jump poses | done | sb51-hero |
 | SB-052 | WS-SKY | Comic HUD & cover UI: bold lettering, speech bubbles, POW bursts, cover title | done | sb52-ui |
-| SB-053 | WS-SKY | Action verbs in main: land/jump/run, melee citizens rescue, quest chain, comic post on | claimed | sb53-verbs |
+| SB-053 | WS-SKY | Action verbs in main: land/jump/run, melee citizens rescue, quest chain, comic post on | done | sb53-verbs |
