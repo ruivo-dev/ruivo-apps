@@ -270,6 +270,13 @@ let lastTrickAt = 0;
 let activeTrickName = "Trick";
 let proxMult = 1;
 let ridePoints = 0;
+let ringLine = 0; // consecutive rings hit in the current line
+let expectedRing = 0; // index of the next ring the line needs
+let linesCleared = 0;
+let longestChain = 1;
+let rideTime = 0;
+let bestTrick = { name: "", pts: 0 };
+const LINE_LEN = 5;
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
 
@@ -302,6 +309,12 @@ function startRun(daily = null) {
   lastTrickAt = 0;
   proxMult = 1;
   ridePoints = 0;
+  ringLine = 0;
+  expectedRing = 0;
+  linesCleared = 0;
+  longestChain = 1;
+  rideTime = 0;
+  bestTrick = { name: "", pts: 0 };
   crowd.reset(player);
 
   // Personal-best ghost (skipped on daily runs: different seed each day).
@@ -378,6 +391,12 @@ function endRun(finished) {
     level: profile.level,
     levelUp: result.levelUps > 0,
     unlocks: result.unlocked.map((u) => u.name),
+    highlights: [
+      bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
+      longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
+      linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
+      rideTime > 0.5 ? `avalanche ride ${rideTime.toFixed(0)}s` : null,
+    ].filter(Boolean),
   });
   if (finished) sound.finish();
   else sound.crash();
@@ -485,6 +504,7 @@ function frame(now) {
       if (avalanche.ride > 0.05) {
         player.chargeSurge(dt * 0.5 * avalanche.ride);
         ridePoints += dt * 40 * avalanche.ride;
+        rideTime += dt;
       }
     }
 
@@ -502,6 +522,7 @@ function frame(now) {
       const pts = Math.round((150 + Math.round(player.speed * 2)) * mult * proxMult);
       stylePoints += pts;
       hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
+      if (pts > bestTrick.pts) bestTrick = { name: `${activeTrickName}${mult > 1 ? ` ×${mult}` : ""}`, pts };
       player.chargeSurge(0.14);
     }
     lastTrick = player.trickActive;
@@ -517,20 +538,40 @@ function frame(now) {
       chain = now - chainAt < CHAIN_WINDOW ? chain + 1 : 1;
       chainAt = now;
       rings++;
+      longestChain = Math.max(longestChain, chain);
+      ringLine++;
+      expectedRing = ring.index + 1;
       const bonus = Math.round(250 * chainMultiplier() * proxMult);
       ringPoints += bonus;
       player.chargeSurge(ring.risky ? 0.16 : ring.boost ? 0.12 : 0.09);
-      if (ring.boost) {
+      if (ringLine >= LINE_LEN) {
+        // A full line is a slalom clean: pay it like one.
+        const lineBonus = Math.round(1000 * chainMultiplier() * proxMult);
+        stylePoints += lineBonus;
+        linesCleared++;
+        ringLine = 0;
+        player.chargeSurge(0.12);
+        hud.flashRing(`LINE CLEAR +${lineBonus}`);
+      } else if (ring.boost) {
         player.applyBoost();
-        hud.flashRing(`BOOST! +${bonus}`);
+        hud.flashRing(`BOOST! ${ringLine}/${LINE_LEN} +${bonus}`);
         hud.showHint("boost", "Boost gates launch you skyward");
       } else {
-        hud.flashRing(chain > 1 ? `RING ×${chainMultiplier()} +${bonus}` : `RING +${bonus}`);
+        hud.flashRing(`RING ${ringLine}/${LINE_LEN} +${bonus}`);
       }
       hud.showHint("ring", "Chain rings within 5s to multiply them");
       sound.ring();
     } else if (performance.now() - chainAt > CHAIN_WINDOW && chain > 0) {
       chain = 0;
+    }
+
+    // A ring slipping behind you breaks the line.
+    if (ringLine > 0) {
+      const next = world.rings[expectedRing];
+      if (next && !next.passed && player.pos.z < next.center.z - 30) {
+        if (ringLine >= 2) hud.flashRing("LINE LOST");
+        ringLine = 0;
+      }
     }
 
     // Near misses keep the chain alive (and score a little).
@@ -619,6 +660,8 @@ window.__summitRush = {
   heightAt,
   quality: adaptive,
   crowd,
+  hud,
+  endRun,
   get prox() { return proxMult; },
   get flyer() { return flyer; },
   get world() { return world; },

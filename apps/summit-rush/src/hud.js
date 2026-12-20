@@ -224,6 +224,7 @@ export class Hud {
     this.overLevel = $("over-level");
     this.overUnlocks = $("over-unlocks");
     this.overBest = $("over-best");
+    this.overHighlights = $("over-highlights");
     this.overGrade = $("over-grade");
     this.overGradeLabel = $("over-grade-label");
     this.overMedal = $("over-medal");
@@ -913,6 +914,7 @@ export class Hud {
     mapId,
     medal = null,
     medalNext = 0,
+    highlights = [],
   } = {}) {
     if (this.overEyebrow) this.overEyebrow.textContent = eyebrow;
     if (this.overTitle) this.overTitle.textContent = title;
@@ -950,9 +952,20 @@ export class Hud {
     }
 
     const map = mapById(mapId || this.selectedMapId || this.profile?.selectedMap);
-    const personal = score > 0 && score >= best;
-    this.overPersonal?.classList.toggle("hidden", !personal);
+    const personal = score > 0 && score >= best;    this.overPersonal?.classList.toggle("hidden", !personal);
     if (this.overBest) this.overBest.textContent = personal ? `${map.name} best: ${fmt(score)}` : `${map.name} best: ${fmt(best)}`;
+
+    if (this.overHighlights) {
+      const items = highlights.filter(Boolean);
+      this.overHighlights.classList.toggle("hidden", !items.length);
+      this.overHighlights.replaceChildren(
+        ...items.map((text) => {
+          const span = document.createElement("span");
+          span.textContent = text;
+          return span;
+        }),
+      );
+    }
 
     this.shareLine =
       `Summit Rush - grade ${g}: ${fmt(distance)} m, ${rings} ring${rings === 1 ? "" : "s"}, ` +

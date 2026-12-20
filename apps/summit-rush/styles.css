@@ -1386,6 +1386,34 @@ kbd {
 .prox-mult { font: 800 13px/1 var(--mono); letter-spacing: 0.02em; color: var(--accent); }
 .prox-label { opacity: 0.75; font-size: 9px; }
 
+/* Run highlights: best trick, chain, lines, avalanche ride. */
+.over-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 2px 0 8px;
+}
+.over-highlights span {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--dim);
+  font: 700 9.5px/1.4 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Short laptop screens: the summary gained a highlights row, so tighten the
+   vertical rhythm instead of letting the actions scroll out of view. */
+@media (max-height: 820px) {
+  #over .panel { padding: 22px 28px; }
+  .summary { gap: 8px; margin-bottom: 10px; }
+  .over-highlights { margin: 0 0 4px; }
+}
+
 /* ---------- onboarding hints ---------- */
 
 .hint {
