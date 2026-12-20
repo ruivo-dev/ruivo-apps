@@ -112,6 +112,14 @@ test("meta save banks runs, buys perks and survives corruption", () => {
   assert.equal(save.perks.core, 1);
   assert.equal(save.stardust, 100 - cost);
 
+  // Daily bests are separate from the all-time best and never go down.
+  bankRun(save, { score: 1234, stage: 2, daily: true, dailyDate: "2026-12-20", dust: 0 });
+  assert.equal(save.daily.best, 1234);
+  assert.equal(save.daily.date, "2026-12-20");
+  assert.equal(save.bestScore, 5000);
+  bankRun(save, { score: 900, stage: 1, daily: true, dailyDate: "2026-12-20", dust: 0 });
+  assert.equal(save.daily.best, 1234);
+
   const store = new Map();
   store.getItem = () => "{ not json";
   const corrupt = loadSave(store);
