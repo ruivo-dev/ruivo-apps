@@ -106,7 +106,10 @@ async function shot(name) {
 
 const url = `http://127.0.0.1:${port}/${opts.stage ? `?stage=${opts.stage}` : ""}`;
 await page.goto(url, { waitUntil: "load" });
-await page.waitForFunction(() => Boolean(window.cometfall), null, { timeout: 10000 });
+const booted = await page
+  .waitForFunction(() => Boolean(window.cometfall), null, { timeout: 30000 })
+  .then(() => true)
+  .catch(() => false);
 const fatal = await page.evaluate(() => {
   const el = document.getElementById("fatal");
   return el && !el.hidden ? { text: el.textContent.trim(), detail: document.getElementById("fatal-detail")?.textContent } : null;
@@ -114,6 +117,13 @@ const fatal = await page.evaluate(() => {
 if (fatal) {
   console.error("FATAL SCREEN:", fatal);
   errors.push("fatal screen: " + fatal.detail);
+}
+if (!booted) {
+  await shot("boot-failed");
+  console.error(JSON.stringify({ booted, fatal, errors }, null, 2));
+  await browser.close();
+  server.close();
+  process.exit(1);
 }
 await page.waitForTimeout(6000);
 
@@ -184,10 +194,13 @@ if (mode !== "over" && !opts.mobile) {
 }
 await page.evaluate(() => window.cometfall.game.debugOver());
 await page.waitForFunction(() => window.cometfall.game.state.mode === "over", null, { timeout: 30000 });
+await page.waitForSelector("#over-screen.open", { timeout: 30000 });
+await page.waitForTimeout(900);
 await shot("flow-game-over");
 if (await page.isVisible("#over-meta-btn")) {
   await page.click("#over-meta-btn");
-  await page.waitForTimeout(800);
+  await page.waitForSelector("#meta-screen.open", { timeout: 30000 });
+  await page.waitForTimeout(700);
   await shot("flow-meta");
   await page.click("#meta-back-btn");
   await page.waitForTimeout(600);
