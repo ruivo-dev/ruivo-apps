@@ -20,5 +20,5 @@ Updated: 2026-12-20 · 16 items
 | CF-012 | WS-UI | Touch, accessibility and reduced motion | claimed | cf-core |
 | CF-013 | WS-SHIP | Ship polish: favicon, portal card, version and changelog | done | cf-core |
 | CF-014 | WS-CORE | Vault anomalies: per-stage rule twists | done | cf-core |
-| CF-015 | WS-GAME | Comet skins and milestone achievements | todo | null |
+| CF-015 | WS-GAME | Comet skins and milestone achievements | in-review | cf-core |
 | CF-016 | WS-SHIP | In-game changelog and version screen | in-review | cf-core |

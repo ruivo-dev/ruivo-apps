@@ -9,6 +9,7 @@ import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
+import { ACHIEVEMENTS, unlock, cycleSkin } from "../apps/cometfall/unlocks.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -165,6 +166,29 @@ test("each anomaly applies exactly its declared rule", () => {
   // Run-level anomalies must not touch the board at all.
   assert.equal(sameBoard(generateStage(6, mulberry32(31), { forceAnomaly: byId("comet-rain") })), sameBoard(base));
   assert.equal(sameBoard(generateStage(6, mulberry32(31), { forceAnomaly: byId("twin-moons") })), sameBoard(base));
+});
+
+test("souvenirs unlock once, grant their skin and survive the save", () => {
+  const save = freshSave();
+  assert.equal(save.skins.selected, "ember");
+  assert.ok(unlock(save, "first-jackpot"));
+  assert.equal(unlock(save, "first-jackpot"), null, "unlocks are idempotent");
+  assert.ok(save.skins.unlocked.includes("rose"));
+  assert.equal(cycleSkin(save).id, "rose");
+  assert.equal(save.skins.selected, "rose");
+  assert.equal(ACHIEVEMENTS.length, 6);
+
+  // Hostile or stale save data falls back to Ember and known ids only.
+  const store = new Map();
+  store.getItem = () => JSON.stringify({
+    skins: { unlocked: ["ember", "nope", "azure"], selected: "nope" },
+    achievements: { "first-jackpot": true, hacked: true },
+  });
+  const loaded = loadSave(store);
+  assert.deepEqual(loaded.skins.unlocked, ["ember", "azure"]);
+  assert.equal(loaded.skins.selected, "ember");
+  assert.ok(loaded.achievements["first-jackpot"]);
+  assert.equal(loaded.achievements.hacked, undefined);
 });
 
 test("meta save banks runs, buys perks and survives corruption", () => {
