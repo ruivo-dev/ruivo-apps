@@ -65,14 +65,12 @@ function groundBase({ base, lit, dark, edgeLit = null, edgeDark = null, seed = 1
   for (let y = 0; y < TILE_H; y++) {
     const { x0, x1 } = SPANS[y];
     for (let x = x0; x <= x1; x++) {
-      // Texture comes in 8x4 and 4x2 patches: three tones, no salt and pepper.
+      // Value separation in 8x4 blocks only. No mid tier, no single pixels:
+      // the floor is a surface with large tonal patches, not noise.
       const broad = hash(x >> 3, y >> 2, seed);
-      const mid = hash(x >> 2, y >> 1, seed + 3);
       let ch = base;
-      if (broad > 1 - density) ch = lit;
-      else if (broad < density * 0.62) ch = dark;
-      else if (mid > 0.94) ch = lit;
-      else if (mid < 0.05) ch = dark;
+      if (broad > 1 - density * 0.8) ch = lit;
+      else if (broad < density * 0.5) ch = dark;
       P.set(x, y, ch);
     }
   }
@@ -112,12 +110,14 @@ function cracks(P, seed = 5, runs = 2) {
 }
 
 function moss(P, seed = 11) {
-  for (let n = 0; n < 14; n++) {
+  for (let n = 0; n < 8; n++) {
     const x = 3 + Math.floor(hash(n, 4, seed) * 22);
     const y = 9 + Math.floor(hash(n, 5, seed) * 6);
     if (!insideDiamond(x, y)) continue;
-    P.set(x, y, hash(n, 6, seed) > 0.5 ? 'j' : 'J');
-    if (hash(n, 7, seed) > 0.62 && insideDiamond(x + 1, y)) P.set(x + 1, y, 'j');
+    const ch = hash(n, 6, seed) > 0.5 ? 'j' : 'J';
+    P.set(x, y, ch);
+    if (insideDiamond(x + 1, y)) P.set(x + 1, y, 'j');
+    if (insideDiamond(x, y + 1)) P.set(x, y + 1, 'J');
   }
 }
 
@@ -146,13 +146,16 @@ function stoneTile(opts = {}) {
     }
   } else {
     for (const y of [5, 12]) {
-      for (let x = 0; x < TILE_W; x++) {
-        if (!insideDiamond(x, y) || hash(x, y, 21) < 0.34) continue;
-        P.set(x, y, 'P');
-        if (hash(x, y, 22) > 0.78) {
-          P.set(x, y - 1, 'm');
-          P.set(x, y, 'g');
+      // Contiguous seam runs, not scattered single pixels.
+      let x = 2 + Math.floor(hash(y, 1, 21) * 8);
+      while (x < TILE_W - 2) {
+        const run = 3 + Math.floor(hash(x, y, 22) * 6);
+        for (let i = 0; i < run && x + i < TILE_W; i++) {
+          if (!insideDiamond(x + i, y)) continue;
+          P.set(x + i, y, 'P');
+          if (hash(x + i, y, 23) > 0.85 && insideDiamond(x + i, y - 1)) P.set(x + i, y - 1, 'm');
         }
+        x += run + 4 + Math.floor(hash(x, y, 24) * 6);
       }
     }
   }
