@@ -26,7 +26,7 @@ try {
 }
 
 const args = process.argv.slice(2);
-const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, out: "/tmp/opencode/cometfall-qa" };
+const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, out: "/tmp/opencode/cometfall-qa" };
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--stage") opts.stage = Number(args[++i]) || 0;
   else if (args[i] === "--anomaly") opts.anomaly = args[++i] ?? "";
@@ -36,6 +36,7 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--fast") opts.fast = true;
   else if (args[i] === "--smart") opts.smart = true;
   else if (args[i] === "--daily") opts.daily = true;
+  else if (args[i] === "--gate") opts.gate = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
 fs.mkdirSync(opts.out, { recursive: true });
@@ -133,6 +134,29 @@ if (opts.stage) {
   await shot(`stage-${opts.stage}-aim`);
 } else {
   await shot("title");
+  if (opts.gate) {
+    // A comet draining through the vault gate must refund a comet, twice.
+    await page.click("#play-btn");
+    await page.waitForTimeout(1800);
+    const gateRun = await page.evaluate(async () => {
+      const g = window.cometfall.game;
+      const before = g.state.comets;
+      g.state.mode = "drop";
+      g.state.gatePhase = 0;
+      g.state.gateCatches = 2;
+      g.state.balls = [{ x: 0, y: -8.4, vx: 0, vy: -4, r: 0.18, alive: true, age: 3, stuck: 0, nearDrain: true }];
+      await new Promise((r) => setTimeout(r, 500));
+      return { before, after: g.state.comets, catches: g.state.gateCatches, mode: g.state.mode };
+    });
+    await shot("gate-catch");
+    console.log(JSON.stringify({ gate: gateRun }, null, 2));
+    if (gateRun.after !== gateRun.before + 1) errors.push("vault gate did not refund a comet");
+    if (gateRun.catches !== 1) errors.push("vault gate did not spend a catch");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
   if (opts.daily) {
     // The Daily Drop must be identical on two fresh loads of the same day.
     const read = () => page.evaluate(() => {

@@ -23,6 +23,7 @@
   --ease: cubic-bezier(0.22, 0.9, 0.28, 1);
   --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
   --sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
 }
 
 * { box-sizing: border-box; }
@@ -454,17 +455,18 @@ button { font: inherit; color: inherit; }
 
 .logo {
   margin: 0;
+  font-family: var(--display);
   font-size: clamp(54px, 12vw, 116px);
   line-height: 0.9;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  background: linear-gradient(180deg, #fff 10%, #ffd9a3 48%, #ff9b4a 74%, #c25dff 110%);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  background: linear-gradient(180deg, #fff7e6 8%, #ffd9a3 45%, #d98a3c 78%, #8d4a2c 105%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   filter: drop-shadow(0 14px 44px rgba(255, 140, 60, 0.28));
 }
-.logo span { color: transparent; }
+.logo span { color: transparent; font-style: italic; }
 
 .tagline {
   margin: 14px 0 0;
@@ -580,13 +582,14 @@ button { font: inherit; color: inherit; }
 
 .screen-title {
   margin: 0;
+  font-family: var(--display);
   font-size: clamp(34px, 6vw, 60px);
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: 0.005em;
   line-height: 1;
 }
 .screen-title em {
-  font-style: normal;
+  font-style: italic;
   background: linear-gradient(120deg, var(--comet), var(--ward));
   -webkit-background-clip: text;
   background-clip: text;

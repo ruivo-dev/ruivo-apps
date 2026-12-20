@@ -47,7 +47,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
     rng: Math.random,
     daily: false,
     dailyDate: null,
+    gateX: 0,
+    gatePhase: 0,
+    gateCatches: 0,
     timeScale: 1,
+    hitStop: 0,
     acc: 0,
     clearTimer: 0,
     pausedFrom: null,
@@ -138,6 +142,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.stage = generateStage(state.stageIndex, state.rng, options);
     view.setStage(state.stage.pegs, state.stage.theme);
     state.balls = [];
+    state.gateCatches = 2;
+    state.gatePhase = state.stageIndex * 1.7;
     const anomaly = state.stage.anomaly;
     state.nudges = state.mods.nudgeMax + (anomaly?.nudgeBonus ?? 0);
     state.prism = 0;
@@ -203,7 +209,29 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function event(type, data) {
     if (type === "peg") hitPeg(data.peg, data);
-    else if (type === "drain") audio.drain();
+    else if (type === "drain") drainBall(data.ball);
+  }
+
+  /** A comet that falls through the moving vault gate is refunded. */
+  function drainBall(ball) {
+    const atMouth = !ball || ball.y < BOARD.minY + 0.6;
+    const inGate = ball && Math.abs(ball.x - state.gateX) < 1.0;
+    if (atMouth && inGate && state.gateCatches > 0) {
+      state.gateCatches -= 1;
+      state.comets += 1;
+      state.score += 150;
+      state.jackpot = Math.min(100, state.jackpot + 8);
+      const spot = view.project(ball.x, BOARD.minY + 0.2);
+      ui.popup("+1 comet", spot.x, spot.y, "crystal");
+      ui.toast("Vault gate: comet recovered", 1400);
+      view.ring(ball.x, BOARD.minY + 0.1, PEG_COLORS.crystal, { size: 1.6, life: 0.6 });
+      view.flash(0.08);
+      audio.pop("crystal");
+      audio.upgrade();
+      pushHUD();
+      return;
+    }
+    audio.drain();
   }
 
   function hitPeg(peg, data) {
@@ -229,6 +257,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
     audio.peg(Math.min(1, state.combo / 32), Math.min(1, (data.speed ?? 6) / 16));
     view.burst(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { count: crit ? 10 : 4, speed: crit ? 6 : 3.2, size: 0.1, life: 0.45 });
+    view.ring(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { size: crit ? 0.7 : 0.45, life: crit ? 0.4 : 0.3 });
 
     if (crit) view.shake(0.08);
 
@@ -306,12 +335,16 @@ export function createGame({ view, ui, audio, save, onSave }) {
       audio.wardBreak();
       view.flash(0.07);
       view.shake(0.1);
+      view.ring(peg.x, peg.y, PEG_COLORS.ward, { size: 1.1, life: 0.5 });
+      state.hitStop = Math.max(state.hitStop, 0.07);
       state.jackpot = Math.min(100, state.jackpot + 6);
       checkJackpot();
     } else if (peg.type === "warden") {
       audio.wardBreak();
       view.flash(0.35, 2.5);
       view.shake(0.45);
+      view.ring(peg.x, peg.y, PEG_COLORS.warden, { size: 2.2, life: 0.7 });
+      state.hitStop = Math.max(state.hitStop, 0.14);
       state.score += Math.round(2000 * multNow());
       state.jackpot = Math.min(100, state.jackpot + 25);
       checkJackpot();
@@ -360,8 +393,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function updateDrop(dt) {
     const danger = state.mods.slowDrain && state.balls.some((b) => b.alive && b.nearDrain);
-    const target = danger ? 0.35 : 1;
-    state.timeScale += (target - state.timeScale) * Math.min(1, dt * 8);
+    const target = state.hitStop > 0 ? 0.08 : danger ? 0.35 : 1;
+    state.hitStop = Math.max(0, state.hitStop - dt);
+    state.timeScale += (target - state.timeScale) * Math.min(1, dt * 14);
     state.acc += dt * state.timeScale;
     let steps = 0;
     while (state.acc >= STEP && steps < 12) {
@@ -566,6 +600,12 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function update(dt) {
     const step = Math.min(0.05, dt);
+
+    if (state.mode === "aim" || state.mode === "drop") {
+      state.gatePhase += step * 1.05;
+      state.gateX = Math.sin(state.gatePhase) * 3.3;
+      view.setGate(state.gateX, state.gateCatches > 0);
+    }
 
     if (state.mode === "drop") {
       updateDrop(step);
