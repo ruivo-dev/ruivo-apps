@@ -255,15 +255,14 @@ const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _s = new THREE.Vector3();
 const _c1 = new THREE.Color();
-const _cMid = new THREE.Color(0xbcc6e2); // comic paper haze for the mid-layer towers
+const _cMid = new THREE.Color(0xaab4d0); // cool paper haze for the mid-layer towers
 
 // ----- SB-050 comic-ink tuning -----
 // Flat "construction paper" skyline: each district draws from this palette and
 // the facade atlas supplies the ink linework on top.
 const PAPER_CREAM = 0xffeeb4, PAPER_ROSE = 0xffbfd0, PAPER_MINT = 0xb4efd7, PAPER_INDIGO = 0xbfc7ff;
-const PAPER = [PAPER_CREAM, PAPER_ROSE, PAPER_MINT, PAPER_INDIGO];
 const DISTRICT_PAPER = [
-  [PAPER_CREAM, PAPER_MINT],   // core
+  [PAPER_CREAM, PAPER_ROSE],   // core
   [PAPER_ROSE, PAPER_CREAM],   // sunset
   [PAPER_INDIGO, PAPER_MINT],  // storm
 ];
@@ -282,7 +281,7 @@ const DISTRICT_GLOW = [0xffd166, 0xff8a5c, 0x9bf6ff];
 // Windows are baked near-white in the emissive map; district colour comes
 // from aGlow (the tower shader patches the material).
 function drawFacade(m, e, seed, base, litColors, ox, oy) {
-  const W = 128, H = 256, COLS = 6, ROWS = 14;
+  const W = 128, H = 256, COLS = 5, ROWS = 11;
   const rng = mulberry32(seed);
   m.save(); m.translate(ox, oy);
   e.save(); e.translate(ox, oy);
@@ -300,11 +299,11 @@ function drawFacade(m, e, seed, base, litColors, ox, oy) {
   for (let y = 0; y < ROWS; y++) {
     m.fillStyle = "rgba(27,27,42,0.20)"; m.fillRect(0, y * ch, W, 1.5); // floor line
     for (let x = 0; x < COLS; x++) {
-      const px = x * cw + 5, py = y * ch + 4, pw = cw - 10, ph = ch - 9;
+      const px = x * cw + 6, py = y * ch + 5, pw = cw - 12, ph = ch - 10;
       if (pw < 4 || ph < 4) continue;
       const lit = rng();
       m.fillStyle = "#1b1b2a";
-      m.fillRect(px - 1.5, py - 1.5, pw + 3, ph + 3); // ink frame
+      m.fillRect(px - 2, py - 2, pw + 4, ph + 4); // ink frame
       if (lit < 0.36) {
         const c = litColors[(rng() * litColors.length) | 0];
         m.fillStyle = c; m.fillRect(px, py, pw, ph);
@@ -1577,11 +1576,11 @@ export class World {
     // scatter - the next-3 hierarchy now carries the reading), each ring owns
     // its material so its emissive can ramp independently. Slots 0..15 core,
     // 16..24 sunset, 25..33 storm. -----
-    const ringGeo = new THREE.TorusGeometry(2.4, 0.28, 10, 28);
+    const ringGeo = new THREE.TorusGeometry(2.4, 0.34, 10, 28); // SB-050: fatter comic hoop
     const RING_BASE = [
-      { color: 0x22d3ee, emissive: 0x0891b2, emi: 1.5 }, // core: cyan
-      { color: 0xffb020, emissive: 0xd97706, emi: 1.6 }, // sunset: amber
-      { color: 0xa78bfa, emissive: 0x6d28d9, emi: 1.6 }, // storm: violet
+      { color: 0x22d3ee, emissive: 0x0891b2, emi: 1.7 }, // core: cyan
+      { color: 0xffb020, emissive: 0xd97706, emi: 1.8 }, // sunset: amber
+      { color: 0xa78bfa, emissive: 0x6d28d9, emi: 1.8 }, // storm: violet
     ];
     for (let i = 0; i < RING_COUNT; i++) {
       const storm = i >= CORE_RING_COUNT + DISTRICT_RING_COUNT;
@@ -1608,9 +1607,9 @@ export class World {
     // gaps. One InstancedMesh, matrices rewritten in update from the live
     // course pointer (zero allocation, no orientation garbage). -----
     const guideGeo = new THREE.OctahedronGeometry(0.42, 0);
-    guideGeo.scale(2.2, 2.2, 6.0); // elongated along local Z (the travel axis)
+    guideGeo.scale(2.6, 2.6, 6.6); // elongated along local Z (the travel axis)
     this._guideMat = new THREE.MeshBasicMaterial({
-      color: 0x8ff4ff, transparent: true, opacity: 0.85,
+      color: 0x8ff4ff, transparent: true, opacity: 1.0,
       depthWrite: false, fog: false,
     });
     this._guideMesh = new THREE.InstancedMesh(guideGeo, this._guideMat, GUIDE_COUNT);
@@ -1996,6 +1995,10 @@ export class World {
     this._citizenMesh = new THREE.InstancedMesh(citGeo, this._citizenMat, CITIZEN_MAX);
     this._citizenMesh.count = CITIZEN_MAX;
     this._citizenMesh.frustumCulled = false;
+    // zero-scale every slot before the first reset: identity matrices would
+    // park 4 citizens at the world origin during the menu
+    for (let i = 0; i < CITIZEN_MAX; i++) { _m4.makeScale(0, 0, 0); this._citizenMesh.setMatrixAt(i, _m4); }
+    this._citizenMesh.instanceMatrix.needsUpdate = true;
     this.group.add(this._citizenMesh);
     for (let i = 0; i < CITIZEN_MAX; i++) {
       const rec = { pos: new THREE.Vector3(), radius: CITIZEN_RADIUS, id: -1, state: "idle" };
@@ -2017,7 +2020,7 @@ export class World {
       });
     }
     this._questSprite = new THREE.Sprite(this._questMats.ring);
-    this._questSprite.scale.set(9, 9, 1);
+    this._questSprite.scale.set(8, 8, 1);
     this._questSprite.renderOrder = 6;
     this._questSprite.visible = false;
     this.group.add(this._questSprite);
@@ -2708,7 +2711,7 @@ export class World {
     if (!this._quest.active) return;
     const q = this._quest, spr = this._questSprite;
     spr.position.set(q.pos.x, q.pos.y + 7.5 + Math.sin(t * 3.2) * 0.6, q.pos.z);
-    const sc = 9 * (1 + 0.06 * Math.sin(t * 5.2));
+    const sc = 8 * (1 + 0.06 * Math.sin(t * 5.2));
     spr.scale.set(sc, sc, 1);
   }
 
