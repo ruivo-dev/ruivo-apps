@@ -6,6 +6,11 @@ import { Player, FRAME_DATA, PARRY_FRAMES, DASH_IFRAME } from './player.js';
 import { InputBuffer } from './input.js';
 import { ComboTracker } from './combo.js';
 import { InkCrane, InkArena } from './ink-crane.js';
+import { Enemy, ENEMY_TYPES } from './enemy.js';
+import { Boss } from './boss.js';
+import { MemoryBuild, draftChoices } from './memories.js';
+import { buildWavePlan, WaveDirector } from './waves.js';
+import { Rng } from '../entities/rng.js';
 
 const DT = 1 / 60;
 
@@ -60,11 +65,11 @@ export function frameDataFixtures() {
     });
   }
 
-  // 2. The 4th light is the launch finisher and has no chain.
+  // 2. The 5th light is the launch finisher and has no chain.
   {
-    const A = FRAME_DATA.light4;
+    const A = FRAME_DATA.light5;
     out.push({
-      name: 'light4 is the launch finisher with no chain',
+      name: 'light5 is the launch finisher with no chain',
       pass: A.launch === true && A.finisher === true && !A.chain,
       detail: { launch: A.launch, chain: A.chain ?? null },
     });
@@ -250,8 +255,349 @@ export function bossFixtures() {
   ];
 }
 
+// --- forms, mirror cancel and execution (KG-038 / KG-041) ------------------
+export function formFixtures() {
+  const out = [];
+  const step1 = (p, input, world, n = 1, combo = null) => stepPlayer(p, input, world, n, combo);
+
+  // 1. Sakura is the living form, Ink the reflection, and a flip swaps them.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    const input = makeInput();
+    const first = p.form;
+    world.layer = 'reflection';
+    step1(p, input, world, 1);
+    const second = p.form;
+    out.push({
+      name: 'flip swaps Sakura Blade for Ink Chain',
+      pass: first === 'sakura' && second === 'ink',
+      detail: { first, second },
+    });
+  }
+
+  // 2. The Sakura chain runs five links and ends in the launch finisher.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    const input = makeInput();
+    const seen = new Set();
+    for (let press = 0; press < 5; press++) {
+      input.press('light');
+      for (let i = 0; i < 9; i++) {
+        step1(p, input, world, 1);
+        if (p.attackName) seen.add(p.attackName);
+      }
+    }
+    for (let i = 0; i < 40; i++) {
+      step1(p, input, world, 1);
+      if (p.attackName) seen.add(p.attackName);
+    }
+    out.push({
+      name: 'Sakura Blade reaches its 5-hit launch finisher',
+      pass: seen.has('light5') && seen.has('light1'),
+      detail: { seen: [...seen] },
+    });
+  }
+
+  // 3. The Ink chain is three swings ending in a slam.
+  {
+    const world = makeWorld();
+    world.layer = 'reflection';
+    const p = new Player(world);
+    const input = makeInput();
+    const seen = new Set();
+    for (let press = 0; press < 3; press++) {
+      input.press('light');
+      for (let i = 0; i < 11; i++) {
+        step1(p, input, world, 1);
+        if (p.attackName) seen.add(p.attackName);
+      }
+    }
+    out.push({
+      name: 'Ink Chain reaches its 3-swing slam',
+      pass: seen.has('ink1') && seen.has('ink3') && !seen.has('light1'),
+      detail: { seen: [...seen] },
+    });
+  }
+
+  // 4. Mirror cancel: flipping after the active frames opens the window.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    const input = makeInput();
+    input.press('light');
+    step1(p, input, world, 1);
+    step1(p, input, world, 9); // past startup + active
+    const before = p.mirrorWindow;
+    input.press('flip');
+    step1(p, input, world, 1);
+    out.push({
+      name: 'mirror cancel: flip after active frames opens a damage window',
+      pass: before === 0 && p.state === 'flip' && p.mirrorWindow > 0 && p.mirrorCancel === true,
+      detail: { before, after: p.mirrorWindow, state: p.state },
+    });
+  }
+
+  // 5. Flip-through marks a foe, and the mark favours the other form.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    const input = makeInput();
+    const foe = new Enemy(ENEMY_TYPES.chochin, world, { x: p.x + 10, y: p.y });
+    foe.alert = 3;
+    world.enemies.push(foe);
+    input.press('flip');
+    step1(p, input, world, 5);
+    out.push({
+      name: 'flipping through a foe marks it for the other form',
+      pass: foe.mirrorMark > 0 && foe.mirrorMarkBy === 'sakura',
+      detail: { mark: Math.round(foe.mirrorMark * 100) / 100, by: foe.mirrorMarkBy },
+    });
+  }
+
+  // 6. Charged iai: holding heavy charges, releasing fires the big cut.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    const input = makeInput();
+    input.hold('heavy', true);
+    input.press('heavy');
+    step1(p, input, world, 1);
+    const charging = p.attackName;
+    step1(p, input, world, 20);
+    input.hold('heavy', false);
+    step1(p, input, world, 2);
+    out.push({
+      name: 'charged iai: hold heavy, release the big cut',
+      pass: charging === 'iaiCharge' && p.attackName === 'iai' && p.chargeK > 0.5,
+      detail: { charging, now: p.attackName, charge: Math.round(p.chargeK * 100) / 100 },
+    });
+  }
+
+  // 7. The ink yank drags a distant foe into reach.
+  {
+    const world = makeWorld();
+    world.layer = 'reflection';
+    const p = new Player(world);
+    p.x = 0;
+    p.y = 0;
+    p.dirX = 1;
+    p.dirY = 0;
+    const input = makeInput();
+    const foe = new Enemy(ENEMY_TYPES.kasa, world, { x: 80, y: 0 });
+    world.enemies.push(foe);
+    input.hold('heavy', true);
+    input.press('heavy');
+    step1(p, input, world, 1);
+    step1(p, input, world, 12);
+    input.hold('heavy', false);
+    step1(p, input, world, 6);
+    const dist = Math.hypot(foe.x - p.x, foe.y - p.y);
+    out.push({
+      name: 'the ink yank pulls a far foe into reach',
+      pass: dist < 60,
+      detail: { dist: Math.round(dist) },
+    });
+  }
+
+  // 8. A heavy beside a staggered foe becomes an execution that heals.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    p.hp = p.maxHp - 20;
+    const input = makeInput();
+    const foe = new Enemy(ENEMY_TYPES.chochin, world, { x: p.x + 20, y: p.y });
+    foe.alert = 3;
+    foe.stagger(2);
+    world.enemies.push(foe);
+    p.dirX = 1;
+    p.dirY = 0;
+    input.press('heavy');
+    step1(p, input, world, 1);
+    const started = p.state === 'execute';
+    const hp0 = p.hp;
+    step1(p, input, world, 12);
+    out.push({
+      name: 'execution: heavy on a staggered foe cuts in and heals',
+      pass: started && p.hp > hp0 && foe.dead,
+      detail: { started, hp0, hp: p.hp, dead: foe.dead },
+    });
+  }
+
+  // 9. Rank S opens a 12-second Bloom; taking a hit drops the rank.
+  {
+    const c = new ComboTracker();
+    for (let i = 0; i < 24; i++) c.add(1);
+    const atS = c.rank === 'S' && c.bloomActive && c.bloomTotal >= 12;
+    c.drop(1);
+    out.push({
+      name: 'rank S opens the Bloom; a hit drops the rank',
+      pass: atS && c.rank === 'A' && !c.bloomActive,
+      detail: { atS, after: c.rank, bloom: c.bloomActive },
+    });
+  }
+
+  return out;
+}
+
+// --- waves (KG-039) --------------------------------------------------------
+export function waveFixtures() {
+  const out = [];
+  // 1. A room with no authored spawns still fields a fight.
+  {
+    const plan = buildWavePlan({ spawns: [] }, { regionId: 'shrine', rng: new Rng(7), roomIndex: 1 });
+    const bodies = plan.waves.reduce((n, w) => n + w.spawns.length, 0);
+    out.push({
+      name: 'an empty combat room still spawns waves',
+      pass: plan.waves.length >= 2 && bodies >= 2,
+      detail: { waves: plan.waves.length, bodies },
+    });
+  }
+  // 2. The director escalates to the final wave and then reports a clear.
+  {
+    const plan = buildWavePlan({ spawns: [] }, { regionId: 'sanctum', rng: new Rng(3), roomIndex: 0 });
+    const spawned = [];
+    let waves = 0;
+    let cleared = 0;
+    const d = new WaveDirector({
+      plan,
+      spawn: () => {
+        const e = { dead: false };
+        spawned.push(e);
+        return e;
+      },
+      onWave: () => waves++,
+      onClear: () => cleared++,
+    });
+    d.start();
+    const alive = () => spawned.filter((e) => !e.dead).length;
+    let killed = 0;
+    for (let i = 0; i < 240 && !d.done; i++) {
+      if (d.pending <= 0 && killed < spawned.length) {
+        for (const e of spawned) e.dead = true;
+        killed = spawned.length;
+      }
+      d.update(1 / 60, alive());
+    }
+    out.push({
+      name: 'waves escalate and the last one clears the room',
+      pass: waves === plan.waves.length && cleared === 1 && d.done,
+      detail: { waves, of: plan.waves.length, cleared },
+    });
+  }
+  // 3. The final wave carries an elite with a readable affix.
+  {
+    const plan = buildWavePlan({ spawns: [{ type: 'chochin', at: [2, 2] }, { type: 'kasa', at: [4, 4] }] }, { regionId: 'inkwell', rng: new Rng(5), roomIndex: 1 });
+    const elites = plan.waves.flatMap((w) => w.spawns).filter((s) => s.elite);
+    out.push({
+      name: 'the final wave carries an elite with an affix',
+      pass: elites.length >= 1 && Boolean(elites[0].affix),
+      detail: { elites: elites.map((e) => e.affix) },
+    });
+  }
+  return out;
+}
+
+// --- memories (KG-040) ----------------------------------------------------
+export function memoryFixtures() {
+  const out = [];
+  // 1. A draft offers three, spread across tags.
+  {
+    const choices = draftChoices(new Rng(11), [], 3);
+    const tags = new Set(choices.map((m) => m.tag));
+    out.push({
+      name: 'a draft offers 1 of 3 across different tags',
+      pass: choices.length === 3 && tags.size === 3,
+      detail: { choices: choices.map((m) => `${m.id}:${m.tag}`) },
+    });
+  }
+  // 2. Three of a tag opens the capstone and folds its effect in.
+  {
+    const b = new MemoryBuild(['foxfire-edge', 'paper-storm', 'petal-dance']);
+    out.push({
+      name: 'three Petal memories open the Petal Storm capstone',
+      pass: b.tagCount('petal') === 3 && b.capstone('petal') && (b.effects.killPetals ?? 0) >= 7,
+      detail: { tags: b.tags, capstones: b.capstones, killPetals: b.effects.killPetals },
+    });
+  }
+  // 3. A build survives JSON round-trip (the save format).
+  {
+    const b = new MemoryBuild(['mirror-heart', 'glass-step', 'second-moon', 'bell-toll']);
+    const back = MemoryBuild.from(JSON.parse(JSON.stringify(b.ids)));
+    out.push({
+      name: 'a build round-trips through the save JSON',
+      pass: back.ids.join(',') === b.ids.join(',') && back.capstone('mirror') === b.capstone('mirror'),
+      detail: { ids: back.ids, capstones: back.capstones },
+    });
+  }
+  return out;
+}
+
+// --- boss phases (KG-041) -------------------------------------------------
+function makeBossTest() {
+  const world = makeWorld();
+  const attack = { id: 'ring', tw: 0.3, th: 0.1, tr: 0.3, reach: 30, dmg: 5, lunge: 0, w: 1 };
+  const def = {
+    id: 'test_boss', name: 'Test Boss', hp: 300, poise: 1e9, speed: 0, turn: 0.2,
+    range: 90, spot: 400, radius: 14, height: 36, bw: 16, textTop: 40,
+    chipCol: '#f2c14e', col: '#b8332f', combo: 1, attacks: [attack],
+    phases: [
+      { name: 'One', hpBelow: 1, attacks: [attack], prefer: 40, range: 90, transition: 0 },
+      { name: 'Two', hpBelow: 0.6, attacks: [attack], prefer: 40, range: 90, transition: 0.4, requiresFlip: true, flipTo: 'reflection', flipWindow: 6 },
+      { name: 'Three', hpBelow: 0.2, attacks: [attack], prefer: 40, range: 90, transition: 0.4, requiresParry: true, parryCount: 2, parryWindow: 6 },
+    ],
+  };
+  const player = { x: 40, y: 0, z: 0, radius: 7, height: 20, dead: false, dirX: -1, dirY: 0, combo: null, hurt() { return 'dodge'; } };
+  const boss = new Boss(def, world, { x: 0, y: 0 });
+  const ctx = { player, world, token: true, encounter: null, clock: 0 };
+  const step = (n) => { for (let i = 0; i < n; i++) boss.update(DT, ctx); };
+  return { world, boss, step, player };
+}
+
+export function bossPhaseFixtures() {
+  const out = [];
+  {
+    const { world, boss, step, player } = makeBossTest();
+    step(24);
+    boss.hurt(130, 0, player.x, player.y, { clock: 0 });
+    const phase1 = { phase: boss.phase, flip: boss.awaitingFlip, state: boss.phaseState };
+    step(40);
+    world.layer = 'reflection';
+    step(2);
+    const opened = { active: boss.phaseState === 'active', vulnerable: boss.vulnerableNow };
+    step(30);
+    boss.hurt(80, 0, player.x, player.y, { clock: 0 });
+    const phase2 = { phase: boss.phase, parry: boss.awaitingParry, state: boss.phaseState };
+    step(40);
+    const immune = boss.hurt(10, 0, player.x, player.y, { clock: 0 });
+    boss.onPlayerParry(player);
+    const half = boss.awaitingParry;
+    boss.onPlayerParry(player);
+    const done = { parry: boss.awaitingParry, vulnerable: boss.vulnerableNow };
+    out.push({
+      name: 'boss phase 2 demands a flip and opens when it comes',
+      pass: phase1.flip === true && opened.active && opened.vulnerable,
+      detail: { phase1, opened },
+    });
+    out.push({
+      name: 'boss phase 3 demands two parries and then opens',
+      pass: phase2.parry === true && immune.immune === true && half === true && done.parry === false && done.vulnerable,
+      detail: { phase2, immune: immune.immune, half, done },
+    });
+  }
+  return out;
+}
+
 export function runAll() {
-  const results = [...frameDataFixtures(), ...bossFixtures()];
+  const results = [
+    ...frameDataFixtures(),
+    ...bossFixtures(),
+    ...formFixtures(),
+    ...waveFixtures(),
+    ...memoryFixtures(),
+    ...bossPhaseFixtures(),
+  ];
   const pass = results.every((r) => r.pass);
   return { pass, total: results.length, passed: results.filter((r) => r.pass).length, results };
 }

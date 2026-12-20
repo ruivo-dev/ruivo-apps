@@ -48,10 +48,39 @@ function phasesFromContent(def, baseAttacks, opts = {}) {
       transition: i === 0 ? 0 : 1.2,
       banner: ph.name || `Phase ${i + 1}`,
       sub: ph.shift || '',
-      requiresFlip: opts.requireFlipPhase === i,
-      flipTo: i % 2 ? 'living' : 'reflection',
-      flipWindow: 7,
     });
+  }
+
+  // KAGAMI 2.0: a main boss is a three-act conversation. If the brief has two
+  // acts, the last one splits so there is room for the final demand. Thresholds
+  // must descend, so the act we add always sits below the one before it.
+  while (!opts.mini && phases.length < 3) {
+    const last = phases[phases.length - 1];
+    if (phases.length === 2) last.hpBelow = Math.max(last.hpBelow, 0.6);
+    const threshold = phases.length === 2 ? 0.2 : Math.max(0.1, (last.hpBelow || 1) * 0.4);
+    phases.push({
+      ...last,
+      id: phases.length + 1,
+      name: 'Last Ring',
+      hpBelow: threshold,
+      transition: 1.2,
+      banner: 'LAST RING',
+      sub: 'ANSWER IT',
+    });
+  }
+
+  // One act demands the mirror, the last demands a parry chain.
+  if (!opts.mini && phases.length >= 2) {
+    const mid = phases[Math.min(1, phases.length - 1)];
+    mid.requiresFlip = true;
+    mid.flipTo = opts.flipTo || 'reflection';
+    mid.flipWindow = 7;
+    const last = phases[phases.length - 1];
+    last.requiresParry = true;
+    last.parryCount = opts.parryCount ?? 2;
+    last.parryWindow = 6;
+    last.banner = last.banner || 'LAST RING';
+    last.sub = last.sub || 'PARRY THE RING';
   }
   return phases;
 }
@@ -76,7 +105,7 @@ export function bossDefFromContent(id) {
     : bossTotalHp(id) || src.hp || 400;
   const phases = isMini
     ? [{ id: 1, name: src.name, hpBelow: 1, attacks, prefer: 48, range: 90, transition: 0 }]
-    : phasesFromContent(src, attacks, { requireFlipPhase: id === 'mirror_thief' ? 1 : -1 });
+    : phasesFromContent(src, attacks, { mini: false });
   return {
     id,
     name: src.name,
@@ -106,7 +135,23 @@ export function createBoss(id, world, opts = {}) {
   }
   const def = bossDefFromContent(id);
   if (!def) return null;
-  return new Boss(def, world, opts);
+  const boss = new Boss(def, world, opts);
+
+  // The Mirror Thief equips copies of the player's own drafted memories: the
+  // build is never just a number for the player, it is also the boss's kit.
+  if (id === 'mirror_thief') {
+    const build = world?.memories;
+    if (build && build.ids) {
+      boss.copiedTags = Object.keys(build.tags || {}).filter((t) => (build.tags[t] || 0) > 0);
+      boss.copiedCapstones = [...(build.capstones || [])];
+      boss.dmgMul = 1 + 0.05 * boss.copiedTags.length + 0.1 * boss.copiedCapstones.length;
+      boss.hp = Math.round(boss.hp * (1 + 0.05 * build.ids.length));
+      boss.maxHp = boss.hp;
+      boss.parryNeed += boss.copiedCapstones.length;
+      world?.feel?.bannerText?.('THE THIEF WEARS YOUR MEMORIES', boss.copiedTags.join(' · ').toUpperCase() || 'NOTHING YET');
+    }
+  }
+  return boss;
 }
 
 export function createArena(id, layer = 'living') {

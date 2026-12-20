@@ -21,6 +21,10 @@ import { Feel } from '../combat/feel.js';
 import { ComboTracker } from '../combat/combo.js';
 import { Encounter } from '../combat/encounter.js';
 import { TalismanSystem, TALISMANS } from '../combat/talismans.js';
+import { MemoryBuild, draftChoices } from '../combat/memories.js';
+import { WaveDirector, buildWavePlan, applyAffix } from '../combat/waves.js';
+import { MEMORY_BY_ID, MEMORY_TAGS, MEMORY_CAPSTONES, MEMORY_TAG_ORDER, CAPSTONE_AT } from '../content/memories.js';
+import { pacingFor } from '../content/pacing.js';
 import { ParticleSystem } from '../entities/particles.js';
 import { Rng } from '../entities/rng.js';
 import { ACTIONS } from '../core/constants.js';
@@ -183,6 +187,7 @@ class Game {
       get layer() { return game.layer; },
       get enemies() { return game.encounter ? game.encounter.enemies : game._enemies; },
       set enemies(v) { game._enemies = v; },
+      get memories() { return game.memoryBuild; },
       bounds: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
       solidAt: (x, y, layer) => game.solidAt(x, y, layer),
       flip: () => game.flipWorld(),
@@ -222,6 +227,13 @@ class Game {
     this.ambient = createAmbient({ rng: this.rng });
 
     this.progress = createProgress();
+    if (!this.progress.buildMemories) this.progress.buildMemories = [];
+    this.memoryBuild = new MemoryBuild(this.progress.buildMemories || []);
+    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
+    this.draftRng = new Rng(this.seed + 551);
+    this.draft = null;
+    this.combatRooms = 0;
+    this.respecCost = 20;
     this.playtime = 0;
     this.activeSlot = null;
     this.room = null;
@@ -487,6 +499,8 @@ class Game {
 
   startNewGame(slotId) {
     this.progress = createProgress();
+    this.memoryBuild = new MemoryBuild();
+    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
     grant(this.progress, 'talisman:blossom');
     this.progress.talismanLoadout = ['blossom', null, null];
     this.activeSlot = isManualSlot(slotId) ? slotId : null;
@@ -507,6 +521,8 @@ class Game {
     }
     this.activeSlot = isManualSlot(slotId) ? slotId : null;
     this.progress = deserialize(JSON.stringify(record.run.progress));
+    this.memoryBuild = new MemoryBuild(this.progress.buildMemories || []);
+    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
     this.playtime = record.playtime || 0;
     this.scene = 'play';
     this.lastRegion = null;
@@ -576,11 +592,12 @@ class Game {
     const stats = deriveStats(this.progress, this.regionId);
     this.stats = stats;
     if (!this.player) return;
-    this.player.maxHp = stats.maxHp;
-    this.player.hp = Math.min(this.player.hp || stats.maxHp, stats.maxHp);
-    if (this.player.hp <= 0) this.player.hp = stats.maxHp;
-    this.player.maxLuster = stats.maxLuster;
-    this.player.luster = Math.min(this.player.luster ?? stats.lusterMax, stats.maxLuster);
+    const mem = this.memoryBuild ? this.memoryBuild.effects : {};
+    this.player.maxHp = stats.maxHp + (mem.hp || 0);
+    this.player.hp = Math.min(this.player.hp || this.player.maxHp, this.player.maxHp);
+    if (this.player.hp <= 0) this.player.hp = this.player.maxHp;
+    this.player.maxLuster = stats.maxLuster + (mem.lusterMax || 0);
+    this.player.luster = Math.min(this.player.luster ?? this.player.maxLuster, this.player.maxLuster);
   }
 
   // -------------------------------------------------------------------------
@@ -750,7 +767,7 @@ class Game {
   }
 
   activateEncounter(enc, key) {
-    const rec = { key, enc, enemies: [], boss: null, cleared: false, reward: enc.reward || null };
+    const rec = { key, enc, enemies: [], boss: null, cleared: false, reward: enc.reward || null, director: null, plan: null };
     this.activeEncounters.push(rec);
 
     if (enc.dialogue && !this.progress.flags['seen:' + enc.dialogue]) {
@@ -774,33 +791,107 @@ class Game {
       return;
     }
 
-    for (const s of enc.spawns || []) {
-      const e = this.encounter.spawn(enemyDefFor(s.type), toUnit(s.at[0]), toUnit(s.at[1]), { rise: 0.35 });
-      if (e) rec.enemies.push(e);
-    }
-
-    if (!rec.enemies.length) {
+    const combat = enc.lock || (enc.spawns && enc.spawns.length) || (enc.waves && enc.waves.length);
+    if (!combat) {
+      // A story beat, not a fight: nothing to seal, nothing to wait for.
       this.clearEncounter(rec);
       return;
     }
+
+    this.combatRooms++;
+    const plan = buildWavePlan(enc, { regionId: this.regionId, rng: this.rng, roomIndex: this.combatRooms - 1 });
+    rec.plan = plan;
+    if (!rec.reward || !Object.keys(rec.reward).length) rec.reward = plan.reward;
+    const director = new WaveDirector({
+      plan,
+      feel: this.feel,
+      spawn: (s) => {
+        const at = s.at ? [s.at[0], s.at[1]] : this.pickEnemySpawn();
+        const e = this.encounter.spawn(enemyDefFor(s.type), toUnit(at[0]), toUnit(at[1]), { rise: 0.35 });
+        if (!e) return null;
+        if (s.elite) applyAffix(e, s.affix, { hpMul: plan.pacing.eliteHp });
+        rec.enemies.push(e);
+        return e;
+      },
+      onWave: (wave, i) => {
+        if (i === 0) this.feel.bannerText('THE SEAL CLOSES', `WAVE 1/${plan.waves.length}`);
+        else this.feel.bannerText(wave.label, wave.elite ? 'AN ELITE STIRS' : `WAVE ${i + 1}/${plan.waves.length}`);
+      },
+      onClear: () => this.clearEncounter(rec),
+    });
+    rec.director = director;
+    director.start();
+  }
+
+  // A floor tile for a generated spawn: walkable, reachable from the player,
+  // not an exit, not on top of them. Seeded, so the same room and seed always
+  // place the same foes, and a sealed room can always be cleared.
+  pickEnemySpawn() {
+    const p = this.player;
+    const ptx = Math.floor(p.x / U);
+    const pty = Math.floor(p.y / U);
+    const w = this.room.w;
+    const h = this.room.h;
+    const key = (x, y) => x + ',' + y;
+    const seen = new Set([key(ptx, pty)]);
+    const queue = [[ptx, pty]];
+    const reach = [];
+    for (let head = 0; head < queue.length; head++) {
+      const [x, y] = queue[head];
+      if (!this.room.solidAt(x, y, this.layer) && !this.room.exitAt(x, y)) {
+        const wx = toUnit(x);
+        const wy = toUnit(y);
+        if ((wx - p.x) ** 2 + (wy - p.y) ** 2 > 90 * 90) reach.push([x, y]);
+      }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const k = key(nx, ny);
+        if (seen.has(k)) continue;
+        if (this.room.solidAt(nx, ny, this.layer)) continue;
+        seen.add(k);
+        queue.push([nx, ny]);
+      }
+    }
+    if (!reach.length) return [Math.floor(w / 2), Math.floor(h / 2)];
+    return reach[Math.floor(this.rng.next() * reach.length)];
   }
 
   clearEncounter(rec) {
     if (rec.cleared) return;
     rec.cleared = true;
     this.progress.flags['clear:' + rec.key] = true;
-    if (rec.reward) {
-      grant(this.progress, rec.reward);
-      if (rec.reward.petals) this.toast(`+${rec.reward.petals} PETALS`);
+    const reward = rec.reward || rec.plan?.reward || null;
+    const petalGain = 1 + (this.memoryBuild?.effects.petalGain || 0);
+    if (reward && reward.petals) {
+      const n = Math.round(reward.petals * petalGain);
+      this.progress.petals += n;
+      this.toast(`+${n} PETALS`);
+    }
+    if (reward) {
+      const rest = { ...reward };
+      delete rest.petals;
+      if (Object.keys(rest).length) grant(this.progress, rest);
+    }
+    // Every room pays. An elite or a boss also pays a memory.
+    if (rec.plan && rec.plan.waves && rec.plan.waves.some((w) => w.elite)) {
+      this.offerDraft('elite', 'draft:enc:' + rec.key);
     }
     this.saveProgress();
   }
 
-  updateEncounters() {
+  updateEncounters(dt = 0) {
     for (const rec of this.activeEncounters) {
       if (rec.cleared) continue;
       if (rec.boss) {
         if (rec.boss.defeated && rec.boss.defeatStage >= 1) this.clearEncounter(rec);
+        continue;
+      }
+      if (rec.director) {
+        let alive = 0;
+        for (const e of rec.director.bodies) if (!e.dead) alive++;
+        rec.director.update(dt, alive);
         continue;
       }
       let alive = false;
@@ -829,6 +920,7 @@ class Game {
     this.saveProgress();
     this.toast((res && res.drops) ? `${bossId.replace(/_/g, ' ').toUpperCase()} FALLS` : 'STAGE CLEAR');
     audio.setMusicState('explore');
+    this.offerDraft('boss', 'draft:boss:' + bossId);
   }
 
   canTakeExit(ex) {
@@ -899,10 +991,106 @@ class Game {
         this.feel.bannerText('CHECKPOINT', 'PROGRESS KEPT');
         audio.sfx('checkpoint');
         this.saveProgress();
+        // A checkpoint is where the build grows: 1 of 3, once per shrine.
+        this.offerDraft('checkpoint', 'draft:cp:' + this.roomId + ':' + cp.id);
       }
     } else {
       this.cpPrev = null;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Memories: draft, capstones, re-spec
+  // ---------------------------------------------------------------------------
+
+  offerDraft(source, key = null) {
+    if (this.draft) return false;
+    if (key && this.progress.flags[key]) return false;
+    const choices = draftChoices(this.draftRng, this.memoryBuild.ids, 3);
+    if (!choices.length) {
+      this.toast('EVERY MEMORY IS ALREADY YOURS');
+      return false;
+    }
+    this.draft = { mode: 'draft', source, key, choices, cursor: 0, t: 0 };
+    this.feel.bannerText('A MEMORY SURFACES', 'CHOOSE ONE');
+    audio.sfx('checkpoint');
+    return true;
+  }
+
+  applyMemory(id) {
+    if (!this.memoryBuild.add(id)) return false;
+    this.progress.buildMemories = [...this.memoryBuild.ids];
+    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
+    this.syncDerivedStats();
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + 4);
+    const m = MEMORY_BY_ID[id];
+    this.toast('MEMORY · ' + String(m?.name || id).toUpperCase(), 2.5);
+    for (const tag of this.memoryBuild.capstones) {
+      const key = 'capstone:' + tag;
+      if (this.progress.flags[key]) continue;
+      this.progress.flags[key] = true;
+      this.feel.bannerText('CAPSTONE · ' + MEMORY_CAPSTONES[tag].name.toUpperCase(), MEMORY_TAGS[tag].name + ' ×3');
+      audio.sfx('boss-phase');
+    }
+    this.saveProgress();
+    return true;
+  }
+
+  openRespec() {
+    if (this.draft) return false;
+    if (!this.memoryBuild.ids.length) {
+      this.toast('NO MEMORIES TO RE-SPEC');
+      return false;
+    }
+    this.draft = { mode: 'respec', cursor: 0, t: 0, list: [...this.memoryBuild.ids] };
+    audio.sfx('ui_open');
+    return true;
+  }
+
+  updateDraft(dt) {
+    const d = this.draft;
+    if (!d) return;
+    d.t += dt;
+    const n = d.mode === 'draft' ? d.choices.length : d.list.length;
+    if (!n) return;
+    if (this.input.tap('left') || this.input.tap('up')) {
+      d.cursor = (d.cursor + n - 1) % n;
+      audio.sfx('ui_move');
+    }
+    if (this.input.tap('right') || this.input.tap('down')) {
+      d.cursor = (d.cursor + 1) % n;
+      audio.sfx('ui_move');
+    }
+    if (d.mode === 'respec' && this.input.tap('pause')) {
+      this.draft = null;
+      audio.sfx('ui_close');
+      return;
+    }
+    if (!(this.input.tap('light') || this.input.tap('confirm'))) return;
+    if (d.mode === 'draft') {
+      const m = d.choices[d.cursor];
+      if (d.key) this.progress.flags[d.key] = true;
+      this.draft = null;
+      this.applyMemory(m.id);
+      audio.sfx('ui_confirm');
+      return;
+    }
+    // Re-spec: pay petals, lose one memory, then draft its replacement.
+    const id = d.list[d.cursor];
+    if (this.progress.petals < this.respecCost) {
+      this.toast(`NEED ${this.respecCost} PETALS`);
+      audio.sfx('ui_cancel');
+      return;
+    }
+    this.progress.petals -= this.respecCost;
+    this.memoryBuild.remove(id);
+    this.progress.buildMemories = [...this.memoryBuild.ids];
+    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
+    this.syncDerivedStats();
+    this.saveProgress();
+    this.draft = null;
+    audio.sfx('ui_confirm');
+    this.offerDraft('respec', null);
   }
 
   // Hub props are services: stand by one and press Enter.
@@ -920,6 +1108,10 @@ class Game {
     if (this.nearService && this.input.tap('confirm')) {
       const screen = this.nearService === 'forge' ? 'charms' : this.nearService === 'altar' ? 'talismans' : 'map';
       this.openMenu(screen);
+    }
+    // The altar also keeps the memory ledger: re-spec a build for petals.
+    if (this.nearService === 'altar' && this.input.tap('cast3')) {
+      this.openRespec();
     }
   }
 
@@ -1082,6 +1274,10 @@ class Game {
       this.updateMenu(dt);
       return;
     }
+    if (this.draft) {
+      this.updateDraft(dt);
+      return;
+    }
     if (this.dialogue) {
       this.updateDialogue(dt);
       return;
@@ -1140,16 +1336,37 @@ class Game {
 
     this.player.update(sdt, this.cinput, this.world);
     this.talismans.update(sdt);
+    this.combo.update(sdt);
     this.encounter.update(sdt, this.feel.clock);
     this.particles.update(sdt, this.feel.time);
     vfx.update(sdt);
     if (this.arena) this.arena.update(sdt);
     updateAmbient(this.ambient, dt, toTile(this.player.x), toTile(this.player.y));
 
+    // The Bloom's petal stream: pooled, seeded, and only while S is held.
+    if (this.combo.bloomActive) {
+      this.bloomTick = (this.bloomTick || 0) + dt;
+      if (this.bloomTick >= 0.06) {
+        this.bloomTick = 0;
+        const an = this.fxRng.range(0, Math.PI * 2);
+        this.particles.spawn('petal', {
+          x: this.player.x + Math.cos(an) * 26,
+          y: this.player.y + Math.sin(an) * 26,
+          z: this.fxRng.range(2, 22),
+          vx: -Math.cos(an) * 34,
+          vy: -Math.sin(an) * 34,
+          vz: this.fxRng.range(4, 18),
+          g: -40,
+          life: this.fxRng.range(0.5, 1.1),
+          col: '#f4a7b9', col2: '#ffd3dd', size: 2, wob: (this.fxRng.next() * 6) | 0, drag: 1.4,
+        });
+      }
+    }
+
     this.watchPlayer();
     this.keepPlayerUnstuck();
     this.checkBreakableWalls();
-    this.updateEncounters();
+    this.updateEncounters(dt);
     this.checkExit();
     this.checkHubServices();
     this.checkCheckpoint();
@@ -1223,12 +1440,17 @@ class Game {
     const p = this.player;
     const prev = this.prevPlayer;
     if (p.state === 'attack' && p.attackName && p.attackName !== prev.attack) {
-      if (p.attackName === 'heavy') audio.sfx('blade_heavy');
-      else if (p.attackName === 'light1') audio.sfx('blade_light_1');
-      else if (p.attackName === 'light2') audio.sfx('blade_light_2');
-      else if (p.attackName === 'light3') audio.sfx('blade_light_3');
-      else audio.sfx('blade_light_3');
+      const cue = {
+        heavy: 'blade_heavy', iaiCharge: 'blade_light_3', iai: 'blade_heavy',
+        light1: 'blade_light_1', light2: 'blade_light_2', light3: 'blade_light_3',
+        light4: 'blade_light_3', light5: 'blade_heavy',
+        ink1: 'blade_light_1', ink2: 'blade_light_2', ink3: 'blade_heavy', inkSpin: 'blade_heavy',
+        yankCharge: 'blade_light_1', inkYank: 'talisman_chain',
+        sakuraDash: 'blade_light_2', inkDash: 'blade_light_2',
+      }[p.attackName];
+      if (cue) audio.sfx(cue);
     }
+    if (p.state === 'execute' && prev.state !== 'execute') audio.sfx('parry_perfect');
     if (p.state === 'dash' && prev.state !== 'dash') audio.sfx('dash');
     if (p.state === 'cast' && p.castId && p.castId !== prev.cast) audio.sfx('talisman_' + (p.castId || 'blossom'));
     if (p.parrySuccess && !prev.parry) audio.sfx('parry');
@@ -1371,8 +1593,11 @@ class Game {
     v.camX = r.camera.x;
     v.camY = r.camera.y;
     v.clock = this.feel.clock;
-    r.ambient = this.layer === 'reflection' ? 'rgb(44,52,88)' : REGION_AMBIENT[this.regionId] || 'rgb(74,86,112)';
-    r.background = this.layer === 'reflection' || this.regionId === 'inkwell' ? PAL.ink0 : PAL.indigo0;
+    const bloom = Boolean(this.combo && this.combo.bloomActive);
+    r.ambient = bloom
+      ? (this.layer === 'reflection' ? 'rgb(84,62,108)' : 'rgb(112,72,86)')
+      : this.layer === 'reflection' ? 'rgb(44,52,88)' : REGION_AMBIENT[this.regionId] || 'rgb(74,86,112)';
+    r.background = bloom ? PAL.plum0 : this.layer === 'reflection' || this.regionId === 'inkwell' ? PAL.ink0 : PAL.indigo0;
     r.vignetteStrength = 0.5;
     r.endingSky = this.roomId === 'shrine_hub'
       ? (this.progress.flags.ending_restore ? 'restore' : this.progress.flags.ending_reflection ? 'reflection' : null)
@@ -1403,6 +1628,11 @@ class Game {
 
     this.drawHudLayer(r.hudCtx);
     r.end();
+    if (bloom) {
+      // A warm wash over the whole frame: the screen is blushing.
+      r.viewCtx.fillStyle = 'rgba(244,167,185,0.055)';
+      r.viewCtx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
     const flash = this.feel.flash * (settings.flashes ?? 1);
     if (flash > 0.004) {
       r.viewCtx.fillStyle = `rgba(255,240,220,${Math.min(0.05, flash)})`;
@@ -1420,7 +1650,12 @@ class Game {
     this.drawToast(c);
     this.drawHint(c);
     this.drawWayfinding(c);
+    this.drawFormHud(c);
+    this.drawMemoryHud(c);
+    if (this.combo.bloomActive) this.drawBloomHud(c);
+    if (this.player.state === 'execute') this.drawExecution(c);
     if (this.dialogue) this.drawDialogue(c);
+    if (this.draft) this.drawDraft(c);
     if (this.menuOpen) this.menu.draw(c);
   }
 
@@ -1508,7 +1743,16 @@ class Game {
         checkpointId: this.progress.checkpoint.id,
         checkpointName: checkpointLabel(this.progress.checkpoint.id),
         rank: this.combo.rank,
+        bloom: this.combo.bloomActive,
+        bloomK: this.combo.bloomK,
+        form: this.player.form,
+        mirrorWindow: this.player.mirrorWindow,
         playtime: this.playtime,
+      },
+      memories: {
+        count: this.memoryBuild.ids.length,
+        tags: { ...this.memoryBuild.tags },
+        capstones: [...this.memoryBuild.capstones],
       },
       progress: {
         charms: this.progress.charms.length,
@@ -1577,7 +1821,9 @@ class Game {
   drawHint(c) {
     if (this.dialogue) return;
     const text = this.nearService
-      ? `ENTER · ${this.nearService.toUpperCase()}`
+      ? this.nearService === 'altar'
+        ? 'ENTER · TALISMANS   P · MEMORY LEDGER'
+        : `ENTER · ${this.nearService.toUpperCase()}`
       : this.hintT > 0 ? this.hint : '';
     if (!text) return;
     const w = themeWidth(text, 1) + 12;
@@ -1585,6 +1831,191 @@ class Game {
     c.fillStyle = 'rgba(11,10,18,0.7)';
     c.fillRect(x, VIEW_H - 34, w, 13);
     themeText(c, text, VIEW_W / 2, VIEW_H - 31, UI_PAL.moon2, 1, 1);
+  }
+
+  // The stance chip: which form is in hand, and the mirror-cancel window.
+  drawFormHud(c) {
+    const form = this.player.formDef;
+    const col = form.id === 'ink' ? UI_PAL.moon2 : UI_PAL.sakura1;
+    c.fillStyle = 'rgba(11,10,18,0.68)';
+    c.fillRect(10, 78, 100, 12);
+    c.fillStyle = form.id === 'ink' ? UI_PAL.indigo2 : UI_PAL.verm2;
+    c.fillRect(12, 80, 8, 8);
+    c.fillStyle = col;
+    if (form.id === 'ink') {
+      for (let i = 0; i < 4; i++) c.fillRect(13 + i * 2, 81 + (i % 2), 1, 1);
+    } else {
+      c.fillRect(15, 80, 1, 7);
+      c.fillRect(14, 80, 3, 1);
+    }
+    themeText(c, form.name.toUpperCase(), 23, 81, col, 1);
+    if (this.player.mirrorWindow > 0) {
+      const k = Math.min(1, this.player.mirrorWindow / (20 / 60));
+      c.fillStyle = UI_PAL.gold2;
+      c.fillRect(10, 92, Math.round(100 * k), 2);
+      themeText(c, 'MIRROR CANCEL', 12, 96, UI_PAL.gold2, 1);
+    }
+  }
+
+  // The build at a glance: per-tag counts, a gold notch when the capstone is in.
+  drawMemoryHud(c) {
+    const b = this.memoryBuild;
+    if (!b) return;
+    let x = 118;
+    for (const tag of MEMORY_TAG_ORDER) {
+      const t = MEMORY_TAGS[tag];
+      const n = b.tagCount(tag);
+      const cap = b.capstone(tag);
+      c.fillStyle = 'rgba(11,10,18,0.6)';
+      c.fillRect(x - 2, 77, 22, 11);
+      c.fillStyle = n > 0 ? t.col : UI_PAL.moon0;
+      c.fillRect(x, 79, 5, 5);
+      themeText(c, String(n), x + 7, 79, cap ? UI_PAL.gold3 : n > 0 ? UI_PAL.moon2 : UI_PAL.moon0, 1);
+      if (cap) {
+        c.fillStyle = UI_PAL.gold2;
+        c.fillRect(x + 7, 85, 3, 1);
+      }
+      x += 24;
+    }
+  }
+
+  drawBloomHud(c) {
+    const k = this.combo.bloomK;
+    const x = 402;
+    const y = 214;
+    c.fillStyle = 'rgba(11,10,18,0.82)';
+    c.fillRect(x - 4, y - 2, 72, 20);
+    c.fillStyle = UI_PAL.sakura1;
+    c.fillRect(x - 4, y - 2, 72, 1);
+    themeText(c, 'BLOOM', x + 2, y + 2, UI_PAL.sakura2, 1);
+    c.fillStyle = UI_PAL.ink2;
+    c.fillRect(x + 2, y + 10, 60, 3);
+    c.fillStyle = UI_PAL.sakura1;
+    c.fillRect(x + 2, y + 10, Math.round(60 * k), 3);
+    c.fillStyle = UI_PAL.gold3;
+    c.fillRect(x + 2, y + 10, Math.round(60 * k), 1);
+  }
+
+  // Four-frame execution cut: two-tone ink/paper, tapered speed lines, a seal.
+  drawExecution(c) {
+    const t = this.player.t;
+    if (t > 0.18) return;
+    const f = Math.floor(t * 60);
+    const invert = f % 4 < 2;
+    const bg = invert ? '#f2f7ff' : '#0b0a12';
+    const fg = invert ? '#0b0a12' : '#f2f7ff';
+    c.fillStyle = bg;
+    for (let y = 0; y < VIEW_H; y++) {
+      const w = Math.min(VIEW_W, Math.round(90 + y * 0.9 + f * 7));
+      c.fillRect(0, y, w, 1);
+    }
+    c.fillStyle = invert ? '#b8332f' : '#e8503a';
+    for (let i = 0; i < 10; i++) {
+      const y = 12 + i * 26;
+      const len = 40 + ((i * 53 + f * 11) % 150);
+      c.fillRect(0, y, len, i % 3 === 0 ? 2 : 1);
+    }
+    // Vermilion seal with a brush mark.
+    c.fillStyle = '#b8332f';
+    c.fillRect(26, 30, 22, 22);
+    c.fillStyle = '#f2c14e';
+    c.fillRect(30, 34, 14, 2);
+    c.fillRect(30, 40, 2, 10);
+    c.fillRect(38, 36, 2, 12);
+    // Hina's silhouette, blade out.
+    const sx = 132;
+    const sy = 156;
+    c.fillStyle = fg;
+    c.fillRect(sx - 8, sy - 40, 16, 40);
+    c.fillRect(sx - 13, sy - 36, 26, 9);
+    c.fillRect(sx - 6, sy - 52, 12, 13);
+    c.fillRect(sx + 8, sy - 30, 28, 2);
+    c.fillRect(sx + 32, sy - 32, 6, 5);
+    c.fillStyle = invert ? '#f4a7b9' : '#b8332f';
+    c.fillRect(sx - 4, sy - 48, 8, 3);
+    themeText(c, 'EXECUTION', 22, VIEW_H - 36, fg, 2);
+  }
+
+  drawDraft(c) {
+    const d = this.draft;
+    c.fillStyle = 'rgba(11,10,18,0.9)';
+    c.fillRect(0, 0, VIEW_W, VIEW_H);
+    if (d.mode === 'draft') {
+      themeText(c, 'A MEMORY SURFACES', VIEW_W / 2, 20, UI_PAL.moon3, 2, 1);
+      themeText(c, 'BUILDS PERSIST · DEATH KEEPS THEM', VIEW_W / 2, 38, UI_PAL.gold2, 1, 1);
+      const cw = 128;
+      const ch = 132;
+      const gap = 12;
+      const x0 = Math.round((VIEW_W - (cw * 3 + gap * 2)) / 2);
+      for (let i = 0; i < d.choices.length; i++) {
+        const m = d.choices[i];
+        const tag = MEMORY_TAGS[m.tag];
+        const x = x0 + i * (cw + gap);
+        const y = 58;
+        const on = i === d.cursor;
+        c.fillStyle = 'rgba(27,21,38,0.96)';
+        c.fillRect(x, y, cw, ch);
+        c.fillStyle = on ? UI_PAL.gold2 : UI_PAL.gold1;
+        c.fillRect(x, y, cw, 1);
+        c.fillRect(x, y + ch - 1, cw, 1);
+        c.fillRect(x, y, 1, ch);
+        c.fillRect(x + cw - 1, y, 1, ch);
+        c.fillStyle = tag.col;
+        c.fillRect(x + 6, y + 7, 8, 8);
+        themeText(c, tag.name.toUpperCase(), x + 18, y + 8, tag.col, 1);
+        themeText(c, m.name.toUpperCase(), x + 6, y + 24, on ? UI_PAL.moon3 : UI_PAL.moon2, 1);
+        let line = '';
+        let ly = y + 40;
+        for (const word of String(m.text).split(' ')) {
+          const test = line ? line + ' ' + word : word;
+          if (themeWidth(test, 1) > cw - 12 && line) {
+            themeText(c, line, x + 6, ly, UI_PAL.moon1, 1);
+            ly += 10;
+            line = word;
+          } else line = test;
+        }
+        if (line) themeText(c, line, x + 6, ly, UI_PAL.moon1, 1);
+        const have = this.memoryBuild.tagCount(m.tag);
+        for (let p = 0; p < CAPSTONE_AT; p++) {
+          c.fillStyle = p < have ? tag.col : UI_PAL.ink2;
+          c.fillRect(x + 6 + p * 8, y + ch - 20, 5, 5);
+        }
+        themeText(c, have >= CAPSTONE_AT ? 'CAPSTONE OPEN' : `${have}/${CAPSTONE_AT}`, x + 32, y + ch - 20, have >= CAPSTONE_AT ? UI_PAL.gold3 : UI_PAL.moon0, 1);
+        if (on) {
+          c.fillStyle = UI_PAL.verm2;
+          c.fillRect(x + cw / 2 - 3, y + ch + 4, 6, 3);
+        }
+      }
+      themeText(c, 'ARROWS CHOOSE · J OR ENTER TAKES', VIEW_W / 2, VIEW_H - 22, UI_PAL.moon1, 1, 1);
+    } else {
+      themeText(c, 'MEMORY LEDGER', VIEW_W / 2, 16, UI_PAL.moon3, 2, 1);
+      themeText(c, `RE-SPEC COSTS ${this.respecCost} PETALS · YOU HAVE ${this.progress.petals}`, VIEW_W / 2, 34, UI_PAL.gold2, 1, 1);
+      const list = d.list;
+      const x = 96;
+      const y = 50;
+      const w = 288;
+      const rowH = 13;
+      const visible = 13;
+      const start = Math.max(0, Math.min(Math.max(0, list.length - visible), d.cursor - Math.floor(visible / 2)));
+      for (let i = 0; i < Math.min(visible, list.length); i++) {
+        const idx = start + i;
+        const m = MEMORY_BY_ID[list[idx]];
+        if (!m) continue;
+        const on = idx === d.cursor;
+        const tag = MEMORY_TAGS[m.tag];
+        c.fillStyle = on ? 'rgba(184,51,47,0.35)' : 'rgba(27,21,38,0.8)';
+        c.fillRect(x, y + i * rowH, w, rowH - 2);
+        c.fillStyle = tag.col;
+        c.fillRect(x + 3, y + i * rowH + 3, 5, 5);
+        themeText(c, m.name.toUpperCase(), x + 12, y + i * rowH + 3, on ? UI_PAL.moon3 : UI_PAL.moon2, 1);
+        themeText(c, tag.name.toUpperCase(), x + w - 48, y + i * rowH + 3, tag.col, 1);
+        if (on) {
+          c.fillStyle = UI_PAL.gold2;
+          c.fillRect(x - 6, y + i * rowH + 3, 3, 5);
+        }
+      }
+      themeText(c, 'J CHOOSES · ESC CLOSES', VIEW_W / 2, VIEW_H - 22, UI_PAL.moon1, 1, 1);
+    }
   }
 
   drawDialogue(c) {
