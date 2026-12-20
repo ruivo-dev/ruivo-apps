@@ -289,12 +289,13 @@ export class Player {
     const arc = (isFinisher && f.finisher360 ? Math.PI * 2 : c.arc) + (dashAtk ? 0.5 : 0);
     // Hits resolve along the swept blade path, not the whole cone at once.
     const sweeping = this.wtype === 'blade' || this.wtype === 'scythe';
-    let start = 0, sweptTo = 0;
+    let start = 0, sweptTo = 0, canHit = true;
     if (sweeping) {
       const ph = swingPhase(this);
       const span = isFinisher ? 1.5 : 1.25;
       start = this.atk.angle - span;
-      sweptTo = ph.k * span * 2;
+      sweptTo = Math.max(0, ph.k * span * 2);
+      canHit = ph.phase !== 'wind';
     }
     for (const e of world.enemies) {
       if (e.dead || this.atk.hit.has(e)) continue;
@@ -305,8 +306,9 @@ export class Player {
       da = Math.atan2(Math.sin(da), Math.cos(da));
       if (Math.abs(da) > arc / 2) continue;
       if (sweeping) {
+        if (!canHit) continue;
         const sd = Math.atan2(Math.sin(ea - start), Math.cos(ea - start));
-        if (sd < -0.25 || sd > Math.max(0.25, sweptTo) + 0.25) continue;
+        if (sd < -0.2 || sd > sweptTo + 0.2) continue;
       }
       this.atk.hit.add(e);
       const crit = this._nextCrit || this.rollCrit(world);

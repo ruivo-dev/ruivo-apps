@@ -313,10 +313,19 @@ export function swingPhase(p) {
   const c = p.chain && p.chain[Math.min(atk.chain, p.chain.length - 1)];
   if (!c) return { k: 1, speed: 0, phase: 'active' };
   const t = atk.t;
-  if (t < c.a0) return { k: -0.28 * (1 - t / Math.max(0.001, c.a0)), speed: 0.35, phase: 'wind' };
-  if (t <= c.a1) return { k: (t - c.a0) / Math.max(0.001, c.a1 - c.a0), speed: 1, phase: 'active' };
-  const r = Math.min(1, (t - c.a1) / 0.12);
-  return { k: 1 + r * 0.22, speed: 1 - r * 0.85, phase: 'follow' };
+  const cont = atk.chain > 0 ? 0.35 : 0;
+  if (t < c.a0) {
+    const w = t / Math.max(0.001, c.a0);
+    const start = atk.chain > 0 ? cont : -0.28;
+    return { k: start * (1 - w), speed: 0.35, phase: 'wind' };
+  }
+  if (t <= c.a1) {
+    const prog = (t - c.a0) / Math.max(0.001, c.a1 - c.a0);
+    return { k: cont + (1 - cont) * prog, speed: 1, phase: 'active' };
+  }
+  const r = Math.min(1, (t - c.a1) / 0.14);
+  const hold = r < 0.35 ? 0 : (r - 0.35) / 0.65;
+  return { k: 1 + hold * 0.22, speed: 1 - hold * 0.85, phase: 'follow' };
 }
 
 function drawBlade(ctx, x, y, el, L, time, p, a, swinging) {
@@ -524,7 +533,7 @@ export function drawEnemy(ctx, e, time) {
   const seed = e.seed || 0;
   const floaty = e.type === 'wisp' || e.type === 'shade';
   const bob = Math.sin(time * 5 + seed) * (floaty ? 1.5 : 0.5);
-  const x = Math.round(e.x);
+  const x = Math.round(e.x + Math.max(-4, Math.min(4, (e.kx || 0) * 0.02)) * Math.min(1, (e.hitT || 0) * 8));
   const y = Math.round(e.y + bob);
   const face = e.face || 1;
 
