@@ -1305,10 +1305,13 @@ function leaveGround() {
 
 function doGroundJump() {
   let ok = true;
-  if (typeof hero.jump === "function") { try { ok = hero.jump() !== false; } catch { ok = true; } }
+  const heroJump = typeof hero.jump === "function";
+  if (heroJump) { try { ok = hero.jump() !== false; } catch { ok = true; } }
   if (!ok) return false;
   jumpCount++;
-  hero.velocity.y = Math.max(hero.velocity.y, GROUND.JUMP_VY);
+  // SB-051 owns the vertical spring when its verb exists; the v0.11 hero has
+  // no ground model, so main supplies the hop. Forward carry helps both.
+  if (!heroJump) hero.velocity.y = Math.max(hero.velocity.y, GROUND.JUMP_VY);
   hero.velocity.addScaledVector(hero.forward, GROUND.JUMP_FORWARD);
   groundMode = false; coyoteT = GROUND.COYOTE;
   try { hero.grounded = false; } catch {}
