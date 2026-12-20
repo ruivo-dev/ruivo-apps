@@ -10,6 +10,9 @@ import {
   FONT,
   BALANCE,
   themeFor,
+  SHAKE_SCALE,
+  FX_BUDGET,
+  normalizeSettings,
 } from "../config.js";
 import { generateDungeon, OPPOSITE } from "../dungeon.js";
 import { CLASSES } from "../classes.js";
@@ -38,6 +41,21 @@ const comboColor = (n) =>
           : 0x5eead4;
 
 const cssHex = (c) => `#${(c >>> 0).toString(16).padStart(6, "0")}`;
+
+// Linear blend between two 0xrrggbb colours (t=0 -> a, t=1 -> b).
+const mixColor = (a, b, t) => {
+  const ar = (a >> 16) & 255;
+  const ag = (a >> 8) & 255;
+  const ab = a & 255;
+  const br = (b >> 16) & 255;
+  const bg = (b >> 8) & 255;
+  const bb = b & 255;
+  return (
+    (Math.round(ar + (br - ar) * t) << 16) |
+    (Math.round(ag + (bg - ag) * t) << 8) |
+    Math.round(ab + (bb - ab) * t)
+  );
+};
 
 export class GameScene extends Phaser.Scene {
   constructor() {
@@ -82,6 +100,11 @@ export class GameScene extends Phaser.Scene {
     this.hazardState = [];
     this.interactables = [];
     this.obstacleRects = [];
+    // Accessibility choices come from the save file and gate every effect in
+    // this scene (and, via the camera patch, effects fired by other modules).
+    this.settings = normalizeSettings(loadSave().settings);
+    this.dissolvers = 0;
+    this.trailGhosts = 0;
 
     // Combat feel: killstreak combo, floating-text lanes, boss phase and
     // room-clear flourishes. All of it is drawn in-canvas.
@@ -188,6 +211,7 @@ export class GameScene extends Phaser.Scene {
         alpha: { start: 1, end: 0 },
         blendMode: "ADD",
         emitting: false,
+        maxParticles: FX_BUDGET.particles,
       })
       .setDepth(16);
     // Pre-attack tell: a short arc/aim glint that fills in just before the
@@ -250,26 +274,62 @@ export class GameScene extends Phaser.Scene {
 
   applyCameraMotion() {
     const cam = this.cameras.main;
-    if (this.reducedMotion) {
-      if (!this._origShake) {
-        this._origShake = cam.shake.bind(cam);
-        this._origFlash = cam.flash.bind(cam);
-      }
-      cam.shake = (duration, intensity, force, cb) =>
-        this._origShake(duration * 0.6, intensity * 0.25, force, cb);
-      cam.flash = (duration, r, g, b, force, cb) =>
-        this._origFlash(
-          Math.min(duration, 90),
-          Math.round(r * 0.35),
-          Math.round(g * 0.35),
-          Math.round(b * 0.35),
-          force,
-          cb,
-        );
-    } else if (this._origShake) {
-      cam.shake = this._origShake;
-      cam.flash = this._origFlash;
+    if (!this._origShake) {
+      this._origShake = cam.shake.bind(cam);
+      this._origFlash = cam.flash.bind(cam);
     }
+    // The accessibility setting is the base gate; the OS reduced-motion
+    // preference can only make it gentler, never louder.
+    const settingShake = SHAKE_SCALE[this.settings.shake] ?? 1;
+    const shakeScale = this.reducedMotion
+      ? Math.min(settingShake, 0.25)
+      : settingShake;
+    const flashScale = this.reducedMotion
+      ? 0.35
+      : this.settings.reduceFlash
+        ? 0.3
+        : 1;
+    const durationScale = this.reducedMotion ? 0.6 : 1;
+
+    cam.shake = (duration, intensity, force, cb) => {
+      if (shakeScale <= 0) return cam;
+      return this._origShake(
+        duration * durationScale,
+        intensity * shakeScale,
+        force,
+        cb,
+      );
+    };
+    cam.flash = (duration, r, g, b, force, cb) => {
+      if (flashScale <= 0) return cam;
+      return this._origFlash(
+        Math.max(24, Math.round(duration * flashScale)),
+        Math.round(r * flashScale),
+        Math.round(g * flashScale),
+        Math.round(b * flashScale),
+        force,
+        cb,
+      );
+    };
+  }
+
+  // Live update from the settings screen: re-gate the camera, the outlines
+  // already on screen, and anything future effects read.
+  applySettings(next) {
+    this.settings = normalizeSettings(next);
+    this.applyCameraMotion();
+    this.syncEnemyOutlines();
+  }
+
+  // Effect strength helpers. Every hand-drawn flourish in this scene reads
+  // these instead of hard-coding a flash or a shake.
+  get fxMotion() {
+    return this.reducedMotion ? 0.3 : 1;
+  }
+
+  get fxFlash() {
+    if (this.reducedMotion) return 0.35;
+    return this.settings.reduceFlash ? 0.3 : 1;
   }
 
   setupColliders() {
@@ -353,6 +413,8 @@ export class GameScene extends Phaser.Scene {
     this.listen("input:ability", () => {
       this.touchFlags.ability = true;
     });
+
+    this.listen("settings:changed", (next) => this.applySettings(next));
 
     this.events.once("shutdown", () => {
       for (const off of offs) off();
@@ -459,8 +521,22 @@ export class GameScene extends Phaser.Scene {
     const t = this.theme;
     const floor = this.add
       .tileSprite(VIEW.width / 2, VIEW.height / 2, VIEW.width, VIEW.height, "floor")
-      .setDepth(0);
+      .setDepth(0)
+      // Every vault shifts the whole arena's hue, not just the rune: the
+      // shared tile is tinted toward the theme's accent.
+      .setTint(mixColor(0xffffff, t.accent, 0.22));
     this.roomObjects.push(floor);
+
+    // Ambient wash: a huge soft accent glow under the props that lifts the
+    // room out of neutral blue-grey.
+    const ambient = this.add
+      .image(PLAY.cx, PLAY.cy, "glow")
+      .setDepth(0.5)
+      .setTint(t.accent)
+      .setAlpha(0.06)
+      .setScale(6.6)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.roomObjects.push(ambient);
 
     const rune = this.add
       .image(PLAY.cx, PLAY.cy, "rune")
@@ -494,6 +570,7 @@ export class GameScene extends Phaser.Scene {
         frequency: 420,
         quantity: 1,
         tint: 0x8fa0b8,
+        maxParticles: 60,
       })
       .setDepth(3);
     this.roomObjects.push(dust);
@@ -510,6 +587,7 @@ export class GameScene extends Phaser.Scene {
         tint: 0xffb454,
         frequency: 420,
         blendMode: "ADD",
+        maxParticles: 50,
       })
       .setDepth(3);
     this.roomObjects.push(embers);
@@ -594,9 +672,14 @@ export class GameScene extends Phaser.Scene {
       g.fillRect(x, y, w, h);
       g.fillStyle(t.wall, 1);
       g.fillRect(x + 2, y + 2, w - 4, h - 4);
-      g.fillStyle(0x2b3a52, 0.55);
+      // The beveled edge carries the floor theme's accent, so the walls
+      // change colour with the vault instead of staying one blue-grey.
+      g.fillStyle(mixColor(t.wall, t.accent, 0.32), 0.6);
       if (w > h) g.fillRect(x + 2, y + h - 5, w - 4, 3);
       else g.fillRect(x + w - 5, y + 2, 3, h - 4);
+      g.lineStyle(1, t.accent, 0.16);
+      if (w > h) g.lineBetween(x + 2, y + 2, x + w - 2, y + 2);
+      else g.lineBetween(x + 2, y + 2, x + 2, y + h - 2);
       g.lineStyle(1, 0x0a101a, 0.65);
       if (w > h) {
         for (let bx = x + 26; bx < x + w; bx += 52) g.lineBetween(bx, y + 2, bx, y + h - 2);
@@ -702,6 +785,83 @@ export class GameScene extends Phaser.Scene {
       this.roomObjects.push(this.bossAura);
       this.cameras.main.flash(350, 90, 30, 120);
       this.shake(320, 0.01);
+      this.bossIntroBeat(this.boss);
+    });
+  }
+
+  // The arrival beat: letterbox bars snap in, a halo blooms behind the
+  // Sentinel and an accent ring rolls out. Held just long enough to read,
+  // then everything leaves before the fight starts.
+  bossIntroBeat(boss) {
+    if (!boss) return;
+    const hue = boss.def?.hue ?? 0xa78bfa;
+    const barH = 46;
+    const top = this.add
+      .rectangle(VIEW.width / 2, -barH / 2, VIEW.width, barH, 0x04060b, 0.85)
+      .setDepth(27);
+    const bottom = this.add
+      .rectangle(VIEW.width / 2, VIEW.height + barH / 2, VIEW.width, barH, 0x04060b, 0.85)
+      .setDepth(27);
+    const fast = this.reducedMotion;
+    const slide = fast ? 140 : 240;
+    this.tweens.add({ targets: top, y: barH / 2, duration: slide, ease: "Cubic.easeOut" });
+    this.tweens.add({ targets: bottom, y: VIEW.height - barH / 2, duration: slide, ease: "Cubic.easeOut" });
+
+    const halo = this.add
+      .image(boss.x, boss.y, "glow")
+      .setDepth(6)
+      .setTint(hue)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setScale(fast ? 2.4 : 1.2)
+      .setAlpha(0);
+    this.tweens.add({
+      targets: halo,
+      alpha: 0.34 * this.fxFlash,
+      scale: 3.4,
+      duration: fast ? 180 : 460,
+      yoyo: true,
+      hold: fast ? 80 : 260,
+      onComplete: () => halo.destroy(),
+    });
+
+    const ring = this.add
+      .image(boss.x, boss.y, "rune")
+      .setDepth(5)
+      .setTint(hue)
+      .setAlpha(0)
+      .setScale(0.2);
+    this.tweens.add({
+      targets: ring,
+      alpha: 0.5 * this.fxFlash,
+      scale: 1.5,
+      angle: 60,
+      duration: fast ? 220 : 620,
+      ease: "Cubic.easeOut",
+      onComplete: () => {
+        this.tweens.add({
+          targets: ring,
+          alpha: 0,
+          duration: 240,
+          onComplete: () => ring.destroy(),
+        });
+      },
+    });
+
+    this.time.delayedCall(fast ? 520 : 980, () => {
+      this.tweens.add({
+        targets: top,
+        y: -barH / 2,
+        duration: slide,
+        ease: "Cubic.easeIn",
+        onComplete: () => top.destroy(),
+      });
+      this.tweens.add({
+        targets: bottom,
+        y: VIEW.height + barH / 2,
+        duration: slide,
+        ease: "Cubic.easeIn",
+        onComplete: () => bottom.destroy(),
+      });
     });
   }
 
@@ -749,11 +909,115 @@ export class GameScene extends Phaser.Scene {
     this.enemies.push(e);
     this.enemyGroup.add(e.sprite);
     e.sprite.setData("ref", e);
+
+    // Wrap this instance's death so the body can dissolve before enemy.js
+    // tears the sprite down. No other module is edited: the wrapper is local
+    // to the entity the scene just created.
+    const die = e.die.bind(e);
+    e.die = (byPlayer = true) => {
+      if (!e.dead) this.spawnDeathDissolve(e);
+      die(byPlayer);
+    };
+
+    if (this.settings.enemyOutline) this.attachEnemyOutline(e);
+  }
+
+  // ------------------------------------------------------------------
+  // Accessibility: high-contrast outlines and death dissolves
+  // ------------------------------------------------------------------
+  attachEnemyOutline(e) {
+    if (!e || e.dead || e.outline || !e.sprite?.active) return;
+    const key = `hc-${e.sprite.texture.key}`;
+    if (!this.textures.exists(key)) return;
+    e.outline = this.add
+      .image(e.sprite.x, e.sprite.y, key)
+      .setDepth((e.sprite.depth ?? 8) - 0.1)
+      .setTint(0xffffff)
+      .setAlpha(0.9);
+  }
+
+  removeEnemyOutline(e) {
+    e?.outline?.destroy();
+    if (e) e.outline = null;
+  }
+
+  syncEnemyOutlines() {
+    for (const e of this.enemies) {
+      if (!this.settings.enemyOutline || e.dead) this.removeEnemyOutline(e);
+      else this.attachEnemyOutline(e);
+    }
+  }
+
+  // Mirrors the animated sprite's current frame, scale and lean so the baked
+  // outline always hugs the real silhouette.
+  updateEnemyOutlines() {
+    if (!this.settings.enemyOutline) return;
+    for (const e of this.enemies) {
+      if (e.dead || !e.sprite?.active) {
+        this.removeEnemyOutline(e);
+        continue;
+      }
+      const key = `hc-${e.sprite.texture.key}`;
+      if (!this.textures.exists(key)) {
+        e.outline?.setVisible(false);
+        continue;
+      }
+      if (!e.outline) this.attachEnemyOutline(e);
+      if (!e.outline) continue;
+      if (e.outline.texture.key !== key) e.outline.setTexture(key);
+      e.outline
+        .setPosition(e.sprite.x, e.sprite.y)
+        .setScale(e.sprite.scaleX, e.sprite.scaleY)
+        .setAngle(e.sprite.angle)
+        .setAlpha(e.sprite.alpha * 0.9)
+        .setVisible(e.sprite.visible);
+    }
+  }
+
+  // Break the fallen body into a few drifting after-images instead of letting
+  // it vanish on one frame. Capped so a swarm cannot flood the scene.
+  spawnDeathDissolve(e) {
+    const sprite = e.sprite;
+    if (!sprite?.active || this.dissolvers >= FX_BUDGET.dissolvers) return;
+    this.dissolvers++;
+    const key = sprite.texture.key;
+    const frame = sprite.frame.name;
+    const x = sprite.x;
+    const y = sprite.y;
+    const tint = e.def.color ?? e.def.hue ?? 0xa78bfa;
+    const pieces = e.boss ? 5 : 3;
+    for (let i = 0; i < pieces; i++) {
+      const ghost = this.add
+        .image(x + (Math.random() * 10 - 5), y + (Math.random() * 10 - 5), key, frame)
+        .setDepth(7.5)
+        .setTint(tint)
+        .setAlpha(0.5 - i * 0.1)
+        .setScale(sprite.scaleX, sprite.scaleY)
+        .setAngle(sprite.angle)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({
+        targets: ghost,
+        x: ghost.x + (Math.random() * 30 - 15),
+        y: ghost.y - 12 - Math.random() * 22,
+        alpha: 0,
+        scaleX: ghost.scaleX * 0.6,
+        scaleY: ghost.scaleY * 0.6,
+        angle: ghost.angle + (Math.random() * 20 - 10),
+        duration: 300 + i * 60,
+        ease: "Cubic.easeOut",
+        onComplete: () => {
+          ghost.destroy();
+          this.dissolvers = Math.max(0, this.dissolvers - 1);
+        },
+      });
+    }
+    this.burst(x, y, tint, 8);
   }
 
   removeEnemy(e, byPlayer, x, y) {
     const i = this.enemies.indexOf(e);
     if (i >= 0) this.enemies.splice(i, 1);
+    this.removeEnemyOutline(e);
 
     if (byPlayer) {
       this.run.kills++;
@@ -1031,6 +1295,7 @@ export class GameScene extends Phaser.Scene {
     if (!next) return;
     this.transitioning = true;
     audio.play("door");
+    this.doorSweep(dir);
     this.cameras.main.fadeOut(180, 0, 0, 0);
     this.cameras.main.once(
       Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE,
@@ -1040,6 +1305,40 @@ export class GameScene extends Phaser.Scene {
         this.transitioning = false;
       },
     );
+  }
+
+  // A soft accent band sweeps across the screen in the direction of travel,
+  // so a room change reads as passing through a door rather than a hard cut.
+  doorSweep(dir) {
+    if (this.reducedMotion) return;
+    const vec = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[dir] ?? [0, -1];
+    const horizontal = vec[0] !== 0;
+    const accent = this.theme?.accent ?? 0x5eead4;
+    const g = this.add
+      .graphics()
+      .setDepth(28)
+      .setScrollFactor(0)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    const strips = 16;
+    for (let i = 0; i < strips; i++) {
+      const t = i / strips;
+      g.fillStyle(accent, 0.26 * (1 - t) ** 1.4);
+      if (horizontal) g.fillRect(0, (VIEW.height * t) / strips, VIEW.width, VIEW.height / strips);
+      else g.fillRect((VIEW.width * t) / strips, 0, VIEW.width / strips, VIEW.height);
+    }
+    const alphaScale = this.settings.reduceFlash ? 0.4 : 1;
+    g.setAlpha(alphaScale);
+    g.x = horizontal ? -vec[0] * VIEW.width : 0;
+    g.y = horizontal ? 0 : -vec[1] * VIEW.height;
+    this.tweens.add({
+      targets: g,
+      x: horizontal ? vec[0] * VIEW.width : 0,
+      y: horizontal ? 0 : vec[1] * VIEW.height,
+      alpha: 0,
+      duration: 300,
+      ease: "Sine.easeIn",
+      onComplete: () => g.destroy(),
+    });
   }
 
   checkDoors() {
@@ -1054,6 +1353,7 @@ export class GameScene extends Phaser.Scene {
 
   clearRoomEntities() {
     for (const e of [...this.enemies]) {
+      this.removeEnemyOutline(e);
       if (!e.dead) {
         e.dead = true;
         e.shadow?.destroy();
@@ -1540,6 +1840,7 @@ export class GameScene extends Phaser.Scene {
         this.bossAura.setAlpha(0.14 + Math.sin(now / 300) * 0.04);
       }
     }
+    this.updateEnemyOutlines();
     this.checkBossPhase();
 
     this.updateHazards(dt, now);
@@ -1616,7 +1917,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   updateBolts(now) {
-    const liveBolts = this.playerBolts.countActive();
     for (const b of this.playerBolts.getChildren()) {
       if (!b.active) continue;
       if (now > b.getData("expires")) {
@@ -1624,26 +1924,10 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
       // Short colour-matched trail behind player shots.
-      if (liveBolts < 48) {
-        const nextTrail = b.getData("nextTrail") ?? 0;
-        if (now >= nextTrail) {
-          b.setData("nextTrail", now + 38);
-          const ghost = this.add
-            .image(b.x, b.y, "bolt")
-            .setDepth(11)
-            .setTint(b.getData("color"))
-            .setScale(b.scaleX * 0.75)
-            .setAlpha(0.32)
-            .setBlendMode(Phaser.BlendModes.ADD);
-          this.tweens.add({
-            targets: ghost,
-            alpha: 0,
-            scale: 0.1,
-            duration: 210,
-            ease: "Cubic.easeOut",
-            onComplete: () => ghost.destroy(),
-          });
-        }
+      const nextTrail = b.getData("nextTrail") ?? 0;
+      if (now >= nextTrail) {
+        b.setData("nextTrail", now + 38);
+        this.spawnTrail(b, b.getData("color"), b.scaleX * 0.9, 0.42);
       }
       if (b.getData("homing")) {
         const target = this.nearestEnemy(b.x, b.y, 340);
@@ -1663,6 +1947,11 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
       this.checkGraze(b, now);
+      const nextTrail = b.getData("nextTrail") ?? 0;
+      if (now >= nextTrail) {
+        b.setData("nextTrail", now + 60);
+        this.spawnTrail(b, b.tintTopLeft || 0xef4444, b.scaleX * 0.8, 0.28);
+      }
     }
   }
 
@@ -1885,9 +2174,11 @@ export class GameScene extends Phaser.Scene {
       // heavier, but stays inside the 1-2 frame range that reads as impact
       // rather than a stutter.
       const chain = Math.min(1, (this.combo?.count ?? 0) / 12);
-      this.hitstop(58 + Math.round(chain * 20));
-      this.impactFlash(enemy.x, enemy.y, 0xffb454, 1.5);
-      this.shake(45, 0.004);
+      this.hitstop(74 + Math.round(chain * 26));
+      this.impactFlash(enemy.x, enemy.y, 0xffb454, 2);
+      this.ringBurst(enemy.x, enemy.y, 0xffb454);
+      this.shake(60, 0.006);
+      this.punchZoom(0.012);
     } else if (enemy.boss) {
       this.hitstop(22);
     }
@@ -1964,7 +2255,7 @@ export class GameScene extends Phaser.Scene {
       .setTint(color)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setScale(0.2 * scale)
-      .setAlpha(0.85);
+      .setAlpha(0.85 * this.fxFlash);
     this.tweens.add({
       targets: img,
       scale: 0.7 * scale,
@@ -2086,10 +2377,41 @@ export class GameScene extends Phaser.Scene {
   // ------------------------------------------------------------------
   // VFX
   // ------------------------------------------------------------------
+  // A tapered, colour-matched streak behind a bolt. Concurrent ghosts are
+  // budgeted, so a bullet-hell room degrades gracefully instead of tanking.
+  spawnTrail(bolt, color = 0xffffff, scale = 1, alpha = 0.35) {
+    if ((this.trailGhosts ?? 0) >= FX_BUDGET.trails) return;
+    if (!bolt?.body) return;
+    const v = bolt.body.velocity;
+    const angle = v && (v.x || v.y) ? Math.atan2(v.y, v.x) : 0;
+    const ghost = this.add
+      .image(bolt.x, bolt.y, "trail")
+      .setOrigin(1, 0.5)
+      .setRotation(angle)
+      .setDepth(10)
+      .setTint(color)
+      .setScale(scale, Math.max(0.4, scale * 0.7))
+      .setAlpha(alpha)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.trailGhosts = (this.trailGhosts ?? 0) + 1;
+    this.tweens.add({
+      targets: ghost,
+      alpha: 0,
+      scaleX: ghost.scaleX * 0.35,
+      duration: 190,
+      ease: "Cubic.easeOut",
+      onComplete: () => {
+        ghost.destroy();
+        this.trailGhosts = Math.max(0, (this.trailGhosts ?? 1) - 1);
+      },
+    });
+  }
+
   burst(x, y, color, count = 12) {
+    const n = Math.min(FX_BUDGET.burst, count);
     if (this.sparkFx.setParticleTint) this.sparkFx.setParticleTint(color);
-    this.sparkFx.explode(count, x, y);
-    if (count >= 14) {
+    this.sparkFx.explode(n, x, y);
+    if (n >= 14) {
       const ring = this.add
         .graphics()
         .setDepth(15)
@@ -2412,6 +2734,20 @@ export class GameScene extends Phaser.Scene {
 
   shake(duration, intensity) {
     this.cameras.main.shake(duration, intensity);
+  }
+
+  // A tiny camera push that settles back. Never fires with shake off or
+  // reduced motion - it is a punch, not information.
+  punchZoom(amount = 0.012) {
+    if (this.reducedMotion || this.settings.shake === "off") return;
+    const cam = this.cameras.main;
+    cam.setZoom(1 + amount * (this.settings.shake === "reduced" ? 0.5 : 1));
+    this.tweens.add({
+      targets: cam,
+      zoom: 1,
+      duration: 120,
+      ease: "Cubic.easeOut",
+    });
   }
 
   onPlayerHurt() {

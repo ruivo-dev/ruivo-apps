@@ -98,6 +98,15 @@ export function buildTextures(scene) {
   g.fillCircle(7, 7, 2.6);
   bake("bolt", 14, 14);
 
+  // ---- Projectile trail: a tapered streak, head to the right ---------
+  for (let x = 0; x < 28; x++) {
+    const t = x / 27;
+    const half = t * t * 6 + 0.5;
+    g.fillStyle(0xffffff, t * 0.5);
+    g.fillRect(x, 8 - half, 1, half * 2);
+  }
+  bake("trail", 28, 16);
+
   // ---- Ground shadow ------------------------------------------------
   g.fillStyle(0x000000, 0.35);
   g.fillEllipse(24, 10, 40, 14);
