@@ -157,3 +157,46 @@ pixels are hand-authored data.
   vermilion, pixel art portrait, expressive eyes"
 - "Paper crane made of calligraphy ink, boss concept, isometric, dark
   background, gold accents"
+
+---
+
+## 13. Borrowed craft: pixel-taste (MIT)
+
+Source: https://github.com/StarKnightt/pixel-taste (MIT, StarKnightt).
+Written for cozy platformer worlds; these laws transfer to KAGAMI, adapted
+to an isometric night-shrine ARPG.
+
+- **Mood first.** Night is deep navy, not grey and not dusk. Lamps, lit
+  windows and lanterns are the brightest things (OKLab L 0.8-0.95); unlit
+  walls and ground sit at L 0.25-0.45, leaning blue-violet with chroma >= 0.05.
+  At least 5-15 % of the frame is lit by practicals.
+- **No black, no grey.** The darkest ink is a deep hue. Ramps rotate >= 12
+  degrees of hue from light to dark. Outlines are the palette's ink, never
+  #000.
+- **The hero owns a colour.** Hina's key colour is far from every world
+  colour; under 3 % of the pixels around her come within 10 OKLab units of
+  it, and her edge contrast is >= 12 everywhere she stands.
+- **Distance is desaturation toward the sky.** Nearer layers are darker or
+  more saturated, the far row is cooler and darker with gaps, the foreground
+  is the darkest thing on screen.
+- **Light multiplies, never adds.** Re-light the finished painting with
+  shaped light (pool, cone, wedge), stepped through Bayer levels. Halos are
+  small (r <= 20) with a dark saturated fringe when the light is across the
+  wheel from its sky. Draw the hero after every light pass. No full-screen
+  flash.
+- **Dither is craft in a narrow band.** Ordered 4x4 Bayer only, over the
+  middle ~31 % of a transition. Under 8 % of a frame may be 1 px checker.
+- **Life everywhere.** 3+ kinds of creature or person that react, weather or
+  motes in three depths, ambient events every 4-9 s, smoke where it is warm
+  and ripples where it is wet.
+- **The subject is the first frame.** The thing the game is about is on
+  screen, lit and readable from the start: the shrine, the moon, Hina.
+  The payoff is a change to it, not its first appearance.
+- **Banned tells**: mixels, sub-pixel jitter, blurry scaling, pillow shading,
+  banding, noise dither, screen-door checker, black/grey, glow on top,
+  jaggies, outlines on far layers, rotated sprites, stamped repeats, even
+  texture rhythm, empty sky, grey slabs, floating props, blobs for foliage,
+  a still painting.
+- **Does not transfer**: its 320x180 platformer feel numbers, the open-sky
+  ratio, the jump budget and the cozy subject matter. Keep KAGAMI's iso
+  grid, combat numbers and anime-gothic tone.
