@@ -1,5 +1,7 @@
-// SB-001 owns this file: renderer, spring chase camera, HUD/menus, run loop, input.
-// Contract: docs/skybound-design.md — hero/world/fx/meta APIs used exactly as frozen there.
+// SB-001 built this file: renderer, spring chase camera, HUD/menus, run loop, input.
+// SB-053 owns the R3 comic-action layer here: rooftop land/run/jump, citizen
+// rescue, the 3-step quest chain, POW bursts and the comic post preset.
+// Contract: docs/skybound-design.md - hero/world/fx/meta APIs used exactly as frozen there.
 import * as THREE from "./three.module.min.js";
 import { Hero } from "./hero.js";
 import { World } from "./world.js";
@@ -911,6 +913,8 @@ function resetRun() {
   elapsed = 0; lastNearMiss = -1;
   qaClockRate = 1;
   resetPacing(); // SB-045: fresh encounter timeline (also hides the boss gate)
+  resetGround(); // SB-053: fresh rooftop verbs (flight state from hero.reset)
+  resetQuest();  // SB-053: fresh 3-step chain + marker
   // SB-044 fun loop v2: fresh flow/link/overdrive, gear and contract.
   flow = 0; overdriveT = 0; overdriveAbsorbed = false; overdriveStarts = 0; nearMissFlowAt = -1;
   document.body.classList.remove("overdrive");
@@ -938,6 +942,7 @@ function clearTransientInput() {
   steer.mx = 0; steer.my = 0; steer.mz = 0; // SB-021: no stuck ramp across pause/run boundaries
   ixSm = 0; iySm = 0; // SB-042: the single intent ramp restarts neutral
   dashQueued = false;
+  jumpQueued = false; // SB-053: no queued jump across pause/run boundaries
   strikeQueued = false; // SB-037: no queued strike across pause/run boundaries
   camYawOffset = 0; camPitchOffset = 0; camDragId = null; camStickHeld = false; // SB-042: no stuck camera look
   touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.brake = false; touch.boost = false;
@@ -961,6 +966,8 @@ function startRun() {
   els.overlay.classList.add("hidden");
   els.pauseOverlay.classList.add("hidden");
   els.playBtn.blur?.();
+  renderQuest(); // SB-053: the chain chip follows the run state
+  refreshQuestMarker(); // SB-053: marker only shows during a run
   popup("GO!", null, "great");
   // One contextual prompt, device-appropriate and short enough for 390 px.
   const coarse = (() => { try { return matchMedia("(pointer:coarse)").matches; } catch { return false; } })();
@@ -977,8 +984,11 @@ function endRun() {
   endOverdrive(); // no OVERDRIVE state across the results boundary
   trySound("setFlowTier", 0); // SB-046: results settle the score to the calm bed
   disarmBoss(); // SB-037: HUD/intensity off as the results panel comes up
+  leaveGround(); // SB-053: results are a flight coast, never a rooftop run
+  setQuestMarker(null); // SB-053: no marker behind the panel
+  const questBonus = questShardBonus;
   const gained = shardsEarned(); // score/25 (contract rewards are banked when earned)
-  meta.shards += gained;
+  meta.shards += gained + questBonus;
   meta.runs = (Number(meta.runs) || 0) + 1;
   const prevBest = bestForMode(); // before this run is written
   const prevSplits = meta.splits; // ghost to compare against on the results screen
@@ -992,6 +1002,7 @@ function endRun() {
   els.pursuerWarning?.classList.remove("on");
   setState("over");
   renderModeSelect(); // per-mode best labels / chip reflect the new record
+  renderQuest(); // SB-053: hide the run chain chip
   els.overlayTitle.textContent = "TIME UP";
   els.overlayText.innerHTML = "";
   els.runStats.hidden = true;           // no stat wall (§3.7)
@@ -1009,6 +1020,7 @@ function endRun() {
   if (els.yourRank) els.yourRank.hidden = true;
   void settleOnlineRun(lastRunScore, lastRunSeconds);
   renderResults(prevBest, prevSplits); // headline, splits, gear pick, next-unlock bar
+  if (questBonus > 0 && els.resDelta) els.resDelta.textContent += ` · quest +${questBonus}◆`;
   els.overlay.classList.remove("hidden");
   sfx("gameOver");
 }
@@ -1038,6 +1050,7 @@ function goMenu() {
   clearTransientInput();
   resetRun();
   setState("menu");
+  renderQuest(); // SB-053: chain chip hidden in the menu
   els.pauseOverlay.classList.add("hidden");
   els.overlayTitle.textContent = "Fly, hero.";
   els.overlayText.innerHTML = modeDef().blurb;
@@ -1143,6 +1156,7 @@ world.onRing = (ring) => {
   recordContractEvent("ring");
   tryFx("ringShatter", pos, ringHex); // SB-025 x SB-027: torus fragments on pickup
   sfx("pickup", link);
+  comicRingWord(); // SB-053: ZING! comic burst
 };
 world.onSmash = (item) => {
   if (!item || item._scored || state !== "playing") return;
@@ -1155,6 +1169,7 @@ world.onSmash = (item) => {
   else { try { fx.shockwave?.(pos, 0xffb020); } catch {} try { fx.kick?.(0.35); } catch {} }
   addShake(0.2);
   sfx("smash");
+  comicSmashWord(pos); // SB-053: POW! + quest step
 };
 world.onRescue = (d) => {
   if (!d || d._scored || state !== "playing") return;
@@ -1165,6 +1180,7 @@ world.onRescue = (d) => {
   recordContractEvent("rescue");
   try { fx.shockwave?.(pos, 0x7cfc9a); } catch {}
   sfx("rescue");
+  comicRescueWord(pos); // SB-053: BAM! + quest step
 };
 
 hero.onEvent = (kind, data) => {
@@ -1204,6 +1220,570 @@ hero.onEvent = (kind, data) => {
     if (typeof sound.nearMiss === "function") sfx("nearMiss"); else sfx("pickup", link);
   }
 };
+
+/* ============================================================================
+   SB-053: COMIC ACTION VERBS - rooftop land / run / jump, citizen rescue,
+   3-step quest chain, comic post preset and POW bursts.
+   This file is SB-053's only owned file, so every cross-file call is guarded:
+   the game must run standalone on v0.11 modules and light up when the R3
+   comic modules land (contracts from SB-049/050/051/052):
+     world.citizens[]                  pooled { pos, radius, id, state }
+     world.onCitizen(citizen)          fired once by the world on rescue
+     world.setQuestTarget({pos,kind}|null)   one floating comic marker
+     hero.grounded, hero.land(), hero.jump()  ground verbs (read-only bool)
+     post.setComic(presetOrNull), post.setFilter(id), post.filter
+     .pow element: class "show" + data-word  (comic HUD burst contract)
+   ========================================================================== */
+
+/* ---------------- Ground probe: collideSphere down + collider tops ----------------
+   hero.position is the body centre (hero.js collision radius 0.85). A floor is
+   "under" the hero when either an AABB top sits below it inside reach, or a
+   small sphere dropped below the body is pushed back up by a horizontal-ish
+   surface. The same probe is used for landing, running and walking off edges. */
+const GROUND = Object.freeze({
+  PROBE_R: 0.28, PROBE_DROP: 1.15, REACH: 1.45, FOOT_PAD: 0.45, SNAP_UP: 0.2,
+  STAND: 0.92, LAND_GAP: 1.3, LEAVE_GAP: 1.25,
+  LAND_MAX_VY: 1.0, LAND_MAX_SPEED: 42, LAND_SOFT_SPEED: 22,
+  COYOTE: 0.35, JUMP_VY: 12.5, JUMP_FORWARD: 3.5, MAX_RUN: 26, DUST_GAP: 0.14,
+});
+let groundMode = false, groundY = 0, coyoteT = 0, jumpQueued = false;
+let landCount = 0, jumpCount = 0, runDustT = 0;
+const _gProbe = new THREE.Vector3();
+const _gNormal = new THREE.Vector3();
+const _groundInput = { ix: 0, iy: 0, boost: false, brake: false, dash: false };
+
+function floorUnder(pos) {
+  let floor = null;
+  const reach = GROUND.REACH;
+  try {
+    for (const c of world.colliders || []) {
+      if (!c || !c.min || !c.max) continue;
+      if (pos.x < c.min.x - GROUND.FOOT_PAD || pos.x > c.max.x + GROUND.FOOT_PAD) continue;
+      if (pos.z < c.min.z - GROUND.FOOT_PAD || pos.z > c.max.z + GROUND.FOOT_PAD) continue;
+      const top = c.max.y;
+      if (!Number.isFinite(top)) continue;
+      if (top > pos.y + GROUND.SNAP_UP) continue;   // it is a wall beside us, not a floor
+      if (top < pos.y - reach) continue;            // too far below
+      if (floor === null || top > floor) floor = top;
+    }
+  } catch {}
+  if (typeof world.collideSphere === "function") {
+    _gProbe.copy(pos); _gProbe.y -= GROUND.PROBE_DROP;
+    _gNormal.set(0, 1, 0);
+    try {
+      if (world.collideSphere(_gProbe, GROUND.PROBE_R, _gNormal) && _gNormal.y > 0.6) {
+        const fy = _gProbe.y - GROUND.PROBE_R; // pushed to top + radius: recover the top
+        if (fy <= pos.y + GROUND.SNAP_UP && (floor === null || fy > floor)) floor = fy;
+      }
+    } catch {}
+  }
+  if (pos.y <= reach && (floor === null || floor < 0)) floor = 0; // street plane
+  return floor;
+}
+
+function resetGround() {
+  groundMode = false; groundY = 0; coyoteT = 0; jumpQueued = false; runDustT = 0;
+  landCount = 0; jumpCount = 0;
+}
+
+function beginGround(floor) {
+  groundMode = true; groundY = floor; coyoteT = 0; landCount++;
+  hero.position.y = floor + GROUND.STAND;
+  hero.velocity.y = 0;
+  if (typeof hero.land === "function") { try { hero.land(); } catch {} }
+  try { hero.grounded = true; } catch {} // read-only on SB-051: land() owns it there
+  _gProbe.set(hero.position.x, floor + 0.1, hero.position.z);
+  try { fx.burst(_gProbe, 0xffffff, 14, 5); } catch {}
+  if (!trySound("land")) sfx("ui");
+}
+
+function leaveGround() {
+  if (!groundMode) return;
+  groundMode = false; coyoteT = GROUND.COYOTE;
+  try { hero.grounded = false; } catch {}
+}
+
+function doGroundJump() {
+  let ok = true;
+  const heroJump = typeof hero.jump === "function";
+  if (heroJump) { try { ok = hero.jump() !== false; } catch { ok = true; } }
+  if (!ok) return false;
+  jumpCount++;
+  // SB-051 owns the vertical spring when its verb exists; the v0.11 hero has
+  // no ground model, so main supplies the hop. Forward carry helps both.
+  if (!heroJump) hero.velocity.y = Math.max(hero.velocity.y, GROUND.JUMP_VY);
+  hero.velocity.addScaledVector(hero.forward, GROUND.JUMP_FORWARD);
+  groundMode = false; coyoteT = GROUND.COYOTE;
+  try { hero.grounded = false; } catch {}
+  _gProbe.set(hero.position.x, Math.max(0.1, hero.position.y - GROUND.STAND + 0.1), hero.position.z);
+  try { fx.burst(_gProbe, 0xa5f3fc, 18, 7); } catch {}
+  if (!trySound("jump")) sfx("dash");
+  return true;
+}
+
+function tryLand(input) {
+  if (groundMode || coyoteT > 0 || state !== "playing") return false;
+  if (input?.boost) return false;
+  const v = hero.velocity;
+  if (v.y > GROUND.LAND_MAX_VY && !input?.brake) return false;
+  if (Math.hypot(v.x, v.z) > GROUND.LAND_MAX_SPEED && !input?.brake) return false;
+  // Deliberate touchdown only: brake, a real descent, or slow flight. A fast
+  // level skim over a roof must stay flight (fun-loop first).
+  if (!(input?.brake || v.y < -1.5 || Math.hypot(v.x, v.z) < GROUND.LAND_SOFT_SPEED)) return false;
+  const floor = floorUnder(hero.position);
+  if (floor === null) return false;
+  if (hero.position.y - floor > GROUND.LAND_GAP) return false;
+  beginGround(floor);
+  return true;
+}
+
+// Called before hero.update: resolves the landing/jump edges and hands hero.js
+// the SAME frozen intent vector (iy is zeroed on foot: up = jump, not climb).
+function groundStep(dt, input) {
+  const wantJump = jumpQueued || !!input?.dash;
+  jumpQueued = false;
+  if (coyoteT > 0) coyoteT = Math.max(0, coyoteT - dt);
+  if (groundMode) {
+    const floor = floorUnder(hero.position);
+    if (floor === null || hero.position.y - floor > GROUND.LEAVE_GAP) leaveGround();
+  } else {
+    tryLand(input);
+  }
+  if (groundMode) {
+    if (wantJump && doGroundJump()) {
+      // Takeoff frame: no dash (Space was the jump), but keep the held
+      // direction so W keeps climbing after the hop.
+      _groundInput.ix = input?.ix || 0; _groundInput.iy = input?.iy || 0;
+      _groundInput.boost = !!input?.boost; _groundInput.brake = !!input?.brake; _groundInput.dash = false;
+      return { input: _groundInput, grounded: false };
+    }
+    _groundInput.ix = input?.ix || 0; _groundInput.iy = 0;
+    _groundInput.boost = false; _groundInput.brake = !!input?.brake; _groundInput.dash = false;
+    return { input: _groundInput, grounded: true };
+  }
+  return { input, grounded: false };
+}
+
+// Called after hero.update: keep the run glued to the roof, cap the run speed
+// and kick up dust. Walking off the edge hands control back to flight.
+// When SB-051 is present (hero.land is its verb) the hero owns its grounded
+// vertical spring, so main only catches a sink-through; the v0.11 hero has no
+// ground model and gets the hard pin.
+function groundPin(dt) {
+  if (!groundMode) return;
+  const floor = floorUnder(hero.position);
+  if (floor === null || hero.position.y - floor > GROUND.LEAVE_GAP) { leaveGround(); return; }
+  groundY = floor;
+  if (typeof hero.land === "function") {
+    if (hero.position.y < floor + 0.5) hero.position.y = floor + GROUND.STAND; // safety only
+  } else {
+    hero.position.y = floor + GROUND.STAND;
+    if (hero.velocity.y < 0) hero.velocity.y = 0;
+  }
+  const hs = Math.hypot(hero.velocity.x, hero.velocity.z);
+  if (hs > GROUND.MAX_RUN) {
+    const k = GROUND.MAX_RUN / hs;
+    hero.velocity.x *= k; hero.velocity.z *= k;
+  }
+  runDustT += dt;
+  if (hs > 7 && runDustT >= GROUND.DUST_GAP) {
+    runDustT = 0;
+    _gProbe.set(hero.position.x, floor + 0.08, hero.position.z);
+    try { fx.burst(_gProbe, 0xffffff, 3, 2); } catch {}
+  }
+}
+
+/* ---------------- POW bursts (comic HUD contract) ----------------
+   SB-052 owns the .pow element and its styles; main owns the class contract:
+   add "show" + data-word for ~0.7 s. If the element is missing (standalone
+   v0.11) main creates one and applies a local fallback look ONLY when no
+   ".pow" stylesheet rule exists, so the comic CSS always wins when it lands. */
+const POW_MS = 680;
+const POW_WORDS = Object.freeze({ ring: "ZING!", smash: "POW!", rescue: "BAM!", citizen: "SAFE!", quest: "KAPOW!" });
+const fallbackStyled = new WeakSet();
+let powEl = null, powTimer = 0, powShows = 0;
+
+function reducedMotionNow() {
+  try { if (matchMedia("(prefers-reduced-motion: reduce)").matches) return true; } catch {}
+  return document.body.classList.contains("reduce-motion");
+}
+
+function styleRuleExists(cls) {
+  const needle = `.${cls}`;
+  try {
+    for (const sheet of document.styleSheets) {
+      let rules = null;
+      try { rules = sheet.cssRules; } catch { continue; }
+      if (!rules) continue;
+      for (const rule of rules) {
+        if (rule.selectorText && rule.selectorText.includes(needle)) return true;
+        const inner = rule.cssRules;
+        if (inner) for (const r of inner) if (r.selectorText && r.selectorText.includes(needle)) return true;
+      }
+    }
+  } catch {}
+  return false;
+}
+
+function styleFallback(el, cls, css) {
+  if (!el || styleRuleExists(cls)) return false;
+  el.style.cssText = css;
+  fallbackStyled.add(el);
+  return true;
+}
+
+function ensurePow() {
+  if (powEl && powEl.isConnected) return powEl;
+  powEl = document.querySelector(".pow");
+  if (!powEl) {
+    powEl = document.createElement("div");
+    powEl.className = "pow";
+    powEl.setAttribute("aria-hidden", "true");
+    document.body.append(powEl);
+  }
+  styleFallback(powEl, "pow", [
+    "position:fixed", "left:50%", "top:34%", "z-index:45", "pointer-events:none",
+    "font:900 italic clamp(42px,8vw,88px)/0.9 'Arial Black',system-ui,sans-serif",
+    "letter-spacing:.02em", "color:#ffe14d", "-webkit-text-stroke:3px #141414",
+    "text-shadow:4px 4px 0 #141414,8px 8px 0 rgba(20,20,20,.25)",
+    "transform:translate(-50%,-50%) rotate(-7deg) scale(.55)", "opacity:0",
+    "transition:opacity .07s linear,transform .18s cubic-bezier(.2,1.6,.4,1)",
+  ].join(";"));
+  return powEl;
+}
+
+function powWord(word) {
+  const el = ensurePow();
+  if (!el) return false;
+  const w = String(word || POW_WORDS.smash).toUpperCase();
+  el.dataset.word = w;
+  el.textContent = w;
+  el.classList.remove("show");
+  void el.offsetWidth; // restart the pop
+  el.classList.add("show");
+  if (fallbackStyled.has(el)) {
+    const reduced = reducedMotionNow();
+    el.style.opacity = "1";
+    el.style.transform = reduced ? "translate(-50%,-50%) rotate(-7deg)" : "translate(-50%,-50%) rotate(-7deg) scale(1)";
+  }
+  clearTimeout(powTimer);
+  powTimer = setTimeout(() => {
+    el.classList.remove("show");
+    if (fallbackStyled.has(el)) {
+      el.style.opacity = "0";
+      el.style.transform = "translate(-50%,-50%) rotate(-7deg) scale(.55)";
+    }
+  }, POW_MS);
+  powShows++;
+  return true;
+}
+
+/* ---------------- Citizen-safe HUD bubble ---------------- */
+let citizenBubble = null, citizenBubbleTimer = 0, citizenBubbleShows = 0;
+function showCitizenBubble(text = "CITIZEN SAFE!") {
+  if (!citizenBubble || !citizenBubble.isConnected) {
+    citizenBubble = document.querySelector(".citizen-bubble");
+    if (!citizenBubble) {
+      citizenBubble = document.createElement("div");
+      citizenBubble.className = "citizen-bubble";
+      citizenBubble.setAttribute("aria-live", "polite");
+      document.body.append(citizenBubble);
+    }
+    styleFallback(citizenBubble, "citizen-bubble", [
+      "position:fixed", "left:50%", "top:22%", "z-index:44", "pointer-events:none",
+      "transform:translateX(-50%) rotate(-3deg) scale(.9)", "opacity:0",
+      "background:#ffe14d", "color:#141414", "border:4px solid #141414", "border-radius:14px",
+      "padding:10px 18px", "font:900 22px/1 'Arial Black',system-ui,sans-serif",
+      "letter-spacing:.06em", "box-shadow:5px 5px 0 #141414",
+      "transition:opacity .12s linear,transform .18s cubic-bezier(.2,1.6,.4,1)",
+    ].join(";"));
+  }
+  citizenBubble.textContent = text;
+  citizenBubble.classList.remove("show");
+  void citizenBubble.offsetWidth;
+  citizenBubble.classList.add("show");
+  if (fallbackStyled.has(citizenBubble)) {
+    citizenBubble.style.opacity = "1";
+    citizenBubble.style.transform = "translateX(-50%) rotate(-3deg) scale(1)";
+  }
+  clearTimeout(citizenBubbleTimer);
+  citizenBubbleTimer = setTimeout(() => {
+    citizenBubble?.classList.remove("show");
+    if (citizenBubble && fallbackStyled.has(citizenBubble)) {
+      citizenBubble.style.opacity = "0";
+      citizenBubble.style.transform = "translateX(-50%) rotate(-3deg) scale(.9)";
+    }
+  }, 1500);
+  citizenBubbleShows++;
+}
+
+/* ---------------- 3-step run quest chain ----------------
+   rescue 1 citizen -> smash 2 billboards -> reach the boss gate.
+   SB-050 renders the in-world marker through setQuestTarget; when the world
+   has no marker API main draws its own small comic arrow so the chain is
+   readable standalone. Completing all three opens the boss gate early and
+   banks a shard bonus at results. */
+const QUEST_STEPS = Object.freeze([
+  { kind: "citizen", label: "RESCUE A CITIZEN", target: 1 },
+  { kind: "smash", label: "SMASH 2 BILLBOARDS", target: 2 },
+  { kind: "boss", label: "REACH THE BOSS GATE", target: 1 },
+]);
+const QUEST_SHARD_BONUS = 25;
+let quest = null, questShardBonus = 0, questDoneAt = 0, questMarkerTimer = 0, lastQuestMarker = null;
+let questChip = null, questChipText = "", questAdvances = 0, questCompletions = 0;
+
+function worldList(name) {
+  try { const v = world?.[name]; return Array.isArray(v) ? v : []; } catch { return []; }
+}
+function activeTargetPos(rec) {
+  if (!rec) return null;
+  const st = typeof rec.state === "string" ? rec.state.toLowerCase() : "";
+  if (rec.taken || /safe|done|rescue|complete/.test(st)) return null;
+  return itemPos(rec);
+}
+function nearestTarget(list) {
+  let best = null, bestD = Infinity;
+  for (const rec of list) {
+    const p = activeTargetPos(rec);
+    if (!p) continue;
+    const d = p.distanceToSquared(hero.position);
+    if (d < bestD) { bestD = d; best = rec; }
+  }
+  return best;
+}
+function bossGatePos() {
+  try {
+    const g = world?._gatewayMesh?.position;
+    if (g && Number.isFinite(g.x)) return g;
+    const b = world?.boss?.pos;
+    if (b && Number.isFinite(b.x)) return b;
+  } catch {}
+  return null;
+}
+function questStepLabel(step = QUEST_STEPS[quest?.step]) {
+  if (!step) return "";
+  if (step.kind === "citizen" && !worldList("citizens").length) return "RESCUE A DRONE";
+  return step.label;
+}
+function questMarkerSpec() {
+  if (!quest || quest.done) return null;
+  const step = QUEST_STEPS[quest.step];
+  if (!step) return null;
+  if (step.kind === "citizen") {
+    const c = nearestTarget(worldList("citizens"));
+    if (c) return { pos: itemPos(c), kind: "citizen" };
+    const d = nearestTarget(worldList("drones"));
+    if (d) return { pos: itemPos(d), kind: "drone" };
+    return null;
+  }
+  if (step.kind === "smash") {
+    const s = nearestTarget(worldList("smashables"));
+    return s ? { pos: itemPos(s), kind: "ring" } : null;
+  }
+  const gp = bossGatePos();
+  return gp ? { pos: gp, kind: "boss" } : null;
+}
+
+// Main-owned fallback marker (only drawn when world.setQuestTarget is absent).
+let questMarker3d = null, questMarkerTime = 0;
+const _questMarkerBase = new THREE.Vector3();
+function ensureQuestMarker3d() {
+  if (questMarker3d) return questMarker3d;
+  const group = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffe14d, transparent: true, opacity: 1, depthWrite: false });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.18, 8, 28), mat);
+  ring.rotation.x = Math.PI / 2;
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.2, 4), mat);
+  arrow.position.y = -1.7; arrow.rotation.x = Math.PI; // point down at the target
+  group.add(ring, arrow);
+  group.visible = false;
+  scene.add(group);
+  return (questMarker3d = group);
+}
+function setQuestMarker(target) {
+  let apiOk = false;
+  if (typeof world.setQuestTarget === "function") {
+    try {
+      world.setQuestTarget(target ? { pos: target.pos, kind: target.kind } : null);
+      apiOk = true;
+    } catch { apiOk = false; }
+  }
+  const marker = ensureQuestMarker3d();
+  const showFallback = !apiOk && !!target?.pos && state === "playing";
+  if (showFallback) {
+    _questMarkerBase.copy(target.pos);
+    marker.position.copy(_questMarkerBase); marker.position.y += 3;
+    marker.visible = true;
+    try {
+      const hex = target.kind === "boss" ? 0xff6b6b : target.kind === "citizen" ? 0x7cfc9a : 0xffe14d;
+      marker.children[0].material.color.set(hex);
+    } catch {}
+  } else if (!apiOk) {
+    marker.visible = false;
+  }
+  lastQuestMarker = target?.pos
+    ? { kind: target.kind, pos: [target.pos.x, target.pos.y, target.pos.z] }
+    : null;
+  return apiOk || !!target?.pos;
+}
+function refreshQuestMarker(force = false) {
+  const spec = questMarkerSpec();
+  // Re-sending an unchanged target every 0.8 s would restart SB-050's marker
+  // pop; only push when the target is new or has moved.
+  if (!force && spec?.pos && lastQuestMarker && spec.kind === lastQuestMarker.kind) {
+    const lp = lastQuestMarker.pos;
+    if (Math.abs(spec.pos.x - lp[0]) < 0.75 && Math.abs(spec.pos.y - lp[1]) < 0.75 && Math.abs(spec.pos.z - lp[2]) < 0.75) return true;
+  }
+  return setQuestMarker(spec);
+}
+
+function ensureQuestChip() {
+  if (questChip && questChip.isConnected) return questChip;
+  questChip = document.querySelector(".quest-chip");
+  if (!questChip) {
+    questChip = document.createElement("div");
+    questChip.className = "quest-chip";
+    questChip.setAttribute("aria-live", "polite");
+    document.body.append(questChip);
+  }
+  styleFallback(questChip, "quest-chip", [
+    "position:fixed", "left:14px", "top:86px", "z-index:30", "pointer-events:none",
+    "transform:rotate(-2deg)", "background:#fff", "color:#141414",
+    "border:3px solid #141414", "border-radius:10px", "padding:6px 10px",
+    "font:900 13px/1.15 'Arial Black',system-ui,sans-serif", "letter-spacing:.04em",
+    "box-shadow:4px 4px 0 #141414", "opacity:0", "transition:opacity .15s linear",
+  ].join(";"));
+  return questChip;
+}
+function renderQuest() {
+  const chip = ensureQuestChip();
+  if (!chip) return;
+  const step = quest && !quest.done ? QUEST_STEPS[quest.step] : null;
+  const showDone = !!quest?.done && state === "playing" && performance.now() - questDoneAt < 2600;
+  const on = state === "playing" && !!quest && !quest.done;
+  chip.classList.toggle("on", on);
+  chip.classList.toggle("done", !!quest?.done);
+  const txt = showDone ? "QUEST COMPLETE!"
+    : step ? `QUEST ${quest.step + 1}/3 · ${questStepLabel(step)}${step.target > 1 ? ` ${Math.min(quest.progress, step.target)}/${step.target}` : ""}`
+      : "";
+  if (txt !== questChipText) { questChipText = txt; chip.textContent = txt; }
+  if (fallbackStyled.has(chip)) chip.style.opacity = (on || showDone) ? "1" : "0";
+}
+
+function resetQuest() {
+  quest = { step: 0, progress: 0, done: false };
+  questShardBonus = 0; questDoneAt = 0; questMarkerTimer = 0; lastQuestMarker = null;
+  refreshQuestMarker();
+  renderQuest();
+}
+function questEvent(kind, pos) {
+  if (!quest || quest.done || state !== "playing") return false;
+  const step = QUEST_STEPS[quest.step];
+  if (!step) return false;
+  const match = (step.kind === "citizen" && (kind === "citizen" || (kind === "drone" && !worldList("citizens").length)))
+    || (step.kind === "smash" && kind === "smash")
+    || (step.kind === "boss" && kind === "boss");
+  if (!match) return false;
+  quest.progress++;
+  if (quest.progress >= step.target) {
+    quest.step++;
+    quest.progress = 0;
+    questAdvances++;
+    if (quest.step >= QUEST_STEPS.length) completeQuest();
+    else {
+      popup(`NEXT: ${questStepLabel()}`, pos || null, "great");
+      refreshQuestMarker();
+    }
+  }
+  renderQuest();
+  return true;
+}
+function completeQuest() {
+  if (!quest || quest.done) return;
+  quest.done = true; questDoneAt = performance.now();
+  questShardBonus = QUEST_SHARD_BONUS;
+  questCompletions++;
+  score += 500;
+  popup(`QUEST COMPLETE! +500 · +${QUEST_SHARD_BONUS}◆`, null, "great");
+  powWord(POW_WORDS.quest);
+  sfx("pickup", 9);
+  try { fx.burst(hero.position, 0xffe14d, 40, 14); fx.shockwave?.(hero.position, 0xffe14d); } catch {}
+  // The full chain opens the boss gate early (the run's "spawn the boss" beat).
+  pacing.bossGate = true;
+  logPacingEvent("questGate");
+  try { world.setPacing?.({ bossGate: true }); } catch {}
+  refreshQuestMarker();
+  renderQuest();
+  setTimeout(() => renderQuest(), 2700);
+}
+function updateQuest(dt) {
+  if (questMarker3d && questMarker3d.visible) {
+    questMarkerTime += dt;
+    questMarker3d.rotation.y += dt * 2.0;
+    questMarker3d.position.y = _questMarkerBase.y + 3 + Math.sin(questMarkerTime * 3) * 0.25;
+  }
+  if (!quest || quest.done || state !== "playing") return;
+  questMarkerTimer += dt;
+  if (questMarkerTimer >= 0.8) { questMarkerTimer = 0; refreshQuestMarker(); }
+  const step = QUEST_STEPS[quest.step];
+  if (step?.kind === "boss") {
+    const gp = bossGatePos();
+    const reached = gp ? hero.position.distanceTo(gp) < 26 : false;
+    let bossHere = false;
+    try { bossHere = !!world?.boss?.active; } catch {}
+    if (reached || bossHere || bossDefeated) questEvent("boss", gp || hero.position);
+  }
+}
+
+/* ---------------- Citizen rescue (world.onCitizen) ---------------- */
+let citizenRescues = 0;
+function onCitizen(citizen) {
+  if (state !== "playing" || !citizen) return;
+  if (citizen._sbSafe) return; // award once even if a world re-fires
+  citizen._sbSafe = true;
+  try { citizen.state = "safe"; } catch {}
+  citizenRescues++;
+  const pos = itemPos(citizen) || hero.position;
+  const pts = Math.round(100 * Math.max(1, link) * scoreMult());
+  score += pts;
+  stats.rescues = (stats.rescues || 0) + 1;
+  try { fx.burst(pos, 0xffe14d, 30, 11); fx.shockwave?.(pos, 0xffe14d); } catch {}
+  try { sound.rescue?.(); } catch {}
+  popup(`CITIZEN SAFE +${pts}`, pos, "great");
+  powWord(POW_WORDS.citizen);
+  showCitizenBubble("CITIZEN SAFE!");
+  recordContractEvent("rescue");
+  questEvent("citizen", pos);
+  updateHUD();
+}
+try { world.onCitizen = onCitizen; } catch {}
+
+/* ---------------- Comic post preset (setComic) ----------------
+   "ink" is the default look at boot. Photo mode keeps it unless the selected
+   filter is a raw/clean one, so photo filters still layer over the ink grade. */
+let comicOn = false;
+function applyComic(preset) {
+  if (typeof post?.setComic !== "function") return false;
+  try {
+    post.setComic(preset || null);
+    comicOn = !!preset;
+    return true;
+  } catch { return false; }
+}
+function syncComicForPhoto() {
+  if (!post) return;
+  if (!photoMode) { if (!comicOn) applyComic("ink"); return; }
+  const filter = post.filter || null;
+  const raw = filter === "raw" || filter === "clean";
+  applyComic(raw ? null : "ink");
+}
+
+/* ---------------- Comic action events on the existing bridges ----------------
+   Ring / smash / rescue already flow through world.on* above; these wrappers
+   add the POW word and the quest progress without touching their scoring. */
+function comicRingWord() { powWord(POW_WORDS.ring); }
+function comicSmashWord(pos) { powWord(POW_WORDS.smash); questEvent("smash", pos); }
+function comicRescueWord(pos) { powWord(POW_WORDS.rescue); questEvent("drone", pos); }
 
 /* ============================================================================
    SB-042 CONTROL SPEC v4 - FROZEN INPUT CONTRACT (§2.2, do not change here)
@@ -1290,6 +1870,9 @@ addEventListener("keydown", (e) => {
   }
   if (!e.repeat && code === "KeyF") { enterPhotoMode(); return; }
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) && state === "playing") e.preventDefault();
+  // SB-053 ground verbs: on a rooftop Space/up is JUMP (consumed by groundStep
+  // before hero.update); in flight Space stays the only dash key.
+  if (!e.repeat && state === "playing" && (code === "Space" || code === "KeyW" || code === "ArrowUp")) jumpQueued = true;
   // §2.3: SPACE is the only dash key (Shift is boost, Ctrl is brake now).
   if (code === "Space") {
     if (!e.repeat && state === "playing") dashQueued = true;
@@ -1904,6 +2487,7 @@ function enterPhotoMode() {
   canvas.classList.add("photo-orbit");
   els.pauseOverlay?.classList.add("hidden"); // remembered via photoReturnState
   updatePhotoCamera();
+  syncComicForPhoto(); // SB-053: raw/clean filter clears ink; otherwise keep it
   sfx("ui");
 }
 function exitPhotoMode() {
@@ -1921,6 +2505,7 @@ function exitPhotoMode() {
   if (camera.fov !== _savedFov) { camera.fov = _savedFov; camera.updateProjectionMatrix(); }
   if (photoReturnState === "paused") els.pauseOverlay?.classList.remove("hidden");
   photoReturnState = null;
+  syncComicForPhoto(); // SB-053: leaving photo restores the ink preset
   clock.update(); // re-baseline: frozen wall-time must not jump the run (like resumeGame)
   sfx("ui");
 }
@@ -2984,7 +3569,9 @@ function frame() {
     updateOverdrive(dt); // SB-044: overdrive drain + thrust restore
     if (strikeQueued) { strikeQueued = false; doStrike(); } // SB-037: start before the hero steps
     const input = readInput(dt);
-    hero.update(dt, input, world);
+    const ground = groundStep(dt, input); // SB-053: rooftop land / run / jump edge
+    hero.update(dt, ground.input, world);
+    if (ground.grounded) groundPin(dt);    // SB-053: stay glued to the roof after hero physics
     updateRingCapture(); // SB-042: swept plane capture from the previous position (§2.5)
     // SB-021: input-layer brake authority. hero.js's air brake alone takes ~1s
     // from cruise; this extra damping is what makes braking stop in <0.6s while
@@ -2994,6 +3581,7 @@ function frame() {
     world.update(dt, t, hero.position);
     notePacingProgress(); // SB-045: first-smash / first-pursuer evidence
     updateBoss(dt); // SB-037: engagement edges, strike contact, slam/phase reactions
+    updateQuest(dt); // SB-053: 3-step chain marker + boss-gate step
     updateHazards(); // SB-020: reads world.hazards || [] (Storm Rush only)
     updatePursuers(dt); // SB-023 x SB-027: warn / hit / dodge reactions
     updateRainSplashes(dt); // SB-025 x SB-027: storm-quarter splashes
@@ -3008,7 +3596,7 @@ function frame() {
     checkPickups(dt);
     hero.position.x = THREE.MathUtils.clamp(hero.position.x, -world.bounds.x, world.bounds.x);
     hero.position.z = THREE.MathUtils.clamp(hero.position.z, -world.bounds.z - 40, world.bounds.z);
-    hero.position.y = THREE.MathUtils.clamp(hero.position.y, 1, world.bounds.top);
+    if (!groundMode) hero.position.y = THREE.MathUtils.clamp(hero.position.y, 1, world.bounds.top); // SB-053: a rooftop run owns its own y
     // SB-015: record this run's ghost at ~10 Hz (net.js throttles internally)
     // and race today's fetched ghost alongside via ghostAt(elapsed).
     try { online?.recordGhostSample(dt, hero); } catch {}
@@ -3412,6 +4000,57 @@ try {
       if (typeof world.onBossEvent === "function") world.onBossEvent("slam", rec);
       return { x: rec.pos.x, y: rec.pos.y, z: rec.pos.z, radius: rec.radius };
     },
+    // SB-053 QA: ground verbs, citizen rescue, quest chain, POW + comic post.
+    getAction: () => ({
+      grounded: groundMode, heroGrounded: (() => { try { return hero.grounded === true; } catch { return false; } })(),
+      floorY: groundY, gap: hero.position.y - groundY,
+      lands: landCount, jumps: jumpCount, coyoteT,
+      runSpeed: Math.hypot(hero.velocity.x, hero.velocity.z),
+      quest: quest ? {
+        step: quest.step, progress: quest.progress, done: quest.done,
+        label: questStepLabel(), bonus: questShardBonus,
+      } : null,
+      questAdvances, questCompletions, marker: lastQuestMarker,
+      citizens: worldList("citizens").length,
+      pow: { word: powEl?.dataset.word || null, shown: !!powEl?.classList.contains("show"), shows: powShows },
+      citizenBubble: { shown: !!citizenBubble?.classList.contains("show"), text: citizenBubble?.textContent || "", shows: citizenBubbleShows },
+      comic: { supported: typeof post?.setComic === "function", on: comicOn, filter: post?.filter || null, photo: photoMode },
+      pacing: { ...pacing },
+    }),
+    pressJump: () => { jumpQueued = true; return true; },
+    firePow: (word) => powWord(word || POW_WORDS.smash),
+    rescueCitizenQa: (i = 0) => {
+      const c = worldList("citizens")[Number(i) || 0];
+      if (!c || typeof world.onCitizen !== "function") return false;
+      world.onCitizen(c);
+      return true;
+    },
+    setPhotoFilterQa: (id) => {
+      try { post?.setFilter?.(id ?? null); } catch {}
+      syncComicForPhoto();
+      return { filter: post?.filter || null, comic: (() => { try { return post?.comic ?? null; } catch { return null; } })(), on: comicOn };
+    },
+    setComicQa: (preset) => {
+      const ok = applyComic(preset);
+      return { ok, on: comicOn, comic: (() => { try { return post?.comic ?? null; } catch { return null; } })() };
+    },
+    questQa: (kind) => questEvent(kind || "citizen", hero.position),
+    refreshMarkerQa: () => refreshQuestMarker(),
+    holdComicQa: (ms = 12000) => {
+      // Screenshot staging: keep the POW/bubble beat on screen past the slow
+      // headless capture. Pure timer re-arm; no game logic changes.
+      const hold = Math.max(1000, Math.min(60000, Number(ms) || 12000));
+      clearTimeout(powTimer); clearTimeout(citizenBubbleTimer);
+      powTimer = setTimeout(() => {
+        powEl?.classList.remove("show");
+        if (powEl && fallbackStyled.has(powEl)) { powEl.style.opacity = "0"; powEl.style.transform = "translate(-50%,-50%) rotate(-7deg) scale(.55)"; }
+      }, hold);
+      citizenBubbleTimer = setTimeout(() => {
+        citizenBubble?.classList.remove("show");
+        if (citizenBubble && fallbackStyled.has(citizenBubble)) { citizenBubble.style.opacity = "0"; citizenBubble.style.transform = "translateX(-50%) rotate(-3deg) scale(.9)"; }
+      }, hold);
+      return hold;
+    },
   };
 } catch {}
 
@@ -3427,4 +4066,6 @@ renderModeSelect();
 renderContractSelect();
 if (els.onlinePanel) els.onlinePanel.hidden = false; // SB-044: the daily board lives in the menu
 void refreshLeaderboard();
+applyComic("ink"); // SB-053: comic-ink post preset by default (no-op until SB-049 lands)
+ensurePow();       // SB-053: the .pow contract element exists from boot (adopts SB-052's)
 frame();
