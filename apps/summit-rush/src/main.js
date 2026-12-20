@@ -572,6 +572,9 @@ requestAnimationFrame(frame);
 // Debug handle for tooling and tests (harmless in production).
 window.__summitRush = {
   player,
+  camera,
+  chase,
+  get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },
   get map() { return currentMap; },
