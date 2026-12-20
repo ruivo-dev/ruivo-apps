@@ -3324,9 +3324,30 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // Flight, carry and storm rules never read this state (see meta.js).
   let equippedTrailHex = null;
   const trailTint = new THREE.Color();
+
+  // LD-068 field notes: discovering a landmark or structure leaves a line of
+  // lore in the save (paid once). The toast is delayed so it does not stomp
+  // the discovery message that just fired.
+  const FIELD_NOTES = [
+    "The valley remembers every light you carry.",
+    "Moss grows where the river once turned.",
+    "The shrines are older than the season they wear.",
+    "A warm wind means the storm is circling back.",
+    "Somewhere under the ridge, a bell is still ringing.",
+    "The flying houses tie themselves to the tallest stones.",
+    "Pilots say the sky beyond the summit is quiet.",
+    "Every postcard is a place that missed you.",
+  ];
+  function fieldNoteFor(id) {
+    const text = String(id || "");
+    let h = 0;
+    for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
+    return FIELD_NOTES[h % FIELD_NOTES.length];
+  }
   const meta = createMetaProgression({
     onLoadout: () => {
       applyMetaLoadout();
+      applyUpgrades();
       online.markSaveDirty();
     },
     onOpen: () => {
@@ -3350,6 +3371,24 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     refreshGhostSkin();
   }
   applyMetaLoadout();
+
+  // LD-068 gameplay upgrades: keep the stock flight numbers, then apply the
+  // capped multipliers bought in the hangar. Re-applied on every loadout
+  // change so a purchase lands immediately.
+  const FLIGHT_STOCK = { ...FLIGHT };
+  let upgradeTurn = 1;
+  function applyUpgrades() {
+    const up = meta.state.upgradeStats();
+    FLIGHT.thrust = FLIGHT_STOCK.thrust * up.thrust;
+    FLIGHT.reverseThrust = FLIGHT_STOCK.reverseThrust * up.thrust;
+    FLIGHT.strafeThrust = FLIGHT_STOCK.strafeThrust * up.thrust;
+    FLIGHT.maxSpeed = FLIGHT_STOCK.maxSpeed * up.speed;
+    FLIGHT.maxBoostSpeed = FLIGHT_STOCK.maxBoostSpeed * up.speed;
+    FLIGHT.verticalThrust = FLIGHT_STOCK.verticalThrust * up.lift;
+    upgradeTurn = up.turn;
+  }
+  applyUpgrades();
+
   if (window.__lumenDebug) window.__lumenDebug.meta = meta;
 
   // ---------- Cloud save + daily board (LD-008) ----------
@@ -4173,9 +4212,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
     if (started) {
       // Aim first: `look` is a per-frame angular delta in radians.
-      const yawStep = -input.look.x;
+      const yawStep = -input.look.x * upgradeTurn;
       yaw += yawStep;
-      pitch = clamp(pitch + input.look.y, FLIGHT.pitchMin, FLIGHT.pitchMax);
+      pitch = clamp(pitch + input.look.y * upgradeTurn, FLIGHT.pitchMin, FLIGHT.pitchMax);
       yawRate = damp(yawRate, dt > 0 ? yawStep / dt : 0, 10, dt);
 
       // Smooth translation intent so taps ease in and out.
@@ -4352,6 +4391,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       online.markSaveDirty();
       if (found[i].bloom) blooms++;
       if (found[i].kind === "delivery") playDeliveryChime(found[i]);
+      if ((found[i].kind === "landmark" || found[i].kind === "structure") && found[i].id) {
+        const note = meta.collectFragment("note:" + found[i].id);
+        if (note) {
+          const line = fieldNoteFor(found[i].id);
+          setTimeout(() => meta.showToast("Field note \u00b7 +" + note.lumen, line), 1400);
+        }
+      }
       if (found[i].kind === "payout") {
         // LD-031: a bloomed chapter pays lights into the score chip.
         score += found[i].lights || 0;

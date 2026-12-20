@@ -1,0 +1,81 @@
+// The three starting classes.
+
+export const CLASSES = {
+  warden: {
+    id: "warden",
+    name: "Warden",
+    role: "Bulwark",
+    glyph: "⛨",
+    color: 0xffb454,
+    css: "#ffb454",
+    blurb:
+      "A heavy blade and heavier armor. Walks into the dark so others do not have to.",
+    hp: 130,
+    speed: 185,
+    damage: 20,
+    attackRate: 1.4,
+    range: 100,
+    arc: 2.3,
+    attackStyle: "melee",
+    dashCd: 1100,
+    abilityCd: 7000,
+    base: { damageReduction: 0.15 },
+    passive: { name: "Ironhide", desc: "Takes 15% less damage." },
+    ability: {
+      name: "Shockwave",
+      desc: "Slams the ground, damaging and stunning everything nearby.",
+    },
+  },
+  strider: {
+    id: "strider",
+    name: "Strider",
+    role: "Skirmisher",
+    glyph: "➶",
+    color: 0x5eead4,
+    css: "#5eead4",
+    blurb:
+      "Fast feet, faster bolts. Never in the same place twice.",
+    hp: 85,
+    speed: 245,
+    damage: 11,
+    attackRate: 2.2,
+    range: 520,
+    attackStyle: "ranged",
+    projectileSpeed: 660,
+    dashCd: 750,
+    abilityCd: 6000,
+    base: { critChance: 0.1 },
+    passive: { name: "Featherstep", desc: "Shorter dash cooldown." },
+    ability: {
+      name: "Dagger Fan",
+      desc: "Hurls a fan of piercing daggers.",
+    },
+  },
+  emberwright: {
+    id: "emberwright",
+    name: "Emberwright",
+    role: "Hexwright",
+    glyph: "✦",
+    color: 0xf472b6,
+    css: "#f472b6",
+    blurb:
+      "Feeds the vault's old fires. Everything burns eventually.",
+    hp: 75,
+    speed: 205,
+    damage: 22,
+    attackRate: 1.0,
+    range: 480,
+    attackStyle: "homing",
+    projectileSpeed: 430,
+    dashCd: 1000,
+    abilityCd: 8000,
+    base: { splash: 38, burn: 4 },
+    passive: { name: "Kindled", desc: "Attacks splash and set enemies burning." },
+    ability: {
+      name: "Cinder Nova",
+      desc: "Unleashes a ring of burning embers.",
+    },
+  },
+};
+
+export const CLASS_LIST = Object.values(CLASSES);

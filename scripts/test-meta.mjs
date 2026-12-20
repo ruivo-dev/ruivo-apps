@@ -19,6 +19,7 @@ import {
   mergeSaves,
   sameSaveBlob,
   createMetaState,
+  UPGRADES,
   createMetaProgression,
 } from "../apps/lumen-drift/meta.js";
 import { REGION_IDS } from "../apps/lumen-drift/world.js";
@@ -38,10 +39,17 @@ const keys = ITEMS.map(itemKey);
 assert.equal(new Set(keys).size, keys.length, "item keys are unique");
 assert.equal(ITEM_BY_KEY.size, ITEMS.length);
 for (const item of ITEMS) {
-  assert.ok(["skin", "trail", "postcard"].includes(item.kind), `${item.name} has a known kind`);
+  assert.ok(["skin", "trail", "postcard", "upgrade"].includes(item.kind), `${item.name} has a known kind`);
   assert.ok(item.name && item.desc, `${item.name} is labelled`);
   assert.ok(Number.isFinite(item.cost) && item.cost >= 0, `${item.name} has a sane cost`);
-  // Cosmetic only: no item may carry gameplay numbers (speed, carry, ...).
+  if (item.kind === "upgrade") {
+    // LD-068: upgrades deliberately carry capped gameplay numbers.
+    assert.ok(item.max >= 1 && item.costs.length === item.max, `${item.name} has a level curve`);
+    assert.deepEqual([...item.costs].sort((a, b) => a - b), item.costs, `${item.name} costs rise`);
+    assert.ok(Object.keys(item.effect).length > 0, `${item.name} has an effect`);
+    continue;
+  }
+  // Cosmetics: no item may carry gameplay numbers (speed, carry, ...).
   for (const banned of ["speed", "boost", "carry", "ability", "health", "damage", "radius", "multiplier"]) {
     assert.equal(banned in item, false, `${item.name} must not define ${banned}`);
   }
@@ -116,6 +124,69 @@ assert.equal(meta.addDistance(AWARDS.distanceStep * 2), AWARDS.distance * 2, "a 
 assert.equal(meta.snapshot().odometer, AWARDS.distanceStep * 3);
 assert.equal(meta.addDistance(-5), 0);
 assert.equal(meta.addDistance(NaN), 0);
+
+// ---------- Gameplay upgrades (LD-068) ----------
+{
+  const upMeta = createMetaState({ storage: fakeStorage(), now: () => 1000 });
+  const engine = UPGRADES.find((u) => u.id === "engine");
+  assert.equal(upMeta.upgradeLevel("engine"), 0);
+  assert.deepEqual(upMeta.upgradeStats(), { speed: 1, thrust: 1, turn: 1, lift: 1 });
+  const before = upMeta.snapshot().lumen;
+  upMeta.awardEvent({ kind: "delivery", lights: engine.costs[0] });
+  assert.equal(upMeta.canAfford("upgrade:engine"), true);
+  const first = upMeta.unlock("upgrade:engine");
+  assert.equal(first.level, 1);
+  assert.equal(first.paid, engine.costs[0]);
+  assert.equal(upMeta.snapshot().lumen, before);
+  assert.equal(upMeta.upgradeLevel("engine"), 1);
+  assert.ok(upMeta.upgradeStats().thrust > 1);
+  assert.ok(upMeta.upgradeStats().speed > 1);
+  assert.equal(upMeta.isOwned("upgrade:engine"), false, "not owned until max");
+  assert.equal(upMeta.unlock("upgrade:engine"), null, "cannot afford the next level");
+  for (let i = 0; i < 40; i++) upMeta.awardEvent({ kind: "payout" });
+  upMeta.unlock("upgrade:engine");
+  upMeta.unlock("upgrade:engine");
+  assert.equal(upMeta.upgradeLevel("engine"), 3);
+  assert.equal(upMeta.isOwned("upgrade:engine"), true);
+  assert.equal(upMeta.unlock("upgrade:engine"), null, "max level cannot be bought again");
+  assert.equal(upMeta.snapshot().upgrades.engine, 3);
+
+  // Levels survive a reload and merge by max across devices.
+  const reloadStore = fakeStorage();
+  const firstSession = createMetaState({ storage: reloadStore, now: () => 1000 });
+  firstSession.awardEvent({ kind: "delivery", lights: 100 });
+  firstSession.unlock("upgrade:rudder");
+  const secondSession = createMetaState({ storage: reloadStore, now: () => 1000 });
+  assert.equal(secondSession.upgradeLevel("rudder"), 1);
+  const merged = mergeSaves(
+    { lumen: 0, upgrades: { rudder: 1, lift: 2 } },
+    { lumen: 0, upgrades: { rudder: 3, lift: 1 } },
+  );
+  assert.equal(merged.upgrades.rudder, 3);
+  assert.equal(merged.upgrades.lift, 2);
+}
+
+// ---------- Field notes (LD-068 hero content) ----------
+{
+  const fragStore = fakeStorage();
+  const fragMeta = createMetaState({ storage: fragStore, now: () => 1000 });
+  assert.equal(fragMeta.hasFragment("note:beacon:1"), false);
+  const firstNote = fragMeta.collectFragment("note:beacon:1");
+  assert.equal(firstNote.lumen, AWARDS.fragment);
+  assert.equal(firstNote.count, 1);
+  assert.equal(fragMeta.hasFragment("note:beacon:1"), true);
+  assert.equal(fragMeta.collectFragment("note:beacon:1"), null, "a field note pays once");
+  assert.equal(fragMeta.collectFragment("bad id!"), null);
+  assert.ok(fragMeta.snapshot().fragments.includes("note:beacon:1"));
+  const reloadedNotes = createMetaState({ storage: fragStore, now: () => 1000 });
+  assert.equal(reloadedNotes.hasFragment("note:beacon:1"), true, "notes survive a reload");
+  const mergedNotes = mergeSaves(
+    { fragments: { "note:a": true } },
+    { fragments: { "note:b": true } },
+  );
+  assert.equal(mergedNotes.fragments["note:a"], true);
+  assert.equal(mergedNotes.fragments["note:b"], true, "notes merge across devices");
+}
 
 // ---------- Region postcards ----------
 assert.equal(meta.visitRegion("moss"), true);

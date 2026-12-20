@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="SKYBOUND — fly a caped hero through a neon canyon city. Dash, smash, rescue, combo. Classic 90s and Storm Rush 60s runs in your browser.">
+  <meta name="theme-color" content="#0b1220">
+  <title>SKYBOUND · apps.ruivo.dev</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-state="menu">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="scene-grade" aria-hidden="true"></div>
+
+  <!-- ============ HUD (§4.6 budget: 4 elements in flight) ============ -->
+  <div class="hud" aria-live="polite">
+    <div class="hud-flight-line">
+      <span class="hud-score" id="score">0</span>
+      <span class="hud-timer" id="timer">90s</span>
+    </div>
+    <!-- SB-044 run contract: one line + a thin progress arc under the clock -->
+    <div class="hud-contract" id="contract-line">
+      <span id="contract-text"></span>
+      <i class="hud-contract-bar"><b id="contract-fill"></b></i>
+    </div>
+
+    <!-- SB-037: Storm Warden fight HUD (engaged only; Storm Rush) -->
+    <div class="boss-hud" id="boss-hud" hidden>
+      <div class="boss-title-row">
+        <span class="boss-name">STORM WARDEN</span>
+        <span class="boss-phase-label" id="boss-phase">PHASE 1</span>
+      </div>
+      <div class="boss-bar" id="boss-bar" role="progressbar" aria-label="Storm Warden health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+        <div class="boss-fill" id="boss-fill"></div>
+      </div>
+      <div class="boss-pips" id="boss-pips" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    </div>
+  </div>
+
+  <!-- HUD 3/4: reticle with the flow arc + link numeral + dash pip -->
+  <div class="reticle" id="reticle" aria-hidden="true">
+    <svg viewBox="0 0 80 80">
+      <circle class="ret-track" cx="40" cy="40" r="27"></circle>
+      <circle class="ret-flow" id="flow-arc" cx="40" cy="40" r="27" pathLength="100"></circle>
+      <circle class="ret-dash-track" cx="40" cy="40" r="19"></circle>
+      <circle class="ret-dash" id="dash-pip" cx="40" cy="40" r="19" pathLength="100"></circle>
+    </svg>
+    <span class="ret-link" id="link-num"></span>
+  </div>
+  <!-- HUD 4/4: one contextual prompt, max 2 s -->
+  <div class="ctx-prompt" id="ctx-prompt" aria-live="polite"></div>
+  <!-- Ground proximity assist warning (below y=5), not a HUD element -->
+  <div class="ground-glow" id="ground-glow" aria-hidden="true"></div>
+  <!-- Touch-only pause affordance: a control, not a HUD readout -->
+  <button class="pause-fab" id="pause-fab" aria-label="Pause" type="button">II</button>
+
+  <div id="pops" aria-hidden="true"></div>
+
+  <!-- Touch controls: floating stick (left thumb) + boost/brake/dash/strike -->
+  <div class="touch-controls" aria-hidden="false">
+    <div id="stick"><div id="stick-knob"></div></div>
+    <button id="boost-btn" aria-label="Boost">BOOST</button>
+    <button id="brake-btn" aria-label="Air brake">BRK</button>
+    <button id="dash-btn" aria-label="Dash"><span>DASH</span></button>
+    <button id="strike-btn" aria-label="Strike"><span>STRIKE</span></button>
+  </div>
+
+  <!-- SB-017 photo mode bar (visible only while body.photo-mode; HUD hides then) -->
+  <div class="photo-bar" id="photo-bar">
+    <span class="photo-tag">📷 PHOTO</span>
+    <button id="photo-capture-btn" type="button">Capture PNG</button>
+    <button id="photo-resume-btn" class="ghost-btn" type="button">Resume</button>
+    <span class="photo-hint">Drag / right stick to orbit · Scroll / pinch / triggers to zoom · F or Esc to resume</span>
+  </div>
+  <div id="photo-flash" aria-hidden="true"></div>
+  <!-- SB-027: pursuit-drone proximity vignette (pulsed by JS, throttled) -->
+  <div id="pursuer-warning" aria-hidden="true"></div>
+
+  <!-- SB-037: boss slam telegraph danger, phase banner, victory overlay -->
+  <div id="boss-warning" aria-hidden="true">
+    <div class="bw-tag">⚠ <span id="boss-warning-count">SLAM</span></div>
+    <div class="bw-bar"><i id="boss-warning-fill"></i></div>
+  </div>
+  <div id="boss-banner" aria-live="assertive"></div>
+  <div id="boss-victory" aria-live="assertive" hidden>
+    <div class="bv-title">WARDEN DOWN</div>
+    <div class="bv-sub">+2000 · the storm breaks</div>
+  </div>
+
+  <!-- ============ MENU / GAME OVER ============ -->
+  <div class="overlay" id="overlay">
+    <div class="panel panel-menu">
+      <div class="brand">
+        <p class="brand-tag">NEON CANYON · FLIGHT TRIALS</p>
+        <div class="logo logo-hero" role="img" aria-label="SKYBOUND">
+          <span aria-hidden="true">S</span><span aria-hidden="true">K</span><span aria-hidden="true">Y</span><span aria-hidden="true">B</span><span aria-hidden="true">O</span><span aria-hidden="true">U</span><span aria-hidden="true">N</span><span aria-hidden="true">D</span>
+        </div>
+      </div>
+      <h1 id="overlay-title">Fly, hero.</h1>
+      <p id="overlay-text">Thread the rings. Skim the towers.<br>90 seconds. Keep the link alive.</p>
+
+      <!-- SB-020 mode selector (menu only; per-mode bests live in meta) -->
+      <div class="mode-select" id="mode-select" role="radiogroup" aria-label="Game mode">
+        <button type="button" class="mode-btn on" id="mode-classic" data-mode="classic" role="radio" aria-checked="true">
+          <span class="mode-ico" aria-hidden="true">✦</span>
+          <span class="mode-name">Classic</span>
+          <span class="mode-sub">90s · full city</span>
+          <span class="mode-best" id="mode-classic-best">BEST 0</span>
+        </button>
+        <button type="button" class="mode-btn storm" id="mode-storm" data-mode="storm" role="radio" aria-checked="false">
+          <span class="mode-ico" aria-hidden="true">⚡</span>
+          <span class="mode-name">Storm Rush</span>
+          <span class="mode-sub">60s · lightning</span>
+          <span class="mode-best" id="mode-storm-best">BEST 0</span>
+        </button>
+      </div>
+
+      <!-- SB-044 run contract: one objective per run, chosen at takeoff -->
+      <label class="contract-pick" for="contract-select">
+        <span>CONTRACT</span>
+        <select id="contract-select">
+          <option value="rings10">Thread 10 rings without a wall hit</option>
+          <option value="near5">5 near-misses in a row</option>
+          <option value="flow2">Fill FLOW to 100 twice</option>
+          <option value="rescue2">Rescue 2 drones</option>
+        </select>
+      </label>
+
+      <div class="run-stats" id="run-stats" hidden></div>
+
+      <!-- SB-044 results v2: huge score, ONE primary action (AGAIN), 3-card gear
+           pick, ghost splits, next-unlock bar. No shop, no stat wall, no shard math. -->
+      <div class="results-v2" id="results-v2" hidden>
+        <p class="res-run" id="res-run">RUN 1</p>
+        <div class="res-score" id="res-score">0</div>
+        <p class="res-delta" id="res-delta"></p>
+        <div class="res-splits" id="res-splits" aria-label="Ghost splits"></div>
+        <div class="gear-pick">
+          <div class="gear-head">
+            <span>CHOOSE GEAR</span>
+            <button type="button" class="gear-reroll" id="gear-reroll" hidden>REROLL ◆<span id="gear-charge">0</span></button>
+          </div>
+          <div class="gear-row" id="gear-row"></div>
+        </div>
+        <div class="unlock-bar">
+          <div class="unlock-line"><span id="unlock-name">Turbo Cape II</span><span id="unlock-pct">0%</span></div>
+          <div class="unlock-track"><i id="unlock-fill"></i></div>
+        </div>
+      </div>
+
+      <div class="shop" id="shop">
+        <div class="shop-head"><h2>Upgrades</h2><span class="shop-balance">◆ <span id="shop-shards">0</span></span></div>
+        <div class="shop-row" id="shop-row"></div>
+      </div>
+
+      <!-- SB-015 daily leaderboard (filled by net.js at game over; hidden in menu) -->
+      <div class="online-panel" id="online-panel" hidden>
+        <div class="online-head"><h2>Today&rsquo;s leaderboard</h2><span id="board-seed"></span></div>
+        <ol class="board" id="leaderboard"></ol>
+        <p class="board-status" id="board-status"></p>
+        <p class="board-rank" id="your-rank" hidden></p>
+        <div class="name-row">
+          <label for="pilot-name">Pilot name</label>
+          <input id="pilot-name" maxlength="24" placeholder="e.g. Nova" autocomplete="nickname">
+          <button id="save-name-btn" class="ghost-btn" type="button">Save name</button>
+        </div>
+        <p class="name-note" id="name-status"></p>
+      </div>
+
+      <div class="menu-actions">
+        <button id="play-btn">Take off</button>
+        <button id="to-menu-btn" class="ghost-btn" hidden>Menu</button>
+      </div>
+      <div class="menu-tools"><button id="settings-btn" class="ghost-btn" type="button">⚙ Settings</button></div>
+
+      <div class="controls-note">
+        <span class="ctrl"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> steer</span>
+        <span class="ctrl"><kbd>SHIFT</kbd> boost</span>
+        <span class="ctrl"><kbd>CTRL</kbd> brake</span>
+        <span class="ctrl"><kbd>SPACE</kbd> dash</span>
+        <span class="ctrl"><kbd>J</kbd> strike</span>
+        <span class="ctrl"><kbd>P</kbd> pause</span>
+        <span class="ctrl"><kbd>F</kbd> photo</span>
+        <span class="ctrl ctrl-touch">Touch · left thumb steers · right boost / brake / dash</span>
+      </div>
+      <p class="version-note" id="version-note"></p>
+    </div>
+  </div>
+
+  <div class="overlay hidden" id="pause-overlay">
+    <div class="panel panel-small panel-pause">
+      <div class="logo logo-small">SKYBOUND</div>
+      <h1 id="pause-title">PAUSED</h1>
+      <p>Take a breath, hero.</p>
+      <button id="resume-btn">Resume</button>
+      <div class="pause-row">
+        <button id="pause-restart-btn" class="ghost-btn">Restart run</button>
+        <button id="pause-menu-btn" class="ghost-btn">Menu</button>
+        <button id="pause-photo-btn" class="ghost-btn">📷 Photo</button>
+        <button id="pause-settings-btn" class="ghost-btn">⚙ Settings</button>
+      </div>
+      <p class="controls-note">P / Esc or Start resumes · F opens photo mode<br>Photo mode gamepad: right stick orbits · triggers zoom</p>
+    </div>
+  </div>
+
+  <!-- SB-027 settings (opened from the menu or the pause panel; fields are
+       generated from meta.js SETTINGS so the UI can never drift from the schema) -->
+  <div class="overlay hidden" id="settings-overlay">
+    <div class="panel panel-small settings-panel">
+      <div class="logo logo-small">SKYBOUND</div>
+      <h1>SETTINGS</h1>
+      <div class="settings-fields" id="settings-fields"></div>
+      <button id="settings-close-btn" type="button">Done</button>
+      <p class="controls-note">Changes apply instantly and are saved on this device.</p>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>

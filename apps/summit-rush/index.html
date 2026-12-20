@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Summit Rush — a wingsuit descent from the peak of an alpine massif. Dive, carve and thread the valley at full speed.">
+  <meta name="theme-color" content="#0b0f14">
+  <title>Summit Rush</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="game" aria-label="Summit Rush game canvas"></canvas>
+
+  <div id="hud" class="hud hidden">
+    <div class="hud-bar">
+      <div class="hud-left">
+        <div class="gauge">
+          <div class="gauge-head">
+            <span class="stat-label">Speed</span>
+            <span class="gauge-read"><span id="stat-speed" class="stat-value">0</span><span class="stat-unit">km/h</span></span>
+          </div>
+          <div class="gauge-track"><div id="speed-fill" class="gauge-fill"></div></div>
+        </div>
+        <div class="tape-row">
+          <div id="alt-tape" class="tape">
+            <div id="alt-window" class="tape-window">
+              <div id="alt-scale" class="tape-scale"></div>
+              <div id="alt-marker" class="tape-marker"></div>
+            </div>
+          </div>
+          <div class="tape-read"><span id="stat-alt" class="stat-value">0</span><span class="stat-unit">m</span></div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause">❚❚</button>
+        <div class="stat"><span class="stat-label">Score</span><span id="stat-score" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Dist</span><span id="stat-dist" class="stat-value">0</span><span class="stat-unit">m</span></div>
+        <div class="stat"><span class="stat-label">Rings</span><span id="stat-rings" class="stat-value">0</span></div>
+      </div>
+    </div>
+
+    <div id="pullup" class="pullup hidden" role="status">Pull up!</div>
+    <div id="hint" class="hint hidden" aria-live="polite"></div>
+    <div id="skim" class="skim hidden" aria-hidden="true">Ground effect</div>
+    <div id="combo" class="combo hidden"><span id="combo-value" class="combo-value">×2</span><span class="combo-label">combo</span></div>
+    <div id="ring-flash" class="ring-flash" aria-live="polite" aria-atomic="true"></div>
+    <div class="hud-xp" aria-hidden="true">
+      <span id="hud-level" class="hud-level">Lv 1</span>
+      <span class="hud-xp-track"><span id="hud-xp-fill" class="hud-xp-fill"></span></span>
+    </div>
+    <div id="joystick" class="joystick hidden" aria-hidden="true"><div id="joystick-knob" class="joystick-knob"></div></div>
+  </div>
+
+  <div id="start" class="overlay overlay-start">
+    <div class="poster">
+      <header class="poster-head">
+        <p class="eyebrow">Alpine wingsuit descent</p>
+        <h1 class="wordmark"><span>Summit</span><span class="wordmark-accent">Rush</span></h1>
+        <p class="hook">Fly the mountain. Don't kiss it.</p>
+      </header>
+
+      <section class="poster-flyers" aria-labelledby="pick-character-label">
+        <div class="selector-head">
+          <p id="pick-character-label" class="picker-label">Choose your flyer</p>
+          <p id="char-tagline" class="char-tagline"></p>
+        </div>
+        <div id="pick-character" class="flyer-rail" role="group" aria-labelledby="pick-character-label"></div>
+        <div id="livery-row" class="livery-row" role="group" aria-label="Livery"></div>
+      </section>
+
+      <section class="poster-maps" aria-labelledby="pick-map-label">
+        <p id="pick-map-label" class="picker-label">Mountain</p>
+        <div id="pick-map" class="map-rail" role="group" aria-labelledby="pick-map-label"></div>
+        <button id="btn-daily" class="daily-btn" type="button"></button>
+      </section>
+
+      <div id="menu-level" class="menu-level" aria-live="polite">
+        <div class="menu-level-top">
+          <span id="menu-level-badge" class="level-badge">Lv 1</span>
+          <span id="menu-xp-text" class="menu-xp-text"></span>
+        </div>
+        <div class="xp-track"><span id="menu-xp-fill" class="xp-fill"></span></div>
+        <p id="menu-stats" class="menu-stats"></p>
+      </div>
+
+      <footer class="poster-foot">
+        <button id="btn-start" class="btn btn-launch">Launch ↟</button>
+        <button id="btn-sound" class="icon-btn icon-sound" aria-pressed="true" aria-label="Toggle sound">♪</button>
+        <p id="start-best" class="best">No runs yet - set the first mark.</p>
+      </footer>
+      <p class="controls-hint"><kbd>↑</kbd><kbd>↓</kbd> pitch · <kbd>←</kbd><kbd>→</kbd> bank · drag on touch</p>
+    </div>
+  </div>
+
+  <div id="over" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="over-title">
+    <div class="panel">
+      <p id="over-eyebrow" class="eyebrow">Run over</p>
+      <h2 id="over-title">Splatted on the ridge</h2>
+      <div class="grade-row">
+        <div id="over-grade" class="grade grade-c">C</div>
+        <div class="grade-meta">
+          <p id="over-grade-label" class="grade-label">Rough landing</p>
+          <p id="over-personal" class="personal hidden">New personal best!</p>
+        </div>
+      </div>
+      <p id="over-medal" class="over-medal hidden"></p>
+      <dl class="summary">
+        <div><dt>Distance</dt><dd id="over-dist">0 m</dd></div>
+        <div><dt>Top speed</dt><dd id="over-top">0 km/h</dd></div>
+        <div><dt>Rings</dt><dd id="over-rings">0</dd></div>
+        <div class="summary-score"><dt>Score</dt><dd id="over-score">0</dd></div>
+        <div><dt>XP earned</dt><dd id="over-xp">+0</dd></div>
+        <div><dt>Level</dt><dd id="over-level">1</dd></div>
+      </dl>
+      <div id="over-xp-meter" class="xp-meter">
+        <div class="xp-meter-head">
+          <span id="over-level-badge" class="level-badge">Lv 1</span>
+          <span id="over-xp-text" class="xp-meter-text"></span>
+        </div>
+        <div class="xp-track"><span id="over-xp-fill" class="xp-fill"></span></div>
+        <p id="over-levelup" class="levelup hidden"></p>
+        <p id="over-next" class="next-unlock"></p>
+      </div>
+      <p id="over-unlocks" class="unlocks hidden"></p>
+      <p id="over-best" class="best">Best: 0</p>
+      <div class="over-actions">
+        <button id="btn-again" class="btn">Fly again ↟</button>
+        <button id="btn-share" class="btn btn-ghost">Copy share line</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pause" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+    <div class="panel panel-compact">
+      <p class="eyebrow">Paused</p>
+      <h2 id="pause-title">Catch your breath</h2>
+      <div class="stack">
+        <button id="btn-resume" class="btn">Resume</button>
+        <button id="btn-pause-restart" class="btn btn-ghost">Restart run</button>
+        <button id="btn-motion" class="btn btn-ghost" aria-pressed="false">Reduce shake: off</button>
+        <button id="btn-quit" class="btn btn-ghost">Quit to menu</button>
+      </div>
+      <p class="pause-hint"><kbd>Esc</kbd> or <kbd>P</kbd> to resume</p>
+    </div>
+  </div>
+
+  <div id="unlock-celebrate" class="unlock-celebrate hidden" aria-live="assertive"></div>
+
+  <div class="rotate-hint" aria-hidden="true">
+    <span class="rotate-icon">⟳</span>
+    <p>Rotate for the wide view</p>
+  </div>
+
+  <noscript><p class="noscript">Summit Rush needs JavaScript and WebGL 2.</p></noscript>
+
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

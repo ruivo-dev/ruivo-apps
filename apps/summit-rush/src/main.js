@@ -1,0 +1,592 @@
+// Summit Rush - entry point and game loop.
+import * as THREE from "../vendor/three.module.js";
+import { World, COURSE } from "./world.js";
+import { Player, Input } from "./player.js";
+import { ChaseCamera } from "./camera.js";
+import { createSky } from "./sky.js";
+import { SpeedLines } from "./particles.js";
+import { Hud } from "./hud.js";
+import { Sound } from "./audio.js";
+import { CHARACTERS, characterById, liveryColors } from "./characters.js";
+import { MAPS, mapById, mapProgressSummary } from "./maps.js";
+import {
+  loadProfile,
+  saveProfile,
+  grantRun,
+  isCharacterUnlocked,
+  isMapUnlocked,
+  xpForLevel,
+  medalFor,
+  medalTargets,
+  starsFor,
+  totalStars,
+} from "./profile.js";
+import { createFlyerModel, updateFlyerModel, disposeFlyerModel } from "./models.js";
+import { renderFlyerPortraits } from "./portraits.js";
+import { Snowfall, PowderSpray } from "./particles.js";
+import { EffectComposer } from "../vendor/postprocessing/EffectComposer.js";
+import { RenderPass } from "../vendor/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "../vendor/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "../vendor/postprocessing/OutputPass.js";
+import { ShaderPass } from "../vendor/postprocessing/ShaderPass.js";
+import { createSpeedBlurPass, createDofPass, setSpeed as setFxSpeed, speedToAmount } from "./postfx.js";
+import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
+import { dailyEntry } from "./daily.js";
+import { Avalanche } from "./avalanche.js";
+
+const canvas = document.getElementById("game");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 7000);
+let sky = createSky(scene);
+let skyHour = null;
+
+// Final grade: vignette, edge chromatic aberration and a whisper of grain.
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uVignette: { value: 0.55 },
+    uGrain: { value: 0.045 },
+    uAberration: { value: 0.0016 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uVignette;
+    uniform float uGrain;
+    uniform float uAberration;
+    varying vec2 vUv;
+    float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 uv = vUv;
+      vec2 dir = uv - 0.5;
+      float r2 = dot(dir, dir);
+      vec2 off = dir * uAberration * (0.3 + r2 * 2.0);
+      vec3 col;
+      col.r = texture2D(tDiffuse, uv + off).r;
+      col.g = texture2D(tDiffuse, uv).g;
+      col.b = texture2D(tDiffuse, uv - off).b;
+      float vig = smoothstep(0.85, 0.25, r2 * 1.4);
+      col *= mix(1.0, vig, uVignette);
+      float g = rand(uv * 1000.0 + fract(uTime) * 100.0) - 0.5;
+      col += g * uGrain;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
+
+// Post chain: scene -> bloom -> tone map/output -> grade.
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.45, 0.9);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const gradePass = new ShaderPass(GradeShader);
+composer.addPass(gradePass);
+
+// Speed juice: radial blur + a subtle depth-of-field, both driven by airspeed.
+const speedBlurPass = new ShaderPass(createSpeedBlurPass({ strength: 0.9 }));
+const dofPass = new ShaderPass(createDofPass());
+composer.addPass(speedBlurPass);
+composer.addPass(dofPass);
+composer.setSize(innerWidth, innerHeight);
+
+// Quality tier: phones and weak machines skip bloom and heavy post.
+const lowPower =
+  (matchMedia("(pointer: coarse)").matches && innerWidth < 900) ||
+  (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+if (lowPower) {
+  bloom.enabled = false;
+  composer.setPixelRatio(1);
+  speedBlurPass.enabled = false;
+  dofPass.enabled = false;
+}
+
+// Each mountain gets its own time of day (maps.js climate.hour).
+function applyMapSky(map) {
+  const hour = map.climate?.hour;
+  if (hour == null || hour === skyHour) return;
+  sky.dispose();
+  sky = createSky(scene, { hour });
+  skyHour = hour;
+}
+
+let profile = loadProfile();
+let currentMap = mapById(profile.selectedMap);
+
+const input = new Input();
+input.attachTouch(canvas);
+const player = new Player(null, input);
+const chase = new ChaseCamera(camera);
+const speedLines = new SpeedLines(scene);
+const snowfall = new Snowfall(scene);
+const powder = new PowderSpray(scene);
+const hud = new Hud();
+const sound = new Sound();
+
+let world = null;
+let builtMapId = null;
+
+function ensureWorld(map, seedOverride = null, keyOverride = null) {
+  const key = keyOverride ?? map.id;
+  if (world && builtMapId === key) return;
+  // Sky first: the terrain bakes its shadows against this hour's sun.
+  applyMapSky(map);
+  if (world) world.dispose();
+  world = new World(scene, seedOverride ?? map.seed, { map, sunDir: sky.palette?.dir });
+  world.finishZ = map.finishZ;
+  builtMapId = key;
+  player.world = world;
+  player.reset();
+}
+
+let flyer = null;
+function setFlyer(character) {
+  if (flyer) {
+    scene.remove(flyer);
+    disposeFlyerModel(flyer);
+  }
+  flyer = createFlyerModel(character, liveryColors(character, profile.selectedLivery?.[character.id]));
+  scene.add(flyer);
+}
+
+function renderPickers() {
+  const portraits = flyerPortraits;
+  const stars = totalStars(profile);
+  hud.renderPickers({
+    characters: CHARACTERS.map((c) => {
+      const selectedLivery = profile.selectedLivery?.[c.id] || c.liveries?.[0]?.id;
+      return {
+        id: c.id,
+        name: c.name,
+        sub: c.tagline,
+        portrait: portraits[c.id],
+        locked: !isCharacterUnlocked(profile, c.id),
+        unlockHint: `reach level ${c.unlockLevel}`,
+        liveries: (c.liveries || []).map((l) => ({
+          id: l.id,
+          name: l.name,
+          color: "#" + liveryColors(c, l.id).suit.toString(16).padStart(6, "0"),
+          selected: l.id === selectedLivery,
+          locked: stars < l.unlockStars,
+          unlockHint: `${l.unlockStars} stars`,
+        })),
+      };
+    }),
+    maps: MAPS.map((m) => {
+      const p = mapProgressSummary(m, profile);
+      return {
+        id: m.id,
+        name: m.name,
+        sub: p.bestScore > 0 ? `best ${p.bestScore.toLocaleString("en-US")}` : m.tagline,
+        stars: starsFor(m, profile.bestByMap?.[m.id] || {}),
+        locked: !isMapUnlocked(profile, m.id),
+        unlockHint: `reach level ${m.unlockLevel}`,
+      };
+    }),
+    selectedCharacter: profile.selectedCharacter,
+    selectedMap: profile.selectedMap,
+    onCharacter: (id) => {
+      profile.selectedCharacter = id;
+      saveProfile(profile);
+      setFlyer(characterById(id));
+      renderPickers();
+    },
+    onMap: (id) => {
+      profile.selectedMap = id;
+      saveProfile(profile);
+      currentMap = mapById(id);
+      ensureWorld(currentMap);
+      renderPickers();
+    },
+    onLivery: (liveryId) => {
+      const c = characterById(profile.selectedCharacter);
+      profile.selectedLivery = { ...(profile.selectedLivery || {}), [c.id]: liveryId };
+      saveProfile(profile);
+      setFlyer(c);
+      const shot = renderFlyerPortraits([c], 320, (ch) => liveryColors(ch, profile.selectedLivery?.[ch.id]));
+      if (shot[c.id]) flyerPortraits[c.id] = shot[c.id];
+      renderPickers();
+    },
+  });
+  hud.setMenuLevel(profile, stars);
+}
+
+// Boot the first mountain and flyer behind the menu.
+ensureWorld(currentMap);
+setFlyer(characterById(profile.selectedCharacter));
+const flyerPortraits = renderFlyerPortraits(CHARACTERS, 320, (c) => liveryColors(c, profile.selectedLivery?.[c.id]));
+renderPickers();
+
+let state = "menu"; // menu | flying | over
+let distance = 0;
+let rings = 0;
+let score = 0;
+let topSpeed = 0;
+let outro = null; // { kind: "crash" | "finish", t } - hit-stop / runout before the summary
+let activeDaily = null;
+let ghostRecorder = null;
+let ghostPlayer = null;
+let avalanche = null;
+let chain = 0; // consecutive rings / near misses
+let chainAt = 0;
+let ringPoints = 0;
+let lastNearMisses = 0;
+let stylePoints = 0;
+let lastTrick = false;
+let trickChain = 0;
+let lastTrickAt = 0;
+let activeTrickName = "Trick";
+const CHAIN_WINDOW = 5000; // ms to keep a chain alive
+const CHAIN_MAX = 8;
+
+function chainMultiplier() {
+  return Math.max(1, Math.min(chain, CHAIN_MAX));
+}
+
+function startRun(daily = null) {
+  activeDaily = daily;
+  const map = daily ? daily.map : mapById(profile.selectedMap);
+  currentMap = map;
+  if (daily) ensureWorld(map, daily.seed, `daily:${daily.date}`);
+  else ensureWorld(map);
+  player.applyCharacter(characterById(profile.selectedCharacter));
+  player.wind = map.wind ?? 0;
+  player.reset();
+  setFlyer(characterById(profile.selectedCharacter));
+  distance = 0;
+  rings = 0;
+  score = 0;
+  topSpeed = 0;
+  outro = null;
+  chain = 0;
+  chainAt = 0;
+  ringPoints = 0;
+  lastNearMisses = 0;
+  stylePoints = 0;
+  lastTrick = false;
+  trickChain = 0;
+  lastTrickAt = 0;
+
+  // Personal-best ghost (skipped on daily runs: different seed each day).
+  ghostPlayer?.dispose();
+  ghostPlayer = new GhostPlayer(
+    scene,
+    characterById(profile.selectedCharacter),
+    daily ? null : loadGhost(map.id),
+  );
+  ghostRecorder = new GhostRecorder();
+
+  // Avalanche set piece: one chase stretch per mountain.
+  avalanche?.dispose();
+  avalanche = new Avalanche(scene, world, { speed: 44 + (currentMap.difficulty || 1) * 2 });
+
+  chase.snap(player);
+  hud.showStart(false);
+  hud.hideOver();
+  hud.setPlaying(true);
+  sound.ensure();
+  state = "flying";
+}
+
+function crashTitle(kind) {
+  if (kind === "tree") return "Hugged a pine. Tightly.";
+  if (kind === "rock") return "Rock: 1, wingsuit: 0.";
+  if (kind === "arch") return "Clipped the arch.";
+  if (kind === "avalanche") return "Buried. The mountain wins.";
+  return "Splatted on the ridge.";
+}
+
+function endRun(finished) {
+  state = "over";
+  outro = null;
+  hud.setPlaying(false);
+  avalanche?.dispose();
+  avalanche = null;
+
+  saveGhost(currentMap.id, score, ghostRecorder?.samples || []);
+  ghostRecorder = null;
+  ghostPlayer?.dispose();
+  ghostPlayer = null;
+
+  if (activeDaily) {
+    const prev = profile.daily?.date === activeDaily.date ? profile.daily.best || 0 : 0;
+    profile.daily = { date: activeDaily.date, best: Math.max(prev, score) };
+    activeDaily = null;
+  }
+
+  const result = grantRun(profile, {
+    mapId: currentMap.id,
+    distance,
+    rings,
+    score,
+    finished,
+  });
+  profile = result.profile;
+  saveProfile(profile);
+
+  const best = profile.bestByMap[currentMap.id]?.score ?? score;
+  const targets = medalTargets(currentMap);
+  hud.showOver({
+    eyebrow: finished ? "Run complete" : "Run over",
+    title: finished ? "Valley runout. Butter." : crashTitle(player.crashedInto),
+    distance,
+    topSpeed,
+    rings,
+    score,
+    best,
+    mapId: currentMap.id,
+    medal: medalFor(currentMap, score),
+    medalNext: targets.bronze,
+    xp: result.xpGained,
+    level: profile.level,
+    levelUp: result.levelUps > 0,
+    unlocks: result.unlocked.map((u) => u.name),
+  });
+  if (finished) sound.finish();
+  else sound.crash();
+  renderPickers();
+}
+
+document.getElementById("btn-start").addEventListener("click", () => startRun());
+document.getElementById("btn-again").addEventListener("click", () => startRun());
+const soundBtn = document.getElementById("btn-sound");
+soundBtn.addEventListener("click", () => {
+  const on = sound.toggle();
+  hud.setSoundState(on);
+});
+addEventListener("keydown", (e) => {
+  if (state === "over" && (e.code === "Enter" || e.code === "Space" || e.code === "KeyR")) startRun();
+});
+
+// Daily challenge: one mountain + seed per day, shared by everyone.
+const dailyBtn = document.getElementById("btn-daily");
+function renderDaily() {
+  const d = dailyEntry();
+  const best = profile.daily?.date === d.date ? profile.daily.best : 0;
+  hud.setDaily(`Daily · ${d.map.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}`);
+}
+dailyBtn?.addEventListener("click", () => startRun(dailyEntry()));
+renderDaily();
+
+// Accessibility: reduced camera shake, persisted in the profile.
+player.reduceMotion = !!profile.settings?.reducedMotion;
+hud.setMotionState(player.reduceMotion);
+document.getElementById("btn-motion")?.addEventListener("click", () => {
+  const on = !player.reduceMotion;
+  player.reduceMotion = on;
+  profile.settings = { ...(profile.settings || {}), reducedMotion: on };
+  saveProfile(profile);
+  hud.setMotionState(on);
+});
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const rawDt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  input.update();
+
+  // Outro timing: hit-stop + slow-mo after a crash, auto-flare after a finish.
+  let timeScale = 1;
+  if (outro) {
+    outro.t += rawDt;
+    if (outro.kind === "crash") timeScale = outro.t < 0.16 ? 0 : outro.t < 0.8 ? 0.35 : 1;
+    if (outro.t > (outro.kind === "crash" ? 1.15 : 1.9)) {
+      const kind = outro.kind;
+      outro = null;
+      endRun(kind === "finish");
+    }
+  }
+  const dt = rawDt * timeScale;
+
+  if (state === "flying") {
+    const realInput = player.input;
+    if (outro?.kind === "finish") {
+      // Ride the runout: pull up and flare into the valley floor.
+      player.input = { pitch: 1, roll: 0, tuck: false, flare: true, trick: 0 };
+    }
+    player.update(dt);
+    if (outro?.kind === "finish") player.input = realInput;
+
+    ghostRecorder?.update(player, dt);
+    ghostPlayer?.update(dt);
+
+    // Avalanche pressure: it chases from behind, rewards the outrun.
+    if (avalanche) {
+      avalanche.update(dt, player);
+      if (avalanche.justStarted) {
+        avalanche.justStarted = false;
+        hud.flashRing("AVALANCHE!");
+        hud.showHint("avalanche", "Avalanche behind you - keep your speed up!");
+        chase.shake = Math.max(chase.shake, 0.7);
+      }
+      if (avalanche.caught && player.alive) {
+        player.alive = false;
+        player.crashedInto = "avalanche";
+      }
+      if (avalanche.outran && !avalanche._rewarded) {
+        avalanche._rewarded = true;
+        stylePoints += 500;
+        hud.flashRing("OUTRAN IT! +500");
+      }
+    }
+
+    // Style: completed tricks pay points; chaining them multiplies.
+    if (!lastTrick && player.trickActive) {
+      activeTrickName = player.trickType === "flip"
+        ? (player.trickDir > 0 ? "Backflip" : "Frontflip")
+        : "Barrel roll";
+    }
+    if (lastTrick && !player.trickActive && player.alive) {
+      const now = performance.now();
+      trickChain = now - lastTrickAt < 5000 ? trickChain + 1 : 1;
+      lastTrickAt = now;
+      const mult = Math.min(trickChain, 5);
+      const pts = (150 + Math.round(player.speed * 2)) * mult;
+      stylePoints += pts;
+      hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
+    }
+    lastTrick = player.trickActive;
+    if (player.surgeFired) {
+      player.surgeFired = false;
+      hud.flashRing("SURGE!");
+      sound.ring();
+    }
+
+    const ring = world.checkRing(player.pos);
+    if (ring) {
+      const now = performance.now();
+      chain = now - chainAt < CHAIN_WINDOW ? chain + 1 : 1;
+      chainAt = now;
+      rings++;
+      const bonus = 250 * chainMultiplier();
+      ringPoints += bonus;
+      if (ring.boost) {
+        player.applyBoost();
+        hud.flashRing(`BOOST! +${bonus}`);
+        hud.showHint("boost", "Boost gates launch you skyward");
+      } else {
+        hud.flashRing(chain > 1 ? `RING ×${chainMultiplier()} +${bonus}` : `RING +${bonus}`);
+      }
+      hud.showHint("ring", "Chain rings within 5s to multiply them");
+      sound.ring();
+    } else if (performance.now() - chainAt > CHAIN_WINDOW && chain > 0) {
+      chain = 0;
+    }
+
+    // Near misses keep the chain alive (and score a little).
+    if (player.nearMisses > lastNearMisses) {
+      lastNearMisses = player.nearMisses;
+      chainAt = performance.now();
+      chain = Math.max(1, chain);
+    }
+
+    distance = Math.max(distance, COURSE.startZ - player.pos.z);
+    topSpeed = Math.max(topSpeed, player.speed * 3.6);
+    score = Math.round(distance) + ringPoints + stylePoints + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
+    hud.update({
+      speedKmh: player.speed * 3.6,
+      altitude: player.altitude,
+      score,
+      distance,
+      rings,
+      skim: player.skim,
+      surgeActive: player.surgeActive > 0,
+      combo: chain >= 2 ? chain : 0,
+    });
+
+    // Contextual teaching: each hint fires once, when the player first does
+    // the thing it explains.
+    if (input.pitch < -0.5) hud.showHint("dive", "Hold ↓ to dive - trade height for speed");
+    if (Math.abs(player.roll) > 0.5) hud.showHint("bank", "Bank to carve the valley");
+    if (player.skim > 0.2) hud.showHint("skim", "Ground effect - skim low for speed");
+    if (player.stall > 0.5) hud.showHint("stall", "Stalling - pull up or dive to regain speed");
+    sound.setSpeed(player.speed);
+    speedLines.update(player, dt);
+    chase.update(player, dt);
+
+    if (!player.alive && !outro) outro = { kind: "crash", t: 0 };
+    else if (player.finished && !outro) outro = { kind: "finish", t: 0 };
+  } else if (state === "menu") {
+    // Cinematic vista: high behind the summit, drifting gently, looking down
+    // the valley the run will follow.
+    const t = now * 0.00018;
+    camera.up.set(0, 1, 0);
+    camera.position.set(
+      player.pos.x + Math.sin(t) * 18,
+      player.pos.y + 60,
+      player.pos.z + 130 + Math.cos(t) * 12,
+    );
+    camera.lookAt(player.pos.x, player.pos.y - 90, player.pos.z - 620);
+  } else {
+    chase.update(player, dt);
+  }
+
+  if (flyer) {
+    flyer.position.copy(player.pos);
+    flyer.quaternion.copy(player.quat);
+    updateFlyerModel(flyer, dt, player, now * 0.001);
+  }
+
+  // Keep the sky dome centered on the viewer: the course runs far outside its
+  // radius, and from outside the dome the sky would render black.
+  if (sky?.dome) sky.dome.position.copy(camera.position);
+  sky.update(dt);
+  snowfall.update(camera, dt, currentMap.climate?.snowfall ?? 0.4, currentMap.wind ?? 1);
+  powder.update(player, dt);
+
+  gradePass.uniforms.uTime.value = now * 0.001;
+  const fxT = state === "flying" ? speedToAmount(player.speed) : 0;
+  // Only pay for the extra passes once you are actually moving fast.
+  const fxOn = fxT > 0.3 && !lowPower;
+  speedBlurPass.enabled = fxOn;
+  dofPass.enabled = fxOn;
+  setFxSpeed(speedBlurPass, fxT * 0.85);
+  setFxSpeed(dofPass, fxT * 0.6);
+  composer.render();
+}
+
+requestAnimationFrame(frame);
+
+// Debug handle for tooling and tests (harmless in production).
+window.__summitRush = {
+  player,
+  camera,
+  chase,
+  get flyer() { return flyer; },
+  get world() { return world; },
+  get profile() { return profile; },
+  get map() { return currentMap; },
+  startRun,
+  get state() { return state; },
+  get outro() { return outro; },
+  get ghost() { return ghostPlayer; },
+  get avalanche() { return avalanche; },
+  bloom,
+  composer,
+  speedBlurPass,
+  dofPass,
+  xpForLevel,
+};

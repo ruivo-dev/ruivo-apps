@@ -1,0 +1,44 @@
+# Summit Rush backlog
+
+Live task board for the wingsuit game. One file per item in `backlog/`, one
+owner per item. The orchestrator assigns items by listing their IDs in a
+thread prompt - agents never self-assign.
+
+## Statuses
+
+`todo` → `claimed` → `in-review` → `done` (or `blocked`).
+
+## Workstreams
+
+| Stream | Theme | Items |
+|---|---|---|
+| WS-1 | Flight & camera | SR-01, SR-02, SR-29 |
+| WS-2 | World & hazards | SR-03, SR-04, SR-15 |
+| WS-3 | Atmosphere & VFX | SR-05, SR-06 |
+| WS-4 | HUD, meta & audio | SR-07, SR-08 |
+| WS-5 | Characters | SR-09, SR-10 |
+| WS-6 | Mountains | SR-11, SR-12 |
+| WS-7 | Progression UX | SR-13, SR-14 |
+| WS-8 | Depth & mastery | SR-16 - SR-20 |
+| WS-9 | Terrain & survival | SR-21, SR-22, SR-30 |
+| WS-10 | Speed juice | SR-23, SR-24 |
+| WS-11 | Presentation | SR-25, SR-26, SR-27 |
+| WS-12 | Polish & audit | SR-28 |
+
+## Progression foundation (shipped by the orchestrator)
+
+`src/profile.js` (XP, levels, unlocks, persistence), `src/characters.js`,
+`src/maps.js`, `src/models.js`, plus the select pickers on the start screen
+and XP on the run summary. Rules live in `profile.js` only - UI must read
+them from there.
+
+## Ground rules for threads
+
+- Work only on the item IDs in your thread prompt, in your own worktree/branch.
+- Only edit files listed under **Files** in your item. `src/main.js` is
+  integration-owned: keep any edit to it minimal and mention it in your report.
+- Update only your own item file(s): status, branch, notes with commit SHA and
+  test results.
+- Validate: `node --check` every file you touch, then serve `dist/` and fly a
+  run in the browser. No console errors.
+- Report branch, commit SHA, files changed, tests, and follow-ups.

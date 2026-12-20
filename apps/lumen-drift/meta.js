@@ -76,6 +76,7 @@ export const AWARDS = Object.freeze({
   region: 3,
   distanceStep: 500,
   distance: 1,
+  fragment: 2,
 });
 
 // ---------------------------------------------------------------------------
@@ -144,6 +145,29 @@ const TRAIL_DEFS = [
   },
 ];
 
+// Gameplay upgrades (LD-068). Unlike cosmetics these carry numbers, so each
+// level is a small, capped multiplier applied to the flight model.
+const UPGRADE_DEFS = [
+  {
+    id: "engine", kind: "upgrade", name: "Tuned Engine", cost: 10, max: 3,
+    costs: [10, 18, 28],
+    desc: "More thrust and a higher top speed.",
+    effect: { speed: 0.05, thrust: 0.07 },
+  },
+  {
+    id: "rudder", kind: "upgrade", name: "Rudder Weave", cost: 8, max: 3,
+    costs: [8, 15, 24],
+    desc: "Quicker yaw and pitch response.",
+    effect: { turn: 0.09 },
+  },
+  {
+    id: "lift", kind: "upgrade", name: "Lift Vanes", cost: 12, max: 3,
+    costs: [12, 20, 30],
+    desc: "Stronger climb and dive thrust.",
+    effect: { lift: 0.08 },
+  },
+];
+
 const POSTCARD_DEFS = REGION_IDS.map((id, i) => ({
   id, kind: "postcard", name: REGION_NAMES[id], cost: 0,
   desc: "Postcard from " + REGION_NAMES[id] + ".",
@@ -153,7 +177,8 @@ const POSTCARD_DEFS = REGION_IDS.map((id, i) => ({
 export const SKINS = Object.freeze(SKIN_DEFS.map((item) => Object.freeze({ ...item, colors: Object.freeze(item.colors) })));
 export const TRAILS = Object.freeze(TRAIL_DEFS.map((item) => Object.freeze(item)));
 export const POSTCARDS = Object.freeze(POSTCARD_DEFS.map((item) => Object.freeze(item)));
-export const ITEMS = Object.freeze([...SKINS, ...TRAILS, ...POSTCARDS]);
+export const UPGRADES = Object.freeze(UPGRADE_DEFS.map((item) => Object.freeze({ ...item, costs: Object.freeze(item.costs), effect: Object.freeze(item.effect) })));
+export const ITEMS = Object.freeze([...SKINS, ...TRAILS, ...POSTCARDS, ...UPGRADES]);
 
 export function itemKey(item) {
   return item.kind + ":" + item.id;
@@ -197,6 +222,8 @@ function freshData() {
     odometer: 0,
     distancePaid: 0,
     counters: { deliveries: 0, lights: 0, chapters: 0, landmarks: 0, structures: 0 },
+    upgrades: {},
+    fragments: {},
     updatedAt: 0,
   };
 }
@@ -244,6 +271,19 @@ function sanitize(raw) {
     }
   }
 
+  const upgrades = raw.upgrades && typeof raw.upgrades === "object" && !Array.isArray(raw.upgrades)
+    ? raw.upgrades
+    : {};
+  for (const item of UPGRADES) {
+    data.upgrades[item.id] = Math.min(item.max, toInt(upgrades[item.id], 0));
+  }
+
+  if (raw.fragments && typeof raw.fragments === "object" && !Array.isArray(raw.fragments)) {
+    for (const id of Object.keys(raw.fragments)) {
+      if (raw.fragments[id] && /^[A-Za-z0-9:_-]{1,80}$/.test(id)) data.fragments[id] = true;
+    }
+  }
+
   data.odometer = toNumber(raw.odometer, 0);
   data.distancePaid = Math.min(data.odometer, toNumber(raw.distancePaid, 0));
   if (raw.counters && typeof raw.counters === "object") {
@@ -283,6 +323,14 @@ export function mergeSaves(localRaw, remoteRaw) {
     counters[key] = Math.max(l.counters[key], r.counters[key] || 0);
   }
 
+  const upgrades = { ...l.upgrades };
+  for (const id of Object.keys(r.upgrades)) {
+    upgrades[id] = Math.max(upgrades[id] || 0, r.upgrades[id] || 0);
+  }
+
+  const fragments = { ...l.fragments };
+  for (const id of Object.keys(r.fragments)) if (r.fragments[id]) fragments[id] = true;
+
   const odometer = Math.max(l.odometer, r.odometer);
   const distancePaid = Math.min(odometer, Math.max(l.distancePaid, r.distancePaid));
   const lumen = Math.max(l.lumen, r.lumen);
@@ -308,6 +356,8 @@ export function mergeSaves(localRaw, remoteRaw) {
     odometer,
     distancePaid,
     counters,
+    upgrades,
+    fragments,
     updatedAt: Math.max(l.updatedAt, r.updatedAt),
     ...extras,
   };
@@ -377,14 +427,49 @@ export function createMetaState(options = {}) {
       odometer: data.odometer,
       distancePaid: data.distancePaid,
       counters: { ...data.counters },
+      upgrades: { ...data.upgrades },
+      fragments: Object.keys(data.fragments).filter((id) => data.fragments[id]),
       updatedAt: data.updatedAt,
     };
+  }
+
+  // Field notes (LD-068 hero content): one line per place, paid once and
+  // carried in the save so a second device keeps the collection.
+  function hasFragment(id) {
+    return typeof id === "string" && !!data.fragments[id];
+  }
+
+  function collectFragment(id) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9:_-]{1,80}$/.test(id) || data.fragments[id]) return null;
+    data.fragments[id] = true;
+    data.lumen += AWARDS.fragment;
+    data.earned += AWARDS.fragment;
+    save();
+    return { id, lumen: AWARDS.fragment, count: Object.keys(data.fragments).length };
+  }
+
+  function upgradeLevel(id) {
+    const item = UPGRADES.find((u) => u.id === id);
+    if (!item) return 0;
+    return Math.min(item.max, toInt(data.upgrades[id], 0));
+  }
+
+  // Aggregated multipliers for the flight model (1 = stock).
+  function upgradeStats() {
+    const out = { speed: 1, thrust: 1, turn: 1, lift: 1 };
+    for (const item of UPGRADES) {
+      const level = upgradeLevel(item.id);
+      if (!level) continue;
+      for (const key of Object.keys(item.effect)) out[key] += item.effect[key] * level;
+    }
+    return out;
   }
 
   function isOwned(key) {
     const item = itemByKey(key);
     if (!item) return false;
     if (item.kind === "postcard") return !!data.regions[item.region];
+    if (item.kind === "upgrade") return upgradeLevel(item.id) >= item.max;
     return !!data.owned[itemKey(item)];
   }
 
@@ -404,6 +489,7 @@ export function createMetaState(options = {}) {
   function canAfford(key) {
     const item = itemByKey(key);
     if (!item || item.kind === "postcard" || isOwned(key)) return false;
+    if (item.kind === "upgrade") return data.lumen >= item.costs[upgradeLevel(item.id)];
     return data.lumen >= item.cost;
   }
 
@@ -472,6 +558,16 @@ export function createMetaState(options = {}) {
   function unlock(key) {
     const item = itemByKey(key);
     if (!item || item.kind === "postcard" || isOwned(key)) return null;
+    if (item.kind === "upgrade") {
+      const level = upgradeLevel(item.id);
+      const cost = item.costs[level];
+      if (data.lumen < cost) return null;
+      data.lumen -= cost;
+      data.spent += cost;
+      data.upgrades[item.id] = level + 1;
+      save();
+      return { ...item, level: level + 1, paid: cost };
+    }
     if (data.lumen < item.cost) return null;
     data.lumen -= item.cost;
     data.spent += item.cost;
@@ -551,6 +647,10 @@ export function createMetaState(options = {}) {
     isOwned,
     isEquipped,
     equippedItem,
+    upgradeLevel,
+    upgradeStats,
+    hasFragment,
+    collectFragment,
   };
 }
 
@@ -562,6 +662,7 @@ const TABS = Object.freeze([
   { id: "skin", label: "Ship skins" },
   { id: "trail", label: "Trails" },
   { id: "postcard", label: "Postcards" },
+  { id: "upgrade", label: "Upgrades" },
 ]);
 
 const TOAST_SECONDS = 4;
@@ -755,6 +856,7 @@ export function createMetaProgression(deps = {}) {
   }
 
   function swatchStyle(item) {
+    if (item.kind === "upgrade") return "linear-gradient(100deg, #9fe6cf, #ffe8bb 60%, #f0b7a2)";
     if (item.kind === "skin") {
       const c = item.colors;
       return "linear-gradient(100deg, " + hexCss(c.hull) + " 0%, " + hexCss(c.wing) + " 58%, " + hexCss(c.hullDark) + " 100%)";
@@ -768,9 +870,12 @@ export function createMetaProgression(deps = {}) {
 
   function buildItemCard(item, index) {
     const key = itemKey(item);
-    const owned = state.isOwned(key);
-    const equipped = state.isEquipped(key);
+    const isUpgrade = item.kind === "upgrade";
+    const level = isUpgrade ? state.upgradeLevel(item.id) : 0;
+    const owned = isUpgrade ? level >= item.max : state.isOwned(key);
+    const equipped = !isUpgrade && state.isEquipped(key);
     const affordable = state.canAfford(key);
+    const nextCost = isUpgrade && level < item.max ? item.costs[level] : null;
 
     const el = makeEl(doc, "button", "hangar-item");
     el.type = "button";
@@ -788,6 +893,10 @@ export function createMetaProgression(deps = {}) {
     const note = makeEl(doc, "span", "hangar-note");
     if (item.kind === "postcard") {
       note.textContent = owned ? "Visited" : "Fly this region";
+    } else if (isUpgrade) {
+      note.textContent = level >= item.max
+        ? "Max level \u00b7 Lv " + level
+        : "Lv " + level + "/" + item.max + " \u00b7 " + LUMEN.glyph + " " + nextCost;
     } else if (equipped) {
       note.textContent = "Equipped";
     } else if (owned) {
@@ -801,15 +910,31 @@ export function createMetaProgression(deps = {}) {
       "aria-label",
       item.name + (item.kind === "postcard"
         ? " postcard, " + (owned ? "visited" : "not visited yet")
-        : equipped
-          ? ", equipped"
-          : owned
-            ? ", equip"
-            : ", unlock for " + item.cost + " lumen" + (affordable ? "" : ", not enough lumen"))
+        : isUpgrade
+          ? ", level " + level + " of " + item.max + (nextCost === null
+            ? ", max level"
+            : ", upgrade for " + nextCost + " lumen" + (affordable ? "" : ", not enough lumen"))
+          : equipped
+            ? ", equipped"
+            : owned
+              ? ", equip"
+              : ", unlock for " + item.cost + " lumen" + (affordable ? "" : ", not enough lumen"))
     );
 
     el.addEventListener("click", () => {
       if (item.kind === "postcard") return;
+      if (isUpgrade) {
+        if (level >= item.max) return;
+        const got = state.unlock(key);
+        if (!got) {
+          showToast("Hangar", "Not enough lumen yet \u00b7 " + nextCost + " needed");
+          return;
+        }
+        onLoadout(got);
+        showToast("Upgraded", got.name + " \u00b7 Lv " + got.level);
+        render();
+        return;
+      }
       if (!owned) {
         const got = state.unlock(key);
         if (!got) {
@@ -841,7 +966,8 @@ export function createMetaProgression(deps = {}) {
       snap.earned + " lumen earned \u00b7 " +
       snap.counters.chapters + " chapter" + (snap.counters.chapters === 1 ? "" : "s") + " bloomed \u00b7 " +
       snap.regions.length + " region" + (snap.regions.length === 1 ? "" : "s") + " visited \u00b7 " +
-      Math.round(snap.odometer) + " units flown";
+      Math.round(snap.odometer) + " units flown \u00b7 " +
+      snap.fragments.length + " field note" + (snap.fragments.length === 1 ? "" : "s");
 
     for (const tab of TABS) {
       const btn = tabButtons[tab.id];

@@ -1,8 +1,36 @@
 # Changelog
 
-All notable Lumen Drift changes, newest first. The version shown on the game's
-intro screen comes from `apps/lumen-drift/version.js`, so bump both together
-when deploying.
+All notable app changes, newest first. Each app also keeps its own changelog
+in `apps/<app>/version.js`; bump both together when deploying.
+
+## Cometfall 0.2.0 — 2026-12-20
+
+- Vault anomalies (CF-014): six per-stage rule twists rolled from the stage
+  seed - crystal bloom, comet rain, ward surge, hollow vault, dense vault and
+  twin moons. Each is announced on the stage banner and shown as a HUD chip;
+  boss stages only draw boss-safe twists. New `apps/cometfall/anomalies.js`.
+- Daily Drop (CF-010): the run summary shows a shareable result line with a
+  Copy button. Daily bests stay separate from all-time bests.
+- QA: `scripts/cometfall-qa.mjs` gains `--daily` (same layout across reloads,
+  share line) and `--anomaly`; desktop and mobile flows are clean. Logic suite
+  is at 11 checks.
+
+## 0.40.0 — 2026-12-20
+
+- Hero content, first slice (LD-068): field notes. Discovering a landmark or
+  structure leaves a deterministic line of lore in the save, paid once (+2
+  lumen) and toasted after the discovery message. Notes persist, merge across
+  devices with the cloud save and are counted in the hangar stats line.
+  `test-meta` covers payout-once, reload and merge; smoke passes.
+
+## 0.39.0 — 2026-12-19
+
+- Progression depth (LD-068): hangar Upgrades tab with three lumen-bought,
+  three-level tracks - Tuned Engine (thrust/top speed), Rudder Weave
+  (yaw/pitch) and Lift Vanes (climb/dive). Levels persist in the save, merge by
+  max across devices and apply to the flight model immediately on purchase.
+  `test-meta` covers level curves, purchase caps, reload and merge; smoke
+  checks the tab renders all three tracks. Full unit gate and smoke pass.
 
 ## 0.38.0 — 2026-12-19
 
@@ -465,3 +493,67 @@ when deploying.
 
 - Free-flight steering (turn 360°, climb, dive) and world-space streaming for
   terrain, props, orbs and sky creatures.
+
+## SKYBOUND (separate app — versions independent of Lumen Drift above)
+
+Full progress log: `docs/skybound-changelog.md`; release versions in
+`apps/skybound/version.js`.
+
+### SKYBOUND 0.2.0 — 2026-12-19
+
+- First flight vertical slice at `/skybound/`: caped hero with spring-damper
+  flight + verlet cape, instanced neon canyon city, seeded 16-ring course,
+  smashable billboards, rescue drones, pooled FX + WebAudio synth SFX, shard
+  bank + upgrade shop (thrust/dash/magnet), touch + gamepad input. (SB-001..005, SB-008)
+
+### SKYBOUND 0.3.0 — 2026-12-19
+
+- Wave-2 tuning: combo scoring ramp (effective ×11), anti-farm near-miss,
+  rotating 20s missions with shard bonuses, last-10s Frenzy ×2 shards,
+  streaming verlet cape, shop/menu layout fixes. (SB-006, SB-010, SB-011)
+
+### SKYBOUND 0.4.0–0.6.0 — 2026-12-19
+
+- 0.4.0: keyboard axis ramp + first-run hint, dynamic resolution on mobile.
+- 0.5.0: daily leaderboard, ghost racer, pilot name; gradient sky dome.
+- 0.6.0: photo mode + meta tidy; sunset district; 27 vendored agent skills.
+
+### SKYBOUND 0.7.0 — 2026-12-19
+
+- Feel wave: unified controls (WASD≡arrows≡stick, auto-cruise, brake,
+  tuning consts), hero model v2, Storm Rush mode + per-mode bests, storm
+  quarter with rain/lightning hazards, adaptive synth soundtrack.
+
+### SKYBOUND 0.8.0 — 2026-12-19
+
+- Gameplay wave: pursuit drones with warning/hit/dodge reactions, storm FX
+  pack (lightning flash, splashes, ring shatter, afterimages, combo
+  bursts), stunt poses + victory, settings panel (sensitivity, invert,
+  reduced motion, colorblind palettes, FOV, contrast, mute) persisted.
+
+### SKYBOUND 0.9.0 — 2026-12-19 (REDESIGN release)
+
+- Flight v3: velocity-target steering, yaw+bank, pointer-lock mouse aim,
+  throttle/brake semantics, spring chase camera with tower pull-in, real
+  shadows + ACES tone mapping.
+- Environment v3: depth-layered skyline with far silhouette band, 4 hero
+  landmarks, street atlas (crosswalks, lamp pools), per-district
+  atmosphere, 12 draw calls.
+- Cockpit-glass HUD and title-screen redesign.
+- Post pipeline: bloom, ACES grade, chromatic aberration, vignette,
+  grain, quality tiers; VFX v2; dash grade kicks; reduced-motion aware.
+
+### SKYBOUND 0.10.0 — 2026-12-19 (R2 rebuild + boss fight)
+
+- Controls v4: one intent model (WASD steer, Shift boost, Ctrl brake,
+  Space dash, mouse = camera only), swept ring capture, assist tiers with
+  pity ramp, 4-element flight HUD.
+- Readable course: shaped corridor (≤30u step, ≤55° turn), guide ribbon,
+  next-3 ring hierarchy, spawn funnel, gated encounters, storm gateway.
+- Hero v3: helmet/visor/V-crest, twin-tail cape, 2 draw calls, 90% yaw
+  authority at 100ms, min radius 7.63u.
+- Fun loop v2: Flow → Overdrive → Link, run contracts, results v2 with
+  gear pick and ghost splits; rotating missions removed.
+- Storm Warden boss fight: HP HUD with phases, strike combat with hitstop,
+  telegraph dodging, phase flashes, victory.
+- Photo filters/letterbox/FXAA; feedback juice v3 (voice cap, mix buses).

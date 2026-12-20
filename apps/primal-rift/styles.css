@@ -1,0 +1,34 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #04060a;
+  overflow: hidden;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+#view {
+  width: min(100vw, 177.78vh);
+  height: min(56.25vw, 100vh);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+  outline: none;
+}
+
+#hint {
+  position: fixed;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  color: #6c7893;
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  pointer-events: none;
+  user-select: none;
+}
