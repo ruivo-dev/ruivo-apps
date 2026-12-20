@@ -12,7 +12,7 @@ Updated: 2026-12-20 · 23 items
 | GV-004 | GS-1 | Boss variety - three sentinels | done | gv-combat |
 | GV-005 | GS-3 | Room variety, hazards and special rooms | done | gv-world |
 | GV-006 | GS-3 | Relic and curse system | done | gv-world |
-| GV-007 | GS-4 | Presentation pass - art, effects, accessibility | todo | null |
+| GV-007 | GS-4 | Presentation pass - art, effects, accessibility | done | gv-presentation |
 | GV-008 | GS-4 | Audio pass - layered music and mix controls | todo | null |
 | GV-009 | GS-4 | Mobile and PWA polish | done | gv-product |
 | GV-010 | GS-5 | Daily seed and shareable results | done | gv-product |
