@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KAGAMI · Audio Lab</title>
+<style>
+  :root {
+    --ink0: #0b0a12;
+    --ink1: #1b1526;
+    --ink2: #2b1f3d;
+    --plum: #3d2a55;
+    --gold: #a8752e;
+    --gold2: #f2c14e;
+    --moon: #8fa3c8;
+    --moon2: #c9d8ee;
+    --moon3: #f2f7ff;
+    --verm: #b8332f;
+    --verm2: #e8503a;
+    --sakura: #f4a7b9;
+    --jade: #7fd6b2;
+    --indigo: #141d3d;
+    --scope-scale: 2;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--ink0);
+    color: var(--moon2);
+    font: 12px/1.5 var(--mono);
+    letter-spacing: 0.02em;
+    min-height: 100vh;
+  }
+  button, input, output { font: inherit; color: inherit; }
+  button { border-radius: 0; }
+  :focus-visible { outline: 1px solid var(--gold2); outline-offset: 2px; }
+
+  .bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--gold);
+    background: var(--ink1);
+  }
+  .brand { color: var(--moon3); letter-spacing: 0.16em; font-weight: 700; }
+  .brand .moon { color: var(--gold2); }
+  .brand em { color: var(--verm2); font-style: normal; }
+  .status { color: var(--moon); letter-spacing: 0.1em; font-size: 11px; }
+
+  main {
+    max-width: 1180px; margin: 0 auto; padding: 14px;
+    display: grid; gap: 12px;
+    align-items: start;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.35fr);
+  }
+  .panel {
+    background: var(--ink1);
+    border: 1px solid var(--gold);
+    box-shadow: inset 0 0 0 1px var(--ink0), inset 0 0 0 2px var(--plum);
+    padding: 12px;
+    min-width: 0;
+  }
+  .panel.wide { grid-column: 1 / -1; }
+  .section-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+    margin: 0 0 10px; padding-bottom: 6px;
+    border-bottom: 1px solid var(--ink2);
+    color: var(--gold2); letter-spacing: 0.18em; font-size: 12px; font-weight: 700;
+  }
+  .section-head .sub { color: var(--moon); letter-spacing: 0.06em; font-weight: 400; font-size: 11px; }
+  .label { color: var(--moon); font-size: 10px; letter-spacing: 0.16em; margin: 10px 0 5px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .row + .row { margin-top: 6px; }
+
+  .btn {
+    background: var(--ink0); color: var(--moon2);
+    border: 1px solid var(--plum);
+    padding: 4px 9px; cursor: pointer;
+    letter-spacing: 0.06em;
+  }
+  .btn:hover { border-color: var(--gold2); color: var(--moon3); }
+  .btn[aria-pressed="true"] { background: var(--verm); border-color: var(--verm2); color: var(--moon3); }
+  .btn.ghost:hover { background: var(--ink2); }
+
+  .cue-group { margin-bottom: 10px; }
+  .cue-head { margin: 0 0 5px; color: var(--sakura); font-size: 10px; letter-spacing: 0.2em; font-weight: 400; text-transform: uppercase; }
+  .cue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
+  .cue {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+    background: var(--ink0); border: 1px solid var(--ink2);
+    padding: 4px 6px; cursor: pointer; text-align: left; min-width: 0;
+  }
+  .cue:hover { border-color: var(--gold); background: var(--indigo); }
+  .cue:active { border-color: var(--verm2); }
+  .cue-label { color: var(--moon2); font-size: 11px; }
+  .cue-id { color: var(--plum); font-size: 9px; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+  .slider-row { display: flex; align-items: center; gap: 8px; }
+  .slider-row input[type="range"] { flex: 1; min-width: 60px; accent-color: var(--verm); }
+  .slider-row output { width: 52px; text-align: right; color: var(--gold2); font-size: 11px; }
+  .check-row { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; }
+  .check-row label { display: flex; align-items: center; gap: 5px; color: var(--moon2); cursor: pointer; }
+  input[type="checkbox"] { accent-color: var(--verm); }
+
+  .scope-wrap { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+  canvas#scope {
+    width: calc(240px * var(--scope-scale));
+    height: calc(48px * var(--scope-scale));
+    image-rendering: pixelated;
+    background: var(--ink0);
+    border: 1px solid var(--ink2);
+    display: block;
+  }
+  .peak-line { display: flex; justify-content: space-between; width: 100%; max-width: 100%; gap: 8px; color: var(--moon); font-size: 11px; }
+  .peak-line b { color: var(--jade); font-weight: 400; }
+  .peak-line b.clip { color: var(--verm2); }
+
+  pre#verifyOut {
+    margin: 8px 0 0; padding: 8px;
+    background: var(--ink0); border: 1px solid var(--ink2);
+    color: var(--moon2); font-size: 10px; line-height: 1.5;
+    max-height: 170px; overflow: auto; white-space: pre-wrap;
+  }
+
+  ol#log { list-style: none; margin: 0; padding: 0; max-height: 132px; overflow: auto; }
+  ol#log li { display: flex; gap: 10px; padding: 1px 0; border-bottom: 1px dotted var(--ink2); }
+  .log-t { color: var(--plum); flex: none; }
+  .log-m { color: var(--moon2); }
+
+  .gate {
+    position: fixed; inset: 0; z-index: 10;
+    background: rgba(11, 10, 18, 0.96);
+    display: grid; place-items: center;
+    padding: 20px;
+  }
+  .gate[hidden] { display: none; }
+  .gate-card {
+    border: 1px solid var(--gold);
+    box-shadow: inset 0 0 0 1px var(--ink0), inset 0 0 0 2px var(--plum);
+    background: var(--ink1);
+    padding: 26px 30px;
+    text-align: center;
+    max-width: 420px;
+  }
+  .gate-card h1 { margin: 0; color: var(--moon3); letter-spacing: 0.3em; font-size: 22px; font-weight: 700; }
+  .gate-card h1 em { color: var(--verm2); font-style: normal; }
+  .gate-card p { color: var(--moon); margin: 10px 0 18px; }
+  .gate-card .big {
+    background: var(--verm); border: 1px solid var(--verm2); color: var(--moon3);
+    padding: 9px 18px; letter-spacing: 0.18em; cursor: pointer;
+  }
+  .gate-card .big:hover { background: var(--verm2); }
+  .gate-card .hint { color: var(--plum); font-size: 10px; margin-top: 14px; }
+
+  @media (max-width: 860px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    .panel.wide { grid-column: auto; }
+    :root { --scope-scale: 1; }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="brand"><span class="moon">◐</span> KAGAMI <em>音</em> AUDIO LAB</div>
+  <div class="status" id="status">CTX LOCKED · VOICES 0</div>
+</header>
+
+<main>
+  <section class="panel" aria-labelledby="musicHead">
+    <h2 class="section-head" id="musicHead">MUSIC <span class="sub" id="musicInfo">stopped</span></h2>
+
+    <div class="label">TRACK</div>
+    <div class="row" id="trackRow"></div>
+
+    <div class="label">LAYER</div>
+    <div class="row" id="stateRow"></div>
+
+    <div class="row" style="margin-top:10px">
+      <button class="btn ghost" id="musicStop" type="button">STOP</button>
+      <button class="btn ghost" id="duckBtn" type="button">DUCK 1.2s</button>
+      <button class="btn ghost" id="hitstopBtn" type="button">HITSTOP DUCK</button>
+      <button class="btn ghost" id="transitionBtn" type="button">NEXT TRANSITION</button>
+    </div>
+
+    <div class="row slider-row" style="margin-top:10px">
+      <span class="label" style="margin:0">FADE</span>
+      <input id="fade" type="range" min="0" max="2500" step="100" value="800" aria-label="Music fade milliseconds">
+      <output id="fadeOut" for="fade">800 ms</output>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="sfxHead">
+    <h2 class="section-head" id="sfxHead">SOUNDBOARD <span class="sub" id="sfxCount"></span></h2>
+    <div id="sfxGrid"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="mixHead">
+    <h2 class="section-head" id="mixHead">MIX &amp; ACCESSIBILITY</h2>
+
+    <div class="slider-row">
+      <span class="label" style="margin:0;width:52px">MASTER</span>
+      <input id="volMaster" type="range" min="0" max="100" step="1" aria-label="Master volume">
+      <output id="volMasterOut" for="volMaster">80</output>
+    </div>
+    <div class="slider-row">
+      <span class="label" style="margin:0;width:52px">MUSIC</span>
+      <input id="volMusic" type="range" min="0" max="100" step="1" aria-label="Music volume">
+      <output id="volMusicOut" for="volMusic">70</output>
+    </div>
+    <div class="slider-row">
+      <span class="label" style="margin:0;width:52px">SFX</span>
+      <input id="volSfx" type="range" min="0" max="100" step="1" aria-label="Sound effect volume">
+      <output id="volSfxOut" for="volSfx">85</output>
+    </div>
+
+    <div class="check-row">
+      <label><input id="mute" type="checkbox"> MUTE</label>
+      <label><input id="reduced" type="checkbox"> REDUCED CUES</label>
+    </div>
+    <div class="check-row">
+      <button class="btn ghost" id="settingsReset" type="button">RESET MIX</button>
+      <span class="sub" style="color:var(--moon)">voices <span id="voiceCount">0/16</span></span>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="scopeHead">
+    <h2 class="section-head" id="scopeHead">OUTPUT <span class="sub">master · post-limiter</span></h2>
+    <div class="scope-wrap">
+      <canvas id="scope" width="240" height="48" aria-label="Master waveform"></canvas>
+      <div class="row">
+        <span class="label" style="margin:0">SCALE</span>
+        <button class="btn" data-scale="1" type="button" aria-pressed="false">1×</button>
+        <button class="btn" data-scale="2" type="button" aria-pressed="true">2×</button>
+        <button class="btn" data-scale="3" type="button" aria-pressed="false">3×</button>
+      </div>
+      <div class="peak-line"><span>PEAK <b id="peakDb">-∞ dB</b></span><span id="clipFlag" style="color:var(--moon)">NO CLIP</span></div>
+    </div>
+  </section>
+
+  <section class="panel wide" aria-labelledby="verifyHead">
+    <h2 class="section-head" id="verifyHead">VERIFY <span class="sub">offline renders · deterministic</span></h2>
+    <div class="row">
+      <button class="btn ghost" id="verifyCues" type="button">RENDER ALL CUES</button>
+      <button class="btn ghost" id="verifyMusic" type="button">RENDER MUSIC 8s</button>
+      <span class="sub" style="color:var(--moon)" id="verifyNote">no live context needed</span>
+    </div>
+    <pre id="verifyOut">ready.</pre>
+  </section>
+
+  <section class="panel wide" aria-labelledby="logHead">
+    <h2 class="section-head" id="logHead">EVENT LOG <span class="sub" id="logCount"></span></h2>
+    <ol id="log" reversed></ol>
+  </section>
+</main>
+
+<div class="gate" id="gate">
+  <div class="gate-card">
+    <h1>KAGAMI <em>音</em></h1>
+    <p>WebAudio needs one gesture. The mirror is listening.</p>
+    <button class="big" id="gateBtn" type="button">TOUCH THE MIRROR</button>
+    <div class="hint">serve from the repo root · modules do not load from file://</div>
+  </div>
+</div>
+
+<script type="module">
+import { audio } from '../js/audio/audio.js';
+import { SFX, SFX_NAMES, SFX_CATEGORIES } from '../js/audio/sfx.js';
+import { MusicEngine, MUSIC_STATES, REGIONS } from '../js/audio/music.js';
+import { Voice, createKit } from '../js/audio/synth.js';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+};
+
+const state = { track: 'shrine', musicState: 'explore' };
+
+// --------------------------------------------------------------------- log
+const logList = $('log');
+let logCount = 0;
+function log(message) {
+  logCount += 1;
+  $('logCount').textContent = String(logCount);
+  const li = el('li');
+  const time = new Date().toLocaleTimeString([], { hour12: false });
+  li.append(el('span', 'log-t', time));
+  li.append(el('span', 'log-m', message));
+  logList.prepend(li);
+  while (logList.children.length > 60) logList.lastChild.remove();
+}
+
+// ------------------------------------------------------------------- music
+const trackRow = $('trackRow');
+const stateRow = $('stateRow');
+
+function markActive(row, value) {
+  for (const button of row.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.value === value));
+  }
+}
+
+for (const id of Object.keys(REGIONS)) {
+  const b = el('button', 'btn', REGIONS[id].label);
+  b.type = 'button';
+  b.dataset.value = id;
+  b.title = REGIONS[id].subtitle;
+  b.addEventListener('click', () => selectTrack(id));
+  trackRow.append(b);
+}
+for (const st of MUSIC_STATES) {
+  const b = el('button', 'btn', st.toUpperCase());
+  b.type = 'button';
+  b.dataset.value = st;
+  b.addEventListener('click', () => selectState(st));
+  stateRow.append(b);
+}
+markActive(trackRow, state.track);
+markActive(stateRow, state.musicState);
+
+const fade = $('fade');
+const fadeMs = () => Number(fade.value);
+fade.addEventListener('input', () => { $('fadeOut').textContent = fadeMs() + ' ms'; });
+
+function selectTrack(id) {
+  state.track = id;
+  markActive(trackRow, id);
+  audio.music(id, { state: state.musicState, fade: fadeMs() });
+  log(`music · ${id} · ${state.musicState} · fade ${fadeMs()}ms${audio.isReady() ? '' : ' · queued'}`);
+  refreshMusicInfo();
+}
+
+function selectState(st) {
+  state.musicState = st;
+  markActive(stateRow, st);
+  audio.setMusicState(st);
+  log(`layer · ${st}${audio.isReady() ? '' : ' · queued'}`);
+  refreshMusicInfo();
+}
+
+function cycleTransition() {
+  const i = MUSIC_STATES.indexOf(state.musicState);
+  selectState(MUSIC_STATES[(i + 1) % MUSIC_STATES.length]);
+  return state.musicState;
+}
+
+$('transitionBtn').addEventListener('click', cycleTransition);
+$('musicStop').addEventListener('click', () => {
+  if (audio.isReady()) audio.music(null);
+  log('music · stop');
+  refreshMusicInfo();
+});
+$('duckBtn').addEventListener('click', () => {
+  if (audio.isReady()) audio.duck(1200, 0.3);
+  log('duck · dialogue 1.2s');
+});
+$('hitstopBtn').addEventListener('click', () => {
+  if (audio.isReady()) audio.duck(120, 0.55);
+  log('duck · hitstop 120ms');
+});
+
+let lastMusicInfo = '';
+function refreshMusicInfo() {
+  const info = audio.getMusicInfo();
+  let text = 'stopped';
+  if (info && info.playing) {
+    text = `${info.track} · ${info.state} · ${info.bpm} BPM · step ${info.step}`;
+    if (info.pendingTrack) text += ` · → ${info.pendingTrack}`;
+  }
+  if (text !== lastMusicInfo) {
+    lastMusicInfo = text;
+    $('musicInfo').textContent = text;
+  }
+}
+
+// --------------------------------------------------------------------- sfx
+const sfxGrid = $('sfxGrid');
+$('sfxCount').textContent = `${SFX_NAMES.length} cues · ±5% jitter`;
+for (const category of SFX_CATEGORIES) {
+  const names = SFX_NAMES.filter((n) => SFX[n].category === category);
+  if (!names.length) continue;
+  const group = el('section', 'cue-group');
+  group.append(el('h3', 'cue-head', category));
+  const grid = el('div', 'cue-grid');
+  for (const name of names) {
+    const b = el('button', 'cue');
+    b.type = 'button';
+    b.dataset.cue = name;
+    b.title = `${name} · priority ${SFX[name].priority}`;
+    b.append(el('span', 'cue-label', SFX[name].label));
+    b.append(el('span', 'cue-id', name));
+    b.addEventListener('click', () => fireCue(name));
+    grid.append(b);
+  }
+  group.append(grid);
+  sfxGrid.append(group);
+}
+
+function fireCue(name) {
+  if (!audio.isReady()) {
+    log('unlock the audio context first');
+    return;
+  }
+  const ok = audio.sfx(name);
+  log(ok ? `sfx · ${name}` : `sfx · ${name} · throttled`);
+}
+
+// ------------------------------------------------------------------- mix
+const volMaster = $('volMaster');
+const volMusic = $('volMusic');
+const volSfx = $('volSfx');
+const mute = $('mute');
+const reduced = $('reduced');
+
+function syncMixControls() {
+  const s = audio.getSettings();
+  volMaster.value = Math.round(s.master * 100);
+  volMusic.value = Math.round(s.music * 100);
+  volSfx.value = Math.round(s.sfx * 100);
+  $('volMasterOut').textContent = volMaster.value;
+  $('volMusicOut').textContent = volMusic.value;
+  $('volSfxOut').textContent = volSfx.value;
+  mute.checked = s.muted;
+  reduced.checked = s.reducedCues;
+}
+syncMixControls();
+
+volMaster.addEventListener('input', () => {
+  audio.setVolume('master', volMaster.value / 100);
+  $('volMasterOut').textContent = volMaster.value;
+});
+volMusic.addEventListener('input', () => {
+  audio.setVolume('music', volMusic.value / 100);
+  $('volMusicOut').textContent = volMusic.value;
+});
+volSfx.addEventListener('input', () => {
+  audio.setVolume('sfx', volSfx.value / 100);
+  $('volSfxOut').textContent = volSfx.value;
+});
+mute.addEventListener('change', () => {
+  audio.setMuted(mute.checked);
+  log(`mix · mute ${mute.checked ? 'on' : 'off'}`);
+});
+reduced.addEventListener('change', () => {
+  audio.setReducedCues(reduced.checked);
+  log(`mix · reduced cues ${reduced.checked ? 'on' : 'off'}`);
+});
+$('settingsReset').addEventListener('click', () => {
+  audio.applySettings({ master: 0.8, music: 0.7, sfx: 0.85, muted: false, reducedCues: false });
+  syncMixControls();
+  log('mix · reset');
+});
+
+// ------------------------------------------------------------------ scope
+const scope = $('scope');
+const sctx = scope.getContext('2d');
+let scopeData = null;
+let frameCount = 0;
+let lastPeakText = '';
+let lastClipText = '';
+let lastVoiceText = '';
+let lastStatusText = '';
+
+for (const b of document.querySelectorAll('[data-scale]')) {
+  b.addEventListener('click', () => {
+    const scale = Number(b.dataset.scale);
+    document.documentElement.style.setProperty('--scope-scale', String(scale));
+    for (const other of document.querySelectorAll('[data-scale]')) {
+      other.setAttribute('aria-pressed', String(other === b));
+    }
+    log(`scope · ${scale}×`);
+  });
+}
+
+function drawScope() {
+  requestAnimationFrame(drawScope);
+  frameCount += 1;
+
+  const analyser = audio.analyser;
+  sctx.fillStyle = '#0b0a12';
+  sctx.fillRect(0, 0, 240, 48);
+  sctx.fillStyle = '#2b1f3d';
+  for (let x = 0; x < 240; x += 4) sctx.fillRect(x, 24, 1, 1);
+
+  if (frameCount % 15 === 0) {
+    const ctx = audio.ctx;
+    const ctxState = ctx ? ctx.state : 'locked';
+    const voiceText = `${audio.getVoiceCount()}/${audio.voiceCap}`;
+    if (voiceText !== lastVoiceText) {
+      lastVoiceText = voiceText;
+      $('voiceCount').textContent = voiceText;
+    }
+    const statusText = `CTX ${ctxState.toUpperCase()} · VOICES ${voiceText}`;
+    if (statusText !== lastStatusText) {
+      lastStatusText = statusText;
+      $('status').textContent = statusText;
+    }
+  }
+  if (frameCount % 30 === 0) refreshMusicInfo();
+
+  if (!analyser) return;
+  if (!scopeData) scopeData = new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(scopeData);
+
+  const per = Math.max(1, Math.floor(scopeData.length / 240));
+  let peak = 0;
+  for (let x = 0; x < 240; x++) {
+    let sample = 0;
+    for (let j = 0; j < per; j++) {
+      const v = scopeData[x * per + j];
+      if (Math.abs(v) > Math.abs(sample)) sample = v;
+    }
+    if (Math.abs(sample) > peak) peak = Math.abs(sample);
+    const y = Math.max(0, Math.min(47, 24 - Math.round(sample * 22)));
+    const top = Math.min(24, y);
+    sctx.fillStyle = Math.abs(sample) > 0.95 ? '#e8503a' : '#7fd6b2';
+    sctx.fillRect(x, top, 1, Math.abs(24 - y) + 1);
+  }
+
+  // segmented peak meter along the bottom
+  const blocks = 24;
+  const lit = Math.round(Math.min(1, peak) * blocks);
+  for (let i = 0; i < blocks; i++) {
+    sctx.fillStyle = i < lit ? (i >= blocks - 3 ? '#e8503a' : i >= blocks - 8 ? '#f2c14e' : '#7fd6b2') : '#2b1f3d';
+    sctx.fillRect(i * 10, 43, 8, 3);
+  }
+
+  const db = peak > 0.00001 ? 20 * Math.log10(peak) : -Infinity;
+  const peakText = Number.isFinite(db) ? `${db.toFixed(1)} dB` : '-∞ dB';
+  if (peakText !== lastPeakText) {
+    lastPeakText = peakText;
+    $('peakDb').textContent = peakText;
+  }
+  const clipText = peak > 0.99 ? 'CLIP' : 'NO CLIP';
+  if (clipText !== lastClipText) {
+    lastClipText = clipText;
+    $('clipFlag').textContent = clipText;
+    $('clipFlag').style.color = peak > 0.99 ? 'var(--verm2)' : 'var(--moon)';
+  }
+}
+requestAnimationFrame(drawScope);
+
+// ---------------------------------------------------------------- offline
+function analyse(buffer) {
+  let peak = 0;
+  let sum = 0;
+  let count = 0;
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    const data = buffer.getChannelData(ch);
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i];
+      const a = Math.abs(v);
+      if (a > peak) peak = a;
+      sum += v * v;
+      count += 1;
+    }
+  }
+  const rms = Math.sqrt(sum / Math.max(1, count));
+  return { peak, rms, peakDb: peak > 0 ? 20 * Math.log10(peak) : -Infinity };
+}
+
+async function renderCue(name, seconds = 1.2, sampleRate = 22050) {
+  const def = SFX[name];
+  if (!def) throw new Error('unknown cue ' + name);
+  const ctx = new OfflineAudioContext(1, Math.ceil(sampleRate * seconds), sampleRate);
+  const kit = createKit(ctx);
+  const voice = new Voice(kit, ctx.destination);
+  def.play(voice, 0.005, { pitch: 1 });
+  const buffer = await ctx.startRendering();
+  return analyse(buffer);
+}
+
+async function renderMusic(track, musicState, seconds = 8, sampleRate = 44100) {
+  const ctx = new OfflineAudioContext(2, Math.ceil(sampleRate * seconds), sampleRate);
+  const kit = createKit(ctx);
+  const engine = new MusicEngine(kit, ctx.destination, { offline: true });
+  engine.start(track, { state: musicState, fade: 0.01 });
+  engine.update(seconds);
+  const buffer = await ctx.startRendering();
+  return analyse(buffer);
+}
+
+const verifyOut = $('verifyOut');
+$('verifyCues').addEventListener('click', async () => {
+  verifyOut.textContent = 'rendering ' + SFX_NAMES.length + ' cues…';
+  const failures = [];
+  let worst = 0;
+  let quietest = 1;
+  for (const name of SFX_NAMES) {
+    const r = await renderCue(name);
+    if (r.peak > worst) worst = r.peak;
+    if (r.peak < quietest) quietest = r.peak;
+    if (!(r.peak > 0.005 && r.peak <= 1)) failures.push(`${name} peak=${r.peak.toFixed(3)}`);
+  }
+  const summary = `cues ${SFX_NAMES.length} · peak ${worst.toFixed(3)} (${(20 * Math.log10(worst)).toFixed(1)} dBFS) · quietest ${quietest.toFixed(3)} · failures ${failures.length}`;
+  verifyOut.textContent = summary + (failures.length ? '\n' + failures.join('\n') : '\nall cues audible · none clipping');
+  log('verify · ' + summary);
+});
+
+$('verifyMusic').addEventListener('click', async () => {
+  verifyOut.textContent = `rendering ${state.track}/${state.musicState} for 8s…`;
+  const r = await renderMusic(state.track, state.musicState, 8);
+  const summary = `music ${state.track}/${state.musicState} · peak ${r.peak.toFixed(3)} (${r.peakDb.toFixed(1)} dBFS) · rms ${r.rms.toFixed(4)}`;
+  verifyOut.textContent = summary + (r.peak <= 1 ? '\nno clipping' : '\nCLIPPING');
+  log('verify · ' + summary);
+});
+
+// ------------------------------------------------------------------- gate
+$('gateBtn').addEventListener('click', () => {
+  try {
+    audio.init();
+    $('gate').hidden = true;
+    log('audio · context requested');
+  } catch (err) {
+    log('audio · could not start: ' + err.message);
+    return;
+  }
+  refreshMusicInfo();
+});
+
+// ------------------------------------------------------------------- hooks
+window.__audioLab = {
+  boot() { audio.init(); $('gate').hidden = true; return this.state(); },
+  state() {
+    return {
+      ready: audio.isReady(),
+      ctx: audio.ctx ? audio.ctx.state : 'locked',
+      settings: audio.getSettings(),
+      music: audio.getMusicInfo(),
+      voices: audio.getVoiceCount(),
+      voiceCap: audio.voiceCap,
+      track: state.track,
+      layer: state.musicState,
+    };
+  },
+  cueNames: SFX_NAMES.slice(),
+  regions: Object.keys(REGIONS),
+  states: MUSIC_STATES.slice(),
+  play(name) { return audio.sfx(name); },
+  music(track, layer) { return audio.music(track, { state: layer || state.musicState }); },
+  stopMusic() { return audio.music(null); },
+  duck(ms = 1200, depth = 0.3) { return audio.duck(ms, depth); },
+  transition: cycleTransition,
+  renderCue,
+  renderMusic,
+  async verifyCues() {
+    const out = [];
+    for (const name of SFX_NAMES) {
+      const r = await renderCue(name);
+      out.push({ name, peak: r.peak, ok: r.peak > 0.005 && r.peak <= 1 });
+    }
+    return out;
+  },
+};
+window.__step = (n = 1) => {
+  const count = Math.max(1, Math.floor(n));
+  for (let i = 0; i < count; i++) cycleTransition();
+  return state.musicState;
+};
+</script>
+</body>
+</html>
