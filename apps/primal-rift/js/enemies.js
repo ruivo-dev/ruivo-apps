@@ -1019,7 +1019,7 @@ export class Enemy {
 
     const tint = this.elite ? AFFIXES[this.affix].tint : this.def.accent;
     const color = opts.crit ? '#ffe66d' : '#ffd9c4';
-    world.addText(this.x + (this.vnoise(5) - 0.5) * 6, this.y - this.r - 15, `${Math.round(total)}${opts.crit ? '!' : ''}`, color, opts.crit ? 7 : 5);
+    world.addText(this.x + (this.vnoise(5) - 0.5) * 6, this.y - this.r - 15, `${Math.round(total)}${opts.crit ? '!' : ''}`, color, opts.crit ? 7 : 5, this);
     if (blocked) world.addText(this.x, this.y - 18, 'BLOCK', '#8fd8ff', 5);
 
     world.particles.burst(this.x, this.y, {

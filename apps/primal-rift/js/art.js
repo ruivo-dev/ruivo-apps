@@ -134,8 +134,8 @@ export function drawPlayer(ctx, p, time) {
   if (p.atk && p.atk.t >= 0) {
     const ph = swingPhase(p);
     const commit = (ph.phase === 'wind' ? ph.k * 0.55 : ph.k) * (p.atk.chain === 0 ? 1 : 0.55);
-    leanX = Math.cos(p.atk.angle) * commit * 3.4;
-    leanY = Math.sin(p.atk.angle) * commit * 2.2;
+    leanX = Math.cos(p.atk.angle) * commit * 5.0;
+    leanY = Math.sin(p.atk.angle) * commit * 3.0;
   }
   const x = Math.round(p.x + leanX);
   const y = Math.round(p.y + bob + leanY);
@@ -340,15 +340,20 @@ function drawBlade(ctx, x, y, el, L, time, p, a, swinging) {
     const reach = cd ? Math.min(30, Math.max(14, cd.reach * 0.82)) : 16;
     const bladeLen = cd ? Math.min(17, 11 + cd.dmg * 0.22) : 12;
 
-    // faint motion trail out to the real reach: reads as air, not as a blade
-    const layers = 7;
-    for (let i = 0; i < layers; i++) {
-      const aa = aim - i * 0.1;
-      const taper = 1 - i / layers;
-      ctx.globalAlpha = taper * taper * (0.1 + ph.speed * 0.28);
-      pxLine(ctx, x + Math.cos(aa) * 4, y - 2 + Math.sin(aa) * 4,
-        x + Math.cos(aa) * reach, y - 2 + Math.sin(aa) * reach,
-        1, i < 3 ? el.light : el.color);
+    // crescent wake: a tapered band along the arc, thin at the tail and
+    // fullest at the blade, so it reads as slashed air rather than a spear
+    const steps = 14;
+    const trailSpan = 1.2;
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1);
+      const aa = aim - (1 - t) * trailSpan;
+      const outer = 5 + t * (reach - 5);
+      const inner = outer - (1.5 + t * 5.5);
+      ctx.globalAlpha = t * t * (0.12 + ph.speed * 0.5);
+      pxLine(ctx, x + Math.cos(aa) * inner, y - 2 + Math.sin(aa) * inner,
+        x + Math.cos(aa) * outer, y - 2 + Math.sin(aa) * outer,
+        t > 0.75 ? 2 : 1,
+        t > 0.85 ? '#ffffff' : t > 0.5 ? el.light : el.color);
     }
     // the blade itself: fixed length, hot core
     ctx.globalAlpha = 1;
@@ -533,7 +538,8 @@ export function drawEnemy(ctx, e, time) {
   const seed = e.seed || 0;
   const floaty = e.type === 'wisp' || e.type === 'shade';
   const bob = Math.sin(time * 5 + seed) * (floaty ? 1.5 : 0.5);
-  const x = Math.round(e.x + Math.max(-4, Math.min(4, (e.kx || 0) * 0.02)) * Math.min(1, (e.hitT || 0) * 8));
+  const rec = Math.min(1, (e.hitT || 0) * 10);
+  const x = Math.round(e.x + Math.max(-5, Math.min(5, (e.kx || 0) * 0.035)) * rec);
   const y = Math.round(e.y + bob);
   const face = e.face || 1;
 
