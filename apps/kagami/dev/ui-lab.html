@@ -1,0 +1,1376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230b0a12'/%3E%3Ccircle cx='8' cy='8' r='5' fill='%23f2f7ff'/%3E%3Ccircle cx='10' cy='7' r='4' fill='%230b0a12'/%3E%3C/svg%3E">
+<title>KAGAMI UI Lab</title>
+<style>
+  :root {
+    --ink0: #0b0a12;
+    --ink1: #1b1526;
+    --ink2: #2b1f3d;
+    --plum0: #3d2a55;
+    --verm0: #7a1f2b;
+    --verm1: #b8332f;
+    --verm2: #e8503a;
+    --sakura1: #f4a7b9;
+    --moon0: #4a5670;
+    --moon1: #8fa3c8;
+    --moon2: #c9d8ee;
+    --moon3: #f2f7ff;
+    --gold0: #6b4a1f;
+    --gold1: #a8752e;
+    --gold2: #f2c14e;
+    --gold3: #ffe6a1;
+    --jade2: #7fd6b2;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--ink0); color: var(--moon2); }
+  body {
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    min-height: 100vh;
+    background:
+      radial-gradient(circle at 78% -10%, rgba(51,71,143,0.28), transparent 46%),
+      var(--ink0);
+  }
+  .bar {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--gold0);
+    color: var(--gold2);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-size: 11px;
+  }
+  .bar b { color: var(--moon3); font-weight: 700; }
+  .bar .spacer { flex: 1; }
+  .bar .stat { color: var(--moon1); letter-spacing: 0.06em; }
+  .shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 18px;
+    padding: 18px;
+    align-items: start;
+    max-width: 1500px;
+    margin: 0 auto;
+  }
+  @media (max-width: 1080px) {
+    .shell { grid-template-columns: 1fr; }
+  }
+  .stage-wrap { min-width: 0; overflow: auto; }
+  #stage {
+    position: relative;
+    margin: 0 auto;
+    background: var(--ink0);
+    border: 1px solid var(--gold0);
+    box-shadow: 0 0 0 1px var(--ink2), 0 18px 40px rgba(0,0,0,0.45);
+    overflow: hidden;
+    transition: width 120ms steps(2), height 120ms steps(2);
+  }
+  .a11y-reduced-motion #stage { transition: none; }
+  #screen {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: var(--ink0);
+  }
+  #touch-layer { position: absolute; inset: 0; }
+  .sr-only {
+    position: absolute !important;
+    width: 1px; height: 1px;
+    padding: 0; margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .under-stage {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 0 0;
+    color: var(--moon0);
+    font-size: 10px;
+    letter-spacing: 0.05em;
+  }
+  .under-stage b { color: var(--moon1); font-weight: 400; }
+  .panel {
+    border: 1px solid var(--gold1);
+    background: var(--ink1);
+    padding: 12px;
+  }
+  .panel + .panel { margin-top: 12px; }
+  .panel h2 {
+    margin: 0 0 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--gold0);
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--gold2);
+    font-weight: 700;
+  }
+  .nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .nav button { text-align: left; }
+  button, select, input[type="number"] {
+    font: inherit;
+    background: var(--ink0);
+    color: var(--moon2);
+    border: 1px solid var(--gold0);
+    padding: 4px 6px;
+    min-height: 26px;
+  }
+  button { cursor: pointer; letter-spacing: 0.02em; }
+  button:hover { border-color: var(--gold2); color: var(--moon3); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 1px solid var(--gold2); outline-offset: 1px; }
+  button[aria-pressed="true"] { background: var(--verm0); border-color: var(--gold2); color: var(--gold3); }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 5px 0;
+    font-size: 11px;
+    color: var(--moon2);
+  }
+  .row > span:first-child { min-width: 96px; }
+  .row input[type="range"] { width: 120px; accent-color: var(--verm2); }
+  .row output { width: 30px; text-align: right; color: var(--gold2); }
+  .row select { max-width: 150px; }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .checks label { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
+  input[type="checkbox"] { accent-color: var(--verm2); width: 14px; height: 14px; }
+  .hint { color: var(--moon0); font-size: 10px; margin: 8px 0 0; }
+  #readout, #touch-readout, #bindings {
+    margin: 0;
+    padding: 6px;
+    background: var(--ink0);
+    border: 1px solid var(--ink2);
+    color: var(--moon1);
+    font-size: 10px;
+    min-height: 34px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  #smoke-results { list-style: none; margin: 6px 0 0; padding: 0; font-size: 10px; }
+  #smoke-results li { padding: 2px 0; border-bottom: 1px solid var(--ink2); }
+  #smoke-results .ok { color: var(--jade2); }
+  #smoke-results .bad { color: var(--verm2); }
+  .a11y-high-contrast .panel { border-color: var(--gold2); }
+  .a11y-high-contrast #stage { border-color: var(--gold2); }
+  .lab-footer { padding: 0 18px 24px; color: var(--moon0); font-size: 10px; max-width: 1100px; margin: 0 auto; }
+  .lab-footer code { color: var(--moon1); }
+</style>
+<script>
+  window.__errors = [];
+  window.addEventListener('error', function (event) { window.__errors.push(String(event.message || event.error || 'error')); });
+  window.addEventListener('unhandledrejection', function (event) { window.__errors.push(String(event.reason || 'rejection')); });
+  (function () {
+    var original = console.error;
+    console.error = function () {
+      window.__errors.push(Array.prototype.join.call(arguments, ' '));
+      original.apply(console, arguments);
+    };
+  })();
+</script>
+</head>
+<body>
+<header class="bar">
+  <b>KAGAMI</b><span>UI LAB</span>
+  <span class="spacer"></span>
+  <span class="stat" id="screen-label">TITLE</span>
+  <span class="stat" id="fps">-- FPS</span>
+  <span class="stat" id="step-count">STEP 0</span>
+</header>
+
+<div class="shell">
+  <section class="stage-wrap">
+    <div id="stage">
+      <canvas id="screen" width="480" height="270" role="img" aria-label="KAGAMI user interface preview">KAGAMI user interface preview.</canvas>
+      <div id="touch-layer"></div>
+      <div id="sr-menu" class="sr-only"></div>
+    </div>
+    <div class="under-stage">
+      <span><b>480 × 270</b> internal</span>
+      <span><b id="scale-readout">2×</b> integer scale</span>
+      <span><b id="orient-readout">landscape</b></span>
+      <span>seed <b id="seed-readout">7</b></span>
+    </div>
+  </section>
+
+  <aside>
+    <div class="panel">
+      <h2>Screens</h2>
+      <div class="nav" id="screen-nav">
+        <button data-screen="title">Title</button>
+        <button data-screen="intro">Intro</button>
+        <button data-screen="slots">Records</button>
+        <button data-screen="hud">HUD</button>
+        <button data-screen="menus" data-menu="pause">Pause</button>
+        <button data-screen="menus" data-menu="charms">Charms</button>
+        <button data-screen="menus" data-menu="talismans">Talismans</button>
+        <button data-screen="menus" data-menu="map">Map</button>
+        <button data-screen="menus" data-menu="settings">Settings</button>
+        <button data-screen="menus" data-menu="controls">Controls</button>
+        <button data-screen="touch">Touch</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Mock state</h2>
+      <div class="row"><span>HP</span><input id="hp" type="range" min="0" max="100" value="74"><output id="hp-out">74</output></div>
+      <div class="row"><span>Luster</span><input id="luster" type="range" min="0" max="100" value="62"><output id="luster-out">62</output></div>
+      <div class="row"><span>Combo rank</span>
+        <select id="rank"><option>D</option><option>C</option><option selected>B</option><option>A</option><option>S</option></select>
+      </div>
+      <div class="row"><span>Charms found</span><input id="charms" type="range" min="0" max="8" value="4"><output id="charms-out">4</output></div>
+      <div class="row"><span>Equipped</span><input id="equipped" type="range" min="0" max="3" value="3"><output id="equipped-out">3</output></div>
+      <div class="row"><span>Stage</span><select id="stage-select"></select></div>
+      <div class="row"><span>Checkpoint</span><select id="checkpoint-select"></select></div>
+      <div class="checks">
+        <label><input id="boss-toggle" type="checkbox" checked> Boss bar</label>
+        <label><input id="cooldown-toggle" type="checkbox"> Ward cooling</label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>View</h2>
+      <div class="row"><span>Scale</span>
+        <select id="scale"><option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option></select>
+      </div>
+      <div class="row"><span>Orientation</span>
+        <select id="orientation"><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select>
+      </div>
+      <div class="checks">
+        <label><input id="touch-toggle" type="checkbox"> Touch controls on every screen</label>
+        <label><input id="safe-toggle" type="checkbox"> Simulate safe-area insets</label>
+      </div>
+      <div class="row"><span>Seed</span>
+        <input id="seed" type="number" min="1" max="9999" value="7">
+        <button id="seed-apply">Apply</button>
+      </div>
+      <div class="checks">
+        <label><input id="loop-toggle" type="checkbox" checked> Auto loop</label>
+      </div>
+      <div class="row"><span>Fixed step</span>
+        <button id="step-60">Step 60</button>
+        <button id="step-1">Step 1</button>
+      </div>
+      <div class="row"><span>Smoke</span>
+        <button id="smoke-run">Run smoke checks</button>
+      </div>
+      <div class="checks">
+        <label><input id="sr-toggle" type="checkbox"> Show screen-reader menu</label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Accessibility settings</h2>
+      <div class="row"><span>Reduced motion</span>
+        <select id="set-motion"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select>
+      </div>
+      <div class="row"><span>Screen shake</span><input id="set-shake" type="range" min="0" max="100" value="100"><output id="set-shake-out">100</output></div>
+      <div class="row"><span>Bright flashes</span><input id="set-flashes" type="range" min="0" max="100" value="100"><output id="set-flashes-out">100</output></div>
+      <div class="row"><span>Particles</span><input id="set-particles" type="range" min="0" max="100" value="100"><output id="set-particles-out">100</output></div>
+      <div class="row"><span>Colourblind</span>
+        <select id="set-colorblind"><option value="off">Off</option><option value="deuteranopia">Deuteranopia</option><option value="protanopia">Protanopia</option><option value="tritanopia">Tritanopia</option></select>
+      </div>
+      <div class="row"><span>Text size</span>
+        <select id="set-text"><option value="1">Normal</option><option value="2">Large</option></select>
+      </div>
+      <div class="row"><span>Damage taken</span>
+        <select id="set-damage"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option><option value="0.25">25%</option></select>
+      </div>
+      <div class="row"><span>Parry window</span>
+        <select id="set-parry"><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select>
+      </div>
+      <div class="checks">
+        <label><input id="set-contrast" type="checkbox"> High contrast</label>
+      </div>
+      <p class="hint">Keys can be remapped in the Controls screen (Enter on a row, then press a key).</p>
+      <pre id="bindings"></pre>
+    </div>
+
+    <div class="panel">
+      <h2>Input</h2>
+      <pre id="readout">No input yet.</pre>
+      <pre id="touch-readout">Stick: 0, 0</pre>
+    </div>
+
+    <div class="panel">
+      <h2>Smoke results</h2>
+      <ul id="smoke-results"><li>Not run yet.</li></ul>
+    </div>
+  </aside>
+</div>
+
+<footer class="lab-footer">
+  Serve this folder over HTTP so ES modules load: <code>python3 -m http.server</code> from the repo root, then open <code>apps/kagami/dev/ui-lab.html</code>.
+  Deterministic boot: <code>?seed=7&amp;step=120&amp;screen=hud&amp;still=1</code>. Smoke: <code>?seed=7&amp;step=60&amp;smoke=1&amp;still=1</code>.
+</footer>
+
+<script type="module">
+import {
+  PALETTE, UI, drawText, drawMask, panel, torii, pixelCircle, pixelRing, crescent,
+  createRng, textWidth, stageName,
+} from '../js/ui/theme.js';
+import { drawHud } from '../js/ui/hud.js';
+import {
+  createTitleState, updateTitle, handleTitleInput, drawTitleScreen, startIntro, startSlots,
+  INTRO_FRAMES, TITLE_ITEMS,
+} from '../js/ui/title.js';
+import { createSaveStore, slotLabel } from '../js/ui/save.js';
+import { createMenuController, MENU_SCREENS } from '../js/ui/menus.js';
+import {
+  createSettingsStore, applySettings, reducedMotionActive, keyLabel, syncMenuA11y,
+  assistDamage, assistParryFrames, telegraph,
+} from '../js/ui/a11y.js';
+import { createTouchControls } from '../js/ui/touch.js';
+
+// ---------------------------------------------------------------------------
+// Boot parameters
+// ---------------------------------------------------------------------------
+
+const params = new URLSearchParams(location.search);
+const bootSeed = Number(params.get('seed')) || 7;
+const bootStep = params.has('step') ? Math.max(0, Math.floor(Number(params.get('step')) || 0)) : 0;
+const bootStill = params.get('still') === '1';
+const bootSmoke = params.get('smoke') === '1';
+const STEP = 1 / 60;
+
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+const stage = document.getElementById('stage');
+const touchLayer = document.getElementById('touch-layer');
+const srMenu = document.getElementById('sr-menu');
+const screenLabel = document.getElementById('screen-label');
+const fpsEl = document.getElementById('fps');
+const stepEl = document.getElementById('step-count');
+const scaleReadout = document.getElementById('scale-readout');
+const orientReadout = document.getElementById('orient-readout');
+const seedReadout = document.getElementById('seed-readout');
+const readoutEl = document.getElementById('readout');
+const touchReadoutEl = document.getElementById('touch-readout');
+const bindingsEl = document.getElementById('bindings');
+const smokeResults = document.getElementById('smoke-results');
+
+// ---------------------------------------------------------------------------
+// Storage + save records
+// ---------------------------------------------------------------------------
+
+function memoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: (key) => map.delete(key),
+  };
+}
+
+let saveClock = Date.UTC(2026, 11, 20, 18, 0, 0);
+const saveStore = createSaveStore({ storage: memoryStorage(), now: () => (saveClock += 60000) });
+
+const STAGES = [
+  { id: 'shrine', name: 'Vermilion Shrine', checkpoints: [['gate', 'Torii Gate'], ['bell', 'Bell Pavilion'], ['hall', 'Mirror Hall']] },
+  { id: 'bamboo', name: 'Bamboo Sea of Clouds', checkpoints: [['pier', 'Cloud Pier'], ['koi', 'Koi Steps']] },
+  { id: 'inkwell', name: 'Inkwell Depths', checkpoints: [['brush', 'Brush Gate'], ['ward', 'Paper Ward'], ['well', 'Ink Well']] },
+  { id: 'sanctum', name: 'Moonmirror Sanctum', checkpoints: [['door', 'Sanctum Door'], ['screen', 'Folding Screen']] },
+];
+
+function stageIndex(id) {
+  for (let i = 0; i < STAGES.length; i++) if (STAGES[i].id === id) return i;
+  return 0;
+}
+
+function checkpointLabel(stageId, checkpointId) {
+  const stage = STAGES[stageIndex(stageId)];
+  for (let i = 0; i < stage.checkpoints.length; i++) if (stage.checkpoints[i][0] === checkpointId) return stage.checkpoints[i][1];
+  return stage.checkpoints[0][1];
+}
+
+function seedSaveRecords() {
+  const base = {
+    playtime: 3720,
+    player: { hp: 82, maxHp: 100, luster: 40, maxLuster: 100, charms: ['moonthread'], talismans: ['blossom', 'chain', 'ward'] },
+    progress: { charms: 4, shards: 2, petals: 180, flags: ['met_kiku'] },
+    world: { roomId: 'shrine_courtyard', layer: 'living' },
+  };
+  saveStore.write('slot1', {
+    ...base,
+    stage: { id: 'shrine', name: stageName('shrine') },
+    checkpoint: { id: 'bell', name: checkpointLabel('shrine', 'bell') },
+  });
+  saveStore.write('slot3', {
+    ...base,
+    playtime: 2892,
+    progress: { charms: 6, shards: 4, petals: 420, flags: ['met_kiku', 'bell_widow'] },
+    stage: { id: 'bamboo', name: stageName('bamboo') },
+    checkpoint: { id: 'pier', name: checkpointLabel('bamboo', 'pier') },
+  });
+  saveStore.write('checkpoint', {
+    ...base,
+    playtime: 5070,
+    progress: { charms: 9, shards: 5, petals: 610, flags: ['met_kiku', 'bell_widow', 'ink_crane'] },
+    stage: { id: 'inkwell', name: stageName('inkwell') },
+    checkpoint: { id: 'brush', name: checkpointLabel('inkwell', 'brush') },
+  });
+}
+seedSaveRecords();
+
+let slotSummaries = saveStore.listAll();
+let latestSummary = saveStore.latest();
+
+function refreshSaves() {
+  slotSummaries = saveStore.listAll();
+  latestSummary = saveStore.latest();
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+const settingsStore = createSettingsStore({ storage: memoryStorage() });
+const view = { reducedMotion: false, textScale: 1, colorblind: 'off', touch: false };
+let menu = null;
+
+function applyView() {
+  const s = settingsStore.get();
+  view.reducedMotion = reducedMotionActive(s);
+  view.textScale = s.textScale;
+  view.colorblind = s.colorblind;
+  mock.settings = view;
+  applySettings(document.body, s);
+  syncSettingsInputs(s);
+  if (menu) menu.invalidate();
+}
+
+// ---------------------------------------------------------------------------
+// Mock game state
+// ---------------------------------------------------------------------------
+
+const bossTemplate = { name: 'The Bell Widow', hp: 340, maxHp: 600, phase: 2, phases: 3 };
+
+const mock = {
+  scene: 'dungeon',
+  time: 0,
+  settings: view,
+  player: {
+    hp: 74,
+    maxHp: 100,
+    luster: 62,
+    maxLuster: 100,
+    charms: ['moonthread', 'foxbell', 'inkwell'],
+    talismans: [
+      { id: 'blossom', label: 'Blossom', mark: 'petal', ready: true, cooldown: 0, active: true },
+      { id: 'chain', label: 'Chain', mark: 'chain', ready: true, cooldown: 0 },
+      { id: 'ward', label: 'Ward', mark: 'bell', ready: false, cooldown: 0.55 },
+    ],
+  },
+  stage: {
+    id: 'shrine',
+    name: 'Vermilion Shrine',
+    checkpointId: 'bell',
+    checkpointName: 'Bell Pavilion',
+    combo: 12,
+    rank: 'B',
+    playtime: 3720,
+  },
+  progress: { charms: 4, shards: 2, petals: 320, flags: [] },
+  boss: bossTemplate,
+  charms: [
+    { id: 'moonthread', name: 'Moonthread', tier: 2, desc: 'Parries leave a thread of moon.' },
+    { id: 'foxbell', name: 'Foxbell', tier: 1, desc: 'Tails ring once when you flip.' },
+    { id: 'inkwell', name: 'Inkwell', tier: 3, desc: 'Heavy attacks spill black water.' },
+    { id: 'sakuraPact', name: 'Sakura Pact', tier: 1, desc: 'Petals mend a little.' },
+    { id: 'mirrorShard', name: 'Mirror Shard', tier: 2, desc: 'Reflected hits hurt more.' },
+  ],
+  talismans: [
+    { id: 'blossom', label: 'Blossom', mark: 'petal' },
+    { id: 'chain', label: 'Chain', mark: 'chain' },
+    { id: 'ward', label: 'Ward', mark: 'bell' },
+  ],
+  map: {
+    stages: [
+      {
+        id: 'shrine', short: 'SHRINE', name: 'Vermilion Shrine', current: true, progressLink: 4,
+        rooms: [
+          { id: 'courtyard', name: 'Sakura Courtyard', x: 30, y: 80, kind: 'hub', visited: true },
+          { id: 'gate', name: 'Torii Gate', x: 88, y: 58, kind: 'room', visited: true },
+          { id: 'bell', name: 'Bell Pavilion', x: 140, y: 86, kind: 'checkpoint', visited: true, current: true, charm: true },
+          { id: 'hall', name: 'Mirror Hall', x: 196, y: 50, kind: 'room', visited: true, charm: true },
+          { id: 'crane', name: 'The Ink Crane', x: 248, y: 92, kind: 'boss', visited: false },
+        ],
+        links: [[0, 1], [1, 2], [2, 3], [3, 4]],
+      },
+      {
+        id: 'bamboo', short: 'BAMBOO', name: 'Bamboo Sea of Clouds', progressLink: 2,
+        rooms: [
+          { id: 'pier', name: 'Cloud Pier', x: 34, y: 70, kind: 'checkpoint', visited: true, charm: true },
+          { id: 'stairs', name: 'Wind Stairs', x: 96, y: 44, kind: 'room', visited: true },
+          { id: 'koi', name: 'Koi Steps', x: 152, y: 82, kind: 'room', visited: true },
+          { id: 'widow', name: 'The Bell Widow', x: 232, y: 56, kind: 'boss', visited: false },
+        ],
+        links: [[0, 1], [1, 2], [2, 3]],
+      },
+      {
+        id: 'inkwell', short: 'INKWELL', name: 'Inkwell Depths', progressLink: 1,
+        rooms: [
+          { id: 'brush', name: 'Brush Gate', x: 40, y: 84, kind: 'checkpoint', visited: true },
+          { id: 'ward', name: 'Paper Ward', x: 118, y: 52, kind: 'room', visited: true, charm: true },
+          { id: 'well', name: 'Ink Well', x: 190, y: 86, kind: 'room', visited: false },
+        ],
+        links: [[0, 1], [1, 2]],
+      },
+      {
+        id: 'sanctum', short: 'SANCTUM', name: 'Moonmirror Sanctum', progressLink: 0,
+        rooms: [
+          { id: 'door', name: 'Sanctum Door', x: 50, y: 60, kind: 'checkpoint', visited: false },
+          { id: 'screen', name: 'Folding Screen', x: 160, y: 84, kind: 'boss', visited: false },
+        ],
+        links: [[0, 1]],
+      },
+    ],
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Title state
+// ---------------------------------------------------------------------------
+
+const titleState = createTitleState(bootSeed);
+
+// ---------------------------------------------------------------------------
+// Menu controller
+// ---------------------------------------------------------------------------
+
+function onMenuEvent(event, payload) {
+  if (event === 'resume') {
+    go('hud');
+    return;
+  }
+  if (event === 'title') {
+    go('title');
+    return;
+  }
+  if (event === 'equip') {
+    while (mock.player.charms.length <= payload.slot) mock.player.charms.push(null);
+    mock.player.charms[payload.slot] = payload.charmId;
+    log('Equipped ' + payload.charmId + ' in slot ' + (payload.slot + 1));
+  } else if (event === 'assign') {
+    for (let i = 0; i < mock.talismans.length; i++) {
+      if (mock.talismans[i].id === payload.talismanId) {
+        mock.player.talismans[payload.slot] = { ...mock.talismans[i], ready: true, cooldown: 0 };
+        log('Assigned ' + mock.talismans[i].label + ' to slot ' + (payload.slot + 1));
+      }
+    }
+  } else if (event === 'travel') {
+    log('Travel request: ' + payload);
+  } else if (event === 'changed') {
+    log('Setting changed: ' + payload);
+  }
+  menu.invalidate();
+  syncA11y();
+}
+
+menu = createMenuController({ gameState: mock, settingsStore, onEvent: onMenuEvent });
+settingsStore.subscribe(() => applyView());
+
+// ---------------------------------------------------------------------------
+// Mock controls
+// ---------------------------------------------------------------------------
+
+const hp = document.getElementById('hp');
+const hpOut = document.getElementById('hp-out');
+const luster = document.getElementById('luster');
+const lusterOut = document.getElementById('luster-out');
+const rank = document.getElementById('rank');
+const charms = document.getElementById('charms');
+const charmsOut = document.getElementById('charms-out');
+const equipped = document.getElementById('equipped');
+const equippedOut = document.getElementById('equipped-out');
+const stageSelect = document.getElementById('stage-select');
+const checkpointSelect = document.getElementById('checkpoint-select');
+const bossToggle = document.getElementById('boss-toggle');
+const cooldownToggle = document.getElementById('cooldown-toggle');
+
+function populateStages() {
+  stageSelect.textContent = '';
+  for (let i = 0; i < STAGES.length; i++) {
+    const option = document.createElement('option');
+    option.value = STAGES[i].id;
+    option.textContent = STAGES[i].name;
+    stageSelect.appendChild(option);
+  }
+  stageSelect.value = mock.stage.id;
+  populateCheckpoints();
+}
+
+function populateCheckpoints() {
+  const stage = STAGES[stageIndex(mock.stage.id)];
+  checkpointSelect.textContent = '';
+  for (let i = 0; i < stage.checkpoints.length; i++) {
+    const option = document.createElement('option');
+    option.value = stage.checkpoints[i][0];
+    option.textContent = stage.checkpoints[i][1];
+    checkpointSelect.appendChild(option);
+  }
+  checkpointSelect.value = mock.stage.checkpointId;
+  if (checkpointSelect.value !== mock.stage.checkpointId) {
+    checkpointSelect.value = stage.checkpoints[0][0];
+    mock.stage.checkpointId = stage.checkpoints[0][0];
+    mock.stage.checkpointName = stage.checkpoints[0][1];
+  }
+}
+
+function resizeEquipped(count) {
+  while (mock.player.charms.length < count) mock.player.charms.push(null);
+  if (mock.player.charms.length > count) mock.player.charms.length = count;
+}
+
+hp.addEventListener('input', () => { mock.player.hp = Number(hp.value); hpOut.value = hp.value; });
+luster.addEventListener('input', () => { mock.player.luster = Number(luster.value); lusterOut.value = luster.value; });
+rank.addEventListener('change', () => { mock.stage.rank = rank.value; });
+charms.addEventListener('input', () => { mock.progress.charms = Number(charms.value); charmsOut.value = charms.value; menu.invalidate(); });
+equipped.addEventListener('input', () => { resizeEquipped(Number(equipped.value)); equippedOut.value = equipped.value; });
+stageSelect.addEventListener('change', () => {
+  const stage = STAGES[stageIndex(stageSelect.value)];
+  mock.stage.id = stage.id;
+  mock.stage.name = stage.name;
+  populateCheckpoints();
+  menu.invalidate();
+});
+checkpointSelect.addEventListener('change', () => {
+  mock.stage.checkpointId = checkpointSelect.value;
+  mock.stage.checkpointName = checkpointLabel(mock.stage.id, checkpointSelect.value);
+  menu.invalidate();
+});
+bossToggle.addEventListener('change', () => { mock.boss = bossToggle.checked ? bossTemplate : null; });
+cooldownToggle.addEventListener('change', () => {
+  const ward = mock.player.talismans[2];
+  ward.ready = !cooldownToggle.checked;
+  ward.cooldown = cooldownToggle.checked ? 0.55 : 0;
+});
+populateStages();
+
+// ---------------------------------------------------------------------------
+// Settings controls
+// ---------------------------------------------------------------------------
+
+const setMotion = document.getElementById('set-motion');
+const setShake = document.getElementById('set-shake');
+const setShakeOut = document.getElementById('set-shake-out');
+const setFlashes = document.getElementById('set-flashes');
+const setFlashesOut = document.getElementById('set-flashes-out');
+const setParticles = document.getElementById('set-particles');
+const setParticlesOut = document.getElementById('set-particles-out');
+const setColorblind = document.getElementById('set-colorblind');
+const setText = document.getElementById('set-text');
+const setDamage = document.getElementById('set-damage');
+const setParry = document.getElementById('set-parry');
+const setContrast = document.getElementById('set-contrast');
+
+function syncSettingsInputs(s) {
+  setMotion.value = s.reducedMotion;
+  setShake.value = String(Math.round(s.screenShake * 100));
+  setShakeOut.value = String(Math.round(s.screenShake * 100));
+  setFlashes.value = String(Math.round(s.flashes * 100));
+  setFlashesOut.value = String(Math.round(s.flashes * 100));
+  setParticles.value = String(Math.round(s.particles * 100));
+  setParticlesOut.value = String(Math.round(s.particles * 100));
+  setColorblind.value = s.colorblind;
+  setText.value = String(s.textScale);
+  setDamage.value = String(s.damageTaken);
+  setParry.value = String(s.parryWindow);
+  setContrast.checked = s.highContrast;
+  const b = s.bindings;
+  bindingsEl.textContent =
+    'Light ' + keyLabel(b.light) + ' · Heavy ' + keyLabel(b.heavy) + ' · Dash ' + keyLabel(b.dash) + '\n' +
+    'Parry ' + keyLabel(b.parry) + ' · Flip ' + keyLabel(b.flip) + ' · Talismans ' + keyLabel(b.cast1) + ' ' + keyLabel(b.cast2) + ' ' + keyLabel(b.cast3);
+}
+
+setMotion.addEventListener('change', () => settingsStore.set({ reducedMotion: setMotion.value }));
+setShake.addEventListener('input', () => settingsStore.set({ screenShake: Number(setShake.value) / 100 }));
+setFlashes.addEventListener('input', () => settingsStore.set({ flashes: Number(setFlashes.value) / 100 }));
+setParticles.addEventListener('input', () => settingsStore.set({ particles: Number(setParticles.value) / 100 }));
+setColorblind.addEventListener('change', () => settingsStore.set({ colorblind: setColorblind.value }));
+setText.addEventListener('change', () => settingsStore.set({ textScale: Number(setText.value) }));
+setDamage.addEventListener('change', () => settingsStore.set({ damageTaken: Number(setDamage.value) }));
+setParry.addEventListener('change', () => settingsStore.set({ parryWindow: Number(setParry.value) }));
+setContrast.addEventListener('change', () => settingsStore.set({ highContrast: setContrast.checked }));
+
+// ---------------------------------------------------------------------------
+// Touch controls
+// ---------------------------------------------------------------------------
+
+let touch = null;
+let touchVisible = false;
+const touchToggle = document.getElementById('touch-toggle');
+const safeToggle = document.getElementById('safe-toggle');
+
+function syncTouchView() {
+  view.touch = touchVisible && orientationSelect.value === 'landscape';
+}
+
+function setTouchVisible(visible) {
+  touchVisible = Boolean(visible);
+  if (touch) touch.setVisible(touchVisible);
+  syncTouchView();
+}
+
+function ensureTouch() {
+  if (touch) return touch;
+  touch = createTouchControls({
+    container: touchLayer,
+    actions: ['light', 'dash', 'parry'],
+    onAction: (action, phase) => {
+      if (phase !== 'down') return;
+      log('Touch ' + action);
+      if (screen === 'menus') feedAction(action === 'light' ? 'confirm' : action === 'parry' ? 'back' : 'down');
+      else if (screen === 'title' || screen === 'intro' || screen === 'slots') feedAction(action === 'light' ? 'confirm' : action === 'parry' ? 'back' : 'down');
+    },
+    onMove: (x, y, active) => {
+      const dirX = Math.round(x);
+      const dirY = Math.round(y);
+      if (touchDirX === dirX && touchDirY === dirY && touchActive === active) return;
+      touchDirX = dirX;
+      touchDirY = dirY;
+      touchActive = active;
+      touchReadoutEl.textContent = 'Stick: ' + dirX + ', ' + dirY + (active ? ' · active' : ' · idle');
+    },
+  });
+  touch.setOrientation(orientationSelect.value);
+  touch.setScale(scale);
+  return touch;
+}
+
+let touchDirX = 0;
+let touchDirY = 0;
+let touchActive = false;
+
+touchToggle.addEventListener('change', () => {
+  setTouchVisible(touchToggle.checked || screen === 'touch');
+});
+safeToggle.addEventListener('change', () => {
+  if (!touch) return;
+  if (safeToggle.checked) touch.setSafeArea({ top: 20, right: 20, bottom: 20, left: 20 });
+  else {
+    touch.el.style.removeProperty('--kt-safe-top');
+    touch.el.style.removeProperty('--kt-safe-right');
+    touch.el.style.removeProperty('--kt-safe-bottom');
+    touch.el.style.removeProperty('--kt-safe-left');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// View controls
+// ---------------------------------------------------------------------------
+
+const scaleSelect = document.getElementById('scale');
+const orientationSelect = document.getElementById('orientation');
+const seedInput = document.getElementById('seed');
+const seedApply = document.getElementById('seed-apply');
+const loopToggle = document.getElementById('loop-toggle');
+const step60 = document.getElementById('step-60');
+const step1 = document.getElementById('step-1');
+const smokeRun = document.getElementById('smoke-run');
+const srToggle = document.getElementById('sr-toggle');
+
+let scale = Number(scaleSelect.value) || 2;
+let running = !bootStill;
+
+function layoutStage() {
+  const canvasW = 480 * scale;
+  const canvasH = 270 * scale;
+  canvas.style.width = canvasW + 'px';
+  canvas.style.height = canvasH + 'px';
+  const orientation = orientationSelect.value;
+  if (orientation === 'portrait') {
+    stage.style.width = canvasW + 'px';
+    stage.style.height = canvasH + Math.round(300 * Math.min(scale, 1.5)) + 'px';
+  } else {
+    stage.style.width = canvasW + 'px';
+    stage.style.height = canvasH + 'px';
+  }
+  stage.dataset.orientation = orientation;
+  scaleReadout.textContent = scale + '×';
+  orientReadout.textContent = orientation;
+  if (touch) {
+    touch.setScale(scale);
+    touch.setOrientation(orientation);
+  }
+}
+
+scaleSelect.addEventListener('change', () => { scale = Number(scaleSelect.value); layoutStage(); });
+orientationSelect.addEventListener('change', () => { layoutStage(); syncTouchView(); });
+seedApply.addEventListener('click', () => {
+  const seed = Math.max(1, Number(seedInput.value) || 7);
+  seedReadout.textContent = String(seed);
+  resetTitleState(seed);
+});
+loopToggle.addEventListener('change', () => { running = loopToggle.checked; });
+step60.addEventListener('click', () => window.__step(60));
+step1.addEventListener('click', () => window.__step(1));
+srToggle.addEventListener('change', () => {
+  srMenu.classList.toggle('sr-only', !srToggle.checked);
+  if (!srToggle.checked) srMenu.classList.add('sr-only');
+  syncA11y();
+});
+smokeRun.addEventListener('click', () => {
+  const result = runSmoke();
+  renderSmoke(result);
+});
+
+function resetTitleState(seed) {
+  titleState.seed = seed;
+  titleState.t = 0;
+  titleState.mode = 'menu';
+  titleState.menuIndex = 0;
+  titleState.slotCursor = 0;
+  titleState.introFrame = 0;
+  titleState.introT = 0;
+  titleState.rng = createRng(seed);
+  const fresh = createTitleState(seed);
+  titleState.petals = fresh.petals;
+  titleState.stars = fresh.stars;
+  if (!running) draw();
+}
+
+// ---------------------------------------------------------------------------
+// Navigation
+// ---------------------------------------------------------------------------
+
+const SCREENS = ['title', 'intro', 'slots', 'hud', 'menus', 'touch'];
+let screen = SCREENS.indexOf(params.get('screen')) >= 0 ? params.get('screen') : 'title';
+
+function go(next, sub) {
+  if (SCREENS.indexOf(next) < 0) return;
+  screen = next;
+  if (next === 'title') titleState.mode = 'menu';
+  if (next === 'intro') startIntro(titleState);
+  if (next === 'slots') startSlots(titleState, 'continue');
+  if (next === 'menus') menu.open(sub || 'pause');
+  if (next === 'touch' || touchToggle.checked) {
+    ensureTouch();
+    setTouchVisible(true);
+  } else if (touch) setTouchVisible(false);
+  screenLabel.textContent = next === 'menus' ? menu.screenTitle().toUpperCase() : next.toUpperCase();
+  const navButtons = document.querySelectorAll('#screen-nav button');
+  for (let i = 0; i < navButtons.length; i++) {
+    const button = navButtons[i];
+    const active = button.dataset.screen === next && (next !== 'menus' || button.dataset.menu === menu.state.screen);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  layoutStage();
+  syncA11y();
+}
+
+const nav = document.getElementById('screen-nav');
+nav.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-screen]');
+  if (!button) return;
+  go(button.dataset.screen, button.dataset.menu);
+});
+
+// ---------------------------------------------------------------------------
+// Input routing
+// ---------------------------------------------------------------------------
+
+const KEY_ACTIONS = {
+  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+  Enter: 'confirm', Escape: 'back',
+  KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right',
+  KeyJ: 'light', KeyK: 'heavy', KeyL: 'parry', KeyF: 'flip',
+  KeyI: 'cast1', KeyO: 'cast2', KeyP: 'cast3', Space: 'ultimate',
+};
+
+const logLines = [];
+
+function log(line) {
+  logLines.unshift(line);
+  if (logLines.length > 5) logLines.pop();
+  readoutEl.textContent = logLines.join('\n');
+}
+
+function feedAction(action) {
+  if (screen === 'menus') {
+    const mapped = action === 'light' ? 'confirm' : action === 'parry' ? 'back' : action === 'dash' ? 'down' : action;
+    const result = menu.handle(mapped);
+    log('menu ' + mapped + (result.event ? ' -> ' + result.event : ''));
+    syncA11y();
+    return;
+  }
+  if (screen === 'title' || screen === 'intro' || screen === 'slots') {
+    const mapped = action === 'light' ? 'confirm' : action;
+    const result = handleTitleInput(titleState, mapped, { saveStore });
+    log('title ' + mapped + (result.event ? ' -> ' + result.event : ''));
+    if (result.event === 'settings') go('menus', 'settings');
+    else if (result.event === 'continue-empty') log('No record yet. Begin a new story.');
+    else if (result.event === 'slot') openSlot(result.payload);
+    else if (result.event === 'intro-done') go('title');
+    syncA11y();
+    return;
+  }
+  log('action ' + action);
+}
+
+function openSlot({ id, purpose }) {
+  const record = saveStore.read(id);
+  if (!record) {
+    if (purpose === 'new') {
+      saveStore.write(id, {
+        playtime: 0,
+        stage: { id: 'shrine', name: stageName('shrine') },
+        checkpoint: { id: 'gate', name: checkpointLabel('shrine', 'gate') },
+        player: { hp: 100, maxHp: 100, luster: 30, maxLuster: 100, charms: [], talismans: ['blossom'] },
+        progress: { charms: 0, shards: 0, petals: 0, flags: [] },
+        world: { roomId: 'shrine_courtyard', layer: 'living' },
+      });
+      refreshSaves();
+      log('New record written to ' + slotLabel(id));
+      go('hud');
+      return;
+    }
+    log('That record is empty.');
+    return;
+  }
+  applyRecord(record);
+  log('Continue ' + slotLabel(id) + ' · ' + record.stage.name + ' · ' + record.checkpoint.name);
+  go('hud');
+}
+
+function applyRecord(record) {
+  mock.stage.id = record.stage.id;
+  mock.stage.name = record.stage.name;
+  mock.stage.checkpointId = record.checkpoint.id;
+  mock.stage.checkpointName = record.checkpoint.name;
+  mock.stage.playtime = record.playtime;
+  mock.progress.charms = record.progress.charms || 0;
+  mock.progress.shards = record.progress.shards || 0;
+  mock.player.hp = record.player.hp || mock.player.hp;
+  mock.player.luster = record.player.luster || mock.player.luster;
+  mock.player.charms = (record.player.charms || []).slice(0, 3);
+  stageSelect.value = mock.stage.id;
+  populateCheckpoints();
+  checkpointSelect.value = mock.stage.checkpointId;
+  menu.invalidate();
+}
+
+window.addEventListener('keydown', (event) => {
+  if (event.repeat) return;
+  if (screen === 'menus' && menu.state.capture) {
+    menu.handleKey(event.code);
+    event.preventDefault();
+    syncA11y();
+    return;
+  }
+  const action = KEY_ACTIONS[event.code];
+  if (!action) return;
+  event.preventDefault();
+  feedAction(action);
+});
+
+// ---------------------------------------------------------------------------
+// Screen reader mirror
+// ---------------------------------------------------------------------------
+
+function syncA11y() {
+  if (screen === 'menus') {
+    menu.syncA11y(srMenu);
+    return;
+  }
+  if (screen === 'title') {
+    syncMenuA11y(srMenu, { id: 'kagami-title', label: 'Title', cursor: titleState.menuIndex, items: TITLE_ITEMS });
+    return;
+  }
+  if (screen === 'slots') {
+    const items = [];
+    for (let i = 0; i < slotSummaries.length; i++) {
+      const slot = slotSummaries[i];
+      items.push({ id: slot.id, label: slot.empty ? slotLabel(slot.id) + ', empty' : slotLabel(slot.id) + ', ' + slot.stageName + ', ' + slot.checkpointName + ', ' + slot.playtimeLabel });
+    }
+    syncMenuA11y(srMenu, { id: 'kagami-records', label: 'Records', cursor: titleState.slotCursor, items });
+    return;
+  }
+  if (screen === 'intro') {
+    const frame = INTRO_FRAMES[titleState.introFrame];
+    syncMenuA11y(srMenu, { id: 'kagami-intro', label: 'Intro', cursor: titleState.introFrame, items: INTRO_FRAMES.map((f) => ({ id: 'frame' + f.kicker, label: f.title + ', ' + f.caption })) });
+    return;
+  }
+  srMenu.textContent = '';
+}
+
+// ---------------------------------------------------------------------------
+// Demo backdrop
+// ---------------------------------------------------------------------------
+
+const DEMO_SKY = ['#141d3d', '#141d3d', '#1d2a5a', '#1d2a5a', '#0b0a12'];
+
+function drawDemoScene(c) {
+  for (let i = 0; i < DEMO_SKY.length; i++) {
+    c.fillStyle = DEMO_SKY[i];
+    c.fillRect(0, i * 34, 480, 34);
+  }
+  pixelCircle(c, 382, 54, 30, PALETTE.moon2);
+  pixelCircle(c, 380, 52, 27, PALETTE.moon3);
+  c.fillStyle = PALETTE.moon1;
+  c.fillRect(370, 44, 8, 5);
+  c.fillRect(386, 58, 10, 6);
+  pixelRing(c, 382, 54, 35, 1, PALETTE.gold0);
+  // ground diamonds
+  for (let row = 0; row < 7; row++) {
+    for (let col = 0; col < 12; col++) {
+      const x = col * 40 - (row % 2) * 20;
+      const y = 150 + row * 14;
+      c.fillStyle = (row + col) % 3 === 0 ? PALETTE.plum0 : PALETTE.ink2;
+      c.fillRect(x, y, 36, 12);
+      c.fillStyle = PALETTE.ink1;
+      c.fillRect(x + 4, y + 3, 28, 1);
+      c.fillRect(x + 18, y + 1, 1, 10);
+    }
+  }
+  torii(c, 52, 126, 66, 44, UI, false);
+  // lanterns
+  const flicker = Math.sin(mock.time * 3) > 0 ? 1 : 0;
+  c.fillStyle = PALETTE.verm1;
+  c.fillRect(420, 148, 8, 10);
+  c.fillStyle = PALETTE.gold2;
+  c.fillRect(419, 147, 10, 2);
+  c.fillRect(421, 158, 6, 2);
+  c.fillStyle = flicker ? PALETTE.gold3 : PALETTE.gold2;
+  c.fillRect(423, 151, 2, 3);
+  // Hina silhouette
+  c.fillStyle = PALETTE.ink0;
+  c.fillRect(228, 178, 14, 26);
+  c.fillRect(232, 168, 8, 10);
+  c.fillStyle = PALETTE.verm1;
+  c.fillRect(230, 184, 10, 12);
+  c.fillStyle = PALETTE.moon3;
+  c.fillRect(233, 181, 4, 3);
+  c.fillStyle = PALETTE.skin2;
+  c.fillRect(233, 171, 6, 7);
+  c.fillStyle = PALETTE.plum0;
+  c.fillRect(232, 169, 8, 4);
+  // petals
+  for (let i = 0; i < 12; i++) {
+    const y = (i * 37 + Math.floor(mock.time * 18)) % 250;
+    const x = (i * 83 + Math.floor(Math.sin(mock.time + i) * 8)) % 480;
+    drawMask(c, i % 4 === 0 ? 'petal' : 'petalSmall', x, y, i % 2 ? PALETTE.sakura1 : PALETTE.sakura2, 1);
+  }
+  c.fillStyle = PALETTE.ink0;
+  c.fillRect(0, 250, 480, 20);
+}
+
+// ---------------------------------------------------------------------------
+// Update / draw
+// ---------------------------------------------------------------------------
+
+let steps = 0;
+let shownSteps = -1;
+const titleDrawOpts = { latest: null, slots: [], reducedMotion: false, settings: view };
+
+function update(dt) {
+  if (screen === 'title' || screen === 'intro' || screen === 'slots') {
+    updateTitle(titleState, dt, { reducedMotion: view.reducedMotion });
+  } else {
+    mock.time += dt;
+    menu.tick(dt);
+  }
+  steps++;
+}
+
+function draw() {
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, 480, 270);
+  if (screen === 'title' || screen === 'intro' || screen === 'slots') {
+    titleDrawOpts.latest = latestSummary;
+    titleDrawOpts.slots = slotSummaries;
+    titleDrawOpts.reducedMotion = view.reducedMotion;
+    drawTitleScreen(ctx, titleState, titleDrawOpts);
+  } else if (screen === 'menus') {
+    menu.draw(ctx, null);
+  } else if (screen === 'touch') {
+    drawDemoScene(ctx);
+    drawHud(ctx, mock, null);
+    drawText(ctx, 'TOUCH LAYOUT', 240, 248, PALETTE.moon0, 1, 1);
+  } else {
+    drawDemoScene(ctx);
+    drawHud(ctx, mock, null);
+  }
+  if (steps !== shownSteps && (steps % 10 === 0 || steps === 0)) {
+    shownSteps = steps;
+    stepEl.textContent = 'STEP ' + steps;
+  }
+}
+
+function stepFrames(count) {
+  for (let i = 0; i < count; i++) update(STEP);
+}
+
+function measureFrame(count) {
+  const frames = Math.max(1, Math.floor(count) || 1);
+  const times = new Array(frames);
+  for (let i = 0; i < frames; i++) {
+    const t0 = performance.now();
+    update(STEP);
+    draw();
+    times[i] = performance.now() - t0;
+  }
+  times.sort((a, b) => a - b);
+  let sum = 0;
+  for (let i = 0; i < frames; i++) sum += times[i];
+  return {
+    frames,
+    avg: sum / frames,
+    p95: times[Math.floor((frames - 1) * 0.95)],
+    max: times[frames - 1],
+  };
+}
+
+window.__step = function (count) {
+  const n = Math.max(0, Number(count) || 0);
+  stepFrames(n);
+  draw();
+  return steps;
+};
+
+// ---------------------------------------------------------------------------
+// Smoke checks
+// ---------------------------------------------------------------------------
+
+function runSmoke() {
+  const checks = [];
+  function add(name, fn) {
+    try {
+      const result = fn();
+      checks.push({ name, ok: result !== false, detail: typeof result === 'string' ? result : '' });
+    } catch (error) {
+      checks.push({ name, ok: false, detail: String((error && error.message) || error) });
+    }
+  }
+
+  add('UI modules export the documented surface', () =>
+    typeof drawHud === 'function' && typeof createTitleState === 'function' &&
+    typeof createTouchControls === 'function' && typeof createSaveStore === 'function' &&
+    typeof createMenuController === 'function');
+
+  add('5x7 type measures on the pixel grid', () =>
+    textWidth('KAGAMI', 4) === (6 * 6 - 1) * 4 && textWidth('A') === 5);
+
+  add('seeded RNG is deterministic', () => {
+    const a = createRng(7);
+    const b = createRng(7);
+    for (let i = 0; i < 32; i++) if (a() !== b()) return false;
+    return createRng(8)() !== createRng(7)();
+  });
+
+  add('title state is deterministic per seed', () => {
+    const a = createTitleState(7);
+    const b = createTitleState(7);
+    for (let i = 0; i < 20; i++) {
+      updateTitle(a, STEP);
+      updateTitle(b, STEP);
+    }
+    for (let i = 0; i < a.petals.length; i++) {
+      if (a.petals[i].x !== b.petals[i].x || a.petals[i].y !== b.petals[i].y) return false;
+    }
+    return true;
+  });
+
+  add('intro strip has six frames', () => INTRO_FRAMES.length === 6);
+
+  add('save store lists three records plus checkpoint', () => {
+    let tick = 1;
+    const store = createSaveStore({ storage: memoryStorage(), now: () => tick++ });
+    store.write('slot1', { playtime: 100, stage: { id: 'shrine' }, checkpoint: { id: 'bell' }, progress: { charms: 2 } });
+    store.write('slot3', { playtime: 200, stage: { id: 'bamboo' }, checkpoint: { id: 'pier' }, progress: { charms: 3 } });
+    store.autosave({ playtime: 300, stage: { id: 'inkwell' }, checkpoint: { id: 'brush' }, progress: { charms: 4 } });
+    const all = store.listAll();
+    return all.length === 4 && all[0].id === 'slot1' && all[2].id === 'slot3' &&
+      all[3].id === 'checkpoint' && all[1].empty && store.latest().id === 'checkpoint' &&
+      all[3].playtimeLabel === '05:00';
+  });
+
+  add('settings sanitize and swap bindings', () => {
+    const store = createSettingsStore({ storage: memoryStorage() });
+    const result = store.setBinding('light', 'KeyK');
+    return result.ok && result.swapped === 'heavy' &&
+      store.get().bindings.light === 'KeyK' && store.get().bindings.heavy === 'KeyJ' &&
+      store.get().screenShake === 1;
+  });
+
+  add('assist options derive safely', () =>
+    assistDamage(20, { damageTaken: 0.5 }) === 10 && assistParryFrames(10, { parryWindow: 1.5 }) === 15);
+
+  add('colourblind telegraph keeps a shape channel', () => {
+    const a = telegraph('slash', { colorblind: 'off' });
+    const b = telegraph('slash', { colorblind: 'deuteranopia' });
+    return Boolean(a.shape && a.glyph && b.shape && b.glyph && b.label);
+  });
+
+  add('HUD draws every combo rank', () => {
+    const probe = document.createElement('canvas');
+    probe.width = 480;
+    probe.height = 270;
+    const pctx = probe.getContext('2d');
+    const previous = mock.stage.rank;
+    const ranks = ['D', 'C', 'B', 'A', 'S'];
+    for (let i = 0; i < ranks.length; i++) {
+      mock.stage.rank = ranks[i];
+      drawHud(pctx, mock, null);
+    }
+    mock.stage.rank = previous;
+    return true;
+  });
+
+  add('touch buttons meet 44 px targets', () => {
+    const sandbox = document.createElement('div');
+    sandbox.style.cssText = 'position:fixed;left:-10000px;top:0;width:480px;height:270px;';
+    document.body.appendChild(sandbox);
+    const controls = createTouchControls({ container: sandbox, scale: 1 });
+    const buttons = sandbox.querySelectorAll('button');
+    let ok = buttons.length === 3;
+    for (let i = 0; i < buttons.length; i++) {
+      const rect = buttons[i].getBoundingClientRect();
+      if (rect.width < 44 || rect.height < 44) ok = false;
+    }
+    const stickRect = sandbox.querySelector('.kagami-touch__stick').getBoundingClientRect();
+    if (stickRect.width < 100) ok = false;
+    controls.destroy();
+    sandbox.remove();
+    return ok;
+  });
+
+  add('menu mirrors to screen reader roles', () => {
+    const host = document.createElement('div');
+    const controller = createMenuController({ gameState: mock, settingsStore });
+    controller.open('settings');
+    controller.syncA11y(host);
+    const ok = host.querySelector('[role="menu"]') !== null && host.querySelectorAll('[role="menuitem"]').length > 0;
+    host.remove();
+    return ok;
+  });
+
+  add('menus avoid run/reset language', () => {
+    const controller = createMenuController({ gameState: mock, settingsStore });
+    const words = [];
+    for (let i = 0; i < MENU_SCREENS.length; i++) {
+      controller.open(MENU_SCREENS[i]);
+      const list = controller.items();
+      for (let j = 0; j < list.length; j++) {
+        words.push(list[j].label);
+        if (list[j].value) words.push(list[j].value);
+      }
+    }
+    for (let i = 0; i < INTRO_FRAMES.length; i++) words.push(INTRO_FRAMES[i].title, INTRO_FRAMES[i].caption);
+    for (let i = 0; i < TITLE_ITEMS.length; i++) words.push(TITLE_ITEMS[i].label);
+    const bad = /\b(reset|restart|retry|attempt|attempts|run|runs|roguelite|meta-progression)\b/i;
+    for (let i = 0; i < words.length; i++) if (bad.test(words[i])) return false;
+    return true;
+  });
+
+  add('mock state carries continuous progression', () =>
+    typeof mock.stage.name === 'string' && typeof mock.stage.checkpointName === 'string' &&
+    typeof mock.progress.charms === 'number' && mock.progress.charms >= 0);
+
+  add('no console errors during boot', () => (window.__errors || []).length === 0);
+
+  const pass = checks.every((check) => check.ok);
+  const result = { pass, checks, seed: bootSeed, steps };
+  window.__smoke = result;
+  document.title = pass ? 'KAGAMI UI Lab - smoke pass' : 'KAGAMI UI Lab - smoke fail';
+  return result;
+}
+
+function renderSmoke(result) {
+  smokeResults.textContent = '';
+  for (let i = 0; i < result.checks.length; i++) {
+    const check = result.checks[i];
+    const li = document.createElement('li');
+    li.className = check.ok ? 'ok' : 'bad';
+    li.textContent = (check.ok ? 'PASS ' : 'FAIL ') + check.name + (check.detail ? ' - ' + check.detail : '');
+    smokeResults.appendChild(li);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Loop + boot
+// ---------------------------------------------------------------------------
+
+let last = performance.now();
+let acc = 0;
+let frames = 0;
+let fpsAcc = 0;
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (running) {
+    acc += dt;
+    let guard = 0;
+    while (acc >= STEP && guard < 4) {
+      update(STEP);
+      acc -= STEP;
+      guard++;
+    }
+    if (guard === 4) acc = 0;
+    draw();
+  }
+  frames++;
+  fpsAcc += dt;
+  if (frames % 30 === 0) {
+    fpsEl.textContent = running ? Math.round(30 / Math.max(0.001, fpsAcc)) + ' FPS' : 'STEP MODE';
+    fpsAcc = 0;
+  }
+  requestAnimationFrame(frame);
+}
+
+applyView();
+seedInput.value = String(bootSeed);
+seedReadout.textContent = String(bootSeed);
+loopToggle.checked = running;
+go(screen);
+if (bootStep > 0) stepFrames(bootStep);
+draw();
+if (bootSmoke) renderSmoke(runSmoke());
+window.__ready = true;
+requestAnimationFrame(frame);
+
+// ---------------------------------------------------------------------------
+// Public hooks for headless verification
+// ---------------------------------------------------------------------------
+
+window.__ui = {
+  go,
+  menu,
+  title: titleState,
+  mock,
+  settings: settingsStore,
+  saves: saveStore,
+  smoke: () => {
+    const result = runSmoke();
+    renderSmoke(result);
+    return result;
+  },
+  measure: (frames) => measureFrame(frames),
+  get screen() { return screen; },
+  get steps() { return steps; },
+  get touch() { return touch; },
+};
+
+window.__game = {
+  state: mock,
+  input: { feedAction },
+  compose: draw,
+};
+</script>
+</body>
+</html>
