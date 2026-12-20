@@ -34,8 +34,8 @@ Updated: 2026-12-20 · 33 items
 | KG-026 | WS-6 | Mobile touch controls | done | kagami/ws6-ui |
 | KG-027 | WS-6 | Accessibility | done | kagami/ws6-ui |
 | KG-028 | WS-6 | Performance and deploy smoke | done | kagami/ws6-ui |
-| KG-029 | WS-7 | Wire the art pipeline into the shell | claimed | kagami/wire |
-| KG-030 | WS-7 | Wire combat and enemies into the world | claimed | kagami/wire |
-| KG-031 | WS-7 | Stage flow and continuous progression | claimed | kagami/wire |
-| KG-032 | WS-7 | Wire audio, HUD and menus | claimed | kagami/wire |
-| KG-033 | WS-7 | Integration QA and deploy | claimed | kagami/wire |
+| KG-029 | WS-7 | Wire the art pipeline into the shell | done | kagami/wire |
+| KG-030 | WS-7 | Wire combat and enemies into the world | done | kagami/wire |
+| KG-031 | WS-7 | Stage flow and continuous progression | done | kagami/wire |
+| KG-032 | WS-7 | Wire audio, HUD and menus | done | kagami/wire |
+| KG-033 | WS-7 | Integration QA and deploy | done | kagami/wire |

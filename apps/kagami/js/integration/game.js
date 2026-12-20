@@ -1,0 +1,1490 @@
+// WS-7 integration: KAGAMI as one game.
+//
+// One loop, one input system, one game state. The engine (WS-1) renders, the
+// combat layer (WS-2) owns verbs and bodies, the art pipeline (WS-3) draws,
+// the content modules (WS-4) say what exists, audio (WS-5) plays and UI (WS-6)
+// is the interface. This file only wires them together and owns the story flow:
+// title -> save record -> hub -> four stages -> boss gates, with checkpoints
+// that keep everything.
+
+import { IsoRenderer } from '../core/render.js';
+import { createLoop } from '../core/loop.js';
+import { createCamera } from '../core/camera.js';
+import { PAL, VIEW_W, VIEW_H } from '../core/constants.js';
+import { createMirror, drawMirror, updateMirror, otherLayer } from '../world/mirror.js';
+import { createTransition, startTransition, updateTransition, isTransitioning, drawTransition } from '../world/transition.js';
+import { createAmbient, updateAmbient, drawAmbient, setAmbientMode } from '../world/ambient.js';
+import { canStand, resolveOverlap } from '../world/collision.js';
+import { Player, FLIP_COST } from '../combat/player.js';
+import { InputBuffer } from '../combat/input.js';
+import { Feel } from '../combat/feel.js';
+import { ComboTracker } from '../combat/combo.js';
+import { Encounter } from '../combat/encounter.js';
+import { TalismanSystem, TALISMANS } from '../combat/talismans.js';
+import { ParticleSystem } from '../entities/particles.js';
+import { Rng } from '../entities/rng.js';
+import { ACTIONS } from '../core/constants.js';
+import { ART, drawRoomArt, prewarmArt } from './art.js';
+import { makeRuntimeRoom, buildMapStages, regionOf, stageName } from './rooms.js';
+import { createBoss, createArena, isMiniBoss } from './bosses.js';
+import { enemyDefFor } from './enemies.js';
+import { DIALOGUE, SPEAKERS } from '../content/dialogue.js';
+import { ROOMS, CHARM_BY_ID, TALISMAN_BY_ID } from '../content/index.js';
+import {
+  createProgress, grant, serialize, deserialize, deriveStats, checkpoint as setCheckpoint,
+  defeatBoss, defeatMiniBoss, findSecret, onDeath, equipCharm, equipTalisman,
+} from '../systems/progress.js';
+import { createSettingsStore } from '../ui/a11y.js';
+import { createSaveStore, isManualSlot } from '../ui/save.js';
+import { createTitleState, updateTitle, handleTitleInput, drawTitleScreen, startIntro } from '../ui/title.js';
+import { drawHud } from '../ui/hud.js';
+import { createMenuController } from '../ui/menus.js';
+import { createTouchControls } from '../ui/touch.js';
+import { drawText as themeText, textWidth as themeWidth, PALETTE as UI_PAL, drawMask } from '../ui/theme.js';
+import { panel as uiPanel } from '../art/ui.js';
+import { HINA_PORTRAIT } from '../art/hina.js';
+import { drawSprite as drawArtSprite } from '../art/sprite.js';
+import { vfx } from '../art/vfx.js';
+import { audio } from '../audio/audio.js';
+
+// 1 room tile = 32 combat units. The combat layer was built in its own units;
+// this ratio makes its 0.5/0.25 projection land exactly on the renderer's
+// 16/8 px-per-tile grid, and keeps bodies, reaches and speeds room-scaled.
+const U = 32;
+const toTile = (v) => v / U;
+const toUnit = (v) => (v + 0.5) * U;
+
+const OPPOSITE = { north: 'south', south: 'north', east: 'west', west: 'east' };
+
+// Combat hook names -> audio cue names.
+const SFX_MAP = {
+  hit: 'hit_flesh',
+  'heavy-hit': 'hit_heavy',
+  parry: 'parry_perfect',
+  kill: 'enemy_death',
+  hurt: 'hurt',
+  death: 'death',
+  block: 'hit_armor',
+  land: 'land',
+  spot: 'enemy_tell',
+  tell: 'enemy_tell',
+  flip: 'flip',
+  'boss-phase': 'boss_phase',
+  'boss-down': 'boss_roar',
+  'boss-expose': 'parry_perfect',
+  ultimate: 'ultimate',
+  bell: 'talisman_ward',
+  'ink-rain': 'talisman_chain',
+};
+
+const REGION_TRACK = { shrine: 'shrine', bamboo: 'bamboo', inkwell: 'inkwell', sanctum: 'sanctum' };
+const REGION_AMBIENT = {
+  shrine: 'rgb(74,86,112)',
+  bamboo: 'rgb(64,96,84)',
+  inkwell: 'rgb(50,52,84)',
+  sanctum: 'rgb(86,82,120)',
+};
+const CP_LABEL = {
+  hub: 'Moonmirror Shrine', gate: 'Shrine Gate', bell: 'Bell Pavilion', well: 'Lantern Well',
+  widow_gate: 'Widow Gate', widow_arena: 'Bell Dais', bamboo_landing: 'Bamboo Landing',
+  crane_perch: 'Crane Perch', cloudfall: 'Cloudfall Shrine', crane_gate: 'Crane Gate',
+  crane_arena: 'Ink Sky', ink_stair: 'Ink Stair', ink_mirror: 'Ink Mirror', deep: 'Deep Shrine',
+  thief_gate: 'Thief Gate', thief_arena: 'Mirror Seal', sanctum: 'Sanctum Door',
+  paper_moon: 'Paper Moon', choice: 'Moon Choice',
+};
+const checkpointLabel = (id) => CP_LABEL[id] || String(id || '').replace(/_/g, ' ');
+const TUTORIAL_HINT = {
+  move: 'WASD MOVE · F HOLD FLIP',
+  light: 'J LIGHT · K HEAVY',
+  parry: 'L PARRY ON THE GLINT',
+  flip: 'F FLIP THE MIRROR',
+};
+
+// Talisman loadout wrapper: the player still presses I/O/P, but which talisman
+// answers is whatever the pause menu assigned to that slot.
+class LoadoutTalismans extends TalismanSystem {
+  constructor(opts, getLoadout) {
+    super(opts);
+    this.getLoadout = getLoadout;
+  }
+
+  mapSlot(id) {
+    const index = { blossom: 0, chain: 1, ward: 2 }[id];
+    if (index === undefined) return id;
+    const load = this.getLoadout();
+    const mapped = load && load[index];
+    return mapped || null;
+  }
+
+  begin(id) {
+    const mapped = this.mapSlot(id);
+    return mapped ? super.begin(mapped) : false;
+  }
+
+  resolve(id) {
+    const mapped = this.mapSlot(id);
+    if (mapped) super.resolve(mapped);
+  }
+
+  durationOf(id) {
+    const mapped = this.mapSlot(id);
+    return super.durationOf(mapped || id);
+  }
+
+  effectFrameOf(id) {
+    const mapped = this.mapSlot(id);
+    return super.effectFrameOf(mapped || id);
+  }
+}
+
+class Game {
+  constructor({ canvas, input, params }) {
+    this.r = new IsoRenderer(canvas);
+    this.input = input;
+    this.params = params || new URLSearchParams();
+    this.seed = Number(this.params.get('seed') ?? 7) || 7;
+
+    this.settingsStore = createSettingsStore();
+    this.saveStore = createSaveStore();
+    this.applyBindings();
+
+    this.rng = new Rng(this.seed);
+    this.fxRng = new Rng(this.seed + 101);
+    this.particles = new ParticleSystem({ cap: 512, seed: this.seed });
+
+    this.hooks = {
+      sfx: (name) => this.playHookSfx(name),
+      stageClear: (id) => this.onBossCleared(id),
+      checkpoint: () => this.saveProgress(),
+    };
+    this.feel = new Feel({ particles: this.particles, rng: this.fxRng, hooks: this.hooks });
+    this.combo = new ComboTracker();
+
+    this.layer = 'living';
+    this.mirror = createMirror();
+    const game = this;
+    this.lusterView = {
+      get value() { return game.player.luster; },
+      get max() { return game.player.maxLuster; },
+    };
+    this.mirrorCtx = {
+      holding: false,
+      luster: this.lusterView,
+      room: null,
+      player: null,
+      addSlowmo: (s) => this.feel.request({ slowmo: s }),
+      addShake: (n) => this.feel.request({ shake: n }),
+      onFlip: (layer) => this.onFlip(layer),
+      onRefused: () => this.toast('NO ROOM TO FLIP'),
+      rng: this.rng,
+    };
+
+    this.world = {
+      get layer() { return game.layer; },
+      get enemies() { return game.encounter ? game.encounter.enemies : game._enemies; },
+      set enemies(v) { game._enemies = v; },
+      bounds: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
+      solidAt: (x, y, layer) => game.solidAt(x, y, layer),
+      flip: () => game.flipWorld(),
+      respawn: (pl) => game.respawn(pl),
+      hooks: this.hooks,
+      feel: this.feel,
+      combo: this.combo,
+      particles: this.particles,
+      rng: this.rng,
+    };
+
+    this.player = new Player(this.world, {
+      feel: this.feel, combo: this.combo, particles: this.particles, rng: this.rng,
+      luster: 40, hp: 100,
+    });
+    this.encounter = new Encounter({
+      world: this.world, player: this.player, feel: this.feel,
+      combo: this.combo, particles: this.particles, rng: this.rng,
+    });
+    this.talismans = new LoadoutTalismans({
+      player: this.player, encounter: this.encounter, feel: this.feel,
+      particles: this.particles, rng: this.fxRng,
+    }, () => this.progress.talismanLoadout);
+    this.player.talismans = this.talismans;
+    // Assist settings wrap the one damage entry point; combat stays untouched.
+    const hurt = this.player.hurt.bind(this.player);
+    this.player.hurt = (dmg, fromX, fromY, o) => hurt(dmg * (this.settingsStore.get().damageTaken ?? 1), fromX, fromY, o);
+
+    this.cinput = new InputBuffer({ buffer: 0.14 });
+    this.camera = createCamera();
+    this.bridgeFeel();
+    this.transition = createTransition({
+      onBlack: (pending) => {
+        if (pending) this.enterRoom(pending.roomId, { dir: pending.dir, at: pending.at, layer: pending.layer, snap: true });
+      },
+    });
+    this.ambient = createAmbient({ rng: this.rng });
+
+    this.progress = createProgress();
+    this.playtime = 0;
+    this.activeSlot = null;
+    this.room = null;
+    this.roomId = null;
+    this.visited = new Set();
+    this.arena = null;
+    this.activeEncounters = [];
+    this.boss = null;
+    this.dialogue = null;
+    this.toastMsg = '';
+    this.toastT = 0;
+    this.hint = '';
+    this.hintT = 0;
+    this.cpPrev = null;
+    this.sealedT = 0;
+    this.musicTrack = null;
+    this.musicState = 'explore';
+
+    this.scene = 'title';
+    this.titleState = createTitleState(this.seed);
+    this.menuOpen = false;
+    this.menu = createMenuController({
+      gameState: this.menuGameState(),
+      settingsStore: this.settingsStore,
+      onEvent: (event, payload) => this.onMenuEvent(event, payload),
+    });
+
+    this.prevPlayer = { state: 'idle', attack: null, cast: null, parry: false, dash: false };
+    this.touchAxis = { x: 0, y: 0, active: false };
+    this.setupTouch();
+
+    this.loop = createLoop({
+      update: (dt) => this.update(dt),
+      draw: (alpha) => this.draw(alpha),
+      autoStart: false,
+    });
+
+    prewarmArt();
+    this.enterRoom('shrine_hub', { at: [13, 16], snap: true });
+    this.setupAudioUnlock();
+
+    // Dev deep link: ?room=<id>&x=&y=&layer= boots straight into a room.
+    const bootRoom = this.params.get('room');
+    if (bootRoom && ROOMS[bootRoom]) {
+      if (!this.progress.talismans.length) {
+        grant(this.progress, 'talisman:blossom');
+        this.progress.talismanLoadout = ['blossom', null, null];
+      }
+      this.scene = 'play';
+      const at = this.params.has('x') ? [Number(this.params.get('x')), Number(this.params.get('y'))] : null;
+      this.enterRoom(bootRoom, { at, layer: this.params.get('layer') || 'living', snap: true });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Boot
+  // -------------------------------------------------------------------------
+
+  applyBindings() {
+    const bindings = this.settingsStore.get().bindings || {};
+    for (const [action, code] of Object.entries(bindings)) {
+      if (code) this.input.bind(action, code);
+    }
+    // Menus and the title read this name; Escape stays 'pause' (back in menus).
+    this.input.bind('confirm', 'Enter');
+    this.input.bind('confirm', 'NumpadEnter');
+  }
+
+  setupAudioUnlock() {
+    this.audioUnlocked = false;
+    const unlock = () => {
+      if (this.audioUnlocked) return;
+      this.audioUnlocked = true;
+      audio.init();
+      if (this.musicTrack) audio.music(this.musicTrack, { state: this.musicState });
+    };
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    this.unlockAudio = unlock;
+  }
+
+  setupTouch() {
+    const isTouch = typeof navigator !== 'undefined' && (navigator.maxTouchPoints > 0 || 'ontouchstart' in window);
+    this.isTouch = isTouch;
+    if (!isTouch) return;
+    this.touch = createTouchControls({
+      container: document.body,
+      actions: ['light', 'heavy', 'dash', 'parry', 'flip', 'ultimate'],
+      onAction: (action, phase) => {
+        if (phase === 'down') this.input.press(action);
+        this.input.hold(action, phase === 'down');
+      },
+      onMove: (x, y, active) => {
+        const prev = this.touchAxis;
+        if (active) {
+          // Menus read the same taps as the keyboard, one per crossing.
+          if (y > 0.55 && prev.y <= 0.55) this.input.press('down');
+          if (y < -0.55 && prev.y >= -0.55) this.input.press('up');
+          if (x > 0.55 && prev.x <= 0.55) this.input.press('right');
+          if (x < -0.55 && prev.x >= -0.55) this.input.press('left');
+        }
+        prev.x = x;
+        prev.y = y;
+        prev.active = active;
+      },
+    });
+  }
+
+  start() {
+    this.loop.start();
+    return this;
+  }
+
+  // -------------------------------------------------------------------------
+  // Small helpers
+  // -------------------------------------------------------------------------
+
+  toast(text, seconds = 2) {
+    this.toastMsg = text;
+    this.toastT = seconds;
+  }
+
+  reducedMotion() {
+    const value = this.settingsStore.get().reducedMotion;
+    if (value === 'on') return true;
+    if (value === 'off') return false;
+    return typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  showHint(text, seconds = 4) {
+    this.hint = text;
+    this.hintT = seconds;
+  }
+
+  playSfx(name, opts) {
+    audio.sfx(name, opts);
+  }
+
+  // WS-2's feel layer already decides when a hit, parry or kill happens. Wrap
+  // those three entry points so the same moment also emits WS-3 VFX on the fx
+  // layer, without touching either module.
+  bridgeFeel() {
+    const feel = this.feel;
+    const hit = feel.hit.bind(feel);
+    feel.hit = (o) => {
+      const res = hit(o);
+      if (o && o.target) this.spawnVfxAt('hit', o.target.x, o.target.y, (o.target.z || 0) + o.target.height * 0.55);
+      return res;
+    };
+    const parry = feel.parry.bind(feel);
+    feel.parry = (target, x, y, z) => {
+      const res = parry(target, x, y, z);
+      this.spawnVfxAt('parry', x, y, z);
+      return res;
+    };
+    const kill = feel.kill.bind(feel);
+    feel.kill = (target, x, y, z) => {
+      const res = kill(target, x, y, z);
+      this.spawnVfxAt('kill', x, y, z);
+      return res;
+    };
+  }
+
+  spawnVfxAt(name, x, y, z = 8) {
+    vfx.spawn(name, { x: (x - y) * 0.5, y: (x + y) * 0.25 - z, dir: 0 });
+  }
+
+  audioInfo() {
+    return { ready: audio.isReady(), track: this.musicTrack, state: this.musicState, music: audio.getMusicInfo(), volumes: audio.getSettings() };
+  }
+
+  playHookSfx(name) {
+    const cue = SFX_MAP[name] || name;
+    if (cue) audio.sfx(cue);
+  }
+
+  get region() {
+    return this.roomId ? regionOf(this.roomId) : null;
+  }
+
+  get regionId() {
+    const region = this.region;
+    return region ? region.id : 'shrine';
+  }
+
+  solidAt(x, y, layer = this.layer) {
+    if (this.arena && this.arena.blocks && this.arena.blocks(x, y, layer, this.player ? this.player.radius : 7)) return true;
+    if (!this.room) return true;
+    return this.room.solidAt(Math.floor(x / U), Math.floor(y / U), layer);
+  }
+
+  tileX() { return Math.floor(this.player.x / U); }
+  tileY() { return Math.floor(this.player.y / U); }
+
+  // -------------------------------------------------------------------------
+  // Title, save records, story start
+  // -------------------------------------------------------------------------
+
+  menuGameState() {
+    const p = this.progress || createProgress();
+    const roomId = this.roomId || p.checkpoint.room;
+    return {
+      player: {
+        charms: p.equipped,
+        talismans: p.talismanLoadout.map((id) => (id ? { id, label: TALISMAN_BY_ID[id]?.name || id, mark: { blossom: 'petal', chain: 'chain', ward: 'bell' }[id] || 'petal' } : null)),
+      },
+      charms: p.charms.map((id) => ({ id, name: CHARM_BY_ID[id]?.name || id, tier: 1 })),
+      talismans: p.talismans.map((id) => ({ id, label: TALISMAN_BY_ID[id]?.name || id, mark: { blossom: 'petal', chain: 'chain', ward: 'bell' }[id] || 'petal' })),
+      map: { stages: buildMapStages(roomId, this.visited) },
+      stage: {
+        id: this.regionId,
+        name: stageName(roomId),
+        checkpointName: p.checkpoint.id,
+        playtime: this.playtime,
+      },
+      progress: { charms: p.charms.length, shards: Object.values(p.shards).reduce((a, b) => a + b, 0), petals: p.petals },
+    };
+  }
+
+  titleAction() {
+    if (this.input.tap('up')) return 'up';
+    if (this.input.tap('down')) return 'down';
+    if (this.input.tap('left')) return 'left';
+    if (this.input.tap('right')) return 'right';
+    if (this.input.tap('light') || this.input.tap('confirm')) return 'confirm';
+    if (this.input.tap('pause')) return 'back';
+    if (this.input.tap('heavy')) return 'skip';
+    return null;
+  }
+
+  updateTitle(dt) {
+    updateTitle(this.titleState, dt, { reducedMotion: this.settingsStore.get().reducedMotion === 'on' });
+    if (this.menuOpen) {
+      this.updateMenu(dt);
+      return;
+    }
+    const action = this.titleAction();
+    if (!action) return;
+    if (action === 'confirm' || action === 'back' || action === 'skip') audio.sfx(action === 'back' ? 'ui_cancel' : 'ui_confirm');
+    else audio.sfx('ui_move');
+    const res = handleTitleInput(this.titleState, action, { saveStore: this.saveStore });
+    if (!res || !res.event) return;
+    if (res.event === 'slot') {
+      const { id, purpose } = res.payload;
+      const record = this.saveStore.read(id);
+      if (purpose === 'new') {
+        this.pendingNewSlot = id;
+        startIntro(this.titleState);
+      } else if (record && record.run) {
+        this.loadSlot(id);
+      } else {
+        this.toast('NO RECORD IN THAT SLOT');
+      }
+    } else if (res.event === 'continue-empty') {
+      this.toast('THE SHRINE HAS NOT REMEMBERED YET');
+    } else if (res.event === 'intro-done') {
+      if (res.payload === -1) return;
+      this.startNewGame(this.pendingNewSlot || 'slot1');
+    } else if (res.event === 'settings') {
+      this.openMenu('settings');
+    }
+  }
+
+  startNewGame(slotId) {
+    this.progress = createProgress();
+    grant(this.progress, 'talisman:blossom');
+    this.progress.talismanLoadout = ['blossom', null, null];
+    this.activeSlot = isManualSlot(slotId) ? slotId : null;
+    this.playtime = 0;
+    this.scene = 'play';
+    this.lastRegion = null;
+    this.syncDerivedStats();
+    this.enterRoom('shrine_hub', { fromCheckpoint: true, snap: true });
+    this.saveProgress();
+    this.toast('THE ROAD UNDER THE SHRINE');
+    if (this.touch) this.touch.setVisible(true);
+  }
+
+  loadSlot(slotId) {
+    const record = this.saveStore.read(slotId);
+    if (!record || !record.run || !record.run.progress) {
+      this.toast('NO RECORD IN THAT SLOT');
+      return false;
+    }
+    this.activeSlot = isManualSlot(slotId) ? slotId : null;
+    this.progress = deserialize(JSON.stringify(record.run.progress));
+    this.playtime = record.playtime || 0;
+    this.scene = 'play';
+    this.lastRegion = null;
+    this.syncDerivedStats();
+    const roomId = record.run.roomId || this.progress.checkpoint.room;
+    this.enterRoom(roomId, { at: null, fromCheckpoint: true, snap: true });
+    this.toast('RETURNING TO THE STORY');
+    if (this.touch) this.touch.setVisible(true);
+    return true;
+  }
+
+  toTitle() {
+    this.scene = 'title';
+    this.menuOpen = false;
+    this.titleState = createTitleState(this.seed);
+    this.titleSlots = null;
+    this.titleLatest = null;
+    this.lastRegion = null;
+    this.musicTrack = 'shrine';
+    this.musicState = 'explore';
+    audio.music('shrine', { state: 'explore' });
+    if (this.touch) this.touch.setVisible(false);
+    this.player.dead = false;
+    this.encounter.reset();
+    this.dialogue = null;
+  }
+
+  makeRecord() {
+    const cp = this.progress.checkpoint;
+    const regionId = regionOf(cp.room)?.id || 'shrine';
+    return {
+      version: 1,
+      playtime: this.playtime,
+      stage: { id: regionId, name: stageName(cp.room) },
+      checkpoint: { id: cp.id, name: checkpointLabel(cp.id) },
+      player: {
+        hp: this.player.hp, maxHp: this.player.maxHp,
+        luster: this.player.luster, maxLuster: this.player.maxLuster,
+        charms: [...this.progress.equipped],
+        talismans: [...this.progress.talismanLoadout],
+      },
+      progress: {
+        charms: this.progress.charms.length,
+        shards: Object.values(this.progress.shards).reduce((a, b) => a + b, 0),
+        petals: this.progress.petals,
+        flags: { ...this.progress.flags },
+      },
+      world: { roomId: cp.room, layer: 'living' },
+      run: {
+        progress: JSON.parse(serialize(this.progress)),
+        roomId: cp.room,
+        layer: 'living',
+      },
+    };
+  }
+
+  saveProgress() {
+    if (this.scene !== 'play') return;
+    const record = this.makeRecord();
+    this.saveStore.autosave(record);
+    if (this.activeSlot) this.saveStore.write(this.activeSlot, record);
+    this.titleSlots = null;
+    this.titleLatest = null;
+  }
+
+  syncDerivedStats() {
+    const stats = deriveStats(this.progress, this.regionId);
+    this.stats = stats;
+    if (!this.player) return;
+    this.player.maxHp = stats.maxHp;
+    this.player.hp = Math.min(this.player.hp || stats.maxHp, stats.maxHp);
+    if (this.player.hp <= 0) this.player.hp = stats.maxHp;
+    this.player.maxLuster = stats.maxLuster;
+    this.player.luster = Math.min(this.player.luster ?? stats.lusterMax, stats.maxLuster);
+  }
+
+  // -------------------------------------------------------------------------
+  // Rooms
+  // -------------------------------------------------------------------------
+
+  enterRoom(id, { dir = null, at = null, layer = 'living', snap = false, fromCheckpoint = false } = {}) {
+    const def = ROOMS[id];
+    if (!def) {
+      this.toast('UNKNOWN ROOM ' + id);
+      return false;
+    }
+    this.roomId = id;
+    this.room = makeRuntimeRoom(def);
+    this.visited.add(id);
+    this.dialogue = null;
+    this.arena = null;
+    this.boss = null;
+    this.activeEncounters.length = 0;
+    this.encounter.reset();
+    this.mirror.flipping = false;
+    this.mirror.frames = 0;
+    this.mirror.cross = 0;
+    this.mirror.charging = false;
+    this.mirror.charge = 0;
+
+    let spawn;
+    if (at) spawn = { x: toUnit(at[0]), y: toUnit(at[1]), layer };
+    else if (fromCheckpoint && this.progress.checkpoint.id) {
+      spawn = this.spawnAtCheckpoint(this.progress.checkpoint.layer || layer);
+    } else spawn = this.room.spawnFor(dir || 'south');
+
+    this.layer = spawn.layer || layer;
+    this.mirror.layer = this.layer;
+    this.mirror.from = this.layer;
+    this.mirror.to = this.layer;
+
+    const p = this.player;
+    p.x = spawn.x;
+    p.y = spawn.y;
+    p.vx = p.vy = 0;
+    p.kbx = p.kby = 0;
+    p.z = 0;
+    p.vz = 0;
+    p.state = 'idle';
+    p.t = 0;
+    p.attackName = null;
+    p.castId = null;
+    p.inv = Math.max(p.inv, 0.4);
+    p.dead = false;
+
+    this.cinput.clear();
+    this.feel.reset();
+    this.combo.reset();
+    this.particles.clear();
+    vfx.reset();
+    this.cpPrev = fromCheckpoint && this.progress.checkpoint.room === this.roomId
+      ? this.roomId + ':' + this.progress.checkpoint.id
+      : null;
+
+    this.world.bounds.minX = 0.5 * U;
+    this.world.bounds.minY = 0.5 * U;
+    this.world.bounds.maxX = (this.room.w - 0.5) * U;
+    this.world.bounds.maxY = (this.room.h - 0.5) * U;
+
+    const b = this.room.bounds();
+    this.camera.setBounds(b.minX, b.minY, b.maxX, b.maxY);
+    if (snap) this.camera.jump((p.x - p.y) * 0.5, (p.x + p.y) * 0.25);
+
+    this.syncDerivedStats();
+    this.musicTrack = REGION_TRACK[this.regionId] || 'shrine';
+    this.musicState = 'explore';
+    audio.music(this.musicTrack, { state: 'explore' });
+    setAmbientMode(this.ambient, this.layer === 'reflection' ? 'motes' : this.regionId === 'shrine' ? 'petals' : 'motes');
+
+    if (this.room.tutorial) this.showHint(TUTORIAL_HINT[this.room.tutorial] || this.room.tutorial.toUpperCase(), 5);
+    const region = this.region;
+    if (region && this.lastRegion !== region.id) {
+      this.lastRegion = region.id;
+      this.feel.bannerText(region.name.toUpperCase(), `STAGE ${region.order}`);
+    }
+    if (def.kind === 'hub') this.showHint('THE HUB · FORGE, ALTAR AND GALLERY AWAIT', 4);
+
+    this.spawnRoomEncounters();
+    return true;
+  }
+
+  spawnAtCheckpoint(layer = 'living') {
+    const cp = this.room.checkpoint;
+    if (!cp) return this.room.spawnFor('north');
+    const [tx, ty] = cp.at;
+    const l = cp.layer || layer;
+    for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, -1]]) {
+      if (!this.room.solidAt(tx + dx, ty + dy, l)) {
+        return { x: toUnit(tx + dx), y: toUnit(ty + dy), layer: l };
+      }
+    }
+    return { x: toUnit(tx), y: toUnit(ty), layer: l };
+  }
+
+  spawnRoomEncounters() {
+    for (const enc of this.room.encounters || []) {
+      const key = this.roomId + ':' + enc.id;
+      if (this.progress.flags['clear:' + key]) continue;
+      if (enc.trigger && enc.trigger !== 'enter' && enc.trigger !== 'zone') continue;
+      this.activateEncounter(enc, key);
+    }
+    this.spawnRoomMiniBoss();
+  }
+
+  spawnRoomMiniBoss() {
+    const id = this.room.boss;
+    if (!id || !isMiniBoss(id)) return;
+    if (this.progress.miniBossesDefeated.includes(id)) return;
+    const key = this.roomId + ':miniboss:' + id;
+    if (this.progress.flags['clear:' + key]) return;
+    const rec = { key, enc: { id: 'miniboss', lock: true, boss: id, reward: null }, enemies: [], boss: null, cleared: false, reward: null };
+    this.activeEncounters.push(rec);
+    this.arena = createArena(id, this.layer);
+    const boss = createBoss(id, this.world, {
+      arena: this.arena,
+      x: toUnit(Math.floor(this.room.w / 2)),
+      y: toUnit(Math.max(2, Math.floor(this.room.h / 2) - 2)),
+    });
+    if (boss) {
+      this.boss = boss;
+      this.encounter.spawnBoss(boss);
+      rec.boss = boss;
+      this.feel.bannerText(boss.def.name.toUpperCase(), 'A KEEPER OF THE WAY');
+      audio.setMusicState('boss');
+    }
+  }
+
+  activateEncounter(enc, key) {
+    const rec = { key, enc, enemies: [], boss: null, cleared: false, reward: enc.reward || null };
+    this.activeEncounters.push(rec);
+
+    if (enc.dialogue && !this.progress.flags['seen:' + enc.dialogue]) {
+      this.startDialogue(enc.dialogue);
+      this.progress.flags['seen:' + enc.dialogue] = true;
+    }
+
+    if (enc.boss) {
+      this.arena = createArena(enc.boss, this.layer);
+      const bx = toUnit(Math.floor(this.room.w / 2));
+      const by = toUnit(Math.max(2, Math.floor(this.room.h / 2) - 2));
+      const boss = createBoss(enc.boss, this.world, { arena: this.arena, x: bx, y: by });
+      if (boss) {
+        this.boss = boss;
+        this.encounter.spawnBoss(boss);
+        rec.boss = boss;
+        this.feel.bannerText(boss.def.name.toUpperCase(), 'THE GATE CLOSES');
+        audio.setMusicState('boss');
+      }
+      return;
+    }
+
+    for (const s of enc.spawns || []) {
+      const e = this.encounter.spawn(enemyDefFor(s.type), toUnit(s.at[0]), toUnit(s.at[1]), { rise: 0.35 });
+      if (e) rec.enemies.push(e);
+    }
+
+    if (!rec.enemies.length) {
+      this.clearEncounter(rec);
+      return;
+    }
+  }
+
+  clearEncounter(rec) {
+    if (rec.cleared) return;
+    rec.cleared = true;
+    this.progress.flags['clear:' + rec.key] = true;
+    if (rec.reward) {
+      grant(this.progress, rec.reward);
+      if (rec.reward.petals) this.toast(`+${rec.reward.petals} PETALS`);
+    }
+    this.saveProgress();
+  }
+
+  updateEncounters() {
+    for (const rec of this.activeEncounters) {
+      if (rec.cleared) continue;
+      if (rec.boss) {
+        if (rec.boss.defeated && rec.boss.defeatStage >= 1) this.clearEncounter(rec);
+        continue;
+      }
+      let alive = false;
+      for (const e of rec.enemies) if (!e.dead) { alive = true; break; }
+      if (!alive) this.clearEncounter(rec);
+    }
+    const locked = this.activeEncounters.some((rec) => !rec.cleared && rec.enc.lock);
+    this.exitsLocked = locked;
+  }
+
+  normalizeBossId(id) {
+    if (!id) return id;
+    if (id === 'inkCrane') return 'ink_crane';
+    return id;
+  }
+
+  onBossCleared(id) {
+    const bossId = this.normalizeBossId(id);
+    if (this.progress.bossesDefeated.includes(bossId)) return;
+    const res = defeatBoss(this.progress, bossId);
+    if (isMiniBoss(bossId)) defeatMiniBoss(this.progress, bossId);
+    for (const rec of this.activeEncounters) {
+      if (rec.boss && this.normalizeBossId(rec.boss.def.id) === bossId) this.clearEncounter(rec);
+    }
+    this.progress.flags[`defeated:${bossId}`] = true;
+    this.saveProgress();
+    this.toast((res && res.drops) ? `${bossId.replace(/_/g, ' ').toUpperCase()} FALLS` : 'STAGE CLEAR');
+    audio.setMusicState('explore');
+  }
+
+  canTakeExit(ex) {
+    if (!ex || !ex.requires) return true;
+    const req = ex.requires;
+    if (req.startsWith('defeat:')) return this.progress.bossesDefeated.includes(req.slice(7));
+    return Boolean(this.progress.flags[req]);
+  }
+
+  checkExit() {
+    if (isTransitioning(this.transition)) return;
+    const tx = this.tileX();
+    const ty = this.tileY();
+    const ex = this.room.exitAt(tx, ty);
+    if (!ex) return;
+    if (!this.canTakeExit(ex)) {
+      if (this.sealedT <= 0) {
+        this.toast(ex.requires?.startsWith('defeat:') ? 'A POWER STILL SLEEPS BEYOND' : 'THE WAY IS SEALED');
+        this.sealedT = 2.5;
+        audio.sfx('ui_cancel');
+      }
+      return;
+    }
+    const dir = Object.entries(this.room.exits).find(([, e]) => e === ex)?.[0] || null;
+    const storyReq = this.storyGate(dir);
+    if (storyReq && !this.canTakeExit({ requires: storyReq })) {
+      if (this.sealedT <= 0) {
+        this.toast('A POWER STILL SLEEPS BEYOND');
+        this.sealedT = 2.5;
+        audio.sfx('ui_cancel');
+      }
+      return;
+    }
+    if (this.exitsLocked) {
+      if (this.sealedT <= 0) {
+        this.toast('STILL SOMETHING HERE');
+        this.sealedT = 2;
+      }
+      return;
+    }
+    audio.sfx('door_open');
+    startTransition(this.transition, { roomId: ex.to, dir, at: null, layer: this.layer });
+  }
+
+  // Story order on the hub's four doors: a later stage opens only after the
+  // boss that came before it has fallen. Backtracking is always allowed.
+  storyGate(dir) {
+    if (this.roomId !== 'shrine_hub') return null;
+    const beaten = (id) => this.progress.bossesDefeated.includes(id);
+    if (dir === 'east' && !beaten('bell_widow')) return 'defeat:bell_widow';
+    if (dir === 'south' && !beaten('ink_crane')) return 'defeat:ink_crane';
+    return null;
+  }
+
+  checkCheckpoint() {
+    if (!this.room.checkpoint) return;
+    const cp = this.room.checkpointAt(this.tileX(), this.tileY());
+    if (cp) {
+      const key = this.roomId + ':' + cp.id;
+      if (this.cpPrev !== key) {
+        this.cpPrev = key;
+        setCheckpoint(this.progress, this.roomId, cp.id);
+        this.player.hp = this.player.maxHp;
+        this.player.luster = this.player.maxLuster;
+        this.feel.bannerText('CHECKPOINT', 'PROGRESS KEPT');
+        audio.sfx('checkpoint');
+        this.saveProgress();
+      }
+    } else {
+      this.cpPrev = null;
+    }
+  }
+
+  // Hub props are services: stand by one and press Enter.
+  checkHubServices() {
+    this.nearService = null;
+    if (this.roomId !== 'shrine_hub') return;
+    const px = this.player.x / U;
+    const py = this.player.y / U;
+    for (const prop of this.room.layer(this.layer).props) {
+      if (prop.kind !== 'forge' && prop.kind !== 'altar' && prop.kind !== 'gallery') continue;
+      if (Math.hypot(prop.at[0] + 0.5 - px, prop.at[1] + 0.5 - py) > 1.7) continue;
+      this.nearService = prop.kind;
+      break;
+    }
+    if (this.nearService && this.input.tap('confirm')) {
+      const screen = this.nearService === 'forge' ? 'charms' : this.nearService === 'altar' ? 'talismans' : 'map';
+      this.openMenu(screen);
+    }
+  }
+
+  checkSecrets() {
+    const tx = this.tileX();
+    const ty = this.tileY();
+    if (this.room.groundAt(tx, ty, this.layer) !== 's') return;
+    const key = `${this.roomId}:${tx}:${ty}`;
+    if (this.progress.flags['secret:' + key]) return;
+    this.progress.flags['secret:' + key] = true;
+    const meta = (this.room.secrets || []).find((s) => s.at[0] === tx && s.at[1] === ty);
+    const id = meta?.id || key;
+    const res = findSecret(this.progress, id);
+    audio.sfx('mirror_shard');
+    this.toast(res.reward ? 'SECRET FOUND · ' + id.replace(/_/g, ' ').toUpperCase() : 'A HIDDEN THING');
+    this.saveProgress();
+  }
+
+  // -------------------------------------------------------------------------
+  // Dialogue
+  // -------------------------------------------------------------------------
+
+  startDialogue(id) {
+    const tree = DIALOGUE[id];
+    if (!tree) return false;
+    this.dialogue = { id, tree, nodeId: tree.start, node: null, t: 0, choice: 0 };
+    this.enterDialogueNode(tree.start);
+    audio.duck?.(600);
+    return true;
+  }
+
+  enterDialogueNode(nodeId) {
+    const d = this.dialogue;
+    if (!d) return;
+    const node = d.tree.nodes[nodeId];
+    if (!node) { this.endDialogue(); return; }
+    d.nodeId = nodeId;
+    d.node = node;
+    d.t = 0;
+    d.choice = 0;
+    if (node.set) for (const flag of node.set) this.progress.flags[flag] = true;
+    if (node.grant) grant(this.progress, node.grant);
+  }
+
+  advanceDialogue() {
+    const d = this.dialogue;
+    if (!d) return;
+    const node = d.node;
+    if (node.choices && node.choices.length) {
+      const choice = node.choices[d.choice];
+      if (choice) {
+        if (choice.set) for (const flag of choice.set) this.progress.flags[flag] = true;
+        if (choice.grant) grant(this.progress, choice.grant);
+        if (choice.next) { this.enterDialogueNode(choice.next); return; }
+      }
+      this.endDialogue();
+      return;
+    }
+    if (node.next) this.enterDialogueNode(node.next);
+    else this.endDialogue();
+  }
+
+  endDialogue() {
+    this.dialogue = null;
+    this.saveProgress();
+  }
+
+  updateDialogue(dt) {
+    const d = this.dialogue;
+    if (!d) return;
+    d.t += dt;
+    if (this.input.tap('light') || this.input.tap('confirm')) {
+      audio.sfx('ui_confirm');
+      this.advanceDialogue();
+    } else if (d.node && d.node.choices && d.node.choices.length) {
+      if (this.input.tap('up')) { d.choice = (d.choice + d.node.choices.length - 1) % d.node.choices.length; audio.sfx('ui_move'); }
+      if (this.input.tap('down')) { d.choice = (d.choice + 1) % d.node.choices.length; audio.sfx('ui_move'); }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Menus
+  // -------------------------------------------------------------------------
+
+  openMenu(screen = 'pause') {
+    this.menu = createMenuController({
+      gameState: this.menuGameState(),
+      settingsStore: this.settingsStore,
+      onEvent: (event, payload) => this.onMenuEvent(event, payload),
+    });
+    this.menu.open(screen);
+    this.menuOpen = true;
+    audio.sfx('ui_open');
+  }
+
+  closeMenu() {
+    this.menuOpen = false;
+    audio.sfx('ui_close');
+  }
+
+  updateMenu(dt) {
+    this.menu.tick(dt);
+    let action = null;
+    if (this.input.tap('up')) action = 'up';
+    else if (this.input.tap('down')) action = 'down';
+    else if (this.input.tap('left')) action = 'left';
+    else if (this.input.tap('right')) action = 'right';
+    else if (this.input.tap('light') || this.input.tap('confirm')) action = 'confirm';
+    else if (this.input.tap('pause')) action = 'back';
+    if (!action) return;
+    if (action === 'back' || action === 'confirm') audio.sfx(action === 'back' ? 'ui_cancel' : 'ui_confirm');
+    else audio.sfx('ui_move');
+    this.menu.handle(action);
+  }
+
+  onMenuEvent(event, payload) {
+    if (!event) return;
+    if (event === 'resume') this.closeMenu();
+    else if (event === 'back' && this.scene === 'title') this.closeMenu();
+    else if (event === 'title') { this.closeMenu(); this.toTitle(); }
+    else if (event === 'equip') {
+      const res = equipCharm(this.progress, payload.slot, payload.charmId);
+      if (res.ok) { this.toast('CHARM SET'); this.menu.invalidate(); this.syncDerivedStats(); }
+    } else if (event === 'assign') {
+      const res = equipTalisman(this.progress, payload.slot, payload.talismanId);
+      if (res.ok) { this.toast('TALISMAN SET'); this.menu.invalidate(); }
+    } else if (event === 'travel') {
+      const roomId = payload;
+      if (this.visited.has(roomId)) {
+        this.closeMenu();
+        this.enterRoom(roomId, { at: null, fromCheckpoint: true, snap: true });
+        this.toast('RETURNED TO ' + (ROOMS[roomId]?.name || roomId).toUpperCase());
+      } else {
+        this.toast('THAT ROAD IS NOT REMEMBERED YET');
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Play update
+  // -------------------------------------------------------------------------
+
+  update(dt) {
+    this.inputClock = this.loop.state.clock;
+    if (this.toastT > 0) this.toastT = Math.max(0, this.toastT - dt);
+    if (this.hintT > 0) this.hintT = Math.max(0, this.hintT - dt);
+    if (this.sealedT > 0) this.sealedT = Math.max(0, this.sealedT - dt);
+
+    if (this.scene === 'title') {
+      this.updateTitle(dt);
+      return;
+    }
+    if (this.scene !== 'play') return;
+    this.playtime += dt;
+
+    // A fade keeps running through dialogue and menus: it is presentation.
+    if (isTransitioning(this.transition)) updateTransition(this.transition, dt);
+
+    if (this.menuOpen) {
+      this.updateMenu(dt);
+      return;
+    }
+    if (this.dialogue) {
+      this.updateDialogue(dt);
+      return;
+    }
+    if (this.input.tap('pause')) {
+      this.openMenu('pause');
+      return;
+    }
+    this.updatePlay(dt);
+  }
+
+  feedCombatInput(dt) {
+    const c = this.cinput;
+    c.tick(dt);
+    const ax = this.input.axis();
+    c.setAxis(this.touchAxis.active ? this.touchAxis.x : ax.x, this.touchAxis.active ? this.touchAxis.y : ax.y);
+    for (const action of ACTIONS) {
+      if (this.input.tap(action)) c.press(action);
+      c.hold(action, this.input.down(action));
+    }
+  }
+
+  updatePlay(dt) {
+    const live = this.feel.tick(dt);
+    this.feedCombatInput(dt);
+
+    if (!live) {
+      // Hitstop: world frozen, but the mirror's palette beat keeps its clock.
+      return;
+    }
+
+    const sdt = dt * this.feel.timeScale();
+
+    // The mirror is a visual state driven by the player's flip verb.
+    this.mirrorCtx.room = this.room;
+    this.mirrorCtx.player = this.player;
+    updateMirror(this.mirror, dt, { ...this.mirrorCtx, holding: false });
+
+    this.player.update(sdt, this.cinput, this.world);
+    this.talismans.update(sdt);
+    this.encounter.update(sdt, this.feel.clock);
+    this.particles.update(sdt, this.feel.time);
+    vfx.update(sdt);
+    if (this.arena) this.arena.update(sdt);
+    updateAmbient(this.ambient, dt, toTile(this.player.x), toTile(this.player.y));
+
+    this.watchPlayer();
+    this.updateEncounters();
+    this.checkExit();
+    this.checkHubServices();
+    this.checkCheckpoint();
+    this.checkSecrets();
+    this.updateMusic();
+
+    const p = this.player;
+    let threatX = null;
+    let threatY = null;
+    let best = Infinity;
+    for (const e of this.encounter.enemies) {
+      if (e.dead) continue;
+      const d = (e.x - p.x) ** 2 + (e.y - p.y) ** 2;
+      if (d < best && d < 300 * 300) { best = d; threatX = (e.x - e.y) * 0.5; threatY = (e.x + e.y) * 0.25; }
+    }
+    this.camera.update(
+      dt,
+      (p.x - p.y) * 0.5, (p.x + p.y) * 0.25,
+      (p.vx - p.vy) * 0.5, (p.vx + p.vy) * 0.25,
+      threatX, threatY,
+    );
+  }
+
+  watchPlayer() {
+    const p = this.player;
+    const prev = this.prevPlayer;
+    if (p.state === 'attack' && p.attackName && p.attackName !== prev.attack) {
+      if (p.attackName === 'heavy') audio.sfx('blade_heavy');
+      else if (p.attackName === 'light1') audio.sfx('blade_light_1');
+      else if (p.attackName === 'light2') audio.sfx('blade_light_2');
+      else if (p.attackName === 'light3') audio.sfx('blade_light_3');
+      else audio.sfx('blade_light_3');
+    }
+    if (p.state === 'dash' && prev.state !== 'dash') audio.sfx('dash');
+    if (p.state === 'cast' && p.castId && p.castId !== prev.cast) audio.sfx('talisman_' + (p.castId || 'blossom'));
+    if (p.parrySuccess && !prev.parry) audio.sfx('parry');
+    prev.state = p.state;
+    prev.attack = p.attackName;
+    prev.cast = p.castId;
+    prev.parry = p.parrySuccess;
+  }
+
+  updateMusic() {
+    let state = 'explore';
+    if (this.boss && !this.boss.defeated) state = 'boss';
+    else {
+      for (const e of this.encounter.enemies) if (!e.dead && e.alert > 0) { state = 'combat'; break; }
+    }
+    if (state !== this.musicState) {
+      this.musicState = state;
+      audio.setMusicState(state);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // World / player events
+  // -------------------------------------------------------------------------
+
+  onFlip(layer) {
+    setAmbientMode(this.ambient, layer === 'reflection' ? 'motes' : this.regionId === 'shrine' ? 'petals' : 'motes');
+    this.toast(layer === 'reflection' ? 'UTSUSHIMI' : 'UTSUTSU', 1.2);
+    vfx.spawn('flip', {
+      x: (this.player.x - this.player.y) * 0.5,
+      y: (this.player.x + this.player.y) * 0.25 - 10,
+    });
+  }
+
+  flipWorld() {
+    const next = otherLayer(this.layer);
+    const p = this.player;
+    const tx = p.x / U;
+    const ty = p.y / U;
+    if (!canStand(this.room, next, tx, ty, p.radius / U)) {
+      const out = { x: tx, y: ty };
+      if (!resolveOverlap(this.room, next, { x: tx, y: ty }, p.radius / U, out)) {
+        p.luster = Math.min(p.maxLuster, p.luster + FLIP_COST);
+        this.toast('NO ROOM TO FLIP');
+        return false;
+      }
+      p.x = out.x * U;
+      p.y = out.y * U;
+    }
+    this.mirror.from = this.layer;
+    this.mirror.to = next;
+    this.mirror.layer = next;
+    this.mirror.flipping = true;
+    this.mirror.frames = 0;
+    this.mirror.cross = 0;
+    this.layer = next;
+    this.onFlip(next);
+    return true;
+  }
+
+  respawn() {
+    const info = onDeath(this.progress);
+    const cp = this.progress.checkpoint;
+    this.toast(info.line || 'THE SHRINE KEEPS EVERYTHING');
+    this.enterRoom(cp.room, { at: null, fromCheckpoint: true, snap: true });
+    this.player.hp = this.player.maxHp;
+    this.player.luster = Math.max(this.player.luster, this.player.maxLuster * 0.5);
+    this.player.state = 'idle';
+    this.player.dead = false;
+    this.player.inv = 1.2;
+    this.saveProgress();
+  }
+
+  // -------------------------------------------------------------------------
+  // Draw
+  // -------------------------------------------------------------------------
+
+  view() {
+    if (!this._view) {
+      const game = this;
+      this._view = {
+        ctx: null,
+        camX: 0,
+        camY: 0,
+        clock: 0,
+        toScreen(x, y, z = 0) {
+          return { x: (x - y) * 0.5 - game._view.camX, y: (x + y) * 0.25 - z - game._view.camY };
+        },
+        sx(x, y) { return (x - y) * 0.5 - game._view.camX; },
+        sy(x, y, z = 0) { return (x + y) * 0.25 - z - game._view.camY; },
+      };
+    }
+    return this._view;
+  }
+
+  queueEntity(e, sid) {
+    if (!e._cmd) {
+      const game = this;
+      e._cmd = (ctx, rr) => {
+        const v = game.view();
+        v.ctx = ctx;
+        v.camX = rr.camera.x;
+        v.camY = rr.camera.y;
+        v.clock = game.feel.clock;
+        e.draw(v, ART);
+      };
+      e._sid = sid;
+    }
+    this.r.pushSortKey(toTile(e.x), toTile(e.y), e.z * 0.05, e._sid, e._cmd);
+  }
+
+  draw(alpha) {
+    const st = this.loop.state;
+    const r = this.r;
+    const settings = this.settingsStore.get();
+
+    if (this.scene === 'title') {
+      r.camera.x = 0;
+      r.camera.y = 0;
+      r.begin();
+      const slots = this.titleSlots || (this.titleSlots = this.saveStore.listAll());
+      drawTitleScreen(r.hudCtx, this.titleState, {
+        slots,
+        latest: this.titleLatest || (this.titleLatest = this.saveStore.latest()),
+        reducedMotion: this.reducedMotion(),
+      });
+      if (this.menuOpen) this.menu.draw(r.hudCtx);
+      r.end();
+      return;
+    }
+
+    // Camera + one shake source (the feel layer).
+    this.camera.sway = !this.reducedMotion();
+    const off = this.camera.offsetFor(st.time);
+    const shake = this.feel.shakeOffset();
+    const shakeK = settings.screenShake === 0 ? 0 : settings.screenShake == null ? 1 : settings.screenShake;
+    r.camera.x = off.x + Math.round(shake.x * shakeK);
+    r.camera.y = off.y + Math.round(shake.y * shakeK);
+    const v = this.view();
+    v.camX = r.camera.x;
+    v.camY = r.camera.y;
+    v.clock = this.feel.clock;
+    r.ambient = this.layer === 'reflection' ? 'rgb(44,52,88)' : REGION_AMBIENT[this.regionId] || 'rgb(74,86,112)';
+    r.background = this.layer === 'reflection' || this.regionId === 'inkwell' ? PAL.ink0 : PAL.indigo0;
+    r.vignetteStrength = 0.5;
+    r.endingSky = this.roomId === 'shrine_hub'
+      ? (this.progress.flags.ending_restore ? 'restore' : this.progress.flags.ending_reflection ? 'reflection' : null)
+      : null;
+
+    r.begin();
+    if (this.room) {
+      drawRoomArt(r, this.room, this.layer, this.feel.time);
+      this.queueEntity(this.player, 1);
+      let sid = 2;
+      for (const e of this.encounter.enemies) {
+        if (e.dead && e.deathT > 2) continue;
+        this.queueEntity(e, sid++);
+      }
+    }
+    drawMirror(this.mirror, r, this.player);
+    if (this.arena) {
+      v.ctx = r.fxCtx;
+      this.arena.draw(v);
+      v.ctx = null;
+    }
+    drawAmbient(this.ambient, r);
+    if (settings.particles !== 0) {
+      this.particles.draw(r.fxCtx, this.view(), 'hot');
+      this.particles.draw(r.fxCtx, this.view(), 'cool');
+    }
+    vfx.draw(r.fxCtx);
+
+    this.drawHudLayer(r.hudCtx);
+    r.end();
+    const flash = this.feel.flash * (settings.flashes ?? 1);
+    if (flash > 0.004) {
+      r.viewCtx.fillStyle = `rgba(255,240,220,${Math.min(0.05, flash)})`;
+      r.viewCtx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
+    drawTransition(this.transition, r);
+  }
+
+  drawHudLayer(c) {
+    const p = this.player;
+    const settings = this.settingsStore.get();
+    drawHud(c, this.hudState(), { palette: UI_PAL });
+    this.drawWorldText(c);
+    this.drawBanner(c);
+    this.drawToast(c);
+    this.drawHint(c);
+    if (this.dialogue) this.drawDialogue(c);
+    if (this.menuOpen) this.menu.draw(c);
+  }
+
+  hudState() {
+    const p = this.player;
+    const boss = this.boss && !this.boss.defeated ? this.boss : null;
+    const talismans = [0, 1, 2].map((i) => {
+      const id = this.progress.talismanLoadout[i];
+      const def = id ? TALISMANS[id] : null;
+      const cd = id ? (this.talismans.cooldowns[id] || 0) : 0;
+      return {
+        mark: { blossom: 'petal', chain: 'chain', ward: 'bell' }[id] || 'petal',
+        ready: Boolean(def) && cd <= 0,
+        cooldown: def ? Math.min(1, cd / def.cooldown) : 1,
+        active: Boolean(this.player.state === 'cast' && this.player.castId === { 0: 'blossom', 1: 'chain', 2: 'ward' }[i]),
+      };
+    });
+    return {
+      time: this.feel.time,
+      settings: this.settingsStore.get(),
+      player: {
+        hp: p.hp, maxHp: p.maxHp, luster: p.luster, maxLuster: p.maxLuster,
+        charms: this.progress.equipped, talismans,
+      },
+      stage: {
+        id: this.regionId,
+        name: this.room ? this.room.name : stageName(this.roomId),
+        checkpointId: this.progress.checkpoint.id,
+        checkpointName: checkpointLabel(this.progress.checkpoint.id),
+        rank: this.combo.rank,
+        playtime: this.playtime,
+      },
+      progress: {
+        charms: this.progress.charms.length,
+        shards: Object.values(this.progress.shards).reduce((a, b) => a + b, 0),
+        petals: this.progress.petals,
+      },
+      boss: boss ? {
+        name: boss.def.name,
+        hp: boss.hp,
+        maxHp: boss.maxHp,
+        phase: boss.phase + 1,
+        phases: boss.phases.length,
+      } : null,
+    };
+  }
+
+  drawWorldText(c) {
+    const feel = this.feel;
+    for (const t of feel.texts) {
+      if (!t.active || !t.target) continue;
+      const tg = t.target;
+      const top = tg.textTop ?? tg.height ?? 20;
+      const s = this.view().toScreen(tg.x, tg.y, (tg.z || 0) + top);
+      const k = t.t / t.life;
+      const rise = k * (t.kind === 'dmg' ? 8 : 12);
+      const lane = t.kind === 'dmg' ? 10 + t.line * 9 : 24 + t.line * 8;
+      const x = Math.round(s.x) + (t.kind === 'dmg' ? t.drift : 0);
+      const y = Math.round(s.y) - lane - rise;
+      if (t.kind === 'dmg') {
+        themeText(c, t.str, x, y, t.col, t.str.includes('✦') ? 2 : 1, 1);
+      } else {
+        themeText(c, t.str, x, y, t.col, 1, 1);
+      }
+    }
+  }
+
+  drawBanner(c) {
+    const b = this.feel.banner;
+    if (!b.active) return;
+    const w = Math.max(themeWidth(b.word, 2) + 24, 130);
+    const h = b.sub ? 32 : 22;
+    const y = 58;
+    c.fillStyle = 'rgba(11,10,18,0.82)';
+    c.fillRect(Math.round(VIEW_W / 2 - w / 2), y - 8, w, h);
+    c.fillStyle = UI_PAL.gold1;
+    c.fillRect(Math.round(VIEW_W / 2 - w / 2), y - 8, w, 1);
+    c.fillRect(Math.round(VIEW_W / 2 - w / 2), y - 8 + h - 1, w, 1);
+    themeText(c, b.word, VIEW_W / 2, y - 1, UI_PAL.moon3, 2, 1);
+    if (b.sub) themeText(c, b.sub, VIEW_W / 2, y + 14, UI_PAL.gold2, 1, 1);
+  }
+
+  drawToast(c) {
+    if (this.toastT <= 0 || !this.toastMsg) return;
+    const w = themeWidth(this.toastMsg, 1) + 16;
+    const x = Math.round(VIEW_W / 2 - w / 2);
+    c.fillStyle = 'rgba(11,10,18,0.82)';
+    c.fillRect(x, 22, w, 15);
+    c.fillStyle = UI_PAL.gold1;
+    c.fillRect(x, 22, w, 1);
+    c.fillRect(x, 36, w, 1);
+    themeText(c, this.toastMsg, VIEW_W / 2, 27, UI_PAL.gold3, 1, 1);
+  }
+
+  drawHint(c) {
+    if (this.dialogue) return;
+    const text = this.nearService
+      ? `ENTER · ${this.nearService.toUpperCase()}`
+      : this.hintT > 0 ? this.hint : '';
+    if (!text) return;
+    const w = themeWidth(text, 1) + 12;
+    const x = Math.round(VIEW_W / 2 - w / 2);
+    c.fillStyle = 'rgba(11,10,18,0.7)';
+    c.fillRect(x, VIEW_H - 34, w, 13);
+    themeText(c, text, VIEW_W / 2, VIEW_H - 31, UI_PAL.moon2, 1, 1);
+  }
+
+  drawDialogue(c) {
+    const d = this.dialogue;
+    if (!d || !d.node) return;
+    const node = d.node;
+    const x = 40;
+    const y = 190;
+    const w = 400;
+    const h = 62;
+    uiPanel(c, x, y, w, h, { alpha: 0.92 });
+    const speaker = SPEAKERS[node.who] || { name: node.who || 'HINA' };
+    const name = String(speaker.name || 'HINA').toUpperCase();
+    c.fillStyle = UI_PAL.verm1;
+    c.fillRect(x + 10, y - 5, themeWidth(name, 1) + 10, 11);
+    c.fillStyle = UI_PAL.gold2;
+    c.fillRect(x + 10, y - 5, themeWidth(name, 1) + 10, 1);
+    themeText(c, name, x + 15, y - 4, UI_PAL.moon3, 1);
+
+    // Portrait: Hina's moon-round face; other speakers get a mask in the frame.
+    const px = x + 22;
+    const py = y + 18;
+    c.fillStyle = UI_PAL.ink0;
+    c.fillRect(px - 4, py - 4, 44, 44);
+    if (node.who === 'hina') {
+      drawArtSprite(c, HINA_PORTRAIT, 0, px + 18, py + 18);
+    } else {
+      drawMask(c, node.who === 'moon' ? 'sealMoon' : node.who === 'kiku' ? 'fox' : 'mirror', px - 3, py - 3, UI_PAL.moon2, 6);
+    }
+
+    const maxW = w - 88;
+    const words = String(node.text || '').split(' ');
+    let line = '';
+    let ly = y + 16;
+    for (const word of words) {
+      const test = line ? line + ' ' + word : word;
+      if (themeWidth(test, 1) > maxW && line) {
+        themeText(c, line, x + 76, ly, UI_PAL.moon3, 1);
+        ly += 11;
+        line = word;
+      } else line = test;
+    }
+    if (line) themeText(c, line, x + 76, ly, UI_PAL.moon3, 1);
+
+    if (node.choices && node.choices.length) {
+      let cy = y + 36;
+      for (let i = 0; i < node.choices.length; i++) {
+        const on = i === d.choice;
+        themeText(c, node.choices[i].text, x + 76, cy, on ? UI_PAL.gold3 : UI_PAL.moon1, 1);
+        if (on) {
+          c.fillStyle = UI_PAL.verm2;
+          c.fillRect(x + 71, cy + 2, 3, 3);
+        }
+        cy += 10;
+      }
+    } else if (((d.t * 2) | 0) % 2 === 0) {
+      c.fillStyle = UI_PAL.gold2;
+      c.fillRect(x + w - 12, y + h - 10, 1, 1);
+      c.fillRect(x + w - 11, y + h - 11, 3, 1);
+      c.fillRect(x + w - 10, y + h - 10, 1, 1);
+    }
+  }
+}
+
+export function createGame(opts) {
+  return new Game(opts);
+}

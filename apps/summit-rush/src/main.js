@@ -251,7 +251,7 @@ function renderPickers() {
 // Boot the first mountain and flyer behind the menu.
 ensureWorld(currentMap);
 setFlyer(characterById(profile.selectedCharacter));
-const crowd = new FlyerCrowd(scene, 3);
+const crowd = new FlyerCrowd(scene, lowPower ? 3 : 5, { lowPower });
 crowd.reset(player);
 const flyerPortraits = renderFlyerPortraits(CHARACTERS, 320, (c) => liveryColors(c, profile.selectedLivery?.[c.id]));
 renderPickers();
