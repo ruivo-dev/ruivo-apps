@@ -8,6 +8,7 @@ const BIND = {
   KeyD: 'right', ArrowRight: 'right',
   Space: 'dash', ShiftLeft: 'dash', ShiftRight: 'dash',
   KeyJ: 'light', KeyZ: 'light',
+  KeyL: 'heavy',
   KeyK: 'cast', KeyX: 'cast',
   KeyE: 'special', KeyC: 'special',
   KeyQ: 'ult',

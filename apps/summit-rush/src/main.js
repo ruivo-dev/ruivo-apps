@@ -1,6 +1,6 @@
 // Summit Rush - entry point and game loop.
 import * as THREE from "../vendor/three.module.js";
-import { World, COURSE } from "./world.js";
+import { World, COURSE, centerX, heightAt } from "./world.js";
 import { Player, Input } from "./player.js";
 import { ChaseCamera } from "./camera.js";
 import { createSky } from "./sky.js";
@@ -111,7 +111,10 @@ const lowPower =
   (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
 if (lowPower) {
   bloom.enabled = false;
-  composer.setPixelRatio(1);
+  // Match the renderer's pixel ratio: at 1x on a 2-3x phone screen the whole
+  // image was upscaled and read as blurry. Bloom - the expensive pass - is
+  // already off here, so the remaining chain is just the scene + grade.
+  composer.setPixelRatio(Math.min(devicePixelRatio, 2));
   speedBlurPass.enabled = false;
   dofPass.enabled = false;
 }
@@ -439,6 +442,7 @@ function frame(now) {
       if (avalanche.justStarted) {
         avalanche.justStarted = false;
         hud.flashRing("AVALANCHE!");
+        hud.showHint("avalanche", "Avalanche behind you - keep your speed up!");
         chase.shake = Math.max(chase.shake, 0.7);
       }
       if (avalanche.caught && player.alive) {
@@ -466,6 +470,7 @@ function frame(now) {
       const pts = (150 + Math.round(player.speed * 2)) * mult;
       stylePoints += pts;
       hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
+      player.chargeSurge(0.14);
     }
     lastTrick = player.trickActive;
     if (player.surgeFired) {
@@ -482,6 +487,7 @@ function frame(now) {
       rings++;
       const bonus = 250 * chainMultiplier();
       ringPoints += bonus;
+      player.chargeSurge(ring.risky ? 0.16 : ring.boost ? 0.12 : 0.09);
       if (ring.boost) {
         player.applyBoost();
         hud.flashRing(`BOOST! +${bonus}`);
@@ -500,6 +506,7 @@ function frame(now) {
       lastNearMisses = player.nearMisses;
       chainAt = performance.now();
       chain = Math.max(1, chain);
+      player.chargeSurge(0.05);
     }
 
     distance = Math.max(distance, COURSE.startZ - player.pos.z);
@@ -512,7 +519,8 @@ function frame(now) {
       distance,
       rings,
       skim: player.skim,
-      surgeActive: player.surgeActive > 0,
+      surge: player.surge,
+      surgeActive: player.surgeActive,
       combo: chain >= 2 ? chain : 0,
     });
 
@@ -574,6 +582,8 @@ window.__summitRush = {
   player,
   camera,
   chase,
+  centerX,
+  heightAt,
   get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },

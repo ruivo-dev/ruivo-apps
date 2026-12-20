@@ -7,6 +7,7 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Music } from './music.js';
 import { Particles } from './particles.js';
+import { vfx } from './vfx.js';
 import { Player } from './player.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
 import { Enemy, ET } from './enemies.js';
@@ -143,6 +144,7 @@ world.killEnemy = (e, ang) => {
   particles.burst(e.x, e.y, { n: 14, color: def.accent, speed: 80, life: 0.5, hot: true });
   particles.burst(e.x, e.y, { n: 8, color: def.color, speed: 45, life: 0.7 });
   particles.ring(e.x, e.y, def.accent, 12, 70, 0.4);
+  vfx.death(world, e);
   world.combo++;
   world.comboT = 2.4;
   world.playersKills = (world.playersKills || 0) + 1;
@@ -178,6 +180,7 @@ world.killBoss = (b, ang) => {
   particles.burst(b.x, b.y, { n: 44, color: '#e0c8ff', speed: 150, life: 1.1, hot: true });
   particles.burst(b.x, b.y, { n: 26, color: '#ffcf6d', speed: 95, life: 1.3 });
   particles.ring(b.x, b.y, '#ffffff', 30, 240, 0.8);
+  vfx.death(world, b, { force: true });
   world.combo += 5;
   world.comboT = 3;
   world.player.kills++;
@@ -219,6 +222,7 @@ world.damageEnemy = (e, dmg, ang, opts = {}) => {
   if (e.statuses && e.statuses.mark && f.markedAmp) dmg *= 1 + f.markedAmp;
   const react = opts.element ? reactionFor(opts.element, e.statuses) : null;
   if (react) {
+    vfx.reaction(world, react.key, e.x, e.y);
     dmg *= 1 + react.dmg;
     world.addText(e.x, e.y - 20, react.name, react.color, 6);
     particles.ring(e.x, e.y, react.color, 10, 55, 0.3);
@@ -248,6 +252,7 @@ world.damageEnemy = (e, dmg, ang, opts = {}) => {
     }
   }
   e.hurt(dmg, ang, world, opts);
+  vfx.hit(world, e.x, e.y, opts.element, { target: e, dir: ang, crit: opts.crit });
   if (opts.infuse && opts.infuse !== opts.element) {
     const inf = ELEMENTS[opts.infuse];
     if (inf) applyStatus(e, inf.status, 0.8);
@@ -268,6 +273,7 @@ world.aoe = (x, y, radius, dmg, element, opts = {}) => {
   const el = ELEMENTS[element] || ELEMENTS.fire;
   particles.ring(x, y, el.light, Math.min(20, Math.round(radius / 3)), radius * 1.8, 0.35);
   particles.burst(x, y, { n: 14, color: el.color, speed: radius * 1.5, life: 0.45, hot: true });
+  vfx.shockwave(world, x, y, element, radius * 0.55, { flat: 0.6, life: 0.45 });
   world.burst = { t: 0.22, x, y, color: el.color, r: radius * 1.7 };
   audio.play('boom');
   world.shake = Math.max(world.shake, 6);
@@ -286,6 +292,7 @@ world.aoe = (x, y, radius, dmg, element, opts = {}) => {
 world.castElement = (caster, el, c) => {
   const p = caster;
   audio.play('cast');
+  vfx.cast(world, el.key, p.x, p.y, p.dirAngle);
   p.iframes = Math.max(p.iframes, 0.15);
   const tierMul = 1 + (p.tier - 1) * 0.3;
   const dmg = c.dmg * tierMul;
@@ -487,6 +494,7 @@ function newRun(heroId = 'ember') {
   world.shake = 0;
   world.flash = 0;
   particles.clear();
+  vfx.reset(world);
   world.runPlan = makeRunPlan(world.rng);
   world.doorState = null;
   world.chamber = new Chamber(1, makeRng(world.rng.int(1, 1e9)), 'fight');

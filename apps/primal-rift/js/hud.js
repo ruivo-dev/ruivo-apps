@@ -147,6 +147,18 @@ export function drawHUD(ctx, world) {
     ctx.closePath(); ctx.fill();
   }
 
+  // ---- Rift Charge (special/ultimate resource; inert until player.js adds it)
+  const charge = p.charge ?? 0;
+  const maxCharge = p.maxCharge ?? 100;
+  if (maxCharge > 0) {
+    const ccw = 150, ccy = hy + 50;
+    ctx.fillStyle = '#1a2232';
+    ctx.fillRect(hx, ccy, ccw, 6);
+    ctx.fillStyle = charge >= maxCharge ? '#fff2b0' : el.color;
+    ctx.fillRect(hx, ccy, ccw * Math.min(1, charge / maxCharge), 6);
+    text(ctx, 'Q', hx + ccw + 14, ccy + 3, 9, charge >= maxCharge ? '#fff2b0' : '#5a6888', 'center');
+  }
+
   // ---- cast cooldown
   const cx = hx + 8 + p.dash.max * 26 + 20, cy = hy + 34;
   const ck = 1 - Math.max(0, p.castCd) / ((ELEMENTS[p.element] || ELEMENTS.fire).cast.cd * p.stats.castCdMul);
@@ -161,6 +173,17 @@ export function drawHUD(ctx, world) {
   text(ctx, (DEPTHS[Math.min(DEPTHS.length - 1, world.depth - 1)] || '').toUpperCase(), SW - 48, 68, 11, '#7f8db0', 'right');
   text(ctx, `FOES ${world.enemies.filter((e) => !e.dead).length + (world.chamber.pending.length || 0)}`, SW - 48, 92, 11, '#7f8db0', 'right');
   if (world.runHeat > 0) text(ctx, `HEAT ${world.runHeat}`, SW - 48, 116, 11, '#ff9a5c', 'right');
+
+  // ---- chamber objective (events/hazards)
+  const ch = world.chamber;
+  if (ch && ch.event && ch.eventState === 'active' && ch.state === 'fight') {
+    text(ctx, ch.objectiveText, SW / 2, 64, 13, '#e8dcc0', 'center');
+    const ow = 220;
+    ctx.fillStyle = 'rgba(8,10,16,0.8)';
+    ctx.fillRect(SW / 2 - ow / 2, 76, ow, 6);
+    ctx.fillStyle = '#ffcf6d';
+    ctx.fillRect(SW / 2 - ow / 2, 76, ow * Math.max(0, Math.min(1, ch.progress || 0)), 6);
+  }
 
   // ---- boss bar
   if (world.boss && !world.boss.dead) {

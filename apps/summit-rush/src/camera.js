@@ -40,11 +40,20 @@ export class ChaseCamera {
   // same ratio as the FOV widening keeps the hero's apparent size constant
   // while the scenery still stretches around it.
   #offsetFor(speedT, crash, comp = 1) {
+    const aspect = this.#aspectDolly();
     return this._offset.set(
-      0.8 * comp,
-      (3.2 + speedT * 0.6) * comp + speedT * 0.9 + crash * 4.5,
-      12 * comp + crash * CRASH_PULLBACK,
+      0.8 * comp * aspect,
+      ((3.2 + speedT * 0.6) * comp + speedT * 0.9 + crash * 4.5) * aspect,
+      (12 * comp + crash * CRASH_PULLBACK) * aspect,
     );
+  }
+
+  // A portrait viewport has a much narrower horizontal FOV, so the same chase
+  // distance makes the flyer fill the screen. Pull back partially as the
+  // aspect gets narrower; landscape stays exactly as it was.
+  #aspectDolly() {
+    const aspect = this.camera.aspect || 1;
+    return THREE.MathUtils.clamp(Math.sqrt(1.6 / aspect), 1, 1.8);
   }
 
   // tan(base/2) / tan(speedFov/2): the distance ratio that preserves the

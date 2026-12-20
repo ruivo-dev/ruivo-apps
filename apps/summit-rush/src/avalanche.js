@@ -9,6 +9,9 @@ import { centerX, heightAt } from "./world.js";
 const PUFFS = 46;
 const WALL_SPAN = 520; // half-width of the wall
 const WALL_HEIGHT = 130;
+const CATCH_GAP = 6; // metres of lead left when the wall buries you
+const SPAWN_BEHIND = 200; // how far behind the wall starts
+const WHITEOUT_RANGE = 140; // gap at which the powder whiteout starts
 
 function puffTexture() {
   const c = document.createElement("canvas");
@@ -43,7 +46,9 @@ export class Avalanche {
     this.outran = false;
     this.justStarted = false;
     this.frontZ = 0;
-    this.distance = 0; // metres between the player and the wall (negative = buried)
+    this.gap = 0; // metres of lead over the wall (negative = buried)
+    this._prevGap = 0;
+    this._closing = 0; // smoothed closing rate, m/s (positive = wall gaining)
     this.startZ = world.finishZ + (60 - world.finishZ) * (1 - startF);
     this.endZ = world.finishZ + (60 - world.finishZ) * (1 - endF);
 
@@ -73,72 +78,116 @@ export class Avalanche {
       this.group.add(sp);
     }
 
-    // Screen overlay: a powder whiteout plus the distance meter.
+    // Screen overlay: a powder whiteout plus the chase indicator.
     this.overlay = document.createElement("div");
     this.overlay.id = "avalanche-overlay";
     this.overlay.style.cssText =
       "position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;" +
       "background:radial-gradient(ellipse at 50% 120%, rgba(240,248,255,0.55), rgba(240,248,255,0) 60%);" +
       "transition:opacity 0.25s linear;";
-    this.meter = document.createElement("div");
-    this.meter.style.cssText =
-      "position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;" +
-      "font:800 13px/1 ui-sans-serif,system-ui;letter-spacing:0.14em;color:#eaf4ff;" +
-      "text-shadow:0 0 14px rgba(120,180,255,0.9);display:none;";
-    document.body.append(this.overlay, this.meter);
+
+    this.chip = document.createElement("div");
+    this.chip.id = "avalanche-meter";
+    this.chip.className = "av-meter is-safe";
+    this.chip.setAttribute("aria-hidden", "true");
+    this.chip.innerHTML =
+      '<div class="av-head"><span class="av-title">Avalanche</span>' +
+      '<span class="av-gap">200 m</span></div>' +
+      '<div class="av-track"><div class="av-fill"></div></div>' +
+      '<div class="av-state">Behind you</div>';
+    this._gapEl = this.chip.querySelector(".av-gap");
+    this._fillEl = this.chip.querySelector(".av-fill");
+    this._stateEl = this.chip.querySelector(".av-state");
+
+    document.body.append(this.overlay, this.chip);
     this.time = 0;
   }
 
   update(dt, player) {
-    if (this.done) return;
     this.time += dt;
 
-    if (!this.active) {
-      if (player.pos.z < this.startZ) {
-        this.active = true;
-        this.justStarted = true;
-        this.frontZ = player.pos.z + 240;
-        this.group.visible = true;
-      } else {
-        return;
+    // A crash or the finish line ends the chase too; don't leave the
+    // indicator or whiteout hanging over the outro.
+    if (!this.done && (player.finished || !player.alive)) this.done = true;
+
+    if (!this.done) {
+      if (!this.active) {
+        if (player.pos.z < this.startZ) {
+          this.active = true;
+          this.justStarted = true;
+          this.frontZ = player.pos.z + SPAWN_BEHIND;
+          this.gap = SPAWN_BEHIND;
+          this._prevGap = SPAWN_BEHIND;
+          this.group.visible = true;
+        } else {
+          return;
+        }
       }
+
+      // The wall rolls downhill at a steady pace.
+      this.frontZ -= this.speed * dt;
+      // Positive gap = the wall is behind you, negative = it is past you.
+      this.gap = this.frontZ - player.pos.z;
+
+      if (this.gap < CATCH_GAP && !this.caught) {
+        this.caught = true;
+        this.done = true;
+      }
+      if (this.frontZ < this.endZ) {
+        this.done = true;
+        this.outran = !this.caught;
+      }
+
+      // Billboard wall hugging the valley floor.
+      const cx = centerX(this.frontZ);
+      for (const sp of this.puffs) {
+        const u = sp.userData;
+        const x = cx + u.ox;
+        const z = this.frontZ + Math.sin(this.time * 1.3 + u.phase) * 18;
+        const ground = heightAt(x, z);
+        sp.position.set(
+          x,
+          ground + u.oy + Math.sin(this.time * 2.1 + u.phase) * 8 + 24,
+          z,
+        );
+        sp.scale.setScalar(u.scale * (0.85 + Math.sin(this.time * 1.7 + u.phase) * 0.15));
+      }
+
+      // Proximity feedback: the whiteout only bites once it is actually close.
+      const prox = THREE.MathUtils.clamp(1 - this.gap / WHITEOUT_RANGE, 0, 1);
+      this.overlay.style.opacity = this.caught ? "1" : (Math.pow(prox, 1.5) * 0.85).toFixed(2);
     }
 
-    // The wall rolls downhill at a steady pace.
-    this.frontZ -= this.speed * dt;
-    this.distance = player.pos.z - this.frontZ; // < 0 means the wall is ahead of you
+    this.#syncIndicator(dt);
+  }
 
-    if (this.distance < 6 && !this.caught) {
-      this.caught = true;
-      this.done = true;
-    }
-    if (this.frontZ < this.endZ) {
-      this.done = true;
-      this.outran = !this.caught;
-    }
+  // HUD: how much lead is left, whether it is gaining, and a danger bar.
+  #syncIndicator(dt) {
+    if (!this.active) return;
+    const gap = Math.max(0, this.gap);
+    const rate = dt > 0 ? (this._prevGap - gap) / dt : 0;
+    this._prevGap = gap;
+    this._closing += ((rate || 0) - this._closing) * (1 - Math.exp(-4 * dt));
 
-    // Billboard wall hugging the valley floor.
-    const cx = centerX(this.frontZ);
-    for (const sp of this.puffs) {
-      const u = sp.userData;
-      const x = cx + u.ox;
-      const z = this.frontZ + Math.sin(this.time * 1.3 + u.phase) * 18;
-      const ground = heightAt(x, z);
-      sp.position.set(
-        x,
-        ground + u.oy + Math.sin(this.time * 2.1 + u.phase) * 8 + 24,
-        z,
-      );
-      sp.scale.setScalar(u.scale * (0.85 + Math.sin(this.time * 1.7 + u.phase) * 0.15));
-    }
+    const danger = gap < 55;
+    const warn = !danger && gap < 120;
+    this.chip.classList.toggle("is-danger", danger && !this.caught);
+    this.chip.classList.toggle("is-warn", warn);
+    this.chip.classList.toggle("is-safe", !danger && !warn);
 
-    // Proximity feedback: whiteout grows and the meter ticks as it closes in.
-    const prox = THREE.MathUtils.clamp(1 - Math.abs(this.distance) / 320, 0, 1);
-    this.overlay.style.opacity = this.caught ? "1" : (prox * 0.9).toFixed(2);
-    this.meter.style.display = "block";
-    this.meter.textContent = this.caught
-      ? "BURIED"
-      : `AVALANCHE · ${Math.max(0, Math.round(this.distance))} m`;
+    this._gapEl.textContent = `${Math.round(gap)} m`;
+    this._fillEl.style.width = `${Math.round(THREE.MathUtils.clamp(1 - gap / 220, 0.03, 1) * 100)}%`;
+
+    let state;
+    if (this.caught) state = "Buried";
+    else if (this.outran) state = "Outran it";
+    else if (this._closing > 2) state = "Closing in";
+    else if (this._closing < -2) state = "Pulling away";
+    else state = "Behind you";
+    this._stateEl.textContent = state;
+
+    if (this.done && !this.caught) this.overlay.style.opacity = "0";
+    this.chip.style.opacity = this.done ? "0" : "1";
   }
 
   dispose() {
@@ -147,6 +196,6 @@ export class Avalanche {
     this.mat.map?.dispose();
     this.mat.dispose();
     this.overlay.remove();
-    this.meter.remove();
+    this.chip.remove();
   }
 }
