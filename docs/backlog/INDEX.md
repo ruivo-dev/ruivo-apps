@@ -122,7 +122,7 @@ Updated: 2026-12-20 · 121 items
 | SB-046 | WS-SKY | Audio mix v2: music states tied to flow tiers, boss duck, bus balance | done | sb46-mix |
 | SB-047 | WS-SKY | Post v3: photo filters (cinematic presets), letterbox mode, FXAA-lite | done | sb47-post3 |
 | SB-048 | WS-SKY | R2 rubric re-score on deployed build (independent) + gap list for next wave | todo | null |
-| SB-049 | WS-SKY | Comic-ink post pipeline: ink edges, posterize, halftone, paper grain | claimed | sb49-ink |
+| SB-049 | WS-SKY | Comic-ink post pipeline: ink edges, posterize, halftone, paper grain | done | sb49-ink |
 | SB-050 | WS-SKY | Comic city art + action-world API: citizens, quest markers, boss towers | claimed | sb50-world |
 | SB-051 | WS-SKY | Comic hero v4: ink outline, expressive proportions, land/run/jump poses | claimed | sb51-hero |
 | SB-052 | WS-SKY | Comic HUD & cover UI: bold lettering, speech bubbles, POW bursts, cover title | claimed | sb52-ui |
