@@ -6,7 +6,18 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-19 · Current version: **0.10.0** (R2 rebuild + boss fight, deploying to `main`)
+Last updated: 2026-12-20 · Current version: **0.10.1** (encounter pacing, deploying to `main`)
+
+## 🚀 v0.10.1 — encounter pacing (2026-12-20)
+
+- **SB-045** (`52ad20a`, merged): run builds in three beats — storm front
+  at 40s (aimed lightning cadence), hunter pair at 60s, boss gate beacon at
+  80s with the Warden armed once you enter its arena. Fairness rule:
+  damage only after a visible/audible telegraph, zero offscreen hits.
+  Pursuers still gated behind the first smash. 23/23 harness checks with a
+  scripted 90s run hitting the beats and win/lose boss paths.
+  Recovery note: original thread failed mid-run; its scaffold was salvaged
+  and the recovery thread finished + proved the work.
 
 ## 🚀 v0.10.0 — R2 rebuild + boss fight (2026-12-19)
 
