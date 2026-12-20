@@ -928,10 +928,13 @@ export class World {
 
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
+    const qy = new THREE.Quaternion();
     const scale = new THREE.Vector3();
     const p = new THREE.Vector3();
     const color = new THREE.Color();
+    const up = new THREE.Vector3(0, 1, 0);
+    const nrm = new THREE.Vector3();
+    const spots = []; // placed footprint, so boulders do not pile up
 
     let placed = 0;
     let guard = 0;
@@ -944,13 +947,38 @@ export class World {
       if (slope < slopeMin || h > maxH) continue;
 
       const s = minS + this.rand() * spanS;
-      p.set(x, h - s * 0.35, z);
-      e.set(this.rand() * Math.PI, this.rand() * Math.PI, this.rand() * Math.PI);
-      q.setFromEuler(e);
+      // Keep the flight line (the ring path) clear of mountain-sized boulders:
+      // small stones are fine, big formations belong on the flanks.
+      const line = Math.abs(x - this.#ringPathX(z));
+      const sizeCap = 7 + THREE.MathUtils.smoothstep(line, 250, 650) * (minS + spanS - 7);
+      const size = Math.min(s, sizeCap);
+      // Reject anything that would intersect an already placed rock: piles of
+      // intersecting boulders were the main "that formation looks wrong".
+      let clash = false;
+      for (const o of spots) {
+        const dx = o.x - x;
+        const dz = o.z - z;
+        const min = (o.s + size) * 1.05;
+        if (dx * dx + dz * dz < min * min) { clash = true; break; }
+      }
+      if (clash) continue;
+
+      const sy = size * (stretch[0] + this.rand() * (stretch[1] - stretch[0]));
+      // Seat on the slope: align to the terrain normal (half-blended toward
+      // up) with a random yaw, then bury a fraction of the height.
+      const e2 = 8;
+      const hx = heightAt(x + e2, z) - heightAt(x - e2, z);
+      const hz = heightAt(x, z + e2) - heightAt(x, z - e2);
+      nrm.set(-hx, 2 * e2, -hz).normalize().lerp(up, 0.45).normalize();
+      q.setFromUnitVectors(up, nrm);
+      qy.setFromAxisAngle(up, this.rand() * Math.PI * 2);
+      q.multiply(qy);
+
+      p.set(x, h - sy * 0.38, z);
       scale.set(
-        s * (0.7 + this.rand() * 0.6),
-        s * (stretch[0] + this.rand() * (stretch[1] - stretch[0])),
-        s * (0.7 + this.rand() * 0.6),
+        size * (0.7 + this.rand() * 0.6),
+        sy,
+        size * (0.7 + this.rand() * 0.6),
       );
       m.compose(p, q, scale);
       mesh.setMatrixAt(placed, m);
@@ -958,8 +986,9 @@ export class World {
       // bright snow, so stay in a warm mid-grey range with variation.
       color.setHSL(0.08 + this.rand() * 0.03, 0.1 + this.rand() * 0.08, 0.62 + this.rand() * 0.28);
       mesh.setColorAt(placed, color);
-      this.#addContactShadow(x, z, s * 1.05, h);
-      if (s > colliderMin) this.#addCollider({ x, z, r: s * 0.8, top: s * 1.4, kind: "rock" });
+      this.#addContactShadow(x, z, size * 1.05, h);
+      if (size > colliderMin) this.#addCollider({ x, z, r: size * 0.8, top: size * 1.4, kind: "rock" });
+      spots.push({ x, z, s: size });
       placed++;
     }
     mesh.count = placed;
@@ -976,7 +1005,7 @@ export class World {
 
     this.#placeRocks(boulder, 500 + this.difficulty * 120, { minS: 3, spanS: 14 });
     this.#placeRocks(shard, 150 + this.difficulty * 30, { minS: 4, spanS: 12, slopeMin: 0.6, stretch: [0.9, 1.6] });
-    this.#placeRocks(slab, 60 + this.difficulty * 15, { minS: 12, spanS: 30, slopeMin: 0.9, maxH: 1500, stretch: [0.8, 1.4] });
+    this.#placeRocks(slab, 60 + this.difficulty * 15, { minS: 12, spanS: 18, slopeMin: 0.9, maxH: 1500, stretch: [0.8, 1.4] });
   }
 
   // -------------------------------------------- carved cliffs & hoodoos

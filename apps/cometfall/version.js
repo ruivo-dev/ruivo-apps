@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.3.0",
+    notes: [
+      "Pixel mode: the vault renders at a fraction of the screen resolution with a nearest-neighbour upscale and a 26-level ordered dither; toggle it in the pause menu.",
+      "Souvenirs: five comet skins and six achievements, with a skin selector on the title and a souvenir grid in the Star forge.",
+      "Warden boss: the guard ring orbits, the eye breathes and boss clears bias the next draft toward rarer forces.",
+      "Force sigil draft cards, peg hit-kick and drain near-miss feedback.",
+    ],
+  },
   {
     version: "0.2.0",
     notes: [

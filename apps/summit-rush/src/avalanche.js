@@ -47,6 +47,7 @@ export class Avalanche {
     this.justStarted = false;
     this.frontZ = 0;
     this.gap = 0; // metres of lead over the wall (negative = buried)
+    this.ride = 0; // 0..1 pressure-ride strength while the wall is close
     this._prevGap = 0;
     this._closing = 0; // smoothed closing rate, m/s (positive = wall gaining)
     this.startZ = world.finishZ + (60 - world.finishZ) * (1 - startF);
@@ -128,6 +129,8 @@ export class Avalanche {
       this.frontZ -= this.speed * dt;
       // Positive gap = the wall is behind you, negative = it is past you.
       this.gap = this.frontZ - player.pos.z;
+      // Pressure-ride band: the closer the wall, the stronger the reward.
+      this.ride = this.caught ? 0 : THREE.MathUtils.clamp(1 - Math.max(0, this.gap) / 90, 0, 1);
 
       if (this.gap < CATCH_GAP && !this.caught) {
         this.caught = true;
@@ -136,6 +139,7 @@ export class Avalanche {
       if (this.frontZ < this.endZ) {
         this.done = true;
         this.outran = !this.caught;
+        this.ride = 0;
       }
 
       // Billboard wall hugging the valley floor.
@@ -171,9 +175,11 @@ export class Avalanche {
 
     const danger = gap < 55;
     const warn = !danger && gap < 120;
+    const riding = !this.caught && !this.outran && this.ride > 0.45;
     this.chip.classList.toggle("is-danger", danger && !this.caught);
     this.chip.classList.toggle("is-warn", warn);
     this.chip.classList.toggle("is-safe", !danger && !warn);
+    this.chip.classList.toggle("is-riding", riding);
 
     this._gapEl.textContent = `${Math.round(gap)} m`;
     this._fillEl.style.width = `${Math.round(THREE.MathUtils.clamp(1 - gap / 220, 0.03, 1) * 100)}%`;
@@ -181,6 +187,7 @@ export class Avalanche {
     let state;
     if (this.caught) state = "Buried";
     else if (this.outran) state = "Outran it";
+    else if (riding) state = "Riding the wave";
     else if (this._closing > 2) state = "Closing in";
     else if (this._closing < -2) state = "Pulling away";
     else state = "Behind you";

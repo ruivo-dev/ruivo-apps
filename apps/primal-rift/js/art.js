@@ -298,21 +298,44 @@ function tierSpark(ctx, tx, ty, el, tier, time) {
   }
 }
 
+function swingPhase(p) {
+  const atk = p.atk;
+  const c = p.chain && p.chain[Math.min(atk.chain, p.chain.length - 1)];
+  if (!c) return { k: 1, speed: 0, phase: 'active' };
+  const t = atk.t;
+  if (t < c.a0) return { k: -0.28 * (1 - t / Math.max(0.001, c.a0)), speed: 0.35, phase: 'wind' };
+  if (t <= c.a1) return { k: (t - c.a0) / Math.max(0.001, c.a1 - c.a0), speed: 1, phase: 'active' };
+  const r = Math.min(1, (t - c.a1) / 0.12);
+  return { k: 1 + r * 0.22, speed: 1 - r * 0.85, phase: 'follow' };
+}
+
 function drawBlade(ctx, x, y, el, L, time, p, a, swinging) {
   const atk = p.atk;
   let aim = a + 0.9;
   let len = 9;
   if (swinging && atk.dur > 0) {
-    const k = Math.min(1, atk.t / atk.dur);
-    aim = atk.angle - 1.15 + k * 2.3;
-    len = 11 + (atk.chain === 2 ? 3 : 0) - k * 2;
-    // slash wake, brightest on the leading edge
-    for (let i = 0; i < 4; i++) {
-      const aa = aim - i * 0.14;
-      ctx.globalAlpha = (1 - i / 4) * 0.65;
-      pxLine(ctx, x + Math.cos(aa) * 4, y - 2 + Math.sin(aa) * 4,
-        x + Math.cos(aa) * len, y - 2 + Math.sin(aa) * len, i > 1 ? 1 : 2, el.light);
+    const ph = swingPhase(p);
+    const span = atk.chain === 2 ? 1.5 : 1.25;
+    aim = atk.angle - span + ph.k * span * 2;
+    len = atk.chain === 2 ? 17 : 14;
+
+    // layered crescent: wide hot leading edge, tapering elemental tail
+    const layers = 6;
+    for (let i = 0; i < layers; i++) {
+      const aa = aim - i * 0.11;
+      const taper = 1 - i / layers;
+      ctx.globalAlpha = taper * (0.22 + ph.speed * 0.55);
+      const inner = 3;
+      const outer = len * (0.45 + taper * 0.55);
+      pxLine(ctx, x + Math.cos(aa) * inner, y - 2 + Math.sin(aa) * inner,
+        x + Math.cos(aa) * outer, y - 2 + Math.sin(aa) * outer,
+        i < 2 ? 3 : i < 4 ? 2 : 1,
+        i < 2 ? '#ffffff' : i < 4 ? el.light : el.color);
     }
+    // hot edge at the blade tip
+    ctx.globalAlpha = 0.9 * ph.speed;
+    pxLine(ctx, x + Math.cos(aim) * 4, y - 2 + Math.sin(aim) * 4,
+      x + Math.cos(aim) * len, y - 2 + Math.sin(aim) * len, 2, '#ffffff');
     ctx.globalAlpha = 1;
   }
   const hx = x + Math.cos(aim) * 3, hy = y - 2 + Math.sin(aim) * 3;
@@ -497,8 +520,10 @@ export function drawEnemy(ctx, e, time) {
   shadow(ctx, x, Math.round(e.y + r + 2), r + (e.type === 'brute' ? 3 : 0), 2, floaty ? 0.3 : 0.42);
 
   if (e.hitT > 0) {
-    ctx.globalAlpha = 0.75;
-    pxCircle(ctx, x, y, r + 2, '#ffe0c0');
+    const k = Math.min(1, e.hitT * 8);
+    ctx.globalAlpha = k * 0.85;
+    pxRing(ctx, x, y, r + 1, '#ffe0c0');
+    pxRing(ctx, x, y, r + 2, '#ffa860');
     ctx.globalAlpha = 1;
   }
 

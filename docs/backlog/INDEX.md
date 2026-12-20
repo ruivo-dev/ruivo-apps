@@ -119,5 +119,5 @@ Updated: 2026-12-20 · 115 items
 | SB-043 | WS-SKY | Hero v3: silhouette-first model, flight response v4, cape perf (≤3 draw calls) | done | sb43-hero |
 | SB-044 | WS-SKY | Fun loop v2: flow/overdrive/link, results v2 with gear pick, run contract, remove missions+results-shop | done | sb44-loop |
 | SB-045 | WS-SKY | Encounter pacing: pursuer teaching, boss gate, storm band timing, readable telegraphs | done | sb45-pacing |
-| SB-046 | WS-SKY | Audio mix v2: music states tied to flow tiers, boss duck, bus balance | todo | null |
+| SB-046 | WS-SKY | Audio mix v2: music states tied to flow tiers, boss duck, bus balance | done | sb46-mix |
 | SB-047 | WS-SKY | Post v3: photo filters (cinematic presets), letterbox mode, FXAA-lite | done | sb47-post3 |

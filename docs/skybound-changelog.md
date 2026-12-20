@@ -6,7 +6,17 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-20 · Current version: **0.10.1** (encounter pacing, deploying to `main`)
+Last updated: 2026-12-20 · Current version: **0.11.0** (R2 complete, deploying to `main`)
+
+## 🚀 v0.11.0 — R2 complete (2026-12-20)
+
+- **SB-046 audio mix v2** (`16812bc`+`fcdae7c`, merged): `Sound.setFlowTier(0..3)`
+  driven by Flow/Overdrive/Link (score opens on Overdrive, tightens with
+  Link; speed bands remain fallback), boss duck layered under the new
+  tiers, music/sfx/ui bus balance against the final event set,
+  reduced-motion stingers. 96/96 fake-audio + 24/24 wiring checks,
+  peak ≤ 0.95, voice cap respected.
+- **R2 plan (SB-039..047) is now fully implemented and deployed.**
 
 ## 🚀 v0.10.1 — encounter pacing (2026-12-20)
 

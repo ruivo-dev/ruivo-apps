@@ -179,6 +179,9 @@ export class Hud {
     this.ringFlash = $("ring-flash");
     this.pullup = $("pullup");
     this.skimEl = $("skim");
+    this.proxEl = $("prox");
+    this.proxMultEl = $("prox-mult");
+    this.missionList = $("mission-list");
     this.hintEl = $("hint");
     this._hints = new Set();
     this._hintTimer = null;
@@ -222,6 +225,7 @@ export class Hud {
     this.overLevel = $("over-level");
     this.overUnlocks = $("over-unlocks");
     this.overBest = $("over-best");
+    this.overHighlights = $("over-highlights");
     this.overGrade = $("over-grade");
     this.overGradeLabel = $("over-grade-label");
     this.overMedal = $("over-medal");
@@ -318,7 +322,30 @@ export class Hud {
     if (selectedMap) this.selectedMapId = selectedMap;
     this.#renderCards(this.charPicker, characters, selectedCharacter, onCharacter, "flyer");
     this.#renderCards(this.mapPicker, maps, selectedMap, onMap, "map");
+    this.#renderMissions(payload.missions);
     this.#renderLiveries(characters.find((c) => c.id === selectedCharacter), payload.onLivery);
+  }
+
+  // The selected mountain's three goals, with the ones already earned checked.
+  #renderMissions(missions = []) {
+    if (!this.missionList) return;
+    this.missionList.replaceChildren(
+      ...missions.map((m) => {
+        const li = document.createElement("li");
+        li.className = "mission" + (m.done ? " mission-done" : "");
+        const tick = document.createElement("span");
+        tick.className = "mission-tick";
+        tick.textContent = m.done ? "✓" : "○";
+        const text = document.createElement("span");
+        text.className = "mission-text";
+        text.textContent = m.title;
+        const xp = document.createElement("span");
+        xp.className = "mission-xp";
+        xp.textContent = `+${m.xp} XP`;
+        li.append(tick, text, xp);
+        return li;
+      }),
+    );
   }
 
   // Livery swatches for the selected flyer.
@@ -365,7 +392,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surgeActive = false } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1 } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -394,13 +421,24 @@ export class Hud {
       this.comboExternal = true;
       this.#setCombo(combo);
     }
-    if (skim != null && this.skimEl) {
-      const on = skim > 0.05 || surgeActive;
+    if (this.skimEl) {
+      const active = surgeActive > 0;
+      const on = active || skim > 0.05 || surge > 0.02;
       this.skimEl.classList.toggle("hidden", !on);
       if (on) {
-        this.skimEl.style.setProperty("--skim", surgeActive ? "1" : skim.toFixed(2));
-        this.skimEl.classList.toggle("surge", !!surgeActive);
-        this.skimEl.textContent = surgeActive ? "Surge!" : "Ground effect";
+        this.skimEl.style.setProperty("--skim", active ? "1" : (skim || 0).toFixed(2));
+        this.skimEl.style.setProperty("--surge", active ? (surgeActive / 2.2).toFixed(2) : surge.toFixed(2));
+        this.skimEl.classList.toggle("surge", active);
+        this.skimEl.textContent = active ? "Surge!" : skim > 0.05 ? "Ground effect" : "Flow";
+      }
+    }
+
+    if (this.proxEl) {
+      const on = prox > 1.08;
+      this.proxEl.classList.toggle("hidden", !on);
+      if (on) {
+        this.proxEl.style.setProperty("--prox", ((prox - 1) / 2).toFixed(2));
+        if (this.proxMultEl) this.proxMultEl.textContent = `×${prox.toFixed(1)}`;
       }
     }
 
@@ -900,6 +938,7 @@ export class Hud {
     mapId,
     medal = null,
     medalNext = 0,
+    highlights = [],
   } = {}) {
     if (this.overEyebrow) this.overEyebrow.textContent = eyebrow;
     if (this.overTitle) this.overTitle.textContent = title;
@@ -937,9 +976,20 @@ export class Hud {
     }
 
     const map = mapById(mapId || this.selectedMapId || this.profile?.selectedMap);
-    const personal = score > 0 && score >= best;
-    this.overPersonal?.classList.toggle("hidden", !personal);
+    const personal = score > 0 && score >= best;    this.overPersonal?.classList.toggle("hidden", !personal);
     if (this.overBest) this.overBest.textContent = personal ? `${map.name} best: ${fmt(score)}` : `${map.name} best: ${fmt(best)}`;
+
+    if (this.overHighlights) {
+      const items = highlights.filter(Boolean);
+      this.overHighlights.classList.toggle("hidden", !items.length);
+      this.overHighlights.replaceChildren(
+        ...items.map((text) => {
+          const span = document.createElement("span");
+          span.textContent = text;
+          return span;
+        }),
+      );
+    }
 
     this.shareLine =
       `Summit Rush - grade ${g}: ${fmt(distance)} m, ${rings} ring${rings === 1 ? "" : "s"}, ` +
