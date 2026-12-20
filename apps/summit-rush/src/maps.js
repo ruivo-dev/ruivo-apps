@@ -109,6 +109,26 @@ export const MAPS = [
     climate: { snowline: 780, treeline: 640, hour: 7.4, snowfall: 1 },
     landmark: { kind: "iceCascade", name: "The Weeping Wall", z: -3100, side: 1 },
   },
+  {
+    id: "glassfall",
+    name: "Glassfall",
+    tagline: "Downtown at dusk. Mind the towers.",
+    seed: 21,
+    finishZ: -6800,
+    difficulty: 2,
+    unlockLevel: 0, // always playable
+    wind: 1.0,
+    theme: "city",
+    // Winter downtown: dark asphalt and concrete instead of alpine scree.
+    palette: {
+      rock: 0x565660,
+      darkRock: 0x33333b,
+      scree: 0x6f6f7a,
+      grass: 0x4a5a4a,
+      forest: 0x2f4034,
+    },
+    climate: { snowline: 900, treeline: 300, hour: 18.6, snowfall: 0.25 },
+  },
 ];
 
 export function mapById(id) {

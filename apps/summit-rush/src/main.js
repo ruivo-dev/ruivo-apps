@@ -435,6 +435,7 @@ function crashTitle(kind) {
   if (kind === "tree") return "Hugged a pine. Tightly.";
   if (kind === "rock") return "Rock: 1, wingsuit: 0.";
   if (kind === "arch") return "Clipped the arch.";
+  if (kind === "tower") return "Tower: 1, wingsuit: 0.";
   if (kind === "avalanche") return "Buried. The mountain wins.";
   return "Splatted on the ridge.";
 }

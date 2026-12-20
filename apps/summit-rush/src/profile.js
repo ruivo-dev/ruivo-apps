@@ -12,7 +12,8 @@ export function defaultProfile() {
     rings: 0,
     bestByMap: {},
     unlockedCharacters: [CHARACTERS[0].id],
-    unlockedMaps: [MAPS[0].id],
+    // Every map that needs no level is playable from the first launch.
+    unlockedMaps: MAPS.filter((m) => !m.unlockLevel).map((m) => m.id),
     selectedCharacter: CHARACTERS[0].id,
     selectedMap: MAPS[0].id,
     selectedLivery: {},
