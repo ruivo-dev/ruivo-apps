@@ -121,4 +121,4 @@ Updated: 2026-12-20 · 116 items
 | SB-045 | WS-SKY | Encounter pacing: pursuer teaching, boss gate, storm band timing, readable telegraphs | done | sb45-pacing |
 | SB-046 | WS-SKY | Audio mix v2: music states tied to flow tiers, boss duck, bus balance | done | sb46-mix |
 | SB-047 | WS-SKY | Post v3: photo filters (cinematic presets), letterbox mode, FXAA-lite | done | sb47-post3 |
-| SB-048 | WS-SKY | R2 rubric re-score on deployed build (independent) + gap list for next wave | todo | null |
+| SB-048 | WS-SKY | R2 rubric re-score on deployed build (independent) + gap list for next wave | claimed | sb48-rescore |
