@@ -5,7 +5,7 @@
 // the one place that compiles rows -> canvases, and the one place that decides
 // which sprite an entity state shows. Nothing here re-authors art.
 
-import { color } from '../art/palette.js';
+import { bayer, color } from '../art/palette.js';
 import { bakeFrame, compileSprite, drawSprite, precompile, reflectionOf } from '../art/sprite.js';
 import { HINA } from '../art/hina.js';
 import { BESTIARY, BESTIARY_REFLECTIONS } from '../art/bestiary.js';
@@ -66,9 +66,9 @@ const GROUND_ART = {
 // Each region tints its two common floors: same tiles, different ground.
 const REGION_GROUND = {
   shrine: { '.': 'ground_stone', ',': 'ground_sakura' },
-  bamboo: { '.': 'ground_grass', ',': 'ground_grass' },
-  inkwell: { '.': 'ground_gravel', ',': 'ground_gravel' },
-  sanctum: { '.': 'ground_stone', ',': 'ground_sakura' },
+  bamboo: { '.': 'ground_bamboo', ',': 'ground_grass' },
+  inkwell: { '.': 'ground_ink', ',': 'ground_gravel' },
+  sanctum: { '.': 'ground_sanctum', ',': 'ground_sakura' },
 };
 
 // Quiet floors for big open rooms: no per-tile rim, no salt-and-pepper.
@@ -117,7 +117,8 @@ const PROP_ART = {
   lantern: 'lantern', 'lantern-post': 'lantern', 'empty-pedestal': 'lantern', altar: 'lantern',
   forge: 'lantern', gallery: 'lantern', well: 'lantern', moon: 'lantern', koi: 'lantern',
   bell: 'banner', mirror: 'banner', scroll: 'banner', inkpot: 'banner', signpost: 'banner',
-  statue: 'torii', bamboo: 'bamboo', sakura: 'bamboo', grass: 'bamboo', 'bridge-rope': 'banner',
+  statue: 'torii', bamboo: 'bamboo', sakura: 'sakura_tree', grass: 'bamboo', 'bridge-rope': 'banner',
+  frond: 'frond', fox_spirit: 'fox_spirit', shrine_keeper: 'shrine_keeper',
 };
 
 const propCache = new Map();
@@ -294,6 +295,13 @@ export function prewarmArt() {
 const HALF_W = 16;
 const HALF_H = 8;
 
+// Deterministic 0..1 noise for ambient placement; no allocation, no RNG state.
+function hash(x, y, seed = 0) {
+  let n = (x * 374761393 + y * 668265263 + seed * 2246822519) | 0;
+  n = (n ^ (n >>> 13)) * 1274126177;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
 // One flat floor plate per room/layer, baked on first draw. Ground never
 // occludes anything, so it does not need to go through the depth sort.
 const groundPlates = new WeakMap();
@@ -331,42 +339,159 @@ function inView(r, wx, wy, wz = 0, margin = 32) {
   return x > -margin - HALF_W && x < 480 + margin + HALF_W && y > -margin - HALF_H && y < 270 + margin + HALF_H;
 }
 
-// Parallax night plate: banded sky, the moon, cloud bars and a shrine
-// silhouette. Drawn behind the room so the void past the floor reads as sky.
-const SKY_BANDS = ['ink0', 'ink0', 'indigo0', 'indigo0', 'indigo1', 'ink0', 'ink0'];
-const SEP_BANDS = ['ink0', 'ink0', 'indigo1', 'indigo1', 'indigo0', 'ink0', 'ink0'];
+// ---------------------------------------------------------------------------
+// Backdrop: a painted night sky with real depth.
+//
+// Baked once per layer (the gradient is the expensive part), then the moon,
+// clouds and shrine ridge are drawn at their own parallax each frame. Living is
+// warm vermilion horizon under a moon-silver moon; the reflection inverts the
+// key to foxfire and keeps the silhouette.
+// ---------------------------------------------------------------------------
+
+const SKY_STOPS = [
+  [0, 'ink0'], [30, 'ink2'], [66, 'ind1'], [100, 'plum0'],
+  [132, 'verm0'], [152, 'plum0'], [184, 'ind1'], [220, 'ink2'], [269, 'ink0'],
+];
+const SEP_STOPS = [
+  [0, 'ind0'], [30, 'ind1'], [66, 'ind2'], [100, 'jade0'],
+  [132, 'ind2'], [152, 'jade0'], [184, 'ind1'], [220, 'ind0'], [269, 'ind0'],
+];
+
+const skyCache = {};
+function skyCanvas(layer) {
+  const key = layer || 'living';
+  if (skyCache[key]) return skyCache[key];
+  const c = document.createElement('canvas');
+  c.width = 480;
+  c.height = 270;
+  const g = c.getContext('2d');
+  const stops = key === 'reflection' ? SEP_STOPS : SKY_STOPS;
+  let a = stops[0];
+  let b = stops[1];
+  for (let y = 0; y < 270; y++) {
+    while (y > b[0] && stops[stops.length - 1] !== b) {
+      a = b;
+      b = stops[stops.indexOf(b) + 1] || b;
+    }
+    const span = Math.max(1, b[0] - a[0]);
+    const t = Math.max(0, Math.min(1, (y - a[0]) / span));
+    // 2 px bands with a 4x4 ordered seam: a gradient without mush.
+    if (y % 2 === 0) {
+      g.fillStyle = color(a[1]);
+      g.fillRect(0, y, 480, 2);
+    }
+    for (let x = 0; x < 480; x += 4) {
+      if (bayer(x, y) < t) {
+        g.fillStyle = color(b[1]);
+        g.fillRect(x, y, 4, 1);
+      }
+    }
+  }
+  // Stars: sparse, thicker near the top, never over the horizon.
+  let n = 0;
+  for (let i = 0; i < 160; i++) {
+    const x = Math.floor(hash(i, 1, 3) * 480);
+    const y = Math.floor(hash(i, 2, 3) * 150);
+    if (y > 130 && hash(i, 3, 3) < 0.6) continue;
+    const v = hash(i, 4, 3);
+    g.fillStyle = color(v > 0.78 ? 'moon3' : v > 0.4 ? 'moon1' : 'moon0');
+    g.fillRect(x, y, 1, 1);
+    if (v > 0.92) {
+      g.fillStyle = color('moon1');
+      g.fillRect(x - 1, y, 1, 1);
+      g.fillRect(x + 1, y, 1, 1);
+      g.fillRect(x, y - 1, 1, 1);
+    }
+    n++;
+  }
+  skyCache[key] = c;
+  return c;
+}
+
+// Moon disc with dithered halo, baked per layer.
+const moonCache = {};
+function moonCanvas(layer) {
+  const key = layer || 'living';
+  if (moonCache[key]) return moonCache[key];
+  const S = 96;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const g = c.getContext('2d');
+  const cx = S / 2;
+  const cy = S / 2;
+  const reflection = key === 'reflection';
+  const core = reflection ? 'jade3' : 'moon3';
+  const rim = reflection ? 'jade2' : 'moon2';
+  const shade = reflection ? 'jade1' : 'moon1';
+  const halo = reflection ? 'jade2' : 'gold2';
+  // Halo: four dithered rings, densest closest to the disc.
+  for (let ring = 5; ring >= 1; ring--) {
+    const rr = 26 + ring * 5;
+    for (let y = -rr; y <= rr; y++) {
+      for (let x = -rr; x <= rr; x++) {
+        const d = Math.sqrt(x * x + y * y);
+        if (d > rr || d < 26) continue;
+        const t = 1 - (d - 26) / (rr - 26);
+        if (bayer(cx + x, cy + y, 0) < t * 0.2 * (6 - ring) * 0.4) {
+          g.fillStyle = color(ring < 3 ? halo : rim);
+          g.fillRect(cx + x, cy + y, 1, 1);
+        }
+      }
+    }
+  }
+  // Disc, lit upper-left.
+  for (let y = -24; y <= 24; y++) {
+    for (let x = -24; x <= 24; x++) {
+      const d = x * x + y * y;
+      if (d > 576) continue;
+      const edge = Math.sqrt(d) / 24;
+      let col = core;
+      if (edge > 0.94) col = rim;
+      const sh = (x / 24) * 0.5 + (y / 24) * 0.8;
+      if (sh > 0.5) col = rim;
+      if (sh > 0.85) col = shade;
+      g.fillStyle = color(col);
+      g.fillRect(cx + x, cy + y, 1, 1);
+    }
+  }
+  // Craters on the lit half.
+  const craters = [[-9, -6, 5], [5, -10, 3], [-3, 2, 3], [9, 3, 4], [-12, 8, 2]];
+  for (const [ox, oy, rr] of craters) {
+    for (let y = -rr; y <= rr; y++) {
+      for (let x = -rr; x <= rr; x++) {
+        const d = Math.sqrt(x * x + y * y);
+        if (d > rr) continue;
+        if (d > rr - 1) g.fillStyle = color(rim);
+        else if (bayer(cx + ox + x, cy + oy + y) < 0.22) g.fillStyle = color(rim);
+        else continue;
+        g.fillRect(cx + ox + x, cy + oy + y, 1, 1);
+      }
+    }
+  }
+  moonCache[key] = c;
+  return c;
+}
 
 export function drawBackdrop(r, layer, time = 0) {
   const c = r.ctx;
-  const bands = layer === 'reflection' ? SEP_BANDS : SKY_BANDS;
-  for (let i = 0; i < bands.length; i++) {
-    c.fillStyle = color(bands[i]);
-    c.fillRect(0, i * 45, 480, 45);
-  }
-  const moonCol = layer === 'reflection' ? 'jade3' : 'moon3';
-  const moonRim = layer === 'reflection' ? 'jade2' : 'moon2';
-  const mx = Math.round(372 - r.camera.x * 0.05);
-  const my = Math.round(56 - r.camera.y * 0.05);
-  for (let y = -30; y <= 30; y++) {
-    for (let x = -30; x <= 30; x++) {
-      const d = x * x + y * y;
-      if (d > 900) continue;
-      if (d > 780 && ((x + y) & 1)) continue;
-      c.fillStyle = color(d > 600 ? moonRim : moonCol);
-      c.fillRect(mx + x, my + y, 1, 1);
-    }
-  }
-  c.fillStyle = color(moonRim);
-  c.fillRect(mx - 9, my - 7, 7, 4);
-  c.fillRect(mx + 6, my + 3, 5, 5);
-  c.fillRect(mx - 3, my + 11, 4, 3);
+  const reflection = layer === 'reflection';
+  c.drawImage(skyCanvas(layer), 0, 0);
+
+  const mx = Math.round(360 - r.camera.x * 0.05);
+  const my = Math.round(58 - r.camera.y * 0.05);
+  const moon = moonCanvas(layer);
+  c.drawImage(moon, mx - 48, my - 48);
+  // Moonlight is the cold key: it touches the whole scene, not just the disc.
+  r.lightAdd(mx + r.camera.x, my + r.camera.y, 230, reflection ? '#7fd6b2' : '#c9d8ee', 0.22);
+  r.glowDot(mx + r.camera.x, my + r.camera.y, 54, reflection ? '#7fd6b2' : '#c9d8ee', 0.14);
 
   // Endings change the hub's sky: the moon restored, or the reflection kept.
   if (r.endingSky === 'restore') {
     for (let a = 0; a < 360; a += 3) {
       const rad = (a * Math.PI) / 180;
       c.fillStyle = color(a % 9 === 0 ? 'gold3' : 'gold1');
-      c.fillRect(Math.round(mx + Math.cos(rad) * 36), Math.round(my + Math.sin(rad) * 36), 1, 1);
+      c.fillRect(Math.round(mx + Math.cos(rad) * 40), Math.round(my + Math.sin(rad) * 40), 1, 1);
     }
   } else if (r.endingSky === 'reflection') {
     for (let y = -22; y <= 22; y++) {
@@ -380,37 +505,215 @@ export function drawBackdrop(r, layer, time = 0) {
     }
   }
 
-  const cloudCols = layer === 'reflection' ? ['indigo2', 'jade0'] : ['indigo1', 'plum0'];
-  for (let i = 0; i < 5; i++) {
-    const cy = 74 + i * 18;
-    const off = ((r.camera.x * 0.12 + i * 53 + time * 2) % 220) - 80;
+  // Cloud bars: warm plum low, cool indigo high, slow drift.
+  const cloudCols = reflection ? ['ind2', 'jade0'] : ['ind1', 'plum0'];
+  for (let i = 0; i < 6; i++) {
+    const cy = 66 + i * 17;
+    const off = ((r.camera.x * 0.12 + i * 53 + time * (2 + (i % 3))) % 240) - 90;
     c.fillStyle = color(i % 2 ? cloudCols[0] : cloudCols[1]);
     c.fillRect(Math.round(off), cy, 170, 2);
     c.fillRect(Math.round(off + 46), cy + 3, 96, 1);
+    c.fillRect(Math.round(off + 120), cy + 4, 40, 1);
+    if (i === 2) {
+      c.fillStyle = color(reflection ? 'jade1' : 'gold0');
+      c.fillRect(Math.round(off + 60), cy + 2, 50, 1);
+    }
   }
 
+  // Shrine ridge, 0.25x: pagoda, hall, torii, bamboo.
   const ox = -r.camera.x * 0.25;
   const oy = -r.camera.y * 0.25;
+  const X = (n) => Math.round(n + ox);
+  const Y = (n) => Math.round(n + oy);
   c.fillStyle = color('ink1');
-  c.fillRect(Math.round(60 + ox), Math.round(150 + oy), 3, 44);
-  c.fillRect(Math.round(122 + ox), Math.round(150 + oy), 3, 44);
-  c.fillRect(Math.round(48 + ox), Math.round(146 + oy), 90, 4);
+  // hill
+  for (let x = 0; x < 480; x++) {
+    const h = 152 + Math.round(Math.sin((x + ox) * 0.01) * 8 + Math.sin((x + ox) * 0.027 + 1) * 4);
+    c.fillRect(x, Y(h), 1, 270);
+  }
   c.fillStyle = color('ink2');
-  c.fillRect(Math.round(56 + ox), Math.round(140 + oy), 74, 3);
-  c.fillRect(Math.round(74 + ox), Math.round(128 + oy), 38, 12);
+  for (let x = 0; x < 480; x++) {
+    const h = 154 + Math.round(Math.sin((x + ox) * 0.01) * 8 + Math.sin((x + ox) * 0.027 + 1) * 4);
+    if ((x + Math.floor(ox)) % 3 === 0) c.fillRect(x, Y(h), 1, 270);
+  }
+  // pagoda
+  c.fillStyle = color('ink1');
+  for (let tier = 0; tier < 3; tier++) {
+    const tw = 26 - tier * 6;
+    const ty = Y(128 - tier * 11);
+    c.fillRect(X(120 - tw / 2), ty, tw, 5);
+    c.fillRect(X(123 - tw / 2), ty + 5, tw - 6, 6);
+    c.fillStyle = color('gold1');
+    c.fillRect(X(126), ty + 3, 1, 1);
+    c.fillStyle = color('ink1');
+  }
+  // hall
+  c.fillStyle = color('ink1');
+  c.fillRect(X(196), Y(132), 92, 22);
+  c.fillRect(X(190), Y(126), 104, 6);
+  c.fillStyle = color('verm0');
+  c.fillRect(X(198), Y(136), 3, 18);
+  c.fillRect(X(238), Y(136), 3, 18);
+  c.fillRect(X(280), Y(136), 3, 18);
+  // lit windows
+  c.fillStyle = color('gold2');
+  c.fillRect(X(208), Y(138), 3, 3);
+  c.fillRect(X(230), Y(138), 3, 3);
+  c.fillRect(X(252), Y(138), 3, 3);
+  c.fillStyle = color('gold1');
+  c.fillRect(X(208), Y(141), 3, 1);
+  c.fillRect(X(230), Y(141), 3, 1);
+  c.fillRect(X(252), Y(141), 3, 1);
+  // torii
+  c.fillStyle = color('verm0');
+  c.fillRect(X(318), Y(134), 3, 24);
+  c.fillRect(X(348), Y(134), 3, 24);
+  c.fillRect(X(314), Y(130), 40, 3);
+  c.fillRect(X(316), Y(136), 36, 2);
+  c.fillStyle = color('verm1');
+  c.fillRect(X(318), Y(134), 1, 24);
+  c.fillRect(X(348), Y(134), 1, 24);
+  // bamboo
+  for (let i = 0; i < 9; i++) {
+    const bx = X(12 + i * 9);
+    const bh = 20 + Math.floor(hash(i, 3, 9) * 26);
+    c.fillStyle = color(i % 2 ? 'ink1' : 'jade0');
+    c.fillRect(bx, Y(150 - bh), 1, bh);
+  }
 }
 
+// Warm lantern key over the whole room, cool moon fill from the sky. The
+// reflection swaps the two. Strength stays low: it warms the multiply, it does
+// not wash the art out.
+function ambientLight(r, layer) {
+  const warm = layer === 'reflection' ? '#7fd6b2' : '#ffb45a';
+  const cool = layer === 'reflection' ? '#8fa3c8' : '#4a5670';
+  const cx = 240 + r.camera.x;
+  const cy = 150 + r.camera.y;
+  r.lightAdd(cx, cy, 560, warm, 0.3);
+  r.lightAdd(cx - 120, cy - 90, 300, cool, 0.12);
+}
 
 const PROP_LIGHT = {
-  lantern: { radius: 34, color: '#ffb45a', strength: 0.5 },
-  'lantern-post': { radius: 40, color: '#ffb45a', strength: 0.55 },
-  bell: { radius: 42, color: '#ffd890', strength: 0.5 },
-  moon: { radius: 52, color: '#c9d8ee', strength: 0.45 },
-  forge: { radius: 38, color: '#ff8a5c', strength: 0.55 },
-  mirror: { radius: 34, color: '#c9d8ee', strength: 0.4 },
+  lantern: { radius: 52, color: '#ffb45a', strength: 0.72 },
+  'lantern-post': { radius: 58, color: '#ffb45a', strength: 0.78 },
+  bell: { radius: 58, color: '#ffd890', strength: 0.66 },
+  moon: { radius: 70, color: '#c9d8ee', strength: 0.55 },
+  forge: { radius: 56, color: '#ff8a5c', strength: 0.8 },
+  altar: { radius: 52, color: '#ffd890', strength: 0.62 },
+  gallery: { radius: 46, color: '#c9d8ee', strength: 0.5 },
+  mirror: { radius: 46, color: '#c9d8ee', strength: 0.5 },
+  shrine: { radius: 60, color: '#ffd890', strength: 0.55 },
+  torii: { radius: 48, color: '#ff8a5c', strength: 0.4 },
 };
 
+// Contact shadow under a prop, drawn before the depth-sorted props so it sits
+// on the floor. One 2:1 ellipse, hard edge, no blur.
+function propShadow(r, wx, wy, rx = 12, ry = 5) {
+  const cx = Math.round((wx - wy) * HALF_W);
+  const cy = Math.round((wx + wy) * HALF_H);
+  const g = r.ctx;
+  g.fillStyle = 'rgba(11,10,18,0.42)';
+  for (let y = -ry; y <= ry; y++) {
+    const span = Math.floor(rx * Math.sqrt(Math.max(0, 1 - (y * y) / (ry * ry + 0.5))));
+    if (span > 0) g.fillRect(cx - span, cy + y, span * 2 + 1, 1);
+  }
+}
+
+// Ambient life: petals, motes and fireflies drawn unlit on the fx layer so they
+// keep their full colour over the lit world.
+function drawMotes(r, layer, time, seed = 0, count = 26) {
+  const g = r.fxCtx;
+  const reflection = layer === 'reflection';
+  for (let i = 0; i < count; i++) {
+    const speed = 3 + hash(i, 1, seed) * 7;
+    const x = (hash(i, 2, seed) * 500 - 10 + Math.sin(time * 0.4 + i) * 8 + time * speed * 0.4) % 490;
+    const y = (hash(i, 3, seed) * 280 - time * speed) % 280;
+    const yy = y < 0 ? y + 280 : y;
+    const tw = Math.sin(time * 2.2 + i * 1.7);
+    if (tw < -0.3) continue;
+    const petal = i % 4 === 0;
+    g.fillStyle = color(petal ? (reflection ? 'jade2' : 'sak1') : (reflection ? 'jade3' : i % 3 ? 'gold2' : 'moon2'));
+    g.fillRect(Math.round(x), Math.round(yy), petal ? 2 : 1, 1);
+    if (petal) g.fillRect(Math.round(x) + 1, Math.round(yy) + 1, 1, 1);
+  }
+}
+
+// Hub life: the NPCs the room data places, drawn through the depth sort with a
+// warm pool under each, plus a fox and drifting lanterns.
+function drawHubLife(r, room, layer, time) {
+  const npcs = room.npcs || [];
+  for (let i = 0; i < npcs.length; i++) {
+    const npc = npcs[i];
+    if ((npc.layer || 'living') !== layer) continue;
+    const wx = npc.at[0] + 0.5;
+    const wy = npc.at[1] + 0.5;
+    if (!inView(r, wx, wy, 0, 64)) continue;
+    const kind = npc.id === 'kiku' ? 'fox_spirit' : 'shrine_keeper';
+    propShadow(r, wx, wy, 7, 3);
+    const bob = kind === 'fox_spirit' ? Math.round(Math.sin(time * 2 + i) * 1) : 0;
+    r.drawSprite(propSprite(kind, layer), wx, wy, 0, { frame: 0 });
+    const px = (wx - wy) * HALF_W;
+    const py = (wx + wy) * HALF_H - 14 + bob;
+    r.lightAdd(px, py, 30, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.35);
+    r.glowDot(px, py, 10, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.3);
+  }
+  // Drifting lanterns over the courtyard, 6 fps steps.
+  const g = r.fxCtx;
+  const frame = Math.floor(time * 6);
+  for (let i = 0; i < 4; i++) {
+    const x = (hash(i, 7, 5) * 480 + frame * (1 + i * 0.3)) % 480;
+    const y = 92 + hash(i, 8, 5) * 90 + Math.round(Math.sin(frame * 0.3 + i) * 2);
+    g.fillStyle = color(layer === 'reflection' ? 'jade1' : 'verm1');
+    g.fillRect(Math.round(x) - 2, Math.round(y), 4, 5);
+    g.fillStyle = color(layer === 'reflection' ? 'jade3' : 'gold2');
+    g.fillRect(Math.round(x) - 1, Math.round(y) + 1, 2, 3);
+    g.fillStyle = color('ink1');
+    g.fillRect(Math.round(x) - 2, Math.round(y) - 1, 5, 1);
+    g.fillRect(Math.round(x) - 2, Math.round(y) + 5, 5, 1);
+  }
+  // The four gates glow, so the hub's next objective reads from across the room.
+  if (room.exits) {
+    for (const dir of Object.keys(room.exits)) {
+      const exit = room.exits[dir];
+      if (!exit || !exit.at) continue;
+      const wx = exit.at[0] + 0.5;
+      const wy = exit.at[1] + 0.5;
+      const px = (wx - wy) * HALF_W;
+      const py = (wx + wy) * HALF_H;
+      const flick = 0.9 + 0.1 * Math.sin(time * 3 + exit.at[0]);
+      r.lightAdd(px, py, 46 * flick, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.4);
+      r.glowDot(px, py, 14, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.25);
+    }
+  }
+}
+
+// Near foreground at 1.2x: a sakura frond hanging into frame and grass along
+// the bottom edge. Unlit silhouette (fx layer), so it never fights the floor.
+function drawForeground(r, layer, time) {
+  const g = r.fxCtx;
+  const frond = propSprite('frond', layer);
+  const sway = Math.round(Math.sin(time * 0.7) * 2);
+  const x = Math.round(-r.camera.x * 1.2) - 24 + sway;
+  const y = Math.round(-r.camera.y * 1.2) - 6;
+  g.globalAlpha = 0.92;
+  g.drawImage(frond.frames[0], x, y);
+  g.globalAlpha = 1;
+  // Bottom grass line, sparse, from the room's own jade.
+  for (let i = 0; i < 9; i++) {
+    const gx = (i * 61 + Math.round(-r.camera.x * 1.15)) % 496;
+    const h = 4 + Math.floor(hash(i, 2, 77) * 7);
+    g.fillStyle = color(layer === 'reflection' ? 'jade0' : 'jade0');
+    for (let k = 0; k < h; k++) {
+      g.fillRect(gx + (k % 2), 270 - k, 1, 1);
+    }
+    g.fillStyle = color(layer === 'reflection' ? 'jade2' : 'jade1');
+    g.fillRect(gx + (h % 2), 270 - h, 1, 1);
+  }
+}
+
 export function drawRoomArt(r, room, layer, time) {
+  ambientLight(r, layer);
   drawBackdrop(r, layer, time);
   const ts = tilesetFor(layer, room.region || 'shrine', room.kind === 'hub');
   const L = room.layer(layer);
@@ -428,6 +731,14 @@ export function drawRoomArt(r, room, layer, time) {
       if (!inView(r, tx + 0.5, ty + 0.5, 1, 24)) continue;
       r.drawTile(ts, tx, ty, 1, ch);
     }
+  }
+  // Shadows first: they sit on the floor under everything queued after.
+  for (const p of L.props) {
+    const wx = p.at[0] + 0.5;
+    const wy = p.at[1] + 0.5;
+    if (!inView(r, wx, wy, 0, 72)) continue;
+    const big = p.kind === 'torii' || p.kind === 'shrine';
+    propShadow(r, wx, wy, big ? 20 : 10, big ? 7 : 4);
   }
   for (const p of L.props) {
     const wx = p.at[0] + 0.5;
@@ -448,13 +759,17 @@ export function drawRoomArt(r, room, layer, time) {
     const wx = cx + 0.5;
     const wy = cy + 0.5;
     if (inView(r, wx, wy, 0, 72)) {
+      propShadow(r, wx, wy, 10, 4);
       r.drawSprite(propSprite('lantern', layer), wx, wy, 0);
       const px = (wx - wy) * HALF_W;
       const py = (wx + wy) * HALF_H - 12;
-      r.lightAdd(px, py, 44, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.5);
-      r.glowDot(px, py, 20, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.5);
+      r.lightAdd(px, py, 58, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.62);
+      r.glowDot(px, py, 24, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.5);
     }
   }
+  if (room.kind === 'hub') drawHubLife(r, room, layer, time);
+  drawMotes(r, layer, time, room.w || 1, room.kind === 'hub' ? 40 : 26);
+  drawForeground(r, layer, time);
 }
 
 export { TILES, PROPS };

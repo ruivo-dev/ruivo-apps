@@ -116,6 +116,7 @@ export function createTitleState(seed = 7) {
     slotPurpose: 'continue', // 'new' | 'continue'
     introFrame: 0,
     introT: 0,
+    introDwell: 0,
     petals: makePetals(rng, 44),
     stars: makeStars(rng, 70),
     rng,
@@ -127,6 +128,7 @@ export function startIntro(state) {
   state.mode = 'intro';
   state.introFrame = 0;
   state.introT = 0;
+  state.introDwell = 0;
 }
 
 export function startSlots(state, purpose) {
@@ -139,6 +141,7 @@ export function advanceIntro(state) {
   if (state.introFrame < INTRO_FRAMES.length - 1) {
     state.introFrame++;
     state.introT = 0;
+    state.introDwell = 0;
     return false;
   }
   state.mode = 'menu';
@@ -158,6 +161,12 @@ export function updateTitle(state, dt, opts = {}) {
   }
   if (state.mode === 'intro') {
     state.introT = clamp(state.introT + dt * 1.6, 0, 1);
+    // Auto-advance every strip but the last: New Game should reach the hub
+    // fast. The final frame waits for the player so the game starts on confirm.
+    if (state.introT >= 1 && state.introFrame < INTRO_FRAMES.length - 1) {
+      state.introDwell += dt;
+      if (state.introDwell >= 1.5) advanceIntro(state);
+    }
     return;
   }
   const petals = state.petals;
@@ -236,9 +245,35 @@ function drawSky(ctx, state) {
     ctx.fillStyle = SKY_BANDS[i];
     ctx.fillRect(0, i * 40, 480, 40);
   }
-  // moon
+  // Warm horizon haze: the shrine is lit even at night.
+  ctx.save();
+  ctx.globalAlpha = 0.2;
+  ctx.fillStyle = PALETTE.verm0;
+  ctx.fillRect(0, 150, 480, 44);
+  ctx.globalAlpha = 0.16;
+  ctx.fillStyle = PALETTE.plum0;
+  ctx.fillRect(0, 178, 480, 46);
+  ctx.restore();
+
+  // The moon: a breathing halo, a slowly turning mirror ring and a cloud
+  // band that crosses it, so the sky is never a still image.
   const mx = 356;
   const my = 74;
+  const breath = Math.round(Math.sin(state.t * 0.8) * 2);
+  for (let ring = 3; ring >= 1; ring--) {
+    const rr = 50 + ring * 6 + breath;
+    for (let y = -rr; y <= rr; y++) {
+      for (let x = -rr; x <= rr; x++) {
+        const d = Math.sqrt(x * x + y * y);
+        if (d > rr || d < 48) continue;
+        const t = 1 - (d - 48) / (rr - 48);
+        if (((x * 7 + y * 13 + ring * 5) & 7) < t * (5 - ring)) {
+          ctx.fillStyle = ring === 1 ? PALETTE.moon0 : PALETTE.indigo2;
+          ctx.fillRect(mx + x, my + y, 1, 1);
+        }
+      }
+    }
+  }
   pixelCircle(ctx, mx, my, 46, PALETTE.moon2);
   pixelCircle(ctx, mx - 3, my - 3, 42, PALETTE.moon3);
   // mare / craters
@@ -252,15 +287,25 @@ function drawSky(ctx, state) {
   ctx.fillRect(mx - 17, my - 15, 9, 4);
   ctx.fillRect(mx + 7, my - 1, 11, 5);
   ctx.fillRect(mx - 5, my + 13, 6, 3);
-  // mirror ring with ticks
+  // mirror ring with ticks, one tick of drift every half second
   pixelRing(ctx, mx, my, 52, 1, PALETTE.gold1);
+  const tickShift = Math.floor(state.t * 2) % 12;
   for (let i = 0; i < 12; i++) {
-    const angle = (i / 12) * Math.PI * 2;
+    const j = (i + tickShift) % 12;
+    const angle = (j / 12) * Math.PI * 2;
     const tx = Math.round(mx + Math.cos(angle) * 52);
     const ty = Math.round(my + Math.sin(angle) * 52);
-    ctx.fillStyle = i % 3 === 0 ? PALETTE.gold2 : PALETTE.gold0;
-    ctx.fillRect(tx, ty, i % 3 === 0 ? 2 : 1, i % 3 === 0 ? 2 : 1);
+    ctx.fillStyle = j % 3 === 0 ? PALETTE.gold2 : PALETTE.gold0;
+    ctx.fillRect(tx, ty, j % 3 === 0 ? 2 : 1, j % 3 === 0 ? 2 : 1);
   }
+  // Cloud band crossing the moon's lower half.
+  const cloudX = ((state.t * 5) % 560) - 120;
+  ctx.fillStyle = PALETTE.indigo1;
+  ctx.fillRect(Math.round(cloudX), my + 20, 150, 2);
+  ctx.fillRect(Math.round(cloudX) + 30, my + 22, 96, 1);
+  ctx.fillStyle = PALETTE.plum0;
+  ctx.fillRect(Math.round(cloudX) + 58, my + 19, 60, 1);
+
   // stars
   for (let i = 0; i < state.stars.length; i++) {
     const star = state.stars[i];
@@ -285,6 +330,35 @@ function drawCloudBand(ctx, x, y, w, color, seed) {
   }
 }
 
+// Drifting paper lanterns: the warm lights that make the shrine feel inhabited.
+function drawLanterns(ctx, state) {
+  for (let i = 0; i < 7; i++) {
+    const speed = 2 + ((i * 7) % 5);
+    const x = ((state.t * speed + i * 83) % 560) - 40;
+    const y = 128 + ((i * 37) % 86) + Math.round(Math.sin(state.t * 0.6 + i) * 3);
+    const flick = Math.sin(state.t * 7 + i * 2) > 0 ? 1 : 0;
+    // dithered halo
+    for (let r = 7; r >= 3; r--) {
+      for (let a = 0; a < 8; a++) {
+        const ang = (a / 8) * Math.PI * 2;
+        if (((a + r + i) & 1) === 0) continue;
+        ctx.fillStyle = r > 5 ? PALETTE.plum0 : PALETTE.gold0;
+        ctx.fillRect(Math.round(x + Math.cos(ang) * r), Math.round(y + Math.sin(ang) * r * 0.6), 1, 1);
+      }
+    }
+    ctx.fillStyle = PALETTE.ink1;
+    ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 5, 1);
+    ctx.fillStyle = PALETTE.verm1;
+    ctx.fillRect(Math.round(x) - 2, Math.round(y) - 1, 4, 5);
+    ctx.fillStyle = flick ? PALETTE.gold2 : PALETTE.gold1;
+    ctx.fillRect(Math.round(x) - 1, Math.round(y), 2, 3);
+    ctx.fillStyle = PALETTE.ink1;
+    ctx.fillRect(Math.round(x) - 1, Math.round(y) + 4, 3, 1);
+    ctx.fillStyle = PALETTE.gold2;
+    ctx.fillRect(Math.round(x), Math.round(y) + 5, 1, 1);
+  }
+}
+
 function drawMidground(ctx, state) {
   const ox = Math.floor((state.t * 3) % 240);
   drawCloudBand(ctx, -ox, 116, 480, PALETTE.indigo2, 11);
@@ -299,6 +373,12 @@ function drawMidground(ctx, state) {
     ctx.fillRect(x, 168, 64, 40);
     ctx.fillRect(x + 12, 156, 40, 14);
     ctx.fillRect(x + 20, 146, 24, 12);
+    // warm shoji windows; a couple flicker
+    ctx.fillStyle = (i + Math.floor(state.t * 2)) % 3 ? PALETTE.gold1 : PALETTE.gold2;
+    ctx.fillRect(x + 20, 160, 3, 4);
+    ctx.fillRect(x + 30, 160, 3, 4);
+    ctx.fillRect(x + 40, 160, 3, 4);
+    ctx.fillStyle = PALETTE.ink1;
   }
   ctx.fillStyle = PALETTE.ink0;
   ctx.fillRect(0, 196, 480, 40);
@@ -311,6 +391,9 @@ function drawMidground(ctx, state) {
     const y = 150 + tier * 18;
     ctx.fillRect(px + (54 - w) / 2, y, w, 4);
     ctx.fillRect(px + (54 - w) / 2 + 3, y + 4, w - 6, 10);
+    ctx.fillStyle = PALETTE.gold1;
+    ctx.fillRect(px + 25, y + 6, 2, 3);
+    ctx.fillStyle = PALETTE.ink1;
   }
   ctx.fillRect(px + 24, 138, 6, 12);
 
@@ -350,6 +433,22 @@ function drawForeground(ctx, state) {
     ctx.fillRect(458, y - sway, 10, 2);
     ctx.fillRect(464, y + 14 + sway, 12, 2);
   }
+  // Sakura branch from the top-left corner: big blossoms, moon-rimmed.
+  const bx = sway;
+  ctx.fillStyle = PALETTE.plum0;
+  ctx.fillRect(0, 12 + bx, 30, 2);
+  ctx.fillRect(20, 8 + bx, 26, 1);
+  ctx.fillRect(40, 10 + bx, 18, 1);
+  ctx.fillRect(28, 12 + bx, 1, 10);
+  ctx.fillStyle = PALETTE.plum1;
+  ctx.fillRect(0, 11 + bx, 30, 1);
+  for (let i = 0; i < 9; i++) {
+    const x = 6 + i * 11 + (i % 2) * 4;
+    const y = 8 + ((i * 7) % 11) + bx;
+    drawMask(ctx, i % 3 === 0 ? 'petal' : 'petalSmall', x, y, i % 2 ? PALETTE.sakura1 : PALETTE.sakura2, 1);
+    ctx.fillStyle = PALETTE.sakura0;
+    ctx.fillRect(x + 1, y + 2, 1, 1);
+  }
   // near cloud bank
   drawCloudBand(ctx, 0, 246, 480, PALETTE.plum0, 31);
 }
@@ -382,6 +481,16 @@ function drawWordmark(ctx, state) {
 
 function drawMenu(ctx, state, latest) {
   const baseY = 142;
+  // A lacquer strip keeps the labels off the busy shrine below.
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  ctx.fillStyle = PALETTE.ink1;
+  ctx.fillRect(38, 134, 272, 84);
+  ctx.restore();
+  ctx.fillStyle = PALETTE.verm0;
+  ctx.fillRect(38, 134, 1, 84);
+  ctx.fillStyle = PALETTE.gold0;
+  ctx.fillRect(38, 134, 272, 1);
   for (let i = 0; i < TITLE_ITEMS.length; i++) {
     const y = baseY + i * 22;
     const active = i === state.menuIndex;
@@ -393,15 +502,16 @@ function drawMenu(ctx, state, latest) {
       drawText(ctx, latest.stageName, 66 + textWidth(item.label, 2) + 12, y + 5, PALETTE.gold2, 1);
     }
   }
-  drawText(ctx, 'Progress is kept. The story only moves forward.', 48, 216, PALETTE.moon1, 1);
-  divider(ctx, 48, 226, 180, UI);
-  drawText(ctx, 'ENTER SELECT', 48, 236, PALETTE.moon0, 1);
-  drawText(ctx, 'ARROWS MOVE', 48, 246, PALETTE.moon0, 1);
+  drawText(ctx, 'Progress is kept. The story only moves forward.', 48, 226, PALETTE.moon1, 1);
+  divider(ctx, 48, 236, 180, UI);
+  drawText(ctx, 'ENTER SELECT', 48, 244, PALETTE.moon0, 1);
+  drawText(ctx, 'ARROWS MOVE', 132, 244, PALETTE.moon0, 1);
 }
 
 export function drawTitle(ctx, state, opts = {}) {
   drawSky(ctx, state);
   drawMidground(ctx, state);
+  drawLanterns(ctx, state);
   drawForeground(ctx, state);
   drawWordmark(ctx, state);
   drawMenu(ctx, state, opts.latest || null);
@@ -677,11 +787,13 @@ export function drawIntro(ctx, state, opts = {}) {
   const sy = 56;
   const sw = 368;
   const sh = 116;
+  // Cut-in strips animate on tens: 10 fps, hand-keyed, never smooth tweening.
+  const stripT = Math.floor(state.t * 10) / 10;
   ctx.save();
   ctx.beginPath();
   ctx.rect(sx, sy, sw, sh);
   ctx.clip();
-  SCENES[frame.scene](ctx, sx, sy, sw, sh, state.t);
+  SCENES[frame.scene](ctx, sx, sy, sw, sh, stripT);
   // reveal mask: un-revealed area stays lacquer
   if (reveal < 1) {
     ctx.fillStyle = PANEL_DEEP;
