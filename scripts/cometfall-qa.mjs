@@ -132,6 +132,18 @@ await page.waitForTimeout(6000);
 
 if (opts.stage) {
   await shot(`stage-${opts.stage}-aim`);
+  if (opts.stage % 5 === 0) {
+    // The Warden's guard ring must actually orbit while aiming.
+    const orbit = await page.evaluate(async () => {
+      const g = window.cometfall.game.state.stage.pegs.find((p) => p.type === "guard" && p.alive);
+      const before = { x: g.x, y: g.y };
+      await new Promise((r) => setTimeout(r, 700));
+      return { before, after: { x: g.x, y: g.y } };
+    });
+    const moved = Math.hypot(orbit.after.x - orbit.before.x, orbit.after.y - orbit.before.y) > 0.01;
+    console.log(JSON.stringify({ guardOrbit: { ...orbit, moved } }));
+    if (!moved) errors.push("guard ring did not orbit");
+  }
 } else {
   await shot("title");
   if (!opts.daily && !opts.gate) {
@@ -256,8 +268,8 @@ for (let i = 0; i < (opts.flowOnly ? 0 : opts.drops); i += 1) {
   await page.waitForFunction(
     () => window.cometfall && !["drop", "clear"].includes(window.cometfall.game.state.mode),
     null,
-    { timeout: 30000 },
-  ).catch(() => console.log("warn: shot still in flight after 30s"));
+    { timeout: 45000 },
+  ).catch(() => console.log("warn: shot still in flight after 45s"));
   await page.waitForTimeout(500);
   await shot(`after-${i + 1}`);
   const mode = await page.evaluate(() => window.cometfall.game.state.mode);

@@ -116,6 +116,40 @@ test("boss pegs never overlap other pegs", () => {
   }
 });
 
+test("the rotating guard ring never overlaps the vault", () => {
+  for (let stage = 5; stage <= 25; stage += 5) {
+    for (let seed = 0; seed < 5; seed += 1) {
+      const s = generateStage(stage, mulberry32(stage * 100 + seed));
+      const guards = s.pegs.filter((p) => p.type === "guard");
+      const others = s.pegs.filter((p) => p.type !== "guard");
+      assert.ok(guards.length > 0, `stage ${stage} guards`);
+      for (let step = 0; step < 16; step += 1) {
+        for (const g of guards) {
+          const a = (g.orbitAngle ?? 0) + step * 0.4;
+          const x = Math.cos(a) * 1.9;
+          const y = -0.2 + Math.sin(a) * 2.2;
+          for (const p of others) {
+            const d = Math.hypot(x - p.x, y - p.y);
+            assert.ok(d >= g.r + p.r - 0.03, `stage ${stage} seed ${seed}: guard overlaps ${p.type} at ${d.toFixed(2)}`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("boss drafts are luckier", () => {
+  const value = (cards) => cards.reduce((sum, c) => sum + (c.rarity === "epic" ? 3 : c.rarity === "rare" ? 2 : 1), 0);
+  let plain = 0;
+  let lucky = 0;
+  for (let seed = 0; seed < 120; seed += 1) {
+    const run = { mods: baseMods(), owned: new Map() };
+    plain += value(draft(run, mulberry32(seed)));
+    lucky += value(draft(run, mulberry32(seed), 2));
+  }
+  assert.ok(lucky > plain, `lucky ${lucky} vs plain ${plain}`);
+});
+
 test("draft runs dry only when every force is maxed", () => {
   const run = { mods: baseMods(), owned: new Map(UPGRADES.map((u) => [u.id, u.max])) };
   assert.equal(draft(run, mulberry32(1)).length, 0);

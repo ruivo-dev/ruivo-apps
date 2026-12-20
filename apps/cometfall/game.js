@@ -14,7 +14,6 @@ import { ANOMALIES } from "./anomalies.js";
 import { bankRun, runDust, buyPerk, PERKS, todayKey } from "./meta.js";
 import { unlock } from "./unlocks.js";
 
-
 const STEP = 1 / 120;
 
 const BASE_SCORE = {
@@ -170,6 +169,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
     aim(state.aimX);
     ui.banner(`Stage ${state.stageIndex}`, anomaly ? `${state.stage.name} · ${anomaly.name}` : state.stage.name);
     if (anomaly) ui.toast(anomaly.hint, 2600);
+    if (state.stage.boss) {
+      view.flash(0.12);
+      view.shake(0.22);
+    }
     pushHUD();
   }
 
@@ -218,6 +221,20 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   // ---------------------------------------------------------------- physics
+
+  /** The Warden's guard ring orbits, so the boss arena stays alive. */
+  function updateBoss(dt) {
+    if (!state.stage?.boss) return;
+    for (const peg of state.stage.pegs) {
+      if (peg.type !== "guard" || !peg.alive) continue;
+      peg.orbitAngle = (peg.orbitAngle ?? 0) + dt * 0.4;
+      peg.x = Math.cos(peg.orbitAngle) * 1.9;
+      peg.y = -0.2 + Math.sin(peg.orbitAngle) * 2.2;
+      peg.orbit = true;
+    }
+    const eye = state.stage.pegs.find((p) => p.type === "warden" && p.alive);
+    if (eye) eye.orbit = true;
+  }
 
   function event(type, data) {
     if (type === "peg") hitPeg(data.peg, data);
@@ -462,7 +479,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   function showDraft() {
-    const cards = draft(state, state.rng);
+    const cards = draft(state, state.rng, state.stage?.boss ? 2 : 0);
     if (!cards.length) {
       // Every force is mastered: pay the run out and keep descending.
       const windfall = 500 * state.stageIndex;
@@ -622,6 +639,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.gatePhase += step * 1.05;
       state.gateX = Math.sin(state.gatePhase) * 3.3;
       view.setGate(state.gateX, state.gateCatches > 0);
+      updateBoss(step);
     }
 
     if (state.mode === "drop") {
