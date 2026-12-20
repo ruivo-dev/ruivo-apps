@@ -68,6 +68,16 @@
 //   hysteresis (Sound.speedBand / getMusicState() for QA);
 // - Sound.setMix({music,sfx,ui}) trims the buses live and the master limiter
 //   now guarantees a 0.95 ceiling (limitSample exported for tests).
+//
+// SB-046 (audio mix v2) ties the score to the fun loop, all additive:
+// - Sound.setFlowTier(0..3) drives the music layers from FLOW / OVERDRIVE /
+//   LINK instead of raw speed. The speed band stays the fallback for callers
+//   that never send a flow signal;
+// - boss duck composes with the tiers: setBossIntensity(0..1) still pulls the
+//   pad and arp down while the drone rises, at every tier;
+// - per-bus balance lives in MIX_DEFAULT (music sits under SFX, UI under
+//   both), the master limiter keeps the 0.95 ceiling and music voices never
+//   consume the 4 one-shot SFX slots.
 import * as THREE from "./three.module.min.js";
 
 const MAX_PARTICLES = 2000;
@@ -111,7 +121,13 @@ const SFX_MAX_VOICES = 4;         // simultaneous one-shot SFX events (layered c
 const SFX_PRIO = { ui: 1, nearMiss: 1, dash: 2, pickup: 3, smash: 3, rescue: 4, boss: 3, sting: 4, combo: 3 };
 const SPEED_BAND_EDGES = [0.22, 0.46, 0.70];   // 4 bands: cruise / fast / surge / redline
 const SPEED_BAND_HYSTERESIS = 0.04;            // keeps a band from flapping at the edge
-const MIX_DEFAULT = { music: 1, sfx: 1, ui: 1 };
+// SB-046: flow tiers are the authored music states (0 calm .. 3 overdrive).
+// The band edges above stay the fallback for callers with no flow signal.
+const FLOW_TIER_MAX = 3;
+// SB-046 bus balance, tuned against the final one-shot set (SB-041 + SB-044):
+// music sits under gameplay SFX, UI blips sit under both. These are the
+// user-facing trims (setMix can still move them); the limiter is the ceiling.
+const MIX_DEFAULT = { music: 0.9, sfx: 1, ui: 0.8 };
 const LIMIT_CEILING = 0.95;       // master limiter can never output past this
 const LIMIT_DRIVE = 1.8;          // tanh drive of the soft clip
 
@@ -1795,6 +1811,13 @@ export class Sound {
     this._mix = { music: MIX_DEFAULT.music, sfx: MIX_DEFAULT.sfx, ui: MIX_DEFAULT.ui };
     this._mixMusic = null;
     this._band = 0;
+    // SB-046: flow tier signal from the fun loop (0..3). Until a caller sends
+    // one, the speed band above drives the layers (old behaviour).
+    this._flowTier = 0;
+    this._flowSignal = false;
+    // SB-046: prefers-reduced-motion is read once when the context is built;
+    // it only ever drops the sharpest stinger layers, never the cue itself.
+    this.reducedMotion = false;
     this._voiceEnd = new Float64Array(SFX_MAX_VOICES * 2);
     this._voicePrio = new Uint8Array(SFX_MAX_VOICES * 2);
     this._voiceCursor = 0;
@@ -1809,6 +1832,13 @@ export class Sound {
     try {
       const ctx = new AC();
       this.ctx = ctx;
+      // SB-046: read the motion preference once (no per-frame matchMedia) so
+      // stingers can shed their sharpest layers for reduced-motion players.
+      try {
+        if (typeof globalThis.matchMedia === "function") {
+          this.reducedMotion = !!globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        }
+      } catch { /* ignore */ }
       this._master = ctx.createGain();
       this._master.gain.value = this.muted ? 0 : 0.9;
       // SB-018: limiter chain = compressor (fast attack, high ratio) into a
@@ -1943,12 +1973,28 @@ export class Sound {
     this._band = b;
   }
 
+  // SB-046: the fun loop's flow tier (0 calm .. 3 overdrive) supersedes the
+  // speed band once a caller sends it. Safe before the audio context exists:
+  // the value is stored and the next scheduler tick follows it.
+  setFlowTier(tier) {
+    this._flowSignal = true;
+    const t = Number.isFinite(tier) ? Math.max(0, Math.min(FLOW_TIER_MAX, Math.round(tier))) : 0;
+    this._flowTier = t;
+    return this;
+  }
+
+  // The tier the layers actually follow: flow when signalled, speed otherwise.
+  get flowTier() { return this._musicTier(); }
+  _musicTier() { return this._flowSignal ? this._flowTier : this._band; }
+
   // QA/introspection snapshot (plain object; never called from the tick).
   getMusicState() {
     let active = 0;
     if (this.ctx) for (let i = 0; i < this._voiceEnd.length; i++) if (this._voiceEnd[i] > this.ctx.currentTime) active++;
     return {
-      speed: this._speedSm, band: this._band, combo: this._combo, boss: this._bossLevel,
+      speed: this._speedSm, band: this._band, tier: this._musicTier(),
+      flowTier: this._flowTier, flowSignal: this._flowSignal,
+      combo: this._combo, boss: this._bossLevel,
       pad: this._lvlPad, bass: this._lvlBass, arp: this._lvlArp, perc: this._lvlPerc,
       activeVoices: active, droppedVoices: this._droppedVoices,
       mix: { music: this._mix.music, sfx: this._mix.sfx, ui: this._mix.ui },
@@ -1961,11 +2007,13 @@ export class Sound {
     if (this._combo > 1 && now - this._comboAt > 3.5) this._combo = 1;
     this._speedSm += (this._wind01 - this._speedSm) * 0.2;
     this._updateBand();
-    const b = this._band;
+    // SB-046: layers follow the flow tier when the fun loop signals one
+    // (0 calm .. 3 overdrive); the speed band is the fallback otherwise.
+    const b = this._musicTier();
     const c = Math.min(1, (this._combo - 1) / 6);
-    // Band thresholds (SB-041): pad always; bass + hats from fast; kick and a
-    // fuller arp from surge; redline widens the pad. A boss ducks the pad and
-    // the arp while its drone takes over (SB-035 behaviour, verified again).
+    // Tier thresholds: pad always; bass + hats from tier 1; kick and a fuller
+    // arp from tier 2; tier 3 opens the pad and arp wide. A boss ducks the pad
+    // and arp at every tier while its drone takes over (SB-035 x SB-046).
     const boss = this._bossLevel;
     const padT = (0.5 + 0.05 * b) * (1 - 0.72 * boss);
     const bassT = b >= 1 ? 0.55 + 0.1 * (b - 1) : 0;
@@ -1991,10 +2039,10 @@ export class Sound {
       this._arp(MUSIC_CHORD[bar][a % 3] * (a >= 4 ? 2 : 1), t);
     }
     if (this._lvlPerc > 0.02) {
-      const b = this._band;
+      const b = this._musicTier();
       if (b >= 2 && (inBar === 0 || inBar === 8)) this._kick(t);
       if (b >= 1 && (inBar & 3) === 2) this._hat(t);
-      if (b >= 3 && (inBar & 7) === 6) this._hat(t);   // redline: double-time hats
+      if (b >= 3 && (inBar & 7) === 6) this._hat(t);   // tier 3: double-time hats
     }
   }
 
@@ -2231,8 +2279,9 @@ export class Sound {
     if (!this._ensure() || !this._claimVoice(SFX_PRIO.smash, 0.5)) return;
     this._tone({ type: "sine", freq: 155, freqEnd: 42, dur: 0.28, peak: 0.85, attack: 0.003 });
     this._noise({ dur: 0.22, peak: 0.5, type: "lowpass", freq: 950, freqEnd: 220, rate: 0.8 });
-    // crackle: a few short high ticks
-    for (let i = 0; i < 3; i++)
+    // crackle: a few short high ticks (one in reduced motion)
+    const cracks = this.reducedMotion ? 1 : 3;
+    for (let i = 0; i < cracks; i++)
       this._noise({ delay: i * 0.035 + Math.random() * 0.02, dur: 0.05, peak: 0.22 - i * 0.05, type: "highpass", freq: 1600, rate: 1.4 });
   }
 
@@ -2288,6 +2337,7 @@ export class Sound {
     this._noise({ dur: 1.15, peak: 0.55, type: "lowpass", freq: 300, freqEnd: 55, q: 0.7, rate: 0.5 });
     this._noise({ dur: 0.35, peak: 0.3, type: "lowpass", freq: 900, freqEnd: 120, q: 1.2, rate: 0.75, delay: 0.05 });
     this._tone({ type: "sine", freq: 68, freqEnd: 24, dur: 1.0, peak: 0.55, attack: 0.01 });
+    if (this.reducedMotion) return; // SB-046: keep the rumble, drop the crack
     this._tone({ type: "square", freq: 2400, freqEnd: 180, dur: 0.06, peak: 0.16, attack: 0.001 });
     this._noise({ dur: 0.08, peak: 0.42, type: "highpass", freq: 2600, q: 0.8, rate: 1.6 });
   }
@@ -2301,7 +2351,7 @@ export class Sound {
     const f = 620 * Math.pow(2, (c - 1) / 12);
     this._tone({ type: "square", freq: f * 1.51, dur: 0.05, peak: 0.07, attack: 0.001 });
     this._tone({ type: "triangle", freq: f * 2.73, freqEnd: f * 2.0, dur: 0.07, peak: 0.05, attack: 0.001 });
-    this._noise({ dur: 0.035, peak: 0.10, type: "highpass", freq: 3200 + c * 90, rate: 1.8 });
+    if (!this.reducedMotion) this._noise({ dur: 0.035, peak: 0.10, type: "highpass", freq: 3200 + c * 90, rate: 1.8 });
   }
 
   // ---------- SB-041: input micro-feedback (one-shot, voice-capped) ----------
