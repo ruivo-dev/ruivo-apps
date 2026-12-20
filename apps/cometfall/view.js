@@ -222,6 +222,19 @@ export function createView(canvas, { bloom = true } = {}) {
         col += vec3(0.05, 0.07, 0.16) * line * 0.5;
         float sweep = smoothstep(0.0, 0.06, abs(fract(vUv.y * 0.5 - uTime * 0.02) - 0.5) - 0.44);
         col += uTint * sweep * 0.16;
+
+        // Astrolabe engraving: concentric rings, tick marks and a slow
+        // rotating inner ring, so the vault reads as an instrument.
+        vec2 q = vUv - 0.5;
+        q.x *= 1.16;
+        float r = length(q);
+        float a = atan(q.y, q.x);
+        float ring = smoothstep(0.0035, 0.0, abs(r - 0.30))
+                   + smoothstep(0.0035, 0.0, abs(r - 0.365)) * 0.7
+                   + smoothstep(0.0035, 0.0, abs(r - 0.425)) * 0.45;
+        float ticks = step(0.86, fract(a * 24.0)) * smoothstep(0.005, 0.0, abs(r - 0.332)) * 0.6;
+        float inner = smoothstep(0.003, 0.0, abs(r - 0.22)) * (0.35 + 0.65 * step(0.5, fract(a * 3.0 + uTime * 0.02)));
+        col += mix(uTint, vec3(0.62, 0.55, 0.82), 0.55) * (ring + ticks + inner) * 0.5;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -249,19 +262,27 @@ export function createView(canvas, { bloom = true } = {}) {
     boardGroup.add(inner);
   }
 
-  // Launcher + aim guide.
+  // Launcher: a small armillary instrument - a brass needle, two orbit
+  // rings and a bead that circles them - rather than a spaceship.
   const launcher = new THREE.Group();
   launcher.position.set(0, BOARD.spawnY + 0.45, 0.7);
   boardGroup.add(launcher);
-  const shipMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.2, 1.1, 0.4) });
-  const ship = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.44, 14), shipMat);
-  ship.rotation.z = Math.PI;
-  launcher.add(ship);
-  const shipRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.34, 0.022, 6, 26),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.4, 0.7, 0.25) }),
-  );
-  launcher.add(shipRing);
+  const brassMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.5, 0.95, 0.4) });
+  const emberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.0, 1.5, 0.5) });
+  const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 8), brassMat);
+  needle.position.y = -0.18;
+  launcher.add(needle);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), emberMat);
+  tip.position.y = -0.46;
+  launcher.add(tip);
+  const armRing = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.014, 6, 40), brassMat);
+  armRing.rotation.x = 0.9;
+  launcher.add(armRing);
+  const armRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.01, 6, 36), brassMat);
+  armRing2.rotation.set(Math.PI / 2.4, 0.5, 0);
+  launcher.add(armRing2);
+  const bead = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), emberMat);
+  launcher.add(bead);
 
   const guideMat = new THREE.ShaderMaterial({
     transparent: true,
@@ -289,10 +310,12 @@ export function createView(canvas, { bloom = true } = {}) {
   // ---------- pegs ----------
   const pegGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, false);
   pegGeo.rotateX(Math.PI / 2);
-  const rimGeo = new THREE.TorusGeometry(1, 0.13, 8, 30);
+  const rimGeo = new THREE.TorusGeometry(1, 0.16, 8, 30);
   const coreGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, false);
   coreGeo.rotateX(Math.PI / 2);
   const haloGeo = new THREE.TorusGeometry(1, 0.05, 6, 30);
+  const facetGeo = new THREE.RingGeometry(0.58, 0.92, 4, 1, Math.PI / 4);
+  const glintGeo = new THREE.CircleGeometry(0.13, 10);
 
   function layer(geo, material) {
     const mesh = new THREE.InstancedMesh(geo, material, MAX_PEGS);
@@ -303,6 +326,7 @@ export function createView(canvas, { bloom = true } = {}) {
   }
 
   const pegBody = layer(pegGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const pegFacet = layer(facetGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
   const pegRim = layer(rimGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
   const pegCore = layer(coreGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
   const pegHalo = layer(haloGeo, new THREE.MeshBasicMaterial({
@@ -311,7 +335,14 @@ export function createView(canvas, { bloom = true } = {}) {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   }));
-  const pegMeshes = [pegBody, pegRim, pegCore, pegHalo];
+  const pegGlint = layer(glintGeo, new THREE.MeshBasicMaterial({
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  }));
+  pegHalo.renderOrder = 2;
+  pegGlint.renderOrder = 3;
+  const pegMeshes = [pegBody, pegFacet, pegRim, pegCore, pegHalo, pegGlint];
 
   const tmpMatrix = new THREE.Matrix4();
   const tmpPos = new THREE.Vector3();
@@ -325,7 +356,12 @@ export function createView(canvas, { bloom = true } = {}) {
 
   const baseColor = (peg) => {
     const hex = PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
-    return new THREE.Color(hex);
+    const color = new THREE.Color(hex);
+    // A breath of variation per peg keeps a field of identical discs alive.
+    const h = ((peg.id ?? 0) * 2654435761) >>> 0;
+    const j = ((h % 1000) / 1000 - 0.5);
+    color.offsetHSL(j * 0.025, 0, j * 0.1);
+    return color;
   };
 
   function writePeg(peg, index) {
@@ -343,7 +379,15 @@ export function createView(canvas, { bloom = true } = {}) {
     tmpScale.set(peg.r * 0.94 * shrink, peg.r * 0.94 * shrink, depth);
     tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
     pegBody.setMatrixAt(index, tmpMatrix);
-    pegBody.setColorAt(index, tmpColor.copy(base).multiplyScalar(0.15 * boost));
+    pegBody.setColorAt(index, tmpColor.copy(base).multiplyScalar(0.22 * boost));
+
+    // Cut-gem facet: a diamond outline inside the ring.
+    const facet = peg.r * 0.88 * shrink;
+    tmpPos.set(peg.x, peg.y, 0.68);
+    tmpScale.set(facet, facet, 1);
+    tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+    pegFacet.setMatrixAt(index, tmpMatrix);
+    pegFacet.setColorAt(index, tmpColor.copy(base).multiplyScalar(0.9 * boost));
 
     // Neon rim.
     const rim = peg.r * 1.02 * shrink;
@@ -351,7 +395,7 @@ export function createView(canvas, { bloom = true } = {}) {
     tmpScale.set(rim, rim, 1);
     tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
     pegRim.setMatrixAt(index, tmpMatrix);
-    pegRim.setColorAt(index, tmpColor.copy(base).multiplyScalar(1.5 * boost));
+    pegRim.setColorAt(index, tmpColor.copy(base).multiplyScalar(1.8 * boost));
 
     // Hot core.
     const core = peg.r * 0.4 * shrink;
@@ -361,14 +405,24 @@ export function createView(canvas, { bloom = true } = {}) {
     pegCore.setMatrixAt(index, tmpMatrix);
     pegCore.setColorAt(index, tmpColor.copy(base).lerp(white, 0.4).multiplyScalar(2.3 * boost));
 
-    // Halo on the pegs that matter.
+    // Halo on the pegs that matter; it dims as a ward loses hp.
     const haloed = peg.type === "ward" || peg.type === "warden" || peg.type === "guard";
     const halo = haloed ? peg.r * (peg.type === "warden" ? 2.2 : 1.62) * shrink : 0;
+    const hpFrac = peg.maxHp > 1 ? Math.max(0, peg.hp) / peg.maxHp : 1;
     tmpPos.set(peg.x, peg.y, 0.78);
     tmpScale.set(halo, halo, 1);
     tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
     pegHalo.setMatrixAt(index, tmpMatrix);
-    pegHalo.setColorAt(index, tmpColor.copy(base).multiplyScalar(haloed ? 2.0 * boost : 0));
+    pegHalo.setColorAt(index, tmpColor.copy(base).multiplyScalar(haloed ? (0.6 + 1.6 * hpFrac) * boost : 0));
+
+    // Directional glint, top-left: the one cue that makes a flat disc read
+    // as a lit sphere.
+    const glint = peg.r * 0.34 * shrink;
+    tmpPos.set(peg.x - peg.r * 0.32, peg.y + peg.r * 0.32, 0.9);
+    tmpScale.set(glint, glint, 1);
+    tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+    pegGlint.setMatrixAt(index, tmpMatrix);
+    pegGlint.setColorAt(index, tmpColor.copy(white).multiplyScalar(2.2 * boost));
   }
 
   function setStage(pegs, theme) {
@@ -445,11 +499,12 @@ export function createView(canvas, { bloom = true } = {}) {
         continue;
       }
       slot.mesh.visible = true;
+      const speed = Math.hypot(ball.vx, ball.vy);
       slot.mesh.position.set(ball.x, ball.y, 1.15);
-      slot.mesh.scale.setScalar(ball.r);
+      slot.mesh.rotation.z = Math.atan2(ball.vy, ball.vx);
+      slot.mesh.scale.set(ball.r * (1 + Math.min(0.9, speed * 0.03)), ball.r, ball.r);
       slot.glow.visible = true;
       slot.glow.position.set(ball.x, ball.y, 1.2);
-      const speed = Math.hypot(ball.vx, ball.vy);
       const stretch = 1 + Math.min(1.6, speed * 0.09);
       slot.glow.scale.set(ball.r * 5.5 * stretch, ball.r * 4.2, 1);
       slot.glow.material.rotation = -Math.atan2(ball.vy, ball.vx);
@@ -538,7 +593,7 @@ export function createView(canvas, { bloom = true } = {}) {
   function trail(ball, dt) {
     if (!ball?.alive) return;
     const speed = Math.hypot(ball.vx, ball.vy);
-    const motes = reduceMotion ? 2 : 4;
+    const motes = reduceMotion ? 2 : 5;
     for (let i = 0; i < motes; i += 1) {
       spawnParticle({
         x: ball.x + (Math.random() - 0.5) * ball.r * 1.6,
@@ -551,6 +606,19 @@ export function createView(canvas, { bloom = true } = {}) {
         gravity: 0,
         drag: 0.92,
         r: 2.6, g: 1.2, b: 0.42,
+      });
+    }
+    // An occasional bright ember so the tail has a hot core, not just haze.
+    if (!reduceMotion && Math.random() < 0.45) {
+      spawnParticle({
+        x: ball.x, y: ball.y, z: 1.1,
+        vx: -ball.vx * 0.16 + (Math.random() - 0.5) * 0.5,
+        vy: -ball.vy * 0.16 + (Math.random() - 0.5) * 0.5,
+        life: 0.85 + Math.random() * 0.4,
+        size: 0.09 + Math.random() * 0.07,
+        gravity: 0,
+        drag: 0.9,
+        r: 3.6, g: 2.1, b: 0.8,
       });
     }
   }
@@ -581,6 +649,116 @@ export function createView(canvas, { bloom = true } = {}) {
     pGeo.attributes.aColor.needsUpdate = true;
     pGeo.attributes.aSize.needsUpdate = true;
     pGeo.attributes.aAlpha.needsUpdate = true;
+  }
+
+  // ---------- impact rings ----------
+  const MAX_RINGS = 24;
+  const ringMesh = new THREE.InstancedMesh(
+    new THREE.RingGeometry(0.82, 1, 28),
+    new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    MAX_RINGS,
+  );
+  ringMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  ringMesh.frustumCulled = false;
+  ringMesh.renderOrder = 4;
+  boardGroup.add(ringMesh);
+  const ringSlots = Array.from({ length: MAX_RINGS }, () => ({ x: 0, y: 0, life: 1, max: 1, size: 0.4, color: new THREE.Color() }));
+  let ringCursor = 0;
+  tmpMatrix.makeScale(0, 0, 0);
+  for (let i = 0; i < MAX_RINGS; i += 1) {
+    ringMesh.setMatrixAt(i, tmpMatrix);
+    ringMesh.setColorAt(i, new THREE.Color(0, 0, 0));
+  }
+  ringMesh.instanceMatrix.needsUpdate = true;
+  ringMesh.instanceColor.needsUpdate = true;
+
+  function ring(x, y, color, { size = 0.5, life = 0.35 } = {}) {
+    const slot = ringSlots[ringCursor];
+    ringCursor = (ringCursor + 1) % MAX_RINGS;
+    slot.x = x; slot.y = y; slot.life = 0; slot.max = life; slot.size = size;
+    slot.color.set(color);
+  }
+
+  function updateRings(dt) {
+    for (let i = 0; i < MAX_RINGS; i += 1) {
+      const slot = ringSlots[i];
+      if (slot.life >= slot.max) continue;
+      slot.life = Math.min(slot.max, slot.life + dt);
+      const k = slot.life / slot.max;
+      const s = slot.size * (0.35 + k * 1.5);
+      tmpPos.set(slot.x, slot.y, 0.98);
+      tmpScale.set(s, s, 1);
+      tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+      ringMesh.setMatrixAt(i, tmpMatrix);
+      ringMesh.setColorAt(i, tmpColor.copy(slot.color).multiplyScalar((1 - k) * 2.4));
+    }
+    ringMesh.instanceMatrix.needsUpdate = true;
+    ringMesh.instanceColor.needsUpdate = true;
+  }
+
+  // ---------- drain ----------
+  // The mouth of the vault: a brass lip with teeth and a soft well of light
+  // that flares as a comet falls toward it.
+  const drainGroup = new THREE.Group();
+  drainGroup.position.set(0, BOARD.minY - 0.32, 0.5);
+  boardGroup.add(drainGroup);
+  const drainLip = new THREE.Mesh(
+    new THREE.BoxGeometry(BOARD.maxX - BOARD.minX + 0.5, 0.05, 0.16),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.9, 0.6, 0.25) }),
+  );
+  drainLip.position.y = -0.1;
+  drainGroup.add(drainLip);
+  const toothMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.75, 0.5, 0.2) });
+  for (let i = 0; i < 9; i += 1) {
+    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 4), toothMat);
+    tooth.position.set(-4.4 + i * 1.1, 0.02, 0);
+    drainGroup.add(tooth);
+  }
+  const drainGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex,
+    color: new THREE.Color().setRGB(0.25, 0.5, 0.95),
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.4,
+  }));
+  drainGlow.position.set(0, 0.12, 0.2);
+  drainGlow.scale.set(10, 1.6, 1);
+  drainGroup.add(drainGlow);
+
+  // The vault gate: a sliding aperture on the drain. A comet that falls
+  // through it is recovered; it dims once the stage's catches are spent.
+  const gateGroup = new THREE.Group();
+  gateGroup.position.set(0, BOARD.minY + 0.18, 0.9);
+  gateGroup.visible = false;
+  boardGroup.add(gateGroup);
+  const gateMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color().setRGB(0.5, 1.6, 1.9),
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const gateRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.022, 8, 40), gateMat);
+  gateGroup.add(gateRing);
+  const gateInner = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.01, 6, 28), gateMat);
+  gateGroup.add(gateInner);
+  const gateGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex,
+    color: new THREE.Color().setRGB(0.3, 0.9, 1.2),
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.5,
+  }));
+  gateGlow.scale.set(1.6, 1.2, 1);
+  gateGroup.add(gateGlow);
+
+  function setGate(x, active) {
+    gateGroup.visible = true;
+    gateGroup.position.x = x;
+    gateMat.opacity = active ? 0.95 : 0.2;
+    gateGlow.material.opacity = active ? 0.5 : 0.1;
   }
 
   // ---------- post ----------
@@ -756,6 +934,22 @@ export function createView(canvas, { bloom = true } = {}) {
     setBalls(balls ?? []);
     for (const ball of balls ?? []) trail(ball, dt);
     updateParticles(dt);
+    updateRings(dt);
+
+    // Armillary launcher: a bead orbits the rings while the instrument turns.
+    const orbit = time * 1.3;
+    bead.position.set(Math.cos(orbit) * 0.3, Math.sin(orbit) * 0.3, 0.02);
+    armRing.rotation.z = time * 0.4;
+
+    // The drain well flares as a comet falls toward it.
+    const nearDrain = (balls ?? []).reduce((m, b) => (b.alive ? Math.max(m, 1 - Math.max(0, (b.y - BOARD.minY) / 3.2)) : m), 0);
+    drainGlow.material.opacity = 0.3 + nearDrain * 0.7;
+    drainGlow.scale.set(10 + nearDrain * 2.5, 1.6 + nearDrain * 1.3, 1);
+
+    // Gate: two counter-rotating rings and a slow pulse.
+    gateRing.rotation.z = time * 0.9;
+    gateInner.rotation.z = -time * 1.5;
+    gateRing.scale.setScalar(1 + Math.sin(time * 4) * 0.06);
 
     // Camera: subtle parallax follow plus shake.
     const lead = balls?.find((b) => b.alive);
@@ -799,8 +993,8 @@ export function createView(canvas, { bloom = true } = {}) {
 
   return {
     renderer, scene, camera, boardGroup,
-    setStage, syncPegs, setBalls, trail, burst, shake, flash,
-    setAim, setAiming, aimFromScreen, project, resize, render, dispose, setBloom, setReducedMotion,
+    setStage, syncPegs, setBalls, trail, burst, ring, shake, flash,
+    setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose, setBloom, setReducedMotion,
     glowTex,
   };
 }
