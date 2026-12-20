@@ -147,6 +147,18 @@ export function drawHUD(ctx, world) {
     ctx.closePath(); ctx.fill();
   }
 
+  // ---- Rift Charge (special/ultimate resource; inert until player.js adds it)
+  const charge = p.charge ?? 0;
+  const maxCharge = p.maxCharge ?? 100;
+  if (maxCharge > 0) {
+    const ccw = 150, ccy = hy + 50;
+    ctx.fillStyle = '#1a2232';
+    ctx.fillRect(hx, ccy, ccw, 6);
+    ctx.fillStyle = charge >= maxCharge ? '#fff2b0' : el.color;
+    ctx.fillRect(hx, ccy, ccw * Math.min(1, charge / maxCharge), 6);
+    text(ctx, 'Q', hx + ccw + 14, ccy + 3, 9, charge >= maxCharge ? '#fff2b0' : '#5a6888', 'center');
+  }
+
   // ---- cast cooldown
   const cx = hx + 8 + p.dash.max * 26 + 20, cy = hy + 34;
   const ck = 1 - Math.max(0, p.castCd) / ((ELEMENTS[p.element] || ELEMENTS.fire).cast.cd * p.stats.castCdMul);
