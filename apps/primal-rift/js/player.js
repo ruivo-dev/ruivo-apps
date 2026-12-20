@@ -13,7 +13,7 @@
 
 import { ELEMENTS, applyStatus } from './elements.js';
 import { HEROES } from './heroes.js';
-import { drawPlayer } from './art.js';
+import { drawPlayer, swingPhase } from './art.js';
 import { clamp, dist, angleTo } from './rng.js';
 import { heavyFor, specialFor, ultimateFor } from './skills.js';
 
@@ -287,13 +287,27 @@ export class Player {
     const f = this.evoFlags || {};
     const isFinisher = c === this.chain[this.chain.length - 1];
     const arc = (isFinisher && f.finisher360 ? Math.PI * 2 : c.arc) + (dashAtk ? 0.5 : 0);
+    // Hits resolve along the swept blade path, not the whole cone at once.
+    const sweeping = this.wtype === 'blade' || this.wtype === 'scythe';
+    let start = 0, sweptTo = 0;
+    if (sweeping) {
+      const ph = swingPhase(this);
+      const span = isFinisher ? 1.5 : 1.25;
+      start = this.atk.angle - span;
+      sweptTo = ph.k * span * 2;
+    }
     for (const e of world.enemies) {
       if (e.dead || this.atk.hit.has(e)) continue;
       const d = dist(this.x, this.y, e.x, e.y);
       if (d > reach + e.r) continue;
-      let da = Math.atan2(e.y - this.y, e.x - this.x) - this.atk.angle;
+      const ea = Math.atan2(e.y - this.y, e.x - this.x);
+      let da = ea - this.atk.angle;
       da = Math.atan2(Math.sin(da), Math.cos(da));
       if (Math.abs(da) > arc / 2) continue;
+      if (sweeping) {
+        const sd = Math.atan2(Math.sin(ea - start), Math.cos(ea - start));
+        if (sd < -0.25 || sd > Math.max(0.25, sweptTo) + 0.25) continue;
+      }
       this.atk.hit.add(e);
       const crit = this._nextCrit || this.rollCrit(world);
       this._nextCrit = false;

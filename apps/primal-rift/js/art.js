@@ -298,7 +298,7 @@ function tierSpark(ctx, tx, ty, el, tier, time) {
   }
 }
 
-function swingPhase(p) {
+export function swingPhase(p) {
   const atk = p.atk;
   const c = p.chain && p.chain[Math.min(atk.chain, p.chain.length - 1)];
   if (!c) return { k: 1, speed: 0, phase: 'active' };

@@ -222,6 +222,12 @@ export class Player {
     this.speed = Math.min(this.speed + 10, MAX_SPEED * 1.25);
   }
 
+  // Ridge lip: a sharper, more vertical pop than a boost gate.
+  applyKicker() {
+    this._boostT = Math.max(this._boostT, 1.2);
+    this.speed = Math.min(this.speed + 12, MAX_SPEED * 1.3);
+  }
+
   // Charge the surge meter from a clean moment (skim, ring, near miss, trick).
   // At full it discharges automatically for a short speed burst.
   chargeSurge(amount) {

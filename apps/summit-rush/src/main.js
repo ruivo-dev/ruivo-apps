@@ -288,6 +288,7 @@ let riskyRings = 0;
 let tricksLanded = 0;
 let avalancheOutran = 0;
 let lowLineTime = 0;
+let kickerCooldown = 0;
 const LINE_LEN = 5;
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
@@ -354,6 +355,7 @@ function startRun(daily = null) {
   tricksLanded = 0;
   avalancheOutran = 0;
   lowLineTime = 0;
+  kickerCooldown = 0;
   // Three goals for this mountain; ones already earned stay checked.
   const doneMissions = completedMissionIds(profile, currentMap.id);
   activeMissions = missionsFor(currentMap).map((m) => ({ ...m, completed: doneMissions.has(m.templateId) }));
@@ -529,6 +531,33 @@ function frame(now) {
     proxMult = 1 + proxT * 2;
     if (proxT > 0.5) lowLineTime += dt;
     if (proxT > 0 && player.alive) player.chargeSurge(dt * 0.12 * proxT);
+
+    // Terrain as a toy: thermal columns lift you (world applies the lift) and
+    // pay; ridge lips launch you when you cross them low and fast.
+    const lift = world.updraftAt(player.pos.x, player.pos.z, player.pos.y);
+    if (lift > 0 && player.alive) {
+      player.chargeSurge(dt * 0.4 * lift);
+      stylePoints += dt * 60 * lift;
+      hud.showHint("thermal", "Thermal column - ride it up for height");
+    }
+    kickerCooldown = Math.max(0, kickerCooldown - dt);
+    if (player.alive && kickerCooldown <= 0 && player.speed > 45 && player.altitude < 20) {
+      const x = player.pos.x;
+      const z = player.pos.z;
+      const h0 = heightAt(x, z);
+      // Convex break: the ground falls away faster ahead than behind.
+      const slopeAhead = (h0 - heightAt(x, z - 22)) / 22;
+      const slopeBehind = (heightAt(x, z + 22) - h0) / 22;
+      if (slopeAhead > 0.35 && slopeAhead > slopeBehind + 0.15) {
+        kickerCooldown = 2.5;
+        player.applyKicker();
+        player.chargeSurge(0.15);
+        stylePoints += 150;
+        hud.flashRing("KICKER! +150");
+        hud.showHint("kicker", "Ridge lip - stay low to launch off it");
+        sound.nearMiss();
+      }
+    }
 
     // Avalanche pressure: it chases from behind, rewards the outrun.
     if (avalanche) {
