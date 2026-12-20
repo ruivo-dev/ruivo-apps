@@ -174,6 +174,17 @@ export function drawHUD(ctx, world) {
   text(ctx, `FOES ${world.enemies.filter((e) => !e.dead).length + (world.chamber.pending.length || 0)}`, SW - 48, 92, 11, '#7f8db0', 'right');
   if (world.runHeat > 0) text(ctx, `HEAT ${world.runHeat}`, SW - 48, 116, 11, '#ff9a5c', 'right');
 
+  // ---- chamber objective (events/hazards)
+  const ch = world.chamber;
+  if (ch && ch.event && ch.eventState === 'active' && ch.state === 'fight') {
+    text(ctx, ch.objectiveText, SW / 2, 64, 13, '#e8dcc0', 'center');
+    const ow = 220;
+    ctx.fillStyle = 'rgba(8,10,16,0.8)';
+    ctx.fillRect(SW / 2 - ow / 2, 76, ow, 6);
+    ctx.fillStyle = '#ffcf6d';
+    ctx.fillRect(SW / 2 - ow / 2, 76, ow * Math.max(0, Math.min(1, ch.progress || 0)), 6);
+  }
+
   // ---- boss bar
   if (world.boss && !world.boss.dead) {
     const b = world.boss;

@@ -164,8 +164,10 @@ function enemyPool(depth) {
   const pool = ['imp', 'imp'];
   if (depth >= 2) pool.push('wisp');
   if (depth >= 3) pool.push('shade', 'charger');
-  if (depth >= 4) pool.push('brute', 'sentinel');
+  if (depth >= 4) pool.push('brute', 'sentinel', 'bomber');
+  if (depth >= 5) pool.push('weaver', 'hexer');
   if (depth >= 6) pool.push('brute', 'shade', 'sentinel', 'charger');
+  if (depth >= 7) pool.push('mirror');
   return pool;
 }
 
