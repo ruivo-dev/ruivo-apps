@@ -39,7 +39,7 @@ Updated: 2026-12-20 · 37 items
 | KG-031 | WS-7 | Stage flow and continuous progression | done | kagami/wire |
 | KG-032 | WS-7 | Wire audio, HUD and menus | done | kagami/wire |
 | KG-033 | WS-7 | Integration QA and deploy | done | kagami/wire |
-| KG-034 | WS-8 | Playthrough blocker hunt and fixes | claimed | kagami/polish |
-| KG-035 | WS-8 | Wayfinding and objective legibility | claimed | kagami/polish |
-| KG-036 | WS-8 | Visual polish on the integrated build | claimed | kagami/polish |
-| KG-037 | WS-8 | Integrated QA and redeploy | claimed | kagami/polish |
+| KG-034 | WS-8 | Playthrough blocker hunt and fixes | done | kagami/polish |
+| KG-035 | WS-8 | Wayfinding and objective legibility | done | kagami/polish |
+| KG-036 | WS-8 | Visual polish on the integrated build | done | kagami/polish |
+| KG-037 | WS-8 | Integrated QA and redeploy | done | kagami/polish |
