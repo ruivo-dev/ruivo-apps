@@ -1414,6 +1414,48 @@ kbd {
   .over-highlights { margin: 0 0 4px; }
 }
 
+/* Per-mountain missions on the start poster. */
+.mission-list {
+  list-style: none;
+  margin: 5px 0 2px;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  text-align: left;
+}
+.mission {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  color: var(--dim);
+  font: 600 10.5px/1.5 var(--font);
+  letter-spacing: 0.02em;
+}
+.mission-tick { color: var(--accent); font-family: var(--mono); }
+.mission-text { flex: 1; }
+.mission-xp {
+  color: var(--dim);
+  opacity: 0.7;
+  white-space: nowrap;
+  font: 700 9px/1 var(--mono);
+}
+.mission-done .mission-tick { color: #8fbf9a; }
+.mission-done .mission-text {
+  color: #8fbf9a;
+  text-decoration: line-through;
+  text-decoration-color: rgba(143, 191, 154, 0.4);
+}
+.mission-done .mission-xp { opacity: 0.3; }
+
+/* Short laptops: the mission list is the newest row, so compress it and
+   drop the controls hint instead of letting the poster overflow. Must come
+   after the base rules above to win the cascade. */
+@media (max-height: 820px) and (min-width: 761px) {
+  .mission-list { gap: 1px; margin: 3px 0 1px; }
+  .mission { font-size: 10px; line-height: 1.35; }
+  .controls-hint { display: none; }
+}
+
 /* ---------- onboarding hints ---------- */
 
 .hint {

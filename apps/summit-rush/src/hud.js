@@ -181,6 +181,7 @@ export class Hud {
     this.skimEl = $("skim");
     this.proxEl = $("prox");
     this.proxMultEl = $("prox-mult");
+    this.missionList = $("mission-list");
     this.hintEl = $("hint");
     this._hints = new Set();
     this._hintTimer = null;
@@ -321,7 +322,30 @@ export class Hud {
     if (selectedMap) this.selectedMapId = selectedMap;
     this.#renderCards(this.charPicker, characters, selectedCharacter, onCharacter, "flyer");
     this.#renderCards(this.mapPicker, maps, selectedMap, onMap, "map");
+    this.#renderMissions(payload.missions);
     this.#renderLiveries(characters.find((c) => c.id === selectedCharacter), payload.onLivery);
+  }
+
+  // The selected mountain's three goals, with the ones already earned checked.
+  #renderMissions(missions = []) {
+    if (!this.missionList) return;
+    this.missionList.replaceChildren(
+      ...missions.map((m) => {
+        const li = document.createElement("li");
+        li.className = "mission" + (m.done ? " mission-done" : "");
+        const tick = document.createElement("span");
+        tick.className = "mission-tick";
+        tick.textContent = m.done ? "✓" : "○";
+        const text = document.createElement("span");
+        text.className = "mission-text";
+        text.textContent = m.title;
+        const xp = document.createElement("span");
+        xp.className = "mission-xp";
+        xp.textContent = `+${m.xp} XP`;
+        li.append(tick, text, xp);
+        return li;
+      }),
+    );
   }
 
   // Livery swatches for the selected flyer.

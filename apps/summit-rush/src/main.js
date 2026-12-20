@@ -9,6 +9,7 @@ import { Hud } from "./hud.js";
 import { Sound } from "./audio.js";
 import { CHARACTERS, characterById, liveryColors } from "./characters.js";
 import { MAPS, mapById, mapProgressSummary } from "./maps.js";
+import { missionsFor, completedMissionIds } from "./missions.js";
 import {
   loadProfile,
   saveProfile,
@@ -215,6 +216,12 @@ function renderPickers() {
     }),
     selectedCharacter: profile.selectedCharacter,
     selectedMap: profile.selectedMap,
+    missions: missionsFor(mapById(profile.selectedMap)).map((m) => ({
+      id: m.id,
+      title: m.title,
+      xp: m.xp,
+      done: completedMissionIds(profile, profile.selectedMap).has(m.templateId),
+    })),
     onCharacter: (id) => {
       profile.selectedCharacter = id;
       saveProfile(profile);
@@ -276,12 +283,40 @@ let linesCleared = 0;
 let longestChain = 1;
 let rideTime = 0;
 let bestTrick = { name: "", pts: 0 };
+let activeMissions = [];
+let riskyRings = 0;
+let tricksLanded = 0;
+let avalancheOutran = 0;
+let lowLineTime = 0;
 const LINE_LEN = 5;
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
 
 function chainMultiplier() {
   return Math.max(1, Math.min(chain, CHAIN_MAX));
+}
+
+// Mid-run mission check: completing one flashes and tops up the flow meter.
+const missionStats = { rings: 0, riskyRings: 0, tricks: 0, lines: 0, rideTime: 0, avalancheOutran: 0, lowLineTime: 0, topSpeed: 0 };
+function checkMissions() {
+  Object.assign(missionStats, {
+    rings,
+    riskyRings,
+    tricks: tricksLanded,
+    lines: linesCleared,
+    rideTime,
+    avalancheOutran,
+    lowLineTime,
+    topSpeed,
+  });
+  for (const m of activeMissions) {
+    if (m.completed) continue;
+    if ((missionStats[m.metric] || 0) < m.target) continue;
+    m.completed = true;
+    m.newly = true;
+    hud.flashRing(`MISSION ${m.title}`);
+    player.chargeSurge(0.2);
+  }
 }
 
 function startRun(daily = null) {
@@ -315,6 +350,13 @@ function startRun(daily = null) {
   longestChain = 1;
   rideTime = 0;
   bestTrick = { name: "", pts: 0 };
+  riskyRings = 0;
+  tricksLanded = 0;
+  avalancheOutran = 0;
+  lowLineTime = 0;
+  // Three goals for this mountain; ones already earned stay checked.
+  const doneMissions = completedMissionIds(profile, currentMap.id);
+  activeMissions = missionsFor(currentMap).map((m) => ({ ...m, completed: doneMissions.has(m.templateId) }));
   crowd.reset(player);
 
   // Personal-best ghost (skipped on daily runs: different seed each day).
@@ -364,12 +406,16 @@ function endRun(finished) {
     activeDaily = null;
   }
 
+  const newMissions = activeMissions.filter((m) => m.newly);
+  const missionXp = newMissions.reduce((sum, m) => sum + m.xp, 0);
   const result = grantRun(profile, {
     mapId: currentMap.id,
     distance,
     rings,
     score,
     finished,
+    missions: newMissions.map((m) => m.templateId),
+    missionXp,
   });
   profile = result.profile;
   saveProfile(profile);
@@ -392,6 +438,7 @@ function endRun(finished) {
     levelUp: result.levelUps > 0,
     unlocks: result.unlocked.map((u) => u.name),
     highlights: [
+      ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
       bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
       linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
@@ -480,6 +527,7 @@ function frame(now) {
     // (and the faster the flow meter charges).
     const proxT = THREE.MathUtils.clamp(1 - player.altitude / 120, 0, 1);
     proxMult = 1 + proxT * 2;
+    if (proxT > 0.5) lowLineTime += dt;
     if (proxT > 0 && player.alive) player.chargeSurge(dt * 0.12 * proxT);
 
     // Avalanche pressure: it chases from behind, rewards the outrun.
@@ -497,6 +545,7 @@ function frame(now) {
       }
       if (avalanche.outran && !avalanche._rewarded) {
         avalanche._rewarded = true;
+        avalancheOutran = 1;
         stylePoints += 500;
         hud.flashRing("OUTRAN IT! +500");
       }
@@ -523,6 +572,7 @@ function frame(now) {
       stylePoints += pts;
       hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
       if (pts > bestTrick.pts) bestTrick = { name: `${activeTrickName}${mult > 1 ? ` ×${mult}` : ""}`, pts };
+      tricksLanded++;
       player.chargeSurge(0.14);
     }
     lastTrick = player.trickActive;
@@ -538,6 +588,7 @@ function frame(now) {
       chain = now - chainAt < CHAIN_WINDOW ? chain + 1 : 1;
       chainAt = now;
       rings++;
+      if (ring.risky) riskyRings++;
       longestChain = Math.max(longestChain, chain);
       ringLine++;
       expectedRing = ring.index + 1;
@@ -585,6 +636,7 @@ function frame(now) {
     distance = Math.max(distance, COURSE.startZ - player.pos.z);
     topSpeed = Math.max(topSpeed, player.speed * 3.6);
     score = Math.round(distance) + ringPoints + stylePoints + Math.round(ridePoints) + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
+    checkMissions();
     hud.update({
       speedKmh: player.speed * 3.6,
       altitude: player.altitude,
