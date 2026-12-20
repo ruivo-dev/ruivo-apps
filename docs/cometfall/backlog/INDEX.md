@@ -14,11 +14,11 @@ Updated: 2026-12-20 · 16 items
 | CF-006 | WS-AUDIO | Audio: synthesized SFX and generative music bed | in-review | cf-core |
 | CF-007 | WS-FX | Juice pass: bloom, particles, trail, shake, hit-stop, popups | claimed | cf-core |
 | CF-008 | WS-UI | Title, game over, pause and onboarding screens | in-review | cf-core |
-| CF-009 | WS-QA | Browser QA playtest and balance tuning | claimed | cf-core |
-| CF-010 | WS-GAME | Daily Drop seeded mode | in-review | cf-core |
+| CF-009 | WS-QA | Browser QA playtest and balance tuning | done | cf-core |
+| CF-010 | WS-GAME | Daily Drop seeded mode | done | cf-core |
 | CF-011 | WS-CORE | Warden boss stage | in-review | cf-core |
 | CF-012 | WS-UI | Touch, accessibility and reduced motion | claimed | cf-core |
-| CF-013 | WS-SHIP | Ship polish: favicon, portal card, version and changelog | in-review | cf-core |
-| CF-014 | WS-CORE | Vault anomalies: per-stage rule twists | in-review | cf-core |
+| CF-013 | WS-SHIP | Ship polish: favicon, portal card, version and changelog | done | cf-core |
+| CF-014 | WS-CORE | Vault anomalies: per-stage rule twists | done | cf-core |
 | CF-015 | WS-GAME | Comet skins and milestone achievements | todo | null |
 | CF-016 | WS-SHIP | In-game changelog and version screen | todo | null |
