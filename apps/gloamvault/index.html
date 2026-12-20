@@ -97,6 +97,7 @@
               <button id="btn-shop" class="btn btn-ghost">Vault shop <span class="shard" aria-hidden="true">◆</span></button>
               <button id="btn-stats" class="btn btn-ghost">Vault records</button>
               <button id="btn-how" class="btn btn-ghost">How to play</button>
+              <button id="btn-settings" class="btn btn-ghost">Settings <span aria-hidden="true">⚙</span></button>
             </div>
             <p id="daily-line" class="daily-line"></p>
             <div class="menu-meta">
@@ -225,6 +226,43 @@
             <div class="panel-actions">
               <button id="btn-how-close" class="btn btn-primary">Got it</button>
             </div>
+          </div>
+        </section>
+
+        <section id="screen-settings" class="screen screen-dim settings is-hidden">
+          <header class="screen-head">
+            <button class="back-btn" data-back="menu">← Back</button>
+            <p class="eyebrow">Comfort in the dark</p>
+            <h2>Settings</h2>
+            <p class="screen-sub">Make the vault readable and calm. Choices are saved on this device and never change the run.</p>
+          </header>
+          <div class="settings-panel">
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span id="set-shake-label" class="setting-name">Screen shake</span>
+                <span class="setting-desc">Camera kick on hits, slams and boss arrivals.</span>
+              </div>
+              <div class="seg" role="group" aria-labelledby="set-shake-label">
+                <button class="seg-btn" data-shake="full" aria-pressed="true">Full</button>
+                <button class="seg-btn" data-shake="reduced" aria-pressed="false">Reduced</button>
+                <button class="seg-btn" data-shake="off" aria-pressed="false">Off</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span id="set-flash-label" class="setting-name">Reduce flashes</span>
+                <span class="setting-desc">Dims full-screen flashes on crits, deaths and boss beats.</span>
+              </div>
+              <button id="set-flash" class="switch" role="switch" aria-checked="false" aria-labelledby="set-flash-label"><span aria-hidden="true"></span></button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span id="set-outline-label" class="setting-name">Enemy outlines</span>
+                <span class="setting-desc">A high-contrast rim around foes so they never vanish into the gloom.</span>
+              </div>
+              <button id="set-outline" class="switch" role="switch" aria-checked="false" aria-labelledby="set-outline-label"><span aria-hidden="true"></span></button>
+            </div>
+            <p class="settings-note">The vault also follows your system's reduced-motion preference.</p>
           </div>
         </section>
 
