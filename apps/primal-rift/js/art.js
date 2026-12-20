@@ -133,9 +133,9 @@ export function drawPlayer(ctx, p, time) {
   let leanX = 0, leanY = 0;
   if (p.atk && p.atk.t >= 0) {
     const ph = swingPhase(p);
-    const commit = (ph.phase === 'wind' ? ph.k * 0.45 : ph.k) * (p.atk.chain === 0 ? 1 : 0.55);
-    leanX = Math.cos(p.atk.angle) * commit * 2.4;
-    leanY = Math.sin(p.atk.angle) * commit * 1.6;
+    const commit = (ph.phase === 'wind' ? ph.k * 0.55 : ph.k) * (p.atk.chain === 0 ? 1 : 0.55);
+    leanX = Math.cos(p.atk.angle) * commit * 3.4;
+    leanY = Math.sin(p.atk.angle) * commit * 2.2;
   }
   const x = Math.round(p.x + leanX);
   const y = Math.round(p.y + bob + leanY);
@@ -328,25 +328,25 @@ function drawBlade(ctx, x, y, el, L, time, p, a, swinging) {
     const span = atk.chain === 2 ? 1.5 : 1.25;
     aim = atk.angle - span + ph.k * span * 2;
     const cd = p.chain && p.chain[Math.min(atk.chain, p.chain.length - 1)];
-    len = cd ? Math.min(30, Math.max(12, cd.reach * 0.82)) : (atk.chain === 2 ? 17 : 14);
+    const reach = cd ? Math.min(30, Math.max(14, cd.reach * 0.82)) : 16;
+    const bladeLen = cd ? Math.min(17, 11 + cd.dmg * 0.22) : 12;
 
-    // layered crescent: wide hot leading edge, tapering elemental tail
-    const layers = 6;
+    // faint motion trail out to the real reach: reads as air, not as a blade
+    const layers = 7;
     for (let i = 0; i < layers; i++) {
-      const aa = aim - i * 0.11;
+      const aa = aim - i * 0.1;
       const taper = 1 - i / layers;
-      ctx.globalAlpha = taper * (0.22 + ph.speed * 0.55);
-      const inner = 3;
-      const outer = len * (0.45 + taper * 0.55);
-      pxLine(ctx, x + Math.cos(aa) * inner, y - 2 + Math.sin(aa) * inner,
-        x + Math.cos(aa) * outer, y - 2 + Math.sin(aa) * outer,
-        i < 2 ? 3 : i < 4 ? 2 : 1,
-        i < 2 ? '#ffffff' : i < 4 ? el.light : el.color);
+      ctx.globalAlpha = taper * taper * (0.1 + ph.speed * 0.28);
+      pxLine(ctx, x + Math.cos(aa) * 4, y - 2 + Math.sin(aa) * 4,
+        x + Math.cos(aa) * reach, y - 2 + Math.sin(aa) * reach,
+        1, i < 3 ? el.light : el.color);
     }
-    // hot edge at the blade tip
-    ctx.globalAlpha = 0.9 * ph.speed;
-    pxLine(ctx, x + Math.cos(aim) * 4, y - 2 + Math.sin(aim) * 4,
-      x + Math.cos(aim) * len, y - 2 + Math.sin(aim) * len, 2, '#ffffff');
+    // the blade itself: fixed length, hot core
+    ctx.globalAlpha = 1;
+    pxLine(ctx, x + Math.cos(aim) * 3, y - 2 + Math.sin(aim) * 3,
+      x + Math.cos(aim) * bladeLen, y - 2 + Math.sin(aim) * bladeLen, 2, '#ffffff');
+    pxLine(ctx, x + Math.cos(aim) * 3, y - 2 + Math.sin(aim) * 3,
+      x + Math.cos(aim) * (bladeLen - 2), y - 2 + Math.sin(aim) * (bladeLen - 2), 1, el.light);
     ctx.globalAlpha = 1;
   }
   const hx = x + Math.cos(aim) * 3, hy = y - 2 + Math.sin(aim) * 3;
