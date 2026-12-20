@@ -19,16 +19,17 @@ const PASS_COOLDOWN = 6;
 // flyer jockeys back and forth. rel: relative speed for passers (m/s).
 const ROLES = [
   { id: "wing", chase: true, dx: 34, dy: 3, dz: -22, oscZ: 10, oscF: 0.35, trick: [7, 12], rel: 0 },
-  { id: "rival", chase: true, dx: -14, dy: 7, dz: -52, oscZ: 34, oscF: 0.22, trick: [10, 18], rel: 0 },
+  { id: "rival", chase: true, dx: -14, dy: 7, dz: -35, oscZ: 45, oscF: 0.22, trick: [10, 18], rel: 0, duel: true },
   { id: "showoff", chase: true, dx: 44, dy: -7, dz: -60, oscZ: 16, oscF: 0.45, trick: [3, 6], rel: 0 },
   { id: "diver", chase: false, dx: 12, dy: 50, dz: -110, trick: [8, 14], rel: 36 },
   { id: "cruiser", chase: false, dx: -26, dy: -8, dz: -70, trick: [6, 12], rel: -9 },
 ];
 
 export class FlyerCrowd {
-  constructor(scene, count = 4, { lowPower = false } = {}) {
+  constructor(scene, count = 4, { lowPower = false, onEvent = null } = {}) {
     this.items = [];
     this.lowPower = lowPower;
+    this.onEvent = onEvent;
     this._e = new THREE.Euler(0, 0, 0, "YXZ");
     this._dir = new THREE.Vector3();
     for (let i = 0; i < count; i++) {
@@ -86,9 +87,19 @@ export class FlyerCrowd {
     n.nextTrick = rand(n.role.trick[0], n.role.trick[1]);
     n.passCooldown = 0;
     n.life = 0;
+    n.rallyT = 0;
+    n.behind = false;
     n.prev.set(n.x, n.y, n.z);
     n.group.position.set(n.x, n.y, n.z);
     n.group.visible = false;
+  }
+
+  // Pull a companion in tight for a few seconds (director rally event).
+  rally() {
+    const n = this.items.find((i) => i.role.chase) || this.items[0];
+    if (!n) return;
+    n.rallyT = 5;
+    n.nextTrick = 0.3;
   }
 
   update(dt, player, t = 0) {
@@ -100,9 +111,12 @@ export class FlyerCrowd {
       // slide forward or backward at their relative speed.
       const osc = n.role.chase ? Math.sin(t * n.role.oscF + n.phase) * n.role.oscZ : 0;
       if (!n.role.chase) n.dz += (n.role.rel || 0) * dt;
-      const tx = player.pos.x + n.role.dx * n.side + Math.sin(t * 0.4 + n.phase) * (n.role.chase ? 6 : 2);
-      const ty = player.pos.y + n.role.dy + Math.sin(t * 0.5 + n.phase) * 4;
-      const tz = player.pos.z + n.dz + osc;
+      // A rally pulls one flyer in tight for a few seconds.
+      if (n.rallyT > 0) n.rallyT -= dt;
+      const rally = n.rallyT > 0;
+      const tx = player.pos.x + (rally ? 12 * n.side : n.role.dx * n.side) + Math.sin(t * 0.4 + n.phase) * (n.role.chase ? 6 : 2);
+      const ty = player.pos.y + (rally ? 1 : n.role.dy) + Math.sin(t * 0.5 + n.phase) * 4;
+      const tz = player.pos.z + (rally ? -16 : n.dz + osc);
 
       const k = 1 - Math.exp(-(n.role.chase ? 2.4 : 1.4) * dt);
       n.x += (tx - n.x) * k;
@@ -112,6 +126,17 @@ export class FlyerCrowd {
       // Never sink into the mountain.
       const floor = heightAt(n.x, n.z);
       if (n.y < floor + 16) n.y = floor + 16;
+
+      // Duel bookkeeping: announce when the rival and the player trade lead.
+      if (n.role.duel) {
+        const behind = n.z - player.pos.z > 0;
+        if (behind !== n.behind && n.life > 1) {
+          n.behind = behind;
+          this.onEvent?.(behind ? "you-passed" : "rival-passed", n);
+        } else {
+          n.behind = behind;
+        }
+      }
 
       // Recycle passers once they are far ahead or behind (companions stay).
       if (!n.role.chase && (n.dz > 160 || n.dz < -650)) {

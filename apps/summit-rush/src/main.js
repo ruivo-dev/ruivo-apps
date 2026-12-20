@@ -36,6 +36,8 @@ import { dailyEntry } from "./daily.js";
 import { Avalanche } from "./avalanche.js";
 import { AdaptiveResolution } from "./quality.js";
 import { FlyerCrowd } from "./npcs.js";
+import { StyleRank } from "./style.js";
+import { Director } from "./director.js";
 
 const canvas = document.getElementById("game");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -251,7 +253,19 @@ function renderPickers() {
 // Boot the first mountain and flyer behind the menu.
 ensureWorld(currentMap);
 setFlyer(characterById(profile.selectedCharacter));
-const crowd = new FlyerCrowd(scene, lowPower ? 3 : 5, { lowPower });
+const crowd = new FlyerCrowd(scene, lowPower ? 3 : 5, {
+  lowPower,
+  onEvent: (type) => {
+    if (type === "you-passed") {
+      hud.announce("YOU PASSED A RIVAL");
+      player.chargeSurge(0.1);
+      addStyle("rival", 40);
+    } else if (type === "rival-passed") {
+      hud.announce("RIVAL PASSED YOU");
+      addStyle("rival", 15);
+    }
+  },
+});
 crowd.reset(player);
 const flyerPortraits = renderFlyerPortraits(CHARACTERS, 320, (c) => liveryColors(c, profile.selectedLivery?.[c.id]));
 renderPickers();
@@ -290,11 +304,23 @@ let avalancheOutran = 0;
 let lowLineTime = 0;
 let kickerCooldown = 0;
 const LINE_LEN = 5;
+const style = new StyleRank();
+let styleSustain = 0;
+let director = null;
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
 
 function chainMultiplier() {
   return Math.max(1, Math.min(chain, CHAIN_MAX));
+}
+
+// Style events feed the rank meter; a rank-up announces and tops up flow.
+function addStyle(type, amount) {
+  const res = style.add(type, amount);
+  if (res.rankedUp) {
+    hud.announce(`STYLE ${res.rank.id}`);
+    player.chargeSurge(0.2);
+  }
 }
 
 // Mid-run mission check: completing one flashes and tops up the flow meter.
@@ -356,6 +382,13 @@ function startRun(daily = null) {
   avalancheOutran = 0;
   lowLineTime = 0;
   kickerCooldown = 0;
+  style.reset();
+  styleSustain = 0;
+  director = new Director({
+    crowd,
+    hasSnow: (currentMap.climate?.snowfall ?? 0) > 0.05,
+    onCue: (cue) => hud.announce(cue),
+  });
   // Three goals for this mountain; ones already earned stay checked.
   const doneMissions = completedMissionIds(profile, currentMap.id);
   activeMissions = missionsFor(currentMap).map((m) => ({ ...m, completed: doneMissions.has(m.templateId) }));
@@ -392,6 +425,8 @@ function crashTitle(kind) {
 
 function endRun(finished) {
   state = "over";
+  // Bank the finishing rank: mastery of the whole run is worth points.
+  stylePoints += style.index * 400;
   outro = null;
   hud.setPlaying(false);
   avalanche?.dispose();
@@ -441,6 +476,7 @@ function endRun(finished) {
     unlocks: result.unlocked.map((u) => u.name),
     highlights: [
       ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
+      `style ${style.rank.id} +${style.index * 400}`,
       bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
       linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
@@ -518,18 +554,21 @@ function frame(now) {
       // Ride the runout: pull up and flare into the valley floor.
       player.input = { pitch: 1, roll: 0, tuck: false, flare: true, trick: 0 };
     }
+    // The director's gust and squall ride on top of the map's own weather.
+    player.wind = (currentMap.wind ?? 0) + (director?.gust || 0);
     player.update(dt);
     if (outro?.kind === "finish") player.input = realInput;
 
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
     crowd.update(dt, player, now * 0.001);
+    director?.update(dt, player);
 
     // Low-line risk: the closer to the slope, the bigger the score multiplier
     // (and the faster the flow meter charges).
     const proxT = THREE.MathUtils.clamp(1 - player.altitude / 120, 0, 1);
     proxMult = 1 + proxT * 2;
-    if (proxT > 0.5) lowLineTime += dt;
+    if (proxT > 0.5) { lowLineTime += dt; styleSustain += dt * 10; }
     if (proxT > 0 && player.alive) player.chargeSurge(dt * 0.12 * proxT);
 
     // Terrain as a toy: thermal columns lift you (world applies the lift) and
@@ -538,6 +577,7 @@ function frame(now) {
     if (lift > 0 && player.alive) {
       player.chargeSurge(dt * 0.4 * lift);
       stylePoints += dt * 60 * lift;
+      styleSustain += dt * 8 * lift;
       hud.showHint("thermal", "Thermal column - ride it up for height");
     }
     kickerCooldown = Math.max(0, kickerCooldown - dt);
@@ -583,6 +623,7 @@ function frame(now) {
         player.chargeSurge(dt * 0.5 * avalanche.ride);
         ridePoints += dt * 40 * avalanche.ride;
         rideTime += dt;
+        styleSustain += dt * 18 * avalanche.ride;
       }
     }
 
@@ -603,6 +644,7 @@ function frame(now) {
       if (pts > bestTrick.pts) bestTrick = { name: `${activeTrickName}${mult > 1 ? ` ×${mult}` : ""}`, pts };
       tricksLanded++;
       player.chargeSurge(0.14);
+      addStyle("trick", 60);
     }
     lastTrick = player.trickActive;
     if (player.surgeFired) {
@@ -624,6 +666,7 @@ function frame(now) {
       const bonus = Math.round(250 * chainMultiplier() * proxMult);
       ringPoints += bonus;
       player.chargeSurge(ring.risky ? 0.16 : ring.boost ? 0.12 : 0.09);
+      addStyle("ring", ring.risky ? 36 : ring.boost ? 34 : 26);
       if (ringLine >= LINE_LEN) {
         // A full line is a slalom clean: pay it like one.
         const lineBonus = Math.round(1000 * chainMultiplier() * proxMult);
@@ -631,6 +674,7 @@ function frame(now) {
         linesCleared++;
         ringLine = 0;
         player.chargeSurge(0.12);
+        addStyle("line", 120);
         hud.flashRing(`LINE CLEAR +${lineBonus}`);
       } else if (ring.boost) {
         player.applyBoost();
@@ -660,16 +704,21 @@ function frame(now) {
       chainAt = performance.now();
       chain = Math.max(1, chain);
       player.chargeSurge(0.05);
+      addStyle("near", 30);
     }
 
     distance = Math.max(distance, COURSE.startZ - player.pos.z);
     topSpeed = Math.max(topSpeed, player.speed * 3.6);
+    if (styleSustain >= 12) { addStyle("sustain", styleSustain); styleSustain = 0; }
+    style.update(dt);
     score = Math.round(distance) + ringPoints + stylePoints + Math.round(ridePoints) + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
     checkMissions();
     hud.update({
       speedKmh: player.speed * 3.6,
       altitude: player.altitude,
       prox: proxMult,
+      rank: style.rank.id,
+      rankPct: style.pct,
       score,
       distance,
       rings,
@@ -716,7 +765,7 @@ function frame(now) {
   // radius, and from outside the dome the sky would render black.
   if (sky?.dome) sky.dome.position.copy(camera.position);
   sky.update(dt);
-  snowfall.update(camera, dt, currentMap.climate?.snowfall ?? 0.4, currentMap.wind ?? 1);
+  snowfall.update(camera, dt, (currentMap.climate?.snowfall ?? 0.4) + (director?.squall || 0) * 0.5, currentMap.wind ?? 1);
   powder.update(player, dt);
 
   gradePass.uniforms.uTime.value = now * 0.001;
@@ -743,6 +792,8 @@ window.__summitRush = {
   crowd,
   hud,
   endRun,
+  style,
+  get director() { return director; },
   get prox() { return proxMult; },
   get flyer() { return flyer; },
   get world() { return world; },

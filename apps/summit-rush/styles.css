@@ -1386,6 +1386,51 @@ kbd {
 .prox-mult { font: 800 13px/1 var(--mono); letter-spacing: 0.02em; color: var(--accent); }
 .prox-label { opacity: 0.75; font-size: 9px; }
 
+/* Style rank: a letter badge with progress to the next rank. */
+.style-rank {
+  --rank: #8fa3b8;
+  position: absolute;
+  left: 50%;
+  bottom: calc(16% + 70px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px 3px 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 16, 24, 0.5);
+}
+.style-rank-letter {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--rank);
+  color: #0b0f14;
+  font: 900 12px/1 var(--mono);
+}
+.style-rank-track {
+  width: 42px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.style-rank-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--rank);
+  transition: width 0.12s linear;
+}
+.style-rank.rank-C { --rank: #7fd4ff; }
+.style-rank.rank-B { --rank: #9dff9d; }
+.style-rank.rank-A { --rank: #ffc86a; }
+.style-rank.rank-S { --rank: #ff6b4d; }
+.style-rank.rank-S .style-rank-letter { box-shadow: 0 0 14px rgba(255, 107, 77, 0.8); }
+
 /* Run highlights: best trick, chain, lines, avalanche ride. */
 .over-highlights {
   display: flex;
