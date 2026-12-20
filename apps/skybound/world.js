@@ -32,11 +32,14 @@
 // world.hazards (SB-019): read-only array of ACTIVE lightning hazard records,
 // each { pos: THREE.Vector3 (strike point above a storm rooftop), radius:
 // number (effect radius in world units), ttl: number (seconds remaining),
-// id: number (unique per strike, monotonic) }. Records are pooled and pruned
-// in update() once ttl <= 0; main may read it defensively as
+// armed: boolean (SB-045: false during the charge lead, true once the strike
+// can hurt), id: number (unique per strike, monotonic) }. Records are pooled
+// and pruned in update() once ttl <= 0; main may read it defensively as
 // `world.hazards || []` and must not mutate the array or records. Strikes use
 // their own seeded stream and only tick while the hero is in the east band;
-// each record's pooled flash mesh + brief point light hide with it.
+// each record's pooled flash mesh + brief point light hide with it. The bolt
+// ramps in for HAZARD_CHARGE seconds before `armed` flips, so damage always
+// follows a visible telegraph.
 // SB-013 sky: canvas-gradient dome + procedural cloud band + sun-glow sprites
 // (fog:false, shared horizon/fog colour) in a group that follows the hero
 // x/z in update(); colliders/rings/course are untouched by the sky pass.
@@ -131,6 +134,17 @@
 //   dimmer far band and landmarks, dimmer tower emissive.
 // Static city draw calls: 14 (was 12: ground, 3 tower families, far band, 4
 // landmarks, kit/frame/lamp, guide ribbon, gateway).
+// SB-045 encounter pacing (world half):
+//   world.pacing = { stormFront, pair, bossGate } - set by main through
+//   setPacing({ stormFront?, pair?, bossGate? }) at the run's pacing beats.
+//   stormFront tightens the lightning cadence and widens the strike approach
+//   band; pair makes each pursuit spawn drop two hunters on a shorter timer;
+//   bossGate reveals the storm gateway + its beacon column and is required to
+//   arm the Warden while the hero is inside the arena. Lightning arms only
+//   after its charge lead (hazard.armed), so damage follows a visible
+//   telegraph. world.boss.arena exposes { x, z, r } for main/harness
+//   navigation. Nothing here is time-based: the world never guesses the run
+//   clock, main owns the timeline.
 import * as THREE from "./three.module.min.js";
 import { mulberry32 } from "./meta.js";
 
@@ -146,7 +160,8 @@ const DISTRICT_INSERT_AFTER = 12; // core ring 13 (westmost, southbound) -> dist
 const STORM_INSERT_AFTER = 4; // core ring 5 (eastmost, northbound) -> storm loop -> core ring 6
 const RAIN_COUNT = 220; // instanced rain streaks over the storm quarter
 const HAZARD_MAX = 4; // pooled lightning records (one active at a time in practice)
-const HAZARD_TTL = 0.42; // seconds a strike record (and its flash) lives
+const HAZARD_TTL = 1.05; // seconds a strike record (and its flash) lives
+const HAZARD_CHARGE = 0.55; // SB-045: visible charge lead before a strike is armed
 const HAZARD_RADIUS = 6.5; // effect radius main may use for hit tests
 const PURSUER_MAX = 6; // pooled pursuit drones: hard cap on world.pursuers.length
 const PURSUER_RADIUS = 0.95; // collision radius exposed on each pursuer record
@@ -937,6 +952,25 @@ function buildBossGateway() {
   return { geo: mergeGeos(parts), colliders: [] };
 }
 
+// SB-045: boss-gate beacon - a tall additive storm column that marks the
+// gateway from anywhere in the city once main opens the boss beat at ~80 s.
+// Merged like every landmark (one draw call), no colliders: it is light, not
+// architecture. Local origin at the ground under the gateway halo.
+function buildBossBeacon() {
+  const parts = [];
+  parts.push(cyl(2.4, 5.2, 132, 8, 0x6d28d9, { y: 66, emissive: true, ambient: 1 }));
+  parts.push(cyl(0.8, 1.5, 132, 6, 0xe0f2ff, { y: 66, emissive: true, ambient: 1 }));
+  parts.push(torus(7.0, 0.28, 4, 36, 0xc4b5fd, { y: 3.4, rx: Math.PI / 2, emissive: true }));
+  parts.push(torus(4.6, 0.18, 4, 28, 0x67e8f9, { y: 3.4, rx: Math.PI / 2, emissive: true }));
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + 0.4;
+    parts.push(box(0.5, 10 + i * 3, 0.5, i % 2 ? 0x67e8f9 : 0x8b5cf6, {
+      x: Math.cos(a) * 8.5, z: Math.sin(a) * 8.5, y: 18 + i * 4, emissive: true, ambient: 1,
+    }));
+  }
+  return mergeGeos(parts);
+}
+
 function buildRoofKit() {
   const parts = [];
   parts.push(box(2.2, 1.1, 1.6, 0x5a6577, { y: 0.55 }));
@@ -1128,6 +1162,8 @@ export class World {
     this.rings = []; this.drones = []; this.smashables = []; this.colliders = [];
     this.onRing = () => {}; this.onSmash = () => {}; this.onRescue = () => {};
     this.onBossEvent = () => {}; // SB-034: (kind, data) => {} - see header contract
+    // SB-045: pacing switches owned by main's run timeline (no allocation).
+    this.pacing = { stormFront: false, pair: false, bossGate: false };
     this.group = new THREE.Group(); scene.add(this.group);
 
     // ----- sky: gradient dome + high cloud band + sun glow (SB-013) -----
@@ -1483,7 +1519,18 @@ export class World {
     const gate = buildBossGateway();
     this._gatewayMesh = new THREE.Mesh(gate.geo, this._lmMat);
     this._gatewayMesh.castShadow = true;
+    this._gatewayMesh.visible = false; // SB-045: main opens it at the boss beat
     this.group.add(this._gatewayMesh);
+    // SB-045: the beacon column above the gateway (1 draw call while open).
+    this._beaconMat = new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, opacity: 0.34,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    });
+    this._beaconMesh = new THREE.Mesh(buildBossBeacon(), this._beaconMat);
+    this._beaconMesh.visible = false;
+    this._beaconMesh.frustumCulled = false;
+    this.group.add(this._beaconMesh);
+    this._gatewayPlaced = false;
 
     // ----- SB-029: rooftop service kits + billboard frames + street lamps ---
     // Kits/frames share one vertex-coloured standard material; lamps fold their
@@ -1611,6 +1658,7 @@ export class World {
       hp01: 1,
       phase: 1,
       telegraphs: [],
+      arena: { x: BOSS_CX, z: BOSS_CZ, r: BOSS_ARENA_R }, // SB-045: navigation read
     };
     // pre-reset defaults (reset() rearms everything for a seed)
     this._bossRng = mulberry32(1);
@@ -1929,13 +1977,15 @@ export class World {
         const db = Math.hypot(b.x - BOSS_CX, b.z - BOSS_CZ);
         if (da >= BOSS_ARENA_R && db < BOSS_ARENA_R) { gi = i; gt = (da - BOSS_ARENA_R) / (da - db || 1); break; }
       }
-      this._gatewayMesh.visible = gi >= 0;
+      this._gatewayPlaced = gi >= 0;
       if (gi >= 0) {
         const a = coursePts[gi], b = coursePts[(gi + 1) % coursePts.length];
         this._gatewayMesh.position.set(
           a.x + (b.x - a.x) * gt, 0, a.z + (b.z - a.z) * gt);
         this._gatewayMesh.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+        this._beaconMesh.position.copy(this._gatewayMesh.position);
       }
+      this._syncGate(); // SB-045: visibility follows pacing.bossGate
     }
 
     // ----- towers on a jittered lot grid, kept off the whole ordered ring line -----
@@ -2247,6 +2297,33 @@ export class World {
     this._resetBoss(seed);
   }
 
+  // SB-045: main's run timeline drives the encounter switches. Only the keys
+  // present in `p` change; returns the live pacing record (never allocates).
+  setPacing(p) {
+    if (p && typeof p === "object") {
+      const pc = this.pacing;
+      if (p.stormFront !== undefined) pc.stormFront = !!p.stormFront;
+      if (p.pair !== undefined) pc.pair = !!p.pair;
+      if (p.bossGate !== undefined) {
+        const was = pc.bossGate;
+        pc.bossGate = !!p.bossGate;
+        this._syncGate();
+        // The gate is what arms the Warden: drop the entry latch so a hero
+        // already inside the arena gets a clean enter edge on the next update.
+        if (!was && pc.bossGate) this._bossInside = false;
+      }
+    }
+    return this.pacing;
+  }
+
+  // Gateway + beacon visibility from the boss-gate switch. The gateway is the
+  // landmark the course flies through; the beacon is the cross-city read.
+  _syncGate() {
+    const on = !!this._gatewayPlaced && !!this.pacing.bossGate;
+    this._gatewayMesh.visible = on;
+    this._beaconMesh.visible = on;
+  }
+
   update(dt, t, heroPos) {
     dt = Math.min(dt || 0, 0.05);
     // Sky follows the hero in x/z only; y stays 0 so the dome horizon stays
@@ -2256,6 +2333,11 @@ export class World {
     // the titan sign hovers: one mesh transform per frame, no allocation
     const titan = this._landmarks[3];
     titan.mesh.position.y = (titan.baseY || 0) + Math.sin(t * 0.7) * 0.7;
+    // SB-045: beacon breathes while the boss gate is open (no allocation).
+    if (this._beaconMesh.visible) {
+      this._beaconMat.opacity = 0.28 + 0.10 * (0.5 + 0.5 * Math.sin(t * 2.4));
+      this._beaconMesh.rotation.y = t * 0.25;
+    }
     // rings: SB-040 next-3 legibility hierarchy (brightest = the ring you are
     // flying at, then a 3-step falloff) + spin/pulse; fire onRing within 2.6u
     const order = this._courseOrder;
@@ -2341,10 +2423,13 @@ export class World {
   // cadence only ticks while the hero is in the east band (cheap no-op
   // elsewhere); every strike record lives HAZARD_TTL seconds in this.hazards.
   _updateHazards(dt, heroPos) {
-    if (heroPos && heroPos.x > STORM_X - 50 && this._stormColliders.length) {
+    // SB-045: the storm front opens the strike cadence early and widens the
+    // approach band; the default cadence is unchanged when the front is off.
+    const front = !!this.pacing.stormFront;
+    if (heroPos && heroPos.x > STORM_X - (front ? 90 : 50) && this._stormColliders.length) {
       this._strikeTimer -= dt;
       if (this._strikeTimer <= 0) {
-        this._strikeTimer = 2.2 + this._rngH() * 2.6;
+        this._strikeTimer = (front ? 1.1 : 2.2) + this._rngH() * (front ? 1.5 : 2.6);
         const c = this._stormColliders[(this._rngH() * this._stormColliders.length) | 0];
         this._spawnHazard((c.min.x + c.max.x) / 2, c.max.y + 1.5, (c.min.z + c.max.z) / 2);
       }
@@ -2360,11 +2445,20 @@ export class World {
         this.hazards.pop();
         continue;
       }
-      const f = h.ttl / HAZARD_TTL;
+      // SB-045: charge, then armed strike. The bolt ramps in over the charge
+      // lead (telegraph) and fades out after it, so main's damage window is
+      // always preceded by something the player could see.
+      const age = HAZARD_TTL - h.ttl;
+      const charging = age < HAZARD_CHARGE;
+      h.armed = !charging;
+      const f = charging
+        ? age / HAZARD_CHARGE
+        : 1 - (age - HAZARD_CHARGE) / (HAZARD_TTL - HAZARD_CHARGE);
       // |sin| strobe: always bright right after a strike, never a long dark gap
       const flick = 0.65 + 0.35 * Math.abs(Math.sin(h.ttl * 45 + h.id * 1.3));
-      for (let m = 0; m < s.mats.length; m++) s.mats[m].opacity = f * flick;
-      s.light.intensity = 900 * f * flick;
+      const gain = (charging ? 0.5 : 1) * f * flick;
+      for (let m = 0; m < s.mats.length; m++) s.mats[m].opacity = gain;
+      s.light.intensity = 900 * gain;
     }
   }
 
@@ -2376,6 +2470,7 @@ export class World {
     h.pos.set(x, y, z);
     h.radius = HAZARD_RADIUS;
     h.ttl = HAZARD_TTL;
+    h.armed = false; // SB-045: arms after HAZARD_CHARGE, see _updateHazards
     h.id = this._hazardId++;
     h.active = true;
     h._slot = slot;
@@ -2402,11 +2497,13 @@ export class World {
     // gate) and while the hero sits in the spawn clearing (menus), then
     // tightens gently with elapsed time (difficulty ramp).
     const sdx = hx - SPAWN.x, sdz = hz - SPAWN.z;
+    const pair = !!this.pacing.pair; // SB-045: 60 s beat hunts in twos
     if (this._firstSmash && sdx * sdx + sdz * sdz > 400) {
       this._pursuerTimer -= dt;
       if (this._pursuerTimer <= 0) {
         this._spawnPursuer(heroPos);
-        this._pursuerTimer = Math.max(3.4, 8.2 - clock * 0.035) + this._rngP() * 1.6;
+        if (pair) this._spawnPursuer(heroPos); // second slot if the pool has one
+        this._pursuerTimer = Math.max(pair ? 2.8 : 3.4, (pair ? 6.0 : 8.2) - clock * 0.035) + this._rngP() * (pair ? 1.2 : 1.6);
       }
     }
 
@@ -2592,12 +2689,15 @@ export class World {
       this.onBossEvent("phase", b);
     }
     const ph = b.phase;
-    // ---- engagement edges: arm on arena entry, disarm on exit ----
+    // ---- engagement edges: arm on arena entry (after the boss gate opens),
+    // disarm on exit ----
     if (heroPos) {
       const ax = heroPos.x - BOSS_CX, az = heroPos.z - BOSS_CZ;
       const inside = ax * ax + az * az < BOSS_ARENA_R * BOSS_ARENA_R;
-      if (inside && !this._bossInside) { b.active = true; this._bossTimer = 1.1; }
+      const gate = !!this.pacing.bossGate; // SB-045: the gate arms the fight
+      if (inside && !this._bossInside && gate) { b.active = true; this._bossTimer = 1.1; }
       else if (!inside && this._bossInside) b.active = false;
+      if (!gate) b.active = false;
       this._bossInside = inside;
     }
     // ---- patrol: seeded orbit around the arena centre leaning at the hero
@@ -2683,9 +2783,15 @@ export class World {
       // extent, so scale by radius/0.455 to make the ring match the radius
       slot.ring.scale.setScalar(rec.radius * (1.3 + 0.9 * f));
       slot.ringMat.opacity = (0.25 + 0.6 * f) * pulse;
+      // SB-045: every telegraph now shows its charged column. At chase distance
+      // the ground ring can sit below the camera frame while the column stays
+      // readable from altitude; "beam" kinds simply burn brighter.
       if (rec.kind === "beam") {
         slot.beamMat.opacity = (0.1 + 0.4 * f * f) * pulse;
         slot.coreMat.opacity = (0.2 + 0.7 * f * f) * pulse;
+      } else {
+        slot.beamMat.opacity = (0.05 + 0.18 * f * f) * pulse;
+        slot.coreMat.opacity = (0.08 + 0.3 * f * f) * pulse;
       }
     }
   }
@@ -2718,21 +2824,20 @@ export class World {
     slot.ring.scale.setScalar(rec.radius * 1.3);
     slot.ring.visible = true;
     slot.ringMat.opacity = 0.35;
-    if (rec.kind === "beam") {
-      // charged column from the Warden's eye down to the marked point (the
-      // cylinder pivots at its base, so orient it along the boss -> ground
-      // vector and scale it to the distance: one quaternion, zero allocation)
-      const bx = this._bossGroup.position.x, by = this._bossGroup.position.y, bz = this._bossGroup.position.z;
-      slot.beamGroup.position.set(x, gy, z);
-      this._bossBeamDir.set(bx - x, by - gy, bz - z);
-      const bl = this._bossBeamDir.length() || 1;
-      this._bossBeamDir.multiplyScalar(1 / bl);
-      this._bossBeamQuat.setFromUnitVectors(this._bossUp, this._bossBeamDir);
-      slot.beamGroup.quaternion.copy(this._bossBeamQuat);
-      slot.beam.scale.y = bl;
-      slot.core.scale.y = bl;
-      slot.beamGroup.visible = true;
-    }
+    // SB-045: charged column from the Warden's eye down to the marked point for
+    // every kind (the ring alone can leave the frame at chase distance). The
+    // cylinder pivots at its base, so orient it along the boss -> ground vector
+    // and scale it to the distance: one quaternion, zero allocation.
+    const bx = this._bossGroup.position.x, by = this._bossGroup.position.y, bz = this._bossGroup.position.z;
+    slot.beamGroup.position.set(x, gy, z);
+    this._bossBeamDir.set(bx - x, by - gy, bz - z);
+    const bl = this._bossBeamDir.length() || 1;
+    this._bossBeamDir.multiplyScalar(1 / bl);
+    this._bossBeamQuat.setFromUnitVectors(this._bossUp, this._bossBeamDir);
+    slot.beamGroup.quaternion.copy(this._bossBeamQuat);
+    slot.beam.scale.y = bl;
+    slot.core.scale.y = bl;
+    slot.beamGroup.visible = true;
     this.boss.telegraphs.push(rec);
     this.onBossEvent("telegraph", rec);
   }

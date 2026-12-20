@@ -584,12 +584,17 @@ const MODES = {
 let mode = "classic";
 // Storm Rush run state (SB-020): counters for the HUD/report + per-hazard
 // reaction keys so one strike pays at most once per kind per run.
-let stormHits = 0, stormNears = 0, stormFlashes = 0, lastHazard = null, lastFlashAt = -1, lastFlashIntensity = 0;
+let stormHits = 0, stormNears = 0, stormFlashes = 0, stormBlocked = 0, stormBlockedUnarmed = 0, stormBlockedOffscreen = 0, lastHazard = null, lastFlashAt = -1, lastFlashIntensity = 0;
 const hazardHitKeys = new Set();
 const hazardNearKeys = new Set();
+const hazardBlockedKeys = new Set(); // SB-045: strikes already counted as unfair-blocked
 let hazardQaId = 1;
 let shake = 0, fovKick = 0, bank = 0, mxSmooth = 0;
 let elapsed = 0, lastNearMiss = -1;
+// SB-045 QA only: the run clock can be accelerated (headless SwiftShader runs
+// at ~2 fps, far too slow to wait out a 90 s timeline). Simulation dt is
+// untouched - only the pacing/timer clock advances faster.
+let qaClockRate = 1;
 // SB-021 canonical steer state: the smoothed {mx,my,mz} every source (WASD,
 // arrows, gamepad stick, touch stick) funnels through in readInput(). Declared
 // here so clearTransientInput can reset it across pause/run boundaries.
@@ -627,6 +632,70 @@ function setMode(next) {
 }
 els.modeClassicBtn?.addEventListener("click", () => { sfx("ui"); setMode("classic"); els.modeClassicBtn.blur?.(); });
 els.modeStormBtn?.addEventListener("click", () => { sfx("ui"); setMode("storm"); els.modeStormBtn.blur?.(); });
+
+/* ---------------- SB-045 encounter pacing (main half) ----------------
+   One pressure source at a time (§3.9). main owns the run clock, so it is the
+   only place the timeline lives; world.setPacing() just flips the encounter
+   switches it already exposes (storm cadence, pursuer pair, boss gate).
+   Classic runs the full 90 s curve from the doc: first pursuer after the first
+   smash (world-side gate), storm front at 40 s, hunter pair at 60 s, boss gate
+   visible at 80 s. Storm Rush is the boss mode: its gate is open from takeoff,
+   the storm front is already up, and the pair lands at half time. Every beat
+   is timestamped in pacingLog for the harness (window.__skybound.getPacing). */
+const PACING_BEATS = {
+  classic: [
+    { id: "stormFront", at: 40 },
+    { id: "pair", at: 60 },
+    { id: "bossGate", at: 80 },
+  ],
+  storm: [
+    { id: "stormFront", at: 0 }, // the mode is the storm
+    { id: "bossGate", at: 0 },   // boss gauntlet: the arena is live from takeoff
+    { id: "pair", at: 30 },      // half-time pressure spike
+  ],
+};
+const pacing = { stormFront: false, pair: false, bossGate: false };
+const pacingLog = [];
+let pacingCursor = 0, pacingFirstSmashLogged = false, pacingFirstPursuerLogged = false;
+
+function logPacingEvent(beat) {
+  pacingLog.push({ t: Math.round(elapsed * 100) / 100, beat, mode });
+  if (pacingLog.length > 32) pacingLog.shift();
+}
+
+function resetPacing() {
+  pacing.stormFront = false; pacing.pair = false; pacing.bossGate = false;
+  pacingCursor = 0;
+  pacingLog.length = 0;
+  pacingFirstSmashLogged = false; pacingFirstPursuerLogged = false;
+  try { world.setPacing(pacing); } catch {}
+  logPacingEvent("runStart");
+}
+
+// Called every playing frame right after elapsed advances: fire every beat the
+// clock has passed, in order (a long frame can never skip one).
+function applyPacing() {
+  const beats = PACING_BEATS[mode] || PACING_BEATS.classic;
+  while (pacingCursor < beats.length && elapsed >= beats[pacingCursor].at) {
+    const beat = beats[pacingCursor++];
+    if (pacing[beat.id]) continue;
+    pacing[beat.id] = true;
+    try { world.setPacing({ [beat.id]: true }); } catch {}
+    logPacingEvent(beat.id);
+  }
+}
+
+// Teaching-gate + first-hunter evidence, read from the world after it steps.
+function notePacingProgress() {
+  if (!pacingFirstSmashLogged && world?._firstSmash) {
+    pacingFirstSmashLogged = true;
+    logPacingEvent("firstSmash");
+  }
+  if (!pacingFirstPursuerLogged && (world?.pursuers || []).length > 0) {
+    pacingFirstPursuerLogged = true;
+    logPacingEvent("firstPursuer");
+  }
+}
 
 /* SB-044: the run contract picker (one objective per run, player-chosen). */
 function renderContractSelect() {
@@ -828,6 +897,8 @@ function resetRun() {
   shake = 0; fovKick = 0; bank = 0; mxSmooth = 0;
   camYawOffset = 0; camPitchOffset = 0; camPathDelta = 0; camPush = 0; fovImpact = 0; // SB-042 camera v4
   elapsed = 0; lastNearMiss = -1;
+  qaClockRate = 1;
+  resetPacing(); // SB-045: fresh encounter timeline (also hides the boss gate)
   // SB-044 fun loop v2: fresh flow/link/overdrive, gear and contract.
   flow = 0; overdriveT = 0; overdriveAbsorbed = false; overdriveStarts = 0; nearMissFlowAt = -1;
   document.body.classList.remove("overdrive");
@@ -836,12 +907,13 @@ function resetRun() {
   applyGear();
   startContract(meta.contract);
   // SB-020 Storm Rush run state.
-  stormHits = 0; stormNears = 0; stormFlashes = 0; lastHazard = null;
-  hazardHitKeys.clear(); hazardNearKeys.clear();
+  stormHits = 0; stormNears = 0; stormFlashes = 0; stormBlocked = 0; stormBlockedUnarmed = 0; stormBlockedOffscreen = 0; lastHazard = null;
+  hazardHitKeys.clear(); hazardNearKeys.clear(); hazardBlockedKeys.clear();
   // SB-027 wave-5 wiring state: pursuer reactions, strike flashes, splashes.
-  pursuerWarns = 0; pursuerHits = 0; pursuerDodges = 0;
+  pursuerWarns = 0; pursuerHits = 0; pursuerDodges = 0; pursuerBlocked = 0; pursuerBlockedGrace = 0; pursuerBlockedOffscreen = 0;
   pursuerHitCd = 0; pursuerWarnCd = 0; rainSplashAcc = 0;
-  pursuerWarnedAt.clear(); pursuerDodgeIds.clear(); seenHazardIds.clear();
+  pursuerLastHit = null;
+  pursuerWarnedAt.clear(); pursuerDodgeIds.clear(); pursuerSeenAt.clear(); pursuerBlockedIds.clear(); seenHazardIds.clear();
   lastFlashAt = -1; lastFlashIntensity = 0;
   clearTimeout(pursuerWarnTimer);
   els.pursuerWarning?.classList.remove("on");
@@ -886,6 +958,7 @@ function endRun() {
   if (photoMode) exitPhotoMode(); // SB-017
   if (state !== "playing") return;
   lastRunScore = score; lastRunSeconds = elapsed; // SB-015: snapshot for online settle
+  logPacingEvent("runEnd"); // SB-045: timer/lose path evidence
   hideFeatherHint(); // SB-012: first run is over either way — don't flash it next run
   clearTransientInput();
   endOverdrive(); // no OVERDRIVE state across the results boundary
@@ -1972,6 +2045,16 @@ function hazardXYZ(h, out) {
 function hazardKey(h, p) {
   return `${Number.isFinite(h?.id) ? h.id : "?"}@${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}`;
 }
+// SB-045 fairness rule: a threat may only pay damage while it is inside the
+// view (with a small margin for edge-of-screen reads). Threats that reach the
+// hero from behind the camera are still simulated, they just cannot hurt.
+const _threatProj = new THREE.Vector3();
+function threatOnScreen(pos, margin = 0.2) {
+  if (!pos) return false;
+  _threatProj.copy(pos).project(camera);
+  return _threatProj.z > -1 && _threatProj.z < 1 &&
+    Math.abs(_threatProj.x) <= 1 + margin && Math.abs(_threatProj.y) <= 1 + margin;
+}
 function stormFlash(intensity = 1) {
   stormFlashes++;
   lastFlashAt = elapsed; lastFlashIntensity = intensity;
@@ -2040,10 +2123,18 @@ function updateHazards() {
     const dist = Math.hypot(hero.position.x - p.x, hero.position.y - p.y, hero.position.z - p.z);
     if (dist <= radius) {
       if (hazardHitKeys.has(strikeKey)) continue;
+      // SB-045: no damage during the charge lead and none from offscreen.
+      if (h.armed === false || !threatOnScreen(p)) {
+        if (!hazardBlockedKeys.has(strikeKey)) {
+          hazardBlockedKeys.add(strikeKey); stormBlocked++;
+          if (h.armed === false) stormBlockedUnarmed++; else stormBlockedOffscreen++;
+        }
+        continue;
+      }
       hazardHitKeys.add(strikeKey);
       onHazardHit(p);
     } else if (dist < radius * 2) {
-      if (hazardNearKeys.has(strikeKey)) continue;
+      if (hazardNearKeys.has(strikeKey) || h.armed === false || !threatOnScreen(p)) continue;
       hazardNearKeys.add(strikeKey);
       onHazardNear(p);
     }
@@ -2063,10 +2154,14 @@ const PURSUER_HIT_PAD = 0.6;
 const PURSUER_DODGE_DIST = 2.5;
 const PURSUER_DODGE_SPEED = 20;
 const PURSUER_HIT_PENALTY = 50;
-let pursuerWarns = 0, pursuerHits = 0, pursuerDodges = 0;
+const PURSUER_TELEGRAPH_GRACE = 0.35; // SB-045: s of visible approach before contact may hurt
+let pursuerWarns = 0, pursuerHits = 0, pursuerDodges = 0, pursuerBlocked = 0, pursuerBlockedGrace = 0, pursuerBlockedOffscreen = 0;
 let pursuerHitCd = 0, pursuerWarnCd = 0, pursuerWarnTimer = 0;
+let pursuerLastHit = null; // SB-045 QA: { at, age, dist, onscreen } of the last paid hit
 const pursuerWarnedAt = new Map(); // drone id -> elapsed of last warning
 const pursuerDodgeIds = new Set(); // drone ids already dodged this run
+const pursuerSeenAt = new Map(); // SB-045: drone id -> elapsed it first entered warn range
+const pursuerBlockedIds = new Set(); // SB-045 QA: drones whose contact was unfair-blocked
 const _pur = new THREE.Vector3();
 
 function onPursuerWarning() {
@@ -2119,17 +2214,35 @@ function updatePursuers(dt) {
     const radius = Number.isFinite(rec.radius) && rec.radius > 0 ? rec.radius : 0.95;
     const dist = rec.pos.distanceTo(hero.position);
     const id = rec.id;
-    if (dist <= radius + PURSUER_HIT_PAD) {
-      if (pursuerHitCd <= 0) { onPursuerHit(rec); pursuerHitCd = 1.2; }
-      continue;
-    }
-    if (dist < PURSUER_WARN_DIST && pursuerWarnCd <= 0) {
-      const last = pursuerWarnedAt.get(id);
-      if (last === undefined || elapsed - last >= 3) {
-        pursuerWarnedAt.set(id, elapsed);
-        pursuerWarnCd = 1.1;
-        onPursuerWarning();
+    // SB-045: the danger ring under the drone + the warning vignette are the
+    // telegraph. Stamp first sight so contact can never pay on frame one.
+    if (dist < PURSUER_WARN_DIST) {
+      if (!pursuerSeenAt.has(id)) pursuerSeenAt.set(id, elapsed);
+      if (pursuerWarnCd <= 0) {
+        const last = pursuerWarnedAt.get(id);
+        if (last === undefined || elapsed - last >= 3) {
+          pursuerWarnedAt.set(id, elapsed);
+          pursuerWarnCd = 1.1;
+          onPursuerWarning();
+        }
       }
+    }
+    if (dist <= radius + PURSUER_HIT_PAD) {
+      const seenAt = pursuerSeenAt.get(id);
+      const age = seenAt === undefined ? 0 : elapsed - seenAt;
+      if (age < PURSUER_TELEGRAPH_GRACE || !threatOnScreen(rec.pos)) {
+        if (!pursuerBlockedIds.has(id)) {
+          pursuerBlockedIds.add(id); pursuerBlocked++;
+          if (age < PURSUER_TELEGRAPH_GRACE) pursuerBlockedGrace++; else pursuerBlockedOffscreen++;
+        }
+        continue;
+      }
+      if (pursuerHitCd <= 0) {
+        onPursuerHit(rec);
+        pursuerHitCd = 1.2;
+        pursuerLastHit = { at: elapsed, age: Math.round(age * 100) / 100, dist: Math.round(dist * 100) / 100, onscreen: true };
+      }
+      continue;
     }
     if (dist < PURSUER_DODGE_DIST && speed > PURSUER_DODGE_SPEED && !pursuerDodgeIds.has(id)) {
       pursuerDodgeIds.add(id);
@@ -2179,7 +2292,7 @@ const STRIKE_CYCLE = ["punch", "kick", "dive"];
 
 let strikeQueued = false, strikeCycle = 0, strikeKind = null, strikeHitDone = true;
 let bossEngaged = false, bossDefeated = false;
-let bossHits = 0, bossSlamsInside = 0, bossSlamsOutside = 0, bossPhaseEvents = 0;
+let bossHits = 0, bossSlamsInside = 0, bossSlamsOutside = 0, bossPhaseEvents = 0, bossSlamBlocked = 0;
 let heroInvulnT = 0, phaseGradeKick = 0, lastBossIntensity = 0;
 let bossFill01 = -1, bossPipsShown = 0, bossWarningOn = false;
 let bossBannerTimer = 0, bossVictoryTimer = 0;
@@ -2221,6 +2334,7 @@ function bossEngage(eng) {
   }
   bossFill01 = -1; bossPipsShown = 0;
   setBossIntensity(1);
+  logPacingEvent("bossEngage"); // SB-045 timeline evidence
   if (trySound("thunderSting")) bossWiring.thunder++;
   const b = bossApi();
   if (b) { try { fx.bossCharge?.(b.pos, 0.7); bossWiring.charge++; } catch {} }
@@ -2277,6 +2391,8 @@ function onBossSlam(rec) {
   if (!bossEngaged || bossDefeated || !rec || !rec.pos || state !== "playing") return;
   const radius = Number.isFinite(rec.radius) && rec.radius > 0 ? rec.radius : 8;
   const dist = Math.hypot(hero.position.x - rec.pos.x, hero.position.z - rec.pos.z);
+  // SB-045: the slam resolves only where its telegraph could be read.
+  if (!threatOnScreen(rec.pos)) { bossSlamBlocked++; return; }
   try { fx.bossSlam?.(rec.pos, radius); bossWiring.slamFx++; } catch {}
   if (dist <= radius) {
     if (heroInvulnT > 0) return; // brief i-frames: one slam pays once
@@ -2355,6 +2471,7 @@ function showBossVictory() {
 function winBoss() {
   if (bossDefeated) return;
   bossDefeated = true;
+  logPacingEvent("bossWin"); // SB-045 win path
   const b = bossApi();
   if (b) {
     b.hp01 = 0;
@@ -2399,7 +2516,10 @@ function updateBoss(dt) {
   if (!b) return;
   if (mode !== "storm" || bossDefeated) b.active = false; // gating main controls
   if (heroInvulnT > 0) heroInvulnT = Math.max(0, heroInvulnT - dt);
-  const engaged = mode === "storm" && !bossDefeated && (!!b.active || bossDistance() < 90);
+  // SB-045: the boss gate must be open before proximity alone can engage the
+  // HUD/fight; the arena edge (b.active) is the world's own arming edge.
+  const gateOpen = !!(world?.pacing && world.pacing.bossGate);
+  const engaged = mode === "storm" && !bossDefeated && (!!b.active || (gateOpen && bossDistance() < 90));
   bossEngage(engaged);
   if (!bossDefeated && Number.isFinite(b.hp01) && b.hp01 <= 0) { winBoss(); return; }
   checkBossStrike();
@@ -2437,7 +2557,7 @@ function disarmBoss() {
 function resetBossFight() {
   disarmBoss();
   bossDefeated = false;
-  bossHits = 0; bossSlamsInside = 0; bossSlamsOutside = 0; bossPhaseEvents = 0;
+  bossHits = 0; bossSlamsInside = 0; bossSlamsOutside = 0; bossPhaseEvents = 0; bossSlamBlocked = 0;
   heroInvulnT = 0; phaseGradeKick = 0;
   strikeQueued = false; strikeCycle = 0; strikeKind = null; strikeHitDone = true;
   bossFill01 = -1; bossPipsShown = 0;
@@ -2684,7 +2804,8 @@ function updateStorm(dt) {
   // 74, same edge the rain splashes use), 0 elsewhere; eased so the ambience
   // swells as you cross in instead of popping.
   const inBand = hero.position.x > 74;
-  const target = mode === "storm" || inBand ? 1 : 0;
+  // SB-045: once the storm-front beat fires the front is here, even in the core.
+  const target = mode === "storm" || pacing.stormFront || inBand ? 1 : 0;
   stormLevel += (target - stormLevel) * (1 - Math.exp(-1.6 * Math.max(0, dt)));
   if (Math.abs(stormLevel - lastStormSet) > 0.001) {
     lastStormSet = stormLevel;
@@ -2840,8 +2961,9 @@ function frame() {
     updatePhotoCamera();
   } else if (state === "playing") {
     dynResObserve(dynForcedMs ?? rawDt * 1000); // SB-012: sustained-dt tier steps (mobile cap only)
-    elapsed += dt;
-    timeLeft -= dt;
+    elapsed += dt * qaClockRate;
+    timeLeft -= dt * qaClockRate;
+    applyPacing(); // SB-045: fire the encounter beats the clock just passed
     if (timeLeft <= 0) { timeLeft = 0; endRun(); }
     if (featherHintOn && (stats.rings >= 1 || elapsed > 6)) hideFeatherHint(); // SB-012: learned by ring 1 (or 6s)
     updateLink(dt);      // SB-044: link window decay
@@ -2856,6 +2978,7 @@ function frame() {
     if (input.brake) hero.velocity.multiplyScalar(Math.exp(-BRAKE_ASSIST * dt));
     dashQueued = false;
     world.update(dt, t, hero.position);
+    notePacingProgress(); // SB-045: first-smash / first-pursuer evidence
     updateBoss(dt); // SB-037: engagement edges, strike contact, slam/phase reactions
     updateHazards(); // SB-020: reads world.hazards || [] (Storm Rush only)
     updatePursuers(dt); // SB-023 x SB-027: warn / hit / dodge reactions
@@ -2910,6 +3033,8 @@ try {
     getMode: () => mode,
     getStorm: () => ({
       mode, timeLeft, hits: stormHits, nears: stormNears, flashes: stormFlashes, last: lastHazard,
+      blocked: stormBlocked, // SB-045: strikes that could not hurt (unarmed/offscreen)
+      blockedUnarmed: stormBlockedUnarmed, blockedOffscreen: stormBlockedOffscreen,
       active: (() => { try { return (world.hazards || []).length; } catch { return 0; } })(),
       flashOn: lastFlashAt >= 0 && elapsed - lastFlashAt < 0.3,
       lastFlashAt, lastFlashIntensity,
@@ -3076,6 +3201,29 @@ try {
           : el.getClientRects().length > 0)).map((el) => el.id || el.className);
       },
       steerSource: () => lastSteerSource,
+      // SB-045 pacing harness hooks: drive one beat without waiting on the
+      // clock, force a pursuit spawn, and read the view test the fairness gate
+      // uses (so a harness can prove an offscreen threat cannot pay damage).
+      setPacing: (p) => {
+        const live = world.setPacing(p);
+        if (p && typeof p === "object") {
+          for (const k of ["stormFront", "pair", "bossGate"]) if (p[k] !== undefined) pacing[k] = !!p[k];
+        }
+        return { ...live };
+      },
+      spawnPursuer: () => {
+        try { world._firstSmash = true; world._pursuerTimer = 0; } catch { return false; }
+        return true;
+      },
+      onscreen: (pos) => {
+        if (!pos) return false;
+        const v = Array.isArray(pos) ? new THREE.Vector3().fromArray(pos) : new THREE.Vector3(pos.x, pos.y, pos.z);
+        return threatOnScreen(v);
+      },
+      setClockRate: (n) => {
+        qaClockRate = Math.max(0.1, Math.min(60, Number(n) || 1));
+        return qaClockRate;
+      },
     },
     // SB-028 QA: flight state, camera collision audit, pointer-lock aim, renderer quality.
     getFlight: () => ({
@@ -3123,6 +3271,7 @@ try {
     getPursuer: () => ({
       active: (() => { try { return (world.pursuers || []).length; } catch { return 0; } })(),
       warns: pursuerWarns, hits: pursuerHits, dodges: pursuerDodges,
+      blocked: pursuerBlocked, blockedGrace: pursuerBlockedGrace, blockedOffscreen: pursuerBlockedOffscreen, lastHit: pursuerLastHit, // SB-045 fairness reads
       hitCd: pursuerHitCd, warnCd: pursuerWarnCd,
       warnedIds: [...pursuerWarnedAt.keys()], dodgedIds: [...pursuerDodgeIds],
       warningOn: !!els.pursuerWarning?.classList.contains("on"),
@@ -3160,6 +3309,23 @@ try {
       steer: { x: steer.mx, y: steer.my, z: steer.mz },
       dynRes: { tier: dynTier, tiers: [...DYN_TIERS], pixelRatio: renderer.getPixelRatio(), cap: pixelRatioCap() },
     }),
+    // SB-045 QA: the encounter timeline (beats fired, timestamp log, teaching
+    // gate evidence, boss gate visibility and the arena the boss fights in).
+    getPacing: () => ({
+      elapsed, mode, seconds: modeDef().seconds, clockRate: qaClockRate,
+      schedule: (PACING_BEATS[mode] || PACING_BEATS.classic).map((b) => ({ ...b })),
+      beats: { ...pacing }, cursor: pacingCursor,
+      log: pacingLog.map((e) => ({ ...e })),
+      firstSmash: !!world?._firstSmash,
+      pursuers: (world?.pursuers || []).length,
+      gateVisible: !!(world?._gatewayMesh && world._gatewayMesh.visible),
+      beaconVisible: !!(world?._beaconMesh && world._beaconMesh.visible),
+      arena: world?.boss?.arena ? { ...world.boss.arena } : null,
+      boss: {
+        active: !!world?.boss?.active, engaged: bossEngaged, defeated: bossDefeated,
+        hp01: world?.boss?.hp01, phase: world?.boss?.phase,
+      },
+    }),
     // SB-037 QA: the Storm Warden fight surface. Read everything the acceptance
     // harness checks (HUD, hp, phase pips, slam outcomes, VFX/audio wiring) and
     // drive the fight without a 60s flight: warp, strike, set hp, fake a slam.
@@ -3182,6 +3348,7 @@ try {
         victoryShown: !!els.bossVictory && !els.bossVictory.hidden,
         strikes: bossWiring.strikes, hits: bossHits, lastStrike: strikeKind,
         slamsInside: bossSlamsInside, slamsOutside: bossSlamsOutside,
+        slamBlocked: bossSlamBlocked, gateOpen: !!(world?.pacing && world.pacing.bossGate),
         phaseEvents: bossPhaseEvents,
         invuln: heroInvulnT, phaseGradeKick,
         intensity: lastBossIntensity,
