@@ -174,8 +174,8 @@ button { font: inherit; color: inherit; }
   height: 100%;
   width: 0%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--ward), var(--comet), var(--crystal));
-  box-shadow: 0 0 12px rgba(255, 180, 94, 0.7);
+  background: repeating-linear-gradient(90deg, var(--comet) 0 5px, rgba(255, 180, 94, 0.15) 5px 8px);
+  box-shadow: 0 0 12px rgba(255, 180, 94, 0.55);
   transition: width 0.12s linear;
 }
 

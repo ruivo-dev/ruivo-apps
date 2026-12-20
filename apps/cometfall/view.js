@@ -376,9 +376,10 @@ export function createView(canvas, { bloom = true } = {}) {
     const shrink = (peg.alive ? 1 : 0) * (1 - pop) * ease;
     const glow = peg.glow ?? 0;
     const boost = 1 + glow * 3.4;
+    const kick = 1 + glow * 0.22;
     const base = peg.baseColor;
     const depth = Math.max(0.001, 0.62 * (1 - pop));
-    const pulse = peg.type === "warden" ? 1 + Math.sin(pegClock * 3.2) * 0.06 : 1;
+    const pulse = (peg.type === "warden" ? 1 + Math.sin(pegClock * 3.2) * 0.06 : 1) * kick;
 
     // Dark glass body.
     tmpPos.set(peg.x, peg.y, 0.32);

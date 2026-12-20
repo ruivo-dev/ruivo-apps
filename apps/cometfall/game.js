@@ -244,7 +244,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
   /** A comet that falls through the moving vault gate is refunded. */
   function drainBall(ball) {
     const atMouth = !ball || ball.y < BOARD.minY + 0.6;
-    const inGate = ball && Math.abs(ball.x - state.gateX) < 1.0;
+    const gap = ball ? Math.abs(ball.x - state.gateX) : Infinity;
+    const inGate = gap < 1.0;
     if (atMouth && inGate && state.gateCatches > 0) {
       state.gateCatches -= 1;
       state.comets += 1;
@@ -259,6 +260,13 @@ export function createGame({ view, ui, audio, save, onSave }) {
       audio.upgrade();
       pushHUD();
       return;
+    }
+    if (atMouth && ball) {
+      // The gate is a skill target: say why a near miss did not pay.
+      const spot = view.project(ball.x, BOARD.minY + 0.2);
+      if (state.gateCatches <= 0 && gap < 1.6) ui.popup("gate spent", spot.x, spot.y, "");
+      else if (gap < 2.6) ui.popup("so close", spot.x, spot.y, "");
+      view.ring(ball.x, BOARD.minY + 0.1, state.gateCatches > 0 ? 0x7d8ce8 : 0x4a4f70, { size: 0.8, life: 0.4 });
     }
     audio.drain();
   }
