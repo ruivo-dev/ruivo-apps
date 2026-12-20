@@ -190,6 +190,7 @@ if (mode !== "over" && !opts.mobile) {
   const before = await page.evaluate(() => window.cometfall.game.state.stageIndex);
   await page.keyboard.press("1");
   await page.waitForFunction((b) => window.cometfall.game.state.stageIndex > b, before, { timeout: 30000 });
+  await page.waitForFunction(() => window.cometfall.game.state.stage?.pegs.every((p) => (p.appear ?? 1) >= 1), null, { timeout: 30000 }).catch(() => {});
   await shot("flow-next-stage");
 }
 await page.evaluate(() => window.cometfall.game.debugOver());

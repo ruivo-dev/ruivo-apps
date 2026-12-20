@@ -134,10 +134,21 @@ export function bankRun(save, run) {
   save.bestStage = Math.max(save.bestStage, Math.round(run.stage ?? 0));
   save.bestCombo = Math.max(save.bestCombo, run.bestCombo ?? 1);
   if (run.daily) {
-    save.daily.date = run.dailyDate ?? save.daily.date;
-    save.daily.best = Math.max(save.daily.best, Math.round(run.score ?? 0));
+    const score = Math.round(run.score ?? 0);
+    if (save.daily.date !== run.dailyDate) {
+      save.daily.date = run.dailyDate ?? save.daily.date;
+      save.daily.best = score;
+    } else {
+      save.daily.best = Math.max(save.daily.best, score);
+    }
   }
   return { dust, record };
+}
+
+/** Local calendar day key, shared by the Daily Drop and the title screen. */
+export function todayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /** Stardust for a run: depth pays, score pays a little. */

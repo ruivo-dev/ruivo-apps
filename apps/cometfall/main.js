@@ -20,10 +20,9 @@ function boot() {
   const view = createView(canvas, { bloom: save.settings.bloom });
   const game = createGame({ view, ui, audio, save, onSave: () => persist(save) });
 
-  let unlocked = false;
   function unlock() {
-    if (unlocked) return;
-    unlocked = true;
+    // The audio module is idempotent: it resumes a suspended context, which
+    // matters on iOS where the first gesture may not be enough.
     audio.unlock();
   }
 

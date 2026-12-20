@@ -7,7 +7,7 @@
 
 export function baseMods(perks = {}) {
   return {
-    extraComets: perks.core ?? 0,
+    extraComets: 0,
     nudgeMax: 3 + (perks.tilt ?? 0),
     scoreMult: 1 + 0.06 * (perks.lens ?? 0),
     multiball: 0.08 * (perks.twin ?? 0),
@@ -85,8 +85,8 @@ export const UPGRADES = [
     icon: "✧",
     rarity: "rare",
     max: 2,
-    desc: "Keep half your combo when a comet drains.",
-    apply: (m) => { m.comboKeep += 0.5; },
+    desc: "Keep 25% more of your combo when a comet drains.",
+    apply: (m) => { m.comboKeep += 0.25; },
   },
   {
     id: "magnet",
@@ -166,7 +166,7 @@ export const UPGRADES = [
     icon: "≋",
     rarity: "epic",
     max: 2,
-    desc: "12% chance a peg hit repeats itself.",
+    desc: "12% chance a peg hit resonates for 60% extra score.",
     apply: (m) => { m.echo += 0.12; },
   },
   {

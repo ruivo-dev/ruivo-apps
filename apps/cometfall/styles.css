@@ -5,7 +5,7 @@
   --void-2: #0a0d22;
   --ink: #eef1ff;
   --muted: #9aa3c7;
-  --dim: #616b93;
+  --dim: #8b93b8;
   --line: rgba(160, 176, 255, 0.16);
   --glass: rgba(10, 13, 34, 0.62);
   --glass-2: rgba(16, 20, 48, 0.78);
@@ -411,9 +411,13 @@ button { font: inherit; color: inherit; }
   display: none;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   text-align: center;
   padding: 24px;
+  overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   pointer-events: auto;
   background:
     radial-gradient(80% 60% at 50% 45%, rgba(6, 7, 20, 0.55), rgba(5, 6, 15, 0.9) 80%);

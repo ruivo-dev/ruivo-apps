@@ -183,6 +183,33 @@ export function generateStage(index, rng) {
     flash: 0,
   }));
 
+  if (boss) {
+    // One big eye in the middle, ringed by guard wards. Clear a small arena
+    // around them so nothing overlaps or squeezes the comet.
+    const eye = {
+      id: pegs.length, x: 0, y: -0.2, r: 0.72, type: "warden", hp: 6, maxHp: 6,
+      alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
+    };
+    pegs.push(eye);
+    const guards = [];
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2 + rand();
+      const guard = {
+        id: pegs.length, x: Math.cos(a) * 1.9, y: -0.2 + Math.sin(a) * 2.2, r: PEG_R * 1.15,
+        type: "guard", hp: 2, maxHp: 2, alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
+      };
+      pegs.push(guard);
+      guards.push(guard);
+    }
+    const bossPegs = [eye, ...guards];
+    for (let i = pegs.length - 1; i >= 0; i -= 1) {
+      const p = pegs[i];
+      if (bossPegs.includes(p)) continue;
+      if (bossPegs.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < b.r + p.r + 0.06)) pegs.splice(i, 1);
+    }
+    pegs.forEach((p, index) => { p.id = index; });
+  }
+
   // Low pegs get fewer decorate roles so a ward is never glued to the drain.
   const playable = pegs.filter((p) => p.y < Y_MAX - 0.4 && p.y > Y_MIN + 0.4);
 
@@ -203,27 +230,11 @@ export function generateStage(index, rng) {
   };
 
   const wardCount = boss ? 2 : Math.min(6, 1 + Math.ceil(stage / 2));
-  const wardHp = boss ? 1 : 1 + Math.floor(stage / 8);
+  const wardHp = boss ? 1 : 1 + Math.floor(stage / 10);
   const wards = take(wardCount, null, boss ? 2.6 : 1.8);
   for (const p of wards) {
     p.r = PEG_R * 1.35;
     dress(p, "ward", wardHp);
-  }
-
-  if (boss) {
-    // One big eye in the middle, ringed by guard wards.
-    const eye = {
-      id: pegs.length, x: 0, y: -0.2, r: 0.72, type: "warden", hp: 6, maxHp: 6,
-      alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
-    };
-    pegs.push(eye);
-    for (let i = 0; i < 6; i += 1) {
-      const a = (i / 6) * Math.PI * 2 + rand();
-      pegs.push({
-        id: pegs.length, x: Math.cos(a) * 1.9, y: -0.2 + Math.sin(a) * 2.2, r: PEG_R * 1.15,
-        type: "guard", hp: 2, maxHp: 2, alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
-      });
-    }
   }
 
   const crystals = take(stage >= 2 ? 3 + Math.min(5, stage) : 2, null, 1.4);

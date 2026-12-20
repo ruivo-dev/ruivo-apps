@@ -6,6 +6,8 @@
  * It never owns game state - it renders what game.js hands it.
  */
 
+import { todayKey } from "./meta.js";
+
 const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen"];
 
 export function createUI() {
@@ -42,9 +44,26 @@ export function createUI() {
 
   const last = {};
   let draftPick = null;
+  let lastFocus = null;
 
   function openScreen(id) {
     for (const s of SCREENS) $(s)?.classList.toggle("open", s === id);
+    const screen = id ? $(id) : null;
+    const covering = Boolean(screen);
+    // Keep the HUD out of the tab order while a dialog is up.
+    for (const el of [refs.hud, refs.sideRail, refs.bottomBar, refs.bossBar]) {
+      if (el) el.inert = covering;
+    }
+    if (covering) {
+      if (!lastFocus || lastFocus === document.body) lastFocus = document.activeElement;
+      requestAnimationFrame(() => {
+        const target = screen.querySelector("[data-autofocus], .card, button");
+        target?.focus({ preventScroll: true });
+      });
+    } else if (lastFocus && lastFocus.isConnected && lastFocus.offsetParent !== null) {
+      lastFocus.focus({ preventScroll: true });
+      lastFocus = null;
+    }
   }
   function closeScreens() {
     openScreen(null);
@@ -54,6 +73,7 @@ export function createUI() {
     for (const el of [refs.hud, refs.sideRail, refs.bottomBar]) {
       el?.classList.toggle("hidden", !visible);
     }
+    if (!visible) refs.bossBar?.classList.add("hidden");
   }
 
   function setHUD(s) {
@@ -106,7 +126,6 @@ export function createUI() {
     if (s.nudges !== last.nudges) {
       last.nudges = s.nudges;
       refs.nudgeCount.textContent = s.nudges;
-      refs.nudgeBtn.disabled = s.nudges <= 0;
       refs.nudges.innerHTML = "";
       for (let i = 0; i < Math.min(6, s.nudges); i += 1) refs.nudges.appendChild(document.createElement("i"));
       if (s.nudges === 0) {
@@ -114,6 +133,10 @@ export function createUI() {
         spent.className = "spent";
         refs.nudges.appendChild(spent);
       }
+    }
+    if (s.canNudge !== last.canNudge) {
+      last.canNudge = s.canNudge;
+      refs.nudgeBtn.disabled = !s.canNudge;
     }
     if (s.buildKey !== last.buildKey) {
       last.buildKey = s.buildKey;
@@ -169,7 +192,8 @@ export function createUI() {
     $("best-stage").textContent = save.bestStage;
     $("title-dust").textContent = save.stardust;
     const daily = $("daily-btn");
-    if (save.daily.best) daily.textContent = `Daily drop · ${save.daily.best.toLocaleString("en-US")}`;
+    const fresh = save.daily.date === todayKey();
+    daily.textContent = fresh && save.daily.best ? `Daily drop · ${save.daily.best.toLocaleString("en-US")} ✓` : "Daily drop";
     openScreen("title-screen");
     setPlayChrome(false);
   }

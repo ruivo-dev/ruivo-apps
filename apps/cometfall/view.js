@@ -382,7 +382,7 @@ export function createView(canvas, { bloom = true } = {}) {
       peg.baseColor = baseColor(peg);
       peg.glow = 0;
       peg.popT = 0;
-      peg.appear = -((BOARD.maxY - peg.y) / (BOARD.maxY - BOARD.minY)) * 0.32;
+      peg.appear = -((BOARD.maxY - peg.y) / (BOARD.maxY - BOARD.minY)) * 0.22;
       writePeg(peg, i);
     }
     for (const mesh of pegMeshes) {
@@ -400,7 +400,7 @@ export function createView(canvas, { bloom = true } = {}) {
       const wasAppear = peg.appear ?? 1;
       if (peg.glow > 0) peg.glow = Math.max(0, peg.glow - dt * 5.5);
       if (!peg.alive && peg.popT < 1) peg.popT = Math.min(1, peg.popT + dt * 4.2);
-      if (wasAppear < 1) peg.appear = Math.min(1, wasAppear + dt * 3.2);
+      if (wasAppear < 1) peg.appear = Math.min(1, wasAppear + dt * 6);
       if (wasGlow > 0 || peg.glow !== wasGlow || wasPop !== peg.popT || wasAppear !== peg.appear || (!peg.alive && peg.popT < 1)) {
         writePeg(peg, i);
         dirty = true;
@@ -538,7 +538,8 @@ export function createView(canvas, { bloom = true } = {}) {
   function trail(ball, dt) {
     if (!ball?.alive) return;
     const speed = Math.hypot(ball.vx, ball.vy);
-    for (let i = 0; i < 4; i += 1) {
+    const motes = reduceMotion ? 2 : 4;
+    for (let i = 0; i < motes; i += 1) {
       spawnParticle({
         x: ball.x + (Math.random() - 0.5) * ball.r * 1.6,
         y: ball.y + (Math.random() - 0.5) * ball.r * 1.6,
@@ -605,7 +606,11 @@ export function createView(canvas, { bloom = true } = {}) {
 
   const size = new THREE.Vector2();
   renderer.getDrawingBufferSize(size);
-  const sceneRT = new THREE.WebGLRenderTarget(size.x, size.y, { type: targetType, depthBuffer: true });
+  const sceneRT = new THREE.WebGLRenderTarget(size.x, size.y, {
+    type: targetType,
+    depthBuffer: true,
+    samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+  });
   const brightRT = new THREE.WebGLRenderTarget(size.x / 2, size.y / 2, { type: targetType, depthBuffer: false });
   const blurA = new THREE.WebGLRenderTarget(size.x / 2, size.y / 2, { type: targetType, depthBuffer: false });
   const blurB = new THREE.WebGLRenderTarget(size.x / 2, size.y / 2, { type: targetType, depthBuffer: false });
@@ -686,9 +691,11 @@ export function createView(canvas, { bloom = true } = {}) {
   let shakeAmt = 0;
   let flashAmt = 0;
   let flashDecay = 4;
-  let reduceMotion = false;
+  let reduceMotion = typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
-  function setReducedMotion(on) { reduceMotion = Boolean(on); }
+  function setReducedMotion(on) {
+    reduceMotion = Boolean(on) || (typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
+  }
   function shake(amount) { shakeAmt = Math.max(shakeAmt, reduceMotion ? amount * 0.15 : amount); }
   function flash(amount, decay = 4) { flashAmt = Math.max(flashAmt, reduceMotion ? amount * 0.5 : amount); flashDecay = decay; }
 
@@ -727,7 +734,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
     // Slow motes so the empty board still breathes.
     dustClock += dt;
-    if (dustClock > 0.09) {
+    if (!reduceMotion && dustClock > 0.09) {
       dustClock = 0;
       spawnParticle({
         x: (Math.random() - 0.5) * 9.4,

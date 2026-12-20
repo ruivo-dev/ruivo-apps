@@ -79,10 +79,10 @@ export function stepBall(ball, pegs, dt, mods, emit) {
 
     const vn = ball.vx * nx + ball.vy * ny;
     if (vn < 0) {
-      const e = 0.88 * (mods.bounce ?? 1);
+      const e = Math.min(0.96, 0.88 * (mods.bounce ?? 1));
       ball.vx -= (1 + e) * vn * nx;
       ball.vy -= (1 + e) * vn * ny;
-      const kick = 1.15 * (mods.bounce ?? 1);
+      const kick = 1.15 * Math.min(1.2, mods.bounce ?? 1);
       ball.vx += nx * kick;
       ball.vy += ny * kick;
       // A hair of tangential friction keeps contacts from feeling weightless.

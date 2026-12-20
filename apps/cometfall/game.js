@@ -10,7 +10,7 @@ import { BOARD, BALL_R, PEG_COLORS } from "./constants.js";
 import { generateStage, wardsLeft, mulberry32, seedFromString } from "./stage.js";
 import { createBall, stepBall } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
-import { bankRun, runDust, buyPerk, PERKS } from "./meta.js";
+import { bankRun, runDust, buyPerk, PERKS, todayKey } from "./meta.js";
 
 const STEP = 1 / 120;
 
@@ -24,11 +24,6 @@ const BASE_SCORE = {
   prism: 65,
   heart: 55,
 };
-
-function todayKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 export function createGame({ view, ui, audio, save, onSave }) {
   const state = {
@@ -56,6 +51,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     clearTimer: 0,
     pausedFrom: null,
     metaFrom: "title",
+    lastOver: null,
     ambientTimer: 0,
     tutorial: false,
   };
@@ -77,19 +73,21 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function pushHUD() {
     const warden = state.stage?.pegs.find((p) => p.type === "warden" && p.alive);
+    const playing = state.mode === "aim" || state.mode === "drop" || state.mode === "clear";
     ui.setHUD({
       score: state.score,
       stage: state.stageIndex,
       stageName: state.stage?.name ?? "",
       wards: state.stage ? wardsLeft(state.stage) : 0,
-      boss: warden ? warden.hp / warden.maxHp : 0,
+      boss: playing && warden ? warden.hp / warden.maxHp : 0,
       mult: multNow(),
       prism: state.prism > 0,
       combo: state.combo,
-      comboFill: (state.combo % 6) / 6,
+      comboFill: (state.combo % 4) / 4,
       comets: state.comets,
       jackpot: state.jackpot,
       nudges: state.nudges,
+      canNudge: state.mode === "drop" && state.nudges > 0,
       build: buildList(),
       buildKey: [...state.owned.entries()].map(([id, n]) => `${id}${n}`).join(","),
     });
@@ -109,7 +107,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.hitCount = 0;
     state.owned = new Map();
     state.mods = baseMods(save.perks);
-    state.comets = 6 + state.mods.extraComets;
+    state.comets = 6 + (save.perks.core ?? 0);
     state.timeScale = 1;
     state.acc = 0;
     state.clearTimer = 0;
@@ -142,6 +140,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.prism = 0;
     state.combo = 0;
     state.mult = 1;
+    if (state.stageIndex > 1) state.comets += state.mods.extraComets;
     state.mode = "aim";
     state.acc = 0;
     state.timeScale = 1;
@@ -243,19 +242,18 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   function chainZap(from) {
-    let best = null;
-    let bestD = Infinity;
-    for (const p of state.stage.pegs) {
-      if (!p.alive || p === from) continue;
-      const d = Math.hypot(p.x - from.x, p.y - from.y);
-      if (d < bestD) { bestD = d; best = p; }
+    const strikes = Math.max(1, state.mods.chain);
+    const targets = state.stage.pegs
+      .filter((p) => p.alive && p !== from)
+      .sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))
+      .slice(0, strikes);
+    for (const target of targets) {
+      view.burst(target.x, target.y, 0x9f7bff, { count: 8, speed: 5, size: 0.11, life: 0.4 });
+      target.glow = 1;
+      target.hp -= 1;
+      state.score += Math.round(30 * multNow() * state.mods.scoreMult);
+      if (target.hp <= 0) killPeg(target);
     }
-    if (!best) return;
-    view.burst(best.x, best.y, 0x9f7bff, { count: 8, speed: 5, size: 0.11, life: 0.4 });
-    best.glow = 1;
-    best.hp -= 1;
-    state.score += Math.round(30 * multNow() * state.mods.scoreMult);
-    if (best.hp <= 0) killPeg(best);
   }
 
   function killPeg(peg, depth = 0) {
@@ -303,12 +301,14 @@ export function createGame({ view, ui, audio, save, onSave }) {
       view.flash(0.07);
       view.shake(0.1);
       state.jackpot = Math.min(100, state.jackpot + 6);
+      checkJackpot();
     } else if (peg.type === "warden") {
       audio.wardBreak();
       view.flash(0.35, 2.5);
       view.shake(0.45);
       state.score += Math.round(2000 * multNow());
       state.jackpot = Math.min(100, state.jackpot + 25);
+      checkJackpot();
       ui.banner("Warden broken", "★");
     }
 
@@ -374,7 +374,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function endShot() {
     // The combo cools rather than dies, so a stage can build a real multiplier.
-    state.combo = Math.floor(state.combo * (0.5 + state.mods.comboKeep));
+    state.combo = Math.floor(state.combo * Math.min(1, 0.5 + state.mods.comboKeep));
     state.mult = multNow();
     state.balls = [];
     state.timeScale = 1;
@@ -407,8 +407,19 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   function showDraft() {
-    state.mode = "draft";
     const cards = draft(state, state.rng);
+    if (!cards.length) {
+      // Every force is mastered: pay the run out and keep descending.
+      const windfall = 500 * state.stageIndex;
+      state.score += windfall;
+      state.comets += 2;
+      state.stageIndex += 1;
+      ui.banner("Vault overflow", `+${windfall} · +2 comets`);
+      ui.toast("Every force mastered: the vault pays out", 2400);
+      startStage();
+      return;
+    }
+    state.mode = "draft";
     ui.showDraft(cards, state.owned, pickUpgrade);
   }
 
@@ -437,8 +448,17 @@ export function createGame({ view, ui, audio, save, onSave }) {
       dailyDate: state.dailyDate,
     });
     persist();
+    const summary = {
+      score: state.score,
+      stage: state.stageIndex,
+      combo: state.bestCombo,
+      dust: result.dust,
+      record: result.record,
+      daily: state.daily,
+    };
+    state.lastOver = summary;
     ui.setPlayChrome(false);
-    ui.showGameOver({ score: state.score, stage: state.stageIndex, combo: state.bestCombo, dust: result.dust, record: result.record, daily: state.daily });
+    ui.showGameOver(summary);
     audio.gameOver();
     audio.stopMusic();
     pushHUD();
@@ -492,9 +512,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (state.metaFrom === "pause") {
       state.mode = "pause";
       ui.showPause(save.settings);
-    } else if (state.metaFrom === "over") {
+    } else if (state.metaFrom === "over" && state.lastOver) {
       state.mode = "over";
-      ui.showTitle(save);
+      ui.showGameOver(state.lastOver);
     } else {
       state.mode = "title";
       ui.showTitle(save);
