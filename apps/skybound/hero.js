@@ -1,12 +1,27 @@
-// SB-002 owns this file. Contract: docs/skybound-design.md
-// Spring-damper flight model + procedural hero + verlet cape (8x6, pinned at shoulders).
+// SB-002/SB-051 own this file. Contract: docs/skybound-design.md
+// Spring-damper flight model + procedural hero + verlet cape (8x4 twin tails,
+// pinned at shoulders). Forward is -Z world (camera behind hero at +Z).
+// SB-043 input is the frozen §2.2 contract {ix, iy, boost, brake, dash(edge)} -
+// screen-space intent. upgrades = multipliers set by main from meta (thrust
+// scales thrust accel + cruise cap; dash divides cooldown and boosts impulse).
+//
+// --- SB-051 ACTION-VERB CONTRACT (frozen; main wires it in SB-053) ----------
+//   hero.grounded   read-only bool. True while main keeps reporting contact
+//                   via land() and no jump has taken off since.
+//   hero.jump()     request take-off. Returns true if it started, false when
+//                   airborne (outside coyote time) or during hitstop.
+//   hero.land()     main: "ground contact this frame". Call it every grounded
+//                   frame; hero auto-releases after GROUND_TIMEOUT without a
+//                   call, so running off a roof returns to flight by itself.
+//   hero.pose       read-only "fly" | "land" | "run" | "jump" (automatic).
+// Ground detection stays in main (world.collideSphere knows rooftops); the
+// hero owns the animation and its own vertical spring while grounded.
+// Action poses layer over every existing contract:
+// position/velocity/dashReady01/upgrades/onEvent/playStrike/strikeContact/
+// hitstop/playVictory keep their exact meaning.
 // SB-036: combat moves on the same rig - playStrike("punch"|"kick"|"dive") with
 // windup/contact/recover easing, a one-shot strikeContact window, hitstop(ms)
 // that holds the pose while the cape keeps flowing, and a 3-hit chain.
-// Forward is -Z world (camera behind hero at +Z). SB-043 input is the frozen
-// §2.2 contract {ix, iy, boost, brake, dash(edge)} - screen-space intent.
-// upgrades = multipliers set by main from meta
-// (thrust scales thrust accel + cruise cap; dash divides cooldown and boosts impulse).
 import * as THREE from "./three.module.min.js";
 import { HeroModel } from "./hero-model.js";
 
@@ -50,6 +65,23 @@ const WALL_HIT_COOLDOWN = 0.4;
 // SB-024 stunts: readable animation layered on the SB-022 rig.
 const BARREL_DUR = 0.35;           // dash barrel roll: one eased revolution, seconds
 const VICTORY_RATE = 8;            // additive victory pose blend rate (1/s)
+
+// --- SB-051 ground verbs -----------------------------------------------------
+// Main owns ground detection; hero owns what a touchdown/take-off looks like
+// and the vertical spring that keeps a grounded hero planted on the roof.
+const GROUND_TIMEOUT = 0.14;       // s without land() before grounded releases
+const COYOTE_TIME = 0.10;          // s after leaving ground that jump() still works
+const JUMP_GRACE = 0.16;           // s after jump() where land() calls are ignored
+const JUMP_IMPULSE = 12.5;         // u/s vertical take-off
+const JUMP_POSE_DUR = 0.42;        // s the jump pose reads after take-off
+const LAND_POSE_DUR = 0.20;        // s the land pose reads before run takes over
+const LAND_SQUASH_DECAY = 3.4;     // squash units per second
+const RUN_SPEED = 16;              // u/s ground cruise
+const RUN_BOOST = 1.35;
+const RUN_BRAKE = 0.45;
+const RUN_ACCEL = 9;               // 1/s horizontal spring toward the run target
+const GROUND_SPRING = 22;          // 1/s vertical spring that plants the feet
+const POSE_RATE = 14;              // 1/s blend into an action pose
 
 // --- SB-036 combat moves -----------------------------------------------------
 // A strike is a short keyed pose over the flight pose: anticipation -> contact
@@ -150,6 +182,19 @@ export class Hero {
     this._victoryOn = false;       // game-over pose requested via playVictory()
     this._victory = 0;             // 0..1 eased blend of the additive victory pose
 
+    // --- SB-051 ground-verb state (all predeclared; update stays zero-alloc) ---
+    this._grounded = false;       // last contact state (see the contract above)
+    this._lastGroundAt = -Infinity; // this._time of the last land() call
+    this._jumpT = Infinity;       // s since the last take-off
+    this._landT = Infinity;       // s since the last touchdown
+    this._squash = 0;             // 0..1 landing squash (visual only)
+    this._stretch = 0;            // 0..1 take-off stretch (visual only)
+    this._runPhase = 0;           // run-cycle phase
+    this._runBlend = 0;           // 0..1 eased pose weights
+    this._landBlend = 0;
+    this._jumpBlend = 0;
+    this._poseName = "fly";       // "fly" | "land" | "run" | "jump"
+
     // --- SB-036 combat state (all predeclared: strikes never add own fields) ---
     this._strikeKind = null;       // active "punch" | "kick" | "dive" or null
     this._strikeT = 0;             // seconds into the active strike (frozen in hitstop)
@@ -199,6 +244,46 @@ export class Hero {
 
   get dashReady01() {
     return this._dashCd > 0 ? clamp(1 - this._dashT / this._dashCd, 0, 1) : 1;
+  }
+
+  // --- SB-051 action verbs ---------------------------------------------------
+  // Ground contact is main's job (it has the world colliders); these three are
+  // the whole hero side of the contract. grounded/pose are read-only getters.
+  get grounded() { return this._grounded; }
+
+  get pose() { return this._poseName; }
+
+  // main: "I have ground contact this frame" - idempotent, call every frame.
+  // The first call after air starts the landing; later calls just keep the
+  // contact alive (running off a roof = no calls = flight resumes).
+  land() {
+    if (this._jumpT < JUMP_GRACE) return; // still leaving the roof
+    this._lastGroundAt = this._time;
+    if (this._grounded) return;
+    this._grounded = true;
+    this._landT = 0;
+    const impact = clamp(-this.velocity.y / 16, 0, 1);
+    this._squash = Math.max(this._squash, 0.45 + impact * 0.55);
+    this._stretch = 0;
+    this._jumpT = Infinity;
+  }
+
+  // Request take-off. True when the jump started; false when airborne or held
+  // by hitstop. Main calls this on Space/up while hero.grounded.
+  jump() {
+    if (this._hitstopT > 0) return false;
+    const canJump = this._grounded || (this._time - this._lastGroundAt) <= COYOTE_TIME;
+    if (!canJump) return false;
+    this._grounded = false;
+    this._lastGroundAt = -Infinity; // no coyote re-jump off your own take-off
+    this._jumpT = 0;
+    this._landT = Infinity;
+    this._squash = 0;
+    this._stretch = 1;
+    this.velocity.y = Math.max(this.velocity.y, JUMP_IMPULSE);
+    this._pitch = Math.max(this._pitch, 0.22); // nose up: readable take-off
+    this._pitchIdleT = 0;
+    return true;
   }
 
   // SB-024: additive victory pose for the game-over screen (arms up, gentle
@@ -390,27 +475,33 @@ export class Hero {
     geo.setIndex(tris);
     // Per-vertex gradient (hot coral at the pins -> deep ember at the tips) so
     // the tails read as cloth with depth instead of two flat boards.
+    // Comic-ink cape: hot red at the pins falls to a deep ember at the tips.
     const colors = new Float32Array(n * 3);
     for (let r = 0; r < CAPE_ROWS; r++) for (let c = 0; c < CAPE_COLS; c++) {
       const i = r * CAPE_COLS + c, rf = r / (CAPE_ROWS - 1);
-      colors[i * 3] = 0.92 - 0.42 * rf;
-      colors[i * 3 + 1] = 0.36 - 0.26 * rf;
-      colors[i * 3 + 2] = 0.26 - 0.18 * rf;
+      colors[i * 3] = 1.0 - 0.46 * rf;
+      colors[i * 3 + 1] = 0.30 - 0.22 * rf;
+      colors[i * 3 + 2] = 0.20 - 0.14 * rf;
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff, vertexColors: true, emissive: 0x5a1208, emissiveIntensity: 0.45,
-      roughness: 0.8, side: THREE.DoubleSide,
+    // Toon-banded cloth (3 steps) with an ink terminator at grazing angles: the
+    // tails get a drawn black edge without a second outline draw call.
+    const ramp = new Uint8Array([77, 77, 77, 255, 168, 168, 168, 255, 255, 255, 255, 255]);
+    const rampTex = new THREE.DataTexture(ramp, 3, 1, THREE.RGBAFormat);
+    rampTex.minFilter = rampTex.magFilter = THREE.NearestFilter;
+    rampTex.generateMipmaps = false;
+    rampTex.needsUpdate = true;
+    const mat = new THREE.MeshToonMaterial({
+      color: 0xffffff, vertexColors: true, emissive: 0x3a0a06, emissiveIntensity: 0.5,
+      gradientMap: rampTex, side: THREE.DoubleSide,
     });
-    // Same warm fresnel as the shell so the tails stay the brightest silhouette
-    // edge against the city (0 extra passes, no extra draw call).
     mat.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-        float capeRim = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.6);
-        totalEmissiveRadiance += vec3(1.0, 0.72, 0.55) * capeRim * 1.2;`);
+      shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+        float capeEdge = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.4);
+        diffuseColor.rgb *= 1.0 - capeEdge * 0.85;`);
     };
-    mat.customProgramCacheKey = () => "nova-cape-v3";
+    mat.customProgramCacheKey = () => "nova-cape-ink";
     this._capeMesh = new THREE.Mesh(geo, mat);
     this._capeMesh.frustumCulled = false;
     scene.add(this._capeMesh);
@@ -564,6 +655,12 @@ export class Hero {
     this._barrelT = 0; this._barrelDir = 1;
     this._turnRate = 0;
     this._victoryOn = false; this._victory = 0;
+    // SB-051: a new run starts airborne - no stale ground contact, no squash.
+    this._grounded = false; this._lastGroundAt = -Infinity;
+    this._jumpT = Infinity; this._landT = Infinity;
+    this._squash = 0; this._stretch = 0; this._runPhase = 0;
+    this._runBlend = 0; this._landBlend = 0; this._jumpBlend = 0;
+    this._poseName = "fly";
     this._heroModel.reset();
     // SB-036: drop any strike/chain/hitstop so a new run starts neutral.
     this._strikeKind = null; this._strikeT = 0; this._strikeW = 0;
@@ -594,6 +691,27 @@ export class Hero {
     }
     this._poseTime += dt; // pose clock: frozen by hitstop, drives limb animation
     this._updateStrike(dt);
+
+    // --- SB-051 ground bookkeeping -----------------------------------------
+    // Main owns contact, but the release must be automatic: a main that
+    // reports land() once per touchdown (the common pattern) leaves the hero
+    // grounded while a cheap downward probe still finds floor under it.
+    // No world to probe (unit harness) -> fall back to the report timeout.
+    if (this._grounded && this._time - this._lastGroundAt > GROUND_TIMEOUT) {
+      if (world) {
+        this._probePos.copy(this.position);
+        this._probePos.y -= 1.05;
+        if (!world.collideSphere(this._probePos, 0.30, this._probeNormal)) this._grounded = false;
+      } else {
+        this._grounded = false;
+      }
+    }
+    this._jumpT += dt;
+    this._landT += dt;
+    this._squash = Math.max(0, this._squash - dt * LAND_SQUASH_DECAY * (0.6 + this._squash));
+    this._stretch = Math.max(0, this._stretch - dt * 4.5);
+    const grounded = this._grounded;
+
     // --- SB-043 flight v4: screen-space intent -> proportional yaw/pitch -----
     // Reads ONLY the frozen §2.2 contract: ix, iy, boost, brake, dash.
     const ix = clamp(input?.ix || 0, -1, 1);
@@ -632,6 +750,9 @@ export class Hero {
       }
     }
     this._pitch = clamp(this._pitch, -PITCH_LIMIT_DOWN, PITCH_LIMIT_UP);
+    // On the ground the nose levels out: running is upright, the jump keeps
+    // whatever take-off pitch it was given.
+    if (grounded) this._pitch += (0 - this._pitch) * dampRate(12, dt);
     this._smx += (ix - this._smx) * dampRate(18, dt);
     this._smy += (iy - this._smy) * dampRate(18, dt);
     const cp = Math.cos(this._pitch);
@@ -679,9 +800,23 @@ export class Hero {
     // weight + wing lift (at cruise, lift ≈ gravity: level flight holds altitude),
     // and a hover assist that settles the bounce when the stick is centred
     let speed = v.length();
-    v.y -= GRAVITY_LITE * dt;
-    v.y += Math.min(GRAVITY_LITE, speed * 0.1) * dt;
-    if (Math.abs(iy) < 0.05 && Math.abs(this._pitch) < 0.08) v.y -= v.y * 1.4 * dt;
+    if (grounded) {
+      // SB-051: main owns ground contact; hero's vertical spring plants the
+      // feet (kills fall energy, never lifts off) and the flat run target
+      // drives the rooftop stride with the same intent vector.
+      v.y += (0 - v.y) * dampRate(GROUND_SPRING, dt);
+      const runTarget = RUN_SPEED * (boost ? RUN_BOOST : brake ? RUN_BRAKE : 1);
+      this._tmp2.set(this.forward.x, 0, this.forward.z);
+      const fl = this._tmp2.length() || 1;
+      this._tmp2.multiplyScalar(runTarget / fl);
+      const runK = dampRate(RUN_ACCEL, dt);
+      v.x += (this._tmp2.x - v.x) * runK;
+      v.z += (this._tmp2.z - v.z) * runK;
+    } else {
+      v.y -= GRAVITY_LITE * dt;
+      v.y += Math.min(GRAVITY_LITE, speed * 0.1) * dt;
+      if (Math.abs(iy) < 0.05 && Math.abs(this._pitch) < 0.08) v.y -= v.y * 1.4 * dt;
+    }
     speed = v.length();
     if (speed > HARD_MAX) v.multiplyScalar(HARD_MAX / speed);
 
@@ -732,8 +867,12 @@ export class Hero {
     //     from the flight pitch), roll banked ∝ yaw rate ---
     const speedN = clamp(speed / CRUISE_SPEED, 0, 1);
     const smoothN = speedN * speedN * (3 - 2 * speedN);
-    const visTarget = clamp(-0.12 - 1.02 * smoothN + this._pitch * 0.85 + v.y * 0.01, -1.45, 0.55);
-    this._visPitch += (visTarget - this._visPitch) * dampRate(6, dt);
+    // SB-051: grounded = upright run with a forward lean, not the prone flight
+    // silhouette; airborne keeps the existing prone-with-speed curve.
+    const visTarget = grounded
+      ? clamp(-0.16 - 0.20 * smoothN + this._pitch * 0.35, -0.5, 0.15)
+      : clamp(-0.12 - 1.02 * smoothN + this._pitch * 0.85 + v.y * 0.01, -1.45, 0.55);
+    this._visPitch += (visTarget - this._visPitch) * dampRate(grounded ? 10 : 6, dt);
     const targetRoll = clamp(this._yawRate * BANK_GAIN - this._smx * 0.12, -0.95, 0.95);
     this._roll += (targetRoll - this._roll) * dampRate(7, dt);
 
@@ -746,6 +885,18 @@ export class Hero {
       const bp = 1 - this._barrelT / BARREL_DUR;
       barrel = this._barrelDir * bp * bp * (3 - 2 * bp) * Math.PI * 2;
     }
+
+    // --- SB-051 automatic pose pick + eased weights ------------------------
+    // land (short) -> run while grounded; jump (take-off window) -> fly.
+    const wantRun = grounded && this._landT >= LAND_POSE_DUR;
+    const wantLand = grounded && this._landT < LAND_POSE_DUR;
+    const wantJump = !grounded && this._jumpT < JUMP_POSE_DUR;
+    this._poseName = wantLand ? "land" : wantRun ? "run" : wantJump ? "jump" : "fly";
+    const pk = dampRate(POSE_RATE, dt);
+    this._runBlend += ((wantRun ? 1 : 0) - this._runBlend) * pk;
+    this._landBlend += ((wantLand ? 1 : 0) - this._landBlend) * pk;
+    this._jumpBlend += ((wantJump ? 1 : 0) - this._jumpBlend) * pk;
+    if (wantRun) this._runPhase += dt * clamp(7 + speed * 0.42, 7, 16);
 
     this.group.position.copy(this.position);
     this.group.rotation.set(this._visPitch, this._yaw, this._roll + barrel);
@@ -761,10 +912,22 @@ export class Hero {
   _updateHeroModel(dt, speedN, brake) {
     const hm = this._heroModel;
     if (!hm || !hm.active) return;
-    const state = brake ? "brake"
-      : (this._smy > 0.25 || this.velocity.y > 2.5) ? "climb"
-        : speedN > 0.18 ? "cruise" : "idle";
+    // SB-051: the action pose picks the clip family; the existing flight poses
+    // stay underneath for the fly state.
+    const pose = this._poseName;
+    const state = pose === "run" ? "cruise"
+      : pose === "jump" ? "climb"
+        : pose === "land" ? "brake"
+          : brake ? "brake"
+            : (this._smy > 0.25 || this.velocity.y > 2.5) ? "climb"
+              : speedN > 0.18 ? "cruise" : "idle";
     hm.setLocomotion(state, speedN);
+    hm.setActionPose(
+      this._squash,
+      this._stretch,
+      -0.12 * this._runBlend + 0.10 * this._jumpBlend,
+      Math.abs(Math.sin(this._runPhase)) * 0.035 * this._runBlend,
+    );
     hm.update(dt);
   }
 
@@ -796,8 +959,16 @@ export class Hero {
     if (this._strikeKind) { this._evalStrikePose(); sw = this._strikeW; }
     const S = this._spose;
 
-    this._body.position.y = (Math.sin(t * 2.1) * 0.05 * idle
-      + Math.sin(t * 2.6) * 0.07 * vic) * (1 - sw);
+    // --- SB-051 action pose weights (run / land / jump) ---------------------
+    const runB = this._runBlend, landB = this._landBlend, jumpB = this._jumpBlend;
+    const actW = clamp(runB + landB + jumpB, 0, 1);
+    const swing = Math.sin(this._runPhase);
+    const sq = this._squash;
+
+    this._body.position.y = ((Math.sin(t * 2.1) * 0.05 * idle
+      + Math.sin(t * 2.6) * 0.07 * vic) * (1 - sw)) * (1 - actW)
+      + Math.abs(swing) * 0.06 * runB - 0.22 * landB + 0.07 * jumpB;
+    this._body.scale.set(1 + 0.18 * sq, 1 - 0.24 * sq, 1 + 0.18 * sq);
 
     // --- arms: streamline / tuck / dive / bank / roll / victory ---
     const flap = Math.sin(t * 5.2) * 0.2 * idle;
@@ -827,6 +998,30 @@ export class Hero {
       armRZ += (S[P_ARZ] - armRZ) * sw;
       elbowRX += (S[P_ER] - elbowRX) * sw;
     }
+    // run: arms counter-swing the legs, elbows pumping; land: arms thrown wide;
+    // jump: both arms sweep up with the take-off.
+    if (runB > 0) {
+      armLX += (0.9 * swing - 0.15 - armLX) * runB;
+      armRX += (-0.9 * swing - 0.15 - armRX) * runB;
+      armLZ += (-0.12 - armLZ) * runB;
+      armRZ += (0.12 - armRZ) * runB;
+      elbowLX += (-0.95 - elbowLX) * runB;
+      elbowRX += (-0.95 - elbowRX) * runB;
+    }
+    if (landB > 0) {
+      armLX += (-0.35 - armLX) * landB;
+      armRX += (-0.35 - armRX) * landB;
+      armLZ += (-1.2 - armLZ) * landB;
+      armRZ += (1.2 - armRZ) * landB;
+      elbowLX += (-0.25 - elbowLX) * landB;
+      elbowRX += (-0.25 - elbowRX) * landB;
+    }
+    if (jumpB > 0) {
+      armLX += (1.9 - armLX) * jumpB;
+      armRX += (1.9 - armRX) * jumpB;
+      elbowLX += (-0.2 - elbowLX) * jumpB;
+      elbowRX += (-0.2 - elbowRX) * jumpB;
+    }
     this._armL.shoulder.rotation.set(armLX, 0, armLZ);
     this._armR.shoulder.rotation.set(armRX, 0, armRZ);
     this._armL.elbow.rotation.x = elbowLX;
@@ -845,6 +1040,26 @@ export class Hero {
       hipRX += (S[P_HR] - hipRX) * sw;
       kneeRX += (S[P_KR] - kneeRX) * sw;
     }
+    // run cycle: alternating stride with a bent trailing knee; land: deep
+    // two-foot crouch; jump: knees tuck up under the stretch.
+    if (runB > 0) {
+      hipLX += (0.95 * swing - hipLX) * runB;
+      hipRX += (-0.95 * swing - hipRX) * runB;
+      kneeLX += (-0.5 - 0.6 * Math.max(0, -swing) - kneeLX) * runB;
+      kneeRX += (-0.5 - 0.6 * Math.max(0, swing) - kneeRX) * runB;
+    }
+    if (landB > 0) {
+      hipLX += (-0.9 - hipLX) * landB;
+      hipRX += (-0.9 - hipRX) * landB;
+      kneeLX += (-1.55 - kneeLX) * landB;
+      kneeRX += (-1.55 - kneeRX) * landB;
+    }
+    if (jumpB > 0) {
+      hipLX += (-0.55 - hipLX) * jumpB;
+      hipRX += (-0.3 - hipRX) * jumpB;
+      kneeLX += (-1.4 - kneeLX) * jumpB;
+      kneeRX += (-1.1 - kneeRX) * jumpB;
+    }
     this._legL.hip.rotation.set(hipLX, 0, 0.07 * idle + 0.02 + climb * 0.06);
     this._legR.hip.rotation.set(hipRX, 0, -0.07 * idle - 0.02 - climb * 0.06);
     this._legL.knee.rotation.x = kneeLX;
@@ -859,12 +1074,19 @@ export class Hero {
       headY += (S[P_HEADY] - headY) * sw;
     }
     this._head.rotation.set(headX, headY, 0);
-    // SB-036: torso twist/lean sells the cross and the kick (zero when idle)
-    this._body.rotation.set(S[P_BODYX] * sw, S[P_TWIST] * sw, 0);
+    // SB-036: torso twist/lean sells the cross and the kick (zero when idle).
+    // SB-051: a running hero leans into the stride (rotation.x < 0 = forward).
+    this._body.rotation.set(
+      S[P_BODYX] * sw - 0.16 * runB - 0.10 * landB + 0.08 * jumpB,
+      S[P_TWIST] * sw,
+      0,
+    );
 
-    // jetpack exhaust: idle flicker, long trail at speed/dash, little victory flare
+    // jetpack exhaust: idle flicker, long trail at speed/dash, little victory
+    // flare; throttled down on foot (the rocket is not doing the running).
     const flick = 0.9 + Math.sin(t * 23) * 0.08 + Math.sin(t * 37 + 1.7) * 0.05;
-    const flame = (0.8 + speedN * 1.35 + rollT * 0.6 + vic * 0.3) * flick;
+    const flame = (0.8 + speedN * 1.35 + rollT * 0.6 + vic * 0.3) * flick
+      * (1 - 0.7 * actW);
     this._flameL.scale.set(1, flame, 1);
     this._flameR.scale.set(1, flame * 0.94, 1);
     if (this._visorMat) this._visorMat.emissiveIntensity = 1.05 + Math.sin(t * 3.1) * 0.12;
