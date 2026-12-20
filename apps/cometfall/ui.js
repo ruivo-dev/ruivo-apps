@@ -95,12 +95,19 @@ export function createUI() {
       refs.wards.textContent = s.wards;
     }
     if (s.mult !== last.mult || s.prism !== last.prism) {
+      const prev = last.mult ?? 1;
       last.mult = s.mult;
       last.prism = s.prism;
       refs.comboMult.textContent = `×${Number(s.mult.toFixed(1))}${s.prism ? " ◆" : ""}`;
       refs.comboMult.style.color = s.prism ? "var(--crystal)" : "";
       refs.comboWrap.classList.toggle("bump", s.mult > 1);
       setTimeout(() => refs.comboWrap.classList.remove("bump"), 130);
+      if (s.mult >= 2 && Math.floor(s.mult) > Math.floor(prev)) {
+        refs.comboWrap.classList.remove("milestone");
+        void refs.comboWrap.offsetWidth;
+        refs.comboWrap.classList.add("milestone");
+        setTimeout(() => refs.comboWrap.classList.remove("milestone"), 520);
+      }
     }
     if (s.comboFill !== last.comboFill) {
       last.comboFill = s.comboFill;

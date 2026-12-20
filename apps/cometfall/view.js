@@ -284,28 +284,32 @@ export function createView(canvas, { bloom = true } = {}) {
   const bead = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), emberMat);
   launcher.add(bead);
 
-  const guideMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: { uColor: { value: new THREE.Color().setRGB(1.8, 0.9, 0.32) } },
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-    `,
-    fragmentShader: /* glsl */ `
-      varying vec2 vUv;
-      uniform vec3 uColor;
-      void main() {
-        float fade = pow(vUv.y, 1.3) * 0.85;
-        float dash = step(0.35, fract(vUv.y * 10.0));
-        gl_FragColor = vec4(uColor, fade * dash);
-      }
-    `,
-  });
-  const guide = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 2.8), guideMat);
-  guide.position.set(0, BOARD.spawnY - 0.95, 0.6);
-  boardGroup.add(guide);
+  // Aim guide: a short dotted arc under real gravity, so the entry angle is
+  // honest instead of a generic straight line.
+  const AIM_DOTS = 16;
+  const aimGeo = new THREE.BufferGeometry();
+  const aimPositions = new Float32Array(AIM_DOTS * 3);
+  const aimColors = new Float32Array(AIM_DOTS * 3);
+  for (let i = 0; i < AIM_DOTS; i += 1) {
+    const k = 1 - i / AIM_DOTS;
+    aimColors[i * 3] = 1.8 * k;
+    aimColors[i * 3 + 1] = 1.0 * k;
+    aimColors[i * 3 + 2] = 0.4 * k;
+  }
+  aimGeo.setAttribute("position", new THREE.BufferAttribute(aimPositions, 3));
+  aimGeo.setAttribute("color", new THREE.BufferAttribute(aimColors, 3));
+  const aimArc = new THREE.Points(
+    aimGeo,
+    new THREE.PointsMaterial({
+      vertexColors: true,
+      size: 0.09,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  boardGroup.add(aimArc);
 
   // ---------- pegs ----------
   const pegGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, false);
@@ -847,13 +851,19 @@ export function createView(canvas, { bloom = true } = {}) {
   function setAim(x) {
     aim = x;
     launcher.position.x = x;
-    guide.position.x = x;
+    for (let i = 0; i < AIM_DOTS; i += 1) {
+      const t = (i + 1) * 0.045;
+      aimPositions[i * 3] = x;
+      aimPositions[i * 3 + 1] = BOARD.spawnY - 0.35 - 1.6 * t - 8.75 * t * t;
+      aimPositions[i * 3 + 2] = 0.6;
+    }
+    aimGeo.attributes.position.needsUpdate = true;
   }
 
   function setAiming(on) {
     aiming = on;
     launcher.visible = on;
-    guide.visible = on;
+    aimArc.visible = on;
   }
 
   const projVec = new THREE.Vector3();
