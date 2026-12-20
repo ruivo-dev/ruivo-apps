@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="SKYBOUND — fly a caped hero through a neon canyon city. Dash, smash, rescue, combo. Classic 90s and Storm Rush 60s runs in your browser.">
-  <meta name="theme-color" content="#0b1220">
+  <meta name="theme-color" content="#f6edda">
   <title>SKYBOUND · apps.ruivo.dev</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
@@ -19,7 +19,8 @@
       <span class="hud-score" id="score">0</span>
       <span class="hud-timer" id="timer">90s</span>
     </div>
-    <!-- SB-044 run contract: one line + a thin progress arc under the clock -->
+    <!-- SB-044 run contract: one line + a thin progress arc under the clock.
+         SB-052: restyled as a speech balloon rising from the reticle. -->
     <div class="hud-contract" id="contract-line">
       <span id="contract-text"></span>
       <i class="hud-contract-bar"><b id="contract-fill"></b></i>
@@ -56,6 +57,14 @@
   <button class="pause-fab" id="pause-fab" aria-label="Pause" type="button">II</button>
 
   <div id="pops" aria-hidden="true"></div>
+  <!-- SB-052 → SB-053 sound-effect burst contract (see styles.css §POW):
+       <div class="pow" data-word="POW!"> is the one canonical burst.
+       - data-word is the text, rendered by CSS (content: attr(data-word)).
+       - add .show to fire; remove it to reset (main re-adds after a reflow).
+       - optional data-tone="good|great|bad" recolours it. -->
+  <div class="pow-layer" aria-hidden="true">
+    <div class="pow" data-word="POW!" data-tone="great"></div>
+  </div>
 
   <!-- Touch controls: floating stick (left thumb) + boost/brake/dash/strike -->
   <div class="touch-controls" aria-hidden="false">
@@ -90,12 +99,19 @@
 
   <!-- ============ MENU / GAME OVER ============ -->
   <div class="overlay" id="overlay">
-    <div class="panel panel-menu">
-      <div class="brand">
+    <div class="panel panel-menu cover">
+      <div class="brand cover-masthead">
         <p class="brand-tag">NEON CANYON · FLIGHT TRIALS</p>
         <div class="logo logo-hero" role="img" aria-label="SKYBOUND">
           <span aria-hidden="true">S</span><span aria-hidden="true">K</span><span aria-hidden="true">Y</span><span aria-hidden="true">B</span><span aria-hidden="true">O</span><span aria-hidden="true">U</span><span aria-hidden="true">N</span><span aria-hidden="true">D</span>
         </div>
+        <p class="cover-meta" aria-hidden="true">
+          <span class="cm-issue">No. 11</span><span class="cm-dot">★</span>
+          <span class="cm-price">25¢</span><span class="cm-dot">★</span>
+          <span class="cm-approval">APPROVED BY THE SKY CODE</span>
+        </p>
+        <span class="cover-corner" aria-hidden="true"><b>11</b><i>SKYBOUND</i></span>
+        <span class="cover-burst" aria-hidden="true"><b>NOVA!</b><i>the rocket-caped kid</i></span>
       </div>
       <h1 id="overlay-title">Fly, hero.</h1>
       <p id="overlay-text">Thread the rings. Skim the towers.<br>90 seconds. Keep the link alive.</p>
@@ -130,7 +146,8 @@
       <div class="run-stats" id="run-stats" hidden></div>
 
       <!-- SB-044 results v2: huge score, ONE primary action (AGAIN), 3-card gear
-           pick, ghost splits, next-unlock bar. No shop, no stat wall, no shard math. -->
+           pick, ghost splits, next-unlock bar. No shop, no stat wall, no shard math.
+           SB-052: laid out as a comic panel grid. -->
       <div class="results-v2" id="results-v2" hidden>
         <p class="res-run" id="res-run">RUN 1</p>
         <div class="res-score" id="res-score">0</div>
@@ -185,6 +202,7 @@
         <span class="ctrl ctrl-touch">Touch · left thumb steers · right boost / brake / dash</span>
       </div>
       <p class="version-note" id="version-note"></p>
+      <div class="cover-barcode" aria-hidden="true"><i></i><span>0 11 052 990 25</span></div>
     </div>
   </div>
 
