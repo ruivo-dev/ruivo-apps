@@ -4,6 +4,14 @@ All notable Lumen Drift changes, newest first. The version shown on the game's
 intro screen comes from `apps/lumen-drift/version.js`, so bump both together
 when deploying.
 
+## 0.40.0 — 2026-12-20
+
+- Hero content, first slice (LD-068): field notes. Discovering a landmark or
+  structure leaves a deterministic line of lore in the save, paid once (+2
+  lumen) and toasted after the discovery message. Notes persist, merge across
+  devices with the cloud save and are counted in the hangar stats line.
+  `test-meta` covers payout-once, reload and merge; smoke passes.
+
 ## 0.39.0 — 2026-12-19
 
 - Progression depth (LD-068): hangar Upgrades tab with three lumen-bought,

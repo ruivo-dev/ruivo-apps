@@ -3324,6 +3324,26 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   // Flight, carry and storm rules never read this state (see meta.js).
   let equippedTrailHex = null;
   const trailTint = new THREE.Color();
+
+  // LD-068 field notes: discovering a landmark or structure leaves a line of
+  // lore in the save (paid once). The toast is delayed so it does not stomp
+  // the discovery message that just fired.
+  const FIELD_NOTES = [
+    "The valley remembers every light you carry.",
+    "Moss grows where the river once turned.",
+    "The shrines are older than the season they wear.",
+    "A warm wind means the storm is circling back.",
+    "Somewhere under the ridge, a bell is still ringing.",
+    "The flying houses tie themselves to the tallest stones.",
+    "Pilots say the sky beyond the summit is quiet.",
+    "Every postcard is a place that missed you.",
+  ];
+  function fieldNoteFor(id) {
+    const text = String(id || "");
+    let h = 0;
+    for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
+    return FIELD_NOTES[h % FIELD_NOTES.length];
+  }
   const meta = createMetaProgression({
     onLoadout: () => {
       applyMetaLoadout();
@@ -4371,6 +4391,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       online.markSaveDirty();
       if (found[i].bloom) blooms++;
       if (found[i].kind === "delivery") playDeliveryChime(found[i]);
+      if ((found[i].kind === "landmark" || found[i].kind === "structure") && found[i].id) {
+        const note = meta.collectFragment("note:" + found[i].id);
+        if (note) {
+          const line = fieldNoteFor(found[i].id);
+          setTimeout(() => meta.showToast("Field note \u00b7 +" + note.lumen, line), 1400);
+        }
+      }
       if (found[i].kind === "payout") {
         // LD-031: a bloomed chapter pays lights into the score chip.
         score += found[i].lights || 0;
