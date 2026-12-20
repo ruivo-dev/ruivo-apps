@@ -1,5 +1,11 @@
 # Gloamvault changelog
 
+## 0.20.0 - 2026-12-20
+
+- Portrait phones now play full-screen: the vault fills the display, the
+  camera follows the hero horizontally, the arena floor extends past the
+  walls, and edge chevrons point at off-screen enemies.
+- Removed the "rotate your phone" nag - portrait is a first-class mode.
 ## 0.19.0 - 2026-12-20
 
 - Enemies no longer stack on one another: bodies push each other apart, and

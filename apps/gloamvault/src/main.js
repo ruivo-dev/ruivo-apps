@@ -9,6 +9,11 @@ import { GameScene } from "./scenes/GameScene.js";
 
 new UI();
 
+// Phones in portrait get the whole screen (the vault fills the view and the
+// camera follows); everything else keeps the classic 16:9 fit.
+const coarsePointer = window.matchMedia?.("(pointer: coarse)")?.matches ?? false;
+const portraitPhone = coarsePointer && window.innerHeight > window.innerWidth;
+
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: "game",
@@ -18,7 +23,7 @@ const game = new Phaser.Game({
   pixelArt: true,
   roundPixels: true,
   scale: {
-    mode: Phaser.Scale.FIT,
+    mode: portraitPhone ? Phaser.Scale.ENVELOP : Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
   physics: {

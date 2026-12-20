@@ -139,6 +139,9 @@ export class GameScene extends Phaser.Scene {
     this.atmosphere.setReducedMotion(this.reducedMotion);
 
     this.player = new Player(this, this.cls, PLAY.cx, PLAY.cy);
+    this.edgeG = this.add.graphics().setDepth(40).setScrollFactor(0).setVisible(false);
+    this.applyViewMode();
+    this.scale.on("resize", () => this.applyViewMode());
     this.setupColliders();
     this.setupBus();
 
@@ -520,7 +523,7 @@ export class GameScene extends Phaser.Scene {
   buildArena(room) {
     const t = this.theme;
     const floor = this.add
-      .tileSprite(VIEW.width / 2, VIEW.height / 2, VIEW.width, VIEW.height, "floor")
+      .tileSprite(VIEW.width / 2, VIEW.height / 2, VIEW.width + 640, VIEW.height + 400, "floor")
       .setDepth(0)
       // Every vault shifts the whole arena's hue, not just the rune: the
       // shared tile is tinted toward the theme's accent.
@@ -1852,6 +1855,7 @@ export class GameScene extends Phaser.Scene {
     this.updateCombo(dt, now);
     this.atmosphere?.update(dt, now);
     this.drawJoystick();
+    this.drawEdgeIndicators();
 
     if (now >= this.hudTickAt) {
       this.emitHud();
@@ -1886,6 +1890,57 @@ export class GameScene extends Phaser.Scene {
         b.sprite.body.position.x += nx * overlap * shareB;
         b.sprite.body.position.y += ny * overlap * shareB;
       }
+    }
+  }
+
+  // Portrait phones: let the camera follow the hero so the narrow visible
+  // slice stays centred on the action; desktop/landscape keeps the whole
+  // room framed.
+  applyViewMode() {
+    if (!this.player) return;
+    const cam = this.cameras.main;
+    const portrait = window.innerHeight > window.innerWidth;
+    const coarse = window.matchMedia?.("(pointer: coarse)")?.matches ?? false;
+    this.portraitPlay = portrait && coarse;
+    if (this.portraitPlay) {
+      cam.setBounds(-180, 0, VIEW.width + 360, VIEW.height);
+      cam.startFollow(this.player.sprite, true, 0.14, 0);
+    } else {
+      cam.setBounds(0, 0, VIEW.width, VIEW.height);
+      cam.stopFollow();
+      cam.centerOn(VIEW.cx, VIEW.cy);
+    }
+    this.edgeG?.setVisible(this.portraitPlay);
+  }
+
+  // Chevrons at the edges of the visible slice for enemies outside it.
+  drawEdgeIndicators() {
+    const g = this.edgeG;
+    if (!g) return;
+    g.clear();
+    if (!this.portraitPlay) return;
+    const cam = this.cameras.main;
+    const half = 116;
+    const cx = cam.width / 2;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const sx = e.x - cam.scrollX;
+      if (sx >= cx - half && sx <= cx + half) continue;
+      const dir = sx < cx - half ? -1 : 1;
+      const edge = cx + dir * half;
+      const y = Math.max(64, Math.min(cam.height - 76, e.y - cam.scrollY));
+      const col = e.boss ? 0xf472b6 : e.def.elite ? 0xffb454 : 0xa78bfa;
+      g.fillStyle(col, 0.16);
+      g.fillCircle(edge, y, 10);
+      g.fillStyle(col, 0.9);
+      g.fillTriangle(
+        edge + dir * 9,
+        y,
+        edge - dir * 5,
+        y - 6,
+        edge - dir * 5,
+        y + 6,
+      );
     }
   }
 
