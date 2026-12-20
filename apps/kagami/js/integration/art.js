@@ -82,9 +82,16 @@ function makeTileSet(layer, region, calm = false) {
   const cache = new Map();
   for (const ch of Object.keys(GROUND_ART)) {
     const name = (calm && CALM_GROUND[ch]) || (REGION_GROUND[region] && REGION_GROUND[region][ch]) || GROUND_ART[ch];
-    const art = tileArt(name, { layer });
+    // Every variant frame is baked once; the plate picks one per tile. This is
+    // what keeps the floor from reading as one stamp repeated.
+    const variants = [];
+    const first = tileArt(name, { layer });
+    for (let f = 0; f < first.frames; f++) {
+      const art = tileArt(name, { layer, frame: f });
+      variants.push(bakeRows(art.rows, art.legend, art.w, art.h));
+    }
     tiles[ch.charCodeAt(0)] = { height: 0 };
-    cache.set(ch.charCodeAt(0), bakeRows(art.rows, art.legend, art.w, art.h));
+    cache.set(ch.charCodeAt(0), variants);
   }
   for (const [kind, ch] of Object.entries(WALL_CHARS)) {
     // Walls are two 8px steps tall: the art includes the footprint at its base.
@@ -335,8 +342,12 @@ function groundPlate(room, layer) {
   for (let ty = 0; ty < room.h; ty++) {
     const row = L.ground[ty] || '';
     for (let tx = 0; tx < room.w; tx++) {
-      const img = ts._cache.get(row.charCodeAt(tx));
-      if (img) g.drawImage(img, ox + (tx - ty) * 16 - 16, (tx + ty) * 8);
+      const entry = ts._cache.get(row.charCodeAt(tx));
+      if (!entry) continue;
+      const img = Array.isArray(entry)
+        ? entry[Math.min(entry.length - 1, Math.floor(hash(tx, ty, 7) * entry.length))]
+        : entry;
+      g.drawImage(img, ox + (tx - ty) * 16 - 16, (tx + ty) * 8);
     }
   }
   const plate = { canvas, ox };
@@ -360,12 +371,12 @@ function inView(r, wx, wy, wz = 0, margin = 32) {
 // ---------------------------------------------------------------------------
 
 const SKY_STOPS = [
-  [0, 'ink0'], [30, 'ink2'], [66, 'ind1'], [100, 'plum0'],
-  [132, 'verm0'], [152, 'plum0'], [184, 'ind1'], [220, 'ink2'], [269, 'ink0'],
+  [0, 'ink0'], [24, 'ink2'], [60, 'ind1'], [96, 'ind2'],
+  [128, 'ind1'], [150, 'plum0'], [176, 'ind1'], [210, 'ink2'], [269, 'ink0'],
 ];
 const SEP_STOPS = [
-  [0, 'ind0'], [30, 'ind1'], [66, 'ind2'], [100, 'jade0'],
-  [132, 'ind2'], [152, 'jade0'], [184, 'ind1'], [220, 'ind0'], [269, 'ind0'],
+  [0, 'ind0'], [24, 'ind1'], [60, 'ind2'], [92, 'jade0'],
+  [120, 'ind2'], [150, 'jade0'], [176, 'ind1'], [210, 'ind0'], [269, 'ind0'],
 ];
 
 const skyCache = {};
@@ -377,29 +388,28 @@ function skyCanvas(layer) {
   c.height = 270;
   const g = c.getContext('2d');
   const stops = key === 'reflection' ? SEP_STOPS : SKY_STOPS;
-  let a = stops[0];
-  let b = stops[1];
   for (let y = 0; y < 270; y++) {
-    while (y > b[0] && stops[stops.length - 1] !== b) {
-      a = b;
-      b = stops[stops.indexOf(b) + 1] || b;
-    }
-    const span = Math.max(1, b[0] - a[0]);
-    const t = Math.max(0, Math.min(1, (y - a[0]) / span));
-    // 2 px bands with a 4x4 ordered seam: a gradient without mush.
-    if (y % 2 === 0) {
+    let i = 0;
+    while (i < stops.length - 2 && y > stops[i + 1][0]) i++;
+    const a = stops[i];
+    const b = stops[i + 1];
+    const t = Math.max(0, Math.min(1, (y - a[0]) / Math.max(1, b[0] - a[0])));
+    // Solid most of the way; ordered Bayer only across the middle ~31% of a
+    // transition, in 4 px blocks - never a 1 px screen-door over the sky.
+    if (t < 0.345 || t > 0.655) {
+      g.fillStyle = color(t < 0.5 ? a[1] : b[1]);
+      g.fillRect(0, y, 480, 1);
+    } else {
       g.fillStyle = color(a[1]);
-      g.fillRect(0, y, 480, 2);
-    }
-    for (let x = 0; x < 480; x += 4) {
-      if (bayer(x, y) < t) {
-        g.fillStyle = color(b[1]);
-        g.fillRect(x, y, 4, 1);
+      g.fillRect(0, y, 480, 1);
+      g.fillStyle = color(b[1]);
+      const k = (t - 0.345) / 0.31;
+      for (let x = 0; x < 480; x += 4) {
+        if (bayer((x >> 2) & 3, y & 3) < k) g.fillRect(x, y, 4, 1);
       }
     }
   }
   // Stars: sparse, thicker near the top, never over the horizon.
-  let n = 0;
   for (let i = 0; i < 160; i++) {
     const x = Math.floor(hash(i, 1, 3) * 480);
     const y = Math.floor(hash(i, 2, 3) * 150);
@@ -413,7 +423,6 @@ function skyCanvas(layer) {
       g.fillRect(x + 1, y, 1, 1);
       g.fillRect(x, y - 1, 1, 1);
     }
-    n++;
   }
   skyCache[key] = c;
   return c;
@@ -493,9 +502,31 @@ export function drawBackdrop(r, layer, time = 0) {
   const my = Math.round(58 - r.camera.y * 0.05);
   const moon = moonCanvas(layer);
   c.drawImage(moon, mx - 48, my - 48);
-  // Moonlight is the cold key: it touches the whole scene, not just the disc.
-  r.lightAdd(mx + r.camera.x, my + r.camera.y, 230, reflection ? '#7fd6b2' : '#c9d8ee', 0.22);
-  r.glowDot(mx + r.camera.x, my + r.camera.y, 54, reflection ? '#7fd6b2' : '#c9d8ee', 0.14);
+  // Moonlight is the cold key: a shaped pool on the floor, and a small halo
+  // (r <= 20) rather than an additive wash.
+  r.lightAdd(mx + r.camera.x, my + r.camera.y, 230, reflection ? '#7fd6b2' : '#c9d8ee', 0.16);
+  r.glowDot(mx + r.camera.x, my + r.camera.y, 20, reflection ? '#7fd6b2' : '#c9d8ee', 0.18);
+
+  // Ambient event every 7 s: one shooting star, deterministic from the clock.
+  const cycle = time % 7;
+  if (cycle < 0.8) {
+    const n = Math.floor(time / 7);
+    // Upper-right sky by default, nudged per event, so it never hides behind
+    // the objective banner.
+    const x0 = 250 + (hash(n, 1, 31) * 90 | 0);
+    const y0 = 24 + (hash(n, 2, 31) * 40 | 0);
+    const k = cycle / 0.8;
+    for (let i = 0; i < 26; i++) {
+      const u = i / 26;
+      const x = Math.round(x0 + k * 110 - u * 30);
+      const y = Math.round(y0 + k * 40 - u * 11);
+      // Solid head, ordered-dither tail: a streak, not a dotted line.
+      if (u > 0.35 && ((x + y) & 1)) continue;
+      c.fillStyle = color(u < 0.18 ? 'moon3' : u < 0.5 ? 'moon2' : u < 0.8 ? 'moon1' : 'moon0');
+      c.fillRect(x, y, 1, 1);
+      if (u < 0.12) c.fillRect(x, y + 1, 1, 1);
+    }
+  }
 
   // Endings change the hub's sky: the moon restored, or the reflection kept.
   if (r.endingSky === 'restore') {
@@ -591,6 +622,14 @@ export function drawBackdrop(r, layer, time = 0) {
     c.fillStyle = color(i % 2 ? 'ink1' : 'jade0');
     c.fillRect(bx, Y(150 - bh), 1, bh);
   }
+
+  // Far weather, 0.25x: slow dust that never touches the floor.
+  for (let i = 0; i < 12; i++) {
+    const x = ((hash(i, 21, 8) * 480 + time * (2 + (i % 3))) % 480);
+    const y = 108 + hash(i, 22, 8) * 110 + Math.round(Math.sin(time * 0.5 + i) * 3);
+    c.fillStyle = color(i % 3 ? 'ind2' : 'moon0');
+    c.fillRect(Math.round(x), Math.round(y), 1, 1);
+  }
 }
 
 // Warm lantern key over the whole room, cool moon fill from the sky. The
@@ -601,8 +640,10 @@ function ambientLight(r, layer) {
   const cool = layer === 'reflection' ? '#8fa3c8' : '#4a5670';
   const cx = 240 + r.camera.x;
   const cy = 150 + r.camera.y;
-  r.lightAdd(cx, cy, 560, warm, 0.3);
-  r.lightAdd(cx - 120, cy - 90, 300, cool, 0.12);
+  // A broad, low warm pool plus a cool moon fill. Kept weak: the practicals
+  // (lanterns, checkpoint, moon) are what should read as light.
+  r.lightAdd(cx, cy, 430, warm, 0.18);
+  r.lightAdd(cx - 120, cy - 90, 300, cool, 0.1);
 }
 
 const PROP_LIGHT = {
@@ -683,6 +724,19 @@ function drawHubLife(r, room, layer, time) {
     g.fillRect(Math.round(x) - 2, Math.round(y) - 1, 5, 1);
     g.fillRect(Math.round(x) - 2, Math.round(y) + 5, 5, 1);
   }
+  // Ambient event every 6 s: a firefly ring blooms out of the sakura and dies.
+  const pulse = time % 6;
+  if (pulse < 1.8) {
+    const k = pulse / 1.8;
+    for (let i = 0; i < 8; i++) {
+      const ang = i * 0.9 + time * 0.6;
+      const rad = 6 + k * 30;
+      const fx = 210 + Math.cos(ang) * rad;
+      const fy = 148 + Math.sin(ang) * rad * 0.5;
+      g.fillStyle = color(k < 0.75 ? 'gold3' : 'gold1');
+      g.fillRect(Math.round(fx), Math.round(fy), 1, 1);
+    }
+  }
   // The four gates glow, so the hub's next objective reads from across the room.
   if (room.exits) {
     for (const dir of Object.keys(room.exits)) {
@@ -726,6 +780,13 @@ function drawForeground(r, layer, time) {
     g.fillStyle = color(layer === 'reflection' ? 'jade2' : 'jade1');
     g.fillRect(gx + (h % 2), 270 - h, 1, 1);
   }
+  // Near weather: bigger, faster, brighter than the mid motes.
+  for (let i = 0; i < 10; i++) {
+    const x = (hash(i, 31, 6) * 480 + time * (14 + i)) % 480;
+    const y = (hash(i, 32, 6) * 270 + Math.sin(time * 1.2 + i) * 6 + time * 3) % 270;
+    g.fillStyle = color(i % 3 === 0 ? 'sak1' : i % 3 === 1 ? 'gold2' : 'moon2');
+    g.fillRect(Math.round(x), Math.round(y), 2, 1);
+  }
 }
 
 export function drawRoomArt(r, room, layer, time) {
@@ -767,7 +828,7 @@ export function drawRoomArt(r, room, layer, time) {
       const py = (wx + wy) * HALF_H - 12;
       const flick = 0.88 + 0.08 * Math.sin(time * 8 + p.at[0]) + 0.04 * Math.sin(time * 21 + p.at[1]);
       r.lightAdd(px, py, light.radius * flick, light.color, light.strength * flick);
-      r.glowDot(px, py, light.radius * 0.5, light.color, 0.4);
+      r.glowDot(px, py, Math.min(18, light.radius * 0.4), light.color, 0.4);
     }
   }
   if (room.checkpoint) {
@@ -780,7 +841,7 @@ export function drawRoomArt(r, room, layer, time) {
       const px = (wx - wy) * HALF_W;
       const py = (wx + wy) * HALF_H - 12;
       r.lightAdd(px, py, 58, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.62);
-      r.glowDot(px, py, 24, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.5);
+      r.glowDot(px, py, 18, layer === 'reflection' ? '#7fd6b2' : '#ffd890', 0.5);
     }
   }
   if (room.kind === 'hub') drawHubLife(r, room, layer, time);

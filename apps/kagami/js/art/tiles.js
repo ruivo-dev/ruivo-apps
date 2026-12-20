@@ -172,8 +172,8 @@ function stoneTile(opts = {}) {
 }
 
 // Warm raked gravel: dark earth with gold grit and a moon rim.
-function gravelTile() {
-  const P = groundBase({ base: 'p', lit: 'P', dark: 'k', edgeLit: 'm', edgeDark: 'K', seed: 4, density: 0.18 });
+function gravelTile(seed = 4) {
+  const P = groundBase({ base: 'p', lit: 'P', dark: 'k', edgeLit: 'm', edgeDark: 'K', seed, density: 0.18 });
   // Rake lines, two long curves, not noise.
   for (let y = 4; y < TILE_H - 2; y += 4) {
     for (let x = 2; x < TILE_W - 2; x++) {
@@ -189,8 +189,8 @@ function gravelTile() {
   return P.out();
 }
 
-function grassTile() {
-  const P = groundBase({ base: 'j', lit: 'J', dark: 'k', edgeLit: 'J', edgeDark: 'K', seed: 6, density: 0.18 });
+function grassTile(seed = 6) {
+  const P = groundBase({ base: 'j', lit: 'J', dark: 'k', edgeLit: 'J', edgeDark: 'K', seed, density: 0.18 });
   for (let n = 0; n < 22; n++) {
     const x = 3 + Math.floor(hash(n, 21, 6) * 26);
     const y = 4 + Math.floor(hash(n, 22, 6) * 10);
@@ -210,13 +210,14 @@ function grassTile() {
 
 function sakuraTile(opts = {}) {
   const calm = !!opts.calm;
+  const seed = opts.seed ?? 8;
   const P = groundBase({
-    base: 'P', lit: calm ? 'p' : 'm', dark: 'k', seed: 8,
+    base: 'P', lit: calm ? 'p' : 'm', dark: 'k', seed,
     edgeLit: calm ? null : 'm', edgeDark: calm ? null : 'K', rimDark: calm ? null : 'K',
     density: calm ? 0.05 : 0.14,
   });
-  petals(P, 3, calm ? 3 : 10);
-  petals(P, 17, calm ? 2 : 6);
+  petals(P, seed + 1, calm ? 3 : 10);
+  petals(P, seed + 9, calm ? 2 : 6);
   // One fallen blossom cluster with a shadow.
   if (!calm) {
     P.set(14, 6, 'B');
@@ -260,8 +261,8 @@ function waterTile(frame = 0) {
 }
 
 // Inkwell Depths: wet black lacquer, brush ghosts, a little paper gold.
-function inkTile() {
-  const P = groundBase({ base: 'k', lit: 'p', dark: 'K', edgeLit: 'm', edgeDark: 'K', seed: 14, density: 0.12 });
+function inkTile(seed = 14) {
+  const P = groundBase({ base: 'k', lit: 'p', dark: 'K', edgeLit: 'm', edgeDark: 'K', seed, density: 0.12 });
   // Two long calligraphy strokes.
   P.line(5, 5, 22, 9, 'P');
   P.line(6, 6, 21, 10, 'p');
@@ -279,8 +280,8 @@ function inkTile() {
 }
 
 // Bamboo Sea: mossy dark stone under a jade canopy.
-function bambooTile() {
-  const P = groundBase({ base: 'j', lit: 'J', dark: 'k', edgeLit: 'J', edgeDark: 'K', seed: 15, density: 0.14 });
+function bambooTile(seed = 15) {
+  const P = groundBase({ base: 'j', lit: 'J', dark: 'k', edgeLit: 'J', edgeDark: 'K', seed, density: 0.14 });
   // Fallen bamboo leaves, 2-3 px strokes.
   for (let n = 0; n < 7; n++) {
     const x = 4 + Math.floor(hash(n, 7, 15) * 22);
@@ -301,8 +302,8 @@ function bambooTile() {
 }
 
 // Moonmirror Sanctum: polished silver floor with a vermilion seal.
-function sanctumTile() {
-  const P = groundBase({ base: 'm', lit: 'M', dark: 'p', edgeLit: 'N', edgeDark: 'P', seed: 16, density: 0.1 });
+function sanctumTile(seed = 16) {
+  const P = groundBase({ base: 'm', lit: 'M', dark: 'p', edgeLit: 'N', edgeDark: 'P', seed, density: 0.1 });
   // Mirror seam: one long reflected highlight.
   P.hline(8, 23, 6, 'N');
   P.hline(10, 21, 7, 'M');
@@ -725,17 +726,20 @@ export function contactShadow(rx = 10, ry = 4) {
 // ---------------------------------------------------------------------------
 
 export const TILES = {
-  ground_stone: { w: 32, h: 16, frames: [stoneTile()] },
+  // Two or three frames per ground tile are *variants*, not animation: the
+  // room plate picks one per tile from a seeded hash so the floor never reads
+  // as one stamp repeated.
+  ground_stone: { w: 32, h: 16, frames: [stoneTile(), stoneTile({ seed: 23 }), stoneTile({ seed: 41 })] },
   // Calm variants: same stone, no per-tile rim or salt-and-pepper, for rooms
   // where characters have to read over a large open floor (the hub courtyard).
-  ground_stone_calm: { w: 32, h: 16, frames: [stoneTile({ calm: true })] },
-  ground_sakura_calm: { w: 32, h: 16, frames: [sakuraTile({ calm: true })] },
-  ground_gravel: { w: 32, h: 16, frames: [gravelTile()] },
-  ground_grass: { w: 32, h: 16, frames: [grassTile()] },
-  ground_sakura: { w: 32, h: 16, frames: [sakuraTile()] },
-  ground_ink: { w: 32, h: 16, frames: [inkTile()] },
-  ground_bamboo: { w: 32, h: 16, frames: [bambooTile()] },
-  ground_sanctum: { w: 32, h: 16, frames: [sanctumTile()] },
+  ground_stone_calm: { w: 32, h: 16, frames: [stoneTile({ calm: true }), stoneTile({ calm: true, seed: 33 })] },
+  ground_sakura_calm: { w: 32, h: 16, frames: [sakuraTile({ calm: true }), sakuraTile({ calm: true, seed: 29 })] },
+  ground_gravel: { w: 32, h: 16, frames: [gravelTile(), gravelTile(16)] },
+  ground_grass: { w: 32, h: 16, frames: [grassTile(), grassTile(18)] },
+  ground_sakura: { w: 32, h: 16, frames: [sakuraTile(), sakuraTile({ seed: 21 })] },
+  ground_ink: { w: 32, h: 16, frames: [inkTile(), inkTile(26)] },
+  ground_bamboo: { w: 32, h: 16, frames: [bambooTile(), bambooTile(27)] },
+  ground_sanctum: { w: 32, h: 16, frames: [sanctumTile(), sanctumTile(28)] },
   ground_water: { w: 32, h: 16, frames: [waterTile(0), waterTile(1)] },
   bridge: { w: 32, h: 16, frames: [bridgeTile()] },
   stairs: { w: 32, h: 16, frames: [stairsTile()] },
