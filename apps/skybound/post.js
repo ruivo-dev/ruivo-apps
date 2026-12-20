@@ -1,7 +1,8 @@
-// SB-047 owns this file (SB-031 built it, SB-033 made v2): core-only
-// post-processing composer for SKYBOUND. Contract: docs/skybound-design.md
-// (module table) + docs/backlog/items/SB-031.md (original) + SB-033.md (v2) +
-// SB-047.md (v3: photo filters, letterbox, FXAA-lite).
+// SB-049 owns this file (SB-031 built it, SB-033 made v2, SB-047 made v3):
+// core-only post-processing composer for SKYBOUND. Contract:
+// docs/skybound-design.md (module table) + docs/backlog/items/SB-031.md
+// (original) + SB-033.md (v2) + SB-047.md (v3: photo filters, letterbox,
+// FXAA-lite) + SB-049.md (v4: comic-ink pipeline).
 //
 // USAGE (wired into main.js by SB-032):
 //
@@ -22,6 +23,15 @@
 //   // SB-047 photo filters (grade-only: switching NEVER reallocates targets):
 //   post.setFilter("noir");   // "neon" | "noir" | "sunset" | "storm" | "clean"
 //   post.setFilter(null);     // back to the unfiltered grade
+//
+//   // SB-049 comic-ink presets (same merge-over-base rule as setFilter):
+//   post.setComic("ink");     // "ink" | "inkNeon" | "sunsetInk"
+//   post.setComic(null);      // back to the base grade / base comic params
+//   post.setComicParams({ halftone: 0.2, inkThickness: 1.5 }); // QA / SB-054 tuning
+//   // createPost(..., { comic: "ink" }) applies a preset at boot.
+//   // The ink pass only runs (and its depth/normal target only exists) while
+//   // inkStrength > 0, so the default path is byte-for-byte the old pipeline.
+//   // Quality tiers keep it: "low" renders ink but drops halftone.
 //
 //   // SB-047 letterbox: black bars for a target aspect in the composite pass
 //   // (no extra draw call). 0 turns it off. UI hiding is main's job.
@@ -58,6 +68,16 @@
 //   retina canvas cannot balloon the MSAA HalfFloat buffers (a 2560x1600
 //   scene target at 4x MSAA + depth is ~188 MiB; the 1.44 Mpx cap bounds the
 //   whole chain to ~73 MiB). Pixel-budget math is in _estimateBytes().
+// - SB-049 comic pipeline: a depth+view-normal prepass (the only extra scene
+//   render, at inkScale of the post resolution, no MSAA, no shadow-map
+//   re-render) feeds a Sobel edge detector inside the composite shader: thick
+//   black silhouettes from depth discontinuities, thinner interior lines from
+//   normal discontinuities. The same composite pass posterizes the grade
+//   (hue-preserving value bands), lays a 15-degree screen-space halftone in
+//   the shadows/midtones, inks the outlines, then adds warm paper tint +
+//   static paper grain after the sRGB encode. Every effect is a uniform, so a
+//   preset switch never recompiles a shader; only the first ink activation
+//   allocates the prepass target (8 B/px: RGBA8 normal + 24-bit depth).
 import * as THREE from "./three.module.min.js";
 
 // Grade defaults tuned for SKYBOUND's bright pastel city: gentle bloom on
@@ -83,9 +103,9 @@ export const defaultGrade = {
 // the cap only bites on DPR 2 retina desktops/tablets, where it turns a 207 MiB
 // chain into 73 MiB.
 export const QUALITY_TIERS = {
-  high:   { dprCap: 2,   bloom: "full",    aberration: true, msaa: 4, maxPixels: 1440000 },
-  medium: { dprCap: 1.5, bloom: "quarter", aberration: true, msaa: 2, maxPixels: 921600 },
-  low:    { dprCap: 1,   bloom: "off",     aberration: false, msaa: 0, maxPixels: 518400 },
+  high:   { dprCap: 2,   bloom: "full",    aberration: true, msaa: 4, maxPixels: 1440000, inkScale: 0.5,  halftone: true },
+  medium: { dprCap: 1.5, bloom: "quarter", aberration: true, msaa: 2, maxPixels: 921600,  inkScale: 0.5,  halftone: true },
+  low:    { dprCap: 1,   bloom: "off",     aberration: false, msaa: 0, maxPixels: 518400,  inkScale: 0.35, halftone: false },
 };
 
 // SB-047 photo filters. Each preset is a partial grade merged over the base
@@ -142,6 +162,77 @@ export const FILTERS = Object.freeze([
 ]);
 const FILTER_BY_ID = Object.create(null);
 for (const f of FILTERS) FILTER_BY_ID[f.id] = f;
+
+// SB-049 comic-ink parameters. These are NOT grade keys: they drive the ink
+// prepass and the print effects inside the composite shader, and are merged
+// separately from the grade so a filter and a comic preset can coexist.
+//   inkStrength  0..1+  outline opacity (0 = the ink prepass does not run)
+//   inkThickness 0..3   silhouette line weight, in ink-prepass texels
+//   posterize    0|N    hue-preserving value bands (0/1 = off, default 5)
+//   halftone     0..1   dot coverage in shadows/midtones (low tier forces 0)
+//   halftoneScale 0.5..2 dot cell size multiplier (1 = ~4.5px at 800p)
+//   paper        0..1   warm paper tint, strongest in the highlights (sky)
+//   paperGrain   0..1   static fibrous grain + mottling
+//   inkColor     [r,g,b] outline / halftone ink colour (0..1, display space)
+export const defaultComic = {
+  inkStrength: 0,
+  inkThickness: 1,
+  posterize: 0,
+  halftone: 0,
+  halftoneScale: 1,
+  paper: 0,
+  paperGrain: 0,
+  inkColor: [0.02, 0.025, 0.04],
+};
+
+// SB-049 comic presets, merged over the base grade exactly like FILTERS:
+//   ink        classic black ink on warm paper, 5 value bands, strong dots
+//   inkNeon    electric magenta/cyan, heavier bloom, violet ink, fine dots
+//   sunsetInk  amber/rose dusk, warm brown ink, cream paper, chunky dots
+export const COMIC_PRESETS = Object.freeze({
+  ink: Object.freeze({
+    id: "ink",
+    label: "Ink",
+    grade: Object.freeze({
+      exposure: 1.24, saturation: 1.28, contrast: 1.02,
+      lift: [0.01, 0.005, 0.0], vignette: 0.34, aberration: 0.0006,
+      bloomStrength: 0.55, bloomThreshold: 0.9, bloomKnee: 0.5, grain: 0.012,
+    }),
+    comic: Object.freeze({
+      inkStrength: 1.0, inkThickness: 1.0, posterize: 5, halftone: 0.42,
+      halftoneScale: 1.0, paper: 0.55, paperGrain: 0.05,
+      inkColor: [0.016, 0.02, 0.035],
+    }),
+  }),
+  inkNeon: Object.freeze({
+    id: "inkNeon",
+    label: "Ink Neon",
+    grade: Object.freeze({
+      exposure: 1.18, saturation: 1.45, contrast: 1.22,
+      lift: [0.03, 0.0, 0.035], vignette: 0.5, aberration: 0.0022,
+      bloomStrength: 0.75, bloomThreshold: 0.85, bloomKnee: 0.5, grain: 0.02,
+    }),
+    comic: Object.freeze({
+      inkStrength: 1.15, inkThickness: 0.85, posterize: 6, halftone: 0.4,
+      halftoneScale: 0.85, paper: 0.18, paperGrain: 0.035,
+      inkColor: [0.03, 0.005, 0.06],
+    }),
+  }),
+  sunsetInk: Object.freeze({
+    id: "sunsetInk",
+    label: "Sunset Ink",
+    grade: Object.freeze({
+      exposure: 1.18, saturation: 1.25, contrast: 1.02,
+      lift: [0.06, 0.025, 0.004], vignette: 0.4, aberration: 0.0014,
+      bloomStrength: 0.6, bloomThreshold: 0.85, bloomKnee: 0.6, grain: 0.018,
+    }),
+    comic: Object.freeze({
+      inkStrength: 1.0, inkThickness: 1.2, posterize: 4, halftone: 0.6,
+      halftoneScale: 1.2, paper: 0.6, paperGrain: 0.06,
+      inkColor: [0.09, 0.035, 0.02],
+    }),
+  }),
+});
 
 const _size = new THREE.Vector2();
 const _buf = new THREE.Vector2();
@@ -201,7 +292,10 @@ const COMPOSITE_FRAG = /* glsl */`
 uniform sampler2D tScene;
 uniform sampler2D tBloomHalf;
 uniform sampler2D tBloomQuarter;
+uniform sampler2D tNormal;
+uniform sampler2D tDepth;
 uniform vec2 uResolution;
+uniform vec2 uInkTexel;
 uniform float uTime;
 uniform float uExposure;
 uniform float uSaturation;
@@ -213,6 +307,17 @@ uniform float uGrain;
 uniform float uReduced;
 uniform vec3 uLift;
 uniform vec2 uBar;
+uniform float uNear;
+uniform float uFar;
+uniform float uOrtho;
+uniform float uInkStrength;
+uniform float uInkThickness;
+uniform vec3 uInkColor;
+uniform float uPosterize;
+uniform float uHalftone;
+uniform float uHalftoneScale;
+uniform float uPaper;
+uniform float uPaperGrain;
 varying vec2 vUv;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -231,6 +336,55 @@ float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+// ---- SB-049 ink prepass helpers -------------------------------------------
+// The prepass writes view-space normals (MeshNormalMaterial encoding) into
+// tNormal and the real depth buffer into tDepth. Depth is linearised in view
+// units so thresholds are resolution- and FOV-independent.
+float viewDepth(vec2 suv) {
+  float d = texture2D(tDepth, suv).x;
+  if (uOrtho > 0.5) return uNear + d * (uFar - uNear);
+  float z = d * 2.0 - 1.0;
+  return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
+}
+
+vec3 viewNormal(vec2 suv) {
+  return normalize(texture2D(tNormal, suv).xyz * 2.0 - 1.0);
+}
+
+// Max relative depth jump in an 8-neighbour ring. Relative to the centre
+// depth, so a 1-unit step at 10u is a crease and at 300u is noise.
+float depthDiscontinuity(vec2 suv, float radius) {
+  vec2 t = uInkTexel * radius;
+  float c = viewDepth(suv);
+  float m = 0.0;
+  m = max(m, abs(viewDepth(suv + vec2(-t.x, -t.y)) - c));
+  m = max(m, abs(viewDepth(suv + vec2( 0.0, -t.y)) - c));
+  m = max(m, abs(viewDepth(suv + vec2( t.x, -t.y)) - c));
+  m = max(m, abs(viewDepth(suv + vec2(-t.x,  0.0)) - c));
+  m = max(m, abs(viewDepth(suv + vec2( t.x,  0.0)) - c));
+  m = max(m, abs(viewDepth(suv + vec2(-t.x,  t.y)) - c));
+  m = max(m, abs(viewDepth(suv + vec2( 0.0,  t.y)) - c));
+  m = max(m, abs(viewDepth(suv + vec2( t.x,  t.y)) - c));
+  return m / max(c, 0.25);
+}
+
+// Sobel on the view-normal field: catches face creases and curved-surface
+// breaks that have no depth step (the thin interior lines).
+float normalDiscontinuity(vec2 suv, float radius) {
+  vec2 t = uInkTexel * radius;
+  vec3 n0 = viewNormal(suv + vec2(-t.x, -t.y));
+  vec3 n1 = viewNormal(suv + vec2( 0.0, -t.y));
+  vec3 n2 = viewNormal(suv + vec2( t.x, -t.y));
+  vec3 n3 = viewNormal(suv + vec2(-t.x,  0.0));
+  vec3 n5 = viewNormal(suv + vec2( t.x,  0.0));
+  vec3 n6 = viewNormal(suv + vec2(-t.x,  t.y));
+  vec3 n7 = viewNormal(suv + vec2( 0.0,  t.y));
+  vec3 n8 = viewNormal(suv + vec2( t.x,  t.y));
+  vec3 gx = (n0 + 2.0 * n3 + n6) - (n2 + 2.0 * n5 + n8);
+  vec3 gy = (n6 + 2.0 * n7 + n8) - (n0 + 2.0 * n1 + n2);
+  return (length(gx) + length(gy)) * 0.25;
 }
 
 void main() {
@@ -263,6 +417,68 @@ void main() {
   col *= 1.0 - uVignette * vig;
 
   col = linearToSRGB(col);
+
+  // ---- SB-049 comic print pass (display space) -------------------------
+  // Posterize, halftone and ink are applied after the sRGB encode so band
+  // widths, dot sizes and line thresholds match what the eye sees; the
+  // default path (all params 0) is identical to the pre-SB-049 output.
+
+  // Posterize: hue-preserving value bands. Quantise the brightest channel
+  // and rescale RGB by the same factor so colours keep their hue.
+  if (uPosterize >= 2.0) {
+    float v = max(max(col.r, col.g), col.b);
+    float q = floor(v * uPosterize + 0.5) / uPosterize;
+    col *= q / max(v, 1e-4);
+  }
+
+  // Halftone: 15-degree screen dots in shadows/midtones.
+  float toneLuma = dot(col, LUMA);
+  if (uHalftone > 0.0) {
+    float inkAmt = (1.0 - smoothstep(0.08, 0.66, toneLuma)) * uHalftone;
+    // Cell in device pixels, normalised so the pattern reads the same at
+    // 800p and on a phone (DPR included since gl_FragCoord is physical).
+    float cell = max(2.5, 4.5 * uHalftoneScale * (uResolution.y / 800.0));
+    float ca = 0.96593, sa = 0.25882; // cos/sin(15 deg)
+    vec2 hp = mat2(ca, -sa, sa, ca) * gl_FragCoord.xy / cell;
+    vec2 hf = fract(hp) - 0.5;
+    // Dot radius = sqrt(ink coverage): area grows linearly with darkness.
+    float radius = sqrt(clamp(1.0 - toneLuma, 0.0, 1.0)) * 0.66;
+    float dots = smoothstep(radius, radius - 0.14, length(hf));
+    col = mix(col, uInkColor, dots * inkAmt * 0.8);
+  }
+
+  // Ink edges: depth silhouettes + normal creases.
+  if (uInkStrength > 0.0) {
+    // Hand-drawn wobble: a low-frequency UV jitter (sub-texel) so the line
+    // weight breathes instead of reading as a machined CAD outline.
+    vec2 wob = vec2(
+      hash12(uv * 91.0 + 13.1),
+      hash12(uv * 83.0 + 47.7)) - 0.5;
+    vec2 iuv = uv + wob * uInkTexel * 0.9;
+    // Thick silhouette: the widest depth jump over two radii. Thin interior:
+    // the normal break at a tighter radius.
+    float sil = max(depthDiscontinuity(iuv, 1.0),
+                    depthDiscontinuity(iuv, 1.0 + uInkThickness * 2.0));
+    float edgeDepth = smoothstep(0.03, 0.1, sil);
+    float edgeNormal = smoothstep(0.3, 0.72, normalDiscontinuity(iuv, 1.0 + uInkThickness));
+    float ink = clamp(max(edgeDepth, edgeNormal * 0.85), 0.0, 1.0);
+    // Fade line weight with distance so far towers don't boil into noise.
+    ink *= mix(1.0, 0.62, smoothstep(140.0, 520.0, viewDepth(uv)));
+    col = mix(col, uInkColor, ink * uInkStrength);
+  }
+
+  // Paper: warm tint (the sky reads as paper) + static fibrous grain.
+  if (uPaper > 0.0 || uPaperGrain > 0.0) {
+    float lp = dot(col, LUMA);
+    col = mix(col, col * vec3(1.055, 1.005, 0.895), uPaper * 0.65);
+    col = mix(col, vec3(0.968, 0.942, 0.868), uPaper * 0.2 * smoothstep(0.5, 0.96, lp));
+    vec2 px = uv * uResolution;
+    float fiber = hash12(floor(px * 0.45)) * 0.6 + hash12(floor(px)) * 0.4;
+    float mottle = hash12(floor(px * 0.09) + 17.0);
+    float shade = 0.45 + 0.55 * (1.0 - abs(lp - 0.5) * 2.0);
+    col += ((fiber - 0.5) * 0.68 + (mottle - 0.5) * 0.5) * uPaperGrain * shade
+           * vec3(1.0, 0.94, 0.84);
+  }
 
   // Animated film grain (frozen + attenuated under reduced motion).
   float n = hash12(uv * uResolution + vec2(uTime * 61.7, uTime * 37.9));
@@ -341,6 +557,7 @@ function makeTarget(w, h, opts = {}) {
     wrapS: THREE.ClampToEdgeWrapping,
     wrapT: THREE.ClampToEdgeWrapping,
     depthBuffer: !!opts.depth,
+    depthTexture: opts.depthTexture || null,
     stencilBuffer: false,
     type: opts.type || THREE.UnsignedByteType,
     samples: opts.samples || 0,
@@ -366,6 +583,11 @@ export class Post {
     // never compound and setFilter(null) restores exactly what setGrade wrote.
     this._baseGrade = Object.assign({}, this.grade);
     this.filter = null;
+    // SB-049: same two-layer model for the comic pipeline. _baseComic holds
+    // what setComicParams wrote; comic is the effective merged params.
+    this._baseComic = Object.assign({}, defaultComic, opts.comicParams || {});
+    this.comic = Object.assign({}, this._baseComic);
+    this.comicPreset = null;
     this.letterbox = 0;      // target aspect for black bars; 0 = off
     this.aa = opts.aa === "fxaa" ? "fxaa" : "none"; // FXAA-lite is opt-in
     this._bar = new THREE.Vector2(0, 0);
@@ -404,11 +626,21 @@ export class Post {
       tDiffuse: { value: null },
       uTexel: { value: new THREE.Vector2(0, 0) },
     });
+    // SB-049 ink prepass support: the normal material is the scene override
+    // for the extra render, and a 1x1 white texture keeps the composite's
+    // depth/normal samplers valid while the comic pipeline is off.
+    this._inkRT = null;
+    this._inkNormalMat = new THREE.MeshNormalMaterial({ side: THREE.FrontSide });
+    this._dummyTex = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, THREE.RGBAFormat);
+    this._dummyTex.needsUpdate = true;
     this._compositeMat = makeMaterial(COMPOSITE_FRAG, {
       tScene: { value: null },
       tBloomHalf: { value: null },
       tBloomQuarter: { value: null },
+      tNormal: { value: this._dummyTex },
+      tDepth: { value: this._dummyTex },
       uResolution: { value: new THREE.Vector2(1, 1) },
+      uInkTexel: { value: new THREE.Vector2(1, 1) },
       uTime: { value: 0 },
       uExposure: { value: this.grade.exposure },
       uSaturation: { value: this.grade.saturation },
@@ -420,6 +652,17 @@ export class Post {
       uReduced: { value: this._reduced ? 1 : 0 },
       uLift: { value: new THREE.Vector3(0, 0, 0) },
       uBar: { value: this._bar }, // shared with the FXAA pass: one update, both
+      uNear: { value: camera.near || 0.1 },
+      uFar: { value: camera.far || 1000 },
+      uOrtho: { value: camera.isOrthographicCamera ? 1 : 0 },
+      uInkStrength: { value: 0 },
+      uInkThickness: { value: this.comic.inkThickness },
+      uInkColor: { value: new THREE.Vector3(0.02, 0.025, 0.04) },
+      uPosterize: { value: 0 },
+      uHalftone: { value: 0 },
+      uHalftoneScale: { value: 1 },
+      uPaper: { value: 0 },
+      uPaperGrain: { value: 0 },
     });
     this._aaMat = makeMaterial(FXAA_FRAG, {
       tDiffuse: { value: null },
@@ -439,6 +682,9 @@ export class Post {
     this._quarterA = null; this._quarterB = null; this._aaTarget = null;
 
     this._applyGradeUniforms();
+    // Boot preset (SB-054 can pass comic:"ink"); applied before _alloc so the
+    // ink target is created once, at the right size.
+    if (opts.comic) this.setComic(opts.comic);
     this._alloc();
   }
 
@@ -475,6 +721,7 @@ export class Post {
     const dispose = (rt) => { if (rt) rt.dispose(); };
     dispose(this._rtScene); dispose(this._halfA); dispose(this._halfB);
     dispose(this._quarterA); dispose(this._quarterB);
+    dispose(this._inkRT); this._inkRT = null;
 
     this._rtScene = makeTarget(pw, ph, {
       depth: true, type: this._rtType, samples: this._tier.msaa,
@@ -489,7 +736,36 @@ export class Post {
     this._compositeMat.uniforms.uResolution.value.set(pw, ph);
     this._updateLetterboxUniforms();
     this._setAATarget();
+    this._allocInk();
     this._allocCount++;
+  }
+
+  // SB-049: the ink prepass target. Color holds view normals (RGBA8 is plenty
+  // for a Sobel), depth is a real DepthTexture so silhouettes are exact. It is
+  // sized from the tier (half res on high/medium, 0.35 on low) and only exists
+  // while the comic pipeline is active - the default path allocates nothing.
+  _allocInk() {
+    if (!this._inkWanted()) return;
+    const scale = this._tier.inkScale || 0.5;
+    const iw = Math.max(2, Math.round((this.pixelWidth || 2) * scale));
+    const ih = Math.max(2, Math.round((this.pixelHeight || 2) * scale));
+    const depth = new THREE.DepthTexture(iw, ih);
+    depth.minFilter = THREE.NearestFilter;
+    depth.magFilter = THREE.NearestFilter;
+    this._inkRT = makeTarget(iw, ih, { depth: true, depthTexture: depth });
+    this._compositeMat.uniforms.uInkTexel.value.set(1 / iw, 1 / ih);
+  }
+
+  _inkWanted() {
+    return !!this.comic && this.comic.inkStrength > 0.001;
+  }
+
+  // Lazy activation: a first setComic("ink") after boot allocates only the
+  // prepass target (the main chain is untouched).
+  _ensureInk() {
+    if (this._inkRT || !this._inkWanted()) return;
+    if (!this.pixelWidth || !this.pixelHeight) return;
+    this._allocInk();
   }
 
   // SB-047: letterbox math lives on the CPU: given the target aspect and the
@@ -554,14 +830,53 @@ export class Post {
     return this;
   }
 
-  // effective grade = base grade + active preset overrides (same object kept,
-  // so external references to post.grade stay live).
+  // SB-049 comic presets. A preset layers its grade over the base grade
+  // (after any photo filter) and its comic params over the base comic params.
+  // Uniform-only once the ink target exists; the first activation allocates
+  // just that prepass target.
+  setComic(name) {
+    const id = name == null ? null : String(name);
+    const preset = id ? COMIC_PRESETS[id] : null;
+    if (id && !preset) return this;          // unknown id: keep the current look
+    const next = preset ? preset.id : null;
+    if (next === this.comicPreset) return this;
+    this.comicPreset = next;
+    this._deriveComic();
+    this._deriveGrade();
+    this._applyGradeUniforms();
+    return this;
+  }
+
+  // Fine-tuning hook for QA / SB-054: merge partial comic params into the
+  // base layer (an active preset still wins on keys it defines).
+  setComicParams(partial = {}) {
+    for (const k of Object.keys(partial)) {
+      if (partial[k] !== undefined) this._baseComic[k] = partial[k];
+    }
+    this._deriveComic();
+    this._applyGradeUniforms();
+    return this;
+  }
+
+  // effective grade = base grade + active filter + active comic preset (same
+  // object kept, so external references to post.grade stay live).
   _deriveGrade() {
     const g = this.grade;
     for (const k of Object.keys(g)) delete g[k];
     Object.assign(g, this._baseGrade);
     const preset = this.filter ? FILTER_BY_ID[this.filter] : null;
     if (preset) Object.assign(g, preset.grade);
+    const comic = this.comicPreset ? COMIC_PRESETS[this.comicPreset] : null;
+    if (comic) Object.assign(g, comic.grade);
+  }
+
+  // effective comic params = base comic params + active preset overrides.
+  _deriveComic() {
+    const c = this.comic;
+    for (const k of Object.keys(c)) delete c[k];
+    Object.assign(c, this._baseComic);
+    const preset = this.comicPreset ? COMIC_PRESETS[this.comicPreset] : null;
+    if (preset) Object.assign(c, preset.comic);
   }
 
   // SB-047 letterbox: aspect is the target ratio (2.39, 21/9, ...); 0/off
@@ -601,6 +916,26 @@ export class Post {
     u.uLift.value.set(_liftColor.r, _liftColor.g, _liftColor.b);
     this._brightMat.uniforms.uThreshold.value = g.bloomThreshold;
     this._brightMat.uniforms.uKnee.value = g.bloomKnee;
+    this._applyComicUniforms();
+  }
+
+  // SB-049: push the effective comic params into the composite. The low tier
+  // keeps ink but drops the halftone screen (fill-bound phones).
+  _applyComicUniforms() {
+    const c = this.comic;
+    const u = this._compositeMat.uniforms;
+    const tier = this._tier;
+    const ink = c.inkStrength > 0.001;
+    u.uInkStrength.value = ink ? c.inkStrength : 0;
+    u.uInkThickness.value = c.inkThickness;
+    const ic = c.inkColor || defaultComic.inkColor;
+    u.uInkColor.value.set(ic[0] || 0, ic[1] || 0, ic[2] || 0);
+    u.uPosterize.value = c.posterize || 0;
+    u.uHalftone.value = tier.halftone ? (c.halftone || 0) : 0;
+    u.uHalftoneScale.value = c.halftoneScale || 1;
+    u.uPaper.value = c.paper || 0;
+    u.uPaperGrain.value = c.paperGrain || 0;
+    if (ink) this._ensureInk();
   }
 
   // Accessibility: freeze and soften the grain (the in-game settings panel can
@@ -643,6 +978,15 @@ export class Post {
       allocs: this._allocCount,
       maxPixels: tier.maxPixels,
       filter: this.filter,
+      comic: this.comicPreset,
+      ink: this._inkWanted() && !!this._inkRT,
+      inkSize: this._inkRT ? [this._inkRT.width, this._inkRT.height] : null,
+      inkStrength: this.comic.inkStrength,
+      inkThickness: this.comic.inkThickness,
+      posterize: this.comic.posterize,
+      halftone: this._tier.halftone ? this.comic.halftone : 0,
+      paper: this.comic.paper,
+      paperGrain: this.comic.paperGrain,
       letterbox: this.letterbox,
       aa: this.aa,
       bytes: this._estimateBytes(),
@@ -651,7 +995,8 @@ export class Post {
 
   // GPU bytes held by the render targets: scene color (RGBA half = 8 B/px or
   // 8-bit = 4 B/px) + depth (4 B/px), both per MSAA sample, plus two half and
-  // two quarter mip targets.
+  // two quarter mip targets, the optional FXAA target and the comic-ink
+  // prepass (RGBA8 normal + 24-bit depth = 8 B/px at inkScale).
   _estimateBytes() {
     const bpp = this._rtType === THREE.HalfFloatType ? 8 : 4;
     const px = Math.max(1, this.pixelWidth * this.pixelHeight);
@@ -659,7 +1004,8 @@ export class Post {
     const scene = px * (bpp + 4) * samples;
     const mips = Math.floor(px / 4) * bpp * 2 + Math.floor(px / 16) * bpp * 2;
     const aa = this._aaTarget ? px * 4 : 0; // FXAA target is 8-bit RGBA
-    return scene + mips + aa;
+    const ink = this._inkRT ? this._inkRT.width * this._inkRT.height * 8 : 0;
+    return scene + mips + aa + ink;
   }
 
   _advance(dt) {
@@ -698,6 +1044,12 @@ export class Post {
     r.render(this.scene, this.camera);
     this._lastDrawCalls += r.info.render.calls;
 
+    // SB-049 ink prepass: one extra scene render of normals + depth at the
+    // tier's ink resolution. Shadows were already rendered by the main pass,
+    // so the shadow map is not re-rendered here.
+    const ink = this._inkWanted() && !!this._inkRT;
+    if (ink) this._renderInkPass();
+
     const tier = this._tier;
     const bloom = tier.bloom !== "off" && this.grade.bloomStrength > 0.001;
     if (bloom) {
@@ -733,6 +1085,11 @@ export class Post {
     cu.tBloomHalf.value = bloom ? this._halfA.texture : this._rtScene.texture;
     cu.tBloomQuarter.value = bloom && tier.bloom === "full" ? this._quarterA.texture : this._rtScene.texture;
     cu.uBloomStrength.value = bloom ? this.grade.bloomStrength : 0;
+    cu.tNormal.value = ink ? this._inkRT.texture : this._dummyTex;
+    cu.tDepth.value = ink ? this._inkRT.depthTexture : this._dummyTex;
+    cu.uNear.value = this.camera.near || 0.1;
+    cu.uFar.value = this.camera.far || 1000;
+    cu.uOrtho.value = this.camera.isOrthographicCamera ? 1 : 0;
 
     const useAA = this.aa === "fxaa" && !!this._aaTarget;
     this._pass(this._compositeMat, useAA ? this._aaTarget : prev);
@@ -743,13 +1100,48 @@ export class Post {
     return this;
   }
 
+  // SB-049: render view normals + depth for the ink detector. The scene's
+  // override material is swapped only for this one render and always restored
+  // (try/finally), and shadow auto-update is paused because the main pass
+  // already produced this frame's shadow map. Particles, lines, sprites and
+  // transparent quads (rain, glow cards) are hidden for the prepass: they
+  // would otherwise smear flat normals across the outlines.
+  _renderInkPass() {
+    const r = this.renderer, scene = this.scene;
+    const prevOverride = scene.overrideMaterial;
+    const prevTarget = r.getRenderTarget();
+    const prevShadowAuto = r.shadowMap ? r.shadowMap.autoUpdate : null;
+    const hidden = this._inkHidden || (this._inkHidden = []);
+    scene.traverseVisible((o) => {
+      if (o === scene) return;
+      if (o.isPoints || o.isLine || o.isSprite || (o.material && o.material.transparent)) {
+        o.visible = false;
+        hidden.push(o);
+      }
+    });
+    scene.overrideMaterial = this._inkNormalMat;
+    if (r.shadowMap) r.shadowMap.autoUpdate = false;
+    try {
+      r.setRenderTarget(this._inkRT);
+      r.render(scene, this.camera);
+      this._lastDrawCalls += r.info.render.calls;
+    } finally {
+      scene.overrideMaterial = prevOverride;
+      for (const o of hidden) o.visible = true;
+      hidden.length = 0;
+      if (r.shadowMap && prevShadowAuto !== null) r.shadowMap.autoUpdate = prevShadowAuto;
+      r.setRenderTarget(prevTarget);
+    }
+  }
+
   dispose() {
-    for (const rt of [this._rtScene, this._halfA, this._halfB, this._quarterA, this._quarterB, this._aaTarget]) {
+    for (const rt of [this._rtScene, this._halfA, this._halfB, this._quarterA, this._quarterB, this._aaTarget, this._inkRT]) {
       if (rt) rt.dispose();
     }
-    this._rtScene = this._halfA = this._halfB = this._quarterA = this._quarterB = this._aaTarget = null;
+    this._rtScene = this._halfA = this._halfB = this._quarterA = this._quarterB = this._aaTarget = this._inkRT = null;
     this._brightMat.dispose(); this._blurMat.dispose();
     this._downMat.dispose(); this._compositeMat.dispose(); this._aaMat.dispose();
+    this._inkNormalMat.dispose(); this._dummyTex.dispose();
     this._quad.geometry.dispose();
     this.enabled = false;
   }
