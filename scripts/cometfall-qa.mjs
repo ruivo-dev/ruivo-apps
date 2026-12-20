@@ -129,21 +129,24 @@ if (opts.stage) {
 if (opts.fast) await page.evaluate(() => window.cometfall.view.setBloom(false));
 const box = await page.locator("#scene").boundingBox();
 for (let i = 0; i < (opts.flowOnly ? 0 : opts.drops); i += 1) {
-  let x = box.x + box.width * (0.3 + 0.4 * Math.random());
   if (opts.smart) {
-    const target = await page.evaluate(() => {
-      const g = window.cometfall.game.state;
-      const wards = g.stage.pegs.filter((p) => p.alive && (p.type === "ward" || p.type === "warden"));
-      const pool = wards.length ? wards : g.stage.pegs;
+    // Aim straight at a live ward through the game API (tests balance, not the
+    // pointer path - that is covered by the default mode).
+    await page.evaluate(() => {
+      const game = window.cometfall.game;
+      const wards = game.state.stage.pegs.filter((p) => p.alive && (p.type === "ward" || p.type === "warden"));
+      const pool = wards.length ? wards : game.state.stage.pegs;
       const peg = pool[Math.floor(Math.random() * pool.length)];
-      return window.cometfall.view.project(peg.x, peg.y);
+      game.aim(peg.x);
+      game.drop();
     });
-    x = target.x;
+  } else {
+    const x = box.x + box.width * (0.3 + 0.4 * Math.random());
+    const y = box.y + box.height * 0.45;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.up();
   }
-  const y = box.y + box.height * 0.45;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.up();
   await page.waitForTimeout(800);
   await shot(`drop-${i + 1}`);
   await page.waitForFunction(

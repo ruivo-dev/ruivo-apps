@@ -76,11 +76,13 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   function pushHUD() {
+    const warden = state.stage?.pegs.find((p) => p.type === "warden" && p.alive);
     ui.setHUD({
       score: state.score,
       stage: state.stageIndex,
       stageName: state.stage?.name ?? "",
       wards: state.stage ? wardsLeft(state.stage) : 0,
+      boss: warden ? warden.hp / warden.maxHp : 0,
       mult: multNow(),
       prism: state.prism > 0,
       combo: state.combo,
@@ -287,6 +289,15 @@ export function createGame({ view, ui, audio, save, onSave }) {
       ui.toast("+1 comet", 1600);
     } else if (peg.type === "bomb" && depth < 3) {
       explode(peg, depth);
+    } else if (peg.type === "guard") {
+      const eye = state.stage.pegs.find((p) => p.type === "warden" && p.alive);
+      if (eye) {
+        eye.hp -= 2;
+        eye.glow = 1;
+        view.burst(eye.x, eye.y, PEG_COLORS.warden, { count: 16, speed: 6, size: 0.16, life: 0.7 });
+        view.shake(0.12);
+        if (eye.hp <= 0) killPeg(eye);
+      }
     } else if (peg.type === "ward") {
       audio.wardBreak();
       view.flash(0.07);

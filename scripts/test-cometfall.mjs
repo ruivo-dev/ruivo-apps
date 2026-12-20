@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { BOARD, BALL_R } from "../apps/cometfall/constants.js";
-import { generateStage, mulberry32, wardsLeft } from "../apps/cometfall/stage.js";
+import { generateStage, mulberry32, wardsLeft, PEG_R } from "../apps/cometfall/stage.js";
 import { createBall, stepBall } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
@@ -40,10 +40,11 @@ test("pegs stay on the board and keep passable spacing", () => {
       assert.ok(p.y > BOARD.minY && p.y < BOARD.maxY, `stage ${stage} peg y`);
     }
     const normal = s.pegs.filter((p) => p.type === "peg");
+    const passable = 2 * PEG_R + 2 * BALL_R;
     for (let i = 0; i < normal.length; i += 1) {
       for (let j = i + 1; j < normal.length; j += 1) {
         const d = Math.hypot(normal[i].x - normal[j].x, normal[i].y - normal[j].y);
-        assert.ok(d >= 0.79, `stage ${stage} spacing ${d.toFixed(2)}`);
+        assert.ok(d >= passable - 0.02, `stage ${stage} spacing ${d.toFixed(2)}`);
       }
     }
   }

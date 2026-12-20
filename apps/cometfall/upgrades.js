@@ -15,6 +15,7 @@ export function baseMods(perks = {}) {
     radius: 1,
     comboKeep: 0,
     magnet: 0,
+    pull: 1.2,
     chain: 0,
     wardDamage: 0,
     crit: 0,

@@ -52,12 +52,12 @@ const X_MIN = BOARD.minX + 0.55;
 const X_MAX = BOARD.maxX - 0.55;
 const Y_MIN = BOARD.minY + 0.9;
 const Y_MAX = BOARD.maxY - 1.2;
-const MIN_GAP = 0.8;
+const MIN_GAP = 0.78;
 
 function grid(rng, stage) {
   const pts = [];
-  const rowGap = Math.max(0.92, 1.18 - stage * 0.02);
-  const colGap = 1.02;
+  const rowGap = Math.max(0.8, 1.0 - stage * 0.015);
+  const colGap = 0.8;
   let row = 0;
   for (let y = Y_MAX; y >= Y_MIN; y -= rowGap, row += 1) {
     const offset = row % 2 ? colGap / 2 : 0;
@@ -202,8 +202,8 @@ export function generateStage(index, rng) {
     peg.maxHp = hp;
   };
 
-  const wardCount = boss ? 2 : Math.min(8, 1 + Math.ceil(stage / 2));
-  const wardHp = boss ? 4 + Math.floor(stage / 5) : 1 + Math.floor(stage / 5);
+  const wardCount = boss ? 2 : Math.min(6, 1 + Math.ceil(stage / 2));
+  const wardHp = boss ? 1 : 1 + Math.floor(stage / 8);
   const wards = take(wardCount, null, boss ? 2.6 : 1.8);
   for (const p of wards) {
     p.r = PEG_R * 1.35;
@@ -213,7 +213,7 @@ export function generateStage(index, rng) {
   if (boss) {
     // One big eye in the middle, ringed by guard wards.
     const eye = {
-      id: pegs.length, x: 0, y: -0.2, r: 0.62, type: "warden", hp: 10 + stage * 2, maxHp: 10 + stage * 2,
+      id: pegs.length, x: 0, y: -0.2, r: 0.72, type: "warden", hp: 6, maxHp: 6,
       alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
     };
     pegs.push(eye);
@@ -237,6 +237,9 @@ export function generateStage(index, rng) {
   }
   if (stage >= 4 && rand() < 0.55) {
     for (const p of take(1, null, 2.4)) dress(p, "heart", 1);
+  }
+  if (boss) {
+    for (const p of take(1, null, 3.0)) dress(p, "heart", 1);
   }
 
   return {

@@ -48,10 +48,11 @@ export function stepBall(ball, pegs, dt, mods, emit) {
     const d2 = dx * dx + dy * dy;
     if (d2 < 0.0001) continue;
     const wardish = peg.type === "ward" || peg.type === "warden";
-    const range = wardish ? 2.1 : 2.4;
+    const range = wardish ? 2.8 : 1.9;
     if (d2 >= range * range) continue;
     const d = Math.sqrt(d2);
-    const strength = (wardish ? 6.5 : mods.magnet ? 7.5 : 0) * (1 - d / range);
+    const basePull = wardish ? 10 : (mods.pull ?? 0) + (mods.magnet ?? 0) * 3;
+    const strength = basePull * (1 - d / range);
     if (strength <= 0) continue;
     ball.vx += (dx / d) * strength * dt;
     ball.vy += (dy / d) * strength * dt;
@@ -78,9 +79,12 @@ export function stepBall(ball, pegs, dt, mods, emit) {
 
     const vn = ball.vx * nx + ball.vy * ny;
     if (vn < 0) {
-      const e = 0.78 * (mods.bounce ?? 1);
+      const e = 0.88 * (mods.bounce ?? 1);
       ball.vx -= (1 + e) * vn * nx;
       ball.vy -= (1 + e) * vn * ny;
+      const kick = 1.15 * (mods.bounce ?? 1);
+      ball.vx += nx * kick;
+      ball.vy += ny * kick;
       // A hair of tangential friction keeps contacts from feeling weightless.
       ball.vx *= 0.996;
       ball.vy *= 0.996;
@@ -124,6 +128,14 @@ export function stepBall(ball, pegs, dt, mods, emit) {
   }
 
   ball.nearDrain = ball.y < BOARD.minY + 1.6;
+
+  // Long-shot safety: the vault starts pulling a comet that overstays.
+  if (ball.age > 18) ball.vy -= 7 * dt;
+  if (ball.age > 30) {
+    ball.alive = false;
+    emit("drain", { ball, timeout: true });
+    return;
+  }
 
   clampSpeed(ball);
 

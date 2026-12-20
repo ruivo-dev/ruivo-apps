@@ -81,3 +81,21 @@ depth rather than a flat canvas. Post chain: bloom + grade + vignette.
 
 Keyboard aiming and dropping, a visible focus ring, reduced-motion setting
 that trims shake and particles, mute, and contrast-safe text over the board.
+
+## Tuning log
+
+Numbers are set from `scripts/cometfall-balance.mjs`, which runs hundreds of
+drops through the real physics and stage generator:
+
+- Peg bounce: restitution 0.88 plus a small normal kick. Hits per drop rose
+  from 4.0 to ~4.6 and score per drop from ~168 to ~224 without lengthening
+  drops much.
+- Wards: 1.35x peg radius and an attraction field (range 2.8). Early stages
+  clear in about 3 drops, 95%+ of the time within 6.
+- Warden: the eye has 6 hp; breaking a guard wounds it for 2. That turned a
+  0%-clear wall into a ~76% clear in 6 drops.
+- Comets: start at 6, +2 per cleared stage (plus perks and upgrades).
+- Stardust: `floor(score / 700) + 2 per stage past the first`.
+- Deep stages (8+) deliberately get harder for a fresh loadout; a real run
+  arrives with a drafted build and a comet surplus.
+

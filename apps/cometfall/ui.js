@@ -30,6 +30,8 @@ export function createUI() {
     popups: $("popups"),
     banner: $("banner"),
     toast: $("toast"),
+    bossBar: $("boss-bar"),
+    bossFill: $("boss-fill"),
     hint: $("hint"),
     muteBtn: $("mute-btn"),
     muteWaves: $("mute-waves"),
@@ -89,25 +91,17 @@ export function createUI() {
     }
     if (s.comets !== last.comets) {
       last.comets = s.comets;
-      refs.comets.innerHTML = "";
-      const shown = Math.min(8, s.comets);
-      for (let i = 0; i < shown; i += 1) refs.comets.appendChild(document.createElement("i"));
-      if (s.comets > 8) {
-        const more = document.createElement("span");
-        more.textContent = `+${s.comets - 8}`;
-        more.style.cssText = "font-size:10px;color:var(--dim);font-family:var(--mono)";
-        refs.comets.appendChild(more);
-      }
-      if (s.comets === 0) {
-        const spent = document.createElement("i");
-        spent.className = "spent";
-        refs.comets.appendChild(spent);
-      }
+      refs.comets.innerHTML = `<i class="${s.comets === 0 ? "spent" : ""}"></i><b>×${s.comets}</b>`;
     }
     if (s.jackpot !== last.jackpot) {
       last.jackpot = s.jackpot;
       refs.jackpotFill.style.height = `${Math.min(100, s.jackpot)}%`;
       refs.jackpot.classList.toggle("full", s.jackpot >= 100);
+    }
+    if (s.boss !== last.boss) {
+      last.boss = s.boss;
+      refs.bossBar.classList.toggle("hidden", !s.boss);
+      if (s.boss) refs.bossFill.style.width = `${Math.max(0, Math.min(1, s.boss)) * 100}%`;
     }
     if (s.nudges !== last.nudges) {
       last.nudges = s.nudges;

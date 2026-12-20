@@ -330,7 +330,9 @@ export function createView(canvas, { bloom = true } = {}) {
 
   function writePeg(peg, index) {
     const pop = peg.popT ?? 0;
-    const shrink = (peg.alive ? 1 : 0) * (1 - pop);
+    const appear = Math.max(0, Math.min(1, peg.appear ?? 1));
+    const ease = appear * appear * (3 - 2 * appear);
+    const shrink = (peg.alive ? 1 : 0) * (1 - pop) * ease;
     const glow = peg.glow ?? 0;
     const boost = 1 + glow * 3.4;
     const base = peg.baseColor;
@@ -380,6 +382,7 @@ export function createView(canvas, { bloom = true } = {}) {
       peg.baseColor = baseColor(peg);
       peg.glow = 0;
       peg.popT = 0;
+      peg.appear = -((BOARD.maxY - peg.y) / (BOARD.maxY - BOARD.minY)) * 0.32;
       writePeg(peg, i);
     }
     for (const mesh of pegMeshes) {
@@ -394,9 +397,11 @@ export function createView(canvas, { bloom = true } = {}) {
       const peg = pegList[i];
       const wasGlow = peg.glow ?? 0;
       const wasPop = peg.popT ?? 0;
+      const wasAppear = peg.appear ?? 1;
       if (peg.glow > 0) peg.glow = Math.max(0, peg.glow - dt * 5.5);
       if (!peg.alive && peg.popT < 1) peg.popT = Math.min(1, peg.popT + dt * 4.2);
-      if (wasGlow > 0 || peg.glow !== wasGlow || wasPop !== peg.popT || (!peg.alive && peg.popT < 1)) {
+      if (wasAppear < 1) peg.appear = Math.min(1, wasAppear + dt * 3.2);
+      if (wasGlow > 0 || peg.glow !== wasGlow || wasPop !== peg.popT || wasAppear !== peg.appear || (!peg.alive && peg.popT < 1)) {
         writePeg(peg, i);
         dirty = true;
       }
@@ -444,7 +449,10 @@ export function createView(canvas, { bloom = true } = {}) {
       slot.mesh.scale.setScalar(ball.r);
       slot.glow.visible = true;
       slot.glow.position.set(ball.x, ball.y, 1.2);
-      slot.glow.scale.setScalar(ball.r * 5.5);
+      const speed = Math.hypot(ball.vx, ball.vy);
+      const stretch = 1 + Math.min(1.6, speed * 0.09);
+      slot.glow.scale.set(ball.r * 5.5 * stretch, ball.r * 4.2, 1);
+      slot.glow.material.rotation = -Math.atan2(ball.vy, ball.vx);
     }
   }
 
@@ -530,15 +538,15 @@ export function createView(canvas, { bloom = true } = {}) {
   function trail(ball, dt) {
     if (!ball?.alive) return;
     const speed = Math.hypot(ball.vx, ball.vy);
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       spawnParticle({
         x: ball.x + (Math.random() - 0.5) * ball.r * 1.6,
         y: ball.y + (Math.random() - 0.5) * ball.r * 1.6,
         z: 1.05,
         vx: -ball.vx * 0.1 + (Math.random() - 0.5) * 1.0,
         vy: -ball.vy * 0.1 + (Math.random() - 0.5) * 1.0,
-        life: 0.42 + Math.random() * 0.4,
-        size: 0.13 + Math.min(0.16, speed * 0.009) + Math.random() * 0.05,
+        life: 0.5 + Math.random() * 0.45,
+        size: 0.16 + Math.min(0.18, speed * 0.01) + Math.random() * 0.06,
         gravity: 0,
         drag: 0.92,
         r: 2.6, g: 1.2, b: 0.42,

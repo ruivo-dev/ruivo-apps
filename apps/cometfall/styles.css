@@ -157,7 +157,7 @@ button { font: inherit; color: inherit; }
 
 .hud-right { display: flex; align-items: center; gap: 10px; }
 
-.comets { display: flex; gap: 4px; align-items: center; min-height: 20px; }
+.comets { display: flex; gap: 5px; align-items: center; min-height: 20px; }
 .comets i {
   width: 13px;
   height: 13px;
@@ -167,7 +167,13 @@ button { font: inherit; color: inherit; }
   animation: comet-pulse 2.4s ease-in-out infinite;
 }
 .comets i.spent { background: rgba(255, 255, 255, 0.1); box-shadow: none; animation: none; }
-.comets i:nth-child(2n) { animation-delay: 0.4s; }
+.comets b {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 @keyframes comet-pulse { 50% { transform: scale(1.18); opacity: 0.85; } }
 
 .jackpot {
@@ -285,6 +291,46 @@ button { font: inherit; color: inherit; }
 .nudge-btn span { font-family: var(--mono); }
 
 /* ---------- popups / banner / toast ---------- */
+
+.boss-bar {
+  position: absolute;
+  top: clamp(64px, 9vh, 92px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(420px, 62vw);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 121, 249, 0.35);
+  background: rgba(10, 13, 34, 0.7);
+  backdrop-filter: blur(10px);
+  animation: screen-in 0.4s var(--ease);
+}
+.boss-bar span {
+  font-size: 9px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--ward);
+  white-space: nowrap;
+}
+.boss-bar i {
+  flex: 1;
+  height: 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.boss-bar b {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--ward), var(--heart));
+  box-shadow: 0 0 14px rgba(232, 121, 249, 0.8);
+  transition: width 0.18s var(--ease);
+}
 
 .popups { position: absolute; inset: 0; overflow: hidden; }
 .popup {
@@ -713,11 +759,12 @@ button { font: inherit; color: inherit; }
   .hud { gap: 8px; }
   .hud-left { gap: 12px; }
   .stage-name { display: none; }
-  .combo { min-width: 74px; }
+  .combo { min-width: 64px; }
   .combo-label { display: none; }
   .jackpot { width: 30px; height: 30px; }
   .icon-btn { width: 32px; height: 32px; }
-  .side-rail { top: auto; bottom: 74px; transform: none; flex-direction: row; align-items: flex-end; gap: 16px; }
+  .stat .value { font-size: 20px; }
+  .side-rail { top: auto; bottom: 72px; transform: none; flex-direction: row; align-items: flex-end; gap: 16px; }
   .nudges { flex-direction: row; }
   .nudges i { width: 14px; height: 6px; }
   .build { flex-direction: row; }
@@ -728,6 +775,12 @@ button { font: inherit; color: inherit; }
   .cards { gap: 8px; }
   .summary { grid-template-columns: repeat(2, minmax(120px, 1fr)); width: 100%; max-width: 420px; }
   .banner { top: 26%; }
+}
+
+@media (max-width: 420px) {
+  .jackpot { display: none; }
+  .combo { min-width: 54px; }
+  .hud-left { gap: 9px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
