@@ -1,0 +1,243 @@
+// Reusable boss framework on top of the enemy FSM.
+//
+// A boss is phase-driven, not posture-driven: phases change the arena, the
+// move list and the rules (a phase can demand a mirror flip before it can be
+// hurt). It has telegraphs like any foe, explicit vulnerability windows, and
+// a multi-beat defeat sequence that ends in a stage-gate event - never a
+// reset. Death of the player is a checkpoint respawn; the boss fight restarts,
+// story progress does not.
+
+import { Enemy } from './enemy.js';
+
+export class Boss extends Enemy {
+  constructor(def, world = null, opts = {}) {
+    super(def, world, opts);
+    this.boss = true;
+    this.phases = def.phases ?? [];
+    this.phase = 0;
+    this.phaseState = 'active'; // active | transition | await-flip | defeated
+    this.transitionT = 0;
+    this.vulnerable = 0;
+    this.awaitingFlip = false;
+    this.invulnT = 0;
+    this.defeated = false;
+    this.defeatT = 0;
+    this.defeatStage = 0;
+    this.patternIndex = 0;
+    this.arena = opts.arena ?? world?.arena ?? null;
+    this.maxPoise = 1e9;
+    this.poise = 1e9;
+    this.ignoresSolids = true; // it flies over its own painting
+    this.textTop = def.textTop ?? def.height + 6;
+    this.enterPhase(0, true);
+  }
+
+  get phaseDef() {
+    return this.phases[this.phase] ?? null;
+  }
+
+  get vulnerableNow() {
+    return this.vulnerable > 0 && this.phaseState === 'active';
+  }
+
+  enterPhase(i, initial = false) {
+    if (i >= this.phases.length) return;
+    this.phase = i;
+    const ph = this.phases[i];
+    this.transitionT = initial ? 0 : (ph.transition ?? 1.2);
+    this.phaseState = this.transitionT > 0 ? 'transition' : 'active';
+    this.invulnT = this.transitionT + 0.35;
+    this.vulnerable = 0;
+    this.awaitingFlip = false;
+    this.patternIndex = 0;
+    this.atk = null;
+    this.state = 'chase';
+    this.t = 0;
+    this.arenaChange(ph);
+    if (!initial) {
+      this.feel?.bannerText(ph.banner ?? ph.name, ph.sub ?? '');
+      this.feel?.hooks?.sfx?.('boss-phase');
+      if (ph.requiresFlip) {
+        this.awaitingFlip = true;
+        this.phaseState = 'await-flip';
+      }
+    }
+    ph.onEnter?.(this);
+  }
+
+  arenaChange(ph) {
+    const arena = this.arena;
+    if (!arena) return;
+    if (ph.arena?.clear) arena.clear();
+    if (ph.arena?.layer) arena.layer = ph.arena.layer;
+    if (ph.arena?.strokes) {
+      for (const s of ph.arena.strokes) arena.paint(s[0], s[1], s[2], s[3], s[4] ?? {});
+    }
+    ph.onArena?.(arena, this);
+  }
+
+  pickAttack() {
+    const ph = this.phaseDef;
+    if (!ph || !ph.attacks.length) return this.def.attacks[0];
+    const a = ph.attacks[this.patternIndex % ph.attacks.length];
+    this.patternIndex++;
+    return a;
+  }
+
+  chaseUpdate(dt, player, ad, dx, dy, spot, token) {
+    if (!player || player.dead) {
+      this.vx *= Math.exp(-8 * dt);
+      this.vy *= Math.exp(-8 * dt);
+      return;
+    }
+    this.state = 'chase';
+    const l = ad || 1;
+    const fx = dx / l;
+    const fy = dy / l;
+    // Bosses turn fast and keep their preferred spacing.
+    this.dirX = fx;
+    this.dirY = fy;
+    const pref = this.phaseDef?.prefer ?? 48;
+    let v = 0;
+    if (ad > pref) v = this.def.speed;
+    else if (ad < pref * 0.6) v = -this.def.speed * 0.5;
+    this.vx += (fx * v - this.vx) * (1 - Math.exp(-6 * dt));
+    this.vy += (fy * v - this.vy) * (1 - Math.exp(-6 * dt));
+
+    if (this.cd <= 0 && ad < (this.phaseDef?.range ?? 90)) {
+      this.atk = this.pickAttack();
+      this.state = 'wind';
+      this.t = 0;
+      this.glint = false;
+      this.chainCount = 0;
+      this.windScale = 1;
+    }
+  }
+
+  stagger() {
+    // Bosses have phases instead of posture breaks.
+  }
+
+  hurt(dmg, postureDmg, fromX, fromY, o = {}) {
+    if (this.defeated) return { landed: false };
+    if (this.phaseState !== 'active' || this.invulnT > 0) {
+      this.feel?.word?.(this, 'IMMUNE', '#8fa3c8');
+      return { landed: false, immune: true };
+    }
+    const exposed = this.vulnerableNow;
+    const final = exposed ? dmg * 1.5 : dmg;
+    const res = super.hurt(final, 0, fromX, fromY, o);
+    if (res && res.landed && exposed) {
+      res.crit = true;
+      res.word = 'OPENING';
+      this.feel?.word?.(this, 'OPENING', '#ffe6a1');
+    }
+    const next = this.phase + 1;
+    if (this.hp > 0 && next < this.phases.length && this.hp <= this.maxHp * (this.phases[next].hpBelow ?? 0)) {
+      this.enterPhase(next);
+    }
+    return res;
+  }
+
+  kill() {
+    this.startDefeat();
+  }
+
+  startDefeat() {
+    if (this.defeated) return;
+    this.defeated = true;
+    this.phaseState = 'defeated';
+    this.defeatT = 0;
+    this.defeatStage = 0;
+    this.invulnT = 999;
+    this.hp = 0;
+    this.vx = this.vy = 0;
+    this.atk = null;
+    this.feel?.request({ hitstop: 0.2, shake: 15, flash: 0.12, slowmo: 0.8 });
+    this.feel?.bannerText(this.def.name.toUpperCase(), 'THE PAINT DRAINS');
+    this.feel?.hooks?.sfx?.('boss-down');
+    this.arena?.drain?.();
+  }
+
+  defeatUpdate(dt, ctx) {
+    this.defeatT += dt;
+    this.updateKnockback(dt);
+    this.vx *= Math.exp(-4 * dt);
+    this.vy *= Math.exp(-4 * dt);
+    this.move(dt, ctx.world ?? this.world);
+    if (this.defeatStage === 0 && this.defeatT > 0.9) {
+      this.defeatStage = 1;
+      this.feel?.bannerText('STAGE CLEAR', 'PROGRESS SAVED');
+      this.feel?.hooks?.stageClear?.(this.def.id);
+      this.feel?.hooks?.checkpoint?.({ boss: this.def.id, defeated: true });
+      this.arena?.clear?.();
+      this.feel?.request({ shake: 8, flash: 0.08 });
+    } else if (this.defeatStage === 1 && this.defeatT > 2.2) {
+      this.defeatStage = 2;
+      this.z = 0;
+    }
+  }
+
+  update(dt, ctx = {}) {
+    if (this.invulnT > 0) this.invulnT -= dt;
+    if (this.arena) this.arena.update(dt);
+
+    if (this.defeated) {
+      this.t += dt;
+      this.defeatUpdate(dt, ctx);
+      return;
+    }
+
+    if (this.phaseState === 'transition') {
+      this.t += dt;
+      this.transitionT -= dt;
+      this.vx *= Math.exp(-8 * dt);
+      this.vy *= Math.exp(-8 * dt);
+      this.updateKnockback(dt);
+      this.move(dt, ctx.world ?? this.world);
+      if (this.transitionT <= 0) this.phaseState = this.awaitingFlip ? 'await-flip' : 'active';
+      return;
+    }
+
+    if (this.phaseState === 'await-flip') {
+      // Hovering inside the painting: invulnerable until the mirror turns.
+      this.t += dt;
+      this.vx *= Math.exp(-8 * dt);
+      this.vy *= Math.exp(-8 * dt);
+      this.updateKnockback(dt);
+      this.move(dt, ctx.world ?? this.world);
+      const want = this.phaseDef?.flipTo ?? 'reflection';
+      if ((ctx.world ?? this.world)?.layer === want) {
+        this.awaitingFlip = false;
+        this.phaseState = 'active';
+        this.vulnerable = this.phaseDef?.flipWindow ?? 6;
+        this.feel?.bannerText('THE PAINTING TURNS', 'STRIKE NOW');
+        this.feel?.hooks?.sfx?.('boss-expose');
+        this.phaseDef?.onFlip?.(this, ctx);
+      }
+      return;
+    }
+
+    if (this.vulnerable > 0) this.vulnerable -= dt;
+    super.update(dt, ctx);
+  }
+
+  draw(r, art) {
+    // Vulnerability ring under the body.
+    if (this.vulnerableNow) {
+      const s = r.toScreen(this.x, this.y, 0);
+      r.ctx.fillStyle = '#ffe6a1';
+      for (let i = 0; i < 20; i++) {
+        if (i % 2) continue;
+        const an = (i / 20) * Math.PI * 2 + this.t;
+        r.ctx.fillRect(Math.round(s.x + Math.cos(an) * 18), Math.round(s.y + Math.sin(an) * 9), 2, 1);
+      }
+    }
+    if (this.awaitingFlip) {
+      const s = r.toScreen(this.x, this.y, this.z + this.height);
+      r.ctx.fillStyle = ((this.t * 10) | 0) % 2 ? '#8fa3c8' : '#c9d8ee';
+      r.ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 6, 3, 3);
+    }
+    super.draw(r, art);
+  }
+}
