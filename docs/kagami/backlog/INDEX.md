@@ -6,10 +6,10 @@ Updated: 2026-12-20 · 28 items
 
 | ID | Stream | Title | Status | Owner |
 |----|--------|-------|--------|-------|
-| KG-001 | WS-1 | Isometric renderer and fixed-step loop | claimed | kagami/ws1-engine |
-| KG-002 | WS-1 | Player controller and iso collision | claimed | kagami/ws1-engine |
-| KG-003 | WS-1 | Room graph, transitions and save | claimed | kagami/ws1-engine |
-| KG-004 | WS-1 | Mirror Flip world system | claimed | kagami/ws1-engine |
+| KG-001 | WS-1 | Isometric renderer and fixed-step loop | in-review | kagami/ws1-engine |
+| KG-002 | WS-1 | Player controller and iso collision | in-review | kagami/ws1-engine |
+| KG-003 | WS-1 | Room graph, transitions and save | in-review | kagami/ws1-engine |
+| KG-004 | WS-1 | Mirror Flip world system | in-review | kagami/ws1-engine |
 | KG-005 | WS-2 | Player combat verbs | claimed | kagami/ws2-combat |
 | KG-006 | WS-2 | Enemy framework and three archetypes | claimed | kagami/ws2-combat |
 | KG-007 | WS-2 | Hit feel and combo rank | claimed | kagami/ws2-combat |
