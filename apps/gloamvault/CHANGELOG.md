@@ -1,5 +1,13 @@
 # Gloamvault changelog
 
+## 0.17.0 - 2026-12-20
+
+- Installable PWA: manifest, icons, offline service worker, safe-area
+  insets, multi-touch controls and zoom/scroll prevention for phones.
+- Daily Vault: a date-derived deterministic seed, per-day completion and
+  best result, and shareable run summaries with a clipboard fallback.
+- Achievements and a stats screen: data-driven unlocks with toasts, lifetime
+  and per-class totals, and a confirmed progress reset. Old saves migrate.
 ## 0.16.0 - 2026-12-19
 
 - Self-hosted OFL font set: Instrument Serif for display, Instrument Sans
