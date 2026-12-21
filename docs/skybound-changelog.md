@@ -6,7 +6,17 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-21 · Current version: **0.13.0** (arcade strip, deploying to `main`)
+Last updated: 2026-12-21 · Current version: **1.0.0** (arcade release, deploying to `main`)
+
+## 🚀 v1.0.0 — arcade release (2026-12-21)
+
+- **SB-056 controls final simplification** (`321f2f5`, merged): three
+  verbs only - steer (WASD ≡ arrows ≡ left stick ≡ touch, 0.09s ramp),
+  dash (Space/Shift/pad/touch), strike (J/click/pad X/touch). Assist
+  selector, pity ramp, boost/brake keys, mouse-aim paths and dead hints
+  deleted; settings trimmed to mute/reduced-motion/colorblind/contrast.
+  29/29 CDP checks, ring 1 in ~1.05s with no input, zero console errors.
+- SKYBOUND 1.0: playable, deployable, and small enough to stay fun.
 
 ## 🚀 v0.13.0 — ARCADE STRIP (2026-12-21)
 

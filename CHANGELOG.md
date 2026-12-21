@@ -607,3 +607,11 @@ Full progress log: `docs/skybound-changelog.md`; release versions in
   land/run/jump verbs.
 - Comic-cover title screen, HUD lettering, POW bursts, panel results.
 - Action verbs: rooftop land/run/jump, citizen rescue, 3-step quest chain.
+
+### SKYBOUND 1.0.0 — 2026-12-21
+
+- Arcade release: stripped to a tight mini-game (one mode, one goal,
+  3-element HUD), 18-ring line into the boss arena, 3-verb controls
+  (steer/dash/strike, WASD≡arrows≡stick≡touch), no assist selector.
+- Daily leaderboard + ghost racer, photo mode, settings (mute, reduced
+  motion, colorblind, contrast).
