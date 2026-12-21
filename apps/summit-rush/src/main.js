@@ -250,6 +250,10 @@ function renderPickers() {
     }),
     selectedCharacter: profile.selectedCharacter,
     selectedMap: profile.selectedMap,
+    secrets: {
+      found: (profile.secrets?.[profile.selectedMap] || []).length,
+      total: world?.secrets.length || 4,
+    },
     missions: missionsFor(mapById(profile.selectedMap)).map((m) => ({
       id: m.id,
       title: m.title,
@@ -333,6 +337,7 @@ let linesCleared = 0;
 let longestChain = 1;
 let rideTime = 0;
 let bestTrick = { name: "", pts: 0 };
+let secretXp = 0;
 let activeMissions = [];
 let riskyRings = 0;
 let tricksLanded = 0;
@@ -414,6 +419,7 @@ function startRun(daily = null) {
   longestChain = 1;
   rideTime = 0;
   bestTrick = { name: "", pts: 0 };
+  secretXp = 0;
   riskyRings = 0;
   tricksLanded = 0;
   avalancheOutran = 0;
@@ -453,6 +459,14 @@ function startRun(daily = null) {
     avalanche.gap = 150;
     avalanche._prevGap = 150;
     avalanche.group.visible = true;
+  }
+
+  // Secrets are per-map collectibles; daily runs use another layout so they
+  // are hidden there.
+  const foundSecrets = new Set(profile.secrets?.[currentMap.id] || []);
+  for (const sec of world.secrets) {
+    sec.found = !activeDaily && foundSecrets.has(sec.id);
+    sec.group.visible = !activeDaily && !sec.found;
   }
 
   chase.snap(player);
@@ -502,6 +516,7 @@ function endRun(finished) {
     finished,
     missions: newMissions.map((m) => m.templateId),
     missionXp,
+    secretXp,
     casual: mode === "zen",
   });
   profile = result.profile;
@@ -526,6 +541,7 @@ function endRun(finished) {
     unlocks: result.unlocked.map((u) => u.name),
     highlights: [
       ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
+      secretXp ? `${secretXp / 250} secret${secretXp > 250 ? "s" : ""} +${secretXp} XP` : null,
       style.index > 0 ? `style ${style.rank.id} +${style.index * 400}` : null,
       bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
@@ -639,6 +655,25 @@ function frame(now) {
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
     crowd.update(dt, player, now * 0.001);
+
+    // Secret shrines: divert off the line and fly through the crystal.
+    if (!activeDaily && player.alive) {
+      for (const sec of world.secrets) {
+        if (sec.found) continue;
+        if (sec.group.position.distanceToSquared(player.pos) > 22 * 22) continue;
+        sec.found = true;
+        sec.group.visible = false;
+        secretXp += 250;
+        stylePoints += 250;
+        player.chargeSurge(0.25);
+        profile.secrets = profile.secrets || {};
+        profile.secrets[currentMap.id] = [...new Set([...(profile.secrets[currentMap.id] || []), sec.id])];
+        saveProfile(profile);
+        hud.announce("SECRET FOUND +250");
+        sound.ring();
+        renderPickers();
+      }
+    }
     director?.update(dt, player);
 
     // Low-line risk: the closer to the slope, the bigger the score multiplier

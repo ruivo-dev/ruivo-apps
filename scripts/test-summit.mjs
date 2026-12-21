@@ -151,6 +151,30 @@ try {
   check("proximity is 1x at altitude", prox.high === 1, `${prox.high}`);
   check("proximity multiplies on the low line", prox.low > 2, `${prox.low}`);
 
+  // ---- secrets
+  const secret = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const sec = sr.world.secrets[0];
+    // The earlier altitude pin can end in a prop hit; this check is about
+    // the secret, so put the run back in a live state first.
+    sr.player.alive = true;
+    sr.player.crashedInto = null;
+    sr.player.pos.set(sec.x, sec.y, sec.z);
+    await frame();
+    await frame();
+    return {
+      found: sec.found,
+      hidden: !sec.group.visible,
+      persisted: (sr.profile.secrets[sr.map.id] || []).length,
+      flash: document.getElementById("ring-flash").textContent,
+      alive: sr.player.alive,
+      state: sr.state,
+      dist: +sec.group.position.distanceTo(sr.player.pos).toFixed(1),
+    };
+  });
+  check("secrets collect and persist", secret.found && secret.hidden && secret.persisted >= 1, `found ${secret.persisted}, dist ${secret.dist}, alive ${secret.alive}, ${secret.state}, "${secret.flash}"`);
+
   // ---- avalanche: spawns behind, not instantly caught; catches when it closes
   const av = await page.evaluate(async () => {
     const sr = window.__summitRush;

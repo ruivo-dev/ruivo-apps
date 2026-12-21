@@ -1544,6 +1544,14 @@ kbd {
   text-decoration-color: rgba(143, 191, 154, 0.4);
 }
 .mission-done .mission-xp { opacity: 0.3; }
+.secret-count {
+  margin: 2px 0 0;
+  font: 700 9.5px/1.4 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9fe8ff;
+  opacity: 0.8;
+}
 
 /* Short laptops: the mission list is the newest row, so compress it and
    drop the controls hint instead of letting the poster overflow. Must come

@@ -182,6 +182,7 @@ export class Hud {
     this.proxEl = $("prox");
     this.proxMultEl = $("prox-mult");
     this.missionList = $("mission-list");
+    this.secretCount = $("secret-count");
     this.rankEl = $("style-rank");
     this.rankLetter = $("style-rank-letter");
     this.rankFill = $("style-rank-fill");
@@ -327,6 +328,10 @@ export class Hud {
     this.#renderCards(this.charPicker, characters, selectedCharacter, onCharacter, "flyer");
     this.#renderCards(this.mapPicker, maps, selectedMap, onMap, "map");
     this.#renderMissions(payload.missions);
+    if (this.secretCount) {
+      const sec = payload.secrets;
+      this.secretCount.textContent = sec ? `Secrets ${sec.found}/${sec.total}` : "";
+    }
     const selected = characters.find((c) => c.id === selectedCharacter);
     this.#renderLiveries(selected, payload.onLivery);
     if (this.charPerk) this.charPerk.textContent = selected?.perk ? `${selected.perk.name} - ${selected.perk.desc}` : "";

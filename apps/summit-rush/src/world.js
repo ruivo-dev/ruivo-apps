@@ -551,6 +551,7 @@ export class World {
     this.cliffs = [];
     this._contactShadows = [];
     this.landmarks = [];
+    this.secrets = [];
     this.tunnels = [];
     this.waterfalls = [];
     this.updrafts = [];
@@ -598,6 +599,7 @@ export class World {
       this.#buildLandmarks();
     }
     this.#buildRings();
+    this.#buildSecrets();
     this.#buildBirds();
     this.#buildBalloons();
     this.#buildFlags();
@@ -1349,6 +1351,75 @@ export class World {
       });
     }
     build(hoodooGeo, hoodoos, true, { r: 1.05, top: 2.6, min: 7, kind: "hoodoo" });
+  }
+
+  // -------------------------------------------------------- secrets
+
+  // Hidden shrines off the flight line: a crystal with a tall light beam so
+  // it can be spotted from the corridor and deliberately chased.
+  #buildSecrets() {
+    const rand = mulberry32((this.seed ^ 0x7b1d3c5f) >>> 0);
+    const count = 4;
+    const crystalGeo = new THREE.OctahedronGeometry(1, 0);
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: 0x9fe8ff,
+      emissive: 0x3fb7ff,
+      emissiveIntensity: 1.8,
+      roughness: 0.2,
+      metalness: 0.3,
+      flatShading: true,
+    });
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0x8fdcff,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const haloMat = new THREE.SpriteMaterial({
+      map: glowTexture(),
+      color: 0x9fe8ff,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const beamGeo = new THREE.CylinderGeometry(1.4, 3.2, 280, 8, 1, true);
+
+    const course = COURSE.startZ - this.finishZ;
+    for (let i = 0; i < count; i++) {
+      // Spread along the course, always off the main line.
+      const z = COURSE.startZ - (0.14 + (i + rand() * 0.55) / count) * course;
+      const side = rand() < 0.5 ? -1 : 1;
+      const x = centerX(z) + side * (430 + rand() * 430);
+      const floor = heightAt(x, z);
+      const y = floor + 55 + rand() * 85;
+
+      const group = new THREE.Group();
+      const crystal = new THREE.Mesh(crystalGeo, crystalMat);
+      crystal.scale.set(3, 6.5, 3);
+      group.add(crystal);
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.y = 130;
+      group.add(beam);
+      const halo = new THREE.Sprite(haloMat);
+      halo.scale.setScalar(46);
+      group.add(halo);
+      group.position.set(x, y, z);
+      this.root.add(group);
+
+      this.secrets.push({
+        id: `${this.mapId || "map"}:${i}`,
+        x,
+        y,
+        z,
+        group,
+        crystal,
+        halo,
+        phase: rand() * Math.PI * 2,
+      });
+    }
   }
 
   // -------------------------------------------------------- arches
@@ -2851,6 +2922,11 @@ export class World {
     this.#animateBalloons();
     this.#animateWindsocks();
     this.#animatePlumes(dt);
+    for (const sec of this.secrets) {
+      if (!sec.group.visible) continue;
+      sec.crystal.rotation.y = t * 0.7 + sec.phase;
+      sec.crystal.position.y = Math.sin(t * 1.3 + sec.phase) * 2.2;
+    }
   }
 
   #animateBirds() {
