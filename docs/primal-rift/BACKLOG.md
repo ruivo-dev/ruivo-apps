@@ -97,6 +97,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-115 | Combat feel pass: anticipation/follow-through, layered slash wake, rim hit flash, hold-to-attack | WS-2 | done | orchestrator |
 | PR-116 | Mobile: touch stick + action buttons, menu touch bar, responsive layout | WS-1 | done | orchestrator |
 | PR-117 | Ambient life motes per chamber (pixel-taste: life everywhere) | WS-6 | done | orchestrator |
+| PR-118 | Touch controls as a DOM overlay with real tap sizes + reliable rotate prompt | WS-1 | done | orchestrator |
 
 ---
 
