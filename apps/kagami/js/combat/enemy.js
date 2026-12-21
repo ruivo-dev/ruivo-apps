@@ -11,8 +11,8 @@ export const ENEMY_TYPES = {
   chochin: {
     id: 'chochin',
     name: 'Chochin',
-    hp: 60,
-    poise: 25,
+    hp: 38,
+    poise: 18,
     speed: 70,
     turn: 0.35,
     range: 26,
@@ -33,8 +33,8 @@ export const ENEMY_TYPES = {
   kasa: {
     id: 'kasa',
     name: 'Kasa',
-    hp: 120,
-    poise: 50,
+    hp: 72,
+    poise: 34,
     speed: 55,
     turn: 0.5,
     range: 32,
@@ -56,8 +56,8 @@ export const ENEMY_TYPES = {
   sumiNezumi: {
     id: 'sumiNezumi',
     name: 'Sumi-nezumi',
-    hp: 70,
-    poise: 20,
+    hp: 46,
+    poise: 14,
     speed: 100,
     turn: 0.25,
     range: 24,
@@ -210,7 +210,8 @@ export class Enemy extends Entity {
     this.hp -= final;
     this.poise -= posture;
     this.hitAt = o.clock ?? 0;
-    this.applyKnockback(fromX, fromY, o.heavy ? 160 : 90);
+    // KG-045: hits send bodies flying. Bosses are rooted, everything else is not.
+    this.applyKnockback(fromX, fromY, (o.heavy ? 300 : 170) * (this.boss ? 0.25 : 1));
     if (o.launch) {
       this.vz = 150;
       this.z = Math.max(this.z, 1);
@@ -235,7 +236,7 @@ export class Enemy extends Entity {
     this.t = 0;
     this.deathT = 0;
     this.atk = null;
-    this.applyKnockback(fromX, fromY, 320);
+    this.applyKnockback(fromX, fromY, this.boss ? 220 : 430);
     // Face down when struck from behind, on the back otherwise.
     this.fallBack = this.facingDot(fromX, fromY) > 0;
     if (this.affix === 'explosive') this.explodeT = 0.45;

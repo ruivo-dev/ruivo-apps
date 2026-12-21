@@ -26,7 +26,14 @@ function poolFor(regionId) {
 export function buildWavePlan(enc = {}, { regionId = 'shrine', rng = null, roomIndex = 0 } = {}) {
   const pacing = pacingFor(regionId);
   const waves = [];
-  const src = (enc.spawns || []).map(copySpawn);
+  const density = Math.max(1, Math.round(pacing.density ?? 1));
+  const src = [];
+  for (const s of enc.spawns || []) {
+    src.push(copySpawn(s));
+    // KG-045: early rooms field each authored body twice. The copies get an
+    // open position from the caller, never the same tile as the original.
+    for (let i = 1; i < density; i++) src.push({ ...copySpawn(s), at: null });
+  }
   const authored = Array.isArray(enc.waves) && enc.waves.length ? enc.waves : null;
 
   if (authored) {

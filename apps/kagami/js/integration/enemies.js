@@ -9,8 +9,8 @@ import { ENEMY_TYPES as CORE_TYPES } from '../combat/enemy.js';
 import { enemyStats } from '../content/curve.js';
 
 const CORE = new Set(['chochin', 'kasa', 'sumiNezumi']);
-const HP_MUL = 3.2;
-const POSTURE_MUL = 2;
+const HP_MUL = 2.3;
+const POSTURE_MUL = 1.6;
 
 const HEIGHT = { skirmisher: 24, bruiser: 30, ranged: 28, flyer: 24, zoner: 30, controller: 28, trickster: 24 };
 

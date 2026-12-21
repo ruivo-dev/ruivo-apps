@@ -98,7 +98,7 @@ const CP_LABEL = {
 };
 const checkpointLabel = (id) => CP_LABEL[id] || String(id || '').replace(/_/g, ' ');
 const TUTORIAL_HINT = {
-  move: 'WASD MOVE · F HOLD FLIP',
+  move: 'WASD MOVE · SHIFT DASH · F FLIP',
   light: 'J LIGHT · K HEAVY',
   parry: 'L PARRY ON THE GLINT',
   flip: 'F FLIP THE MIRROR',
@@ -821,6 +821,10 @@ class Game {
     });
     rec.director = director;
     director.start();
+    if (this.combatRooms === 1 && !this.progress.flags['hint:motion']) {
+      this.progress.flags['hint:motion'] = true;
+      this.showHint('SHIFT DASH · J STRIKE · DASH CANCELS ANYTHING', 6);
+    }
   }
 
   // A floor tile for a generated spawn: walkable, reachable from the player,
@@ -1829,8 +1833,8 @@ class Game {
     const w = themeWidth(text, 1) + 12;
     const x = Math.round(VIEW_W / 2 - w / 2);
     c.fillStyle = 'rgba(11,10,18,0.7)';
-    c.fillRect(x, VIEW_H - 34, w, 13);
-    themeText(c, text, VIEW_W / 2, VIEW_H - 31, UI_PAL.moon2, 1, 1);
+    c.fillRect(x, VIEW_H - 46, w, 13);
+    themeText(c, text, VIEW_W / 2, VIEW_H - 43, UI_PAL.moon2, 1, 1);
   }
 
   // The stance chip: which form is in hand, and the mirror-cancel window.
