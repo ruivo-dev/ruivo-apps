@@ -1086,11 +1086,13 @@ export class World {
       const slope = slopeAt(x, z);
       if (slope > 0.85 || h > 1750) continue;
 
-      const w = 30 + rand() * 50;
-      const d = 30 + rand() * 50;
+      // The first tower is the hero supertall you launch beneath.
+      const hero = placed === 0;
+      const w = hero ? 110 : 30 + rand() * 50;
+      const d = hero ? 110 : 30 + rand() * 50;
       // Megatowers: hundreds of metres of glass either side of the line, so
       // the run reads as a descent between skyscrapers rather than a street.
-      const tall = 160 + rand() * 440 * (1 - Math.min(1, Math.abs(x - line) / 900));
+      const tall = hero ? 720 : 160 + rand() * 440 * (1 - Math.min(1, Math.abs(x - line) / 900));
       p.set(x, h - 18, z);
       q.setFromAxisAngle(UP_AXIS, rand() * Math.PI * 2);
       s.set(w, tall + 18, d);
@@ -1125,6 +1127,39 @@ export class World {
     }
     masts.count = mi;
     this.root.add(masts);
+
+    // Skybridges: glass spans across the canyon at mixed heights, so the
+    // line has to climb over some and dive under others.
+    const spanGeo = new THREE.BoxGeometry(1, 1, 1);
+    const spanMat = new THREE.MeshStandardMaterial({
+      color: 0x64707e,
+      emissive: 0x2a3a4a,
+      emissiveIntensity: 0.5,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+    const spanCount = 6;
+    const spans = new THREE.InstancedMesh(spanGeo, spanMat, spanCount);
+    spans.frustumCulled = false;
+    for (let i = 0; i < spanCount; i++) {
+      const z = COURSE.startZ - (0.12 + (i + rand() * 0.7) / spanCount) * (COURSE.startZ - this.finishZ);
+      const line = this.#ringPathX(z);
+      const side = rand() < 0.5 ? -1 : 1;
+      const x = line + side * (170 + rand() * 220);
+      const floor = heightAt(x, z);
+      const y = floor + 70 + rand() * 150;
+      const len = 260 + rand() * 220;
+      p.set(x, y, z);
+      q.setFromAxisAngle(UP_AXIS, Math.PI / 2); // span runs across the valley
+      s.set(18, 7, len);
+      m.compose(p, q, s);
+      spans.setMatrixAt(i, m);
+      // Several colliders along the span approximate the long box.
+      for (let k = -2; k <= 2; k++) {
+        this.#addCollider({ x, z: z + k * (len / 5), r: 14, top: y - floor + 5, kind: "bridge" });
+      }
+    }
+    this.root.add(spans);
   }
 
   // --------------------------------------------------------- rocks
@@ -2351,7 +2386,8 @@ export class World {
       const boost = !risky && k % 6 === 3;
       const radius = (risky ? 12 : 13) - t * 1.5;
       let x = this.#ringPathX(z);
-      let y = floor + 100 + Math.sin(z * 0.0035 + 1.2) * 60;
+      const vertical = this.theme === "city" ? 135 : 60;
+      let y = floor + (this.theme === "city" ? 125 : 100) + Math.sin(z * 0.0035 + 1.2) * vertical;
       if (risky) y = floor + 36 + this.rand() * 20;
 
       for (let attempt = 0; attempt < attempts && !this.#ringClear(x, y, z, radius); attempt++) {
