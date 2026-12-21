@@ -319,6 +319,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
     audio.peg(Math.min(1, state.combo / 32), Math.min(1, (data.speed ?? 6) / 16));
     view.burst(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { count: crit ? 10 : 4, speed: crit ? 6 : 3.2, size: 0.1, life: 0.45 });
+    view.burst(data.x, data.y, 0xffe066, { count: crit ? 6 : 3, speed: 2.8, size: 0.075, life: 0.5, gravity: -7 });
     view.ring(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { size: crit ? 0.7 : 0.45, life: crit ? 0.4 : 0.3 });
 
     if (crit) view.shake(0.08);
@@ -453,6 +454,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.jackpot();
     view.flash(0.5, 2);
     view.shake(0.4);
+    view.coinShower(60);
     ui.banner("Jackpot", "★ stellar burst ★");
     award("first-jackpot");
     for (let i = 0; i < 10; i += 1) {
@@ -758,6 +760,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.gatePhase += step * 1.05;
       state.gateX = Math.sin(state.gatePhase) * 3.3;
       view.setGate(state.gateX, state.gateCatches > 0);
+      view.setFever(state.hot > 0);
       updateBoss(step);
     }
 

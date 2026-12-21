@@ -396,17 +396,22 @@ button { font: inherit; color: inherit; }
 .popup {
   position: absolute;
   font-family: var(--mono);
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 800;
   color: var(--comet-hot);
-  text-shadow: 0 0 12px rgba(255, 180, 94, 0.8);
+  text-shadow:
+    0 0 14px rgba(255, 180, 94, 0.9),
+    1px 1px 0 rgba(4, 16, 28, 0.9),
+    -1px 1px 0 rgba(4, 16, 28, 0.9),
+    1px -1px 0 rgba(4, 16, 28, 0.9),
+    -1px -1px 0 rgba(4, 16, 28, 0.9);
   transform: translate(-50%, -50%);
   animation: pop-up 0.9s var(--ease) forwards;
   white-space: nowrap;
 }
-.popup.crit { color: var(--prism); font-size: 19px; }
-.popup.ward { color: var(--ward); }
-.popup.crystal { color: var(--crystal); }
+.popup.crit { color: var(--prism); font-size: 22px; }
+.popup.ward { color: var(--ward); font-size: 18px; }
+.popup.crystal { color: var(--crystal); font-size: 18px; }
 @keyframes pop-up {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
   18% { opacity: 1; transform: translate(-50%, -60%) scale(1.08); }
