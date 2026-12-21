@@ -254,6 +254,35 @@ test("every upgrade has a valid 16x16 pixel sigil", () => {
   }
 });
 
+test("lucky clovers appear from stage 3 and never displace wards", () => {
+  for (const stage of [1, 2]) {
+    const s = generateStage(stage, mulberry32(stage));
+    assert.equal(s.pegs.filter((p) => p.type === "lucky").length, 0, `stage ${stage} has no clover`);
+  }
+  for (let stage = 3; stage <= 15; stage += 1) {
+    const s = generateStage(stage, mulberry32(stage * 7));
+    assert.ok(s.pegs.some((p) => p.type === "lucky"), `stage ${stage} clover`);
+    assert.ok(s.wards.length > 0, `stage ${stage} wards`);
+    if (stage % 5 !== 0) assert.equal(s.wards.length, Math.min(6, 1 + Math.ceil(stage / 2)), `stage ${stage} ward count`);
+  }
+});
+
+test("daily streaks count consecutive days and reset on a gap", () => {
+  const save = freshSave();
+  bankRun(save, { score: 100, stage: 1, daily: true, dailyDate: "2026-12-18", dust: 0 });
+  assert.equal(save.daily.streak, 1);
+  bankRun(save, { score: 200, stage: 1, daily: true, dailyDate: "2026-12-19", dust: 0 });
+  assert.equal(save.daily.streak, 2);
+  bankRun(save, { score: 300, stage: 1, daily: true, dailyDate: "2026-12-19", dust: 0 });
+  assert.equal(save.daily.streak, 2, "same day does not double");
+  bankRun(save, { score: 400, stage: 1, daily: true, dailyDate: "2026-12-21", dust: 0 });
+  assert.equal(save.daily.streak, 1, "a skipped day resets");
+  bankRun(save, { score: 500, stage: 1, daily: true, dailyDate: "2027-01-01", dust: 0 });
+  assert.equal(save.daily.streak, 1);
+  bankRun(save, { score: 600, stage: 1, daily: true, dailyDate: "2027-01-02", dust: 0 });
+  assert.equal(save.daily.streak, 2, "year boundary still consecutive");
+});
+
 test("meta save banks runs, buys perks and survives corruption", () => {
   const save = freshSave();
   const earned = runDust({ score: 5000, stage: 4 });

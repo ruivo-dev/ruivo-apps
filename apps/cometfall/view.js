@@ -252,6 +252,10 @@ export function createView(canvas, { bloom = true } = {}) {
         drawPrism(x, y, r, lit, glow);
         break;
       }
+      case "lucky": {
+        drawClover(x, y, r, lit, glow);
+        break;
+      }
       case "heart": {
         drawShell(x, y, r, lit, glow);
         break;
@@ -502,8 +506,7 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.fillRect(x - 1, y - 1, 1, 1);
   }
 
-  function drawPrism(x, y, r, color, glow) {
-    if (glow > 0) halo(x, y, r, color, glow);
+  function drawPrism(x, y, r, color, glow) {    if (glow > 0) halo(x, y, r, color, glow);
     for (let i = 3; i >= 1; i -= 1) {
       ctx.strokeStyle = rgba(i === 1 ? mix(color, 0xffffff, 0.5) : color, 0.9);
       ctx.lineWidth = 1;
@@ -513,6 +516,26 @@ export function createView(canvas, { bloom = true } = {}) {
     }
     ctx.fillStyle = rgba(0xffffff);
     ctx.fillRect(x, y, 1, 1);
+  }
+
+  function drawClover(x, y, r, color, glow) {
+    if (glow > 0) halo(x, y, r, color, glow);
+    const leaf = Math.max(1, Math.round(r * 0.42));
+    const off = Math.max(1, Math.round(r * 0.5));
+    ctx.fillStyle = rgba(mix(color, 0xe8c37a, 0.25));
+    for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      ctx.beginPath();
+      ctx.arc(x + dx * off, y + dy * off, leaf, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.7));
+    ctx.fillRect(x - 1, y - 1, 2, 2);
+    ctx.strokeStyle = rgba(mix(color, 0xe8c37a, 0.3));
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, y + off);
+    ctx.lineTo(x + 1, y + r + 1);
+    ctx.stroke();
   }
 
   function drawShell(x, y, r, color, glow) {

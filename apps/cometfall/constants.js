@@ -27,4 +27,5 @@ export const PEG_COLORS = {
   bomb: 0xff8a5c,
   prism: 0xffe97a,
   heart: 0xff9fc0,
+  lucky: 0xffe066,
 };

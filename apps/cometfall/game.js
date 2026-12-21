@@ -22,6 +22,7 @@ const BASE_SCORE = {
   warden: 160,
   guard: 30,
   crystal: 110,
+  lucky: 150,
   bomb: 80,
   prism: 65,
   heart: 55,
@@ -326,6 +327,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.jackpot = Math.min(100, state.jackpot + 18 * state.mods.jackpotGain);
       state.pot += Math.round(25 * multNow());
       checkJackpot();
+    } else if (peg.type === "lucky") {
+      state.jackpot = Math.min(100, state.jackpot + 12);
+      state.pot += 50;
+      audio.coin();
+      checkJackpot();
     }
 
     if (state.mods.chain && state.hitCount % 6 === 0) chainZap(peg);
@@ -385,6 +391,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
     } else if (peg.type === "heart") {
       state.comets += 1;
       ui.toast("+1 pearl", 1600);
+    } else if (peg.type === "lucky") {
+      state.comets += 1;
+      state.score += Math.round(300 * multNow());
+      ui.toast("Lucky clover: +1 pearl", 1800);
+      audio.coin();
     } else if (peg.type === "bomb" && depth < 3) {
       explode(peg, depth);
     } else if (peg.type === "guard") {
@@ -543,7 +554,17 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.setIntensity(0.1);
     view.flash(0.22);
     view.shake(0.22);
-    ui.banner("Stage clear", `+${bonus}`);
+    if (state.hot > 0) {
+      // Clearing while hot is a rush: extra payout and pearls.
+      const rush = 1200 + state.stageIndex * 200;
+      state.score += Math.round(rush * multNow());
+      state.comets += 2;
+      ui.banner("Rush clear", `+${Math.round(rush * multNow())} · +2 pearls`);
+      view.coinShower(30);
+      audio.winTier(2);
+    } else {
+      ui.banner("Stage clear", `+${bonus}`);
+    }
     pushHUD();
   }
 

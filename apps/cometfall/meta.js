@@ -53,7 +53,7 @@ const DEFAULTS = {
   runs: 0,
   perks: { core: 0, tilt: 0, lens: 0, twin: 0 },
   settings: { muted: false, reduceMotion: false, bloom: true, pixel: true },
-  daily: { date: null, best: 0 },
+  daily: { date: null, best: 0, streak: 0, last: null },
   skins: { unlocked: ["ember"], selected: "ember" },
   achievements: {},
 };
@@ -79,7 +79,9 @@ function sanitize(raw) {
   save.settings.bloom = raw.settings?.bloom !== false;
   save.settings.pixel = raw.settings?.pixel !== false;
   if (typeof raw.daily?.date === "string") save.daily.date = raw.daily.date;
+  if (typeof raw.daily?.last === "string") save.daily.last = raw.daily.last;
   save.daily.best = Math.max(0, num(raw.daily?.best, 0));
+  save.daily.streak = Math.max(0, Math.floor(num(raw.daily?.streak, 0)));
 
   // Souvenirs: only known ids survive, Ember is always available and the
   // selected skin must be one that is actually unlocked.
@@ -154,14 +156,24 @@ export function bankRun(save, run) {
   save.bestCombo = Math.max(save.bestCombo, run.bestCombo ?? 1);
   if (run.daily) {
     const score = Math.round(run.score ?? 0);
-    if (save.daily.date !== run.dailyDate) {
-      save.daily.date = run.dailyDate ?? save.daily.date;
+    const key = run.dailyDate ?? todayKey();
+    if (save.daily.date !== key) {
+      save.daily.streak = save.daily.last === dayBefore(key) ? save.daily.streak + 1 : 1;
+      save.daily.last = key;
+      save.daily.date = key;
       save.daily.best = score;
     } else {
       save.daily.best = Math.max(save.daily.best, score);
     }
   }
   return { dust, record };
+}
+
+/** The local calendar day before a YYYY-MM-DD key. */
+function dayBefore(key) {
+  const [year, month, day] = key.split("-").map(Number);
+  const date = new Date(year, month - 1, day - 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 /** Local calendar day key, shared by the Daily Drop and the title screen. */
