@@ -129,4 +129,4 @@ Updated: 2026-12-21 · 124 items
 | SB-053 | WS-SKY | Action verbs in main: land/jump/run, melee citizens rescue, quest chain, comic post on | done | sb53-verbs |
 | SB-054 | WS-SKY | Arcade strip (main flow): one mode, one goal, 3-element HUD, simple results | done | sb54-strip |
 | SB-055 | WS-SKY | Arcade trim (world): one tight ring line, boss arena, fewer distractions | done | sb55-trim |
-| SB-056 | WS-SKY | Controls final simplification: 3 verbs, no assist selector, one scheme everywhere | claimed | sb56-controls |
+| SB-056 | WS-SKY | Controls final simplification: 3 verbs, no assist selector, one scheme everywhere | done | sb56-controls |
