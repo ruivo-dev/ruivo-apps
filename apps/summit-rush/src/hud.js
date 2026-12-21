@@ -185,6 +185,7 @@ export class Hud {
     this.rankEl = $("style-rank");
     this.rankLetter = $("style-rank-letter");
     this.rankFill = $("style-rank-fill");
+    this.charPerk = $("char-perk");
     this.hintEl = $("hint");
     this._hints = new Set();
     this._hintTimer = null;
@@ -326,7 +327,9 @@ export class Hud {
     this.#renderCards(this.charPicker, characters, selectedCharacter, onCharacter, "flyer");
     this.#renderCards(this.mapPicker, maps, selectedMap, onMap, "map");
     this.#renderMissions(payload.missions);
-    this.#renderLiveries(characters.find((c) => c.id === selectedCharacter), payload.onLivery);
+    const selected = characters.find((c) => c.id === selectedCharacter);
+    this.#renderLiveries(selected, payload.onLivery);
+    if (this.charPerk) this.charPerk.textContent = selected?.perk ? `${selected.perk.name} - ${selected.perk.desc}` : "";
   }
 
   // The selected mountain's three goals, with the ones already earned checked.

@@ -7,7 +7,7 @@ import { createSky } from "./sky.js";
 import { SpeedLines } from "./particles.js";
 import { Hud } from "./hud.js";
 import { Sound } from "./audio.js";
-import { CHARACTERS, characterById, liveryColors } from "./characters.js";
+import { CHARACTERS, characterById, liveryColors, PERKS } from "./characters.js";
 import { MAPS, mapById, mapProgressSummary } from "./maps.js";
 import { missionsFor, completedMissionIds } from "./missions.js";
 import {
@@ -52,14 +52,17 @@ const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 70
 let sky = createSky(scene);
 let skyHour = null;
 
-// Final grade: vignette, edge chromatic aberration and a whisper of grain.
+// Final grade: a light CAS sharpen, vignette, edge chromatic aberration and a
+// whisper of grain. The sharpen makes up for rendering below native resolution.
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
+    uTexel: { value: new THREE.Vector2(1 / innerWidth, 1 / innerHeight) },
+    uSharpen: { value: 0.7 },
     uVignette: { value: 0.55 },
     uGrain: { value: 0.045 },
-    uAberration: { value: 0.0016 },
+    uAberration: { value: 0.0009 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -71,11 +74,21 @@ const GradeShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform float uTime;
+    uniform vec2 uTexel;
+    uniform float uSharpen;
     uniform float uVignette;
     uniform float uGrain;
     uniform float uAberration;
     varying vec2 vUv;
     float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    // Contrast-adaptive sharpening: never overshoots the local min/max, so it
+    // crisps edges without ringing halos.
+    vec3 cas(vec3 c, vec3 n, vec3 s, vec3 e, vec3 w) {
+      vec3 mn = min(min(min(n, s), min(e, w)), c);
+      vec3 mx = max(max(max(n, s), max(e, w)), c);
+      vec3 blur = (n + s + e + w) * 0.25;
+      return clamp(c + (c - blur) * uSharpen, mn, mx);
+    }
     void main() {
       vec2 uv = vUv;
       vec2 dir = uv - 0.5;
@@ -85,6 +98,13 @@ const GradeShader = {
       col.r = texture2D(tDiffuse, uv + off).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - off).b;
+      col = cas(
+        col,
+        texture2D(tDiffuse, uv + vec2(0.0, uTexel.y)).rgb,
+        texture2D(tDiffuse, uv - vec2(0.0, uTexel.y)).rgb,
+        texture2D(tDiffuse, uv + vec2(uTexel.x, 0.0)).rgb,
+        texture2D(tDiffuse, uv - vec2(uTexel.x, 0.0)).rgb
+      );
       float vig = smoothstep(0.85, 0.25, r2 * 1.4);
       col *= mix(1.0, vig, uVignette);
       float g = rand(uv * 1000.0 + fract(uTime) * 100.0) - 0.5;
@@ -129,11 +149,21 @@ if (lowPower) {
 // step down only if frames actually miss the budget (then back up when they
 // recover). Trades post pixels, never gameplay.
 const maxRatio = Math.min(devicePixelRatio, lowPower ? 2 : 1.5);
-const resSteps = [...new Set([1, 1.25, 1.5, maxRatio].filter((r) => r <= maxRatio + 1e-3))].sort((a, b) => a - b);
+const resSteps = [...new Set([0.6, 0.75, 1, 1.25, 1.5, maxRatio].filter((r) => r <= maxRatio + 1e-3))].sort((a, b) => a - b);
+// The canvas never needs more pixels than the post chain renders: the final
+// pass is a blit of the composer target. Keeping both at the same ratio avoids
+// shading millions of wasted pixels on big retina windows.
+function applyResolution(ratio) {
+  composer.setPixelRatio(ratio);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
+  renderer.setSize(innerWidth, innerHeight);
+  gradePass.uniforms.uTexel.value.set(1 / (innerWidth * ratio), 1 / (innerHeight * ratio));
+}
 const adaptive = new AdaptiveResolution({
   steps: resSteps,
-  onChange: (ratio) => composer.setPixelRatio(ratio),
+  onChange: applyResolution,
 });
+applyResolution(adaptive.ratio);
 
 // Each mountain gets its own time of day (maps.js climate.hour).
 function applyMapSky(map) {
@@ -196,6 +226,7 @@ function renderPickers() {
         portrait: portraits[c.id],
         locked: !isCharacterUnlocked(profile, c.id),
         unlockHint: `reach level ${c.unlockLevel}`,
+        perk: c.perk ? PERKS[c.perk] : null,
         liveries: (c.liveries || []).map((l) => ({
           id: l.id,
           name: l.name,
@@ -270,6 +301,7 @@ const crowd = new FlyerCrowd(scene, lowPower ? 3 : 5, {
 });
 crowd.reset(player);
 const weatherEl = document.getElementById("weather");
+const fpsEl = document.getElementById("fps");
 const flyerPortraits = renderFlyerPortraits(CHARACTERS, 320, (c) => liveryColors(c, profile.selectedLivery?.[c.id]));
 renderPickers();
 
@@ -494,7 +526,7 @@ function endRun(finished) {
     unlocks: result.unlocked.map((u) => u.name),
     highlights: [
       ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
-      `style ${style.rank.id} +${style.index * 400}`,
+      style.index > 0 ? `style ${style.rank.id} +${style.index * 400}` : null,
       bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
       linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
@@ -528,6 +560,7 @@ soundBtn.addEventListener("click", () => {
   hud.setSoundState(on);
 });
 addEventListener("keydown", (e) => {
+  if (e.code === "KeyF" && !e.repeat) fpsEl?.classList.toggle("hidden");
   if (state === "over" && (e.code === "Enter" || e.code === "Space" || e.code === "KeyR")) startRun();
 });
 
@@ -555,16 +588,28 @@ document.getElementById("btn-motion")?.addEventListener("click", () => {
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  composer.setSize(innerWidth, innerHeight);
+  applyResolution(adaptive.ratio);
 });
 
 let last = performance.now();
+let fpsAcc = 0;
+let fpsFrames = 0;
+let fpsAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const rawDt = Math.min((now - last) / 1000, 0.05);
   last = now;
   adaptive.sample(rawDt * 1000);
+  // Live fps + the ratio the adaptive scaler is using.
+  fpsAcc += rawDt;
+  fpsFrames++;
+  if (now - fpsAt > 250) {
+    const fps = fpsFrames / Math.max(fpsAcc, 1e-3);
+    if (fpsEl) fpsEl.textContent = `${Math.round(fps)} FPS · ${adaptive.ratio.toFixed(2)}x`;
+    fpsAt = now;
+    fpsAcc = 0;
+    fpsFrames = 0;
+  }
   input.update();
 
   // Outro timing: hit-stop + slow-mo after a crash, auto-flare after a finish.
@@ -695,7 +740,7 @@ function frame(now) {
       longestChain = Math.max(longestChain, chain);
       ringLine++;
       expectedRing = ring.index + 1;
-      const bonus = Math.round(250 * chainMultiplier() * proxMult);
+      const bonus = Math.round(250 * chainMultiplier() * proxMult * player.mod.points);
       ringPoints += bonus;
       player.chargeSurge(ring.risky ? 0.16 : ring.boost ? 0.12 : 0.09);
       addStyle("ring", ring.risky ? 36 : ring.boost ? 34 : 26);
@@ -824,12 +869,14 @@ window.__summitRush = {
   heightAt,
   quality: adaptive,
   crowd,
+  characters: CHARACTERS,
   scene,
   hud,
   endRun,
   style,
   get director() { return director; },
   get prox() { return proxMult; },
+  get lines() { return linesCleared; },
   get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },

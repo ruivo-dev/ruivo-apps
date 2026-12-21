@@ -8,8 +8,8 @@ export class AdaptiveResolution {
     onChange,
     dropFps = 55,
     raiseFps = 58,
-    window = 45,
-    dropCooldown = 3000,
+    window = 32,
+    dropCooldown = 1200,
     raiseCooldown = 7000,
   } = {}) {
     this.steps = steps?.length ? steps : [1];

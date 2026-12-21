@@ -48,11 +48,17 @@ export function createGame({ view, ui, audio, save, onSave }) {
     rng: Math.random,
     daily: false,
     dailyDate: null,
+    draftLuck: 0,
+    draftRerolled: false,
+    pot: 0,
+    heat: 0,
+    hot: 0,
     gateX: 0,
     gatePhase: 0,
     gateCatches: 0,
     timeScale: 1,
     hitStop: 0,
+    dropScore: 0,
     acc: 0,
     clearTimer: 0,
     pausedFrom: null,
@@ -97,10 +103,13 @@ export function createGame({ view, ui, audio, save, onSave }) {
       boss: playing && warden ? warden.hp / warden.maxHp : 0,
       mult: multNow(),
       prism: state.prism > 0,
+      heat: state.heat,
+      hot: state.hot,
       combo: state.combo,
       comboFill: (state.combo % 4) / 4,
       comets: state.comets,
       jackpot: state.jackpot,
+      pot: Math.round(state.pot),
       nudges: state.nudges,
       canNudge: state.mode === "drop" && state.nudges > 0,
       anomaly: state.stage?.anomaly?.chip ?? "",
@@ -119,6 +128,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.mult = 1;
     state.bestCombo = 1;
     state.jackpot = 0;
+    state.pot = 0;
+    state.heat = 0;
+    state.hot = 0;
     state.prism = 0;
     state.hitCount = 0;
     state.owned = new Map();
@@ -188,6 +200,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function drop() {
     if (state.mode !== "aim") return;
     state.mode = "drop";
+    state.dropScore = state.score;
     view.setAiming(false);
     state.comets = Math.max(0, state.comets - 1);
     state.balls = [];
@@ -284,9 +297,14 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.mult = multNow();
     state.bestCombo = Math.max(state.bestCombo, state.mult);
     if (state.mult >= 10) award("combo-10");
+    if (state.hot <= 0) {
+      state.heat = Math.min(100, state.heat + (crit ? 3 : 2));
+      if (state.heat >= 100) startHot();
+    }
 
+    const hot = state.hot > 0 ? 2 : 1;
     const base = BASE_SCORE[peg.type] ?? 10;
-    const gain = Math.round(base * multNow() * state.mods.scoreMult * (crit ? 3 : 1));
+    const gain = Math.round(base * multNow() * state.mods.scoreMult * (crit ? 3 : 1) * hot);
     state.score += gain;
 
     const spot = view.project(data.x, data.y);
@@ -301,6 +319,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
     if (peg.type === "crystal") {
       state.jackpot = Math.min(100, state.jackpot + 18 * state.mods.jackpotGain);
+      state.pot += Math.round(25 * multNow());
       checkJackpot();
     }
 
@@ -316,6 +335,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function chainZap(from) {
     const strikes = Math.max(1, state.mods.chain);
+    const hot = state.hot > 0 ? 2 : 1;
     const targets = state.stage.pegs
       .filter((p) => p.alive && p !== from)
       .sort((a, b) => Math.hypot(a.x - from.x, a.y - from.y) - Math.hypot(b.x - from.x, b.y - from.y))
@@ -324,7 +344,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       view.burst(target.x, target.y, 0x9f7bff, { count: 8, speed: 5, size: 0.11, life: 0.4 });
       target.glow = 1;
       target.hp -= 1;
-      state.score += Math.round(30 * multNow() * state.mods.scoreMult);
+      state.score += Math.round(30 * multNow() * state.mods.scoreMult * hot);
       if (target.hp <= 0) killPeg(target);
     }
   }
@@ -344,12 +364,14 @@ export function createGame({ view, ui, audio, save, onSave }) {
       gravity: -3,
     });
 
-    const bonus = Math.round((BASE_SCORE[peg.type] ?? 10) * 3 * multNow());
+    const bonus = Math.round((BASE_SCORE[peg.type] ?? 10) * 3 * multNow() * (state.hot > 0 ? 2 : 1));
     state.score += bonus;
     audio.pop(peg.type === "warden" ? "ward" : peg.type);
 
     if (peg.type === "crystal") {
       state.jackpot = Math.min(100, state.jackpot + 26 * state.mods.jackpotGain);
+      state.pot += 60;
+      audio.pot(state.pot);
       checkJackpot();
     } else if (peg.type === "prism") {
       state.prism = 6 + state.mods.prismTime;
@@ -409,7 +431,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function checkJackpot() {
     if (state.jackpot < 100) return;
     state.jackpot = 0;
-    const gain = Math.round(1200 * multNow());
+    const gain = Math.round(Math.max(800, state.pot) * multNow());
+    state.pot = 0;
     state.score += gain;
     audio.jackpot();
     view.flash(0.5, 2);
@@ -462,10 +485,43 @@ export function createGame({ view, ui, audio, save, onSave }) {
       gameOver();
       return;
     }
+    const gained = state.score - state.dropScore;
+    if (state.hot <= 0 && gained < 400) state.heat = Math.floor(state.heat * 0.5);
+    announceWin(gained);
     state.mode = "aim";
     view.setAiming(true);
     view.setAim(state.aimX);
     audio.setIntensity(0.15);
+  }
+
+  /** A full heat meter pays out a short window of double scoring. */
+  function startHot() {
+    state.heat = 0;
+    state.hot = 8;
+    ui.banner("Hot streak", "×2 payout");
+    ui.toast("Hot streak: every hit pays double", 2400);
+    view.flash(0.22, 2.5);
+    view.shake(0.2);
+    audio.winTier(1);
+    audio.coin();
+  }
+
+  const WIN_TIERS = [
+    { at: 8000, name: "Colossal win", level: 3 },
+    { at: 3500, name: "Mega win", level: 2 },
+    { at: 1500, name: "Big win", level: 1 },
+  ];
+
+  /** A single drop that pays like a slot hit gets the full casino treatment. */
+  function announceWin(gained) {
+    const tier = WIN_TIERS.find((t) => gained >= t.at);
+    if (!tier) return;
+    ui.banner(tier.name, `+${Math.round(gained).toLocaleString("en-US")}`);
+    view.flash(0.18);
+    view.shake(0.25);
+    view.coinShower(gained >= 3500 ? 40 : 22);
+    audio.winTier(tier.level);
+    audio.coin();
   }
 
   function stageCleared() {
@@ -487,7 +543,13 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   function showDraft() {
-    const cards = draft(state, state.rng, state.stage?.boss ? 2 : 0);
+    state.draftLuck = state.stage?.boss ? 2 : 0;
+    state.draftRerolled = false;
+    dealDraft();
+  }
+
+  function dealDraft() {
+    const cards = draft(state, state.rng, state.draftLuck);
     if (!cards.length) {
       // Every force is mastered: pay the run out and keep descending.
       const windfall = 500 * state.stageIndex;
@@ -500,7 +562,24 @@ export function createGame({ view, ui, audio, save, onSave }) {
       return;
     }
     state.mode = "draft";
-    ui.showDraft(cards, state.owned, pickUpgrade);
+    ui.showDraft(cards, state.owned, pickUpgrade, {
+      canReroll: !state.draftRerolled && state.comets > 0,
+      used: state.draftRerolled,
+      cost: 1,
+      onReroll: rerollDraft,
+    });
+  }
+
+  /** Press your luck: spend a pearl for a fresh hand at better odds. */
+  function rerollDraft() {
+    if (state.draftRerolled || state.comets <= 0) return;
+    state.draftRerolled = true;
+    state.comets -= 1;
+    state.draftLuck += 1;
+    audio.reel();
+    view.shake(0.06);
+    dealDraft();
+    pushHUD();
   }
 
   function pickUpgrade(card) {
@@ -638,6 +717,12 @@ export function createGame({ view, ui, audio, save, onSave }) {
     }
   }
 
+  /** QA route: trigger the hot streak. */
+  function debugHot() {
+    if (state.hot <= 0) startHot();
+    pushHUD();
+  }
+
   // ---------------------------------------------------------------- loop
 
   function update(dt) {
@@ -668,6 +753,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
     }
 
     if (state.prism > 0 && state.mode !== "pause") state.prism = Math.max(0, state.prism - step);
+    if (state.hot > 0 && !["pause", "draft", "meta", "over", "title"].includes(state.mode)) {
+      state.hot = Math.max(0, state.hot - step);
+      if (state.hot === 0) ui.toast("Hot streak over", 1400);
+    }
 
     const intensity = state.mode === "drop" ? Math.min(1, 0.25 + state.combo / 55) : 0.14;
     audio.setIntensity(intensity);
@@ -694,5 +783,6 @@ export function createGame({ view, ui, audio, save, onSave }) {
     debugJump,
     debugClear,
     debugOver,
+    debugHot,
   };
 }

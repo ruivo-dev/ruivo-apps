@@ -16,8 +16,6 @@ import {
   divider,
   seal,
   torii,
-  paperSlip,
-  crescent,
   clamp,
   textWidth,
   stageName,
@@ -81,31 +79,21 @@ function hudPalette(art) {
 // ---------------------------------------------------------------------------
 // HUD pieces
 //
-// Hierarchy, strongest first: location lockup, petal HP, crescent Luster,
-// rank stamp, talisman slips, boss bar. Nothing else lives on the field.
+// Hierarchy, strongest first: one location line, petal HP, Luster on the
+// player, contextual rank letter and talisman glyphs, boss bar. Nothing else.
 // ---------------------------------------------------------------------------
 
-// One lockup: region kicker over the room name, a torii at its shoulder and a
-// single brush rule underneath. The checkpoint is deliberately NOT a second
-// location line - it caused the Well Shrine double label and it is already
-// readable on the map and the save record.
-function drawLocationLockup(ctx, state, p) {
+// One location line, maximum. Torii mark, room name, one gold rule. No region
+// kicker, no checkpoint line, no second row.
+function drawLocationLine(ctx, state, p) {
   const room = state.stage.name || stageName(state.stage.id);
-  const region = stageName(state.stage.id);
-  const showRegion = region.toLowerCase() !== room.toLowerCase();
-  torii(ctx, 10, 7, 13, 11, p, false);
-  let y = 5;
-  if (showRegion) {
-    drawText(ctx, region.toUpperCase(), 28, y, p.gold1, 1);
-    y += 9;
-  }
-  drawText(ctx, room, 28, y, p.text, 1);
-  // Brush rule: thick at the left, thinning to the right.
-  const w = Math.max(textWidth(region, 1), textWidth(room, 1)) + 4;
+  torii(ctx, 10, 8, 10, 9, p, false);
+  drawText(ctx, room, 24, 8, p.text, 1);
+  const w = textWidth(room, 1) + 3;
   ctx.fillStyle = p.accent;
-  ctx.fillRect(27, y + 9, w, 1);
+  ctx.fillRect(23, 17, w, 1);
   ctx.fillStyle = p.accentDeep;
-  ctx.fillRect(27, y + 10, Math.max(6, w - 8), 1);
+  ctx.fillRect(23, 18, Math.max(5, w - 6), 1);
 }
 
 // Petal HP. Eight blossoms on a dark plate; lost petals are hollow and dim.
@@ -113,7 +101,7 @@ function drawHpPetals(ctx, state, p) {
   const player = state.player;
   const ratio = player.maxHp > 0 ? clamp(player.hp / player.maxHp, 0, 1) : 0;
   const x0 = 10;
-  const y0 = 33;
+  const y0 = 26;
   const step = 11;
   const filled = ratio * PETAL_COUNT;
   // A plate, not a bar: petals must read over sakura floors and ink alike.
@@ -144,39 +132,7 @@ function drawHpPetals(ctx, state, p) {
   }
 }
 
-// Crescent Luster: a moon that fills from tip to tip, with five mirror ticks.
-function drawLuster(ctx, state, p, t) {
-  const player = state.player;
-  const ratio = player.maxLuster > 0 ? clamp(player.luster / player.maxLuster, 0, 1) : 0;
-  const cx = 18;
-  const cy = 56;
-  const r = 9;
-  crescent(ctx, cx, cy, r, p.ink2, 0.45, 0.82);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(cx - r, cy + r - Math.round(r * 2 * ratio), r * 2 + 1, Math.round(r * 2 * ratio) + 1);
-  ctx.clip();
-  crescent(ctx, cx, cy, r, ratio >= 1 ? p.gold3 : p.moon3, 0.45, 0.82);
-  ctx.restore();
-  // tip sparks at full luster, disabled under reduced motion
-  if (ratio >= 1 && !viewOf(state).reducedMotion) {
-    const tw = Math.sin(t * 5) > 0 ? 1 : 0;
-    ctx.fillStyle = p.gold2;
-    ctx.fillRect(cx + 3 + tw, cy - r - 1, 1, 1);
-    ctx.fillRect(cx - 4, cy + r + 1, 1, 1);
-  }
-  // mirror ticks: 5 notches, no numbers
-  for (let i = 0; i < 5; i++) {
-    ctx.fillStyle = ratio * 5 > i ? p.moon2 : p.moon0;
-    ctx.fillRect(32 + i * 7, 52, 5, 1);
-    if (ratio * 5 > i + 0.5) {
-      ctx.fillStyle = p.gold2;
-      ctx.fillRect(32 + i * 7 + 4, 51, 1, 1);
-    }
-  }
-  drawText(ctx, 'LUSTER', 32, 57, p.textDim, 1);
-}
-
+// Rank, one letter. Contextual: D is the resting rank and draws nothing.
 const RANK_TINT = {
   D: (p) => [p.moon1, p.moon0],
   C: (p) => [p.moon2, p.moon1],
@@ -185,57 +141,29 @@ const RANK_TINT = {
   S: (p) => [p.sakura2, p.sakura1],
 };
 
-// Rank stamp: a vermilion seal with the letter cut out, combo beneath it.
 function drawRank(ctx, state, p, t) {
   const rank = state.stage.rank || 'D';
   const index = RANK_INDEX[rank] === undefined ? 0 : RANK_INDEX[rank];
+  if (index <= 0) return;
   const letter = RANK_LETTERS[index];
   const tint = (RANK_TINT[letter] || RANK_TINT.D)(p);
-  const x = 432;
-  const y = viewOf(state).touch ? 96 : 164;
-  const size = 28;
-  const hot = index >= 3;
-  const pulse = viewOf(state).reducedMotion ? 0 : Math.sin(t * 6) > 0.4 ? 1 : 0;
-  ctx.fillStyle = p.ink0;
-  ctx.fillRect(x - 3, y - 3, size + 6, size + 6);
-  ctx.fillStyle = hot ? p.accentDeep : p.panel;
-  ctx.fillRect(x, y, size, size);
-  // Torn seal edge.
-  ctx.fillStyle = p.ink0;
-  ctx.fillRect(x, y, 2, 1);
-  ctx.fillRect(x + size - 3, y + size - 1, 2, 1);
-  ctx.fillRect(x + size - 1, y + 4, 1, 2);
-  ctx.fillRect(x + 3, y + size - 1, 2, 1);
-  ctx.fillStyle = tint[0];
-  ctx.fillRect(x, y, size, 1);
-  ctx.fillRect(x, y + size - 1, size, 1);
-  ctx.fillRect(x, y, 1, size);
-  ctx.fillRect(x + size - 1, y, 1, size);
+  const x = 444;
+  const y = viewOf(state).touch ? 104 : 172;
+  const pulse = index >= 4 && !viewOf(state).reducedMotion && Math.sin(t * 8) > 0.3;
+  drawText(ctx, letter, x + 1, y + 1, p.ink0, 2, 1);
+  drawText(ctx, letter, x, y, pulse ? p.gold3 : tint[0], 2, 1);
   ctx.fillStyle = tint[1];
-  ctx.fillRect(x + 1, y + 1, size - 2, 1);
-  drawText(ctx, letter, x + size / 2, y + 7, tint[0], 2, 1);
-  // Five-step rank ladder under the letter.
-  for (let i = 0; i < 5; i++) {
-    ctx.fillStyle = i <= index ? tint[0] : p.moon0;
-    ctx.fillRect(x + 4 + i * 4, y + size - 5, 3, 2);
-  }
-  if (pulse) {
-    ctx.fillStyle = p.gold2;
-    ctx.fillRect(x - 4, y - 4, 2, 2);
-    ctx.fillRect(x + size + 2, y - 4, 2, 2);
-  }
-  const combo = state.stage.combo || 0;
-  if (combo > 0) drawText(ctx, String(combo), x + size / 2, y + size + 6, p.text, 1, 1);
+  ctx.fillRect(x - 5, y + 15, 10, 1);
 }
 
-// Boss bar: a slim plate on the top right, never across the location lockup.
+// Boss bar: a slim plate on the top right, never across the location line.
 function drawBossBar(ctx, state, p) {
   const boss = state.boss;
   if (!boss) return;
   const x = 150;
   const y = 6;
   const w = 322;
-  const h = 22;
+  const h = 20;
   ctx.fillStyle = p.ink0;
   ctx.globalAlpha = 0.82;
   ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
@@ -243,10 +171,10 @@ function drawBossBar(ctx, state, p) {
   ctx.fillStyle = p.gold1;
   ctx.fillRect(x - 2, y - 2, w + 4, 1);
   ctx.fillRect(x - 2, y + h + 1, w + 4, 1);
-  drawText(ctx, boss.name || 'BOSS', x + 2, y + 2, p.text, 1);
+  drawText(ctx, boss.name || 'BOSS', x + 2, y + 1, p.text, 1);
   const ratio = boss.maxHp > 0 ? clamp(boss.hp / boss.maxHp, 0, 1) : 0;
   const bx = x + 2;
-  const by = y + 12;
+  const by = y + 10;
   const bw = w - 4;
   ctx.fillStyle = p.ink2;
   ctx.fillRect(bx, by, bw, 5);
@@ -266,38 +194,27 @@ function drawBossBar(ctx, state, p) {
   const phases = boss.phases || 1;
   for (let i = 0; i < phases; i++) {
     ctx.fillStyle = i < phase ? p.gold2 : p.moon0;
-    ctx.fillRect(x + w - 6 - (phases - i) * 7, y + 3, 4, 4);
+    ctx.fillRect(x + w - 6 - (phases - i) * 7, y + 2, 4, 4);
   }
 }
 
-// Talisman slips: three paper charms bottom-right, keys printed on the slip.
+// Talismans as glyphs: no paper boxes, no frames. A mark, a key, a wipe.
 function drawTalismans(ctx, state, p) {
   const slots = state.player.talismans || [];
-  const y = viewOf(state).touch ? 140 : 232;
+  const y = viewOf(state).touch ? 152 : 244;
   for (let i = 0; i < 3; i++) {
-    const x = 404 + i * 24;
+    const x = 426 + i * 18;
     const slot = slots[i];
     const isObject = slot !== null && typeof slot === 'object';
     const mark = isObject ? slot.mark || 'petal' : TALISMAN_MARKS[slot] || 'petal';
     const ready = isObject ? slot.ready !== false : Boolean(slot);
-    const cooldown = isObject ? slot.cooldown || 0 : 0;
-    paperSlip(ctx, x, y, 18, 26, p, mark, ready);
-    drawText(ctx, TALISMAN_KEYS[i], x + 9, y + 28, ready ? p.textDim : p.textFaint, 1, 1);
+    const cooldown = isObject ? clamp(slot.cooldown || 0, 0, 1) : 0;
+    const active = isObject && slot.active;
+    drawMask(ctx, mark, x, y, active ? p.sakura1 : ready ? p.gold2 : p.moon0, 1);
+    drawText(ctx, TALISMAN_KEYS[i], x + 1, y + 9, ready ? p.textDim : p.textFaint, 1);
     if (cooldown > 0) {
-      const frac = clamp(cooldown, 0, 1);
       ctx.fillStyle = p.ink0;
-      ctx.globalAlpha = 0.72;
-      ctx.fillRect(x + 1, y + 2, 16, Math.round(22 * frac));
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = p.moon1;
-      ctx.fillRect(x + 1, y + 2 + Math.round(22 * frac), 16, 1);
-    }
-    if (isObject && slot.active) {
-      ctx.fillStyle = p.gold2;
-      ctx.fillRect(x - 1, y - 1, 20, 1);
-      ctx.fillRect(x - 1, y + 26, 20, 1);
-      ctx.fillRect(x - 1, y - 1, 1, 28);
-      ctx.fillRect(x + 18, y - 1, 1, 28);
+      ctx.fillRect(x, y, 7, Math.round(7 * cooldown));
     }
   }
 }
@@ -311,15 +228,15 @@ export function drawHud(ctx, state, art) {
   const p = hudPalette(art);
   const view = viewOf(state);
   const t = view.reducedMotion ? 0 : state.time || 0;
-  // keep HUD at integer coordinates; callers pass an untransformed context
-  drawLocationLockup(ctx, state, p);
+  const rankIndex = RANK_INDEX[state.stage.rank] ?? 0;
+  const inCombat = Boolean(state.boss) || rankIndex > 0 || (state.stage.combo || 0) > 0;
+  // Combat chrome is HP, Luster (the ring on Hina) and the boss bar. Rank and
+  // talisman glyphs are contextual and step out during dialogue.
+  drawLocationLine(ctx, state, p);
   drawHpPetals(ctx, state, p);
-  drawLuster(ctx, state, p, t);
-  // A dialogue is a scene: the rank stamp and talisman slips would sit on the
-  // panel, so they step out while someone is speaking.
   if (!state.dialogue) {
     drawRank(ctx, state, p, t);
-    drawTalismans(ctx, state, p);
+    if (inCombat) drawTalismans(ctx, state, p);
   }
   drawBossBar(ctx, state, p);
 }
