@@ -64,6 +64,11 @@ export class Player {
     this.heavyCharge = 0; // 0..1, for a future HUD
     this.heavyQueued = false;
     this.dashAtkBuff = 0;
+    // Stamina: every weapon verb spends it, so mashing runs you dry.
+    this.maxStamina = 100;
+    this.stamina = 100;
+    this.staDelay = 0;
+    this.winded = 0;
     this.fields = [];
     this.special = specialFor(hero.id);
     this.ultimate = ultimateFor(hero.id);
@@ -113,6 +118,10 @@ export class Player {
     if (this.ultCd > 0) this.ultCd -= dt;
     if (this.heavyCd > 0) this.heavyCd -= dt;
     if (this.dashAtkBuff > 0) this.dashAtkBuff -= dt;
+
+    if (this.winded > 0) this.winded -= dt;
+    if (this.staDelay > 0) this.staDelay -= dt;
+    else this.stamina = Math.min(this.maxStamina, this.stamina + 40 * dt);
 
     if (this.dash.charges < this.dash.max) {
       this.dash.cd -= dt;
@@ -182,7 +191,7 @@ export class Player {
           moveK = this.wtype === 'bow' ? 0.65 : 0.45;
         }
       }
-      const sp = this.speed * this.stats.speedMul * moveK;
+      const sp = this.speed * this.stats.speedMul * moveK * (this.winded > 0 ? 0.65 : 1);
       const tvx = ax.x * sp;
       const tvy = ax.y * sp;
       const rate = ax.m > 0 ? 12 : 16;
@@ -258,6 +267,7 @@ export class Player {
   tryAttack(world) {
     if (this.charging) return;
     if (this.dash.t > 0) { this.atkQueued = true; return; }
+    if (!this.spendStamina(5, world)) return;
     if (this.atk.t >= 0 && this.atk.kind === 'heavy') return;
     const len = this.chain.length;
     let chain = 0;
@@ -418,9 +428,26 @@ export class Player {
     if (f.dashCrit) this._nextCrit = true;
   }
 
+  spendStamina(cost, world) {
+    if (this.winded > 0) return false;
+    if (this.stamina <= 0) {
+      this.winded = 0.6;
+      this.stamina = 0;
+      if (world) {
+        world.audio.play('hurt', -0.3);
+        world.addText(this.x, this.y - 20, 'SPENT', '#ff9a5c', 5);
+      }
+      return false;
+    }
+    this.stamina = Math.max(0, this.stamina - cost);
+    this.staDelay = 0.45;
+    return true;
+  }
+
   tryCast(world) {
     if (this.castCd > 0 || this.dash.t > 0 || this.charging) return;
     if (this.atk.t >= 0 && this.atk.kind === 'heavy' && this.atk.t < this.atk.a1) return;
+    if (!this.spendStamina(8, world)) return;
     const el = ELEMENTS[this.element];
     const c = el.cast;
     this.castCd = c.cd * this.stats.castCdMul;
@@ -477,6 +504,7 @@ export class Player {
     if (this.atk.t >= 0) { this.heavyQueued = true; return; }
     if (this.heavyCd > 0) return;
     if (this.hp <= 0) return;
+    if (!this.spendStamina(16, world)) return;
     this.charging = true;
     this.chargeT = 0;
     this.heavyCharge = 0;

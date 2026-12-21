@@ -98,6 +98,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-116 | Mobile: touch stick + action buttons, menu touch bar, responsive layout | WS-1 | done | orchestrator |
 | PR-117 | Ambient life motes per chamber (pixel-taste: life everywhere) | WS-6 | done | orchestrator |
 | PR-118 | Touch controls as a DOM overlay with real tap sizes + reliable rotate prompt | WS-1 | done | orchestrator |
+| PR-119 | Stamina economy (spam costs, winded state) + brighter arena lighting | WS-2 | done | orchestrator |
 
 ---
 

@@ -54,7 +54,7 @@ const VIGNETTE = (() => {
   const [c, x] = makeCanvas(SW, SH);
   const g = x.createRadialGradient(SW / 2, SH / 2, SH * 0.32, SW / 2, SH / 2, SH * 0.82);
   g.addColorStop(0, 'rgba(0,0,0,0)');
-  g.addColorStop(1, 'rgba(0,0,0,0.55)');
+  g.addColorStop(1, 'rgba(0,0,0,0.36)');
   x.fillStyle = g;
   x.fillRect(0, 0, SW, SH);
   return c;
@@ -945,7 +945,7 @@ function render() {
 
 function lights() {
   lctx.globalCompositeOperation = 'source-over';
-  lctx.fillStyle = world.chamber.theme ? world.chamber.theme.ambient : 'rgb(78,84,110)';
+  lctx.fillStyle = liftRgb(world.chamber.theme ? world.chamber.theme.ambient : 'rgb(78,84,110)', 1.3);
   lctx.fillRect(0, 0, lightC.width, lightC.height);
   lctx.globalCompositeOperation = 'lighter';
 
@@ -968,6 +968,12 @@ function lights() {
     const k = world.burst.t / 0.22;
     lightAdd(world.burst.x, world.burst.y, world.burst.r, world.burst.color, k * 1.4);
   }
+}
+
+function liftRgb(rgb, k) {
+  const m = /(\d+)\D+(\d+)\D+(\d+)/.exec(rgb);
+  if (!m) return rgb;
+  return `rgb(${Math.min(255, Math.round(m[1] * k))},${Math.min(255, Math.round(m[2] * k))},${Math.min(255, Math.round(m[3] * k))})`;
 }
 
 function hexRgb(hex) {
