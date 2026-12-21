@@ -6,7 +6,21 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-20 · Current version: **0.12.0** (COMIC-INK OVERHAUL, deploying to `main`)
+Last updated: 2026-12-21 · Current version: **0.13.0** (arcade strip, deploying to `main`)
+
+## 🚀 v0.13.0 — ARCADE STRIP (2026-12-21)
+
+User direction: strip to a tight arcade mini-game. SB-054 + SB-055:
+- **Main flow** (`d6b06b6`): one mode, one TAKE OFF, HUD = score/timer/
+  boss HP, simple results (score/best/AGAIN), mode selector, contracts,
+  gear pick, shop, quest/citizen wiring and mission leftovers deleted.
+- **World** (`67e71b9`): one 18-ring line into the boss arena, districts
+  demoted to backdrop, 2 pursuers max, hazards only in the arena, fewer
+  props. Corridor guarantees, boss, colliders, atmosphere kept.
+- ~3,400 lines removed; build clean; boot smoke test with zero console
+  errors. A final controls pass is queued before 1.0.0.
+- Both worker threads failed mid-run; their work was preserved and merged
+  by the orchestrator after build verification.
 
 ## 🚀 v0.12.0 — COMIC-INK OVERHAUL (2026-12-20)
 
