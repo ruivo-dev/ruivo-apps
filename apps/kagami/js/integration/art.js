@@ -209,10 +209,37 @@ function blit(ctx, sprite, frame, x, y, { flip = false, scale = 1, alpha = 1, fl
   }
 }
 
+// Luster lives on Hina, not in a corner gauge: a thin moon ring at her feet
+// that fills clockwise, gold at the tip. Unfilled track is dim indigo.
+function lusterRing(ctx, x, y, value, max, layer = 'living') {
+  if (!max || value === undefined) return;
+  const ratio = Math.max(0, Math.min(1, value / max));
+  const rx = 10;
+  const ry = 5;
+  const N = 32;
+  const hot = layer === 'reflection' ? '#c5ffe3' : '#f2c14e';
+  const cool = layer === 'reflection' ? '#7fd6b2' : '#c9d8ee';
+  for (let i = 0; i < N; i++) {
+    const u = i / N;
+    const a = -Math.PI / 2 + u * Math.PI * 2;
+    const px = Math.round(x + Math.cos(a) * rx);
+    const py = Math.round(y + Math.sin(a) * ry);
+    if (u <= ratio) {
+      ctx.fillStyle = u > ratio - 0.09 ? hot : cool;
+      ctx.fillRect(px, py, 1, 1);
+      if (u > ratio - 0.09) ctx.fillRect(px, py - 1, 1, 1);
+    } else if (u < ratio + 0.4) {
+      ctx.fillStyle = 'rgba(74,86,112,0.6)';
+      ctx.fillRect(px, py, 1, 1);
+    }
+  }
+}
+
 function drawHina(ctx, sx, sy, e, o, layer) {
   const set = hinaSets(layer)[dirOf(e)];
   const state = hinaState(o);
   const frame = frameOf(set, state, o.t ?? 0);
+  lusterRing(ctx, sx, sy, e.luster, e.maxLuster, layer);
   blit(ctx, set, frame, sx, sy, { alpha: o.alpha ?? 1, flash: o.flash ?? 0 });
 }
 
@@ -817,6 +844,13 @@ export function drawRoomArt(r, room, layer, time) {
     const big = p.kind === 'torii' || p.kind === 'shrine';
     propShadow(r, wx, wy, big ? 20 : 10, big ? 7 : 4);
   }
+  // One focal shape per room: the shrine, torii, bell or mirror gets the
+  // strongest warm pool; every other practical steps back so the eye lands.
+  const FOCAL = { shrine: 7, torii: 6, bell: 5, mirror: 5, moon: 4, forge: 3, altar: 3, gallery: 2, well: 2 };
+  let focal = null;
+  for (const p of L.props) {
+    if ((FOCAL[p.kind] || 0) > (FOCAL[focal && focal.kind] || 0)) focal = p;
+  }
   for (const p of L.props) {
     const wx = p.at[0] + 0.5;
     const wy = p.at[1] + 0.5;
@@ -827,8 +861,9 @@ export function drawRoomArt(r, room, layer, time) {
       const px = (wx - wy) * HALF_W;
       const py = (wx + wy) * HALF_H - 12;
       const flick = 0.88 + 0.08 * Math.sin(time * 8 + p.at[0]) + 0.04 * Math.sin(time * 21 + p.at[1]);
-      r.lightAdd(px, py, light.radius * flick, light.color, light.strength * flick);
-      r.glowDot(px, py, Math.min(18, light.radius * 0.4), light.color, 0.4);
+      const isFocal = p === focal;
+      r.lightAdd(px, py, light.radius * flick * (isFocal ? 1.3 : 0.8), light.color, light.strength * flick * (isFocal ? 1.35 : 0.65));
+      r.glowDot(px, py, isFocal ? 20 : 12, light.color, isFocal ? 0.45 : 0.28);
     }
   }
   if (room.checkpoint) {
