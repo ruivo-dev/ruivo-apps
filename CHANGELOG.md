@@ -3,6 +3,17 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Abyssfall 0.5.0 — 2026-12-21
+
+- Casino layer (CF-021): marquee bulbs, BIG/MEGA/COLOSSAL win tiers with
+  coin showers, a rolling payout counter, a jackpot pot fed by crystals,
+  press-your-luck draft reels (one more hand for a pearl), an 8 s hot-streak
+  double-payout window, and casino audio (coin, reel, win stings, pot ticks).
+- Force cards redesigned: 4x pixel sigils, layered medallions, rarity foil
+  and a staggered flip reveal.
+- Organic reef: three peg variants, contact shadows, ward eyes that track the
+  pearl, and a depth gradient inside the vault window.
+
 ## Abyssfall 0.4.1 — 2026-12-20
 
 - Custom 16x16 pixel sigils for every upgrade (CF-019), painted onto canvases
