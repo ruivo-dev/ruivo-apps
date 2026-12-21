@@ -237,7 +237,10 @@ export function createUI() {
     $("title-dust").textContent = save.stardust;
     const daily = $("daily-btn");
     const fresh = save.daily.date === todayKey();
-    daily.textContent = fresh && save.daily.best ? `Daily dive · ${save.daily.best.toLocaleString("en-US")} ✓` : "Daily dive";
+    const streak = save.daily.streak ?? 0;
+    daily.textContent = fresh && save.daily.best
+      ? `Daily dive · ${save.daily.best.toLocaleString("en-US")} ✓`
+      : streak >= 2 ? `Daily dive · ${streak}-day streak` : "Daily dive";
     const skin = skinById(save.skins?.selected);
     const hex = `#${skin.color.toString(16).padStart(6, "0")}`;
     $("skin-dot").style.background = hex;

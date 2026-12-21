@@ -337,6 +337,11 @@ export function generateStage(index, rng, options = {}) {
   const crystals = take(crystalBase + (anomaly?.crystalBonus ?? 0), null, 1.4);
   for (const p of crystals) dress(p, "crystal", 1);
 
+  // Lucky pegs: rare gold clovers that pay a burst and feed the jackpot.
+  if (stage >= 3) {
+    for (const p of take(1 + Math.min(2, Math.floor(stage / 8)), null, 1.6)) dress(p, "lucky", 1);
+  }
+
   if (stage >= 2) {
     for (const p of take(1 + Math.min(2, Math.floor(stage / 3)), null, 2.2)) dress(p, "prism", 1);
   }

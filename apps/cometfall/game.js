@@ -22,6 +22,7 @@ const BASE_SCORE = {
   warden: 160,
   guard: 30,
   crystal: 110,
+  lucky: 150,
   bomb: 80,
   prism: 65,
   heart: 55,
@@ -318,6 +319,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
     audio.peg(Math.min(1, state.combo / 32), Math.min(1, (data.speed ?? 6) / 16));
     view.burst(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { count: crit ? 10 : 4, speed: crit ? 6 : 3.2, size: 0.1, life: 0.45 });
+    view.burst(data.x, data.y, 0xffe066, { count: crit ? 6 : 3, speed: 2.8, size: 0.075, life: 0.5, gravity: -7 });
     view.ring(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { size: crit ? 0.7 : 0.45, life: crit ? 0.4 : 0.3 });
 
     if (crit) view.shake(0.08);
@@ -325,6 +327,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (peg.type === "crystal") {
       state.jackpot = Math.min(100, state.jackpot + 18 * state.mods.jackpotGain);
       state.pot += Math.round(25 * multNow());
+      checkJackpot();
+    } else if (peg.type === "lucky") {
+      state.jackpot = Math.min(100, state.jackpot + 12);
+      state.pot += 50;
+      audio.coin();
       checkJackpot();
     }
 
@@ -385,6 +392,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
     } else if (peg.type === "heart") {
       state.comets += 1;
       ui.toast("+1 pearl", 1600);
+    } else if (peg.type === "lucky") {
+      state.comets += 1;
+      state.score += Math.round(300 * multNow());
+      ui.toast("Lucky clover: +1 pearl", 1800);
+      audio.coin();
     } else if (peg.type === "bomb" && depth < 3) {
       explode(peg, depth);
     } else if (peg.type === "guard") {
@@ -442,6 +454,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.jackpot();
     view.flash(0.5, 2);
     view.shake(0.4);
+    view.coinShower(60);
     ui.banner("Jackpot", "★ stellar burst ★");
     award("first-jackpot");
     for (let i = 0; i < 10; i += 1) {
@@ -543,7 +556,17 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.setIntensity(0.1);
     view.flash(0.22);
     view.shake(0.22);
-    ui.banner("Stage clear", `+${bonus}`);
+    if (state.hot > 0) {
+      // Clearing while hot is a rush: extra payout and pearls.
+      const rush = 1200 + state.stageIndex * 200;
+      state.score += Math.round(rush * multNow());
+      state.comets += 2;
+      ui.banner("Rush clear", `+${Math.round(rush * multNow())} · +2 pearls`);
+      view.coinShower(30);
+      audio.winTier(2);
+    } else {
+      ui.banner("Stage clear", `+${bonus}`);
+    }
     pushHUD();
   }
 
@@ -737,6 +760,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.gatePhase += step * 1.05;
       state.gateX = Math.sin(state.gatePhase) * 3.3;
       view.setGate(state.gateX, state.gateCatches > 0);
+      view.setFever(state.hot > 0);
       updateBoss(step);
     }
 
