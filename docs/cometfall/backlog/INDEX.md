@@ -29,4 +29,4 @@ Updated: 2026-12-21 · 24 items
 | CF-021 | WS-GAME | Casino layer: win tiers, press-your-luck reels, jackpot pot | done | cf-core |
 | CF-022 | WS-CORE | Boss roster, boss rules and brighter abyss palette | done | cf-core |
 | CF-023 | WS-GAME | Lucky clovers, rush clears and daily streaks | in-review | cf-core |
-| CF-024 | WS-FX | Pop pass: brighter reef, mobile resolution, fever trail | in-review | cf-core |
+| CF-024 | WS-FX | Pop pass: brighter reef, mobile resolution, fever trail | done | cf-core |

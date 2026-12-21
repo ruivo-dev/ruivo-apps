@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.7.0",
+    notes: [
+      "Pop pass: native-resolution rendering on phones, a brighter reef, bigger outlined score popups, gold chips on every hit, drifting caustics and fish.",
+      "Fever: while the hot streak burns, the comet glow and trail cycle through a rainbow, and the jackpot showers coins.",
+      "Biome palettes: every stage theme now owns its water ramp, peg tint and kelp depths, and ward eyes blink as well as track the pearl.",
+    ],
+  },
   {
     version: "0.6.0",
     notes: [

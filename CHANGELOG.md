@@ -3,6 +3,16 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Abyssfall 0.7.0 — 2026-12-21
+
+- Pop pass (CF-024): phones render at native pixel density, the reef is
+  brighter, score popups are bigger and outlined, every hit throws gold chips,
+  caustic bands drift down the vault and small fish cross the water column.
+- Fever: during the hot streak the comet glow and trail cycle through a
+  rainbow, and the jackpot fires a coin shower.
+- Biome palettes: each stage theme owns its water ramp, peg tint and kelp
+  depths; ward eyes blink as well as follow the pearl.
+
 ## Abyssfall 0.6.0 — 2026-12-21
 
 - Boss roster (CF-022): the Leviathan's Eye (hardened wards), The Maw (sealed
