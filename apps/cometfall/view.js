@@ -574,6 +574,24 @@ export function createView(canvas, { bloom = true } = {}) {
     }
   }
 
+  /** A casino coin shower falling over the board. */
+  function coinShower(count = 26) {
+    const total = reduceMotion ? Math.ceil(count * 0.4) : count;
+    for (let i = 0; i < total; i += 1) {
+      spawnParticle({
+        x: (Math.random() - 0.5) * 9,
+        y: BOARD.maxY + 0.2,
+        vx: (Math.random() - 0.5) * 1.5,
+        vy: -Math.random() * 1.5,
+        life: 1.4 + Math.random() * 0.8,
+        size: 0.16 + Math.random() * 0.1,
+        gravity: -9,
+        drag: 0.99,
+        color: Math.random() < 0.5 ? 0xffe066 : 0xffcf8a,
+      });
+    }
+  }
+
   function drawParticles() {
     for (const p of parts) {
       if (p.life >= p.max) continue;
@@ -678,6 +696,20 @@ export function createView(canvas, { bloom = true } = {}) {
     for (const [sx, sy] of [[x0 + 2, y0 + 2], [x1 - 4, y0 + 2], [x0 + 2, y1 - 4], [x1 - 4, y1 - 4]]) {
       ctx.fillRect(sx, sy, 3, 3);
     }
+
+    // Marquee bulbs: the casino border. Warm dots chase around the rim.
+    const bulbs = [];
+    for (let x = x0 + 8; x < x1 - 6; x += 8) { bulbs.push([x, y0 + 2]); bulbs.push([x, y1 - 3]); }
+    for (let y = y0 + 10; y < y1 - 8; y += 8) { bulbs.push([x0 + 2, y]); bulbs.push([x1 - 3, y]); }
+    bulbs.forEach(([bx, by], i) => {
+      const k = 0.35 + 0.65 * Math.max(0, Math.sin(clock * 3.2 - i * 0.45));
+      ctx.fillStyle = rgba(mix(0x6a4a1e, 0xffe9a8, k), 0.85);
+      ctx.fillRect(bx, by, 1, 1);
+      if (k > 0.8) {
+        ctx.fillStyle = rgba(0xffe9a8, 0.25);
+        ctx.fillRect(bx - 1, by - 1, 3, 3);
+      }
+    });
   }
 
   function drawDrain() {
@@ -921,7 +953,7 @@ export function createView(canvas, { bloom = true } = {}) {
   resize();
 
   return {
-    setStage, syncPegs, setBalls, trail, burst, ring, shake, flash,
+    setStage, syncPegs, setBalls, trail, burst, ring, coinShower, shake, flash,
     setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose,
     setBloom, setPixel, setReducedMotion, setSkin,
   };

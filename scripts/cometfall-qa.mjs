@@ -26,7 +26,7 @@ try {
 }
 
 const args = process.argv.slice(2);
-const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, out: "/tmp/opencode/cometfall-qa" };
+const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, win: false, out: "/tmp/opencode/cometfall-qa" };
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--stage") opts.stage = Number(args[++i]) || 0;
   else if (args[i] === "--anomaly") opts.anomaly = args[++i] ?? "";
@@ -37,6 +37,7 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--smart") opts.smart = true;
   else if (args[i] === "--daily") opts.daily = true;
   else if (args[i] === "--gate") opts.gate = true;
+  else if (args[i] === "--win") opts.win = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
 fs.mkdirSync(opts.out, { recursive: true });
@@ -161,6 +162,36 @@ if (opts.stage) {
     ledger.closed = await page.evaluate(() => !document.getElementById("log-screen").classList.contains("open"));
     console.log(JSON.stringify({ ledger }, null, 2));
     if (!ledger.open || !ledger.closed || !ledger.entries) errors.push("release ledger did not open/close with Escape");
+  }
+  if (opts.win) {
+    // A big single drop must announce its tier and roll the score counter.
+    await page.click("#play-btn");
+    await page.waitForTimeout(1800);
+    const win = await page.evaluate(async () => {
+      const g = window.cometfall.game;
+      g.state.score = 20000;
+      g.state.dropScore = 15000;
+      g.state.mode = "drop";
+      g.state.gateX = 99;
+      g.state.gateCatches = 0;
+      g.state.balls = [{ x: 0, y: -8.4, vx: 0, vy: -4, r: 0.18, alive: true, age: 3, stuck: 0, nearDrain: true }];
+      await new Promise((r) => setTimeout(r, 500));
+      const rolling = document.getElementById("score").textContent;
+      await new Promise((r) => setTimeout(r, 2200));
+      return {
+        banner: document.getElementById("banner").textContent,
+        rolling,
+        settled: document.getElementById("score").textContent,
+      };
+    });
+    await shot("win-banner");
+    console.log(JSON.stringify({ win }, null, 2));
+    if (!/Mega win/i.test(win.banner)) errors.push("win tier banner did not fire");
+    if (win.rolling === win.settled) errors.push("score counter did not roll");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
   }
   if (opts.gate) {
     // A comet draining through the vault gate must refund a comet, twice.

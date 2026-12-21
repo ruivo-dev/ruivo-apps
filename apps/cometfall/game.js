@@ -53,6 +53,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     gateCatches: 0,
     timeScale: 1,
     hitStop: 0,
+    dropScore: 0,
     acc: 0,
     clearTimer: 0,
     pausedFrom: null,
@@ -188,6 +189,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function drop() {
     if (state.mode !== "aim") return;
     state.mode = "drop";
+    state.dropScore = state.score;
     view.setAiming(false);
     state.comets = Math.max(0, state.comets - 1);
     state.balls = [];
@@ -462,10 +464,28 @@ export function createGame({ view, ui, audio, save, onSave }) {
       gameOver();
       return;
     }
+    announceWin(state.score - state.dropScore);
     state.mode = "aim";
     view.setAiming(true);
     view.setAim(state.aimX);
     audio.setIntensity(0.15);
+  }
+
+  const WIN_TIERS = [
+    { at: 8000, name: "Colossal win" },
+    { at: 3500, name: "Mega win" },
+    { at: 1500, name: "Big win" },
+  ];
+
+  /** A single drop that pays like a slot hit gets the full casino treatment. */
+  function announceWin(gained) {
+    const tier = WIN_TIERS.find((t) => gained >= t.at);
+    if (!tier) return;
+    ui.banner(tier.name, `+${Math.round(gained).toLocaleString("en-US")}`);
+    view.flash(0.18);
+    view.shake(0.25);
+    view.coinShower(gained >= 3500 ? 40 : 22);
+    audio.jackpot();
   }
 
   function stageCleared() {

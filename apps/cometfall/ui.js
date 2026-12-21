@@ -49,6 +49,7 @@ export function createUI() {
   let draftPick = null;
   let lastFocus = null;
   let logBack = null;
+  let shownScore = 0;
 
   function openScreen(id) {
     for (const s of SCREENS) $(s)?.classList.toggle("open", s === id);
@@ -81,9 +82,12 @@ export function createUI() {
   }
 
   function setHUD(s) {
-    if (s.score !== last.score) {
-      last.score = s.score;
-      refs.score.textContent = Math.round(s.score).toLocaleString("en-US");
+    // Casino payout meter: the number rolls up instead of jumping.
+    if (s.score !== last.score) last.score = s.score;
+    if (shownScore !== last.score) {
+      if (last.score < shownScore) shownScore = last.score;
+      else shownScore = Math.min(last.score, shownScore + Math.max(1, (last.score - shownScore) * 0.22));
+      refs.score.textContent = Math.round(shownScore).toLocaleString("en-US");
     }
     if (s.stage !== last.stage) {
       last.stage = s.stage;

@@ -644,6 +644,7 @@ button { font: inherit; color: inherit; }
   justify-content: center;
   margin-top: clamp(18px, 3vw, 30px);
   width: min(100%, 780px);
+  perspective: 900px;
 }
 .card {
   --accent: #9fb0ff;
@@ -661,9 +662,11 @@ button { font: inherit; color: inherit; }
   text-align: center;
   cursor: pointer;
   transition: transform 0.2s var(--ease), border-color 0.2s, box-shadow 0.2s;
-  animation: card-in 0.45s var(--ease) both;
+  animation: card-reveal 0.5s var(--ease) both;
   overflow: hidden;
 }
+.card:nth-child(2) { animation-delay: 0.07s; }
+.card:nth-child(3) { animation-delay: 0.14s; }
 .card::before {
   content: "";
   position: absolute;
@@ -742,7 +745,11 @@ button { font: inherit; color: inherit; }
   color: var(--dim);
   opacity: 0.7;
 }
-@keyframes card-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } }
+@keyframes card-reveal {
+  0% { opacity: 0; transform: translateY(14px) scale(0.88) rotateX(45deg); filter: brightness(2.2); }
+  55% { opacity: 1; filter: brightness(1.35); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
 
 /* ---------- game over ---------- */
 
