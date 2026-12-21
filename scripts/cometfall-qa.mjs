@@ -26,7 +26,7 @@ try {
 }
 
 const args = process.argv.slice(2);
-const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, win: false, reroll: false, out: "/tmp/opencode/cometfall-qa" };
+const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, win: false, reroll: false, hot: false, out: "/tmp/opencode/cometfall-qa" };
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--stage") opts.stage = Number(args[++i]) || 0;
   else if (args[i] === "--anomaly") opts.anomaly = args[++i] ?? "";
@@ -39,6 +39,7 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--gate") opts.gate = true;
   else if (args[i] === "--win") opts.win = true;
   else if (args[i] === "--reroll") opts.reroll = true;
+  else if (args[i] === "--hot") opts.hot = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
 fs.mkdirSync(opts.out, { recursive: true });
@@ -190,6 +191,26 @@ if (opts.stage) {
     if (after.comets !== before.comets - 1) errors.push("reroll did not cost a pearl");
     if (!after.disabled) errors.push("reroll button stayed live");
     if (twice !== after.comets) errors.push("second reel spent another pearl");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
+  if (opts.hot) {
+    // A full heat meter must start the double-payout window and show in the HUD.
+    await page.click("#play-btn");
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => window.cometfall.game.debugHot());
+    await page.waitForTimeout(500);
+    const hot = await page.evaluate(() => ({
+      hot: window.cometfall.game.state.hot,
+      label: document.getElementById("combo-label").textContent,
+      hotClass: document.getElementById("combo-wrap").classList.contains("hot"),
+    }));
+    await shot("hot-streak");
+    console.log(JSON.stringify({ hot }, null, 2));
+    if (!(hot.hot > 0)) errors.push("hot streak did not start");
+    if (!hot.hotClass || !/HOT/.test(hot.label)) errors.push("hot streak HUD missing");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();

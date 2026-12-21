@@ -24,6 +24,8 @@ export function createUI() {
     comboWrap: $("combo-wrap"),
     comboFill: $("combo-fill"),
     comboMult: $("combo-mult"),
+    comboLabel: $("combo-label"),
+    heatFill: $("heat-fill"),
     comets: $("comets"),
     jackpot: $("jackpot"),
     jackpotFill: $("jackpot-fill"),
@@ -124,6 +126,13 @@ export function createUI() {
     if (s.combo > 0 !== last.comboLive) {
       last.comboLive = s.combo > 0;
       refs.comboWrap.classList.toggle("live", s.combo > 0);
+    }
+    if (s.heat !== last.heat || (s.hot > 0) !== last.hotLive) {
+      last.heat = s.heat;
+      last.hotLive = s.hot > 0;
+      refs.heatFill.style.width = `${Math.min(100, s.heat)}%`;
+      refs.comboWrap.classList.toggle("hot", s.hot > 0);
+      refs.comboLabel.textContent = s.hot > 0 ? `HOT ×2 · ${Math.ceil(s.hot)}s` : "combo";
     }
     if (s.comets !== last.comets) {
       last.comets = s.comets;
