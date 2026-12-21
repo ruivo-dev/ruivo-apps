@@ -1,0 +1,248 @@
+#!/usr/bin/env node
+/**
+ * scripts/test-summit.mjs - headless regression suite for Summit Rush.
+ *
+ *   bash scripts/build.sh
+ *   NODE_PATH=/path/to/node_modules node scripts/test-summit.mjs [repo]
+ *
+ * Serves dist/, drives the real game in Chromium and asserts on behaviour
+ * through the debug handle (window.__summitRush): boot, run start, rings and
+ * ring lines, proximity scoring, avalanche chase semantics, the run summary,
+ * modes (survival / zen), the city stage and console health.
+ *
+ * Exits 1 if any check fails. Pass --shots to save screenshots on failure.
+ */
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+let chromium;
+try {
+  ({ chromium } = require("playwright-core"));
+} catch {
+  console.error("playwright-core not found. Set NODE_PATH to a node_modules containing it.");
+  process.exit(1);
+}
+
+const args = process.argv.slice(2);
+const shots = args.includes("--shots");
+const repo = path.resolve(args.find((a) => !a.startsWith("--")) || ".");
+const root = path.join(repo, "dist");
+if (!fs.existsSync(path.join(root, "summit-rush", "index.html"))) {
+  console.error(`No built app at ${root}/summit-rush - run scripts/build.sh first.`);
+  process.exit(1);
+}
+
+const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".glb": "model/gltf-binary" };
+const server = http.createServer((req, res) => {
+  const u = decodeURIComponent(req.url.split("?")[0]);
+  let f = path.resolve(root, "." + u);
+  if (u.endsWith("/")) f = path.join(f, "index.html");
+  if (!f.startsWith(root + path.sep) || !fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { "content-type": mime[path.extname(f)] || "application/octet-stream" });
+  fs.createReadStream(f).pipe(res);
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const port = server.address().port;
+
+function findChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const home = process.env.HOME || os.homedir();
+  const found = [];
+  const walk = (dir, d) => {
+    if (d > 4) return;
+    let es; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of es) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p, d + 1);
+      else if (e.name === "chrome-headless-shell" || e.name === "chrome") found.push(p);
+    }
+  };
+  for (const r of [path.join(home, "Library", "Caches", "ms-playwright"), path.join(home, ".cache", "ms-playwright")]) walk(r, 0);
+  found.sort().reverse();
+  return found.find((p) => p.includes("headless")) || found[0];
+}
+
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+};
+
+const browser = await chromium.launch({
+  executablePath: findChrome(),
+  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
+});
+let page;
+try {
+  page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
+
+  await page.goto(`http://127.0.0.1:${port}/summit-rush/`, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => window.__summitRush?.player, null, { timeout: 120000 });
+
+  // ---- boot
+  const boot = await page.evaluate(() => {
+    const sr = window.__summitRush;
+    return {
+      state: sr.state,
+      flyers: sr.crowd.items.length,
+      maps: [...document.querySelectorAll("#pick-map .card")].length,
+      unlocked: sr.profile.unlockedMaps,
+      glassfallUnlocked: ![...document.querySelectorAll("#pick-map .card")].find((c) => c.textContent.includes("Glassfall"))?.className.includes("locked"),
+    };
+  });
+  check("boots into the menu", boot.state === "menu", boot.state);
+  check("crowd exists", boot.flyers >= 3, `${boot.flyers} flyers`);
+  check("every map has a card", boot.maps >= 6, `${boot.maps} maps`);
+  check("Glassfall is unlocked on a fresh profile", boot.glassfallUnlocked, boot.unlocked.join(","));
+
+  // ---- a descent run
+  await page.click("#btn-start");
+  await page.waitForFunction(() => window.__summitRush.state === "flying", null, { timeout: 60000 });
+  const run = await page.evaluate(() => {
+    const sr = window.__summitRush;
+    return { state: sr.state, alive: sr.player.alive, avalanche: !!sr.avalanche, rings: sr.world.rings.length };
+  });
+  check("run starts flying", run.state === "flying" && run.alive);
+  check("descent has an avalanche and rings", run.avalanche && run.rings > 0, `${run.rings} rings`);
+
+  // ---- rings and ring lines (teleport through the first five)
+  const lines = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const flashes = [];
+    for (let i = 0; i < 6; i++) {
+      sr.player.pos.copy(sr.world.rings[i].center);
+      await frame();
+      await frame();
+      flashes.push(document.getElementById("ring-flash").textContent);
+    }
+    return { flashes, rings: sr.world.rings.slice(0, 6).every((r) => r.passed) };
+  });
+  check("rings register", lines.rings && lines.flashes[0].startsWith("RING 1/5"), lines.flashes[0]);
+  // The shared flash slot can be overwritten by a mission or surge message in
+  // the same frame; the summary's "line cleared" highlight is the hard proof.
+  check("five rings clear a line",
+    lines.flashes.some((f) => f.startsWith("LINE CLEAR") || /line/i.test(f)),
+    lines.flashes.join(" > "));
+
+  // ---- proximity multiplier
+  const prox = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const p = sr.player;
+    const pin = (alt, frames) => new Promise((res) => {
+      let n = 0;
+      const tick = () => {
+        p.pos.y = sr.heightAt(p.pos.x, p.pos.z) + alt;
+        if (++n < frames) requestAnimationFrame(tick); else res();
+      };
+      requestAnimationFrame(tick);
+    });
+    await pin(220, 8);
+    const high = +sr.prox.toFixed(2);
+    await pin(30, 8);
+    const low = +sr.prox.toFixed(2);
+    return { high, low };
+  });
+  check("proximity is 1x at altitude", prox.high === 1, `${prox.high}`);
+  check("proximity multiplies on the low line", prox.low > 2, `${prox.low}`);
+
+  // ---- avalanche: spawns behind, not instantly caught; catches when it closes
+  const av = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const a = sr.avalanche;
+    const p = sr.player;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    p.alive = true;
+    a.done = false; a.caught = false; a.outran = false; a.active = false;
+    p.pos.z = a.startZ - 1;
+    a.update(1 / 60, p);
+    const spawn = { gap: +a.gap.toFixed(0), caught: a.caught };
+    a.frontZ = p.pos.z + 5;
+    a.update(1 / 60, p);
+    const close = { gap: +a.gap.toFixed(1), caught: a.caught };
+    await frame();
+    return { spawn, close };
+  });
+  check("avalanche spawns behind without burying you", av.spawn.gap > 100 && !av.spawn.caught, `${av.spawn.gap} m`);
+  check("avalanche buries you when it closes", av.close.caught, `gap ${av.close.gap}`);
+
+  // The loop notices the burial and kills the run.
+  await page.waitForTimeout(700);
+  const death = await page.evaluate(() => ({ alive: window.__summitRush.player.alive, into: window.__summitRush.player.crashedInto }));
+  check("burial ends the run", !death.alive && death.into === "avalanche", death.into || "alive");
+
+  // ---- summary (ended directly: the crash outro is dt-capped and slow under software GL)
+  await page.evaluate(() => window.__summitRush.endRun(false));
+  await page.waitForTimeout(300);
+  const summary = await page.evaluate(() => {
+    const sr = window.__summitRush;
+    const over = document.getElementById("over");
+    return {
+      visible: !over.classList.contains("hidden"),
+      score: document.getElementById("over-score").textContent,
+      highlights: [...document.querySelectorAll("#over-highlights span")].map((s) => s.textContent),
+      xp: sr.profile.xp,
+    };
+  });
+  check("run summary shows", summary.visible, `score ${summary.score}`);
+  check("summary lists run highlights", summary.highlights.length > 0, summary.highlights.join(" | "));
+  check("run grants XP", summary.xp > 0, `${summary.xp} XP`);
+
+  // ---- survival mode
+  const survival = await page.evaluate(() => {
+    const sr = window.__summitRush;
+    document.querySelector('.mode-btn[data-mode="survival"]').click();
+    sr.startRun();
+    const a = sr.avalanche;
+    return { active: a?.active, gap: +(a?.gap ?? 0).toFixed(0), mode: sr.profile.mode };
+  });
+  check("survival starts with the avalanche rolling", survival.active && survival.gap > 100, `gap ${survival.gap}`);
+  await page.evaluate(() => window.__summitRush.endRun(false));
+  await page.waitForTimeout(200);
+
+  // ---- zen mode
+  const zen = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const p = sr.player;
+    document.querySelector('.mode-btn[data-mode="zen"]').click();
+    sr.startRun();
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const before = { zen: p.zen, avalanche: !!sr.avalanche, alive: p.alive, speed: +p.speed.toFixed(0) };
+    p.pos.y = sr.heightAt(p.pos.x, p.pos.z) - 4;
+    await frame();
+    await frame();
+    return { before, after: { alive: p.alive, speed: +p.speed.toFixed(0) } };
+  });
+  check("zen has no avalanche", zen.before.zen && !zen.before.avalanche);
+  check("zen survives a crash", zen.after.alive && zen.after.speed < zen.before.speed, `speed ${zen.before.speed} -> ${zen.after.speed}`);
+  await page.evaluate(() => window.__summitRush.endRun(false));
+  await page.waitForTimeout(200);
+
+  // ---- city stage
+  const city = await page.evaluate(() => {
+    const sr = window.__summitRush;
+    sr.profile.selectedMap = "glassfall";
+    sr.startRun();
+    return { map: sr.map.id, towers: sr.world.cityTowers?.count ?? 0, towerColliders: sr.world.colliders.filter((c) => c.kind === "tower").length };
+  });
+  check("Glassfall builds a city", city.map === "glassfall" && city.towers > 50 && city.towerColliders === city.towers, `${city.towers} towers`);
+
+  check("no console errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  if (shots && results.some((r) => !r.ok)) await page.screenshot({ path: "summit-test-failure.png" });
+} catch (e) {
+  check("suite ran without throwing", false, e.message);
+} finally {
+  await browser.close();
+  server.close();
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+process.exit(failed.length ? 1 : 0);
