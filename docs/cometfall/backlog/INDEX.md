@@ -27,4 +27,4 @@ Updated: 2026-12-21 · 22 items
 | CF-019 | WS-FX | Pixel sigils and living background | done | cf-core |
 | CF-020 | WS-FX | Pixel-taste pass: integer scaling, dither discipline, hue ramps | done | cf-core |
 | CF-021 | WS-GAME | Casino layer: win tiers, press-your-luck reels, jackpot pot | done | cf-core |
-| CF-022 | WS-CORE | Boss roster, boss rules and brighter abyss palette | in-review | cf-core |
+| CF-022 | WS-CORE | Boss roster, boss rules and brighter abyss palette | done | cf-core |

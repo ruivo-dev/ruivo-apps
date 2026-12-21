@@ -3,6 +3,15 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Abyssfall 0.6.0 — 2026-12-21
+
+- Boss roster (CF-022): the Leviathan's Eye (hardened wards), The Maw (sealed
+  gate) and the Angler (dim waters) take turns by depth, each with its own
+  pixel silhouette and debuff rule, hp that scales with depth, and a named HUD
+  bar.
+- Brighter abyss: more chroma and contrast across peg colours, water bands,
+  kelp and the vault window, keeping the ink floor a deep indigo.
+
 ## Abyssfall 0.5.0 — 2026-12-21
 
 - Casino layer (CF-021): marquee bulbs, BIG/MEGA/COLOSSAL win tiers with

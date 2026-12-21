@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.5.0";
+export const VERSION = "0.6.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.6.0",
+    notes: [
+      "Boss roster: the Leviathan's Eye (hardened wards), The Maw (sealed gate) and the Angler (dim waters) take turns by depth, each with its own silhouette and rule.",
+      "Boss hp scales with depth, and the HUD names the boss.",
+      "Brighter abyss: more chroma and contrast across pegs, water, kelp and the vault window, while the ink floor stays deep indigo.",
+    ],
+  },
   {
     version: "0.5.0",
     notes: [
