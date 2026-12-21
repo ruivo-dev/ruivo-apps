@@ -553,8 +553,7 @@ body.reduce-motion .overlay,body.reduce-motion .hud-timer{transition:none}
   #overlay-text{font-size:12px;padding:5px 10px}
   #play-btn,#resume-btn{min-width:min(320px,88vw);padding:12px 34px 14px;margin-top:16px}
   #play-btn::after,#resume-btn::after{width:38px;height:38px;font-size:9px;top:-14px;right:-8px}
-  .cover-barcode{width:74px;right:8px;bottom:8px}
-  .cover-barcode i{height:18px}
+  .cover-barcode{display:none}
   .res-score{font-size:clamp(50px,15vw,74px)}
   .results{margin-top:4px}
   body[data-state="over"] .panel-menu{padding:14px 12px 12px}

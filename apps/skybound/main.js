@@ -21,7 +21,7 @@
 //   dash   Space == Shift == pad A/Y == touch DASH
 //   strike J == click == pad X == touch STRIKE (boss only)
 // boost is always false (auto-cruise owns speed) and brake is derived from a
-// hard dive (S / stick down), so no key has a second, hidden job.
+// hard dive (S / stick down), so there is no separate boost/brake key.
 import * as THREE from "./three.module.min.js";
 import { Hero } from "./hero.js";
 import { World } from "./world.js";
@@ -556,7 +556,7 @@ function readInput(dt = 0) {
 
   // Auto-cruise owns speed; the one exception is a hard dive, which brakes so
   // a ring below can be lined up instead of rushed past. boost stays false and
-  // no key is dual-purpose.
+  // there is no separate boost/brake key.
   const boost = false;
   const brake = iySm <= -DIVE_BRAKE_AT;
 
