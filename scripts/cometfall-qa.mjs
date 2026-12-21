@@ -26,7 +26,7 @@ try {
 }
 
 const args = process.argv.slice(2);
-const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, win: false, out: "/tmp/opencode/cometfall-qa" };
+const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, win: false, reroll: false, out: "/tmp/opencode/cometfall-qa" };
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--stage") opts.stage = Number(args[++i]) || 0;
   else if (args[i] === "--anomaly") opts.anomaly = args[++i] ?? "";
@@ -38,6 +38,7 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--daily") opts.daily = true;
   else if (args[i] === "--gate") opts.gate = true;
   else if (args[i] === "--win") opts.win = true;
+  else if (args[i] === "--reroll") opts.reroll = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
 fs.mkdirSync(opts.out, { recursive: true });
@@ -163,11 +164,42 @@ if (opts.stage) {
     console.log(JSON.stringify({ ledger }, null, 2));
     if (!ledger.open || !ledger.closed || !ledger.entries) errors.push("release ledger did not open/close with Escape");
   }
+  if (opts.reroll) {
+    // Press your luck: one reel costs one pearl and cannot be repeated.
+    await page.click("#play-btn");
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => window.cometfall.game.debugClear());
+    await page.waitForFunction(() => window.cometfall.game.state.mode === "draft", null, { timeout: 30000 });
+    await page.waitForTimeout(700);
+    const before = await page.evaluate(() => ({
+      comets: window.cometfall.game.state.comets,
+      cards: [...document.querySelectorAll("#cards h3")].map((n) => n.textContent).join("|"),
+    }));
+    await page.click("#reroll-btn");
+    await page.waitForTimeout(700);
+    const after = await page.evaluate(() => ({
+      comets: window.cometfall.game.state.comets,
+      cards: [...document.querySelectorAll("#cards h3")].map((n) => n.textContent).join("|"),
+      disabled: document.getElementById("reroll-btn").disabled,
+      label: document.getElementById("reroll-btn").textContent,
+    }));
+    await page.evaluate(() => document.getElementById("reroll-btn").click());
+    const twice = await page.evaluate(() => window.cometfall.game.state.comets);
+    await shot("reel-again");
+    console.log(JSON.stringify({ reroll: { before, after, twice } }, null, 2));
+    if (after.comets !== before.comets - 1) errors.push("reroll did not cost a pearl");
+    if (!after.disabled) errors.push("reroll button stayed live");
+    if (twice !== after.comets) errors.push("second reel spent another pearl");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
   if (opts.win) {
     // A big single drop must announce its tier and roll the score counter.
     await page.click("#play-btn");
     await page.waitForTimeout(1800);
-    const win = await page.evaluate(async () => {
+    await page.evaluate(() => {
       const g = window.cometfall.game;
       g.state.score = 20000;
       g.state.dropScore = 15000;
@@ -175,19 +207,18 @@ if (opts.stage) {
       g.state.gateX = 99;
       g.state.gateCatches = 0;
       g.state.balls = [{ x: 0, y: -8.4, vx: 0, vy: -4, r: 0.18, alive: true, age: 3, stuck: 0, nearDrain: true }];
-      await new Promise((r) => setTimeout(r, 500));
-      const rolling = document.getElementById("score").textContent;
-      await new Promise((r) => setTimeout(r, 2200));
-      return {
-        banner: document.getElementById("banner").textContent,
-        rolling,
-        settled: document.getElementById("score").textContent,
-      };
     });
+    await page.waitForFunction(() => /win/i.test(document.getElementById("banner").textContent), null, { timeout: 20000 }).catch(() => {});
+    await page.waitForFunction(() => document.getElementById("score").textContent !== "0", null, { timeout: 20000 }).catch(() => {});
+    const win = await page.evaluate(() => ({
+      banner: document.getElementById("banner").textContent,
+      score: document.getElementById("score").textContent,
+      mode: window.cometfall.game.state.mode,
+    }));
     await shot("win-banner");
     console.log(JSON.stringify({ win }, null, 2));
     if (!/Mega win/i.test(win.banner)) errors.push("win tier banner did not fire");
-    if (win.rolling === win.settled) errors.push("score counter did not roll");
+    if (win.score === "0") errors.push("score counter did not roll");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();

@@ -48,6 +48,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     rng: Math.random,
     daily: false,
     dailyDate: null,
+    draftLuck: 0,
+    draftRerolled: false,
+    pot: 0,
     gateX: 0,
     gatePhase: 0,
     gateCatches: 0,
@@ -102,6 +105,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       comboFill: (state.combo % 4) / 4,
       comets: state.comets,
       jackpot: state.jackpot,
+      pot: Math.round(state.pot),
       nudges: state.nudges,
       canNudge: state.mode === "drop" && state.nudges > 0,
       anomaly: state.stage?.anomaly?.chip ?? "",
@@ -120,6 +124,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.mult = 1;
     state.bestCombo = 1;
     state.jackpot = 0;
+    state.pot = 0;
     state.prism = 0;
     state.hitCount = 0;
     state.owned = new Map();
@@ -303,6 +308,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
     if (peg.type === "crystal") {
       state.jackpot = Math.min(100, state.jackpot + 18 * state.mods.jackpotGain);
+      state.pot += Math.round(25 * multNow());
       checkJackpot();
     }
 
@@ -352,6 +358,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
     if (peg.type === "crystal") {
       state.jackpot = Math.min(100, state.jackpot + 26 * state.mods.jackpotGain);
+      state.pot += 60;
       checkJackpot();
     } else if (peg.type === "prism") {
       state.prism = 6 + state.mods.prismTime;
@@ -411,7 +418,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function checkJackpot() {
     if (state.jackpot < 100) return;
     state.jackpot = 0;
-    const gain = Math.round(1200 * multNow());
+    const gain = Math.round(Math.max(800, state.pot) * multNow());
+    state.pot = 0;
     state.score += gain;
     audio.jackpot();
     view.flash(0.5, 2);
@@ -507,7 +515,13 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   function showDraft() {
-    const cards = draft(state, state.rng, state.stage?.boss ? 2 : 0);
+    state.draftLuck = state.stage?.boss ? 2 : 0;
+    state.draftRerolled = false;
+    dealDraft();
+  }
+
+  function dealDraft() {
+    const cards = draft(state, state.rng, state.draftLuck);
     if (!cards.length) {
       // Every force is mastered: pay the run out and keep descending.
       const windfall = 500 * state.stageIndex;
@@ -520,7 +534,24 @@ export function createGame({ view, ui, audio, save, onSave }) {
       return;
     }
     state.mode = "draft";
-    ui.showDraft(cards, state.owned, pickUpgrade);
+    ui.showDraft(cards, state.owned, pickUpgrade, {
+      canReroll: !state.draftRerolled && state.comets > 0,
+      used: state.draftRerolled,
+      cost: 1,
+      onReroll: rerollDraft,
+    });
+  }
+
+  /** Press your luck: spend a pearl for a fresh hand at better odds. */
+  function rerollDraft() {
+    if (state.draftRerolled || state.comets <= 0) return;
+    state.draftRerolled = true;
+    state.comets -= 1;
+    state.draftLuck += 1;
+    audio.nudge();
+    view.shake(0.06);
+    dealDraft();
+    pushHUD();
   }
 
   function pickUpgrade(card) {
