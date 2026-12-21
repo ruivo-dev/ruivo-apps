@@ -129,6 +129,26 @@ export const MAPS = [
     },
     climate: { snowline: 900, treeline: 300, hour: 18.6, snowfall: 0.25 },
   },
+  {
+    id: "glacier",
+    name: "Glacier Bores",
+    tagline: "Inside the blue. Frozen falls and glass teeth.",
+    seed: 33,
+    finishZ: -7800,
+    difficulty: 3,
+    unlockLevel: 0, // always playable
+    wind: 0.9,
+    theme: "glacier",
+    // Ice: pale blue stone, deep teal shadow, near-white screes.
+    palette: {
+      rock: 0x8fb4c8,
+      darkRock: 0x4f738a,
+      scree: 0xaecbd8,
+      grass: 0x7c9c93,
+      forest: 0x3f5f5a,
+    },
+    climate: { snowline: 500, treeline: 760, hour: 10.5, snowfall: 0.45 },
+  },
 ];
 
 export function mapById(id) {

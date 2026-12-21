@@ -578,6 +578,13 @@ export class World {
       // A downtown canyon: towers instead of the alpine kit. Everything else
       // (rings, birds, balloons, flags, clouds, plumes, shadows) is shared.
       this.#buildCity();
+    } else if (this.theme === "glacier") {
+      // The same valley, refrozen: forests and falls stay, glass teeth grow.
+      this.#buildTrees();
+      this.#buildRocks();
+      this.#buildWaterfalls();
+      this.#buildUpdrafts();
+      this.#buildIceShards();
     } else {
       this.#buildTrees();
       this.#buildRocks();
@@ -975,6 +982,62 @@ export class World {
         this.#addCollider({ x, z, r: sp.collider * s, top: sp.top * s, kind: "tree" });
         this._shadowT?.push({ x, z, h, s });
       }
+      placed++;
+    }
+    mesh.count = placed;
+    this.root.add(mesh);
+  }
+
+  // -------------------------------------------------------- glacier
+
+  // Blue glass teeth studding the slopes - the signature of the glacier.
+  #buildIceShards() {
+    const rand = mulberry32((this.seed ^ 0x2f6e1a3d) >>> 0);
+    const spanZ = COURSE.terrainFromZ - COURSE.terrainToZ;
+    const geo = new THREE.ConeGeometry(1, 3.2, 5);
+    geo.translate(0, 1.6, 0);
+    const mat = this.#iceMaterial({ roughness: 0.16, metalness: 0.08 });
+    const count = 240 + this.difficulty * 40;
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    mesh.frustumCulled = false;
+
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const spots = [];
+    let placed = 0;
+    let guard = 0;
+    while (placed < count && guard < count * 20) {
+      guard++;
+      const z = COURSE.terrainFromZ - rand() * spanZ;
+      const x = centerX(z) + (rand() * 2 - 1) * 900;
+      const h = heightAt(x, z);
+      const slope = slopeAt(x, z);
+      if (slope < 0.35 || h > 1600) continue;
+      const size = 3 + rand() * 14;
+      // Keep the shards from intersecting into one mass.
+      let clash = false;
+      for (const o of spots) {
+        const dx = o.x - x;
+        const dz = o.z - z;
+        const min = (o.s + size) * 0.9;
+        if (dx * dx + dz * dz < min * min) { clash = true; break; }
+      }
+      if (clash) continue;
+
+      // Roughly upright, leaning with the slope.
+      const e2 = 8;
+      const hx = heightAt(x + e2, z) - heightAt(x - e2, z);
+      const hz = heightAt(x, z + e2) - heightAt(x, z - e2);
+      _v1.set(-hx * 0.35, 2 * e2, -hz * 0.35).normalize();
+      q.setFromUnitVectors(UP_AXIS, _v1);
+      p.set(x, h - 2, z);
+      s.set(size * (0.5 + rand() * 0.5), size * (1.6 + rand() * 1.6), size * (0.5 + rand() * 0.5));
+      m.compose(p, q, s);
+      mesh.setMatrixAt(placed, m);
+      if (size > 8) this.#addCollider({ x, z, r: size * 0.5, top: s.y, kind: "ice" });
+      spots.push({ x, z, s: size });
       placed++;
     }
     mesh.count = placed;
