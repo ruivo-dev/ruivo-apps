@@ -2,6 +2,7 @@
 // speed, flaring trades speed back for altitude. Banking turns the suit.
 // Expert moves: tuck (Space), hard flare (Shift), double-tap barrel rolls.
 import * as THREE from "../vendor/three.module.js";
+import { PERKS } from "./characters.js";
 import { COURSE, centerX, heightAt } from "./world.js";
 
 const GRAVITY = 9.81;
@@ -160,12 +161,17 @@ export class Player {
     this._dir = new THREE.Vector3();
     // Character multipliers (see characters.js).
     this.stats = { speed: 1, glide: 1, turn: 1 };
+    this.perk = null;
+    this.mod = { flow: 1, boost: 0, skimRange: 14, trick: 1, surge: 2.2, drag: 1, wind: 1, points: 1 };
     this.reset();
   }
 
   applyCharacter(character) {
     if (!character?.stats) return;
     this.stats = { speed: 1, glide: 1, turn: 1, ...character.stats };
+    this.perk = character.perk || null;
+    this.mod = { flow: 1, boost: 0, skimRange: 14, trick: 1, surge: 2.2, drag: 1, wind: 1, points: 1 };
+    if (this.perk) Object.assign(this.mod, PERKS[this.perk]?.mod || {});
   }
 
   reset() {
@@ -221,22 +227,22 @@ export class Player {
   // Boost gates: a short upward swoop with extra speed.
   applyBoost() {
     this._boostT = 0.9;
-    this.speed = Math.min(this.speed + 10, MAX_SPEED * 1.25);
+    this.speed = Math.min(this.speed + 10 + this.mod.boost, MAX_SPEED * 1.25);
   }
 
   // Ridge lip: a sharper, more vertical pop than a boost gate.
   applyKicker() {
     this._boostT = Math.max(this._boostT, 1.2);
-    this.speed = Math.min(this.speed + 12, MAX_SPEED * 1.3);
+    this.speed = Math.min(this.speed + 12 + this.mod.boost, MAX_SPEED * 1.3);
   }
 
   // Charge the surge meter from a clean moment (skim, ring, near miss, trick).
   // At full it discharges automatically for a short speed burst.
   chargeSurge(amount) {
     if (this.surgeActive > 0 || amount <= 0) return;
-    this.surge = Math.min(1, this.surge + amount);
+    this.surge = Math.min(1, this.surge + amount * this.mod.flow);
     if (this.surge >= 1) {
-      this.surgeActive = 2.2;
+      this.surgeActive = this.mod.surge;
       this.surgeFired = true;
     }
   }
@@ -300,7 +306,7 @@ export class Player {
 
     // Speed: gravity along the flight path minus quadratic drag.
     const gravityAlong = GRAVITY * -this.forward.y * (this.stats.speed ?? 1);
-    let drag = DRAG / (this.stats.glide ?? 1);
+    let drag = (DRAG / (this.stats.glide ?? 1)) * this.mod.drag;
     let grav = 1;
     if (this.tuck) { drag *= TUCK_DRAG; grav *= TUCK_GRAVITY; }
     if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
@@ -327,7 +333,7 @@ export class Player {
     this.pos.addScaledVector(dir, this.speed * dt);
 
     // Crosswind: the mountain pushes the suit sideways (map wind multiplier).
-    const wind = this.wind ?? 0;
+    const wind = (this.wind ?? 0) * this.mod.wind;
     if (wind > 0) {
       this._windT = (this._windT ?? 0) + dt;
       const gust = Math.sin(this._windT * 1.7) * 0.6 + Math.sin(this._windT * 0.53 + 2) * 0.4;
@@ -358,8 +364,9 @@ export class Player {
 
     // Ground effect: skimming the slope at speed is faster (and braver).
     const alt = this.pos.y - ground;
-    this.skim = alt < 14 && this.speed > 34
-      ? THREE.MathUtils.clamp(1 - alt / 14, 0, 1)
+    const skimRange = this.mod.skimRange;
+    this.skim = alt < skimRange && this.speed > 34
+      ? THREE.MathUtils.clamp(1 - alt / skimRange, 0, 1)
       : 0;
     if (this.skim > 0) {
       this.speed = Math.min(this.speed + 16 * this.skim * dt, MAX_SPEED * 1.2);
@@ -393,7 +400,7 @@ export class Player {
       return;
     }
     this._trickTime += dt;
-    const t = Math.min(this._trickTime / TRICK_TIME, 1);
+    const t = Math.min(this._trickTime / (TRICK_TIME * this.mod.trick), 1);
     const ease = 1 - Math.pow(1 - t, 3);
     this.trickAngle = this.trickDir * Math.PI * 2 * ease;
     if (t >= 1) {

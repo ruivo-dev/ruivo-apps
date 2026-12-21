@@ -158,20 +158,16 @@ body.touch[data-state="playing"] .touch-controls{display:block}
   border:3px solid var(--ink);box-shadow:3px 3px 0 rgba(23,19,16,.5)}
 #stick-knob::before{content:"✦";position:absolute;inset:0;display:grid;place-items:center;font-size:20px;color:var(--ink)}
 
-#dash-btn,#brake-btn,#boost-btn,#strike-btn{position:fixed;z-index:8;border-radius:50%;cursor:pointer;touch-action:none;
+#dash-btn,#strike-btn{position:fixed;z-index:8;border-radius:50%;cursor:pointer;touch-action:none;
   -webkit-user-select:none;user-select:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
   font-family:var(--font-display);font-weight:900;letter-spacing:.08em;color:var(--ink);
   border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);transition:transform .08s,box-shadow .08s}
-#dash-btn{right:max(22px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 8px);width:66px;height:66px;
+#dash-btn{right:max(22px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 8px);width:72px;height:72px;
   font-size:22px;background:var(--yellow)}
 #dash-btn span,#strike-btn span{font-size:9px;letter-spacing:.14em}
-#brake-btn{right:calc(max(22px,env(safe-area-inset-right)) + 104px);bottom:calc(max(26px,env(safe-area-inset-bottom)) + 18px);width:62px;height:62px;
-  font-size:13px;background:var(--red);color:var(--white)}
-#boost-btn{right:calc(max(22px,env(safe-area-inset-right)) + 104px);bottom:calc(max(26px,env(safe-area-inset-bottom)) + 88px);width:62px;height:62px;
-  font-size:10.5px;background:var(--teal)}
-#strike-btn{right:max(22px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 110px);width:70px;height:70px;
+#strike-btn{right:max(22px,env(safe-area-inset-right));bottom:calc(max(26px,env(safe-area-inset-bottom)) + 96px);width:70px;height:70px;
   font-size:20px;background:var(--violet);color:var(--white)}
-#dash-btn.pressed,#brake-btn.pressed,#boost-btn.pressed,#strike-btn.pressed{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--ink)}
+#dash-btn.pressed,#strike-btn.pressed{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--ink)}
 
 /* pursuit-drone proximity vignette (JS pulses it) */
 #pursuer-warning{position:fixed;inset:0;z-index:8;pointer-events:none;opacity:0;transition:opacity .4s;
@@ -557,8 +553,7 @@ body.reduce-motion .overlay,body.reduce-motion .hud-timer{transition:none}
   #overlay-text{font-size:12px;padding:5px 10px}
   #play-btn,#resume-btn{min-width:min(320px,88vw);padding:12px 34px 14px;margin-top:16px}
   #play-btn::after,#resume-btn::after{width:38px;height:38px;font-size:9px;top:-14px;right:-8px}
-  .cover-barcode{width:74px;right:8px;bottom:8px}
-  .cover-barcode i{height:18px}
+  .cover-barcode{display:none}
   .res-score{font-size:clamp(50px,15vw,74px)}
   .results{margin-top:4px}
   body[data-state="over"] .panel-menu{padding:14px 12px 12px}

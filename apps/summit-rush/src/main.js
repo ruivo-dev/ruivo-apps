@@ -7,7 +7,7 @@ import { createSky } from "./sky.js";
 import { SpeedLines } from "./particles.js";
 import { Hud } from "./hud.js";
 import { Sound } from "./audio.js";
-import { CHARACTERS, characterById, liveryColors } from "./characters.js";
+import { CHARACTERS, characterById, liveryColors, PERKS } from "./characters.js";
 import { MAPS, mapById, mapProgressSummary } from "./maps.js";
 import { missionsFor, completedMissionIds } from "./missions.js";
 import {
@@ -52,14 +52,17 @@ const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 70
 let sky = createSky(scene);
 let skyHour = null;
 
-// Final grade: vignette, edge chromatic aberration and a whisper of grain.
+// Final grade: a light CAS sharpen, vignette, edge chromatic aberration and a
+// whisper of grain. The sharpen makes up for rendering below native resolution.
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
+    uTexel: { value: new THREE.Vector2(1 / innerWidth, 1 / innerHeight) },
+    uSharpen: { value: 0.7 },
     uVignette: { value: 0.55 },
     uGrain: { value: 0.045 },
-    uAberration: { value: 0.0016 },
+    uAberration: { value: 0.0009 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -71,11 +74,21 @@ const GradeShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform float uTime;
+    uniform vec2 uTexel;
+    uniform float uSharpen;
     uniform float uVignette;
     uniform float uGrain;
     uniform float uAberration;
     varying vec2 vUv;
     float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    // Contrast-adaptive sharpening: never overshoots the local min/max, so it
+    // crisps edges without ringing halos.
+    vec3 cas(vec3 c, vec3 n, vec3 s, vec3 e, vec3 w) {
+      vec3 mn = min(min(min(n, s), min(e, w)), c);
+      vec3 mx = max(max(max(n, s), max(e, w)), c);
+      vec3 blur = (n + s + e + w) * 0.25;
+      return clamp(c + (c - blur) * uSharpen, mn, mx);
+    }
     void main() {
       vec2 uv = vUv;
       vec2 dir = uv - 0.5;
@@ -85,6 +98,13 @@ const GradeShader = {
       col.r = texture2D(tDiffuse, uv + off).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - off).b;
+      col = cas(
+        col,
+        texture2D(tDiffuse, uv + vec2(0.0, uTexel.y)).rgb,
+        texture2D(tDiffuse, uv - vec2(0.0, uTexel.y)).rgb,
+        texture2D(tDiffuse, uv + vec2(uTexel.x, 0.0)).rgb,
+        texture2D(tDiffuse, uv - vec2(uTexel.x, 0.0)).rgb
+      );
       float vig = smoothstep(0.85, 0.25, r2 * 1.4);
       col *= mix(1.0, vig, uVignette);
       float g = rand(uv * 1000.0 + fract(uTime) * 100.0) - 0.5;
@@ -137,6 +157,7 @@ function applyResolution(ratio) {
   composer.setPixelRatio(ratio);
   renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
   renderer.setSize(innerWidth, innerHeight);
+  gradePass.uniforms.uTexel.value.set(1 / (innerWidth * ratio), 1 / (innerHeight * ratio));
 }
 const adaptive = new AdaptiveResolution({
   steps: resSteps,
@@ -205,6 +226,7 @@ function renderPickers() {
         portrait: portraits[c.id],
         locked: !isCharacterUnlocked(profile, c.id),
         unlockHint: `reach level ${c.unlockLevel}`,
+        perk: c.perk ? PERKS[c.perk] : null,
         liveries: (c.liveries || []).map((l) => ({
           id: l.id,
           name: l.name,
@@ -566,8 +588,7 @@ document.getElementById("btn-motion")?.addEventListener("click", () => {
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  composer.setSize(innerWidth, innerHeight);
+  applyResolution(adaptive.ratio);
 });
 
 let last = performance.now();
@@ -719,7 +740,7 @@ function frame(now) {
       longestChain = Math.max(longestChain, chain);
       ringLine++;
       expectedRing = ring.index + 1;
-      const bonus = Math.round(250 * chainMultiplier() * proxMult);
+      const bonus = Math.round(250 * chainMultiplier() * proxMult * player.mod.points);
       ringPoints += bonus;
       player.chargeSurge(ring.risky ? 0.16 : ring.boost ? 0.12 : 0.09);
       addStyle("ring", ring.risky ? 36 : ring.boost ? 34 : 26);
@@ -848,12 +869,14 @@ window.__summitRush = {
   heightAt,
   quality: adaptive,
   crowd,
+  characters: CHARACTERS,
   scene,
   hud,
   endRun,
   style,
   get director() { return director; },
   get prox() { return proxMult; },
+  get lines() { return linesCleared; },
   get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },

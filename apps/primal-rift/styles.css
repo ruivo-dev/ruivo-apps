@@ -26,7 +26,7 @@ body {
 
 #rotate { display: none; }
 
-@media (orientation: portrait) and (pointer: coarse) {
+@media (orientation: portrait) and (max-width: 900px) {
   #view { width: 100vw; height: 56.25vw; }
   #rotate {
     position: fixed;
@@ -39,7 +39,7 @@ body {
     color: #ffe28a;
     font-size: 20px;
     letter-spacing: 0.12em;
-    z-index: 5;
+    z-index: 6;
   }
   #rotate span { color: #8c98b8; font-size: 12px; letter-spacing: 0.06em; }
 }
@@ -47,6 +47,64 @@ body {
 @media (pointer: coarse) {
   #hint { display: none; }
 }
+
+/* ---- touch controls: a DOM overlay so buttons keep a real tap size ---- */
+#touch-ui { position: fixed; inset: 0; pointer-events: none; z-index: 4; display: none; }
+#touch-ui.active { display: block; }
+
+.tstick {
+  position: absolute;
+  left: max(18px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: 136px; height: 136px;
+  border-radius: 50%;
+  border: 2px solid rgba(180, 200, 230, 0.32);
+  background: rgba(10, 14, 22, 0.3);
+  pointer-events: auto;
+  touch-action: none;
+}
+.tknob {
+  position: absolute; left: 50%; top: 50%;
+  width: 58px; height: 58px; margin: -29px 0 0 -29px;
+  border-radius: 50%;
+  background: rgba(160, 190, 240, 0.35);
+  border: 2px solid rgba(200, 220, 255, 0.55);
+  pointer-events: none;
+}
+
+.trun { position: absolute; inset: 0; pointer-events: none; }
+
+.tbtn {
+  position: absolute;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  background: rgba(10, 14, 22, 0.36);
+  border: 2px solid rgba(180, 200, 230, 0.34);
+  color: rgba(220, 230, 250, 0.82);
+  font: 700 13px ui-monospace, Menlo, monospace;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.tbtn.on { border-color: rgba(255, 220, 140, 0.95); background: rgba(255, 200, 100, 0.22); color: #ffe28a; }
+
+.tbtn.atk { right: max(20px, env(safe-area-inset-right)); bottom: 26px; width: 92px; height: 92px; font-size: 16px; }
+.tbtn.dash { right: 126px; bottom: 22px; width: 70px; height: 70px; }
+.tbtn.cast { right: max(20px, env(safe-area-inset-right)); bottom: 132px; width: 70px; height: 70px; }
+.tbtn.special { right: 106px; bottom: 106px; width: 60px; height: 60px; }
+.tbtn.ult { right: 184px; bottom: 50px; width: 58px; height: 58px; }
+.tbtn.hvy { right: 118px; bottom: 182px; width: 58px; height: 58px; }
+
+.tmenu {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: max(10px, env(safe-area-inset-bottom));
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+  width: min(96vw, 760px);
+  pointer-events: none;
+}
+.tbtn.small { position: static; width: 48px; height: 48px; font-size: 12px; flex: 0 0 auto; }
 
 #hint {
   position: fixed;
