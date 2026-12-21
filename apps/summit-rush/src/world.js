@@ -124,6 +124,7 @@ function mulberry32(seed) {
 // ---------------------------------------------- shared scratch objects
 // Everything the per-frame animation touches is preallocated here.
 
+const DEBRIS_MAX = 16;
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion();
@@ -560,6 +561,8 @@ export class World {
     this.windsocks = [];
     this.clouds = [];
     this.plumes = [];
+    this.debris = [];
+    this._debrisIndex = 0;
 
     // Animation state.
     this.time = 0;
@@ -594,6 +597,7 @@ export class World {
     this.#buildWindsocks();
     this.#buildClouds();
     this.#buildPlumes();
+    this.#buildDebris();
     this.#buildContactShadows();
 
     // Prime the animated instances once so nothing flashes at the origin on
@@ -918,6 +922,24 @@ export class World {
   #plantSpecies(sp, count) {
     if (count <= 0) return;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+    // Wind sway: bend vertices toward the canopy, phased per instance so the
+    // forest moves as a whole instead of in unison.
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = { value: 0 };
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nuniform float uTime;")
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            float swayPhase = instanceMatrix[3].x * 0.07 + instanceMatrix[3].z * 0.05;
+            float swayAmt = max(0.0, position.y) * 0.012;
+            transformed.x += sin(uTime * 1.6 + swayPhase) * swayAmt;
+            transformed.z += cos(uTime * 1.3 + swayPhase * 1.3) * swayAmt * 0.6;
+          #endif`,
+        );
+      (this._swayShaders ??= []).push(shader);
+    };
     const mesh = new THREE.InstancedMesh(sp.geo, mat, count);
     mesh.frustumCulled = false;
 
@@ -2580,6 +2602,74 @@ export class World {
     this.root.add(this.cloudMesh);
   }
 
+  // ------------------------------------------------------ falling debris
+
+  // Small rock chips that crumble off the walls near the player. A pooled
+  // instanced mesh: one draw call, no allocations per spawn.
+  #buildDebris() {
+    const geo = new THREE.TetrahedronGeometry(1, 0);
+    const mat = new THREE.MeshStandardMaterial({ map: rockTexture(), color: 0x9a8f82, roughness: 1, flatShading: true });
+    this.debrisMesh = new THREE.InstancedMesh(geo, mat, DEBRIS_MAX);
+    this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.debrisMesh.frustumCulled = false;
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < DEBRIS_MAX; i++) {
+      this.debrisMesh.setMatrixAt(i, zero);
+      this.debris.push({ life: 0, maxLife: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, size: 1 });
+    }
+    this.root.add(this.debrisMesh);
+  }
+
+  #animateDebris(dt) {
+    if (!this.debrisMesh || dt <= 0) return;
+    const p = this.playerPos;
+    // Crumble a chip off a nearby wall now and then.
+    if (Math.random() < dt * 7) {
+      const x = p.x + (Math.random() * 2 - 1) * 240;
+      const z = p.z - Math.random() * 160;
+      const h = heightAt(x, z);
+      if (h > p.y + 12) {
+        const d = this.debris[this._debrisIndex++ % this.debris.length];
+        d.x = x;
+        d.y = h - 2 - Math.random() * 12;
+        d.z = z;
+        d.vx = (Math.random() - 0.5) * 3;
+        d.vy = -1 - Math.random() * 3;
+        d.vz = -0.5;
+        d.spin = Math.random() * 6;
+        d.size = 0.5 + Math.random() * 1.5;
+        d.maxLife = d.life = 2.5 + Math.random() * 2;
+      }
+    }
+    for (let i = 0; i < this.debris.length; i++) {
+      const d = this.debris[i];
+      if (d.life > 0) {
+        d.life -= dt;
+        d.vy -= 14 * dt;
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.z += d.vz * dt;
+        const ground = heightAt(d.x, d.z);
+        if (d.y < ground + 0.6) {
+          d.y = ground + 0.6;
+          d.vy *= -0.25;
+          d.vx *= 0.55;
+          d.vz *= 0.55;
+        }
+        d.spin += dt * 5;
+        _e1.set(d.spin, d.spin * 0.6, 0);
+        _q1.setFromEuler(_e1);
+        _v1.set(d.x, d.y, d.z);
+        _v2.setScalar(d.size * Math.min(1, d.life));
+        _m1.compose(_v1, _q1, _v2);
+      } else {
+        _m1.makeScale(0, 0, 0);
+      }
+      this.debrisMesh.setMatrixAt(i, _m1);
+    }
+    this.debrisMesh.instanceMatrix.needsUpdate = true;
+  }
+
   // ------------------------------------------------- snow plumes
 
   #buildPlumes() {
@@ -2690,6 +2780,8 @@ export class World {
     if (this.waterfallMat) this.waterfallMat.uniforms.uTime.value = t;
     if (this.mistMat) this.mistMat.uniforms.uTime.value = t;
     if (this.updraftMat) this.updraftMat.uniforms.uTime.value = t;
+    if (this._swayShaders) for (const sh of this._swayShaders) sh.uniforms.uTime.value = t;
+    this.#animateDebris(dt);
     this.#animateBirds();
     this.#animateFlags();
     this.#animateClouds();
