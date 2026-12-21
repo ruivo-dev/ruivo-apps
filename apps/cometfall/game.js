@@ -101,6 +101,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       stageName: state.stage?.name ?? "",
       wards: state.stage ? wardsLeft(state.stage) : 0,
       boss: playing && warden ? warden.hp / warden.maxHp : 0,
+      bossName: state.stage?.bossName ?? "",
       mult: multNow(),
       prism: state.prism > 0,
       heat: state.heat,
@@ -164,7 +165,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.stage = generateStage(state.stageIndex, state.rng, options);
     view.setStage(state.stage.pegs, state.stage.theme);
     state.balls = [];
-    state.gateCatches = 2;
+    state.gateCatches = state.stage.sealGate ? 0 : 2;
     state.gatePhase = state.stageIndex * 1.7;
     const anomaly = state.stage.anomaly;
     state.nudges = state.mods.nudgeMax + (anomaly?.nudgeBonus ?? 0);
@@ -179,8 +180,12 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.timeScale = 1;
     view.setAiming(true);
     aim(state.aimX);
-    ui.banner(`Stage ${state.stageIndex}`, anomaly ? `${state.stage.name} · ${anomaly.name}` : state.stage.name);
-    if (anomaly) ui.toast(anomaly.hint, 2600);
+    ui.banner(
+      `Stage ${state.stageIndex}${state.stage.boss ? ` · ${state.stage.bossName}` : ""}`,
+      anomaly ? `${state.stage.name} · ${anomaly.name}` : state.stage.name,
+    );
+    const hints = [anomaly?.hint, state.stage.bossRule].filter(Boolean);
+    if (hints.length) ui.toast(hints.join(" · "), 3000);
     if (state.stage.boss) {
       view.flash(0.12);
       view.shake(0.22);
@@ -235,17 +240,16 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   // ---------------------------------------------------------------- physics
 
-  /** The Warden's guard ring orbits, so the boss arena stays alive. */
+  /** Orbiting guards circle their boss; static guards stay put. */
   function updateBoss(dt) {
     if (!state.stage?.boss) return;
-    for (const peg of state.stage.pegs) {
-      if (peg.type !== "guard" || !peg.alive) continue;
-      peg.orbitAngle = (peg.orbitAngle ?? 0) + dt * 0.4;
-      peg.x = Math.cos(peg.orbitAngle) * 1.9;
-      peg.y = -0.2 + Math.sin(peg.orbitAngle) * 2.2;
-      peg.orbit = true;
-    }
     const eye = state.stage.pegs.find((p) => p.type === "warden" && p.alive);
+    for (const peg of state.stage.pegs) {
+      if (peg.type !== "guard" || !peg.alive || !peg.orbit) continue;
+      peg.orbitAngle = (peg.orbitAngle ?? 0) + dt * 0.4;
+      peg.x = (eye?.x ?? 0) + Math.cos(peg.orbitAngle) * (peg.orbitRx ?? 1.9);
+      peg.y = (eye?.y ?? -0.2) + Math.sin(peg.orbitAngle) * (peg.orbitRy ?? 2.2);
+    }
     if (eye) eye.orbit = true;
   }
 
@@ -303,8 +307,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     }
 
     const hot = state.hot > 0 ? 2 : 1;
+    const pay = state.stage?.payout ?? 1;
     const base = BASE_SCORE[peg.type] ?? 10;
-    const gain = Math.round(base * multNow() * state.mods.scoreMult * (crit ? 3 : 1) * hot);
+    const gain = Math.round(base * multNow() * state.mods.scoreMult * (crit ? 3 : 1) * hot * pay);
     state.score += gain;
 
     const spot = view.project(data.x, data.y);
@@ -344,7 +349,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       view.burst(target.x, target.y, 0x9f7bff, { count: 8, speed: 5, size: 0.11, life: 0.4 });
       target.glow = 1;
       target.hp -= 1;
-      state.score += Math.round(30 * multNow() * state.mods.scoreMult * hot);
+      state.score += Math.round(30 * multNow() * state.mods.scoreMult * hot * (state.stage?.payout ?? 1));
       if (target.hp <= 0) killPeg(target);
     }
   }
@@ -364,7 +369,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       gravity: -3,
     });
 
-    const bonus = Math.round((BASE_SCORE[peg.type] ?? 10) * 3 * multNow() * (state.hot > 0 ? 2 : 1));
+    const bonus = Math.round((BASE_SCORE[peg.type] ?? 10) * 3 * multNow() * (state.hot > 0 ? 2 : 1) * (state.stage?.payout ?? 1));
     state.score += bonus;
     audio.pop(peg.type === "warden" ? "ward" : peg.type);
 
