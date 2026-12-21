@@ -39,6 +39,7 @@ export function createUI() {
     toast: $("toast"),
     bossBar: $("boss-bar"),
     bossFill: $("boss-fill"),
+    bossName: $("boss-name"),
     hint: $("hint"),
     muteBtn: $("mute-btn"),
     muteWaves: $("mute-waves"),
@@ -151,6 +152,10 @@ export function createUI() {
       last.boss = s.boss;
       refs.bossBar.classList.toggle("hidden", !s.boss);
       if (s.boss) refs.bossFill.style.width = `${Math.max(0, Math.min(1, s.boss)) * 100}%`;
+    }
+    if (s.bossName !== last.bossName) {
+      last.bossName = s.bossName;
+      if (s.bossName) refs.bossName.textContent = s.bossName;
     }
     if (s.nudges !== last.nudges) {
       last.nudges = s.nudges;

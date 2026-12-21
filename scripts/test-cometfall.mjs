@@ -121,14 +121,16 @@ test("the rotating guard ring never overlaps the vault", () => {
   for (let stage = 5; stage <= 25; stage += 5) {
     for (let seed = 0; seed < 5; seed += 1) {
       const s = generateStage(stage, mulberry32(stage * 100 + seed));
-      const guards = s.pegs.filter((p) => p.type === "guard");
-      const others = s.pegs.filter((p) => p.type !== "guard");
-      assert.ok(guards.length > 0, `stage ${stage} guards`);
+      const eye = s.pegs.find((p) => p.type === "warden");
+      assert.ok(eye, `stage ${stage} warden`);
+      const orbiting = s.pegs.filter((p) => p.type === "guard" && p.orbit);
+      assert.ok(orbiting.length > 0, `stage ${stage} orbiting guards`);
+      const others = s.pegs.filter((p) => !orbiting.includes(p));
       for (let step = 0; step < 16; step += 1) {
-        for (const g of guards) {
-          const a = (g.orbitAngle ?? 0) + step * 0.4;
-          const x = Math.cos(a) * 1.9;
-          const y = -0.2 + Math.sin(a) * 2.2;
+        for (const g of orbiting) {
+          const a = g.orbitAngle + step * 0.4;
+          const x = eye.x + Math.cos(a) * g.orbitRx;
+          const y = eye.y + Math.sin(a) * g.orbitRy;
           for (const p of others) {
             const d = Math.hypot(x - p.x, y - p.y);
             assert.ok(d >= g.r + p.r - 0.03, `stage ${stage} seed ${seed}: guard overlaps ${p.type} at ${d.toFixed(2)}`);
@@ -136,6 +138,20 @@ test("the rotating guard ring never overlaps the vault", () => {
         }
       }
     }
+  }
+});
+
+test("bosses rotate through the roster with their own rules", () => {
+  const kinds = [5, 10, 15, 20].map((stage) => generateStage(stage, mulberry32(stage)).bossKind);
+  assert.deepEqual(kinds, ["eye", "maw", "angler", "eye"]);
+  for (const stage of [5, 10, 15]) {
+    const s = generateStage(stage, mulberry32(stage));
+    assert.ok(s.boss);
+    assert.ok(s.bossName && s.bossRule, `stage ${stage} boss identity`);
+    assert.ok(s.wards.length > 0, `stage ${stage} ward objective`);
+    if (s.bossKind === "eye") assert.ok(s.pegs.filter((p) => p.type === "ward").every((p) => p.hp === 2), "hardened wards");
+    if (s.bossKind === "maw") assert.ok(s.sealGate, "maw seals the gate");
+    if (s.bossKind === "angler") assert.ok(s.payout < 1, "angler dims payouts");
   }
 });
 

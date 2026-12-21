@@ -84,12 +84,12 @@ export function createView(canvas, { bloom = true } = {}) {
     // between them (wide dither reads as a screen door). The ramp shifts hue
     // as it darkens: teal near the surface, indigo, then a violet ink floor.
     const themes = [
-      [[29, 74, 99], [18, 49, 74], [13, 27, 54], [10, 13, 34]],
-      [[24, 70, 82], [16, 46, 64], [12, 26, 50], [10, 13, 34]],
-      [[20, 78, 74], [14, 50, 58], [12, 28, 50], [10, 13, 34]],
-      [[38, 62, 92], [22, 42, 70], [14, 25, 52], [10, 13, 34]],
-      [[44, 64, 78], [26, 44, 62], [15, 27, 48], [10, 13, 34]],
-      [[22, 68, 92], [15, 44, 68], [12, 25, 52], [10, 13, 34]],
+      [[42, 112, 142], [26, 76, 112], [18, 40, 80], [13, 19, 48]],
+      [[30, 104, 118], [20, 68, 92], [15, 36, 70], [13, 19, 48]],
+      [[26, 118, 110], [18, 76, 84], [14, 38, 70], [13, 19, 48]],
+      [[54, 96, 136], [32, 62, 100], [18, 34, 72], [13, 19, 48]],
+      [[62, 94, 116], [38, 64, 88], [18, 36, 66], [13, 19, 48]],
+      [[30, 104, 132], [20, 66, 96], [15, 34, 72], [13, 19, 48]],
     ];
     const stops = themes[themeIndex % themes.length];
     const grad = (t) => {
@@ -268,7 +268,7 @@ export function createView(canvas, { bloom = true } = {}) {
     const variant = (peg.id ?? 0) % 3;
     if (variant === 1) {
       // A denser bead rather than a hollow bubble.
-      ctx.fillStyle = rgba(mix(color, 0x04101c, 0.35));
+      ctx.fillStyle = rgba(mix(color, 0x07202e, 0.35));
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -291,7 +291,7 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = rgba(0x04101c);
+      ctx.fillStyle = rgba(0x07202e);
       ctx.beginPath();
       ctx.arc(x, y, Math.max(1, r - Math.max(1, Math.round(r * 0.32))), 0, Math.PI * 2);
       ctx.fill();
@@ -347,9 +347,79 @@ export function createView(canvas, { bloom = true } = {}) {
   }
 
   function drawLeviathan(x, y, r, color, glow, peg) {
+    const variant = peg.variant ?? "eye";
     const pulse = 1 + Math.sin(clock * 3.2) * 0.05;
     const rr = Math.round(r * pulse);
     halo(x, y, rr * 1.7, color, 0.4 + glow);
+
+    if (variant === "maw") {
+      // A clam: two thick shell arcs, teeth and a bright pearl inside.
+      ctx.strokeStyle = rgba(color);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, Math.PI * 0.05, Math.PI * 0.95);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, rr, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.stroke();
+      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.35));
+      for (let i = 0; i < 7; i += 1) {
+        const a = Math.PI * (0.12 + i * 0.12);
+        ctx.fillRect(Math.round(x + Math.cos(a) * (rr - 3)), Math.round(y + Math.sin(a) * (rr - 3)), 1, 2);
+        ctx.fillRect(Math.round(x - Math.cos(a) * (rr - 3)), Math.round(y + Math.sin(a) * (rr - 3)), 1, 2);
+      }
+      const open = 0.5 + 0.5 * Math.sin(clock * 2.4);
+      ctx.fillStyle = rgba(mix(0xffe97a, 0xffffff, open * 0.6));
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(2, Math.round(rr * (0.22 + open * 0.14))), 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    if (variant === "angler") {
+      // A round body with a single eye, teeth and a glowing lure.
+      ctx.fillStyle = rgba(mix(color, 0x07202e, 0.65));
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(color);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = rgba(0xffffff);
+      ctx.beginPath();
+      ctx.arc(x + 2, y - 2, Math.max(2, Math.round(rr * 0.28)), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(0x04101c);
+      ctx.beginPath();
+      ctx.arc(x + 2, y - 1, Math.max(1, Math.round(rr * 0.14)), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.5));
+      for (let i = -2; i <= 2; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(x + i * 4 - 1, y + rr - 1);
+        ctx.lineTo(x + i * 4 + 1, y + rr - 1);
+        ctx.lineTo(x + i * 4, y + rr - 4);
+        ctx.fill();
+      }
+      const sway = Math.sin(clock * 1.8) * 2;
+      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.4));
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y - rr);
+      ctx.lineTo(x + sway, y - rr - 7);
+      ctx.stroke();
+      halo(x + sway, y - rr - 8, 2, 0xffe97a, 0.5);
+      ctx.fillStyle = rgba(0xffe97a);
+      ctx.beginPath();
+      ctx.arc(x + sway, y - rr - 8, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(0xffffff);
+      ctx.fillRect(x + sway, y - rr - 9, 1, 1);
+      return;
+    }
+
     ctx.strokeStyle = rgba(color);
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -466,7 +536,7 @@ export function createView(canvas, { bloom = true } = {}) {
     if (!bloomEnabled) return;
     const rings = reduceMotion ? 1 : 3;
     for (let i = rings; i >= 1; i -= 1) {
-      ctx.fillStyle = rgba(color, (0.05 + strength * 0.06) / i);
+      ctx.fillStyle = rgba(color, (0.07 + strength * 0.08) / i);
       ctx.beginPath();
       ctx.arc(x, y, Math.round(r * (1 + i * 0.55)), 0, Math.PI * 2);
       ctx.fill();
@@ -647,19 +717,19 @@ export function createView(canvas, { bloom = true } = {}) {
     const y0 = Math.round(artY(BOARD.maxY + 0.55));
     const y1 = Math.round(artY(BOARD.minY - 0.9));
 
-    ctx.fillStyle = "rgba(3, 9, 16, 0.82)";
+    ctx.fillStyle = "rgba(6, 18, 32, 0.78)";
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
     // Inner depth: light from the surface above, the abyss falling dark below.
     const shade = ctx.createLinearGradient(0, y0, 0, y1);
-    shade.addColorStop(0, "rgba(96, 170, 190, 0.08)");
+    shade.addColorStop(0, "rgba(120, 210, 225, 0.12)");
     shade.addColorStop(0.45, "rgba(0, 0, 0, 0)");
     shade.addColorStop(1, "rgba(0, 0, 0, 0.32)");
     ctx.fillStyle = shade;
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
     // Depth lines: the vault is a water column with strata.
-    ctx.strokeStyle = "rgba(64, 122, 138, 0.10)";
+    ctx.strokeStyle = "rgba(80, 150, 170, 0.12)";
     ctx.lineWidth = 1;
     for (let y = y0 + 6; y < y1; y += 14) {
       ctx.beginPath();
@@ -668,7 +738,7 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.stroke();
     }
     // Faint sonar rings around the middle.
-    ctx.strokeStyle = "rgba(87, 230, 216, 0.06)";
+    ctx.strokeStyle = "rgba(120, 250, 235, 0.09)";
     for (let i = 1; i <= 3; i += 1) {
       ctx.beginPath();
       ctx.arc(Math.round(cx), Math.round(cy - 0.4 * scale), Math.round(i * 2.1 * scale), 0, Math.PI * 2);
@@ -826,10 +896,10 @@ export function createView(canvas, { bloom = true } = {}) {
     // Swaying silhouettes hugging the edges, two depths. Behind the porthole.
     const calm = reduceMotion ? 0.25 : 1;
     const strands = [
-      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: "#0a1f2b" },
-      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: "#14374a" },
-      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: "#0a1f2b" },
-      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: "#14374a" },
+      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: "#0c2b3a" },
+      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: "#1d5570" },
+      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: "#0c2b3a" },
+      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: "#1d5570" },
     ];
     const segs = 18;
     for (const s of strands) {

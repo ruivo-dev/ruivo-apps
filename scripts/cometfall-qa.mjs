@@ -139,9 +139,18 @@ if (opts.stage) {
     // The Warden's guard ring must actually orbit while aiming.
     const orbit = await page.evaluate(async () => {
       const g = window.cometfall.game.state.stage.pegs.find((p) => p.type === "guard" && p.alive);
+      const stage = window.cometfall.game.state.stage;
+      const eye = stage.pegs.find((p) => p.type === "warden");
       const before = { x: g.x, y: g.y };
       await new Promise((r) => setTimeout(r, 700));
-      return { before, after: { x: g.x, y: g.y } };
+      return {
+        before,
+        after: { x: g.x, y: g.y },
+        stage: stage.index,
+        bossKind: stage.bossKind,
+        eye: { x: eye.x, y: eye.y },
+        guard: { orbitRx: g.orbitRx, orbitRy: g.orbitRy, angle: g.orbitAngle },
+      };
     });
     const moved = Math.hypot(orbit.after.x - orbit.before.x, orbit.after.y - orbit.before.y) > 0.01;
     console.log(JSON.stringify({ guardOrbit: { ...orbit, moved } }));
