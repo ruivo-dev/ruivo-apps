@@ -653,6 +653,10 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
       drawText(ctx, s.short || stageName(s.id), x + 47, 66, active ? p.text : p.textFaint, 1, 1);
     }
     drawText(ctx, stage ? stage.name : '', 40, 84, p.text, 1);
+    // The checkpoint name lives here now, not in the field HUD.
+    if (gameState.stage && gameState.stage.checkpointName) {
+      drawText(ctx, 'CHECKPOINT · ' + gameState.stage.checkpointName, 448, 84, p.gold2, 1, 2);
+    }
     if (!stage) return;
     const ox = 44;
     const oy = 100;
