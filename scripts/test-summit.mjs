@@ -123,14 +123,12 @@ try {
       await frame();
       flashes.push(document.getElementById("ring-flash").textContent);
     }
-    return { flashes, rings: sr.world.rings.slice(0, 6).every((r) => r.passed) };
+    return { flashes, lines: sr.lines, rings: sr.world.rings.slice(0, 6).every((r) => r.passed) };
   });
   check("rings register", lines.rings && lines.flashes[0].startsWith("RING 1/5"), lines.flashes[0]);
   // The shared flash slot can be overwritten by a mission or surge message in
-  // the same frame; the summary's "line cleared" highlight is the hard proof.
-  check("five rings clear a line",
-    lines.flashes.some((f) => f.startsWith("LINE CLEAR") || /line/i.test(f)),
-    lines.flashes.join(" > "));
+  // the same frame, so assert on the line counter itself.
+  check("five rings clear a line", lines.lines === 1, `lines cleared: ${lines.lines}`);
 
   // ---- proximity multiplier
   const prox = await page.evaluate(async () => {
@@ -224,6 +222,40 @@ try {
   check("zen survives a crash", zen.after.alive && zen.after.speed < zen.before.speed, `speed ${zen.before.speed} -> ${zen.after.speed}`);
   await page.evaluate(() => window.__summitRush.endRun(false));
   await page.waitForTimeout(200);
+
+  // ---- flyer perks
+  const perks = await page.evaluate(() => {
+    const sr = window.__summitRush;
+    const p = sr.player;
+    const byId = {};
+    for (const c of sr.characters) {
+      p.applyCharacter(c);
+      byId[c.id] = { perk: p.perk, mod: { ...p.mod } };
+    }
+    // The modifier must actually be read: Kestrel charges faster than Swift.
+    p.applyCharacter(sr.characters.find((c) => c.id === "kestrel"));
+    p.surge = 0; p.surgeActive = 0;
+    p.chargeSurge(0.2);
+    const kestrelSurge = +p.surge.toFixed(3);
+    p.applyCharacter(sr.characters.find((c) => c.id === "swift"));
+    p.surge = 0; p.surgeActive = 0;
+    p.chargeSurge(0.2);
+    const swiftSurge = +p.surge.toFixed(3);
+    return {
+      count: sr.characters.length,
+      distinct: new Set(Object.values(byId).map((o) => o.perk)).size,
+      unnamed: Object.values(byId).filter((o) => !o.perk).length,
+      skimRange: { albatross: byId.albatross.mod.skimRange, kestrel: byId.kestrel.mod.skimRange },
+      boost: byId.swift.mod.boost,
+      points: byId.raven.mod.points,
+      kestrelSurge,
+      swiftSurge,
+      hudPerk: (p.applyCharacter(sr.characters.find((c) => c.id === "kestrel")), document.getElementById("char-perk").textContent),
+    };
+  });
+  check("every flyer has a distinct perk", perks.unnamed === 0 && perks.distinct === perks.count, `${perks.distinct}/${perks.count}`);
+  check("perks change the flight mods", perks.skimRange.albatross === 20 && perks.skimRange.kestrel === 14 && perks.boost === 4 && perks.points === 1.1);
+  check("flow perk charges faster", perks.kestrelSurge === 0.25 && perks.swiftSurge === 0.2, `${perks.kestrelSurge} vs ${perks.swiftSurge}`);
 
   // ---- city stage
   const city = await page.evaluate(() => {

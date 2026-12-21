@@ -7,7 +7,7 @@ import { createSky } from "./sky.js";
 import { SpeedLines } from "./particles.js";
 import { Hud } from "./hud.js";
 import { Sound } from "./audio.js";
-import { CHARACTERS, characterById, liveryColors } from "./characters.js";
+import { CHARACTERS, characterById, liveryColors, PERKS } from "./characters.js";
 import { MAPS, mapById, mapProgressSummary } from "./maps.js";
 import { missionsFor, completedMissionIds } from "./missions.js";
 import {
@@ -226,6 +226,7 @@ function renderPickers() {
         portrait: portraits[c.id],
         locked: !isCharacterUnlocked(profile, c.id),
         unlockHint: `reach level ${c.unlockLevel}`,
+        perk: c.perk ? PERKS[c.perk] : null,
         liveries: (c.liveries || []).map((l) => ({
           id: l.id,
           name: l.name,
@@ -739,7 +740,7 @@ function frame(now) {
       longestChain = Math.max(longestChain, chain);
       ringLine++;
       expectedRing = ring.index + 1;
-      const bonus = Math.round(250 * chainMultiplier() * proxMult);
+      const bonus = Math.round(250 * chainMultiplier() * proxMult * player.mod.points);
       ringPoints += bonus;
       player.chargeSurge(ring.risky ? 0.16 : ring.boost ? 0.12 : 0.09);
       addStyle("ring", ring.risky ? 36 : ring.boost ? 34 : 26);
@@ -868,12 +869,14 @@ window.__summitRush = {
   heightAt,
   quality: adaptive,
   crowd,
+  characters: CHARACTERS,
   scene,
   hud,
   endRun,
   style,
   get director() { return director; },
   get prox() { return proxMult; },
+  get lines() { return linesCleared; },
   get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },

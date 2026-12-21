@@ -1361,6 +1361,14 @@ kbd {
 /* ---------- livery swatches ---------- */
 
 .livery-line { display: flex; align-items: center; gap: 10px; margin: 2px 0; }
+.char-perk {
+  margin-left: auto;
+  font: 700 9.5px/1.3 var(--mono);
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  opacity: 0.85;
+  text-align: right;
+}
 .livery-line .picker-label { margin: 0; }
 .livery-row { display: flex; gap: 7px; margin: 4px 0 2px; min-height: 18px; }
 
