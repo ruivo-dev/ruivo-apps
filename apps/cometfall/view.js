@@ -28,6 +28,18 @@ const BAYER = [
 ];
 const bayer = (x, y) => BAYER[y & 3][x & 3] / 16 - 0.5;
 
+// Each stage theme owns a water ramp, a peg tint and two kelp depths, so the
+// reef changes mood as you sink: sunlit shelf, kelp cathedral, lantern
+// garden, trench, bone reef, long sink.
+const THEMES = [
+  { water: [[52, 132, 162], [32, 88, 126], [22, 48, 92], [16, 24, 58]], peg: 0x9ff2ff, far: "#17475c", near: "#0a2430" },
+  { water: [[38, 124, 138], [24, 80, 106], [18, 44, 82], [16, 24, 58]], peg: 0x9cffcf, far: "#175a4c", near: "#0a2a26" },
+  { water: [[64, 114, 156], [38, 74, 116], [22, 42, 84], [16, 24, 58]], peg: 0xd7b4ff, far: "#3c2a66", near: "#1a1230" },
+  { water: [[32, 140, 130], [22, 90, 98], [18, 46, 82], [16, 24, 58]], peg: 0x8fc4ff, far: "#163a60", near: "#081a2e" },
+  { water: [[74, 112, 136], [46, 76, 102], [22, 44, 78], [16, 24, 58]], peg: 0xffc2cf, far: "#5a2f3c", near: "#2a121c" },
+  { water: [[38, 124, 152], [24, 78, 112], [18, 42, 84], [16, 24, 58]], peg: 0xa8b4ff, far: "#1c2a5e", near: "#0c1230" },
+];
+
 const hexToRgb = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
 const rgba = (hex, a = 1) => {
   const [r, g, b] = hexToRgb(hex);
@@ -78,6 +90,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
   let backdrop = null;
   let themeIndex = 0;
+  let theme = THEMES[0];
 
   function buildBackdrop() {
     const c = document.createElement("canvas");
@@ -88,15 +101,7 @@ export function createView(canvas, { bloom = true } = {}) {
     // Water column as a handful of flat bands with a narrow dithered seam
     // between them (wide dither reads as a screen door). The ramp shifts hue
     // as it darkens: teal near the surface, indigo, then a violet ink floor.
-    const themes = [
-      [[52, 132, 162], [32, 88, 126], [22, 48, 92], [16, 24, 58]],
-      [[38, 124, 138], [24, 80, 106], [18, 44, 82], [16, 24, 58]],
-      [[32, 140, 130], [22, 90, 98], [18, 46, 82], [16, 24, 58]],
-      [[64, 114, 156], [38, 74, 116], [22, 42, 84], [16, 24, 58]],
-      [[74, 112, 136], [46, 76, 102], [22, 44, 78], [16, 24, 58]],
-      [[38, 124, 152], [24, 78, 112], [18, 42, 84], [16, 24, 58]],
-    ];
-    const stops = themes[themeIndex % themes.length];
+    const stops = theme.water;
     const grad = (t) => {
       const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
       const i = Math.min(stops.length - 2, Math.floor(x));
@@ -182,14 +187,15 @@ export function createView(canvas, { bloom = true } = {}) {
   let clock = 0;
 
   const colorOf = (peg) => {
-    const base = PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
+    const base = mix(PEG_COLORS[peg.type] ?? PEG_COLORS.peg, theme.peg, 0.22);
     const jitter = (((peg.id ?? 0) * 2654435761) >>> 0) % 24 - 12;
     return mix(base, jitter > 0 ? 0xffffff : 0x081426, Math.abs(jitter) / 90);
   };
 
-  function setStage(pegs, theme) {
+  function setStage(pegs, themeId) {
     pegList = pegs;
-    themeIndex = theme ?? 0;
+    themeIndex = themeId ?? 0;
+    theme = THEMES[themeIndex % THEMES.length];
     for (const peg of pegs) {
       peg.baseColor = colorOf(peg);
       peg.glow = 0;
@@ -350,9 +356,14 @@ export function createView(canvas, { bloom = true } = {}) {
       }
     }
     ctx.fillStyle = rgba(mix(color, 0xffffff, 0.5));
-    ctx.beginPath();
-    ctx.arc(x + ox, y + oy, Math.max(1, Math.round(r * 0.22)), 0, Math.PI * 2);
-    ctx.fill();
+    const blink = Math.sin(clock * 1.4 + (peg.id ?? 0) * 1.9) > 0.985;
+    if (blink) {
+      ctx.fillRect(x + ox - 1, y + oy, 3, 1);
+    } else {
+      ctx.beginPath();
+      ctx.arc(x + ox, y + oy, Math.max(1, Math.round(r * 0.22)), 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function drawLeviathan(x, y, r, color, glow, peg) {
@@ -968,10 +979,10 @@ export function createView(canvas, { bloom = true } = {}) {
     // Swaying silhouettes hugging the edges, two depths. Behind the porthole.
     const calm = reduceMotion ? 0.25 : 1;
     const strands = [
-      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: "#0c2b3a" },
-      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: "#1d5570" },
-      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: "#0c2b3a" },
-      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: "#1d5570" },
+      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: theme.near },
+      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: theme.far },
+      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: theme.near },
+      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: theme.far },
     ];
     const segs = 18;
     for (const s of strands) {
