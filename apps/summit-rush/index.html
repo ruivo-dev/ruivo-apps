@@ -12,6 +12,7 @@
 <body>
   <canvas id="game" aria-label="Summit Rush game canvas"></canvas>
   <div id="weather" class="weather" aria-hidden="true"></div>
+  <span id="fps" class="fps" aria-hidden="true"></span>
 
   <div id="hud" class="hud hidden">
     <div class="hud-bar">
@@ -64,42 +65,45 @@
         <p class="hook">Fly the mountain. Don't kiss it.</p>
       </header>
 
-      <section class="poster-flyers" aria-labelledby="pick-character-label">
+      <section class="poster-section" aria-labelledby="pick-character-label">
         <div class="selector-head">
-          <p id="pick-character-label" class="picker-label">Choose your flyer</p>
+          <p id="pick-character-label" class="picker-label">Flyer</p>
           <p id="char-tagline" class="char-tagline"></p>
         </div>
         <div id="pick-character" class="flyer-rail" role="group" aria-labelledby="pick-character-label"></div>
-        <div id="livery-row" class="livery-row" role="group" aria-label="Livery"></div>
+        <div class="livery-line"><span class="picker-label">Livery</span><div id="livery-row" class="livery-row" role="group" aria-label="Livery"></div></div>
       </section>
 
-      <section class="poster-maps" aria-labelledby="pick-map-label">
-        <p id="pick-map-label" class="picker-label">Mountain</p>
+      <section class="poster-section" aria-labelledby="pick-map-label">
+        <div class="selector-head">
+          <p id="pick-map-label" class="picker-label">Mountain</p>
+          <button id="btn-daily" class="daily-btn" type="button"></button>
+        </div>
         <div id="pick-map" class="map-rail" role="group" aria-labelledby="pick-map-label"></div>
         <ul id="mission-list" class="mission-list" aria-label="Missions for this mountain"></ul>
-        <button id="btn-daily" class="daily-btn" type="button"></button>
       </section>
 
-      <div id="menu-level" class="menu-level" aria-live="polite">
-        <div class="menu-level-top">
-          <span id="menu-level-badge" class="level-badge">Lv 1</span>
-          <span id="menu-xp-text" class="menu-xp-text"></span>
-        </div>
-        <div class="xp-track"><span id="menu-xp-fill" class="xp-fill"></span></div>
-        <p id="menu-stats" class="menu-stats"></p>
-      </div>
-
-      <footer class="poster-foot">
+      <section class="poster-section poster-mode" aria-label="Game mode">
         <div class="mode-row" role="group" aria-label="Game mode">
           <button class="mode-btn is-on" data-mode="descent" type="button">Descent</button>
           <button class="mode-btn" data-mode="survival" type="button">Survival</button>
           <button class="mode-btn" data-mode="zen" type="button">Zen</button>
         </div>
+        <div id="menu-level" class="menu-level" aria-live="polite">
+          <div class="menu-level-top">
+            <span id="menu-level-badge" class="level-badge">Lv 1</span>
+            <span id="menu-xp-text" class="menu-xp-text"></span>
+          </div>
+          <div class="xp-track"><span id="menu-xp-fill" class="xp-fill"></span></div>
+          <p id="menu-stats" class="menu-stats"></p>
+        </div>
+      </section>
+
+      <footer class="poster-foot">
         <button id="btn-start" class="btn btn-launch">Launch ↟</button>
         <button id="btn-sound" class="icon-btn icon-sound" aria-pressed="true" aria-label="Toggle sound">♪</button>
-        <p id="start-best" class="best">No runs yet - set the first mark.</p>
+        <p id="start-best" class="best"></p>
       </footer>
-      <p class="controls-hint"><kbd>↑</kbd><kbd>↓</kbd> pitch · <kbd>←</kbd><kbd>→</kbd> bank · drag on touch</p>
     </div>
   </div>
 

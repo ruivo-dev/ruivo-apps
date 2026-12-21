@@ -279,6 +279,7 @@ const crowd = new FlyerCrowd(scene, lowPower ? 3 : 5, {
 });
 crowd.reset(player);
 const weatherEl = document.getElementById("weather");
+const fpsEl = document.getElementById("fps");
 const flyerPortraits = renderFlyerPortraits(CHARACTERS, 320, (c) => liveryColors(c, profile.selectedLivery?.[c.id]));
 renderPickers();
 
@@ -503,7 +504,7 @@ function endRun(finished) {
     unlocks: result.unlocked.map((u) => u.name),
     highlights: [
       ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
-      `style ${style.rank.id} +${style.index * 400}`,
+      style.index > 0 ? `style ${style.rank.id} +${style.index * 400}` : null,
       bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
       linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
@@ -537,6 +538,7 @@ soundBtn.addEventListener("click", () => {
   hud.setSoundState(on);
 });
 addEventListener("keydown", (e) => {
+  if (e.code === "KeyF" && !e.repeat) fpsEl?.classList.toggle("hidden");
   if (state === "over" && (e.code === "Enter" || e.code === "Space" || e.code === "KeyR")) startRun();
 });
 
@@ -569,11 +571,24 @@ addEventListener("resize", () => {
 });
 
 let last = performance.now();
+let fpsAcc = 0;
+let fpsFrames = 0;
+let fpsAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const rawDt = Math.min((now - last) / 1000, 0.05);
   last = now;
   adaptive.sample(rawDt * 1000);
+  // Live fps + the ratio the adaptive scaler is using.
+  fpsAcc += rawDt;
+  fpsFrames++;
+  if (now - fpsAt > 250) {
+    const fps = fpsFrames / Math.max(fpsAcc, 1e-3);
+    if (fpsEl) fpsEl.textContent = `${Math.round(fps)} FPS · ${adaptive.ratio.toFixed(2)}x`;
+    fpsAt = now;
+    fpsAcc = 0;
+    fpsFrames = 0;
+  }
   input.update();
 
   // Outro timing: hit-stop + slow-mo after a crash, auto-flare after a finish.
