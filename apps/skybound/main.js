@@ -14,20 +14,24 @@
 // every cross-file read stays defensive (`world.citizens || []`,
 // `typeof world.setQuestTarget === "function"`).
 //
-// Input contract (frozen by SB-042/§2.2 of the R2 spec): main emits exactly
-// { ix, iy, boost, brake, dash } and hero.js consumes nothing else.
+// Input contract (SB-042/§2.2 of the R2 spec, simplified by SB-056): main
+// emits exactly { ix, iy, boost, brake, dash } and hero.js consumes nothing
+// else. THREE VERBS, one scheme on every device:
+//   steer  WASD == arrows == left stick == touch stick -> one canonical ix/iy
+//   dash   Space == Shift == pad A/Y == touch DASH
+//   strike J == click == pad X == touch STRIKE (boss only)
+// boost is always false (auto-cruise owns speed) and brake is derived from a
+// hard dive (S / stick down), so no key has a second, hidden job.
 import * as THREE from "./three.module.min.js";
 import { Hero } from "./hero.js";
 import { World } from "./world.js";
 import { FX, Sound } from "./fx.js";
-import { loadMeta, saveMeta, addScore, dailySeed, multipliers, SETTINGS, SETTING_KEYS, getSetting, setSetting, paletteFor, normalizeMeta } from "./meta.js";
+import { loadMeta, saveMeta, addScore, dailySeed, multipliers, SETTINGS, getSetting, setSetting, paletteFor, normalizeMeta } from "./meta.js";
 import { SKYBOUND_VERSION } from "./version.js";
 import { createSkyboundOnline } from "./net.js";
 import { createPost, defaultGrade } from "./post.js";
 
-/* ---------------- Control tuning (SB-042 spec v4) ---------------- */
-const BRAKE_ASSIST = 6;
-
+/* ---------------- Control tuning (SB-056 3-verb scheme) ---------------- */
 const canvas = document.getElementById("scene");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -206,7 +210,7 @@ const els = {
   boardSeed: $("board-seed"), yourRank: $("your-rank"), pilotName: $("pilot-name"),
   saveNameBtn: $("save-name-btn"), nameStatus: $("name-status"),
   pops: $("pops"), stick: $("stick"), stickKnob: $("stick-knob"),
-  dashBtn: $("dash-btn"), brakeBtn: $("brake-btn"), boostBtn: $("boost-btn"),
+  dashBtn: $("dash-btn"),
   pauseFab: $("pause-fab"),
   results: $("results"), resScore: $("res-score"), resBest: $("res-best"),
   pursuerWarning: $("pursuer-warning"),
@@ -366,62 +370,53 @@ function tryFx(name, ...args) {
   return true;
 }
 
-/* ---------------- Input (SB-042 contract v4) ---------------- */
-const CONTROL_V4 = Object.freeze({
+/* ---------------- Input (SB-056: 3 verbs, one canonical scheme) ---------------- */
+const CONTROL_TUNE = Object.freeze({
   INPUT_RAMP: 0.09,
   STICK_DEADZONE_PAD: 0.12,
   STICK_DEADZONE_TOUCH: 0.10,
   STICK_SATURATION: 0.95,
   STICK_CURVE_EXP: 1.35,
   TOUCH_STICK_R: 56,
-  MOUSE_CAM_SENS: 0.0025,
-  CAM_RECENTER_RATE: 1.5,
   YAW_ARC_MAX: THREE.MathUtils.degToRad(50),
   PITCH_ARC_MAX: THREE.MathUtils.degToRad(35),
 });
+// A hard dive doubles as the air brake: pull down to lose altitude AND speed
+// instead of overshooting the ring below. No extra key, no extra verb.
+const DIVE_BRAKE_AT = 0.6;
 const keys = new Set();
 let dashQueued = false;
-const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, brake: false, boost: false };
-const TOUCH_STICK_R = CONTROL_V4.TOUCH_STICK_R;
+const touch = { active: false, id: null, ox: 0, oy: 0, mx: 0, my: 0 };
+const TOUCH_STICK_R = CONTROL_TUNE.TOUCH_STICK_R;
 
 const KEYMAP = Object.freeze({
-  KeyW: "pitchUp", ArrowUp: "pitchUp",
-  KeyS: "pitchDown", ArrowDown: "pitchDown",
-  KeyA: "yawLeft", ArrowLeft: "yawLeft",
-  KeyD: "yawRight", ArrowRight: "yawRight",
-  ShiftLeft: "boost", ShiftRight: "boost",
-  ControlLeft: "brake", ControlRight: "brake",
-  Space: "dash",
+  KeyW: "climb", ArrowUp: "climb",
+  KeyS: "dive", ArrowDown: "dive",
+  KeyA: "turnLeft", ArrowLeft: "turnLeft",
+  KeyD: "turnRight", ArrowRight: "turnRight",
+  Space: "dash", ShiftLeft: "dash", ShiftRight: "dash",
+  KeyJ: "strike",
+  KeyP: "pause", Escape: "pause", KeyM: "mute",
 });
 const PADMAP = Object.freeze({
-  steerX: "left stick X", steerY: "left stick Y",
-  boost: "RT", brake: "LT", dash: "A / X", strike: "B", pause: "Start",
-  cameraX: "right stick X", cameraY: "right stick Y",
+  steer: "left stick",
+  dash: "A / Y", strike: "X", pause: "Start",
 });
 
-let camDragId = null, camDragX = 0, camDragY = 0, camStickHeld = false;
-canvas.addEventListener("pointerdown", (e) => {
-  if (e.pointerType !== "mouse" || state !== "playing") return;
-  camDragId = e.pointerId; camDragX = e.clientX; camDragY = e.clientY;
-  try { canvas.setPointerCapture(e.pointerId); } catch {}
+
+// Click is the strike verb (mouse only - touch has its own STRIKE button and
+// its stick gestures must never fire a strike on release).
+canvas.addEventListener("click", (e) => {
+  if (e.pointerType && e.pointerType !== "mouse") return;
+  if (state === "playing") strikeQueued = true;
 });
-canvas.addEventListener("pointermove", (e) => {
-  if (e.pointerId !== camDragId) return;
-  const dx = e.clientX - camDragX, dy = e.clientY - camDragY;
-  camDragX = e.clientX; camDragY = e.clientY;
-  camYawOffset -= dx * CONTROL_V4.MOUSE_CAM_SENS;
-  camPitchOffset = THREE.MathUtils.clamp(camPitchOffset - dy * CONTROL_V4.MOUSE_CAM_SENS, -0.6, 0.6);
-});
-function endCamDrag(e) { if (e.pointerId === camDragId) camDragId = null; }
-canvas.addEventListener("pointerup", endCamDrag);
-canvas.addEventListener("pointercancel", endCamDrag);
 
 addEventListener("keydown", (e) => {
   if (settingsOpen) { if (!e.repeat && e.code === "Escape") closeSettings(); return; }
   if (e.target?.closest?.("input, textarea, select")) return;
   const code = e.code;
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(code) && state === "playing") e.preventDefault();
-  if (code === "Space") {
+  if (code === "Space" || code === "ShiftLeft" || code === "ShiftRight") {
     if (!e.repeat && state === "playing") dashQueued = true;
   }
   if (code === "KeyJ") {
@@ -485,8 +480,6 @@ function bindHoldButton(el, onDown, onUp) {
   el.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 bindHoldButton(els.dashBtn, () => { if (state === "playing") dashQueued = true; });
-bindHoldButton(els.brakeBtn, () => { touch.brake = true; }, () => { touch.brake = false; });
-bindHoldButton(els.boostBtn, () => { touch.boost = true; }, () => { touch.boost = false; });
 bindHoldButton(els.strikeBtn, () => { if (state === "playing") strikeQueued = true; });
 
 const padPrev = [];
@@ -506,19 +499,13 @@ function padRaw(pad, i) {
   const v = pad?.axes?.[i];
   return Number.isFinite(v) ? THREE.MathUtils.clamp(v, -1, 1) : 0;
 }
-function padAxis(pad, i) {
-  const v = pad?.axes?.[i] || 0;
-  const a = Math.abs(v);
-  if (a <= PAD_DEADZONE) return 0;
-  return Math.sign(v) * Math.min(1, (a - PAD_DEADZONE) / (1 - PAD_DEADZONE));
-}
 const _stick = { x: 0, y: 0, mag: 0 };
 function shapeStick(x, y, deadzone) {
   const mag = Math.hypot(x, y);
   if (!(mag > deadzone)) { _stick.x = 0; _stick.y = 0; _stick.mag = 0; return _stick; }
-  const span = Math.max(1e-6, CONTROL_V4.STICK_SATURATION - deadzone);
+  const span = Math.max(1e-6, CONTROL_TUNE.STICK_SATURATION - deadzone);
   const n = Math.min(1, (mag - deadzone) / span);
-  const curved = Math.pow(n, CONTROL_V4.STICK_CURVE_EXP);
+  const curved = Math.pow(n, CONTROL_TUNE.STICK_CURVE_EXP);
   _stick.x = (x / mag) * curved;
   _stick.y = (y / mag) * curved;
   _stick.mag = curved;
@@ -526,20 +513,23 @@ function shapeStick(x, y, deadzone) {
 }
 const _input = { ix: 0, iy: 0, boost: false, brake: false, dash: false };
 let ixSm = 0, iySm = 0, lastSteerSource = "keys";
+let lastRawX = 0, lastRawY = 0;
 function rampTo(cur, target, step) { return cur + Math.max(-step, Math.min(step, target - cur)); }
 function readInput(dt = 0) {
   const pad = pollGamepadEdges();
   const d = Math.max(0, dt);
   const held = (...codes) => codes.some((c) => keys.has(c));
 
+  // One canonical intent: touch stick > gamepad stick > keys. Every device
+  // runs the same deadzone/curve/ramp below - no per-device gain, no mouse.
   let rawX = 0, rawY = 0;
   if (touch.active) {
-    const s = shapeStick(touch.mx, touch.my, CONTROL_V4.STICK_DEADZONE_TOUCH);
+    const s = shapeStick(touch.mx, touch.my, CONTROL_TUNE.STICK_DEADZONE_TOUCH);
     rawX = s.x; rawY = s.y; lastSteerSource = "touch";
   } else {
     const px = padRaw(pad, 0), py = -padRaw(pad, 1);
     if (Math.hypot(px, py) > 0) {
-      const s = shapeStick(px, py, CONTROL_V4.STICK_DEADZONE_PAD);
+      const s = shapeStick(px, py, CONTROL_TUNE.STICK_DEADZONE_PAD);
       rawX = s.x; rawY = s.y; lastSteerSource = "gamepad";
     } else {
       rawX = (held("KeyD", "ArrowRight") ? 1 : 0) - (held("KeyA", "ArrowLeft") ? 1 : 0);
@@ -547,8 +537,9 @@ function readInput(dt = 0) {
       lastSteerSource = "keys";
     }
   }
-  rawX = THREE.MathUtils.clamp(rawX * applied.sensitivity, -1, 1);
-  rawY = THREE.MathUtils.clamp((applied.invertY ? -rawY : rawY) * applied.sensitivity, -1, 1);
+  rawX = THREE.MathUtils.clamp(rawX, -1, 1);
+  rawY = THREE.MathUtils.clamp(rawY, -1, 1);
+  lastRawX = rawX; lastRawY = rawY;
 
   const fun = applyFunnelToIntent(rawX, rawY);
   let ixT = fun.ix, iyT = fun.iy;
@@ -556,25 +547,18 @@ function readInput(dt = 0) {
   const lowAlt = state === "playing" && hero.position.y < GROUND_ASSIST_Y;
   if (lowAlt) {
     const low01 = 1 - THREE.MathUtils.clamp(hero.position.y / GROUND_ASSIST_Y, 0, 1);
-    iyT = THREE.MathUtils.clamp(iyT + (GROUND_PITCH_UP * d * low01) / CONTROL_V4.PITCH_ARC_MAX, -1, 1);
+    iyT = THREE.MathUtils.clamp(iyT + (GROUND_PITCH_UP * d * low01) / CONTROL_TUNE.PITCH_ARC_MAX, -1, 1);
   }
 
-  const step = d / CONTROL_V4.INPUT_RAMP;
+  const step = d / CONTROL_TUNE.INPUT_RAMP;
   ixSm = rampTo(ixSm, ixT, step);
   iySm = rampTo(iySm, iyT, step);
 
-  const rx = padRaw(pad, 2), ry = padRaw(pad, 3);
-  camStickHeld = Math.abs(rx) > 0 || Math.abs(ry) > 0;
-  if (camStickHeld) {
-    camYawOffset -= rx * 2.2 * d;
-    camPitchOffset = THREE.MathUtils.clamp(camPitchOffset - ry * 1.6 * d, -0.6, 0.6);
-  }
-
-  const padBoost = (pad?.buttons[7]?.value || 0) > 0.25;
-  const padBrake = (pad?.buttons[6]?.value || 0) > 0.25 || !!pad?.buttons[6]?.pressed;
-  const boost = held("ShiftLeft", "ShiftRight") || padBoost || touch.boost;
-  const touchHardTurn = touch.active && Math.hypot(touch.mx, touch.my) > 0.85;
-  const brake = held("ControlLeft", "ControlRight") || padBrake || touch.brake || (touchHardTurn && !boost);
+  // Auto-cruise owns speed; the one exception is a hard dive, which brakes so
+  // a ring below can be lined up instead of rushed past. boost stays false and
+  // no key is dual-purpose.
+  const boost = false;
+  const brake = iySm <= -DIVE_BRAKE_AT;
 
   _input.ix = ixSm; _input.iy = iySm;
   _input.boost = boost; _input.brake = brake; _input.dash = dashQueued;
@@ -582,50 +566,20 @@ function readInput(dt = 0) {
   return _input;
 }
 
-/* ---------------- Assist, funnel, pity ramp, swept ring capture ---------------- */
-const ASSIST_LEVELS = ["OFF", "LIGHT", "STRONG"];
-const ASSIST_RANK = { OFF: 0, LIGHT: 1, STRONG: 2 };
-const ASSIST_CAPTURE_R = { OFF: 3.0, LIGHT: 3.4, STRONG: 3.8 };
-const ASSIST_FUNNEL = { OFF: 0, LIGHT: 0.25, STRONG: 0.45 };
+/* ---------------- Fixed gentle assist, funnel, swept ring capture ---------------- */
+// SB-056: the assist selector is gone. The game always runs the R2 "LIGHT"
+// nudge - a funnel that only removes micro-error in the last 14 u - with a
+// fixed 3.4 u swept capture radius. None of this is surfaced in the UI.
+const FIXED_FUNNEL = 0.25;
+const RING_CAPTURE_R = 3.4;
 const FUNNEL_RANGE = 14;
 const FUNNEL_CONE = THREE.MathUtils.degToRad(28);
 const FUNNEL_AWAY = THREE.MathUtils.degToRad(60);
-const PITY_MISSES = 3;
-const PITY_RINGS = 3;
 const MISS_JUDGE_R = 10;
 const RING_PLANE_TOL = 1.5;
 const RING_FALLBACK_R = 3.4;
 const GROUND_ASSIST_Y = 5;
 const GROUND_PITCH_UP = 1.5;
-
-let assistBase = "LIGHT";
-let assistPityRings = 0;
-let assistMissStreak = 0;
-function readAssistSetting() {
-  try { return getSetting(meta, "assist") || "LIGHT"; } catch { return "LIGHT"; }
-}
-function assistEffective() {
-  const rank = ASSIST_RANK[assistBase] ?? 1;
-  return ASSIST_LEVELS[Math.min(2, rank + (assistPityRings > 0 ? 1 : 0))];
-}
-function captureRadius() { return ASSIST_CAPTURE_R[assistEffective()] ?? 3.4; }
-function setAssist(level, persist = true) {
-  if (!ASSIST_LEVELS.includes(level)) return false;
-  assistBase = level;
-  assistPityRings = 0; assistMissStreak = 0;
-  if (persist) { setSetting(meta, "assist", level); saveMeta(meta); }
-  return true;
-}
-function noteRingMiss() {
-  resetCombo();
-  if (assistPityRings > 0) { assistPityRings--; return; }
-  assistMissStreak++;
-  if (assistMissStreak >= PITY_MISSES) { assistPityRings = PITY_RINGS; assistMissStreak = 0; }
-}
-function noteRingHit() {
-  assistMissStreak = 0;
-  if (assistPityRings > 0) assistPityRings--;
-}
 
 const _heroFlat = new THREE.Vector3();
 const _heroUp = new THREE.Vector3();
@@ -641,15 +595,15 @@ function heroBasis() {
 }
 function intentToDir(ix, iy, out) {
   out.copy(hero.forward);
-  out.applyAxisAngle(_heroUp, -ix * CONTROL_V4.YAW_ARC_MAX);
-  out.applyAxisAngle(hero._right, iy * CONTROL_V4.PITCH_ARC_MAX);
+  out.applyAxisAngle(_heroUp, -ix * CONTROL_TUNE.YAW_ARC_MAX);
+  out.applyAxisAngle(hero._right, iy * CONTROL_TUNE.PITCH_ARC_MAX);
   return out.normalize();
 }
 function dirToIntent(dir, out) {
   const x = dir.dot(hero._right);
   const pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
-  out.ix = THREE.MathUtils.clamp(Math.atan2(x, dir.dot(_heroFlat)) / CONTROL_V4.YAW_ARC_MAX, -1, 1);
-  out.iy = THREE.MathUtils.clamp(pitch / CONTROL_V4.PITCH_ARC_MAX, -1, 1);
+  out.ix = THREE.MathUtils.clamp(Math.atan2(x, dir.dot(_heroFlat)) / CONTROL_TUNE.YAW_ARC_MAX, -1, 1);
+  out.iy = THREE.MathUtils.clamp(pitch / CONTROL_TUNE.PITCH_ARC_MAX, -1, 1);
   return out;
 }
 function nearestRing() {
@@ -665,8 +619,7 @@ function nearestRing() {
 }
 function applyFunnelToIntent(ix, iy) {
   _intentResult.ix = ix; _intentResult.iy = iy;
-  const strength = ASSIST_FUNNEL[assistEffective()] || 0;
-  if (strength <= 0 || state !== "playing") return _intentResult;
+  if (state !== "playing") return _intentResult;
   const near = nearestRing();
   if (!near || !near.pos || near.dist > FUNNEL_RANGE) return _intentResult;
   heroBasis();
@@ -676,7 +629,7 @@ function applyFunnelToIntent(ix, iy) {
   intentToDir(ix, iy, _intentDir);
   if (_intentDir.angleTo(_ringDir) > FUNNEL_AWAY) return _intentResult;
   const alignment = Math.max(0, Math.cos(headingAngle));
-  const w = strength * (1 - near.dist / FUNNEL_RANGE) * alignment;
+  const w = FIXED_FUNNEL * (1 - near.dist / FUNNEL_RANGE) * alignment;
   if (w <= 1e-4) return _intentResult;
   _bentDir.copy(_intentDir).lerp(_ringDir, Math.min(1, w)).normalize();
   return dirToIntent(_bentDir, _intentResult);
@@ -711,31 +664,28 @@ function sweptRingCross(r, p0, p1, captureR) {
 }
 function captureRing(r) {
   r.taken = true;
-  r._pityCounted = true;
+  r._missCounted = true;
   if (r.mesh) r.mesh.visible = false;
-  noteRingHit();
   world.onRing(r);
   const idx = Number.isFinite(r.courseIndex) ? r.courseIndex : -1;
   if (idx >= 0) for (const o of world.rings || []) {
-    if (!o || o === r || o.taken || o._pityCounted) continue;
-    if (Number.isFinite(o.courseIndex) && o.courseIndex < idx) { o._pityCounted = true; noteRingMiss(); }
+    if (!o || o === r || o.taken || o._missCounted) continue;
+    if (Number.isFinite(o.courseIndex) && o.courseIndex < idx) { o._missCounted = true; resetCombo(); }
   }
 }
 function resetRingJudge() {
-  assistPityRings = 0; assistMissStreak = 0;
-  for (const r of world.rings || []) { if (r) r._pityCounted = false; }
+  for (const r of world.rings || []) { if (r) r._missCounted = false; }
   _prevHeroPos.copy(hero.position);
 }
 function updateRingCapture() {
   if (state !== "playing") { _prevHeroPos.copy(hero.position); return; }
   _heroPosNow.copy(hero.position);
-  const capR = captureRadius();
   for (const r of world.rings || []) {
     if (!r || r.taken) continue;
-    const res = sweptRingCross(r, _prevHeroPos, _heroPosNow, capR);
+    const res = sweptRingCross(r, _prevHeroPos, _heroPosNow, RING_CAPTURE_R);
     if (!res.crossed) continue;
     if (res.hit) captureRing(r);
-    else if (!r._pityCounted && res.r <= MISS_JUDGE_R) { r._pityCounted = true; noteRingMiss(); }
+    else if (!r._missCounted && res.r <= MISS_JUDGE_R) { r._missCounted = true; resetCombo(); }
   }
   _prevHeroPos.copy(_heroPosNow);
 }
@@ -753,7 +703,6 @@ const _camAnchor = new THREE.Vector3();
 const _camNormal = new THREE.Vector3();
 const _camOffset = new THREE.Vector3();
 const _camRingDir = new THREE.Vector3();
-const _camRight = new THREE.Vector3();
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const CAM_DIST = 9.5, CAM_DIST_SPEED = 2.5;
 const CAM_HEIGHT = 3.2, CAM_HEIGHT_SPEED = 0.8;
@@ -770,7 +719,6 @@ const CAM_FOV_BASE = 58, CAM_FOV_SPEED = 8, CAM_FOV_DASH = 4;
 const CAM_FOV_MIN = 50, CAM_FOV_MAX = 78;
 const CAM_SHAKE_MAX = 0.35;
 const CAM_SPEED_REF = 60;
-let camYawOffset = 0, camPitchOffset = 0;
 let camPathDelta = 0;
 let camPush = 0, fovImpact = 0;
 let camPullIns = 0, camSafetyPushes = 0;
@@ -828,23 +776,12 @@ function updateCamera(dt) {
   const pc = Math.cos(camPathDelta), ps = Math.sin(camPathDelta);
   _camPathFwd.set(_camFwd.x * pc + _camFwd.z * ps, 0, -_camFwd.x * ps + _camFwd.z * pc).normalize();
 
-  if (camDragId === null && !camStickHeld) {
-    const recenter = 1 - Math.exp(-CONTROL_V4.CAM_RECENTER_RATE * dt);
-    camYawOffset += (0 - camYawOffset) * recenter;
-    camPitchOffset += (0 - camPitchOffset) * recenter;
-  }
-
   camPush *= Math.exp(-12 * dt);
   if (applied.reducedMotion) camPush = 0;
   const dist = CAM_DIST + CAM_DIST_SPEED * speedN - camPush;
   const height = CAM_HEIGHT + CAM_HEIGHT_SPEED * speedN;
   _camOffset.copy(_camPathFwd).multiplyScalar(-dist);
   _camOffset.y = height;
-  if (camYawOffset) _camOffset.applyAxisAngle(WORLD_UP, camYawOffset);
-  if (camPitchOffset) {
-    _camRight.crossVectors(_camPathFwd, WORLD_UP);
-    _camOffset.applyAxisAngle(_camRight, camPitchOffset);
-  }
   _desired.copy(hero.position).add(_camOffset);
   _desired.y = Math.max(2.4, _desired.y);
   _desired.addScaledVector(hero.velocity, CAM_DAMP / CAM_SPRING_K);
@@ -897,7 +834,7 @@ function updateCamera(dt) {
 
   fovKick = THREE.MathUtils.clamp(fovKick, -6, 10) * Math.exp(-3 * dt);
   const impact = applied.reducedMotion ? 0 : fovImpact; fovImpact = 0;
-  const fovBase = THREE.MathUtils.clamp(CAM_FOV_BASE + (applied.fov - 62), 50, 70);
+  const fovBase = CAM_FOV_BASE;
   const fovExtra = applied.reducedMotion ? 0 : speedN * CAM_FOV_SPEED + fovKick + impact;
   const targetFov = THREE.MathUtils.clamp(fovBase + fovExtra, CAM_FOV_MIN, CAM_FOV_MAX);
   if (Math.abs(camera.fov - targetFov) > 0.05) {
@@ -1425,8 +1362,10 @@ function onBossEvent(kind, data) {
 }
 
 /* ---------------- Settings ---------------- */
-const applied = { sensitivity: 1, invertY: false, reducedMotion: false, colorblind: "off", fov: 62, highContrast: false, assist: "LIGHT" };
-let baseFov = 62;
+// SB-056: the panel is exactly four switches - sound, motion, colourblind
+// palette, contrast. Everything else is tuning, not a player choice.
+const ARCADE_SETTING_KEYS = Object.freeze(["reducedMotion", "colorblind", "highContrast"]);
+const applied = { reducedMotion: false, colorblind: "off", highContrast: false };
 let lastPaletteMode = null;
 const settingsInputs = {};
 let settingsOpen = false;
@@ -1463,24 +1402,12 @@ function applyColorblind(cbMode) {
 }
 function applySettings(keys = null) {
   const changed = (k) => !keys || keys.includes(k);
-  if (changed("sensitivity")) applied.sensitivity = getSetting(meta, "sensitivity");
-  if (changed("invertY")) applied.invertY = getSetting(meta, "invertY");
-  if (changed("assist")) {
-    applied.assist = getSetting(meta, "assist");
-    assistBase = ASSIST_LEVELS.includes(applied.assist) ? applied.assist : "LIGHT";
-    assistPityRings = 0; assistMissStreak = 0;
-  }
   if (changed("reducedMotion")) {
     const on = getSetting(meta, "reducedMotion") || osPrefersReducedMotion;
     applied.reducedMotion = on;
     try { document.body.classList.toggle("reduce-motion", on); } catch {}
     try { fx.reducedMotion = on; } catch {}
     try { post?.setReducedMotion(on); } catch {}
-  }
-  if (changed("fov")) {
-    applied.fov = getSetting(meta, "fov");
-    baseFov = applied.fov;
-    if (state !== "playing") { camera.fov = baseFov; camera.updateProjectionMatrix(); }
   }
   if (changed("highContrast")) {
     applied.highContrast = getSetting(meta, "highContrast");
@@ -1508,7 +1435,7 @@ function buildSettingsUI() {
   const box = els.settingsFields;
   if (!box) return;
   box.replaceChildren();
-  for (const key of SETTING_KEYS) {
+  for (const key of ARCADE_SETTING_KEYS) {
     const spec = SETTINGS[key];
     if (!spec) continue;
     const row = document.createElement("div");
@@ -1561,7 +1488,7 @@ function buildSettingsUI() {
   box.append(mrow);
 }
 function syncSettingsUI() {
-  for (const key of SETTING_KEYS) {
+  for (const key of ARCADE_SETTING_KEYS) {
     const input = settingsInputs[key];
     if (!input) continue;
     const v = getSetting(meta, key);
@@ -1794,8 +1721,8 @@ function resetRun() {
   stats.rings = stats.smashes = stats.rescues = stats.nearMiss = stats.dodges = stats.bossHits = 0;
   resetCombo();
   shake = 0; fovKick = 0; bank = 0;
-  camYawOffset = 0; camPitchOffset = 0; camPathDelta = 0; camPush = 0; fovImpact = 0;
   elapsed = 0; lastNearMiss = -1;
+  camPathDelta = 0; camPush = 0; fovImpact = 0;
   qaClockRate = 1;
   resetPacing();
   applyUpgrades();
@@ -1830,15 +1757,12 @@ function aimAtFirstRing() {
 function clearTransientInput() {
   keys.clear();
   steer.mx = 0; steer.my = 0; steer.mz = 0;
-  ixSm = 0; iySm = 0;
+  ixSm = 0; iySm = 0; lastRawX = 0; lastRawY = 0;
   dashQueued = false;
   strikeQueued = false;
-  camYawOffset = 0; camPitchOffset = 0; camDragId = null; camStickHeld = false;
-  touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0; touch.brake = false; touch.boost = false;
+  touch.active = false; touch.id = null; touch.mx = 0; touch.my = 0;
   els.stick?.classList.remove("on");
   els.dashBtn?.classList.remove("pressed");
-  els.brakeBtn?.classList.remove("pressed");
-  els.boostBtn?.classList.remove("pressed");
   els.strikeBtn?.classList.remove("pressed");
 }
 function startRun() {
@@ -2023,7 +1947,6 @@ function frame() {
     const input = readInput(dt);
     hero.update(dt, input, world);
     updateRingCapture();
-    if (input.brake) hero.velocity.multiplyScalar(Math.exp(-BRAKE_ASSIST * dt));
     dashQueued = false;
     world.update(dt, t, hero.position);
     notePacingProgress();
@@ -2097,26 +2020,21 @@ try {
     },
     getPostStats: () => { try { return post?.getStats() || null; } catch { return null; } },
     getInput: () => ({ ..._input }),
+    getSteer: () => ({
+      source: lastSteerSource,
+      raw: [lastRawX, lastRawY],
+      canonical: [ixSm, iySm],
+      boost: _input.boost, brake: _input.brake,
+    }),
     getControls: () => ({
-      spec: "v4", ...CONTROL_V4,
+      spec: "v5-3verb", ...CONTROL_TUNE,
       keymap: { ...KEYMAP }, padmap: { ...PADMAP },
-      assist: {
-        base: assistBase, effective: assistEffective(),
-        pityRings: assistPityRings, missStreak: assistMissStreak,
-        captureR: captureRadius(), funnel: ASSIST_FUNNEL[assistEffective()] || 0,
-        captureRByTier: { ...ASSIST_CAPTURE_R }, funnelByTier: { ...ASSIST_FUNNEL },
-        pityMisses: PITY_MISSES, pityRings: PITY_RINGS, funnelRange: FUNNEL_RANGE,
-        funnelConeDeg: THREE.MathUtils.radToDeg(FUNNEL_CONE),
-      },
+      verbs: { steer: "WASD / arrows / left stick / touch stick", dash: "Space / Shift / pad A-Y / touch DASH", strike: "J / click / pad X / touch STRIKE" },
+      fixedAssist: { funnel: FIXED_FUNNEL, captureR: RING_CAPTURE_R, funnelRange: FUNNEL_RANGE, funnelConeDeg: THREE.MathUtils.radToDeg(FUNNEL_CONE) },
       capture: { planeTol: RING_PLANE_TOL, fallbackR: RING_FALLBACK_R, missJudgeR: MISS_JUDGE_R },
-      brakeAssist: BRAKE_ASSIST, deadzone: PAD_DEADZONE,
+      diveBrakeAt: DIVE_BRAKE_AT, deadzone: PAD_DEADZONE,
     }),
-    setAssist: (level) => setAssist(level),
-    getAssist: () => ({
-      base: assistBase, effective: assistEffective(),
-      pityRings: assistPityRings, missStreak: assistMissStreak,
-      captureR: captureRadius(), funnel: ASSIST_FUNNEL[assistEffective()] || 0,
-    }),
+    getAssist: () => ({ fixed: true, funnel: FIXED_FUNNEL, captureR: RING_CAPTURE_R }),
     qa: {
       teleport: (pos, dir, speed = 0) => {
         if (Array.isArray(pos)) hero.position.set(pos[0], pos[1], pos[2]);
@@ -2151,7 +2069,7 @@ try {
       resetRing: (i) => {
         const r = world.rings?.[i];
         if (!r) return false;
-        r.taken = false; r._scored = false; r._pityCounted = false;
+        r.taken = false; r._scored = false; r._missCounted = false;
         if (r.mesh) r.mesh.visible = true;
         return true;
       },
@@ -2159,11 +2077,11 @@ try {
         const r = world.rings?.[i];
         if (!r) return null;
         const a = new THREE.Vector3().fromArray(p0), b = new THREE.Vector3().fromArray(p1);
-        const res = sweptRingCross(r, a, b, Number.isFinite(capR) ? capR : captureRadius());
+        const res = sweptRingCross(r, a, b, Number.isFinite(capR) ? capR : RING_CAPTURE_R);
         return { hit: res.hit, r: res.r, crossed: res.crossed };
       },
       stickMath: (x, y, deadzone) => {
-        const s = shapeStick(Number(x) || 0, Number(y) || 0, Number.isFinite(deadzone) ? deadzone : CONTROL_V4.STICK_DEADZONE_TOUCH);
+        const s = shapeStick(Number(x) || 0, Number(y) || 0, Number.isFinite(deadzone) ? deadzone : CONTROL_TUNE.STICK_DEADZONE_TOUCH);
         return { x: s.x, y: s.y, mag: s.mag };
       },
       cameraRoll: () => {
@@ -2204,7 +2122,7 @@ try {
       yawRate: hero._yawRate, visPitch: hero._visPitch,
     }),
     getCameraAudit: () => ({
-      pos: camera.position.toArray(), fov: camera.fov, baseFov, bank,
+      pos: camera.position.toArray(), fov: camera.fov, baseFov: CAM_FOV_BASE, bank,
       chaseDist: camPos.distanceTo(hero.position),
       pullIns: camPullIns, safetyPushes: camSafetyPushes,
       audit: { on: qaCamAudit, frames: qaCamFrames, towerHits: qaCamTowerHits, maxPush: qaCamMaxPush },
@@ -2218,11 +2136,6 @@ try {
       qaCamAudit = false;
       return { frames: qaCamFrames, towerHits: qaCamTowerHits, maxPush: qaCamMaxPush, pullIns: camPullIns, safetyPushes: camSafetyPushes };
     },
-    getAim: () => ({
-      locked: false, x: camYawOffset, y: camPitchOffset,
-      yaw: camYawOffset, pitch: camPitchOffset, dragging: camDragId !== null,
-      sens: (() => { try { return applied.sensitivity; } catch { return 1; } })(),
-    }),
     getRendererInfo: () => ({
       toneMapping: renderer.toneMapping, exposure: renderer.toneMappingExposure,
       colorSpace: renderer.outputColorSpace, shadows: renderer.shadowMap.enabled,
@@ -2247,7 +2160,7 @@ try {
       settings: { ...(meta.settings || {}) },
       applied: { ...applied },
       muted: !!meta.muted,
-      baseFov, cameraFov: camera.fov,
+      baseFov: CAM_FOV_BASE, cameraFov: camera.fov,
       highContrast: document.body.classList.contains("high-contrast"),
       reduceMotion: document.body.classList.contains("reduce-motion"),
       fxReducedMotion: !!fx.reducedMotion,
@@ -2349,7 +2262,6 @@ try {
 if (world && typeof world === "object") world.onBossEvent = onBossEvent;
 buildSettingsUI();
 applySettings();
-assistBase = readAssistSetting();
 resetRun();
 setState("menu");
 if (els.onlinePanel) els.onlinePanel.hidden = false;
