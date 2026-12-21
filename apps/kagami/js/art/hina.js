@@ -1,21 +1,29 @@
 // Hina, keeper of the Moonmirror Shrine.
-// 24x32, feet anchor (12,31), 10 fps. Frames are composed from hand-authored
+// 32x40, feet anchor (16,39), 10 fps. Frames are composed from hand-authored
 // palette-indexed parts at integer offsets, so every pose shares one set of
 // proportions, one outline and one palette. Four directions: down, up, left,
 // right (right is the exact mirror of left).
+//
+// KG-047: the animated core is still the original 24x32 body (every pose and
+// blade offset stays valid), but it is composed onto a 32x40 presence layer -
+// long hair behind, wide sleeves, a haori hem and front locks - so the sprite
+// that ships is genuinely 32x40 with a filled silhouette, not padding.
 
 import { Paint, blank, stamp, mirror, outline, rim } from './kit.js';
 import { compileSprite, registerSprite } from './sprite.js';
 
-export const HINA_W = 24;
-export const HINA_H = 32;
-export const HINA_ANCHOR = [12, 31];
+export const HINA_W = 32;
+export const HINA_H = 40;
+export const HINA_ANCHOR = [16, 39];
+const CORE_W = 24;
+const CORE_H = 32;
+const CORE_AT = [4, 8];
 
 export const HINA_LEGEND = {
-  k: 'ink1', K: 'ink0',
-  h: 'plum0', H: 'plum1',
+  k: 'ink1', K: 'moon0',
+  h: 'moon1', H: 'moon2',
   s: 'skin0', S: 'skin1', T: 'skin2',
-  v: 'verm0', V: 'verm1', x: 'verm2', X: 'verm3',
+  v: 'verm1', V: 'verm2', x: 'verm3', X: 'gold3',
   w: 'moon2', W: 'moon3', n: 'moon1',
   g: 'gold0', G: 'gold1', Y: 'gold2', Z: 'gold3',
   m: 'moon1', M: 'moon2', N: 'moon3',
@@ -340,7 +348,86 @@ const PARTS = {
     '...hhh...',
     '....h....',
   ],
+
+  // KG-047 presence layers (composed around the 24x32 core on a 32x40 canvas).
+  presence_hair: hairMass(),
+  presence_sleeve: [
+    '..wWWw..',
+    '.wWWWWw.',
+    'wWWWWWWw',
+    'wWWWWWWw',
+    'wWWWWWWw',
+    'wWWWWWWw',
+    '.wWWWWw.',
+    '.wVVVVw.',
+    '..vVVv..',
+    '..vVVv..',
+    '...vv...',
+    '...vv...',
+    '...vv...',
+    '........',
+  ],
+  presence_hem: [
+    '..wwwwwwwwww..',
+    '.wWWWWWWWWWWw.',
+    'wWWWxWWWWxWWWw',
+    'wWWv.vWWv.vWWw',
+    '.vv...vv...vv.',
+    '......vv......',
+    '......VV......',
+  ],
+  presence_lock: [
+    '.hHh',
+    'hHHh',
+    'hHhh',
+    '.hhh',
+    '.hhh',
+    '..hh',
+    '..hh',
+    '...h',
+    '...h',
+    '....',
+  ],
 };
+
+// Long hair mass behind the head: a filled shape with the moon-silver streak on
+// the lit (upper-left) side and a plum highlight on the shadow side.
+function hairMass() {
+  const shape = [
+    '........hhhh........',
+    '.......hhhhhh.......',
+    '......hhhhhhhh......',
+    '.....hhhhhhhhhh.....',
+    '....hhhhhhhhhhhh....',
+    '....hhhhhhhhhhhh....',
+    '...hhhhhhhhhhhhhh...',
+    '...hhhhhhhhhhhhhh...',
+    '...hhhhhhhhhhhhhh...',
+    '..hhhhhhhhhhhhhhhh..',
+    '..hhhhhhhhhhhhhhhh..',
+    '..hhhhhhhhhhhhhhhh..',
+    '..hhhhhhhhhhhhhhhh..',
+    '..hhhhhhhhhhhhhhhh..',
+    '...hhhhhhhhhhhhhh...',
+    '...hhhhhhhhhhhhhh...',
+    '....hhhhhhhhhhhh....',
+    '....hhhhhhhhhhhh....',
+    '.....hhhhhhhhhh.....',
+    '.....hhhhhhhhhh.....',
+    '......hhhhhhhh......',
+    '.......hhhhhh.......',
+    '........hhhh........',
+  ];
+  return shape.map((row, y) => {
+    if (y < 5 || y > 17) return row;
+    const x = row.indexOf('h');
+    if (x < 0) return row;
+    const chars = row.split('');
+    if (y >= 7 && y <= 11) chars[x] = 'N';
+    else if (chars[x + 1] === 'h') chars[x + 1] = 'H';
+    return chars.join('');
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Composition
@@ -422,8 +509,25 @@ function compose(view, pose) {
 
   entries.push([headName, HEAD_OFFSETS[view][0] + shift, HEAD_OFFSETS[view][1] + bob]);
 
+  let core = blank(CORE_W, CORE_H);
+  for (const [name, x, y, flip] of entries) core = stamp(core, partRows(name, flip), x, y);
+  // The core keeps its own outline and moon rim so it separates from the
+  // presence layers; the composite gets a second rim/outline on its silhouette.
+  core = rim(core, { char: 'M', side: 'u' });
+  core = outline(core, { char: 'k', above: 'K', diagonal: false });
+
+  // Presence: a real 32x40 silhouette around the animated core.
   let rows = blank(HINA_W, HINA_H);
-  for (const [name, x, y, flip] of entries) rows = stamp(rows, partRows(name, flip), x, y);
+  const hairX = view === 'left' ? 8 : 6;
+  rows = stamp(rows, partRows('presence_hair'), hairX, 2 + bob);
+  rows = stamp(rows, partRows('presence_hem'), 9, 30 + bob);
+  rows = stamp(rows, partRows('presence_sleeve'), 0, 19 + bob);
+  rows = stamp(rows, partRows('presence_sleeve', true), 24, 19 + bob);
+  rows = stamp(rows, core, CORE_AT[0], CORE_AT[1]);
+  if (view !== 'up') {
+    rows = stamp(rows, partRows('presence_lock'), 8 - shift, 18 + bob);
+    rows = stamp(rows, partRows('presence_lock', true), 20 + shift, 18 + bob);
+  }
   // One selective outline on the composited silhouette, then the moon rim
   // just inside it on the upper-left edge. Never per part, never pure black.
   rows = rim(rows, { char: 'M', side: 'u' });

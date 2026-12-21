@@ -97,7 +97,7 @@
 </section>
 
 <section id="sec-hina">
-  <h2>04 · Hina <span>24×32 · feet anchor · 10 fps · four directions</span></h2>
+  <h2>04 · Hina <span>32×40 · feet anchor · 10 fps · four directions</span></h2>
   <div class="controls">
     <div class="chips" id="hinaDirs"></div>
     <div class="chips" id="hinaStates"></div>
@@ -105,7 +105,7 @@
     <span class="stat" id="hinaStat"></span>
   </div>
   <div class="row">
-    <figure><canvas id="hinaView" width="24" height="32" style="width:96px"></canvas><figcaption id="hinaCap">DOWN · IDLE · 4×</figcaption></figure>
+    <figure><canvas id="hinaView" width="32" height="40" style="width:128px"></canvas><figcaption id="hinaCap">DOWN · IDLE · 4×</figcaption></figure>
     <figure><canvas id="hinaPortrait" width="48" height="48" style="width:192px"></canvas><figcaption>PORTRAIT · 48×48 · BLINK + 3 EXPRESSIONS · 4×</figcaption></figure>
   </div>
 </section>
@@ -165,6 +165,15 @@
     <figure><canvas id="uiMenuView" width="480" height="270" style="width:480px;max-width:100%"></canvas><figcaption>MENU · PORTRAIT · SEAL CURSOR</figcaption></figure>
   </div>
   <p class="lab-note">Every element is drawn in whole pixels from the master palette. The lab exposes <code>window.__lab.step(n)</code> so browser checks run on a deterministic clock instead of wall-clock sleeps.</p>
+</section>
+
+<section id="sec-read">
+  <h2>09 · Readability <span>character vs floor · OKLab value separation ≥ 0.25</span></h2>
+  <div class="controls">
+    <label><input id="grayToggle" type="checkbox"> grayscale preview</label>
+    <span class="stat">Median OKLab L of a character's opaque pixels vs each floor tile's.</span>
+  </div>
+  <div id="readout" class="check"></div>
 </section>
 
 <script type="module">
@@ -702,12 +711,89 @@ window.__lab = {
   titleParallax: () => TITLE.parallax,
 };
 
+
+// ---------------------------------------------------------------------------
+// 09 readability: OKLab value separation between characters and floors
+// ---------------------------------------------------------------------------
+function srgbToLinear(c) {
+  c /= 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+// OKLab L (the perceptual lightness axis), from a hex colour.
+function oklabL(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const r = srgbToLinear((n >> 16) & 255);
+  const g = srgbToLinear((n >> 8) & 255);
+  const b = srgbToLinear(n & 255);
+  const l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
+  const m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
+  const s2 = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
+  const l_ = Math.cbrt(l);
+  const m_ = Math.cbrt(m);
+  const s_ = Math.cbrt(s2);
+  return 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+}
+
+function medianL(sprite, frame = 0) {
+  const rows = sprite.frames[frame] || [];
+  const values = [];
+  for (const row of rows) {
+    for (const ch of row) {
+      if (ch === '.' || ch === ' ') continue;
+      const name = sprite.legend[ch];
+      if (!name) continue;
+      const hex = PALETTE[name] || (name[0] === '#' ? name : null);
+      if (hex) values.push(oklabL(hex));
+    }
+  }
+  if (!values.length) return 0;
+  values.sort((a, b) => a - b);
+  return values[Math.floor(values.length / 2)];
+}
+
+function floorMedianL(name) {
+  const art = tileArt(name);
+  return medianL({ frames: [art.rows], legend: art.legend });
+}
+
+function renderReadability() {
+  const host = document.getElementById('readout');
+  const floors = Object.keys(TILES).filter((n) => n.startsWith('ground_'));
+  const chars = [
+    ['HINA', HINA.down],
+    ['CHOCHIN', BESTIARY.chochin],
+    ['KASA', BESTIARY.kasa],
+    ['SUMI', BESTIARY.sumi],
+    ['INK CRANE', BESTIARY.inkCrane],
+  ];
+  const floorL = floors.map((f) => [f, floorMedianL(f)]);
+  let out = '';
+  for (const [label, sprite] of chars) {
+    const l = medianL(sprite);
+    let worst = null;
+    for (const [f, fl] of floorL) {
+      const d = Math.abs(l - fl);
+      if (!worst || d < worst[1]) worst = [f, d];
+    }
+    const pass = worst[1] >= 0.25;
+    out += `<div class="${pass ? 'pass' : 'fail'}">${pass ? 'PASS' : 'FAIL'} ${label} L ${l.toFixed(3)} · worst floor ${worst[0]} ΔL ${worst[1].toFixed(3)}</div>`;
+  }
+  host.innerHTML = out;
+}
+
+const grayToggle = document.getElementById('grayToggle');
+grayToggle.addEventListener('change', () => {
+  for (const c of document.querySelectorAll('canvas')) c.style.filter = grayToggle.checked ? 'grayscale(1)' : '';
+});
+
 renderPalette();
 renderSpriteScales();
 renderHinaControls();
 renderBestControls();
 renderVfxControls();
 renderStatic();
+renderReadability();
 renderDynamic(0);
 requestAnimationFrame(tick);
 </script>

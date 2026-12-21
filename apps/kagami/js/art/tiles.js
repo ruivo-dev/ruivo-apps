@@ -110,7 +110,7 @@ function cracks(P, seed = 5, runs = 2) {
 }
 
 function moss(P, seed = 11) {
-  for (let n = 0; n < 8; n++) {
+  for (let n = 0; n < 4; n++) {
     const x = 3 + Math.floor(hash(n, 4, seed) * 22);
     const y = 9 + Math.floor(hash(n, 5, seed) * 6);
     if (!insideDiamond(x, y)) continue;
@@ -133,9 +133,9 @@ function puddle(P) {
 function stoneTile(opts = {}) {
   const calm = !!opts.calm;
   const P = groundBase({
-    base: calm ? 'P' : 'p', lit: calm ? 'm' : 'P', dark: 'k', seed: 2,
-    edgeLit: calm ? null : 'm', edgeDark: calm ? null : 'K', rimDark: calm ? null : 'K',
-    density: calm ? 0.06 : 0.16, ...opts,
+    base: 'ink2', lit: calm ? 'plum0' : 'moon0', dark: 'ink1', seed: 2,
+    edgeLit: calm ? null : 'moon1', edgeDark: calm ? null : 'ink1', rimDark: calm ? null : 'ink1',
+    density: calm ? 0.03 : 0.08, ...opts,
   });
   // Flagstone seams: broken lines, never a full grid. A calm floor keeps two
   // short seams so it still reads as stone without painting a repeating grid.
@@ -160,14 +160,14 @@ function stoneTile(opts = {}) {
     }
   }
   if (!calm) {
-    for (const x of [8, 22]) {
+    for (const x of [15]) {
       for (let y = 0; y < TILE_H; y++) {
         if (!insideDiamond(x, y) || hash(x, y, 23) < 0.3) continue;
         P.set(x, y, 'p');
         if (hash(x, y, 24) > 0.72) P.set(x + 1, y, 'P');
       }
     }
-    cracks(P);
+    cracks(P, 5, 1);
     moss(P);
   }
   if (!calm && hash(9, 9, 31) > 0.2) petals(P, 9, 2);
@@ -176,7 +176,7 @@ function stoneTile(opts = {}) {
 
 // Warm raked gravel: dark earth with gold grit and a moon rim.
 function gravelTile(seed = 4) {
-  const P = groundBase({ base: 'p', lit: 'P', dark: 'k', edgeLit: 'm', edgeDark: 'K', seed, density: 0.18 });
+  const P = groundBase({ base: 'ink2', lit: 'moon0', dark: 'ink1', edgeLit: 'plum0', edgeDark: 'ink1', seed, density: 0.09 });
   // Rake lines, two long curves, not noise.
   for (let y = 4; y < TILE_H - 2; y += 4) {
     for (let x = 2; x < TILE_W - 2; x++) {
@@ -193,7 +193,7 @@ function gravelTile(seed = 4) {
 }
 
 function grassTile(seed = 6) {
-  const P = groundBase({ base: 'j', lit: 'J', dark: 'k', edgeLit: 'J', edgeDark: 'K', seed, density: 0.18 });
+  const P = groundBase({ base: 'ink1', lit: 'jade0', dark: 'ink0', edgeLit: 'jade0', edgeDark: 'ink0', seed, density: 0.3 });
   for (let n = 0; n < 22; n++) {
     const x = 3 + Math.floor(hash(n, 21, 6) * 26);
     const y = 4 + Math.floor(hash(n, 22, 6) * 10);
@@ -215,12 +215,12 @@ function sakuraTile(opts = {}) {
   const calm = !!opts.calm;
   const seed = opts.seed ?? 8;
   const P = groundBase({
-    base: 'P', lit: calm ? 'p' : 'm', dark: 'k', seed,
-    edgeLit: calm ? null : 'm', edgeDark: calm ? null : 'K', rimDark: calm ? null : 'K',
-    density: calm ? 0.05 : 0.14,
+    base: 'ink2', lit: calm ? 'plum0' : 'moon0', dark: 'ink1', seed,
+    edgeLit: calm ? null : 'moon1', edgeDark: calm ? null : 'ink1', rimDark: calm ? null : 'ink1',
+    density: calm ? 0.025 : 0.07,
   });
-  petals(P, seed + 1, calm ? 3 : 10);
-  petals(P, seed + 9, calm ? 2 : 6);
+  petals(P, seed + 1, calm ? 2 : 5);
+  petals(P, seed + 9, calm ? 1 : 3);
   // One fallen blossom cluster with a shadow.
   if (!calm) {
     P.set(14, 6, 'B');
@@ -238,8 +238,8 @@ function waterTile(frame = 0) {
       // Deep water, one darker toward the bottom of the diamond.
       const deep = y > 9;
       const wave = Math.sin((x + frame * 3) * 0.7 + y * 1.9) > 0.72;
-      P.set(x, y, wave ? 'W' : deep ? 'i' : 'w');
-      if (wave && hash(x, y, frame + 3) > 0.72) P.set(x, y, 'M');
+      P.set(x, y, wave ? 'w' : deep ? 'i' : 'I');
+      if (wave && hash(x, y, frame + 3) > 0.72) P.set(x, y, 'm');
     }
   }
   for (let y = 0; y < TILE_H; y++) {
@@ -265,7 +265,7 @@ function waterTile(frame = 0) {
 
 // Inkwell Depths: wet black lacquer, brush ghosts, a little paper gold.
 function inkTile(seed = 14) {
-  const P = groundBase({ base: 'k', lit: 'p', dark: 'K', edgeLit: 'm', edgeDark: 'K', seed, density: 0.12 });
+  const P = groundBase({ base: 'ink1', lit: 'ink2', dark: 'ink0', edgeLit: 'moon0', edgeDark: 'ink0', seed, density: 0.06 });
   // Two long calligraphy strokes.
   P.line(5, 5, 22, 9, 'P');
   P.line(6, 6, 21, 10, 'p');
@@ -284,7 +284,7 @@ function inkTile(seed = 14) {
 
 // Bamboo Sea: mossy dark stone under a jade canopy.
 function bambooTile(seed = 15) {
-  const P = groundBase({ base: 'j', lit: 'J', dark: 'k', edgeLit: 'J', edgeDark: 'K', seed, density: 0.14 });
+  const P = groundBase({ base: 'ink1', lit: 'jade0', dark: 'ink0', edgeLit: 'jade0', edgeDark: 'ink0', seed, density: 0.26 });
   // Fallen bamboo leaves, 2-3 px strokes.
   for (let n = 0; n < 7; n++) {
     const x = 4 + Math.floor(hash(n, 7, 15) * 22);
@@ -306,7 +306,7 @@ function bambooTile(seed = 15) {
 
 // Moonmirror Sanctum: polished silver floor with a vermilion seal.
 function sanctumTile(seed = 16) {
-  const P = groundBase({ base: 'm', lit: 'M', dark: 'p', edgeLit: 'N', edgeDark: 'P', seed, density: 0.1 });
+  const P = groundBase({ base: 'ink2', lit: 'moon0', dark: 'ink1', edgeLit: 'plum0', edgeDark: 'ink1', seed, density: 0.24 });
   // Mirror seam: one long reflected highlight.
   P.hline(8, 23, 6, 'N');
   P.hline(10, 21, 7, 'M');
@@ -408,11 +408,13 @@ function wallTile() {
     if (y <= 24) { x0 = 0; x1 = 31; } else { const s = SPANS[y - 16]; x0 = s.x0; x1 = s.x1; }
     for (let x = x0; x <= x1; x++) {
       const left = x < 16;
-      let ch = left ? 'V' : 'v';
+      // Vermilion at low value: the wall keeps the shrine hue without
+      // competing with Hina's saturated haori.
+      let ch = left ? 'v' : 'k';
       const u = y - 8;
-      if (y >= 29) ch = 'k';
-      else if ((x + u) % 7 === 0) ch = left ? 'x' : 'V';
-      else if ((x + u) % 11 === 5) ch = left ? 'V' : 'p';
+      if (y >= 29) ch = 'K';
+      else if ((x + u) % 7 === 0) ch = left ? 'V' : 'p';
+      else if ((x + u) % 11 === 5) ch = left ? 'x' : 'k';
       if (left && x === x0) ch = 'p';
       if (!left && x === x1) ch = 'K';
       P.set(x, y, ch);
@@ -430,7 +432,7 @@ function wallTile() {
       const rr = hash(x, y, 16);
       P.set(x, y, rr > 0.8 ? 'P' : rr < 0.14 ? 'k' : 'p');
     }
-    P.set(x0, y, y < 4 ? 'Y' : 'P');
+    P.set(x0, y, y < 2 ? 'G' : 'P');
     P.set(x1, y, 'K');
   }
   // Gold pin caps at the near corners.

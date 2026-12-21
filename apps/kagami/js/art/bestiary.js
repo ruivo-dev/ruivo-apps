@@ -4,7 +4,7 @@
 // vermilion fill lower-right. Reflection variants use the same rows with the
 // foxfire key.
 
-import { Paint, blank, stamp, mirror, recolor } from './kit.js';
+import { Paint, blank, stamp, mirror, recolor, outline, rim } from './kit.js';
 import { compileSprite, registerSprite } from './sprite.js';
 import { reflectLegend } from './palette.js';
 
@@ -438,11 +438,26 @@ function statesFrom(list, fps = 10) {
   return states;
 }
 
+// Each archetype owns a hue: the lantern is warm paper, the umbrella is plum
+// with jade ribs, the rat is ink and the crane is moon-silver.
+const ARCHETYPE_LEGEND = {
+  // Warm paper lantern: vermilion and gold, the brightest small enemy.
+  chochin: { V: 'verm2', v: 'verm1', x: 'gold2', K: 'gold0' },
+  // Sakura wagasa: pink canopy, jade ribs, moon eye.
+  kasa: { V: 'sak1', v: 'sak0', x: 'sak2', X: 'moon3', G: 'jade2', g: 'jade1', K: 'sak0' },
+  // Ink rat: moonlit ink, not a black blob.
+  sumi_nezumi: { h: 'moon0', H: 'moon1', K: 'moon2', N: 'moon3' },
+  // Calligraphy crane: moon-silver body with ink brush strokes left dark.
+  ink_crane: { k: 'moon1', K: 'moon2', h: 'moon0', N: 'moon3' },
+};
+
 function buildEnemy(name, w, h, frames, stateList) {
+  // 1 px ink outline and moon rim on every frame, on top of the archetype hue.
+  const dressed = frames.map((rows) => outline(rim(rows, { char: 'r', side: 'u' }), { char: 'o', above: 'r' }));
   return compileSprite({
     w, h, anchor: [Math.floor(w / 2), h - 1],
-    legend: LEGEND,
-    frames,
+    legend: { ...LEGEND, o: 'ink1', r: 'moon2', ...(ARCHETYPE_LEGEND[name] || {}) },
+    frames: dressed,
     states: statesFrom(stateList),
     fps: 10,
     name,
