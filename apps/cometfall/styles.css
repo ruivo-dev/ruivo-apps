@@ -178,6 +178,27 @@ button { font: inherit; color: inherit; }
   box-shadow: 0 0 12px rgba(255, 180, 94, 0.55);
   transition: width 0.12s linear;
 }
+.heat-track {
+  width: 100%;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  margin-bottom: 5px;
+}
+.heat-track i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--gold), var(--comet-hot));
+  box-shadow: 0 0 10px rgba(255, 230, 150, 0.7);
+  transition: width 0.15s linear;
+}
+.combo.hot { opacity: 1; }
+.combo.hot .combo-mult { color: var(--gold); text-shadow: 0 0 26px rgba(255, 230, 150, 0.95); }
+.combo.hot .combo-label { color: var(--gold); }
+.combo.hot .heat-track i { background: var(--comet-hot); animation: heat-burn 0.6s ease-in-out infinite; }
+@keyframes heat-burn { 50% { opacity: 0.55; } }
 
 .hud-right { display: flex; align-items: center; gap: 10px; }
 
@@ -203,8 +224,7 @@ button { font: inherit; color: inherit; }
 .jackpot {
   position: relative;
   width: 34px;
-  height: 34px;
-  border-radius: 50%;
+  height: 34px;  border-radius: 50%;
   display: grid;
   place-items: center;
   border: 1px solid rgba(111, 231, 255, 0.35);
@@ -224,6 +244,16 @@ button { font: inherit; color: inherit; }
 }
 .jackpot span { position: relative; }
 .jackpot.full { border-color: var(--crystal); box-shadow: 0 0 22px rgba(111, 231, 255, 0.7); }
+
+.pot {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--gold);
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 12px rgba(232, 195, 122, 0.45);
+}
 
 .icon-btn {
   pointer-events: auto;
@@ -644,15 +674,16 @@ button { font: inherit; color: inherit; }
   justify-content: center;
   margin-top: clamp(18px, 3vw, 30px);
   width: min(100%, 780px);
+  perspective: 900px;
 }
 .card {
   --accent: #9fb0ff;
   pointer-events: auto;
   position: relative;
-  width: min(210px, 27vw);
-  min-width: 168px;
-  padding: 26px 18px 22px;
-  border-radius: 110px 110px 16px 16px;
+  width: min(226px, 28vw);
+  min-width: 176px;
+  padding: 30px 18px 42px;
+  border-radius: 120px 120px 16px 16px;
   border: 1px solid rgba(160, 176, 255, 0.2);
   background:
     radial-gradient(90% 55% at 50% 0%, rgba(255, 255, 255, 0.07), transparent 70%),
@@ -661,9 +692,20 @@ button { font: inherit; color: inherit; }
   text-align: center;
   cursor: pointer;
   transition: transform 0.2s var(--ease), border-color 0.2s, box-shadow 0.2s;
-  animation: card-in 0.45s var(--ease) both;
+  animation: card-reveal 0.5s var(--ease) both;
   overflow: hidden;
 }
+.card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-conic-gradient(rgba(255, 255, 255, 0.028) 0% 25%, transparent 0% 50%);
+  background-size: 4px 4px;
+  opacity: 0.7;
+}
+.card:nth-child(2) { animation-delay: 0.07s; }
+.card:nth-child(3) { animation-delay: 0.14s; }
 .card::before {
   content: "";
   position: absolute;
@@ -684,9 +726,9 @@ button { font: inherit; color: inherit; }
 
 .card .sigil {
   position: relative;
-  width: 62px;
-  height: 62px;
-  margin: 0 auto 16px;
+  width: 78px;
+  height: 78px;
+  margin: 0 auto 18px;
   display: grid;
   place-items: center;
 }
@@ -695,23 +737,28 @@ button { font: inherit; color: inherit; }
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: inset 0 0 20px color-mix(in srgb, var(--accent) 18%, transparent), 0 0 20px color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow:
+    inset 0 0 22px color-mix(in srgb, var(--accent) 20%, transparent),
+    0 0 22px color-mix(in srgb, var(--accent) 18%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent),
+    0 0 0 6px color-mix(in srgb, var(--accent) 6%, transparent);
 }
 .card .sigil::after {
   content: "";
   position: absolute;
-  inset: 7px;
+  inset: 8px;
   border-radius: 50%;
-  border: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--accent) 40%, transparent);
   animation: sigil-turn 24s linear infinite;
 }
 @keyframes sigil-turn { to { transform: rotate(360deg); } }
 .card .sigil-art {
   display: block;
-  width: 42px;
-  height: 42px;
+  width: 64px;
+  height: 64px;
   image-rendering: pixelated;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent) 55%, transparent));
 }
 .card h3 {
   margin: 0 0 8px;
@@ -742,7 +789,36 @@ button { font: inherit; color: inherit; }
   color: var(--dim);
   opacity: 0.7;
 }
-@keyframes card-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } }
+.card .foil {
+  position: absolute;
+  left: 50%;
+  bottom: 15px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.card .foil i {
+  width: 5px;
+  height: 5px;
+  transform: rotate(45deg);
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+.card.epic .foil { animation: foil-shimmer 2.2s ease-in-out infinite; }
+.card.rare .foil { animation: foil-shimmer 3.4s ease-in-out infinite; }
+@keyframes foil-shimmer { 50% { filter: brightness(1.7); letter-spacing: 0.34em; } }
+@keyframes card-reveal {
+  0% { opacity: 0; transform: translateY(14px) scale(0.88) rotateX(45deg); filter: brightness(2.2); }
+  55% { opacity: 1; filter: brightness(1.35); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
 
 /* ---------- game over ---------- */
 
@@ -970,6 +1046,7 @@ button { font: inherit; color: inherit; }
   .combo { min-width: 64px; }
   .combo-label { display: none; }
   .jackpot { width: 30px; height: 30px; }
+  .pot { display: none; }
   .icon-btn { width: 32px; height: 32px; }
   .stat .value { font-size: 20px; }
   .side-rail { top: auto; bottom: 72px; transform: none; flex-direction: row; align-items: flex-end; gap: 16px; }
@@ -986,8 +1063,7 @@ button { font: inherit; color: inherit; }
 }
 
 @media (max-width: 420px) {
-  .jackpot { display: none; }
-  .combo { min-width: 54px; }
+  .jackpot { display: none; }  .combo { min-width: 54px; }
   .hud-left { gap: 9px; }
 }
 

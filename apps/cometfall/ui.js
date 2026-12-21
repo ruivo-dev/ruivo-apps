@@ -24,9 +24,12 @@ export function createUI() {
     comboWrap: $("combo-wrap"),
     comboFill: $("combo-fill"),
     comboMult: $("combo-mult"),
+    comboLabel: $("combo-label"),
+    heatFill: $("heat-fill"),
     comets: $("comets"),
     jackpot: $("jackpot"),
     jackpotFill: $("jackpot-fill"),
+    pot: $("pot"),
     nudges: $("nudges"),
     nudgeCount: $("nudge-count"),
     nudgeBtn: $("nudge-btn"),
@@ -49,6 +52,7 @@ export function createUI() {
   let draftPick = null;
   let lastFocus = null;
   let logBack = null;
+  let shownScore = 0;
 
   function openScreen(id) {
     for (const s of SCREENS) $(s)?.classList.toggle("open", s === id);
@@ -81,9 +85,12 @@ export function createUI() {
   }
 
   function setHUD(s) {
-    if (s.score !== last.score) {
-      last.score = s.score;
-      refs.score.textContent = Math.round(s.score).toLocaleString("en-US");
+    // Casino payout meter: the number rolls up instead of jumping.
+    if (s.score !== last.score) last.score = s.score;
+    if (shownScore !== last.score) {
+      if (last.score < shownScore) shownScore = last.score;
+      else shownScore = Math.min(last.score, shownScore + Math.max(1, (last.score - shownScore) * 0.22));
+      refs.score.textContent = Math.round(shownScore).toLocaleString("en-US");
     }
     if (s.stage !== last.stage) {
       last.stage = s.stage;
@@ -120,6 +127,13 @@ export function createUI() {
       last.comboLive = s.combo > 0;
       refs.comboWrap.classList.toggle("live", s.combo > 0);
     }
+    if (s.heat !== last.heat || (s.hot > 0) !== last.hotLive) {
+      last.heat = s.heat;
+      last.hotLive = s.hot > 0;
+      refs.heatFill.style.width = `${Math.min(100, s.heat)}%`;
+      refs.comboWrap.classList.toggle("hot", s.hot > 0);
+      refs.comboLabel.textContent = s.hot > 0 ? `HOT ×2 · ${Math.ceil(s.hot)}s` : "combo";
+    }
     if (s.comets !== last.comets) {
       last.comets = s.comets;
       refs.comets.innerHTML = `<i class="${s.comets === 0 ? "spent" : ""}"></i><b>×${s.comets}</b>`;
@@ -128,6 +142,10 @@ export function createUI() {
       last.jackpot = s.jackpot;
       refs.jackpotFill.style.height = `${Math.min(100, s.jackpot)}%`;
       refs.jackpot.classList.toggle("full", s.jackpot >= 100);
+    }
+    if (s.pot !== last.pot) {
+      last.pot = s.pot;
+      refs.pot.textContent = s.pot.toLocaleString("en-US");
     }
     if (s.boss !== last.boss) {
       last.boss = s.boss;
@@ -224,7 +242,7 @@ export function createUI() {
     setPlayChrome(false);
   }
 
-  function showDraft(cards, owned, onPick) {
+  function showDraft(cards, owned, onPick, reroll = null) {
     const wrap = $("cards");
     wrap.innerHTML = "";
     cards.forEach((card, i) => {
@@ -238,11 +256,16 @@ export function createUI() {
         <h3>${card.name}</h3>
         <p>${card.desc}</p>
         <span class="pips" aria-label="${stacks} of ${card.max} owned">${pips}</span>
+        <span class="foil"><i></i>${card.rarity}<i></i></span>
         <span class="key">${i + 1}</span>`;
       btn.addEventListener("click", () => choose(card));
       wrap.appendChild(btn);
     });
     for (const art of wrap.querySelectorAll("canvas[data-icon]")) drawIcon(art, art.dataset.icon);
+    const reel = $("reroll-btn");
+    reel.disabled = !reroll?.canReroll;
+    reel.textContent = reroll?.canReroll ? `Reel again · ${reroll.cost} pearl` : reroll?.used ? "Reeled" : "Reel again";
+    reel.onclick = () => reroll?.onReroll?.();
     $("draft-sub").textContent = "Stack it. Break the next chamber with it.";
     openScreen("draft-screen");
     draftPick = (card) => {
@@ -261,6 +284,14 @@ export function createUI() {
       return;
     }
     if (!draftPick) return;
+    if (event.key === "r" || event.key === "R") {
+      const reel = $("reroll-btn");
+      if (reel && !reel.disabled) {
+        reel.click();
+        event.preventDefault();
+      }
+      return;
+    }
     const index = Number(event.key) - 1;
     if (index >= 0 && index < 3) {
       const card = $("cards").children[index];

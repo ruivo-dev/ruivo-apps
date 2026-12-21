@@ -1,7 +1,8 @@
 // SKYBOUND release version + changelog (mirrors lumen-drift/version.js pattern).
 // Orchestrator bumps on merge/deploy: minor for features, patch for fixes.
-export const SKYBOUND_VERSION = "0.13.0";
+export const SKYBOUND_VERSION = "1.0.0";
 export const SKYBOUND_CHANGELOG = [
+  { v: "1.0.0", date: "2026-12-21", notes: "SKYBOUND 1.0: a tight arcade flight game. Three verbs (steer, dash, strike), one 90-second run through a comic-ink city, one boss: the Storm Warden. Simple score chase with daily leaderboard and ghost racer. No shop, no quests, no clutter." },
   { v: "0.13.0", date: "2026-12-21", notes: "The strip: one mode, one goal, 3-element HUD, simple results with AGAIN, one 18-ring line to the boss arena, districts as background scenery, fewer pursuers/hazards/props. ~3,400 lines removed. A tight arcade mini-game instead of a bloated one." },
   { v: "0.12.0", date: "2026-12-20", notes: "COMIC-INK OVERHAUL: the game is now a comic book - ink outlines, flat color bands, halftone shadows and paper UI (post pipeline presets); comic city with bold billboards and rooftop props; comic hero with bold proportions and an ink shell; a real comic-cover title screen with issue number and POW bursts; and new action verbs - land on rooftops, run, jump back into flight, rescue citizens and follow a 3-step quest chain per run." },
   { v: "0.11.0", date: "2026-12-20", notes: "R2 complete (SB-046): the soundtrack now follows your Flow - layers open on Overdrive and tighten with your Link chain, the boss ducks the pad under its drone, and the music/sfx/ui buses are balanced against the final event set with the limiter holding. That closes the full R2 rebuild plan." },

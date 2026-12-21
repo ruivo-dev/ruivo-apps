@@ -31,6 +31,7 @@ export const CHARACTERS = [
     id: "kestrel",
     name: "Kestrel",
     role: "All-rounder",
+    perk: "flow",
     tagline: "Balanced all-rounder. The summit standard.",
     stats: { speed: 1, glide: 1, turn: 1 },
     colors: { suit: 0xff8a3d, accent: 0x1b2430, helmet: 0xf4e9d8, membrane: 0xffb37a },
@@ -49,6 +50,7 @@ export const CHARACTERS = [
     id: "swift",
     name: "Swift",
     role: "Diver",
+    perk: "boost",
     tagline: "Dive like a stone. Turning is for other birds.",
     stats: { speed: 1.12, glide: 0.94, turn: 0.88 },
     colors: { suit: 0x3d7bff, accent: 0x0d1524, helmet: 0xdce9ff, membrane: 0x7aa8ff },
@@ -67,6 +69,7 @@ export const CHARACTERS = [
     id: "albatross",
     name: "Albatross",
     role: "Glider",
+    perk: "skim",
     tagline: "Stretch the glide. Float forever.",
     stats: { speed: 0.92, glide: 1.14, turn: 0.95 },
     colors: { suit: 0xe8e4d8, accent: 0x5a5648, helmet: 0xffffff, membrane: 0xf5f0e0 },
@@ -85,6 +88,7 @@ export const CHARACTERS = [
     id: "harrier",
     name: "Harrier",
     role: "Carver",
+    perk: "trick",
     tagline: "Knife-edge turns, zero patience.",
     stats: { speed: 0.98, glide: 0.96, turn: 1.16 },
     colors: { suit: 0x8a4bff, accent: 0x170f26, helmet: 0xe6d8ff, membrane: 0xb98aff },
@@ -103,6 +107,7 @@ export const CHARACTERS = [
     id: "merlin",
     name: "Merlin",
     role: "Sprinter",
+    perk: "surge",
     tagline: "Fast and twitchy. Bleeds lift for every burst.",
     stats: { speed: 1.08, glide: 0.92, turn: 1.06 },
     colors: { suit: 0xa63a3a, accent: 0x2a1414, helmet: 0xf2ddd0, membrane: 0xd97070 },
@@ -121,6 +126,7 @@ export const CHARACTERS = [
     id: "condor",
     name: "Condor",
     role: "Soarer",
+    perk: "drag",
     tagline: "The longest glide in the roster. Bring patience.",
     stats: { speed: 0.9, glide: 1.18, turn: 0.92 },
     colors: { suit: 0x3a3630, accent: 0xd9c9a8, helmet: 0xe8dcc4, membrane: 0x8a7c63 },
@@ -139,6 +145,7 @@ export const CHARACTERS = [
     id: "kite",
     name: "Kite",
     role: "Cruiser",
+    perk: "wind",
     tagline: "Efficient cruiser. Turns like a barn door.",
     stats: { speed: 1.02, glide: 1.06, turn: 0.9 },
     colors: { suit: 0x1f8a7a, accent: 0x0d2622, helmet: 0xeaf1e6, membrane: 0x5fd0bc },
@@ -157,6 +164,7 @@ export const CHARACTERS = [
     id: "raven",
     name: "Raven",
     role: "Striker",
+    perk: "points",
     tagline: "Aggressive lines, greedy turns, thin lift.",
     stats: { speed: 1.05, glide: 0.97, turn: 1.1 },
     colors: { suit: 0x2a2438, accent: 0xc03a8a, helmet: 0xb9aed0, membrane: 0x7a55a6 },
@@ -195,3 +203,16 @@ export function liveryColors(character, liveryId) {
 export function liveryById(character, liveryId) {
   return character.liveries?.find((l) => l.id === liveryId) || character.liveries?.[0] || null;
 }
+
+// Signature perks: one gameplay modifier per flyer so the roster is a choice,
+// not a skin. player.js and main.js read these through player.mod.
+export const PERKS = {
+  flow: { name: "Steady hands", desc: "Flow charges 25% faster", mod: { flow: 1.25 } },
+  boost: { name: "Terminal", desc: "Boosts and kickers hit harder", mod: { boost: 4 } },
+  skim: { name: "Ground magnet", desc: "Ground effect reaches higher", mod: { skimRange: 20 } },
+  trick: { name: "Knife edge", desc: "Tricks complete 20% faster", mod: { trick: 0.8 } },
+  surge: { name: "Afterburner", desc: "Surge bursts last longer", mod: { surge: 2.9 } },
+  drag: { name: "Long legs", desc: "10% less drag", mod: { drag: 0.9 } },
+  wind: { name: "Weather eye", desc: "Crosswinds push you less", mod: { wind: 0.5 } },
+  points: { name: "Greedy", desc: "Rings pay 10% more", mod: { points: 1.1 } },
+};

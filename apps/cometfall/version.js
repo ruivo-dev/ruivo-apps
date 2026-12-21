@@ -1,8 +1,19 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.4.1";
+export const VERSION = "0.5.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.5.0",
+    notes: [
+      "Casino layer: marquee bulbs, win tiers (BIG / MEGA / COLOSSAL) with coin showers, a rolling payout counter and a jackpot pot fed by crystals.",
+      "Press your luck: reel the draft once more for a pearl to deal a luckier hand.",
+      "Hot streak: a full heat meter opens an 8 s double-payout window.",
+      "Force cards redesigned: 4x pixel sigils, layered medallions, rarity foil and a flip reveal.",
+      "Casino audio: coin clinks, reel ratchets, payout stings and pot ticks.",
+      "The reef is organic now: three hand-drawn peg variants, contact shadows, tracking ward eyes and a deeper vault window.",
+    ],
+  },
   {
     version: "0.4.1",
     notes: [
