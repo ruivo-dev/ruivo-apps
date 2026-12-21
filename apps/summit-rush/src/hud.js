@@ -922,7 +922,7 @@ export class Hud {
       ? Math.max(0, ...Object.values(this.profile.bestByMap || {}).map((b) => b?.score || 0))
       : 0;
     const best = profileBest || readBest();
-    this.startBest.textContent = best > 0 ? `Personal best: ${fmt(best)}` : "No runs yet - set the first mark.";
+    this.startBest.textContent = best > 0 ? `Personal best: ${fmt(best)}` : "";
   }
 
   #bindShare() {
