@@ -129,11 +129,20 @@ if (lowPower) {
 // step down only if frames actually miss the budget (then back up when they
 // recover). Trades post pixels, never gameplay.
 const maxRatio = Math.min(devicePixelRatio, lowPower ? 2 : 1.5);
-const resSteps = [...new Set([1, 1.25, 1.5, maxRatio].filter((r) => r <= maxRatio + 1e-3))].sort((a, b) => a - b);
+const resSteps = [...new Set([0.6, 0.75, 1, 1.25, 1.5, maxRatio].filter((r) => r <= maxRatio + 1e-3))].sort((a, b) => a - b);
+// The canvas never needs more pixels than the post chain renders: the final
+// pass is a blit of the composer target. Keeping both at the same ratio avoids
+// shading millions of wasted pixels on big retina windows.
+function applyResolution(ratio) {
+  composer.setPixelRatio(ratio);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, ratio));
+  renderer.setSize(innerWidth, innerHeight);
+}
 const adaptive = new AdaptiveResolution({
   steps: resSteps,
-  onChange: (ratio) => composer.setPixelRatio(ratio),
+  onChange: applyResolution,
 });
+applyResolution(adaptive.ratio);
 
 // Each mountain gets its own time of day (maps.js climate.hour).
 function applyMapSky(map) {
