@@ -28,6 +28,7 @@ import {
 import { loadMeta, saveMeta, grantUnlock } from './save.js';
 import { makeHub, applyPermanent } from './hub.js';
 import { makeHubState, updateHub, drawHub } from './hub-ui.js';
+import { attachTouch, drawTouch } from './touch.js';
 import { pactMods, pactHeat } from './pacts.js';
 import { optionsFor, applyEvolution } from './evolutions.js';
 import { drawEvolutionChoice, updateEvolutionChoice } from './evolution-ui.js';
@@ -65,6 +66,7 @@ input.attach(window);
 const audio = new Audio();
 const music = new Music();
 window.addEventListener('keydown', () => { audio.init(); music.start(audio); }, { once: true });
+window.addEventListener('pointerdown', () => { audio.init(); music.start(audio); }, { once: true });
 
 const particles = new Particles(1500);
 const meta = loadMeta();
@@ -105,6 +107,7 @@ const world = {
 
 world.hub = makeHub(meta);
 world.hubState = makeHubState(meta);
+attachTouch(view, input, () => world.mode);
 
 // ---------------------------------------------------------------- world API
 world.addText = (x, y, str, color, size = 5, owner = null) => {
@@ -1052,6 +1055,7 @@ function composite() {
       drawEvolutionChoice(vctx, world.evoChoice.options, { evoIndex: world.evoChoice.index }, world.clock);
     }
   }
+  drawTouch(vctx, input, world.mode);
 }
 
 function snap(v) { return Math.round(v / PX) * PX; }

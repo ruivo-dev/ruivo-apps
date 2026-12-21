@@ -246,6 +246,33 @@ export function decorateRoom(scene, room, theme, floor) {
       yoyo: true,
       repeat: -1,
     });
+
+    // Something alive: a moth fluttering around the flame.
+    const moth = add(
+      scene.add
+        .image(x + 10, y - 20, "spark")
+        .setTint(0xfff3c4)
+        .setScale(0.8)
+        .setAlpha(0.85)
+        .setDepth(5)
+        .setBlendMode(ADD()),
+    );
+    scene.tweens.add({
+      targets: moth,
+      x: x + (rng() < 0.5 ? 22 : -22),
+      y: y - 30,
+      duration: 1000 + rng() * 600,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
+    });
+    scene.tweens.add({
+      targets: moth,
+      alpha: 0.3,
+      duration: 160,
+      yoyo: true,
+      repeat: -1,
+    });
   });
 
   // Wall props along the top wall.

@@ -3,7 +3,7 @@
 // ring gates, birds, balloons, flags and drifting cloud shreds. Pure math +
 // three.js, no external assets.
 import * as THREE from "../vendor/three.module.js";
-import { makeRockTexture, makeSnowTexture } from "./textures.js";
+import { makeRockTexture, makeSnowTexture, normalFromTexture } from "./textures.js";
 import { mapBySeed } from "./maps.js";
 
 export const COURSE = {
@@ -171,6 +171,40 @@ function rockTexture() {
 }
 function snowTexture() {
   return (_snowTex ??= makeSnowTexture());
+}
+// Surface relief for the stone, derived from the same procedural texture.
+let _rockNormal = null;
+function rockNormalTexture() {
+  return (_rockNormal ??= normalFromTexture(rockTexture(), 2.2));
+}
+
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
+
+// Glass curtain wall: a grid of windows, some lit warm or cool. Used as both
+// the colour map and the emissive map so lit windows glow at dusk.
+function cityWindowTexture(rand) {
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#252a33";
+  ctx.fillRect(0, 0, size, size);
+  const cols = 16;
+  const rows = 16;
+  const cw = size / cols;
+  const ch = size / rows;
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const lit = rand() < 0.3;
+      ctx.fillStyle = lit ? (rand() < 0.3 ? "#ffd9a0" : "#bfe3ff") : "#39404c";
+      ctx.fillRect(x * cw + cw * 0.18, y * ch + ch * 0.22, cw * 0.64, ch * 0.5);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  return tex;
 }
 
 // Soft dark blob used to ground props on the terrain.
@@ -473,6 +507,7 @@ export class World {
     this.scene = scene;
     this.map = map;
     this.mapId = map?.id || null;
+    this.theme = options.theme ?? map?.theme ?? "alpine";
     this.seed = seed;
     this.difficulty = THREE.MathUtils.clamp(
       Math.round(options.difficulty ?? map?.difficulty ?? 1),
@@ -536,16 +571,22 @@ export class World {
     this._plumeCooldown = 0;
 
     this.#buildTerrain();
-    this.#buildTrees();
-    this.#buildRocks();
-    this.#buildCliffs();
-    this.#buildArches();
-    this.#buildSpires();
-    this.#buildTunnels();
-    this.#buildWaterfalls();
-    this.#buildUpdrafts();
-    this.#buildBridges();
-    this.#buildLandmarks();
+    if (this.theme === "city") {
+      // A downtown canyon: towers instead of the alpine kit. Everything else
+      // (rings, birds, balloons, flags, clouds, plumes, shadows) is shared.
+      this.#buildCity();
+    } else {
+      this.#buildTrees();
+      this.#buildRocks();
+      this.#buildCliffs();
+      this.#buildArches();
+      this.#buildSpires();
+      this.#buildTunnels();
+      this.#buildWaterfalls();
+      this.#buildUpdrafts();
+      this.#buildBridges();
+      this.#buildLandmarks();
+    }
     this.#buildRings();
     this.#buildBirds();
     this.#buildBalloons();
@@ -589,7 +630,7 @@ export class World {
   #stoneMaterial(color = this.palette.rock, { flatShading = true } = {}) {
     const tex = rockTexture();
     tex.repeat.set(3, 3);
-    return new THREE.MeshStandardMaterial({ map: tex, color, roughness: 1, flatShading });
+    return new THREE.MeshStandardMaterial({ map: tex, normalMap: rockNormalTexture(), normalScale: new THREE.Vector2(0.55, 0.55), color, roughness: 1, flatShading });
   }
 
   #addCollider(c) {
@@ -918,11 +959,92 @@ export class World {
     this.root.add(mesh);
   }
 
+  // ---------------------------------------------------------- city
+
+  // One instanced tower mesh: glass grid, lit windows, collider each.
+  #buildCity() {
+    const rand = mulberry32((this.seed ^ 0x51ed270b) >>> 0);
+    const spanZ = COURSE.terrainFromZ - COURSE.terrainToZ;
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    geo.translate(0, 0.5, 0); // anchor at the base so height scales cleanly
+    const tex = cityWindowTexture(rand);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissiveMap: tex,
+      emissive: 0xffd9a0,
+      emissiveIntensity: 0.6,
+      color: 0x8a94a6,
+      roughness: 0.55,
+      metalness: 0.25,
+    });
+    const count = 80 + this.difficulty * 24;
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    mesh.frustumCulled = false;
+
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const color = new THREE.Color();
+    let placed = 0;
+    let guard = 0;
+    while (placed < count && guard < count * 30) {
+      guard++;
+      const z = COURSE.terrainFromZ - rand() * spanZ;
+      const side = rand() < 0.5 ? -1 : 1;
+      // Flank the ring line so the flight corridor stays flyable.
+      const line = this.#ringPathX(z);
+      const x = line + side * (135 + rand() * 600);
+      const h = heightAt(x, z);
+      const slope = slopeAt(x, z);
+      if (slope > 0.85 || h > 1750) continue;
+
+      const w = 30 + rand() * 50;
+      const d = 30 + rand() * 50;
+      // Megatowers: hundreds of metres of glass either side of the line, so
+      // the run reads as a descent between skyscrapers rather than a street.
+      const tall = 160 + rand() * 440 * (1 - Math.min(1, Math.abs(x - line) / 900));
+      p.set(x, h - 18, z);
+      q.setFromAxisAngle(UP_AXIS, rand() * Math.PI * 2);
+      s.set(w, tall + 18, d);
+      m.compose(p, q, s);
+      mesh.setMatrixAt(placed, m);
+      color.setHSL(0.58 + rand() * 0.06, 0.1 + rand() * 0.12, 0.55 + rand() * 0.3);
+      mesh.setColorAt(placed, color);
+      this.#addCollider({ x, z, r: Math.max(w, d) * 0.55, top: tall, kind: "tower" });
+      placed++;
+    }
+    mesh.count = placed;
+    this.root.add(mesh);
+    this.cityTowers = mesh;
+
+    // Rooftop masts on the tallest towers.
+    const mastGeo = new THREE.CylinderGeometry(0.8, 1.6, 1, 5);
+    mastGeo.translate(0, 0.5, 0);
+    const mastMat = new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.8 });
+    const masts = new THREE.InstancedMesh(mastGeo, mastMat, 26);
+    masts.frustumCulled = false;
+    let mi = 0;
+    for (let i = 0; i < placed && mi < 26; i += 4) {
+      mesh.getMatrixAt(i, m);
+      m.decompose(p, q, s);
+      const top = p.y + s.y;
+      const mh = 18 + rand() * 34;
+      const mp = new THREE.Vector3(p.x, top, p.z);
+      const ms = new THREE.Vector3(1, mh, 1);
+      const mq = new THREE.Quaternion();
+      m.compose(mp, mq, ms);
+      masts.setMatrixAt(mi++, m);
+    }
+    masts.count = mi;
+    this.root.add(masts);
+  }
+
   // --------------------------------------------------------- rocks
 
   // Scatter one instanced rock shape along the slopes.
   #placeRocks(geo, count, { minS = 3, spanS = 14, slopeMin = 0.45, maxH = 1300, colliderMin = 8, stretch = [0.5, 1.1] } = {}) {
-    const mat = new THREE.MeshStandardMaterial({ map: rockTexture(), color: 0xffffff, roughness: 1, flatShading: true });
+    const mat = new THREE.MeshStandardMaterial({ map: rockTexture(), normalMap: rockNormalTexture(), normalScale: new THREE.Vector2(0.8, 0.8), color: 0xffffff, roughness: 1, flatShading: true });
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     mesh.frustumCulled = false;
 

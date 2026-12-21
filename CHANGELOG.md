@@ -3,6 +3,31 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Abyssfall 0.4.1 — 2026-12-20
+
+- Custom 16x16 pixel sigils for every upgrade (CF-019), painted onto canvases
+  in the draft cards and the build rail.
+- Living abyss background: parallax kelp, rising bubbles, caustic shimmer,
+  and life that reacts (plankton scatter, bubbles pop as the pearl passes).
+- Pixel-taste pass (CF-020): whole-number canvas scaling with letterboxing,
+  flat water bands with narrow dithered seams, hue-shifting ramps that never
+  fall to black, depth-correct kelp.
+
+## Abyssfall 0.4.0 — 2026-12-20
+
+- Deep-sea rework (CF-018): the game is now **Abyssfall**. The cosmic vault
+  becomes a bioluminescent abyss - the comet is a pearl, the Star forge is the
+  Pearl forge, stardust is silt, the Daily drop is the Daily dive and the
+  Warden is the Leviathan. New palette, stage, anomaly, skin, upgrade and perk
+  names. The app URL stays `/cometfall/`.
+- True 2D pixel renderer: `view.js` is a 2D canvas renderer on one art grid
+  (integer pixels, nearest-neighbour upscale, ordered-dither water backdrop,
+  pixel primitives for every peg type, pixel particles and rings). three.js is
+  removed - 795 KB lighter.
+- Fixed a negative-`dt` clock bug: under heavy load the first rAF timestamp can
+  predate boot-time `performance.now()`, which poisoned animations. `dt` is now
+  clamped at zero in `main.js` and in the view.
+
 ## Cometfall 0.3.0 — 2026-12-20
 
 - Pixel mode (CF-017): the 3D vault renders into a half-resolution target,

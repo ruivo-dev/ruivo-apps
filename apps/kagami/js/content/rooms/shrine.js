@@ -21,6 +21,13 @@ const rooms = [
     tutorial: 'move',
     encounters: [
       { id: 'gate_arrival', trigger: 'enter', spawns: [], dialogue: 'prologue_missing_moon', reward: {} },
+      // The first fight is in the first room after the intro: two lanterns
+      // that were already waiting. No lock, so the road stays open.
+      {
+        id: 'gate_shadows', trigger: 'enter',
+        spawns: [{ type: 'chochin', at: [7, 6] }, { type: 'chochin', at: [17, 7] }],
+        reward: { petals: 8 },
+      },
     ],
     music: 'shrine_calm', ambient: ['petals'],
     notes: 'No enemies. The first screen must show the path, the shrine behind and the moon above.',
@@ -188,7 +195,9 @@ const rooms = [
     encounters: [
       {
         id: 'understage_ring', trigger: 'enter', lock: true,
-        spawns: [{ type: 'bellOni', at: [8, 7] }, { type: 'kasa', at: [15, 11] }, { type: 'chochin', at: [5, 13] }],
+        // The bell reliquary (the walled box at 4..9 x 4..10) is sealed in both
+        // layers; the oni must spawn on the open floor or the exit can never unlock.
+        spawns: [{ type: 'bellOni', at: [8, 12] }, { type: 'kasa', at: [15, 11] }, { type: 'chochin', at: [5, 13] }],
         reward: { petals: 24 },
       },
     ],

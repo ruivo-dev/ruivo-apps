@@ -156,7 +156,8 @@ export const REFLECTION_MAP = {
   plum0: 'ind1', plum1: 'ind2',
   verm0: 'ind2', verm1: 'jade0', verm2: 'jade1', verm3: 'jade2',
   sak0: 'jade1', sak1: 'jade2', sak2: 'jade3',
-  moon0: 'ind2', moon1: 'moon1', moon2: 'moon2', moon3: 'moon3',
+  // Stone highlights turn foxfire: the reflection is lit, not just darkened.
+  moon0: 'jade0', moon1: 'jade1', moon2: 'moon1', moon3: 'moon2',
   gold0: 'ind2', gold1: 'jade0', gold2: 'jade2', gold3: 'jade3',
   jade0: 'jade0', jade1: 'jade1', jade2: 'jade2', jade3: 'jade3',
   ind0: 'ind0', ind1: 'ind1', ind2: 'ind2',

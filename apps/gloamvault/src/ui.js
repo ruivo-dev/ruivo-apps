@@ -377,13 +377,19 @@ export class UI {
     }
   }
 
-  // Fade the screen out, run the transition, then fade back in.
+  // Fade the screen out, run the transition, then fade back in. The fade
+  // always clears, even if the transition throws.
   launch(fn) {
     const fade = $("fade");
     fade.classList.add("is-on");
     setTimeout(() => {
-      fn();
-      setTimeout(() => fade.classList.remove("is-on"), 140);
+      try {
+        fn();
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setTimeout(() => fade.classList.remove("is-on"), 140);
+      }
     }, 280);
   }
 

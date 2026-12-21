@@ -8,6 +8,7 @@
 
 import { todayKey } from "./meta.js";
 import { ACHIEVEMENTS, skinById } from "./unlocks.js";
+import { drawIcon } from "./icons.js";
 
 const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen", "log-screen"];
 
@@ -161,7 +162,11 @@ export function createUI() {
         const node = document.createElement("span");
         node.className = "chip";
         node.title = `${chip.name} ×${chip.count}`;
-        node.textContent = chip.icon;
+        const art = document.createElement("canvas");
+        art.width = 16;
+        art.height = 16;
+        drawIcon(art, chip.id);
+        node.appendChild(art);
         refs.build.appendChild(node);
       }
     }
@@ -209,7 +214,7 @@ export function createUI() {
     $("title-dust").textContent = save.stardust;
     const daily = $("daily-btn");
     const fresh = save.daily.date === todayKey();
-    daily.textContent = fresh && save.daily.best ? `Daily drop · ${save.daily.best.toLocaleString("en-US")} ✓` : "Daily drop";
+    daily.textContent = fresh && save.daily.best ? `Daily dive · ${save.daily.best.toLocaleString("en-US")} ✓` : "Daily dive";
     const skin = skinById(save.skins?.selected);
     const hex = `#${skin.color.toString(16).padStart(6, "0")}`;
     $("skin-dot").style.background = hex;
@@ -229,7 +234,7 @@ export function createUI() {
       const stacks = owned.get(card.id) ?? 0;
       const pips = Array.from({ length: card.max }, (_, pip) => `<i class="${pip < stacks ? "on" : ""}"></i>`).join("");
       btn.innerHTML = `
-        <span class="sigil"><span class="icon">${card.icon}</span></span>
+        <span class="sigil"><canvas class="sigil-art" width="16" height="16" data-icon="${card.id}"></canvas></span>
         <h3>${card.name}</h3>
         <p>${card.desc}</p>
         <span class="pips" aria-label="${stacks} of ${card.max} owned">${pips}</span>
@@ -237,6 +242,7 @@ export function createUI() {
       btn.addEventListener("click", () => choose(card));
       wrap.appendChild(btn);
     });
+    for (const art of wrap.querySelectorAll("canvas[data-icon]")) drawIcon(art, art.dataset.icon);
     $("draft-sub").textContent = "Stack it. Break the next chamber with it.";
     openScreen("draft-screen");
     draftPick = (card) => {
@@ -265,7 +271,7 @@ export function createUI() {
   window.addEventListener("keydown", keydown);
 
   function showGameOver({ score, stage, combo, dust, record, daily, dailyDate }) {
-    $("over-eyebrow").textContent = daily ? "Daily drop sealed" : record ? "A new deepest fall" : "The vault holds";
+    $("over-eyebrow").textContent = daily ? "Daily dive sealed" : record ? "A new deepest fall" : "The abyss holds";
     $("over-score").textContent = score.toLocaleString("en-US");
     $("over-stage").textContent = stage;
     $("over-combo").textContent = `×${Number(combo.toFixed(1))}`;
@@ -274,7 +280,7 @@ export function createUI() {
     const share = $("share-line");
     if (daily) {
       $("share-text").textContent =
-        `Cometfall Daily ${dailyDate ?? todayKey()} · ${Math.round(score).toLocaleString("en-US")} pts · stage ${stage} · ×${Number(combo.toFixed(1))}`;
+        `Abyssfall Daily ${dailyDate ?? todayKey()} · ${Math.round(score).toLocaleString("en-US")} pts · stage ${stage} · ×${Number(combo.toFixed(1))}`;
       share.hidden = false;
     } else {
       share.hidden = true;

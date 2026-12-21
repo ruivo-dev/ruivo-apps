@@ -12,7 +12,8 @@ export function defaultProfile() {
     rings: 0,
     bestByMap: {},
     unlockedCharacters: [CHARACTERS[0].id],
-    unlockedMaps: [MAPS[0].id],
+    // Every map that needs no level is playable from the first launch.
+    unlockedMaps: MAPS.filter((m) => !m.unlockLevel).map((m) => m.id),
     selectedCharacter: CHARACTERS[0].id,
     selectedMap: MAPS[0].id,
     selectedLivery: {},
@@ -44,6 +45,12 @@ export function loadProfile() {
     // Sanitize selections against the catalogs.
     if (!CHARACTERS.some((c) => c.id === merged.selectedCharacter)) merged.selectedCharacter = base.selectedCharacter;
     if (!MAPS.some((m) => m.id === merged.selectedMap)) merged.selectedMap = base.selectedMap;
+    // Migration: maps that need no level are always playable, including for
+    // profiles saved before a map existed.
+    merged.unlockedMaps = Array.isArray(merged.unlockedMaps) ? merged.unlockedMaps : [];
+    for (const m of MAPS) {
+      if (!m.unlockLevel && !merged.unlockedMaps.includes(m.id)) merged.unlockedMaps.push(m.id);
+    }
     merged.level = levelForXp(merged.xp || 0);
     return merged;
   } catch {
@@ -89,12 +96,15 @@ export function grantRun(profile, run) {
     p.missions[run.mapId] = [...done];
   }
 
-  const best = p.bestByMap[run.mapId] || { score: 0, distance: 0 };
-  best.score = Math.max(best.score || 0, run.score || 0);
-  best.distance = Math.max(best.distance || 0, Math.round(run.distance || 0));
-  best.rings = Math.max(best.rings || 0, run.rings || 0);
-  best.finished = !!best.finished || !!run.finished;
-  p.bestByMap[run.mapId] = best;
+  // Casual runs (zen) still earn XP but never touch the record book.
+  if (!run.casual) {
+    const best = p.bestByMap[run.mapId] || { score: 0, distance: 0 };
+    best.score = Math.max(best.score || 0, run.score || 0);
+    best.distance = Math.max(best.distance || 0, Math.round(run.distance || 0));
+    best.rings = Math.max(best.rings || 0, run.rings || 0);
+    best.finished = !!best.finished || !!run.finished;
+    p.bestByMap[run.mapId] = best;
+  }
 
   const unlocked = [];
   for (const c of CHARACTERS) {

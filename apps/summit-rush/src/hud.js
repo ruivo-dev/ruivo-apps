@@ -182,6 +182,9 @@ export class Hud {
     this.proxEl = $("prox");
     this.proxMultEl = $("prox-mult");
     this.missionList = $("mission-list");
+    this.rankEl = $("style-rank");
+    this.rankLetter = $("style-rank-letter");
+    this.rankFill = $("style-rank-fill");
     this.hintEl = $("hint");
     this._hints = new Set();
     this._hintTimer = null;
@@ -392,7 +395,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1 } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0 } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -442,6 +445,13 @@ export class Hud {
       }
     }
 
+    if (this.rankEl) {
+      this.rankEl.classList.toggle("hidden", !rank || rank === "D");
+      for (const r of ["C", "B", "A", "S"]) this.rankEl.classList.toggle(`rank-${r}`, r === rank);
+      if (this.rankLetter) this.rankLetter.textContent = rank;
+      if (this.rankFill) this.rankFill.style.width = `${(rankPct * 100).toFixed(0)}%`;
+    }
+
     this.#checkCombo();
     this.#updatePullup(alt);
   }
@@ -489,14 +499,18 @@ export class Hud {
   }
 
   flashRing(text) {
-    if (this.ringFlash) {
-      this.ringFlash.textContent = text;
-      this.ringFlash.classList.remove("pop");
-      void this.ringFlash.offsetWidth;
-      this.ringFlash.classList.add("pop");
-    }
+    this.announce(text);
     if (/ring/i.test(text) && !this.ringsExternal) this.#setRings(this.rings + 1);
     this.bumpCombo();
+  }
+
+  // Big centre callout without the ring/combo side effects.
+  announce(text) {
+    if (!this.ringFlash || !text) return;
+    this.ringFlash.textContent = text;
+    this.ringFlash.classList.remove("pop");
+    void this.ringFlash.offsetWidth;
+    this.ringFlash.classList.add("pop");
   }
 
   #setRings(n) {

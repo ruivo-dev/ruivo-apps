@@ -53,6 +53,39 @@ function finish(canvas, { srgb = true, repeat = 4 } = {}) {
   return tex;
 }
 
+// Tangent-space normal map derived from a texture's luminance, so the
+// procedural art gets real surface relief without any asset files.
+export function normalFromTexture(src, strength = 2) {
+  const canvas = src.image;
+  const size = canvas.width;
+  const data = canvas.getContext("2d").getImageData(0, 0, size, size).data;
+  const out = makeCanvas(size);
+  const octx = out.getContext("2d");
+  const img = octx.createImageData(size, size);
+  const d = img.data;
+  const lum = (x, y) => {
+    x = (x + size) % size;
+    y = (y + size) % size;
+    const i = (y * size + x) * 4;
+    return (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) / 255;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Normal tilts toward the lower side of the height field.
+      const nx = (lum(x - 1, y) - lum(x + 1, y)) * strength;
+      const ny = (lum(x, y - 1) - lum(x, y + 1)) * strength;
+      const len = Math.hypot(nx, ny, 1);
+      const o = (y * size + x) * 4;
+      d[o] = ((nx / len) * 0.5 + 0.5) * 255;
+      d[o + 1] = ((ny / len) * 0.5 + 0.5) * 255;
+      d[o + 2] = ((1 / len) * 0.5 + 0.5) * 255;
+      d[o + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  return finish(out, { srgb: false, repeat: 1 });
+}
+
 // Rocky ground: mid-grey base, warped strata, dark cracks, speckled grain.
 export function makeRockTexture(size = 512) {
   const canvas = makeCanvas(size);

@@ -287,6 +287,20 @@ export const INK_CRANE = {
         ],
       },
     },
+    {
+      id: 'signed-work',
+      name: 'Signed Work',
+      hpBelow: 0.2,
+      banner: 'Signed Work',
+      sub: 'PARRY THE SEAL',
+      attacks: PHASE2_ATTACKS,
+      prefer: 40,
+      range: 108,
+      transition: 1.2,
+      requiresParry: true,
+      parryCount: 2,
+      parryWindow: 6,
+    },
   ],
 };
 

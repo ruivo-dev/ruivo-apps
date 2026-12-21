@@ -1,1059 +1,873 @@
 /**
- * view.js - everything you see.
+ * view.js - the 2D pixel renderer.
  *
- * The board is a vertical plane with real depth: pegs are glassy cylinders,
- * the comet is a hot sphere with an ember trail, and a hand-rolled post chain
- * (bright pass -> separable blur -> ACES composite) gives it the glow. All
- * simulation stays 2D in sim.js; this module only reads its state.
+ * One canvas at low ("art") resolution, scaled up by CSS with nearest
+ * neighbour. The world is drawn with integer pixels, a limited palette and
+ * ordered dithering, so it reads as hand-made pixel art rather than a
+ * downscaled render. The DOM above it stays crisp.
+ *
+ * The simulation is untouched: this module only reads peg/ball state and
+ * turns it into pixels. Layers, in draw order: sea backdrop, vault window,
+ * porthole frame, pegs, drain mouth, gate, launcher, aim arc, comet, particles,
+ * impact rings, flash.
  */
 
-import * as THREE from "./three.module.min.js";
-import { BOARD } from "./constants.js";
-import { PEG_COLORS } from "./constants.js";
+import { BOARD, PEG_COLORS } from "./constants.js";
 
-const MAX_PEGS = 360;
+// World box the camera fits: the board plus the frame, launcher and drain.
+const VIEW = { minX: -5.6, maxX: 5.6, minY: -8.6, maxY: 8.2 };
+
 const MAX_PARTICLES = 900;
+const MAX_RINGS = 24;
 
-const VERT = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    vUv = position.xy * 0.5 + 0.5;
-    gl_Position = vec4(position.xy, 0.0, 1.0);
-  }
-`;
+const BAYER = [
+  [0, 8, 2, 10],
+  [12, 4, 14, 6],
+  [3, 11, 1, 9],
+  [15, 7, 13, 5],
+];
+const bayer = (x, y) => BAYER[y & 3][x & 3] / 16 - 0.5;
 
-const BRIGHT_FRAG = /* glsl */ `
-  varying vec2 vUv;
-  uniform sampler2D tScene;
-  uniform float uThreshold;
-  uniform float uKnee;
-  void main() {
-    vec3 c = texture2D(tScene, vUv).rgb;
-    float l = max(c.r, max(c.g, c.b));
-    float soft = clamp(l - uThreshold + uKnee, 0.0, 2.0 * uKnee);
-    soft = soft * soft / (4.0 * uKnee + 0.0001);
-    float w = max(soft, l - uThreshold) / max(l, 0.0001);
-    gl_FragColor = vec4(c * w, 1.0);
-  }
-`;
-
-const BLUR_FRAG = /* glsl */ `
-  varying vec2 vUv;
-  uniform sampler2D tInput;
-  uniform vec2 uDirection;
-  void main() {
-    vec3 sum = texture2D(tInput, vUv).rgb * 0.227027;
-    sum += texture2D(tInput, vUv + uDirection * 1.384615).rgb * 0.316216;
-    sum += texture2D(tInput, vUv - uDirection * 1.384615).rgb * 0.316216;
-    sum += texture2D(tInput, vUv + uDirection * 3.230769).rgb * 0.070270;
-    sum += texture2D(tInput, vUv - uDirection * 3.230769).rgb * 0.070270;
-    gl_FragColor = vec4(sum, 1.0);
-  }
-`;
-
-const COMPOSITE_FRAG = /* glsl */ `
-  varying vec2 vUv;
-  uniform sampler2D tScene;
-  uniform sampler2D tBloom;
-  uniform float uBloom;
-  uniform float uFlash;
-  uniform float uExposure;
-  uniform float uTime;
-  uniform float uPixel;
-  uniform vec2 uPixelRes;
-
-  vec3 aces(vec3 x) {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
-  }
-
-  float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-  }
-
-  // Compact ordered Bayer, used on the low-res pixel grid.
-  float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
-  float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
-
-  void main() {
-    vec3 scene = texture2D(tScene, vUv).rgb;
-    vec3 bloom = texture2D(tBloom, vUv).rgb;
-    vec3 col = scene + bloom * uBloom;
-    col += uFlash * vec3(1.0, 0.94, 0.82);
-
-    // In pixel mode every per-fragment effect is evaluated on the low-res
-    // grid, so one block stays one flat colour instead of a gradient.
-    vec2 pix = uPixel > 0.5 ? (floor(vUv * uPixelRes) + 0.5) / uPixelRes : vUv;
-
-    // Cool the shadows, warm the highlights.
-    float l = max(col.r, max(col.g, col.b));
-    col = mix(col * vec3(0.82, 0.88, 1.12), col * vec3(1.08, 1.0, 0.94), smoothstep(0.1, 1.2, l));
-
-    float vig = smoothstep(1.3, 0.32, length((pix - 0.5) * vec2(1.22, 1.0)));
-    col *= mix(0.58, 1.0, vig);
-
-    // A whisper of film grain so gradients do not band.
-    float grain = (hash(pix * 420.0 + fract(uTime) * 61.0) - 0.5) * 0.018;
-    col += grain;
-
-    col = aces(col * uExposure);
-    col = pow(col, vec3(1.0 / 2.2));
-
-    if (uPixel > 0.5) {
-      float levels = 26.0;
-      float d = bayer4(floor(vUv * uPixelRes)) - 0.5;
-      col = clamp(floor(col * levels + d + 0.5) / levels, 0.0, 1.0);
-    }
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
-
-function glowTexture() {
-  const size = 128;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, "rgba(255,255,255,1)");
-  g.addColorStop(0.24, "rgba(255,235,200,0.6)");
-  g.addColorStop(0.55, "rgba(255,170,90,0.16)");
-  g.addColorStop(1, "rgba(255,140,60,0)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function nebulaTexture() {
-  const size = 512;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#03040c";
-  ctx.fillRect(0, 0, size, size);
-  const blobs = [
-    [0.32, 0.36, 0.5, "rgba(84, 60, 190, 0.5)"],
-    [0.68, 0.3, 0.38, "rgba(30, 120, 180, 0.4)"],
-    [0.58, 0.72, 0.46, "rgba(160, 50, 150, 0.32)"],
-    [0.24, 0.74, 0.3, "rgba(220, 110, 60, 0.2)"],
-    [0.5, 0.5, 0.7, "rgba(20, 40, 120, 0.4)"],
-  ];
-  for (const [x, y, r, color] of blobs) {
-    const g = ctx.createRadialGradient(x * size, y * size, 0, x * size, y * size, r * size);
-    g.addColorStop(0, color);
-    g.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const img = ctx.getImageData(0, 0, size, size);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const n = Math.random() * 16;
-    img.data[i] += n;
-    img.data[i + 1] += n;
-    img.data[i + 2] += n * 1.4;
-  }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
+const hexToRgb = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+const rgba = (hex, a = 1) => {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r},${g},${b},${a})`;
+};
+const mix = (hex, target, k) => {
+  const a = hexToRgb(hex);
+  const b = hexToRgb(target);
+  const c = a.map((v, i) => Math.round(v + (b[i] - v) * k));
+  return (c[0] << 16) | (c[1] << 8) | c[2];
+};
 
 export function createView(canvas, { bloom = true } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.setClearColor(0x05060f, 1);
+  const ctx = canvas.getContext("2d", { alpha: false });
+  ctx.imageSmoothingEnabled = false;
 
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 120);
-  const lookAt = new THREE.Vector3(0, 0, 0);
-  const camBase = new THREE.Vector3(0, -0.3, 21.5);
+  let w = 1;      // art width
+  let h = 1;      // art height
+  let px = 2;     // art pixel size in CSS px (always an integer)
+  let offX = 0;   // canvas offset inside the viewport
+  let offY = 0;
+  let scale = 1;  // world units -> art pixels
+  let cx = 0;
+  let cy = 0;
 
-  const halfFloat = renderer.capabilities.isWebGL2 &&
-    (renderer.extensions.has("EXT_color_buffer_half_float") || renderer.extensions.has("EXT_color_buffer_float"));
-  const targetType = halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
-  const threshold = halfFloat ? 1.0 : 0.8;
+  let bloomEnabled = bloom;
+  let pixelated = true;
+  let reduceMotion = typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  let skin = 0xffcf8a;
 
-  // ---------- backdrop ----------
-  const nebula = new THREE.Mesh(
-    new THREE.PlaneGeometry(54, 34),
-    new THREE.MeshBasicMaterial({
-      map: nebulaTexture(),
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    }),
-  );
-  nebula.position.set(0, 0, -8);
-  scene.add(nebula);
+  // ------------------------------------------------------------ projection
 
-  const starGeo = new THREE.BufferGeometry();
-  {
-    const count = 900;
-    const pos = new Float32Array(count * 3);
-    const col = new Float32Array(count * 3);
-    const color = new THREE.Color();
-    for (let i = 0; i < count; i += 1) {
-      pos[i * 3] = (Math.random() - 0.5) * 52;
-      pos[i * 3 + 1] = (Math.random() - 0.5) * 34;
-      pos[i * 3 + 2] = -26 + Math.random() * 22;
-      color.setHSL(0.55 + Math.random() * 0.16, 0.5, 0.55 + Math.random() * 0.35);
-      col[i * 3] = color.r;
-      col[i * 3 + 1] = color.g;
-      col[i * 3 + 2] = color.b;
-    }
-    starGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    starGeo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  const artX = (x) => cx + x * scale;
+  const artY = (y) => cy - y * scale;
+  const project = (x, y) => ({ x: artX(x) * px + offX, y: artY(y) * px + offY });
+
+  function aimFromScreen(clientX) {
+    const x = ((clientX - offX) / px - cx) / Math.max(1, scale);
+    return Math.max(BOARD.minX + 0.45, Math.min(BOARD.maxX - 0.45, x));
   }
-  const stars = new THREE.Points(
-    starGeo,
-    new THREE.PointsMaterial({ size: 0.09, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }),
-  );
-  scene.add(stars);
 
-  // ---------- board ----------
-  const boardGroup = new THREE.Group();
-  scene.add(boardGroup);
+  // ------------------------------------------------------------ background
 
-  const backMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uTint: { value: new THREE.Color(0x0b1030) } },
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-    `,
-    fragmentShader: /* glsl */ `
-      varying vec2 vUv;
-      uniform float uTime;
-      uniform vec3 uTint;
-      void main() {
-        vec2 p = vUv * 2.0 - 1.0;
-        float vig = smoothstep(1.35, 0.1, length(p * vec2(0.82, 0.62)));
-        vec3 col = mix(vec3(0.008, 0.010, 0.030), uTint * 0.34, vig);
-        vec2 g = abs(fract(vUv * vec2(16.0, 24.0)) - 0.5);
-        float line = smoothstep(0.47, 0.5, max(g.x, g.y));
-        col += vec3(0.05, 0.07, 0.16) * line * 0.5;
-        float sweep = smoothstep(0.0, 0.06, abs(fract(vUv.y * 0.5 - uTime * 0.02) - 0.5) - 0.44);
-        col += uTint * sweep * 0.16;
+  let backdrop = null;
+  let themeIndex = 0;
 
-        // Astrolabe engraving: concentric rings, tick marks and a slow
-        // rotating inner ring, so the vault reads as an instrument.
-        vec2 q = vUv - 0.5;
-        q.x *= 1.16;
-        float r = length(q);
-        float a = atan(q.y, q.x);
-        float ring = smoothstep(0.0035, 0.0, abs(r - 0.30))
-                   + smoothstep(0.0035, 0.0, abs(r - 0.365)) * 0.7
-                   + smoothstep(0.0035, 0.0, abs(r - 0.425)) * 0.45;
-        float ticks = step(0.86, fract(a * 24.0)) * smoothstep(0.005, 0.0, abs(r - 0.332)) * 0.6;
-        float inner = smoothstep(0.003, 0.0, abs(r - 0.22)) * (0.35 + 0.65 * step(0.5, fract(a * 3.0 + uTime * 0.02)));
-        col += mix(uTint, vec3(0.62, 0.55, 0.82), 0.55) * (ring + ticks + inner) * 0.5;
-        gl_FragColor = vec4(col, 1.0);
+  function buildBackdrop() {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d");
+
+    // Water column as a handful of flat bands with a narrow dithered seam
+    // between them (wide dither reads as a screen door). The ramp shifts hue
+    // as it darkens: teal near the surface, indigo, then a violet ink floor.
+    const themes = [
+      [[29, 74, 99], [18, 49, 74], [13, 27, 54], [10, 13, 34]],
+      [[24, 70, 82], [16, 46, 64], [12, 26, 50], [10, 13, 34]],
+      [[20, 78, 74], [14, 50, 58], [12, 28, 50], [10, 13, 34]],
+      [[38, 62, 92], [22, 42, 70], [14, 25, 52], [10, 13, 34]],
+      [[44, 64, 78], [26, 44, 62], [15, 27, 48], [10, 13, 34]],
+      [[22, 68, 92], [15, 44, 68], [12, 25, 52], [10, 13, 34]],
+    ];
+    const stops = themes[themeIndex % themes.length];
+    const grad = (t) => {
+      const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+      const i = Math.min(stops.length - 2, Math.floor(x));
+      const k = x - i;
+      return stops[i].map((v, j) => v + (stops[i + 1][j] - v) * k);
+    };
+
+    const BANDS = 9;
+    for (let y = 0; y < h; y += 1) {
+      const pos = (y / h) * BANDS;
+      const i = Math.floor(pos);
+      const u = pos - i;
+      const a = grad((i + 0.5) / BANDS);
+      const b = grad((i + 1.5) / BANDS);
+      // Flat for most of the band; hand over in the last 31%.
+      const k = u < 0.69 ? 0 : (u - 0.69) / 0.31;
+      for (let x = 0; x < w; x += 1) {
+        const threshold = (BAYER[y & 3][x & 3] + 0.5) / 16;
+        const col = k > threshold ? b : a;
+        g.fillStyle = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
+        g.fillRect(x, y, 1, 1);
       }
-    `,
-  });
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(BOARD.maxX - BOARD.minX + 0.5, BOARD.maxY - BOARD.minY + 0.5), backMat);
-  back.position.z = -0.4;
-  boardGroup.add(back);
+    }
 
-  const frameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.72, 0.52, 0.24) });
-  const frameDim = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.14, 0.1, 0.05) });
-  const W = BOARD.maxX - BOARD.minX + 0.7;
-  const H = BOARD.maxY - BOARD.minY + 0.7;
-  const bars = [
-    [W, 0.14, 0, BOARD.maxY + 0.18, 0.25],
-    [W, 0.14, 0, BOARD.minY - 0.18, 0.25],
-    [0.14, H, BOARD.minX - 0.18, 0, 0.25],
-    [0.14, H, BOARD.maxX + 0.18, 0, 0.25],
-  ];
-  for (const [w, h, x, y, z] of bars) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.3), frameMat);
-    bar.position.set(x, y, z);
-    boardGroup.add(bar);
-    const inner = new THREE.Mesh(new THREE.BoxGeometry(w * 1.01, h * 1.01, 0.3), frameDim);
-    inner.position.set(x, y, z - 0.2);
-    boardGroup.add(inner);
+    // Sun shafts from the surface, dithered at the edges.
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 4; i += 1) {
+      const x = w * (0.2 + i * 0.22) + Math.sin(i * 2.1) * w * 0.05;
+      const width = 10 + i * 6;
+      const grad2 = g.createLinearGradient(0, 0, 0, h * 0.8);
+      grad2.addColorStop(0, "rgba(90, 160, 180, 0.14)");
+      grad2.addColorStop(1, "rgba(90, 160, 180, 0)");
+      g.fillStyle = grad2;
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x + width, 0);
+      g.lineTo(x + width * 2.6, h * 0.8);
+      g.lineTo(x - width * 0.6, h * 0.8);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
+
+    backdrop = c;
   }
 
-  // Launcher: a small armillary instrument - a brass needle, two orbit
-  // rings and a bead that circles them - rather than a spaceship.
-  const launcher = new THREE.Group();
-  launcher.position.set(0, BOARD.spawnY + 0.45, 0.7);
-  boardGroup.add(launcher);
-  const brassMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.5, 0.95, 0.4) });
-  const emberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.0, 1.5, 0.5) });
-  const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 8), brassMat);
-  needle.position.y = -0.18;
-  launcher.add(needle);
-  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), emberMat);
-  tip.position.y = -0.46;
-  launcher.add(tip);
-  const armRing = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.014, 6, 40), brassMat);
-  armRing.rotation.x = 0.9;
-  launcher.add(armRing);
-  const armRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.01, 6, 36), brassMat);
-  armRing2.rotation.set(Math.PI / 2.4, 0.5, 0);
-  launcher.add(armRing2);
-  const bead = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), emberMat);
-  launcher.add(bead);
+  // ------------------------------------------------------------ resize
 
-  // Aim guide: a short dotted arc under real gravity, so the entry angle is
-  // honest instead of a generic straight line.
-  const AIM_DOTS = 16;
-  const aimGeo = new THREE.BufferGeometry();
-  const aimPositions = new Float32Array(AIM_DOTS * 3);
-  const aimColors = new Float32Array(AIM_DOTS * 3);
-  for (let i = 0; i < AIM_DOTS; i += 1) {
-    const k = 1 - i / AIM_DOTS;
-    aimColors[i * 3] = 1.8 * k;
-    aimColors[i * 3 + 1] = 1.0 * k;
-    aimColors[i * 3 + 2] = 0.4 * k;
-  }
-  aimGeo.setAttribute("position", new THREE.BufferAttribute(aimPositions, 3));
-  aimGeo.setAttribute("color", new THREE.BufferAttribute(aimColors, 3));
-  const aimArc = new THREE.Points(
-    aimGeo,
-    new THREE.PointsMaterial({
-      vertexColors: true,
-      size: 0.09,
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  boardGroup.add(aimArc);
+  function resize() {
+    const cssW = window.innerWidth;
+    const cssH = window.innerHeight;
+    // Largest whole-number scale: one art pixel is always exactly S CSS px,
+    // so nothing shimmers. The leftover is a letterbox of at most S-1 px.
+    const target = pixelated ? Math.max(2, Math.round(cssW / 640)) : 1;
+    px = target;
+    w = Math.max(1, Math.floor(cssW / px));
+    h = Math.max(1, Math.floor(cssH / px));
+    const dispW = w * px;
+    const dispH = h * px;
+    offX = Math.floor((cssW - dispW) / 2);
+    offY = Math.floor((cssH - dispH) / 2);
+    canvas.width = w;
+    canvas.height = h;
+    canvas.style.width = `${dispW}px`;
+    canvas.style.height = `${dispH}px`;
+    canvas.style.left = `${offX}px`;
+    canvas.style.top = `${offY}px`;
+    canvas.style.imageRendering = "pixelated";
+    ctx.imageSmoothingEnabled = false;
 
-  // ---------- pegs ----------
-  const pegGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, false);
-  pegGeo.rotateX(Math.PI / 2);
-  const rimGeo = new THREE.TorusGeometry(1, 0.16, 8, 30);
-  const coreGeo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, false);
-  coreGeo.rotateX(Math.PI / 2);
-  const haloGeo = new THREE.TorusGeometry(1, 0.05, 6, 30);
-  const facetGeo = new THREE.RingGeometry(0.58, 0.92, 4, 1, Math.PI / 4);
-  const glintGeo = new THREE.CircleGeometry(0.13, 10);
+    scale = Math.min(w / (VIEW.maxX - VIEW.minX), h / (VIEW.maxY - VIEW.minY));
+    cx = w / 2;
+    // Centre the world box vertically.
+    cy = h / 2 - ((VIEW.minY + VIEW.maxY) / 2) * scale;
 
-  function layer(geo, material) {
-    const mesh = new THREE.InstancedMesh(geo, material, MAX_PEGS);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.frustumCulled = false;
-    boardGroup.add(mesh);
-    return mesh;
+    buildBackdrop();
   }
 
-  const pegBody = layer(pegGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  const pegFacet = layer(facetGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
-  const pegRim = layer(rimGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  const pegCore = layer(coreGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  const pegHalo = layer(haloGeo, new THREE.MeshBasicMaterial({
-    transparent: true,
-    opacity: 0.9,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  }));
-  const pegGlint = layer(glintGeo, new THREE.MeshBasicMaterial({
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  }));
-  pegHalo.renderOrder = 2;
-  pegGlint.renderOrder = 3;
-  const pegMeshes = [pegBody, pegFacet, pegRim, pegCore, pegHalo, pegGlint];
-
-  const tmpMatrix = new THREE.Matrix4();
-  const tmpPos = new THREE.Vector3();
-  const tmpQuat = new THREE.Quaternion();
-  const tmpScale = new THREE.Vector3();
-  const tmpColor = new THREE.Color();
-  const white = new THREE.Color(1, 1, 1);
+  // ------------------------------------------------------------ pegs
 
   let pegList = [];
-  let themeIndex = 0;
-  let pegClock = 0;
+  let clock = 0;
 
-  const baseColor = (peg) => {
-    const hex = PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
-    const color = new THREE.Color(hex);
-    // A breath of variation per peg keeps a field of identical discs alive.
-    const h = ((peg.id ?? 0) * 2654435761) >>> 0;
-    const j = ((h % 1000) / 1000 - 0.5);
-    color.offsetHSL(j * 0.025, 0, j * 0.1);
-    return color;
+  const colorOf = (peg) => {
+    const base = PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
+    const jitter = (((peg.id ?? 0) * 2654435761) >>> 0) % 24 - 12;
+    return mix(base, jitter > 0 ? 0xffffff : 0x081426, Math.abs(jitter) / 90);
   };
-
-  function writePeg(peg, index) {
-    const pop = peg.popT ?? 0;
-    const appear = Math.max(0, Math.min(1, peg.appear ?? 1));
-    const ease = appear * appear * (3 - 2 * appear);
-    const shrink = (peg.alive ? 1 : 0) * (1 - pop) * ease;
-    const glow = peg.glow ?? 0;
-    const boost = 1 + glow * 3.4;
-    const kick = 1 + glow * 0.22;
-    const base = peg.baseColor;
-    const depth = Math.max(0.001, 0.62 * (1 - pop));
-    const pulse = (peg.type === "warden" ? 1 + Math.sin(pegClock * 3.2) * 0.06 : 1) * kick;
-
-    // Dark glass body.
-    tmpPos.set(peg.x, peg.y, 0.32);
-    tmpScale.set(peg.r * 0.94 * shrink, peg.r * 0.94 * shrink, depth);
-    tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
-    pegBody.setMatrixAt(index, tmpMatrix);
-    pegBody.setColorAt(index, tmpColor.copy(base).multiplyScalar(0.22 * boost));
-
-    // Cut-gem facet: a diamond outline inside the ring.
-    const facet = peg.r * 0.88 * shrink;
-    tmpPos.set(peg.x, peg.y, 0.68);
-    tmpScale.set(facet, facet, 1);
-    tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
-    pegFacet.setMatrixAt(index, tmpMatrix);
-    pegFacet.setColorAt(index, tmpColor.copy(base).multiplyScalar(0.9 * boost));
-
-    // Neon rim.
-    const rim = peg.r * 1.02 * shrink * pulse;
-    tmpPos.set(peg.x, peg.y, 0.74);
-    tmpScale.set(rim, rim, 1);
-    tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
-    pegRim.setMatrixAt(index, tmpMatrix);
-    pegRim.setColorAt(index, tmpColor.copy(base).multiplyScalar(1.8 * boost));
-
-    // Hot core.
-    const core = peg.r * 0.4 * shrink;
-    tmpPos.set(peg.x, peg.y, 0.82);
-    tmpScale.set(core, core, 0.1);
-    tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
-    pegCore.setMatrixAt(index, tmpMatrix);
-    pegCore.setColorAt(index, tmpColor.copy(base).lerp(white, 0.4).multiplyScalar(2.3 * boost));
-
-    // Halo on the pegs that matter; it dims as a ward loses hp.
-    const haloed = peg.type === "ward" || peg.type === "warden" || peg.type === "guard";
-    const halo = haloed ? peg.r * (peg.type === "warden" ? 2.2 : 1.62) * shrink * pulse : 0;
-    const hpFrac = peg.maxHp > 1 ? Math.max(0, peg.hp) / peg.maxHp : 1;
-    tmpPos.set(peg.x, peg.y, 0.78);
-    tmpScale.set(halo, halo, 1);
-    tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
-    pegHalo.setMatrixAt(index, tmpMatrix);
-    pegHalo.setColorAt(index, tmpColor.copy(base).multiplyScalar(haloed ? (0.6 + 1.6 * hpFrac) * boost : 0));
-
-    // Directional glint, top-left: the one cue that makes a flat disc read
-    // as a lit sphere.
-    const glint = peg.r * 0.34 * shrink;
-    tmpPos.set(peg.x - peg.r * 0.32, peg.y + peg.r * 0.32, 0.9);
-    tmpScale.set(glint, glint, 1);
-    tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
-    pegGlint.setMatrixAt(index, tmpMatrix);
-    pegGlint.setColorAt(index, tmpColor.copy(white).multiplyScalar(2.2 * boost));
-  }
 
   function setStage(pegs, theme) {
     pegList = pegs;
     themeIndex = theme ?? 0;
-    const tints = [0x0b1030, 0x0a2433, 0x2a0f2e, 0x241531, 0x30121c, 0x0c1c2a];
-    backMat.uniforms.uTint.value.set(tints[themeIndex % tints.length]);
-    for (const mesh of pegMeshes) mesh.count = pegs.length;
-    for (let i = 0; i < pegs.length; i += 1) {
-      const peg = pegs[i];
-      peg.baseColor = baseColor(peg);
+    for (const peg of pegs) {
+      peg.baseColor = colorOf(peg);
       peg.glow = 0;
       peg.popT = 0;
       peg.appear = -((BOARD.maxY - peg.y) / (BOARD.maxY - BOARD.minY)) * 0.22;
-      writePeg(peg, i);
     }
-    for (const mesh of pegMeshes) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
-    }
+    buildBackdrop();
   }
 
   function syncPegs(dt) {
-    let dirty = false;
-    for (let i = 0; i < pegList.length; i += 1) {
-      const peg = pegList[i];
-      const wasGlow = peg.glow ?? 0;
-      const wasPop = peg.popT ?? 0;
-      const wasAppear = peg.appear ?? 1;
-      if (peg.glow > 0) peg.glow = Math.max(0, peg.glow - dt * 5.5);
-      if (!peg.alive && peg.popT < 1) peg.popT = Math.min(1, peg.popT + dt * 4.2);
-      if (wasAppear < 1) peg.appear = Math.min(1, wasAppear + dt * 6);
-      if (wasGlow > 0 || peg.glow !== wasGlow || wasPop !== peg.popT || wasAppear !== peg.appear || (!peg.alive && peg.popT < 1) || peg.orbit) {
-        writePeg(peg, i);
-        dirty = true;
-      }
-    }
-    if (dirty) {
-      for (const mesh of pegMeshes) {
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.instanceColor.needsUpdate = true;
-      }
+    const step = Math.max(0, dt);
+    for (const peg of pegList) {
+      if (peg.glow > 0) peg.glow = Math.max(0, peg.glow - step * 5.5);
+      if (!peg.alive && peg.popT < 1) peg.popT = Math.min(1, peg.popT + step * 4.2);
+      if ((peg.appear ?? 1) < 1) peg.appear = Math.min(1, (peg.appear ?? 1) + step * 6);
     }
   }
 
-  // ---------- comet ----------
-  const ballGeo = new THREE.SphereGeometry(1, 24, 16);
-  const ballMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.2, 2.1, 1.1) });
-  const glowTex = glowTexture();
-  const ballPool = [];
-  for (let i = 0; i < 4; i += 1) {
-    const mesh = new THREE.Mesh(ballGeo, ballMat);
-    mesh.visible = false;
-    boardGroup.add(mesh);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: glowTex,
-      color: new THREE.Color().setRGB(2.2, 1.25, 0.5),
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      transparent: true,
-    }));
-    glow.visible = false;
-    boardGroup.add(glow);
-    ballPool.push({ mesh, glow });
+  function drawPeg(peg) {
+    const appear = Math.max(0, Math.min(1, peg.appear ?? 1));
+    const pop = peg.popT ?? 0;
+    const k = peg.alive ? 1 : 1 - pop;
+    if (k <= 0.02) return;
+    const x = Math.round(artX(peg.x));
+    const y = Math.round(artY(peg.y));
+    const r = Math.max(2, Math.round(peg.r * scale * k));
+    const glow = peg.glow ?? 0;
+    const base = peg.baseColor;
+    const lit = mix(base, 0xffffff, Math.min(0.85, glow * 0.6));
+    const alpha = appear * (peg.alive ? 1 : 1 - pop);
+    if (alpha <= 0.02) return;
+    ctx.globalAlpha = alpha;
+
+    switch (peg.type) {
+      case "ward": {
+        drawAnemone(x, y, r, lit, glow, peg);
+        break;
+      }
+      case "warden": {
+        drawLeviathan(x, y, r, lit, glow, peg);
+        break;
+      }
+      case "guard": {
+        drawGuard(x, y, r, lit, glow, peg);
+        break;
+      }
+      case "crystal": {
+        drawDiamond(x, y, r, lit, glow);
+        break;
+      }
+      case "bomb": {
+        drawUrchin(x, y, r, lit, glow);
+        break;
+      }
+      case "prism": {
+        drawPrism(x, y, r, lit, glow);
+        break;
+      }
+      case "heart": {
+        drawShell(x, y, r, lit, glow);
+        break;
+      }
+      default: {
+        drawBubble(x, y, r, lit, glow);
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
-  // Skins only retint the comet: head, glow and trail share one hue.
-  const skinColor = new THREE.Color(0xffb45e);
-  function setSkin(hex) {
-    skinColor.set(hex);
-    ballMat.color.copy(skinColor).lerp(white, 0.3).multiplyScalar(2.4);
-    for (const slot of ballPool) slot.glow.material.color.copy(skinColor).multiplyScalar(1.9);
+  function drawBubble(x, y, r, color, glow) {
+    if (glow > 0) halo(x, y, r, color, glow);
+    ctx.fillStyle = rgba(color);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgba(0x04101c);
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1, r - Math.max(1, Math.round(r * 0.32))), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.75));
+    ctx.fillRect(x - Math.round(r * 0.4), y - Math.round(r * 0.4), 1, 1);
   }
+
+  function drawAnemone(x, y, r, color, glow, peg) {
+    if (glow > 0) halo(x, y, r * 1.4, color, glow);
+    const hp = peg.maxHp > 1 ? Math.max(0, peg.hp) / peg.maxHp : 1;
+    const ring = Math.max(1, Math.round(r * 0.34));
+    ctx.strokeStyle = rgba(color);
+    ctx.lineWidth = ring;
+    ctx.beginPath();
+    ctx.arc(x, y, r - ring / 2, 0, Math.PI * 2);
+    ctx.stroke();
+    // Tendrils: length and count carry the ward's remaining hp.
+    const n = 8;
+    const phase = clock * 0.9 + (peg.id ?? 0);
+    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.25));
+    for (let i = 0; i < n; i += 1) {
+      const a = (i / n) * Math.PI * 2 + phase * 0.25;
+      const len = Math.round(r * (0.35 + 0.55 * hp) * (0.8 + 0.2 * Math.sin(phase + i)));
+      const tx = x + Math.round(Math.cos(a) * (r + len));
+      const ty = y + Math.round(Math.sin(a) * (r + len));
+      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.2), 0.8);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+    }
+    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.5));
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1, Math.round(r * 0.22)), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawLeviathan(x, y, r, color, glow, peg) {
+    const pulse = 1 + Math.sin(clock * 3.2) * 0.05;
+    const rr = Math.round(r * pulse);
+    halo(x, y, rr * 1.7, color, 0.4 + glow);
+    ctx.strokeStyle = rgba(color);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, rr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.45));
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(2, rr - 4), 0, Math.PI * 2);
+    ctx.stroke();
+    // A slit pupil, opening and closing.
+    const open = 0.55 + 0.45 * Math.sin(clock * 2.2);
+    const ph = Math.max(2, Math.round(rr * 0.62 * open));
+    const pw = Math.max(1, Math.round(rr * 0.2));
+    ctx.fillStyle = rgba(0x040a12);
+    ctx.beginPath();
+    ctx.ellipse(x, y, pw, ph, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgba(0xffffff);
+    ctx.fillRect(x - 1, y - ph + 2, 1, 1);
+    const hp = peg.maxHp > 0 ? Math.max(0, peg.hp) / peg.maxHp : 1;
+    ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.3), 0.9);
+    ctx.beginPath();
+    ctx.arc(x, y, rr + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hp);
+    ctx.stroke();
+  }
+
+  function drawGuard(x, y, r, color, glow, peg) {
+    if (glow > 0) halo(x, y, r, color, glow);
+    ctx.strokeStyle = rgba(color);
+    ctx.lineWidth = Math.max(1, Math.round(r * 0.3));
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    const a = clock * 1.6 + (peg.id ?? 0);
+    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.4));
+    for (let i = 0; i < 3; i += 1) {
+      const ta = a + (i / 3) * Math.PI * 2;
+      ctx.fillRect(Math.round(x + Math.cos(ta) * r), Math.round(y + Math.sin(ta) * r), 1, 1);
+    }
+  }
+
+  function drawDiamond(x, y, r, color, glow) {
+    if (glow > 0) halo(x, y, r * 1.3, color, glow);
+    const s = Math.max(2, Math.round(r * 0.9));
+    ctx.fillStyle = rgba(color);
+    ctx.beginPath();
+    ctx.moveTo(x, y - s);
+    ctx.lineTo(x + s, y);
+    ctx.lineTo(x, y + s);
+    ctx.lineTo(x - s, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.7));
+    ctx.beginPath();
+    ctx.moveTo(x, y - Math.round(s * 0.55));
+    ctx.lineTo(x + Math.round(s * 0.55), y);
+    ctx.lineTo(x, y + Math.round(s * 0.55));
+    ctx.lineTo(x - Math.round(s * 0.55), y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawUrchin(x, y, r, color, glow) {
+    if (glow > 0) halo(x, y, r, color, glow);
+    ctx.strokeStyle = rgba(color);
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i / 8) * Math.PI * 2 + 0.2;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a) * (r * 0.5), y + Math.sin(a) * (r * 0.5));
+      ctx.lineTo(x + Math.cos(a) * r * 1.25, y + Math.sin(a) * r * 1.25);
+      ctx.stroke();
+    }
+    ctx.fillStyle = rgba(color);
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1, Math.round(r * 0.55)), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.6));
+    ctx.fillRect(x - 1, y - 1, 1, 1);
+  }
+
+  function drawPrism(x, y, r, color, glow) {
+    if (glow > 0) halo(x, y, r, color, glow);
+    for (let i = 3; i >= 1; i -= 1) {
+      ctx.strokeStyle = rgba(i === 1 ? mix(color, 0xffffff, 0.5) : color, 0.9);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(1, Math.round((r * i) / 3)), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = rgba(0xffffff);
+    ctx.fillRect(x, y, 1, 1);
+  }
+
+  function drawShell(x, y, r, color, glow) {
+    if (glow > 0) halo(x, y, r, color, glow);
+    ctx.fillStyle = rgba(color);
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.85, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = rgba(mix(color, 0x04101c, 0.45));
+    ctx.lineWidth = 1;
+    for (let i = -2; i <= 2; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + i * r * 0.32, y - r * 0.8);
+      ctx.stroke();
+    }
+  }
+
+  function halo(x, y, r, color, strength) {
+    if (!bloomEnabled) return;
+    const rings = reduceMotion ? 1 : 3;
+    for (let i = rings; i >= 1; i -= 1) {
+      ctx.fillStyle = rgba(color, (0.05 + strength * 0.06) / i);
+      ctx.beginPath();
+      ctx.arc(x, y, Math.round(r * (1 + i * 0.55)), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // ------------------------------------------------------------ comet
+
+  const ballGlow = (x, y, r, strength = 1) => {
+    if (!bloomEnabled) return;
+    for (let i = 4; i >= 1; i -= 1) {
+      ctx.fillStyle = rgba(skin, (0.06 * strength) / i);
+      ctx.beginPath();
+      ctx.arc(x, y, Math.round(r * (1 + i * 0.9)), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
 
   function setBalls(balls) {
-    for (let i = 0; i < ballPool.length; i += 1) {
-      const slot = ballPool[i];
-      const ball = balls?.[i];
-      if (!ball || !ball.alive) {
-        slot.mesh.visible = false;
-        slot.glow.visible = false;
-        continue;
-      }
-      slot.mesh.visible = true;
-      const speed = Math.hypot(ball.vx, ball.vy);
-      slot.mesh.position.set(ball.x, ball.y, 1.15);
-      slot.mesh.rotation.z = Math.atan2(ball.vy, ball.vx);
-      slot.mesh.scale.set(ball.r * (1 + Math.min(0.9, speed * 0.03)), ball.r, ball.r);
-      slot.glow.visible = true;
-      slot.glow.position.set(ball.x, ball.y, 1.2);
-      const stretch = 1 + Math.min(1.6, speed * 0.09);
-      slot.glow.scale.set(ball.r * 5.5 * stretch, ball.r * 4.2, 1);
-      slot.glow.material.rotation = -Math.atan2(ball.vy, ball.vx);
+    for (const ball of balls ?? []) {
+      if (!ball.alive) continue;
+      const x = Math.round(artX(ball.x));
+      const y = Math.round(artY(ball.y));
+      const r = Math.max(2, Math.round(ball.r * scale));
+      ballGlow(x, y, r, 1.4);
+      // Dark rim first so the pearl pops against the reef, then the body
+      // and a hard highlight - the pixel-art read of a wet sphere.
+      ctx.fillStyle = rgba(0x04101c, 0.9);
+      ctx.beginPath();
+      ctx.arc(x, y, r + 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.4));
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x - Math.max(1, r - 2), y - Math.max(1, r - 2), 2, 2);
     }
   }
 
-  // ---------- particles ----------
-  const pGeo = new THREE.BufferGeometry();
-  const pPos = new Float32Array(MAX_PARTICLES * 3);
-  const pColor = new Float32Array(MAX_PARTICLES * 3);
-  const pSize = new Float32Array(MAX_PARTICLES);
-  const pAlpha = new Float32Array(MAX_PARTICLES);
-  pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
-  pGeo.setAttribute("aColor", new THREE.BufferAttribute(pColor, 3).setUsage(THREE.DynamicDrawUsage));
-  pGeo.setAttribute("aSize", new THREE.BufferAttribute(pSize, 1).setUsage(THREE.DynamicDrawUsage));
-  pGeo.setAttribute("aAlpha", new THREE.BufferAttribute(pAlpha, 1).setUsage(THREE.DynamicDrawUsage));
-  const pMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
-    blending: THREE.AdditiveBlending,
-    vertexShader: /* glsl */ `
-      attribute float aSize;
-      attribute vec3 aColor;
-      attribute float aAlpha;
-      varying vec3 vColor;
-      varying float vAlpha;
-      void main() {
-        vColor = aColor;
-        vAlpha = aAlpha;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = aSize * (260.0 / max(0.001, -mv.z));
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      varying vec3 vColor;
-      varying float vAlpha;
-      void main() {
-        vec2 c = gl_PointCoord - 0.5;
-        float a = smoothstep(0.5, 0.0, length(c));
-        gl_FragColor = vec4(vColor * a, a * vAlpha);
-      }
-    `,
-  });
-  const points = new THREE.Points(pGeo, pMat);
-  points.frustumCulled = false;
-  boardGroup.add(points);
+  // ------------------------------------------------------------ particles
 
   const parts = Array.from({ length: MAX_PARTICLES }, () => ({
-    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0.1, gravity: 0, drag: 0.96,
-    r: 0, g: 0, b: 0,
+    x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 1, gravity: 0, drag: 0.96, color: 0xffffff,
   }));
   let cursor = 0;
 
   function spawnParticle(o) {
     const p = parts[cursor];
     cursor = (cursor + 1) % MAX_PARTICLES;
-    p.x = o.x; p.y = o.y; p.z = o.z ?? 1.0;
-    p.vx = o.vx; p.vy = o.vy; p.vz = o.vz ?? 0;
+    p.x = o.x; p.y = o.y;
+    p.vx = o.vx; p.vy = o.vy;
     p.life = 0; p.max = o.life ?? 0.6;
     p.size = o.size ?? 0.12;
     p.gravity = o.gravity ?? 0;
     p.drag = o.drag ?? 0.94;
-    p.r = o.r; p.g = o.g; p.b = o.b;
+    p.color = o.color ?? 0xffffff;
   }
 
   function burst(x, y, color, { count = 14, speed = 5, life = 0.7, size = 0.14, gravity = -4, spread = Math.PI * 2 } = {}) {
-    const c = color instanceof THREE.Color ? color : new THREE.Color(color);
     const total = reduceMotion ? Math.ceil(count * 0.4) : count;
     for (let i = 0; i < total; i += 1) {
       const a = Math.random() * spread;
       const v = speed * (0.35 + Math.random() * 0.9);
       spawnParticle({
-        x, y, z: 1.0 + Math.random() * 0.3,
+        x, y,
         vx: Math.cos(a) * v + (Math.random() - 0.5) * 1.4,
         vy: Math.sin(a) * v + (Math.random() - 0.5) * 1.4,
         life: life * (0.5 + Math.random() * 0.8),
         size: size * (0.5 + Math.random()),
         gravity,
-        r: c.r * (1.5 + Math.random()), g: c.g * (1.5 + Math.random()), b: c.b * (1.5 + Math.random()),
+        color,
       });
     }
   }
 
-  function trail(ball, dt) {
+  function trail(ball) {
     if (!ball?.alive) return;
-    const speed = Math.hypot(ball.vx, ball.vy);
-    const motes = reduceMotion ? 2 : 5;
+    const motes = reduceMotion ? 1 : 3;
     for (let i = 0; i < motes; i += 1) {
       spawnParticle({
         x: ball.x + (Math.random() - 0.5) * ball.r * 1.6,
         y: ball.y + (Math.random() - 0.5) * ball.r * 1.6,
-        z: 1.05,
-        vx: -ball.vx * 0.1 + (Math.random() - 0.5) * 1.0,
-        vy: -ball.vy * 0.1 + (Math.random() - 0.5) * 1.0,
-        life: 0.5 + Math.random() * 0.45,
-        size: 0.16 + Math.min(0.18, speed * 0.01) + Math.random() * 0.06,
-        gravity: 0,
-        drag: 0.92,
-        r: skinColor.r * 3.0, g: skinColor.g * 2.2, b: skinColor.b * 1.6,
-      });
-    }
-    // An occasional bright ember so the tail has a hot core, not just haze.
-    if (!reduceMotion && Math.random() < 0.45) {
-      spawnParticle({
-        x: ball.x, y: ball.y, z: 1.1,
-        vx: -ball.vx * 0.16 + (Math.random() - 0.5) * 0.5,
-        vy: -ball.vy * 0.16 + (Math.random() - 0.5) * 0.5,
-        life: 0.85 + Math.random() * 0.4,
-        size: 0.09 + Math.random() * 0.07,
+        vx: -ball.vx * 0.12 + (Math.random() - 0.5) * 0.8,
+        vy: -ball.vy * 0.12 + (Math.random() - 0.5) * 0.8,
+        life: 0.45 + Math.random() * 0.4,
+        size: 0.1 + Math.random() * 0.08,
         gravity: 0,
         drag: 0.9,
-        r: skinColor.r * 4.0, g: skinColor.g * 2.8, b: skinColor.b * 2.0,
+        color: mix(skin, 0xffffff, Math.random() * 0.3),
       });
     }
   }
 
   function updateParticles(dt) {
-    for (let i = 0; i < MAX_PARTICLES; i += 1) {
-      const p = parts[i];
-      if (p.life >= p.max) {
-        pAlpha[i] = 0;
-        continue;
-      }
+    for (const p of parts) {
+      if (p.life >= p.max) continue;
       p.life += dt;
-      const k = Math.min(1, p.life / p.max);
       p.vy += p.gravity * dt;
       const drag = Math.pow(p.drag, dt * 60);
-      p.vx *= drag; p.vy *= drag; p.vz *= drag;
-      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-      pPos[i * 3] = p.x;
-      pPos[i * 3 + 1] = p.y;
-      pPos[i * 3 + 2] = p.z;
-      pColor[i * 3] = p.r;
-      pColor[i * 3 + 1] = p.g;
-      pColor[i * 3 + 2] = p.b;
-      pSize[i] = p.size;
-      pAlpha[i] = (1 - k) * (1 - k);
+      p.vx *= drag;
+      p.vy *= drag;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
     }
-    pGeo.attributes.position.needsUpdate = true;
-    pGeo.attributes.aColor.needsUpdate = true;
-    pGeo.attributes.aSize.needsUpdate = true;
-    pGeo.attributes.aAlpha.needsUpdate = true;
   }
 
-  // ---------- impact rings ----------
-  const MAX_RINGS = 24;
-  const ringMesh = new THREE.InstancedMesh(
-    new THREE.RingGeometry(0.82, 1, 28),
-    new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-    MAX_RINGS,
-  );
-  ringMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  ringMesh.frustumCulled = false;
-  ringMesh.renderOrder = 4;
-  boardGroup.add(ringMesh);
-  const ringSlots = Array.from({ length: MAX_RINGS }, () => ({ x: 0, y: 0, life: 1, max: 1, size: 0.4, color: new THREE.Color() }));
-  let ringCursor = 0;
-  tmpMatrix.makeScale(0, 0, 0);
-  for (let i = 0; i < MAX_RINGS; i += 1) {
-    ringMesh.setMatrixAt(i, tmpMatrix);
-    ringMesh.setColorAt(i, new THREE.Color(0, 0, 0));
+  function drawParticles() {
+    for (const p of parts) {
+      if (p.life >= p.max) continue;
+      const k = 1 - p.life / p.max;
+      const x = Math.round(artX(p.x));
+      const y = Math.round(artY(p.y));
+      const s = Math.max(1, Math.round(p.size * scale * 0.55));
+      ctx.fillStyle = rgba(p.color, k);
+      ctx.fillRect(x, y, s, s);
+    }
   }
-  ringMesh.instanceMatrix.needsUpdate = true;
-  ringMesh.instanceColor.needsUpdate = true;
+
+  // ------------------------------------------------------------ rings
+
+  const rings = Array.from({ length: MAX_RINGS }, () => ({ x: 0, y: 0, life: 1, max: 1, size: 0.4, color: 0xffffff }));
+  let ringCursor = 0;
 
   function ring(x, y, color, { size = 0.5, life = 0.35 } = {}) {
-    const slot = ringSlots[ringCursor];
+    const slot = rings[ringCursor];
     ringCursor = (ringCursor + 1) % MAX_RINGS;
-    slot.x = x; slot.y = y; slot.life = 0; slot.max = life; slot.size = size;
-    slot.color.set(color);
+    slot.x = x; slot.y = y; slot.life = 0; slot.max = life; slot.size = size; slot.color = color;
   }
 
   function updateRings(dt) {
-    for (let i = 0; i < MAX_RINGS; i += 1) {
-      const slot = ringSlots[i];
+    for (const slot of rings) if (slot.life < slot.max) slot.life = Math.min(slot.max, slot.life + dt);
+  }
+
+  function drawRings() {
+    for (const slot of rings) {
       if (slot.life >= slot.max) continue;
-      slot.life = Math.min(slot.max, slot.life + dt);
       const k = slot.life / slot.max;
-      const s = slot.size * (0.35 + k * 1.5);
-      tmpPos.set(slot.x, slot.y, 0.98);
-      tmpScale.set(s, s, 1);
-      tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
-      ringMesh.setMatrixAt(i, tmpMatrix);
-      ringMesh.setColorAt(i, tmpColor.copy(slot.color).multiplyScalar((1 - k) * 2.4));
+      const r = Math.round(slot.size * scale * (0.35 + k * 1.5));
+      ctx.strokeStyle = rgba(slot.color, (1 - k) * 0.9);
+      ctx.lineWidth = k < 0.4 ? 1 : 1;
+      ctx.beginPath();
+      ctx.arc(Math.round(artX(slot.x)), Math.round(artY(slot.y)), Math.max(1, r), 0, Math.PI * 2);
+      ctx.stroke();
     }
-    ringMesh.instanceMatrix.needsUpdate = true;
-    ringMesh.instanceColor.needsUpdate = true;
   }
 
-  // ---------- drain ----------
-  // The mouth of the vault: a brass lip with teeth and a soft well of light
-  // that flares as a comet falls toward it.
-  const drainGroup = new THREE.Group();
-  drainGroup.position.set(0, BOARD.minY - 0.32, 0.5);
-  boardGroup.add(drainGroup);
-  const drainLip = new THREE.Mesh(
-    new THREE.BoxGeometry(BOARD.maxX - BOARD.minX + 0.5, 0.05, 0.16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.9, 0.6, 0.25) }),
-  );
-  drainLip.position.y = -0.1;
-  drainGroup.add(drainLip);
-  const toothMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.75, 0.5, 0.2) });
-  for (let i = 0; i < 9; i += 1) {
-    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 4), toothMat);
-    tooth.position.set(-4.4 + i * 1.1, 0.02, 0);
-    drainGroup.add(tooth);
-  }
-  const drainGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTex,
-    color: new THREE.Color().setRGB(0.25, 0.5, 0.95),
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    transparent: true,
-    opacity: 0.4,
-  }));
-  drainGlow.position.set(0, 0.12, 0.2);
-  drainGlow.scale.set(10, 1.6, 1);
-  drainGroup.add(drainGlow);
+  // ------------------------------------------------------------ world chrome
 
-  // The vault gate: a sliding aperture on the drain. A comet that falls
-  // through it is recovered; it dims once the stage's catches are spent.
-  const gateGroup = new THREE.Group();
-  gateGroup.position.set(0, BOARD.minY + 0.18, 0.9);
-  gateGroup.visible = false;
-  boardGroup.add(gateGroup);
-  const gateMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(0.5, 1.6, 1.9),
-    transparent: true,
-    opacity: 0.95,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const gateRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.022, 8, 40), gateMat);
-  gateGroup.add(gateRing);
-  const gateInner = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.01, 6, 28), gateMat);
-  gateGroup.add(gateInner);
-  const gateGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTex,
-    color: new THREE.Color().setRGB(0.3, 0.9, 1.2),
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    transparent: true,
-    opacity: 0.5,
-  }));
-  gateGlow.scale.set(1.6, 1.2, 1);
-  gateGroup.add(gateGlow);
-
+  let gateX = 0;
+  let gateActive = true;
   function setGate(x, active) {
-    gateGroup.visible = true;
-    gateGroup.position.x = x;
-    gateMat.opacity = active ? 0.95 : 0.2;
-    gateGlow.material.opacity = active ? 0.5 : 0.1;
+    gateX = x;
+    gateActive = active;
   }
 
-  // ---------- post ----------
-  const triGeo = new THREE.BufferGeometry();
-  triGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+  function drawVaultWindow() {
+    const x0 = Math.round(artX(BOARD.minX - 0.55));
+    const x1 = Math.round(artX(BOARD.maxX + 0.55));
+    const y0 = Math.round(artY(BOARD.maxY + 0.55));
+    const y1 = Math.round(artY(BOARD.minY - 0.9));
 
-  const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    ctx.fillStyle = "rgba(3, 9, 16, 0.82)";
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
-  function pass(fragment, uniforms) {
-    const material = new THREE.ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: fragment,
-      uniforms,
-      depthTest: false,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(triGeo, material);
-    mesh.frustumCulled = false;
-    const s = new THREE.Scene();
-    s.add(mesh);
-    return { scene: s, uniforms };
+    // Depth lines: the vault is a water column with strata.
+    ctx.strokeStyle = "rgba(64, 122, 138, 0.10)";
+    ctx.lineWidth = 1;
+    for (let y = y0 + 6; y < y1; y += 14) {
+      ctx.beginPath();
+      ctx.moveTo(x0 + 1, y + 0.5);
+      ctx.lineTo(x1 - 1, y + 0.5);
+      ctx.stroke();
+    }
+    // Faint sonar rings around the middle.
+    ctx.strokeStyle = "rgba(87, 230, 216, 0.06)";
+    for (let i = 1; i <= 3; i += 1) {
+      ctx.beginPath();
+      ctx.arc(Math.round(cx), Math.round(cy - 0.4 * scale), Math.round(i * 2.1 * scale), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Porthole frame: bone rim with rivets and corner studs.
+    const bone = 0xc9b18c;
+    ctx.strokeStyle = rgba(bone);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0 - 1, y1 - y0 - 1);
+    ctx.strokeStyle = rgba(mix(bone, 0x04101c, 0.55));
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0 + 3.5, y0 + 3.5, x1 - x0 - 7, y1 - y0 - 7);
+
+    ctx.fillStyle = rgba(mix(bone, 0x04101c, 0.25));
+    for (let x = x0 + 8; x < x1 - 4; x += 12) {
+      ctx.fillRect(x, y0 + 2, 1, 1);
+      ctx.fillRect(x, y1 - 3, 1, 1);
+    }
+    for (let y = y0 + 8; y < y1 - 4; y += 12) {
+      ctx.fillRect(x0 + 2, y, 1, 1);
+      ctx.fillRect(x1 - 3, y, 1, 1);
+    }
+    for (const [sx, sy] of [[x0 + 2, y0 + 2], [x1 - 4, y0 + 2], [x0 + 2, y1 - 4], [x1 - 4, y1 - 4]]) {
+      ctx.fillRect(sx, sy, 3, 3);
+    }
   }
 
-  const size = new THREE.Vector2();
-  renderer.getDrawingBufferSize(size);
-  const sceneRT = new THREE.WebGLRenderTarget(size.x, size.y, {
-    type: targetType,
-    depthBuffer: true,
-    samples: renderer.capabilities.isWebGL2 ? 4 : 0,
-  });
-  // The scene target is upscaled as whole pixels, never filtered.
-  sceneRT.texture.minFilter = THREE.NearestFilter;
-  sceneRT.texture.magFilter = THREE.NearestFilter;
-  sceneRT.texture.generateMipmaps = false;
-  const brightRT = new THREE.WebGLRenderTarget(size.x / 2, size.y / 2, { type: targetType, depthBuffer: false });
-  const blurA = new THREE.WebGLRenderTarget(size.x / 2, size.y / 2, { type: targetType, depthBuffer: false });
-  const blurB = new THREE.WebGLRenderTarget(size.x / 2, size.y / 2, { type: targetType, depthBuffer: false });
+  function drawDrain() {
+    const y = Math.round(artY(BOARD.minY - 0.55));
+    const x0 = Math.round(artX(BOARD.minX - 0.55));
+    const x1 = Math.round(artX(BOARD.maxX + 0.55));
 
-  const brightPass = pass(BRIGHT_FRAG, {
-    tScene: { value: sceneRT.texture },
-    uThreshold: { value: threshold },
-    uKnee: { value: 0.55 },
-  });
-  const blurPass = pass(BLUR_FRAG, {
-    tInput: { value: brightRT.texture },
-    uDirection: { value: new THREE.Vector2(1 / (size.x / 2), 0) },
-  });
-  const composite = pass(COMPOSITE_FRAG, {
-    tScene: { value: sceneRT.texture },
-    tBloom: { value: blurB.texture },
-    uBloom: { value: bloom ? 1.35 : 0 },
-    uFlash: { value: 0 },
-    uExposure: { value: 1.12 },
-    uTime: { value: 0 },
-    uPixel: { value: 1 },
-    uPixelRes: { value: new THREE.Vector2(1, 1) },
-  });
+    // The abyss mouth: a black band with a jagged jaw.
+    ctx.fillStyle = "#01040a";
+    ctx.fillRect(x0, y + 3, x1 - x0, h - y);
+    ctx.fillStyle = rgba(0x0b1a28);
+    ctx.beginPath();
+    ctx.moveTo(x0, y + 6);
+    for (let x = x0; x <= x1; x += 5) {
+      ctx.lineTo(x, y + 3 + ((x / 5) % 2 ? 3 : 0));
+    }
+    ctx.lineTo(x1, y + 8);
+    ctx.lineTo(x0, y + 8);
+    ctx.closePath();
+    ctx.fill();
 
-  let bloomEnabled = bloom;
-  function setBloom(on) {
-    bloomEnabled = on;
-    composite.uniforms.uBloom.value = on ? 1.35 : 0;
+    // Rising bubbles in the mouth.
+    for (let i = 0; i < 10; i += 1) {
+      const bx = x0 + ((i * 37 + clock * 9) % (x1 - x0));
+      const by = y + 4 + ((i * 13 + clock * 14) % 26);
+      ctx.fillStyle = rgba(0x57e6d8, 0.18);
+      ctx.fillRect(Math.round(bx), Math.round(by), 1, 1);
+    }
+
+    // The gate: a sliding aperture that catches falling pearls.
+    const gx = Math.round(artX(gateX));
+    const gy = y + 1;
+    const glowK = gateActive ? 0.7 + Math.sin(clock * 4) * 0.2 : 0.15;
+    ctx.strokeStyle = rgba(gateActive ? 0x57e6d8 : 0x3a4d5c, glowK);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(gx, gy, Math.max(3, Math.round(0.42 * scale)), 0, Math.PI);
+    ctx.stroke();
+    ctx.strokeStyle = rgba(gateActive ? 0x9ff2e4 : 0x3a4d5c, glowK * 0.8);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(gx, gy, Math.max(2, Math.round(0.26 * scale)), 0, Math.PI);
+    ctx.stroke();
   }
 
-  // Pixel mode: the world renders into a low-res target and is upscaled as
-  // hard blocks; the DOM HUD above it stays crisp, which is what keeps the
-  // look deliberate rather than blurry.
-  let pixelated = true;
-  const pixelSize = () => Math.max(2, Math.round(window.innerWidth / 680));
-  function setPixel(on) {
-    pixelated = Boolean(on);
-    composite.uniforms.uPixel.value = pixelated ? 1 : 0;
-    resize();
-  }
-
-  function runPass(p, target) {
-    renderer.setRenderTarget(target);
-    renderer.render(p.scene, ortho);
-  }
-
-  // ---------- camera / aim ----------
   let aim = 0;
   let aiming = true;
-  const edgeL = new THREE.Vector3();
-  const edgeR = new THREE.Vector3();
-  let projected = false;
+  function setAim(x) { aim = x; }
+  function setAiming(on) { aiming = on; }
 
-  function projectEdges() {
-    edgeL.set(BOARD.minX + 0.45, BOARD.spawnY, 0.9).project(camera);
-    edgeR.set(BOARD.maxX - 0.45, BOARD.spawnY, 0.9).project(camera);
-    projected = true;
-  }
-
-  function aimFromScreen(px) {
-    if (!projected) projectEdges();
-    const w = window.innerWidth;
-    const lx = (edgeL.x * 0.5 + 0.5) * w;
-    const rx = (edgeR.x * 0.5 + 0.5) * w;
-    const t = Math.min(1, Math.max(0, (px - lx) / Math.max(1, rx - lx)));
-    return THREE.MathUtils.lerp(BOARD.minX + 0.45, BOARD.maxX - 0.45, t);
-  }
-
-  function setAim(x) {
-    aim = x;
-    launcher.position.x = x;
-    for (let i = 0; i < AIM_DOTS; i += 1) {
-      const t = (i + 1) * 0.045;
-      aimPositions[i * 3] = x;
-      aimPositions[i * 3 + 1] = BOARD.spawnY - 0.35 - 1.6 * t - 8.75 * t * t;
-      aimPositions[i * 3 + 2] = 0.6;
+  function drawLauncher() {
+    const x = Math.round(artX(aim));
+    const y = Math.round(artY(BOARD.spawnY + 0.45));
+    const sway = Math.round(Math.sin(clock * 1.6) * 1);
+    ctx.strokeStyle = rgba(0xc9b18c, 0.9);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x + sway, y, Math.max(3, Math.round(0.3 * scale)), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.6));
+    ctx.fillRect(x + sway - 1, y - 1, 2, 2);
+    // Two trailing tentacles, so the launcher reads as a living lure.
+    ctx.strokeStyle = rgba(0xc9b18c, 0.55);
+    for (let i = 1; i <= 4; i += 1) {
+      ctx.fillRect(x + sway + Math.round(Math.sin(clock * 2 + i) * i * 0.3), y - i * 2, 1, 1);
     }
-    aimGeo.attributes.position.needsUpdate = true;
   }
 
-  function setAiming(on) {
-    aiming = on;
-    launcher.visible = on;
-    aimArc.visible = on;
+  function drawAimArc() {
+    if (!aiming) return;
+    ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.25), 0.85);
+    for (let i = 1; i <= 14; i += 1) {
+      const t = i * 0.045;
+      const x = Math.round(artX(aim));
+      const y = Math.round(artY(BOARD.spawnY - 0.35 - 1.6 * t - 8.75 * t * t));
+      const s = i < 5 ? 2 : 1;
+      ctx.fillRect(x, y, s, s);
+    }
   }
 
-  const projVec = new THREE.Vector3();
-  function project(x, y, z = 0.9) {
-    projVec.set(x, y, z).project(camera);
-    return {
-      x: (projVec.x * 0.5 + 0.5) * window.innerWidth,
-      y: (-projVec.y * 0.5 + 0.5) * window.innerHeight,
-    };
+  let liveBalls = [];
+
+  /** Repel a background element from the nearest live pearl, in art px. */
+  function ballPush(x, y) {
+    let dx = 0;
+    let dy = 0;
+    let near = 0;
+    for (const ball of liveBalls) {
+      if (!ball?.alive) continue;
+      const bx = artX(ball.x);
+      const by = artY(ball.y);
+      const d = Math.hypot(x - bx, y - by);
+      if (d < 56 && d > 0.01) {
+        const k = (1 - d / 56) * 13;
+        dx += ((x - bx) / d) * k;
+        dy += ((y - by) / d) * k;
+        near = Math.max(near, 1 - d / 56);
+      }
+    }
+    return { dx, dy, near };
   }
 
-  // ---------- shake / flash ----------
+  function drawPlankton() {
+    for (let i = 0; i < 26; i += 1) {
+      const x = ((i * 97 + clock * 3 + Math.sin(clock * 0.5 + i) * 6) % w + w) % w;
+      const y = ((i * 53 + clock * 1.4) % h + h) % h;
+      const push = ballPush(x, y);
+      ctx.fillStyle = rgba(0x6fe7ff, 0.10 + 0.08 * Math.sin(clock + i) + push.near * 0.35);
+      ctx.fillRect(Math.round(x + push.dx), Math.round(y + push.dy), 1, 1);
+    }
+  }
+
+  function drawKelp() {
+    // Swaying silhouettes hugging the edges, two depths. Behind the porthole.
+    const calm = reduceMotion ? 0.25 : 1;
+    const strands = [
+      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: "#0a1f2b" },
+      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: "#14374a" },
+      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: "#0a1f2b" },
+      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: "#14374a" },
+    ];
+    const segs = 18;
+    for (const s of strands) {
+      ctx.fillStyle = s.color;
+      for (let i = 0; i < segs; i += 1) {
+        const u = i / segs;
+        const y = h - u * s.len;
+        const x = s.x + Math.sin(clock * s.speed * calm + u * 2.6) * s.amp * u;
+        ctx.fillRect(Math.round(x), Math.round(y), 3, Math.ceil(s.len / segs) + 1);
+        if (i % 4 === 1) {
+          const dir = i % 8 === 1 ? 1 : -1;
+          ctx.fillRect(Math.round(x + dir * 3), Math.round(y), 4, 1);
+          ctx.fillRect(Math.round(x + dir * 6), Math.round(y - 1), 2, 1);
+        }
+      }
+    }
+  }
+
+  function drawBubbles() {
+    for (let i = 0; i < 16; i += 1) {
+      const depth = (i % 3) + 1;
+      const speed = (6 + depth * 5) * (reduceMotion ? 0.3 : 1);
+      const x = ((i * 73 + Math.sin(clock * 0.4 + i) * 10) % w + w) % w;
+      const y = h - ((i * 61 + clock * speed) % (h + 30));
+      const push = ballPush(x, y);
+      if (push.near > 0.55) continue; // the pearl pops it
+      const size = depth;
+      ctx.fillStyle = rgba(0x9ff2e4, 0.12 + depth * 0.05);
+      ctx.fillRect(Math.round(x + push.dx), Math.round(y + push.dy), size, size);
+      ctx.fillStyle = rgba(0xbff8f0, 0.3);
+      ctx.fillRect(Math.round(x + push.dx), Math.round(y + push.dy), 1, 1);
+    }
+  }
+
+  function drawShimmer() {
+    // Caustic lines near the surface, three slow waves.
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 3; i += 1) {
+      const y = 18 + i * 16 + Math.sin(clock * 0.5 + i) * 4;
+      ctx.strokeStyle = rgba(0x9ff2e4, 0.045 + i * 0.01);
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 4) {
+        const yy = y + Math.sin(x * 0.05 + clock * (0.6 + i * 0.2)) * 2;
+        if (x === 0) ctx.moveTo(x, yy);
+        else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+  }
+
+  // ------------------------------------------------------------ shake / flash
+
   let shakeAmt = 0;
   let flashAmt = 0;
   let flashDecay = 4;
-  let reduceMotion = typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
-  function setReducedMotion(on) {
-    reduceMotion = Boolean(on) || (typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
-  }
-  function shake(amount) { shakeAmt = Math.max(shakeAmt, reduceMotion ? amount * 0.15 : amount); }
-  function flash(amount, decay = 4) { flashAmt = Math.max(flashAmt, reduceMotion ? amount * 0.5 : amount); flashDecay = decay; }
+  const shake = (amount) => { shakeAmt = Math.max(shakeAmt, reduceMotion ? amount * 0.15 : amount); };
+  const flash = (amount, decay = 4) => {
+    flashAmt = Math.max(flashAmt, reduceMotion ? amount * 0.5 : amount);
+    flashDecay = decay;
+  };
 
-  // ---------- resize ----------
-  function resize() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(w, h);
-    camera.aspect = w / h;
-    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const fitHeight = 8.2 / tan;
-    const fitWidth = 5.5 / (tan * camera.aspect);
-    camBase.z = Math.max(18.5, fitHeight, fitWidth);
-    camera.position.copy(camBase);
-    camera.updateProjectionMatrix();
-    projectEdges();
+  // ------------------------------------------------------------ frame
 
-    renderer.getDrawingBufferSize(size);
-    const pixel = pixelated ? pixelSize() : 1;
-    const rw = Math.max(1, Math.floor(window.innerWidth / pixel));
-    const rh = Math.max(1, Math.floor(window.innerHeight / pixel));
-    sceneRT.setSize(rw, rh);
-    brightRT.setSize(Math.max(1, Math.floor(rw / 2)), Math.max(1, Math.floor(rh / 2)));
-    blurA.setSize(Math.max(1, Math.floor(rw / 2)), Math.max(1, Math.floor(rh / 2)));
-    blurB.setSize(Math.max(1, Math.floor(rw / 2)), Math.max(1, Math.floor(rh / 2)));
-    composite.uniforms.uPixelRes.value.set(rw, rh);
-    blurPass.uniforms.uDirection.value.set(1 / Math.max(1, rw / 2), 0);
-  }
-  window.addEventListener("resize", resize);
-  resize();
-
-  // ---------- frame ----------
   let time = 0;
-  let dustClock = 0;
+
   function render(dt, balls) {
     time += dt;
-    backMat.uniforms.uTime.value = time;
-    composite.uniforms.uTime.value = time;
-
-    // Slow motes so the empty board still breathes.
-    dustClock += dt;
-    if (!reduceMotion && dustClock > 0.09) {
-      dustClock = 0;
-      spawnParticle({
-        x: (Math.random() - 0.5) * 9.4,
-        y: (Math.random() - 0.5) * 14,
-        z: Math.random() * 0.5,
-        vx: (Math.random() - 0.5) * 0.08,
-        vy: 0.1 + Math.random() * 0.18,
-        life: 2.5 + Math.random() * 2.5,
-        size: 0.03 + Math.random() * 0.035,
-        drag: 0.995,
-        r: 0.12, g: 0.16, b: 0.4,
-      });
-    }
-
-    stars.rotation.z += dt * 0.004;
-    nebula.position.x = Math.sin(time * 0.05) * 0.4;
-    pegClock = time;
-
+    clock = time;
+    liveBalls = balls ?? [];
     syncPegs(dt);
-    setBalls(balls ?? []);
-    for (const ball of balls ?? []) trail(ball, dt);
+    for (const ball of balls ?? []) trail(ball);
     updateParticles(dt);
     updateRings(dt);
 
-    // Armillary launcher: a bead orbits the rings while the instrument turns.
-    const orbit = time * 1.3;
-    bead.position.set(Math.cos(orbit) * 0.3, Math.sin(orbit) * 0.3, 0.02);
-    armRing.rotation.z = time * 0.4;
-
-    // The drain well flares as a comet falls toward it.
-    const nearDrain = (balls ?? []).reduce((m, b) => (b.alive ? Math.max(m, 1 - Math.max(0, (b.y - BOARD.minY) / 3.2)) : m), 0);
-    drainGlow.material.opacity = 0.3 + nearDrain * 0.7;
-    drainGlow.scale.set(10 + nearDrain * 2.5, 1.6 + nearDrain * 1.3, 1);
-
-    // Gate: two counter-rotating rings and a slow pulse.
-    gateRing.rotation.z = time * 0.9;
-    gateInner.rotation.z = -time * 1.5;
-    gateRing.scale.setScalar(1 + Math.sin(time * 4) * 0.06);
-
-    // Camera: subtle parallax follow plus shake.
-    const lead = balls?.find((b) => b.alive);
-    const targetX = lead ? lead.x * 0.05 : aim * 0.02;
-    const targetY = lead ? lead.y * 0.03 : 0;
     shakeAmt *= Math.exp(-dt * 8);
     flashAmt *= Math.exp(-dt * flashDecay);
-    camera.position.x += (camBase.x + targetX - camera.position.x) * Math.min(1, dt * 6) + (Math.random() - 0.5) * shakeAmt;
-    camera.position.y += (camBase.y + targetY - camera.position.y) * Math.min(1, dt * 6) + (Math.random() - 0.5) * shakeAmt;
-    camera.position.z = camBase.z;
-    camera.lookAt(lookAt.x, lookAt.y + (lead ? lead.y * 0.015 : 0), lookAt.z);
-    composite.uniforms.uFlash.value = flashAmt;
+    const sx = Math.round((Math.random() - 0.5) * shakeAmt * 18);
+    const sy = Math.round((Math.random() - 0.5) * shakeAmt * 11);
 
-    renderer.setRenderTarget(sceneRT);
-    renderer.clear();
-    renderer.render(scene, camera);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (backdrop) ctx.drawImage(backdrop, 0, 0);
+    else { ctx.fillStyle = "#03060c"; ctx.fillRect(0, 0, w, h); }
+    drawKelp();
+    drawBubbles();
+    drawPlankton();
+    drawShimmer();
 
-    if (bloomEnabled) {
-      runPass(brightPass, brightRT);
-      blurPass.uniforms.tInput.value = brightRT.texture;
-      blurPass.uniforms.uDirection.value.set(1 / (size.x / 2), 0);
-      runPass(blurPass, blurA);
-      blurPass.uniforms.tInput.value = blurA.texture;
-      blurPass.uniforms.uDirection.value.set(0, 1 / (size.y / 2));
-      runPass(blurPass, blurB);
-      blurPass.uniforms.tInput.value = blurB.texture;
-      blurPass.uniforms.uDirection.value.set(1 / (size.x / 2), 0);
-      runPass(blurPass, blurA);
-      blurPass.uniforms.tInput.value = blurA.texture;
-      blurPass.uniforms.uDirection.value.set(0, 1 / (size.y / 2));
-      runPass(blurPass, blurB);
+    ctx.save();
+    ctx.translate(sx, sy);
+    drawVaultWindow();
+    for (const peg of pegList) drawPeg(peg);
+    drawDrain();
+    drawLauncher();
+    drawAimArc();
+    setBalls(balls ?? []);
+    drawParticles();
+    drawRings();
+    ctx.restore();
+
+    if (flashAmt > 0.003) {
+      ctx.fillStyle = rgba(0xfff3dd, Math.min(0.6, flashAmt));
+      ctx.fillRect(0, 0, w, h);
     }
-    composite.uniforms.tBloom.value = bloomEnabled ? blurB.texture : brightRT.texture;
-    runPass(composite, null);
   }
+
+  // ------------------------------------------------------------ settings
+
+  function setBloom(on) { bloomEnabled = on; }
+  function setPixel(on) { pixelated = on; resize(); }
+  function setReducedMotion(on) {
+    reduceMotion = Boolean(on) || (typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
+  }
+  function setSkin(hex) { skin = hex; }
 
   function dispose() {
     window.removeEventListener("resize", resize);
-    renderer.dispose();
   }
 
+  window.addEventListener("resize", resize);
+  resize();
+
   return {
-    renderer, scene, camera, boardGroup,
-    setStage, syncPegs, setBalls, trail, burst, ring, shake, flash, setSkin,
-    setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose, setBloom, setPixel, setReducedMotion,
-    glowTex,
+    setStage, syncPegs, setBalls, trail, burst, ring, shake, flash,
+    setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose,
+    setBloom, setPixel, setReducedMotion, setSkin,
   };
 }

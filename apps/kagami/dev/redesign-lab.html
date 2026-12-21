@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KAGAMI · redesign lab (WS-9)</title>
+<style>
+  :root {
+    --ink0:#0b0a12; --ink1:#1b1526; --ink2:#2b1f3d; --plum0:#3d2a55; --plum1:#5a3f77;
+    --verm0:#7a1f2b; --verm1:#b8332f; --verm2:#e8503a;
+    --sakura1:#f4a7b9; --moon1:#8fa3c8; --moon2:#c9d8ee; --moon3:#f2f7ff;
+    --gold1:#a8752e; --gold2:#f2c14e; --jade2:#7fd6b2;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--ink0); color:var(--moon2); }
+  body { font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; display:flex; align-items:center; justify-content:center; padding:16px; }
+  #shell { display:flex; gap:18px; align-items:flex-start; max-width:100%; }
+  #stage { background:var(--ink1); border:1px solid var(--gold1); padding:6px; box-shadow:0 0 0 1px var(--ink0), 0 8px 30px rgba(0,0,0,.6); }
+  canvas { display:block; image-rendering:pixelated; image-rendering:crisp-edges; background:var(--ink0); }
+  #side { width:290px; max-width:36vw; }
+  h1 { font-size:13px; letter-spacing:.18em; margin:0 0 10px; color:var(--gold2); text-transform:uppercase; font-weight:600; }
+  h1 span { color:var(--verm2); }
+  .panel { border:1px solid var(--gold1); background:rgba(27,21,38,.85); padding:10px 12px; margin-bottom:10px; position:relative; }
+  .panel::before, .panel::after { content:""; position:absolute; width:4px; height:4px; background:var(--gold2); }
+  .panel::before { top:2px; left:2px; } .panel::after { bottom:2px; right:2px; }
+  .keys { display:grid; grid-template-columns:64px 1fr; gap:2px 8px; }
+  .keys b { color:var(--moon3); font-weight:600; } .keys span { color:var(--moon1); }
+  .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  button { font:inherit; color:var(--moon3); background:var(--ink2); border:1px solid var(--plum1); padding:3px 8px; cursor:pointer; }
+  button:hover { border-color:var(--gold2); color:var(--gold2); }
+  button.on { background:var(--verm0); border-color:var(--verm2); }
+  #status { white-space:pre-wrap; color:var(--moon1); font-size:11px; max-height:300px; overflow:auto; }
+  #status .ok { color:var(--jade2); } #status .bad { color:var(--verm2); } #status .gold { color:var(--gold2); }
+  .dim { color:var(--plum1); }
+</style>
+</head>
+<body>
+<div id="shell">
+  <div id="stage"><canvas id="game" width="480" height="270"></canvas></div>
+  <div id="side">
+    <h1>KAGAMI <span>· redesign lab</span></h1>
+    <div class="panel">
+      <div class="keys">
+        <b>WASD</b><span>move</span>
+        <b>J</b><span>light · chain</span>
+        <b>K</b><span>heavy · hold to charge</span>
+        <b>Shift</b><span>dash · dash-attack (J)</span>
+        <b>L</b><span>parry</span>
+        <b>F</b><span>flip · stance + mirror cancel</span>
+        <b>Space</b><span>Mirror Bloom (full Luster)</span>
+        <b>1 2 3 4</b><span>forms · waves · memories · rank</span>
+        <b>`</b><span>debug overlay</span>
+      </div>
+      <div class="row">
+        <button id="b-forms" class="on">Forms</button>
+        <button id="b-waves">Waves</button>
+        <button id="b-memories">Memories</button>
+        <button id="b-rank">Rank</button>
+      </div>
+      <div class="row">
+        <button id="b-draft">Force draft</button>
+        <button id="b-fixtures">Run fixtures</button>
+      </div>
+    </div>
+    <div class="panel"><div id="status">loading…</div></div>
+    <div class="panel dim" style="font-size:11px">
+      Real modules, mock world and art: js/combat, js/content and js/entities only.
+      Serve over http (ES modules).
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { Player, FRAME_DATA, PARRY_FRAMES } from '../js/combat/player.js';
+import { InputBuffer } from '../js/combat/input.js';
+import { Feel } from '../js/combat/feel.js';
+import { ComboTracker } from '../js/combat/combo.js';
+import { Encounter } from '../js/combat/encounter.js';
+import { WaveDirector, buildWavePlan, applyAffix } from '../js/combat/waves.js';
+import { MemoryBuild, draftChoices } from '../js/combat/memories.js';
+import { ParticleSystem } from '../js/entities/particles.js';
+import { enemyDefFor } from '../js/integration/enemies.js';
+import { Rng } from '../js/entities/rng.js';
+import { MEMORY_BY_ID, MEMORY_TAGS, MEMORY_TAG_ORDER, MEMORY_CAPSTONES } from '../js/content/memories.js';
+import { REGION_PACING } from '../js/content/pacing.js';
+import { runAll } from '../js/combat/fixtures.js';
+
+const params = new URLSearchParams(location.search);
+const SEED = Number(params.get('seed') ?? 7);
+const BOOT_PAUSED = params.has('step');
+let debug = params.has('debug');
+const rng = new Rng(SEED);
+const fxRng = new Rng(SEED + 101);
+
+function reportError(err) {
+  const msg = err && err.stack ? err.stack : String(err);
+  document.title = 'ERROR ' + String(err && err.message ? err.message : err);
+  const el = document.getElementById('status');
+  if (el) el.textContent = 'ERROR\n' + msg;
+}
+window.addEventListener('error', (e) => reportError(e.error ?? e.message));
+window.addEventListener('unhandledrejection', (e) => reportError(e.reason));
+
+const W = 480;
+const H = 270;
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const fxC = document.createElement('canvas'); fxC.width = W; fxC.height = H;
+const fxX = fxC.getContext('2d');
+const hudC = document.createElement('canvas'); hudC.width = W; hudC.height = H;
+const hudX = hudC.getContext('2d');
+for (const c of [ctx, fxX, hudX]) c.imageSmoothingEnabled = false;
+
+function fitCanvas() {
+  const maxW = Math.min(window.innerWidth - 380, window.innerHeight * (16 / 9) - 40);
+  const scale = Math.max(1, Math.min(4, Math.floor(Math.min(maxW / W, (window.innerHeight - 64) / H))));
+  canvas.style.width = W * scale + 'px';
+  canvas.style.height = H * scale + 'px';
+}
+window.addEventListener('resize', fitCanvas);
+
+const view = {
+  ctx,
+  camX: 0, camY: 0, clock: 0,
+  sx(x, y) { return 240 + (x - y) * 0.5 - this.camX; },
+  sy(x, y, z = 0) { return 150 + (x + y) * 0.25 - z - this.camY; },
+  toScreen(x, y, z = 0) { return { x: this.sx(x, y), y: this.sy(x, y, z) }; },
+};
+
+const particles = new ParticleSystem({ cap: 512, seed: SEED });
+const feel = new Feel({ particles, rng: fxRng, hooks: null });
+const combo = new ComboTracker();
+const world = {
+  layer: 'living',
+  bounds: { minX: -360, minY: -360, maxX: 360, maxY: 360 },
+  enemies: [], player: null,
+  feel, combo, particles, rng,
+  solidAt() { return false; },
+  flip() { this.layer = this.layer === 'living' ? 'reflection' : 'living'; return true; },
+  hooks: {},
+  respawn(pl) { pl.x = 0; pl.y = 90; pl.hp = pl.maxHp; pl.dead = false; },
+};
+feel.hooks = {
+  sfx(name) { lastSfx = name; sfxT = 0.7; },
+  checkpoint() {},
+  stageClear() {},
+};
+
+const player = new Player(world, { feel, combo, particles, rng, luster: 80 });
+world.player = player;
+const encounter = new Encounter({ world, player, feel, combo, particles, rng });
+const input = new InputBuffer({ buffer: 0.14 });
+let lastSfx = '';
+let sfxT = 0;
+
+const DUMMY = {
+  id: 'dummy', name: 'Training Dummy', hp: 99999, poise: 9999, speed: 0, turn: 1,
+  range: 0, spot: 0, radius: 10, height: 26, bw: 10, textTop: 30,
+  chipCol: '#f2c14e', col: '#a8752e', spirit: true, fear: 'blossom', combo: 0, attacks: [],
+};
+
+let scene = 'forms';
+let dummy = null;
+let director = null;
+let waveSpawned = [];
+let waveEvents = [];
+let draft = null;
+let memoryBuild = new MemoryBuild();
+memoryBuild.applyTo({ combo, player });
+let frame = 0;
+let manual = BOOT_PAUSED;
+
+function placePlayer(x, y) {
+  player.x = x; player.y = y;
+  player.vx = player.vy = 0;
+  player.kbx = player.kby = 0;
+  player.dirX = 1; player.dirY = 0;
+}
+
+function setupScene(name) {
+  scene = name;
+  encounter.reset();
+  feel.reset();
+  combo.reset();
+  particles.clear();
+  input.clear();
+  player.state = 'idle';
+  player.dead = false;
+  player.hp = player.maxHp;
+  player.inv = 0;
+  player.attackName = null;
+  player.mirrorWindow = 0;
+  player.execTarget = null;
+  player.luster = 80;
+  world.layer = 'living';
+  dummy = null;
+  director = null;
+  waveSpawned = [];
+  waveEvents = [];
+  draft = null;
+
+  if (name === 'forms') {
+    placePlayer(-20, 80);
+    dummy = encounter.spawn(DUMMY, 30, 10);
+  } else if (name === 'waves') {
+    placePlayer(0, 130);
+    startWaves('shrine');
+  } else if (name === 'memories') {
+    placePlayer(0, 100);
+    draft = draftChoices(new Rng(SEED), memoryBuild.ids, 3);
+  } else if (name === 'rank') {
+    placePlayer(0, 100);
+    dummy = encounter.spawn(DUMMY, 30, 30);
+  }
+  view.camX = (player.x - player.y) * 0.5;
+  view.camY = (player.x + player.y) * 0.25 - 10;
+  document.querySelectorAll('#side button[id^=b-]').forEach((b) => b.classList.toggle('on', b.id === 'b-' + name));
+  updateStatus();
+}
+
+function startWaves(regionId) {
+  const plan = buildWavePlan({ spawns: [] }, { regionId, rng, roomIndex: 3 });
+  director = new WaveDirector({
+    plan,
+    feel,
+    spawn: (s) => {
+      const tx = -90 + rng.range(0, 180);
+      const ty = -70 + rng.range(0, 140);
+      const e = encounter.spawn(enemyDefFor(s.type), tx, ty, { rise: 0.3 });
+      if (e && s.elite) applyAffix(e, s.affix, { hpMul: plan.pacing.eliteHp });
+      if (e) waveSpawned.push(e);
+      return e;
+    },
+    onWave: (wave, i) => waveEvents.push(`${i + 1}:${wave.label}${wave.elite ? '*' : ''}`),
+    onClear: () => waveEvents.push('clear'),
+  });
+  director.start();
+}
+
+// Mock art for the entities' draw() calls.
+const COL = {
+  sakura: '#f4a7b9', ink: '#8fa3c8', moon: '#f2f7ff', gold: '#f2c14e',
+  verm: '#b8332f', jade: '#7fd6b2', ink2: '#2b1f3d', plum: '#5a3f77',
+};
+function px(c, x, y, w, h, col) { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), w, h); }
+
+const ART = {
+  draw(kind, c, sx, sy, e, o = {}) {
+    if (kind === 'hina') return drawHina(c, sx, sy, e, o);
+    if (kind === 'dummy') return drawDummy(c, sx, sy, e, o);
+    return drawYokai(c, sx, sy, e, o);
+  },
+};
+
+function drawHina(c, sx, sy, e, o) {
+  const ink = o.form === 'ink';
+  const col = ink ? COL.ink : COL.sakura;
+  const bob = o.state === 'idle' ? Math.round(Math.sin(o.t * 5)) : 0;
+  c.save();
+  c.globalAlpha = o.alpha ?? 1;
+  c.translate(Math.round(sx), Math.round(sy) + bob);
+  px(c, -3, -5, 2, 5, COL.ink2);
+  px(c, 1, -5, 2, 5, COL.ink2);
+  px(c, -4, -11, 8, 6, ink ? COL.ink2 : '#33478f');
+  px(c, -3, -16, 6, 6, COL.moon);
+  px(c, -4, -16, 3, 7, ink ? COL.ink : COL.verm);
+  px(c, 1, -16, 3, 7, ink ? COL.ink : COL.verm);
+  px(c, -3, -22, 6, 6, COL.plum);
+  px(c, -2, -20, 4, 3, '#f0c6a8');
+  px(c, 2, -22, 1, 4, COL.moon);
+  px(c, -2, -19, 1, 1, '#0b0a12');
+  px(c, 1, -19, 1, 1, '#0b0a12');
+  const st = o.state;
+  if (st === 'attack') {
+    const fin = o.attack && (FRAME_DATA[o.attack]?.finisher || FRAME_DATA[o.attack]?.slam);
+    if (ink) {
+      for (let i = 0; i < 5; i++) px(c, 4 + i * 3, -14 - i, 3, 1, i % 2 ? COL.ink : COL.moon);
+    } else {
+      px(c, 3, -15, fin ? 11 : 8, 1, COL.moon);
+      px(c, 3, -14, fin ? 7 : 5, 1, COL.moon);
+    }
+  } else if (st === 'parry') {
+    px(c, 4, -16, 1, 5, COL.gold);
+    px(c, 5, -15, 2, 3, COL.moon);
+  } else if (st === 'flip') {
+    px(c, -8, -18, 2, 2, COL.moon);
+    px(c, 6, -10, 2, 2, COL.sakura);
+  } else if (st === 'execute') {
+    px(c, 4, -18, 12, 1, COL.gold);
+    px(c, 6, -17, 8, 1, COL.verm);
+  } else if (st === 'hurt') {
+    px(c, -5, -18, 2, 2, '#f0c6a8');
+  } else {
+    px(c, 3, -12, 1, 6, COL.moon1);
+  }
+  if (o.bloom) {
+    for (let i = 0; i < 6; i++) px(c, -10 + i * 4, -26 - (i % 2), 2, 1, i % 2 ? COL.sakura : COL.gold);
+  }
+  c.restore();
+}
+
+function drawDummy(c, sx, sy, e, o) {
+  c.save();
+  c.translate(Math.round(sx), Math.round(sy));
+  px(c, -1, -12, 2, 12, '#6b4a1f');
+  px(c, -7, -24, 14, 12, '#8a6a34');
+  px(c, -7, -24, 14, 1, '#a8752e');
+  px(c, -4, -20, 8, 1, COL.verm);
+  px(c, 2, -18, 2, 2, COL.gold);
+  if (e.state === 'stagger') {
+    px(c, -8, -30, 16, 2, COL.gold);
+    px(c, -2, -34, 4, 2, COL.gold);
+  }
+  c.restore();
+}
+
+function drawYokai(c, sx, sy, e, o) {
+  const def = e.def || {};
+  const kind = def.id || 'chochin';
+  c.save();
+  c.globalAlpha = o.alpha ?? 1;
+  c.translate(Math.round(sx), Math.round(sy));
+  if (o.dead) {
+    px(c, -8, -2, 16, 2, def.col || COL.verm);
+    px(c, -5, -4, 10, 2, '#1b1526');
+    c.restore();
+    return;
+  }
+  const wind = o.state === 'wind';
+  const flash = (o.flash || 0) > 0;
+  const body = flash ? COL.moon : (def.col || COL.verm);
+  if (kind === 'chochin') {
+    px(c, -4, -15, 8, 12, body);
+    px(c, -3, -16, 6, 2, COL.ink2);
+    px(c, -1, -11, 2, 3, wind ? COL.gold : COL.gold2);
+    px(c, -2, -3, 1, 3, COL.gold1); px(c, 2, -3, 1, 3, COL.gold1);
+  } else if (kind === 'kasa') {
+    for (let i = 0; i < 7; i++) px(c, -(1 + i), -16 + i, (1 + i) * 2, 1, i % 2 ? body : COL.verm0);
+    px(c, -2, -10, 5, 3, COL.moon);
+    px(c, 0, -10, 2, 3, COL.ink0);
+    px(c, 0, -4, 1, 4, COL.plum);
+  } else {
+    px(c, -7, -8, 10, 5, body);
+    px(c, 2, -10, 5, 4, body);
+    px(c, 5, -9, 1, 1, COL.moon);
+    px(c, -10, -6, 3, 1, COL.ink2);
+  }
+  if (wind) {
+    px(c, -2, -22, 4, 2, COL.verm2);
+  }
+  if (e.mirrorMark > 0) {
+    px(c, -2, -20, 5, 1, COL.moon);
+    px(c, -1, -21, 3, 3, COL.moon);
+    px(c, -2, -18, 5, 1, COL.moon);
+  }
+  if (e.elite) {
+    px(c, -6, -26, 13, 4, COL.verm0);
+    px(c, -5, -25, 11, 1, COL.verm2);
+    px(c, -1, -25, 3, 2, COL.gold);
+  }
+  // hp bar
+  if (e.hp < e.maxHp) {
+    const w = 16;
+    px(c, -w / 2 - 1, -30, w + 2, 4, COL.ink0);
+    px(c, -w / 2, -29, w, 2, COL.verm0);
+    px(c, -w / 2, -29, Math.max(0, Math.round((w * e.hp) / e.maxHp)), 2, COL.verm2);
+  }
+  c.restore();
+}
+
+// --- floor -----------------------------------------------------------------
+function drawFloor(c) {
+  for (let ty = -10; ty <= 10; ty++) {
+    for (let tx = -10; tx <= 10; tx++) {
+      const wx = tx * 32 + 16;
+      const wy = ty * 32 + 16;
+      const cx = view.sx(wx, wy);
+      const cy = view.sy(wx, wy, 0);
+      if (cx < -40 || cx > W + 40 || cy < -20 || cy > H + 20) continue;
+      const edge = Math.abs(tx) >= 9 || Math.abs(ty) >= 9;
+      const checker = (tx + ty) & 1;
+      c.fillStyle = edge ? '#141d3d' : checker ? '#1d2a5a' : '#1b2444';
+      for (let i = -8; i < 8; i++) {
+        const hw = (8 - Math.abs(i)) * 4;
+        c.fillRect(Math.round(cx - hw / 2), Math.round(cy + i), hw, 1);
+      }
+      if (!edge && checker) {
+        c.fillStyle = '#2b1f3d';
+        for (let i = -8; i < 0; i++) {
+          const hw = (8 - Math.abs(i)) * 2;
+          c.fillRect(Math.round(cx - hw), Math.round(cy + i), 1, 1);
+          c.fillRect(Math.round(cx + hw) - 1, Math.round(cy + i), 1, 1);
+        }
+      }
+    }
+  }
+}
+
+// --- fixed loop ------------------------------------------------------------
+const DT = 1 / 60;
+let acc = 0;
+let last = performance.now();
+
+function tick() {
+  frame++;
+  input.tick(DT);
+  const live = feel.tick(DT);
+  if (live) {
+    const sdt = DT * feel.timeScale();
+    combo.update(sdt);
+    player.update(sdt, input, world);
+    encounter.update(sdt, feel.clock);
+    particles.update(sdt, feel.time);
+    if (director && !director.done) {
+      let alive = 0;
+      for (const e of director.bodies) if (!e.dead) alive++;
+      director.update(DT, alive);
+    }
+  }
+  if (sfxT > 0) sfxT -= DT;
+  view.camX += ((player.x - player.y) * 0.5 - view.camX) * (1 - Math.exp(-6 * DT));
+  view.camY += ((player.x + player.y) * 0.25 - 10 - view.camY) * (1 - Math.exp(-6 * DT));
+}
+
+function loop(now) {
+  if (manual) return;
+  acc += Math.min(0.05, (now - last) / 1000);
+  last = now;
+  let n = 0;
+  while (acc >= DT && n < 4) { tick(); acc -= DT; n++; }
+  if (frame % 15 === 0) updateStatus();
+  render();
+  requestAnimationFrame(loop);
+}
+
+// --- font + hud ------------------------------------------------------------
+const FONT = {
+  A:[14,17,17,31,17,17,17],B:[30,17,17,30,17,17,30],C:[14,17,16,16,16,17,14],D:[30,17,17,17,17,17,30],
+  E:[31,16,16,30,16,16,31],F:[31,16,16,30,16,16,16],G:[14,17,16,23,17,17,15],H:[17,17,17,31,17,17,17],
+  I:[31,4,4,4,4,4,31],J:[7,2,2,2,2,18,12],K:[17,18,20,24,20,18,17],L:[16,16,16,16,16,16,31],
+  M:[17,27,21,21,17,17,17],N:[17,25,21,19,17,17,17],O:[14,17,17,17,17,17,14],P:[30,17,17,30,16,16,16],
+  Q:[14,17,17,17,21,18,13],R:[30,17,17,30,20,18,17],S:[15,16,16,14,1,1,30],T:[31,4,4,4,4,4,4],
+  U:[17,17,17,17,17,17,14],V:[17,17,17,17,17,10,4],W:[17,17,17,21,21,27,17],X:[17,17,10,4,10,17,17],
+  Y:[17,17,10,4,4,4,4],Z:[31,1,2,4,8,16,31],
+  0:[14,19,21,21,21,25,14],1:[4,12,4,4,4,4,14],2:[14,17,1,6,8,16,31],3:[30,1,1,14,1,1,30],
+  4:[2,6,10,18,31,2,2],5:[31,16,30,1,1,17,14],6:[6,8,16,30,17,17,14],7:[31,1,2,4,8,8,8],
+  8:[14,17,17,14,17,17,14],9:[14,17,17,15,1,2,12],
+  '!':[4,4,4,4,4,0,4],'?':[14,17,1,6,4,0,4],'-':[0,0,0,31,0,0,0],'+':[0,4,4,31,4,4,0],
+  '/':[1,2,2,4,8,8,16],'.':[0,0,0,0,0,6,6],':':[0,6,6,0,6,6,0],'×':[0,17,10,4,10,17,0],
+  '✦':[4,14,31,14,4,0,0],' ': [0,0,0,0,0,0,0],
+};
+function text(c, str, x, y, col = '#f2f7ff', scale = 1, align = 0) {
+  const s = String(str);
+  const width = s.length * 6 * scale - scale;
+  let cx = align === 1 ? Math.round(x - width / 2) : Math.round(x);
+  const cy = Math.round(y);
+  for (let i = 0; i < s.length; i++) {
+    const rows = FONT[s[i]] ?? FONT[s[i].toUpperCase()] ?? FONT[' '];
+    c.fillStyle = col;
+    for (let r = 0; r < 7; r++) {
+      const bits = rows[r];
+      if (!bits) continue;
+      for (let b = 0; b < 5; b++) if (bits & (16 >> b)) c.fillRect(cx + b * scale, cy + r * scale, scale, scale);
+    }
+    cx += 6 * scale;
+  }
+  return width;
+}
+
+const RANK_COL = { D: '#8fa3c8', C: '#7fd6b2', B: '#c9d8ee', A: '#f2c14e', S: '#e8503a' };
+
+function drawHud(c) {
+  // HP
+  const petals = 10;
+  const per = player.maxHp / petals;
+  for (let i = 0; i < petals; i++) {
+    const on = player.hp > i * per + 0.01;
+    const x = 12 + i * 8;
+    px(c, x + 1, 12, 2, 1, on ? COL.sakura : COL.plum);
+    px(c, x, 13, 4, 2, on ? COL.sakura : COL.ink2);
+    px(c, x + 1, 15, 2, 1, on ? '#c96f8a' : COL.ink1);
+  }
+  // Luster crescent
+  const full = player.luster >= player.maxLuster;
+  const dots = 18;
+  const lit = Math.round((player.luster / player.maxLuster) * dots);
+  for (let i = 0; i < dots; i++) {
+    const an = -Math.PI * 0.75 + (i / (dots - 1)) * Math.PI * 1.5;
+    const x = Math.round(112 + Math.cos(an) * 12);
+    const y = Math.round(20 + Math.sin(an) * 12);
+    if (i < lit) px(c, x, y, 2, 2, full ? (frame % 20 < 10 ? '#ffe6a1' : COL.gold) : COL.moon);
+    else px(c, x, y, 1, 1, COL.ink2);
+  }
+  text(c, 'LUSTER', 98, 36, full ? COL.gold : COL.moon1, 1);
+  // Rank
+  text(c, combo.rank, 444, 14, RANK_COL[combo.rank], 4, 1);
+  text(c, 'RANK', 444, 46, COL.moon1, 1, 1);
+  if (combo.combo > 0) text(c, combo.combo + ' HIT', 444, 54, COL.moon2, 1, 1);
+  if (combo.bloomActive) {
+    px(c, 396, 64, 96, 12, 'rgba(11,10,18,0.8)');
+    text(c, 'BLOOM', 402, 66, '#ffd3dd', 1);
+    px(c, 444, 68, 42, 3, COL.ink2);
+    px(c, 444, 68, Math.round(42 * combo.bloomK), 3, COL.sakura);
+  }
+  // Form + chain
+  const form = player.formDef;
+  px(c, 12, 232, 100, 13, 'rgba(11,10,18,0.7)');
+  px(c, 14, 235, 5, 5, form.id === 'ink' ? COL.ink : COL.sakura);
+  text(c, form.name.toUpperCase(), 22, 234, form.id === 'ink' ? COL.moon2 : COL.sakura, 1);
+  text(c, world.layer === 'living' ? 'LIVING' : 'REFLECTION', 12, 248, world.layer === 'living' ? COL.sakura : COL.jade, 1);
+  if (player.mirrorWindow > 0) {
+    px(c, 12, 258, 100, 2, COL.ink2);
+    px(c, 12, 258, Math.round(100 * Math.min(1, player.mirrorWindow / (20 / 60))), 2, COL.gold);
+    text(c, 'MIRROR CANCEL', 12, 261, COL.gold, 1);
+  }
+  // Memory tags
+  let mx = 124;
+  for (const tag of MEMORY_TAG_ORDER) {
+    const t = MEMORY_TAGS[tag];
+    const n = memoryBuild.tagCount(tag);
+    px(c, mx, 233, 5, 5, n ? t.col : COL.plum);
+    text(c, String(n), mx + 7, 233, memoryBuild.capstone(tag) ? COL.gold : n ? COL.moon2 : COL.plum, 1);
+    if (memoryBuild.capstone(tag)) px(c, mx + 7, 239, 3, 1, COL.gold);
+    mx += 22;
+  }
+  // Wave state
+  if (director) {
+    px(c, 330, 232, 140, 22, 'rgba(11,10,18,0.7)');
+    text(c, `WAVE ${Math.max(1, director.index + 1)}/${director.waveCount}${director.done ? ' · CLEAR' : ''}`, 336, 234, COL.gold, 1);
+    text(c, waveEvents.join('  ').slice(0, 30), 336, 243, COL.moon1, 1);
+  }
+  // Draft overlay
+  if (draft) {
+    px(c, 0, 0, W, H, 'rgba(11,10,18,0.9)');
+    text(c, 'A MEMORY SURFACES', 240, 22, COL.moon, 2, 1);
+    text(c, 'FORCED DRAFT · ARROWS + J', 240, 40, COL.gold, 1, 1);
+    for (let i = 0; i < draft.length; i++) {
+      const m = draft[i];
+      const tag = MEMORY_TAGS[m.tag];
+      const x = 56 + i * 128;
+      const y = 60;
+      px(c, x, y, 118, 130, 'rgba(27,21,38,0.96)');
+      px(c, x, y, 118, 1, COL.gold1);
+      px(c, x, y + 129, 118, 1, COL.gold1);
+      px(c, x, y, 1, 130, COL.gold1);
+      px(c, x + 117, y, 1, 130, COL.gold1);
+      px(c, x + 6, y + 7, 8, 8, tag.col);
+      text(c, tag.name.toUpperCase(), x + 18, y + 8, tag.col, 1);
+      text(c, m.name.toUpperCase(), x + 6, y + 24, COL.moon, 1);
+      let line = '';
+      let ly = y + 40;
+      for (const word of String(m.text).split(' ')) {
+        const test = line ? line + ' ' + word : word;
+        if (test.length > 18 && line) { text(c, line, x + 6, ly, COL.moon1, 1); ly += 10; line = word; }
+        else line = test;
+      }
+      if (line) text(c, line, x + 6, ly, COL.moon1, 1);
+      const have = memoryBuild.tagCount(m.tag);
+      for (let p = 0; p < 3; p++) px(c, x + 6 + p * 8, y + 110, 5, 5, p < have ? tag.col : COL.ink2);
+      text(c, have >= 3 ? 'CAPSTONE' : `${have}/3`, x + 32, y + 110, have >= 3 ? COL.gold : COL.moon1, 1);
+      if (i === draftCursor) px(c, x + 55, y + 134, 8, 3, COL.verm);
+    }
+  }
+  // Banner + world text
+  if (feel.banner.active) {
+    const b = feel.banner;
+    const w = Math.max(b.word.length * 12 + 20, 120);
+    const h = b.sub ? 32 : 20;
+    px(c, 240 - w / 2, 78, w, h, 'rgba(11,10,18,0.82)');
+    px(c, 240 - w / 2, 78, w, 1, COL.gold1);
+    text(c, b.word, 240, 84, COL.moon, 2, 1);
+    if (b.sub) text(c, b.sub, 240, 98, COL.gold, 1, 1);
+  }
+  for (const t of feel.texts) {
+    if (!t.active || !t.target) continue;
+    const tg = t.target;
+    const top = tg.textTop ?? tg.height ?? 20;
+    const s = view.toScreen(tg.x, tg.y, (tg.z || 0) + top);
+    const k = t.t / t.life;
+    const lane = t.kind === 'dmg' ? 10 + t.line * 9 : 24 + t.line * 8;
+    const x = Math.round(s.x) + (t.kind === 'dmg' ? t.drift : 0);
+    const y = Math.round(s.y) - lane - k * 10;
+    text(c, t.str, x, y, t.col, t.kind === 'dmg' && t.str.includes('✦') ? 2 : 1, 0);
+  }
+  if (sfxT > 0 && lastSfx) text(c, 'SFX ' + lastSfx.toUpperCase(), 468, 208, COL.plum, 1, 1);
+}
+
+function drawDebug(c) {
+  text(c, `PARTS ${particles.count}  HITSTOP ${feel.hitstop.toFixed(2)}  FORM ${player.form}  HITS ${player.chainHits}`, 12, 40, COL.gold, 1);
+  text(c, `MIRROR ${player.mirrorWindow.toFixed(2)}  BLOOM ${combo.bloomActive ? combo.bloomT.toFixed(1) : '-'}`, 12, 50, COL.moon1, 1);
+  for (const e of encounter.enemies) {
+    const s = view.toScreen(e.x, e.y, 0);
+    text(c, `${e.state}${e.affix ? ':' + e.affix : ''}${e.mirrorMark > 0 ? ':MARK' : ''}`, Math.round(s.x), Math.round(s.y) - 40, COL.jade, 1, 1);
+  }
+}
+
+function render() {
+  view.ctx = ctx;
+  view.clock = feel.clock;
+  ctx.clearRect(0, 0, W, H);
+  drawFloor(ctx);
+  encounter.draw(view, ART);
+  fxX.clearRect(0, 0, W, H);
+  particles.draw(fxX, view, 'hot');
+  particles.draw(fxX, view, 'cool');
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(fxC, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  hudX.clearRect(0, 0, W, H);
+  drawHud(hudX);
+  if (debug) drawDebug(hudX);
+  ctx.drawImage(hudC, 0, 0);
+  feel.drawFlash(ctx, W, H);
+}
+
+// --- input -----------------------------------------------------------------
+const KEYMAP = {
+  KeyJ: 'light', KeyK: 'heavy', ShiftLeft: 'dash', ShiftRight: 'dash', KeyL: 'parry',
+  KeyI: 'cast1', KeyO: 'cast2', KeyP: 'cast3', KeyF: 'flip', Space: 'ultimate',
+};
+const moveKeys = new Set();
+function updateAxis() {
+  let ax = 0, ay = 0;
+  if (moveKeys.has('KeyA') || moveKeys.has('ArrowLeft')) ax -= 1;
+  if (moveKeys.has('KeyD') || moveKeys.has('ArrowRight')) ax += 1;
+  if (moveKeys.has('KeyW') || moveKeys.has('ArrowUp')) ay -= 1;
+  if (moveKeys.has('KeyS') || moveKeys.has('ArrowDown')) ay += 1;
+  input.setAxis(ax, ay);
+}
+window.addEventListener('keydown', (e) => {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Backquote' && !e.repeat) { debug = !debug; return; }
+  if (e.code === 'Digit1') { setupScene('forms'); return; }
+  if (e.code === 'Digit2') { setupScene('waves'); return; }
+  if (e.code === 'Digit3') { setupScene('memories'); return; }
+  if (e.code === 'Digit4') { setupScene('rank'); return; }
+  if (['KeyA', 'KeyD', 'KeyW', 'KeyS', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) {
+    moveKeys.add(e.code); updateAxis(); return;
+  }
+  const a = KEYMAP[e.code];
+  if (!a) return;
+  if (!e.repeat) input.press(a);
+  input.hold(a, true);
+});
+window.addEventListener('keyup', (e) => {
+  moveKeys.delete(e.code);
+  updateAxis();
+  const a = KEYMAP[e.code];
+  if (a) input.release(a);
+});
+window.addEventListener('blur', () => { moveKeys.clear(); input.releaseAll(); input.setAxis(0, 0); });
+
+// Draft cursor is driven with the same buffered taps.
+let draftCursor = 0;
+
+// --- panel -----------------------------------------------------------------
+const statusEl = document.getElementById('status');
+function updateStatus() {
+  const lines = [];
+  lines.push(`scene   ${scene}`);
+  lines.push(`form    ${player.formDef.name}${player.mirrorWindow > 0 ? ' · MIRROR CANCEL' : ''}`);
+  lines.push(`rank    ${combo.rank} (${combo.combo})${combo.bloomActive ? ' · BLOOM ' + combo.bloomT.toFixed(1) : ''}`);
+  lines.push(`luster  ${Math.round(player.luster)}/${player.maxLuster}`);
+  lines.push(`memories ${memoryBuild.ids.length} · tags ${MEMORY_TAG_ORDER.map((t) => t + memoryBuild.tagCount(t)).join(' ')}`);
+  if (memoryBuild.capstones.length) lines.push(`capstone ${memoryBuild.capstones.join(', ')}`);
+  if (director) lines.push(`waves   ${Math.max(1, director.index + 1)}/${director.waveCount} · ${director.done ? 'clear' : 'live'} · elite ${director.plan.waves.some((w) => w.elite) ? 'yes' : 'no'}`);
+  if (draft) lines.push(`draft   ${draft.map((m) => m.id).join(' · ')}`);
+  statusEl.textContent = lines.join('\n');
+}
+
+document.getElementById('b-forms').addEventListener('click', () => setupScene('forms'));
+document.getElementById('b-waves').addEventListener('click', () => setupScene('waves'));
+document.getElementById('b-memories').addEventListener('click', () => setupScene('memories'));
+document.getElementById('b-rank').addEventListener('click', () => setupScene('rank'));
+document.getElementById('b-draft').addEventListener('click', () => {
+  draft = draftChoices(new Rng(SEED + frame), memoryBuild.ids, 3);
+  draftCursor = 0;
+  updateStatus();
+});
+document.getElementById('b-fixtures').addEventListener('click', () => {
+  const out = runAll();
+  statusEl.innerHTML = `<span class="${out.pass ? 'ok' : 'bad'}">${out.pass ? 'PASS' : 'FAIL'} ${out.passed}/${out.total}</span>\n`
+    + out.results.map((r) => `<span class="${r.pass ? 'ok' : 'bad'}">${r.pass ? '✓' : '✗'}</span> ${r.name}`).join('\n');
+});
+
+// --- public hooks ----------------------------------------------------------
+window.__game = {
+  get player() { return player; },
+  get encounter() { return encounter; },
+  get director() { return director; },
+  get draft() { return draft; },
+  get scene() { return scene; },
+  get frame() { return frame; },
+  get memoryBuild() { return memoryBuild; },
+  world, view, input, feel, combo, particles,
+  L: world,
+  press(a) { input.press(a); },
+  hold(a, on = true) { input.hold(a, on); },
+  release() { input.releaseAll(); input.setAxis(0, 0); },
+  axis(x, y) { input.setAxis(x, y); },
+  setScene: setupScene,
+  spawn(type, x, y) { return encounter.spawn(type, x, y); },
+  addMemory(id) { memoryBuild.add(id); memoryBuild.applyTo({ combo, player }); updateStatus(); },
+  clearMemories() { memoryBuild.clear(); memoryBuild.applyTo({ combo, player }); },
+  forceDraft(seed = SEED) { draft = draftChoices(new Rng(seed), memoryBuild.ids, 3); draftCursor = 0; return draft; },
+  pickDraft() {
+    if (!draft) return null;
+    const m = draft[draftCursor];
+    memoryBuild.add(m.id);
+    memoryBuild.applyTo({ combo, player });
+    draft = null;
+    updateStatus();
+    return m;
+  },
+  set(o = {}) {
+    if (o.hp !== undefined) player.hp = o.hp;
+    if (o.luster !== undefined) player.luster = o.luster;
+    if (o.layer) world.layer = o.layer;
+    if (o.rank) { while (combo.rankIndex < 4) combo.add(30); }
+    if (o.debug !== undefined) debug = o.debug;
+  },
+  resume() { manual = false; last = performance.now(); acc = 0; requestAnimationFrame(loop); },
+  pause() { manual = true; },
+  fixtures: runAll,
+};
+
+window.__step = (n = 1) => {
+  manual = true;
+  for (let i = 0; i < n; i++) tick();
+  render();
+  updateStatus();
+  return {
+    frame, scene,
+    player: { state: player.state, form: player.form, hp: Math.round(player.hp), luster: Math.round(player.luster), mirror: Math.round(player.mirrorWindow * 100) / 100, attack: player.attackName },
+    rank: combo.rank,
+    bloom: combo.bloomActive,
+    layer: world.layer,
+    enemies: encounter.enemies.filter((e) => !e.dead).length,
+    elite: encounter.enemies.filter((e) => e.elite && !e.dead).length,
+    wave: director ? Math.max(1, director.index + 1) : null,
+    waves: director ? director.waveCount : null,
+    directorDone: director ? director.done : null,
+    particles: particles.count,
+  };
+};
+
+// --- boot ------------------------------------------------------------------
+fitCanvas();
+setupScene(params.get('scene') === 'waves' ? 'waves' : params.get('scene') === 'memories' ? 'memories' : params.get('scene') === 'rank' ? 'rank' : 'forms');
+render();
+if (!BOOT_PAUSED) requestAnimationFrame(loop);
+
+// --- ?auto=forms|waves|memories|rank|all ------------------------------------
+function runAuto(mode = 'all') {
+  const checks = [];
+  const lines = [];
+  const check = (name, pass, detail) => {
+    checks.push({ name, pass, detail });
+    lines.push((pass ? 'PASS ' : 'FAIL ') + name + (detail !== undefined ? '  ' + JSON.stringify(detail) : ''));
+  };
+  const fx = runAll();
+  check('fixtures ' + fx.passed + '/' + fx.total, fx.pass);
+
+  const run = (name, fn) => { if (mode === 'all' || mode === name) fn(); };
+
+  run('forms', () => {
+    setupScene('forms');
+    __step(2);
+    const sakura = player.form;
+    input.press('light');
+    __step(10);
+    const sakuraAttack = player.attackName;
+    // Mirror cancel out of the swing.
+    input.press('flip');
+    __step(2);
+    const mirror = player.mirrorWindow > 0;
+    const ink = player.form;
+    // Ink chain.
+    __step(14);
+    input.press('light');
+    __step(12);
+    const inkAttack = player.attackName;
+    check('sakura form opens with light1', sakura === 'sakura' && sakuraAttack === 'light1', { sakura, sakuraAttack });
+    check('mirror cancel opens a window and swaps to ink', mirror && ink === 'ink', { mirror, ink });
+    check('ink form uses the ink chain', String(inkAttack).startsWith('ink'), { inkAttack });
+    // Flip through the dummy marks it (wait out the flip cooldown first).
+    __step(40);
+    player.x = dummy.x - 8; player.y = dummy.y;
+    player.luster = player.maxLuster;
+    input.press('flip');
+    __step(6);
+    check('flip-through marks the dummy', dummy.mirrorMark > 0, { mark: dummy.mirrorMark });
+  });
+
+  run('waves', () => {
+    setupScene('waves');
+    for (let i = 0; i < 400 && director && !director.done; i++) {
+      // The bot clears each wave as it arrives.
+      for (const e of waveSpawned) e.dead = true;
+      __step(1);
+    }
+    check('waves ran a multi-wave plan and cleared', director && director.done && director.waveCount >= 2, { done: director?.done, waves: director?.waveCount });
+    check('an elite appeared', waveSpawned.some((e) => e.elite), { elites: waveSpawned.filter((e) => e.elite).map((e) => e.affix) });
+  });
+
+  run('memories', () => {
+    memoryBuild.clear();
+    memoryBuild.add('foxfire-edge');
+    memoryBuild.add('paper-storm');
+    memoryBuild.add('petal-dance');
+    memoryBuild.applyTo({ combo, player });
+    const cap = memoryBuild.capstone('petal');
+    const forced = __game.forceDraft(13);
+    const tags = new Set(forced.map((m) => m.tag));
+    check('three Petal memories open the capstone', cap && memoryBuild.tagCount('petal') === 3, memoryBuild.tags);
+    check('a forced draft offers 3 spread tags', forced.length === 3 && tags.size >= 2, { forced: forced.map((m) => m.id) });
+  });
+
+  run('rank', () => {
+    setupScene('rank');
+    for (let i = 0; i < 30; i++) { combo.add(1); __step(1); }
+    const atS = combo.rank;
+    const bloom = combo.bloomActive;
+    combo.drop(1);
+    const dropped = combo.rank;
+    check('rank S opens Bloom, a hit drops it', atS === 'S' && bloom && dropped === 'A', { atS, bloom, dropped });
+    // Execution on the staggered dummy.
+    player.hp = player.maxHp - 20;
+    dummy.stagger(2);
+    player.x = dummy.x - 20; player.y = dummy.y;
+    player.dirX = 1; player.dirY = 0;
+    const hp0 = player.hp;
+    input.press('heavy');
+    __step(45);
+    check('execution heals and finishes', player.state === 'execute' && player.hp > hp0, { state: player.state, hp0, hp: player.hp });
+  });
+
+  const allPass = checks.every((c) => c.pass);
+  document.title = (allPass ? 'PASS' : 'FAIL') + ' auto ' + mode;
+  statusEl.innerHTML = lines.join('\n');
+  window.__auto = { mode, pass: allPass, checks };
+  return window.__auto;
+}
+window.__autoRun = runAuto;
+if (params.has('auto')) runAuto(params.get('auto') || 'all');
+</script>
+</body>
+</html>

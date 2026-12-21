@@ -1194,10 +1194,38 @@ kbd {
 .poster-foot {
   display: grid;
   grid-template-columns: 1fr auto;
-  grid-template-areas: "launch sound" "best best";
+  grid-template-areas: "modes modes" "launch sound" "best best";
   gap: 8px;
   align-items: center;
   margin-top: 12px;
+}
+
+/* Mode picker: Descent / Survival / Zen. */
+.mode-row { grid-area: modes; display: flex; justify-content: center; gap: 6px; }
+.mode-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--dim);
+  font: 700 10px/1 var(--font);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.mode-btn:hover { color: var(--ink); border-color: var(--accent); }
+.mode-btn.is-on { color: #0b0f14; background: var(--accent); border-color: var(--accent); }
+.mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Weather fog layer, driven by the director (below the HUD). */
+.weather {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.4s linear;
+  background: radial-gradient(ellipse at 50% 30%, rgba(214, 226, 240, 0.4), rgba(188, 203, 220, 0.68));
 }
 
 .btn-launch { grid-area: launch; width: 100%; font-size: 17px; padding: 15px 24px; }
@@ -1235,7 +1263,7 @@ kbd {
   .wordmark { font-size: clamp(36px, 6vw, 56px); }
   .flyer-rail .card-flyer { flex-basis: 100px; }
   .map-rail .card-map { flex-basis: 140px; }
-  .map-art { height: 26px; }
+  .map-art { height: 20px; }
   .poster .menu-level { margin-bottom: 8px; }
   .poster-foot { gap: 6px; }
   .controls-hint { margin-top: 6px; }
@@ -1385,6 +1413,51 @@ kbd {
 }
 .prox-mult { font: 800 13px/1 var(--mono); letter-spacing: 0.02em; color: var(--accent); }
 .prox-label { opacity: 0.75; font-size: 9px; }
+
+/* Style rank: a letter badge with progress to the next rank. */
+.style-rank {
+  --rank: #8fa3b8;
+  position: absolute;
+  left: 50%;
+  bottom: calc(16% + 70px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px 3px 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 16, 24, 0.5);
+}
+.style-rank-letter {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--rank);
+  color: #0b0f14;
+  font: 900 12px/1 var(--mono);
+}
+.style-rank-track {
+  width: 42px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.style-rank-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: var(--rank);
+  transition: width 0.12s linear;
+}
+.style-rank.rank-C { --rank: #7fd4ff; }
+.style-rank.rank-B { --rank: #9dff9d; }
+.style-rank.rank-A { --rank: #ffc86a; }
+.style-rank.rank-S { --rank: #ff6b4d; }
+.style-rank.rank-S .style-rank-letter { box-shadow: 0 0 14px rgba(255, 107, 77, 0.8); }
 
 /* Run highlights: best trick, chain, lines, avalanche ride. */
 .over-highlights {

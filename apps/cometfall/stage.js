@@ -15,17 +15,17 @@ export const PEG_R = 0.19;
 export const STAGE_NAMES = [
   "The Shallows",
   "Glass Reef",
-  "Ember Drift",
-  "Prism Hollow",
-  "The Warden's Eye",
-  "Deep Vault",
-  "Hollow Choir",
-  "The Long Fall",
+  "Kelp Cathedral",
+  "Lantern Garden",
+  "The Leviathan's Eye",
+  "The Trench",
+  "Bone Reef",
+  "The Long Sink",
 ];
 
 export function stageName(index) {
   if (index <= STAGE_NAMES.length) return STAGE_NAMES[index - 1];
-  return `Vault ${index - STAGE_NAMES.length + 1}`;
+  return `Abyss ${index - STAGE_NAMES.length + 1}`;
 }
 
 /** Mulberry32 - small, fast, seedable. */

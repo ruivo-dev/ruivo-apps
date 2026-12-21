@@ -11,6 +11,7 @@
 </head>
 <body>
   <canvas id="game" aria-label="Summit Rush game canvas"></canvas>
+  <div id="weather" class="weather" aria-hidden="true"></div>
 
   <div id="hud" class="hud hidden">
     <div class="hud-bar">
@@ -45,6 +46,7 @@
     <div id="hint" class="hint hidden" aria-live="polite"></div>
     <div id="skim" class="skim hidden" aria-hidden="true">Ground effect</div>
     <div id="prox" class="prox hidden" aria-hidden="true"><span id="prox-mult" class="prox-mult">×1.0</span><span class="prox-label">Low line</span></div>
+    <div id="style-rank" class="style-rank hidden" aria-hidden="true"><span id="style-rank-letter" class="style-rank-letter">D</span><span class="style-rank-track"><span id="style-rank-fill" class="style-rank-fill"></span></span></div>
     <div id="combo" class="combo hidden"><span id="combo-value" class="combo-value">×2</span><span class="combo-label">combo</span></div>
     <div id="ring-flash" class="ring-flash" aria-live="polite" aria-atomic="true"></div>
     <div class="hud-xp" aria-hidden="true">
@@ -88,6 +90,11 @@
       </div>
 
       <footer class="poster-foot">
+        <div class="mode-row" role="group" aria-label="Game mode">
+          <button class="mode-btn is-on" data-mode="descent" type="button">Descent</button>
+          <button class="mode-btn" data-mode="survival" type="button">Survival</button>
+          <button class="mode-btn" data-mode="zen" type="button">Zen</button>
+        </div>
         <button id="btn-start" class="btn btn-launch">Launch ↟</button>
         <button id="btn-sound" class="icon-btn icon-sound" aria-pressed="true" aria-label="Toggle sound">♪</button>
         <p id="start-best" class="best">No runs yet - set the first mark.</p>

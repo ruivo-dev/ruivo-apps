@@ -636,6 +636,24 @@ export class Chamber {
 
   update(dt, world) {
     if (this.banner > 0) this.banner -= dt;
+
+    // ambient life: slow themed motes in every room (and outside combat)
+    this.ambientT = (this.ambientT || 0) - dt;
+    if (this.ambientT <= 0) {
+      this.ambientT = 0.18;
+      world.particles.spawn({
+        kind: 'mote',
+        x: this.rng.range(PLAY.x, PLAY.x + PLAY.w),
+        y: this.rng.range(PLAY.y, PLAY.y + PLAY.h),
+        vx: this.rng.range(-5, 5),
+        vy: this.rng.range(-9, -2),
+        life: 3 + this.rng.next() * 2,
+        color: this.theme.accent,
+        size: 1,
+        drag: 0.2,
+      });
+    }
+
     if (this.state !== 'fight') return;
 
     // Arena hazards run for every combat chamber that has them.
