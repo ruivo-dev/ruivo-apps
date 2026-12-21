@@ -10,7 +10,8 @@
  *             keeps CPU bounded no matter how busy the board gets.
  *   sfx       game events mapped onto a warm cosmic palette: plucks for pegs,
  *             bell sines for crystals, filtered noise bursts for bombs, sub
- *             thuds for drains.
+ *             thuds for drains, and casino cues (coin clinks, reel ratchets,
+ *             tiered payout stings and jackpot-pot ticks).
  *   music     a generative bed: slow pad chords plus a pentatonic arp whose
  *             density and brightness follow intensity. update(dt) schedules
  *             notes a little ahead of the audio clock, so no timers are used.
@@ -29,6 +30,19 @@ const CHORDS = [
   [41, 48, 53, 57, 60],
   [48, 55, 60, 64, 67],
   [43, 50, 55, 59, 62],
+];
+
+// Payout motifs for winTier(): one rising bell run per tier (BIG, MEGA,
+// COLOSSAL) and the warm chord each run lands on.
+const WIN_RUNS = [
+  [72, 76, 79, 84],
+  [72, 76, 79, 84, 88, 91],
+  [72, 76, 79, 84, 88, 91, 96],
+];
+const WIN_CHORDS = [
+  [60, 64, 67, 72],
+  [60, 64, 67, 72],
+  [60, 64, 67, 72, 76],
 ];
 
 const midiToHz = (midi) => 440 * 2 ** ((midi - 69) / 12);
@@ -321,6 +335,82 @@ export function createAudio() {
     );
   }
 
+  // -------------------------------------------------------------- casino sfx
+
+  // Bright, short clink for coins landing on the counter.
+  function coin() {
+    if (!ctx) return;
+    bell(96, 0.045, 0, 0.16);
+    bell(103, 0.03, 0.045, 0.22);
+    noise({ at: 0, duration: 0.025, gain: 0.012, type: 'highpass', freq: 5200, q: 0.6 });
+  }
+
+  // Slot reel spinning up: a quick ratchet of ticks that climb in pitch.
+  function reel() {
+    if (!ctx) return;
+    for (let i = 0; i < 5; i++) {
+      const at = i * 0.032;
+      tone({
+        type: 'triangle',
+        hz: 620 * 1.18 ** i,
+        at,
+        attack: 0.001,
+        decay: 0.045,
+        gain: 0.028,
+      });
+      noise({
+        at,
+        duration: 0.02,
+        gain: 0.012,
+        type: 'highpass',
+        freq: 2400 + i * 500,
+        q: 0.7,
+      });
+    }
+  }
+
+  // Payout sting shared by every tier: the same rising run, plus an octave of
+  // sparkle and a fuller closing chord as the tier grows. Level 1 = BIG,
+  // 2 = MEGA, 3 = COLOSSAL; out-of-range values clamp.
+  function winTier(level) {
+    if (!ctx) return;
+    const tier = Math.max(0, Math.min(2, Math.round(Number(level) || 1) - 1));
+    const run = WIN_RUNS[tier];
+    const chord = WIN_CHORDS[tier];
+    const step = 0.07;
+    const gain = 0.04 + tier * 0.005;
+
+    run.forEach((midi, i) => bell(midi, Math.max(0.02, gain - i * 0.002), i * step, 0.4));
+
+    if (tier > 0) {
+      run.forEach((midi, i) => {
+        if (i % 2 === 0) bell(midi + 12, 0.016 + tier * 0.004, i * step + 0.02, 0.22);
+      });
+    }
+
+    const chordAt = run.length * step + 0.06;
+    chord.forEach((midi, i) =>
+      tone({
+        type: i % 2 ? 'sine' : 'triangle',
+        hz: midiToHz(midi),
+        at: chordAt + i * 0.015,
+        attack: 0.03,
+        decay: 0.55 + tier * 0.12,
+        gain: 0.028 + tier * 0.004,
+      }),
+    );
+  }
+
+  // Jackpot pot growing: an almost subliminal tick that creeps upward in
+  // pitch as the counter climbs, capped so it never turns shrill.
+  function pot(n) {
+    if (!ctx) return;
+    const steps = Math.min(Math.max(Number(n) || 0, 0), 48);
+    const hz = 1568 * 2 ** (steps / 48);
+    tone({ type: 'sine', hz, attack: 0.003, decay: 0.07, gain: 0.012 });
+    tone({ type: 'sine', hz: hz * 2.004, attack: 0.002, decay: 0.035, gain: 0.004 });
+  }
+
   function stageClear() {
     if (!ctx) return;
     [48, 55, 60, 64, 67].forEach((m, i) =>
@@ -478,6 +568,10 @@ export function createAudio() {
     nudge,
     drain,
     jackpot,
+    coin,
+    reel,
+    winTier,
+    pot,
     stageClear,
     upgrade,
     gameOver,
