@@ -951,7 +951,7 @@ export class Street {
     stall(2112, 238, "#e5383b", PAPER, { type: "fruit", n: 4 });
     stall(2436, 216, "#7a3a9e", "#bfe3d8", { type: "flower", n: 4 });
     board(ctx, 2186, 356, 92, 26, "FRUIT!", "#ffcf1f", INK, 17, { rot: -0.03 });
-    board(ctx, 2526, 356, 92, 26, "POSIES", "#f7efdc", "#7a3a9e", 16, { rot: 0.03 });
+    board(ctx, 2476, 356, 92, 26, "POSIES", "#f7efdc", "#7a3a9e", 16, { rot: 0.03 });
 
     // ================= GAP 2 (3178..3600) =================
     building(3178, 220, 236, "#7d8b96", { brick: false, cols: 3, rows: 2, trim: "#e8dcc0" });
@@ -1080,36 +1080,36 @@ export class Street {
         ctx.moveTo(cx + 16 - inset, yy); ctx.lineTo(cx - 16 + inset, yy - 34);
         ctx.stroke();
       }
-      // jib: two parallel chords + vertical struts, tip at (4632,120)
+      // jib: two parallel chords + vertical struts, tip at (4580,120)
       ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.moveTo(cx, 162); ctx.lineTo(4632, 124);
-      ctx.moveTo(cx, 146); ctx.lineTo(4632, 110);
+      ctx.moveTo(cx, 162); ctx.lineTo(4580, 124);
+      ctx.moveTo(cx, 146); ctx.lineTo(4580, 110);
       ctx.stroke();
       ctx.lineWidth = 3;
       for (let i = 1; i <= 3; i++) {
-        const jx = cx + i * 60;
-        const topY = 146 - i * 9, botY = 162 - i * 9.5;
+        const jx = cx + i * 52;
+        const topY = 146 - i * 8, botY = 162 - i * 8.5;
         ctx.beginPath(); ctx.moveTo(jx, topY); ctx.lineTo(jx, botY); ctx.stroke();
       }
       // tie bar from tower top to jib tip, counter-jib + weight to the left
       ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.moveTo(cx + 2, 150); ctx.lineTo(4632, 110);
+      ctx.moveTo(cx + 2, 150); ctx.lineTo(4580, 110);
       ctx.moveTo(cx, 154); ctx.lineTo(4352, 142);
       ctx.stroke();
       ctx.fillStyle = "#31435c";
       ctx.fillRect(4336, 142, 30, 34);
       ctx.strokeStyle = INK; ctx.lineWidth = 3.5; ctx.strokeRect(4336, 142, 30, 34);
-      // cable + hanging crate in front of PIER 9's upper wall
+      // cable + hanging crate just left of the PIER 9 lettering
       ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(4632, 118); ctx.lineTo(4632, 196); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(4580, 118); ctx.lineTo(4580, 196); ctx.stroke();
       ctx.fillStyle = "#c98a4b";
-      ctx.fillRect(4602, 196, 60, 44);
-      ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeRect(4602, 196, 60, 44);
+      ctx.fillRect(4550, 196, 60, 44);
+      ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeRect(4550, 196, 60, 44);
       ctx.beginPath();
-      ctx.moveTo(4602, 196); ctx.lineTo(4662, 240);
-      ctx.moveTo(4662, 196); ctx.lineTo(4602, 240);
+      ctx.moveTo(4550, 196); ctx.lineTo(4610, 240);
+      ctx.moveTo(4610, 196); ctx.lineTo(4550, 240);
       ctx.lineWidth = 2.5; ctx.stroke();
       // cab + machinery house
       ctx.fillStyle = "#ffcf1f";
@@ -1354,7 +1354,7 @@ export class Street {
     ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.strokeRect(1620, 300, 7, 178);
     board(ctx, 1572, 264, 110, 36, "BUS", "#2f63c8", PAPER, 24);
     // lamps (world anchored)
-    for (const lx of [470, 960, 1444, 1840, 2600, 3060, 3480, 3920, 4280, 4860, 5220, 5520, 6520, 7000]) {
+    for (const lx of [470, 960, 1444, 1840, 2600, 3060, 3480, 4280, 4860, 5220, 5520, 6520, 7000]) {
       const ornate = lx >= 5360;
       const dup = lx === 5520 || lx === 6520;
       if (!dup) lamp(lx, ornate);
