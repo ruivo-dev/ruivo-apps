@@ -19,13 +19,13 @@ export const BALL_R = 0.21;
 export const GRAVITY = -17.5;
 
 export const PEG_COLORS = {
-  peg: 0xa8f7ff,
-  ward: 0xff5f9e,
-  warden: 0xff8cc2,
-  guard: 0x8fbcff,
-  crystal: 0xb8fcff,
-  bomb: 0xff9060,
-  prism: 0xfff08a,
-  heart: 0xffa8c8,
-  lucky: 0xffea70,
+  peg: 0xf4e8cf,
+  ward: 0xff5a5a,
+  warden: 0xff6bb0,
+  guard: 0x4aa8ff,
+  crystal: 0x5ce1e6,
+  bomb: 0xff8a3d,
+  prism: 0xffd23f,
+  heart: 0xff7ab0,
+  lucky: 0x6bff9e,
 };

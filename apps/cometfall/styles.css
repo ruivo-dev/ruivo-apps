@@ -1,23 +1,23 @@
 /* Cometfall - cosmic drop roguelite. No external fonts or assets. */
 
 :root {
-  --void: #03060c;
-  --void-2: #061220;
-  --ink: #eaf4f2;
-  --muted: #93aabb;
-  --dim: #7b93a4;
-  --line: rgba(150, 200, 210, 0.16);
-  --glass: rgba(6, 16, 28, 0.66);
-  --glass-2: rgba(9, 24, 38, 0.8);
-  --comet: #ffcf8a;
+  --void: #0a0710;
+  --void-2: #160d20;
+  --ink: #f4e8cf;
+  --muted: #c2b49c;
+  --dim: #94836e;
+  --line: rgba(255, 207, 74, 0.16);
+  --glass: rgba(24, 12, 26, 0.66);
+  --glass-2: rgba(36, 18, 34, 0.8);
+  --comet: #ffcf4a;
   --comet-hot: #fff2d4;
-  --ward: #ff8fb1;
-  --crystal: #57e6d8;
-  --bomb: #ff7a59;
-  --prism: #ffe066;
-  --heart: #ffa8c0;
-  --good: #8dffb0;
-  --gold: #d8b98a;
+  --ward: #ff5a5a;
+  --crystal: #5ce1e6;
+  --bomb: #ff8a3d;
+  --prism: #ffd23f;
+  --heart: #ff7ab0;
+  --good: #6bff9e;
+  --gold: #ffcf4a;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
   --r: 16px;
   --ease: cubic-bezier(0.22, 0.9, 0.28, 1);

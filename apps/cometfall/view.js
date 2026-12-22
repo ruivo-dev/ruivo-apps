@@ -32,12 +32,12 @@ const bayer = (x, y) => BAYER[y & 3][x & 3] / 16 - 0.5;
 // reef changes mood as you sink: sunlit shelf, kelp cathedral, lantern
 // garden, trench, bone reef, long sink.
 const THEMES = [
-  { water: [[52, 132, 162], [32, 88, 126], [22, 48, 92], [16, 24, 58]], peg: 0x9ff2ff, far: "#17475c", near: "#0a2430" },
-  { water: [[38, 124, 138], [24, 80, 106], [18, 44, 82], [16, 24, 58]], peg: 0x9cffcf, far: "#175a4c", near: "#0a2a26" },
-  { water: [[64, 114, 156], [38, 74, 116], [22, 42, 84], [16, 24, 58]], peg: 0xd7b4ff, far: "#3c2a66", near: "#1a1230" },
-  { water: [[32, 140, 130], [22, 90, 98], [18, 46, 82], [16, 24, 58]], peg: 0x8fc4ff, far: "#163a60", near: "#081a2e" },
-  { water: [[74, 112, 136], [46, 76, 102], [22, 44, 78], [16, 24, 58]], peg: 0xffc2cf, far: "#5a2f3c", near: "#2a121c" },
-  { water: [[38, 124, 152], [24, 78, 112], [18, 42, 84], [16, 24, 58]], peg: 0xa8b4ff, far: "#1c2a5e", near: "#0c1230" },
+  { water: [[108, 36, 62], [64, 24, 48], [30, 14, 32], [12, 7, 16]], peg: 0xf4e8cf, far: "#5c2238", near: "#2a0f1e" },
+  { water: [[96, 30, 84], [58, 20, 60], [28, 12, 36], [12, 7, 16]], peg: 0xffc2e0, far: "#57204c", near: "#260e24" },
+  { water: [[56, 30, 96], [34, 20, 66], [20, 12, 40], [12, 7, 16]], peg: 0xc9b4ff, far: "#2f1f60", near: "#150d30" },
+  { water: [[110, 52, 34], [66, 32, 26], [32, 16, 18], [12, 7, 16]], peg: 0xffd9a8, far: "#5e2c1e", near: "#2a120c" },
+  { water: [[104, 36, 44], [60, 24, 30], [28, 12, 20], [12, 7, 16]], peg: 0xffb4a8, far: "#55202a", near: "#260e14" },
+  { water: [[40, 34, 92], [26, 22, 62], [16, 12, 38], [12, 7, 16]], peg: 0xb4c4ff, far: "#1e1c5c", near: "#0c0c2c" },
 ];
 
 const hexToRgb = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
@@ -133,8 +133,8 @@ export function createView(canvas, { bloom = true } = {}) {
       const x = w * (0.2 + i * 0.22) + Math.sin(i * 2.1) * w * 0.05;
       const width = 10 + i * 6;
       const grad2 = g.createLinearGradient(0, 0, 0, h * 0.8);
-      grad2.addColorStop(0, "rgba(90, 160, 180, 0.14)");
-      grad2.addColorStop(1, "rgba(90, 160, 180, 0)");
+      grad2.addColorStop(0, "rgba(190, 110, 130, 0.13)");
+      grad2.addColorStop(1, "rgba(190, 110, 130, 0)");
       g.fillStyle = grad2;
       g.beginPath();
       g.moveTo(x, 0);
@@ -283,7 +283,7 @@ export function createView(canvas, { bloom = true } = {}) {
     const variant = (peg.id ?? 0) % 3;
     if (variant === 1) {
       // A denser bead rather than a hollow bubble.
-      ctx.fillStyle = rgba(mix(color, 0x07202e, 0.35));
+      ctx.fillStyle = rgba(mix(color, 0x140a18, 0.35));
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -306,7 +306,7 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = rgba(0x07202e);
+      ctx.fillStyle = rgba(0x140a18);
       ctx.beginPath();
       ctx.arc(x, y, Math.max(1, r - Math.max(1, Math.round(r * 0.32))), 0, Math.PI * 2);
       ctx.fill();
@@ -398,7 +398,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
     if (variant === "angler") {
       // A round body with a single eye, teeth and a glowing lure.
-      ctx.fillStyle = rgba(mix(color, 0x07202e, 0.65));
+      ctx.fillStyle = rgba(mix(color, 0x140a18, 0.65));
       ctx.beginPath();
       ctx.arc(x, y, rr, 0, Math.PI * 2);
       ctx.fill();
@@ -411,7 +411,7 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.beginPath();
       ctx.arc(x + 2, y - 2, Math.max(2, Math.round(rr * 0.28)), 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = rgba(0x04101c);
+      ctx.fillStyle = rgba(0x0a0710);
       ctx.beginPath();
       ctx.arc(x + 2, y - 1, Math.max(1, Math.round(rr * 0.14)), 0, Math.PI * 2);
       ctx.fill();
@@ -561,7 +561,7 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.arc(x, y, r * 0.85, Math.PI, Math.PI * 2);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = rgba(mix(color, 0x04101c, 0.45));
+    ctx.strokeStyle = rgba(mix(color, 0x0a0710, 0.45));
     ctx.lineWidth = 1;
     for (let i = -2; i <= 2; i += 1) {
       ctx.beginPath();
@@ -604,7 +604,7 @@ export function createView(canvas, { bloom = true } = {}) {
       ballGlow(x, y, r, 1.4);
       // Dark rim first so the pearl pops against the reef, then the body
       // and a hard highlight - the pixel-art read of a wet sphere.
-      ctx.fillStyle = rgba(0x04101c, 0.9);
+      ctx.fillStyle = rgba(0x0a0710, 0.9);
       ctx.beginPath();
       ctx.arc(x, y, r + 1, 0, Math.PI * 2);
       ctx.fill();
@@ -759,7 +759,7 @@ export function createView(canvas, { bloom = true } = {}) {
     const y0 = Math.round(artY(BOARD.maxY + 0.55));
     const y1 = Math.round(artY(BOARD.minY - 0.9));
 
-    ctx.fillStyle = "rgba(6, 18, 32, 0.78)";
+    ctx.fillStyle = "rgba(14, 8, 18, 0.78)";
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
     // Inner depth: light from the surface above, the abyss falling dark below.
@@ -812,15 +812,15 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.restore();
 
     // Porthole frame: bone rim with rivets and corner studs.
-    const bone = 0xc9b18c;
+    const bone = 0xffcf4a;
     ctx.strokeStyle = rgba(bone);
     ctx.lineWidth = 2;
     ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0 - 1, y1 - y0 - 1);
-    ctx.strokeStyle = rgba(mix(bone, 0x04101c, 0.55));
+    ctx.strokeStyle = rgba(mix(bone, 0x0a0710, 0.55));
     ctx.lineWidth = 1;
     ctx.strokeRect(x0 + 3.5, y0 + 3.5, x1 - x0 - 7, y1 - y0 - 7);
 
-    ctx.fillStyle = rgba(mix(bone, 0x04101c, 0.25));
+    ctx.fillStyle = rgba(mix(bone, 0x0a0710, 0.25));
     for (let x = x0 + 8; x < x1 - 4; x += 12) {
       ctx.fillRect(x, y0 + 2, 1, 1);
       ctx.fillRect(x, y1 - 3, 1, 1);
@@ -900,7 +900,7 @@ export function createView(canvas, { bloom = true } = {}) {
     const x = Math.round(artX(aim));
     const y = Math.round(artY(BOARD.spawnY + 0.45));
     const sway = Math.round(Math.sin(clock * 1.6) * 1);
-    ctx.strokeStyle = rgba(0xc9b18c, 0.9);
+    ctx.strokeStyle = rgba(0xffcf4a, 0.9);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(x + sway, y, Math.max(3, Math.round(0.3 * scale)), 0, Math.PI * 2);
@@ -908,7 +908,7 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.6));
     ctx.fillRect(x + sway - 1, y - 1, 2, 2);
     // Two trailing tentacles, so the launcher reads as a living lure.
-    ctx.strokeStyle = rgba(0xc9b18c, 0.55);
+    ctx.strokeStyle = rgba(0xffcf4a, 0.55);
     for (let i = 1; i <= 4; i += 1) {
       ctx.fillRect(x + sway + Math.round(Math.sin(clock * 2 + i) * i * 0.3), y - i * 2, 1, 1);
     }
