@@ -12,19 +12,29 @@ import { bossTotalHp } from '../content/curve.js';
 
 function attackFromMove(m, i) {
   const kind = m.kind || 'melee';
-  const ranged = kind === 'projectile';
-  const big = kind === 'aoe' || kind === 'grab' || kind === 'aoe';
+  const ranged = kind === 'projectile' || kind === 'beam';
+  const big = kind === 'aoe' || kind === 'grab';
+  const dash = kind === 'dash';
+  // A copied player verb is allowed to be fast; everything else keeps the
+  // 0.4 s read (0.28 s is the floor for elites and fast copies).
+  const fast = !!m.fast || String(m.copies || '').startsWith('light') || String(m.copies || '') === 'dash';
+  const floor = fast ? 0.28 : 0.4;
+  const shape = kind === 'aoe' ? 'circle' : ranged ? 'line' : 'arc';
   return {
     id: m.id || 'move' + i,
-    tw: Math.max(0.25, (m.startup ?? 20) / 60),
+    tw: Math.max(floor, (m.startup ?? 20) / 60),
     th: Math.max(0.08, (m.active ?? 4) / 60),
     tr: Math.max(0.2, (m.recovery ?? 16) / 60),
     reach: Math.max(22, m.range ?? 30),
     dmg: Math.max(3, m.dmg ?? 8),
-    lunge: ranged ? 0 : kind === 'grab' ? 170 : big ? 60 : 110,
+    lunge: ranged ? 0 : dash ? 220 : kind === 'grab' ? 170 : big ? 60 : 110,
     w: 1,
     ranged,
     heavy: big,
+    shape,
+    arcDeg: kind === 'grab' ? 50 : 90,
+    radius: kind === 'aoe' ? Math.max(24, m.range ?? 40) : undefined,
+    telegraph: m.tell || null,
   };
 }
 
@@ -41,46 +51,34 @@ function phasesFromContent(def, baseAttacks, opts = {}) {
     phases.push({
       id: ph.id ?? i + 1,
       name: ph.name || `Phase ${i + 1}`,
-      hpBelow: i === 0 ? 1 : Math.max(0.05, ph.untilHp ?? (1 - i * 0.35)),
+      // untilHp is where a phase ENDS, so the next act starts at the previous
+      // act's threshold. Phase 1 always starts at full health.
+      hpBelow: i === 0 ? 1 : Math.max(0.05, src[i - 1].untilHp ?? (1 - (i - 1) * 0.35)),
       attacks: list,
       prefer: 44 + i * 4,
       range: Math.max(...list.map((a) => a.reach), 60) + 12,
       transition: i === 0 ? 0 : 1.2,
       banner: ph.name || `Phase ${i + 1}`,
       sub: ph.shift || '',
+      tier: i,
     });
   }
 
-  // KAGAMI 2.0: a main boss is a three-act conversation. If the brief has two
-  // acts, the last one splits so there is room for the final demand. Thresholds
-  // must descend, so the act we add always sits below the one before it.
-  while (!opts.mini && phases.length < 3) {
+  // Every boss is three acts. If content is short, split the last act rather
+  // than repeating the same pattern: the extra act gets a fresh name.
+  while (phases.length < 3) {
     const last = phases[phases.length - 1];
-    if (phases.length === 2) last.hpBelow = Math.max(last.hpBelow, 0.6);
-    const threshold = phases.length === 2 ? 0.2 : Math.max(0.1, (last.hpBelow || 1) * 0.4);
+    const threshold = Math.max(0.1, (last.hpBelow || 1) * 0.4);
     phases.push({
       ...last,
       id: phases.length + 1,
-      name: 'Last Ring',
+      name: phases.length === 1 ? 'Second Movement' : 'Last Ring',
       hpBelow: threshold,
       transition: 1.2,
-      banner: 'LAST RING',
+      banner: phases.length === 1 ? 'SECOND MOVEMENT' : 'LAST RING',
       sub: 'ANSWER IT',
+      tier: phases.length,
     });
-  }
-
-  // One act demands the mirror, the last demands a parry chain.
-  if (!opts.mini && phases.length >= 2) {
-    const mid = phases[Math.min(1, phases.length - 1)];
-    mid.requiresFlip = true;
-    mid.flipTo = opts.flipTo || 'reflection';
-    mid.flipWindow = 7;
-    const last = phases[phases.length - 1];
-    last.requiresParry = true;
-    last.parryCount = opts.parryCount ?? 2;
-    last.parryWindow = 6;
-    last.banner = last.banner || 'LAST RING';
-    last.sub = last.sub || 'PARRY THE RING';
   }
   return phases;
 }
@@ -131,6 +129,9 @@ export function bossDefFromContent(id) {
 export function createBoss(id, world, opts = {}) {
   if (id === 'ink_crane') {
     const boss = new InkCrane(world, { ...opts, arena: opts.arena || new InkArena({ layer: world?.layer || 'living' }) });
+    // The hand-built Crane still lives on the region curve, like its siblings.
+    const hp = bossTotalHp(id);
+    if (hp) { boss.hp = hp; boss.maxHp = hp; }
     return boss;
   }
   const def = bossDefFromContent(id);

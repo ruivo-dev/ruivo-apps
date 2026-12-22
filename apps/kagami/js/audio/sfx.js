@@ -397,6 +397,128 @@ const SFX = {
       thump(v, t + 0.5, { gain: 0.14, freq: 70, dur: 0.2 });
     },
   },
+
+  // ------------------------------------------------- KAGAMI 3.0 skill verbs
+  'skill-charge': {
+    label: 'Skill · Charge', category: 'talisman', priority: 3,
+    play(v, t, o) {
+      const p = o.pitch;
+      tone(v, v.out, t, 'triangle', 440 * p, 0.05, 0.004, 0.14, 1.6);
+      noise(v, v.out, t, 0.12, 0.03, { type: 'highpass', freq: 3200, attack: 0.03 });
+    },
+  },
+  'skill-nova': {
+    label: 'Skill · Petal Nova', category: 'talisman', priority: 4, duck: 120,
+    play(v, t, o) {
+      const p = o.pitch;
+      noise(v, v.out, t, 0.2, 0.12, { type: 'highpass', freq: 2600, attack: 0.01 });
+      koto(v, t, 784 * p, { gain: 0.08, dur: 0.6 });
+      koto(v, t + 0.06, 1174 * p, { gain: 0.07, dur: 0.7 });
+      thump(v, t, { gain: 0.12, freq: 120 * p, dur: 0.14 });
+    },
+  },
+  'skill-hook': {
+    label: 'Skill · Chain Draw', category: 'talisman', priority: 4,
+    play(v, t, o) {
+      const p = o.pitch;
+      for (let i = 0; i < 4; i++) {
+        noise(v, v.out, t + i * 0.03, 0.025, 0.1, { type: 'bandpass', freq: (2600 + i * 500) * p, q: 5 });
+      }
+      whoosh(v, t + 0.04, { dur: 0.12, from: 400 * p, to: 1600 * p, gain: 0.16 });
+    },
+  },
+  'skill-afterimage': {
+    label: 'Skill · Mirror Image', category: 'talisman', priority: 4,
+    play(v, t, o) {
+      const p = o.pitch;
+      bell(v, t, 1318 * p, { gain: 0.045, dur: 0.5 });
+      bell(v, t + 0.04, 1976 * p, { gain: 0.04, dur: 0.6 });
+      whoosh(v, t, { dur: 0.16, from: 1200 * p, to: 4800 * p, gain: 0.12 });
+    },
+  },
+  'skill-ring': {
+    label: 'Skill · Glass Bell', category: 'talisman', priority: 4, duck: 160,
+    play(v, t, o) {
+      const p = o.pitch;
+      bell(v, t, 523 * p, { gain: 0.08, dur: 1.4 });
+      bell(v, t + 0.03, 1046 * p, { gain: 0.05, dur: 1.2 });
+      noise(v, v.out, t, 0.3, 0.05, { type: 'bandpass', freq: 2400, q: 3, attack: 0.01 });
+    },
+  },
+  'skill-dash': {
+    label: 'Skill · Foxfire Step', category: 'talisman', priority: 3,
+    play(v, t, o) {
+      const p = o.pitch;
+      whoosh(v, t, { dur: 0.12, from: 600 * p, to: 2800 * p, gain: 0.2 });
+      noise(v, v.out, t + 0.02, 0.14, 0.06, { type: 'bandpass', freq: 1600, q: 1.4 });
+      bell(v, t + 0.05, 880 * p, { gain: 0.03, dur: 0.3 });
+    },
+  },
+  'skill-wave': {
+    label: 'Skill · Ink Tide', category: 'talisman', priority: 4,
+    play(v, t, o) {
+      const p = o.pitch;
+      noise(v, v.out, t, 0.26, 0.1, { type: 'lowpass', freq: 900, slide: 0.5, attack: 0.01 });
+      tone(v, v.out, t, 'sawtooth', 160 * p, 0.05, 0.01, 0.22, 0.7);
+      shamisen(v, t + 0.03, 196 * p, { gain: 0.08, dur: 0.3 });
+    },
+  },
+  'skill-rain': {
+    label: 'Skill · Plum Rain', category: 'talisman', priority: 3,
+    play(v, t, o) {
+      const p = o.pitch;
+      for (let i = 0; i < 5; i++) {
+        koto(v, t + i * 0.04, (880 + i * 180) * p, { gain: 0.05, dur: 0.3 });
+        noise(v, v.out, t + i * 0.04, 0.03, 0.04, { type: 'highpass', freq: 4200 });
+      }
+    },
+  },
+  'skill-guard': {
+    label: 'Skill · Sakura Guard', category: 'talisman', priority: 4,
+    play(v, t, o) {
+      const p = o.pitch;
+      pad(v, t, 262 * p, { gain: 0.05, dur: 0.9, attack: 0.04, release: 0.5 });
+      bell(v, t, 659 * p, { gain: 0.05, dur: 1.2 });
+      noise(v, v.out, t, 0.16, 0.045, { type: 'bandpass', freq: 1800, q: 1.2 });
+    },
+  },
+  execute: {
+    label: 'Execution', category: 'impact', priority: 5, duck: 260,
+    play(v, t, o) {
+      const p = o.pitch;
+      whoosh(v, t, { dur: 0.1, from: 900 * p, to: 4200 * p, gain: 0.3 });
+      thump(v, t + 0.03, { gain: 0.34, freq: 82 * p, dur: 0.28 });
+      bell(v, t + 0.02, 392 * p, { gain: 0.05, dur: 1.1 });
+      noise(v, v.out, t + 0.02, 0.16, 0.14, { type: 'highpass', freq: 2800 });
+    },
+  },
+  explode: {
+    label: 'Lantern Burst', category: 'impact', priority: 4, duck: 120,
+    play(v, t, o) {
+      const p = o.pitch;
+      thump(v, t, { gain: 0.3, freq: 100 * p, dur: 0.24 });
+      noise(v, v.out, t, 0.2, 0.16, { type: 'lowpass', freq: 1200, slide: 0.4 });
+      for (let i = 0; i < 3; i++) bell(v, t + i * 0.02, (680 + i * 260) * p, { gain: 0.02, dur: 0.3 });
+    },
+  },
+  blink: {
+    label: 'Blink', category: 'enemy', priority: 3,
+    play(v, t, o) {
+      const p = o.pitch;
+      tone(v, v.out, t, 'triangle', 1800 * p, 0.035, 0.002, 0.08, 0.4);
+      noise(v, v.out, t, 0.06, 0.05, { type: 'bandpass', freq: 3600, q: 2 });
+      bell(v, t + 0.04, 660 * p, { gain: 0.02, dur: 0.25 });
+    },
+  },
+  'hit-break': {
+    label: 'Hit · Poise Break', category: 'impact', priority: 4,
+    play(v, t, o) {
+      const p = o.pitch;
+      thump(v, t, { gain: 0.26, freq: 88 * p, dur: 0.24 });
+      for (let i = 0; i < 3; i++) bell(v, t + i * 0.02, (1200 + i * 480) * p, { gain: 0.03, dur: 0.3 });
+      noise(v, v.out, t, 0.1, 0.1, { type: 'highpass', freq: 3400 });
+    },
+  },
 };
 
 export { SFX };

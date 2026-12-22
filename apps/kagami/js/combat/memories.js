@@ -43,8 +43,23 @@ export class MemoryBuild {
     return this.ids.includes(id);
   }
 
+  // How many copies of a memory are owned: its rank for a ranked skill.
+  rankOf(id) {
+    let n = 0;
+    for (const owned of this.ids) if (owned === id) n++;
+    return n;
+  }
+
+  maxRankOf(id) {
+    return MEMORY_BY_ID[id]?.rank || 1;
+  }
+
+  // Adds a memory. A ranked skill (active) can be added again: the duplicate
+  // raises its rank instead of being refused, up to its rank cap.
   add(id) {
-    if (!MEMORY_BY_ID[id] || this.ids.includes(id)) return false;
+    const m = MEMORY_BY_ID[id];
+    if (!m) return false;
+    if (this.rankOf(id) >= (m.rank || 1)) return false;
     this.ids.push(id);
     this.recompute();
     return true;
@@ -80,11 +95,16 @@ export class MemoryBuild {
     const effects = {};
     const tags = {};
     for (const tag of MEMORY_TAG_ORDER) tags[tag] = 0;
+    const seenTags = new Set();
     for (const id of this.ids) {
       const m = MEMORY_BY_ID[id];
       if (!m) continue;
-      tags[m.tag] = (tags[m.tag] || 0) + 1;
-      mergeEffect(effects, m.effect);
+      // Tag resonance is about breadth: a skill's ranks do not count thrice.
+      if (!seenTags.has(id)) {
+        seenTags.add(id);
+        tags[m.tag] = (tags[m.tag] || 0) + 1;
+      }
+      mergeEffect(effects, m.effect || {});
     }
     const capstones = [];
     for (const tag of MEMORY_TAG_ORDER) {
@@ -120,16 +140,25 @@ export class MemoryBuild {
   }
 }
 
-// Draft 1 of 3. Spreads tags when it can, so the first offer always teaches
-// that tags exist instead of showing three Petal cards.
+// Draft 1 of 3. Fresh skills come before duplicates, and tags are spread when
+// possible, so the first offer always teaches that tags exist instead of
+// showing three Petal cards. Ranked actives below their rank cap can appear
+// again - that is how a skill levels up.
 export function draftChoices(rng, owned = [], n = 3, pool = null) {
   const source = pool || Object.keys(MEMORY_BY_ID);
-  const available = source.filter((id) => MEMORY_BY_ID[id] && !owned.includes(id));
+  const counts = {};
+  for (const id of owned) counts[id] = (counts[id] || 0) + 1;
+  const available = source.filter((id) => {
+    const m = MEMORY_BY_ID[id];
+    return m && (counts[id] || 0) < (m.rank || 1);
+  });
+  const fresh = available.filter((id) => !counts[id]);
+  const dupes = available.filter((id) => counts[id]);
+  const ordered = [...shuffle(rng, fresh), ...shuffle(rng, dupes)];
   const picked = [];
   const seenTags = new Set();
   // First pass: one per tag, shuffled.
-  const shuffled = shuffle(rng, available);
-  for (const id of shuffled) {
+  for (const id of ordered) {
     if (picked.length >= n) break;
     const tag = MEMORY_BY_ID[id].tag;
     if (seenTags.has(tag)) continue;
@@ -138,7 +167,7 @@ export function draftChoices(rng, owned = [], n = 3, pool = null) {
   }
   // Second pass: fill the rest from anything left.
   if (picked.length < n) {
-    for (const id of shuffled) {
+    for (const id of ordered) {
       if (picked.length >= n) break;
       if (!picked.includes(id)) picked.push(id);
     }

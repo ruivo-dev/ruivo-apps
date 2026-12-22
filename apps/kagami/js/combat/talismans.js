@@ -38,6 +38,40 @@ export class TalismanSystem {
     this.rng = rng;
     this.cooldowns = { blossom: 0, chain: 0, ward: 0 };
     this.ready = { blossom: true, chain: true, ward: true };
+    // Active memory skills equipped on I/O/P. Each slot is the descriptor the
+    // HUD reads: { id, mark, name, ready, cooldown, remaining, max, level }.
+    this.actives = [];
+    this.slots = [null, null, null];
+    // Array-like access: player.talismans[0] is the first skill descriptor.
+    for (let i = 0; i < 3; i++) {
+      Object.defineProperty(this, String(i), { get: () => this.slots[i], configurable: true });
+    }
+    Object.defineProperty(this, 'length', { value: 3 });
+  }
+
+  // Called by MemoryBuild/Player whenever the build changes.
+  syncActives(actives = [], cooldowns = null) {
+    this.actives = actives;
+    for (let i = 0; i < 3; i++) {
+      const a = actives[i];
+      if (!a) {
+        this.slots[i] = null;
+        continue;
+      }
+      const cd = cooldowns && cooldowns[a.id] ? cooldowns[a.id] : 0;
+      const max = a.def.active.cooldown || 6;
+      this.slots[i] = {
+        id: a.id,
+        mark: a.def.active.mark || a.def.tag || 'petal',
+        name: a.def.name,
+        level: a.level,
+        ready: cd <= 0,
+        cooldown: Math.min(1, cd / max),
+        remaining: cd,
+        max,
+        key: ['I', 'O', 'P'][i],
+      };
+    }
   }
 
   update(dt) {
@@ -47,6 +81,9 @@ export class TalismanSystem {
         this.cooldowns[id] = Math.max(0, cd - dt);
       }
       this.ready[id] = this.cooldowns[id] <= 0;
+    }
+    if (this.actives.length && this.player) {
+      this.syncActives(this.actives, this.player.memoryCooldowns || null);
     }
   }
 

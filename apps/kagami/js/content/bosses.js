@@ -26,8 +26,9 @@ export const BOSSES = {
     ],
     rhythm: { beats: [1, 0.5, 0.5], rule: 'Parry the second ring, never the first.', windowFrames: 10 },
     phasesData: [
-      { id: 1, name: 'Vespers', untilHp: 0.65, unlock: ['toll-slam', 'sleeve-sweep'], arenaState: 0, shift: 'The bell cracks down its mouth. The floor starts to ring.' },
-      { id: 2, name: 'Dirge', untilHp: 0, unlock: ['bronze-drop', 'widows-ring', 'mourning-fold'], arenaState: 1, shift: 'The sleeves come off. She is smaller and much faster.' },
+      { id: 1, name: 'Vespers', untilHp: 0.66, unlock: ['toll-slam', 'sleeve-sweep'], arenaState: 0, shift: 'The bell cracks down its mouth. The floor starts to ring.' },
+      { id: 2, name: 'Dirge', untilHp: 0.33, unlock: ['bronze-drop', 'widows-ring'], arenaState: 1, shift: 'The sleeves come off. She is smaller and much faster.' },
+      { id: 3, name: 'Requiem', untilHp: 0, unlock: ['mourning-fold', 'toll-slam', 'bronze-drop'], arenaState: 2, shift: 'The bell splits. Every ring from now on is the last one.' },
     ],
     telegraphLanguage: {
       tell: 'bronze ring + a one-frame moon-silver glint at the bell mouth',
@@ -94,8 +95,9 @@ export const BOSSES = {
       tell: 'The brush tip glows before every stroke. The colour of the glow is the next painting.',
     },
     phasesData: [
-      { id: 1, name: 'Underpainting', untilHp: 0.5, unlock: ['brush-sweep', 'ink-wave', 'crane-peck'], arenaState: 0, shift: 'The crane finishes its first sketch and steps back to admire it.' },
-      { id: 2, name: 'Finished Work', untilHp: 0, unlock: ['feather-rain', 'painting-flip'], arenaState: 1, shift: 'It signs the floor. The painting starts moving on its own.' },
+      { id: 1, name: 'Underpainting', untilHp: 0.66, unlock: ['brush-sweep', 'ink-wave', 'crane-peck'], arenaState: 0, shift: 'The crane finishes its first sketch and steps back to admire it.' },
+      { id: 2, name: 'Finished Work', untilHp: 0.33, unlock: ['feather-rain', 'painting-flip'], arenaState: 1, shift: 'It signs the floor. The painting starts moving on its own.' },
+      { id: 3, name: 'Signed in Blood', untilHp: 0, unlock: ['feather-rain', 'ink-wave', 'brush-sweep'], arenaState: 2, shift: 'The red seal dries. The brush stops pretending to be a bird.' },
     ],
     telegraphLanguage: {
       tell: 'brush tip glow, then a wet ink bloom from the striking edge',

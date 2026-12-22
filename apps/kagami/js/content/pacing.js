@@ -10,7 +10,7 @@
 export const REGION_PACING = {
   shrine: {
     region: 'shrine', order: 1,
-    budget: [4, 6],       // bodies per room (KG-045: doubled)
+    budget: [6, 8],       // bodies per room: 4-8 concurrent in a 3.0 arena
     density: 2,           // authored spawns are fielded twice in the early game
     waves: 2,
     eliteEvery: 2,        // one elite every N combat rooms
@@ -22,7 +22,7 @@ export const REGION_PACING = {
   },
   bamboo: {
     region: 'bamboo', order: 2,
-    budget: [6, 8],
+    budget: [8, 10],
     density: 2,
     waves: 2,
     eliteEvery: 2,
@@ -34,7 +34,7 @@ export const REGION_PACING = {
   },
   inkwell: {
     region: 'inkwell', order: 3,
-    budget: [3, 5],
+    budget: [8, 10],
     density: 1,
     waves: 2,
     eliteEvery: 2,
@@ -46,7 +46,7 @@ export const REGION_PACING = {
   },
   sanctum: {
     region: 'sanctum', order: 4,
-    budget: [4, 6],
+    budget: [10, 12],
     density: 1,
     waves: 2,
     eliteEvery: 1,
@@ -59,10 +59,11 @@ export const REGION_PACING = {
 };
 
 export const REGION_POOL = {
-  shrine: ['chochin', 'kasa', 'bellOni'],
-  bamboo: ['koiSpirit', 'craneFledgling', 'paperWisp'],
-  inkwell: ['sumiNezumi', 'inkBlot', 'wardKeeper', 'paperWisp'],
-  sanctum: ['mirrorMoth', 'paperWisp', 'inkBlot'],
+  // The 3.0 archetypes, two introduced per region and combined later.
+  shrine: ['chochin', 'kasa', 'bellMonk', 'oniBrute'],
+  bamboo: ['koiSpirit', 'paperApparition', 'nue', 'chochin'],
+  inkwell: ['sumiNezumi', 'paperApparition', 'kasa', 'nue'],
+  sanctum: ['nue', 'paperApparition', 'koiSpirit', 'oniBrute'],
 };
 
 export const AFFIX_TEXT = {

@@ -207,6 +207,7 @@ function setupScene(name) {
     startWaves('shrine');
   } else if (name === 'memories') {
     placePlayer(0, 100);
+    dummy = encounter.spawn(DUMMY, 30, 10);
     draft = draftChoices(new Rng(SEED), memoryBuild.ids, 3);
   } else if (name === 'rank') {
     placePlayer(0, 100);
@@ -547,6 +548,7 @@ function drawHud(c) {
       px(c, x + 6, y + 7, 8, 8, tag.col);
       text(c, tag.name.toUpperCase(), x + 18, y + 8, tag.col, 1);
       text(c, m.name.toUpperCase(), x + 6, y + 24, COL.moon, 1);
+      if (m.active) text(c, 'ACT', x + 100, y + 24, COL.gold, 1);
       let line = '';
       let ly = y + 40;
       for (const word of String(m.text).split(' ')) {
@@ -804,6 +806,7 @@ function runAuto(mode = 'all') {
   });
 
   run('memories', () => {
+    setupScene('memories');
     memoryBuild.clear();
     memoryBuild.add('foxfire-edge');
     memoryBuild.add('paper-storm');
@@ -814,6 +817,19 @@ function runAuto(mode = 'all') {
     const tags = new Set(forced.map((m) => m.tag));
     check('three Petal memories open the capstone', cap && memoryBuild.tagCount('petal') === 3, memoryBuild.tags);
     check('a forced draft offers 3 spread tags', forced.length === 3 && tags.size >= 2, { forced: forced.map((m) => m.id) });
+    // Active skills ride the same pipeline: duplicate picks rank up, I casts.
+    memoryBuild.add('petal-storm');
+    memoryBuild.add('petal-storm');
+    memoryBuild.applyTo({ combo, player });
+    const hp0 = dummy.hp;
+    player.x = dummy.x - 20;
+    player.y = dummy.y;
+    player.dirX = 1; player.dirY = 0;
+    input.press('cast1');
+    __step(10);
+    check('an active memory is a rankable verb on I', player.actives[0]?.level === 2 && dummy.hp < hp0 && (player.memoryCooldowns['petal-storm'] || 0) > 0, {
+      level: player.actives[0]?.level, hp0, hp: dummy.hp, cd: player.memoryCooldowns['petal-storm'],
+    });
   });
 
   run('rank', () => {
@@ -831,8 +847,10 @@ function runAuto(mode = 'all') {
     player.dirX = 1; player.dirY = 0;
     const hp0 = player.hp;
     input.press('heavy');
-    __step(45);
-    check('execution heals and finishes', player.state === 'execute' && player.hp > hp0, { state: player.state, hp0, hp: player.hp });
+    __step(3);
+    const execStarted = player.state === 'execute';
+    __step(42);
+    check('execution heals and finishes', execStarted && player.hp > hp0, { execStarted, hp0, hp: player.hp });
   });
 
   const allPass = checks.every((c) => c.pass);

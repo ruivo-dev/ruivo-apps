@@ -2,11 +2,13 @@
 // transition. Pure ESM, no DOM: run with
 //   node --experimental-default-type=module -e "import('./apps/kagami/js/combat/fixtures.js').then(m => console.log(JSON.stringify(m.runAll(), null, 2)))"
 
-import { Player, FRAME_DATA, PARRY_FRAMES, DASH_IFRAME } from './player.js';
+import { Player, FRAME_DATA, PARRY_FRAMES, DASH_IFRAME, DASH_CHARGES, DASH_RECHARGE, RIPOSTE_BONUS } from './player.js';
 import { InputBuffer } from './input.js';
 import { ComboTracker } from './combo.js';
 import { InkCrane, InkArena } from './ink-crane.js';
 import { Enemy, ENEMY_TYPES } from './enemy.js';
+import { Encounter } from './encounter.js';
+import { TalismanSystem } from './talismans.js';
 import { Boss } from './boss.js';
 import { MemoryBuild, draftChoices } from './memories.js';
 import { buildWavePlan, WaveDirector } from './waves.js';
@@ -65,20 +67,20 @@ export function frameDataFixtures() {
     });
   }
 
-  // 2. The 5th light is the launch finisher and has no chain.
+  // 2. The 4th light is the launch finisher and has no chain.
   {
-    const A = FRAME_DATA.light5;
+    const A = FRAME_DATA.light4;
     out.push({
-      name: 'light5 is the launch finisher with no chain',
+      name: 'light4 is the launch finisher with no chain',
       pass: A.launch === true && A.finisher === true && !A.chain,
       detail: { launch: A.launch, chain: A.chain ?? null },
     });
   }
 
-  // 3. Dash i-frames exist only in the middle of the dash.
+  // 3. Dash i-frames exist only in the early part of the dash, never the tail.
   {
     const results = [];
-    for (const frames of [1, Math.floor((DASH_IFRAME[0] + DASH_IFRAME[1]) / 2), DASH_IFRAME[1] + 2]) {
+    for (const frames of [0, Math.floor((DASH_IFRAME[0] + DASH_IFRAME[1]) / 2), DASH_IFRAME[1] + 1]) {
       const world = makeWorld();
       const p = new Player(world);
       const input = makeInput();
@@ -89,7 +91,7 @@ export function frameDataFixtures() {
       results.push({ frames, res });
     }
     out.push({
-      name: 'dash i-frames only in the middle (hit at the ends lands)',
+      name: 'dash i-frames only early (hit at the start and tail lands)',
       pass: results[0].res !== 'dodge' && results[1].res === 'dodge' && results[2].res !== 'dodge',
       detail: results,
     });
@@ -276,15 +278,15 @@ export function formFixtures() {
     });
   }
 
-  // 2. The Sakura chain runs five links and ends in the launch finisher.
+  // 2. The Sakura chain runs four links and ends in the launch finisher.
   {
     const world = makeWorld();
     const p = new Player(world);
     const input = makeInput();
     const seen = new Set();
-    for (let press = 0; press < 5; press++) {
+    for (let press = 0; press < 4; press++) {
       input.press('light');
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 8; i++) {
         step1(p, input, world, 1);
         if (p.attackName) seen.add(p.attackName);
       }
@@ -294,8 +296,8 @@ export function formFixtures() {
       if (p.attackName) seen.add(p.attackName);
     }
     out.push({
-      name: 'Sakura Blade reaches its 5-hit launch finisher',
-      pass: seen.has('light5') && seen.has('light1'),
+      name: 'Sakura Blade reaches its 4-hit launch finisher',
+      pass: seen.has('light4') && seen.has('light1') && !seen.has('light5'),
       detail: { seen: [...seen] },
     });
   }
@@ -589,6 +591,233 @@ export function bossPhaseFixtures() {
   return out;
 }
 
+// --- KAGAMI 3.0 combat law (KG-052 / KG-053) ------------------------------
+export function combat3Fixtures() {
+  const out = [];
+  const step1 = (p, input, world, n = 1) => stepPlayer(p, input, world, n);
+
+  // 1. Dash is two charges with a 0.22 s refill, not a chain counter.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    const input = makeInput();
+    input.press('dash');
+    step1(p, input, world, 1);
+    const one = { state: p.state, charges: Math.round(p.dashCharges * 100) / 100 };
+    step1(p, input, world, 12);
+    p.dashCharges = 0;
+    input.press('dash');
+    step1(p, input, world, 1);
+    const empty = { state: p.state };
+    step1(p, input, world, Math.ceil(DASH_RECHARGE * 60) + 1);
+    input.press('dash');
+    step1(p, input, world, 1);
+    const refilled = { state: p.state };
+    out.push({
+      name: `dash: ${DASH_CHARGES} charges, then a ${DASH_RECHARGE}s recharge`,
+      pass: DASH_CHARGES === 2 && one.state === 'dash' && one.charges < 2 && empty.state !== 'dash' && refilled.state === 'dash',
+      detail: { one, empty, refilled },
+    });
+  }
+
+  // 2. Dash cancels attack recovery from its first frame.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    const input = makeInput();
+    p.dirX = 1; p.dirY = 0;
+    input.press('light');
+    step1(p, input, world, 1);
+    const A = FRAME_DATA.light1;
+    step1(p, input, world, A.startup + A.active); // first recovery frames
+    const before = { state: p.state, attack: p.attackName };
+    input.press('dash');
+    step1(p, input, world, 1);
+    out.push({
+      name: 'dash cancels attack recovery from frame 0',
+      pass: before.state === 'attack' && p.state === 'dash',
+      detail: { before, after: p.state },
+    });
+  }
+
+  // 3. A buffered press is never eaten by hitstop: the input clock runs, the
+  // world does not, and the press fires on the first legal frame.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    const input = makeInput();
+    input.press('light');
+    for (let i = 0; i < 6; i++) input.tick(DT); // 0.1 s frozen
+    step1(p, input, world, 1);
+    const fired = { state: p.state, attack: p.attackName };
+    const p2 = new Player(makeWorld());
+    const stale = makeInput();
+    stale.press('light');
+    for (let i = 0; i < 12; i++) stale.tick(DT); // past the 0.15 s buffer
+    step1(p2, stale, makeWorld(), 1);
+    const expired = p2.state !== 'attack';
+    out.push({
+      name: 'a press survives hitstop and fires after it',
+      pass: fired.state === 'attack' && fired.attack === 'light1' && expired,
+      detail: { fired, expired },
+    });
+  }
+
+  // 4. Parry: 0.12 s perfect window, then a block; the riposte pays x1.8.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    p.state = 'parry';
+    p.t = 6 / 60;
+    const inside = p.hurt(6, p.x + 10, p.y, { melee: true });
+    step1(p, makeInput(), world, Math.ceil(6 / 60 * 60));
+    const input = makeInput();
+    input.press('light');
+    step1(p, input, world, 1);
+    const riposte = { state: p.state, bonus: p.riposteBonus };
+    const world2 = makeWorld();
+    const q = new Player(world2);
+    q.state = 'parry';
+    q.t = 8 / 60;
+    const late = q.hurt(6, q.x + 10, q.y, { melee: true });
+    out.push({
+      name: 'parry: 0.12 s window, then block; riposte x1.8',
+      pass: PARRY_FRAMES === 7 && inside === 'parry' && late === 'block' && riposte.bonus === RIPOSTE_BONUS,
+      detail: { frames: PARRY_FRAMES, inside, late, riposte },
+    });
+  }
+
+  // 5. Every core yokai wind-up is readable: >= 0.4 s before the strike.
+  {
+    let worst = Infinity;
+    let who = null;
+    for (const def of Object.values(ENEMY_TYPES)) {
+      for (const a of def.attacks) {
+        if (a.tw < worst) { worst = a.tw; who = def.id + ':' + a.id; }
+      }
+    }
+    out.push({
+      name: 'every yokai attack winds up at least 0.4 s',
+      pass: worst >= 0.4,
+      detail: { worst: Math.round(worst * 100) / 100, who },
+    });
+  }
+
+  // 6. Two melee tokens and one ranged; a third melee waits its turn.
+  {
+    const enc = new Encounter({ world: makeWorld(), rng: new Rng(3) });
+    const a = enc.spawn('sumiNezumi', 0, 0);
+    const b = enc.spawn('kasa', 0, 0);
+    const c = enc.spawn('chochin', 0, 0);
+    const slots = [enc.claim(a, 'melee'), enc.claim(b, 'melee'), enc.claim(c, 'melee')];
+    a.state = 'wind'; b.state = 'wind'; // holders are actually mid-attack
+    const blocked = enc.claim(c, 'melee');
+    const ranged = enc.claim(c, 'ranged');
+    out.push({
+      name: 'two melee tokens plus one ranged; the third melee queues',
+      pass: slots[0] === 0 && slots[1] === 1 && slots[2] === -1 && blocked === -1 && ranged === 0,
+      detail: { slots, blocked, ranged },
+    });
+  }
+
+  // 7. The eight archetypes exist, each with its own behaviour.
+  {
+    const ids = ['sumiNezumi', 'chochin', 'kasa', 'oniBrute', 'nue', 'koiSpirit', 'bellMonk', 'paperApparition'];
+    const archetypes = new Set(ids.map((id) => ENEMY_TYPES[id]?.archetype));
+    out.push({
+      name: 'eight functional yokai archetypes',
+      pass: ids.every((id) => !!ENEMY_TYPES[id]) && archetypes.size === 8,
+      detail: { missing: ids.filter((id) => !ENEMY_TYPES[id]), archetypes: [...archetypes] },
+    });
+  }
+
+  // 8. Active skills: cast on I, damage, cooldown, rank-up on duplicate.
+  {
+    const world = makeWorld();
+    const foe = new Enemy(ENEMY_TYPES.kasa, world, { x: 12, y: 0 });
+    world.enemies.push(foe);
+    const p = new Player(world);
+    const tal = new TalismanSystem({ player: p, encounter: null });
+    p.talismans = tal;
+    const build = new MemoryBuild(['petal-storm', 'petal-storm', 'chain-draw']);
+    build.applyTo({ player: p });
+    const hp0 = foe.hp;
+    p.castSlot(0);
+    step1(p, makeInput(), world, 8);
+    const slot = p.talismans[0];
+    out.push({
+      name: 'active skill: I casts, hits, cools down, duplicate ranks up',
+      pass: foe.hp < hp0 && p.memoryCooldowns['petal-storm'] > 0
+        && p.actives[0]?.level === 2 && build.rankOf('petal-storm') === 2
+        && slot?.name === 'Petal Storm' && slot?.ready === false,
+      detail: {
+        hp0, hp: foe.hp, cd: Math.round((p.memoryCooldowns['petal-storm'] || 0) * 10) / 10,
+        level: p.actives[0]?.level, slot: slot && { name: slot.name, ready: slot.ready, mark: slot.mark },
+      },
+    });
+  }
+
+  // 9. Old passives still apply as passives, and equip no active slot.
+  {
+    const p = new Player(makeWorld());
+    new MemoryBuild(['foxfire-edge', 'sakura-draw']).applyTo({ player: p });
+    out.push({
+      name: 'passive memories still work and take no skill slot',
+      pass: p.fx('dashBurn') === 4 && p.fx('sakuraDmg') > 0 && p.actives.length === 0,
+      detail: { dashBurn: p.fx('dashBurn'), sakuraDmg: p.fx('sakuraDmg'), actives: p.actives.length },
+    });
+  }
+
+  // 10. A press during startup is buffered, not eaten: the next link starts on
+  // the first legal recovery frame (the 0.15 s buffer).
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    const input = makeInput();
+    input.press('light');
+    step1(p, input, world, 1);
+    input.press('light'); // early, during startup
+    step1(p, input, world, 1);
+    const A = FRAME_DATA.light1;
+    const toRecovery = A.startup + A.active - 1;
+    step1(p, input, world, toRecovery);
+    out.push({
+      name: 'a buffered light fires the next link on the first legal frame',
+      pass: p.attackName === 'light2',
+      detail: { attack: p.attackName, frames: toRecovery },
+    });
+  }
+
+  // 11. Dash-attack is a wide two-beat slash: one button, two hits.
+  {
+    const world = makeWorld();
+    const p = new Player(world);
+    p.dirX = 1;
+    p.dirY = 0;
+    const foe = new Enemy(ENEMY_TYPES.oniBrute, world, { x: 26, y: 0 });
+    foe.alert = 3;
+    foe.stagger(3);
+    world.enemies.push(foe);
+    const input = makeInput();
+    input.press('dash');
+    step1(p, input, world, 1);
+    input.press('light');
+    let hits = 0;
+    for (let i = 0; i < 22; i++) {
+      const hp = foe.hp;
+      step1(p, input, world, 1);
+      if (foe.hp < hp) hits++;
+    }
+    out.push({
+      name: 'dash-attack lands two beats',
+      pass: hits >= 2,
+      detail: { hits, attack: FRAME_DATA.sakuraDash.hitWindows.length },
+    });
+  }
+
+  return out;
+}
+
 export function runAll() {
   const results = [
     ...frameDataFixtures(),
@@ -597,6 +826,7 @@ export function runAll() {
     ...waveFixtures(),
     ...memoryFixtures(),
     ...bossPhaseFixtures(),
+    ...combat3Fixtures(),
   ];
   const pass = results.every((r) => r.pass);
   return { pass, total: results.length, passed: results.filter((r) => r.pass).length, results };

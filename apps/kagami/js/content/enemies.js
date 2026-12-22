@@ -17,6 +17,7 @@ export const TELEGRAPH_LANGUAGE = {
 export const ENEMY_DEFS = {
   chochin: {
     id: 'chochin', name: 'Paper Lantern', region: 'shrine', role: 'skirmisher',
+    archetype: 'exploder', exploder: true, explodeRadius: 40, explodeDmg: 9,
     hp: 18, posture: 20, speed: 1.1, radius: 6,
     layers: { living: 'solid', reflection: 'vulnerable' },
     fear: 'blossom',
@@ -30,6 +31,7 @@ export const ENEMY_DEFS = {
   },
   kasa: {
     id: 'kasa', name: 'Umbrella Yokai', region: 'shrine', role: 'bruiser',
+    archetype: 'shield', shielded: true, shieldArc: 0.1,
     hp: 26, posture: 32, speed: 0.8, radius: 8,
     layers: { living: 'solid', reflection: 'solid' },
     fear: 'chain',
@@ -57,6 +59,7 @@ export const ENEMY_DEFS = {
   },
   koiSpirit: {
     id: 'koiSpirit', name: 'Sky Koi', region: 'bamboo', role: 'flyer',
+    archetype: 'ranged', keepAway: 92,
     hp: 22, posture: 18, speed: 1.4, radius: 7,
     layers: { living: 'solid', reflection: 'vulnerable' },
     fear: 'chain',
@@ -96,6 +99,7 @@ export const ENEMY_DEFS = {
   },
   sumiNezumi: {
     id: 'sumiNezumi', name: 'Ink Mouse', region: 'inkwell', role: 'skirmisher',
+    archetype: 'swarm',
     hp: 14, posture: 12, speed: 1.9, radius: 5,
     layers: { living: 'solid', reflection: 'solid' },
     fear: 'ward',
@@ -146,6 +150,63 @@ export const ENEMY_DEFS = {
     flavor: 'Wings of windowpane. It only exists on the side of the glass you are not on.',
     telegraphs: ['glint', 'petals'],
   },
+
+  // KAGAMI 3.0 archetypes (KG-053). Each one asks a different question.
+  oniBrute: {
+    id: 'oniBrute', name: 'Oni Brute', region: 'shrine', role: 'bruiser',
+    archetype: 'brute', armored: true,
+    hp: 46, posture: 60, speed: 0.75, radius: 11,
+    layers: { living: 'solid', reflection: 'solid' },
+    fear: 'blossom',
+    moves: [
+      { id: 'club-slam', name: 'Club Slam', kind: 'aoe', startup: 44, active: 8, recovery: 30, dmg: 12, posture: 14, range: 38, telegraph: 'glint', shape: 'circle' },
+      { id: 'shoulder-rush', name: 'Shoulder Rush', kind: 'dash', startup: 26, active: 8, recovery: 22, dmg: 8, posture: 8, range: 34, telegraph: 'petals' },
+    ],
+    drops: { petals: 12, shardChance: 0.05 },
+    flavor: 'A mountain that learned to want things. The club is older than the shrine.',
+    telegraphs: ['glint', 'petals'],
+  },
+  nue: {
+    id: 'nue', name: 'Nue', region: 'bamboo', role: 'trickster',
+    archetype: 'teleport', teleport: true, blinkRange: 96,
+    hp: 28, posture: 24, speed: 1.2, radius: 8,
+    layers: { living: 'solid', reflection: 'vulnerable' },
+    fear: 'flip',
+    moves: [
+      { id: 'thunder-claw', name: 'Thunder Claw', kind: 'melee', startup: 28, active: 6, recovery: 20, dmg: 8, posture: 6, range: 32, telegraph: 'glint' },
+      { id: 'storm-pulse', name: 'Storm Pulse', kind: 'aoe', startup: 36, active: 8, recovery: 24, dmg: 6, posture: 4, range: 44, telegraph: 'ink', shape: 'circle' },
+    ],
+    drops: { petals: 10, shardChance: 0.05 },
+    flavor: 'A chimera of leftovers: tiger, snake, thunder. It arrives from the wrong side.',
+    telegraphs: ['glint', 'ink'],
+  },
+  bellMonk: {
+    id: 'bellMonk', name: 'Bell Monk', region: 'shrine', role: 'controller',
+    archetype: 'shockwave',
+    hp: 34, posture: 36, speed: 0.9, radius: 9,
+    layers: { living: 'solid', reflection: 'solid' },
+    fear: 'ward',
+    moves: [
+      { id: 'toll-ring', name: 'Toll Ring', kind: 'aoe', startup: 36, active: 8, recovery: 34, dmg: 6, posture: 8, range: 20, telegraph: 'bell', shockwave: { speed: 130, maxR: 96, dmg: 7 } },
+      { id: 'gong-stun', name: 'Gong Stun', kind: 'aoe', startup: 42, active: 10, recovery: 30, dmg: 2, posture: 0, range: 46, telegraph: 'bell', stun: 0.4 },
+    ],
+    drops: { petals: 11, shardChance: 0.04 },
+    flavor: 'It rings for the dead it has not met. It is patient about introductions.',
+    telegraphs: ['bell'],
+  },
+  paperApparition: {
+    id: 'paperApparition', name: 'Paper Apparition', region: 'inkwell', role: 'skirmisher',
+    archetype: 'splitter', split: { count: 2, hpMul: 0.35, radiusMul: 0.7 },
+    hp: 20, posture: 12, speed: 1.4, radius: 7,
+    layers: { living: 'solid', reflection: 'vulnerable' },
+    fear: 'blossom',
+    moves: [
+      { id: 'paper-cut', name: 'Paper Cut', kind: 'melee', startup: 26, active: 5, recovery: 20, dmg: 5, posture: 4, range: 26, telegraph: 'ink' },
+    ],
+    drops: { petals: 8, shardChance: 0.04 },
+    flavor: 'A page from a book nobody finished. Cut it and it becomes two pages.',
+    telegraphs: ['ink'],
+  },
 };
 
 export const ENEMY_TYPES = Object.keys(ENEMY_DEFS);
@@ -162,8 +223,8 @@ export const ELITE_MOD = {
 
 // The one role each region leans on, for the content lab's curve table.
 export const REGION_ENEMY_POOL = {
-  shrine: ['chochin', 'kasa', 'bellOni'],
-  bamboo: ['koiSpirit', 'craneFledgling', 'paperWisp'],
-  inkwell: ['sumiNezumi', 'inkBlot', 'wardKeeper', 'paperWisp'],
-  sanctum: ['mirrorMoth', 'paperWisp'],
+  shrine: ['chochin', 'kasa', 'bellMonk', 'oniBrute'],
+  bamboo: ['koiSpirit', 'paperApparition', 'nue', 'chochin'],
+  inkwell: ['sumiNezumi', 'paperApparition', 'kasa', 'nue'],
+  sanctum: ['nue', 'paperApparition', 'koiSpirit', 'oniBrute'],
 };

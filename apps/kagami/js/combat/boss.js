@@ -36,6 +36,8 @@ export class Boss extends Enemy {
     this.copiedTags = [];
     this.copiedCapstones = [];
     this.dmgMul = 1;
+    this.transformT = 0;
+    this.phaseCol = '#c9d8ee';
     this.enterPhase(0, true);
   }
 
@@ -65,6 +67,35 @@ export class Boss extends Enemy {
     this.t = 0;
     this.arenaChange(ph);
     if (!initial) {
+      // The transformation is the tell: a 1.2 s stagger the player can read,
+      // a ring in the new phase's colour, and a brighter floor to fight on.
+      this.transformT = this.transitionT || 1.2;
+      this.phaseCol = ['#c9d8ee', '#f2c14e', '#e8503a'][i] || '#c9d8ee';
+      this.feel?.request({ shake: 10, hitstop: 0.12, flash: 0.05 });
+      const ps = this.feel?.particles;
+      if (ps) {
+        ps.spawn?.('ring', { x: this.x, y: this.y, z: 1, r0: 6, r1: 64, life: 0.6, col: this.phaseCol, w: 2, flat: 0.5 });
+        for (let k = 0; k < 14; k++) {
+          const an = (k / 14) * Math.PI * 2;
+          ps.spawn?.('petal', {
+            x: this.x, y: this.y, z: this.height * 0.5,
+            vx: Math.cos(an) * 70, vy: Math.sin(an) * 70, vz: 40,
+            g: -140, life: 0.7, col: this.phaseCol, col2: '#ffd3dd', size: 2, wob: k, drag: 1,
+          });
+        }
+      }
+      // The arena itself gets brighter: a ring of fresh strokes in the phase
+      // colour, so the floor change is visible, not implied.
+      if (this.arena?.paint) {
+        for (let k = 0; k < 10; k++) {
+          const an = (k / 10) * Math.PI * 2;
+          this.arena.paint(
+            this.x + Math.cos(an) * 26, this.y + Math.sin(an) * 26,
+            this.x + Math.cos(an) * 40, this.y + Math.sin(an) * 40,
+            { w: 4, delay: 0.2, life: 30, col: '#1b1526', edge: this.phaseCol, layer: this.arena.layer },
+          );
+        }
+      }
       this.feel?.bannerText(ph.banner ?? ph.name, ph.sub ?? '');
       this.feel?.hooks?.sfx?.('boss-phase');
       if (ph.requiresFlip) {
@@ -199,6 +230,7 @@ export class Boss extends Enemy {
 
   update(dt, ctx = {}) {
     if (this.invulnT > 0) this.invulnT -= dt;
+    if (this.transformT > 0) this.transformT = Math.max(0, this.transformT - dt);
     if (this.arena) this.arena.update(dt);
 
     if (this.defeated) {
@@ -304,6 +336,32 @@ export class Boss extends Enemy {
       r.ctx.fillRect(Math.round(s.x) - 3, Math.round(s.y) - 8, 7, 1);
       r.ctx.fillStyle = '#ffe6a1';
       r.ctx.fillRect(Math.round(s.x), Math.round(s.y) - 5, 1, 1);
+    }
+    // Phase aura: a coloured ring under the body that deepens each act.
+    {
+      const s = r.toScreen(this.x, this.y, 0);
+      const rad = 16 + this.phase * 4;
+      r.ctx.fillStyle = this.phaseCol;
+      for (let i = 0; i < 20; i++) {
+        if ((i + ((this.t * 10) | 0)) % 3) continue;
+        const an = (i / 20) * Math.PI * 2;
+        r.ctx.fillRect(Math.round(s.x + Math.cos(an) * rad), Math.round(s.y + Math.sin(an) * rad * 0.5), 2, 1);
+      }
+    }
+    // Transformation burst: shards rising out of the old body.
+    if (this.transformT > 0) {
+      const k = 1 - this.transformT / 1.2;
+      const s = r.toScreen(this.x, this.y, this.z);
+      r.ctx.fillStyle = this.phaseCol;
+      for (let i = 0; i < 10; i++) {
+        const an = (i / 10) * Math.PI * 2;
+        const rr = 10 + k * 34;
+        r.ctx.fillRect(Math.round(s.x + Math.cos(an) * rr), Math.round(s.y - 8 - k * 26 + Math.sin(an) * rr * 0.5), 2, 3);
+      }
+      if (k < 0.5) {
+        r.ctx.fillStyle = '#fff6dc';
+        r.ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - this.height, 3, 2);
+      }
     }
     super.draw(r, art);
     ctx.globalAlpha = prevAlpha;
