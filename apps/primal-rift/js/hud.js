@@ -37,7 +37,7 @@ function wrap(ctx, str, maxW, size) {
   return lines;
 }
 
-const RARITY = { common: '#9aa8c8', rare: '#6fd0ff', element: '#ffcf6d', epic: '#d78aff' };
+const RARITY = { common: '#9aa8c8', rare: '#6fd0ff', element: '#ffcf6d', epic: '#d78aff', duo: '#ff8ad8' };
 
 // Shared card furniture: accent ribbon, corner ticks, dark panel.
 function cardFrame(ctx, x, y, w, h, accent, selected = false) {

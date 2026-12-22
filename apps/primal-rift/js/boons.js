@@ -62,6 +62,52 @@ export function boonById(id) {
   return BOON_BY_ID.get(id) || null;
 }
 
+// ---------------------------------------------------------------- duo boons
+// A duo only enters the pool once you own boons of both required tags. It
+// combines them into behavior no single boon gives. Effects ride the same
+// combat flags the evolution system already consumes.
+function flag(p, key, val) {
+  if (!p.evoFlags) p.evoFlags = {};
+  if (typeof val === 'number' && typeof p.evoFlags[key] === 'number') {
+    p.evoFlags[key] = Math.max(p.evoFlags[key], val);
+  } else {
+    p.evoFlags[key] = val;
+  }
+}
+
+export const DUO_BOONS = [
+  {
+    id: 'steam_burst', name: 'Steam Burst', rarity: 'duo', tag: 'burn', requires: ['burn', 'chain'],
+    desc: 'Soaked foes take +30% damage. Conduct erupts into scalding steam.',
+    apply: (p) => { flag(p, 'soakedAmp', 0.3); },
+  },
+  {
+    id: 'bloodflame', name: 'Bloodflame', rarity: 'duo', tag: 'leech', requires: ['burn', 'leech'],
+    desc: 'Burning foes feed you. The finisher executes below 20% health.',
+    apply: (p) => { flag(p, 'burnHeal', 0.02); flag(p, 'executeBelow', 0.2); },
+  },
+  {
+    id: 'mudslide', name: 'Mudslide', rarity: 'duo', tag: 'poise', requires: ['poise', 'chain'],
+    desc: 'The finisher drags foes in and mires soaked targets in mud.',
+    apply: (p) => { flag(p, 'finisherPull', 120); flag(p, 'mudOnPull', true); },
+  },
+  {
+    id: 'thunderhead', name: 'Thunderhead', rarity: 'duo', tag: 'chain', requires: ['chain', 'mobility'],
+    desc: 'Bolts leap to a second foe, and every dash guarantees a crit.',
+    apply: (p) => { flag(p, 'chainShot', 0.6); flag(p, 'dashCrit', true); },
+  },
+  {
+    id: 'void_anchor', name: 'Void Anchor', rarity: 'duo', tag: 'mark', requires: ['mark', 'poise'],
+    desc: 'Marked foes take +30% damage; the finisher detonates burn.',
+    apply: (p) => { flag(p, 'markedAmp', 0.3); flag(p, 'detonateBurn', 26); },
+  },
+  {
+    id: 'gale_step', name: 'Gale Step', rarity: 'duo', tag: 'mobility', requires: ['mobility', 'guard'],
+    desc: 'Dashing releases a gust and refunds a charge when it hits.',
+    apply: (p) => { flag(p, 'dashGust', true); flag(p, 'dashRefund', true); },
+  },
+];
+
 export function offerBoons(rng, ownedIds = [], count = 3) {
   const next = typeof rng === 'function' ? rng : () => rng.next();
   const owned = new Set(ownedIds);
@@ -87,6 +133,12 @@ export function offerBoons(rng, ownedIds = [], count = 3) {
     }
     out.push(pool[idx]);
     pool.splice(idx, 1);
+  }
+
+  // A duo can take the last slot once both parent tags are owned.
+  const duos = DUO_BOONS.filter((d) => !owned.has(d.id) && d.requires.every((r) => ownedTags.has(r)));
+  if (duos.length && out.length && next() < 0.5) {
+    out[out.length - 1] = duos[Math.floor(next() * duos.length) % duos.length];
   }
   return out;
 }
