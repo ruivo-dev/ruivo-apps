@@ -1,8 +1,15 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.8.0";
+export const VERSION = "0.9.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.9.0",
+    notes: [
+      "New palette: a Balatro-inspired crimson and gold deep - warm magenta water, gold chrome, cream pegs and vivid red, blue and teal accents.",
+      "Every stage theme recoloured, plus the HUD, the icon sigils and the app icons' surrounding chrome.",
+    ],
+  },
   {
     version: "0.8.0",
     notes: [

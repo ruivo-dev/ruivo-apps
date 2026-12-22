@@ -3,6 +3,12 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Abyssfall 0.9.0 — 2026-12-22
+
+- New palette: a Balatro-inspired crimson and gold deep - warm magenta water,
+  gold chrome, cream pegs and vivid red, blue and teal accents. Every stage
+  theme recoloured, plus the HUD, the upgrade sigils and the app theme colours.
+
 ## Abyssfall 0.8.0 — 2026-12-22
 
 - Bigger pearl (collision radius 0.21, peg spacing widened to keep passability),
