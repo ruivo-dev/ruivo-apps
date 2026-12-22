@@ -426,6 +426,7 @@ function startRun(daily = null) {
   else ensureWorld(map);
   player.applyCharacter(characterById(profile.selectedCharacter));
   player.wind = map.wind ?? 0;
+  player.mapMod = map.mods || {};
   player.zen = mode === "zen";
   player.reset();
   setFlyer(characterById(profile.selectedCharacter));
@@ -717,6 +718,18 @@ function frame(now) {
     const proxT = THREE.MathUtils.clamp(1 - player.altitude / 120, 0, 1);
     proxMult = 1 + proxT * 2;
     if (proxT > 0.5) { lowLineTime += dt; styleSustain += dt * 10; }
+
+    // Stage physics: downtown slipstream, strongest in the gaps between towers.
+    let draft = 0;
+    if (currentMap.mods?.draft) {
+      for (const c of world.collidersAround(player.pos.x, player.pos.z, 90)) {
+        if (c.kind !== "tower") continue;
+        const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z) - c.r;
+        if (d > 90 || player.pos.y > heightAt(c.x, c.z) + (c.top ?? 20)) continue;
+        draft = Math.max(draft, 1 - Math.max(0, d) / 90);
+      }
+    }
+    player.draft = draft;
     if (proxT > 0 && player.alive) player.chargeSurge(dt * 0.12 * proxT);
 
     // Terrain as a toy: thermal columns lift you (world applies the lift) and

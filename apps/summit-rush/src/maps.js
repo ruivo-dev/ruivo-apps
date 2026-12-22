@@ -13,6 +13,8 @@
 //                 snowline/treeline  world metre heights for the snow and tree bands
 //                 hour               time of day for the sky (see sky.js)
 //                 snowfall           0..1 flake density around the camera
+//   theme       optional world theme: "city" | "glacier"
+//   mods        optional flight physics overrides { turn, drag, draft }
 //   landmark    { kind, name, z, side? } built by world.js
 export const MAPS = [
   {
@@ -119,6 +121,8 @@ export const MAPS = [
     unlockLevel: 0, // always playable
     wind: 1.0,
     theme: "city",
+    // Downtown slipstream between towers.
+    mods: { draft: 1 },
     // Winter downtown: dark asphalt and concrete instead of alpine scree.
     palette: {
       rock: 0x565660,
@@ -139,6 +143,8 @@ export const MAPS = [
     unlockLevel: 0, // always playable
     wind: 0.9,
     theme: "glacier",
+    // Ice: keeps speed, gives up turn authority.
+    mods: { turn: 0.78, drag: 0.93 },
     // Ice: pale blue stone, deep teal shadow, near-white screes.
     palette: {
       rock: 0x8fb4c8,

@@ -665,6 +665,21 @@ export class World {
   }
 
   // Colliders near a z position (checks neighbouring buckets).
+  // Colliders within `range` of a point - broader than the collision test,
+  // for mechanics like downtown drafting.
+  collidersAround(x, z, range = 130) {
+    const out = [];
+    const k = World.bucketKey(z);
+    for (let i = k - 1; i <= k + 1; i++) {
+      const list = this.colliderBuckets.get(i);
+      if (!list) continue;
+      for (const c of list) {
+        if (Math.abs(c.z - z) < range && Math.hypot(c.x - x, c.z - z) < c.r + range) out.push(c);
+      }
+    }
+    return out;
+  }
+
   collidersNear(x, z) {
     const k = World.bucketKey(z);
     const out = [];
