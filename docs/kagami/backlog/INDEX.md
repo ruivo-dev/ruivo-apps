@@ -59,5 +59,5 @@ Updated: 2026-12-22 · 55 items
 | KG-051 | WS-11 | Title key art and silent HUD | claimed | kagami/present3 |
 | KG-052 | WS-12 | Hades-pace combat fluidity and feedback | claimed | kagami/action3 |
 | KG-053 | WS-12 | Enemies, bosses and active skills that read at a glance | claimed | kagami/action3 |
-| KG-054 | WS-13 | Story strip, silent HUD wiring, fast start | claimed | kagami/flow3 |
-| KG-055 | WS-13 | Arena gauntlet, skill draft and Shrine menus | claimed | kagami/flow3 |
+| KG-054 | WS-13 | Story strip, silent HUD wiring, fast start | in-review | kagami/flow3 |
+| KG-055 | WS-13 | Arena gauntlet, skill draft and Shrine menus | in-review | kagami/flow3 |
