@@ -4,7 +4,7 @@
 // vermilion fill lower-right. Reflection variants use the same rows with the
 // foxfire key.
 
-import { Paint, blank, stamp, mirror, recolor } from './kit.js';
+import { Paint, blank, stamp, mirror, recolor, outline, rim } from './kit.js';
 import { compileSprite, registerSprite } from './sprite.js';
 import { reflectLegend } from './palette.js';
 
@@ -76,6 +76,13 @@ const CHOCHIN = {
     '.gg.',
     '..g.',
   ],
+  flame: [
+    '..g..',
+    '.gYg.',
+    'gYZYg',
+    '.gYg.',
+    '..g..',
+  ],
   eyeOpen: [
     '.kkk.',
     'kWWWk',
@@ -140,24 +147,32 @@ function chochinFrame({
   squash = 0, armA = true, tassel = 0, torn = false,
 } = {}) {
   const body = dim ? CHOCHIN.lanternDim : CHOCHIN.lantern;
+  // KG-047: 32x40 presence. The lantern keeps its authored core; the spirit
+  // gains flame wisps, a longer tassel and wider arms so the silhouette fills
+  // the frame instead of floating as a small prop.
+  const ox = 4;
+  const oy = 8;
   const entries = [
-    [CHOCHIN.capTop, 7 + sway, 4 + bob],
-    [body, 5 + sway, 7 + bob + squash],
-    [CHOCHIN.capBottom, 7 + sway, 25 + bob + squash],
-    [CHOCHIN.tassel, 10 + sway, 28 + bob + tassel],
-    [CHOCHIN[eye], 9 + sway, 14 + bob + squash],
-    [CHOCHIN[mouth], 9 + sway, 19 + bob + squash],
-    [CHOCHIN.wisp, 9 + sway, 29 + bob],
+    [CHOCHIN.capTop, ox + 7 + sway, oy + 4 + bob],
+    [body, ox + 5 + sway, oy + 7 + bob + squash],
+    [CHOCHIN.capBottom, ox + 7 + sway, oy + 25 + bob + squash],
+    [CHOCHIN.tassel, ox + 10 + sway, oy + 28 + bob + tassel],
+    [CHOCHIN.tassel, ox + 10 + sway, oy + 33 + bob + (tassel >> 1)],
+    [CHOCHIN[eye], ox + 9 + sway, oy + 14 + bob + squash],
+    [CHOCHIN[mouth], ox + 9 + sway, oy + 19 + bob + squash],
+    [CHOCHIN.wisp, ox + 9 + sway, oy + 29 + bob],
+    [CHOCHIN.flame, ox - 3 + sway, oy + 12 + bob, true],
+    [CHOCHIN.flame, ox + 22 + sway, oy + 12 + bob],
   ];
   if (armA) {
-    entries.push([CHOCHIN.arm, 2 + sway, 16 + bob, true]);
-    entries.push([CHOCHIN.arm, 18 + sway, 16 + bob]);
+    entries.push([CHOCHIN.arm, ox + 2 + sway, oy + 16 + bob, true]);
+    entries.push([CHOCHIN.arm, ox + 18 + sway, oy + 16 + bob]);
   }
   if (torn) {
-    entries.push([['....k.....', '..k...k...', '.....k..k.'], 6 + sway, 11 + bob]);
-    entries.push([['..k....k..', '....k.....', '.k....k...'], 8 + sway, 21 + bob]);
+    entries.push([['....k.....', '..k...k...', '.....k..k.'], ox + 6 + sway, oy + 11 + bob]);
+    entries.push([['..k....k..', '....k.....', '.k....k...'], ox + 8 + sway, oy + 21 + bob]);
   }
-  return compose(24, 32, entries);
+  return compose(32, 40, entries);
 }
 
 // ---------------------------------------------------------------------------
@@ -167,66 +182,72 @@ function chochinFrame({
 function kasaFrame({
   bob = 0, tilt = 0, tongue = 0, eyeOpen = true, mouth = false, leg = 0, torn = false,
 } = {}) {
-  const P = new Paint(24, 32);
-  const cx = 11;
-  const top = 2 + bob;
-  // Canopy dome.
-  for (let y = 0; y < 9; y++) {
-    const half = Math.round(2 + y * 1.15);
+  // KG-047: a full 32x40 yokai. The canopy owns the width, the one leg the height.
+  const P = new Paint(32, 40);
+  const cx = 15;
+  const top = 4 + bob;
+  // Canopy dome, wide and shallow.
+  for (let y = 0; y < 12; y++) {
+    const half = Math.round(2 + y * 1.1);
     for (let x = cx - half; x <= cx + half; x++) {
-      const edge = Math.abs(x - cx) >= half - 0;
+      const edge = Math.abs(x - cx) >= half;
       let ch = edge ? 'k' : (x < cx ? 'V' : 'v');
-      if (!edge && y < 2) ch = 'x';
-      if (!edge && Math.abs(x - cx) < 2 && y < 4) ch = 'X';
+      if (!edge && y < 3) ch = 'x';
+      if (!edge && Math.abs(x - cx) < 3 && y < 5) ch = 'X';
       P.set(x, top + y, ch);
     }
   }
   // Ribs.
   for (let r = -3; r <= 3; r++) {
-    const ex = cx + Math.round(r * 3.2);
-    P.line(cx, top, ex, top + 8, r % 2 ? 'G' : 'g');
+    const ex = cx + Math.round(r * 4.2);
+    P.line(cx, top, ex, top + 11, r % 2 ? 'G' : 'g');
   }
   // Rim.
-  P.hline(cx - 10, cx + 10, top + 8, 'k');
-  P.hline(cx - 9, cx + 9, top + 9, 'G');
+  P.hline(cx - 14, cx + 14, top + 11, 'k');
+  P.hline(cx - 13, cx + 13, top + 12, 'G');
   // Spike.
-  P.vline(cx, top - 2, top, 'Y');
-  P.set(cx - 1, top - 1, 'g');
+  P.vline(cx, top - 3, top, 'Y');
+  P.set(cx - 1, top - 2, 'g');
   P.set(cx + 1, top - 1, 'g');
   // Eye.
   if (eyeOpen) {
-    P.ellipse(cx, top + 5, 3, 2, 'S');
-    P.ellipse(cx, top + 5, 2, 1, 'W');
-    P.set(cx, top + 5, 'k');
-    P.set(cx + 1, top + 5, 'k');
+    P.ellipse(cx, top + 7, 4, 3, 'S');
+    P.ellipse(cx, top + 7, 3, 2, 'W');
+    P.set(cx, top + 7, 'k');
+    P.set(cx + 1, top + 7, 'k');
+    P.set(cx - 1, top + 8, 'm');
   } else {
-    P.line(cx - 3, top + 5, cx + 3, top + 5, 'k');
+    P.line(cx - 4, top + 7, cx + 4, top + 7, 'k');
+    P.set(cx + 4, top + 8, 'k');
   }
   // Mouth / tongue.
   if (mouth) {
-    P.ellipse(cx, top + 10, 2, 1, 'K');
-    P.set(cx - 1, top + 10, 'W');
+    P.ellipse(cx, top + 13, 3, 1, 'K');
+    P.set(cx - 1, top + 13, 'W');
+    P.set(cx + 1, top + 13, 'W');
   }
-  const t = top + 10 + tongue;
-  P.vline(cx, t, t + 4, 'x');
-  P.set(cx, t + 5, 'v');
-  P.set(cx - 1, t + 3, 'V');
+  const t = top + 13 + tongue;
+  P.vline(cx, t, t + 5, 'x');
+  P.set(cx, t + 6, 'v');
+  P.set(cx - 1, t + 4, 'V');
   // Single leg with geta.
   const lx = cx + tilt;
-  P.vline(lx, top + 12, 27 + leg, 'k');
-  P.vline(lx + 1, top + 12, 27 + leg, 'h');
-  P.rect(lx - 3, 28 + leg, 8, 2, 'g');
-  P.hline(lx - 3, lx + 4, 27 + leg, 'G');
-  P.rect(lx - 2, 30 + leg, 2, 1, 'k');
-  P.rect(lx + 2, 30 + leg, 2, 1, 'k');
+  P.vline(lx, top + 16, 34 + leg, 'k');
+  P.vline(lx + 1, top + 16, 34 + leg, 'h');
+  P.rect(lx - 4, 36 + leg, 10, 2, 'g');
+  P.hline(lx - 4, lx + 5, 35 + leg, 'G');
+  P.rect(lx - 3, 38 + leg, 2, 1, 'k');
+  P.rect(lx + 2, 38 + leg, 3, 1, 'k');
   // Little hanging arms.
-  P.line(cx - 8, top + 10, cx - 10, top + 14, 'k');
-  P.line(cx + 8, top + 10, cx + 10, top + 14, 'k');
+  P.line(cx - 11, top + 13, cx - 13, top + 18, 'k');
+  P.line(cx + 11, top + 13, cx + 13, top + 18, 'k');
+  P.set(cx - 13, top + 19, 'F');
+  P.set(cx + 13, top + 19, 'F');
   if (torn) {
-    P.set(cx - 6, top + 3, '.');
-    P.set(cx - 5, top + 4, '.');
-    P.set(cx + 7, top + 6, '.');
-    P.set(cx + 6, top + 7, '.');
+    P.set(cx - 7, top + 4, '.');
+    P.set(cx - 6, top + 5, '.');
+    P.set(cx + 8, top + 7, '.');
+    P.set(cx + 7, top + 8, '.');
   }
   return P.out();
 }
@@ -438,11 +459,26 @@ function statesFrom(list, fps = 10) {
   return states;
 }
 
+// Each archetype owns a hue: the lantern is warm paper, the umbrella is plum
+// with jade ribs, the rat is ink and the crane is moon-silver.
+const ARCHETYPE_LEGEND = {
+  // Warm paper lantern: vermilion and gold, the brightest small enemy.
+  chochin: { V: 'verm2', v: 'verm1', x: 'gold2', K: 'gold0' },
+  // Sakura wagasa: pink canopy, jade ribs, moon eye.
+  kasa: { V: 'sak1', v: 'sak0', x: 'sak2', X: 'moon3', G: 'jade2', g: 'jade1', K: 'sak0' },
+  // Ink rat: moonlit ink, not a black blob.
+  sumi_nezumi: { h: 'moon0', H: 'moon1', K: 'moon2', N: 'moon3' },
+  // Calligraphy crane: moon-silver body with ink brush strokes left dark.
+  ink_crane: { k: 'moon1', K: 'moon2', h: 'moon0', N: 'moon3' },
+};
+
 function buildEnemy(name, w, h, frames, stateList) {
+  // 1 px ink outline and moon rim on every frame, on top of the archetype hue.
+  const dressed = frames.map((rows) => outline(rim(rows, { char: 'r', side: 'u' }), { char: 'o', above: 'r' }));
   return compileSprite({
     w, h, anchor: [Math.floor(w / 2), h - 1],
-    legend: LEGEND,
-    frames,
+    legend: { ...LEGEND, o: 'ink1', r: 'moon2', ...(ARCHETYPE_LEGEND[name] || {}) },
+    frames: dressed,
     states: statesFrom(stateList),
     fps: 10,
     name,
@@ -505,11 +541,11 @@ const craneFrames = [
 ];
 
 export const BESTIARY = {
-  chochin: buildEnemy('chochin', 24, 32, chochinFrames, [
+  chochin: buildEnemy('chochin', 32, 40, chochinFrames, [
     ['idle', 2, true], ['move', 2, true], ['windup', 1], ['strike', 1],
     ['recover', 1], ['stagger', 1], ['death', 3],
   ]),
-  kasa: buildEnemy('kasa', 24, 32, kasaFrames, [
+  kasa: buildEnemy('kasa', 32, 40, kasaFrames, [
     ['idle', 2, true], ['move', 2, true], ['windup', 1], ['strike', 1],
     ['recover', 1], ['stagger', 1], ['death', 3],
   ]),

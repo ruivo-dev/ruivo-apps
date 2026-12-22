@@ -277,6 +277,26 @@ function enemySet(kind, layer) {
   return table[art] || table.chochin;
 }
 
+// The tell: the brightest thing on screen, two-frame, above the enemy's head.
+// Gold-white core, vermilion tips, no soft glow.
+function telegraph(ctx, x, y, t) {
+  const pulse = Math.floor(t * 12) % 2;
+  ctx.fillStyle = '#ffe6a1';
+  ctx.fillRect(x, y - 4, 1, 9);
+  ctx.fillRect(x - 4, y, 9, 1);
+  ctx.fillRect(x - 1, y - 1, 3, 3);
+  ctx.fillStyle = '#f2f7ff';
+  ctx.fillRect(x, y - 1, 1, 1);
+  ctx.fillStyle = '#e8503a';
+  ctx.fillRect(x - 1, y - 5 - pulse, 1, 1);
+  ctx.fillRect(x + 2, y + 4 + pulse, 1, 1);
+  ctx.fillRect(x - 5 - pulse, y + 1, 1, 1);
+  ctx.fillRect(x - 3, y - 3, 1, 1);
+  ctx.fillRect(x + 3, y + 3, 1, 1);
+  ctx.fillRect(x + 3, y - 3, 1, 1);
+  ctx.fillRect(x - 3, y + 3, 1, 1);
+}
+
 function drawEnemy(ctx, sx, sy, e, o, layer) {
   if (o.dead && (o.alpha ?? 1) <= 0) return;
   const kind = e.def?.id ?? 'chochin';
@@ -289,6 +309,7 @@ function drawEnemy(ctx, sx, sy, e, o, layer) {
   if (o.dead) state = 'death';
   const frame = frameOf(set, state, o.t ?? 0);
   const scale = BOSS_SCALE[kind] ?? (e.boss ? 1 : 1);
+  if (!o.dead && state === 'windup') telegraph(ctx, sx, sy - set.h * scale, o.t ?? 0);
   blit(ctx, set, frame, sx, sy, { scale, alpha: o.alpha ?? 1, flip: o.flip === -1, flash: o.flash ?? 0 });
 }
 
