@@ -86,6 +86,8 @@
         <button id="b-drills">Drills</button>
       </div>
       <div class="row">
+        <button id="b-skills">Skill verbs</button>
+        <button id="b-bosses">Boss roster</button>
         <button id="b-record">Record fight</button>
         <button id="b-fixtures">Run fixtures</button>
       </div>
@@ -107,7 +109,9 @@ import { Feel } from '../js/combat/feel.js';
 import { ComboTracker } from '../js/combat/combo.js';
 import { Encounter } from '../js/combat/encounter.js';
 import { TalismanSystem, TALISMANS } from '../js/combat/talismans.js';
+import { MemoryBuild, draftChoices } from '../js/combat/memories.js';
 import { InkCrane, InkArena } from '../js/combat/ink-crane.js';
+import { createBoss } from '../js/integration/bosses.js';
 import { ParticleSystem } from '../js/entities/particles.js';
 import { Rng } from '../js/entities/rng.js';
 import { runAll } from '../js/combat/fixtures.js';
@@ -251,6 +255,9 @@ const SPAWN = { x: 0, y: 120 };
 let scene = 'yokai';
 let boss = null;
 let frame = 0;
+let memoryBuild = null;
+let rosterId = 'bell_widow';
+const BOSS_ROSTER = ['bell_widow', 'ink_crane', 'mirror_thief', 'paper_moon'];
 
 const DUMMY = {
   id: 'dummy', name: 'Training Dummy', hp: 9999, poise: 9999, speed: 0, turn: 1,
@@ -272,6 +279,7 @@ function setupScene(name) {
   encounter.reset();
   world.arena = null;
   boss = null;
+  memoryBuild = null;
   feel.reset();
   combo.reset();
   particles.clear();
@@ -307,6 +315,22 @@ function setupScene(name) {
     player.maxLuster = 100;
     encounter.spawn(DUMMY, -36, 6);
     encounter.spawn('chochin', 46, 0);
+  } else if (name === 'skills') {
+    placePlayer(0, 90);
+    player.luster = 100;
+    memoryBuild = new MemoryBuild(['petal-storm', 'chain-draw', 'mirror-image']);
+    memoryBuild.applyTo({ player });
+    encounter.spawn('kasa', -56, 0);
+    encounter.spawn('chochin', 56, 0);
+    encounter.spawn('sumiNezumi', 0, -56);
+  } else if (name.startsWith('boss_')) {
+    rosterId = name.slice(5);
+    placePlayer(0, 140);
+    player.luster = 100;
+    const arena = new InkArena({ layer: 'living' });
+    world.arena = arena;
+    boss = createBoss(rosterId, world, { arena, feel, rng, x: 0, y: -10 });
+    if (boss) encounter.spawnBoss(boss);
   }
   talismans.cooldowns = { blossom: 0, chain: 0, ward: 0 };
   view.camX = (player.x - player.y) * 0.5;
@@ -569,8 +593,145 @@ function drawSumi(c, sx, sy, e, o) {
   c.restore();
 }
 
-function drawDummy(c, sx, sy, e, o) {
+function drawOni(c, sx, sy, e, o) {
   const w = (col) => warm(col, o.flash);
+  c.save();
+  c.globalAlpha = o.alpha ?? 1;
+  c.translate(Math.round(sx), Math.round(sy));
+  c.scale(o.flip || 1, 1);
+  px(c, -6, -8, 4, 8, w(PAL.verm0));
+  px(c, 2, -8, 4, 8, w(PAL.verm0));
+  px(c, -8, -22, 16, 15, w(PAL.verm1));
+  px(c, -8, -22, 16, 2, w(PAL.verm2));
+  px(c, -5, -26, 10, 5, w(PAL.skin1));
+  px(c, -5, -28, 2, 3, w(PAL.gold1));
+  px(c, 3, -28, 2, 3, w(PAL.gold1));
+  px(c, -3, -25, 1, 1, PAL.ink0);
+  px(c, 1, -25, 1, 1, PAL.ink0);
+  px(c, -1, -23, 2, 1, PAL.verm0);
+  // club
+  px(c, 8, -20, 2, 12, w(PAL.gold0));
+  px(c, 6, -24, 6, 6, w(PAL.gold1));
+  if (o.state === 'wind') px(c, 6, -30, 6, 2, PAL.verm2);
+  if (e.elite) px(c, -4, -34, 9, 3, PAL.verm0);
+  c.restore();
+}
+
+function drawNue(c, sx, sy, e, o) {
+  const w = (col) => warm(col, o.flash);
+  c.save();
+  c.globalAlpha = o.alpha ?? 1;
+  c.translate(Math.round(sx), Math.round(sy));
+  c.scale(o.flip || 1, 1);
+  // tiger body
+  px(c, -9, -9, 14, 7, w(PAL.gold1));
+  px(c, -9, -9, 14, 1, w(PAL.gold2));
+  px(c, -6, -7, 2, 5, w(PAL.ink1));
+  px(c, -1, -7, 2, 5, w(PAL.ink1));
+  px(c, 3, -12, 6, 5, w(PAL.gold1));
+  px(c, 3, -14, 2, 2, w(PAL.gold2));
+  px(c, 7, -14, 2, 2, w(PAL.gold2));
+  px(c, 8, -11, 1, 1, PAL.ink0);
+  // snake tail
+  px(c, -12, -6, 4, 2, w(PAL.jade2));
+  px(c, -14, -8, 3, 2, w(PAL.jade0));
+  // lightning zigzag
+  const t = o.state === 'wind' || o.state === 'strike';
+  const zz = t ? 6 : 3;
+  c.fillStyle = t ? PAL.gold3 : PAL.jade2;
+  let y = -20;
+  for (let i = 0; i < 4; i++) { c.fillRect(4 + (i % 2 ? zz : -zz), y, 2, 3); y += 3; }
+  c.restore();
+}
+
+function drawKoi(c, sx, sy, e, o) {
+  const w = (col) => warm(col, o.flash);
+  c.save();
+  c.globalAlpha = o.alpha ?? 1;
+  c.translate(Math.round(sx), Math.round(sy));
+  c.scale(o.flip || 1, 1);
+  for (let i = 0; i < 10; i++) px(c, -10 + i * 2, -10 - Math.round(Math.sin(i * 0.7) * 3), 2, 4, w(i % 3 ? PAL.moon1 : PAL.moon2));
+  px(c, 8, -12, 4, 5, w(PAL.moon2));
+  px(c, 9, -11, 1, 1, PAL.ink0);
+  px(c, -14, -12, 4, 2, w(PAL.indigo2));
+  px(c, -14, -8, 4, 2, w(PAL.indigo2));
+  px(c, -2, -8, 6, 1, w(PAL.sakura1));
+  c.restore();
+}
+
+function drawBellMonk(c, sx, sy, e, o) {
+  const w = (col) => warm(col, o.flash);
+  c.save();
+  c.globalAlpha = o.alpha ?? 1;
+  c.translate(Math.round(sx), Math.round(sy));
+  c.scale(o.flip || 1, 1);
+  // robe
+  px(c, -7, -10, 14, 9, w(PAL.plum0));
+  px(c, -5, -12, 10, 3, w(PAL.gold0));
+  // bell head
+  for (let i = 0; i < 8; i++) px(c, -4 - Math.floor(i / 2), -22 + i, 8 + i, 2, w(i % 2 ? PAL.gold1 : PAL.gold2));
+  px(c, -1, -16, 3, 3, PAL.gold3);
+  px(c, 0, -15, 1, 1, PAL.ink0);
+  if (o.state === 'wind') {
+    c.fillStyle = PAL.gold3;
+    for (let i = 0; i < 12; i++) {
+      const an = (i / 12) * Math.PI * 2;
+      c.fillRect(Math.round(Math.cos(an) * (12 + (o.t * 20) % 6)), Math.round(Math.sin(an) * 6), 1, 1);
+    }
+  }
+  c.restore();
+}
+
+function drawPaper(c, sx, sy, e, o) {
+  const w = (col) => warm(col, o.flash);
+  c.save();
+  c.globalAlpha = o.alpha ?? 1;
+  c.translate(Math.round(sx), Math.round(sy));
+  c.scale(o.flip || 1, 1);
+  // a folded zigzag sheet
+  for (let i = 0; i < 8; i++) px(c, -8 + i * 2, -18 + (i % 2 ? 3 : 0), 2, 12, w(i % 2 ? PAL.moon2 : PAL.moon1));
+  px(c, -6, -20, 12, 2, w(PAL.moon3));
+  px(c, -2, -14, 1, 1, PAL.ink0);
+  px(c, 2, -14, 1, 1, PAL.ink0);
+  px(c, -1, -11, 3, 1, PAL.verm1);
+  if (o.state === 'wind') px(c, -8, -22, 16, 1, PAL.verm2);
+  c.restore();
+}
+
+function drawBossMock(c, sx, sy, e, o) {
+  const def = e.def || {};
+  const cols = {
+    bell_widow: [PAL.gold1, PAL.gold2, PAL.plum0],
+    ink_crane: [PAL.moon2, PAL.moon3, PAL.indigo2],
+    mirror_thief: [PAL.verm1, PAL.sakura1, PAL.ink1],
+    paper_moon: [PAL.moon2, PAL.moon3, PAL.gold2],
+  }[def.id] || [PAL.verm1, PAL.sakura1, PAL.ink1];
+  const phaseCol = ['#c9d8ee', '#f2c14e', '#e8503a'][e.phase ?? 0] || cols[1];
+  const w = (col) => warm(col, o.flash);
+  c.save();
+  c.globalAlpha = o.alpha ?? 1;
+  c.translate(Math.round(sx), Math.round(sy));
+  c.scale(o.flip || 1, 1);
+  // a mass with a silhouette, not a box
+  px(c, -14, -34, 28, 26, w(cols[0]));
+  px(c, -18, -36, 36, 6, w(cols[2]));
+  px(c, -10, -40, 20, 6, w(cols[1]));
+  px(c, -4, -38, 2, 2, PAL.ink0);
+  px(c, 3, -38, 2, 2, PAL.ink0);
+  // cloth
+  for (let i = 0; i < 6; i++) px(c, -16 + i * 5, -10 + (i % 2) * 2, 5, 12, w(i % 2 ? cols[0] : cols[2]));
+  // phase aura
+  c.fillStyle = phaseCol;
+  for (let i = 0; i < 16; i++) {
+    if (i % 2) continue;
+    const an = (i / 16) * Math.PI * 2 + (e.t || 0);
+    c.fillRect(Math.round(Math.cos(an) * (18 + (e.phase ?? 0) * 4)), Math.round(Math.sin(an) * (8 + (e.phase ?? 0) * 2)), 2, 1);
+  }
+  if (o.state === 'wind') px(c, -10, -48, 20, 2, PAL.verm2);
+  c.restore();
+}
+
+function drawDummy(c, sx, sy, e, o) {  const w = (col) => warm(col, o.flash);
   c.save();
   c.translate(sx, sy);
   px(c, -1, -12, 2, 12, PAL.gold0);
@@ -685,6 +846,16 @@ const ART = {
       case 'chochin': drawChochin(c, sx, sy, e, o); break;
       case 'kasa': drawKasa(c, sx, sy, e, o); break;
       case 'sumiNezumi': drawSumi(c, sx, sy, e, o); break;
+      case 'oniBrute': drawOni(c, sx, sy, e, o); break;
+      case 'nue': drawNue(c, sx, sy, e, o); break;
+      case 'koiSpirit': drawKoi(c, sx, sy, e, o); break;
+      case 'bellMonk': drawBellMonk(c, sx, sy, e, o); break;
+      case 'paperApparition':
+      case 'paperScrap': drawPaper(c, sx, sy, e, o); break;
+      case 'bell_widow':
+      case 'ink_crane':
+      case 'mirror_thief':
+      case 'paper_moon': drawBossMock(c, sx, sy, e, o); break;
       case 'inkCrane': drawCrane(c, sx, sy, e, o); break;
       case 'dummy': drawDummy(c, sx, sy, e, o); break;
       default:
@@ -940,26 +1111,32 @@ function drawHud(c) {
     px(c, Math.round(444 + Math.cos(an) * 20), Math.round(30 + Math.sin(an) * 20), 1, 1, rc);
   }
 
-  // --- Talisman slips (bottom right)
+  // --- Skill slips (bottom right): memory actives when equipped, else the
+  // three talismans. Same glyph language either way.
   const order = ['blossom', 'chain', 'ward'];
+  const MARK_COL = { petal: '#f4a7b9', chain: '#8fa3c8', mirror: '#c9d8ee', bell: '#f2c14e', foxfire: '#ffb45a' };
   for (let i = 0; i < 3; i++) {
     const id = order[i];
     const def = TALISMANS[id];
+    const slot = talismans.slots ? talismans.slots[i] : null;
     const x = 412 + i * 18;
     const y = 236;
+    const col = slot ? (MARK_COL[slot.mark] || def.col) : def.col;
     px(c, x, y, 12, 16, '#f2f7ff');
-    px(c, x, y, 12, 2, def.col);
+    px(c, x, y, 12, 2, col);
     px(c, x, y + 14, 12, 2, PAL.plum1);
-    drawText(c, def.name[0], x + 4, y + 5, PAL.ink1, 1);
-    const cd = talismans.cooldowns[id];
+    drawText(c, slot ? slot.name[0] : def.name[0], x + 4, y + 5, PAL.ink1, 1);
+    const cd = slot ? slot.remaining : talismans.cooldowns[id];
+    const max = slot ? slot.max : def.cooldown;
     if (cd > 0) {
-      const h = Math.round((cd / def.cooldown) * 16);
+      const h = Math.round((cd / max) * 16);
       c.fillStyle = 'rgba(11,10,18,0.72)';
       c.fillRect(x, y + 16 - h, 12, h);
       drawText(c, Math.ceil(cd), x + 3, y + 5, PAL.moon2, 1);
     } else {
       px(c, x + 10, y + 1, 1, 1, PAL.gold3);
     }
+    if (slot && slot.ready) px(c, x + 10, y + 1, 1, 1, PAL.gold3);
   }
 
   // --- Boss bar
@@ -1136,6 +1313,11 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Digit1') { setupScene('yokai'); return; }
   if (e.code === 'Digit2') { setupScene('boss'); return; }
   if (e.code === 'Digit3') { setupScene('drills'); return; }
+  if (e.code === 'Digit4') { setupScene('skills'); return; }
+  if (e.code === 'Digit5') { setupScene('boss_bell_widow'); return; }
+  if (e.code === 'Digit6') { setupScene('boss_ink_crane'); return; }
+  if (e.code === 'Digit7') { setupScene('boss_mirror_thief'); return; }
+  if (e.code === 'Digit8') { setupScene('boss_paper_moon'); return; }
   if (e.code === 'KeyR' && !e.repeat) {
     player.hp = 0;
     player.die();
@@ -1179,6 +1361,8 @@ function updateStatus() {
   lines.push(`rank    ${combo.rank}  (${combo.combo} combo)`);
   lines.push(`luster  ${Math.round(player.luster)}/${player.maxLuster}`);
   lines.push(`boss    ${encounter.boss ? encounter.boss.def.name + ' · ' + encounter.boss.phaseDef.name + (encounter.boss.awaitingFlip ? ' · FLIP' : encounter.boss.vulnerableNow ? ' · OPEN' : '') : '—'}`);
+  if (memoryBuild) lines.push(`actives ${player.actives.map((a) => a.id + ' L' + a.level).join(' · ') || '—'}`);
+  lines.push(`dash    ${Math.floor(player.dashCharges)}/${2} charges`);
   lines.push(`stage   ${progress.stage}${progress.bossCleared.inkCrane ? ' (crane cleared)' : ''}`);
   statusEl.textContent = lines.join('\n');
 }
@@ -1186,6 +1370,11 @@ function updateStatus() {
 document.getElementById('b-yokai').addEventListener('click', () => setupScene('yokai'));
 document.getElementById('b-boss').addEventListener('click', () => setupScene('boss'));
 document.getElementById('b-drills').addEventListener('click', () => setupScene('drills'));
+document.getElementById('b-skills').addEventListener('click', () => setupScene('skills'));
+document.getElementById('b-bosses').addEventListener('click', () => {
+  const i = BOSS_ROSTER.indexOf(rosterId);
+  setupScene('boss_' + BOSS_ROSTER[(i + 1) % BOSS_ROSTER.length]);
+});
 document.getElementById('b-fixtures').addEventListener('click', () => {
   const out = runAll();
   statusEl.innerHTML = `<span class="${out.pass ? 'ok' : 'bad'}">${out.pass ? 'PASS' : 'FAIL'} ${out.passed}/${out.total}</span>\n`
@@ -1363,16 +1552,19 @@ window.__step = (n = 1) => {
 // ---------------------------------------------------------------------------
 fitCanvas();
 bakeFloor();
-setupScene(params.get('scene') === 'boss' ? 'boss' : params.get('scene') === 'drills' ? 'drills' : 'yokai');
+{
+  const bootScene = params.get('scene') || 'yokai';
+  setupScene(['boss', 'drills', 'skills'].includes(bootScene) || bootScene.startsWith('boss_') ? bootScene : 'yokai');
+}
 render();
 if (!BOOT_PAUSED) requestAnimationFrame(loop);
 
 // ---------------------------------------------------------------------------
-// ?auto=fight|boss|verbs - headless self-check driven through __step, with
-// results in document.title and on the panel (no wall-clock waits).
+// ?auto=verbs|ai|skills|bosses|boss|boss-open|hit|parry|fight|all - headless
+// self-check driven through __step, with results in document.title and on the
+// panel (no wall-clock waits).
 // ---------------------------------------------------------------------------
-if (params.has('auto')) {
-  const mode = params.get('auto') ?? 'fixtures';
+function runAuto(mode = 'all') {
   const lines = [];
   const checks = [];
   const check = (name, pass, detail) => {
@@ -1382,46 +1574,74 @@ if (params.has('auto')) {
   const fx = runAll();
   check('fixtures ' + fx.passed + '/' + fx.total, fx.pass);
 
-  if (mode === 'fight') {
+  const runFight = () => {
     const rec = recordFight();
     check('fight recorded ' + rec.beats.length + ' beats', rec.beats.length > 6);
     check('fight dealt damage', rec.beats.some((b) => b.enemies.some((h) => h < 60)));
     for (const b of rec.beats) lines.push(`  f${b.t} hp${b.hp} ${b.rank} combo ${b.combo} foes ${b.enemies.join(',')} hs ${b.hitstop}`);
-  } else if (mode === 'boss') {
+  };
+
+  const runHit = () => {
+    setupScene('yokai');
+    const foe = encounter.enemies[0];
+    player.x = foe.x - 26;
+    player.y = foe.y;
+    player.dirX = 1;
+    player.dirY = 0;
+    input.press('light');
+    __step(4); // the active frame lands here: capture the freeze
+    check('hit lands with hitstop', foe.hp < foe.maxHp && feel.hitstop > 0, { hp: foe.hp, hitstop: feel.hitstop });
+  };
+
+  const runParry = () => {
+    setupScene('yokai');
+    const foe = encounter.enemies[0];
+    player.state = 'parry';
+    player.t = 0;
+    player.parrySuccess = false;
+    player.dirX = 1;
+    player.dirY = 0;
+    const res = player.hurt(6, player.x + 10, player.y, { melee: true, src: foe });
+    __step(1);
+    check('perfect parry resolves', res === 'parry' && player.parrySuccess, { res, luster: Math.round(player.luster) });
+  };
+
+  const runBoss = () => {
     setupScene('boss');
     __step(30);
     const b = encounter.boss;
     check('boss spawned', !!b);
-    if (b) {
-      player.x = b.x - 28;
-      player.y = b.y;
-      player.dirX = 1;
-      player.dirY = 0;
-      const hp0 = b.hp;
-      input.press('light');
-      __step(12);
-      input.press('light');
-      __step(12);
-      input.press('light');
-      __step(40);
-      check('player attacks damage the crane', b.hp < hp0, { hp0, hp: Math.round(b.hp) });
-      b.invulnT = 0;
-      b.phaseState = 'active';
-      b.hurt(200, 0, b.x - 10, b.y, { clock: feel.clock });
-      check('crossing 50% enters phase 2', b.phase === 1, { phase: b.phase, hp: Math.round(b.hp) });
-      __step(110);
-      check('phase 2 waits for a flip', b.awaitingFlip === true, { state: b.phaseState });
-      world.layer = 'reflection';
-      __step(2);
-      check('flip opens the window', b.vulnerableNow === true, { vulnerable: Math.round(b.vulnerable * 10) / 10 });
-      b.invulnT = 0;
-      b.hp = 5;
-      b.hurt(10, 0, b.x - 10, b.y, { clock: feel.clock });
-      // The defeat beat runs under hitstop + slow motion, so step generously.
-      __step(260);
-      check('defeat is a stage gate, not a reset', progress.bossCleared.inkCrane === true, { stage: progress.stage, gates: Object.keys(progress.bossCleared) });
-    }
-  } else if (mode === 'boss-open') {
+    if (!b) return;
+    player.x = b.x - 28;
+    player.y = b.y;
+    player.dirX = 1;
+    player.dirY = 0;
+    const hp0 = b.hp;
+    input.press('light');
+    __step(12);
+    input.press('light');
+    __step(12);
+    input.press('light');
+    __step(40);
+    check('player attacks damage the crane', b.hp < hp0, { hp0, hp: Math.round(b.hp) });
+    b.invulnT = 0;
+    b.phaseState = 'active';
+    b.hurt(200, 0, b.x - 10, b.y, { clock: feel.clock });
+    check('crossing 50% enters phase 2', b.phase === 1, { phase: b.phase, hp: Math.round(b.hp) });
+    __step(110);
+    check('phase 2 waits for a flip', b.awaitingFlip === true, { state: b.phaseState });
+    world.layer = 'reflection';
+    __step(2);
+    check('flip opens the window', b.vulnerableNow === true, { vulnerable: Math.round(b.vulnerable * 10) / 10 });
+    b.invulnT = 0;
+    b.hp = 5;
+    b.hurt(10, 0, b.x - 10, b.y, { clock: feel.clock });
+    // The defeat beat runs under hitstop + slow motion, so step generously.
+    __step(260);
+    check('defeat is a stage gate, not a reset', progress.bossCleared.inkCrane === true, { stage: progress.stage, gates: Object.keys(progress.bossCleared) });
+  };
+
+  const runBossOpen = () => {
     setupScene('boss');
     __step(30);
     const b = encounter.boss;
@@ -1432,46 +1652,9 @@ if (params.has('auto')) {
     world.layer = 'reflection';
     __step(30);
     check('phase 2 is open after the flip', !!b && b.vulnerableNow === true, { phase: b?.phase, vulnerable: b?.vulnerable });
-  } else if (mode === 'hit' || mode === 'parry') {
-    setupScene('yokai');
-    const foe = encounter.enemies[0];
-    player.x = foe.x - 26;
-    player.y = foe.y;
-    player.dirX = 1;
-    player.dirY = 0;
-    if (mode === 'hit') {
-      input.press('light');
-      __step(5); // the active frame lands on this step: capture the freeze
-      check('hit lands with hitstop', foe.hp < foe.maxHp && feel.hitstop > 0, { hp: foe.hp, hitstop: feel.hitstop });
-    } else {
-      player.state = 'parry';
-      player.t = 0;
-      player.parrySuccess = false;
-      const res = player.hurt(6, player.x + 10, player.y, { melee: true, src: foe });
-      __step(1);
-      check('perfect parry resolves', res === 'parry' && player.parrySuccess, { res, luster: Math.round(player.luster) });
-    }
-  } else if (mode === 'ai') {
-    setupScene('yokai');
-    let minHp = player.hp;
-    let overlapping = false;
-    let maxConcurrent = 0;
-    for (let i = 0; i < 12; i++) {
-      __step(60);
-      minHp = Math.min(minHp, player.hp);
-      for (const a of encounter.enemies) {
-        for (const b of encounter.enemies) {
-          if (a === b || a.dead || b.dead) continue;
-          if (Math.hypot(a.x - b.x, a.y - b.y) < a.radius + b.radius - 1.5) overlapping = true;
-        }
-      }
-      const active = encounter.enemies.filter((e) => ['wind', 'strike', 'recover'].includes(e.state)).length;
-      maxConcurrent = Math.max(maxConcurrent, active);
-    }
-    check('yokai AI engages the player', minHp < player.maxHp, { minHp });
-    check('bodies never overlap', !overlapping);
-    check('the attack token keeps one attacker at a time', maxConcurrent <= 1, { maxConcurrent });
-  } else if (mode === 'verbs') {
+  };
+
+  const runVerbs = () => {
     setupScene('drills');
     encounter.enemies.length = 1; // the training partner would interrupt the scripted casts
     const dummy = encounter.enemies[0];
@@ -1507,13 +1690,117 @@ if (params.has('auto')) {
     input.press('ultimate');
     __step(50);
     check('Mirror Bloom fires at full Luster', player.luster < 100 && used.ultimate, { luster: player.luster });
+  };
+
+  const runAi = () => {
+    setupScene('yokai');
+    let minHp = player.hp;
+    let overlapping = false;
+    let maxMelee = 0;
+    let maxRanged = 0;
+    for (let i = 0; i < 12; i++) {
+      __step(60);
+      minHp = Math.min(minHp, player.hp);
+      for (const a of encounter.enemies) {
+        for (const b of encounter.enemies) {
+          if (a === b || a.dead || b.dead) continue;
+          if (Math.hypot(a.x - b.x, a.y - b.y) < a.radius + b.radius - 1.5) overlapping = true;
+        }
+      }
+      let melee = 0;
+      let ranged = 0;
+      for (const e of encounter.enemies) {
+        if (!['wind', 'strike', 'recover'].includes(e.state)) continue;
+        if (e.atk && e.atk.ranged) ranged++;
+        else melee++;
+      }
+      maxMelee = Math.max(maxMelee, melee);
+      maxRanged = Math.max(maxRanged, ranged);
+    }
+    check('yokai AI engages the player', minHp < player.maxHp, { minHp });
+    check('bodies never overlap', !overlapping);
+    check('two melee tokens, one ranged token', maxMelee <= 2 && maxRanged <= 1, { maxMelee, maxRanged });
+  };
+
+  const runSkills = () => {
+    setupScene('skills');
+    const foe = encounter.enemies[0];
+    player.x = foe.x - 24;
+    player.y = foe.y;
+    player.dirX = 1;
+    player.dirY = 0;
+    const hp0 = foe.hp;
+    input.press('cast1');
+    __step(14);
+    const first = {
+      hp: foe.hp, cd: Math.round((player.memoryCooldowns['petal-storm'] || 0) * 10) / 10,
+      slot: talismans.slots[0] && { name: talismans.slots[0].name, ready: talismans.slots[0].ready, mark: talismans.slots[0].mark },
+    };
+    __step(20); // let the cast finish
+    input.press('cast1');
+    __step(2);
+    const recastBlocked = player.state !== 'cast';
+    memoryBuild.add('petal-storm');
+    memoryBuild.applyTo({ player });
+    check('active skill casts, hits and cools down', foe.hp < hp0 && first.cd > 0 && first.slot?.name === 'Petal Storm' && first.slot?.ready === false, first);
+    check('a duplicate raises its rank', player.actives[0]?.level === 2, { level: player.actives[0]?.level });
+    check('a skill on cooldown cannot recast', recastBlocked);
+  };
+
+  const runBosses = () => {
+    for (const id of BOSS_ROSTER) {
+      setupScene('boss_' + id);
+      __step(10);
+      const b = encounter.boss;
+      if (!b) { check(id + ' spawns', false); continue; }
+      const patterns = [b.phaseDef?.attacks.map((a) => a.id).join(',') || ''];
+      const phasesSeen = [b.phase];
+      for (let k = 0; k < 2; k++) {
+        // Put the boss just above the next threshold, then land one clean hit
+        // so every phase is reached regardless of its hp curve.
+        const nextDef = b.phases[k + 1];
+        if (nextDef) b.hp = Math.max(2, b.maxHp * nextDef.hpBelow + 1);
+        b.invulnT = 0;
+        b.phaseState = 'active';
+        b.hurt(2, 0, b.x - 10, b.y, { clock: feel.clock });
+        __step(120);
+        patterns.push(b.phaseDef?.attacks.map((a) => a.id).join(',') || '');
+        phasesSeen.push(b.phase);
+      }
+      const fastest = Math.min(...b.phases.flatMap((ph) => ph.attacks.map((a) => a.tw)));
+      check(id + ': three phases, each a new pattern', b.phases.length === 3 && new Set(patterns).size === 3 && phasesSeen.join(',') === '0,1,2', { phases: phasesSeen, patterns: patterns.map((p) => p.slice(0, 40)) });
+      check(id + ': every attack telegraphs >= 0.28 s', fastest >= 0.28, { fastest: Math.round(fastest * 100) / 100 });
+    }
+  };
+
+  if (mode === 'fight') runFight();
+  else if (mode === 'hit') runHit();
+  else if (mode === 'parry') runParry();
+  else if (mode === 'boss') runBoss();
+  else if (mode === 'boss-open') runBossOpen();
+  else if (mode === 'verbs') runVerbs();
+  else if (mode === 'ai') runAi();
+  else if (mode === 'skills') runSkills();
+  else if (mode === 'bosses') runBosses();
+  else if (mode === 'all') {
+    runVerbs();
+    runAi();
+    runSkills();
+    runBosses();
+    runBoss();
+    runBossOpen();
+    runHit();
+    runParry();
   }
 
   const allPass = checks.every((c) => c.pass);
   document.title = (allPass ? 'PASS' : 'FAIL') + ' auto ' + mode;
   statusEl.innerHTML = lines.join('\n');
   window.__auto = { mode, pass: allPass, checks };
+  return window.__auto;
 }
+window.__autoRun = runAuto;
+if (params.has('auto')) runAuto(params.get('auto') || 'all');
 </script>
 </body>
 </html>

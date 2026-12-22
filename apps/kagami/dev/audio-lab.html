@@ -660,6 +660,18 @@ window.__step = (n = 1) => {
   for (let i = 0; i < count; i++) cycleTransition();
   return state.musicState;
 };
+
+// ------------------------------------------------------------------- auto
+// ?auto=1 renders every cue offline and writes the verdict into the title and
+// the verify panel, so a headless run is deterministic.
+if (new URLSearchParams(location.search).has('auto')) {
+  __audioLab.verifyCues().then((out) => {
+    const bad = out.filter((r) => !r.ok);
+    document.title = (bad.length ? 'FAIL' : 'PASS') + ' auto cues ' + (out.length - bad.length) + '/' + out.length;
+    const el = $('verifyOut');
+    if (el) el.textContent = out.map((r) => `${r.ok ? 'ok  ' : 'FAIL'} ${r.name.padEnd(18)} peak ${r.peak.toFixed(3)}`).join('\n');
+  }).catch((err) => { document.title = 'ERROR ' + err.message; });
+}
 </script>
 </body>
 </html>

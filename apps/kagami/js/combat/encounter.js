@@ -1,7 +1,10 @@
-// The encounter: owns every hostile body, the group attack token, body
-// separation, projectiles and wards. Enemies never overlap; only one melee
-// foe winds up, strikes or recovers at a time, so a mob queues instead of
-// swinging in unison.
+// The encounter: owns every hostile body, the attack tokens, body separation,
+// projectiles, wards and floor shockwaves.
+//
+// KAGAMI 3.0 (KG-052): two melee tokens instead of one, plus a single ranged
+// token, so a crowd can pressure the player from two angles without ever
+// swinging in unison - the second token's wind-up is staggered longer than the
+// first's. Bodies never overlap.
 
 import { separateBodies } from '../entities/entity.js';
 import { ProjectilePool } from '../entities/projectile.js';
@@ -12,8 +15,9 @@ function byDepth(a, b) {
   return (a.x + a.y) - (b.x + b.y) || a.z - b.z;
 }
 
-export class Encounter {
-  constructor({ world = null, player = null, feel = null, combo = null, particles = null, rng = null } = {}) {
+const BUSY = new Set(['wind', 'strike', 'recover']);
+
+export class Encounter {  constructor({ world = null, player = null, feel = null, combo = null, particles = null, rng = null } = {}) {
     this.world = world;
     this.player = player;
     this.feel = feel;
@@ -23,13 +27,16 @@ export class Encounter {
     this.enemies = [];
     this.projectiles = new ProjectilePool(48);
     this.wards = [];
-    this.tokenHolder = null;
+    this.shockwaves = [];
+    this.meleeTokens = [null, null];
+    this.rangedTokens = [null];
     this.boss = null;
     this.clock = 0;
     this.drawList = [];
     if (world) {
       world.enemies = this.enemies;
       world.player = player;
+      world.encounter = this;
     }
   }
 
@@ -55,12 +62,35 @@ export class Encounter {
     return n;
   }
 
+  // --- attack tokens -------------------------------------------------------
+  // Returns the slot index, or -1 when the pool is busy. A boss ignores it.
+  claim(e, kind = 'melee') {
+    if (e.boss) return 0;
+    const pool = kind === 'ranged' ? this.rangedTokens : this.meleeTokens;
+    for (let i = 0; i < pool.length; i++) {
+      const h = pool[i];
+      if (h && h.dead) pool[i] = null;
+    }
+    const mine = pool.indexOf(e);
+    if (mine >= 0) return mine;
+    const free = pool.indexOf(null);
+    if (free < 0) return -1;
+    pool[free] = e;
+    return free;
+  }
+
+  release(e, slot, kind = 'melee') {
+    const pool = kind === 'ranged' ? this.rangedTokens : this.meleeTokens;
+    if (pool[slot] === e) pool[slot] = null;
+  }
+
+  // Back-compat: a boolean claim on the melee pool.
   holdsToken(e) {
-    const h = this.tokenHolder;
-    if (h && (h.dead || !(h.state === 'wind' || h.state === 'strike' || h.state === 'recover'))) this.tokenHolder = null;
-    if (this.tokenHolder && this.tokenHolder !== e) return false;
-    this.tokenHolder = e;
-    return true;
+    return this.claim(e, 'melee') >= 0;
+  }
+
+  get tokenHolder() {
+    return this.meleeTokens[0] || this.meleeTokens[1] || null;
   }
 
   fireProjectile(o) {
@@ -71,14 +101,24 @@ export class Encounter {
     this.wards.push({ x, y, r, life, maxLife: life, t: 0, stunned: new Set() });
   }
 
+  addShockwave({ x, y, speed = 120, maxR = 90, dmg = 6, owner = null, col = '#f2c14e' } = {}) {
+    this.shockwaves.push({ x, y, r: 6, maxR, speed, dmg, owner, col, hit: false, t: 0 });
+  }
+
   update(dt, clock = 0) {
     this.clock = clock;
+    const claim = (e, kind) => this.claim(e, kind);
+    const release = (e, slot, kind) => this.release(e, slot, kind);
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       e.update(dt, {
         player: this.player,
         world: this.world,
-        token: e.boss ? true : this.holdsToken(e),
+        // The token field is the legacy boolean; the claim callback is the
+        // real pool (melee x2, ranged x1) and only runs when an attack starts.
+        token: true,
+        claim,
+        release,
         encounter: this,
         clock,
       });
@@ -86,11 +126,13 @@ export class Encounter {
     this.separate();
     this.projectiles.update(dt, { player: this.player, enemies: this.enemies, world: this.world, clock });
     this.updateWards(dt);
+    this.updateShockwaves(dt);
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.dead && e.deathT > 2.1 && !e.boss) this.enemies.splice(i, 1);
     }
+    if (this.boss && this.boss.gone) this.boss = null;
   }
 
   separate() {
@@ -131,7 +173,28 @@ export class Encounter {
     }
   }
 
-  // --- queries used by talismans ------------------------------------------
+  // A ring on the floor that travels outward. It can be dashed through or
+  // parried (a parry staggers the owner); it hits each player once.
+  updateShockwaves(dt) {
+    const p = this.player;
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const w = this.shockwaves[i];
+      w.t += dt;
+      w.r += w.speed * dt;
+      if (w.r >= w.maxR) {
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      if (w.hit || !p || p.dead) continue;
+      const d = Math.hypot(p.x - w.x, p.y - w.y);
+      if (Math.abs(d - w.r) < 8 + p.radius) {
+        w.hit = true;
+        p.hurt(w.dmg, w.x, w.y, { src: w.owner, heavy: true });
+      }
+    }
+  }
+
+  // --- queries used by talismans and skills --------------------------------
   aoe(x, y, r, hit) {
     let n = 0;
     for (const e of this.enemies) {
@@ -167,7 +230,9 @@ export class Encounter {
     this.enemies.length = 0;
     this.projectiles.clear();
     this.wards.length = 0;
-    this.tokenHolder = null;
+    this.shockwaves.length = 0;
+    this.meleeTokens = [null, null];
+    this.rangedTokens = [null];
     this.boss = null;
   }
 
@@ -186,6 +251,26 @@ export class Encounter {
       }
       ctx.fillStyle = '#ffe6a1';
       ctx.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 4 - Math.round(pulse * 2), 2, 3);
+    }
+
+    // Shockwave rings: expanding circles of bell sound.
+    for (const w of this.shockwaves) {
+      const s = r.toScreen(w.x, w.y, 0);
+      const k = 1 - w.r / w.maxR;
+      ctx.fillStyle = w.col;
+      const n = 30;
+      for (let i = 0; i < n; i++) {
+        if ((i + ((w.t * 30) | 0)) % 2) continue;
+        const an = (i / n) * Math.PI * 2;
+        ctx.fillRect(Math.round(s.x + Math.cos(an) * w.r), Math.round(s.y + Math.sin(an) * w.r * 0.5), 2, 1);
+      }
+      if (k > 0.5) {
+        ctx.fillStyle = '#ffe6a1';
+        for (let i = 0; i < 12; i++) {
+          const an = (i / 12) * Math.PI * 2;
+          ctx.fillRect(Math.round(s.x + Math.cos(an) * (w.r - 3)), Math.round(s.y + Math.sin(an) * (w.r - 3) * 0.5), 1, 1);
+        }
+      }
     }
 
     // Painter's order: (x + y), then z.

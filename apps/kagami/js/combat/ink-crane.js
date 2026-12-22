@@ -233,6 +233,7 @@ const inkRain = {
 
 const PHASE1_ATTACKS = [brushSweep, inkDab, cranePeck, brushSweep, inkDab];
 const PHASE2_ATTACKS = [brushSweepFast, craneRush, inkRain, brushSweepFast, cranePeck];
+const PHASE3_ATTACKS = [inkRain, brushSweepFast, craneRush, inkDab, brushSweepFast];
 
 export const INK_CRANE = {
   id: 'inkCrane',
@@ -292,14 +293,18 @@ export const INK_CRANE = {
       name: 'Signed Work',
       hpBelow: 0.2,
       banner: 'Signed Work',
-      sub: 'PARRY THE SEAL',
-      attacks: PHASE2_ATTACKS,
+      sub: 'THE BRUSH REMEMBERS',
+      attacks: PHASE3_ATTACKS,
       prefer: 40,
       range: 108,
       transition: 1.2,
-      requiresParry: true,
-      parryCount: 2,
-      parryWindow: 6,
+      arena: {
+        layer: 'living',
+        strokes: [
+          [-60, -20, 40, -50],
+          [50, 30, -30, 60],
+        ],
+      },
     },
   ],
 };

@@ -80,8 +80,12 @@ export const MEMORIES = [
     flavor: 'The chain remembers the shape of the moon.',
   },
   {
-    id: 'ink-tide', name: 'Ink Tide', tag: 'ink', effect: { inkPool: 1 },
-    text: 'Ink Chain hits leave a pool that slows.',
+    id: 'ink-tide', name: 'Ink Tide', tag: 'ink',
+    active: { kind: 'wave', mark: 'chain', cooldown: 6, cast: 13, effectAt: 5, range: 92, dmg: 12, posture: 14 },
+    rank: 3,
+    effect: {},
+    desc: 'A wave of ink cuts ahead and slows what it touches.',
+    text: 'A wave of ink cuts ahead and slows.',
     flavor: 'It has been wet for a hundred years. It is still spreading.',
   },
   {
@@ -167,6 +171,73 @@ export const MEMORIES = [
     id: 'widows-patience', name: 'Widow\'s Patience', tag: 'bell', effect: { rankKeep: 0.25 },
     text: 'Rank decays 25% slower.',
     flavor: 'She waited a hundred years. You can wait one more swing.',
+  },
+
+  // --- Actives (KG-053): verbs on I/O/P, three ranks each -------------------
+  // A duplicate pick levels the skill up. The active block is what combat
+  // reads; desc/text are what the card shows.
+  {
+    id: 'petal-storm', name: 'Petal Storm', tag: 'petal',
+    active: { kind: 'nova', mark: 'petal', cooldown: 6, cast: 12, effectAt: 5, radius: 46, dmg: 11, posture: 12 },
+    rank: 3,
+    effect: {},
+    desc: 'A ring of petals cuts everything around you.',
+    text: 'A ring of petals cuts around you.',
+    flavor: 'Every shrine remembers its flowers. This one remembers them moving.',
+  },
+  {
+    id: 'plum-rain', name: 'Plum Rain', tag: 'petal',
+    active: { kind: 'rain', mark: 'petal', cooldown: 8, cast: 16, effectAt: 6, dmg: 6, posture: 6 },
+    rank: 3,
+    effect: {},
+    desc: 'Petals fall ahead of you, each one a cut.',
+    text: 'Petals fall ahead, each a cut.',
+    flavor: 'Rain that remembers being blossom.',
+  },
+  {
+    id: 'chain-draw', name: 'Chain Draw', tag: 'ink',
+    active: { kind: 'hook', mark: 'chain', cooldown: 5, cast: 12, effectAt: 4, range: 112, dmg: 9, posture: 22 },
+    rank: 3,
+    effect: {},
+    desc: 'Hook the nearest foe and drag it into reach.',
+    text: 'Hook a foe and drag it in.',
+    flavor: 'The chain never lost anything. It simply let go.',
+  },
+  {
+    id: 'mirror-image', name: 'Mirror Image', tag: 'mirror',
+    active: { kind: 'afterimage', mark: 'mirror', cooldown: 7, cast: 10, effectAt: 3, radius: 40, dmg: 8, posture: 8 },
+    rank: 3,
+    effect: {},
+    desc: 'Afterimages cut around you and blink you clear.',
+    text: 'Afterimages cut, and you blink clear.',
+    flavor: 'Which one is the reflection? Wrong question.',
+  },
+  {
+    id: 'sakura-guard', name: 'Sakura Guard', tag: 'mirror',
+    active: { kind: 'guard', mark: 'mirror', cooldown: 9, cast: 14, effectAt: 5, radius: 34, dmg: 2 },
+    rank: 3,
+    effect: {},
+    desc: 'A petal ward stuns the ring and steadies you.',
+    text: 'A petal ward stuns and shields.',
+    flavor: 'The branch does not block the wind. It decides where the wind goes.',
+  },
+  {
+    id: 'glass-bell', name: 'Glass Bell', tag: 'bell',
+    active: { kind: 'ring', mark: 'bell', cooldown: 7, cast: 14, effectAt: 5, radius: 42, dmg: 4 },
+    rank: 3,
+    effect: {},
+    desc: 'Ring a ward under your feet that stuns.',
+    text: 'Ring a ward that stuns.',
+    flavor: 'It is made of the sound a mirror makes when it decides not to break.',
+  },
+  {
+    id: 'foxfire-step', name: 'Foxfire Step', tag: 'petal',
+    active: { kind: 'dash', mark: 'petal', cooldown: 4, cast: 9, effectAt: 3, range: 52, dmg: 8, posture: 8 },
+    rank: 3,
+    effect: {},
+    desc: 'Blink forward, burning the line you cross.',
+    text: 'Blink forward, burning the line.',
+    flavor: 'Kiku\'s fire, borrowed without asking.',
   },
 ];
 

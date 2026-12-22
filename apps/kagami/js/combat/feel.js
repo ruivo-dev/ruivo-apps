@@ -90,10 +90,21 @@ export class Feel {
     return o;
   }
 
+  // KAGAMI 3.0: no full-screen white flash. The impact frame is an edge
+  // pulse - warm bars hugging the frame - so the centre of the screen (the
+  // fight) keeps its value and the pixel grid never washes out.
   drawFlash(ctx, w, h) {
     if (this.flash < 0.004) return;
-    ctx.fillStyle = `rgba(255, 240, 220, ${Math.min(FLASH_MAX, this.flash)})`;
-    ctx.fillRect(0, 0, w, h);
+    const k = Math.min(FLASH_MAX, this.flash) / FLASH_MAX;
+    const band = 2 + Math.round(k * 3);
+    ctx.fillStyle = `rgba(255, 214, 160, ${0.5 * k})`;
+    ctx.fillRect(0, 0, w, band);
+    ctx.fillRect(0, h - band, w, band);
+    ctx.fillRect(0, band, band, h - band * 2);
+    ctx.fillRect(w - band, band, band, h - band * 2);
+    ctx.fillStyle = `rgba(232, 74, 60, ${0.35 * k})`;
+    ctx.fillRect(0, band, w, 1);
+    ctx.fillRect(0, h - band - 1, w, 1);
   }
 
   // --- text lanes ---------------------------------------------------------
@@ -182,9 +193,9 @@ export class Feel {
     const y = t ? t.y : 0;
     const z = t ? t.z + t.height * 0.55 : 10;
     this.request({
-      hitstop: heavy || crit ? 0.14 : 0.08,
-      shake: heavy || crit ? 13 : 7,
-      flash: crit ? 0.1 : 0,
+      hitstop: heavy || crit ? 0.1 : 0.055,
+      shake: heavy || crit ? 11 : 6,
+      flash: crit ? 0.05 : 0,
     });
     const ps = this.particles;
     const rng = this.rng;
@@ -198,13 +209,12 @@ export class Feel {
     }
     if (t) this.damageNumber(t, dmg, { crit, col: '#ffe2a8' });
     if (word) this.word(t, word, '#ffe6a1');
-    if (crit && t) this.bannerText(word || 'CRITICAL', 'CRITICAL ×1.6');
     this.hooks?.sfx?.(heavy ? 'heavy-hit' : 'hit');
     return this;
   }
 
   parry(target, x, y, z = 10) {
-    this.request({ hitstop: 0.12, shake: 10, flash: 0.1, slowmo: 0.35 });
+    this.request({ hitstop: 0.12, shake: 9, flash: 0.05, slowmo: 0.25 });
     const ps = this.particles;
     const rng = this.rng;
     if (ps) {
@@ -238,12 +248,15 @@ export class Feel {
   }
 
   kill(target, x, y, z = 10) {
-    this.request({ hitstop: 0.12, shake: 12, flash: 0.12, slowmo: 0.35 });
+    // A kill is a short beat, not a cutscene: 0.12 s of slow-mo, a burst, a
+    // launch. The body flies away from the blow and dissolves.
+    this.request({ hitstop: 0.1, shake: 10, flash: 0.05, slowmo: 0.12 });
     if (this.particles) {
       const rng = this.rng;
       motes(this.particles, x, y, z, 26, '#bfe6ff', 16, 60, null, rng);
       motes(this.particles, x, y, z, 12, target?.chipCol ?? '#f4a7b9', 12, 50, null, rng);
       this.particles.spawn('ring', { x, y, z: 1, r0: 6, r1: 40, life: 0.4, col: '#c9d8ee', w: 2, flat: 0.5 });
+      this.particles.spawn('puff', { x, y, z, r0: 3, r1: 18, life: 0.35, col: target?.chipCol ?? '#f4a7b9' });
     }
     this.hooks?.sfx?.('kill');
   }
