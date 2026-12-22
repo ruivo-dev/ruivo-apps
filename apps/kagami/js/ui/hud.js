@@ -315,7 +315,7 @@ export function drawHud(ctx, state, art) {
   drawSkillSlots(ctx, state, p);
   drawRankMark(ctx, state, p, t);
   drawBossBar(ctx, state, p);
-  if (!state.dialogue) drawRoomCaption(ctx, state, p);
+  // Room caption is drawn by game.js (region + fight label) for the same 2.5 s.
 }
 
 // ---------------------------------------------------------------------------
