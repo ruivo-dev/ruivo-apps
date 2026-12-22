@@ -98,7 +98,7 @@ const CP_LABEL = {
 };
 const checkpointLabel = (id) => CP_LABEL[id] || String(id || '').replace(/_/g, ' ');
 const TUTORIAL_HINT = {
-  move: 'WASD MOVE · F HOLD FLIP',
+  move: 'WASD MOVE · SHIFT DASH · F FLIP',
   light: 'J LIGHT · K HEAVY',
   parry: 'L PARRY ON THE GLINT',
   flip: 'F FLIP THE MIRROR',
@@ -821,6 +821,10 @@ class Game {
     });
     rec.director = director;
     director.start();
+    if (this.combatRooms === 1 && !this.progress.flags['hint:motion']) {
+      this.progress.flags['hint:motion'] = true;
+      this.showHint('SHIFT DASH · J STRIKE · DASH CANCELS ANYTHING', 6);
+    }
   }
 
   // A floor tile for a generated spawn: walkable, reachable from the player,
@@ -1661,58 +1665,110 @@ class Game {
 
   // Every door in the room gets a marker with its destination, and a reason
   // when it is sealed. This is the map: the exits are the only edges.
+  // Every exit keeps its gate diamond, but only the nearest door within three
+  // tiles gets a name (fading with distance) and at most one short reason.
+  // A sealed door shows a lock glyph; the shared "clear the room" line lives
+  // in the objective toast instead of being repeated under every marker.
   drawWayfinding(c) {
     if (!this.room || this.menuOpen || this.dialogue) return;
     const view = this.view();
+    const p = this.player;
+    const NEAR_FULL = 3 * U;
+    const NEAR_MAX = 4.5 * U;
+
+    let nearest = null;
+    let nearestSealed = null;
+    let nearestScreen = null;
+    let nearestDist = Infinity;
+
     for (const [dir, ex] of Object.entries(this.room.exits)) {
-      const s = view.toScreen((ex.at[0] + 0.5) * U, (ex.at[1] + 0.5) * U, 0);
-      if (s.x < -8 || s.x > VIEW_W + 8 || s.y < -8 || s.y > VIEW_H + 8) continue;
+      const wx = (ex.at[0] + 0.5) * U;
+      const wy = (ex.at[1] + 0.5) * U;
+      const s = view.toScreen(wx, wy, 0);
+      const onScreen = s.x >= -8 && s.x <= VIEW_W + 8 && s.y >= -8 && s.y <= VIEW_H + 8;
       const sealed = this.exitSeal(ex, dir);
-      // While a fight locks every door, one shared reason lives in the
-      // objective toast; repeating it under each marker is noise.
-      const reason = sealed && !this.exitsLocked ? sealed : null;
-      const x = Math.round(s.x);
-      const y = Math.round(s.y);
-      const col = sealed ? UI_PAL.verm2 : UI_PAL.gold2;
-      // A flat 2:1 gate diamond on the floor, dark-backed so it reads anywhere.
-      c.fillStyle = 'rgba(11,10,18,0.6)';
-      c.fillRect(x - 6, y - 3, 13, 8);
-      c.fillStyle = col;
-      c.fillRect(x - 1, y - 3, 3, 1);
-      c.fillRect(x - 3, y - 2, 7, 1);
-      c.fillRect(x - 5, y - 1, 11, 1);
-      c.fillRect(x - 5, y, 11, 1);
-      c.fillRect(x - 3, y + 1, 7, 1);
-      c.fillRect(x - 1, y + 2, 3, 1);
-      c.fillStyle = sealed ? UI_PAL.ink0 : UI_PAL.moon3;
-      c.fillRect(x, y - 1, 1, 2);
-      if (sealed) {
-        c.fillStyle = UI_PAL.verm2;
-        c.fillRect(x - 2, y, 5, 1);
-      }
-      const name = String(ROOMS[ex.to]?.name || ex.to).toUpperCase();
-      const tw = themeWidth(name, 1);
-      // Labels sit inward from the door, toward the room: the HUD owns the
-      // screen edges, so a label there would collide with it.
-      const ix = VIEW_W / 2 - x;
-      const iy = VIEW_H / 2 - y;
-      const il = Math.hypot(ix, iy) || 1;
-      const anchorX = x + Math.round((ix / il) * 24);
-      const anchorY = y + Math.round((iy / il) * 18);
-      const lx = Math.max(4, Math.min(VIEW_W - tw - 4, anchorX - Math.floor(tw / 2)));
-      const ly = Math.max(16, Math.min(VIEW_H - 12, anchorY));
-      c.fillStyle = 'rgba(11,10,18,0.72)';
-      c.fillRect(lx - 2, ly - 1, tw + 4, 9);
-      themeText(c, name, lx, ly, sealed ? UI_PAL.moon1 : UI_PAL.moon3, 1);
-      if (reason) {
-        const rw = themeWidth(reason, 1);
-        const rx = Math.max(4, Math.min(VIEW_W - rw - 4, lx + Math.floor(tw / 2) - Math.floor(rw / 2)));
-        const ry = Math.max(15, Math.min(VIEW_H - 11, ly + 9));
-        c.fillStyle = 'rgba(11,10,18,0.72)';
-        c.fillRect(rx - 2, ry - 1, rw + 4, 9);
-        themeText(c, reason, rx, ry, UI_PAL.verm3, 1);
+      if (onScreen) this.drawGateMarker(c, Math.round(s.x), Math.round(s.y), Boolean(sealed));
+      const d = Math.hypot(wx - p.x, wy - p.y);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearest = ex;
+        nearestSealed = sealed;
+        nearestScreen = onScreen ? s : null;
       }
     }
+
+    if (!nearest || !nearestScreen || nearestDist > NEAR_MAX) return;
+
+    // Full strength inside three tiles, fading out to nothing by 4.5.
+    const fade = nearestDist <= NEAR_FULL
+      ? 1
+      : 1 - (nearestDist - NEAR_FULL) / (NEAR_MAX - NEAR_FULL);
+    const x = Math.round(nearestScreen.x);
+    const y = Math.round(nearestScreen.y);
+    const name = String(ROOMS[nearest.to]?.name || nearest.to).toUpperCase();
+    const lock = Boolean(nearestSealed);
+    const glyph = lock ? 8 : 0;
+    const tw = themeWidth(name, 1) + glyph;
+    // Labels sit inward from the door, toward the room: the HUD owns the
+    // screen edges, so a label there would collide with it.
+    const ix = VIEW_W / 2 - x;
+    const iy = VIEW_H / 2 - y;
+    const il = Math.hypot(ix, iy) || 1;
+    const anchorX = x + Math.round((ix / il) * 24);
+    const anchorY = y + Math.round((iy / il) * 18);
+    const lx = Math.max(4, Math.min(VIEW_W - tw - 4, anchorX - Math.floor(tw / 2)));
+    const ly = Math.max(16, Math.min(VIEW_H - 12, anchorY));
+
+    c.globalAlpha = fade;
+    c.fillStyle = 'rgba(11,10,18,0.72)';
+    c.fillRect(lx - 2, ly - 1, tw + 4, 9);
+    let tx = lx;
+    if (lock) {
+      this.drawLockGlyph(c, tx, ly);
+      tx += glyph;
+    }
+    themeText(c, name, tx, ly, lock ? UI_PAL.moon1 : UI_PAL.moon3, 1);
+
+    // One reason at most, and never the shared combat lock (the toast says it).
+    const reason = lock && !this.exitsLocked ? String(nearestSealed).replace(/^SEALED\s*·\s*/, '') : null;
+    if (reason) {
+      const rw = themeWidth(reason, 1);
+      const rx = Math.max(4, Math.min(VIEW_W - rw - 4, lx + Math.floor(tw / 2) - Math.floor(rw / 2)));
+      const ry = Math.max(15, Math.min(VIEW_H - 11, ly + 9));
+      c.fillStyle = 'rgba(11,10,18,0.72)';
+      c.fillRect(rx - 2, ry - 1, rw + 4, 9);
+      themeText(c, reason, rx, ry, UI_PAL.verm3, 1);
+    }
+    c.globalAlpha = 1;
+  }
+
+  // The small 2:1 gate diamond on the floor, dark-backed so it reads anywhere.
+  drawGateMarker(c, x, y, sealed) {
+    c.fillStyle = 'rgba(11,10,18,0.6)';
+    c.fillRect(x - 6, y - 3, 13, 8);
+    c.fillStyle = sealed ? UI_PAL.verm2 : UI_PAL.gold2;
+    c.fillRect(x - 1, y - 3, 3, 1);
+    c.fillRect(x - 3, y - 2, 7, 1);
+    c.fillRect(x - 5, y - 1, 11, 1);
+    c.fillRect(x - 5, y, 11, 1);
+    c.fillRect(x - 3, y + 1, 7, 1);
+    c.fillRect(x - 1, y + 2, 3, 1);
+    c.fillStyle = sealed ? UI_PAL.ink0 : UI_PAL.moon3;
+    c.fillRect(x, y - 1, 1, 2);
+    if (sealed) {
+      c.fillStyle = UI_PAL.verm2;
+      c.fillRect(x - 2, y, 5, 1);
+    }
+  }
+
+  drawLockGlyph(c, x, y) {
+    c.fillStyle = UI_PAL.gold2;
+    c.fillRect(x + 1, y, 4, 1);
+    c.fillRect(x, y + 1, 1, 2);
+    c.fillRect(x + 5, y + 1, 1, 2);
+    c.fillRect(x, y + 3, 6, 4);
+    c.fillStyle = UI_PAL.ink0;
+    c.fillRect(x + 2, y + 4, 2, 2);
   }
 
   hudState() {
@@ -1829,13 +1885,19 @@ class Game {
     const w = themeWidth(text, 1) + 12;
     const x = Math.round(VIEW_W / 2 - w / 2);
     c.fillStyle = 'rgba(11,10,18,0.7)';
-    c.fillRect(x, VIEW_H - 34, w, 13);
-    themeText(c, text, VIEW_W / 2, VIEW_H - 31, UI_PAL.moon2, 1, 1);
+    c.fillRect(x, VIEW_H - 46, w, 13);
+    themeText(c, text, VIEW_W / 2, VIEW_H - 43, UI_PAL.moon2, 1, 1);
   }
 
   // The stance chip: which form is in hand, and the mirror-cancel window.
   drawFormHud(c) {
     const form = this.player.formDef;
+    if (form.id !== this._formId) {
+      this._formId = form.id;
+      this._formAt = this.feel.time;
+    }
+    const inCombat = Boolean(this.boss) || this.combo.combo > 0 || (this.combo.rank && this.combo.rank !== 'D');
+    if (!inCombat && this.feel.time - (this._formAt ?? 0) > 3) return;
     const col = form.id === 'ink' ? UI_PAL.moon2 : UI_PAL.sakura1;
     c.fillStyle = 'rgba(11,10,18,0.68)';
     c.fillRect(10, 78, 100, 12);
@@ -1861,6 +1923,8 @@ class Game {
   drawMemoryHud(c) {
     const b = this.memoryBuild;
     if (!b) return;
+    const inCombat = Boolean(this.boss) || this.combo.combo > 0 || (this.combo.rank && this.combo.rank !== 'D');
+    if (!inCombat) return;
     let x = 118;
     for (const tag of MEMORY_TAG_ORDER) {
       const t = MEMORY_TAGS[tag];

@@ -70,11 +70,11 @@ export function heavyFor(wtype) {
 }
 
 // ------------------------------------------------------------------ specials
-// Cost 35 Rift Charge, short cooldown, brief i-frames. Each is a different
+// Cost 35 Rift Charge, short cooldown, 0.12 s of i-frames. Each is a different
 // verb: burst, prison, reposition, wall, chain, pull.
 export const SPECIALS = {
   ember: {
-    hero: 'ember', name: 'Fire Nova', cost: 35, cd: 3.2, iframes: 0.35,
+    hero: 'ember', name: 'Fire Nova', cost: 35, cd: 3.2, iframes: 0.12,
     exec(p, w) {
       const e = el(p);
       p.strike(w, {
@@ -92,7 +92,7 @@ export const SPECIALS = {
   },
 
   tide: {
-    hero: 'tide', name: 'Bubble Prison', cost: 35, cd: 3.6, iframes: 0.3,
+    hero: 'tide', name: 'Bubble Prison', cost: 35, cd: 3.6, iframes: 0.12,
     exec(p, w) {
       const e = el(p);
       p.strike(w, {
@@ -115,7 +115,7 @@ export const SPECIALS = {
   },
 
   gale: {
-    hero: 'gale', name: 'Updraft Dash', cost: 35, cd: 2.8, iframes: 0.45,
+    hero: 'gale', name: 'Updraft Dash', cost: 35, cd: 2.8, iframes: 0.12,
     exec(p, w) {
       const a = p.dirAngle;
       const e = el(p);
@@ -137,7 +137,7 @@ export const SPECIALS = {
   },
 
   stone: {
-    hero: 'stone', name: 'Pillar Wall', cost: 35, cd: 3.4, iframes: 0.3,
+    hero: 'stone', name: 'Pillar Wall', cost: 35, cd: 3.4, iframes: 0.12,
     exec(p, w) {
       const a = p.dirAngle;
       const e = el(p);
@@ -157,7 +157,7 @@ export const SPECIALS = {
   },
 
   storm: {
-    hero: 'storm', name: 'Chain Storm', cost: 35, cd: 3.0, iframes: 0.3,
+    hero: 'storm', name: 'Chain Storm', cost: 35, cd: 3.0, iframes: 0.12,
     exec(p, w) {
       const targets = w.enemies
         .filter((e) => !e.dead && dist(e.x, e.y, p.x, p.y) < 160)
@@ -179,7 +179,7 @@ export const SPECIALS = {
   },
 
   null: {
-    hero: 'null', name: 'Singularity', cost: 35, cd: 3.6, iframes: 0.3,
+    hero: 'null', name: 'Singularity', cost: 35, cd: 3.6, iframes: 0.12,
     exec(p, w) {
       const x = p.x + Math.cos(p.dirAngle) * 46;
       const y = p.y + Math.sin(p.dirAngle) * 46;
@@ -200,11 +200,11 @@ export const SPECIALS = {
 };
 
 // ------------------------------------------------------------------ ultimates
-// Cost 100 Rift Charge, long cooldown, 1.2 s of i-frames. Each one changes the
+// Cost 100 Rift Charge, long cooldown, 0.5 s of i-frames. Each one changes the
 // whole arena for a beat: big damage, a lingering field, and heavy feedback.
 export const ULTS = {
   ember: {
-    hero: 'ember', name: 'Sunburst', cost: 100, cd: 20, iframes: 1.2,
+    hero: 'ember', name: 'Sunburst', cost: 100, cd: 20, iframes: 0.5,
     exec(p, w) {
       const e = el(p);
       p.strike(w, {
@@ -225,7 +225,7 @@ export const ULTS = {
   },
 
   tide: {
-    hero: 'tide', name: 'Maelstrom', cost: 100, cd: 20, iframes: 1.2,
+    hero: 'tide', name: 'Maelstrom', cost: 100, cd: 20, iframes: 0.5,
     exec(p, w) {
       const e = el(p);
       p.strike(w, {
@@ -251,7 +251,7 @@ export const ULTS = {
   },
 
   gale: {
-    hero: 'gale', name: 'Tempest Crown', cost: 100, cd: 19, iframes: 1.2,
+    hero: 'gale', name: 'Tempest Crown', cost: 100, cd: 19, iframes: 0.5,
     exec(p, w) {
       const e = el(p);
       for (const foe of w.enemies) {
@@ -278,7 +278,7 @@ export const ULTS = {
   },
 
   stone: {
-    hero: 'stone', name: 'Worldbreaker', cost: 100, cd: 22, iframes: 1.2,
+    hero: 'stone', name: 'Worldbreaker', cost: 100, cd: 22, iframes: 0.5,
     exec(p, w) {
       const e = el(p);
       p.strike(w, {
@@ -299,7 +299,7 @@ export const ULTS = {
   },
 
   storm: {
-    hero: 'storm', name: 'Thunderhead', cost: 100, cd: 19, iframes: 1.2,
+    hero: 'storm', name: 'Thunderhead', cost: 100, cd: 19, iframes: 0.5,
     exec(p, w) {
       const e = el(p);
       const targets = w.enemies
@@ -328,7 +328,7 @@ export const ULTS = {
   },
 
   null: {
-    hero: 'null', name: 'Event Horizon', cost: 100, cd: 21, iframes: 1.2,
+    hero: 'null', name: 'Event Horizon', cost: 100, cd: 21, iframes: 0.5,
     exec(p, w) {
       const e = el(p);
       for (const foe of w.enemies) {

@@ -10,7 +10,8 @@
 export const REGION_PACING = {
   shrine: {
     region: 'shrine', order: 1,
-    budget: [2, 3],        // bodies per room
+    budget: [4, 6],       // bodies per room (KG-045: doubled)
+    density: 2,           // authored spawns are fielded twice in the early game
     waves: 2,
     eliteEvery: 2,        // one elite every N combat rooms
     affixes: ['warded', 'frenzied'],
@@ -21,7 +22,8 @@ export const REGION_PACING = {
   },
   bamboo: {
     region: 'bamboo', order: 2,
-    budget: [3, 4],
+    budget: [6, 8],
+    density: 2,
     waves: 2,
     eliteEvery: 2,
     affixes: ['frenzied', 'mirrorbound'],
@@ -33,6 +35,7 @@ export const REGION_PACING = {
   inkwell: {
     region: 'inkwell', order: 3,
     budget: [3, 5],
+    density: 1,
     waves: 2,
     eliteEvery: 2,
     affixes: ['mirrorbound', 'explosive'],
@@ -44,6 +47,7 @@ export const REGION_PACING = {
   sanctum: {
     region: 'sanctum', order: 4,
     budget: [4, 6],
+    density: 1,
     waves: 2,
     eliteEvery: 1,
     affixes: ['warded', 'mirrorbound', 'explosive'],

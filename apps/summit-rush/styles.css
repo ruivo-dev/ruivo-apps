@@ -1141,16 +1141,16 @@ kbd {
 /* Fade the rail edge while there is more to scroll, so a clipped card reads
    as "keep going" instead of "layout bug". Toggled from hud.js. */
 .flyer-rail.can-right, .map-rail.can-right {
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 42px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 42px), transparent);
 }
 .flyer-rail.can-left, .map-rail.can-left {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 26px);
-  mask-image: linear-gradient(90deg, transparent, #000 26px);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 42px);
+  mask-image: linear-gradient(90deg, transparent, #000 42px);
 }
 .flyer-rail.can-left.can-right, .map-rail.can-left.can-right {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 26px, #000 calc(100% - 26px), transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 26px, #000 calc(100% - 26px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 42px, #000 calc(100% - 42px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 42px, #000 calc(100% - 42px), transparent);
 }
 
 .flyer-rail .card-flyer {
@@ -1544,6 +1544,14 @@ kbd {
   text-decoration-color: rgba(143, 191, 154, 0.4);
 }
 .mission-done .mission-xp { opacity: 0.3; }
+.secret-count {
+  margin: 2px 0 0;
+  font: 700 9.5px/1.4 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9fe8ff;
+  opacity: 0.8;
+}
 
 /* Short laptops: the mission list is the newest row, so compress it and
    drop the controls hint instead of letting the poster overflow. Must come

@@ -19,6 +19,7 @@ export function defaultProfile() {
     selectedLivery: {},
     daily: { date: null, best: 0 },
     missions: {},
+    secrets: {},
     settings: { reducedMotion: false },
   };
 }
@@ -82,7 +83,8 @@ export function grantRun(profile, run) {
     Math.round((run.distance || 0) / 8) +
     (run.rings || 0) * 20 +
     (run.finished ? 150 : 0) +
-    (run.missionXp || 0);
+    (run.missionXp || 0) +
+    (run.secretXp || 0);
 
   p.xp = (p.xp || 0) + xpGained;
   p.runs = (p.runs || 0) + 1;

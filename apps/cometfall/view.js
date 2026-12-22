@@ -28,6 +28,18 @@ const BAYER = [
 ];
 const bayer = (x, y) => BAYER[y & 3][x & 3] / 16 - 0.5;
 
+// Each stage theme owns a water ramp, a peg tint and two kelp depths, so the
+// reef changes mood as you sink: sunlit shelf, kelp cathedral, lantern
+// garden, trench, bone reef, long sink.
+const THEMES = [
+  { water: [[108, 36, 62], [64, 24, 48], [30, 14, 32], [12, 7, 16]], peg: 0xf4e8cf, far: "#5c2238", near: "#2a0f1e" },
+  { water: [[96, 30, 84], [58, 20, 60], [28, 12, 36], [12, 7, 16]], peg: 0xffc2e0, far: "#57204c", near: "#260e24" },
+  { water: [[56, 30, 96], [34, 20, 66], [20, 12, 40], [12, 7, 16]], peg: 0xc9b4ff, far: "#2f1f60", near: "#150d30" },
+  { water: [[110, 52, 34], [66, 32, 26], [32, 16, 18], [12, 7, 16]], peg: 0xffd9a8, far: "#5e2c1e", near: "#2a120c" },
+  { water: [[104, 36, 44], [60, 24, 30], [28, 12, 20], [12, 7, 16]], peg: 0xffb4a8, far: "#55202a", near: "#260e14" },
+  { water: [[40, 34, 92], [26, 22, 62], [16, 12, 38], [12, 7, 16]], peg: 0xb4c4ff, far: "#1e1c5c", near: "#0c0c2c" },
+];
+
 const hexToRgb = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
 const rgba = (hex, a = 1) => {
   const [r, g, b] = hexToRgb(hex);
@@ -39,6 +51,9 @@ const mix = (hex, target, k) => {
   const c = a.map((v, i) => Math.round(v + (b[i] - v) * k));
   return (c[0] << 16) | (c[1] << 8) | c[2];
 };
+const rgbHex = ([r, g, b]) => (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+const FEVER = [[1, 0.3, 0.4], [1, 0.7, 0.2], [0.4, 1, 0.5], [0.3, 0.8, 1], [0.8, 0.4, 1]];
+const feverHex = (time) => rgbHex(FEVER[Math.floor(time * 6) % FEVER.length]);
 
 export function createView(canvas, { bloom = true } = {}) {
   const ctx = canvas.getContext("2d", { alpha: false });
@@ -54,6 +69,8 @@ export function createView(canvas, { bloom = true } = {}) {
   let cy = 0;
 
   let bloomEnabled = bloom;
+  let fever = false;
+  function setFever(on) { fever = Boolean(on); }
   let pixelated = true;
   let reduceMotion = typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   let skin = 0xffcf8a;
@@ -73,6 +90,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
   let backdrop = null;
   let themeIndex = 0;
+  let theme = THEMES[0];
 
   function buildBackdrop() {
     const c = document.createElement("canvas");
@@ -83,15 +101,7 @@ export function createView(canvas, { bloom = true } = {}) {
     // Water column as a handful of flat bands with a narrow dithered seam
     // between them (wide dither reads as a screen door). The ramp shifts hue
     // as it darkens: teal near the surface, indigo, then a violet ink floor.
-    const themes = [
-      [[29, 74, 99], [18, 49, 74], [13, 27, 54], [10, 13, 34]],
-      [[24, 70, 82], [16, 46, 64], [12, 26, 50], [10, 13, 34]],
-      [[20, 78, 74], [14, 50, 58], [12, 28, 50], [10, 13, 34]],
-      [[38, 62, 92], [22, 42, 70], [14, 25, 52], [10, 13, 34]],
-      [[44, 64, 78], [26, 44, 62], [15, 27, 48], [10, 13, 34]],
-      [[22, 68, 92], [15, 44, 68], [12, 25, 52], [10, 13, 34]],
-    ];
-    const stops = themes[themeIndex % themes.length];
+    const stops = theme.water;
     const grad = (t) => {
       const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
       const i = Math.min(stops.length - 2, Math.floor(x));
@@ -123,8 +133,8 @@ export function createView(canvas, { bloom = true } = {}) {
       const x = w * (0.2 + i * 0.22) + Math.sin(i * 2.1) * w * 0.05;
       const width = 10 + i * 6;
       const grad2 = g.createLinearGradient(0, 0, 0, h * 0.8);
-      grad2.addColorStop(0, "rgba(90, 160, 180, 0.14)");
-      grad2.addColorStop(1, "rgba(90, 160, 180, 0)");
+      grad2.addColorStop(0, "rgba(190, 110, 130, 0.13)");
+      grad2.addColorStop(1, "rgba(190, 110, 130, 0)");
       g.fillStyle = grad2;
       g.beginPath();
       g.moveTo(x, 0);
@@ -146,7 +156,7 @@ export function createView(canvas, { bloom = true } = {}) {
     const cssH = window.innerHeight;
     // Largest whole-number scale: one art pixel is always exactly S CSS px,
     // so nothing shimmers. The leftover is a letterbox of at most S-1 px.
-    const target = pixelated ? Math.max(2, Math.round(cssW / 640)) : 1;
+    const target = pixelated ? Math.max(1, Math.round(cssW / 680)) : 1;
     px = target;
     w = Math.max(1, Math.floor(cssW / px));
     h = Math.max(1, Math.floor(cssH / px));
@@ -177,14 +187,15 @@ export function createView(canvas, { bloom = true } = {}) {
   let clock = 0;
 
   const colorOf = (peg) => {
-    const base = PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
+    const base = mix(PEG_COLORS[peg.type] ?? PEG_COLORS.peg, theme.peg, 0.22);
     const jitter = (((peg.id ?? 0) * 2654435761) >>> 0) % 24 - 12;
     return mix(base, jitter > 0 ? 0xffffff : 0x081426, Math.abs(jitter) / 90);
   };
 
-  function setStage(pegs, theme) {
+  function setStage(pegs, themeId) {
     pegList = pegs;
-    themeIndex = theme ?? 0;
+    themeIndex = themeId ?? 0;
+    theme = THEMES[themeIndex % THEMES.length];
     for (const peg of pegs) {
       peg.baseColor = colorOf(peg);
       peg.glow = 0;
@@ -252,6 +263,10 @@ export function createView(canvas, { bloom = true } = {}) {
         drawPrism(x, y, r, lit, glow);
         break;
       }
+      case "lucky": {
+        drawClover(x, y, r, lit, glow);
+        break;
+      }
       case "heart": {
         drawShell(x, y, r, lit, glow);
         break;
@@ -268,7 +283,7 @@ export function createView(canvas, { bloom = true } = {}) {
     const variant = (peg.id ?? 0) % 3;
     if (variant === 1) {
       // A denser bead rather than a hollow bubble.
-      ctx.fillStyle = rgba(mix(color, 0x04101c, 0.35));
+      ctx.fillStyle = rgba(mix(color, 0x140a18, 0.35));
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -291,7 +306,7 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = rgba(0x04101c);
+      ctx.fillStyle = rgba(0x140a18);
       ctx.beginPath();
       ctx.arc(x, y, Math.max(1, r - Math.max(1, Math.round(r * 0.32))), 0, Math.PI * 2);
       ctx.fill();
@@ -341,15 +356,90 @@ export function createView(canvas, { bloom = true } = {}) {
       }
     }
     ctx.fillStyle = rgba(mix(color, 0xffffff, 0.5));
-    ctx.beginPath();
-    ctx.arc(x + ox, y + oy, Math.max(1, Math.round(r * 0.22)), 0, Math.PI * 2);
-    ctx.fill();
+    const blink = Math.sin(clock * 1.4 + (peg.id ?? 0) * 1.9) > 0.985;
+    if (blink) {
+      ctx.fillRect(x + ox - 1, y + oy, 3, 1);
+    } else {
+      ctx.beginPath();
+      ctx.arc(x + ox, y + oy, Math.max(1, Math.round(r * 0.22)), 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function drawLeviathan(x, y, r, color, glow, peg) {
+    const variant = peg.variant ?? "eye";
     const pulse = 1 + Math.sin(clock * 3.2) * 0.05;
     const rr = Math.round(r * pulse);
     halo(x, y, rr * 1.7, color, 0.4 + glow);
+
+    if (variant === "maw") {
+      // A clam: two thick shell arcs, teeth and a bright pearl inside.
+      ctx.strokeStyle = rgba(color);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, Math.PI * 0.05, Math.PI * 0.95);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, rr, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.stroke();
+      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.35));
+      for (let i = 0; i < 7; i += 1) {
+        const a = Math.PI * (0.12 + i * 0.12);
+        ctx.fillRect(Math.round(x + Math.cos(a) * (rr - 3)), Math.round(y + Math.sin(a) * (rr - 3)), 1, 2);
+        ctx.fillRect(Math.round(x - Math.cos(a) * (rr - 3)), Math.round(y + Math.sin(a) * (rr - 3)), 1, 2);
+      }
+      const open = 0.5 + 0.5 * Math.sin(clock * 2.4);
+      ctx.fillStyle = rgba(mix(0xffe97a, 0xffffff, open * 0.6));
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(2, Math.round(rr * (0.22 + open * 0.14))), 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    if (variant === "angler") {
+      // A round body with a single eye, teeth and a glowing lure.
+      ctx.fillStyle = rgba(mix(color, 0x140a18, 0.65));
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(color);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = rgba(0xffffff);
+      ctx.beginPath();
+      ctx.arc(x + 2, y - 2, Math.max(2, Math.round(rr * 0.28)), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(0x0a0710);
+      ctx.beginPath();
+      ctx.arc(x + 2, y - 1, Math.max(1, Math.round(rr * 0.14)), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.5));
+      for (let i = -2; i <= 2; i += 1) {
+        ctx.beginPath();
+        ctx.moveTo(x + i * 4 - 1, y + rr - 1);
+        ctx.lineTo(x + i * 4 + 1, y + rr - 1);
+        ctx.lineTo(x + i * 4, y + rr - 4);
+        ctx.fill();
+      }
+      const sway = Math.sin(clock * 1.8) * 2;
+      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.4));
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, y - rr);
+      ctx.lineTo(x + sway, y - rr - 7);
+      ctx.stroke();
+      halo(x + sway, y - rr - 8, 2, 0xffe97a, 0.5);
+      ctx.fillStyle = rgba(0xffe97a);
+      ctx.beginPath();
+      ctx.arc(x + sway, y - rr - 8, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(0xffffff);
+      ctx.fillRect(x + sway, y - rr - 9, 1, 1);
+      return;
+    }
+
     ctx.strokeStyle = rgba(color);
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -432,8 +522,7 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.fillRect(x - 1, y - 1, 1, 1);
   }
 
-  function drawPrism(x, y, r, color, glow) {
-    if (glow > 0) halo(x, y, r, color, glow);
+  function drawPrism(x, y, r, color, glow) {    if (glow > 0) halo(x, y, r, color, glow);
     for (let i = 3; i >= 1; i -= 1) {
       ctx.strokeStyle = rgba(i === 1 ? mix(color, 0xffffff, 0.5) : color, 0.9);
       ctx.lineWidth = 1;
@@ -445,6 +534,26 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.fillRect(x, y, 1, 1);
   }
 
+  function drawClover(x, y, r, color, glow) {
+    if (glow > 0) halo(x, y, r, color, glow);
+    const leaf = Math.max(1, Math.round(r * 0.42));
+    const off = Math.max(1, Math.round(r * 0.5));
+    ctx.fillStyle = rgba(mix(color, 0xe8c37a, 0.25));
+    for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      ctx.beginPath();
+      ctx.arc(x + dx * off, y + dy * off, leaf, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.7));
+    ctx.fillRect(x - 1, y - 1, 2, 2);
+    ctx.strokeStyle = rgba(mix(color, 0xe8c37a, 0.3));
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, y + off);
+    ctx.lineTo(x + 1, y + r + 1);
+    ctx.stroke();
+  }
+
   function drawShell(x, y, r, color, glow) {
     if (glow > 0) halo(x, y, r, color, glow);
     ctx.fillStyle = rgba(color);
@@ -452,7 +561,7 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.arc(x, y, r * 0.85, Math.PI, Math.PI * 2);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = rgba(mix(color, 0x04101c, 0.45));
+    ctx.strokeStyle = rgba(mix(color, 0x0a0710, 0.45));
     ctx.lineWidth = 1;
     for (let i = -2; i <= 2; i += 1) {
       ctx.beginPath();
@@ -466,7 +575,7 @@ export function createView(canvas, { bloom = true } = {}) {
     if (!bloomEnabled) return;
     const rings = reduceMotion ? 1 : 3;
     for (let i = rings; i >= 1; i -= 1) {
-      ctx.fillStyle = rgba(color, (0.05 + strength * 0.06) / i);
+      ctx.fillStyle = rgba(color, (0.07 + strength * 0.08) / i);
       ctx.beginPath();
       ctx.arc(x, y, Math.round(r * (1 + i * 0.55)), 0, Math.PI * 2);
       ctx.fill();
@@ -477,8 +586,9 @@ export function createView(canvas, { bloom = true } = {}) {
 
   const ballGlow = (x, y, r, strength = 1) => {
     if (!bloomEnabled) return;
-    for (let i = 4; i >= 1; i -= 1) {
-      ctx.fillStyle = rgba(skin, (0.06 * strength) / i);
+    const color = fever ? feverHex(clock) : skin;
+    for (let i = 5; i >= 1; i -= 1) {
+      ctx.fillStyle = rgba(color, (0.09 * strength) / i);
       ctx.beginPath();
       ctx.arc(x, y, Math.round(r * (1 + i * 0.9)), 0, Math.PI * 2);
       ctx.fill();
@@ -494,16 +604,18 @@ export function createView(canvas, { bloom = true } = {}) {
       ballGlow(x, y, r, 1.4);
       // Dark rim first so the pearl pops against the reef, then the body
       // and a hard highlight - the pixel-art read of a wet sphere.
-      ctx.fillStyle = rgba(0x04101c, 0.9);
+      ctx.fillStyle = rgba(0x0a0710, 0.9);
       ctx.beginPath();
       ctx.arc(x, y, r + 1, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.4));
+      ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.55));
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(x - Math.max(1, r - 2), y - Math.max(1, r - 2), 2, 2);
+      ctx.fillStyle = rgba(skin, 0.9);
+      ctx.fillRect(x - Math.max(1, r - 3), y + Math.max(1, r - 3), 1, 1);
     }
   }
 
@@ -556,7 +668,7 @@ export function createView(canvas, { bloom = true } = {}) {
         size: 0.1 + Math.random() * 0.08,
         gravity: 0,
         drag: 0.9,
-        color: mix(skin, 0xffffff, Math.random() * 0.3),
+        color: fever ? feverHex(clock) : mix(skin, 0xffffff, Math.random() * 0.3),
       });
     }
   }
@@ -647,19 +759,19 @@ export function createView(canvas, { bloom = true } = {}) {
     const y0 = Math.round(artY(BOARD.maxY + 0.55));
     const y1 = Math.round(artY(BOARD.minY - 0.9));
 
-    ctx.fillStyle = "rgba(3, 9, 16, 0.82)";
+    ctx.fillStyle = "rgba(14, 8, 18, 0.78)";
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
     // Inner depth: light from the surface above, the abyss falling dark below.
     const shade = ctx.createLinearGradient(0, y0, 0, y1);
-    shade.addColorStop(0, "rgba(96, 170, 190, 0.08)");
+    shade.addColorStop(0, "rgba(120, 210, 225, 0.12)");
     shade.addColorStop(0.45, "rgba(0, 0, 0, 0)");
     shade.addColorStop(1, "rgba(0, 0, 0, 0.32)");
     ctx.fillStyle = shade;
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
     // Depth lines: the vault is a water column with strata.
-    ctx.strokeStyle = "rgba(64, 122, 138, 0.10)";
+    ctx.strokeStyle = "rgba(80, 150, 170, 0.12)";
     ctx.lineWidth = 1;
     for (let y = y0 + 6; y < y1; y += 14) {
       ctx.beginPath();
@@ -668,23 +780,47 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.stroke();
     }
     // Faint sonar rings around the middle.
-    ctx.strokeStyle = "rgba(87, 230, 216, 0.06)";
+    ctx.strokeStyle = "rgba(120, 250, 235, 0.09)";
     for (let i = 1; i <= 3; i += 1) {
       ctx.beginPath();
       ctx.arc(Math.round(cx), Math.round(cy - 0.4 * scale), Math.round(i * 2.1 * scale), 0, Math.PI * 2);
       ctx.stroke();
     }
 
+    // Caustic bands drifting down the water column.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, y0, x1 - x0, y1 - y0);
+    ctx.clip();
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 4; i += 1) {
+      const yy = y0 + ((clock * 7 + i * 80) % (y1 - y0 + 100)) - 50;
+      ctx.fillStyle = rgba(0x7fe8ff, 0.03 + 0.014 * Math.sin(clock * 0.8 + i));
+      ctx.beginPath();
+      for (let x = x0; x <= x1; x += 8) {
+        const py = yy + Math.sin(x * 0.045 + clock * 0.7 + i) * 5;
+        if (x === x0) ctx.moveTo(x, py);
+        else ctx.lineTo(x, py);
+      }
+      for (let x = x1; x >= x0; x -= 8) {
+        const py = yy + 7 + Math.sin(x * 0.045 + clock * 0.7 + i) * 5;
+        ctx.lineTo(x, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
     // Porthole frame: bone rim with rivets and corner studs.
-    const bone = 0xc9b18c;
+    const bone = 0xffcf4a;
     ctx.strokeStyle = rgba(bone);
     ctx.lineWidth = 2;
     ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0 - 1, y1 - y0 - 1);
-    ctx.strokeStyle = rgba(mix(bone, 0x04101c, 0.55));
+    ctx.strokeStyle = rgba(mix(bone, 0x0a0710, 0.55));
     ctx.lineWidth = 1;
     ctx.strokeRect(x0 + 3.5, y0 + 3.5, x1 - x0 - 7, y1 - y0 - 7);
 
-    ctx.fillStyle = rgba(mix(bone, 0x04101c, 0.25));
+    ctx.fillStyle = rgba(mix(bone, 0x0a0710, 0.25));
     for (let x = x0 + 8; x < x1 - 4; x += 12) {
       ctx.fillRect(x, y0 + 2, 1, 1);
       ctx.fillRect(x, y1 - 3, 1, 1);
@@ -764,7 +900,7 @@ export function createView(canvas, { bloom = true } = {}) {
     const x = Math.round(artX(aim));
     const y = Math.round(artY(BOARD.spawnY + 0.45));
     const sway = Math.round(Math.sin(clock * 1.6) * 1);
-    ctx.strokeStyle = rgba(0xc9b18c, 0.9);
+    ctx.strokeStyle = rgba(0xffcf4a, 0.9);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(x + sway, y, Math.max(3, Math.round(0.3 * scale)), 0, Math.PI * 2);
@@ -772,7 +908,7 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.6));
     ctx.fillRect(x + sway - 1, y - 1, 2, 2);
     // Two trailing tentacles, so the launcher reads as a living lure.
-    ctx.strokeStyle = rgba(0xc9b18c, 0.55);
+    ctx.strokeStyle = rgba(0xffcf4a, 0.55);
     for (let i = 1; i <= 4; i += 1) {
       ctx.fillRect(x + sway + Math.round(Math.sin(clock * 2 + i) * i * 0.3), y - i * 2, 1, 1);
     }
@@ -812,6 +948,23 @@ export function createView(canvas, { bloom = true } = {}) {
     return { dx, dy, near };
   }
 
+  function drawFish() {
+    // Small silhouettes crossing the water column, fleeing the pearl.
+    for (let i = 0; i < 4; i += 1) {
+      const depth = i % 2;
+      const dir = i % 2 ? 1 : -1;
+      const speed = (2.5 + depth * 3) * (reduceMotion ? 0.3 : 1);
+      const x = ((i * 157 + clock * speed * dir) % (w + 40) + w + 40) % (w + 40) - 20;
+      const y = h * (0.3 + 0.13 * i) + Math.sin(clock * 0.7 + i) * 6;
+      const push = ballPush(x, y);
+      const fx = Math.round(x + push.dx * 2.5);
+      const fy = Math.round(y + push.dy * 2.5);
+      ctx.fillStyle = rgba(0x7fe8ff, 0.16 + depth * 0.08 + push.near * 0.2);
+      ctx.fillRect(fx, fy, 3, 1);
+      ctx.fillRect(fx - dir, fy - 1, 1, 3);
+    }
+  }
+
   function drawPlankton() {
     for (let i = 0; i < 26; i += 1) {
       const x = ((i * 97 + clock * 3 + Math.sin(clock * 0.5 + i) * 6) % w + w) % w;
@@ -826,10 +979,10 @@ export function createView(canvas, { bloom = true } = {}) {
     // Swaying silhouettes hugging the edges, two depths. Behind the porthole.
     const calm = reduceMotion ? 0.25 : 1;
     const strands = [
-      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: "#0a1f2b" },
-      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: "#14374a" },
-      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: "#0a1f2b" },
-      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: "#14374a" },
+      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: theme.near },
+      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: theme.far },
+      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: theme.near },
+      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: theme.far },
     ];
     const segs = 18;
     for (const s of strands) {
@@ -885,8 +1038,10 @@ export function createView(canvas, { bloom = true } = {}) {
   let shakeAmt = 0;
   let flashAmt = 0;
   let flashDecay = 4;
+  let punchAmt = 0;
 
   const shake = (amount) => { shakeAmt = Math.max(shakeAmt, reduceMotion ? amount * 0.15 : amount); };
+  const punch = (amount) => { punchAmt = Math.max(punchAmt, reduceMotion ? amount * 0.25 : amount); };
   const flash = (amount, decay = 4) => {
     flashAmt = Math.max(flashAmt, reduceMotion ? amount * 0.5 : amount);
     flashDecay = decay;
@@ -906,6 +1061,7 @@ export function createView(canvas, { bloom = true } = {}) {
     updateRings(dt);
 
     shakeAmt *= Math.exp(-dt * 8);
+    punchAmt *= Math.exp(-dt * 9);
     flashAmt *= Math.exp(-dt * flashDecay);
     const sx = Math.round((Math.random() - 0.5) * shakeAmt * 18);
     const sy = Math.round((Math.random() - 0.5) * shakeAmt * 11);
@@ -915,10 +1071,18 @@ export function createView(canvas, { bloom = true } = {}) {
     else { ctx.fillStyle = "#03060c"; ctx.fillRect(0, 0, w, h); }
     drawKelp();
     drawBubbles();
+    drawFish();
     drawPlankton();
     drawShimmer();
 
     ctx.save();
+    // Punch: a quick zoom toward the middle on big events.
+    const zoom = 1 + punchAmt;
+    if (punchAmt > 0.001) {
+      ctx.translate(w / 2, h / 2);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-w / 2, -h / 2);
+    }
     ctx.translate(sx, sy);
     drawVaultWindow();
     for (const peg of pegList) drawPeg(peg);
@@ -953,8 +1117,8 @@ export function createView(canvas, { bloom = true } = {}) {
   resize();
 
   return {
-    setStage, syncPegs, setBalls, trail, burst, ring, coinShower, shake, flash,
+    setStage, syncPegs, setBalls, trail, burst, ring, coinShower, shake, punch, flash,
     setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose,
-    setBloom, setPixel, setReducedMotion, setSkin,
+    setBloom, setPixel, setReducedMotion, setSkin, setFever,
   };
 }

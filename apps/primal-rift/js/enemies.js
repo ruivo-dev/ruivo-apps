@@ -208,16 +208,17 @@ export class Enemy {
       ^ Math.imul(depth | 0, 83492791)) >>> 0);
     const r = this.rng;
 
-    this.maxHp = Math.round(d.hp * (1 + (depth - 1) * 0.22));
+    this.maxHp = Math.round(d.hp * (1 + (depth - 1) * 0.3));
     this.hp = this.maxHp;
     this.maxPoise = d.poise;
     this.poise = d.poise;
-    this.dmg = d.dmg * (1 + (depth - 1) * 0.12);
+    this.dmg = d.dmg * (1 + (depth - 1) * 0.18);
     this.speed = d.speed;
     this.st = 'chase';
     this.t = 0;
-    this.cd = 0.3 + r.next() * 0.6;
+    this.cd = 0.2 + r.next() * 0.5;
     this.hitT = 0;
+    this.poiseT = 0;
     this.kx = 0; this.ky = 0;
     this.dead = false;
     this.seed = r.next() * 10;
@@ -321,6 +322,12 @@ export class Enemy {
     if (this.dead) return;
     this.t += dt;
     if (this.hitT > 0) this.hitT -= dt;
+    if (this.st !== 'stagger' && this.poise < this.maxPoise) {
+      // Poise recovers when you stop pressing: chip damage alone can't keep a
+      // foe broken forever, only real finishers and heavy blows do.
+      this.poiseT += dt;
+      if (this.poiseT > 1.4) this.poise = Math.min(this.maxPoise, this.poise + this.maxPoise * 0.45 * dt);
+    }
     if (this.staggerCd > 0) this.staggerCd -= dt;
     if (this.mudT > 0) this.mudT -= dt;
     if (this.buffT > 0) this.buffT -= dt;
@@ -421,7 +428,7 @@ export class Enemy {
         if (this.t >= this.retreatDur) {
           this.st = 'chase';
           this.t = 0;
-          this.cd = 0.25 + this.rng.next() * 0.4;
+          this.cd = 0.2 + this.rng.next() * 0.35;
         }
         break;
       }
@@ -502,7 +509,7 @@ export class Enemy {
           } else {
             this.st = 'chase';
             this.t = 0;
-            this.cd = (0.3 + this.rng.next() * 0.7) * (this.enraged ? 0.7 : 1);
+            this.cd = (0.25 + this.rng.next() * 0.5) * (this.enraged ? 0.65 : 1);
           }
         }
         break;
@@ -988,16 +995,19 @@ export class Enemy {
     this.hp -= total;
     this.hitT = 0.12;
 
-    // poise
-    const poiseDmg = total * (opts.element === 'earth' ? 1.2 : 0.7) * (opts.poiseMul || 1);
+    // poise: light hits barely dent it, finishers and heavy blows break it.
+    // This is what stops a light-attack chain from stun-locking a whole wave.
+    this.poiseT = 0;
+    const poiseDmg = total * (opts.element === 'earth' ? 0.9 : 0.45) * (opts.poiseMul || 1)
+      * (opts.heavy ? 1.7 : 1);
     this.poise -= poiseDmg;
     if (this.poise <= 0) {
       this.poise = this.maxPoise;
       if (this.staggerCd <= 0) {
         this.st = 'stagger';
         this.t = 0;
-        this.stagDur = 0.9 + this.depth * 0.04;
-        this.staggerCd = 2.2;
+        this.stagDur = 0.75 + this.depth * 0.03;
+        this.staggerCd = 2.6;
         this.atk = null;
         this.comboN = 0;
         this.again = false;

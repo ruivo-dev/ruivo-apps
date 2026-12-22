@@ -7,16 +7,16 @@ import { COURSE, centerX, heightAt } from "./world.js";
 
 // Anchor palette (bright alpine day). `skyPalette(hour)` warms these toward
 // dusk; the constants stay exported for anything that imported them.
-export const HORIZON = new THREE.Color(0xcfe2f5);
-export const ZENITH = new THREE.Color(0x2a5fc4);
+export const HORIZON = new THREE.Color(0xdfe9f5);
+export const ZENITH = new THREE.Color(0x2c6ad4);
 export const SUN_DIR = new THREE.Vector3(-0.35, 0.55, 0.75).normalize();
 
 // Fixed, flattering time of day by default (late golden hour).
 export const DEFAULT_HOUR = 16.4;
 
-const DUSK_HORIZON = new THREE.Color(0xff9a63);
-const DUSK_ZENITH = new THREE.Color(0x2b3f8a);
-const DUSK_SUN = new THREE.Color(0xff7a3a);
+const DUSK_HORIZON = new THREE.Color(0xffb877);
+const DUSK_ZENITH = new THREE.Color(0x27509f);
+const DUSK_SUN = new THREE.Color(0xff8a3c);
 const DAY_SUN = new THREE.Color(0xfff2d0);
 const WARM_WHITE = new THREE.Color(0xffffff);
 const GROUND_WARM = new THREE.Color(0x6a4a34);
@@ -46,9 +46,9 @@ export function skyPalette(hour = DEFAULT_HOUR) {
     Math.cos(azimuth) * Math.cos(altitude),
   ).normalize();
 
-  const horizon = HORIZON.clone().lerp(DUSK_HORIZON, warmth * 0.8);
-  const zenith = ZENITH.clone().lerp(DUSK_ZENITH, warmth * 0.6);
-  const sunColor = DAY_SUN.clone().lerp(DUSK_SUN, warmth * 0.9);
+  const horizon = HORIZON.clone().lerp(DUSK_HORIZON, warmth * 0.85);
+  const zenith = ZENITH.clone().lerp(DUSK_ZENITH, warmth * 0.55);
+  const sunColor = DAY_SUN.clone().lerp(DUSK_SUN, warmth * 0.95);
 
   return {
     hour,
@@ -58,11 +58,13 @@ export function skyPalette(hour = DEFAULT_HOUR) {
     horizon,
     zenith,
     sunColor,
-    fog: horizon.clone(),
-    hemiSky: horizon.clone().lerp(WARM_WHITE, 0.2),
+    // Distance haze cools toward sky blue (as in real aerial perspective)
+    // instead of washing the whole valley in the warm horizon colour.
+    fog: horizon.clone().lerp(new THREE.Color(0x9fb6d8), 0.5),
+    hemiSky: zenith.clone().lerp(horizon, 0.45),
     hemiGround: GROUND_WARM.clone(),
-    hemiIntensity: 0.7 + warmth * 0.15,
-    sunIntensity: 1.7 + arc * 0.8,
+    hemiIntensity: 0.5 + warmth * 0.12,
+    sunIntensity: 2.3 + arc * 0.9,
     fillColor: new THREE.Color(0xffc9a8),
   };
 }
@@ -252,7 +254,7 @@ function createPuffField() {
     map: puffTexture(),
     color: 0xfff4e8,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.3,
     depthWrite: false,
     fog: false,
   });
@@ -371,7 +373,7 @@ function createHazeBand(p) {
     fog: false,
     uniforms: {
       uColor: { value: p.horizon.clone().lerp(DUSK_HORIZON, 0.15 + p.warmth * 0.45) },
-      uOpacity: { value: 0.3 },
+      uOpacity: { value: 0.2 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -415,7 +417,7 @@ export function createSky(scene, options = {}) {
   const dome = createDome(p);
   scene.add(dome);
 
-  scene.fog = new THREE.Fog(p.fog, 500, 3400);
+  scene.fog = new THREE.Fog(p.fog, 800, 5600);
 
   const hemi = new THREE.HemisphereLight(p.hemiSky, p.hemiGround, p.hemiIntensity);
   scene.add(hemi);
@@ -424,7 +426,7 @@ export function createSky(scene, options = {}) {
   sun.position.copy(p.dir).multiplyScalar(1000);
   scene.add(sun);
 
-  const fill = new THREE.DirectionalLight(p.fillColor, 0.4);
+  const fill = new THREE.DirectionalLight(p.fillColor, 0.22);
   fill.position.set(-p.dir.x * 400, 260, -p.dir.z * 400);
   scene.add(fill);
 

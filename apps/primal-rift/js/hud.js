@@ -37,7 +37,7 @@ function wrap(ctx, str, maxW, size) {
   return lines;
 }
 
-const RARITY = { common: '#9aa8c8', rare: '#6fd0ff', element: '#ffcf6d', epic: '#d78aff' };
+const RARITY = { common: '#9aa8c8', rare: '#6fd0ff', element: '#ffcf6d', epic: '#d78aff', duo: '#ff8ad8' };
 
 // Shared card furniture: accent ribbon, corner ticks, dark panel.
 function cardFrame(ctx, x, y, w, h, accent, selected = false) {
@@ -121,6 +121,15 @@ export function drawHUD(ctx, world) {
   ctx.fillRect(hx, hy, hpK * hw, 4);
   text(ctx, `${Math.ceil(p.hp)} / ${p.maxHp}`, hx + hw / 2, hy + hh / 2 + 1, 12, '#1a0d12', 'center');
 
+  // ---- stamina: the cost that makes spam a bad plan
+  const sk = p.maxStamina ? Math.max(0, p.stamina / p.maxStamina) : 1;
+  ctx.fillStyle = 'rgba(6,8,14,0.75)';
+  ctx.fillRect(hx - 4, hy + hh + 2, hw + 8, 10);
+  ctx.fillStyle = '#1e2a22';
+  ctx.fillRect(hx, hy + hh + 4, hw, 5);
+  ctx.fillStyle = p.winded > 0 ? '#ff6d7a' : '#6fe8a0';
+  ctx.fillRect(hx, hy + hh + 4, hw * sk, 5);
+
   // ---- element orb
   const el = ELEMENTS[p.element] || ELEMENTS.fire;
   const ox = hx + hw + 44, oy = hy + 8;
@@ -139,7 +148,7 @@ export function drawHUD(ctx, world) {
 
   // ---- dash pips
   for (let i = 0; i < p.dash.max; i++) {
-    const x = hx + 8 + i * 26, y = hy + 34;
+    const x = hx + 8 + i * 26, y = hy + 46;
     const full = i < p.dash.charges;
     ctx.fillStyle = full ? '#8fd8ff' : '#25303f';
     ctx.beginPath();
@@ -151,7 +160,7 @@ export function drawHUD(ctx, world) {
   const charge = p.charge ?? 0;
   const maxCharge = p.maxCharge ?? 100;
   if (maxCharge > 0) {
-    const ccw = 150, ccy = hy + 50;
+    const ccw = 150, ccy = hy + 62;
     ctx.fillStyle = '#1a2232';
     ctx.fillRect(hx, ccy, ccw, 6);
     ctx.fillStyle = charge >= maxCharge ? '#fff2b0' : el.color;
@@ -159,8 +168,22 @@ export function drawHUD(ctx, world) {
     text(ctx, 'Q', hx + ccw + 14, ccy + 3, 9, charge >= maxCharge ? '#fff2b0' : '#5a6888', 'center');
   }
 
+  // ---- Death Defiance pips (one revive per run, Hades-style)
+  if (p.maxDefiances > 0) {
+    const dy = hy + 78;
+    for (let i = 0; i < p.maxDefiances; i++) {
+      const dx = hx + 7 + i * 15;
+      ctx.fillStyle = i < p.defiances ? '#c8a8ff' : '#2a2438';
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - 5); ctx.lineTo(dx + 5, dy); ctx.lineTo(dx, dy + 5); ctx.lineTo(dx - 5, dy);
+      ctx.closePath(); ctx.fill();
+    }
+    text(ctx, p.defiances > 0 ? 'DEFIANCE' : 'SPENT', hx + 12 + p.maxDefiances * 15, dy + 1, 8,
+      p.defiances > 0 ? '#9a86c8' : '#4a4458', 'left', '600');
+  }
+
   // ---- cast cooldown
-  const cx = hx + 8 + p.dash.max * 26 + 20, cy = hy + 34;
+  const cx = hx + 8 + p.dash.max * 26 + 20, cy = hy + 46;
   const ck = 1 - Math.max(0, p.castCd) / ((ELEMENTS[p.element] || ELEMENTS.fire).cast.cd * p.stats.castCdMul);
   ctx.strokeStyle = '#25303f'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.arc(cx + 8, cy, 9, 0, Math.PI * 2); ctx.stroke();

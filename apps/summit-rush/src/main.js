@@ -1,6 +1,7 @@
 // Summit Rush - entry point and game loop.
 import * as THREE from "../vendor/three.module.js";
-import { World, COURSE, centerX, heightAt } from "./world.js";
+import { World, COURSE, centerX, heightAt, applyRockPhoto } from "./world.js";
+import { loadRockPhoto, rockPhoto } from "./textures.js";
 import { Player, Input } from "./player.js";
 import { ChaseCamera } from "./camera.js";
 import { createSky } from "./sky.js";
@@ -45,7 +46,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.12;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 7000);
@@ -125,8 +126,8 @@ const gradePass = new ShaderPass(GradeShader);
 composer.addPass(gradePass);
 
 // Speed juice: radial blur + a subtle depth-of-field, both driven by airspeed.
-const speedBlurPass = new ShaderPass(createSpeedBlurPass({ strength: 0.9 }));
-const dofPass = new ShaderPass(createDofPass());
+const speedBlurPass = new ShaderPass(createSpeedBlurPass({ strength: 0.45 }));
+const dofPass = new ShaderPass(createDofPass({ maxBlur: 0.0035 }));
 composer.addPass(speedBlurPass);
 composer.addPass(dofPass);
 composer.setSize(innerWidth, innerHeight);
@@ -250,6 +251,10 @@ function renderPickers() {
     }),
     selectedCharacter: profile.selectedCharacter,
     selectedMap: profile.selectedMap,
+    secrets: {
+      found: (profile.secrets?.[profile.selectedMap] || []).length,
+      total: world?.secrets.length || 4,
+    },
     missions: missionsFor(mapById(profile.selectedMap)).map((m) => ({
       id: m.id,
       title: m.title,
@@ -284,6 +289,13 @@ function renderPickers() {
 
 // Boot the first mountain and flyer behind the menu.
 ensureWorld(currentMap);
+
+// Real scanned rock detail loads in the background and swaps into every
+// material that shares the stone texture (nothing blocks the first frame).
+let rockPhotoReady = false;
+loadRockPhoto().then((photo) => {
+  if (photo && applyRockPhoto(photo)) rockPhotoReady = true;
+});
 setFlyer(characterById(profile.selectedCharacter));
 const flyerShadow = new BlobShadow(scene);
 const crowd = new FlyerCrowd(scene, lowPower ? 3 : 5, {
@@ -333,6 +345,10 @@ let linesCleared = 0;
 let longestChain = 1;
 let rideTime = 0;
 let bestTrick = { name: "", pts: 0 };
+let lastTrickEndAt = 0;
+let lastTrickName = "";
+let landing = null;
+let secretXp = 0;
 let activeMissions = [];
 let riskyRings = 0;
 let tricksLanded = 0;
@@ -345,6 +361,34 @@ let styleSustain = 0;
 let director = null;
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
+
+// Two tricks landed back to back get a combo name and a bonus.
+const COMBO_NAMES = {
+  "Barrel roll|Backflip": "Corkscrew",
+  "Barrel roll|Frontflip": "Misty",
+  "Backflip|Barrel roll": "Rodeo",
+  "Frontflip|Barrel roll": "Bio",
+};
+function comboTitle(prev, next) {
+  if (!prev) return next;
+  if (prev === next) return `Double ${next.toLowerCase()}`;
+  return COMBO_NAMES[`${prev}|${next}`] || `${prev} + ${next}`;
+}
+
+// How you cross the finish line: low, level, flared and fast lands clean.
+function gradeLanding(p) {
+  let n = 0;
+  if (p.altitude < 60) n += 2;
+  else if (p.altitude < 140) n += 1;
+  if (Math.abs(p.roll) < 0.3) n += 1;
+  if (p.input?.flare) n += 2;
+  else if (p.pitch > 0.15) n += 1;
+  if (p.speed > 35) n += 1;
+  if (n >= 5) return { id: "butter", label: "Butter landing", bonus: 400 };
+  if (n >= 4) return { id: "clean", label: "Clean landing", bonus: 250 };
+  if (n >= 2) return { id: "rough", label: "Rough landing", bonus: 100 };
+  return { id: "splat", label: "Splat landing", bonus: 0 };
+}
 
 function chainMultiplier() {
   return Math.max(1, Math.min(chain, CHAIN_MAX));
@@ -390,6 +434,7 @@ function startRun(daily = null) {
   else ensureWorld(map);
   player.applyCharacter(characterById(profile.selectedCharacter));
   player.wind = map.wind ?? 0;
+  player.mapMod = map.mods || {};
   player.zen = mode === "zen";
   player.reset();
   setFlyer(characterById(profile.selectedCharacter));
@@ -414,6 +459,10 @@ function startRun(daily = null) {
   longestChain = 1;
   rideTime = 0;
   bestTrick = { name: "", pts: 0 };
+  lastTrickEndAt = 0;
+  lastTrickName = "";
+  landing = null;
+  secretXp = 0;
   riskyRings = 0;
   tricksLanded = 0;
   avalancheOutran = 0;
@@ -455,6 +504,14 @@ function startRun(daily = null) {
     avalanche.group.visible = true;
   }
 
+  // Secrets are per-map collectibles; daily runs use another layout so they
+  // are hidden there.
+  const foundSecrets = new Set(profile.secrets?.[currentMap.id] || []);
+  for (const sec of world.secrets) {
+    sec.found = !activeDaily && foundSecrets.has(sec.id);
+    sec.group.visible = !activeDaily && !sec.found;
+  }
+
   chase.snap(player);
   hud.showStart(false);
   hud.hideOver();
@@ -468,14 +525,16 @@ function crashTitle(kind) {
   if (kind === "rock") return "Rock: 1, wingsuit: 0.";
   if (kind === "arch") return "Clipped the arch.";
   if (kind === "tower") return "Tower: 1, wingsuit: 0.";
+  if (kind === "rotor") return "Chopped by the mountain.";
   if (kind === "avalanche") return "Buried. The mountain wins.";
   return "Splatted on the ridge.";
 }
 
 function endRun(finished) {
   state = "over";
-  // Bank the finishing rank: mastery of the whole run is worth points.
-  stylePoints += style.index * 400;
+  // Bank the finishing rank and the landing: mastery of the whole run is
+  // worth points, and the score was last computed in the flight loop.
+  score += style.index * 400 + (finished && landing ? landing.bonus : 0);
   outro = null;
   hud.setPlaying(false);
   avalanche?.dispose();
@@ -502,6 +561,7 @@ function endRun(finished) {
     finished,
     missions: newMissions.map((m) => m.templateId),
     missionXp,
+    secretXp,
     casual: mode === "zen",
   });
   profile = result.profile;
@@ -511,7 +571,7 @@ function endRun(finished) {
   const targets = medalTargets(currentMap);
   hud.showOver({
     eyebrow: finished ? "Run complete" : "Run over",
-    title: finished ? "Valley runout. Butter." : crashTitle(player.crashedInto),
+    title: finished ? (landing?.label ?? "Valley runout") : crashTitle(player.crashedInto),
     distance,
     topSpeed,
     rings,
@@ -526,6 +586,8 @@ function endRun(finished) {
     unlocks: result.unlocked.map((u) => u.name),
     highlights: [
       ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
+      secretXp ? `${secretXp / 250} secret${secretXp > 250 ? "s" : ""} +${secretXp} XP` : null,
+      finished && landing ? `${landing.label} +${landing.bonus}` : null,
       style.index > 0 ? `style ${style.rank.id} +${style.index * 400}` : null,
       bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
@@ -639,6 +701,25 @@ function frame(now) {
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
     crowd.update(dt, player, now * 0.001);
+
+    // Secret shrines: divert off the line and fly through the crystal.
+    if (!activeDaily && player.alive) {
+      for (const sec of world.secrets) {
+        if (sec.found) continue;
+        if (sec.group.position.distanceToSquared(player.pos) > 22 * 22) continue;
+        sec.found = true;
+        sec.group.visible = false;
+        secretXp += 250;
+        stylePoints += 250;
+        player.chargeSurge(0.25);
+        profile.secrets = profile.secrets || {};
+        profile.secrets[currentMap.id] = [...new Set([...(profile.secrets[currentMap.id] || []), sec.id])];
+        saveProfile(profile);
+        hud.announce("SECRET FOUND +250");
+        sound.ring();
+        renderPickers();
+      }
+    }
     director?.update(dt, player);
 
     // Low-line risk: the closer to the slope, the bigger the score multiplier
@@ -646,6 +727,43 @@ function frame(now) {
     const proxT = THREE.MathUtils.clamp(1 - player.altitude / 120, 0, 1);
     proxMult = 1 + proxT * 2;
     if (proxT > 0.5) { lowLineTime += dt; styleSustain += dt * 10; }
+
+    // Stage physics: downtown slipstream, strongest in the gaps between towers.
+    let draft = 0;
+    if (currentMap.mods?.draft) {
+      for (const c of world.collidersAround(player.pos.x, player.pos.z, 90)) {
+        if (c.kind !== "tower") continue;
+        const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z) - c.r;
+        if (d > 90 || player.pos.y > heightAt(c.x, c.z) + (c.top ?? 20)) continue;
+        draft = Math.max(draft, 1 - Math.max(0, d) / 90);
+      }
+    }
+    player.draft = draft;
+
+    // Rotating rock blades sweep the corridor; they move, so they are checked
+    // here against the player instead of being static colliders.
+    if (player.alive && world.rotors.length) {
+      for (const rotor of world.rotors) {
+        if (Math.abs(player.pos.z - rotor.z) > 9) continue;
+        const px = player.pos.x - rotor.x;
+        const py = player.pos.y - rotor.y;
+        if (px * px + py * py > rotor.r * rotor.r) continue;
+        let hit = false;
+        for (let k = 0; k < 3 && !hit; k++) {
+          const a = rotor.angle + (k / 3) * Math.PI * 2;
+          const bx = Math.cos(a) * rotor.r;
+          const by = Math.sin(a) * rotor.r;
+          const u = THREE.MathUtils.clamp((px * bx + py * by) / (rotor.r * rotor.r), 0, 1);
+          const dx = px - bx * u;
+          const dy = py - by * u;
+          hit = dx * dx + dy * dy < 30;
+        }
+        if (hit) {
+          player.crashInto("rotor");
+          break;
+        }
+      }
+    }
     if (proxT > 0 && player.alive) player.chargeSurge(dt * 0.12 * proxT);
 
     // Terrain as a toy: thermal columns lift you (world applies the lift) and
@@ -713,15 +831,20 @@ function frame(now) {
     if (lastTrick && !player.trickActive && player.alive) {
       const now = performance.now();
       trickChain = now - lastTrickAt < 5000 ? trickChain + 1 : 1;
+      const combo = now - lastTrickEndAt < 700;
+      lastTrickEndAt = now;
       lastTrickAt = now;
       const mult = Math.min(trickChain, 5);
-      const pts = Math.round((150 + Math.round(player.speed * 2)) * mult * proxMult);
+      const name = combo ? comboTitle(lastTrickName, activeTrickName) : activeTrickName;
+      const comboMult = combo ? 2 : 1;
+      const pts = Math.round((150 + Math.round(player.speed * 2)) * mult * proxMult * comboMult);
       stylePoints += pts;
-      hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
-      if (pts > bestTrick.pts) bestTrick = { name: `${activeTrickName}${mult > 1 ? ` ×${mult}` : ""}`, pts };
+      hud.flashRing(`${combo ? "COMBO " : ""}${name}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
+      if (pts > bestTrick.pts) bestTrick = { name: `${name}${mult > 1 ? ` ×${mult}` : ""}`, pts };
+      lastTrickName = activeTrickName;
       tricksLanded++;
-      player.chargeSurge(0.14);
-      addStyle("trick", 60);
+      player.chargeSurge(0.14 + (combo ? 0.1 : 0));
+      addStyle("trick", combo ? 90 : 60);
     }
     lastTrick = player.trickActive;
     if (player.surgeFired) {
@@ -816,7 +939,10 @@ function frame(now) {
     chase.update(player, dt);
 
     if (!player.alive && !outro) outro = { kind: "crash", t: 0 };
-    else if (player.finished && !outro) outro = { kind: "finish", t: 0 };
+    else if (player.finished && !outro) {
+      landing = gradeLanding(player);
+      outro = { kind: "finish", t: 0 };
+    }
   } else if (state === "menu") {
     // Cinematic vista: high behind the summit, drifting gently, looking down
     // the valley the run will follow.
@@ -850,11 +976,11 @@ function frame(now) {
   gradePass.uniforms.uTime.value = now * 0.001;
   const fxT = state === "flying" ? speedToAmount(player.speed) : 0;
   // Only pay for the extra passes once you are actually moving fast.
-  const fxOn = fxT > 0.3 && !lowPower;
+  const fxOn = fxT > 0.34 && !lowPower;
   speedBlurPass.enabled = fxOn;
   dofPass.enabled = fxOn;
-  setFxSpeed(speedBlurPass, fxT * 0.85);
-  setFxSpeed(dofPass, fxT * 0.6);
+  setFxSpeed(speedBlurPass, fxT * 0.7);
+  setFxSpeed(dofPass, fxT * 0.45);
   composer.render();
 }
 
@@ -877,12 +1003,15 @@ window.__summitRush = {
   get director() { return director; },
   get prox() { return proxMult; },
   get lines() { return linesCleared; },
+  get landing() { return landing; },
   get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },
   get map() { return currentMap; },
   startRun,
   get state() { return state; },
+  get rockPhotoReady() { return rockPhotoReady; },
+  get rockPhotoTexture() { return rockPhoto(); },
   get outro() { return outro; },
   get ghost() { return ghostPlayer; },
   get avalanche() { return avalanche; },

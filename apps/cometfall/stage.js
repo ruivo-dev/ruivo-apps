@@ -53,7 +53,7 @@ const X_MIN = BOARD.minX + 0.55;
 const X_MAX = BOARD.maxX - 0.55;
 const Y_MIN = BOARD.minY + 0.9;
 const Y_MAX = BOARD.maxY - 1.2;
-const MIN_GAP = 0.78;
+const MIN_GAP = 0.88;
 
 function grid(rng, stage) {
   const pts = [];
@@ -189,32 +189,77 @@ export function generateStage(index, rng, options = {}) {
   // one (or null) to exercise a specific rule.
   const anomaly = "forceAnomaly" in options ? options.forceAnomaly : rollAnomaly(stage, rand, { boss });
 
+  // Boss roster: the Warden's Eye, the Maw and the Angler take turns by
+  // depth, so every fifth stage is a different fight, not a checkpoint.
+  let bossKind = null;
   if (boss) {
-    // One big eye in the middle, ringed by guard wards. Clear a small arena
-    // around them so nothing overlaps or squeezes the comet.
+    const cycle = Math.floor(stage / 5) % 3;
+    bossKind = cycle === 1 ? "eye" : cycle === 2 ? "maw" : "angler";
+    const phase = rand();
+    const eyeHp = 6 + Math.floor(stage / 10);
     const eye = {
-      id: pegs.length, x: 0, y: -0.2, r: 0.72, type: "warden", hp: 6, maxHp: 6,
+      id: pegs.length,
+      x: 0,
+      y: bossKind === "maw" ? -1.2 : bossKind === "angler" ? 1.0 : -0.2,
+      r: bossKind === "maw" ? 0.84 : 0.72,
+      type: "warden",
+      variant: bossKind,
+      hp: eyeHp,
+      maxHp: eyeHp,
       alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
     };
     pegs.push(eye);
     const guards = [];
-    const phase = rand();
-    for (let i = 0; i < 6; i += 1) {
-      const a = (i / 6) * Math.PI * 2 + phase;
+    const addGuard = (x, y, hp = 2, r = PEG_R * 1.15, orbitRx = 0, orbitRy = 0) => {
       const guard = {
-        id: pegs.length, x: Math.cos(a) * 1.9, y: -0.2 + Math.sin(a) * 2.2, r: PEG_R * 1.15,
-        type: "guard", hp: 2, maxHp: 2, alive: true, cool: 0, glow: 0, popT: 0, flash: 0, orbitAngle: a,
+        id: pegs.length, x, y, r, type: "guard", hp, maxHp: hp,
+        alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
       };
+      if (orbitRx > 0) {
+        guard.orbit = true;
+        guard.orbitRx = orbitRx;
+        guard.orbitRy = orbitRy;
+        guard.orbitAngle = Math.atan2((y - eye.y) / orbitRy, (x - eye.x) / orbitRx);
+      }
       pegs.push(guard);
       guards.push(guard);
+    };
+    if (bossKind === "eye") {
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2 + phase;
+        addGuard(eye.x + Math.cos(a) * 1.9, eye.y + Math.sin(a) * 2.2, 2, PEG_R * 1.15, 1.9, 2.2);
+      }
+    } else if (bossKind === "maw") {
+      // Two heavy jaw plates above, a ring of small guards below.
+      addGuard(eye.x - 1.9, eye.y + 3.1, 3, PEG_R * 1.3);
+      addGuard(eye.x + 1.9, eye.y + 3.1, 3, PEG_R * 1.3);
+      for (let i = 0; i < 4; i += 1) {
+        const a = Math.PI * (0.18 + i * 0.22) + phase * 0.2;
+        addGuard(eye.x + Math.cos(a) * 2.8, eye.y + Math.sin(a) * 2.5, 2, PEG_R * 1.15, 2.8, 2.5);
+      }
+    } else {
+      // A fan of guards below the lure-bearer.
+      for (let i = 0; i < 5; i += 1) {
+        const a = Math.PI * (0.16 + i * 0.17) + phase * 0.3;
+        addGuard(eye.x + Math.cos(a) * 2.4, eye.y - Math.abs(Math.sin(a)) * 2.3, 2, PEG_R * 1.15, 2.4, 2.3);
+      }
+      const lure = {
+        id: pegs.length, x: 0, y: 4.2, r: PEG_R * 1.1, type: "crystal",
+        hp: 1, maxHp: 1, alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
+      };
+      pegs.push(lure);
+      guards.push(lure);
     }
     const bossPegs = [eye, ...guards];
-    // The guard ring rotates during the fight, so clear the whole orbit
-    // corridor (sampled) rather than only the six spawn spots.
+    // Clear the arena: static boss pegs by radius, orbiting guards along
+    // their whole path (sampled), so nothing overlaps while they move.
     const orbit = [];
-    for (let i = 0; i < 24; i += 1) {
-      const a = (i / 24) * Math.PI * 2;
-      orbit.push([Math.cos(a) * 1.9, -0.2 + Math.sin(a) * 2.2]);
+    for (const guard of guards) {
+      if (!guard.orbit) continue;
+      for (let i = 0; i < 24; i += 1) {
+        const a = (i / 24) * Math.PI * 2;
+        orbit.push([eye.x + Math.cos(a) * guard.orbitRx, eye.y + Math.sin(a) * guard.orbitRy]);
+      }
     }
     for (let i = pegs.length - 1; i >= 0; i -= 1) {
       const p = pegs[i];
@@ -225,6 +270,17 @@ export function generateStage(index, rng, options = {}) {
     }
     pegs.forEach((p, index) => { p.id = index; });
   }
+
+  // Balatro-style boss rules: each boss debuffs the stage in one readable
+  // way, announced on the banner. They never remove the ward objective.
+  const bossRule =
+    bossKind === "eye" ? "Hardened wards: they take one extra hit"
+      : bossKind === "maw" ? "Sealed gate: no comet is recovered here"
+        : bossKind === "angler" ? "Dim waters: payouts are 25% lighter"
+          : "";
+  const bossWardHp = bossKind === "eye" ? 1 : 0;
+  const bossPayout = bossKind === "angler" ? 0.75 : 1;
+  const bossSealsGate = bossKind === "maw";
 
   // Anomalies that reshape the board run before dressing, so the ward
   // objective is still dealt from the final peg field.
@@ -270,7 +326,7 @@ export function generateStage(index, rng, options = {}) {
   };
 
   const wardCount = boss ? 2 : Math.min(6, 1 + Math.ceil(stage / 2));
-  const wardHp = boss ? 1 : 1 + Math.floor(stage / 10) + (anomaly?.wardHpBonus ?? 0);
+  const wardHp = boss ? 1 + bossWardHp : 1 + Math.floor(stage / 10) + (anomaly?.wardHpBonus ?? 0);
   const wards = take(wardCount, null, boss ? 2.6 : 1.8);
   for (const p of wards) {
     p.r = PEG_R * 1.35;
@@ -280,6 +336,11 @@ export function generateStage(index, rng, options = {}) {
   const crystalBase = stage >= 2 ? 3 + Math.min(5, stage) : 2;
   const crystals = take(crystalBase + (anomaly?.crystalBonus ?? 0), null, 1.4);
   for (const p of crystals) dress(p, "crystal", 1);
+
+  // Lucky pegs: rare gold clovers that pay a burst and feed the jackpot.
+  if (stage >= 3) {
+    for (const p of take(1 + Math.min(2, Math.floor(stage / 8)), null, 1.6)) dress(p, "lucky", 1);
+  }
 
   if (stage >= 2) {
     for (const p of take(1 + Math.min(2, Math.floor(stage / 3)), null, 2.2)) dress(p, "prism", 1);
@@ -298,6 +359,11 @@ export function generateStage(index, rng, options = {}) {
     index: stage,
     name: stageName(stage),
     boss,
+    bossKind,
+    bossName: bossKind === "maw" ? "The Maw" : bossKind === "angler" ? "Angler" : bossKind === "eye" ? "Leviathan" : "",
+    bossRule,
+    payout: bossPayout,
+    sealGate: bossSealsGate,
     pegs,
     wards: pegs.filter((p) => p.type === "ward" || p.type === "warden"),
     theme: (stage - 1) % 6,

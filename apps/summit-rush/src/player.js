@@ -162,6 +162,8 @@ export class Player {
     // Character multipliers (see characters.js).
     this.stats = { speed: 1, glide: 1, turn: 1 };
     this.perk = null;
+    this.mapMod = {}; // per-stage physics (see maps.js)
+    this.draft = 0; // slipstream between towers (main.js sets it)
     this.mod = { flow: 1, boost: 0, skimRange: 14, trick: 1, surge: 2.2, drag: 1, wind: 1, points: 1 };
     this.reset();
   }
@@ -236,6 +238,11 @@ export class Player {
     this.speed = Math.min(this.speed + 12 + this.mod.boost, MAX_SPEED * 1.3);
   }
 
+  // Public crash entry for hazards that live outside the collider list.
+  crashInto(what) {
+    this.#crash(what);
+  }
+
   // Charge the surge meter from a clean moment (skim, ring, near miss, trick).
   // At full it discharges automatically for a short speed burst.
   chargeSurge(amount) {
@@ -298,7 +305,7 @@ export class Player {
 
     // Bank turns the suit (more speed, tighter turn; less authority in a stall).
     const speedFactor = THREE.MathUtils.clamp(this.speed / 55, 0.55, 1.35);
-    this.yaw += this.roll * 0.95 * speedFactor * (1 - stallNow * 0.7) * (this.stats.turn ?? 1) * dt;
+    this.yaw += this.roll * 0.95 * speedFactor * (1 - stallNow * 0.7) * (this.stats.turn ?? 1) * (this.mapMod.turn ?? 1) * dt;
 
     // Path vector for this frame's attitude.
     this._euler.set(this.pitch, this.yaw, this.roll, "YXZ");
@@ -306,7 +313,7 @@ export class Player {
 
     // Speed: gravity along the flight path minus quadratic drag.
     const gravityAlong = GRAVITY * -this.forward.y * (this.stats.speed ?? 1);
-    let drag = (DRAG / (this.stats.glide ?? 1)) * this.mod.drag;
+    let drag = (DRAG / (this.stats.glide ?? 1)) * this.mod.drag * (this.mapMod.drag ?? 1);
     let grav = 1;
     if (this.tuck) { drag *= TUCK_DRAG; grav *= TUCK_GRAVITY; }
     if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
@@ -376,6 +383,8 @@ export class Player {
     } else if (this.surgeActive <= 0) {
       this.surge = Math.max(0, this.surge - dt * 0.3);
     }
+    // Slipstream between towers: free speed while drafting.
+    if (this.draft > 0) this.speed = Math.min(this.speed + this.draft * 12 * dt, MAX_SPEED * 1.15);
     if (this.surgeActive > 0) {
       this.surgeActive -= dt;
       this.speed = Math.min(this.speed + 24 * dt, MAX_SPEED * 1.35);

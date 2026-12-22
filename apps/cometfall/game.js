@@ -22,6 +22,7 @@ const BASE_SCORE = {
   warden: 160,
   guard: 30,
   crystal: 110,
+  lucky: 150,
   bomb: 80,
   prism: 65,
   heart: 55,
@@ -101,6 +102,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       stageName: state.stage?.name ?? "",
       wards: state.stage ? wardsLeft(state.stage) : 0,
       boss: playing && warden ? warden.hp / warden.maxHp : 0,
+      bossName: state.stage?.bossName ?? "",
       mult: multNow(),
       prism: state.prism > 0,
       heat: state.heat,
@@ -164,7 +166,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.stage = generateStage(state.stageIndex, state.rng, options);
     view.setStage(state.stage.pegs, state.stage.theme);
     state.balls = [];
-    state.gateCatches = 2;
+    state.gateCatches = state.stage.sealGate ? 0 : 2;
     state.gatePhase = state.stageIndex * 1.7;
     const anomaly = state.stage.anomaly;
     state.nudges = state.mods.nudgeMax + (anomaly?.nudgeBonus ?? 0);
@@ -179,8 +181,12 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.timeScale = 1;
     view.setAiming(true);
     aim(state.aimX);
-    ui.banner(`Stage ${state.stageIndex}`, anomaly ? `${state.stage.name} · ${anomaly.name}` : state.stage.name);
-    if (anomaly) ui.toast(anomaly.hint, 2600);
+    ui.banner(
+      `Stage ${state.stageIndex}${state.stage.boss ? ` · ${state.stage.bossName}` : ""}`,
+      anomaly ? `${state.stage.name} · ${anomaly.name}` : state.stage.name,
+    );
+    const hints = [anomaly?.hint, state.stage.bossRule].filter(Boolean);
+    if (hints.length) ui.toast(hints.join(" · "), 3000);
     if (state.stage.boss) {
       view.flash(0.12);
       view.shake(0.22);
@@ -235,17 +241,16 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   // ---------------------------------------------------------------- physics
 
-  /** The Warden's guard ring orbits, so the boss arena stays alive. */
+  /** Orbiting guards circle their boss; static guards stay put. */
   function updateBoss(dt) {
     if (!state.stage?.boss) return;
-    for (const peg of state.stage.pegs) {
-      if (peg.type !== "guard" || !peg.alive) continue;
-      peg.orbitAngle = (peg.orbitAngle ?? 0) + dt * 0.4;
-      peg.x = Math.cos(peg.orbitAngle) * 1.9;
-      peg.y = -0.2 + Math.sin(peg.orbitAngle) * 2.2;
-      peg.orbit = true;
-    }
     const eye = state.stage.pegs.find((p) => p.type === "warden" && p.alive);
+    for (const peg of state.stage.pegs) {
+      if (peg.type !== "guard" || !peg.alive || !peg.orbit) continue;
+      peg.orbitAngle = (peg.orbitAngle ?? 0) + dt * 0.4;
+      peg.x = (eye?.x ?? 0) + Math.cos(peg.orbitAngle) * (peg.orbitRx ?? 1.9);
+      peg.y = (eye?.y ?? -0.2) + Math.sin(peg.orbitAngle) * (peg.orbitRy ?? 2.2);
+    }
     if (eye) eye.orbit = true;
   }
 
@@ -303,8 +308,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     }
 
     const hot = state.hot > 0 ? 2 : 1;
+    const pay = state.stage?.payout ?? 1;
     const base = BASE_SCORE[peg.type] ?? 10;
-    const gain = Math.round(base * multNow() * state.mods.scoreMult * (crit ? 3 : 1) * hot);
+    const gain = Math.round(base * multNow() * state.mods.scoreMult * (crit ? 3 : 1) * hot * pay);
     state.score += gain;
 
     const spot = view.project(data.x, data.y);
@@ -312,14 +318,21 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (crit || peg.type !== "peg" || state.hitCount % 2 === 0) ui.popup(`${crit ? "CRIT " : ""}+${gain}`, spot.x, spot.y, cls);
 
     audio.peg(Math.min(1, state.combo / 32), Math.min(1, (data.speed ?? 6) / 16));
-    view.burst(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { count: crit ? 10 : 4, speed: crit ? 6 : 3.2, size: 0.1, life: 0.45 });
-    view.ring(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { size: crit ? 0.7 : 0.45, life: crit ? 0.4 : 0.3 });
+    const heat = Math.min(1, state.mult / 8);
+    view.burst(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { count: Math.round((crit ? 10 : 4) * (1 + heat)), speed: crit ? 6 : 3.2, size: 0.1, life: 0.45 });
+    view.burst(data.x, data.y, 0xffe066, { count: Math.round((crit ? 6 : 3) * (1 + heat)), speed: 2.8, size: 0.075, life: 0.5, gravity: -7 });
+    view.ring(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { size: 0.45 + heat * 0.4, life: crit ? 0.4 : 0.3 });
 
     if (crit) view.shake(0.08);
 
     if (peg.type === "crystal") {
       state.jackpot = Math.min(100, state.jackpot + 18 * state.mods.jackpotGain);
       state.pot += Math.round(25 * multNow());
+      checkJackpot();
+    } else if (peg.type === "lucky") {
+      state.jackpot = Math.min(100, state.jackpot + 12);
+      state.pot += 50;
+      audio.coin();
       checkJackpot();
     }
 
@@ -344,7 +357,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       view.burst(target.x, target.y, 0x9f7bff, { count: 8, speed: 5, size: 0.11, life: 0.4 });
       target.glow = 1;
       target.hp -= 1;
-      state.score += Math.round(30 * multNow() * state.mods.scoreMult * hot);
+      state.score += Math.round(30 * multNow() * state.mods.scoreMult * hot * (state.stage?.payout ?? 1));
       if (target.hp <= 0) killPeg(target);
     }
   }
@@ -364,7 +377,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       gravity: -3,
     });
 
-    const bonus = Math.round((BASE_SCORE[peg.type] ?? 10) * 3 * multNow() * (state.hot > 0 ? 2 : 1));
+    const bonus = Math.round((BASE_SCORE[peg.type] ?? 10) * 3 * multNow() * (state.hot > 0 ? 2 : 1) * (state.stage?.payout ?? 1));
     state.score += bonus;
     audio.pop(peg.type === "warden" ? "ward" : peg.type);
 
@@ -380,6 +393,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
     } else if (peg.type === "heart") {
       state.comets += 1;
       ui.toast("+1 pearl", 1600);
+    } else if (peg.type === "lucky") {
+      state.comets += 1;
+      state.score += Math.round(300 * multNow());
+      ui.toast("Lucky clover: +1 pearl", 1800);
+      audio.coin();
     } else if (peg.type === "bomb" && depth < 3) {
       explode(peg, depth);
     } else if (peg.type === "guard") {
@@ -395,6 +413,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       audio.wardBreak();
       view.flash(0.07);
       view.shake(0.1);
+      view.punch(0.018);
       view.ring(peg.x, peg.y, PEG_COLORS.ward, { size: 1.1, life: 0.5 });
       state.hitStop = Math.max(state.hitStop, 0.07);
       state.jackpot = Math.min(100, state.jackpot + 6);
@@ -403,6 +422,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       audio.wardBreak();
       view.flash(0.35, 2.5);
       view.shake(0.45);
+      view.punch(0.035);
       view.ring(peg.x, peg.y, PEG_COLORS.warden, { size: 2.2, life: 0.7 });
       state.hitStop = Math.max(state.hitStop, 0.14);
       state.score += Math.round(2000 * multNow());
@@ -437,6 +457,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.jackpot();
     view.flash(0.5, 2);
     view.shake(0.4);
+    view.punch(0.05);
+    view.coinShower(60);
     ui.banner("Jackpot", "★ stellar burst ★");
     award("first-jackpot");
     for (let i = 0; i < 10; i += 1) {
@@ -519,6 +541,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     ui.banner(tier.name, `+${Math.round(gained).toLocaleString("en-US")}`);
     view.flash(0.18);
     view.shake(0.25);
+    view.punch(0.03);
     view.coinShower(gained >= 3500 ? 40 : 22);
     audio.winTier(tier.level);
     audio.coin();
@@ -538,7 +561,17 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.setIntensity(0.1);
     view.flash(0.22);
     view.shake(0.22);
-    ui.banner("Stage clear", `+${bonus}`);
+    if (state.hot > 0) {
+      // Clearing while hot is a rush: extra payout and pearls.
+      const rush = 1200 + state.stageIndex * 200;
+      state.score += Math.round(rush * multNow());
+      state.comets += 2;
+      ui.banner("Rush clear", `+${Math.round(rush * multNow())} · +2 pearls`);
+      view.coinShower(30);
+      audio.winTier(2);
+    } else {
+      ui.banner("Stage clear", `+${bonus}`);
+    }
     pushHUD();
   }
 
@@ -732,6 +765,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.gatePhase += step * 1.05;
       state.gateX = Math.sin(state.gatePhase) * 3.3;
       view.setGate(state.gateX, state.gateCatches > 0);
+      view.setFever(state.hot > 0);
       updateBoss(step);
     }
 

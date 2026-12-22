@@ -15,16 +15,17 @@ export const BOARD = {
   spawnY: 6.95,
 };
 
-export const BALL_R = 0.18;
+export const BALL_R = 0.21;
 export const GRAVITY = -17.5;
 
 export const PEG_COLORS = {
-  peg: 0x7fd8e8,
-  ward: 0xff8fb1,
-  warden: 0xffb3d1,
-  guard: 0x6fa8ff,
-  crystal: 0x6fe7ff,
-  bomb: 0xff7a59,
-  prism: 0xffe066,
-  heart: 0xffa8c0,
+  peg: 0xf4e8cf,
+  ward: 0xff5a5a,
+  warden: 0xff6bb0,
+  guard: 0x4aa8ff,
+  crystal: 0x5ce1e6,
+  bomb: 0xff8a3d,
+  prism: 0xffd23f,
+  heart: 0xff7ab0,
+  lucky: 0x6bff9e,
 };

@@ -36,7 +36,7 @@ if (!fs.existsSync(path.join(root, "summit-rush", "index.html"))) {
   process.exit(1);
 }
 
-const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".glb": "model/gltf-binary" };
+const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".glb": "model/gltf-binary", ".webp": "image/webp" };
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(req.url.split("?")[0]);
   let f = path.resolve(root, "." + u);
@@ -102,6 +102,19 @@ try {
   check("every map has a card", boot.maps >= 6, `${boot.maps} maps`);
   check("Glassfall is unlocked on a fresh profile", boot.glassfallUnlocked, boot.unlocked.join(","));
 
+  // ---- scanned rock detail swaps into the live scene
+  await page.waitForFunction(() => window.__summitRush.rockPhotoReady, null, { timeout: 30000 });
+  const rock = await page.evaluate(() => {
+    const sr = window.__summitRush;
+    const p = sr.rockPhotoTexture;
+    return {
+      ready: sr.rockPhotoReady,
+      mapSize: p?.map?.width ?? 0,
+      normalSize: p?.normal?.naturalWidth ?? 0,
+    };
+  });
+  check("scanned rock loads and swaps in", rock.ready && rock.mapSize === 1024 && rock.normalSize === 1024, `${rock.mapSize}px detail, ${rock.normalSize}px normal`);
+
   // ---- a descent run
   await page.click("#btn-start");
   await page.waitForFunction(() => window.__summitRush.state === "flying", null, { timeout: 60000 });
@@ -150,6 +163,30 @@ try {
   });
   check("proximity is 1x at altitude", prox.high === 1, `${prox.high}`);
   check("proximity multiplies on the low line", prox.low > 2, `${prox.low}`);
+
+  // ---- secrets
+  const secret = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const sec = sr.world.secrets[0];
+    // The earlier altitude pin can end in a prop hit; this check is about
+    // the secret, so put the run back in a live state first.
+    sr.player.alive = true;
+    sr.player.crashedInto = null;
+    sr.player.pos.set(sec.x, sec.y, sec.z);
+    await frame();
+    await frame();
+    return {
+      found: sec.found,
+      hidden: !sec.group.visible,
+      persisted: (sr.profile.secrets[sr.map.id] || []).length,
+      flash: document.getElementById("ring-flash").textContent,
+      alive: sr.player.alive,
+      state: sr.state,
+      dist: +sec.group.position.distanceTo(sr.player.pos).toFixed(1),
+    };
+  });
+  check("secrets collect and persist", secret.found && secret.hidden && secret.persisted >= 1, `found ${secret.persisted}, dist ${secret.dist}, alive ${secret.alive}, ${secret.state}, "${secret.flash}"`);
 
   // ---- avalanche: spawns behind, not instantly caught; catches when it closes
   const av = await page.evaluate(async () => {
@@ -257,14 +294,104 @@ try {
   check("perks change the flight mods", perks.skimRange.albatross === 20 && perks.skimRange.kestrel === 14 && perks.boost === 4 && perks.points === 1.1);
   check("flow perk charges faster", perks.kestrelSurge === 0.25 && perks.swiftSurge === 0.2, `${perks.kestrelSurge} vs ${perks.swiftSurge}`);
 
-  // ---- city stage
-  const city = await page.evaluate(() => {
+  // ---- moving world: rotating hazards and drifting gates
+  const moving = await page.evaluate(async () => {
     const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    // An earlier check may have left the profile in zen mode (no crashes).
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    const rotor = sr.world.rotors[0];
+    const drift = sr.world.rings.find((r) => r.drift);
+    const x0 = drift?.center.x;
+    await frame();
+    await frame();
+    const x1 = drift?.center.x;
+    // Fly into a blade.
+    const a = rotor.angle;
+    sr.player.alive = true;
+    sr.player.crashedInto = null;
+    sr.player.pos.set(rotor.x + Math.cos(a) * rotor.r * 0.6, rotor.y + Math.sin(a) * rotor.r * 0.6, rotor.z);
+    await frame();
+    await frame();
+    const px = sr.player.pos.x - rotor.x;
+    const py = sr.player.pos.y - rotor.y;
+    const dz = sr.player.pos.z - rotor.z;
+    let minD = Infinity;
+    for (let k = 0; k < 3; k++) {
+      const ang = rotor.angle + (k / 3) * Math.PI * 2;
+      const bx = Math.cos(ang) * rotor.r;
+      const by = Math.sin(ang) * rotor.r;
+      const u = Math.max(0, Math.min(1, (px * bx + py * by) / (rotor.r * rotor.r)));
+      minD = Math.min(minD, Math.hypot(px - bx * u, py - by * u));
+    }
+    return {
+      rotors: sr.world.rotors.length,
+      drifting: !!drift,
+      moved: drift ? +Math.abs(x1 - x0).toFixed(2) : 0,
+      crashed: sr.player.crashedInto,
+      alive: sr.player.alive,
+      dz: +dz.toFixed(1),
+      minD: +minD.toFixed(1),
+      r: +rotor.r.toFixed(0),
+    };
+  });
+  check("moving world: blades hit and gates drift",
+    moving.rotors > 0 && moving.drifting && moving.moved > 0.01 && moving.crashed === "rotor" && !moving.alive,
+    `${moving.rotors} rotors, gate moved ${moving.moved}, crash: ${moving.crashed}, dz ${moving.dz}, blade dist ${moving.minD} of ${moving.r}`);
+
+  // ---- stage physics
+  const stageMods = await page.evaluate(() => {
+    const sr = window.__summitRush;
+    const p = sr.player;
+    const read = (mapId) => {
+      sr.profile.selectedMap = mapId;
+      sr.startRun();
+      const before = p.yaw;
+      p.roll = 1;
+      p.speed = 60;
+      p.input = { pitch: 0, roll: 1, tuck: false, flare: false, trick: 0 };
+      p.update(1 / 60);
+      const yaw = p.yaw - before;
+      p.roll = 0;
+      sr.endRun(false);
+      return { mod: { ...p.mapMod }, yaw: +yaw.toFixed(4) };
+    };
+    const peak = read("peak");
+    const glacier = read("glacier");
+    return { peak, glacier };
+  });
+  check("glacier ice reduces turn authority",
+    stageMods.glacier.mod.turn === 0.78 && Math.abs(stageMods.glacier.yaw) < Math.abs(stageMods.peak.yaw),
+    `yaw ${stageMods.glacier.yaw} vs ${stageMods.peak.yaw}`);
+
+  // ---- city stage
+  const city = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
     sr.profile.selectedMap = "glassfall";
     sr.startRun();
-    return { map: sr.map.id, towers: sr.world.cityTowers?.count ?? 0, towerColliders: sr.world.colliders.filter((c) => c.kind === "tower").length };
+    // Slipstream: near a tower it drafts, far from them it does not.
+    const tower = sr.world.colliders.find((c) => c.kind === "tower");
+    sr.player.pos.set(tower.x + tower.r + 30, sr.heightAt(tower.x, tower.z) + 30, tower.z);
+    await frame();
+    await frame();
+    const near = +sr.player.draft.toFixed(2);
+    sr.player.pos.set(sr.centerX(-900), sr.heightAt(sr.centerX(-900), -900) + 300, -900);
+    await frame();
+    await frame();
+    const far = +sr.player.draft.toFixed(2);
+    return {
+      map: sr.map.id,
+      towers: sr.world.cityTowers?.count ?? 0,
+      towerColliders: sr.world.colliders.filter((c) => c.kind === "tower").length,
+      draftNear: near,
+      draftFar: far,
+    };
   });
   check("Glassfall builds a city", city.map === "glassfall" && city.towers > 50 && city.towerColliders === city.towers, `${city.towers} towers`);
+  check("drafting between towers adds speed potential", city.draftNear > 0.5 && city.draftFar === 0, `${city.draftNear} near, ${city.draftFar} far`);
 
   check("no console errors", errors.length === 0, errors.slice(0, 3).join(" | "));
   if (shots && results.some((r) => !r.ok)) await page.screenshot({ path: "summit-test-failure.png" });

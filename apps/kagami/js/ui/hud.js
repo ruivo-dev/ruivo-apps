@@ -85,7 +85,34 @@ function hudPalette(art) {
 
 // One location line, maximum. Torii mark, room name, one gold rule. No region
 // kicker, no checkpoint line, no second row.
-function drawLocationLine(ctx, state, p) {
+//
+// KG-049: it is also temporary. Five seconds after entering a safe room the
+// line fades out; it comes back on a room change and stays while fighting.
+// Module-level memo only (no allocation): the last room and when it changed.
+let lastRoom = null;
+let roomShownAt = -1e9;
+
+function locationAlpha(state, t) {
+  const room = state.stage.name || '';
+  if (room !== lastRoom) {
+    lastRoom = room;
+    roomShownAt = t;
+  }
+  const rankIndex = RANK_INDEX[state.stage.rank] ?? 0;
+  const inCombat = Boolean(state.boss) || rankIndex > 0 || (state.stage.combo || 0) > 0;
+  if (inCombat) {
+    roomShownAt = t;
+    return 1;
+  }
+  const age = t - roomShownAt;
+  if (age < 5) return 1;
+  if (age < 5.6) return 1 - (age - 5) / 0.6;
+  return 0;
+}
+
+function drawLocationLine(ctx, state, p, alpha = 1) {
+  if (alpha <= 0) return;
+  if (alpha < 1) ctx.globalAlpha = alpha;
   const room = state.stage.name || stageName(state.stage.id);
   torii(ctx, 10, 8, 10, 9, p, false);
   drawText(ctx, room, 24, 8, p.text, 1);
@@ -94,6 +121,7 @@ function drawLocationLine(ctx, state, p) {
   ctx.fillRect(23, 17, w, 1);
   ctx.fillStyle = p.accentDeep;
   ctx.fillRect(23, 18, Math.max(5, w - 6), 1);
+  if (alpha < 1) ctx.globalAlpha = 1;
 }
 
 // Petal HP. Eight blossoms on a dark plate; lost petals are hollow and dim.
@@ -227,12 +255,15 @@ export function drawHud(ctx, state, art) {
   if (!state) return;
   const p = hudPalette(art);
   const view = viewOf(state);
-  const t = view.reducedMotion ? 0 : state.time || 0;
+  // reducedMotion arrives as 'auto' | 'on' | 'off' from settings, or a boolean.
+  const reduced = view.reducedMotion === true || view.reducedMotion === 'on';
+  const t = reduced ? 0 : state.time || 0;
   const rankIndex = RANK_INDEX[state.stage.rank] ?? 0;
   const inCombat = Boolean(state.boss) || rankIndex > 0 || (state.stage.combo || 0) > 0;
   // Combat chrome is HP, Luster (the ring on Hina) and the boss bar. Rank and
-  // talisman glyphs are contextual and step out during dialogue.
-  drawLocationLine(ctx, state, p);
+  // talisman glyphs are contextual and step out during dialogue; the location
+  // line is temporary and fades after 5 s in a safe room.
+  drawLocationLine(ctx, state, p, locationAlpha(state, t));
   drawHpPetals(ctx, state, p);
   if (!state.dialogue) {
     drawRank(ctx, state, p, t);

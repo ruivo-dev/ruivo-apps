@@ -173,7 +173,7 @@ function enemyPool(depth) {
 
 function makeWave(depth, rng, w) {
   const pool = enemyPool(depth);
-  const count = clamp(2 + Math.floor(depth * 0.8) + w, 2, 7);
+  const count = clamp(2 + Math.floor(depth * 0.8) + w, 2, 8);
   const list = [];
   for (let i = 0; i < count; i++) list.push(rng.pick(pool));
   return list;
@@ -226,7 +226,7 @@ export const SHOP_PRICE = { common: 30, rare: 55, element: 60, epic: 85 };
 function makeRestState() {
   return {
     options: [
-      { id: 'heal', title: 'MEND', desc: 'Heal 30% of max health.' },
+      { id: 'heal', title: 'MEND', desc: 'Heal 20% of max health.' },
       { id: 'reroll', title: 'FATE', desc: 'Reroll the next boon offer.' },
       { id: 'vitality', title: 'HARDEN', desc: '+8 max health, heal 8.' },
     ],
@@ -417,6 +417,12 @@ export class Chamber {
   }
 
   start(world) {
+    // Attack tokens: how many foes may commit to an attack at once. One
+    // "gentlemen's queue" made every fight a duel; Hades pressures you from
+    // several angles. Thicker packs get more tokens as you descend.
+    if (world.tokens) world.tokens.clear();
+    const tokenBase = this.isBoss ? 1 : clamp(2 + Math.floor((this.depth - 1) / 4) + (this.isElite ? 1 : 0), 2, 4);
+    world.tokenCap = tokenBase;
     if (this.shop && world.pactMods && world.pactMods.shopMul !== 1) {
       for (const it of this.shop.stock) it.price = Math.round(it.price * world.pactMods.shopMul);
     }
@@ -707,7 +713,7 @@ export class Chamber {
     const p = world.player;
     let rerollBoons = false;
     if (opt.id === 'heal' && p) {
-      const amt = Math.round(p.maxHp * 0.3);
+      const amt = Math.round(p.maxHp * 0.2);
       p.hp = Math.min(p.maxHp, p.hp + amt);
     } else if (opt.id === 'vitality' && p) {
       p.maxHp += 8;

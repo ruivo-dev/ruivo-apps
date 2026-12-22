@@ -39,6 +39,7 @@ export function createUI() {
     toast: $("toast"),
     bossBar: $("boss-bar"),
     bossFill: $("boss-fill"),
+    bossName: $("boss-name"),
     hint: $("hint"),
     muteBtn: $("mute-btn"),
     muteWaves: $("mute-waves"),
@@ -152,6 +153,10 @@ export function createUI() {
       refs.bossBar.classList.toggle("hidden", !s.boss);
       if (s.boss) refs.bossFill.style.width = `${Math.max(0, Math.min(1, s.boss)) * 100}%`;
     }
+    if (s.bossName !== last.bossName) {
+      last.bossName = s.bossName;
+      if (s.bossName) refs.bossName.textContent = s.bossName;
+    }
     if (s.nudges !== last.nudges) {
       last.nudges = s.nudges;
       refs.nudgeCount.textContent = s.nudges;
@@ -232,7 +237,10 @@ export function createUI() {
     $("title-dust").textContent = save.stardust;
     const daily = $("daily-btn");
     const fresh = save.daily.date === todayKey();
-    daily.textContent = fresh && save.daily.best ? `Daily dive · ${save.daily.best.toLocaleString("en-US")} ✓` : "Daily dive";
+    const streak = save.daily.streak ?? 0;
+    daily.textContent = fresh && save.daily.best
+      ? `Daily dive · ${save.daily.best.toLocaleString("en-US")} ✓`
+      : streak >= 2 ? `Daily dive · ${streak}-day streak` : "Daily dive";
     const skin = skinById(save.skins?.selected);
     const hex = `#${skin.color.toString(16).padStart(6, "0")}`;
     $("skin-dot").style.background = hex;

@@ -1,8 +1,40 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.5.0";
+export const VERSION = "0.9.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.9.0",
+    notes: [
+      "New palette: a Balatro-inspired crimson and gold deep - warm magenta water, gold chrome, cream pegs and vivid red, blue and teal accents.",
+      "Every stage theme recoloured, plus the HUD, the icon sigils and the app icons' surrounding chrome.",
+    ],
+  },
+  {
+    version: "0.8.0",
+    notes: [
+      "Bigger pearl, punch-zoom on ward breaks, win tiers and jackpots, and peg bursts that grow with the combo multiplier.",
+      "Gamepad support: left stick aims, A drops, X nudges, Start pauses - Steam Deck ready.",
+      "Installable app: manifest, app icons and an offline service worker, so it can run as its own window on the Deck.",
+      "Dev tooling: a LAN server (scripts/serve-cometfall.mjs) that prints every device URL for testing on the Deck or a phone.",
+    ],
+  },
+  {
+    version: "0.7.0",
+    notes: [
+      "Pop pass: native-resolution rendering on phones, a brighter reef, bigger outlined score popups, gold chips on every hit, drifting caustics and fish.",
+      "Fever: while the hot streak burns, the comet glow and trail cycle through a rainbow, and the jackpot showers coins.",
+      "Biome palettes: every stage theme now owns its water ramp, peg tint and kelp depths, and ward eyes blink as well as track the pearl.",
+    ],
+  },
+  {
+    version: "0.6.0",
+    notes: [
+      "Boss roster: the Leviathan's Eye (hardened wards), The Maw (sealed gate) and the Angler (dim waters) take turns by depth, each with its own silhouette and rule.",
+      "Boss hp scales with depth, and the HUD names the boss.",
+      "Brighter abyss: more chroma and contrast across pegs, water, kelp and the vault window, while the ink floor stays deep indigo.",
+    ],
+  },
   {
     version: "0.5.0",
     notes: [

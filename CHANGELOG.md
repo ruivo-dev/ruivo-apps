@@ -18,6 +18,43 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.9.0 — 2026-12-22
+
+- New palette: a Balatro-inspired crimson and gold deep - warm magenta water,
+  gold chrome, cream pegs and vivid red, blue and teal accents. Every stage
+  theme recoloured, plus the HUD, the upgrade sigils and the app theme colours.
+
+## Abyssfall 0.8.0 — 2026-12-22
+
+- Bigger pearl (collision radius 0.21, peg spacing widened to keep passability),
+  punch-zoom on ward breaks, win tiers and jackpots, and peg bursts that grow
+  with the combo multiplier.
+- Gamepad support: left stick aims, A drops, X nudges, Start pauses - Steam
+  Deck ready, with a fake-gamepad QA test.
+- Installable app: manifest, 192/512 icons and an offline service worker
+  (network-first), so it can run as its own window on the Deck.
+- Dev tooling: `scripts/serve-cometfall.mjs`, a no-cache LAN server that prints
+  every device URL for testing on the Deck or a phone.
+
+## Abyssfall 0.7.0 — 2026-12-21
+
+- Pop pass (CF-024): phones render at native pixel density, the reef is
+  brighter, score popups are bigger and outlined, every hit throws gold chips,
+  caustic bands drift down the vault and small fish cross the water column.
+- Fever: during the hot streak the comet glow and trail cycle through a
+  rainbow, and the jackpot fires a coin shower.
+- Biome palettes: each stage theme owns its water ramp, peg tint and kelp
+  depths; ward eyes blink as well as follow the pearl.
+
+## Abyssfall 0.6.0 — 2026-12-21
+
+- Boss roster (CF-022): the Leviathan's Eye (hardened wards), The Maw (sealed
+  gate) and the Angler (dim waters) take turns by depth, each with its own
+  pixel silhouette and debuff rule, hp that scales with depth, and a named HUD
+  bar.
+- Brighter abyss: more chroma and contrast across peg colours, water bands,
+  kelp and the vault window, keeping the ink floor a deep indigo.
+
 ## Abyssfall 0.5.0 — 2026-12-21
 
 - Casino layer (CF-021): marquee bulbs, BIG/MEGA/COLOSSAL win tiers with
