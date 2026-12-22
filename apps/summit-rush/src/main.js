@@ -337,6 +337,9 @@ let linesCleared = 0;
 let longestChain = 1;
 let rideTime = 0;
 let bestTrick = { name: "", pts: 0 };
+let lastTrickEndAt = 0;
+let lastTrickName = "";
+let landing = null;
 let secretXp = 0;
 let activeMissions = [];
 let riskyRings = 0;
@@ -350,6 +353,34 @@ let styleSustain = 0;
 let director = null;
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
+
+// Two tricks landed back to back get a combo name and a bonus.
+const COMBO_NAMES = {
+  "Barrel roll|Backflip": "Corkscrew",
+  "Barrel roll|Frontflip": "Misty",
+  "Backflip|Barrel roll": "Rodeo",
+  "Frontflip|Barrel roll": "Bio",
+};
+function comboTitle(prev, next) {
+  if (!prev) return next;
+  if (prev === next) return `Double ${next.toLowerCase()}`;
+  return COMBO_NAMES[`${prev}|${next}`] || `${prev} + ${next}`;
+}
+
+// How you cross the finish line: low, level, flared and fast lands clean.
+function gradeLanding(p) {
+  let n = 0;
+  if (p.altitude < 60) n += 2;
+  else if (p.altitude < 140) n += 1;
+  if (Math.abs(p.roll) < 0.3) n += 1;
+  if (p.input?.flare) n += 2;
+  else if (p.pitch > 0.15) n += 1;
+  if (p.speed > 35) n += 1;
+  if (n >= 5) return { id: "butter", label: "Butter landing", bonus: 400 };
+  if (n >= 4) return { id: "clean", label: "Clean landing", bonus: 250 };
+  if (n >= 2) return { id: "rough", label: "Rough landing", bonus: 100 };
+  return { id: "splat", label: "Splat landing", bonus: 0 };
+}
 
 function chainMultiplier() {
   return Math.max(1, Math.min(chain, CHAIN_MAX));
@@ -419,6 +450,9 @@ function startRun(daily = null) {
   longestChain = 1;
   rideTime = 0;
   bestTrick = { name: "", pts: 0 };
+  lastTrickEndAt = 0;
+  lastTrickName = "";
+  landing = null;
   secretXp = 0;
   riskyRings = 0;
   tricksLanded = 0;
@@ -488,8 +522,9 @@ function crashTitle(kind) {
 
 function endRun(finished) {
   state = "over";
-  // Bank the finishing rank: mastery of the whole run is worth points.
-  stylePoints += style.index * 400;
+  // Bank the finishing rank and the landing: mastery of the whole run is
+  // worth points, and the score was last computed in the flight loop.
+  score += style.index * 400 + (finished && landing ? landing.bonus : 0);
   outro = null;
   hud.setPlaying(false);
   avalanche?.dispose();
@@ -526,7 +561,7 @@ function endRun(finished) {
   const targets = medalTargets(currentMap);
   hud.showOver({
     eyebrow: finished ? "Run complete" : "Run over",
-    title: finished ? "Valley runout. Butter." : crashTitle(player.crashedInto),
+    title: finished ? (landing?.label ?? "Valley runout") : crashTitle(player.crashedInto),
     distance,
     topSpeed,
     rings,
@@ -542,6 +577,7 @@ function endRun(finished) {
     highlights: [
       ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
       secretXp ? `${secretXp / 250} secret${secretXp > 250 ? "s" : ""} +${secretXp} XP` : null,
+      finished && landing ? `${landing.label} +${landing.bonus}` : null,
       style.index > 0 ? `style ${style.rank.id} +${style.index * 400}` : null,
       bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
@@ -748,15 +784,20 @@ function frame(now) {
     if (lastTrick && !player.trickActive && player.alive) {
       const now = performance.now();
       trickChain = now - lastTrickAt < 5000 ? trickChain + 1 : 1;
+      const combo = now - lastTrickEndAt < 700;
+      lastTrickEndAt = now;
       lastTrickAt = now;
       const mult = Math.min(trickChain, 5);
-      const pts = Math.round((150 + Math.round(player.speed * 2)) * mult * proxMult);
+      const name = combo ? comboTitle(lastTrickName, activeTrickName) : activeTrickName;
+      const comboMult = combo ? 2 : 1;
+      const pts = Math.round((150 + Math.round(player.speed * 2)) * mult * proxMult * comboMult);
       stylePoints += pts;
-      hud.flashRing(`${activeTrickName}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
-      if (pts > bestTrick.pts) bestTrick = { name: `${activeTrickName}${mult > 1 ? ` ×${mult}` : ""}`, pts };
+      hud.flashRing(`${combo ? "COMBO " : ""}${name}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
+      if (pts > bestTrick.pts) bestTrick = { name: `${name}${mult > 1 ? ` ×${mult}` : ""}`, pts };
+      lastTrickName = activeTrickName;
       tricksLanded++;
-      player.chargeSurge(0.14);
-      addStyle("trick", 60);
+      player.chargeSurge(0.14 + (combo ? 0.1 : 0));
+      addStyle("trick", combo ? 90 : 60);
     }
     lastTrick = player.trickActive;
     if (player.surgeFired) {
@@ -851,7 +892,10 @@ function frame(now) {
     chase.update(player, dt);
 
     if (!player.alive && !outro) outro = { kind: "crash", t: 0 };
-    else if (player.finished && !outro) outro = { kind: "finish", t: 0 };
+    else if (player.finished && !outro) {
+      landing = gradeLanding(player);
+      outro = { kind: "finish", t: 0 };
+    }
   } else if (state === "menu") {
     // Cinematic vista: high behind the summit, drifting gently, looking down
     // the valley the run will follow.
@@ -912,6 +956,7 @@ window.__summitRush = {
   get director() { return director; },
   get prox() { return proxMult; },
   get lines() { return linesCleared; },
+  get landing() { return landing; },
   get flyer() { return flyer; },
   get world() { return world; },
   get profile() { return profile; },
