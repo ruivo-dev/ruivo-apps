@@ -1038,8 +1038,10 @@ export function createView(canvas, { bloom = true } = {}) {
   let shakeAmt = 0;
   let flashAmt = 0;
   let flashDecay = 4;
+  let punchAmt = 0;
 
   const shake = (amount) => { shakeAmt = Math.max(shakeAmt, reduceMotion ? amount * 0.15 : amount); };
+  const punch = (amount) => { punchAmt = Math.max(punchAmt, reduceMotion ? amount * 0.25 : amount); };
   const flash = (amount, decay = 4) => {
     flashAmt = Math.max(flashAmt, reduceMotion ? amount * 0.5 : amount);
     flashDecay = decay;
@@ -1059,6 +1061,7 @@ export function createView(canvas, { bloom = true } = {}) {
     updateRings(dt);
 
     shakeAmt *= Math.exp(-dt * 8);
+    punchAmt *= Math.exp(-dt * 9);
     flashAmt *= Math.exp(-dt * flashDecay);
     const sx = Math.round((Math.random() - 0.5) * shakeAmt * 18);
     const sy = Math.round((Math.random() - 0.5) * shakeAmt * 11);
@@ -1073,6 +1076,13 @@ export function createView(canvas, { bloom = true } = {}) {
     drawShimmer();
 
     ctx.save();
+    // Punch: a quick zoom toward the middle on big events.
+    const zoom = 1 + punchAmt;
+    if (punchAmt > 0.001) {
+      ctx.translate(w / 2, h / 2);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-w / 2, -h / 2);
+    }
     ctx.translate(sx, sy);
     drawVaultWindow();
     for (const peg of pegList) drawPeg(peg);
@@ -1107,7 +1117,7 @@ export function createView(canvas, { bloom = true } = {}) {
   resize();
 
   return {
-    setStage, syncPegs, setBalls, trail, burst, ring, coinShower, shake, flash,
+    setStage, syncPegs, setBalls, trail, burst, ring, coinShower, shake, punch, flash,
     setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose,
     setBloom, setPixel, setReducedMotion, setSkin, setFever,
   };

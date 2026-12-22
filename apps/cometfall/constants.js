@@ -15,7 +15,7 @@ export const BOARD = {
   spawnY: 6.95,
 };
 
-export const BALL_R = 0.18;
+export const BALL_R = 0.21;
 export const GRAVITY = -17.5;
 
 export const PEG_COLORS = {

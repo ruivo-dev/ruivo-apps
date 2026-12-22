@@ -53,7 +53,7 @@ const X_MIN = BOARD.minX + 0.55;
 const X_MAX = BOARD.maxX - 0.55;
 const Y_MIN = BOARD.minY + 0.9;
 const Y_MAX = BOARD.maxY - 1.2;
-const MIN_GAP = 0.78;
+const MIN_GAP = 0.88;
 
 function grid(rng, stage) {
   const pts = [];
