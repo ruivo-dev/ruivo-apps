@@ -1,9 +1,9 @@
 // Procedural alpine valley: heightfield terrain, instanced flora and rock,
 // natural arches, mountain-hole tunnels, waterfalls, thermals, rope bridges,
 // ring gates, birds, balloons, flags and drifting cloud shreds. Pure math +
-// three.js, no external assets.
+// three.js; the one external asset is the CC0 scanned rock pair in assets/tex.
 import * as THREE from "../vendor/three.module.js";
-import { makeRockTexture, makeSnowTexture, normalFromTexture } from "./textures.js";
+import { makeRockTexture, makeSnowTexture, normalFromTexture, photoTextureSource, rockPhoto } from "./textures.js";
 import { mapBySeed } from "./maps.js";
 
 export const COURSE = {
@@ -168,45 +168,48 @@ function cloudTexture() {
 let _rockTex = null;
 let _snowTex = null;
 function rockTexture() {
-  return (_rockTex ??= makeRockTexture());
+  if (!_rockTex) {
+    const p = rockPhoto();
+    _rockTex = p?.map ? photoTextureSource(p.map) : makeRockTexture();
+  }
+  return _rockTex;
 }
 function snowTexture() {
   return (_snowTex ??= makeSnowTexture());
 }
-// Surface relief for the stone, derived from the same procedural texture.
+// Surface relief for the stone: the scan's real normal map once it has
+// loaded, otherwise derived from the procedural texture.
 let _rockNormal = null;
 function rockNormalTexture() {
-  return (_rockNormal ??= normalFromTexture(rockTexture(), 2.2));
+  if (!_rockNormal) {
+    const p = rockPhoto();
+    _rockNormal = p?.normal ? photoTextureSource(p.normal, { srgb: false }) : normalFromTexture(rockTexture(), 2.2);
+  }
+  return _rockNormal;
+}
+
+// Swap the scanned rock into the live scene once the background download
+// finishes. Every material shares these two texture objects (including the
+// terrain shader's uniforms), so replacing the image is enough - no world
+// rebuild, no extra draw calls.
+export function applyRockPhoto(p = rockPhoto()) {
+  if (!p?.map || !p?.normal) return false;
+  if (_rockTex) {
+    _rockTex.image = p.map;
+    _rockTex.needsUpdate = true;
+  } else {
+    _rockTex = photoTextureSource(p.map);
+  }
+  if (_rockNormal) {
+    _rockNormal.image = p.normal;
+    _rockNormal.needsUpdate = true;
+  } else {
+    _rockNormal = photoTextureSource(p.normal, { srgb: false });
+  }
+  return true;
 }
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
-
-// Glass curtain wall: a grid of windows, some lit warm or cool. Used as both
-// the colour map and the emissive map so lit windows glow at dusk.
-function cityWindowTexture(rand) {
-  const size = 256;
-  const c = document.createElement("canvas");
-  c.width = c.height = size;
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "#252a33";
-  ctx.fillRect(0, 0, size, size);
-  const cols = 16;
-  const rows = 16;
-  const cw = size / cols;
-  const ch = size / rows;
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      const lit = rand() < 0.3;
-      ctx.fillStyle = lit ? (rand() < 0.3 ? "#ffd9a0" : "#bfe3ff") : "#39404c";
-      ctx.fillRect(x * cw + cw * 0.18, y * ch + ch * 0.22, cw * 0.64, ch * 0.5);
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
-  return tex;
-}
 
 // Soft dark blob used to ground props on the terrain.
 let _shadowTex = null;
@@ -320,7 +323,7 @@ float tfbm(vec2 p) {
   vec3 wp = vWorldPos;
   vec3 wn = normalize(vWorldNormal);
   float dist = length(wp - cameraPosition);
-  float fade = 1.0 - smoothstep(500.0, 2400.0, dist);
+  float fade = 1.0 - smoothstep(1500.0, 5600.0, dist);
   if (fade > 0.001) {
     float big = tfbm(wp.xz * 0.006 + wp.y * 0.004);
     float grain = tfbm(wp.xz * 0.06 + wp.y * 0.045);
@@ -347,7 +350,9 @@ float tfbm(vec2 p) {
   vec3 wp = vWorldPos;
   vec3 wn = normalize(vWorldNormal);
   float dist = length(wp - cameraPosition);
-  float fade = 1.0 - smoothstep(260.0, 1100.0, dist);
+  // Relief normals only up close; at distance the noise would shimmer and
+  // the shaded vertex normals already carry the big forms.
+  float fade = 1.0 - smoothstep(500.0, 1800.0, dist);
   if (fade > 0.001) {
     vec2 np = wp.xz * 0.09 + wp.y * 0.06;
     float e = 0.2;
@@ -1071,16 +1076,87 @@ export class World {
     const spanZ = COURSE.terrainFromZ - COURSE.terrainToZ;
     const geo = new THREE.BoxGeometry(1, 1, 1);
     geo.translate(0, 0.5, 0); // anchor at the base so height scales cleanly
-    const tex = cityWindowTexture(rand);
+    // Curtain wall drawn in metres, not UVs: the old window texture was
+    // stretched over each whole tower (32 rows across 500 m read as rock
+    // streaks). Floors, bays, mullions and lit panes now keep their real
+    // width and height whatever the tower size, at any distance.
     const mat = new THREE.MeshStandardMaterial({
-      map: tex,
-      emissiveMap: tex,
-      emissive: 0xffd9a0,
-      emissiveIntensity: 0.6,
-      color: 0x8a94a6,
-      roughness: 0.55,
-      metalness: 0.25,
+      color: 0xffffff,
+      roughness: 0.34,
+      metalness: 0.45,
     });
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+varying vec3 vTowerPos;
+varying vec3 vTowerNrm;`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+vec4 twPos = vec4(transformed, 1.0);
+vec3 twNrm = objectNormal;
+#ifdef USE_INSTANCING
+  twPos = instanceMatrix * twPos;
+  twNrm = mat3(instanceMatrix) * twNrm;
+#endif
+vTowerPos = (modelMatrix * twPos).xyz;
+vTowerNrm = normalize(mat3(modelMatrix) * twNrm);`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+varying vec3 vTowerPos;
+varying vec3 vTowerNrm;
+float cwhash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}`,
+        )
+        .replace(
+          "#include <color_fragment>",
+          `// Glass curtain wall laid out in metres: 3.8 m floors, 2.3 m bays,
+          // dark mullions and spandrels, antisaliased by the pixel footprint.
+          vec3 twN = normalize(vTowerNrm);
+          float twFace = abs(twN.x) > abs(twN.z) ? 1.0 : 0.0;
+          float twAlong = twFace > 0.5 ? vTowerPos.z : vTowerPos.x;
+          vec2 twUv = vec2(twAlong / 2.3, vTowerPos.y / 3.8);
+          vec2 twCell = vec2(floor(twUv.x), floor(twUv.y));
+          vec2 twFrac = fract(twUv);
+          vec2 twAA = fwidth(twUv) * 0.75;
+          float twPane = smoothstep(0.07 - twAA.x, 0.07 + twAA.x, twFrac.x)
+            * (1.0 - smoothstep(0.93 - twAA.x, 0.93 + twAA.x, twFrac.x))
+            * smoothstep(0.14 - twAA.y, 0.14 + twAA.y, twFrac.y)
+            * (1.0 - smoothstep(0.9 - twAA.y, 0.9 + twAA.y, twFrac.y));
+          float twSeed = floor(vTowerPos.x * 0.004) * 7.0 + floor(vTowerPos.z * 0.004) * 13.0;
+          float twRnd = cwhash(twCell + vec2(twSeed, twFace * 17.0 + twSeed * 0.3));
+          // Pale sky glass catching warm sunset low down, cool blue higher.
+          vec3 twGlass = mix(vec3(0.10, 0.15, 0.21), vec3(0.24, 0.36, 0.48), twRnd);
+          float twUp = smoothstep(0.0, 0.9, clamp(vTowerPos.y * 0.0008, 0.0, 1.0));
+          twGlass = mix(twGlass * vec3(1.35, 0.95, 0.7), twGlass * vec3(0.85, 1.02, 1.28), twUp);
+          diffuseColor.rgb = mix(vec3(0.035, 0.04, 0.05), twGlass, twPane);
+          float twLit = cwhash(twCell * 1.37 + vec2(twSeed + 9.0, 5.0));
+          float twWarm = cwhash(twCell + vec2(41.0, twSeed));
+          twEmit = twPane * step(0.72, twLit) * (0.5 + 0.5 * fract(twLit * 13.0));
+          twEmitCol = mix(vec3(1.0, 0.76, 0.46), vec3(0.58, 0.8, 1.0), step(0.3, twWarm));`,
+        )
+        .replace(
+          "vec3 totalEmissiveRadiance = emissive;",
+          `vec3 totalEmissiveRadiance = emissive;
+          float twEmit = 0.0;
+          vec3 twEmitCol = vec3(0.0);`,
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+          totalEmissiveRadiance += twEmitCol * twEmit * 1.5;`,
+        );
+    };
+    mat.customProgramCacheKey = () => "city-curtain-wall";
     const count = 80 + this.difficulty * 24;
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     mesh.frustumCulled = false;
@@ -1089,7 +1165,6 @@ export class World {
     const q = new THREE.Quaternion();
     const s = new THREE.Vector3();
     const p = new THREE.Vector3();
-    const color = new THREE.Color();
     let placed = 0;
     let guard = 0;
     while (placed < count && guard < count * 30) {
@@ -1115,8 +1190,6 @@ export class World {
       s.set(w, tall + 18, d);
       m.compose(p, q, s);
       mesh.setMatrixAt(placed, m);
-      color.setHSL(0.58 + rand() * 0.06, 0.1 + rand() * 0.12, 0.55 + rand() * 0.3);
-      mesh.setColorAt(placed, color);
       this.#addCollider({ x, z, r: Math.max(w, d) * 0.55, top: tall, kind: "tower" });
       placed++;
     }

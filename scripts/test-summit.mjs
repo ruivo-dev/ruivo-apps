@@ -36,7 +36,7 @@ if (!fs.existsSync(path.join(root, "summit-rush", "index.html"))) {
   process.exit(1);
 }
 
-const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".glb": "model/gltf-binary" };
+const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".glb": "model/gltf-binary", ".webp": "image/webp" };
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(req.url.split("?")[0]);
   let f = path.resolve(root, "." + u);
@@ -101,6 +101,19 @@ try {
   check("crowd exists", boot.flyers >= 3, `${boot.flyers} flyers`);
   check("every map has a card", boot.maps >= 6, `${boot.maps} maps`);
   check("Glassfall is unlocked on a fresh profile", boot.glassfallUnlocked, boot.unlocked.join(","));
+
+  // ---- scanned rock detail swaps into the live scene
+  await page.waitForFunction(() => window.__summitRush.rockPhotoReady, null, { timeout: 30000 });
+  const rock = await page.evaluate(() => {
+    const sr = window.__summitRush;
+    const p = sr.rockPhotoTexture;
+    return {
+      ready: sr.rockPhotoReady,
+      mapSize: p?.map?.width ?? 0,
+      normalSize: p?.normal?.naturalWidth ?? 0,
+    };
+  });
+  check("scanned rock loads and swaps in", rock.ready && rock.mapSize === 1024 && rock.normalSize === 1024, `${rock.mapSize}px detail, ${rock.normalSize}px normal`);
 
   // ---- a descent run
   await page.click("#btn-start");

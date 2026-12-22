@@ -1,6 +1,7 @@
 // Summit Rush - entry point and game loop.
 import * as THREE from "../vendor/three.module.js";
-import { World, COURSE, centerX, heightAt } from "./world.js";
+import { World, COURSE, centerX, heightAt, applyRockPhoto } from "./world.js";
+import { loadRockPhoto, rockPhoto } from "./textures.js";
 import { Player, Input } from "./player.js";
 import { ChaseCamera } from "./camera.js";
 import { createSky } from "./sky.js";
@@ -45,7 +46,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.12;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 7000);
@@ -125,8 +126,8 @@ const gradePass = new ShaderPass(GradeShader);
 composer.addPass(gradePass);
 
 // Speed juice: radial blur + a subtle depth-of-field, both driven by airspeed.
-const speedBlurPass = new ShaderPass(createSpeedBlurPass({ strength: 0.9 }));
-const dofPass = new ShaderPass(createDofPass());
+const speedBlurPass = new ShaderPass(createSpeedBlurPass({ strength: 0.45 }));
+const dofPass = new ShaderPass(createDofPass({ maxBlur: 0.0035 }));
 composer.addPass(speedBlurPass);
 composer.addPass(dofPass);
 composer.setSize(innerWidth, innerHeight);
@@ -288,6 +289,13 @@ function renderPickers() {
 
 // Boot the first mountain and flyer behind the menu.
 ensureWorld(currentMap);
+
+// Real scanned rock detail loads in the background and swaps into every
+// material that shares the stone texture (nothing blocks the first frame).
+let rockPhotoReady = false;
+loadRockPhoto().then((photo) => {
+  if (photo && applyRockPhoto(photo)) rockPhotoReady = true;
+});
 setFlyer(characterById(profile.selectedCharacter));
 const flyerShadow = new BlobShadow(scene);
 const crowd = new FlyerCrowd(scene, lowPower ? 3 : 5, {
@@ -968,11 +976,11 @@ function frame(now) {
   gradePass.uniforms.uTime.value = now * 0.001;
   const fxT = state === "flying" ? speedToAmount(player.speed) : 0;
   // Only pay for the extra passes once you are actually moving fast.
-  const fxOn = fxT > 0.3 && !lowPower;
+  const fxOn = fxT > 0.34 && !lowPower;
   speedBlurPass.enabled = fxOn;
   dofPass.enabled = fxOn;
-  setFxSpeed(speedBlurPass, fxT * 0.85);
-  setFxSpeed(dofPass, fxT * 0.6);
+  setFxSpeed(speedBlurPass, fxT * 0.7);
+  setFxSpeed(dofPass, fxT * 0.45);
   composer.render();
 }
 
@@ -1002,6 +1010,8 @@ window.__summitRush = {
   get map() { return currentMap; },
   startRun,
   get state() { return state; },
+  get rockPhotoReady() { return rockPhotoReady; },
+  get rockPhotoTexture() { return rockPhoto(); },
   get outro() { return outro; },
   get ghost() { return ghostPlayer; },
   get avalanche() { return avalanche; },

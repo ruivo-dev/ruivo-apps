@@ -137,3 +137,89 @@ export function makeSnowTexture(size = 512) {
   ctx.putImageData(img, 0, 0);
   return finish(canvas, { repeat: 1 });
 }
+
+// ------------------------------------------------------------ scanned rock
+//
+// Real CC0 scanned rock (Poly Haven rock_face_03) for genuine fracture,
+// cracks and lichen instead of fbm noise. It loads in the background and
+// gets white-balanced to a neutral detail map here at runtime, so every
+// map's own palette tint still decides the colour while the fine detail
+// and the matching tangent-space normal map do the rest.
+const ROCK_DIFF_URL = new URL("../assets/tex/rock_face_diff.webp", import.meta.url).href;
+const ROCK_NORMAL_URL = new URL("../assets/tex/rock_face_normal.webp", import.meta.url).href;
+
+let _photoRock = null;
+
+/** The loaded scanned rock, or null until the background load finishes. */
+export function rockPhoto() {
+  return _photoRock;
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`texture failed: ${src}`));
+    img.src = src;
+  });
+}
+
+/**
+ * Neutralise the scanned diffuse: divide each channel by its mean (removes
+ * the orange cast, keeps per-pixel colour variation), scale back around
+ * mid-grey and lift the darkest pixels so shadows stay detail, not void.
+ */
+function neutralDetailCanvas(img, size = 1024) {
+  const canvas = makeCanvas(size);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, size, size);
+  const image = ctx.getImageData(0, 0, size, size);
+  const px = image.data;
+  const n = size * size;
+  const mean = [0, 0, 0];
+  for (let i = 0; i < px.length; i += 4) {
+    mean[0] += px[i];
+    mean[1] += px[i + 1];
+    mean[2] += px[i + 2];
+  }
+  for (let c = 0; c < 3; c++) mean[c] /= n;
+  const gain = 0.52;
+  const gamma = 0.9;
+  for (let c = 0; c < 3; c++) {
+    const m = Math.max(1, mean[c]);
+    for (let i = c; i < px.length; i += 4) {
+      const v = Math.pow((px[i] / m) * gain, gamma);
+      px[i] = Math.max(8, Math.min(255, Math.round(v * 255)));
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
+/**
+ * Load the scanned rock pair and prepare it for the renderer. Resolves to
+ * `{ map, normal }` (canvas + image) or null if the files aren't served
+ * (the procedural textures stay in place, so the game still works).
+ */
+export async function loadRockPhoto() {
+  try {
+    const [diff, normal] = await Promise.all([loadImage(ROCK_DIFF_URL), loadImage(ROCK_NORMAL_URL)]);
+    _photoRock = { map: neutralDetailCanvas(diff), normal };
+    return _photoRock;
+  } catch {
+    _photoRock = null;
+    return null;
+  }
+}
+
+/** Wrap a loaded photo/normal source as a tileable Three.js texture. */
+export function photoTextureSource(source, { srgb = true, repeat = 1 } = {}) {
+  const tex = source.isTexture ? source.clone() : new THREE.Texture(source);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeat, repeat);
+  tex.anisotropy = 8;
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
