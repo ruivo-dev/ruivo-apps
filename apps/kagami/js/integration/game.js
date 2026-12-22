@@ -1892,6 +1892,12 @@ class Game {
   // The stance chip: which form is in hand, and the mirror-cancel window.
   drawFormHud(c) {
     const form = this.player.formDef;
+    if (form.id !== this._formId) {
+      this._formId = form.id;
+      this._formAt = this.feel.time;
+    }
+    const inCombat = Boolean(this.boss) || this.combo.combo > 0 || (this.combo.rank && this.combo.rank !== 'D');
+    if (!inCombat && this.feel.time - (this._formAt ?? 0) > 3) return;
     const col = form.id === 'ink' ? UI_PAL.moon2 : UI_PAL.sakura1;
     c.fillStyle = 'rgba(11,10,18,0.68)';
     c.fillRect(10, 78, 100, 12);
@@ -1917,6 +1923,8 @@ class Game {
   drawMemoryHud(c) {
     const b = this.memoryBuild;
     if (!b) return;
+    const inCombat = Boolean(this.boss) || this.combo.combo > 0 || (this.combo.rank && this.combo.rank !== 'D');
+    if (!inCombat) return;
     let x = 118;
     for (const tag of MEMORY_TAG_ORDER) {
       const t = MEMORY_TAGS[tag];
