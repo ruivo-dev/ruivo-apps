@@ -11,19 +11,19 @@
 export const SIZE = 16;
 
 export const PALETTE = {
-  o: "#04101c", // ink outline
-  s: "#12303f", // deep shadow
-  t: "#1d4a5c", // muted teal
-  a: "#57e6d8", // teal accent
-  b: "#bff8f0", // pale teal
-  w: "#ffcf8a", // warm pearl
+  o: "#0a0710", // ink outline
+  s: "#301826", // deep shadow
+  t: "#5c2a3a", // muted plum
+  a: "#5ce1e6", // teal accent
+  b: "#c9f7f4", // pale teal
+  w: "#ffcf4a", // warm gold
   W: "#fff2d4", // warm highlight
-  p: "#ff8fb1", // coral pink
-  P: "#ffc9d9", // pale pink
-  v: "#b48cff", // violet
-  g: "#ffe066", // gold
+  p: "#ff5a5a", // vivid red
+  P: "#ffb4b4", // pale red
+  v: "#b06bff", // violet
+  g: "#ffd23f", // gold
   G: "#fff6c2", // pale gold
-  e: "#8dffb0", // green
+  e: "#6bff9e", // green
 };
 
 function line(api, x0, y0, x1, y1, c) {
