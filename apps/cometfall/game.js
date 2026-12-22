@@ -318,9 +318,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (crit || peg.type !== "peg" || state.hitCount % 2 === 0) ui.popup(`${crit ? "CRIT " : ""}+${gain}`, spot.x, spot.y, cls);
 
     audio.peg(Math.min(1, state.combo / 32), Math.min(1, (data.speed ?? 6) / 16));
-    view.burst(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { count: crit ? 10 : 4, speed: crit ? 6 : 3.2, size: 0.1, life: 0.45 });
-    view.burst(data.x, data.y, 0xffe066, { count: crit ? 6 : 3, speed: 2.8, size: 0.075, life: 0.5, gravity: -7 });
-    view.ring(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { size: crit ? 0.7 : 0.45, life: crit ? 0.4 : 0.3 });
+    const heat = Math.min(1, state.mult / 8);
+    view.burst(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { count: Math.round((crit ? 10 : 4) * (1 + heat)), speed: crit ? 6 : 3.2, size: 0.1, life: 0.45 });
+    view.burst(data.x, data.y, 0xffe066, { count: Math.round((crit ? 6 : 3) * (1 + heat)), speed: 2.8, size: 0.075, life: 0.5, gravity: -7 });
+    view.ring(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { size: 0.45 + heat * 0.4, life: crit ? 0.4 : 0.3 });
 
     if (crit) view.shake(0.08);
 
@@ -412,6 +413,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       audio.wardBreak();
       view.flash(0.07);
       view.shake(0.1);
+      view.punch(0.018);
       view.ring(peg.x, peg.y, PEG_COLORS.ward, { size: 1.1, life: 0.5 });
       state.hitStop = Math.max(state.hitStop, 0.07);
       state.jackpot = Math.min(100, state.jackpot + 6);
@@ -420,6 +422,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       audio.wardBreak();
       view.flash(0.35, 2.5);
       view.shake(0.45);
+      view.punch(0.035);
       view.ring(peg.x, peg.y, PEG_COLORS.warden, { size: 2.2, life: 0.7 });
       state.hitStop = Math.max(state.hitStop, 0.14);
       state.score += Math.round(2000 * multNow());
@@ -454,6 +457,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.jackpot();
     view.flash(0.5, 2);
     view.shake(0.4);
+    view.punch(0.05);
     view.coinShower(60);
     ui.banner("Jackpot", "★ stellar burst ★");
     award("first-jackpot");
@@ -537,6 +541,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     ui.banner(tier.name, `+${Math.round(gained).toLocaleString("en-US")}`);
     view.flash(0.18);
     view.shake(0.25);
+    view.punch(0.03);
     view.coinShower(gained >= 3500 ? 40 : 22);
     audio.winTier(tier.level);
     audio.coin();
