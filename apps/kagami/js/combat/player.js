@@ -35,6 +35,14 @@ export const EXECUTE_FRAMES = 34;
 export const EXECUTE_HIT_FRAME = 10;
 export const EXECUTE_RANGE = 30;
 
+// KG-045: dashes come in a chain, not on a long cooldown. Five in a row,
+// seamless between them, then a short recharge before the next chain.
+export const DASH_CHAIN_MAX = 5;
+export const DASH_CHAIN_WINDOW = 1.2; // seconds to keep the chain alive
+export const DASH_RECHARGE = 0.2;     // seconds once the chain is spent
+export const DASH_GAP = 0;
+export const DASH_CHAIN_AT = 10 / 60; // a dash may chain once past this point
+
 const RUN_SPEED = 140;
 const DASH_SPEED = 360;
 const BLOOM_ATTACK_SPEED = 1.25;
@@ -73,6 +81,8 @@ export class Player extends Entity {
     this.slashFired = false;
     this.inv = 0;
     this.dashCd = 0;
+    this.dashChain = 0;
+    this.dashChainT = 0;
     this.flipCd = 0;
     this.dashInv = false;
     this.riposteBonus = 1;
@@ -183,15 +193,26 @@ export class Player extends Entity {
   }
 
   startDash(input) {
+    if (this.dashCd > 0) return false;
     this.state = 'dash';
     this.t = 0;
-    this.dashCd = 6 * F;
     this.dashBurnFired = false;
+    // A chain of dashes, then a short recharge: motion is the default, not a
+    // resource you hoard.
+    this.dashChain++;
+    this.dashChainT = DASH_CHAIN_WINDOW;
+    if (this.dashChain >= DASH_CHAIN_MAX) {
+      this.dashChain = 0;
+      this.dashCd = DASH_RECHARGE;
+    } else {
+      this.dashCd = DASH_GAP;
+    }
     if (input && (input.ax || input.ay)) {
       const ax = input.ax;
       const ay = input.ay;
       this.faceDir(ax + ay, -ax + ay);
     }
+    return true;
   }
 
   startParry() {
@@ -279,6 +300,10 @@ export class Player extends Entity {
     this.t += pdt;
     if (this.inv > 0) this.inv -= dt;
     if (this.dashCd > 0) this.dashCd -= dt;
+    if (this.dashChainT > 0) {
+      this.dashChainT -= dt;
+      if (this.dashChainT <= 0) this.dashChain = 0;
+    }
     if (this.flipCd > 0) this.flipCd -= dt;
     if (this.mirrorWindow > 0) this.mirrorWindow = Math.max(0, this.mirrorWindow - dt);
     this.updateKnockback(dt);
@@ -419,6 +444,8 @@ export class Player extends Entity {
     // Charged heavies: the swing waits in startup while the button is held.
     if (A.charge) {
       this.chargeT += dt;
+      // A dash always gets you out: charging is a commitment, not a cage.
+      if (input.tapped('dash') && this.dashCd <= 0 && this.startDash(input)) return;
       const maxT = (A.maxCharge ?? 24) * F;
       if (input.held('heavy') && this.chargeT < maxT) {
         this.vx *= Math.exp(-8 * dt);
@@ -469,13 +496,13 @@ export class Player extends Entity {
       }
     }
 
-    // Cancel windows: chain at active end, dash two frames after it.
+    // Cancel windows: dash outranks the chain in any recovery (it is the
+    // universal get-out), then the chain at active end.
+    if (this.t >= a1 && this.dashCd <= 0 && input.tapped('dash')) {
+      if (this.startDash(input)) return;
+    }
     if (this.t >= a1 && this.chainQueued) {
       this.startAttack(this.chainQueued);
-      return;
-    }
-    if (this.t >= a1 + 2 * F && this.dashCd <= 0 && input.tapped('dash')) {
-      this.startDash(input);
       return;
     }
     if (this.t >= d1) {
@@ -636,6 +663,10 @@ export class Player extends Entity {
     if (input.tapped('flip') && this.t >= 4 * F) {
       this.startFlip();
       return;
+    }
+    // Chain another dash out of this one: the i-frames are the rhythm.
+    if (this.t >= DASH_CHAIN_AT && this.dashCd <= 0 && input.tapped('dash')) {
+      if (this.startDash(input)) return;
     }
 
     const k = Math.max(0.25, 1 - (this.t / (DASH_FRAMES * F)) * 0.7);

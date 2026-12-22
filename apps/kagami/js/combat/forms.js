@@ -135,3 +135,13 @@ export const FRAME_DATA = {
   },
 };
 
+// KG-045: movement-first pass. Startup and recovery come down 25% across
+// every move (active frames and reach stay put, so the hit still reads and the
+// cancel windows still line up). The charge cap is untouched: the iai and the
+// yank still reward holding the button.
+export const FRAME_CUT = 0.75;
+for (const A of Object.values(FRAME_DATA)) {
+  A.startup = Math.max(1, Math.round(A.startup * FRAME_CUT));
+  A.recovery = Math.max(1, Math.round(A.recovery * FRAME_CUT));
+}
+
