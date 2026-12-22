@@ -552,6 +552,7 @@ export class World {
     this._contactShadows = [];
     this.landmarks = [];
     this.secrets = [];
+    this.rotors = [];
     this.tunnels = [];
     this.waterfalls = [];
     this.updrafts = [];
@@ -598,6 +599,7 @@ export class World {
       this.#buildBridges();
       this.#buildLandmarks();
     }
+    this.#buildRotors();
     this.#buildRings();
     this.#buildSecrets();
     this.#buildBirds();
@@ -1262,9 +1264,9 @@ export class World {
     shard.translate(0, 1.4, 0);
     const slab = new THREE.BoxGeometry(1.2, 0.5, 1.8);
 
-    this.#placeRocks(boulder, 500 + this.difficulty * 120, { minS: 3, spanS: 14 });
-    this.#placeRocks(shard, 150 + this.difficulty * 30, { minS: 4, spanS: 12, slopeMin: 0.6, stretch: [0.9, 1.6] });
-    this.#placeRocks(slab, 60 + this.difficulty * 15, { minS: 12, spanS: 18, slopeMin: 0.9, maxH: 1500, stretch: [0.8, 1.4] });
+    this.#placeRocks(boulder, 400 + this.difficulty * 220, { minS: 3, spanS: 14 });
+    this.#placeRocks(shard, 120 + this.difficulty * 50, { minS: 4, spanS: 12, slopeMin: 0.6, stretch: [0.9, 1.6] });
+    this.#placeRocks(slab, 50 + this.difficulty * 25, { minS: 12, spanS: 18, slopeMin: 0.9, maxH: 1500, stretch: [0.8, 1.4] });
   }
 
   // -------------------------------------------- carved cliffs & hoodoos
@@ -1340,7 +1342,7 @@ export class World {
     // Overhang slabs: fat caps leaning out of the steep walls.
     const overhangs = [];
     let guard = 0;
-    while (overhangs.length < 90 + this.difficulty * 22 && guard < 5000) {
+    while (overhangs.length < 90 + this.difficulty * 32 && guard < 5000) {
       guard++;
       const z = COURSE.terrainFromZ - rand() * spanZ;
       const side = rand() < 0.5 ? -1 : 1;
@@ -1362,7 +1364,7 @@ export class World {
     // Ledges: thin shelves stacked on the wall faces.
     const ledges = [];
     guard = 0;
-    while (ledges.length < 120 + this.difficulty * 26 && guard < 5000) {
+    while (ledges.length < 120 + this.difficulty * 34 && guard < 5000) {
       guard++;
       const z = COURSE.terrainFromZ - rand() * spanZ;
       const side = rand() < 0.5 ? -1 : 1;
@@ -1384,7 +1386,7 @@ export class World {
     // Hoodoos: freestanding stacks on the shelves, the only cliff colliders.
     const hoodoos = [];
     guard = 0;
-    while (hoodoos.length < 34 + this.difficulty * 9 && guard < 3000) {
+    while (hoodoos.length < 34 + this.difficulty * 12 && guard < 3000) {
       guard++;
       const z = COURSE.terrainFromZ - rand() * spanZ;
       const side = rand() < 0.5 ? -1 : 1;
@@ -1401,6 +1403,56 @@ export class World {
       });
     }
     build(hoodooGeo, hoodoos, true, { r: 1.05, top: 2.6, min: 7, kind: "hoodoo" });
+  }
+
+  // ------------------------------------------------ rotating rock hazards
+
+  // Spinning blade wheels that sweep across the corridor. They move, so they
+  // cannot be static colliders - main.js checks the blades against the player
+  // each frame and reads rotor.angle from here.
+  #buildRotors() {
+    const rand = mulberry32((this.seed ^ 0x3c9a17bf) >>> 0);
+    const count = 5 + this.difficulty * 2;
+    const armGeo = new THREE.BoxGeometry(1, 1, 1);
+    armGeo.translate(0.5, 0, 0); // pivot at the hub
+    const mat = this.#stoneMaterial(this.palette.darkRock);
+    const hubGeo = new THREE.CylinderGeometry(6, 6, 12, 8);
+    const course = COURSE.startZ - this.finishZ;
+
+    for (let i = 0; i < count; i++) {
+      const z = COURSE.startZ - (0.1 + (i + rand() * 0.7) / count) * course;
+      const side = rand() < 0.5 ? -1 : 1;
+      const x = centerX(z) + side * (250 + rand() * 160);
+      const floor = heightAt(x, z);
+      const y = floor + 75 + rand() * 95;
+      const hub = new THREE.Group();
+      hub.position.set(x, y, z);
+
+      const r = 80 + rand() * 30;
+      for (let k = 0; k < 3; k++) {
+        const pivot = new THREE.Group();
+        pivot.rotation.z = (k / 3) * Math.PI * 2;
+        const arm = new THREE.Mesh(armGeo, mat);
+        arm.scale.set(r * (0.85 + rand() * 0.15), 4.5, 4.5);
+        pivot.add(arm);
+        hub.add(pivot);
+      }
+      const core = new THREE.Mesh(hubGeo, mat);
+      core.rotation.x = Math.PI / 2;
+      hub.add(core);
+      this.root.add(hub);
+
+      this.rotors.push({
+        hub,
+        x,
+        y,
+        z,
+        r,
+        angle: 0,
+        spin: (rand() < 0.5 ? -1 : 1) * (0.45 + rand() * 0.45),
+        phase: rand() * Math.PI * 2,
+      });
+    }
   }
 
   // -------------------------------------------------------- secrets
@@ -2430,6 +2482,9 @@ export class World {
       this.root.add(halo);
       this.rings.push({
         mesh: ring,
+        halo,
+        base: ring.position.clone(),
+        drift: null,
         center: ring.position.clone(),
         normal,
         radius,
@@ -2440,6 +2495,18 @@ export class World {
         index: i,
       });
       i++;
+    }
+
+    // Drifting gates: some rings slide across the valley, so you time the
+    // crossing instead of just aiming at a fixed donut.
+    for (const ring of this.rings) {
+      if (ring.risky || ring.boost || ring.inTunnel) continue;
+      if (ring.index % 3 !== 1) continue;
+      ring.drift = {
+        amp: 22 + this.difficulty * 7,
+        speed: 0.3 + this.rand() * 0.3,
+        phase: this.rand() * Math.PI * 2,
+      };
     }
 
     // Line a ring up with each tunnel bore so the hole is a fly-through.
@@ -2973,6 +3040,16 @@ export class World {
     this.#animateBalloons();
     this.#animateWindsocks();
     this.#animatePlumes(dt);
+    for (const rotor of this.rotors) {
+      rotor.angle = t * rotor.spin + rotor.phase;
+      rotor.hub.rotation.z = rotor.angle;
+    }
+    for (const ring of this.rings) {
+      if (!ring.drift) continue;
+      ring.center.x = ring.base.x + Math.sin(t * ring.drift.speed + ring.drift.phase) * ring.drift.amp;
+      ring.mesh.position.copy(ring.center);
+      ring.halo.position.copy(ring.center);
+    }
     for (const sec of this.secrets) {
       if (!sec.group.visible) continue;
       sec.crystal.rotation.y = t * 0.7 + sec.phase;

@@ -517,6 +517,7 @@ function crashTitle(kind) {
   if (kind === "rock") return "Rock: 1, wingsuit: 0.";
   if (kind === "arch") return "Clipped the arch.";
   if (kind === "tower") return "Tower: 1, wingsuit: 0.";
+  if (kind === "rotor") return "Chopped by the mountain.";
   if (kind === "avalanche") return "Buried. The mountain wins.";
   return "Splatted on the ridge.";
 }
@@ -730,6 +731,31 @@ function frame(now) {
       }
     }
     player.draft = draft;
+
+    // Rotating rock blades sweep the corridor; they move, so they are checked
+    // here against the player instead of being static colliders.
+    if (player.alive && world.rotors.length) {
+      for (const rotor of world.rotors) {
+        if (Math.abs(player.pos.z - rotor.z) > 9) continue;
+        const px = player.pos.x - rotor.x;
+        const py = player.pos.y - rotor.y;
+        if (px * px + py * py > rotor.r * rotor.r) continue;
+        let hit = false;
+        for (let k = 0; k < 3 && !hit; k++) {
+          const a = rotor.angle + (k / 3) * Math.PI * 2;
+          const bx = Math.cos(a) * rotor.r;
+          const by = Math.sin(a) * rotor.r;
+          const u = THREE.MathUtils.clamp((px * bx + py * by) / (rotor.r * rotor.r), 0, 1);
+          const dx = px - bx * u;
+          const dy = py - by * u;
+          hit = dx * dx + dy * dy < 30;
+        }
+        if (hit) {
+          player.crashInto("rotor");
+          break;
+        }
+      }
+    }
     if (proxT > 0 && player.alive) player.chargeSurge(dt * 0.12 * proxT);
 
     // Terrain as a toy: thermal columns lift you (world applies the lift) and

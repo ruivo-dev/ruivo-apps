@@ -281,6 +281,53 @@ try {
   check("perks change the flight mods", perks.skimRange.albatross === 20 && perks.skimRange.kestrel === 14 && perks.boost === 4 && perks.points === 1.1);
   check("flow perk charges faster", perks.kestrelSurge === 0.25 && perks.swiftSurge === 0.2, `${perks.kestrelSurge} vs ${perks.swiftSurge}`);
 
+  // ---- moving world: rotating hazards and drifting gates
+  const moving = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    // An earlier check may have left the profile in zen mode (no crashes).
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    const rotor = sr.world.rotors[0];
+    const drift = sr.world.rings.find((r) => r.drift);
+    const x0 = drift?.center.x;
+    await frame();
+    await frame();
+    const x1 = drift?.center.x;
+    // Fly into a blade.
+    const a = rotor.angle;
+    sr.player.alive = true;
+    sr.player.crashedInto = null;
+    sr.player.pos.set(rotor.x + Math.cos(a) * rotor.r * 0.6, rotor.y + Math.sin(a) * rotor.r * 0.6, rotor.z);
+    await frame();
+    await frame();
+    const px = sr.player.pos.x - rotor.x;
+    const py = sr.player.pos.y - rotor.y;
+    const dz = sr.player.pos.z - rotor.z;
+    let minD = Infinity;
+    for (let k = 0; k < 3; k++) {
+      const ang = rotor.angle + (k / 3) * Math.PI * 2;
+      const bx = Math.cos(ang) * rotor.r;
+      const by = Math.sin(ang) * rotor.r;
+      const u = Math.max(0, Math.min(1, (px * bx + py * by) / (rotor.r * rotor.r)));
+      minD = Math.min(minD, Math.hypot(px - bx * u, py - by * u));
+    }
+    return {
+      rotors: sr.world.rotors.length,
+      drifting: !!drift,
+      moved: drift ? +Math.abs(x1 - x0).toFixed(2) : 0,
+      crashed: sr.player.crashedInto,
+      alive: sr.player.alive,
+      dz: +dz.toFixed(1),
+      minD: +minD.toFixed(1),
+      r: +rotor.r.toFixed(0),
+    };
+  });
+  check("moving world: blades hit and gates drift",
+    moving.rotors > 0 && moving.drifting && moving.moved > 0.01 && moving.crashed === "rotor" && !moving.alive,
+    `${moving.rotors} rotors, gate moved ${moving.moved}, crash: ${moving.crashed}, dz ${moving.dz}, blade dist ${moving.minD} of ${moving.r}`);
+
   // ---- stage physics
   const stageMods = await page.evaluate(() => {
     const sr = window.__summitRush;

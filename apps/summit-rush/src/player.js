@@ -238,6 +238,11 @@ export class Player {
     this.speed = Math.min(this.speed + 12 + this.mod.boost, MAX_SPEED * 1.3);
   }
 
+  // Public crash entry for hazards that live outside the collider list.
+  crashInto(what) {
+    this.#crash(what);
+  }
+
   // Charge the surge meter from a clean moment (skim, ring, near miss, trick).
   // At full it discharges automatically for a short speed burst.
   chargeSurge(amount) {
