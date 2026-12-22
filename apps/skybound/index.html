@@ -3,146 +3,168 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="description" content="SKYBOUND - fly a caped hero through a comic-book city. Thread rings, smash billboards, rescue drones and take the Storm Warden down in 90 seconds.">
-  <meta name="theme-color" content="#f6edda">
-  <title>SKYBOUND · apps.ruivo.dev</title>
+  <meta name="description" content="SKYBOUND — STREET BRAWLER: a side-scrolling comic-ink beat-'em-up. Four arenas, one hero, the Warden waiting at City Hall.">
+  <meta name="theme-color" content="#f7efdc">
+  <title>SKYBOUND · STREET BRAWLER</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body data-state="menu">
-  <canvas id="scene" aria-hidden="true"></canvas>
-  <div class="scene-grade" aria-hidden="true"></div>
+  <div id="stage">
 
-  <!-- ============ HUD: exactly 3 elements in flight ============ -->
-  <div class="hud" aria-live="polite">
-    <div class="hud-flight-line">
-      <span class="hud-score" id="score">0</span>
-      <span class="hud-timer" id="timer">90s</span>
-    </div>
+    <!-- Live game canvas (attract scene plays behind the cover). The wrap is
+         always the canvas's 16:9 box: the canvas is never cropped, it is
+         letterboxed on the paper stage. HUD / touch / banners live inside
+         the wrap so they track the canvas at every size. -->
+    <div class="canvas-wrap">
+      <canvas id="game" width="1280" height="720" aria-label="SKYBOUND game canvas"></canvas>
 
-    <!-- 3/3: Storm Warden HP, shown only while the Warden is engaged -->
-    <div class="boss-hud" id="boss-hud" hidden>
-      <div class="boss-title-row">
-        <span class="boss-name">STORM WARDEN</span>
-        <span class="boss-phase-label" id="boss-phase">PHASE 1</span>
-      </div>
-      <div class="boss-bar" id="boss-bar" role="progressbar" aria-label="Storm Warden health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-        <div class="boss-fill" id="boss-fill"></div>
-      </div>
-      <div class="boss-pips" id="boss-pips" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
-    </div>
-  </div>
+      <!-- ================= HUD (hidden on the menu) ================= -->
+      <div id="hud" class="hidden">
+        <div class="hud-top">
+          <div class="hud-left">
+            <div class="hud-box hp-box">
+              <span class="hud-label">NOVA</span>
+              <div class="bar hp-bar" role="progressbar" aria-label="Nova health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+                <div id="hp-fill"></div>
+              </div>
+              <span id="hp-num">100</span>
+            </div>
+            <button id="pause-btn" type="button" aria-label="Pause">II</button>
+          </div>
 
-  <!-- Touch-only pause affordance: a control, not a HUD readout -->
-  <button class="pause-fab" id="pause-fab" aria-label="Pause" type="button">II</button>
+          <div id="boss-hud" hidden>
+            <div class="boss-title-row">
+              <span class="boss-name">THE WARDEN</span>
+              <span id="boss-phase">PHASE 1</span>
+            </div>
+            <div class="bar boss-bar" role="progressbar" aria-label="Boss health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+              <div id="boss-fill"></div>
+            </div>
+          </div>
 
-  <div id="pops" aria-hidden="true"></div>
-
-  <!-- Touch controls: floating stick (left thumb) + DASH / STRIKE -->
-  <div class="touch-controls" aria-hidden="false">
-    <div id="stick"><div id="stick-knob"></div></div>
-    <button id="dash-btn" aria-label="Dash"><span>DASH</span></button>
-    <button id="strike-btn" aria-label="Strike"><span>STRIKE</span></button>
-  </div>
-
-  <!-- Pursuit-drone proximity vignette (pulsed by JS, throttled) -->
-  <div id="pursuer-warning" aria-hidden="true"></div>
-
-  <!-- Boss slam telegraph danger, phase banner, victory overlay -->
-  <div id="boss-warning" aria-hidden="true">
-    <div class="bw-tag">⚠ <span id="boss-warning-count">SLAM</span></div>
-    <div class="bw-bar"><i id="boss-warning-fill"></i></div>
-  </div>
-  <div id="boss-banner" aria-live="assertive"></div>
-  <div id="boss-victory" aria-live="assertive" hidden>
-    <div class="bv-title">WARDEN DOWN</div>
-    <div class="bv-sub">+2000 · the storm breaks</div>
-  </div>
-
-  <!-- ============ MENU / RESULTS ============ -->
-  <div class="overlay" id="overlay">
-    <div class="panel panel-menu cover">
-      <div class="brand cover-masthead">
-        <p class="brand-tag">NEON CANYON · FLIGHT TRIALS</p>
-        <div class="logo logo-hero" role="img" aria-label="SKYBOUND">
-          <span aria-hidden="true">S</span><span aria-hidden="true">K</span><span aria-hidden="true">Y</span><span aria-hidden="true">B</span><span aria-hidden="true">O</span><span aria-hidden="true">U</span><span aria-hidden="true">N</span><span aria-hidden="true">D</span>
+          <div class="hud-right">
+            <div class="hud-box score-box">
+              <span class="hud-label">SCORE</span>
+              <span id="score">0</span>
+            </div>
+            <div class="hud-box timer-box">
+              <span class="hud-label">TIME</span>
+              <span id="timer">0:00</span>
+            </div>
+          </div>
         </div>
-        <p class="cover-meta" aria-hidden="true">
-          <span class="cm-issue">No. 11</span><span class="cm-dot">★</span>
-          <span class="cm-price">25¢</span><span class="cm-dot">★</span>
-          <span class="cm-approval">APPROVED BY THE SKY CODE</span>
-        </p>
-        <span class="cover-corner" aria-hidden="true"><b>11</b><i>SKYBOUND</i></span>
-        <span class="cover-burst" aria-hidden="true"><b>NOVA!</b><i>the rocket-caped kid</i></span>
-      </div>
-      <h1 id="overlay-title">Fly, hero.</h1>
-      <p id="overlay-text">Thread the rings. Smash the city. Take the Warden down.</p>
 
-      <!-- Results: giant score, best, AGAIN + MENU (the buttons below). -->
-      <div class="results" id="results" hidden>
-        <div class="res-score" id="res-score">0</div>
-        <p class="res-best" id="res-best">BEST 0</p>
+        <div id="combo" hidden>x3 COMBO · 12 HITS</div>
+        <div id="wave-banner" class="wave-banner" aria-live="polite"></div>
+        <div id="go-arrow" hidden>GO →</div>
       </div>
 
-      <!-- Daily leaderboard + ghost (SB-015), menu only -->
-      <div class="online-panel" id="online-panel">
-        <div class="online-head"><h2>Today&rsquo;s leaderboard</h2><span id="board-seed"></span></div>
-        <ol class="board" id="leaderboard"></ol>
-        <p class="board-status" id="board-status"></p>
-        <p class="board-rank" id="your-rank" hidden></p>
-        <div class="name-row">
-          <label for="pilot-name">Pilot name</label>
-          <input id="pilot-name" maxlength="24" placeholder="e.g. Nova" autocomplete="nickname">
-          <button id="save-name-btn" class="ghost-btn" type="button">Save name</button>
+      <!-- Touch controls: shown only when <html class="touch"> (set by main.js) -->
+      <div id="touch-controls">
+        <div id="stick" aria-hidden="true"><div id="stick-knob"></div></div>
+        <div class="touch-btns">
+          <button id="dash-btn" type="button" aria-label="Dash">DASH</button>
+          <button id="strike-btn" type="button" aria-label="Strike">STRIKE</button>
         </div>
-        <p class="name-note" id="name-status"></p>
       </div>
 
-      <div class="menu-actions">
-        <button id="play-btn">TAKE OFF</button>
-        <button id="to-menu-btn" class="ghost-btn" hidden>MENU</button>
-      </div>
-      <div class="menu-tools"><button id="settings-btn" class="ghost-btn" type="button">SETTINGS</button></div>
-
-      <div class="controls-note">
-        <span class="ctrl"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows steer</span>
-        <span class="ctrl"><kbd>SPACE</kbd> / <kbd>SHIFT</kbd> dash</span>
-        <span class="ctrl"><kbd>J</kbd> strike</span>
-        <span class="ctrl"><kbd>P</kbd> pause</span>
-        <span class="ctrl ctrl-touch">Touch · left thumb steers · DASH / STRIKE</span>
-      </div>
-      <p class="version-note" id="version-note"></p>
-      <div class="cover-barcode" aria-hidden="true"><i></i><span>0 11 052 990 25</span></div>
+      <div id="rotate-hint" aria-hidden="true">↻ ROTATE FOR THE FULL STREET</div>
     </div>
-  </div>
 
-  <div class="overlay hidden" id="pause-overlay">
-    <div class="panel panel-small panel-pause">
-      <div class="logo logo-small">SKYBOUND</div>
-      <h1 id="pause-title">PAUSED</h1>
-      <p>Take a breath, hero.</p>
-      <button id="resume-btn">Resume</button>
-      <div class="pause-row">
-        <button id="pause-restart-btn" class="ghost-btn">Restart run</button>
-        <button id="pause-menu-btn" class="ghost-btn">Menu</button>
-        <button id="pause-settings-btn" class="ghost-btn">Settings</button>
+    <!-- ================= MENU / RESULTS COVER ================= -->
+    <div id="overlay">
+      <div class="panel cover">
+
+        <header class="masthead">
+          <div class="mast-topline">
+            <span class="issue-chip">No. 12</span>
+            <span class="price-chip" aria-hidden="true">25¢</span>
+            <span class="approved-chip">★ APPROVED BY THE HERO CODE ★</span>
+          </div>
+          <div class="logo" role="img" aria-label="SKYBOUND">SKYBOUND</div>
+          <div class="subtitle-banner">STREET&nbsp;BRAWLER</div>
+          <p class="cover-tagline">“THE STREETS HIT BACK!”</p>
+          <span class="nova-burst" aria-hidden="true"><b>NOVA!</b><i>the unstoppable kid</i></span>
+        </header>
+
+        <section class="cover-middle">
+          <h1 id="overlay-title">Ready to brawl?</h1>
+          <p id="overlay-text">Four arenas. One Warden. Clear every wave, then run the street.</p>
+
+          <div id="results" hidden>
+            <div class="res-label">FINAL SCORE</div>
+            <div id="res-score">0</div>
+            <p id="res-best">BEST 0</p>
+            <p id="res-line"></p>
+          </div>
+        </section>
+
+        <aside class="online-panel" id="online-panel">
+          <div class="online-head">
+            <h2>DAILY LEADERBOARD</h2>
+            <span id="board-seed">SEED —</span>
+          </div>
+          <ol class="board" id="leaderboard">
+            <li class="empty">Be the first legend on today&rsquo;s board…</li>
+          </ol>
+          <p class="board-status" id="board-status">Loading today&rsquo;s board…</p>
+          <p class="your-rank" id="your-rank" hidden></p>
+          <div class="name-row">
+            <label for="pilot-name">HERO NAME</label>
+            <input id="pilot-name" maxlength="24" placeholder="e.g. NOVA" autocomplete="nickname">
+            <button id="save-name-btn" type="button">SAVE</button>
+          </div>
+          <p class="name-status" id="name-status" aria-live="polite"></p>
+          <div class="cover-barcode" aria-hidden="true"><i></i><span>0 12 052 990 25</span></div>
+        </aside>
+
+        <div class="cover-actions">
+          <button id="play-btn" type="button">HIT THE STREET ▸</button>
+          <button id="to-menu-btn" type="button" hidden>MENU</button>
+          <button id="settings-btn" type="button">⚙ SETTINGS</button>
+        </div>
+
+        <div class="legend" aria-label="Controls">
+          <span class="ctrl"><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> / <kbd>WASD</kbd><b>Move</b></span>
+          <span class="ctrl"><kbd>J</kbd> / <kbd>X</kbd> / click<b>Strike</b><i>hold = 3-hit combo</i></span>
+          <span class="ctrl"><kbd>SPACE</kbd><b>Dash</b></span>
+          <span class="ctrl"><kbd>P</kbd><b>Pause</b></span>
+          <span class="ctrl ctrl-touch"><b>Touch</b><i>left stick + STRIKE / DASH</i></span>
+          <span id="version-note">2.0.0</span>
+        </div>
+
       </div>
-      <p class="controls-note">P / Esc or Start resumes</p>
     </div>
-  </div>
 
-  <!-- Settings (opened from the menu or the pause panel; fields are generated
-       from meta.js SETTINGS so the UI can never drift from the schema) -->
-  <div class="overlay hidden" id="settings-overlay">
-    <div class="panel panel-small settings-panel">
-      <div class="logo logo-small">SKYBOUND</div>
-      <h1>SETTINGS</h1>
-      <div class="settings-fields" id="settings-fields"></div>
-      <button id="settings-close-btn" type="button">Done</button>
-      <p class="controls-note">Changes apply instantly and are saved on this device.</p>
+    <!-- ================= PAUSE ================= -->
+    <div class="overlay-panel hidden" id="pause-overlay">
+      <div class="panel panel-small panel-pause">
+        <div class="logo logo-small" aria-hidden="true">SKYBOUND</div>
+        <h1 id="pause-title">PAUSED</h1>
+        <p class="panel-sub">Catch your breath, hero.</p>
+        <button id="resume-btn" type="button">BACK TO THE FIGHT ▸</button>
+        <div class="pause-row">
+          <button id="pause-restart-btn" type="button">RESTART</button>
+          <button id="pause-menu-btn" type="button">MENU</button>
+          <button id="pause-settings-btn" type="button">SETTINGS</button>
+        </div>
+        <p class="panel-note"><kbd>P</kbd> / <kbd>Esc</kbd> resumes</p>
+      </div>
     </div>
-  </div>
 
+    <!-- ================= SETTINGS ================= -->
+    <div class="overlay-panel hidden" id="settings-overlay">
+      <div class="panel panel-small settings-panel">
+        <div class="logo logo-small" aria-hidden="true">SKYBOUND</div>
+        <h1>SETTINGS</h1>
+        <div id="settings-fields"><!-- main.js fills this from meta.js SETTINGS --></div>
+        <button id="settings-close-btn" type="button">DONE ✓</button>
+        <p class="panel-note">Changes apply instantly and save on this device.</p>
+      </div>
+    </div>
+
+  </div>
   <script type="module" src="main.js"></script>
 </body>
 </html>
