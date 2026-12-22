@@ -200,3 +200,19 @@ to an isometric night-shrine ARPG.
 - **Does not transfer**: its 320x180 platformer feel numbers, the open-sky
   ratio, the jump budget and the cozy subject matter. Keep KAGAMI's iso
   grid, combat numbers and anime-gothic tone.
+
+---
+
+## 14. KAGAMI 3.0 note: Moonlit Lacquer
+
+The 3.0 makeover (`docs/kagami/redesign-3.0.md` §3) supersedes the 32-colour set
+in §2 with the 30-colour **Moonlit Lacquer** palette in
+`apps/kagami/js/art/palette.js` (2.0 names remain as aliases, so old callers
+keep working). Arenas are painted per room by `apps/kagami/js/art/arena.js`
+through the unchanged `drawRoomArt(r, room, layer, time)` entry point: far
+plate, one landmark, a calm court with a single moon sheen, dark edges, warm
+lantern pools, a foreground frame, ambient life, and a re-lit reflection plate.
+Characters are outlined and rim-lit, VFX carry a white core over a coloured
+body, and the HUD is corner-only and wordless. The detailed contracts live in
+redesign-3.0 §3.1 (palette), §3.2 (arenas), §3.3 (characters), §3.4 (VFX),
+§3.5 (title) and §3.6 (HUD).

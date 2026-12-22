@@ -4,8 +4,16 @@
 //   drawHud(ctx, state, art)
 //   drawMenu(ctx, menuState, art)
 //
+// KAGAMI 3.0 (redesign-3.0 section 3.6): the HUD is silent by default. Three
+// persistent corner elements, zero words:
+//   top-left      petal HP row + a slim Luster crescent
+//   bottom-right  three skill glyphs with I/O/P keycaps
+//   top-right     combo rank brush letter, only when it means something
+// plus a 2.5 s room caption on entry and a boss bar in boss fights.
+// No panels per system, no location lockup, no sentences, no banners.
+//
 // `art` is optional. Pass art/palette.js (WS-3) to use its PALETTE; without it
-// the UI falls back to the art-bible master palette in theme.js.
+// the UI falls back to the master palette in theme.js.
 
 import {
   UI,
@@ -32,44 +40,47 @@ const RANK_LETTERS = ['D', 'C', 'B', 'A', 'S'];
 const RANK_INDEX = Object.freeze({ D: 0, d: 0, C: 1, c: 1, B: 2, b: 2, A: 3, a: 3, S: 4, s: 4 });
 const TALISMAN_KEYS = ['I', 'O', 'P'];
 const TALISMAN_MARKS = Object.freeze({ blossom: 'petal', chain: 'chain', ward: 'bell' });
-const PETAL_COUNT = 8;
+const PETAL_COUNT = 10;
 
 function viewOf(state) {
   return state && state.settings ? state.settings : DEFAULT_VIEW;
 }
 
+function reducedOf(state) {
+  const v = viewOf(state).reducedMotion;
+  return v === true || v === 'on';
+}
+
 // The game hands us art/palette.js or ui/theme.js PALETTE - raw colour names,
-// no semantic tokens. Older draws silently kept the previous fillStyle when a
-// token was missing (the rank seal once rendered as an empty black box). Fill
-// the tokens in once per palette object; the hot path then only reads fields.
+// no semantic tokens. Fill the tokens in once per palette object; the hot path
+// then only reads fields. Each token lists its 3.0 name then its 2.0 alias.
 const TOKEN_SOURCE = {
-  bg: 'ink0', panel: 'ink1', panelDeep: 'ink0',
-  edge: 'gold1', edgeHi: 'gold2',
-  text: 'moon3', textDim: 'moon1', textFaint: 'moon0',
-  accent: 'verm2', accentDeep: 'verm1',
-  good: 'jade2', warn: 'gold2', danger: 'verm2',
-  paper: 'moon3', ink: 'ink1',
-};
-// The two palette modules name the same colours differently.
-const TOKEN_ALIASES = {
-  sakura0: 'sak0', sakura1: 'sak1', sakura2: 'sak2',
-  sak0: 'sakura0', sak1: 'sakura1', sak2: 'sakura2',
-  indigo0: 'ind0', indigo1: 'ind1', indigo2: 'ind2',
-  ind0: 'indigo0', ind1: 'indigo1', ind2: 'indigo2',
+  bg: ['night0', 'ink0'], panel: ['night1', 'ink1'], panelDeep: ['night0', 'ink0'],
+  edge: ['amber2', 'gold1'], edgeHi: ['amber3', 'gold2'],
+  text: ['steel4', 'moon3'], textDim: ['steel2', 'moon1'], textFaint: ['steel1', 'moon0'],
+  accent: ['vermilion3', 'verm2'], accentDeep: ['vermilion2', 'verm1'],
+  good: ['fox3', 'jade2'], warn: ['amber3', 'gold2'], danger: ['vermilion3', 'verm2'],
+  paper: ['paper', 'moon3'], ink: ['night1', 'ink1'],
+  sakura0: ['petal1', 'sak0'], sakura1: ['petal3', 'sak1'], sakura2: ['petal4', 'sak2'],
+  moon0: ['steel1', 'moon0'], moon1: ['steel2', 'moon1'], moon2: ['steel3', 'moon2'], moon3: ['steel4', 'moon3'],
+  gold0: ['amber1', 'gold0'], gold1: ['amber2', 'gold1'], gold2: ['amber3', 'gold2'], gold3: ['amber4', 'gold3'],
+  jade0: ['fox1', 'jade0'], jade1: ['fox2', 'jade1'], jade2: ['fox3', 'jade2'], jade3: ['fox4', 'jade3'],
+  verm0: ['vermilion1', 'verm0'], verm1: ['vermilion2', 'verm1'], verm2: ['vermilion3', 'verm2'], verm3: ['vermilion4', 'verm3'],
+  indigo0: ['night0', 'ind0'], indigo1: ['night2', 'ind1'], indigo2: ['night3', 'ind2'],
 };
 const tokenCache = new WeakMap();
 
 function hudPalette(art) {
   const base = resolvePalette(art);
-  if (base.text && base.panel) return base; // already a token set
+  if (base.text && base.panel && base.sakura1) return base; // already a token set
   let out = tokenCache.get(base);
   if (!out) {
     out = { ...base };
-    for (const token of Object.keys(TOKEN_SOURCE)) {
-      if (out[token] === undefined) out[token] = base[TOKEN_SOURCE[token]];
-    }
-    for (const token of Object.keys(TOKEN_ALIASES)) {
-      if (out[token] === undefined) out[token] = base[TOKEN_ALIASES[token]];
+    for (const [token, names] of Object.entries(TOKEN_SOURCE)) {
+      if (out[token] !== undefined) continue;
+      for (const name of names) {
+        if (base[name] !== undefined) { out[token] = base[name]; break; }
+      }
     }
     tokenCache.set(base, out);
   }
@@ -77,73 +88,32 @@ function hudPalette(art) {
 }
 
 // ---------------------------------------------------------------------------
-// HUD pieces
-//
-// Hierarchy, strongest first: one location line, petal HP, Luster on the
-// player, contextual rank letter and talisman glyphs, boss bar. Nothing else.
+// Pieces
 // ---------------------------------------------------------------------------
 
-// One location line, maximum. Torii mark, room name, one gold rule. No region
-// kicker, no checkpoint line, no second row.
-//
-// KG-049: it is also temporary. Five seconds after entering a safe room the
-// line fades out; it comes back on a room change and stays while fighting.
-// Module-level memo only (no allocation): the last room and when it changed.
-let lastRoom = null;
-let roomShownAt = -1e9;
-
-function locationAlpha(state, t) {
-  const room = state.stage.name || '';
-  if (room !== lastRoom) {
-    lastRoom = room;
-    roomShownAt = t;
-  }
-  const rankIndex = RANK_INDEX[state.stage.rank] ?? 0;
-  const inCombat = Boolean(state.boss) || rankIndex > 0 || (state.stage.combo || 0) > 0;
-  if (inCombat) {
-    roomShownAt = t;
-    return 1;
-  }
-  const age = t - roomShownAt;
-  if (age < 5) return 1;
-  if (age < 5.6) return 1 - (age - 5) / 0.6;
-  return 0;
-}
-
-function drawLocationLine(ctx, state, p, alpha = 1) {
-  if (alpha <= 0) return;
-  if (alpha < 1) ctx.globalAlpha = alpha;
-  const room = state.stage.name || stageName(state.stage.id);
-  torii(ctx, 10, 8, 10, 9, p, false);
-  drawText(ctx, room, 24, 8, p.text, 1);
-  const w = textWidth(room, 1) + 3;
-  ctx.fillStyle = p.accent;
-  ctx.fillRect(23, 17, w, 1);
-  ctx.fillStyle = p.accentDeep;
-  ctx.fillRect(23, 18, Math.max(5, w - 6), 1);
-  if (alpha < 1) ctx.globalAlpha = 1;
-}
-
-// Petal HP. Eight blossoms on a dark plate; lost petals are hollow and dim.
+// Petal HP: ten blossoms, lost ones hollow. No plate: a 1 px ink drop shadow
+// under each petal is enough to hold them over busy art.
 function drawHpPetals(ctx, state, p) {
-  const player = state.player;
+  const player = state.player || {};
   const ratio = player.maxHp > 0 ? clamp(player.hp / player.maxHp, 0, 1) : 0;
-  const x0 = 10;
-  const y0 = 26;
-  const step = 11;
+  const x0 = 12;
+  const y0 = 12;
+  const step = 9;
   const filled = ratio * PETAL_COUNT;
-  // A plate, not a bar: petals must read over sakura floors and ink alike.
-  ctx.fillStyle = p.ink0;
-  ctx.globalAlpha = 0.55;
-  ctx.fillRect(x0 - 2, y0 - 2, PETAL_COUNT * step + 2, 11);
-  ctx.globalAlpha = 1;
   for (let i = 0; i < PETAL_COUNT; i++) {
     const x = x0 + i * step;
-    if (i < Math.floor(filled)) {
+    const alive = i < Math.floor(filled);
+    const partial = !alive && i < filled;
+    if (alive || partial) {
+      ctx.globalAlpha = 0.55;
+      drawMask(ctx, 'petal', x + 1, y0 + 1, p.night0 || p.bg, 1);
+      ctx.globalAlpha = 1;
+    }
+    if (alive) {
       drawMask(ctx, 'petal', x, y0, i === PETAL_COUNT - 1 ? p.sakura2 : p.sakura1, 1);
       ctx.fillStyle = p.sakura0;
-      ctx.fillRect(x + 3, y0 + 6, 1, 1);
-    } else if (i < filled) {
+      ctx.fillRect(x + 3, y0 + 5, 1, 1);
+    } else if (partial) {
       const frac = filled - i;
       ctx.save();
       ctx.beginPath();
@@ -152,15 +122,92 @@ function drawHpPetals(ctx, state, p) {
       drawMask(ctx, 'petal', x, y0, p.sakura1, 1);
       ctx.restore();
     } else {
-      ctx.fillStyle = p.ink2;
-      ctx.fillRect(x + 1, y0 + 1, 5, 5);
-      ctx.fillStyle = p.moon0;
+      drawMask(ctx, 'petal', x, y0, p.night3 || p.ink2, 1);
+      ctx.fillStyle = p.textFaint;
       ctx.fillRect(x + 3, y0 + 3, 1, 1);
     }
   }
 }
 
-// Rank, one letter. Contextual: D is the resting rank and draws nothing.
+// Slim Luster crescent under the petals: a horizontal moon sliver filled from
+// tip to tip, gold at the leading edge.
+function drawLuster(ctx, state, p) {
+  const player = state.player || {};
+  const max = player.maxLuster || 0;
+  if (!max) return;
+  const t = clamp((player.luster || 0) / max, 0, 1);
+  const cx = 18;
+  const cy = 29;
+  const rx = 11;
+  const ry = 5;
+  const lead = -rx + Math.round(rx * 2 * t);
+  for (let y = -ry; y <= ry; y++) {
+    for (let x = -rx; x <= rx; x++) {
+      const outer = (x * x) / (rx * rx) + (y * y) / (ry * ry) <= 1;
+      const iy = y + 2;
+      const inner = (x * x) / ((rx - 2) * (rx - 2)) + (iy * iy) / ((ry - 2) * (ry - 2)) <= 1;
+      if (!outer || (inner && y > -ry + 1)) continue;
+      const on = x <= lead;
+      if (!on && x - lead > 3) continue;
+      if (!on && ((x + y) & 1)) continue;
+      ctx.fillStyle = on ? (x > lead - 3 ? p.gold3 : p.moon2) : p.night3 || p.ink2;
+      ctx.fillRect(cx + x, cy + y, 1, 1);
+    }
+  }
+  ctx.fillStyle = p.moon3;
+  ctx.fillRect(cx - rx, cy - 1, 1, 1);
+  ctx.fillRect(cx + rx, cy - 1, 1, 1);
+}
+
+// A keycap: one ink plate, one gold hairline, one letter. Only where context
+// demands it (tutorials, skill slots, reward cards).
+export function drawKeycap(ctx, x, y, label, p, { active = false } = {}) {
+  const w = Math.max(7, textWidth(label, 1) + 4);
+  ctx.fillStyle = active ? p.accentDeep : p.panelDeep;
+  ctx.fillRect(x, y, w, 9);
+  ctx.fillStyle = active ? p.edgeHi : p.edge;
+  ctx.fillRect(x, y, w, 1);
+  ctx.fillRect(x, y + 8, w, 1);
+  ctx.fillRect(x, y, 1, 9);
+  ctx.fillRect(x + w - 1, y, 1, 9);
+  drawText(ctx, label, x + 2, y + 1, active ? p.paper : p.textDim, 1);
+}
+
+// Skill glyphs, bottom-right: three marks with keycaps, cooldown as a wipe.
+function drawSkillSlots(ctx, state, p) {
+  const slots = (state.player && state.player.talismans) || [];
+  const touch = viewOf(state).touch;
+  const y = touch ? 206 : 244;
+  const x0 = 480 - 12 - 3 * 18;
+  for (let i = 0; i < 3; i++) {
+    const x = x0 + i * 18;
+    const slot = slots[i];
+    const isObject = slot !== null && typeof slot === 'object';
+    const mark = isObject ? slot.mark || 'petal' : TALISMAN_MARKS[slot] || 'petal';
+    const ready = isObject ? slot.ready !== false : Boolean(slot);
+    const cooldown = isObject ? clamp(slot.cooldown || 0, 0, 1) : 0;
+    const active = isObject && slot.active;
+    // Ink seat, one pixel outside the mark.
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = p.night0 || p.bg;
+    ctx.fillRect(x - 1, y - 1, 9, 9);
+    ctx.globalAlpha = 1;
+    drawMask(ctx, mark, x, y, active ? p.sakura1 : ready ? p.gold2 : p.textFaint, 1);
+    if (cooldown > 0) {
+      ctx.fillStyle = p.bg;
+      ctx.globalAlpha = 0.72;
+      ctx.fillRect(x, y, 7, Math.round(7 * cooldown));
+      ctx.globalAlpha = 1;
+    } else if (ready) {
+      ctx.fillStyle = p.gold3;
+      ctx.fillRect(x + 3, y + 5, 1, 1);
+    }
+    drawKeycap(ctx, x - 1, y + 10, TALISMAN_KEYS[i], p, { active });
+  }
+}
+
+// Rank brush letter, top-right. D is the resting rank: it draws nothing. The
+// letter only appears once a combo or a rank makes it meaningful.
 const RANK_TINT = {
   D: (p) => [p.moon1, p.moon0],
   C: (p) => [p.moon2, p.moon1],
@@ -169,82 +216,90 @@ const RANK_TINT = {
   S: (p) => [p.sakura2, p.sakura1],
 };
 
-function drawRank(ctx, state, p, t) {
+function drawRankMark(ctx, state, p, t) {
   const rank = state.stage.rank || 'D';
   const index = RANK_INDEX[rank] === undefined ? 0 : RANK_INDEX[rank];
-  if (index <= 0) return;
+  const combo = state.stage.combo || 0;
+  if (index <= 0 && combo < 3) return;
   const letter = RANK_LETTERS[index];
   const tint = (RANK_TINT[letter] || RANK_TINT.D)(p);
-  const x = 444;
-  const y = viewOf(state).touch ? 104 : 172;
-  const pulse = index >= 4 && !viewOf(state).reducedMotion && Math.sin(t * 8) > 0.3;
-  drawText(ctx, letter, x + 1, y + 1, p.ink0, 2, 1);
-  drawText(ctx, letter, x, y, pulse ? p.gold3 : tint[0], 2, 1);
+  const x = 452;
+  const y = 14;
+  const pulse = index >= 4 && !reducedOf(state) && Math.sin(t * 8) > 0.3;
+  // One brush underline, no box.
   ctx.fillStyle = tint[1];
-  ctx.fillRect(x - 5, y + 15, 10, 1);
+  ctx.fillRect(x - 2, y + 19, 14, 1);
+  ctx.fillRect(x + 1, y + 20, 9, 1);
+  drawText(ctx, letter, x + 1, y + 1, p.night0 || p.bg, 2, 1);
+  drawText(ctx, letter, x, y, pulse ? p.gold3 : tint[0], 2, 1);
+  if (letter === 'S') {
+    drawText(ctx, 'BLOOM', x - 1, y + 24, pulse ? p.gold3 : p.sakura1, 1, 1);
+  }
 }
 
-// Boss bar: a slim plate on the top right, never across the location line.
+// Boss: name + long HP bar + phase pips, bottom centre. The only wide UI in
+// combat, and it still never crosses the corners.
 function drawBossBar(ctx, state, p) {
   const boss = state.boss;
   if (!boss) return;
-  const x = 150;
-  const y = 6;
-  const w = 322;
-  const h = 20;
-  ctx.fillStyle = p.ink0;
-  ctx.globalAlpha = 0.82;
-  ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = p.gold1;
-  ctx.fillRect(x - 2, y - 2, w + 4, 1);
-  ctx.fillRect(x - 2, y + h + 1, w + 4, 1);
-  drawText(ctx, boss.name || 'BOSS', x + 2, y + 1, p.text, 1);
+  const w = 250;
+  const x = Math.round((480 - w) / 2);
+  const y = 250;
   const ratio = boss.maxHp > 0 ? clamp(boss.hp / boss.maxHp, 0, 1) : 0;
-  const bx = x + 2;
-  const by = y + 10;
-  const bw = w - 4;
-  ctx.fillStyle = p.ink2;
-  ctx.fillRect(bx, by, bw, 5);
-  ctx.fillStyle = p.verm1;
-  ctx.fillRect(bx, by, Math.round(bw * ratio), 5);
-  ctx.fillStyle = p.verm2;
-  ctx.fillRect(bx, by, Math.round(bw * ratio), 2);
-  ctx.fillStyle = p.verm0;
-  ctx.fillRect(bx, by + 4, Math.round(bw * ratio), 1);
-  // Ghost of the damage just taken.
-  ctx.fillStyle = p.moon1;
-  ctx.fillRect(bx + Math.round(bw * ratio), by, 1, 5);
-  ctx.fillStyle = p.gold1;
-  for (let i = 1; i < 8; i++) ctx.fillRect(bx + Math.round((bw * i) / 8), by, 1, 5);
-  // phase pips, moon-round
-  const phase = boss.phase || 1;
+  const ts = viewOf(state).textScale >= 2 ? 2 : 1;
+  drawText(ctx, String(boss.name || 'BOSS').toUpperCase(), x, y - 9 - (ts - 1) * 7, p.text, ts);
   const phases = boss.phases || 1;
+  const phase = boss.phase || 1;
   for (let i = 0; i < phases; i++) {
     ctx.fillStyle = i < phase ? p.gold2 : p.moon0;
-    ctx.fillRect(x + w - 6 - (phases - i) * 7, y + 2, 4, 4);
+    ctx.fillRect(x + w - 4 - (phases - i) * 6, y - 8, 3, 3);
+  }
+  // Track: one ink line, a vermilion fill, a gold hairline.
+  ctx.fillStyle = p.night0 || p.bg;
+  ctx.fillRect(x - 1, y - 1, w + 2, 7);
+  ctx.fillStyle = p.ink2 || p.panel;
+  ctx.fillRect(x, y, w, 5);
+  ctx.fillStyle = p.verm1;
+  ctx.fillRect(x, y, Math.round(w * ratio), 5);
+  ctx.fillStyle = p.verm2;
+  ctx.fillRect(x, y, Math.round(w * ratio), 2);
+  ctx.fillStyle = p.verm0;
+  ctx.fillRect(x, y + 4, Math.round(w * ratio), 1);
+  ctx.fillStyle = p.moon1;
+  ctx.fillRect(x + Math.round(w * ratio), y, 1, 5);
+  ctx.fillStyle = p.gold1;
+  ctx.fillRect(x, y + 5, w, 1);
+  for (let i = 1; i < 8; i++) {
+    ctx.fillStyle = p.night0 || p.bg;
+    ctx.fillRect(x + Math.round((w * i) / 8), y, 1, 5);
   }
 }
 
-// Talismans as glyphs: no paper boxes, no frames. A mark, a key, a wipe.
-function drawTalismans(ctx, state, p) {
-  const slots = state.player.talismans || [];
-  const y = viewOf(state).touch ? 152 : 244;
-  for (let i = 0; i < 3; i++) {
-    const x = 426 + i * 18;
-    const slot = slots[i];
-    const isObject = slot !== null && typeof slot === 'object';
-    const mark = isObject ? slot.mark || 'petal' : TALISMAN_MARKS[slot] || 'petal';
-    const ready = isObject ? slot.ready !== false : Boolean(slot);
-    const cooldown = isObject ? clamp(slot.cooldown || 0, 0, 1) : 0;
-    const active = isObject && slot.active;
-    drawMask(ctx, mark, x, y, active ? p.sakura1 : ready ? p.gold2 : p.moon0, 1);
-    drawText(ctx, TALISMAN_KEYS[i], x + 1, y + 9, ready ? p.textDim : p.textFaint, 1);
-    if (cooldown > 0) {
-      ctx.fillStyle = p.ink0;
-      ctx.fillRect(x, y, 7, Math.round(7 * cooldown));
-    }
+// Room caption, bottom-left: one small line, 2.5 s, then gone. The only words
+// the HUD ever shows outside a boss name.
+const caption = { room: null, at: -1e9 };
+
+export function resetRoomCaption() {
+  caption.room = null;
+  caption.at = -1e9;
+}
+
+function drawRoomCaption(ctx, state, p) {
+  const room = (state.stage && state.stage.name) || '';
+  if (!room) return;
+  const t = state.time || 0;
+  if (room !== caption.room) {
+    caption.room = room;
+    caption.at = t;
   }
+  const age = t - caption.at;
+  if (age > 2.5 || age < 0) return;
+  const alpha = age < 1.9 ? 1 : 1 - (age - 1.9) / 0.6;
+  ctx.globalAlpha = Math.max(0, alpha);
+  ctx.fillStyle = p.night0 || p.bg;
+  ctx.fillRect(11, 253, textWidth(room.toUpperCase(), 1) + 5, 9);
+  drawText(ctx, room.toUpperCase(), 13, 254, p.textDim, 1);
+  ctx.globalAlpha = 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -254,22 +309,13 @@ function drawTalismans(ctx, state, p) {
 export function drawHud(ctx, state, art) {
   if (!state) return;
   const p = hudPalette(art);
-  const view = viewOf(state);
-  // reducedMotion arrives as 'auto' | 'on' | 'off' from settings, or a boolean.
-  const reduced = view.reducedMotion === true || view.reducedMotion === 'on';
-  const t = reduced ? 0 : state.time || 0;
-  const rankIndex = RANK_INDEX[state.stage.rank] ?? 0;
-  const inCombat = Boolean(state.boss) || rankIndex > 0 || (state.stage.combo || 0) > 0;
-  // Combat chrome is HP, Luster (the ring on Hina) and the boss bar. Rank and
-  // talisman glyphs are contextual and step out during dialogue; the location
-  // line is temporary and fades after 5 s in a safe room.
-  drawLocationLine(ctx, state, p, locationAlpha(state, t));
+  const t = reducedOf(state) ? 0 : state.time || 0;
   drawHpPetals(ctx, state, p);
-  if (!state.dialogue) {
-    drawRank(ctx, state, p, t);
-    if (inCombat) drawTalismans(ctx, state, p);
-  }
+  drawLuster(ctx, state, p);
+  drawSkillSlots(ctx, state, p);
+  drawRankMark(ctx, state, p, t);
   drawBossBar(ctx, state, p);
+  if (!state.dialogue) drawRoomCaption(ctx, state, p);
 }
 
 // ---------------------------------------------------------------------------
@@ -317,7 +363,7 @@ export function drawMenu(ctx, menuState, art) {
       ctx.fillStyle = item.checked ? p.gold2 : p.moon0;
       ctx.fillRect(cx, iy + 2, 6, 6);
       if (item.checked) {
-        ctx.fillStyle = p.ink0;
+        ctx.fillStyle = p.ink0 || p.bg;
         ctx.fillRect(cx + 1, iy + 3, 4, 1);
         ctx.fillRect(cx + 1, iy + 4, 1, 2);
       }
@@ -331,7 +377,7 @@ export function drawMenu(ctx, menuState, art) {
     const trackH = h - 66;
     const thumbH = Math.max(8, Math.round(trackH * (visible / menuState.items.length)));
     const thumbY = listTop + Math.round((trackH - thumbH) * (scroll / Math.max(1, menuState.items.length - visible)));
-    ctx.fillStyle = p.ink0;
+    ctx.fillStyle = p.ink0 || p.bg;
     ctx.fillRect(x + w - 4, listTop, 2, trackH);
     ctx.fillStyle = p.edgeHi;
     ctx.fillRect(x + w - 4, thumbY, 2, thumbH);

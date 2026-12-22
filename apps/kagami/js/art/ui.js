@@ -330,3 +330,164 @@ export function contrastRatio(a, b) {
   const lo = Math.min(la, lb);
   return (hi + 0.05) / (lo + 0.05);
 }
+
+// ---------------------------------------------------------------------------
+// 3.0 kit: keycaps, skill glyphs, rank pips, reward cards, menu tablet.
+//
+// WS-13 owns the reward draft and the Shrine menu. These are the pieces they
+// draw with; all of them are ink-and-lacquer, square, integer-pixel.
+// ---------------------------------------------------------------------------
+
+const GLYPHS = {
+  petal: ['..A..', '.AAA.', 'AABAA', '.AAA.', '..A..'],
+  chain: ['A...A', '.A.A.', '..A..', '.A.A.', 'A...A'],
+  bell: ['..A..', '.AAA.', 'A...A', 'A...A', '.AAA.'],
+  mirror: ['..A..', '.A.A.', 'A...A', '.A.A.', '..A..'],
+  ink: ['A....', '.AA..', '..AAA', '.AA..', 'A....'],
+  fox: ['A...A', '.A.A.', '..A..', '.A.A.', 'A...A'],
+  blade: ['....A', '...A.', '..A..', '.A...', 'A....'],
+};
+
+export function drawGlyph(ctx, mark, x, y, fill, scale = 1) {
+  const rows = GLYPHS[mark] || GLYPHS.petal;
+  ctx.fillStyle = color(fill);
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      if (rows[r][c] === '.') continue;
+      ctx.fillRect(x + c * scale, y + r * scale, scale, scale);
+    }
+  }
+}
+
+/** A keycap: ink plate, gold hairline, one letter. */
+export function keycap(ctx, x, y, label, { active = false, scale = 1 } = {}) {
+  const w = Math.max(7, textWidth(label) + 4) * scale;
+  const h = 9 * scale;
+  rect(ctx, x, y, w, h, active ? 'verm1' : 'ink0', 0.95);
+  hairline(ctx, x, y, w, h, active ? 'gold3' : 'gold1');
+  drawText(ctx, label, x + 2 * scale, y + 1 * scale, { color: active ? 'moon3' : 'moon1', scale });
+}
+
+/** Rank pips: filled dots for the skill's current rank, hollow for the rest. */
+export function rankPips(ctx, x, y, rank = 1, max = 3) {
+  for (let i = 0; i < max; i++) {
+    const filled = i < rank;
+    ctx.fillStyle = color(filled ? 'gold2' : 'ink2');
+    ctx.fillRect(x + i * 5, y, 3, 3);
+    if (filled) {
+      ctx.fillStyle = color('gold3');
+      ctx.fillRect(x + i * 5, y, 1, 1);
+    }
+  }
+}
+
+/** Tag sigil: a 7x7 seal with the tag's glyph. */
+export function tagSigil(ctx, x, y, tag, { active = true } = {}) {
+  const marks = { petal: 'petal', ink: 'ink', mirror: 'mirror', bell: 'bell' };
+  rect(ctx, x, y, 9, 9, active ? 'verm1' : 'ink2', 0.95);
+  hairline(ctx, x, y, 9, 9, active ? 'verm2' : 'plum0');
+  drawGlyph(ctx, marks[tag] || 'petal', x + 2, y + 2, active ? 'moon3' : 'moon0', 1);
+}
+
+/**
+ * Reward skill card, 104x132. card = { name, desc, tag, rank, mark, keycap }.
+ * Selected cards get a vermilion frame and a lifted 2 px shadow; the ink stays.
+ */
+export function skillCard(ctx, x, y, card = {}, { selected = false, frame = 0 } = {}) {
+  const w = 104;
+  const h = 132;
+  const lift = selected ? 2 : 0;
+  const px = Math.round(x);
+  const py = Math.round(y) - lift;
+  // Shadow.
+  rect(ctx, px + 2, py + 3, w, h, 'ink0', 0.55);
+  // Lacquer body.
+  rect(ctx, px, py, w, h, 'ink1', 0.96);
+  hairline(ctx, px, py, w, h, selected ? 'verm2' : 'gold1');
+  hairline(ctx, px + 2, py + 2, w - 4, h - 4, selected ? 'verm0' : 'plum0');
+  cornerOrnament(ctx, px + 4, py + 4, 'tl');
+  cornerOrnament(ctx, px + w - 5, py + 4, 'tr');
+  cornerOrnament(ctx, px + 4, py + h - 5, 'bl');
+  cornerOrnament(ctx, px + w - 5, py + h - 5, 'br');
+  // Icon well: 28x28, moon-round, the glyph at 3x.
+  const ix = px + 8;
+  const iy = py + 8;
+  rect(ctx, ix, iy, 28, 28, 'ink0', 0.9);
+  hairline(ctx, ix, iy, 28, 28, 'moon0');
+  ctx.fillStyle = color('ink2');
+  for (let a = 0; a < 360; a += 4) {
+    const rr = (a * Math.PI) / 180;
+    ctx.fillRect(Math.round(ix + 14 + Math.cos(rr) * 12), Math.round(iy + 14 + Math.sin(rr) * 12), 1, 1);
+  }
+  drawGlyph(ctx, card.mark || 'petal', ix + 7, iy + 7, selected ? 'gold3' : 'moon2', 3);
+  // Tag + rank.
+  tagSigil(ctx, px + w - 17, py + 8, card.tag || 'petal', { active: true });
+  rankPips(ctx, px + w - 20, py + 21, card.rank || 1, 3);
+  // Name.
+  drawText(ctx, String(card.name || 'SKILL').toUpperCase(), px + 8, py + 43, { color: 'moon3', scale: 1 });
+  // One-line effect, wrapped to the card, max two short lines.
+  const lines = wrapText(String(card.desc || ''), w - 16);
+  for (let i = 0; i < Math.min(3, lines.length); i++) {
+    drawText(ctx, lines[i], px + 8, py + 55 + i * 9, { color: 'moon1' });
+  }
+  // Footer: a hairline, the select keycap.
+  hairline(ctx, px + 8, py + h - 22, w - 16, 1, 'plum0');
+  if (card.keycap) keycap(ctx, px + 8, py + h - 16, String(card.keycap), { active: selected });
+  if (selected) {
+    const blink = Math.floor(frame / 3) % 2;
+    drawText(ctx, 'TAKE', px + w - 8, py + h - 14, { color: blink ? 'gold2' : 'gold1', align: 'right' });
+  }
+}
+
+/** Face-down card for the deck behind the draft. */
+export function cardBack(ctx, x, y) {
+  rect(ctx, x, y, 104, 132, 'ink0', 0.92);
+  hairline(ctx, x, y, 104, 132, 'plum0');
+  ctx.fillStyle = color('ink2');
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 5; j++) {
+      if ((i + j) & 1) continue;
+      ctx.fillRect(x + 12 + i * 20, y + 14 + j * 20, 16, 16);
+    }
+  }
+  drawGlyph(ctx, 'mirror', x + 46, y + 58, 'plum0', 2);
+}
+
+/** One tabbed lacquer tablet for the Shrine / pause menus. */
+export function menuTablet(ctx, x, y, w, h, { title = '', tabs = null, activeTab = 0 } = {}) {
+  rect(ctx, x + 3, y + 4, w, h, 'ink0', 0.5);
+  rect(ctx, x, y, w, h, 'ink1', 0.95);
+  hairline(ctx, x, y, w, h, 'gold1');
+  hairline(ctx, x + 2, y + 2, w - 4, h - 4, 'plum0');
+  cornerOrnament(ctx, x + 4, y + 4, 'tl');
+  cornerOrnament(ctx, x + w - 5, y + 4, 'tr');
+  cornerOrnament(ctx, x + 4, y + h - 5, 'bl');
+  cornerOrnament(ctx, x + w - 5, y + h - 5, 'br');
+  if (title) {
+    drawText(ctx, title.toUpperCase(), x + 12, y + 10, { color: 'gold2', scale: 2 });
+    hairline(ctx, x + 12, y + 27, w - 24, 1, 'gold0');
+  }
+  if (tabs) {
+    let tx = x + 12;
+    for (let i = 0; i < tabs.length; i++) {
+      const label = String(tabs[i]).toUpperCase();
+      const tw = textWidth(label) + 12;
+      const active = i === activeTab;
+      rect(ctx, tx, y + 32, tw, 12, active ? 'verm1' : 'ink2', active ? 0.95 : 0.7);
+      hairline(ctx, tx, y + 32, tw, 12, active ? 'gold2' : 'plum0');
+      drawText(ctx, label, tx + 6, y + 35, { color: active ? 'moon3' : 'moon1' });
+      tx += tw + 4;
+    }
+  }
+  return { x: x + 12, y: y + (tabs ? 50 : 36), w: w - 24, h: h - (tabs ? 62 : 48) };
+}
+
+/** Footer hint row for a menu tablet: keycaps + three-word labels, one row. */
+export function footerHints(ctx, x, y, hints = []) {
+  let px = x;
+  for (const [key, label] of hints) {
+    keycap(ctx, px, y, key);
+    drawText(ctx, label, px + 12, y + 1, { color: 'moon0' });
+    px += 12 + textWidth(label) + 12;
+  }
+}

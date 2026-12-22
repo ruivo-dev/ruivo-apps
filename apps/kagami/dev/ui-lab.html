@@ -1359,6 +1359,12 @@ if (bootStep > 0) stepFrames(bootStep);
 draw();
 if (bootSmoke) renderSmoke(runSmoke());
 window.__ready = true;
+// Deterministic full sweep for headless checks: ?auto=all
+if (params.get('auto')) {
+  const smoke = runSmoke();
+  renderSmoke(smoke);
+  window.__autoAll = { smoke: smoke.pass, checks: smoke.checks.length, seed: bootSeed, steps };
+}
 requestAnimationFrame(frame);
 
 // ---------------------------------------------------------------------------

@@ -105,18 +105,26 @@ const EFFECTS = {
       const fade = 1 - k;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      for (let i = 0; i <= 40; i++) {
-        const u = i / 40;
+      for (let i = 0; i <= 48; i++) {
+        const u = i / 48;
         const ang = a - 1.05 + u * 2.1;
         const rr = r + Math.sin(u * Math.PI) * 4;
         const x = e.x + Math.cos(ang) * rr;
         const y = e.y + Math.sin(ang) * rr * 0.62;
-        const thick = 1 + Math.round(Math.sin(u * Math.PI) * 5);
+        // 3-4 px white core, 8-12 px coloured body, tapering at both ends.
+        const thick = 1 + Math.round(Math.sin(u * Math.PI) * 9);
         for (let d = -thick; d <= thick; d++) {
           const xx = x + Math.cos(ang) * d;
           const yy = y + Math.sin(ang) * d * 0.62;
-          if (Math.abs(d) <= 1) px(ctx, xx, yy, t[0]);
-          else dpx(ctx, xx, yy, d < 0 ? t[1] : t[2], fade * 0.9);
+          if (Math.abs(d) <= 2) px(ctx, xx, yy, 'moon3');
+          else dpx(ctx, xx, yy, Math.abs(d) < thick * 0.55 ? t[1] : t[2], fade * (1 - Math.abs(d) / thick));
+        }
+        // Ink-and-petal trail off the back of the arc.
+        if (i % 8 === 0 && k > 0.12) {
+          const tx = e.x + Math.cos(ang - 0.5) * (rr - 8);
+          const ty = e.y + Math.sin(ang - 0.5) * (rr - 8) * 0.62;
+          dpx(ctx, tx, ty + 2, i % 16 ? t[3] : 'petal2', fade * 0.8);
+          dpx(ctx, tx + 1, ty + 3, 'petal1', fade * 0.6);
         }
       }
       // Leading white flash, one frame at 12 fps.
@@ -128,6 +136,28 @@ const EFFECTS = {
           px(ctx, e.x + Math.cos(ang) * (r + 4), e.y + Math.sin(ang) * (r + 4) * 0.62, t[1]);
         }
       }
+      ctx.restore();
+    },
+  },
+
+  // Two-frame impact glint: a white core with eight gold rays, no full-screen
+  // flash. The warm hit flash belongs to the feel layer.
+  glint: {
+    dur: 0.1,
+    draw(ctx, e, k) {
+      const fade = 1 - k;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const rays = 8;
+      for (let i = 0; i < rays; i++) {
+        const ang = (i / rays) * Math.PI * 2 + 0.2;
+        const len = (i % 2 ? 8 : 14) * (0.6 + k);
+        for (let d = 2; d < len; d++) {
+          if (i % 2 && d > len * 0.6) continue;
+          px(ctx, e.x + Math.cos(ang) * d, e.y + Math.sin(ang) * d * 0.8, d < len * 0.5 ? 'moon3' : 'gold3');
+        }
+      }
+      disc(ctx, e.x, e.y, 2, 'moon3');
       ctx.restore();
     },
   },
@@ -551,8 +581,9 @@ export const vfx = {
         push('spark', { ...base, dir: dir - 1.2, seed: (base.seed ?? 7) + 3 });
         push('chip', { ...base, seed: (base.seed ?? 7) + 4 });
         push('chip', { ...base, dir: dir + 0.8, tint: 'verm', seed: (base.seed ?? 7) + 5 });
-        push('flash', { ...base, strength: 0.04 });
-        return 6;
+        push('glint', base);
+        push('flash', { ...base, strength: 0.03 });
+        return 7;
       case 'crit':
         for (let i = 0; i < 6; i++) push('spark', { ...base, dir: dir + i, tint: 'gold', seed: (base.seed ?? 11) + i });
         push('parry', { ...base, tint: 'gold' });
@@ -586,6 +617,7 @@ export const vfx = {
       case 'petal':
       case 'shard':
       case 'flip_ring':
+      case 'glint':
       case 'impact':
       case 'flash':
         push(name, opts);

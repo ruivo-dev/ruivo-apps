@@ -20,13 +20,13 @@ const CORE_H = 32;
 const CORE_AT = [4, 8];
 
 export const HINA_LEGEND = {
-  k: 'ink1', K: 'moon0',
-  h: 'moon1', H: 'moon2',
+  k: 'ink1', K: 'ink0',
+  h: 'moon2', H: 'moon3',
   s: 'skin0', S: 'skin1', T: 'skin2',
   v: 'verm1', V: 'verm2', x: 'verm3', X: 'gold3',
   w: 'moon2', W: 'moon3', n: 'moon1',
   g: 'gold0', G: 'gold1', Y: 'gold2', Z: 'gold3',
-  m: 'moon1', M: 'moon2', N: 'moon3',
+  m: 'moon1', M: 'moon2', N: 'paper',
   a: 'sak0', A: 'sak1', B: 'sak2',
   j: 'jade0', J: 'jade1',
   i: 'ind0', I: 'ind1', L: 'ind2',
@@ -300,6 +300,19 @@ const PARTS = {
     '..',
     '..',
   ],
+  // Sheathed-low carry for idle: the blade is always part of her silhouette.
+  blade_low: [
+    '.........N',
+    '........NM',
+    '.......NM.',
+    '......NM..',
+    '.....NM...',
+    '....NM....',
+    '...NM.....',
+    '..NM......',
+    '.NM.......',
+    'NM........',
+  ],
   talisman: [
     'WWW.',
     'WgW.',
@@ -352,14 +365,14 @@ const PARTS = {
   // KG-047 presence layers (composed around the 24x32 core on a 32x40 canvas).
   presence_hair: hairMass(),
   presence_sleeve: [
-    '..wWWw..',
-    '.wWWWWw.',
-    'wWWWWWWw',
-    'wWWWWWWw',
-    'wWWWWWWw',
-    'wWWWWWWw',
-    '.wWWWWw.',
+    '..wVVw..',
     '.wVVVVw.',
+    'wVVVVVVw',
+    'wVVVVVVw',
+    'wVVVxVVw',
+    'wVVVVVVw',
+    '.wVVVVw.',
+    '.wVvvVw.',
     '..vVVv..',
     '..vVVv..',
     '...vv...',
@@ -502,7 +515,9 @@ function compose(view, pose) {
 
   // Blade and prop overlays, attached to the right hand.
   if (pose.blade) {
-    const [bx, by] = pose.bladeAt ?? [18, 12];
+    const [bx0, by] = pose.bladeAt ?? [18, 12];
+    // In the side view the hand is on the left: mirror the attachment.
+    const bx = view === 'left' ? CORE_W - bx0 - 2 : bx0;
     entries.push([pose.blade, bx + shift, by + bob]);
   }
   if (pose.prop === 'talisman') entries.push(['talisman', 17 + shift, 8 + bob]);
@@ -538,7 +553,7 @@ function compose(view, pose) {
 // Pose -> frame tables. One entry per displayed frame.
 const POSE_DATA = {
   down: {
-    idle: [{}, { bob: -1 }, { bob: -1, hair: 'hair_tail_b' }, { hair: 'hair_tail_b' }],
+    idle: [{ blade: 'blade_down', bladeAt: [19, 19] }, { bob: -1, blade: 'blade_down', bladeAt: [19, 18] }, { bob: -1, hair: 'hair_tail_b', blade: 'blade_down', bladeAt: [19, 18] }, { hair: 'hair_tail_b', blade: 'blade_down', bladeAt: [19, 19] }],
     run: [
       { legs: 'legs_run_a', bob: -1, hair: 'hair_tail_b' },
       { legs: 'legs_run_b', hair: 'hair_tail_a' },
@@ -581,7 +596,7 @@ const POSE_DATA = {
     ],
   },
   up: {
-    idle: [{}, { bob: -1 }, { bob: -1, hair: 'hair_tail_b' }, { hair: 'hair_tail_b' }],
+    idle: [{ blade: 'blade_down', bladeAt: [19, 19] }, { bob: -1, blade: 'blade_down', bladeAt: [19, 18] }, { bob: -1, hair: 'hair_tail_b', blade: 'blade_down', bladeAt: [19, 18] }, { hair: 'hair_tail_b', blade: 'blade_down', bladeAt: [19, 19] }],
     run: [
       { legs: 'legs_run_a', bob: -1 },
       { legs: 'legs_run_b' },
@@ -624,7 +639,7 @@ const POSE_DATA = {
     ],
   },
   left: {
-    idle: [{}, { bob: -1 }, { bob: -1, hair: 'hair_tail_b' }, { hair: 'hair_tail_b' }],
+    idle: [{ blade: 'blade_down', bladeAt: [19, 19] }, { bob: -1, blade: 'blade_down', bladeAt: [19, 18] }, { bob: -1, hair: 'hair_tail_b', blade: 'blade_down', bladeAt: [19, 18] }, { hair: 'hair_tail_b', blade: 'blade_down', bladeAt: [19, 19] }],
     run: [
       { legs: 'legs_run_a', bob: -1, hair: 'hair_tail_b' },
       { legs: 'legs_run_b', hair: 'hair_tail_a' },
