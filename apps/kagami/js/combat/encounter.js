@@ -114,7 +114,9 @@ export class Encounter {  constructor({ world = null, player = null, feel = null
       e.update(dt, {
         player: this.player,
         world: this.world,
-        token: e.boss || this.holdsToken(e),
+        // The token field is the legacy boolean; the claim callback is the
+        // real pool (melee x2, ranged x1) and only runs when an attack starts.
+        token: true,
         claim,
         release,
         encounter: this,
