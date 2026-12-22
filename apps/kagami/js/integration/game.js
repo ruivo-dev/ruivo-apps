@@ -1336,6 +1336,9 @@ class Game {
         const e = this.encounter.spawn(enemyDefFor(s.type), toUnit(at[0]), toUnit(at[1]), { rise: 0.35 });
         if (!e) return null;
         if (s.elite) applyAffix(e, s.affix, { hpMul: plan.pacing.eliteHp });
+        // A sealed arena has no stealth half: the room locks, the room comes
+        // for you. Unsealed encounters keep the unaware/backstab opening.
+        if (enc.lock) e.alert = 4;
         rec.enemies.push(e);
         return e;
       },
