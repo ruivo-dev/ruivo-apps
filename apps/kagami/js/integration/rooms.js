@@ -241,3 +241,58 @@ export function buildMapStages(currentRoomId, visited) {
 }
 
 export { ROOMS, REGIONS, REGION_BY_ID };
+
+// ---------------------------------------------------------------------------
+// The 3.0 gauntlet: 4 regions x 5 fights, read straight off the region room
+// order. Regions are played in order, arenas in content order:
+//   arena, arena, arena, mini-boss, boss
+// The list is the single source of fight order for the flow, the Shrine's
+// replay/duel lists and the save's checkpoint.
+// ---------------------------------------------------------------------------
+
+export const GAUNTLET = [];
+for (const region of REGIONS) {
+  for (const room of region.rooms) {
+    GAUNTLET.push({
+      index: GAUNTLET.length,
+      regionId: region.id,
+      regionName: region.name,
+      regionOrder: region.order,
+      roomId: room.id,
+      name: room.name,
+      kind: room.kind, // 'arena' | 'mini-boss' | 'boss'
+      bossId: room.boss || null,
+      miniBossId: room.miniBoss || null,
+    });
+  }
+}
+
+export const GAUNTLET_BY_ROOM = Object.fromEntries(GAUNTLET.map((f) => [f.roomId, f]));
+
+export function fightIndexForRoom(roomId) {
+  const fight = GAUNTLET_BY_ROOM[roomId];
+  return fight ? fight.index : -1;
+}
+
+export function fightAt(index) {
+  if (!Number.isFinite(index) || index < 0) return null;
+  return GAUNTLET[Math.min(GAUNTLET.length - 1, Math.floor(index))] || null;
+}
+
+export function nextFight(index) {
+  return fightAt(index + 1);
+}
+
+export function isGauntletRoom(roomId) {
+  return Boolean(GAUNTLET_BY_ROOM[roomId]);
+}
+
+// All five fights of one region, in order.
+export function regionFights(regionId) {
+  return GAUNTLET.filter((f) => f.regionId === regionId);
+}
+
+// The boss/mini-boss entries a Duel list can offer once beaten.
+export function duelEntries() {
+  return GAUNTLET.filter((f) => f.kind === 'boss' || f.kind === 'mini-boss');
+}

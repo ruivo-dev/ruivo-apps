@@ -25,7 +25,7 @@
 
 import { formatTime, stageName, checkpointName } from './theme.js';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const SAVE_STORAGE_KEY = 'kagami.saves.v1';
 export const MANUAL_SLOT_IDS = Object.freeze(['slot1', 'slot2', 'slot3']);
 export const CHECKPOINT_SLOT_ID = 'checkpoint';
@@ -100,8 +100,9 @@ export function migrateRecord(raw) {
  */
 export function summarize(record, slotId) {
   const migrated = migrateRecord(record);
-  const charms = migrated && migrated.progress && Number(migrated.progress.charms);
-  const charmCount = isFinite(charms) ? charms : 0;
+  const progress = (migrated && migrated.progress) || {};
+  const skills = Number(progress.skills ?? progress.memories ?? progress.charms);
+  const skillCount = isFinite(skills) ? skills : 0;
   return {
     id: slotId,
     label: slotLabel(slotId),
@@ -111,8 +112,8 @@ export function summarize(record, slotId) {
     checkpointName: migrated ? migrated.checkpoint.name : '',
     playtime: migrated ? migrated.playtime : 0,
     playtimeLabel: formatTime(migrated ? migrated.playtime : 0),
-    charms: charmCount,
-    charmsLabel: charmCount + ' charms',
+    charms: skillCount,
+    charmsLabel: skillCount + (skillCount === 1 ? ' skill' : ' skills'),
     savedAt: migrated ? migrated.savedAt : 0,
     record: migrated,
   };

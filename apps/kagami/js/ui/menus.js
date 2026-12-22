@@ -1,8 +1,13 @@
-// KAGAMI UI - pause, charms, talismans, map and settings menus.
+// KAGAMI UI - pause, Shrine hub, settings and controls menus (3.0).
+//
+// The Shrine is a menu, not a walking level: three pages over one lacquer
+// tablet - Gate (continue / replay cleared arenas / Duels), Mirror (equip the
+// three active skills on I/O/P) and Altar (spend petals on capped upgrades).
+// It opens from the title, from pause and automatically after a boss.
 //
 // Standalone controller over plain mock state; it never imports combat,
-// content or systems. Assignments and travel are emitted as events so the
-// integration thread can hand them to the owning systems.
+// content or systems. Choices are emitted as events so the integration thread
+// hands them to the owning systems.
 
 import {
   PALETTE,
@@ -14,13 +19,8 @@ import {
   panel,
   divider,
   seal,
-  torii,
-  paperSlip,
-  crescent,
   pixelRing,
   pixelCircle,
-  clamp,
-  stageName,
   formatTime,
 } from './theme.js';
 import {
@@ -35,24 +35,17 @@ import {
   syncMenuA11y,
 } from './a11y.js';
 
-export const MENU_SCREENS = Object.freeze(['pause', 'charms', 'talismans', 'map', 'settings', 'controls']);
+export const MENU_SCREENS = Object.freeze(['pause', 'shrine', 'settings', 'controls']);
+
+export const SHRINE_PAGES = Object.freeze(['gate', 'mirror', 'altar']);
+
+const PAGE_TITLES = Object.freeze({ gate: 'GATE', mirror: 'MIRROR', altar: 'ALTAR' });
 
 const SCREEN_TITLES = Object.freeze({
   pause: 'PAUSED',
-  charms: 'CHARMS',
-  talismans: 'TALISMANS',
-  map: 'MAP',
+  shrine: 'SHRINE',
   settings: 'SETTINGS',
   controls: 'CONTROLS',
-});
-
-const SCREEN_SUBTITLES = Object.freeze({
-  pause: 'The story waits where you left it.',
-  charms: 'Three slots. Every charm you find stays yours.',
-  talismans: 'Paper, ink and bell - set what I, O and P carry.',
-  map: 'One path forward. Every room you enter is remembered.',
-  settings: 'Changes apply at once and are kept.',
-  controls: 'Press a key to bind it. Esc cancels.',
 });
 
 const SETTING_ROWS = Object.freeze([
@@ -100,29 +93,17 @@ function cycle(list, current, dir) {
   return list[next];
 }
 
-function equippedSlot(player, slot) {
-  return player.charms && player.charms[slot] ? player.charms[slot] : null;
-}
-
-function findCharm(charms, id) {
-  for (let i = 0; i < charms.length; i++) if (charms[i].id === id) return charms[i];
-  return null;
-}
-
 // ---------------------------------------------------------------------------
 // Controller
 // ---------------------------------------------------------------------------
 
 export function createMenuController({ gameState, settingsStore, onEvent } = {}) {
+  let data = gameState || {};
   const state = {
     screen: 'pause',
-    stack: ['pause'],
+    page: 'gate',
     cursor: 0,
     scroll: 0,
-    charmSlot: 0,
-    talismanSlot: 0,
-    mapStage: 0,
-    mapRoom: 0,
     capture: null,
     notice: '',
     noticeT: 0,
@@ -130,7 +111,7 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
 
   let dirty = true;
   let cachedItems = [];
-  let playtimeLabel = formatTime(gameState && gameState.stage ? gameState.stage.playtime || 0 : 0);
+  let playtimeLabel = formatTime(data.stage ? data.stage.playtime || 0 : 0);
 
   function settings() {
     return settingsStore ? settingsStore.get() : null;
@@ -154,27 +135,13 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
     dirty = true;
   }
 
-  function currentCharms() {
-    return (gameState && gameState.charms) || [];
+  function setGameState(next) {
+    if (next) data = next;
+    dirty = true;
   }
 
-  function currentTalismans() {
-    return (gameState && gameState.talismans) || [];
-  }
-
-  function mapStages() {
-    return (gameState && gameState.map && gameState.map.stages) || [];
-  }
-
-  function currentStage() {
-    const stages = mapStages();
-    return stages.length ? stages[clamp(state.mapStage, 0, stages.length - 1)] : null;
-  }
-
-  function currentRoom() {
-    const stage = currentStage();
-    if (!stage || !stage.rooms || !stage.rooms.length) return null;
-    return stage.rooms[clamp(state.mapRoom, 0, stage.rooms.length - 1)];
+  function shrine() {
+    return (data && data.shrine) || {};
   }
 
   // -------------------------------------------------------------------------
@@ -195,48 +162,57 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
     return '';
   }
 
+  function shrineItems() {
+    const s = shrine();
+    if (state.page === 'gate') {
+      const out = [];
+      if (s.canContinue !== false) {
+        out.push({ id: 'continue', kind: 'gate-continue', label: 'Continue', value: s.continueLabel || '' });
+      }
+      for (const a of s.clearedArenas || []) {
+        out.push({ id: a.id, kind: 'gate-replay', label: a.name, value: 'Replay', roomId: a.id });
+      }
+      for (const d of s.duels || []) {
+        out.push({
+          id: d.id, kind: 'gate-duel', label: d.name,
+          value: d.beaten ? (d.kind === 'boss' ? 'Duel' : 'Echo') : 'Locked',
+          disabled: !d.beaten, duelId: d.id,
+        });
+      }
+      return out;
+    }
+    if (state.page === 'mirror') {
+      const loadout = s.loadout || [];
+      return [0, 1, 2].map((i) => {
+        const skill = loadout[i] || null;
+        return {
+          id: 'slot' + i, kind: 'mirror-slot', slot: i,
+          label: ['I', 'O', 'P'][i],
+          value: skill ? skill.name : 'Empty',
+          skill,
+        };
+      });
+    }
+    return (s.altar || []).map((u) => ({
+      id: u.id, kind: 'altar', label: u.name,
+      value: u.level >= u.max ? 'MAX' : (u.cost == null ? '-' : u.cost + ' PETALS'),
+      desc: u.desc, level: u.level, max: u.max, cost: u.cost, affordable: u.affordable,
+    }));
+  }
+
   function buildItems() {
     const items = [];
     if (state.screen === 'pause') {
       const rows = [
         ['resume', 'Resume'],
-        ['charms', 'Charms'],
-        ['talismans', 'Talismans'],
-        ['map', 'Map'],
+        ['shrine', 'Shrine'],
         ['settings', 'Settings'],
+        ['controls', 'Controls'],
         ['title', 'Title Screen'],
       ];
       for (let i = 0; i < rows.length; i++) items.push({ id: rows[i][0], label: rows[i][1], kind: 'nav' });
-    } else if (state.screen === 'charms') {
-      for (let i = 0; i < 3; i++) {
-        const id = equippedSlot(gameState.player, i);
-        const charm = id ? findCharm(currentCharms(), id) : null;
-        items.push({ id: 'slot' + i, label: 'Slot ' + (i + 1), value: charm ? charm.name : 'Empty', kind: 'charm-slot', slot: i });
-      }
-      const charms = currentCharms();
-      for (let i = 0; i < charms.length; i++) {
-        const charm = charms[i];
-        items.push({
-          id: charm.id,
-          label: charm.name,
-          value: 'Tier ' + (charm.tier || 1),
-          kind: 'charm',
-          charmId: charm.id,
-        });
-      }
-    } else if (state.screen === 'talismans') {
-      const player = gameState.player;
-      for (let i = 0; i < 3; i++) {
-        const talisman = player.talismans ? player.talismans[i] : null;
-        items.push({ id: 'tslot' + i, label: ['I', 'O', 'P'][i] + ' slot', value: talisman ? talisman.label : 'Empty', kind: 'talisman-slot', slot: i });
-      }
-      const list = currentTalismans();
-      for (let i = 0; i < list.length; i++) {
-        items.push({ id: list[i].id, label: list[i].label, value: list[i].mark, kind: 'talisman', talismanId: list[i].id });
-      }
-    } else if (state.screen === 'map') {
-      const room = currentRoom();
-      if (room) items.push({ id: room.id, label: room.name, value: room.kind, kind: 'map-room', roomId: room.id });
+    } else if (state.screen === 'shrine') {
+      items.push(...shrineItems());
     } else if (state.screen === 'settings') {
       for (let i = 0; i < SETTING_ROWS.length; i++) {
         const key = SETTING_ROWS[i];
@@ -274,6 +250,11 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
     return cachedItems;
   }
 
+  function visibleRows() {
+    if (state.screen === 'shrine' && state.page === 'gate') return 8;
+    return textScale() === 2 ? 5 : 8;
+  }
+
   function clampCursor() {
     const list = items();
     if (state.cursor >= list.length) state.cursor = Math.max(0, list.length - 1);
@@ -281,10 +262,6 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
     const visible = visibleRows();
     if (state.cursor < state.scroll) state.scroll = state.cursor;
     else if (state.cursor >= state.scroll + visible) state.scroll = state.cursor - visible + 1;
-  }
-
-  function visibleRows() {
-    return textScale() === 2 ? 5 : 9;
   }
 
   function moveCursor(delta) {
@@ -303,28 +280,15 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
   // Input
   // -------------------------------------------------------------------------
 
-  function open(screen) {
-    state.screen = screen;
-    state.stack.push(screen);
+  function open(screen, opts = {}) {
+    state.screen = screen || 'pause';
+    if (state.screen === 'shrine') {
+      state.page = opts.page || shrine().page || 'gate';
+      if (!SHRINE_PAGES.includes(state.page)) state.page = 'gate';
+    }
     state.cursor = 0;
     state.scroll = 0;
-    if (screen === 'charms' || screen === 'talismans') {
-      state.charmSlot = 0;
-      state.talismanSlot = 0;
-    }
-    if (screen === 'map') {
-      const stages = mapStages();
-      state.mapStage = 0;
-      state.mapRoom = 0;
-      for (let i = 0; i < stages.length; i++) {
-        if (stages[i].current) {
-          state.mapStage = i;
-          const rooms = stages[i].rooms || [];
-          for (let r = 0; r < rooms.length; r++) if (rooms[r].current) state.mapRoom = r;
-        }
-      }
-    }
-    playtimeLabel = formatTime(gameState && gameState.stage ? gameState.stage.playtime || 0 : 0);
+    playtimeLabel = formatTime(data.stage ? data.stage.playtime || 0 : 0);
     invalidate();
   }
 
@@ -334,9 +298,12 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
       invalidate();
       return out('capture-cancel', null);
     }
+    if (state.screen === 'shrine') {
+      // One input leaves the Shrine, as the tablet promises.
+      return out('shrine-close', state.page);
+    }
     if (state.screen !== 'pause') {
       state.screen = 'pause';
-      state.stack = ['pause'];
       state.cursor = 0;
       state.scroll = 0;
       invalidate();
@@ -366,7 +333,8 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
   }
 
   function handle(action) {
-    if (state.capture) {      if (action === 'back') return back();
+    if (state.capture) {
+      if (action === 'back') return back();
       return out('capture-wait', state.capture);
     }
     const item = items()[state.cursor];
@@ -380,24 +348,17 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
     }
     if (action === 'left' || action === 'right') {
       const dir = action === 'left' ? -1 : 1;
+      if (state.screen === 'shrine') {
+        const i = SHRINE_PAGES.indexOf(state.page);
+        state.page = SHRINE_PAGES[(i + dir + SHRINE_PAGES.length) % SHRINE_PAGES.length];
+        state.cursor = 0;
+        state.scroll = 0;
+        invalidate();
+        return out('shrine-page', state.page);
+      }
       if (state.screen === 'settings' && item && item.kind === 'setting') {
         cycleSetting(item.setting, dir);
         return out('changed', item.setting);
-      }
-      if (state.screen === 'charms') {
-        state.charmSlot = (state.charmSlot + dir + 3) % 3;
-        return out('slot', state.charmSlot);
-      }
-      if (state.screen === 'talismans') {
-        state.talismanSlot = (state.talismanSlot + dir + 3) % 3;
-        return out('slot', state.talismanSlot);
-      }
-      if (state.screen === 'map') {
-        const stages = mapStages();
-        state.mapStage = (state.mapStage + dir + stages.length) % Math.max(1, stages.length);
-        state.mapRoom = 0;
-        invalidate();
-        return out('stage', state.mapStage);
       }
       return out('move', state.cursor);
     }
@@ -405,29 +366,19 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
     if (action !== 'confirm') return out(null, null);
 
     if (!item) return out(null, null);
+    if (item.disabled) return out('disabled', item.id);
     if (item.kind === 'nav') {
       if (item.id === 'resume') return out('resume', null);
       if (item.id === 'title') return out('title', null);
+      if (item.id === 'shrine') return out('shrine-open', null);
       open(item.id);
       return out('open', item.id);
     }
-    if (item.kind === 'charm') {
-      return out('equip', { charmId: item.charmId, slot: state.charmSlot });
-    }
-    if (item.kind === 'charm-slot') {
-      state.charmSlot = item.slot;
-      return out('slot', item.slot);
-    }
-    if (item.kind === 'talisman') {
-      return out('assign', { talismanId: item.talismanId, slot: state.talismanSlot });
-    }
-    if (item.kind === 'talisman-slot') {
-      state.talismanSlot = item.slot;
-      return out('slot', item.slot);
-    }
-    if (item.kind === 'map-room') {
-      return out('travel', item.roomId);
-    }
+    if (item.kind === 'gate-continue') return out('shrine-continue', null);
+    if (item.kind === 'gate-replay') return out('shrine-replay', item.roomId);
+    if (item.kind === 'gate-duel') return out('shrine-duel', item.duelId);
+    if (item.kind === 'mirror-slot') return out('shrine-cycle', item.slot);
+    if (item.kind === 'altar') return out('shrine-buy', item.id);
     if (item.kind === 'setting') {
       cycleSetting(item.setting, 1);
       return out('changed', item.setting);
@@ -479,9 +430,9 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
 
   const p = UI;
 
-  function drawHeader(ctx) {
-    drawText(ctx, SCREEN_TITLES[state.screen], 24, 14, p.text, 2);
-    drawText(ctx, SCREEN_SUBTITLES[state.screen], 24, 34, p.textDim, 1);
+  function drawHeader(ctx, title, subtitle) {
+    drawText(ctx, title, 24, 14, p.text, 2);
+    if (subtitle) drawText(ctx, subtitle, 24, 34, p.textDim, 1);
     divider(ctx, 24, 46, 432, p);
   }
 
@@ -494,14 +445,16 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
       const iy = y + i * rowH;
       const active = index === cursor;
       if (active) seal(ctx, x - 12, iy - 2, 8 + ts * 2, p, true);
-      drawText(ctx, item.label, x, iy, active ? p.text : p.textDim, ts);
-      if (item.value) drawText(ctx, item.value, x + w, iy, active ? p.edgeHi : p.textFaint, ts, 2);
+      const col = item.disabled ? p.textFaint : active ? p.text : p.textDim;
+      drawText(ctx, item.label, x, iy, col, ts);
+      if (item.value) {
+        drawText(ctx, item.value, x + w, iy, item.disabled ? p.textFaint : active ? p.edgeHi : p.textFaint, ts, 2);
+      }
       if (active) {
         ctx.fillStyle = p.verm0;
         ctx.fillRect(x - 5, iy + 7 * ts - 1, 3, 1);
       }
     }
-    // overflow chevrons in the seal column, never over labels
     if (scroll > 0) {
       ctx.fillStyle = p.textFaint;
       for (let i = 0; i < 3; i++) ctx.fillRect(x - 13 + i, y - 6 + i, 5 - i * 2, 1);
@@ -512,187 +465,130 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
     }
   }
 
-  /** Draw only items of one kind from the cached item list, no allocation. */
-  function drawFilteredList(ctx, x, y, w, all, kind, cursor, visible, rowH) {
-    const ts = textScale();
-    let total = 0;
-    let cursorRow = 0;
-    for (let i = 0; i < all.length; i++) {
-      if (all[i].kind !== kind) continue;
-      if (i === cursor) cursorRow = total;
-      total++;
-    }
-    const offset = Math.max(0, Math.min(cursorRow - visible + 1, total - visible));
-    let row = 0;
-    for (let i = 0; i < all.length; i++) {
-      const item = all[i];
-      if (item.kind !== kind) continue;
-      if (row >= offset && row - offset < visible) {
-        const iy = y + (row - offset) * rowH;
-        const active = i === cursor;
-        if (active) seal(ctx, x - 12, iy - 2, 8 + ts * 2, p, true);
-        drawText(ctx, item.label, x, iy, active ? p.text : p.textDim, ts);
-        if (item.value) drawText(ctx, item.value, x + w, iy, active ? p.edgeHi : p.textFaint, ts, 2);
-      }
-      row++;
-    }
-  }
-
   function drawPause(ctx) {
     panel(ctx, 24, 52, 216, 176, p, true);
     const list = items();
-    drawList(ctx, 48, 68, 180, list, state.cursor, state.scroll, 6, 22);
+    drawList(ctx, 48, 70, 176, list, state.cursor, state.scroll, 6, 22);
     panel(ctx, 248, 52, 208, 176, p, true);
     drawText(ctx, 'CURRENT RECORD', 260, 64, p.edgeHi, 1);
     divider(ctx, 260, 74, 184, p);
-    const stage = gameState.stage;
-    drawText(ctx, stage.name, 260, 84, p.text, 1);
-    drawText(ctx, stage.checkpointName, 260, 96, p.textDim, 1);
+    const stage = data.stage || {};
+    drawText(ctx, stage.name || 'Moonmirror Shrine', 260, 84, p.text, 1);
+    drawText(ctx, stage.checkpointName || '', 260, 96, p.textDim, 1);
     drawText(ctx, 'PLAYTIME', 260, 114, p.textFaint, 1);
     drawText(ctx, playtimeLabel, 260, 124, p.gold2, 1);
-    drawText(ctx, 'CHARMS', 260, 142, p.textFaint, 1);
-    const charmTotal = (gameState.progress && gameState.progress.charms) || 0;
-    for (let i = 0; i < Math.min(8, charmTotal); i++) drawMask(ctx, 'magatama', 308 + i * 9, 141, p.gold2, 1);
-    drawText(ctx, 'SHARDS', 260, 156, p.textFaint, 1);
-    const shardTotal = (gameState.progress && gameState.progress.shards) || 0;
-    for (let i = 0; i < Math.min(8, shardTotal); i++) {
-      ctx.fillStyle = p.moon2;
-      ctx.fillRect(308 + i * 7, 157, 4, 4);
-    }
-    crescent(ctx, 400, 178, 22, p.moon2, 0.42, 0.8);
-    drawMask(ctx, 'petal', 392, 166, p.sakura1, 1);
+    const petals = (data.progress && data.progress.petals) || 0;
+    drawText(ctx, 'PETALS', 260, 142, p.textFaint, 1);
+    drawText(ctx, String(petals), 260, 152, p.sakura2, 1);
+    drawMask(ctx, 'petal', 392, 166, p.sakura1, 2);
     drawText(ctx, 'Progress is kept.', 260, 208, p.moon1, 1);
   }
 
-  function drawCharms(ctx) {
-    panel(ctx, 24, 52, 132, 176, p, true);
-    drawText(ctx, 'SLOTS', 36, 62, p.edgeHi, 1);
-    for (let i = 0; i < 3; i++) {
-      const x = 36;
-      const y = 76 + i * 48;
-      const active = state.charmSlot === i;
-      const id = equippedSlot(gameState.player, i);
-      const charm = id ? findCharm(currentCharms(), id) : null;
+  function drawShrineTabs(ctx, x, y, w) {
+    const gap = 6;
+    const tw = Math.floor((w - gap * 2) / 3);
+    for (let i = 0; i < SHRINE_PAGES.length; i++) {
+      const page = SHRINE_PAGES[i];
+      const active = page === state.page;
+      const tx = x + i * (tw + gap);
       ctx.fillStyle = active ? p.edgeHi : p.moon0;
-      ctx.fillRect(x, y, 34, 34);
-      ctx.fillStyle = p.panelDeep;
-      ctx.fillRect(x + 1, y + 1, 32, 32);
-      if (charm) drawMask(ctx, 'charm', x + 8, y + 8, p.text, 2);
-      else {
-        ctx.fillStyle = p.textFaint;
-        for (let d = 0; d < 4; d++) ctx.fillRect(x + 6 + d * 6, y + 17, 3, 1);
-      }
-      drawText(ctx, charm ? charm.name : 'Empty', x + 40, y + 10, charm ? p.textDim : p.textFaint, 1);
-    }
-    panel(ctx, 164, 52, 292, 176, p, true);
-    drawFilteredList(ctx, 182, 68, 256, items(), 'charm', state.cursor, 8, 18);
-    drawText(ctx, 'LEFT/RIGHT SLOT · ENTER EQUIP', 182, 210, p.textFaint, 1);
-  }
-
-  function drawTalismans(ctx) {
-    panel(ctx, 24, 52, 164, 176, p, true);
-    const cx = 106;
-    const cy = 132;
-    const r = 48;
-    pixelRing(ctx, cx, cy, r, 1, p.moon0);
-    crescent(ctx, cx, cy, 13, p.moon2, 0.4, 0.82);
-    for (let i = 0; i < 3; i++) {
-      const angle = -Math.PI / 2 + (i * Math.PI * 2) / 3;
-      const nx = Math.round(cx + Math.cos(angle) * r);
-      const ny = Math.round(cy + Math.sin(angle) * r);
-      ctx.fillStyle = p.moon0;
-      ctx.fillRect(Math.round(cx + Math.cos(angle) * 20), Math.round(cy + Math.sin(angle) * 20), 1, 1);
-      const active = state.talismanSlot === i;
-      const talisman = gameState.player.talismans ? gameState.player.talismans[i] : null;
-      if (active) pixelRing(ctx, nx, ny, 18, 1, p.edgeHi);
-      paperSlip(ctx, nx - 12, ny - 16, 24, 32, p, talisman && talisman.mark ? talisman.mark : 'petal', Boolean(talisman));
-      drawText(ctx, ['I', 'O', 'P'][i], nx, ny + 20, active ? p.gold2 : p.textFaint, 1, 1);
-    }
-    panel(ctx, 196, 52, 260, 176, p, true);
-    drawFilteredList(ctx, 214, 68, 224, items(), 'talisman', state.cursor, 7, 18);
-    drawText(ctx, 'LEFT/RIGHT SLOT · ENTER ASSIGN', 214, 210, p.textFaint, 1);
-  }
-
-  function drawNode(ctx, room, x, y, active) {
-    const color = room.kind === 'checkpoint' ? p.accent : room.kind === 'boss' ? p.verm2 : room.kind === 'hub' ? p.gold2 : p.moon1;
-    if (room.kind === 'checkpoint') torii(ctx, x - 6, y - 6, 12, 10, p, true);
-    else if (room.kind === 'boss') {
-      pixelCircle(ctx, x, y, 4, color);
-      ctx.fillStyle = p.ink0;
-      ctx.fillRect(x - 2, y - 2, 1, 1);
-      ctx.fillRect(x + 1, y - 2, 1, 1);
-    } else if (room.kind === 'hub') {
-      pixelCircle(ctx, x, y, 5, color);
-      crescent(ctx, x, y, 3, p.ink0, 0.5, 0.8);
-    } else {
-      ctx.fillStyle = color;
-      ctx.fillRect(x - 3, y - 3, 6, 6);
-      ctx.fillStyle = p.ink0;
-      ctx.fillRect(x - 1, y - 1, 2, 2);
-    }
-    if (room.charm) {
-      drawMask(ctx, 'magatama', x + 6, y - 6, p.gold2, 1);
-    }
-    if (active) pixelRing(ctx, x, y, 10, 1, p.gold3);
-    if (room.current) pixelRing(ctx, x, y, 8, 1, p.accent);
-  }
-
-  function drawMap(ctx) {
-    panel(ctx, 24, 52, 432, 176, p, true);
-    const stages = mapStages();
-    const stage = currentStage();
-    // stage tabs
-    for (let i = 0; i < stages.length; i++) {
-      const x = 40 + i * 104;
-      const active = i === state.mapStage;
-      const s = stages[i];
-      ctx.fillStyle = active ? p.edgeHi : p.moon0;
-      ctx.fillRect(x, 62, 94, 14);
+      ctx.fillRect(tx, y, tw, 15);
       ctx.fillStyle = active ? p.panel : p.panelDeep;
-      ctx.fillRect(x + 1, 63, 92, 12);
-      drawText(ctx, s.short || stageName(s.id), x + 47, 66, active ? p.text : p.textFaint, 1, 1);
-    }
-    drawText(ctx, stage ? stage.name : '', 40, 84, p.text, 1);
-    // The checkpoint name lives here now, not in the field HUD.
-    if (gameState.stage && gameState.stage.checkpointName) {
-      drawText(ctx, 'CHECKPOINT · ' + gameState.stage.checkpointName, 448, 84, p.gold2, 1, 2);
-    }
-    if (!stage) return;
-    const ox = 44;
-    const oy = 100;
-    const rooms = stage.rooms || [];
-    const links = stage.links || [];
-    // path
-    for (let i = 0; i < links.length; i++) {
-      const a = rooms[links[i][0]];
-      const b = rooms[links[i][1]];
-      if (!a || !b) continue;
-      const x0 = ox + a.x;
-      const y0 = oy + a.y;
-      const x1 = ox + b.x;
-      const y1 = oy + b.y;
-      const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-      for (let s = 0; s <= steps; s += 4) {
-        const t = steps === 0 ? 0 : s / steps;
-        ctx.fillStyle = i < stage.progressLink ? p.gold1 : p.moon0;
-        ctx.fillRect(Math.round(x0 + (x1 - x0) * t), Math.round(y0 + (y1 - y0) * t), 1, 1);
+      ctx.fillRect(tx + 1, y + 1, tw - 2, 13);
+      drawText(ctx, PAGE_TITLES[page], tx + tw / 2, y + 4, active ? p.text : p.textFaint, 1, 1);
+      if (active) {
+        ctx.fillStyle = p.verm2;
+        ctx.fillRect(tx + 8, y + 13, tw - 16, 1);
       }
     }
-    for (let i = 0; i < rooms.length; i++) {
-      const room = rooms[i];
-      drawNode(ctx, room, ox + room.x, oy + room.y, i === state.mapRoom);
+    return y + 21;
+  }
+
+  function drawShrineGate(ctx, x, y, w) {
+    const list = items();
+    const s = shrine();
+    drawText(ctx, 'THE SHRINE REMEMBERS', x, y, p.edgeHi, 1);
+    drawText(ctx, s.regionName || '', x + w, y, p.textFaint, 1, 2);
+    drawList(ctx, x + 14, y + 18, w - 20, list, state.cursor, state.scroll, 7, 14);
+    drawText(ctx, 'ENTER TRAVEL · LEFT/RIGHT PAGE · ESC LEAVE', x, 228, p.textFaint, 1);
+  }
+
+  function drawShrineMirror(ctx, x, y, w) {
+    const list = items();
+    drawText(ctx, 'THREE ACTIVE SKILLS', x, y, p.edgeHi, 1);
+    drawText(ctx, 'I · O · P', x + w, y, p.textFaint, 1, 2);
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const iy = y + 22 + i * 34;
+      const active = i === state.cursor;
+      ctx.fillStyle = active ? p.edgeHi : p.moon0;
+      ctx.fillRect(x, iy, w, 28);
+      ctx.fillStyle = p.panelDeep;
+      ctx.fillRect(x + 1, iy + 1, w - 2, 26);
+      drawText(ctx, item.label, x + 8, iy + 10, active ? p.gold2 : p.textDim, 2);
+      const skill = item.skill;
+      if (skill) {
+        ctx.fillStyle = skill.tagCol || p.sakura1;
+        ctx.fillRect(x + 28, iy + 8, 8, 8);
+        drawText(ctx, skill.name, x + 42, iy + 6, p.text, 1);
+        drawText(ctx, skill.desc || '', x + 42, iy + 16, p.textDim, 1);
+        for (let r = 0; r < 3; r++) {
+          ctx.fillStyle = r < (skill.rank || 1) ? (skill.tagCol || p.sakura1) : p.ink2;
+          ctx.fillRect(x + w - 32 + r * 7, iy + 10, 4, 4);
+        }
+      } else {
+        drawText(ctx, 'Empty', x + 28, iy + 11, p.textFaint, 1);
+      }
+      if (active) {
+        ctx.fillStyle = p.verm2;
+        ctx.fillRect(x + 1, iy + 1, 2, 26);
+      }
     }
-    // detail
-    const room = currentRoom();
-    if (room) {
-      panel(ctx, 314, 96, 128, 116, p, false);
-      drawText(ctx, room.name, 324, 106, p.text, 1);
-      drawText(ctx, room.kind === 'checkpoint' ? 'Checkpoint' : room.kind === 'boss' ? 'Boss' : room.kind === 'hub' ? 'Shrine' : 'Room', 324, 120, p.textDim, 1);
-      if (room.charm) drawText(ctx, 'Charm found', 324, 136, p.gold2, 1);
-      if (room.current) drawText(ctx, 'You are here', 324, 148, p.accent, 1);
-      drawText(ctx, room.visited ? 'Visited' : 'Unvisited', 324, 164, p.textFaint, 1);
+    drawText(ctx, 'ENTER CYCLES SKILL · LEFT/RIGHT PAGE · ESC LEAVE', x, 228, p.textFaint, 1);
+  }
+
+  function drawShrineAltar(ctx, x, y, w) {
+    const list = items();
+    const s = shrine();
+    drawText(ctx, 'SPEND PETALS', x, y, p.edgeHi, 1);
+    drawText(ctx, String(s.petals || 0) + ' PETALS', x + w, y, p.sakura2, 1, 2);
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const iy = y + 20 + i * 28;
+      const active = i === state.cursor;
+      ctx.fillStyle = active ? p.edgeHi : p.moon0;
+      ctx.fillRect(x, iy, w, 23);
+      ctx.fillStyle = p.panelDeep;
+      ctx.fillRect(x + 1, iy + 1, w - 2, 21);
+      drawText(ctx, item.label, x + 8, iy + 4, item.affordable || item.level >= item.max ? p.text : p.textDim, 1);
+      drawText(ctx, item.desc || '', x + 8, iy + 14, p.textFaint, 1);
+      for (let r = 0; r < item.max; r++) {
+        ctx.fillStyle = r < item.level ? p.gold2 : p.ink2;
+        ctx.fillRect(x + w - 96 + r * 6, iy + 5, 4, 4);
+      }
+      drawText(ctx, item.value, x + w - 8, iy + 4, item.level >= item.max ? p.gold3 : item.affordable ? p.moon2 : p.verm2, 1, 2);
+      if (active) {
+        ctx.fillStyle = p.verm2;
+        ctx.fillRect(x + 1, iy + 1, 2, 21);
+      }
     }
-    drawText(ctx, 'LEFT/RIGHT STAGE · UP/DOWN ROOM', 40, 208, p.textFaint, 1);
+    drawText(ctx, 'ENTER BUYS · LEFT/RIGHT PAGE · ESC LEAVE', x, 228, p.textFaint, 1);
+  }
+
+  function drawShrine(ctx) {
+    // A light scrim: the shrine vista (drawn by the integration) stays visible.
+    ctx.fillStyle = 'rgba(7,10,20,0.56)';
+    ctx.fillRect(0, 0, 480, 270);
+    panel(ctx, 34, 20, 412, 222, p, true);
+    drawText(ctx, 'SHRINE', 48, 30, p.text, 2);
+    drawText(ctx, 'MOONMIRROR SHRINE · ONE TABLET, THREE PAGES', 48, 49, p.textFaint, 1);
+    const top = drawShrineTabs(ctx, 48, 58, 384);
+    const x = 52;
+    const w = 376;
+    if (state.page === 'gate') drawShrineGate(ctx, x, top + 6, w);
+    else if (state.page === 'mirror') drawShrineMirror(ctx, x, top + 6, w);
+    else drawShrineAltar(ctx, x, top + 6, w);
+    if (state.notice) drawText(ctx, state.notice, 240, 234, p.gold2, 1, 1);
   }
 
   function drawSettings(ctx) {
@@ -714,24 +610,24 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
     else drawText(ctx, 'ENTER REBIND · ESC CANCEL', 48, 208, p.textFaint, 1);
   }
 
-  function draw(ctx, art) {
-    const palette = resolvePalette(art);
-    ctx.fillStyle = PANEL_DEEP;
-    ctx.fillRect(0, 0, 480, 270);
-    // moon ghost
-    pixelCircle(ctx, 240, 140, 150, PALETTE.indigo0);
-    pixelRing(ctx, 240, 140, 152, 1, PALETTE.indigo1);
-    drawHeader(ctx);
-    if (state.screen === 'pause') drawPause(ctx);
-    else if (state.screen === 'charms') drawCharms(ctx);
-    else if (state.screen === 'talismans') drawTalismans(ctx);
-    else if (state.screen === 'map') drawMap(ctx);
-    else if (state.screen === 'settings') drawSettings(ctx);
-    else if (state.screen === 'controls') drawControls(ctx);
-    drawText(ctx, 'ESC BACK', 24, 246, p.textFaint, 1);
-    drawText(ctx, 'ENTER SELECT', 456, 246, p.textFaint, 1, 2);
-    if (state.notice && state.screen !== 'settings' && state.screen !== 'controls') {
-      drawText(ctx, state.notice, 240, 246, palette.gold2, 1, 1);
+  function draw(ctx) {
+    const palette = resolvePalette(null);
+    if (state.screen !== 'shrine') {
+      ctx.fillStyle = PANEL_DEEP;
+      ctx.fillRect(0, 0, 480, 270);
+      pixelCircle(ctx, 240, 140, 150, PALETTE.indigo0);
+      pixelRing(ctx, 240, 140, 152, 1, PALETTE.indigo1);
+      drawHeader(ctx, SCREEN_TITLES[state.screen] || 'MENU', null);
+      if (state.screen === 'pause') drawPause(ctx);
+      else if (state.screen === 'settings') drawSettings(ctx);
+      else if (state.screen === 'controls') drawControls(ctx);
+      drawText(ctx, 'ESC BACK', 24, 246, p.textFaint, 1);
+      drawText(ctx, 'ENTER SELECT', 456, 246, p.textFaint, 1, 2);
+      if (state.notice && state.screen !== 'settings' && state.screen !== 'controls') {
+        drawText(ctx, state.notice, 240, 246, palette.gold2, 1, 1);
+      }
+    } else {
+      drawShrine(ctx);
     }
   }
 
@@ -753,8 +649,8 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
       });
     }
     syncMenuA11y(container, {
-      id: 'kagami-' + state.screen,
-      label: SCREEN_TITLES[state.screen],
+      id: 'kagami-' + state.screen + (state.screen === 'shrine' ? '-' + state.page : ''),
+      label: state.screen === 'shrine' ? 'Shrine · ' + PAGE_TITLES[state.page] : SCREEN_TITLES[state.screen],
       cursor: state.cursor,
       items: mapped,
     });
@@ -771,6 +667,7 @@ export function createMenuController({ gameState, settingsStore, onEvent } = {})
     draw,
     syncA11y,
     invalidate,
+    setGameState,
     get playtimeLabel() {
       return playtimeLabel;
     },
