@@ -3,6 +3,18 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Abyssfall 0.8.0 — 2026-12-22
+
+- Bigger pearl (collision radius 0.21, peg spacing widened to keep passability),
+  punch-zoom on ward breaks, win tiers and jackpots, and peg bursts that grow
+  with the combo multiplier.
+- Gamepad support: left stick aims, A drops, X nudges, Start pauses - Steam
+  Deck ready, with a fake-gamepad QA test.
+- Installable app: manifest, 192/512 icons and an offline service worker
+  (network-first), so it can run as its own window on the Deck.
+- Dev tooling: `scripts/serve-cometfall.mjs`, a no-cache LAN server that prints
+  every device URL for testing on the Deck or a phone.
+
 ## Abyssfall 0.7.0 — 2026-12-21
 
 - Pop pass (CF-024): phones render at native pixel density, the reef is
