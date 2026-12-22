@@ -388,11 +388,11 @@ function novaHead(ctx, cx, cy, tilt, expr) {
     -r * 0.96, -r * 0.02,
     -r * 1.02, -r * 0.55, -r * 0.5, -r * 0.95,
     r * 0.02, -r * 1.12, r * 0.55, -r * 1.02,
-    r * 0.9, -r * 0.85, r * 0.98, -r * 0.5,
-    r * 0.8, -r * 0.4, r * 0.58, -r * 0.42,
-    r * 0.44, -r * 0.6, r * 0.34, -r * 0.44,
-    r * 0.2, -r * 0.62, r * 0.08, -r * 0.46,
-    -r * 0.18, -r * 0.58, -r * 0.42, -r * 0.44,
+    r * 0.9, -r * 0.85, r * 0.98, -r * 0.52,
+    r * 0.8, -r * 0.42, r * 0.6, -r * 0.5,
+    r * 0.46, -r * 0.64, r * 0.36, -r * 0.4,
+    r * 0.22, -r * 0.64, r * 0.1, -r * 0.42,
+    -r * 0.16, -r * 0.58, -r * 0.42, -r * 0.44,
     -r * 0.72, -r * 0.34, -r * 0.96, -r * 0.02,
   ], HAIR, 4.5);
   // red domino mask band across the eyes (chunky, wraps the head sides)
@@ -473,8 +473,8 @@ function heroPose(hero, t) {
     // arm pump opposite the same-side leg
     const pumpF = Math.sin(rp * TAU + Math.PI); // front arm vs front leg
     const pumpB = Math.sin(rp * TAU);
-    P.handF = [27 + pumpF * 10, -76 - pumpF * 6];
-    P.handB = [13 + pumpB * 10, -67 - pumpB * 6];
+    P.handF = [27 + pumpF * 12, -76 - pumpF * 7];
+    P.handB = [13 + pumpB * 12, -67 - pumpB * 7];
     P.capeFlow = 0.85;
     P.capeFlutter = rp * TAU * 2 + t * 3;
   } else if (a === "jab" || a === "cross" || a === "upper") {
@@ -937,8 +937,8 @@ function hammer(ctx, x, y, ang, phase2, t) {
   if (!FLASH) bolt(ctx, 0, -1, 0.85, YEL, 0);               // bolt decal on head
   if (phase2 && !FLASH) {
     ctx.save(); ctx.globalAlpha = 0.7 + 0.3 * Math.sin(t * 10);
-    crackLine(ctx, -3, -10, [[0, 0], [3, 6], [-1, 12], [2, 20]]);
-    crackLine(ctx, 4, -8, [[0, 0], [-3, 7], [1, 13]]);
+    crackLine(ctx, -4, -12, [[0, 0], [4, 8], [-2, 16], [3, 24]]);
+    crackLine(ctx, 5, -10, [[0, 0], [-4, 9], [2, 17]]);
     ctx.restore();
   }
   ctx.restore();
