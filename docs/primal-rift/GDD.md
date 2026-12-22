@@ -49,7 +49,7 @@ Threshold (hub)  →  Chamber (3 waves)  →  Boon pick  →  next Chamber
 | WASD / Arrows | move |
 | J (or Z) | light attack — 3-hit chain |
 | K (or X) | elemental cast |
-| Space / Shift | dash (3 charges, i-frames) |
+| Space / Shift | dash (2 charges, 0.12 s i-frames) |
 | E | special (weapon art) — planned |
 | Q | ultimate (Rift Break) — planned |
 | 1 / 2 / 3 | choose boon |
@@ -88,8 +88,10 @@ Later heroes: **Stone** (Earth, quake gauntlets), **Storm** (Lightning, arc
 wand), **Null** (Void, rift scythe).
 
 Shared kit:
-- 3 dash charges, 0.16 s of i-frames, elemental dash damage, after-images.
+- 2 dash charges (1.6 s each), 0.12 s of i-frames, elemental dash damage, after-images.
 - One ranged elemental cast on `K`, ~1.2–1.9 s cooldown, scaled by weapon tier.
+- Stamina economy: every weapon verb costs stamina; empty leaves you winded.
+- One Death Defiance revive per run (40% HP, nova, 1.6 s i-frames).
 - Boon stats: damage, speed, crit, max HP, dash charges, lifesteal, cast speed,
   knockback, armor.
 

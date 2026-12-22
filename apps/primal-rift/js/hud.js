@@ -168,6 +168,20 @@ export function drawHUD(ctx, world) {
     text(ctx, 'Q', hx + ccw + 14, ccy + 3, 9, charge >= maxCharge ? '#fff2b0' : '#5a6888', 'center');
   }
 
+  // ---- Death Defiance pips (one revive per run, Hades-style)
+  if (p.maxDefiances > 0) {
+    const dy = hy + 78;
+    for (let i = 0; i < p.maxDefiances; i++) {
+      const dx = hx + 7 + i * 15;
+      ctx.fillStyle = i < p.defiances ? '#c8a8ff' : '#2a2438';
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - 5); ctx.lineTo(dx + 5, dy); ctx.lineTo(dx, dy + 5); ctx.lineTo(dx - 5, dy);
+      ctx.closePath(); ctx.fill();
+    }
+    text(ctx, p.defiances > 0 ? 'DEFIANCE' : 'SPENT', hx + 12 + p.maxDefiances * 15, dy + 1, 8,
+      p.defiances > 0 ? '#9a86c8' : '#4a4458', 'left', '600');
+  }
+
   // ---- cast cooldown
   const cx = hx + 8 + p.dash.max * 26 + 20, cy = hy + 46;
   const ck = 1 - Math.max(0, p.castCd) / ((ELEMENTS[p.element] || ELEMENTS.fire).cast.cd * p.stats.castCdMul);

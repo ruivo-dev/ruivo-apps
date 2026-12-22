@@ -101,6 +101,7 @@ Pacts, economy, roadmap). The `Next` wave below comes from its roadmap.
 | PR-119 | Stamina economy (spam costs, winded state) + brighter arena lighting | WS-2 | done | orchestrator |
 | PR-120 | First-run title screen + steeper difficulty curve | WS-1 | done | orchestrator |
 | PR-121 | Duo boons: tag-pair combos with a dedicated rarity | WS-5 | done | orchestrator |
+| PR-122 | Hades-style combat pressure: multi-attacker tokens, poise decay, 2-dash kit, Death Defiance, leaner healing | WS-2 | done | orchestrator |
 
 ---
 

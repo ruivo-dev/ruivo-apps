@@ -47,7 +47,8 @@ export class Player {
     this.trail = [];
     this.bob = 0;
 
-    this.dash = { charges: 3, max: 3, cd: 0, t: 0, dx: 0, dy: 0, hit: null };
+    // Two dashes, like a Hades starter kit: dashing is a read, not a reset.
+    this.dash = { charges: 2, max: 2, cd: 0, t: 0, dx: 0, dy: 0, hit: null };
     this.atk = { t: -1, dur: 0, chain: 0, angle: 0, hit: null, lungeX: 0, lungeY: 0 };
     this.chainT = 0;
     this.atkQueued = false;
@@ -69,6 +70,9 @@ export class Player {
     this.stamina = 100;
     this.staDelay = 0;
     this.winded = 0;
+    // Death Defiance: one Hades-style revive per run.
+    this.defiances = 1;
+    this.maxDefiances = 1;
     this.fields = [];
     this.special = specialFor(hero.id);
     this.ultimate = ultimateFor(hero.id);
@@ -81,8 +85,8 @@ export class Player {
       dmgMul: 1,
       speedMul: 1,
       crit: 0.08,
-      maxDash: 3,
-      dashRegen: 1.1,
+      maxDash: 2,
+      dashRegen: 1.6,
       lifesteal: 0,
       castCdMul: 1,
       knockMul: 1,
@@ -183,12 +187,12 @@ export class Player {
       }
     } else {
       let moveK = 1;
-      if (this.charging) moveK = 0.3;
+      if (this.charging) moveK = 0.2;
       else if (this.atk.t >= 0) {
         if (this.atk.kind === 'heavy') {
-          moveK = this.atk.t < this.atk.a0 ? 0.12 : this.atk.t < this.atk.a1 ? 0.08 : 0.5;
+          moveK = this.atk.t < this.atk.a0 ? 0.1 : this.atk.t < this.atk.a1 ? 0.06 : 0.35;
         } else {
-          moveK = this.wtype === 'bow' ? 0.65 : 0.45;
+          moveK = this.wtype === 'bow' ? 0.45 : 0.28;
         }
       }
       const sp = this.speed * this.stats.speedMul * moveK * (this.winded > 0 ? 0.65 : 1);
@@ -419,7 +423,7 @@ export class Player {
     this.dash.dx = Math.cos(a) * 260;
     this.dash.dy = Math.sin(a) * 260;
     this.dash.hit = new Set();
-    this.iframes = Math.max(this.iframes, 0.15);
+    this.iframes = Math.max(this.iframes, 0.12);
     this.dirAngle = a;
     this.trail.push({ x: this.x, y: this.y, life: 0.22, max: 0.22 });
     const f = this.evoFlags || {};
@@ -755,7 +759,7 @@ export class Player {
     }
     this.charge -= s.cost;
     this.specialCd = s.cd * (this.stats.skillCdMul || 1);
-    this.iframes = Math.max(this.iframes, s.iframes || 0.3);
+    this.iframes = Math.max(this.iframes, s.iframes || 0.12);
     this.atk.t = -1;
     this.atk.hit = null;
     s.exec(this, world);
@@ -769,7 +773,7 @@ export class Player {
     if (this.dash.t > 0 || this.charging) return;
     this.charge -= u.cost;
     this.ultCd = u.cd * (this.stats.skillCdMul || 1);
-    this.iframes = Math.max(this.iframes, u.iframes || 1.2);
+    this.iframes = Math.max(this.iframes, u.iframes || 0.5);
     this.atk.t = -1;
     this.atk.hit = null;
     u.exec(this, world);
@@ -791,6 +795,26 @@ export class Player {
     world.audio.play('hurt');
     world.addText(this.x, this.y - 16, `-${Math.round(dmg)}`, '#ff7d8a', 6);
     world.particles.burst(this.x, this.y, { n: 8, color: '#ff6d7a', speed: 55, life: 0.35, hot: true, angle: ang, spread: 1.2 });
+    if (this.hp <= 0 && this.defiances > 0 && world.aoe) {
+      // Death Defiance: the Hades signature second wind. One per run.
+      this.defiances--;
+      this.hp = Math.round(this.maxHp * 0.4);
+      this.iframes = 1.6;
+      this.hurtT = 0;
+      this.stamina = this.maxStamina;
+      this.winded = 0;
+      this.charging = false;
+      this.vx = 0; this.vy = 0;
+      world.addText(this.x, this.y - 30, 'DEATH DEFIANCE', '#c8a8ff', 8);
+      world.shake = Math.max(world.shake, 14);
+      world.flash = Math.max(world.flash, 0.05);
+      world.slowmo = Math.max(world.slowmo, 0.35);
+      world.particles.ring(this.x, this.y, '#c8a8ff', 26, 150, 0.6);
+      world.particles.burst(this.x, this.y, { n: 24, color: '#c8a8ff', speed: 130, life: 0.7, hot: true });
+      world.aoe(this.x, this.y, 70, 26 * this.powerMul(), this.element, { knock: 220 });
+      world.audio.play('bossdie', 0.25);
+      return true;
+    }
     if (this.hp <= 0) world.playerDied();
     return true;
   }

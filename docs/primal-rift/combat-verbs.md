@@ -18,7 +18,7 @@
 | E / C | special | hero special, 35 Rift Charge |
 | Q | ultimate | hero ultimate, 100 Rift Charge |
 | K / X | elemental cast | existing cast |
-| Space / Shift | dash | 3 charges, i-frames |
+| Space / Shift | dash | 2 charges, 0.12 s i-frames (refills 1.6 s/charge) |
 
 `heavy`, `special` and `ult` are ordinary input actions, so
 `window.__game.press('heavy')` / `hold('heavy', true)` drive them in tests.
@@ -85,24 +85,24 @@ longer hit-stop and stronger shake. Blade/fist also reduce an armored foe's
 
 ## 4. Specials (E, 35 Charge)
 
-Hero-unique, short cooldown, brief i-frames. Can be used from attack recovery
+Hero-unique, short cooldown, 0.12 s of i-frames (a dodge read, not a free turn). Can be used from attack recovery
 (after the active window), but not during a dash or a heavy wind-up/active.
 Cooldowns are multiplied by `p.stats.skillCdMul`.
 
 | Hero | Special | CD | i-frames | What it does |
 |---|---|---|---|---|
-| Ember | Fire Nova | 3.2 | 0.35 | Radius-80 fire burst (24), leaves a 0.5 s burn field that ends in a 12-damage pop. |
-| Tide | Bubble Prison | 3.6 | 0.30 | Radius-95 water pulse (14); foes inside are soaked and `mudT` slowed for 1.6 s; 1.2 s soak field. |
-| Gale | Updraft Dash | 2.8 | 0.45 | Free 0.16 s dash along facing (360 px/s), wind burst (16), short outward-push field. |
-| Stone | Pillar Wall | 3.4 | 0.30 | Three earth pillars 44 / 64 / 84 px ahead, each radius 24 (18, poise ×2.2, heavy). |
-| Storm | Chain Storm | 3.0 | 0.30 | Chains up to 6 foes within 160 px for 18 each, applying shock; jagged spark lines. |
-| Null | Singularity | 3.6 | 0.30 | Void seed 46 px ahead: small hit, then a 0.9 s well that pulls foes in, marks them and collapses for 26. |
+| Ember | Fire Nova | 3.2 | 0.12 | Radius-80 fire burst (24), leaves a 0.5 s burn field that ends in a 12-damage pop. |
+| Tide | Bubble Prison | 3.6 | 0.12 | Radius-95 water pulse (14); foes inside are soaked and `mudT` slowed for 1.6 s; 1.2 s soak field. |
+| Gale | Updraft Dash | 2.8 | 0.12 | Free 0.16 s dash along facing (360 px/s), wind burst (16), short outward-push field. |
+| Stone | Pillar Wall | 3.4 | 0.12 | Three earth pillars 44 / 64 / 84 px ahead, each radius 24 (18, poise ×2.2, heavy). |
+| Storm | Chain Storm | 3.0 | 0.12 | Chains up to 6 foes within 160 px for 18 each, applying shock; jagged spark lines. |
+| Null | Singularity | 3.6 | 0.12 | Void seed 46 px ahead: small hit, then a 0.9 s well that pulls foes in, marks them and collapses for 26. |
 
 ---
 
 ## 5. Ultimates (Q, 100 Charge)
 
-Long cooldown, 1.2 s of i-frames, big screen feedback (shake, hit-stop, flash,
+Long cooldown, 0.5 s of i-frames, big screen feedback (shake, hit-stop, flash,
 slow-mo). It cancels an in-progress attack (the expensive panic button); only a
 dash or an un-released heavy charge blocks it. Cooldowns are multiplied by
 `p.stats.skillCdMul`.
@@ -216,3 +216,19 @@ A headless Playwright pass starts each of the six heroes, lands a light, holds
 and releases a heavy, and fires the special and ultimate with a full meter:
 all six spend the right charge, set their cooldowns, and the page reports no
 errors.
+
+---
+
+## 6. Stamina, defense and Death Defiance
+
+- **Stamina** (`p.stamina` 0..100, regen 40/s after a 0.45 s pause): light 5,
+  heavy 16, cast 8. Spending at zero makes you **winded** (0.6 s, 65% speed,
+  cannot act). Shown as a rail under the health bar.
+- **Dashes**: 2 baseline charges, 1.6 s per charge, 0.12 s of i-frames.
+  Boons and Sigils can add charges; Rift Step / Storm Heart / Gale Force and
+  the Rift Sigil are real build decisions now.
+- **No free i-frames**: casts grant none; specials grant 0.12 s; ultimates
+  0.5 s. Attacking anchors you (light attacks move at 28% speed, bow 45%).
+- **Death Defiance**: `p.defiances = 1` per run. A lethal blow consumes one,
+  restores 40% HP, grants 1.6 s of i-frames and detonates a knockback nova.
+  The HUD shows the pip under the Rift Charge bar.

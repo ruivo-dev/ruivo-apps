@@ -98,6 +98,8 @@ const world = {
   runStartedAt: 0, victory: false,
   won: false, wonBanked: 0,
   token: null,
+  tokens: new Set(),
+  tokenCap: 2,
   burst: { t: 0, x: 0, y: 0, color: '#ffffff', r: 0 },
   meta,
   hub: null,
@@ -121,10 +123,12 @@ world.addText = (x, y, str, color, size = 5, owner = null) => {
 };
 
 world.takeToken = (e) => {
-  if (!world.token) { world.token = e; return true; }
-  return world.token === e;
+  if (world.tokens.has(e)) return true;
+  if (world.tokens.size >= world.tokenCap) return false;
+  world.tokens.add(e);
+  return true;
 };
-world.releaseToken = (e) => { if (world.token === e) world.token = null; };
+world.releaseToken = (e) => { world.tokens.delete(e); };
 
 world.spawnEnemy = (type, x, y) => {
   const e = new Enemy(type, x, y, world.depth, world.rng);
@@ -301,7 +305,6 @@ world.castElement = (caster, el, c) => {
   const p = caster;
   audio.play('cast');
   vfx.cast(world, el.key, p.x, p.y, p.dirAngle);
-  p.iframes = Math.max(p.iframes, 0.15);
   const tierMul = 1 + (p.tier - 1) * 0.3;
   const dmg = c.dmg * tierMul;
   const a = p.dirAngle;
@@ -401,9 +404,9 @@ world.offerBoons = () => {
   }
 
   if (!rewardMoment) {
-    // off-beat clears pay out instead of opening a screen
+    // off-beat clears pay out instead of opening a screen (no free healing:
+    // health is a real resource in a Hades-shaped run)
     world.embersEarned += 12;
-    p.hp = Math.min(p.maxHp, p.hp + 6);
     world.toast = { text: '+12 EMBERS', color: '#ffcf6d', t: 2 };
     openNextDoors();
     return;
@@ -496,6 +499,7 @@ function newRun(heroId = 'ember') {
   world.dead = false;
   world.choice = null;
   world.paused = false;
+  world.tokens.clear();
   world.token = null;
   world.hitstop = 0;
   world.slowmo = 0;
