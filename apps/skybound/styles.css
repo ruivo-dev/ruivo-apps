@@ -355,25 +355,48 @@ html.touch #touch-controls { display: flex; }
   box-shadow: 2px 2px 0 var(--ink);
 }
 
-/* Portrait phones: nudge the player to rotate. CSS-only, coarse pointers. */
+/* Portrait phones: a full-screen rotate gate while playing (ORCHESTRATOR R4
+   polish). Menu/results stay usable in portrait; the fight itself needs the
+   wide screen, so HUD/touch controls step aside and this poster covers the
+   viewport until the phone is turned. */
 #rotate-hint { display: none; }
 @media (orientation: portrait) and (pointer: coarse) {
-  #rotate-hint {
-    display: block;
-    position: absolute;
-    left: 50%;
-    bottom: 6px;
-    transform: translateX(-50%);
-    z-index: 8;
-    background: var(--ink);
-    color: var(--yellow);
-    border: 2px solid var(--paper);
-    font-size: 10px;
-    font-weight: 900;
-    letter-spacing: 0.12em;
-    padding: 5px 10px;
-    white-space: nowrap;
-    pointer-events: none;
+  body[data-state="playing"] #touch-controls,
+  body[data-state="playing"] #hud { display: none; }
+  body[data-state="playing"] #rotate-hint {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 30px;
+    line-height: 1.05;
+    letter-spacing: 0.02em;
+    text-align: center;
+    text-transform: uppercase;
+    padding: 24px;
+    background-image:
+      radial-gradient(circle at 50% 42%, rgba(255, 207, 31, 0.55) 0 150px, transparent 151px),
+      var(--paper-tex);
+  }
+  body[data-state="playing"] #rotate-hint::after {
+    content: "Turn your phone sideways for the full street fight.";
+    font-family: var(--font);
+    font-size: 15px;
+    font-weight: 800;
+    text-transform: none;
+    letter-spacing: 0;
+    max-width: 260px;
+    border: 3px solid var(--ink);
+    background: var(--white);
+    box-shadow: 4px 4px 0 var(--ink);
+    padding: 10px 14px;
   }
 }
 

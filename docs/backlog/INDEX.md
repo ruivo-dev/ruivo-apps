@@ -130,8 +130,8 @@ Updated: 2026-12-22 · 129 items
 | SB-054 | WS-SKY | Arcade strip (main flow): one mode, one goal, 3-element HUD, simple results | done | sb54-strip |
 | SB-055 | WS-SKY | Arcade trim (world): one tight ring line, boss arena, fewer distractions | done | sb55-trim |
 | SB-056 | WS-SKY | Controls final simplification: 3 verbs, no assist selector, one scheme everywhere | done | sb56-controls |
-| SB-057 | WS-SKY | Street brawler sim core: game.js combat, waves, boss + Node tests | todo | null |
-| SB-058 | WS-SKY | Street brawler art: procedural comic Nova, thugs, boss + run/punch animation | todo | null |
-| SB-059 | WS-SKY | Street brawler world + juice: comic street renderer (street.js) and FX (fx.js) | in-review | sb59-world |
-| SB-060 | WS-SKY | Street brawler shell: comic cover HTML/CSS, touch HUD, meta.js + audio.js | todo | null |
+| SB-057 | WS-SKY | Street brawler sim core: game.js combat, waves, boss + Node tests | done | sb57-sim |
+| SB-058 | WS-SKY | Street brawler art: procedural comic Nova, thugs, boss + run/punch animation | done | sb58-art |
+| SB-059 | WS-SKY | Street brawler world + juice: comic street renderer (street.js) and FX (fx.js) | done | sb59-world |
+| SB-060 | WS-SKY | Street brawler shell: comic cover HTML/CSS, touch HUD, meta.js + audio.js | done | sb60-shell |
 | SB-061 | WS-SKY | Street brawler integration: main.js wiring, cleanup, 2.0.0 release + deploy | claimed | orchestrator |

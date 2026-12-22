@@ -6,7 +6,55 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-21 · Current version: **1.0.0** (arcade release, deploying to `main`)
+Last updated: 2026-12-22 · Current version: **2.0.0** (STREET BRAWLER rebuild, deploying to `main`)
+
+## 🥊 v2.0.0 — STREET BRAWLER (2026-12-22)
+
+User verdict on 1.0.0: the flying game is not decent — the hero just flapped
+its legs, the screen was unreadable, the gameplay was the wrong thing.
+Chosen replacement: a **side-scrolling comic-ink beat-'em-up** in the same
+`/skybound/` slot. Flight code deleted (`hero.js`, `hero-model.js`,
+`world.js`, `post.js`, Three.js vendors, GLB hero assets). New spec:
+[skybound-brawler.md](skybound-brawler.md).
+
+- **SB-057 sim core** — `game.js` (pure, deterministic, seeded): lock-on
+  lanes `x 0..6760`, `z 0..100`; 3-hit jab→cross→uppercut chain; dash with
+  0.26 s i-frames; grunts / bottle throwers / super-armor bruisers; four
+  arenas with waves, clear → GO → walk to the next street; boss **The
+  Warden** (slam, charge into wall-stagger, uppercut stagger, phase 2 at
+  50% HP with shockwaves); combo/score/KO/clear/time bonuses under the API
+  cap; all contract events. 22/22 Node tests (`test/game.test.mjs`).
+- **SB-058 art** — `art.js`: procedural Canvas vector comic art. Nova
+  (blue suit, yellow cape, red gloves/boots, ink outline) with grounded
+  run cycle and keyed jab/cross/uppercut/dash/hurt/down/win; grunt (bandana
+  + green jacket), thrower (purple hoodie + bottles), bruiser (huge
+  shoulders + tank), boss Warden (navy/gold armor, phase-2 cracks); every
+  state incl. spawn, wind-up telegraph, launched, down, getup, dead,
+  charge, stagger. Contact sheet reviewed (`art-sheet.png`).
+- **SB-059 street + FX** — `street.js`: 1280×720 comic street across four
+  arenas (5th & Hero / Market Street / The Docks / City Hall) with
+  parallax sunset, ink storefronts, signs, lamps, trees, crane, water,
+  city hall columns + banners; calm walk band `y 474..624`; pre-rendered
+  layers. `fx.js`: POW/BAM/THWACK/SOCK starbursts, KO bursts, dust,
+  shards, dash afterimages, boss slam/charge/shock FX, win confetti,
+  reduced-motion + high-contrast aware.
+- **SB-060 shell** — `index.html`, `styles.css`, `meta.js`, `audio.js`:
+  bold comic-cover menu (SKYBOUND / STREET BRAWLER, No. 12, 25¢, NOVA
+  burst, hero code), live attract scene behind it, compact HUD (NOVA HP,
+  pause, SCORE, TIME, combo, boss HP, GO→), touch stick + STRIKE/DASH,
+  pause/settings/results panels, portrait rotate gate, 3 settings (mute,
+  reduced motion, high contrast), WebAudio-only SFX + ~118 BPM arcade
+  music loop, simplified meta (kept `dailySeed`).
+- **SB-061 integration** — new `main.js`: fixed-step loop, 8-way keyboard /
+  pad / touch input, camera follow in travel gaps, z-sorted render with
+  street → fighters → projectiles → FX → foreground → overlay, HUD sync,
+  event→sound/FX/banner mapping, daily leaderboard (`net.js` kept),
+  results/best/AGAIN, pause, attract mode. 23/23 CDP desktop+mobile checks,
+  zero console errors.
+
+### Retrospective note
+v0.4–v1.0 (flight) is preserved in git history and below; it is no longer
+shipped. Same app slot, new game.
 
 ## 🚀 v1.0.0 — arcade release (2026-12-21)
 

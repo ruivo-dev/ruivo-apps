@@ -1,3 +1,8 @@
+> **STATUS (2026-12-22): superseded by SKYBOUND 2.0 — STREET BRAWLER.**
+> The flight game described below (v0.1–v1.0) has been retired and its code
+> deleted. The active design + frozen contracts are in
+> [skybound-brawler.md](skybound-brawler.md). This file is kept for history.
+
 # SKYBOUND — design & module contracts
 
 A browser GOTY candidate: you are Nova, a kid with a rocket-cape who flies

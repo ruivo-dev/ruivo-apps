@@ -3,6 +3,21 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## SKYBOUND 2.0.0 — STREET BRAWLER (2026-12-22)
+
+- Complete game replacement: the flying ring-chaser is retired. SKYBOUND is
+  now a side-scrolling comic-ink beat-'em-up.
+- Grounded Nova with a real run cycle and a 3-hit jab → cross → uppercut
+  combo; dash with i-frames; grunts, bottle throwers, armored bruisers.
+- Four arenas (5th & Hero, Market Street, The Docks, City Hall) with waves,
+  GO travel and the two-phase boss The Warden (slam, charge, wall stagger,
+  phase-2 shockwaves).
+- Comic-cover menu, compact HUD, touch landscape controls + portrait rotate
+  gate, POW/BAM hit bursts, arcade synth soundtrack, daily leaderboard kept.
+- Three verbs on every device: Move (WASD/arrows/stick/touch), Strike
+  (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
+  every flight system.
+
 ## Abyssfall 0.5.0 — 2026-12-21
 
 - Casino layer (CF-021): marquee bulbs, BIG/MEGA/COLOSSAL win tiers with
