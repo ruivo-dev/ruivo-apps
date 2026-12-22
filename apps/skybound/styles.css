@@ -145,6 +145,8 @@ button:focus-visible, input:focus-visible, a:focus-visible {
 
 /* Pause button: comic chip, always reachable while playing. */
 #pause-btn {
+  position: relative;
+  z-index: 3;
   pointer-events: auto;
   min-width: 48px;
   min-height: 48px;
@@ -162,7 +164,8 @@ button:focus-visible, input:focus-visible, a:focus-visible {
 /* Boss bar: top-centre ink plate with a yellow fill. */
 #boss-hud {
   position: absolute;
-  top: 0;
+  z-index: 1;
+  top: 2%;
   left: 50%;
   transform: translateX(-50%);
   width: min(36cqw, 460px);
@@ -265,6 +268,8 @@ button:focus-visible, input:focus-visible, a:focus-visible {
   from { transform: rotate(-2deg) translateX(-4px); }
   to { transform: rotate(-2deg) translateX(7px); }
 }
+/* On touch devices the GO arrow lifts clear of the STRIKE/DASH cluster. */
+html.touch #go-arrow { bottom: 27%; }
 
 /* ================= Touch controls ================= */
 /* Visible only when main.js puts .touch on <html>. Targets are >= 44px
@@ -395,7 +400,7 @@ html.touch #touch-controls { display: flex; }
     "actions online"
     "legend legend";
   gap: 1.1cqw 1.8cqw;
-  padding: 1.9cqw 2.1cqw 1.7cqw;
+  padding: 1.9cqw 2.1cqw 0;
   pointer-events: none;
 }
 
@@ -514,10 +519,10 @@ html.touch #touch-controls { display: flex; }
 .nova-burst i {
   font-style: normal;
   font-weight: 900;
-  font-size: clamp(8px, 1cqw, 14px);
-  line-height: 1.1;
+  font-size: clamp(8px, 0.92cqw, 13px);
+  line-height: 1.12;
   color: var(--ink);
-  max-width: 72%;
+  max-width: 56%;
   margin-top: 3px;
 }
 
@@ -537,7 +542,9 @@ html.touch #touch-controls { display: flex; }
   text-transform: uppercase;
   color: var(--red);
   -webkit-text-stroke: 2px var(--ink);
-  text-shadow: 3px 3px 0 var(--ink), 6px 6px 0 rgba(23, 19, 16, 0.35);
+  text-shadow: 3px 3px 0 var(--ink), 6px 6px 0 rgba(23, 19, 16, 0.35),
+    -2px -2px 0 rgba(247, 239, 220, 0.9), 2px -2px 0 rgba(247, 239, 220, 0.9),
+    -2px 2px 0 rgba(247, 239, 220, 0.9);
   transform: rotate(-1.6deg);
   transform-origin: left center;
 }
@@ -556,6 +563,7 @@ html.touch #touch-controls { display: flex; }
 }
 
 /* Results box (inside .cover-middle, toggled by main.js). */
+#results:not([hidden]) { display: inline-block; }
 #results {
   margin-top: 1cqw;
   max-width: 38cqw;
@@ -817,12 +825,16 @@ html.touch #touch-controls { display: flex; }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5cqw 1.3cqw;
+  gap: 0.45cqw 1.05cqw;
+  /* Flush to the stage foot and both side edges, like a cover footer. */
+  margin: 0 -2.1cqw;
   background: var(--ink);
   color: var(--paper);
   border: 3px solid var(--ink);
-  box-shadow: 5px 5px 0 rgba(23, 19, 16, 0.4);
-  padding: 0.65cqw 1cqw;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  padding: 0.65cqw 1.1cqw;
   pointer-events: none;
 }
 .legend .ctrl {
@@ -853,6 +865,7 @@ html.touch #touch-controls { display: flex; }
 }
 #version-note {
   margin: 0 0 0 auto;
+  white-space: nowrap;
   font-size: clamp(10px, 1.05cqw, 14px);
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -1019,7 +1032,8 @@ body[data-contrast="high"] .panel-small {
 
 /* ================= Short landscape (phones held sideways) ================= */
 @media (orientation: landscape) and (max-height: 540px) {
-  .panel.cover { gap: 0.7cqw 1.4cqw; padding: 1.2cqw 1.6cqw 1.1cqw; }
+  .panel.cover { gap: 0.7cqw 1.4cqw; padding: 1.2cqw 1.6cqw 0; }
+  .legend { margin: 0 -1.6cqw; }
   .masthead { padding: 0.6cqw 1cqw 0.8cqw; }
   .logo { font-size: clamp(30px, 7cqw, 72px); }
   .subtitle-banner { font-size: clamp(13px, 2.2cqw, 24px); margin-top: 0.5cqw; }
@@ -1034,6 +1048,8 @@ body[data-contrast="high"] .panel-small {
   #play-btn { min-height: 48px; font-size: clamp(17px, 2.1cqw, 26px); padding: 0.55cqw 1.3cqw 0.45cqw; }
   .legend { padding: 0.45cqw 0.8cqw; }
   .hud-box { padding: 0.3cqw 0.55cqw; }
+  /* Boss bar drops below the HP/score row so it never covers the pause chip. */
+  #boss-hud { top: 56px; width: min(48cqw, 360px); }
 }
 
 /* ================= Portrait phones =================
@@ -1070,40 +1086,46 @@ body[data-contrast="high"] .panel-small {
   #score { font-size: 17px; }
   #timer { font-size: 14px; }
   #pause-btn { min-width: 44px; min-height: 44px; font-size: 14px; }
-  #boss-hud { width: 52%; padding: 5px 7px 6px; }
+  /* Boss bar drops below the HP/score row and HP/pause take the top row. */
+  #boss-hud { top: 54px; width: 56%; padding: 5px 7px 6px; }
   .boss-name { font-size: 12px; }
   #boss-phase { font-size: 8px; }
   .boss-bar { height: 9px; }
-  #combo { top: 56px; right: 8px; font-size: 14px; padding: 4px 8px 3px; }
+  #combo { top: 100px; right: 8px; font-size: 14px; padding: 4px 8px 3px; }
   .wave-banner, #wave-banner { font-size: 26px; top: 44%; }
-  #go-arrow { font-size: 16px; bottom: 24%; padding: 5px 10px 4px; }
+  #go-arrow { font-size: 16px; bottom: 52%; padding: 5px 10px 4px; }
 
   #touch-controls { padding: 0 12px 14px; }
   #stick { width: 92px; }
   #strike-btn { width: 72px; height: 72px; font-size: 14px; }
   #dash-btn { width: 62px; height: 62px; font-size: 12px; margin-bottom: 14px; }
 
-  /* Cover stacks below the canvas. */
+  /* Cover stacks below the canvas. min-width:0 stops wide nowrap content
+     (legend, CTA row) from forcing the column past the viewport. */
+  #stage > *, .panel.cover > *, .cover-middle, .cover-actions > * { min-width: 0; }
   #overlay { position: relative; inset: auto; flex: 1; }
   .panel.cover {
     display: flex;
     flex-direction: column;
     gap: 14px;
     height: auto;
+    width: 100%;
     padding: 18px 14px 20px;
   }
-  .masthead { order: 1; width: 100%; max-width: none; padding: 10px 12px 26px; box-shadow: 5px 5px 0 var(--ink); }
+  .masthead { order: 1; width: 100%; max-width: none; padding: 10px 12px 12px; box-shadow: 5px 5px 0 var(--ink); }
   .mast-topline { gap: 8px; }
-  .logo { font-size: 54px; }
+  .approved-chip { letter-spacing: 0.08em; }
+  .logo { font-size: 50px; }
   .subtitle-banner { font-size: 19px; margin-top: 8px; padding: 4px 12px 3px; }
   .cover-tagline { font-size: 11px; margin: 10px 0 0 2%; padding: 4px 8px; }
-  .nova-burst { width: 88px; top: -16px; right: 4px; }
+  /* Burst sits beside the logo, clear of the masthead topline. */
+  .nova-burst { width: 84px; top: 30px; right: -12px; }
   .nova-burst b { font-size: 17px; }
   .nova-burst i { font-size: 8px; }
 
   .cover-middle { order: 2; max-width: none; }
   #overlay-title { font-size: 35px; margin-bottom: 8px; }
-  #overlay-text { font-size: 14px; padding: 8px 10px; max-width: none; }
+  #overlay-text { font-size: 14px; padding: 8px 10px; max-width: 100%; }
   #results { max-width: none; margin-top: 12px; padding: 12px 14px; box-shadow: 5px 5px 0 var(--ink); }
   #res-score { font-size: 42px; }
   #res-best { font-size: 17px; }
@@ -1113,8 +1135,8 @@ body[data-contrast="high"] .panel-small {
   #play-btn { flex: 1; min-height: 58px; font-size: 24px; padding: 13px 10px 11px; }
   #to-menu-btn, #settings-btn { min-height: 52px; font-size: 14px; padding: 8px 12px 7px; box-shadow: 3px 3px 0 var(--ink); }
 
-  .legend { order: 4; gap: 8px 14px; padding: 10px 12px; box-shadow: 4px 4px 0 rgba(23, 19, 16, 0.4); }
-  .legend .ctrl { font-size: 12px; gap: 4px; }
+  .legend { order: 4; margin: 0; border: 3px solid var(--ink); gap: 6px 10px; padding: 8px 10px; }
+  .legend .ctrl { font-size: 11px; gap: 4px; max-width: 100%; }
   .legend kbd { padding: 2px 6px; }
   #version-note { margin: 0; width: 100%; font-size: 11px; }
 
