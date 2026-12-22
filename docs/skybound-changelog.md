@@ -6,7 +6,7 @@ file on every merge/release. Release versions live in
 deploy. Design: [skybound-design.md](skybound-design.md) ·
 Backlog: [INDEX.md](backlog/INDEX.md) (filter `SB-*`).
 
-Last updated: 2026-12-22 · Current version: **2.0.0** (STREET BRAWLER rebuild, deploying to `main`)
+Last updated: 2026-12-22 · Current version: **2.0.0** (STREET BRAWLER rebuild, **live** at apps.ruivo.dev/skybound)
 
 ## 🥊 v2.0.0 — STREET BRAWLER (2026-12-22)
 
@@ -49,8 +49,12 @@ Chosen replacement: a **side-scrolling comic-ink beat-'em-up** in the same
   pad / touch input, camera follow in travel gaps, z-sorted render with
   street → fighters → projectiles → FX → foreground → overlay, HUD sync,
   event→sound/FX/banner mapping, daily leaderboard (`net.js` kept),
-  results/best/AGAIN, pause, attract mode. 23/23 CDP desktop+mobile checks,
-  zero console errors.
+  results/best/AGAIN, pause, attract mode; portrait phones get a full-screen
+  rotate gate that freezes the sim. Flight code deleted (no Three.js).
+  35/35 sim tests (worker 22 + contract 13), 24/24 CDP checks desktop +
+  mobile landscape/portrait, zero console errors. **Live**: Pages run
+  `51144284984`, `SKYBOUND_VERSION = "2.0.0"`.
+- Portal card refreshed: "Comic brawler" / new thumbnail (`portal/shots/skybound.webp`).
 
 ### Retrospective note
 v0.4–v1.0 (flight) is preserved in git history and below; it is no longer
