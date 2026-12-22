@@ -39,11 +39,13 @@ function pen(g, layer) {
 }
 
 // A shaped light pool: solid warm core, one 50% ring, Bayer only at the rim.
-function lightPool(p, cx, cy, rx, ry, core, edge) {
+// `allow` keeps the pool on the real floor instead of spilling over walls.
+function lightPool(p, cx, cy, rx, ry, core, edge, allow) {
   for (let dy = -ry; dy <= ry; dy++) {
     for (let dx = -rx; dx <= rx; dx++) {
       const d = (dx * dx) / (rx * rx + 0.001) + (dy * dy) / (ry * ry + 0.001);
       if (d > 1) continue;
+      if (allow && !allow(cx + dx, cy + dy)) continue;
       if (d < 0.5) p(cx + dx, cy + dy, 1, 1, core);
       else if (d < 0.78) { if (((dx + dy) & 1) === 0) p(cx + dx, cy + dy, 1, 1, core); }
       else if (bayer(cx + dx, cy + dy) < (1 - d) * 4) p(cx + dx, cy + dy, 1, 1, edge);
@@ -90,7 +92,7 @@ export const REGION_THEME = {
     water: { base: 'fox1', deep: 'night2', glint: 'fox4', foam: 'fox2' },
     landmark: 'bamboo_grove',
     fg: 'bamboo_frame',
-    pool: ['amber1', 'amber3', 'fox2'],
+    pool: ['fox0', 'amber1', 'amber2'],
     sky: ['night0', 'night1', 'night2', 'fox0', 'fox1', 'night2', 'night0'],
     petals: ['fox3', 'fox2', 'petal3'],
     motes: ['fox3', 'amber3', 'fox4'],
@@ -102,7 +104,7 @@ export const REGION_THEME = {
     water: { base: 'night1', deep: 'night0', glint: 'steel2', foam: 'steel1' },
     landmark: 'inkfall',
     fg: 'ink_reeds',
-    pool: ['steel0', 'amber1', 'fox1'],
+    pool: ['steel0', 'amber1', 'amber2'],
     sky: ['night0', 'night1', 'night2', 'steel0', 'fox0', 'night2', 'night0'],
     petals: ['steel2', 'steel3', 'fox3'],
     motes: ['steel2', 'fox2', 'steel1'],
@@ -114,8 +116,8 @@ export const REGION_THEME = {
     water: { base: 'steel1', deep: 'night2', glint: 'steel4', foam: 'steel2' },
     landmark: 'mirror_disc',
     fg: 'mirror_drape',
-    pool: ['petal1', 'petal2', 'amber2'],
-    sky: ['night0', 'night1', 'night2', 'steel0', 'petal1', 'night2', 'night0'],
+    pool: ['petal0', 'petal2', 'petal3'],
+    sky: ['night0', 'night1', 'night2', 'steel0', 'steel1', 'night2', 'night0'],
     petals: ['petal4', 'petal3', 'steel3'],
     motes: ['petal3', 'steel3', 'amber3'],
     ambient: 'sakura_drift',
@@ -616,12 +618,17 @@ function paintPools(p, g, room, layer, theme, centre, ox, oy) {
   if (room.checkpoint) anchors.push([room.checkpoint.at[0] + 0.5, room.checkpoint.at[1] + 0.5, 26, 10]);
   if (!anchors.length) anchors.push([centre.x, centre.y + 2, 30, 12]);
   const pools = [];
+  const allow = (X, Y) => {
+    const tx = Math.round(((X - ox) / 16 + (Y - oy - 8) / 8) / 2);
+    const ty = Math.round(((Y - oy - 8) / 8 - (X - ox) / 16) / 2);
+    return isFloorChar(groundAt(room, layer, tx, ty));
+  };
   for (let i = 0; i < anchors.length; i++) {
     const [tx, ty, rx, ry] = anchors[i];
     if (!isFloorChar(groundAt(room, layer, Math.round(tx), Math.round(ty)))) continue;
     const q = plateXY(ox, oy, tx, ty);
-    lightPool(p, q.x, q.y, rx + 8, ry + 5, theme.pool[1], theme.pool[0]);
-    lightPool(p, q.x - 2, q.y - 1, rx * 0.5, ry * 0.5, theme.pool[2], theme.pool[1]);
+    lightPool(p, q.x, q.y, rx + 8, ry + 5, theme.pool[1], theme.pool[0], allow);
+    lightPool(p, q.x - 2, q.y - 1, rx * 0.5, ry * 0.5, theme.pool[2], theme.pool[1], allow);
     pools.push({ x: q.x, y: q.y, rx, ry, i });
   }
   return pools;
