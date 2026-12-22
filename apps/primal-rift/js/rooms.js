@@ -173,7 +173,7 @@ function enemyPool(depth) {
 
 function makeWave(depth, rng, w) {
   const pool = enemyPool(depth);
-  const count = clamp(2 + Math.floor(depth * 0.8) + w, 2, 7);
+  const count = clamp(2 + Math.floor(depth * 0.8) + w, 2, 8);
   const list = [];
   for (let i = 0; i < count; i++) list.push(rng.pick(pool));
   return list;
@@ -707,7 +707,7 @@ export class Chamber {
     const p = world.player;
     let rerollBoons = false;
     if (opt.id === 'heal' && p) {
-      const amt = Math.round(p.maxHp * 0.3);
+      const amt = Math.round(p.maxHp * 0.22);
       p.hp = Math.min(p.maxHp, p.hp + amt);
     } else if (opt.id === 'vitality' && p) {
       p.maxHp += 8;

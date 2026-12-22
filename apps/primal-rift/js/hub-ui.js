@@ -681,8 +681,22 @@ function drawOptions(ctx, state, t) {
   });
 }
 
-function drawPact(ctx, state, t) {
-  const ids = state.pacts || [];
+function drawIntro(ctx, state, meta, t) {
+  const pulse = 0.65 + Math.sin(t * 2.2) * 0.35;
+  text(ctx, 'PRIMAL RIFT', SW / 2, 280, 72, '#f0e6cc', 'center');
+  text(ctx, 'THE THRESHOLD', SW / 2, 340, 15, '#8c98b8', 'center', '600');
+
+  ctx.globalAlpha = 0.55 + pulse * 0.45;
+  text(ctx, 'PRESS R TO DESCEND', SW / 2, 520, 28, '#ffcf6d', 'center');
+  ctx.globalAlpha = 1;
+
+  text(ctx, 'WASD MOVE   ·   J ATTACK   ·   K CAST   ·   SPACE DASH', SW / 2, 640, 12, '#9aa8c8', 'center', '500');
+  text(ctx, 'E SPECIAL   ·   Q ULTIMATE   ·   ESC PAUSE', SW / 2, 668, 12, '#9aa8c8', 'center', '500');
+  text(ctx, 'AFTER YOUR FIRST DESCENT, EMBERS BUY PERMANENT SIGILS HERE', SW / 2, 730, 12, '#6c7893', 'center', '500');
+  text(ctx, 'TAB SWITCHES TABS   ·   J CONFIRM   ·   ESC BACK', SW / 2, 762, 11, '#5a6888', 'center', '500');
+}
+
+function drawPact(ctx, state, t) {  const ids = state.pacts || [];
   const heat = pactHeat(ids);
   const mult = pactMultiplier(heat);
 
@@ -816,6 +830,15 @@ export function drawHub(ctx, state, hub, world, time) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   drawBackdrop(ctx, state, t);
+
+  // First visit: a title screen, not a wall of Sigils.
+  if (!meta.runs && !meta.embers) {
+    drawIntro(ctx, state, meta, t);
+    drawToast(ctx, state);
+    ctx.restore();
+    return;
+  }
+
   drawHeader(ctx, state, meta, t);
   drawTabs(ctx, state, t);
   if (state.tab === 3) drawPact(ctx, state, t);

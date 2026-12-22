@@ -208,11 +208,11 @@ export class Enemy {
       ^ Math.imul(depth | 0, 83492791)) >>> 0);
     const r = this.rng;
 
-    this.maxHp = Math.round(d.hp * (1 + (depth - 1) * 0.22));
+    this.maxHp = Math.round(d.hp * (1 + (depth - 1) * 0.3));
     this.hp = this.maxHp;
     this.maxPoise = d.poise;
     this.poise = d.poise;
-    this.dmg = d.dmg * (1 + (depth - 1) * 0.12);
+    this.dmg = d.dmg * (1 + (depth - 1) * 0.18);
     this.speed = d.speed;
     this.st = 'chase';
     this.t = 0;

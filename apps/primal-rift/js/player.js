@@ -419,7 +419,7 @@ export class Player {
     this.dash.dx = Math.cos(a) * 260;
     this.dash.dy = Math.sin(a) * 260;
     this.dash.hit = new Set();
-    this.iframes = Math.max(this.iframes, 0.2);
+    this.iframes = Math.max(this.iframes, 0.15);
     this.dirAngle = a;
     this.trail.push({ x: this.x, y: this.y, life: 0.22, max: 0.22 });
     const f = this.evoFlags || {};
