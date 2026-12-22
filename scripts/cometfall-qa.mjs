@@ -176,6 +176,17 @@ if (opts.stage) {
 } else {
   await shot("title");
   if (!opts.daily && !opts.gate) {
+    // The offline shell must register (PWA installability on the Deck).
+    const sw = await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) return { supported: false };
+      const reg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((r) => setTimeout(() => r(null), 5000)),
+      ]);
+      return { supported: true, active: Boolean(reg?.active) };
+    });
+    console.log(JSON.stringify({ serviceWorker: sw }));
+    if (!sw.active) errors.push("service worker did not activate");
     // Release ledger: opens from the title, shows the version, closes on Escape.
     await page.click("#log-btn");
     await page.waitForTimeout(500);

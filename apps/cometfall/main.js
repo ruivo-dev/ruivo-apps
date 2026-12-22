@@ -182,6 +182,12 @@ function boot() {
 
   // Expose a tiny handle for QA and the console; harmless in production.
   window.cometfall = { game, view, save, ui, audio };
+
+  // Offline shell + installable app (Steam Deck, phones). Network-first, so
+  // the dev server still wins while it is reachable.
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
 }
 
 try {

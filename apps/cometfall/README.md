@@ -85,6 +85,22 @@ You can also open the live URL (`https://apps.ruivo.dev/cometfall/`) on the
 Deck to test the deployed build. The game is a single 2D canvas, so it is light
 on the Deck's hardware.
 
+### Install it as an app (no executable needed)
+
+Abyssfall is a PWA (`manifest.webmanifest` + an offline service worker), so on
+the Deck it can launch from an icon instead of a browser tab:
+
+1. In desktop mode, open the live URL in Chrome/Chromium (Firefox on Linux does
+   not install PWAs).
+2. Use the install icon in the address bar (or menu -> *Install Abyssfall*).
+3. It runs in its own window, gets a launcher icon and keeps working offline
+   after the first load.
+4. To reach it from gaming mode, add its `.desktop` entry (usually under
+   `~/.local/share/applications/`) with Steam's *Add a Non-Steam Game*.
+
+A true native binary (a Tauri AppImage) is possible, but it needs a Linux/Rust
+build pipeline; the PWA covers the Deck without one.
+
 ## Test
 
 ```sh
