@@ -220,11 +220,9 @@ import { CHARMS, SHARDS, SOCKET_RULE } from '../js/content/charms.js';
 import { TALISMANS } from '../js/content/talismans.js';
 import { SHRINE_SINKS, BOSS_DROPS, MINI_BOSS_DROPS, SECRET_REWARDS, PETAL_SOURCES, PETAL_POLICY, KEY_ITEMS } from '../js/content/loot.js';
 import { curveTable } from '../js/content/curve.js';
-import { DIALOGUE, SPEAKERS, KIKU_BARKS, QUEST_HOOKS, validateAllDialogues } from '../js/content/dialogue.js';
-import { HUB_NPCS } from '../js/content/npcs.js';
+import { DIALOGUE, SPEAKERS, validateAllDialogues } from '../js/content/dialogue.js';
 import { BOSSES, BOSS_ORDER, MINI_BOSSES } from '../js/content/bosses.js';
 import * as progress from '../js/systems/progress.js';
-import { allQuests } from '../js/systems/quests.js';
 
 // ---------------------------------------------------------------------------
 // Palette and helpers
@@ -262,7 +260,7 @@ const state = {
   regionId: 'shrine',
   roomId: null,
   layer: 'living',
-  dialogueId: 'prologue_missing_moon',
+  dialogueId: 'cold_open',
   nodeId: null,
   typed: 0,
   flags: {},
@@ -607,15 +605,7 @@ function currentDialogue() {
 }
 
 function renderDialogueList() {
-  const groups = {
-    story: [], hub: [], boss: [], other: [],
-  };
-  for (const id of Object.keys(DIALOGUE)) {
-    if (id.startsWith('story_') || id === 'prologue_missing_moon' || id === 'moon_reveal' || id === 'final_choice' || id === 'sanctum_arrival') groups.story.push(id);
-    else if (id.startsWith('forge_') || id.startsWith('altar_') || id.startsWith('gallery_') || id === 'kiku_hub') groups.hub.push(id);
-    else if (id.includes('widow') || id.includes('crane') || id.includes('thief') || id.includes('moon_after')) groups.boss.push(id);
-    else groups.other.push(id);
-  }
+  const groups = { conversations: Object.keys(DIALOGUE) };
   $('#dialogue-list').innerHTML = Object.entries(groups).map(([g, ids]) => ids.length ? `<div class="group">
     <p class="group-title">${g.toUpperCase()}</p>
     ${ids.map((id) => `<button data-dialogue="${id}" class="${id === state.dialogueId ? 'on' : ''}">${esc(id)}</button>`).join('')}
@@ -692,14 +682,16 @@ function chooseDialogue(i) {
 }
 
 function renderQuests() {
-  const quests = allQuests(mock);
-  $('#quest-panel').innerHTML = `<div class="panel"><h3>QUEST HOOKS · MOCK STATE</h3>
-    <table><thead><tr><th>quest</th><th>giver</th><th>stages</th><th>reward</th></tr></thead><tbody>
-    ${quests.map((q) => `<tr><td>${esc(q.name)}${q.optional ? ' <span class="tag">optional</span>' : ''}</td><td>${esc(q.giver)}</td>
-      <td>${q.stages.map((s) => `<span class="tag ${s.done ? 'g' : ''}">${s.done ? 'DONE' : 'OPEN'} · ${esc(s.text)}</span>`).join(' ')}</td>
-      <td class="dim">${esc(JSON.stringify(q.reward))}</td></tr>`).join('')}
+  const fights = REGIONS.flatMap((region) => region.rooms.map((room, i) => ({
+    region, room, i,
+    kind: room.kind,
+  })));
+  $('#quest-panel').innerHTML = `<div class="panel"><h3>3.0 GAUNTLET · ${fights.length} FIGHTS OVER ${REGIONS.length} REGIONS</h3>
+    <table><thead><tr><th>#</th><th>region</th><th>room</th><th>kind</th><th>checkpoint</th></tr></thead><tbody>
+    ${fights.map((f, n) => `<tr><td>${n + 1}</td><td>${esc(f.region.name)}</td><td>${esc(f.room.name)} <span class="dim">${esc(f.room.id)}</span></td>
+      <td><span class="tag ${f.kind === 'boss' ? 'g' : ''}">${esc(f.kind)}</span></td><td class="dim">${esc(f.room.checkpoint?.id ?? '-')}</td></tr>`).join('')}
     </tbody></table>
-    <div class="rowbtns">${Object.keys(QUEST_HOOKS).map((id) => `<span class="tag">${esc(id)}</span>`).join('')}</div>
+    <div class="rowbtns"><span class="tag">4 regions × (3 arenas + 1 mini-boss + 1 boss)</span></div>
   </div>`;
 }
 
@@ -880,51 +872,54 @@ function renderBosses() {
 // ---------------------------------------------------------------------------
 function crossCheck() {
   const rows = [];
-  const roomSecrets = new Set();
   for (const room of Object.values(ROOMS)) {
     if (room.boss && !BOSSES[room.boss]) rows.push([false, `${room.id}: boss "${room.boss}" missing from roster`]);
     if (room.miniBoss && !MINI_BOSSES[room.miniBoss]) rows.push([false, `${room.id}: mini-boss "${room.miniBoss}" missing`]);
-    for (const s of room.secrets ?? []) {
-      roomSecrets.add(s.id);
-      if (!SECRET_REWARDS[s.id]) rows.push([false, `secret "${s.id}" has no SECRET_REWARDS entry`]);
-    }
   }
-  for (const id of Object.keys(SECRET_REWARDS)) if (!roomSecrets.has(id)) rows.push([false, `SECRET_REWARDS "${id}" is not placed in any room`]);
-  for (const c of CHARMS) {
-    if (c.source === 'shrine-shop') continue;
-    if (c.source === 'secret' && Object.values(SECRET_REWARDS).some((r) => r.charm === c.id)) continue;
-    const [kind, id] = c.source.split(':');
-    const drop = kind === 'boss' ? BOSS_DROPS[id] : kind === 'mini-boss' ? MINI_BOSS_DROPS[id] : null;
-    if (!drop || drop.charm !== c.id) rows.push([false, `charm "${c.id}" source "${c.source}" does not drop it`]);
-  }
-  for (const t of TALISMANS) {
-    const drop = Object.values(MINI_BOSS_DROPS).some((d) => d.talisman === t.id);
-    if (!drop) rows.push([false, `talisman "${t.id}" is not unlocked by any mini-boss`]);
-  }
-  if (CHARMS.length !== 12) rows.push([false, `expected 12 charms, found ${CHARMS.length}`]);
   if (TALISMANS.length !== 3) rows.push([false, `expected 3 talismans, found ${TALISMANS.length}`]);
   if (BOSS_ORDER.length !== 4) rows.push([false, `expected 4 bosses, found ${BOSS_ORDER.length}`]);
   for (const region of REGIONS) {
-    const bossRoom = region.rooms.find((r) => r.boss === region.boss);
+    const rooms = region.rooms ?? [];
+    const bossRoom = rooms.find((r) => r.boss === region.boss);
     if (!bossRoom) rows.push([false, `${region.id}: no room hosts boss "${region.boss}"`]);
-    const secretReflection = region.rooms.some((r) => (r.secrets ?? []).some((s) => s.layer === 'reflection'));
-    if (['bamboo', 'inkwell'].includes(region.id) && !secretReflection) rows.push([false, `${region.id}: no Utsushimi-only secret`]);
+    if (rooms.length !== 5) rows.push([false, `${region.id}: expected 5 arena rooms, found ${rooms.length}`]);
+    const arenas = rooms.filter((r) => r.kind === 'arena').length;
+    const minis = rooms.filter((r) => r.kind === 'mini-boss').length;
+    const bosses = rooms.filter((r) => r.kind === 'boss').length;
+    if (arenas !== 3 || minis !== 1 || bosses !== 1) {
+      rows.push([false, `${region.id}: expected 3 arenas + 1 mini-boss + 1 boss, found ${arenas}/${minis}/${bosses}`]);
+    }
+    for (const room of rooms) {
+      if (!room.encounters || !room.encounters.length) rows.push([false, `${room.id}: no encounter`]);
+      if (!room.checkpoint) rows.push([false, `${room.id}: no arena checkpoint`]);
+    }
   }
+  const order = REGIONS.map((r) => r.boss);
+  if (order.join(',') !== BOSS_ORDER.join(',')) {
+    rows.push([false, `region boss order ${order.join(',')} != ${BOSS_ORDER.join(',')}`]);
+  }
+  if (Object.keys(DIALOGUE).length !== 2) rows.push([false, `expected exactly 2 conversations, found ${Object.keys(DIALOGUE).length}`]);
   return rows;
 }
 
-function renderValidation() {
+function validationChecks() {
   const regionRes = validateRegions(REGIONS, { enemyTypes: ENEMY_TYPES });
   const dlgRes = validateAllDialogues();
   const cross = crossCheck();
   const roomCount = Object.keys(ROOMS).length;
+  const regionRooms = REGIONS.flatMap((r) => r.rooms).length;
   const checks = [
     { name: `ROOM_SCHEMA · ${roomCount} rooms across ${REGIONS.length} regions`, ok: regionRes.ok, detail: `${regionRes.errors.length} errors · ${regionRes.warnings.length} warnings` },
-    { name: `DIALOGUE · ${Object.keys(DIALOGUE).length} trees`, ok: dlgRes.ok, detail: `${dlgRes.errors.length} errors` },
-    { name: 'CROSS-REFERENCES · bosses, secrets, charm sources, talismans', ok: cross.length === 0, detail: `${cross.length} errors` },
-    { name: `COUNT · ${REGIONS.flatMap((r) => r.rooms).length} region rooms + 1 hub`, ok: REGIONS.flatMap((r) => r.rooms).length >= 30, detail: REGIONS.map((r) => `${r.id} ${r.rooms.length}`).join(' · ') },
-    { name: `ROSTER · ${CHARMS.length} charms · ${TALISMANS.length} talismans · ${BOSS_ORDER.length} bosses`, ok: CHARMS.length === 12 && TALISMANS.length === 3 && BOSS_ORDER.length === 4, detail: 'KG-018 / KG-020 acceptance' },
+    { name: `DIALOGUE · ${Object.keys(DIALOGUE).length} conversations (cold open + Thief)`, ok: dlgRes.ok && Object.keys(DIALOGUE).length === 2, detail: `${dlgRes.errors.length} errors` },
+    { name: 'CROSS-REFERENCES · arena graph, bosses, checkpoints', ok: cross.length === 0, detail: `${cross.length} errors` },
+    { name: `GAUNTLET · ${regionRooms} fights in 4 regions + 1 hub`, ok: regionRooms === 20, detail: REGIONS.map((r) => `${r.id} ${r.rooms.length}`).join(' · ') },
+    { name: `ROSTER · ${TALISMANS.length} active verbs · ${BOSS_ORDER.length} bosses`, ok: TALISMANS.length === 3 && BOSS_ORDER.length === 4, detail: 'I/O/P verbs and the four keepers' },
   ];
+  return { checks, regionRes, dlgRes, cross };
+}
+
+function renderValidation() {
+  const { checks, regionRes, dlgRes, cross } = validationChecks();
   $('#validation').innerHTML = `<div class="panel"><h3>CHECKS</h3>
     <table><tbody>${checks.map((c) => `<tr><td class="${c.ok ? 'ok' : 'bad'}" style="width:30px">${c.ok ? 'PASS' : 'FAIL'}</td><td>${esc(c.name)}</td><td class="dim">${esc(c.detail)}</td></tr>`).join('')}</tbody></table></div>
     <div class="panel"><h3>SCHEMA &amp; GRAPH ERRORS</h3>${regionRes.errors.length ? `<ul class="clean">${regionRes.errors.map((e) => `<li class="bad">${esc(e)}</li>`).join('')}</ul>` : '<p class="ok">none</p>'}
@@ -991,6 +986,8 @@ window.__lab = {
   setBossPhase(i) { state.bossPhase = Math.max(0, Math.min(i, (BOSSES[state.bossId].arenaStates?.length ?? 1) - 1)); render(); },
   advance() { advanceDialogue(); },
   choose(i) { chooseDialogue(i); },
+  validate: () => validationChecks().checks,
+  autoAll: () => runAutoAll(),
   mock,
   snapshot() {
     return {
@@ -1020,9 +1017,24 @@ if (params.get('room') && ROOMS[params.get('room')]) {
 if (params.get('dialogue') && DIALOGUE[params.get('dialogue')]) state.dialogueId = params.get('dialogue');
 if (params.get('boss') && BOSSES[params.get('boss')]) state.bossId = params.get('boss');
 if (params.get('layer')) state.layer = params.get('layer');
-render();
 
-const manualBoot = params.has('step');
+// ?auto=all: deterministic self-check, no animation frames.
+function runAutoAll() {
+  const { checks } = validationChecks();
+  const rows = checks.map((c) => ({ name: c.name, ok: c.ok, detail: c.detail }));
+  const ok = rows.every((r) => r.ok);
+  window.__auto = { ok, checks: rows };
+  document.title = (ok ? 'PASS' : 'FAIL') + ' auto all';
+  state.tab = 'validation';
+  render();
+  return window.__auto;
+}
+
+const auto = params.get('auto');
+if (auto === 'all') runAutoAll();
+else render();
+
+const manualBoot = params.has('step') || auto === 'all';
 if (!manualBoot) {
   let acc = 0;
   let last = performance.now();

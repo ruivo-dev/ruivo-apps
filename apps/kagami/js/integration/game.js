@@ -1,11 +1,18 @@
-// WS-7 integration: KAGAMI as one game.
+// WS-7 integration: KAGAMI as one game (Flow 3.0).
 //
 // One loop, one input system, one game state. The engine (WS-1) renders, the
 // combat layer (WS-2) owns verbs and bodies, the art pipeline (WS-3) draws,
 // the content modules (WS-4) say what exists, audio (WS-5) plays and UI (WS-6)
-// is the interface. This file only wires them together and owns the story flow:
-// title -> save record -> hub -> four stages -> boss gates, with checkpoints
-// that keep everything.
+// is the interface. This file wires them together and owns the 3.0 flow:
+//
+//   title -> (Continue: Shrine) | (New Game: cold open -> arena)
+//   arena -> 1 of 3 skills -> next arena ... -> mini-boss -> boss
+//   boss -> keystone -> Shrine -> next region ... -> Paper Moon -> THE END
+//
+// Death is a retry of the arena you fell in: full HP and Luster, every skill,
+// petal and unlock kept. The Shrine is a menu (Gate / Mirror / Altar), never a
+// walking level. The HUD is silent: drawHud plus a 2.5 s caption, a keycap
+// when something is in reach, the reward draft, dialogue and menus.
 
 import { IsoRenderer } from '../core/render.js';
 import { createLoop } from '../core/loop.js';
@@ -20,23 +27,27 @@ import { InputBuffer } from '../combat/input.js';
 import { Feel } from '../combat/feel.js';
 import { ComboTracker } from '../combat/combo.js';
 import { Encounter } from '../combat/encounter.js';
-import { TalismanSystem, TALISMANS } from '../combat/talismans.js';
-import { MemoryBuild, draftChoices } from '../combat/memories.js';
+import { TalismanSystem, TALISMANS as COMBAT_TALISMANS } from '../combat/talismans.js';
+import { MemoryBuild, shuffle } from '../combat/memories.js';
 import { WaveDirector, buildWavePlan, applyAffix } from '../combat/waves.js';
-import { MEMORY_BY_ID, MEMORY_TAGS, MEMORY_CAPSTONES, MEMORY_TAG_ORDER, CAPSTONE_AT } from '../content/memories.js';
-import { pacingFor } from '../content/pacing.js';
+import { MEMORY_BY_ID, MEMORY_TAGS } from '../content/memories.js';
 import { ParticleSystem } from '../entities/particles.js';
 import { Rng } from '../entities/rng.js';
 import { ACTIONS } from '../core/constants.js';
 import { ART, drawRoomArt, prewarmArt } from './art.js';
-import { makeRuntimeRoom, buildMapStages, regionOf, stageName } from './rooms.js';
+import {
+  makeRuntimeRoom, GAUNTLET, GAUNTLET_BY_ROOM, fightAt, fightIndexForRoom,
+  regionFights, duelEntries, isGauntletRoom, REGION_BY_ID,
+} from './rooms.js';
 import { createBoss, createArena, isMiniBoss } from './bosses.js';
 import { enemyDefFor } from './enemies.js';
 import { DIALOGUE, SPEAKERS } from '../content/dialogue.js';
-import { ROOMS, CHARM_BY_ID, TALISMAN_BY_ID, BOSSES, MINI_BOSSES } from '../content/index.js';
+import { ROOMS } from '../content/index.js';
 import {
   createProgress, grant, serialize, deserialize, deriveStats, checkpoint as setCheckpoint,
-  defeatBoss, defeatMiniBoss, findSecret, onDeath, equipCharm, equipTalisman,
+  defeatBoss, defeatMiniBoss, onDeath,
+  ALTAR_UPGRADES, altarLevel, altarCost, buyAltar,
+  skillRank, setSkillRank, grantKeystone,
 } from '../systems/progress.js';
 import { createSettingsStore } from '../ui/a11y.js';
 import { createSaveStore, isManualSlot } from '../ui/save.js';
@@ -57,8 +68,6 @@ import { audio } from '../audio/audio.js';
 const U = 32;
 const toTile = (v) => v / U;
 const toUnit = (v) => (v + 0.5) * U;
-
-const OPPOSITE = { north: 'south', south: 'north', east: 'west', west: 'east' };
 
 // Combat hook names -> audio cue names.
 const SFX_MAP = {
@@ -88,24 +97,65 @@ const REGION_AMBIENT = {
   inkwell: 'rgb(50,52,84)',
   sanctum: 'rgb(86,82,120)',
 };
-const CP_LABEL = {
-  hub: 'Courtyard', gate: 'Shrine Gate', bell: 'Bell Pavilion', well: 'Lantern Well',
-  widow_gate: 'Widow Gate', widow_arena: 'Bell Dais', bamboo_landing: 'Bamboo Landing',
-  crane_perch: 'Crane Perch', cloudfall: 'Cloudfall Shrine', crane_gate: 'Crane Gate',
-  crane_arena: 'Ink Sky', ink_stair: 'Ink Stair', ink_mirror: 'Ink Mirror', deep: 'Deep Shrine',
-  thief_gate: 'Thief Gate', thief_arena: 'Mirror Seal', sanctum: 'Sanctum Door',
-  paper_moon: 'Paper Moon', choice: 'Moon Choice',
-};
-const checkpointLabel = (id) => CP_LABEL[id] || String(id || '').replace(/_/g, ' ');
-const TUTORIAL_HINT = {
-  move: 'WASD MOVE · SHIFT DASH · F FLIP',
-  light: 'J LIGHT · K HEAVY',
-  parry: 'L PARRY ON THE GLINT',
-  flip: 'F FLIP THE MIRROR',
-};
+
+// First-time keycap hints: one at a time, once per save, gone when used.
+const TUTORIAL_ORDER = ['dash', 'light', 'parry', 'flip'];
+const TUTORIAL_LABEL = { dash: 'SHIFT DASH', light: 'J STRIKE', parry: 'L PARRY', flip: 'F FLIP' };
+
+// The three verbs that live on I / O / P before any memory is drafted. They
+// ride the existing talisman substrate so the loadout works today; WS-12's
+// active skills slot into the same loadout through MEMORY_BY_ID[id].active.
+const INNATE_SKILLS = [
+  { id: 'innate-petal', name: 'Petal Fan', tag: 'petal', mark: 'petal', talisman: 'blossom', desc: 'A fan of cutting petals.' },
+  { id: 'innate-chain', name: 'Chain Draw', tag: 'ink', mark: 'chain', talisman: 'chain', desc: 'Hook a foe; break its guard.' },
+  { id: 'innate-bell', name: 'Glass Bell', tag: 'bell', mark: 'bell', talisman: 'ward', desc: 'A ring that stuns what crosses it.' },
+];
+const INNATE_BY_ID = Object.fromEntries(INNATE_SKILLS.map((s) => [s.id, s]));
+const TAG_TALISMAN = { petal: 'blossom', ink: 'chain', bell: 'ward', mirror: 'chain' };
+
+// Boss keystones. They are strong upgrade cards, all expressed through the
+// memory effect channel the player already reads.
+const KEYSTONES = [
+  { id: 'moon-heart', name: 'Moon Heart', tag: 'mirror', text: '+10 max HP.', effect: { hp: 10 } },
+  { id: 'deep-mirror', name: 'Deep Mirror', tag: 'ink', text: '+10 max Luster.', effect: { lusterMax: 10 } },
+  { id: 'gold-parry', name: 'Gold Parry', tag: 'bell', text: 'Parry window +2 frames.', effect: { parryWindow: 2 } },
+  { id: 'petal-edge', name: 'Petal Edge', tag: 'petal', text: '+10% damage.', effect: { dmg: 0.1 } },
+  { id: 'bell-ring', name: 'Bell Ring', tag: 'bell', text: 'Parries ring a stunning bell.', effect: { parryRing: { stun: 0.45, radius: 52 } } },
+  { id: 'foxfire-step', name: 'Foxfire Step', tag: 'petal', text: 'Dashes leave a burning wake.', effect: { dashBurn: 4 } },
+  { id: 'mirror-beat', name: 'Mirror Beat', tag: 'mirror', text: 'Parries heal one petal.', effect: { parryHeal: 1 } },
+  { id: 'ink-tide', name: 'Ink Tide', tag: 'ink', text: 'Ink hits leave a slowing pool.', effect: { inkPool: 1 } },
+  { id: 'swift-bloom', name: 'Swift Bloom', tag: 'mirror', text: '+8% attack speed.', effect: { atkSpeed: 0.08 } },
+  { id: 'petal-crown', name: 'Petal Crown', tag: 'petal', text: 'Kills release homing petals.', effect: { killPetals: 3 } },
+  { id: 'moon-thread', name: 'Moon Thread', tag: 'mirror', text: 'Mirror-cancel window +6 frames.', effect: { mirrorWindow: 6 } },
+  { id: 'widow-luck', name: 'Widow Luck', tag: 'bell', text: 'Rank decays slower.', effect: { rankKeep: 0.25 } },
+];
+const KEYSTONE_BY_ID = Object.fromEntries(KEYSTONES.map((k) => [k.id, k]));
+
+// Merge one effect bag into another, matching combat/memories.js rules:
+// numbers add, booleans OR, objects merge (the widest parry ring wins).
+function mergeFx(dst, src) {
+  for (const [k, v] of Object.entries(src || {})) {
+    if (typeof v === 'number') dst[k] = (dst[k] || 0) + v;
+    else if (typeof v === 'boolean') dst[k] = Boolean(dst[k]) || v;
+    else if (v && typeof v === 'object') {
+      if (k === 'parryRing') {
+        const old = dst[k];
+        dst[k] = !old || (v.radius || 0) >= (old.radius || 0) ? { ...v } : old;
+      } else dst[k] = { ...(dst[k] || {}), ...v };
+    } else dst[k] = v;
+  }
+  return dst;
+}
+
+// One line, at most `n` words: reward cards never become paragraphs.
+function shortWords(text, n = 9) {
+  const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  if (words.length <= n) return words.join(' ');
+  return words.slice(0, n).join(' ') + '\u2026';
+}
 
 // Talisman loadout wrapper: the player still presses I/O/P, but which talisman
-// answers is whatever the pause menu assigned to that slot.
+// answers is whatever the Shrine's Mirror page assigned to that slot.
 class LoadoutTalismans extends TalismanSystem {
   constructor(opts, getLoadout) {
     super(opts);
@@ -179,7 +229,7 @@ class Game {
       addSlowmo: (s) => this.feel.request({ slowmo: s }),
       addShake: (n) => this.feel.request({ shake: n }),
       onFlip: (layer) => this.onFlip(layer),
-      onRefused: () => this.toast('NO ROOM TO FLIP'),
+      onRefused: () => audio.sfx('ui_cancel'),
       rng: this.rng,
     };
 
@@ -191,7 +241,7 @@ class Game {
       bounds: { minX: 0, minY: 0, maxX: 1, maxY: 1 },
       solidAt: (x, y, layer) => game.solidAt(x, y, layer),
       flip: () => game.flipWorld(),
-      respawn: (pl) => game.respawn(pl),
+      respawn: () => game.openRetry(),
       hooks: this.hooks,
       feel: this.feel,
       combo: this.combo,
@@ -227,13 +277,17 @@ class Game {
     this.ambient = createAmbient({ rng: this.rng });
 
     this.progress = createProgress();
-    if (!this.progress.buildMemories) this.progress.buildMemories = [];
     this.memoryBuild = new MemoryBuild(this.progress.buildMemories || []);
-    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
+    this.buildFx = {};
+    this.rebuildSkills();
+
     this.draftRng = new Rng(this.seed + 551);
     this.draft = null;
-    this.combatRooms = 0;
-    this.respecCost = 20;
+    this.retry = null;
+    this.deathT = 0;
+    this.deathCounted = false;
+    this.caption = null;
+    this.sealedT = 0;
     this.playtime = 0;
     this.activeSlot = null;
     this.room = null;
@@ -243,18 +297,22 @@ class Game {
     this.activeEncounters = [];
     this.boss = null;
     this.dialogue = null;
-    this.toastMsg = '';
-    this.toastT = 0;
-    this.hint = '';
-    this.hintT = 0;
-    this.cpPrev = null;
-    this.sealedT = 0;
+    this.afterDialogue = null;
+    this.menuOpen = false;
+    this.fight = null;
+    this.fightMode = 'run';
+    this.duelId = null;
+    this.runFightIndex = 0;
+    this.shrineReturn = null;
+    this.shrinePage = 'gate';
+    this.endingT = 0;
     this.musicTrack = null;
     this.musicState = 'explore';
 
     this.scene = 'title';
+    this.musicTrack = 'shrine';
+    this.musicState = 'explore';
     this.titleState = createTitleState(this.seed);
-    this.menuOpen = false;
     this.menu = createMenuController({
       gameState: this.menuGameState(),
       settingsStore: this.settingsStore,
@@ -272,16 +330,11 @@ class Game {
     });
 
     prewarmArt();
-    this.enterRoom('shrine_hub', { at: [13, 16], snap: true });
     this.setupAudioUnlock();
 
     // Dev deep link: ?room=<id>&x=&y=&layer= boots straight into a room.
     const bootRoom = this.params.get('room');
     if (bootRoom && ROOMS[bootRoom]) {
-      if (!this.progress.talismans.length) {
-        grant(this.progress, 'talisman:blossom');
-        this.progress.talismanLoadout = ['blossom', null, null];
-      }
       this.scene = 'play';
       const at = this.params.has('x') ? [Number(this.params.get('x')), Number(this.params.get('y'))] : null;
       this.enterRoom(bootRoom, { at, layer: this.params.get('layer') || 'living', snap: true });
@@ -300,6 +353,10 @@ class Game {
     // Menus and the title read this name; Escape stays 'pause' (back in menus).
     this.input.bind('confirm', 'Enter');
     this.input.bind('confirm', 'NumpadEnter');
+    // Reward draft: 1/2/3 pick a card, arrows + Enter also work.
+    ['Digit1', 'Numpad1'].forEach((c) => this.input.bind('draft1', c));
+    ['Digit2', 'Numpad2'].forEach((c) => this.input.bind('draft2', c));
+    ['Digit3', 'Numpad3'].forEach((c) => this.input.bind('draft3', c));
   }
 
   setupAudioUnlock() {
@@ -351,21 +408,11 @@ class Game {
   // Small helpers
   // -------------------------------------------------------------------------
 
-  toast(text, seconds = 2) {
-    this.toastMsg = text;
-    this.toastT = seconds;
-  }
-
   reducedMotion() {
     const value = this.settingsStore.get().reducedMotion;
     if (value === 'on') return true;
     if (value === 'off') return false;
     return typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }
-
-  showHint(text, seconds = 4) {
-    this.hint = text;
-    this.hintT = seconds;
   }
 
   playSfx(name, opts) {
@@ -411,12 +458,12 @@ class Game {
   }
 
   get region() {
-    return this.roomId ? regionOf(this.roomId) : null;
+    return this.roomId ? ROOMS[this.roomId]?.region || null : null;
   }
 
   get regionId() {
-    const region = this.region;
-    return region ? region.id : 'shrine';
+    const id = this.region;
+    return id || 'shrine';
   }
 
   solidAt(x, y, layer = this.layer) {
@@ -429,27 +476,206 @@ class Game {
   tileY() { return Math.floor(this.player.y / U); }
 
   // -------------------------------------------------------------------------
+  // Skills, ranks, keystones, altar
+  // -------------------------------------------------------------------------
+
+  skillById(id) {
+    if (!id) return null;
+    if (INNATE_BY_ID[id]) return INNATE_BY_ID[id];
+    const m = MEMORY_BY_ID[id];
+    if (!m) return null;
+    return {
+      id: m.id, name: m.name, tag: m.tag, desc: m.desc || m.text,
+      active: Boolean(m.active), mark: MEMORY_TAGS[m.tag]?.mark || 'petal',
+    };
+  }
+
+  skillForSlot(slot) {
+    const id = this.progress.activeLoadout?.[slot];
+    const skill = this.skillById(id);
+    if (!skill) return null;
+    return {
+      ...skill,
+      tagName: MEMORY_TAGS[skill.tag]?.name || skill.tag,
+      tagCol: MEMORY_TAGS[skill.tag]?.col || UI_PAL.sakura1,
+      rank: INNATE_BY_ID[skill.id] ? 1 : skillRank(this.progress, skill.id),
+    };
+  }
+
+  // Keep the combat I/O/P substrate in sync with the Mirror page loadout.
+  syncActiveLoadout() {
+    const load = this.progress.activeLoadout || [null, null, null];
+    this.progress.talismanLoadout = [0, 1, 2].map((i) => {
+      const skill = this.skillById(load[i]);
+      if (!skill) return null;
+      return skill.talisman || TAG_TALISMAN[skill.tag] || 'blossom';
+    });
+  }
+
+  cycleLoadout(slot) {
+    if (slot < 0 || slot > 2) return;
+    const candidates = [
+      ...INNATE_SKILLS.map((s) => s.id),
+      ...this.memoryBuild.ids.filter((id) => MEMORY_BY_ID[id]?.active),
+    ];
+    const current = this.progress.activeLoadout?.[slot] || null;
+    const i = candidates.indexOf(current);
+    const next = candidates.length ? candidates[(i + 1 + candidates.length) % candidates.length] : null;
+    if (!this.progress.activeLoadout) this.progress.activeLoadout = [null, null, null];
+    this.progress.activeLoadout[slot] = next;
+    this.syncActiveLoadout();
+    this.saveProgress();
+  }
+
+  // Extra effects from skill ranks, keystones and the Altar, merged on top of
+  // the memory build (which counts each owned skill once).
+  rankBonuses() {
+    const out = {};
+    for (const id of this.memoryBuild.ids) {
+      const rank = skillRank(this.progress, id);
+      const m = MEMORY_BY_ID[id];
+      if (!m) continue;
+      for (let r = 1; r < rank; r++) mergeFx(out, m.effect);
+    }
+    for (const kid of this.progress.keystones || []) {
+      const k = KEYSTONE_BY_ID[kid];
+      if (k) mergeFx(out, k.effect);
+    }
+    mergeFx(out, { dmg: altarLevel(this.progress, 'skill-power') * 0.1 });
+    return out;
+  }
+
+  rebuildSkills() {
+    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
+    const base = { ...(this.memoryBuild.effects || {}) };
+    this.buildFx = mergeFx(base, this.rankBonuses());
+    this.player.memoryFx = this.buildFx;
+    this.syncDerivedStats();
+  }
+
+  applyMemory(id) {
+    const m = MEMORY_BY_ID[id];
+    if (!m) return false;
+    const owned = this.memoryBuild.has(id);
+    if (!owned) {
+      if (!this.memoryBuild.add(id)) return false;
+    } else {
+      setSkillRank(this.progress, id, skillRank(this.progress, id) + 1);
+    }
+    this.progress.buildMemories = [...this.memoryBuild.ids];
+    this.rebuildSkills();
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + 4);
+    return true;
+  }
+
+  cardFor(id) {
+    const m = MEMORY_BY_ID[id];
+    if (!m) return null;
+    const owned = this.memoryBuild.has(id);
+    const current = owned ? skillRank(this.progress, id) : 0;
+    const next = Math.max(1, Math.min(3, current + 1));
+    return {
+      id, name: m.name, tag: m.tag,
+      tagName: MEMORY_TAGS[m.tag]?.name || m.tag,
+      tagCol: MEMORY_TAGS[m.tag]?.col || UI_PAL.sakura1,
+      mark: MEMORY_TAGS[m.tag]?.mark || 'petal',
+      text: m.desc || m.text,
+      rank: next, maxRank: 3, owned, active: Boolean(m.active), keystone: false,
+    };
+  }
+
+  cardForKeystone(id) {
+    const k = KEYSTONE_BY_ID[id];
+    if (!k) return null;
+    return {
+      id, name: k.name, tag: k.tag,
+      tagName: MEMORY_TAGS[k.tag]?.name || k.tag,
+      tagCol: MEMORY_TAGS[k.tag]?.col || UI_PAL.gold2,
+      mark: MEMORY_TAGS[k.tag]?.mark || 'mirror',
+      text: k.text, rank: 1, maxRank: 1, owned: (this.progress.keystones || []).includes(id),
+      active: false, keystone: true,
+    };
+  }
+
+  rollSkillDraft() {
+    const all = Object.keys(MEMORY_BY_ID);
+    const fresh = all.filter((id) => !this.memoryBuild.has(id));
+    const upgrades = all.filter((id) => this.memoryBuild.has(id) && skillRank(this.progress, id) < 3);
+    const picked = [];
+    for (const id of shuffle(this.draftRng, fresh)) {
+      if (picked.length >= 3) break;
+      picked.push(id);
+    }
+    if (picked.length < 3) {
+      for (const id of shuffle(this.draftRng, upgrades)) {
+        if (picked.length >= 3) break;
+        if (!picked.includes(id)) picked.push(id);
+      }
+    }
+    return picked.map((id) => this.cardFor(id)).filter(Boolean);
+  }
+
+  rollKeystoneDraft() {
+    const owned = new Set(this.progress.keystones || []);
+    const pool = KEYSTONES.filter((k) => !owned.has(k.id));
+    const source = pool.length ? pool : KEYSTONES;
+    return shuffle(this.draftRng, source).slice(0, 3).map((k) => this.cardForKeystone(k.id)).filter(Boolean);
+  }
+
+  // -------------------------------------------------------------------------
   // Title, save records, story start
   // -------------------------------------------------------------------------
 
   menuGameState() {
-    const p = this.progress || createProgress();
-    const roomId = this.roomId || p.checkpoint.room;
+    const p = this.progress;
+    const fight = this.fight || fightAt(this.runFightIndex || 0);
+    const cleared = [...new Set(p.clearedArenas || [])]
+      .map((id) => GAUNTLET_BY_ROOM[id])
+      .filter((f) => f && f.kind === 'arena')
+      .map((f) => ({ id: f.roomId, name: f.name, regionName: f.regionName }));
+    const duels = duelEntries().map((f) => ({
+      id: f.roomId,
+      name: f.name,
+      kind: f.kind,
+      beaten: Boolean(
+        (f.bossId && p.bossesDefeated.includes(f.bossId)) ||
+        (f.miniBossId && p.miniBossesDefeated.includes(f.miniBossId)) ||
+        (p.duels || []).includes(f.roomId),
+      ),
+    })).filter((d) => d.beaten);
+    const resume = fightAt(p.flow?.fightIndex ?? 0);
     return {
-      player: {
-        charms: p.equipped,
-        talismans: p.talismanLoadout.map((id) => (id ? { id, label: TALISMAN_BY_ID[id]?.name || id, mark: { blossom: 'petal', chain: 'chain', ward: 'bell' }[id] || 'petal' } : null)),
-      },
-      charms: p.charms.map((id) => ({ id, name: CHARM_BY_ID[id]?.name || id, tier: 1 })),
-      talismans: p.talismans.map((id) => ({ id, label: TALISMAN_BY_ID[id]?.name || id, mark: { blossom: 'petal', chain: 'chain', ward: 'bell' }[id] || 'petal' })),
-      map: { stages: buildMapStages(roomId, this.visited) },
       stage: {
         id: this.regionId,
-        name: stageName(roomId),
-        checkpointName: p.checkpoint.id,
+        name: fight ? fight.regionName : 'Moonmirror Shrine',
+        checkpointName: fight ? fight.name : '',
         playtime: this.playtime,
       },
-      progress: { charms: p.charms.length, shards: Object.values(p.shards).reduce((a, b) => a + b, 0), petals: p.petals },
+      player: {
+        hp: this.player.hp, maxHp: this.player.maxHp,
+        luster: this.player.luster, maxLuster: this.player.maxLuster,
+        talismans: this.hudTalismans(),
+        skills: [0, 1, 2].map((i) => this.skillForSlot(i)),
+      },
+      shrine: {
+        page: this.shrinePage || 'gate',
+        petals: p.petals,
+        canContinue: Boolean(resume),
+        continueLabel: resume ? resume.name : 'Gauntlet complete',
+        regionName: fight ? fight.regionName : '',
+        clearedArenas: cleared,
+        duels,
+        loadout: [0, 1, 2].map((i) => this.skillForSlot(i)),
+        altar: ALTAR_UPGRADES.map((u) => {
+          const cost = altarCost(p, u.id);
+          return {
+            id: u.id, name: u.name, desc: u.desc,
+            level: altarLevel(p, u.id), max: u.max, cost,
+            affordable: cost != null && p.petals >= cost,
+          };
+        }),
+      },
+      progress: { petals: p.petals, skills: this.memoryBuild ? this.memoryBuild.ids.length : 0 },
     };
   }
 
@@ -485,10 +711,10 @@ class Game {
       } else if (record && record.run) {
         this.loadSlot(id);
       } else {
-        this.toast('NO RECORD IN THAT SLOT');
+        audio.sfx('ui_cancel');
       }
     } else if (res.event === 'continue-empty') {
-      this.toast('THE SHRINE HAS NOT REMEMBERED YET');
+      audio.sfx('ui_cancel');
     } else if (res.event === 'intro-done') {
       if (res.payload === -1) return;
       this.startNewGame(this.pendingNewSlot || 'slot1');
@@ -499,39 +725,89 @@ class Game {
 
   startNewGame(slotId) {
     this.progress = createProgress();
+    this.progress.activeLoadout = INNATE_SKILLS.map((s) => s.id);
+    this.syncActiveLoadout();
     this.memoryBuild = new MemoryBuild();
-    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
-    grant(this.progress, 'talisman:blossom');
-    this.progress.talismanLoadout = ['blossom', null, null];
+    this.rebuildSkills();
     this.activeSlot = isManualSlot(slotId) ? slotId : null;
     this.playtime = 0;
     this.scene = 'play';
-    this.lastRegion = null;
-    this.syncDerivedStats();
-    this.enterRoom('shrine_hub', { fromCheckpoint: true, snap: true });
+    this.runFightIndex = 0;
+    this.shrineReturn = null;
+    this.draft = null;
+    this.retry = null;
+    this.dialogue = null;
     this.saveProgress();
+    this.startFight(0, 'run', { intro: true });
     if (this.touch) this.touch.setVisible(true);
   }
 
   loadSlot(slotId) {
     const record = this.saveStore.read(slotId);
     if (!record || !record.run || !record.run.progress) {
-      this.toast('NO RECORD IN THAT SLOT');
+      audio.sfx('ui_cancel');
       return false;
     }
     this.activeSlot = isManualSlot(slotId) ? slotId : null;
-    this.progress = deserialize(JSON.stringify(record.run.progress));
-    this.memoryBuild = new MemoryBuild(this.progress.buildMemories || []);
-    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
+    let progress;
+    try {
+      progress = deserialize(JSON.stringify(record.run.progress));
+    } catch {
+      progress = createProgress();
+    }
+    this.migrateProgress(progress);
+    this.progress = progress;
+    this.memoryBuild = new MemoryBuild(progress.buildMemories || []);
+    this.runFightIndex = progress.flow?.fightIndex ?? 0;
+    this.fight = fightAt(this.runFightIndex);
     this.playtime = record.playtime || 0;
-    this.scene = 'play';
-    this.lastRegion = null;
-    this.syncDerivedStats();
-    const roomId = record.run.roomId || this.progress.checkpoint.room;
-    this.enterRoom(roomId, { at: null, fromCheckpoint: true, snap: true });
-    this.toast('RETURNING TO THE STORY');
+    this.scene = 'title';
+    this.rebuildSkills();
+    this.syncActiveLoadout();
+    // Continue lands in the Shrine, Hades-style: the run is one Continue away.
+    this.openShrine('title');
     if (this.touch) this.touch.setVisible(true);
     return true;
+  }
+
+  // Old saves keep every skill, petal and unlock; their checkpoint is mapped
+  // onto the 3.0 gauntlet since the 34-room graph no longer exists.
+  migrateProgress(progress) {
+    if (!progress.flow) progress.flow = { fightIndex: 0 };
+    const roomId = progress.checkpoint?.room;
+    if (roomId && GAUNTLET_BY_ROOM[roomId]) {
+      progress.flow.fightIndex = fightIndexForRoom(roomId);
+    } else {
+      const idx = this.legacyFightIndex(progress);
+      const f = fightAt(idx);
+      progress.flow.fightIndex = idx;
+      if (f) progress.checkpoint = { room: f.roomId, id: f.roomId };
+      else progress.checkpoint = { room: GAUNTLET[0].roomId, id: GAUNTLET[0].roomId };
+    }
+    if (!progress.activeLoadout || !progress.activeLoadout.some(Boolean)) {
+      progress.activeLoadout = INNATE_SKILLS.map((s) => s.id);
+    }
+    if (!Array.isArray(progress.clearedArenas)) progress.clearedArenas = [];
+    if (!Array.isArray(progress.duels)) progress.duels = [];
+    if (!Array.isArray(progress.keystones)) progress.keystones = [];
+    if (!progress.skillRanks) progress.skillRanks = {};
+    if (!progress.altar) progress.altar = {};
+  }
+
+  legacyFightIndex(progress) {
+    const room = String(progress.checkpoint?.room || '');
+    const beaten = progress.bossesDefeated || [];
+    let region = 'shrine';
+    if (/^(ink_|sumi|brush|drowning|paper_ward|unfinished|blot|mirror_thief|deep)/.test(room)) region = 'inkwell';
+    else if (/^(bamboo|cloud|swaying|koi|crane|drifting|reed)/.test(room)) region = 'bamboo';
+    else if (/^(sanctum|folded|mirror_corridor|paper_moon|moon_choice)/.test(room)) region = 'sanctum';
+    else if (room === 'shrine_hub' || !room || room === 'shrine_gate') {
+      if (beaten.includes('mirror_thief')) region = 'sanctum';
+      else if (beaten.includes('ink_crane')) region = 'inkwell';
+      else if (beaten.includes('bell_widow')) region = 'bamboo';
+    }
+    const list = regionFights(region);
+    return list.length ? list[0].index : 0;
   }
 
   toTitle() {
@@ -540,7 +816,6 @@ class Game {
     this.titleState = createTitleState(this.seed);
     this.titleSlots = null;
     this.titleLatest = null;
-    this.lastRegion = null;
     this.musicTrack = 'shrine';
     this.musicState = 'explore';
     audio.music('shrine', { state: 'explore' });
@@ -548,26 +823,29 @@ class Game {
     this.player.dead = false;
     this.encounter.reset();
     this.dialogue = null;
+    this.draft = null;
+    this.retry = null;
   }
 
   makeRecord() {
     const cp = this.progress.checkpoint;
-    const regionId = regionOf(cp.room)?.id || 'shrine';
+    const fight = GAUNTLET_BY_ROOM[cp.room];
+    const regionId = fight ? fight.regionId : 'shrine';
     return {
-      version: 1,
+      version: 2,
       playtime: this.playtime,
-      stage: { id: regionId, name: stageName(cp.room) },
-      checkpoint: { id: cp.id, name: checkpointLabel(cp.id) },
+      stage: { id: regionId, name: fight ? fight.regionName : 'Moonmirror Shrine' },
+      checkpoint: { id: cp.id, name: fight ? fight.name : 'Shrine' },
       player: {
         hp: this.player.hp, maxHp: this.player.maxHp,
         luster: this.player.luster, maxLuster: this.player.maxLuster,
-        charms: [...this.progress.equipped],
-        talismans: [...this.progress.talismanLoadout],
+        charms: [], talismans: [...(this.progress.talismanLoadout || [])],
       },
       progress: {
-        charms: this.progress.charms.length,
-        shards: Object.values(this.progress.shards).reduce((a, b) => a + b, 0),
+        charms: 0,
+        shards: 0,
         petals: this.progress.petals,
+        skills: this.memoryBuild ? this.memoryBuild.ids.length : 0,
         flags: { ...this.progress.flags },
       },
       world: { roomId: cp.room, layer: 'living' },
@@ -580,7 +858,7 @@ class Game {
   }
 
   saveProgress() {
-    if (this.scene !== 'play') return;
+    if (!this.progress || !this.player) return;
     const record = this.makeRecord();
     this.saveStore.autosave(record);
     if (this.activeSlot) this.saveStore.write(this.activeSlot, record);
@@ -592,12 +870,300 @@ class Game {
     const stats = deriveStats(this.progress, this.regionId);
     this.stats = stats;
     if (!this.player) return;
-    const mem = this.memoryBuild ? this.memoryBuild.effects : {};
-    this.player.maxHp = stats.maxHp + (mem.hp || 0);
-    this.player.hp = Math.min(this.player.hp || this.player.maxHp, this.player.maxHp);
-    if (this.player.hp <= 0) this.player.hp = this.player.maxHp;
-    this.player.maxLuster = stats.maxLuster + (mem.lusterMax || 0);
+    const fx = this.buildFx || (this.memoryBuild ? this.memoryBuild.effects : {});
+    this.player.maxHp = stats.maxHp + (fx.hp || 0) + altarLevel(this.progress, 'max-hp') * 10;
+    if (!this.player.dead) {
+      const hp = this.player.hp;
+      this.player.hp = Math.min(hp > 0 ? hp : this.player.maxHp, this.player.maxHp);
+    }
+    this.player.maxLuster = stats.maxLuster + (fx.lusterMax || 0) + altarLevel(this.progress, 'luster-cap') * 10;
     this.player.luster = Math.min(this.player.luster ?? this.player.maxLuster, this.player.maxLuster);
+  }
+
+  // -------------------------------------------------------------------------
+  // Flow: fights, drafts, Shrine, retry, ending
+  // -------------------------------------------------------------------------
+
+  startFight(index, mode = 'run', { retry = false, intro = false } = {}) {
+    const fight = fightAt(index);
+    if (!fight) return false;
+    this.fight = fight;
+    this.fightMode = mode;
+    this.duelId = mode === 'duel' ? fight.roomId : null;
+    this.menuOpen = false;
+    this.draft = null;
+    this.retry = null;
+    this.deathT = 0;
+    this.deathCounted = false;
+    this.scene = 'play';
+    if (mode === 'run') {
+      this.runFightIndex = index;
+      this.progress.flow = { ...(this.progress.flow || {}), fightIndex: index };
+      setCheckpoint(this.progress, fight.roomId, fight.roomId);
+    }
+    const roomDef = ROOMS[fight.roomId];
+    const at = roomDef?.checkpoint?.at || null;
+    this.enterRoom(fight.roomId, mode === 'run' ? { fromCheckpoint: true, snap: true } : { at, snap: true });
+    if (retry || mode === 'duel') {
+      this.player.hp = this.player.maxHp;
+      this.player.luster = this.player.maxLuster;
+    }
+    // A duel is the same keeper, remembered harder.
+    if (mode === 'duel' && this.boss) {
+      this.boss.hp = Math.round(this.boss.hp * 1.35);
+      this.boss.maxHp = this.boss.hp;
+    }
+    if (intro) {
+      this.startDialogue('cold_open');
+    } else if (fight.roomId === 'ink_mirror_thief' && !this.progress.flags['seen:thief_final']) {
+      this.startDialogue('thief_final');
+    }
+    this.saveProgress();
+    return true;
+  }
+
+  startSideFight(roomId, mode) {
+    const index = fightIndexForRoom(roomId);
+    if (index < 0) return false;
+    return this.startFight(index, mode);
+  }
+
+  // A press that opened an overlay must not also activate its first row:
+  // drop buffered taps when a draft, menu, dialogue or retry card takes over.
+  swallowInput() {
+    const actions = ['light', 'heavy', 'dash', 'parry', 'flip', 'ultimate', 'confirm', 'up', 'down', 'left', 'right', 'draft1', 'draft2', 'draft3'];
+    for (const a of actions) this.input.consume(a);
+  }
+
+  openDraft(kind = 'skill') {
+    if (this.draft) return false;
+    const choices = kind === 'keystone' ? this.rollKeystoneDraft() : this.rollSkillDraft();
+    if (!choices.length) {
+      // Never re-enter the fight loop from inside clearEncounter: advance on
+      // the next update instead.
+      this.deferredReward = true;
+      return false;
+    }
+    this.draft = { kind, choices, cursor: 0, t: 0 };
+    this.swallowInput();
+    audio.sfx('checkpoint');
+    return true;
+  }
+
+  updateDraft(dt) {
+    const d = this.draft;
+    if (!d) return;
+    d.t += dt;
+    const n = d.choices.length;
+    if (!n) return;
+    if (this.input.tap('left') || this.input.tap('up')) {
+      d.cursor = (d.cursor + n - 1) % n;
+      audio.sfx('ui_move');
+    }
+    if (this.input.tap('right') || this.input.tap('down')) {
+      d.cursor = (d.cursor + 1) % n;
+      audio.sfx('ui_move');
+    }
+    for (let i = 0; i < 3; i++) {
+      if (this.input.tap('draft' + (i + 1))) {
+        this.pickDraft(i);
+        return;
+      }
+    }
+    if (this.input.tap('light') || this.input.tap('confirm')) {
+      this.pickDraft(d.cursor);
+    }
+  }
+
+  pickDraft(i) {
+    const d = this.draft;
+    if (!d) return;
+    const card = d.choices[i];
+    if (!card) return;
+    this.draft = null;
+    if (card.keystone) {
+      grantKeystone(this.progress, card.id);
+      this.rebuildSkills();
+    } else {
+      this.applyMemory(card.id);
+    }
+    audio.sfx('ui_confirm');
+    this.saveProgress();
+    this.afterReward();
+  }
+
+  afterReward() {
+    const fight = this.fight;
+    if (!fight) return;
+    if (this.fightMode !== 'run') {
+      this.openShrine('replay');
+      return;
+    }
+    if (fight.kind === 'boss') {
+      if (fight.index >= GAUNTLET.length - 1) {
+        this.showEnding();
+        return;
+      }
+      this.progress.flow = { ...(this.progress.flow || {}), fightIndex: fight.index + 1 };
+      this.saveProgress();
+      this.openShrine('boss');
+      return;
+    }
+    this.startFight(fight.index + 1, 'run');
+  }
+
+  openShrine(returnTo = 'pause') {
+    this.shrineReturn = returnTo;
+    this.shrinePage = 'gate';
+    this.menu = createMenuController({
+      gameState: this.menuGameState(),
+      settingsStore: this.settingsStore,
+      onEvent: (event, payload) => this.onMenuEvent(event, payload),
+    });
+    this.menu.open('shrine', { page: this.shrinePage });
+    this.menuOpen = true;
+    this.retry = null;
+    this.swallowInput();
+    audio.sfx('ui_open');
+  }
+
+  closeShrine() {
+    const to = this.shrineReturn;
+    this.shrineReturn = null;
+    this.menuOpen = false;
+    audio.sfx('ui_close');
+    if (to === 'title') return;
+    if (to === 'pause') {
+      this.openMenu('pause');
+      return;
+    }
+    if (to === 'death') {
+      this.retry = { t: 0 };
+      return;
+    }
+    // boss / replay / duel: back to the run
+    const next = fightAt(this.progress.flow?.fightIndex ?? 0);
+    if (next) this.startFight(next.index, 'run');
+  }
+
+  openRetry() {
+    if (this.retry) return;
+    this.retry = { t: 0 };
+    this.swallowInput();
+    audio.sfx('ui_open');
+  }
+
+  updateRetry(dt) {
+    this.retry.t += dt;
+    if (this.input.tap('confirm') || this.input.tap('light')) {
+      audio.sfx('ui_confirm');
+      this.startFight(this.fight.index, this.fightMode, { retry: true });
+    } else if (this.input.tap('pause')) {
+      audio.sfx('ui_cancel');
+      this.openShrine('death');
+    }
+  }
+
+  showEnding() {
+    this.progress.ending = 'paper_moon';
+    this.progress.ngPlus = (this.progress.ngPlus || 0) + 1;
+    this.progress.flow = { ...(this.progress.flow || {}), fightIndex: 0 };
+    this.saveProgress();
+    this.scene = 'ending';
+    this.endingT = 0;
+    this.musicTrack = 'shrine';
+    this.musicState = 'explore';
+    audio.music('shrine', { state: 'explore' });
+  }
+
+  updateEnding(dt) {
+    this.endingT += dt;
+    if (this.endingT < 1.2) return;
+    if (this.input.tap('confirm') || this.input.tap('light')) {
+      audio.sfx('ui_confirm');
+      this.toTitle();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Menus
+  // -------------------------------------------------------------------------
+
+  openMenu(screen = 'pause') {
+    if (screen === 'shrine') {
+      this.openShrine('pause');
+      return;
+    }
+    this.menu = createMenuController({
+      gameState: this.menuGameState(),
+      settingsStore: this.settingsStore,
+      onEvent: (event, payload) => this.onMenuEvent(event, payload),
+    });
+    this.menu.open(screen);
+    this.menuOpen = true;
+    this.swallowInput();
+    audio.sfx('ui_open');
+  }
+
+  closeMenu() {
+    this.menuOpen = false;
+    audio.sfx('ui_close');
+  }
+
+  refreshMenu() {
+    if (!this.menu) return;
+    this.menu.setGameState(this.menuGameState());
+  }
+
+  updateMenu(dt) {
+    this.menu.tick(dt);
+    let action = null;
+    if (this.input.tap('up')) action = 'up';
+    else if (this.input.tap('down')) action = 'down';
+    else if (this.input.tap('left')) action = 'left';
+    else if (this.input.tap('right')) action = 'right';
+    else if (this.input.tap('light') || this.input.tap('confirm')) action = 'confirm';
+    else if (this.input.tap('pause')) action = 'back';
+    if (!action) return;
+    if (action === 'back' || action === 'confirm') audio.sfx(action === 'back' ? 'ui_cancel' : 'ui_confirm');
+    else audio.sfx('ui_move');
+    this.menu.handle(action);
+  }
+
+  onMenuEvent(event, payload) {
+    if (!event) return;
+    if (event === 'resume') this.closeMenu();
+    else if (event === 'back' && this.scene === 'title') this.closeMenu();
+    else if (event === 'title') { this.closeMenu(); this.toTitle(); }
+    else if (event === 'shrine-open') this.openShrine(this.scene === 'title' ? 'title' : 'pause');
+    else if (event === 'shrine-close') this.closeShrine();
+    else if (event === 'shrine-page') {
+      this.shrinePage = payload;
+    } else if (event === 'shrine-continue') {
+      this.menuOpen = false;
+      const fight = fightAt(this.progress.flow?.fightIndex ?? 0);
+      if (fight) this.startFight(fight.index, 'run');
+      else this.showEnding();
+    } else if (event === 'shrine-replay') {
+      this.menuOpen = false;
+      this.startSideFight(payload, 'replay');
+    } else if (event === 'shrine-duel') {
+      this.menuOpen = false;
+      this.startSideFight(payload, 'duel');
+    } else if (event === 'shrine-cycle') {
+      this.cycleLoadout(payload);
+      this.refreshMenu();
+    } else if (event === 'shrine-buy') {
+      const res = buyAltar(this.progress, payload);
+      if (res.ok) {
+        this.rebuildSkills();
+        this.saveProgress();
+        audio.sfx('ui_confirm');
+      } else {
+        audio.sfx('ui_cancel');
+      }
+      this.refreshMenu();
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -606,17 +1172,11 @@ class Game {
 
   enterRoom(id, { dir = null, at = null, layer = 'living', snap = false, fromCheckpoint = false } = {}) {
     const def = ROOMS[id];
-    if (!def) {
-      this.toast('UNKNOWN ROOM ' + id);
-      return false;
-    }
+    if (!def) return false;
     this.roomId = id;
     this.room = makeRuntimeRoom(def);
     this.visited.add(id);
     this.dialogue = null;
-    // A toast belongs to the room that raised it; the new room sets its own.
-    this.toastMsg = '';
-    this.toastT = 0;
     this.arena = null;
     this.boss = null;
     this.activeEncounters.length = 0;
@@ -626,27 +1186,28 @@ class Game {
     this.mirror.cross = 0;
     this.mirror.charging = false;
     this.mirror.charge = 0;
+    this.deathT = 0;
+    this.deathCounted = false;
+    this.retry = null;
+    this.caption = this.captionFor(def);
 
     let spawn;
     if (at) spawn = { x: toUnit(at[0]), y: toUnit(at[1]), layer };
     else if (fromCheckpoint && this.progress.checkpoint.id) {
       spawn = this.spawnAtCheckpoint(this.progress.checkpoint.layer || layer);
     } else {
-      // spawnFor works in room tiles; the combat layer works in units.
       const s = this.room.spawnFor(dir || 'south', null, layer);
       spawn = { x: s.x * U, y: s.y * U, layer: s.layer };
     }
 
     this.layer = spawn.layer || layer;
-    // Never wake up inside geometry: some exits open onto a void moat or a
-    // wall (the boss arenas' scroll edge, the mirror seam). Nudge to the
-    // nearest standing spot before the body exists.
+    // Never wake up inside geometry: nudge to the nearest standing spot.
     {
-      const r = this.player.radius / U;
+      const rad = this.player.radius / U;
       const spot = { x: spawn.x / U, y: spawn.y / U };
-      if (!canStand(this.room, this.layer, spot.x, spot.y, r)) {
+      if (!canStand(this.room, this.layer, spot.x, spot.y, rad)) {
         const out = { x: spot.x, y: spot.y };
-        if (resolveOverlap(this.room, this.layer, spot, r, out)) {
+        if (resolveOverlap(this.room, this.layer, spot, rad, out)) {
           spawn.x = out.x * U;
           spawn.y = out.y * U;
         }
@@ -675,9 +1236,6 @@ class Game {
     this.combo.reset();
     this.particles.clear();
     vfx.reset();
-    this.cpPrev = fromCheckpoint && this.progress.checkpoint.room === this.roomId
-      ? this.roomId + ':' + this.progress.checkpoint.id
-      : null;
 
     this.world.bounds.minX = 0.5 * U;
     this.world.bounds.minY = 0.5 * U;
@@ -694,31 +1252,30 @@ class Game {
     audio.music(this.musicTrack, { state: 'explore' });
     setAmbientMode(this.ambient, this.layer === 'reflection' ? 'motes' : this.regionId === 'shrine' ? 'petals' : 'motes');
 
-    if (this.room.tutorial) this.showHint(TUTORIAL_HINT[this.room.tutorial] || this.room.tutorial.toUpperCase(), 5);
-    const region = this.region;
-    if (region && this.lastRegion !== region.id) {
-      this.lastRegion = region.id;
-      this.feel.bannerText(region.name.toUpperCase(), `STAGE ${region.order}`);
-    }
-    if (def.kind === 'hub') this.showHint('THE HUB · FORGE, ALTAR AND GALLERY AWAIT', 4);
-
     this.spawnRoomEncounters();
-    const objective = this.objective();
-    if (objective) this.toast(objective, 2.5);
     return true;
   }
 
-  // One line that says what this room wants from the player.
-  objective() {
-    if (this.boss && !this.boss.defeated) return 'OBJECTIVE · DEFEAT ' + this.boss.def.name.toUpperCase();
-    const locked = this.activeEncounters.find((rec) => !rec.cleared && rec.enc.lock);
-    if (locked) return 'OBJECTIVE · CLEAR THE ROOM';
-    if (this.roomId === 'shrine_hub') return 'OBJECTIVE · CHOOSE A GATE';
-    return null;
+  // The 2.5 s room caption: region on top, arena slot under it. The HUD owns
+  // the room name, so the caption never repeats it.
+  captionFor(def) {
+    const f = this.fight;
+    const regionName = f ? f.regionName : (REGION_BY_ID[ROOMS[def.id]?.region]?.name || '');
+    const prettyRegion = regionName ? String(regionName).replace(/_/g, ' ').toUpperCase() : '';
+    let sub = '';
+    if (f) {
+      if (f.kind === 'boss') sub = 'BOSS';
+      else if (f.kind === 'mini-boss') sub = 'MINI-BOSS';
+      else {
+        const arenas = regionFights(f.regionId).filter((x) => x.kind === 'arena');
+        const n = arenas.findIndex((x) => x.roomId === f.roomId) + 1;
+        sub = 'ARENA ' + n + '/' + arenas.length;
+      }
+    }
+    return { text: prettyRegion, sub, t: 0 };
   }
 
-  spawnAtCheckpoint(layer = 'living') {
-    const cp = this.room.checkpoint;
+  spawnAtCheckpoint(layer = 'living') {    const cp = this.room.checkpoint;
     if (!cp) {
       const s = this.room.spawnFor('north');
       return { x: s.x * U, y: s.y * U, layer: s.layer };
@@ -734,46 +1291,18 @@ class Game {
   }
 
   spawnRoomEncounters() {
+    const gauntlet = isGauntletRoom(this.roomId);
     for (const enc of this.room.encounters || []) {
       const key = this.roomId + ':' + enc.id;
-      if (this.progress.flags['clear:' + key]) continue;
+      if (!gauntlet && this.progress.flags['clear:' + key]) continue;
       if (enc.trigger && enc.trigger !== 'enter' && enc.trigger !== 'zone') continue;
       this.activateEncounter(enc, key);
-    }
-    this.spawnRoomMiniBoss();
-  }
-
-  spawnRoomMiniBoss() {
-    const id = this.room.boss;
-    if (!id || !isMiniBoss(id)) return;
-    if (this.progress.miniBossesDefeated.includes(id)) return;
-    const key = this.roomId + ':miniboss:' + id;
-    if (this.progress.flags['clear:' + key]) return;
-    const rec = { key, enc: { id: 'miniboss', lock: true, boss: id, reward: null }, enemies: [], boss: null, cleared: false, reward: null };
-    this.activeEncounters.push(rec);
-    this.arena = createArena(id, this.layer);
-    const boss = createBoss(id, this.world, {
-      arena: this.arena,
-      x: toUnit(Math.floor(this.room.w / 2)),
-      y: toUnit(Math.max(2, Math.floor(this.room.h / 2) - 2)),
-    });
-    if (boss) {
-      this.boss = boss;
-      this.encounter.spawnBoss(boss);
-      rec.boss = boss;
-      this.feel.bannerText(boss.def.name.toUpperCase(), 'A KEEPER OF THE WAY');
-      audio.setMusicState('boss');
     }
   }
 
   activateEncounter(enc, key) {
     const rec = { key, enc, enemies: [], boss: null, cleared: false, reward: enc.reward || null, director: null, plan: null };
     this.activeEncounters.push(rec);
-
-    if (enc.dialogue && !this.progress.flags['seen:' + enc.dialogue]) {
-      this.startDialogue(enc.dialogue);
-      this.progress.flags['seen:' + enc.dialogue] = true;
-    }
 
     if (enc.boss || enc.miniBoss) {
       const bossId = enc.boss || enc.miniBoss;
@@ -785,7 +1314,6 @@ class Game {
         this.boss = boss;
         this.encounter.spawnBoss(boss);
         rec.boss = boss;
-        this.feel.bannerText(boss.def.name.toUpperCase(), 'THE GATE CLOSES');
         audio.setMusicState('boss');
       }
       return;
@@ -793,13 +1321,11 @@ class Game {
 
     const combat = enc.lock || (enc.spawns && enc.spawns.length) || (enc.waves && enc.waves.length);
     if (!combat) {
-      // A story beat, not a fight: nothing to seal, nothing to wait for.
       this.clearEncounter(rec);
       return;
     }
 
-    this.combatRooms++;
-    const plan = buildWavePlan(enc, { regionId: this.regionId, rng: this.rng, roomIndex: this.combatRooms - 1 });
+    const plan = buildWavePlan(enc, { regionId: this.regionId, rng: this.rng, roomIndex: this.fight ? this.fight.index : 0 });
     rec.plan = plan;
     if (!rec.reward || !Object.keys(rec.reward).length) rec.reward = plan.reward;
     const director = new WaveDirector({
@@ -813,18 +1339,10 @@ class Game {
         rec.enemies.push(e);
         return e;
       },
-      onWave: (wave, i) => {
-        if (i === 0) this.feel.bannerText('THE SEAL CLOSES', `WAVE 1/${plan.waves.length}`);
-        else this.feel.bannerText(wave.label, wave.elite ? 'AN ELITE STIRS' : `WAVE ${i + 1}/${plan.waves.length}`);
-      },
       onClear: () => this.clearEncounter(rec),
     });
     rec.director = director;
     director.start();
-    if (this.combatRooms === 1 && !this.progress.flags['hint:motion']) {
-      this.progress.flags['hint:motion'] = true;
-      this.showHint('SHIFT DASH · J STRIKE · DASH CANCELS ANYTHING', 6);
-    }
   }
 
   // A floor tile for a generated spawn: walkable, reachable from the player,
@@ -867,22 +1385,21 @@ class Game {
     rec.cleared = true;
     this.progress.flags['clear:' + rec.key] = true;
     const reward = rec.reward || rec.plan?.reward || null;
-    const petalGain = 1 + (this.memoryBuild?.effects.petalGain || 0);
-    if (reward && reward.petals) {
-      const n = Math.round(reward.petals * petalGain);
-      this.progress.petals += n;
-      this.toast(`+${n} PETALS`);
-    }
+    const petalGain = 1 + (this.buildFx?.petalGain || 0);
+    if (reward && reward.petals) this.progress.petals += Math.round(reward.petals * petalGain);
     if (reward) {
       const rest = { ...reward };
       delete rest.petals;
-      if (Object.keys(rest).length) grant(this.progress, rest);
+      if (Object.keys(rest).length) {
+        try { grant(this.progress, rest); } catch { /* unknown legacy reward: keep playing */ }
+      }
     }
-    // Every room pays. An elite or a boss also pays a memory.
-    if (rec.plan && rec.plan.waves && rec.plan.waves.some((w) => w.elite)) {
-      this.offerDraft('elite', 'draft:enc:' + rec.key);
+    if (this.fight) {
+      if (!this.progress.clearedArenas.includes(this.fight.roomId)) this.progress.clearedArenas.push(this.fight.roomId);
+      if (this.fightMode === 'duel' && !this.progress.duels.includes(this.fight.roomId)) this.progress.duels.push(this.fight.roomId);
     }
     this.saveProgress();
+    if (this.fight) this.openDraft(this.fight.kind === 'boss' ? 'keystone' : 'skill');
   }
 
   updateEncounters(dt = 0) {
@@ -914,17 +1431,17 @@ class Game {
 
   onBossCleared(id) {
     const bossId = this.normalizeBossId(id);
-    if (this.progress.bossesDefeated.includes(bossId)) return;
-    const res = defeatBoss(this.progress, bossId);
-    if (isMiniBoss(bossId)) defeatMiniBoss(this.progress, bossId);
+    const beaten = this.progress.bossesDefeated.includes(bossId) || this.progress.miniBossesDefeated.includes(bossId);
+    if (!beaten) {
+      defeatBoss(this.progress, bossId);
+      if (isMiniBoss(bossId)) defeatMiniBoss(this.progress, bossId);
+    }
+    this.progress.flags[`defeated:${bossId}`] = true;
     for (const rec of this.activeEncounters) {
       if (rec.boss && this.normalizeBossId(rec.boss.def.id) === bossId) this.clearEncounter(rec);
     }
-    this.progress.flags[`defeated:${bossId}`] = true;
     this.saveProgress();
-    this.toast((res && res.drops) ? `${bossId.replace(/_/g, ' ').toUpperCase()} FALLS` : 'STAGE CLEAR');
     audio.setMusicState('explore');
-    this.offerDraft('boss', 'draft:boss:' + bossId);
   }
 
   canTakeExit(ex) {
@@ -935,214 +1452,50 @@ class Game {
   }
 
   checkExit() {
+    if (this.draft || this.dialogue || this.menuOpen || this.retry) return;
     if (isTransitioning(this.transition)) return;
+    if (this.exitsLocked) return;
     const tx = this.tileX();
     const ty = this.tileY();
     const ex = this.room.exitAt(tx, ty);
     if (!ex) return;
-    const dir = Object.entries(this.room.exits).find(([, e]) => e === ex)?.[0] || null;
-    const sealed = this.exitSeal(ex, dir);
-    if (sealed) {
+    if (ex.requires && !this.canTakeExit(ex)) {
       if (this.sealedT <= 0) {
-        this.toast(sealed, 2.5);
-        this.sealedT = 2.5;
+        this.sealedT = 1.2;
         audio.sfx('ui_cancel');
       }
       return;
     }
+    const dir = Object.entries(this.room.exits).find(([, e]) => e === ex)?.[0] || null;
     audio.sfx('door_open');
     startTransition(this.transition, { roomId: ex.to, dir, at: null, layer: this.layer });
   }
 
-  // Null when the exit is open, otherwise the line that says why it is not.
-  exitSeal(ex, dir = null) {
-    if (this.exitsLocked) return 'SEALED · CLEAR THE ROOM';
-    const req = ex?.requires || (dir ? this.storyGate(dir) : null);
-    if (!req || this.canTakeExit({ requires: req })) return null;
-    return this.sealReason(req);
-  }
-
-  sealReason(req) {
-    if (!req) return 'THE WAY IS SEALED';
-    if (req.startsWith('defeat:')) {
-      const id = req.slice(7);
-      const name = BOSSES[id]?.name || MINI_BOSSES[id]?.name || id.replace(/_/g, ' ');
-      return 'SEALED · DEFEAT ' + String(name).toUpperCase();
+  nearestExit(maxDist = U * 1.1) {
+    if (!this.room) return null;
+    const p = this.player;
+    let best = null;
+    let bestD = Infinity;
+    for (const [dir, ex] of Object.entries(this.room.exits)) {
+      const wx = (ex.at[0] + 0.5) * U;
+      const wy = (ex.at[1] + 0.5) * U;
+      const d = Math.hypot(wx - p.x, wy - p.y);
+      if (d < bestD) { bestD = d; best = { dir, ex, wx, wy, dist: d, sealed: this.exitsLocked || (ex.requires && !this.canTakeExit(ex)) }; }
     }
-    return 'SEALED · THE STORY IS NOT DONE HERE';
-  }
-
-  // Story order on the hub's four doors: a later stage opens only after the
-  // boss that came before it has fallen. Backtracking is always allowed.
-  storyGate(dir) {
-    if (this.roomId !== 'shrine_hub') return null;
-    const beaten = (id) => this.progress.bossesDefeated.includes(id);
-    if (dir === 'east' && !beaten('bell_widow')) return 'defeat:bell_widow';
-    if (dir === 'south' && !beaten('ink_crane')) return 'defeat:ink_crane';
-    return null;
-  }
-
-  checkCheckpoint() {
-    if (!this.room.checkpoint) return;
-    const cp = this.room.checkpointAt(this.tileX(), this.tileY());
-    if (cp) {
-      const key = this.roomId + ':' + cp.id;
-      if (this.cpPrev !== key) {
-        this.cpPrev = key;
-        setCheckpoint(this.progress, this.roomId, cp.id);
-        this.player.hp = this.player.maxHp;
-        this.player.luster = this.player.maxLuster;
-        this.feel.bannerText('CHECKPOINT', 'PROGRESS KEPT');
-        audio.sfx('checkpoint');
-        this.saveProgress();
-        // A checkpoint is where the build grows: 1 of 3, once per shrine.
-        this.offerDraft('checkpoint', 'draft:cp:' + this.roomId + ':' + cp.id);
-      }
-    } else {
-      this.cpPrev = null;
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Memories: draft, capstones, re-spec
-  // ---------------------------------------------------------------------------
-
-  offerDraft(source, key = null) {
-    if (this.draft) return false;
-    if (key && this.progress.flags[key]) return false;
-    const choices = draftChoices(this.draftRng, this.memoryBuild.ids, 3);
-    if (!choices.length) {
-      this.toast('EVERY MEMORY IS ALREADY YOURS');
-      return false;
-    }
-    this.draft = { mode: 'draft', source, key, choices, cursor: 0, t: 0 };
-    this.feel.bannerText('A MEMORY SURFACES', 'CHOOSE ONE');
-    audio.sfx('checkpoint');
-    return true;
-  }
-
-  applyMemory(id) {
-    if (!this.memoryBuild.add(id)) return false;
-    this.progress.buildMemories = [...this.memoryBuild.ids];
-    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
-    this.syncDerivedStats();
-    this.player.hp = Math.min(this.player.maxHp, this.player.hp + 4);
-    const m = MEMORY_BY_ID[id];
-    this.toast('MEMORY · ' + String(m?.name || id).toUpperCase(), 2.5);
-    for (const tag of this.memoryBuild.capstones) {
-      const key = 'capstone:' + tag;
-      if (this.progress.flags[key]) continue;
-      this.progress.flags[key] = true;
-      this.feel.bannerText('CAPSTONE · ' + MEMORY_CAPSTONES[tag].name.toUpperCase(), MEMORY_TAGS[tag].name + ' ×3');
-      audio.sfx('boss-phase');
-    }
-    this.saveProgress();
-    return true;
-  }
-
-  openRespec() {
-    if (this.draft) return false;
-    if (!this.memoryBuild.ids.length) {
-      this.toast('NO MEMORIES TO RE-SPEC');
-      return false;
-    }
-    this.draft = { mode: 'respec', cursor: 0, t: 0, list: [...this.memoryBuild.ids] };
-    audio.sfx('ui_open');
-    return true;
-  }
-
-  updateDraft(dt) {
-    const d = this.draft;
-    if (!d) return;
-    d.t += dt;
-    const n = d.mode === 'draft' ? d.choices.length : d.list.length;
-    if (!n) return;
-    if (this.input.tap('left') || this.input.tap('up')) {
-      d.cursor = (d.cursor + n - 1) % n;
-      audio.sfx('ui_move');
-    }
-    if (this.input.tap('right') || this.input.tap('down')) {
-      d.cursor = (d.cursor + 1) % n;
-      audio.sfx('ui_move');
-    }
-    if (d.mode === 'respec' && this.input.tap('pause')) {
-      this.draft = null;
-      audio.sfx('ui_close');
-      return;
-    }
-    if (!(this.input.tap('light') || this.input.tap('confirm'))) return;
-    if (d.mode === 'draft') {
-      const m = d.choices[d.cursor];
-      if (d.key) this.progress.flags[d.key] = true;
-      this.draft = null;
-      this.applyMemory(m.id);
-      audio.sfx('ui_confirm');
-      return;
-    }
-    // Re-spec: pay petals, lose one memory, then draft its replacement.
-    const id = d.list[d.cursor];
-    if (this.progress.petals < this.respecCost) {
-      this.toast(`NEED ${this.respecCost} PETALS`);
-      audio.sfx('ui_cancel');
-      return;
-    }
-    this.progress.petals -= this.respecCost;
-    this.memoryBuild.remove(id);
-    this.progress.buildMemories = [...this.memoryBuild.ids];
-    this.memoryBuild.applyTo({ combo: this.combo, player: this.player });
-    this.syncDerivedStats();
-    this.saveProgress();
-    this.draft = null;
-    audio.sfx('ui_confirm');
-    this.offerDraft('respec', null);
-  }
-
-  // Hub props are services: stand by one and press Enter.
-  checkHubServices() {
-    this.nearService = null;
-    if (this.roomId !== 'shrine_hub') return;
-    const px = this.player.x / U;
-    const py = this.player.y / U;
-    for (const prop of this.room.layer(this.layer).props) {
-      if (prop.kind !== 'forge' && prop.kind !== 'altar' && prop.kind !== 'gallery') continue;
-      if (Math.hypot(prop.at[0] + 0.5 - px, prop.at[1] + 0.5 - py) > 1.7) continue;
-      this.nearService = prop.kind;
-      break;
-    }
-    if (this.nearService && this.input.tap('confirm')) {
-      const screen = this.nearService === 'forge' ? 'charms' : this.nearService === 'altar' ? 'talismans' : 'map';
-      this.openMenu(screen);
-    }
-    // The altar also keeps the memory ledger: re-spec a build for petals.
-    if (this.nearService === 'altar' && this.input.tap('cast3')) {
-      this.openRespec();
-    }
-  }
-
-  checkSecrets() {
-    const tx = this.tileX();
-    const ty = this.tileY();
-    if (this.room.groundAt(tx, ty, this.layer) !== 's') return;
-    const key = `${this.roomId}:${tx}:${ty}`;
-    if (this.progress.flags['secret:' + key]) return;
-    this.progress.flags['secret:' + key] = true;
-    const meta = (this.room.secrets || []).find((s) => s.at[0] === tx && s.at[1] === ty);
-    const id = meta?.id || key;
-    const res = findSecret(this.progress, id);
-    audio.sfx('mirror_shard');
-    this.toast(res.reward ? 'SECRET FOUND · ' + id.replace(/_/g, ' ').toUpperCase() : 'A HIDDEN THING');
-    this.saveProgress();
+    return best && best.dist <= maxDist ? best : null;
   }
 
   // -------------------------------------------------------------------------
-  // Dialogue
+  // Dialogue (exactly two conversations)
   // -------------------------------------------------------------------------
 
   startDialogue(id) {
     const tree = DIALOGUE[id];
     if (!tree) return false;
+    this.progress.flags['seen:' + id] = true;
     this.dialogue = { id, tree, nodeId: tree.start, node: null, t: 0, choice: 0 };
     this.enterDialogueNode(tree.start);
+    this.swallowInput();
     audio.duck?.(600);
     return true;
   }
@@ -1156,24 +1509,12 @@ class Game {
     d.node = node;
     d.t = 0;
     d.choice = 0;
-    if (node.set) for (const flag of node.set) this.progress.flags[flag] = true;
-    if (node.grant) grant(this.progress, node.grant);
   }
 
   advanceDialogue() {
     const d = this.dialogue;
     if (!d) return;
     const node = d.node;
-    if (node.choices && node.choices.length) {
-      const choice = node.choices[d.choice];
-      if (choice) {
-        if (choice.set) for (const flag of choice.set) this.progress.flags[flag] = true;
-        if (choice.grant) grant(this.progress, choice.grant);
-        if (choice.next) { this.enterDialogueNode(choice.next); return; }
-      }
-      this.endDialogue();
-      return;
-    }
     if (node.next) this.enterDialogueNode(node.next);
     else this.endDialogue();
   }
@@ -1181,76 +1522,24 @@ class Game {
   endDialogue() {
     this.dialogue = null;
     this.saveProgress();
+    const after = this.afterDialogue;
+    this.afterDialogue = null;
+    if (after) after();
   }
 
   updateDialogue(dt) {
     const d = this.dialogue;
     if (!d) return;
     d.t += dt;
+    if (this.input.tap('pause')) {
+      // Esc skips the whole conversation.
+      audio.sfx('ui_cancel');
+      this.endDialogue();
+      return;
+    }
     if (this.input.tap('light') || this.input.tap('confirm')) {
       audio.sfx('ui_confirm');
       this.advanceDialogue();
-    } else if (d.node && d.node.choices && d.node.choices.length) {
-      if (this.input.tap('up')) { d.choice = (d.choice + d.node.choices.length - 1) % d.node.choices.length; audio.sfx('ui_move'); }
-      if (this.input.tap('down')) { d.choice = (d.choice + 1) % d.node.choices.length; audio.sfx('ui_move'); }
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // Menus
-  // -------------------------------------------------------------------------
-
-  openMenu(screen = 'pause') {
-    this.menu = createMenuController({
-      gameState: this.menuGameState(),
-      settingsStore: this.settingsStore,
-      onEvent: (event, payload) => this.onMenuEvent(event, payload),
-    });
-    this.menu.open(screen);
-    this.menuOpen = true;
-    audio.sfx('ui_open');
-  }
-
-  closeMenu() {
-    this.menuOpen = false;
-    audio.sfx('ui_close');
-  }
-
-  updateMenu(dt) {
-    this.menu.tick(dt);
-    let action = null;
-    if (this.input.tap('up')) action = 'up';
-    else if (this.input.tap('down')) action = 'down';
-    else if (this.input.tap('left')) action = 'left';
-    else if (this.input.tap('right')) action = 'right';
-    else if (this.input.tap('light') || this.input.tap('confirm')) action = 'confirm';
-    else if (this.input.tap('pause')) action = 'back';
-    if (!action) return;
-    if (action === 'back' || action === 'confirm') audio.sfx(action === 'back' ? 'ui_cancel' : 'ui_confirm');
-    else audio.sfx('ui_move');
-    this.menu.handle(action);
-  }
-
-  onMenuEvent(event, payload) {
-    if (!event) return;
-    if (event === 'resume') this.closeMenu();
-    else if (event === 'back' && this.scene === 'title') this.closeMenu();
-    else if (event === 'title') { this.closeMenu(); this.toTitle(); }
-    else if (event === 'equip') {
-      const res = equipCharm(this.progress, payload.slot, payload.charmId);
-      if (res.ok) { this.toast('CHARM SET'); this.menu.invalidate(); this.syncDerivedStats(); }
-    } else if (event === 'assign') {
-      const res = equipTalisman(this.progress, payload.slot, payload.talismanId);
-      if (res.ok) { this.toast('TALISMAN SET'); this.menu.invalidate(); }
-    } else if (event === 'travel') {
-      const roomId = payload;
-      if (this.visited.has(roomId)) {
-        this.closeMenu();
-        this.enterRoom(roomId, { at: null, fromCheckpoint: true, snap: true });
-        this.toast('RETURNED TO ' + (ROOMS[roomId]?.name || roomId).toUpperCase());
-      } else {
-        this.toast('THAT ROAD IS NOT REMEMBERED YET');
-      }
     }
   }
 
@@ -1260,12 +1549,15 @@ class Game {
 
   update(dt) {
     this.inputClock = this.loop.state.clock;
-    if (this.toastT > 0) this.toastT = Math.max(0, this.toastT - dt);
-    if (this.hintT > 0) this.hintT = Math.max(0, this.hintT - dt);
+    if (this.caption && this.caption.t < 10) this.caption.t += dt;
     if (this.sealedT > 0) this.sealedT = Math.max(0, this.sealedT - dt);
 
     if (this.scene === 'title') {
       this.updateTitle(dt);
+      return;
+    }
+    if (this.scene === 'ending') {
+      this.updateEnding(dt);
       return;
     }
     if (this.scene !== 'play') return;
@@ -1284,6 +1576,15 @@ class Game {
     }
     if (this.dialogue) {
       this.updateDialogue(dt);
+      return;
+    }
+    if (this.retry) {
+      this.updateRetry(dt);
+      return;
+    }
+    if (this.deferredReward) {
+      this.deferredReward = false;
+      this.afterReward();
       return;
     }
     if (this.input.tap('pause')) {
@@ -1315,17 +1616,11 @@ class Game {
 
     const sdt = dt * this.feel.timeScale();
 
-    // Luster is earned in combat, but two moments must never dead-end on it:
-    // a boss phase that demands a flip, and traversal outside a fight. Outside
-    // combat it trickles back to one flip's worth (never toward the ultimate);
-    // a required boss flip always lends the light.
+    // Luster trickles back outside a fight so traversal never dead-ends on a
+    // flip; a boss phase that demands the mirror is lent its light.
     if (this.boss && this.boss.awaitingFlip) {
-      if (this.player.luster < FLIP_COST) {
-        this.player.luster = FLIP_COST;
-        if (!this._lentLight) { this._lentLight = true; this.toast('THE MIRROR LENDS YOU LIGHT', 2.5); }
-      }
+      if (this.player.luster < FLIP_COST) this.player.luster = FLIP_COST;
     } else {
-      this._lentLight = false;
       let threat = false;
       for (const e of this.encounter.enemies) if (!e.dead && !e.defeated) { threat = true; break; }
       if (!threat && this.player.luster < FLIP_COST) {
@@ -1347,7 +1642,13 @@ class Game {
     if (this.arena) this.arena.update(sdt);
     updateAmbient(this.ambient, dt, toTile(this.player.x), toTile(this.player.y));
 
-    // The Bloom's petal stream: pooled, seeded, and only while S is held.
+    // Altar: dash recharge, one frame per level.
+    const dashLevel = altarLevel(this.progress, 'dash-recharge');
+    if (dashLevel > 0 && this.player.dashCd > 0) {
+      this.player.dashCd = Math.max(0, this.player.dashCd - (dt * dashLevel) / 60);
+    }
+
+    // The Bloom's petal stream: pooled, seeded, only while S is held.
     if (this.combo.bloomActive) {
       this.bloomTick = (this.bloomTick || 0) + dt;
       if (this.bloomTick >= 0.06) {
@@ -1368,13 +1669,10 @@ class Game {
     }
 
     this.watchPlayer();
+    this.watchTutorials();
     this.keepPlayerUnstuck();
-    this.checkBreakableWalls();
     this.updateEncounters(dt);
     this.checkExit();
-    this.checkHubServices();
-    this.checkCheckpoint();
-    this.checkSecrets();
     this.updateMusic();
 
     const p = this.player;
@@ -1392,45 +1690,48 @@ class Game {
       (p.vx - p.vy) * 0.5, (p.vx + p.vy) * 0.25,
       threatX, threatY,
     );
+
+    if (p.dead) {
+      if (!this.deathCounted) {
+        this.deathCounted = true;
+        onDeath(this.progress);
+      }
+      this.deathT += dt;
+      if (this.deathT >= 0.72) this.openRetry();
+    }
   }
 
-  // Striking a cracked ("breakable") wall opens it. The wall is a real wall
-  // until the blow lands: one swing, then the secret room is walkable.
-  checkBreakableWalls() {
+  // One-time keycap hints, per save, gone the moment the verb is used.
+  watchTutorials() {
+    const id = TUTORIAL_ORDER.find((k) => !this.progress.flags['hint:' + k]);
+    if (!id) return;
     const p = this.player;
-    if (p.state !== 'attack' || !this.room) return;
-    const A = FRAME_DATA[p.attackName];
-    if (!A) return;
-    const s0 = A.startup / 60;
-    const a1 = (A.startup + A.active) / 60;
-    if (p.t < s0 || p.t > a1) return;
-    const tx = Math.floor((p.x + p.dirX * 22) / U);
-    const ty = Math.floor((p.y + p.dirY * 22) / U);
-    if (this.room.wallKindAt(tx, ty, this.layer) !== 'breakable') return;
-    if (!this.room.breakWall(tx, ty)) return;
-    audio.sfx('hit_armor');
-    this.feel.request({ shake: 6, hitstop: 0.04 });
-    this.spawnVfxAt('hit', (tx + 0.5) * U, (ty + 0.5) * U, 8);
-    this.toast('THE CRACKED WALL GIVES WAY', 2);
-    this.saveProgress();
+    let used = false;
+    if (id === 'dash') used = p.state === 'dash';
+    else if (id === 'light') used = p.state === 'attack';
+    else if (id === 'parry') used = p.state === 'parry';
+    else if (id === 'flip') used = this.mirror.flipping || this.mirror.frames > 0;
+    if (used) {
+      this.progress.flags['hint:' + id] = true;
+      this.saveProgress();
+    }
   }
 
   // Knockback and body separation move bodies without collision, so a hit can
-  // shove the player into a wall or the koi pool. If that happens, walk them
-  // back to the nearest standing tile instead of leaving them trapped.
+  // shove the player into a wall. Walk them back to the nearest standing tile.
   keepPlayerUnstuck() {
     const p = this.player;
     if (!this.room || p.dead) return;
-    const r = p.radius / U;
+    const rad = p.radius / U;
     const spot = { x: p.x / U, y: p.y / U };
-    if (canStand(this.room, this.layer, spot.x, spot.y, r)) return;
+    if (canStand(this.room, this.layer, spot.x, spot.y, rad)) return;
     const RING = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
     for (let ring = 1; ring <= 24; ring++) {
       const d = ring * 0.25;
       for (const [ox, oy] of RING) {
         const x = spot.x + ox * d;
         const y = spot.y + oy * d;
-        if (!canStand(this.room, this.layer, x, y, r)) continue;
+        if (!canStand(this.room, this.layer, x, y, rad)) continue;
         p.x = x * U;
         p.y = y * U;
         p.vx = p.vy = 0;
@@ -1482,7 +1783,6 @@ class Game {
 
   onFlip(layer) {
     setAmbientMode(this.ambient, layer === 'reflection' ? 'motes' : this.regionId === 'shrine' ? 'petals' : 'motes');
-    this.toast(layer === 'reflection' ? 'UTSUSHIMI' : 'UTSUTSU', 1.2);
     vfx.spawn('flip', {
       x: (this.player.x - this.player.y) * 0.5,
       y: (this.player.x + this.player.y) * 0.25 - 10,
@@ -1498,7 +1798,7 @@ class Game {
       const out = { x: tx, y: ty };
       if (!resolveOverlap(this.room, next, { x: tx, y: ty }, p.radius / U, out)) {
         p.luster = Math.min(p.maxLuster, p.luster + FLIP_COST);
-        this.toast('NO ROOM TO FLIP');
+        audio.sfx('ui_cancel');
         return false;
       }
       p.x = out.x * U;
@@ -1513,19 +1813,6 @@ class Game {
     this.layer = next;
     this.onFlip(next);
     return true;
-  }
-
-  respawn() {
-    const info = onDeath(this.progress);
-    const cp = this.progress.checkpoint;
-    this.enterRoom(cp.room, { at: null, fromCheckpoint: true, snap: true });
-    this.toast(info.line || 'THE SHRINE KEEPS EVERYTHING', 3);
-    this.player.hp = this.player.maxHp;
-    this.player.luster = Math.max(this.player.luster, this.player.maxLuster * 0.5);
-    this.player.state = 'idle';
-    this.player.dead = false;
-    this.player.inv = 1.2;
-    this.saveProgress();
   }
 
   // -------------------------------------------------------------------------
@@ -1572,16 +1859,28 @@ class Game {
     const settings = this.settingsStore.get();
 
     if (this.scene === 'title') {
-      r.camera.x = 0;
-      r.camera.y = 0;
       r.begin();
-      const slots = this.titleSlots || (this.titleSlots = this.saveStore.listAll());
-      drawTitleScreen(r.hudCtx, this.titleState, {
-        slots,
-        latest: this.titleLatest || (this.titleLatest = this.saveStore.latest()),
-        reducedMotion: this.reducedMotion(),
-      });
-      if (this.menuOpen) this.menu.draw(r.hudCtx);
+      if (this.menuOpen && this.menu.state.screen === 'shrine') {
+        this.drawShrineBackdrop(r);
+        this.menu.draw(r.hudCtx);
+      } else {
+        r.camera.x = 0;
+        r.camera.y = 0;
+        const slots = this.titleSlots || (this.titleSlots = this.saveStore.listAll());
+        drawTitleScreen(r.hudCtx, this.titleState, {
+          slots,
+          latest: this.titleLatest || (this.titleLatest = this.saveStore.latest()),
+          reducedMotion: this.reducedMotion(),
+        });
+        if (this.menuOpen) this.menu.draw(r.hudCtx);
+      }
+      r.end();
+      return;
+    }
+
+    if (this.scene === 'ending') {
+      r.begin();
+      this.drawEndingStill(r.hudCtx);
       r.end();
       return;
     }
@@ -1603,9 +1902,6 @@ class Game {
       : this.layer === 'reflection' ? 'rgb(44,52,88)' : REGION_AMBIENT[this.regionId] || 'rgb(74,86,112)';
     r.background = bloom ? PAL.plum0 : this.layer === 'reflection' || this.regionId === 'inkwell' ? PAL.ink0 : PAL.indigo0;
     r.vignetteStrength = 0.5;
-    r.endingSky = this.roomId === 'shrine_hub'
-      ? (this.progress.flags.ending_restore ? 'restore' : this.progress.flags.ending_reflection ? 'reflection' : null)
-      : null;
 
     r.begin();
     if (this.room) {
@@ -1630,10 +1926,14 @@ class Game {
     }
     vfx.draw(r.fxCtx);
 
+    // World-anchored feedback and the barrier: fx layer, not HUD.
+    this.drawWorldText(r.fxCtx);
+    this.drawExecution(r.fxCtx);
+    this.drawArenaBarrier(r);
+
     this.drawHudLayer(r.hudCtx);
     r.end();
     if (bloom) {
-      // A warm wash over the whole frame: the screen is blushing.
       r.viewCtx.fillStyle = 'rgba(244,167,185,0.055)';
       r.viewCtx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
@@ -1645,120 +1945,77 @@ class Game {
     drawTransition(this.transition, r);
   }
 
+  drawShrineBackdrop(r) {
+    if (!this.shrineRoom) this.shrineRoom = makeRuntimeRoom(ROOMS.shrine_hub);
+    r.camera.x = -192;
+    r.camera.y = 49;
+    r.background = PAL.indigo0;
+    r.ambient = 'rgb(74,86,112)';
+    r.vignetteStrength = 0.55;
+    drawRoomArt(r, this.shrineRoom, 'living', this.feel.time);
+  }
+
+  // ---------------------------------------------------------------------------
+  // HUD: drawHud + caption + one keycap + draft + dialogue + menus. Nothing else.
+  // ---------------------------------------------------------------------------
+
   drawHudLayer(c) {
-    const p = this.player;
-    const settings = this.settingsStore.get();
-    drawHud(c, this.hudState(), { palette: UI_PAL });
-    this.drawWorldText(c);
-    this.drawBanner(c);
-    this.drawToast(c);
-    this.drawHint(c);
-    this.drawWayfinding(c);
-    this.drawFormHud(c);
-    this.drawMemoryHud(c);
-    if (this.combo.bloomActive) this.drawBloomHud(c);
-    if (this.player.state === 'execute') this.drawExecution(c);
+    if (!this.menuOpen) drawHud(c, this.hudState(), { palette: UI_PAL });
+    this.drawRoomCaption(c);
+    this.drawInteractPrompt(c);
+    this.drawKeycapHint(c);
     if (this.dialogue) this.drawDialogue(c);
     if (this.draft) this.drawDraft(c);
+    if (this.retry) this.drawRetry(c);
     if (this.menuOpen) this.menu.draw(c);
   }
 
-  // Every door in the room gets a marker with its destination, and a reason
-  // when it is sealed. This is the map: the exits are the only edges.
-  // Every exit keeps its gate diamond, but only the nearest door within three
-  // tiles gets a name (fading with distance) and at most one short reason.
-  // A sealed door shows a lock glyph; the shared "clear the room" line lives
-  // in the objective toast instead of being repeated under every marker.
-  drawWayfinding(c) {
-    if (!this.room || this.menuOpen || this.dialogue) return;
-    const view = this.view();
-    const p = this.player;
-    const NEAR_FULL = 3 * U;
-    const NEAR_MAX = 4.5 * U;
-
-    let nearest = null;
-    let nearestSealed = null;
-    let nearestScreen = null;
-    let nearestDist = Infinity;
-
-    for (const [dir, ex] of Object.entries(this.room.exits)) {
-      const wx = (ex.at[0] + 0.5) * U;
-      const wy = (ex.at[1] + 0.5) * U;
-      const s = view.toScreen(wx, wy, 0);
-      const onScreen = s.x >= -8 && s.x <= VIEW_W + 8 && s.y >= -8 && s.y <= VIEW_H + 8;
-      const sealed = this.exitSeal(ex, dir);
-      if (onScreen) this.drawGateMarker(c, Math.round(s.x), Math.round(s.y), Boolean(sealed));
-      const d = Math.hypot(wx - p.x, wy - p.y);
-      if (d < nearestDist) {
-        nearestDist = d;
-        nearest = ex;
-        nearestSealed = sealed;
-        nearestScreen = onScreen ? s : null;
-      }
-    }
-
-    if (!nearest || !nearestScreen || nearestDist > NEAR_MAX) return;
-
-    // Full strength inside three tiles, fading out to nothing by 4.5.
-    const fade = nearestDist <= NEAR_FULL
-      ? 1
-      : 1 - (nearestDist - NEAR_FULL) / (NEAR_MAX - NEAR_FULL);
-    const x = Math.round(nearestScreen.x);
-    const y = Math.round(nearestScreen.y);
-    const name = String(ROOMS[nearest.to]?.name || nearest.to).toUpperCase();
-    const lock = Boolean(nearestSealed);
-    const glyph = lock ? 8 : 0;
-    const tw = themeWidth(name, 1) + glyph;
-    // Labels sit inward from the door, toward the room: the HUD owns the
-    // screen edges, so a label there would collide with it.
-    const ix = VIEW_W / 2 - x;
-    const iy = VIEW_H / 2 - y;
-    const il = Math.hypot(ix, iy) || 1;
-    const anchorX = x + Math.round((ix / il) * 24);
-    const anchorY = y + Math.round((iy / il) * 18);
-    const lx = Math.max(4, Math.min(VIEW_W - tw - 4, anchorX - Math.floor(tw / 2)));
-    const ly = Math.max(16, Math.min(VIEW_H - 12, anchorY));
-
-    c.globalAlpha = fade;
-    c.fillStyle = 'rgba(11,10,18,0.72)';
-    c.fillRect(lx - 2, ly - 1, tw + 4, 9);
-    let tx = lx;
-    if (lock) {
-      this.drawLockGlyph(c, tx, ly);
-      tx += glyph;
-    }
-    themeText(c, name, tx, ly, lock ? UI_PAL.moon1 : UI_PAL.moon3, 1);
-
-    // One reason at most, and never the shared combat lock (the toast says it).
-    const reason = lock && !this.exitsLocked ? String(nearestSealed).replace(/^SEALED\s*·\s*/, '') : null;
-    if (reason) {
-      const rw = themeWidth(reason, 1);
-      const rx = Math.max(4, Math.min(VIEW_W - rw - 4, lx + Math.floor(tw / 2) - Math.floor(rw / 2)));
-      const ry = Math.max(15, Math.min(VIEW_H - 11, ly + 9));
-      c.fillStyle = 'rgba(11,10,18,0.72)';
-      c.fillRect(rx - 2, ry - 1, rw + 4, 9);
-      themeText(c, reason, rx, ry, UI_PAL.verm3, 1);
-    }
+  drawRoomCaption(c) {
+    const cap = this.caption;
+    if (!cap || cap.t > 2.5) return;
+    if (this.draft || this.dialogue || this.menuOpen || this.retry) return;
+    const alpha = cap.t < 2 ? 1 : Math.max(0, 1 - (cap.t - 2) / 0.5);
+    c.globalAlpha = alpha;
+    themeText(c, String(cap.text || '').toUpperCase(), 12, VIEW_H - 14, UI_PAL.moon2, 1);
+    if (cap.sub) themeText(c, String(cap.sub).toUpperCase(), 12, VIEW_H - 22, UI_PAL.moon0, 1);
     c.globalAlpha = 1;
   }
 
-  // The small 2:1 gate diamond on the floor, dark-backed so it reads anywhere.
-  drawGateMarker(c, x, y, sealed) {
-    c.fillStyle = 'rgba(11,10,18,0.6)';
-    c.fillRect(x - 6, y - 3, 13, 8);
-    c.fillStyle = sealed ? UI_PAL.verm2 : UI_PAL.gold2;
-    c.fillRect(x - 1, y - 3, 3, 1);
-    c.fillRect(x - 3, y - 2, 7, 1);
-    c.fillRect(x - 5, y - 1, 11, 1);
-    c.fillRect(x - 5, y, 11, 1);
-    c.fillRect(x - 3, y + 1, 7, 1);
-    c.fillRect(x - 1, y + 2, 3, 1);
-    c.fillStyle = sealed ? UI_PAL.ink0 : UI_PAL.moon3;
-    c.fillRect(x, y - 1, 1, 2);
-    if (sealed) {
-      c.fillStyle = UI_PAL.verm2;
-      c.fillRect(x - 2, y, 5, 1);
+  drawKeycap(c, x, y, label, color = UI_PAL.moon3) {
+    const w = themeWidth(label, 1) + 8;
+    c.fillStyle = 'rgba(11,10,18,0.85)';
+    c.fillRect(x - 1, y - 1, w + 2, 11);
+    c.fillStyle = UI_PAL.ink2;
+    c.fillRect(x, y, w, 9);
+    c.fillStyle = UI_PAL.moon0;
+    c.fillRect(x, y, w, 1);
+    c.fillRect(x, y + 8, w, 1);
+    themeText(c, label, x + 4, y + 1, color, 1);
+    return w;
+  }
+
+  drawInteractPrompt(c) {
+    if (this.menuOpen || this.dialogue || this.draft || this.retry) return;
+    const near = this.nearestExit();
+    if (!near) return;
+    const s = this.view().toScreen(near.wx, near.wy, 0);
+    const x = Math.round(s.x);
+    const y = Math.round(s.y) - 20;
+    if (near.sealed) {
+      this.drawLockGlyph(c, x - 3, y);
+    } else {
+      const w = this.drawKeycap(c, x - 14, y, 'ENTER');
+      void w;
     }
+  }
+
+  drawKeycapHint(c) {
+    if (this.isTouch || this.menuOpen || this.dialogue || this.draft || this.retry) return;
+    const id = TUTORIAL_ORDER.find((k) => !this.progress.flags['hint:' + k]);
+    if (!id) return;
+    const label = TUTORIAL_LABEL[id];
+    const w = themeWidth(label, 1) + 10;
+    this.drawKeycap(c, Math.round(240 - w / 2), 248, label, UI_PAL.gold3);
   }
 
   drawLockGlyph(c, x, y) {
@@ -1771,34 +2028,70 @@ class Game {
     c.fillRect(x + 2, y + 4, 2, 2);
   }
 
+  // Red barrier + chains across every exit while an arena is sealed.
+  drawArenaBarrier(r) {
+    if (!this.exitsLocked || !this.room) return;
+    const v = this.view();
+    const g = r.fxCtx;
+    for (const ex of Object.values(this.room.exits)) {
+      if (!ex || !ex.at) continue;
+      const wx = (ex.at[0] + 0.5) * 32;
+      const wy = (ex.at[1] + 0.5) * 32;
+      const x = Math.round((wx - wy) * 0.5 - r.camera.x);
+      const y = Math.round((wx + wy) * 0.25 - r.camera.y);
+      if (x < -20 || x > VIEW_W + 20 || y < -20 || y > VIEW_H + 20) continue;
+      const pulse = 0.72 + 0.18 * Math.sin(this.feel.time * 6 + ex.at[0]);
+      g.globalAlpha = pulse * 0.5;
+      g.fillStyle = '#b82a31';
+      for (let i = -12; i <= 12; i++) {
+        const h = 22 - Math.abs(i);
+        if (h > 0) g.fillRect(x + i, y - h, 1, h);
+      }
+      g.globalAlpha = pulse;
+      g.fillStyle = '#e84a3c';
+      g.fillRect(x - 12, y - 10, 25, 1);
+      g.fillRect(x - 8, y - 14, 17, 1);
+      // chain links
+      g.fillStyle = '#ff8f66';
+      for (let i = -10; i <= 10; i += 5) g.fillRect(x + i, y - 12 + (i % 3), 3, 1);
+      g.globalAlpha = 1;
+    }
+  }
+
+  hudTalismans() {
+    return [0, 1, 2].map((i) => {
+      const skill = this.skillForSlot(i);
+      const tid = this.progress.talismanLoadout ? this.progress.talismanLoadout[i] : null;
+      const def = tid ? COMBAT_TALISMANS[tid] : null;
+      const cd = tid ? (this.talismans.cooldowns[tid] || 0) : 0;
+      return {
+        mark: skill ? skill.mark : 'petal',
+        name: skill ? skill.name : '',
+        ready: Boolean(def) && cd <= 0,
+        cooldown: def ? Math.min(1, cd / def.cooldown) : 1,
+        active: Boolean(this.player.state === 'cast' && this.player.castId === tid),
+      };
+    });
+  }
+
   hudState() {
     const p = this.player;
     const boss = this.boss && !this.boss.defeated ? this.boss : null;
-    const talismans = [0, 1, 2].map((i) => {
-      const id = this.progress.talismanLoadout[i];
-      const def = id ? TALISMANS[id] : null;
-      const cd = id ? (this.talismans.cooldowns[id] || 0) : 0;
-      return {
-        mark: { blossom: 'petal', chain: 'chain', ward: 'bell' }[id] || 'petal',
-        ready: Boolean(def) && cd <= 0,
-        cooldown: def ? Math.min(1, cd / def.cooldown) : 1,
-        active: Boolean(this.player.state === 'cast' && this.player.castId === { 0: 'blossom', 1: 'chain', 2: 'ward' }[i]),
-      };
-    });
     return {
       time: this.feel.time,
       dialogue: Boolean(this.dialogue),
       settings: this.settingsStore.get(),
       player: {
         hp: p.hp, maxHp: p.maxHp, luster: p.luster, maxLuster: p.maxLuster,
-        charms: this.progress.equipped, talismans,
+        charms: [], talismans: this.hudTalismans(),
       },
       stage: {
         id: this.regionId,
-        name: this.room ? this.room.name : stageName(this.roomId),
+        name: this.room ? this.room.name : '',
         checkpointId: this.progress.checkpoint.id,
-        checkpointName: checkpointLabel(this.progress.checkpoint.id),
+        checkpointName: this.fight ? this.fight.name : '',
         rank: this.combo.rank,
+        combo: this.combo.combo,
         bloom: this.combo.bloomActive,
         bloomK: this.combo.bloomK,
         form: this.player.form,
@@ -1811,9 +2104,8 @@ class Game {
         capstones: [...this.memoryBuild.capstones],
       },
       progress: {
-        charms: this.progress.charms.length,
-        shards: Object.values(this.progress.shards).reduce((a, b) => a + b, 0),
         petals: this.progress.petals,
+        skills: this.memoryBuild.ids.length,
       },
       boss: boss ? {
         name: boss.def.name,
@@ -1845,123 +2137,9 @@ class Game {
     }
   }
 
-  drawBanner(c) {
-    const b = this.feel.banner;
-    if (!b.active) return;
-    const w = Math.max(themeWidth(b.word, 2) + 24, 130);
-    const h = b.sub ? 32 : 22;
-    const y = 58;
-    c.fillStyle = 'rgba(11,10,18,0.82)';
-    c.fillRect(Math.round(VIEW_W / 2 - w / 2), y - 8, w, h);
-    c.fillStyle = UI_PAL.gold1;
-    c.fillRect(Math.round(VIEW_W / 2 - w / 2), y - 8, w, 1);
-    c.fillRect(Math.round(VIEW_W / 2 - w / 2), y - 8 + h - 1, w, 1);
-    themeText(c, b.word, VIEW_W / 2, y - 1, UI_PAL.moon3, 2, 1);
-    if (b.sub) themeText(c, b.sub, VIEW_W / 2, y + 14, UI_PAL.gold2, 1, 1);
-  }
-
-  drawToast(c) {
-    if (this.toastT <= 0 || !this.toastMsg) return;
-    const w = themeWidth(this.toastMsg, 1) + 16;
-    const x = Math.round(VIEW_W / 2 - w / 2);
-    // The boss bar owns the top strip while a boss is alive.
-    const y = this.boss && !this.boss.defeated ? 34 : 22;
-    c.fillStyle = 'rgba(11,10,18,0.82)';
-    c.fillRect(x, y, w, 15);
-    c.fillStyle = UI_PAL.gold1;
-    c.fillRect(x, y, w, 1);
-    c.fillRect(x, y + 14, w, 1);
-    themeText(c, this.toastMsg, VIEW_W / 2, y + 5, UI_PAL.gold3, 1, 1);
-  }
-
-  drawHint(c) {
-    if (this.dialogue) return;
-    const text = this.nearService
-      ? this.nearService === 'altar'
-        ? 'ENTER · TALISMANS   P · MEMORY LEDGER'
-        : `ENTER · ${this.nearService.toUpperCase()}`
-      : this.hintT > 0 ? this.hint : '';
-    if (!text) return;
-    const w = themeWidth(text, 1) + 12;
-    const x = Math.round(VIEW_W / 2 - w / 2);
-    c.fillStyle = 'rgba(11,10,18,0.7)';
-    c.fillRect(x, VIEW_H - 46, w, 13);
-    themeText(c, text, VIEW_W / 2, VIEW_H - 43, UI_PAL.moon2, 1, 1);
-  }
-
-  // The stance chip: which form is in hand, and the mirror-cancel window.
-  drawFormHud(c) {
-    const form = this.player.formDef;
-    if (form.id !== this._formId) {
-      this._formId = form.id;
-      this._formAt = this.feel.time;
-    }
-    const inCombat = Boolean(this.boss) || this.combo.combo > 0 || (this.combo.rank && this.combo.rank !== 'D');
-    if (!inCombat && this.feel.time - (this._formAt ?? 0) > 3) return;
-    const col = form.id === 'ink' ? UI_PAL.moon2 : UI_PAL.sakura1;
-    c.fillStyle = 'rgba(11,10,18,0.68)';
-    c.fillRect(10, 78, 100, 12);
-    c.fillStyle = form.id === 'ink' ? UI_PAL.indigo2 : UI_PAL.verm2;
-    c.fillRect(12, 80, 8, 8);
-    c.fillStyle = col;
-    if (form.id === 'ink') {
-      for (let i = 0; i < 4; i++) c.fillRect(13 + i * 2, 81 + (i % 2), 1, 1);
-    } else {
-      c.fillRect(15, 80, 1, 7);
-      c.fillRect(14, 80, 3, 1);
-    }
-    themeText(c, form.name.toUpperCase(), 23, 81, col, 1);
-    if (this.player.mirrorWindow > 0) {
-      const k = Math.min(1, this.player.mirrorWindow / (20 / 60));
-      c.fillStyle = UI_PAL.gold2;
-      c.fillRect(10, 92, Math.round(100 * k), 2);
-      themeText(c, 'MIRROR CANCEL', 12, 96, UI_PAL.gold2, 1);
-    }
-  }
-
-  // The build at a glance: per-tag counts, a gold notch when the capstone is in.
-  drawMemoryHud(c) {
-    const b = this.memoryBuild;
-    if (!b) return;
-    const inCombat = Boolean(this.boss) || this.combo.combo > 0 || (this.combo.rank && this.combo.rank !== 'D');
-    if (!inCombat) return;
-    let x = 118;
-    for (const tag of MEMORY_TAG_ORDER) {
-      const t = MEMORY_TAGS[tag];
-      const n = b.tagCount(tag);
-      const cap = b.capstone(tag);
-      c.fillStyle = 'rgba(11,10,18,0.6)';
-      c.fillRect(x - 2, 77, 22, 11);
-      c.fillStyle = n > 0 ? t.col : UI_PAL.moon0;
-      c.fillRect(x, 79, 5, 5);
-      themeText(c, String(n), x + 7, 79, cap ? UI_PAL.gold3 : n > 0 ? UI_PAL.moon2 : UI_PAL.moon0, 1);
-      if (cap) {
-        c.fillStyle = UI_PAL.gold2;
-        c.fillRect(x + 7, 85, 3, 1);
-      }
-      x += 24;
-    }
-  }
-
-  drawBloomHud(c) {
-    const k = this.combo.bloomK;
-    const x = 402;
-    const y = 214;
-    c.fillStyle = 'rgba(11,10,18,0.82)';
-    c.fillRect(x - 4, y - 2, 72, 20);
-    c.fillStyle = UI_PAL.sakura1;
-    c.fillRect(x - 4, y - 2, 72, 1);
-    themeText(c, 'BLOOM', x + 2, y + 2, UI_PAL.sakura2, 1);
-    c.fillStyle = UI_PAL.ink2;
-    c.fillRect(x + 2, y + 10, 60, 3);
-    c.fillStyle = UI_PAL.sakura1;
-    c.fillRect(x + 2, y + 10, Math.round(60 * k), 3);
-    c.fillStyle = UI_PAL.gold3;
-    c.fillRect(x + 2, y + 10, Math.round(60 * k), 1);
-  }
-
   // Four-frame execution cut: two-tone ink/paper, tapered speed lines, a seal.
   drawExecution(c) {
+    if (this.player.state !== 'execute') return;
     const t = this.player.t;
     if (t > 0.18) return;
     const f = Math.floor(t * 60);
@@ -1979,14 +2157,12 @@ class Game {
       const len = 40 + ((i * 53 + f * 11) % 150);
       c.fillRect(0, y, len, i % 3 === 0 ? 2 : 1);
     }
-    // Vermilion seal with a brush mark.
     c.fillStyle = '#b8332f';
     c.fillRect(26, 30, 22, 22);
     c.fillStyle = '#f2c14e';
     c.fillRect(30, 34, 14, 2);
     c.fillRect(30, 40, 2, 10);
     c.fillRect(38, 36, 2, 12);
-    // Hina's silhouette, blade out.
     const sx = 132;
     const sy = 156;
     c.fillStyle = fg;
@@ -1997,90 +2173,112 @@ class Game {
     c.fillRect(sx + 32, sy - 32, 6, 5);
     c.fillStyle = invert ? '#f4a7b9' : '#b8332f';
     c.fillRect(sx - 4, sy - 48, 8, 3);
-    themeText(c, 'EXECUTION', 22, VIEW_H - 36, fg, 2);
   }
+
+  // --- Reward draft ---------------------------------------------------------
 
   drawDraft(c) {
     const d = this.draft;
-    c.fillStyle = 'rgba(11,10,18,0.9)';
+    if (!d || !d.choices.length) return;
+    c.fillStyle = 'rgba(7,10,20,0.88)';
     c.fillRect(0, 0, VIEW_W, VIEW_H);
-    if (d.mode === 'draft') {
-      themeText(c, 'A MEMORY SURFACES', VIEW_W / 2, 20, UI_PAL.moon3, 2, 1);
-      themeText(c, 'BUILDS PERSIST · DEATH KEEPS THEM', VIEW_W / 2, 38, UI_PAL.gold2, 1, 1);
-      const cw = 128;
-      const ch = 132;
-      const gap = 12;
-      const x0 = Math.round((VIEW_W - (cw * 3 + gap * 2)) / 2);
-      for (let i = 0; i < d.choices.length; i++) {
-        const m = d.choices[i];
-        const tag = MEMORY_TAGS[m.tag];
-        const x = x0 + i * (cw + gap);
-        const y = 58;
-        const on = i === d.cursor;
-        c.fillStyle = 'rgba(27,21,38,0.96)';
-        c.fillRect(x, y, cw, ch);
-        c.fillStyle = on ? UI_PAL.gold2 : UI_PAL.gold1;
-        c.fillRect(x, y, cw, 1);
-        c.fillRect(x, y + ch - 1, cw, 1);
-        c.fillRect(x, y, 1, ch);
-        c.fillRect(x + cw - 1, y, 1, ch);
-        c.fillStyle = tag.col;
-        c.fillRect(x + 6, y + 7, 8, 8);
-        themeText(c, tag.name.toUpperCase(), x + 18, y + 8, tag.col, 1);
-        themeText(c, m.name.toUpperCase(), x + 6, y + 24, on ? UI_PAL.moon3 : UI_PAL.moon2, 1);
-        let line = '';
-        let ly = y + 40;
-        for (const word of String(m.text).split(' ')) {
-          const test = line ? line + ' ' + word : word;
-          if (themeWidth(test, 1) > cw - 12 && line) {
-            themeText(c, line, x + 6, ly, UI_PAL.moon1, 1);
-            ly += 10;
-            line = word;
-          } else line = test;
-        }
-        if (line) themeText(c, line, x + 6, ly, UI_PAL.moon1, 1);
-        const have = this.memoryBuild.tagCount(m.tag);
-        for (let p = 0; p < CAPSTONE_AT; p++) {
-          c.fillStyle = p < have ? tag.col : UI_PAL.ink2;
-          c.fillRect(x + 6 + p * 8, y + ch - 20, 5, 5);
-        }
-        themeText(c, have >= CAPSTONE_AT ? 'CAPSTONE OPEN' : `${have}/${CAPSTONE_AT}`, x + 32, y + ch - 20, have >= CAPSTONE_AT ? UI_PAL.gold3 : UI_PAL.moon0, 1);
-        if (on) {
-          c.fillStyle = UI_PAL.verm2;
-          c.fillRect(x + cw / 2 - 3, y + ch + 4, 6, 3);
-        }
+
+    const keystone = d.kind === 'keystone';
+    const title = keystone ? 'A KEYSTONE FORMS' : 'A MEMORY SURFACES';
+    themeText(c, title, VIEW_W / 2, 16, UI_PAL.moon3, 2, 1);
+    themeText(c, keystone ? 'THE BOSS REMEMBERS YOU' : 'PICK ONE · IT IS YOURS FOR GOOD', VIEW_W / 2, 34, UI_PAL.gold2, 1, 1);
+
+    const CW = 104;
+    const CH = 132;
+    const GAP = 14;
+    const n = d.choices.length;
+    const x0 = Math.round((VIEW_W - (CW * n + GAP * (n - 1))) / 2);
+    const y0 = 52;
+
+    for (let i = 0; i < n; i++) {
+      const card = d.choices[i];
+      const x = x0 + i * (CW + GAP);
+      const on = i === d.cursor;
+      this.drawRewardCard(c, card, x, y0, CW, CH, on, i);
+    }
+
+    themeText(c, '1 2 3 OR ARROWS + ENTER · CHOOSE TO CONTINUE', VIEW_W / 2, VIEW_H - 18, UI_PAL.moon1, 1, 1);
+  }
+
+  drawRewardCard(c, card, x, y, w, h, on, index) {
+    const tagCol = card.tagCol || UI_PAL.sakura1;
+    // lacquer body
+    c.fillStyle = on ? 'rgba(43,31,61,0.98)' : 'rgba(27,21,38,0.96)';
+    c.fillRect(x, y, w, h);
+    c.fillStyle = on ? UI_PAL.gold2 : UI_PAL.gold1;
+    c.fillRect(x, y, w, 1);
+    c.fillRect(x, y + h - 1, w, 1);
+    c.fillRect(x, y, 1, h);
+    c.fillRect(x + w - 1, y, 1, h);
+    // tag band
+    c.fillStyle = 'rgba(11,10,18,0.9)';
+    c.fillRect(x + 1, y + 1, w - 2, 12);
+    drawMask(c, card.mark || 'petal', x + 5, y + 3, tagCol, 1);
+    themeText(c, String(card.tagName || card.tag || '').toUpperCase(), x + 16, y + 4, tagCol, 1);
+
+    // 24 px icon art
+    drawMask(c, card.mark || 'petal', x + w / 2 - 12, y + 20, on ? UI_PAL.moon3 : tagCol, 3);
+
+    // name
+    themeText(c, String(card.name || '').toUpperCase(), x + w / 2, y + 48, on ? UI_PAL.moon3 : UI_PAL.moon2, 1, 1);
+
+    // effect line, at most 9 words, wrapped
+    const text = shortWords(card.text, 9);
+    let line = '';
+    let ly = y + 62;
+    for (const word of text.split(' ')) {
+      const test = line ? line + ' ' + word : word;
+      if (themeWidth(test, 1) > w - 12 && line) {
+        themeText(c, line, x + 6, ly, UI_PAL.moon1, 1);
+        ly += 10;
+        line = word;
+      } else line = test;
+    }
+    if (line) themeText(c, line, x + 6, ly, UI_PAL.moon1, 1);
+
+    // rank pips
+    for (let p = 0; p < (card.maxRank || 3); p++) {
+      const filled = p < (card.rank || 1);
+      c.fillStyle = filled ? tagCol : UI_PAL.ink2;
+      c.fillRect(x + 8 + p * 8, y + h - 18, 5, 5);
+      if (filled) {
+        c.fillStyle = UI_PAL.moon3;
+        c.fillRect(x + 8 + p * 8, y + h - 18, 5, 1);
       }
-      themeText(c, 'ARROWS CHOOSE · J OR ENTER TAKES', VIEW_W / 2, VIEW_H - 22, UI_PAL.moon1, 1, 1);
-    } else {
-      themeText(c, 'MEMORY LEDGER', VIEW_W / 2, 16, UI_PAL.moon3, 2, 1);
-      themeText(c, `RE-SPEC COSTS ${this.respecCost} PETALS · YOU HAVE ${this.progress.petals}`, VIEW_W / 2, 34, UI_PAL.gold2, 1, 1);
-      const list = d.list;
-      const x = 96;
-      const y = 50;
-      const w = 288;
-      const rowH = 13;
-      const visible = 13;
-      const start = Math.max(0, Math.min(Math.max(0, list.length - visible), d.cursor - Math.floor(visible / 2)));
-      for (let i = 0; i < Math.min(visible, list.length); i++) {
-        const idx = start + i;
-        const m = MEMORY_BY_ID[list[idx]];
-        if (!m) continue;
-        const on = idx === d.cursor;
-        const tag = MEMORY_TAGS[m.tag];
-        c.fillStyle = on ? 'rgba(184,51,47,0.35)' : 'rgba(27,21,38,0.8)';
-        c.fillRect(x, y + i * rowH, w, rowH - 2);
-        c.fillStyle = tag.col;
-        c.fillRect(x + 3, y + i * rowH + 3, 5, 5);
-        themeText(c, m.name.toUpperCase(), x + 12, y + i * rowH + 3, on ? UI_PAL.moon3 : UI_PAL.moon2, 1);
-        themeText(c, tag.name.toUpperCase(), x + w - 48, y + i * rowH + 3, tag.col, 1);
-        if (on) {
-          c.fillStyle = UI_PAL.gold2;
-          c.fillRect(x - 6, y + i * rowH + 3, 3, 5);
-        }
-      }
-      themeText(c, 'J CHOOSES · ESC CLOSES', VIEW_W / 2, VIEW_H - 22, UI_PAL.moon1, 1, 1);
+    }
+    if (card.owned) themeText(c, 'LV ' + (card.rank || 1), x + w - 8, y + h - 18, UI_PAL.gold2, 1, 2);
+
+    // keycap
+    this.drawKeycap(c, x + w - 16, y + 2, String(index + 1), on ? UI_PAL.gold3 : UI_PAL.moon1);
+
+    if (on) {
+      c.fillStyle = UI_PAL.verm2;
+      c.fillRect(x + w / 2 - 3, y + h + 4, 6, 3);
     }
   }
+
+  // --- Retry ----------------------------------------------------------------
+
+  drawRetry(c) {
+    c.fillStyle = 'rgba(7,10,20,0.78)';
+    c.fillRect(0, 0, VIEW_W, VIEW_H);
+    const w = 208;
+    const h = 76;
+    const x = Math.round((VIEW_W - w) / 2);
+    const y = 92;
+    uiPanel(c, x, y, w, h, { alpha: 0.94 });
+    themeText(c, 'RETRY', VIEW_W / 2, y + 12, UI_PAL.moon3, 3, 1);
+    themeText(c, 'EVERYTHING IS KEPT', VIEW_W / 2, y + 38, UI_PAL.gold2, 1, 1);
+    this.drawKeycap(c, x + 24, y + 54, 'ENTER RETRY');
+    this.drawKeycap(c, x + w - 88, y + 54, 'ESC SHRINE', UI_PAL.moon2);
+  }
+
+  // --- Dialogue --------------------------------------------------------------
 
   drawDialogue(c) {
     const d = this.dialogue;
@@ -2107,7 +2305,7 @@ class Game {
     if (node.who === 'hina') {
       drawArtSprite(c, HINA_PORTRAIT, 0, px + 18, py + 18);
     } else {
-      drawMask(c, node.who === 'moon' ? 'sealMoon' : node.who === 'kiku' ? 'fox' : 'mirror', px - 3, py - 3, UI_PAL.moon2, 6);
+      drawMask(c, node.who === 'kiku' ? 'fox' : 'mirror', px - 3, py - 3, UI_PAL.moon2, 6);
     }
 
     const maxW = w - 88;
@@ -2124,23 +2322,118 @@ class Game {
     }
     if (line) themeText(c, line, x + 76, ly, UI_PAL.moon3, 1);
 
-    if (node.choices && node.choices.length) {
-      let cy = y + 36;
-      for (let i = 0; i < node.choices.length; i++) {
-        const on = i === d.choice;
-        themeText(c, node.choices[i].text, x + 76, cy, on ? UI_PAL.gold3 : UI_PAL.moon1, 1);
-        if (on) {
-          c.fillStyle = UI_PAL.verm2;
-          c.fillRect(x + 71, cy + 2, 3, 3);
-        }
-        cy += 10;
-      }
-    } else if (((d.t * 2) | 0) % 2 === 0) {
+    if (((d.t * 2) | 0) % 2 === 0) {
       c.fillStyle = UI_PAL.gold2;
       c.fillRect(x + w - 12, y + h - 10, 1, 1);
       c.fillRect(x + w - 11, y + h - 11, 3, 1);
       c.fillRect(x + w - 10, y + h - 10, 1, 1);
     }
+    themeText(c, 'ESC SKIP', x + w - 40, y + h - 10, UI_PAL.moon0, 1);
+  }
+
+  // --- Ending ----------------------------------------------------------------
+
+  drawEndingStill(c) {
+    const t = this.endingT;
+    // night
+    c.fillStyle = '#070a14';
+    c.fillRect(0, 0, VIEW_W, VIEW_H);
+    const bands = [['#0d1626', 60], ['#15233b', 40], ['#1f3352', 26]];
+    let by = 0;
+    for (const [col, h] of bands) {
+      c.fillStyle = col;
+      c.fillRect(0, by, VIEW_W, h);
+      by += h;
+    }
+    // big cracked moon
+    const mx = 330;
+    const my = 66;
+    const mr = 42;
+    for (let y = -mr; y <= mr; y++) {
+      for (let x = -mr; x <= mr; x++) {
+        const d = x * x + y * y;
+        if (d > mr * mr) continue;
+        const edge = Math.sqrt(d) / mr;
+        c.fillStyle = edge > 0.92 ? '#b4d3e6' : edge > 0.6 ? '#e9f5fc' : '#fff8ec';
+        c.fillRect(mx + x, my + y, 1, 1);
+      }
+    }
+    // the crack
+    c.fillStyle = '#15233b';
+    for (let i = 0; i < 40; i++) {
+      const yy = my - 30 + i;
+      const xx = mx + Math.round(Math.sin(i * 0.4) * 6 + i * 0.5);
+      if ((i & 1) === 0) c.fillRect(xx, yy, 2, 1);
+    }
+    // ridge
+    c.fillStyle = '#0d1626';
+    for (let x = 0; x < VIEW_W; x++) {
+      const hh = 150 + Math.round(Math.sin(x * 0.012) * 9 + Math.sin(x * 0.027 + 1) * 5);
+      c.fillRect(x, hh, 1, VIEW_H - hh);
+    }
+    // shrine roof + torii
+    c.fillStyle = '#070a14';
+    c.fillRect(90, 138, 70, 22);
+    c.fillRect(82, 132, 86, 7);
+    c.fillStyle = '#7a1a2a';
+    c.fillRect(250, 148, 4, 26);
+    c.fillRect(300, 148, 4, 26);
+    c.fillRect(245, 143, 64, 4);
+    c.fillRect(248, 151, 58, 3);
+    // lantern glows
+    c.fillStyle = '#f6c453';
+    c.fillRect(108, 146, 2, 3);
+    c.fillRect(140, 146, 2, 3);
+    // Hina, from behind, on the crossbeam: hair mass first, then haori, blade.
+    const hx = 276;
+    const feet = 145;
+    // legs + hakama
+    c.fillStyle = '#0d1626';
+    c.fillRect(hx - 4, feet - 9, 3, 9);
+    c.fillRect(hx + 1, feet - 9, 3, 9);
+    c.fillRect(hx - 6, feet - 15, 12, 7);
+    c.fillRect(hx - 7, feet - 12, 14, 4);
+    // haori torso + sleeves
+    c.fillStyle = '#e84a3c';
+    c.fillRect(hx - 6, feet - 26, 12, 12);
+    c.fillRect(hx - 10, feet - 25, 5, 9);
+    c.fillRect(hx + 6, feet - 25, 5, 8);
+    c.fillStyle = '#b82a31';
+    c.fillRect(hx - 6, feet - 26, 2, 12);
+    c.fillRect(hx - 10, feet - 17, 5, 1);
+    // white under-robe collar
+    c.fillStyle = '#fff8ec';
+    c.fillRect(hx - 1, feet - 26, 2, 7);
+    // silver-white hair: a big mass with two trailing tails
+    c.fillStyle = '#e9f5fc';
+    c.fillRect(hx - 5, feet - 36, 10, 9);
+    c.fillRect(hx - 3, feet - 38, 6, 3);
+    c.fillRect(hx - 9, feet - 34, 4, 15);
+    c.fillRect(hx + 5, feet - 35, 4, 17);
+    c.fillStyle = '#b4d3e6';
+    c.fillRect(hx - 5, feet - 36, 10, 1);
+    c.fillRect(hx - 9, feet - 21, 4, 2);
+    c.fillRect(hx + 5, feet - 20, 4, 2);
+    // face shadow under the hair
+    c.fillStyle = '#2c4a6b';
+    c.fillRect(hx - 2, feet - 30, 4, 3);
+    // katana, held low in the right hand
+    c.fillStyle = '#2c4a6b';
+    c.fillRect(hx + 10, feet - 19, 4, 2);
+    c.fillStyle = '#e9f5fc';
+    c.fillRect(hx + 14, feet - 18, 32, 1);
+    c.fillRect(hx + 14, feet - 17, 28, 1);
+    // petals
+    for (let i = 0; i < 26; i++) {
+      const px = (i * 53 + t * (6 + (i % 5)) * 3) % VIEW_W;
+      const py = (i * 37 + t * (3 + (i % 3))) % 180;
+      c.fillStyle = i % 3 ? '#dd7695' : '#f5b0c3';
+      c.fillRect(Math.round(px), Math.round(120 + py * 0.6), 2, 1);
+    }
+    // text
+    themeText(c, 'THE END', VIEW_W / 2, 206, '#fff8ec', 3, 1);
+    themeText(c, 'THE MOON REMEMBERS', VIEW_W / 2, 234, '#f6c453', 1, 1);
+    if (t > 1.2) themeText(c, 'ENTER', VIEW_W / 2, 248, '#b4d3e6', 1, 1);
   }
 }
 

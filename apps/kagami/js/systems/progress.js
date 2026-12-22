@@ -10,14 +10,14 @@ import {
 import { CURVE_BY_REGION, REGION_CURVE } from '../content/curve.js';
 
 export const SAVE_KEY = 'kagami-save-v1';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 // The death contract, exported so UI and tests can assert it verbatim.
 export const DEATH_POLICY = {
-  keeps: ['petals', 'charms', 'shards', 'talismans', 'keys', 'memories', 'upgrades', 'flags', 'checkpoint', 'mapKnowledge'],
+  keeps: ['petals', 'skills', 'skillRanks', 'keystones', 'altar', 'loadout', 'charms', 'shards', 'talismans', 'keys', 'memories', 'upgrades', 'flags', 'checkpoint', 'mapKnowledge'],
   resets: ['active boss fight', 'room enemies'],
   loses: [],
-  respawnsAt: 'last checkpoint',
+  respawnsAt: 'the arena you fell in',
 };
 
 export function createProgress(overrides = {}) {
@@ -39,6 +39,18 @@ export function createProgress(overrides = {}) {
     bossesDefeated: [],
     miniBossesDefeated: [],
     secretsFound: [],
+    // --- KAGAMI 3.0 ---------------------------------------------------------
+    // buildMemories is the owned skill list (the memories pipeline).
+    buildMemories: [],
+    skillRanks: {},              // skill id -> 2 | 3 (a duplicate pick levels it)
+    keystones: [],               // boss rewards
+    altar: {},                   // altar sink id -> level
+    activeLoadout: [null, null, null], // skills on I / O / P
+    flow: { fightIndex: 0 },      // where the gauntlet resumes
+    clearedArenas: [],           // arena room ids cleared at least once
+    duels: [],                   // duel ids beaten
+    ending: null,                // 'paper_moon' once THE END has played
+    ngPlus: 0,
     ...overrides,
   };
 }
@@ -205,6 +217,79 @@ export function spendPetals(state, sinkId) {
   return { ok: true, sinkId, level: level + 1, cost, petals: state.petals };
 }
 
+// --- 3.0 Altar --------------------------------------------------------------
+//
+// Petals buy a small, capped set of permanent upgrades. Every effect is one the
+// integration can apply today: HP and Luster are real stats, skill power rides
+// the memory effect channel and dash recharge trims the dash cooldown.
+
+export const ALTAR_UPGRADES = [
+  {
+    id: 'max-hp', name: 'Moon Petal', max: 4, costs: [20, 35, 55, 80],
+    desc: '+10 max HP', effect: { field: 'hp', per: 10 },
+  },
+  {
+    id: 'luster-cap', name: 'Deep Mirror', max: 3, costs: [25, 40, 60],
+    desc: '+10 max Luster', effect: { field: 'luster', per: 10 },
+  },
+  {
+    id: 'dash-recharge', name: 'Swift Step', max: 3, costs: [30, 45, 65],
+    desc: 'Dash recharges 1 frame faster', effect: { field: 'dash', per: 1 },
+  },
+  {
+    id: 'skill-power', name: 'Bright Seal', max: 3, costs: [30, 50, 75],
+    desc: '+10% skill and blade power', effect: { field: 'power', per: 0.1 },
+  },
+];
+
+export const ALTAR_BY_ID = Object.fromEntries(ALTAR_UPGRADES.map((u) => [u.id, u]));
+
+export function altarLevel(state, id) {
+  return Math.max(0, Math.floor((state.altar && state.altar[id]) || 0));
+}
+
+export function altarCost(state, id) {
+  const def = ALTAR_BY_ID[id];
+  if (!def) return null;
+  const level = altarLevel(state, id);
+  if (level >= def.max) return null;
+  return def.costs[level];
+}
+
+export function buyAltar(state, id) {
+  const def = ALTAR_BY_ID[id];
+  if (!def) return { ok: false, reason: 'unknown' };
+  const level = altarLevel(state, id);
+  if (level >= def.max) return { ok: false, reason: 'maxed' };
+  const cost = def.costs[level];
+  if (state.petals < cost) return { ok: false, reason: 'petals', cost, have: state.petals };
+  state.petals -= cost;
+  state.altar = { ...(state.altar || {}), [id]: level + 1 };
+  return { ok: true, id, level: level + 1, cost, petals: state.petals };
+}
+
+// --- Skills (the memories pipeline in 3.0 clothes) --------------------------
+
+export function skillRank(state, id) {
+  return Math.max(1, Math.min(3, Math.floor((state.skillRanks && state.skillRanks[id]) || 1)));
+}
+
+export function setSkillRank(state, id, rank) {
+  state.skillRanks = { ...(state.skillRanks || {}), [id]: Math.max(1, Math.min(3, rank)) };
+  return state.skillRanks[id];
+}
+
+export function hasKeystone(state, id) {
+  return (state.keystones || []).includes(id);
+}
+
+export function grantKeystone(state, id) {
+  if (!state.keystones) state.keystones = [];
+  if (state.keystones.includes(id)) return false;
+  state.keystones.push(id);
+  return true;
+}
+
 // --- Checkpoints and death -------------------------------------------------
 
 export function checkpoint(state, room, checkpointId) {
@@ -299,13 +384,32 @@ export function serialize(state) {
 export function deserialize(text) {
   const base = createProgress();
   if (!text) return base;
-  const saved = JSON.parse(text);
+  let saved;
+  try {
+    saved = JSON.parse(text);
+  } catch {
+    return base;
+  }
+  if (!saved || typeof saved !== 'object') return base;
+  // Old records (v1) simply lack the 3.0 fields; they keep every charm,
+  // talisman, memory and flag they had and gain the new defaults.
   return {
     ...base,
     ...saved,
     equipped: [...(saved.equipped ?? base.equipped)].slice(0, MAX_CHARM_SLOTS),
     talismanLoadout: [...(saved.talismanLoadout ?? base.talismanLoadout)],
     checkpoint: { ...base.checkpoint, ...(saved.checkpoint ?? {}) },
+    buildMemories: [...(saved.buildMemories ?? saved.memories ?? base.buildMemories)],
+    skillRanks: { ...(saved.skillRanks ?? {}) },
+    keystones: [...(saved.keystones ?? [])],
+    altar: { ...(saved.altar ?? {}) },
+    activeLoadout: [...(saved.activeLoadout ?? base.activeLoadout)].slice(0, 3),
+    flow: { ...base.flow, ...(saved.flow ?? {}) },
+    clearedArenas: [...(saved.clearedArenas ?? [])],
+    duels: [...(saved.duels ?? [])],
+    bossesDefeated: [...(saved.bossesDefeated ?? [])],
+    miniBossesDefeated: [...(saved.miniBossesDefeated ?? [])],
+    flags: { ...(saved.flags ?? {}) },
     version: SAVE_VERSION,
   };
 }
