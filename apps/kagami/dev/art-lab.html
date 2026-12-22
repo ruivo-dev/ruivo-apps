@@ -796,6 +796,16 @@ renderStatic();
 renderReadability();
 renderDynamic(0);
 requestAnimationFrame(tick);
+
+// Deterministic full sweep for headless checks: ?auto=all
+const params = new URLSearchParams(location.search);
+if (params.get('auto')) {
+  window.__lab.step(120);
+  window.__lab.setBestiary('chochin', 'windup');
+  window.__lab.setHina('down', 'light');
+  window.__autoAll = { ok: true, clock: window.__lab.clock, vfx: window.__lab.vfxStats() };
+}
+window.__ready = true;
 </script>
 </body>
 </html>

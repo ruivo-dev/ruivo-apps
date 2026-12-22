@@ -9,39 +9,29 @@
 // Palette (docs/kagami/art-direction.md section 2)
 // ---------------------------------------------------------------------------
 
+// Moonlit Lacquer (KAGAMI 3.0): the 30-colour master set, kept in sync with
+// js/art/palette.js. This module stays standalone, so it carries its own copy
+// of the hex values plus the 2.0 aliases the UI was written against.
 export const PALETTE = Object.freeze({
-  ink0: '#0b0a12',
-  ink1: '#1b1526',
-  ink2: '#2b1f3d',
-  plum0: '#3d2a55',
-  plum1: '#5a3f77',
-  verm0: '#7a1f2b',
-  verm1: '#b8332f',
-  verm2: '#e8503a',
-  verm3: '#ff8a5c',
-  sakura0: '#c96f8a',
-  sakura1: '#f4a7b9',
-  sakura2: '#ffd3dd',
-  moon0: '#4a5670',
-  moon1: '#8fa3c8',
-  moon2: '#c9d8ee',
-  moon3: '#f2f7ff',
-  gold0: '#6b4a1f',
-  gold1: '#a8752e',
-  gold2: '#f2c14e',
-  gold3: '#ffe6a1',
-  jade0: '#24564d',
-  jade1: '#3f8f7a',
-  jade2: '#7fd6b2',
-  jade3: '#c5ffe3',
-  indigo0: '#141d3d',
-  indigo1: '#1d2a5a',
-  indigo2: '#33478f',
-  skin0: '#a8654e',
-  skin1: '#d99a76',
-  skin2: '#f0c6a8',
-  water0: '#2a4f6e',
-  water1: '#4f8fb0',
+  // 3.0 canonical
+  night0: '#070a14', night1: '#0d1626', night2: '#15233b', night3: '#1f3352',
+  steel0: '#2c4a6b', steel1: '#49708f', steel2: '#7ba3bf', steel3: '#b4d3e6', steel4: '#e9f5fc',
+  vermilion0: '#3f101c', vermilion1: '#7a1a2a', vermilion2: '#b82a31', vermilion3: '#e84a3c', vermilion4: '#ff8f66',
+  amber0: '#4d2c12', amber1: '#8a4e1c', amber2: '#cf8527', amber3: '#f6c453', amber4: '#ffe9a8',
+  petal0: '#6e2947', petal1: '#a63e63', petal2: '#dd7695', petal3: '#f5b0c3', petal4: '#ffe3ea',
+  fox0: '#0f3a37', fox1: '#1c6559', fox2: '#359c84', fox3: '#7fe0b8', fox4: '#d2fff0',
+  paper: '#fff8ec',
+  // 2.0 aliases
+  ink0: '#070a14', ink1: '#0d1626', ink2: '#15233b',
+  plum0: '#1f3352', plum1: '#2c4a6b',
+  verm0: '#7a1a2a', verm1: '#b82a31', verm2: '#e84a3c', verm3: '#ff8f66',
+  sakura0: '#a63e63', sakura1: '#f5b0c3', sakura2: '#ffe3ea',
+  moon0: '#49708f', moon1: '#7ba3bf', moon2: '#b4d3e6', moon3: '#e9f5fc',
+  gold0: '#8a4e1c', gold1: '#cf8527', gold2: '#f6c453', gold3: '#ffe9a8',
+  jade0: '#1c6559', jade1: '#359c84', jade2: '#7fe0b8', jade3: '#d2fff0',
+  indigo0: '#070a14', indigo1: '#15233b', indigo2: '#1f3352',
+  skin0: '#a63e63', skin1: '#dd7695', skin2: '#f5b0c3',
+  water0: '#2c4a6b', water1: '#7ba3bf',
 });
 
 // Semantic tokens. Colours always come from the master palette.

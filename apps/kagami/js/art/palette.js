@@ -1,47 +1,91 @@
-// KAGAMI master palette.
-// The 32 colours from docs/kagami/art-direction.md section 2. Every pixel in
-// the game is authored as an index into this table; nothing ships off-palette.
+// KAGAMI 3.0 master palette: Moonlit Lacquer.
+// 30 colours from docs/kagami/redesign-3.0.md section 3.1, in seven ramps.
+// Every pixel in the game is authored as an index into this table; nothing
+// ships off-palette. The 2.0 names are kept as aliases so existing callers
+// (combat, content, UI) keep working without edits.
+//
+// Ramps run dark -> light and hue-rotate on the way: night leans navy, never
+// purple; warm surfaces go amber -> vermilion; the moon ramp is cold steel that
+// ends near paper-white. Hero colours (vermilion + paper + bright sakura) are
+// reserved: the world may not wear them.
+
+// ---------------------------------------------------------------------------
+// The 30. Canonical names.
+// ---------------------------------------------------------------------------
 
 export const PALETTE = {
-  ink0: '#0b0a12',
-  ink1: '#1b1526',
-  ink2: '#2b1f3d',
-  plum0: '#3d2a55',
-  plum1: '#5a3f77',
-  verm0: '#7a1f2b',
-  verm1: '#b8332f',
-  verm2: '#e8503a',
-  verm3: '#ff8a5c',
-  sak0: '#c96f8a',
-  sak1: '#f4a7b9',
-  sak2: '#ffd3dd',
-  moon0: '#4a5670',
-  moon1: '#8fa3c8',
-  moon2: '#c9d8ee',
-  moon3: '#f2f7ff',
-  gold0: '#6b4a1f',
-  gold1: '#a8752e',
-  gold2: '#f2c14e',
-  gold3: '#ffe6a1',
-  jade0: '#24564d',
-  jade1: '#3f8f7a',
-  jade2: '#7fd6b2',
-  jade3: '#c5ffe3',
-  ind0: '#141d3d',
-  ind1: '#1d2a5a',
-  ind2: '#33478f',
-  skin0: '#a8654e',
-  skin1: '#d99a76',
-  skin2: '#f0c6a8',
-  water0: '#2a4f6e',
-  water1: '#4f8fb0',
+  // Night / ink: shadow, sky, lacquer, the dark masses.
+  night0: '#070a14',
+  night1: '#0d1626',
+  night2: '#15233b',
+  night3: '#1f3352',
+  // Steel / moon: stone, hair, blade, cold light.
+  steel0: '#2c4a6b',
+  steel1: '#49708f',
+  steel2: '#7ba3bf',
+  steel3: '#b4d3e6',
+  steel4: '#e9f5fc',
+  // Vermilion: torii, seals, the hero's haori.
+  vermilion0: '#3f101c',
+  vermilion1: '#7a1a2a',
+  vermilion2: '#b82a31',
+  vermilion3: '#e84a3c',
+  vermilion4: '#ff8f66',
+  // Gold / amber: lantern light, ritual metal.
+  amber0: '#4d2c12',
+  amber1: '#8a4e1c',
+  amber2: '#cf8527',
+  amber3: '#f6c453',
+  amber4: '#ffe9a8',
+  // Sakura / petal: blossoms, skin, blush.
+  petal0: '#6e2947',
+  petal1: '#a63e63',
+  petal2: '#dd7695',
+  petal3: '#f5b0c3',
+  petal4: '#ffe3ea',
+  // Foxfire / jade: reflection light, spirits, moss.
+  fox0: '#0f3a37',
+  fox1: '#1c6559',
+  fox2: '#359c84',
+  fox3: '#7fe0b8',
+  fox4: '#d2fff0',
+  // Paper: the one true white (text, seals, blade core).
+  paper: '#fff8ec',
 };
 
-// Ramps run dark -> light. Hue shifts, never grey shifts.
+// 2.0 aliases -> 3.0 colours. Existing modules keep their authoring chars.
+const ALIASES = {
+  ink0: 'night0', ink1: 'night1', ink2: 'night2',
+  plum0: 'night3', plum1: 'steel0',
+  verm0: 'vermilion1', verm1: 'vermilion2', verm2: 'vermilion3', verm3: 'vermilion4',
+  sak0: 'petal1', sak1: 'petal3', sak2: 'petal4',
+  moon0: 'steel1', moon1: 'steel2', moon2: 'steel3', moon3: 'steel4',
+  gold0: 'amber1', gold1: 'amber2', gold2: 'amber3', gold3: 'amber4',
+  jade0: 'fox1', jade1: 'fox2', jade2: 'fox3', jade3: 'fox4',
+  ind0: 'night0', ind1: 'night2', ind2: 'night3',
+  skin0: 'petal1', skin1: 'petal2', skin2: 'petal3',
+  water0: 'steel0', water1: 'steel2',
+};
+for (const [alias, target] of Object.entries(ALIASES)) {
+  if (PALETTE[alias] === undefined) PALETTE[alias] = PALETTE[target];
+}
+
+// ---------------------------------------------------------------------------
+// Ramps
+// ---------------------------------------------------------------------------
+
 export const RAMPS = {
+  night: ['night0', 'night1', 'night2', 'night3'],
+  steel: ['steel0', 'steel1', 'steel2', 'steel3', 'steel4'],
+  vermilion: ['vermilion0', 'vermilion1', 'vermilion2', 'vermilion3', 'vermilion4'],
+  amber: ['amber0', 'amber1', 'amber2', 'amber3', 'amber4'],
+  petal: ['petal0', 'petal1', 'petal2', 'petal3', 'petal4'],
+  foxfire: ['fox0', 'fox1', 'fox2', 'fox3', 'fox4'],
+  paper: ['paper'],
+  // 2.0 ramp names, resolved through the aliases so ramp('moon') still works.
   ink: ['ink0', 'ink1', 'ink2'],
   plum: ['plum0', 'plum1'],
-  vermilion: ['verm0', 'verm1', 'verm2', 'verm3'],
+  verm: ['verm0', 'verm1', 'verm2', 'verm3'],
   sakura: ['sak0', 'sak1', 'sak2'],
   moon: ['moon0', 'moon1', 'moon2', 'moon3'],
   gold: ['gold0', 'gold1', 'gold2', 'gold3'],
@@ -54,10 +98,21 @@ export const RAMPS = {
 export const RAMP_NAMES = Object.keys(RAMPS);
 export const COLOR_NAMES = Object.keys(PALETTE);
 
-const NAME_BY_HEX = new Map(COLOR_NAMES.map((n) => [PALETTE[n].toLowerCase(), n]));
+// The alias a canonical colour replaced, so UI code written for 2.0 names can
+// still ask "what is moon2?" and get the same pixel as steel3.
+const ALIAS_OF = {};
+for (const [alias, target] of Object.entries(ALIASES)) {
+  if (!ALIAS_OF[target]) ALIAS_OF[target] = alias;
+}
+
+const NAME_BY_HEX = new Map();
+for (const n of COLOR_NAMES) {
+  const hex = PALETTE[n].toLowerCase();
+  if (!NAME_BY_HEX.has(hex)) NAME_BY_HEX.set(hex, n);
+}
 const RAMP_OF = new Map();
 for (const [name, list] of Object.entries(RAMPS)) {
-  for (const colorName of list) RAMP_OF.set(colorName, name);
+  for (const colorName of list) if (!RAMP_OF.has(colorName)) RAMP_OF.set(colorName, name);
 }
 
 export function isColorName(value) {
@@ -142,28 +197,43 @@ export function shade(colorName, steps) {
   if (!rampName) return name;
   const list = RAMPS[rampName];
   const i = list.indexOf(name);
+  if (i < 0) return name;
   const j = Math.max(0, Math.min(list.length - 1, i + Math.round(steps)));
   return list[j];
 }
 
-/**
- * The reflection world: same drawing, different light. Key light turns foxfire,
- * shadows turn indigo, warm accents cool down. Hand-tuned per master colour so
- * the mirrored shrine still reads as the same place.
- */
-export const REFLECTION_MAP = {
-  ink0: 'ind0', ink1: 'ind0', ink2: 'ind1',
-  plum0: 'ind1', plum1: 'ind2',
-  verm0: 'ind2', verm1: 'jade0', verm2: 'jade1', verm3: 'jade2',
-  sak0: 'jade1', sak1: 'jade2', sak2: 'jade3',
-  // Stone highlights turn foxfire: the reflection is lit, not just darkened.
-  moon0: 'jade0', moon1: 'jade1', moon2: 'moon1', moon3: 'moon2',
-  gold0: 'ind2', gold1: 'jade0', gold2: 'jade2', gold3: 'jade3',
-  jade0: 'jade0', jade1: 'jade1', jade2: 'jade2', jade3: 'jade3',
-  ind0: 'ind0', ind1: 'ind1', ind2: 'ind2',
-  skin0: 'plum1', skin1: 'moon0', skin2: 'moon1',
-  water0: 'ind1', water1: 'jade0',
+/** Canonical 3.0 name for any alias or hex. */
+export function canonical(name) {
+  if (!isColorName(name)) return nearest(name);
+  const rampName = RAMP_OF.get(name);
+  if (!rampName) return name;
+  const list = RAMPS[rampName];
+  return list.includes(name) ? name : list.find((c) => c === name) || name;
+}
+
+// ---------------------------------------------------------------------------
+// Reflection: same drawing, different light.
+//
+// The living world is warm lacquer under a cold moon. The reflection keeps the
+// composition but swaps the key: amber pools become foxfire, vermilion cloth
+// goes jade, sakura goes mint, and stone highlights turn bright so the mirror
+// side reads *lit*, not merely tinted.
+// ---------------------------------------------------------------------------
+
+const CANON_REFLECTION = {
+  night0: 'night0', night1: 'night1', night2: 'night2', night3: 'fox0',
+  steel0: 'fox1', steel1: 'fox2', steel2: 'steel2', steel3: 'steel3', steel4: 'steel4',
+  vermilion0: 'night2', vermilion1: 'fox1', vermilion2: 'fox2', vermilion3: 'fox3', vermilion4: 'fox4',
+  amber0: 'night3', amber1: 'fox0', amber2: 'fox2', amber3: 'fox3', amber4: 'fox4',
+  petal0: 'fox1', petal1: 'fox2', petal2: 'fox3', petal3: 'fox4', petal4: 'fox4',
+  fox0: 'fox0', fox1: 'fox1', fox2: 'fox2', fox3: 'fox3', fox4: 'fox4',
+  paper: 'steel4',
 };
+
+export const REFLECTION_MAP = { ...CANON_REFLECTION };
+for (const [alias, target] of Object.entries(ALIASES)) {
+  if (REFLECTION_MAP[alias] === undefined) REFLECTION_MAP[alias] = CANON_REFLECTION[target] ?? target;
+}
 
 export function reflectName(name) {
   if (!isColorName(name)) return nearest(name);
@@ -182,6 +252,10 @@ export function reflectLegend(legend) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Ordered dither
+// ---------------------------------------------------------------------------
 
 /** Ordered 4x4 Bayer matrix, values 0..15. */
 export const BAYER4 = [

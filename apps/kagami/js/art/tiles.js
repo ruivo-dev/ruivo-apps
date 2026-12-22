@@ -27,6 +27,8 @@ export const TILE_LEGEND = {
   i: 'ind0', I: 'ind1', L: 'ind2',
   f: 'skin0', F: 'skin1', H: 'skin2',
   w: 'water0', W: 'water1',
+  // 3.0 deep tones used by the arena walls and foreground
+  c: 'fox0', z: 'amber0', r: 'vermilion0',
 };
 
 export const REFLECTION_LEGEND = reflectLegend(TILE_LEGEND);
@@ -357,42 +359,39 @@ function cliffTile() {
   const W = 32;
   const H = 32;
   const P = new Paint(W, H);
-  // Top face: full diamond, warm earth with a mossy lip.
+  // Top face: dark mossy earth, one moon rim, no per-pixel noise.
   for (let y = 0; y < 16; y++) {
     const { x0, x1 } = SPANS[y];
     for (let x = x0; x <= x1; x++) {
-      let ch = 'p';
-      const r = hash(x, y, 14);
-      if (r > 0.72) ch = 'P';
-      else if (r < 0.16) ch = 'k';
-      if (hash(x >> 2, y >> 1, 18) > 0.8) ch = 'j';
+      const broad = hash(x >> 3, y >> 2, 14);
+      let ch = 'c';
+      if (broad > 0.72) ch = 'j';
+      else if (broad < 0.2) ch = 'k';
       P.set(x, y, ch);
     }
-    P.set(x0, y, 'P');
+    if (y < 2) P.hline(x0, x1, y, 'j');
+    P.set(x0, y, 'j');
+    P.set(x1, y, 'k');
   }
-  // 16 px face: bottom half of the diamond pushed down, warm strata.
+  // Face: a dark rock mass, vertical strata only, moss at the lip.
   for (let d = 8; d < 16; d++) {
     const { x0, x1 } = SPANS[d];
     const y = 16 + (d - 8);
     for (let x = x0; x <= x1; x++) {
       const left = x < 16;
-      let ch = left ? 'p' : 'k';
-      const r = hash(x, y, 15);
-      if (r > 0.8) ch = left ? 'P' : 'p';
-      else if (r < 0.14) ch = 'K';
-      if ((y - 16) % 4 === 3) ch = left ? 'v' : 'K';
-      if (left && (y - 16) % 4 === 1) ch = 'P';
-      if (!left && (y - 16) % 5 === 2) ch = 'j';
+      let ch = left ? 'k' : 'K';
+      if (hash(x >> 2, y >> 3, 15) > 0.78) ch = left ? 'I' : 'k';
       P.set(x, y, ch);
     }
-    P.set(x0, y, 'P');
+    P.set(x0, y, 'c');
     P.set(x1, y, 'K');
   }
-  // Hanging vines.
-  for (let i = 0; i < 4; i++) {
-    const x = 5 + i * 7;
-    const len = 3 + Math.floor(hash(i, 1, 22) * 5);
-    for (let y = 0; y < len; y++) P.set(x, 24 + y - len, y % 2 ? 'j' : 'J');
+  // Hanging vines and a few bright tips.
+  for (let i = 0; i < 5; i++) {
+    const x = 4 + i * 6;
+    const len = 3 + Math.floor(hash(i, 1, 22) * 6);
+    for (let y = 0; y < len; y++) P.set(x, 22 + y - len, y % 3 ? 'j' : 'c');
+    P.set(x, 22 - len, 'q');
   }
   return P.out();
 }
@@ -400,44 +399,36 @@ function cliffTile() {
 function wallTile() {
   const H = 32;
   const P = new Paint(32, H);
-  // Front faces first: the prism silhouette below the diamond's midline.
-  // Rows 8..24 are the full-width sides, rows 25..31 the bottom tail.
+  // Front faces: the prism silhouette below the diamond's midline. A quiet
+  // lacquer mass, not a brick conveyor: two faces, one warm base, a few seams.
   for (let y = 8; y < H; y++) {
     let x0;
     let x1;
     if (y <= 24) { x0 = 0; x1 = 31; } else { const s = SPANS[y - 16]; x0 = s.x0; x1 = s.x1; }
     for (let x = x0; x <= x1; x++) {
       const left = x < 16;
-      // Vermilion at low value: the wall keeps the shrine hue without
-      // competing with Hina's saturated haori.
-      let ch = left ? 'v' : 'k';
-      const u = y - 8;
-      if (y >= 29) ch = 'K';
-      else if ((x + u) % 7 === 0) ch = left ? 'V' : 'p';
-      else if ((x + u) % 11 === 5) ch = left ? 'x' : 'k';
-      if (left && x === x0) ch = 'p';
-      if (!left && x === x1) ch = 'K';
+      let ch = left ? 'k' : 'K';
+      // Long vertical joins, sparse.
+      if (left && x % 11 === 2) ch = 'I';
+      if (!left && x % 13 === 7) ch = 'k';
       P.set(x, y, ch);
     }
+    P.set(x0, y, 'I');
+    P.set(x1, y, 'K');
   }
-  // A gold sill and a shadow line where the wall meets the floor.
-  for (let y = 25; y < 29; y++) {
-    const s = SPANS[y - 16];
-    for (let x = s.x0; x <= s.x1; x++) if ((x + y) % 3) P.set(x, y, y === 25 ? 'G' : 'g');
-  }
-  // Top: warm stone coping with a gold cap.
+  // Top face: flat slate, no per-tile rim - repeated wall tiles must read as
+  // one continuous dark mass, not a lattice of diamonds.
   for (let y = 0; y < 16; y++) {
     const { x0, x1 } = SPANS[y];
     for (let x = x0; x <= x1; x++) {
-      const rr = hash(x, y, 16);
-      P.set(x, y, rr > 0.8 ? 'P' : rr < 0.14 ? 'k' : 'p');
+      const broad = hash(x >> 4, y >> 3, 16);
+      P.set(x, y, broad > 0.9 ? 'I' : broad < 0.12 ? 'K' : 'k');
     }
-    P.set(x0, y, y < 2 ? 'G' : 'P');
     P.set(x1, y, 'K');
+    if (y > 13) P.hline(x0, x1, y, 'K');
   }
-  // Gold pin caps at the near corners.
-  P.set(0, 8, 'Y');
-  P.set(31, 8, 'G');
+  // A single warm pin at the near corner; no gold cap on every tile.
+  P.set(0, 8, 'g');
   return P.out();
 }
 
@@ -615,8 +606,8 @@ function sakuraTreeRows() {
   const puffs = [[12, 12, 8], [22, 8, 9], [31, 13, 8], [17, 16, 8], [26, 18, 7], [7, 18, 5], [34, 20, 5]];
   for (const [cx, cy, rr] of puffs) {
     P.ellipse(cx, cy, rr, Math.max(3, rr - 2), 'a');
-    P.ellipse(cx - 1, cy - 1, rr - 2, Math.max(2, rr - 4), 'A');
-    P.ellipse(cx - 2, cy - 2, Math.max(1, rr - 5), Math.max(1, rr - 6), 'B');
+    P.ellipse(cx - 1, cy - 1, rr - 2, Math.max(2, rr - 4), 'a');
+    P.ellipse(cx - 2, cy - 2, Math.max(1, rr - 5), Math.max(1, rr - 6), 'A');
   }
   // Hanging petals.
   for (let i = 0; i < 12; i++) {

@@ -150,8 +150,8 @@ function chochinFrame({
   // KG-047: 32x40 presence. The lantern keeps its authored core; the spirit
   // gains flame wisps, a longer tassel and wider arms so the silhouette fills
   // the frame instead of floating as a small prop.
-  const ox = 4;
-  const oy = 8;
+  const ox = 8;
+  const oy = 10;
   const entries = [
     [CHOCHIN.capTop, ox + 7 + sway, oy + 4 + bob],
     [body, ox + 5 + sway, oy + 7 + bob + squash],
@@ -172,7 +172,7 @@ function chochinFrame({
     entries.push([['....k.....', '..k...k...', '.....k..k.'], ox + 6 + sway, oy + 11 + bob]);
     entries.push([['..k....k..', '....k.....', '.k....k...'], ox + 8 + sway, oy + 21 + bob]);
   }
-  return compose(32, 40, entries);
+  return compose(40, 48, entries);
 }
 
 // ---------------------------------------------------------------------------
@@ -182,10 +182,10 @@ function chochinFrame({
 function kasaFrame({
   bob = 0, tilt = 0, tongue = 0, eyeOpen = true, mouth = false, leg = 0, torn = false,
 } = {}) {
-  // KG-047: a full 32x40 yokai. The canopy owns the width, the one leg the height.
-  const P = new Paint(32, 40);
-  const cx = 15;
-  const top = 4 + bob;
+  // A full 40x48 yokai. The canopy owns the width, the one leg the height.
+  const P = new Paint(40, 48);
+  const cx = 19;
+  const top = 6 + bob;
   // Canopy dome, wide and shallow.
   for (let y = 0; y < 12; y++) {
     const half = Math.round(2 + y * 1.1);
@@ -232,12 +232,12 @@ function kasaFrame({
   P.set(cx - 1, t + 4, 'V');
   // Single leg with geta.
   const lx = cx + tilt;
-  P.vline(lx, top + 16, 34 + leg, 'k');
-  P.vline(lx + 1, top + 16, 34 + leg, 'h');
-  P.rect(lx - 4, 36 + leg, 10, 2, 'g');
-  P.hline(lx - 4, lx + 5, 35 + leg, 'G');
-  P.rect(lx - 3, 38 + leg, 2, 1, 'k');
-  P.rect(lx + 2, 38 + leg, 3, 1, 'k');
+  P.vline(lx, top + 16, 42 + leg, 'k');
+  P.vline(lx + 1, top + 16, 42 + leg, 'h');
+  P.rect(lx - 4, 44 + leg, 10, 2, 'g');
+  P.hline(lx - 4, lx + 5, 43 + leg, 'G');
+  P.rect(lx - 3, 46 + leg, 2, 1, 'k');
+  P.rect(lx + 2, 46 + leg, 3, 1, 'k');
   // Little hanging arms.
   P.line(cx - 11, top + 13, cx - 13, top + 18, 'k');
   P.line(cx + 11, top + 13, cx + 13, top + 18, 'k');
@@ -257,17 +257,17 @@ function kasaFrame({
 // ---------------------------------------------------------------------------
 
 function sumiFrame({ frame = 0, crouch = 0, lunge = 0, splat = false } = {}) {
-  const P = new Paint(20, 16);
+  const P = new Paint(26, 20);
   if (splat) {
-    P.ellipse(10, 13, 8, 2, 'k');
-    P.ellipse(10, 12, 5, 2, 'K');
+    P.ellipse(13, 17, 9, 2, 'k');
+    P.ellipse(13, 16, 6, 2, 'K');
     P.set(3, 10, 'k');
     P.set(16, 11, 'k');
     P.set(13, 8, 'k');
     return P.out();
   }
-  const bx = 5 + lunge;
-  const by = 8 + crouch;
+  const bx = 8 + lunge;
+  const by = 11 + crouch;
   const wig = frame % 2 === 0 ? 1 : -1;
   // Tail: a thick brush curl.
   P.line(bx - 5, by + 1, bx - 9, by + wig, 'k');
@@ -305,8 +305,8 @@ function sumiFrame({ frame = 0, crouch = 0, lunge = 0, splat = false } = {}) {
   // Moon rim: top edge only.
   const rows = P.out();
   const out = rows.map((r) => r.split(''));
-  for (let y = 1; y < 16; y++) {
-    for (let x = 0; x < 20; x++) {
+  for (let y = 1; y < 20; y++) {
+    for (let x = 0; x < 26; x++) {
       if (out[y][x] === '.' || out[y - 1][x] !== '.') continue;
       if ((x + y) % 3 === 0) out[y][x] = 'H';
     }
@@ -541,15 +541,15 @@ const craneFrames = [
 ];
 
 export const BESTIARY = {
-  chochin: buildEnemy('chochin', 32, 40, chochinFrames, [
+  chochin: buildEnemy('chochin', 40, 48, chochinFrames, [
     ['idle', 2, true], ['move', 2, true], ['windup', 1], ['strike', 1],
     ['recover', 1], ['stagger', 1], ['death', 3],
   ]),
-  kasa: buildEnemy('kasa', 32, 40, kasaFrames, [
+  kasa: buildEnemy('kasa', 40, 48, kasaFrames, [
     ['idle', 2, true], ['move', 2, true], ['windup', 1], ['strike', 1],
     ['recover', 1], ['stagger', 1], ['death', 3],
   ]),
-  sumi: buildEnemy('sumi_nezumi', 20, 16, sumiFrames, [
+  sumi: buildEnemy('sumi_nezumi', 26, 20, sumiFrames, [
     ['idle', 2, true], ['move', 2, true], ['windup', 1], ['strike', 1],
     ['recover', 1], ['stagger', 1], ['death', 2],
   ]),
