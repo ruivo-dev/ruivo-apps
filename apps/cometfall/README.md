@@ -1,8 +1,8 @@
-# Cometfall
+# Abyssfall
 
-A cosmic drop roguelite in Three.js. Aim a comet at the top of a star-peg
-vault, let gravity and bounce do the rest, break every ward before your
-comets run out, and draft a force between chambers.
+A deep-sea drop roguelite (the app keeps the `/cometfall/` URL). Sink a glowing
+pearl through a reef of pegs, break every ward, stack charms and chase the
+jackpot.
 
 Live at **https://apps.ruivo.dev/cometfall/**.
 
@@ -10,21 +10,24 @@ Live at **https://apps.ruivo.dev/cometfall/**.
 
 - **Aim**: move the pointer, drag, or ← → / A D
 - **Drop**: click, tap, release, or Space
-- **Nudge**: N or the nudge button - kicks the comet, limited charges
+- **Nudge**: N or the nudge button - tilts the water, limited charges
 - **Pause**: Esc
 - **Mute**: M
+- **Draft**: 1 - 3 to choose, R to reel again for one pearl
 
-Mouse, touch and keyboard all work. Settings for reduced motion and bloom
-live in the pause screen.
+Mouse, touch, keyboard and gamepad all work (left stick aims, A drops, X
+nudges, Start pauses). Settings for reduced motion, bloom and pixel mode live
+in the pause screen.
 
 ## Loop
 
-1. Drop a comet into the peg vault.
-2. Peg hits build the combo multiplier; crystals charge the jackpot;
+1. Drop a pearl into the reef.
+2. Peg hits build the combo multiplier; crystals charge the jackpot pot;
    wards are the stage objective.
-3. Clear every ward to finish the stage, then draft 1 of 3 forces.
-4. Descend. Out of comets ends the run; score and stardust are banked.
-5. Spend stardust in the Star Forge on permanent perks.
+3. Clear every ward to finish the stage, then draft 1 of 3 charms (or reel
+   again for a pearl).
+4. Descend. Out of pearls ends the run; score and silt are banked.
+5. Spend silt in the Pearl Forge on permanent perks and souvenirs.
 
 ## Structure
 
@@ -33,26 +36,54 @@ index.html          shell + all UI screens
 styles.css          HUD, screens, cards, responsive layout
 main.js             boot, input, frame loop
 game.js             run state machine, scoring, stage flow
-view.js             Three.js scene, instanced pegs, particles, bloom post
+view.js             2D canvas pixel renderer (world + effects)
 sim.js              2D physics on the board plane
-stage.js            seeded stage / pattern generation
+stage.js            seeded stage / pattern / boss generation
+anomalies.js        per-stage rule twists
 upgrades.js         draft pool and run modifiers
-meta.js             save data, perks, stardust
+icons.js            16x16 pixel sigils for the upgrades
+unlocks.js          comet skins and achievements
+meta.js             save data, perks, silt, daily streak
 ui.js               DOM HUD and screens
 audio.js            synthesized SFX + generative music bed
 version.js          version and changelog
 ```
 
-Pure logic (`sim`, `stage`, `upgrades`, `meta`) has no DOM dependency and is
-covered by `scripts/test-cometfall.mjs`. The visual and interaction layer is
-driven by `scripts/cometfall-qa.mjs` with Playwright.
+Pure logic (`sim`, `stage`, `upgrades`, `meta`, `anomalies`, `icons`,
+`unlocks`) has no DOM dependency and is covered by
+`scripts/test-cometfall.mjs`. The visual and interaction layer is driven by
+`scripts/cometfall-qa.mjs` with Playwright.
 
 ## Run locally
 
 ```sh
+node scripts/serve-cometfall.mjs          # LAN dev server, no cache
+# or
 python3 -m http.server 8080 --directory apps/cometfall
 # open http://localhost:8080
 ```
+
+## Test on a Steam Deck (or a phone)
+
+The Deck is just another browser on your network, so the fastest loop is a
+dev server on the Mac and the Deck pointed at it:
+
+1. Put the Deck and the Mac on the same Wi-Fi.
+2. On the Mac: `node scripts/serve-cometfall.mjs` - it prints every device URL,
+   e.g. `http://192.168.1.86:8080/`.
+3. On the Deck, open that URL:
+   - **Desktop mode**: Firefox (or any browser) directly.
+   - **Gaming mode**: add Firefox/Chromium as a non-Steam game
+     (*Add a Non-Steam Game*), then launch it from your library. The right
+     trackpad works as a pointer out of the box; with Steam Input you can map
+     the left trackpad to the mouse and a trigger to Space for a
+     controller-first layout.
+4. Edit on the Mac and just reload on the Deck - the server sends
+   `cache-control: no-store`, so you always get the latest files.
+
+You can also open the live URL (`https://apps.ruivo.dev/cometfall/`) on the
+Deck to test the deployed build. The game is a single 2D canvas, so it is light
+on the Deck's hardware.
 
 ## Test
 
@@ -63,8 +94,9 @@ node scripts/test-cometfall.mjs
 NODE_PATH=/path/to/node_modules node scripts/cometfall-qa.mjs --drops 4 --smart --fast
 ```
 
-Useful QA flags: `--stage N`, `--drops N`, `--smart`, `--fast`, `--mobile`,
-`--flow-only`. Screenshots land in `/tmp/opencode/cometfall-qa`.
+Useful QA flags: `--stage N`, `--anomaly ID`, `--drops N`, `--smart`,
+`--fast`, `--mobile`, `--flow-only`, `--daily`, `--gate`, `--win`, `--reroll`,
+`--hot`. Screenshots land in `/tmp/opencode/cometfall-qa`.
 
 ## Backlog
 

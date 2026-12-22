@@ -121,6 +121,41 @@ function boot() {
     if (document.hidden && ["aim", "drop", "clear"].includes(game.state.mode)) game.togglePause();
   });
 
+  // ------------------------------------------------------------ gamepad
+  // Steam Deck friendly: left stick / d-pad aims, A drops, X nudges,
+  // Start pauses. Steam Input can still map everything to keyboard/mouse.
+
+  const padHeld = { a: false, x: false, start: false };
+
+  function pollPad() {
+    const pad = navigator.getGamepads?.().find(Boolean);
+    if (!pad) return;
+    const mode = game.state.mode;
+    const axis = pad.axes[0] ?? 0;
+    const left = pad.buttons[14]?.pressed || axis < -0.35;
+    const right = pad.buttons[15]?.pressed || axis > 0.35;
+    if (mode === "aim") {
+      if (left) game.aimBy(-0.2);
+      if (right) game.aimBy(0.2);
+    }
+    const a = Boolean(pad.buttons[0]?.pressed);
+    if (a && !padHeld.a) {
+      unlock();
+      if (mode === "aim") game.drop();
+      else if (mode === "over") game.startRun();
+    }
+    padHeld.a = a;
+    const x = Boolean(pad.buttons[2]?.pressed);
+    if (x && !padHeld.x) game.nudge();
+    padHeld.x = x;
+    const start = Boolean(pad.buttons[9]?.pressed);
+    if (start && !padHeld.start) {
+      if (mode === "meta") game.backFromMeta();
+      else if (["aim", "drop", "clear", "pause"].includes(mode)) game.togglePause();
+    }
+    padHeld.start = start;
+  }
+
   // ------------------------------------------------------------ debug routes
 
   const params = new URLSearchParams(location.search);
@@ -139,6 +174,7 @@ function boot() {
     // (long boot under heavy load), so never let dt go negative.
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
+    pollPad();
     game.update(dt);
     requestAnimationFrame(frame);
   }

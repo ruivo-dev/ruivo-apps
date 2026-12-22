@@ -26,7 +26,7 @@ try {
 }
 
 const args = process.argv.slice(2);
-const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, win: false, reroll: false, hot: false, out: "/tmp/opencode/cometfall-qa" };
+const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, win: false, reroll: false, hot: false, pad: false, out: "/tmp/opencode/cometfall-qa" };
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--stage") opts.stage = Number(args[++i]) || 0;
   else if (args[i] === "--anomaly") opts.anomaly = args[++i] ?? "";
@@ -40,6 +40,7 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--win") opts.win = true;
   else if (args[i] === "--reroll") opts.reroll = true;
   else if (args[i] === "--hot") opts.hot = true;
+  else if (args[i] === "--pad") opts.pad = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
 fs.mkdirSync(opts.out, { recursive: true });
@@ -97,6 +98,22 @@ const page = await browser.newPage({
   hasTouch: opts.mobile,
   isMobile: opts.mobile,
 });
+
+if (opts.pad) {
+  // A scriptable fake gamepad, so the Deck controls are testable headlessly.
+  await page.addInitScript(() => {
+    window.__pad = {
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+      connected: true,
+      index: 0,
+    };
+    Object.defineProperty(navigator, "getGamepads", {
+      value: () => [window.__pad],
+      configurable: true,
+    });
+  });
+}
 
 const errors = [];
 page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
@@ -200,6 +217,30 @@ if (opts.stage) {
     if (after.comets !== before.comets - 1) errors.push("reroll did not cost a pearl");
     if (!after.disabled) errors.push("reroll button stayed live");
     if (twice !== after.comets) errors.push("second reel spent another pearl");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
+  if (opts.pad) {
+    // Gamepad: stick aims, A drops.
+    await page.click("#play-btn");
+    await page.waitForTimeout(1200);
+    const before = await page.evaluate(() => window.cometfall.game.state.aimX);
+    await page.evaluate(() => { window.__pad.axes[0] = -1; });
+    await page.waitForTimeout(600);
+    const left = await page.evaluate(() => window.cometfall.game.state.aimX);
+    await page.evaluate(() => {
+      window.__pad.axes[0] = 0;
+      window.__pad.buttons[0].pressed = true;
+    });
+    await page.waitForTimeout(500);
+    const mode = await page.evaluate(() => window.cometfall.game.state.mode);
+    await page.evaluate(() => { window.__pad.buttons[0].pressed = false; });
+    await shot("gamepad");
+    console.log(JSON.stringify({ pad: { before, left, mode } }, null, 2));
+    if (!(left < before)) errors.push("gamepad stick did not aim");
+    if (mode !== "drop") errors.push("gamepad A did not drop");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();
