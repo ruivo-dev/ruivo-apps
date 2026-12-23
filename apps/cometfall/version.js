@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.10.0";
+export const VERSION = "0.11.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.11.0",
+    notes: [
+      "One-more-dive hooks: your personal best lives under the score and turns gold the moment you beat it, with a New record banner and coin shower.",
+      "Named combo ladder (WARM, NICE, GREAT, CRAZY, INSANE, ULTRA, ABYSSAL): the HUD names your tier and the big ones hit with a banner, punch and flash.",
+      "Jackpot near-miss: a drop that stops at 78-99% tells you how close you were.",
+      "Every stage clear rolls a bounty reel before the draft: pearls, a score windfall, heat, draft luck, pot or a permanent nudge cap.",
+    ],
+  },
   {
     version: "0.10.0",
     notes: [

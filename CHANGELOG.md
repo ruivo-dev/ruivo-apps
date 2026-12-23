@@ -43,6 +43,15 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.11.0 — 2026-12-23
+
+- Addiction pass: the HUD tracks your personal best live and flips it gold with
+  a New record banner when you beat it mid-run.
+- Named combo ladder (WARM to ABYSSAL) with a HUD tier label and banners on the
+  big milestones.
+- Jackpot near-misses ("92% · so close") and a weighted stage-clear bounty
+  reel: pearls, score, heat, draft luck, pot or a permanent nudge cap.
+
 ## Abyssfall 0.10.0 — 2026-12-23
 
 - Bubble redesign: regular pegs are now large glossy jewel bubbles in six
