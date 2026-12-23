@@ -319,9 +319,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
     audio.peg(Math.min(1, state.combo / 32), Math.min(1, (data.speed ?? 6) / 16));
     const heat = Math.min(1, state.mult / 8);
-    view.burst(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { count: Math.round((crit ? 10 : 4) * (1 + heat)), speed: crit ? 6 : 3.2, size: 0.1, life: 0.45 });
+    const pegTint = peg.baseColor ?? PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
+    view.burst(data.x, data.y, pegTint, { count: Math.round((crit ? 10 : 4) * (1 + heat)), speed: crit ? 6 : 3.2, size: 0.1, life: 0.45 });
     view.burst(data.x, data.y, 0xffe066, { count: Math.round((crit ? 6 : 3) * (1 + heat)), speed: 2.8, size: 0.075, life: 0.5, gravity: -7 });
-    view.ring(data.x, data.y, PEG_COLORS[peg.type] ?? PEG_COLORS.peg, { size: 0.45 + heat * 0.4, life: crit ? 0.4 : 0.3 });
+    view.ring(data.x, data.y, pegTint, { size: 0.45 + heat * 0.4, life: crit ? 0.4 : 0.3 });
 
     if (crit) view.shake(0.08);
 
@@ -367,7 +368,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     peg.alive = false;
     peg.hp = 0;
 
-    const color = PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
+    const color = peg.baseColor ?? PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
     const big = peg.type !== "peg" && peg.type !== "guard";
     view.burst(peg.x, peg.y, color, {
       count: big ? 26 : 12,

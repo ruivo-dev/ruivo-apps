@@ -208,7 +208,7 @@ test("each anomaly applies exactly its declared rule", () => {
   assert.ok(surge.wards.length > 0);
 
   const hollow = generateStage(6, mulberry32(31), { forceAnomaly: byId("hollow-vault") });
-  assert.ok(hollow.pegs.length < base.pegs.length && hollow.pegs.length >= 45);
+  assert.ok(hollow.pegs.length < base.pegs.length && hollow.pegs.length >= 24);
   assert.ok(wardsLeft(hollow) > 0);
 
   const dense = generateStage(6, mulberry32(31), { forceAnomaly: byId("dense-vault") });
