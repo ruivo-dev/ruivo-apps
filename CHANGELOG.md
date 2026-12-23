@@ -43,6 +43,14 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.12.1 — 2026-12-23
+
+- Fix: the updraft impulse was inverted and pushed the pearl downward
+  (positive vy is upward on this board). `updraft()` now lives in sim.js with
+  the sign convention documented and a regression test.
+- The aim column stays faintly visible mid-drop so the steer direction reads,
+  and the updraft slow-mo is a touch longer.
+
 ## Abyssfall 0.12.0 — 2026-12-23
 
 - Nudge reworked into Updraft: it lifts the pearl and steers it toward the aim
