@@ -178,6 +178,7 @@ export class Hud {
     this.comboValue = $("combo-value");
     this.ringFlash = $("ring-flash");
     this.ghostGap = $("ghost-gap");
+    this.rivalGapEl = $("rival-gap");
     this.pullup = $("pullup");
     this.skimEl = $("skim");
     this.proxEl = $("prox");
@@ -289,6 +290,7 @@ export class Hud {
       this.#hidePullup();
       this.#setCombo(0);
       this.ghostGap?.classList.add("hidden");
+      this.rivalGapEl?.classList.add("hidden");
       if (this.paused) {
         this.paused = false;
         this.#unfreeze();
@@ -405,7 +407,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0, ghostGap = null } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0, ghostGap = null, rivalGap = null, rivalName = "" } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -473,6 +475,18 @@ export class Hud {
         this.ghostGap.classList.toggle("behind", behind);
         const sign = ahead ? "−" : "+";
         this.ghostGap.textContent = `BEST ${sign}${Math.abs(ghostGap).toFixed(1)}s`;
+      }
+    }
+
+    // Race mode: lead time against the named rival (positive = ahead).
+    if (this.rivalGapEl) {
+      const has = Number.isFinite(rivalGap) && !!rivalName;
+      this.rivalGapEl.classList.toggle("hidden", !has);
+      if (has) {
+        const ahead = rivalGap >= 0;
+        this.rivalGapEl.classList.toggle("ahead", ahead);
+        this.rivalGapEl.classList.toggle("behind", !ahead);
+        this.rivalGapEl.textContent = `${rivalName.toUpperCase()} · ${Math.abs(rivalGap).toFixed(1)}s ${ahead ? "AHEAD" : "BEHIND"}`;
       }
     }
 

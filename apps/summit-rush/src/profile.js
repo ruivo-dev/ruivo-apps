@@ -20,6 +20,7 @@ export function defaultProfile() {
     daily: { date: null, best: 0 },
     missions: {},
     secrets: {},
+    race: {},
     settings: { reducedMotion: false },
   };
 }
@@ -84,7 +85,8 @@ export function grantRun(profile, run) {
     (run.rings || 0) * 20 +
     (run.finished ? 150 : 0) +
     (run.missionXp || 0) +
-    (run.secretXp || 0);
+    (run.secretXp || 0) +
+    (run.raceXp || 0);
 
   p.xp = (p.xp || 0) + xpGained;
   p.runs = (p.runs || 0) + 1;

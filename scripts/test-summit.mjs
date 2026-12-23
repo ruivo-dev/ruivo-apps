@@ -393,6 +393,97 @@ try {
   check("Glassfall builds a city", city.map === "glassfall" && city.towers > 50 && city.towerColliders === city.towers, `${city.towers} towers`);
   check("drafting between towers adds speed potential", city.draftNear > 0.5 && city.draftFar === 0, `${city.draftNear} near, ${city.draftFar} far`);
 
+  // ---- race mode: a named rival on a schedule, live lead, win record
+  const race = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="race"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    const label = document.getElementById("btn-start").textContent;
+    for (let i = 0; i < 30; i++) await frame();
+    const r = sr.rival;
+    const el = document.getElementById("rival-gap");
+    const early = {
+      name: r.character.name,
+      active: r.active,
+      visible: r.group.visible,
+      pill: el.textContent,
+      hidden: el.classList.contains("hidden"),
+      scheduled: r.scheduledTime,
+      playerChar: sr.profile.selectedCharacter,
+    };
+    const z0 = r.z;
+    // Jump ahead to 75% of the rival's schedule: a big lead.
+    const zAhead = r.startZ - r.speed * r.scheduledTime * 0.75;
+    sr.player.alive = true;
+    sr.player.crashedInto = null;
+    sr.player.pos.set(sr.centerX(zAhead), sr.heightAt(sr.centerX(zAhead), zAhead) + 240, zAhead);
+    await frame();
+    await frame();
+    await frame();
+    const ahead = { gap: sr.rivalGap, pill: el.textContent };
+    const fz = sr.world.finishZ - 5;
+    sr.player.alive = true;
+    sr.player.crashedInto = null;
+    sr.player.pos.set(sr.centerX(fz), sr.heightAt(sr.centerX(fz), fz) + 130, fz);
+    await frame();
+    await frame();
+    return { label, early, moved: z0 - r.z, ahead, finishTime: sr.finishTime };
+  });
+  check(
+    "race mode launches a named rival ahead",
+    race.label === "Race ↟" &&
+      race.early.active && race.early.visible && race.early.name && race.early.name !== race.early.playerChar &&
+      !race.early.hidden && race.early.pill.startsWith(race.early.name.toUpperCase()) && race.early.pill.endsWith("BEHIND") &&
+      race.early.scheduled > 60 && race.moved > 5,
+    `${race.early.name}, ${race.early.scheduled.toFixed(0)}s pace, ${race.early.pill}, moved ${race.moved.toFixed(1)} m`,
+  );
+  check(
+    "rival lead swings when you pass them",
+    race.ahead.gap > 50 && race.ahead.pill.endsWith("AHEAD") && race.finishTime < race.early.scheduled,
+    `${race.ahead.gap.toFixed(1)}s, ${race.ahead.pill}`,
+  );
+  await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    for (let i = 0; i < 600 && sr.state !== "over"; i++) await frame();
+  });
+  const raceOver = await page.evaluate(() => {
+    const sr = window.__summitRush;
+    return {
+      outcome: sr.rivalOutcome,
+      rec: sr.profile.race?.peak,
+      highlights: [...document.querySelectorAll("#over-highlights span")].map((s) => s.textContent),
+    };
+  });
+  check(
+    "beating a rival pays score, XP and a record",
+    raceOver.outcome?.won === true && raceOver.outcome.margin > 50 && raceOver.rec?.wins === 1 &&
+      raceOver.highlights.some((t) => t.startsWith(`Beat ${race.early.name} by`) && t.endsWith("+750")),
+    `${raceOver.highlights.join(" | ")}`,
+  );
+
+  // A crash in race mode hands the win to the rival and counts a loss.
+  const raceLoss = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    sr.startRun();
+    for (let i = 0; i < 3; i++) await frame();
+    sr.endRun(false);
+    return {
+      outcome: sr.rivalOutcome,
+      rec: sr.profile.race?.peak,
+      highlights: [...document.querySelectorAll("#over-highlights span")].map((s) => s.textContent),
+    };
+  });
+  check(
+    "crashing in race mode concedes to the rival",
+    raceLoss.outcome?.won === false && raceLoss.outcome.margin == null && raceLoss.rec?.losses === 1 &&
+      raceLoss.highlights.some((t) => t.endsWith("took the win")),
+    `${raceLoss.highlights.join(" | ")}`,
+  );
+
   // ---- live ghost split
   const ghost = await page.evaluate(async () => {
     const sr = window.__summitRush;

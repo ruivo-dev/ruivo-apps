@@ -1215,7 +1215,7 @@ kbd {
   margin-top: 12px;
 }
 
-/* Mode picker: Descent / Survival / Zen. */
+/* Mode picker: Descent / Survival / Race / Zen. */
 .mode-row { display: flex; justify-content: center; gap: 6px; }
 .mode-btn {
   padding: 6px 12px;
@@ -1501,6 +1501,22 @@ kbd {
 }
 .ghost-gap.ahead { color: #9dff9d; border-color: rgba(157, 255, 157, 0.35); }
 .ghost-gap.behind { color: #ff8f7a; border-color: rgba(255, 143, 122, 0.35); }
+.rival-gap {
+  position: absolute;
+  top: calc(var(--pad) + env(safe-area-inset-top) + 40px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 16, 24, 0.55);
+  color: var(--dim);
+  font: 800 10px/1 var(--mono);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.rival-gap.ahead { color: #ffd27a; border-color: rgba(255, 210, 122, 0.4); }
+.rival-gap.behind { color: #ff8f7a; border-color: rgba(255, 143, 122, 0.35); }
 
 /* Run highlights: best trick, chain, lines, avalanche ride. */
 .over-highlights {
