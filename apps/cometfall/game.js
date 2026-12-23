@@ -11,7 +11,7 @@ import { generateStage, wardsLeft, mulberry32, seedFromString } from "./stage.js
 import { createBall, stepBall, updraft } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
 import { ANOMALIES } from "./anomalies.js";
-import { BOUNTIES, comboTier, rollBounty } from "./rewards.js";
+import { comboTier, rollSlot, slotDud, slotPayText } from "./rewards.js";
 import { bankRun, runDust, buyPerk, PERKS, todayKey } from "./meta.js";
 import { unlock } from "./unlocks.js";
 
@@ -66,8 +66,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     jackpotAtDrop: 0,
     tierSeen: 0,
     recordBeat: false,
-    bounty: null,
-    bountyShown: false,
+    slot: null,
+    slotShown: false,
+    slotPending: false,
     bountyLuck: 0,
     acc: 0,
     clearTimer: 0,
@@ -150,8 +151,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.prism = 0;
     state.tierSeen = 0;
     state.recordBeat = false;
-    state.bounty = null;
-    state.bountyShown = false;
+    state.slot = null;
+    state.slotShown = false;
+    state.slotPending = false;
     state.bountyLuck = 0;
     state.jackpotAtDrop = 0;
     state.hitCount = 0;
@@ -621,11 +623,36 @@ export function createGame({ view, ui, audio, save, onSave }) {
     } else {
       ui.banner("Stage clear", `+${bonus}`);
     }
-    // A slot-roll bounty every clear: the reel spins in the banner while the
-    // draft warms up, so every stage ends on a little hit of anticipation.
-    state.bounty = rollBounty(state.rng);
-    state.bountyShown = false;
-    state.clearTimer = 2.6;
+    // Every clear ends on a slot pull: the reels spin over the board while
+    // the draft warms up, and whatever lines up pays before the cards.
+    state.slot = rollSlot(state.rng);
+    state.slotShown = false;
+    state.slotPending = false;
+    state.clearTimer = 1.5;
+    pushHUD();
+  }
+
+  /** The slot pays on settle: a pair pays once, a triple pays three times. */
+  function applySlot(slot) {
+    const stage = state.stageIndex;
+    if (!slot.match) {
+      const gain = slotDud(stage);
+      state.score += gain;
+      ui.toast(`No line · +${gain}`, 1600);
+      return;
+    }
+    const times = slot.count === 3 ? 3 : 1;
+    if (slot.match.id === "jackpot") {
+      state.jackpot = Math.min(100, state.jackpot + 20 * times);
+      state.pot += 250 * times;
+    } else {
+      for (let i = 0; i < times; i += 1) slot.match.apply(state, stage);
+    }
+    view.coinShower(slot.count === 3 ? 34 : 16);
+    view.shake(slot.count === 3 ? 0.18 : 0.08);
+    audio.winTier(slot.count === 3 ? 2 : 1);
+    if (state.jackpot >= 100) checkJackpot();
+    else if (state.heat >= 100 && state.hot <= 0) startHot();
     pushHUD();
   }
 
@@ -878,23 +905,15 @@ export function createGame({ view, ui, audio, save, onSave }) {
       updateDrop(step);
     } else if (state.mode === "clear") {
       state.clearTimer -= step;
-      if (!state.bountyShown && state.clearTimer <= 1.5) {
-        state.bountyShown = true;
-        const bounty = state.bounty;
-        if (bounty) {
-          const stage = state.stageIndex;
-          const labels = BOUNTIES.map((b) => b.label(stage));
-          bounty.apply(state, stage);
-          ui.reelBanner("Bounty", labels, bounty.label(stage), () => {
-            if (state.jackpot >= 100) checkJackpot();
-            else if (state.heat >= 100 && state.hot <= 0) startHot();
-          });
-          view.coinShower(14);
-          audio.winTier(1);
-          pushHUD();
-        }
+      if (!state.slotShown && state.clearTimer <= 0) {
+        state.slotShown = true;
+        state.slotPending = true;
+        const slot = state.slot;
+        ui.spinSlot(slot, slotPayText(slot, state.stageIndex), () => applySlot(slot), () => {
+          state.slotPending = false;
+        });
       }
-      if (state.clearTimer <= 0) showDraft();
+      if (state.clearTimer <= 0 && !state.slotPending) showDraft();
     } else if (state.mode === "title") {
       state.ambientTimer -= step;
       if (state.ambientTimer <= 0 && state.stage) {
