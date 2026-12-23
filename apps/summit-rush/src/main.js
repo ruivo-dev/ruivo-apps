@@ -327,6 +327,12 @@ let outro = null; // { kind: "crash" | "finish", t } - hit-stop / runout before 
 let activeDaily = null;
 let ghostRecorder = null;
 let ghostPlayer = null;
+let runTime = 0; // seconds of live flight this run
+let liveGhostGap = null; // runTime minus the best ghost's time here (- = ahead)
+let prevGhostSamples = [];
+let prevGhostFinishTime = null;
+let finishTime = null;
+let finalGhostGap = null;
 let avalanche = null;
 let chain = 0; // consecutive rings / near misses
 let chainAt = 0;
@@ -361,6 +367,25 @@ let styleSustain = 0;
 let director = null;
 const CHAIN_WINDOW = 5000; // ms to keep a chain alive
 const CHAIN_MAX = 8;
+
+// Seconds into the ghost's run when it was at course position z. Ghost
+// samples are [t, x, y, z, qx, qy, qz, qw] at 10 Hz; z falls along the
+// course, so scan for the bracket and interpolate. Null if the ghost never
+// reached that far (its run ended behind there).
+function ghostTimeAtZ(samples, z) {
+  if (!samples?.length) return null;
+  if (z >= samples[0][3]) return 0;
+  for (let i = 1; i < samples.length; i++) {
+    const b = samples[i];
+    if (b[3] <= z) {
+      const a = samples[i - 1];
+      const span = a[3] - b[3];
+      const k = span > 0.01 ? (a[3] - z) / span : 0;
+      return a[0] + (b[0] - a[0]) * k;
+    }
+  }
+  return null;
+}
 
 // Two tricks landed back to back get a combo name and a bonus.
 const COMBO_NAMES = {
@@ -462,6 +487,12 @@ function startRun(daily = null) {
   lastTrickEndAt = 0;
   lastTrickName = "";
   landing = null;
+  runTime = 0;
+  liveGhostGap = null;
+  finishTime = null;
+  finalGhostGap = null;
+  prevGhostSamples = [];
+  prevGhostFinishTime = null;
   secretXp = 0;
   riskyRings = 0;
   tricksLanded = 0;
@@ -481,11 +512,15 @@ function startRun(daily = null) {
   crowd.reset(player);
 
   // Personal-best ghost (skipped on daily runs: different seed each day).
+  // Its finish time is the split to beat; the HUD shows the live delta.
+  const prevGhost = daily ? null : loadGhost(map.id);
+  prevGhostSamples = prevGhost?.samples || [];
+  prevGhostFinishTime = prevGhostSamples.length > 1 ? ghostTimeAtZ(prevGhostSamples, map.finishZ) : null;
   ghostPlayer?.dispose();
   ghostPlayer = new GhostPlayer(
     scene,
     characterById(profile.selectedCharacter),
-    daily ? null : loadGhost(map.id),
+    prevGhost,
   );
   ghostRecorder = new GhostRecorder();
 
@@ -588,6 +623,13 @@ function endRun(finished) {
       ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
       secretXp ? `${secretXp / 250} secret${secretXp > 250 ? "s" : ""} +${secretXp} XP` : null,
       finished && landing ? `${landing.label} +${landing.bonus}` : null,
+      finished && finalGhostGap != null
+        ? finalGhostGap <= -0.05
+          ? `Beat your ghost by ${(-finalGhostGap).toFixed(2)}s`
+          : finalGhostGap >= 0.05
+            ? `Ghost ahead by ${finalGhostGap.toFixed(2)}s`
+            : "Matched your ghost"
+        : null,
       style.index > 0 ? `style ${style.rank.id} +${style.index * 400}` : null,
       bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
@@ -697,9 +739,21 @@ function frame(now) {
     player.wind = (currentMap.wind ?? 0) + (director?.gust || 0) + (director?.squall || 0) * 0.8;
     player.update(dt);
     if (outro?.kind === "finish") player.input = realInput;
+    if (!outro) runTime += dt;
 
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
+
+    // Live split against the best ghost: how far ahead or behind its pace
+    // you are at this exact point of the valley.
+    if (player.alive && !player.finished && prevGhostSamples.length > 1) {
+      // z falls along the course: clamp so the split freezes at the finish line.
+      const zEval = Math.max(player.pos.z, currentMap.finishZ ?? COURSE.finishZ);
+      const gt = ghostTimeAtZ(prevGhostSamples, zEval);
+      liveGhostGap = gt == null ? null : runTime - gt;
+    } else if (!player.alive) {
+      liveGhostGap = null;
+    }
     crowd.update(dt, player, now * 0.001);
 
     // Secret shrines: divert off the line and fly through the crystal.
@@ -922,6 +976,7 @@ function frame(now) {
       score,
       distance,
       rings,
+      ghostGap: liveGhostGap,
       skim: player.skim,
       surge: player.surge,
       surgeActive: player.surgeActive,
@@ -941,6 +996,8 @@ function frame(now) {
     if (!player.alive && !outro) outro = { kind: "crash", t: 0 };
     else if (player.finished && !outro) {
       landing = gradeLanding(player);
+      finishTime = runTime;
+      if (prevGhostFinishTime != null) finalGhostGap = finishTime - prevGhostFinishTime;
       outro = { kind: "finish", t: 0 };
     }
   } else if (state === "menu") {
@@ -1014,6 +1071,10 @@ window.__summitRush = {
   get rockPhotoTexture() { return rockPhoto(); },
   get outro() { return outro; },
   get ghost() { return ghostPlayer; },
+  get runTime() { return runTime; },
+  get finishTime() { return finishTime; },
+  get ghostGap() { return liveGhostGap; },
+  get finalGhostGap() { return finalGhostGap; },
   get avalanche() { return avalanche; },
   bloom,
   composer,

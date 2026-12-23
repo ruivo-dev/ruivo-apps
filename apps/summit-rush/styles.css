@@ -1484,6 +1484,24 @@ kbd {
 .style-rank.rank-S { --rank: #ff6b4d; }
 .style-rank.rank-S .style-rank-letter { box-shadow: 0 0 14px rgba(255, 107, 77, 0.8); }
 
+/* Live split against the personal-best ghost, under the XP bar. */
+.ghost-gap {
+  position: absolute;
+  top: calc(var(--pad) + env(safe-area-inset-top) + 16px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 16, 24, 0.55);
+  color: var(--dim);
+  font: 800 10px/1 var(--mono);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.ghost-gap.ahead { color: #9dff9d; border-color: rgba(157, 255, 157, 0.35); }
+.ghost-gap.behind { color: #ff8f7a; border-color: rgba(255, 143, 122, 0.35); }
+
 /* Run highlights: best trick, chain, lines, avalanche ride. */
 .over-highlights {
   display: flex;
