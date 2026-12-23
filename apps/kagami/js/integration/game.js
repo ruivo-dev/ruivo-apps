@@ -58,6 +58,7 @@ import { createTouchControls } from '../ui/touch.js';
 import { drawText as themeText, textWidth as themeWidth, PALETTE as UI_PAL, drawMask } from '../ui/theme.js';
 import { panel as uiPanel } from '../art/ui.js';
 import { HINA_PORTRAIT } from '../art/hina.js';
+import { KIKU_PORTRAIT } from '../art/kiku.js';
 import { drawSprite as drawArtSprite } from '../art/sprite.js';
 import { vfx } from '../art/vfx.js';
 import { audio } from '../audio/audio.js';
@@ -68,6 +69,31 @@ import { audio } from '../audio/audio.js';
 const U = 32;
 const toTile = (v) => v / U;
 const toUnit = (v) => (v + 0.5) * U;
+
+// Projected centre of a room's walkable ground: what an arena camera frames.
+// Sealed fights keep the court and its landmark on screen instead of chasing
+// the keeper into a corner; the keeper only nudges the frame past a dead zone.
+function arenaFocus(room) {
+  if (room._focus) return room._focus;
+  const L = room.layer('living');
+  let sx = 0;
+  let sy = 0;
+  let n = 0;
+  for (let ty = 0; ty < room.h; ty++) {
+    const row = L.ground[ty] || '';
+    for (let tx = 0; tx < room.w; tx++) {
+      const ch = row[tx];
+      if (!ch || ch === ' ' || ch === '~') continue;
+      sx += tx + 0.5;
+      sy += ty + 0.5;
+      n++;
+    }
+  }
+  const cx = (n ? sx / n : room.w / 2) * U;
+  const cy = (n ? sy / n : room.h / 2) * U;
+  room._focus = { x: (cx - cy) * 0.5, y: (cx + cy) * 0.25 };
+  return room._focus;
+}
 
 // Combat hook names -> audio cue names.
 const SFX_MAP = {
@@ -92,7 +118,7 @@ const SFX_MAP = {
 
 const REGION_TRACK = { shrine: 'shrine', bamboo: 'bamboo', inkwell: 'inkwell', sanctum: 'sanctum' };
 const REGION_AMBIENT = {
-  shrine: 'rgb(74,86,112)',
+  shrine: 'rgb(88,98,126)',
   bamboo: 'rgb(64,96,84)',
   inkwell: 'rgb(50,52,84)',
   sanctum: 'rgb(86,82,120)',
@@ -1687,12 +1713,22 @@ class Game {
       const d = (e.x - p.x) ** 2 + (e.y - p.y) ** 2;
       if (d < best && d < 300 * 300) { best = d; threatX = (e.x - e.y) * 0.5; threatY = (e.x + e.y) * 0.25; }
     }
-    this.camera.update(
-      dt,
-      (p.x - p.y) * 0.5, (p.x + p.y) * 0.25,
-      (p.vx - p.vy) * 0.5, (p.vx + p.vy) * 0.25,
-      threatX, threatY,
-    );
+    let camX = (p.x - p.y) * 0.5;
+    let camY = (p.x + p.y) * 0.25;
+    let camVX = (p.vx - p.vy) * 0.5;
+    let camVY = (p.vx + p.vy) * 0.25;
+    if (this.exitsLocked && this.room) {
+      // Sealed arena: frame the court and landmark; a dead zone lets the
+      // keeper nudge the shot a little without losing the stage.
+      const f = arenaFocus(this.room);
+      camX = f.x + Math.max(-26, Math.min(26, (camX - f.x) * 0.42));
+      camY = f.y + Math.max(-17, Math.min(17, (camY - f.y) * 0.42));
+      camVX *= 0.15;
+      camVY *= 0.15;
+      threatX = null;
+      threatY = null;
+    }
+    this.camera.update(dt, camX, camY, camVX, camVY, threatX, threatY);
 
     if (p.dead) {
       if (!this.deathCounted) {
@@ -2306,9 +2342,13 @@ class Game {
     c.fillStyle = UI_PAL.ink0;
     c.fillRect(px - 4, py - 4, 44, 44);
     if (node.who === 'hina') {
-      drawArtSprite(c, HINA_PORTRAIT, 0, px + 18, py + 18);
+      const blink = Math.floor(d.t * 4) % 6 === 4;
+      drawArtSprite(c, HINA_PORTRAIT, blink ? 1 : 0, px + 18, py + 18);
+    } else if (node.who === 'kiku') {
+      const blink = Math.floor(d.t * 4) % 5 === 3;
+      drawArtSprite(c, KIKU_PORTRAIT, blink ? 1 : 0, px + 18, py + 18);
     } else {
-      drawMask(c, node.who === 'kiku' ? 'fox' : 'mirror', px - 3, py - 3, UI_PAL.moon2, 6);
+      drawMask(c, 'mirror', px + 2, py + 2, UI_PAL.moon2, 4);
     }
 
     const maxW = w - 88;
@@ -2331,7 +2371,7 @@ class Game {
       c.fillRect(x + w - 11, y + h - 11, 3, 1);
       c.fillRect(x + w - 10, y + h - 10, 1, 1);
     }
-    themeText(c, 'ESC SKIP', x + w - 40, y + h - 10, UI_PAL.moon0, 1);
+    themeText(c, 'ESC SKIP', x + w - 58, y + h - 13, UI_PAL.moon1, 1);
   }
 
   // --- Ending ----------------------------------------------------------------

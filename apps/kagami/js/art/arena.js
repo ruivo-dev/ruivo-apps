@@ -38,17 +38,19 @@ function pen(g, layer) {
   };
 }
 
-// A shaped light pool: solid warm core, one 50% ring, Bayer only at the rim.
+// A shaped light pool: four stepped warm tones, solid only at the core, Bayer
+// confined to the outermost ring so it reads as light on stone, not a disc.
 // `allow` keeps the pool on the real floor instead of spilling over walls.
-function lightPool(p, cx, cy, rx, ry, core, edge, allow) {
+function lightPool(p, cx, cy, rx, ry, rim, mid, core, allow) {
   for (let dy = -ry; dy <= ry; dy++) {
     for (let dx = -rx; dx <= rx; dx++) {
       const d = (dx * dx) / (rx * rx + 0.001) + (dy * dy) / (ry * ry + 0.001);
       if (d > 1) continue;
       if (allow && !allow(cx + dx, cy + dy)) continue;
-      if (d < 0.5) p(cx + dx, cy + dy, 1, 1, core);
-      else if (d < 0.78) { if (((dx + dy) & 1) === 0) p(cx + dx, cy + dy, 1, 1, core); }
-      else if (bayer(cx + dx, cy + dy) < (1 - d) * 4) p(cx + dx, cy + dy, 1, 1, edge);
+      if (d < 0.1) p(cx + dx, cy + dy, 1, 1, core);
+      else if (d < 0.42) { if (((dx + dy) & 1) === 0) p(cx + dx, cy + dy, 1, 1, mid); }
+      else if (d < 0.7) { if (bayer(cx + dx, cy + dy) < 0.25) p(cx + dx, cy + dy, 1, 1, mid); }
+      else if (bayer(cx + dx, cy + dy) < (1 - d) * 2.2) p(cx + dx, cy + dy, 1, 1, rim);
     }
   }
 }
@@ -76,11 +78,11 @@ function ditherEllipse(p, cx, cy, rx, ry, name, { inner = 0.55, alpha = 1 } = {}
 export const REGION_THEME = {
   shrine: {
     name: 'Vermilion Shrine',
-    court: { base: 'night3', alt: 'steel0', seam: 'steel0', rim: 'steel2', curb: 'night1', under: 'night0' },
+    court: { base: 'night3', alt: 'steel1', seam: 'steel0', rim: 'steel3', curb: 'night1', under: 'night0' },
     water: { base: 'steel0', deep: 'night2', glint: 'steel3', foam: 'steel2' },
     landmark: 'grand_torii',
     fg: 'sakura_branch',
-    pool: ['amber1', 'amber2', 'amber3'],
+    pool: ['amber0', 'amber1', 'amber2'],
     sky: ['night0', 'night1', 'night2', 'steel0', 'steel1', 'night2', 'night0'],
     petals: ['petal3', 'petal2', 'petal4'],
     motes: ['amber3', 'amber2', 'steel2'],
@@ -213,8 +215,8 @@ function paintArena(room, layer) {
   return { canvas, ox, oy, theme, pools };
 }
 
-// The staging point: where the fight actually happens. Encounter spawns and
-// the checkpoint are the honest anchors; a room with neither uses its middle.
+// The staging point: where the fight actually happens. Spawn positions are
+// the honest anchor; arenas whose waves omit positions use the court centroid.
 function stageCentre(room, layer) {
   let sx = 0;
   let sy = 0;
@@ -226,11 +228,6 @@ function stageCentre(room, layer) {
       sy += spawn.at[1];
       n++;
     }
-  }
-  if (room.checkpoint && room.checkpoint.at) {
-    sx += room.checkpoint.at[0];
-    sy += room.checkpoint.at[1];
-    n++;
   }
   if (n) return { x: sx / n, y: sy / n };
   return floorCentre(room, layer);
@@ -266,16 +263,22 @@ function plateXY(ox, oy, tx, ty) {
 const LANDMARKS = {
   grand_torii(p, x, y, scale = 1) {
     const s = scale;
-    // Shrine roof behind the gate, a dark mass with a moonlit ridge.
-    p(x - 66 * s, y - 74 * s, 132 * s, 12 * s, 'night1');
-    p(x - 58 * s, y - 82 * s, 116 * s, 8 * s, 'night1');
-    p(x - 44 * s, y - 88 * s, 88 * s, 6 * s, 'night1');
-    p(x - 66 * s, y - 74 * s, 132 * s, 2 * s, 'steel0');
-    p(x - 58 * s, y - 82 * s, 116 * s, 1 * s, 'steel1');
-    // Roof body + warm windows under it.
-    p(x - 50 * s, y - 62 * s, 100 * s, 14 * s, 'night2');
-    p(x - 42 * s, y - 48 * s, 84 * s, 10 * s, 'night1');
-    for (let i = 0; i < 5; i++) p(x - 34 * s + i * 16 * s, y - 58 * s, 5 * s, 5 * s, 'amber1');
+    // Shrine roof behind the gate: a stepped eave silhouette with a moonlit
+    // ridge, never a flat black slab.
+    for (let i = 0; i < 5; i++) {
+      const rw = (140 - i * 16) * s;
+      const ry = y - (66 + i * 6) * s;
+      p(x - rw / 2, ry, rw, 7 * s, i < 2 ? 'night2' : 'night1');
+      p(x - rw / 2, ry, rw, 1, i < 3 ? 'steel0' : 'steel1');
+      // Upturned eave tips.
+      if (i < 2) {
+        p(x - rw / 2 - 5 * s, ry + 2 * s, 6 * s, 2 * s, 'night1');
+        p(x + rw / 2 - 1, ry + 2 * s, 6 * s, 2 * s, 'night1');
+        p(x - rw / 2 - 5 * s, ry + 2 * s, 3 * s, 1, 'steel0');
+      }
+    }
+    // Warm windows under the eaves.
+    for (let i = 0; i < 5; i++) p(x - 34 * s + i * 16 * s, y - 58 * s, 5 * s, 5 * s, i % 2 ? 'amber1' : 'amber0');
     p(x - 30 * s, y - 44 * s, 60 * s, 3 * s, 'night0');
     // The gate: two posts, two beams, a plaque.
     for (const px of [-30, 26]) {
@@ -376,7 +379,7 @@ function paintLandmark(p, g, room, layer, theme, centre, ox, oy) {
   if (!fn) return;
   // Set back from the stage and off-centre: it frames the fight, never sits
   // under the hero. The nudge is deterministic per room.
-  const nudge = Math.round(hash(room.w, room.h, 9) * 10) - 5;
+  const nudge = Math.round(hash(room.w, room.h, 9) * 6) - 3;
   const at = plateXY(ox, oy, centre.x + nudge - 2, centre.y - 3);
   const scale = theme.landmark === 'grand_torii' ? 1.35 : 1;
   fn(p, at.x, at.y + 18, scale);
@@ -390,30 +393,24 @@ function paintCourt(p, g, room, layer, theme, centre, ox, oy) {
   const st = theme.court;
   const W = (room.w + room.h) * 16;
   const Hh = (room.w + room.h) * 8;
+  const Ph = Hh + oy; // full plate height (HEAD headroom + floor)
   // Tile-space radius of the duelling ground. Rooms are read at a glance, so
   // the stage is one clear oval, not a gradient of noise.
   const R = 6.5;
 
   // Pass 1: fill the union of floor diamonds + a dark under-mass.
-  for (let Y = 0; Y < Hh; Y++) {
+  for (let Y = 0; Y < Ph; Y++) {
     for (let X = 0; X < W; X++) {
       const a = (X - ox) / 16;
-      const b = (Y - 8) / 8;
+      const b = (Y - oy - 8) / 8;
       const tx = Math.round((a + b) / 2);
       const ty = Math.round((b - a) / 2);
       const ch = groundAt(room, layer, tx, ty);
       const floor = isFloorChar(ch);
       if (!floor) {
-        // Near the court, the void becomes the arena's dark side mass so the
-        // court is seated, not floating. Farther out it stays transparent sky.
-        let near = false;
-        for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) {
-          if (isFloorChar(groundAt(room, layer, tx + dx, ty + dy))) { near = true; break; }
-        }
-        if (near) {
-          const below = Y > (tx + ty) * 8 + 8;
-          p(X, Y, 1, 1, below ? st.under : 'night1');
-        }
+        // Outside the court stays open night sky: the floor edge reads as one
+        // clean mounted terrace (curb + drop shadow in Pass 4), not a dark
+        // hatched pit band around the playfield.
         continue;
       }
       let name = st.base;
@@ -425,10 +422,10 @@ function paintCourt(p, g, room, layer, theme, centre, ox, oy) {
   }
 
   // Pass 2: the duelling ground, one oval, one ramp step lighter, dithered rim.
-  for (let Y = 0; Y < Hh; Y++) {
+  for (let Y = 0; Y < Ph; Y++) {
     for (let X = 0; X < W; X++) {
       const a = (X - ox) / 16;
-      const b = (Y - 8) / 8;
+      const b = (Y - oy - 8) / 8;
       const tx = Math.round((a + b) / 2);
       const ty = Math.round((b - a) / 2);
       if (!isFloorChar(groundAt(room, layer, tx, ty))) continue;
@@ -441,10 +438,10 @@ function paintCourt(p, g, room, layer, theme, centre, ox, oy) {
 
   // Pass 2b: the court falls away outside the stage, so the lit oval is the
   // subject and the rim is quiet.
-  for (let Y = 0; Y < Hh; Y++) {
+  for (let Y = 0; Y < Ph; Y++) {
     for (let X = 0; X < W; X++) {
       const a = (X - ox) / 16;
-      const b = (Y - 8) / 8;
+      const b = (Y - oy - 8) / 8;
       const tx = Math.round((a + b) / 2);
       const ty = Math.round((b - a) / 2);
       if (!isFloorChar(groundAt(room, layer, tx, ty))) continue;
@@ -456,29 +453,30 @@ function paintCourt(p, g, room, layer, theme, centre, ox, oy) {
   }
 
   // Pass 3: one narrow moon sheen over the upper-left rim of the stage only.
-  for (let Y = 0; Y < Hh; Y++) {
+  for (let Y = 0; Y < Ph; Y++) {
     for (let X = 0; X < W; X++) {
       const a = (X - ox) / 16;
-      const b = (Y - 8) / 8;
+      const b = (Y - oy - 8) / 8;
       const tx = Math.round((a + b) / 2);
       const ty = Math.round((b - a) / 2);
       if (!isFloorChar(groundAt(room, layer, tx, ty))) continue;
       const dx = tx - centre.x;
       const dy = (ty - centre.y) * 1.15;
       const d = Math.hypot(dx, dy);
-      if (d > R || d < R - 3.2) continue;
+      if (d > R || d < R - 4.5) continue;
       if (dx + dy > -0.5) continue; // upper-left half only
-      if (bayer(X, Y) > 0.5) continue;
-      p(X, Y, 1, 1, st.rim);
+      const k = (R - d) / 4.5;
+      if (bayer(X, Y) > 0.85 - k * 0.5) continue;
+      p(X, Y, 1, 1, k > 0.55 ? st.rim : 'steel1');
     }
   }
 
   // Pass 4: curb from the real collision shape. Upper edges catch the moon,
   // lower edges go dark, then a hard drop shadow.
-  for (let Y = 0; Y < Hh; Y++) {
+  for (let Y = 0; Y < Ph; Y++) {
     for (let X = 0; X < W; X++) {
       const a = (X - ox) / 16;
-      const b = (Y - 8) / 8;
+      const b = (Y - oy - 8) / 8;
       const tx = Math.round((a + b) / 2);
       const ty = Math.round((b - a) / 2);
       if (!isFloorChar(groundAt(room, layer, tx, ty))) continue;
@@ -612,11 +610,11 @@ function paintPools(p, g, room, layer, theme, centre, ox, oy) {
   const LIGHTY = /lantern|shrine|bell|forge|altar|moon|gallery|mirror|gate/;
   for (const prop of clusterProps(room, layer)) {
     if (!LIGHTY.test(prop.kind)) continue;
-    anchors.push([prop.at[0] + 0.5, prop.at[1] + 0.5, 30, 12]);
+    anchors.push([prop.at[0] + 0.5, prop.at[1] + 0.5, 20, 8]);
     if (anchors.length >= 3) break;
   }
-  if (room.checkpoint) anchors.push([room.checkpoint.at[0] + 0.5, room.checkpoint.at[1] + 0.5, 26, 10]);
-  if (!anchors.length) anchors.push([centre.x, centre.y + 2, 30, 12]);
+  if (room.checkpoint) anchors.push([room.checkpoint.at[0] + 0.5, room.checkpoint.at[1] + 0.5, 18, 7]);
+  if (!anchors.length) anchors.push([centre.x, centre.y + 2, 20, 8]);
   const pools = [];
   const allow = (X, Y) => {
     const tx = Math.round(((X - ox) / 16 + (Y - oy - 8) / 8) / 2);
@@ -627,8 +625,7 @@ function paintPools(p, g, room, layer, theme, centre, ox, oy) {
     const [tx, ty, rx, ry] = anchors[i];
     if (!isFloorChar(groundAt(room, layer, Math.round(tx), Math.round(ty)))) continue;
     const q = plateXY(ox, oy, tx, ty);
-    lightPool(p, q.x, q.y, rx + 8, ry + 5, theme.pool[1], theme.pool[0], allow);
-    lightPool(p, q.x - 2, q.y - 1, rx * 0.5, ry * 0.5, theme.pool[2], theme.pool[1], allow);
+    lightPool(p, q.x, q.y, rx + 6, ry + 4, theme.pool[0], theme.pool[1], theme.pool[2], allow);
     pools.push({ x: q.x, y: q.y, rx, ry, i });
   }
   return pools;
@@ -650,11 +647,11 @@ export function drawArenaPools(r, room, layer, time) {
   const plate = plateFor(room, layer);
   const reflection = layer === 'reflection';
   for (const pool of plate.pools) {
-    const flick = 0.86 + 0.1 * Math.sin(time * 7 + pool.i * 2.1) + 0.04 * Math.sin(time * 19 + pool.i);
+    const flick = 0.88 + 0.08 * Math.sin(time * 7 + pool.i * 2.1) + 0.04 * Math.sin(time * 19 + pool.i);
     const x = pool.x + r.camera.x;
     const y = pool.y + r.camera.y;
-    r.lightAdd(x, y, pool.rx * 3.2 * flick, reflection ? '#7fd6b2' : '#ffb45a', 0.5 * flick);
-    r.glowDot(x, y, 10 * flick, reflection ? '#7fe0b8' : '#f6c453', 0.22 * flick);
+    r.lightAdd(x, y, pool.rx * 1.8 * flick, reflection ? '#7fe0b8' : '#ffb45a', 0.26 * flick);
+    r.glowDot(x, y, 6 * flick, reflection ? '#7fe0b8' : '#f6c453', 0.12 * flick);
   }
 }
 
@@ -758,11 +755,20 @@ function frameShape(g, layer, kind) {
       g.fillStyle = rim;
       g.fillRect(Math.round(x), Math.round(y), 1, 1);
     }
-    // Bottom grass fringe.
-    g.fillStyle = silhouette;
-    for (let x = 0; x < 480; x += 3) {
-      const h = 3 + Math.floor(hash(x, 1, 4) * 6);
-      g.fillRect(x, 270 - h, 2, h);
+    // Bottom corner grass tufts, clustered at the frame edges only.
+    for (const [x0, x1] of [[0, 78], [402, 480]]) {
+      g.fillStyle = silhouette;
+      for (let x = x0; x < x1; x++) {
+        const edge = 1 - Math.abs((x - (x0 + x1) / 2) / ((x1 - x0) / 2));
+        const h = Math.floor(2 + edge * edge * 14 * hash(x, 1, 4));
+        if (h > 1) g.fillRect(x, 270 - h, 1, h);
+      }
+      g.fillStyle = rim;
+      for (let i = 0; i < 6; i++) {
+        const x = x0 + 8 + Math.floor(hash(i, 7, 4) * (x1 - x0 - 16));
+        const h = 4 + Math.floor(hash(i, 8, 4) * 9);
+        g.fillRect(x, 270 - h, 1, h);
+      }
     }
   } else if (kind === 'bamboo_frame') {
     // Stalks both sides, leaves at the top corners.

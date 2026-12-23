@@ -432,7 +432,45 @@ function wallTile() {
   return P.out();
 }
 
-// A cracked wall: the one wall you can break reads as cracked before you hit it.
+// A low interior obstacle: a mossy shrine base / boulder, 32x24 with an 8 px
+// face. Interior wall blocks read at a glance as something you walk around,
+// not a black hole or a full-height prism.
+function lowWallTile() {
+  const P = new Paint(32, 24);
+  for (let y = 0; y < 16; y++) {
+    const { x0, x1 } = SPANS[y];
+    for (let x = x0; x <= x1; x++) {
+      const broad = hash(x >> 3, y >> 2, 61);
+      let ch = 'I';
+      if (broad > 0.78) ch = 'L';
+      else if (broad < 0.2) ch = 'k';
+      if (y > 11) ch = broad > 0.5 ? 'k' : 'K';
+      P.set(x, y, ch);
+    }
+    P.set(x0, y, y < 3 ? 'M' : 'm');
+    P.set(x1, y, 'K');
+  }
+  // Moss cushions on top.
+  for (let i = 0; i < 5; i++) {
+    const x = 5 + i * 5;
+    P.set(x, 6 + (i % 2), 'j');
+    P.set(x + 1, 5 + (i % 2), 'J');
+    P.set(x + 2, 6 + (i % 2), 'j');
+  }
+  // 8 px face: dark rock, moss lip, warm base.
+  for (let y = 16; y < 24; y++) {
+    for (let x = 0; x < 32; x++) {
+      const left = x < 16;
+      let ch = left ? 'k' : 'K';
+      if (y === 16) ch = left ? 'j' : 'c';
+      if (y === 17 && (x + y) % 3 === 0) ch = 'J';
+      if (y === 23) ch = left ? 'z' : 'K';
+      P.set(x, y, ch);
+    }
+  }
+  return P.out();
+}
+
 function crackedWallTile() {
   const P = new Paint(32, 32);
   P.stamp(wallTile(), 0, 0);
@@ -741,6 +779,7 @@ export const TILES = {
   stairs: { w: 32, h: 16, frames: [stairsTile()] },
   cliff: { w: 32, h: 32, anchor: [16, 31], frames: [cliffTile()] },
   wall: { w: 32, h: 32, anchor: [16, 31], frames: [wallTile()] },
+  wall_low: { w: 32, h: 24, anchor: [16, 23], frames: [lowWallTile()] },
   wall_cracked: { w: 32, h: 32, anchor: [16, 31], frames: [crackedWallTile()] },
   shadow: { w: 22, h: 10, anchor: [11, 5], frames: [contactShadow()] },
   decal_petals: { w: 16, h: 8, frames: [(() => { const P = new Paint(16, 8); petals(P, 5, 10); return P.out(); })()] },

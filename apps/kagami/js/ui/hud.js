@@ -244,7 +244,7 @@ function drawBossBar(ctx, state, p) {
   if (!boss) return;
   const w = 250;
   const x = Math.round((480 - w) / 2);
-  const y = 250;
+  const y = 228;
   const ratio = boss.maxHp > 0 ? clamp(boss.hp / boss.maxHp, 0, 1) : 0;
   const ts = viewOf(state).textScale >= 2 ? 2 : 1;
   drawText(ctx, String(boss.name || 'BOSS').toUpperCase(), x, y - 9 - (ts - 1) * 7, p.text, ts);
@@ -310,11 +310,15 @@ export function drawHud(ctx, state, art) {
   if (!state) return;
   const p = hudPalette(art);
   const t = reducedOf(state) ? 0 : state.time || 0;
+  // HP and Luster stay during dialogue; combat chrome (skills, rank, boss)
+  // steps out so it never collides with the dialogue box or its skip prompt.
   drawHpPetals(ctx, state, p);
   drawLuster(ctx, state, p);
-  drawSkillSlots(ctx, state, p);
-  drawRankMark(ctx, state, p, t);
-  drawBossBar(ctx, state, p);
+  if (!state.dialogue) {
+    drawSkillSlots(ctx, state, p);
+    drawRankMark(ctx, state, p, t);
+    drawBossBar(ctx, state, p);
+  }
   // Room caption is drawn by game.js (region + fight label) for the same 2.5 s.
 }
 

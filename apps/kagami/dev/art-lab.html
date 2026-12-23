@@ -107,6 +107,7 @@
   <div class="row">
     <figure><canvas id="hinaView" width="32" height="40" style="width:128px"></canvas><figcaption id="hinaCap">DOWN · IDLE · 4×</figcaption></figure>
     <figure><canvas id="hinaPortrait" width="48" height="48" style="width:192px"></canvas><figcaption>PORTRAIT · 48×48 · BLINK + 3 EXPRESSIONS · 4×</figcaption></figure>
+    <figure><canvas id="kikuPortrait" width="40" height="40" style="width:160px"></canvas><figcaption>KIKU · 40×40 · FOXFIRE BLINK · 4×</figcaption></figure>
   </div>
 </section>
 
@@ -180,6 +181,7 @@
 import { PALETTE, RAMPS, color, bayer } from '../js/art/palette.js';
 import { compileSprite, drawSprite } from '../js/art/sprite.js';
 import { HINA, HINA_PORTRAIT } from '../js/art/hina.js';
+import { KIKU_PORTRAIT } from '../js/art/kiku.js';
 import { BESTIARY, BESTIARY_REFLECTIONS } from '../js/art/bestiary.js';
 import { TILES, PROPS, TILE_W, TILE_H, tileArt } from '../js/art/tiles.js';
 import { vfx } from '../js/art/vfx.js';
@@ -432,6 +434,10 @@ function drawHina(ctx, portraitCtx) {
   const expr = ['neutral', 'neutral', 'determined', 'determined', 'sad', 'sad'][state.ui.face] ?? 'neutral';
   const frames = HINA_PORTRAIT.states[expr].frames;
   drawSprite(portraitCtx, HINA_PORTRAIT, frames[Math.floor(clock * 2) % frames.length], 24, 24);
+
+  kikuCtx.clearRect(0, 0, 40, 40);
+  const kikuFrames = KIKU_PORTRAIT.states.idle.frames;
+  drawSprite(kikuCtx, KIKU_PORTRAIT, kikuFrames[Math.floor(clock * 2) % kikuFrames.length], 20, 20);
 }
 
 // ---------------------------------------------------------------------------
@@ -643,6 +649,7 @@ for (const id of ['tileLayer', 'tileOrient', 'tileFrame']) {
 // ---------------------------------------------------------------------------
 const hinaCtx = ctxOf('hinaView');
 const portraitCtx = ctxOf('hinaPortrait');
+const kikuCtx = ctxOf('kikuPortrait');
 const bestCanvas = document.getElementById('bestView');
 const bestCtx = bestCanvas.getContext('2d');
 const tileSceneCtx = ctxOf('tileScene');

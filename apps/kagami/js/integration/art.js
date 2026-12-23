@@ -61,26 +61,73 @@ export function toRendererSprite(art) {
 export const WALL_CHARS = { wall: 'W', gate: 'G', breakable: 'B', mirror: 'M', ward: 'V', screen: 'C' };
 export const WALL_KIND_OF = Object.fromEntries(Object.entries(WALL_CHARS).map(([kind, ch]) => [ch, kind]));
 
-function makeTileSet(layer) {
+function makeTileSet(layer, low = false) {
   const tiles = {};
   const cache = new Map();
   for (const [kind, ch] of Object.entries(WALL_CHARS)) {
-    const art = tileArt(kind === 'breakable' ? 'wall_cracked' : 'wall', { layer });
-    tiles[ch.charCodeAt(0)] = { height: 2 };
+    const art = low
+      ? tileArt('wall_low', { layer })
+      : tileArt(kind === 'breakable' ? 'wall_cracked' : 'wall', { layer });
+    tiles[ch.charCodeAt(0)] = { height: low ? 1 : 2 };
     cache.set(ch.charCodeAt(0), bakeRows(art.rows, art.legend, art.w, art.h));
   }
   return { tiles, _cache: cache };
 }
 
 const TILESETS = new Map();
-export function tilesetFor(layer, region = 'shrine', calm = false) {
-  const key = layer + (calm ? ':calm' : '');
+export function tilesetFor(layer, region = 'shrine', calm = false, low = false) {
+  const key = layer + (calm ? ':calm' : '') + (low ? ':low' : '');
   let set = TILESETS.get(key);
   if (!set) {
-    set = makeTileSet(layer);
+    set = makeTileSet(layer, low);
     TILESETS.set(key, set);
   }
   return set;
+}
+
+// Wall tiles that belong to an interior cluster (a 2x2 pillar, a shrine base)
+// are drawn as low obstacles. Anything connected to the room border is the
+// boundary itself: it is painted, never extruded into a screen-filling prism.
+const interiorWalls = new WeakMap();
+
+function interiorWallSet(room, layer) {
+  let byLayer = interiorWalls.get(room);
+  if (!byLayer) { byLayer = {}; interiorWalls.set(room, byLayer); }
+  if (byLayer[layer]) return byLayer[layer];
+  const L = room.layer(layer);
+  const w = room.w;
+  const h = room.h;
+  const seen = new Uint8Array(w * h);
+  const keep = new Set();
+  for (let ty = 0; ty < h; ty++) {
+    for (let tx = 0; tx < w; tx++) {
+      if (seen[ty * w + tx]) continue;
+      const ch = L.walls[ty][tx];
+      if (ch === '.') { seen[ty * w + tx] = 1; continue; }
+      // Flood one wall component.
+      const stack = [[tx, ty]];
+      const cells = [];
+      let touchesBorder = false;
+      seen[ty * w + tx] = 1;
+      while (stack.length) {
+        const [x, y] = stack.pop();
+        cells.push([x, y]);
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1) touchesBorder = true;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          if (seen[ny * w + nx]) continue;
+          if (L.walls[ny][nx] === '.') { seen[ny * w + nx] = 1; continue; }
+          seen[ny * w + nx] = 1;
+          stack.push([nx, ny]);
+        }
+      }
+      if (!touchesBorder) for (const [x, y] of cells) keep.add(x + ',' + y);
+    }
+  }
+  byLayer[layer] = keep;
+  return keep;
 }
 
 // ---------------------------------------------------------------------------
@@ -314,6 +361,8 @@ export function prewarmArt() {
   for (const s of Object.values(BESTIARY_REFLECTIONS)) precompile(s);
   tilesetFor('living');
   tilesetFor('reflection');
+  tilesetFor('living', 'shrine', false, true);
+  tilesetFor('reflection', 'shrine', false, true);
   for (const kind of Object.keys(PROPS)) {
     propSprite(kind, 'living');
     propSprite(kind, 'reflection');
@@ -469,10 +518,13 @@ function ridgeCanvas(region, layer) {
     const h = 46 + Math.round(Math.sin(x * 0.013) * 8 + Math.sin(x * 0.031 + 1) * 4);
     g.fillRect(x, h, 1, 90 - h);
   }
+  // A quieter second ridge step: long sparse ledges, never a hatch pattern.
   g.fillStyle = C('night2');
-  for (let x = 0; x < 480; x++) {
+  for (let i = 0; i < 22; i++) {
+    const x = Math.floor(hash(i, 31, 9) * 470);
+    const w = 8 + Math.floor(hash(i, 32, 9) * 26);
     const h = 49 + Math.round(Math.sin(x * 0.013) * 8 + Math.sin(x * 0.031 + 1) * 4);
-    if (x % 3 === 0) g.fillRect(x, h, 1, 90 - h);
+    g.fillRect(x, h, w, 3);
   }
   if (region === 'shrine') {
     // Pagoda, hall, torii along the ridge.
@@ -671,16 +723,19 @@ export function drawRoomArt(r, room, layer, time) {
   drawBackdrop(r, layer, time, region);
   drawArenaPlate(r, room, layer);
 
-  // Walls stay in the depth sort so they can occlude bodies.
-  const ts = tilesetFor(layer);
+  // Interior wall clusters only, as low obstacles. Boundary walls are part of
+  // the painting: extruding them as full prisms buried the fight in black bands.
+  const ts = tilesetFor(layer, region, false, true);
+  const interior = interiorWallSet(room, layer);
   const L = room.layer(layer);
   for (let ty = 0; ty < room.h; ty++) {
     const row = L.walls[ty] || '';
     for (let tx = 0; tx < room.w; tx++) {
       const ch = row.charCodeAt(tx);
       if (ch === 46) continue;
-      if (!inView(r, tx + 0.5, ty + 0.5, 1, 24)) continue;
-      r.drawTile(ts, tx, ty, 1, ch);
+      if (!interior.has(tx + ',' + ty)) continue;
+      if (!inView(r, tx + 0.5, ty + 0.5, 0, 24)) continue;
+      r.drawTile(ts, tx, ty, 0, ch);
     }
   }
 
