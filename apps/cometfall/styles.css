@@ -105,6 +105,19 @@ button { font: inherit; color: inherit; }
 }
 .stage-stat .value { color: var(--gold); text-shadow: 0 0 24px rgba(232, 195, 122, 0.3); }
 .ward-stat .value { color: var(--ward); text-shadow: 0 0 24px rgba(192, 132, 252, 0.4); }
+.best-hud {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-top: 1px;
+}
+.best-hud b { color: var(--muted); font-weight: 500; }
+.best-hud b.beat {
+  color: var(--gold);
+  text-shadow: 0 0 12px rgba(255, 207, 74, 0.9);
+}
 .stage-name {
   font-size: 10px;
   letter-spacing: 0.18em;
@@ -443,6 +456,15 @@ button { font: inherit; color: inherit; }
   margin-bottom: 6px;
 }
 .banner.show { animation: banner-in 1.6s var(--ease) forwards; }
+.banner.reel {
+  opacity: 1;
+  transform: translate(-50%, -50%);
+  animation: reel-tick 0.14s steps(2) infinite;
+}
+@keyframes reel-tick {
+  0% { transform: translate(-50%, -52%) scale(1.02); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
 @keyframes banner-in {
   0% { opacity: 0; transform: translate(-50%, -30%) scale(0.92); filter: blur(6px); }
   18% { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0); }
