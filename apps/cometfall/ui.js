@@ -285,7 +285,7 @@ export function createUI() {
     setPlayChrome(false);
   }
 
-  function showDraft(cards, owned, onPick, reroll = null) {
+  function showDraft(cards, owned, onPick, reroll = null, pot = null) {
     const wrap = $("cards");
     wrap.innerHTML = "";
     cards.forEach((card, i) => {
@@ -309,6 +309,30 @@ export function createUI() {
     reel.disabled = !reroll?.canReroll;
     reel.textContent = reroll?.canReroll ? `Reel again · ${reroll.cost} pearl` : reroll?.used ? "Reeled" : "Reel again";
     reel.onclick = () => reroll?.onReroll?.();
+
+    // The pot is a live bet: bank it now, or let it ride for a bigger payout.
+    const potWrap = $("pot-choice");
+    const potValue = $("pot-choice-value");
+    const potNote = $("pot-choice-note");
+    const bankBtn = $("pot-bank-btn");
+    const rideBtn = $("pot-ride-btn");
+    const paintPot = (value, live) => {
+      potValue.textContent = Math.round(value ?? 0).toLocaleString("en-US");
+      potWrap.classList.toggle("empty", !(value > 0));
+      bankBtn.disabled = !live;
+      rideBtn.disabled = !live;
+    };
+    const settlePot = (result) => {
+      if (!result) return;
+      paintPot(result.value, false);
+      potNote.textContent = result.note;
+    };
+    potNote.textContent = "";
+    paintPot(pot?.value, (pot?.value ?? 0) > 0 && !pot?.done);
+    potNote.textContent = pot?.note ?? "";
+    bankBtn.onclick = () => settlePot(pot?.onBank?.());
+    rideBtn.onclick = () => settlePot(pot?.onRide?.());
+
     $("draft-sub").textContent = "Stack it. Break the next chamber with it.";
     openScreen("draft-screen");
     draftPick = (card) => {
