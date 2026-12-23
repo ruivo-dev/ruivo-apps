@@ -13,19 +13,19 @@ import { rollAnomaly } from "./anomalies.js";
 export const PEG_R = 0.30;
 
 export const STAGE_NAMES = [
-  "The Shallows",
-  "Glass Reef",
-  "Kelp Cathedral",
-  "Lantern Garden",
-  "The Leviathan's Eye",
-  "The Trench",
-  "Bone Reef",
-  "The Long Sink",
+  "Brass Lobby",
+  "Chip Cage",
+  "Card Room",
+  "Roulette Floor",
+  "The House",
+  "High Roller",
+  "The Vault",
+  "Last Call",
 ];
 
 export function stageName(index) {
   if (index <= STAGE_NAMES.length) return STAGE_NAMES[index - 1];
-  return `Abyss ${index - STAGE_NAMES.length + 1}`;
+  return `Jackpot ${index - STAGE_NAMES.length + 1}`;
 }
 
 /** Mulberry32 - small, fast, seedable. */
@@ -190,8 +190,8 @@ export function generateStage(index, rng, options = {}) {
   // one (or null) to exercise a specific rule.
   const anomaly = "forceAnomaly" in options ? options.forceAnomaly : rollAnomaly(stage, rand, { boss });
 
-  // Boss roster: the Warden's Eye, the Maw and the Angler take turns by
-  // depth, so every fifth stage is a different fight, not a checkpoint.
+  // Boss roster: The House, The Dealer and The Pit Boss take turns by depth,
+  // so every fifth stage is a different fight, not a checkpoint.
   let bossKind = null;
   if (boss) {
     const cycle = Math.floor(stage / 5) % 3;
@@ -231,7 +231,7 @@ export function generateStage(index, rng, options = {}) {
         addGuard(eye.x + Math.cos(a) * 1.9, eye.y + Math.sin(a) * 2.2, 2, PEG_R * 1.15, 1.9, 2.2);
       }
     } else if (bossKind === "maw") {
-      // Two heavy jaw plates above, a ring of small guards below.
+      // Two heavy card plates above, a ring of small guards below.
       addGuard(eye.x - 1.9, eye.y + 3.1, 3, PEG_R * 1.3);
       addGuard(eye.x + 1.9, eye.y + 3.1, 3, PEG_R * 1.3);
       for (let i = 0; i < 4; i += 1) {
@@ -239,7 +239,7 @@ export function generateStage(index, rng, options = {}) {
         addGuard(eye.x + Math.cos(a) * 2.8, eye.y + Math.sin(a) * 2.5, 2, PEG_R * 1.15, 2.8, 2.5);
       }
     } else {
-      // A fan of guards below the lure-bearer.
+      // A fan of guards below the wheel.
       for (let i = 0; i < 5; i += 1) {
         const a = Math.PI * (0.16 + i * 0.17) + phase * 0.3;
         addGuard(eye.x + Math.cos(a) * 2.4, eye.y - Math.abs(Math.sin(a)) * 2.3, 2, PEG_R * 1.15, 2.4, 2.3);
@@ -276,8 +276,8 @@ export function generateStage(index, rng, options = {}) {
   // way, announced on the banner. They never remove the ward objective.
   const bossRule =
     bossKind === "eye" ? "Hardened wards: they take one extra hit"
-      : bossKind === "maw" ? "Sealed gate: no comet is recovered here"
-        : bossKind === "angler" ? "Dim waters: payouts are 25% lighter"
+      : bossKind === "maw" ? "No comps: the gate pays nothing back"
+        : bossKind === "angler" ? "House edge: payouts are 25% lighter"
           : "";
   const bossWardHp = bossKind === "eye" ? 1 : 0;
   const bossPayout = bossKind === "angler" ? 0.75 : 1;
@@ -361,7 +361,7 @@ export function generateStage(index, rng, options = {}) {
     name: stageName(stage),
     boss,
     bossKind,
-    bossName: bossKind === "maw" ? "The Maw" : bossKind === "angler" ? "Angler" : bossKind === "eye" ? "Leviathan" : "",
+    bossName: bossKind === "maw" ? "The Dealer" : bossKind === "angler" ? "The Pit Boss" : bossKind === "eye" ? "The House" : "",
     bossRule,
     payout: bossPayout,
     sealGate: bossSealsGate,

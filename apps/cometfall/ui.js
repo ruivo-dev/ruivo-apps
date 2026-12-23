@@ -274,8 +274,8 @@ export function createUI() {
     const fresh = save.daily.date === todayKey();
     const streak = save.daily.streak ?? 0;
     daily.textContent = fresh && save.daily.best
-      ? `Daily dive · ${save.daily.best.toLocaleString("en-US")} ✓`
-      : streak >= 2 ? `Daily dive · ${streak}-day streak` : "Daily dive";
+      ? `Daily spin · ${save.daily.best.toLocaleString("en-US")} ✓`
+      : streak >= 2 ? `Daily spin · ${streak}-day streak` : "Daily spin";
     const skin = skinById(save.skins?.selected);
     const hex = `#${skin.color.toString(16).padStart(6, "0")}`;
     $("skin-dot").style.background = hex;
@@ -345,7 +345,7 @@ export function createUI() {
   window.addEventListener("keydown", keydown);
 
   function showGameOver({ score, stage, combo, dust, record, daily, dailyDate }) {
-    $("over-eyebrow").textContent = daily ? "Daily dive sealed" : record ? "A new deepest fall" : "The abyss holds";
+    $("over-eyebrow").textContent = daily ? "Daily spin sealed" : record ? "A new personal best" : "The house takes it";
     $("over-score").textContent = score.toLocaleString("en-US");
     $("over-stage").textContent = stage;
     $("over-combo").textContent = `×${Number(combo.toFixed(1))}`;
@@ -411,7 +411,7 @@ export function createUI() {
             <h4>${perk.name}</h4>
             <p>${perk.desc}</p>
             <span class="p-pips">${Array.from({ length: perk.max }, (_, i) => `<i class="${i < level ? "on" : ""}"></i>`).join("")}</span>
-            <span class="p-cost">${level >= perk.max ? "MAX" : `${cost} stardust`}</span>
+            <span class="p-cost">${level >= perk.max ? "MAX" : `${cost} chips`}</span>
           </span>`;
         node.addEventListener("click", () => {
           if (handlers.onBuy(perk.id)) render();

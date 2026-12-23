@@ -14,7 +14,7 @@
 export const ANOMALIES = [
   {
     id: "crystal-bloom",
-    name: "Crystal bloom",
+    name: "Chip flood",
     chip: "✧ crystals ×2",
     hint: "Crystals double. Feed the jackpot.",
     weight: 3,
@@ -24,7 +24,7 @@ export const ANOMALIES = [
   },
   {
     id: "comet-rain",
-    name: "Current surge",
+    name: "Hot roll",
     chip: "☄ +2 pearls",
     hint: "Two extra pearls. Spend them well.",
     weight: 3,
@@ -45,8 +45,8 @@ export const ANOMALIES = [
   },
   {
     id: "hollow-vault",
-    name: "Hollow reef",
-    chip: "◌ sparse reef · +1 updraft",
+    name: "Thin table",
+    chip: "◌ thin table · +1 updraft",
     hint: "Fewer pegs, one extra updraft.",
     weight: 2,
     minStage: 3,
@@ -56,8 +56,8 @@ export const ANOMALIES = [
   },
   {
     id: "dense-vault",
-    name: "Dense reef",
-    chip: "▦ dense reef",
+    name: "Crowded table",
+    chip: "▦ crowded table",
     hint: "A crowded board: more hits per drop.",
     weight: 2,
     minStage: 4,
@@ -66,7 +66,7 @@ export const ANOMALIES = [
   },
   {
     id: "twin-moons",
-    name: "Twin tides",
+    name: "Double deal",
     chip: "⚭ every drop splits",
     hint: "Every drop is two pearls.",
     weight: 2,

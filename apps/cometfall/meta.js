@@ -14,7 +14,7 @@ export const PERKS = [
   {
     id: "core",
     icon: "☄",
-    name: "Deep Current",
+    name: "Front Money",
     desc: "+1 pearl at the start of every run.",
     max: 3,
     cost: (level) => 6 + level * 5,
@@ -30,7 +30,7 @@ export const PERKS = [
   {
     id: "lens",
     icon: "◈",
-    name: "Keen Lens",
+    name: "Sharp Eye",
     desc: "+6% score from every peg.",
     max: 5,
     cost: (level) => 4 + level * 3,
@@ -38,7 +38,7 @@ export const PERKS = [
   {
     id: "twin",
     icon: "⚭",
-    name: "Split Pearl",
+    name: "Split Pot",
     desc: "+8% chance a drop splits into two pearls.",
     max: 3,
     cost: (level) => 9 + level * 6,
