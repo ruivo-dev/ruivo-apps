@@ -53,6 +53,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     draftLuck: 0,
     draftRerolled: false,
     pot: 0,
+    potChoice: null,
+    potNote: "",
     heat: 0,
     hot: 0,
     gateX: 0,
@@ -141,6 +143,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.bestCombo = 1;
     state.jackpot = 0;
     state.pot = 0;
+    state.potChoice = null;
+    state.potNote = "";
     state.heat = 0;
     state.hot = 0;
     state.prism = 0;
@@ -629,7 +633,35 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.draftLuck = (state.stage?.boss ? 2 : 0) + state.bountyLuck;
     state.bountyLuck = 0;
     state.draftRerolled = false;
+    state.potChoice = null;
+    state.potNote = "";
     dealDraft();
+  }
+
+  /** Bank the pot for guaranteed score, or ride it for a bigger jackpot. */
+  function bankPot() {
+    if (state.pot <= 0 || state.potChoice) return null;
+    const gain = Math.round(state.pot);
+    state.pot = 0;
+    state.potChoice = "bank";
+    state.potNote = `Banked +${gain.toLocaleString("en-US")}`;
+    state.score += gain;
+    audio.coin();
+    ui.banner("Pot banked", `+${gain.toLocaleString("en-US")}`);
+    pushHUD();
+    return { value: 0, note: state.potNote };
+  }
+
+  function ridePot() {
+    if (state.pot <= 0 || state.potChoice) return null;
+    const before = Math.round(state.pot);
+    state.pot = Math.round(state.pot * 1.5);
+    state.potChoice = "ride";
+    state.potNote = `Riding ${before.toLocaleString("en-US")} → ${state.pot.toLocaleString("en-US")}`;
+    audio.reel();
+    view.shake(0.05);
+    pushHUD();
+    return { value: state.pot, note: state.potNote };
   }
 
   function dealDraft() {
@@ -651,6 +683,12 @@ export function createGame({ view, ui, audio, save, onSave }) {
       used: state.draftRerolled,
       cost: 1,
       onReroll: rerollDraft,
+    }, {
+      value: state.pot,
+      done: Boolean(state.potChoice),
+      note: state.potNote,
+      onBank: bankPot,
+      onRide: ridePot,
     });
   }
 
