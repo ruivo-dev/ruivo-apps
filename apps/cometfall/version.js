@@ -1,8 +1,15 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.14.0";
+export const VERSION = "0.15.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.15.0",
+    notes: [
+      "Stage payout is a slot machine now: three reels spin after every clear. A pair pays that symbol, a triple pays it three times, and the rare ★ symbol charges the jackpot meter and the pot.",
+      "Reels lock left to right with a glow, the payout line names the line, and the draft waits for the spin (with reduced motion skipping straight to the result).",
+    ],
+  },
   {
     version: "0.14.0",
     notes: [

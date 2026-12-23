@@ -107,6 +107,12 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.15.0 — 2026-12-23
+
+- Stage payout is now a slot machine: three reels spin after every clear,
+  pairs pay, triples pay ×3, and the ★ symbol charges the jackpot meter and
+  the pot. Reels lock left to right and the draft waits for the spin.
+
 ## Abyssfall 0.14.0 — 2026-12-23
 
 - Bank or ride: the draft now shows the jackpot pot with two choices. Bank it
