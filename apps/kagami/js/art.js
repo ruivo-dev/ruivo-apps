@@ -416,6 +416,43 @@ function toriiBack(p, x, baseY, s, hi, shade) {
 
 function lightBeam(p, pts, col) { p.poly(pts, col); }
 
+function lanternString(p, x0, y0, x1, y1, sag, n, s = 1, cols = [PAL.amber3, PAL.amber4, PAL.verm3]) {
+  // Sagging festival rope with hanging paper lanterns and tiny halos.
+  let px0 = x0, py0 = y0;
+  for (let i = 1; i <= 24; i++) {
+    const t = i / 24;
+    const x = x0 + (x1 - x0) * t;
+    const y = y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * sag;
+    p.line(px0, py0, x, y, 1.3, PAL.ink1);
+    p.px(x, y - 1, PAL.steel0);
+    px0 = x; py0 = y;
+  }
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    const x = x0 + (x1 - x0) * t;
+    const y = y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * sag;
+    const ly = y + 5 + 3 * s;
+    p.ellipse(x, ly, 14 * s, 14 * s, 'rgba(246,196,83,0.08)');
+    p.ellipse(x, ly, 8 * s, 8 * s, 'rgba(255,233,168,0.10)');
+    p.rect(x - 0.8 * s, y, 1.6 * s, 4 * s, PAL.ink1);
+    p.ellipse(x, ly + 1, 4.6 * s, 6 * s, cols[0]);
+    p.ellipse(x - 0.6 * s, ly, 3.2 * s, 4.2 * s, cols[1]);
+    p.ellipse(x - 0.8 * s, ly - 1, 1.4 * s, 2 * s, cols[2]);
+    p.rect(x - 2.6 * s, ly - 5.4 * s, 5.2 * s, 1.6 * s, PAL.ink1);
+    p.rect(x - 2.2 * s, ly + 6.4 * s, 4.4 * s, 1.6 * s, PAL.ink1);
+    p.rect(x - 0.6 * s, ly + 8 * s, 1.2 * s, 4 * s, PAL.verm2);
+  }
+}
+
+function skyLantern(p, x, y, s = 1, col = PAL.amber3) {
+  p.ellipse(x, y, 13 * s, 13 * s, 'rgba(246,196,83,0.06)');
+  p.rect(x - 3 * s, y - 4 * s, 6 * s, 8 * s, PAL.amber2);
+  p.rect(x - 1.8 * s, y - 2.6 * s, 3.6 * s, 5 * s, col);
+  p.px(x, y - 1, PAL.amber4);
+  p.rect(x - 2 * s, y + 4 * s, 4 * s, 1, PAL.amber1);
+}
+
+
 function grassTuft(p, x, y, h, cols) {
   for (let i = 0; i < 7; i++) {
     const ox = i - 3;
@@ -520,6 +557,12 @@ function paintShrine(p, boss = false) {
   foxStatue(p, 252, 176, 0.9);
   foxStatue(p, 388, 176, 0.9);
   sakuraTree(p, 604, 176, 1.0);
+  // Festival lantern strings strung across the courtyard sky.
+  lanternString(p, 126, 24, 430, 16, 22, 6, boss ? 0.85 : 0.95, boss ? [PAL.verm3, PAL.amber4, PAL.verm4] : [PAL.amber3, PAL.amber4, PAL.verm3]);
+  // A sakura bough framing the top-right corner.
+  sakuraBough(p, rng, 648, 8, 556, 22, 0.6);
+  // Drifting sky lanterns.
+  for (const [lx, ly, ls] of [[170, 62, 0.8], [376, 48, 0.7], [588, 132, 0.65], [238, 52, 0.55], [452, 84, 0.6]]) skyLantern(p, lx, ly, ls);
   // Ground mist line before the floor begins.
   p.rect(0, 165, W, 3, boss ? '#3a1a28' : PAL.night3);
 
@@ -634,8 +677,11 @@ function paintBamboo(p, boss = false) {
   const rng = rng32(3202);
   skyBands(p, 0, 180, boss ? ['#081a1c', '#0c2428', '#123435', '#183c3c', '#204a46'] : ['#0a1820', '#0e2429', '#12312f', '#183b38', '#1f4640']);
   stars(p, rng, 60, 0, 0, W, 110);
-  // Jade moon, bigger when the Crane calls it.
-  moonDisc(p, 494, 68, boss ? 46 : 38, { tint: 'jade', cracked: boss, haloWarm: false });
+  // Jade moon, bigger when the Crane calls it, with a jade-gold corona.
+  p.ring(494, 68, boss ? 70 : 64, boss ? 70 : 64, 2, 'rgba(127,224,184,0.28)');
+  p.ring(494, 68, boss ? 64 : 58, boss ? 64 : 58, 3, '#1f5a52');
+  p.ring(494, 68, boss ? 57 : 52, boss ? 57 : 52, 2, PAL.fox2);
+  moonDisc(p, 494, 68, boss ? 46 : 42, { tint: 'jade', cracked: boss, haloWarm: false });
   // Layered mist banks.
   for (let i = 0; i < 6; i++) {
     cloudBar(p, (i * 137) % 560 - 40, 118 + i * 13, 130 + (i % 3) * 44, 2, boss ? '#1d4a4a' : '#24524d');
@@ -657,6 +703,15 @@ function paintBamboo(p, boss = false) {
   lightBeam(p, [[410, 0], [486, 0], [262, 240], [188, 240]], 'rgba(127,224,184,0.055)');
   lightBeam(p, [[520, 12], [556, 12], [384, 240], [348, 240]], 'rgba(210,255,240,0.045)');
   lightBeam(p, [[250, 30], [274, 30], [92, 240], [62, 240]], 'rgba(127,224,184,0.035)');
+  // Lanterns strung between the stalks and fireflies in the mist.
+  lanternString(p, 4, 76, 232, 48, 12, 4, 0.8, [PAL.fox3, PAL.fox4, PAL.amber3]);
+  lanternString(p, 436, 4, 636, 16, 10, 4, 0.8, [PAL.fox3, PAL.fox4, PAL.amber3]);
+  for (const [fx, fy, fs] of [[338, 70, 1], [412, 108, 0.8], [150, 130, 0.7], [560, 146, 0.9], [268, 152, 0.6], [392, 160, 0.7], [86, 92, 0.6], [480, 170, 0.5]]) {
+    p.ellipse(fx, fy, 7 * fs, 7 * fs, 'rgba(127,224,184,0.12)');
+    p.ellipse(fx, fy, 3 * fs, 3 * fs, 'rgba(210,255,240,0.35)');
+    p.px(fx, fy, PAL.fox4);
+    p.px(fx - 1, fy + 2, PAL.fox3); p.px(fx + 2, fy - 1, PAL.fox3);
+  }
   // Floating land + stone court.
   p.poly([[0, 170], [W, 170], [W, H], [0, H]], PAL.moss0);
   p.rect(0, 170, W, 14, '#0c2628');
@@ -753,8 +808,29 @@ function paintSanctum(p, boss = false) {
   const rng = rng32(4303);
   skyBands(p, 0, 182, boss ? ['#0a0e20', '#10132c', '#181838', '#221c44', '#2c224e'] : ['#0a0f20', '#0d152b', '#121c38', '#172345', '#1e2c52']);
   stars(p, rng, 110, 0, 0, W, 150);
-  // Giant moon-mirror disc.
+  // Giant moon-mirror disc set inside a rose window.
   const mx = 320, my = 92, mr = 70;
+  // Soft light rays radiating from the mirror behind the shrine.
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU + 0.2;
+    const spread = 0.055;
+    const r0 = mr + 28, r1 = 190;
+    const col = i % 2 ? 'rgba(255,141,184,0.035)' : 'rgba(233,245,252,0.03)';
+    p.poly([[mx + Math.cos(a - spread) * r0, my + Math.sin(a - spread) * r0], [mx + Math.cos(a + spread) * r0, my + Math.sin(a + spread) * r0], [mx + Math.cos(a + spread * 2.4) * r1, my + Math.sin(a + spread * 2.4) * r1], [mx + Math.cos(a - spread * 2.4) * r1, my + Math.sin(a - spread * 2.4) * r1]], col);
+  }
+  // Stained-glass ring: gold frame with alternating jewel petals.
+  p.ring(mx, my, mr + 31, mr + 31, 3, PAL.amber1);
+  p.ring(mx, my, mr + 27, mr + 27, 5, PAL.night2);
+  p.ring(mx, my, mr + 22, mr + 22, 2, PAL.amber2);
+  const gems = [PAL.petal2, PAL.steel2, PAL.fox2, PAL.amber2, PAL.petal3, PAL.steel1];
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * TAU;
+    const gx = mx + Math.cos(a) * (mr + 27), gy = my + Math.sin(a) * (mr + 27);
+    p.ellipse(gx, gy, 4.4, 3.6, gems[i % gems.length]);
+    p.ellipse(gx - 1, gy - 1, 2.2, 1.8, PAL.paper);
+    // Spokes to the centre ring.
+    p.line(mx + Math.cos(a) * (mr + 12), my + Math.sin(a) * (mr + 12), mx + Math.cos(a) * (mr + 22), my + Math.sin(a) * (mr + 22), 1.4, PAL.amber1);
+  }
   p.ring(mx, my, mr + 14, mr + 14, 3, PAL.amber1);
   p.ring(mx, my, mr + 8, mr + 8, 4, PAL.amber2);
   p.ellipse(mx, my, mr, mr, PAL.steel3);
@@ -794,6 +870,15 @@ function paintSanctum(p, boss = false) {
     p.rect(px - 2, 146, 30, 8, PAL.amber1);
     // Hanging drapery.
     p.poly([[px + 2, 30], [px + 24, 30], [px + 24, 96], [px + 14, 112], [px + 2, 96]], i_drape(px));
+  }
+  // Hanging crystal votive chains at both shoulders.
+  for (const [vx, len] of [[132, 58], [508, 58], [96, 36], [544, 36]]) {
+    p.vline(vx, 0, len, PAL.steel0);
+    p.ellipse(vx, len + 4, 6, 8, PAL.amber2);
+    p.ellipse(vx - 1, len + 2, 3.6, 5, PAL.amber4);
+    p.ellipse(vx, len + 4, 18, 18, 'rgba(246,196,83,0.06)');
+    p.poly([[vx - 3, len + 12], [vx, len + 21], [vx + 3, len + 12]], PAL.steel3);
+    p.poly([[vx - 1.4, len + 13], [vx, len + 19], [vx + 1.4, len + 13]], PAL.steel4);
   }
   // Ceiling beams with lantern strips top centre.
   p.rect(150, 0, 340, 8, PAL.night1);
@@ -899,88 +984,329 @@ function i_drape(px) { return px < 300 ? PAL.verm1 : PAL.fox1; }
 
 function paintTitle(p) {
   const rng = rng32(5505);
-  skyBands(p, 0, 260, ['#080e1c', '#0b1528', '#0f1e36', '#152746', '#1d3256', '#243a60']);
-  stars(p, rng, 170, 0, 0, W, 210);
-  // Cloud banks behind the moon.
-  for (let i = 0; i < 7; i++) cloudBar(p, (i * 117) % 560 - 30, 170 + (i % 3) * 16, 120 + (i % 3) * 50, 3, '#1a2c4a');
-  // Huge cracked moon, upper right.
-  const mx = 478, my = 112, mr = 86;
-  p.ring(mx, my, mr + 18, mr + 18, 3, '#15294a');
-  p.ring(mx, my, mr + 11, mr + 11, 4, '#1e3657');
-  p.ring(mx, my, mr + 4, mr + 4, 3, PAL.amber1);
+  // --- Sky: midnight indigo to a warm violet horizon ---
+  skyBands(p, 0, 268, ['#060917', '#080d20', '#0b122b', '#0f1838', '#141d46', '#1a2152', '#231f56']);
+  // Horizon glow behind the shrine.
+  p.ellipse(300, 268, 330, 88, 'rgba(232,74,60,0.08)');
+  p.ellipse(300, 270, 250, 62, 'rgba(246,196,83,0.06)');
+  stars(p, rng, 190, 0, 0, W, 205);
+  // A few bolder star crosses.
+  for (const [sx, sy] of [[92, 112], [300, 40], [344, 150], [586, 190], [558, 76], [422, 66]]) {
+    p.px(sx, sy, PAL.paper);
+    p.px(sx - 1, sy, PAL.steel3); p.px(sx + 1, sy, PAL.steel3);
+    p.px(sx, sy - 1, PAL.steel3); p.px(sx, sy + 1, PAL.steel3);
+  }
+  // Thin streaked night clouds.
+  for (let i = 0; i < 8; i++) {
+    const cy = 72 + i * 18 + (i % 3) * 6;
+    p.hline(20 + ((i * 127) % 400), 230 + ((i * 173) % 380), cy, i % 2 ? '#111a38' : '#0d1530');
+    p.hline(60 + ((i * 151) % 360), 190 + ((i * 131) % 360), cy + 2, '#1a2548');
+  }
+
+  // --- Huge moon, upper right ---
+  const mx = 494, my = 106, mr = 80;
+  p.ring(mx, my, mr + 30, mr + 30, 2, 'rgba(60,92,148,0.55)');
+  p.ring(mx, my, mr + 22, mr + 22, 4, '#1a2c52');
+  p.ring(mx, my, mr + 14, mr + 14, 3, '#263c68');
+  p.ring(mx, my, mr + 7, mr + 7, 3, PAL.amber1);
+  p.ring(mx, my, mr + 3, mr + 3, 2, PAL.amber2);
   p.ellipse(mx, my, mr, mr, PAL.steel3);
-  p.ellipse(mx - 16, my - 18, mr * 0.84, mr * 0.84, PAL.steel4);
-  p.ellipse(mx + 38, my + 36, mr * 0.56, mr * 0.56, PAL.steel2);
-  p.ellipse(mx + 54, my + 52, mr * 0.32, mr * 0.32, PAL.steel1);
-  for (const [ex, ey, erx, ery, c] of [[-34, 4, 15, 12, PAL.steel3], [8, -36, 11, 9, PAL.steel3], [30, 20, 13, 10, PAL.steel2], [-14, 40, 10, 8, PAL.steel3]]) {
+  p.ellipse(mx - 14, my - 16, mr * 0.86, mr * 0.86, PAL.steel4);
+  p.ellipse(mx - 30, my - 32, mr * 0.55, mr * 0.55, '#f6fbff');
+  p.ellipse(mx + 34, my + 32, mr * 0.58, mr * 0.58, PAL.steel2);
+  p.ellipse(mx + 50, my + 48, mr * 0.36, mr * 0.36, PAL.steel1);
+  p.ellipse(mx + 60, my + 60, mr * 0.18, mr * 0.18, PAL.steel0);
+  // Craters and maria.
+  for (const [ex, ey, erx, ery, c] of [[-32, 8, 16, 12, PAL.steel3], [10, -34, 12, 9, PAL.steel3], [32, 18, 14, 11, PAL.steel2], [-12, 40, 10, 8, PAL.steel3], [-42, -22, 7, 6, PAL.steel2], [46, -12, 6, 5, PAL.steel1]]) {
     p.ellipse(mx + ex, my + ey, erx, ery, c);
+    p.ellipse(mx + ex - 1.5, my + ey - 1.5, erx * 0.62, ery * 0.6, PAL.steel4);
+    p.ellipse(mx + ex + 1.5, my + ey + 1.5, erx * 0.62, ery * 0.6, c);
   }
+  // Cracked-glass fracture across the lower right of the moon.
   for (const [a, b] of [
-    [[-0.78, -0.34], [-0.34, -0.14]], [[-0.34, -0.14], [-0.08, 0.04]], [[-0.08, 0.04], [0.22, 0.0]], [[0.22, 0.0], [0.4, 0.3]], [[0.4, 0.3], [0.66, 0.46]], [[0.66, 0.46], [0.8, 0.76]],
-    [[-0.08, 0.04], [0.12, -0.42]], [[0.22, 0.0], [0.02, 0.56]], [[0.4, 0.3], [0.3, 0.68]],
-  ]) p.line(mx + a[0] * mr, my + a[1] * mr, mx + b[0] * mr, my + b[1] * mr, 2.6, PAL.steel1);
-  // A few loose moon shards.
-  for (const [sx, sy, sz] of [[352, 96, 7], [372, 154, 5], [590, 106, 6], [566, 178, 4]]) {
-    p.poly([[sx, sy - sz], [sx + sz * 0.8, sy], [sx, sy + sz], [sx - sz * 0.8, sy]], PAL.steel3);
+    [[-0.74, -0.3], [-0.3, -0.1]], [[-0.3, -0.1], [-0.06, 0.08]], [[-0.06, 0.08], [0.24, 0.02]], [[0.24, 0.02], [0.44, 0.3]], [[0.44, 0.3], [0.7, 0.46]], [[0.7, 0.46], [0.86, 0.74]],
+    [[-0.06, 0.08], [0.14, -0.4]], [[0.24, 0.02], [0.02, 0.56]], [[0.44, 0.3], [0.32, 0.68]], [[-0.3, -0.1], [-0.2, -0.5]],
+  ]) p.line(mx + a[0] * mr, my + a[1] * mr, mx + b[0] * mr, my + b[1] * mr, 2.4, PAL.steel1);
+  p.line(mx - 0.06 * mr, my + 0.08 * mr, mx + 0.14 * mr, my - 0.4 * mr, 1.2, PAL.paper);
+  // Loose shards drifting off the moon.
+  for (const [sx, sy, sz] of [[374, 128, 8], [402, 176, 5], [612, 72, 6], [592, 176, 5], [636, 148, 4], [330, 70, 4]]) {
+    p.poly([[sx, sy - sz], [sx + sz * 0.8, sy], [sx, sy + sz], [sx - sz * 0.8, sy]], PAL.steel2);
     p.poly([[sx, sy - sz], [sx + sz * 0.8, sy], [sx, sy]], PAL.steel4);
+    p.px(sx, sy - sz, PAL.paper);
   }
-  // Distant mountain ridges.
+  // Wispy cloud bars crossing the lower moon.
+  for (const [cx, cy, cw, ch, col] of [[420, 152, 150, 5, '#1b2b50'], [574, 166, 130, 4, '#1d2e55'], [372, 142, 90, 3, '#22355f']]) {
+    cloudBar(p, cx, cy, cw, ch, col);
+    p.hline(cx, cx + cw - 16, cy - 2, '#2b4474');
+  }
+
+  // --- Far mountains and a pagoda ---
   for (let x = 0; x < W; x++) {
-    const h1 = 20 + Math.round(Math.sin(x * 0.008 + 2) * 10 + Math.sin(x * 0.021) * 5);
-    p.vline(x, 238 - h1, 270, '#111e36');
+    const h1 = 26 + Math.round(Math.sin(x * 0.008 + 2) * 12 + Math.sin(x * 0.021) * 6);
+    p.vline(x, 250 - h1, 268, '#111c38');
+    p.px(x, 250 - h1, '#20325c');
   }
   for (let x = 0; x < W; x++) {
-    const h2 = 12 + Math.round(Math.sin(x * 0.012 + 4) * 7 + Math.sin(x * 0.029) * 4);
-    p.vline(x, 252 - h2, 280, PAL.night1);
+    const h2 = 16 + Math.round(Math.sin(x * 0.012 + 4) * 8 + Math.sin(x * 0.031) * 5);
+    p.vline(x, 264 - h2, 280, PAL.night1);
+    p.px(x, 264 - h2, '#182848');
   }
-  // Shrine roofs and lanterns along the bottom.
-  p.rect(0, 270, W, 90, PAL.night1);
-  // Layered roofs across the mid-ground.
-  const roofs = [[20, 274, 150, 30], [190, 284, 170, 34], [420, 276, 190, 32], [310, 300, 150, 30]];
+  // Five-storey pagoda silhouette, mid-left.
+  const pgx = 96, pgBase = 248;
+  for (let tier = 0; tier < 5; tier++) {
+    const ty = pgBase - tier * 22;
+    const tw = 26 - tier * 3, tw2 = 30 - tier * 3;
+    p.rect(pgx - tw, ty - 14, tw * 2, 16, PAL.night1);
+    p.poly([[pgx - tw2, ty - 12], [pgx + tw2, ty - 12], [pgx + tw - 2, ty - 20], [pgx - tw + 2, ty - 20]], PAL.night2);
+    p.poly([[pgx - tw2 - 2, ty - 12], [pgx + tw2 + 2, ty - 12], [pgx + tw2 - 2, ty - 16], [pgx - tw2 + 2, ty - 16]], PAL.night3);
+    p.poly([[pgx + tw - 8, ty - 20], [pgx + tw2, ty - 12], [pgx + tw2 - 4, ty - 13], [pgx + tw - 5, ty - 18]], '#2c4472');
+    p.rect(pgx - 3, ty - 10, 6, 7, tier === 2 ? PAL.amber2 : PAL.amber1);
+    p.px(pgx, ty - 8, PAL.amber3);
+    p.px(pgx - tw + 1, ty - 13, PAL.steel1);
+  }
+  // Spire.
+  p.vline(pgx, pgBase - 124, pgBase - 104, PAL.amber1);
+  p.ellipse(pgx, pgBase - 122, 2, 2, PAL.amber2);
+
+  // --- Cloud sea along the horizon ---
+  for (let i = 0; i < 9; i++) {
+    const cw = 120 + (i % 3) * 60;
+    const cx = ((i * 97) % 560) - 30;
+    const cy = 214 + (i % 4) * 11;
+    cloudBar(p, cx, cy, cw, 3 + (i % 2), i % 2 ? '#233763' : '#1c2d54');
+    p.hline(cx + 10, cx + cw - 24, cy - 2, '#2f4a7e');
+  }
+
+  // --- Rooftops and shrine buildings (kept quiet behind the menu) ---
+  p.rect(0, 272, W, 88, PAL.night1);
+  const roofs = [[-20, 286, 196, 34], [176, 292, 156, 30], [372, 282, 150, 30]];
   for (const [rx, ry, rw, rh] of roofs) {
-    p.poly([[rx - 8, ry], [rx + rw + 8, ry], [rx + rw - 18, ry - rh * 0.55], [rx + 18, ry - rh * 0.55]], PAL.night2);
-    p.rect(rx + 6, ry, rw - 12, rh, PAL.night1);
-    for (let wx = rx + 18; wx < rx + rw - 14; wx += 22) {
-      p.rect(wx, ry + 8, 5, 7, PAL.amber1);
-      p.rect(wx + 1, ry + 9, 2, 4, PAL.amber3);
+    // Curled eave roof with ridge tiles.
+    p.poly([[rx - 10, ry], [rx + rw + 10, ry], [rx + rw - 14, ry - rh * 0.62], [rx + 14, ry - rh * 0.62]], PAL.night2);
+    p.poly([[rx - 10, ry], [rx + rw + 10, ry], [rx + rw + 4, ry + 3], [rx - 4, ry + 3]], '#22365f');
+    p.line(rx + 12, ry - rh * 0.62, rx + rw - 12, ry - rh * 0.62, 1.4, '#2f4a7a');
+    p.rect(rx + 6, ry + 3, rw - 12, rh, PAL.night1);
+    p.rect(rx + 6, ry + 3, rw - 12, 2, PAL.night2);
+    for (let wx = rx + 22; wx < rx + rw - 18; wx += 24) {
+      const lit = wx > 250 && rng() > 0.25;
+      p.rect(wx, ry + 11, 7, 9, lit ? PAL.amber1 : '#162240');
+      if (lit) { p.rect(wx + 1, ry + 12, 3, 5, PAL.amber3); p.px(wx + 2, ry + 13, PAL.amber4); }
+      p.vline(wx + 3.5, ry + 11, ry + 20, PAL.night1);
     }
   }
-  // Right mid-ground torii.
-  for (const px of [520, 600]) {
-    p.rect(px, 252, 9, 64, PAL.verm2);
-    p.rect(px + 6, 252, 3, 64, PAL.verm1);
-    p.rect(px, 252, 2, 64, PAL.verm3);
+  // Warm fog of lamplight around the roofs on the right.
+  p.ellipse(470, 300, 170, 30, 'rgba(246,196,83,0.06)');
+  p.ellipse(470, 304, 100, 18, 'rgba(255,143,102,0.06)');
+
+  // --- Grand torii on the right ---
+  const tx = 548, tBase = 356;
+  // Posts
+  for (const px of [tx - 78, tx + 52]) {
+    p.rect(px, 236, 16, tBase - 236, PAL.verm2);
+    p.rect(px + 11, 236, 5, tBase - 236, PAL.verm1);
+    p.rect(px, 236, 3, tBase - 236, PAL.verm4);
+    p.rect(px, 236, 1.4, tBase - 236, PAL.verm3);
+    // Stone footing.
+    p.rect(px - 4, tBase - 16, 24, 18, PAL.night2);
+    p.rect(px - 4, tBase - 16, 24, 2, PAL.steel0);
   }
-  p.rect(508, 260, 114, 6, PAL.verm3);
-  p.poly([[496, 252], [634, 252], [624, 244], [506, 244]], PAL.verm2);
-  p.rect(508, 260, 114, 2, PAL.verm4);
-  // Big foreground torii crossbeam the heroine stands on (centre-left).
-  p.poly([[0, 314], [44, 302], [352, 298], [372, 306], [356, 318], [40, 322], [0, 330]], PAL.verm2);
-  p.poly([[0, 314], [44, 302], [352, 298], [350, 304], [46, 308], [0, 319]], PAL.verm3);
-  p.poly([[44, 308], [352, 304], [352, 308], [46, 312]], PAL.verm4);
-  // Posts and lower beam.
-  p.rect(58, 318, 18, 42, PAL.verm2);
-  p.rect(58, 318, 4, 42, PAL.verm3);
-  p.rect(64, 318, 12, 42, PAL.verm1);
-  p.rect(300, 314, 16, 46, PAL.verm2);
-  p.rect(300, 314, 4, 46, PAL.verm3);
-  p.rect(305, 314, 11, 46, PAL.verm1);
-  p.rect(30, 336, 286, 9, PAL.verm1);
-  p.rect(30, 336, 286, 2, PAL.verm2);
-  // Distant lanterns:
-  for (const [lx, ly] of [[118, 272], [160, 280], [404, 282], [454, 276], [590, 300]]) {
-    p.rect(lx - 3, ly, 6, 8, PAL.amber2);
-    p.rect(lx - 1, ly + 1, 3, 5, PAL.amber4);
-    p.rect(lx, ly - 5, 1, 5, PAL.night1);
+  // Lower tie beam
+  p.rect(tx - 64, 254, 112, 10, PAL.verm2);
+  p.rect(tx - 64, 261, 112, 3, PAL.verm1);
+  p.rect(tx - 64, 254, 112, 2, PAL.verm4);
+  // Plaque with gold crest.
+  p.rect(tx - 15, 242, 30, 22, PAL.night1);
+  p.rect(tx - 13, 244, 26, 18, PAL.amber1);
+  p.rect(tx - 11, 246, 22, 14, PAL.amber2);
+  p.ellipse(tx, 253, 5, 5, PAL.night1);
+  p.ellipse(tx - 1, 252, 2.4, 2.4, PAL.amber4);
+  // Curved top lintel with black cap and gold underside.
+  p.poly([[tx - 112, 234], [tx - 86, 218], [tx + 66, 218], [tx + 96, 234], [tx + 88, 242], [tx + 62, 230], [tx - 76, 230], [tx - 102, 242]], PAL.verm2);
+  p.poly([[tx - 112, 234], [tx - 86, 218], [tx + 66, 218], [tx + 96, 234], [tx + 92, 236], [tx + 62, 222], [tx - 82, 222], [tx - 106, 236]], PAL.verm4);
+  p.poly([[tx - 110, 232], [tx - 88, 214], [tx + 68, 214], [tx + 98, 232], [tx + 94, 230], [tx + 66, 216], [tx - 84, 216], [tx - 104, 230]], PAL.ink1);
+  p.rect(tx - 76, 238, 148, 4, PAL.verm3);
+  // Shimenawa rope with shide papers.
+  p.line(tx - 66, 266, tx + 56, 266, 3.4, PAL.amber2);
+  for (let i = 0; i < 7; i++) {
+    const rx = tx - 58 + i * 17;
+    p.line(rx, 266, rx + 5, 270, 1.2, PAL.amber4);
   }
-  // Sakura branch framing top-left.
-  sakuraBranch(p, 991);
-  // Petal drift in the foreground air.
-  petalDrift(p, rng, 90, 80, 350, [PAL.petal3, PAL.petal2, PAL.petal4, PAL.petal1]);
-  // Dark foreground fringe bottom.
+  for (const sx of [tx - 44, tx - 6, tx + 32]) {
+    p.rect(sx, 270, 4, 9, PAL.paper);
+    p.rect(sx + 4, 277, 4, 6, PAL.steel3);
+    p.rect(sx, 282, 3, 5, PAL.paper);
+  }
+  // Two hanging paper lanterns glowing under the lintel.
+  for (const lx of [tx - 56, tx + 46]) {
+    p.vline(lx, 242, 252, PAL.ink1);
+    p.ellipse(lx, 257, 6.5, 8.5, PAL.amber2);
+    p.ellipse(lx - 1, 256, 4.4, 6.2, PAL.amber3);
+    p.ellipse(lx - 1.6, 254.4, 2, 2.6, PAL.amber4);
+    p.rect(lx - 3, 247.6, 6, 2, PAL.ink1);
+    p.rect(lx - 3, 264.4, 6, 2, PAL.ink1);
+    p.ellipse(lx, 258, 22, 22, 'rgba(246,196,83,0.07)');
+  }
+
+  // --- Foreground sakura branches framing the top corners ---
+  sakuraBough(p, rng, -8, 30, 208, 12, 1.0);
+  sakuraBough(p, rng, 648, 18, 520, 40, 0.7);
+  // Small lantern on a post at far right foreground? kept clear.
+
+  // --- Great foreground crossbeam (Hina stands at x=240) ---
+  // Warm rim glow under the lanterns.
+  p.ellipse(240, 304, 210, 14, 'rgba(246,196,83,0.05)');
+  // Main beam sweeping right and curling up at its end.
+  p.poly([[-8, 306], [58, 298], [300, 292], [360, 290], [386, 280], [396, 286], [380, 302], [350, 312], [44, 324], [-8, 336]], PAL.verm2);
+  // Lit top face.
+  p.poly([[-8, 306], [58, 298], [300, 292], [360, 290], [386, 280], [392, 284], [366, 296], [302, 298], [58, 304], [-8, 314]], PAL.verm3);
+  p.poly([[-8, 306], [58, 298], [300, 292], [356, 290], [360, 293], [302, 295], [58, 301], [-8, 309]], PAL.verm4);
+  // Deep underside shade.
+  p.poly([[40, 318], [350, 308], [378, 298], [392, 288], [382, 306], [350, 316], [44, 328]], PAL.verm1);
+  // Gold banding along the top edge and ink end caps.
+  p.poly([[-8, 310], [58, 302], [300, 296], [364, 293], [364, 296], [300, 299], [58, 306], [-8, 314]], PAL.amber1);
+  p.rect(-4, 300, 10, 34, PAL.ink1);
+  p.rect(6, 299, 3, 32, PAL.amber2);
+  // Timber grain strokes.
+  for (let i = 0; i < 14; i++) {
+    const gx = 30 + i * 24;
+    const gy = 310 - Math.floor(gx / 60);
+    p.hline(gx, gx + 10, gy, PAL.verm1);
+    p.hline(gx + 3, gx + 7, gy + 5, PAL.verm2);
+  }
+  // Support post and bracket under the beam (left).
+  p.rect(56, 326, 22, 36, PAL.verm2);
+  p.rect(56, 326, 5, 36, PAL.verm3);
+  p.rect(72, 326, 6, 36, PAL.verm1);
+  p.rect(40, 338, 56, 10, PAL.verm1);
+  p.rect(40, 338, 56, 2, PAL.verm2);
+  p.rect(48, 322, 38, 6, PAL.night1);
+  p.rect(48, 322, 38, 1, PAL.steel0);
+  // Second post in the dark further left.
+  p.rect(6, 334, 14, 28, PAL.verm1);
+  p.rect(6, 334, 3, 28, PAL.verm2);
+
+  // --- Drifting sky lanterns ---
+  for (const [lx, ly, ls] of [[330, 158, 1], [288, 112, 0.7], [580, 200, 0.8], [418, 92, 0.6], [608, 150, 0.6]]) {
+    p.ellipse(lx, ly, 15 * ls, 15 * ls, 'rgba(246,196,83,0.06)');
+    p.rect(lx - 3 * ls, ly - 4 * ls, 6 * ls, 8 * ls, PAL.amber2);
+    p.rect(lx - 1.6 * ls, ly - 2.4 * ls, 3.2 * ls, 4.4 * ls, PAL.amber4);
+    p.px(lx, ly - 1, PAL.paper);
+    p.rect(lx - 2.4 * ls, ly + 4 * ls, 4.8 * ls, 1, PAL.amber1);
+  }
+
+  // --- Stone fox guardian beneath the torii, lit by the lanterns ---
+  const fx = 532, fy = 353;
+  p.ellipse(fx, fy - 2, 22, 5, 'rgba(6,9,20,0.5)');
+  // Pedestal.
+  p.rect(fx - 14, fy - 12, 28, 12, PAL.night2);
+  p.rect(fx - 12, fy - 15, 24, 4, PAL.steel0);
+  p.rect(fx - 12, fy - 15, 24, 1, PAL.steel2);
+  p.rect(fx - 9, fy - 8, 18, 1, PAL.steel0);
+  // Body, tail and head in carved stone.
+  p.ellipse(fx - 1, fy - 30, 11, 14, PAL.steel0);
+  p.ellipse(fx - 3, fy - 33, 7, 10, PAL.steel1);
+  p.ellipse(fx - 5, fy - 35, 3.4, 6, PAL.steel2);
+  p.poly([[fx + 7, fy - 24], [fx + 22, fy - 48], [fx + 18, fy - 24]], PAL.steel0);
+  p.poly([[fx + 17, fy - 44], [fx + 25, fy - 62], [fx + 20, fy - 42]], PAL.steel1);
+  p.line(fx + 18, fy - 46, fx + 24, fy - 60, 1.4, PAL.steel3);
+  p.ellipse(fx - 3, fy - 50, 9, 8, PAL.steel0);
+  p.ellipse(fx - 5, fy - 52, 6.4, 5.4, PAL.steel1);
+  // Ears.
+  p.poly([[fx - 12, fy - 54], [fx - 12, fy - 70], [fx - 5, fy - 58]], PAL.steel0);
+  p.poly([[fx + 2, fy - 57], [fx + 5, fy - 70], [fx + 8, fy - 55]], PAL.steel0);
+  p.poly([[fx - 10.4, fy - 58], [fx - 10.4, fy - 66], [fx - 7, fy - 59]], PAL.verm2);
+  p.poly([[fx + 3.6, fy - 58], [fx + 5, fy - 66], [fx + 6.4, fy - 57]], PAL.verm2);
+  // Snout, eyes and vermilion bib with a gold bell.
+  p.ellipse(fx - 5, fy - 45, 5, 4, PAL.steel1);
+  p.ellipse(fx - 6, fy - 44, 2.2, 1.8, PAL.ink1);
+  p.px(fx - 8, fy - 52, PAL.amber3); p.px(fx - 2, fy - 52, PAL.amber3);
+  p.poly([[fx - 11, fy - 44], [fx + 3, fy - 44], [fx, fy - 34], [fx - 8, fy - 34]], PAL.verm2);
+  p.poly([[fx - 11, fy - 44], [fx - 5, fy - 43], [fx - 4, fy - 34], [fx - 8, fy - 34]], PAL.verm3);
+  p.ellipse(fx - 4, fy - 39, 2.6, 2.6, PAL.amber2);
+  p.px(fx - 5, fy - 40, PAL.amber4);
+  // Moon-side rim light on the stone.
+  p.line(fx + 8, fy - 24, fx + 18, fy - 44, 1.4, PAL.steel2);
+  p.line(fx - 11, fy - 56, fx - 11.4, fy - 68, 1.2, PAL.steel2);
+
+  // --- Petal drift and foreground grass ---
+  petalDrift(p, rng, 120, 30, 350, [PAL.petal4, PAL.petal3, PAL.petal2, PAL.petal1]);
+  // Larger foreground petals for depth.
+  for (let i = 0; i < 14; i++) {
+    const px2 = 40 + rng() * 560, py2 = 220 + rng() * 110;
+    const c = i % 2 ? PAL.petal3 : PAL.petal4;
+    p.ellipse(px2, py2, 2.6, 1.6, c);
+    p.px(px2 + 1, py2 - 1, PAL.paper);
+  }
+  // Dark foreground fringe.
   p.rect(0, 352, W, 8, PAL.ink0);
+  p.poly([[0, 356], [120, 348], [220, 356], [0, 360]], PAL.ink0);
   grassTuft(p, 28, 360, 20, [PAL.ink1, PAL.ink0, PAL.night1]);
-  grassTuft(p, 610, 360, 22, [PAL.ink1, PAL.ink0, PAL.night1]);
+  grassTuft(p, 448, 360, 14, [PAL.ink1, PAL.ink0, PAL.night1]);
+  grassTuft(p, 626, 360, 22, [PAL.ink1, PAL.ink0, PAL.night1]);
+}
+
+// Lush sakura bough: gnarled ink branch from (x0, y0) toward (x1, y1) with
+// clustered four-tone blossom clouds and scattered buds.
+function sakuraBough(p, rng, x0, y0, x1, y1, s = 1) {
+  const dir = x1 >= x0 ? 1 : -1;
+  const mx = (x0 + x1) / 2;
+  const my = Math.min(y0, y1) - 14 * s;
+  const pts = [
+    [x0, y0], [x0 + (mx - x0) * 0.55, y0 - 4 * s], [mx, my],
+    [mx + (x1 - mx) * 0.2, my + 2 * s], [x1, y1],
+  ];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const w0 = (13 - i * 2.4) * s, w1 = (10.6 - i * 2.4) * s;
+    p.taper(a[0], a[1], b[0], b[1], Math.max(2, w0), Math.max(1.4, w1), PAL.ink1);
+    p.taper(a[0], a[1] - 1.4 * s, b[0], b[1] - 1.4 * s, Math.max(1.4, w0 * 0.55), Math.max(1, w1 * 0.55), '#1c2c4e');
+    p.taper(a[0], a[1] + w0 * 0.32, b[0], b[1] + w1 * 0.32, Math.max(1.4, w0 * 0.4), Math.max(1, w1 * 0.4), PAL.ink0);
+  }
+  // Twigs and blossom clusters along the bough and hanging below it.
+  const cl = [];
+  const n = Math.round(5 + Math.abs(x1 - x0) / 44);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const bx = x0 + (x1 - x0) * t;
+    const by = y0 + (y1 - y0) * t - Math.sin(t * Math.PI) * 20 * s;
+    const tw = 16 + rng() * 14;
+    const tx2 = bx + (rng() - 0.3) * 20 * s + dir * 4;
+    const ty2 = by + (rng() > 0.45 ? -1 : 1) * (6 + rng() * 14) * s;
+    p.taper(bx, by, tx2, ty2, 3.4 * s, 1.4 * s, PAL.ink1);
+    cl.push([tx2, ty2, (9 + rng() * 8) * s]);
+    if (i % 2 === 0) cl.push([tx2 + (rng() - 0.5) * 16 * s, ty2 + (rng() - 0.4) * 13 * s, (6 + rng() * 6) * s]);
+  }
+  for (const [cx, cy, r] of cl) {
+    // Soft bouquet base: shadow, mid, lit crown.
+    p.ellipse(cx + 1.6, cy + 2.4, r * 1.04, r * 0.84, PAL.petal0);
+    p.ellipse(cx, cy, r * 0.94, r * 0.78, PAL.petal1);
+    p.ellipse(cx - 2.2, cy - 2.2, r * 0.82, r * 0.66, PAL.petal2);
+    // Layered blossoms: brighter on the upper-left, deeper on the lower-right.
+    const num = Math.max(6, Math.round(r * 1.25));
+    for (let k = 0; k < num; k++) {
+      const a2 = rng() * Math.PI * 2;
+      const rr = Math.sqrt(rng()) * r * 0.92;
+      const bx = cx + Math.cos(a2) * rr * 0.96;
+      const by = cy + Math.sin(a2) * rr * 0.78;
+      const br = (2.3 + rng() * 2.3) * s;
+      const low = (by - cy) / Math.max(1, r) > 0.12;
+      const baseCol = low ? PAL.petal2 : PAL.petal3;
+      const hiCol = low ? PAL.petal3 : PAL.petal4;
+      p.ellipse(bx + 0.8, by + 1, br * 1.08, br * 0.9, PAL.petal1);
+      p.ellipse(bx, by, br, br * 0.84, baseCol);
+      p.ellipse(bx - br * 0.32, by - br * 0.32, br * 0.62, br * 0.5, hiCol);
+      if (rng() > 0.45) p.px(bx - br * 0.45, by - br * 0.45, PAL.paper);
+      if (rng() > 0.65) p.px(bx + br * 0.55, by + br * 0.45, PAL.petal0);
+    }
+    // A dark twig gap here and there.
+    if (r > 7 * s) p.ellipse(cx + (rng() - 0.5) * r * 0.8, cy + (rng() - 0.3) * r * 0.5, 2.2 * s, 1.3 * s, PAL.petal0);
+  }
+  // Buds and falling petals below the bough.
+  for (let i = 0; i < 16; i++) {
+    const px2 = x0 + (x1 - x0) * rng();
+    const py2 = y0 + (y1 - y0) * rng() + (10 + rng() * 46) * s;
+    p.rect(px2, py2, 2, 1, i % 2 ? PAL.petal3 : PAL.petal2);
+  }
 }
 
 export const FLOOR = { x0: 58, x1: 582, y0: 216, y1: 340 };

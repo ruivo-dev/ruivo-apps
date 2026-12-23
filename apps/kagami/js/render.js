@@ -1235,10 +1235,11 @@ function drawDead(ctx, game) {
 function drawTitle(ctx, game) {
   ctx.drawImage(getBackground('title'), 0, 0);
   const t = game.clock;
-  // The keeper on the crossbeam.
+  // The keeper on the crossbeam, breathing through her idle strip.
   drawShadow(ctx, 240, 314, 26, 7, 0.35);
-  const bob = Math.round(Math.sin(t * 1.8) * 1);
-  drawSprite(ctx, sprites().spr.hina_sakura_idle, 240, 314 + bob);
+  const idles = sprites().anim.hina_sakura.idle;
+  const frame = idles[Math.floor(t * 5) % idles.length];
+  drawSprite(ctx, frame, 240, 314);
   // Falling petals.
   for (const p of game.titlePetals) {
     const x = ((p.x + p.vx * t + Math.sin(t * p.sp + p.ph) * 18) % (W + 20) + (W + 20)) % (W + 20) - 10;
@@ -1247,19 +1248,27 @@ function drawTitle(ctx, game) {
     ctx.fillRect(Math.round(x), Math.round(y), 3, 1);
     if (Math.sin(t * 2 + p.ph) > 0.3) ctx.fillRect(Math.round(x) + 1, Math.round(y) + 1, 1, 1);
   }
-  // Logo, on a quiet ink wash so the sakura branch never cuts through it.
-  ctx.fillStyle = 'rgba(7,10,20,0.52)';
-  ctx.fillRect(20, 18, 228, 66);
-  ctx.fillStyle = 'rgba(184,42,49,0.5)';
-  ctx.fillRect(20, 18, 3, 66);
-  drawText(ctx, 'KAGAMI', 34, 28, { size: 4, color: PAL.paper, shadow: PAL.verm1 });
-  // Vermilion seal with a carved mirror mark
-  ctx.fillStyle = PAL.verm2; ctx.fillRect(186, 30, 30, 30);
-  ctx.fillStyle = PAL.verm3; ctx.fillRect(186, 30, 30, 2);
+  // Logo panel: an ink wash with a cut corner and gold rule.
+  ctx.fillStyle = 'rgba(6,9,20,0.72)';
+  ctx.fillRect(18, 16, 250, 72);
+  ctx.fillRect(268, 16, 10, 8);
+  ctx.fillRect(14, 86, 254, 4);
+  ctx.fillStyle = 'rgba(184,42,49,0.65)';
+  ctx.fillRect(18, 16, 4, 74);
+  ctx.fillStyle = PAL.amber1;
+  ctx.fillRect(22, 86, 244, 1);
+  // Big logotype with a vermilion drop shadow.
+  drawText(ctx, 'KAGAMI', 32, 24, { size: 4, color: PAL.verm2, shadow: PAL.ink0 });
+  drawText(ctx, 'KAGAMI', 31, 23, { size: 4, color: PAL.paper, shadow: null });
+  // Vermilion hanko seal with a carved mirror mark.
+  ctx.fillStyle = PAL.verm2; ctx.fillRect(198, 26, 34, 34);
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(198, 26, 34, 2);
+  ctx.fillStyle = PAL.verm1; ctx.fillRect(198, 58, 34, 2);
   ctx.fillStyle = PAL.paper;
-  ctx.fillRect(196, 37, 10, 2); ctx.fillRect(196, 44, 10, 2); ctx.fillRect(200, 35, 2, 20); ctx.fillRect(191, 41, 6, 2); ctx.fillRect(205, 47, 6, 2);
-  drawText(ctx, 'A MOON IN TWO WORLDS', 36, 62, { size: 1, color: PAL.steel3, shadow: PAL.ink0 });
-  ctx.fillStyle = PAL.verm3; ctx.fillRect(36, 74, 54, 2);
+  ctx.fillRect(209, 34, 12, 2); ctx.fillRect(209, 42, 12, 2); ctx.fillRect(214, 32, 2, 22); ctx.fillRect(203, 39, 7, 2); ctx.fillRect(220, 47, 7, 2);
+  ctx.fillStyle = PAL.paper; ctx.fillRect(203, 52, 2, 2); ctx.fillRect(225, 34, 2, 2);
+  drawText(ctx, 'A MOON IN TWO WORLDS', 34, 60, { size: 1, color: PAL.steel3, shadow: PAL.ink0 });
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(34, 72, 58, 2);
 
   // Menu
   const items = game.titleItems;
@@ -1268,17 +1277,19 @@ function drawTitle(ctx, game) {
     const it = items[i];
     const on = i === game.titleCursor;
     if (on) {
-      // cursor seal
-      ctx.fillStyle = PAL.verm2; ctx.fillRect(34, y + 4, 9, 9);
-      ctx.fillStyle = PAL.amber3; ctx.fillRect(37, y + 7, 3, 3);
-      ctx.fillStyle = 'rgba(7,10,20,0.55)'; ctx.fillRect(46, y - 4, textWidth(it.label, 2) + 18, 24);
+      // Selected row: ink plate, gold left rule and vermilion seal bullet.
+      ctx.fillStyle = 'rgba(7,10,20,0.72)'; ctx.fillRect(40, y - 5, textWidth(it.label, 2) + 52, 27);
+      ctx.fillStyle = PAL.amber2; ctx.fillRect(40, y - 5, 2, 27);
+      ctx.fillStyle = PAL.verm2; ctx.fillRect(48, y + 4, 10, 10);
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(51, y + 7, 4, 4);
+      ctx.fillStyle = PAL.paper; ctx.fillRect(52, y + 6, 2, 2);
     }
-    drawText(ctx, it.label, 54, y, { size: 2, color: on ? PAL.paper : PAL.steel2, shadow: on ? PAL.ink0 : null });
-    if (on && it.sub) drawText(ctx, it.sub, 54 + textWidth(it.label, 2) + 12, y + 6, { size: 1, color: PAL.amber3, shadow: PAL.ink0 });
+    drawText(ctx, it.label, 64, y, { size: 2, color: on ? PAL.paper : PAL.steel2, shadow: on ? PAL.ink0 : '#070a14' });
+    if (on && it.sub) drawText(ctx, it.sub, 64 + textWidth(it.label, 2) + 12, y + 6, { size: 1, color: PAL.amber3, shadow: PAL.ink0 });
     y += 34;
   }
-  drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel1, shadow: PAL.ink0 });
-  drawText(ctx, 'v4.1  ·  A PROPER FIGHT', W - 30, 342, { size: 1, color: PAL.steel1, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
+  drawText(ctx, 'v4.2  ·  A PROPER FIGHT', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }
@@ -1290,7 +1301,8 @@ function drawEnding(ctx, game) {
   const t = game.endingT;
   // Keeper at rest on the mirror floor.
   drawShadow(ctx, 320, 306, 22, 6, 0.35);
-  drawSprite(ctx, sprites().spr.hina_sakura_idle, 320, 304, { flip: false });
+  const endIdles = sprites().anim.hina_sakura.idle;
+  drawSprite(ctx, endIdles[Math.floor(game.clock * 5) % endIdles.length], 320, 304, { flip: false });
   for (const p of game.titlePetals) {
     const x = ((p.x + p.vx * t * 0.6 + Math.sin(t * p.sp + p.ph) * 16) % (W + 20) + (W + 20)) % (W + 20) - 10;
     const y = ((p.y + p.vy * t * 0.45) % (H + 20) + (H + 20)) % (H + 20) - 10;

@@ -1,7 +1,8 @@
-# KAGAMI architecture (4.1)
+# KAGAMI architecture (4.2)
 
 *11 modules, one canvas, one fixed-step loop. See `redesign-4.0.md` for the
-game design and `redesign-4.1.md` for the animation/combat/art iteration.*
+game design, `redesign-4.1.md` for the animation/combat iteration and
+`redesign-4.2.md` for the art redraw.*
 
 ## Layers
 

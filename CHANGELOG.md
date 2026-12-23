@@ -3,6 +3,26 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 4.2.0 — Redrawn (2026-12-23)
+
+- Art overhaul so the game no longer reads like 4.0/4.1 at a glance; image
+  generation retried and still blocked by empty API balance, so all art is
+  hand-authored with the pixel rasteriser.
+- Hero redraw (`hina.js`): new hair/ponytail/ornaments, larger expressive
+  face, crimson haori with gold hem and sakura crest, lined bell sleeves,
+  pleated hakama, tabi/zori, obi knot, ribbon tails, detailed katana and an
+  indigo/jade Ink form with chain-whip, droplets and sickle hook; porcelain
+  masked Mirror Thief. Title and ending animate the idle strip.
+- New title key art: recomposed night sky, larger cracked moon, pagoda, cloud
+  sea, grand torii with shimenawa and lanterns, sweeping crossbeam, carved
+  stone fox guardian, two lush sakura boughs, sky lanterns, new logo/menu
+  treatment (`v4.2`).
+- Arena redraws: Shrine lantern strings, sky lanterns and bough; Bamboo
+  layered moon corona, lantern strings and fireflies; Sanctum stained-glass
+  rose window around the mirror plus crystal votive chains.
+- QA 29/29, 0 console errors; fresh review stills, portal card, docs
+  `redesign-4.2.md`, architecture note, backlog KG-058.
+
 ## KAGAMI 4.1.0 — It Moves, It Hits, It Reads (2026-12-23)
 
 - Animation pass: baked frame strips for Hina (idle/run/light×3/heavy/cleave/

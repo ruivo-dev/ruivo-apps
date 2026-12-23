@@ -14,44 +14,50 @@ const GY = 109;
 
 const PALETTES = {
   sakura: {
-    hair: [PAL.paper, PAL.steel4, PAL.steel3, PAL.steel2, PAL.steel1],
-    coat: [PAL.verm4, PAL.verm3, PAL.verm2, PAL.verm1, PAL.verm0],
-    trim: [PAL.paper, PAL.steel4],
-    hakama: [PAL.steel0, PAL.night3, PAL.night2, PAL.night1],
-    ribbon: [PAL.verm4, PAL.verm3, PAL.verm2],
-    boot: [PAL.paper, PAL.steel3, PAL.steel1],
-    skin: [PAL.skin2, PAL.skin1, PAL.skin0],
-    eye: [PAL.ink1, PAL.verm3, PAL.amber3],
-    blade: [PAL.steel4, PAL.steel3, PAL.steel2],
-    gold: [PAL.amber4, PAL.amber3, PAL.amber2],
+    hair: ['#fffdf4', '#e6eef7', '#b8cfe4', '#7d9cc0', '#48678f'],
+    coat: ['#ff8a60', '#ff5a3c', '#e0352f', '#a51d33', '#5e1028'],
+    lining: ['#fff3d6', '#f6c453', '#b97a22'],
+    trim: ['#fff8ec', '#f2d39a'],
+    hakama: ['#3a467e', '#252f5c', '#181f40', '#0d1229'],
+    ribbon: ['#ffd9a0', '#ff6a45', '#b82a31'],
+    boot: ['#fffaf0', '#dbe6f0', '#9db4cc', '#556e8e'],
+    skin: ['#ffd3ad', '#efaa82', '#c47a5c'],
+    eye: ['#241018', '#c8202f', '#ff6a4a', '#ffd9a0'],
+    blade: ['#ffffff', '#eaf6ff', '#b9d9ec', '#7395ba'],
+    gold: ['#fff0b8', '#f6c453', '#b97a22'],
+    crest: '#ffd9e2',
     weapon: 'katana',
     mask: false,
   },
   ink: {
-    hair: [PAL.paper, PAL.steel4, PAL.steel3, PAL.steel2, PAL.steel1],
-    coat: [PAL.steel1, PAL.steel0, PAL.night3, PAL.night2, PAL.ink1],
-    trim: [PAL.fox4, PAL.fox3],
-    hakama: [PAL.night3, PAL.night2, PAL.night1, PAL.ink1],
-    ribbon: [PAL.fox4, PAL.fox3, PAL.fox2],
-    boot: [PAL.steel4, PAL.steel2, PAL.steel1],
-    skin: [PAL.skin2, PAL.skin1, PAL.skin0],
-    eye: [PAL.ink1, PAL.fox3, PAL.fox4],
-    blade: [PAL.fox4, PAL.fox3, PAL.fox2, PAL.steel2, PAL.ink1],
-    gold: [PAL.fox4, PAL.fox3, PAL.fox2],
+    hair: ['#fffdf4', '#e6eef7', '#b8cfe4', '#7d9cc0', '#48678f'],
+    coat: ['#6778b8', '#3a4888', '#262f63', '#181d42', '#0b0d22'],
+    lining: ['#e6fff7', '#7fe0b8', '#2b8a76'],
+    trim: ['#d2fff0', '#7fe0b8'],
+    hakama: ['#2b3560', '#1c2446', '#121830', '#090c1d'],
+    ribbon: ['#d2fff0', '#4fc9a2', '#1f7d6a'],
+    boot: ['#f2fbff', '#c6dbe6', '#86a4b8', '#4a6480'],
+    skin: ['#ffd3ad', '#efaa82', '#c47a5c'],
+    eye: ['#0b1420', '#2fc39a', '#9dffdc', '#eafff8'],
+    blade: ['#f2fffb', '#9dffdc', '#3bc2a0', '#1a6d68', '#0e2c3a'],
+    gold: ['#e6fff7', '#7fe0b8', '#2b8a76'],
+    crest: '#9dffdc',
     weapon: 'chain',
     mask: false,
   },
   thief: {
-    hair: [PAL.steel2, PAL.steel1, PAL.steel0, PAL.night3, PAL.ink1],
-    coat: [PAL.steel1, PAL.steel0, PAL.night3, PAL.night2, PAL.ink1],
-    trim: [PAL.steel3, PAL.steel2],
-    hakama: [PAL.night2, PAL.night1, PAL.ink1, PAL.ink0],
-    ribbon: [PAL.petal2, PAL.petal1, PAL.petal0],
-    boot: [PAL.steel3, PAL.steel1, PAL.steel0],
-    skin: [PAL.steel3, PAL.steel2, PAL.steel1],
-    eye: [PAL.ink1, PAL.petal2, PAL.paper],
-    blade: [PAL.steel4, PAL.steel3, PAL.steel1],
-    gold: [PAL.steel3, PAL.steel2, PAL.steel1],
+    hair: ['#e8ecf6', '#bfc7dc', '#8a94b4', '#5a6384', '#303756'],
+    coat: ['#6a628c', '#463f66', '#2f2a4a', '#1c1932', '#0c0a1c'],
+    lining: ['#ffe3ee', '#ff8db8', '#b94a7c'],
+    trim: ['#ffd0e2', '#c06a94'],
+    hakama: ['#2c2548', '#1e1836', '#141024', '#090714'],
+    ribbon: ['#ffd0e2', '#ff8db8', '#a83e70'],
+    boot: ['#f4ecf2', '#d4c2d0', '#9c8498', '#5c4a62'],
+    skin: ['#f7ece8', '#dcc6ca', '#ab8e9e'],
+    eye: ['#1a0d22', '#e2559a', '#ff9ec8', '#fff0f7'],
+    blade: ['#ffffff', '#f4d8ff', '#c791e8', '#7a4fb0'],
+    gold: ['#ffe3ee', '#ff8db8', '#b94a7c'],
+    crest: '#ff8db8',
     weapon: 'katana',
     mask: true,
   },
@@ -177,102 +183,167 @@ function drawTaperCurve(p, pts, w0, w1, col) {
 
 function drawHairBack(p, C, headX, headY) {
   const H0 = C.hair;
-  // Back volume of the hair sits behind the head.
-  p.ellipse(headX - 1.5, headY - 4, 13.5, 12, H0[3]);
-  p.ellipse(headX - 1, headY - 6, 12.5, 9.5, H0[2]);
-  // Little ahoge.
-  p.taper(headX - 1, headY - 14, headX + 4, headY - 20, 3.2, 1, H0[1]);
-  p.taper(headX + 3, headY - 19, headX + 8, headY - 17, 1.6, 0.8, H0[0]);
+  // Back hair mass behind the head, with a soft lower shadow.
+  p.ellipse(headX - 2, headY - 3, 14.2, 13.2, H0[3]);
+  p.ellipse(headX - 2.4, headY - 5.6, 12.6, 10.2, H0[2]);
+  p.ellipse(headX - 4.6, headY - 8, 8.6, 6, H0[1]);
+  // Two ahoge strands flicked back-right.
+  p.taper(headX - 2, headY - 14, headX + 3, headY - 21, 3.4, 1.4, H0[2]);
+  p.taper(headX + 2, headY - 20, headX + 9, headY - 19, 1.8, 0.6, H0[1]);
+  p.taper(headX - 5, headY - 13, headX - 9, headY - 20, 2.6, 0.8, H0[3]);
 }
 
 function drawHairFront(p, C, headX, headY, pose) {
   const H0 = C.hair;
-  // Crown: top of the head only, stopping above the eyes.
-  p.ellipse(headX - 1, headY - 9.5, 12.2, 7.4, H0[2]);
-  p.ellipse(headX - 3, headY - 11.5, 9, 4.6, H0[1]);
-  p.poly([[headX - 9, headY - 11], [headX - 4, headY - 14], [headX + 3, headY - 14], [headX - 1, headY - 10], [headX - 6, headY - 8]], H0[0]);
-  // Fringe: pointed locks across the brow, tips stay above the eyes.
+  // Crown cap, stopping above the brow.
+  p.ellipse(headX - 1, headY - 9.2, 12.6, 7.8, H0[2]);
+  p.ellipse(headX - 3.4, headY - 11.2, 9.6, 5.2, H0[1]);
+  p.poly([[headX - 9.4, headY - 11], [headX - 4.4, headY - 14.6], [headX + 3.4, headY - 14.4], [headX - 0.6, headY - 10.6], [headX - 6, headY - 8.4]], H0[0]);
+  // Fringe: five pointed locks across the brow, sweeping to the right.
   p.poly([
-    [headX - 12, headY - 5], [headX - 11, headY - 10], [headX - 6, headY - 13], [headX + 1, headY - 14],
-    [headX + 8, headY - 12], [headX + 12, headY - 8], [headX + 12.5, headY - 4.2],
-    [headX + 10.4, headY - 6.4], [headX + 9.2, headY - 4.4],
-    [headX + 7.4, headY - 7.2], [headX + 6, headY - 4.6],
-    [headX + 4.2, headY - 7.4], [headX + 2.4, headY - 4.4],
-    [headX + 0.6, headY - 7.2], [headX - 1.4, headY - 4.5],
-    [headX - 3.4, headY - 7.2], [headX - 5.6, headY - 4.4],
-    [headX - 7.8, headY - 7], [headX - 9.8, headY - 4.4], [headX - 11.4, headY - 6],
+    [headX - 12.4, headY - 4.6], [headX - 11.6, headY - 10.4], [headX - 6.4, headY - 13.6], [headX + 1.4, headY - 14.4],
+    [headX + 8.6, headY - 12], [headX + 12.8, headY - 7.4], [headX + 13, headY - 3.8],
+    [headX + 11.2, headY - 6.6], [headX + 10.2, headY - 4.2], [headX + 9.4, headY - 7.2],
+    [headX + 8, headY - 4.4], [headX + 6.8, headY - 7.8], [headX + 5.2, headY - 4.8],
+    [headX + 3.6, headY - 8], [headX + 1.8, headY - 4.6], [headX + 0.2, headY - 7.8],
+    [headX - 1.8, headY - 4.6], [headX - 3.8, headY - 7.6], [headX - 6, headY - 4.4],
+    [headX - 8.2, headY - 7.4], [headX - 10.2, headY - 4.6], [headX - 11.6, headY - 6],
   ], H0[2]);
-  // Sheen on the fringe.
-  p.poly([[headX - 8.4, headY - 9.6], [headX - 4, headY - 12], [headX + 1.6, headY - 12], [headX - 1.6, headY - 8.8], [headX - 5.4, headY - 7.4]], H0[1]);
-  p.poly([[headX + 3.2, headY - 11], [headX + 7.6, headY - 9.6], [headX + 8.8, headY - 6.8], [headX + 5.2, headY - 8.2]], H0[0]);
-  // Side locks: in front of the ears, clear of the eyes.
-  p.poly([[headX - 12, headY - 5], [headX - 15, headY + 3], [headX - 13, headY + 12], [headX - 10, headY + 6], [headX - 9, headY - 2]], H0[2]);
-  p.poly([[headX - 12, headY - 2], [headX - 13, headY + 6], [headX - 11, headY + 8], [headX - 10, headY + 2]], H0[1]);
-  p.poly([[headX + 10.4, headY - 4], [headX + 13, headY + 3], [headX + 11.4, headY + 10], [headX + 9.6, headY + 4], [headX + 9.4, headY - 2]], H0[3]);
-  // Brows (over the fringe edge)
-  const brow = pose.eye === 'fierce' ? H0[4] : H0[3];
+  // Shadowed inner strands of the fringe.
+  p.poly([[headX + 2.6, headY - 12.4], [headX + 8.2, headY - 11], [headX + 11.4, headY - 8], [headX + 8, headY - 8.6], [headX + 4.6, headY - 9.8]], H0[3]);
+  p.poly([[headX - 4.2, headY - 12.6], [headX - 1.8, headY - 12], [headX - 3.6, headY - 8], [headX - 5.2, headY - 9.4]], H0[3]);
+  // Sheen band across the crown.
+  p.poly([[headX - 9.2, headY - 9.2], [headX - 5, headY - 12.4], [headX + 1.4, headY - 12.8], [headX - 1.6, headY - 9.6], [headX - 5.8, headY - 7.8]], H0[1]);
+  p.poly([[headX - 7.4, headY - 10.2], [headX - 4.6, headY - 12], [headX - 1.4, headY - 12.2], [headX - 3.6, headY - 9.8]], H0[0]);
+  p.poly([[headX + 4, headY - 11.6], [headX + 8.2, headY - 10.4], [headX + 9.8, headY - 7.6], [headX + 6, headY - 9]], H0[1]);
+  // Side locks in front of the ears, clear of the eyes.
+  p.poly([[headX - 12, headY - 5.4], [headX - 15.4, headY + 2.6], [headX - 14, headY + 13.6], [headX - 11, headY + 7], [headX - 9.6, headY - 2]], H0[2]);
+  p.poly([[headX - 13.2, headY - 1], [headX - 14.4, headY + 7.6], [headX - 13, headY + 10.6], [headX - 11.6, headY + 3]], H0[1]);
+  p.poly([[headX - 11.4, headY - 3.6], [headX - 12.6, headY + 2], [headX - 12, headY + 6], [headX - 10.4, headY - 0.6]], H0[3]);
+  p.poly([[headX + 10.8, headY - 4], [headX + 13.8, headY + 3], [headX + 12.4, headY + 11.4], [headX + 10.2, headY + 4.6], [headX + 9.8, headY - 2]], H0[2]);
+  p.poly([[headX + 11.4, headY - 1.4], [headX + 12.6, headY + 4.4], [headX + 11.6, headY + 7.6], [headX + 10.4, headY + 1.6]], H0[1]);
+  p.poly([[headX + 12, headY + 1], [headX + 13.2, headY + 4.6], [headX + 12.2, headY + 8.6], [headX + 11, headY + 3.4]], H0[3]);
+  // Hairpin: a small lacquer pin with a sakura/jade bead on the left lock.
+  const pinY = headY - 3.4, pinX = headX - 11.6;
+  p.line(pinX - 2, pinY + 2.2, pinX + 4.6, pinY - 1.6, 1.6, C.lining[1]);
+  p.ellipse(pinX - 1.6, pinY + 2.2, 2.4, 2.4, C.lining[0]);
+  p.ellipse(pinX - 1.6, pinY + 2.2, 1.2, 1.2, C.lining[2]);
+  p.px(pinX + 4.6, pinY - 1.8, C.lining[0]);
+  // Brows.
+  const brow = H0[4];
   if (pose.eye === 'fierce') {
-    p.line(headX + 0.4, headY - 3.8, headX + 3.6, headY - 2.8, 1.5, brow);
-    p.line(headX + 5.8, headY - 2.8, headX + 9.4, headY - 3.8, 1.5, brow);
+    p.line(headX + 0.8, headY - 3.6, headX + 4.4, headY - 2.4, 1.6, brow);
+    p.line(headX + 6.2, headY - 2.4, headX + 10, headY - 3.6, 1.6, brow);
   } else if (pose.eye !== 'closed') {
-    p.line(headX + 0.4, headY - 3.8, headX + 3.6, headY - 4.2, 1.3, brow);
-    p.line(headX + 5.8, headY - 4.2, headX + 9.2, headY - 3.8, 1.3, brow);
+    p.line(headX + 0.8, headY - 4.4, headX + 4.2, headY - 4.8, 1.3, H0[3]);
+    p.line(headX + 6.4, headY - 4.8, headX + 9.8, headY - 4.2, 1.3, H0[3]);
   }
 }
 
 function drawFace(p, C, headX, headY, pose) {
-  // Neck
-  p.rect(headX - 3, headY + 8, 7, 8, C.skin[1]);
-  p.rect(headX + 1, headY + 8, 3, 7, C.skin[2]);
-  // Head: base circle with jaw taper and warm top-left light.
-  p.ellipse(headX, headY + 0.5, 10.2, 10.6, C.skin[1]);
-  p.ellipse(headX, headY + 2, 8.4, 7.6, C.skin[1]);
-  p.ellipse(headX - 0.4, headY - 0.6, 9.8, 9.2, C.skin[0]);
-  p.ellipse(headX + 4, headY + 4, 5, 4.2, C.skin[1]);
-  p.rect(headX - 4, headY + 1.4, 2, 1, C.skin[0]);
+  const S = C.skin;
+  // Neck with collar shadow.
+  p.rect(headX - 3, headY + 8, 7, 9, S[1]);
+  p.rect(headX + 0.6, headY + 8, 3.4, 8, S[2]);
+  p.rect(headX - 3, headY + 8, 7, 1.2, S[2]);
+  // Head: soft oval with a tapered jaw and warm upper-left light.
+  p.ellipse(headX, headY + 0.4, 10.4, 10.8, S[1]);
+  p.poly([[headX - 8.4, headY + 4.4], [headX - 4, headY + 10.6], [headX + 1, headY + 11.6], [headX + 6, headY + 9.4], [headX + 8.6, headY + 3.4], [headX + 4, headY + 8.6], [headX - 3, headY + 8]], S[1]);
+  p.ellipse(headX - 0.8, headY - 0.8, 9.6, 9, S[0]);
+  p.poly([[headX - 8.6, headY + 1.6], [headX - 5.6, headY + 7.6], [headX - 1, headY + 10.2], [headX - 4.4, headY + 9], [headX - 8, headY + 5.4]], S[0]);
+  // Lower-right cheek/neck shade.
+  p.poly([[headX + 4, headY + 1], [headX + 9.8, headY + 0.2], [headX + 8.6, headY + 5.8], [headX + 4.6, headY + 10.2], [headX + 1.2, headY + 11.2], [headX + 3.6, headY + 6.4]], S[2]);
+  // Fringe shadow across the forehead.
+  p.poly([[headX - 8.6, headY - 3.2], [headX + 9.6, headY - 3.2], [headX + 9.4, headY - 1.4], [headX + 2, headY - 0.6], [headX - 4.6, headY - 1.4], [headX - 8.2, headY - 0.8]], S[2]);
+  // Ear on the far left, mostly tucked under hair.
+  p.ellipse(headX - 10, headY + 1.8, 2, 2.8, S[1]);
+  p.px(headX - 10.4, headY + 1.6, S[2]);
+  // Soft blush.
+  p.rect(headX + 6.6, headY + 3.4, 2.4, 1, '#ff8f7a');
+  p.px(headX + 0.4, headY + 3.6, '#ff8f7a');
 
   if (C.mask) {
-    p.ellipse(headX + 2.6, headY + 2.4, 7.2, 8.2, C.skin[0]);
-    p.line(headX - 7, headY - 1, headX - 3, headY + 5, 1.2, PAL.ink1);
-    p.line(headX - 3, headY + 5, headX + 2, headY + 8, 1.2, PAL.ink1);
-    p.line(headX + 4, headY - 5, headX + 6, headY + 2, 1, PAL.ink1);
+    // Cracked porcelain mask over the face.
+    p.ellipse(headX + 2.4, headY + 1.4, 8.8, 9.6, '#f6ece8');
+    p.ellipse(headX + 3.2, headY + 0.8, 6.8, 7.6, '#fffaf6');
+    p.poly([[headX + 6.4, headY + 6.8], [headX + 9.6, headY + 4.6], [headX + 8.2, headY + 9.6]], '#d8c2cc');
+    // Cracks.
+    p.line(headX - 3.6, headY - 5.8, headX - 1.2, headY - 1.6, 1.2, '#7a6f8e');
+    p.line(headX - 1.2, headY - 1.6, headX - 3.2, headY + 1.6, 1, '#7a6f8e');
+    p.line(headX + 7.4, headY - 5.4, headX + 5.6, headY - 2.2, 1, '#7a6f8e');
+    // Hollow eyes with rose glow.
+    const dark = '#1b1028';
+    p.ellipse(headX + 2.2, headY + 0.6, 2.4, 1.8, dark);
+    p.ellipse(headX + 7.6, headY + 0.4, 2.8, 2.1, dark);
+    if (pose.eye !== 'closed') {
+      p.rect(headX + 1.8, headY + 0.2, 1.6, 1.4, C.eye[2]);
+      p.rect(headX + 7.2, headY + 0.2, 1.8, 1.6, C.eye[2]);
+      p.px(headX + 2.2, headY + 0.4, C.eye[3]); p.px(headX + 7.6, headY + 0.4, C.eye[3]);
+    } else {
+      p.line(headX + 0.6, headY + 0.8, headX + 3.8, headY + 0.8, 1.2, C.eye[2]);
+      p.line(headX + 5.4, headY + 0.8, headX + 9.4, headY + 0.4, 1.2, C.eye[2]);
+    }
+    // Painted vermilion tear line under the near eye.
+    p.rect(headX + 7.8, headY + 3.2, 1.2, 3.4, '#ff5a6e');
+    p.px(headX + 8, headY + 6.8, '#ff5a6e');
+    // Small mouth mark.
+    p.rect(headX + 3.4, headY + 6.4, 2.6, 1, '#8a6f8e');
+    if (pose.mouth === 'open') p.rect(headX + 3.2, headY + 6.2, 3, 2, dark);
+    return;
   }
 
-  // Eyes (3/4 facing right): far eye smaller, near eye larger and bright.
-  const ex1 = headX + 1.7, ex2 = headX + 7.0;
+  // Eyes (3/4 facing right): far eye smaller, near eye larger and brighter.
+  const ex1 = headX + 2.2, ex2 = headX + 7.4;
   if (pose.eye === 'closed') {
-    p.line(ex1 - 2, headY + 0.8, ex1 + 2, headY + 1.8, 1.5, PAL.ink1);
-    p.line(ex2 - 2.4, headY + 1.8, ex2 + 2.4, headY + 0.4, 1.5, PAL.ink1);
-    p.px(ex2 + 2.7, headY + 0.2, PAL.ink1);
+    p.line(ex1 - 2.2, headY + 0.8, ex1 + 1.6, headY + 1.8, 1.6, PAL.ink1);
+    p.line(ex2 - 2.8, headY + 1.8, ex2 + 2.2, headY + 0.6, 1.6, PAL.ink1);
+    p.line(ex2 + 2.2, headY + 0.6, ex2 + 3.4, headY + 0.2, 1.2, PAL.ink1);
+    p.px(ex1 - 2.2, headY + 0.6, PAL.ink1);
   } else {
     const fierce = pose.eye === 'fierce';
-    for (const [ex, wid, hh, top] of [[ex1, 1.9, fierce ? 4.4 : 3.8, headY - (fierce ? 3.0 : 2.6)], [ex2, 2.7, fierce ? 5.0 : 4.4, headY - (fierce ? 3.4 : 3.0)]]) {
-      // sclera
-      p.ellipse(ex, top + hh / 2, wid + 0.5, hh / 2 + 0.5, PAL.paper);
-      // iris
-      p.ellipse(ex + 0.25, top + hh / 2 + 0.2, wid - 0.2, hh / 2 - 0.25, C.eye[1]);
-      // pupil
-      p.ellipse(ex + 0.4, top + hh / 2 + 0.3, 1.15, Math.max(1.2, hh / 2 - 1.25), C.eye[0]);
-      // highlight + bottom glow
-      p.rect(ex - wid + 0.2, top + 0.7, 1.4, 1.4, PAL.paper);
-      p.px(ex + wid * 0.5, top + hh - 1.1, C.eye[2]);
-      // upper lash, heavier at the outer corner
-      p.line(ex - wid - 0.5, top + 0.3, ex + wid + (fierce ? 0.9 : 0.4), top - (fierce ? 0.8 : 0.1), 1.6, PAL.ink1);
-      if (!fierce) p.px(ex + wid + 0.8, top - 0.3, PAL.ink1);
-      // lower lid hint
-      p.line(ex - wid + 0.4, top + hh + 0.2, ex + wid - 0.6, top + hh + 0.1, 1, C.skin[1]);
+    for (const [ex, wid, hh, top, farEye] of [
+      [ex1, 2.1, fierce ? 4.2 : 4.0, headY - (fierce ? 2.8 : 2.5), true],
+      [ex2, 3.0, fierce ? 5.0 : 4.8, headY - (fierce ? 3.1 : 2.7), false],
+    ]) {
+      const cy = top + hh / 2;
+      // Sclera
+      p.ellipse(ex, cy, wid + 0.4, hh / 2 + 0.4, PAL.paper);
+      // Iris (base + lower glow + dark upper rim)
+      p.ellipse(ex + 0.35, cy + 0.25, wid - 0.15, hh / 2 - 0.1, C.eye[1]);
+      p.ellipse(ex + 0.35, cy + hh * 0.24, wid - 0.7, hh * 0.22, C.eye[2]);
+      p.ellipse(ex + 0.35, cy - hh * 0.14, wid - 0.6, hh * 0.2, C.eye[0]);
+      // Pupil
+      p.ellipse(ex + 0.45, cy + 0.3, 1.15, Math.max(1.3, hh / 2 - 1.35), C.eye[0]);
+      // Highlights: big top-left and small lower-right
+      p.rect(ex - wid + 0.8, top + 0.9, 1.8, 1.8, PAL.paper);
+      p.px(ex + wid * 0.55, top + hh - 1.2, PAL.paper);
+      if (!farEye) p.px(ex - wid + 2.4, top + 2.4, C.eye[3]);
+      // Upper lash, heavier at the outer corner with a flick
+      p.line(ex - wid - 0.4, top + 0.4, ex + wid + (fierce ? 0.8 : 0.6), top - (fierce ? 0.9 : 0.2), 1.7, PAL.ink1);
+      if (!fierce) {
+        p.px(ex + wid + 1.2, top - 0.6, PAL.ink1);
+        p.px(ex - wid - 1, top + 0.1, PAL.ink1);
+      } else {
+        p.line(ex - wid - 0.6, top + 1.2, ex + wid + 1, top - 1.2, 2, PAL.ink1);
+      }
+      // Lower lid hint
+      if (!fierce) p.line(ex - wid + 0.6, top + hh + 0.3, ex + wid - 0.6, top + hh + 0.2, 0.9, C.skin[2]);
     }
   }
-  // Nose + mouth
-  p.px(headX + 5.2, headY + 4.4, C.skin[1]);
+  // Nose and mouth.
+  p.px(headX + 5, headY + 4.4, C.skin[2]);
+  p.px(headX + 4.4, headY + 4.9, C.skin[1]);
   if (pose.mouth === 'open') {
-    p.ellipse(headX + 4.6, headY + 7.4, 1.9, 1.6, PAL.verm1);
-    p.rect(headX + 4, headY + 6.5, 2.2, 1, PAL.paper);
+    p.ellipse(headX + 4.6, headY + 7.6, 2, 1.7, '#5e1028');
+    p.rect(headX + 3.6, headY + 6.4, 2.2, 1, PAL.paper);
+    p.rect(headX + 4, headY + 8.4, 1.8, 0.8, '#ff8f7a');
   } else if (pose.mouth === 'grit') {
-    p.rect(headX + 2.7, headY + 6.8, 4, 1.1, PAL.verm1);
-    p.px(headX + 4.1, headY + 7.3, PAL.paper);
+    p.rect(headX + 2.6, headY + 6.8, 4.4, 1.6, '#5e1028');
+    p.rect(headX + 2.8, headY + 6.9, 4, 0.9, PAL.paper);
+    p.rect(headX + 4.8, headY + 6.9, 0.6, 0.9, C.skin[1]);
   } else {
-    p.rect(headX + 3.4, headY + 7, 2.4, 1, C.skin[1]);
+    p.rect(headX + 3.4, headY + 7.2, 2.4, 1, C.skin[2]);
+    p.rect(headX + 3.8, headY + 8, 1.8, 0.7, C.skin[1]);
   }
 }
 
@@ -283,38 +354,56 @@ function drawPonytail(p, C, root, pose) {
   const rb = pose.ribbon || 0;
   let p1, p2, p3;
   if (pose.tail === 'back' || pose.tail === 'whip') {
-    const up = pose.tail === 'whip' ? 14 : 4;
-    p1 = [root[0] - 13, root[1] - 4 - wind * 2];
-    p2 = [root[0] - 30 - wind * 5, root[1] + 2 - up * 0.4 + sway];
-    p3 = [root[0] - 44 - wind * 7, root[1] + (pose.tail === 'whip' ? -6 : 10) - up * 0.5 + sway * 1.8 - rb * 1.5];
+    const up = pose.tail === 'whip' ? 15 : 3;
+    p1 = [root[0] - 12, root[1] - 4 - wind * 1.6];
+    p2 = [root[0] - 25 - wind * 4, root[1] + 3 - up * 0.3 + sway];
+    p3 = [root[0] - 34 - wind * 5, root[1] + (pose.tail === 'whip' ? -8 : 15) - up * 0.5 + sway * 1.8 - rb * 1.5];
   } else {
-    p1 = [root[0] - 10, root[1] + 2];
-    p2 = [root[0] - 17 + sway, root[1] + 16];
-    p3 = [root[0] - 14 + sway * 1.8, root[1] + 30 - rb];
+    p1 = [root[0] - 10, root[1] + 1];
+    p2 = [root[0] - 17 + sway, root[1] + 15];
+    p3 = [root[0] - 13 + sway * 2, root[1] + 29 - rb];
   }
-  const pts = cubic(root, p1, p2, p3, 10);
-  // Deep shadow underside
-  const shadow = pts.map(([x, y]) => [x + 1.2, y + 1.4]);
-  drawTaperCurve(p, shadow, 12, 2.4, H0[4]);
-  drawTaperCurve(p, pts, 10.5, 2, H0[3]);
-  const upper = pts.map(([x, y], i) => [x - 1.6, y - 1.8 - (i / 10) * 0.6]);
-  drawTaperCurve(p, upper.slice(0, 8), 6.2, 2.2, H0[2]);
-  drawTaperCurve(p, upper.slice(0, 5), 3.4, 1.4, H0[1]);
-  // parting strand at the root
-  p.ellipse(root[0] - 2, root[1] - 1, 5, 4.5, H0[2]);
-  p.ellipse(root[0] - 3, root[1] - 2.5, 3, 2.2, H0[1]);
+  const pts = cubic(root, p1, p2, p3, 12);
+  // Deep under-shadow.
+  drawTaperCurve(p, pts.map(([x, y]) => [x + 1.4, y + 1.8]), 11.5, 2, H0[4]);
+  // Main mass.
+  drawTaperCurve(p, pts, 12, 2.8, H0[3]);
+  // Mid-tone upper body of the tail.
+  drawTaperCurve(p, pts.slice(0, 10).map(([x, y], i) => [x - 1.4, y - 1.8 - i * 0.25]), 9.4, 3.2, H0[2]);
+  // Broad light ribbon.
+  drawTaperCurve(p, pts.slice(0, 8).map(([x, y], i) => [x - 2.4, y - 3.2 - i * 0.4]), 5.6, 1.8, H0[1]);
+  // Top glint.
+  drawTaperCurve(p, pts.slice(0, 5).map(([x, y], i) => [x - 3, y - 3.6 - i * 0.3]), 2.6, 1, H0[0]);
+  // Forked tips: two thin strands peeling off the end.
+  const tip = pts[pts.length - 1];
+  const prev = pts[pts.length - 2];
+  const dx = tip[0] - prev[0], dy = tip[1] - prev[1];
+  const dl = Math.hypot(dx, dy) || 1;
+  const fx1 = Math.max(5, tip[0] + dx / dl * 6 - dy / dl * 4), fy1 = tip[1] + dy / dl * 6 + dx / dl * 4;
+  const fx2 = Math.max(5, tip[0] + dx / dl * 5 + dy / dl * 5), fy2 = tip[1] + dy / dl * 5 - dx / dl * 5;
+  p.taper(tip[0], tip[1], fx1, fy1, 2.6, 0.8, H0[2]);
+  p.taper(tip[0] - 1, tip[1] - 1, fx2, fy2, 2.2, 0.8, H0[3]);
+  // Strand separation lines near the root.
+  p.line(root[0] - 5, root[1] + 1, root[0] - 11, root[1] + 4 + sway * 0.4, 1, H0[4]);
+  p.line(root[0] - 4, root[1] - 2, root[0] - 13, root[1] - 1 + sway * 0.3, 1, H0[1]);
+  // Hair tie knot at the root.
+  p.ellipse(root[0] - 1.6, root[1], 3.4, 3.6, C.ribbon[1]);
+  p.ellipse(root[0] - 2.2, root[1] - 0.8, 1.8, 1.8, C.ribbon[0]);
+  p.ellipse(root[0] - 1.2, root[1] + 1.3, 1.5, 1.4, C.ribbon[2]);
 }
 
 function drawRibbon(p, C, headX, headY, pose) {
   const R = C.ribbon;
-  const rx = headX - 9, ry = headY - 10;
-  // Bow loops
-  p.poly([[rx, ry], [rx - 7, ry - 6], [rx - 9, ry - 1], [rx - 2, ry + 2]], R[1]);
-  p.poly([[rx, ry], [rx - 6, ry - 5], [rx - 7, ry - 2], [rx - 2, ry]], R[0]);
-  p.poly([[rx - 1, ry + 1], [rx - 8, ry + 6 + pose.ribbon], [rx - 10, ry + 12 + pose.ribbon], [rx - 4, ry + 6]], R[2]);
-  p.poly([[rx - 1, ry + 1], [rx + 2, ry + 8 + pose.ribbon], [rx + 1, ry + 14 + pose.ribbon], [rx - 2, ry + 7]], R[1]);
-  p.ellipse(rx - 1, ry, 2.6, 2.6, R[2]);
-  p.px(rx - 1, ry - 1, R[0]);
+  const rx = headX - 8.4, ry = headY - 11.4;
+  // Bow loops.
+  p.poly([[rx, ry], [rx - 8, ry - 6.4], [rx - 10.4, ry - 0.6], [rx - 2.4, ry + 2.4]], R[1]);
+  p.poly([[rx, ry], [rx - 6.6, ry - 5], [rx - 7.6, ry - 1.4], [rx - 2, ry + 0.8]], R[0]);
+  p.poly([[rx - 1, ry + 0.6], [rx + 5.4, ry - 4.6], [rx + 7.2, ry + 0.8], [rx + 1.2, ry + 3]], R[1]);
+  p.poly([[rx - 1, ry + 0.6], [rx + 3.8, ry - 3], [rx + 4.8, ry - 0.2], [rx + 0.8, ry + 1.6]], R[2]);
+  // Knot.
+  p.ellipse(rx - 0.6, ry + 0.8, 2.8, 2.8, R[2]);
+  p.ellipse(rx - 1.2, ry + 0.2, 1.6, 1.6, R[1]);
+  p.px(rx - 1.6, ry - 0.4, R[0]);
 }
 
 function drawLeg(p, C, cx, hipY, footOffset, lift, far, pose) {
@@ -322,121 +411,198 @@ function drawLeg(p, C, cx, hipY, footOffset, lift, far, pose) {
   const hy = hipY;
   const fx = cx + footOffset;
   const fy = GY - lift;
-  const ankleY = fy - 5;
-  const kx = (hx + fx) / 2 + (far ? -1.5 : 1.5);
+  const ankleY = fy - 6;
+  const kx = (hx + fx) / 2 + (far ? -1.6 : 1.6);
   const ky = (hy + ankleY) / 2;
-  const cols = C.hakama;
-  const base = far ? cols[2] : cols[0];
-  const shade = far ? cols[3] : cols[1];
-  const hi = far ? cols[1] : cols[1];
-  // Hakama trouser: wide at hip, tapering to a narrow ankle with a slight bell.
-  p.poly([[hx - 7, hy], [hx + 7, hy], [kx + 7, ky], [fx + 5, ankleY - 1], [fx - 5, ankleY - 1], [kx - 6, ky]], base);
-  // Back/inner shadow edge
-  p.poly([[hx - 2, hy], [hx + 7, hy], [kx + 7, ky], [fx + 5, ankleY], [fx + 1, ankleY], [kx + 2, ky]], shade);
-  // Pleat highlight
-  p.line(hx - 3, hy + 3, kx - 2, ky + 2, 1.5, hi);
-  if (!far) p.line(kx - 2, ky + 2, fx - 2, ankleY - 2, 1.2, cols[1]);
-  // Boot: tabi + dark sole + strap
-  const bc = C.boot;
-  p.poly([[fx - 6, ankleY - 1], [fx + 5, ankleY - 2], [fx + 10, fy - 3], [fx + 10, fy], [fx - 6, fy]], far ? bc[2] : bc[1]);
-  p.poly([[fx - 5, ankleY - 1], [fx + 4, ankleY - 2], [fx + 7, fy - 4], [fx - 4, fy - 3]], far ? bc[1] : bc[0]);
-  p.rect(fx - 5, fy - 1, 15, 2, far ? PAL.ink1 : PAL.steel1);
-  // strap
-  p.line(fx - 1, ankleY, fx + 2, fy - 3, 1.4, C.ribbon[2]);
-  if (far) {
-    // Darken the far boot a touch by overdrawing a translucent-like dither row
-    p.line(fx - 4, fy - 2, fx + 8, fy - 2, 1, bc[2]);
+  const K = C.hakama;
+  const base = far ? K[2] : K[1];
+  const shade = far ? K[3] : K[2];
+  const deep = far ? K[3] : K[3];
+  const hi = far ? K[2] : K[0];
+  // Wide hakama leg: hip -> knee -> ankle cuff.
+  p.poly([[hx - 7.4, hy], [hx + 7.4, hy], [kx + 7.6, ky], [fx + 5, ankleY], [fx - 5, ankleY], [kx - 7.2, ky]], base);
+  // Inner/back shade.
+  p.poly([[hx - 1.6, hy], [hx + 7.4, hy], [kx + 7.6, ky], [fx + 5, ankleY], [fx + 1.2, ankleY], [kx + 2, ky]], shade);
+  // Deep crease on the far edge.
+  p.poly([[hx + 4.6, hy], [hx + 7.4, hy], [kx + 7.6, ky], [fx + 5, ankleY], [fx + 3.6, ankleY], [kx + 5.4, ky]], deep);
+  // Pleat highlight along the front of the near leg.
+  if (!far) {
+    p.line(hx - 4.4, hy + 3, kx - 3.6, ky + 1, 1.5, hi);
+    p.line(kx - 3.6, ky + 1, fx - 2.6, ankleY - 2, 1.2, hi);
+    p.line(hx - 0.8, hy + 5, kx + 0.4, ky, 1, shade);
+  } else {
+    p.line(hx - 3.6, hy + 4, kx - 3, ky + 1, 1, base);
   }
+  // Hem cuff line.
+  p.line(fx - 5, ankleY - 1, fx + 5, ankleY - 1, 1.2, deep);
+  // Foot: white tabi + zori sandal with red strap.
+  const B = C.boot;
+  p.poly([[fx - 5, ankleY - 1], [fx + 4.6, ankleY - 1], [fx + 5.6, fy - 4], [fx + 12, fy - 2.6], [fx + 11, fy], [fx - 6, fy], [fx - 6.4, fy - 3]], far ? B[2] : B[1]);
+  p.poly([[fx - 5, ankleY - 1], [fx + 4, ankleY - 1], [fx + 4.6, fy - 4.6], [fx - 4.4, fy - 4.2]], far ? B[1] : B[0]);
+  p.line(fx + 2, ankleY, fx + 6.2, fy - 4.6, 1.2, far ? B[3] : B[2]);
+  // Sandal sole.
+  p.rect(fx - 6, fy - 1, 18, 2.2, far ? PAL.ink1 : '#4c3a2e');
+  p.rect(fx - 5, fy + 0.6, 16, 1, '#2a1e1c');
+  // Red strap V.
+  p.line(fx - 1, fy - 4.4, fx + 3.6, fy - 1.4, 1.4, C.ribbon[2]);
+  p.line(fx + 3.6, fy - 1.4, fx + 8, fy - 3.2, 1.4, C.ribbon[1]);
+  // Toe split hint.
+  p.px(fx + 8, fy - 1.4, far ? B[3] : B[2]);
 }
 
 function drawArm(p, C, sh, hand, far, pose, sleeveLen = 1) {
-  // Wide haori sleeve from shoulder to cuff near the hand.
   const dx = hand[0] - sh[0], dy = hand[1] - sh[1];
   const l = Math.hypot(dx, dy) || 1;
   const ux = dx / l, uy = dy / l;
   const nx = -uy, ny = ux;
   const bend = (pose.backSwing || 0) * (far ? -0.6 : 0.2) + (far ? 3 : -2);
-  const mx = (sh[0] + hand[0]) / 2 + nx * bend * 0.6;
-  const my = (sh[1] + hand[1]) / 2 + ny * bend * 0.6 + 3;
-  const cuffX = hand[0] - ux * 5, cuffY = hand[1] - uy * 5;
+  const ex = sh[0] + dx * 0.52 + nx * bend * 0.6;
+  const ey = sh[1] + dy * 0.52 + ny * bend * 0.6 + 2;
+  const cuffX = hand[0] - ux * 4.6, cuffY = hand[1] - uy * 4.6;
   const base = far ? C.coat[2] : C.coat[1];
   const shade = far ? C.coat[3] : C.coat[2];
+  const deep = far ? C.coat[4] : C.coat[3];
   const hi = far ? C.coat[1] : C.coat[0];
-  // Upper sleeve (wide bell)
-  p.taper(sh[0], sh[1], mx, my, 15, 14, base);
-  p.taper(mx, my, cuffX, cuffY, 14, 9, base);
-  // Shade along the lower/outer side
-  p.taper(mx + nx * 3, my + ny * 3 + 2, cuffX + nx * 2, cuffY + ny * 2 + 2, 5, 3, shade);
-  // Top light
-  if (!far) p.taper(sh[0] - 2, sh[1] - 2, mx - 1, my - 2, 3.5, 2.5, hi);
-  // Cuff trim band
-  p.taper(cuffX + ux * 1.5, cuffY + uy * 1.5, cuffX - ux, cuffY - uy, 10, 9, C.trim[0]);
-  // Hand
-  p.ellipse(hand[0], hand[1], 3.7, 3.5, far ? C.skin[1] : C.skin[0]);
-  p.ellipse(hand[0] - 0.6, hand[1] - 0.8, 2.2, 1.8, C.skin[0]);
+  // Bell sleeve silhouette polygon: shoulder top -> elbow top -> cuff top -> cuff bottom -> hanging sleeve bag -> elbow bottom -> shoulder bottom.
+  const top = (a, b, w) => [a[0] - nx * w + (b[0] - a[0]) * 0.1, a[1] - ny * w + (b[1] - a[1]) * 0.1];
+  const bot = (a, b, w) => [a[0] + nx * w + (b[0] - a[0]) * 0.1, a[1] + ny * w + (b[1] - a[1]) * 0.1];
+  const shTop = [sh[0] - nx * 5.4 - ux * 2, sh[1] - ny * 5.4 - uy * 2];
+  const shBot = [sh[0] + nx * 6.2 - ux * 2, sh[1] + ny * 6.2 - uy * 2];
+  const elTop = [ex - nx * 7.4, ey - ny * 7.4];
+  const elBot = [ex + nx * 8.2, ey + ny * 8.2];
+  const bag = [ex + nx * 8.6 - ux * 5 + 0, ey + ny * 8.6 + 6];
+  const cuTop = [cuffX - nx * 4.8, cuffY - ny * 4.8];
+  const cuBot = [cuffX + nx * 4.8, cuffY + ny * 4.8];
+  p.poly([shTop, elTop, cuTop, cuBot, bag, elBot, shBot], base);
+  // Lower sleeve shade.
+  p.poly([elTop, [ex + nx * 1.2, ey + ny * 1.2], cuTop, cuBot, bag, elBot], shade);
+  p.poly([bag, cuBot, [cuffX + nx * 3.2, cuffY + ny * 3.2 + 2], [bag[0] + 1.5, bag[1] + 1]], deep);
+  // Top light strip.
+  if (!far) {
+    p.poly([shTop, elTop, cuTop, [cuffX - nx * 2.6, cuffY - ny * 2.6], [ex - nx * 4, ey - ny * 4 + 1], [sh[0] - nx * 2.6 - ux * 2, sh[1] - ny * 2.6 - uy * 2]], hi);
+  } else {
+    p.line(shTop[0] + 1, shTop[1] + 1, elTop[0] - 1, elTop[1] - 1, 1.4, hi);
+  }
+  // Cuff lining band.
+  const backX = -ux, backY = -uy;
+  p.poly([[cuTop[0], cuTop[1]], [cuBot[0], cuBot[1]], [cuBot[0] + backX * 3.4, cuBot[1] + backY * 3.4], [cuTop[0] + backX * 3.4, cuTop[1] + backY * 3.4]], C.trim[1]);
+  p.poly([[cuTop[0] + backX * 1.2, cuTop[1] + backY * 1.2], [cuBot[0] + backX * 1.2, cuBot[1] + backY * 1.2], [cuBot[0] + backX * 3.4, cuBot[1] + backY * 3.4], [cuTop[0] + backX * 3.4, cuTop[1] + backY * 3.4]], C.trim[0]);
+  // Inner sleeve crease.
+  p.line(ex + nx * 1.4, ey + ny * 1.4, cuffX + nx * 1, cuffY + ny * 1, 1.1, deep);
+  // Shoulder crest (sakura petal dot) on the outer sleeve, near arm only.
+  if (!far) {
+    const mx = (sh[0] + ex) / 2 - nx * 3.2, my = (sh[1] + ey) / 2 - ny * 3.2 - 1;
+    p.ellipse(mx, my, 2.6, 2.6, C.crest);
+    p.ellipse(mx, my, 1.2, 1.2, C.coat[2]);
+    p.px(mx - 1.8, my - 1.8, C.crest); p.px(mx + 1.8, my + 1.8, C.crest);
+  }
+  // Fist, with knuckle shading.
+  p.ellipse(hand[0], hand[1], 3.9, 3.7, far ? C.skin[2] : C.skin[1]);
+  p.ellipse(hand[0] - 0.6, hand[1] - 0.9, 2.6, 2.2, far ? C.skin[1] : C.skin[0]);
+  p.line(hand[0] + 0.4, hand[1] - 1.4, hand[0] + 0.8, hand[1] + 1.6, 1, C.skin[2]);
 }
 
 function drawKatana(p, C, hand, sa, len, bend) {
   const dx = Math.cos(sa), dy = Math.sin(sa);
   const nx = -dy, ny = dx;
   const hx = hand[0], hy = hand[1];
-  // Grip behind the hand
-  p.taper(hx - dx * 2, hy - dy * 2, hx - dx * 9, hy - dy * 9, 4.6, 4.2, C.coat[3]);
-  p.line(hx - dx * 4, hy - dy * 4, hx - dx * 8, hy - dy * 8, 1.2, C.gold[2]);
-  p.ellipse(hx - dx * 9, hy - dy * 9, 2.4, 2.4, C.gold[2]);
-  // Guard (tsuba)
-  p.ellipse(hx + dx * 1, hy + dy * 1, 5.2, 5.2, C.gold[2]);
-  p.ellipse(hx + dx * 1, hy + dy * 1, 3.4, 3.4, C.gold[1]);
-  p.px(hx + dx * 1 - 1, hy + dy * 1 - 1, C.gold[0]);
-  // Blade: tapered polygon with a gentle curve, 3 tones
-  const baseX = hx + dx * 3, baseY = hy + dy * 3;
+  // Wrapped grip behind the hand, with gold diamond wrap.
+  const gx = hx - dx * 8.6, gy = hy - dy * 8.6;
+  p.taper(gx, gy, hx, hy, 4.8, 4.4, C.coat[4]);
+  for (let i = 1; i <= 3; i++) {
+    const t = i / 4;
+    const wx = gx + (hx - gx) * t, wy = gy + (hy - gy) * t;
+    p.px(wx + nx * 1.2, wy + ny * 1.2, C.gold[1]);
+    p.px(wx - nx * 1.2, wy - ny * 1.2, C.gold[2]);
+  }
+  // Pommel cap.
+  p.ellipse(gx - dx * 0.8, gy - dy * 0.8, 2.6, 2.6, C.gold[2]);
+  p.ellipse(gx - dx * 1.4, gy - dy * 1.4, 1.4, 1.4, C.gold[0]);
+  // Tsuba: gold guard with an open centre.
+  p.ellipse(hx + dx * 2.2, hy + dy * 2.2, 5.8, 5.8, C.gold[2]);
+  p.ring(hx + dx * 2.2, hy + dy * 2.2, 4.6, 4.6, 1.4, C.gold[1]);
+  p.ellipse(hx + dx * 2.2, hy + dy * 2.2, 2.2, 2.2, C.coat[4]);
+  p.ellipse(hx + dx * 1.4, hy + dy * 1.4, 1.1, 1.1, C.gold[0]);
+  // Curved blade: spine, mid, bright edge.
+  const baseX = hx + dx * 4.2, baseY = hy + dy * 4.2;
   const tipX = baseX + dx * len, tipY = baseY + dy * len;
   const midX = (baseX + tipX) / 2 + nx * bend, midY = (baseY + tipY) / 2 + ny * bend;
-  const wBase = 3.6;
-  const spine = [[baseX + nx * wBase, baseY + ny * wBase], [midX + nx * wBase * 0.9, midY + ny * wBase * 0.9], [tipX, tipY]];
-  const edge = [[tipX - dx * 2, tipY - dy * 2], [midX - nx * wBase * 0.5, midY - ny * wBase * 0.5], [baseX - nx * wBase * 0.6, baseY - ny * wBase * 0.6]];
-  p.poly([spine[0], spine[1], spine[2], edge[0], edge[1], edge[2]], C.blade[1]);
-  // bright cutting edge
-  p.poly([spine[0], spine[1], spine[2], [midX, midY], [baseX, baseY]], C.blade[0]);
-  // dark back side
-  p.poly([edge[2], edge[1], edge[0], [midX - nx * 0.2, midY - ny * 0.2]], C.blade[2]);
-  // glint near the base
-  p.line(baseX + dx * 4 + nx * 1.2, baseY + dy * 4 + ny * 1.2, baseX + dx * 8 + nx * 1.2, baseY + dy * 8 + ny * 1.2, 1.1, PAL.paper);
+  const wBase = 3.9;
+  const spine = [[baseX + nx * wBase, baseY + ny * wBase], [midX + nx * wBase * 0.92, midY + ny * wBase * 0.92], [tipX, tipY]];
+  const edge = [[tipX - dx * 2.4, tipY - dy * 2.4], [midX - nx * wBase * 0.55, midY - ny * wBase * 0.55], [baseX - nx * wBase * 0.68, baseY - ny * wBase * 0.68]];
+  p.poly([spine[0], spine[1], spine[2], edge[0], edge[1], edge[2]], C.blade[2]);
+  // Upper bevel (mid tone) and white edge.
+  p.poly([spine[0], spine[1], spine[2], [midX + nx * 0.2, midY + ny * 0.2], [baseX + nx * 0.4, baseY + ny * 0.4]], C.blade[1]);
+  p.poly([[midX - nx * wBase * 0.1, midY - ny * wBase * 0.1], [tipX - dx * 2.4, tipY - dy * 2.4], edge[1], edge[0], [midX - nx * wBase * 0.5, midY - ny * wBase * 0.5]], C.blade[2]);
+  p.poly([[baseX - nx * wBase * 0.62, baseY - ny * wBase * 0.62], [midX - nx * wBase * 0.5, midY - ny * wBase * 0.5], [midX - nx * (wBase * 0.5 - 1.5), midY - ny * (wBase * 0.5 - 1.5)], [baseX - nx * (wBase * 0.62 - 1.4), baseY - ny * (wBase * 0.62 - 1.4)]], C.blade[0]);
+  // Dark back ridge.
+  p.line(spine[0][0], spine[0][1], spine[1][0], spine[1][1], 1.2, C.blade[3]);
+  p.line(spine[1][0], spine[1][1], spine[2][0], spine[2][1], 1, C.blade[3]);
+  // Hamon glint + a tiny sparkle near the guard.
+  p.line(baseX + dx * 4 - nx * 0.4, baseY + dy * 4 - ny * 0.4, baseX + dx * 10 - nx * 0.6, baseY + dy * 10 - ny * 0.6, 1, PAL.paper);
+  p.px(baseX + dx * 8 + nx * 1.6, baseY + dy * 8 + ny * 1.6, PAL.paper);
 }
 
 function drawChain(p, C, hand, sa, len, curl, pose) {
   const dx = Math.cos(sa), dy = Math.sin(sa);
   const nx = -dy, ny = dx;
   const hx = hand[0], hy = hand[1];
-  // Lacquer handle
-  p.taper(hx - dx * 2, hy - dy * 2, hx - dx * 8, hy - dy * 8, 4.6, 4, C.gold[2]);
-  p.ellipse(hx - dx * 8, hy - dy * 8, 2.3, 2.3, C.gold[1]);
-  p.ellipse(hx + dx * 1, hy + dy * 1, 4.4, 4.4, C.gold[1]);
-  p.ellipse(hx + dx * 1, hy + dy * 1, 2.4, 2.4, C.gold[0]);
-  // Cut a curving ink whip: three control points curving off the aim line.
-  const sign = pose.tail === 'whip' ? 1 : 1;
+  // Lacquer handle with jade caps.
+  const gx = hx - dx * 8.4, gy = hy - dy * 8.4;
+  p.taper(gx, gy, hx, hy, 4.8, 4.4, C.coat[4]);
+  p.line(gx, gy, hx, hy, 1.4, C.lining[2]);
+  p.ellipse(gx - dx, gy - dy, 2.6, 2.6, C.gold[2]);
+  p.ellipse(gx - dx * 1.6, gy - dy * 1.6, 1.2, 1.2, C.gold[0]);
+  p.ellipse(hx + dx * 2, hy + dy * 2, 5.2, 5.2, C.gold[1]);
+  p.ellipse(hx + dx * 2, hy + dy * 2, 2.4, 2.4, C.coat[4]);
+  // Curving ink whip.
   const p0 = [hx + dx * 4, hy + dy * 4];
   const tip = [hx + dx * len, hy + dy * len];
-  const p1 = [hx + dx * len * 0.35 + nx * curl * 0.5 * sign, hy + dy * len * 0.35 + ny * curl * 0.5 * sign];
-  const p2 = [hx + dx * len * 0.75 + nx * curl * 1.1 * sign, hy + dy * len * 0.75 + ny * curl * 1.1 * sign - 4];
-  const pts = cubic(p0, p1, p2, tip, 11);
-  // Dark ink ribbon body with a bright jade inner line and steel links.
-  drawTaperCurve(p, pts, 5.5, 1.6, C.blade[4]);
-  drawTaperCurve(p, pts.map(([x, y]) => [x - 0.8, y - 0.8]), 3.6, 1.2, C.blade[3]);
-  drawTaperCurve(p, pts.slice(1, 10).map(([x, y]) => [x - 1.2, y - 1.4]), 1.8, 0.9, C.blade[1]);
-  // Gold links along the whip
-  for (let i = 1; i < pts.length - 1; i += 2) {
-    p.ellipse(pts[i][0] - 0.5, pts[i][1] - 0.5, 2, 2, C.gold[2]);
-    p.ellipse(pts[i][0] - 0.5, pts[i][1] - 0.5, 1, 1, C.gold[0]);
+  const p1 = [hx + dx * len * 0.35 + nx * curl * 0.5, hy + dy * len * 0.35 + ny * curl * 0.5];
+  const p2 = [hx + dx * len * 0.75 + nx * curl * 1.1, hy + dy * len * 0.75 + ny * curl * 1.1 - 4];
+  const pts = cubic(p0, p1, p2, tip, 12);
+  // Ink smoke wake under the chain.
+  drawTaperCurve(p, pts.map(([x, y]) => [x + 1.2, y + 2]), 6.4, 1.4, C.blade[4]);
+  // Chain body: alternating dark steel and jade glow.
+  drawTaperCurve(p, pts, 5.6, 1.8, PAL.steel1);
+  drawTaperCurve(p, pts.map(([x, y], i) => [x - 0.5, y - 0.9 - i * 0.1]), 3.6, 1.2, C.blade[1]);
+  drawTaperCurve(p, pts.map(([x, y], i) => [x - 0.9, y - 1.2 - i * 0.1]), 1.6, 0.7, C.blade[0]);
+  // Individual dark links for a chain read.
+  for (let i = 1; i < pts.length - 1; i++) {
+    const q = pts[i];
+    if (i % 2 === 0) p.ellipse(q[0] + 0.6, q[1] + 0.8, 2.1, 2.1, C.blade[3]);
+    else p.ellipse(q[0] - 0.4, q[1] - 0.6, 1.8, 1.8, C.blade[2]);
+    if (i % 3 === 0) p.px(q[0] - 1, q[1] - 1.4, C.blade[0]);
   }
-  // Hook blade at the tip
+  // Ink droplets shedding off the curve.
+  for (const i of [4, 7, 9]) {
+    const q = pts[i];
+    p.ellipse(q[0] + 3.2, q[1] + 5, 1.8, 1.4, C.blade[4]);
+    p.px(q[0] + 2.6, q[1] + 4.4, C.blade[2]);
+  }
+  // Tip: a curved sickle hook glowing jade.
   const tx = tip[0], ty = tip[1];
   const ux2 = tx - p2[0], uy2 = ty - p2[1];
   const ul = Math.hypot(ux2, uy2) || 1;
   const tdx = ux2 / ul, tdy = uy2 / ul;
   const tpx = -tdy, tpy = tdx;
-  p.poly([[tx - tdx * 3 + tpx * 2, ty - tdy * 3 + tpy * 2], [tx + tdx * 9 + tpx * 4, ty + tdy * 9 + tpy * 4], [tx + tdx * 13 - tpx * 2, ty + tdy * 13 - tpy * 2], [tx + tdx * 2 - tpx * 1, ty + tdy * 2 - tpy * 1]], C.blade[1]);
-  p.line(tx, ty, tx + tdx * 10 + tpx * 2.4, ty + tdy * 10 + tpy * 2.4, 1.4, C.blade[0]);
+  const hook = [
+    [tx - tdx * 4 + tpx * 2.2, ty - tdy * 4 + tpy * 2.2],
+    [tx + tdx * 8 + tpx * 5, ty + tdy * 8 + tpy * 5],
+    [tx + tdx * 16 - tpx * 1, ty + tdy * 16 - tpy * 1],
+    [tx + tdx * 10 - tpx * 2.4, ty + tdy * 10 - tpy * 2.4],
+    [tx + tdx * 3 - tpx * 1.4, ty + tdy * 3 - tpy * 1.4],
+    [tx + tdx * 12 + tpx * 1.4, ty + tdy * 12 + tpy * 1.4],
+    [tx + tdx * 6 + tpx * 2.2, ty + tdy * 6 + tpy * 2.2],
+  ];
+  p.poly(hook, C.blade[2]);
+  p.poly([
+    [tx - tdx * 4 + tpx * 2.2, ty - tdy * 4 + tpy * 2.2],
+    [tx + tdx * 8 + tpx * 5, ty + tdy * 8 + tpy * 5],
+    [tx + tdx * 15 - tpx * 0.4, ty + tdy * 15 - tpy * 0.4],
+    [tx + tdx * 9 + tpx * 2.4, ty + tdy * 9 + tpy * 2.4],
+  ], C.blade[1]);
+  p.line(tx - tdx * 2 + tpx * 3, ty - tdy * 2 + tpy * 3, tx + tdx * 8 + tpx * 4.6, ty + tdy * 8 + tpy * 4.6, 1.4, C.blade[0]);
 }
 
 // ---------------------------------------------------------------------------
@@ -450,83 +616,114 @@ export function drawHinaFrame(palName, poseIn) {
   const bob = pose.bob + pose.crouch;
   const lean = pose.lean;
   const cx = CX;
-  const hipY = 70 + pose.bob + Math.round(pose.crouch * 0.4);
-  const shNear = [cx + 7 + lean, 53 + bob];
-  const shFar = [cx - 7 + lean, 55 + bob];
+  const hipY = 69 + pose.bob + Math.round(pose.crouch * 0.4);
+  const tx = cx + lean;
+  const shNear = [cx + 7 + lean, 52 + bob];
+  const shFar = [cx - 7 + lean, 54 + bob];
   const hand = [cx + pose.handX, GY + pose.handY];
+  const wind = pose.wind || 0;
 
-  // Cloth tails / haori hem streaming behind the hips.
-  if (pose.wind > 0.6) {
-    const w = pose.wind;
-    p.poly([[cx - 8 + lean, 64 + bob], [cx - 18 - w * 7, 72 + bob - w * 2 + pose.sway], [cx - 24 - w * 8, 86 + bob + pose.sway * 2], [cx - 12 + lean, 76 + bob]], C.coat[3]);
-    p.poly([[cx - 6 + lean, 68 + bob], [cx - 14 - w * 6, 78 + bob + pose.sway], [cx - 16 - w * 4, 88 + bob + pose.sway * 2], [cx - 9 + lean, 79 + bob]], C.coat[4]);
+  // Haori tails streaming behind the hips when moving or swinging.
+  if (wind > 0.6) {
+    const w = wind;
+    p.poly([[cx - 9 + lean, 63 + bob], [cx - 20 - w * 7, 72 + bob - w * 2 + pose.sway], [cx - 27 - w * 8, 87 + bob + pose.sway * 2], [cx - 13 + lean, 77 + bob]], C.coat[3]);
+    p.poly([[cx - 7 + lean, 66 + bob], [cx - 15 - w * 6, 77 + bob + pose.sway], [cx - 17 - w * 4, 89 + bob + pose.sway * 2], [cx - 10 + lean, 80 + bob]], C.coat[4]);
+    p.line(cx - 10 + lean, 68 + bob, cx - 22 - w * 7, 82 + bob + pose.sway * 1.4, 1.2, C.lining[1]);
   }
 
-  // Back ponytail, then back arm (drawn before the body so it sits behind).
-  drawPonytail(p, C, [cx - 5 + lean, 27 + bob], pose);
+  // Back hair ribbon tails, ponytail, far arm.
+  drawRibbonTails(p, C, tx - 6, 25 + bob, pose);
+  drawPonytail(p, C, [cx - 4 + lean, 26 + bob], pose);
   drawArm(p, C, shFar, [cx + pose.offX + lean, GY + pose.offY + bob], true, pose);
-  drawRibbon(p, C, cx + 0 + lean, 35 + bob, pose);
 
-  // Legs (far first)
+  // Legs (far first).
   drawLeg(p, C, cx + lean * 0.35, hipY, pose.back, pose.backLift, true, pose);
   drawLeg(p, C, cx + lean * 0.35, hipY, pose.front, pose.frontLift, false, pose);
 
-  // Hakama waist and pleated front cloth
-  p.poly([[cx - 12 + lean * 0.3, hipY - 6], [cx + 14 + lean * 0.3, hipY - 6], [cx + 17 + lean * 0.4, hipY + 10], [cx + 4 + lean * 0.3, hipY + 13], [cx - 12 + lean * 0.4, hipY + 10]], C.hakama[0]);
-  p.poly([[cx + 4 + lean * 0.3, hipY - 6], [cx + 14 + lean * 0.3, hipY - 6], [cx + 17 + lean * 0.4, hipY + 10], [cx + 6 + lean * 0.3, hipY + 12]], C.hakama[1]);
-  p.line(cx - 2 + lean * 0.3, hipY + 2, cx - 4 + lean * 0.3, hipY + 11, 1.4, C.hakama[2]);
-  p.line(cx + 7 + lean * 0.3, hipY + 2, cx + 8 + lean * 0.3, hipY + 11, 1.4, C.hakama[2]);
+  // Hakama waist and pleated front.
+  p.poly([[tx - 12, hipY - 7], [tx + 13, hipY - 7], [tx + 16.4, hipY + 10], [tx + 4, hipY + 13.4], [tx - 12.4, hipY + 10]], C.hakama[1]);
+  p.poly([[tx + 3.4, hipY - 7], [tx + 13, hipY - 7], [tx + 16.4, hipY + 10], [tx + 5.6, hipY + 12.6]], C.hakama[2]);
+  p.poly([[tx + 9.6, hipY - 6.6], [tx + 13, hipY - 7], [tx + 16.4, hipY + 10], [tx + 12, hipY + 11.4]], C.hakama[3]);
+  // Pleat lines + highlights.
+  p.line(tx - 5.4, hipY + 1, tx - 7.4, hipY + 10.4, 1.3, C.hakama[2]);
+  p.line(tx + 0.6, hipY + 2, tx + 0.2, hipY + 11.4, 1.3, C.hakama[2]);
+  p.line(tx + 7, hipY + 2, tx + 8.4, hipY + 10.4, 1.3, C.hakama[3]);
+  p.line(tx - 9.6, hipY, tx - 10.6, hipY + 8.4, 1.4, C.hakama[0]);
 
-  // Torso haori
-  const tx = cx + lean;
-  p.poly([[tx - 13, 50 + bob], [tx + 8, 47 + bob], [tx + 16, 54 + bob], [tx + 15, 71 + bob], [tx + 4, 75 + bob], [tx - 13, 72 + bob]], C.coat[1]);
-  // Shadow side
-  p.poly([[tx + 6, 48 + bob], [tx + 16, 54 + bob], [tx + 15, 71 + bob], [tx + 4, 75 + bob], [tx + 2, 66 + bob]], C.coat[2]);
-  p.poly([[tx + 11, 57 + bob], [tx + 15, 55 + bob], [tx + 14, 70 + bob], [tx + 8, 73 + bob]], C.coat[3]);
-  // Lit shoulder / chest
-  p.poly([[tx - 13, 50 + bob], [tx - 2, 48 + bob], [tx + 3, 56 + bob], [tx - 2, 69 + bob], [tx - 10, 68 + bob]], C.coat[0]);
-  p.poly([[tx - 10, 52 + bob], [tx - 4, 50 + bob], [tx - 2, 58 + bob], [tx - 7, 61 + bob]], C.coat[1]);
-  // White under-robe collar V
-  p.poly([[tx - 4, 46 + bob], [tx + 3, 46 + bob], [tx + 1, 60 + bob], [tx - 1, 60 + bob]], C.trim[0]);
-  p.poly([[tx + 3, 46 + bob], [tx + 9, 50 + bob], [tx + 4, 63 + bob], [tx + 1, 60 + bob]], C.coat[3]);
-  p.line(tx + 2, 48 + bob, tx + 2, 60 + bob, 1.2, C.coat[2]);
-  // Obi / sash with gold knot
-  p.rect(tx - 12, 66 + bob, 27, 4, C.ribbon[1]);
-  p.rect(tx - 12, 66 + bob, 27, 1, C.ribbon[0]);
-  p.rect(tx - 3, 65 + bob, 5, 6, C.gold[2]);
-  p.rect(tx - 2, 66 + bob, 2, 4, C.gold[0]);
-  // Gold hem stitch
-  p.rect(tx - 12, 72 + bob, 26, 1, C.gold[1]);
-  p.rect(tx - 12, 73 + bob, 26, 1, C.coat[3]);
+  // Torso haori.
+  p.poly([[tx - 13, 48 + bob], [tx + 7.4, 45 + bob], [tx + 16, 53 + bob], [tx + 15, 70 + bob], [tx + 4, 75 + bob], [tx - 13, 71 + bob]], C.coat[1]);
+  // Lit chest/shoulder.
+  p.poly([[tx - 12.6, 48.4 + bob], [tx - 2.6, 46.4 + bob], [tx + 2.6, 55 + bob], [tx - 2, 68 + bob], [tx - 10.4, 67 + bob]], C.coat[0]);
+  p.poly([[tx - 10.6, 50 + bob], [tx - 4.4, 47.6 + bob], [tx - 2.4, 56 + bob], [tx - 7, 60 + bob]], C.coat[1]);
+  // Shade side + deep fold.
+  p.poly([[tx + 4.4, 47.4 + bob], [tx + 16, 53 + bob], [tx + 15, 70 + bob], [tx + 4, 75 + bob], [tx + 2.4, 65 + bob]], C.coat[2]);
+  p.poly([[tx + 10.4, 55 + bob], [tx + 16, 53.4 + bob], [tx + 15, 70 + bob], [tx + 8.6, 73.4 + bob]], C.coat[3]);
+  p.line(tx + 12.6, 57 + bob, tx + 12, 69 + bob, 1.2, C.coat[4]);
+  // Gold hem band.
+  p.rect(tx - 12.8, 70 + bob, 27.6, 2, C.gold[2]);
+  p.rect(tx - 12.8, 70 + bob, 27.6, 0.8, C.gold[0]);
+  p.rect(tx - 11.6, 72 + bob, 26, 1.4, C.coat[4]);
+  // Crossed under-collar (cream V over dark inner robe).
+  p.poly([[tx - 4.6, 44 + bob], [tx + 3.4, 44 + bob], [tx + 1.2, 59 + bob], [tx - 1.6, 59 + bob]], C.coat[4]);
+  p.poly([[tx - 4.6, 44 + bob], [tx - 1.8, 44 + bob], [tx + 2, 58 + bob], [tx + 0.6, 60 + bob]], C.trim[0]);
+  p.poly([[tx + 3.2, 44 + bob], [tx + 9.2, 48.6 + bob], [tx + 4, 62 + bob], [tx + 1.2, 59 + bob], [tx + 5.4, 52 + bob]], C.trim[1]);
+  p.line(tx + 2.2, 46 + bob, tx + 3.6, 57 + bob, 1, C.trim[1]);
+  // Obi sash with cord and knot.
+  p.rect(tx - 12.6, 64.4 + bob, 27.2, 4.6, C.ribbon[1]);
+  p.rect(tx - 12.6, 64.4 + bob, 27.2, 1.2, C.ribbon[0]);
+  p.rect(tx - 12.6, 68 + bob, 27.2, 1, C.ribbon[2]);
+  p.rect(tx - 3.2, 63.4 + bob, 6.2, 6.8, C.gold[1]);
+  p.rect(tx - 2.4, 64.2 + bob, 4.6, 5.2, C.gold[0]);
+  p.rect(tx - 0.6, 65 + bob, 1.6, 3.6, C.gold[2]);
+  // Cord loop hanging from the knot.
+  p.line(tx - 2.6, 69 + bob, tx - 4.4, 74 + bob, 1.2, C.gold[2]);
+  p.line(tx + 2.8, 69 + bob, tx + 4, 73 + bob, 1.2, C.gold[2]);
+  // Shoulder crest near the collar.
+  p.ellipse(tx + 8.6, 51.6 + bob, 2.6, 2.6, C.crest);
+  p.ellipse(tx + 8.6, 51.6 + bob, 1.3, 1.3, C.coat[2]);
 
-  // Head: back hair -> face -> fringe / side locks
-  const headX = tx + 1;
-  const headY = 35 + bob;
+  // Head: back hair -> face -> fringe / side locks -> bow.
+  const headX = tx + 1.6;
+  const headY = 32 + bob;
   drawHairBack(p, C, headX, headY);
   drawFace(p, C, headX, headY, pose);
   drawHairFront(p, C, headX, headY, pose);
+  drawRibbon(p, C, headX, headY, pose);
 
-  // Front arm and weapon
+  // Front arm and weapon.
   drawArm(p, C, shNear, hand, false, pose);
   const sa = pose.sa;
   if (C.weapon === 'katana') drawKatana(p, C, hand, sa, pose.len, pose.bladeBend);
   else drawChain(p, C, hand, sa, pose.len, pose.curl, pose);
 
-  // Outline, then a warm moon-side rim on the top-left silhouette of hair/coat.
+  // Ink outline.
   p.outline(INK, true);
-  // Subtle rim light: one pass of steel4 on opaque pixels whose upper-left neighbour is empty.
+  // Moonlit rim light on the upper-left edges of hair, coat and blade.
   p.shade((x, y, d) => {
     if (x === 0 || y === 0) return false;
     const i = (y * W + x) * 4;
     const up = ((y - 1) * W + x) * 4, left = (y * W + x - 1) * 4;
-    const edge = d[up + 3] === 0 || d[left + 3] === 0;
-    if (!edge) return false;
-    // Only brighten pixels that are not dark coat/hakama colours.
+    if (d[up + 3] !== 0 && d[left + 3] !== 0) return false;
     const r = d[i], g = d[i + 1], b = d[i + 2];
-    return (r > 120 && g > 110) || (b > 140 && g > 90 && r < 200);
-  }, PAL.steel4);
+    // Only cool/light materials catch moonlight.
+    return (b > 140 && g > 120) || (r > 215 && g > 205 && b > 195);
+  }, '#ffffff');
+  // Soft ground contact darkening at the hem of the hakama.
+  p.shade((x, y, d) => y >= GY - 6 && y <= GY - 2 && x > cx - 12 && x < cx + 24, C.hakama[3]);
 
   return { canvas: p.canvas, ax: CX, ay: GY };
+}
+
+function drawRibbonTails(p, C, rx, ry, pose) {
+  const R = C.ribbon;
+  const droop = pose.ribbon || 0;
+  const wind = pose.wind || 0;
+  const t1 = cubic([rx - 1, ry + 2], [rx - 9, ry + 3 + droop], [rx - 13 - wind * 3, ry + 13 + droop], [rx - 9 - wind * 5.5, ry + 23 + droop], 6);
+  drawTaperCurve(p, t1, 4.6, 1.2, R[2]);
+  drawTaperCurve(p, t1.map(([x, y]) => [x - 0.8, y - 0.8]), 2.6, 0.8, R[1]);
+  const t2 = cubic([rx + 1, ry + 1], [rx - 4, ry + 5], [rx - 4 - wind * 2, ry + 12], [rx - 1 - wind * 3, ry + 18 + droop], 5);
+  drawTaperCurve(p, t2, 3.4, 1, R[2]);
+  drawTaperCurve(p, t2.map(([x, y]) => [x - 0.4, y - 0.6]), 1.8, 0.7, R[1]);
 }
 
 export function buildHinaAnimSet() {
@@ -534,7 +731,6 @@ export function buildHinaAnimSet() {
   for (const pal of ['sakura', 'ink', 'thief']) {
     const anim = hinaAnims();
     const set = {};
-    // The Thief only needs the frames she actually plays; keep the set small.
     const keep = pal === 'thief' ? ['idle', 'run', 'atk1', 'atk2', 'cast', 'hurt', 'flip'] : Object.keys(anim);
     for (const name of keep) {
       set[name] = anim[name].map((pose) => drawHinaFrame(pal, pose));
