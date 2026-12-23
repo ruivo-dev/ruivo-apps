@@ -1,0 +1,2220 @@
+// KAGAMI game rules: flow, combat, enemies, bosses, draft and save.
+// Rendering lives in render.js; this module never touches a canvas.
+
+import {
+  W, H, PAL, clamp, lerp, damp, dist, rng32, TAU, angleDiff, loadSave, writeSave, clearSave,
+} from './core.js';
+import { FLOOR } from './art.js';
+import { REGIONS, TOTAL_STAGES, stageInfo, ENEMIES, BOSSES, SKILLS, DIALOGUE } from './content.js';
+
+const MOVE_SPEED = 208;
+const ACCEL = 2500;
+const FRICTION = 2400;
+const DASH_SPEED = 740;
+const DASH_TIME = 0.15;
+const DASH_RECHARGE = 0.34;
+const MAX_HP = 8;
+const PARRY_TOTAL = 0.3;
+const PARRY_WIN = [0.03, 0.17];
+const FLIP_CD = 1.05;
+
+// Player attack frames in seconds.
+const LIGHT = [
+  { name: 'light1', dur: 0.22, active: [0.06, 0.13], range: 64, arc: 1.45, dmg: 12, poise: 1, kb: 90, lunge: 80, sfx: 'swing', heavy: false },
+  { name: 'light2', dur: 0.23, active: [0.06, 0.14], range: 66, arc: 1.5, dmg: 14, poise: 1, kb: 120, lunge: 90, sfx: 'swing2', heavy: false },
+  { name: 'light3', dur: 0.35, active: [0.09, 0.2], range: 78, arc: 2.0, dmg: 24, poise: 2, kb: 290, lunge: 140, sfx: 'heavy', heavy: true },
+];
+const HEAVY = { name: 'heavy', dur: 0.42, active: [0.16, 0.29], range: 86, arc: 2.25, dmg: 32, poise: 2, kb: 280, lunge: 80, sfx: 'heavy', heavy: true };
+const CLEAVE = { name: 'cleave', dur: 0.5, active: [0.16, 0.3], range: 98, arc: TAU, dmg: 52, poise: 3, kb: 330, lunge: 30, sfx: 'heavy', heavy: true, ring: true };
+const DASH_ATK = { name: 'dashatk', dur: 0.32, active: [0.04, 0.17], range: 88, arc: 2.3, dmg: 22, poise: 2, kb: 220, lunge: 120, sfx: 'swing2', heavy: true };
+
+function maxHpOf(progress) { return MAX_HP; }
+
+function newProgress() {
+  return {
+    v: 4, stage: 0, skills: [], lv: {}, seen: [], deaths: 0, totalTime: 0, completed: false,
+  };
+}
+
+function f32(n) { return Math.round(n * 1000) / 1000; }
+
+export function createGame({ input, audio, settings, onSettingsChange }) {
+  const game = {
+    scene: 'title',
+    time: 0, clock: 0, frame: 0,
+    hitstop: 0, slowmo: 0, shake: 0, flash: 0, flashCol: '#ffd9b0',
+    input, audio, settings,
+    overlay: null, overlayReturn: null, overlayCursor: 0,
+    titleCursor: 0, titleItems: [],
+    rand: rng32(0x5eed),
+    bgId: 'title',
+    region: REGIONS[0], regionIndex: 0, kind: 'arena', stageIndex: 0,
+    stageIntro: 0, stageTime: 0, introKind: 'arena',
+    progress: newProgress(), save: null,
+    player: null, enemies: [], boss: null,
+    projectiles: [], telegraphs: [], zones: [], rings: [], timers: [], particles: [], texts: [], slashes: [], afterimages: [],
+    draft: null, draftCursor: 0, dialogue: null, endingT: 0,
+    waveIndex: 0, waveDelay: 0, waves: [], clearedT: 0, awaitingClear: false, deathOverlayT: 0,
+    tutorialT: 0, hintUsed: {},
+    bloomT: 0, questFx: [],
+    titlePetals: [],
+    version: '3.0',
+  };
+
+  for (let i = 0; i < 26; i++) {
+    const r = rng32(100 + i);
+    game.titlePetals.push({ x: r() * W, y: r() * H, vx: -8 - r() * 14, vy: 12 + r() * 22, ph: r() * TAU, sp: 0.5 + r() * 1.4, col: i % 3 === 0 ? PAL.petal4 : i % 3 === 1 ? PAL.petal3 : PAL.petal2 });
+  }
+
+  // -------------------------------------------------------------------------
+  // Persistence
+  // -------------------------------------------------------------------------
+
+  function normalizeProgress(p) {
+    if (!p || p.v !== 4 || !Array.isArray(p.skills)) return null;
+    const out = { ...newProgress(), ...p };
+    out.skills = (out.skills || []).filter((id, i, a) => SKILLS[id] && SKILLS[id].kind === 'active' && a.indexOf(id) === i).slice(0, 3);
+    out.lv = out.lv && typeof out.lv === 'object' ? out.lv : {};
+    for (const id of Object.keys(out.lv)) if (!SKILLS[id]) delete out.lv[id];
+    for (const id of out.skills) if (!out.lv[id]) out.lv[id] = 1;
+    if (!Array.isArray(out.seen)) out.seen = [];
+    out.stage = clamp(Number(out.stage) || 0, 0, TOTAL_STAGES - 1);
+    out.deaths = Number(out.deaths) || 0;
+    out.totalTime = Number(out.totalTime) || 0;
+    if (out.completed) return null;
+    return out;
+  }
+
+  function saveProgress() {
+    game.progress.totalTime = f32(game.time);
+    game.save = JSON.parse(JSON.stringify(game.progress));
+    writeSave(game.save);
+  }
+
+  function loadGame() {
+    const s = normalizeProgress(loadSave());
+    if (!s) return false;
+    game.progress = s;
+    game.save = s;
+    startStage(s.stage, { fromContinue: true });
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Helpers
+  // -------------------------------------------------------------------------
+
+  const targets = () => {
+    const out = [];
+    for (const e of game.enemies) if (!e.dead && e.state !== 'rise') out.push(e);
+    if (game.boss && !game.boss.dead) out.push(game.boss);
+    return out;
+  };
+
+  const clampFloor = (o) => {
+    o.x = clamp(o.x, FLOOR.x0 + (o.r || 10) * 0.6, FLOOR.x1 - (o.r || 10) * 0.6);
+    o.y = clamp(o.y, FLOOR.y0 + (o.r || 10) * 0.5, FLOOR.y1 - 4);
+  };
+
+  const later = (t, fn) => { game.timers.push({ t, fn }); };
+
+  function addText(x, y, text, color = PAL.paper, size = 1) {
+    game.texts.push({ x, y, text: String(text), color, size, t: 0, dur: 0.7, vy: -34 });
+    if (game.texts.length > 30) game.texts.shift();
+  }
+
+  function particle(kind, x, y, opts = {}) {
+    if (game.particles.length > 420) return;
+    game.particles.push({
+      kind, x, y, vx: opts.vx || 0, vy: opts.vy || 0, g: opts.g ?? 0, z: opts.z || 0, vz: opts.vz || 0,
+      t: 0, dur: opts.dur || 0.5, size: opts.size || 2, col: opts.col || PAL.paper, col2: opts.col2 || null,
+      drag: opts.drag ?? 0.9, spin: opts.spin || 0, rot: opts.rot || 0, wob: opts.wob || 0, ph: opts.ph || game.rand() * TAU,
+    });
+  }
+
+  function burst(x, y, opts = {}) {
+    const n = opts.n || 8;
+    const cols = opts.cols || [PAL.petal3, PAL.petal4, PAL.petal2];
+    for (let i = 0; i < n; i++) {
+      const a = (opts.a0 ?? 0) + (opts.spread ?? TAU) * (i / Math.max(1, n)) + (game.rand() - 0.5) * (opts.jitter ?? 0.6);
+      const sp = (opts.speed ?? 150) * (0.45 + game.rand() * 0.75);
+      particle(opts.kind || 'petal', x, y, {
+        vx: Math.cos(a) * sp + (opts.vx || 0), vy: Math.sin(a) * sp * 0.7 + (opts.vy || 0),
+        z: opts.z ?? 18 + game.rand() * 16, vz: (opts.vz ?? 60) * (0.4 + game.rand()),
+        g: opts.g ?? -150, dur: (opts.dur ?? 0.55) * (0.65 + game.rand() * 0.7),
+        size: opts.size || (2 + Math.floor(game.rand() * 2)),
+        col: cols[Math.floor(game.rand() * cols.length)], col2: opts.col2 || null,
+        spin: 2 + game.rand() * 5, drag: opts.drag ?? 1.4, wob: opts.wob || 0,
+      });
+    }
+  }
+
+  function ringFx(x, y, r0, r1, color, dur = 0.35, thick = 2, squash = 0.62) {
+    game.ringsV = game.ringsV || [];
+    game.ringsV.push({ x, y, r0, r1, color, t: 0, dur, thick, squash, kind: 'fx' });
+  }
+
+  function slashFx(x, y, ax, ay, range, arc, color = PAL.steel4, c2 = PAL.petal3, dur = 0.17, thick = 3) {
+    game.slashes.push({ x, y, ax, ay, range, arc, color, c2, t: 0, dur, thick, flip: ax < 0 });
+  }
+
+  function spawnParticlesOverTarget(t, type) {
+    burst(t.x, t.y - 28, {
+      n: type === 'heavy' ? 12 : 6, kind: type === 'heavy' ? 'petal' : 'spark',
+      cols: type === 'heavy' ? [PAL.petal4, PAL.petal3, PAL.amber4] : [PAL.paper, PAL.amber4, PAL.steel4],
+      speed: type === 'heavy' ? 260 : 190, dur: 0.45, vz: 90,
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Flow
+  // -------------------------------------------------------------------------
+
+  function goTitle() {
+    game.scene = 'title';
+    game.overlay = null;
+    game.bgId = 'title';
+    game.player = null; game.enemies = []; game.boss = null;
+    game.projectiles = []; game.telegraphs = []; game.zones = []; game.rings = []; game.ringsV = [];
+    game.timers = []; game.particles = []; game.texts = []; game.slashes = []; game.afterimages = [];
+    game.dialogue = null; game.draft = null; game.titleCursor = 0;
+    game.save = normalizeProgress(loadSave());
+    game.progress = game.save ? { ...game.save } : newProgress();
+    buildTitleItems();
+    game.audio.setTrack('title');
+  }
+
+  function buildTitleItems() {
+    const items = [];
+    if (game.save && !game.save.completed) {
+      const si = stageInfo(game.save.stage);
+      items.push({ id: 'continue', label: 'CONTINUE', sub: `${si.region.act} · ${si.kind === 'boss' ? BOSSES[si.region.boss].name : si.region.name}` });
+    }
+    items.push({ id: 'new', label: game.save ? 'NEW GAME' : 'NEW GAME', sub: '' });
+    items.push({ id: 'settings', label: 'SETTINGS', sub: '' });
+    game.titleItems = items;
+    game.titleCursor = clamp(game.titleCursor, 0, items.length - 1);
+  }
+
+  function newGame() {
+    clearSave();
+    game.progress = newProgress();
+    game.save = null;
+    game.time = 0;
+    saveProgress();
+    startDialogue('cold_open', () => { startStage(0); });
+  }
+
+  function startDialogue(id, onEnd) {
+    const lines = DIALOGUE[id];
+    if (!lines || !lines.length) { if (onEnd) onEnd(); return; }
+    game.dialogue = { id, lines, i: 0, chars: 0, t: 0, onEnd };
+    if (!game.progress.seen.includes(id)) game.progress.seen.push(id);
+    game.scene = 'dialogue';
+    game.audio.sfx('ui');
+  }
+
+  function finishDialogue() {
+    const d = game.dialogue;
+    if (!d) return;
+    game.dialogue = null;
+    if (game.scene === 'dialogue') game.scene = 'play';
+    const cb = d.onEnd;
+    if (cb) cb();
+  }
+
+  function startStage(index, opts = {}) {
+    if (index >= TOTAL_STAGES) { showEnding(); return; }
+    const info = stageInfo(index);
+    const prevStage = game.progress.stage;
+    game.progress.stage = index;
+    game.stageIndex = index;
+    game.region = info.region;
+    game.regionIndex = info.regionIndex;
+    game.kind = info.kind;
+    game.bgId = info.kind === 'boss' ? info.region.bgBoss : info.region.bg;
+    game.stageTime = 0;
+    game.clearedT = 0;
+    game.awaitingClear = false;
+    game.overlay = null;
+    game.hitstop = 0; game.slowmo = 0; game.shake = 0; game.flash = 0;
+    game.enemies = []; game.boss = null; game.projectiles = []; game.telegraphs = []; game.zones = [];
+    game.rings = []; game.ringsV = []; game.timers = []; game.particles = []; game.texts = []; game.slashes = [];
+    game.afterimages = []; game.draft = null; game.dialogue = null;
+    game.waveIndex = 0; game.waveDelay = 0.55; game.waves = info.kind === 'arena' ? info.region.waves : [];
+    game.tutorialT = index === 0 ? 12 : 0;
+    game.bloomT = 0;
+    game.rand = rng32(1000 + index * 77 + (game.progress.deaths || 0) * 13);
+
+    game.player = createPlayer();
+    game.player.hp = maxHpOf(game.progress);
+    if (info.kind === 'boss') {
+      spawnBoss(info.region.boss);
+      game.stageIntro = 2.4;
+    } else {
+      game.stageIntro = 1.8;
+    }
+    game.scene = 'play';
+    game.audio.sfx('gate');
+    game.audio.setTrack(info.kind === 'boss' ? 'boss' : info.region.music);
+    if (!opts.fromContinue && !opts.retry) saveProgress();
+    else if (opts.retry) { game.progress.stage = index; saveProgress(); }
+
+    // Pre-final conversation, once, right before the Mirror Thief arena.
+    if (info.kind === 'boss' && info.region.boss === 'mirror_thief' && !game.progress.seen.includes('thief')) {
+      startDialogue('thief', () => { /* fight resumes */ });
+    }
+  }
+
+  function retryStage() {
+    game.overlay = null;
+    game.deathOverlayT = 0;
+    startStage(game.progress.stage, { retry: true });
+  }
+
+  function showEnding() {
+    game.scene = 'ending';
+    game.endingT = 0;
+    game.progress.completed = true;
+    writeSave(game.progress);
+    clearSave();
+    game.save = null;
+    game.audio.setTrack('ending');
+    game.audio.sfx('bell');
+  }
+
+  // -------------------------------------------------------------------------
+  // Player
+  // -------------------------------------------------------------------------
+
+  function skillLvl(id) { return game.progress.lv[id] || 0; }
+  function hasSkill(id) { return skillLvl(id) > 0; }
+  function activeSlots() { return game.progress.skills; }
+  function reachMul() { return 1 + 0.22 * skillLvl('long-reach'); }
+  function dashMax() { return 2 + (skillLvl('wind-step') >= 1 ? 1 : 0); }
+  function dashRecharge() { return DASH_RECHARGE * (1 - 0.12 * skillLvl('wind-step')); }
+
+  function createPlayer() {
+    const p = {
+      x: 320, y: 306, r: 14, vx: 0, vy: 0, aimX: 1, aimY: 0, face: 1,
+      hp: MAX_HP, maxHp: MAX_HP,
+      state: 'idle', stateT: 0, atk: null, combo: 0, comboT: 0,
+      buf: {}, dashCharges: dashMax(), dashMax: dashMax(), dashRechargeT: 0, dashT: 0, dashDirX: 1, dashDirY: 0,
+      dashBuf: null, inv: 0, hurtT: 0, parryT: 0, parryCd: 0, parrySuccessT: 0,
+      flipCd: 0, flipT: 0, flipStruck: false, form: 'sakura',
+      chargeT: 0, hitFlash: 0, moveT: 0, moving: false, runT: 0,
+      bloom: 0, bloomT: 0, shield: 0, shieldT: 0, heartCd: 0, foxfireT: 0,
+      cds: {}, dead: false, deadT: 0, afterT: 0,
+      castT: 0, castFx: null,
+    };
+    return p;
+  }
+
+  function bufferInputs(p) {
+    const list = ['light', 'heavy', 'dash', 'parry', 'flip', 'skill1', 'skill2', 'skill3', 'bloom'];
+    for (const a of list) {
+      if (p.buf[a] > 0) p.buf[a] -= 1 / 60;
+      if (game.input.tap(a)) p.buf[a] = 0.19;
+    }
+  }
+
+  function consume(p, a) { p.buf[a] = 0; }
+
+  function playerFlipX(p) {
+    return p.aimX < 0;
+  }
+
+  function setAimFromMove(p, ax, ay) {
+    if (ax || ay) {
+      const l = Math.hypot(ax, ay) || 1;
+      p.aimX = ax / l; p.aimY = ay / l;
+      if (Math.abs(ax) > 0.01) p.face = ax < 0 ? -1 : 1;
+    }
+  }
+
+  function startDash(p, dx, dy) {
+    if (p.dashCharges < 1) return false;
+    if (dx === 0 && dy === 0) { dx = p.aimX; dy = p.aimY; }
+    const l = Math.hypot(dx, dy) || 1;
+    p.dashDirX = dx / l; p.dashDirY = dy / l;
+    p.aimX = p.dashDirX; p.aimY = p.dashDirY;
+    if (Math.abs(dx) > 0.01) p.face = dx < 0 ? -1 : 1;
+    p.dashCharges -= 1;
+    if (p.dashCharges === p.dashMax - 1) p.dashRechargeT = 0;
+    p.state = 'dash'; p.stateT = 0; p.dashT = 0;
+    p.dashBuf = null;
+    p.atk = null;
+    consume(p, 'dash');
+    game.audio.sfx('dash');
+    particle('puff', p.x, p.y, { kind: 'puff', col: PAL.steel2, size: 6, dur: 0.3, vz: 10, z: 2, vx: -p.dashDirX * 20, vy: -p.dashDirY * 10 });
+    if (p.foxfireT > 0) {
+      // Foxfire Step: ignite a short trail along the dash.
+      later(0.02, () => addZone({ x: p.x, y: p.y, r: 24, dmg: 5 + 2 * skillLvl('foxfire-step'), team: 'player', dur: 2.6, tick: 0.45, kind: 'foxfire' }));
+    }
+    return true;
+  }
+
+  function startParry(p) {
+    if (p.parryCd > 0) return false;
+    p.state = 'parry'; p.stateT = 0; p.parryT = 0; p.parryCd = PARRY_TOTAL + 0.12; p.atk = null;
+    consume(p, 'parry');
+    p.vx = 0; p.vy = 0;
+    game.audio.sfx('swing');
+    return true;
+  }
+
+  function startFlip(p) {
+    if (p.flipCd > 0) return false;
+    p.state = 'flip'; p.stateT = 0; p.flipT = 0; p.flipStruck = false;
+    p.atk = null;
+    p.form = p.form === 'sakura' ? 'ink' : 'sakura';
+    p.flipCd = FLIP_CD;
+    consume(p, 'flip');
+    game.audio.sfx('cast');
+    ringFx(p.x, p.y - 12, 10, 58, p.form === 'ink' ? PAL.fox3 : PAL.petal3, 0.26, 3, 0.7);
+    burst(p.x, p.y - 22, { n: 10, kind: 'petal', cols: p.form === 'ink' ? [PAL.fox3, PAL.fox4, PAL.steel3] : [PAL.petal3, PAL.petal4, PAL.paper], speed: 150, dur: 0.45, vz: 40 });
+    return true;
+  }
+
+  function startAttack(p, def, dirX, dirY) {
+    const l = Math.hypot(dirX, dirY) || 1;
+    p.aimX = dirX / l; p.aimY = dirY / l;
+    p.state = 'attack'; p.stateT = 0;
+    p.atk = { def, t: 0, hit: new Set(), fxDone: false, fxDone2: false, chargeMul: 1 };
+    p.comboT = 0.55;
+    if (def.name === 'light1') p.combo = 1;
+    else if (def.name === 'light2') p.combo = 2;
+    else if (def.name === 'light3') p.combo = 0;
+    else if (def.name === 'heavy' || def.name === 'dashatk') p.combo = 0;
+    if (Math.abs(dirX) > 0.01) p.face = dirX < 0 ? -1 : 1;
+    p.vx = 0; p.vy = 0;
+  }
+
+  function startLight(p, index) {
+    const fromMove = Math.hypot(p.moving ? 1 : 0, 0);
+    let dx = p.aimX, dy = p.aimY;
+    startAttack(p, LIGHT[index], dx, dy);
+    consume(p, 'light');
+    p.stateT = 0;
+  }
+
+  function startHeavy(p) {
+    startAttack(p, HEAVY, p.aimX, p.aimY);
+    consume(p, 'heavy');
+  }
+
+  function startCleave(p) {
+    startAttack(p, CLEAVE, p.aimX, p.aimY);
+    consume(p, 'heavy');
+    game.audio.sfx('heavy');
+  }
+
+  function startDashAttack(p) {
+    startAttack(p, DASH_ATK, p.dashDirX, p.dashDirY);
+    p.aimX = p.dashDirX; p.aimY = p.dashDirY;
+  }
+
+  function startCharge(p) {
+    p.state = 'charge'; p.stateT = 0; p.chargeT = 0; p.atk = null;
+    consume(p, 'heavy');
+  }
+
+  function tryCastBuffered(p, allowEarly) {
+    const sl = activeSlots();
+    for (let i = 0; i < 3; i++) {
+      const key = 'skill' + (i + 1);
+      if (p.buf[key] > 0 && sl[i]) {
+        const id = sl[i];
+        if ((p.cds[id] || 0) <= 0) {
+          consume(p, key);
+          castSkill(p, id, i);
+          return true;
+        }
+      }
+    }
+    if (p.buf.flip > 0 && p.flipCd <= 0) { consume(p, 'flip'); return startFlip(p); }
+    if (p.buf.parry > 0 && p.parryCd <= 0) { consume(p, 'parry'); return startParry(p); }
+    return false;
+  }
+
+  function castSkill(p, id, slot) {
+    const lvl = skillLvl(id);
+    const mul = 1 + 0.25 * (lvl - 1);
+    const def = SKILLS[id];
+    const cd = def.cd * (1 - 0.12 * (lvl - 1));
+    p.cds[id] = cd;
+    p.state = 'cast'; p.stateT = 0; p.castT = 0.22; p.atk = null;
+    p.castFx = id;
+    const ax = p.aimX, ay = p.aimY;
+    const px = p.x, py = p.y;
+    game.audio.sfx('skill');
+    game.flash = 0.08; game.flashCol = def.color;
+
+    switch (id) {
+      case 'petal-storm': {
+        ringFx(px, py, 20, 108, PAL.petal3, 0.32, 4, 0.62);
+        ringFx(px, py, 10, 78, PAL.petal4, 0.24, 2, 0.62);
+        burst(px, py - 18, { n: 26, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.petal2, PAL.petal1], speed: 280, dur: 0.6, vz: 60 });
+        areaHit(px, py, 106, 24 * mul, { poise: 2, kb: 220, skill: true, heavy: true });
+        break;
+      }
+      case 'chain-draw': {
+        const len = 218;
+        const ex = px + ax * len, ey = py + ay * len;
+        game.slashes.push({ kind: 'line', x: px, y: py - 24, x2: ex, y2: ey - 24, color: PAL.steel3, c2: PAL.fox3, t: 0, dur: 0.22, thick: 3 });
+        for (const t of targets()) {
+          const proj = pointSeg(t.x, t.y, px, py, ex, ey);
+          if (proj.d < 34 + t.r) {
+            dealHit(t, 18 * mul, { poise: 1, kb: 0, skill: true, bloom: 6, noKnock: true });
+            if (!t.dead) {
+              // Reel toward the keeper.
+              const dx = px - t.x, dy = py - t.y;
+              const d = Math.hypot(dx, dy) || 1;
+              const want = Math.min(d, 60);
+              if (!t.isBoss) { t.x = px + (dx / d) * want * -1; t.y = py + (dy / d) * want * -1; clampFloor(t); }
+              t.kx = (dx / d) * 160; t.ky = (dy / d) * 160;
+              burst(t.x, t.y - 24, { n: 6, kind: 'spark', cols: [PAL.fox3, PAL.steel3], speed: 120, dur: 0.35 });
+            }
+          }
+        }
+        break;
+      }
+      case 'mirror-image': {
+        const len = 200;
+        const ex = px + ax * len, ey = py + ay * len;
+        game.afterimages.push({ spr: p.form === 'ink' ? 'hina_ink_run' : 'hina_sakura_run', x: px, y: py, t: 0, dur: 0.35, col: PAL.steel3, flip: playerFlipX(p) });
+        later(0.08, () => {
+          game.slashes.push({ kind: 'line', x: px, y: py - 26, x2: ex, y2: ey - 26, color: PAL.steel4, c2: PAL.fox3, t: 0, dur: 0.25, thick: 5 });
+          for (const t of targets()) {
+            const proj = pointSeg(t.x, t.y, px, py, ex, ey);
+            if (proj.d < 30 + t.r) dealHit(t, 30 * mul, { poise: 2, kb: 180, skill: true, bloom: 7 });
+          }
+          burst(ex, ey - 22, { n: 12, kind: 'petal', cols: [PAL.fox3, PAL.steel4, PAL.petal3], speed: 190, dur: 0.45 });
+        });
+        p.inv = Math.max(p.inv, 0.16);
+        break;
+      }
+      case 'glass-bell': {
+        addZone({ x: px, y: py, r: 108, dmg: 12 * mul, team: 'player', dur: 0.34, tick: 9, kind: 'bell', stun: 1.5, oneShot: true, onDone: () => { game.audio.sfx('bell'); ringFx(px, py, 30, 112, PAL.amber3, 0.4, 4, 0.62); } });
+        break;
+      }
+      case 'foxfire-step': {
+        p.foxfireT = 4 + (lvl >= 3 ? 1 : 0);
+        ringFx(px, py, 16, 64, PAL.fox3, 0.3, 3, 0.62);
+        burst(px, py - 20, { n: 8, kind: 'ember', cols: [PAL.fox3, PAL.fox4, PAL.amber3], speed: 120, dur: 0.5 });
+        break;
+      }
+      case 'ink-tide': {
+        spawnProj({ x: px + ax * 26, y: py + ay * 26 - 8, vx: ax * 380, vy: ay * 380, r: 28, dmg: 22 * mul, team: 'player', kind: 'tide', pierce: 99, life: 0.72, slowT: 1.6, skill: true });
+        game.audio.sfx('dash');
+        break;
+      }
+      case 'plum-rain': {
+        const ts = targets();
+        ts.sort((a, b) => dist(a.x, a.y, px, py) - dist(b.x, b.y, px, py));
+        const picks = ts.slice(0, Math.min(5, Math.max(2, ts.length)));
+        if (!picks.length) picks.push({ x: px + ax * 90, y: py + ay * 60, fake: true });
+        picks.forEach((t, i) => {
+          const tx = clamp(t.x, FLOOR.x0, FLOOR.x1), ty = clamp(t.y, FLOOR.y0, FLOOR.y1);
+          later(0.06 * i, () => {
+            addTelegraph({ shape: 'circle', x: tx, y: ty, r: 38, dur: 0.5, style: 'petal', onFire: () => {
+              areaHit(tx, ty, 40, 14 * mul, { poise: 1, kb: 60, skill: true, bloom: 4 });
+              burst(tx, ty - 10, { n: 8, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.petal2], speed: 130, dur: 0.5, vz: 40 });
+            } });
+          });
+        });
+        break;
+      }
+      case 'sakura-guard': {
+        p.shield = 2 + (lvl - 1);
+        p.shieldT = 7;
+        ringFx(px, py - 20, 14, 52, PAL.petal3, 0.4, 3, 0.8);
+        p.inv = Math.max(p.inv, 0.2);
+        game.audio.sfx('heal');
+        break;
+      }
+      default: break;
+    }
+    game.player.bloom = Math.min(100, game.player.bloom + 4);
+  }
+
+  function pointSeg(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay;
+    const l2 = dx * dx + dy * dy || 1;
+    let t = ((px - ax) * dx + (py - ay) * dy) / l2;
+    t = clamp(t, 0, 1);
+    const cx = ax + dx * t, cy = ay + dy * t;
+    return { d: Math.hypot(px - cx, py - cy), t, x: cx, y: cy };
+  }
+
+  function areaHit(x, y, r, dmg, opts = {}) {
+    for (const t of targets()) {
+      const d = dist(t.x, t.y, x, y);
+      if (d <= r + t.r) {
+        const dx = (t.x - x) / (d || 1), dy = (t.y - y) / (d || 1);
+        dealHit(t, dmg, { ...opts, fromX: x, fromY: y, dirX: dx, dirY: dy });
+      }
+    }
+  }
+
+  function coneHit(px, py, ax, ay, range, arc, dmg, opts = {}) {
+    const base = Math.atan2(ay, ax);
+    let any = false;
+    for (const t of targets()) {
+      if (opts.hitSet) { if (opts.hitSet.has(t)) continue; }
+      const dx = t.x - px, dy = t.y - py;
+      const d = Math.hypot(dx, dy);
+      if (d > range + t.r) continue;
+      if (arc < TAU - 0.01) {
+        const a = Math.atan2(dy, dx);
+        if (Math.abs(angleDiff(a, base)) > arc / 2 + Math.min(0.35, Math.atan2(t.r, Math.max(20, d)))) continue;
+      }
+      const inv = 1 / (d || 1);
+      if (opts.hitSet) opts.hitSet.add(t);
+      dealHit(t, dmg, { ...opts, fromX: px, fromY: py, dirX: dx * inv, dirY: dy * inv });
+      any = true;
+    }
+    return any;
+  }
+
+  function columnHit(px, py, ax, ay, range, width, dmg, opts = {}) {
+    const ex = px + ax * range, ey = py + ay * range;
+    for (const t of targets()) {
+      const pr = pointSeg(t.x, t.y, px, py, ex, ey);
+      if (pr.d <= width * 0.5 + t.r) {
+        dealHit(t, dmg, { ...opts, fromX: px, fromY: py, dirX: ax, dirY: ay });
+      }
+    }
+  }
+
+  function dealHit(t, baseDmg, opts = {}) {
+    if (!t || t.dead) return 'none';
+    const p = game.player;
+    let dmg = baseDmg;
+    if (p.bloomT > 0) dmg *= 1.25;
+    if (t.markT > 0) dmg *= 1.2;
+    if (t.staggerT > 0 || t.stunT > 0) dmg *= 1.35;
+    dmg = Math.max(1, Math.round(dmg));
+    if (t.isBoss) return damageBoss(t, dmg, opts);
+    return damageEnemy(t, dmg, opts);
+  }
+
+  // -------------------------------------------------------------------------
+  // Damage to enemies / boss
+  // -------------------------------------------------------------------------
+
+  function damageEnemy(e, dmg, opts = {}) {
+    if (e.dead) return 'none';
+    const p = game.player;
+    const dirX = opts.dirX ?? (e.x >= p.x ? 1 : -1);
+    const dirY = opts.dirY ?? 0;
+
+    // Umbrella yokai: the canopy turns away light blows from the front.
+    if (e.def.shield && e.shieldDown <= 0 && !opts.skill) {
+      const facingPlayer = (p.x - e.x) * e.face >= 0;
+      const heavy = Boolean(opts.heavy);
+      if (facingPlayer && !heavy) {
+        e.poise -= 0.35;
+        e.hitFlash = 0.05;
+        game.audio.sfx('block');
+        burst(e.x - dirX * 14, e.y - 26, { n: 5, kind: 'spark', cols: [PAL.paper, PAL.steel3], speed: 120, dur: 0.25 });
+        addText(e.x, e.y - 56, 'BLOCK', PAL.steel3, 1);
+        if (e.poise <= 0) {
+          e.poise = e.maxPoise; e.shieldDown = 2.2; e.staggerT = 1.1; e.state = 'stagger'; e.t = 0;
+          addText(e.x, e.y - 66, 'GUARD BREAK', PAL.amber4, 1);
+          game.audio.sfx('heavyhit');
+        }
+        return 'blocked';
+      }
+      if (heavy) {
+        e.shieldDown = Math.max(e.shieldDown, 1.3);
+        addText(e.x, e.y - 60, 'GUARD BREAK', PAL.amber4, 1);
+        game.audio.sfx('heavyhit');
+      }
+    }
+
+    e.hp -= dmg;
+    e.hitFlash = 0.13;
+    e.markT = opts.mark ? 1.6 : Math.max(e.markT || 0, 0.15);
+    const kb = (opts.kb ?? 100);
+    const heavy = Boolean(opts.heavy || opts.skill);
+    e.kx = (e.kx || 0) + dirX * kb * (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1);
+    e.ky = (e.ky || 0) + dirY * kb * 0.55 * (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1);
+    if (!e.def.heavy && !e.isBoss && opts.kb > 200) { e.vz = 90; e.z = e.z || 0; }
+
+    const poiseDmg = (opts.poise ?? 1) * (opts.heavy ? 1.3 : 1);
+    if (opts.poise !== 0) {
+      e.poise -= poiseDmg;
+      if (e.poise <= 0 && e.hp > 0 && !e.staggerT) {
+        e.poise = e.maxPoise;
+        e.staggerT = 1.0 + (e.def.heavy ? 0.2 : 0);
+        e.state = 'stagger'; e.t = 0;
+        e.shieldDown = Math.max(e.shieldDown || 0, 1.4);
+        addText(e.x, e.y - 66, 'STAGGER', PAL.amber4, 1);
+        burst(e.x, e.y - 28, { n: 6, kind: 'spark', cols: [PAL.amber4, PAL.paper], speed: 160, dur: 0.35 });
+      }
+    }
+
+    game.player.bloom = Math.min(100, game.player.bloom + (opts.bloom ?? (heavy ? 9 : 5)));
+    game.hitstop = Math.max(game.hitstop, heavy ? 0.065 : 0.04);
+    if (game.settings.shake) game.shake = Math.min(9, game.shake + (heavy ? 4 : 2));
+    game.audio.sfx(heavy ? 'heavyhit' : (game.rand() > 0.5 ? 'hit' : 'hit2'));
+    spawnParticlesOverTarget(e, heavy ? 'heavy' : 'light');
+    addText(e.x + (game.rand() - 0.5) * 16, e.y - 52, String(dmg), heavy ? PAL.amber4 : PAL.paper, heavy ? 2 : 1);
+    burst(e.x, e.y - 26, { n: heavy ? 14 : 7, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: heavy ? 280 : 180, dur: 0.32, vz: 60 });
+
+    if (e.hp <= 0) killEnemy(e, dirX, dirY, heavy);
+    return 'hit';
+  }
+
+  function killEnemy(e, dirX = 0, dirY = 0, heavy = false) {
+    if (e.dead) return;
+    e.dead = true; e.deathT = 0; e.hp = 0; e.staggerT = 0;
+    e.kx = (e.kx || 0) + dirX * 130; e.ky = (e.ky || 0) + dirY * 80;
+    const p = game.player;
+    p.bloom = Math.min(100, p.bloom + 7);
+    game.slowmo = Math.max(game.slowmo, 0.16);
+    game.hitstop = Math.max(game.hitstop, 0.05);
+    if (game.settings.shake) game.shake = Math.min(11, game.shake + 4);
+    game.audio.sfx('die');
+    const cols = e.kind === 'chochin' ? [PAL.amber3, PAL.verm3, PAL.amber4] : e.kind === 'koi' ? [PAL.verm3, PAL.paper, PAL.steel3] : e.kind === 'kasa' ? [PAL.steel2, PAL.steel3, PAL.verm3] : [PAL.steel2, PAL.petal3, PAL.steel3];
+    burst(e.x, e.y - 26, { n: 20, kind: 'petal', cols, speed: 220, dur: 0.75, vz: 110 });
+    burst(e.x, e.y - 26, { n: 8, kind: 'spark', cols: [PAL.paper, PAL.amber4], speed: 260, dur: 0.4 });
+    ringFx(e.x, e.y - 6, 6, 52, PAL.steel3, 0.28, 2, 0.62);
+  }
+
+  function staggerEnemy(e, time = 1.2) {
+    if (!e || e.dead) return;
+    if (e.isBoss) { e.stunT = Math.max(e.stunT || 0, time * 0.7); e.busy = Math.max(e.busy || 0, 0.35); return; }
+    e.staggerT = Math.max(e.staggerT || 0, time);
+    e.state = 'stagger'; e.t = 0; e.kx = 0; e.ky = 0;
+    e.shieldDown = Math.max(e.shieldDown || 0, time);
+  }
+
+  // -------------------------------------------------------------------------
+  // Player damage / parry
+  // -------------------------------------------------------------------------
+
+  function damagePlayer(dmg, sx, sy, opts = {}) {
+    const p = game.player;
+    if (!p || p.dead) return 'none';
+    if (p.inv > 0 && !opts.ignoreInv) return 'none';
+    const dashing = p.state === 'dash' && p.stateT >= 0.015 && p.stateT <= 0.115;
+    const flipping = p.state === 'flip' && p.flipT >= 0.015 && p.flipT <= 0.17;
+    if ((dashing || flipping) && !opts.unblockable) return 'dodged';
+
+    if (p.state === 'parry' && p.parryT >= PARRY_WIN[0] && p.parryT <= PARRY_WIN[1] && opts.parryable !== false) {
+      parrySuccess(p, sx, sy, opts);
+      return 'parry';
+    }
+
+    if (p.shield > 0 && !opts.unblockable) {
+      p.shield -= 1;
+      p.hitFlash = 0.08;
+      p.inv = Math.max(p.inv, 0.35);
+      game.audio.sfx('block');
+      ringFx(p.x, p.y - 20, 22, 56, PAL.petal3, 0.28, 3, 0.8);
+      burst(p.x, p.y - 24, { n: 10, kind: 'petal', cols: [PAL.petal3, PAL.petal4], speed: 190, dur: 0.4 });
+      addText(p.x, p.y - 72, 'GUARDED', PAL.petal3, 1);
+      return 'shield';
+    }
+
+    p.hp -= dmg;
+    p.inv = 0.85;
+    p.hitFlash = 0.14;
+    p.hurtT = 0.24;
+    if (p.state !== 'dead') { p.state = 'hurt'; p.stateT = 0; p.atk = null; p.dashBuf = null; }
+    const dx = p.x - sx, dy = p.y - sy;
+    const d = Math.hypot(dx, dy) || 1;
+    p.vx = (dx / d) * 310; p.vy = (dy / d) * 210;
+    game.hitstop = Math.max(game.hitstop, 0.075);
+    game.slowmo = Math.max(game.slowmo, 0.08);
+    if (game.settings.shake) game.shake = Math.min(12, game.shake + 7);
+    game.flash = Math.max(game.flash, 0.55); game.flashCol = '#ff8f66';
+    game.audio.sfx('hurt');
+    burst(p.x, p.y - 28, { n: 12, kind: 'petal', cols: [PAL.petal2, PAL.petal1, PAL.verm3, PAL.petal3], speed: 220, dur: 0.55, vz: 70 });
+    addText(p.x, p.y - 70, '-' + dmg, PAL.verm4, 2);
+    p.bloom = Math.max(0, p.bloom - 18);
+    if (p.hp <= 0) killPlayer();
+    return 'hit';
+  }
+
+  function parrySuccess(p, sx, sy, opts) {
+    p.parrySuccessT = 0.2;
+    p.bloom = Math.min(100, p.bloom + 22 + 8 * skillLvl('mirror-heart'));
+    p.inv = Math.max(p.inv, 0.22);
+    game.hitstop = Math.max(game.hitstop, 0.08);
+    game.slowmo = Math.max(game.slowmo, 0.2);
+    if (game.settings.shake) game.shake = Math.min(10, game.shake + 5);
+    game.flash = Math.max(game.flash, 0.35); game.flashCol = '#ffe9a8';
+    game.audio.sfx('parry');
+    const ang = Math.atan2(p.y - sy, p.x - sx);
+    slashFx(p.x, p.y, Math.cos(ang), Math.sin(ang), 42, 1.6, PAL.amber4, PAL.paper, 0.22, 4);
+    ringFx(p.x, p.y - 22, 12, 64, PAL.amber4, 0.26, 3, 0.8);
+    burst(p.x, p.y - 26, { n: 16, kind: 'spark', cols: [PAL.amber4, PAL.paper, PAL.petal4], speed: 250, dur: 0.4, vz: 90 });
+    addText(p.x, p.y - 82, 'PARRY', PAL.amber4, 2);
+    // Mirror Heart: a perfect parry restores a petal.
+    if (hasSkill('mirror-heart') && p.heartCd <= 0 && p.hp < p.maxHp) {
+      p.hp = Math.min(p.maxHp, p.hp + 1);
+      p.heartCd = 2.2;
+      addText(p.x, p.y - 100, '+1', PAL.petal4, 1);
+      game.audio.sfx('heal');
+    }
+    // Stagger whatever threw the blow.
+    if (opts.source && opts.source.isBoss) {
+      opts.source.stunT = Math.max(opts.source.stunT || 0, 0.9);
+      opts.source.busy = Math.max(opts.source.busy || 0, 0.5);
+    } else if (opts.source && !opts.source.dead && opts.source.kind !== 'zone') {
+      staggerEnemy(opts.source, 1.3);
+    }
+  }
+
+  function killPlayer() {
+    const p = game.player;
+    if (p.dead) return;
+    p.dead = true; p.deadT = 0; p.hp = 0; p.state = 'dead';
+    game.progress.deaths = (game.progress.deaths || 0) + 1;
+    game.slowmo = 0.7;
+    game.hitstop = 0.1;
+    if (game.settings.shake) game.shake = 12;
+    game.audio.sfx('die');
+    burst(p.x, p.y - 28, { n: 26, kind: 'petal', cols: [PAL.petal3, PAL.petal2, PAL.petal1, PAL.steel3], speed: 230, dur: 1.1, vz: 90 });
+    saveProgress(); // skills and the current stage stay; retry restarts this fight
+  }
+
+  // -------------------------------------------------------------------------
+  // Enemies
+  // -------------------------------------------------------------------------
+
+  function spawnEnemy(kind, x, y, delay = 0) {
+    const def = ENEMIES[kind];
+    const e = {
+      kind, def, x, y, r: def.r, hp: def.hp, maxHp: def.hp, poise: def.poise, maxPoise: def.poise,
+      state: 'rise', t: 0, rise: 0.42 + delay, riseMax: 0.42 + delay,
+      face: 1, vx: 0, vy: 0, kx: 0, ky: 0, z: 0, vz: 0,
+      hitFlash: 0, staggerT: 0, slowT: 0, cd: 0.5 + game.rand() * 0.9, shieldDown: 0,
+      atkState: null, dead: false, deathT: 0, zOnGround: true, isBoss: false, markT: 0,
+    };
+    game.enemies.push(e);
+    return e;
+  }
+
+  function spawnBoss(id) {
+    const def = BOSSES[id];
+    const b = {
+      kind: 'boss', bossId: id, def, isBoss: true, x: 320, y: 236, r: def.r, hp: def.hp, maxHp: def.hp,
+      phase: 0, hpMax: def.hp, state: 'idle', t: 0, face: 1, kx: 0, ky: 0, hitFlash: 0,
+      busy: 0.8, cd: 0.8, cycle: 0, stunT: 0, dead: false, deathT: 0, invuln: 0.35,
+      dashT: 0, dashFromX: 0, dashFromY: 0, dashToX: 0, dashToY: 0, dashLen: 0, dashHit: false,
+      stance: 0, stanceArmed: false, stanceCd: 4, markT: 0, x0: 320, y0: 236,
+      driftT: 0, targetX: 320, targetY: 236, subt: 0, blinkT: 0, slowT: 0, counterDone: false,
+    };
+    if (id === 'bell_widow') { b.x = 320; b.y = 238; }
+    else if (id === 'ink_crane') { b.x = 320; b.y = 214; b.targetX = 320; b.targetY = 216; }
+    else { b.x = 320; b.y = 240; b.stanceCd = 3.5; }
+    game.boss = b;
+    return b;
+  }
+
+  function enemyToken(e) {
+    const me = e.def.melee;
+    let n = 0;
+    for (const o of game.enemies) {
+      if (o.dead || o === e) continue;
+      if ((o.state === 'windup' || o.state === 'strike') && Boolean(o.def.melee) === me) n++;
+    }
+    return me ? n < 2 : n < 1;
+  }
+
+  function startEnemyWindup(e) {
+    const def = e.def;
+    const p = game.player;
+    const a = def.atk;
+    const dx = p.x - e.x, dy = p.y - e.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d, uy = dy / d;
+    e.face = ux < 0 ? -1 : 1;
+    e.state = 'windup'; e.t = 0; e.atkState = { glinted: false, fired: false };
+    const windup = a.windup;
+    if (def.melee && a.type === 'melee') {
+      const range = a.range;
+      addTelegraph({ shape: 'arc', x: e.x, y: e.y, ax: ux, ay: uy, range, arc: a.arc, dur: windup, style: 'danger', onFire: () => {
+        // Hit check at fire time, in case the keeper moved into the arc.
+        const cur = game.player;
+        const ddx = cur.x - e.x, ddy = cur.y - e.y;
+        const dd = Math.hypot(ddx, ddy);
+        if (dd <= range + cur.r && Math.abs(angleDiff(Math.atan2(ddy, ddx), Math.atan2(uy, ux))) <= a.arc / 2 + 0.2) {
+          const res = damagePlayer(a.dmg, e.x, e.y, { source: e });
+          if (res === 'parry') e.atkState.parried = true;
+        }
+        slashFx(e.x, e.y, ux, uy, range, a.arc, PAL.verm3, PAL.amber3, 0.16, 2);
+        game.audio.sfx('swing');
+      } });
+    } else if (a.type === 'charge') {
+      const len = Math.min(a.range, d + 44);
+      const tx = clamp(e.x + ux * len, FLOOR.x0 + 20, FLOOR.x1 - 20);
+      const ty = clamp(e.y + uy * len, FLOOR.y0, FLOOR.y1);
+      const rdx = tx - e.x, rdy = ty - e.y;
+      const rl = Math.hypot(rdx, rdy) || 1;
+      e.atkState.charge = { ux: rdx / rl, uy: rdy / rl, len: rl, tx, ty };
+      addTelegraph({ shape: 'line', x: e.x, y: e.y, ax: rdx / rl, ay: rdy / rl, len: rl, width: a.width, dur: windup, style: 'danger', onFire: () => {
+        game.audio.sfx('dash');
+      } });
+    } else if (a.type === 'slam') {
+      const tx = clamp(p.x, FLOOR.x0 + 30, FLOOR.x1 - 30);
+      const ty = clamp(p.y, FLOOR.y0 + 10, FLOOR.y1 - 4);
+      e.atkState.slam = { tx, ty };
+      addTelegraph({ shape: 'circle', x: tx, y: ty, r: a.radius, dur: windup, style: 'danger', onFire: () => {
+        const cur = game.player;
+        if (dist(cur.x, cur.y, tx, ty) <= a.radius) {
+          const res = damagePlayer(a.dmg, tx, ty, { source: e });
+          if (res === 'parry') e.atkState.parried = true;
+        }
+        ringFx(tx, ty, 12, a.radius, PAL.verm3, 0.32, 4, 0.62);
+        burst(tx, ty - 8, { n: 16, kind: 'dust', cols: [PAL.steel2, PAL.steel1, PAL.petal2], speed: 200, dur: 0.55, vz: 40 });
+        if (game.settings.shake) game.shake = Math.min(10, game.shake + 6);
+        game.audio.sfx('heavyhit');
+      } });
+    } else if (a.type === 'proj') {
+      // One honest lane per shot, locked at wind-up. Step out of the lane.
+      const base = Math.atan2(uy, ux);
+      const n = a.count || 1;
+      const angles = [];
+      for (let i = 0; i < n; i++) angles.push(base + (n > 1 ? (i - (n - 1) / 2) * (a.spread / Math.max(1, (n - 1) / 2)) : 0));
+      for (const ang of angles) {
+        addTelegraph({ shape: 'line', x: e.x, y: e.y, ax: Math.cos(ang), ay: Math.sin(ang), len: 300, width: 16, dur: windup, style: a.proj.kind === 'ink' ? 'ink' : 'danger', onFire: () => {
+          spawnProj({ x: e.x + Math.cos(ang) * 18, y: e.y + Math.sin(ang) * 10 - 14, vx: Math.cos(ang) * a.proj.speed, vy: Math.sin(ang) * a.proj.speed * 0.7, r: a.proj.r, dmg: a.proj.dmg, team: 'enemy', kind: a.proj.kind });
+          game.audio.sfx(a.proj.kind === 'ink' ? 'cast' : 'heavy');
+        } });
+      }
+    }
+  }
+
+  function updateEnemy(e, dt) {
+    if (e.dead) {
+      e.deathT += dt;
+      e.x += e.kx * dt; e.y += e.ky * dt;
+      e.kx *= Math.exp(-7 * dt); e.ky *= Math.exp(-7 * dt);
+      return;
+    }
+    e.hitFlash = Math.max(0, e.hitFlash - dt);
+    if (e.markT > 0) e.markT -= dt;
+    if (e.slowT > 0) e.slowT -= dt;
+    if (e.shieldDown > 0) e.shieldDown -= dt;
+    const slowMul = e.slowT > 0 ? 0.55 : 1;
+    e.cd -= dt * slowMul;
+
+    // Knockback / knock-up.
+    if (e.kx || e.ky) {
+      e.x += e.kx * dt; e.y += e.ky * dt;
+      const k = Math.exp(-7 * dt);
+      e.kx *= k; e.ky *= k;
+      if (Math.abs(e.kx) < 2) e.kx = 0;
+      if (Math.abs(e.ky) < 2) e.ky = 0;
+    }
+    if (e.z > 0 || e.vz > 0) {
+      e.z += e.vz * dt;
+      e.vz -= 520 * dt;
+      if (e.z <= 0) { e.z = 0; e.vz = 0; }
+    }
+    clampFloor(e);
+
+    if (e.state === 'rise') {
+      e.rise -= dt;
+      if (e.rise <= 0) { e.state = 'chase'; e.rise = 0; e.t = 0; }
+      return;
+    }
+    if (e.staggerT > 0) {
+      e.staggerT -= dt;
+      e.state = 'stagger';
+      if (e.staggerT <= 0) { e.state = 'chase'; e.t = 0; e.cd = Math.max(e.cd, 0.25); }
+      return;
+    }
+
+    const p = game.player;
+    const dx = p.x - e.x, dy = p.y - e.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d, uy = dy / d;
+    const a = e.def.atk;
+
+    if (e.state === 'windup') {
+      e.t += dt;
+      e.face = ux < 0 ? -1 : 1;
+      if (!e.atkState.glinted && e.t >= a.windup * 0.55) {
+        e.atkState.glinted = true;
+        game.audio.sfx('warn');
+        burst(e.x, e.y - 30, { n: 2, kind: 'spark', cols: [PAL.amber4, PAL.paper], speed: 60, dur: 0.2 });
+      }
+      if (e.t >= a.windup) {
+        e.state = 'strike'; e.t = 0;
+        e.atkState.fired = true;
+        if (a.type === 'melee' || a.type === 'slam' || a.type === 'proj') e.atkState.lunge = a.lunge || 0;
+        if (a.type === 'charge') { e.atkState.sx = e.x; e.atkState.sy = e.y; e.atkState.hit = false; e.shieldDown = Math.max(e.shieldDown, 1.2); }
+      }
+      return;
+    }
+
+    if (e.state === 'strike') {
+      e.t += dt;
+      if (a.type === 'charge') {
+        const c = e.atkState.charge;
+        const k = clamp(e.t / a.strike, 0, 1);
+        e.x = lerp(e.atkState.sx, c.tx, k);
+        e.y = lerp(e.atkState.sy, c.ty, k);
+        if (!e.atkState.hit && dist(e.x, e.y, p.x, p.y) < e.r + p.r) {
+          const res = damagePlayer(a.dmg, e.x, e.y, { source: e });
+          e.atkState.hit = true;
+          if (res === 'parry') { e.atkState.parried = true; e.staggerT = 1.4; e.state = 'stagger'; e.t = 0; e.kx = 0; e.ky = 0; return; }
+        }
+        if (e.atkState.parried) { e.state = 'stagger'; e.t = 0; return; }
+      } else if (a.type === 'melee' && e.atkState.lunge && !e.atkState.parried) {
+        const l = a.lunge * Math.exp(-5 * e.t);
+        e.x += ux * l * dt; e.y += uy * l * dt * 0.8;
+      }
+      if (e.t >= a.strike) {
+        e.state = 'recover'; e.t = 0;
+        if (e.def.shield) e.shieldDown = Math.max(e.shieldDown, a.recover + 0.5);
+      }
+      return;
+    }
+
+    if (e.state === 'recover') {
+      e.t += dt;
+      if (e.t >= a.recover) {
+        e.state = 'chase'; e.t = 0;
+        const c = a.cd;
+        e.cd = (c[0] + game.rand() * (c[1] - c[0])) * (e.def.ranged ? 1 : 1);
+      }
+      return;
+    }
+
+    // chase
+    let mx = 0, my = 0;
+    if (e.def.ranged) {
+      const [minD, maxD] = e.def.standoff;
+      if (d < minD) { mx = -ux; my = -uy; }
+      else if (d > maxD) { mx = ux; my = uy; }
+      else { mx = -uy * 0.35 * (e.face || 1); my = ux * 0.35; }
+      if (e.kind === 'chochin' && d < 70) { mx = -ux; my = -uy; }
+    } else {
+      const want = a.type === 'slam' ? 120 : (a.type === 'charge' ? 150 : 52);
+      if (d > want) { mx = ux; my = uy; }
+      else if (d < want * 0.6) { mx = -ux * 0.5; my = -uy * 0.5; }
+    }
+    // Separation from other bodies.
+    let sx = 0, sy = 0;
+    for (const o of game.enemies) {
+      if (o === e || o.dead || o.state === 'rise') continue;
+      const ddx = e.x - o.x, ddy = e.y - o.y;
+      const dd = Math.hypot(ddx, ddy);
+      const min = e.r + o.r + 4;
+      if (dd < min && dd > 0.01) { const push = (min - dd) / min; sx += (ddx / dd) * push; sy += (ddy / dd) * push; }
+    }
+    const speed = e.def.speed * slowMul;
+    e.x += (mx * speed + sx * speed * 2.2) * dt;
+    e.y += (my * speed * 0.72 + sy * speed * 1.9) * dt;
+    clampFloor(e);
+    if (Math.abs(mx) > 0.2) e.face = mx < 0 ? -1 : 1;
+
+    // Decide to attack.
+    if (e.cd <= 0 && e.state === 'chase' && p && !p.dead) {
+      let inRange = false;
+      if (a.type === 'slam') inRange = d < 190;
+      else if (a.type === 'charge') inRange = d < 235 && d > 30;
+      else if (a.type === 'proj') inRange = d < 320;
+      else inRange = d < 128;
+      if (inRange && enemyToken(e)) startEnemyWindup(e);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Bosses
+  // -------------------------------------------------------------------------
+
+  function addTelegraph(t) {
+    t.t = 0; t.fired = false;
+    game.telegraphs.push(t);
+    return t;
+  }
+
+  function telegraphLine(b, ax, ay, len, width, dur, style, onFire) {
+    addTelegraph({ shape: 'line', x: b.x, y: b.y, ax, ay, len, width, dur, style, onFire });
+  }
+  function telegraphCircle(x, y, r, dur, style, onFire) {
+    addTelegraph({ shape: 'circle', x, y, r, dur, style, onFire });
+  }
+
+  function bossAim(b) {
+    const p = game.player;
+    const dx = p.x - b.x, dy = p.y - b.y;
+    const d = Math.hypot(dx, dy) || 1;
+    return { dx: dx / d, dy: dy / d, d, ang: Math.atan2(dy, dx) };
+  }
+
+  function bossHit(b, dmg, sx, sy, opts = {}) {
+    const res = damagePlayer(dmg, sx ?? b.x, sy ?? b.y, { source: b, ...opts });
+    return res;
+  }
+
+  function updateBoss(b, dt) {
+    if (!b) return;
+    if (b.dead) {
+      b.deathT += dt;
+      b.x += b.kx * dt; b.y += b.ky * dt;
+      b.kx *= Math.exp(-6 * dt); b.ky *= Math.exp(-6 * dt);
+      return;
+    }
+    b.hitFlash = Math.max(0, b.hitFlash - dt);
+    if (b.markT > 0) b.markT -= dt;
+    if (b.invuln > 0) b.invuln -= dt;
+    if (b.stunT > 0) b.stunT -= dt;
+    if (b.busy > 0) b.busy -= dt;
+    if (b.cd > 0) b.cd -= dt;
+    if (b.stanceCd > 0) b.stanceCd -= dt;
+    const p = game.player;
+    if (b.kx || b.ky) {
+      b.x += b.kx * dt; b.y += b.ky * dt;
+      const k = Math.exp(-8 * dt); b.kx *= k; b.ky *= k;
+    }
+    if (b.dashT > 0) {
+      b.dashT -= dt;
+      const k = clamp(1 - b.dashT / 0.22, 0, 1);
+      const kx = lerp(b.dashFromX, b.dashToX, k), ky = lerp(b.dashFromY, b.dashToY, k);
+      b.x = kx; b.y = ky;
+      if (!b.dashHit && dist(b.x, b.y, p.x, p.y) < b.r + p.r + 8) {
+        b.dashHit = true;
+        bossHit(b, 2, b.x, b.y);
+      }
+      return;
+    }
+    clampFloor(b);
+
+    if (b.state === 'transition') {
+      b.t += dt;
+      if (b.t >= 1.35) {
+        b.state = 'idle'; b.phase = 1; b.busy = 0.5; b.cd = 0.5; b.cycle = 0; b.stanceCd = Math.min(b.stanceCd, 1.6);
+        game.audio.sfx('roar');
+      }
+      return;
+    }
+    if (b.state === 'dead') return;
+
+    const aim = bossAim(b);
+    if (Math.abs(aim.dx) > 0.05) b.face = aim.dx < 0 ? -1 : 1;
+
+    if (b.bossId === 'bell_widow') updateBellWidow(b, dt, aim);
+    else if (b.bossId === 'ink_crane') updateInkCrane(b, dt, aim);
+    else updateMirrorThief(b, dt, aim);
+  }
+
+  function bossTryAttack(b) {
+    if (b.busy > 0 || b.cd > 0 || b.stunT > 0 || b.phase === -1) return false;
+    return true;
+  }
+
+  // --- Boss 1: Bell Widow ---------------------------------------------------
+  function updateBellWidow(b, dt, aim) {
+    const p = game.player;
+    // Drift toward the keeper, keeping a duelling distance.
+    const want = b.phase ? 110 : 130;
+    let mx = 0, my = 0;
+    if (aim.d > want + 12) { mx = aim.dx; my = aim.dy; }
+    else if (aim.d < want - 30) { mx = -aim.dx; my = -aim.dy; }
+    if (b.state === 'idle' && b.busy <= 0) {
+      b.x += mx * (b.phase ? 54 : 40) * dt;
+      b.y += my * 30 * dt;
+    }
+    if (!bossTryAttack(b)) return;
+    const P2 = b.phase === 1;
+    const seq = P2 ? ['swing', 'charge', 'toll', 'toss', 'swing', 'charge', 'toll'] : ['swing', 'toll', 'toss', 'swing', 'toss'];
+    let pick = seq[b.cycle % seq.length];
+    // If the keeper is right on top, swing; if very far, toss.
+    if (aim.d < 70) pick = 'swing';
+    else if (aim.d > 230 && pick === 'charge') pick = 'toss';
+    b.cycle++;
+    const a = telegraphCircle, ln = telegraphLine;
+    const speedUp = P2 ? 0.86 : 1;
+
+    if (pick === 'swing') {
+      b.busy = 0.98 * speedUp; b.cd = 0.32 * speedUp;
+      const ux = aim.dx, uy = aim.dy;
+      addTelegraph({ shape: 'arc', x: b.x, y: b.y, ax: ux, ay: uy, range: 104, arc: 2.1, dur: 0.62 * speedUp, style: 'gold', onFire: () => {
+        const cur = game.player;
+        const ddx = cur.x - b.x, ddy = cur.y - b.y;
+        const dd = Math.hypot(ddx, ddy);
+        if (dd <= 104 + cur.r && Math.abs(angleDiff(Math.atan2(ddy, ddx), Math.atan2(uy, ux))) <= 1.05 + 0.22) {
+          bossHit(b, 2, b.x, b.y);
+        }
+        slashFx(b.x, b.y - 4, ux, uy, 104, 2.1, PAL.amber3, PAL.paper, 0.22, 4);
+        game.audio.sfx('heavy');
+        if (game.settings.shake) game.shake = Math.min(9, game.shake + 4);
+      } });
+    } else if (pick === 'toll') {
+      b.busy = 1.35 * speedUp; b.cd = 0.4 * speedUp;
+      addTelegraph({ shape: 'circle', x: b.x, y: b.y, r: 26, dur: 0.5 * speedUp, style: 'gold', onFire: () => {
+        game.audio.sfx('bell');
+        ringFx(b.x, b.y - 16, 26, 220, PAL.amber3, 0.9, 4, 0.62);
+        addEnemyRing(b, b.x, b.y, 34, 236, 0.78, 1, PAL.amber3, 0.52);
+        if (P2) addEnemyRing(b, b.x, b.y, 34, 236, 0.62, 1, PAL.verm3, 1.15);
+        if (game.settings.shake) game.shake = Math.min(8, game.shake + 3);
+      } });
+    } else if (pick === 'toss') {
+      b.busy = 1.0 * speedUp; b.cd = 0.35 * speedUp;
+      const tx = clamp(p.x, FLOOR.x0 + 20, FLOOR.x1 - 20);
+      const ty = clamp(p.y, FLOOR.y0 + 8, FLOOR.y1 - 6);
+      telegraphCircle(tx, ty, 58, 0.74 * speedUp, 'gold', () => {
+        const cur = game.player;
+        if (dist(cur.x, cur.y, tx, ty) <= 58) bossHit(b, 2, tx, ty);
+        ringFx(tx, ty, 10, 64, PAL.amber3, 0.34, 4, 0.62);
+        burst(tx, ty - 8, { n: 14, kind: 'ember', cols: [PAL.amber3, PAL.amber4, PAL.verm3], speed: 220, dur: 0.5 });
+        game.audio.sfx('heavyhit');
+        if (game.settings.shake) game.shake = Math.min(10, game.shake + 5);
+      });
+    } else if (pick === 'charge') {
+      b.busy = 1.12 * speedUp; b.cd = 0.35 * speedUp;
+      const len = Math.min(196, aim.d + 60);
+      const ux = aim.dx, uy = aim.dy;
+      telegraphLine(b, ux, uy, len, 48, 0.58 * speedUp, 'gold', () => {
+        b.dashFromX = b.x; b.dashFromY = b.y;
+        b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 24, FLOOR.x1 - 24);
+        b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 10, FLOOR.y1 - 6);
+        b.dashT = 0.22; b.dashHit = false;
+        game.audio.sfx('dash');
+        burst(b.x, b.y - 20, { n: 10, kind: 'ember', cols: [PAL.amber3, PAL.verm3], speed: 180, dur: 0.35 });
+      });
+    }
+  }
+
+  function addEnemyRing(b, x, y, r0, r1, dur, dmg, color, startDelay = 0) {
+    game.rings.push({ x, y, r: r0, r0, r1, t: -startDelay, dur, dmg, color, width: 12, hit: false, source: b, kind: 'ring' });
+  }
+
+  // --- Boss 2: Ink Crane ----------------------------------------------------
+  function updateInkCrane(b, dt, aim) {
+    const p = game.player;
+    const P2 = b.phase === 1;
+    const flyY = 16;
+    b.driftT -= dt;
+    if (b.driftT <= 0) {
+      b.driftT = P2 ? 1.5 : 2.0;
+      // Pick a hover point in the upper-middle of the court.
+      const r = game.rand();
+      b.targetX = 170 + r * 300;
+      b.targetY = 218 + game.rand() * 40;
+    }
+    if (b.state === 'idle' && b.busy <= 0) {
+      const dx = b.targetX - b.x, dy = b.targetY - b.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const sp = P2 ? 120 : 86;
+      if (d > 4) { b.x += (dx / d) * Math.min(d, sp * dt); b.y += (dy / d) * Math.min(d, sp * dt * 0.6); }
+    }
+    if (!bossTryAttack(b)) return;
+    const speedUp = P2 ? 0.84 : 1;
+    const seq = P2 ? ['sweep', 'dive', 'storm', 'feathers', 'sweep', 'dive', 'storm'] : ['sweep', 'dive', 'feathers', 'sweep', 'dive'];
+    const pick = seq[b.cycle % seq.length];
+    b.cycle++;
+
+    if (pick === 'sweep') {
+      b.busy = 0.95 * speedUp; b.cd = 0.35 * speedUp;
+      const ux = aim.dx, uy = aim.dy;
+      const base = Math.atan2(uy, ux);
+      const angles = P2 ? [-0.34, 0, 0.34] : [-0.2, 0.2];
+      for (const off of angles) {
+        const ang = base + off;
+        telegraphLine(b, Math.cos(ang), Math.sin(ang), 300, 22, 0.58 * speedUp, 'ink', () => {
+          spawnProj({ x: b.x + Math.cos(ang) * 20, y: b.y + Math.sin(ang) * 12, vx: Math.cos(ang) * 240, vy: Math.sin(ang) * 240 * 0.75, r: 12, dmg: 1, team: 'enemy', kind: 'wave', color: PAL.steel2 });
+        });
+      }
+      later(0.42 * speedUp, () => game.audio.sfx('cast'));
+    } else if (pick === 'dive') {
+      b.busy = 1.35 * speedUp; b.cd = 0.4 * speedUp;
+      const tx = clamp(p.x, FLOOR.x0 + 20, FLOOR.x1 - 20);
+      const ty = clamp(p.y, FLOOR.y0 + 6, FLOOR.y1 - 4);
+      const dx = tx - b.x, dy = ty - b.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d, uy = dy / d;
+      const len = Math.min(310, d + 40);
+      telegraphLine(b, ux, uy, len, 56, 0.72 * speedUp, 'ink', () => {
+        b.dashFromX = b.x; b.dashFromY = b.y;
+        b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 24, FLOOR.x1 - 24);
+        b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 6, FLOOR.y1 - 10);
+        b.dashT = 0.24; b.dashHit = false;
+        slashFx(b.x, b.y, ux, uy, len, 1.2, PAL.fox3, PAL.steel4, 0.24, 4);
+        game.audio.sfx('heavy');
+        // Ink puddle where it lands.
+        later(0.24, () => {
+          addZone({ x: b.dashToX, y: b.dashToY, r: 44, dmg: 1, team: 'enemy', dur: 2.6, tick: 0.8, kind: 'inkpool' });
+          burst(b.dashToX, b.dashToY - 6, { n: 14, kind: 'dust', cols: [PAL.ink1, PAL.steel1, PAL.fox2], speed: 170, dur: 0.5 });
+        });
+      });
+    } else if (pick === 'feathers') {
+      b.busy = 0.95 * speedUp; b.cd = 0.4 * speedUp;
+      const base = aim.ang;
+      for (let i = 0; i < 5; i++) {
+        const ang = base + (i - 2) * 0.2;
+        later(0.34 * speedUp, () => {
+          spawnProj({ x: b.x + Math.cos(ang) * 16, y: b.y + Math.sin(ang) * 10 - 8, vx: Math.cos(ang) * 290, vy: Math.sin(ang) * 290 * 0.72, r: 7, dmg: 1, team: 'enemy', kind: 'feather', color: PAL.steel3 });
+        });
+      }
+      addTelegraph({ shape: 'arc', x: b.x, y: b.y, ax: aim.dx, ay: aim.dy, range: 110, arc: 1.4, dur: 0.5 * speedUp, style: 'ink', onFire: () => game.audio.sfx('swing') });
+    } else if (pick === 'storm') {
+      b.busy = 1.85 * speedUp; b.cd = 0.45 * speedUp;
+      const spots = [];
+      spots.push([p.x, p.y]);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * TAU + game.rand();
+        spots.push([clamp(p.x + Math.cos(a) * (70 + game.rand() * 70), FLOOR.x0 + 24, FLOOR.x1 - 24), clamp(p.y + Math.sin(a) * (40 + game.rand() * 36), FLOOR.y0 + 6, FLOOR.y1 - 6)]);
+      }
+      spots.forEach(([x, y], i) => {
+        telegraphCircle(x, y, 36, (0.66 + i * 0.07) * speedUp, 'ink', () => {
+          const cur = game.player;
+          if (dist(cur.x, cur.y, x, y) <= 36) bossHit(b, 1, x, y);
+          ringFx(x, y, 6, 40, PAL.fox3, 0.25, 3, 0.62);
+          burst(x, y - 6, { n: 7, kind: 'ink', cols: [PAL.ink1, PAL.fox2, PAL.steel2], speed: 150, dur: 0.4 });
+        });
+      });
+    }
+    // Keep the crane's drawn body a little above the floor while "flying".
+    b.y = clamp(b.y, FLOOR.y0 - 10, FLOOR.y1 - 4);
+  }
+
+  // --- Boss 3: Mirror Thief -------------------------------------------------
+  function updateMirrorThief(b, dt, aim) {
+    const p = game.player;
+    const P2 = b.phase === 1;
+    if (b.stance > 0) {
+      b.stance -= dt;
+      if (b.stance <= 0) {
+        // Nobody took the bait: the mirror spits blades.
+        b.busy = Math.max(b.busy, 0.35);
+        const base = Math.atan2(p.y - b.y, p.x - b.x);
+        for (const off of [-0.3, 0, 0.3]) {
+          const ang = base + off;
+          spawnProj({ x: b.x + Math.cos(ang) * 18, y: b.y + Math.sin(ang) * 10 - 12, vx: Math.cos(ang) * 280, vy: Math.sin(ang) * 280 * 0.72, r: 8, dmg: 1, team: 'enemy', kind: 'blade', color: PAL.petal3 });
+        }
+        game.audio.sfx('swing2');
+        ringFx(b.x, b.y - 20, 16, 56, PAL.petal3, 0.25, 2, 0.7);
+      }
+      return;
+    }
+    // Drift toward the keeper like a duelist.
+    const want = 96;
+    if (b.state === 'idle' && b.busy <= 0) {
+      if (aim.d > want + 14) { b.x += aim.dx * 92 * dt; b.y += aim.dy * 66 * dt; }
+      else if (aim.d < 54) { b.x -= aim.dx * 70 * dt; b.y -= aim.dy * 50 * dt; }
+    }
+    if (!bossTryAttack(b)) return;
+    const speedUp = P2 ? 0.82 : 1;
+    const seq = P2 ? ['dash', 'stance', 'rain', 'dash', 'twin', 'stance', 'dash'] : ['dash', 'stance', 'dash', 'stance'];
+    let pick = seq[b.cycle % seq.length];
+    if (pick === 'stance' && b.stanceCd > 0) pick = aim.d > 110 ? 'dash' : 'dash';
+    b.cycle++;
+
+    if (pick === 'dash') {
+      b.busy = 0.92 * speedUp; b.cd = 0.35 * speedUp;
+      const ux = aim.dx, uy = aim.dy;
+      const len = Math.min(206, aim.d + 70);
+      telegraphLine(b, ux, uy, len, 46, 0.5 * speedUp, 'danger', () => {
+        b.dashFromX = b.x; b.dashFromY = b.y;
+        b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 22, FLOOR.x1 - 22);
+        b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 6, FLOOR.y1 - 6);
+        b.dashT = 0.2; b.dashHit = false;
+        slashFx(b.x, b.y - 4, ux, uy, len, 1.2, PAL.petal3, PAL.paper, 0.22, 4);
+        game.audio.sfx('swing2');
+      });
+    } else if (pick === 'stance') {
+      b.busy = 1.15 * speedUp; b.cd = 0.35 * speedUp; b.stanceCd = P2 ? 3.0 : 4.2;
+      b.stance = 0.85 * speedUp;
+      b.cycle++;
+      game.audio.sfx('cast');
+      ringFx(b.x, b.y - 22, 14, 58, PAL.steel3, 0.3, 3, 0.75);
+      addTelegraph({ shape: 'circle', x: b.x, y: b.y, r: 44, dur: 0.62 * speedUp, style: 'mirror', onFire: () => {} });
+    } else if (pick === 'rain') {
+      b.busy = 1.8 * speedUp; b.cd = 0.45 * speedUp;
+      const spots = [[p.x, p.y]];
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * TAU + 0.4;
+        spots.push([clamp(p.x + Math.cos(a) * 96, FLOOR.x0 + 24, FLOOR.x1 - 24), clamp(p.y + Math.sin(a) * 50, FLOOR.y0 + 6, FLOOR.y1 - 6)]);
+      }
+      spots.forEach(([x, y], i) => {
+        telegraphCircle(x, y, 34, (0.62 + i * 0.08) * speedUp, 'danger', () => {
+          const cur = game.player;
+          if (dist(cur.x, cur.y, x, y) <= 34) bossHit(b, 1, x, y);
+          slashFx(x, y, 0.2, 1, 46, 1.2, PAL.petal3, PAL.steel4, 0.2, 3);
+          ringFx(x, y, 6, 38, PAL.steel3, 0.24, 2, 0.62);
+        });
+      });
+    } else if (pick === 'twin') {
+      b.busy = 1.15 * speedUp; b.cd = 0.4 * speedUp;
+      for (const s of [-1, 1]) {
+        const ang = aim.ang + s * 0.62;
+        const ux = Math.cos(ang), uy = Math.sin(ang);
+        telegraphLine(b, ux, uy, 250, 42, 0.55 * speedUp, 'danger', () => {
+          // Slash the whole line once.
+          const cur = game.player;
+          const pr = pointSeg(cur.x, cur.y, b.x, b.y, b.x + ux * 250, b.y + uy * 250);
+          if (pr.d < 24 + cur.r) bossHit(b, 2, cur.x - ux * 20, cur.y - uy * 20);
+          slashFx(b.x, b.y - 4, ux, uy, 250, 0.7, PAL.petal3, PAL.paper, 0.22, 4);
+          game.audio.sfx('heavy');
+        });
+      }
+    }
+  }
+
+  function damageBoss(b, dmg, opts = {}) {
+    const p = game.player;
+    if (b.dead || b.invuln > 0 || b.state === 'transition') return 'none';
+    // Mirror Thief's stance counters a greedy swing.
+    if (b.bossId === 'mirror_thief' && b.stance > 0.08 && !opts.unblockable) {
+      b.stance = 0;
+      b.busy = 0.55;
+      b.markT = 0;
+      game.audio.sfx('parry');
+      game.hitstop = Math.max(game.hitstop, 0.09);
+      game.slowmo = Math.max(game.slowmo, 0.16);
+      ringFx(b.x, b.y - 22, 12, 64, PAL.petal3, 0.28, 3, 0.8);
+      addText(b.x, b.y - 86, 'MIRRORED', PAL.petal3, 2);
+      burst(b.x, b.y - 28, { n: 12, kind: 'spark', cols: [PAL.petal3, PAL.paper, PAL.steel3], speed: 230, dur: 0.4 });
+      if (p.inv <= 0 && p.state !== 'dash' && p.state !== 'flip') {
+        p.hp -= 1; p.inv = 0.8; p.hurtT = 0.22; p.state = 'hurt'; p.stateT = 0; p.atk = null; p.hitFlash = 0.14;
+        if (game.settings.shake) game.shake = Math.min(10, game.shake + 5);
+        addText(p.x, p.y - 70, '-1', PAL.verm4, 2);
+        burst(p.x, p.y - 26, { n: 8, kind: 'petal', cols: [PAL.petal3, PAL.petal2], speed: 180, dur: 0.45 });
+        if (p.hp <= 0) killPlayer();
+      }
+      // Hop back out of range.
+      const dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy) || 1;
+      b.dashFromX = b.x; b.dashFromY = b.y;
+      b.dashToX = clamp(b.x + (dx / d) * 90, FLOOR.x0 + 24, FLOOR.x1 - 24);
+      b.dashToY = clamp(b.y + (dy / d) * 60, FLOOR.y0 + 10, FLOOR.y1 - 8);
+      b.dashT = 0.2; b.dashHit = true;
+      return 'blocked';
+    }
+
+    b.hp -= dmg;
+    b.hitFlash = 0.12;
+    b.markT = opts.mark ? 1.6 : Math.max(b.markT || 0, 0.15);
+    const kb = opts.kb ?? 80;
+    b.kx += (opts.dirX ?? 0) * kb * (b.bossId === 'ink_crane' ? 0.9 : 0.22);
+    b.ky += (opts.dirY ?? 0) * kb * 0.2;
+    game.player.bloom = Math.min(100, game.player.bloom + (opts.bloom ?? 5));
+    game.hitstop = Math.max(game.hitstop, opts.heavy ? 0.065 : 0.04);
+    if (game.settings.shake) game.shake = Math.min(9, game.shake + (opts.heavy ? 4 : 2));
+    game.audio.sfx(opts.heavy ? 'heavyhit' : 'hit');
+    burst(b.x, b.y - (b.bossId === 'ink_crane' ? 34 : 40), { n: opts.heavy ? 12 : 6, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: opts.heavy ? 260 : 170, dur: 0.35, vz: 60 });
+    addText(b.x + (game.rand() - 0.5) * 24, b.y - (b.bossId === 'ink_crane' ? 82 : 88), String(dmg), opts.heavy ? PAL.amber4 : PAL.paper, opts.heavy ? 2 : 1);
+
+    if (b.phase === 0 && b.hp <= b.maxHp * 0.5 && b.hp > 0) {
+      b.hp = Math.max(1, b.hp);
+      b.state = 'transition'; b.t = 0; b.invuln = 1.5; b.busy = 1.7; b.cd = 0.6; b.stance = 0;
+      game.hitstop = 0.1; game.slowmo = 0.4;
+      game.flash = 0.5; game.flashCol = b.bossId === 'ink_crane' ? PAL.fox3 : PAL.verm4;
+      if (game.settings.shake) game.shake = 12;
+      game.audio.sfx('phase');
+      ringFx(b.x, b.y - 24, 20, 190, PAL.petal3, 0.65, 5, 0.62);
+      burst(b.x, b.y - 36, { n: 30, kind: 'petal', cols: b.bossId === 'ink_crane' ? [PAL.fox3, PAL.steel3, PAL.ink1] : [PAL.petal3, PAL.verm3, PAL.amber3], speed: 320, dur: 0.9, vz: 110 });
+      addText(b.x, b.y - 110, b.bossId === 'ink_crane' ? 'INK STORM' : 'THE BELL RINGS DEEPER', b.bossId === 'ink_crane' ? PAL.fox3 : PAL.verm4, 1);
+      if (b.bossId === 'bell_widow') {
+        spawnEnemy('chochin', 120, 278, 0.5);
+        spawnEnemy('chochin', 520, 278, 0.7);
+      }
+      if (b.bossId === 'ink_crane') later(0.9, () => { b.x = 320; b.y = 214; ringFx(b.x, b.y - 20, 10, 90, PAL.fox3, 0.4, 3, 0.62); });
+      return 'transition';
+    }
+
+    if (b.hp <= 0) {
+      b.hp = 0; b.dead = true; b.deathT = 0; b.state = 'dead';
+      b.stance = 0; b.invuln = 99;
+      game.slowmo = 0.9; game.hitstop = 0.14;
+      if (game.settings.shake) game.shake = 14;
+      game.flash = 0.55; game.flashCol = PAL.paper;
+      game.audio.sfx('roar');
+      game.audio.sfx('die');
+      burst(b.x, b.y - 34, { n: 46, kind: 'petal', cols: b.bossId === 'ink_crane' ? [PAL.fox3, PAL.fox4, PAL.steel3, PAL.ink1] : b.bossId === 'mirror_thief' ? [PAL.petal3, PAL.steel3, PAL.verm3, PAL.paper] : [PAL.amber3, PAL.amber4, PAL.verm3, PAL.paper], speed: 360, dur: 1.2, vz: 140 });
+      ringFx(b.x, b.y - 20, 20, 240, PAL.petal3, 0.8, 5, 0.62);
+      // Clear pressure so the death beat belongs to the player.
+      game.telegraphs = [];
+      game.projectiles = [];
+      game.rings = [];
+      for (const e of game.enemies) if (!e.dead) killEnemy(e, 0, 0, false);
+      game.clearedT = 0;
+      game.awaitingClear = true;
+    }
+    return 'hit';
+  }
+
+  // -------------------------------------------------------------------------
+  // Projectiles, zones, rings, telegraphs
+  // -------------------------------------------------------------------------
+
+  function spawnProj(o) {
+    game.projectiles.push({
+      x: o.x, y: o.y, vx: o.vx, vy: o.vy, r: o.r || 8, dmg: o.dmg || 1, team: o.team || 'enemy',
+      kind: o.kind || 'ember', pierce: o.pierce ?? 1, life: o.life ?? 4, t: 0, hit: new Set(),
+      slowT: o.slowT || 0, color: o.color || null, deflectCd: 0,
+    });
+  }
+
+  function updateProjectiles(dt) {
+    const p = game.player;
+    for (let i = game.projectiles.length - 1; i >= 0; i--) {
+      const pr = game.projectiles[i];
+      pr.t += dt;
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+      if (pr.kind === 'feather' || pr.kind === 'blade') pr.vy += 0; // flies flat across the floor
+      if (pr.t > pr.life || pr.x < -30 || pr.x > W + 30 || pr.y < 130 || pr.y > H + 30) {
+        game.projectiles.splice(i, 1); continue;
+      }
+      if (pr.team === 'enemy') {
+        if (pr.deflectCd > 0) pr.deflectCd -= dt;
+        if (p && !p.dead && dist(pr.x, pr.y, p.x, p.y) < pr.r + p.r) {
+          const res = damagePlayer(pr.dmg, pr.x - pr.vx * 0.05, pr.y - pr.vy * 0.05, { parryable: true });
+          if (res === 'parry') {
+            pr.team = 'player'; pr.vx *= -1.7; pr.vy *= -1.7; pr.dmg *= 2; pr.hit = new Set(); pr.life = Math.max(pr.life, pr.t + 1.5);
+            continue;
+          }
+          if (res !== 'none') {
+            burst(pr.x, pr.y - 8, { n: 8, kind: pr.kind === 'ink' || pr.kind === 'wave' ? 'ink' : 'spark', cols: [PAL.amber3, PAL.amber4, PAL.steel3], speed: 150, dur: 0.35 });
+            game.projectiles.splice(i, 1); continue;
+          }
+        }
+      } else {
+        for (const t of targets()) {
+          if (pr.hit.has(t)) continue;
+          if (dist(pr.x, pr.y, t.x, t.y) < pr.r + t.r) {
+            pr.hit.add(t);
+            dealHit(t, pr.dmg, { poise: 1, kb: 90, dirX: pr.vx / (Math.hypot(pr.vx, pr.vy) || 1), dirY: pr.vy / (Math.hypot(pr.vx, pr.vy) || 1), skill: pr.kind === 'tide' || pr.kind === 'blade', bloom: 4 });
+            if (pr.slowT && t.isBoss === false) t.slowT = Math.max(t.slowT || 0, pr.slowT);
+            if (pr.slowT && t.isBoss) t.slowT = Math.max(t.slowT || 0, pr.slowT);
+            if (pr.kind === 'tide') pr.slowT = 1.6;
+            pr.pierce -= 1;
+            burst(pr.x, pr.y - 8, { n: 5, kind: pr.kind === 'blade' ? 'petal' : 'ink', cols: [PAL.steel3, PAL.fox3, PAL.petal3], speed: 140, dur: 0.3 });
+            if (pr.pierce <= 0) { game.projectiles.splice(i, 1); break; }
+          }
+        }
+      }
+    }
+  }
+
+  function addZone(z) {
+    game.zones.push({ x: z.x, y: z.y, r: z.r || 30, dmg: z.dmg || 5, team: z.team || 'enemy', dur: z.dur || 2, tick: z.tick || 0.5, t: 0, next: 0, kind: z.kind || 'ink', oneShot: Boolean(z.oneShot), stun: z.stun || 0, onDone: z.onDone || null, hit: new Set(), color: z.color || null });
+  }
+
+  function updateZones(dt) {
+    const p = game.player;
+    for (let i = game.zones.length - 1; i >= 0; i--) {
+      const z = game.zones[i];
+      z.t += dt;
+      if (z.oneShot) {
+        if (!z.done && z.t >= 0.3) {
+          z.done = true;
+          if (z.onDone) z.onDone();
+          game.audio.sfx('bell');
+          ringFx(z.x, z.y, 20, z.r, PAL.amber3, 0.35, 4, 0.62);
+          for (const t of targets()) if (dist(t.x, t.y, z.x, z.y) <= z.r + t.r) {
+            dealHit(t, z.dmg, { poise: 2, kb: 60, skill: true, dirX: 0, dirY: 0 });
+            if (!t.dead) {
+              if (t.isBoss) { t.stunT = Math.max(t.stunT || 0, z.stun * 0.75); t.busy = Math.max(t.busy || 0, 0.45); }
+              else { t.staggerT = Math.max(t.staggerT || 0, z.stun); t.state = 'stagger'; t.t = 0; }
+              t.markT = 1.6;
+            }
+          }
+        }
+        if (z.t >= z.dur) game.zones.splice(i, 1);
+        continue;
+      }
+      if (z.t >= z.next) {
+        z.next += z.tick;
+        if (z.team === 'enemy') {
+          if (p && !p.dead && dist(p.x, p.y, z.x, z.y) < z.r && p.inv <= 0 && !(p.state === 'dash' && p.stateT >= 0.015 && p.stateT <= 0.115)) {
+            // Zones are floor hazards: not parryable.
+            damagePlayer(z.dmg, z.x, z.y, { parryable: false, unblockable: false });
+          }
+          if (z.kind === 'inkpool') {
+            burst(z.x + (game.rand() - 0.5) * z.r * 1.2, z.y + (game.rand() - 0.5) * z.r * 0.5, { n: 2, kind: 'ink', cols: [PAL.ink1, PAL.fox2], speed: 30, dur: 0.5, vz: 30 });
+          }
+        } else {
+          for (const t of targets()) {
+            if (dist(t.x, t.y, z.x, z.y) <= z.r + t.r) {
+              dealHit(t, z.dmg, { poise: 1, kb: 40, skill: true, bloom: 3, dirX: 0, dirY: 0, heavy: false });
+            }
+          }
+        }
+      }
+      if (z.t >= z.dur) game.zones.splice(i, 1);
+    }
+  }
+
+  function updateRings(dt) {
+    const p = game.player;
+    for (let i = game.rings.length - 1; i >= 0; i--) {
+      const r = game.rings[i];
+      r.t += dt;
+      if (r.t < 0) continue;
+      const k = clamp(r.t / r.dur, 0, 1);
+      r.r = lerp(r.r0, r.r1, 1 - Math.pow(1 - k, 1.6));
+      if (!r.hit && p && !p.dead) {
+        const d = dist(p.x, p.y, r.x, r.y);
+        if (Math.abs(d - r.r) <= r.width * 0.5 + p.r * 0.6) {
+          const res = damagePlayer(r.dmg, r.x, r.y, { source: r.source, parryable: true });
+          if (res !== 'none') r.hit = true;
+          if (res === 'parry') { r.life = 0; }
+        }
+      }
+      if (r.t >= r.dur) game.rings.splice(i, 1);
+    }
+    if (game.ringsV) {
+      for (let i = game.ringsV.length - 1; i >= 0; i--) {
+        const f = game.ringsV[i];
+        f.t += dt;
+        if (f.t >= f.dur) game.ringsV.splice(i, 1);
+      }
+    }
+  }
+
+  function updateTelegraphs(dt) {
+    for (let i = game.telegraphs.length - 1; i >= 0; i--) {
+      const t = game.telegraphs[i];
+      t.t += dt;
+      if (t.t >= t.dur) {
+        game.telegraphs.splice(i, 1);
+        if (!t.fired) { t.fired = true; if (t.onFire) t.onFire(); }
+      }
+    }
+  }
+
+  function updateTimers(dt) {
+    for (let i = game.timers.length - 1; i >= 0; i--) {
+      const t = game.timers[i];
+      t.t -= dt;
+      if (t.t <= 0) { game.timers.splice(i, 1); t.fn(); }
+    }
+  }
+
+  function updateTexts(dt) {
+    for (let i = game.texts.length - 1; i >= 0; i--) {
+      const t = game.texts[i];
+      t.t += dt; t.y += t.vy * dt; t.vy *= Math.exp(-2.5 * dt);
+      if (t.t >= t.dur) game.texts.splice(i, 1);
+    }
+  }
+
+  function updateParticles(dt) {
+    for (let i = game.particles.length - 1; i >= 0; i--) {
+      const q = game.particles[i];
+      q.t += dt;
+      if (q.t >= q.dur) { game.particles.splice(i, 1); continue; }
+      q.vz += q.g * dt;
+      q.z += q.vz * dt;
+      if (q.z < 0) { q.z = 0; q.vz = 0; q.vx *= 0.5; q.vy *= 0.5; }
+      const drag = Math.exp(-q.drag * dt);
+      q.vx *= drag; q.vy *= drag;
+      q.x += q.vx * dt + (q.wob ? Math.sin(q.t * 7 + q.ph) * q.wob * dt : 0);
+      q.y += q.vy * dt;
+      q.rot += q.spin * dt;
+    }
+    for (let i = game.slashes.length - 1; i >= 0; i--) {
+      const s = game.slashes[i];
+      s.t += dt;
+      if (s.t >= s.dur) game.slashes.splice(i, 1);
+    }
+    for (let i = game.afterimages.length - 1; i >= 0; i--) {
+      const a = game.afterimages[i];
+      a.t += dt;
+      if (a.t >= a.dur) game.afterimages.splice(i, 1);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Player update
+  // -------------------------------------------------------------------------
+
+  function updatePlayer(p, dt) {
+    if (p.dead) {
+      p.deadT += dt;
+      if (p.deadT >= 0.85 && !game.overlay) {
+        game.overlay = 'dead'; game.overlayCursor = 0;
+      }
+      return;
+    }
+    // Timers
+    p.inv = Math.max(0, p.inv - dt);
+    p.hitFlash = Math.max(0, p.hitFlash - dt);
+    p.parryCd = Math.max(0, p.parryCd - dt);
+    p.flipCd = Math.max(0, p.flipCd - dt);
+    p.parrySuccessT = Math.max(0, p.parrySuccessT - dt);
+    p.heartCd = Math.max(0, p.heartCd - dt);
+    p.shieldT = Math.max(0, p.shieldT - dt);
+    if (p.shieldT <= 0) p.shield = 0;
+    if (p.foxfireT > 0) p.foxfireT -= dt;
+    if (p.bloomT > 0) p.bloomT -= dt;
+    if (p.comboT > 0) { p.comboT -= dt; if (p.comboT <= 0) p.combo = 0; }
+    for (const id of Object.keys(p.cds)) if (p.cds[id] > 0) p.cds[id] = Math.max(0, p.cds[id] - dt);
+
+    // Dash charges recharge.
+    if (p.dashCharges < p.dashMax) {
+      p.dashRechargeT += dt * (p.bloomT > 0 ? 1.3 : 1);
+      const rc = dashRecharge();
+      if (p.dashRechargeT >= rc) {
+        p.dashRechargeT -= rc;
+        p.dashCharges = Math.min(p.dashMax, p.dashCharges + 1);
+        if (p.dashCharges < p.dashMax) p.dashRechargeT = 0;
+      }
+    } else p.dashRechargeT = 0;
+
+    bufferInputs(p);
+    // Bloom activation.
+    if (p.buf.bloom > 0 && p.bloom >= 100 && p.bloomT <= 0) {
+      consume(p, 'bloom');
+      p.bloom = 0; p.bloomT = 6;
+      game.slowmo = Math.max(game.slowmo, 0.25);
+      game.flash = Math.max(game.flash, 0.3); game.flashCol = PAL.petal3;
+      game.audio.sfx('phase');
+      ringFx(p.x, p.y - 20, 20, 160, PAL.petal3, 0.6, 5, 0.62);
+      burst(p.x, p.y - 26, { n: 26, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.petal2], speed: 300, dur: 0.9, vz: 100 });
+      addText(p.x, p.y - 86, 'BLOOM', PAL.petal4, 2);
+    }
+
+    const axRaw = (game.input.down('right') ? 1 : 0) - (game.input.down('left') ? 1 : 0);
+    const ayRaw = (game.input.down('down') ? 1 : 0) - (game.input.down('up') ? 1 : 0);
+    let ax = axRaw, ay = ayRaw;
+    const al = Math.hypot(ax, ay);
+    if (al > 1) { ax /= al; ay /= al; }
+    p.moving = Boolean(ax || ay);
+    p.moveT += dt;
+    if (p.moving) p.runT += dt;
+    else p.runT = 0;
+
+    // Global escape hatches that work in almost any state.
+    const canDash = p.buf.dash > 0 && p.dashCharges > 0 && p.state !== 'dash' && p.state !== 'hurt' && p.state !== 'flip';
+    if (canDash && (p.state !== 'attack' || (p.atk && p.atk.t >= 0.04))) {
+      // Dash cancels attacks from their first active beat and any recovery.
+      if (p.state === 'attack') { if (p.atk && p.atk.t >= p.atk.def.active[0] - 0.02) { startDash(p, ax || p.aimX, ay || p.aimY); return; } }
+      else if (p.state === 'charge' || p.state === 'cast' || p.state === 'idle' || (p.state === 'parry' && p.parrySuccessT <= 0)) {
+        startDash(p, ax || p.aimX, ay || p.aimY); return;
+      }
+    }
+
+    switch (p.state) {
+      case 'idle': {
+        // movement
+        if (p.moving) {
+          setAimFromMove(p, ax, ay);
+          p.vx += (ax * MOVE_SPEED - p.vx) * damp(18, dt);
+          p.vy += (ay * MOVE_SPEED * 0.82 - p.vy) * damp(18, dt);
+        } else {
+          const f = damp(16, dt);
+          p.vx += (0 - p.vx) * f; p.vy += (0 - p.vy) * f;
+        }
+        p.x += p.vx * dt; p.y += p.vy * dt;
+
+        if (tryCastBuffered(p, false)) break;
+        if (p.buf.heavy > 0) { startCharge(p); break; }
+        if (p.buf.light > 0) {
+          const idx = p.comboT > 0 ? (p.combo % 3) : 0;
+          startAttack(p, LIGHT[idx], p.moving ? ax : p.face, p.moving ? ay : 0);
+          consume(p, 'light');
+          break;
+        }
+        break;
+      }
+      case 'dash': {
+        p.stateT += dt; p.dashT += dt;
+        const sp = DASH_SPEED * (1 - 0.45 * (p.stateT / DASH_TIME));
+        p.x += p.dashDirX * sp * dt;
+        p.y += p.dashDirY * sp * dt * 0.72;
+        p.afterT -= dt;
+        if (p.afterT <= 0) {
+          p.afterT = 0.028;
+          game.afterimages.push({ spr: p.form === 'ink' ? 'hina_ink_idle' : 'hina_sakura_idle', x: p.x, y: p.y, t: 0, dur: 0.2, col: p.form === 'ink' ? PAL.fox3 : PAL.petal3, flip: p.face < 0 });
+        }
+        if (p.buf.light > 0 || p.buf.heavy > 0) {
+          p.dashBuf = p.buf.light > 0 ? 'light' : 'heavy';
+          consume(p, p.dashBuf === 'light' ? 'light' : 'heavy');
+        }
+        if (p.dashT >= DASH_TIME) {
+          p.state = 'idle'; p.stateT = 0;
+          if (p.dashBuf) {
+            const b = p.dashBuf; p.dashBuf = null;
+            startAttack(p, DASH_ATK, p.dashDirX, p.dashDirY);
+            consume(p, 'light'); consume(p, 'heavy');
+            void b;
+          }
+        }
+        break;
+      }
+      case 'attack': {
+        const a = p.atk;
+        if (!a) { p.state = 'idle'; break; }
+        const def = a.def;
+        a.t += dt;
+        // lunge during startup + active
+        if (a.t < def.active[1]) {
+          const l = def.lunge * (a.t < def.active[0] ? 1 : 0.35);
+          p.x += p.aimX * l * dt;
+          p.y += p.aimY * l * dt * 0.72;
+        }
+        const rm = reachMul();
+        const range = def.range * rm;
+        if (!a.fxDone && a.t >= def.active[0]) {
+          a.fxDone = true;
+          game.audio.sfx(def.sfx);
+          if (def.ring) {
+            ringFx(p.x, p.y, 20, range, PAL.steel4, 0.26, 4, 0.62);
+            slashFx(p.x, p.y, p.aimX, p.aimY, range, TAU, PAL.steel4, p.form === 'ink' ? PAL.fox3 : PAL.petal3, 0.2, 4);
+          } else {
+            slashFx(p.x, p.y, p.aimX, p.aimY, range, def.arc, p.form === 'ink' ? PAL.fox3 : PAL.steel4, p.form === 'ink' ? PAL.steel2 : PAL.petal3, 0.16, def.heavy ? 4 : 3);
+          }
+        }
+        if (a.t >= def.active[0] && a.t <= def.active[1]) {
+          // resolve once per enemy using the Set in a.hit; new enemies entering still get hit.
+          const hitNow = coneHit(p.x, p.y, p.aimX, p.aimY, range, def.arc, def.dmg * a.chargeMul, {
+            poise: def.poise, kb: def.kb, heavy: def.heavy, hitSet: a.hit, skill: def.name === 'cleave',
+          });
+          void hitNow;
+          // Twin Fang: the finisher also looses a blade wave.
+          if (def.name === 'light3' && hasSkill('twin-fang') && !a.waved) {
+            a.waved = true;
+            const lv = skillLvl('twin-fang');
+            spawnProj({ x: p.x + p.aimX * 30, y: p.y + p.aimY * 30 - 10, vx: p.aimX * 430, vy: p.aimY * 430 * 0.72, r: 20, dmg: 10 + 5 * (lv - 1), team: 'player', kind: 'blade', pierce: 99, life: 0.45, color: p.form === 'ink' ? PAL.fox3 : PAL.petal3 });
+          }
+        }
+        const activeEnd = def.active[1];
+        // Cancels / chains after the active frames.
+        if (a.t >= activeEnd - 0.015) {
+          if (tryCastBuffered(p, false)) break;
+          if (p.buf.flip > 0 && p.flipCd <= 0) { consume(p, 'flip'); if (startFlip(p)) break; }
+          if (p.buf.parry > 0 && p.parryCd <= 0) { consume(p, 'parry'); if (startParry(p)) break; }
+          if (p.buf.dash > 0 && p.dashCharges > 0) { consume(p, 'dash'); if (startDash(p, ax || p.aimX, ay || p.aimY)) break; }
+          if (p.buf.heavy > 0) { consume(p, 'heavy'); if (def.name === 'light1' || def.name === 'light2') { startHeavy(p); break; } }
+          if (p.buf.light > 0 && def.name !== 'dashatk' && def.name !== 'cleave') {
+            if (def.name === 'light1') { consume(p, 'light'); startAttack(p, LIGHT[1], p.aimX, p.aimY); break; }
+            if (def.name === 'light2') { consume(p, 'light'); startAttack(p, LIGHT[2], p.aimX, p.aimY); break; }
+            if (def.name === 'light3') { consume(p, 'light'); startAttack(p, HEAVY, p.aimX, p.aimY); break; }
+            if (def.name === 'heavy') { consume(p, 'light'); startAttack(p, LIGHT[0], p.aimX, p.aimY); break; }
+          }
+        }
+        if (a.t >= def.dur) { p.state = 'idle'; p.stateT = 0; p.atk = null; }
+        break;
+      }
+      case 'charge': {
+        p.stateT += dt; p.chargeT += dt;
+        if (p.moving) { p.vx += (ax * MOVE_SPEED * 0.45 - p.vx) * damp(14, dt); p.vy += (ay * MOVE_SPEED * 0.36 - p.vy) * damp(14, dt); }
+        else { p.vx += (0 - p.vx) * damp(18, dt); p.vy += (0 - p.vy) * damp(18, dt); }
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.moving) setAimFromMove(p, ax, ay);
+        if (p.chargeT > 0.06 && Math.floor(p.chargeT * 60) % 6 === 0) {
+          particle('spark', p.x + (game.rand() - 0.5) * 30, p.y - 10 - game.rand() * 30, { vx: (game.rand() - 0.5) * 30, vy: -30 - game.rand() * 40, z: 20 + game.rand() * 20, dur: 0.3, col: p.chargeT > 0.26 ? PAL.amber4 : PAL.steel3, size: 2 });
+        }
+        // Release or auto-fire at full charge.
+        if (!game.input.down('heavy')) {
+          if (p.chargeT >= 0.13) startCleave(p);
+          else startHeavy(p);
+          break;
+        }
+        if (p.chargeT >= 0.44) { startCleave(p); break; }
+        if (p.buf.flip > 0 && p.flipCd <= 0) { consume(p, 'flip'); if (startFlip(p)) break; }
+        break;
+      }
+      case 'cast': {
+        p.stateT += dt;
+        const f = damp(16, dt);
+        p.vx += (0 - p.vx) * f; p.vy += (0 - p.vy) * f;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.stateT >= 0.2) { p.state = 'idle'; p.castFx = null; }
+        break;
+      }
+      case 'parry': {
+        p.parryT += dt;
+        p.vx += (0 - p.vx) * damp(20, dt); p.vy += (0 - p.vy) * damp(20, dt);
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.parrySuccessT > 0) {
+          // Brief frozen riposte window; can chain straight into an attack.
+          if (p.buf.light > 0) { consume(p, 'light'); startAttack(p, LIGHT[0], p.aimX, p.aimY); break; }
+        }
+        if (p.parryT >= PARRY_TOTAL) { p.state = 'idle'; p.parryT = 0; }
+        break;
+      }
+      case 'flip': {
+        p.flipT += dt;
+        p.x += p.vx * dt * 0.4; p.y += p.vy * dt * 0.4;
+        if (!p.flipStruck && p.flipT >= 0.06) {
+          p.flipStruck = true;
+          slashFx(p.x, p.y, 1, 0, 68, TAU, PAL.steel4, PAL.fox3, 0.2, 3);
+          for (const t of targets()) {
+            if (dist(t.x, t.y, p.x, p.y) <= 68 + t.r) {
+              dealHit(t, 10, { poise: 1, kb: 120, dirX: Math.sign(t.x - p.x) || 1, dirY: 0, skill: true, bloom: 4, mark: true });
+            }
+          }
+          game.afterimages.push({ spr: p.form === 'ink' ? 'hina_sakura_idle' : 'hina_ink_idle', x: p.x, y: p.y, t: 0, dur: 0.28, col: PAL.steel3, flip: p.face < 0 });
+        }
+        if (p.flipT >= 0.24) { p.state = 'idle'; p.flipT = 0; }
+        break;
+      }
+      case 'hurt': {
+        p.hurtT -= dt;
+        p.vx *= Math.exp(-5 * dt); p.vy *= Math.exp(-5 * dt);
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.hurtT <= 0) { p.state = 'idle'; p.hurtT = 0; }
+        break;
+      }
+      default: break;
+    }
+    clampFloor(p);
+  }
+
+  // -------------------------------------------------------------------------
+  // Wave / stage clearing
+  // -------------------------------------------------------------------------
+
+  function waveAlive() {
+    for (const e of game.enemies) if (!e.dead) return true;
+    return false;
+  }
+
+  function spawnWave(index) {
+    const wave = game.waves[index];
+    if (!wave) return;
+    wave.forEach((s, i) => {
+      const e = spawnEnemy(s.k, s.x, s.y, i * 0.1);
+      e.face = s.x < game.player.x ? 1 : -1;
+    });
+  }
+
+  function onFightCleared() {
+    if (game.kind === 'boss') {
+      // End of the line.
+      if (game.stageIndex >= TOTAL_STAGES - 1) {
+        later(1.2, () => { if (game.scene === 'play') showEnding(); });
+        return;
+      }
+      game.progress.stage = game.stageIndex + 1;
+      saveProgress();
+      later(0.9, () => openDraft());
+    } else {
+      later(0.55, () => openDraft());
+    }
+  }
+
+  function openDraft() {
+    if (game.scene !== 'play') return;
+    const lv = game.progress.lv;
+    const slots = game.progress.skills;
+    const actives = [], passives = [];
+    for (const id of Object.keys(SKILLS)) {
+      const s = SKILLS[id];
+      const cur = lv[id] || 0;
+      if (s.kind === 'active') {
+        if (cur === 0 && slots.length < 3) actives.push({ id, new: true, active: true });
+        else if (cur > 0 && cur < 3) actives.push({ id, new: false, active: true });
+      } else if (cur < 3) {
+        passives.push({ id, new: cur === 0, active: false });
+      }
+    }
+    const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(game.rand() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+    shuffle(actives); shuffle(passives);
+    // Mix: at least one active if available, then alternate; three distinct cards.
+    const choices = [];
+    const poolA = [...actives], poolP = [...passives];
+    if (slots.length < 2 && poolA.length) choices.push(poolA.shift());
+    while (choices.length < 3 && (poolA.length || poolP.length)) {
+      if (poolA.length && (choices.length % 2 === 0 || poolP.length === 0)) choices.push(poolA.shift());
+      else if (poolP.length) choices.push(poolP.shift());
+      else poolA.shift();
+    }
+    if (choices.length < 3) {
+      // Late game: allow repeat level-ups (capped at 3) or re-offer skills.
+      for (const s of SKILL_IDS) {
+        if (choices.length >= 3) break;
+        if (choices.some((c) => c.id === s)) continue;
+        const cur = lv[s] || 0;
+        if (SKILLS[s].kind === 'passive' || (cur > 0 && slots.length <= 3)) choices.push({ id: s, new: cur === 0, active: SKILLS[s].kind === 'active' });
+      }
+    }
+    if (!choices.length) { nextStage(); return; }
+    game.draft = { choices: choices.slice(0, 3), cursor: 0, t: 0 };
+    game.scene = 'draft';
+    game.draftCursor = 0;
+    game.audio.sfx('ui');
+  }
+
+  const SKILL_IDS = Object.keys(SKILLS);
+
+  function pickDraft(i) {
+    const d = game.draft;
+    if (!d) return;
+    const c = d.choices[i];
+    if (!c) return;
+    const lv = game.progress.lv;
+    const s = SKILLS[c.id];
+    if (s.kind === 'active') {
+      if (!lv[c.id]) {
+        if (game.progress.skills.length < 3) game.progress.skills.push(c.id);
+        lv[c.id] = 1;
+      } else lv[c.id] = Math.min(3, lv[c.id] + 1);
+    } else {
+      lv[c.id] = Math.min(3, (lv[c.id] || 0) + 1);
+    }
+    game.draft = null;
+    game.audio.sfx('pick');
+    saveProgress();
+    nextStage();
+  }
+
+  function nextStage() {
+    const next = game.stageIndex + 1;
+    if (next >= TOTAL_STAGES) { showEnding(); return; }
+    startStage(next);
+  }
+
+  // -------------------------------------------------------------------------
+  // Update
+  // -------------------------------------------------------------------------
+
+  function updateOverlayInput() {
+    if (game.overlay === 'pause') {
+      const items = ['RESUME', 'RESTART FIGHT', 'SETTINGS', 'QUIT TO TITLE'];
+      if (game.input.tap('up')) { game.overlayCursor = (game.overlayCursor + items.length - 1) % items.length; game.audio.sfx('ui'); }
+      if (game.input.tap('down')) { game.overlayCursor = (game.overlayCursor + 1) % items.length; game.audio.sfx('ui'); }
+      if (game.input.tap('pause')) { game.overlay = null; game.audio.sfx('ui'); return; }
+      if (game.input.tap('confirm') || game.input.tap('light')) {
+        const c = game.overlayCursor;
+        if (c === 0) { game.overlay = null; game.audio.sfx('ui'); }
+        else if (c === 1) { game.overlay = null; retryStage(); }
+        else if (c === 2) { game.overlay = null; game.overlayReturn = 'pause'; game.overlay = 'settings'; game.overlayCursor = 0; game.audio.sfx('confirm'); }
+        else if (c === 3) { game.overlay = null; game.audio.sfx('confirm'); toTitleFromPlay(); }
+      }
+      return true;
+    }
+    if (game.overlay === 'settings') {
+      const items = ['shake', 'reduced', 'sound', 'back'];
+      if (game.input.tap('up')) { game.overlayCursor = (game.overlayCursor + items.length - 1) % items.length; game.audio.sfx('ui'); }
+      if (game.input.tap('down')) { game.overlayCursor = (game.overlayCursor + 1) % items.length; game.audio.sfx('ui'); }
+      if (game.input.tap('pause')) { game.overlay = null; game.overlayCursor = 0; game.audio.sfx('ui'); return true; }
+      if (game.input.tap('confirm') || game.input.tap('light')) {
+        const k = items[game.overlayCursor];
+        if (k === 'back') { game.overlay = null; game.overlayCursor = 0; game.audio.sfx('ui'); return true; }
+        if (k === 'sound') { game.settings.sound = !game.settings.sound; onSettingsChange && onSettingsChange(game.settings); }
+        else { game.settings[k] = !game.settings[k]; onSettingsChange && onSettingsChange(game.settings); }
+        game.audio.sfx('confirm');
+      }
+      return true;
+    }
+    if (game.overlay === 'dead') {
+      if (game.input.tap('confirm') || game.input.tap('light')) { game.audio.sfx('confirm'); retryStage(); }
+      else if (game.input.tap('pause')) { game.overlay = null; game.audio.sfx('ui'); toTitleFromPlay(); }
+      return true;
+    }
+    return false;
+  }
+
+  function toTitleFromPlay() {
+    saveProgress();
+    goTitle();
+  }
+
+  function updateTitle() {
+    buildTitleItems();
+    const n = game.titleItems.length;
+    if (game.input.tap('up')) { game.titleCursor = (game.titleCursor + n - 1) % n; game.audio.sfx('ui'); }
+    if (game.input.tap('down')) { game.titleCursor = (game.titleCursor + 1) % n; game.audio.sfx('ui'); }
+    if (game.input.tap('confirm') || game.input.tap('light')) {
+      const it = game.titleItems[game.titleCursor];
+      game.audio.sfx('confirm');
+      if (it.id === 'continue') { game.progress = { ...game.save }; loadGame(); }
+      else if (it.id === 'new') { newGame(); }
+      else if (it.id === 'settings') { game.overlay = 'settings'; game.overlayReturn = 'title'; game.overlayCursor = 0; }
+    }
+  }
+
+  function updateDialogue(dt) {
+    const d = game.dialogue;
+    if (!d) { game.scene = 'play'; return; }
+    d.t += dt;
+    const line = d.lines[d.i];
+    const full = line.text.length;
+    if (d.chars < full) d.chars = Math.min(full, d.chars + dt * 46);
+    if (game.input.tap('pause')) { game.audio.sfx('ui'); finishDialogue(); return; }
+    if (game.input.tap('confirm') || game.input.tap('light')) {
+      if (d.chars < full) d.chars = full;
+      else if (d.i + 1 < d.lines.length) { d.i++; d.chars = 0; d.t = 0; game.audio.sfx('ui'); }
+      else finishDialogue();
+    }
+  }
+
+  function updateDraft(dt) {
+    const d = game.draft;
+    if (!d) { game.scene = 'play'; return; }
+    d.t += dt;
+    if (game.input.tap('left') || game.input.tap('up')) { d.cursor = (d.cursor + 2) % 3; game.draftCursor = d.cursor; game.audio.sfx('ui'); }
+    if (game.input.tap('right') || game.input.tap('down')) { d.cursor = (d.cursor + 1) % 3; game.draftCursor = d.cursor; game.audio.sfx('ui'); }
+    for (let i = 0; i < 3; i++) if (game.input.tap('skill' + (i + 1))) { pickDraft(i); return; }
+    if (game.input.tap('confirm') || game.input.tap('light')) pickDraft(d.cursor);
+  }
+
+  function updateEnding(dt) {
+    game.endingT += dt;
+    if (game.endingT > 1.6 && (game.input.tap('confirm') || game.input.tap('light'))) {
+      game.audio.sfx('confirm');
+      goTitle();
+    }
+  }
+
+  function tick(step) {
+    game.clock += step;
+    game.frame++;
+    game.input.setClock(game.clock);
+    // Overlays work in play only; title settings overlay handled here too.
+    if (game.overlay) {
+      if (game.overlay === 'settings' && game.overlayReturn === 'title') {
+        const items = ['shake', 'reduced', 'sound', 'back'];
+        if (game.input.tap('up')) { game.overlayCursor = (game.overlayCursor + items.length - 1) % items.length; game.audio.sfx('ui'); }
+        if (game.input.tap('down')) { game.overlayCursor = (game.overlayCursor + 1) % items.length; game.audio.sfx('ui'); }
+        if (game.input.tap('pause')) { game.overlay = null; game.overlayCursor = 0; game.audio.sfx('ui'); }
+        else if (game.input.tap('confirm') || game.input.tap('light')) {
+          const k = items[game.overlayCursor];
+          if (k === 'back') { game.overlay = null; game.overlayCursor = 0; game.audio.sfx('ui'); }
+          else if (k === 'sound') { game.settings.sound = !game.settings.sound; onSettingsChange && onSettingsChange(game.settings); game.audio.sfx('confirm'); }
+          else { game.settings[k] = !game.settings[k]; onSettingsChange && onSettingsChange(game.settings); game.audio.sfx('confirm'); }
+        }
+        return;
+      }
+      updateOverlayInput();
+      // decay transient screens while paused
+      game.shake *= Math.exp(-6 * step);
+      game.flash *= Math.exp(-5 * step);
+      return;
+    }
+
+    if (game.scene === 'title') { updateTitle(); return; }
+    if (game.scene === 'dialogue') { updateDialogue(step); return; }
+    if (game.scene === 'draft') { updateDraft(step); return; }
+    if (game.scene === 'ending') { updateEnding(step); return; }
+
+    // scene === 'play'
+    if (game.hitstop > 0) {
+      game.hitstop = Math.max(0, game.hitstop - step);
+      game.shake *= Math.exp(-9 * step);
+      return;
+    }
+    if (game.input.tap('pause') && game.player && !game.player.dead) { game.overlay = 'pause'; game.overlayCursor = 0; game.audio.sfx('ui'); return; }
+    if (game.hitstop > 0) return;
+    const slow = game.slowmo > 0;
+    const dt = step * (slow ? 0.34 : 1);
+    game.slowmo = Math.max(0, game.slowmo - step);
+    game.time += dt;
+    game.frame = game.frame || 0;
+    game.stageTime += dt;
+    if (game.stageIntro > 0) game.stageIntro -= step;
+    if (game.tutorialT > 0) game.tutorialT -= dt;
+
+    game.shake *= Math.exp(-8 * step);
+    if (game.shake < 0.2) game.shake = 0;
+    game.flash *= Math.exp(-7 * step);
+
+    const p = game.player;
+    if (!p) return;
+
+    updateTimers(dt);
+    updateTelegraphs(dt);
+    if (!p.dead) updatePlayer(p, dt);
+    else updatePlayer(p, dt);
+
+    // Waves: alternate spawn -> fight -> short breath -> spawn, then clear.
+    if (game.kind === 'arena' && !game.awaitingClear && game.waves.length) {
+      const alive = waveAlive();
+      if (!alive) {
+        if (game.waveIndex >= game.waves.length) {
+          if (game.waveDelay > 0) game.waveDelay -= dt;
+          if (game.waveDelay <= 0) game.awaitingClear = true;
+        } else {
+          if (game.waveDelay > 0) game.waveDelay -= dt;
+          if (game.waveDelay <= 0) {
+            spawnWave(game.waveIndex);
+            game.waveIndex++;
+            game.waveDelay = 0.9;
+          }
+        }
+      }
+      if (game.awaitingClear && game.clearedT === 0 && !alive) {
+        game.clearedT = 0.0001;
+        if (p.hp < p.maxHp) { p.hp = Math.min(p.maxHp, p.hp + 1); game.audio.sfx('heal'); }
+        saveProgress();
+        onFightCleared();
+      }
+    }
+
+    for (const e of game.enemies) updateEnemy(e, dt);
+    if (game.boss) updateBoss(game.boss, dt);
+    updateProjectiles(dt);
+    updateZones(dt);
+    updateRings(dt);
+    updateParticles(dt);
+    updateTexts(dt);
+
+    // Cleanup dead enemies (keep them for the death animation).
+    for (let i = game.enemies.length - 1; i >= 0; i--) {
+      const e = game.enemies[i];
+      if (e.dead && e.deathT > 0.55) game.enemies.splice(i, 1);
+    }
+
+    // Boss death beat.
+    if (game.boss && game.boss.dead) {
+      if (game.awaitingClear && game.clearedT === 0) {
+        game.clearedT = 0.0001;
+        if (p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 1);
+        saveProgress();
+        onFightCleared();
+      }
+      if (game.boss.deathT > 3) game.boss = null;
+    } else if (game.boss && game.awaitingClear && game.clearedT === 0) {
+      // already handled in damageBoss
+      game.clearedT = 0.0001;
+    }
+
+    // Enemy/player body overlap: keep the keeper from standing inside enemies.
+    separatePlayer(p);
+
+    // Falling ambient in play handled by renderer.
+
+    // Progress save occasionally while time passes? Save on fight start/clear is enough.
+  }
+
+  function separatePlayer(p) {
+    if (!p || p.dead) return;
+    const all = [];
+    for (const e of game.enemies) if (!e.dead && e.state !== 'rise') all.push(e);
+    if (game.boss && !game.boss.dead) all.push(game.boss);
+    for (const e of all) {
+      const dx = p.x - e.x, dy = (p.y - e.y) * 1.3;
+      const d = Math.hypot(dx, dy);
+      const min = p.r + e.r - 2;
+      if (d < min && d > 0.01) {
+        const push = (min - d) * 0.55;
+        const ux = dx / d, uy = dy / d;
+        p.x += ux * push; p.y += uy * push / 1.3;
+        clampFloor(p);
+      }
+    }
+  }
+
+  // Expose internals for tests / renderer.
+  Object.assign(game, {
+    tick, goTitle, newGame, loadGame, retryStage, startStage, pickDraft, draftPick: pickDraft,
+    startDialogue, finishDialogue,
+    debug: {
+      spawnEnemy, spawnBoss, startStage, castSkill, damageBoss, damageEnemy, killEnemy, dealHit, spawnProj, addZone, addTelegraph,
+      SKILL_IDS, newProgress, skillLvl, hasSkill, maxHpOf,
+    },
+  });
+
+  // Boot directly on the title with any existing save already loaded, so a
+  // real page reload shows Continue immediately.
+  const bootSave = normalizeProgress(loadSave());
+  game.save = bootSave;
+  game.progress = bootSave ? { ...bootSave } : newProgress();
+  buildTitleItems();
+  game.bgId = 'title';
+  return game;
+}

@@ -1,3 +1,5 @@
+> **Superseded by 4.0.** The shipped game is described in `redesign-4.0.md` and `architecture.md`; this document is kept as historical pitch material.
+
 # KAGAMI (鏡)
 
 ### A moon in two worlds

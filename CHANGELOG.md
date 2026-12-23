@@ -3,6 +3,28 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 4.0.0 — A Proper Fight (2026-12-23)
+
+- Complete remake from zero: old iso 3.0 app removed; new 640x360 3/4-view
+  single-screen arena game in 7 modules.
+- Baked pixel art: three painted arenas (Vermilion Shrine, Bamboo Sea,
+  Moonmirror Sanctum) with boss variants, title key art, ten Hina frames,
+  five yokai, three bosses, twelve skill icons; lantern-lit courts, moon,
+  ambient petals/motes.
+- Combat verbs: 3-hit light chain, heavy + charged Cleave, 2-charge dash
+  that cancels any attack recovery, dash-attack, perfect parry (slow-mo,
+  stagger, reflect), Flip between Sakura Blade and Ink Chain, Bloom, three
+  drafted active skills + passives.
+- Every enemy blow has a real floor telegraph + tell; attack tokens, poise
+  breaks, umbrella guard breaks, oni slams, koi fans, lantern lanes.
+- Three regions x (arena + boss): Bell Widow, Ink Crane, Mirror Thief, each
+  with a 50% phase transition and new patterns. Reward draft after every
+  fight; 12 skills, 3 levels each.
+- Story cut to two short conversations; ending still; death Retry keeps
+  everything; Continue after reload; old 3.0 saves ignored (`kagami_v4_save`).
+- `scripts/kagami-qa.mjs`: 25/25 headless checks, zero console errors,
+  review stills in `qa-shots/`. Portal card refreshed with new key art.
+
 ## KAGAMI 3.0.0 — Nightbloom (2026-12-23)
 
 - Full makeover (`docs/kagami/redesign-3.0.md`): Moonlit Lacquer 30-colour

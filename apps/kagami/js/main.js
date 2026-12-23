@@ -1,80 +1,118 @@
-// KAGAMI entry: one canvas, one loop, one input system, one game state.
-//
-// Everything the game is lives in js/integration/game.js; this file only boots
-// it, chooses manual vs live clock (?step for deterministic captures) and
-// exposes the test hooks the pixel-game standard asks for.
+// KAGAMI entry: one canvas, one fixed-step loop, one input system.
+// ?step boots paused for deterministic captures (window.__game / __step).
 
-import { createInput } from './core/input.js';
-import { createGame } from './integration/game.js';
+import {
+  W, H, createInput, createLoop, Audio, loadSettings, writeSettings,
+} from './core.js';
+import { createGame } from './game.js';
+import { drawFrame } from './render.js';
 
 const params = new URLSearchParams(location.search);
-const view = document.getElementById('view');
+const canvas = document.getElementById('view');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
 
-let loop = null;
-const input = createInput({ getClock: () => loop.state.clock });
-const game = createGame({ canvas: view, input, params });
-loop = game.loop;
+const input = createInput({ target: window }).attach();
+const audio = new Audio();
+const settings = loadSettings();
+audio.enabled = settings.sound !== false;
+
+function onSettingsChange(s) {
+  settings.shake = Boolean(s.shake);
+  settings.reduced = Boolean(s.reduced);
+  settings.sound = Boolean(s.sound);
+  audio.setEnabled(settings.sound);
+  writeSettings(settings);
+}
+
+const game = createGame({ input, audio, settings, onSettingsChange });
+
+function fitCanvas() {
+  const scale = Math.max(1, Math.min(Math.floor(window.innerWidth / W), Math.floor(window.innerHeight / H)));
+  canvas.style.width = `${W * scale}px`;
+  canvas.style.height = `${H * scale}px`;
+}
+window.addEventListener('resize', fitCanvas);
+fitCanvas();
+
+function unlock() { audio.ensure(); }
+input.firstInput(unlock);
+window.addEventListener('pointerdown', unlock);
+
+const loop = createLoop({
+  tick(step) { game.tick(step); },
+  render() {
+    if (game.scene === 'title' && !game.overlay) audio.setTrack('title');
+    drawFrame(ctx, game);
+    audio.pump();
+  },
+});
 
 if (params.has('step')) {
   loop.setManual(true);
-  game.draw(1);
+  loop.advance(0);
 } else {
-  game.start();
+  loop.start();
 }
 
 // ---------------------------------------------------------------------------
-// Hooks: window.__game (state, input, compose) and window.__step(n).
+// Test hooks
 // ---------------------------------------------------------------------------
 
+function snapshot() {
+  const g = game;
+  const p = g.player;
+  return {
+    scene: g.scene,
+    overlay: g.overlay,
+    clock: +g.clock.toFixed(3),
+    time: +g.time.toFixed(3),
+    stage: g.stageIndex,
+    region: g.region && g.region.id,
+    kind: g.kind,
+    room: g.bgId,
+    player: p ? {
+      x: Math.round(p.x), y: Math.round(p.y), hp: p.hp, maxHp: p.maxHp, state: p.state,
+      form: p.form, bloom: Math.round(p.bloom), bloomT: +p.bloomT.toFixed(2), dash: p.dashCharges,
+      skillLeft: [0, 1, 2].map((i) => { const id = g.progress.skills[i]; return id ? +((p.cds[id] || 0).toFixed(2)) : null; }),
+    } : null,
+    enemies: g.enemies.filter((e) => !e.dead).length,
+    boss: g.boss ? { id: g.boss.bossId, hp: Math.round(g.boss.hp), maxHp: g.boss.maxHp, phase: g.boss.phase, state: g.boss.state } : null,
+    draft: g.draft ? { kind: g.scene, choices: g.draft.choices.map((c) => c.id), cursor: g.draft.cursor } : null,
+    dialogue: g.dialogue ? g.dialogue.id : null,
+    skills: [...g.progress.skills],
+    lv: { ...g.progress.lv },
+    title: g.titleItems ? g.titleItems.map((i) => i.id) : [],
+    save: Boolean(g.save),
+  };
+}
+
 window.__game = {
-  game,
-  input,
-  loop,
+  game, input, loop, audio, settings,
   get scene() { return game.scene; },
-  get room() { return game.room; },
-  get roomId() { return game.roomId; },
+  get overlay() { return game.overlay; },
   get player() { return game.player; },
-  get encounter() { return game.encounter; },
   get boss() { return game.boss; },
+  get roomId() { return game.bgId; },
+  get stage() { return game.stageIndex; },
   get progress() { return game.progress; },
-  get titleState() { return game.titleState; },
-  get menu() { return game.menu; },
-  get layer() { return game.layer; },
-  get dialogue() { return game.dialogue; },
-  get toast() { return game.toastMsg; },
-  get audio() { return game.audioInfo(); },
-  get saveStore() { return game.saveStore; },
+  get enemies() { return game.enemies; },
+  get draft() { return game.draft; },
+  get titleItems() { return game.titleItems; },
   press: (action) => input.press(action),
   hold: (action, on = true) => input.hold(action, on),
   release: () => input.releaseAll(),
-  enterRoom: (id, opts) => game.enterRoom(id, opts),
-  startNewGame: (slot) => game.startNewGame(slot),
-  loadSlot: (slot) => game.loadSlot(slot),
-  openMenu: (screen) => game.openMenu(screen),
-  saveProgress: () => game.saveProgress(),
-  layers: { scene: game.r.scene, fx: game.r.fx, light: game.r.light, glow: game.r.glow, hud: game.r.hud },
-  resume() { loop.setManual(false); },
+  newGame: () => game.newGame(),
+  continueGame: () => game.loadGame(),
+  toTitle: () => game.goTitle(),
+  startStage: (i, o) => game.startStage(i, o),
+  retry: () => game.retryStage(),
+  debug: game.debug,
 };
 
 window.__step = (n = 1) => {
   loop.setManual(true);
   loop.advance(n);
-  const g = game;
-  const boss = g.boss;
-  return {
-    t: +g.feel.time.toFixed(3),
-    clock: +g.feel.clock.toFixed(3),
-    scene: g.scene,
-    room: g.roomId,
-    layer: g.layer,
-    x: +g.player.x.toFixed(2),
-    y: +g.player.y.toFixed(2),
-    state: g.player.state,
-    hp: Math.round(g.player.hp),
-    luster: Math.round(g.player.luster),
-    enemies: g.encounter.enemies.filter((e) => !e.dead).length,
-    boss: boss ? { id: boss.def.id, hp: Math.round(boss.hp), phase: boss.phase, defeated: !!boss.defeated } : null,
-    menu: g.menuOpen ? g.menu.state.screen : null,
-    dialogue: g.dialogue ? g.dialogue.id : null,
-  };
+  return snapshot();
 };
+window.__snap = snapshot;

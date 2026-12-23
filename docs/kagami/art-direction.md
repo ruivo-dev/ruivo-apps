@@ -1,3 +1,5 @@
+> **Superseded by 4.0.** The shipped palette, viewpoint and painted-arena art direction are documented in `redesign-4.0.md`; this document is historical.
+
 # KAGAMI art direction
 
 *A pixel-art bible for a moonlit anime isometric ARPG.*
