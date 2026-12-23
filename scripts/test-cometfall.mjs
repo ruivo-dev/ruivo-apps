@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { BOARD, BALL_R } from "../apps/cometfall/constants.js";
 import { generateStage, mulberry32, wardsLeft, PEG_R } from "../apps/cometfall/stage.js";
 import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
-import { createBall, stepBall } from "../apps/cometfall/sim.js";
+import { createBall, stepBall, updraft, UPDRAFT } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
 import { BOUNTIES, COMBO_TIERS, comboTier, rollBounty } from "../apps/cometfall/rewards.js";
@@ -71,6 +71,22 @@ test("a comet drains on an empty board", () => {
     stepBall(ball, [], 1 / 120, mods, (type) => { if (type === "drain") drained = true; });
   }
   assert.ok(drained, "expected a drain");
+});
+
+test("an updraft lifts the pearl, never sinks it, and steers toward the aim", () => {
+  const falling = createBall(0, 0, { vy: -6 });
+  updraft(falling, 2);
+  assert.ok(falling.vy > 0, "positive vy points up the board");
+  assert.equal(falling.vy, UPDRAFT);
+  assert.ok(falling.vx > 0, "steers toward an aim on the right");
+
+  const rising = createBall(0, 0, { vy: 14 });
+  updraft(rising, 0);
+  assert.equal(rising.vy, 14, "an already-rising pearl keeps its speed");
+
+  const left = createBall(0, 0, { vy: 0 });
+  updraft(left, -2);
+  assert.ok(left.vx < 0, "steers toward an aim on the left");
 });
 
 test("a comet never tunnels inside a peg or outside the walls", () => {

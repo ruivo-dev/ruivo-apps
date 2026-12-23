@@ -991,15 +991,25 @@ export function createView(canvas, { bloom = true } = {}) {
   }
 
   function drawAimArc() {
-    if (!aiming) return;
-    ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.25), 0.85);
-    for (let i = 1; i <= 14; i += 1) {
-      const t = i * 0.045;
-      const x = Math.round(artX(aim));
-      const y = Math.round(artY(BOARD.spawnY - 0.35 - 1.6 * t - 8.75 * t * t));
-      const s = i < 5 ? 2 : 1;
-      ctx.fillRect(x, y, s, s);
+    if (aiming) {
+      ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.25), 0.85);
+      for (let i = 1; i <= 14; i += 1) {
+        const t = i * 0.045;
+        const x = Math.round(artX(aim));
+        const y = Math.round(artY(BOARD.spawnY - 0.35 - 1.6 * t - 8.75 * t * t));
+        const s = i < 5 ? 2 : 1;
+        ctx.fillRect(x, y, s, s);
+      }
+      return;
     }
+    // Mid-drop the aim line still steers the updraft: keep a faint column so
+    // the direction you are steering toward stays readable.
+    if (!liveBalls.some((b) => b?.alive)) return;
+    const x = Math.round(artX(aim));
+    const top = Math.round(artY(BOARD.spawnY - 0.4));
+    const bottom = Math.round(artY(0.4));
+    ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.35), 0.38);
+    for (let y = top; y < bottom; y += 7) ctx.fillRect(x, y, 1, 2);
   }
 
   let liveBalls = [];

@@ -1,8 +1,15 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.12.0";
+export const VERSION = "0.12.1";
 
 export const CHANGELOG = [
+  {
+    version: "0.12.1",
+    notes: [
+      "Updraft now actually lifts the pearl: the impulse was inverted and pushed it down instead. Positive vertical speed is upward on this board, and the fix is pinned by a regression test.",
+      "The aim column stays faintly visible while a pearl is falling, so you can see the direction the updraft will steer, and the slow-mo is a touch longer.",
+    ],
+  },
   {
     version: "0.12.0",
     notes: [
