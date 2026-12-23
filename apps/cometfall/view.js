@@ -55,9 +55,73 @@ const rgbHex = ([r, g, b]) => (Math.round(r * 255) << 16) | (Math.round(g * 255)
 const FEVER = [[1, 0.3, 0.4], [1, 0.7, 0.2], [0.4, 1, 0.5], [0.3, 0.8, 1], [0.8, 0.4, 1]];
 const feverHex = (time) => rgbHex(FEVER[Math.floor(time * 6) % FEVER.length]);
 
+// Regular pegs get one candy-jewel colour each (Puzzle-Bobble style), so the
+// board reads as a bowl of bright bubbles instead of a field of cream dots.
+const JEWELS = [0x35d6ff, 0xff5fa8, 0xffe047, 0x7cf05f, 0xa77bff, 0xff9840];
+const RAINBOW = [0xff5a5a, 0xff9840, 0xffe047, 0x6bff9e, 0x35d6ff, 0xa77bff];
+
+// 7x7 pixel glyphs stamped on special bubbles so each role reads at a glance.
+const GLYPHS = {
+  heart: [
+    ".XX.XX.",
+    "XXXXXXX",
+    "XXXXXXX",
+    "XXXXXXX",
+    ".XXXXX.",
+    "..XXX..",
+    "...X...",
+  ],
+  gem: [
+    "...X...",
+    "..XXX..",
+    ".XXXXX.",
+    "XXXXXXX",
+    ".XXXXX.",
+    "..XXX..",
+    "...X...",
+  ],
+  star: [
+    "...X...",
+    "..XXX..",
+    "...X...",
+    "XXXXXXX",
+    "...X...",
+    "..XXX..",
+    "...X...",
+  ],
+  clover: [
+    ".XX.XX.",
+    "XXX.XXX",
+    "XXXXXXX",
+    ".XXXXX.",
+    "XXXXXXX",
+    "XXX.XXX",
+    ".XX.XX.",
+  ],
+  shield: [
+    ".XXXXX.",
+    "XXXXXXX",
+    "XXXXXXX",
+    "XXXXXXX",
+    ".XXXXX.",
+    "..XXX..",
+    "...X...",
+  ],
+  burst: [
+    "...X...",
+    ".X.X.X.",
+    "..XXX..",
+    "XXXXXXX",
+    "..XXX..",
+    ".X.X.X.",
+    "...X...",
+  ],
+};
+
 export function createView(canvas, { bloom = true } = {}) {
   const ctx = canvas.getContext("2d", { alpha: false });
   ctx.imageSmoothingEnabled = false;
+  const sprites = new Map();
 
   let w = 1;      // art width
   let h = 1;      // art height
@@ -172,6 +236,7 @@ export function createView(canvas, { bloom = true } = {}) {
     canvas.style.top = `${offY}px`;
     canvas.style.imageRendering = "pixelated";
     ctx.imageSmoothingEnabled = false;
+    sprites.clear();
 
     scale = Math.min(w / (VIEW.maxX - VIEW.minX), h / (VIEW.maxY - VIEW.minY));
     cx = w / 2;
@@ -187,9 +252,9 @@ export function createView(canvas, { bloom = true } = {}) {
   let clock = 0;
 
   const colorOf = (peg) => {
-    const base = mix(PEG_COLORS[peg.type] ?? PEG_COLORS.peg, theme.peg, 0.22);
-    const jitter = (((peg.id ?? 0) * 2654435761) >>> 0) % 24 - 12;
-    return mix(base, jitter > 0 ? 0xffffff : 0x081426, Math.abs(jitter) / 90);
+    if (peg.type !== "peg") return PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
+    const hash = ((((peg.id ?? 0) + 1) * 2654435761) >>> 0);
+    return JEWELS[hash % JEWELS.length];
   };
 
   function setStage(pegs, themeId) {
@@ -214,6 +279,91 @@ export function createView(canvas, { bloom = true } = {}) {
     }
   }
 
+  function makeBubbleSprite(r, color, glyphKey) {
+    const size = r * 2 + 3;
+    const cv = document.createElement("canvas");
+    cv.width = size;
+    cv.height = size;
+    const g = cv.getContext("2d");
+    const cx = r + 1;
+    const cy = r + 1;
+    const deep = mix(color, 0x170a16, 0.76);
+    const shade = mix(color, 0x1c0c18, 0.42);
+    const light = mix(color, 0xffffff, 0.44);
+    const rim = mix(color, 0xffffff, 0.68);
+    const glyph = glyphKey ? GLYPHS[glyphKey] : null;
+    const gs = glyph ? glyph.length : 0;
+    const gx0 = cx - (gs >> 1);
+    const gy0 = cy - (gs >> 1);
+    const isGlyph = (i, j) => Boolean(glyph) && i >= 0 && j >= 0 && i < gs && j < gs && glyph[j][i] === "X";
+    const iconShade = mix(color, 0x12060f, 0.7);
+
+    for (let py = 0; py < size; py += 1) {
+      for (let px = 0; px < size; px += 1) {
+        const dx = px - cx;
+        const dy = py - cy;
+        const d = Math.hypot(dx, dy);
+        if (d > r + 0.55) continue;
+        let col;
+        if (d > r - 0.55) {
+          col = deep;
+        } else {
+          const nx = dx / r;
+          const ny = dy / r;
+          const dark = nx * 0.58 + ny * 0.81;
+          col = color;
+          if (d >= r - 1.7 && nx + ny > 0.62) col = rim;
+          else if (dark > 0.34 + bayer(px, py) * 0.24) col = shade;
+          else if (-dark > 0.48) col = light;
+          // Candy gloss: a fat top-left highlight and a tiny satellite glint.
+          // Glyph bubbles keep a smaller glint so the symbol stays crisp.
+          const hl = glyph ? 0.17 : 0.24;
+          if ((nx + 0.43) ** 2 + (ny + 0.45) ** 2 < hl ** 2) col = 0xffffff;
+          else if (!glyph && (nx - 0.04) ** 2 + (ny + 0.58) ** 2 < 0.1 ** 2) col = 0xffffff;
+          // Stamped symbol with a hard ink edge so it reads on any hue.
+          const gi = px - gx0;
+          const gj = py - gy0;
+          if (isGlyph(gi, gj)) col = 0xfffaea;
+          else if (isGlyph(gi - 1, gj) || isGlyph(gi + 1, gj) || isGlyph(gi, gj - 1) || isGlyph(gi, gj + 1)) col = iconShade;
+        }
+        g.fillStyle = rgba(col);
+        g.fillRect(px, py, 1, 1);
+      }
+    }
+
+    // White silhouette used for the hit flash.
+    const flash = document.createElement("canvas");
+    flash.width = size;
+    flash.height = size;
+    const fg = flash.getContext("2d");
+    fg.drawImage(cv, 0, 0);
+    fg.globalCompositeOperation = "source-in";
+    fg.fillStyle = "#ffffff";
+    fg.fillRect(0, 0, size, size);
+
+    return { canvas: cv, flash };
+  }
+
+  function bubbleSprite(r, color, glyphKey = null) {
+    const key = `${r}|${color}|${glyphKey ?? ""}`;
+    let sp = sprites.get(key);
+    if (!sp) {
+      if (sprites.size > 600) sprites.clear();
+      sp = makeBubbleSprite(r, color, glyphKey);
+      sprites.set(key, sp);
+    }
+    return sp;
+  }
+
+  const GLYPH_OF = {
+    guard: "shield",
+    crystal: "gem",
+    bomb: "burst",
+    prism: "star",
+    lucky: "clover",
+    heart: "heart",
+  };
+
   function drawPeg(peg) {
     const appear = Math.max(0, Math.min(1, peg.appear ?? 1));
     const pop = peg.popT ?? 0;
@@ -223,146 +373,173 @@ export function createView(canvas, { bloom = true } = {}) {
     const y = Math.round(artY(peg.y));
     const r = Math.max(2, Math.round(peg.r * scale * k));
     const glow = peg.glow ?? 0;
-    const base = peg.baseColor;
-    const lit = mix(base, 0xffffff, Math.min(0.85, glow * 0.6));
+    const base = peg.baseColor ?? PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
     const alpha = appear * (peg.alive ? 1 : 1 - pop);
     if (alpha <= 0.02) return;
     ctx.globalAlpha = alpha;
 
-    // Contact shadow: one pixel down-right, the way a pixel artist grounds
-    // a sprite. Drawn under every peg type.
-    if (peg.type === "peg") {
-      ctx.fillStyle = rgba(0x01050b, 0.55);
-      ctx.beginPath();
-      ctx.arc(x + 1, y + 1, r, 0, Math.PI * 2);
-      ctx.fill();
+    if (peg.type === "warden") {
+      drawLeviathan(x, y, r, mix(base, 0xffffff, Math.min(0.7, glow * 0.5)), glow, peg);
+      ctx.globalAlpha = 1;
+      return;
     }
 
-    switch (peg.type) {
-      case "ward": {
-        drawAnemone(x, y, r, lit, glow, peg);
-        break;
-      }
-      case "warden": {
-        drawLeviathan(x, y, r, lit, glow, peg);
-        break;
-      }
-      case "guard": {
-        drawGuard(x, y, r, lit, glow, peg);
-        break;
-      }
-      case "crystal": {
-        drawDiamond(x, y, r, lit, glow);
-        break;
-      }
-      case "bomb": {
-        drawUrchin(x, y, r, lit, glow);
-        break;
-      }
-      case "prism": {
-        drawPrism(x, y, r, lit, glow);
-        break;
-      }
-      case "lucky": {
-        drawClover(x, y, r, lit, glow);
-        break;
-      }
-      case "heart": {
-        drawShell(x, y, r, lit, glow);
-        break;
-      }
-      default: {
-        drawBubble(x, y, r, lit, glow, peg);
-      }
+    // Ground shadow: one pixel down, the way pixel art grounds a sprite.
+    ctx.fillStyle = rgba(0x030107, 0.42);
+    ctx.beginPath();
+    ctx.arc(x + 1, y + Math.max(1, Math.round(r * 0.3)), Math.round(r * 0.95), 0, Math.PI * 2);
+    ctx.fill();
+
+    const special = peg.type !== "peg";
+    if (special || glow > 0) {
+      const pulse = special ? 0.34 + 0.14 * Math.sin(clock * 2.6 + (peg.id ?? 0) * 1.4) : 0;
+      halo(x, y, r, base, Math.max(glow, pulse));
     }
+    if (peg.type === "ward") drawWardTendrils(x, y, r, base, peg);
+    if (peg.type === "bomb") drawSpikes(x, y, r, base);
+    if (peg.type === "prism") drawPrismRays(x, y, r, peg);
+
+    const sp = bubbleSprite(r, base, GLYPH_OF[peg.type] ?? null);
+    const x0 = x - (r + 1);
+    const y0 = y - (r + 1);
+    ctx.drawImage(sp.canvas, x0, y0);
+    if (glow > 0) {
+      ctx.globalAlpha = alpha * Math.min(0.9, glow * 0.85);
+      ctx.drawImage(sp.flash, x0, y0);
+      ctx.globalAlpha = alpha;
+    }
+    if (peg.type === "ward") drawWardEye(x, y, r, base, peg);
+    drawTwinkle(x, y, r, peg, base, special ? 0.8 : 0.965);
     ctx.globalAlpha = 1;
   }
 
-  function drawBubble(x, y, r, color, glow, peg) {
-    if (glow > 0) halo(x, y, r, color, glow);
-    const variant = (peg.id ?? 0) % 3;
-    if (variant === 1) {
-      // A denser bead rather than a hollow bubble.
-      ctx.fillStyle = rgba(mix(color, 0x140a18, 0.35));
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.45), 0.8);
-      ctx.beginPath();
-      ctx.arc(x - 1, y - 1, Math.max(1, r - 2), 0, Math.PI * 2);
-      ctx.fill();
-    } else if (variant === 2) {
-      // A barnacle: a lower crescent with two ridges.
-      ctx.strokeStyle = rgba(color);
-      ctx.lineWidth = Math.max(1, Math.round(r * 0.4));
-      ctx.beginPath();
-      ctx.arc(x, y, r - 1, Math.PI * 0.15, Math.PI * 0.85);
-      ctx.stroke();
-      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.35));
-      ctx.fillRect(x - 1, y - 1, 1, 1);
-      ctx.fillRect(x + 1, y, 1, 1);
-    } else {
-      ctx.fillStyle = rgba(color);
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = rgba(0x140a18);
-      ctx.beginPath();
-      ctx.arc(x, y, Math.max(1, r - Math.max(1, Math.round(r * 0.32))), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.75));
-    ctx.fillRect(x - Math.round(r * 0.4), y - Math.round(r * 0.4), 1, 1);
-  }
-
-  function drawAnemone(x, y, r, color, glow, peg) {
-    if (glow > 0) halo(x, y, r * 1.4, color, glow);
+  function drawWardTendrils(x, y, r, color, peg) {
     const hp = peg.maxHp > 1 ? Math.max(0, peg.hp) / peg.maxHp : 1;
-    const ring = Math.max(1, Math.round(r * 0.34));
-    ctx.strokeStyle = rgba(color);
-    ctx.lineWidth = ring;
-    ctx.beginPath();
-    ctx.arc(x, y, r - ring / 2, 0, Math.PI * 2);
-    ctx.stroke();
-    // Tendrils: length and count carry the ward's remaining hp.
     const n = 8;
     const phase = clock * 0.9 + (peg.id ?? 0);
-    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.25));
+    ctx.lineWidth = 1;
     for (let i = 0; i < n; i += 1) {
       const a = (i / n) * Math.PI * 2 + phase * 0.25;
-      const len = Math.round(r * (0.35 + 0.55 * hp) * (0.8 + 0.2 * Math.sin(phase + i)));
-      const tx = x + Math.round(Math.cos(a) * (r + len));
-      const ty = y + Math.round(Math.sin(a) * (r + len));
-      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.2), 0.8);
-      ctx.lineWidth = 1;
+      const len = Math.max(2, Math.round(r * (0.22 + 0.36 * hp) * (0.8 + 0.2 * Math.sin(phase + i))));
+      const x0 = Math.round(x + Math.cos(a) * r * 0.85);
+      const y0 = Math.round(y + Math.sin(a) * r * 0.85);
+      const x1 = Math.round(x + Math.cos(a) * (r + len));
+      const y1 = Math.round(y + Math.sin(a) * (r + len));
+      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.2), 0.75);
       ctx.beginPath();
-      ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
-      ctx.lineTo(tx, ty);
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
       ctx.stroke();
+      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.62), 0.95);
+      ctx.fillRect(x1, y1, 1, 1);
     }
-    // The eye follows the nearest pearl.
+  }
+
+  function drawWardEye(x, y, r, color, peg) {
+    const ew = Math.max(2, Math.round(r * 0.5));
+    const eh = Math.max(2, Math.round(r * 0.42));
+    const ey = y + Math.max(0, Math.round(r * 0.05));
+    const disc = (rx, ry, col) => {
+      ctx.fillStyle = rgba(col);
+      for (let py = -ry; py <= ry; py += 1) {
+        for (let px = -rx; px <= rx; px += 1) {
+          if ((px * px) / (rx * rx + 0.25) + (py * py) / (ry * ry + 0.25) <= 1) ctx.fillRect(x + px, ey + py, 1, 1);
+        }
+      }
+    };
+    disc(ew + 1, eh + 1, mix(color, 0x170a16, 0.72));
+    disc(ew, eh, 0xfff6e6);
+
+    // The pupil follows the nearest live pearl.
     let ox = 0;
     let oy = 0;
-    let best = 40;
+    let best = 48;
     for (const ball of liveBalls) {
       if (!ball?.alive) continue;
       const ddx = artX(ball.x) - x;
-      const ddy = artY(ball.y) - y;
+      const ddy = artY(ball.y) - ey;
       const d = Math.hypot(ddx, ddy);
       if (d < best) {
         best = d;
-        ox = Math.max(-2, Math.min(2, Math.round(ddx / 10)));
-        oy = Math.max(-2, Math.min(2, Math.round(ddy / 10)));
+        ox = Math.max(-2, Math.min(2, Math.round(ddx / 12)));
+        oy = Math.max(-2, Math.min(2, Math.round(ddy / 12)));
       }
     }
-    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.5));
-    const blink = Math.sin(clock * 1.4 + (peg.id ?? 0) * 1.9) > 0.985;
-    if (blink) {
-      ctx.fillRect(x + ox - 1, y + oy, 3, 1);
-    } else {
+    const pr = Math.max(1, Math.round(r * 0.24));
+    ctx.fillStyle = rgba(0x180912);
+    for (let py = -pr; py <= pr; py += 1) {
+      for (let px = -pr; px <= pr; px += 1) {
+        if (px * px + py * py <= pr * pr + 0.5) ctx.fillRect(x + ox + px, ey + oy + py, 1, 1);
+      }
+    }
+    const gl = Math.max(1, Math.round(pr * 0.6));
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x + ox - pr, ey + oy - pr, gl, gl);
+
+    // A gloss spot over the rim keeps the ward reading as a wet bubble.
+    const gs = Math.max(1, Math.round(r * 0.16));
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x - Math.round(r * 0.66), y - Math.round(r * 0.56), gs, gs);
+
+    // Extra hp pips under the orb.
+    if (peg.maxHp > 1) {
+      const py = y + r + 4;
+      const x0 = x - (peg.maxHp - 1);
+      for (let i = 0; i < peg.maxHp; i += 1) {
+        const px = x0 + i * 2;
+        ctx.fillStyle = rgba(0x12060f, 0.9);
+        ctx.fillRect(px - 1, py - 1, 3, 3);
+        ctx.fillStyle = rgba(i < peg.hp ? 0xfff0c8 : 0x643040);
+        ctx.fillRect(px, py, 1, 1);
+      }
+    }
+  }
+
+  function drawTwinkle(x, y, r, peg, color, threshold = 0.8) {
+    const k = Math.sin(clock * 2.4 + (peg.id ?? 0) * 1.7);
+    if (k < threshold) return;
+    const a = (k - threshold) / (1 - threshold);
+    const sx = x + Math.round(r * 0.58);
+    const sy = y - Math.round(r * 0.68);
+    ctx.fillStyle = rgba(0xffffff, a);
+    ctx.fillRect(sx, sy - 1, 1, 3);
+    ctx.fillRect(sx - 1, sy, 3, 1);
+    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.5), a * 0.85);
+    ctx.fillRect(sx, sy, 1, 1);
+  }
+
+  function drawSpikes(x, y, r, color) {
+    const n = 8;
+    const drift = clock * 0.7;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < n; i += 1) {
+      const a = (i / n) * Math.PI * 2 + drift * 0.18;
+      const len = r + Math.max(2, Math.round(r * (0.34 + 0.08 * Math.sin(clock * 5 + i * 1.3))));
+      const x0 = Math.round(x + Math.cos(a) * r * 0.82);
+      const y0 = Math.round(y + Math.sin(a) * r * 0.82);
+      const x1 = Math.round(x + Math.cos(a) * len);
+      const y1 = Math.round(y + Math.sin(a) * len);
+      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.25), 0.9);
       ctx.beginPath();
-      ctx.arc(x + ox, y + oy, Math.max(1, Math.round(r * 0.22)), 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.fillStyle = rgba(0xfff0b8, 0.9);
+      ctx.fillRect(x1, y1, 1, 1);
+    }
+  }
+
+  function drawPrismRays(x, y, r, peg) {
+    const baseA = clock * 0.9 + (peg.id ?? 0);
+    const R = r + 2;
+    ctx.lineWidth = Math.max(1, Math.round(r * 0.16));
+    for (let i = 0; i < RAINBOW.length; i += 1) {
+      const a0 = baseA + (i / RAINBOW.length) * Math.PI * 2;
+      const a1 = a0 + ((Math.PI * 2) / RAINBOW.length) * 0.82;
+      ctx.strokeStyle = rgba(RAINBOW[i], 0.8);
+      ctx.beginPath();
+      ctx.arc(x, y, R, a0, a1);
+      ctx.stroke();
     }
   }
 
@@ -375,7 +552,7 @@ export function createView(canvas, { bloom = true } = {}) {
     if (variant === "maw") {
       // A clam: two thick shell arcs, teeth and a bright pearl inside.
       ctx.strokeStyle = rgba(color);
-      ctx.lineWidth = 3;
+      ctx.lineWidth = Math.max(2, Math.round(rr * 0.16));
       ctx.beginPath();
       ctx.arc(x, y, rr, Math.PI * 0.05, Math.PI * 0.95);
       ctx.stroke();
@@ -393,12 +570,14 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.beginPath();
       ctx.arc(x, y, Math.max(2, Math.round(rr * (0.22 + open * 0.14))), 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x - Math.round(rr * 0.16), y - Math.round(rr * 0.2), 2, 2);
       return;
     }
 
     if (variant === "angler") {
       // A round body with a single eye, teeth and a glowing lure.
-      ctx.fillStyle = rgba(mix(color, 0x140a18, 0.65));
+      ctx.fillStyle = rgba(mix(color, 0x14060f, 0.68));
       ctx.beginPath();
       ctx.arc(x, y, rr, 0, Math.PI * 2);
       ctx.fill();
@@ -407,6 +586,10 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.beginPath();
       ctx.arc(x, y, rr, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.5), 0.75);
+      ctx.beginPath();
+      ctx.arc(x - Math.round(rr * 0.32), y - Math.round(rr * 0.38), Math.max(2, Math.round(rr * 0.2)), 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = rgba(0xffffff);
       ctx.beginPath();
       ctx.arc(x + 2, y - 2, Math.max(2, Math.round(rr * 0.28)), 0, Math.PI * 2);
@@ -440,6 +623,10 @@ export function createView(canvas, { bloom = true } = {}) {
       return;
     }
 
+    ctx.fillStyle = rgba(mix(color, 0x14060f, 0.6));
+    ctx.beginPath();
+    ctx.arc(x, y, rr, 0, Math.PI * 2);
+    ctx.fill();
     ctx.strokeStyle = rgba(color);
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -450,11 +637,15 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.beginPath();
     ctx.arc(x, y, Math.max(2, rr - 4), 0, Math.PI * 2);
     ctx.stroke();
+    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.55), 0.8);
+    ctx.beginPath();
+    ctx.arc(x - Math.round(rr * 0.34), y - Math.round(rr * 0.42), Math.max(2, Math.round(rr * 0.2)), 0, Math.PI * 2);
+    ctx.fill();
     // A slit pupil, opening and closing.
     const open = 0.55 + 0.45 * Math.sin(clock * 2.2);
     const ph = Math.max(2, Math.round(rr * 0.62 * open));
     const pw = Math.max(1, Math.round(rr * 0.2));
-    ctx.fillStyle = rgba(0x040a12);
+    ctx.fillStyle = rgba(0x12060f);
     ctx.beginPath();
     ctx.ellipse(x, y, pw, ph, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -465,110 +656,6 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.beginPath();
     ctx.arc(x, y, rr + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hp);
     ctx.stroke();
-  }
-
-  function drawGuard(x, y, r, color, glow, peg) {
-    if (glow > 0) halo(x, y, r, color, glow);
-    ctx.strokeStyle = rgba(color);
-    ctx.lineWidth = Math.max(1, Math.round(r * 0.3));
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.stroke();
-    const a = clock * 1.6 + (peg.id ?? 0);
-    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.4));
-    for (let i = 0; i < 3; i += 1) {
-      const ta = a + (i / 3) * Math.PI * 2;
-      ctx.fillRect(Math.round(x + Math.cos(ta) * r), Math.round(y + Math.sin(ta) * r), 1, 1);
-    }
-  }
-
-  function drawDiamond(x, y, r, color, glow) {
-    if (glow > 0) halo(x, y, r * 1.3, color, glow);
-    const s = Math.max(2, Math.round(r * 0.9));
-    ctx.fillStyle = rgba(color);
-    ctx.beginPath();
-    ctx.moveTo(x, y - s);
-    ctx.lineTo(x + s, y);
-    ctx.lineTo(x, y + s);
-    ctx.lineTo(x - s, y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.7));
-    ctx.beginPath();
-    ctx.moveTo(x, y - Math.round(s * 0.55));
-    ctx.lineTo(x + Math.round(s * 0.55), y);
-    ctx.lineTo(x, y + Math.round(s * 0.55));
-    ctx.lineTo(x - Math.round(s * 0.55), y);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  function drawUrchin(x, y, r, color, glow) {
-    if (glow > 0) halo(x, y, r, color, glow);
-    ctx.strokeStyle = rgba(color);
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 8; i += 1) {
-      const a = (i / 8) * Math.PI * 2 + 0.2;
-      ctx.beginPath();
-      ctx.moveTo(x + Math.cos(a) * (r * 0.5), y + Math.sin(a) * (r * 0.5));
-      ctx.lineTo(x + Math.cos(a) * r * 1.25, y + Math.sin(a) * r * 1.25);
-      ctx.stroke();
-    }
-    ctx.fillStyle = rgba(color);
-    ctx.beginPath();
-    ctx.arc(x, y, Math.max(1, Math.round(r * 0.55)), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.6));
-    ctx.fillRect(x - 1, y - 1, 1, 1);
-  }
-
-  function drawPrism(x, y, r, color, glow) {    if (glow > 0) halo(x, y, r, color, glow);
-    for (let i = 3; i >= 1; i -= 1) {
-      ctx.strokeStyle = rgba(i === 1 ? mix(color, 0xffffff, 0.5) : color, 0.9);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(x, y, Math.max(1, Math.round((r * i) / 3)), 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.fillStyle = rgba(0xffffff);
-    ctx.fillRect(x, y, 1, 1);
-  }
-
-  function drawClover(x, y, r, color, glow) {
-    if (glow > 0) halo(x, y, r, color, glow);
-    const leaf = Math.max(1, Math.round(r * 0.42));
-    const off = Math.max(1, Math.round(r * 0.5));
-    ctx.fillStyle = rgba(mix(color, 0xe8c37a, 0.25));
-    for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      ctx.beginPath();
-      ctx.arc(x + dx * off, y + dy * off, leaf, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = rgba(mix(color, 0xffffff, 0.7));
-    ctx.fillRect(x - 1, y - 1, 2, 2);
-    ctx.strokeStyle = rgba(mix(color, 0xe8c37a, 0.3));
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x, y + off);
-    ctx.lineTo(x + 1, y + r + 1);
-    ctx.stroke();
-  }
-
-  function drawShell(x, y, r, color, glow) {
-    if (glow > 0) halo(x, y, r, color, glow);
-    ctx.fillStyle = rgba(color);
-    ctx.beginPath();
-    ctx.arc(x, y, r * 0.85, Math.PI, Math.PI * 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = rgba(mix(color, 0x0a0710, 0.45));
-    ctx.lineWidth = 1;
-    for (let i = -2; i <= 2; i += 1) {
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + i * r * 0.32, y - r * 0.8);
-      ctx.stroke();
-    }
   }
 
   function halo(x, y, r, color, strength) {
@@ -601,21 +688,10 @@ export function createView(canvas, { bloom = true } = {}) {
       const x = Math.round(artX(ball.x));
       const y = Math.round(artY(ball.y));
       const r = Math.max(2, Math.round(ball.r * scale));
-      ballGlow(x, y, r, 1.4);
-      // Dark rim first so the pearl pops against the reef, then the body
-      // and a hard highlight - the pixel-art read of a wet sphere.
-      ctx.fillStyle = rgba(0x0a0710, 0.9);
-      ctx.beginPath();
-      ctx.arc(x, y, r + 1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.55));
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x - Math.max(1, r - 2), y - Math.max(1, r - 2), 2, 2);
-      ctx.fillStyle = rgba(skin, 0.9);
-      ctx.fillRect(x - Math.max(1, r - 3), y + Math.max(1, r - 3), 1, 1);
+      ballGlow(x, y, r, 1.5);
+      const color = fever ? feverHex(clock) : mix(skin, 0xffffff, 0.26);
+      const sp = bubbleSprite(r, color, null);
+      ctx.drawImage(sp.canvas, x - r - 1, y - r - 1);
     }
   }
 

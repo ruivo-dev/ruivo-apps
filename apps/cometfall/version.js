@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.9.0";
+export const VERSION = "0.10.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.10.0",
+    notes: [
+      "Bubble redesign: every peg is now a big glossy jewel bubble in six candy colours (cyan, pink, yellow, green, violet, orange), with crisp outlines, gloss highlights and a rim light.",
+      "Special pegs read at a glance: gem, star, clover, heart, shield and burst glyphs stamped on their own hues, plus tentacled ward eyes, bomb spikes and a spinning rainbow prism ring.",
+      "Bigger pearl and bubbles (~30% larger) with rescaled boards, rings, spirals and gaps so stages stay fair and clearable.",
+    ],
+  },
   {
     version: "0.9.0",
     notes: [
