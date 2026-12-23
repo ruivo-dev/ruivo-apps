@@ -12,6 +12,20 @@ const WALL_BOUNCE = 0.56;
 const TOP_BOUNCE = 0.35;
 const MAX_SPEED = 30;
 
+/** Upward kick an updraft gives a pearl. Positive vy points up the board. */
+export const UPDRAFT = 7.5;
+
+/**
+ * Kick a ball upward and steer it toward `aimX`. Positive vy is upward here
+ * (gravity is negative), so the kick is a floor on vy, never a ceiling: a
+ * pearl already rocketing up keeps its speed.
+ */
+export function updraft(ball, aimX) {
+  const dx = aimX - ball.x;
+  ball.vy = Math.max(ball.vy, UPDRAFT);
+  ball.vx += Math.max(-3.4, Math.min(3.4, dx * 2.4)) + Math.sign(dx) * 0.5;
+}
+
 export function createBall(x, y, options = {}) {
   return {
     x,

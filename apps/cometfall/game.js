@@ -8,7 +8,7 @@
 
 import { BOARD, BALL_R, PEG_COLORS } from "./constants.js";
 import { generateStage, wardsLeft, mulberry32, seedFromString } from "./stage.js";
-import { createBall, stepBall } from "./sim.js";
+import { createBall, stepBall, updraft } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
 import { ANOMALIES } from "./anomalies.js";
 import { BOUNTIES, comboTier, rollBounty } from "./rewards.js";
@@ -253,13 +253,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     const live = state.balls.filter((b) => b.alive);
     if (!live.length) return;
     state.nudges -= 1;
-    for (const ball of live) {
-      const dx = state.aimX - ball.x;
-      ball.vy = Math.min(ball.vy, -7.5);
-      ball.vx += Math.max(-3.4, Math.min(3.4, dx * 2.4)) + Math.sign(dx) * 0.5;
-    }
+    for (const ball of live) updraft(ball, state.aimX);
     // A breath of slow motion sells the save and gives the player time to aim.
-    state.hitStop = Math.max(state.hitStop, 0.1);
+    state.hitStop = Math.max(state.hitStop, 0.18);
     const lead = live[0];
     view.burst(lead.x, lead.y, 0x8ff5ff, { count: 18, speed: 4.4, size: 0.11, life: 0.6, gravity: -8 });
     view.ring(lead.x, lead.y, 0x8ff5ff, { size: 1.1, life: 0.45 });
