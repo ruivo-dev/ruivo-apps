@@ -692,6 +692,25 @@ button { font: inherit; color: inherit; }
 .screen-sub { color: var(--muted); margin: 12px 0 4px; font-size: 14px; }
 .key-hint { color: var(--dim); font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; margin-top: 18px; }
 
+.pot-choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 14px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.pot-choice .pot-label { letter-spacing: 0.12em; text-transform: uppercase; }
+.pot-choice .pot-label b { color: var(--gold); font-size: 15px; letter-spacing: 0; }
+.pot-choice .pot-note { color: var(--dim); font-size: 11px; min-width: 0; }
+.pot-choice.empty .pot-label,
+.pot-choice.empty .btn { opacity: 0.45; }
+.btn.mini { padding: 6px 12px; font-size: 11px; letter-spacing: 0.08em; }
+.btn.mini:disabled { opacity: 0.4; cursor: default; transform: none; }
+
 /* ---------- draft cards: force sigils ---------- */
 
 .cards {

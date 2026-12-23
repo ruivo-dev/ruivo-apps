@@ -107,6 +107,12 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.14.0 — 2026-12-23
+
+- Bank or ride: the draft now shows the jackpot pot with two choices. Bank it
+  for guaranteed score, or let it ride at ×1.5 and keep it exposed until the
+  next jackpot (or lose it if the run ends).
+
 ## Abyssfall 0.13.0 — 2026-12-23
 
 - Full casino reskin: the deep-sea setting retires. The board is a neon
