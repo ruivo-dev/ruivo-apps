@@ -18,6 +18,7 @@ export function createUI() {
     ui: $("ui"),
     hud: $("hud"),
     score: $("score"),
+    bestLive: $("best-live"),
     stage: $("stage"),
     stageName: $("stage-name"),
     wards: $("wards"),
@@ -128,12 +129,19 @@ export function createUI() {
       last.comboLive = s.combo > 0;
       refs.comboWrap.classList.toggle("live", s.combo > 0);
     }
-    if (s.heat !== last.heat || (s.hot > 0) !== last.hotLive) {
+    if (s.heat !== last.heat || (s.hot > 0) !== last.hotLive || s.tier !== last.tier) {
       last.heat = s.heat;
       last.hotLive = s.hot > 0;
+      last.tier = s.tier;
       refs.heatFill.style.width = `${Math.min(100, s.heat)}%`;
       refs.comboWrap.classList.toggle("hot", s.hot > 0);
-      refs.comboLabel.textContent = s.hot > 0 ? `HOT ×2 · ${Math.ceil(s.hot)}s` : "combo";
+      refs.comboLabel.textContent = s.hot > 0 ? `HOT ×2 · ${Math.ceil(s.hot)}s` : s.tier || "combo";
+    }
+    if (s.best !== last.best || s.bestBeat !== last.bestBeat) {
+      last.best = s.best;
+      last.bestBeat = s.bestBeat;
+      refs.bestLive.textContent = (s.best ?? 0).toLocaleString("en-US");
+      refs.bestLive.classList.toggle("beat", Boolean(s.bestBeat));
     }
     if (s.comets !== last.comets) {
       last.comets = s.comets;
@@ -202,7 +210,34 @@ export function createUI() {
     refs.banner.classList.add("show");
   }
 
+  /** Slot-roll the banner through `labels`, then settle on `winner`. */
+  function reelBanner(kicker, labels, winner, done) {
+    clearTimeout(reelTimer);
+    let i = 0;
+    const total = 9;
+    const paint = (text) => {
+      refs.banner.classList.remove("show", "reel");
+      void refs.banner.offsetWidth;
+      refs.banner.innerHTML = `${kicker ? `<small>${kicker}</small>` : ""}${text}`;
+      refs.banner.classList.add("reel");
+    };
+    const spin = () => {
+      if (i >= total) {
+        refs.banner.classList.remove("reel");
+        void refs.banner.offsetWidth;
+        refs.banner.classList.add("show");
+        done?.();
+        return;
+      }
+      paint(labels[i % labels.length]);
+      i += 1;
+      reelTimer = setTimeout(spin, 45 + i * 9);
+    };
+    spin();
+  }
+
   let toastTimer = 0;
+  let reelTimer = 0;
   function toast(text, ms = 2200) {
     refs.toast.textContent = text;
     refs.toast.classList.add("show");
@@ -452,7 +487,7 @@ export function createUI() {
   }
 
   return {
-    refs, bind, setHUD, banner, toast, popup, setHint, setMuted, setPlayChrome,
+    refs, bind, setHUD, banner, reelBanner, toast, popup, setHint, setMuted, setPlayChrome,
     showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, openScreen, closeScreens,
   };
 }

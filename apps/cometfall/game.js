@@ -11,6 +11,7 @@ import { generateStage, wardsLeft, mulberry32, seedFromString } from "./stage.js
 import { createBall, stepBall } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
 import { ANOMALIES } from "./anomalies.js";
+import { BOUNTIES, comboTier, rollBounty } from "./rewards.js";
 import { bankRun, runDust, buyPerk, PERKS, todayKey } from "./meta.js";
 import { unlock } from "./unlocks.js";
 
@@ -60,6 +61,12 @@ export function createGame({ view, ui, audio, save, onSave }) {
     timeScale: 1,
     hitStop: 0,
     dropScore: 0,
+    jackpotAtDrop: 0,
+    tierSeen: 0,
+    recordBeat: false,
+    bounty: null,
+    bountyShown: false,
+    bountyLuck: 0,
     acc: 0,
     clearTimer: 0,
     pausedFrom: null,
@@ -113,6 +120,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
       jackpot: state.jackpot,
       pot: Math.round(state.pot),
       nudges: state.nudges,
+      best: Math.max(save.bestScore, Math.round(state.score)),
+      bestBeat: state.recordBeat,
+      tier: comboTier(multNow())?.name ?? "",
       canNudge: state.mode === "drop" && state.nudges > 0,
       anomaly: state.stage?.anomaly?.chip ?? "",
       build: buildList(),
@@ -134,6 +144,12 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.heat = 0;
     state.hot = 0;
     state.prism = 0;
+    state.tierSeen = 0;
+    state.recordBeat = false;
+    state.bounty = null;
+    state.bountyShown = false;
+    state.bountyLuck = 0;
+    state.jackpotAtDrop = 0;
     state.hitCount = 0;
     state.owned = new Map();
     state.mods = baseMods(save.perks);
@@ -173,6 +189,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.prism = 0;
     state.combo = 0;
     state.mult = 1;
+    state.tierSeen = 0;
     if (state.stageIndex > 1) state.comets += state.mods.extraComets;
     if (anomaly?.cometBonus) state.comets += anomaly.cometBonus;
     if (state.stageIndex >= 10) award("stage-10");
@@ -207,6 +224,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (state.mode !== "aim") return;
     state.mode = "drop";
     state.dropScore = state.score;
+    state.jackpotAtDrop = state.jackpot;
     view.setAiming(false);
     state.comets = Math.max(0, state.comets - 1);
     state.balls = [];
@@ -301,6 +319,16 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.hitCount += 1;
     state.mult = multNow();
     state.bestCombo = Math.max(state.bestCombo, state.mult);
+    const tier = comboTier(state.mult);
+    if (tier && tier.at > state.tierSeen) {
+      state.tierSeen = tier.at;
+      if (tier.big) {
+        ui.banner(`×${Number(state.mult.toFixed(1))} combo`, tier.name);
+        view.punch(0.02 + tier.at * 0.002);
+        view.flash(0.1, 2);
+        audio.winTier(Math.min(3, Math.max(1, Math.floor(tier.at / 4))));
+      }
+    }
     if (state.mult >= 10) award("combo-10");
     if (state.hot <= 0) {
       state.heat = Math.min(100, state.heat + (crit ? 3 : 2));
@@ -504,6 +532,13 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.mult = multNow();
     state.balls = [];
     state.timeScale = 1;
+    // A jackpot that stopped just short of 100 is the cheapest dopamine there
+    // is: say it out loud, but only when this drop actually gained charge.
+    if (state.jackpot >= 78 && state.jackpot < 100 && state.jackpot > state.jackpotAtDrop) {
+      ui.toast(`Jackpot ${Math.round(state.jackpot)}% · so close`, 1600);
+      view.flash(0.08, 2.2);
+      audio.reel();
+    }
     if (state.comets <= 0) {
       gameOver();
       return;
@@ -573,11 +608,17 @@ export function createGame({ view, ui, audio, save, onSave }) {
     } else {
       ui.banner("Stage clear", `+${bonus}`);
     }
+    // A slot-roll bounty every clear: the reel spins in the banner while the
+    // draft warms up, so every stage ends on a little hit of anticipation.
+    state.bounty = rollBounty(state.rng);
+    state.bountyShown = false;
+    state.clearTimer = 2.6;
     pushHUD();
   }
 
   function showDraft() {
-    state.draftLuck = state.stage?.boss ? 2 : 0;
+    state.draftLuck = (state.stage?.boss ? 2 : 0) + state.bountyLuck;
+    state.bountyLuck = 0;
     state.draftRerolled = false;
     dealDraft();
   }
@@ -759,8 +800,24 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   // ---------------------------------------------------------------- loop
 
+  /** Beating your own best mid-run is the "one more dive" hook: say it loud. */
+  function checkRecord() {
+    if (state.recordBeat || save.bestScore <= 0) return;
+    if (!["aim", "drop", "clear"].includes(state.mode)) return;
+    if (state.score <= save.bestScore) return;
+    state.recordBeat = true;
+    ui.banner("New record", `${Math.round(state.score).toLocaleString("en-US")} · deeper than ever`);
+    ui.toast("Personal best beaten", 2200);
+    view.flash(0.24, 2);
+    view.shake(0.2);
+    view.coinShower(28);
+    audio.winTier(3);
+    audio.coin();
+  }
+
   function update(dt) {
     const step = Math.min(0.05, dt);
+    checkRecord();
 
     if (state.mode === "aim" || state.mode === "drop") {
       state.gatePhase += step * 1.05;
@@ -774,6 +831,22 @@ export function createGame({ view, ui, audio, save, onSave }) {
       updateDrop(step);
     } else if (state.mode === "clear") {
       state.clearTimer -= step;
+      if (!state.bountyShown && state.clearTimer <= 1.5) {
+        state.bountyShown = true;
+        const bounty = state.bounty;
+        if (bounty) {
+          const stage = state.stageIndex;
+          const labels = BOUNTIES.map((b) => b.label(stage));
+          bounty.apply(state, stage);
+          ui.reelBanner("Bounty", labels, bounty.label(stage), () => {
+            if (state.jackpot >= 100) checkJackpot();
+            else if (state.heat >= 100 && state.hot <= 0) startHot();
+          });
+          view.coinShower(14);
+          audio.winTier(1);
+          pushHUD();
+        }
+      }
       if (state.clearTimer <= 0) showDraft();
     } else if (state.mode === "title") {
       state.ambientTimer -= step;

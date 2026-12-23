@@ -9,6 +9,7 @@ import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
+import { BOUNTIES, COMBO_TIERS, comboTier, rollBounty } from "../apps/cometfall/rewards.js";
 import { ACHIEVEMENTS, unlock, cycleSkin } from "../apps/cometfall/unlocks.js";
 import { ICONS, SIZE, PALETTE, iconGrid } from "../apps/cometfall/icons.js";
 
@@ -310,6 +311,47 @@ test("meta save banks runs, buys perks and survives corruption", () => {
   const corrupt = loadSave(store);
   assert.equal(corrupt.bestScore, 0);
   assert.equal(corrupt.perks.core, 0);
+});
+
+test("the combo ladder descends and every bounty pays its declared effect", () => {
+  assert.equal(comboTier(1), null);
+  assert.equal(comboTier(1.9), null);
+  assert.equal(comboTier(2).name, "WARM");
+  assert.equal(comboTier(4.5).name, "GREAT");
+  assert.equal(comboTier(99).name, "ABYSSAL");
+  for (let i = 1; i < COMBO_TIERS.length; i += 1) {
+    assert.ok(COMBO_TIERS[i - 1].at > COMBO_TIERS[i].at, "the ladder runs brightest first");
+  }
+
+  const run = () => ({ comets: 0, score: 0, heat: 0, pot: 0, nudges: 0, bountyLuck: 0, mods: { nudgeMax: 0 } });
+  const byId = (id) => BOUNTIES.find((b) => b.id === id);
+  const s = run();
+  byId("pearls").apply(s, 3);
+  assert.equal(s.comets, 2);
+  byId("score").apply(s, 3);
+  assert.equal(s.score, 1750);
+  byId("heat").apply(s, 3);
+  assert.equal(s.heat, 45);
+  byId("luck").apply(s, 3);
+  assert.equal(s.bountyLuck, 1);
+  byId("pot").apply(s, 3);
+  assert.equal(s.pot, 250);
+  byId("nudge").apply(s, 3);
+  assert.equal(s.mods.nudgeMax, 1);
+  assert.equal(s.nudges, 1);
+
+  // The weighted roll only ever returns a real table entry, and every entry
+  // is reachable (no dead weight).
+  const seen = new Set();
+  const rng = mulberry32(7);
+  for (let i = 0; i < 800; i += 1) {
+    const bounty = rollBounty(rng);
+    assert.ok(BOUNTIES.includes(bounty));
+    seen.add(bounty.id);
+  }
+  assert.equal(seen.size, BOUNTIES.length);
+  // Seeded rolls are deterministic.
+  assert.equal(rollBounty(mulberry32(7)).id, rollBounty(mulberry32(7)).id);
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures)" : ""}`);
