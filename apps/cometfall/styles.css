@@ -456,21 +456,83 @@ button { font: inherit; color: inherit; }
   margin-bottom: 6px;
 }
 .banner.show { animation: banner-in 1.6s var(--ease) forwards; }
-.banner.reel {
-  opacity: 1;
-  transform: translate(-50%, -50%);
-  animation: reel-tick 0.14s steps(2) infinite;
-}
-@keyframes reel-tick {
-  0% { transform: translate(-50%, -52%) scale(1.02); }
-  100% { transform: translate(-50%, -50%) scale(1); }
-}
 @keyframes banner-in {
   0% { opacity: 0; transform: translate(-50%, -30%) scale(0.92); filter: blur(6px); }
   18% { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0); }
   75% { opacity: 1; }
   100% { opacity: 0; transform: translate(-50%, -62%) scale(1.02); }
 }
+
+/* Stage slot machine */
+.slot {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%) scale(0.92);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s var(--ease), transform 0.18s var(--ease);
+}
+.slot.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.slot-cabinet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px 12px;
+  background: linear-gradient(180deg, rgba(46, 18, 32, 0.95), rgba(14, 6, 12, 0.97));
+  border: 2px solid rgba(255, 207, 74, 0.55);
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), inset 0 0 0 3px rgba(255, 207, 74, 0.1), 0 0 46px rgba(255, 140, 60, 0.18);
+}
+.slot.paid .slot-cabinet { animation: slot-bump 0.3s var(--ease); }
+@keyframes slot-bump { 50% { transform: scale(1.045); } }
+.slot-title {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.slot-window {
+  display: flex;
+  gap: 6px;
+  position: relative;
+  padding: 8px;
+  background: #0b040a;
+  border-radius: 8px;
+  box-shadow: inset 0 4px 16px rgba(0, 0, 0, 0.85);
+}
+.slot-line {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 50%;
+  height: 1px;
+  background: rgba(255, 90, 90, 0.45);
+}
+.slot-reel {
+  width: 46px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.32) 45%, rgba(255, 255, 255, 0.05));
+  border: 1px solid rgba(255, 207, 74, 0.16);
+  border-radius: 5px;
+  text-shadow: 0 0 14px rgba(255, 207, 74, 0.45);
+}
+.slot-reel.locked { border-color: rgba(255, 207, 74, 0.6); color: var(--gold); }
+.slot-pay {
+  min-height: 14px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.slot.paid .slot-pay { color: var(--gold); }
 
 .toast {
   position: absolute;

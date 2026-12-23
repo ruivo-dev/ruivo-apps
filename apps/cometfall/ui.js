@@ -7,6 +7,7 @@
  */
 
 import { todayKey } from "./meta.js";
+import { SLOT_SYMBOLS } from "./rewards.js";
 import { ACHIEVEMENTS, skinById } from "./unlocks.js";
 import { drawIcon } from "./icons.js";
 
@@ -210,34 +211,58 @@ export function createUI() {
     refs.banner.classList.add("show");
   }
 
-  /** Slot-roll the banner through `labels`, then settle on `winner`. */
-  function reelBanner(kicker, labels, winner, done) {
-    clearTimeout(reelTimer);
-    let i = 0;
-    const total = 9;
-    const paint = (text) => {
-      refs.banner.classList.remove("show", "reel");
-      void refs.banner.offsetWidth;
-      refs.banner.innerHTML = `${kicker ? `<small>${kicker}</small>` : ""}${text}`;
-      refs.banner.classList.add("reel");
+  /** Spin the stage slot, settle on the rolled reels, pay, then hand back. */
+  function spinSlot(slot, payText, onPaid, onDone) {
+    clearTimeout(slotTimer);
+    const cabinet = $("slot");
+    const pay = $("slot-pay");
+    const reels = [0, 1, 2].map((i) => $(`slot-${i}`));
+    const faces = slot.reels.map((reel) => reel.symbol);
+    const pool = SLOT_SYMBOLS.map((symbol) => symbol.symbol);
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    pay.textContent = "";
+    cabinet.classList.remove("paid");
+    cabinet.classList.add("show");
+    for (const reel of reels) reel.classList.remove("locked");
+
+    const finish = () => {
+      reels.forEach((reel, i) => {
+        reel.textContent = faces[i];
+        reel.classList.add("locked");
+      });
+      pay.textContent = payText;
+      cabinet.classList.add("paid");
+      onPaid?.();
+      slotTimer = setTimeout(() => {
+        cabinet.classList.remove("show", "paid");
+        onDone?.();
+      }, calm ? 450 : 850);
     };
-    const spin = () => {
-      if (i >= total) {
-        refs.banner.classList.remove("reel");
-        void refs.banner.offsetWidth;
-        refs.banner.classList.add("show");
-        done?.();
-        return;
-      }
-      paint(labels[i % labels.length]);
-      i += 1;
-      reelTimer = setTimeout(spin, 45 + i * 9);
+
+    if (calm) {
+      finish();
+      return;
+    }
+
+    const stops = [620, 980, 1380];
+    const start = performance.now();
+    const tick = () => {
+      const t = performance.now() - start;
+      reels.forEach((reel, i) => {
+        if (t < stops[i]) reel.textContent = pool[Math.floor(Math.random() * pool.length)];
+        else if (!reel.classList.contains("locked")) {
+          reel.textContent = faces[i];
+          reel.classList.add("locked");
+        }
+      });
+      if (t < stops[2]) slotTimer = setTimeout(tick, 65);
+      else finish();
     };
-    spin();
+    tick();
   }
 
   let toastTimer = 0;
-  let reelTimer = 0;
+  let slotTimer = 0;
   function toast(text, ms = 2200) {
     refs.toast.textContent = text;
     refs.toast.classList.add("show");
@@ -511,7 +536,7 @@ export function createUI() {
   }
 
   return {
-    refs, bind, setHUD, banner, reelBanner, toast, popup, setHint, setMuted, setPlayChrome,
+    refs, bind, setHUD, banner, spinSlot, toast, popup, setHint, setMuted, setPlayChrome,
     showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, openScreen, closeScreens,
   };
 }

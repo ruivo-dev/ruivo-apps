@@ -9,7 +9,7 @@ import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall, updraft, UPDRAFT } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
-import { BOUNTIES, COMBO_TIERS, comboTier, rollBounty } from "../apps/cometfall/rewards.js";
+import { BOUNTIES, COMBO_TIERS, SLOT_SYMBOLS, comboTier, rollSlot, slotPayText } from "../apps/cometfall/rewards.js";
 import { ACHIEVEMENTS, unlock, cycleSkin } from "../apps/cometfall/unlocks.js";
 import { ICONS, SIZE, PALETTE, iconGrid } from "../apps/cometfall/icons.js";
 
@@ -356,18 +356,29 @@ test("the combo ladder descends and every bounty pays its declared effect", () =
   assert.equal(s.mods.nudgeMax, 1);
   assert.equal(s.nudges, 1);
 
-  // The weighted roll only ever returns a real table entry, and every entry
-  // is reachable (no dead weight).
+  // The stage slot only shows table symbols, and its match count is real.
   const seen = new Set();
+  let triples = 0;
   const rng = mulberry32(7);
-  for (let i = 0; i < 800; i += 1) {
-    const bounty = rollBounty(rng);
-    assert.ok(BOUNTIES.includes(bounty));
-    seen.add(bounty.id);
+  for (let i = 0; i < 1200; i += 1) {
+    const slot = rollSlot(rng);
+    assert.equal(slot.reels.length, 3);
+    for (const reel of slot.reels) assert.ok(SLOT_SYMBOLS.includes(reel));
+    if (slot.match) {
+      assert.equal(slot.reels.filter((r) => r.id === slot.match.id).length, slot.count);
+      assert.ok(slot.count >= 2);
+      seen.add(slot.match.id);
+    } else {
+      assert.equal(new Set(slot.reels.map((r) => r.id)).size, 3, "no pair means three different symbols");
+    }
+    if (slot.count === 3) triples += 1;
+    assert.ok(slotPayText(slot, 3).length > 0);
   }
-  assert.equal(seen.size, BOUNTIES.length);
-  // Seeded rolls are deterministic.
-  assert.equal(rollBounty(mulberry32(7)).id, rollBounty(mulberry32(7)).id);
+  assert.ok(triples > 0, "triples happen");
+  assert.ok(seen.size >= 4, "most symbols can pair");
+  // Seeded spins are deterministic.
+  const ids = (slot) => slot.reels.map((r) => r.id).join(",");
+  assert.equal(ids(rollSlot(mulberry32(7))), ids(rollSlot(mulberry32(7))));
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures)" : ""}`);
