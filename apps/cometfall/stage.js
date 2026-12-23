@@ -7,10 +7,10 @@
  * Deterministic for a given rng, so the Daily Drop is identical all day.
  */
 
-import { BOARD } from "./constants.js";
+import { BOARD, BALL_R } from "./constants.js";
 import { rollAnomaly } from "./anomalies.js";
 
-export const PEG_R = 0.19;
+export const PEG_R = 0.30;
 
 export const STAGE_NAMES = [
   "The Shallows",
@@ -49,21 +49,21 @@ export function seedFromString(text) {
   return h >>> 0;
 }
 
-const X_MIN = BOARD.minX + 0.55;
-const X_MAX = BOARD.maxX - 0.55;
+const X_MIN = BOARD.minX + 0.8;
+const X_MAX = BOARD.maxX - 0.8;
 const Y_MIN = BOARD.minY + 0.9;
 const Y_MAX = BOARD.maxY - 1.2;
-const MIN_GAP = 0.88;
+const MIN_GAP = 1.22;
 
 function grid(rng, stage) {
   const pts = [];
-  const rowGap = Math.max(0.8, 1.0 - stage * 0.015);
-  const colGap = 0.8;
+  const rowGap = Math.max(1.12, 1.38 - stage * 0.02);
+  const colGap = 1.26;
   let row = 0;
   for (let y = Y_MAX; y >= Y_MIN; y -= rowGap, row += 1) {
     const offset = row % 2 ? colGap / 2 : 0;
     for (let x = X_MIN + offset; x <= X_MAX; x += colGap) {
-      if (rng() < 0.12 + Math.min(0.18, stage * 0.02)) continue;
+      if (rng() < 0.10 + Math.min(0.16, stage * 0.018)) continue;
       pts.push([x + (rng() - 0.5) * 0.12, y + (rng() - 0.5) * 0.08]);
     }
   }
@@ -76,8 +76,8 @@ function rings(rng, stage) {
   const cy = -0.4;
   const count = 3 + (stage % 3);
   for (let ring = 0; ring < count; ring += 1) {
-    const radius = 1.1 + ring * 1.05;
-    const n = Math.max(6, Math.round(radius * 5.2));
+    const radius = 1.25 + ring * 1.4;
+    const n = Math.max(6, Math.round(radius * 4.9));
     const phase = rng() * Math.PI * 2;
     for (let i = 0; i < n; i += 1) {
       const a = phase + (i / n) * Math.PI * 2;
@@ -94,9 +94,10 @@ function diamond(rng, stage) {
   const cy = 0.2;
   const layers = 4 + (stage % 3);
   for (let layer = 0; layer < layers; layer += 1) {
-    const rx = 1.0 + layer * 0.92;
-    const ry = 1.3 + layer * 1.15;
-    const n = 4 + layer * 2;
+    const rx = 1.0 + layer * 1.2;
+    const ry = 1.3 + layer * 1.5;
+    const perimeter = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)));
+    const n = Math.max(4, Math.round(perimeter / 1.28));
     for (let i = 0; i < n; i += 1) {
       const a = (i / n) * Math.PI * 2 + Math.PI / 4 + layer * 0.13;
       const x = Math.cos(a) * rx;
@@ -115,7 +116,7 @@ function columns(rng, stage) {
     const amp = 0.4 + rng() * 0.6;
     const freq = 0.5 + rng() * 0.6;
     const phase = rng() * Math.PI * 2;
-    for (let y = Y_MIN; y <= Y_MAX; y += 0.92) {
+    for (let y = Y_MIN; y <= Y_MAX; y += 1.26) {
       pts.push([x + Math.sin(y * freq + phase) * amp * 0.45, y]);
     }
   }
@@ -124,13 +125,13 @@ function columns(rng, stage) {
 
 function spiral(rng, stage) {
   const pts = [];
-  const turns = 3.2 + (stage % 2) * 0.8;
-  const n = 70 + stage * 6;
+  const turns = 3.2 + (stage % 2) * 0.6;
+  const n = 110 + stage * 6;
   const phase = rng() * Math.PI * 2;
   for (let i = 0; i < n; i += 1) {
     const t = i / n;
     const a = phase + t * turns * Math.PI * 2;
-    const radius = 0.55 + t * 5.1;
+    const radius = 0.55 + t * 4.8;
     const x = Math.cos(a) * radius * 0.92;
     const y = Math.sin(a) * radius * 1.28 - 0.4;
     if (x > X_MIN && x < X_MAX && y > Y_MIN && y < Y_MAX) pts.push([x, y]);
@@ -140,7 +141,7 @@ function spiral(rng, stage) {
 
 function sprinkle(rng, stage) {
   const pts = [];
-  const n = 54 + stage * 5;
+  const n = 72 + stage * 6;
   for (let i = 0; i < n; i += 1) {
     pts.push([X_MIN + rng() * (X_MAX - X_MIN), Y_MIN + rng() * (Y_MAX - Y_MIN)]);
   }
@@ -264,8 +265,8 @@ export function generateStage(index, rng, options = {}) {
     for (let i = pegs.length - 1; i >= 0; i -= 1) {
       const p = pegs[i];
       if (bossPegs.includes(p)) continue;
-      const hitsBoss = bossPegs.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < b.r + p.r + 0.06);
-      const inOrbit = orbit.some(([x, y]) => Math.hypot(x - p.x, y - p.y) < PEG_R + 0.5);
+      const hitsBoss = bossPegs.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < b.r + PEG_R * 1.35 + 0.1);
+      const inOrbit = orbit.some(([x, y]) => Math.hypot(x - p.x, y - p.y) < PEG_R + 0.58);
       if (hitsBoss || inOrbit) pegs.splice(i, 1);
     }
     pegs.forEach((p, index) => { p.id = index; });
@@ -286,7 +287,7 @@ export function generateStage(index, rng, options = {}) {
   // objective is still dealt from the final peg field.
   if (anomaly?.thin) {
     const normal = pegs.filter((p) => p.type === "peg");
-    const room = Math.max(0, pegs.length - 45);
+    const room = Math.max(0, pegs.length - 30);
     const remove = Math.min(room, Math.floor(normal.length * anomaly.thin));
     for (let i = 0; i < remove; i += 1) {
       const [gone] = normal.splice(Math.floor(rand() * normal.length), 1);
@@ -298,7 +299,7 @@ export function generateStage(index, rng, options = {}) {
     for (let tries = 0; tries < anomaly.extraPegs * 10 && added < anomaly.extraPegs; tries += 1) {
       const x = X_MIN + rand() * (X_MAX - X_MIN);
       const y = Y_MIN + rand() * (Y_MAX - Y_MIN);
-      const clear = pegs.every((p) => Math.hypot(p.x - x, p.y - y) >= Math.max(MIN_GAP, p.r + PEG_R + 0.06));
+      const clear = pegs.every((p) => Math.hypot(p.x - x, p.y - y) >= Math.max(MIN_GAP, p.r + PEG_R + 2 * BALL_R + 0.04));
       if (!clear) continue;
       pegs.push({ id: pegs.length, x, y, r: PEG_R, type: "peg", hp: 1, maxHp: 1, alive: true, cool: 0, glow: 0, popT: 0, flash: 0 });
       added += 1;
