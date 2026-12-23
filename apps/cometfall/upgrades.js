@@ -49,7 +49,7 @@ export const UPGRADES = [
     icon: "⟿",
     rarity: "common",
     max: 3,
-    desc: "+1 nudge charge per stage.",
+    desc: "+1 updraft charge per stage.",
     apply: (m) => { m.nudgeMax += 1; },
   },
   {

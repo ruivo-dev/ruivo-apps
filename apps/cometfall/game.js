@@ -166,7 +166,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.startMusic();
     audio.setIntensity(0.15);
     startStage();
-    if (state.tutorial) ui.toast("Move to aim · release to drop · N for a nudge", 4200);
+    if (state.tutorial) ui.toast("Move to aim · release to drop · N for an updraft", 4200);
   }
 
   function startRun() {
@@ -243,17 +243,30 @@ export function createGame({ view, ui, audio, save, onSave }) {
     pushHUD();
   }
 
+  /**
+   * Updraft: the one mid-drop control. It kicks the pearl back upward and
+   * steers it toward the aim line, so it can rescue a falling pearl or hold
+   * it in a cluster for extra hits. Charges are per stage and limited.
+   */
   function nudge() {
     if (state.mode !== "drop" || state.nudges <= 0) return;
     const live = state.balls.filter((b) => b.alive);
     if (!live.length) return;
     state.nudges -= 1;
     for (const ball of live) {
-      ball.vy += 3.1;
-      ball.vx += (state.rng() - 0.5) * 2.6 + Math.sign(-ball.x) * 0.35;
+      const dx = state.aimX - ball.x;
+      ball.vy = Math.min(ball.vy, -7.5);
+      ball.vx += Math.max(-3.4, Math.min(3.4, dx * 2.4)) + Math.sign(dx) * 0.5;
     }
+    // A breath of slow motion sells the save and gives the player time to aim.
+    state.hitStop = Math.max(state.hitStop, 0.1);
+    const lead = live[0];
+    view.burst(lead.x, lead.y, 0x8ff5ff, { count: 18, speed: 4.4, size: 0.11, life: 0.6, gravity: -8 });
+    view.ring(lead.x, lead.y, 0x8ff5ff, { size: 1.1, life: 0.45 });
+    const spot = view.project(lead.x, lead.y);
+    ui.popup("UPDRAFT", spot.x, spot.y, "crystal");
+    view.shake(0.14);
     audio.nudge();
-    view.shake(0.16);
     pushHUD();
   }
 

@@ -77,7 +77,7 @@ function boot() {
   // ------------------------------------------------------------ input
 
   canvas.addEventListener("pointermove", (event) => {
-    if (game.state.mode === "aim") game.aim(view.aimFromScreen(event.clientX));
+    if (game.state.mode === "aim" || game.state.mode === "drop") game.aim(view.aimFromScreen(event.clientX));
   });
   canvas.addEventListener("pointerdown", (event) => {
     unlock();
@@ -98,11 +98,11 @@ function boot() {
       return;
     }
     if (key === "ArrowLeft" || key === "a" || key === "A") {
-      if (mode === "aim") { game.aimBy(-0.36); event.preventDefault(); }
+      if (mode === "aim" || mode === "drop") { game.aimBy(-0.36); event.preventDefault(); }
       return;
     }
     if (key === "ArrowRight" || key === "d" || key === "D") {
-      if (mode === "aim") { game.aimBy(0.36); event.preventDefault(); }
+      if (mode === "aim" || mode === "drop") { game.aimBy(0.36); event.preventDefault(); }
       return;
     }
     if (key === "n" || key === "N") { game.nudge(); return; }
@@ -134,7 +134,7 @@ function boot() {
     const axis = pad.axes[0] ?? 0;
     const left = pad.buttons[14]?.pressed || axis < -0.35;
     const right = pad.buttons[15]?.pressed || axis > 0.35;
-    if (mode === "aim") {
+    if (mode === "aim" || mode === "drop") {
       if (left) game.aimBy(-0.2);
       if (right) game.aimBy(0.2);
     }

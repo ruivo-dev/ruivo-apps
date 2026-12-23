@@ -46,8 +46,8 @@ export const ANOMALIES = [
   {
     id: "hollow-vault",
     name: "Hollow reef",
-    chip: "◌ sparse reef · +1 nudge",
-    hint: "Fewer pegs, one extra nudge.",
+    chip: "◌ sparse reef · +1 updraft",
+    hint: "Fewer pegs, one extra updraft.",
     weight: 2,
     minStage: 3,
     boss: false,

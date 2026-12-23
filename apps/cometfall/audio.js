@@ -308,8 +308,9 @@ export function createAudio() {
 
   function nudge() {
     if (!ctx) return;
-    noise({ duration: 0.09, gain: 0.05, type: 'bandpass', freq: 1500, glide: 500, q: 2 });
-    tone({ type: 'triangle', hz: 170, glide: 110, attack: 0.002, decay: 0.1, gain: 0.05 });
+    noise({ duration: 0.22, gain: 0.05, type: 'bandpass', freq: 380, glide: 2400, q: 1.6 });
+    tone({ type: 'triangle', hz: 150, glide: 340, attack: 0.002, decay: 0.22, gain: 0.05 });
+    bell(84, 0.03, 0.05, 0.3);
   }
 
   function drain() {

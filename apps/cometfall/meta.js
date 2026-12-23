@@ -23,7 +23,7 @@ export const PERKS = [
     id: "tilt",
     icon: "⟿",
     name: "Steady Hand",
-    desc: "+1 nudge charge each stage.",
+    desc: "+1 updraft charge each stage.",
     max: 3,
     cost: (level) => 5 + level * 4,
   },
