@@ -434,7 +434,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     } else if (peg.type === "lucky") {
       state.comets += 1;
       state.score += Math.round(300 * multNow());
-      ui.toast("Lucky clover: +1 pearl", 1800);
+      ui.toast("Lucky seven: +1 pearl", 1800);
       audio.coin();
     } else if (peg.type === "bomb" && depth < 3) {
       explode(peg, depth);
@@ -466,7 +466,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.score += Math.round(2000 * multNow());
       state.jackpot = Math.min(100, state.jackpot + 25);
       checkJackpot();
-      ui.banner("Leviathan broken", "★");
+      ui.banner(`${state.stage?.bossName ?? "Boss"} broken`, "★");
       award("warden-broken");
     }
 
@@ -497,7 +497,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     view.shake(0.4);
     view.punch(0.05);
     view.coinShower(60);
-    ui.banner("Jackpot", "★ stellar burst ★");
+    ui.banner("Jackpot", "★ mega payout ★");
     award("first-jackpot");
     for (let i = 0; i < 10; i += 1) {
       view.burst((state.rng() - 0.5) * 8, (state.rng() - 0.5) * 11, PEG_COLORS.crystal, { count: 18, speed: 8, size: 0.16, life: 1.1 });
@@ -809,7 +809,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   // ---------------------------------------------------------------- loop
 
-  /** Beating your own best mid-run is the "one more dive" hook: say it loud. */
+  /** Beating your own best mid-run is the "one more run" hook: say it loud. */
   function checkRecord() {
     if (state.recordBeat || save.bestScore <= 0) return;
     if (!["aim", "drop", "clear"].includes(state.mode)) return;

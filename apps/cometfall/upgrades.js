@@ -36,7 +36,7 @@ export function baseMods(perks = {}) {
 export const UPGRADES = [
   {
     id: "comet",
-    name: "Twin Pearl",
+    name: "Double Down",
     icon: "☄",
     rarity: "common",
     max: 4,
@@ -45,7 +45,7 @@ export const UPGRADES = [
   },
   {
     id: "nudge",
-    name: "Sure Grip",
+    name: "Quick Hands",
     icon: "⟿",
     rarity: "common",
     max: 3,
@@ -54,7 +54,7 @@ export const UPGRADES = [
   },
   {
     id: "bounce",
-    name: "Elastic Wake",
+    name: "Rubber Check",
     icon: "◌",
     rarity: "common",
     max: 3,
@@ -63,7 +63,7 @@ export const UPGRADES = [
   },
   {
     id: "radius",
-    name: "Heavy Pearl",
+    name: "Loaded Dice",
     icon: "●",
     rarity: "common",
     max: 3,
@@ -72,7 +72,7 @@ export const UPGRADES = [
   },
   {
     id: "score",
-    name: "Fine Facet",
+    name: "Sharp Suit",
     icon: "◇",
     rarity: "common",
     max: 5,
@@ -81,7 +81,7 @@ export const UPGRADES = [
   },
   {
     id: "keep",
-    name: "Afterglow",
+    name: "Rain Check",
     icon: "✧",
     rarity: "rare",
     max: 2,
@@ -90,7 +90,7 @@ export const UPGRADES = [
   },
   {
     id: "magnet",
-    name: "Vortex",
+    name: "House Magnet",
     icon: "◎",
     rarity: "rare",
     max: 2,
@@ -99,7 +99,7 @@ export const UPGRADES = [
   },
   {
     id: "chain",
-    name: "Chain Spark",
+    name: "Chain Reaction",
     icon: "⌁",
     rarity: "rare",
     max: 2,
@@ -108,7 +108,7 @@ export const UPGRADES = [
   },
   {
     id: "multiball",
-    name: "Forked Tail",
+    name: "Split Bet",
     icon: "⚭",
     rarity: "rare",
     max: 3,
@@ -126,7 +126,7 @@ export const UPGRADES = [
   },
   {
     id: "crit",
-    name: "Glimmer",
+    name: "The Tell",
     icon: "✸",
     rarity: "rare",
     max: 3,
@@ -135,7 +135,7 @@ export const UPGRADES = [
   },
   {
     id: "slow",
-    name: "Edge of Time",
+    name: "Slow Roll",
     icon: "◷",
     rarity: "rare",
     max: 1,
@@ -144,7 +144,7 @@ export const UPGRADES = [
   },
   {
     id: "prism",
-    name: "Long Prism",
+    name: "Long Odds",
     icon: "◫",
     rarity: "rare",
     max: 2,
@@ -153,7 +153,7 @@ export const UPGRADES = [
   },
   {
     id: "jackpot",
-    name: "Hungry Lens",
+    name: "Fat Stack",
     icon: "★",
     rarity: "rare",
     max: 2,
@@ -171,7 +171,7 @@ export const UPGRADES = [
   },
   {
     id: "luck",
-    name: "Lucky Current",
+    name: "Lucky Streak",
     icon: "☾",
     rarity: "epic",
     max: 2,
@@ -180,7 +180,7 @@ export const UPGRADES = [
   },
   {
     id: "heal",
-    name: "Coral Heart",
+    name: "House Heart",
     icon: "♥",
     rarity: "epic",
     max: 2,

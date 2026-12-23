@@ -6,20 +6,20 @@
  */
 
 export const SKINS = [
-  { id: "ember", name: "Lantern", color: 0xffcf8a, unlock: null },
-  { id: "azure", name: "Lagoon", color: 0x6fe7ff, unlock: "warden-broken" },
-  { id: "rose", name: "Coral", color: 0xff8fb1, unlock: "first-jackpot" },
-  { id: "verdant", name: "Kelp", color: 0x8dffb0, unlock: "run-10k" },
-  { id: "ivory", name: "Moon", color: 0xfff0c9, unlock: "stage-10" },
+  { id: "ember", name: "Brass", color: 0xffcf8a, unlock: null },
+  { id: "azure", name: "Cobalt", color: 0x6fe7ff, unlock: "warden-broken" },
+  { id: "rose", name: "Rose", color: 0xff8fb1, unlock: "first-jackpot" },
+  { id: "verdant", name: "Emerald", color: 0x8dffb0, unlock: "run-10k" },
+  { id: "ivory", name: "Ivory", color: 0xfff0c9, unlock: "stage-10" },
 ];
 
 export const ACHIEVEMENTS = [
-  { id: "first-jackpot", name: "Pearl burst", desc: "Trigger a jackpot.", icon: "★" },
-  { id: "warden-broken", name: "Eye of the deep", desc: "Break a Leviathan.", icon: "◉" },
+  { id: "first-jackpot", name: "Chip burst", desc: "Trigger a jackpot.", icon: "★" },
+  { id: "warden-broken", name: "Broke the house", desc: "Break a boss.", icon: "◉" },
   { id: "combo-10", name: "Overdrive", desc: "Reach a ×10 multiplier.", icon: "⚡" },
-  { id: "stage-10", name: "Deep diver", desc: "Reach stage 10.", icon: "⇣" },
+  { id: "stage-10", name: "High roller", desc: "Reach stage 10.", icon: "⇣" },
   { id: "run-10k", name: "Ten thousand", desc: "Score 10,000 in one run.", icon: "✦" },
-  { id: "daily-drop", name: "Same tide", desc: "Finish a Daily dive.", icon: "☾" },
+  { id: "daily-drop", name: "Same spin", desc: "Finish a Daily spin.", icon: "☾" },
 ];
 
 export const skinById = (id) => SKINS.find((s) => s.id === id) ?? SKINS[0];
