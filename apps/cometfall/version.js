@@ -1,8 +1,15 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.13.0";
+export const VERSION = "0.14.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.14.0",
+    notes: [
+      "Bank or ride: every draft shows your pot with two choices. Bank it for guaranteed score, or let it ride at ×1.5 and keep it exposed until the next jackpot (or lose it if the run ends).",
+      "The choice is once per draft and survives a reroll; empty pots fade and spent buttons disable.",
+    ],
+  },
   {
     version: "0.13.0",
     notes: [
