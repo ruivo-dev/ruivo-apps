@@ -3,6 +3,31 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 3.0.0 — Nightbloom (2026-12-23)
+
+- Full makeover (`docs/kagami/redesign-3.0.md`): Moonlit Lacquer 30-colour
+  palette, painted per-arena court plates (landmark, calm floor, lantern
+  pools, re-lit reflection), poster title key art, larger outlined Hina,
+  redesigned yokai silhouettes, bright gameplay VFX, Kiku dialogue portrait.
+- Silent HUD: petals + Luster top-left, three skill glyphs with keycaps
+  bottom-right, rank only in combat, boss bar bottom-centre, 2.5 s room
+  caption. No banners, toasts, door sentences, form chip or memory counters.
+- Hades-pace combat: crisp acceleration, 2-charge dash that cancels any
+  recovery, 4-hit chain with buffer, charged heavy launcher, flip-cancel and
+  mirror cut, slow-mo parry + riposte, executes, hitstop/shake/warm flashes.
+- 8 yokai archetypes with telegraphed wind-ups and attack tokens; 4 bosses
+  with three visibly distinct phases each.
+- Story cut to exactly two conversations (cold open + Mirror Thief); NPCs,
+  quests, story gates, hub walking and the ending choice are gone. Ending is
+  one illustrated still + THE END.
+- 4 regions x 5 fights = 20 sealed arenas over painted sets; clear any arena
+  for a 1-of-3 skill draft (8 active skills on I/O/P + passives, 3 ranks),
+  bosses give keystones. Shrine hub is a 3-page menu (Gate / Mirror /
+  Altar), plus Duels rematching defeated bosses. Death opens a Retry card
+  and keeps everything.
+- Portal card refreshed with the new key art; QA harness flow/migration/
+  loadout/arena-UI/labs all pass with zero console errors.
+
 ## SKYBOUND 2.0.0 — STREET BRAWLER (2026-12-22)
 
 - Complete game replacement: the flying ring-chaser is retired. SKYBOUND is
