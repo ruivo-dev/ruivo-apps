@@ -364,6 +364,45 @@ html, body {
   transform: translate(-50%, -50%);
 }
 
+/* Touch action buttons: tuck, flare, roll, flip (shown for touch input). */
+.touch-actions {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(2, 64px);
+  gap: 8px;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-btn {
+  pointer-events: auto;
+  height: 54px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(8, 14, 22, 0.52);
+  color: var(--ink);
+  font: 800 10px/1 var(--font);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.08s linear, border-color 0.08s linear, transform 0.08s linear;
+}
+
+.touch-btn.touch-tap { height: 46px; }
+
+.touch-btn:active,
+.touch-btn.is-down {
+  background: rgba(255, 184, 77, 0.4);
+  border-color: var(--accent);
+  color: #fff;
+  transform: scale(0.96);
+}
+
 /* ---------- Overlays ---------- */
 
 .overlay {
@@ -630,6 +669,9 @@ kbd {
   }
 
   .rotate-hint p { margin: 0; }
+
+  /* Keep the action buttons clear of the portrait rotate nudge. */
+  .touch-actions { bottom: calc(66px + env(safe-area-inset-bottom)); }
 
   .rotate-icon {
     display: inline-block;

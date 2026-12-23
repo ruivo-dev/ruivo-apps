@@ -12,7 +12,7 @@ thread prompt - agents never self-assign.
 
 | Stream | Theme | Items |
 |---|---|---|
-| WS-1 | Flight & camera | SR-01, SR-02, SR-29 |
+| WS-1 | Flight & camera | SR-01, SR-02, SR-29, SR-64 |
 | WS-2 | World & hazards | SR-03, SR-04, SR-15, SR-35, SR-38, SR-39, SR-53, SR-56, SR-60 |
 | WS-3 | Atmosphere & VFX | SR-05, SR-06, SR-41 |
 | WS-4 | HUD, meta & audio | SR-07, SR-08 |

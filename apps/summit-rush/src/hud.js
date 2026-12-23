@@ -177,6 +177,7 @@ export class Hud {
     this.combo = $("combo");
     this.comboValue = $("combo-value");
     this.ringFlash = $("ring-flash");
+    this.touchActions = $("touch-actions");
     this.ghostGap = $("ghost-gap");
     this.rivalGapEl = $("rival-gap");
     this.pullup = $("pullup");
@@ -291,6 +292,7 @@ export class Hud {
       this.#setCombo(0);
       this.ghostGap?.classList.add("hidden");
       this.rivalGapEl?.classList.add("hidden");
+      this.touchActions?.classList.add("hidden");
       if (this.paused) {
         this.paused = false;
         this.#unfreeze();
@@ -303,6 +305,8 @@ export class Hud {
       this.ringsExternal = false;
       this.comboExternal = false;
       this.tapeH = this.altWindow?.clientHeight || 0;
+      // Touch action buttons only on touch devices (or after a first touch).
+      this.touchActions?.classList.toggle("hidden", !document.body.classList.contains("touch-ui"));
       this.#hideCelebration();
       this.#syncHudLevel();
     }
@@ -676,6 +680,7 @@ export class Hud {
 
   showPause() {
     $("joystick")?.classList.add("hidden");
+    this.touchActions?.classList.add("hidden");
     this.pauseOverlay?.classList.remove("hidden");
     // Move keyboard focus into the dialog so Tab cannot wander into the HUD
     // underneath it.
@@ -685,6 +690,9 @@ export class Hud {
 
   hidePause() {
     this.pauseOverlay?.classList.add("hidden");
+    if (this.playing && document.body.classList.contains("touch-ui")) {
+      this.touchActions?.classList.remove("hidden");
+    }
     if (this._lastFocus?.isConnected) this._lastFocus.focus({ preventScroll: true });
     this._lastFocus = null;
   }

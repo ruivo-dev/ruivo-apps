@@ -351,9 +351,11 @@ try {
       const before = p.yaw;
       p.roll = 1;
       p.speed = 60;
+      const origInput = p.input;
       p.input = { pitch: 0, roll: 1, tuck: false, flare: false, trick: 0 };
       p.update(1 / 60);
       const yaw = p.yaw - before;
+      p.input = origInput;
       p.roll = 0;
       sr.endRun(false);
       return { mod: { ...p.mapMod }, yaw: +yaw.toFixed(4) };
@@ -535,6 +537,69 @@ try {
     [...document.querySelectorAll("#over-highlights span")].map((s) => s.textContent),
   );
   check("summary calls the ghost split", ghostOver.some((t) => t.startsWith("Beat your ghost by")), ghostOver.join(" | "));
+
+  // ---- touch action buttons + gamepad
+  const controls = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.body.classList.add("touch-ui");
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    const bar = document.getElementById("touch-actions");
+    const shown = !bar.classList.contains("hidden");
+    const fire = (id, type) =>
+      document.getElementById(id).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 9, pointerType: "touch" }));
+
+    // Hold Tuck: the player actually tucks; release ends it.
+    fire("btn-tuck", "pointerdown");
+    await frame();
+    await frame();
+    const tuckOn = { input: sr.input.tuck, player: sr.player.tuck };
+    fire("btn-tuck", "pointerup");
+    await frame();
+    const tuckOff = sr.input.tuck;
+
+    // Tap Roll: queues a barrel roll the player starts next frame.
+    fire("btn-roll", "pointerdown");
+    await frame();
+    await frame();
+    const rolled = { active: sr.player.trickActive, type: sr.player.trickType };
+    fire("btn-roll", "pointerup");
+
+    // Gamepad: synthetic standard-mapping pad through navigator.getGamepads.
+    const orig = navigator.getGamepads;
+    const pad = {
+      connected: true,
+      axes: [-0.8, 0.5, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+    };
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [pad] });
+    sr.input.update();
+    const stick = { pitch: sr.input.pitch, roll: sr.input.roll };
+    pad.buttons[0].pressed = true; // A held = tuck
+    sr.input.update();
+    const padTuck = sr.input.tuck;
+    pad.buttons[0].pressed = false;
+    pad.buttons[4].pressed = true; // LB rising edge = barrel roll left
+    sr.input.update();
+    const padTrick = sr.input.trick;
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: orig });
+    return { shown, tuckOn, tuckOff, rolled, stick, padTuck, padTrick };
+  });
+  check(
+    "touch buttons give mobile tuck, flare and tricks",
+    controls.shown && controls.tuckOn.input && controls.tuckOn.player && controls.tuckOff === false &&
+      controls.rolled.active && controls.rolled.type === "roll",
+    `shown ${controls.shown}, tuck ${controls.tuckOn.input}/${controls.tuckOn.player} -> ${controls.tuckOff}, roll ${controls.rolled.type}/${controls.rolled.active}`,
+  );
+  check(
+    "gamepad steers, tucks and rolls",
+    Math.abs(controls.stick.pitch + 0.5) < 0.01 && Math.abs(controls.stick.roll - 0.8) < 0.01 &&
+      controls.padTuck === true && controls.padTrick === 1,
+    `stick pitch ${controls.stick.pitch} roll ${controls.stick.roll}, tuck ${controls.padTuck}, trick ${controls.padTrick}`,
+  );
 
   check("no console errors", errors.length === 0, errors.slice(0, 3).join(" | "));
   if (shots && results.some((r) => !r.ok)) await page.screenshot({ path: "summit-test-failure.png" });

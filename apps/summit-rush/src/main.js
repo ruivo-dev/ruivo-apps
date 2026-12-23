@@ -181,6 +181,7 @@ let currentMap = mapById(profile.selectedMap);
 
 const input = new Input();
 input.attachTouch(canvas);
+input.attachButtons();
 const player = new Player(null, input);
 const chase = new ChaseCamera(camera);
 const speedLines = new SpeedLines(scene);
@@ -188,6 +189,15 @@ const snowfall = new Snowfall(scene);
 const powder = new PowderSpray(scene);
 const hud = new Hud();
 const sound = new Sound();
+
+// Hybrid laptops reveal the touch action buttons on the first touch; coarse
+// pointers (phones / tablets) get them from the start.
+document.body.classList.toggle("touch-ui", matchMedia("(pointer: coarse)").matches);
+addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "touch" || document.body.classList.contains("touch-ui")) return;
+  document.body.classList.add("touch-ui");
+  if (hud.playing && !hud.paused) document.getElementById("touch-actions")?.classList.remove("hidden");
+}, { capture: true, passive: true });
 
 let world = null;
 let builtMapId = null;
@@ -575,6 +585,9 @@ function startRun(daily = null) {
   hud.setPlaying(true);
   if (mode === "race" && rivalRacer?.active) {
     hud.flashRing(`RACE ${rivalRacer.character.name.toUpperCase()}`);
+  }
+  if (document.body.classList.contains("touch-ui")) {
+    hud.showHint("touch-controls", "Drag to steer · hold Tuck / Flare · tap Roll / Flip", 5200);
   }
   sound.ensure();
   state = "flying";
@@ -1139,6 +1152,7 @@ window.__summitRush = {
   get map() { return currentMap; },
   startRun,
   get state() { return state; },
+  input,
   get rockPhotoReady() { return rockPhotoReady; },
   get rockPhotoTexture() { return rockPhoto(); },
   get outro() { return outro; },

@@ -43,6 +43,15 @@ export class Input {
     this.trick = 0; // queued barrel roll (+1 left, -1 right), consumed by Player
     this.flip = 0; // queued flip (+1 back, -1 front), consumed by Player
     this._tapAt = { left: -Infinity, right: -Infinity, up: -Infinity, down: -Infinity };
+    // On-screen / gamepad states. Button holds live here so touch players
+    // get tuck, flare and tricks, not just steering.
+    this.btnTuck = false;
+    this.btnFlare = false;
+    this.btnTuckPad = false;
+    this.btnFlarePad = false;
+    this.padPitch = 0;
+    this.padRoll = 0;
+    this._padPrev = [];
 
     addEventListener("keydown", (e) => {
       if (!e.repeat) this.#keyDown(e.code);
@@ -111,14 +120,84 @@ export class Input {
     el.addEventListener("pointercancel", end);
   }
 
+  // Touch action buttons (Tuck / Flare hold, Roll / Flip tap). Bound to the
+  // DOM in index.html + hud; keep pointer capture so a slide off still ends
+  // the hold.
+  attachButtons({ tuck = "#btn-tuck", flare = "#btn-flare", roll = "#btn-roll", flip = "#btn-flip" } = {}) {
+    const bind = (sel, down, up = null) => {
+      const el = document.querySelector(sel);
+      if (!el) return;
+      el.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        el.classList.add("is-down");
+        try {
+          el.setPointerCapture?.(e.pointerId);
+        } catch {}
+        down();
+      });
+      const end = () => {
+        el.classList.remove("is-down");
+        up?.();
+      };
+      el.addEventListener("pointerup", end);
+      el.addEventListener("pointercancel", end);
+      el.addEventListener("lostpointercapture", end);
+      el.addEventListener("contextmenu", (e) => e.preventDefault());
+    };
+    bind(tuck, () => { this.btnTuck = true; }, () => { this.btnTuck = false; });
+    bind(flare, () => { this.btnFlare = true; }, () => { this.btnFlare = false; });
+    bind(roll, () => { this.trick = 1; });
+    bind(flip, () => { this.flip = 1; });
+  }
+
+  // Standard-mapping gamepad: left stick / d-pad steer + pitch, hold A to
+  // tuck, hold B to flare, LB/RB barrel roll left/right, Y/X back/front flip.
+  #pollGamepad() {
+    this.padPitch = 0;
+    this.padRoll = 0;
+    this.btnTuckPad = false;
+    this.btnFlarePad = false;
+    let pad = null;
+    try {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (const p of pads) if (p && p.connected) { pad = p; break; }
+    } catch {}
+    if (!pad) return;
+    const dead = 0.18;
+    const ax = pad.axes?.[0] || 0;
+    const ay = pad.axes?.[1] || 0;
+    let px = Math.abs(ax) > dead ? -ax : 0;
+    let py = Math.abs(ay) > dead ? -ay : 0;
+    const held = (i) => {
+      const b = pad.buttons?.[i];
+      return !!b && (b.pressed || (b.value ?? 0) > 0.5);
+    };
+    if (held(12)) py = 1;
+    if (held(13)) py = -1;
+    if (held(14)) px = 1;
+    if (held(15)) px = -1;
+    this.padPitch = THREE.MathUtils.clamp(py, -1, 1);
+    this.padRoll = THREE.MathUtils.clamp(px, -1, 1);
+    this.btnTuckPad = held(0);
+    this.btnFlarePad = held(1);
+    const prev = this._padPrev;
+    const edge = (i) => held(i) && !prev[i];
+    if (edge(4)) this.trick = 1; // LB: barrel roll left
+    if (edge(5)) this.trick = -1; // RB: barrel roll right
+    if (edge(3)) this.flip = 1; // Y: backflip
+    if (edge(2)) this.flip = -1; // X: frontflip
+    this._padPrev = (pad.buttons || []).map((b) => !!b && (b.pressed || (b.value ?? 0) > 0.5));
+  }
+
   update() {
+    this.#pollGamepad();
     const k = this.keys;
     const up = (k.has("ArrowUp") || k.has("KeyW") ? 1 : 0) - (k.has("ArrowDown") || k.has("KeyS") ? 1 : 0);
     const left = (k.has("ArrowLeft") || k.has("KeyA") ? 1 : 0) - (k.has("ArrowRight") || k.has("KeyD") ? 1 : 0);
-    this.pitch = THREE.MathUtils.clamp(up + this.touchPitch, -1, 1);
-    this.roll = THREE.MathUtils.clamp(left + this.touchRoll, -1, 1);
-    this.tuck = k.has("Space");
-    this.flare = k.has("ShiftLeft") || k.has("ShiftRight");
+    this.pitch = THREE.MathUtils.clamp(up + this.touchPitch + this.padPitch, -1, 1);
+    this.roll = THREE.MathUtils.clamp(left + this.touchRoll + this.padRoll, -1, 1);
+    this.tuck = k.has("Space") || this.btnTuck || this.btnTuckPad;
+    this.flare = k.has("ShiftLeft") || k.has("ShiftRight") || this.btnFlare || this.btnFlarePad;
   }
 }
 
