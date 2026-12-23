@@ -324,6 +324,98 @@ function stoneLantern(p, x, y, s = 1, flame = PAL.amber3) {
   p.rect(x - 2 * s, y - 66 * s, 4 * s, 3 * s, PAL.night1);
 }
 
+function coolPool(p, cx, cy, rx, ry) {
+  p.ellipse(cx, cy, rx, ry, '#163a37');
+  p.ellipse(cx, cy, rx * 0.78, ry * 0.74, '#1c4d47');
+  p.ellipse(cx, cy, rx * 0.54, ry * 0.5, '#286557');
+  p.ellipse(cx, cy, rx * 0.3, ry * 0.28, PAL.fox2);
+  p.ellipse(cx, cy, rx * 0.14, ry * 0.13, PAL.fox3);
+}
+
+function nobori(p, x, baseY, h, s, cloth, stripe, mark) {
+  // Tall lacquer pole with a narrow banner that sways a little at its hem.
+  p.rect(x, baseY - h, 2, h, PAL.ink1);
+  p.rect(x, baseY - h, 1, h, PAL.steel0);
+  p.ellipse(x + 1, baseY - h - 2, 3, 3, PAL.amber2);
+  p.ellipse(x, baseY - h - 3, 1.4, 1.4, PAL.amber4);
+  const bw = 17, bh = 56;
+  p.poly([[x + 3, baseY - h + 5], [x + 3 + bw, baseY - h + 8], [x + 3 + bw + 2, baseY - h + 8 + bh], [x + 8 + bw, baseY - h + 2 + bh + 4], [x + 3, baseY - h + 5 + bh]], cloth);
+  p.rect(x + 3, baseY - h + 5, 3, bh + 2, stripe);
+  p.poly([[x + 3 + bw, baseY - h + 8], [x + 2 + bw, baseY - h + 9], [x + 2 + bw + 2, baseY - h + 8 + bh], [x + 3 + bw + 2, baseY - h + 8 + bh]], PAL.ink1);
+  // Painted crest on the cloth.
+  p.ellipse(x + 11, baseY - h + 30, 5, 5, mark);
+  p.ellipse(x + 11, baseY - h + 30, 2.4, 2.4, cloth);
+  p.rect(x + 10, baseY - h + 22, 2, 16, mark);
+  p.rect(x + 5, baseY - h + 24, 12, 2, mark);
+}
+
+function foxStatue(p, x, y, s = 1) {
+  // Stone pedestal + seated shrine fox with a vermilion bib.
+  p.rect(x - 11 * s, y - 13 * s, 22 * s, 13 * s, PAL.night2);
+  p.rect(x - 9 * s, y - 15 * s, 18 * s, 4 * s, PAL.steel0);
+  p.rect(x - 9 * s, y - 15 * s, 18 * s, 1, PAL.steel1);
+  p.rect(x - 7 * s, y - 9 * s, 14 * s, 1, PAL.steel0);
+  // Body
+  p.ellipse(x, y - 26 * s, 9 * s, 12 * s, PAL.steel0);
+  p.ellipse(x - 2 * s, y - 28 * s, 5 * s, 8 * s, PAL.steel1);
+  // Tail curling up at the back
+  p.taper(x + 8 * s, y - 20 * s, x + 17 * s, y - 38 * s, 5 * s, 3 * s, PAL.steel0);
+  p.taper(x + 14 * s, y - 32 * s, x + 12 * s, y - 45 * s, 4 * s, 2 * s, PAL.steel1);
+  // Head + ears
+  p.ellipse(x - 1 * s, y - 41 * s, 7.5 * s, 6.5 * s, PAL.steel0);
+  p.ellipse(x - 2 * s, y - 42 * s, 4.6 * s, 4 * s, PAL.steel1);
+  p.poly([[x - 8 * s, y - 45 * s], [x - 7 * s, y - 55 * s], [x - 2 * s, y - 47 * s]], PAL.steel0);
+  p.poly([[x + 5 * s, y - 45 * s], [x + 5 * s, y - 55 * s], [x, y - 47 * s]], PAL.steel0);
+  p.px(x - 6 * s, y - 54 * s, PAL.verm2); p.px(x + 5 * s, y - 54 * s, PAL.verm2);
+  p.rect(x - 5 * s, y - 43 * s, 2 * s, 2 * s, PAL.ink1);
+  p.rect(x + 1 * s, y - 43 * s, 2 * s, 2 * s, PAL.ink1);
+  p.ellipse(x - 1 * s, y - 36 * s, 2.4 * s, 2 * s, PAL.ink1);
+  // Bib + bell
+  p.poly([[x - 7 * s, y - 35 * s], [x + 5 * s, y - 35 * s], [x + 2 * s, y - 28 * s], [x - 4 * s, y - 28 * s]], PAL.verm2);
+  p.ellipse(x - 1 * s, y - 30 * s, 2 * s, 2 * s, PAL.amber2);
+  p.px(x - 2 * s, y - 31 * s, PAL.amber4);
+}
+
+function sakuraTree(p, x, baseY, s = 1) {
+  const rng = rng32(Math.round(x * 13 + baseY));
+  // Gnarled trunk + boughs painted in ink, then chunky blossom clusters lit from the upper left.
+  p.taper(x, baseY, x - 4 * s, baseY - 42 * s, 12 * s, 8 * s, PAL.ink1);
+  p.taper(x - 4 * s, baseY - 36 * s, x - 26 * s, baseY - 62 * s, 7 * s, 4 * s, PAL.ink1);
+  p.taper(x - 4 * s, baseY - 40 * s, x + 20 * s, baseY - 68 * s, 7 * s, 4 * s, PAL.ink1);
+  p.taper(x - 2 * s, baseY - 30 * s, x - 18 * s, baseY - 40 * s, 6 * s, 3 * s, PAL.ink1);
+  p.taper(x, baseY - 20 * s, x + 3 * s, baseY - 44 * s, 3 * s, 2 * s, PAL.night3);
+  const clusters = [[-8, -66, 22], [-30, -60, 17], [16, -72, 20], [-2, -84, 20], [-22, -80, 14], [28, -60, 15], [4, -58, 16]];
+  for (const [dx, dy, r] of clusters) {
+    p.ellipse(x + dx * s, baseY + dy * s, r * s, r * 0.74 * s, PAL.petal1);
+    p.ellipse(x + dx * s - 2 * s, baseY + dy * s - 2 * s, r * 0.82 * s, r * 0.62 * s, PAL.petal2);
+    p.ellipse(x + dx * s - 4 * s, baseY + dy * s - 5 * s, r * 0.54 * s, r * 0.4 * s, PAL.petal3);
+    p.ellipse(x + dx * s - 6 * s, baseY + dy * s - 7 * s, r * 0.28 * s, r * 0.2 * s, PAL.petal4);
+    for (let k = 0; k < 5; k++) {
+      const ax = x + dx * s + (rng() - 0.5) * r * 1.5 * s, ay = baseY + dy * s + (rng() - 0.3) * r * 0.9 * s;
+      p.ellipse(ax, ay, 2.4 * s, 1.8 * s, k % 2 ? PAL.petal3 : PAL.petal4);
+    }
+  }
+  // Fallen petals beneath the tree.
+  for (let i = 0; i < 10; i++) {
+    p.rect(x - 28 * s + rng() * 56 * s, baseY - 4 + rng() * 6, 2, 1, i % 2 ? PAL.petal2 : PAL.petal3);
+  }
+}
+
+function toriiBack(p, x, baseY, s, hi, shade) {
+  for (const px of [-32, 24]) {
+    p.rect(x + px * s, baseY - 76 * s, 8 * s, 76 * s, hi);
+    p.rect(x + (px + 5) * s, baseY - 76 * s, 3 * s, 76 * s, shade);
+    p.rect(x + px * s, baseY - 76 * s, 1.6 * s, 76 * s, PAL.verm2);
+  }
+  p.rect(x - 42 * s, baseY - 64 * s, 86 * s, 7 * s, hi);
+  p.rect(x - 42 * s, baseY - 58 * s, 86 * s, 2 * s, shade);
+  p.poly([[x - 56 * s, baseY - 74 * s], [x - 44 * s, baseY - 82 * s], [x + 44 * s, baseY - 82 * s], [x + 56 * s, baseY - 74 * s], [x + 52 * s, baseY - 68 * s], [x + 42 * s, baseY - 74 * s], [x - 42 * s, baseY - 74 * s], [x - 52 * s, baseY - 68 * s]], hi);
+  p.rect(x - 10 * s, baseY - 72 * s, 20 * s, 12 * s, PAL.night1);
+  p.rect(x - 7 * s, baseY - 69 * s, 14 * s, 7 * s, PAL.amber1);
+}
+
+function lightBeam(p, pts, col) { p.poly(pts, col); }
+
 function grassTuft(p, x, y, h, cols) {
   for (let i = 0; i < 7; i++) {
     const ox = i - 3;
@@ -422,6 +514,12 @@ function paintShrine(p, boss = false) {
     p.rect(sx, 118, 3, 12, PAL.paper);
     p.rect(sx + 3, 124, 3, 6, PAL.steel3);
   }
+  // Processional banners, guardian foxes and the old sakura at the shoulder.
+  nobori(p, 190, 172, 96, 1, PAL.verm2, PAL.amber1, PAL.amber3);
+  nobori(p, 450, 172, 96, 1, PAL.night2, PAL.steel0, PAL.amber2);
+  foxStatue(p, 252, 176, 0.9);
+  foxStatue(p, 388, 176, 0.9);
+  sakuraTree(p, 604, 176, 1.0);
   // Ground mist line before the floor begins.
   p.rect(0, 165, W, 3, boss ? '#3a1a28' : PAL.night3);
 
@@ -485,6 +583,17 @@ function paintShrine(p, boss = false) {
     const x = Math.floor(rng() * W), y = 336 + Math.floor(rng() * 20);
     grassTuft(p, x, Math.min(H, y), 4 + Math.floor(rng() * 3), [PAL.fox0, PAL.night2]);
   }
+  // Puddles catching the moon and moss against the back lip of the court.
+  for (const [px, py, prx, pry] of [[176, 318, 22, 6], [458, 210, 16, 4], [492, 326, 20, 5]]) {
+    p.ellipse(px, py, prx, pry, PAL.steel0);
+    p.ellipse(px - 2, py - 1, prx * 0.6, pry * 0.5, PAL.steel1);
+    p.rect(px - prx * 0.4, py - 1, prx * 0.35, 1, PAL.steel3);
+  }
+  for (let i = 0; i < 9; i++) {
+    const gx = 30 + Math.floor(rng() * 570);
+    if (Math.abs(gx - 320) < 40) continue;
+    grassTuft(p, gx, 176 + Math.floor(rng() * 5), 3 + Math.floor(rng() * 3), [PAL.night2, PAL.fox0]);
+  }
   // Foreground frame: sakura bough top-left and a dark stone edge bottom corners.
   sakuraBranch(p, 811);
   // Bottom corner silhouettes keep the eye on the court.
@@ -536,12 +645,18 @@ function paintBamboo(p, boss = false) {
     const x = Math.floor(rng() * W);
     bambooStalk(p, x, 52 + Math.floor(rng() * 30), 214, 2, boss ? '#123638' : '#153d3b', '#0f2f31', '#1b4a44', '#1b4743', rng, i % 2 === 0);
   }
+  // A weathered torii half-swallowed by the grove.
+  toriiBack(p, 122, 190, 1.5, PAL.verm1, PAL.verm0);
   // Mid bamboo (darker silhouettes, thicker).
   for (let i = 0; i < 14; i++) {
     const x = Math.floor(rng() * (W + 20)) - 10;
     const y0 = 30 + Math.floor(rng() * 50);
     bambooStalk(p, x, y0, 236, 4, boss ? '#0d2a2b' : '#103132', '#0a2224', '#1c4a45', '#1a4942', rng, i % 3 !== 0);
   }
+  // Shafts of moonlit mist falling through the canopy.
+  lightBeam(p, [[410, 0], [486, 0], [262, 240], [188, 240]], 'rgba(127,224,184,0.055)');
+  lightBeam(p, [[520, 12], [556, 12], [384, 240], [348, 240]], 'rgba(210,255,240,0.045)');
+  lightBeam(p, [[250, 30], [274, 30], [92, 240], [62, 240]], 'rgba(127,224,184,0.035)');
   // Floating land + stone court.
   p.poly([[0, 170], [W, 170], [W, H], [0, H]], PAL.moss0);
   p.rect(0, 170, W, 14, '#0c2628');
@@ -583,11 +698,22 @@ function paintBamboo(p, boss = false) {
   p.ring(320, 272, 132, 35, 1, PAL.fox3);
   p.arc(320, 272, 46, 14, 3, 0.2, 3.2, PAL.fox3);
   p.ellipse(302, 270, 12, 4, PAL.fox2);
-  // Jade stone lanterns.
+  // Jade stone lanterns with bioluminescent pools.
   stoneLantern(p, 90, 248, 1, PAL.fox3);
   stoneLantern(p, 552, 248, 1, PAL.fox3);
-  warmthPool(p, 90, 252, 68, 16);
-  warmthPool(p, 552, 252, 68, 16);
+  coolPool(p, 90, 252, 68, 16);
+  coolPool(p, 552, 252, 68, 16);
+  // Floating stepping stones and lily pads.
+  for (const [sx, sy, srx, sry] of [[74, 304, 24, 8], [562, 312, 26, 9], [520, 214, 17, 5], [148, 218, 15, 5], [404, 326, 18, 6]]) {
+    p.ellipse(sx, sy, srx, sry, PAL.moss2);
+    p.ellipse(sx - 2, sy - 1, srx * 0.7, sry * 0.62, PAL.fox1);
+    p.arc(sx, sy, srx * 0.86, sry * 0.8, 1.4, 3.5, 5.6, PAL.fox2);
+  }
+  for (const [lx, ly] of [[268, 330], [458, 224], [356, 206]]) {
+    p.ellipse(lx, ly, 7, 2.6, PAL.fox1);
+    p.ellipse(lx - 1, ly - 0.6, 3.4, 1.2, PAL.fox2);
+    p.px(lx + 3, ly - 2, PAL.petal3);
+  }
   // Moss, fireflies and fallen leaves.
   for (let i = 0; i < 26; i++) {
     const x = 20 + Math.floor(rng() * 600), y = 190 + Math.floor(rng() * 152);
@@ -680,6 +806,14 @@ function paintSanctum(p, boss = false) {
     p.rect(lx - 1, 30, 3, 4, PAL.amber4);
   }
 
+  // Shrine steps rising to the mirror dais.
+  p.rect(236, 160, 168, 16, PAL.steel0);
+  p.rect(236, 160, 168, 2, PAL.steel1);
+  p.rect(256, 154, 128, 6, PAL.steel1);
+  p.rect(256, 154, 128, 1, PAL.steel2);
+  p.rect(278, 148, 84, 6, PAL.steel2);
+  p.rect(278, 148, 84, 1, PAL.steel3);
+  for (const gx of [236, 284, 332, 380]) p.rect(gx, 160, 3, 16, PAL.amber1);
   // — Mirror floor —
   const floorTop = 176;
   p.rect(0, floorTop, W, H - floorTop, PAL.night2);
@@ -696,6 +830,17 @@ function paintSanctum(p, boss = false) {
   p.rect(306, 286, 28, 2, PAL.steel3);
   p.rect(284, 296, 18, 1, PAL.steel2);
   p.rect(340, 300, 12, 1, PAL.steel2);
+  // Pillar reflections: soft broken columns descending from each pillar foot.
+  for (const [px, pw] of [[27, 20], [593, 20]]) {
+    for (let y = floorTop + 12; y < H - 8; y += 6) {
+      const t = (y - floorTop) / (H - floorTop);
+      const w = Math.max(5, Math.round(pw * (1.05 - t * 0.35) + Math.sin(y * 0.9) * 1.5));
+      const x = px + Math.round(Math.sin(y * 0.45 + px) * 2);
+      p.rect(x, y, w, 2, '#2b4468');
+      p.rect(x + 2, y, Math.floor(w * 0.35), 1, PAL.steel0);
+    }
+  }
+  lightBeam(p, [[270, 110], [370, 110], [482, 306], [158, 306]], 'rgba(233,245,252,0.045)');
   // Rose-gold inlay ring.
   p.ring(320, 274, 156, 42, 2, PAL.petal1);
   p.ring(320, 274, 140, 37, 1, PAL.amber2);

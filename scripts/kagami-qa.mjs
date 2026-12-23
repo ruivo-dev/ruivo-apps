@@ -128,6 +128,77 @@ try {
   assert('bloom activates at full gauge', mech.bloom.t > 5 && mech.bloom.b === 0, JSON.stringify(mech.bloom));
   assert('perfect parry negates damage, staggers and charges bloom', mech.parry.pressed && mech.parry.hp === 8 && mech.parry.eState === 'stagger' && mech.parry.bloom >= 20, JSON.stringify(mech.parry));
 
+  // 3b. 4.1 feel contracts: auto-aim, riposte, juggle, frame strips + dissolve
+  const feel = await E(async () => {
+    const g = __game.game;
+    const reset = () => {
+      __game.startStage(0); __step(2);
+      g.waves = []; g.enemies.length = 0; g.waveIndex = 0; g.awaitingClear = false; g.clearedT = 0; g.telegraphs.length = 0; g.texts.length = 0;
+      const p = g.player;
+      p.x = 320; p.y = 300; p.vx = 0; p.vy = 0; p.state = 'idle'; p.stateT = 0; p.hurtT = 0;
+      p.buf = { light: 0, heavy: 0, dash: 0, skill: 0 };
+      p.comboT = 0; p.combo = 0; p.inv = 99; p.face = 1; p.aimX = 1; p.aimY = 0; p.riposteT = 0; p.parrySuccessT = 0;
+      return p;
+    };
+    const dummy = (x, y) => {
+      const e = __game.debug.spawnEnemy('oni', x, y);
+      e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 200; e.maxHp = 200; e.poise = 99; e.maxPoise = 99;
+      return e;
+    };
+    const out = {};
+
+    // Baseline light damage facing right.
+    let p = reset(); let e = dummy(358, 306);
+    __game.press('light'); __step(22);
+    out.baseDmg = 200 - e.hp;
+
+    // Auto-aim: player faces left; target sits to the right at an angle.
+    p = reset(); p.face = -1; p.aimX = -1; p.aimY = 0;
+    e = dummy(352, 336);
+    __game.press('light'); __step(3);
+    out.aim = { face: p.face, ax: +p.aimX.toFixed(2), ay: +p.aimY.toFixed(2) };
+    __step(20);
+    out.autoDmg = 200 - e.hp;
+
+    // Parry -> riposte.
+    p = reset(); p.inv = 0;
+    const s = __game.debug.spawnEnemy('sumi', 364, 300); s.rise = 0; s.state = 'chase'; s.cd = 0.01;
+    let parried = false;
+    for (let i = 0; i < 160; i++) {
+      if (s.state === 'windup' && s.t >= s.def.atk.windup - 0.06) { __game.press('parry'); __step(4); parried = true; break; }
+      __step(1);
+    }
+    out.parried = parried && p.riposteT > 0;
+    g.enemies.length = 0;
+    p.x = 320; p.y = 300; p.face = 1; p.aimX = 1; p.aimY = 0;
+    e = dummy(358, 306);
+    __game.press('light'); __step(24);
+    out.ripDmg = 200 - e.hp;
+    out.ripLabel = g.texts.some((t) => t.text === 'RIPOSTE');
+
+    // Juggle: airborne foe takes the bonus.
+    p = reset();
+    e = dummy(358, 306); e.z = 300; e.vz = 0;
+    __game.press('light'); __step(22);
+    out.juggleDmg = 200 - e.hp;
+
+    // Frame strips + dissolve.
+    const m = await import('./js/sprites.js?qa=1');
+    const sp = m.getSprites();
+    const count = (grp, k) => (sp.anim[grp] && sp.anim[grp][k] ? sp.anim[grp][k].length : 0);
+    out.strips = {
+      hinaIdle: count('hina_sakura', 'idle'), hinaAtk: count('hina_sakura', 'atk1'), hinaRun: count('hina_sakura', 'run'),
+      oniIdle: count('oni', 'idle'), widow: count('bell_widow', 'idle'), widowRage: count('bell_widow_rage', 'windup'), crane: count('ink_crane', 'fly'),
+      groups: Object.keys(sp.anim).length,
+    };
+    out.dissolve = m.getDissolve(sp.anim.oni.idle[0]).length;
+    return out;
+  });
+  assert('standing light auto-aims toward an off-axis foe', feel.aim.face === 1 && feel.aim.ax > 0.2 && feel.autoDmg === feel.baseDmg && feel.autoDmg > 0, JSON.stringify(feel));
+  assert('riposte after parry deals 1.75x and calls RIPOSTE', feel.parried && feel.ripDmg === Math.round(feel.baseDmg * 1.75) && feel.ripLabel, JSON.stringify({ parried: feel.parried, base: feel.baseDmg, rip: feel.ripDmg, label: feel.ripLabel }));
+  assert('airborne foes take juggle bonus damage', feel.juggleDmg > feel.baseDmg && feel.juggleDmg === Math.round(feel.baseDmg * 1.12), JSON.stringify({ base: feel.baseDmg, juggle: feel.juggleDmg }));
+  assert('actors ship multi-frame baked strips and a 5-step dissolve', feel.strips.hinaIdle >= 6 && feel.strips.hinaAtk >= 3 && feel.strips.hinaRun >= 6 && feel.strips.oniIdle >= 3 && feel.strips.widow >= 4 && feel.strips.widowRage >= 3 && feel.strips.crane >= 5 && feel.strips.groups >= 12 && feel.dissolve === 5, JSON.stringify({ strips: feel.strips, dissolve: feel.dissolve }));
+
   // 4. Arena clear -> draft -> pick -> boss stage
   s = await E(() => {
     const g = __game.game;
@@ -238,11 +309,51 @@ try {
   });
   assert('ending returns to a clean title', s.scene === 'title' && s.items.join(',') === 'new,settings' && !s.save, JSON.stringify(s));
 
-  // 10. Review shots for the remaining regions and bosses (direct stage setup)
+  // 10. Clean review shots for every region and boss (direct stage setup, banner cleared)
   await E(() => { __game.newGame(); __game.game.finishDialogue(); });
-  await E(() => { __game.startStage(2); __step(75); }); await shot('arena-bamboo');
-  await E(() => { __game.startStage(3); __step(70); }); await shot('boss-ink-crane');
-  await E(() => { __game.startStage(4); __step(75); }); await shot('arena-sanctum');
+  const cleanStage = (stage, kind) => E(({ stage, kind }) => {
+    __game.startStage(stage);
+    if (__game.game.dialogue) { __game.game.finishDialogue(); __step(2); }
+    __step(kind === 'boss' ? 40 : 84);
+    const g = __game.game;
+    g.stageIntro = 0; g.tutorialT = 0;
+    g.telegraphs.length = 0; g.projectiles.length = 0; g.zones.length = 0; g.rings.length = 0;
+    if (kind === 'boss' && g.boss) {
+      const b = g.boss;
+      g.player.x = 236; g.player.y = 308; g.player.vx = 0; g.player.vy = 0;
+      b.state = 'idle'; b.t = 0; b.busy = 999; b.cd = 999; b.atk = null; b.stance = 0;
+      b.kx = 0; b.ky = 0;
+    } else {
+      g.player.x = 320; g.player.y = 308; g.player.vx = 0; g.player.vy = 0;
+      for (const e of g.enemies) { e.rise = 0; e.state = 'idle'; e.t = 0; e.cd = 999; e.vx = 0; e.vy = 0; e.kx = 0; e.ky = 0; e.z = 0; e.vz = 0; }
+    }
+    __step(3);
+  }, { stage, kind });
+  await cleanStage(0, 'arena'); await shot('arena-shrine');
+  await cleanStage(2, 'arena'); await shot('arena-bamboo');
+  await cleanStage(3, 'boss'); await shot('boss-ink-crane');
+  await cleanStage(4, 'arena'); await shot('arena-sanctum');
+  await cleanStage(1, 'boss'); await shot('boss-bell-widow');
+  await cleanStage(5, 'boss'); await shot('boss-mirror-thief');
+
+  // 11. Action shots for docs/portal (live VFX on a clean stage)
+  await cleanStage(0, 'arena');
+  await E(() => {
+    const g = __game.game;
+    for (const e of g.enemies) { e.dead = true; } g.enemies.length = 0; g.waves = []; g.waveIndex = 0;
+    const p = g.player; p.x = 300; p.y = 302; p.face = 1; p.aimX = 1; p.aimY = 0; p.inv = 99; p.state = 'idle'; p.stateT = 0; p.comboT = 0;
+    const e = __game.debug.spawnEnemy('oni', 356, 300); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 99; e.maxHp = 99;
+    __game.press('light'); __step(5);
+  });
+  await shot('action-light');
+  await E(() => {
+    const g = __game.game;
+    for (const e of g.enemies) { e.dead = true; } g.enemies.length = 0;
+    const p = g.player; p.x = 300; p.y = 302; p.face = 1; p.aimX = 1; p.aimY = 0; p.state = 'idle'; p.stateT = 0; p.comboT = 0; p.vx = 0; p.vy = 0;
+    const e = __game.debug.spawnEnemy('kasa', 380, 300); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 99; e.maxHp = 99; e.shieldDown = 5;
+    __game.hold('heavy', true); __step(16); __game.release(); __step(11);
+  });
+  await shot('action-cleave');
 
   const failed = results.filter((r) => !r.ok);
   const report = { ok: failed.length === 0 && errors.length === 0, passed: results.length - failed.length, total: results.length, failed, errors, shots: fs.readdirSync(SHOTS).filter((f) => f.startsWith('kagami4-')) };

@@ -18,6 +18,7 @@ export const REGIONS = [
         { k: 'sumi', x: 206, y: 296 },
         { k: 'sumi', x: 462, y: 302 },
         { k: 'chochin', x: 534, y: 238 },
+        { k: 'chochin', x: 316, y: 228 },
       ],
       [
         { k: 'kasa', x: 128, y: 280 },
@@ -25,6 +26,7 @@ export const REGIONS = [
         { k: 'chochin', x: 430, y: 224 },
         { k: 'sumi', x: 224, y: 228 },
         { k: 'sumi', x: 512, y: 314 },
+        { k: 'sumi', x: 350, y: 318 },
       ],
     ],
     boss: 'bell_widow',
@@ -46,6 +48,8 @@ export const REGIONS = [
         { k: 'koi', x: 208, y: 240 },
         { k: 'kasa', x: 124, y: 276 },
         { k: 'kasa', x: 520, y: 262 },
+        { k: 'sumi', x: 190, y: 310 },
+        { k: 'sumi', x: 470, y: 312 },
       ],
       [
         { k: 'sumi', x: 178, y: 306 },

@@ -1,6 +1,7 @@
-# KAGAMI architecture (4.0)
+# KAGAMI architecture (4.1)
 
-*7 modules, one canvas, one fixed-step loop. See `redesign-4.0.md` for the game design.*
+*11 modules, one canvas, one fixed-step loop. See `redesign-4.0.md` for the
+game design and `redesign-4.1.md` for the animation/combat/art iteration.*
 
 ## Layers
 
@@ -41,7 +42,11 @@ canvas (640×360 → 1280×720 at 2×, 1920×1080 at 3×).
 |---|---|
 | `core.js` | `W/H`, `PAL`, math, `createInput`, `createLoop`, `drawText/textWidth/wrapLines`, `Audio` (SFX + sequenced tracks), save/settings |
 | `art.js` | `Pen` (scanline pixel rasteriser + outline), `getBackground(id)`, `FLOOR` bounds |
-| `sprites.js` | `getSprites()` → `{ spr, icons }`; each sprite has `canvas`, anchor `ax/ay`, and tinted copies (`warm/cool/gold/jade/pink/dark/white`) |
+| `hina.js` | Hina + Mirror Thief frame strips (`sakura`, `ink`, `thief` palettes) |
+| `enemies-art.js` | Yokai frame strips (`chochin`, `kasa`, `sumi`, `koi`, `oni`) |
+| `boss-art.js` | Bell Widow + Ink Crane calm/rage frame strips |
+| `icons.js` | 12 skill icons |
+| `sprites.js` | `getSprites()` → `{ spr, icons, anim }`, `getDissolve(frame)`; each frame has `canvas`, `ax/ay` and lazy tinted copies (`warm/cool/gold/jade/pink/dark/white`); `anim` holds per-actor frame groups and flat aliases kept for old ids |
 | `content.js` | `REGIONS`, `stageInfo(i)`, `ENEMIES`, `BOSSES`, `SKILLS`, `DIALOGUE`, `ENDING` |
 | `game.js` | `createGame({ input, audio, settings, onSettingsChange })`; owns flow, player, enemies, bosses, skills, draft, save |
 | `render.js` | `drawFrame(ctx, game)`; reads state only |
@@ -105,5 +110,13 @@ release`, `newGame`, `continueGame`, `toTitle`, `startStage`, `retry`,
 `window.__snap()`.
 
 Run `node scripts/kagami-qa.mjs`: it serves `apps/kagami/`, boots Chromium
-at 1280×720, asserts 25 feel/flow contracts and writes review stills to
-`qa-shots/`.
+at 1280×720, asserts 29 feel/flow contracts (including auto-aim, riposte
+×1.75, juggle damage and multi-frame strips/dissolve) and writes clean review
+stills plus action shots to `qa-shots/`.
+
+4.1 combat contracts: `autoAim(p, range)` snaps standing light/heavy/skill
+aim to the nearest target; `parrySuccess` sets `player.riposteT = 0.85` and
+the next attack gets `atk.riposte` (×1.75, crit hitstop/shake, `RIPOSTE`
+text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
+`killEnemy` launches with `vz` and `render.js` plays `getDissolve()` over the
+0.55 s `deathT`.

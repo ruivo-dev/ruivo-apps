@@ -5,7 +5,7 @@ import {
   W, H, PAL, clamp, lerp, TAU, drawText, textWidth, wrapLines, rng32,
 } from './core.js';
 import { getBackground, Pen, FLOOR } from './art.js';
-import { getSprites } from './sprites.js';
+import { getSprites, getDissolve } from './sprites.js';
 import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo } from './content.js';
 
 let SP = null;
@@ -93,9 +93,17 @@ function drawShadow(ctx, x, y, rx, ry, alpha = 0.4) {
   ctx.restore();
 }
 
+function h2(x, y) {
+  let n = (x * 374761393 + y * 668265263) | 0;
+  n = (n ^ (n >>> 13)) * 1274126177;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+// Solid pixel ring: consecutive 2px stamps so warnings and shockwaves read as
+// crisp bands instead of dotted confetti.
 function pixelRing(ctx, cx, cy, rx, ry, color, size = 2, alpha = 1, dashed = 0, phase = 0) {
-  if (rx <= 0) return;
-  const steps = Math.max(14, Math.ceil((rx + ry) * 0.85));
+  if (rx <= 0 || ry <= 0) return;
+  const steps = Math.max(24, Math.ceil(TAU * Math.max(rx, ry) / 1.05));
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.fillStyle = color;
@@ -106,6 +114,61 @@ function pixelRing(ctx, cx, cy, rx, ry, color, size = 2, alpha = 1, dashed = 0, 
     ctx.fillRect(Math.round(cx + Math.cos(a) * rx - h), Math.round(cy + Math.sin(a) * ry - h), size, size);
   }
   ctx.restore();
+}
+
+// Crisp scanline-filled ellipse (no anti-aliased edge pixels).
+function fillEllipseCrisp(ctx, cx, cy, rx, ry, color) {
+  if (rx <= 0 || ry <= 0) return;
+  ctx.fillStyle = color;
+  const y0 = Math.ceil(cy - ry), y1 = Math.floor(cy + ry);
+  for (let y = y0; y <= y1; y++) {
+    const t = (y + 0.5 - cy) / ry;
+    if (Math.abs(t) >= 1) continue;
+    const hw = rx * Math.sqrt(1 - t * t);
+    const xa = Math.round(cx - hw), xb = Math.round(cx + hw) - 1;
+    if (xb >= xa) ctx.fillRect(xa, y, xb - xa + 1, 1);
+  }
+}
+
+// Crisp scanline polygon fill for lanes, thrusts and tapered trails.
+function fillPolyCrisp(ctx, pts, color) {
+  let minY = Infinity, maxY = -Infinity;
+  for (const p of pts) { if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; }
+  ctx.fillStyle = color;
+  const y0 = Math.ceil(minY - 0.5), y1 = Math.floor(maxY - 0.5);
+  for (let y = y0; y <= y1; y++) {
+    const sy = y + 0.5;
+    const xs = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      if ((a[1] <= sy && b[1] > sy) || (b[1] <= sy && a[1] > sy)) {
+        xs.push(a[0] + ((sy - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const xa = Math.round(xs[i]), xb = Math.round(xs[i + 1]) - 1;
+      if (xb >= xa) ctx.fillRect(xa, y, xb - xa + 1, 1);
+    }
+  }
+}
+
+function drawCrispSegment(ctx, x0, y0, x1, y1, thick, color) {
+  const dx = x1 - x0, dy = y1 - y0;
+  const l = Math.hypot(dx, dy) || 1;
+  const nx = -dy / l * thick / 2, ny = dx / l * thick / 2;
+  fillPolyCrisp(ctx, [[x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny]], color);
+}
+
+function drawCrispArc(ctx, cx, cy, rx, ry, a0, a1, thick, color) {
+  const steps = Math.max(4, Math.ceil((Math.abs(a1 - a0) * Math.max(rx, ry)) / 5));
+  let px = cx + Math.cos(a0) * rx, py = cy + Math.sin(a0) * ry;
+  for (let i = 1; i <= steps; i++) {
+    const a = a0 + ((a1 - a0) * i) / steps;
+    const x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+    drawCrispSegment(ctx, px, py, x, y, thick, color);
+    px = x; py = y;
+  }
 }
 
 function pixelArc(ctx, cx, cy, r0, r1, a0, a1, color, size = 2, alpha = 1) {
@@ -191,55 +254,62 @@ function drawTelegraphs(ctx, game) {
     const st = telegraphColor(t.style);
     const k = clamp(t.t / t.dur, 0, 1);
     const urgent = k > 0.72 && Math.floor(game.clock * 24) % 2 === 0;
-    const alpha = urgent ? 0.34 : 0.2;
-    const fill = `rgba(${st.r},${st.g},${st.b},${alpha})`;
-    const edge = `rgba(${st.r},${st.g},${st.b},${0.75 + 0.2 * Math.sin(game.clock * 14)})`;
-    ctx.save();
+    const fill = `rgba(${st.r},${st.g},${st.b},${urgent ? 0.34 : 0.17})`;
+    const fill2 = `rgba(${st.r},${st.g},${st.b},${urgent ? 0.48 : 0.28})`;
+    const edge = `rgba(${st.r},${st.g},${st.b},${0.84 + 0.14 * Math.sin(game.clock * 14)})`;
     if (t.shape === 'circle') {
-      ctx.fillStyle = fill;
-      ctx.beginPath(); ctx.ellipse(t.x, t.y, t.r, t.r, 0, 0, TAU); ctx.fill();
-      pixelRing(ctx, t.x, t.y, t.r, t.r, st.c, 2, 0.9, 3, Math.floor(game.clock * 10) % 3);
-      pixelRing(ctx, t.x, t.y, Math.max(2, t.r * (1 - k)), Math.max(2, t.r * (1 - k)), st.c, 2, 0.35);
+      fillEllipseCrisp(ctx, t.x, t.y, t.r, t.r, fill);
+      // The centre swells as the countdown runs out.
+      fillEllipseCrisp(ctx, t.x, t.y, Math.max(1, t.r * k * 0.55), Math.max(1, t.r * k * 0.55), fill2);
+      pixelRing(ctx, t.x, t.y, t.r, t.r, st.c, 2, 0.95, 0, 0);
+      pixelRing(ctx, t.x, t.y, Math.max(1, t.r * k), Math.max(1, t.r * k), st.c, 1, 0.55, 0, 0);
+      ctx.save();
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = st.c;
+      for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        ctx.fillRect(Math.round(t.x + ax * (t.r + 5) - 3), Math.round(t.y + ay * (t.r + 5) - 1), 6, 2);
+      }
+      ctx.restore();
     } else if (t.shape === 'line') {
       const ang = Math.atan2(t.ay, t.ax);
+      const dx = Math.cos(ang), dy = Math.sin(ang), nx = -dy, ny = dx;
       const hw = (t.width || 30) / 2;
-      ctx.translate(t.x, t.y);
-      ctx.rotate(ang);
-      ctx.fillStyle = fill;
-      ctx.fillRect(0, -hw, t.len, hw * 2);
-      // Progress fill creeping down the lane.
-      ctx.fillStyle = `rgba(${st.r},${st.g},${st.b},${0.2 + 0.2 * k})`;
-      ctx.fillRect(0, -hw, t.len * k, hw * 2);
-      ctx.fillStyle = edge;
-      ctx.fillRect(0, -hw, t.len, 1);
-      ctx.fillRect(0, hw - 1, t.len, 1);
-      // Chevrons at the end.
-      for (const s of [-1, 1]) {
-        ctx.fillRect(t.len - 8, -hw + 2, 6, 2);
-        if (s > 0) ctx.fillRect(t.len - 8, hw - 4, 6, 2);
-      }
+      const p0 = [t.x + nx * hw, t.y + ny * hw];
+      const p1 = [t.x + nx * hw + dx * t.len, t.y + ny * hw + dy * t.len];
+      const p2 = [t.x - nx * hw + dx * t.len, t.y - ny * hw + dy * t.len];
+      const p3 = [t.x - nx * hw, t.y - ny * hw];
+      fillPolyCrisp(ctx, [p0, p1, p2, p3], fill);
+      const pl = Math.max(2, t.len * k);
+      fillPolyCrisp(ctx, [p0, [p0[0] + dx * pl, p0[1] + dy * pl], [p3[0] + dx * pl, p3[1] + dy * pl], p3], fill2);
+      drawCrispSegment(ctx, p0[0], p0[1], p1[0], p1[1], 1.7, edge);
+      drawCrispSegment(ctx, p3[0], p3[1], p2[0], p2[1], 1.7, edge);
+      drawCrispSegment(ctx, p1[0], p1[1], p2[0], p2[1], 1.7, edge);
+      // arrowhead at the far end
+      const bx = t.x + dx * (t.len - 6), by = t.y + dy * (t.len - 6);
+      fillPolyCrisp(ctx, [[bx + dx * 8, by + dy * 8], [bx + nx * hw * 0.62, by + ny * hw * 0.62], [bx - nx * hw * 0.62, by - ny * hw * 0.62]], edge);
     } else if (t.shape === 'arc') {
-      const base = Math.atan2(t.ay, t.ax);
-      ctx.fillStyle = fill;
-      ctx.beginPath();
-      ctx.moveTo(t.x, t.y);
-      ctx.arc(t.x, t.y, t.range, base - t.arc / 2, base + t.arc / 2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = edge;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(t.x, t.y, t.range, base - t.arc / 2, base + t.arc / 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(t.x, t.y);
-      ctx.lineTo(t.x + Math.cos(base - t.arc / 2) * t.range, t.y + Math.sin(base - t.arc / 2) * t.range);
-      ctx.moveTo(t.x, t.y);
-      ctx.lineTo(t.x + Math.cos(base + t.arc / 2) * t.range, t.y + Math.sin(base + t.arc / 2) * t.range);
-      ctx.globalAlpha = 0.5;
-      ctx.stroke();
+      const aim = Math.atan2(t.ay, t.ax);
+      const R = t.range, half = t.arc / 2;
+      const pts = [[t.x, t.y]];
+      const steps = Math.max(8, Math.ceil((t.arc * R) / 6));
+      for (let i = 0; i <= steps; i++) {
+        const a = aim - half + (t.arc * i) / steps;
+        pts.push([t.x + Math.cos(a) * R, t.y + Math.sin(a) * R]);
+      }
+      fillPolyCrisp(ctx, pts, fill);
+      // swept progress wedge
+      const kp = Math.max(0.01, k);
+      const ppts = [[t.x, t.y]];
+      const psteps = Math.max(4, Math.ceil((t.arc * kp * R) / 7));
+      for (let i = 0; i <= psteps; i++) {
+        const a = aim - half + (t.arc * kp * i) / psteps;
+        ppts.push([t.x + Math.cos(a) * R, t.y + Math.sin(a) * R]);
+      }
+      fillPolyCrisp(ctx, ppts, fill2);
+      drawCrispArc(ctx, t.x, t.y, R, R, aim - half, aim + half, 2.4, edge);
+      drawCrispSegment(ctx, t.x, t.y, t.x + Math.cos(aim - half) * R, t.y + Math.sin(aim - half) * R, 2, edge);
+      drawCrispSegment(ctx, t.x, t.y, t.x + Math.cos(aim + half) * R, t.y + Math.sin(aim + half) * R, 2, edge);
     }
-    ctx.restore();
   }
 }
 
@@ -340,46 +410,66 @@ function drawSlashes(ctx, game) {
     const k = clamp(s.t / s.dur, 0, 1);
     const alpha = 1 - k * k;
     if (s.kind === 'line') {
+      // Tapered stroke: wide at the caster, needle at the far end, white-hot core.
+      const dx = s.x2 - s.x, dy = s.y2 - s.y;
+      const l = Math.hypot(dx, dy) || 1;
+      const ux = dx / l, uy = dy / l, nx = -uy, ny = ux;
+      const w0 = Math.max(3, s.thick * 2.4) * (1 - k * 0.3);
+      const w1 = 1.5;
       ctx.save();
       ctx.globalAlpha = alpha * 0.9;
-      ctx.strokeStyle = s.color;
-      ctx.lineWidth = Math.max(1, s.thick + 2) * (1 - k * 0.5);
-      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x2, s.y2); ctx.stroke();
-      ctx.strokeStyle = s.c2 || PAL.paper;
-      ctx.lineWidth = Math.max(1, s.thick * 0.7) * (1 - k * 0.5);
-      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x2, s.y2); ctx.stroke();
+      fillPolyCrisp(ctx, [[s.x + nx * w0, s.y + ny * w0], [s.x2 + nx * w1, s.y2 + ny * w1], [s.x2 - nx * w1, s.y2 - ny * w1], [s.x - nx * w0, s.y - ny * w0]], s.color);
+      fillPolyCrisp(ctx, [[s.x + nx * w0 * 0.5, s.y + ny * w0 * 0.5], [s.x2 + nx * 0.6, s.y2 + ny * 0.6], [s.x2 - nx * 0.6, s.y2 - ny * 0.6], [s.x - nx * w0 * 0.5, s.y - ny * w0 * 0.5]], s.c2 || PAL.paper);
+      // Impact diamond at the point.
+      const ix = s.x2, iy = s.y2, sz = Math.max(3, 7 * (1 - k));
+      fillPolyCrisp(ctx, [[ix + sz, iy], [ix, iy - sz * 0.8], [ix - sz, iy], [ix, iy + sz * 0.8]], s.c2 || PAL.paper);
       ctx.restore();
       continue;
     }
     const cx = s.x, cy = s.y - 24;
-    const base = Math.atan2(s.ay, s.ax);
+    const aim = Math.atan2(s.ay, s.ax);
     const full = s.arc >= TAU - 0.01;
-    const a0 = full ? 0 : base - s.arc / 2;
-    const span = full ? TAU : s.arc;
-    const steps = full ? 46 : Math.max(12, Math.ceil(span * 22));
-    const radius = s.range * (0.86 + 0.1 * Math.min(1, k * 2.5));
-    const thick = Math.max(1.4, s.thick * (1 - k * 0.7));
+    const outer = s.range * (0.8 + 0.2 * Math.min(1, k * 2.6));
+    const thick = Math.max(3, s.thick * 2.8) * (1 - k * 0.4);
+    const rMin = Math.max(0, outer - thick * 1.4 - 3);
+    const rMax = outer + 3;
+    const body = s.color;
+    const core = s.c2 || PAL.paper;
+    const breakK = Math.max(0, (k - 0.5) / 0.5);
     ctx.save();
-    ctx.globalAlpha = alpha * 0.9;
-    for (let i = 0; i <= steps; i++) {
-      const u = i / steps;
-      const taper = full ? 1 : Math.sin(Math.PI * u);
-      const a = a0 + span * u;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const or = radius + (full ? 0 : 6 * taper);
-      const rr1 = or;
-      const rr2 = or - thick * 2.1;
-      const rr3 = or - thick * 3.3;
-      const sz = Math.max(1, Math.round(thick * (0.5 + taper)));
-      ctx.fillStyle = s.color;
-      ctx.fillRect(Math.round(cx + ca * rr1) - (sz >> 1), Math.round(cy + sa * rr1 * 0.9) - (sz >> 1), sz, sz);
-      if (taper > 0.35) {
-        ctx.fillStyle = s.c2 || PAL.paper;
-        ctx.fillRect(Math.round(cx + ca * rr2) - 1, Math.round(cy + sa * rr2 * 0.9) - 1, 2, 2);
-        if (taper > 0.8) {
-          ctx.fillStyle = PAL.paper;
-          ctx.fillRect(Math.round(cx + ca * rr3), Math.round(cy + sa * rr3 * 0.9), 1, 1);
+    ctx.globalAlpha = Math.min(1, alpha * 1.8);
+    const x0 = Math.max(0, Math.floor(cx - rMax)), x1 = Math.min(W - 1, Math.ceil(cx + rMax));
+    const y0 = Math.max(0, Math.floor(cy - rMax)), y1 = Math.min(H - 1, Math.ceil(cy + rMax));
+    for (let y = y0; y <= y1; y++) {
+      const dy = y + 0.5 - cy;
+      for (let x = x0; x <= x1; x++) {
+        const dx = x + 0.5 - cx;
+        const d = Math.hypot(dx, dy);
+        if (d < rMin || d > rMax) continue;
+        let taper = 1;
+        if (!full) {
+          let diff = Math.atan2(dy, dx) - aim;
+          while (diff > Math.PI) diff -= TAU;
+          while (diff < -Math.PI) diff += TAU;
+          if (Math.abs(diff) > s.arc / 2) continue;
+          const u = (diff + s.arc / 2) / s.arc;
+          taper = Math.pow(Math.sin(Math.PI * u), 0.55);
         }
+        const w = thick * (0.18 + 0.82 * taper);
+        const frac = (d - (outer - w)) / w;
+        if (frac < 0 || frac > 1) continue;
+        if (breakK > 0 && h2(x >> 1, y >> 1) < breakK * 1.12) continue;
+        ctx.fillStyle = frac > 0.58 ? core : body;
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+    // Speed streaks peeling off the back of the arc.
+    if (!full && k < 0.62 && s.arc > 0.7) {
+      ctx.globalAlpha = (1 - k) * 0.55;
+      for (let i = 0; i < 3; i++) {
+        const a = aim + (i - 1) * s.arc * 0.26;
+        const rr = outer + 5 + i * 3.2;
+        drawCrispArc(ctx, cx, cy, rr, rr, a - 0.24, a + 0.24, 1.7, body);
       }
     }
     ctx.restore();
@@ -433,217 +523,365 @@ function drawParticles(ctx, game) {
 
 function actorSortKey(o) { return o.y; }
 
-function drawEnemy(ctx, e, game, time) {
-  const spr = sprites().spr;
-  const def = e.def;
-  if (e.dead && e.deathT > 0.55) return;
-  let name = def.spr;
-  if (e.kind === 'kasa' && e.shieldDown > 0) name = 'kasa_open';
-  if (e.kind === 'chochin' && (e.state === 'windup' || e.state === 'strike')) name = 'chochin_open';
-  const s = spr[name] || spr[def.spr];
-  const flip = (e.face || 1) < 0;
-  const bob = e.state === 'chase' ? Math.round(Math.sin(time * 6 + e.x * 0.05) * 1.2) : 0;
-  const flyY = e.kind === 'koi' ? -10 + Math.sin(time * 3 + e.x * 0.04) * 3 : (e.kind === 'chochin' ? -4 + Math.sin(time * 5 + e.y) * 2 : 0);
-  const drawY = e.y + (e.z ? -e.z : 0);
-  if (e.state === 'rise') {
-    // Rising out of an ink blot: clip below the ground line.
-    ctx.save();
-    ctx.beginPath(); ctx.rect(e.x - 64, 0, 128, Math.max(0, e.y)); ctx.clip();
-    drawSprite(ctx, s, e.x, e.y + (e.rise / Math.max(0.01, e.riseMax)) * 34, { flip });
-    ctx.restore();
-    pixelRing(ctx, e.x, e.y, 16 + 12 * (1 - e.rise / Math.max(0.01, e.riseMax)), (16 + 12 * (1 - e.rise / Math.max(0.01, e.riseMax))) * 0.5, e.kind === 'koi' || e.kind === 'chochin' ? PAL.amber3 : PAL.steel2, 2, 0.6, 3, 0);
-    drawShadow(ctx, e.x, e.y, e.r * 1.1, e.r * 0.45, 0.25);
-    return;
-  }
-  if (!e.dead) drawShadow(ctx, e.x, drawY + 2, def.shadow || e.r, (def.shadow || e.r) * 0.4, 0.38);
-
-  if (e.state === 'windup') {
-    // Rising pulse: the tell is readable before the blow.
-    const k = clamp(e.t / def.atk.windup, 0, 1);
-    pixelRing(ctx, e.x, drawY, e.r + 10 + k * 8, (e.r + 10 + k * 8) * 0.45, PAL.amber3, 2, 0.45 + 0.35 * Math.sin(time * 26), 0);
-  }
-  let alpha = 1;
-  let scale = 1;
-  let yOff = flyY + bob;
-  if (e.dead) {
-    const k = clamp(e.deathT / 0.55, 0, 1);
-    alpha = 1 - k * k;
-    scale = 1 + 0.25 * k;
-    yOff -= k * 14;
-  }
-  const stagOff = e.state === 'stagger' && !e.dead ? Math.sin(time * 40) * 1.5 : 0;
-  const tint = e.hitFlash > 0 ? s.warm : e.slowT > 0 || e.markT > 0 ? s.jade : null;
-  const tintA = e.hitFlash > 0 ? Math.min(0.62, e.hitFlash * 8) : Math.max(e.slowT > 0 ? 0.22 : 0, e.markT > 0 ? 0.16 : 0);
-  // Squash/stretch from the knockback gives weight without a spritesheet frame.
-  const kBounce = e.z > 0 ? 1 + Math.min(0.12, e.z * 0.003) : 1;
-  drawSprite(ctx, s, e.x + stagOff, drawY + yOff, { flip, alpha, scale: scale * kBounce, tint, tintAlpha: tintA });
-  if (e.state === 'stagger' && !e.dead) {
-    // Stagger stars circle above the head.
-    for (let i = 0; i < 3; i++) {
-      const a = time * 5 + (i / 3) * TAU;
-      ctx.fillStyle = PAL.amber4;
-      ctx.fillRect(Math.round(e.x + Math.cos(a) * 16), Math.round(drawY - 58 + Math.sin(a) * 4), 2, 2);
+function enemyFrame(e, time) {
+  const A = sprites().anim[e.kind];
+  if (!A) return sprites().spr[e.def.spr] || sprites().spr.chochin;
+  const idle = A.idle;
+  switch (e.state) {
+    case 'windup': {
+      const arr = A.windup && A.windup.length ? A.windup : idle;
+      const k = clamp(e.t / Math.max(0.01, e.def.atk.windup), 0, 0.999);
+      return arr[Math.floor(k * arr.length)];
     }
-  }
-  if (e.markT > 0 && !e.dead) {
-    ctx.fillStyle = PAL.amber3;
-    const mx = Math.round(e.x), my = Math.round(drawY - 66 - (def.fly || 0));
-    ctx.fillRect(mx, my, 2, 2); ctx.fillRect(mx - 2, my + 2, 6, 1); ctx.fillRect(mx - 1, my + 3, 4, 1); ctx.fillRect(mx, my + 4, 2, 1);
+    case 'strike': {
+      const arr = A.strike && A.strike.length ? A.strike : idle;
+      const k = clamp(e.t / Math.max(0.01, e.def.atk.strike), 0, 0.999);
+      return arr[Math.floor(k * arr.length)];
+    }
+    case 'stagger':
+      return idle[Math.floor(time * 15 + e.x * 0.05) % idle.length];
+    case 'chase': {
+      if (e.kind === 'koi') { const arr = A.swim || idle; return arr[Math.floor(time * 8 + e.x * 0.04) % arr.length]; }
+      if (e.def.shield && e.shieldDown > 0 && A.open) return A.open[Math.floor(time * 6) % A.open.length];
+      if (e.kind === 'oni') return A.step[Math.floor(time * 4.6 + e.x * 0.01) % A.step.length];
+      if (e.kind === 'sumi') return A.run[Math.floor(time * 17 + e.x * 0.02) % A.run.length];
+      if (A.chase) return A.chase[Math.floor(time * 8 + e.x * 0.03) % A.chase.length];
+      return idle[Math.floor(time * 5) % idle.length];
+    }
+    default: {
+      if (e.kind === 'koi') return idle[Math.floor(time * 6 + e.x * 0.03) % idle.length];
+      if (e.def.shield && e.shieldDown > 0 && A.open) return A.open[Math.floor(time * 4.5) % A.open.length];
+      if (e.kind === 'sumi') return idle[Math.floor(time * 5 + e.x * 0.05) % idle.length];
+      return idle[Math.floor(time * 4.6 + e.x * 0.02) % idle.length];
+    }
   }
 }
 
-function playerSpriteName(p) {
-  const form = p.form === 'ink' ? 'ink' : 'sakura';
-  if (p.dead) return `hina_${form}_hurt`;
+function drawEnemy(ctx, e, game, time) {
+  const def = e.def;
+  if (e.dead && e.deathT > 0.55) return;
+  const frame = enemyFrame(e, time);
+  if (!frame) return;
+  const z = e.z || 0;
+  const baseY = e.y - z;
+  if (e.state === 'rise' && !e.dead) {
+    const k = 1 - clamp(e.rise / Math.max(0.01, e.riseMax), 0, 1);
+    const rf = sprites().anim[e.kind].idle[0];
+    drawShadow(ctx, e.x, e.y, e.r * 1.1, e.r * 0.42, 0.22);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(e.x - 70, 0, 140, Math.max(0, e.y)); ctx.clip();
+    drawSprite(ctx, rf, e.x, e.y + (1 - k) * 36);
+    ctx.restore();
+    fillEllipseCrisp(ctx, e.x, e.y, 34 * (0.5 + k * 0.6), 13 * (0.5 + k * 0.6), e.kind === 'koi' || e.kind === 'chochin' ? 'rgba(246,196,83,0.22)' : 'rgba(123,163,191,0.22)');
+    pixelRing(ctx, e.x, e.y, 20 + k * 16, (20 + k * 16) * 0.5, e.kind === 'koi' || e.kind === 'chochin' ? PAL.amber3 : PAL.steel2, 2, 0.65, 0, 0);
+    return;
+  }
+  if (e.dead) {
+    const k = clamp(e.deathT / 0.55, 0, 1);
+    const dis = getDissolve(frame);
+    if (k < 0.12) {
+      drawSprite(ctx, frame, e.x, baseY, { flip: (e.face || 1) < 0, tint: frame.warm, tintAlpha: 0.55 });
+    } else {
+      const idx = Math.min(dis.length - 1, Math.floor(((k - 0.12) / 0.88) * dis.length));
+      ctx.drawImage(dis[idx], Math.round(e.x - frame.ax), Math.round(baseY - frame.ay - (k < 0.5 ? 2 : 0)));
+    }
+    return;
+  }
+  drawShadow(ctx, e.x, e.y, (def.shadow || e.r) * (e.kind === 'koi' ? 0.72 : 1), (def.shadow || e.r) * (e.kind === 'koi' ? 0.3 : 0.38), e.kind === 'koi' ? 0.24 : 0.4);
+
+  // Wind-up: the body swells and a ring tightens around it.
+  if (e.state === 'windup') {
+    const k = clamp(e.t / Math.max(0.01, def.atk.windup), 0, 1);
+    const rr = e.r + 12 + (1 - k) * 15;
+    pixelRing(ctx, e.x, e.y - 2, rr, rr * 0.55, k > 0.7 && Math.floor(game.clock * 22) % 2 === 0 ? PAL.paper : PAL.amber3, 2, 0.35 + 0.4 * k, 0, 0);
+  }
+  const flip = (e.face || 1) < 0;
+  const stagOff = e.state === 'stagger' ? Math.round(Math.sin(time * 44 + e.x * 0.1) * 1.6) : 0;
+  const tint = e.hitFlash > 0 ? frame.warm : (e.slowT > 0 || e.markT > 0) ? frame.jade : null;
+  const tintA = e.hitFlash > 0 ? Math.min(0.6, e.hitFlash * 7) : Math.max(e.slowT > 0 ? 0.2 : 0, e.markT > 0 ? 0.15 : 0);
+  const bobY = e.kind === 'chochin' || e.kind === 'koi' ? 0 : 0;
+  drawSprite(ctx, frame, e.x + stagOff, baseY + bobY, { flip, tint, tintAlpha: tintA });
+
+  if (e.state === 'stagger') {
+    for (let i = 0; i < 3; i++) {
+      const a = time * 7 + (i / 3) * TAU;
+      ctx.fillStyle = i === 0 ? PAL.paper : PAL.amber4;
+      ctx.fillRect(Math.round(e.x + Math.cos(a) * 17) - 1, Math.round(baseY - 58 + Math.sin(a) * 4) - 1, 3, 3);
+    }
+  }
+  if (e.markT > 0) {
+    const mx = Math.round(e.x), my = Math.round(baseY - (def.shadow || 30) - 46);
+    ctx.fillStyle = PAL.amber3;
+    ctx.fillRect(mx, my, 2, 2); ctx.fillRect(mx - 2, my + 2, 6, 1); ctx.fillRect(mx - 1, my + 3, 4, 1); ctx.fillRect(mx, my + 4, 2, 2);
+  }
+}
+
+const HINA_FRAME_KEY = {
+  light1: 'atk1', light2: 'atk2', light3: 'atk3',
+  heavy: 'heavy', cleave: 'cleave', dashatk: 'dashatk',
+};
+
+function pickPlayerFrame(p, time, game) {
+  const set = p.form === 'ink' ? sprites().anim.hina_ink : sprites().anim.hina_sakura;
+  if (!set) return sprites().spr.hina_sakura_idle;
   switch (p.state) {
-    case 'attack': return `hina_${form}_attack`;
-    case 'cast': return `hina_${form}_cast`;
-    case 'hurt': return `hina_${form}_hurt`;
-    case 'dash': return `hina_${form}_run`;
-    case 'parry': return `hina_${form}_cast`;
-    default: return p.moving ? `hina_${form}_run` : `hina_${form}_idle`;
+    case 'attack': {
+      const a = p.atk;
+      if (!a) return set.idle[0];
+      const key = HINA_FRAME_KEY[a.def.name] || 'atk1';
+      const fr = set[key] || set.atk1;
+      const def = a.def;
+      if (fr.length === 2) return fr[a.t < def.active[0] + (def.active[1] - def.active[0]) * 0.35 ? 0 : 1];
+      if (a.t < def.active[0]) return fr[0];
+      if (a.t <= def.active[1] + 0.035) return fr[1];
+      return fr[fr.length - 1];
+    }
+    case 'charge': return set.heavy[0];
+    case 'cast': return set.cast[p.stateT < 0.09 ? 0 : Math.min(set.cast.length - 1, 1)];
+    case 'parry': return set.parry[p.parrySuccessT > 0 ? Math.min(set.parry.length - 1, 1) : 0];
+    case 'flip': return set.flip[p.flipT < 0.11 ? 0 : Math.min(set.flip.length - 1, 1)];
+    case 'hurt': return set.hurt[0];
+    case 'dash': return set.run[Math.floor(time * 28) % set.run.length];
+    default: {
+      if (p.moving) return set.run[Math.floor(p.runT * 15) % set.run.length];
+      if (game.settings.reduced) return set.idle[0];
+      return set.idle[Math.floor(time * 6.2) % set.idle.length];
+    }
   }
 }
 
 function drawPlayer(ctx, p, game, time) {
   if (!p) return;
-  const spr = sprites().spr;
   if (p.dead) {
-    drawShadow(ctx, p.x, p.y, 16, 6, 0.3 * Math.max(0, 1 - p.deadT));
+    const set = p.form === 'ink' ? sprites().anim.hina_ink : sprites().anim.hina_sakura;
+    const fr = set.hurt[0];
+    const k = clamp(p.deadT / 0.8, 0, 1);
+    drawShadow(ctx, p.x, p.y, 16, 6, 0.3 * (1 - k));
+    if (k < 0.98) {
+      if (k < 0.12) drawSprite(ctx, fr, p.x, p.y, { flip: p.face < 0, tint: fr.warm, tintAlpha: 0.55 });
+      else {
+        const dis = getDissolve(fr);
+        const idx = Math.min(dis.length - 1, Math.floor(((k - 0.12) / 0.86) * dis.length));
+        ctx.drawImage(dis[idx], Math.round(p.x - fr.ax), Math.round(p.y - fr.ay - k * 8));
+      }
+    }
     return;
   }
   drawShadow(ctx, p.x, p.y + 1, 16, 6, 0.42);
-  const name = playerSpriteName(p);
-  const s = spr[name] || spr.hina_sakura_idle;
+  const fr = pickPlayerFrame(p, time, game);
+  if (!fr) return;
   const flip = p.face < 0;
-  let yOff = 0;
-  if (p.state === 'idle') yOff = Math.round(Math.sin(time * 3) * 1);
-  else if (p.moving) yOff = -Math.round(Math.abs(Math.sin(p.runT * 15)) * 2);
-  if (p.state === 'charge') yOff = 1 + Math.round(p.chargeT * 3);
-  if (p.state === 'parry') yOff = p.parryT < 0.17 ? 0 : 1;
-
   const iFrameBlink = p.inv > 0 && p.state !== 'dash' && p.state !== 'flip' && p.state !== 'hurt' && !game.settings.reduced && Math.floor(time * 30) % 2 === 0;
-  const alpha = iFrameBlink ? 0.55 : 1;
-  const tint = p.hitFlash > 0 ? s.warm : null;
-  drawSprite(ctx, s, p.x, p.y + yOff, { flip, alpha, tint, tintAlpha: p.hitFlash > 0 ? Math.min(0.6, p.hitFlash * 8) : 0 });
+  const alpha = iFrameBlink ? 0.62 : 1;
+  let tint = null, tintA = 0;
+  if (p.hitFlash > 0) { tint = fr.warm; tintA = Math.min(0.58, p.hitFlash * 7); }
+  else if (p.parrySuccessT > 0) { tint = fr.gold; tintA = 0.32; }
+  else if (p.bloomT > 0) { tint = fr.pink; tintA = 0.1; }
+  drawSprite(ctx, fr, p.x, p.y, { flip, alpha, tint, tintAlpha: tintA });
+
+  // Riposte window marker: a small gold glint on the blade hand.
+  if (p.riposteT > 0) {
+    const gx = Math.round(p.x + p.face * 24), gy = Math.round(p.y - 44);
+    const pulse = Math.floor(time * 16) % 2 === 0;
+    ctx.fillStyle = pulse ? PAL.paper : PAL.amber4;
+    ctx.fillRect(gx - 1, gy - 3, 2, 6); ctx.fillRect(gx - 3, gy - 1, 6, 2);
+  }
 
   // Bloom aura: petals orbit and a faint pink silhouette rim.
   if (p.bloomT > 0) {
-    ctx.save();
     for (let i = 0; i < 6; i++) {
-      const a = time * 3.2 + (i / 6) * TAU;
+      const a = time * 3.4 + (i / 6) * TAU;
       ctx.fillStyle = i % 2 ? PAL.petal3 : PAL.petal4;
-      ctx.fillRect(Math.round(p.x + Math.cos(a) * (26 + (i % 2) * 6)), Math.round(p.y - 30 + Math.sin(a) * 14), 2, 2);
+      ctx.fillRect(Math.round(p.x + Math.cos(a) * (26 + (i % 2) * 6)), Math.round(p.y - 34 + Math.sin(a) * 14), 2, 2);
+      if (i % 2 === 0) ctx.fillRect(Math.round(p.x + Math.cos(a + 0.4) * 28), Math.round(p.y - 34 + Math.sin(a + 0.4) * 14), 1, 2);
     }
-    ctx.restore();
   }
-  // Sakura Guard shield: orbiting petal pixels.
+  // Sakura Guard: three petals orbiting the keeper.
   if (p.shield > 0) {
     for (let i = 0; i < 3; i++) {
-      const a = time * 2.2 + (i / 3) * TAU;
-      const sx = Math.round(p.x + Math.cos(a) * 34), sy = Math.round(p.y - 30 + Math.sin(a) * 20);
+      const a = time * 2.4 + (i / 3) * TAU;
+      const sx = Math.round(p.x + Math.cos(a) * 36), sy = Math.round(p.y - 34 + Math.sin(a) * 20);
       ctx.fillStyle = PAL.petal3; ctx.fillRect(sx - 2, sy - 2, 4, 4);
       ctx.fillStyle = PAL.petal4; ctx.fillRect(sx - 1, sy - 2, 2, 2);
+      ctx.fillStyle = PAL.petal2; ctx.fillRect(sx - 2, sy + 1, 4, 1);
     }
+    pixelRing(ctx, p.x, p.y - 32, 34, 24, PAL.petal3, 1, 0.3, 0, 0);
   }
-  // Parry stance: a bright crescent in front of the keeper during the window.
+  // Parry stance: a crisp crescent in front of the keeper during the window.
   if (p.state === 'parry') {
-    const inWindow = p.parryT >= 0.03 && p.parryT <= 0.17;
     const a0 = Math.atan2(p.aimY, p.aimX);
+    const inWindow = p.parryT >= 0.03 && p.parryT <= 0.17;
     if (inWindow) {
-      pixelArc(ctx, p.x, p.y - 26, 34, 42, a0 - 1.15, a0 + 1.15, p.parrySuccessT > 0 ? PAL.amber4 : PAL.steel4, 3, 0.95);
-      pixelArc(ctx, p.x, p.y - 26, 44, 47, a0 - 0.75, a0 + 0.75, PAL.paper, 2, 0.75);
+      const col = p.parrySuccessT > 0 ? PAL.amber4 : PAL.steel4;
+      const span = 1.25 + Math.sin(time * 20) * 0.04;
+      drawCrispArc(ctx, p.x, p.y - 28, 37, 37, a0 - span, a0 + span, 3.4, col);
+      drawCrispArc(ctx, p.x, p.y - 28, 43, 43, a0 - 0.8, a0 + 0.8, 2, PAL.paper);
+      drawCrispArc(ctx, p.x, p.y - 28, 30, 30, a0 - 0.9, a0 + 0.9, 1.6, PAL.steel3);
     } else if (p.parryT > 0.17) {
-      pixelArc(ctx, p.x, p.y - 26, 34, 37, a0 - 1.0, a0 + 1.0, PAL.steel2, 2, 0.35 * (1 - (p.parryT - 0.17) / 0.13));
+      ctx.save();
+      ctx.globalAlpha = 0.35 * (1 - (p.parryT - 0.17) / 0.13);
+      drawCrispArc(ctx, p.x, p.y - 28, 37, 37, a0 - 1.0, a0 + 1.0, 2, PAL.steel2);
+      ctx.restore();
     }
   }
   if (p.state === 'flip') {
     const k = clamp(p.flipT / 0.24, 0, 1);
-    pixelRing(ctx, p.x, p.y - 28, 24 + k * 34, (24 + k * 34) * 0.75, p.form === 'ink' ? PAL.fox3 : PAL.petal3, 2, 1 - k, 0);
+    pixelRing(ctx, p.x, p.y - 32, 24 + k * 34, (24 + k * 34) * 0.72, p.form === 'ink' ? PAL.fox3 : PAL.petal3, 2, (1 - k) * 0.9, 0, 0);
   }
-  if (p.state === 'charge' && p.chargeT > 0.14) {
+  if (p.state === 'charge' && p.chargeT > 0.12) {
     const k = clamp(p.chargeT / 0.44, 0, 1);
-    pixelRing(ctx, p.x, p.y - 28, 20 + k * 16, (20 + k * 16) * 0.5, k >= 1 ? PAL.amber4 : PAL.steel3, 2, 0.45 + 0.45 * k, 3, Math.floor(time * 12) % 3);
-  }
-  // Foot dust while running.
-  if (p.moving && p.state === 'idle') {
-    const ph = Math.sin(p.runT * 15);
-    if (ph > 0.92) {
-      ctx.fillStyle = 'rgba(123,163,191,0.4)';
-      ctx.fillRect(Math.round(p.x - 6), Math.round(p.y - 1), 3, 1);
-      ctx.fillRect(Math.round(p.x + 4), Math.round(p.y - 2), 2, 1);
+    pixelRing(ctx, p.x, p.y - 32, 20 + k * 16, (20 + k * 16) * 0.5, k >= 0.98 ? PAL.amber4 : PAL.steel3, 2, 0.4 + 0.5 * k, 0, 0);
+    // sparks pulled inward
+    for (let i = 0; i < 2; i++) {
+      const a = time * 16 + i * 3.1;
+      const d = 34 - k * 18;
+      ctx.fillStyle = k > 0.7 ? PAL.amber4 : PAL.steel3;
+      ctx.fillRect(Math.round(p.x + Math.cos(a) * d), Math.round(p.y - 32 + Math.sin(a) * d * 0.5), 2, 2);
     }
   }
+  // Foot dust while running.
+  if (p.moving && p.state === 'idle' && Math.floor(p.runT * 15) % 3 === 0) {
+    ctx.fillStyle = 'rgba(123,163,191,0.42)';
+    ctx.fillRect(Math.round(p.x - 8 - p.face * 3), Math.round(p.y - 1), 3, 1);
+    ctx.fillRect(Math.round(p.x + 2 - p.face * 2), Math.round(p.y - 2), 2, 1);
+  }
+}
+
+function pickBossFrame(b, time, A) {
+  const idle = A.idle || A.fly;
+  if (b.bossId === 'ink_crane') {
+    if (b.dashT > 0) {
+      const dive = A.dive || A.fly;
+      return dive[b.dashT > 0.11 ? 0 : Math.min(dive.length - 1, 1)];
+    }
+    const fly = A.fly;
+    return fly[Math.floor(time * 9 + 1) % Math.min(fly.length, 4)];
+  }
+  if (b.bossId === 'mirror_thief') {
+    if (b.stance > 0) return (A.parry || A.cast)[0];
+    if (b.dashT > 0) return A.atk1[1];
+    if (b.busy > 0.42 && b.state === 'idle') return A.atk1[0];
+    if (b.busy > 0.06 && b.state === 'idle') return A.atk1[2];
+    if (b.state === 'idle' && !b.stale) return A.run[Math.floor(time * 11) % A.run.length];
+    return idle[Math.floor(time * 6.5) % idle.length];
+  }
+  // Bell Widow
+  if (b.stunT > 0) return idle[0];
+  if (b.busy > 0.42 && b.state === 'idle') {
+    const w = A.windup;
+    const k = clamp(1 - (b.busy - 0.42) / 0.55, 0, 0.999);
+    return w[Math.floor(k * w.length)];
+  }
+  if (b.busy > 0.06 && b.state === 'idle') {
+    const st = A.strike;
+    const k = clamp(1 - (b.busy - 0.06) / 0.4, 0, 0.999);
+    return st[Math.floor(k * st.length)];
+  }
+  if (b.state === 'transition') return idle[Math.floor(time * 16) % idle.length];
+  return idle[Math.floor(time * 4.4 + 0.5) % idle.length];
 }
 
 function drawBoss(ctx, b, game, time) {
   if (!b) return;
-  const spr = sprites().spr;
+  const anim = sprites().anim;
   const def = b.def;
   const rage = b.phase === 1;
+  const set = b.bossId === 'bell_widow' ? (rage ? anim.bell_widow_rage : anim.bell_widow)
+    : b.bossId === 'ink_crane' ? (rage ? anim.ink_crane_rage : anim.ink_crane)
+    : anim.thief;
+  const frame = pickBossFrame(b, time, set);
+  if (!frame) return;
+
   if (b.bossId === 'ink_crane') {
-    drawShadow(ctx, b.x, b.y + 2, def.shadow, def.shadow * 0.36, b.dead ? 0.2 : 0.32);
-    const name = rage ? def.rage : def.spr;
-    const s = spr[name];
-    const bob = Math.round(Math.sin(time * 2.6) * 3);
-    const fly = b.dead ? lerp(-16, 8, clamp(b.deathT / 0.8, 0, 1)) : (-16 + bob);
-    const alpha = b.dead ? clamp(1 - b.deathT / 1.6, 0, 1) : 1;
-    const warm = spr.ink_crane_rage.warm;
-    drawSprite(ctx, s, b.x, b.y + fly, { flip: b.face < 0, alpha, tint: b.hitFlash > 0 ? warm : null, tintAlpha: b.hitFlash > 0 ? Math.min(0.62, b.hitFlash * 8) : 0 });
+    const k = clamp(b.deathT / 1.8, 0, 1);
+    drawShadow(ctx, b.x, b.y + 4, def.shadow * (1 - k * 0.6), def.shadow * 0.36, b.dead ? 0.2 : 0.32);
+    if (b.dead) {
+      const dis = getDissolve(frame);
+      if (k > 0.08) {
+        const idx = Math.min(dis.length - 1, Math.floor(((k - 0.08) / 0.9) * dis.length));
+        ctx.drawImage(dis[idx], Math.round(b.x - frame.ax), Math.round(b.y + 2 - frame.ay - k * 10));
+      } else {
+        drawSprite(ctx, frame, b.x, b.y + 2, { flip: b.face < 0, tint: frame.warm, tintAlpha: 0.6 });
+      }
+      return;
+    }
+    const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
+    const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
+    drawSprite(ctx, frame, b.x, b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA });
+    if (b.state === 'transition') {
+      const k2 = clamp(b.t / 1.35, 0, 1);
+      pixelRing(ctx, b.x, b.y - 20, 44 + k2 * 120, (44 + k2 * 120) * 0.62, rage ? PAL.fox3 : PAL.verm4, 3, (1 - k2) * 0.9, 0, 0);
+    }
     return;
   }
+
   if (b.bossId === 'mirror_thief') {
-    if (!b.dead) drawShadow(ctx, b.x, b.y + 1, def.shadow, def.shadow * 0.4, 0.4);
-    const attacking = b.dashT > 0 || (b.busy > 0 && b.stance <= 0 && b.state !== 'transition');
-    const name = attacking ? 'thief_attack' : 'thief_idle';
-    const s = spr[name];
-    const bob = b.dead ? 0 : Math.round(Math.sin(time * 3.2) * 1);
-    const alpha = b.dead ? clamp(1 - b.deathT / 1.6, 0, 1) : 1;
-    const blink = b.invuln > 0 && !b.dead && !game.settings.reduced && Math.floor(time * 24) % 2 === 0;
-    drawSprite(ctx, s, b.x, b.y + bob, {
-      flip: b.face < 0, scale: 1.12, alpha: blink ? 0.6 : alpha,
-      tint: b.hitFlash > 0 ? s.warm : rage ? s.pink : null,
-      tintAlpha: b.hitFlash > 0 ? Math.min(0.62, b.hitFlash * 8) : rage ? 0.18 : 0,
-    });
+    const k = clamp(b.deathT / 1.8, 0, 1);
+    if (b.dead) {
+      drawShadow(ctx, b.x, b.y + 1, def.shadow * (1 - k * 0.6), def.shadow * 0.4 * (1 - k * 0.6), 0.3);
+      const dis = getDissolve(set.idle[0]);
+      if (k > 0.08) {
+        const idx = Math.min(dis.length - 1, Math.floor(((k - 0.08) / 0.9) * dis.length));
+        ctx.drawImage(dis[idx], Math.round(b.x - set.idle[0].ax), Math.round(b.y - set.idle[0].ay - k * 12));
+      } else drawSprite(ctx, set.idle[0], b.x, b.y, { flip: b.face < 0, tint: set.idle[0].warm, tintAlpha: 0.6 });
+      return;
+    }
+    drawShadow(ctx, b.x, b.y + 1, def.shadow, def.shadow * 0.4, 0.4);
+    const blink = b.invuln > 0 && Math.floor(time * 24) % 2 === 0;
+    const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
+    const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
+    drawSprite(ctx, frame, b.x, b.y, { flip: b.face < 0, alpha: blink ? 0.6 : 1, tint, tintAlpha: tintA });
     if (b.stance > 0) {
-      // Mirror stance: a bright reflecting ring, the tell not to swing.
-      const k = clamp(b.stance / 0.85, 0, 1);
-      pixelRing(ctx, b.x, b.y - 34, 30, 34, PAL.steel4, 2, 0.55 + 0.35 * Math.sin(time * 22), 0);
-      pixelRing(ctx, b.x, b.y - 34, 38, 42, PAL.petal3, 2, 0.25 + 0.25 * k, 4, Math.floor(time * 14) % 4);
+      const pulse = 0.55 + 0.35 * Math.sin(time * 24);
+      pixelRing(ctx, b.x, b.y - 36, 30, 36, PAL.steel4, 2, pulse, 0, 0);
+      pixelRing(ctx, b.x, b.y - 36, 38, 44, PAL.petal3, 2, 0.3, 0, 0);
       for (let i = 0; i < 3; i++) {
-        const a = time * 2 + (i / 3) * TAU;
+        const a = time * 2.6 + (i / 3) * TAU;
         ctx.fillStyle = PAL.steel4;
-        ctx.fillRect(Math.round(b.x + Math.cos(a) * 34), Math.round(b.y - 62 + Math.sin(a) * 8), 2, 2);
+        ctx.fillRect(Math.round(b.x + Math.cos(a) * 35) - 1, Math.round(b.y - 64 + Math.sin(a) * 8) - 1, 3, 3);
       }
     }
-    if (rage && !b.dead) {
-      for (let i = 0; i < 1; i++) {
-        ctx.fillStyle = PAL.petal3;
-        ctx.fillRect(Math.round(b.x - 26 + Math.sin(time * 6) * 8), Math.round(b.y - 30 + Math.cos(time * 5) * 10), 2, 2);
+    if (rage) {
+      for (let i = 0; i < 4; i++) {
+        const a = time * 2.4 + i * 1.6;
+        ctx.fillStyle = i % 2 ? PAL.petal3 : PAL.steel3;
+        ctx.fillRect(Math.round(b.x + Math.cos(a) * 30), Math.round(b.y - 44 + Math.sin(a) * 12), 2, 2);
       }
+    }
+    if (b.state === 'transition') {
+      const k2 = clamp(b.t / 1.35, 0, 1);
+      pixelRing(ctx, b.x, b.y - 34, 36 + k2 * 110, (36 + k2 * 110) * 0.62, PAL.petal3, 3, (1 - k2) * 0.9, 0, 0);
     }
     return;
   }
+
   // Bell Widow
-  if (!b.dead) drawShadow(ctx, b.x, b.y + 2, def.shadow, def.shadow * 0.38, 0.42);
-  const s = spr[rage ? def.rage : def.spr];
-  const bob = b.dead ? 0 : Math.round(Math.sin(time * 2.4) * 1.5);
-  const alpha = b.dead ? clamp(1 - b.deathT / 1.6, 0, 1) : 1;
+  const kd = clamp(b.deathT / 1.8, 0, 1);
+  if (b.dead) {
+    drawShadow(ctx, b.x, b.y + 2, def.shadow * (1 - kd * 0.5), def.shadow * 0.38 * (1 - kd * 0.5), 0.32);
+    const dis = getDissolve(set.idle[0]);
+    if (kd > 0.08) {
+      const idx = Math.min(dis.length - 1, Math.floor(((kd - 0.08) / 0.9) * dis.length));
+      ctx.drawImage(dis[idx], Math.round(b.x - set.idle[0].ax), Math.round(b.y + 2 - set.idle[0].ay - kd * 8));
+    } else drawSprite(ctx, set.idle[0], b.x, b.y + 2, { flip: b.face < 0, tint: set.idle[0].warm, tintAlpha: 0.6 });
+    return;
+  }
+  drawShadow(ctx, b.x, b.y + 2, def.shadow, def.shadow * 0.38, 0.42);
   const transitionFlash = b.state === 'transition' && Math.floor(time * 26) % 2 === 0;
-  const tint = b.hitFlash > 0 ? s.warm : transitionFlash ? s.gold : b.stunT > 0 ? s.gold : rage ? s.warm : null;
-  const tintAlpha = b.hitFlash > 0 ? Math.min(0.62, b.hitFlash * 8) : transitionFlash ? 0.5 : b.stunT > 0 ? 0.22 : rage ? 0.12 : 0;
-  drawSprite(ctx, s, b.x, b.y + bob, { flip: b.face < 0, alpha, tint, tintAlpha });
-  if (b.dead) return;
+  const tint = b.hitFlash > 0 ? frame.warm : transitionFlash ? frame.gold : b.stunT > 0 ? frame.gold : rage ? frame.warm : null;
+  const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : transitionFlash ? 0.45 : b.stunT > 0 ? 0.2 : rage ? 0.1 : 0;
+  drawSprite(ctx, frame, b.x, b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA });
   if (b.stunT > 0) {
-    for (let i = 0; i < 3; i++) {
-      const a = time * 6 + (i / 3) * TAU;
-      ctx.fillStyle = PAL.amber4;
-      ctx.fillRect(Math.round(b.x + Math.cos(a) * 26), Math.round(b.y - 112 + Math.sin(a) * 6), 3, 3);
+    for (let i = 0; i < 4; i++) {
+      const a = time * 7 + (i / 4) * TAU;
+      ctx.fillStyle = i % 2 ? PAL.amber4 : PAL.paper;
+      ctx.fillRect(Math.round(b.x + Math.cos(a) * 28) - 1, Math.round(b.y - 118 + Math.sin(a) * 6) - 1, 3, 3);
     }
   }
   if (b.state === 'transition') {
     const k = clamp(b.t / 1.35, 0, 1);
-    pixelRing(ctx, b.x, b.y - 40, 40 + k * 120, (40 + k * 120) * 0.62, rage ? PAL.verm3 : PAL.amber3, 4, 1 - k, 0);
+    pixelRing(ctx, b.x, b.y - 42, 40 + k * 124, (40 + k * 124) * 0.62, rage ? PAL.verm3 : PAL.amber3, 4, (1 - k), 0, 0);
+    pixelRing(ctx, b.x, b.y - 42, 26 + k * 80, (26 + k * 80) * 0.62, PAL.paper, 2, (1 - k) * 0.7, 0, 0);
   }
 }
 
@@ -1040,7 +1278,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel1, shadow: PAL.ink0 });
-  drawText(ctx, 'v4.0  ·  A PROPER FIGHT', W - 30, 342, { size: 1, color: PAL.steel1, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v4.1  ·  A PROPER FIGHT', W - 30, 342, { size: 1, color: PAL.steel1, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }
@@ -1134,7 +1372,7 @@ function drawPlay(ctx, game) {
 
   // Soft screen flash (warm, capped).
   if (game.flash > 0.01) {
-    const f = Math.min(0.22, game.flash * 0.35);
+    const f = Math.min(0.1, game.flash * 0.25);
     ctx.fillStyle = game.flashCol || '#ffd9b0';
     ctx.globalAlpha = f;
     ctx.fillRect(0, 0, W, H);

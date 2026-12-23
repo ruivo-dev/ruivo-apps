@@ -3,6 +3,28 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 4.1.0 — It Moves, It Hits, It Reads (2026-12-23)
+
+- Animation pass: baked frame strips for Hina (idle/run/light×3/heavy/cleave/
+  dashatk/cast/parry/flip/hurt in both forms), the Mirror Thief, all five
+  yokai and both boss palettes; new `hina.js`, `enemies-art.js`,
+  `boss-art.js`, `icons.js`; Bell Widow canvas widened so the mallet never
+  clips; 5-step pixel death dissolve; live frame pickers in `render.js`.
+- Combat pass: standing attacks and skills auto-aim at the nearest foe;
+  perfect parry opens a 0.85 s riposte (×1.75, `RIPOSTE` callout, extra
+  hitstop/shake/white ring); airborne foes take +12 % juggle damage; kills
+  launch with slow-mo and dissolve; faster movement/dash and tighter frame
+  data; denser early Shrine and Bamboo waves.
+- Art pass: crisper solid-pixel rings, crescents, telegraphs and slashes;
+  Shrine gains nobori banners, fox statues, a sakura tree and puddles; Bamboo
+  gains a weathered torii, mist shafts, jade pools, stepping stones and lily
+  pads; Sanctum gains dais steps, pillar reflections and a light beam.
+- `dev/art.html` rebuilt with scene mocks, animation strips and boss sheets.
+- `scripts/kagami-qa.mjs` now 29/29 (auto-aim, riposte, juggle, strips and
+  dissolve) with clean per-stage review stills and action shots; 0 console
+  errors. Docs: `docs/kagami/redesign-4.1.md`, architecture updated, portal
+  card refreshed, backlog KG-057.
+
 ## KAGAMI 4.0.0 — A Proper Fight (2026-12-23)
 
 - Complete remake from zero: old iso 3.0 app removed; new 640x360 3/4-view

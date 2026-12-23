@@ -2,123 +2,105 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>KAGAMI · art lab</title>
+<title>KAGAMI · art & animation lab</title>
 <style>
   html,body{margin:0;background:#05070d;color:#b4d3e6;font:11px ui-monospace,Menlo,monospace}
-  #wrap{display:flex;flex-wrap:wrap;gap:10px;padding:10px}
-  canvas{image-rendering:pixelated;background:#070a14;display:block}
-  .cell{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
-  .big{width:1280px;height:720px}
+  #wrap{padding:10px}
+  canvas{image-rendering:pixelated;display:block}
+  .scene{width:1280px;height:720px}
+  .row{display:flex;align-items:flex-end;gap:6px;margin:6px 0 14px;flex-wrap:wrap}
+  .row .lbl{width:130px;color:#f6c453}
+  .cell{display:flex;flex-direction:column;gap:2px;align-items:center}
+  .cell span{font-size:10px;color:#7ba3bf}
+  .strip{display:flex;gap:2px;background:#0b1528;padding:4px;border:1px solid #1f3352}
+  .strip canvas{background:#101a2c}
 </style>
 </head>
 <body>
 <div id="wrap"></div>
 <script type="module">
-import { W, H, PAL, drawText } from '../js/core.js';
-import { getBackground, Pen } from '../js/art.js';
-import { getSprites, ICON_KINDS } from '../js/sprites.js';
+import { W, H, PAL, drawText, TAU } from '../js/core.js';
+import { getBackground } from '../js/art.js';
+import { getSprites } from '../js/sprites.js';
 
 const q = new URLSearchParams(location.search);
 const view = q.get('v') || 'title';
 const wrap = document.getElementById('wrap');
+const { spr, anim, icons } = getSprites();
 
-function addCanvas(w, h, cls = '') {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  c.className = cls;
-  const cell = document.createElement('div'); cell.className = 'cell';
-  cell.appendChild(c); wrap.appendChild(cell);
-  const g = c.getContext('2d');
-  g.imageSmoothingEnabled = false;
-  return { c, g, cell };
+function mk(w, h, cls) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; if (cls) c.className = cls;
+  wrap.appendChild(c); const g = c.getContext('2d'); g.imageSmoothingEnabled = false; return { c, g };
 }
-
-function drawSprite(g, spr, x, y, anchor = true) {
-  if (!spr) return;
-  g.drawImage(spr.canvas, Math.round(anchor ? x - spr.ax : x), Math.round(anchor ? y - spr.ay : y));
-}
-
-const { spr, icons } = getSprites();
+function ds(g, f, x, y, flip = false) { g.save(); g.translate(Math.round(x), Math.round(y)); if (flip) g.scale(-1, 1); g.drawImage(f.canvas, -f.ax, -f.ay); g.restore(); }
 
 if (view === 'title') {
-  const { g } = addCanvas(W, H, 'big');
+  const { g } = mk(W, H, 'scene');
   g.drawImage(getBackground('title'), 0, 0);
-  const t = Date.now() / 1000;
-  // mock Hina on the beam
-  drawSprite(g, spr.hina_sakura_idle, 228, 310);
-  drawText(g, 'KAGAMI', 34, 36, { size: 4, color: PAL.paper, shadow: PAL.verm1 });
-  // seal
-  g.fillStyle = PAL.verm2; g.fillRect(190, 34, 26, 26);
-  g.fillStyle = PAL.paper; g.fillRect(196, 40, 14, 2); g.fillRect(196, 46, 14, 2); g.fillRect(202, 38, 2, 18); g.fillRect(198, 50, 10, 2);
-  drawText(g, 'A MOON IN TWO WORLDS', 38, 74, { size: 1, color: PAL.steel3 });
-  drawText(g, 'NEW GAME', 48, 218, { size: 2, color: PAL.paper, shadow: PAL.ink0 });
-  drawText(g, 'CONTINUE', 48, 248, { size: 2, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(g, 'SETTINGS', 48, 278, { size: 2, color: PAL.steel2, shadow: PAL.ink0 });
-  g.fillStyle = PAL.verm3; g.fillRect(32, 224, 8, 8);
-  g.fillStyle = PAL.amber3; g.fillRect(36, 226, 2, 2);
-  drawText(g, 'ENTER SELECT   ARROWS MOVE', 40, 340, { size: 1, color: PAL.steel1 });
-} else if (view === 'shrine' || view === 'bamboo' || view === 'sanctum' || view === 'boss') {
-  const id = view === 'boss' ? 'shrineBoss' : view;
-  const { g } = addCanvas(W, H, 'big');
+  ds(g, anim.hina_sakura.idle[0], 240, 314);
+  drawText(g, 'KAGAMI', 34, 28, { size: 4, color: PAL.paper, shadow: PAL.verm1 });
+  g.fillStyle = PAL.verm2; g.fillRect(186, 30, 30, 30);
+  drawText(g, 'A MOON IN TWO WORLDS', 36, 62, { size: 1, color: PAL.steel3 });
+} else if (['shrine', 'bamboo', 'sanctum', 'boss'].includes(view)) {
+  const id = view === 'boss' ? 'bambooBoss' : view;
+  const { g } = mk(W, H, 'scene');
   g.drawImage(getBackground(id), 0, 0);
-  const h = spr.hina_sakura_idle;
-  drawSprite(g, h, 300, 300);
+  ds(g, anim.hina_sakura.idle[0], 300, 300);
   if (view === 'boss') {
-    drawSprite(g, spr.bell_widow, 420, 268);
-    drawSprite(g, spr.chochin, 160, 290);
-    drawSprite(g, spr.chochin_open, 200, 236);
+    ds(g, anim.ink_crane_rage.fly[1], 330, 244);
+    ds(g, icons['petal-storm'].small, 560, 318);
+  } else if (view === 'shrine') {
+    ds(g, anim.chochin.idle[0], 380, 270);
+    ds(g, anim.chochin.idle[1], 450, 236);
+    ds(g, anim.kasa.idle[0], 500, 306);
+    ds(g, anim.sumi.run[0], 210, 318);
+    ds(g, anim.sumi.run[2], 170, 280);
+  } else if (view === 'bamboo') {
+    ds(g, anim.koi.swim[0], 430, 250);
+    ds(g, anim.koi.swim[2], 500, 230);
+    ds(g, anim.kasa.idle[1], 220, 300);
+    ds(g, anim.oni.idle[0], 470, 318);
   } else {
-    drawSprite(g, spr.chochin, 380, 270);
-    drawSprite(g, spr.chochin, 430, 230);
-    drawSprite(g, spr.kasa, 470, 310);
-    drawSprite(g, spr.sumi, 210, 318);
-    drawSprite(g, spr.sumi, 180, 270);
-    drawSprite(g, spr.koi, 470, 230);
-    drawSprite(g, spr.oni, 530, 300);
-  }
-  // HUD mock
-  for (let i = 0; i < 8; i++) {
-    g.fillStyle = i < 6 ? PAL.petal3 : PAL.night3;
-    g.fillRect(14 + i * 12, 14, 8, 8);
-  }
-  g.fillStyle = PAL.fox3; g.fillRect(14, 27, 40, 3); g.fillStyle = PAL.night3; g.fillRect(54, 27, 36, 3);
-  drawText(g, '1', 536, 344, { size: 1, color: PAL.amber3 });
-  const active = ['petal-storm', 'chain-draw', 'mirror-image'];
-  active.forEach((k, i) => { g.drawImage(icons[k].small, 558 + i * 26, 322); });
-  if (view === 'boss') {
-    g.fillStyle = 'rgba(7,10,20,0.72)'; g.fillRect(190, 322, 260, 10);
-    g.fillStyle = PAL.verm2; g.fillRect(190, 322, 176, 6); g.fillStyle = PAL.verm4; g.fillRect(190, 322, 176, 2);
-    drawText(g, 'THE BELL WIDOW', 190, 310, { size: 1, color: PAL.paper, shadow: PAL.ink0 });
+    ds(g, anim.bell_widow.idle[0], 430, 268);
+    ds(g, anim.chochin.idle[0], 190, 298);
+    ds(g, anim.sumi.run[1], 200, 250);
   }
 } else if (view === 'cast') {
-  const names = ['hina_sakura_idle', 'hina_sakura_run', 'hina_sakura_attack', 'hina_sakura_cast', 'hina_sakura_hurt', 'hina_ink_idle', 'hina_ink_run', 'hina_ink_attack', 'hina_ink_cast', 'hina_ink_hurt', 'thief_idle', 'thief_attack'];
-  for (const n of names) {
-    const { g, cell } = addCanvas(120, 128);
-    g.fillStyle = PAL.night2; g.fillRect(0, 0, 120, 128);
-    drawSprite(g, spr[n], 60, 120);
-    cell.appendChild(Object.assign(document.createElement('span'), { textContent: n }));
+  const groups = q.get('g') ? [q.get('g')] : ['hina_sakura', 'hina_ink', 'thief', 'chochin', 'kasa', 'sumi', 'koi', 'oni', 'bell_widow', 'bell_widow_rage', 'ink_crane', 'ink_crane_rage'];
+  const zoom = Number(q.get('z') || 2);
+  for (const grp of groups) {
+    const set = anim[grp];
+    if (!set) continue;
+    for (const [key, frames] of Object.entries(set)) {
+      const row = document.createElement('div'); row.className = 'row';
+      const lbl = document.createElement('div'); lbl.className = 'lbl'; lbl.textContent = grp + ' · ' + key + ' (' + frames.length + ')';
+      row.appendChild(lbl);
+      const strip = document.createElement('div'); strip.className = 'strip';
+      for (const f of frames) {
+        const c = document.createElement('canvas'); c.width = f.w; c.height = f.h;
+        c.style.width = (f.w * zoom) + 'px'; c.style.height = (f.h * zoom) + 'px';
+        const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(f.canvas, 0, 0);
+        strip.appendChild(c);
+      }
+      row.appendChild(strip); wrap.appendChild(row);
+    }
   }
-  const mons = ['chochin', 'chochin_open', 'kasa', 'kasa_open', 'sumi', 'koi', 'oni'];
-  for (const n of mons) {
-    const { g, cell } = addCanvas(140, 140);
-    g.fillStyle = PAL.night2; g.fillRect(0, 0, 140, 140);
-    drawSprite(g, spr[n], 70, 132);
-    cell.appendChild(Object.assign(document.createElement('span'), { textContent: n }));
-  }
-  for (const n of ['bell_widow', 'bell_widow_rage', 'ink_crane', 'ink_crane_rage']) {
-    const { g, cell } = addCanvas(180, 160);
-    g.fillStyle = PAL.night2; g.fillRect(0, 0, 180, 160);
-    drawSprite(g, spr[n], 90, 152);
-    cell.appendChild(Object.assign(document.createElement('span'), { textContent: n }));
-  }
-} else if (view === 'icons') {
-  for (const k of ICON_KINDS) {
-    const { g, cell } = addCanvas(96, 120);
-    g.fillStyle = PAL.night2; g.fillRect(0, 0, 96, 120);
-    g.drawImage(icons[k].small, 10, 8);
-    g.drawImage(icons[k].solid || icons[k].small, 40, 8);
-    g.drawImage(icons[k].big, 28, 44);
-    cell.appendChild(Object.assign(document.createElement('span'), { textContent: k }));
+} else if (view === 'bosses') {
+  const zoom = 2;
+  for (const grp of ['bell_widow', 'bell_widow_rage', 'ink_crane', 'ink_crane_rage', 'thief']) {
+    for (const [key, frames] of Object.entries(anim[grp])) {
+      const row = document.createElement('div'); row.className = 'row';
+      const lbl = document.createElement('div'); lbl.className = 'lbl'; lbl.textContent = grp + ' · ' + key;
+      row.appendChild(lbl);
+      const strip = document.createElement('div'); strip.className = 'strip';
+      for (const f of frames) {
+        const c = document.createElement('canvas'); c.width = f.w; c.height = f.h;
+        c.style.width = (f.w * zoom) + 'px'; c.style.height = (f.h * zoom) + 'px';
+        const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(f.canvas, 0, 0);
+        strip.appendChild(c);
+      }
+      row.appendChild(strip); wrap.appendChild(row);
+    }
   }
 }
 </script>
