@@ -177,6 +177,7 @@ export class Hud {
     this.combo = $("combo");
     this.comboValue = $("combo-value");
     this.ringFlash = $("ring-flash");
+    this.ghostGap = $("ghost-gap");
     this.pullup = $("pullup");
     this.skimEl = $("skim");
     this.proxEl = $("prox");
@@ -287,6 +288,7 @@ export class Hud {
     if (!on) {
       this.#hidePullup();
       this.#setCombo(0);
+      this.ghostGap?.classList.add("hidden");
       if (this.paused) {
         this.paused = false;
         this.#unfreeze();
@@ -403,7 +405,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0 } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0, ghostGap = null } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -458,6 +460,20 @@ export class Hud {
       for (const r of ["C", "B", "A", "S"]) this.rankEl.classList.toggle(`rank-${r}`, r === rank);
       if (this.rankLetter) this.rankLetter.textContent = rank;
       if (this.rankFill) this.rankFill.style.width = `${(rankPct * 100).toFixed(0)}%`;
+    }
+
+    // Live split against the personal-best ghost: negative = ahead of it.
+    if (this.ghostGap) {
+      const has = Number.isFinite(ghostGap);
+      this.ghostGap.classList.toggle("hidden", !has);
+      if (has) {
+        const ahead = ghostGap < -0.05;
+        const behind = ghostGap > 0.05;
+        this.ghostGap.classList.toggle("ahead", ahead);
+        this.ghostGap.classList.toggle("behind", behind);
+        const sign = ahead ? "−" : "+";
+        this.ghostGap.textContent = `BEST ${sign}${Math.abs(ghostGap).toFixed(1)}s`;
+      }
     }
 
     this.#checkCombo();

@@ -1,8 +1,8 @@
 # Abyssfall
 
-A deep-sea drop roguelite (the app keeps the `/cometfall/` URL). Sink a glowing
-pearl through a reef of pegs, break every ward, stack charms and chase the
-jackpot.
+A neon casino drop roguelite (the app keeps the `/cometfall/` URL). Drop a
+glowing pearl through a table of pegs, break every ward, stack charms and chase
+the jackpot.
 
 Live at **https://apps.ruivo.dev/cometfall/**.
 
@@ -10,24 +10,24 @@ Live at **https://apps.ruivo.dev/cometfall/**.
 
 - **Aim**: move the pointer, drag, or ← → / A D
 - **Drop**: click, tap, release, or Space
-- **Nudge**: N or the nudge button - tilts the water, limited charges
+- **Updraft**: N or the button - lifts the pearl toward your aim, limited charges
 - **Pause**: Esc
 - **Mute**: M
 - **Draft**: 1 - 3 to choose, R to reel again for one pearl
 
 Mouse, touch, keyboard and gamepad all work (left stick aims, A drops, X
-nudges, Start pauses). Settings for reduced motion, bloom and pixel mode live
+fires an updraft, Start pauses). Settings for reduced motion, bloom and pixel mode live
 in the pause screen.
 
 ## Loop
 
-1. Drop a pearl into the reef.
+1. Drop a pearl onto the table.
 2. Peg hits build the combo multiplier; crystals charge the jackpot pot;
    wards are the stage objective.
 3. Clear every ward to finish the stage, then draft 1 of 3 charms (or reel
    again for a pearl).
-4. Descend. Out of pearls ends the run; score and silt are banked.
-5. Spend silt in the Pearl Forge on permanent perks and souvenirs.
+4. Keep going. Out of pearls ends the run; score and chips are banked.
+5. Spend chips in the Chip Cage on permanent perks and souvenirs.
 
 ## Structure
 
@@ -43,7 +43,7 @@ anomalies.js        per-stage rule twists
 upgrades.js         draft pool and run modifiers
 icons.js            16x16 pixel sigils for the upgrades
 unlocks.js          comet skins and achievements
-meta.js             save data, perks, silt, daily streak
+meta.js             save data, perks, chips, daily streak
 ui.js               DOM HUD and screens
 audio.js            synthesized SFX + generative music bed
 version.js          version and changelog

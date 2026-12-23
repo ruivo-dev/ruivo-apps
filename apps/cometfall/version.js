@@ -1,8 +1,18 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.12.1";
+export const VERSION = "0.13.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.13.0",
+    notes: [
+      "Casino reskin: the deep-sea setting is retired. The board is a neon casino parlor now - spotlight cones, velvet drapes, drifting card suits and chips, gold sparks and a marquee-lit table.",
+      "Six parlor moods recolour the room stage by stage (brass lobby, green baize, violet pit, amber high roller, ruby card room, midnight neon), and pegs use poker-chip hues.",
+      "New boss cast: The House (top hat and bow tie), The Dealer (a card fan with an ante chip) and The Pit Boss (a roulette wheel), each with its own rule.",
+      "Stage names run from Brass Lobby to Last Call, with Jackpot floors beyond; bosses are named on the HUD.",
+      "Copy pass: Deal me in, Daily spin, Chip cage, chips as the currency, plus casino names for upgrades, anomalies, forge perks, skins and achievements.",
+    ],
+  },
   {
     version: "0.12.1",
     notes: [

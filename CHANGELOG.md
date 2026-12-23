@@ -87,6 +87,18 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.13.0 — 2026-12-23
+
+- Full casino reskin: the deep-sea setting retires. The board is a neon
+  casino parlor (spotlight cones, velvet drapes, drifting card suits and
+  chips, gold sparks, marquee-lit table) with six room moods and poker-chip
+  peg hues.
+- Boss cast renamed and redrawn: The House (top hat and bow tie), The Dealer
+  (card fan and ante chip), The Pit Boss (roulette wheel).
+- Stage names Brass Lobby to Last Call (Jackpot floors beyond), chips as the
+  currency, and casino copy across menus, upgrades, anomalies, perks, skins,
+  achievements, the README and the portal card.
+
 ## Abyssfall 0.12.1 — 2026-12-23
 
 - Fix: the updraft impulse was inverted and pushed the pearl downward

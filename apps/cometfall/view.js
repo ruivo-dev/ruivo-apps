@@ -28,12 +28,12 @@ const BAYER = [
 ];
 const bayer = (x, y) => BAYER[y & 3][x & 3] / 16 - 0.5;
 
-// Each stage theme owns a water ramp, a peg tint and two kelp depths, so the
-// reef changes mood as you sink: sunlit shelf, kelp cathedral, lantern
-// garden, trench, bone reef, long sink.
+// Each stage theme owns a room ramp, a peg tint and two drape depths, so the
+// parlor changes mood as you sink: brass lobby, green baize, violet pit,
+// amber high-roller floor, ruby card room, midnight neon.
 const THEMES = [
   { water: [[108, 36, 62], [64, 24, 48], [30, 14, 32], [12, 7, 16]], peg: 0xf4e8cf, far: "#5c2238", near: "#2a0f1e" },
-  { water: [[96, 30, 84], [58, 20, 60], [28, 12, 36], [12, 7, 16]], peg: 0xffc2e0, far: "#57204c", near: "#260e24" },
+  { water: [[30, 82, 64], [20, 50, 40], [12, 28, 24], [8, 13, 12]], peg: 0xd8f5c8, far: "#1d4d38", near: "#0c2418" },
   { water: [[56, 30, 96], [34, 20, 66], [20, 12, 40], [12, 7, 16]], peg: 0xc9b4ff, far: "#2f1f60", near: "#150d30" },
   { water: [[110, 52, 34], [66, 32, 26], [32, 16, 18], [12, 7, 16]], peg: 0xffd9a8, far: "#5e2c1e", near: "#2a120c" },
   { water: [[104, 36, 44], [60, 24, 30], [28, 12, 20], [12, 7, 16]], peg: 0xffb4a8, far: "#55202a", near: "#260e14" },
@@ -55,9 +55,9 @@ const rgbHex = ([r, g, b]) => (Math.round(r * 255) << 16) | (Math.round(g * 255)
 const FEVER = [[1, 0.3, 0.4], [1, 0.7, 0.2], [0.4, 1, 0.5], [0.3, 0.8, 1], [0.8, 0.4, 1]];
 const feverHex = (time) => rgbHex(FEVER[Math.floor(time * 6) % FEVER.length]);
 
-// Regular pegs get one candy-jewel colour each (Puzzle-Bobble style), so the
-// board reads as a bowl of bright bubbles instead of a field of cream dots.
-const JEWELS = [0x35d6ff, 0xff5fa8, 0xffe047, 0x7cf05f, 0xa77bff, 0xff9840];
+// Regular pegs get one chip colour each (Puzzle-Bobble gloss, poker-chip
+// hues), so the board reads as a bowl of bright chips instead of dots.
+const JEWELS = [0xf4ead2, 0xff5a6e, 0x4aa8ff, 0x5fe08a, 0xa77bff, 0xffcf4a];
 const RAINBOW = [0xff5a5a, 0xff9840, 0xffe047, 0x6bff9e, 0x35d6ff, 0xa77bff];
 
 // 7x7 pixel glyphs stamped on special bubbles so each role reads at a glance.
@@ -89,14 +89,14 @@ const GLYPHS = {
     "..XXX..",
     "...X...",
   ],
-  clover: [
-    ".XX.XX.",
-    "XXX.XXX",
+  seven: [
     "XXXXXXX",
-    ".XXXXX.",
-    "XXXXXXX",
-    "XXX.XXX",
-    ".XX.XX.",
+    ".....XX",
+    "....XX.",
+    "...XX..",
+    "..XX...",
+    ".XX....",
+    "XX.....",
   ],
   shield: [
     ".XXXXX.",
@@ -164,7 +164,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
     // Water column as a handful of flat bands with a narrow dithered seam
     // between them (wide dither reads as a screen door). The ramp shifts hue
-    // as it darkens: teal near the surface, indigo, then a violet ink floor.
+    // as it darkens: warm parlor light up top, ink floor at the bottom.
     const stops = theme.water;
     const grad = (t) => {
       const x = Math.max(0, Math.min(1, t)) * (stops.length - 1);
@@ -190,15 +190,15 @@ export function createView(canvas, { bloom = true } = {}) {
       }
     }
 
-    // Sun shafts from the surface, dithered at the edges.
+    // Spotlight cones from the ceiling, dithered at the edges.
     g.save();
     g.globalCompositeOperation = "lighter";
     for (let i = 0; i < 4; i += 1) {
       const x = w * (0.2 + i * 0.22) + Math.sin(i * 2.1) * w * 0.05;
       const width = 10 + i * 6;
       const grad2 = g.createLinearGradient(0, 0, 0, h * 0.8);
-      grad2.addColorStop(0, "rgba(190, 110, 130, 0.13)");
-      grad2.addColorStop(1, "rgba(190, 110, 130, 0)");
+      grad2.addColorStop(0, "rgba(255, 196, 110, 0.10)");
+      grad2.addColorStop(1, "rgba(255, 196, 110, 0)");
       g.fillStyle = grad2;
       g.beginPath();
       g.moveTo(x, 0);
@@ -360,7 +360,7 @@ export function createView(canvas, { bloom = true } = {}) {
     crystal: "gem",
     bomb: "burst",
     prism: "star",
-    lucky: "clover",
+    lucky: "seven",
     heart: "heart",
   };
 
@@ -550,76 +550,91 @@ export function createView(canvas, { bloom = true } = {}) {
     halo(x, y, rr * 1.7, color, 0.4 + glow);
 
     if (variant === "maw") {
-      // A clam: two thick shell arcs, teeth and a bright pearl inside.
-      ctx.strokeStyle = rgba(color);
-      ctx.lineWidth = Math.max(2, Math.round(rr * 0.16));
-      ctx.beginPath();
-      ctx.arc(x, y, rr, Math.PI * 0.05, Math.PI * 0.95);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(x, y, rr, Math.PI * 1.05, Math.PI * 1.95);
-      ctx.stroke();
-      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.35));
-      for (let i = 0; i < 7; i += 1) {
-        const a = Math.PI * (0.12 + i * 0.12);
-        ctx.fillRect(Math.round(x + Math.cos(a) * (rr - 3)), Math.round(y + Math.sin(a) * (rr - 3)), 1, 2);
-        ctx.fillRect(Math.round(x - Math.cos(a) * (rr - 3)), Math.round(y + Math.sin(a) * (rr - 3)), 1, 2);
+      // The Dealer: a fanned hand of cards with a glowing chip at the base.
+      const cards = 5;
+      for (let i = 0; i < cards; i += 1) {
+        const a = (i - (cards - 1) / 2) * 0.45 + Math.sin(clock * 1.4) * 0.04;
+        const cw = Math.max(6, Math.round(rr * 0.68));
+        const ch = Math.max(10, Math.round(rr * 1.05));
+        ctx.save();
+        ctx.translate(x, y + Math.round(rr * 0.55));
+        ctx.rotate(a);
+        ctx.fillStyle = rgba(i % 2 ? 0xf3e2c2 : 0xfff1d6);
+        ctx.fillRect(-cw / 2, -ch, cw, ch);
+        ctx.strokeStyle = rgba(0x1a0f18, 0.85);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-cw / 2 + 0.5, -ch + 0.5, cw - 1, ch - 1);
+        ctx.fillStyle = rgba(i % 2 ? 0xff5a6e : 0x1a0f18);
+        const ps = Math.max(1, Math.round(cw * 0.34));
+        ctx.fillRect(-Math.floor(ps / 2), -ch + Math.round(ch * 0.32), ps, ps);
+        ctx.restore();
       }
-      const open = 0.5 + 0.5 * Math.sin(clock * 2.4);
-      ctx.fillStyle = rgba(mix(0xffe97a, 0xffffff, open * 0.6));
+      // The ante chip, pulsing with the boss glow.
+      const chipY = y + Math.round(rr * 0.82);
+      const chipR = Math.max(3, Math.round(rr * 0.28));
+      ctx.fillStyle = rgba(mix(0xffcf4a, 0xffffff, glow * 0.5));
       ctx.beginPath();
-      ctx.arc(x, y, Math.max(2, Math.round(rr * (0.22 + open * 0.14))), 0, Math.PI * 2);
+      ctx.arc(x, chipY, chipR, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x - Math.round(rr * 0.16), y - Math.round(rr * 0.2), 2, 2);
+      ctx.fillStyle = rgba(0x1a0f18);
+      ctx.beginPath();
+      ctx.arc(x, chipY, Math.max(1, chipR - 3), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(0xfff1d6);
+      ctx.fillRect(x - 1, chipY - 1, 2, 2);
+      const hp = peg.maxHp > 0 ? Math.max(0, peg.hp) / peg.maxHp : 1;
+      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.3), 0.9);
+      ctx.beginPath();
+      ctx.arc(x, y, rr + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hp);
+      ctx.stroke();
       return;
     }
 
     if (variant === "angler") {
-      // A round body with a single eye, teeth and a glowing lure.
-      ctx.fillStyle = rgba(mix(color, 0x14060f, 0.68));
-      ctx.beginPath();
-      ctx.arc(x, y, rr, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = rgba(color);
+      // The Pit Boss: a roulette wheel with a hopping silver ball.
+      const wedges = 12;
+      for (let i = 0; i < wedges; i += 1) {
+        const a0 = (i / wedges) * Math.PI * 2 + clock * 0.25;
+        const a1 = ((i + 1) / wedges) * Math.PI * 2 + clock * 0.25;
+        ctx.fillStyle = rgba(i % 2 ? 0x2a0f18 : 0xb32636, 0.95);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.arc(x, y, rr, a0, a1);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = rgba(mix(color, 0xffcf4a, 0.55));
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(x, y, rr, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.5), 0.75);
-      ctx.beginPath();
-      ctx.arc(x - Math.round(rr * 0.32), y - Math.round(rr * 0.38), Math.max(2, Math.round(rr * 0.2)), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = rgba(0xffffff);
-      ctx.beginPath();
-      ctx.arc(x + 2, y - 2, Math.max(2, Math.round(rr * 0.28)), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = rgba(0x0a0710);
-      ctx.beginPath();
-      ctx.arc(x + 2, y - 1, Math.max(1, Math.round(rr * 0.14)), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = rgba(mix(color, 0xffffff, 0.5));
-      for (let i = -2; i <= 2; i += 1) {
-        ctx.beginPath();
-        ctx.moveTo(x + i * 4 - 1, y + rr - 1);
-        ctx.lineTo(x + i * 4 + 1, y + rr - 1);
-        ctx.lineTo(x + i * 4, y + rr - 4);
-        ctx.fill();
-      }
-      const sway = Math.sin(clock * 1.8) * 2;
-      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.4));
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(x, y - rr);
-      ctx.lineTo(x + sway, y - rr - 7);
+      ctx.arc(x, y, Math.max(2, rr - 3), 0, Math.PI * 2);
       ctx.stroke();
-      halo(x + sway, y - rr - 8, 2, 0xffe97a, 0.5);
-      ctx.fillStyle = rgba(0xffe97a);
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2 + clock * 0.25;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+        ctx.stroke();
+      }
+      ctx.fillStyle = rgba(0xffcf4a);
       ctx.beginPath();
-      ctx.arc(x + sway, y - rr - 8, 2, 0, Math.PI * 2);
+      ctx.arc(x, y, Math.max(2, Math.round(rr * 0.16)), 0, Math.PI * 2);
       ctx.fill();
+      // The ball, hopping pocket to pocket.
+      const ba = clock * 2.2;
+      const br = rr * (0.62 + 0.1 * Math.sin(clock * 1.7));
       ctx.fillStyle = rgba(0xffffff);
-      ctx.fillRect(x + sway, y - rr - 9, 1, 1);
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(ba) * br, y + Math.sin(ba) * br, Math.max(1, Math.round(rr * 0.1)), 0, Math.PI * 2);
+      ctx.fill();
+      const hp = peg.maxHp > 0 ? Math.max(0, peg.hp) / peg.maxHp : 1;
+      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.3), 0.9);
+      ctx.beginPath();
+      ctx.arc(x, y, rr + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hp);
+      ctx.stroke();
       return;
     }
 
@@ -656,6 +671,34 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.beginPath();
     ctx.arc(x, y, rr + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hp);
     ctx.stroke();
+
+    // The House dresses for the occasion: a top hat and a bow tie.
+    const hatW = Math.round(rr * 1.3);
+    const hatH = Math.round(rr * 0.95);
+    const hatY = y - rr - hatH + Math.round(rr * 0.2);
+    ctx.fillStyle = rgba(0x1c1220);
+    ctx.fillRect(x - Math.round(hatW * 0.7), hatY + hatH - 3, Math.round(hatW * 1.4), 4);
+    ctx.fillRect(x - Math.round(hatW * 0.4), hatY, Math.round(hatW * 0.8), hatH);
+    ctx.fillStyle = rgba(0x3a2440);
+    ctx.fillRect(x - Math.round(hatW * 0.4), hatY, Math.round(hatW * 0.8), 2);
+    ctx.fillStyle = rgba(0xffcf4a);
+    ctx.fillRect(x - Math.round(hatW * 0.4), hatY + hatH - 7, Math.round(hatW * 0.8), 2);
+    const bowY = y + rr + 1;
+    ctx.fillStyle = rgba(0xff5a6e);
+    ctx.beginPath();
+    ctx.moveTo(x, bowY + 1);
+    ctx.lineTo(x - 7, bowY - 3);
+    ctx.lineTo(x - 7, bowY + 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x, bowY + 1);
+    ctx.lineTo(x + 7, bowY - 3);
+    ctx.lineTo(x + 7, bowY + 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = rgba(0xffcf4a);
+    ctx.fillRect(x - 1, bowY, 2, 2);
   }
 
   function halo(x, y, r, color, strength) {
@@ -835,19 +878,19 @@ export function createView(canvas, { bloom = true } = {}) {
     const y0 = Math.round(artY(BOARD.maxY + 0.55));
     const y1 = Math.round(artY(BOARD.minY - 0.9));
 
-    ctx.fillStyle = "rgba(14, 8, 18, 0.78)";
+    ctx.fillStyle = "rgba(18, 9, 14, 0.80)";
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
-    // Inner depth: light from the surface above, the abyss falling dark below.
+    // Inner depth: chandelier light from above, the floor falling dark below.
     const shade = ctx.createLinearGradient(0, y0, 0, y1);
-    shade.addColorStop(0, "rgba(120, 210, 225, 0.12)");
+    shade.addColorStop(0, "rgba(255, 196, 110, 0.12)");
     shade.addColorStop(0.45, "rgba(0, 0, 0, 0)");
-    shade.addColorStop(1, "rgba(0, 0, 0, 0.32)");
+    shade.addColorStop(1, "rgba(0, 0, 0, 0.34)");
     ctx.fillStyle = shade;
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
-    // Depth lines: the vault is a water column with strata.
-    ctx.strokeStyle = "rgba(80, 150, 170, 0.12)";
+    // Table weave: a faint baize grid under the action.
+    ctx.strokeStyle = "rgba(255, 200, 120, 0.06)";
     ctx.lineWidth = 1;
     for (let y = y0 + 6; y < y1; y += 14) {
       ctx.beginPath();
@@ -855,15 +898,15 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.lineTo(x1 - 1, y + 0.5);
       ctx.stroke();
     }
-    // Faint sonar rings around the middle.
-    ctx.strokeStyle = "rgba(120, 250, 235, 0.09)";
+    // Faint chip rings around the middle.
+    ctx.strokeStyle = "rgba(255, 207, 74, 0.09)";
     for (let i = 1; i <= 3; i += 1) {
       ctx.beginPath();
       ctx.arc(Math.round(cx), Math.round(cy - 0.4 * scale), Math.round(i * 2.1 * scale), 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // Caustic bands drifting down the water column.
+    // Marquee light bands drifting down the table.
     ctx.save();
     ctx.beginPath();
     ctx.rect(x0, y0, x1 - x0, y1 - y0);
@@ -871,7 +914,7 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.globalCompositeOperation = "lighter";
     for (let i = 0; i < 4; i += 1) {
       const yy = y0 + ((clock * 7 + i * 80) % (y1 - y0 + 100)) - 50;
-      ctx.fillStyle = rgba(0x7fe8ff, 0.03 + 0.014 * Math.sin(clock * 0.8 + i));
+      ctx.fillStyle = rgba(0xffd27a, 0.025 + 0.012 * Math.sin(clock * 0.8 + i));
       ctx.beginPath();
       for (let x = x0; x <= x1; x += 8) {
         const py = yy + Math.sin(x * 0.045 + clock * 0.7 + i) * 5;
@@ -887,7 +930,7 @@ export function createView(canvas, { bloom = true } = {}) {
     }
     ctx.restore();
 
-    // Porthole frame: bone rim with rivets and corner studs.
+    // Table rail: gold rim with rivets and corner studs.
     const bone = 0xffcf4a;
     ctx.strokeStyle = rgba(bone);
     ctx.lineWidth = 2;
@@ -929,10 +972,10 @@ export function createView(canvas, { bloom = true } = {}) {
     const x0 = Math.round(artX(BOARD.minX - 0.55));
     const x1 = Math.round(artX(BOARD.maxX + 0.55));
 
-    // The abyss mouth: a black band with a jagged jaw.
-    ctx.fillStyle = "#01040a";
+    // The cash tray: a black drop with a gold lip and a coin slot.
+    ctx.fillStyle = "#06030a";
     ctx.fillRect(x0, y + 3, x1 - x0, h - y);
-    ctx.fillStyle = rgba(0x0b1a28);
+    ctx.fillStyle = rgba(0x1a0d16);
     ctx.beginPath();
     ctx.moveTo(x0, y + 6);
     for (let x = x0; x <= x1; x += 5) {
@@ -942,25 +985,28 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.lineTo(x0, y + 8);
     ctx.closePath();
     ctx.fill();
+    ctx.fillStyle = rgba(0xffcf4a, 0.5);
+    ctx.fillRect(x0 + 2, y + 3, x1 - x0 - 4, 1);
 
-    // Rising bubbles in the mouth.
+    // Coins glinting in the tray.
     for (let i = 0; i < 10; i += 1) {
       const bx = x0 + ((i * 37 + clock * 9) % (x1 - x0));
       const by = y + 4 + ((i * 13 + clock * 14) % 26);
-      ctx.fillStyle = rgba(0x57e6d8, 0.18);
+      ctx.fillStyle = rgba(0xffcf4a, 0.2);
       ctx.fillRect(Math.round(bx), Math.round(by), 1, 1);
+      if (i % 3 === 0) ctx.fillRect(Math.round(bx) + 1, Math.round(by), 1, 1);
     }
 
-    // The gate: a sliding aperture that catches falling pearls.
+    // The gate: a sliding coin return that catches falling pearls.
     const gx = Math.round(artX(gateX));
     const gy = y + 1;
     const glowK = gateActive ? 0.7 + Math.sin(clock * 4) * 0.2 : 0.15;
-    ctx.strokeStyle = rgba(gateActive ? 0x57e6d8 : 0x3a4d5c, glowK);
+    ctx.strokeStyle = rgba(gateActive ? 0xffcf4a : 0x5c4a3a, glowK);
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(gx, gy, Math.max(3, Math.round(0.42 * scale)), 0, Math.PI);
     ctx.stroke();
-    ctx.strokeStyle = rgba(gateActive ? 0x9ff2e4 : 0x3a4d5c, glowK * 0.8);
+    ctx.strokeStyle = rgba(gateActive ? 0xfff0b8 : 0x5c4a3a, glowK * 0.8);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(gx, gy, Math.max(2, Math.round(0.26 * scale)), 0, Math.PI);
@@ -976,18 +1022,18 @@ export function createView(canvas, { bloom = true } = {}) {
     const x = Math.round(artX(aim));
     const y = Math.round(artY(BOARD.spawnY + 0.45));
     const sway = Math.round(Math.sin(clock * 1.6) * 1);
-    ctx.strokeStyle = rgba(0xffcf4a, 0.9);
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(x + sway, y, Math.max(3, Math.round(0.3 * scale)), 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.6));
-    ctx.fillRect(x + sway - 1, y - 1, 2, 2);
-    // Two trailing tentacles, so the launcher reads as a living lure.
-    ctx.strokeStyle = rgba(0xffcf4a, 0.55);
-    for (let i = 1; i <= 4; i += 1) {
-      ctx.fillRect(x + sway + Math.round(Math.sin(clock * 2 + i) * i * 0.3), y - i * 2, 1, 1);
+    // A stack of chips with a glinting dealer marker on top.
+    const chips = [0xff5a6e, 0x5ce1e6, 0xffcf4a];
+    for (let i = 0; i < chips.length; i += 1) {
+      const yy = y + 4 - i * 2;
+      ctx.fillStyle = rgba(chips[i], 0.92);
+      ctx.fillRect(x + sway - 3, yy, 7, 2);
+      ctx.fillStyle = rgba(0x0a0710, 0.55);
+      ctx.fillRect(x + sway - 2, yy, 1, 1);
+      ctx.fillRect(x + sway + 2, yy, 1, 1);
     }
+    ctx.fillStyle = rgba(0xfff3d0);
+    ctx.fillRect(x + sway, y - 1, 1, 1);
   }
 
   function drawAimArc() {
@@ -1034,8 +1080,8 @@ export function createView(canvas, { bloom = true } = {}) {
     return { dx, dy, near };
   }
 
-  function drawFish() {
-    // Small silhouettes crossing the water column, fleeing the pearl.
+  function drawChips() {
+    // Loose chips and cards drifting across the hall, fleeing the pearl.
     for (let i = 0; i < 4; i += 1) {
       const depth = i % 2;
       const dir = i % 2 ? 1 : -1;
@@ -1045,9 +1091,12 @@ export function createView(canvas, { bloom = true } = {}) {
       const push = ballPush(x, y);
       const fx = Math.round(x + push.dx * 2.5);
       const fy = Math.round(y + push.dy * 2.5);
-      ctx.fillStyle = rgba(0x7fe8ff, 0.16 + depth * 0.08 + push.near * 0.2);
-      ctx.fillRect(fx, fy, 3, 1);
-      ctx.fillRect(fx - dir, fy - 1, 1, 3);
+      const card = Math.floor(clock * 0.6 + i) % 2 === 0;
+      ctx.fillStyle = rgba([0xff5a6e, 0xffcf4a, 0x5ce1e6, 0xa77bff][i % 4], 0.2 + depth * 0.1 + push.near * 0.3);
+      if (card) ctx.fillRect(fx, fy, 4, 3);
+      else ctx.fillRect(fx, fy, 3, 4);
+      ctx.fillStyle = rgba(0xffffff, 0.35);
+      ctx.fillRect(fx + 1, fy + 1, 1, 1);
     }
   }
 
@@ -1056,38 +1105,41 @@ export function createView(canvas, { bloom = true } = {}) {
       const x = ((i * 97 + clock * 3 + Math.sin(clock * 0.5 + i) * 6) % w + w) % w;
       const y = ((i * 53 + clock * 1.4) % h + h) % h;
       const push = ballPush(x, y);
-      ctx.fillStyle = rgba(0x6fe7ff, 0.10 + 0.08 * Math.sin(clock + i) + push.near * 0.35);
+      ctx.fillStyle = rgba(0xffd9a0, 0.10 + 0.08 * Math.sin(clock + i) + push.near * 0.35);
       ctx.fillRect(Math.round(x + push.dx), Math.round(y + push.dy), 1, 1);
     }
   }
 
-  function drawKelp() {
-    // Swaying silhouettes hugging the edges, two depths. Behind the porthole.
+  function drawCurtains() {
+    // Velvet drapes hugging the edges, two depths. Behind the table.
     const calm = reduceMotion ? 0.25 : 1;
-    const strands = [
-      { x: w * 0.05, len: h * 0.72, speed: 0.9, amp: 7, color: theme.near },
-      { x: w * 0.12, len: h * 0.5, speed: 1.3, amp: 4, color: theme.far },
-      { x: w * 0.95, len: h * 0.78, speed: 0.8, amp: 8, color: theme.near },
-      { x: w * 0.88, len: h * 0.55, speed: 1.2, amp: 5, color: theme.far },
+    const drapes = [
+      { x: w * 0.03, width: 10, len: h * 0.85, speed: 0.55, amp: 5, color: theme.near },
+      { x: w * 0.1, width: 6, len: h * 0.6, speed: 0.85, amp: 3, color: theme.far },
+      { x: w * 0.97, width: 10, len: h * 0.9, speed: 0.5, amp: 6, color: theme.near },
+      { x: w * 0.9, width: 6, len: h * 0.62, speed: 0.8, amp: 4, color: theme.far },
     ];
     const segs = 18;
-    for (const s of strands) {
+    for (const s of drapes) {
       ctx.fillStyle = s.color;
       for (let i = 0; i < segs; i += 1) {
         const u = i / segs;
-        const y = h - u * s.len;
-        const x = s.x + Math.sin(clock * s.speed * calm + u * 2.6) * s.amp * u;
-        ctx.fillRect(Math.round(x), Math.round(y), 3, Math.ceil(s.len / segs) + 1);
-        if (i % 4 === 1) {
-          const dir = i % 8 === 1 ? 1 : -1;
-          ctx.fillRect(Math.round(x + dir * 3), Math.round(y), 4, 1);
-          ctx.fillRect(Math.round(x + dir * 6), Math.round(y - 1), 2, 1);
+        const y = u * s.len;
+        const x = s.x + Math.sin(clock * s.speed * calm + u * 2.2) * s.amp * u;
+        const segH = Math.ceil(s.len / segs) + 1;
+        ctx.fillRect(Math.round(x), Math.round(y), s.width, segH);
+        // A gold fold highlight every few segments.
+        if (i % 3 === 0) {
+          ctx.fillStyle = rgba(0xffcf4a, 0.05);
+          ctx.fillRect(Math.round(x) + 1, Math.round(y), 1, segH);
+          ctx.fillStyle = s.color;
         }
       }
     }
   }
 
-  function drawBubbles() {
+  function drawSparks() {
+    // Golden motes rising off the floor lights.
     for (let i = 0; i < 16; i += 1) {
       const depth = (i % 3) + 1;
       const speed = (6 + depth * 5) * (reduceMotion ? 0.3 : 1);
@@ -1096,19 +1148,19 @@ export function createView(canvas, { bloom = true } = {}) {
       const push = ballPush(x, y);
       if (push.near > 0.55) continue; // the pearl pops it
       const size = depth;
-      ctx.fillStyle = rgba(0x9ff2e4, 0.12 + depth * 0.05);
+      ctx.fillStyle = rgba(0xffcf4a, 0.10 + depth * 0.04);
       ctx.fillRect(Math.round(x + push.dx), Math.round(y + push.dy), size, size);
-      ctx.fillStyle = rgba(0xbff8f0, 0.3);
+      ctx.fillStyle = rgba(0xfff3d0, 0.28);
       ctx.fillRect(Math.round(x + push.dx), Math.round(y + push.dy), 1, 1);
     }
   }
 
   function drawShimmer() {
-    // Caustic lines near the surface, three slow waves.
+    // Marquee light sweeps across the ceiling, three slow waves.
     ctx.lineWidth = 1;
     for (let i = 0; i < 3; i += 1) {
       const y = 18 + i * 16 + Math.sin(clock * 0.5 + i) * 4;
-      ctx.strokeStyle = rgba(0x9ff2e4, 0.045 + i * 0.01);
+      ctx.strokeStyle = rgba(0xffcf4a, 0.05 + i * 0.012);
       ctx.beginPath();
       for (let x = 0; x <= w; x += 4) {
         const yy = y + Math.sin(x * 0.05 + clock * (0.6 + i * 0.2)) * 2;
@@ -1116,6 +1168,36 @@ export function createView(canvas, { bloom = true } = {}) {
         else ctx.lineTo(x, yy);
       }
       ctx.stroke();
+    }
+  }
+
+  // Big faint card suits drifting behind the table.
+  const SUITS = [
+    ["...X...", "..XXX..", ".XXXXX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "...X..."], // spade body
+    GLYPHS.heart,
+    ["...X...", "..XXX..", ".XXXXX.", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."], // diamond
+    ["...X...", "..XXX..", "...X...", ".XX.XX.", "XXXXXXX", "XXXXXXX", "...X..."], // club
+  ];
+
+  function drawSuits() {
+    const props = [
+      { x: w * 0.16, y: h * 0.22, size: 4, suit: 0, speed: 0.35 },
+      { x: w * 0.78, y: h * 0.42, size: 5, suit: 1, speed: 0.22 },
+      { x: w * 0.32, y: h * 0.72, size: 3, suit: 2, speed: 0.28 },
+      { x: w * 0.68, y: h * 0.85, size: 4, suit: 3, speed: 0.18 },
+    ];
+    for (const prop of props) {
+      const pattern = SUITS[prop.suit];
+      const size = prop.size;
+      const span = h + 7 * size + 80;
+      const y = ((prop.y + clock * prop.speed) % span) - 40;
+      const x = prop.x + Math.sin(clock * 0.2 + prop.suit) * 8;
+      ctx.fillStyle = rgba(0xffcf4a, 0.05);
+      for (let row = 0; row < pattern.length; row += 1) {
+        for (let col = 0; col < pattern[row].length; col += 1) {
+          if (pattern[row][col] === "X") ctx.fillRect(Math.round(x + col * size), Math.round(y + row * size), size, size);
+        }
+      }
     }
   }
 
@@ -1155,9 +1237,10 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (backdrop) ctx.drawImage(backdrop, 0, 0);
     else { ctx.fillStyle = "#03060c"; ctx.fillRect(0, 0, w, h); }
-    drawKelp();
-    drawBubbles();
-    drawFish();
+    drawCurtains();
+    drawSuits();
+    drawSparks();
+    drawChips();
     drawPlankton();
     drawShimmer();
 

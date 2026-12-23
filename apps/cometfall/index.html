@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Abyssfall - a deep-sea drop roguelite. Sink a glowing pearl, break the wards, stack charms and chase the jackpot. One more dive.">
+  <meta name="description" content="Abyssfall - a neon casino drop roguelite. Drop a glowing pearl, break the house, stack charms and chase the jackpot. One more run.">
   <meta name="theme-color" content="#0a0710">
   <title>Abyssfall · apps.ruivo.dev</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -78,7 +78,7 @@
     <div id="banner" class="banner" aria-live="polite"></div>
     <div id="toast" class="toast" role="status"></div>
     <div class="boss-bar hidden" id="boss-bar">
-      <span id="boss-name">Leviathan</span>
+      <span id="boss-name">The House</span>
       <i><b id="boss-fill"></b></i>
     </div>
 
@@ -89,18 +89,18 @@
         <span class="orbit orbit-b"></span>
         <span class="core"></span>
       </div>
-      <p class="eyebrow">A deep-sea drop roguelite</p>
+      <p class="eyebrow">A neon casino drop roguelite</p>
       <h1 class="logo">Abyss<span>fall</span></h1>
-      <p class="tagline">Sink the pearl. Break the wards. Keep the abyss falling.</p>
+      <p class="tagline">Drop the pearl. Break the house. Keep the abyss spinning.</p>
       <div class="menu">
-        <button class="btn primary" id="play-btn" type="button">Begin descent</button>
-        <button class="btn" id="daily-btn" type="button">Daily dive</button>
-        <button class="btn ghost" id="meta-btn" type="button">Pearl forge</button>
+        <button class="btn primary" id="play-btn" type="button">Deal me in</button>
+        <button class="btn" id="daily-btn" type="button">Daily spin</button>
+        <button class="btn ghost" id="meta-btn" type="button">Chip cage</button>
       </div>
       <div class="best-line">
         <span>Best <b id="best-score">0</b></span>
         <span>Deepest <b id="best-stage">0</b></span>
-        <span>Silt <b id="title-dust">0</b></span>
+        <span>Chips <b id="title-dust">0</b></span>
       </div>
       <button class="skin-btn" id="skin-btn" type="button" aria-label="Change pearl skin">
         <i id="skin-dot"></i><span id="skin-name">Lantern</span>
@@ -121,13 +121,13 @@
 
     <!-- Game over -->
     <section id="over-screen" class="screen over-screen">
-      <p class="eyebrow" id="over-eyebrow">The abyss holds</p>
-      <h2 class="screen-title">Dive <em>over</em></h2>
+      <p class="eyebrow" id="over-eyebrow">The house takes it</p>
+      <h2 class="screen-title">Run <em>over</em></h2>
       <div class="summary">
         <div><span>Score</span><b id="over-score">0</b></div>
         <div><span>Stage</span><b id="over-stage">1</b></div>
         <div><span>Best combo</span><b id="over-combo">×1</b></div>
-        <div><span>Silt</span><b id="over-dust">0</b></div>
+        <div><span>Chips</span><b id="over-dust">0</b></div>
       </div>
       <p class="record" id="record-line" hidden>New record</p>
       <p class="share-line" id="share-line" hidden>
@@ -135,19 +135,19 @@
         <button class="share-btn" id="share-btn" type="button">Copy</button>
       </p>
       <div class="menu">
-        <button class="btn primary" id="retry-btn" type="button">One more dive</button>
-        <button class="btn ghost" id="over-meta-btn" type="button">Pearl forge</button>
+        <button class="btn primary" id="retry-btn" type="button">One more run</button>
+        <button class="btn ghost" id="over-meta-btn" type="button">Chip cage</button>
         <button class="btn ghost" id="home-btn" type="button">Title</button>
       </div>
     </section>
 
     <!-- Pause -->
     <section id="pause-screen" class="screen pause-screen">
-      <p class="eyebrow">Held in the deep</p>
+      <p class="eyebrow">Hand in progress</p>
       <h2 class="screen-title">Paused</h2>
       <div class="menu">
         <button class="btn primary" id="resume-btn" type="button">Resume</button>
-        <button class="btn" id="pause-meta-btn" type="button">Pearl forge</button>
+        <button class="btn" id="pause-meta-btn" type="button">Chip cage</button>
         <button class="btn ghost" id="pause-log-btn" type="button">Release ledger</button>
         <button class="btn ghost" id="quit-btn" type="button">Abandon run</button>
       </div>
@@ -161,8 +161,8 @@
     <!-- Meta -->
     <section id="meta-screen" class="screen meta-screen">
       <p class="eyebrow">Between runs</p>
-      <h2 class="screen-title">Pearl <em>forge</em></h2>
-      <p class="screen-sub">Spend silt on permanent edges. Silt: <b id="meta-dust">0</b></p>
+      <h2 class="screen-title">Chip <em>cage</em></h2>
+      <p class="screen-sub">Spend chips on permanent edges. Chips: <b id="meta-dust">0</b></p>
       <div class="perks" id="perks"></div>
       <h3 class="meta-sub">Souvenirs <b id="ach-count">0/6</b></h3>
       <div class="achievements" id="achievements"></div>
@@ -171,16 +171,16 @@
 
     <!-- How to play -->
     <section id="how-screen" class="screen how-screen">
-      <p class="eyebrow">Field manual</p>
-      <h2 class="screen-title">How to <em>fall</em></h2>
+      <p class="eyebrow">Table rules</p>
+      <h2 class="screen-title">How to <em>play</em></h2>
       <ol class="how-list">
         <li><b>Aim</b> with the pointer or ← → and <b>drop</b> with click / Space.</li>
         <li>Every peg you strike charges the <b>combo multiplier</b>. Keep the pearl alive to keep it climbing.</li>
         <li>Break every glowing <b>ward</b> to clear the stage. Cyan crystals feed the <b>jackpot</b>.</li>
         <li><b>Updraft</b> (N or the button) kicks the pearl back up toward your aim: save a falling pearl or hold it in a cluster. Limited charges each stage.</li>
         <li>A pearl that drains through the sliding <b>gate</b> at the bottom is recovered. It catches twice per stage.</li>
-        <li>Some chambers carry an <b>anomaly</b> - a rule twist shown under the HUD. Read it before you drop.</li>
-        <li>Clear a stage to draft a <b>charm</b> and sink deeper. Out of pearls, the dive ends.</li>
+        <li>Some tables carry an <b>anomaly</b> - a rule twist shown under the HUD. Read it before you drop.</li>
+        <li>Clear a stage to draft a <b>charm</b> and sink deeper. Out of pearls, the run ends.</li>
       </ol>
       <button class="btn primary" id="how-back-btn" type="button">Got it</button>
     </section>

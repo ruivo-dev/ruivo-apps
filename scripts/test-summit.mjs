@@ -393,6 +393,58 @@ try {
   check("Glassfall builds a city", city.map === "glassfall" && city.towers > 50 && city.towerColliders === city.towers, `${city.towers} towers`);
   check("drafting between towers adds speed potential", city.draftNear > 0.5 && city.draftFar === 0, `${city.draftNear} near, ${city.draftFar} far`);
 
+  // ---- live ghost split
+  const ghost = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    // Fake PB ghost on The Peak: 70 m/s down the course, z = 60 - 70 t.
+    const samples = [];
+    for (let t = 0; t <= 130; t += 0.5) samples.push([t, 0, 1000, +(60 - 70 * t).toFixed(1), 0, 0, 0, 1]);
+    localStorage.setItem("summit-rush-ghosts", JSON.stringify({ peak: { score: 999999, samples } }));
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 45; i++) await frame();
+    const el = document.getElementById("ghost-gap");
+    const live = { text: el.textContent, gap: sr.ghostGap, hidden: el.classList.contains("hidden") };
+    // Jump ahead to where the ghost was at t = 100 s (z = -6940).
+    sr.player.alive = true;
+    sr.player.crashedInto = null;
+    sr.player.pos.set(sr.centerX(-6940), sr.heightAt(sr.centerX(-6940), -6940) + 260, -6940);
+    await frame();
+    await frame();
+    const ahead = { text: el.textContent, gap: sr.ghostGap };
+    // Cross the finish line; the ghost takes 123.7 s, we have flown ~2 s.
+    sr.player.alive = true;
+    sr.player.crashedInto = null;
+    sr.player.pos.set(
+      sr.centerX(sr.world.finishZ - 5),
+      sr.heightAt(sr.centerX(sr.world.finishZ - 5), sr.world.finishZ - 5) + 120,
+      sr.world.finishZ - 5,
+    );
+    await frame();
+    await frame();
+    const fin = { gap: sr.finalGhostGap, finishTime: sr.finishTime, finished: sr.player.finished };
+    return { live, ahead, fin };
+  });
+  check(
+    "live ghost split tracks the best ghost",
+    !ghost.live.hidden && ghost.live.gap > 0 && ghost.live.text.startsWith("BEST +") &&
+      ghost.ahead.gap < -50 && ghost.ahead.text.startsWith("BEST −") &&
+      ghost.fin.finished && ghost.fin.gap < -100,
+    `${ghost.live.text} -> ${ghost.ahead.text}, final ${ghost.fin.gap?.toFixed(1)}s`,
+  );
+  // Let the finish runout play out to the summary.
+  await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    for (let i = 0; i < 600 && sr.state !== "over"; i++) await frame();
+  });
+  const ghostOver = await page.evaluate(() =>
+    [...document.querySelectorAll("#over-highlights span")].map((s) => s.textContent),
+  );
+  check("summary calls the ghost split", ghostOver.some((t) => t.startsWith("Beat your ghost by")), ghostOver.join(" | "));
+
   check("no console errors", errors.length === 0, errors.slice(0, 3).join(" | "));
   if (shots && results.some((r) => !r.ok)) await page.screenshot({ path: "summit-test-failure.png" });
 } catch (e) {
