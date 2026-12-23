@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.11.0";
+export const VERSION = "0.12.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.12.0",
+    notes: [
+      "Nudge is now Updraft: it kicks the pearl back upward and steers it toward your aim instead of shoving it down at random. A breath of slow motion sells the save.",
+      "You can steer the aim line while the pearl is falling (mouse, arrows, gamepad), so the updraft direction is yours to decide.",
+      "New rising updraft sound, cyan wind burst and an UPDRAFT popup; the how-to, anomaly, upgrade and forge copy all say updraft now.",
+    ],
+  },
   {
     version: "0.11.0",
     notes: [

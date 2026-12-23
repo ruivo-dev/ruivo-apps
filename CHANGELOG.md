@@ -43,6 +43,15 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.12.0 — 2026-12-23
+
+- Nudge reworked into Updraft: it lifts the pearl and steers it toward the aim
+  line (with slow-mo, a rising whoosh and a cyan wind burst) instead of shoving
+  it downward at random. Aim can be steered mid-drop from mouse, keyboard and
+  gamepad, so the updraft direction is a real choice.
+- Copy across the HUD, how-to, anomalies, upgrades and the pearl forge now says
+  updraft.
+
 ## Abyssfall 0.11.0 — 2026-12-23
 
 - Addiction pass: the HUD tracks your personal best live and flips it gold with
