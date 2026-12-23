@@ -18,6 +18,17 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.10.0 — 2026-12-23
+
+- Bubble redesign: regular pegs are now large glossy jewel bubbles in six
+  candy colours, drawn per-pixel with dark outlines, gloss highlights and rim
+  light. Special pegs carry stamped 7x7 glyphs on saturated hues (gem, star,
+  clover, heart, shield, burst) with animated extras: tentacled ward eyes that
+  track the pearl, bomb spikes and a spinning rainbow prism ring.
+- Bigger board: peg radius 0.19 to 0.30, pearl radius 0.21 to 0.27, with
+  rescaled grid/ring/spiral spacing and boss clearances so stages keep their
+  density and stay passable.
+
 ## Abyssfall 0.9.0 — 2026-12-22
 
 - New palette: a Balatro-inspired crimson and gold deep - warm magenta water,
