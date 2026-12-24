@@ -463,7 +463,7 @@ button { font: inherit; color: inherit; }
   100% { opacity: 0; transform: translate(-50%, -62%) scale(1.02); }
 }
 
-/* Stage slot machine */
+/* Stage slot machine: classic red-and-gold cabinet, cream reels, lever */
 .slot {
   position: absolute;
   left: 50%;
@@ -479,60 +479,125 @@ button { font: inherit; color: inherit; }
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 14px 18px 12px;
-  background: linear-gradient(180deg, rgba(46, 18, 32, 0.95), rgba(14, 6, 12, 0.97));
-  border: 2px solid rgba(255, 207, 74, 0.55);
-  border-radius: 14px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), inset 0 0 0 3px rgba(255, 207, 74, 0.1), 0 0 46px rgba(255, 140, 60, 0.18);
+  padding: 0 0 12px;
+  min-width: 252px;
+  background: linear-gradient(180deg, #d81f33, #a90f24 55%, #7c0919);
+  border: 3px solid #ffcf4a;
+  border-radius: 18px;
+  box-shadow: 0 26px 80px rgba(0, 0, 0, 0.65), inset 0 0 0 3px rgba(255, 255, 255, 0.12), inset 0 -8px 18px rgba(0, 0, 0, 0.35), 0 0 54px rgba(255, 80, 80, 0.35);
 }
-.slot.paid .slot-cabinet { animation: slot-bump 0.3s var(--ease); }
-@keyframes slot-bump { 50% { transform: scale(1.045); } }
+.slot.paid .slot-cabinet { animation: slot-bump 0.32s var(--ease); }
+@keyframes slot-bump { 50% { transform: scale(1.05) rotate(-0.6deg); } }
+.slot-marquee {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 16px 6px;
+  width: 100%;
+  justify-content: center;
+  background: linear-gradient(180deg, #2a0a14, #16040a);
+  border-bottom: 2px solid #ffcf4a;
+  border-radius: 14px 14px 0 0;
+}
 .slot-title {
   font-family: var(--mono);
   font-size: 10px;
-  letter-spacing: 0.32em;
+  font-weight: 700;
+  letter-spacing: 0.26em;
   text-transform: uppercase;
-  color: var(--gold);
+  color: #ffe58a;
+  text-shadow: 0 0 12px rgba(255, 200, 80, 0.8);
+  white-space: nowrap;
 }
+.slot-bulbs {
+  width: 48px;
+  height: 6px;
+  background:
+    radial-gradient(circle, #fff7d0 0 2px, #ffcf4a 2px 3px, transparent 3.5px) 0 50% / 12px 6px repeat-x;
+  animation: bulb-chase 0.6s steps(2) infinite;
+  filter: drop-shadow(0 0 4px rgba(255, 207, 74, 0.9));
+}
+@keyframes bulb-chase { 50% { background-position: 6px 50%; } }
+.slot-body { display: flex; align-items: center; gap: 4px; padding: 12px 14px 4px; }
 .slot-window {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   position: relative;
-  padding: 8px;
-  background: #0b040a;
+  padding: 7px;
+  background: #1a0a12;
+  border: 2px solid #ffcf4a;
   border-radius: 8px;
-  box-shadow: inset 0 4px 16px rgba(0, 0, 0, 0.85);
+  box-shadow: inset 0 3px 12px rgba(0, 0, 0, 0.8), 0 2px 0 rgba(0, 0, 0, 0.4);
 }
 .slot-line {
   position: absolute;
-  left: 6px;
-  right: 6px;
+  left: 5px;
+  right: 5px;
   top: 50%;
-  height: 1px;
-  background: rgba(255, 90, 90, 0.45);
+  height: 2px;
+  margin-top: -1px;
+  background: rgba(255, 60, 70, 0.55);
+  pointer-events: none;
 }
 .slot-reel {
-  width: 46px;
-  height: 52px;
+  width: 48px;
+  height: 56px;
   display: grid;
   place-items: center;
-  font-size: 26px;
-  color: var(--ink);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.32) 45%, rgba(255, 255, 255, 0.05));
-  border: 1px solid rgba(255, 207, 74, 0.16);
-  border-radius: 5px;
-  text-shadow: 0 0 14px rgba(255, 207, 74, 0.45);
+  background: linear-gradient(180deg, #fff9e8, #f1e2c0 46%, #fff6dc 54%, #e7d3ad);
+  border-radius: 4px;
+  box-shadow: inset 0 5px 6px rgba(90, 50, 20, 0.28), inset 0 -5px 6px rgba(90, 50, 20, 0.28);
 }
-.slot-reel.locked { border-color: rgba(255, 207, 74, 0.6); color: var(--gold); }
+.slot-reel canvas {
+  width: 40px;
+  height: 40px;
+  image-rendering: pixelated;
+  display: block;
+}
+.slot-reel.locked { box-shadow: inset 0 0 0 2px #ffb220, inset 0 5px 6px rgba(90, 50, 20, 0.2); }
+.slot-lever {
+  position: relative;
+  width: 22px;
+  height: 68px;
+  margin-left: 4px;
+  transform-origin: 50% 92%;
+  transition: transform 0.16s ease-out;
+}
+.slot-lever i {
+  position: absolute;
+  left: 9px;
+  bottom: 0;
+  width: 4px;
+  height: 46px;
+  background: linear-gradient(90deg, #8f97a8, #f4f7ff 45%, #7c8496);
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.slot-lever b {
+  position: absolute;
+  left: 1px;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffd7d7, #ff3545 45%, #a50f1c 85%);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 -2px 3px rgba(0, 0, 0, 0.35);
+}
+.slot.pull .slot-lever { transform: rotate(24deg); }
+.slot.paid .slot-lever { transform: rotate(-4deg); }
 .slot-pay {
-  min-height: 14px;
+  min-height: 16px;
+  padding: 0 14px;
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.1em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted);
+  text-align: center;
+  color: #ffe9b0;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-.slot.paid .slot-pay { color: var(--gold); }
+.slot.paid .slot-pay { color: #fff7d0; text-shadow: 0 0 12px rgba(255, 220, 120, 0.9), 0 1px 0 rgba(0, 0, 0, 0.6); }
 
 .toast {
   position: absolute;
@@ -569,8 +634,8 @@ button { font: inherit; color: inherit; }
   overscroll-behavior: contain;
   pointer-events: auto;
   background:
-    radial-gradient(80% 60% at 50% 45%, rgba(6, 7, 20, 0.55), rgba(5, 6, 15, 0.9) 80%);
-  backdrop-filter: blur(6px);
+    radial-gradient(80% 60% at 50% 45%, rgba(30, 6, 16, 0.4), rgba(10, 4, 8, 0.86) 82%);
+  backdrop-filter: blur(4px);
   animation: screen-in 0.45s var(--ease);
 }
 .screen.open { display: flex; }
@@ -669,12 +734,12 @@ button { font: inherit; color: inherit; }
 .btn:hover { transform: translateY(-2px); border-color: rgba(160, 176, 255, 0.4); }
 .btn:active { transform: translateY(0) scale(0.98); }
 .btn.primary {
-  background: linear-gradient(135deg, rgba(255, 180, 94, 0.95), rgba(255, 122, 89, 0.95) 60%, rgba(192, 132, 252, 0.9));
-  color: #170a04;
+  background: linear-gradient(135deg, #ffe27a, #ffb220 46%, #ff4450);
+  color: #2a0c12;
   border-color: transparent;
-  box-shadow: 0 10px 34px rgba(255, 140, 60, 0.3);
+  box-shadow: 0 10px 34px rgba(255, 80, 60, 0.35);
 }
-.btn.primary:hover { box-shadow: 0 14px 44px rgba(255, 140, 60, 0.45); }
+.btn.primary:hover { box-shadow: 0 14px 44px rgba(255, 120, 60, 0.5); }
 .btn.ghost { background: transparent; color: var(--muted); }
 .btn:focus-visible, .icon-btn:focus-visible, .card:focus-visible, .how-btn:focus-visible {
   outline: 2px solid var(--crystal);

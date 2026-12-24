@@ -28,16 +28,16 @@ const BAYER = [
 ];
 const bayer = (x, y) => BAYER[y & 3][x & 3] / 16 - 0.5;
 
-// Each stage theme owns a room ramp, a peg tint and two drape depths, so the
-// parlor changes mood as you sink: brass lobby, green baize, violet pit,
-// amber high-roller floor, ruby card room, midnight neon.
+// Each stage theme owns a room ramp, a peg tint and two drape depths. The
+// rooms cycle classic slot-machine colours: red carpet, green baize, royal
+// blue, golden amber, ruby floor, violet pit.
 const THEMES = [
-  { water: [[108, 36, 62], [64, 24, 48], [30, 14, 32], [12, 7, 16]], peg: 0xf4e8cf, far: "#5c2238", near: "#2a0f1e" },
-  { water: [[30, 82, 64], [20, 50, 40], [12, 28, 24], [8, 13, 12]], peg: 0xd8f5c8, far: "#1d4d38", near: "#0c2418" },
-  { water: [[56, 30, 96], [34, 20, 66], [20, 12, 40], [12, 7, 16]], peg: 0xc9b4ff, far: "#2f1f60", near: "#150d30" },
-  { water: [[110, 52, 34], [66, 32, 26], [32, 16, 18], [12, 7, 16]], peg: 0xffd9a8, far: "#5e2c1e", near: "#2a120c" },
-  { water: [[104, 36, 44], [60, 24, 30], [28, 12, 20], [12, 7, 16]], peg: 0xffb4a8, far: "#55202a", near: "#260e14" },
-  { water: [[40, 34, 92], [26, 22, 62], [16, 12, 38], [12, 7, 16]], peg: 0xb4c4ff, far: "#1e1c5c", near: "#0c0c2c" },
+  { water: [[186, 30, 48], [124, 18, 36], [64, 10, 24], [20, 6, 12]], peg: 0xf4e8cf, far: "#8a1828", near: "#420b16" },
+  { water: [[30, 142, 84], [20, 96, 60], [12, 52, 38], [8, 20, 16]], peg: 0xd8f5c8, far: "#146b3c", near: "#0a3820" },
+  { water: [[44, 78, 190], [28, 48, 132], [18, 28, 80], [10, 10, 28]], peg: 0xc9d4ff, far: "#21368c", near: "#101c4c" },
+  { water: [[196, 116, 28], [126, 70, 20], [66, 34, 14], [18, 8, 8]], peg: 0xffe2b4, far: "#84460f", near: "#43210a" },
+  { water: [[170, 36, 116], [106, 22, 74], [54, 12, 38], [16, 6, 14]], peg: 0xffb6d8, far: "#6a1c46", near: "#340e22" },
+  { water: [[76, 54, 186], [48, 32, 128], [28, 18, 72], [12, 8, 24]], peg: 0xb4c4ff, far: "#33227c", near: "#1a1040" },
 ];
 
 const hexToRgb = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
@@ -197,8 +197,8 @@ export function createView(canvas, { bloom = true } = {}) {
       const x = w * (0.2 + i * 0.22) + Math.sin(i * 2.1) * w * 0.05;
       const width = 10 + i * 6;
       const grad2 = g.createLinearGradient(0, 0, 0, h * 0.8);
-      grad2.addColorStop(0, "rgba(255, 196, 110, 0.10)");
-      grad2.addColorStop(1, "rgba(255, 196, 110, 0)");
+      grad2.addColorStop(0, "rgba(255, 226, 140, 0.16)");
+      grad2.addColorStop(1, "rgba(255, 226, 140, 0)");
       g.fillStyle = grad2;
       g.beginPath();
       g.moveTo(x, 0);
@@ -1192,7 +1192,7 @@ export function createView(canvas, { bloom = true } = {}) {
       const span = h + 7 * size + 80;
       const y = ((prop.y + clock * prop.speed) % span) - 40;
       const x = prop.x + Math.sin(clock * 0.2 + prop.suit) * 8;
-      ctx.fillStyle = rgba(0xffcf4a, 0.05);
+      ctx.fillStyle = rgba(0xffcf4a, 0.09);
       for (let row = 0; row < pattern.length; row += 1) {
         for (let col = 0; col < pattern[row].length; col += 1) {
           if (pattern[row][col] === "X") ctx.fillRect(Math.round(x + col * size), Math.round(y + row * size), size, size);

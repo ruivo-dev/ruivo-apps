@@ -29,50 +29,56 @@ export function comboTier(mult) {
 export const BOUNTIES = [
   {
     id: "pearls",
-    symbol: "☄",
-    label: () => "☄ +2 pearls",
+    art: "cherry",
+    name: "Cherry",
+    label: () => "Cherry · +2 pearls",
     weight: 30,
     apply: (s) => { s.comets += 2; },
   },
   {
     id: "score",
-    symbol: "✦",
-    label: (stage) => `✦ +${(1000 + stage * 250).toLocaleString("en-US")} score`,
+    art: "bell",
+    name: "Bell",
+    label: (stage) => `Bell · +${(1000 + stage * 250).toLocaleString("en-US")} score`,
     weight: 25,
     apply: (s, stage) => { s.score += 1000 + stage * 250; },
   },
   {
     id: "heat",
-    symbol: "♨",
-    label: () => "♨ heat +45",
+    art: "lemon",
+    name: "Lemon",
+    label: () => "Lemon · heat +45",
     weight: 14,
     apply: (s) => { s.heat = Math.min(100, s.heat + 45); },
   },
   {
     id: "luck",
-    symbol: "✧",
-    label: () => "✧ draft luck +1",
+    art: "clover",
+    name: "Clover",
+    label: () => "Clover · draft luck +1",
     weight: 12,
     apply: (s) => { s.bountyLuck += 1; },
   },
   {
     id: "pot",
-    symbol: "◎",
-    label: () => "◎ pot +250",
+    art: "diamond",
+    name: "Diamond",
+    label: () => "Diamond · pot +250",
     weight: 10,
     apply: (s) => { s.pot += 250; },
   },
   {
     id: "nudge",
-    symbol: "⟿",
-    label: () => "⟿ +1 nudge cap",
+    art: "bar",
+    name: "BAR",
+    label: () => "BAR · +1 nudge cap",
     weight: 9,
     apply: (s) => { s.mods.nudgeMax += 1; s.nudges += 1; },
   },
 ];
 
 /** The rare jackpot symbol: any pair of it feeds the meter and the pot. */
-export const SLOT_JACKPOT = { id: "jackpot", symbol: "★", weight: 4 };
+export const SLOT_JACKPOT = { id: "jackpot", art: "seven", name: "Lucky 7", weight: 4 };
 
 export const SLOT_SYMBOLS = [...BOUNTIES, SLOT_JACKPOT];
 
@@ -112,6 +118,7 @@ export const slotDud = (stage) => 150 + stage * 50;
 /** The line under the reels: what the spin paid. */
 export function slotPayText(slot, stage = 1) {
   if (!slot.match) return `No line · +${slotDud(stage)}`;
-  if (slot.match.id === "jackpot") return `${slot.count === 3 ? "TRIPLE" : "PAIR"} · ★ jackpot${slot.count === 3 ? " ×3" : ""}`;
-  return `${slot.count === 3 ? "TRIPLE" : "PAIR"} · ${slot.match.label(stage)}${slot.count === 3 ? " ×3" : ""}`;
+  const line = slot.count === 3 ? "TRIPLE" : "PAIR";
+  if (slot.match.id === "jackpot") return `${line} LUCKY 7 · jackpot${slot.count === 3 ? " ×3" : ""}`;
+  return `${line} ${slot.match.label(stage)}${slot.count === 3 ? " ×3" : ""}`;
 }

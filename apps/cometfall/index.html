@@ -85,12 +85,19 @@
     <!-- Stage slot -->
     <div class="slot" id="slot" aria-hidden="true">
       <div class="slot-cabinet">
-        <span class="slot-title">Stage payout</span>
-        <div class="slot-window">
-          <i class="slot-line" aria-hidden="true"></i>
-          <div class="slot-reel" id="slot-0">☄</div>
-          <div class="slot-reel" id="slot-1">✦</div>
-          <div class="slot-reel" id="slot-2">◎</div>
+        <div class="slot-marquee">
+          <span class="slot-bulbs" aria-hidden="true"></span>
+          <span class="slot-title">Stage payout</span>
+          <span class="slot-bulbs" aria-hidden="true"></span>
+        </div>
+        <div class="slot-body">
+          <div class="slot-window">
+            <div class="slot-reel"><canvas id="slot-0" width="16" height="16"></canvas></div>
+            <div class="slot-reel"><canvas id="slot-1" width="16" height="16"></canvas></div>
+            <div class="slot-reel"><canvas id="slot-2" width="16" height="16"></canvas></div>
+            <i class="slot-line" aria-hidden="true"></i>
+          </div>
+          <div class="slot-lever" aria-hidden="true"><i></i><b></b></div>
         </div>
         <div class="slot-pay" id="slot-pay"></div>
       </div>

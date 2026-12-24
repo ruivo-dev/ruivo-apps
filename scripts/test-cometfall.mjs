@@ -376,6 +376,14 @@ test("the combo ladder descends and every bounty pays its declared effect", () =
   }
   assert.ok(triples > 0, "triples happen");
   assert.ok(seen.size >= 4, "most symbols can pair");
+  // Every reel has classic slot art and a readable name for the payout line.
+  for (const symbol of SLOT_SYMBOLS) {
+    assert.ok(symbol.art, `${symbol.id} art`);
+    assert.ok(symbol.name, `${symbol.id} name`);
+  }
+  const triple = { reels: [], match: SLOT_SYMBOLS[0], count: 3 };
+  assert.ok(slotPayText(triple, 2).includes(SLOT_SYMBOLS[0].name));
+  assert.ok(slotPayText(triple, 2).includes("TRIPLE"));
   // Seeded spins are deterministic.
   const ids = (slot) => slot.reels.map((r) => r.id).join(",");
   assert.equal(ids(rollSlot(mulberry32(7))), ids(rollSlot(mulberry32(7))));

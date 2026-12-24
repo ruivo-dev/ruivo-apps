@@ -24,8 +24,8 @@ in the pause screen.
 1. Drop a pearl onto the table.
 2. Peg hits build the combo multiplier; crystals charge the jackpot pot;
    wards are the stage objective.
-3. Clear every ward to finish the stage, then draft 1 of 3 charms (or reel
-   again for a pearl).
+3. Clear every ward to finish the stage, spin the stage slot for a payout,
+   then draft 1 of 3 charms (or reel again for a pearl).
 4. Keep going. Out of pearls ends the run; score and chips are banked.
 5. Spend chips in the Chip Cage on permanent perks and souvenirs.
 
