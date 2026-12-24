@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.15.0";
+export const VERSION = "0.16.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.16.0",
+    notes: [
+      "Classic slot-machine look: the rooms now cycle bright casino colours - red carpet, green baize, royal blue, golden amber, ruby floor and violet pit.",
+      "The stage slot is a proper red-and-gold cabinet: chasing marquee bulbs, a pull lever that swings on spin, cream reels with a red payline and gold lock ring.",
+      "Classic reel symbols drawn in 16x16 pixel art: Cherry, Bell, Lemon, Clover, Diamond, BAR and Lucky 7, with payout lines that name the line (TRIPLE Bell · +1,250 score x3).",
+    ],
+  },
   {
     version: "0.15.0",
     notes: [

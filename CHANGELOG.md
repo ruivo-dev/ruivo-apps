@@ -107,6 +107,14 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.16.0 — 2026-12-24
+
+- Classic slot-machine look: rooms cycle bright casino colours (red carpet,
+  green baize, royal blue, amber, ruby, violet).
+- Stage slot rebuilt as a red-and-gold cabinet with chasing bulbs, a pull
+  lever, cream reels, a red payline and pixel-art symbols (Cherry, Bell,
+  Lemon, Clover, Diamond, BAR, Lucky 7).
+
 ## Abyssfall 0.15.0 — 2026-12-23
 
 - Stage payout is now a slot machine: three reels spin after every clear,
