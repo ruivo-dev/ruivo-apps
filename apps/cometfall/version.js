@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.17.0";
+export const VERSION = "0.18.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.18.0",
+    notes: [
+      "Fixed headline contrast: Choose a force, the Abyssfall logo and the JACKPOT word now use solid bright gold with crisp outlines instead of clipped gradients, so they never render black.",
+      "Peg hits punch harder: the bubble scales up and flashes white with a four-point impact star, score popups are chunkier and the combo numeral bounces bigger.",
+      "Draft cards reworked in casino burgundy and gold with a deal-in overshoot, hover tilt and a foil sheen on rare/epic cards.",
+    ],
+  },
   {
     version: "0.17.0",
     notes: [

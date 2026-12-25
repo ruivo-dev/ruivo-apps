@@ -107,6 +107,15 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.18.0 — 2026-12-25
+
+- Fixed clipped-gradient headlines ("force", the Abyssfall logo, JACKPOT)
+  that could render black in some browsers: solid bright gold with outlines.
+- Peg hits scale up and flash white with a four-point impact star; chunkier
+  score popups and a bigger combo bounce.
+- Draft cards recoloured to casino burgundy and gold with hover tilt, deal-in
+  overshoot and a foil sheen on rare/epic cards.
+
 ## Abyssfall 0.17.0 — 2026-12-25
 
 - Pop pass: slot wins stamp PAIR!/TRIPLE!/LUCKY 7! over the reels with a gold
