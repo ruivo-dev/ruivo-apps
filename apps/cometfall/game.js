@@ -499,14 +499,15 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.pot = 0;
     state.score += gain;
     audio.jackpot();
-    view.flash(0.5, 2);
-    view.shake(0.4);
-    view.punch(0.05);
-    view.coinShower(60);
+    view.flash(0.55, 2);
+    view.shake(0.45);
+    view.punch(0.06);
+    view.coinShower(140);
+    ui.jackpot();
     ui.banner("Jackpot", "★ mega payout ★");
     award("first-jackpot");
-    for (let i = 0; i < 10; i += 1) {
-      view.burst((state.rng() - 0.5) * 8, (state.rng() - 0.5) * 11, PEG_COLORS.crystal, { count: 18, speed: 8, size: 0.16, life: 1.1 });
+    for (let i = 0; i < 14; i += 1) {
+      view.burst((state.rng() - 0.5) * 8, (state.rng() - 0.5) * 11, i % 2 ? PEG_COLORS.crystal : 0xffcf4a, { count: 20, speed: 8, size: 0.16, life: 1.1 });
     }
     pushHUD();
   }
@@ -573,9 +574,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.hot = 8;
     ui.banner("Hot streak", "×2 payout");
     ui.toast("Hot streak: every hit pays double", 2400);
-    view.flash(0.22, 2.5);
-    view.shake(0.2);
-    audio.winTier(1);
+    view.flash(0.28, 2.4);
+    view.shake(0.22);
+    view.coinShower(26);
+    audio.winTier(2);
+    audio.slotWin(2);
     audio.coin();
   }
 
@@ -648,9 +651,20 @@ export function createGame({ view, ui, audio, save, onSave }) {
     } else {
       for (let i = 0; i < times; i += 1) slot.match.apply(state, stage);
     }
-    view.coinShower(slot.count === 3 ? 34 : 16);
-    view.shake(slot.count === 3 ? 0.18 : 0.08);
-    audio.winTier(slot.count === 3 ? 2 : 1);
+    const triple = slot.count === 3;
+    const seven = slot.match.id === "jackpot";
+    view.coinShower(triple ? 64 : 28);
+    view.shake(triple ? 0.26 : 0.12);
+    view.flash(triple ? 0.3 : 0.12, triple ? 2.4 : 3);
+    view.punch(triple ? 0.035 : 0.012);
+    view.burst(0, 2, seven ? 0xffcf4a : 0xffe066, {
+      count: triple ? 34 : 16,
+      speed: triple ? 11 : 6,
+      size: triple ? 0.18 : 0.12,
+      life: 0.9,
+      gravity: -3,
+    });
+    audio.slotWin(slot.count);
     if (state.jackpot >= 100) checkJackpot();
     else if (state.heat >= 100 && state.hot <= 0) startHot();
     pushHUD();

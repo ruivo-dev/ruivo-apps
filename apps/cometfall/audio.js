@@ -402,6 +402,17 @@ export function createAudio() {
     );
   }
 
+  // Slot payout jingle: a pair gets a crisp three-note ding, a triple a
+  // longer rising run with doubled bells.
+  function slotWin(count) {
+    if (!ctx) return;
+    const triple = count >= 3;
+    const run = triple ? [72, 76, 79, 84, 88, 91] : [76, 80, 83];
+    run.forEach((m, i) => bell(m, 0.05, i * (triple ? 0.06 : 0.075), triple ? 0.5 : 0.36));
+    if (triple) run.forEach((m, i) => bell(m + 12, 0.024, i * 0.06 + 0.02, 0.28));
+    noise({ duration: 0.12, gain: 0.03, type: 'highpass', freq: 4200, q: 0.6 });
+  }
+
   // Jackpot pot growing: an almost subliminal tick that creeps upward in
   // pitch as the counter climbs, capped so it never turns shrill.
   function pot(n) {
@@ -572,6 +583,7 @@ export function createAudio() {
     coin,
     reel,
     winTier,
+    slotWin,
     pot,
     stageClear,
     upgrade,

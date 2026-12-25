@@ -17,6 +17,7 @@
   <div class="grain" aria-hidden="true"></div>
 
   <div id="ui">
+    <div class="hot-vignette" id="hot-vignette" aria-hidden="true"></div>
     <header class="hud" id="hud">
       <div class="hud-left">
         <div class="stat">
@@ -82,6 +83,14 @@
       <i><b id="boss-fill"></b></i>
     </div>
 
+    <!-- Hot streak neon sign -->
+    <div class="hot-sign" id="hot-sign" aria-hidden="true">
+      <span class="hot-bulbs"></span>
+      <b>Hot streak</b>
+      <em>×2 payout</em>
+      <span class="hot-bulbs"></span>
+    </div>
+
     <!-- Stage slot -->
     <div class="slot" id="slot" aria-hidden="true">
       <div class="slot-cabinet">
@@ -98,9 +107,18 @@
             <i class="slot-line" aria-hidden="true"></i>
           </div>
           <div class="slot-lever" aria-hidden="true"><i></i><b></b></div>
+          <div class="slot-stamp" id="slot-stamp" aria-hidden="true"></div>
         </div>
         <div class="slot-pay" id="slot-pay"></div>
       </div>
+    </div>
+
+    <!-- Jackpot takeover -->
+    <div class="jackpot-takeover" id="jackpot-takeover" aria-hidden="true">
+      <div class="jp-rays"></div>
+      <div class="jp-word">Jackpot</div>
+      <div class="jp-reels"><i>7</i><i>7</i><i>7</i></div>
+      <div class="jp-sub">★ stellar payout ★</div>
     </div>
 
     <!-- Title -->

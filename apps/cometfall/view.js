@@ -881,9 +881,9 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.fillStyle = "rgba(18, 9, 14, 0.80)";
     ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
 
-    // Inner depth: chandelier light from above, the floor falling dark below.
+    // Inner depth: chandelier light above, the floor falling dark below.
     const shade = ctx.createLinearGradient(0, y0, 0, y1);
-    shade.addColorStop(0, "rgba(255, 196, 110, 0.12)");
+    shade.addColorStop(0, fever ? "rgba(255, 170, 70, 0.22)" : "rgba(255, 196, 110, 0.12)");
     shade.addColorStop(0.45, "rgba(0, 0, 0, 0)");
     shade.addColorStop(1, "rgba(0, 0, 0, 0.34)");
     ctx.fillStyle = shade;
@@ -952,16 +952,19 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.fillRect(sx, sy, 3, 3);
     }
 
-    // Marquee bulbs: the casino border. Warm dots chase around the rim.
+    // Marquee bulbs: the casino border. Warm dots chase around the rim; in a
+    // hot streak they speed up and cycle the full rainbow.
     const bulbs = [];
     for (let x = x0 + 8; x < x1 - 6; x += 8) { bulbs.push([x, y0 + 2]); bulbs.push([x, y1 - 3]); }
     for (let y = y0 + 10; y < y1 - 8; y += 8) { bulbs.push([x0 + 2, y]); bulbs.push([x1 - 3, y]); }
+    const chase = fever ? 8.5 : 3.2;
     bulbs.forEach(([bx, by], i) => {
-      const k = 0.35 + 0.65 * Math.max(0, Math.sin(clock * 3.2 - i * 0.45));
-      ctx.fillStyle = rgba(mix(0x6a4a1e, 0xffe9a8, k), 0.85);
+      const k = 0.35 + 0.65 * Math.max(0, Math.sin(clock * chase - i * 0.45));
+      const bulbCol = fever ? mix(RAINBOW[(i + Math.floor(clock * 8)) % RAINBOW.length], 0xfff3d0, 0.35) : 0xffe9a8;
+      ctx.fillStyle = fever ? rgba(mix(0x6a4a1e, bulbCol, k), 0.95) : rgba(mix(0x6a4a1e, 0xffe9a8, k), 0.85);
       ctx.fillRect(bx, by, 1, 1);
-      if (k > 0.8) {
-        ctx.fillStyle = rgba(0xffe9a8, 0.25);
+      if (k > 0.8 || fever) {
+        ctx.fillStyle = rgba(fever ? bulbCol : 0xffe9a8, fever ? 0.36 : 0.25);
         ctx.fillRect(bx - 1, by - 1, 3, 3);
       }
     });
@@ -1105,7 +1108,7 @@ export function createView(canvas, { bloom = true } = {}) {
       const x = ((i * 97 + clock * 3 + Math.sin(clock * 0.5 + i) * 6) % w + w) % w;
       const y = ((i * 53 + clock * 1.4) % h + h) % h;
       const push = ballPush(x, y);
-      ctx.fillStyle = rgba(0xffd9a0, 0.10 + 0.08 * Math.sin(clock + i) + push.near * 0.35);
+      ctx.fillStyle = rgba(0xffd9a0, (fever ? 0.2 : 0.12) + 0.08 * Math.sin(clock + i) + push.near * 0.35);
       ctx.fillRect(Math.round(x + push.dx), Math.round(y + push.dy), 1, 1);
     }
   }
@@ -1192,11 +1195,38 @@ export function createView(canvas, { bloom = true } = {}) {
       const span = h + 7 * size + 80;
       const y = ((prop.y + clock * prop.speed) % span) - 40;
       const x = prop.x + Math.sin(clock * 0.2 + prop.suit) * 8;
-      ctx.fillStyle = rgba(0xffcf4a, 0.09);
+      const suitCol = fever ? RAINBOW[(prop.suit + Math.floor(clock * 5)) % RAINBOW.length] : 0xffcf4a;
+      ctx.fillStyle = fever ? rgba(suitCol, 0.16) : rgba(0xffcf4a, 0.1);
       for (let row = 0; row < pattern.length; row += 1) {
         for (let col = 0; col < pattern[row].length; col += 1) {
           if (pattern[row][col] === "X") ctx.fillRect(Math.round(x + col * size), Math.round(y + row * size), size, size);
         }
+      }
+    }
+  }
+
+  // Twinkling confetti stars scattered through the room: the vibrant layer.
+  function drawGlitter() {
+    const colors = [0xff5a6e, 0xffcf4a, 0x62e6ff, 0x6bff9e, 0xc392ff, 0xffa53c];
+    const count = reduceMotion ? 10 : 30;
+    for (let i = 0; i < count; i += 1) {
+      const tw = Math.sin(clock * (1.6 + (i % 5) * 0.35) + i * 2.17);
+      if (tw <= 0.1) continue;
+      const a = 0.12 + tw * (fever ? 0.5 : 0.3);
+      const x = ((i * 131 + clock * (2 + (i % 4)) + Math.sin(clock * 0.4 + i) * 16) % w + w) % w;
+      const y = ((i * 71 + Math.sin(clock * 0.5 + i * 1.3) * 10) % h + h) % h;
+      const col = colors[i % colors.length];
+      const fx = Math.round(x);
+      const fy = Math.round(y);
+      if (tw > 0.75) {
+        ctx.fillStyle = rgba(col, a);
+        ctx.fillRect(fx - 1, fy, 3, 1);
+        ctx.fillRect(fx, fy - 1, 1, 3);
+        ctx.fillStyle = rgba(0xffffff, a);
+        ctx.fillRect(fx, fy, 1, 1);
+      } else {
+        ctx.fillStyle = rgba(col, a);
+        ctx.fillRect(fx, fy, 1, 1);
       }
     }
   }
@@ -1242,6 +1272,7 @@ export function createView(canvas, { bloom = true } = {}) {
     drawSparks();
     drawChips();
     drawPlankton();
+    drawGlitter();
     drawShimmer();
 
     ctx.save();
@@ -1262,6 +1293,19 @@ export function createView(canvas, { bloom = true } = {}) {
     drawParticles();
     drawRings();
     ctx.restore();
+
+    // Hot streak: a warm neon wash pulses around the whole room.
+    if (fever) {
+      const pulse = 0.5 + 0.5 * Math.sin(clock * 7);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const glow = ctx.createRadialGradient(w / 2, h / 2, h * 0.25, w / 2, h / 2, h * 0.85);
+      glow.addColorStop(0, "rgba(255, 150, 60, 0)");
+      glow.addColorStop(1, `rgba(255, 96, 40, ${0.10 + pulse * 0.06})`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
 
     if (flashAmt > 0.003) {
       ctx.fillStyle = rgba(0xfff3dd, Math.min(0.6, flashAmt));

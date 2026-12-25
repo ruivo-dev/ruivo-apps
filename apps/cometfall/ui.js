@@ -227,6 +227,9 @@ export function createUI() {
     sideRail: document.querySelector(".side-rail"),
     bottomBar: document.querySelector(".bottom-bar"),
     anomalyChip: $("anomaly-chip"),
+    hotSign: $("hot-sign"),
+    hotVignette: $("hot-vignette"),
+    uiRoot: $("ui"),
   };
 
   const last = {};
@@ -316,6 +319,13 @@ export function createUI() {
       refs.comboWrap.classList.toggle("hot", s.hot > 0);
       refs.comboLabel.textContent = s.hot > 0 ? `HOT ×2 · ${Math.ceil(s.hot)}s` : s.tier || "combo";
     }
+    const hotNow = s.hot > 0;
+    if (hotNow !== last.hotNow) {
+      last.hotNow = hotNow;
+      refs.hotSign?.classList.toggle("show", hotNow);
+      refs.hotVignette?.classList.toggle("show", hotNow);
+      refs.uiRoot?.classList.toggle("hot", hotNow);
+    }
     if (s.best !== last.best || s.bestBeat !== last.bestBeat) {
       last.best = s.best;
       last.bestBeat = s.bestBeat;
@@ -394,12 +404,14 @@ export function createUI() {
     clearTimeout(slotTimer);
     const cabinet = $("slot");
     const pay = $("slot-pay");
+    const stamp = $("slot-stamp");
     const reels = [0, 1, 2].map((i) => $(`slot-${i}`));
     const faces = slot.reels.map((reel) => reel.art);
     const pool = SLOT_SYMBOLS.map((symbol) => symbol.art);
     const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     pay.textContent = "";
-    cabinet.classList.remove("paid", "pull");
+    stamp.textContent = "";
+    cabinet.classList.remove("paid", "pull", "win", "big");
     cabinet.classList.add("show", "pull");
     for (const reel of reels) reel.classList.remove("locked");
 
@@ -409,17 +421,26 @@ export function createUI() {
         reel.classList.add("locked");
       });
       pay.textContent = payText;
+      const win = Boolean(slot.match);
+      const triple = win && slot.count === 3;
+      const seven = win && slot.match.id === "jackpot";
+      if (win) {
+        stamp.textContent = triple ? (seven ? "7 7 7!" : "TRIPLE!") : (seven ? "LUCKY 7!" : "PAIR!");
+      }
+      cabinet.classList.toggle("win", win);
+      cabinet.classList.toggle("big", triple || seven);
       cabinet.classList.add("paid");
       cabinet.classList.remove("pull");
       onPaid?.();
-      slotTimer = setTimeout(() => {
-        cabinet.classList.remove("show", "paid");
-        onDone?.();
-      }, calm ? 450 : 900);
+    };
+    const dismiss = () => {
+      cabinet.classList.remove("show", "paid", "win", "big");
+      onDone?.();
     };
 
     if (calm) {
       finish();
+      slotTimer = setTimeout(dismiss, 450);
       return;
     }
 
@@ -435,9 +456,25 @@ export function createUI() {
         }
       });
       if (t < stops[2]) slotTimer = setTimeout(tick, 65);
-      else finish();
+      else {
+        finish();
+        slotTimer = setTimeout(dismiss, 1100);
+      }
     };
     tick();
+  }
+
+  let jackpotTimer = 0;
+  /** Full-screen jackpot takeover: the biggest pop in the game. */
+  function jackpot() {
+    clearTimeout(jackpotTimer);
+    const node = document.getElementById("jackpot-takeover");
+    if (!node) return;
+    node.classList.remove("show");
+    void node.offsetWidth;
+    node.classList.add("show");
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    jackpotTimer = setTimeout(() => node.classList.remove("show"), calm ? 700 : 1900);
   }
 
   let toastTimer = 0;
@@ -718,7 +755,7 @@ export function createUI() {
   ["cherry", "bell", "seven"].forEach((art, i) => drawSlotArt($(`slot-${i}`), art));
 
   return {
-    refs, bind, setHUD, banner, spinSlot, toast, popup, setHint, setMuted, setPlayChrome,
+    refs, bind, setHUD, banner, spinSlot, jackpot, toast, popup, setHint, setMuted, setPlayChrome,
     showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, openScreen, closeScreens,
   };
 }
