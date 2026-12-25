@@ -373,6 +373,8 @@ export function createView(canvas, { bloom = true } = {}) {
     const y = Math.round(artY(peg.y));
     const r = Math.max(2, Math.round(peg.r * scale * k));
     const glow = peg.glow ?? 0;
+    const hit = peg.alive ? Math.max(0, Math.min(1, glow)) : 0;
+    const bump = 1 + hit * 0.18;
     const base = peg.baseColor ?? PEG_COLORS[peg.type] ?? PEG_COLORS.peg;
     const alpha = appear * (peg.alive ? 1 : 1 - pop);
     if (alpha <= 0.02) return;
@@ -391,24 +393,42 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.fill();
 
     const special = peg.type !== "peg";
-    if (special || glow > 0) {
+    if (special || hit > 0) {
       const pulse = special ? 0.34 + 0.14 * Math.sin(clock * 2.6 + (peg.id ?? 0) * 1.4) : 0;
-      halo(x, y, r, base, Math.max(glow, pulse));
+      halo(x, y, Math.round(r * bump), base, Math.max(hit * 1.2, pulse));
     }
-    if (peg.type === "ward") drawWardTendrils(x, y, r, base, peg);
-    if (peg.type === "bomb") drawSpikes(x, y, r, base);
-    if (peg.type === "prism") drawPrismRays(x, y, r, peg);
+    if (peg.type === "ward") drawWardTendrils(x, y, Math.round(r * bump), base, peg);
+    if (peg.type === "bomb") drawSpikes(x, y, Math.round(r * bump), base);
+    if (peg.type === "prism") drawPrismRays(x, y, Math.round(r * bump), peg);
 
     const sp = bubbleSprite(r, base, GLYPH_OF[peg.type] ?? null);
     const x0 = x - (r + 1);
     const y0 = y - (r + 1);
+    ctx.save();
+    if (hit > 0.01) {
+      ctx.translate(x, y);
+      ctx.scale(bump, bump);
+      ctx.translate(-x, -y);
+    }
     ctx.drawImage(sp.canvas, x0, y0);
-    if (glow > 0) {
-      ctx.globalAlpha = alpha * Math.min(0.9, glow * 0.85);
+    if (hit > 0) {
+      ctx.globalAlpha = alpha * Math.min(1, hit * 1.15);
       ctx.drawImage(sp.flash, x0, y0);
       ctx.globalAlpha = alpha;
     }
-    if (peg.type === "ward") drawWardEye(x, y, r, base, peg);
+    ctx.restore();
+    // A crisp four-point impact star makes every hit punch through the board.
+    if (hit > 0.5) {
+      const a = (hit - 0.5) * 2;
+      const inner = Math.round(r * bump) + 1;
+      const outer = inner + 2 + Math.round(r * 0.35 * hit);
+      ctx.fillStyle = rgba(0xfff3d0, a * 0.9);
+      ctx.fillRect(x - outer, y, outer - inner, 1);
+      ctx.fillRect(x + inner, y, outer - inner, 1);
+      ctx.fillRect(x, y - outer, 1, outer - inner);
+      ctx.fillRect(x, y + inner, 1, outer - inner);
+    }
+    if (peg.type === "ward") drawWardEye(x, y, Math.round(r * bump), base, peg);
     drawTwinkle(x, y, r, peg, base, special ? 0.8 : 0.965);
     ctx.globalAlpha = 1;
   }
