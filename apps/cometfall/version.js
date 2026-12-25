@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.16.0";
+export const VERSION = "0.17.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.17.0",
+    notes: [
+      "Slot wins go loud: PAIR!, TRIPLE! and LUCKY 7! stamp over the reels with a gold payline, cabinet rattle, coin bursts and their own rising jingle.",
+      "Hot streak turns the room neon: a red-and-gold HOT STREAK ×2 marquee sign, rainbow chasing rim bulbs, rainbow card suits and a pulsing warm wash.",
+      "Jackpot is now a full-screen takeover: spinning gold rays, a giant JACKPOT word and a hopping 7-7-7 reel trio, plus bigger coin showers.",
+      "Vibrant ambience: colored confetti twinkles drift through the room, richer sparks and brighter background dust.",
+    ],
+  },
   {
     version: "0.16.0",
     notes: [

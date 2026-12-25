@@ -107,6 +107,15 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.17.0 — 2026-12-25
+
+- Pop pass: slot wins stamp PAIR!/TRIPLE!/LUCKY 7! over the reels with a gold
+  payline, cabinet rattle, coin bursts and a dedicated jingle.
+- Hot streak enters neon mode: HOT STREAK marquee sign, rainbow rim bulbs,
+  rainbow card suits and a pulsing warm screen wash.
+- Jackpot becomes a full-screen takeover with rays, a giant JACKPOT word and
+  hopping 7-7-7 reels; colored glitter twinkles fill the room.
+
 ## Abyssfall 0.16.0 — 2026-12-24
 
 - Classic slot-machine look: rooms cycle bright casino colours (red carpet,
