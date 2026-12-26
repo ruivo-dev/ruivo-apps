@@ -47,6 +47,7 @@ function boot() {
   ui.bind({
     onPlay: () => { unlock(); game.startRun(); },
     onDaily: () => { unlock(); game.startDaily(); },
+    onWorld: () => { unlock(); game.cycleWorld(); },
     onMeta: () => { unlock(); game.showMeta(); },
     onMetaBack: () => game.backFromMeta(),
     onHowBack: () => ui.showTitle(save),

@@ -9,24 +9,11 @@
 
 import { BOARD, BALL_R } from "./constants.js";
 import { rollAnomaly } from "./anomalies.js";
+import { STAGES_PER_WORLD, isWorldBoss, stageDisplayName, stageStep, stageTheme, worldForStage } from "./worlds.js";
 
 export const PEG_R = 0.30;
 
-export const STAGE_NAMES = [
-  "Brass Lobby",
-  "Chip Cage",
-  "Card Room",
-  "Roulette Floor",
-  "The House",
-  "High Roller",
-  "The Vault",
-  "Last Call",
-];
-
-export function stageName(index) {
-  if (index <= STAGE_NAMES.length) return STAGE_NAMES[index - 1];
-  return `Jackpot ${index - STAGE_NAMES.length + 1}`;
-}
+export const stageName = stageDisplayName;
 
 /** Mulberry32 - small, fast, seedable. */
 export function mulberry32(seed) {
@@ -153,7 +140,7 @@ const PATTERNS = [grid, rings, diamond, columns, spiral, sprinkle];
 export function generateStage(index, rng, options = {}) {
   const stage = Math.max(1, index | 0);
   const rand = rng ?? mulberry32(stage * 7919);
-  const boss = stage % 5 === 0;
+  const boss = isWorldBoss(stage);
   const pattern = PATTERNS[(stage + Math.floor(rand() * PATTERNS.length)) % PATTERNS.length];
   const candidates = pattern(rand, stage);
 
@@ -358,7 +345,11 @@ export function generateStage(index, rng, options = {}) {
 
   return {
     index: stage,
-    name: stageName(stage),
+    name: stageDisplayName(stage),
+    world: worldForStage(stage).id,
+    step: stageStep(stage),
+    steps: STAGES_PER_WORLD,
+    worldBoss: boss,
     boss,
     bossKind,
     bossName: bossKind === "maw" ? "The Dealer" : bossKind === "angler" ? "The Pit Boss" : bossKind === "eye" ? "The House" : "",
@@ -367,7 +358,7 @@ export function generateStage(index, rng, options = {}) {
     sealGate: bossSealsGate,
     pegs,
     wards: pegs.filter((p) => p.type === "ward" || p.type === "warden"),
-    theme: (stage - 1) % 6,
+    theme: stageTheme(stage),
     anomaly,
   };
 }

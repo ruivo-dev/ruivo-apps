@@ -11,8 +11,9 @@ import { generateStage, wardsLeft, mulberry32, seedFromString } from "./stage.js
 import { createBall, stepBall, updraft } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
 import { ANOMALIES } from "./anomalies.js";
-import { comboTier, rollSlot, slotDud, slotPayText } from "./rewards.js";
-import { bankRun, runDust, buyPerk, PERKS, todayKey } from "./meta.js";
+import { SLOT_JACKPOT_CHARGE, comboTier, rollSlot, slotDud, slotPayText } from "./rewards.js";
+import { bankRun, runDust, buyPerk, PERKS, todayKey, unlockWorld, cycleWorld as cycleSavedWorld } from "./meta.js";
+import { STAGES_PER_WORLD, WORLDS, headStartPicks, isWorldBoss, stageStep, worldForStage } from "./worlds.js";
 import { unlock } from "./unlocks.js";
 
 const STEP = 1 / 120;
@@ -32,6 +33,7 @@ const BASE_SCORE = {
 export function createGame({ view, ui, audio, save, onSave }) {
   const state = {
     mode: "title",
+    world: 1,
     stageIndex: 1,
     stage: null,
     balls: [],
@@ -108,8 +110,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     const playing = state.mode === "aim" || state.mode === "drop" || state.mode === "clear";
     ui.setHUD({
       score: state.score,
-      stage: state.stageIndex,
+      stage: stageStep(state.stageIndex),
       stageName: state.stage?.name ?? "",
+      world: state.stage?.world ?? worldForStage(state.stageIndex).id,
       wards: state.stage ? wardsLeft(state.stage) : 0,
       boss: playing && warden ? warden.hp / warden.maxHp : 0,
       bossName: state.stage?.bossName ?? "",
@@ -135,9 +138,12 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   // ---------------------------------------------------------------- run flow
 
-  function resetRun({ daily = false, seed, date = null } = {}) {
+  function resetRun({ daily = false, seed, date = null, world } = {}) {
     state.mode = "aim";
-    state.stageIndex = 1;
+    const unlocked = Math.max(1, Math.min(WORLDS.length, save.worldUnlocked ?? 1));
+    const startWorld = daily ? 1 : Math.max(1, Math.min(unlocked, Math.round(world ?? save.world ?? 1) || 1));
+    state.world = startWorld;
+    state.stageIndex = (startWorld - 1) * STAGES_PER_WORLD + 1;
     state.score = 0;
     state.combo = 0;
     state.mult = 1;
@@ -166,13 +172,27 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.daily = daily;
     state.dailyDate = daily ? date ?? todayKey() : null;
     state.rng = seed != null ? mulberry32(seed) : mulberry32((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
-    state.tutorial = save.runs === 0;
+    // Starting at a later world grants the power-ups a normal run would have
+    // drafted on the way there, so skipping ahead stays fair.
+    const headStart = daily ? 0 : headStartPicks(startWorld);
+    for (let i = 0; i < headStart; i += 1) {
+      const card = draft(state, state.rng, 0)[0];
+      if (!card) break;
+      applyUpgrade(state, card);
+      state.comets += 2 + state.mods.cometHeal;
+      if (card.id === "heal") state.comets += 1;
+    }
+    state.tutorial = save.runs === 0 && startWorld === 1;
     ui.setPlayChrome(true);
     ui.closeScreens();
     audio.startMusic();
     audio.setIntensity(0.15);
     startStage();
     if (state.tutorial) ui.toast("Move to aim · release to drop · N for an updraft", 4200);
+    if (headStart > 0) {
+      const area = worldForStage(state.stageIndex);
+      ui.toast(`World ${area.id} · ${area.name} · head start: ${headStart} power-ups`, 3400);
+    }
   }
 
   function startRun() {
@@ -204,10 +224,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.timeScale = 1;
     view.setAiming(true);
     aim(state.aimX);
-    ui.banner(
-      `Stage ${state.stageIndex}${state.stage.boss ? ` · ${state.stage.bossName}` : ""}`,
-      anomaly ? `${state.stage.name} · ${anomaly.name}` : state.stage.name,
-    );
+    const world = worldForStage(state.stageIndex);
+    const kicker = state.stage.boss
+      ? `World ${world.id} · Boss${state.stage.bossName ? ` · ${state.stage.bossName}` : ""}`
+      : `World ${world.id} · Table ${state.stage.step}/${STAGES_PER_WORLD}`;
+    ui.banner(kicker, anomaly ? `${state.stage.name} · ${anomaly.name}` : state.stage.name);
     const hints = [anomaly?.hint, state.stage.bossRule].filter(Boolean);
     if (hints.length) ui.toast(hints.join(" · "), 3000);
     if (state.stage.boss) {
@@ -292,6 +313,23 @@ export function createGame({ view, ui, audio, save, onSave }) {
     else if (type === "drain") drainBall(data.ball);
   }
 
+  /**
+   * Add charge to the jackpot meter and say so at the source, so the player
+   * can connect "crystal / ward / 7" with the meter filling.
+   */
+  function chargeJackpot(base, worldX, worldY) {
+    const amount = Math.round(base * state.mods.jackpotGain);
+    if (amount <= 0) return 0;
+    const before = state.jackpot;
+    state.jackpot = Math.min(100, state.jackpot + amount);
+    const gained = Math.round(state.jackpot - before);
+    if (gained > 0 && worldX != null) {
+      const spot = view.project(worldX, worldY);
+      ui.popup(`★ +${gained}%`, spot.x, spot.y - 16, "jp");
+    }
+    return gained;
+  }
+
   /** A comet that falls through the moving vault gate is refunded. */
   function drainBall(ball) {
     const atMouth = !ball || ball.y < BOARD.minY + 0.6;
@@ -301,7 +339,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.gateCatches -= 1;
       state.comets += 1;
       state.score += 150;
-      state.jackpot = Math.min(100, state.jackpot + 8);
+      chargeJackpot(3);
+      if (state.jackpot >= 100) checkJackpot();
       const spot = view.project(ball.x, BOARD.minY + 0.2);
       ui.popup("+1 pearl", spot.x, spot.y, "crystal");
       ui.toast("Gate: pearl recovered", 1400);
@@ -370,11 +409,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (crit) view.shake(0.08);
 
     if (peg.type === "crystal") {
-      state.jackpot = Math.min(100, state.jackpot + 18 * state.mods.jackpotGain);
+      chargeJackpot(5, data.x, data.y);
       state.pot += Math.round(25 * multNow());
       checkJackpot();
     } else if (peg.type === "lucky") {
-      state.jackpot = Math.min(100, state.jackpot + 12);
+      chargeJackpot(4, data.x, data.y);
       state.pot += 50;
       audio.coin();
       checkJackpot();
@@ -426,7 +465,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.pop(peg.type === "warden" ? "ward" : peg.type);
 
     if (peg.type === "crystal") {
-      state.jackpot = Math.min(100, state.jackpot + 26 * state.mods.jackpotGain);
+      chargeJackpot(8, peg.x, peg.y);
       state.pot += 60;
       audio.pot(state.pot);
       checkJackpot();
@@ -460,7 +499,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       view.punch(0.018);
       view.ring(peg.x, peg.y, PEG_COLORS.ward, { size: 1.1, life: 0.5 });
       state.hitStop = Math.max(state.hitStop, 0.07);
-      state.jackpot = Math.min(100, state.jackpot + 6);
+      chargeJackpot(2, peg.x, peg.y);
       checkJackpot();
     } else if (peg.type === "warden") {
       audio.wardBreak();
@@ -470,7 +509,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       view.ring(peg.x, peg.y, PEG_COLORS.warden, { size: 2.2, life: 0.7 });
       state.hitStop = Math.max(state.hitStop, 0.14);
       state.score += Math.round(2000 * multNow());
-      state.jackpot = Math.min(100, state.jackpot + 25);
+      chargeJackpot(15, peg.x, peg.y);
       checkJackpot();
       ui.banner(`${state.stage?.bossName ?? "Boss"} broken`, "★");
       award("warden-broken");
@@ -503,7 +542,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     view.shake(0.45);
     view.punch(0.06);
     view.coinShower(140);
-    ui.jackpot();
+    ui.jackpot(gain);
     ui.banner("Jackpot", "★ mega payout ★");
     award("first-jackpot");
     for (let i = 0; i < 14; i += 1) {
@@ -550,7 +589,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.timeScale = 1;
     // A jackpot that stopped just short of 100 is the cheapest dopamine there
     // is: say it out loud, but only when this drop actually gained charge.
-    if (state.jackpot >= 78 && state.jackpot < 100 && state.jackpot > state.jackpotAtDrop) {
+    if (state.jackpot >= 85 && state.jackpot < 100 && state.jackpot > state.jackpotAtDrop) {
       ui.toast(`Jackpot ${Math.round(state.jackpot)}% · so close`, 1600);
       view.flash(0.08, 2.2);
       audio.reel();
@@ -626,6 +665,17 @@ export function createGame({ view, ui, audio, save, onSave }) {
     } else {
       ui.banner("Stage clear", `+${bonus}`);
     }
+    // Clearing a world boss unlocks the next area as a saved starting point.
+    if (isWorldBoss(state.stageIndex)) {
+      const cleared = worldForStage(state.stageIndex);
+      const unlocked = unlockWorld(save, cleared.id);
+      if (unlocked) {
+        persist();
+        ui.toast(`Area unlocked · World ${unlocked.id} ${unlocked.name}`, 3000);
+        view.coinShower(30);
+        audio.winTier(3);
+      }
+    }
     // Every clear ends on a slot pull: the reels spin over the board while
     // the draft warms up, and whatever lines up pays before the cards.
     state.slot = rollSlot(state.rng);
@@ -646,7 +696,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     }
     const times = slot.count === 3 ? 3 : 1;
     if (slot.match.id === "jackpot") {
-      state.jackpot = Math.min(100, state.jackpot + 20 * times);
+      chargeJackpot(SLOT_JACKPOT_CHARGE * times);
       state.pot += 250 * times;
     } else {
       for (let i = 0; i < times; i += 1) slot.match.apply(state, stage);
@@ -714,7 +764,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       state.comets += 2;
       state.stageIndex += 1;
       ui.banner("Vault overflow", `+${windfall} · +2 pearls`);
-      ui.toast("Every force mastered: the vault pays out", 2400);
+      ui.toast("Every power-up maxed: the bank pays out", 2400);
       startStage();
       return;
     }
@@ -790,6 +840,14 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   // ---------------------------------------------------------------- screens
+
+  function cycleWorld() {
+    if ((save.worldUnlocked ?? 1) <= 1) return;
+    cycleSavedWorld(save);
+    persist();
+    audio.reel();
+    ui.showTitle(save);
+  }
 
   function showTitle() {
     state.mode = "title";
@@ -957,6 +1015,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state,
     startRun,
     startDaily,
+    cycleWorld,
     drop,
     nudge,
     aim,

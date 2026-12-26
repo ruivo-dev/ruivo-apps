@@ -24,9 +24,12 @@ in the pause screen.
 1. Drop a pearl onto the table.
 2. Peg hits build the combo multiplier; crystals charge the jackpot pot;
    wards are the stage objective.
-3. Clear every ward to finish the stage, spin the stage slot for a payout,
-   then draft 1 of 3 charms (or reel again for a pearl).
-4. Keep going. Out of pearls ends the run; score and chips are banked.
+3. Clear every ward to finish the table, spin the stage slot for a payout,
+   then pick 1 of 3 power-ups (or reel again for a pearl). Power-ups stack for
+   the run.
+4. Tables come in worlds of five; clearing a world boss unlocks the next area
+   as a saved starting point on the title screen (with a head start of
+   power-ups). Out of pearls ends the run; score and chips are banked.
 5. Spend chips in the Chip Cage on permanent perks and souvenirs.
 
 ## Structure
@@ -43,7 +46,9 @@ anomalies.js        per-stage rule twists
 upgrades.js         draft pool and run modifiers
 icons.js            16x16 pixel sigils for the upgrades
 unlocks.js          comet skins and achievements
-meta.js             save data, perks, chips, daily streak
+worlds.js           six areas: stage mapping, themes, head start
+rewards.js          combo tiers, slot symbols and payouts
+meta.js             save data, worlds unlocked, perks, chips, daily streak
 ui.js               DOM HUD and screens
 audio.js            synthesized SFX + generative music bed
 version.js          version and changelog

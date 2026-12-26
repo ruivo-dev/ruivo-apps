@@ -80,6 +80,9 @@ export const BOUNTIES = [
 /** The rare jackpot symbol: any pair of it feeds the meter and the pot. */
 export const SLOT_JACKPOT = { id: "jackpot", art: "seven", name: "Lucky 7", weight: 4 };
 
+/** Jackpot meter charge from a Lucky 7 line (pair = once, triple = ×3). */
+export const SLOT_JACKPOT_CHARGE = 12;
+
 export const SLOT_SYMBOLS = [...BOUNTIES, SLOT_JACKPOT];
 
 function pickSymbol(rng) {
@@ -119,6 +122,9 @@ export const slotDud = (stage) => 150 + stage * 50;
 export function slotPayText(slot, stage = 1) {
   if (!slot.match) return `No line · +${slotDud(stage)}`;
   const line = slot.count === 3 ? "TRIPLE" : "PAIR";
-  if (slot.match.id === "jackpot") return `${line} LUCKY 7 · jackpot${slot.count === 3 ? " ×3" : ""}`;
+  if (slot.match.id === "jackpot") {
+    const gain = SLOT_JACKPOT_CHARGE * (slot.count === 3 ? 3 : 1);
+    return `${line} LUCKY 7 · jackpot +${gain}%${slot.count === 3 ? " ×3" : ""}`;
+  }
   return `${line} ${slot.match.label(stage)}${slot.count === 3 ? " ×3" : ""}`;
 }

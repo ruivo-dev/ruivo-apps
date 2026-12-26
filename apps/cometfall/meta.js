@@ -7,6 +7,7 @@
  */
 
 import { SKINS, ACHIEVEMENTS } from "./unlocks.js";
+import { WORLDS, worldByNumber } from "./worlds.js";
 
 const KEY = "cometfall.save.v1";
 
@@ -15,7 +16,8 @@ export const PERKS = [
     id: "core",
     icon: "☄",
     name: "Front Money",
-    desc: "+1 pearl at the start of every run.",
+    desc: "Start every run with +1 extra pearl per level.",
+    summary: (level) => `+${level} pearl${level === 1 ? "" : "s"} at run start`,
     max: 3,
     cost: (level) => 6 + level * 5,
   },
@@ -23,7 +25,8 @@ export const PERKS = [
     id: "tilt",
     icon: "⟿",
     name: "Steady Hand",
-    desc: "+1 updraft charge each stage.",
+    desc: "+1 updraft charge each stage per level.",
+    summary: (level) => `+${level} updraft${level === 1 ? "" : "s"} each stage`,
     max: 3,
     cost: (level) => 5 + level * 4,
   },
@@ -31,7 +34,8 @@ export const PERKS = [
     id: "lens",
     icon: "◈",
     name: "Sharp Eye",
-    desc: "+6% score from every peg.",
+    desc: "+6% score from every peg per level.",
+    summary: (level) => `+${level * 6}% peg score`,
     max: 5,
     cost: (level) => 4 + level * 3,
   },
@@ -39,7 +43,8 @@ export const PERKS = [
     id: "twin",
     icon: "⚭",
     name: "Split Pot",
-    desc: "+8% chance a drop splits into two pearls.",
+    desc: "+8% chance a drop splits into two pearls per level.",
+    summary: (level) => `${level * 8}% split chance`,
     max: 3,
     cost: (level) => 9 + level * 6,
   },
@@ -51,6 +56,8 @@ const DEFAULTS = {
   bestCombo: 1,
   stardust: 0,
   runs: 0,
+  world: 1,
+  worldUnlocked: 1,
   perks: { core: 0, tilt: 0, lens: 0, twin: 0 },
   settings: { muted: false, reduceMotion: false, bloom: true, pixel: true },
   daily: { date: null, best: 0, streak: 0, last: null },
@@ -70,6 +77,10 @@ function sanitize(raw) {
   save.bestCombo = Math.max(1, num(raw.bestCombo, 1));
   save.stardust = Math.max(0, num(raw.stardust, 0));
   save.runs = Math.max(0, num(raw.runs, 0));
+  // Worlds: worldUnlocked is the furthest area earned; world is the selected
+  // starting area and can never point past what is unlocked.
+  save.worldUnlocked = Math.max(1, Math.min(WORLDS.length, Math.floor(num(raw.worldUnlocked, 1))));
+  save.world = Math.max(1, Math.min(save.worldUnlocked, Math.floor(num(raw.world, 1))));
   for (const perk of PERKS) {
     const level = Math.floor(num(raw.perks?.[perk.id], 0));
     save.perks[perk.id] = Math.max(0, Math.min(perk.max, level));
@@ -185,6 +196,29 @@ export function todayKey() {
 /** Stardust for a run: depth pays, score pays a little. */
 export function runDust({ score, stage }) {
   return Math.floor(score / 700) + Math.max(0, stage - 1) * 2;
+}
+
+/** Record a cleared world boss, unlocking and selecting the next area. */
+export function unlockWorld(save, clearedWorld) {
+  const next = Math.min(WORLDS.length, Math.max(1, Math.round(Number(clearedWorld)) || 1) + 1);
+  if (next <= save.worldUnlocked) return null;
+  save.worldUnlocked = next;
+  save.world = next;
+  return worldByNumber(next);
+}
+
+/** Pick a starting area; only unlocked areas can be selected. */
+export function selectWorld(save, world) {
+  const max = save.worldUnlocked ?? 1;
+  save.world = Math.max(1, Math.min(max, Math.round(Number(world)) || 1));
+  return save.world;
+}
+
+/** Cycle through unlocked areas (used by the title-screen world button). */
+export function cycleWorld(save) {
+  const max = save.worldUnlocked ?? 1;
+  save.world = ((save.world ?? 1) % max) + 1;
+  return save.world;
 }
 
 export const SAVE_KEY = KEY;

@@ -8,7 +8,8 @@ import { generateStage, mulberry32, wardsLeft, PEG_R } from "../apps/cometfall/s
 import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall, updraft, UPDRAFT } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
-import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust } from "../apps/cometfall/meta.js";
+import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust, unlockWorld, cycleWorld } from "../apps/cometfall/meta.js";
+import { WORLDS, STAGES_PER_WORLD, worldForStage, stageStep, isWorldBoss, headStartPicks } from "../apps/cometfall/worlds.js";
 import { BOUNTIES, COMBO_TIERS, SLOT_SYMBOLS, comboTier, rollSlot, slotPayText } from "../apps/cometfall/rewards.js";
 import { ACHIEVEMENTS, unlock, cycleSkin } from "../apps/cometfall/unlocks.js";
 import { ICONS, SIZE, PALETTE, iconGrid } from "../apps/cometfall/icons.js";
@@ -384,9 +385,55 @@ test("the combo ladder descends and every bounty pays its declared effect", () =
   const triple = { reels: [], match: SLOT_SYMBOLS[0], count: 3 };
   assert.ok(slotPayText(triple, 2).includes(SLOT_SYMBOLS[0].name));
   assert.ok(slotPayText(triple, 2).includes("TRIPLE"));
+  const seven = { reels: [], match: SLOT_SYMBOLS.find((x) => x.id === "jackpot"), count: 2 };
+  assert.ok(slotPayText(seven, 2).includes("+12%"));
   // Seeded spins are deterministic.
   const ids = (slot) => slot.reels.map((r) => r.id).join(",");
   assert.equal(ids(rollSlot(mulberry32(7))), ids(rollSlot(mulberry32(7))));
+});
+
+test("worlds group stages in fives and saved progress unlocks the next area", () => {
+  assert.equal(STAGES_PER_WORLD, 5);
+  assert.equal(WORLDS.length, 6);
+  assert.equal(worldForStage(1).name, "Brass Lobby");
+  assert.equal(worldForStage(5).name, "Brass Lobby");
+  assert.equal(worldForStage(6).name, "Emerald Room");
+  assert.equal(stageStep(5), 5);
+  assert.equal(stageStep(6), 1);
+  assert.ok(isWorldBoss(5));
+  assert.ok(!isWorldBoss(6));
+  assert.equal(headStartPicks(1), 0);
+  assert.equal(headStartPicks(3), 10);
+
+  // A world shares one room theme, and its last stage is the boss table.
+  const a = generateStage(3, mulberry32(42));
+  const b = generateStage(4, mulberry32(42));
+  assert.equal(a.world, 1);
+  assert.equal(a.theme, b.theme, "all tables in a world share the room");
+  assert.equal(generateStage(7, mulberry32(42)).world, 2);
+  assert.notEqual(generateStage(7, mulberry32(42)).theme, a.theme);
+  assert.ok(generateStage(5, mulberry32(1)).boss);
+
+  // Save progression: clearing a boss unlocks and selects the next area.
+  const save = freshSave();
+  assert.equal(save.world, 1);
+  assert.equal(save.worldUnlocked, 1);
+  assert.equal(unlockWorld(save, 1).name, "Emerald Room");
+  assert.equal(save.worldUnlocked, 2);
+  assert.equal(save.world, 2);
+  assert.equal(unlockWorld(save, 1), null, "re-clearing an old boss never re-unlocks");
+  assert.equal(cycleWorld(save), 1);
+  assert.equal(save.world, 1);
+
+  // Hostile saves cannot select a locked area.
+  const store = new Map();
+  store.getItem = () => JSON.stringify({ world: 99, worldUnlocked: 99 });
+  const loaded = loadSave(store);
+  assert.equal(loaded.worldUnlocked, WORLDS.length);
+  assert.equal(loaded.world, WORLDS.length);
+  const weird = new Map();
+  weird.getItem = () => JSON.stringify({ world: 5, worldUnlocked: 2 });
+  assert.equal(loadSave(weird).world, 2);
 });
 
 console.log(`\n${passed} checks passed${process.exitCode ? " (with failures)" : ""}`);

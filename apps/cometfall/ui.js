@@ -2,12 +2,13 @@
  * ui.js - the DOM layer.
  *
  * The canvas draws the world; this draws the readable part: HUD, banners,
- * floating numbers, draft cards, title, meta forge, pause and game over.
+ * floating numbers, draft cards, title, chip cage, pause and game over.
  * It never owns game state - it renders what game.js hands it.
  */
 
 import { todayKey } from "./meta.js";
 import { SLOT_SYMBOLS } from "./rewards.js";
+import { STAGES_PER_WORLD, WORLDS, stageStep, worldByNumber, worldForStage } from "./worlds.js";
 import { ACHIEVEMENTS, skinById } from "./unlocks.js";
 import { drawIcon } from "./icons.js";
 
@@ -209,6 +210,7 @@ export function createUI() {
     comets: $("comets"),
     jackpot: $("jackpot"),
     jackpotFill: $("jackpot-fill"),
+    jackpotPct: $("jackpot-pct"),
     pot: $("pot"),
     nudges: $("nudges"),
     nudgeCount: $("nudge-count"),
@@ -249,7 +251,7 @@ export function createUI() {
     if (covering) {
       if (!lastFocus || lastFocus === document.body) lastFocus = document.activeElement;
       requestAnimationFrame(() => {
-        const target = screen.querySelector("[data-autofocus], .card, button");
+        const target = screen.querySelector("[data-autofocus]") ?? screen.querySelector(".card, button");
         target?.focus({ preventScroll: true });
       });
     } else if (lastFocus && lastFocus.isConnected && lastFocus.offsetParent !== null) {
@@ -337,9 +339,18 @@ export function createUI() {
       refs.comets.innerHTML = `<i class="${s.comets === 0 ? "spent" : ""}"></i><b>×${s.comets}</b>`;
     }
     if (s.jackpot !== last.jackpot) {
+      const prevJackpot = last.jackpot ?? 0;
       last.jackpot = s.jackpot;
-      refs.jackpotFill.style.height = `${Math.min(100, s.jackpot)}%`;
+      const pct = Math.max(0, Math.min(100, Math.round(s.jackpot)));
+      refs.jackpotFill.style.height = `${pct}%`;
+      refs.jackpotPct.textContent = `${pct}%`;
       refs.jackpot.classList.toggle("full", s.jackpot >= 100);
+      if (s.jackpot > prevJackpot) {
+        refs.jackpot.classList.remove("charge");
+        void refs.jackpot.offsetWidth;
+        refs.jackpot.classList.add("charge");
+        setTimeout(() => refs.jackpot.classList.remove("charge"), 320);
+      }
     }
     if (s.pot !== last.pot) {
       last.pot = s.pot;
@@ -466,10 +477,16 @@ export function createUI() {
 
   let jackpotTimer = 0;
   /** Full-screen jackpot takeover: the biggest pop in the game. */
-  function jackpot() {
+  function jackpot(gain) {
     clearTimeout(jackpotTimer);
     const node = document.getElementById("jackpot-takeover");
     if (!node) return;
+    const sub = document.getElementById("jp-sub");
+    if (sub) {
+      sub.textContent = Number.isFinite(gain) && gain > 0
+        ? `Meter full · +${Math.round(gain).toLocaleString("en-US")} payout`
+        : "Meter full · jackpot payout";
+    }
     node.classList.remove("show");
     void node.offsetWidth;
     node.classList.add("show");
@@ -509,8 +526,19 @@ export function createUI() {
 
   function showTitle(save) {
     $("best-score").textContent = save.bestScore.toLocaleString("en-US");
-    $("best-stage").textContent = save.bestStage;
+    $("best-stage").textContent = save.bestStage > 0 ? `W${worldForStage(save.bestStage).id}` : "0";
     $("title-dust").textContent = save.stardust;
+    const unlocked = save.worldUnlocked ?? 1;
+    const area = worldByNumber(save.world ?? 1);
+    $("world-num").textContent = area.id;
+    $("world-total").textContent = WORLDS.length;
+    $("world-title").textContent = area.name;
+    const worldBtn = $("world-btn");
+    worldBtn.classList.toggle("cycle", unlocked > 1);
+    $("world-change").textContent = unlocked > 1
+      ? `Tap to switch · ${unlocked} of ${WORLDS.length} areas unlocked`
+      : "Clear the boss to unlock the next area";
+    worldBtn.title = unlocked > 1 ? "Switch starting area" : "Clear a world boss to unlock the next area";
     const daily = $("daily-btn");
     const fresh = save.daily.date === todayKey();
     const streak = save.daily.streak ?? 0;
@@ -535,10 +563,13 @@ export function createUI() {
       btn.className = `card ${card.rarity}`;
       const stacks = owned.get(card.id) ?? 0;
       const pips = Array.from({ length: card.max }, (_, pip) => `<i class="${pip < stacks ? "on" : ""}"></i>`).join("");
+      const stackText = stacks > 0 ? `Owned ×${stacks} · picking makes ×${stacks + 1}` : `New · max ×${card.max}`;
       btn.innerHTML = `
         <span class="sigil"><canvas class="sigil-art" width="16" height="16" data-icon="${card.id}"></canvas></span>
+        <span class="card-tag">${card.tag ?? card.rarity}</span>
         <h3>${card.name}</h3>
         <p>${card.desc}</p>
+        <span class="card-stack">${stackText}</span>
         <span class="pips" aria-label="${stacks} of ${card.max} owned">${pips}</span>
         <span class="foil"><i></i>${card.rarity}<i></i></span>
         <span class="key">${i + 1}</span>`;
@@ -568,13 +599,15 @@ export function createUI() {
       paintPot(result.value, false);
       potNote.textContent = result.note;
     };
-    potNote.textContent = "";
     paintPot(pot?.value, (pot?.value ?? 0) > 0 && !pot?.done);
-    potNote.textContent = pot?.note ?? "";
+    const potHint = (pot?.value ?? 0) > 0
+      ? "Bank for score, or ride ×1.5 until the next jackpot (lost if the run ends)."
+      : "No pot yet · crystals and Diamonds grow it.";
+    potNote.textContent = pot?.note || potHint;
     bankBtn.onclick = () => settlePot(pot?.onBank?.());
     rideBtn.onclick = () => settlePot(pot?.onRide?.());
 
-    $("draft-sub").textContent = "Stack it. Break the next chamber with it.";
+    $("draft-sub").textContent = "Pick one. It applies for the rest of this run and stacks with copies.";
     openScreen("draft-screen");
     draftPick = (card) => {
       draftPick = null;
@@ -612,7 +645,7 @@ export function createUI() {
   function showGameOver({ score, stage, combo, dust, record, daily, dailyDate }) {
     $("over-eyebrow").textContent = daily ? "Daily spin sealed" : record ? "A new personal best" : "The house takes it";
     $("over-score").textContent = score.toLocaleString("en-US");
-    $("over-stage").textContent = stage;
+    $("over-stage").textContent = `${worldForStage(stage).name} · ${stageStep(stage)}/${STAGES_PER_WORLD}`;
     $("over-combo").textContent = `×${Number(combo.toFixed(1))}`;
     $("over-dust").textContent = `+${dust}`;
     $("record-line").hidden = !record;
@@ -666,17 +699,21 @@ export function createUI() {
       wrap.innerHTML = "";
       for (const perk of handlers.perks) {
         const level = save.perks[perk.id] ?? 0;
-        const cost = level >= perk.max ? Infinity : perk.cost(level);
+        const maxed = level >= perk.max;
+        const cost = maxed ? Infinity : perk.cost(level);
+        const nowText = level > 0 ? perk.summary(level) : "not bought yet";
+        const nextText = maxed ? perk.summary(level) : perk.summary(level + 1);
         const node = document.createElement("button");
         node.type = "button";
-        node.className = `perk ${level >= perk.max ? "maxed" : save.stardust < cost ? "cant" : ""}`;
+        node.className = `perk ${maxed ? "maxed" : save.stardust < cost ? "cant" : ""}`;
         node.innerHTML = `
           <span class="p-icon">${perk.icon}</span>
           <span>
             <h4>${perk.name}</h4>
             <p>${perk.desc}</p>
+            <span class="p-now">${maxed ? `Max: ${nextText}` : `Now: ${nowText} → Next: ${nextText}`}</span>
             <span class="p-pips">${Array.from({ length: perk.max }, (_, i) => `<i class="${i < level ? "on" : ""}"></i>`).join("")}</span>
-            <span class="p-cost">${level >= perk.max ? "MAX" : `${cost} chips`}</span>
+            <span class="p-cost">${maxed ? "MAX" : `${cost} chips`}</span>
           </span>`;
         node.addEventListener("click", () => {
           if (handlers.onBuy(perk.id)) render();
@@ -728,6 +765,7 @@ export function createUI() {
     const on = (id, fn) => $(id)?.addEventListener("click", fn);
     on("play-btn", handlers.onPlay);
     on("daily-btn", handlers.onDaily);
+    on("world-btn", handlers.onWorld);
     on("meta-btn", handlers.onMeta);
     on("over-meta-btn", handlers.onMeta);
     on("pause-meta-btn", handlers.onMeta);

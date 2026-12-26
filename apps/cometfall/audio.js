@@ -12,25 +12,39 @@
  *             bell sines for crystals, filtered noise bursts for bombs, sub
  *             thuds for drains, and casino cues (coin clinks, reel ratchets,
  *             tiered payout stings and jackpot-pot ticks).
- *   music     a generative bed: slow pad chords plus a pentatonic arp whose
- *             density and brightness follow intensity. update(dt) schedules
- *             notes a little ahead of the audio clock, so no timers are used.
+ *   music     a casino-lounge loop in swing time: walking bass, off-beat
+ *             electric-piano comping, brushed ride/snare and sparse vibraphone
+ *             flourishes whose density follows intensity. update(dt) schedules
+ *             one bar just ahead of the audio clock, so no timers are used.
  */
 
 const VOICE_CAP = 28;
 const MASTER_LEVEL = 0.85;
-const PAD_EVERY = 7.5;
+
+// Swing lounge tempo: 104 BPM, four beats to the bar.
+const MUSIC_BPM = 104;
+const BEAT = 60 / MUSIC_BPM;
+const BAR_LEN = BEAT * 4;
 
 // Minor pentatonic: the "cosmic" colour used by pegs and the arp.
 const PENTATONIC = [0, 3, 5, 7, 10];
 
-// Slow, warm pad progression as MIDI note numbers (Am9, Fmaj7, Cmaj7, G6).
-const CHORDS = [
-  [45, 52, 57, 60, 64],
-  [41, 48, 53, 57, 60],
-  [48, 55, 60, 64, 67],
-  [43, 50, 55, 59, 62],
+// The lounge loop: Cmaj9 | Am7 | Dm9 | G13, one bar each. Rootless voicings
+// for the electric-piano comp, with a walking bass line that leads into each
+// next chord (G# -> A, E -> D, Ab -> G, D -> C).
+const LOUNGE_CHORDS = [
+  [52, 55, 59, 62],
+  [55, 57, 60, 64],
+  [53, 57, 60, 64],
+  [53, 59, 62, 67],
 ];
+const LOUNGE_BASS = [
+  [36, 40, 43, 44],
+  [45, 43, 41, 40],
+  [38, 41, 43, 44],
+  [43, 41, 40, 38],
+];
+const LOUNGE_VIBES = [72, 74, 76, 79, 81, 84];
 
 // Payout motifs for winTier(): one rising bell run per tier (BIG, MEGA,
 // COLOSSAL) and the warm chord each run lands on.
@@ -61,10 +75,8 @@ export function createAudio() {
 
   let musicOn = false;
   let intensity = 0;
-  let nextPadAt = 0;
-  let nextArpAt = 0;
-  let chordIndex = 0;
-  let currentChord = CHORDS[0];
+  let nextBarAt = 0;
+  let musicBar = 0;
 
   // ---------------------------------------------------------------- lifecycle
 
@@ -231,9 +243,9 @@ export function createAudio() {
     });
   }
 
-  function bell(midi, gain, at = 0, decay = 0.6) {
+  function bell(midi, gain, at = 0, decay = 0.6, bus = sfxBus) {
     const hz = midiToHz(midi);
-    tone({ type: 'sine', hz, at, attack: 0.002, decay, gain });
+    tone({ type: 'sine', hz, at, attack: 0.002, decay, gain, bus });
     tone({
       type: 'sine',
       hz: hz * 2.01,
@@ -241,6 +253,7 @@ export function createAudio() {
       attack: 0.002,
       decay: decay * 0.55,
       gain: gain * 0.4,
+      bus,
     });
   }
 
@@ -463,10 +476,8 @@ export function createAudio() {
 
   function armMusic() {
     const t = ctx.currentTime;
-    nextPadAt = t + 0.1;
-    nextArpAt = t + 1.5;
-    chordIndex = 0;
-    currentChord = CHORDS[0];
+    nextBarAt = t + 0.08;
+    musicBar = 0;
     const gain = musicBus.gain;
     gain.cancelScheduledValues(t);
     gain.setValueAtTime(gain.value, t);
@@ -493,78 +504,84 @@ export function createAudio() {
     intensity = clamp01(Number(value) || 0);
   }
 
-  function schedulePad(at) {
-    const chord = CHORDS[chordIndex % CHORDS.length];
-    chordIndex++;
-    currentChord = chord;
+  function barPos(barAt, beat) {
+    return barAt + beat * BEAT;
+  }
 
-    const level = lerp(0.03, 0.05, intensity);
-    const duration = PAD_EVERY + 1.5;
+  // One swing bar of casino lounge: bass on every beat, piano comp on the
+  // Charleston hits (beat 1 and the swung "and" of 2), soft brushes and ride.
+  function scheduleBar(barAt, index) {
+    const chord = LOUNGE_CHORDS[index % LOUNGE_CHORDS.length];
+    const bass = LOUNGE_BASS[index % LOUNGE_BASS.length];
+    const level = lerp(0.82, 1.12, intensity);
 
-    chord.slice(0, 4).forEach((midi, i) => {
-      tone({
-        type: i % 2 === 0 ? 'triangle' : 'sine',
-        hz: midiToHz(midi),
-        at: at + i * 0.06,
-        attack: 1.8,
-        decay: duration - 1.8,
-        gain: level,
-        detune: (i - 1.5) * 3,
+    // Walking bass: triangle pluck with a sine sub underneath.
+    bass.forEach((midi, beat) => {
+      const at = barPos(barAt, beat);
+      const hz = midiToHz(midi);
+      tone({ type: 'triangle', hz, at, attack: 0.008, decay: 0.42, gain: 0.05 * level, bus: musicBus });
+      tone({ type: 'sine', hz, at, attack: 0.012, decay: 0.3, gain: 0.022 * level, bus: musicBus });
+    });
+
+    // Electric-piano stabs: beat 1 (longer) and the swung "and" of 2.
+    for (const beat of [0, 1 + 2 / 3]) {
+      const at = barPos(barAt, beat);
+      chord.forEach((midi, i) => {
+        tone({
+          type: i % 2 ? 'sine' : 'triangle',
+          hz: midiToHz(midi),
+          at: at + i * 0.006,
+          attack: 0.01,
+          decay: beat === 0 ? 0.58 : 0.36,
+          gain: (beat === 0 ? 0.019 : 0.015) * level,
+          detune: (i - 1.5) * 2,
+          bus: musicBus,
+        });
+      });
+    }
+
+    // Ride cymbal: the swung "ding, ding-a-ding" ride pattern.
+    const ride = [0, 2 / 3, 1, 1 + 2 / 3, 2, 2 + 2 / 3, 3, 3 + 2 / 3];
+    ride.forEach((beat, i) => {
+      noise({
+        at: barPos(barAt, beat),
+        duration: i % 2 === 0 ? 0.055 : 0.032,
+        gain: (i % 2 === 0 ? 0.016 : 0.009) * level,
+        type: 'highpass',
+        freq: 7000,
+        q: 0.6,
         bus: musicBus,
       });
     });
+    // Brushed snare on 2 and 4, soft kick on 1 and 3.
+    for (const beat of [1, 3]) {
+      noise({ at: barPos(barAt, beat), duration: 0.09, gain: 0.02 * level, type: 'bandpass', freq: 1900, q: 0.8, bus: musicBus });
+    }
+    for (const beat of [0, 2]) {
+      tone({ type: 'sine', hz: 110, glide: 48, at: barPos(barAt, beat), attack: 0.004, decay: 0.15, gain: 0.05 * level, bus: musicBus });
+    }
 
-    // Airy octave shimmer that appears as the combo climbs.
-    if (intensity > 0.25) {
-      tone({
-        type: 'sine',
-        hz: midiToHz(chord[2] + 24),
-        at: at + 1.2,
-        attack: 0.6,
-        decay: 2.4,
-        gain: 0.012 * intensity,
-        bus: musicBus,
-      });
+    // Vibraphone flourishes: sparse at rest, busier as the combo climbs.
+    const notes = intensity > 0.55 ? 3 : intensity > 0.2 ? 2 : 1;
+    for (let i = 0; i < notes; i += 1) {
+      if (Math.random() > lerp(0.5, 0.92, intensity)) continue;
+      if (index % 4 === 0 && i === 0) continue;
+      const beat = [0.5, 1 + 2 / 3, 2 + 2 / 3, 3 + 2 / 3][(i + index) % 4];
+      const midi = LOUNGE_VIBES[(Math.random() * LOUNGE_VIBES.length) | 0];
+      bell(midi, 0.016 + intensity * 0.014, barPos(barAt, beat), 0.55, musicBus);
     }
   }
 
-  function scheduleArp(at) {
-    const chance = lerp(0.42, 0.95, intensity);
-    if (Math.random() >= chance) return;
-
-    const octave = Math.random() < 0.25 + intensity * 0.55 ? 12 : 0;
-    const degree = PENTATONIC[(Math.random() * PENTATONIC.length) | 0];
-    const chordTone = currentChord[(Math.random() * currentChord.length) | 0] + 24;
-    const midi = (Math.random() < 0.5 ? 69 + degree : chordTone) + octave;
-
-    tone({
-      type: intensity > 0.6 ? 'triangle' : 'sine',
-      hz: midiToHz(midi),
-      at,
-      attack: 0.004,
-      decay: lerp(0.55, 0.18, intensity),
-      gain: lerp(0.016, 0.04, intensity),
-      bus: musicBus,
-    });
-  }
-
-  // Called every frame. dt is not needed: notes are scheduled against the
-  // audio clock with a short look-ahead, so the result is frame-rate agnostic.
+  // Called every frame. Bars are scheduled just ahead of the audio clock, so
+  // the loop stays in time regardless of frame rate.
   function update() {
     if (!ctx || !musicOn) return;
     const now = ctx.currentTime;
-    const horizon = now + 0.25;
-
-    if (nextPadAt < now) nextPadAt = now + 0.05;
-    if (nextArpAt < now) nextArpAt = now + 0.05;
-
-    while (nextPadAt < horizon) {
-      schedulePad(nextPadAt);
-      nextPadAt += PAD_EVERY;
-    }
-    while (nextArpAt < horizon) {
-      scheduleArp(nextArpAt);
-      nextArpAt += lerp(0.42, 0.11, intensity);
+    if (nextBarAt < now) nextBarAt = now + 0.05;
+    if (nextBarAt < now + 0.4) {
+      scheduleBar(nextBarAt, musicBar);
+      nextBarAt += BAR_LEN;
+      musicBar += 1;
     }
   }
 
