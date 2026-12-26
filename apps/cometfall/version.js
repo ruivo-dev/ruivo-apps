@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.19.0";
+export const VERSION = "0.20.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.20.0",
+    notes: [
+      "New cabinet HUD drawn in pixel art on the game canvas: chunky gold-and-red lacquer panels, a bitmap pixel font, pixel icons and segmented gauges that belong beside the table instead of floating DOM glass over it.",
+      "Desktop keeps score, wards, area, twist, boss bar and controls in a left column and pearls, jackpot meter, pot, combo/heat gauges, owned power-ups and updraft pips on the right; phones get a compact top strip and a bottom control deck. Nothing overlaps the playfield.",
+      "Score popups, pot/pearl/jackpot readouts and the controls hint are pixel-crisp now; mute/pause/updraft buttons and toasts match the cabinet style, and the HUD hides cleanly on menus.",
+    ],
+  },
   {
     version: "0.19.0",
     notes: [

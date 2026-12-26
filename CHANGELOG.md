@@ -107,6 +107,15 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.20.0 — 2026-12-26
+
+- Cabinet HUD redrawn on the game canvas in pixel art: bitmap 5x7 font,
+  gold/red lacquer panels with bulb corners, pixel icons, segmented combo/heat
+  and jackpot gauges, power-up chips, updraft pips, boss bar and twist plaque.
+- Side columns in landscape and a top strip + bottom deck on phones sit in the
+  letterbox margins, so the playfield is never covered. Pixel score popups,
+  restyled buttons and toasts, and the HUD hides on menus.
+
 ## Abyssfall 0.19.0 — 2026-12-26
 
 - Worlds save progress: six areas of five tables (Brass Lobby to Violet Pit),
