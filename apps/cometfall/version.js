@@ -1,8 +1,15 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.21.0";
+export const VERSION = "0.22.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.22.0",
+    notes: [
+      "Power-up draft rebuilt in the pixel cabinet style: gold/red plaque cards with square sigil frames, mono uppercase names, role tags and rarity labels.",
+      "Mobile draft fixed: the three choices are compact horizontal rows now, with a pixel heading, pot buttons and reroll. The whole draft fits one phone screen - no scrolling, no clipped header.",
+    ],
+  },
   {
     version: "0.21.0",
     notes: [

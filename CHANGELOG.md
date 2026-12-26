@@ -107,6 +107,13 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.22.0 — 2026-12-26
+
+- Power-up draft redesigned as pixel cabinet cards: lacquer plaque frames,
+  square sigil plates, mono uppercase titles, role tags and rarity labels.
+- Phone layout fixed: compact horizontal card rows, tighter pot and legend
+  controls, so header + all three cards + reroll fit one screen without scroll.
+
 ## Abyssfall 0.21.0 — 2026-12-26
 
 - New pixel-art title stage drawn on the game canvas: velvet curtains,
