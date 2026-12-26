@@ -2038,3 +2038,14 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
   0% { opacity: 0; transform: translateY(10px) scale(0.97); }
   100% { opacity: 1; transform: none; }
 }
+
+@media (max-width: 640px) {
+  .banner {
+    font-size: clamp(18px, 5.2vw, 30px);
+    max-width: 94vw;
+    white-space: normal;
+    line-height: 1.05;
+    top: 24%;
+  }
+  .banner small { font-size: 0.34em; letter-spacing: 0.24em; }
+}

@@ -13,7 +13,7 @@
  */
 
 import { BOARD, PEG_COLORS } from "./constants.js";
-import { createHud } from "./hud.js";
+import { createHud, hudMetrics } from "./hud.js";
 import { drawTitleScene } from "./titlescene.js";
 
 // World box the camera fits: the board plus the frame, launcher and drain.
@@ -245,11 +245,19 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.imageSmoothingEnabled = false;
     sprites.clear();
 
-    scale = Math.min(w / (VIEW.maxX - VIEW.minX), h / (VIEW.maxY - VIEW.minY));
-    cx = w / 2;
-    // Centre the world box vertically.
-    cy = h / 2 - ((VIEW.minY + VIEW.maxY) / 2) * scale;
     hudU = px >= 2 ? 1 : 2;
+    // Fit the board inside the space the cabinet HUD leaves free, so panels
+    // never sit on the launcher, the pegs or the drain.
+    const metrics = hudMetrics(w, h, hudU);
+    const padL = metrics.pad.left * hudU;
+    const padR = metrics.pad.right * hudU;
+    const padT = metrics.pad.top * hudU;
+    const padB = metrics.pad.bottom * hudU;
+    const availW = Math.max(48, w - padL - padR);
+    const availH = Math.max(48, h - padT - padB);
+    scale = Math.min(availW / (VIEW.maxX - VIEW.minX), availH / (VIEW.maxY - VIEW.minY));
+    cx = padL + availW / 2;
+    cy = padT + availH / 2 - ((VIEW.minY + VIEW.maxY) / 2) * scale;
 
     buildBackdrop();
   }
@@ -769,7 +777,7 @@ export function createView(canvas, { bloom = true } = {}) {
   // ------------------------------------------------------------ particles
 
   const parts = Array.from({ length: MAX_PARTICLES }, () => ({
-    x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 1, gravity: 0, drag: 0.96, color: 0xffffff,
+    x: 0, y: 0, vx: 0, vy: 0, life: 1, max: 1, size: 1, gravity: 0, drag: 0.96, color: 0xffffff,
   }));
   let cursor = 0;
 
@@ -1051,42 +1059,65 @@ export function createView(canvas, { bloom = true } = {}) {
 
   function drawLauncher() {
     const x = Math.round(artX(aim));
-    const y = Math.round(artY(BOARD.spawnY + 0.45));
-    const sway = Math.round(Math.sin(clock * 1.6) * 1);
-    // A stack of chips with a glinting dealer marker on top.
-    const chips = [0xff5a6e, 0x5ce1e6, 0xffcf4a];
-    for (let i = 0; i < chips.length; i += 1) {
-      const yy = y + 4 - i * 2;
-      ctx.fillStyle = rgba(chips[i], 0.92);
-      ctx.fillRect(x + sway - 3, yy, 7, 2);
-      ctx.fillStyle = rgba(0x0a0710, 0.55);
-      ctx.fillRect(x + sway - 2, yy, 1, 1);
-      ctx.fillRect(x + sway + 2, yy, 1, 1);
+    const bob = Math.round(Math.sin(clock * 2.2) * 1.2);
+    const y = Math.round(artY(BOARD.spawnY + 0.42)) + bob;
+    const ring = Math.max(4, Math.round(0.34 * scale));
+    // Warm halo so the dropper reads on every room colour.
+    halo(x, y, ring * 2.2, 0xffcf4a, 0.55);
+    // Dark backing ring and gold cradle ring.
+    ctx.lineWidth = Math.max(1, Math.round(scale * 0.09));
+    ctx.strokeStyle = rgba(0x1d0a10, 0.9);
+    ctx.beginPath();
+    ctx.arc(x, y, ring + 1, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = rgba(0xffcf4a, 0.98);
+    ctx.beginPath();
+    ctx.arc(x, y, ring, 0, Math.PI * 2);
+    ctx.stroke();
+    // Four gold clamps around the cradle.
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      ctx.fillStyle = rgba(0xfff0b0, 0.95);
+      ctx.fillRect(x + Math.round(dx * (ring + 2)) - 1, y + Math.round(dy * (ring + 2)) - 1, 3, 3);
     }
-    ctx.fillStyle = rgba(0xfff3d0);
-    ctx.fillRect(x + sway, y - 1, 1, 1);
+    // The next pearl, waiting in the cradle.
+    const pr = Math.max(3, Math.round(0.27 * scale));
+    const sp = bubbleSprite(pr, mix(skin, 0xffffff, 0.25), null);
+    ctx.drawImage(sp.canvas, x - pr - 1, y - pr - 1);
+    // A bold chevron pointing down into the table.
+    const cy2 = y + ring + 4;
+    ctx.fillStyle = rgba(0xffe28a, 0.92);
+    ctx.fillRect(x - 4, cy2, 9, 1);
+    ctx.fillRect(x - 3, cy2 + 1, 7, 1);
+    ctx.fillRect(x - 2, cy2 + 2, 5, 1);
+    ctx.fillRect(x - 1, cy2 + 3, 3, 1);
+    ctx.fillRect(x, cy2 + 4, 1, 1);
   }
 
   function drawAimArc() {
+    const x = Math.round(artX(aim));
     if (aiming) {
-      ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.25), 0.85);
-      for (let i = 1; i <= 14; i += 1) {
-        const t = i * 0.045;
-        const x = Math.round(artX(aim));
+      for (let i = 1; i <= 20; i += 1) {
+        const t = i * 0.042;
         const y = Math.round(artY(BOARD.spawnY - 0.35 - 1.6 * t - 8.75 * t * t));
-        const s = i < 5 ? 2 : 1;
-        ctx.fillRect(x, y, s, s);
+        if (y > h) break;
+        const s = i < 6 ? 3 : i < 12 ? 2 : 1;
+        const off = s >> 1;
+        ctx.fillStyle = rgba(0x1d0a10, 0.5);
+        ctx.fillRect(x - off + 1, y + 1, s, s);
+        ctx.fillStyle = rgba(mix(skin, 0xffffff, i < 10 ? 0.55 : 0.3), i < 15 ? 0.95 : 0.55);
+        ctx.fillRect(x - off, y, s, s);
       }
       return;
     }
-    // Mid-drop the aim line still steers the updraft: keep a faint column so
-    // the direction you are steering toward stays readable.
+    // Mid-drop the aim line still steers the updraft: keep a column of marks
+    // so the direction you are steering toward stays readable.
     if (!liveBalls.some((b) => b?.alive)) return;
-    const x = Math.round(artX(aim));
     const top = Math.round(artY(BOARD.spawnY - 0.4));
     const bottom = Math.round(artY(0.4));
-    ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.35), 0.38);
-    for (let y = top; y < bottom; y += 7) ctx.fillRect(x, y, 1, 2);
+    ctx.fillStyle = rgba(0x1d0a10, 0.45);
+    for (let y = top; y < bottom; y += 7) ctx.fillRect(x + 1, y + 1, 2, 3);
+    ctx.fillStyle = rgba(mix(skin, 0xffffff, 0.6), 0.6);
+    for (let y = top; y < bottom; y += 7) ctx.fillRect(x, y, 1, 3);
   }
 
   let liveBalls = [];
