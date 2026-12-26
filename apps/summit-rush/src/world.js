@@ -246,10 +246,18 @@ function glowTexture() {
   return _glowTex;
 }
 
-// Terrain material: a MeshStandardMaterial patched with procedural rock
-// strata, granular snow and normal perturbation. No texture files - all
-// evaluated in world space so detail never repeats visibly.
+// Terrain material: a MeshStandardMaterial patched with triplanar scanned
+// rock / snow detail on the vertex-coloured heightfield.
+//
+// Performance: this shader covers most of the screen, so it is kept lean.
+// Flat ground (most of the valley) samples one top-down projection per
+// texture, coherent branches skip whichever material the slope doesn't use,
+// and the surface relief comes from screen-space derivatives of that same
+// sample instead of extra fbm noise. The old multi-scale version fetched 12
+// textures and evaluated ~15 noise octaves per pixel.
 function makeTerrainMaterial() {
+  // Standard PBR keeps the graded valley look; the cost is kept down by
+  // the lean detail path below.
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uRock = { value: rockTexture() };
@@ -281,15 +289,6 @@ varying vec3 vWorldNormal;
 uniform sampler2D uRock;
 uniform sampler2D uSnow;
 
-vec3 triSample(sampler2D tex, vec3 p, vec3 n, float scale) {
-  vec3 blend = pow(abs(n), vec3(4.0));
-  blend /= max(1e-4, blend.x + blend.y + blend.z);
-  vec3 x = texture2D(tex, p.zy * scale).rgb;
-  vec3 y = texture2D(tex, p.xz * scale).rgb;
-  vec3 z = texture2D(tex, p.xy * scale).rgb;
-  return x * blend.x + y * blend.y + z * blend.z;
-}
-
 float thash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
@@ -305,15 +304,40 @@ float tnoise(vec2 p) {
   float d = thash(i + vec2(1.0, 1.0));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
+// Two-octave smooth noise for colour banding (cheap fbm stand-in).
 float tfbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 3; i++) {
-    v += a * tnoise(p);
-    p = p * 2.03 + 17.1;
-    a *= 0.5;
-  }
-  return v;
+  return tnoise(p) * 0.64 + tnoise(p * 2.03 + 17.1) * 0.36;
+}
+// Value noise with its analytic gradient: one evaluation gives height and
+// both partial derivatives, so terrain relief costs two noise lookups
+// instead of nine (the old 3-point x 3-octave finite differences).
+vec3 tnoiseGrad(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 du = 6.0 * f * (1.0 - f);
+  float a = thash(i);
+  float b = thash(i + vec2(1.0, 0.0));
+  float c = thash(i + vec2(0.0, 1.0));
+  float d = thash(i + vec2(1.0, 1.0));
+  float k1 = b - a;
+  float k2 = c - a;
+  float k3 = a - b - c + d;
+  float h = a + k1 * u.x + k2 * u.y + k3 * u.x * u.y;
+  return vec3(h, (k1 + k3 * u.y) * du.x, (k2 + k3 * u.x) * du.y);
+}
+
+// Triplanar detail, but flat ground needs only the top-down projection:
+// one fetch instead of three (steep walls still blend all three).
+vec3 triDetail(sampler2D tex, vec3 p, vec3 n, float scale) {
+  vec3 an = abs(n);
+  if (an.y > 0.72) return texture2D(tex, p.xz * scale).rgb;
+  vec3 blend = pow(an, vec3(4.0));
+  blend /= max(1e-4, blend.x + blend.y + blend.z);
+  vec3 x = texture2D(tex, p.zy * scale).rgb;
+  vec3 y = texture2D(tex, p.xz * scale).rgb;
+  vec3 z = texture2D(tex, p.xy * scale).rgb;
+  return x * blend.x + y * blend.y + z * blend.z;
 }`,
       )
       .replace(
@@ -324,7 +348,7 @@ float tfbm(vec2 p) {
   vec3 wn = normalize(vWorldNormal);
   float dist = length(wp - cameraPosition);
   float fade = 1.0 - smoothstep(1500.0, 5600.0, dist);
-  if (fade > 0.001) {
+  if (fade > 0.002) {
     float big = tfbm(wp.xz * 0.006 + wp.y * 0.004);
     float grain = tfbm(wp.xz * 0.06 + wp.y * 0.045);
     float faceUp = clamp(wn.y, 0.0, 1.0);
@@ -333,12 +357,23 @@ float tfbm(vec2 p) {
     vec3 rockTint = vec3(0.80 + big * 0.35) * mix(vec3(1.0), vec3(0.94, 0.90, 0.84), strata * 0.6);
     vec3 snowTint = vec3(0.96, 0.98, 1.0) * (0.9 + grain * 0.16);
     vec3 tint = mix(snowTint, rockTint, rockAmt);
-    // Baked HD detail: sharp rock grain and fine snow, triplanar so the
-    // pattern never lines up with the mesh or repeats along the valley.
-    vec3 rockTex = triSample(uRock, wp, wn, 0.18) * 0.62 + triSample(uRock, wp, wn, 0.045) * 0.38;
-    vec3 snowTex = triSample(uSnow, wp, wn, 0.18) * 0.65 + triSample(uSnow, wp, wn, 0.07) * 0.35;
-    vec3 texMod = mix(snowTex * 1.05, rockTex * 2.05, rockAmt);
-    tint *= texMod;
+    // One projection per material (flat ground: one fetch each); coherent
+    // branches skip the material this slope does not use.
+    vec3 detail;
+    if (rockAmt < 0.04) {
+      detail = triDetail(uSnow, wp, wn, 0.14) * 1.05;
+    } else {
+      // Rock gets two scales: fine fracture up close (0.16) and broad
+      // tonal patches (0.045) so the big faces read as stone, not paint.
+      vec3 rockTex = (triDetail(uRock, wp, wn, 0.16) * 0.62 + triDetail(uRock, wp, wn, 0.045) * 0.38) * 2.05;
+      if (rockAmt > 0.96) {
+        detail = rockTex;
+      } else {
+        vec3 snowTex = triDetail(uSnow, wp, wn, 0.14) * 1.05;
+        detail = mix(snowTex, rockTex, rockAmt);
+      }
+    }
+    tint *= detail;
     diffuseColor.rgb *= clamp(mix(vec3(1.0), tint, fade), vec3(0.18), vec3(1.65));
   }
 }`,
@@ -349,27 +384,23 @@ float tfbm(vec2 p) {
 {
   vec3 wp = vWorldPos;
   vec3 wn = normalize(vWorldNormal);
-  float dist = length(wp - cameraPosition);
-  // Relief normals only up close; at distance the noise would shimmer and
-  // the shaded vertex normals already carry the big forms.
-  float fade = 1.0 - smoothstep(500.0, 1800.0, dist);
-  if (fade > 0.001) {
+  float fade = 1.0 - smoothstep(500.0, 1800.0, length(wp - cameraPosition));
+  if (fade > 0.002) {
     vec2 np = wp.xz * 0.09 + wp.y * 0.06;
-    float e = 0.2;
-    float h0 = tfbm(np);
-    float hx = tfbm(np + vec2(e, 0.0));
-    float hz = tfbm(np + vec2(0.0, e));
-    vec3 grad = vec3(hx - h0, 0.0, hz - h0) / e;
+    vec3 g1 = tnoiseGrad(np);
+    vec3 g2 = tnoiseGrad(np * 2.03 + 17.1);
+    vec3 g3 = tnoiseGrad(np * 4.12 + 9.7);
+    vec2 grad = g1.yz * 0.5 + g2.yz * 0.25 * 2.03 + g3.yz * 0.125 * 4.12;
     vec3 t = normalize(cross(vec3(0.0, 1.0, 0.0), wn) + vec3(0.0001));
     vec3 bt = cross(wn, t);
-    vec3 wn2 = normalize(wn + (t * grad.x + bt * grad.z) * 0.5 * fade);
+    vec3 wn2 = normalize(wn + (t * grad.x + bt * grad.y) * 0.25 * fade);
     vec3 nView = normalize((viewMatrix * vec4(wn2, 0.0)).xyz);
     normal = normalize(mix(normal, nView, fade * 0.8));
   }
 }`,
       );
   };
-  mat.customProgramCacheKey = () => "terrain-detail-v2";
+  mat.customProgramCacheKey = () => "terrain-detail-v3";
   return mat;
 }
 

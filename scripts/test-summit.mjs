@@ -647,6 +647,55 @@ try {
     `stick pitch ${controls.stick.pitch} roll ${controls.stick.roll}, tuck ${controls.padTuck}, trick ${controls.padTrick}`,
   );
 
+  // ---- adaptive resolution resilience + sharper quality ladder
+  const quality = await page.evaluate(async () => {
+    const mod = await import(`${location.origin}/summit-rush/src/quality.js`);
+    const A = mod.AdaptiveResolution;
+    const changes = [];
+    const a = new A({ steps: [0.75, 1, 1.5, 2], startIndex: 1, window: 24, trimSlow: 4, dropCooldown: 100, raiseCooldown: 100 });
+    a.onChange = (r) => changes.push(r);
+    // Loading/world-build stall inside a grace period never drops.
+    a.hold(500, 1000);
+    for (let i = 0; i < 30; i++) a.sample(40, 1010 + i * 10);
+    const afterHold = { ratio: a.ratio, drops: a.drops };
+    // Three isolated hitches inside a borderline window are trimmed out:
+    // raw average would be 25.75 ms (drop), trimmed average is 18 ms (hold).
+    for (let i = 0; i < 24; i++) a.sample(i < 3 ? 80 : 18, 2000 + i * 20);
+    const afterTrim = { ratio: a.ratio, drops: a.drops };
+    // Sustained slow frames still cost exactly one step.
+    for (let i = 0; i < 24; i++) a.sample(24, 4000 + i * 30);
+    const afterSlow = { ratio: a.ratio, drops: a.drops };
+    // Sustained fast frames climb back up after the cooldown.
+    for (let i = 0; i < 24; i++) a.sample(12, 6000 + i * 12);
+    const afterFast = { ratio: a.ratio, raises: a.raises };
+    const sr = window.__summitRush;
+    return {
+      afterHold,
+      afterTrim,
+      afterSlow,
+      afterFast,
+      steps: sr.quality.steps,
+      ratio: sr.quality.ratio,
+      startIndex: sr.quality.index,
+      antialias: sr.composer.renderer.getContext().getContextAttributes().antialias,
+      canvas: [sr.composer.renderer.domElement.width, sr.composer.renderer.domElement.height],
+    };
+  });
+  check(
+    "adaptive resolution ignores hitches and loading stalls",
+    quality.afterHold.ratio === 1 && quality.afterHold.drops === 0 &&
+      quality.afterTrim.ratio === 1 && quality.afterTrim.drops === 0 &&
+      quality.afterSlow.ratio === 0.75 && quality.afterSlow.drops === 1 &&
+      quality.afterFast.ratio === 1 && quality.afterFast.raises === 1,
+    `hold ${quality.afterHold.ratio}, trim ${quality.afterTrim.ratio}, slow ${quality.afterSlow.ratio}, fast ${quality.afterFast.ratio}`,
+  );
+  check(
+    "quality ladder adds sharper steps and drops redundant default MSAA",
+    quality.steps.join(",") === "0.6,0.75,0.9,1" && quality.steps.includes(0.9) &&
+      quality.antialias === false,
+    `steps ${quality.steps.join(",")}, canvas ${quality.canvas.join("x")}, antialias ${quality.antialias}`,
+  );
+
   check("no console errors", errors.length === 0, errors.slice(0, 3).join(" | "));
   if (shots && results.some((r) => !r.ok)) await page.screenshot({ path: "summit-test-failure.png" });
 } catch (e) {
