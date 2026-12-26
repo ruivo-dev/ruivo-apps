@@ -14,6 +14,7 @@
 
 import { BOARD, PEG_COLORS } from "./constants.js";
 import { createHud } from "./hud.js";
+import { drawTitleScene } from "./titlescene.js";
 
 // World box the camera fits: the board plus the frame, launcher and drain.
 const VIEW = { minX: -5.6, maxX: 5.6, minY: -8.6, maxY: 8.2 };
@@ -137,6 +138,8 @@ export function createView(canvas, { bloom = true } = {}) {
   let cy = 0;
 
   let bloomEnabled = bloom;
+  let titleMode = false;
+  function setTitleMode(on) { titleMode = Boolean(on); }
   let fever = false;
   function setFever(on) { fever = Boolean(on); }
   let pixelated = true;
@@ -1277,6 +1280,10 @@ export function createView(canvas, { bloom = true } = {}) {
   function render(dt, balls) {
     time += dt;
     clock = time;
+    if (titleMode) {
+      drawTitleScene(ctx, { w, h, time, px, calm: reduceMotion });
+      return;
+    }
     liveBalls = balls ?? [];
     syncPegs(dt);
     for (const ball of balls ?? []) trail(ball);
@@ -1375,6 +1382,6 @@ export function createView(canvas, { bloom = true } = {}) {
     setStage, syncPegs, setBalls, trail, burst, ring, coinShower, shake, punch, flash,
     setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose,
     setBloom, setPixel, setReducedMotion, setSkin, setFever,
-    setHUD, popup, setHudVisible,
+    setHUD, popup, setHudVisible, setTitleMode,
   };
 }

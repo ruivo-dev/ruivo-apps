@@ -140,6 +140,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function resetRun({ daily = false, seed, date = null, world } = {}) {
     state.mode = "aim";
+    view.setTitleMode(false);
     const unlocked = Math.max(1, Math.min(WORLDS.length, save.worldUnlocked ?? 1));
     const startWorld = daily ? 1 : Math.max(1, Math.min(unlocked, Math.round(world ?? save.world ?? 1) || 1));
     state.world = startWorld;
@@ -853,6 +854,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.mode = "title";
     state.balls = [];
     view.setAiming(false);
+    view.setTitleMode(true);
     showcase();
     ui.showTitle(save);
     audio.stopMusic();

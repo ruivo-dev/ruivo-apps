@@ -41,6 +41,8 @@ main.js             boot, input, frame loop
 game.js             run state machine, scoring, stage flow
 view.js             2D canvas pixel renderer (world + effects)
 hud.js              pixel-art cabinet HUD (bitmap font, panels, gauges, popups)
+titlescene.js       animated pixel-art casino stage behind the title screen
+slotart.js          16x16 slot reel symbols shared by the slot and title
 sim.js              2D physics on the board plane
 stage.js            seeded stage / pattern / boss generation
 anomalies.js        per-stage rule twists
