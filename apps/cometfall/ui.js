@@ -239,11 +239,26 @@ export function createUI() {
   let lastFocus = null;
   let logBack = null;
   let shownScore = 0;
+  let hudSink = null;
+  let playChrome = false;
+  let screenOpen = false;
+
+  function setHudSink(sink) {
+    hudSink = sink;
+    refreshHudChrome();
+  }
+
+  function refreshHudChrome() {
+    hudSink?.visible?.(Boolean(playChrome && !screenOpen));
+  }
 
   function openScreen(id) {
     for (const s of SCREENS) $(s)?.classList.toggle("open", s === id);
     const screen = id ? $(id) : null;
     const covering = Boolean(screen);
+    screenOpen = covering;
+    refs.ui?.classList.toggle("screen-open", covering);
+    refreshHudChrome();
     // Keep the HUD out of the tab order while a dialog is up.
     for (const el of [refs.hud, refs.sideRail, refs.bottomBar, refs.bossBar]) {
       if (el) el.inert = covering;
@@ -264,6 +279,8 @@ export function createUI() {
   }
 
   function setPlayChrome(visible) {
+    playChrome = Boolean(visible);
+    refreshHudChrome();
     for (const el of [refs.hud, refs.sideRail, refs.bottomBar]) {
       el?.classList.toggle("hidden", !visible);
     }
@@ -271,6 +288,7 @@ export function createUI() {
   }
 
   function setHUD(s) {
+    hudSink?.hud?.(s);
     // Casino payout meter: the number rolls up instead of jumping.
     if (s.score !== last.score) last.score = s.score;
     if (shownScore !== last.score) {
@@ -504,6 +522,10 @@ export function createUI() {
   }
 
   function popup(text, x, y, cls = "") {
+    if (hudSink?.popup) {
+      hudSink.popup(text, x, y, cls);
+      return;
+    }
     if (refs.popups.childElementCount > 24) return;
     const node = document.createElement("span");
     node.className = `popup ${cls}`;
@@ -793,7 +815,7 @@ export function createUI() {
   ["cherry", "bell", "seven"].forEach((art, i) => drawSlotArt($(`slot-${i}`), art));
 
   return {
-    refs, bind, setHUD, banner, spinSlot, jackpot, toast, popup, setHint, setMuted, setPlayChrome,
+    refs, bind, setHUD, setHudSink, banner, spinSlot, jackpot, toast, popup, setHint, setMuted, setPlayChrome,
     showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, openScreen, closeScreens,
   };
 }

@@ -188,7 +188,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     audio.startMusic();
     audio.setIntensity(0.15);
     startStage();
-    if (state.tutorial) ui.toast("Move to aim · release to drop · N for an updraft", 4200);
+    if (state.tutorial) ui.toast("Drag to aim · release to drop · N = updraft", 4200);
     if (headStart > 0) {
       const area = worldForStage(state.stageIndex);
       ui.toast(`World ${area.id} · ${area.name} · head start: ${headStart} power-ups`, 3400);

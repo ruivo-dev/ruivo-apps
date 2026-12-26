@@ -20,6 +20,11 @@ function boot() {
   const ui = createUI();
   const audio = createAudio();
   const view = createView(canvas, { bloom: save.settings.bloom });
+  ui.setHudSink({
+    hud: (s) => view.setHUD(s),
+    popup: (text, x, y, cls) => view.popup(text, x, y, cls),
+    visible: (on) => view.setHudVisible(on),
+  });
   const game = createGame({ view, ui, audio, save, onSave: () => persist(save) });
 
   function unlock() {

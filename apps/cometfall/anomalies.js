@@ -15,7 +15,7 @@ export const ANOMALIES = [
   {
     id: "crystal-bloom",
     name: "Chip flood",
-    chip: "✧ crystals ×2",
+    chip: "CRYSTALS X2",
     hint: "Crystals double. Feed the jackpot.",
     weight: 3,
     minStage: 2,
@@ -25,7 +25,7 @@ export const ANOMALIES = [
   {
     id: "comet-rain",
     name: "Hot roll",
-    chip: "☄ +2 pearls",
+    chip: "+2 PEARLS",
     hint: "Two extra pearls. Spend them well.",
     weight: 3,
     minStage: 2,
@@ -35,7 +35,7 @@ export const ANOMALIES = [
   {
     id: "ward-surge",
     name: "Ward surge",
-    chip: "✦ wards +1 hp · +1 pearl",
+    chip: "WARDS +1 HP",
     hint: "Tougher wards, one pearl back.",
     weight: 2,
     minStage: 3,
@@ -46,7 +46,7 @@ export const ANOMALIES = [
   {
     id: "hollow-vault",
     name: "Thin table",
-    chip: "◌ thin table · +1 updraft",
+    chip: "SPARSE +1 UPDRAFT",
     hint: "Fewer pegs, one extra updraft.",
     weight: 2,
     minStage: 3,
@@ -57,7 +57,7 @@ export const ANOMALIES = [
   {
     id: "dense-vault",
     name: "Crowded table",
-    chip: "▦ crowded table",
+    chip: "DENSE TABLE",
     hint: "A crowded board: more hits per drop.",
     weight: 2,
     minStage: 4,
@@ -67,7 +67,7 @@ export const ANOMALIES = [
   {
     id: "twin-moons",
     name: "Double deal",
-    chip: "⚭ every drop splits",
+    chip: "TWIN DROPS",
     hint: "Every drop is two pearls.",
     weight: 2,
     minStage: 4,

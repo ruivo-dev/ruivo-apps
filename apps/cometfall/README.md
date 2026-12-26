@@ -40,6 +40,7 @@ styles.css          HUD, screens, cards, responsive layout
 main.js             boot, input, frame loop
 game.js             run state machine, scoring, stage flow
 view.js             2D canvas pixel renderer (world + effects)
+hud.js              pixel-art cabinet HUD (bitmap font, panels, gauges, popups)
 sim.js              2D physics on the board plane
 stage.js            seeded stage / pattern / boss generation
 anomalies.js        per-stage rule twists
