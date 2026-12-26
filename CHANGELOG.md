@@ -107,6 +107,15 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.23.0 — 2026-12-26
+
+- Board fits the free area between HUD margins on all viewports (shared
+  hudMetrics), so HUD panels never hide the launcher, top pegs, Twist row or
+  controls on real phones.
+- Redrawn launcher cradle + brighter aim arc; slimmer mobile strips; Twist in
+  its own row; compact landscape pips; wrapping mobile banners.
+- Fixed stray origin particle square in the first second of a run.
+
 ## Abyssfall 0.22.0 — 2026-12-26
 
 - Power-up draft redesigned as pixel cabinet cards: lacquer plaque frames,

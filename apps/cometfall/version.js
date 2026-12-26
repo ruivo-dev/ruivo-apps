@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.22.0";
+export const VERSION = "0.23.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.23.0",
+    notes: [
+      "The board now fits inside the cabinet HUD margins on every screen, so the HUD never covers the launcher, the top pegs, the Twist row or the controls - including on shorter phone viewports.",
+      "New pearl launcher: a gold cradle ring with a waiting pearl, clamps, halo and a chevron pointing at the board, plus a brighter, chunkier aim arc.",
+      "Mobile polish: slimmer top strips, Twist in its own row, bottom deck clear of the Updraft button, landscape pips beside the button, and stage banners wrap instead of clipping.",
+      "Fixed a stray white square at the board centre (unused particle slots were drawn at the origin for the first second).",
+    ],
+  },
   {
     version: "0.22.0",
     notes: [
