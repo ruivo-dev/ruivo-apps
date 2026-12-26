@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.18.0";
+export const VERSION = "0.19.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.19.0",
+    notes: [
+      "Worlds: six saved areas of five tables each (Brass Lobby to Violet Pit), one room theme per area and a boss on table 5. Clear a boss to unlock the next area as a starting point - the title screen lets you switch areas, with a head start of 5 power-ups per area skipped.",
+      "Jackpot is clearer and rarer: the HUD shows JACKPOT % and POT, hits pop '+N%' at the source (crystals, wards, boss breaks, Lucky 7s), and the meter takes about three times longer to fill. The takeover names your payout.",
+      "Clearer menus: Choose a power-up shows rarity legend, role tags, owned/next stacks and pot bank-or-ride advice; the Chip Cage lists Now to Next effect per perk; the how-to explains every system.",
+      "New casino lounge soundtrack: a swing-time loop with walking bass, off-beat electric piano, brushed drums and vibraphone flourishes that grow with your combo.",
+    ],
+  },
   {
     version: "0.18.0",
     notes: [

@@ -107,6 +107,20 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.19.0 — 2026-12-26
+
+- Worlds save progress: six areas of five tables (Brass Lobby to Violet Pit),
+  one room theme per area, boss at table 5. Clearing a boss unlocks and selects
+  the next area; the title screen cycles unlocked areas, and starting later
+  grants a head start of 5 power-ups per area skipped.
+- Jackpot: the HUD shows JACKPOT percentage and POT labels, charges pop
+  "+N%" at their source, fill rate is roughly three times slower, and the
+  takeover names the payout.
+- Menus: power-up cards show rarity legend, role tags, stack counts and pot
+  advice; Chip Cage perks show Now to Next; how-to rewritten.
+- Music: a new swing lounge loop (walking bass, off-beat piano, brushes,
+  vibraphone) that builds with combo.
+
 ## Abyssfall 0.18.0 — 2026-12-25
 
 - Fixed clipped-gradient headlines ("force", the Abyssfall logo, JACKPOT)
