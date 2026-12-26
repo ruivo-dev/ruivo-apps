@@ -28,7 +28,7 @@ export function comboTier(mult) {
  */
 export const BOUNTIES = [
   {
-    id: "pearls",
+    id: "cherry",
     art: "cherry",
     name: "Cherry",
     label: () => "Cherry · +2 pearls",
@@ -36,7 +36,7 @@ export const BOUNTIES = [
     apply: (s) => { s.comets += 2; },
   },
   {
-    id: "score",
+    id: "bell",
     art: "bell",
     name: "Bell",
     label: (stage) => `Bell · +${(1000 + stage * 250).toLocaleString("en-US")} score`,
@@ -44,40 +44,40 @@ export const BOUNTIES = [
     apply: (s, stage) => { s.score += 1000 + stage * 250; },
   },
   {
-    id: "heat",
+    id: "lemon",
     art: "lemon",
     name: "Lemon",
-    label: () => "Lemon · heat +45",
+    label: () => "Lemon · +1 updraft",
     weight: 14,
-    apply: (s) => { s.heat = Math.min(100, s.heat + 45); },
+    apply: (s) => { s.nudges += 1; },
   },
   {
-    id: "luck",
+    id: "clover",
     art: "clover",
     name: "Clover",
-    label: () => "Clover · draft luck +1",
+    label: () => "Clover · +1 pearl",
     weight: 12,
-    apply: (s) => { s.bountyLuck += 1; },
+    apply: (s) => { s.comets += 1; },
   },
   {
-    id: "pot",
+    id: "diamond",
     art: "diamond",
     name: "Diamond",
-    label: () => "Diamond · pot +250",
+    label: () => "Diamond · jackpot +15%",
     weight: 10,
-    apply: (s) => { s.pot += 250; },
+    apply: (s) => { s.jackpot = Math.min(100, (s.jackpot ?? 0) + 15); },
   },
   {
-    id: "nudge",
+    id: "bar",
     art: "bar",
     name: "BAR",
-    label: () => "BAR · +1 nudge cap",
+    label: () => "BAR · +1 updraft per stage",
     weight: 9,
     apply: (s) => { s.mods.nudgeMax += 1; s.nudges += 1; },
   },
 ];
 
-/** The rare jackpot symbol: any pair of it feeds the meter and the pot. */
+/** The rare jackpot symbol: any pair of it feeds the jackpot meter. */
 export const SLOT_JACKPOT = { id: "jackpot", art: "seven", name: "Lucky 7", weight: 4 };
 
 /** Jackpot meter charge from a Lucky 7 line (pair = once, triple = ×3). */

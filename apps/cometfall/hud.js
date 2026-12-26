@@ -383,7 +383,7 @@ function setHUD(s) {
   if (hud) {
     if (s.jackpot > hud.jackpot + 0.01) jpFlash = 1;
     if (s.mult > hud.mult + 0.01) multPop = 1;
-    if (s.hot > 0 && hud.hot <= 0) hotFlash = 1;
+    if (s.fever && !hud.fever) hotFlash = 1;
   } else {
     shownScore = s.score;
   }
@@ -520,11 +520,6 @@ function drawMarqueePanel(ctx, x, y, w, h) {
     drawText(ctx, "JACKPOT", cx + 12, y + 20, { color: COL.gold });
     drawText(ctx, `${Math.round(hud.jackpot ?? 0)}%`, rx, y + 20, { color: (hud.jackpot ?? 0) >= 100 ? COL.goldHot : COL.cyan, align: "right" });
     gauge(ctx, cx, y + 31, cw, 4, (hud.jackpot ?? 0) / 100, 10, COL.cyan, { flash: jpFlash });
-    ctx.fillStyle = "rgba(255, 207, 74, 0.22)";
-    ctx.fillRect(cx, y + 38, cw, 1);
-    ctx.drawImage(sp.coin, cx, y + 41);
-    drawText(ctx, "POT", cx + 12, y + 42, { color: COL.gold });
-    drawNumber(ctx, hud.pot ?? 0, rx, y + 42, cw - 30, { color: COL.gold, scale: 1, align: "right" });
     return;
   }
   frame(ctx, x, y, w, h, { border: jpFlash > 0.2 || (hud.jackpot ?? 0) >= 100 ? COL.cyan : COL.gold });
@@ -553,60 +548,42 @@ function drawMarqueePanel(ctx, x, y, w, h) {
     shadow: COL.inkDark,
   });
   gauge(ctx, cx, y + 41, cw, 6, (hud.jackpot ?? 0) / 100, 10, COL.cyan, { flash: jpFlash });
-  ctx.fillStyle = "rgba(255, 207, 74, 0.22)";
-  ctx.fillRect(cx, y + 53, cw, 1);
-  // Pot.
-  ctx.drawImage(sp.coin, cx, y + 58);
-  drawText(ctx, "POT", cx + 13, y + 60, { color: COL.gold });
-  drawNumber(ctx, hud.pot ?? 0, rx, y + 56, cw - 36, { color: COL.gold, scale: 2, align: "right", shadow: COL.inkDark });
   void h;
 }
 
 function drawComboPanel(ctx, x, y, w, h) {
-  const hot = (hud.hot ?? 0) > 0;
-  const border = hot ? COL.goldHot : COL.gold;
-  frame(ctx, x, y, w, h, { border });
+  const fever = Boolean(hud.fever);
+  frame(ctx, x, y, w, h, { border: fever ? COL.goldHot : COL.gold });
   const cx = x + 6;
   const cw = w - 12;
   const rx = x + w - 6;
   const mult = hud.mult ?? 1;
-  if (h < 70) {
+  if (h < 50) {
     drawText(ctx, `X${Number(mult.toFixed(1))}`, cx, y + 4, {
-      color: hot || multPop > 0.35 ? COL.goldHot : COL.ink,
+      color: fever || multPop > 0.35 ? COL.goldHot : COL.ink,
       scale: 2,
       shadow: COL.inkDark,
       maxWidth: cw * 0.64,
     });
-    const tierC = hot ? `HOT ${Math.ceil(hud.hot)}S` : hud.tier || "COMBO";
-    drawText(ctx, tierC, rx, y + 6, { color: hot ? COL.goldHot : COL.gold, align: "right", maxWidth: cw * 0.36 });
-    drawText(ctx, "COMBO", cx, y + 21, { color: COL.muted });
-    gauge(ctx, cx + 38, y + 22, cw - 38, 4, hud.comboFill ?? 0, 4, COL.gold);
-    drawText(ctx, hot ? "HOT" : "HEAT", cx, y + 30, { color: hot ? COL.goldHot : COL.muted });
-    gauge(ctx, cx + 38, y + 31, cw - 38, 4, hot ? 1 : (hud.heat ?? 0) / 100, 10, hot ? COL.goldHot : COL.gold, {
-      flash: hot ? 0.5 + 0.5 * Math.sin(clock * 8) : hotFlash,
-    });
+    drawText(ctx, hud.tier || "COMBO", rx, y + 6, { color: fever ? COL.goldHot : COL.gold, align: "right", maxWidth: cw * 0.36 });
+    drawText(ctx, "COMBO", cx, y + 19, { color: COL.muted });
+    gauge(ctx, cx + 46, y + 20, cw - 46, 4, hud.comboFill ?? 0, 4, fever ? COL.goldHot : COL.gold);
     return;
   }
   const flashing = multPop > 0.35;
   drawText(ctx, `X${Number(mult.toFixed(1))}`, cx, y + 7, {
-    color: hot ? COL.goldHot : flashing ? COL.goldHot : COL.ink,
+    color: fever || flashing ? COL.goldHot : COL.ink,
     scale: 3,
     shadow: COL.inkDark,
     maxWidth: cw * 0.58,
   });
-  const tier = hot ? `HOT X2 ${Math.ceil(hud.hot)}S` : hud.tier || "COMBO";
-  drawText(ctx, tier, rx, y + 9, {
-    color: hot ? COL.goldHot : COL.gold,
+  drawText(ctx, hud.tier || "COMBO", rx, y + 9, {
+    color: fever ? COL.goldHot : COL.gold,
     align: "right",
     maxWidth: cw * 0.42,
   });
   drawText(ctx, "COMBO", cx, y + 34, { color: COL.muted });
-  gauge(ctx, cx, y + 45, cw, 5, hud.comboFill ?? 0, 4, COL.gold);
-  drawText(ctx, hot ? "HOT STREAK" : "HEAT", cx, y + 56, { color: hot ? COL.goldHot : COL.muted });
-  const heatFrac = hot ? 1 : (hud.heat ?? 0) / 100;
-  gauge(ctx, cx, y + 67, cw, 5, heatFrac, 10, hot ? COL.goldHot : COL.gold, {
-    flash: hot ? 0.5 + 0.5 * Math.sin(clock * 8) : hotFlash,
-  });
+  gauge(ctx, cx, y + 45, cw, 5, hud.comboFill ?? 0, 4, fever ? COL.goldHot : COL.gold);
   void h;
 }
 
@@ -692,10 +669,10 @@ function drawSide(ctx, Lw, Lh, board) {
 
   // Right column: markers, combo, power-ups, updraft pips.
   let ry = compact ? 30 : 36;
-  const marqueeH = compact ? 58 : 80;
+  const marqueeH = compact ? 44 : 56;
   drawMarqueePanel(ctx, rightX, ry, rightW, marqueeH);
   ry += marqueeH + gap;
-  const comboH = compact ? 40 : 80;
+  const comboH = compact ? 30 : 60;
   drawComboPanel(ctx, rightX, ry, rightW, comboH);
   ry += comboH + gap;
   const upH = compact ? 30 : 34;
@@ -745,19 +722,17 @@ function drawStacked(ctx, Lw, Lh, board) {
   // --- Slim info line: stage or boss, combo when it matters, twist when idle.
   const y2 = y1 + h1 + 2;
   const h2 = 13;
-  const hot = (hud.hot ?? 0) > 0;
+  const fever = Boolean(hud.fever);
   const mult = hud.mult ?? 1;
-  const comboOn = hot || mult > 1.001;
+  const comboOn = fever || mult > 1.001;
   const bossOn = (hud.boss ?? 0) > 0 && Boolean(hud.bossName);
-  const border = hot ? COL.goldHot : bossOn ? COL.red : COL.gold;
+  const border = fever ? COL.goldHot : bossOn ? COL.red : COL.gold;
   frame(ctx, P, y2, Lw - P * 2, h2, { border });
   const lx = P + 5;
   const rx = Lw - P - 5;
   const innerW = rx - lx;
 
-  const comboText = hot
-    ? `HOT X2 ${Math.ceil(hud.hot)}S`
-    : `X${Number(mult.toFixed(1))}${hud.tier ? ` ${hud.tier}` : ""}`;
+  const comboText = `X${Number(mult.toFixed(1))}${hud.tier ? ` ${hud.tier}` : ""}`;
   const comboW = comboOn ? measure(comboText, 1, 1) : 0;
 
   if (bossOn) {
@@ -786,7 +761,7 @@ function drawStacked(ctx, Lw, Lh, board) {
   }
   if (comboOn) {
     drawText(ctx, comboText, rx, y2 + 3, {
-      color: hot || multPop > 0.35 ? COL.goldHot : COL.gold,
+      color: fever || multPop > 0.35 ? COL.goldHot : COL.gold,
       align: "right",
       maxWidth: Math.max(30, comboW + 2),
     });

@@ -258,20 +258,21 @@ if (opts.stage) {
     process.exit(errors.length ? 1 : 0);
   }
   if (opts.hot) {
-    // A full heat meter must start the double-payout window and show in the HUD.
+    // Combo x3+ turns on fever: a visual-only HUD glow, not a second meter.
     await page.click("#play-btn");
     await page.waitForTimeout(1500);
     await page.evaluate(() => window.cometfall.game.debugHot());
     await page.waitForTimeout(500);
     const hot = await page.evaluate(() => ({
-      hot: window.cometfall.game.state.hot,
+      mult: window.cometfall.game.state.mult,
+      fever: window.cometfall.game.state.mult >= 3,
       label: document.getElementById("combo-label").textContent,
       hotClass: document.getElementById("combo-wrap").classList.contains("hot"),
     }));
-    await shot("hot-streak");
+    await shot("fever");
     console.log(JSON.stringify({ hot }, null, 2));
-    if (!(hot.hot > 0)) errors.push("hot streak did not start");
-    if (!hot.hotClass || !/HOT/.test(hot.label)) errors.push("hot streak HUD missing");
+    if (!(hot.mult >= 3)) errors.push("fever multiplier did not reach x3");
+    if (!hot.hotClass || !/HOT/.test(hot.label)) errors.push("fever HUD missing");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();
@@ -317,7 +318,12 @@ if (opts.stage) {
       g.state.gatePhase = 0;
       g.state.gateCatches = 2;
       g.state.balls = [{ x: 0, y: -8.4, vx: 0, vy: -4, r: 0.18, alive: true, age: 3, stuck: 0, nearDrain: true }];
-      await new Promise((r) => setTimeout(r, 500));
+      // Software WebGL can render at a few fps, so wait for the drain frame
+      // instead of assuming 500ms is enough for one tick.
+      const deadline = performance.now() + 8000;
+      while (performance.now() < deadline && g.state.gateCatches === 2) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
       return { before, after: g.state.comets, catches: g.state.gateCatches, mode: g.state.mode };
     });
     await shot("gate-catch");

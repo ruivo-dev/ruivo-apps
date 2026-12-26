@@ -340,22 +340,24 @@ test("the combo ladder descends and every bounty pays its declared effect", () =
     assert.ok(COMBO_TIERS[i - 1].at > COMBO_TIERS[i].at, "the ladder runs brightest first");
   }
 
-  const run = () => ({ comets: 0, score: 0, heat: 0, pot: 0, nudges: 0, bountyLuck: 0, mods: { nudgeMax: 0 } });
+  const run = () => ({ comets: 0, score: 0, jackpot: 0, nudges: 0, mods: { nudgeMax: 0 } });
   const byId = (id) => BOUNTIES.find((b) => b.id === id);
   const s = run();
-  byId("pearls").apply(s, 3);
+  byId("cherry").apply(s, 3);
   assert.equal(s.comets, 2);
-  byId("score").apply(s, 3);
+  byId("bell").apply(s, 3);
   assert.equal(s.score, 1750);
-  byId("heat").apply(s, 3);
-  assert.equal(s.heat, 45);
-  byId("luck").apply(s, 3);
-  assert.equal(s.bountyLuck, 1);
-  byId("pot").apply(s, 3);
-  assert.equal(s.pot, 250);
-  byId("nudge").apply(s, 3);
-  assert.equal(s.mods.nudgeMax, 1);
+  byId("lemon").apply(s, 3);
   assert.equal(s.nudges, 1);
+  byId("clover").apply(s, 3);
+  assert.equal(s.comets, 3);
+  byId("diamond").apply(s, 3);
+  assert.equal(s.jackpot, 15);
+  byId("bar").apply(s, 3);
+  assert.equal(s.mods.nudgeMax, 1);
+  assert.equal(s.nudges, 2);
+  // The slot has no pot or heat table any more: every bounty maps to scoring.
+  assert.deepEqual(BOUNTIES.map((b) => b.id), ["cherry", "bell", "lemon", "clover", "diamond", "bar"]);
 
   // The stage slot only shows table symbols, and its match count is real.
   const seen = new Set();

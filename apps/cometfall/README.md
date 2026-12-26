@@ -22,8 +22,9 @@ in the pause screen.
 ## Loop
 
 1. Drop a pearl onto the table.
-2. Peg hits build the combo multiplier; crystals charge the jackpot pot;
-   wards are the stage objective.
+2. Peg hits build one combo multiplier; crystals, wards and bosses charge
+   the jackpot meter; wards are the stage objective. At x3+ the cabinet
+   glows with fever (visual only).
 3. Clear every ward to finish the table, spin the stage slot for a payout,
    then pick 1 of 3 power-ups (or reel again for a pearl). Power-ups stack for
    the run.
@@ -120,7 +121,7 @@ NODE_PATH=/path/to/node_modules node scripts/cometfall-qa.mjs --drops 4 --smart 
 
 Useful QA flags: `--stage N`, `--anomaly ID`, `--drops N`, `--smart`,
 `--fast`, `--mobile`, `--flow-only`, `--daily`, `--gate`, `--win`, `--reroll`,
-`--hot`. Screenshots land in `/tmp/opencode/cometfall-qa`.
+`--hot` (fever HUD at x3+). Screenshots land in `/tmp/opencode/cometfall-qa`.
 
 ## Backlog
 

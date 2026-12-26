@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.26.0";
+export const VERSION = "0.27.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.27.0",
+    notes: [
+      "Simpler run: removed the Pot and Bank-or-Ride bet, and removed the separate Heat / Hot Streak meter. Score is now just Score, one Combo multiplier and the Jackpot meter.",
+      "Jackpot pays straight into your score when it hits 100%. Combo x3 or higher (16 hits) lights up fever as a pure visual glow - no second meter to watch.",
+      "Slot symbols all feed the run: Cherry +2 pearls, Bell score, Lemon updraft, Clover pearl, Diamond +15% jackpot, BAR +1 updraft cap, Lucky 7 +12% jackpot (x3 on triple).",
+      "Less text: draft cards are icon, name, tag and pips (effects moved to tooltips); How to play cut to six short plaques; leftover rarity labels and pot/heat wording removed from the HUD and menus.",
+    ],
+  },
   {
     version: "0.26.0",
     notes: [

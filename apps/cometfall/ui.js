@@ -31,12 +31,10 @@ export function createUI() {
     comboFill: $("combo-fill"),
     comboMult: $("combo-mult"),
     comboLabel: $("combo-label"),
-    heatFill: $("heat-fill"),
     comets: $("comets"),
     jackpot: $("jackpot"),
     jackpotFill: $("jackpot-fill"),
     jackpotPct: $("jackpot-pct"),
-    pot: $("pot"),
     nudges: $("nudges"),
     nudgeCount: $("nudge-count"),
     nudgeBtn: $("nudge-btn"),
@@ -54,7 +52,6 @@ export function createUI() {
     sideRail: document.querySelector(".side-rail"),
     bottomBar: document.querySelector(".bottom-bar"),
     anomalyChip: $("anomaly-chip"),
-    hotSign: $("hot-sign"),
     hotVignette: $("hot-vignette"),
     uiRoot: $("ui"),
   };
@@ -156,20 +153,15 @@ export function createUI() {
       last.comboLive = s.combo > 0;
       refs.comboWrap.classList.toggle("live", s.combo > 0);
     }
-    if (s.heat !== last.heat || (s.hot > 0) !== last.hotLive || s.tier !== last.tier) {
-      last.heat = s.heat;
-      last.hotLive = s.hot > 0;
+    if (Boolean(s.fever) !== last.fever || s.tier !== last.tier) {
+      const fever = Boolean(s.fever);
+      last.fever = fever;
       last.tier = s.tier;
-      refs.heatFill.style.width = `${Math.min(100, s.heat)}%`;
-      refs.comboWrap.classList.toggle("hot", s.hot > 0);
-      refs.comboLabel.textContent = s.hot > 0 ? `HOT ×2 · ${Math.ceil(s.hot)}s` : s.tier || "combo";
-    }
-    const hotNow = s.hot > 0;
-    if (hotNow !== last.hotNow) {
-      last.hotNow = hotNow;
-      refs.hotSign?.classList.toggle("show", hotNow);
-      refs.hotVignette?.classList.toggle("show", hotNow);
-      refs.uiRoot?.classList.toggle("hot", hotNow);
+      refs.comboWrap.classList.toggle("hot", fever);
+      refs.comboLabel.textContent = fever ? `HOT · ${s.tier || "combo"}` : s.tier || "combo";
+      refs.hotSign?.classList.toggle("show", fever);
+      refs.hotVignette?.classList.toggle("show", fever);
+      refs.uiRoot?.classList.toggle("hot", fever);
     }
     if (s.best !== last.best || s.bestBeat !== last.bestBeat) {
       last.best = s.best;
@@ -194,10 +186,6 @@ export function createUI() {
         refs.jackpot.classList.add("charge");
         setTimeout(() => refs.jackpot.classList.remove("charge"), 320);
       }
-    }
-    if (s.pot !== last.pot) {
-      last.pot = s.pot;
-      refs.pot.textContent = s.pot.toLocaleString("en-US");
     }
     if (s.boss !== last.boss) {
       last.boss = s.boss;
@@ -400,24 +388,21 @@ export function createUI() {
     setPlayChrome(false);
   }
 
-  function showDraft(cards, owned, onPick, reroll = null, pot = null) {
+  function showDraft(cards, owned, onPick, reroll = null) {
     const wrap = $("cards");
     wrap.innerHTML = "";
     cards.forEach((card, i) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `card ${card.rarity}`;
+      btn.title = card.desc;
       const stacks = owned.get(card.id) ?? 0;
       const pips = Array.from({ length: card.max }, (_, pip) => `<i class="${pip < stacks ? "on" : ""}"></i>`).join("");
       btn.innerHTML = `
         <span class="sigil"><canvas class="sigil-art" width="16" height="16" data-icon="${card.id}"></canvas></span>
         <span class="card-main">
-          <span class="card-top">
-            <span class="card-tag">${card.tag ?? card.rarity}</span>
-            <span class="foil"><i></i>${card.rarity}<i></i></span>
-          </span>
+          <span class="card-tag">${card.tag}</span>
           <h3>${card.name}</h3>
-          <p>${card.desc}</p>
           <span class="card-meta">
             <span class="pips" aria-label="${stacks} of ${card.max} owned">${pips}</span>
           </span>
@@ -431,31 +416,6 @@ export function createUI() {
     reel.disabled = !reroll?.canReroll;
     reel.textContent = reroll?.canReroll ? `Reel again · ${reroll.cost} pearl` : reroll?.used ? "Reeled" : "Reel again";
     reel.onclick = () => reroll?.onReroll?.();
-
-    // The pot is a live bet: bank it now, or let it ride for a bigger payout.
-    const potWrap = $("pot-choice");
-    const potValue = $("pot-choice-value");
-    const potNote = $("pot-choice-note");
-    const bankBtn = $("pot-bank-btn");
-    const rideBtn = $("pot-ride-btn");
-    const paintPot = (value, live) => {
-      potValue.textContent = Math.round(value ?? 0).toLocaleString("en-US");
-      potWrap.classList.toggle("empty", !(value > 0));
-      bankBtn.disabled = !live;
-      rideBtn.disabled = !live;
-    };
-    const settlePot = (result) => {
-      if (!result) return;
-      paintPot(result.value, false);
-      potNote.textContent = result.note;
-    };
-    paintPot(pot?.value, (pot?.value ?? 0) > 0 && !pot?.done);
-    potWrap.classList.toggle("hidden", !((pot?.value ?? 0) > 0 || pot?.note));
-    potNote.textContent = pot?.note || "";
-    bankBtn.title = "Bank the pot for score now";
-    rideBtn.title = "Multiply the pot by 1.5 and keep it until the next jackpot (lost if the run ends)";
-    bankBtn.onclick = () => settlePot(pot?.onBank?.());
-    rideBtn.onclick = () => settlePot(pot?.onRide?.());
 
     openScreen("draft-screen");
     draftPick = (card) => {

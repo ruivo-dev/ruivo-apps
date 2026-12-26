@@ -107,6 +107,18 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.27.0 — 2026-12-26
+
+- Simpler mechanics: removed the Pot / Bank-or-Ride bet and the separate
+  Heat / Hot Streak meter. Score + one Combo multiplier + Jackpot meter +
+  power-up draft remain; combo x3+ is a visual-only fever glow.
+- Jackpot at 100% pays `(900 + stage*150) * multiplier` straight into score.
+  Slot bounties remapped to Cherry/Bell/Lemon/Clover/Diamond/BAR and Lucky 7
+  (Diamond +15% jackpot, BAR +1 updraft cap, Lucky 7 +12% / x3 on triple).
+- Less copy: draft cards show icon, name, tag and pips only (effects in
+  tooltips); How to play is six short plaques; pot/heat/rarity labels gone
+  from desktop HUD, mobile strip and menus.
+
 ## Abyssfall 0.26.0 — 2026-12-26
 
 - Full screen review: Game Over, Pause, Chip Cage, How to Play and Release

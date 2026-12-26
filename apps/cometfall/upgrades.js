@@ -171,7 +171,7 @@ export const UPGRADES = [
     rarity: "rare",
     max: 2,
     tag: "Jackpot",
-    desc: "Crystals charge the ★ jackpot meter twice as fast.",
+    desc: "Jackpot ★ charges twice as fast.",
     apply: (m) => { m.jackpotGain += 1; },
   },
   {

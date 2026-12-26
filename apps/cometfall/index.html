@@ -38,14 +38,13 @@
 
       <div class="combo" id="combo-wrap" aria-live="polite">
         <div class="combo-track"><i id="combo-fill"></i></div>
-        <div class="heat-track"><i id="heat-fill"></i></div>
         <span class="combo-mult" id="combo-mult">×1</span>
         <span class="combo-label" id="combo-label">combo</span>
       </div>
 
       <div class="hud-right">
         <div class="comets" id="comets" aria-label="Pearls left"></div>
-        <div class="jackpot-wrap" id="jackpot-wrap" title="Jackpot meter: crystals, bosses, wards and Lucky 7s charge it. At 100% the pot pays out with your multiplier.">
+        <div class="jackpot-wrap" id="jackpot-wrap" title="Jackpot meter: crystals, bosses, wards and Lucky 7s charge it. At 100% it pays a big bonus times your multiplier.">
           <div class="jackpot" id="jackpot" aria-label="Jackpot charge">
             <i id="jackpot-fill"></i>
             <span>★</span>
@@ -54,10 +53,6 @@
             <span class="jackpot-label">Jackpot</span>
             <b id="jackpot-pct">0%</b>
           </div>
-        </div>
-        <div class="pot-wrap" id="pot-wrap" title="Jackpot pot: grows from crystals and slot diamonds; paid out when the jackpot fires.">
-          <span class="pot-label">Pot</span>
-          <b class="pot" id="pot" aria-label="Jackpot pot">0</b>
         </div>
         <button class="icon-btn" id="mute-btn" type="button" aria-label="Mute" aria-pressed="false">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
@@ -90,14 +85,6 @@
     <div class="boss-bar hidden" id="boss-bar">
       <span id="boss-name">The House</span>
       <i><b id="boss-fill"></b></i>
-    </div>
-
-    <!-- Hot streak neon sign -->
-    <div class="hot-sign" id="hot-sign" aria-hidden="true">
-      <span class="hot-bulbs"></span>
-      <b>Hot streak</b>
-      <em>×2 payout</em>
-      <span class="hot-bulbs"></span>
     </div>
 
     <!-- Stage slot -->
@@ -156,12 +143,6 @@
     <section id="draft-screen" class="screen draft-screen">
       <p class="eyebrow">Stage cleared</p>
       <h2 class="screen-title">Choose a <em>power-up</em></h2>
-      <div class="pot-choice" id="pot-choice">
-        <span class="pot-label">Pot <b id="pot-choice-value">0</b></span>
-        <button class="btn ghost mini" id="pot-bank-btn" type="button">Bank it</button>
-        <button class="btn ghost mini" id="pot-ride-btn" type="button">Let it ride · ×1.5</button>
-        <span class="pot-note" id="pot-choice-note"></span>
-      </div>
       <div class="cards" id="cards"></div>
       <button class="btn ghost reroll-btn" id="reroll-btn" type="button">Reel again · 1 pearl</button>
       <p class="key-hint">Press 1 – 3 to choose · R to reel again</p>
@@ -219,13 +200,12 @@
     <section id="how-screen" class="screen how-screen">
       <h2 class="screen-title">How to <em>play</em></h2>
       <ol class="how-list">
-        <li><b>Aim</b> by drag or A/D; <b>drop</b> with Space or release.</li>
-        <li>Break every red <b>ward</b> to clear a table. The bottom <b>gate</b> refunds a drained pearl, twice per table.</li>
-        <li>Every hit builds <b>combo</b>; every 4 hits raises your multiplier. Full heat starts an 8s <b>×2 Hot Streak</b>.</li>
-        <li><b>Jackpot ★</b>: crystals, wards, bosses and Lucky 7s charge it. At 100% the pot pays out with your multiplier.</li>
-        <li><b>Slot</b>: a pair pays once, a triple ×3. Lucky 7 feeds the jackpot; Diamond feeds the pot.</li>
-        <li>Pick 1 of 3 <b>power-ups</b> per table. Clear a <b>world boss</b> (every 5th table) to unlock the next area.</li>
-        <li><b>Pot</b>: bank it for score or ride ×1.5 to the next jackpot. <b>Updraft</b> (N / button) lifts the pearl toward your aim.</li>
+        <li><b>Aim</b> with drag or A/D. <b>Drop</b> with Space or release.</li>
+        <li>Break the red <b>wards</b>. The bottom <b>gate</b> refunds a drained pearl, twice.</li>
+        <li>Hits build <b>combo</b> and raise your multiplier. Drained pearls cool it.</li>
+        <li><b>Jackpot ★</b> charges from crystals, wards, bosses and Lucky 7s. Full meter pays × multiplier.</li>
+        <li>Each clear spins the <b>slot</b>, then pick 1 of 3 <b>power-ups</b>.</li>
+        <li><b>Updraft</b> (N) lifts the pearl toward your aim. Boss every 5th table.</li>
       </ol>
       <button class="btn primary" id="how-back-btn" type="button">Got it</button>
     </section>

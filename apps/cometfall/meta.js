@@ -42,7 +42,7 @@ export const PERKS = [
   {
     id: "twin",
     icon: "⚭",
-    name: "Split Pot",
+    name: "Twin Pearl",
     desc: "+8% chance a drop splits into two pearls per level.",
     summary: (level) => `${level * 8}% split chance`,
     max: 3,
