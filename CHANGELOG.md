@@ -107,6 +107,12 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.27.2 — 2026-12-26
+
+- Draft card spacing fixed: tags/names/effects have consistent gaps, the
+  effect block reserves two lines so pips align across cards, and phone rows
+  centre the sigil with even padding. Both drafts still fit without scroll.
+
 ## Abyssfall 0.27.1 — 2026-12-26
 
 - Power-up draft cards show their one-line effect again under the name

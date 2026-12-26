@@ -1,8 +1,14 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.27.1";
+export const VERSION = "0.27.2";
 
 export const CHANGELOG = [
+  {
+    version: "0.27.2",
+    notes: [
+      "Draft card spacing fixed: tags and names get breathing room, effect lines reserve two lines so pips line up across every card, and phone rows centre the icon with even gaps.",
+    ],
+  },
   {
     version: "0.27.1",
     notes: [
