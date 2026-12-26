@@ -107,6 +107,14 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.25.0 — 2026-12-26
+
+- Minimal phone HUD: slim score + pearls/wards/jackpot top strip, one thin
+  info line (stage, boss, twist or combo), no bottom bar, hint text, power-up
+  rail or updraft pips. Board is full width again; Updraft floats alone.
+- Simplified title: logo, short tagline, one-line world picker, three buttons
+  and a tiny footer (skin dot, How to play, version stamp for the ledger).
+
 ## Abyssfall 0.24.0 — 2026-12-26
 
 - Less is more on the draft screen: removed the subtitle, rarity legend note,

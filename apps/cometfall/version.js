@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.24.0";
+export const VERSION = "0.25.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.25.0",
+    notes: [
+      "Minimal phone HUD: one slim top strip (score, pearls, wards, jackpot gauge) and one thin line for stage, boss, twist or combo. No bottom bar, no hint text, no power-up rail, no updraft pips.",
+      "The playfield gets its space back: on a phone the board is full width again and the only extra control is the floating Updraft button.",
+      "Simplified title screen: just the logo, a short tagline, a one-line world picker, three play buttons and a tiny footer (pearl skin dot, How to play, version stamp).",
+    ],
+  },
   {
     version: "0.24.0",
     notes: [
