@@ -9,6 +9,7 @@
 import { todayKey } from "./meta.js";
 import { SLOT_SYMBOLS } from "./rewards.js";
 import { STAGES_PER_WORLD, WORLDS, stageStep, worldByNumber, worldForStage } from "./worlds.js";
+import { VERSION } from "./version.js";
 import { ACHIEVEMENTS, skinById } from "./unlocks.js";
 import { drawIcon } from "./icons.js";
 import { drawSlotArt } from "./slotart.js";
@@ -371,9 +372,6 @@ export function createUI() {
   }
 
   function showTitle(save) {
-    $("best-score").textContent = save.bestScore.toLocaleString("en-US");
-    $("best-stage").textContent = save.bestStage > 0 ? `W${worldForStage(save.bestStage).id}` : "0";
-    $("title-dust").textContent = save.stardust;
     const unlocked = save.worldUnlocked ?? 1;
     const area = worldByNumber(save.world ?? 1);
     $("world-num").textContent = area.id;
@@ -381,10 +379,11 @@ export function createUI() {
     $("world-title").textContent = area.name;
     const worldBtn = $("world-btn");
     worldBtn.classList.toggle("cycle", unlocked > 1);
-    $("world-change").textContent = unlocked > 1
-      ? `Tap to switch · ${unlocked} of ${WORLDS.length} areas unlocked`
-      : "Clear the boss to unlock the next area";
-    worldBtn.title = unlocked > 1 ? "Switch starting area" : "Clear a world boss to unlock the next area";
+    worldBtn.title = unlocked > 1
+      ? `Switch starting area (${unlocked} of ${WORLDS.length} unlocked)`
+      : "Clear a world boss to unlock the next area";
+    const logBtn = $("log-btn");
+    if (logBtn) logBtn.textContent = `v${VERSION}`;
     const daily = $("daily-btn");
     const fresh = save.daily.date === todayKey();
     const streak = save.daily.streak ?? 0;
@@ -395,7 +394,8 @@ export function createUI() {
     const hex = `#${skin.color.toString(16).padStart(6, "0")}`;
     $("skin-dot").style.background = hex;
     $("skin-dot").style.color = hex;
-    $("skin-name").textContent = skin.name;
+    const skinName = $("skin-name");
+    if (skinName) skinName.textContent = skin.name;
     openScreen("title-screen");
     setPlayChrome(false);
   }

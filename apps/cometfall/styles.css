@@ -2059,3 +2059,39 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
   .card .card-meta { justify-content: flex-start; }
   .card .pips { justify-content: flex-start; }
 }
+
+/* ---------- simplified title screen ---------- */
+
+.title-screen .world-btn {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 6px 15px 7px;
+}
+.title-screen .world-btn .world-kicker { font-size: 8.5px; letter-spacing: 0.18em; }
+.title-screen .world-btn strong { font-size: 13px; letter-spacing: 0.04em; }
+.title-screen .world-btn.cycle::after {
+  content: "›";
+  color: #6fe9ff;
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1;
+  margin-left: 1px;
+}
+.title-screen .world-btn:not(.cycle) { cursor: default; }
+.title-screen .menu { margin-top: 12px; }
+.title-screen .title-footer { margin-top: 12px; gap: 7px 8px; }
+.title-screen .skin-btn { padding: 5px 8px; }
+.title-screen .how-btn { padding: 5px 9px; font-size: 8.5px; }
+@media (max-width: 640px) {
+  .title-screen .tagline { margin-top: 9px; font-size: 9px; letter-spacing: 0.06em; }
+  .title-screen .logo { font-size: clamp(34px, 10.5vw, 48px); }
+  .title-screen .world-btn { margin-top: 11px; }
+  .title-screen .menu { margin-top: 10px; gap: 6px; }
+  .title-screen .btn { padding: 9px 11px; font-size: 10.5px; }
+  .title-screen .btn.primary { padding: 10px 15px; font-size: 12px; }
+  .title-screen .skin-btn #skin-name { display: none; }
+  .title-screen .skin-btn { padding: 5px 7px; }
+  .title-screen .how-btn { font-size: 8px; padding: 4px 8px; }
+}

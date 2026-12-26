@@ -251,16 +251,30 @@ function drawText(ctx, text, x, y, opts = {}) {
   return w;
 }
 
+function compactNum(n) {
+  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}K`;
+  return `${n}`;
+}
+
 function drawNumber(ctx, value, x, y, maxWidth, { color = COL.gold, scale = 3, align = "left", shadow = null } = {}) {
   const n = Math.max(0, Math.round(value));
-  let str = n.toLocaleString("en-US");
+  const full = n.toLocaleString("en-US");
+  let str = full;
   let sc = scale;
-  while (sc > 1 && measure(str, sc, 1) > maxWidth) sc -= 1;
+  while (sc > 1 && measure(str, sc, 1) > maxWidth) {
+    if (str === full) {
+      const short = compactNum(n);
+      if (short !== full && measure(short, sc, 1) <= maxWidth) {
+        str = short;
+        break;
+      }
+    }
+    sc -= 1;
+  }
   if (measure(str, sc, 1) > maxWidth) {
-    if (n >= 1000000) str = `${(n / 1000000).toFixed(1)}M`;
-    else if (n >= 10000) str = `${(n / 1000).toFixed(1)}K`;
-    else if (n >= 1000) str = `${(n / 1000).toFixed(1)}K`;
-    while (sc > 1 && measure(str, sc, 1) > maxWidth) sc -= 1;
+    const short = compactNum(n);
+    if (short !== str && measure(short, sc, 1) <= maxWidth) str = short;
   }
   drawText(ctx, str, x, y, { color, scale: sc, align, maxWidth, shadow });
   return sc;
@@ -700,106 +714,82 @@ function drawSide(ctx, Lw, Lh, board) {
 
 function drawStacked(ctx, Lw, Lh, board) {
   const sp = sprites();
-  const P = 3;
-  const topY = 3;
-  const topH = 34;
-  const wA = Math.round(Math.min(84, Math.max(62, Lw * 0.37)));
+  const P = 2;
+
+  // --- Top row: score panel, status panel; the DOM mute/pause buttons sit in
+  // the reserved top-right corner.
+  const y1 = 3;
+  const h1 = 30;
+  const wA = Math.min(70, Math.max(54, Math.round(Lw * 0.36)));
   const xA = P;
+  frame(ctx, xA, y1, wA, h1);
+  drawText(ctx, "SCORE", xA + 5, y1 + 3, { color: COL.gold });
+  drawNumber(ctx, shownScore, xA + 5, y1 + 10, wA - 10, { color: COL.ink, scale: 2, shadow: COL.inkDark });
+
   const xB = xA + wA + 3;
-  const wB = Lw - xB - P;
-  drawScorePanel(ctx, xA, topY, wA, topH, true);
+  const wB = Lw - xB - 44; // leave the top-right corner for the DOM buttons
+  frame(ctx, xB, y1, wB, h1);
+  const bx = xB + 4;
+  const bw = wB - 8;
+  // Row 1: pearls and wards with their pixel icons.
+  ctx.drawImage(sp.pearl, bx, y1 + 3);
+  const pearlW = drawText(ctx, `X${hud.comets ?? 0}`, bx + 11, y1 + 4, { color: hud.comets > 0 ? COL.ink : COL.red, maxWidth: 14 });
+  const wardX = bx + 11 + pearlW + 4;
+  ctx.drawImage(sp.ward, wardX, y1 + 3);
+  drawText(ctx, String(hud.wards ?? 0), wardX + 11, y1 + 4, { color: COL.redHot, maxWidth: 14 });
+  // Row 2: jackpot charge with a slim gauge under it.
+  ctx.drawImage(sp.star, bx, y1 + 13);
+  drawText(ctx, `${Math.round(hud.jackpot ?? 0)}%`, bx + 11, y1 + 14, { color: (hud.jackpot ?? 0) >= 100 ? COL.goldHot : COL.cyan });
+  gauge(ctx, bx, y1 + 24, bw, 2, (hud.jackpot ?? 0) / 100, 10, COL.cyan, { flash: jpFlash });
 
-  // Panel B: pearls, pot, jackpot. The top two rows stop short of the DOM
-  // mute/pause buttons in the top-right corner; the bottom row can use full width.
-  frame(ctx, xB, topY, wB, topH);
-  const cxB = xB + 4;
-  const cwB = wB - 8;
-  const safe = Math.max(30, Math.round(Lw * 0.76) - (xB + 4)); // room left of the buttons
-  ctx.drawImage(sp.pearl, cxB, topY + 3);
-  drawText(ctx, `PEARLS X${hud.comets ?? 0}`, cxB + 11, topY + 4, {
-    color: hud.comets > 0 ? COL.ink : COL.red,
-    maxWidth: safe - 11,
-  });
-  ctx.drawImage(sp.coin, cxB, topY + 11);
-  drawText(ctx, `POT ${Math.round(hud.pot ?? 0).toLocaleString("en-US")}`, cxB + 11, topY + 12, {
-    color: COL.gold,
-    maxWidth: safe - 11,
-  });
-  ctx.drawImage(sp.star, cxB, topY + 19);
-  drawText(ctx, `${Math.round(hud.jackpot ?? 0)}%`, cxB + 11, topY + 20, { color: COL.cyan });
-  drawText(ctx, "JACKPOT", xB + wB - 5, topY + 20, { color: COL.gold, align: "right" });
-  gauge(ctx, cxB, topY + 28, cwB, 3, (hud.jackpot ?? 0) / 100, 10, COL.cyan, { flash: jpFlash });
-
-  // Strip 2: stage (left) and combo (right).
-  const y2 = topY + topH + 3;
-  const h2 = 25;
-  const wC = Math.round(Lw * 0.49);
-  const xC = P;
-  const xD = xC + wC + 3;
-  const wD = Lw - xD - P;
-  drawStagePanel(ctx, xC, y2, wC, h2, true);
-
+  // --- Slim info line: stage or boss, combo when it matters, twist when idle.
+  const y2 = y1 + h1 + 2;
+  const h2 = 13;
   const hot = (hud.hot ?? 0) > 0;
-  frame(ctx, xD, y2, wD, h2, { border: hot ? COL.goldHot : COL.gold });
-  const cxD = xD + 5;
-  const cwD = wD - 10;
   const mult = hud.mult ?? 1;
-  drawText(ctx, `X${Number(mult.toFixed(1))}`, cxD, y2 + 2, {
-    color: hot || multPop > 0.35 ? COL.goldHot : COL.ink,
-    scale: 2,
-    shadow: COL.inkDark,
-    maxWidth: cwD * 0.64,
-  });
-  const tier = hot ? `HOT ${Math.ceil(hud.hot)}S` : hud.tier || "COMBO";
-  drawText(ctx, tier, xD + wD - 5, y2 + 4, { color: hot ? COL.goldHot : COL.gold, align: "right", maxWidth: cwD * 0.38 });
-  gauge(ctx, cxD, y2 + 16, cwD, 2, hud.comboFill ?? 0, 4, COL.gold);
-  gauge(ctx, cxD, y2 + 19, cwD, 2, hot ? 1 : (hud.heat ?? 0) / 100, 10, hot ? COL.goldHot : COL.gold, {
-    flash: hot ? 0.5 + 0.5 * Math.sin(clock * 8) : hotFlash,
-  });
+  const comboOn = hot || mult > 1.001;
+  const bossOn = (hud.boss ?? 0) > 0 && Boolean(hud.bossName);
+  const border = hot ? COL.goldHot : bossOn ? COL.red : COL.gold;
+  frame(ctx, P, y2, Lw - P * 2, h2, { border });
+  const lx = P + 5;
+  const rx = Lw - P - 5;
+  const innerW = rx - lx;
 
-  // Twist row: its own reserved band between the HUD and the board, so it can
-  // never sit on top of the launcher or the top pegs.
-  if (hud.anomaly) {
-    const label = "TWIST";
-    const value = clean(hud.anomaly);
-    const ay = 68;
-    frame(ctx, P, ay, Lw - P * 2, 11, { border: COL.violet, trim: "#3a1a5c", shadow: false });
-    const lw = measure(label, 1, 1);
-    const vw = measure(value, 1, 1);
-    const total = lw + 5 + vw;
-    const tx = Math.round((Lw - total) / 2);
-    drawText(ctx, label, tx, ay + 2, { color: COL.violet });
-    drawText(ctx, value, tx + lw + 5, ay + 2, { color: COL.ink, maxWidth: Lw - P * 2 - 12 - lw - 5 });
-  }
+  const comboText = hot
+    ? `HOT X2 ${Math.ceil(hud.hot)}S`
+    : `X${Number(mult.toFixed(1))}${hud.tier ? ` ${hud.tier}` : ""}`;
+  const comboW = comboOn ? measure(comboText, 1, 1) : 0;
 
-  // Bottom control deck: sits in the reserved bottom band, clear of the DOM
-  // updraft button in the bottom-right corner.
-  const deckY = Math.min(Math.round(board.y1) + 4, Lh - 46);
-  const deckH = Math.max(46, Lh - deckY - 3);
-  frame(ctx, P, deckY, Lw - P * 2, deckH);
-  const dcx = P + 5;
-  const maxW = Lw - P * 2 - 10;
-  drawText(ctx, "AIM DRAG/A-D  DROP SPACE", dcx, deckY + 5, { color: COL.muted, maxWidth: maxW });
-  drawText(ctx, "UPDRAFT", dcx, deckY + 15, { color: COL.gold });
-  const n = Math.min(6, hud.nudges ?? 0);
-  for (let i = 0; i < 6; i += 1) pip(ctx, dcx + 46 + i * 8, deckY + 16, i < n, COL.gold);
-
-  // Owned power-up icons, kept left of the DOM updraft button column.
-  const build = hud.build ?? [];
-  if (build.length) {
-    const btnLeft = Lw - 62;
-    const avail = Math.max(18, btnLeft - dcx);
-    const cell = 18;
-    const maxIcons = Math.max(1, Math.floor(avail / cell));
-    const iconsY = deckY + 25;
-    build.slice(0, maxIcons).forEach((item, i) => {
-      const ix = dcx + i * cell;
-      ctx.drawImage(buildIcon(item.id), ix, iconsY);
-      drawText(ctx, `X${item.count}`, ix + 8, iconsY + 17, { color: COL.ink, scale: 1, align: "center", tracking: 0 });
-    });
-    if (build.length > maxIcons) {
-      drawText(ctx, `+${build.length - maxIcons}`, dcx + maxIcons * cell, iconsY + 5, { color: COL.muted });
+  if (bossOn) {
+    const name = clean(hud.bossName);
+    drawText(ctx, name, lx, y2 + 3, { color: COL.redHot, maxWidth: comboOn ? innerW - comboW - 8 : innerW });
+    const nw = measure(name, 1, 1);
+    const barW = innerW - nw - 6 - (comboOn ? comboW + 8 : 0);
+    if (barW >= 14) gauge(ctx, lx + nw + 6, y2 + 5, barW, 3, hud.boss, 10, COL.redHot);
+  } else {
+    const stageTxt = `W${hud.world ?? 1} T${hud.stage ?? 1}/5`;
+    const stageW = measure(stageTxt, 1, 1);
+    if (!comboOn && hud.anomaly) {
+      const label = "TWIST";
+      const value = clean(hud.anomaly);
+      const lw = measure(label, 1, 1);
+      const vw = measure(value, 1, 1);
+      const total = lw + 4 + vw;
+      const withStage = lx + stageW + 6 + total <= rx + 1;
+      if (withStage) drawText(ctx, stageTxt, lx, y2 + 3, { color: COL.gold });
+      const at = Math.max(lx, rx - total);
+      drawText(ctx, label, at, y2 + 3, { color: COL.violet });
+      drawText(ctx, value, at + lw + 4, y2 + 3, { color: COL.ink, maxWidth: rx - (at + lw + 4) });
+    } else {
+      drawText(ctx, stageTxt, lx, y2 + 3, { color: COL.gold });
     }
+  }
+  if (comboOn) {
+    drawText(ctx, comboText, rx, y2 + 3, {
+      color: hot || multPop > 0.35 ? COL.goldHot : COL.gold,
+      align: "right",
+      maxWidth: Math.max(30, comboW + 2),
+    });
   }
   void sp;
 }
@@ -847,7 +837,7 @@ export function hudMetrics(w, h, u) {
     const margin = Math.min(196, Math.max(112, Math.round(Lw * 0.30)));
     return { Lw, Lh, side: true, pad: { top: 0, bottom: 0, left: margin, right: margin } };
   }
-  return { Lw, Lh, side: false, pad: { top: 82, bottom: 58, left: 2, right: 2 } };
+  return { Lw, Lh, side: false, pad: { top: 52, bottom: 22, left: 2, right: 2 } };
 }
 
 export function createHud() {
