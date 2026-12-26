@@ -1,8 +1,15 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.23.0";
+export const VERSION = "0.24.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.24.0",
+    notes: [
+      "Less is more: the power-up draft is just the choices now. Dropped the explanatory subtitle, the rarity legend sentence, the pot hint line and the per-card stack prose.",
+      "The pot bank/ride row stays hidden until there is actually a pot to bet; pips alone show how many copies of a power-up you own. Tooltips keep the longer explanations out of the way.",
+    ],
+  },
   {
     version: "0.23.0",
     notes: [

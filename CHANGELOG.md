@@ -107,6 +107,11 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.24.0 — 2026-12-26
+
+- Less is more on the draft screen: removed the subtitle, rarity legend note,
+  pot hint sentence and per-card stack prose; pot row hidden at zero.
+
 ## Abyssfall 0.23.0 — 2026-12-26
 
 - Board fits the free area between HUD margins on all viewports (shared
