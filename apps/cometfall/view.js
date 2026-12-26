@@ -13,6 +13,7 @@
  */
 
 import { BOARD, PEG_COLORS } from "./constants.js";
+import { createHud } from "./hud.js";
 
 // World box the camera fits: the board plus the frame, launcher and drain.
 const VIEW = { minX: -5.6, maxX: 5.6, minY: -8.6, maxY: 8.2 };
@@ -122,6 +123,9 @@ export function createView(canvas, { bloom = true } = {}) {
   const ctx = canvas.getContext("2d", { alpha: false });
   ctx.imageSmoothingEnabled = false;
   const sprites = new Map();
+  const hud = createHud();
+  let hudVisible = false;
+  let hudU = 1; // canvas pixels per HUD pixel (1 on desktop, 2 on small screens)
 
   let w = 1;      // art width
   let h = 1;      // art height
@@ -242,6 +246,7 @@ export function createView(canvas, { bloom = true } = {}) {
     cx = w / 2;
     // Centre the world box vertically.
     cy = h / 2 - ((VIEW.minY + VIEW.maxY) / 2) * scale;
+    hudU = px >= 2 ? 1 : 2;
 
     buildBackdrop();
   }
@@ -1331,6 +1336,16 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.fillStyle = rgba(0xfff3dd, Math.min(0.6, flashAmt));
       ctx.fillRect(0, 0, w, h);
     }
+
+    // Cabinet HUD: unlit pixel panels drawn last, so flashes and shake never
+    // smear the readouts.
+    if (hudVisible) {
+      const bx0 = artX(BOARD.minX - 0.55) / hudU;
+      const bx1 = artX(BOARD.maxX + 0.55) / hudU;
+      const by0 = artY(BOARD.maxY + 0.55) / hudU;
+      const by1 = artY(BOARD.minY - 0.9) / hudU;
+      hud.draw(ctx, { w, h, u: hudU, dt, time, board: { x0: bx0, x1: bx1, y0: by0, y1: by1 } });
+    }
   }
 
   // ------------------------------------------------------------ settings
@@ -1341,6 +1356,13 @@ export function createView(canvas, { bloom = true } = {}) {
     reduceMotion = Boolean(on) || (typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
   }
   function setSkin(hex) { skin = hex; }
+  function setHUD(s) { hud.setHUD(s); }
+  function setHudVisible(on) { hudVisible = Boolean(on); }
+  function popup(text, cssX, cssY, cls = "") {
+    const lx = ((cssX - offX) / px) / hudU;
+    const ly = ((cssY - offY) / px) / hudU;
+    hud.popup(lx, ly, text, cls);
+  }
 
   function dispose() {
     window.removeEventListener("resize", resize);
@@ -1353,5 +1375,6 @@ export function createView(canvas, { bloom = true } = {}) {
     setStage, syncPegs, setBalls, trail, burst, ring, coinShower, shake, punch, flash,
     setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose,
     setBloom, setPixel, setReducedMotion, setSkin, setFever,
+    setHUD, popup, setHudVisible,
   };
 }
