@@ -409,7 +409,6 @@ export function createUI() {
       btn.className = `card ${card.rarity}`;
       const stacks = owned.get(card.id) ?? 0;
       const pips = Array.from({ length: card.max }, (_, pip) => `<i class="${pip < stacks ? "on" : ""}"></i>`).join("");
-      const stackText = stacks > 0 ? `Owned ×${stacks} · picking makes ×${stacks + 1}` : `New · max ×${card.max}`;
       btn.innerHTML = `
         <span class="sigil"><canvas class="sigil-art" width="16" height="16" data-icon="${card.id}"></canvas></span>
         <span class="card-main">
@@ -421,7 +420,6 @@ export function createUI() {
           <p>${card.desc}</p>
           <span class="card-meta">
             <span class="pips" aria-label="${stacks} of ${card.max} owned">${pips}</span>
-            <span class="card-stack">${stackText}</span>
           </span>
         </span>
         <span class="key">${i + 1}</span>`;
@@ -452,14 +450,13 @@ export function createUI() {
       potNote.textContent = result.note;
     };
     paintPot(pot?.value, (pot?.value ?? 0) > 0 && !pot?.done);
-    const potHint = (pot?.value ?? 0) > 0
-      ? "Bank for score, or ride ×1.5 until the next jackpot (lost if the run ends)."
-      : "No pot yet · crystals and Diamonds grow it.";
-    potNote.textContent = pot?.note || potHint;
+    potWrap.classList.toggle("hidden", !((pot?.value ?? 0) > 0 || pot?.note));
+    potNote.textContent = pot?.note || "";
+    bankBtn.title = "Bank the pot for score now";
+    rideBtn.title = "Multiply the pot by 1.5 and keep it until the next jackpot (lost if the run ends)";
     bankBtn.onclick = () => settlePot(pot?.onBank?.());
     rideBtn.onclick = () => settlePot(pot?.onRide?.());
 
-    $("draft-sub").textContent = "Pick one. It applies for the rest of this run and stacks with copies.";
     openScreen("draft-screen");
     draftPick = (card) => {
       draftPick = null;

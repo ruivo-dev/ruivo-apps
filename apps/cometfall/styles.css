@@ -2049,3 +2049,13 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
   }
   .banner small { font-size: 0.34em; letter-spacing: 0.24em; }
 }
+
+/* Less is more on the draft: pips only, row hidden without a pot. */
+.draft-screen .pot-choice { margin-top: 12px; }
+.card .card-meta { justify-content: center; }
+.card .pips { justify-content: center; }
+@media (max-width: 640px) {
+  .draft-screen .pot-choice { margin-top: 8px; }
+  .card .card-meta { justify-content: flex-start; }
+  .card .pips { justify-content: flex-start; }
+}
