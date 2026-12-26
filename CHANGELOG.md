@@ -107,6 +107,15 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.21.0 — 2026-12-26
+
+- New pixel-art title stage drawn on the game canvas: velvet curtains,
+  spotlights, marquee bulb frame, drifting suits/coins/glitter and a slot
+  cabinet with spinning reels and a lever.
+- Title restyled as an arcade-casino marquee: chunky gold/cream mono lettering,
+  gold-bordered plaque buttons, lacquer best-line strip and footer tabs.
+- Shared 16x16 slot symbols moved to slotart.js for both the slot and title.
+
 ## Abyssfall 0.20.0 — 2026-12-26
 
 - Cabinet HUD redrawn on the game canvas in pixel art: bitmap 5x7 font,

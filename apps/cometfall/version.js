@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.20.0";
+export const VERSION = "0.21.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.21.0",
+    notes: [
+      "New opening screen: the title is now a pixel-art casino stage - velvet curtains, sweeping spotlights, a gold-and-red marquee bulb frame, floating card suits, coins and confetti, and a slot cabinet up top with three spinning reels that lock a triple seven.",
+      "The title layout joins the in-game cabinet style: chunky uppercase arcade lettering, gold-bordered plaque buttons, a lacquer best-line strip and matching footer tabs (world picker, pearl skin, how to play, release ledger).",
+      "Once you hit Deal me in, the stage swaps straight to the board and cabinet HUD.",
+    ],
+  },
   {
     version: "0.20.0",
     notes: [
