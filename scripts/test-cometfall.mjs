@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { BOARD, BALL_R } from "../apps/cometfall/constants.js";
-import { generateStage, mulberry32, wardsLeft, PEG_R } from "../apps/cometfall/stage.js";
+import { generateStage, mulberry32, wardsLeft, PEG_R, bossPhaseFor } from "../apps/cometfall/stage.js";
 import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall, updraft, UPDRAFT } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
@@ -62,6 +62,20 @@ test("every stage has ward targets, boss stages have a warden", () => {
     assert.equal(wardsLeft(s), s.wards.length);
     if (stage % 5 === 0) assert.ok(s.pegs.some((p) => p.type === "warden"), `stage ${stage} warden`);
   }
+});
+
+test("difficulty curve tightens wards and starting resources", () => {
+  const hp = (stage) => generateStage(stage, mulberry32(stage * 3)).wards.find((p) => p.type === "ward").hp;
+  assert.equal(hp(1), 1);
+  assert.equal(hp(4), 1);
+  assert.equal(hp(6), 2);
+  assert.equal(hp(9), 2);
+  assert.equal(hp(11), 2);
+  assert.equal(hp(16), 3);
+  assert.equal(baseMods().nudgeMax, 2, "two updrafts by default");
+  const boss5 = generateStage(5, mulberry32(5));
+  assert.equal(boss5.pegs.find((p) => p.type === "warden").hp, 7);
+  assert.ok(boss5.wards.every((p) => p.hp >= 2), "boss wards take multiple hits");
 });
 
 test("a comet drains on an empty board", () => {
@@ -135,7 +149,7 @@ test("boss pegs never overlap other pegs", () => {
   }
 });
 
-test("the rotating guard ring never overlaps the vault", () => {
+test("the rotating guard ring never overlaps the vault, even while the boss sweeps", () => {
   for (let stage = 5; stage <= 25; stage += 5) {
     for (let seed = 0; seed < 5; seed += 1) {
       const s = generateStage(stage, mulberry32(stage * 100 + seed));
@@ -143,20 +157,45 @@ test("the rotating guard ring never overlaps the vault", () => {
       assert.ok(eye, `stage ${stage} warden`);
       const orbiting = s.pegs.filter((p) => p.type === "guard" && p.orbit);
       assert.ok(orbiting.length > 0, `stage ${stage} orbiting guards`);
-      const others = s.pegs.filter((p) => !orbiting.includes(p));
-      for (let step = 0; step < 16; step += 1) {
-        for (const g of orbiting) {
-          const a = g.orbitAngle + step * 0.4;
-          const x = eye.x + Math.cos(a) * g.orbitRx;
-          const y = eye.y + Math.sin(a) * g.orbitRy;
-          for (const p of others) {
-            const d = Math.hypot(x - p.x, y - p.y);
-            assert.ok(d >= g.r + p.r - 0.03, `stage ${stage} seed ${seed}: guard overlaps ${p.type} at ${d.toFixed(2)}`);
+      const others = s.pegs.filter((p) => p.type !== "warden" && p.type !== "guard");
+      const centers = [];
+      for (let i = 0; i < 8; i += 1) {
+        centers.push(eye.sweepAmp > 0
+          ? [eye.baseX + Math.sin((i / 8) * Math.PI * 2) * eye.sweepAmp, eye.y]
+          : [eye.x, eye.y]);
+      }
+      for (const [cx, cy] of centers) {
+        for (const p of others) {
+          const de = Math.hypot(cx - p.x, cy - p.y);
+          assert.ok(de >= eye.r + p.r - 0.03, `stage ${stage} seed ${seed}: warden overlaps ${p.type} at ${de.toFixed(2)}`);
+        }
+        for (let step = 0; step < 16; step += 1) {
+          for (const g of orbiting) {
+            const a = g.orbitAngle + step * 0.4;
+            const x = cx + Math.cos(a) * g.orbitRx;
+            const y = cy + Math.sin(a) * g.orbitRy;
+            for (const p of others) {
+              const d = Math.hypot(x - p.x, y - p.y);
+              assert.ok(d >= g.r + p.r - 0.03, `stage ${stage} seed ${seed}: guard overlaps ${p.type} at ${d.toFixed(2)}`);
+            }
           }
         }
       }
     }
   }
+});
+
+test("boss phases step down at two-thirds and one-third health", () => {
+  assert.equal(bossPhaseFor(9, 9), 1);
+  assert.equal(bossPhaseFor(7, 9), 1);
+  assert.equal(bossPhaseFor(6, 9), 2);
+  assert.equal(bossPhaseFor(4, 9), 2);
+  assert.equal(bossPhaseFor(3, 9), 3);
+  assert.equal(bossPhaseFor(1, 9), 3);
+  assert.equal(bossPhaseFor(0, 9), 0);
+  assert.equal(bossPhaseFor(6, 10), 2);
+  assert.equal(bossPhaseFor(4, 10), 2);
+  assert.equal(bossPhaseFor(3, 10), 3);
 });
 
 test("bosses rotate through the roster with their own rules", () => {
@@ -167,9 +206,27 @@ test("bosses rotate through the roster with their own rules", () => {
     assert.ok(s.boss);
     assert.ok(s.bossName && s.bossRule, `stage ${stage} boss identity`);
     assert.ok(s.wards.length > 0, `stage ${stage} ward objective`);
-    if (s.bossKind === "eye") assert.ok(s.pegs.filter((p) => p.type === "ward").every((p) => p.hp === 2), "hardened wards");
-    if (s.bossKind === "maw") assert.ok(s.sealGate, "maw seals the gate");
-    if (s.bossKind === "angler") assert.ok(s.payout < 1, "angler dims payouts");
+    const eye = s.pegs.find((p) => p.type === "warden");
+    const baseHp = 7 + Math.floor(stage / 10);
+    assert.equal(eye.hp, baseHp, `stage ${stage} boss hp`);
+    assert.equal(eye.maxHp, baseHp);
+    assert.equal(eye.phase, 1);
+    assert.equal(s.bossT, 0);
+    if (s.bossKind === "eye") {
+      assert.ok(eye.sweepAmp > 0, "the House slides");
+      assert.ok(s.pegs.filter((p) => p.type === "ward").every((p) => p.hp === 3), "hardened wards");
+      assert.ok(/slides/i.test(s.bossRule));
+    } else {
+      assert.equal(eye.sweepAmp, 0);
+    }
+    if (s.bossKind === "maw") {
+      assert.ok(s.sealGate, "maw seals the gate");
+      assert.ok(/re-deals/i.test(s.bossRule));
+    }
+    if (s.bossKind === "angler") {
+      assert.ok(s.payout < 1, "angler dims payouts");
+      assert.ok(/skims/i.test(s.bossRule));
+    }
   }
 });
 
@@ -219,9 +276,10 @@ test("each anomaly applies exactly its declared rule", () => {
   assert.equal(crystals(bloom), crystals(base) + byId("crystal-bloom").crystalBonus);
   assert.equal(wardsLeft(bloom), wardsLeft(base));
 
+  const baseWardHp = base.wards.find((p) => p.type === "ward").hp;
   const surge = generateStage(6, mulberry32(31), { forceAnomaly: byId("ward-surge") });
   for (const ward of surge.wards.filter((p) => p.type === "ward")) {
-    assert.equal(ward.hp, 2, "stage 6 ward gains the surge hp");
+    assert.equal(ward.hp, baseWardHp + 1, "stage 6 ward gains the surge hp");
   }
   assert.ok(surge.wards.length > 0);
 
@@ -281,7 +339,7 @@ test("lucky clovers appear from stage 3 and never displace wards", () => {
     const s = generateStage(stage, mulberry32(stage * 7));
     assert.ok(s.pegs.some((p) => p.type === "lucky"), `stage ${stage} clover`);
     assert.ok(s.wards.length > 0, `stage ${stage} wards`);
-    if (stage % 5 !== 0) assert.equal(s.wards.length, Math.min(6, 1 + Math.ceil(stage / 2)), `stage ${stage} ward count`);
+    if (stage % 5 !== 0) assert.equal(s.wards.length, Math.min(5, 2 + Math.floor(stage / 3)), `stage ${stage} ward count`);
   }
 });
 

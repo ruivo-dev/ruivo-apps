@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.27.2";
+export const VERSION = "0.28.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.28.0",
+    notes: [
+      "Harder run: start with 5 pearls (was 6), 2 updrafts (was 3) and 1 gate refund per table (was 2). Wards get tougher and more numerous as you climb, and boss wards take 2-3 hits.",
+      "Boss tables are three-phase fights. HUD boss bars show phase ticks, and crossing 2/3 or 1/3 health fires a phase banner, bigger effects and faster orbiting guards.",
+      "The House slides across the table and speeds up each phase. The Dealer re-deals fallen guards at each phase. The Pit Boss skims a pearl and cuts payout (to 0.60 then 0.45) at each phase.",
+      "Arena generation clears the full boss sweep path so moving bosses and orbiting guards never overlap pegs.",
+    ],
+  },
   {
     version: "0.27.2",
     notes: [

@@ -107,6 +107,20 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.28.0 — 2026-12-26
+
+- Harder defaults: 5 starting pearls, 2 updrafts, 1 gate refund per table.
+  Wards scale in count and HP; boss wards take 2-3 hits; warden HP scales
+  with depth and fights through three phases (2/3 and 1/3 HP), shown by
+  gold ticks on the HUD boss bar.
+- Boss mechanics: The House slides side to side across a sweep-cleared lane;
+  The Dealer revives up to 2 fallen orbiting guards at each phase; The Pit
+  Boss skims a pearl (never the last) and cuts payout to 0.60 then 0.45.
+  Guard orbit and boss speed ramp 1.45x/1.95x per phase.
+- Fresh-loadout 6-drop balance sim (stages 1-20): 99/99/95/96/62/73/70/76/
+  62/61/58/60/56/60/46/28/29/28/21/29% clear. New `--boss` QA flag; 23
+  logic checks and all browser QA flows pass.
+
 ## Abyssfall 0.27.2 — 2026-12-26
 
 - Draft card spacing fixed: tags/names/effects have consistent gaps, the

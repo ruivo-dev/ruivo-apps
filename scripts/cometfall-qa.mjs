@@ -26,7 +26,7 @@ try {
 }
 
 const args = process.argv.slice(2);
-const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, win: false, reroll: false, hot: false, pad: false, out: "/tmp/opencode/cometfall-qa" };
+const opts = { stage: 0, anomaly: "", drops: 2, mobile: false, flowOnly: false, fast: false, smart: false, daily: false, gate: false, win: false, reroll: false, hot: false, boss: false, pad: false, out: "/tmp/opencode/cometfall-qa" };
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--stage") opts.stage = Number(args[++i]) || 0;
   else if (args[i] === "--anomaly") opts.anomaly = args[++i] ?? "";
@@ -40,6 +40,7 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--win") opts.win = true;
   else if (args[i] === "--reroll") opts.reroll = true;
   else if (args[i] === "--hot") opts.hot = true;
+  else if (args[i] === "--boss") opts.boss = true;
   else if (args[i] === "--pad") opts.pad = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
@@ -252,6 +253,55 @@ if (opts.stage) {
     console.log(JSON.stringify({ pad: { before, left, mode } }, null, 2));
     if (!(left < before)) errors.push("gamepad stick did not aim");
     if (mode !== "drop") errors.push("gamepad A did not drop");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
+  if (opts.boss) {
+    // Harder run defaults + three-phase boss mechanics, driven through
+    // game.update() so software WebGL frame time cannot stall the checks.
+    const boss = await page.evaluate(() => {
+      const g = window.cometfall.game;
+      const out = {};
+      g.startRun();
+      out.start = { comets: g.state.comets, nudges: g.state.nudges, gate: g.state.gateCatches };
+      // Stage 5: The House slides and speeds up when crossing 2/3 hp.
+      g.debugJump(5);
+      let eye = g.state.stage.pegs.find((p) => p.type === "warden");
+      const hx0 = eye.x;
+      for (let i = 0; i < 12; i += 1) g.update(0.05);
+      const hx1 = eye.x;
+      eye.hp = Math.floor(eye.maxHp * 0.6);
+      g.update(0.05);
+      out.house = { kind: g.state.stage.bossKind, slide: +(Math.abs(hx1 - hx0)).toFixed(2), phase: eye.phase, maxHp: eye.maxHp };
+      // Stage 10: The Dealer re-deals fallen orbiting guards at phase 2.
+      g.debugJump(10);
+      eye = g.state.stage.pegs.find((p) => p.type === "warden");
+      const orbiting = g.state.stage.pegs.filter((p) => p.type === "guard" && p.orbit);
+      const dead = orbiting.slice(0, 2);
+      for (const d of dead) d.alive = false;
+      eye.hp = Math.floor(eye.maxHp * 0.6);
+      g.update(0.05);
+      out.dealer = { kind: g.state.stage.bossKind, phase: eye.phase, revived: dead.filter((d) => d.alive && d.hp === 2).length };
+      // Stage 15: The Pit Boss skims a pearl and lowers payout at each phase.
+      g.debugJump(15);
+      eye = g.state.stage.pegs.find((p) => p.type === "warden");
+      g.state.comets = 5;
+      eye.hp = Math.floor(eye.maxHp * 0.6);
+      g.update(0.05);
+      const p2 = { phase: eye.phase, comets: g.state.comets, payout: g.state.stage.payout };
+      eye.hp = Math.floor(eye.maxHp * 0.25);
+      g.update(0.05);
+      out.pit = { kind: g.state.stage.bossKind, p2, p3: { phase: eye.phase, comets: g.state.comets, payout: g.state.stage.payout } };
+      return out;
+    });
+    console.log(JSON.stringify({ boss }, null, 2));
+    if (boss.start.comets !== 5 || boss.start.nudges !== 2 || boss.start.gate !== 1) errors.push("start defaults not tightened");
+    if (boss.house.kind !== "eye" || !(boss.house.slide > 0.1) || boss.house.phase !== 2) errors.push("the House did not slide or phase");
+    if (boss.dealer.kind !== "maw" || boss.dealer.phase !== 2 || boss.dealer.revived !== 2) errors.push("the Dealer did not re-deal guards");
+    if (boss.pit.kind !== "angler" || boss.pit.p2.phase !== 2 || boss.pit.p2.comets !== 4 || boss.pit.p2.payout !== 0.6) errors.push("the Pit Boss phase 2 wrong");
+    if (boss.pit.p3.phase !== 3 || boss.pit.p3.comets !== 3 || boss.pit.p3.payout !== 0.45) errors.push("the Pit Boss phase 3 wrong");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();

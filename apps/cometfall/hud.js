@@ -318,7 +318,7 @@ function frame(ctx, x, y, w, h, opts = {}) {
   });
 }
 
-function gauge(ctx, x, y, w, h, frac, segments, lit, { dim = COL.barDim, flash = 0 } = {}) {
+function gauge(ctx, x, y, w, h, frac, segments, lit, { dim = COL.barDim, flash = 0, marks = [] } = {}) {
   x = Math.round(x);
   y = Math.round(y);
   w = Math.round(w);
@@ -336,6 +336,10 @@ function gauge(ctx, x, y, w, h, frac, segments, lit, { dim = COL.barDim, flash =
   }
   ctx.fillStyle = "#0b0307";
   for (let i = 1; i < segments; i += 1) ctx.fillRect(x + Math.round((w * i) / segments), y, 1, h);
+  for (const m of marks) {
+    ctx.fillStyle = COL.gold;
+    ctx.fillRect(x + Math.round(w * m), y - 1, 1, h + 2);
+  }
 }
 
 function pip(ctx, x, y, filled, color = COL.gold) {
@@ -478,10 +482,10 @@ function drawStagePanel(ctx, x, y, w, h, compact) {
   const name = hud.bossName && (hud.boss > 0 || isBossTable) ? hud.bossName : hud.stageName || "";
   if (compact) {
     drawText(ctx, name, cx, y + 11, { color: COL.ink, scale: 1, maxWidth: cw });
-    if (hud.boss > 0) gauge(ctx, cx, y + 20, cw, 2, hud.boss, 10, COL.redHot);
+    if (hud.boss > 0) gauge(ctx, cx, y + 20, cw, 2, hud.boss, 10, COL.redHot, { marks: [1 / 3, 2 / 3] });
   } else {
     drawText(ctx, name, cx, y + 18, { color: COL.ink, scale: 2, maxWidth: cw, shadow: COL.inkDark });
-    if (hud.boss > 0) gauge(ctx, cx, y + 42, cw, 4, hud.boss, 12, COL.redHot);
+    if (hud.boss > 0) gauge(ctx, cx, y + 42, cw, 4, hud.boss, 12, COL.redHot, { marks: [1 / 3, 2 / 3] });
   }
   void boss;
 }
@@ -740,7 +744,7 @@ function drawStacked(ctx, Lw, Lh, board) {
     drawText(ctx, name, lx, y2 + 3, { color: COL.redHot, maxWidth: comboOn ? innerW - comboW - 8 : innerW });
     const nw = measure(name, 1, 1);
     const barW = innerW - nw - 6 - (comboOn ? comboW + 8 : 0);
-    if (barW >= 14) gauge(ctx, lx + nw + 6, y2 + 5, barW, 3, hud.boss, 10, COL.redHot);
+    if (barW >= 14) gauge(ctx, lx + nw + 6, y2 + 5, barW, 3, hud.boss, 10, COL.redHot, { marks: [1 / 3, 2 / 3] });
   } else {
     const stageTxt = `W${hud.world ?? 1} T${hud.stage ?? 1}/5`;
     const stageW = measure(stageTxt, 1, 1);

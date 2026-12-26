@@ -8,7 +8,7 @@
 export function baseMods(perks = {}) {
   return {
     extraComets: 0,
-    nudgeMax: 3 + (perks.tilt ?? 0),
+    nudgeMax: 2 + (perks.tilt ?? 0),
     scoreMult: 1 + 0.06 * (perks.lens ?? 0),
     multiball: 0.08 * (perks.twin ?? 0),
     bounce: 1,

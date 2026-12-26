@@ -13,6 +13,14 @@ import { STAGES_PER_WORLD, isWorldBoss, stageDisplayName, stageStep, stageTheme,
 
 export const PEG_R = 0.30;
 
+/** Boss phase from remaining hp: 1 fresh, 2 at two-thirds, 3 at one-third. */
+export function bossPhaseFor(hp, maxHp) {
+  if (hp <= 0 || maxHp <= 0) return 0;
+  if (hp <= maxHp / 3) return 3;
+  if (hp <= (maxHp * 2) / 3) return 2;
+  return 1;
+}
+
 export const stageName = stageDisplayName;
 
 /** Mulberry32 - small, fast, seedable. */
@@ -184,16 +192,19 @@ export function generateStage(index, rng, options = {}) {
     const cycle = Math.floor(stage / 5) % 3;
     bossKind = cycle === 1 ? "eye" : cycle === 2 ? "maw" : "angler";
     const phase = rand();
-    const eyeHp = 6 + Math.floor(stage / 10);
+    const eyeHp = 7 + Math.floor(stage / 10);
     const eye = {
       id: pegs.length,
       x: 0,
       y: bossKind === "maw" ? -1.2 : bossKind === "angler" ? 1.0 : -0.2,
+      baseX: 0,
       r: bossKind === "maw" ? 0.84 : 0.72,
       type: "warden",
       variant: bossKind,
       hp: eyeHp,
       maxHp: eyeHp,
+      phase: 1,
+      sweepAmp: bossKind === "eye" ? 1.8 : 0,
       alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
     };
     pegs.push(eye);
@@ -239,22 +250,34 @@ export function generateStage(index, rng, options = {}) {
       guards.push(lure);
     }
     const bossPegs = [eye, ...guards];
-    // Clear the arena: static boss pegs by radius, orbiting guards along
-    // their whole path (sampled), so nothing overlaps while they move.
-    const orbit = [];
-    for (const guard of guards) {
-      if (!guard.orbit) continue;
-      for (let i = 0; i < 24; i += 1) {
-        const a = (i / 24) * Math.PI * 2;
-        orbit.push([eye.x + Math.cos(a) * guard.orbitRx, eye.y + Math.sin(a) * guard.orbitRy]);
+    // Clear the arena for the boss's whole movement path: the warden can
+    // slide across the table (The House), so sample every sweep center and
+    // every orbiting guard around it. Nothing may overlap while they move.
+    const centers = [];
+    if (eye.sweepAmp > 0) {
+      for (let i = 0; i <= 16; i += 1) {
+        centers.push([eye.x - eye.sweepAmp + (2 * eye.sweepAmp * i) / 16, eye.y]);
+      }
+    } else {
+      centers.push([eye.x, eye.y]);
+    }
+    const shapes = [];
+    for (const [cx, cy] of centers) {
+      shapes.push({ x: cx, y: cy, r: eye.r });
+      for (const guard of guards) {
+        if (!guard.orbit) continue;
+        for (let i = 0; i < 24; i += 1) {
+          const a = (i / 24) * Math.PI * 2;
+          shapes.push({ x: cx + Math.cos(a) * guard.orbitRx, y: cy + Math.sin(a) * guard.orbitRy, r: guard.r });
+        }
       }
     }
+    for (const guard of guards) if (!guard.orbit) shapes.push({ x: guard.x, y: guard.y, r: guard.r });
     for (let i = pegs.length - 1; i >= 0; i -= 1) {
       const p = pegs[i];
       if (bossPegs.includes(p)) continue;
-      const hitsBoss = bossPegs.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < b.r + PEG_R * 1.35 + 0.1);
-      const inOrbit = orbit.some(([x, y]) => Math.hypot(x - p.x, y - p.y) < PEG_R + 0.58);
-      if (hitsBoss || inOrbit) pegs.splice(i, 1);
+      const hitsBoss = shapes.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < b.r + PEG_R * 1.35 + 0.1);
+      if (hitsBoss) pegs.splice(i, 1);
     }
     pegs.forEach((p, index) => { p.id = index; });
   }
@@ -262,9 +285,9 @@ export function generateStage(index, rng, options = {}) {
   // Balatro-style boss rules: each boss debuffs the stage in one readable
   // way, announced on the banner. They never remove the ward objective.
   const bossRule =
-    bossKind === "eye" ? "Hardened wards: they take one extra hit"
-      : bossKind === "maw" ? "No comps: the gate pays nothing back"
-        : bossKind === "angler" ? "House edge: payouts are 25% lighter"
+    bossKind === "eye" ? "Hardened wards · The House slides"
+      : bossKind === "maw" ? "Gate sealed · Re-deals guards when hurt"
+        : bossKind === "angler" ? "Payout -25% · Skims a pearl when hurt"
           : "";
   const bossWardHp = bossKind === "eye" ? 1 : 0;
   const bossPayout = bossKind === "angler" ? 0.75 : 1;
@@ -313,8 +336,10 @@ export function generateStage(index, rng, options = {}) {
     peg.maxHp = hp;
   };
 
-  const wardCount = boss ? 2 : Math.min(6, 1 + Math.ceil(stage / 2));
-  const wardHp = boss ? 1 + bossWardHp : 1 + Math.floor(stage / 10) + (anomaly?.wardHpBonus ?? 0);
+  const wardCount = boss ? 2 + Math.min(2, Math.floor(stage / 15)) : Math.min(5, 2 + Math.floor(stage / 3));
+  const wardHp = boss
+    ? Math.min(3, 2 + Math.floor(stage / 10) + bossWardHp)
+    : 1 + Math.floor((stage + 4) / 10) + (anomaly?.wardHpBonus ?? 0);
   const wards = take(wardCount, null, boss ? 2.6 : 1.8);
   for (const p of wards) {
     p.r = PEG_R * 1.35;
@@ -354,6 +379,7 @@ export function generateStage(index, rng, options = {}) {
     bossKind,
     bossName: bossKind === "maw" ? "The Dealer" : bossKind === "angler" ? "The Pit Boss" : bossKind === "eye" ? "The House" : "",
     bossRule,
+    bossT: 0,
     payout: bossPayout,
     sealGate: bossSealsGate,
     pegs,

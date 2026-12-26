@@ -7,7 +7,7 @@
  */
 
 import { BOARD, BALL_R, PEG_COLORS } from "./constants.js";
-import { generateStage, wardsLeft, mulberry32, seedFromString } from "./stage.js";
+import { generateStage, wardsLeft, mulberry32, seedFromString, bossPhaseFor } from "./stage.js";
 import { createBall, stepBall, updraft } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
 import { ANOMALIES } from "./anomalies.js";
@@ -43,7 +43,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     mult: 1,
     bestCombo: 1,
     jackpot: 0,
-    nudges: 3,
+    nudges: 2,
     prism: 0,
     mods: baseMods(save.perks),
     owned: new Map(),
@@ -152,7 +152,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.hitCount = 0;
     state.owned = new Map();
     state.mods = baseMods(save.perks);
-    state.comets = 6 + (save.perks.core ?? 0);
+    state.comets = 5 + (save.perks.core ?? 0);
     state.timeScale = 1;
     state.acc = 0;
     state.clearTimer = 0;
@@ -195,7 +195,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.stage = generateStage(state.stageIndex, state.rng, options);
     view.setStage(state.stage.pegs, state.stage.theme);
     state.balls = [];
-    state.gateCatches = state.stage.sealGate ? 0 : 2;
+    state.gateCatches = state.stage.sealGate ? 0 : 1;
     state.gatePhase = state.stageIndex * 1.7;
     const anomaly = state.stage.anomaly;
     state.nudges = state.mods.nudgeMax + (anomaly?.nudgeBonus ?? 0);
@@ -282,17 +282,73 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   // ---------------------------------------------------------------- physics
 
-  /** Orbiting guards circle their boss; static guards stay put. */
-  function updateBoss(dt) {
-    if (!state.stage?.boss) return;
-    const eye = state.stage.pegs.find((p) => p.type === "warden" && p.alive);
-    for (const peg of state.stage.pegs) {
-      if (peg.type !== "guard" || !peg.alive || !peg.orbit) continue;
-      peg.orbitAngle = (peg.orbitAngle ?? 0) + dt * 0.4;
-      peg.x = (eye?.x ?? 0) + Math.cos(peg.orbitAngle) * (peg.orbitRx ?? 1.9);
-      peg.y = (eye?.y ?? -0.2) + Math.sin(peg.orbitAngle) * (peg.orbitRy ?? 2.2);
+  /**
+   * Boss phase beat: the House slides faster, the Dealer re-deals fallen
+   * guards, the Pit Boss skims a pearl and cuts the payout again.
+   */
+  function bossPhaseUp(eye, phase) {
+    eye.phase = phase;
+    eye.glow = 1;
+    const stage = state.stage;
+    const name = stage?.bossName ?? "Boss";
+    view.flash(0.22, 2);
+    view.shake(0.3);
+    view.punch(0.03);
+    view.ring(eye.x, eye.y, PEG_COLORS.warden, { size: 2.4, life: 0.8 });
+    view.burst(eye.x, eye.y, PEG_COLORS.warden, { count: 24, speed: 7, size: 0.17, life: 0.8, gravity: -2 });
+    audio.winTier(2);
+    if (stage?.bossKind === "maw") {
+      const fallen = stage.pegs.filter((p) => p.type === "guard" && p.orbit && !p.alive).slice(0, 2);
+      for (const g of fallen) {
+        g.alive = true;
+        g.hp = 2;
+        g.maxHp = 2;
+        g.popT = 0;
+        g.appear = 1;
+        g.glow = 1;
+        g.cool = 0;
+      }
+      const n = fallen.length;
+      ui.banner(`${name} · phase ${phase}`, n ? `Re-deals ${n} guard${n === 1 ? "" : "s"}` : "No guards left to deal");
+      if (n) ui.toast(`The Dealer re-deals ${n} guard${n === 1 ? "" : "s"}`, 2200);
+    } else if (stage?.bossKind === "angler") {
+      stage.payout = Math.max(0.45, Math.round((0.75 - (phase - 1) * 0.15) * 100) / 100);
+      const skim = state.comets > 1 ? 1 : 0;
+      state.comets -= skim;
+      ui.banner(`${name} · phase ${phase}`, skim ? "Skims a pearl" : "House edge deepens");
+      if (skim) {
+        ui.toast("The Pit Boss skims a pearl", 2200);
+        const spot = view.project(eye.x, eye.y);
+        ui.popup("-1 pearl", spot.x, spot.y - 22, "ward");
+      }
+    } else {
+      ui.banner(`${name} · phase ${phase}`, "Slides faster");
+      ui.toast("The House closes in", 2000);
     }
-    if (eye) eye.orbit = true;
+    pushHUD();
+  }
+
+  /** Orbiting guards circle their boss; guards and boss speed up per phase. */
+  function updateBoss(dt) {
+    const stage = state.stage;
+    if (!stage?.boss) return;
+    const eye = stage.pegs.find((p) => p.type === "warden" && p.alive);
+    if (!eye) return;
+    const phase = eye.phase ?? 1;
+    const rush = phase >= 3 ? 1.95 : phase === 2 ? 1.45 : 1;
+    stage.bossT = (stage.bossT ?? 0) + dt * rush;
+    if (eye.sweepAmp) {
+      eye.x = eye.baseX + Math.sin(stage.bossT * 0.85) * eye.sweepAmp;
+    }
+    for (const peg of stage.pegs) {
+      if (peg.type !== "guard" || !peg.alive || !peg.orbit) continue;
+      peg.orbitAngle = (peg.orbitAngle ?? 0) + dt * 0.4 * rush;
+      peg.x = eye.x + Math.cos(peg.orbitAngle) * (peg.orbitRx ?? 1.9);
+      peg.y = eye.y + Math.sin(peg.orbitAngle) * (peg.orbitRy ?? 2.2);
+    }
+    eye.orbit = true;
+    const want = bossPhaseFor(eye.hp, eye.maxHp);
+    while ((eye.phase ?? 1) < want) bossPhaseUp(eye, (eye.phase ?? 1) + 1);
   }
 
   function event(type, data) {

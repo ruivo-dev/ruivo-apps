@@ -98,4 +98,11 @@ drops through the real physics and stage generator:
 - Stardust: `floor(score / 700) + 2 per stage past the first`.
 - Deep stages (8+) deliberately get harder for a fresh loadout; a real run
   arrives with a drafted build and a comet surplus.
+- 0.28 tuning pass: start 5 pearls, 2 updrafts, 1 gate catch. Wards scale
+  count `min(5, 2 + floor(stage/3))` and HP `1 + floor((stage+4)/10)`;
+  warden HP `7 + floor(stage/10)` with phases at 2/3 and 1/3. Fresh-loadout
+  6-drop clear rates (stages 1-20): 99/99/95/96/62/73/70/76/62/61/58/60/
+  56/60/46/28/29/28/21/29. Bosses phase at 2/3 and 1/3 HP: The House slides
+  across a sweep-cleared lane, The Dealer revives 2 guards, The Pit Boss
+  skims a pearl and cuts payout to 0.60 then 0.45.
 
