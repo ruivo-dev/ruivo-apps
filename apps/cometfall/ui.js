@@ -492,9 +492,9 @@ export function createUI() {
   window.addEventListener("keydown", keydown);
 
   function showGameOver({ score, stage, combo, dust, record, daily, dailyDate }) {
-    $("over-eyebrow").textContent = daily ? "Daily spin sealed" : record ? "A new personal best" : "The house takes it";
+    $("over-eyebrow").textContent = daily ? "Daily spin sealed" : "Run complete";
     $("over-score").textContent = score.toLocaleString("en-US");
-    $("over-stage").textContent = `${worldForStage(stage).name} · ${stageStep(stage)}/${STAGES_PER_WORLD}`;
+    $("over-stage").textContent = `W${worldForStage(stage).id} · ${stageStep(stage)}/${STAGES_PER_WORLD}`;
     $("over-combo").textContent = `×${Number(combo.toFixed(1))}`;
     $("over-dust").textContent = `+${dust}`;
     $("record-line").hidden = !record;
@@ -550,20 +550,21 @@ export function createUI() {
         const level = save.perks[perk.id] ?? 0;
         const maxed = level >= perk.max;
         const cost = maxed ? Infinity : perk.cost(level);
-        const nowText = level > 0 ? perk.summary(level) : "not bought yet";
-        const nextText = maxed ? perk.summary(level) : perk.summary(level + 1);
+        const nextText = perk.summary(maxed ? level : level + 1);
         const node = document.createElement("button");
         node.type = "button";
         node.className = `perk ${maxed ? "maxed" : save.stardust < cost ? "cant" : ""}`;
+        node.title = perk.desc;
         node.innerHTML = `
           <span class="p-icon">${perk.icon}</span>
-          <span>
-            <h4>${perk.name}</h4>
-            <p>${perk.desc}</p>
-            <span class="p-now">${maxed ? `Max: ${nextText}` : `Now: ${nowText} → Next: ${nextText}`}</span>
-            <span class="p-pips">${Array.from({ length: perk.max }, (_, i) => `<i class="${i < level ? "on" : ""}"></i>`).join("")}</span>
-            <span class="p-cost">${maxed ? "MAX" : `${cost} chips`}</span>
-          </span>`;
+          <span class="p-main">
+            <span class="p-head">
+              <b>${perk.name}</b>
+              <span class="p-pips">${Array.from({ length: perk.max }, (_, i) => `<i class="${i < level ? "on" : ""}"></i>`).join("")}</span>
+            </span>
+            <span class="p-now">${maxed ? `Max: ${nextText}` : nextText}</span>
+          </span>
+          <span class="p-cost">${maxed ? "MAX" : `${cost} chips`}</span>`;
         node.addEventListener("click", () => {
           if (handlers.onBuy(perk.id)) render();
         });
@@ -579,7 +580,9 @@ export function createUI() {
       const on = Boolean(save.achievements?.[ach.id]);
       const node = document.createElement("span");
       node.className = `ach ${on ? "on" : ""}`;
-      node.innerHTML = `<i>${ach.icon}</i><span><b>${ach.name}</b><small>${ach.desc}</small></span>`;
+      node.title = ach.desc;
+      node.setAttribute("aria-label", `${ach.name}: ${ach.desc}`);
+      node.innerHTML = `<i>${ach.icon}</i><b>${ach.name}</b>`;
       achWrap.appendChild(node);
     }
     openScreen("meta-screen");

@@ -177,7 +177,7 @@
         <div><span>Best combo</span><b id="over-combo">×1</b></div>
         <div><span>Chips</span><b id="over-dust">0</b></div>
       </div>
-      <p class="record" id="record-line" hidden>New record</p>
+      <p class="record" id="record-line" hidden>★ New personal best ★</p>
       <p class="share-line" id="share-line" hidden>
         <span id="share-text"></span>
         <button class="share-btn" id="share-btn" type="button">Copy</button>
@@ -191,7 +191,6 @@
 
     <!-- Pause -->
     <section id="pause-screen" class="screen pause-screen">
-      <p class="eyebrow">Hand in progress</p>
       <h2 class="screen-title">Paused</h2>
       <div class="menu">
         <button class="btn primary" id="resume-btn" type="button">Resume</button>
@@ -208,37 +207,31 @@
 
     <!-- Meta -->
     <section id="meta-screen" class="screen meta-screen">
-      <p class="eyebrow">Between runs</p>
       <h2 class="screen-title">Chip <em>cage</em></h2>
-      <p class="screen-sub">Chips are banked from every run. Spend them on permanent perks. Chips: <b id="meta-dust">0</b></p>
+      <p class="screen-sub">Chips <b id="meta-dust">0</b></p>
       <div class="perks" id="perks"></div>
       <h3 class="meta-sub">Souvenirs <b id="ach-count">0/6</b></h3>
-      <p class="meta-note">Milestones in a run unlock souvenirs and pearl skins.</p>
       <div class="achievements" id="achievements"></div>
       <button class="btn primary" id="meta-back-btn" type="button">Back</button>
     </section>
 
     <!-- How to play -->
     <section id="how-screen" class="screen how-screen">
-      <p class="eyebrow">Table rules</p>
       <h2 class="screen-title">How to <em>play</em></h2>
       <ol class="how-list">
-        <li><b>Aim</b> with the pointer, touch or ← → and <b>drop</b> with click / Space. Each drop uses one pearl.</li>
-        <li><b>Clear the table</b> by breaking every red <b>ward</b>. On boss tables the boss is the ward. Sliding <b>gates</b> recover a pearl that drains through them (twice per table).</li>
-        <li><b>Combo &amp; hot streak</b>: every peg hit raises combo; every 4 hits raises the multiplier. A drained pearl cools the combo. Hits also fill the heat bar; full heat starts an 8-second <b>Hot Streak</b> with ×2 payout.</li>
-        <li><b>Jackpot meter ★</b> (top right): crystals (+13%), boss breaks (+15%), wards (+2%) and Lucky 7s on the slot charge it. At <b>100%</b> the jackpot fires: the pot and meter pay out with your multiplier.</li>
-        <li><b>Slot payout</b>: after every clear three reels spin. Pair = that reward once, triple = ×3, three different = small score. Lucky 7 feeds the jackpot; Diamond feeds the pot.</li>
-        <li><b>Power-ups</b>: after each table pick 1 of 3 cards (Common, Rare, Epic). They stack for the whole run. Clear a <b>world boss</b> (every 5th table) to unlock the next area from the title screen.</li>
-        <li><b>Pot: bank or ride</b>: crystals and Diamonds grow the pot. At each pick, bank it for score, or ride ×1.5 until the next jackpot (risked if the run ends).</li>
-        <li><b>Updraft</b> (N or the button): lifts the pearl and steers it toward your aim. Limited charges each table.</li>
-        <li><b>Anomalies</b> are rule twists shown under the HUD (extra pearls, denser board, twin drops...). Read the chip before you drop. Out of pearls ends the run.</li>
+        <li><b>Aim</b> by drag or A/D; <b>drop</b> with Space or release.</li>
+        <li>Break every red <b>ward</b> to clear a table. The bottom <b>gate</b> refunds a drained pearl, twice per table.</li>
+        <li>Every hit builds <b>combo</b>; every 4 hits raises your multiplier. Full heat starts an 8s <b>×2 Hot Streak</b>.</li>
+        <li><b>Jackpot ★</b>: crystals, wards, bosses and Lucky 7s charge it. At 100% the pot pays out with your multiplier.</li>
+        <li><b>Slot</b>: a pair pays once, a triple ×3. Lucky 7 feeds the jackpot; Diamond feeds the pot.</li>
+        <li>Pick 1 of 3 <b>power-ups</b> per table. Clear a <b>world boss</b> (every 5th table) to unlock the next area.</li>
+        <li><b>Pot</b>: bank it for score or ride ×1.5 to the next jackpot. <b>Updraft</b> (N / button) lifts the pearl toward your aim.</li>
       </ol>
       <button class="btn primary" id="how-back-btn" type="button">Got it</button>
     </section>
 
     <!-- Release ledger -->
     <section id="log-screen" class="screen log-screen">
-      <p class="eyebrow">Vault record</p>
       <h2 class="screen-title">Release <em>ledger</em></h2>
       <p class="screen-sub">Abyssfall <b id="log-version">v0.0.0</b></p>
       <div class="log-list" id="log-list"></div>
