@@ -1,8 +1,14 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.27.0";
+export const VERSION = "0.27.1";
 
 export const CHANGELOG = [
+  {
+    version: "0.27.1",
+    notes: [
+      "Power-up draft cards show their one-line effect again under the name, alongside icon, tag and pips; rarity labels stay out.",
+    ],
+  },
   {
     version: "0.27.0",
     notes: [

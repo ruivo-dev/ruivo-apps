@@ -107,6 +107,11 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.27.1 — 2026-12-26
+
+- Power-up draft cards show their one-line effect again under the name
+  (icon, tag, name, effect, pips); rarity labels remain removed.
+
 ## Abyssfall 0.27.0 — 2026-12-26
 
 - Simpler mechanics: removed the Pot / Bank-or-Ride bet and the separate

@@ -403,6 +403,7 @@ export function createUI() {
         <span class="card-main">
           <span class="card-tag">${card.tag}</span>
           <h3>${card.name}</h3>
+          <p>${card.desc}</p>
           <span class="card-meta">
             <span class="pips" aria-label="${stacks} of ${card.max} owned">${pips}</span>
           </span>
