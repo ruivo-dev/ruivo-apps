@@ -412,12 +412,18 @@ export function createUI() {
       const stackText = stacks > 0 ? `Owned ×${stacks} · picking makes ×${stacks + 1}` : `New · max ×${card.max}`;
       btn.innerHTML = `
         <span class="sigil"><canvas class="sigil-art" width="16" height="16" data-icon="${card.id}"></canvas></span>
-        <span class="card-tag">${card.tag ?? card.rarity}</span>
-        <h3>${card.name}</h3>
-        <p>${card.desc}</p>
-        <span class="card-stack">${stackText}</span>
-        <span class="pips" aria-label="${stacks} of ${card.max} owned">${pips}</span>
-        <span class="foil"><i></i>${card.rarity}<i></i></span>
+        <span class="card-main">
+          <span class="card-top">
+            <span class="card-tag">${card.tag ?? card.rarity}</span>
+            <span class="foil"><i></i>${card.rarity}<i></i></span>
+          </span>
+          <h3>${card.name}</h3>
+          <p>${card.desc}</p>
+          <span class="card-meta">
+            <span class="pips" aria-label="${stacks} of ${card.max} owned">${pips}</span>
+            <span class="card-stack">${stackText}</span>
+          </span>
+        </span>
         <span class="key">${i + 1}</span>`;
       btn.addEventListener("click", () => choose(card));
       wrap.appendChild(btn);
