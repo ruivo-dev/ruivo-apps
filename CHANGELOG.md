@@ -107,6 +107,14 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.26.0 — 2026-12-26
+
+- Full screen review: Game Over, Pause, Chip Cage, How to Play and Release
+  Ledger restyled to the pixel-cabinet language and cut down to the essentials.
+- Game Over stage tile fixes the 3-line wrap (W2 · 2/5); pixel share strip for
+  Daily; Chip Cage compact perk rows + souvenir chips; 7 short rules plaques.
+- All menus fit a 390x730 phone screen without scrolling.
+
 ## Abyssfall 0.25.0 — 2026-12-26
 
 - Minimal phone HUD: slim score + pearls/wards/jackpot top strip, one thin

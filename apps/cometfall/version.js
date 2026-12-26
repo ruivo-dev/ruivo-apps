@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.25.0";
+export const VERSION = "0.26.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.26.0",
+    notes: [
+      "Every screen reviewed and brought into the pixel cabinet style: pixel headings and buttons, lacquer plaques, no more smooth glass menus.",
+      "Run over: compact stat tiles (stage shows as W2 · 2/5, no wrap), clearer record line and pixel share strip for Daily runs. Pause is a tight column of pixel buttons and toggles.",
+      "Chip cage trimmed to compact rows: icon, name, pips, next effect and cost; souvenirs are compact chips with descriptions on hover. How to play is 7 short numbered plaques; the ledger is compact pixel entries.",
+      "Every menu now fits a 390x730 phone screen without scrolling.",
+    ],
+  },
   {
     version: "0.25.0",
     notes: [
