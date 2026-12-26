@@ -395,7 +395,7 @@ try {
   check("Glassfall builds a city", city.map === "glassfall" && city.towers > 50 && city.towerColliders === city.towers, `${city.towers} towers`);
   check("drafting between towers adds speed potential", city.draftNear > 0.5 && city.draftFar === 0, `${city.draftNear} near, ${city.draftFar} far`);
 
-  // ---- race mode: a named rival on a schedule, live lead, win record
+  // ---- race mode: a field of named rivals on schedules, live standings
   const race = await page.evaluate(async () => {
     const sr = window.__summitRush;
     const frame = () => new Promise((r) => requestAnimationFrame(r));
@@ -406,17 +406,31 @@ try {
     for (let i = 0; i < 30; i++) await frame();
     const r = sr.rival;
     const el = document.getElementById("rival-gap");
+    const racers = sr.racers.map((x) => ({
+      name: x.character.name,
+      active: x.active,
+      visible: x.group.visible,
+      speed: +x.speed.toFixed(2),
+      scheduled: +x.scheduledTime.toFixed(1),
+      startZ: +x.startZ.toFixed(1),
+      groupVisible: x.group.visible,
+      tagVisible: x.tag.visible,
+      trail: x.trail.visible,
+    }));
     const early = {
       name: r.character.name,
       active: r.active,
       visible: r.group.visible,
       pill: el.textContent,
       hidden: el.classList.contains("hidden"),
-      scheduled: r.scheduledTime,
+      status: sr.raceStatus,
+      total: sr.raceField.total,
+      racers,
+      leaderIsRival: sr.rival === sr.racers[0],
       playerChar: sr.profile.selectedCharacter,
     };
     const z0 = r.z;
-    // Jump ahead to 75% of the rival's schedule: a big lead.
+    // Jump ahead to 75% of the pacesetter's schedule: clear air out front.
     const zAhead = r.startZ - r.speed * r.scheduledTime * 0.75;
     sr.player.alive = true;
     sr.player.crashedInto = null;
@@ -424,7 +438,7 @@ try {
     await frame();
     await frame();
     await frame();
-    const ahead = { gap: sr.rivalGap, pill: el.textContent };
+    const ahead = { status: sr.raceStatus, pill: el.textContent, gap: sr.rivalGap };
     const fz = sr.world.finishZ - 5;
     sr.player.alive = true;
     sr.player.crashedInto = null;
@@ -433,18 +447,27 @@ try {
     await frame();
     return { label, early, moved: z0 - r.z, ahead, finishTime: sr.finishTime };
   });
+  const names = race.early.racers.map((r) => r.name);
   check(
-    "race mode launches a named rival ahead",
+    "race mode launches a full field of racers",
     race.label === "Race ↟" &&
-      race.early.active && race.early.visible && race.early.name && race.early.name !== race.early.playerChar &&
-      !race.early.hidden && race.early.pill.startsWith(race.early.name.toUpperCase()) && race.early.pill.endsWith("BEHIND") &&
-      race.early.scheduled > 60 && race.moved > 5,
-    `${race.early.name}, ${race.early.scheduled.toFixed(0)}s pace, ${race.early.pill}, moved ${race.moved.toFixed(1)} m`,
+      race.early.racers.length === 5 && race.early.total === 6 &&
+      new Set(names).size === 5 && !names.includes(race.early.playerChar) &&
+      race.early.racers.every((r) => r.active && r.groupVisible && r.tagVisible && r.trail) &&
+      race.early.racers.every((r, i, a) => i === 0 || a[i - 1].speed > r.speed) &&
+      race.early.racers.every((r, i, a) => i === 0 || a[i - 1].scheduled < r.scheduled) &&
+      race.early.leaderIsRival && race.early.name === names[0] &&
+      race.early.status?.pos === 6 && race.early.status?.total === 6 &&
+      /^6TH OF 6 · [\d.]+s TO [A-Z]+$/.test(race.early.pill) &&
+      race.moved > 5,
+    `${names.join(", ")}; speeds ${race.early.racers.map((r) => r.speed).join("/")}; ${race.early.pill}; moved ${race.moved.toFixed(1)} m`,
   );
   check(
-    "rival lead swings when you pass them",
-    race.ahead.gap > 50 && race.ahead.pill.endsWith("AHEAD") && race.finishTime < race.early.scheduled,
-    `${race.ahead.gap.toFixed(1)}s, ${race.ahead.pill}`,
+    "race lead swings when you pass the pack",
+    race.ahead.status?.pos === 1 && race.ahead.gap > 30 &&
+      /^1ST OF 6 · [\d.]+s LEAD$/.test(race.ahead.pill) &&
+      race.finishTime < race.early.racers[0].scheduled,
+    `${race.ahead.status?.pos}, ${race.ahead.gap?.toFixed(1)}s, ${race.ahead.pill}`,
   );
   await page.evaluate(async () => {
     const sr = window.__summitRush;
@@ -460,13 +483,35 @@ try {
     };
   });
   check(
-    "beating a rival pays score, XP and a record",
-    raceOver.outcome?.won === true && raceOver.outcome.margin > 50 && raceOver.rec?.wins === 1 &&
-      raceOver.highlights.some((t) => t.startsWith(`Beat ${race.early.name} by`) && t.endsWith("+750")),
+    "winning the race pays score, XP and a record",
+    raceOver.outcome?.won === true && raceOver.outcome.place === 1 && raceOver.outcome.total === 6 &&
+      raceOver.outcome.margin > 30 && raceOver.outcome.name === names[1] &&
+      raceOver.rec?.wins === 1 && raceOver.rec?.podiums === 1 && raceOver.rec?.bestPlace === 1 &&
+      raceOver.highlights.some((t) => t.startsWith(`1st of 6 · Beat ${names[1]} by`) && t.endsWith("+750")),
     `${raceOver.highlights.join(" | ")}`,
   );
 
-  // A crash in race mode hands the win to the rival and counts a loss.
+  // Mid-pack finishes classify against the field's scheduled finish times.
+  const places = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    sr.startRun();
+    const f = sr.raceField;
+    const t = f.schedules.map((s) => +s.t.toFixed(2));
+    const second = f.outcome(true, t[0] + 1.5);
+    const third = f.outcome(true, t[1] + 0.8);
+    const last = f.outcome(true, t[t.length - 1] + 3);
+    return { t, names: f.schedules.map((s) => s.r.character.name), second, third, last, total: f.total };
+  });
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+  check(
+    "mid-pack finishes place on the grid",
+    places.second.place === 2 && !places.second.won && places.second.name === places.names[0] && near(places.second.margin, 1.5) &&
+      places.third.place === 3 && places.third.name === places.names[1] && near(places.third.margin, 0.8) &&
+      places.last.place === places.total && places.last.name === places.names[places.names.length - 1],
+    `P2 to ${places.second.name} by ${places.second.margin.toFixed(2)}s; P3 to ${places.third.name} by ${places.third.margin.toFixed(2)}s; last ${places.last.place} of ${places.last.total}`,
+  );
+
+  // A crash in race mode is a DNF, concedes to the pacesetter and counts a loss.
   const raceLoss = await page.evaluate(async () => {
     const sr = window.__summitRush;
     const frame = () => new Promise((r) => requestAnimationFrame(r));
@@ -480,9 +525,10 @@ try {
     };
   });
   check(
-    "crashing in race mode concedes to the rival",
-    raceLoss.outcome?.won === false && raceLoss.outcome.margin == null && raceLoss.rec?.losses === 1 &&
-      raceLoss.highlights.some((t) => t.endsWith("took the win")),
+    "crashing in race mode concedes to the field",
+    raceLoss.outcome?.won === false && raceLoss.outcome.dnf === true && raceLoss.outcome.place == null &&
+      raceLoss.outcome.winnerName === names[0] && raceLoss.rec?.losses === 1 &&
+      raceLoss.highlights.some((t) => t === `DNF · ${names[0]} took the win`),
     `${raceLoss.highlights.join(" | ")}`,
   );
 

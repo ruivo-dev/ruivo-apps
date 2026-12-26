@@ -1,7 +1,7 @@
-// Named rival for Race mode: a pilot on a scheduled line down the valley.
-// The crowd flyers are scenery; this one is a real opponent with a target
-// time, a visible model, a contrail and a name tag, so Race mode is a duel
-// from launch to finish line.
+// Race mode field: a pack of named rivals on scheduled lines down the
+// valley. The crowd flyers are scenery; these are real opponents with
+// target times, models, contrails and name tags, so Race mode is a pack
+// race from launch to finish line, not a solo time trial against one ghost.
 import * as THREE from "../vendor/three.module.js";
 import { createFlyerModel, updateFlyerModel, disposeFlyerModel } from "./models.js";
 import { CHARACTERS } from "./characters.js";
@@ -9,25 +9,44 @@ import { MAPS } from "./maps.js";
 import { COURSE, centerX, heightAt } from "./world.js";
 import { BlobShadow } from "./blob.js";
 
-// Crimson suit so the rival reads instantly against the player's livery.
-const RIVAL_LIVERY = { suit: 0xe23b5a, accent: 0x2a0d14, helmet: 0xffe6ea, membrane: 0xff7d92 };
+// One vivid livery per grid slot so the pack reads as distinct racers.
+const RIVAL_LIVERIES = [
+  { suit: 0xe23b5a, accent: 0x2a0d14, helmet: 0xffe6ea, membrane: 0xff7d92, tag: "#ff7d92", ink: "#ffe1e6" },
+  { suit: 0xf5b93a, accent: 0x2a1d05, helmet: 0xfff3d6, membrane: 0xffd27a, tag: "#ffd27a", ink: "#fff2cf" },
+  { suit: 0x9b6bff, accent: 0x170d2a, helmet: 0xf0e6ff, membrane: 0xc2a0ff, tag: "#c2a0ff", ink: "#f1e8ff" },
+  { suit: 0x2ec4b6, accent: 0x08201d, helmet: 0xe3fff9, membrane: 0x7fe6dc, tag: "#7fe6dc", ink: "#e6fffb" },
+  { suit: 0x3d7bff, accent: 0x0b1530, helmet: 0xe1ecff, membrane: 0x86adff, tag: "#86adff", ink: "#e6efff" },
+  { suit: 0xff8a3d, accent: 0x2a1608, helmet: 0xfff0e0, membrane: 0xffb37a, tag: "#ffb37a", ink: "#fff0e2" },
+];
 
-/** Deterministic rival for a mountain: a flyer other than the player's. */
-export function rivalFor(map, playerCharacterId) {
+// Relative pace of the grid slots: slot 0 is the pacesetter at the base
+// rival speed, each row behind is a little slower, so the pack spreads out.
+const RACE_PACE = [1.0, 0.965, 0.935, 0.905, 0.875, 0.85];
+const LANES = [-52, -26, 0, 26, 52, 13];
+
+/** Default number of rivals in a race (the player makes it +1 racers). */
+export const RACE_FIELD = 5;
+
+/**
+ * Deterministic racer for a mountain and grid slot: consecutive roster
+ * flyers other than the player's, shifted by the mountain so each course
+ * fields a different pack.
+ */
+export function rivalFor(map, playerCharacterId, slot = 0) {
   const pool = CHARACTERS.filter((c) => c.id !== playerCharacterId);
   const idx = Math.max(0, MAPS.findIndex((m) => m.id === map.id));
-  return pool[idx % pool.length];
+  return pool[(idx * 3 + slot) % pool.length];
 }
 
 /**
- * Target average speed down the course (m/s). Scales with mountain
- * difficulty: The Peak ~63.5 m/s (~136 s), Gale Pass ~77.5 m/s (~78 s).
+ * Pacesetter's target average speed down the course (m/s). Scales with
+ * mountain difficulty: The Peak ~63.5 m/s (~136 s), Gale Pass ~77.5 m/s.
  */
 export function rivalSpeed(map) {
   return 60 + (map.difficulty || 1) * 3.5;
 }
 
-function nameTagTexture(name) {
+function nameTagTexture(name, livery) {
   const c = document.createElement("canvas");
   c.width = 256;
   c.height = 72;
@@ -38,15 +57,15 @@ function nameTagTexture(name) {
   ctx.textBaseline = "middle";
   const w = Math.min(244, ctx.measureText(label).width + 34);
   const x = (256 - w) / 2;
-  ctx.fillStyle = "rgba(20, 6, 10, 0.72)";
-  ctx.strokeStyle = "rgba(255, 110, 130, 0.85)";
+  ctx.fillStyle = "rgba(16, 6, 10, 0.72)";
+  ctx.strokeStyle = livery.tag;
   ctx.lineWidth = 3;
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(x, 12, w, 48, 24);
   else ctx.rect(x, 12, w, 48);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = "#ffe1e6";
+  ctx.fillStyle = livery.ink;
   ctx.fillText(label, 128, 37);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -56,11 +75,14 @@ function nameTagTexture(name) {
 const TRAIL_POINTS = 44;
 const TRAIL_STEP = 9; // metres between contrail samples
 
+/** One racer on a scheduled line down the valley. */
 export class Rival {
-  constructor(scene, character) {
+  constructor(scene, character, { slot = 0 } = {}) {
     this.scene = scene;
     this.character = character;
-    this.group = createFlyerModel(character, RIVAL_LIVERY);
+    this.slot = slot;
+    this.livery = RIVAL_LIVERIES[slot % RIVAL_LIVERIES.length];
+    this.group = createFlyerModel(character, this.livery);
     this.group.visible = false;
     scene.add(this.group);
 
@@ -75,9 +97,9 @@ export class Rival {
     this.trail = new THREE.Line(
       trailGeo,
       new THREE.LineBasicMaterial({
-        color: 0xff5d78,
+        color: this.livery.suit,
         transparent: true,
-        opacity: 0.7,
+        opacity: 0.65,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
@@ -90,11 +112,11 @@ export class Rival {
 
     this.tag = new THREE.Sprite(
       new THREE.SpriteMaterial({
-        map: nameTagTexture(character.name),
+        map: nameTagTexture(character.name, this.livery),
         transparent: true,
         depthWrite: false,
         depthTest: false,
-        opacity: 0.92,
+        opacity: 0.9,
       }),
     );
     this.tag.scale.set(18, 5.1, 1);
@@ -113,6 +135,7 @@ export class Rival {
     this.y = 0;
     this.startAlt = 0;
     this.phase = 0;
+    this.lane = 0;
     this.yaw = 0;
     this.pitch = 0;
     this.roll = 0;
@@ -123,17 +146,20 @@ export class Rival {
     this._fake = { pos: this.group.position, speed: 60, roll: 0, pitch: 0, stall: 0, tuck: true, flare: false };
   }
 
-  /** Put the rival on the grid for this mountain. */
-  start(map) {
+  /** Put this racer on the grid for the mountain at a given target speed. */
+  start(map, speed, mapIndex = 0) {
     this.active = true;
-    this.speed = rivalSpeed(map);
-    this.startZ = COURSE.startZ - 20 - 35; // just ahead on the launch pad
+    this.speed = speed;
+    // Staggered grid rows just ahead of the player's launch pad, and a lane
+    // each so the pack starts side by side rather than on one pixel.
+    this.startZ = COURSE.startZ - 20 - 35 - this.slot * 14;
     this.finishZ = map.finishZ;
     this.scheduledTime = Math.max(1, (this.startZ - this.finishZ) / this.speed);
     this.t = 0;
-    this.phase = (Math.max(0, MAPS.findIndex((m) => m.id === map.id)) * 1.3) % 6.283;
-    this.startAlt = heightAt(centerX(COURSE.startZ - 20), COURSE.startZ - 20) + 210;
-    this.x = centerX(this.startZ) - 22;
+    this.phase = (mapIndex * 1.3 + this.slot * 1.9) % 6.283;
+    this.lane = LANES[this.slot % LANES.length];
+    this.startAlt = heightAt(centerX(COURSE.startZ - 20), COURSE.startZ - 20) + 210 + (this.slot % 2) * 9;
+    this.x = centerX(this.startZ) + this.lane;
     this.y = this.startAlt;
     this.z = this.startZ;
     this.yaw = 0;
@@ -148,10 +174,10 @@ export class Rival {
     this.group.visible = true;
     this.group.position.set(this.x, this.y, this.z);
     this.tag.visible = true;
-    this.tag.position.set(this.x, this.y + 7, this.z);
+    this.tag.position.set(this.x, this.y + 7.5, this.z);
   }
 
-  /** Take the rival off the course (end of run / leaving race mode). */
+  /** Take this racer off the course. */
   stop() {
     this.active = false;
     this.group.visible = false;
@@ -160,19 +186,19 @@ export class Rival {
     this.tag.visible = false;
   }
 
-  /** Rival's scheduled course position (z) at elapsed seconds t. */
+  /** This racer's scheduled course position (z) at elapsed seconds t. */
   zAt(t) {
     return Math.max(this.finishZ, this.startZ - this.speed * t);
   }
 
-  /** Seconds from launch until the rival's schedule reaches position z. */
+  /** Seconds from launch until this racer's schedule reaches position z. */
   timeAtZ(z) {
     return (this.startZ - z) / this.speed;
   }
 
   /**
    * Lead time in seconds at the player's current z: positive means the
-   * player is ahead of the rival's pace, negative means behind.
+   * player is ahead of this racer's pace, negative means behind.
    */
   gapFor(playerZ, elapsed) {
     if (!this.active) return null;
@@ -186,12 +212,13 @@ export class Rival {
     this.prev.set(this.x, this.y, this.z);
     this.z = this.zAt(this.t);
 
-    // Plausible racing line: weave down the valley corridor, ~84 m over the
-    // deck, diving down from the launch height over the first 900 m.
-    const weave = Math.sin(this.z * 0.005 + this.phase) * 55 + Math.sin(this.z * 0.013 + 1.7) * 18;
-    this.x = centerX(this.z) + weave;
+    // Plausible racing line: a lane each, weaving gently through the valley
+    // corridor ~84 m over the deck, diving from launch height in the first
+    // 900 m. Different phases keep the pack from flying in one line.
+    const weave = Math.sin(this.z * 0.005 + this.phase) * 24 + Math.sin(this.z * 0.013 + this.slot * 2.1) * 10;
+    this.x = centerX(this.z) + this.lane + weave;
     const floor = heightAt(this.x, this.z);
-    const yTarget = floor + 84 + Math.sin(this.z * 0.009 + this.phase) * 22;
+    const yTarget = floor + 72 + this.slot * 9 + Math.sin(this.z * 0.009 + this.phase) * 16;
     const dive = THREE.MathUtils.smoothstep(this.z, this.startZ - 900, this.startZ);
     this.y = this.startAlt + (yTarget - this.startAlt) * (1 - dive);
     if (this.y < floor + 24) this.y = floor + 24;
@@ -234,7 +261,7 @@ export class Rival {
     const near = Math.abs(this.z - player.pos.z) < 900 && this.z > this.finishZ - 160;
     this.group.visible = near && this.z > this.finishZ - 60;
     this.trail.visible = near;
-    this.tag.visible = near && this.z > this.finishZ - 30;
+    this.tag.visible = near && this.z > this.finishZ - 30 && Math.abs(this.z - player.pos.z) < 700;
     this.blob.mesh.visible = this.group.visible;
     if (this.tag.visible) this.tag.position.set(this.x, this.y + 7.5, this.z);
     if (this.group.visible) this.blob.update(this.x, this.z, this.y - floor, 10);
@@ -253,5 +280,135 @@ export class Rival {
     this.scene.remove(this.tag);
     this.tag.material.map?.dispose();
     this.tag.material.dispose();
+  }
+}
+
+/**
+ * The race pack: builds the grid, advances every racer each frame, and
+ * answers "where am I in the pack" and "how did the race finish".
+ */
+export class RaceField {
+  constructor(scene) {
+    this.scene = scene;
+    this.racers = [];
+    this.active = false;
+    this.total = 1;
+    this._ids = "";
+    this.schedules = [];
+  }
+
+  /** Put a fresh pack on the grid; rebuilds only if the roster changed. */
+  start(map, playerCharacterId, count = RACE_FIELD) {
+    const mapIndex = Math.max(0, MAPS.findIndex((m) => m.id === map.id));
+    const poolSize = Math.max(1, CHARACTERS.length - 1);
+    const n = Math.max(1, Math.min(count, poolSize));
+    const chars = [];
+    for (let i = 0; i < n; i++) chars.push(rivalFor(map, playerCharacterId, i));
+    const ids = chars.map((c) => c.id).join(",");
+    if (ids !== this._ids) {
+      for (const r of this.racers) r.dispose();
+      this.racers = chars.map((c, i) => new Rival(this.scene, c, { slot: i }));
+      this._ids = ids;
+    }
+    const base = rivalSpeed(map);
+    this.racers.forEach((r, i) => r.start(map, base * (RACE_PACE[i % RACE_PACE.length] || 0.85), mapIndex));
+    this.active = true;
+    this.total = this.racers.length + 1; // + the player
+    this.schedules = this.racers
+      .map((r) => ({ r, t: r.scheduledTime }))
+      .sort((a, b) => a.t - b.t);
+  }
+
+  stop() {
+    this.active = false;
+    for (const r of this.racers) r.stop();
+  }
+
+  get leader() {
+    return this.schedules[0]?.r ?? this.racers[0] ?? null;
+  }
+
+  update(dt, player, t = 0) {
+    if (!this.active) return;
+    for (const r of this.racers) r.update(dt, player, t + r.slot * 0.37);
+  }
+
+  /**
+   * Live standings at the player's z: position in the pack and the gap in
+   * seconds to the racer directly ahead (chase) or directly behind (lead).
+   */
+  status(playerZ, elapsed) {
+    if (!this.active) return null;
+    let pos = 1;
+    let nearestAhead = null;
+    let nearestBehind = null;
+    for (const r of this.racers) {
+      const gap = r.gapFor(playerZ, elapsed);
+      if (gap == null) continue;
+      if (gap < 0) {
+        pos++;
+        if (!nearestAhead || gap > nearestAhead.gap) nearestAhead = { name: r.character.name, gap };
+      } else if (!nearestBehind || gap < nearestBehind.gap) {
+        nearestBehind = { name: r.character.name, gap };
+      }
+    }
+    if (pos === 1) {
+      return { pos, total: this.total, kind: "lead", name: nearestBehind?.name ?? "", gap: nearestBehind?.gap ?? 0 };
+    }
+    return { pos, total: this.total, kind: "chase", name: nearestAhead?.name ?? "", gap: -(nearestAhead?.gap ?? 0) };
+  }
+
+  /**
+   * Final classification once the run ends. `finishTime` (seconds) places
+   * the player among the rivals' scheduled finish times; a crash or
+   * unfinished run is a DNF and concedes to the pacesetter.
+   */
+  outcome(finished, finishTime) {
+    if (!this.active || !this.schedules.length) return null;
+    const sched = this.schedules;
+    const winner = sched[0].r;
+    const total = this.total;
+    if (!finished || finishTime == null) {
+      return {
+        won: false,
+        place: null,
+        total,
+        margin: null,
+        name: winner.character.name,
+        winnerName: winner.character.name,
+        dnf: true,
+      };
+    }
+    let ahead = 0;
+    for (const s of sched) if (s.t < finishTime) ahead++;
+    const place = ahead + 1;
+    if (place === 1) {
+      const second = sched[1]?.r;
+      return {
+        won: true,
+        place: 1,
+        total,
+        margin: second ? Math.max(0, second.scheduledTime - finishTime) : 0,
+        name: second?.character.name ?? winner.character.name,
+        winnerName: winner.character.name,
+      };
+    }
+    const justAhead = sched[ahead - 1].r;
+    return {
+      won: false,
+      place,
+      total,
+      margin: Math.max(0, finishTime - justAhead.scheduledTime),
+      name: justAhead.character.name,
+      winnerName: winner.character.name,
+    };
+  }
+
+  dispose() {
+    for (const r of this.racers) r.dispose();
+    this.racers = [];
+    this.schedules = [];
+    this._ids = "";
+    this.active = false;
   }
 }

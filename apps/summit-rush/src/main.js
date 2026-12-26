@@ -33,7 +33,7 @@ import { OutputPass } from "../vendor/postprocessing/OutputPass.js";
 import { ShaderPass } from "../vendor/postprocessing/ShaderPass.js";
 import { createSpeedBlurPass, createDofPass, setSpeed as setFxSpeed, speedToAmount } from "./postfx.js";
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
-import { Rival, rivalFor } from "./rival.js";
+import { RaceField } from "./rival.js";
 import { dailyEntry } from "./daily.js";
 import { Avalanche } from "./avalanche.js";
 import { AdaptiveResolution } from "./quality.js";
@@ -344,12 +344,16 @@ let prevGhostSamples = [];
 let prevGhostFinishTime = null;
 let finishTime = null;
 let finalGhostGap = null;
-// Race mode: a named rival on a scheduled line down the valley.
-const RIVAL_WIN_SCORE = 750;
-const RIVAL_WIN_XP = 250;
-let rivalRacer = null;
-let liveRivalGap = null; // seconds of lead (+) or deficit (-) vs the rival's pace
-let rivalOutcome = null; // { won, margin, name } once the run ends
+// Race mode: a pack of named rivals on scheduled lines down the valley.
+// Podium places pay score and XP (1st / 2nd / 3rd).
+const RACE_REWARDS = [
+  { score: 750, xp: 250 },
+  { score: 350, xp: 120 },
+  { score: 150, xp: 60 },
+];
+let raceField = null;
+let liveRace = null; // { pos, total, kind, name, gap } or null
+let rivalOutcome = null; // final classification once the run ends
 let avalanche = null;
 let chain = 0; // consecutive rings / near misses
 let chainAt = 0;
@@ -402,6 +406,13 @@ function ghostTimeAtZ(samples, z) {
     }
   }
   return null;
+}
+
+// 1 -> 1st, 2 -> 2nd, 3 -> 3rd, 11 -> 11th ...
+function ordinal(n) {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
 }
 
 // Two tricks landed back to back get a combo name and a bonus.
@@ -510,7 +521,7 @@ function startRun(daily = null) {
   finalGhostGap = null;
   prevGhostSamples = [];
   prevGhostFinishTime = null;
-  liveRivalGap = null;
+  liveRace = null;
   rivalOutcome = null;
   secretXp = 0;
   riskyRings = 0;
@@ -566,25 +577,21 @@ function startRun(daily = null) {
     sec.group.visible = !activeDaily && !sec.found;
   }
 
-  // Race mode: put a named rival on the grid, otherwise make sure no
-  // leftover rival is still on the course from an earlier race.
+  // Race mode: put a whole pack on the grid, otherwise make sure no
+  // leftover racer is still on the course from an earlier race.
   if (mode === "race") {
-    const rivalChar = rivalFor(map, profile.selectedCharacter);
-    if (!rivalRacer || rivalRacer.character.id !== rivalChar.id) {
-      rivalRacer?.dispose();
-      rivalRacer = new Rival(scene, rivalChar);
-    }
-    rivalRacer.start(map);
+    raceField ??= new RaceField(scene);
+    raceField.start(map, profile.selectedCharacter, lowPower ? 4 : 5);
   } else {
-    rivalRacer?.stop();
+    raceField?.stop();
   }
 
   chase.snap(player);
   hud.showStart(false);
   hud.hideOver();
   hud.setPlaying(true);
-  if (mode === "race" && rivalRacer?.active) {
-    hud.flashRing(`RACE ${rivalRacer.character.name.toUpperCase()}`);
+  if (mode === "race" && raceField?.active) {
+    hud.flashRing(`RACE · ${raceField.total} RACERS`);
   }
   if (document.body.classList.contains("touch-ui")) {
     hud.showHint("touch-controls", "Drag to steer · hold Tuck / Flare · tap Roll / Flip", 5200);
@@ -605,31 +612,34 @@ function crashTitle(kind) {
 
 function endRun(finished) {
   state = "over";
-  // Race outcome: the rival runs on a fixed schedule, so beating it to the
-  // finish line is just comparing clocks. A win pays score and XP and goes
-  // on the per-mountain record; a loss still counts runs against them.
+  // Race outcome: every rival runs on a fixed schedule, so your place is
+  // just where your finish clock falls in the pack's finish times. Podium
+  // places pay score and XP and go on the per-mountain record; a crash is
+  // a DNF and counts as a loss.
   rivalOutcome = null;
-  if (mode === "race" && rivalRacer?.active) {
-    const name = rivalRacer.character.name;
-    if (finished && finishTime != null) {
-      const margin = rivalRacer.scheduledTime - finishTime;
-      rivalOutcome = { won: margin > 0, margin: Math.abs(margin), name };
-    } else {
-      rivalOutcome = { won: false, margin: null, name };
-    }
+  let raceReward = null;
+  if (mode === "race" && raceField?.active) {
+    rivalOutcome = raceField.outcome(finished, finishTime);
     profile.race = profile.race || {};
-    const rec = profile.race[currentMap.id] || { wins: 0, losses: 0, best: 0 };
-    if (rivalOutcome.won) {
-      rec.wins = (rec.wins || 0) + 1;
-      rec.best = Math.max(rec.best || 0, rivalOutcome.margin);
-    } else {
+    const rec = profile.race[currentMap.id] || { wins: 0, losses: 0, podiums: 0, bestPlace: 0, best: 0 };
+    if (rivalOutcome?.dnf) {
       rec.losses = (rec.losses || 0) + 1;
+    } else if (rivalOutcome) {
+      rec.bestPlace = rec.bestPlace ? Math.min(rec.bestPlace, rivalOutcome.place) : rivalOutcome.place;
+      if (rivalOutcome.place <= 3) rec.podiums = (rec.podiums || 0) + 1;
+      if (rivalOutcome.won) {
+        rec.wins = (rec.wins || 0) + 1;
+        rec.best = Math.max(rec.best || 0, rivalOutcome.margin);
+      } else {
+        rec.losses = (rec.losses || 0) + 1;
+      }
+      raceReward = RACE_REWARDS[rivalOutcome.place - 1] || null;
     }
     profile.race[currentMap.id] = rec;
   }
-  const rivalBonus = rivalOutcome?.won ? RIVAL_WIN_SCORE : 0;
-  rivalRacer?.stop();
-  liveRivalGap = null;
+  const rivalBonus = raceReward?.score ?? 0;
+  raceField?.stop();
+  liveRace = null;
   // Bank the finishing rank, the landing and any race win: mastery of the
   // whole run is worth points, and the score was last computed in the loop.
   score += style.index * 400 + (finished && landing ? landing.bonus : 0) + rivalBonus;
@@ -660,7 +670,7 @@ function endRun(finished) {
     missions: newMissions.map((m) => m.templateId),
     missionXp,
     secretXp,
-    raceXp: rivalOutcome?.won ? RIVAL_WIN_XP : 0,
+    raceXp: raceReward?.xp ?? 0,
     casual: mode === "zen",
   });
   profile = result.profile;
@@ -695,11 +705,11 @@ function endRun(finished) {
             : "Matched your ghost"
         : null,
       rivalOutcome
-        ? rivalOutcome.won
-          ? `Beat ${rivalOutcome.name} by ${rivalOutcome.margin.toFixed(1)}s +${RIVAL_WIN_SCORE}`
-          : rivalOutcome.margin != null
-            ? `${rivalOutcome.name} beat you by ${rivalOutcome.margin.toFixed(1)}s`
-            : `${rivalOutcome.name} took the win`
+        ? rivalOutcome.dnf
+          ? `DNF · ${rivalOutcome.winnerName} took the win`
+          : rivalOutcome.won
+            ? `${ordinal(rivalOutcome.place)} of ${rivalOutcome.total} · Beat ${rivalOutcome.name} by ${rivalOutcome.margin.toFixed(1)}s +${rivalBonus}`
+            : `${ordinal(rivalOutcome.place)} of ${rivalOutcome.total} · ${rivalOutcome.name} beat you by ${rivalOutcome.margin.toFixed(1)}s${rivalBonus ? ` +${rivalBonus}` : ""}`
         : null,
       style.index > 0 ? `style ${style.rank.id} +${style.index * 400}` : null,
       bestTrick.pts ? `${bestTrick.name} +${bestTrick.pts.toLocaleString("en-US")}` : null,
@@ -829,13 +839,13 @@ function frame(now) {
     }
     crowd.update(dt, player, now * 0.001);
 
-    // Race mode: fly the rival's scheduled line and work out the lead.
-    if (rivalRacer?.active) {
-      rivalRacer.update(dt, player, now * 0.001);
+    // Race mode: advance the pack and work out where the player runs in it.
+    if (raceField?.active) {
+      raceField.update(dt, player, now * 0.001);
       if (player.alive && !player.finished) {
-        liveRivalGap = rivalRacer.gapFor(player.pos.z, runTime);
+        liveRace = raceField.status(player.pos.z, runTime);
       } else if (!player.alive) {
-        liveRivalGap = null;
+        liveRace = null;
       }
     }
 
@@ -1060,8 +1070,7 @@ function frame(now) {
       distance,
       rings,
       ghostGap: liveGhostGap,
-      rivalGap: liveRivalGap,
-      rivalName: mode === "race" ? rivalRacer?.character.name ?? "" : "",
+      race: mode === "race" ? liveRace : null,
       skim: player.skim,
       surge: player.surge,
       surgeActive: player.surgeActive,
@@ -1161,8 +1170,11 @@ window.__summitRush = {
   get finishTime() { return finishTime; },
   get ghostGap() { return liveGhostGap; },
   get finalGhostGap() { return finalGhostGap; },
-  get rival() { return rivalRacer; },
-  get rivalGap() { return liveRivalGap; },
+  get rival() { return raceField?.leader ?? null; },
+  get racers() { return raceField?.racers ?? []; },
+  get raceField() { return raceField; },
+  get raceStatus() { return liveRace; },
+  get rivalGap() { return liveRace ? (liveRace.kind === "lead" ? liveRace.gap : -liveRace.gap) : null; },
   get rivalOutcome() { return rivalOutcome; },
   get avalanche() { return avalanche; },
   bloom,

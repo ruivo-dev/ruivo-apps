@@ -161,6 +161,13 @@ async function copyText(text) {
   }
 }
 
+// 1 -> 1st, 2 -> 2nd, 3 -> 3rd, 11 -> 11th ...
+function ordinal(n) {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+}
+
 export class Hud {
   constructor(options = {}) {
     // HUD instruments.
@@ -411,7 +418,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0, ghostGap = null, rivalGap = null, rivalName = "" } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0, ghostGap = null, race = null } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -482,15 +489,20 @@ export class Hud {
       }
     }
 
-    // Race mode: lead time against the named rival (positive = ahead).
+    // Race mode: position in the pack and the gap to the racer adjacent on
+    // the road - the one ahead while chasing, the closest chaser while leading.
     if (this.rivalGapEl) {
-      const has = Number.isFinite(rivalGap) && !!rivalName;
+      const has = !!race && Number.isFinite(race.gap);
       this.rivalGapEl.classList.toggle("hidden", !has);
       if (has) {
-        const ahead = rivalGap >= 0;
-        this.rivalGapEl.classList.toggle("ahead", ahead);
-        this.rivalGapEl.classList.toggle("behind", !ahead);
-        this.rivalGapEl.textContent = `${rivalName.toUpperCase()} · ${Math.abs(rivalGap).toFixed(1)}s ${ahead ? "AHEAD" : "BEHIND"}`;
+        const lead = race.kind === "lead";
+        this.rivalGapEl.classList.toggle("ahead", lead);
+        this.rivalGapEl.classList.toggle("behind", !lead);
+        const gap = `${Math.abs(race.gap).toFixed(1)}s`;
+        const place = `${ordinal(race.pos).toUpperCase()} OF ${race.total}`;
+        this.rivalGapEl.textContent = lead
+          ? `${place} · ${gap} LEAD`
+          : `${place} · ${gap} TO ${String(race.name || "").toUpperCase()}`;
       }
     }
 
