@@ -28,6 +28,7 @@ export class Sound {
   constructor() {
     this.ctx = null;
     this.enabled = storedMute() !== true;
+    this.volume = 0.8;
     this.master = null;
     // Kept for compatibility: these point at the high wind band.
     this.windGain = null;
@@ -53,7 +54,7 @@ export class Sound {
     this.ctx = ctx;
 
     const master = ctx.createGain();
-    master.gain.value = this.enabled ? 1 : 0;
+    master.gain.value = this.enabled ? this.volume : 0;
     master.connect(ctx.destination);
     this.master = master;
 
@@ -337,11 +338,20 @@ export class Sound {
     }
   }
 
+  setVolume(v) {
+    const n = Number(v);
+    this.volume = Math.max(0, Math.min(1, Number.isFinite(n) ? n : 0.8));
+    if (this.ctx && this.master) {
+      this.master.gain.setTargetAtTime(this.enabled ? this.volume : 0, this.ctx.currentTime, 0.05);
+    }
+    return this.volume;
+  }
+
   setEnabled(on) {
     this.enabled = !!on;
     storeMute(!this.enabled);
     if (this.ctx && this.master) {
-      this.master.gain.setTargetAtTime(this.enabled ? 1 : 0, this.ctx.currentTime, 0.05);
+      this.master.gain.setTargetAtTime(this.enabled ? this.volume : 0, this.ctx.currentTime, 0.05);
     }
     return this.enabled;
   }
