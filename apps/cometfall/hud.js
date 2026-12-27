@@ -224,7 +224,7 @@ function measure(text, scale = 1, tracking = 1) {
   return s.length * (CHAR_W * scale) + (s.length - 1) * tracking * scale;
 }
 
-function drawText(ctx, text, x, y, opts = {}) {
+export function drawText(ctx, text, x, y, opts = {}) {
   const { color = COL.ink, scale = 1, tracking = 1, align = "left", shadow = null, maxWidth = 0 } = opts;
   const s = clean(text);
   if (!s.length) return 0;

@@ -119,7 +119,7 @@ export function createUI() {
     const sr = $("sr-status");
     if (sr && Date.now() - lastSr > 900) {
       lastSr = Date.now();
-      sr.textContent = `Score ${Math.round(s.score).toLocaleString("en-US")} · pearls ${s.comets} · wards ${s.wards} · jackpot ${Math.round(s.jackpot)}% · multiplier ×${Number((s.mult ?? 1).toFixed(1))}${s.bossName ? ` · boss ${s.bossName}` : ""}`;
+      sr.textContent = `Score ${Math.round(s.score).toLocaleString("en-US")} · pearls ${s.comets} · wards ${s.wards} · jackpot ${Math.round(s.jackpot)}% · multiplier ×${Number((s.mult ?? 1).toFixed(1))} · next drop ${s.dropCount ?? 1} pearl${(s.dropCount ?? 1) === 1 ? "" : "s"}${s.bossName ? ` · boss ${s.bossName}` : ""}`;
     }
     // Casino payout meter: the number rolls up instead of jumping.
     if (s.score !== last.score) last.score = s.score;

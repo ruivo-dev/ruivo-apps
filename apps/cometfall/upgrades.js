@@ -33,6 +33,7 @@ export function baseMods(perks = {}) {
     pairBoost: 0,
     blast: 0,
     wardChain: 0,
+    tripleShot: false,
   };
 }
 
@@ -129,8 +130,18 @@ export const UPGRADES = [
     rarity: "rare",
     max: 3,
     tag: "Split",
-    desc: "+20% chance a drop splits into two pearls.",
+    desc: "+20% chance a drop splits into two pearls. The lane preview shows the exact drop.",
     apply: (m) => { m.multiball += 0.2; },
+  },
+  {
+    id: "triple",
+    name: "Triple Shot",
+    icon: "⁂",
+    rarity: "epic",
+    max: 1,
+    tag: "Super",
+    desc: "Every drop launches 3 pearls in a fan.",
+    apply: (m) => { m.tripleShot = true; },
   },
   {
     id: "ward",

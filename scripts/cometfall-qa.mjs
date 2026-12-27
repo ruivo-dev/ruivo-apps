@@ -328,6 +328,23 @@ if (opts.stage) {
       if (ball) ball.alive = false;
       for (let i = 0; i < 5 && g.state.mode === "drop"; i += 1) g.update(0.05);
       out.afterDrop = { mode: g.state.mode, wagerDone: Boolean(g.state.wager?.done), score: Math.round(g.state.score), comets: g.state.comets };
+      // Round 3b: 1/2/3-ball drop plans must match the preview and the spawned pearls.
+      const measure = (triple, multiball, anomalyId) => {
+        g.state.mods.tripleShot = triple;
+        g.state.mods.multiball = multiball;
+        g.debugJump(2, anomalyId);
+        g.aim(0);
+        const plan = { count: g.state.dropPlan?.count, lanes: g.state.dropPlan?.lanes?.length, vxs: g.state.dropPlan?.lanes?.map((l) => Number(l.vx.toFixed(2))) };
+        g.drop();
+        const spawn = g.state.balls.map((b) => Number((b.x - g.state.aimX).toFixed(2)));
+        return { plan, spawned: spawn.length, spawn };
+      };
+      out.dropPlans = {
+        single: measure(false, 0, null),
+        twin: measure(false, 0, "twin-moons"),
+        split: measure(false, 1, null),
+        triple: measure(true, 1, "twin-moons"),
+      };
       return out;
     });
     console.log(JSON.stringify({ fun }, null, 2));
@@ -335,6 +352,12 @@ if (opts.stage) {
     if (!fun.accepted) errors.push("Pip wager did not accept");
     if (!fun.mab || fun.mab.charges !== 0 || !(fun.mab.vy > 0)) errors.push("Mab bat did not fire");
     if (!fun.afterDrop.wagerDone) errors.push("Pip wager did not resolve");
+    const dp = fun.dropPlans ?? {};
+    if (dp.single?.plan?.count !== 1 || dp.single?.spawned !== 1) errors.push("single drop plan is not 1 pearl");
+    if (dp.twin?.plan?.count !== 2 || dp.twin?.spawned !== 2) errors.push("twin drop plan is not 2 pearls");
+    if (dp.split?.plan?.count !== 2 || dp.split?.spawned !== 2) errors.push("split bet plan is not 2 pearls");
+    if (dp.triple?.plan?.count !== 3 || dp.triple?.spawned !== 3) errors.push("triple drop plan is not 3 pearls");
+    if (dp.triple?.spawn?.[0] >= 0 || dp.triple?.spawn?.[2] <= 0) errors.push("triple lanes do not fan around aim");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();

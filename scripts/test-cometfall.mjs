@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { BOARD, BALL_R } from "../apps/cometfall/constants.js";
 import { generateStage, mulberry32, wardsLeft, PEG_R, bossPhaseFor } from "../apps/cometfall/stage.js";
 import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
-import { createBall, stepBall, updraft, UPDRAFT } from "../apps/cometfall/sim.js";
+import { createBall, stepBall, updraft, UPDRAFT, rollDropPlan, laneSpawns } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES, byId } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust, unlockWorld, cycleWorld, PERK_TOTAL_COST, DAILY_RULES, dailyRuleFor } from "../apps/cometfall/meta.js";
 import { WORLDS, STAGES_PER_WORLD, worldForStage, stageStep, isWorldBoss, headStartPicks } from "../apps/cometfall/worlds.js";
@@ -316,6 +316,29 @@ test("new epic power-ups apply their modifiers and High Roller boosts triples", 
   assert.equal(run.mods.wardChain, 1);
   const pair = { reels: [], match: SLOT_SYMBOLS.find((x) => x.id === "bell"), count: 2 };
   assert.ok(slotPayText(pair, 5, 3, 2).includes("×2"));
+  applyUpgrade(run, byId("triple"));
+  assert.equal(run.mods.tripleShot, true);
+});
+
+test("drop plans pre-roll 1, 2 or 3 lanes and Triple Shot overrides Twin", () => {
+  const none = baseMods();
+  const single = rollDropPlan(() => 0.9, none, null);
+  assert.equal(single.count, 1);
+  assert.equal(single.lanes.length, 1);
+  assert.equal(single.lanes[0].dx, 0);
+  const twinAnomaly = rollDropPlan(() => 0.9, none, { twin: true });
+  assert.equal(twinAnomaly.count, 2);
+  assert.ok(twinAnomaly.lanes[0].vx < 0 && twinAnomaly.lanes[1].vx > 0, "twin lanes fan out");
+  const split = rollDropPlan(() => 0.05, { ...none, multiball: 0.2 }, null);
+  assert.equal(split.count, 2);
+  const triple = rollDropPlan(() => 0.9, { ...none, tripleShot: true, multiball: 1 }, { twin: true });
+  assert.equal(triple.count, 3);
+  assert.equal(triple.lanes.length, 3);
+  assert.ok(triple.lanes[0].dx < 0 && triple.lanes[1].dx === 0 && triple.lanes[2].dx > 0);
+  const spawns = laneSpawns(1.5, triple);
+  assert.equal(spawns.length, 3);
+  assert.equal(spawns[1].x, 1.5);
+  assert.ok(spawns[0].x < spawns[1].x && spawns[2].x > spawns[1].x);
 });
 
 test("draft runs dry only when every force is maxed", () => {

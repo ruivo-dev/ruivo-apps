@@ -26,6 +26,44 @@ export function updraft(ball, aimX) {
   ball.vx += Math.max(-3.4, Math.min(3.4, dx * 2.4)) + Math.sign(dx) * 0.5;
 }
 
+/**
+ * Pre-rolled drop plan. Rolled while aiming so the lane preview always
+ * matches the pearls that will actually launch.
+ *   tripleShot -> 3 pearls in a fan (takes precedence)
+ *   Twin Drops anomaly or Split Bet -> 2 pearls
+ *   otherwise -> 1 pearl with a small random drift
+ */
+export function rollDropPlan(rng, mods = {}, anomaly = null) {
+  if (mods.tripleShot) {
+    return {
+      count: 3,
+      lanes: [
+        { dx: -0.32, vx: -1.0, vy: -1.5 },
+        { dx: 0, vx: 0, vy: -1.5 },
+        { dx: 0.32, vx: 1.0, vy: -1.5 },
+      ],
+    };
+  }
+  if (anomaly?.twin || rng() < (mods.multiball ?? 0)) {
+    return {
+      count: 2,
+      lanes: [
+        { dx: -0.26, vx: -0.9, vy: -1.5 },
+        { dx: 0.26, vx: 0.9, vy: -1.5 },
+      ],
+    };
+  }
+  return {
+    count: 1,
+    lanes: [{ dx: 0, vx: (rng() - 0.5) * 0.35, vy: -1.6 }],
+  };
+}
+
+/** Absolute spawn positions and velocities for a pre-rolled drop plan. */
+export function laneSpawns(aimX, plan) {
+  return plan.lanes.map((lane) => ({ x: aimX + lane.dx, vx: lane.vx, vy: lane.vy }));
+}
+
 export function createBall(x, y, options = {}) {
   return {
     x,

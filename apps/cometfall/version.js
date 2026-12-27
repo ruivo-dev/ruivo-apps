@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.34.0";
+export const VERSION = "0.35.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.35.0",
+    notes: [
+      "The drop preview is now exact: one lane per pearl with its own ballistic path, first-peg impact cross and bounce hint, plus a 1/2/3-pearl cradle and an X2 or X3 badge beside the launcher. Twin Drops and Split Bet show two lanes; single drops show one.",
+      "New epic power-up Triple Shot: every drop launches 3 pearls in a fan. Triple Shot takes precedence over Twin Drops and the preview shows all three lanes.",
+      "How to Play explains the lane preview and drop-count badge, and screen-reader status announces how many pearls the next drop will launch.",
+    ],
+  },
   {
     version: "0.34.0",
     notes: [
