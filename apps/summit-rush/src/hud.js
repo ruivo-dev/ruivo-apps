@@ -328,6 +328,7 @@ export class Hud {
         clearTimeout(this._hintTimer);
         this.hintEl.classList.add("hidden");
         this.hintEl.classList.remove("show");
+        this.hintEl.textContent = "";
       }
       this.ringsExternal = false;
       this.comboExternal = false;
@@ -1091,18 +1092,25 @@ export class Hud {
 
   #bindShare() {
     this.shareBtn?.addEventListener("click", async () => {
-      if (!this.shareLine) return;
+      if (!this.shareLine || this._sharing) return;
       if (navigator.share && matchMedia("(pointer: coarse)").matches) {
         try {
           await navigator.share({ title: "Summit Rush", text: this.shareLine });
           return;
         } catch {}
       }
+      this._sharing = true;
+      const wasFocused = document.activeElement === this.shareBtn;
+      const old = this._shareOld || this.shareBtn.textContent;
+      this._shareOld = old;
       const ok = await copyText(this.shareLine);
-      const old = this.shareBtn.textContent;
       this.shareBtn.textContent = ok ? "Copied!" : "Copy failed";
-      setTimeout(() => {
+      if (wasFocused || document.activeElement === document.body) this.shareBtn.focus({ preventScroll: true });
+      clearTimeout(this._shareTimer);
+      this._shareTimer = setTimeout(() => {
         this.shareBtn.textContent = old;
+        this._shareOld = null;
+        this._sharing = false;
       }, 1600);
     });
   }
@@ -1213,7 +1221,7 @@ export class Hud {
       );
     }
 
-    const context = [map?.name, casual ? "Zen" : modeLabel, dailyDate ? `Daily ${dailyDate}` : null].filter(Boolean).join(" · ");
+    const context = [map?.name, casual ? "Zen" : modeLabel, dailyDate ? `${challengeLabel} ${dailyDate}` : null].filter(Boolean).join(" · ");
     const result = casual ? "practice run" : finished ? `grade ${g}` : "crashed";
     this.shareLine =
       `Summit Rush${context ? ` · ${context}` : ""} - ${result}: ${fmt(distance)} m, ${rings} ring${rings === 1 ? "" : "s"}, ` +
