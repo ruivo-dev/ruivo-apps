@@ -129,7 +129,8 @@ node scripts/cometfall-runs.mjs --trials 12 --out /tmp/opencode/cometfall-runs.j
 
 Useful QA flags: `--stage N`, `--anomaly ID`, `--drops N`, `--smart`,
 `--fast`, `--mobile`, `--flow-only`, `--daily`, `--gate`, `--win`, `--reroll`,
-`--hot` (fever HUD at x3+), `--boss` (three-phase boss mechanics). Screenshots land in `/tmp/opencode/cometfall-qa`.
+`--hot` (fever HUD at x3+), `--boss` (three-phase boss mechanics),
+`--progress` (world chooser, souvenirs, House Rules, Daily rule/calendar). Screenshots land in `/tmp/opencode/cometfall-qa`.
 
 ## Backlog
 

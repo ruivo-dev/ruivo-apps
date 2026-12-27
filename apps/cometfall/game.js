@@ -12,7 +12,7 @@ import { createBall, stepBall, updraft } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
 import { ANOMALIES } from "./anomalies.js";
 import { SLOT_JACKPOT_CHARGE, comboTier, jackpotBase, rollSlot, slotDud, slotPayText } from "./rewards.js";
-import { bankRun, runDust, buyPerk, PERKS, todayKey, unlockWorld, cycleWorld as cycleSavedWorld } from "./meta.js";
+import { bankRun, runDust, buyPerk, PERKS, todayKey, unlockWorld, cycleWorld as cycleSavedWorld, dailyRuleFor } from "./meta.js";
 import { STAGES_PER_WORLD, WORLDS, headStartPicks, isWorldBoss, stageStep, worldForStage } from "./worlds.js";
 import { unlock } from "./unlocks.js";
 
@@ -78,6 +78,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     draftHand: [],
     secondWindUsed: false,
     dropWardBreak: false,
+    houseRules: 0,
+    dailyRule: null,
+    bossesBroken: 0,
   };
 
   /** Add pearls up to the bank cap; overflow converts to score. */
@@ -97,6 +100,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
   state.gainPearls = addPearls;
 
   const multNow = () => Math.min(15, 1 + Math.floor(state.combo / 4) * 0.5) * (state.prism > 0 ? 2 : 1);
+  const feverNow = () => multNow() >= (state.mods.feverAt ?? 3);
 
   function persist() {
     onSave?.();
@@ -138,7 +142,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       bossShort: bossShortFor(state.stage, warden),
       mult: multNow(),
       prism: state.prism > 0,
-      fever: multNow() >= 3,
+      fever: feverNow(),
       combo: state.combo,
       comboFill: (state.combo % 4) / 4,
       comets: state.comets,
@@ -182,12 +186,21 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.hitCount = 0;
     state.owned = new Map();
     state.mods = baseMods(save.perks);
-    state.comets = 5 + (save.perks.core ?? 0);
+    const dateKey = daily ? date ?? todayKey() : null;
+    const dailyRule = daily ? dailyRuleFor(dateKey) : null;
+    state.daily = daily;
+    state.dailyDate = dateKey;
+    state.dailyRule = dailyRule;
+    state.houseRules = daily ? 0 : Math.max(0, Math.min(3, save.houseRules ?? 0));
+    state.bossesBroken = 0;
+    if (dailyRule?.id === "hot") state.mods.jackpotGain *= 1.5;
+    if (dailyRule?.id === "triple") state.mods.slotBoost = Math.max(state.mods.slotBoost || 0, 5);
+    if (dailyRule?.id === "dice") state.mods.nudgeMax += 1;
+    if (dailyRule?.id === "fuse") state.mods.feverAt = Math.min(state.mods.feverAt ?? 2.5, 2.5);
+    state.comets = Math.min(PEARL_CAP, 5 + (save.perks.core ?? 0) + (dailyRule?.id === "pockets" ? 2 : 0));
     state.timeScale = 1;
     state.acc = 0;
     state.clearTimer = 0;
-    state.daily = daily;
-    state.dailyDate = daily ? date ?? todayKey() : null;
     state.rng = seed != null ? mulberry32(seed) : mulberry32((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
     // Starting at a later world grants the power-ups a normal run would have
     // drafted on the way there, so skipping ahead stays fair.
@@ -210,6 +223,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
       const area = worldForStage(state.stageIndex);
       ui.toast(`World ${area.id} · ${area.name} · head start: ${headStart} power-ups`, 3400);
     }
+    if (dailyRule) ui.toast(`Daily rule · ${dailyRule.name}: ${dailyRule.desc}`, 3600);
+    else if (state.houseRules > 0) ui.toast(`House Rules ${["", "I", "II", "III"][state.houseRules]} · +${state.houseRules * 25}% chips`, 3200);
   }
 
   function startRun() {
@@ -222,10 +237,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   function startStage(options = {}) {
-    state.stage = generateStage(state.stageIndex, state.rng, options);
+    state.stage = generateStage(state.stageIndex, state.rng, { ...options, houseRules: state.houseRules });
     view.setStage(state.stage.pegs, state.stage.theme);
     state.balls = [];
-    state.gateCatches = state.stage.sealGate ? 0 : 1;
+    state.gateCatches = state.stage.sealGate ? 0 : 1 + (state.mods.gateBonus ?? 0);
     state.gatePhase = state.stageIndex * 1.7;
     const anomaly = state.stage.anomaly;
     state.nudges = state.mods.nudgeMax + (anomaly?.nudgeBonus ?? 0);
@@ -236,6 +251,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (state.stageIndex > 1) addPearls(state.mods.extraComets, true);
     if (anomaly?.cometBonus) addPearls(anomaly.cometBonus);
     if (state.stageIndex >= 10) award("stage-10");
+    if (state.stageIndex >= 20) award("stage-20");
     state.mode = "aim";
     state.acc = 0;
     state.timeScale = 1;
@@ -555,8 +571,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
    * can connect "crystal / ward / boss / 7" with the meter filling.
    */
   function chargeJackpot(base, worldX, worldY) {
-    const fever = multNow() >= 3;
-    const amount = Math.round(base * state.mods.jackpotGain * (fever ? 1.25 : 1));
+    const amount = Math.round(base * state.mods.jackpotGain * (feverNow() ? 1.25 : 1));
     if (amount <= 0) return 0;
     const before = state.jackpot;
     state.jackpot = Math.min(100, state.jackpot + amount);
@@ -632,6 +647,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
         audio.winTier(Math.min(3, Math.max(1, Math.floor(tier.at / 4))));
       }
     }
+    if (state.mult >= 5) award("combo-5");
     if (state.mult >= 10) award("combo-10");
 
     const pay = state.stage?.payout ?? 1;
@@ -901,6 +917,16 @@ export function createGame({ view, ui, audio, save, onSave }) {
         view.coinShower(30);
         audio.winTier(3);
       }
+      state.bossesBroken = (state.bossesBroken ?? 0) + 1;
+      if (state.bossesBroken >= 3) award("boss-3");
+      if (cleared.id === WORLDS.length) {
+        const next = Math.min(3, Math.max(1, (save.houseUnlocked ?? 0) + 1));
+        if (next > (save.houseUnlocked ?? 0)) {
+          save.houseUnlocked = next;
+          persist();
+          ui.toast(`House Rules ${["", "I", "II", "III"][next]} unlocked in Chip Cage`, 3200);
+        }
+      }
     }
     // Every clear ends on a slot pull: the reels spin over the board while
     // the draft warms up, and whatever lines up pays before the cards.
@@ -1014,7 +1040,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.mode = "over";
     state.balls = [];
     view.setAiming(false);
-    const dust = runDust({ score: state.score, stage: state.stageIndex });
+    const baseDust = runDust({ score: state.score, stage: state.stageIndex });
+    const chipMult = (1 + 0.08 * (save.perks.broker ?? 0)) * (1 + 0.25 * (state.houseRules ?? 0));
+    const dust = Math.min(60, Math.round(baseDust * chipMult));
     const result = bankRun(save, {
       score: state.score,
       stage: state.stageIndex,
@@ -1032,10 +1060,14 @@ export function createGame({ view, ui, audio, save, onSave }) {
       record: result.record,
       daily: state.daily,
       dailyDate: state.dailyDate,
+      dailyRule: state.dailyRule?.name ?? "",
     };
     state.lastOver = summary;
     if (state.score >= 10000) award("run-10k");
+    if (state.score >= 50000) award("run-50k");
     if (state.daily) award("daily-drop");
+    if (state.daily && (save.daily.streak ?? 0) >= 3) award("streak-3");
+    if ((save.stardust ?? 0) >= 100) award("chips-100");
     ui.setPlayChrome(false);
     ui.showGameOver(summary);
     audio.gameOver();
@@ -1092,6 +1124,13 @@ export function createGame({ view, ui, audio, save, onSave }) {
         if (!buyPerk(save, id)) return false;
         persist();
         return true;
+      },
+      onHouseRules: () => {
+        const max = Math.min(3, save.houseUnlocked ?? 0);
+        if (max <= 0) return;
+        save.houseRules = ((save.houseRules ?? 0) + 1) % (max + 1);
+        persist();
+        audio.reel();
       },
     });
   }

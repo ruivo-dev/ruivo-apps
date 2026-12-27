@@ -1,8 +1,18 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.31.0";
+export const VERSION = "0.32.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.32.0",
+    notes: [
+      "Chip Cage expanded to 8 perks and 642 chips total: House Credit (extra gate refunds), High Limit (+jackpot charge), House Cut (+chips banked) and Short Fuse (earlier fever), alongside raised caps on the classics. Perks show Now → Next effects.",
+      "12 souvenirs with visible inline requirements and skin swatches; 8 skins now (Gold, Violet and Crimson join the set).",
+      "House Rules after World 6: clear the final boss to unlock tier I in Chip Cage; each tier adds ward/boss HP and +25% chips (up to III).",
+      "Daily Drop has a deterministic daily rule (Hot Table, Deep Pockets, Triple Threat, Loaded Dice, Short Fuse), a 7-day calendar and title summary (rule, best, streak, yesterday hint, top), and the share line names the rule.",
+      "World button now opens an explicit world chooser with active/unlocked/locked worlds, blurbs, boss lock requirements and head-start boost counts.",
+    ],
+  },
   {
     version: "0.31.0",
     notes: [

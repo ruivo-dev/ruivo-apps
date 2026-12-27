@@ -138,6 +138,8 @@
         <button class="btn" id="daily-btn" type="button">Daily spin</button>
         <button class="btn ghost" id="meta-btn" type="button">Chip cage</button>
       </div>
+      <p class="daily-note" id="daily-note"></p>
+      <div class="daily-week" id="daily-week" aria-label="Last 7 Daily runs"></div>
       <div class="title-footer">
         <button class="skin-btn" id="skin-btn" type="button" aria-label="Change pearl skin">
           <i id="skin-dot"></i><span id="skin-name">Brass</span>
@@ -157,6 +159,14 @@
         <button class="btn ghost skip-btn" id="skip-btn" type="button">Skip · +1 pearl</button>
       </div>
       <p class="key-hint">Press 1 – 3 to choose · R to reroll · S to skip</p>
+    </section>
+
+    <!-- World picker -->
+    <section id="world-screen" class="screen world-screen">
+      <p class="eyebrow">Starting area</p>
+      <h2 class="screen-title">Choose a <em>world</em></h2>
+      <div class="world-list" id="world-list"></div>
+      <button class="btn primary" id="world-back-btn" type="button" data-autofocus>Back</button>
     </section>
 
     <!-- Power-ups this run -->
@@ -210,8 +220,12 @@
       <h2 class="screen-title">Chip <em>cage</em></h2>
       <p class="screen-sub">Chips <b id="meta-dust">0</b></p>
       <div class="perks" id="perks"></div>
-      <h3 class="meta-sub">Souvenirs <b id="ach-count">0/6</b></h3>
+      <h3 class="meta-sub">Souvenirs <b id="ach-count">0/12</b></h3>
       <div class="achievements" id="achievements"></div>
+      <div class="house-rules">
+        <button class="btn ghost rules-btn" id="rules-btn" type="button">House Rules · locked</button>
+        <p class="rules-desc" id="rules-desc">Clear the World 6 boss to unlock harder tables (+25% chips per tier).</p>
+      </div>
       <button class="btn primary" id="meta-back-btn" type="button">Back</button>
     </section>
 

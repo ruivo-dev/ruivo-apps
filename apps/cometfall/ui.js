@@ -6,15 +6,15 @@
  * It never owns game state - it renders what game.js hands it.
  */
 
-import { todayKey } from "./meta.js";
+import { todayKey, dailyRuleFor } from "./meta.js";
 import { SLOT_SYMBOLS } from "./rewards.js";
-import { STAGES_PER_WORLD, WORLDS, stageStep, worldByNumber, worldForStage } from "./worlds.js";
+import { STAGES_PER_WORLD, WORLDS, stageStep, worldByNumber, worldForStage, headStartPicks } from "./worlds.js";
 import { VERSION } from "./version.js";
-import { ACHIEVEMENTS, skinById } from "./unlocks.js";
+import { ACHIEVEMENTS, SKINS, skinById } from "./unlocks.js";
 import { drawIcon } from "./icons.js";
 import { drawSlotArt } from "./slotart.js";
 
-const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen", "log-screen", "build-screen"];
+const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen", "log-screen", "build-screen", "world-screen"];
 
 
 export function createUI() {
@@ -361,6 +361,11 @@ export function createUI() {
     refs.muteSlash.classList.toggle("hidden", !muted);
   }
 
+  function dateKeyOffset(base, offset) {
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
   function showTitle(save) {
     const unlocked = save.worldUnlocked ?? 1;
     const area = worldByNumber(save.world ?? 1);
@@ -370,16 +375,48 @@ export function createUI() {
     const worldBtn = $("world-btn");
     worldBtn.classList.toggle("cycle", unlocked > 1);
     worldBtn.title = unlocked > 1
-      ? `Switch starting area (${unlocked} of ${WORLDS.length} unlocked)`
+      ? `Choose starting area (${unlocked} of ${WORLDS.length} unlocked)`
       : "Clear a world boss to unlock the next area";
     const logBtn = $("log-btn");
     if (logBtn) logBtn.textContent = `v${VERSION}`;
     const daily = $("daily-btn");
     const fresh = save.daily.date === todayKey();
     const streak = save.daily.streak ?? 0;
+    const rule = dailyRuleFor(todayKey());
     daily.textContent = fresh && save.daily.best
       ? `Daily spin · ${save.daily.best.toLocaleString("en-US")} ✓`
       : streak >= 2 ? `Daily spin · ${streak}-day streak` : "Daily spin";
+    daily.title = `Today's Daily rule: ${rule.name} — ${rule.desc}`;
+    const history = Array.isArray(save.daily.history) ? save.daily.history : [];
+    const byDate = new Map(history.map((e) => [e.date, e.score]));
+    const now = new Date();
+    const today = todayKey();
+    const weekEl = $("daily-week");
+    if (weekEl) {
+      weekEl.innerHTML = "";
+      for (let i = 6; i >= 0; i -= 1) {
+        const key = dateKeyOffset(now, -i);
+        const score = byDate.get(key);
+        const dot = document.createElement("span");
+        dot.className = `daily-dot${score != null ? " done" : ""}${key === today ? " today" : ""}`;
+        dot.title = score != null ? `${key} · ${score.toLocaleString("en-US")}` : `${key} · not played`;
+        dot.setAttribute("aria-label", dot.title);
+        dot.textContent = key === today ? "TODAY" : "·";
+        weekEl.appendChild(dot);
+      }
+    }
+    const noteEl = $("daily-note");
+    if (noteEl) {
+      const todayScore = byDate.get(today) ?? (save.daily.date === today ? save.daily.best : 0);
+      const yScore = byDate.get(dateKeyOffset(now, -1));
+      const topDaily = history.reduce((m, e) => Math.max(m, e.score), 0);
+      const bits = [`${rule.name}: ${rule.desc}`];
+      if (todayScore) bits.push(`today ${todayScore.toLocaleString("en-US")}`);
+      else if (yScore) bits.push(`beat yest ${yScore.toLocaleString("en-US")}`);
+      if (streak) bits.push(`${streak}-day streak`);
+      if (topDaily) bits.push(`top ${topDaily.toLocaleString("en-US")}`);
+      noteEl.textContent = bits.join(" · ");
+    }
     const skin = skinById(save.skins?.selected);
     const hex = `#${skin.color.toString(16).padStart(6, "0")}`;
     $("skin-dot").style.background = hex;
@@ -476,7 +513,7 @@ export function createUI() {
   }
   window.addEventListener("keydown", keydown);
 
-  function showGameOver({ score, stage, combo, dust, record, daily, dailyDate }) {
+  function showGameOver({ score, stage, combo, dust, record, daily, dailyDate, dailyRule }) {
     $("over-eyebrow").textContent = daily ? "Daily spin sealed" : "Run complete";
     $("over-score").textContent = score.toLocaleString("en-US");
     $("over-stage").textContent = `W${worldForStage(stage).id} · ${stageStep(stage)}/${STAGES_PER_WORLD}`;
@@ -486,7 +523,7 @@ export function createUI() {
     const share = $("share-line");
     if (daily) {
       $("share-text").textContent =
-        `Abyssfall Daily ${dailyDate ?? todayKey()} · ${Math.round(score).toLocaleString("en-US")} pts · stage ${stage} · ×${Number(combo.toFixed(1))}`;
+        `Abyssfall Daily ${dailyDate ?? todayKey()} · ${Math.round(score).toLocaleString("en-US")} pts · stage ${stage} · ×${Number(combo.toFixed(1))}${dailyRule ? ` · ${dailyRule}` : ""}`;
       share.hidden = false;
     } else {
       share.hidden = true;
@@ -535,11 +572,13 @@ export function createUI() {
         const level = save.perks[perk.id] ?? 0;
         const maxed = level >= perk.max;
         const cost = maxed ? Infinity : perk.cost(level);
-        const nextText = perk.summary(maxed ? level : level + 1);
+        const nowText = level > 0 ? perk.summary(level) : "";
+        const nextText = maxed ? `Max: ${perk.summary(level)}` : `${nowText ? `${nowText} → ` : ""}${perk.summary(level + 1)}`;
         const node = document.createElement("button");
         node.type = "button";
         node.className = `perk ${maxed ? "maxed" : save.stardust < cost ? "cant" : ""}`;
         node.title = perk.desc;
+        node.setAttribute("aria-label", `${perk.name}: ${perk.desc}. ${nextText}. ${maxed ? "Maxed" : `${cost} chips`}`);
         node.innerHTML = `
           <span class="p-icon">${perk.icon}</span>
           <span class="p-main">
@@ -547,7 +586,7 @@ export function createUI() {
               <b>${perk.name}</b>
               <span class="p-pips">${Array.from({ length: perk.max }, (_, i) => `<i class="${i < level ? "on" : ""}"></i>`).join("")}</span>
             </span>
-            <span class="p-now">${maxed ? `Max: ${nextText}` : nextText}</span>
+            <span class="p-now">${nextText}</span>
           </span>
           <span class="p-cost">${maxed ? "MAX" : `${cost} chips`}</span>`;
         node.addEventListener("click", () => {
@@ -563,14 +602,72 @@ export function createUI() {
     achWrap.innerHTML = "";
     for (const ach of ACHIEVEMENTS) {
       const on = Boolean(save.achievements?.[ach.id]);
+      const skin = SKINS.find((s) => s.unlock === ach.id);
+      const hex = skin ? `#${skin.color.toString(16).padStart(6, "0")}` : "";
       const node = document.createElement("span");
       node.className = `ach ${on ? "on" : ""}`;
-      node.title = ach.desc;
-      node.setAttribute("aria-label", `${ach.name}: ${ach.desc}`);
-      node.innerHTML = `<i>${ach.icon}</i><b>${ach.name}</b>`;
+      node.setAttribute("aria-label", `${ach.name}: ${ach.desc}${skin ? ` Unlocks the ${skin.name} skin.` : ""}`);
+      node.innerHTML = `
+        <span class="ach-icon">${ach.icon}</span>
+        <span class="ach-main">
+          <span class="ach-head"><b>${ach.name}</b><em>${on ? "Unlocked" : "Locked"}</em></span>
+          <span class="ach-desc">${ach.desc}</span>
+          ${skin ? `<span class="ach-skin"><i style="background:${hex}"></i>${skin.name} skin</span>` : ""}
+        </span>`;
       achWrap.appendChild(node);
     }
+    const rulesBtn = $("rules-btn");
+    const rulesDesc = $("rules-desc");
+    const renderRules = () => {
+      const unlocked = Math.min(3, save.houseUnlocked ?? 0);
+      const cur = save.houseRules ?? 0;
+      if (rulesBtn) {
+        rulesBtn.disabled = unlocked <= 0;
+        rulesBtn.textContent = unlocked <= 0 ? "House Rules · locked" : `House Rules · ${cur ? ["", "I", "II", "III"][cur] : "Off"}`;
+      }
+      if (rulesDesc) {
+        rulesDesc.textContent = unlocked <= 0
+          ? "Clear the World 6 boss to unlock harder tables (+25% chips per tier)."
+          : cur > 0
+            ? `Tier ${["", "I", "II", "III"][cur]} active: wards and bosses +${cur} HP · chips +${cur * 25}%.`
+            : `Unlocked up to ${["", "I", "II", "III"][unlocked]}. Tap to cycle · each tier adds difficulty for +25% chips.`;
+      }
+    };
+    renderRules();
+    if (rulesBtn) {
+      rulesBtn.onclick = () => {
+        handlers.onHouseRules?.();
+        renderRules();
+      };
+    }
     openScreen("meta-screen");
+  }
+
+  function showWorlds(save, handlers = {}) {
+    const wrap = $("world-list");
+    wrap.innerHTML = "";
+    const unlockedMax = save.worldUnlocked ?? 1;
+    for (const world of WORLDS) {
+      const unlocked = world.id <= unlockedMax;
+      const active = world.id === (save.world ?? 1);
+      const picks = headStartPicks(world.id);
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = `world-row${active ? " active" : ""}${unlocked ? "" : " locked"}`;
+      row.disabled = !unlocked;
+      row.innerHTML = `
+        <span class="world-id">W${world.id}</span>
+        <span class="world-main">
+          <b>${world.name}</b>
+          <span class="world-blurb">${unlocked ? world.blurb : `Locked · clear the World ${world.id - 1} boss`}</span>
+        </span>
+        <span class="world-meta">${active ? "ACTIVE" : unlocked ? (picks ? `+${picks} boost` : "START") : "LOCKED"}</span>`;
+      if (unlocked) row.addEventListener("click", () => handlers.onPick?.(world.id));
+      wrap.appendChild(row);
+    }
+    const back = $("world-back-btn");
+    if (back) back.onclick = () => handlers.onBack?.();
+    openScreen("world-screen");
   }
 
   function showHow() {
@@ -659,7 +756,7 @@ export function createUI() {
 
   return {
     refs, bind, setHUD, setHudSink, banner, spinSlot, jackpot, toast, popup, setHint, setMuted, setPlayChrome,
-    showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, showBuild, openScreen, closeScreens,
+    showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, showBuild, showWorlds, openScreen, closeScreens,
     isScreenOpen: () => screenOpen,
   };
 }
