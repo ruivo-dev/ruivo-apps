@@ -1206,7 +1206,7 @@ float cwhash(vec2 p) {
         .replace(
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
-          totalEmissiveRadiance += twEmitCol * twEmit * 1.5 * (1.0 - twFar * 0.65);`,
+          totalEmissiveRadiance += twEmitCol * twEmit * 1.5 * (1.0 - twFar * 0.85);`,
         );
     };
     mat.customProgramCacheKey = () => "city-curtain-wall";
@@ -1226,18 +1226,22 @@ float cwhash(vec2 p) {
       const side = rand() < 0.5 ? -1 : 1;
       // Flank the ring line so the flight corridor stays flyable.
       const line = this.#ringPathX(z);
-      const x = line + side * (135 + rand() * 600);
+      // Every sixth block is a street-level mid-rise close to the corridor,
+      // so downtown has something to weave between and draft past.
+      const nearLine = placed > 0 && placed % 6 === 0;
+      const sideOffset = nearLine ? 34 + rand() * 62 : 135 + rand() * 600;
+      const x = line + side * sideOffset;
       const h = heightAt(x, z);
       const slope = slopeAt(x, z);
       if (slope > 0.85 || h > 1750) continue;
 
       // The first tower is the hero supertall you launch beneath.
       const hero = placed === 0;
-      const w = hero ? 110 : 30 + rand() * 50;
-      const d = hero ? 110 : 30 + rand() * 50;
+      const w = hero ? 110 : nearLine ? 14 + rand() * 16 : 30 + rand() * 50;
+      const d = hero ? 110 : nearLine ? 14 + rand() * 16 : 30 + rand() * 50;
       // Megatowers: hundreds of metres of glass either side of the line, so
       // the run reads as a descent between skyscrapers rather than a street.
-      const tall = hero ? 720 : 160 + rand() * 440 * (1 - Math.min(1, Math.abs(x - line) / 900));
+      const tall = hero ? 720 : nearLine ? 34 + rand() * 70 : 160 + rand() * 440 * (1 - Math.min(1, Math.abs(x - line) / 900));
       p.set(x, h - 18, z);
       q.setFromAxisAngle(UP_AXIS, rand() * Math.PI * 2);
       s.set(w, tall + 18, d);
@@ -1537,9 +1541,9 @@ float cwhash(vec2 p) {
     const floor = heightAt(cx, z);
     const R = 210;
     const glass = new THREE.MeshStandardMaterial({
-      color: 0x26384c,
-      emissive: 0x1a4a6e,
-      emissiveIntensity: 0.7,
+      color: 0x1c2a3a,
+      emissive: 0x0d2a44,
+      emissiveIntensity: 0.5,
       roughness: 0.25,
       metalness: 0.6,
     });
@@ -1548,7 +1552,7 @@ float cwhash(vec2 p) {
     this.root.add(arch);
     const trim = new THREE.Mesh(
       new THREE.TorusGeometry(R, 3.4, 6, 36, Math.PI),
-      new THREE.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0.85 }),
+      new THREE.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0.6 }),
     );
     trim.position.set(cx, floor + 14, z + 9);
     this.root.add(trim);
@@ -1570,22 +1574,22 @@ float cwhash(vec2 p) {
   #landmarkIceBore(z, rand, cfg) {
     const cx = centerX(z);
     const floor = heightAt(cx, z);
-    const y = floor + 128;
-    const R = 96;
+    const y = floor + 118;
+    const R = 88;
     const ice = new THREE.MeshStandardMaterial({
-      color: 0xbfe9ff,
-      emissive: 0x2c8fc4,
-      emissiveIntensity: 0.45,
+      color: 0xd6efff,
+      emissive: 0x4a9ec4,
+      emissiveIntensity: 0.28,
       roughness: 0.14,
       metalness: 0.1,
       flatShading: true,
     });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(R, 26, 7, 28), ice);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(R, 18, 7, 28), ice);
     ring.position.set(cx, y, z);
     this.root.add(ring);
     const glow = new THREE.Mesh(
-      new THREE.TorusGeometry(R - 8, 3.2, 6, 28),
-      new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }),
+      new THREE.TorusGeometry(R - 6, 2.4, 6, 28),
+      new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     glow.position.set(cx, y, z - 22);
     this.root.add(glow);
@@ -1596,7 +1600,7 @@ float cwhash(vec2 p) {
       const l = 14 + rand() * 30;
       const ic = new THREE.Mesh(new THREE.ConeGeometry(5 + rand() * 4, l, 5), icicleMat);
       ic.rotation.x = Math.PI;
-      ic.position.set(cx + (t - 0.5) * R * 1.45, y - R * 0.93 - l * 0.35, z);
+      ic.position.set(cx + (t - 0.5) * R * 1.35, y - R * 0.94 - l * 0.3, z);
       this.root.add(ic);
     }
     this.landmarks.push({ kind: "iceBore", name: cfg.name || "The Blue Bore", x: cx, y, z });

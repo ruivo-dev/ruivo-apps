@@ -204,7 +204,8 @@ if (opts.stage) {
     if (!ledger.open || !ledger.closed || !ledger.entries) errors.push("release ledger did not open/close with Escape");
   }
   if (opts.reroll) {
-    // Press your luck: one reel costs one pearl and cannot be repeated.
+    // Draft pass: reroll costs one pearl with no repeated cards, cards show
+    // rarity shapes+words, owned build is inspectable, and skip pays +1 pearl.
     await page.click("#play-btn");
     await page.waitForTimeout(1500);
     await page.evaluate(() => window.cometfall.game.debugClear());
@@ -212,23 +213,65 @@ if (opts.stage) {
     await page.waitForTimeout(700);
     const before = await page.evaluate(() => ({
       comets: window.cometfall.game.state.comets,
-      cards: [...document.querySelectorAll("#cards h3")].map((n) => n.textContent).join("|"),
+      cards: [...document.querySelectorAll("#cards h3")].map((n) => n.textContent),
+      rarity: [...document.querySelectorAll("#cards .rarity-tag")].map((n) => n.textContent.trim()),
+      skip: Boolean(document.getElementById("skip-btn")),
+      label: document.getElementById("reroll-btn").textContent,
     }));
     await page.click("#reroll-btn");
     await page.waitForTimeout(700);
     const after = await page.evaluate(() => ({
       comets: window.cometfall.game.state.comets,
-      cards: [...document.querySelectorAll("#cards h3")].map((n) => n.textContent).join("|"),
+      cards: [...document.querySelectorAll("#cards h3")].map((n) => n.textContent),
+      rarity: [...document.querySelectorAll("#cards .rarity-tag")].map((n) => n.textContent.trim()),
       disabled: document.getElementById("reroll-btn").disabled,
       label: document.getElementById("reroll-btn").textContent,
     }));
     await page.evaluate(() => document.getElementById("reroll-btn").click());
     const twice = await page.evaluate(() => window.cometfall.game.state.comets);
     await shot("reel-again");
-    console.log(JSON.stringify({ reroll: { before, after, twice } }, null, 2));
+    const overlap = after.cards.filter((n) => before.cards.includes(n));
     if (after.comets !== before.comets - 1) errors.push("reroll did not cost a pearl");
     if (!after.disabled) errors.push("reroll button stayed live");
     if (twice !== after.comets) errors.push("second reel spent another pearl");
+    if (overlap.length) errors.push("reroll repeated cards: " + overlap.join(","));
+    if (before.rarity.length !== 3 || !before.rarity.every((t) => /common|rare|epic/i.test(t))) errors.push("rarity tags missing");
+    if (!before.skip) errors.push("skip button missing");
+    // Pick the first card, then inspect the owned build drawer.
+    const picked = after.cards[0];
+    const stageBeforePick = await page.evaluate(() => window.cometfall.game.state.stageIndex);
+    await page.keyboard.press("1");
+    await page.waitForFunction((s0) => window.cometfall.game.state.stageIndex > s0 && window.cometfall.game.state.mode === "aim", stageBeforePick, { timeout: 30000 });
+    await page.waitForTimeout(500);
+    await page.click("#build-btn");
+    await page.waitForSelector("#build-screen.open", { timeout: 10000 });
+    await page.waitForTimeout(350);
+    const build = await page.evaluate(() => ({
+      rows: [...document.querySelectorAll("#build-list .build-item")].map((r) => r.textContent.replace(/\s+/g, " ").trim()),
+      open: document.getElementById("build-screen").classList.contains("open"),
+    }));
+    await shot("build-drawer");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(350);
+    const closed = await page.evaluate(() => !document.getElementById("build-screen").classList.contains("open"));
+    if (!build.open || build.rows.length !== 1 || !build.rows[0].includes(picked)) errors.push("build drawer did not show picked power-up");
+    if (!closed) errors.push("Escape did not close build drawer");
+    // Skip bonus: clear the next table, set pearls to 4, skip and expect 5.
+    await page.evaluate(() => window.cometfall.game.debugClear());
+    await page.waitForFunction(() => window.cometfall.game.state.mode === "draft", null, { timeout: 30000 });
+    await page.waitForTimeout(400);
+    const skipBefore = await page.evaluate(() => {
+      const g = window.cometfall.game;
+      g.state.comets = 4;
+      return { comets: g.state.comets, stage: g.state.stageIndex };
+    });
+    await page.click("#skip-btn");
+    await page.waitForFunction((s0) => window.cometfall.game.state.stageIndex > s0, skipBefore.stage, { timeout: 30000 });
+    const skipAfter = await page.evaluate(() => ({ comets: window.cometfall.game.state.comets, stage: window.cometfall.game.state.stageIndex }));
+    await shot("after-skip");
+    console.log(JSON.stringify({ reroll: { before, after, twice, overlap, build, closed, skipBefore, skipAfter } }, null, 2));
+    if (skipAfter.comets !== skipBefore.comets + 1) errors.push("skip did not pay +1 pearl");
+    if (skipAfter.stage !== skipBefore.stage + 1) errors.push("skip did not advance the stage");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();

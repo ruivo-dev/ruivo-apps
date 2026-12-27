@@ -7,7 +7,7 @@ import { BOARD, BALL_R } from "../apps/cometfall/constants.js";
 import { generateStage, mulberry32, wardsLeft, PEG_R, bossPhaseFor } from "../apps/cometfall/stage.js";
 import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall, updraft, UPDRAFT } from "../apps/cometfall/sim.js";
-import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
+import { baseMods, draft, applyUpgrade, UPGRADES, byId } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust, unlockWorld, cycleWorld } from "../apps/cometfall/meta.js";
 import { WORLDS, STAGES_PER_WORLD, worldForStage, stageStep, isWorldBoss, headStartPicks } from "../apps/cometfall/worlds.js";
 import { BOUNTIES, COMBO_TIERS, SLOT_SYMBOLS, comboTier, rollSlot, slotPayText, slotDud, jackpotBase } from "../apps/cometfall/rewards.js";
@@ -269,6 +269,31 @@ test("boss drafts are luckier", () => {
     lucky += value(draft(run, mulberry32(seed), 2));
   }
   assert.ok(lucky > plain, `lucky ${lucky} vs plain ${plain}`);
+});
+
+test("rerolls never repeat the previous hand", () => {
+  for (let seed = 0; seed < 300; seed += 1) {
+    const run = { mods: baseMods(), owned: new Map() };
+    const rng = mulberry32(seed * 17 + 3);
+    const hand = draft(run, rng);
+    const before = hand.map((c) => c.id);
+    const next = draft(run, rng, 0, before);
+    assert.equal(next.length, 3);
+    for (const card of next) assert.ok(!before.includes(card.id), `seed ${seed}: repeated ${card.id}`);
+  }
+});
+
+test("new epic power-ups apply their modifiers and High Roller boosts triples", () => {
+  const run = { mods: baseMods(), owned: new Map() };
+  applyUpgrade(run, byId("bombard"));
+  assert.equal(run.mods.bombDrop, 0.25);
+  applyUpgrade(run, byId("secondwind"));
+  assert.equal(run.mods.secondWind, true);
+  applyUpgrade(run, byId("slots"));
+  assert.equal(run.mods.slotBoost, 5);
+  const triple = { reels: [], match: SLOT_SYMBOLS.find((x) => x.id === "bell"), count: 3 };
+  assert.ok(slotPayText(triple, 5, 5).includes("×5"));
+  assert.ok(slotPayText(triple, 5).includes("×3"));
 });
 
 test("draft runs dry only when every force is maxed", () => {
