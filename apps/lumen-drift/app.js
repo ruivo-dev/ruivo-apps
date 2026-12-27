@@ -16,11 +16,20 @@ import {
   detectQualityTier,
   createStatsOverlay,
 } from "./performance.js";
-import { createOnboarding, guidedBeacon } from "./onboarding.js";
+import { createOnboarding } from "./onboarding.js";
 import { createMetaProgression } from "./meta.js";
 import { createOnline, ghostPose, ghostReplay } from "./online.js";
 import { createPost } from "./post.js";
 import { createWeather } from "./weather.js";
+import { createAudioDirector } from "./audio.js";
+import {
+  ORB_COUNT as COLLECTION_ORB_COUNT,
+  ORB_PICKUP,
+  chainPoint,
+  openingTrailPoint,
+  magnetRadius,
+  withinCorridor,
+} from "./collection.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
 import { PALETTE_STEP, SEASON_PALETTES, createPaletteState, createAtmosphere } from "./art-palette.js";
 import { createSkyShader } from "./sky-shader.js";
@@ -97,8 +106,18 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     maxDive: 17,
     drag: 0.6,             // baseline damping (1/s): low = long momentum
     brakeDrag: 3.4,        // extra damping while braking
-    hoverDrag: 5.5,        // extra damping while hovering
+    hoverDrag: 5.5,        // drift-stop damping while hovering (no move input)
+    hoverGlideDrag: 1.7,   // lighter damping so W/S/strafe still glide under hover
+    hoverDrive: 0.78,      // thrust authority kept while hovering
     hoverLift: 10,         // how firmly hover pins vertical speed
+    // Level-flight trim / altitude hold: with no vertical input the ship
+    // damps vertical speed and gently returns to its trimmed altitude.
+    altSpring: 2.4,        // restoring acceleration per unit of altitude error
+    altDamp: 3.4,          // vertical damping while auto-trimming
+    trimRate: 3.2,         // how fast trim re-centres on the ship's height
+    carrySlow: 0.012,      // top-speed reduction per carried light (cap ~14%)
+    carrySlowMax: 12,
+    carryTurn: 0.01,       // turn-rate reduction per carried light (cap ~10%)
     throttleDamp: 9,       // input smoothing
     strafeDamp: 9,
     liftDamp: 8,
@@ -113,17 +132,21 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     noseLift: 0.14,        // extra visual pitch from climb rate
     // Terrain safety
     hullClearance: 1.95,
-    ceiling: 22.5,
+    ceiling: 34,           // raised from 22.5 so arches/spires read with verticality
     cushionDist: 6.5,
     cushionDamp: 10,
     // Intro fly-by autopilot
     idleSpeed: 9,
+    // Soft corridor wall
+    wallPush: 16,          // inward acceleration past the corridor edge
+    wallDamp: 5,           // outward velocity bleed (gentle slide, never a freeze)
+    wallYaw: 0.9,          // gentle valley alignment only when not strafing
   };
 
   const CAMERA = {
     backBase: 9.6,         // chase distance behind the ship
     backSpeedComp: 6.5,    // lag compensation per unit of speed
-    height: 2.1,           // above the ship
+    height: 2.4,           // above the ship
     heightPitch: 1.6,      // camera drops as the nose pitches up
     heightDamp: 6.5,
     followDamp: 5.0,
@@ -137,11 +160,13 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     shake: 0.55,           // collect-pulse shake multiplier
     fovBase: 72,           // landscape field of view
     fovMobile: 86,         // portrait field of view
-    fovBoost: 9,           // extra FOV while boosting / in a current
+    fovBoost: 9,           // extra FOV at full speed / boost
     fovDamp: 4.5,
     fovIntro: 58,          // establishing vista (title backdrop)
     fovIntroMobile: 74,
     introBlendSeconds: 1.15, // glide from the vista into the chase camera
+    fovSpeedStart: 14,     // speed where the FOV starts opening
+    structureLift: 0.8,    // camera rise when an overhead deck is near
   };
 
   // ---------- Gouache Drift palette + unified atmosphere (art-palette.js) ----------
@@ -660,11 +685,14 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   let boostAmount = 0;
 
   function updateSpeedLines(boost, speedNow, dt) {
-    speedLineMat.opacity = boost * 0.32;
-    speedLines.visible = boost > 0.02;
+    // boostAmount now tracks actual speed (0 at rest, ~0.37 at normal top
+    // speed, ~1 at full boost); only show streaks past the cruise band.
+    const fx = clamp((boost - 0.42) / 0.58, 0, 1);
+    speedLineMat.opacity = fx * 0.32;
+    speedLines.visible = fx > 0.02;
     if (!speedLines.visible) return;
     speedLineMat.color.copy(curAccent).lerp(curOrb, 0.35);
-    const travel = (4 + speedNow) * dt * (1.4 + boost);
+    const travel = (4 + speedNow) * dt * (1.4 + fx);
     for (let i = 0; i < SPEED_LINES; i++) {
       const s = speedLineSeeds[i];
       s.z += travel;
@@ -862,6 +890,9 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
         seed: world.seed,
         vx: velX, vy: velY, vz: velZ,
         throttle: throttleAxis, strafe: strafeAxis, lift: liftAxis,
+        trimY, fov: camera.fov, corridorPush, gustShake,
+        carried: gameplay.stats().carried,
+        chapter: gameplay.stats().quest.chapter,
         boost: wind.sample(shipX, shipY, shipZ, -Math.sin(yaw), -Math.cos(yaw)).boost,
         boostAmount,
       }),
@@ -873,7 +904,25 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
           ambience: audio.ambience.gain.value,
           effects: audio.effects.gain.value,
         } : null,
+        layers: audio && typeof audio.stats === "function" ? audio.stats() : null,
       }),
+      // Orb reachability audit for scripts/test-gameplay-fixes.mjs.
+      orbAudit: () => {
+        let inCorridor = 0;
+        let ahead80 = 0;
+        const list = [];
+        for (let i = 0; i < orbs.length; i++) {
+          const o = orbs[i];
+          const ok = withinCorridor(world, o.x, o.y, o.z, FLIGHT.ceiling);
+          if (ok) inCorridor += 1;
+          const ahead = shipZ - o.z;
+          if (ahead > 0 && ahead <= 80) ahead80 += 1;
+          list.push({ x: o.x, y: o.y, z: o.z, index: o.index, inCorridor: ok, ahead });
+        }
+        return { count: orbs.length, inCorridor, ahead80, list };
+      },
+      flight: () => ({ ...FLIGHT }),
+      cameraRig: () => ({ ...CAMERA }),
       // Test-only teleport used by the screenshot/placement harnesses: place
       // the ship (and snap the chase camera) at a world point. No effect on
       // normal play because the hook only exists with ?debug=1.
@@ -902,8 +951,9 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
         liftAxis = 0;
         shipY = Math.max(terrainHeightJS(shipX, shipZ) + 5.2, 5.0);
         if (typeof altitude === "number" && isFinite(altitude)) {
-          shipY = Math.min(22.5, Math.max(terrainHeightJS(shipX, shipZ) + 2.2, altitude));
+          shipY = Math.min(FLIGHT.ceiling, Math.max(terrainHeightJS(shipX, shipZ) + 2.2, altitude));
         }
+        trimY = shipY;
         const fx = -Math.sin(yaw);
         const fz = -Math.cos(yaw);
         camX = shipX - fx * CAMERA.backBase;
@@ -2076,8 +2126,8 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   }
 
 
-  // ---------- Glowing quest orbs ----------
-  const ORB_COUNT = 16;
+  // ---------- Glowing river lights (reachable chain, collection.js) ----------
+  const ORB_COUNT = COLLECTION_ORB_COUNT;
   const orbGeo = new THREE.BufferGeometry();
   const orbPositions = new Float32Array(ORB_COUNT * 3);
   const orbSizes = new Float32Array(ORB_COUNT);
@@ -2140,51 +2190,188 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   scene.add(orbPoints);
 
   const orbs = Array.from({ length: ORB_COUNT }, () => ({
-    x: 0, y: 4, z: 0, phase: 0,
+    x: 0, y: 4, z: 0, phase: 0, index: -1,
   }));
 
-  function placeOrb(orb, mode) {
-    let spread = 1.15, minD = 30, maxD = 125;
-    if (mode === "near") {
-      spread = 0.55; minD = 15; maxD = 36;
-    } else if (mode === "any") {
-      spread = Math.PI; minD = 22; maxD = 125;
-    } else if (mode === "recycle") {
-      spread = 1.5; minD = 134; maxD = 146;
-    }
-    const ang = yaw + rand(-spread, spread);
-    const dist = rand(minD, maxD);
-    const ox = shipX - Math.sin(ang) * dist;
-    const oz = shipZ - Math.cos(ang) * dist;
-    orb.x = ox;
-    orb.z = oz;
-    orb.y = clamp(terrainHeightJS(ox, oz) + rand(2.6, 8.4), 2.6, 21.0);
-    orb.phase = Math.random() * Math.PI * 2;
+  // The light chain is an infinite deterministic stream along the river:
+  // every orb is a chain index, and collecting/passing the head recycles it
+  // to the tail (orbNextIndex++). The active window therefore always spans
+  // ~176 u ahead of the ship with 7+ lights inside 80 u. Every point comes
+  // from collection.js chainPoint(), which clamps x inside the corridor and
+  // y inside the terrain+2.5..8 band — 100% of lights are reachable.
+  let orbOriginZ = 0;
+  let orbLaneX = 0;
+  let orbNextIndex = 0;
+  let orbChainLive = false;
+  const orbScratch = { x: 0, y: 0, z: 0 };
+
+  function assignChainOrb(orb, index) {
+    chainPoint(world, orbOriginZ, index, orbLaneX, FLIGHT.ceiling, orbScratch);
+    orb.x = orbScratch.x;
+    orb.y = orbScratch.y;
+    orb.z = orbScratch.z;
+    orb.index = index;
+    orb.phase = (index * 1.6180339) % (Math.PI * 2);
   }
 
-  function initOrbs() {
-    for (let i = 0; i < ORB_COUNT; i++) {
-      placeOrb(orbs[i], i < 4 ? "near" : (i < 12 ? "ahead" : "any"));
-    }
-    // First flight (LD-034): a short welcome trail straight ahead at cruise
-    // altitude, so the opening seconds always include a pickup even when the
-    // scattered lights land off the flight path.
-    if (onboarding.isFirstRun()) {
-      // LD-041: tightened from 13/24/35 to 10/20/30 so the first two pickups
-      // (and the goal flip) land in the opening seconds of cruise flight.
-      const trail = [[0, 10], [-1.5, 20], [1.5, 30]];
-      for (let i = 0; i < trail.length; i++) {
+  function reanchorChain(sx, sy, sz, opening) {
+    shipX = Number.isFinite(sx) ? sx : shipX;
+    shipY = Number.isFinite(sy) ? sy : shipY;
+    shipZ = Number.isFinite(sz) ? sz : shipZ;
+    orbOriginZ = shipZ - (opening ? 9 : 12);
+    orbLaneX = shipX;
+    orbNextIndex = ORB_COUNT;
+    orbChainLive = true;
+    for (let i = 0; i < ORB_COUNT; i++) assignChainOrb(orbs[i], i);
+    // First flight (LD-034 / Judge 4 P0-5): the opening three lights sit at
+    // the ship's CURRENT altitude (so even a 5 s idle start collects them).
+    if (opening) {
+      for (let i = 0; i < 3; i++) {
+        openingTrailPoint(world, { x: shipX, y: shipY, z: shipZ }, i, FLIGHT.ceiling, orbScratch);
         const o = orbs[i];
-        o.x = shipX + trail[i][0];
-        o.y = shipY;
-        o.z = shipZ - trail[i][1];
+        o.x = orbScratch.x;
+        o.y = orbScratch.y;
+        o.z = orbScratch.z;
+        o.index = i;
         o.phase = i * 2.1;
       }
     }
   }
 
+  function initOrbs() {
+    reanchorChain(shipX, shipY, shipZ, onboarding.isFirstRun());
+  }
+
   function recycleOrb(orb) {
-    placeOrb(orb, "recycle");
+    // Continue the chain at its tail so the active window stays contiguous.
+    assignChainOrb(orb, orbNextIndex++);
+  }
+
+  // ---------- Scattered lights (gust recovery, Judge 2 P1-1) ----------
+  // A gust throws the lost carry ahead of the ship as drifting motes that can
+  // be picked up again within their lifetime. One extra Points draw, only
+  // visible while motes are live.
+  const SCATTER_COUNT = 8;
+  const scatterPositions = new Float32Array(SCATTER_COUNT * 3);
+  for (let i = 0; i < SCATTER_COUNT; i++) scatterPositions[i * 3 + 1] = -999;
+  const scatterGeo = new THREE.BufferGeometry();
+  const scatterAttr = new THREE.BufferAttribute(scatterPositions, 3);
+  scatterAttr.setUsage(THREE.DynamicDrawUsage);
+  scatterGeo.setAttribute("position", scatterAttr);
+  const scatterMat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: curSecondary }, uPixelRatio },
+    vertexShader: `
+      uniform float uPixelRatio;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float dist = max(1.0, -mv.z);
+        gl_PointSize = clamp(uPixelRatio * 150.0 / dist * 1.25, 2.0 * uPixelRatio, 40.0 * uPixelRatio);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      void main() {
+        vec2 uv = gl_PointCoord - 0.5;
+        float d = length(uv) * 2.0;
+        float halo = pow(max(0.0, 1.0 - d), 2.4);
+        float core = smoothstep(0.34, 0.0, d);
+        float ring = smoothstep(0.66, 0.5, d) * smoothstep(0.3, 0.42, d);
+        gl_FragColor = vec4(uColor * (halo + core * 1.2 + ring * 0.6), min(1.0, halo * 0.8 + core + ring * 0.3));
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const scatterPoints = new THREE.Points(scatterGeo, scatterMat);
+  scatterPoints.frustumCulled = false;
+  scatterPoints.name = "scattered-lights";
+  scatterPoints.visible = false;
+  scene.add(scatterPoints);
+  const scattered = Array.from({ length: SCATTER_COUNT }, () => ({
+    active: false, x: 0, y: 0, z: 0, age: 0, life: 0, phase: 0,
+  }));
+  let scatteredLive = 0;
+
+  function clearScatteredLights() {
+    for (let i = 0; i < SCATTER_COUNT; i++) {
+      scattered[i].active = false;
+      scatterPositions[i * 3 + 1] = -999;
+    }
+    scatteredLive = 0;
+    scatterAttr.needsUpdate = true;
+    scatterPoints.visible = false;
+  }
+
+  function spawnScatteredLights(count, sx, sy, sz) {
+    const n = Math.max(0, Math.min(SCATTER_COUNT, Math.round(count)));
+    if (n <= 0) return;
+    for (let i = 0; i < n; i++) {
+      let slot = null;
+      for (let k = 0; k < SCATTER_COUNT; k++) {
+        if (!scattered[k].active) { slot = scattered[k]; break; }
+      }
+      if (!slot) break;
+      const z = sz - 14 - i * 8 - (i % 2) * 3;
+      const center = canyonCenter(z);
+      const limit = Math.max(0.4, corridorHalf(z) - 1.8);
+      const side = i % 2 === 0 ? -1 : 1;
+      const off = side * Math.min(limit, 1.4 + (i >> 1) * 1.5);
+      const x = center + off;
+      const ground = terrainHeightJS(x, z);
+      slot.active = true;
+      slot.x = x;
+      slot.z = z;
+      slot.y = clamp(sy + (i % 2 === 0 ? -1.2 : 1.4), ground + 2.6, Math.min(ground + 7.5, FLIGHT.ceiling - 2.5));
+      slot.age = 0;
+      slot.life = 22;
+      slot.phase = i * 1.3;
+    }
+  }
+
+  function updateScatteredLights(dt) {
+    let live = 0;
+    for (let i = 0; i < SCATTER_COUNT; i++) {
+      const s = scattered[i];
+      if (!s.active) {
+        scatterPositions[i * 3 + 1] = -999;
+        continue;
+      }
+      s.age += dt;
+      if (s.age >= s.life) {
+        s.active = false;
+        scatterPositions[i * 3 + 1] = -999;
+        continue;
+      }
+      const bob = Math.sin(time * 2.4 + s.phase) * 0.28;
+      const px = s.x, py = s.y + bob, pz = s.z;
+      if (started) {
+        const dx = px - shipX, dy = py - shipY, dz = pz - shipZ;
+        if (dx * dx + dy * dy + dz * dz < 3.4 * 3.4) {
+          s.active = false;
+          scatterPositions[i * 3 + 1] = -999;
+          score += 1;
+          scoreEl.textContent = String(score);
+          scoreChip.classList.remove("pop");
+          void scoreChip.offsetWidth;
+          scoreChip.classList.add("pop");
+          pulse = Math.max(pulse, 0.7);
+          spawnBurst(px, py, pz);
+          const info = gameplay.addLight(px, py, pz);
+          playChime(info);
+          applySeasonPalette();
+          continue;
+        }
+      }
+      live += 1;
+      scatterPositions[i * 3] = px;
+      scatterPositions[i * 3 + 1] = py;
+      scatterPositions[i * 3 + 2] = pz;
+    }
+    scatteredLive = live;
+    scatterPoints.visible = live > 0;
+    scatterAttr.needsUpdate = true;
   }
 
   // ---------- Orbiting fireflies (collected lights) ----------
@@ -2245,7 +2432,9 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   }
 
   function updateFireflies() {
-    const active = Math.min(score, MAX_FIREFLIES);
+    // Carry halo: only lights CURRENTLY aboard orbit the hull (they stream
+    // away at delivery and thin out when a gust scatters the carry).
+    const active = Math.min(carriedHalo, MAX_FIREFLIES);
     const bob = Math.sin(time * 2.6) * 0.045;
     for (let i = 0; i < MAX_FIREFLIES; i++) {
       if (i < active) {
@@ -2753,15 +2942,14 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     pLifeAttr.needsUpdate = true;
   }
 
-  // ---------- Audio ----------
-  // One procedural WebAudio graph, no assets: warm pad + wind, chimes, the
-  // passing-ship whoosh, a river water layer and landmark gongs driven by
-  // world.js proximity queries. Mute persists across reloads. Master /
-  // ambience / effects are separate buses (LD-025) and the mix persists in
-  // the same localStorage as progress.
+  // ---------- Audio: adaptive procedural director (audio.js) ----------
+  // One WebAudio graph, no assets: layered wind/river/rain/storm beds, an
+  // evolving region score (pad chords, sparse pentatonic plucks, sub pulse),
+  // speed-tied engine hum, collect/deliver/payout/gust cues and soft UI
+  // clicks. Mute persists across reloads. Master / ambience / effects remain
+  // the three mix buses (LD-025) and the mix persists in localStorage.
   const MUTE_KEY = "lumen-drift:muted";
   const MIX_KEY = "lumen-drift:audio-mix:v1";
-  const MASTER_BASE = 0.5;
   let audio = null;
   let muted = false;
   try { muted = window.localStorage.getItem(MUTE_KEY) === "1"; } catch (err) { /* private mode */ }
@@ -2780,8 +2968,6 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   function saveMix() {
     try { window.localStorage.setItem(MIX_KEY, JSON.stringify(mix)); } catch (err) { /* private mode */ }
   }
-  const AMBIENT_SCALE = [293.66, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99];
-  const CHIME_SCALE = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
 
   function syncSoundButton() {
     if (!soundBtn) return;
@@ -2790,18 +2976,11 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   }
   syncSoundButton();
 
-  // Push the saved mix into the live graph. Master keeps its 0.5 headroom
-  // and drops to 0 while muted; the two buses scale their source groups.
+  // Push the saved mix into the live graph (master keeps headroom and mutes
+  // to zero; ambience/effects scale their buses).
   function applyMix(smooth) {
     if (!audio) return;
-    const now = audio.ctx.currentTime;
-    const set = (param, value) => {
-      if (smooth) param.setTargetAtTime(value, now, 0.05);
-      else param.value = value;
-    };
-    set(audio.master.gain, muted ? 0 : MASTER_BASE * mix.master);
-    set(audio.ambience.gain, mix.ambience);
-    set(audio.effects.gain, mix.effects);
+    audio.setMix(muted, mix, !!smooth);
   }
 
   // ---------- Audio mix panel (LD-025) ----------
@@ -2854,121 +3033,10 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
 
   function initAudio() {
     if (audio) return audio;
-    const AudioCtor = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtor) return null;
     try {
-      const ctx = new AudioCtor();
-      const master = ctx.createGain();
-      master.gain.value = muted ? 0 : MASTER_BASE * mix.master;
-      master.connect(ctx.destination);
-
-      // Two mix buses under master: ambience (pad, wind, river) and effects
-      // (chimes, gongs, whoosh and the shared delay return).
-      const ambience = ctx.createGain();
-      ambience.gain.value = mix.ambience;
-      ambience.connect(master);
-      const effects = ctx.createGain();
-      effects.gain.value = mix.effects;
-      effects.connect(master);
-
-      const delay = ctx.createDelay(1.5);
-      delay.delayTime.value = 0.44;
-      const feedback = ctx.createGain();
-      feedback.gain.value = 0.36;
-      const wet = ctx.createGain();
-      wet.gain.value = 0.28;
-      delay.connect(feedback);
-      feedback.connect(delay);
-      delay.connect(wet);
-      wet.connect(effects);
-
-      const padFilter = ctx.createBiquadFilter();
-      padFilter.type = "lowpass";
-      padFilter.frequency.value = 480;
-      padFilter.Q.value = 0.6;
-      const padGain = ctx.createGain();
-      padGain.gain.value = 0.085;
-      padFilter.connect(padGain);
-      padGain.connect(ambience);
-      padGain.connect(delay);
-
-      [73.42, 110.0, 146.83, 174.61].forEach((freq, i) => {
-        const osc = ctx.createOscillator();
-        osc.type = "triangle";
-        osc.frequency.value = freq;
-        osc.detune.value = (i - 1.5) * 3.5;
-        const g = ctx.createGain();
-        g.gain.value = 0.24;
-        osc.connect(g);
-        g.connect(padFilter);
-        osc.start();
-
-        const lfo = ctx.createOscillator();
-        lfo.frequency.value = 0.05 + i * 0.013;
-        const lfoGain = ctx.createGain();
-        lfoGain.gain.value = 0.06;
-        lfo.connect(lfoGain);
-        lfoGain.connect(g.gain);
-        lfo.start();
-      });
-
-      const flfo = ctx.createOscillator();
-      flfo.frequency.value = 0.045;
-      const flfoGain = ctx.createGain();
-      flfoGain.gain.value = 150;
-      flfo.connect(flfoGain);
-      flfoGain.connect(padFilter.frequency);
-      flfo.start();
-
-      const len = Math.floor(ctx.sampleRate * 4);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-      const noise = ctx.createBufferSource();
-      noise.buffer = buf;
-      noise.loop = true;
-      const nf = ctx.createBiquadFilter();
-      nf.type = "bandpass";
-      nf.frequency.value = 520;
-      nf.Q.value = 0.5;
-      const ng = ctx.createGain();
-      ng.gain.value = 0.018;
-      noise.connect(nf);
-      nf.connect(ng);
-      ng.connect(ambience);
-      noise.start();
-
-      // River water layer: a second voice of the same noise through a soft
-      // low-pass. Its gain follows the distance to the river every frame.
-      const waterSrc = ctx.createBufferSource();
-      waterSrc.buffer = buf;
-      waterSrc.loop = true;
-      const waterFilter = ctx.createBiquadFilter();
-      waterFilter.type = "lowpass";
-      waterFilter.frequency.value = 760;
-      waterFilter.Q.value = 0.6;
-      const waterGain = ctx.createGain();
-      waterGain.gain.value = 0.0001;
-      waterSrc.connect(waterFilter);
-      waterFilter.connect(waterGain);
-      waterGain.connect(ambience);
-      waterSrc.start();
-
-      // Slow babble: drift the cutoff so the water breathes instead of hissing.
-      const waterLfo = ctx.createOscillator();
-      waterLfo.frequency.value = 0.19;
-      const waterLfoGain = ctx.createGain();
-      waterLfoGain.gain.value = 260;
-      waterLfo.connect(waterLfoGain);
-      waterLfoGain.connect(waterFilter.frequency);
-      waterLfo.start();
-
-      audio = {
-        ctx, master, ambience, effects, delay, noiseBuf: buf, waterGain, waterFilter,
-        nextNote: ctx.currentTime + 0.4,
-        nextGong: ctx.currentTime + 2.5,
-        nextWater: 0,
-      };
+      audio = createAudioDirector({ window, world });
+      if (!audio) return null;
+      applyMix(false);
       return audio;
     } catch (err) {
       audio = null;
@@ -2976,119 +3044,49 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     }
   }
 
-  function playTone(freq, when, dur, vol, type, send) {
+  // Collect pluck: rises with the combo streak; info comes from addLight().
+  function playChime(info) {
     if (!audio) return;
-    try {
-      const ctx = audio.ctx;
-      const osc = ctx.createOscillator();
-      osc.type = type || "sine";
-      osc.frequency.value = freq;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, when);
-      g.gain.exponentialRampToValueAtTime(vol, when + 0.025);
-      g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-      osc.connect(g);
-      g.connect(audio.effects);
-      if (send) g.connect(audio.delay);
-      osc.start(when);
-      osc.stop(when + dur + 0.06);
-    } catch (err) {
-      // Audio is best-effort.
-    }
+    const combo = info && info.combo ? info.combo : 1;
+    const mult = info && info.mult ? info.mult : 1;
+    audio.collect(combo, mult);
   }
 
-  // Soft rising-and-falling call, like distant valley fauna
-  function playCall(when) {
-    if (!audio) return;
-    try {
-      const ctx = audio.ctx;
-      const base = rand(196, 392);
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(base, when);
-      osc.frequency.exponentialRampToValueAtTime(base * rand(1.25, 1.7), when + 0.55);
-      osc.frequency.exponentialRampToValueAtTime(base * 0.85, when + 1.5);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, when);
-      g.gain.exponentialRampToValueAtTime(0.03, when + 0.35);
-      g.gain.exponentialRampToValueAtTime(0.0001, when + 1.7);
-      osc.connect(g);
-      g.connect(audio.effects);
-      g.connect(audio.delay);
-      osc.start(when);
-      osc.stop(when + 1.85);
-    } catch (err) {
-      // Audio is best-effort.
-    }
+  function playDeliveryChime(ev) {
+    if (audio) audio.delivery(ev);
   }
 
-  function scheduleAudio() {
-    if (!audio || audio.ctx.state !== "running") return;
-    const now = audio.ctx.currentTime;
-    if (audio.nextNote < now) audio.nextNote = now + 0.15;
-    while (audio.nextNote < now + 0.3) {
-      if (!muted && started) {
-        const f = AMBIENT_SCALE[Math.floor(Math.random() * AMBIENT_SCALE.length)];
-        playTone(f, audio.nextNote, 1.8, 0.035, "sine", true);
-        if (Math.random() < 0.35) {
-          playTone(f * 2, audio.nextNote + 0.18, 1.1, 0.012, "sine", true);
-        }
-        if (Math.random() < 0.16) playCall(audio.nextNote + rand(0.2, 0.8));
-      }
-      audio.nextNote += rand(0.9, 2.2);
-    }
+  function playPayoutChime(ev) {
+    if (audio) audio.payout(ev);
   }
 
-  // Soft bronze gong for landmark peaks: low sine partials with a long decay.
   function playGong(proximity) {
-    if (!audio) return;
-    try {
-      const ctx = audio.ctx;
-      const now = ctx.currentTime;
-      const prox = clamp(proximity, 0, 1);
-      const vol = 0.024 + prox * 0.045;
-      const partials = [
-        [98.0, 1.0, 3.6],
-        [146.83, 0.42, 2.9],
-        [196.0, 0.2, 2.2],
-      ];
-      for (let i = 0; i < partials.length; i++) {
-        const freq = partials[i][0];
-        const amp = partials[i][1];
-        const dur = partials[i][2];
-        const osc = ctx.createOscillator();
-        osc.type = "sine";
-        osc.frequency.value = freq;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.exponentialRampToValueAtTime(vol * amp, now + 0.04 + i * 0.015);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-        osc.connect(g);
-        g.connect(audio.effects);
-        g.connect(audio.delay);
-        osc.start(now);
-        osc.stop(now + dur + 0.05);
-      }
-    } catch (err) {
-      // Audio is best-effort.
-    }
+    if (audio) audio.gong(proximity);
   }
 
-  // Proximity ambience: river water fades in over the channel, a landmark gong
-  // rings once when drifting close to a peak. Both respect mute.
-  function updateAudio() {
+  function playVisitorPass(headOn) {
+    visitorCount += 1;
+    visitorEl.textContent = String(visitorCount);
+    visitorChip.classList.add("has");
+    visitorChip.classList.remove("pop");
+    void visitorChip.offsetWidth;
+    visitorChip.classList.add("pop");
+    if (audio) audio.visitorPass(headOn);
+  }
+
+  let nextGongAt = 0;
+  let chapterForAudio = 0;
+
+  // Kept as a named no-op so older call sites stay intact: note scheduling
+  // is owned by audio.update().
+  function scheduleAudio() {}
+
+  // Throttled proximity ambience (landmark gong) + per-frame audio director
+  // update (beds, engine, score).
+  function updateAudio(dt) {
     if (!audio || audio.ctx.state !== "running") return;
     const now = audio.ctx.currentTime;
-
-    // Throttle gain automation to ~8Hz; setTargetAtTime does the smoothing.
-    if (now >= audio.nextWater) {
-      audio.nextWater = now + 0.12;
-      const river = world.riverDistance(shipX, shipZ);
-      const nearRiver = clamp(1 - river / 16, 0, 1);
-      audio.waterGain.gain.setTargetAtTime(muted ? 0 : nearRiver * nearRiver * 0.06, now, 0.45);
-    }
-
-    if (!muted && started && now >= audio.nextGong) {
+    if (!muted && started && now >= nextGongAt) {
       const lms = world.landmarks(shipZ, 90);
       let bestD2 = Infinity;
       for (let i = 0; i < lms.length; i++) {
@@ -3100,88 +3098,21 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
       const near = Math.sqrt(bestD2);
       if (near < 70) {
         playGong(1 - near / 70);
-        audio.nextGong = now + 8.5;
+        nextGongAt = now + 8.5;
       } else {
-        audio.nextGong = now + 1.5;
+        nextGongAt = now + 1.5;
       }
     }
-  }
-
-  function playChime() {
-    if (!audio) return;
-    const now = audio.ctx.currentTime;
-    const f = CHIME_SCALE[(score - 1) % CHIME_SCALE.length];
-    playTone(f, now, 0.5, 0.11, "sine", true);
-    playTone(f * 1.5, now + 0.07, 0.4, 0.05, "sine", true);
-    playTone(f * 0.5, now, 0.24, 0.045, "triangle", false);
-  }
-
-  // Soft delivery bell (LD-023): a small rising three-note chime when carried
-  // lights reach a shrine, gently higher with the combo multiplier. Same
-  // procedural graph as the other tones (delay send included), no assets.
-  function playDeliveryChime(ev) {
-    if (!audio) return;
-    try {
-      const now = audio.ctx.currentTime;
-      const step = Math.min(6, Math.max(0, ((ev && ev.combo) || 1) - 1));
-      const root = CHIME_SCALE[step % CHIME_SCALE.length] * 0.75;
-      playTone(root, now, 1.2, 0.075, "sine", true);
-      playTone(root * 1.5, now + 0.09, 0.95, 0.045, "sine", true);
-      playTone(root * 2, now + 0.18, 0.8, 0.03, "triangle", true);
-      playTone(root * 0.5, now, 0.7, 0.04, "sine", false);
-    } catch (err) {
-      // Audio is best-effort.
-    }
-  }
-
-  function playVisitorPass(headOn) {
-    visitorCount += 1;
-    visitorEl.textContent = String(visitorCount);
-    visitorChip.classList.add("has");
-    visitorChip.classList.remove("pop");
-    void visitorChip.offsetWidth;
-    visitorChip.classList.add("pop");
-
-    if (!audio || audio.ctx.state !== "running") return;
-    try {
-      const ctx = audio.ctx;
-      const now = ctx.currentTime;
-      const base = headOn ? 420 : rand(680, 940);
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(base, now);
-      osc.frequency.exponentialRampToValueAtTime(headOn ? 150 : base * 0.42, now + 0.95);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(0.055, now + 0.16);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
-      osc.connect(g);
-      g.connect(audio.effects);
-      g.connect(audio.delay);
-      osc.start(now);
-      osc.stop(now + 1.15);
-
-      if (audio.noiseBuf) {
-        const src = ctx.createBufferSource();
-        src.buffer = audio.noiseBuf;
-        const bp = ctx.createBiquadFilter();
-        bp.type = "bandpass";
-        bp.Q.value = 1.3;
-        bp.frequency.setValueAtTime(headOn ? 1300 : 320, now);
-        bp.frequency.exponentialRampToValueAtTime(headOn ? 340 : 1500, now + 0.6);
-        const ng = ctx.createGain();
-        ng.gain.setValueAtTime(0.0001, now);
-        ng.gain.exponentialRampToValueAtTime(headOn ? 0.06 : 0.035, now + 0.22);
-        ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.8);
-        src.connect(bp);
-        bp.connect(ng);
-        ng.connect(audio.effects);
-        src.start(now);
-        src.stop(now + 0.85);
-      }
-    } catch (err) {
-      // Audio is best-effort.
-    }
+    audio.update(dt || 0, {
+      started,
+      muted,
+      shipX, shipY, shipZ,
+      speed: speed || 0,
+      boost: boostAmount || 0,
+      chapter: chapterForAudio,
+      night: nightAmount,
+      weather: weather.stats(),
+    });
   }
 
   soundBtn.addEventListener("click", () => {
@@ -3216,6 +3147,18 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   let strafeAxis = 0;
   let liftAxis = 0;
   let bank = 0;
+  // Level-flight trim: altitude the ship holds with no vertical input.
+  let trimY = 5.0;
+  // Soft corridor wall feedback (0..1) used for bank + camera nudge.
+  let corridorPush = 0;
+  let corridorSide = 0;
+  let lastCorridorHintAt = -1e9;
+  // Number of carried lights shown as the orbiting hull halo (previous tick).
+  let carriedHalo = 0;
+  // Storm gust camera shove + weather driving (only when not URL-pinned).
+  let gustShake = 0;
+  let gustShakeAt = -1e9;
+  const weatherPinned = qualityParam.has("weather");
   let camX = shipX;
   let camY = shipY + 1.5;
   let camZ = 9.2;
@@ -3735,12 +3678,10 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   const onboarding = createOnboarding({
     getInput: () => controls.state,
     getPlayer: () => ({ x: shipX, y: shipY, z: shipZ, yaw }),
-    getBeacon: () => {
-      const active = guidedBeacon({ x: shipX, z: shipZ }, structures.structures);
-      if (active) return active;
-      // The closest shrine ahead may not be streamed in yet from spawn.
-      return structures.ahead("beacon", shipX, shipZ);
-    },
+    // One source of truth for the guided shrine: gameplay's ACTIVE beacon
+    // list (plus anchors beyond the stream radius). Never a culled phantom,
+    // and the same helper feeds the light HUD hint and the in-world beam.
+    getBeacon: () => gameplay.nextBeacon(shipX, shipZ),
     getOrbs: () => orbs,
     getCarried: () => gameplay.stats().carried,
     hasProgress: () => {
@@ -3784,27 +3725,50 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     return d;
   }
 
-  // Soft valley-wall boundary: the tall rim mountains are scenery/boundary,
-  // so keep the ship in the canyon and gently steer it along the valley.
-  // With free flight the ship can push sideways into the wall, so the
-  // outward part of the velocity is absorbed too (sliding along stays free).
+  // Soft valley-wall boundary (Judge 2 P0/P1). The old version snapped x to
+  // the limit, zeroed outward velocity and force-yawed the ship up to 57°
+  // while a strafe key was held. Now the wall cushions: outward speed bleeds
+  // over ~0.2 s, an inward push eases the ship back, strafing still slides
+  // along the valley, and auto-alignment only nudges (never fights strafe).
+  // `corridorPush` drives bank + camera feedback and a quiet one-off hint.
   function keepInValley(dt) {
     const limit = corridorHalf(shipZ) + 1.0;
     const center = canyonCenter(shipZ);
     const off = shipX - center;
     const absOff = Math.abs(off);
-    if (absOff <= limit) return;
+    if (absOff <= limit) {
+      corridorPush = Math.max(0, corridorPush - dt * 2.5);
+      return;
+    }
     const side = off > 0 ? 1 : -1;
-    shipX = center + side * limit;
-    if (velX * side > 0) velX = 0;
-    const dc = canyonCenter(shipZ + 0.5) - canyonCenter(shipZ - 0.5);
-    const yawDown = Math.atan(dc);
-    const yawUp = yawDown + Math.PI;
-    const target = Math.abs(shortestAngle(yaw, yawDown)) < Math.abs(shortestAngle(yaw, yawUp))
-      ? yawDown : yawUp;
-    const diff = shortestAngle(yaw, target);
-    yaw += diff * Math.min(1, dt * 7.0);
-    yawRate *= Math.max(0, 1 - dt * 7.0);
+    const over = absOff - limit;
+    // Ease the ship back inside instead of teleport-clamping it.
+    shipX -= side * Math.min(over, (over * 6 + 2.5) * dt);
+    velX -= side * FLIGHT.wallPush * Math.min(1, over * 0.5 + 0.15) * dt;
+    // Bleed outward velocity quickly (not instantly): strafe slides on the
+    // wall but cannot push through it.
+    const outward = velX * side;
+    if (outward > 0) velX -= side * outward * Math.min(1, FLIGHT.wallDamp * dt);
+    corridorPush = Math.min(1, Math.max(corridorPush, over * 0.5 + 0.25));
+    corridorSide = side;
+    // Gentle valley alignment only when the pilot is not holding a strafe.
+    if (Math.abs(strafeAxis) < 0.12 && corridorPush > 0.3) {
+      const dc = canyonCenter(shipZ + 0.5) - canyonCenter(shipZ - 0.5);
+      const yawDown = Math.atan(dc);
+      const yawUp = yawDown + Math.PI;
+      const target = Math.abs(shortestAngle(yaw, yawDown)) < Math.abs(shortestAngle(yaw, yawUp))
+        ? yawDown : yawUp;
+      const diff = shortestAngle(yaw, target);
+      yaw += diff * Math.min(1, dt * FLIGHT.wallYaw);
+      yawRate *= Math.max(0, 1 - dt * 2.0);
+    }
+    if (over > 0.45 && typeof meta !== "undefined" && meta && typeof meta.showToast === "function") {
+      const ms = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+      if (ms - lastCorridorHintAt > 9000) {
+        lastCorridorHintAt = ms;
+        meta.showToast("Canyon wall", "ease back toward the river");
+      }
+    }
   }
 
   // Local ship-space (x right, z behind) -> world coordinates.
@@ -3861,6 +3825,27 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     }
   }
 
+  // Storm gust scatter: a visible horizontal fan of sparks (and a few motes
+  // thrown ahead) around the hull when the gust lands.
+  function spawnGustScatter(x, y, z) {
+    const count = Math.max(10, Math.round(26 * effectScale()));
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = rand(4.5, 11.0);
+      const vx = Math.cos(a) * sp * 0.75 + velX * 0.45;
+      const vz = Math.sin(a) * sp * 0.75 + velZ * 0.45;
+      const vy = rand(-2.2, 2.6);
+      const warm = Math.random() < 0.5;
+      emitParticle(
+        x + Math.cos(a) * 1.1, y + rand(-0.6, 0.6), z + Math.sin(a) * 1.1,
+        vx, vy, vz,
+        rand(0.5, 1.05), rand(0.16, 0.3),
+        warm ? curOrb.r : curAccent.r, warm ? curOrb.g : curAccent.g, warm ? curOrb.b : curAccent.b,
+        2.0, 0.5
+      );
+    }
+  }
+
   // Shared palette driver: light-collect milestones and landmark discoveries
   // both push the valley into a new season (palette + flora accent live refs).
   function applySeasonPalette() {
@@ -3877,24 +3862,49 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     spawnBurst(orb.x, orb.y, orb.z);
     terrainUniforms.uRipple.value.set(orb.x, orb.z);
     terrainUniforms.uRippleAge.value = 0;
-    playChime();
-    gameplay.addLight(orb.x, orb.y, orb.z);
+    const info = gameplay.addLight(orb.x, orb.y, orb.z);
+    playChime(info);
     applySeasonPalette();
     recycleOrb(orb);
   }
 
   function updateOrbs() {
+    orbLaneX = shipX;
+    // Re-anchor if the ship jumped/teleported past the whole chain window or
+    // reversed far behind its origin.
+    if (!orbChainLive || shipZ < orbOriginZ - ORB_COUNT * 11 - 60 || shipZ > orbOriginZ + 90) {
+      reanchorChain(shipX, shipY, shipZ, false);
+    }
+    let magnet = ORB_PICKUP;
+    if (started) {
+      const gp = gameplay.stats();
+      magnet = magnetRadius(gp.quest.runTime, score);
+    }
+    // Guarantee >= 6 lights inside 80 u ahead at all times.
+    let aheadNear = 0;
     for (let i = 0; i < ORB_COUNT; i++) {
       const o = orbs[i];
-      const dx = o.x - shipX, dz = o.z - shipZ;
-      if (dx * dx + dz * dz > 160 * 160) {
+      const ahead = shipZ - o.z;
+      if (ahead > 0 && ahead <= 80) aheadNear++;
+    }
+    if (aheadNear < 6) {
+      reanchorChain(shipX, shipY, shipZ, false);
+      magnet = started ? magnetRadius(gameplay.stats().quest.runTime, score) : ORB_PICKUP;
+    }
+    const m2 = magnet * magnet;
+    for (let i = 0; i < ORB_COUNT; i++) {
+      const o = orbs[i];
+      // Passed/behind lights (and lights left far off-axis) recycle to the
+      // tail of the chain ahead.
+      if (o.z - shipZ > 55 || shipZ - o.z > 200 || Math.abs(o.x - shipX) > 100) {
         recycleOrb(o);
         continue;
       }
       if (started) {
+        const dx = o.x - shipX, dz = o.z - shipZ;
         const oy = o.y + Math.sin(time * 2 + o.phase) * 0.22;
         const dy = oy - shipY;
-        if (dx * dx + dy * dy + dz * dz < 2.9 * 2.9) {
+        if (dx * dx + dy * dy + dz * dz < m2) {
           collectOrb(o);
         }
       }
@@ -4046,6 +4056,12 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     strafeAxis = 0;
     liftAxis = 0;
     bank = 0;
+    trimY = shipY;
+    corridorPush = 0;
+    corridorSide = 0;
+    gustShake = 0;
+    chapterForAudio = 0;
+    carriedHalo = 0;
     camX = shipX;
     camY = shipY + CAMERA.height;
     camZ = shipZ + CAMERA.backBase;
@@ -4060,6 +4076,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     controls.reset();
 
     initOrbs();
+    clearScatteredLights();
     clearParticles();
     clearFireflies();
     initVisitors();
@@ -4081,10 +4098,13 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
 
     audio = initAudio();
     if (audio) {
-      if (audio.ctx.state === "suspended") audio.ctx.resume().catch(() => {});
-      audio.nextNote = audio.ctx.currentTime + 0.5;
-      applyMix(true);
+      try { if (audio.ctx.state === "suspended") audio.ctx.resume().catch(() => {}); } catch (err) { /* ignore */ }
+      applyMix(false);
     }
+    nextGongAt = audio ? audio.ctx.currentTime + 2.5 : 0;
+    // Seed the audio director's weather/region state immediately so the
+    // opening frames already have the right beds.
+    updateAudio(0);
 
     // First-run onboarding owns the first minute's prompts; the one-line tip
     // would just duplicate them. Returning players keep the usual tip.
@@ -4135,10 +4155,17 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     onboarding.update(dt, input, started);
 
     if (started) {
+      // Carry mass (Judge 2 P1-1): more lights aboard = slightly lower top
+      // speed and heavier handling, so greed is felt before the storm hits.
+      const carriedNow = gameplay.stats().carried;
+      const carryMass = Math.min(carriedNow, FLIGHT.carrySlowMax);
+      const carrySlow = 1 - carryMass * FLIGHT.carrySlow;
+      const carryTurn = upgradeTurn * (1 - carryMass * FLIGHT.carryTurn);
+
       // Aim first: `look` is a per-frame angular delta in radians.
-      const yawStep = -input.look.x * upgradeTurn;
+      const yawStep = -input.look.x * carryTurn;
       yaw += yawStep;
-      pitch = clamp(pitch + input.look.y * upgradeTurn, FLIGHT.pitchMin, FLIGHT.pitchMax);
+      pitch = clamp(pitch + input.look.y * carryTurn, FLIGHT.pitchMin, FLIGHT.pitchMax);
       yawRate = damp(yawRate, dt > 0 ? yawStep / dt : 0, 10, dt);
 
       // Smooth translation intent so taps ease in and out.
@@ -4153,32 +4180,50 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
       const rightX = Math.cos(yaw);
       const rightZ = -Math.sin(yaw);
 
-      // Downstream bonus (LD-022): the current boosts hardest when the
-      // heading follows the river flow, so pass the ship's forward in.
+      // River current: a directional TAILWIND only. Wind never drives FOV,
+      // and its baseline lift is zero; only discrete updraft columns lift,
+      // gated by forward motion so a parked ship stays parked.
       const current = wind.sample(shipX, shipY, shipZ, fwdX, fwdZ);
-      boostAmount = damp(
-        boostAmount,
-        clamp(current.boost / 0.42, 0, 1) + (input.boost ? 0.5 : 0),
-        CAMERA.fovDamp,
-        dt
-      );
+      const hSpeed0 = Math.hypot(velX, velZ);
+      const updraftGate = (hSpeed0 > 4.5 || Math.abs(input.move.y) > 0.1) ? 1 : 0;
+      const updraft = current.lift * updraftGate;
 
-      // Thrust: forward follows the aim (pitch up + throttle climbs),
-      // reverse is weaker, strafe stays horizontal, vertical is world-up.
-      // Hover cancels all drive so the ship actually comes to a stop.
-      const drive = input.hover ? 0 : 1;
-      const thrustAmount = (throttleAxis >= 0 ? FLIGHT.thrust : FLIGHT.reverseThrust) * throttleAxis * drive;
+      // Hover is a LEVEL-HOLD + DRIFT-STOP, not a drive kill: altitude is
+      // pinned, idle drift bleeds away fast, and W/S/strafe still glide at
+      // reduced authority so the pilot can reposition while holding height.
+      const hovering = input.hover;
+      const moveMag = Math.min(1, Math.hypot(input.move.x, input.move.y));
+      const drive = hovering ? FLIGHT.hoverDrive : 1;
+      const thrustAmount = (throttleAxis >= 0 ? FLIGHT.thrust : FLIGHT.reverseThrust) * throttleAxis * drive * carrySlow;
       const thrustScale = (input.boost ? FLIGHT.boostMul : 1) * (1 + current.boost);
       velX += (fwdX * thrustAmount * thrustScale + rightX * strafeAxis * FLIGHT.strafeThrust * drive) * dt;
-      velY += (fwdY * thrustAmount * thrustScale + (liftAxis * FLIGHT.verticalThrust + current.lift) * drive) * dt;
+      velY += (fwdY * thrustAmount * thrustScale) * dt;
       velZ += (fwdZ * thrustAmount * thrustScale + rightZ * strafeAxis * FLIGHT.strafeThrust * drive) * dt;
+      if (updraft > 0) velY += updraft * dt;
 
-      // Hover: bleed off all motion and pin altitude.
-      if (input.hover) {
-        const hf = Math.exp(-FLIGHT.hoverDrag * dt);
+      // Level-flight trim / altitude hold (Judge 2 P0): Space/C move the trim
+      // with the ship; with no vertical input a gentle spring returns the
+      // ship to its trimmed altitude while vertical speed is damped. Level
+      // cruise holds within ±0.5 u and zero-input drift is ~0.
+      const manualLift = Math.abs(input.vertical) > 0.05 || Math.abs(liftAxis) > 0.08;
+      if (manualLift) {
+        velY += liftAxis * FLIGHT.verticalThrust * dt;
+        trimY = damp(trimY, shipY, FLIGHT.trimRate, dt);
+      } else {
+        const err = trimY - shipY;
+        velY += err * FLIGHT.altSpring * dt;
+        velY = damp(velY, 0, FLIGHT.altDamp, dt);
+      }
+      if (hovering) {
+        const glide = moveMag > 0.08;
+        const hf = Math.exp(-(glide ? FLIGHT.hoverGlideDrag : FLIGHT.hoverDrag) * dt);
         velX *= hf;
         velZ *= hf;
-        velY = damp(velY, 0, FLIGHT.hoverLift, dt);
+        // Pin altitude firmly toward the trimmed height (Space/C still wins).
+        if (!manualLift) {
+          velY = damp(velY, clamp((trimY - shipY) * 2.2, -6, 6), FLIGHT.hoverLift, dt);
+          trimY = damp(trimY, shipY, 1.2, dt);
+        }
       }
       // Brake: strong damping, still steerable.
       if (input.brake) {
@@ -4193,8 +4238,8 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
       velY *= dragF;
       velZ *= dragF;
 
-      // Soft speed caps.
-      const speedCap = input.boost ? FLIGHT.maxBoostSpeed : FLIGHT.maxSpeed;
+      // Soft speed caps (carry mass trims both caps).
+      const speedCap = (input.boost ? FLIGHT.maxBoostSpeed : FLIGHT.maxSpeed) * carrySlow;
       const hSpeed = Math.hypot(velX, velZ);
       if (hSpeed > speedCap) {
         const k = speedCap / hSpeed;
@@ -4208,6 +4253,12 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
       shipZ += velZ * dt;
       speed = Math.hypot(velX, velY, velZ);
       scroll += speed * dt;
+
+      // FOV/boost FX follow ACTUAL SPEED (+ a small boost-cap nudge), never
+      // the wind sample, so the camera can't change FOV without a speed change.
+      const speedNorm = clamp((speed - CAMERA.fovSpeedStart) / Math.max(1, FLIGHT.maxBoostSpeed - CAMERA.fovSpeedStart), 0, 1);
+      const boostTarget = clamp(speedNorm * 0.86 + (input.boost && speed > FLIGHT.maxSpeed * 0.55 ? 0.14 : 0), 0, 1);
+      boostAmount = damp(boostAmount, boostTarget, CAMERA.fovDamp, dt);
       // LD-035: distance milestones feed the meta wallet (persisted odometer).
       meta.addDistance(speed * dt);
       online.markSaveDirty();
@@ -4224,7 +4275,14 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
       if (shipY < minY) {
         shipY = minY;
         velY = Math.max(0, velY);
+        // Terrain cushion moves the trim target so altitude hold never fights
+        // the ground (only a real cushion lift raises trim — an updraft or a
+        // pitched climb must NOT ratchet the trimmed altitude).
+        trimY = Math.max(trimY, shipY);
       } else if (shipY < aheadY) {
+        // Transient look-ahead cushion: lifts the ship over a ridge ahead but
+        // does NOT ratchet the trim target (otherwise a wall-heavy straight
+        // line would permanently raise the cruise altitude).
         shipY = damp(shipY, aheadY, FLIGHT.cushionDamp, dt);
         velY = Math.max(velY, 0);
       }
@@ -4233,6 +4291,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
         shipY = FLIGHT.ceiling;
         velY = Math.min(0, velY);
       }
+      trimY = clamp(trimY, minY, FLIGHT.ceiling);
     } else {
       // Intro establishing shot: the scout drifts down the river ahead of the
       // composed vista camera, so the valley reads alive without a wing
@@ -4290,6 +4349,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     fireflyMat.uniforms.uColor.value = curOrb;
 
     updateOrbs();
+    updateScatteredLights(dt);
     updateVisitors(dt);
     updateFireflies();
     ships.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
@@ -4306,32 +4366,60 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     }
     wind.update(dt, time, shipX, shipY, shipZ, started);
     gameplay.update(dt, time, shipX, shipY, shipZ, started);
+    const gpStats = gameplay.stats();
+    chapterForAudio = gpStats.quest.chapter;
+    carriedHalo = gpStats.carried;
     const found = gameplay.drainEvents();
     let blooms = 0;
     for (let i = 0; i < found.length; i++) {
-      onboarding.onGameplayEvent(found[i]);
+      const ev = found[i];
+      onboarding.onGameplayEvent(ev);
       // LD-035: deliveries, chapters and discoveries feed the meta wallet.
-      meta.awardEvent(found[i]);
+      meta.awardEvent(ev);
       online.markSaveDirty();
-      if (found[i].bloom) blooms++;
-      if (found[i].kind === "delivery") playDeliveryChime(found[i]);
-      if ((found[i].kind === "landmark" || found[i].kind === "structure") && found[i].id) {
-        const note = meta.collectFragment("note:" + found[i].id);
-        if (note) {
-          const line = fieldNoteFor(found[i].id);
-          setTimeout(() => meta.showToast("Field note \u00b7 +" + note.lumen, line), 1400);
-        }
-      }
-      if (found[i].kind === "payout") {
-        // LD-031: a bloomed chapter pays lights into the score chip.
-        score += found[i].lights || 0;
+      if (ev.bloom) blooms++;
+      if (ev.kind === "delivery") {
+        playDeliveryChime(ev);
+        spawnBurst(ev.x, ev.y, ev.z);
+      } else if (ev.kind === "payout") {
+        // LD-031: a bloomed chapter pays lights into the score chip, pulses
+        // the palette and announces the next chapter immediately.
+        score += ev.lights || 0;
         scoreEl.textContent = String(score);
         scoreChip.classList.remove("pop");
         void scoreChip.offsetWidth;
         scoreChip.classList.add("pop");
-        playChime();
+        playPayoutChime(ev);
+        pulse = 1;
+        gustShake = Math.max(gustShake, 0.35);
+        spawnBurst(ev.x, ev.y, ev.z);
+      } else if (ev.kind === "gust") {
+        // Storm gust feel: darken the weather (unless URL-pinned), shove the
+        // camera, scatter sparks and drop recoverable motes ahead.
+        if (!weatherPinned) weather.setWeather("storm");
+        gustShake = 1;
+        gustShakeAt = time;
+        spawnGustScatter(shipX, shipY, shipZ);
+        if (ev.lost > 0) spawnScatteredLights(ev.lost, shipX, shipY, shipZ);
+        if (audio) audio.gust(ev);
+      } else if (ev.kind === "storm-warn") {
+        if (!weatherPinned) weather.setWeather("rain");
+        if (audio) audio.gustWarn(ev);
+      } else if (ev.kind === "storm-clear") {
+        if (!weatherPinned) weather.setWeather("clear");
+        if (audio) audio.stormClear();
+        gustShake = 0;
+      } else if (ev.kind === "bloom") {
+        spawnBurst(ev.x, ev.y, ev.z);
       }
-      spawnBurst(found[i].x, found[i].y, found[i].z);
+      if ((ev.kind === "landmark" || ev.kind === "structure") && ev.id) {
+        const note = meta.collectFragment("note:" + ev.id);
+        if (note) {
+          const line = fieldNoteFor(ev.id);
+          setTimeout(() => meta.showToast("Field note \u00b7 +" + note.lumen, line), 1400);
+        }
+        spawnBurst(ev.x, ev.y, ev.z);
+      }
     }
     if (blooms) {
       bloomCount += blooms;
@@ -4341,7 +4429,12 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     minimap.update(shipX, shipY, shipZ, yaw, started);
 
     const bob = Math.sin(time * 2.6) * 0.045;
-    const bankTarget = clamp(-strafeAxis * FLIGHT.bankStrafe + yawRate * FLIGHT.bankYaw, -FLIGHT.bankMax, FLIGHT.bankMax);
+    // Strafe bank + gentle wall-push bank feedback (replaces the old
+    // uncommanded auto-yaw at the corridor edge).
+    const bankTarget = clamp(
+      -strafeAxis * FLIGHT.bankStrafe + yawRate * FLIGHT.bankYaw - corridorSide * corridorPush * 0.22,
+      -FLIGHT.bankMax, FLIGHT.bankMax
+    );
     bank = damp(bank, bankTarget, FLIGHT.bankDamp, dt);
     const visualPitch = clamp(pitch + clamp(velY / FLIGHT.maxClimb, -1, 1) * FLIGHT.noseLift, -1.1, 1.1);
     ship.position.set(shipX, shipY + bob, shipZ);
@@ -4358,6 +4451,13 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     camX = damp(camX, shipX - camFwdX * camBack, CAMERA.followDamp, dt);
     camZ = damp(camZ, shipZ - camFwdZ * camBack, CAMERA.followDamp, dt);
     camY = damp(camY, shipY + CAMERA.height - Math.sin(pitch) * CAMERA.heightPitch, CAMERA.heightDamp, dt);
+    // Overhead structures: if the chase camera would sit under a printed deck
+    // or bridge span, rise gently over it instead of letting the slab fill
+    // the frame.
+    const camClear = structures.floorAt(camX, camY + 0.4, camZ);
+    if (Number.isFinite(camClear) && camClear > camY && camClear < shipY + 14) {
+      camY = damp(camY, Math.min(camClear + CAMERA.structureLift, FLIGHT.ceiling + 2), 7.5, dt);
+    }
     const camFloor = terrainHeightJS(camX, camZ) + 1.45;
     if (camY < camFloor) camY = camFloor;
     // At rest (or reversing) pull the look target back toward the ship so it
@@ -4368,18 +4468,24 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     lookX = damp(lookX, shipX + camFwdX * lookAhead, CAMERA.lookDamp, dt);
     lookZ = damp(lookZ, shipZ + camFwdZ * lookAhead, CAMERA.lookDamp, dt);
     lookY = damp(lookY, shipY + 0.2 + Math.sin(pitch) * lookAhead * CAMERA.lookPitch, CAMERA.lookDamp, dt);
-    camRoll = damp(camRoll, -strafeAxis * CAMERA.rollStrafe, CAMERA.rollDamp, dt);
+    camRoll = damp(camRoll, -strafeAxis * CAMERA.rollStrafe + corridorSide * corridorPush * 0.03, CAMERA.rollDamp, dt);
     camera.position.set(camX, camY, camZ);
+    gustShake = Math.max(0, gustShake - dt * 1.25);
+    corridorPush = Math.max(0, corridorPush - dt * 1.4);
     const shake = pulse * pulse * (started ? 1 : 0.35) * CAMERA.shake;
-    if (shake > 0.001) {
-      camera.position.x += Math.sin(time * 57) * 0.05 * shake;
-      camera.position.y += Math.cos(time * 47) * 0.04 * shake;
+    const gustAmp = gustShake * gustShake * 0.2 + corridorPush * 0.03;
+    if (shake > 0.001 || gustAmp > 0.001) {
+      camera.position.x += Math.sin(time * 57) * 0.05 * shake + Math.sin(time * 71) * gustAmp;
+      camera.position.y += Math.cos(time * 47) * 0.04 * shake + Math.cos(time * 63) * gustAmp * 0.8;
+      camera.position.z += Math.sin(time * 59) * gustAmp * 0.5;
     }
-    camera.lookAt(lookX, lookY, lookZ);
-    camera.rotateZ(camRoll + Math.sin(time * 0.35) * CAMERA.idleSway);
+    const gustLook = gustShake > 0.001 ? gustShake * 0.35 : 0;
+    camera.lookAt(lookX + Math.sin(time * 53) * gustLook, lookY + Math.cos(time * 47) * gustLook * 0.6, lookZ);
+    camera.rotateZ(camRoll + Math.sin(time * 0.35) * CAMERA.idleSway + Math.sin(time * 67) * gustShake * 0.012);
 
-    // Boost-only FOV kick + speed lines (LD-018): cruise keeps the calm base
-    // field of view, currents push it open for a moment.
+    // Speed-driven FOV (Judge 2 P0): boostAmount now follows actual speed +
+    // boost only (never the wind sample), so a constant boost keeps a
+    // constant field of view across the valley.
     const baseFov = camera.aspect < 0.8 ? CAMERA.fovMobile : CAMERA.fovBase;
     let targetFov = baseFov + boostAmount * CAMERA.fovBoost;
 
@@ -4430,7 +4536,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     }
     updateParticles(dt);
     scheduleAudio();
-    updateAudio();
+    updateAudio(dt);
     online.update(dt);
     if (started) updateGhost(dt);
     meta.update(dt);

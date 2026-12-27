@@ -65,15 +65,21 @@ const STRUCTURE_REVEAL = 48;
 const TOAST_MS = 4600;
 
 // LD-005 light deliveries.
-const COMBO_WINDOW = 5.5;      // seconds to chain another light before the streak drops
+const COMBO_WINDOW = 9.0;      // seconds to chain another light before the streak drops
 const SEASON_STEP = 5;         // delivered lights per season bloom
 const MAP_REVEAL_RADIUS = 150; // landmarks revealed around a shrine on delivery
 const MAX_LIT = 16;            // lit-shrine markers kept in the buffer
 
-// LD-031 bloom run: chapters of three beacon shrines, pressured by a storm.
-// LD-041: a first flight gets a calm grace window (first delivery or 45 s),
-// and the opening storm cycle is softer (longer calm, gentler gust loss).
-const CHAPTER_SHRINES = 3;     // beacon shrines per chapter
+// LD-031 bloom run: chapters of three ACTIVE beacon shrines along the route,
+// pressured by a storm. LD-041: a first flight gets a calm grace window (first
+// delivery or 45 s), and the opening storm cycle is softer.
+const CHAPTER_SHRINES = 3;     // active beacon shrines per chapter
+const CHAPTER_SCAN_Z = 40;     // ignore beacons behind spawn when ordering chapters
+const ACTIVE_STREAM_RADIUS = 225; // beyond this a beacon is not streamed yet (no phantom targets)
+const DELIVER_RADIUS = 17;     // lights only leave the hull this close (horizontal) to the shrine
+const DELIVER_PENDING_RADIUS = 90; // forget a queued shrine once this far away
+const SHELTER_RADIUS = 26;     // near a beacon shrine, the carry is sheltered
+const BEAM_HEIGHT = 46;
 export const STORM_GRACE = 45; // seconds of calm before a gust, unless a delivery lands first
 export const STORM_PERIOD = 22; // seconds per storm cycle after the first
 export const STORM_WARN = 6;   // warning seconds before the gust
@@ -81,9 +87,37 @@ export const STORM_GUST = 1.2; // gust window seconds
 export const STORM_FIRST_PERIOD = 26; // softer opening cycle: longer calm
 export const STORM_FIRST_WARN = 7;    // ...and a longer warning before it
 export const STORM_FIRST_DIVISOR = 4; // first gust scatters a quarter, not half
-const SHELTER_RADIUS = 26;     // near a beacon shrine, the carry is sheltered
 const CHAPTER_PAYOUT = 12;     // lights paid into the journey per bloomed chapter
 const QUEST_TICK = 0.25;       // HUD refresh cadence
+
+// Group ACTIVE beacons by z into chapters of three, in route order (the ship
+// starts at z=0 and flies toward -Z). Beacons behind spawn (z > maxZ) are
+// ignored so the shrine behind the start never hangs a chapter. Pure and
+// exported for scripts/test-gameplay-fixes.mjs.
+export function buildChapterGroups(beacons, maxZ = CHAPTER_SCAN_Z, per = CHAPTER_SHRINES, out = []) {
+  out.length = 0;
+  const size = Math.max(1, per | 0);
+  const list = [];
+  const src = beacons || [];
+  for (let i = 0; i < src.length; i++) {
+    const b = src[i];
+    if (!b || b.id == null || !Number.isFinite(Number(b.z))) continue;
+    if (Number(b.z) > maxZ) continue;
+    list.push(b);
+  }
+  // Route order: closest to spawn first (descending z, since the route is -Z).
+  list.sort((a, b) => (Number(b.z) - Number(a.z)) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+  for (let i = 0; i < list.length; i += size) {
+    const members = list.slice(i, i + size);
+    out.push({
+      key: members.map((b) => b.id).join("|"),
+      index: out.length,
+      ids: members.map((b) => b.id),
+      beacons: members,
+    });
+  }
+  return out;
+}
 
 // Pure storm schedule (exported for scripts/test-onboarding.mjs). `clock` is
 // active storm time since the grace window ended; cycle 0 is the soft opener.
@@ -314,6 +348,68 @@ export function createGameplay(THREE, deps = {}) {
   litPoints.name = "lit-shrines";
   group.add(litPoints);
 
+  // ---------- Active beacon guide: in-world beam + delivery ring ----------
+  // Two cheap additive draws (one shader mesh each) that mark the current
+  // ACTIVE objective shrine: a soft vertical beam readable from ~150 u and a
+  // ground ring at the physical delivery radius. Hidden when no target exists.
+  const ringGeo = new THREE.RingGeometry(DELIVER_RADIUS - 1.7, DELIVER_RADIUS, 56);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: accent,
+    transparent: true,
+    opacity: 0.3,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  const guideRing = new THREE.Mesh(ringGeo, ringMat);
+  guideRing.name = "beacon-guide-ring";
+  guideRing.frustumCulled = false;
+  guideRing.visible = false;
+  guideRing.renderOrder = 3;
+  group.add(guideRing);
+
+  const beamGeo = new THREE.CylinderGeometry(0.5, 1.4, BEAM_HEIGHT, 8, 1, true);
+  const beamMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uAccent: { value: accent },
+      uOrb: { value: orb },
+      uFade: { value: 0 },
+    },
+    vertexShader: `
+      varying float vH;
+      void main() {
+        vH = uv.y;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uAccent;
+      uniform vec3 uOrb;
+      uniform float uFade;
+      varying float vH;
+      void main() {
+        float core = smoothstep(0.0, 0.55, vH) * (1.0 - smoothstep(0.72, 1.0, vH));
+        float bands = 0.72 + 0.28 * sin(vH * 26.0 - uTime * 2.2);
+        float a = core * bands * uFade;
+        vec3 col = mix(uOrb, uAccent, 0.45) * (0.65 + 0.5 * core);
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  const guideBeam = new THREE.Mesh(beamGeo, beamMat);
+  guideBeam.name = "beacon-guide-beam";
+  guideBeam.frustumCulled = false;
+  guideBeam.visible = false;
+  guideBeam.renderOrder = 3;
+  group.add(guideBeam);
+
   // ---------- HUD toast (module-owned, like the minimap HUD) ----------
   let toastEl = null;
   let toastNameEl = null;
@@ -446,6 +542,20 @@ export function createGameplay(THREE, deps = {}) {
     document.body.appendChild(questHudEl);
   }
 
+  // ---------- Active beacon registry (single source of truth) ----------
+  // Every beacon that has actually been ACTIVE in structures.structures is
+  // remembered here (id -> { id, name, x, y, z }). Chapters are derived from
+  // this registry, never from a mathematical beacon index, so a shrine that a
+  // de-overlap pass removed can never hang a chapter. The registry is only
+  // used for ordering/completion; live targets always come from the current
+  // active list (plus structures.ahead() for anchors beyond the stream radius).
+  const beaconRegistry = new Map();
+  const chapterScratch = [];
+  let guideTarget = null;        // { id, x, y, z, ... } shown by beam + ring
+  let guideTick = 0;
+  let sheltered = false;
+  let lastGustCycleSeen = -1;
+
   // ---------- Light delivery state (LD-005) ----------
   const litShrines = new Map(); // shrine id -> { x, y, z, lights }
   let carried = 0;
@@ -458,11 +568,12 @@ export function createGameplay(THREE, deps = {}) {
   let hintTimer = 0;
   let hintText = "";
   let lastDeliveryAt = -1e9;
-  let pendingShrine = null; // pinged empty-handed: deliver once lights are aboard
+  let pendingShrine = null; // pinged: deliver once lights are aboard AND close
 
   // ---------- Bloom-run state (LD-031) ----------
-  const chapterAwarded = new Set(); // chapters paid out this session
-  let currentChapter = null;
+  const chapterAwarded = new Set(); // chapter keys paid out this session
+  let currentChapter = 0;
+  let currentChapterInfo = null;
   let questBloom = 0;
   let questPayout = 0;
   let questFlash = 0;
@@ -473,6 +584,9 @@ export function createGameplay(THREE, deps = {}) {
   let runTime = 0;               // seconds since this run started
   let runDelivered = false;      // has this run landed a delivery?
   let questTick = 0;
+  let lastShipX = world.canyonCenter(0);
+  let lastShipY = 5;
+  let lastShipZ = 0;
 
   function comboMult() {
     return 1 + Math.min(Math.floor(Math.max(0, combo - 1) / 3), 3);
@@ -510,15 +624,29 @@ export function createGameplay(THREE, deps = {}) {
     if (lightHintEl) lightHintEl.textContent = carried > 0 ? text : "";
   }
 
-  // Called by the app whenever a drifting light is collected.
+  // Called by the app whenever a drifting light is collected. Returns the
+  // streak state so the app can pitch its chime and FX, and queues a
+  // "collect" event for the audio director.
   function addLight(x, y, z) {
     carried += 1;
     combo = comboTimer > 0 ? combo + 1 : 1;
     comboTimer = COMBO_WINDOW;
+    const info = { combo, mult: comboMult(), carried, comboWindow: COMBO_WINDOW };
+    events.push({
+      kind: "collect",
+      x: Number.isFinite(x) ? x : 0,
+      y: Number.isFinite(y) ? y : 0,
+      z: Number.isFinite(z) ? z : 0,
+      combo,
+      mult: info.mult,
+      carried,
+      bloom: false,
+    });
     if (combo === 4 || combo === 7 || combo === 10) {
       showToast("Streak \u00d7" + comboMult(), combo + " lights chained");
     }
     updateLightHud();
+    return info;
   }
 
   function markSlotSeen(id) {
@@ -678,6 +806,7 @@ export function createGameplay(THREE, deps = {}) {
 
   function deliverShrine(shrine) {
     const mult = comboMult();
+    const carriedBefore = carried;
     const gained = carried * mult;
     const fresh = !litShrines.has(shrine.id);
     carried = 0;
@@ -719,6 +848,7 @@ export function createGameplay(THREE, deps = {}) {
       y: (typeof shrine.y === "number" ? shrine.y : 0) + 7.5,
       z: shrine.z,
       lights: gained,
+      carried: carriedBefore,
       combo: mult,
       revealed,
       bloom: false,
@@ -739,64 +869,213 @@ export function createGameplay(THREE, deps = {}) {
     updateLightHud();
     saveProgress();
     if (fresh) {
-      const i = beaconIndexOf(shrine.id);
-      if (i !== null) maybeChapterPayout(chapterOfBeacon(i), shrine);
+      syncBeacons();
+      maybeChapterPayout(shrine);
     }
+    guideTick = 0;
+    refreshCurrentChapter(lastShipX, lastShipZ);
     updateQuestHud();
+    updateStormHud();
   }
 
-  // structures.js pings once when a shrine first comes in range; that ping is
-  // what turns a carried-light flyby into a delivery.
+  // structures.js pings once when a shrine first comes in range. A ping only
+  // QUEUES the shrine; lights actually leave the hull in update() when the
+  // ship is physically inside DELIVER_RADIUS (no more 42 u drive-by).
   function onShrinePing(p) {
-    if (!p || p.type !== "beacon") return;
-    if (carried > 0) {
+    if (!p || p.type !== "beacon" || p.id == null) return;
+    if (litShrines.has(p.id)) return;
+    const dx = (Number(p.x) || 0) - lastShipX;
+    const dz = (Number(p.z) || 0) - lastShipZ;
+    const d = Math.hypot(dx, dz);
+    if (carried > 0 && d <= DELIVER_RADIUS) {
       pendingShrine = null;
       deliverShrine(p);
     } else {
-      // Arrived empty-handed: remember the shrine and deliver as soon as the
-      // player gathers lights nearby (LD-034), instead of waiting for the
-      // ping to re-arm after leaving the whole streaming radius.
+      // Remember the shrine; deliver as soon as the ship is close with lights
+      // aboard (or if the ping itself landed inside the delivery ring).
       pendingShrine = p;
-      if (nowMs() - lastDeliveryAt > 4000) {
+      if (carried <= 0 && d <= DELIVER_RADIUS + 6 && nowMs() - lastDeliveryAt > 4000) {
         showToast(p.name || "Beacon Shrine", "bring lights here");
       }
     }
   }
 
-  // ---------- Bloom run: chapters, storm pressure, payout (LD-031) ----------
-  // Beacon ids look like "beacon:7"; three consecutive beacons are a chapter.
-  function beaconIndexOf(id) {
-    if (typeof id !== "string") return null;
-    const m = /^beacon:(-?\d+)$/.exec(id);
-    return m ? Number(m[1]) : null;
+  // ---------- Active beacons: registry, live targets, chapters ----------
+  function syncBeacons() {
+    const list = getStructures() || [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (!s || s.type !== "beacon" || s.id == null || s.active === false) continue;
+      const prev = beaconRegistry.get(s.id);
+      if (prev) {
+        prev.x = s.x; prev.y = s.y; prev.z = s.z;
+        if (s.name) prev.name = s.name;
+      } else {
+        beaconRegistry.set(s.id, {
+          id: s.id,
+          name: s.name || "Beacon Shrine",
+          x: s.x,
+          y: typeof s.y === "number" ? s.y : 0,
+          z: s.z,
+        });
+      }
+    }
   }
 
-  function chapterOfBeacon(index) {
-    return Math.floor(index / CHAPTER_SHRINES);
+  // Active (live) beacon descriptors, sorted by route order (z descending).
+  function activeBeacons() {
+    const out = [];
+    const list = getStructures() || [];
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (s && s.type === "beacon" && s.id != null && s.active !== false) out.push(s);
+    }
+    out.sort((a, b) => (b.z - a.z) || (String(a.id) < String(b.id) ? -1 : 1));
+    return out;
   }
 
-  // How many shrines of a chapter are lit (persisted journey included).
-  function chapterProgress(chapter) {
+  // The single objective target shared by onboarding, the light HUD and the
+  // in-world beam: an ACTIVE, unlit beacon. Never a de-overlapped phantom:
+  // a candidate is only taken from structures.ahead() while it is still
+  // beyond the active streaming radius (where nothing could be evicted yet),
+  // and dropped the moment it should have streamed in but did not.
+  function nextBeacon(sx, sz) {
+    const px = Number.isFinite(sx) ? sx : 0;
+    const pz = Number.isFinite(sz) ? sz : 0;
+    const live = activeBeacons();
+    let ahead = null, aheadD = Infinity;
+    let justBehind = null, justBehindD = Infinity;
+    let any = null, anyD = Infinity;
+    for (let i = 0; i < live.length; i++) {
+      const b = live[i];
+      if (litShrines.has(b.id)) continue;
+      const d = Math.hypot(b.x - px, b.z - pz);
+      if (b.z < pz - 6) {
+        if (d < aheadD) { aheadD = d; ahead = b; }
+      } else if (b.z - pz <= 45) {
+        if (d < justBehindD) { justBehindD = d; justBehind = b; }
+      }
+      if (d < anyD) { anyD = d; any = b; }
+    }
+    if (ahead) {
+      return { id: ahead.id, name: ahead.name || "Beacon Shrine", x: ahead.x, y: ahead.y, z: ahead.z, distance: aheadD, ahead: true, active: true };
+    }
+    if (justBehind) {
+      return { id: justBehind.id, name: justBehind.name || "Beacon Shrine", x: justBehind.x, y: justBehind.y, z: justBehind.z, distance: justBehindD, ahead: false, active: true };
+    }
+    const api = getStructuresApi();
+    if (api && typeof api.ahead === "function") {
+      const a = api.ahead("beacon", px, pz, 20);
+      if (a && a.id != null && !litShrines.has(a.id)) {
+        const d = Math.hypot(a.x - px, a.z - pz);
+        // Beyond the stream window the anchor is guaranteed real; inside it,
+        // only trust what is actually active (seen above).
+        if (d > ACTIVE_STREAM_RADIUS) {
+          return { id: a.id, name: a.name || "Beacon Shrine", x: a.x, y: a.y, z: a.z, distance: d, ahead: true, active: false, speculative: true };
+        }
+      }
+    }
+    if (any) {
+      return { id: any.id, name: any.name || "Beacon Shrine", x: any.x, y: any.y, z: any.z, distance: anyD, ahead: false, active: true };
+    }
+    return null;
+  }
+
+  // All known active beacons grouped into chapters of three (route order).
+  function chapterGroups() {
+    syncBeacons();
+    return buildChapterGroups(Array.from(beaconRegistry.values()), CHAPTER_SCAN_Z, CHAPTER_SHRINES, chapterScratch).slice();
+  }
+
+  function groupOfBeacon(id, groups) {
+    const list = groups || chapterGroups();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].ids.indexOf(id) !== -1) return list[i];
+    }
+    return null;
+  }
+
+  function groupProgress(group) {
+    if (!group) return 0;
     let n = 0;
-    litShrines.forEach((s, id) => {
-      const i = beaconIndexOf(id);
-      if (i !== null && chapterOfBeacon(i) === chapter) n++;
-    });
+    for (let i = 0; i < group.ids.length; i++) if (litShrines.has(group.ids[i])) n++;
     return n;
   }
 
-  // The chapter the ship is in: nearest active shrine when known, else a z
-  // estimate from the beacon stream (spacing 240, offset 120).
-  function chapterAt(sx, sz) {
+  // Which chapter the HUD is showing, plus its target and progress.
+  function computeChapterState(sx, sz) {
+    const groups = chapterGroups();
+    if (!groups.length) {
+      const target = nextBeacon(sx, sz);
+      return { index: 0, key: null, group: null, progress: 0, total: CHAPTER_SHRINES, target, complete: false, awarded: false, groups: 0 };
+    }
+    const target = nextBeacon(sx, sz);
+    let group = null;
+    // A chapter that is partly lit stays in focus until it is finished.
+    for (let i = 0; i < groups.length; i++) {
+      const p = groupProgress(groups[i]);
+      if (p > 0 && p < CHAPTER_SHRINES && !chapterAwarded.has(groups[i].key)) { group = groups[i]; break; }
+    }
+    if (!group && target) {
+      const g = groupOfBeacon(target.id, groups);
+      if (g && (!chapterAwarded.has(g.key) || groupProgress(g) < CHAPTER_SHRINES)) group = g;
+    }
+    if (!group) {
+      for (let i = 0; i < groups.length; i++) {
+        if (groupProgress(groups[i]) < CHAPTER_SHRINES || !chapterAwarded.has(groups[i].key)) { group = groups[i]; break; }
+      }
+    }
+    if (!group) group = groups[groups.length - 1];
+    const progress = Math.min(groupProgress(group), CHAPTER_SHRINES);
+    return {
+      index: group.index,
+      key: group.key,
+      group,
+      progress,
+      total: CHAPTER_SHRINES,
+      target,
+      complete: progress >= CHAPTER_SHRINES,
+      awarded: chapterAwarded.has(group.key),
+      groups: groups.length,
+    };
+  }
+
+  function refreshCurrentChapter(sx, sz) {
+    currentChapterInfo = computeChapterState(sx, sz);
+    currentChapter = currentChapterInfo.index;
+    return currentChapterInfo;
+  }
+
+  function isShelteredAt(sx, sz) {
+    const live = activeBeacons();
+    for (let i = 0; i < live.length; i++) {
+      const dx = live[i].x - sx, dz = live[i].z - sz;
+      if (dx * dx + dz * dz <= SHELTER_RADIUS * SHELTER_RADIUS) return true;
+    }
     const api = getStructuresApi();
     if (api && typeof api.nearest === "function") {
       const near = api.nearest(sx, sz, "beacon");
-      if (near && near.structure && near.distance <= 260) {
-        const i = beaconIndexOf(near.structure.id);
-        if (i !== null) return chapterOfBeacon(i);
-      }
+      if (near && near.distance <= SHELTER_RADIUS) return true;
     }
-    return chapterOfBeacon(Math.round((sz - 120) / 240));
+    return false;
+  }
+
+  // Nearest unlit active shrine inside the physical delivery radius.
+  function findDeliveryShrine(sx, sz) {
+    let best = null;
+    let bestD = DELIVER_RADIUS;
+    const live = activeBeacons();
+    for (let i = 0; i < live.length; i++) {
+      const b = live[i];
+      if (litShrines.has(b.id)) continue;
+      const d = Math.hypot(b.x - sx, b.z - sz);
+      if (d <= bestD) { bestD = d; best = b; }
+    }
+    if (!best && pendingShrine && !litShrines.has(pendingShrine.id)) {
+      const d = Math.hypot((pendingShrine.x || 0) - sx, (pendingShrine.z || 0) - sz);
+      if (d <= DELIVER_RADIUS) best = pendingShrine;
+    }
+    return best;
   }
 
   function stormPhase() {
@@ -814,10 +1093,10 @@ export function createGameplay(THREE, deps = {}) {
 
   function updateQuestHud() {
     if (!questHudEl) return;
-    const chapter = currentChapter === null ? 0 : currentChapter;
-    const progress = Math.min(chapterProgress(chapter), CHAPTER_SHRINES);
+    const info = currentChapterInfo || refreshCurrentChapter(lastShipX, lastShipZ);
+    const progress = Math.min(info ? info.progress : 0, CHAPTER_SHRINES);
     const done = progress >= CHAPTER_SHRINES;
-    const awarded = chapterAwarded.has(chapter);
+    const awarded = !!(info && info.awarded);
     if (questRegionEl) questRegionEl.textContent = world.regionNameAt(lastZ === 1e9 ? 0 : lastZ);
     if (questGoalEl) questGoalEl.textContent = done ? (awarded ? "Chapter bloomed" : "Chapter restored") : "Wake the shrines";
     if (questCountEl) questCountEl.textContent = progress + "/" + CHAPTER_SHRINES;
@@ -829,7 +1108,7 @@ export function createGameplay(THREE, deps = {}) {
     if (questBloomEl) questBloomEl.textContent = "\u00d7" + questBloom;
     if (questRewardEl) {
       questRewardEl.textContent = done
-        ? "Bloomed +" + CHAPTER_PAYOUT + " \u2726 \u00b7 fly on"
+        ? "Bloomed +" + CHAPTER_PAYOUT + " \u2726 \u00b7 next chapter ahead"
         : "Payout +" + CHAPTER_PAYOUT + " \u2726 \u00b7 season bloom";
     }
     questHudEl.classList.toggle("is-done", done);
@@ -838,13 +1117,13 @@ export function createGameplay(THREE, deps = {}) {
   function updateStormHud() {
     const s = stormPhase();
     if (questStormLabelEl) {
-      questStormLabelEl.textContent = s.phase === "held"
-        ? "Calm \u00b7 first flight"
-        : s.phase === "gust"
-          ? "Gust!"
-          : s.phase === "warn"
-            ? "Gust in " + Math.max(1, Math.ceil(s.toGust)) + "s"
-            : "Calm \u00b7 gust in " + Math.ceil(s.toGust) + "s";
+      let label;
+      if (s.phase === "held") label = "Calm \u00b7 first flight";
+      else if (s.phase === "gust") label = "Gust!";
+      else if (s.phase === "warn") label = "Gust in " + Math.max(1, Math.ceil(s.toGust)) + "s";
+      else label = "Calm \u00b7 gust in " + Math.ceil(s.toGust) + "s";
+      if (sheltered && s.phase !== "held") label += " \u00b7 sheltered";
+      questStormLabelEl.textContent = label;
     }
     if (questStormFillEl) {
       const pressure = s.phase === "held"
@@ -855,9 +1134,10 @@ export function createGameplay(THREE, deps = {}) {
     if (questHudEl) {
       questHudEl.classList.toggle("is-warning", s.phase === "warn" || s.phase === "gust");
       questHudEl.classList.toggle("is-gust", s.phase === "gust");
+      questHudEl.classList.toggle("is-sheltered", sheltered);
     }
     if (stormVeilEl) {
-      const progress = currentChapter === null ? 0 : Math.min(chapterProgress(currentChapter), CHAPTER_SHRINES);
+      const progress = currentChapterInfo ? currentChapterInfo.progress : 0;
       const gloom = 0.26 * (1 - progress / CHAPTER_SHRINES);
       stormVeilEl.style.setProperty("--gloom", gloom.toFixed(3));
       stormVeilEl.classList.toggle("is-warn", s.phase === "warn");
@@ -867,36 +1147,49 @@ export function createGameplay(THREE, deps = {}) {
 
   // The gust scatters the carry unless a shrine shelters the ship. LD-041:
   // the opening cycle only scatters a quarter (gustLoss handles the fraction).
-  function applyGust(sx, sy, sz, first = false) {
-    let sheltered = false;
-    const api = getStructuresApi();
-    if (api && typeof api.nearest === "function") {
-      const near = api.nearest(sx, sz, "beacon");
-      sheltered = !!near && near.distance <= SHELTER_RADIUS;
-    }
+  // Always emits a "gust" event (when not sheltered) so the app can drive the
+  // weather, camera shove, scatter particles and audio even with zero carry.
+  function applyGust(sx, sy, sz, first = false, cycle = 0) {
+    const safe = isShelteredAt(sx, sz);
+    let lost = 0;
     if (carried > 0) {
-      if (sheltered) {
+      if (safe) {
         showToast("Sheltered", "the shrine holds the gust");
       } else {
-        const lost = gustLoss(carried, first);
+        lost = gustLoss(carried, first);
         carried = Math.max(0, carried - lost);
         combo = 0;
         comboTimer = 0;
         showToast("Storm gust", "-" + lost + " light" + (lost === 1 ? "" : "s") + " scattered");
-        events.push({ kind: "gust", lost, x: sx, y: sy, z: sz, bloom: false });
+        updateLightHud();
       }
-      updateLightHud();
+    }
+    if (!safe) {
+      events.push({
+        kind: "gust",
+        lost,
+        carried: carried + lost,
+        cycle,
+        first: !!first,
+        x: sx, y: sy, z: sz,
+        bloom: false,
+      });
     }
     updateQuestHud();
     updateStormHud();
+    return lost;
   }
 
-  // A chapter pays out once per session, and only when its last shrine is
-  // freshly lit (so a reload cannot re-pay a completed chapter).
-  function maybeChapterPayout(chapter, shrine) {
-    if (chapterProgress(chapter) < CHAPTER_SHRINES) return false;
-    if (chapterAwarded.has(chapter)) return false;
-    chapterAwarded.add(chapter);
+  // A chapter pays out once per session when its third active shrine is lit.
+  // The chapter is identified by its active beacon group, never by a raw
+  // beacon index, so a missing/culled anchor can never stall progression.
+  function maybeChapterPayout(shrine) {
+    const groups = chapterGroups();
+    const group = groupOfBeacon(shrine && shrine.id, groups);
+    if (!group || group.ids.length < CHAPTER_SHRINES) return false;
+    if (groupProgress(group) < CHAPTER_SHRINES) return false;
+    if (chapterAwarded.has(group.key)) return false;
+    chapterAwarded.add(group.key);
     questBloom += 1;
     questPayout += CHAPTER_PAYOUT;
     questFlash = 4.0;
@@ -904,7 +1197,9 @@ export function createGameplay(THREE, deps = {}) {
     events.push({
       kind: "payout",
       id: shrine.id,
-      chapter,
+      chapter: group.index,
+      chapterKey: group.key,
+      chapterCount: CHAPTER_SHRINES,
       name: "Chapter bloomed",
       lights: CHAPTER_PAYOUT,
       x: shrine.x,
@@ -912,7 +1207,8 @@ export function createGameplay(THREE, deps = {}) {
       z: shrine.z,
       bloom: true,
     });
-    showToast("Chapter bloomed", "+" + CHAPTER_PAYOUT + " lights \u00b7 season bloom");
+    showToast("Chapter bloomed", "+" + CHAPTER_PAYOUT + " lights \u00b7 next chapter ahead");
+    refreshCurrentChapter(lastShipX, lastShipZ);
     updateQuestHud();
     return true;
   }
@@ -1063,7 +1359,12 @@ export function createGameplay(THREE, deps = {}) {
       }
     }
 
-    // Shrine ping events from structures.js drive the delivery loop.
+    lastShipX = sx;
+    lastShipY = typeof shipY === "number" ? shipY : 5;
+    lastShipZ = sz;
+    syncBeacons();
+
+    // Shrine ping events from structures.js queue the delivery loop.
     const api = getStructuresApi();
     if (api && started) {
       if (typeof api.drainEvents === "function") {
@@ -1072,22 +1373,25 @@ export function createGameplay(THREE, deps = {}) {
       }
     }
 
-    // A shrine pinged empty-handed (LD-034): once lights are aboard again and
-    // the ship is still close, deliver without leaving the streaming radius.
+    // Physical delivery: lights only leave the hull inside DELIVER_RADIUS of
+    // an ACTIVE, unlit shrine. Flying past far away no longer triggers it.
+    if (started && carried > 0) {
+      const shrine = findDeliveryShrine(sx, sz);
+      if (shrine) deliverShrine(shrine);
+    }
+
+    // Forget a queued shrine once it is lit or left far behind.
     if (pendingShrine) {
-      const pdx = pendingShrine.x - sx;
-      const pdz = pendingShrine.z - sz;
-      const pd2 = pdx * pdx + pdz * pdz;
-      if (carried > 0 && pd2 <= (SHELTER_RADIUS + 10) * (SHELTER_RADIUS + 10)) {
-        const shrine = pendingShrine;
-        deliverShrine(shrine);
-      } else if (pd2 > 90 * 90) {
+      if (litShrines.has(pendingShrine.id)) {
         pendingShrine = null;
+      } else {
+        const pd2 = Math.hypot((pendingShrine.x || 0) - sx, (pendingShrine.z || 0) - sz);
+        if (pd2 > DELIVER_PENDING_RADIUS) pendingShrine = null;
       }
     }
 
-    // LD-031 storm cycle: a gust scatters half the carry unless sheltered,
-    // and the quest HUD refreshes on a slow tick (not every frame).
+    // LD-031 storm cycle: warning -> gust -> clear transitions also emit
+    // events so the app can drive weather, audio, camera shove and FX.
     if (started) {
       runTime += dt;
       if (!stormActive && (runDelivered || runTime >= STORM_GRACE)) {
@@ -1099,16 +1403,45 @@ export function createGameplay(THREE, deps = {}) {
       const storm = stormPhase();
       if (storm.phase === "gust" && storm.cycle !== lastGustCycle) {
         lastGustCycle = storm.cycle;
-        applyGust(sx, shipY, sz, !!storm.first);
+        sheltered = isShelteredAt(sx, sz);
+        applyGust(sx, shipY, sz, !!storm.first, storm.cycle);
       }
       if (storm.phase !== lastStormPhase) {
+        const prev = lastStormPhase;
         lastStormPhase = storm.phase;
+        if (storm.phase === "warn") {
+          events.push({
+            kind: "storm-warn",
+            cycle: storm.cycle,
+            first: !!storm.first,
+            toGust: storm.toGust,
+            x: sx, y: lastShipY, z: sz,
+            bloom: false,
+          });
+        } else if (storm.phase === "calm" && prev === "gust") {
+          events.push({
+            kind: "storm-clear",
+            cycle: storm.cycle,
+            x: sx, y: lastShipY, z: sz,
+            bloom: false,
+          });
+        }
         updateStormHud();
       }
       questTick -= dt;
       if (questTick <= 0) {
         questTick = QUEST_TICK;
-        currentChapter = chapterAt(sx, sz);
+        sheltered = isShelteredAt(sx, sz);
+        refreshCurrentChapter(sx, sz);
+        guideTarget = currentChapterInfo.target;
+        if (!guideTarget && currentChapterInfo.group) {
+          for (let i = 0; i < currentChapterInfo.group.ids.length; i++) {
+            const id = currentChapterInfo.group.ids[i];
+            if (litShrines.has(id)) continue;
+            const b = beaconRegistry.get(id);
+            if (b) { guideTarget = { ...b, distance: Math.hypot(b.x - sx, b.z - sz) }; break; }
+          }
+        }
         updateQuestHud();
         updateStormHud();
       }
@@ -1117,12 +1450,30 @@ export function createGameplay(THREE, deps = {}) {
         if (questFlash === 0 && questHudEl) questHudEl.classList.remove("is-bloom");
       }
     }
+
+    // In-world beacon guide: pulsing beam + delivery ring on the objective.
+    beamMat.uniforms.uTime.value = t;
+    if (guideTarget) {
+      const gy = typeof guideTarget.y === "number" ? guideTarget.y : 0;
+      const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
+      guideRing.position.set(guideTarget.x, gy + 0.55, guideTarget.z);
+      guideRing.scale.setScalar(1 + 0.03 * Math.sin(t * 2.2));
+      guideRing.visible = true;
+      ringMat.opacity = 0.2 + 0.12 * pulse;
+      guideBeam.position.set(guideTarget.x, gy + 8.5 + BEAM_HEIGHT * 0.5, guideTarget.z);
+      guideBeam.visible = true;
+      beamMat.uniforms.uFade.value = 0.42 + 0.2 * pulse;
+    } else {
+      guideRing.visible = false;
+      guideBeam.visible = false;
+    }
+
     hintTimer -= dt;
     if (hintTimer <= 0) {
       hintTimer = 0.3;
-      if (carried > 0 && api && typeof api.nearest === "function") {
-        const near = api.nearest(sx, sz, "beacon");
-        setHint(near ? "shrine " + Math.round(near.distance) : "seek a beacon shrine");
+      if (carried > 0) {
+        const tgt = nextBeacon(sx, sz);
+        setHint(tgt ? "shrine " + Math.round(tgt.distance) : "seek a beacon shrine");
       } else {
         setHint("");
       }
@@ -1176,8 +1527,15 @@ export function createGameplay(THREE, deps = {}) {
     questFlash = 0;
     questBloom = 0;
     questPayout = 0;
-    currentChapter = chapterAt(world.canyonCenter(0), 0);
-    if (questHudEl) questHudEl.classList.remove("is-bloom", "is-gust");
+    sheltered = false;
+    guideTarget = null;
+    guideRing.visible = false;
+    guideBeam.visible = false;
+    lastShipX = world.canyonCenter(0);
+    lastShipY = 5;
+    lastShipZ = 0;
+    refreshCurrentChapter(lastShipX, lastShipZ);
+    if (questHudEl) questHudEl.classList.remove("is-bloom", "is-gust", "is-sheltered");
     updateLightHud();
     updateQuestHud();
     updateStormHud();
@@ -1185,7 +1543,9 @@ export function createGameplay(THREE, deps = {}) {
 
   function stats() {
     const storm = stormPhase();
-    const chapter = currentChapter === null ? 0 : currentChapter;
+    const info = currentChapterInfo || refreshCurrentChapter(lastShipX, lastShipZ);
+    const chapter = info ? info.index : 0;
+    const target = info ? info.target : null;
     return {
       discovered: discovered.size,
       landmarks: discoveredLandmarks,
@@ -1201,12 +1561,19 @@ export function createGameplay(THREE, deps = {}) {
       seasons,
       litShrines: litShrines.size,
       persisted: storageRead() !== null,
-      drawCalls: 2,
+      drawCalls: 4,
       accent: accent && typeof accent.getHexString === "function" ? accent.getHexString() : null,
+      beacons: beaconRegistry.size,
+      sheltered,
+      guide: target ? { id: target.id, x: target.x, y: target.y, z: target.z, distance: Math.round(target.distance * 10) / 10, active: !!target.active } : null,
       quest: {
         chapter,
-        progress: Math.min(chapterProgress(chapter), CHAPTER_SHRINES),
+        chapterKey: info ? info.key : null,
+        progress: info ? info.progress : 0,
         target: CHAPTER_SHRINES,
+        complete: !!(info && info.complete),
+        awarded: !!(info && info.awarded),
+        groups: info && typeof info.groups === "number" ? info.groups : 0,
         bloomed: questBloom,
         payout: questPayout,
         storm: storm.phase,
@@ -1230,8 +1597,12 @@ export function createGameplay(THREE, deps = {}) {
 
   // Prime the opening view before the first render.
   rebuildWindow(world.canyonCenter(0), 0);
+  refreshCurrentChapter(world.canyonCenter(0), 0);
 
-  return { group, update, setPixelRatio, has, drainEvents, addLight, reset, resetProgress, stats };
+  return {
+    group, update, setPixelRatio, has, drainEvents, addLight, reset, resetProgress, stats,
+    nextBeacon, activeBeacons, chapterGroups,
+  };
 }
 
 export default createGameplay;

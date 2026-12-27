@@ -33,8 +33,9 @@ export const STAGE = Object.freeze({
 });
 
 const COLLECT_GOAL = 2;        // lights aboard before the shrine goal takes over
-const SHRINE_APPROACH = 70;    // ...or this close to the shrine
+const SHRINE_REACH = 30;       // ...or this close to the shrine WITH a light aboard
 const WIN_SECONDS = 6;         // celebration before the normal HUD returns
+const HANDOVER_SECONDS = 2.4;  // win copy morphs to the Bloom Run handover after this
 const PATIENCE_SECONDS = 150;  // after this the card bows out (state stays live)
 
 // ---------------------------------------------------------------------------
@@ -111,7 +112,10 @@ export function createOnboardingState(options = {}) {
     if (!patience && elapsed >= PATIENCE_SECONDS && stage !== STAGE.win) patience = true;
 
     if (stage === STAGE.collect) {
-      const near = Number.isFinite(input.beaconDistance) && input.beaconDistance <= SHRINE_APPROACH;
+      // Never hand over to the shrine goal empty-handed: the player needs at
+      // least one light aboard, and either two lights or a shrine right in
+      // front of them (inside SHRINE_REACH) to move on.
+      const near = carried > 0 && Number.isFinite(input.beaconDistance) && input.beaconDistance <= SHRINE_REACH;
       const ready = carried >= COLLECT_GOAL && Number.isFinite(input.beaconDistance);
       if (near || ready) stage = STAGE.shrine;
     }
@@ -151,6 +155,7 @@ export function createOnboardingState(options = {}) {
       carried,
       delivered,
       elapsed,
+      winTime: winTimer,
       patience,
       firstRun: isFirstRun(),
       stored,
@@ -183,7 +188,17 @@ export function hintDevice(input = {}, options = {}) {
 export function controlsHint(device) {
   if (device === "touch") return "Left thumb flies · drag to look · Boost / Brake / Hover";
   if (device === "gamepad") return "Left stick flies · right stick looks · RT boost";
-  return "WASD to fly · mouse to look · Space climb · Shift boost";
+  return "WASD fly · mouse look · Space climb · Shift boost · H hover";
+}
+
+// Progress pips for the goal card (two lights to the first shrine handover).
+export function pipsFor(stage, carried) {
+  if (stage === STAGE.collect || stage === STAGE.shrine) {
+    const n = Math.max(0, Math.min(COLLECT_GOAL, Number(carried) || 0));
+    return (n >= 1 ? "\u25c6" : "\u25c7") + (n >= 2 ? "\u25c6" : "\u25c7");
+  }
+  if (stage === STAGE.win) return "\u2726";
+  return "";
 }
 
 // Short copy for the in-flight goal card: the full controls line stays on
@@ -233,19 +248,21 @@ export function bearingTo(yaw, dx, dz) {
 }
 
 export function goalFor(stage, ctx = {}) {
+  const carried = Number(ctx.carried) || 0;
   if (stage === STAGE.collect) {
     return {
       goal: "Gather the lights ahead",
       sub: ctx.hint || controlsHint("keyboard"),
       dist: "",
+      pips: pipsFor(stage, carried),
     };
   }
   if (stage === STAGE.shrine) {
-    const carried = Number(ctx.carried) || 0;
     return {
       goal: "Fly to the glowing shrine",
       sub: carried > 0 ? "deliver them" : "gather a light",
       dist: formatDistance(ctx.beaconDistance),
+      pips: pipsFor(stage, carried),
     };
   }
   if (stage === STAGE.win) {
@@ -253,6 +270,7 @@ export function goalFor(stage, ctx = {}) {
       goal: "First shrine lit ✦",
       sub: "the valley blooms",
       dist: "",
+      pips: pipsFor(stage, carried),
     };
   }
   return null;
@@ -333,6 +351,9 @@ export function createOnboarding(deps = {}) {
   const subEl = makeEl(doc, "span", "onboarding-sub");
   copyEl.appendChild(goalEl);
   copyEl.appendChild(subEl);
+  const pipsEl = makeEl(doc, "span", "onboarding-pips");
+  pipsEl.setAttribute("aria-hidden", "true");
+  copyEl.appendChild(pipsEl);
   const distEl = makeEl(doc, "span", "onboarding-dist");
   distEl.setAttribute("aria-hidden", "true");
   card.appendChild(arrowEl);
@@ -392,10 +413,16 @@ export function createOnboarding(deps = {}) {
       beaconDistance: beacon ? beacon.distance : undefined,
     });
     if (!copy) return;
+    // Celebration morphs into the Bloom Run handover before it ends, so the
+    // card never sits empty and the next goal is named immediately.
+    const handover = snap.stage === STAGE.win && (snap.winTime || 0) >= HANDOVER_SECONDS;
+    const sub = handover ? "Bloom Run \u00b7 wake 3 shrines" : copy.sub;
+    const pips = copy.pips || "";
     if (!lastCopy || lastCopy.goal !== copy.goal) goalEl.textContent = copy.goal;
-    if (!lastCopy || lastCopy.sub !== copy.sub) subEl.textContent = copy.sub;
+    if (!lastCopy || lastCopy.sub !== sub) subEl.textContent = sub;
     if (!lastCopy || lastCopy.dist !== copy.dist) distEl.textContent = copy.dist;
-    lastCopy = copy;
+    if (!lastCopy || lastCopy.pips !== pips) pipsEl.textContent = pips;
+    lastCopy = { goal: copy.goal, sub, dist: copy.dist, pips };
 
     // Bearing arrow: nearest light while gathering, the shrine afterwards.
     let target = null;
