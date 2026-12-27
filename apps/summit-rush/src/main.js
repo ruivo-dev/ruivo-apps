@@ -1408,7 +1408,7 @@ function frame(now) {
       if (shear) {
         const k = (0.55 + player.speed / 120) * dt;
         player.pos.x += shear.x * k;
-        hud.showHint("shear", "Wind shear — bank into the gust or dive under it");
+        hud.showHint("shear", "Wind shear — bank into the gust to hold your line");
       }
       const sink = world.downdraftAt?.(player.pos.x, player.pos.z, player.pos.y) || 0;
       if (sink > 0.05) {

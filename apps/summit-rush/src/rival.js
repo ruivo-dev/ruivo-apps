@@ -140,6 +140,8 @@ export class Rival {
     this.world = null;
     this.temperament = RACE_TEMPERAMENTS.peak;
     this._avoid = 0;
+    this._hazardX = 0;
+    this._hazardY = 0;
     this.speed = 60; // nominal/base pace (sets the target time & grid order)
     this.currentSpeed = 60; // live pace after bounded rubber-banding
     this.rubber = 1;
@@ -169,6 +171,8 @@ export class Rival {
     this.active = true;
     this.world = world;
     this._avoid = 0;
+    this._hazardX = 0;
+    this._hazardY = 0;
     this.speed = speed;
     this.currentSpeed = speed;
     this.rubber = 1;
@@ -294,9 +298,39 @@ export class Rival {
     const style = this.temperament;
     const weave = Math.sin(this.z * 0.005 + this.phase) * style.weave +
       Math.sin(this.z * 0.013 + this.slot * 2.1) * style.wobble;
-    this.x = centerX(this.z) + this.lane + weave;
+    // Rivals read the same signature hazards the player faces: they lean
+    // against shear corridors, rise over cold sinks and swerve rockfall lanes.
+    let hx = 0;
+    let hy = 0;
+    const hw = this.world;
+    if (hw?.shearZones?.length) {
+      for (const zone of hw.shearZones) {
+        const reach = zone.half + 90;
+        const d = Math.abs(this.z - zone.z);
+        if (d < reach) hx -= zone.dir * 42 * (1 - d / reach);
+      }
+    }
+    if (hw?.downdrafts?.length) {
+      for (const d of hw.downdrafts) {
+        if (Math.abs(this.z - d.z) < 130 && Math.abs(this.x - d.x) < d.r + 40) {
+          hy += 46 * (1 - Math.min(1, Math.abs(this.z - d.z) / 130));
+        }
+      }
+    }
+    if (hw?.rockfalls?.length) {
+      for (const rf of hw.rockfalls) {
+        const d = Math.abs(this.z - rf.z);
+        if (d < 95 && Math.abs(this.x - rf.x) < rf.r * 2 + 26) {
+          hx += (this.x >= rf.x ? 1 : -1) * (rf.r * 2 + 30) * (1 - d / 95);
+        }
+      }
+    }
+    const hk = 1 - Math.exp(-4 * dt);
+    this._hazardX += (hx - this._hazardX) * hk;
+    this._hazardY += (hy - this._hazardY) * hk;
+    this.x = centerX(this.z) + this.lane + weave + this._hazardX;
     const floor = heightAt(this.x, this.z);
-    const yTarget = floor + 72 + this.slot * 9 + Math.sin(this.z * 0.009 + this.phase) * 16;
+    const yTarget = floor + 72 + this.slot * 9 + Math.sin(this.z * 0.009 + this.phase) * 16 + this._hazardY;
     const dive = THREE.MathUtils.smoothstep(this.z, this.startZ - 900, this.startZ);
     this.y = this.startAlt + (yTarget - this.startAlt) * (1 - dive);
     if (this.y < floor + 24) this.y = floor + 24;

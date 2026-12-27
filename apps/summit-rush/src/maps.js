@@ -151,7 +151,7 @@ export const MAPS = [
     // Per-mountain valley shape: bends, valley width, ridge and spur relief.
     course: { bend: 0.72, twist: 0.68, width: 0.9, ridge: 0.62, spur: 0.45, phase: 5.3 },
     landmark: { kind: "glassCrown", name: "The Glass Crown", z: -3300 },
-    hazardKit: { name: "Canyon wakes", draft: 1 },
+    hazardKit: { name: "Canyon gusts", draft: 1, shear: { zones: 4, strength: 20, width: 64 } },
   },
   {
     id: "glacier",

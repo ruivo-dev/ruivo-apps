@@ -1538,6 +1538,7 @@ try {
       kits.redhorn.rockfalls === 6 && kits.redhorn.rockKind === "rock" && kits.redhorn.rockCrash === "rock" &&
       kits.gale.shear === 8 && Math.abs(kits.gale.shearStrength) === 38 &&
       kits.glassfall.towers > 50 && kits.glassfall.ground?.ribbons === 4 &&
+      kits.glassfall.shear === 4 && Math.abs(kits.glassfall.shearStrength) === 20 &&
       kits.glassfall.ground?.dashes > 50 && kits.glassfall.ground?.lamps > 50 &&
       kits.glacier.rockfalls === 5 && kits.glacier.rockKind === "ice" &&
       new Set(Object.values(kits).map((r) => r.name)).size === 7 &&
@@ -1750,15 +1751,24 @@ try {
     sr.hud.hideTutorial();
     const applied = sr.racers.map((r) => ({ weave: r.temperament?.weave, lane: r.lane }));
     const rotorAvoid = sr.racers.length > 0;
+    // Put a rival inside the first shear corridor and step: it leans into it.
+    const r0 = sr.racers[0];
+    const zone = sr.world.shearZones[0];
+    r0.z = zone.z;
+    r0.x = sr.centerX(zone.z) + r0.lane;
+    r0._hazardX = 0;
+    await new Promise((r) => requestAnimationFrame(r));
+    const hazardLean = r0._hazardX;
     sr.quitToMenu();
     document.querySelector('.mode-btn[data-mode="descent"]').click();
-    return { keys: Object.keys(RACE_TEMPERAMENTS).sort(), applied, rotorAvoid };
+    return { keys: Object.keys(RACE_TEMPERAMENTS).sort(), applied, rotorAvoid, hazardLean };
   });
   check(
-    "every mountain fields a distinct rival temperament (and rivals clear rotor sweeps)",
+    "every mountain fields a distinct rival temperament (rivals clear rotors and lean into shear)",
     rivalsTest.keys.length === 7 && rivalsTest.keys.includes("glassfall") && rivalsTest.keys.includes("gale") &&
-      rivalsTest.applied.length === 5 && rivalsTest.applied.every((r) => r.weave === 40) && rivalsTest.rotorAvoid,
-    JSON.stringify({ keys: rivalsTest.keys, applied: rivalsTest.applied }),
+      rivalsTest.applied.length === 5 && rivalsTest.applied.every((r) => r.weave === 40) && rivalsTest.rotorAvoid &&
+      Math.abs(rivalsTest.hazardLean) > 1,
+    JSON.stringify({ keys: rivalsTest.keys, applied: rivalsTest.applied, lean: +rivalsTest.hazardLean.toFixed(1) }),
   );
 
   // ---- landscape phone summary: fixed action bar, separate scroll area, toast clear of title
