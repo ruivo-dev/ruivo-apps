@@ -1,8 +1,16 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.30.0";
+export const VERSION = "0.31.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.31.0",
+    notes: [
+      "Draft: reroll now deals a genuinely new hand - no card repeats from the previous hand - and costs 1 pearl with improved odds. Rarity is readable in grayscale with shape + word badges (● COMMON, ◆ RARE, ★ EPIC).",
+      "New epics that change how a run plays: Bombardier (ward/boss hits can blast nearby pegs), Second Wind (refunds one no-ward drained pearl per run) and High Roller (slot triples pay 5×). Wardbreaker's copy now matches its effect: wards break 1 hit sooner.",
+      "Skip option: pass on the draft for +1 pearl (S key or button). New Power-ups drawer (desktop top-right button, phone bottom bar) lists every owned card with icon, rarity, stacks and effect; Esc/Back closes.",
+    ],
+  },
   {
     version: "0.30.0",
     notes: [

@@ -14,7 +14,7 @@ import { ACHIEVEMENTS, skinById } from "./unlocks.js";
 import { drawIcon } from "./icons.js";
 import { drawSlotArt } from "./slotart.js";
 
-const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen", "log-screen"];
+const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen", "log-screen", "build-screen"];
 
 
 export function createUI() {
@@ -64,6 +64,7 @@ export function createUI() {
   let hudSink = null;
   let playChrome = false;
   let screenOpen = false;
+  let currentBuild = [];
 
   function setHudSink(sink) {
     hudSink = sink;
@@ -219,6 +220,7 @@ export function createUI() {
     }
     if (s.buildKey !== last.buildKey) {
       last.buildKey = s.buildKey;
+      currentBuild = s.build ?? [];
       refs.build.innerHTML = "";
       for (const chip of s.build ?? []) {
         const node = document.createElement("span");
@@ -388,6 +390,10 @@ export function createUI() {
     setPlayChrome(false);
   }
 
+  function rarityMark(rarity) {
+    return rarity === "epic" ? "★" : rarity === "rare" ? "◆" : "●";
+  }
+
   function showDraft(cards, owned, onPick, reroll = null) {
     const wrap = $("cards");
     wrap.innerHTML = "";
@@ -396,12 +402,16 @@ export function createUI() {
       btn.type = "button";
       btn.className = `card ${card.rarity}`;
       btn.title = card.desc;
+      btn.setAttribute("aria-label", `${card.name}, ${card.rarity}, ${card.desc}`);
       const stacks = owned.get(card.id) ?? 0;
       const pips = Array.from({ length: card.max }, (_, pip) => `<i class="${pip < stacks ? "on" : ""}"></i>`).join("");
       btn.innerHTML = `
         <span class="sigil"><canvas class="sigil-art" width="16" height="16" data-icon="${card.id}"></canvas></span>
         <span class="card-main">
-          <span class="card-tag">${card.tag}</span>
+          <span class="card-top">
+            <span class="card-tag">${card.tag}</span>
+            <span class="rarity-tag r-${card.rarity}">${rarityMark(card.rarity)} ${card.rarity}</span>
+          </span>
           <h3>${card.name}</h3>
           <p>${card.desc}</p>
           <span class="card-meta">
@@ -415,8 +425,11 @@ export function createUI() {
     for (const art of wrap.querySelectorAll("canvas[data-icon]")) drawIcon(art, art.dataset.icon);
     const reel = $("reroll-btn");
     reel.disabled = !reroll?.canReroll;
-    reel.textContent = reroll?.canReroll ? `Reel again · ${reroll.cost} pearl` : reroll?.used ? "Reeled" : "Reel again";
+    reel.textContent = reroll?.canReroll ? `Reel again · ${reroll.cost} pearl · new hand` : reroll?.used ? "Reeled" : "Reel again";
+    reel.setAttribute("aria-label", "Reroll for one pearl: fresh cards, no repeats, better rarity odds");
     reel.onclick = () => reroll?.onReroll?.();
+    const skip = $("skip-btn");
+    if (skip) skip.onclick = () => reroll?.onSkip?.();
 
     openScreen("draft-screen");
     draftPick = (card) => {
@@ -428,6 +441,12 @@ export function createUI() {
   }
 
   function keydown(event) {
+    if (event.key === "Escape" && $("build-screen")?.classList.contains("open")) {
+      closeScreens();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (event.key === "Escape" && logBack) {
       closeLog();
       event.preventDefault();
@@ -441,6 +460,11 @@ export function createUI() {
         reel.click();
         event.preventDefault();
       }
+      return;
+    }
+    if (event.key === "s" || event.key === "S") {
+      $("skip-btn")?.click();
+      event.preventDefault();
       return;
     }
     const index = Number(event.key) - 1;
@@ -553,6 +577,32 @@ export function createUI() {
     openScreen("how-screen");
   }
 
+  function showBuild() {
+    const wrap = $("build-list");
+    wrap.innerHTML = "";
+    if (!currentBuild.length) {
+      wrap.innerHTML = `<p class="build-empty">No power-ups yet. Pick one after every table.</p>`;
+    }
+    for (const item of currentBuild) {
+      const row = document.createElement("div");
+      row.className = `build-item ${item.rarity ?? "common"}`;
+      const pips = Array.from({ length: item.max ?? 1 }, (_, i) => `<i class="${i < item.count ? "on" : ""}"></i>`).join("");
+      row.innerHTML = `
+        <span class="build-ico"><canvas width="16" height="16" data-icon="${item.id}"></canvas></span>
+        <span class="build-main">
+          <span class="build-head">
+            <b>${item.name}</b>
+            <span class="rarity-tag r-${item.rarity ?? "common"}">${rarityMark(item.rarity ?? "common")} ${item.rarity ?? "common"}</span>
+          </span>
+          <span class="build-desc">${item.desc ?? ""}</span>
+        </span>
+        <span class="build-count">${item.count}/${item.max ?? 1}<span class="pips">${pips}</span></span>`;
+      wrap.appendChild(row);
+    }
+    for (const art of wrap.querySelectorAll("canvas[data-icon]")) drawIcon(art, art.dataset.icon);
+    openScreen("build-screen");
+  }
+
   function showLog(version, entries, onBack) {
     $("log-version").textContent = `v${version}`;
     const wrap = $("log-list");
@@ -576,6 +626,8 @@ export function createUI() {
 
   function bind(handlers) {
     const on = (id, fn) => $(id)?.addEventListener("click", fn);
+    on("build-btn", () => showBuild());
+    on("build-back-btn", closeScreens);
     on("play-btn", handlers.onPlay);
     on("daily-btn", handlers.onDaily);
     on("world-btn", handlers.onWorld);
@@ -607,6 +659,7 @@ export function createUI() {
 
   return {
     refs, bind, setHUD, setHudSink, banner, spinSlot, jackpot, toast, popup, setHint, setMuted, setPlayChrome,
-    showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, openScreen, closeScreens,
+    showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, showBuild, openScreen, closeScreens,
+    isScreenOpen: () => screenOpen,
   };
 }

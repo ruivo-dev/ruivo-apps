@@ -640,6 +640,18 @@ exploits and loop bugs.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.31.0 — 2026-12-27
+
+- Phase 3: draft clarity and build depth. Reroll excludes the previous hand,
+  rarity shows shape+word badges, Wardbreaker copy fixed, skip-for-pearl
+  added, and a Power-ups drawer (desktop + phone) lists owned cards with
+  rarity, stacks and effects.
+- New behaviour-changing epics: Bombardier (ward/boss hit AoE), Second Wind
+  (refund a no-ward drained pearl once per run), High Roller (slot triples
+  5×). New icons and slot pay text follow the boosted multiplier.
+- 25 logic checks; QA reroll checks no repeats, rarity badges, skip, build
+  drawer and Escape close.
+
 ## Abyssfall 0.30.0 — 2026-12-27
 
 - Phase 2: Bosses 2.0. Six bosses cover Worlds 1-6: The House, The

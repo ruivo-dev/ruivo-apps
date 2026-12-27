@@ -25,6 +25,9 @@ export function baseMods(perks = {}) {
     echo: 0,
     luck: 0,
     cometHeal: 0,
+    bombDrop: 0,
+    secondWind: false,
+    slotBoost: 0,
   };
 }
 
@@ -131,7 +134,7 @@ export const UPGRADES = [
     rarity: "rare",
     max: 2,
     tag: "Wards",
-    desc: "Wards take 1 extra hit to break.",
+    desc: "Wards break 1 hit sooner per stack.",
     apply: (m) => { m.wardDamage += 1; },
   },
   {
@@ -195,6 +198,36 @@ export const UPGRADES = [
     apply: (m) => { m.luck += 1; },
   },
   {
+    id: "bombard",
+    name: "Bombardier",
+    icon: "✹",
+    rarity: "epic",
+    max: 1,
+    tag: "Wards",
+    desc: "Ward and boss hits have a 25% chance to blast nearby pegs.",
+    apply: (m) => { m.bombDrop += 0.25; },
+  },
+  {
+    id: "secondwind",
+    name: "Second Wind",
+    icon: "↺",
+    rarity: "epic",
+    max: 1,
+    tag: "Safety",
+    desc: "Once per run, a drained pearl that broke no ward is refunded.",
+    apply: (m) => { m.secondWind = true; },
+  },
+  {
+    id: "slots",
+    name: "High Roller",
+    icon: "⋮",
+    rarity: "epic",
+    max: 1,
+    tag: "Slot",
+    desc: "Slot triples pay 5× instead of 3×.",
+    apply: (m) => { m.slotBoost = 5; },
+  },
+  {
     id: "heal",
     name: "House Heart",
     icon: "♥",
@@ -210,10 +243,13 @@ export const byId = (id) => UPGRADES.find((u) => u.id === id);
 
 const WEIGHT = { common: 62, rare: 30, epic: 12 };
 
-/** Weighted draft of up to three cards that are not maxed out. */
-export function draft(run, rng = Math.random, luckBonus = 0) {
+/** Weighted draft of up to three cards that are not maxed out.
+ * `exclude` keeps a reroll disjoint from the previous hand when possible. */
+export function draft(run, rng = Math.random, luckBonus = 0, exclude = []) {
   const owned = run.owned;
-  const pool = UPGRADES.filter((u) => (owned.get(u.id) ?? 0) < u.max);
+  const open = UPGRADES.filter((u) => (owned.get(u.id) ?? 0) < u.max);
+  const fresh = open.filter((u) => !exclude.includes(u.id));
+  const pool = fresh.length >= Math.min(3, open.length) ? [...fresh] : [...open];
   const luck = run.mods.luck + luckBonus;
   const picks = [];
   while (picks.length < 3 && pool.length) {
