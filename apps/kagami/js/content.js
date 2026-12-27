@@ -19,7 +19,7 @@ export const REGIONS = [
         { k: 'sumi', x: 486, y: 291 },
         { k: 'chochin', x: 500, y: 124 },
         { k: 'chochin', x: 316, y: 111 },
-        { k: 'nekomata', x: 382, y: 300 },
+        { k: 'nekomata', x: 470, y: 300 },
       ],
       [
         { k: 'kasa', x: 96, y: 237, elite: true },
@@ -61,7 +61,7 @@ export const REGIONS = [
         { k: 'koi', x: 331, y: 109 },
         { k: 'chochin', x: 75, y: 131, elite: true },
         { k: 'oni', x: 520, y: 266 },
-        { k: 'nekomata', x: 300, y: 300 },
+        { k: 'nekomata', x: 455, y: 300 },
       ],
     ],
     boss: 'ink_crane',
@@ -85,7 +85,7 @@ export const REGIONS = [
         { k: 'oni', x: 522, y: 252 },
         { k: 'sumi', x: 234, y: 305 },
         { k: 'sumi', x: 418, y: 305 },
-        { k: 'nekomata', x: 350, y: 250 },
+        { k: 'nekomata', x: 430, y: 250 },
       ],
       [
         { k: 'oni', x: 120, y: 262, elite: true },

@@ -721,22 +721,38 @@ function tengu(o = {}) {
   // Vermilion scarf streaming behind
   p.poly([[bx + 6, by - 9], [bx + 27, by - 12 + lean * 0.6], [bx + 31, by - 5 + lean * 0.4], [bx + 8, by - 3]], PAL.verm2);
   p.poly([[bx + 8, by - 8], [bx + 25, by - 9 + lean * 0.6], [bx + 27, by - 5 + lean * 0.4], [bx + 8, by - 4]], PAL.verm3);
-  // Leaf fan (tessen) in right hand
+  // Robe fold lines + sleeve cuff
+  p.line(bx - 8, by - 4, bx - 10, gy - 16, 1.3, PAL.night2);
+  p.line(bx + 7, by - 2, bx + 10, gy - 16, 1.3, PAL.night2);
+  p.rect(bx + 9, by + 2, 8, 6, PAL.ink1); p.rect(bx + 10, by + 3, 6, 4, PAL.verm2);
+  // Leaf fan (tessen): larger open fan with ribs and gust trail
   const fanCol = open ? PAL.fox3 : PAL.fox2;
-  p.rect(bx + 13, by + 2, 2, 13, PAL.amber1);
-  p.poly([[bx + 14, by + 3], [bx + 24, by - 8], [bx + 31, by + 1], [bx + 25, by + 10], [bx + 16, by + 9]], fanCol);
-  p.poly([[bx + 16, by + 3], [bx + 24, by - 5], [bx + 27, by + 1], [bx + 22, by + 7]], PAL.fox4);
-  p.line(bx + 14, by + 3, bx + 27, by + 2, 1, PAL.ink1); p.line(bx + 14, by + 4, bx + 24, by + 8, 1, PAL.ink1);
-  // Crow mask head
+  p.rect(bx + 13, by + 3, 2, 14, PAL.amber1);
+  p.poly([[bx + 14, by + 4], [bx + 27, by - 11], [bx + 37, by - 2], [bx + 31, by + 12], [bx + 17, by + 11]], fanCol);
+  p.poly([[bx + 17, by + 4], [bx + 27, by - 7], [bx + 33, by - 1], [bx + 29, by + 8], [bx + 20, by + 8]], PAL.fox4);
+  for (let i = 0; i < 5; i++) p.line(bx + 15, by + 6, bx + 19 + i * 4, by - 7 + i * 4, 1, PAL.ink1);
+  if (open > 0.6) {
+    p.line(bx + 34, by - 8, bx + 42, by - 12, 1.4, PAL.fox3);
+    p.line(bx + 36, by - 2, bx + 45, by - 3, 1.4, PAL.fox4);
+    p.line(bx + 34, by + 5, bx + 42, by + 8, 1.2, PAL.fox2);
+  }
+  // Crow mask head with long tengu nose + white beard
   p.ellipse(bx, by - 21, 12, 11, PAL.verm2);
   p.ellipse(bx - 3, by - 23, 8, 7, PAL.verm3);
-  p.poly([[bx + 2, by - 23], [bx + 22 + open * 2, by - 15], [bx + 2, by - 13]], PAL.verm3);
-  p.line(bx + 3, by - 22, bx + 21 + open * 2, by - 15, 2, PAL.amber3);
+  p.poly([[bx + 2, by - 24], [bx + 29 + open * 3, by - 18], [bx + 25 + open * 3, by - 13], [bx + 2, by - 13]], PAL.verm3);
+  p.poly([[bx + 3, by - 23], [bx + 27 + open * 3, by - 18], [bx + 3, by - 16]], PAL.verm4);
+  p.line(bx + 5, by - 20, bx + 24 + open * 3, by - 17, 1.5, PAL.verm2);
+  p.ellipse(bx + 25 + open * 3, by - 15, 1.8, 1.8, PAL.ink1);
   p.poly([[bx - 12, by - 29], [bx + 3, by - 27], [bx - 3, by - 23], [bx - 12, by - 24]], PAL.ink1);
   p.ellipse(bx - 6, by - 24, 3.4, 2.6, PAL.amber4); p.ellipse(bx + 4, by - 24, 2.8, 2.2, PAL.amber4);
   p.rect(bx - 7, by - 25, 2, 3, PAL.ink0); p.rect(bx + 3, by - 25, 2, 3, PAL.ink0);
+  // White yamabushi beard tufts
+  p.poly([[bx - 7, by - 11], [bx - 10, by - 1], [bx - 4, by - 6]], PAL.paper);
+  p.poly([[bx + 1, by - 11], [bx, by + 1], [bx + 6, by - 7]], PAL.steel4);
+  p.poly([[bx + 7, by - 12], [bx + 10, by - 3], [bx + 12, by - 9]], PAL.paper);
   p.ellipse(bx - 1, by - 31, 8, 5, PAL.ink1);
   p.rect(bx - 2, by - 39, 4, 8, PAL.ink0);
+  p.rect(bx - 6, by - 36, 3, 3, PAL.verm3); p.rect(bx + 3, by - 36, 3, 3, PAL.verm3);
   p.ellipse(bx, by - 40, 3.2, 3.2, PAL.amber3);
   p.px(bx, by - 41, PAL.paper);
   p.outline(INK, true);
@@ -782,6 +798,8 @@ function nekomata(o = {}) {
     p.ellipse(cx + dx - 12, by - 34 - (o.tail || 0), 6.5, 6.5, PAL.night2);
     p.ellipse(cx + dx - 12, by - 35 - (o.tail || 0), 3.6, 3.6, PAL.verm3);
     p.ellipse(cx + dx - 8, by - 20, 2.2, 10, PAL.steel1);
+    p.rect(cx + dx - 11, by - 22, 7, 2, PAL.steel2);
+    p.rect(cx + dx - 10, by - 14, 7, 2, PAL.ink1);
   }
   // Legs + paws
   const legY = gy - 15;
@@ -796,8 +814,14 @@ function nekomata(o = {}) {
   p.ellipse(cx + 2, by - 1, 20 + stretch, 11 - stretch * 0.25, PAL.night2);
   p.ellipse(cx, by - 4, 14 + stretch * 0.6, 6, PAL.steel1);
   p.ellipse(cx + 6, by + 4, 12, 5, PAL.steel0);
-  // Ribs / flank stripes
-  for (let i = 0; i < 3; i++) p.line(cx - 8 + i * 7, by - 9, cx - 4 + i * 7, by + 3, 1.4, PAL.ink1);
+  // Fur tufts, belly highlight, ribs / flank stripes
+  p.poly([[cx - 18, by - 8], [cx - 25, by - 4], [cx - 17, by - 1]], PAL.night2);
+  p.poly([[cx + 18, by - 8], [cx + 24, by - 4], [cx + 17, by]], PAL.night2);
+  p.ellipse(cx, by + 7, 13, 4, PAL.steel3);
+  for (let i = 0; i < 4; i++) p.line(cx - 12 + i * 7, by - 10, cx - 8 + i * 7, by + 3, 1.5, PAL.ink1);
+  p.line(cx - 15, by + 8, cx + 15, by + 8, 1, PAL.ink1);
+  // paw claws
+  for (const lx of [-17, -8, 8, 17]) { p.px(cx + lx + 5, gy - 3, PAL.paper); p.px(cx + lx + 6, gy - 2, PAL.steel4); }
   // Head (faces right)
   const hx = cx + 22 - tilt * 4 + stretch * 4, hy = gy - 37 + bob - tilt * 3;
   p.ellipse(hx, hy, 13, 12, PAL.night2);
@@ -817,9 +841,12 @@ function nekomata(o = {}) {
   p.rect(hx - 1, hy - 3, 2, 5, PAL.ink0); p.rect(hx + 9, hy - 3, 2, 5, PAL.ink0);
   p.poly([[hx - 5, hy - 6], [hx + 4, hy - 4], [hx + 3, hy - 3]], PAL.ink1);
   p.poly([[hx + 6, hy - 4], [hx + 15, hy - 6], [hx + 13, hy - 4]], PAL.ink1);
-  // Collar + bell
-  p.rect(hx - 10, hy + 9, 19, 3, PAL.verm2);
-  p.ellipse(hx - 1, hy + 13, 3.4, 3.4, PAL.amber3); p.px(hx - 2, hy + 12, PAL.paper);
+  // Collar + bell + mane ruff
+  p.poly([[hx - 13, hy + 6], [hx - 17, hy + 12], [hx - 8, hy + 11]], PAL.steel4);
+  p.poly([[hx + 2, hy + 10], [hx + 9, hy + 15], [hx + 11, hy + 8]], PAL.paper);
+  p.rect(hx - 10, hy + 9, 19, 4, PAL.verm2);
+  p.rect(hx - 10, hy + 9, 19, 1, PAL.verm3);
+  p.ellipse(hx - 1, hy + 14, 3.8, 3.8, PAL.amber3); p.ellipse(hx - 1, hy + 14, 2.2, 2.2, PAL.amber4); p.px(hx - 2, hy + 13, PAL.paper);
   // Whiskers
   p.line(hx + 12, hy + 5, hx + 21, hy + 2, 0.8, PAL.steel4); p.line(hx + 12, hy + 6, hx + 21, hy + 8, 0.8, PAL.steel4);
   p.outline(INK, true);

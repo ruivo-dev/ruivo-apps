@@ -501,11 +501,11 @@ function drawAmbient(ctx, regionId, time) {
 
 const TELE_STYLE = {
   danger: { r: 232, g: 74, b: 60, c: PAL.verm3 },
-  gold: { r: 246, g: 196, b: 83, c: PAL.amber3 },
+  gold: { r: 255, g: 236, b: 150, c: PAL.amber4 },
   ink: { r: 127, g: 224, b: 184, c: PAL.fox3 },
   petal: { r: 245, g: 176, b: 195, c: PAL.petal3 },
   mirror: { r: 233, g: 245, b: 252, c: PAL.steel4 },
-  aoe: { r: 255, g: 132, b: 70, c: PAL.verm4 },
+  aoe: { r: 232, g: 62, b: 82, c: PAL.verm4 },
 };
 
 function telegraphColor(style) { return TELE_STYLE[style] || TELE_STYLE.danger; }
@@ -515,8 +515,8 @@ function drawTelegraphs(ctx, game) {
     const st = telegraphColor(t.style);
     const k = clamp(t.t / t.dur, 0, 1);
     const urgent = k > 0.72 && Math.floor(game.clock * 24) % 2 === 0;
-    const fill = `rgba(${st.r},${st.g},${st.b},${urgent ? 0.34 : 0.17})`;
-    const fill2 = `rgba(${st.r},${st.g},${st.b},${urgent ? 0.48 : 0.28})`;
+    const fill = `rgba(${st.r},${st.g},${st.b},${urgent ? 0.24 : 0.12})`;
+    const fill2 = `rgba(${st.r},${st.g},${st.b},${urgent ? 0.38 : 0.2})`;
     const edge = `rgba(${st.r},${st.g},${st.b},${0.84 + 0.14 * Math.sin(game.clock * 14)})`;
     if (t.shape === 'circle') {
       fillEllipseCrisp(ctx, t.x, t.y, t.r, t.r, fill);
@@ -536,18 +536,22 @@ function drawTelegraphs(ctx, game) {
         ctx.globalAlpha = 0.55 + 0.2 * Math.sin(game.clock * 16);
         drawCrispSegment(ctx, t.x - 7, t.y - 7, t.x + 7, t.y + 7, 2, st.c);
         drawCrispSegment(ctx, t.x + 7, t.y - 7, t.x - 7, t.y + 7, 2, st.c);
-        const rr = t.r + 3;
+        const rr = t.r + 5;
         for (let i = 0; i < 4; i++) {
-          const a = (i / 4) * TAU + Math.PI / 4;
+          const a = (i / 4) * TAU;
           const mx = t.x + Math.cos(a) * rr, my = t.y + Math.sin(a) * rr * 0.72;
-          drawCrispSegment(ctx, mx - 4, my - 4, mx + 4, my + 4, 2, st.c);
-          drawCrispSegment(ctx, mx + 4, my - 4, mx - 4, my + 4, 2, st.c);
+          drawCrispSegment(ctx, mx - 5, my - 5, mx + 5, my + 5, 2, st.c);
+          drawCrispSegment(ctx, mx + 5, my - 5, mx - 5, my + 5, 2, st.c);
         }
         // diagonal hatch inside the fill
-        for (let k = -2; k <= 2; k++) {
-          const off = k * (t.r / 3);
-          const hw = Math.sqrt(Math.max(0, t.r * t.r - off * off)) * 0.8;
-          if (hw > 4) drawCrispSegment(ctx, t.x - hw, t.y + off * 0.7 - hw * 0.45, t.x + hw, t.y + off * 0.7 + hw * 0.45, 1, st.c);
+        ctx.globalAlpha = 0.42;
+        for (let k = -3; k <= 3; k++) {
+          const off = k * (t.r / 3.4);
+          const hw = Math.sqrt(Math.max(0, t.r * t.r - off * off)) * 0.85;
+          if (hw > 4) {
+            drawCrispSegment(ctx, t.x - hw, t.y + off * 0.7 - hw * 0.45, t.x + hw, t.y + off * 0.7 + hw * 0.45, 2, st.c);
+            drawCrispSegment(ctx, t.x - hw, t.y + off * 0.7 + hw * 0.45, t.x + hw, t.y + off * 0.7 - hw * 0.45, 1, st.c);
+          }
         }
       }
       ctx.restore();
@@ -912,7 +916,7 @@ function actorSortKey(o) { return o.y; }
 
 // Top-down scale ladder: the hero is ~64 px tall on a 360 px stage so the court
 // has room for movement, tells and VFX. Ratios stay consistent with hitboxes.
-const ACTOR_SCALE = { hero: 0.62, sumi: 1.12, chochin: 0.82, kasa: 0.72, koi: 0.95, oni: 0.66, tengu: 0.78, nekomata: 0.64 };
+const ACTOR_SCALE = { hero: 0.62, sumi: 1.12, chochin: 0.82, kasa: 0.72, koi: 0.95, oni: 0.66, tengu: 0.78, nekomata: 0.7 };
 const BOSS_SCALE = { bell_widow: 0.90, ink_crane: 0.86, mirror_thief: 1.02 };
 function enemyScale(kind) { return ACTOR_SCALE[kind] || 0.62; }
 function bossScale(id) { return BOSS_SCALE[id] || 0.64; }
@@ -1013,7 +1017,7 @@ function drawEnemy(ctx, e, game, time) {
   const flip = (e.face || 1) < 0;
   const stagOff = e.state === 'stagger' ? Math.round(Math.sin(time * 44 + e.x * 0.1) * 1.6) : 0;
   const tint = e.hitFlash > 0 ? frame.warm : (e.slowT > 0 || e.markT > 0) ? frame.jade : null;
-  const tintA = e.hitFlash > 0 ? Math.min(0.36, e.hitFlash * 5.5) : Math.max(e.slowT > 0 ? 0.2 : 0, e.markT > 0 ? 0.15 : 0);
+  const tintA = e.hitFlash > 0 ? Math.min(0.26, e.hitFlash * 4.5) : Math.max(e.slowT > 0 ? 0.2 : 0, e.markT > 0 ? 0.15 : 0);
   const rc = recoilOf(e);
   drawSprite(ctx, frame, e.x + stagOff + (rc ? rc.x : 0), baseY, { flip, tint, tintAlpha: tintA, sx: rc ? rc.sx : 1, sy: rc ? rc.sy : 1, scale: sc });
 
@@ -1334,7 +1338,7 @@ function drawBoss(ctx, b, game, time) {
       return;
     }
     const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
-    const tintA = b.hitFlash > 0 ? Math.min(0.42, b.hitFlash * 6) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
+    const tintA = b.hitFlash > 0 ? Math.min(0.24, b.hitFlash * 4) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
     const rcC = recoilOf(b);
     drawSprite(ctx, frame, b.x + (rcC ? rcC.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcC ? rcC.sx : 1, sy: rcC ? rcC.sy : 1, scale: bsc });
     if (b.state === 'transition') {
@@ -1369,7 +1373,7 @@ function drawBoss(ctx, b, game, time) {
     }
     const blink = b.invuln > 0 && Math.floor(time * 24) % 2 === 0;
     const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
-    const tintA = b.hitFlash > 0 ? Math.min(0.42, b.hitFlash * 6) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
+    const tintA = b.hitFlash > 0 ? Math.min(0.24, b.hitFlash * 4) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
     const rcT = recoilOf(b);
     drawSprite(ctx, frame, b.x + (rcT ? rcT.x : 0), b.y, { flip: b.face < 0, alpha: blink ? 0.6 : 1, tint, tintAlpha: tintA, sx: rcT ? rcT.sx : 1, sy: rcT ? rcT.sy : 1, scale: bsc });
     if (b.stance > 0) {
@@ -1410,7 +1414,7 @@ function drawBoss(ctx, b, game, time) {
   drawShadow(ctx, b.x, b.y + 2, def.shadow, def.shadow * 0.38, 0.42);
   const transitionFlash = b.state === 'transition' && Math.floor(time * 26) % 2 === 0;
   const tint = b.hitFlash > 0 ? frame.warm : transitionFlash ? frame.gold : b.stunT > 0 ? frame.gold : rage ? frame.warm : null;
-  const tintA = b.hitFlash > 0 ? Math.min(0.42, b.hitFlash * 6) : transitionFlash ? 0.45 : b.stunT > 0 ? 0.2 : rage ? 0.1 : 0;
+  const tintA = b.hitFlash > 0 ? Math.min(0.24, b.hitFlash * 4) : transitionFlash ? 0.45 : b.stunT > 0 ? 0.2 : rage ? 0.1 : 0;
   const rcW = recoilOf(b);
   drawSprite(ctx, frame, b.x + (rcW ? rcW.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcW ? rcW.sx : 1, sy: rcW ? rcW.sy : 1, scale: bsc });
   if (b.stunT > 0) {
@@ -1608,7 +1612,7 @@ function drawHud(ctx, game) {
   if (game.stageIndex === 0 && game.tutorialT > 0 && !game.stageIntro) {
     const msg = game.tutorialT > 9 ? 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE'
       : game.tutorialT > 5 ? 'Q CAST · SPACE DASH · L PARRY GOLD TELLS'
-      : 'F FORM · M MAP · ORANGE × = DODGE ONLY · WALK INTO GATES';
+      : 'F FORM · M MAP · RED × = DODGE ONLY · WALK INTO GATES';
     const tw = textWidth(msg, 1) + 20;
     inkPlate(ctx, Math.round(W / 2 - tw / 2), 333, tw, 18, PAL.steel2);
     drawText(ctx, msg, W / 2, 338, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
@@ -1626,36 +1630,36 @@ function drawHud(ctx, game) {
   // Boss bar
   const b = game.boss;
   if (b && game.clearPhase !== 'gates' && (!b.dead || b.deathT < 1.2) && !(game.stageIntro > 0.55 && game.kind === 'boss')) {
-    const w = 236, x = (W - w) / 2, y = 15;
-    inkPlate(ctx, (W - 320) / 2, 6, 320, 44, PAL.verm3);
-    drawText(ctx, b.def.name, W / 2, y - 3, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
-    ctx.fillStyle = 'rgba(8,13,26,0.85)'; ctx.fillRect(x - 2, y + 11, w + 4, 10);
-    ctx.fillStyle = PAL.night3; ctx.fillRect(x, y + 13, w, 6);
+    const w = 228, x = (W - w) / 2 + 4, y = 15;
+    inkPlate(ctx, (W - 332) / 2, 6, 332, 46, PAL.verm3);
+    drawText(ctx, b.def.name, W / 2 + 4, y - 4, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
+    ctx.fillStyle = 'rgba(8,13,26,0.85)'; ctx.fillRect(x - 2, y + 10, w + 4, 10);
+    ctx.fillStyle = PAL.night3; ctx.fillRect(x, y + 12, w, 6);
     const ratio = clamp(b.hp / b.maxHp, 0, 1);
     ctx.fillStyle = b.phase === 1 ? PAL.verm4 : PAL.verm3;
-    ctx.fillRect(x, y + 13, Math.round(w * ratio), 6);
+    ctx.fillRect(x, y + 12, Math.round(w * ratio), 6);
     ctx.fillStyle = b.phase === 1 ? PAL.amber4 : PAL.verm4;
-    ctx.fillRect(x, y + 13, Math.round(w * ratio), 2);
+    ctx.fillRect(x, y + 12, Math.round(w * ratio), 2);
     // 25% tick marks
     ctx.fillStyle = 'rgba(7,10,20,0.6)';
-    for (let i = 1; i < 4; i++) ctx.fillRect(Math.round(x + (w * i) / 4), y + 13, 1, 6);
-    // Guard/poise meter under HP: fills with heavy/crit hits; BREAK empties it.
+    for (let i = 1; i < 4; i++) ctx.fillRect(Math.round(x + (w * i) / 4), y + 12, 1, 6);
+    // Guard/poise meter: label sits inside the plate, thicker bar.
     if (b.state !== 'transition' && !b.dead) {
-      const gx = x - 38, gy = y + 21;
-      drawText(ctx, 'GUARD', gx, gy, { size: 1, color: b.stunT > 0 ? PAL.amber4 : PAL.steel2 });
-      ctx.fillStyle = 'rgba(8,13,26,0.9)'; ctx.fillRect(x - 1, gy - 1, w + 2, 6);
-      ctx.fillStyle = PAL.night3; ctx.fillRect(x, gy, w, 4);
+      const gy = y + 20;
+      drawText(ctx, 'GUARD', x - 38, gy + 1, { size: 1, color: b.stunT > 0 ? PAL.amber4 : PAL.steel2 });
+      ctx.fillStyle = 'rgba(8,13,26,0.92)'; ctx.fillRect(x - 1, gy - 1, w + 2, 8);
+      ctx.fillStyle = PAL.night3; ctx.fillRect(x, gy, w, 6);
       const pr = clamp((b.poise || 0) / (b.poiseMax || 130), 0, 1);
       ctx.fillStyle = b.stunT > 0 ? PAL.paper : PAL.amber3;
-      ctx.fillRect(x, gy, Math.round(w * pr), 4);
-      ctx.fillStyle = 'rgba(7,10,20,0.7)';
-      for (let i = 1; i < 5; i++) ctx.fillRect(Math.round(x + (w * i) / 5), gy, 1, 4);
+      ctx.fillRect(x, gy, Math.round(w * pr), 6);
+      ctx.fillStyle = 'rgba(7,10,20,0.75)';
+      for (let i = 1; i < 5; i++) ctx.fillRect(Math.round(x + (w * i) / 5), gy, 1, 6);
     }
     // Phase pips (2)
     for (let i = 0; i < 2; i++) {
-      const px = x + w + 8 + i * 10, py = y + 14;
+      const px = x + w + 8 + i * 9, py = y + 13;
       ctx.fillStyle = i <= b.phase ? PAL.amber3 : PAL.night3;
-      ctx.fillRect(px, py, 6, 6);
+      ctx.fillRect(px, py, 5, 6);
     }
     if (b.state === 'transition') {
       const a = 0.6 + 0.4 * Math.sin(game.clock * 18);
@@ -1663,7 +1667,7 @@ function drawHud(ctx, game) {
       drawText(ctx, b.phase === 0 ? tn : 'ENRAGED', W / 2, y + 24, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center', alpha: a });
     }
   }
-  if (b && game.bossCall && game.bossCall.t > 0 && game.clearPhase !== 'gates' && !(game.stageIntro > 0.55 && game.kind === 'boss')) {
+  if (b && game.bossCall && game.bossCall.t > 0 && !(game.breakT > 0) && game.clearPhase !== 'gates' && !(game.stageIntro > 0.55 && game.kind === 'boss')) {
     const a = Math.min(1, game.bossCall.t / 0.22);
     const cw2 = textWidth(game.bossCall.text, 1) + 26;
     ctx.save(); ctx.globalAlpha = a;
@@ -1673,11 +1677,11 @@ function drawHud(ctx, game) {
   }
   if (game.breakT > 0 && b && !b.dead) {
     const a = Math.min(1, game.breakT / 0.2);
-    const bw = 236, bx = (W - bw) / 2, by = 76;
+    const bw = 250, bx = (W - bw) / 2, by = 52;
     ctx.save(); ctx.globalAlpha = a;
-    ctx.fillStyle = 'rgba(7,10,20,0.92)'; ctx.fillRect(bx - 6, by - 3, bw + 12, 28);
-    ctx.fillStyle = PAL.amber3; ctx.fillRect(bx - 6, by - 3, bw + 12, 2); ctx.fillRect(bx - 6, by + 23, bw + 12, 2);
-    drawDisplay(ctx, 'GUARD BROKEN', W / 2, by + 4, { scale: 2, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
+    ctx.fillStyle = 'rgba(7,10,20,0.95)'; ctx.fillRect(bx, by, bw, 22);
+    ctx.fillStyle = PAL.amber3; ctx.fillRect(bx, by, bw, 2); ctx.fillRect(bx, by + 20, bw, 2);
+    drawDisplay(ctx, 'GUARD BROKEN', W / 2, by + 3, { scale: 2, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
     ctx.restore();
   }
 
@@ -2133,7 +2137,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.2  ·  EDGE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.3  ·  CLARITY', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -2420,11 +2424,13 @@ function drawHub(ctx, game) {
   // Kiku / Arsenal message panel (Kiku gets her portrait in hub talk too)
   if (h.msg) {
     const isKiku = h.msg.who === 'KIKU';
-    const pw = 440;
+    const pw = 360;
     const tx0 = isKiku ? 66 : 16;
     const lines = wrapLines(h.msg.text, pw - tx0 - 22, 1).slice(0, 4);
     const ph = Math.max(isKiku ? 60 : 44, 30 + lines.length * 12 + 18);
-    const px = Math.round(W / 2 - pw / 2), py = Math.max(120, 320 - ph);
+    const nearGate = h.x > 280 && h.x < 380;
+    const px = nearGate ? Math.round(W / 2 - pw / 2) : (h.x > 320 ? 16 : W - pw - 16);
+    const py = nearGate ? 250 : Math.max(120, 300 - ph);
     panel(ctx, px, py, pw, ph, { fill: 'rgba(10,18,32,0.98)', border: PAL.amber2 });
     ctx.fillStyle = PAL.verm2; ctx.fillRect(px + 10, py + 7, textWidth(h.msg.who, 1) + 14, 13);
     drawText(ctx, h.msg.who, px + 17, py + 10, { size: 1, color: PAL.paper });

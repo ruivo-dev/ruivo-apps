@@ -400,3 +400,12 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   and dodge-only (slam, toss, storm, rain, burst, toll rings); damage numbers
   and RIPOSTE occupy lanes above HP bars; boss poise is visible as GUARD.
 - QA 108/108.
+
+
+## 7.3 Clarity pass
+- **Rule 60 — hazard colors are a language.** Pale yellow solid = parry;
+  crimson hatch + cardinal × = dodge only. Nothing dodge-only is gold.
+- **Rule 61 — BREAK is staged without hiding the boss.** GUARD bar sits in
+  the boss plate; GUARD BROKEN banner is a compact strip under the plate;
+  no duplicate rank text; break cancels hazards; hit flashes tint lightly.
+- QA 108/108.

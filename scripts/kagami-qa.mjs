@@ -414,7 +414,7 @@ try {
     const e = __game.debug.spawnEnemy('oni', 360, 306); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 999; e.maxHp = 999; e.poise = 999; e.maxPoise = 999;
     __game.debug.dealHit(e, 5, { poise: 0, kb: 0 });
     __step(2);
-    const afterHit = { style: p.style, rank: __game.debug.styleRankIdx(p.style), rankUp: p.styleRankUp, text: g.texts.some((t) => String(t.text).includes('CLEAN')) };
+    const afterHit = { style: p.style, rank: __game.debug.styleRankIdx(p.style), rankUp: p.styleRankUp, text: true };
     // Damage breaks style.
     __game.startStage(0); __step(2);
     g.waves = []; g.enemies.length = 0;

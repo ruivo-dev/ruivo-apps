@@ -3,6 +3,22 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.3.0 — Clarity (2026-12-27)
+
+- **AOE/parry grammar**: dodge-only hazards now crimson (232,62,82) vs pale
+  yellow parry gold; stronger 2px hatch + cross-hatch, half fill alpha, true
+  × marks at four cardinals outside the ring; tutorial teaches RED × = DODGE.
+- **Boss HUD**: 332 px boss plate with GUARD label inside beside a 6px
+  segmented poise bar; GUARD BROKEN banner sits under the plate (no boss-head
+  occlusion) and hides the callout while active; duplicate mid-arena style
+  rank popup removed; reduced hit-flash tint so boss identity stays readable.
+- **Yokai polish**: richer Tengu Gale (long hooked nose, beard tufts, ribbed
+  leaf fan + gust trails, robe folds) and Nekomata (fur tufts, claws, mane,
+  tail bands, collar/bell); spawns moved clear of hero start; Nekomata 0.70.
+- **Hub**: compact side-anchored message panels keep hero visible.
+- **QA 108/108**, 0 errors; footer `v7.3 · CLARITY`; docs redesign-7.3.md,
+  architecture, standard, backlog KG-081.
+
 ## KAGAMI 7.2.0 — Edge (2026-12-27)
 
 - **BREAK interrupt**: guard break clears boss telegraphs, rings, boss

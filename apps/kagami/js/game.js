@@ -301,7 +301,6 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (after > before) {
       const r = STYLE_RANKS[after];
       p.styleRankUp = 0.9;
-      addText(p.x, p.y - 98, `${r.name} · ${r.word}`, r.color, after >= 3 ? 2 : 1);
       ringFx(p.x, p.y - 24, 10, 44 + after * 10, r.color, 0.32, 3, 0.8);
       kickZoom(0.018 + after * 0.005);
       gainBloom(3 * after);

@@ -615,3 +615,14 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   tutorial copy teaches gold vs orange X.
 - render.js/index.html/styles.css: version v7.2, portrait rotate overlay.
 - QA: 108 checks.
+
+
+## 7.3 Clarity layer
+- render.js: TELE_STYLE gold pale / aoe crimson; drawTelegraphs fill alpha
+  lowered, 2px hatch + crosshatch, perimeter X at cardinals r+5; ring X
+  marks; tutorial copy; boss plate 332 w/ GUARD inside + 6px 5-segment bar;
+  break banner y=52 + bossCall suppressed during breakT; hitFlash tint
+  alphas 0.24/0.26; hub message panel 360w side-anchored dynamic height.
+- game.js: addStyle no longer spawns floating rank text (HUD chip only).
+- enemies-art.js: richer tengu/nekomata drawings; content spawns moved;
+  render scale nekomata 0.70. QA 108 checks; version v7.3/ART 73.
