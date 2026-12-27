@@ -8,7 +8,7 @@ import { createSky } from "./sky.js";
 import { SpeedLines } from "./particles.js";
 import { Hud } from "./hud.js";
 import { Sound } from "./audio.js";
-import { CHARACTERS, characterById, liveryColors, PERKS } from "./characters.js";
+import { CHARACTERS, characterById, liveryColors, PERKS, unlockLabel } from "./characters.js";
 import { MAPS, mapById, mapProgressSummary } from "./maps.js";
 import { missionsFor, completedMissionIds } from "./missions.js";
 import {
@@ -243,7 +243,12 @@ const chase = new ChaseCamera(camera);
 const speedLines = new SpeedLines(scene);
 const snowfall = new Snowfall(scene);
 const powder = new PowderSpray(scene);
-const hud = new Hud();
+const hud = new Hud({
+  onPause: () => sound.pause(),
+  onResume: () => sound.resume(),
+  onRestart: () => startRun(),
+  onQuit: () => quitToMenu(),
+});
 const sound = new Sound();
 
 // Hybrid laptops reveal the touch action buttons on the first touch; coarse
@@ -296,7 +301,7 @@ function renderPickers() {
         sub: c.tagline,
         portrait: portraits[c.id],
         locked: !isCharacterUnlocked(profile, c.id),
-        unlockHint: `reach level ${c.unlockLevel}`,
+        unlockHint: unlockLabel(c),
         perk: c.perk ? PERKS[c.perk] : null,
         liveries: (c.liveries || []).map((l) => ({
           id: l.id,
@@ -395,6 +400,8 @@ let score = 0;
 let topSpeed = 0;
 let outro = null; // { kind: "crash" | "finish", t } - hit-stop / runout before the summary
 let activeDaily = null;
+let runMode = "descent"; // mode for the current run (daily always runs standard rules)
+let sameTrickRepeats = 0;
 let ghostRecorder = null;
 let ghostPlayer = null;
 let runTime = 0; // seconds of live flight this run
@@ -518,6 +525,7 @@ function addStyle(type, amount) {
 // Mid-run mission check: completing one flashes and tops up the flow meter.
 const missionStats = { rings: 0, riskyRings: 0, tricks: 0, lines: 0, rideTime: 0, avalancheOutran: 0, lowLineTime: 0, topSpeed: 0 };
 function checkMissions() {
+  if (runMode === "zen" || activeDaily) return;
   Object.assign(missionStats, {
     rings,
     riskyRings,
@@ -540,6 +548,7 @@ function checkMissions() {
 
 function startRun(daily = null) {
   activeDaily = daily;
+  runMode = daily ? "descent" : mode;
   const map = daily ? daily.map : mapById(profile.selectedMap);
   currentMap = map;
   if (daily) ensureWorld(map, daily.seed, `daily:${daily.date}`);
@@ -547,7 +556,7 @@ function startRun(daily = null) {
   player.applyCharacter(characterById(profile.selectedCharacter));
   player.wind = map.wind ?? 0;
   player.mapMod = map.mods || {};
-  player.zen = mode === "zen";
+  player.zen = runMode === "zen";
   player.reset();
   setFlyer(characterById(profile.selectedCharacter));
   distance = 0;
@@ -562,7 +571,7 @@ function startRun(daily = null) {
   stylePoints = 0;
   lastTrick = false;
   trickChain = 0;
-  lastTrickAt = 0;
+  lastTrickAt = -Infinity;
   proxMult = 1;
   ridePoints = 0;
   ringLine = 0;
@@ -571,7 +580,7 @@ function startRun(daily = null) {
   longestChain = 1;
   rideTime = 0;
   bestTrick = { name: "", pts: 0 };
-  lastTrickEndAt = 0;
+  lastTrickEndAt = -Infinity;
   lastTrickName = "";
   landing = null;
   runTime = 0;
@@ -582,6 +591,7 @@ function startRun(daily = null) {
   prevGhostFinishTime = null;
   liveRace = null;
   rivalOutcome = null;
+  sameTrickRepeats = 0;
   secretXp = 0;
   riskyRings = 0;
   tricksLanded = 0;
@@ -615,10 +625,10 @@ function startRun(daily = null) {
 
   // Avalanche set piece: one chase stretch per mountain.
   avalanche?.dispose();
-  avalanche = mode === "zen" ? null : new Avalanche(scene, world, {
-    speed: (mode === "survival" ? 52 : 44) + (currentMap.difficulty || 1) * 2,
+  avalanche = runMode === "zen" ? null : new Avalanche(scene, world, {
+    speed: (runMode === "survival" ? 52 : 48) + (currentMap.difficulty || 1) * 2,
   });
-  if (avalanche && mode === "survival") {
+  if (avalanche && runMode === "survival") {
     // No breathing room: the wall is already rolling at the start.
     avalanche.active = true;
     avalanche.justStarted = true;
@@ -638,7 +648,7 @@ function startRun(daily = null) {
 
   // Race mode: put a whole pack on the grid, otherwise make sure no
   // leftover racer is still on the course from an earlier race.
-  if (mode === "race") {
+  if (runMode === "race") {
     raceField ??= new RaceField(scene);
     raceField.start(map, profile.selectedCharacter, lowPower ? 4 : 5);
   } else {
@@ -650,14 +660,54 @@ function startRun(daily = null) {
   hud.showStart(false);
   hud.hideOver();
   hud.setPlaying(true);
-  if (mode === "race" && raceField?.active) {
-    hud.flashRing(`RACE · ${raceField.total} RACERS`);
+  if (runMode === "race" && raceField?.active) {
+    const target = raceField.leader?.scheduledTime ?? 0;
+    hud.flashRing(`RACE · ${raceField.total} RACERS${target ? ` · WIN UNDER ${fmtTime(target)}` : ""}`);
   }
-  if (document.body.classList.contains("touch-ui")) {
-    hud.showHint("touch-controls", "Drag to steer · hold Tuck / Flare · tap Roll / Flip", 5200);
+  if (daily) {
+    hud.showHint("daily-rules", "Daily challenge · fixed seed · standard rules", 5200);
+  }
+  if (!profile.settings?.tutorialSeen) {
+    hud.showTutorial();
+    profile.settings = { ...(profile.settings || {}), tutorialSeen: true };
+    saveProfile(profile);
+  } else {
+    hud.hideTutorial();
+  }
+  if (document.body.classList.contains("touch-ui") && profile.settings?.tutorialSeen) {
+    if (runMode !== "race" && !daily) hud.showHint("touch-controls", "Drag to steer · hold Tuck / Flare · tap Roll / Flip twice for the other way", 5200);
   }
   sound.ensure();
   state = "flying";
+}
+
+function fmtTime(sec) {
+  const s = Math.max(0, Math.round(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// Leave the run and return to the start screen without a page reload.
+function quitToMenu() {
+  if (state !== "flying" && state !== "over") return;
+  outro = null;
+  activeDaily = null;
+  hud.setPlaying(false);
+  avalanche?.dispose();
+  avalanche = null;
+  raceField?.stop();
+  liveRace = null;
+  ghostRecorder = null;
+  ghostPlayer?.dispose();
+  ghostPlayer = null;
+  state = "menu";
+  player.reset();
+  player.world = world;
+  chase.snap(player);
+  hud.showStart(true);
+  hud.hideOver();
+  renderPickers();
+  sound.setSpeed(0);
+  sound.resume?.();
 }
 
 function crashTitle(kind) {
@@ -672,13 +722,17 @@ function crashTitle(kind) {
 
 function endRun(finished) {
   state = "over";
+  const wasDaily = !!activeDaily;
+  const dailyDate = activeDaily?.date ?? null;
+  const prevBestScore = profile.bestByMap?.[currentMap.id]?.score ?? 0;
+  const prevDailyBest = wasDaily && profile.daily?.date === dailyDate ? profile.daily.best || 0 : 0;
   // Race outcome: every rival runs on a fixed schedule, so your place is
   // just where your finish clock falls in the pack's finish times. Podium
   // places pay score and XP and go on the per-mountain record; a crash is
   // a DNF and counts as a loss.
   rivalOutcome = null;
   let raceReward = null;
-  if (mode === "race" && raceField?.active) {
+  if (runMode === "race" && raceField?.active) {
     rivalOutcome = raceField.outcome(finished, finishTime);
     profile.race = profile.race || {};
     const rec = profile.race[currentMap.id] || { wins: 0, losses: 0, podiums: 0, bestPlace: 0, best: 0 };
@@ -708,38 +762,57 @@ function endRun(finished) {
   avalanche?.dispose();
   avalanche = null;
 
-  saveGhost(currentMap.id, score, ghostRecorder?.samples || []);
+  // Daily runs keep their own history and never touch the map record book
+  // or the personal-best ghost.
+  if (!wasDaily) saveGhost(currentMap.id, score, ghostRecorder?.samples || []);
   ghostRecorder = null;
   ghostPlayer?.dispose();
   ghostPlayer = null;
 
-  if (activeDaily) {
-    const prev = profile.daily?.date === activeDaily.date ? profile.daily.best || 0 : 0;
-    profile.daily = { date: activeDaily.date, best: Math.max(prev, score) };
+  if (wasDaily) {
+    const history = Array.isArray(profile.daily?.history) ? profile.daily.history.slice() : [];
+    const nextBest = Math.max(prevDailyBest, score);
+    const existing = history.findIndex((h) => h.date === dailyDate);
+    if (existing >= 0) history[existing] = { date: dailyDate, best: nextBest };
+    else history.push({ date: dailyDate, best: nextBest });
+    profile.daily = { date: dailyDate, best: nextBest, history: history.slice(-14) };
     activeDaily = null;
   }
 
-  const newMissions = activeMissions.filter((m) => m.newly);
+  const newMissions = runMode === "zen" || wasDaily ? [] : activeMissions.filter((m) => m.newly);
   const missionXp = newMissions.reduce((sum, m) => sum + m.xp, 0);
   const result = grantRun(profile, {
     mapId: currentMap.id,
     distance,
     rings,
     score,
+    topSpeed,
     finished,
     missions: newMissions.map((m) => m.templateId),
     missionXp,
-    secretXp,
+    secretXp: runMode === "zen" || wasDaily ? 0 : secretXp,
     raceXp: raceReward?.xp ?? 0,
-    casual: mode === "zen",
+    casual: runMode === "zen",
+    daily: wasDaily,
   });
   profile = result.profile;
   saveProfile(profile);
 
-  const best = profile.bestByMap[currentMap.id]?.score ?? score;
+  const best = profile.bestByMap?.[currentMap.id]?.score ?? score;
   const targets = medalTargets(currentMap);
+  const casual = runMode === "zen";
+  const recordable = !casual && !wasDaily;
+  const medal = recordable && finished ? medalFor(currentMap, score) : null;
+  let medalNext = 0;
+  let medalNextLabel = "Bronze";
+  if (recordable) {
+    if (medal === "bronze") { medalNext = targets.silver; medalNextLabel = "Silver"; }
+    else if (medal === "silver") { medalNext = targets.gold; medalNextLabel = "Gold"; }
+    else if (!medal) { medalNext = targets.bronze; medalNextLabel = "Bronze"; }
+  }
+  const personal = finished && recordable && score > prevBestScore;
   hud.showOver({
-    eyebrow: finished ? "Run complete" : "Run over",
+    eyebrow: wasDaily ? `Daily · ${dailyDate}` : finished ? "Run complete" : "Run over",
     title: finished ? (landing?.label ?? "Valley runout") : crashTitle(player.crashedInto),
     distance,
     topSpeed,
@@ -747,15 +820,23 @@ function endRun(finished) {
     score,
     best,
     mapId: currentMap.id,
-    medal: mode === "zen" ? null : medalFor(currentMap, score),
-    medalNext: mode === "zen" ? 0 : targets.bronze,
+    medal,
+    medalNext,
+    medalNextLabel,
     xp: result.xpGained,
     level: profile.level,
     levelUp: result.levelUps > 0,
     unlocks: result.unlocked.map((u) => u.name),
+    finished,
+    casual,
+    recorded: recordable,
+    modeLabel: MODE_LABELS[runMode] || "",
+    dailyDate: wasDaily ? dailyDate : null,
+    dailyBest: profile.daily?.best ?? score,
+    personal,
     highlights: [
       ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
-      secretXp ? `${secretXp / 250} secret${secretXp > 250 ? "s" : ""} +${secretXp} XP` : null,
+      secretXp && !casual && !wasDaily ? `${secretXp / 250} secret${secretXp > 250 ? "s" : ""} +${secretXp} XP` : null,
       finished && landing ? `${landing.label} +${landing.bonus}` : null,
       finished && finalGhostGap != null
         ? finalGhostGap <= -0.05
@@ -776,6 +857,8 @@ function endRun(finished) {
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
       linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
       rideTime > 0.5 ? `avalanche ride ${rideTime.toFixed(0)}s` : null,
+      casual ? "Practice run — not recorded" : null,
+      wasDaily ? "Daily seed — records stay on your map best" : null,
     ].filter(Boolean),
   });
   if (finished) sound.finish();
@@ -788,12 +871,25 @@ document.getElementById("btn-again").addEventListener("click", () => startRun())
 
 // Mode picker: Descent (standard), Survival (avalanche from the first metre),
 // Zen (no crashes, no avalanche).
+const MODE_DESCRIPTIONS = {
+  descent: "Full descent: avalanche set piece, missions, secrets and records.",
+  survival: "The avalanche starts on your tail — stay fast and survive as far as you can.",
+  race: "Six racers on the grid. Beat the pack to the bottom for podium rewards.",
+  zen: "Practice mode: no crashes, no avalanche, no records or rewards.",
+};
+const MODE_LABELS = { descent: "Descent", survival: "Survival", race: "Race", zen: "Zen" };
 const modeBtns = [...document.querySelectorAll(".mode-btn")];
 function setMode(m) {
   mode = m;
   profile.mode = m;
   saveProfile(profile);
-  for (const b of modeBtns) b.classList.toggle("is-on", b.dataset.mode === m);
+  for (const b of modeBtns) {
+    const on = b.dataset.mode === m;
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
+  const desc = document.getElementById("mode-desc");
+  if (desc) desc.textContent = MODE_DESCRIPTIONS[m] || "";
   const launch = document.getElementById("btn-start");
   if (launch) {
     launch.textContent = m === "survival" ? "Survive ↟" : m === "race" ? "Race ↟" : m === "zen" ? "Cruise ↟" : "Launch ↟";
@@ -809,20 +905,25 @@ soundBtn.addEventListener("click", () => {
 addEventListener("keydown", (e) => {
   if (e.code === "KeyF" && !e.repeat) fpsEl?.classList.toggle("hidden");
   if (state === "over" && (e.code === "Enter" || e.code === "Space" || e.code === "KeyR")) startRun();
+  if (state === "over" && e.code === "Escape") quitToMenu();
 });
+document.getElementById("btn-menu")?.addEventListener("click", () => quitToMenu());
 
 // Daily challenge: one mountain + seed per day, shared by everyone.
 const dailyBtn = document.getElementById("btn-daily");
 function renderDaily() {
   const d = dailyEntry();
   const best = profile.daily?.date === d.date ? profile.daily.best : 0;
-  hud.setDaily(`Daily · ${d.map.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}`);
+  hud.setDaily(`Daily · ${d.date} · ${d.map.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}`);
 }
 dailyBtn?.addEventListener("click", () => startRun(dailyEntry()));
 renderDaily();
 
-// Accessibility: reduced camera shake, persisted in the profile.
-player.reduceMotion = !!profile.settings?.reducedMotion;
+// Accessibility: reduced camera motion, persisted in the profile. With no
+// explicit choice, follow the operating system's reduced-motion preference.
+const prefersReduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const storedReduceMotion = profile.settings?.reducedMotion;
+player.reduceMotion = storedReduceMotion == null ? prefersReduceMotion : !!storedReduceMotion;
 hud.setMotionState(player.reduceMotion);
 document.getElementById("btn-motion")?.addEventListener("click", () => {
   const on = !player.reduceMotion;
@@ -844,9 +945,28 @@ let fpsFrames = 0;
 let fpsAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const rawDt = Math.min((now - last) / 1000, 0.05);
+  const realDt = Math.max(0, (now - last) / 1000);
+  const rawDt = Math.min(realDt, 0.05);
   last = now;
-  adaptive.sample(rawDt * 1000);
+  input.update();
+
+  // Gamepad Start toggles pause like Esc / P.
+  if (state === "flying" && input.padPause) {
+    input.padPause = false;
+    if (hud.paused) hud.resume();
+    else hud.requestPause();
+  }
+
+  // True pause: freeze the simulation, timers, rivals, ghost, avalanche,
+  // weather, audio and adaptive sampling. The frozen frame stays on screen.
+  if (state === "flying" && hud.paused) {
+    composer.render();
+    return;
+  }
+
+  // Adaptive sampling uses the true frame time (not the 50 ms simulation
+  // clamp) so single long hitches are visible to its trimmed window.
+  adaptive.sample(realDt * 1000);
   // Live fps + the ratio the adaptive scaler is using.
   fpsAcc += rawDt;
   fpsFrames++;
@@ -857,7 +977,6 @@ function frame(now) {
     fpsAcc = 0;
     fpsFrames = 0;
   }
-  input.update();
 
   // Outro timing: hit-stop + slow-mo after a crash, auto-flare after a finish.
   let timeScale = 1;
@@ -910,7 +1029,7 @@ function frame(now) {
     }
 
     // Secret shrines: divert off the line and fly through the crystal.
-    if (!activeDaily && player.alive) {
+    if (!activeDaily && runMode !== "zen" && player.alive) {
       for (const sec of world.secrets) {
         if (sec.found) continue;
         if (sec.group.position.distanceToSquared(player.pos) > 22 * 22) continue;
@@ -1036,15 +1155,21 @@ function frame(now) {
         : "Barrel roll";
     }
     if (lastTrick && !player.trickActive && player.alive) {
-      const now = performance.now();
-      trickChain = now - lastTrickAt < 5000 ? trickChain + 1 : 1;
-      const combo = now - lastTrickEndAt < 700;
-      lastTrickEndAt = now;
-      lastTrickAt = now;
-      const mult = Math.min(trickChain, 5);
+      // Use simulation flight time so chained combos stay reliable even when
+      // a slow device drops frames.
+      trickChain = runTime - lastTrickAt < 5 ? trickChain + 1 : 1;
+      // 1.4 s combo window lets you chain deliberately instead of mashing.
+      const combo = runTime - lastTrickEndAt < 1.4;
+      lastTrickEndAt = runTime;
+      lastTrickAt = runTime;
+      const mult = Math.min(trickChain, 4);
       const name = combo ? comboTitle(lastTrickName, activeTrickName) : activeTrickName;
+      // Variety pays, spam decays: alternating into a named combo keeps full
+      // value; repeating the same trick halves each time in a row.
+      sameTrickRepeats = combo && lastTrickName === activeTrickName ? sameTrickRepeats + 1 : 0;
+      const variety = Math.pow(0.5, sameTrickRepeats);
       const comboMult = combo ? 2 : 1;
-      const pts = Math.round((150 + Math.round(player.speed * 2)) * mult * proxMult * comboMult);
+      const pts = Math.round((120 + Math.round(player.speed * 2)) * mult * proxMult * comboMult * variety);
       stylePoints += pts;
       hud.flashRing(`${combo ? "COMBO " : ""}${name}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
       if (pts > bestTrick.pts) bestTrick = { name: `${name}${mult > 1 ? ` ×${mult}` : ""}`, pts };
@@ -1120,6 +1245,8 @@ function frame(now) {
     style.update(dt);
     score = Math.round(distance) + ringPoints + stylePoints + Math.round(ridePoints) + player.nearMisses * 10 + Math.round(player.skimDistance * 0.5);
     checkMissions();
+    const finishZRun = currentMap.finishZ ?? COURSE.finishZ;
+    const finishIn = player.pos.z - finishZRun;
     hud.update({
       speedKmh: player.speed * 3.6,
       altitude: player.altitude,
@@ -1130,12 +1257,29 @@ function frame(now) {
       distance,
       rings,
       ghostGap: liveGhostGap,
-      race: mode === "race" ? liveRace : null,
+      race: runMode === "race" ? liveRace : null,
       skim: player.skim,
       surge: player.surge,
       surgeActive: player.surgeActive,
       combo: chain >= 2 ? chain : 0,
+      finishIn,
+      stall: player.stall,
     });
+
+    // Anticipation cues: teach a mechanic as its obstacle comes into view
+    // rather than only after the player has already hit or used it.
+    const nextRing = world.rings[expectedRing] || world.rings[Math.min(expectedRing, world.rings.length - 1)];
+    if (nextRing && nextRing.center.z < player.pos.z && player.pos.z - nextRing.center.z < 280) {
+      if (nextRing.risky) hud.showHint("risky", "Red gate ahead: risky and low — worth more");
+      else if (nextRing.boost) hud.showHint("boost-gate", "Blue boost gate ahead — launches you skyward");
+    }
+    for (const rotor of world.rotors) {
+      if (rotor.z < player.pos.z && player.pos.z - rotor.z < 240) {
+        hud.showHint("rotor", "Spinning rock blades ahead — bank around them");
+        break;
+      }
+    }
+    if (finishIn > 0 && finishIn < 340) hud.showHint("finish", "Finish ahead — hold Shift to flare and land level");
 
     // Contextual teaching: each hint fires once, when the player first does
     // the thing it explains.
@@ -1221,7 +1365,13 @@ window.__summitRush = {
   get profile() { return profile; },
   get map() { return currentMap; },
   startRun,
+  quitToMenu,
   get state() { return state; },
+  get runMode() { return runMode; },
+  get tricks() { return tricksLanded; },
+  get trickChain() { return trickChain; },
+  get distance() { return distance; },
+  get bestTrick() { return bestTrick; },
   input,
   get rockPhotoReady() { return rockPhotoReady; },
   get rockPhotoTexture() { return rockPhoto(); },

@@ -22,7 +22,7 @@
             <span class="stat-label">Speed</span>
             <span class="gauge-read"><span id="stat-speed" class="stat-value">0</span><span class="stat-unit">km/h</span></span>
           </div>
-          <div class="gauge-track"><div id="speed-fill" class="gauge-fill"></div></div>
+          <div class="gauge-track"><span class="gauge-stall" aria-hidden="true"></span><div id="speed-fill" class="gauge-fill"></div></div>
         </div>
         <div class="tape-row">
           <div id="alt-tape" class="tape">
@@ -52,6 +52,7 @@
     <div id="ring-flash" class="ring-flash" aria-live="polite" aria-atomic="true"></div>
     <div id="ghost-gap" class="ghost-gap hidden" aria-hidden="true">BEST +0.0s</div>
     <div id="rival-gap" class="rival-gap hidden" aria-hidden="true">RIVAL · 0.0s AHEAD</div>
+    <div id="finish-cue" class="finish-cue hidden" aria-hidden="true"></div>
     <div class="hud-xp" aria-hidden="true">
       <span id="hud-level" class="hud-level">Lv 1</span>
       <span class="hud-xp-track"><span id="hud-xp-fill" class="hud-xp-fill"></span></span>
@@ -62,6 +63,15 @@
       <button id="btn-flare" class="touch-btn" type="button">Flare</button>
       <button id="btn-roll" class="touch-btn touch-tap" type="button">Roll</button>
       <button id="btn-flip" class="touch-btn touch-tap" type="button">Flip</button>
+    </div>
+    <div id="onboard" class="onboard hidden" role="dialog" aria-label="How to fly">
+      <p class="onboard-title">How to fly</p>
+      <ul>
+        <li><b>↓</b> dive for speed · <b>↑</b> pull up</li>
+        <li><b>Space</b> hold to tuck (faster) · <b>Shift</b> hold to flare (landing)</li>
+        <li>Double-tap <b>←/→</b> to roll, <b>↑/↓</b> to flip — chain them for combos</li>
+      </ul>
+      <button id="btn-onboard-ok" class="btn btn-ghost" type="button">Got it</button>
     </div>
   </div>
 
@@ -94,11 +104,17 @@
 
       <section class="poster-section poster-mode" aria-label="Game mode">
         <div class="mode-row" role="group" aria-label="Game mode">
-          <button class="mode-btn is-on" data-mode="descent" type="button">Descent</button>
-          <button class="mode-btn" data-mode="survival" type="button">Survival</button>
-          <button class="mode-btn" data-mode="race" type="button">Race</button>
-          <button class="mode-btn" data-mode="zen" type="button">Zen</button>
+          <button class="mode-btn is-on" data-mode="descent" type="button" aria-pressed="true">Descent</button>
+          <button class="mode-btn" data-mode="survival" type="button" aria-pressed="false">Survival</button>
+          <button class="mode-btn" data-mode="race" type="button" aria-pressed="false">Race</button>
+          <button class="mode-btn" data-mode="zen" type="button" aria-pressed="false">Zen</button>
         </div>
+        <p id="mode-desc" class="mode-desc" aria-live="polite"></p>
+        <p id="controls-legend" class="controls-legend">
+          <span class="legend-keys"><b>↑↓</b> dive / pull up · <b>←→</b> bank · <b>Space</b> tuck · <b>Shift</b> flare · <b>Q/E</b> roll · double-tap <b>←→ / ↑↓</b> tricks</span>
+          <span class="legend-touch">Drag to steer · hold <b>Tuck</b> / <b>Flare</b> · tap <b>Roll</b> / <b>Flip</b> twice for the other way</span>
+          <span class="legend-pad">Gamepad: stick steer · <b>A</b> tuck · <b>B</b> flare · <b>LB/RB</b> roll · <b>Y/X</b> flip · <b>Start</b> pause</span>
+        </p>
         <div id="menu-level" class="menu-level" aria-live="polite">
           <div class="menu-level-top">
             <span id="menu-level-badge" class="level-badge">Lv 1</span>
@@ -121,7 +137,7 @@
     <div class="panel">
       <p id="over-eyebrow" class="eyebrow">Run over</p>
       <h2 id="over-title">Splatted on the ridge</h2>
-      <div class="grade-row">
+      <div class="grade-row" id="over-grade-row">
         <div id="over-grade" class="grade grade-c">C</div>
         <div class="grade-meta">
           <p id="over-grade-label" class="grade-label">Rough landing</p>
@@ -152,6 +168,7 @@
       <div class="over-actions">
         <button id="btn-again" class="btn">Fly again ↟</button>
         <button id="btn-share" class="btn btn-ghost">Copy share line</button>
+        <button id="btn-menu" class="btn btn-ghost">Menu</button>
       </div>
     </div>
   </div>
@@ -163,10 +180,10 @@
       <div class="stack">
         <button id="btn-resume" class="btn">Resume</button>
         <button id="btn-pause-restart" class="btn btn-ghost">Restart run</button>
-        <button id="btn-motion" class="btn btn-ghost" aria-pressed="false">Reduce shake: off</button>
+        <button id="btn-motion" class="btn btn-ghost" aria-pressed="false">Reduce motion: off</button>
         <button id="btn-quit" class="btn btn-ghost">Quit to menu</button>
       </div>
-      <p class="pause-hint"><kbd>Esc</kbd> or <kbd>P</kbd> to resume</p>
+      <p class="pause-hint"><kbd>Esc</kbd> or <kbd>P</kbd> to resume · <kbd>Space</kbd> tuck · <kbd>Shift</kbd> flare · double-tap <kbd>←→ / ↑↓</kbd> tricks</p>
     </div>
   </div>
 
