@@ -26,22 +26,28 @@ export function comboTier(mult) {
  * Stage bounty table: rolled on the stage slot and applied before the draft.
  * `apply` receives the live run state plus the stage number.
  */
+function gainPearls(s, n) {
+  if (typeof s.gainPearls === "function") return s.gainPearls(n);
+  s.comets = (s.comets ?? 0) + n;
+  return 0;
+}
+
 export const BOUNTIES = [
   {
     id: "cherry",
     art: "cherry",
     name: "Cherry",
-    label: () => "Cherry · +2 pearls",
+    label: () => "Cherry · +1 pearl",
     weight: 30,
-    apply: (s) => { s.comets += 2; },
+    apply: (s) => { gainPearls(s, 1); },
   },
   {
     id: "bell",
     art: "bell",
     name: "Bell",
-    label: (stage) => `Bell · +${(1000 + stage * 250).toLocaleString("en-US")} score`,
+    label: (stage) => `Bell · +${(1500 + stage * 450).toLocaleString("en-US")} score`,
     weight: 25,
-    apply: (s, stage) => { s.score += 1000 + stage * 250; },
+    apply: (s, stage) => { s.score += 1500 + stage * 450; },
   },
   {
     id: "lemon",
@@ -55,9 +61,9 @@ export const BOUNTIES = [
     id: "clover",
     art: "clover",
     name: "Clover",
-    label: () => "Clover · +1 pearl",
+    label: () => "Clover · jackpot +10%",
     weight: 12,
-    apply: (s) => { s.comets += 1; },
+    apply: (s) => { s.jackpot = Math.min(100, (s.jackpot ?? 0) + 10); },
   },
   {
     id: "diamond",
@@ -116,7 +122,10 @@ export function rollSlot(rng) {
 }
 
 /** Consolation score when no two reels line up. */
-export const slotDud = (stage) => 150 + stage * 50;
+export const slotDud = (stage) => 900 + stage * 180;
+
+/** Jackpot base before the combo multiplier: scales with depth. */
+export const jackpotBase = (stage) => 1600 + stage * 380;
 
 /** The line under the reels: what the spin paid. */
 export function slotPayText(slot, stage = 1) {

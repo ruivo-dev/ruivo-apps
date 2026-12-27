@@ -149,6 +149,8 @@ export function generateStage(index, rng, options = {}) {
   const stage = Math.max(1, index | 0);
   const rand = rng ?? mulberry32(stage * 7919);
   const boss = isWorldBoss(stage);
+  const lap = Math.floor((stage - 1) / 30);
+  const late = Math.max(0, Math.floor((stage - 13) / 2)) + Math.max(0, Math.floor((stage - 21) / 3));
   const pattern = PATTERNS[(stage + Math.floor(rand() * PATTERNS.length)) % PATTERNS.length];
   const candidates = pattern(rand, stage);
 
@@ -192,7 +194,7 @@ export function generateStage(index, rng, options = {}) {
     const cycle = Math.floor(stage / 5) % 3;
     bossKind = cycle === 1 ? "eye" : cycle === 2 ? "maw" : "angler";
     const phase = rand();
-    const eyeHp = 7 + Math.floor(stage / 10);
+    const eyeHp = 5 + Math.floor(stage / 5) + late + lap * 2;
     const eye = {
       id: pegs.length,
       x: 0,
@@ -336,10 +338,12 @@ export function generateStage(index, rng, options = {}) {
     peg.maxHp = hp;
   };
 
-  const wardCount = boss ? 2 + Math.min(2, Math.floor(stage / 15)) : Math.min(5, 2 + Math.floor(stage / 3));
+  const wardCount = boss
+    ? 2 + Math.min(2, Math.floor(stage / 15))
+    : Math.min(5 + Math.min(2, Math.floor((stage - 1) / 30)), 2 + Math.floor(stage / 4));
   const wardHp = boss
-    ? Math.min(3, 2 + Math.floor(stage / 10) + bossWardHp)
-    : 1 + Math.floor((stage + 4) / 10) + (anomaly?.wardHpBonus ?? 0);
+    ? Math.min(3 + Math.floor((stage - 1) / 10) + lap, 1 + Math.floor(stage / 10) + bossWardHp)
+    : 1 + Math.floor(stage / 7) + late + lap + (anomaly?.wardHpBonus ?? 0);
   const wards = take(wardCount, null, boss ? 2.6 : 1.8);
   for (const p of wards) {
     p.r = PEG_R * 1.35;
@@ -361,7 +365,7 @@ export function generateStage(index, rng, options = {}) {
   if (stage >= 3) {
     for (const p of take(1 + Math.min(3, Math.floor(stage / 4)), null, 2.0)) dress(p, "bomb", 1);
   }
-  if (stage >= 4 && rand() < 0.55) {
+  if (stage >= 4 && rand() < 0.35) {
     for (const p of take(1, null, 2.4)) dress(p, "heart", 1);
   }
   if (boss) {
