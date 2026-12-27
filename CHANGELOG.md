@@ -3,6 +3,24 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.4.0 — True (2026-12-27)
+
+- **Ranged aim bug fixed**: removed Y-speed compression from enemy projectiles
+  and boss wave/fan/return/spite shots; vertical targets are now hit and
+  telegraphs match paths.
+- **Nekomata pounce**: exact full-distance 150px lunge curve, trigger range 92
+  (was 128 vs ~77 reach), chase want 84; QA asserts >=70px strike travel.
+- **Boss dash telegraphs** clamped to the same floor endpoint as the dash
+  (no 33–68px edge overrun).
+- **BREAK tuning**: poise 170 with 2/10/14 gains (light spam no longer fills
+  it), 1.5 s stun, +30% damage while broken, 1.35 s banner; boss clears heal
+  +1 petal for post-boss recovery.
+- **UX**: tutorial plate moved clear of route strip with clearer copy; rotate
+  overlay all portrait viewports; arena WAVE indicator; always-visible
+  MOONRISE label; map info wrap; hub descent hint.
+- **QA 111/111**, 0 errors; `?noart` clean; footer `v7.4 · TRUE`; docs
+  redesign-7.4.md, architecture, standard, backlog KG-082.
+
 ## KAGAMI 7.3.0 — Clarity (2026-12-27)
 
 - **AOE/parry grammar**: dodge-only hazards now crimson (232,62,82) vs pale

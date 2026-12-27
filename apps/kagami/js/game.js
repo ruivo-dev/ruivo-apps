@@ -1536,7 +1536,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       dashT: 0, dashFromX: 0, dashFromY: 0, dashToX: 0, dashToY: 0, dashLen: 0, dashHit: false, dashTrailT: 0,
       stance: 0, stanceArmed: false, stanceCd: 4, markT: 0, x0: 320, y0: 236,
       driftT: 0, targetX: 320, targetY: 236, subt: 0, blinkT: 0, slowT: 0, counterDone: false,
-      move: null, moveT: 0, lastMove: null, poise: 0, poiseMax: 130,
+      move: null, moveT: 0, lastMove: null, poise: 0, poiseMax: 170,
     };
     if (id === 'bell_widow') { b.x = 320; b.y = 182; }
     else if (id === 'ink_crane') { b.x = 320; b.y = 170; b.targetX = 320; b.targetY = 172; }
@@ -1627,7 +1627,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       for (let i = 0; i < n; i++) angles.push(base + (n > 1 ? (i - (n - 1) / 2) * (spread / Math.max(1, (n - 1) / 2)) : 0));
       const pw = Math.max(24, Math.round((a.proj.r + 14) * 2));
       for (const ang of angles) {
-        const vx = Math.cos(ang) * a.proj.speed, vy = Math.sin(ang) * a.proj.speed * 0.7;
+        const vx = Math.cos(ang) * a.proj.speed, vy = Math.sin(ang) * a.proj.speed;
         const mag = Math.hypot(vx, vy) || 1;
         const sx = e.x + Math.cos(ang) * 18, sy = e.y + Math.sin(ang) * 10 - 14;
         addTelegraph({ shape: 'line', x: sx, y: sy, ax: vx / mag, ay: vy / mag, len: 300, width: pw, dur: windup, style: a.proj.kind === 'ink' ? 'ink' : 'danger', onFire: () => {
@@ -1734,8 +1734,19 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         }
         if (e.atkState.parried) { e.state = 'stagger'; e.t = 0; return; }
       } else if (a.type === 'melee' && e.atkState.lunge && !e.atkState.parried) {
-        const l = a.lunge * Math.exp(-5 * e.t);
-        e.x += ux * l * dt; e.y += uy * l * dt * 0.8;
+        if (e.kind === 'nekomata') {
+          // True pounce: the full lunge distance is covered across the strike.
+          const dur = Math.max(0.08, a.strike || 0.1);
+          const z = Math.max(0.01, 1 - Math.exp(-5 * dur));
+          const curD = a.lunge * (1 - Math.exp(-5 * Math.min(dur, e.t))) / z;
+          const prevD = a.lunge * (1 - Math.exp(-5 * Math.max(0, e.t - dt))) / z;
+          const stepD = Math.max(0, curD - prevD);
+          e.x += ux * stepD; e.y += uy * stepD * 0.8;
+          clampFloor(e);
+        } else {
+          const l = a.lunge * Math.exp(-5 * e.t);
+          e.x += ux * l * dt; e.y += uy * l * dt * 0.8;
+        }
       }
       if (e.t >= (a.strike > 0 ? a.strike : 0.12)) {
         e.state = 'recover'; e.t = 0;
@@ -1763,7 +1774,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       else { mx = -uy * 0.35 * (e.face || 1); my = ux * 0.35; }
       if (e.kind === 'chochin' && d < 70) { mx = -ux; my = -uy; }
     } else {
-      const want = a.type === 'slam' ? 120 : (a.type === 'charge' ? 150 : 52);
+      const want = a.type === 'slam' ? 120 : (a.type === 'charge' ? 150 : (e.kind === 'nekomata' ? 84 : 52));
       if (d > want) { mx = ux; my = uy; }
       else if (d < want * 0.6) { mx = -ux * 0.5; my = -uy * 0.5; }
     }
@@ -1788,7 +1799,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       if (a.type === 'slam') inRange = d < 190;
       else if (a.type === 'charge') inRange = d < 235 && d > 30;
       else if (a.type === 'proj') inRange = d < 320;
-      else inRange = d < 128;
+      else inRange = d < (e.kind === 'nekomata' ? 92 : 128);
       if (inRange && enemyToken(e)) startEnemyWindup(e);
     }
   }
@@ -2032,10 +2043,11 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       b.busy = 1.12 * speedUp; b.cd = 0.35 * speedUp;
       bossCall(b, 'charge', 'BELL CHARGE', PAL.verm4);
       const len = Math.min(196, aim.d + 60);
-      const ux = aim.dx, uy = aim.dy;
-      telegraphLine(b, ux, uy, len, 86, 0.58 * speedUp, 'gold', () => {
+      const dA = clampToStageFloor(game.bgId, b.x + aim.dx * len, b.y + aim.dy * len, b.r);
+      const cdA = Math.hypot(dA.x - b.x, dA.y - b.y) || 1;
+      const ux = (dA.x - b.x) / cdA, uy = (dA.y - b.y) / cdA;
+      telegraphLine(b, ux, uy, cdA, 86, 0.58 * speedUp, 'gold', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
-        const dA = clampToStageFloor(game.bgId, b.x + ux * len, b.y + uy * len, b.r);
         b.dashToX = dA.x; b.dashToY = dA.y;
         b.dashT = 0.22; b.dashDur = 0.22; b.dashHit = false; b.dashTrailT = 0;
         game.audio.sfx('dash');
@@ -2082,7 +2094,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const waveW = Math.round((12 + 14) * 2);
       for (const off of offsets) {
         const ang = base + off;
-        const vx = Math.cos(ang) * 240, vy = Math.sin(ang) * 240 * 0.75;
+        const vx = Math.cos(ang) * 240, vy = Math.sin(ang) * 240;
         const mag = Math.hypot(vx, vy) || 1;
         const sx = b.x + Math.cos(ang) * 18, sy = b.y + Math.sin(ang) * 18;
         addTelegraph({ shape: 'line', x: sx, y: sy, ax: vx / mag, ay: vy / mag, len: 300, width: waveW, dur, style: 'ink', onFire: () => {
@@ -2121,12 +2133,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const d = Math.hypot(dx, dy) || 1;
       const ux = dx / d, uy = dy / d;
       const len = Math.min(310, d + 40);
-      telegraphLine(b, ux, uy, len, 86, 0.72 * speedUp, 'ink', () => {
+      const dB = clampToStageFloor(game.bgId, b.x + ux * len, b.y + uy * len, b.r);
+      const cdB = Math.hypot(dB.x - b.x, dB.y - b.y) || 1;
+      const bux = (dB.x - b.x) / cdB, buy = (dB.y - b.y) / cdB;
+      telegraphLine(b, bux, buy, cdB, 86, 0.72 * speedUp, 'ink', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
-        const dB = clampToStageFloor(game.bgId, b.x + ux * len, b.y + uy * len, b.r);
         b.dashToX = dB.x; b.dashToY = dB.y;
         b.dashT = 0.24; b.dashDur = 0.24; b.dashHit = false; b.dashTrailT = 0;
-        slashFx(b.x, b.y, ux, uy, len, 1.2, PAL.fox3, PAL.steel4, 0.24, 4);
+        slashFx(b.x, b.y, bux, buy, cdB, 1.2, PAL.fox3, PAL.steel4, 0.24, 4);
         game.audio.sfx('heavy');
         // Ink puddle where it lands; phase 2 adds a floor shock ring.
         later(0.24, () => {
@@ -2147,7 +2161,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const featherW = Math.round((7 + 14) * 2);
       for (let i = 0; i < 5; i++) {
         const ang = base + (i - 2) * 0.2;
-        const vx = Math.cos(ang) * 290, vy = Math.sin(ang) * 290 * 0.72;
+        const vx = Math.cos(ang) * 290, vy = Math.sin(ang) * 290;
         const mag = Math.hypot(vx, vy) || 1;
         const sx = b.x + Math.cos(ang) * 16, sy = b.y + Math.sin(ang) * 16;
         addTelegraph({ shape: 'line', x: sx, y: sy, ax: vx / mag, ay: vy / mag, len: 300, width: featherW, dur, style: 'ink', onFire: () => {
@@ -2163,7 +2177,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           b.busy = Math.max(b.busy, 0.62);
           for (let i = 0; i < 5; i++) {
             const ang = ang2 + (i - 2 + 0.5) * 0.2;
-            const vx = Math.cos(ang) * 300, vy = Math.sin(ang) * 300 * 0.72;
+            const vx = Math.cos(ang) * 300, vy = Math.sin(ang) * 300;
             const mag = Math.hypot(vx, vy) || 1;
             const sx = b.x + Math.cos(ang) * 16, sy = b.y + Math.sin(ang) * 16;
             addTelegraph({ shape: 'line', x: sx, y: sy, ax: vx / mag, ay: vy / mag, len: 300, width: featherW, dur, style: 'ink', onFire: () => {
@@ -2207,7 +2221,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         const base = Math.atan2(p.y - b.y, p.x - b.x);
         for (const off of [-0.3, 0, 0.3]) {
           const ang = base + off;
-          spawnProj({ x: b.x + Math.cos(ang) * 18, y: b.y + Math.sin(ang) * 10 - 12, vx: Math.cos(ang) * 280, vy: Math.sin(ang) * 280 * 0.72, r: 8, dmg: 1, team: 'enemy', kind: 'blade', color: PAL.petal3 });
+          spawnProj({ x: b.x + Math.cos(ang) * 18, y: b.y + Math.sin(ang) * 10 - 12, vx: Math.cos(ang) * 280, vy: Math.sin(ang) * 280, r: 8, dmg: 1, team: 'enemy', kind: 'blade', color: PAL.petal3 });
         }
         game.audio.sfx('swing2');
         ringFx(b.x, b.y - 20, 16, 56, PAL.petal3, 0.25, 2, 0.7);
@@ -2232,12 +2246,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       bossCall(b, 'dash', P2 ? 'MIRROR DASH' : 'SHADE DASH', P2 ? PAL.verm4 : PAL.petal3);
       const ux = aim.dx, uy = aim.dy;
       const len = Math.min(206, aim.d + 70);
-      telegraphLine(b, ux, uy, len, 76, 0.5 * speedUp, 'danger', () => {
+      const dC = clampToStageFloor(game.bgId, b.x + ux * len, b.y + uy * len, b.r);
+      const cdC = Math.hypot(dC.x - b.x, dC.y - b.y) || 1;
+      const tux = (dC.x - b.x) / cdC, tuy = (dC.y - b.y) / cdC;
+      telegraphLine(b, tux, tuy, cdC, 76, 0.5 * speedUp, 'danger', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
-        const dC = clampToStageFloor(game.bgId, b.x + ux * len, b.y + uy * len, b.r);
         b.dashToX = dC.x; b.dashToY = dC.y;
         b.dashT = 0.2; b.dashDur = 0.2; b.dashHit = false; b.dashTrailT = 0;
-        slashFx(b.x, b.y - 4, ux, uy, len, 1.2, PAL.petal3, PAL.paper, 0.22, 4);
+        slashFx(b.x, b.y - 4, tux, tuy, cdC, 1.2, PAL.petal3, PAL.paper, 0.22, 4);
         game.audio.sfx('swing2');
         if (P2) {
           later(0.24, () => {
@@ -2350,6 +2366,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       return 'blocked';
     }
 
+    // A broken guard takes +30% damage for the duration of the BREAK stun.
+    if ((b.stunT || 0) > 0 && !opts.dot) dmg = Math.max(1, Math.round(dmg * 1.3));
     b.hp -= dmg;
     if (!opts.dot) {
       b.hitFlash = 0.12;
@@ -2382,11 +2400,11 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     // Boss poise: sustained heavy/crit pressure breaks the guardian's guard
     // for a real punish window (no damage-over-time credit).
     if (!opts.dot && b.hp > 0 && b.state !== 'transition' && b.invuln <= 0 && (b.stunT || 0) <= 0) {
-      b.poise = (b.poise || 0) + (opts.crit ? 12 : opts.heavy ? 8 : 4);
-      if (b.poise >= (b.poiseMax || 130)) {
+      b.poise = (b.poise || 0) + (opts.crit ? 14 : opts.heavy ? 10 : 2);
+      if (b.poise >= (b.poiseMax || 170)) {
         b.poise = 0;
-        b.stunT = Math.max(b.stunT || 0, 1.25);
-        b.busy = Math.max(b.busy || 0, 1.25);
+        b.stunT = Math.max(b.stunT || 0, 1.5);
+        b.busy = Math.max(b.busy || 0, 1.5);
         b.cd = Math.max(b.cd || 0, 0.85);
         b.stance = 0; b.dashT = 0;
         // Breaking the guard cancels every boss-owned hazard already in play.
@@ -2394,7 +2412,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         if (game.ringsV) game.ringsV.length = 0;
         if (game.projectiles && game.projectiles.filter) game.projectiles = game.projectiles.filter((pr) => pr.team === 'player');
         if (game.zones && game.zones.filter) game.zones = game.zones.filter((z) => z.team === 'player');
-        game.breakT = 1.15;
+        game.breakT = 1.35;
         ringFx(b.x, b.y - 22, 14, 90, PAL.amber4, 0.34, 4, 0.62);
         burst(b.x, b.y - 28, { n: 18, kind: 'spark', cols: [PAL.amber4, PAL.paper, PAL.steel3], speed: 240, dur: 0.45, vz: 70 });
         game.hitstop = Math.max(game.hitstop, 0.08);
@@ -3524,7 +3542,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (game.boss && game.boss.dead) {
       if (game.awaitingClear && game.clearedT === 0) {
         game.clearedT = 0.0001;
-        settleClear(0);
+        settleClear(1);
       }
       if (game.boss.deathT > 3) game.boss = null;
     } else if (game.boss && game.awaitingClear && game.clearedT === 0) {

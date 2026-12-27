@@ -143,7 +143,7 @@ export const ENEMIES = {
   nekomata: {
     name: 'Nekomata', spr: 'nekomata', hp: 34, r: 12, speed: 152, poise: 2, shadow: 13,
     melee: true, weight: 0.8,
-    atk: { type: 'melee', windup: 0.34, strike: 0.1, recover: 0.36, range: 64, arc: 0.95, dmg: 1, kb: 150, lunge: 150, cd: [0.65, 1.05] },
+    atk: { type: 'melee', windup: 0.34, strike: 0.1, recover: 0.36, range: 78, arc: 0.95, dmg: 1, kb: 150, lunge: 150, cd: [0.65, 1.05] },
   },
   tengu: {
     name: 'Tengu Gale', spr: 'tengu', open: 'tengu_open', hp: 52, r: 13, speed: 88, poise: 2, shadow: 14,

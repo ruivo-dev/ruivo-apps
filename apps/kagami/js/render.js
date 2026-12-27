@@ -1499,6 +1499,8 @@ function drawHud(ctx, game) {
     drawText(ctx, `MOON ${p.bloomT.toFixed(1)}`, bx + bw + 8, by - 3, { size: 1, color: PAL.petal3, shadow: PAL.ink0 });
   } else if (p.bloom >= 100) {
     drawText(ctx, 'MOONRISE', bx + bw + 8, by - 3, { size: 1, color: PAL.petal4, shadow: PAL.ink0 });
+  } else {
+    drawText(ctx, 'MOONRISE', bx + bw + 8, by - 3, { size: 1, color: PAL.steel1, shadow: PAL.ink0 });
   }
 
   // Compact style chip (top-right): rank block + word + bar.
@@ -1611,11 +1613,19 @@ function drawHud(ctx, game) {
   // First-run onboarding prompts (small, floor-safe plate near bottom center)
   if (game.stageIndex === 0 && game.tutorialT > 0 && !game.stageIntro) {
     const msg = game.tutorialT > 9 ? 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE'
-      : game.tutorialT > 5 ? 'Q CAST · SPACE DASH · L PARRY GOLD TELLS'
-      : 'F FORM · M MAP · RED × = DODGE ONLY · WALK INTO GATES';
+      : game.tutorialT > 5 ? 'Q CAST · SPACE DASH · L PARRY GOLD RING'
+      : 'F FORM · M MAP · RED × = DODGE ONLY';
     const tw = textWidth(msg, 1) + 20;
-    inkPlate(ctx, Math.round(W / 2 - tw / 2), 333, tw, 18, PAL.steel2);
-    drawText(ctx, msg, W / 2, 338, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
+    inkPlate(ctx, Math.round(W / 2 - tw / 2), 284, tw, 18, PAL.steel2);
+    drawText(ctx, msg, W / 2, 289, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
+  }
+  // Arena wave progress (top centre, clear of boss bar/HUD corners).
+  if (game.kind === 'arena' && game.waves && game.waves.length && !game.boss) {
+    const wv = clamp(Math.max(1, game.waveIndex), 1, game.waves.length);
+    const wtxt = game.awaitingClear || game.clearPhase === 'gates' ? 'ROOM CLEAR' : `WAVE ${wv} / ${game.waves.length}`;
+    const ww = textWidth(wtxt, 1) + 20;
+    inkPlate(ctx, Math.round(W / 2 - ww / 2), 6, ww, 17, PAL.amber3);
+    drawText(ctx, wtxt, W / 2, 10, { size: 1, color: PAL.amber4, shadow: PAL.ink0, align: 'center' });
   }
 
   if (game.toast && game.toast.t > 0) {
@@ -1649,7 +1659,7 @@ function drawHud(ctx, game) {
       drawText(ctx, 'GUARD', x - 38, gy + 1, { size: 1, color: b.stunT > 0 ? PAL.amber4 : PAL.steel2 });
       ctx.fillStyle = 'rgba(8,13,26,0.92)'; ctx.fillRect(x - 1, gy - 1, w + 2, 8);
       ctx.fillStyle = PAL.night3; ctx.fillRect(x, gy, w, 6);
-      const pr = clamp((b.poise || 0) / (b.poiseMax || 130), 0, 1);
+      const pr = clamp((b.poise || 0) / (b.poiseMax || 170), 0, 1);
       ctx.fillStyle = b.stunT > 0 ? PAL.paper : PAL.amber3;
       ctx.fillRect(x, gy, Math.round(w * pr), 6);
       ctx.fillStyle = 'rgba(7,10,20,0.75)';
@@ -2137,7 +2147,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.3  ·  CLARITY', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.4  ·  TRUE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -2391,6 +2401,15 @@ function drawHub(ctx, game) {
   drawKeeper();
   for (const st of stations) if (st.y + 24 >= h.y) drawHubStation(ctx, game, st, h, t);
   // Opaque interact prompt plate, anchored above the help bar and never over the actor.
+  if (!h.near && !h.msg) {
+    const hint = 'WALK TO DESCENT · ENTER TO BEGIN';
+    const hw2 = textWidth(hint, 1) + 30;
+    const hx = Math.round(W / 2 - hw2 / 2), hy = H - 52;
+    ctx.fillStyle = 'rgba(8,13,26,0.92)'; ctx.fillRect(hx - 2, hy - 2, hw2 + 4, 21);
+    ctx.fillStyle = PAL.ink0; ctx.fillRect(hx, hy, hw2, 17);
+    ctx.fillStyle = PAL.steel2; ctx.fillRect(hx, hy, hw2, 2); ctx.fillRect(hx, hy + 15, hw2, 2);
+    drawText(ctx, hint, W / 2, hy + 5, { size: 1, color: PAL.steel3, align: 'center' });
+  }
   if (h.near && !h.msg) {
     const pmap = { gate: 'BEGIN RUN', mirror: 'OPEN MIRROR', arsenal: 'CHANGE BLADE', kiku: 'TALK TO KIKU' };
     const ptxt = `ENTER  ·  ${pmap[h.near.id] || h.near.label}`;
@@ -2861,10 +2880,12 @@ function drawMapOverlay(ctx, game) {
     info = si.kind === 'boss' ? `GUARDIAN · ${BOSSES[si.region.boss].name}` : `COURT · ${si.region.name}`;
   }
   ctx.fillStyle = PAL.steel0; ctx.fillRect(px + 24, py + 224, pw - 48, 1);
-  drawText(ctx, info, W / 2, py + 232, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
-  drawText(ctx, 'WASD MOVE · J ATTACK · K CLEAVE · Q CAST · L PARRY · SPACE DASH', W / 2, py + 252, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'F FORM · 1-3 ARTS · ENTER / WALK INTO GATES · M / ESC CLOSE', W / 2, py + 266, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'STAND IN A GATE TO CHOOSE YOUR REWARD', W / 2, py + 284, { size: 1, color: PAL.steel1, align: 'center' });
+  const infoLines = wrapLines(info, pw - 48, 1).slice(0, 2);
+  for (let i = 0; i < infoLines.length; i++) drawText(ctx, infoLines[i], W / 2, py + 231 + i * 11, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
+  const ctlY = infoLines.length > 1 ? py + 258 : py + 248;
+  drawText(ctx, 'WASD MOVE · J ATTACK · K CLEAVE · Q CAST · L PARRY · SPACE DASH', W / 2, ctlY, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'F FORM · 1-3 ARTS · ENTER / WALK INTO GATES · M / ESC CLOSE', W / 2, ctlY + 14, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'STAND IN A GATE TO CHOOSE YOUR REWARD', W / 2, ctlY + 30, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
 function drawPlay(ctx, game) {

@@ -1109,7 +1109,7 @@ try {
     __game.press('confirm'); __step(3);
     return { items, scene: g.scene, stage: g.stageIndex, skillCount: g.progress.skills.length, lvCount: Object.keys(g.progress.lv).length, savedStage: g.save && g.save.stage, hp: g.player && g.player.hp };
   });
-  assert('reload offers Continue and resumes the saved stage with carry HP', s.items[0] === 'continue' && s.scene === 'play' && s.stage === 2 && s.skillCount + s.lvCount > 0 && s.hp === 5, JSON.stringify(s));
+  assert('reload offers Continue and resumes the saved stage with carry HP (boss clear +1)', s.items[0] === 'continue' && s.scene === 'play' && s.stage === 2 && s.skillCount + s.lvCount > 0 && s.hp === 6, JSON.stringify(s));
   await E(() => { __step(50); });
 
   // 6. Death ends the run: Moon shards bank, build resets, new run starts at stage 1
@@ -1514,6 +1514,44 @@ try {
     };
   });
   assert('7 yokai archetypes: Tengu Gale (3-way ranged) and Nekomata (fast pouncer) have multi-frame strips and wave placements', p71.kindsOk && Object.values(p71.frames).every((f) => f.idle >= 3 && f.windup >= 5 && f.strike >= 3) && p71.tenguWave >= 2 && p71.nekoWave >= 2, JSON.stringify(p71));
+
+  // 7h. 7.4 contracts: ranged aim in true space, Nekomata real pounce, BREAK 1.5s + 30% vuln
+  const p74 = await E(() => {
+    const g = __game.game;
+    // Chochin straight below the player must hit (no y-speed compression).
+    __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.projectiles.length = 0;
+    g.progress.skills = []; g.progress.lv = {};
+    let p = g.player; p.x = 300; p.y = 320; p.inv = 0; p.hp = p.maxHp; p.state = 'idle'; p.buf = {};
+    const ch = __game.debug.spawnEnemy('chochin', 300, 230); ch.rise = 0; ch.state = 'chase'; ch.cd = 0.01; ch.hp = 999; ch.maxHp = 999;
+    let shot = null, guard = 0;
+    for (let i = 0; i < 160 && !shot; i++) { __step(1); shot = g.projectiles.find((q) => q.kind === 'ember'); }
+    const shotVel = shot ? { vx: +shot.vx.toFixed(1), vy: +shot.vy.toFixed(1), sp: +Math.hypot(shot.vx, shot.vy).toFixed(1) } : null;
+    let hitByShot = false;
+    for (let i = 0; i < 120 && !hitByShot; i++) { __step(1); if (p.hp < p.maxHp) hitByShot = true; }
+    // Nekomata pounce covers real distance.
+    __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.projectiles.length = 0;
+    p = g.player; p.x = 300; p.y = 320; p.inv = 999; p.hp = p.maxHp; p.state = 'idle'; p.buf = {};
+    const nk = __game.debug.spawnEnemy('nekomata', 300, 236); nk.rise = 0; nk.state = 'chase'; nk.cd = 0.01; nk.hp = 999; nk.maxHp = 999;
+    let startX = 0, startY = 0, pounce = 0, struck = false;
+    for (let i = 0; i < 120; i++) {
+      __step(1);
+      if (nk.state === 'strike' && !struck) { struck = true; startX = nk.x; startY = nk.y; }
+      if (struck) { const dd = Math.hypot(nk.x - startX, nk.y - startY); if (dd > pounce) pounce = dd; if (nk.state !== 'strike') break; }
+    }
+    // Boss BREAK: 1.5s stun and +30% damage while broken.
+    __game.startStage(1); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.player.inv = 999;
+    const b = g.boss; b.invuln = 0; b.busy = 999; b.cd = 999;
+    for (let i = 0; i < 20 && !(g.breakT > 0); i++) __game.debug.damageBoss(b, 1, { unblockable: true, heavy: true });
+    const breakStun = +(b.stunT || 0);
+    const hp0 = b.hp;
+    __game.debug.damageBoss(b, 10, { unblockable: true });
+    const breakDmg = hp0 - b.hp;
+    __game.press('confirm'); __step(4);
+    return { shotVel, hitByShot, struck, pounce: +pounce.toFixed(1), breakStun, breakDmg, after: g.scene };
+  });
+  assert('ranged projectiles travel in true aim space (vertical Chochin shot hits)', p74.shotVel && p74.shotVel.sp > 190 && p74.shotVel.vy > 180 && p74.hitByShot, JSON.stringify(p74));
+  assert('Nekomata pounces real distance (>=70px) during strike', p74.struck && p74.pounce >= 70, JSON.stringify({ struck: p74.struck, pounce: p74.pounce }));
+  assert('BREAK stuns 1.5s and deals +30% damage while broken', p74.breakStun >= 1.4 && p74.breakStun <= 1.5 && p74.breakDmg === 13, JSON.stringify({ stun: p74.breakStun, dmg: p74.breakDmg }));
 
   // 8. Dialogue budget: exactly two conversation trees
   const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length }; });

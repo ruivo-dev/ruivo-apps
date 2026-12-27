@@ -41,6 +41,6 @@ body {
   padding: 24px;
 }
 #rotate-hint span { color: #9db4cc; font-size: 12px; font-weight: 400; }
-@media (orientation: portrait) and (max-width: 600px) {
+@media (orientation: portrait) {
   body.portrait #rotate-hint { display: flex; }
 }

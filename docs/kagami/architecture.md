@@ -626,3 +626,11 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 - game.js: addStyle no longer spawns floating rank text (HUD chip only).
 - enemies-art.js: richer tengu/nekomata drawings; content spawns moved;
   render scale nekomata 0.70. QA 108 checks; version v7.3/ART 73.
+
+
+## 7.4 True layer
+- game.js: full-speed enemy/boss projectile velocities; Nekomata normalized
+  lunge; dash telegraph clamped endpoints; poise 170/2-10-14, stun 1.5,
+  broken damage x1.3, breakT 1.35; boss settleClear(1). render.js: tutorial
+  y284/short copy, wave indicator, MOONRISE idle label, map info wrap, hub
+  idle hint; styles rotate overlay all portrait. QA 111 checks.

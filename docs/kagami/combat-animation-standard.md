@@ -409,3 +409,12 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   the boss plate; GUARD BROKEN banner is a compact strip under the plate;
   no duplicate rank text; break cancels hazards; hit flashes tint lightly.
 - QA 108/108.
+
+
+## 7.4 True pass
+- **Rule 62 — aim and telegraphs are exact in true space.** No hidden
+  projectile Y-compression; Nekomata covers its advertised 150px pounce;
+  boss dash lines end at the clamped floor endpoint.
+- **Rule 63 — BREAK is a damage window.** Heavy/crit poise (170 threshold),
+  1.5s stun, +30% damage taken while broken; boss clears restore 1 petal.
+- QA 111/111.
