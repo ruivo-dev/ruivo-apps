@@ -85,7 +85,12 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   // Device detection picks low/mid/high; ?quality=low|mid|high overrides it.
   // "high" is the desktop baseline and renders exactly as before.
   const qualityParam = new URLSearchParams(window.location.search);
-  const qualityOverride = qualityFromSearch(window.location.search);
+  // LD-069: the pause/settings menu persists a quality choice; ?quality= still
+  // wins so QA links and the screenshot harness stay deterministic.
+  const savedSettingsBoot = window.__lumenSettings ? window.__lumenSettings.get() : null;
+  const qualityOverride = qualityFromSearch(window.location.search)
+    || (savedSettingsBoot && savedSettingsBoot.quality && savedSettingsBoot.quality !== "auto"
+      ? savedSettingsBoot.quality : null);
   const qualityTier = qualityOverride || detectQualityTier(detectEnvironment());
   const QUALITY = QUALITY_PRESETS[qualityTier];
   document.body.dataset.quality = qualityTier;
@@ -688,7 +693,8 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     // boostAmount now tracks actual speed (0 at rest, ~0.37 at normal top
     // speed, ~1 at full boost); only show streaks past the cruise band.
     const fx = clamp((boost - 0.42) / 0.58, 0, 1);
-    speedLineMat.opacity = fx * 0.32;
+    const reduced = document.body.classList.contains("reduce-motion");
+    speedLineMat.opacity = fx * 0.32 * (reduced ? 0.3 : 1);
     speedLines.visible = fx > 0.02;
     if (!speedLines.visible) return;
     speedLineMat.color.copy(curAccent).lerp(curOrb, 0.35);
@@ -4023,14 +4029,14 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     camera.updateProjectionMatrix();
   }
 
-  function startDrift() {
+  function startDrift(options) {
     if (started) return;
     started = true;
     document.body.classList.add("playing");
     intro.classList.add("is-hidden");
     // Hand the camera over from the establishing vista: remember where it was
     // and glide into the chase rig over CAMERA.introBlendSeconds.
-    if (introCam.exit <= 0) {
+    if (!(options && options.skipBlend) && introCam.exit <= 0) {
       introCam.fromPos.copy(introCam.pos);
       introCam.fromLook.copy(introCam.look);
       introCam.fromFov = introCam.fov;
@@ -4472,29 +4478,32 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     camera.position.set(camX, camY, camZ);
     gustShake = Math.max(0, gustShake - dt * 1.25);
     corridorPush = Math.max(0, corridorPush - dt * 1.4);
-    const shake = pulse * pulse * (started ? 1 : 0.35) * CAMERA.shake;
-    const gustAmp = gustShake * gustShake * 0.2 + corridorPush * 0.03;
+    const reducedMotion = document.body.classList.contains("reduce-motion");
+    const shakeSetting = clamp(Number(document.body.dataset.shake) / 100, 0, 1);
+    const motionAmp = reducedMotion ? 0 : shakeSetting;
+    const shake = pulse * pulse * (started ? 1 : 0.35) * CAMERA.shake * motionAmp;
+    const gustAmp = (gustShake * gustShake * 0.2 + corridorPush * 0.03) * motionAmp;
     if (shake > 0.001 || gustAmp > 0.001) {
       camera.position.x += Math.sin(time * 57) * 0.05 * shake + Math.sin(time * 71) * gustAmp;
       camera.position.y += Math.cos(time * 47) * 0.04 * shake + Math.cos(time * 63) * gustAmp * 0.8;
       camera.position.z += Math.sin(time * 59) * gustAmp * 0.5;
     }
-    const gustLook = gustShake > 0.001 ? gustShake * 0.35 : 0;
+    const gustLook = gustShake > 0.001 ? gustShake * motionAmp * 0.35 : 0;
     camera.lookAt(lookX + Math.sin(time * 53) * gustLook, lookY + Math.cos(time * 47) * gustLook * 0.6, lookZ);
-    camera.rotateZ(camRoll + Math.sin(time * 0.35) * CAMERA.idleSway + Math.sin(time * 67) * gustShake * 0.012);
+    camera.rotateZ(camRoll + (reducedMotion ? 0 : Math.sin(time * 0.35) * CAMERA.idleSway) + Math.sin(time * 67) * gustShake * 0.012 * motionAmp);
 
     // Speed-driven FOV (Judge 2 P0): boostAmount now follows actual speed +
     // boost only (never the wind sample), so a constant boost keeps a
-    // constant field of view across the valley.
+    // constant field of view across the valley. Reduced motion softens the kick.
     const baseFov = camera.aspect < 0.8 ? CAMERA.fovMobile : CAMERA.fovBase;
-    let targetFov = baseFov + boostAmount * CAMERA.fovBoost;
+    let targetFov = baseFov + boostAmount * CAMERA.fovBoost * (reducedMotion ? 0.25 : 1);
 
     if (!started) {
       // Curated establishing vista + gentle cinematic dolly behind the title.
       introPose(time, _introPos, _introLook);
       camera.position.copy(_introPos);
       camera.lookAt(_introLook);
-      camera.rotateZ(Math.sin(time * 0.13) * 0.012);
+      camera.rotateZ(reducedMotion ? 0 : Math.sin(time * 0.13) * 0.012);
       targetFov = camera.aspect < 0.8 ? CAMERA.fovIntroMobile : CAMERA.fovIntro;
       introCam.pos.copy(_introPos);
       introCam.look.copy(_introLook);
@@ -4542,6 +4551,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     meta.update(dt);
   }
 
+  let firstFramePainted = false;
   function animate(now) {
     requestAnimationFrame(animate);
     if (window.__lumenDebug && window.__lumenDebug.paused) return;
@@ -4557,6 +4567,13 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     if (photo.active) {
       speedLines.visible = false;
       photo.applyOrbit();
+      renderFrame();
+      return;
+    }
+    // LD-069: pause/settings sheet freezes the simulation and audio; keep
+    // presenting the frozen frame underneath the translucent sheet.
+    if (document.body.classList.contains("pause-open")) {
+      speedLines.visible = false;
       renderFrame();
       return;
     }
@@ -4610,6 +4627,12 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
 
     simulate(dt);
     renderFrame();
+    if (!firstFramePainted) {
+      firstFramePainted = true;
+      if (window.__lumenShell && typeof window.__lumenShell.hideVeil === "function") {
+        window.__lumenShell.hideVeil();
+      }
+    }
 
     if (stats) {
       stats.update(ts, () => ({
@@ -4660,6 +4683,68 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) online.flushSave({ keepalive: true }).catch(() => {});
   });
+  // LD-069: pause/settings sheet actions (pause.js dispatches lumen:action).
+  // Restart wipes this run's score/streak but keeps the journey save; quit
+  // returns to the title vista; replay re-arms first-flight onboarding.
+  function hideOnboardingCard() {
+    const card = document.getElementById("onboarding-hud");
+    if (card) card.classList.remove("is-show");
+  }
+  function restartRun() {
+    if (photo.active) photo.setActive(false);
+    controls.toggleLegend(false);
+    setAudioPanel(false);
+    meta.close();
+    hideOnboardingCard();
+    started = false;
+    introCam.exit = 0;
+    document.body.classList.remove("photo", "is-onboarding", "hangar-open", "onboarding-intro");
+    startDrift({ skipBlend: true });
+  }
+  function quitToTitle() {
+    if (photo.active) photo.setActive(false);
+    controls.toggleLegend(false);
+    setAudioPanel(false);
+    meta.close();
+    hideOnboardingCard();
+    started = false;
+    introCam.exit = 0;
+    clearTimeout(tipTimer);
+    tip.classList.add("is-hidden");
+    document.body.classList.remove("playing", "photo", "is-onboarding", "hangar-open", "onboarding-intro");
+    intro.classList.remove("is-hidden");
+    score = 0;
+    scoreEl.textContent = "0";
+    visitorCount = 0;
+    visitorEl.textContent = "0";
+    visitorChip.classList.remove("has", "pop");
+    visitorChip.style.removeProperty("--visitor-pulse");
+    if (audio) {
+      try { audio.ctx.suspend().catch(() => {}); } catch (err) { /* ignore */ }
+    }
+  }
+  window.addEventListener("lumen:action", (e) => {
+    const action = e.detail && e.detail.action;
+    if (action === "restart") {
+      e.preventDefault();
+      restartRun();
+    } else if (action === "quit") {
+      e.preventDefault();
+      quitToTitle();
+    } else if (action === "replay") {
+      e.preventDefault();
+      quitToTitle();
+      onboarding.replay();
+    }
+  });
+  window.addEventListener("lumen:pause", (e) => {
+    if (!audio) return;
+    try {
+      if (e.detail && e.detail.open) audio.ctx.suspend().catch(() => {});
+      else if (started && !photo.active) audio.ctx.resume().catch(() => {});
+    } catch (err) { /* ignore */ }
+  });
+
   startBtn.addEventListener("click", startDrift);
   animate();
 })();

@@ -354,12 +354,12 @@ function bridgeFloor(a, x, y, z) {
   const ly = (y - a.y) / p.sc;
   const deckTop = bridgeDeckAt(p.x) + 0.35;
   if (ly >= deckTop) return -Infinity;                    // above the parapet
-  // Piers and the two rib planes are solid from below up to the deck.
-  if (Math.abs(p.x) > 13.0) return a.y + p.sc * deckTop;
-  if (Math.abs(p.z) > 1.0) return a.y + p.sc * deckTop;
-  // Open under-deck window between the ribs.
   const under = bridgeDeckAt(p.x) - 0.85;
+  // The whole span is open underneath: flying the lane below the ribs passes
+  // cleanly instead of being teleported up to the deck when crossing a rib
+  // plane. Only a hull already brushing the underside is carried over it.
   if (ly + SHIP_HALF_H < under) return -Infinity;
+  if (Math.abs(p.x) > 13.0 || Math.abs(p.z) > 1.0) return a.y + p.sc * deckTop;
   return a.y + p.sc * deckTop;
 }
 
