@@ -218,6 +218,19 @@ export const ICONS = {
     api.set(7, 11, "b");
     api.set(9, 11, "b");
   },
+  triple: (api) => {
+    // Three pearls spreading in a fan.
+    api.disc(8, 3, 2, "w");
+    api.set(7, 2, "W");
+    line(api, 7, 6, 4, 10, "a");
+    line(api, 9, 6, 12, 10, "a");
+    api.disc(3, 12, 2, "b");
+    api.disc(8, 12, 2, "g");
+    api.disc(13, 12, 2, "b");
+    api.set(3, 11, "W");
+    api.set(8, 11, "G");
+    api.set(13, 11, "W");
+  },
   blast: (api) => {
     // Rising shock rings from an updraft.
     api.arc(8, 11, 5, "a", Math.PI * 1.08, Math.PI * 1.92);

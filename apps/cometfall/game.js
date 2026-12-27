@@ -8,7 +8,7 @@
 
 import { BOARD, BALL_R, PEG_COLORS, PEARL_CAP } from "./constants.js";
 import { generateStage, wardsLeft, mulberry32, seedFromString, bossPhaseFor, PEG_R } from "./stage.js";
-import { createBall, stepBall, updraft } from "./sim.js";
+import { createBall, stepBall, updraft, rollDropPlan, laneSpawns } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
 import { ANOMALIES } from "./anomalies.js";
 import { SLOT_JACKPOT_CHARGE, comboTier, jackpotBase, rollSlot, slotDud, slotPayText } from "./rewards.js";
@@ -57,6 +57,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     gateX: 0,
     gatePhase: 0,
     gateCatches: 0,
+    dropPlan: null,
     timeScale: 1,
     hitStop: 0,
     dropScore: 0,
@@ -267,6 +268,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       bestBeat: state.recordBeat,
       tier: comboTier(multNow())?.name ?? "",
       canNudge: state.mode === "drop" && state.nudges > 0,
+      dropCount: state.mode === "aim" || state.mode === "drop" ? state.dropPlan?.count ?? 1 : 1,
       anomaly: state.stage?.anomaly?.chip ?? "",
       build: buildList(),
       buildKey: [...state.owned.entries()].map(([id, n]) => `${id}${n}`).join(","),
@@ -376,6 +378,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.acc = 0;
     state.timeScale = 1;
     state.pendingBossBanner = null;
+    state.dropPlan = rollDropPlan(state.rng, state.mods, anomaly);
+    view.setDropPlan(state.dropPlan.lanes);
     view.setAiming(true);
     aim(state.aimX);
     const world = worldForStage(state.stageIndex);
@@ -395,7 +399,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function aim(x) {
     state.aimX = Math.max(BOARD.minX + 0.45, Math.min(BOARD.maxX - 0.45, x));
-    if (state.mode === "aim") view.setAim(state.aimX);
+    if (state.mode === "aim") {
+      if (state.dropPlan) view.setDropPlan(state.dropPlan.lanes);
+      view.setAim(state.aimX);
+    }
     if (state.tutorial && state.mode === "aim" && state.tutorialStep === 0) showTutorialStep(1);
   }
 
@@ -417,16 +424,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.jackpotAtDrop = state.jackpot;
     view.setAiming(false);
     state.comets = Math.max(0, state.comets - 1);
-    state.balls = [];
-    const split = state.rng() < state.mods.multiball;
-    const twin = split || Boolean(state.stage?.anomaly?.twin);
+    if (!state.dropPlan) state.dropPlan = rollDropPlan(state.rng, state.mods, state.stage?.anomaly);
     const r = BALL_R * state.mods.radius;
-    if (twin) {
-      state.balls.push(createBall(state.aimX - 0.26, BOARD.spawnY, { r, vx: -0.9, vy: -1.5 }));
-      state.balls.push(createBall(state.aimX + 0.26, BOARD.spawnY, { r, vx: 0.9, vy: -1.5 }));
-    } else {
-      state.balls.push(createBall(state.aimX, BOARD.spawnY, { r, vx: (state.rng() - 0.5) * 0.35, vy: -1.6 }));
-    }
+    // Spawn exactly the lanes shown in the aim preview.
+    state.balls = laneSpawns(state.aimX, state.dropPlan).map((s) => createBall(s.x, BOARD.spawnY, { r, vx: s.vx, vy: s.vy }));
     state.acc = 0;
     audio.drop();
     view.shake(0.03);
@@ -1037,6 +1038,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     const gained = state.score - state.dropScore;
     announceWin(gained);
     state.mode = "aim";
+    state.dropPlan = rollDropPlan(state.rng, state.mods, state.stage?.anomaly);
+    view.setDropPlan(state.dropPlan.lanes);
     view.setAiming(true);
     view.setAim(state.aimX);
     audio.setIntensity(0.15);

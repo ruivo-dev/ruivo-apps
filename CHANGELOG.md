@@ -882,6 +882,16 @@ exploits and loop bugs.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.35.0 — 2026-12-27
+
+- Exact drop preview: one ballistic lane per pearl (gravity, wall bounce,
+  first-peg cross and bounce hint), colour-coded lanes, a cradle showing 1/2/3
+  waiting pearls, and an X2/X3 badge beside the launcher. Twin Drops and
+  Split Bet draw two lanes; the preview always matches what launches.
+- New epic Triple Shot card: every drop launches 3 pearls in a fan and
+  overrides Twin Drops; preview shows all three lanes.
+- How to Play lane-preview copy and screen-reader drop-count status.
+
 ## Abyssfall 0.34.0 — 2026-12-27
 
 - Round 3 interactivity: Pip the Croupier one-drop wagers (tap PIP to

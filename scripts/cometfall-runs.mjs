@@ -122,9 +122,9 @@ for (const cfg of configs) {
     cf.ui.popup = noop;
     cf.ui.toast = noop;
     cf.ui.banner = noop;
-    const priority = ["heal","comet","ward","multiball","slots","blast","wardchain","secondwind","bombard","pairup","score","luck","jackpot","chain","magnet","radius","bounce","nudge","crit","echo","keep","prism","slow"];
+    const priority = ["heal","comet","ward","triple","multiball","slots","blast","wardchain","secondwind","bombard","pairup","score","luck","jackpot","chain","magnet","radius","bounce","nudge","crit","echo","keep","prism","slow"];
     const names = {
-      "House Heart":"heal","Double Down":"comet","Wardbreaker":"ward","Split Bet":"multiball","Sharp Suit":"score",
+      "House Heart":"heal","Double Down":"comet","Wardbreaker":"ward","Split Bet":"multiball","Triple Shot":"triple","Sharp Suit":"score",
       "Lucky Streak":"luck","Fat Stack":"jackpot","Chain Reaction":"chain","House Magnet":"magnet","Loaded Dice":"radius",
       "Rubber Check":"bounce","Quick Hands":"nudge","The Tell":"crit","Echo Chamber":"echo","Rain Check":"keep",
       "Long Odds":"prism","Slow Roll":"slow","Bombardier":"bombard","Second Wind":"secondwind","High Roller":"slots", "Updraft Blast":"blast","Ward Chain":"wardchain","Pair Up":"pairup",
