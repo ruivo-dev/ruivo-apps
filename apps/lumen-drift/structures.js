@@ -620,6 +620,91 @@ export function createStructures(THREE, deps) {
   beaconPoints.frustumCulled = false;
   group.add(beaconPoints);
 
+  // ---------- Volumetric sky beam (v0.42.0) ----------
+  // A soft additive cone shaft replacing the old hard translucent rectangle:
+  // fresnel-like view falloff dissolves the silhouette edges, noise streaks
+  // flow upward, a warm core column sits inside a cool halo, and the shaft
+  // fades smoothly out toward the sky. One instanced draw for every beacon.
+  const BEAM_BASE_Y = 13.3;
+  const BEAM_HEIGHT = 96;
+  const beamGeo = new THREE.CylinderGeometry(4.4, 0.5, BEAM_HEIGHT, 28, 20, true);
+  beamGeo.translate(0, BEAM_HEIGHT * 0.5, 0);
+  beamGeo.computeVertexNormals();
+  const beamMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uOrb: { value: orb },
+      uAccent: { value: accent },
+      uFogNear: fogNear,
+      uFogFar: fogFar,
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewDir;
+      varying float vFogDepth;
+      void main() {
+        #ifdef USE_INSTANCING
+          vec4 lp = instanceMatrix * vec4(position, 1.0);
+          vec3 ln = mat3(instanceMatrix) * normal;
+        #else
+          vec4 lp = vec4(position, 1.0);
+          vec3 ln = normal;
+        #endif
+        vec4 worldPos = modelMatrix * lp;
+        vec4 mv = viewMatrix * worldPos;
+        vFogDepth = -mv.z;
+        vNormalV = normalize(normalMatrix * ln);
+        vViewDir = normalize(-mv.xyz);
+        vUv = uv;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uOrb;
+      uniform vec3 uAccent;
+      uniform float uFogNear;
+      uniform float uFogFar;
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewDir;
+      varying float vFogDepth;
+      void main() {
+        float h = vUv.y;
+        // Radial falloff across the cone: bright where the surface faces the
+        // camera, fading to zero at the silhouette so no hard edge can show.
+        float edge = pow(abs(dot(normalize(vNormalV), normalize(vViewDir))), 2.3);
+        // Soft base fade, long upper fade into the sky.
+        float vfade = smoothstep(0.0, 0.045, h) * (1.0 - smoothstep(0.42, 0.98, h));
+        // Rising noise streaks: slow pulse plus two counter-flowing bands.
+        float n1 = sin(vUv.x * 37.7 + h * 26.0 - uTime * 1.35);
+        float n2 = sin(vUv.x * 19.1 - h * 13.0 + uTime * 0.7 + 1.7);
+        float streak = 0.62 + 0.22 * n1 * n2 + 0.16 * sin(vUv.x * 53.0 + h * 41.0 - uTime * 2.1);
+        float pulse = 0.86 + 0.14 * sin(uTime * 1.7 + h * 9.0);
+        // Warm core column in the middle of the cone, cool accent halo.
+        float core = pow(edge, 3.2) * (1.0 - smoothstep(0.0, 0.55, h));
+        float halo = edge * (1.0 - edge * 0.35);
+        float a = (halo * 0.42 + core * 0.5) * vfade * streak * pulse;
+        vec3 col = mix(uAccent * 0.55, uOrb, 0.55 + 0.45 * core);
+        col = mix(col, vec3(1.0, 0.95, 0.82), core * 0.45);
+        // Distance fade so far beams stay gentle.
+        a *= 1.0 - smoothstep(uFogNear + 30.0, uFogNear + 170.0, vFogDepth) * 0.6;
+        gl_FragColor = vec4(col * a * 1.75, a);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const beamMesh = new THREE.InstancedMesh(beamGeo, beamMat, MAX_BEACON_POINTS);
+  beamMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  beamMesh.frustumCulled = false;
+  beamMesh.count = 0;
+  beamMesh.name = "structures-beacon-beam";
+  group.add(beamMesh);
+
   // ---------- Palette (earthy natural base; patina, moss, warm wood) ----------
   const C = {
     stoneDark: new THREE.Color(0x6b5a4c),
@@ -1160,10 +1245,109 @@ export function createStructures(THREE, deps) {
       push(op, bell, { x: bx, y: 9.36, z: bz, rx: Math.PI, color: C.roof, tint: 0.35 });
     }
 
-    // Sky beam (narrow, low additive so it never blows out) + far sparkle.
-    push(gl, new THREE.CylinderGeometry(0.1, 0.34, 24.0, 6, 1, true), {
-      y: 25.5, color: new THREE.Color(0.2, 0.3, 0.26), pulse: 1, alt: 0.55,
-    });
+    // (The sky beam is the dedicated volumetric InstancedMesh in the group,
+    //  built once at module level; nothing rectangular is pushed here.)
+
+    // ---- Secondary craft pass: brass collars, petal inner ridges, arched
+    // window tracery, carved bands, hanging lanterns, cloth and moss. ----
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + 0.25;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      // brass collar around each petal root
+      sphere(op, 0.19, { x: ca * 0.95, y: 10.26, z: sa * 0.95, color: C.brass, tint: 0.4 });
+      push(op, new THREE.TorusGeometry(0.19, 0.045, 4, 10), {
+        x: ca * 1.42, y: 10.82, z: sa * 1.42, rx: Math.PI / 2 - 0.5, ry: -a, color: C.brass, tint: 0.35,
+      });
+      // raised inner ridge along the petal back
+      ribTube(op, [
+        new THREE.Vector3(ca * 0.9, 10.24, sa * 0.9),
+        new THREE.Vector3(ca * 1.72, 11.02, sa * 1.72),
+        new THREE.Vector3(ca * 2.34, 12.06, sa * 2.34),
+        new THREE.Vector3(ca * 2.7, 13.2, sa * 2.7),
+      ], 5, 3, (t) => 0.07 * (1 - t * 0.6) + 0.015, {
+        color: C.woodLight, light: C.bone, y0: 10.2, y1: 13.2, tint: 0.3,
+      });
+    }
+    // Four arched slit windows with stone tracery frames + carved lintels.
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const wx = ca * 1.12, wz = sa * 1.12;
+      const ry = Math.atan2(ca, sa);
+      push(op, new THREE.TorusGeometry(0.3, 0.065, 4, 10, Math.PI), {
+        x: wx, y: 10.02, z: wz, ry: ry, color: C.stoneLight, tint: 0.06,
+      });
+      box(op, 0.1, 0.94, 0.12, { x: ca * 1.19 + sa * 0.26, y: 9.55, z: sa * 1.19 - ca * 0.26, ry: ry, color: C.stoneWarm });
+      box(op, 0.1, 0.94, 0.12, { x: ca * 1.19 - sa * 0.26, y: 9.55, z: sa * 1.19 + ca * 0.26, ry: ry, color: C.stoneWarm });
+      box(op, 0.52, 0.12, 0.16, { x: wx, y: 9.0, z: wz, ry: ry, color: C.brass, tint: 0.3 });
+    }
+    // Mid-tower slit windows with carved stone surrounds on the river-facing arc.
+    for (let i = 0; i < 4; i++) {
+      const a = [0.35, 2.0, 3.7, 5.1][i];
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const ry = Math.atan2(ca, sa);
+      push(gl, new THREE.PlaneGeometry(0.24, 0.72), {
+        x: ca * 1.12, y: 6.15 + (i % 2) * 1.15, z: sa * 1.12, ry: ry,
+        color: C.glowWarm, pulse: 1, alt: 0.12,
+      });
+      push(op, new THREE.TorusGeometry(0.2, 0.05, 4, 8, Math.PI), {
+        x: ca * 1.1, y: 6.52 + (i % 2) * 1.15, z: sa * 1.1, ry: ry, color: C.stoneLight,
+      });
+      box(op, 0.12, 1.0, 0.12, { x: ca * 1.14 + sa * 0.17, y: 6.15 + (i % 2) * 1.15, z: sa * 1.14 - ca * 0.17, ry: ry, color: C.stoneWarm });
+      box(op, 0.12, 1.0, 0.12, { x: ca * 1.14 - sa * 0.17, y: 6.15 + (i % 2) * 1.15, z: sa * 1.14 + ca * 0.17, ry: ry, color: C.stoneWarm });
+      box(op, 0.44, 0.14, 0.18, { x: ca * 1.12, y: 5.6 + (i % 2) * 1.15, z: sa * 1.12, ry: ry, color: C.stoneLight });
+    }
+    // Carved band glyphs around the belly + patina medallions.
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU + 0.15;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      box(op, 0.2, 0.3, 0.14, {
+        x: ca * 1.42, y: 2.75 + (i % 2) * 0.22, z: sa * 1.42,
+        ry: Math.atan2(ca, sa), color: i % 3 === 0 ? C.brass : C.stoneDark, tint: i % 3 === 0 ? 0.35 : 0.1,
+      });
+    }
+    // Hanging rope lanterns from the crown petals (three warm lamps).
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + 0.9;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const lx = ca * 2.62, lz = sa * 2.62, ly = 12.5 - i * 0.35;
+      cyl(op, 0.024, 0.024, 2.1, 3, { x: lx, y: ly - 0.4, z: lz, color: C.inkWood });
+      sphere(gl, 0.17, { x: lx, y: ly - 1.5, z: lz, color: C.glowWarm, pulse: 1, alt: 0.18 });
+      push(op, new THREE.ConeGeometry(0.2, 0.24, 6), { x: lx, y: ly - 1.28, z: lz, color: C.brass, tint: 0.4 });
+      sphere(op, 0.06, { x: lx, y: ly - 1.72, z: lz, color: C.brass, tint: 0.4 });
+    }
+    // Hanging cloth banners from the gallery rim (asymmetric, wind-tattered).
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.3 + 0.2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const bx = ca * 1.25, bz = sa * 1.25;
+      const cloth = new THREE.PlaneGeometry(0.46, 1.5, 2, 4);
+      const cp = cloth.getAttribute("position");
+      for (let k = 0; k < cp.count; k++) {
+        const y = cp.getY(k);
+        const wave = Math.sin(y * 4.2 + i) * 0.09 * (0.5 - y / 1.5);
+        cp.setZ(k, wave);
+        cp.setX(k, cp.getX(k) * (1 - (0.5 - y / 1.5) * 0.35));
+      }
+      cloth.computeVertexNormals();
+      push(op, cloth, {
+        x: bx, y: 8.95 - i * 0.12, z: bz, ry: Math.atan2(ca, sa), color: i === 1 ? C.patina : C.banner, tint: 0.3,
+      });
+    }
+    // Moss cushions on tower ledges and root feet.
+    boulder(op, { x: 1.38, y: 4.82, z: 0.2, size: 0.36, seed: 8.1, sy: 0.35, moss: 1.0, color: C.moss, dark: C.mossDark, light: C.moss });
+    boulder(op, { x: -0.9, y: 6.9, z: 0.62, size: 0.32, seed: 9.2, sy: 0.35, moss: 1.0, color: C.moss, dark: C.mossDark, light: C.moss });
+    boulder(op, { x: 0.3, y: 2.42, z: -1.32, size: 0.34, seed: 10.4, sy: 0.35, moss: 1.0, color: C.moss, dark: C.mossDark, light: C.moss });
+    // Ladder/steps up the back of the plinth + small rail posts.
+    for (let k = 0; k < 4; k++) {
+      box(op, 0.9, 0.14, 0.34, { y: 0.5 + k * 0.36, z: 2.55 - k * 0.3, color: k % 2 ? C.stone : C.stoneLight });
+    }
+    for (let k = 0; k < 2; k++) {
+      const sx = k === 0 ? -0.52 : 0.52;
+      ribTube(op, [
+        new THREE.Vector3(sx, 0.6, 2.74), new THREE.Vector3(sx, 1.3, 2.42), new THREE.Vector3(sx, 2.0, 2.1),
+      ], 4, 4, 0.055, { color: C.root, light: C.rootLight, y0: 0.6, y1: 2.0 });
+    }
 
     // Moss drapes and hanging vines on the gallery + buttress.
     for (let i = 0; i < 3; i++) {
@@ -1218,14 +1402,16 @@ export function createStructures(THREE, deps) {
           color: C.root, light: C.rootLight, y0: -4.6, y1: -1.0, moss: 0.6,
         });
       }
-      // boulders packed around the trunk where it breaks the slope
-      const rockYs = [-0.35, -1.5];
+      // boulders packed around the trunk where it breaks the slope (hugging the
+      // trunk lower down so none hang in mid-air on the downhill side)
+      const rockYs = [-1.6, -3.1];
       for (let k = 0; k < 2; k++) {
         const a = T.seed * 2.0 + k * 2.4;
+        const rr = 0.78 + k * 0.15;
         boulder(op, {
-          x: T.x * 1.14 + Math.cos(a) * (0.95 + k * 0.35),
+          x: T.x * 1.2 + Math.cos(a) * rr,
           y: rockYs[k],
-          z: T.z * 1.14 + Math.sin(a) * (0.95 + k * 0.35),
+          z: T.z * 1.2 + Math.sin(a) * rr,
           size: 0.78 - k * 0.16, seed: T.seed * 3.0 + k * 1.7, moss: 0.7,
           color: k ? C.stoneWarm : C.stone, dark: C.stoneDark, light: C.stoneLight,
         });
@@ -1375,6 +1561,84 @@ export function createStructures(THREE, deps) {
     }
     boulder(op, { x: 0.4, y: 6.62, z: 0.2, size: 0.5, seed: 4.2, moss: 1.0, sy: 0.4, color: C.moss, dark: C.mossDark, light: C.moss });
     boulder(op, { x: -1.1, y: 6.52, z: 0.6, size: 0.4, seed: 5.5, moss: 1.0, sy: 0.45, color: C.moss, dark: C.mossDark, light: C.moss });
+
+    // ---- Secondary craft pass: layered pod construction ----
+    // Brass-rimmed round door with planked leaf and a lintel ring.
+    push(op, new THREE.TorusGeometry(0.5, 0.085, 5, 14), { y: 3.72, z: 2.12, color: C.brass, tint: 0.38 });
+    push(op, new THREE.TorusGeometry(0.58, 0.06, 4, 14), { y: 3.72, z: 2.08, color: C.stoneLight, tint: 0.08 });
+    for (let k = -2; k <= 2; k++) {
+      box(op, 0.15, 0.9 - Math.abs(k) * 0.12, 0.1, { x: k * 0.15, y: 3.7, z: 2.16 - Math.abs(k) * 0.03, color: k % 2 ? C.wood : C.woodDark });
+    }
+    // Two glowing portholes with brass rims on the river faces.
+    const portholes = [[-1.55, 4.72, 1.62, -0.75], [1.62, 5.1, 1.38, 0.85]];
+    for (let i = 0; i < portholes.length; i++) {
+      const p = portholes[i];
+      push(gl, new THREE.CircleGeometry(0.26, 12), { x: p[0], y: p[1], z: p[2], ry: p[3], color: C.glowWarm, pulse: 0, alt: 0.06 });
+      push(op, new THREE.TorusGeometry(0.3, 0.065, 5, 14), { x: p[0], y: p[1], z: p[2] + 0.02, ry: p[3], color: C.brass, tint: 0.38 });
+      push(op, new THREE.TorusGeometry(0.36, 0.05, 4, 14), { x: p[0], y: p[1], z: p[2] - 0.03, ry: p[3], color: C.woodDark });
+    }
+    // Woven thatch roof strips over the main parasol (radial ribs + fringe).
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * TAU + 0.12;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ribTube(op, [
+        new THREE.Vector3(ca * 0.35, 7.94, sa * 0.35),
+        new THREE.Vector3(ca * 1.7, 7.6, sa * 1.7),
+        new THREE.Vector3(ca * 3.38, 6.3, sa * 3.38),
+      ], 5, 3, (t) => 0.085 * (1 - t * 0.55), {
+        color: i % 2 ? C.roofDark : C.woodDark, light: C.woodLight, y0: 6.3, y1: 7.95, tint: 0.15,
+      });
+    }
+    push(op, new THREE.TorusGeometry(3.32, 0.13, 5, 22), { y: 6.28, rx: Math.PI / 2, color: C.woodLight, tint: 0.12 });
+    // Deck plank courses laid over the deck platform (visible gaps + thickness).
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * TAU;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      box(op, 2.62, 0.09, 0.42, {
+        x: ca * 1.74, y: 2.98, z: sa * 1.74, ry: -a + Math.PI / 2,
+        color: i % 3 === 0 ? C.woodDark : (i % 3 === 1 ? C.wood : C.woodLight), tint: 0.05,
+      });
+    }
+    // Ladder from the deck up to the pod door.
+    for (let k = -1; k <= 1; k += 2) {
+      ribTube(op, [
+        new THREE.Vector3(0.55 + k * 0.24, 2.98, 2.28),
+        new THREE.Vector3(0.55 + k * 0.24, 3.52, 2.02),
+        new THREE.Vector3(0.55 + k * 0.24, 3.96, 1.86),
+      ], 4, 4, 0.045, { color: C.woodDark, light: C.woodLight, y0: 2.9, y1: 4.0 });
+    }
+    for (let k = 0; k < 3; k++) {
+      box(op, 0.54, 0.07, 0.1, { x: 0.55, y: 3.18 + k * 0.28, z: 2.17 - k * 0.13, color: C.woodLight });
+    }
+    // Hanging brass lantern on a cord under the main eaves.
+    const lx = 1.35, lz = 2.75;
+    cyl(op, 0.022, 0.022, 1.1, 3, { x: lx, y: 6.62, z: lz, color: C.inkWood });
+    sphere(gl, 0.2, { x: lx, y: 5.98, z: lz, color: C.glowWarm, pulse: 0, alt: 0.2 });
+    push(op, new THREE.ConeGeometry(0.22, 0.26, 6), { x: lx, y: 6.2, z: lz, color: C.brass, tint: 0.4 });
+    cyl(op, 0.15, 0.18, 0.1, 6, { x: lx, y: 5.78, z: lz, color: C.brass, tint: 0.35 });
+    // Rope wraps and vine curtains off the deck rim + rail rope on posts.
+    for (let i = 0; i < 4; i++) {
+      const a = 0.42 + i * 0.42;
+      box(op, 0.1, 0.95, 0.1, { x: Math.cos(a) * 3.1, y: 3.36, z: Math.sin(a) * 3.1, color: C.woodDark });
+      sphere(op, 0.085, { x: Math.cos(a) * 3.1, y: 3.86, z: Math.sin(a) * 3.1, color: C.brass, tint: 0.35 });
+    }
+    ribTube(op, [
+      new THREE.Vector3(Math.cos(0.45) * 3.14, 3.42, Math.sin(0.45) * 3.14),
+      new THREE.Vector3(Math.cos(1.05) * 3.18, 3.48, Math.sin(1.05) * 3.18),
+      new THREE.Vector3(Math.cos(1.72) * 3.14, 3.4, Math.sin(1.72) * 3.14),
+    ], 4, 3, 0.04, { color: C.woodLight, light: C.woodLight, y0: 3.3, y1: 3.6 });
+    // Root collars / braces below the deck rim (joinery between trunks + deck).
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + 0.3;
+      ribTube(op, [
+        new THREE.Vector3(Math.cos(a) * 2.2, 1.0, Math.sin(a) * 2.2),
+        new THREE.Vector3(Math.cos(a + 0.1) * 2.9, 1.8, Math.sin(a + 0.1) * 2.9),
+        new THREE.Vector3(Math.cos(a) * 3.2, 2.36, Math.sin(a) * 3.2),
+      ], 4, 4, (t) => 0.16 * (1 - t * 0.4), { color: C.root, light: C.rootLight, y0: 1.0, y1: 2.4, moss: 0.3 });
+    }
+    // Moss cushions on the thatch.
+    boulder(op, { x: 1.6, y: 7.36, z: -1.2, size: 0.42, seed: 12.1, sy: 0.4, moss: 1.0, color: C.moss, dark: C.mossDark, light: C.moss });
+    boulder(op, { x: -1.9, y: 7.1, z: 1.0, size: 0.36, seed: 13.3, sy: 0.4, moss: 1.0, color: C.moss, dark: C.mossDark, light: C.moss });
 
     return { opaque: op, glow: gl, beacon: null };
   }
@@ -1542,6 +1806,139 @@ export function createStructures(THREE, deps) {
       });
     }
 
+    // ---- Secondary craft pass: arch voussoirs, deck joinery, rails & lamps ----
+    // Segmented rib collars along each main rib (reads as fitted stone rings).
+    for (let side = -1; side <= 1; side += 2) {
+      const zr = side * 1.35;
+      const pts = [
+        new THREE.Vector3(-HALF, -3.4, zr * 1.12),
+        new THREE.Vector3(-HALF + 0.3, 1.6, zr),
+        new THREE.Vector3(-11.2, 6.4, zr),
+        new THREE.Vector3(-6.4, 9.9, zr * 0.96),
+        new THREE.Vector3(0, 10.62, zr * 0.92),
+        new THREE.Vector3(6.4, 9.9, zr * 0.96),
+        new THREE.Vector3(11.2, 6.4, zr),
+        new THREE.Vector3(HALF - 0.3, 1.6, zr),
+        new THREE.Vector3(HALF, -3.4, zr * 1.12),
+      ];
+      const curve = new THREE.CatmullRomCurve3(pts);
+      for (let k = 1; k <= 11; k++) {
+        const t = k / 12;
+        const p = curve.getPointAt(t);
+        const tan = curve.getTangentAt(t);
+        const rad = 0.36 + 0.28 * Math.pow(Math.abs(t * 2 - 1), 1.7);
+        const rz = -Math.atan2(tan.x, tan.y);
+        const rx = Math.atan2(tan.z, Math.hypot(tan.x, tan.y));
+        // Collar ring (short thick drum aligned with the rib tangent).
+        push(op, new THREE.CylinderGeometry(rad + 0.055, rad + 0.055, 0.34, 8, 1, true), {
+          x: p.x, y: p.y, z: p.z, rz: rz, rx: rx,
+          color: k % 3 === 0 ? C.stoneLight : C.stoneWarm, tint: k % 3 === 0 ? 0.12 : 0.03,
+        });
+        if (k % 3 === 1) {
+          // Brass/patina clamp band at every third joint.
+          push(op, new THREE.TorusGeometry(rad + 0.07, 0.07, 4, 10), {
+            x: p.x, y: p.y, z: p.z, rx: Math.PI / 2, ry: Math.atan2(tan.x, tan.y),
+            color: C.brass, tint: 0.35,
+          });
+        }
+      }
+    }
+    // Keystone crest at the crown (both ribs) with a carved medallion.
+    for (let side = -1; side <= 1; side += 2) {
+      const kz = side * 1.25;
+      const ky = bridgeDeckAt(0) - 0.95;
+      push(op, new THREE.BoxGeometry(1.15, 1.25, 0.62), { y: ky, z: kz, rz: 0.02, color: C.stoneLight, tint: 0.08 });
+      push(op, new THREE.CylinderGeometry(0.3, 0.3, 0.2, 8), { x: 0, y: ky + 0.05, z: kz + side * 0.3, rx: Math.PI / 2, color: C.brass, tint: 0.38 });
+      push(op, new THREE.CylinderGeometry(0.15, 0.15, 0.24, 8), { x: 0, y: ky + 0.05, z: kz + side * 0.32, rx: Math.PI / 2, color: C.patina, tint: 0.3 });
+    }
+    // Deck plank courses: 3 longitudinal strips per slab bay with gaps + a
+    // broken/missing plank on the lower quarter and repair patches.
+    for (let i = 0; i < 22; i++) {
+      const x0 = -15 + (i / 22) * 30;
+      const x1 = -15 + ((i + 1) / 22) * 30;
+      const xm = (x0 + x1) * 0.5;
+      const y0 = bridgeDeckAt(x0), y1 = bridgeDeckAt(x1);
+      const ang = Math.atan2(y1 - y0, x1 - x0);
+      const broken = i === 5 || i === 16;
+      for (let row = -1; row <= 1; row++) {
+        if (broken && row === 1) continue; // missing plank: exposed gap
+        box(op, x1 - x0 - 0.07, 0.11, 1.02, {
+          x: xm + (broken && row === 0 ? 0.25 : 0), y: (y0 + y1) * 0.5 + 0.2, z: row * 1.1, rz: ang,
+          color: row === 0 ? C.wood : (row < 0 ? C.woodLight : C.stoneWarm), tint: 0.04,
+        });
+      }
+    }
+    // Deck edge fascia trim + hanging rope/plank repair patches.
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = 0; i < 5; i++) {
+        const px = -10 + i * 5;
+        const py = bridgeDeckAt(px);
+        box(op, 3.6, 0.16, 0.12, { x: px, y: py + 0.02, z: side * 1.78, color: C.stoneLight, tint: 0.1 });
+      }
+    }
+    // Rail posts: caps, second lower rope, cross braces, small hanging pennants.
+    for (let side = -1; side <= 1; side += 2) {
+      const zr = side * 1.78;
+      const lowPts = [];
+      for (let i = 0; i <= 12; i++) {
+        const px = -15 + i * 2.5;
+        const py = bridgeDeckAt(px);
+        lowPts.push(new THREE.Vector3(px, py + 0.62, zr));
+        if (i % 2 === 0 && i > 0 && i < 12) {
+          // diagonal brace from post back to deck
+          ribTube(op, [
+            new THREE.Vector3(px, py + 1.0, zr), new THREE.Vector3(px + 0.55, py + 0.26, zr - side * 0.28),
+          ], 2, 4, 0.05, { color: C.woodDark, light: C.wood, y0: py, y1: py + 1.1 });
+          if (i === 4 || i === 8) {
+            // cloth pennant hanging off the rail
+            const a = px;
+            const cloth = new THREE.PlaneGeometry(0.55, 0.8, 2, 3);
+            const cp = cloth.getAttribute("position");
+            for (let k = 0; k < cp.count; k++) {
+              cp.setZ(k, Math.sin(cp.getY(k) * 5.2 + i) * 0.07 * (0.4 - cp.getY(k) * 0.5));
+              cp.setX(k, cp.getX(k) * (1 - (0.4 - cp.getY(k)) * 0.3));
+            }
+            cloth.computeVertexNormals();
+            push(op, cloth, { x: a - 0.7, y: py + 0.7, z: zr + side * 0.04, ry: side > 0 ? 0 : Math.PI, color: side > 0 ? C.banner : C.patina, tint: 0.3 });
+          }
+        }
+      }
+      ribTube(op, lowPts, 12, 4, 0.05, { color: C.wood, light: C.woodLight, y0: 10.6, y1: 11.8, tint: 0.05 });
+    }
+    // Hanging lanterns under the crown + at both ends on rope cords.
+    for (let k = 0; k < 5; k++) {
+      const px = [-12.5, -6.2, 0, 6.2, 12.5][k];
+      const zz = k % 2 ? 1.5 : -1.5;
+      const py = bridgeDeckAt(px) - 0.62;
+      if (k === 2) continue; // crown shrine already carries the centerpiece
+      cyl(op, 0.028, 0.028, 0.55, 3, { x: px, y: py + 0.55, z: zz, color: C.inkWood });
+      push(op, new THREE.ConeGeometry(0.19, 0.26, 6), { x: px, y: py + 0.2, z: zz, color: C.brass, tint: 0.35 });
+      sphere(gl, 0.16, { x: px, y: py, z: zz, color: C.glowWarm, pulse: 0, alt: 0.2 });
+    }
+    // Moss curtains / vines along the ribs and under-deck.
+    for (let i = 0; i < 6; i++) {
+      const side = i % 2 ? 1 : -1;
+      const px = -9 + i * 3.6;
+      const py = bridgeDeckAt(px) - 0.35;
+      ribTube(op, [
+        new THREE.Vector3(px, py + 0.2, side * 1.86),
+        new THREE.Vector3(px + 0.25, py - 1.3, side * 1.94),
+        new THREE.Vector3(px - 0.15, py - 2.6 - (i % 3) * 0.5, side * 1.86),
+      ], 5, 3, (t) => 0.075 * (1 - t * 0.5) + 0.025, {
+        color: C.mossDark, light: C.moss, y0: py - 3.2, y1: py + 0.2,
+      });
+    }
+    // End pier stepped blocks + moss band + small step stones.
+    for (let side = -1; side <= 1; side += 2) {
+      const px = side * (HALF - 0.2);
+      box(op, 2.7, 0.5, 2.5, { x: px, y: -1.05, z: 0, color: C.stoneDark });
+      box(op, 2.2, 0.42, 2.1, { x: px, y: -0.62, z: 0, color: C.stoneWarm });
+      for (let s = -1; s <= 1; s += 2) {
+        box(op, 0.62, 0.3, 1.5, { x: px + s * 2.05, y: -1.25, z: 0, color: C.stone });
+        box(op, 0.62, 0.26, 1.5, { x: px + s * 2.45, y: -1.72, z: 0.1, color: C.stoneDark });
+      }
+    }
+
     return { opaque: op, glow: gl, beacon: null };
   }
 
@@ -1550,22 +1947,30 @@ export function createStructures(THREE, deps) {
     const gl = [];
 
     // Grounded rock apron mound with strata + boulders around the foot.
-    const apron = new THREE.CylinderGeometry(4.9, 8.2, 15.0, 11, 4, false);
-    apron.translate(0, -7.0, 0);
+    // Wide, deeply displaced craggy mound (replaces the old tall flat-sided
+    // slab): layered strata terraces, a mossy top rim and scree on the flanks.
+    const apron = new THREE.CylinderGeometry(5.6, 11.0, 13.5, 18, 6, false);
+    apron.translate(0, -6.3, 0);
     apron.userData.baseColor = C.stone;
     paintVerts(apron, (x, y, z, c) => {
       const ang = Math.atan2(z, x);
       c.copy(C.stoneDark).lerp(C.stoneWarm, 0.15 + Math.max(0, Math.min(1, (y + 5.0) / 5.6)) * 0.7);
-      c.multiplyScalar(0.8 + 0.22 * Math.abs(Math.sin(y * 1.35 + ang * 1.3)));
-      const topT = Math.max(0, Math.min(1, (y + 0.3) / 0.8));
-      c.lerp(C.moss, topT * 0.62 * (0.5 + 0.5 * Math.cos(ang * 2.4 + 0.7)));
-      c.lerp(C.stoneLight, Math.max(0, 1 - Math.abs(y + 0.1) * 2.0) * 0.25);
+      c.multiplyScalar(0.78 + 0.26 * Math.abs(Math.sin(y * 1.75 + ang * 1.3 + Math.sin(ang * 3.0) * 0.7)));
+      // sunlit strata highlights + green-brown patina near the top
+      const bandHi = Math.max(0, Math.sin(y * 2.6 + ang * 2.0));
+      c.lerp(C.stoneLight, bandHi * 0.22);
+      const topT = Math.max(0, Math.min(1, (y + 0.6) / 1.2));
+      c.lerp(C.moss, topT * 0.72 * (0.5 + 0.5 * Math.cos(ang * 2.4 + 0.7)));
+      c.lerp(C.stoneLight, Math.max(0, 1 - Math.abs(y + 0.1) * 2.0) * 0.22);
     });
     {
       const p = apron.getAttribute("position");
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-        const j = 1 + 0.1 * Math.sin(Math.atan2(z, x) * 4 + y * 0.6) + 0.05 * Math.cos(y * 1.6);
+        const ang = Math.atan2(z, x);
+        // stepped terraces: bulge outward at two heights for rock shelves
+        const shelf = 1 + 0.16 * Math.exp(-Math.pow((y + 2.4) / 1.1, 2)) + 0.12 * Math.exp(-Math.pow((y + 5.6) / 1.4, 2));
+        const j = shelf * (1 + 0.14 * Math.sin(ang * 3 + y * 0.5) + 0.09 * Math.cos(ang * 5 - y * 0.8) + 0.05 * Math.sin(ang * 8 + y * 1.3));
         p.setXYZ(i, x * j, y, z * j);
       }
       apron.computeVertexNormals();
@@ -1575,6 +1980,9 @@ export function createStructures(THREE, deps) {
       [4.6, 0.15, 1.2, 1.15, 1.1], [-4.4, 0.1, 2.2, 1.05, 1.8], [-4.9, 0.0, -1.6, 1.1, 2.5],
       [1.8, -0.1, -4.8, 1.0, 3.3], [3.6, 0.2, 3.8, 0.9, 4.1], [-2.6, 0.05, -4.6, 0.92, 5.2],
       [5.4, -0.9, -0.4, 0.9, 6.0], [-5.4, -0.8, 0.6, 0.88, 6.8],
+      [6.8, -1.9, 2.4, 1.15, 7.4], [-6.6, -2.0, -2.0, 1.2, 7.9], [5.8, -2.3, -3.6, 1.0, 8.3],
+      [-3.4, -2.1, -6.4, 1.1, 8.8], [2.2, -1.8, 6.4, 1.05, 9.2], [-6.9, -1.4, 3.4, 0.95, 9.6],
+      [8.2, -3.2, 0.2, 1.3, 10.1], [-7.8, -3.4, -1.2, 1.25, 10.5],
     ];
     for (let i = 0; i < apronRocks.length; i++) {
       const r = apronRocks[i];
@@ -1737,6 +2145,81 @@ export function createStructures(THREE, deps) {
       });
     }
 
+    // ---- Secondary craft pass: ribbed dome, patina bands, oculus, armillary ----
+    // Twelve additional meridian ribs over the shell (24 total with the six
+    // primary ribs' spacing), as flattened raised strips with patina tips.
+    for (let i = 0; i < 12; i++) {
+      const a = 0.55 + i * 0.28;
+      const pts = [];
+      for (let k = 0; k <= 5; k++) {
+        const phi = (k / 5) * Math.PI * 0.56;
+        const rr = Math.cos(phi) * domeR + 0.07;
+        const y = Math.sin(phi) * domeR * 1.14 + 0.86;
+        pts.push(new THREE.Vector3(-1.9 + Math.cos(a) * rr * Math.cos(0.9) + Math.sin(a) * rr * 0.86 * Math.sin(0.9), y, -0.9 - Math.cos(a) * rr * Math.sin(0.9) + Math.sin(a) * rr * 0.86 * Math.cos(0.9)));
+      }
+      ribTube(op, pts, 5, 4, (t) => 0.075 * (1 - t * 0.45) + 0.025, {
+        color: i % 4 === 0 ? C.patina : C.stoneDark, light: C.stoneLight, y0: 0.9, y1: 4.6, moss: i % 3 === 0 ? 0.5 : 0.2, tint: i % 4 === 0 ? 0.25 : 0.02,
+      });
+    }
+    // Horizontal copper-green patina belts across the dome shell.
+    for (let ring = 0; ring < 2; ring++) {
+      const phi = 0.42 + ring * 0.62;
+      const rr = Math.cos(phi) * domeR + 0.09;
+      const yy = Math.sin(phi) * domeR * 1.14 + 0.86;
+      const pts = [];
+      for (let k = 0; k <= 12; k++) {
+        const a = 0.25 + (k / 12) * Math.PI * 1.3;
+        pts.push(new THREE.Vector3(-1.9 + Math.cos(a) * rr * Math.cos(0.9) + Math.sin(a) * rr * 0.86 * Math.sin(0.9), yy - (ring ? 0.12 : 0), -0.9 - Math.cos(a) * rr * Math.sin(0.9) + Math.sin(a) * rr * 0.86 * Math.cos(0.9)));
+      }
+      ribTube(op, pts, 12, 4, 0.085, { color: C.patina, light: C.stoneLight, y0: yy - 0.2, y1: yy + 0.2, tint: 0.3 });
+    }
+    // Oculus crown at the top of the dome: brass ring + glowing teal lens.
+    const ocX = -1.9, ocY = 0.86 + domeR * 1.08, ocZ = -0.9;
+    push(op, new THREE.TorusGeometry(0.62, 0.11, 5, 16), { x: ocX, y: ocY, z: ocZ, rx: Math.PI / 2, ry: 0.3, color: C.brass, tint: 0.36 });
+    push(op, new THREE.TorusGeometry(0.44, 0.06, 5, 14), { x: ocX, y: ocY + 0.06, z: ocZ, rx: Math.PI / 2, color: C.patina, tint: 0.3 });
+    push(gl, new THREE.CircleGeometry(0.42, 16), { x: ocX, y: ocY + 0.02, z: ocZ, rx: -Math.PI / 2, color: new THREE.Color(0.62, 0.95, 0.86), pulse: 0.3, alt: 0.9 });
+    // Brass armillary / telescope arm protruding from the broken dome edge.
+    const teleBase = new THREE.Vector3(-0.15, 3.55, 0.35);
+    push(op, new THREE.TorusGeometry(1.45, 0.11, 5, 22), { x: teleBase.x + 0.65, y: teleBase.y + 0.25, z: teleBase.z + 0.55, rx: 0.5, ry: 0.8, color: C.brass, tint: 0.36 });
+    push(op, new THREE.TorusGeometry(1.18, 0.085, 5, 20), { x: teleBase.x + 0.65, y: teleBase.y + 0.25, z: teleBase.z + 0.55, rx: 1.15, ry: 0.45, color: C.brass, tint: 0.32 });
+    push(op, new THREE.TorusGeometry(0.92, 0.07, 5, 18), { x: teleBase.x + 0.65, y: teleBase.y + 0.25, z: teleBase.z + 0.55, rx: 0.2, ry: 1.3, color: C.patina, tint: 0.3 });
+    // Telescope tube aimed up/outward over the valley with a brass objective ring.
+    const tube = new THREE.CylinderGeometry(0.16, 0.23, 3.1, 9);
+    push(op, tube, { x: teleBase.x + 1.75, y: teleBase.y + 1.0, z: teleBase.z + 1.2, rz: -0.62, rx: 0.42, color: C.brass, tint: 0.32 });
+    push(op, new THREE.TorusGeometry(0.24, 0.07, 5, 12), { x: teleBase.x + 2.62, y: teleBase.y + 2.06, z: teleBase.z + 1.8, ry: -0.42, rx: 1.0, color: C.patina, tint: 0.3 });
+    sphere(gl, 0.14, { x: teleBase.x + 2.66, y: teleBase.y + 2.1, z: teleBase.z + 1.84, color: new THREE.Color(0.82, 0.98, 0.92), pulse: 0.25, alt: 0.9 });
+    cyl(op, 0.09, 0.14, 1.25, 6, { x: teleBase.x + 0.3, y: teleBase.y - 0.35, z: teleBase.z + 0.45, rz: -0.4, rx: 0.3, color: C.inkWood });
+    // Stepped plinth blocks around the platform rim (masonry seams + gaps).
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * TAU + 0.15;
+      const r = 4.34 + (i % 3) * 0.06;
+      box(op, 1.15, 0.34, 0.62, {
+        x: Math.cos(a) * r, y: 0.5 + (i % 2) * 0.05, z: Math.sin(a) * r, ry: -a + Math.PI / 2,
+        color: i % 3 === 0 ? C.stoneLight : (i % 3 === 1 ? C.stoneWarm : C.stone), tint: 0.04,
+      });
+    }
+    // Tilted standing stones ring (some broken short) + rope/vine wraps.
+    const stones = [[-3.6, 2.6, 2.9, 0.7, 0.18], [3.9, 1.4, 3.5, 0.62, -0.14], [-2.2, 3.6, 2.1, 0.58, -0.22], [1.5, 3.9, 1.7, 0.52, 0.3], [-4.1, -0.6, 2.4, 0.6, 0.12]];
+    for (let i = 0; i < stones.length; i++) {
+      const s = stones[i];
+      push(op, new THREE.BoxGeometry(s[3] * 1.1, s[2], s[3] * 0.62), {
+        x: s[0], y: 0.7 + s[2] * 0.5, z: s[1], rz: s[4], ry: i * 0.8, color: i % 2 ? C.stone : C.stoneWarm,
+      });
+      push(op, new THREE.CylinderGeometry(s[3] * 0.42, s[3] * 0.48, 0.14, 7), {
+        x: s[0] + Math.sin(s[4]) * s[2] * 0.5, y: 0.7 + s[2], z: s[1], rz: s[4], ry: i * 0.8, color: C.patina, tint: 0.25,
+      });
+      boulder(op, { x: s[0] + 0.3, y: 0.74, z: s[1] - 0.3, size: 0.38, seed: 20 + i, sy: 0.4, moss: 0.95, color: C.moss, dark: C.mossDark, light: C.moss });
+    }
+    // Moss cushions / vine patches draped over the dome shell.
+    for (let i = 0; i < 4; i++) {
+      const a = 0.8 + i * 1.15;
+      const rr = 2.6;
+      boulder(op, {
+        x: -1.9 + Math.cos(a) * rr, y: 2.7 + (i % 2) * 0.75, z: -0.9 + Math.sin(a) * rr * 0.86,
+        size: 0.62, seed: 30 + i, sy: 0.3, moss: 1.0, color: C.moss, dark: C.mossDark, light: C.moss,
+      });
+    }
+
     return { opaque: op, glow: gl, beacon: null };
   }
 
@@ -1884,6 +2367,14 @@ export function createStructures(THREE, deps) {
         beaconPositions[beaconSlot * 3 + 1] = _bv.y;
         beaconPositions[beaconSlot * 3 + 2] = _bv.z;
         beaconPhases[beaconSlot] = world.hash01(a.index, 11, 0) * TAU;
+        // Volumetric sky beam instance: anchored at the beacon crown.
+        _me.set(0, a.rotY || 0, 0);
+        _mq.setFromEuler(_me);
+        _mp.set(a.x, a.y + BEAM_BASE_Y * (a.scale || 1), a.z);
+        const bs = a.scale || 1;
+        _ms.set(bs, bs, bs);
+        _mat.compose(_mp, _mq, _ms);
+        beamMesh.setMatrixAt(beaconSlot, _mat);
         beaconSlot++;
       }
       tm.count++;
@@ -1900,6 +2391,8 @@ export function createStructures(THREE, deps) {
     beaconGeo.setDrawRange(0, beaconSlot);
     beaconPosAttr.needsUpdate = true;
     beaconGeo.attributes.aPhase.needsUpdate = true;
+    beamMesh.count = beaconSlot;
+    beamMesh.instanceMatrix.needsUpdate = true;
 
     structures.length = 0;
     for (let i = 0; i < kept.length; i++) {
@@ -1946,6 +2439,7 @@ export function createStructures(THREE, deps) {
     }
     glowMat.uniforms.uTime.value = t;
     beaconMat.uniforms.uTime.value = t;
+    beamMat.uniforms.uTime.value = t;
     // Night / storm ambient from the live horizon colour (same rule as the
     // flora layer): daylight lands at 1, a dimmed night/storm cools and darkens
     // structures so they never stay day-lit against a dark sky.
@@ -2038,7 +2532,8 @@ export function createStructures(THREE, deps) {
     return {
       active: activeAnchors.length,
       counts,
-      drawCalls: STREAM_ORDER.length * 2 + 1,
+      drawCalls: STREAM_ORDER.length * 2 + 1 + (beamMesh.count > 0 ? 1 : 0),
+      beam: beamMesh.count,
       seed: world.seed,
     };
   }
