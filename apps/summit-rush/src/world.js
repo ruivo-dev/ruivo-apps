@@ -149,6 +149,7 @@ const _one = new THREE.Vector3(1, 1, 1);
 const _ringRel = new THREE.Vector3();
 const _rotorZ = new THREE.Vector3(0, 0, 1);
 const _rotorHubQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+const _yAxis = new THREE.Vector3(0, 1, 0);
 
 let cloudTexCache = null;
 
@@ -584,6 +585,8 @@ export class World {
     this.treeline = climate.treeline ?? 980;
     this.snowfall = climate.snowfall ?? 0.4;
     this.landmarkConfig = options.landmark ?? map?.landmark ?? null;
+    this.hazardKit = options.hazardKit ?? map?.hazardKit ?? null;
+    this.updraftLift = this.hazardKit?.lift ?? 26;
     // Used to bake cast shadows + warm/cool grading into the terrain colors.
     this.sunDir = (options.sunDir ?? new THREE.Vector3(-0.35, 0.55, 0.75)).clone().normalize();
     this.rand = mulberry32(seed);
@@ -607,6 +610,9 @@ export class World {
     this.landmarks = [];
     this.secrets = [];
     this.rotors = [];
+    this.shearZones = [];
+    this.downdrafts = [];
+    this.rockfalls = [];
     this.tunnels = [];
     this.waterfalls = [];
     this.updrafts = [];
@@ -655,6 +661,7 @@ export class World {
       this.#buildBridges();
       this.#buildLandmarks();
     }
+    this.#buildHazardKit();
     this.#buildRotors();
     this.#buildRings();
     this.#buildSecrets();
@@ -693,6 +700,12 @@ export class World {
     this._ringBatch = null;
     this._rotorArms = null;
     this._rotorHubs = null;
+    this._shearMesh = null;
+    this._downdraftMat = null;
+    this._rockfallMesh = null;
+    this.shearZones = [];
+    this.downdrafts = [];
+    this.rockfalls = [];
     this.rings = [];
     this.landmarks = [];
     this.cliffs = [];
@@ -1201,7 +1214,7 @@ float cwhash(vec2 p) {
           twEmitCol = mix(vec3(1.0, 0.76, 0.46), vec3(0.58, 0.8, 1.0), step(0.3, twWarm));
           // Distance antialiasing: once panes shrink toward a pixel the
           // checkerboard melts into average glass instead of moire.
-          float twFar = smoothstep(0.28, 0.8, max(fwidth(twUv.x), fwidth(twUv.y)));
+          float twFar = smoothstep(0.13, 0.55, max(fwidth(twUv.x), fwidth(twUv.y)));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.21, 0.29), twFar);`,
         )
         .replace(
@@ -1238,6 +1251,8 @@ float cwhash(vec2 p) {
       const nearLine = placed > 0 && placed % 6 === 0;
       const sideOffset = nearLine ? 34 + rand() * 62 : 135 + rand() * 600;
       const x = line + side * sideOffset;
+      // Keep the valley-floor river/road corridor clear of tower footprints.
+      if (Math.abs(x - this.#cityRiverX(z)) < 46) continue;
       const h = heightAt(x, z);
       const slope = slopeAt(x, z);
       if (slope > 0.85 || h > 1750) continue;
@@ -1314,6 +1329,116 @@ float cwhash(vec2 p) {
       }
     }
     this.root.add(spans);
+    this.#buildCityGround();
+  }
+
+  // River + riverside roads curving down the valley floor under the towers.
+  #cityRiverX(z) {
+    return centerX(z) + Math.sin(z * 0.0017 + 1.1) * 34;
+  }
+
+  #buildCityGround() {
+    const rand = mulberry32((this.seed ^ 0x0c17a11e) >>> 0);
+    const finishZ = this.finishZ;
+    const buildRibbon = (offset, width, yOff, mat, step = 48) => {
+      const positions = [];
+      const indices = [];
+      let row = 0;
+      for (let z = COURSE.startZ + 120; z >= finishZ - 120; z -= step) {
+        const cx = this.#cityRiverX(z) + offset;
+        const lx = cx - width / 2;
+        const rx = cx + width / 2;
+        positions.push(lx, heightAt(lx, z) + yOff, z, rx, heightAt(rx, z) + yOff, z);
+        if (row > 0) {
+          const a = (row - 1) * 2;
+          indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        }
+        row++;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      this.root.add(mesh);
+    };
+    const riverMat = new THREE.MeshStandardMaterial({
+      color: 0x12344c,
+      emissive: 0x061a2a,
+      emissiveIntensity: 0.55,
+      roughness: 0.12,
+      metalness: 0.7,
+    });
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: 0x171b21,
+      roughness: 0.78,
+      metalness: 0.18,
+    });
+    buildRibbon(0, 24, 0.9, riverMat);
+    buildRibbon(-34, 15, 1.2, roadMat);
+    buildRibbon(34, 15, 1.2, roadMat);
+    // River embankment kerbs: two pale strips hugging the water.
+    const kerbMat = new THREE.MeshStandardMaterial({ color: 0x5d6672, roughness: 0.85 });
+    buildRibbon(-13.4, 2.4, 1.6, kerbMat);
+    buildRibbon(13.4, 2.4, 1.6, kerbMat);
+
+    // Lane dashes down both roads (one instanced mesh).
+    const dashGeo = new THREE.BoxGeometry(0.9, 0.12, 6);
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xd9d2bc, toneMapped: false });
+    const dashes = new THREE.InstancedMesh(dashGeo, dashMat, 400);
+    dashes.frustumCulled = false;
+    let di = 0;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const p = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    for (const off of [-34, 34]) {
+      for (let z = COURSE.startZ + 40; z >= finishZ - 40 && di < dashes.count; z -= 42) {
+        const x = this.#cityRiverX(z) + off;
+        const dx = this.#cityRiverX(z - 8) - this.#cityRiverX(z + 8);
+        const ang = Math.atan2(dx, -16);
+        q.setFromAxisAngle(UP_AXIS, ang);
+        p.set(x, heightAt(x, z) + 1.45, z);
+        s.set(1, 1, 1);
+        m.compose(p, q, s);
+        dashes.setMatrixAt(di++, m);
+      }
+    }
+    dashes.count = di;
+    this.root.add(dashes);
+
+    // Street lamps along the outer kerbs (poles + warm heads, 2 calls).
+    const lampGeo = new THREE.CylinderGeometry(0.35, 0.55, 13, 5);
+    lampGeo.translate(0, 6.5, 0);
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.6, metalness: 0.5 });
+    const headGeo = new THREE.SphereGeometry(1.2, 6, 4);
+    const headMat = new THREE.MeshBasicMaterial({ color: 0xffd59a, toneMapped: false });
+    const poles = new THREE.InstancedMesh(lampGeo, lampMat, 260);
+    const heads = new THREE.InstancedMesh(headGeo, headMat, 260);
+    poles.frustumCulled = false;
+    heads.frustumCulled = false;
+    let li = 0;
+    for (const off of [-47, -21, 21, 47]) {
+      for (let z = COURSE.startZ - 80; z >= finishZ + 40 && li < 260; z -= 118) {
+        const x = this.#cityRiverX(z) + off + (rand() - 0.5) * 4;
+        const y = heightAt(x, z) + 0.8;
+        q.identity();
+        p.set(x, y, z);
+        s.set(1, 1, 1);
+        m.compose(p, q, s);
+        poles.setMatrixAt(li, m);
+        p.set(x, y + 13.4, z);
+        s.set(1, 1, 1);
+        m.compose(p, q, s);
+        heads.setMatrixAt(li, m);
+        li++;
+      }
+    }
+    poles.count = li;
+    heads.count = li;
+    this.root.add(poles, heads);
+    this.cityGround = { ribbons: 4, dashes: di, lamps: li };
   }
 
   // --------------------------------------------------------- rocks
@@ -1627,6 +1752,220 @@ float cwhash(vec2 p) {
       // Fly-through gate centred on the bore opening.
       gate: { x: cx, y, z, r: 18 },
     });
+  }
+
+  // ------------------------------------------------ per-map hazard kits
+  // Every mountain gets one native corridor hazard instead of only scaling
+  // one shared kit: Peak warm thermals, Needle/Gale wind-shear corridors,
+  // Hollow cold sinks, Redhorn rockfall lanes, Glacier breakaway icefall,
+  // Glassfall canyon wakes + cranes (towers/draft built in #buildCity).
+
+  #buildHazardKit() {
+    const kit = this.hazardKit;
+    if (!kit) return;
+    const course = COURSE.startZ - this.finishZ;
+    if (kit.shear) this.#buildShear(kit.shear, course);
+    if (kit.downdrafts) this.#buildDowndrafts(kit.downdrafts, course);
+    if (kit.rockfalls) this.#buildRockfalls(kit.rockfalls, course);
+  }
+
+  #buildShear(cfg, course) {
+    const rand = mulberry32((this.seed ^ 0x5ea12345) >>> 0);
+    const zones = Math.max(1, cfg.zones || 5);
+    for (let i = 0; i < zones; i++) {
+      const z = COURSE.startZ - (0.14 + (i + 0.5 + (rand() - 0.5) * 0.35) / zones * 0.72) * course;
+      this.shearZones.push({
+        z,
+        dir: i % 2 === 0 ? 1 : -1,
+        strength: cfg.strength ?? 24,
+        width: cfg.width ?? 70,
+        half: (cfg.width ?? 70) * 0.5,
+      });
+    }
+    // Additive wind streaks drawn across each corridor as one instanced mesh.
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xdff1ff,
+      transparent: true,
+      opacity: 0.2,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this._shearMat = mat;
+    const total = zones * 10;
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, total);
+    mesh.frustumCulled = false;
+    this.root.add(mesh);
+    this._shearMesh = mesh;
+    let idx = 0;
+    for (const zone of this.shearZones) {
+      const floor = heightAt(centerX(zone.z), zone.z);
+      for (let k = 0; k < 10; k++) {
+        _q1.setFromEuler(_e1.set(0, 0, zone.dir * 0.1));
+        _v1.set(
+          centerX(zone.z) + (rand() * 2 - 1) * 190,
+          floor + 62 + rand() * 190,
+          zone.z + (rand() - 0.5) * zone.width * 0.75,
+        );
+        _v2.set(80 + rand() * 140, 1.1, 1.6);
+        _m1.compose(_v1, _q1, _v2);
+        mesh.setMatrixAt(idx++, _m1);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Lateral wind-shear vector at course position z, or null outside a zone. */
+  shearAt(z) {
+    for (const zone of this.shearZones) {
+      const d = Math.abs(z - zone.z);
+      if (d > zone.half) continue;
+      const fall = Math.cos((d / zone.half) * Math.PI * 0.5);
+      return { x: zone.dir * zone.strength * fall, strength: fall };
+    }
+    return null;
+  }
+
+  #buildDowndrafts(cfg, course) {
+    const rand = mulberry32((this.seed ^ 0xd0ffa115) >>> 0);
+    const zones = Math.max(1, cfg.zones || 5);
+    const positions = [];
+    const seeds = [];
+    const heights = [];
+    const radii = [];
+    for (let i = 0; i < zones; i++) {
+      const z = COURSE.startZ - (0.16 + (i + 0.5) / zones * 0.68) * course;
+      const side = i % 2 === 0 ? -1 : 1;
+      const x = centerX(z) + side * (80 + rand() * 130);
+      const baseY = heightAt(x, z);
+      const topY = baseY + 360;
+      const radius = cfg.radius ?? 80;
+      const strength = cfg.strength ?? 18;
+      this.downdrafts.push({ x, z, baseY, topY, r: radius, strength });
+      for (let k = 0; k < 34; k++) {
+        positions.push(x, topY, z);
+        seeds.push(rand());
+        heights.push(topY - baseY);
+        radii.push(radius);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("aSeed", new THREE.Float32BufferAttribute(seeds, 1));
+    geo.setAttribute("aHeight", new THREE.Float32BufferAttribute(heights, 1));
+    geo.setAttribute("aRadius", new THREE.Float32BufferAttribute(radii, 1));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: /* glsl */ `
+        attribute float aSeed;
+        attribute float aHeight;
+        attribute float aRadius;
+        uniform float uTime;
+        varying float vAlpha;
+        void main() {
+          float h = fract(aSeed * 5.0 - uTime * 0.17);
+          float ang = aSeed * 6.2831 - h * 5.5;
+          float rr = aRadius * (0.2 + (1.0 - h) * 0.75);
+          vec3 p = position;
+          p.x += cos(ang) * rr;
+          p.z += sin(ang) * rr;
+          p.y -= h * aHeight;
+          vAlpha = sin(h * 3.14159);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_PointSize = (4.0 + aSeed * 6.0) * (170.0 / max(1.0, -mv.z));
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying float vAlpha;
+        void main() {
+          vec2 d = gl_PointCoord - 0.5;
+          float a = smoothstep(0.5, 0.1, length(d)) * vAlpha * 0.3;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(0.7, 0.84, 1.0, a);
+        }
+      `,
+    });
+    this._downdraftMat = mat;
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    this.root.add(pts);
+  }
+
+  /** Downward sink strength (m/s) at a point, 0 outside every cold sink. */
+  downdraftAt(x, z, y) {
+    let sink = 0;
+    for (const d of this.downdrafts) {
+      const dx = x - d.x;
+      const dz = z - d.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > d.r * d.r || y < d.baseY - 40 || y > d.topY + 40) continue;
+      sink = Math.max(sink, d.strength * (1 - Math.sqrt(d2) / d.r));
+    }
+    return sink;
+  }
+
+  #buildRockfalls(cfg, course) {
+    const rand = mulberry32((this.seed ^ 0x70ccfa11) >>> 0);
+    const count = Math.max(1, cfg.count || 5);
+    const radius = cfg.radius ?? 10;
+    const kind = cfg.kind || "rock";
+    this.rockfallKind = kind;
+    for (let i = 0; i < count; i++) {
+      const z = COURSE.startZ - (0.14 + (i + 0.5) / count * 0.74) * course;
+      const x = this.#ringPathX(z) + (rand() - 0.5) * 90;
+      const floor = heightAt(x, z);
+      this.rockfalls.push({
+        x,
+        z,
+        baseY: floor + 8,
+        topY: floor + 330 + rand() * 70,
+        r: radius * (0.8 + rand() * 0.4),
+        period: 4.2 + rand() * 2.4,
+        phase: rand() * 6,
+        kind,
+      });
+    }
+    const mat = kind === "ice"
+      ? new THREE.MeshStandardMaterial({
+          color: 0xcfefff,
+          emissive: 0x2f86b4,
+          emissiveIntensity: 0.55,
+          roughness: 0.16,
+          metalness: 0.15,
+          flatShading: true,
+        })
+      : this.#stoneMaterial(this.palette.rock);
+    const mesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), mat, count);
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.root.add(mesh);
+    this._rockfallMesh = mesh;
+  }
+
+  /** Current height of a falling boulder / serac at world time. */
+  rockfallY(rf) {
+    const p = ((this.time + rf.phase) % rf.period) / rf.period;
+    if (p >= 0.55) return rf.baseY;
+    const k = p / 0.55;
+    return rf.topY + (rf.baseY - rf.topY) * k * k;
+  }
+
+  #animateRockfalls() {
+    const mesh = this._rockfallMesh;
+    if (!mesh || !this.rockfalls.length) return;
+    for (let i = 0; i < this.rockfalls.length; i++) {
+      const rf = this.rockfalls[i];
+      const y = this.rockfallY(rf);
+      _q1.setFromEuler(_e1.set(this.time * 1.4 + rf.phase, this.time * 0.9 + rf.phase, 0));
+      _v1.set(rf.x, y, rf.z);
+      _v2.set(rf.r, rf.r, rf.r);
+      _m1.compose(_v1, _q1, _v2);
+      mesh.setMatrixAt(i, _m1);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
   }
 
   // ------------------------------------------------ rotating rock hazards
@@ -2127,8 +2466,9 @@ float cwhash(vec2 p) {
 
   #buildUpdrafts() {
     const spots = [];
-    for (let i = 0; i < 6; i++) {
-      spots.push({ z: this.#courseZ((i + 0.5) / 6), side: i % 2 === 0 ? -1 : 1 });
+    const count = this.hazardKit?.updrafts ?? 6;
+    for (let i = 0; i < count; i++) {
+      spots.push({ z: this.#courseZ((i + 0.5) / count), side: i % 2 === 0 ? -1 : 1 });
     }
 
     const positions = [];
@@ -2141,7 +2481,7 @@ float cwhash(vec2 p) {
       const baseY = heightAt(x, spot.z);
       const height = 420;
       const radius = 70;
-      this.updrafts.push({ x, z: spot.z, baseY, topY: baseY + height, r: radius, strength: 26 });
+      this.updrafts.push({ x, z: spot.z, baseY, topY: baseY + height, r: radius, strength: this.updraftLift });
       for (let i = 0; i < 44; i++) {
         positions.push(x, baseY, spot.z);
         seeds.push(this.rand());
@@ -2394,7 +2734,15 @@ float cwhash(vec2 p) {
     spire.rotation.y = rand() * Math.PI;
     this.root.add(spire);
 
-    this.landmarks.push({ kind: cfg.kind, name: cfg.name, x: cx, y: level, z });
+    this.landmarks.push({
+      kind: cfg.kind,
+      name: cfg.name,
+      x: cx,
+      y: level,
+      z,
+      // Skim the frozen tarn for the landmark gate.
+      gate: { x: cx, y: level + 26, z, r: 18 },
+    });
   }
 
   // Colossal gate arch over the valley, hung with icicles.
@@ -2519,7 +2867,16 @@ float cwhash(vec2 p) {
       top: Math.max(80, anchorY + 190 - ground),
       kind: "glacier",
     });
-    this.landmarks.push({ kind: cfg.kind, name: cfg.name, x: tipX, y: anchorY + 170, z });
+    const tipTop = Math.max(80, anchorY + 190 - ground);
+    this.landmarks.push({
+      kind: cfg.kind,
+      name: cfg.name,
+      x: tipX,
+      y: anchorY + 170,
+      z,
+      // Gate skims the top of the hanging glacier tongue.
+      gate: { x: tipX, y: ground + tipTop + 26, z, r: 18 },
+    });
   }
 
   // Colossal standing stone with a glowing rune band.
@@ -2571,7 +2928,15 @@ float cwhash(vec2 p) {
     this.root.add(rubble);
 
     this.#addCollider({ x, z, r: 30, top: h, kind: "spire" });
-    this.landmarks.push({ kind: cfg.kind, name: cfg.name, x, y: floor + h, z });
+    this.landmarks.push({
+      kind: cfg.kind,
+      name: cfg.name,
+      x,
+      y: floor + h,
+      z,
+      // Gate passes the glowing rune band on the corridor side of the stone.
+      gate: { x: x - side * 70, y: floor + h * 0.72, z, r: 18 },
+    });
   }
 
   // Frozen cascade down the valley wall into a frozen pool.
@@ -2641,7 +3006,15 @@ float cwhash(vec2 p) {
     }
     this.root.add(icicles);
 
-    this.landmarks.push({ kind: cfg.kind, name: cfg.name, x: botX, y: baseY + 8, z: botZ });
+    this.landmarks.push({
+      kind: cfg.kind,
+      name: cfg.name,
+      x: botX,
+      y: baseY + 8,
+      z: botZ,
+      // Gate skims the frozen pool at the foot of the cascade.
+      gate: { x: botX, y: baseY + 34, z: botZ, r: 20 },
+    });
   }
 
   // --------------------------------------------------------- rings
@@ -2733,6 +3106,7 @@ float cwhash(vec2 p) {
         drift: null,
         center,
         normal: new THREE.Vector3(0, 0, 1),
+        yaw: 0,
         radius,
         boost,
         passed: false,
@@ -2759,6 +3133,7 @@ float cwhash(vec2 p) {
       best.base.copy(best.center);
       const yaw = Math.atan2(centerX(tun.z - 40) - tun.x, -40);
       best.normal.set(Math.sin(yaw), 0, Math.cos(yaw));
+      best.yaw = yaw;
       best.inTunnel = true;
     }
 
@@ -2781,6 +3156,11 @@ float cwhash(vec2 p) {
       best.base.copy(best.center);
       best.radius = Math.max(best.radius, lm.gate.r ?? 16);
       best.drift = null;
+      // A landmark gate is its own neutral reward: it must never inherit
+      // risky/boost colour or count toward risky-ring missions by accident.
+      best.risky = false;
+      best.boost = false;
+      best.points = 250;
       best.landmark = { kind: lm.kind, name: lm.name };
     }
 
@@ -2798,7 +3178,7 @@ float cwhash(vec2 p) {
     // All gates share one instanced torus mesh (1 draw call, per-instance
     // colour) and sync their halo sprites to the final gate positions.
     for (const ring of this.rings) ring.halo.position.copy(ring.center);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     const batch = new THREE.InstancedMesh(
       new THREE.TorusGeometry(13, 0.9, 10, 48),
       ringMat,
@@ -2811,7 +3191,9 @@ float cwhash(vec2 p) {
     const color = new THREE.Color();
     for (let ri = 0; ri < this.rings.length; ri++) {
       const ring = this.rings[ri];
-      color.setHex(ring.risky ? riskyColor : ring.boost ? boostColor : normalColor);
+      // Push ring colour into HDR so gate rims bloom like the old standard
+      // material even with the shared instanced mesh.
+      color.setHex(ring.risky ? riskyColor : ring.boost ? boostColor : normalColor).multiplyScalar(1.45);
       batch.setColorAt(ri, color);
       this.#syncRingMatrix(ri);
     }
@@ -2827,7 +3209,7 @@ float cwhash(vec2 p) {
     const sc = ring.radius / 13;
     _v1.copy(ring.center);
     _v2.set(sc, sc, sc);
-    _q1.identity();
+    _q1.setFromAxisAngle(_yAxis, ring.yaw || 0);
     _m1.compose(_v1, _q1, _v2);
     this._ringBatch.setMatrixAt(i, _m1);
   }
@@ -2848,7 +3230,7 @@ float cwhash(vec2 p) {
 
     // Thermal lift (reward for routing through an updraft column).
     const lift = this.updraftAt(pos.x, pos.z, pos.y);
-    if (lift > 0 && this.dt > 0) pos.y += 26 * lift * this.dt;
+    if (lift > 0 && this.dt > 0) pos.y += this.updraftLift * lift * this.dt;
 
     // Snow kicked up when skimming the terrain.
     const ground = heightAt(pos.x, pos.z);
@@ -3328,12 +3710,15 @@ float cwhash(vec2 p) {
     const dt = this.#tick();
     const t = this.time;
     if (this._ringBatch) {
-      const pulse = 0.92 + Math.sin(t * 2.4) * 0.14;
+      const pulse = 0.96 + Math.sin(t * 2.4) * 0.1;
       this._ringBatch.material.color.setScalar(pulse);
     }
     if (this.waterfallMat) this.waterfallMat.uniforms.uTime.value = t;
     if (this.mistMat) this.mistMat.uniforms.uTime.value = t;
     if (this.updraftMat) this.updraftMat.uniforms.uTime.value = t;
+    if (this._downdraftMat) this._downdraftMat.uniforms.uTime.value = t;
+    if (this._shearMat) this._shearMat.opacity = 0.17 + Math.sin(t * 1.6) * 0.05;
+    this.#animateRockfalls();
     if (this._swayShaders) for (const sh of this._swayShaders) sh.uniforms.uTime.value = t;
     this.#animateDebris(dt);
     this.#animateBirds();

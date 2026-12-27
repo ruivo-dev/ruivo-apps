@@ -24,6 +24,18 @@ const RIVAL_LIVERIES = [
 const RACE_PACE = [1.0, 0.965, 0.935, 0.905, 0.875, 0.85];
 const LANES = [-52, -26, 0, 26, 52, 13];
 
+// Each mountain fields a different pack temperament: line weave, wobble and
+// lane spread change the shape of the fight, not just the speed number.
+export const RACE_TEMPERAMENTS = {
+  peak: { weave: 22, wobble: 9, lane: 1 },
+  needle: { weave: 30, wobble: 14, lane: 0.82 },
+  hollow: { weave: 16, wobble: 7, lane: 1.12 },
+  redhorn: { weave: 34, wobble: 16, lane: 0.96 },
+  gale: { weave: 40, wobble: 20, lane: 1.18 },
+  glassfall: { weave: 26, wobble: 8, lane: 0.88 },
+  glacier: { weave: 18, wobble: 6, lane: 1.06 },
+};
+
 /** Default number of rivals in a race (the player makes it +1 racers). */
 export const RACE_FIELD = 5;
 
@@ -126,6 +138,7 @@ export class Rival {
 
     this.active = false;
     this.world = null;
+    this.temperament = RACE_TEMPERAMENTS.peak;
     this._avoid = 0;
     this.speed = 60; // nominal/base pace (sets the target time & grid order)
     this.currentSpeed = 60; // live pace after bounded rubber-banding
@@ -160,6 +173,7 @@ export class Rival {
     this.currentSpeed = speed;
     this.rubber = 1;
     this.finishedAt = null;
+    this.temperament = RACE_TEMPERAMENTS[map?.id] || RACE_TEMPERAMENTS.peak;
     // Staggered grid rows just ahead of the player's launch pad, and a lane
     // each so the pack starts side by side rather than on one pixel.
     this.startZ = COURSE.startZ - 20 - 35 - this.slot * 14;
@@ -167,7 +181,7 @@ export class Rival {
     this.scheduledTime = Math.max(1, (this.startZ - this.finishZ) / this.speed);
     this.t = 0;
     this.phase = (mapIndex * 1.3 + this.slot * 1.9) % 6.283;
-    this.lane = LANES[this.slot % LANES.length];
+    this.lane = LANES[this.slot % LANES.length] * (this.temperament.lane ?? 1);
     this.startAlt = heightAt(centerX(COURSE.startZ - 20), COURSE.startZ - 20) + 210 + (this.slot % 2) * 9;
     this.x = centerX(this.startZ) + this.lane;
     this.y = this.startAlt;
@@ -210,8 +224,10 @@ export class Rival {
   paceFactor(player) {
     if (!player || !player.alive || player.finished || this.finishedAt != null) return 1;
     const gap = this.z - player.pos.z; // > 0: rival is behind (higher z)
-    if (gap > 0) return 1 + Math.min(1, Math.max(0, gap - 40) / 900) * 0.08;
-    return 1 - Math.min(1, Math.max(0, -gap - 120) / 1200) * 0.05;
+    // Symmetric, bounded +/-6% so the pack stays close without favouring
+    // either side of the chase.
+    if (gap > 0) return 1 + Math.min(1, Math.max(0, gap - 40) / 900) * 0.06;
+    return 1 - Math.min(1, Math.max(0, -gap - 120) / 1200) * 0.06;
   }
 
   /** Actual race clock when this racer crossed the finish (null while flying). */
@@ -275,7 +291,9 @@ export class Rival {
     // Plausible racing line: a lane each, weaving gently through the valley
     // corridor ~84 m over the deck, diving from launch height in the first
     // 900 m. Different phases keep the pack from flying in one line.
-    const weave = Math.sin(this.z * 0.005 + this.phase) * 24 + Math.sin(this.z * 0.013 + this.slot * 2.1) * 10;
+    const style = this.temperament;
+    const weave = Math.sin(this.z * 0.005 + this.phase) * style.weave +
+      Math.sin(this.z * 0.013 + this.slot * 2.1) * style.wobble;
     this.x = centerX(this.z) + this.lane + weave;
     const floor = heightAt(this.x, this.z);
     const yTarget = floor + 72 + this.slot * 9 + Math.sin(this.z * 0.009 + this.phase) * 16;
@@ -288,10 +306,13 @@ export class Rival {
     const baseY = this.y;
     let need = 0;
     if (this.world?.collidersAround) {
-      for (const c of this.world.collidersAround(this.x, this.z, 70)) {
-        if (c.kind === "rotor" || c.kind === "bridge") continue;
+      for (const c of this.world.collidersAround(this.x, this.z, 80)) {
+        if (c.kind === "bridge") continue;
         if (Math.hypot(this.x - c.x, this.z - c.z) >= c.r + 18) continue;
-        const top = heightAt(c.x, c.z) + (c.top ?? 20) + 16;
+        // Rotors are moving hazards without a static top: clear their sweep.
+        const top = c.kind === "rotor"
+          ? (c.y ?? heightAt(c.x, c.z)) + (c.r ?? 40) + 18
+          : heightAt(c.x, c.z) + (c.top ?? 20) + 16;
         if (baseY < top) need = Math.max(need, top - baseY);
       }
     }
@@ -403,9 +424,17 @@ export class RaceField {
     return this.schedules[0]?.r ?? this.racers[0] ?? null;
   }
 
-  /** Nominal pacesetter target time shown on the launch cue & splits. */
+  /** Nominal pacesetter target time shown on the launch cue. */
   get pacesetterTime() {
     return this.schedules[0]?.t ?? 0;
+  }
+
+  /** Live projected finish time of the quickest rival (updates with rubber-band). */
+  targetTime() {
+    if (!this.racers.length) return 0;
+    let best = Infinity;
+    for (const r of this.racers) best = Math.min(best, r.projectedTime());
+    return best === Infinity ? (this.schedules[0]?.t ?? 0) : best;
   }
 
   /** Rivals ordered by their live/projected finish time. */

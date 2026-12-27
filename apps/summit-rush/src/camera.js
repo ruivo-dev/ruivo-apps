@@ -212,7 +212,10 @@ export class ChaseCamera {
     this.camera.lookAt(this.look);
 
     // A touch of roll shake keeps impacts from feeling like a slide.
-    if (this.shake > 0.05) this.camera.rotateZ((Math.random() - 0.5) * this.shake * 0.06 * (this.shakeScale ?? 1));
+    if (this.shake > 0.05) {
+      const rollCalm = player.reduceMotion ? 0.15 : 1;
+      this.camera.rotateZ((Math.random() - 0.5) * this.shake * 0.06 * (this.shakeScale ?? 1) * rollCalm);
+    }
 
     // ---- FOV ---------------------------------------------------------------
     const calm = player.reduceMotion ? 0.25 : 1;
