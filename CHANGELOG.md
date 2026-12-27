@@ -3,6 +3,35 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.5.0 — Safe (2026-12-27)
+
+- **Boot watchdog** (from 7.4.1): loading card, error/rejection/timeout
+  detection showing the real error + RELOAD GAME button, noscript fallback,
+  canvas-context guard; ready hook hides it synchronously.
+- **Rotate overlay only for coarse-pointer portrait devices**; desktop
+  portrait windows show game.
+- **Ending save Continue** labelled `ENDING · THE MOON REMEMBERS`.
+- **Max-HP HUD** wraps to 2 rows above 8 petals in fixed 146 px plate (no
+  boss-plate overlap up to 15 HP); small-window notice below 900×520;
+  tutorial wave pill `TUTORIAL · READY`; unified control copy; brighter
+  MOONRISE idle label.
+- **Combat 7.4 judge fixes**: BREAK vuln single-sourced at +30% (was double
+  1.35×1.3 = +76%); Nekomata locks pounce lane/landing at windup, moves
+  there with no re-homing, resolves hit only at contact; residual Y-scale
+  removed from Return Stroke/Twin Fang; boss +1 heal shows `+1 PETAL`.
+- QA 111/111; footer `v7.5 · SAFE`.
+
+## KAGAMI 7.4.1 — Boot-safe hotfix (2026-12-27)
+
+- **No more silent black screen**: loading status card in index.html, global
+  error/rejection watchdog (6 s timeout) showing the real error + RELOAD GAME
+  button, `<noscript>` fallback, canvas-context guard; hidden synchronously
+  once main.js is ready.
+- **Rotate overlay only on coarse-pointer portrait devices** (desktop portrait
+  windows now show the game); verified boot across fresh/reduced/portrait/
+  small/old-save/corrupt-save/blocked-JS contexts.
+- QA 111/111; footer `v7.4.1 · TRUE`.
+
 ## KAGAMI 7.4.0 — True (2026-12-27)
 
 - **Ranged aim bug fixed**: removed Y-speed compression from enemy projectiles

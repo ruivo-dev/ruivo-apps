@@ -41,6 +41,37 @@ body {
   padding: 24px;
 }
 #rotate-hint span { color: #9db4cc; font-size: 12px; font-weight: 400; }
-@media (orientation: portrait) {
+@media (orientation: portrait) and (pointer: coarse) {
   body.portrait #rotate-hint { display: flex; }
+}
+
+
+/* Boot watchdog: always show something instead of a black canvas. Hidden by
+   main.js the moment the game is ready. */
+#boot-status {
+  position: fixed; inset: 0; z-index: 25;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; background: #070a14; color: #f6c453; text-align: center; padding: 24px;
+  font: 700 22px/1.3 ui-monospace, 'Courier New', monospace; letter-spacing: 1px;
+}
+#boot-detail { color: #b4c8dc; font-size: 13px; font-weight: 400; letter-spacing: 0; max-width: 440px; }
+#boot-retry {
+  display: none; margin-top: 8px; padding: 10px 18px; cursor: pointer;
+  background: #b82a31; color: #fff8ec; border: 2px solid #f6c453;
+  font: 700 14px/1 ui-monospace, monospace; letter-spacing: 1px;
+}
+#boot-status.fail #boot-title { color: #ff8a86; font-size: 18px; }
+#boot-status.fail #boot-retry { display: inline-block; }
+#boot-status.fail #boot-detail { color: #ffd9b0; }
+#nojs {
+  position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  background: #070a14; color: #f6c453; padding: 24px; text-align: center;
+  font: 700 16px/1.4 ui-monospace, monospace;
+}
+
+#small-hint {
+  display: none; position: fixed; top: 8px; left: 50%; transform: translateX(-50%);
+  z-index: 15; padding: 6px 12px; background: rgba(8,13,26,0.94); color: #f6c453;
+  border: 1px solid rgba(246,196,83,0.6); font: 700 11px/1.2 ui-monospace, monospace;
+  letter-spacing: 0.5px; text-align: center; pointer-events: none; white-space: nowrap;
 }

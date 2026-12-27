@@ -1468,22 +1468,25 @@ function inkPlate(ctx, x, y, w, h, accent = PAL.amber3) {
 function drawHud(ctx, game) {
   const p = game.player;
   if (!p) return;
-  // Top-left: petals + Moonrise bar only (room/wave info moved to map & gates).
-  const petalStep = p.maxHp > 10 ? 12 : 15;
-  const petalW = 14 + Math.max(0, p.maxHp - 1) * petalStep + 12;
-  const hudW = Math.min(164, Math.max(154, petalW + 4));
-  inkPlate(ctx, 6, 4, hudW, 38, PAL.verm3);
+  // Top-left: petals + Moonrise bar only. Above 8 petals the row wraps to a
+  // second line inside a fixed 146px plate so it never touches the boss plate.
+  const twoRow = p.maxHp > 8;
+  const perRow = 8;
+  const petalStep = 15;
+  const hudW = 146;
+  inkPlate(ctx, 6, 4, hudW, twoRow ? 58 : 38, PAL.verm3);
   for (let i = 0; i < p.maxHp; i++) {
     const filled = i < p.hp;
-    const px = 12 + i * petalStep;
-    drawPetalIcon(ctx, px, 7, filled ? PAL.petal3 : PAL.steel1, filled ? PAL.petal2 : PAL.night3, !filled);
+    const row = Math.floor(i / perRow), col = i % perRow;
+    const px = 12 + col * petalStep, py = 6 + row * 15;
+    drawPetalIcon(ctx, px, py, filled ? PAL.petal3 : PAL.steel1, filled ? PAL.petal2 : PAL.night3, !filled);
     if (filled) {
       ctx.fillStyle = PAL.petal4;
-      ctx.fillRect(px + 4, 11, 2, 2);
+      ctx.fillRect(px + 4, py + 4, 2, 2);
     }
   }
   // Bloom / Moonrise gauge
-  const bw = 86, bh = 4, bx = 13, by = 25;
+  const bw = 86, bh = 4, bx = 13, by = twoRow ? 42 : 25;
   ctx.fillStyle = 'rgba(8,13,26,0.75)';
   ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
   ctx.fillStyle = PAL.night3;
@@ -1500,7 +1503,7 @@ function drawHud(ctx, game) {
   } else if (p.bloom >= 100) {
     drawText(ctx, 'MOONRISE', bx + bw + 8, by - 3, { size: 1, color: PAL.petal4, shadow: PAL.ink0 });
   } else {
-    drawText(ctx, 'MOONRISE', bx + bw + 8, by - 3, { size: 1, color: PAL.steel1, shadow: PAL.ink0 });
+    drawText(ctx, 'MOONRISE', bx + bw + 8, by - 3, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
   }
 
   // Compact style chip (top-right): rank block + word + bar.
@@ -1622,7 +1625,7 @@ function drawHud(ctx, game) {
   // Arena wave progress (top centre, clear of boss bar/HUD corners).
   if (game.kind === 'arena' && game.waves && game.waves.length && !game.boss) {
     const wv = clamp(Math.max(1, game.waveIndex), 1, game.waves.length);
-    const wtxt = game.awaitingClear || game.clearPhase === 'gates' ? 'ROOM CLEAR' : `WAVE ${wv} / ${game.waves.length}`;
+    const wtxt = game.tutorialT > 0 ? 'TUTORIAL · READY' : game.awaitingClear || game.clearPhase === 'gates' ? 'ROOM CLEAR' : `WAVE ${wv} / ${game.waves.length}`;
     const ww = textWidth(wtxt, 1) + 20;
     inkPlate(ctx, Math.round(W / 2 - ww / 2), 6, ww, 17, PAL.amber3);
     drawText(ctx, wtxt, W / 2, 10, { size: 1, color: PAL.amber4, shadow: PAL.ink0, align: 'center' });
@@ -1899,8 +1902,8 @@ function drawPause(ctx, game) {
       drawText(ctx, items[i], px + 44, y, { size: 2, color: PAL.steel2 });
     }
   }
-  drawText(ctx, 'WASD MOVE · J ATTACK · K CLEAVE · Q CAST · L PARRY', W / 2, py + ph - 48, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'SPACE DASH · F FORM · 1-3 ARTS · M MAP · ENTER INTERACT', W / 2, py + ph - 36, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE', W / 2, py + ph - 48, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'Q CAST · L PARRY · SPACE DASH · F FORM · M MAP', W / 2, py + ph - 36, { size: 1, color: PAL.steel2, align: 'center' });
   drawText(ctx, 'ENTER SELECT  ·  ESC RESUME', W / 2, py + ph - 18, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
@@ -2147,7 +2150,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.4  ·  TRUE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.5  ·  SAFE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -2883,8 +2886,8 @@ function drawMapOverlay(ctx, game) {
   const infoLines = wrapLines(info, pw - 48, 1).slice(0, 2);
   for (let i = 0; i < infoLines.length; i++) drawText(ctx, infoLines[i], W / 2, py + 231 + i * 11, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
   const ctlY = infoLines.length > 1 ? py + 258 : py + 248;
-  drawText(ctx, 'WASD MOVE · J ATTACK · K CLEAVE · Q CAST · L PARRY · SPACE DASH', W / 2, ctlY, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'F FORM · 1-3 ARTS · ENTER / WALK INTO GATES · M / ESC CLOSE', W / 2, ctlY + 14, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE · Q CAST', W / 2, ctlY, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'L PARRY · SPACE DASH · F FORM · 1-3 ARTS · ENTER / WALK GATE', W / 2, ctlY + 14, { size: 1, color: PAL.steel2, align: 'center' });
   drawText(ctx, 'STAND IN A GATE TO CHOOSE YOUR REWARD', W / 2, ctlY + 30, { size: 1, color: PAL.steel1, align: 'center' });
 }
 

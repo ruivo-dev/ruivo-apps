@@ -1532,26 +1532,38 @@ try {
     __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.projectiles.length = 0;
     p = g.player; p.x = 300; p.y = 320; p.inv = 999; p.hp = p.maxHp; p.state = 'idle'; p.buf = {};
     const nk = __game.debug.spawnEnemy('nekomata', 300, 236); nk.rise = 0; nk.state = 'chase'; nk.cd = 0.01; nk.hp = 999; nk.maxHp = 999;
-    let startX = 0, startY = 0, pounce = 0, struck = false;
+    p.inv = 0; p.hp = p.maxHp;
+    let startX = 0, startY = 0, pounce = 0, struck = false, reversed = false, lastX = 0, hitAt = -1, hitDisp = -1;
     for (let i = 0; i < 120; i++) {
       __step(1);
-      if (nk.state === 'strike' && !struck) { struck = true; startX = nk.x; startY = nk.y; }
-      if (struck) { const dd = Math.hypot(nk.x - startX, nk.y - startY); if (dd > pounce) pounce = dd; if (nk.state !== 'strike') break; }
+      if (nk.state === 'strike' && !struck) { struck = true; startX = nk.x; startY = nk.y; lastX = nk.x; }
+      if (struck) {
+        if (Math.sign(nk.x - lastX) !== 0 && Math.sign(nk.x - lastX) !== Math.sign(1) && nk.atkState && nk.atkState.pounce && nk.atkState.pounce.ux > 0 && nk.x < lastX) reversed = true;
+        lastX = nk.x;
+        const dd = Math.hypot(nk.x - startX, nk.y - startY); if (dd > pounce) pounce = dd;
+        if (hitAt < 0 && p.hp < p.maxHp) { hitAt = i; hitDisp = +dd.toFixed(1); }
+        if (nk.state !== 'strike') break;
+      }
     }
     // Boss BREAK: 1.5s stun and +30% damage while broken.
     __game.startStage(1); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.player.inv = 999;
     const b = g.boss; b.invuln = 0; b.busy = 999; b.cd = 999;
     for (let i = 0; i < 20 && !(g.breakT > 0); i++) __game.debug.damageBoss(b, 1, { unblockable: true, heavy: true });
     const breakStun = +(b.stunT || 0);
-    const hp0 = b.hp;
-    __game.debug.damageBoss(b, 10, { unblockable: true });
+    b.markT = 0; const hp0 = b.hp;
+    __game.debug.dealHit(b, 10, { heavy: true, unblockable: true });
     const breakDmg = hp0 - b.hp;
+    const hp1 = b.hp; b.markT = 0;
+    g.progress.lv = { 'long-reach': 0 }; g.player.form = 'sakura'; g.player.bloomT = 0; g.player.markT = 0;
+    __game.debug.damageBoss(b, 10, { unblockable: true });
+    const normalDmg = hp1 - b.hp;
+    g.progress.lv = {};
     __game.press('confirm'); __step(4);
-    return { shotVel, hitByShot, struck, pounce: +pounce.toFixed(1), breakStun, breakDmg, after: g.scene };
+    return { shotVel, hitByShot, struck, pounce: +pounce.toFixed(1), reversed, hitAt, hitDisp, breakStun, breakDmg, normalDmg, after: g.scene };
   });
   assert('ranged projectiles travel in true aim space (vertical Chochin shot hits)', p74.shotVel && p74.shotVel.sp > 190 && p74.shotVel.vy > 180 && p74.hitByShot, JSON.stringify(p74));
-  assert('Nekomata pounces real distance (>=70px) during strike', p74.struck && p74.pounce >= 70, JSON.stringify({ struck: p74.struck, pounce: p74.pounce }));
-  assert('BREAK stuns 1.5s and deals +30% damage while broken', p74.breakStun >= 1.4 && p74.breakStun <= 1.5 && p74.breakDmg === 13, JSON.stringify({ stun: p74.breakStun, dmg: p74.breakDmg }));
+  assert('Nekomata pounce locks direction, covers >=70px and lands damage only at contact (no reverse)', p74.struck && p74.pounce >= 70 && !p74.reversed && p74.hitAt > 0 && p74.hitDisp > 10, JSON.stringify({ struck: p74.struck, pounce: p74.pounce, rev: p74.reversed, hitDisp: p74.hitDisp }));
+  assert('BREAK stuns 1.5s and multiplies real player damage by 1.3x (10 -> 13, no double dip)', p74.breakStun >= 1.4 && p74.breakStun <= 1.5 && p74.breakDmg === 13 && p74.normalDmg === 10, JSON.stringify({ stun: p74.breakStun, dmg: p74.breakDmg, normal: p74.normalDmg }));
 
   // 8. Dialogue budget: exactly two conversation trees
   const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length }; });

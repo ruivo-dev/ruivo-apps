@@ -467,8 +467,12 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function buildTitleItems() {
     const items = [];
     if (game.save && hasActiveRun(game.save)) {
-      const si = stageInfo(game.save.stage);
-      items.push({ id: 'continue', label: 'CONTINUE', sub: `${si.region.act} · ${si.kind === 'boss' ? BOSSES[si.region.boss].name : si.region.name}` });
+      if (game.save.endingPending) {
+        items.push({ id: 'continue', label: 'CONTINUE', sub: 'ENDING · THE MOON REMEMBERS' });
+      } else {
+        const si = stageInfo(game.save.stage);
+        items.push({ id: 'continue', label: 'CONTINUE', sub: `${si.region.act} · ${si.kind === 'boss' ? BOSSES[si.region.boss].name : si.region.name}` });
+      }
     }
     items.push({ id: 'new', label: 'NEW RUN', sub: 'ENTER MIRROR HALL' });
     const moon = (game.save && game.save.meta && game.save.meta.moon) || (game.progress && game.progress.meta && game.progress.meta.moon) || 0;
@@ -1206,7 +1210,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (p.bloomT > 0) dmg *= 1.25;
     if (!opts.dot) {
       if (t.markT > 0) dmg *= 1.2;
-      if (t.staggerT > 0 || t.stunT > 0) dmg *= 1.35;
+      if (t.staggerT > 0 || t.stunT > 0) dmg *= 1.3;
     }
     if (!t.isBoss && (t.z || 0) > 3) dmg *= 1.12;
     if (p.form === 'ink') dmg *= 1.15;
@@ -1566,7 +1570,16 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     e.state = 'windup'; e.t = 0; e.atkState = { glinted: false, fired: false };
     const windup = a.windup;
     game.audio.sfx(def.melee ? (a.type === 'slam' ? 'tell_slam' : a.type === 'charge' ? 'tell_charge' : 'tell_melee') : 'tell_proj');
-    if (def.melee && a.type === 'melee') {
+    if (def.melee && a.type === 'melee' && e.kind === 'nekomata') {
+      const ep = clampToStageFloor(game.bgId, e.x + ux * (a.lunge || 130), e.y + uy * (a.lunge || 130) * 0.8, e.r);
+      const pdx = ep.x - e.x, pdy = ep.y - e.y;
+      const plen = Math.hypot(pdx, pdy) || 1;
+      e.atkState.pounce = { sx: e.x, sy: e.y, ex: ep.x, ey: ep.y, ux: pdx / plen, uy: pdy / plen, len: plen, hit: false };
+      e.face = pdx < 0 ? -1 : 1;
+      addTelegraph({ shape: 'line', x: e.x, y: e.y, ax: pdx / plen, ay: pdy / plen, len: plen, width: 40, dur: windup, style: 'danger', onFire: () => {
+        game.audio.sfx('swing');
+      } });
+    } else if (def.melee && a.type === 'melee') {
       const range = a.range;
       addTelegraph({ shape: 'arc', x: e.x, y: e.y, ax: ux, ay: uy, range, arc: a.arc, dur: windup, style: 'danger', onFire: () => {
         // Hit check at fire time, in case the keeper moved into the arc.
@@ -1704,7 +1717,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
     if (e.state === 'windup') {
       e.t += dt;
-      e.face = ux < 0 ? -1 : 1;
+      e.face = e.atkState.pounce ? (e.atkState.pounce.ux < 0 ? -1 : 1) : (ux < 0 ? -1 : 1);
       if (!e.atkState.glinted && e.t >= a.windup * 0.55) {
         e.atkState.glinted = true;
         game.audio.sfx('warn');
@@ -1722,6 +1735,22 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
     if (e.state === 'strike') {
       e.t += dt;
+      if (e.kind === 'nekomata' && e.atkState.pounce) {
+        const pa = e.atkState.pounce;
+        const dur = Math.max(0.06, a.strike || 0.1);
+        const k = clamp(e.t / dur, 0, 1);
+        e.x = lerp(pa.sx, pa.ex, k); e.y = lerp(pa.sy, pa.ey, k);
+        if (!pa.hit && k >= 0.35) {
+          const pp = game.player;
+          if (dist(e.x, e.y, pp.x, pp.y) < e.r + pp.r + 10) {
+            const res = damagePlayer(a.dmg, e.x, e.y, { source: e });
+            pa.hit = true;
+            if (res === 'parry') { e.atkState.parried = true; e.staggerT = 1.4; e.state = 'stagger'; e.t = 0; return; }
+          }
+        }
+        if (e.t >= dur) { e.state = 'recover'; e.t = 0; }
+        return;
+      }
       if (a.type === 'charge') {
         const c = e.atkState.charge;
         const k = clamp(e.t / a.strike, 0, 1);
@@ -1734,19 +1763,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         }
         if (e.atkState.parried) { e.state = 'stagger'; e.t = 0; return; }
       } else if (a.type === 'melee' && e.atkState.lunge && !e.atkState.parried) {
-        if (e.kind === 'nekomata') {
-          // True pounce: the full lunge distance is covered across the strike.
-          const dur = Math.max(0.08, a.strike || 0.1);
-          const z = Math.max(0.01, 1 - Math.exp(-5 * dur));
-          const curD = a.lunge * (1 - Math.exp(-5 * Math.min(dur, e.t))) / z;
-          const prevD = a.lunge * (1 - Math.exp(-5 * Math.max(0, e.t - dt))) / z;
-          const stepD = Math.max(0, curD - prevD);
-          e.x += ux * stepD; e.y += uy * stepD * 0.8;
-          clampFloor(e);
-        } else {
-          const l = a.lunge * Math.exp(-5 * e.t);
-          e.x += ux * l * dt; e.y += uy * l * dt * 0.8;
-        }
+        const l = a.lunge * Math.exp(-5 * e.t);
+        e.x += ux * l * dt; e.y += uy * l * dt * 0.8;
       }
       if (e.t >= (a.strike > 0 ? a.strike : 0.12)) {
         e.state = 'recover'; e.t = 0;
@@ -2108,7 +2126,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           const cur = game.player;
           const dx = cur.x - b.x, dy = cur.y - b.y, d = Math.hypot(dx, dy) || 1;
           const ux = dx / d, uy = dy / d;
-          const rvx = ux * 230, rvy = uy * 230 * 0.82;
+          const rvx = ux * 230, rvy = uy * 230;
           const rmag = Math.hypot(rvx, rvy) || 1;
           bossCall(b, 'sweep2', 'RETURN STROKE', PAL.verm4);
           b.busy = Math.max(b.busy, 0.62);
@@ -2366,8 +2384,6 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       return 'blocked';
     }
 
-    // A broken guard takes +30% damage for the duration of the BREAK stun.
-    if ((b.stunT || 0) > 0 && !opts.dot) dmg = Math.max(1, Math.round(dmg * 1.3));
     b.hp -= dmg;
     if (!opts.dot) {
       b.hitFlash = 0.12;
@@ -2901,7 +2917,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           if (def.name === 'light3' && hasSkill('twin-fang') && !a.waved) {
             a.waved = true;
             const lv = skillLvl('twin-fang');
-            spawnProj({ x: p.x + p.aimX * 30, y: p.y + p.aimY * 30 - 10, vx: p.aimX * 430, vy: p.aimY * 430 * 0.72, r: 20, dmg: 10 + 5 * (lv - 1), team: 'player', kind: 'blade', pierce: 99, life: 0.45, color: p.form === 'ink' ? PAL.fox3 : PAL.petal3 });
+            spawnProj({ x: p.x + p.aimX * 30, y: p.y + p.aimY * 30 - 10, vx: p.aimX * 430, vy: p.aimY * 430, r: 20, dmg: 10 + 5 * (lv - 1), team: 'player', kind: 'blade', pierce: 99, life: 0.45, color: p.form === 'ink' ? PAL.fox3 : PAL.petal3 });
           }
         }
         const activeEnd = def.active[1];
@@ -3177,7 +3193,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.telegraphs.length = 0; game.projectiles.length = 0; game.zones.length = 0;
     if (game.progress.healedStage !== game.stageIndex) {
       if (heal > 0 && p.hp < p.maxHp) {
+        const before = p.hp;
         p.hp = Math.min(p.maxHp, p.hp + heal);
+        const gained = p.hp - before;
+        if (gained > 0) addText(p.x, p.y - 92, `+${gained} PETAL`, PAL.petal4, 1, { dur: 1.0, vy: -22 });
       }
       game.progress.healedStage = game.stageIndex;
       game.audio.sfx('heal');

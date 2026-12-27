@@ -10,6 +10,37 @@
 <body>
 <canvas id="view" width="640" height="360" tabindex="0" aria-label="KAGAMI game view"></canvas>
 <div id="rotate-hint" role="status">ROTATE TO LANDSCAPE<br><span>KAGAMI is a 16:9 keyboard game</span></div>
+<div id="small-hint" role="status">SMALL WINDOW · RESIZE TO 960×540+ FOR READABLE TEXT</div>
+<div id="boot-status" role="status" aria-live="polite">
+  <div id="boot-title">KAGAMI</div>
+  <div id="boot-detail">LOADING THE MIRROR HALL…</div>
+  <button id="boot-retry" type="button" onclick="location.reload()">RELOAD GAME</button>
+</div>
+<noscript><div id="nojs">KAGAMI needs JavaScript. Enable it and reload this page.</div></noscript>
+<script>
+(function () {
+  var box = document.getElementById('boot-status');
+  var detail = document.getElementById('boot-detail');
+  var title = document.getElementById('boot-title');
+  function fail(msg) {
+    if (window.__KAGAMI_READY || !box) return;
+    box.classList.add('fail');
+    if (title) title.textContent = 'KAGAMI COULD NOT START';
+    if (detail) detail.textContent = msg || 'Reload the page. If it persists, clear the site cache.';
+    box.style.display = 'flex';
+  }
+  window.addEventListener('error', function (e) {
+    fail('Startup error: ' + ((e && e.message) || 'a script failed to load'));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    fail('Startup error: ' + ((r && (r.message || r)) || 'a script failed to load'));
+  });
+  setTimeout(function () {
+    if (!window.__KAGAMI_READY) fail('Startup timed out. Check your connection and reload.');
+  }, 6000);
+})();
+</script>
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>

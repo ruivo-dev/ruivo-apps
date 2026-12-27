@@ -61,7 +61,7 @@ const THIEF_ART = {
   cast: './assets/thief-cast.png',
   dash: './assets/thief-dash.png',
 };
-const ART_VERSION = '74';
+const ART_VERSION = '75';
 
 function loadImage(src) {
   return new Promise((resolve) => {
@@ -99,7 +99,8 @@ function loadGeneratedArt() {
 if (!params.has('noart')) await loadGeneratedArt();
 
 const canvas = document.getElementById('view');
-const ctx = canvas.getContext('2d');
+const ctx = canvas && canvas.getContext('2d');
+if (!ctx) throw new Error('Canvas 2D is not available in this browser');
 ctx.imageSmoothingEnabled = false;
 
 const input = createInput({ target: window }).attach();
@@ -127,6 +128,8 @@ function fitCanvas() {
   canvas.style.width = `${Math.floor(W * scale)}px`;
   canvas.style.height = `${Math.floor(H * scale)}px`;
   document.body.classList.toggle('portrait', vh > vw);
+  const sh = document.getElementById('small-hint');
+  if (sh) sh.style.display = (vw < 900 || vh < 520) ? 'block' : 'none';
 }
 window.addEventListener('resize', fitCanvas);
 window.addEventListener('orientationchange', fitCanvas);
@@ -216,3 +219,6 @@ window.__step = (n = 1) => {
   return snapshot();
 };
 window.__snap = snapshot;
+window.__KAGAMI_READY = true;
+const bootBox = document.getElementById('boot-status');
+if (bootBox) bootBox.style.display = 'none';
