@@ -1256,7 +1256,7 @@ export function createView(canvas, { bloom = true } = {}) {
     const sy = Math.round(artY(BOARD.spawnY - 0.35));
     const ey = Math.round(artY(hitY));
     ctx.save();
-    ctx.fillStyle = rgba(0x8ff5ff, 0.55);
+    ctx.fillStyle = rgba(0x8ff5ff, trajectory ? 0.55 : 0.35);
     for (let y = sy; y < ey; y += 5) ctx.fillRect(sx, y, 1, 2);
     if (hitPeg) {
       const hx = Math.round(artX(hitPeg.x));
@@ -1264,7 +1264,73 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.fillStyle = rgba(0xfff3c8, 0.8);
       ctx.fillRect(hx - 2, hy, 5, 1);
       ctx.fillRect(hx, hy - 2, 1, 5);
+      // First-bounce hint: reflect the falling direction off the peg normal.
+      const nx = (aim - hitPeg.x) / (hitPeg.r + R);
+      const ny = (hitY - hitPeg.y) / (hitPeg.r + R);
+      const dot = -ny; // incoming direction (0,-1) . (nx,ny)
+      let rx = -2 * dot * nx;
+      let ry = -1 - 2 * dot * ny;
+      const len = Math.max(0.01, Math.hypot(rx, ry));
+      rx /= len; ry /= len;
+      ctx.fillStyle = rgba(0x8ff5ff, 0.32);
+      for (let i = 1; i <= 16; i += 1) {
+        if (i % 2 === 0) continue;
+        const wx = aim + rx * (i / 16) * 2.2;
+        const wy = hitY + ry * (i / 16) * 2.2;
+        if (wx < BOARD.minX || wx > BOARD.maxX || wy < BOARD.minY) continue;
+        ctx.fillRect(Math.round(artX(wx)), Math.round(artY(wy)), 2, 1);
+      }
     }
+    ctx.restore();
+  }
+
+  function drawNpcs() {
+    const bobA = Math.round(Math.sin(clock * 2.6) * 1);
+    const pxp = Math.round(artX(BOARD.maxX - 0.55));
+    const pyp = Math.round(artY(BOARD.minY + 0.55)) + bobA;
+    ctx.save();
+    // Pip the Croupier (bottom right): a tiny violet imp in a red bow tie.
+    ctx.fillStyle = rgba(0x030107, 0.4);
+    ctx.fillRect(pxp - 4, pyp + 7, 9, 2);
+    ctx.fillStyle = rgba(0x9b5cff, 0.96);
+    ctx.fillRect(pxp - 3, pyp - 2, 7, 8);
+    ctx.fillRect(pxp - 4, pyp - 4, 9, 4);
+    ctx.fillStyle = rgba(0xffcf4a);
+    ctx.fillRect(pxp - 5, pyp - 7, 2, 3);
+    ctx.fillRect(pxp + 4, pyp - 7, 2, 3);
+    ctx.fillStyle = rgba(0x6fe7ff);
+    ctx.fillRect(pxp - 2, pyp - 2, 2, 1);
+    ctx.fillRect(pxp + 1, pyp - 2, 2, 1);
+    ctx.fillStyle = rgba(0xff5a6e);
+    ctx.fillRect(pxp - 2, pyp + 3, 2, 2);
+    ctx.fillRect(pxp + 1, pyp + 3, 2, 2);
+    ctx.fillStyle = rgba(0xffe066);
+    ctx.fillRect(pxp, pyp + 3, 1, 1);
+
+    // Mab the Railrunner (bottom left): a ginger imp with a cyan racket.
+    const bobB = Math.round(Math.sin(clock * 3.1 + 1) * 1);
+    const mx = Math.round(artX(BOARD.minX + 0.62));
+    const my = Math.round(artY(BOARD.minY + 0.55)) + bobB;
+    ctx.fillStyle = rgba(0x030107, 0.4);
+    ctx.fillRect(mx - 4, my + 7, 10, 2);
+    ctx.fillStyle = rgba(0xffb347, 0.96);
+    ctx.fillRect(mx - 4, my - 1, 8, 6);
+    ctx.fillRect(mx - 4, my - 4, 7, 4);
+    ctx.fillStyle = rgba(0xffcf4a);
+    ctx.fillRect(mx - 5, my - 6, 2, 3);
+    ctx.fillRect(mx + 1, my - 6, 2, 3);
+    ctx.fillStyle = rgba(0x1a0f18);
+    ctx.fillRect(mx - 2, my - 2, 1, 1);
+    ctx.fillRect(mx + 1, my - 2, 1, 1);
+    ctx.strokeStyle = rgba(0x6fe7ff, 0.95);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(mx + 6, my - 1, 2.4, 4.2, -0.3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(mx + 4, my + 2);
+    ctx.lineTo(mx + 2, my + 5);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1530,6 +1596,7 @@ export function createView(canvas, { bloom = true } = {}) {
     drawLauncher();
     drawAimArc();
     drawTrajectory();
+    drawNpcs();
     setBalls(balls ?? []);
     drawParticles();
     drawRings();

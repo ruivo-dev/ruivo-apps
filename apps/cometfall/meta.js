@@ -119,7 +119,7 @@ const DEFAULTS = {
   houseRules: 0,
   houseUnlocked: 0,
   perks: { core: 0, tilt: 0, lens: 0, twin: 0, gate: 0, boost: 0, broker: 0, spark: 0 },
-  settings: { muted: false, reduceMotion: false, bloom: true, pixel: true, shake: true, musicVolume: 0.7, sfxVolume: 0.8, allPopups: false, trajectory: false },
+  settings: { muted: false, reduceMotion: false, bloom: true, pixel: true, shake: true, musicVolume: 0.7, sfxVolume: 0.8, allPopups: false, trajectory: true },
   tutorialDone: false,
   daily: { date: null, best: 0, streak: 0, last: null, history: [] },
   skins: { unlocked: ["ember"], selected: "ember" },
@@ -154,7 +154,7 @@ function sanitize(raw) {
   save.settings.pixel = raw.settings?.pixel !== false;
   save.settings.shake = raw.settings?.shake !== false;
   save.settings.allPopups = Boolean(raw.settings?.allPopups);
-  save.settings.trajectory = Boolean(raw.settings?.trajectory);
+  save.settings.trajectory = raw.settings?.trajectory !== false;
   save.settings.musicVolume = Math.max(0, Math.min(1, num(raw.settings?.musicVolume, 0.7)));
   save.settings.sfxVolume = Math.max(0, Math.min(1, num(raw.settings?.sfxVolume, 0.8)));
   save.tutorialDone = Boolean(raw.tutorialDone);

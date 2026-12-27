@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.33.0";
+export const VERSION = "0.34.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.34.0",
+    notes: [
+      "New NPCs with real play: Pip the Croupier offers a one-drop wager each table (hit a ward for +1 pearl or hit 6 pegs for score, miss pays the house) - tap PIP to take or decline it; Mab the Railrunner bats a low falling pearl back toward your aim once per table with B or the Mab button.",
+      "New behaviour-changing power-ups: Updraft Blast (updrafts damage nearby pegs), Ward Chain (ward breaks zap the nearest peg) and Pair Up (slot pairs pay an extra time).",
+      "Layout and readability pass from round-2 judging: banners wrap inside the board, toasts wrap without clipping, tutorial no longer collides with hints, phone How to Play has an opaque backdrop, legacy pause toggles removed, phone menu buttons are 44px, Chip Cage text is larger and wraps, phone boss tags spell out SHIELDED/RE-DEALS, touch tutorial says drag/tap.",
+      "Scoring/feel: slot cabinet shows PAIR x1 / TRIPLE x3 while spinning, combo panel shows FEVER +25% while lit, aim preview is on by default with a first-bounce hint, difficulty curve smoothed across stages 7-10, and pause labels Changelog.",
+    ],
+  },
   {
     version: "0.33.0",
     notes: [

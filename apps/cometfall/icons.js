@@ -218,6 +218,31 @@ export const ICONS = {
     api.set(7, 11, "b");
     api.set(9, 11, "b");
   },
+  blast: (api) => {
+    // Rising shock rings from an updraft.
+    api.arc(8, 11, 5, "a", Math.PI * 1.08, Math.PI * 1.92);
+    api.arc(8, 11, 3, "b", Math.PI * 1.1, Math.PI * 1.9);
+    api.spark(8, 3, 4, "w");
+    api.set(8, 11, "W");
+    api.set(4, 5, "b");
+    api.set(12, 5, "b");
+  },
+  wardchain: (api) => {
+    // Two linked ward rings, cracked at the join.
+    api.ring(5, 8, 3, "p");
+    api.ring(11, 8, 3, "a");
+    line(api, 7, 8, 9, 8, "g");
+    api.set(8, 8, "W");
+    api.set(4, 5, "P");
+    api.set(12, 11, "b");
+  },
+  pairup: (api) => {
+    // A pair of matching slot gems.
+    api.diamond(6, 8, 4, "a");
+    api.diamond(10, 8, 4, "b");
+    api.diamond(8, 8, 1, "W");
+    api.spark(13, 3, 2, "g");
+  },
   heal: (api) => {
     api.disc(5, 5, 3, "p");
     api.disc(11, 5, 3, "p");
