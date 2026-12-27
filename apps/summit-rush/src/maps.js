@@ -136,15 +136,16 @@ export const MAPS = [
     mods: { draft: 1 },
     // Winter downtown: dark asphalt and concrete instead of alpine scree.
     palette: {
-      rock: 0x565660,
-      darkRock: 0x33333b,
-      scree: 0x6f6f7a,
-      grass: 0x4a5a4a,
-      forest: 0x2f4034,
+      rock: 0x49535f,
+      darkRock: 0x2a313a,
+      scree: 0x5c6774,
+      grass: 0x44565a,
+      forest: 0x2c3c44,
     },
     climate: { snowline: 900, treeline: 300, hour: 18.6, snowfall: 0.25 },
     // Per-mountain valley shape: bends, valley width, ridge and spur relief.
     course: { bend: 0.72, twist: 0.68, width: 0.9, ridge: 0.62, spur: 0.45, phase: 5.3 },
+    landmark: { kind: "glassCrown", name: "The Glass Crown", z: -3300 },
   },
   {
     id: "glacier",
@@ -169,6 +170,7 @@ export const MAPS = [
     climate: { snowline: 500, treeline: 760, hour: 10.5, snowfall: 0.45 },
     // Per-mountain valley shape: bends, valley width, ridge and spur relief.
     course: { bend: 0.82, twist: 0.92, width: 1.16, ridge: 0.95, spur: 0.85, phase: 1.4 },
+    landmark: { kind: "iceBore", name: "The Blue Bore", z: -3500 },
   },
 ];
 

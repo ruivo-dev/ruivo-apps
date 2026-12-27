@@ -33,7 +33,7 @@ import { BloomPass } from "./bloom.js";
 import { createSpeedBlurPass, setSpeed as setFxSpeed, speedToAmount } from "./postfx.js";
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
 import { RaceField } from "./rival.js";
-import { dailyEntry } from "./daily.js";
+import { dailyEntry, todayKey } from "./daily.js";
 import { Avalanche } from "./avalanche.js";
 import { AdaptiveResolution } from "./quality.js";
 import { FlyerCrowd } from "./npcs.js";
@@ -42,10 +42,29 @@ import { Director } from "./director.js";
 import { BlobShadow } from "./blob.js";
 
 const canvas = document.getElementById("game");
+const bootEl = document.getElementById("boot");
+function showBootError(message) {
+  if (!bootEl) return;
+  bootEl.classList.remove("hidden");
+  bootEl.classList.add("boot-error");
+  const sub = bootEl.querySelector(".boot-sub");
+  if (sub) sub.textContent = message;
+}
 // antialias: false on purpose: the composer renders to its own targets (the
 // default-framebuffer MSAA never applied to the 3D scene) and the final pass
 // is a full-screen quad, so MSAA only added a resolve on every frame.
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+let renderer;
+try {
+  if (!window.WebGL2RenderingContext) throw new Error("WebGL 2 is not available");
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+} catch (err) {
+  showBootError("Summit Rush needs WebGL 2. Enable hardware acceleration or open it in a current browser, then reload.");
+  throw err;
+}
+canvas.addEventListener("webglcontextlost", (event) => {
+  event.preventDefault();
+  showBootError("The graphics context was lost. Reload the page to keep flying.");
+});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -315,6 +334,13 @@ function renderPickers() {
     }),
     maps: MAPS.map((m) => {
       const p = mapProgressSummary(m, profile);
+      const bits = [];
+      const foundSecrets = (profile.secrets?.[m.id] || []).length;
+      if (foundSecrets) bits.push(`Secrets ${foundSecrets}/4`);
+      const doneMissions = completedMissionIds(profile, m.id).size;
+      if (doneMissions) bits.push(`Missions ${doneMissions}/3`);
+      const raceRec = profile.race?.[m.id];
+      if (raceRec?.wins) bits.push(`Race ${raceRec.wins}W`);
       return {
         id: m.id,
         name: m.name,
@@ -322,6 +348,7 @@ function renderPickers() {
         stars: starsFor(m, profile.bestByMap?.[m.id] || {}),
         locked: !isMapUnlocked(profile, m.id),
         unlockHint: `reach level ${m.unlockLevel}`,
+        completion: bits.join(" · "),
       };
     }),
     selectedCharacter: profile.selectedCharacter,
@@ -764,7 +791,7 @@ function endRun(finished) {
 
   // Daily runs keep their own history and never touch the map record book
   // or the personal-best ghost.
-  if (!wasDaily) saveGhost(currentMap.id, score, ghostRecorder?.samples || []);
+  if (!wasDaily && runMode !== "zen") saveGhost(currentMap.id, score, ghostRecorder?.samples || []);
   ghostRecorder = null;
   ghostPlayer?.dispose();
   ghostPlayer = null;
@@ -857,7 +884,6 @@ function endRun(finished) {
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
       linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
       rideTime > 0.5 ? `avalanche ride ${rideTime.toFixed(0)}s` : null,
-      casual ? "Practice run — not recorded" : null,
       wasDaily ? "Daily seed — records stay on your map best" : null,
     ].filter(Boolean),
   });
@@ -914,7 +940,21 @@ const dailyBtn = document.getElementById("btn-daily");
 function renderDaily() {
   const d = dailyEntry();
   const best = profile.daily?.date === d.date ? profile.daily.best : 0;
-  hud.setDaily(`Daily · ${d.date} · ${d.map.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}`);
+  // Count a consecutive-day streak from stored daily history.
+  const played = new Set((profile.daily?.history || []).map((h) => h?.date).filter(Boolean));
+  if (best) played.add(d.date);
+  let streak = 0;
+  const cursor = new Date();
+  for (let i = 0; i < 60; i++) {
+    const key = todayKey(cursor);
+    if (played.has(key)) {
+      streak++;
+    } else if (i > 0 || !played.has(todayKey(new Date(cursor.getTime() - 86400000)))) {
+      break;
+    }
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  hud.setDaily(`Daily · ${d.date} · ${d.map.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}${streak > 1 ? ` · ${streak}-day streak` : ""}`);
 }
 dailyBtn?.addEventListener("click", () => startRun(dailyEntry()));
 renderDaily();
@@ -940,6 +980,7 @@ addEventListener("resize", () => {
 });
 
 let last = performance.now();
+let bootHidden = false;
 let fpsAcc = 0;
 let fpsFrames = 0;
 let fpsAt = 0;
@@ -963,7 +1004,8 @@ function frame(now) {
 
   // True pause: freeze the simulation, timers, rivals, ghost, avalanche,
   // weather, audio and adaptive sampling. The frozen frame stays on screen.
-  if (state === "flying" && hud.paused) {
+  if (state === "flying" && (hud.paused || hud.isTutorialOpen())) {
+    gradePass.uniforms.uTime.value = now * 0.001;
     composer.render();
     return;
   }
@@ -1362,6 +1404,10 @@ function frame(now) {
   speedBlurPass.enabled = fxOn;
   setFxSpeed(speedBlurPass, fxT * 0.6);
   composer.render();
+  if (!bootHidden) {
+    bootHidden = true;
+    bootEl?.classList.add("hidden");
+  }
 }
 
 requestAnimationFrame(frame);

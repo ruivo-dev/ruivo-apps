@@ -35,6 +35,7 @@ export class AdaptiveResolution {
     this._raisedAt = -Infinity;
     this._graceUntil = -Infinity;
     this._raiseBackoff = 1; // doubles when a raise is quickly undone by a drop
+    this._blockedUntil = new Map(); // step index -> timestamp after which it may be retried
     this.drops = 0;
     this.raises = 0;
   }
@@ -78,22 +79,30 @@ export class AdaptiveResolution {
 
     if (avg > this.dropMs && this.index > 0 && now - this._lastChange > this.dropCooldown) {
       // A drop soon after a raise means that level was too much: wait longer
-      // before trying it again so the resolution cannot ping-pong.
-      if (now - this._raisedAt < 8000) this._raiseBackoff = Math.min(this._raiseBackoff * 2, 4);
+      // before trying it again so the resolution cannot ping-pong. A top step
+      // that fails is blacklisted for this session (no 1.5 <-> 2.0 pumping).
+      const failed = this.index;
+      const soonAfterRaise = now - this._raisedAt < 8000;
+      if (soonAfterRaise) this._raiseBackoff = Math.min(this._raiseBackoff * 2, 4);
+      // The top step gets a long cooldown so 1.5 <-> 2.0 never pumps; a step
+      // that fails right after being raised gets a shorter cooldown and is
+      // retried automatically later instead of being stranded for good.
+      if (failed === this.steps.length - 1) this._blockedUntil.set(failed, now + 60000);
+      else if (soonAfterRaise) this._blockedUntil.set(failed, now + 20000);
       this.index--;
       this._lastChange = now;
       this.drops++;
       this.onChange?.(this.ratio);
-    } else if (
-      avg < this.raiseMs &&
-      this.index < this.steps.length - 1 &&
-      now - this._lastChange > this.raiseCooldown * this._raiseBackoff
-    ) {
-      this.index++;
-      this._lastChange = now;
-      this._raisedAt = now;
-      this.raises++;
-      this.onChange?.(this.ratio);
+    } else if (avg < this.raiseMs && now - this._lastChange > this.raiseCooldown * this._raiseBackoff) {
+      let next = this.index + 1;
+      while (next < this.steps.length && (this._blockedUntil.get(next) || 0) > now) next++;
+      if (next < this.steps.length) {
+        this.index = next;
+        this._lastChange = now;
+        this._raisedAt = now;
+        this.raises++;
+        this.onChange?.(this.ratio);
+      }
     }
   }
 }

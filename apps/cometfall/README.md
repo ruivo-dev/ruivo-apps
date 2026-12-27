@@ -30,10 +30,12 @@ in the pause screen.
    the run.
 4. Tables come in worlds of five; clearing a world boss unlocks the next area
    as a saved starting point on the title screen (with a head start of
-   power-ups). Boss tables are three-phase fights: The House slides, The
-   Dealer re-deals fallen guards, and The Pit Boss skims a pearl and cuts
-   payout at each phase. Out of pearls ends the run; score and chips are
-   banked. You start with 5 pearls, 2 updrafts and 1 gate refund per table.
+   power-ups). Boss tables are three-phase fights with six bosses across the
+   worlds: The House slides, The Dealer re-deals guards, The Pit Boss skims
+   pearls and magnetizes the wheel, The Shark circles vertically, The Vault
+   hides behind a guard shield, and The Collector skims updrafts. Out of
+   pearls ends the run; score and chips are banked. You start with 5 pearls,
+   2 updrafts and 1 gate refund per table.
 5. Spend chips in the Chip Cage on permanent perks and souvenirs.
 
 ## Structure
@@ -127,7 +129,8 @@ node scripts/cometfall-runs.mjs --trials 12 --out /tmp/opencode/cometfall-runs.j
 
 Useful QA flags: `--stage N`, `--anomaly ID`, `--drops N`, `--smart`,
 `--fast`, `--mobile`, `--flow-only`, `--daily`, `--gate`, `--win`, `--reroll`,
-`--hot` (fever HUD at x3+), `--boss` (three-phase boss mechanics). Screenshots land in `/tmp/opencode/cometfall-qa`.
+`--hot` (fever HUD at x3+), `--boss` (three-phase boss mechanics),
+`--progress` (world chooser, souvenirs, House Rules, Daily rule/calendar). Screenshots land in `/tmp/opencode/cometfall-qa`.
 
 ## Backlog
 

@@ -46,7 +46,8 @@ function postcardStamp() {
   );
 }
 
-const HINT_TEXT = "Photo mode \u00b7 drag orbit \u00b7 scroll/pinch zoom \u00b7 P exit \u00b7 Enter save";
+const HINT_DESKTOP = "Drag to orbit \u00b7 scroll to zoom \u00b7 Enter saves \u00b7 P exits";
+const HINT_TOUCH = "Drag to orbit \u00b7 pinch to zoom \u00b7 P exits";
 
 // Orbit/zoom limits while frozen (LD-020). Distances are world units.
 const ORBIT = {
@@ -72,6 +73,14 @@ export function createPhotoMode(deps = {}) {
 
   let active = false;
   let savedTimer = 0;
+  let photoFov = 0;
+  let savedFov = null;
+  let coarse = false;
+  try {
+    coarse = typeof window !== "undefined" && typeof window.matchMedia === "function"
+      && window.matchMedia("(pointer: coarse)").matches;
+  } catch (err) { coarse = false; }
+  const hintText = () => (coarse ? HINT_TOUCH : HINT_DESKTOP);
 
   // Orbit state: yaw around the target, pitch above it, distance out.
   const orbit = { yaw: 0, pitch: 0.16, distance: 14 };
@@ -100,6 +109,8 @@ export function createPhotoMode(deps = {}) {
   // Postcard bar: module-owned HUD, only visible while photo mode is on.
   let bar = null;
   let hintEl = null;
+  let fovInput = null;
+  let fovOut = null;
 
   if (hasDom) {
     bar = document.createElement("div");
@@ -111,12 +122,43 @@ export function createPhotoMode(deps = {}) {
     hintEl = document.createElement("span");
     hintEl.className = "photo-hint";
     hintEl.setAttribute("aria-live", "polite");
-    hintEl.textContent = HINT_TEXT;
+    hintEl.textContent = hintText();
+
+    const fovLabel = document.createElement("label");
+    fovLabel.className = "photo-fov";
+    fovLabel.setAttribute("for", "photo-fov");
+    fovLabel.appendChild(document.createTextNode("FOV"));
+    fovInput = document.createElement("input");
+    fovInput.id = "photo-fov";
+    fovInput.type = "range";
+    fovInput.min = "35";
+    fovInput.max = "95";
+    fovInput.step = "1";
+    fovInput.value = "72";
+    fovInput.setAttribute("aria-label", "Field of view");
+    fovOut = document.createElement("span");
+    fovOut.className = "photo-fov-val";
+    fovOut.textContent = "72\u00b0";
+    fovInput.addEventListener("input", () => {
+      photoFov = Math.max(35, Math.min(95, Number(fovInput.value) || 72));
+      if (fovOut) fovOut.textContent = Math.round(photoFov) + "\u00b0";
+      if (camera && active) {
+        camera.fov = photoFov;
+        camera.updateProjectionMatrix();
+      }
+    });
+    fovLabel.appendChild(fovInput);
+    fovLabel.appendChild(fovOut);
+
+    const rule = document.createElement("span");
+    rule.className = "photo-rule";
+    rule.setAttribute("aria-hidden", "true");
 
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
     saveBtn.className = "photo-action primary";
     saveBtn.textContent = "Save PNG";
+    saveBtn.setAttribute("aria-label", "Save PNG (Enter)");
     saveBtn.addEventListener("click", () => capture());
 
     const exitBtn = document.createElement("button");
@@ -127,6 +169,8 @@ export function createPhotoMode(deps = {}) {
     exitBtn.addEventListener("click", () => setActive(false));
 
     bar.appendChild(hintEl);
+    bar.appendChild(fovLabel);
+    bar.appendChild(rule);
     bar.appendChild(saveBtn);
     bar.appendChild(exitBtn);
     document.body.appendChild(bar);
@@ -134,11 +178,11 @@ export function createPhotoMode(deps = {}) {
 
   function flashSaved() {
     if (!hintEl) return;
-    hintEl.textContent = "Postcard saved";
+    hintEl.textContent = "Postcard saved to downloads";
     if (hasWindow) {
       window.clearTimeout(savedTimer);
       savedTimer = window.setTimeout(() => {
-        if (hintEl) hintEl.textContent = HINT_TEXT;
+        if (hintEl) hintEl.textContent = hintText();
       }, 1800);
     }
   }
@@ -203,6 +247,10 @@ export function createPhotoMode(deps = {}) {
       t.z + Math.cos(orbit.yaw) * cp * orbit.distance
     );
     camera.lookAt(t.x, ty, t.z);
+    if (photoFov > 0 && Math.abs(camera.fov - photoFov) > 0.001) {
+      camera.fov = photoFov;
+      camera.updateProjectionMatrix();
+    }
     return true;
   }
 
@@ -282,7 +330,21 @@ export function createPhotoMode(deps = {}) {
     active = next;
     pointers.clear();
     pinchDist = 0;
-    if (active) syncOrbitFromCamera();
+    if (active) {
+      syncOrbitFromCamera();
+      if (camera) {
+        savedFov = camera.fov;
+        photoFov = Math.max(35, Math.min(95, Math.round(camera.fov || 72)));
+        if (fovInput) fovInput.value = String(photoFov);
+        if (fovOut) fovOut.textContent = Math.round(photoFov) + "\u00b0";
+      }
+    } else if (camera && savedFov != null) {
+      // Restore the chase-camera field of view on exit.
+      camera.fov = savedFov;
+      camera.updateProjectionMatrix();
+      savedFov = null;
+      photoFov = 0;
+    }
     if (hasDom) document.body.classList.toggle("photo", active);
     if (button) {
       button.setAttribute("aria-pressed", String(active));

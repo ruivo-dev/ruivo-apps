@@ -483,9 +483,11 @@ function drawStagePanel(ctx, x, y, w, h, compact) {
   if (compact) {
     drawText(ctx, name, cx, y + 11, { color: COL.ink, scale: 1, maxWidth: cw });
     if (hud.boss > 0) gauge(ctx, cx, y + 20, cw, 2, hud.boss, 10, COL.redHot, { marks: [1 / 3, 2 / 3] });
+    if (hud.bossChip) drawText(ctx, hud.bossChip, cx, y + 29, { color: COL.gold, maxWidth: cw });
   } else {
     drawText(ctx, name, cx, y + 18, { color: COL.ink, scale: 2, maxWidth: cw, shadow: COL.inkDark });
     if (hud.boss > 0) gauge(ctx, cx, y + 42, cw, 4, hud.boss, 12, COL.redHot, { marks: [1 / 3, 2 / 3] });
+    if (hud.bossChip) drawText(ctx, hud.bossChip, cx, y + 51, { color: COL.gold, maxWidth: cw });
   }
   void boss;
 }
@@ -740,9 +742,11 @@ function drawStacked(ctx, Lw, Lh, board) {
   const comboW = comboOn ? measure(comboText, 1, 1) : 0;
 
   if (bossOn) {
-    const name = clean(hud.bossName);
-    drawText(ctx, name, lx, y2 + 3, { color: COL.redHot, maxWidth: comboOn ? innerW - comboW - 8 : innerW });
-    const nw = measure(name, 1, 1);
+    const chip = clean(hud.bossShort || hud.bossChip || "");
+    const name = clean(hud.bossName) + (chip ? ` · ${chip}` : "");
+    const nameMax = Math.max(30, innerW - (comboOn ? comboW + 8 : 0) - 20);
+    drawText(ctx, name, lx, y2 + 3, { color: COL.redHot, maxWidth: nameMax });
+    const nw = Math.min(measure(name, 1, 1), nameMax);
     const barW = innerW - nw - 6 - (comboOn ? comboW + 8 : 0);
     if (barW >= 14) gauge(ctx, lx + nw + 6, y2 + 5, barW, 3, hud.boss, 10, COL.redHot, { marks: [1 / 3, 2 / 3] });
   } else {

@@ -41,6 +41,7 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--reroll") opts.reroll = true;
   else if (args[i] === "--hot") opts.hot = true;
   else if (args[i] === "--boss") opts.boss = true;
+  else if (args[i] === "--progress") opts.progress = true;
   else if (args[i] === "--pad") opts.pad = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
@@ -204,7 +205,8 @@ if (opts.stage) {
     if (!ledger.open || !ledger.closed || !ledger.entries) errors.push("release ledger did not open/close with Escape");
   }
   if (opts.reroll) {
-    // Press your luck: one reel costs one pearl and cannot be repeated.
+    // Draft pass: reroll costs one pearl with no repeated cards, cards show
+    // rarity shapes+words, owned build is inspectable, and skip pays +1 pearl.
     await page.click("#play-btn");
     await page.waitForTimeout(1500);
     await page.evaluate(() => window.cometfall.game.debugClear());
@@ -212,23 +214,65 @@ if (opts.stage) {
     await page.waitForTimeout(700);
     const before = await page.evaluate(() => ({
       comets: window.cometfall.game.state.comets,
-      cards: [...document.querySelectorAll("#cards h3")].map((n) => n.textContent).join("|"),
+      cards: [...document.querySelectorAll("#cards h3")].map((n) => n.textContent),
+      rarity: [...document.querySelectorAll("#cards .rarity-tag")].map((n) => n.textContent.trim()),
+      skip: Boolean(document.getElementById("skip-btn")),
+      label: document.getElementById("reroll-btn").textContent,
     }));
     await page.click("#reroll-btn");
     await page.waitForTimeout(700);
     const after = await page.evaluate(() => ({
       comets: window.cometfall.game.state.comets,
-      cards: [...document.querySelectorAll("#cards h3")].map((n) => n.textContent).join("|"),
+      cards: [...document.querySelectorAll("#cards h3")].map((n) => n.textContent),
+      rarity: [...document.querySelectorAll("#cards .rarity-tag")].map((n) => n.textContent.trim()),
       disabled: document.getElementById("reroll-btn").disabled,
       label: document.getElementById("reroll-btn").textContent,
     }));
     await page.evaluate(() => document.getElementById("reroll-btn").click());
     const twice = await page.evaluate(() => window.cometfall.game.state.comets);
     await shot("reel-again");
-    console.log(JSON.stringify({ reroll: { before, after, twice } }, null, 2));
+    const overlap = after.cards.filter((n) => before.cards.includes(n));
     if (after.comets !== before.comets - 1) errors.push("reroll did not cost a pearl");
     if (!after.disabled) errors.push("reroll button stayed live");
     if (twice !== after.comets) errors.push("second reel spent another pearl");
+    if (overlap.length) errors.push("reroll repeated cards: " + overlap.join(","));
+    if (before.rarity.length !== 3 || !before.rarity.every((t) => /common|rare|epic/i.test(t))) errors.push("rarity tags missing");
+    if (!before.skip) errors.push("skip button missing");
+    // Pick the first card, then inspect the owned build drawer.
+    const picked = after.cards[0];
+    const stageBeforePick = await page.evaluate(() => window.cometfall.game.state.stageIndex);
+    await page.keyboard.press("1");
+    await page.waitForFunction((s0) => window.cometfall.game.state.stageIndex > s0 && window.cometfall.game.state.mode === "aim", stageBeforePick, { timeout: 30000 });
+    await page.waitForTimeout(500);
+    await page.click("#build-btn");
+    await page.waitForSelector("#build-screen.open", { timeout: 10000 });
+    await page.waitForTimeout(350);
+    const build = await page.evaluate(() => ({
+      rows: [...document.querySelectorAll("#build-list .build-item")].map((r) => r.textContent.replace(/\s+/g, " ").trim()),
+      open: document.getElementById("build-screen").classList.contains("open"),
+    }));
+    await shot("build-drawer");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(350);
+    const closed = await page.evaluate(() => !document.getElementById("build-screen").classList.contains("open"));
+    if (!build.open || build.rows.length !== 1 || !build.rows[0].includes(picked)) errors.push("build drawer did not show picked power-up");
+    if (!closed) errors.push("Escape did not close build drawer");
+    // Skip bonus: clear the next table, set pearls to 4, skip and expect 5.
+    await page.evaluate(() => window.cometfall.game.debugClear());
+    await page.waitForFunction(() => window.cometfall.game.state.mode === "draft", null, { timeout: 30000 });
+    await page.waitForTimeout(400);
+    const skipBefore = await page.evaluate(() => {
+      const g = window.cometfall.game;
+      g.state.comets = 4;
+      return { comets: g.state.comets, stage: g.state.stageIndex };
+    });
+    await page.click("#skip-btn");
+    await page.waitForFunction((s0) => window.cometfall.game.state.stageIndex > s0, skipBefore.stage, { timeout: 30000 });
+    const skipAfter = await page.evaluate(() => ({ comets: window.cometfall.game.state.comets, stage: window.cometfall.game.state.stageIndex }));
+    await shot("after-skip");
+    console.log(JSON.stringify({ reroll: { before, after, twice, overlap, build, closed, skipBefore, skipAfter } }, null, 2));
+    if (skipAfter.comets !== skipBefore.comets + 1) errors.push("skip did not pay +1 pearl");
+    if (skipAfter.stage !== skipBefore.stage + 1) errors.push("skip did not advance the stage");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();
@@ -258,57 +302,166 @@ if (opts.stage) {
     server.close();
     process.exit(errors.length ? 1 : 0);
   }
+  if (opts.progress) {
+    // Meta, world chooser, souvenirs, skins, House Rules and Daily rule.
+    const prog = await page.evaluate(() => {
+      const cf = window.cometfall; const g = cf.game; const s = cf.save; const ui = cf.ui;
+      const out = {};
+      s.worldUnlocked = 6; s.world = 4; s.stardust = 64; s.houseUnlocked = 2; s.houseRules = 0;
+      s.achievements = {}; s.daily = { date: null, best: 0, streak: 0, last: null, history: [] };
+      ui.showTitle(s);
+      out.title = {
+        note: document.getElementById("daily-note").textContent,
+        dots: document.querySelectorAll("#daily-week .daily-dot").length,
+        today: document.querySelectorAll("#daily-week .daily-dot.today").length,
+      };
+      ui.showWorlds(s, { onPick: (w) => { s.world = w; ui.showTitle(s); }, onBack: () => ui.showTitle(s) });
+      const rows = [...document.querySelectorAll("#world-list .world-row")];
+      out.worlds = { count: rows.length, locked: rows.filter((r) => r.disabled).length, active: document.querySelector("#world-list .world-row.active")?.textContent.replace(/\\s+/g, " ").trim() };
+      rows[1].click();
+      out.picked = document.getElementById("world-title").textContent;
+      g.showMeta();
+      out.meta = {
+        perks: document.querySelectorAll("#perks .perk").length,
+        achs: document.querySelectorAll("#achievements .ach").length,
+        descs: [...document.querySelectorAll("#achievements .ach-desc")].filter((n) => n.textContent.trim()).length,
+        skins: document.querySelectorAll("#achievements .ach-skin").length,
+        rules: document.getElementById("rules-btn").textContent,
+      };
+      document.getElementById("rules-btn").click();
+      out.meta.rules1 = document.getElementById("rules-btn").textContent;
+      document.getElementById("rules-btn").click();
+      out.meta.rules2 = document.getElementById("rules-btn").textContent;
+      out.meta.houseRules = s.houseRules;
+      ui.showTitle(s);
+      g.startDaily();
+      out.daily = { rule: g.state.dailyRule?.name ?? "", nudgeMax: g.state.mods.nudgeMax, date: g.state.dailyDate };
+      g.state.score = 24500; g.state.stageIndex = 4; g.debugOver();
+      out.daily.share = document.getElementById("share-text").textContent;
+      out.daily.history = s.daily.history.length;
+      return out;
+    });
+    console.log(JSON.stringify({ progress: prog }, null, 2));
+    if (!prog.title.note || prog.title.dots !== 7 || prog.title.today !== 1) errors.push("daily note/week missing");
+    if (prog.worlds.count !== 6 || prog.worlds.locked !== 0 || !/W4/.test(prog.worlds.active ?? "")) errors.push("world sheet wrong");
+    if (prog.picked !== "Emerald Room") errors.push("world pick did not switch");
+    if (prog.meta.perks !== 8 || prog.meta.achs !== 12 || prog.meta.descs !== 12 || prog.meta.skins < 7) errors.push("meta panel incomplete");
+    if (!/Off/.test(prog.meta.rules) || !/I/.test(prog.meta.rules1) || !/II/.test(prog.meta.rules2) || prog.meta.houseRules !== 2) errors.push("house rules cycle wrong");
+    if (!prog.daily.rule || !prog.daily.share.includes(prog.daily.rule) || prog.daily.history !== 1) errors.push("daily rule/share/history wrong");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
   if (opts.boss) {
-    // Harder run defaults + three-phase boss mechanics, driven through
-    // game.update() so software WebGL frame time cannot stall the checks.
+    // Phase 2 boss pass: run defaults, pearl cap and all six bosses' phase 2/3
+    // beats driven through game.update() so software WebGL cannot stall it.
     const boss = await page.evaluate(() => {
       const g = window.cometfall.game;
       const out = {};
+      const guardsAlive = () => g.state.stage.pegs.filter((p) => p.type === "guard" && p.alive).length;
       g.startRun();
       out.start = { comets: g.state.comets, nudges: g.state.nudges, gate: g.state.gateCatches };
-      // Pearl bank caps at 9; overflow converts to score.
       g.state.comets = 8;
       g.state.score = 0;
       g.state.gainPearls(3);
       out.cap = { comets: g.state.comets, overflowScore: g.state.score };
-      g.state.comets = g.state.comets;
-      // Stage 5: The House slides and speeds up when crossing 2/3 hp.
+
+      // Stage 5: The House slides, then widens sweep, then blinks.
       g.debugJump(5);
       let eye = g.state.stage.pegs.find((p) => p.type === "warden");
       const hx0 = eye.x;
       for (let i = 0; i < 12; i += 1) g.update(0.05);
       const hx1 = eye.x;
-      eye.hp = Math.floor(eye.maxHp * 0.6);
+      const houseBase = eye.maxHp;
+      eye.hp = Math.floor(houseBase * 0.6);
       g.update(0.05);
-      out.house = { kind: g.state.stage.bossKind, slide: +(Math.abs(hx1 - hx0)).toFixed(2), phase: eye.phase, maxHp: eye.maxHp };
-      // Stage 10: The Dealer re-deals fallen orbiting guards at phase 2.
+      const h2 = { phase: eye.phase, sweepAmp: eye.sweepAmp, sweepMax: eye.sweepMax };
+      eye.hp = Math.floor(houseBase * 0.25);
+      g.update(0.05);
+      out.house = { kind: g.state.stage.bossKind, slide: +(Math.abs(hx1 - hx0)).toFixed(2), maxHp: houseBase, h2, phase3: eye.phase, sweepMode: eye.sweepMode, chip: g.state.stage === null ? "" : "" };
+
+      // Stage 10: The Dealer always re-deals two guards (revives fallen ones here).
       g.debugJump(10);
       eye = g.state.stage.pegs.find((p) => p.type === "warden");
-      const orbiting = g.state.stage.pegs.filter((p) => p.type === "guard" && p.orbit);
-      const dead = orbiting.slice(0, 2);
+      const dead = g.state.stage.pegs.filter((p) => p.type === "guard" && p.orbit).slice(0, 2);
       for (const d of dead) d.alive = false;
       eye.hp = Math.floor(eye.maxHp * 0.6);
       g.update(0.05);
       out.dealer = { kind: g.state.stage.bossKind, phase: eye.phase, revived: dead.filter((d) => d.alive && d.hp === 2).length };
-      // Stage 15: The Pit Boss skims a pearl and lowers payout at each phase.
+
+      // Stage 15: The Pit Boss skims a pearl, cuts payout and adds magnet levels.
       g.debugJump(15);
       eye = g.state.stage.pegs.find((p) => p.type === "warden");
       g.state.comets = 5;
       eye.hp = Math.floor(eye.maxHp * 0.6);
       g.update(0.05);
-      const p2 = { phase: eye.phase, comets: g.state.comets, payout: g.state.stage.payout };
+      const p2 = { phase: eye.phase, comets: g.state.comets, payout: g.state.stage.payout, magnet: eye.magnet };
       eye.hp = Math.floor(eye.maxHp * 0.25);
       g.update(0.05);
-      out.pit = { kind: g.state.stage.bossKind, p2, p3: { phase: eye.phase, comets: g.state.comets, payout: g.state.stage.payout } };
+      out.pit = { kind: g.state.stage.bossKind, p2, p3: { phase: eye.phase, comets: g.state.comets, payout: g.state.stage.payout, magnet: eye.magnet } };
+
+      // Stage 20: The Shark circles vertically, widens, then blinks and calls guards.
+      g.debugJump(20);
+      eye = g.state.stage.pegs.find((p) => p.type === "warden");
+      const shark0 = { axis: eye.sweepAxis, amp: eye.sweepAmp, max: eye.sweepMax, payout: g.state.stage.payout, guards: guardsAlive() };
+      eye.hp = Math.floor(eye.maxHp * 0.6);
+      g.update(0.05);
+      const sh2 = { phase: eye.phase, amp: eye.sweepAmp, payout: g.state.stage.payout, guards: guardsAlive() };
+      eye.hp = Math.floor(eye.maxHp * 0.25);
+      g.update(0.05);
+      const sh3 = { phase: eye.phase, mode: eye.sweepMode, payout: g.state.stage.payout, guards: guardsAlive() };
+      out.shark = { kind: g.state.stage.bossKind, shark0, sh2, sh3 };
+
+      // Stage 25: The Vault blocks direct hits while guards live, re-plates at phase 2.
+      g.debugJump(25);
+      eye = g.state.stage.pegs.find((p) => p.type === "warden");
+      g.update(0.05);
+      const vGuards0 = guardsAlive();
+      const vHp0 = eye.hp;
+      g.debugHit(eye);
+      const blocked = eye.hp === vHp0 && eye.shielded === true;
+      const killed = g.state.stage.pegs.filter((p) => p.type === "guard" && p.alive).slice(0, 2);
+      for (const k of killed) k.alive = false;
+      eye.hp = Math.floor(eye.maxHp * 0.6);
+      g.update(0.05);
+      const v2 = { phase: eye.phase, shielded: eye.shielded, guards: guardsAlive() };
+      for (const p of g.state.stage.pegs) if (p.type === "guard") p.alive = false;
+      g.update(0.05);
+      const exposed = eye.shielded === false;
+      const beforeHit = eye.hp;
+      g.debugHit(eye);
+      out.vault = { kind: g.state.stage.bossKind, vGuards0, blocked, v2, exposed, damage: beforeHit - eye.hp };
+
+      // Stage 30: The Collector skims updraft charges, cuts payout and calls a guard.
+      g.debugJump(30);
+      eye = g.state.stage.pegs.find((p) => p.type === "warden");
+      g.state.nudges = 2;
+      const colGuards = guardsAlive();
+      eye.hp = Math.floor(eye.maxHp * 0.6);
+      g.update(0.05);
+      const c2 = { phase: eye.phase, nudges: g.state.nudges, payout: g.state.stage.payout, guards: guardsAlive() };
+      eye.hp = Math.floor(eye.maxHp * 0.25);
+      g.update(0.05);
+      out.collector = { kind: g.state.stage.bossKind, colGuards, c2, c3: { phase: eye.phase, nudges: g.state.nudges, payout: g.state.stage.payout, guards: guardsAlive() } };
       return out;
     });
     console.log(JSON.stringify({ boss }, null, 2));
-    if (boss.start.comets !== 6 || boss.start.nudges !== 2 || boss.start.gate !== 1) errors.push("start defaults not tightened");
+    if (boss.start.comets !== 5 || boss.start.nudges !== 2 || boss.start.gate !== 1) errors.push("start defaults not tightened");
     if (boss.cap.comets !== 9 || !(boss.cap.overflowScore > 0)) errors.push("pearl cap overflow failed");
-    if (boss.house.kind !== "eye" || !(boss.house.slide > 0.1) || boss.house.phase !== 2) errors.push("the House did not slide or phase");
+    if (boss.house.kind !== "eye" || !(boss.house.slide > 0.1) || boss.house.h2.phase !== 2 || boss.house.h2.sweepAmp <= 1.8) errors.push("the House did not slide or widen");
+    if (boss.house.phase3 !== 3 || boss.house.sweepMode !== "blink") errors.push("the House phase 3 did not blink");
     if (boss.dealer.kind !== "maw" || boss.dealer.phase !== 2 || boss.dealer.revived !== 2) errors.push("the Dealer did not re-deal guards");
-    if (boss.pit.kind !== "angler" || boss.pit.p2.phase !== 2 || boss.pit.p2.comets !== 4 || boss.pit.p2.payout !== 0.6) errors.push("the Pit Boss phase 2 wrong");
-    if (boss.pit.p3.phase !== 3 || boss.pit.p3.comets !== 3 || boss.pit.p3.payout !== 0.45) errors.push("the Pit Boss phase 3 wrong");
+    if (boss.pit.kind !== "angler" || boss.pit.p2.phase !== 2 || boss.pit.p2.comets !== 4 || boss.pit.p2.payout !== 0.6 || boss.pit.p2.magnet !== 1) errors.push("the Pit Boss phase 2 wrong");
+    if (boss.pit.p3.phase !== 3 || boss.pit.p3.comets !== 3 || boss.pit.p3.payout !== 0.45 || boss.pit.p3.magnet !== 2) errors.push("the Pit Boss phase 3 wrong");
+    if (boss.shark.kind !== "shark" || boss.shark.shark0.axis !== "y" || boss.shark.shark0.payout !== 0.9) errors.push("the Shark base wrong");
+    if (boss.shark.sh2.phase !== 2 || !(boss.shark.sh2.amp > boss.shark.shark0.amp) || boss.shark.sh2.payout !== 0.75 || boss.shark.sh2.guards !== boss.shark.shark0.guards + 1) errors.push("the Shark phase 2 wrong");
+    if (boss.shark.sh3.phase !== 3 || boss.shark.sh3.mode !== "blink" || boss.shark.sh3.payout !== 0.6 || boss.shark.sh3.guards !== boss.shark.shark0.guards + 3) errors.push("the Shark phase 3 wrong");
+    if (boss.vault.kind !== "vault" || !boss.vault.blocked) errors.push("the Vault shield did not block");
+    if (boss.vault.v2.phase !== 2 || !boss.vault.v2.shielded || boss.vault.v2.guards !== boss.vault.vGuards0) errors.push("the Vault did not re-plate");
+    if (!boss.vault.exposed || boss.vault.damage !== 1) errors.push("the Vault core did not take damage after guards fell");
+    if (boss.collector.kind !== "collector" || boss.collector.c2.phase !== 2 || boss.collector.c2.nudges !== 1 || boss.collector.c2.payout !== 0.7) errors.push("the Collector phase 2 wrong");
+    if (boss.collector.c3.phase !== 3 || boss.collector.c3.nudges !== 0 || boss.collector.c3.payout !== 0.55 || boss.collector.c3.guards !== boss.collector.colGuards + 1) errors.push("the Collector phase 3 wrong");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();

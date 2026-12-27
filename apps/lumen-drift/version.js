@@ -1,8 +1,25 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.40.0";
+export const VERSION = "0.41.1";
 
 export const CHANGELOG = [
+  {
+    version: "0.41.1",
+    notes: [
+      "Re-score pass: wind now hugs the river surface as thin streaks (no dotted sky arcs); megafauna keep clear of the camera",
+      "Field labels say Lights gathered (payout no longer looks like carried cargo); opening wall warning silenced; Account & save tucks away",
+      "Startup veil waits for shader precompile, fresh profiles skip the 404 cloud check, score mix lifted to a present level, mobile HUD trimmed",
+    ],
+  },
+  {
+    version: "0.41.0",
+    notes: [
+      "Four-judge overhaul: painted gouache valley, rebuilt sky/terrain/post, organic flora, megafauna and grounded shrines",
+      "Functional loop: reachable light chains, active-beacon chapters that pay +12, zero-drift flight with level trim, real storm events",
+      "Adaptive procedural score and ambience, cinematic field-journal title, illustrated field-locker hangar, pause/settings, mobile menu",
+      "Fixes the field-note crash and eliminates mobile overflow; reduced-motion, invert-Y, sensitivity and quality settings persist",
+    ],
+  },
   {
     version: "0.40.0",
     notes: [

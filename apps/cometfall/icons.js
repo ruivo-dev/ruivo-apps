@@ -188,6 +188,36 @@ export const ICONS = {
     api.spark(12, 12, 3, "G");
     api.set(12, 12, "W");
   },
+  bombard: (api) => {
+    // A bomb with a lit fuse.
+    api.disc(7, 10, 4, "t");
+    api.disc(7, 10, 3, "p");
+    api.rect(8, 3, 2, 4, "s");
+    api.spark(12, 3, 3, "w");
+    api.set(12, 3, "W");
+    api.set(6, 9, "P");
+    api.spark(13, 11, 2, "a");
+  },
+  secondwind: (api) => {
+    // A looping return arrow.
+    api.arc(8, 8, 6, "a", -2.4, 1.1);
+    api.arc(8, 8, 4, "t", -2.4, 1.1);
+    api.set(4, 4, "b");
+    api.set(3, 5, "b");
+    api.set(4, 5, "b");
+    api.set(12, 12, "b");
+  },
+  slots: (api) => {
+    // Three slot reels with a golden middle line.
+    api.rect(2, 3, 3, 10, "t");
+    api.rect(6, 3, 4, 10, "v");
+    api.rect(11, 3, 3, 10, "t");
+    api.rect(2, 7, 12, 2, "w");
+    api.set(7, 5, "W");
+    api.set(9, 5, "G");
+    api.set(7, 11, "b");
+    api.set(9, 11, "b");
+  },
   heal: (api) => {
     api.disc(5, 5, 3, "p");
     api.disc(11, 5, 3, "p");

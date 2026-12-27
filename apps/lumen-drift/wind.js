@@ -28,18 +28,48 @@ import { createWorld } from "./world.js";
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-const RIBBONS = 8;         // parallel strands of the current
+// LD-069 re-score: wind is now a subtle river-surface silk stream — 3 narrow
+// strands hugging the water, no airborne dotted ellipses around the camera.
+const RIBBONS = 3;         // thin strands of the current
 const SEGMENTS = 56;       // quads per strand along the window
-const MOTES = 120;         // flowing particles riding the same spine
+const MOTES = 84;          // flowing particles riding the same spine
 const WINDOW_AHEAD = 58;    // window extends this far ahead of the ship (+z is behind)
 const WINDOW_BEHIND = -168; // and this far behind it
 const REBUILD_STEP = 8;     // rebuild the ribbon window after this much travel
 const CURRENT_RADIUS = 7.4; // lateral half-width of the flyable current
-const CURRENT_BOOST = 0.42; // max speed multiplier bonus at the centre
-const CURRENT_LIFT = 5.4;   // max upward units/second at the centre
+const CURRENT_BOOST = 0.32; // max speed multiplier bonus at the centre
+// Baseline river lift is ZERO: the current is a tailwind, not an elevator.
+// Upward lift only exists inside discrete, deterministic updraft columns
+// spaced along the valley (sail into one with throttle to ride it).
+const UPDRAFT_SPACING = 190; // units between updraft columns
+const UPDRAFT_RADIUS = 4.4;  // column radius
+const UPDRAFT_LIFT = 4.2;    // peak upward units/second inside a column
+const UPDRAFT_SALT = 621;
 
 const RIBBON_SALT = 611;
 const MOTE_SALT = 612;
+
+// Pure, deterministic updraft field (exported for Node checks). Returns the
+// upward acceleration (units/s) at a world point: 0 outside the columns.
+export function updraftAt(world, x, y, z) {
+  const k = Math.round(z / UPDRAFT_SPACING);
+  let best = 0;
+  for (let j = k - 1; j <= k + 1; j++) {
+    const h1 = world.hash01(j, 1, UPDRAFT_SALT);
+    const h2 = world.hash01(j, 2, UPDRAFT_SALT);
+    const cz = j * UPDRAFT_SPACING - 38 + (h1 - 0.5) * 54;
+    const cx = world.canyonCenter(cz) + (h2 * 2 - 1) * 2.0;
+    const gy = world.terrainHeight(cx, cz);
+    if (y < gy + 1.0 || y > gy + 16.5) continue;
+    const d = Math.hypot(x - cx, z - cz);
+    if (d >= UPDRAFT_RADIUS) continue;
+    const r = 1 - d / UPDRAFT_RADIUS;
+    const band = world.smoothstep(gy + 1.0, gy + 3.2, y) * (1 - world.smoothstep(gy + 12.5, gy + 16.5, y));
+    const v = r * r * band * UPDRAFT_LIFT;
+    if (v > best) best = v;
+  }
+  return best;
+}
 
 export function createWind(THREE, deps = {}) {
   const world = deps.world || createWorld();
@@ -60,12 +90,12 @@ export function createWind(THREE, deps = {}) {
     const h5 = world.hash01(r, 5, RIBBON_SALT);
     const h6 = world.hash01(r, 6, RIBBON_SALT);
     ribbon.push({
-      lane: (h1 * 2 - 1) * 4.7,
-      height: 4.1 + h2 * 6.4,
-      width: 0.3 + h3 * 0.36,
+      lane: (h1 * 2 - 1) * 3.1,
+      height: 0.5 + h2 * 1.15,
+      width: 0.14 + h3 * 0.12,
       phase: h4 * TAU,
       flow: 0.1 + h5 * 0.09,
-      wobble: 0.45 + h6 * 1.15,
+      wobble: 0.35 + h6 * 0.65,
       tint: world.hash01(r, 9, RIBBON_SALT),
     });
   }
@@ -117,7 +147,7 @@ export function createWind(THREE, deps = {}) {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uWidth: { value: 0.8 },
+      uWidth: { value: 0.34 },
       uAccent: { value: accent },
       uOrb: { value: orb },
       uShip: { value: new THREE.Vector3(0, 0, 0) },
@@ -155,7 +185,9 @@ export function createWind(THREE, deps = {}) {
         vRibbon = aRibbon;
         vSide = aSide;
         vZ = position.z;
-        vFade = (1.0 - smoothstep(120.0, 185.0, dist)) * smoothstep(0.6, 5.0, dist);
+        // Fade out well before the camera so strands stay on the river ahead
+        // instead of wrapping around the ship as orbital arcs.
+        vFade = (1.0 - smoothstep(78.0, 150.0, dist)) * smoothstep(18.0, 38.0, dist);
         vNear = 1.0 - smoothstep(0.0, 15.0, length(position - uShip));
         gl_Position = projectionMatrix * mv;
       }
@@ -180,7 +212,7 @@ export function createWind(THREE, deps = {}) {
         float head = smoothstep(0.2, 0.0, flow);
         float windowFade = smoothstep(0.0, 0.07, vU) * (1.0 - smoothstep(0.9, 1.0, vU));
         vec3 col = mix(uAccent, uOrb, fract(vRibbon * 0.618));
-        float a = edge * dash * vFade * windowFade * (0.22 + 0.3 * head) * (0.6 + 0.4 * vNear);
+        float a = edge * dash * vFade * windowFade * (0.13 + 0.13 * head + 0.06 * vNear);
         gl_FragColor = vec4(col, a);
       }
     `,
@@ -208,8 +240,8 @@ export function createWind(THREE, deps = {}) {
   const moteTint = new Float32Array(MOTES);
   for (let m = 0; m < MOTES; m++) {
     moteOffset[m] = world.hash01(m, 1, MOTE_SALT);
-    moteLane[m] = (world.hash01(m, 2, MOTE_SALT) * 2 - 1) * 4.8;
-    moteHeight[m] = 0.2 + world.hash01(m, 3, MOTE_SALT) * 6.6;
+    moteLane[m] = (world.hash01(m, 2, MOTE_SALT) * 2 - 1) * 3.4;
+    moteHeight[m] = 0.1 + world.hash01(m, 3, MOTE_SALT) * 2.4;
     moteSpeed[m] = 0.012 + world.hash01(m, 4, MOTE_SALT) * 0.02;
     motePhase[m] = world.hash01(m, 5, MOTE_SALT) * TAU;
     moteTint[m] = world.hash01(m, 6, MOTE_SALT);
@@ -250,7 +282,7 @@ export function createWind(THREE, deps = {}) {
         // Mirrors world.canyonCenter(z) — keep numerically identical.
         float cx = sin(z * 0.015) * 5.0 + sin(z * 0.033 + 1.0) * 2.2;
         float x = cx + aLane + sin(z * 0.05 + aPhase) * 0.9;
-        float y = 4.2 + aHeight + sin(z * 0.06 + aPhase) * 0.5;
+        float y = 1.2 + aHeight + sin(z * 0.06 + aPhase) * 0.35;
         vec4 mv = modelViewMatrix * vec4(x, y, z, 1.0);
         float dist = max(1.0, -mv.z);
         float edge = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.94, 1.0, u));
@@ -301,8 +333,8 @@ export function createWind(THREE, deps = {}) {
     for (let s = 0; s <= SEGMENTS; s++) {
       const z = z0 + (s / SEGMENTS) * span;
       ribbonX[s] = centerX[s] + p.lane + Math.sin(z * 0.045 + p.phase) * p.wobble;
-      const h = groundY[s] + p.height + Math.sin(z * 0.07 + p.phase * 1.7) * 0.55;
-      ribbonY[s] = Math.max(groundY[s] + 2.6, h);
+      const h = groundY[s] + p.height + Math.sin(z * 0.07 + p.phase * 1.7) * 0.22;
+      ribbonY[s] = Math.max(groundY[s] + 0.3, h);
     }
     for (let s = 0; s < SEGMENTS; s++) {
       const v = (r * SEGMENTS + s) * 4;
@@ -366,7 +398,7 @@ export function createWind(THREE, deps = {}) {
     if (d >= CURRENT_RADIUS) {
       sampleOut.strength = 0;
       sampleOut.boost = 0;
-      sampleOut.lift = 0;
+      sampleOut.lift = updraftAt(world, x, y, z);
       sampleOut.alignment = 1;
       return sampleOut;
     }
@@ -374,8 +406,8 @@ export function createWind(THREE, deps = {}) {
     const inBand = world.smoothstep(1.2, 3.4, y) * (1 - world.smoothstep(14.5, 18.0, y));
     const strength = lateral * lateral * inBand;
     // Direction-aware boost (LD-022): strongest flying downstream along the
-    // current, weaker across it, weakest fighting upstream. Lift stays a
-    // plain updraft so the current is still readable when hovering.
+    // current, weaker across it, weakest fighting upstream. The baseline
+    // current contributes NO vertical lift; only discrete updraft columns do.
     const ds = downstreamAt(z);
     let dirX2 = dirX, dirZ2 = dirZ;
     const dl = Math.hypot(dirX2 || 0, dirZ2 || 0);
@@ -388,7 +420,7 @@ export function createWind(THREE, deps = {}) {
     const dirFactor = 0.25 + 0.75 * world.smoothstep(-1, 1, alignment);
     sampleOut.strength = strength;
     sampleOut.boost = strength * CURRENT_BOOST * dirFactor;
-    sampleOut.lift = strength * CURRENT_LIFT;
+    sampleOut.lift = updraftAt(world, x, y, z);
     sampleOut.alignment = alignment;
     return sampleOut;
   }
@@ -457,6 +489,8 @@ export function createWind(THREE, deps = {}) {
     mat.uniforms.uTime.value = t;
     mat.uniforms.uShip.value.set(sx, typeof shipY === "number" ? shipY : 4, sz);
     moteMat.uniforms.uTime.value = t;
+    // Keep the surface streams out of the title vista and photo composition.
+    group.visible = started === true;
     updateHud(typeof dt === "number" ? dt : 0, sampleOut.strength, sampleOut.alignment, started === true);
   }
 

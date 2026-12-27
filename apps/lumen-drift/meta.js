@@ -1,17 +1,17 @@
 /**
  * meta.js - profile-level progression and unlocks (LD-035).
  *
- * A small, cosmetic meta layer on top of the Bloom Run loop:
+ * A meta-progression layer on top of the Bloom Run loop:
  *
- *   - "Lumen" (\u273a) is earned by playing: delivered lights, bloomed
- *     chapters, landmark/structure discoveries, distance milestones and
+ *   - "Lumen" is earned by playing: delivered lights, bloomed chapters,
+ *     landmark/structure discoveries, field notes, distance milestones and
  *     first visits to a region.
- *   - Lumen buys ship skins and engine-trail colours in a hangar panel
- *     (top-bar \u273a button, or the I key). Region postcards are collected by
- *     simply flying into each region.
- *   - Everything is cosmetic. Flight, carry, storm and shrine rules never
- *     read this module, so a fresh profile can play the whole game and every
- *     unlock only changes how the scout looks.
+ *   - Lumen buys ship skins, engine-trail colours and field postcards in the
+ *     hangar (top-bar lumen balance, or the I key), plus three gently capped
+ *     flight upgrades (Tuned Engine, Rudder Weave, Lift Vanes).
+ *   - Skins, trails and postcards are cosmetic. The three upgrades are small
+ *     capped flight multipliers (max 3 levels); nothing gates the base loop
+ *     and every unlock is earnable by flying.
  *
  * Persistence is one versioned JSON blob in localStorage
  * (`lumen-drift:meta:v1`). Reads/writes are best effort (private mode stays
@@ -80,9 +80,8 @@ export const AWARDS = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------
-// Catalog. Every item is cosmetic: skins repaint the scout, trails tint the
-// engine ribbon, postcards are collection entries. No item carries gameplay
-// numbers, by design.
+// Catalog. Skins, trails and postcards are cosmetic; the three upgrades are
+// capped flight tuning (max 3 levels). No cosmetic carries gameplay numbers.
 // ---------------------------------------------------------------------------
 
 const SKIN_DEFS = [
@@ -151,26 +150,33 @@ const UPGRADE_DEFS = [
   {
     id: "engine", kind: "upgrade", name: "Tuned Engine", cost: 10, max: 3,
     costs: [10, 18, 28],
-    desc: "More thrust and a higher top speed.",
+    desc: "Tuned propellers and lighter gearing: +5% top speed and +7% thrust per level.",
     effect: { speed: 0.05, thrust: 0.07 },
   },
   {
     id: "rudder", kind: "upgrade", name: "Rudder Weave", cost: 8, max: 3,
     costs: [8, 15, 24],
-    desc: "Quicker yaw and pitch response.",
+    desc: "Woven control vanes: +9% yaw and pitch response per level.",
     effect: { turn: 0.09 },
   },
   {
     id: "lift", kind: "upgrade", name: "Lift Vanes", cost: 12, max: 3,
     costs: [12, 20, 30],
-    desc: "Stronger climb and dive thrust.",
+    desc: "Wider lift surfaces: +8% climb and dive thrust per level.",
     effect: { lift: 0.08 },
   },
 ];
 
+const POSTCARD_LORE = {
+  moss: "Sage parasols leaning over slow, green water.",
+  crystal: "Mauve spires and a coral-lit arch between them.",
+  autumn: "Ochre groves under a low honey sun.",
+  wetland: "Teal shallows, lantern reeds and long mist.",
+};
+
 const POSTCARD_DEFS = REGION_IDS.map((id, i) => ({
   id, kind: "postcard", name: REGION_NAMES[id], cost: 0,
-  desc: "Postcard from " + REGION_NAMES[id] + ".",
+  desc: POSTCARD_LORE[id] || ("Postcard from " + REGION_NAMES[id] + "."),
   region: id, hex: REGION_HEX[i],
 }));
 
@@ -688,6 +694,258 @@ function clearChildren(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+// SVG helpers that work both in the browser and in the tiny DOM stub used by
+// scripts/test-meta.mjs (which has createElement but no createElementNS).
+function svgEl(doc, tag, attrs) {
+  const node = doc.createElementNS ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
+  if (attrs) {
+    for (const key of Object.keys(attrs)) node.setAttribute(key, String(attrs[key]));
+  }
+  return node;
+}
+
+function svgGroup(doc, attrs, children) {
+  const g = svgEl(doc, "svg", attrs);
+  for (const child of children) if (child) g.appendChild(child);
+  return g;
+}
+
+function svgLumenGlyph(doc) {
+  return svgGroup(doc, { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" }, [
+    svgEl(doc, "path", { d: "M12 2.3c1.6 3.2 3.1 5.4 9.7 9.7-6.6 4.3-8.1 6.5-9.7 9.7-1.6-3.2-3.1-5.4-9.7-9.7 6.6-4.3 8.1-6.5 9.7-9.7Z", fill: "none", stroke: "currentColor", "stroke-width": "1.7", "stroke-linejoin": "round" }),
+    svgEl(doc, "path", { d: "M12 6.8 17.2 12 12 17.2 6.8 12 12 6.8Z", fill: "currentColor", opacity: ".9" }),
+    svgEl(doc, "circle", { cx: "12", cy: "12", r: "1.5", fill: "#1a2e29" }),
+  ]);
+}
+
+// Painted gouache Kite scout preview, coloured from each skin's palette.
+function kiteArt(doc, c) {
+  const ink = hexCss(c.ink);
+  const hull = hexCss(c.hull);
+  const hullDark = hexCss(c.hullDark);
+  const wing = hexCss(c.wing);
+  const glass = hexCss(c.glass);
+  const parts = [
+    svgEl(doc, "rect", { x: "0", y: "0", width: "160", height: "90", fill: "#12251f" }),
+    svgEl(doc, "circle", { cx: "80", cy: "48", r: "46", fill: wing, opacity: ".16" }),
+    svgEl(doc, "path", { d: "M0 70 Q 28 56 54 66 T 104 60 T 160 68 V90 H0Z", fill: hullDark, opacity: ".42" }),
+    svgEl(doc, "path", { d: "M0 78 Q 40 70 82 76 T 160 74 V90 H0Z", fill: ink, opacity: ".55" }),
+    svgEl(doc, "path", { d: "M18 80 C 44 76 58 82 80 80 S 124 74 148 79", fill: "none", stroke: glass, "stroke-width": "1.6", opacity: ".5" }),
+    svgEl(doc, "ellipse", { cx: "80", cy: "76", rx: "34", ry: "5", fill: "#050c0a", opacity: ".4" }),
+    // wings
+    svgEl(doc, "path", { d: "M76 40 C 60 28 36 25 11 41 C 30 49 54 53 74 50 Z", fill: wing, stroke: ink, "stroke-width": "2", "stroke-linejoin": "round" }),
+    svgEl(doc, "path", { d: "M84 40 C 100 28 124 25 149 41 C 130 49 106 53 86 50 Z", fill: wing, stroke: ink, "stroke-width": "2", "stroke-linejoin": "round" }),
+    svgEl(doc, "path", { d: "M12 41 C 30 49 54 53 74 50 L 73 46 C 54 49 32 46 18 39 Z", fill: hullDark, opacity: ".85" }),
+    svgEl(doc, "path", { d: "M148 41 C 130 49 106 53 86 50 L 87 46 C 106 49 128 46 142 39 Z", fill: hullDark, opacity: ".85" }),
+    svgEl(doc, "path", { d: "M20 40 C 36 31 56 31 72 42", fill: "none", stroke: "#fff6e2", "stroke-width": "1.5", opacity: ".35" }),
+    svgEl(doc, "path", { d: "M140 40 C 124 31 104 31 88 42", fill: "none", stroke: "#fff6e2", "stroke-width": "1.5", opacity: ".35" }),
+    svgEl(doc, "path", { d: "M28 42 C 40 37 52 37 64 43 M132 42 C 120 37 108 37 96 43", fill: "none", stroke: ink, "stroke-width": "1.3", opacity: ".55" }),
+    // tail fin
+    svgEl(doc, "path", { d: "M80 64 L 73 84 L 80 79 L 87 84 Z", fill: hullDark, stroke: ink, "stroke-width": "1.6", "stroke-linejoin": "round" }),
+    // hull
+    svgEl(doc, "path", { d: "M80 25 C 91 36 93 53 80 69 C 67 53 69 36 80 25 Z", fill: hull, stroke: ink, "stroke-width": "2.1", "stroke-linejoin": "round" }),
+    svgEl(doc, "path", { d: "M80 39 C 86 47 86 59 80 69 C 74 59 74 47 80 39 Z", fill: hullDark, opacity: ".8" }),
+    svgEl(doc, "path", { d: "M73 43 C 72 36 75 31 80 27", fill: "none", stroke: "#fffaf0", "stroke-width": "1.6", opacity: ".5", "stroke-linecap": "round" }),
+    // wing lantern pods
+    svgEl(doc, "circle", { cx: "62", cy: "47", r: "3", fill: glass, stroke: ink, "stroke-width": "1.2" }),
+    svgEl(doc, "circle", { cx: "98", cy: "47", r: "3", fill: glass, stroke: ink, "stroke-width": "1.2" }),
+    // cockpit glass
+    svgEl(doc, "ellipse", { cx: "80", cy: "44", rx: "5.6", ry: "7.8", fill: glass, stroke: ink, "stroke-width": "1.5" }),
+    svgEl(doc, "ellipse", { cx: "78.4", cy: "41.2", rx: "1.6", ry: "2.4", fill: "#fffaf0", opacity: ".6" }),
+    // engine glow
+    svgEl(doc, "circle", { cx: "80", cy: "66.5", r: "6", fill: glass, opacity: ".25" }),
+    svgEl(doc, "circle", { cx: "80", cy: "66.5", r: "3", fill: glass, opacity: ".95" }),
+    // ink scallops at wing tips
+    svgEl(doc, "path", { d: "M8 43 q 4 -4 9 -5 M152 43 q -4 -4 -9 -5", fill: "none", stroke: ink, "stroke-width": "1.4", opacity: ".6", "stroke-linecap": "round" }),
+  ];
+  return svgGroup(doc, { viewBox: "0 0 160 90", preserveAspectRatio: "xMidYMid slice", "aria-hidden": "true", focusable: "false" }, parts);
+}
+
+// Animated ribbon swatch for a trail item.
+function trailArt(doc, item) {
+  const c1 = item.hex == null ? "#a6ecd4" : hexCss(item.hex);
+  const c2 = item.hex == null ? "#f0b7a2" : "#ffe9c2";
+  const d1 = "M-8 66 C 26 44 44 70 78 52 S 128 28 168 44";
+  const d2 = "M-8 74 C 30 56 50 78 84 60 S 132 40 168 54";
+  const parts = [
+    svgEl(doc, "rect", { x: "0", y: "0", width: "160", height: "90", fill: "#10231e" }),
+    svgEl(doc, "path", { d: "M0 62 Q 34 50 64 62 T 126 56 T 160 62 V90 H0Z", fill: "#2a4a3f", opacity: ".7" }),
+    svgEl(doc, "path", { d: "M0 76 Q 50 66 96 74 T 160 72 V90 H0Z", fill: "#0a1815", opacity: ".8" }),
+    svgEl(doc, "circle", { cx: "34", cy: "24", r: "2", fill: "#ffe0a8", opacity: ".7" }),
+    svgEl(doc, "circle", { cx: "122", cy: "18", r: "1.4", fill: "#ffe0a8", opacity: ".55" }),
+    svgEl(doc, "path", { d: d2, class: "trail-ribbon r2", fill: "none", stroke: c2, "stroke-width": "10", "stroke-linecap": "round", "stroke-dasharray": "22 14", opacity: ".32" }),
+    svgEl(doc, "path", { d: d1, class: "trail-ribbon", fill: "none", stroke: c1, "stroke-width": "16", "stroke-linecap": "round", opacity: ".2" }),
+    svgEl(doc, "path", { d: d1, class: "trail-ribbon", fill: "none", stroke: c1, "stroke-width": "8", "stroke-linecap": "round", "stroke-dasharray": "26 12", opacity: ".78" }),
+    svgEl(doc, "path", { d: d1, class: "trail-ribbon", fill: "none", stroke: "#fff8e8", "stroke-width": "2", "stroke-linecap": "round", "stroke-dasharray": "18 22", opacity: ".9" }),
+    // little ship silhouette leading the ribbon
+    svgEl(doc, "path", { d: "M132 36 l 14 -6 -4 8 7 3 -14 1 -3 -6Z", fill: "#f5ecd6", stroke: "#2b2119", "stroke-width": "1.2", "stroke-linejoin": "round" }),
+    svgEl(doc, "circle", { cx: "130", cy: "40", r: "5", fill: c1, opacity: ".28" }),
+  ];
+  return svgGroup(doc, { viewBox: "0 0 160 90", preserveAspectRatio: "xMidYMid slice", "aria-hidden": "true", focusable: "false" }, parts);
+}
+
+function glowDots(doc, color, pts) {
+  return pts.map(([x, y, r]) =>
+    svgEl(doc, "circle", { cx: x, cy: y, r: r * 2.4, fill: color, opacity: ".16" })
+  ).concat(pts.map(([x, y, r]) =>
+    svgEl(doc, "circle", { cx: x, cy: y, r: r, fill: color, opacity: ".95" })
+  ));
+}
+
+// Painted region plates, one distinct composition per region.
+const REGION_ART = {
+  moss(doc) {
+    return [
+      svgEl(doc, "rect", { x: "0", y: "0", width: "160", height: "90", fill: "#2b493b" }),
+      svgEl(doc, "circle", { cx: "122", cy: "24", r: "26", fill: "#f3e2aa", opacity: ".2" }),
+      svgEl(doc, "circle", { cx: "122", cy: "24", r: "11", fill: "#f3e2aa", opacity: ".75" }),
+      svgEl(doc, "path", { d: "M0 58 Q 30 38 62 54 T 160 48 V90 H0Z", fill: "#476a4c" }),
+      svgEl(doc, "path", { d: "M0 68 Q 40 56 84 66 T 160 62 V90 H0Z", fill: "#6f8f5f" }),
+      svgEl(doc, "path", { d: "M14 90 C 40 78 58 80 76 70 S 108 62 128 64", fill: "none", stroke: "#a6ecd4", "stroke-width": "5", opacity: ".55", "stroke-linecap": "round" }),
+      svgEl(doc, "path", { d: "M14 90 C 40 78 58 80 76 70 S 108 62 128 64", fill: "none", stroke: "#ecf7e4", "stroke-width": "1.5", opacity: ".6", "stroke-linecap": "round" }),
+      // parasol tree: curved trunk, scalloped dome, hanging lantern
+      svgEl(doc, "path", { d: "M116 88 C 112 76 117 64 112 52 L 118 52 C 124 64 119 76 124 88 Z", fill: "#3b2a22" }),
+      svgEl(doc, "path", { d: "M84 50 C 88 32 104 24 120 26 C 134 20 152 30 154 48 C 146 52 140 46 132 52 C 122 56 112 50 102 54 C 94 56 88 54 84 50 Z", fill: "#86a06b", stroke: "#3b2a22", "stroke-width": "1.8", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M92 48 C 104 42 132 40 148 46", fill: "none", stroke: "#4c5a3c", "stroke-width": "1.4", opacity: ".7" }),
+      svgEl(doc, "path", { d: "M126 51 C 124 60 125 66 128 70", fill: "none", stroke: "#3b2a22", "stroke-width": "1.3" }),
+      svgEl(doc, "circle", { cx: "128", cy: "72", r: "5.5", fill: "#a6ecd4", opacity: ".22" }),
+      svgEl(doc, "circle", { cx: "128", cy: "72", r: "2.4", fill: "#d7f8ea" }),
+      // foreground blades
+      svgEl(doc, "path", { d: "M18 90 C 22 78 20 72 26 64 C 28 74 26 82 28 90 Z", fill: "#3e5a44" }),
+      svgEl(doc, "path", { d: "M40 90 C 42 80 48 76 52 68 C 52 78 48 84 46 90 Z", fill: "#57785a" }),
+      ...glowDots(doc, "#d7f8ea", [[56, 66, 1.5], [94, 60, 1.2], [30, 74, 1.1]]),
+    ];
+  },
+  crystal(doc) {
+    return [
+      svgEl(doc, "rect", { x: "0", y: "0", width: "160", height: "90", fill: "#3a3049" }),
+      svgEl(doc, "circle", { cx: "34", cy: "24", r: "22", fill: "#f0b7a2", opacity: ".2" }),
+      svgEl(doc, "circle", { cx: "34", cy: "24", r: "9", fill: "#f6cdc2", opacity: ".8" }),
+      svgEl(doc, "path", { d: "M0 66 L 24 46 L 44 60 L 66 38 L 88 62 L 112 44 L 138 60 L 160 50 V90 H0Z", fill: "#5a4a62" }),
+      // crystal spires
+      svgEl(doc, "path", { d: "M52 68 L 66 28 L 78 68 Z", fill: "#9a86a8", stroke: "#2f2438", "stroke-width": "1.6", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M66 28 L 70 68 L 78 68 Z", fill: "#5a4a62", opacity: ".7" }),
+      svgEl(doc, "path", { d: "M84 68 L 96 34 L 108 68 Z", fill: "#b79ad0", stroke: "#2f2438", "stroke-width": "1.6", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M96 34 L 100 68 L 108 68 Z", fill: "#6b5880", opacity: ".75" }),
+      // ancient gate arch between the spires
+      svgEl(doc, "path", { d: "M64 68 C 66 46 74 40 84 40 C 94 40 100 48 102 68", fill: "none", stroke: "#e8d3c8", "stroke-width": "4", opacity: ".85", "stroke-linecap": "round" }),
+      svgEl(doc, "path", { d: "M64 68 C 66 46 74 40 84 40 C 94 40 100 48 102 68", fill: "none", stroke: "#43303f", "stroke-width": "1.2", "stroke-dasharray": "2 4", opacity: ".8" }),
+      svgEl(doc, "path", { d: "M0 72 Q 44 64 82 72 T 160 68 V90 H0Z", fill: "#43303f" }),
+      svgEl(doc, "path", { d: "M104 90 C 112 80 126 76 144 78", fill: "none", stroke: "#e69298", "stroke-width": "3", opacity: ".6", "stroke-linecap": "round" }),
+      svgEl(doc, "path", { d: "M10 90 C 12 78 16 74 20 66 C 22 76 20 84 22 90 Z", fill: "#7a668c" }),
+      ...glowDots(doc, "#ffd9d0", [[84, 48, 1.6], [120, 70, 1.3], [44, 62, 1.1]]),
+    ];
+  },
+  autumn(doc) {
+    return [
+      svgEl(doc, "rect", { x: "0", y: "0", width: "160", height: "90", fill: "#4a3226" }),
+      svgEl(doc, "circle", { cx: "124", cy: "30", r: "24", fill: "#ffd98a", opacity: ".18" }),
+      svgEl(doc, "circle", { cx: "124", cy: "30", r: "12", fill: "#ffe3a6", opacity: ".85" }),
+      svgEl(doc, "path", { d: "M0 56 Q 36 40 70 54 T 160 46 V90 H0Z", fill: "#7a4e32" }),
+      svgEl(doc, "path", { d: "M0 68 Q 44 58 88 68 T 160 64 V90 H0Z", fill: "#b0805c" }),
+      svgEl(doc, "path", { d: "M60 90 C 66 78 84 76 104 70 S 126 62 140 62", fill: "none", stroke: "#7fb7a4", "stroke-width": "4.5", opacity: ".55", "stroke-linecap": "round" }),
+      // inky curving trunks with amber parasol canopies
+      svgEl(doc, "path", { d: "M42 88 C 38 72 46 58 40 42 L 46 42 C 52 58 44 72 50 88 Z", fill: "#33211a" }),
+      svgEl(doc, "path", { d: "M20 44 C 26 28 44 22 58 30 C 70 26 80 38 74 48 C 66 52 58 46 50 50 C 40 54 28 50 20 44 Z", fill: "#e0a05a", stroke: "#33211a", "stroke-width": "1.8", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M28 42 C 40 34 58 34 68 42", fill: "none", stroke: "#8a5a32", "stroke-width": "1.3", opacity: ".7" }),
+      svgEl(doc, "path", { d: "M96 88 C 92 74 98 62 94 50 L 99 50 C 104 62 98 74 104 88 Z", fill: "#33211a" }),
+      svgEl(doc, "path", { d: "M78 52 C 84 38 100 34 110 40 C 122 36 132 46 126 54 C 118 58 110 52 102 56 C 94 58 84 56 78 52 Z", fill: "#f0b070", stroke: "#33211a", "stroke-width": "1.8", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M12 90 C 14 80 20 76 24 68 C 24 78 22 84 22 90 Z", fill: "#5a3a28" }),
+      ...glowDots(doc, "#ffe3a6", [[66, 64, 1.5], [116, 74, 1.2], [30, 70, 1.1]]),
+    ];
+  },
+  wetland(doc) {
+    return [
+      svgEl(doc, "rect", { x: "0", y: "0", width: "160", height: "90", fill: "#1f3f42" }),
+      svgEl(doc, "circle", { cx: "118", cy: "22", r: "20", fill: "#9fe8e0", opacity: ".14" }),
+      svgEl(doc, "circle", { cx: "118", cy: "22", r: "8", fill: "#d8f0e6", opacity: ".7" }),
+      svgEl(doc, "path", { d: "M0 50 Q 40 40 80 48 T 160 44 V90 H0Z", fill: "#2f6260" }),
+      svgEl(doc, "rect", { x: "0", y: "58", width: "160", height: "32", fill: "#3f7a78" }),
+      svgEl(doc, "rect", { x: "0", y: "70", width: "160", height: "20", fill: "#295553" }),
+      svgEl(doc, "path", { d: "M0 58 H160 M0 67 H160 M0 78 H160", stroke: "#cdeee6", "stroke-width": "1", opacity: ".28" }),
+      // mist bank
+      svgEl(doc, "ellipse", { cx: "52", cy: "56", rx: "42", ry: "5", fill: "#d8f0e6", opacity: ".2" }),
+      svgEl(doc, "ellipse", { cx: "118", cy: "60", rx: "34", ry: "4", fill: "#d8f0e6", opacity: ".16" }),
+      // tall blades / reeds
+      svgEl(doc, "path", { d: "M28 88 C 26 70 34 56 30 40 C 38 54 34 72 38 88 Z", fill: "#6f9b86", stroke: "#1c3230", "stroke-width": "1.4", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M42 88 C 44 74 52 66 58 54 C 56 68 50 78 50 88 Z", fill: "#89b39a", stroke: "#1c3230", "stroke-width": "1.3", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M92 88 C 92 74 86 66 88 54 C 94 64 98 76 100 88 Z", fill: "#5f8a74", stroke: "#1c3230", "stroke-width": "1.3", "stroke-linejoin": "round" }),
+      // hanging jelly lanterns
+      svgEl(doc, "path", { d: "M30 40 C 30 48 30 52 34 56", fill: "none", stroke: "#9fe8e0", "stroke-width": "1.2", opacity: ".7" }),
+      svgEl(doc, "circle", { cx: "68", cy: "68", r: "7", fill: "#9fe8e0", opacity: ".2" }),
+      svgEl(doc, "path", { d: "M68 62 C 73 66 74 72 68 76 C 62 72 63 66 68 62 Z", fill: "#d8fbf4" }),
+      svgEl(doc, "path", { d: "M114 74 H 138 M108 82 H 132", stroke: "#9fe8e0", "stroke-width": "2", opacity: ".45", "stroke-linecap": "round" }),
+      ...glowDots(doc, "#c8fff5", [[34, 58, 1.5], [104, 64, 1.3], [142, 50, 1.1]]),
+    ];
+  },
+};
+
+function postcardArt(doc, item) {
+  const draw = REGION_ART[item.region] || REGION_ART.moss;
+  const frame = svgEl(doc, "rect", { x: "6", y: "6", width: "148", height: "78", rx: "4", fill: "none", stroke: "#f5ecd6", "stroke-width": "1", opacity: ".45", class: "postcard-stamp" });
+  const parts = draw(doc).concat([frame]);
+  return svgGroup(doc, { viewBox: "0 0 160 90", preserveAspectRatio: "xMidYMid slice", "aria-hidden": "true", focusable: "false" }, parts);
+}
+
+// Little mechanical drawings for the three flight upgrades.
+function upgradeArt(doc, id) {
+  const brass = "#e7cc93";
+  const ink = "#2b2119";
+  const glow = "#a6ecd4";
+  const parts = [
+    svgEl(doc, "rect", { x: "0", y: "0", width: "160", height: "90", fill: "#12251f" }),
+    svgEl(doc, "circle", { cx: "80", cy: "45", r: "38", fill: "#1c3a33" }),
+    svgEl(doc, "circle", { cx: "80", cy: "45", r: "38", fill: "none", stroke: brass, "stroke-width": "1", opacity: ".3" }),
+  ];
+  if (id === "engine") {
+    parts.push(
+      svgEl(doc, "circle", { cx: "80", cy: "45", r: "24", fill: "#173029", stroke: brass, "stroke-width": "3" }),
+      svgEl(doc, "path", { d: "M80 45 C 88 33 98 30 104 36 C 98 44 90 48 80 45 Z", fill: glow, stroke: ink, "stroke-width": "1.6", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M80 45 C 68 37 65 27 71 21 C 79 27 83 35 80 45 Z", fill: glow, stroke: ink, "stroke-width": "1.6", "stroke-linejoin": "round", transform: "rotate(120 80 45)" }),
+      svgEl(doc, "path", { d: "M80 45 C 68 37 65 27 71 21 C 79 27 83 35 80 45 Z", fill: glow, stroke: ink, "stroke-width": "1.6", "stroke-linejoin": "round", transform: "rotate(240 80 45)" }),
+      svgEl(doc, "circle", { cx: "80", cy: "45", r: "6", fill: brass, stroke: ink, "stroke-width": "1.6" }),
+      svgEl(doc, "path", { d: "M116 30 C 126 40 126 52 116 62 M124 24 C 138 38 138 54 124 68", fill: "none", stroke: brass, "stroke-width": "2", "stroke-linecap": "round", opacity: ".7" }),
+      svgEl(doc, "path", { d: "M44 30 C 34 40 34 52 44 62", fill: "none", stroke: brass, "stroke-width": "2", "stroke-linecap": "round", opacity: ".4" }),
+    );
+  } else if (id === "rudder") {
+    parts.push(
+      svgEl(doc, "path", { d: "M80 14 V 76", stroke: brass, "stroke-width": "4", "stroke-linecap": "round" }),
+      svgEl(doc, "path", { d: "M76 22 C 58 30 48 44 46 56 C 58 54 70 48 76 40 Z", fill: glow, opacity: ".82", stroke: ink, "stroke-width": "1.7", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M84 22 C 102 30 112 44 114 56 C 102 54 90 48 84 40 Z", fill: glow, opacity: ".82", stroke: ink, "stroke-width": "1.7", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M52 42 C 62 44 68 42 74 36 M55 50 C 63 50 70 47 75 42 M108 42 C 98 44 92 42 86 36 M105 50 C 97 50 90 47 85 42", fill: "none", stroke: ink, "stroke-width": "1.3", opacity: ".65" }),
+      svgEl(doc, "path", { d: "M34 44 C 24 46 22 52 26 58 M126 44 C 136 46 138 52 134 58", fill: "none", stroke: brass, "stroke-width": "1.8", "stroke-linecap": "round", opacity: ".7" }),
+      svgEl(doc, "circle", { cx: "80", cy: "72", r: "4" , fill: brass, stroke: ink, "stroke-width": "1.4" }),
+    );
+  } else {
+    parts.push(
+      svgEl(doc, "path", { d: "M24 54 C 44 36 116 36 136 54 C 114 50 98 54 80 60 C 62 54 46 50 24 54 Z", fill: glow, opacity: ".82", stroke: ink, "stroke-width": "1.8", "stroke-linejoin": "round" }),
+      svgEl(doc, "path", { d: "M80 60 V 72 M70 68 H90", stroke: brass, "stroke-width": "3.2", "stroke-linecap": "round" }),
+      svgEl(doc, "path", { d: "M44 42 C 58 32 102 32 116 42", fill: "none", stroke: "#fff6e2", "stroke-width": "1.4", opacity: ".4" }),
+      svgEl(doc, "path", { d: "M64 24 C 74 18 86 18 96 24 M70 30 C 77 26 84 26 90 30", fill: "none", stroke: brass, "stroke-width": "1.8", "stroke-linecap": "round", opacity: ".75" }),
+      svgEl(doc, "path", { d: "M34 70 C 44 66 54 66 64 70 M96 70 C 106 66 116 66 126 70", fill: "none", stroke: brass, "stroke-width": "1.6", "stroke-linecap": "round", opacity: ".45" }),
+    );
+  }
+  return svgGroup(doc, { viewBox: "0 0 160 90", preserveAspectRatio: "xMidYMid slice", "aria-hidden": "true", focusable: "false" }, parts);
+}
+
+function upgradeDelta(item, level) {
+  const next = Math.min(item.max, level + 1);
+  if (item.id === "engine") {
+    const a = 23 * (1 + 0.05 * level);
+    const b = 23 * (1 + 0.05 * next);
+    return "Top speed " + a.toFixed(1) + " \u2192 " + b.toFixed(1) + " u/s \u00b7 Thrust +7%";
+  }
+  if (item.id === "rudder") {
+    return "Turn response \u00d7" + (1 + 0.09 * level).toFixed(2) + " \u2192 \u00d7" + (1 + 0.09 * next).toFixed(2) + " (yaw & pitch)";
+  }
+  if (item.id === "lift") {
+    return "Climb & dive \u00d7" + (1 + 0.08 * level).toFixed(2) + " \u2192 \u00d7" + (1 + 0.08 * next).toFixed(2);
+  }
+  return item.desc;
+}
+
 function isTypingTarget(el) {
   if (!el) return false;
   const tag = (el.tagName || "").toLowerCase();
@@ -725,6 +983,7 @@ export function createMetaProgression(deps = {}) {
       awardEvent: (event) => state.awardEvent(event),
       addDistance: (d) => state.addDistance(d),
       visitRegion: (id) => state.visitRegion(id),
+      collectFragment: (id) => state.collectFragment(id),
       equipped: (kind) => state.equippedItem(kind),
       render: () => {},
       stats: () => ({ ...state.snapshot(), open: false }),
@@ -737,15 +996,18 @@ export function createMetaProgression(deps = {}) {
   toggleBtn.type = "button";
   toggleBtn.setAttribute("aria-controls", "hangar");
   toggleBtn.setAttribute("aria-expanded", "false");
-  toggleBtn.setAttribute("aria-label", "Hangar (I)");
-  const toggleGlyph = makeEl(doc, "span", "hangar-glyph", LUMEN.glyph);
+  toggleBtn.setAttribute("aria-label", "Hangar \u00b7 0 lumen (I)");
+  const toggleGlyph = makeEl(doc, "span", "hangar-glyph");
   toggleGlyph.setAttribute("aria-hidden", "true");
+  if (doc.createElementNS) toggleGlyph.appendChild(svgLumenGlyph(doc));
+  else toggleGlyph.textContent = LUMEN.glyph;
   const toggleCount = makeEl(doc, "span", "hangar-count", "0");
-  appendAll(toggleBtn, toggleGlyph, toggleCount);
+  const toggleLabel = makeEl(doc, "span", "hangar-label", "Lumen");
+  appendAll(toggleBtn, toggleGlyph, toggleCount, toggleLabel);
   const topActions = doc.querySelector ? doc.querySelector(".top-actions") : null;
   if (topActions) {
-    const backLink = topActions.querySelector ? topActions.querySelector(".back") : null;
-    if (backLink) topActions.insertBefore(toggleBtn, backLink);
+    const menuBtn = topActions.querySelector ? topActions.querySelector("#menu-btn") : null;
+    if (menuBtn) topActions.insertBefore(toggleBtn, menuBtn);
     else topActions.appendChild(toggleBtn);
   } else {
     doc.body.appendChild(toggleBtn);
@@ -762,23 +1024,39 @@ export function createMetaProgression(deps = {}) {
   card.setAttribute("aria-labelledby", "hangar-title");
 
   const head = makeEl(doc, "div", "hangar-head");
+  const headMarque = makeEl(doc, "span", "hangar-head-mark");
+  headMarque.setAttribute("aria-hidden", "true");
+  if (doc.createElementNS) headMarque.appendChild(svgLumenGlyph(doc));
+  const headCopy = makeEl(doc, "div", "hangar-head-copy");
+  const headKicker = makeEl(doc, "span", "field-kicker hangar-kicker", "Field locker");
   const title = makeEl(doc, "h2", "hangar-title", "Hangar");
   title.id = "hangar-title";
+  appendAll(headCopy, headKicker, title);
   const balance = makeEl(doc, "span", "hangar-balance");
-  const balanceGlyph = makeEl(doc, "span", "hangar-glyph", LUMEN.glyph);
+  balance.setAttribute("aria-label", "Lumen balance");
+  const balanceGlyph = makeEl(doc, "span", "hangar-glyph");
   balanceGlyph.setAttribute("aria-hidden", "true");
+  if (doc.createElementNS) balanceGlyph.appendChild(svgLumenGlyph(doc));
+  else balanceGlyph.textContent = LUMEN.glyph;
   const balanceCount = makeEl(doc, "span", "hangar-balance-count", "0");
-  const balanceLabel = makeEl(doc, "span", "hangar-balance-label", "lumen");
+  const balanceLabel = makeEl(doc, "span", "hangar-balance-label", "Lumen");
   appendAll(balance, balanceGlyph, balanceCount, balanceLabel);
-  const closeBtn = makeEl(doc, "button", "icon-btn hangar-close", "\u2715");
+  const closeBtn = makeEl(doc, "button", "icon-btn hangar-close");
   closeBtn.type = "button";
   closeBtn.setAttribute("aria-label", "Close hangar");
-  appendAll(head, title, balance, closeBtn);
+  if (doc.createElementNS) {
+    const closeSvg = svgEl(doc, "svg", { viewBox: "0 0 24 24", width: "18", height: "18", "aria-hidden": "true" });
+    closeSvg.appendChild(svgEl(doc, "path", { d: "M6.5 6.5l11 11M17.5 6.5l-11 11", fill: "none", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round" }));
+    closeBtn.appendChild(closeSvg);
+  } else {
+    closeBtn.textContent = "\u2715";
+  }
+  appendAll(head, headMarque, headCopy, balance, closeBtn);
 
   const blurb = makeEl(
     doc, "p", "hangar-blurb",
-    "Lumen comes from delivering lights, blooming chapters and discovering the valley. " +
-    "Every unlock is cosmetic: the scout flies the same without it."
+    "Skins, trails and postcards are cosmetic. Flight upgrades tune the scout. " +
+    "Everything is earnable by flying."
   );
 
   const statsEl = makeEl(doc, "p", "hangar-stats");
@@ -815,7 +1093,19 @@ export function createMetaProgression(deps = {}) {
 
   const foot = makeEl(doc, "p", "hangar-foot", "Saved on this device and synced to your cloud profile when online.");
 
-  appendAll(card, head, blurb, statsEl, tabsEl, grid, cloudEl, accountEl, foot);
+  // Save data + account live behind one quiet collapsible drawer at the foot
+  // of the locker. Open by default so the controls are one tap away (and the
+  // smoke suite can reach them) but tucked under a clear summary row.
+  const details = makeEl(doc, "details", "hangar-account-details");
+  details.id = "hangar-account-details";
+  // Collapsed by default so the first hangar tab fits 900px without inner scroll.
+  details.open = false;
+  const summary = makeEl(doc, "summary", "hangar-account-summary", "Account & save");
+  const accountDrawer = makeEl(doc, "div", "hangar-account-drawer");
+  appendAll(accountDrawer, cloudEl, accountEl, foot);
+  appendAll(details, summary, accountDrawer);
+
+  appendAll(card, head, blurb, statsEl, tabsEl, grid, details);
   panel.appendChild(card);
   doc.body.appendChild(panel);
 
@@ -832,6 +1122,7 @@ export function createMetaProgression(deps = {}) {
   let open = false;
   let activeTab = "skin";
   let toastTimer = 0;
+  let runStartedAt = -Infinity;
   const toastedAffordable = new Set();
   const tabButtons = {};
 
@@ -843,8 +1134,17 @@ export function createMetaProgression(deps = {}) {
     toastTimer = TOAST_SECONDS;
   }
 
+  // Quiet zone: no Hangar upsell toasts while onboarding or during the first
+  // 45 s of a run. Returning runs without beginRun() (unit tests) are not gated.
+  function upsellQuiet() {
+    if (doc.body && doc.body.classList) {
+      if (doc.body.classList.contains("is-onboarding") || doc.body.classList.contains("onboarding-intro")) return true;
+    }
+    return Date.now() - runStartedAt < 45000;
+  }
+
   function checkAffordable() {
-    if (open) return;
+    if (open || upsellQuiet()) return;
     for (const item of ITEMS) {
       if (item.kind === "postcard" || item.cost <= 0) continue;
       const key = itemKey(item);
@@ -853,19 +1153,6 @@ export function createMetaProgression(deps = {}) {
       showToast("Hangar", item.name + " can be unlocked");
       return;
     }
-  }
-
-  function swatchStyle(item) {
-    if (item.kind === "upgrade") return "linear-gradient(100deg, #9fe6cf, #ffe8bb 60%, #f0b7a2)";
-    if (item.kind === "skin") {
-      const c = item.colors;
-      return "linear-gradient(100deg, " + hexCss(c.hull) + " 0%, " + hexCss(c.wing) + " 58%, " + hexCss(c.hullDark) + " 100%)";
-    }
-    if (item.kind === "trail") {
-      if (item.hex == null) return "linear-gradient(100deg, #a6ecd4, #ffe8bb 55%, #f0b7a2)";
-      return "linear-gradient(100deg, " + hexCss(item.hex) + ", rgba(255, 248, 232, 0.75))";
-    }
-    return "linear-gradient(100deg, " + hexCss(item.hex) + ", rgba(24, 40, 38, 0.85))";
   }
 
   function buildItemCard(item, index) {
@@ -884,27 +1171,73 @@ export function createMetaProgression(deps = {}) {
     el.classList.toggle("is-equipped", equipped);
     el.classList.toggle("is-locked", !owned && item.kind !== "postcard");
     el.classList.toggle("is-unaffordable", !owned && item.kind !== "postcard" && !affordable);
+    if (item.kind === "postcard") el.classList.toggle("is-unvisited", !owned);
 
-    const swatch = makeEl(doc, "span", "hangar-swatch");
-    swatch.setAttribute("aria-hidden", "true");
-    swatch.style.background = swatchStyle(item);
+    // Painted preview plate (inline SVG, palette-driven) — never a gradient bar.
+    const art = makeEl(doc, "span", "hangar-art");
+    art.classList.add("hangar-art-" + item.kind);
+    art.setAttribute("aria-hidden", "true");
+    if (item.kind === "skin") art.appendChild(kiteArt(doc, item.colors));
+    else if (item.kind === "trail") art.appendChild(trailArt(doc, item));
+    else if (item.kind === "postcard") art.appendChild(postcardArt(doc, item));
+    else art.appendChild(upgradeArt(doc, item.id));
 
+    const body = makeEl(doc, "span", "hangar-item-body");
     const name = makeEl(doc, "span", "hangar-name", item.name);
     const note = makeEl(doc, "span", "hangar-note");
     if (item.kind === "postcard") {
       note.textContent = owned ? "Visited" : "Fly this region";
     } else if (isUpgrade) {
-      note.textContent = level >= item.max
-        ? "Max level \u00b7 Lv " + level
-        : "Lv " + level + "/" + item.max + " \u00b7 " + LUMEN.glyph + " " + nextCost;
+      note.textContent = "Level " + level + "/" + item.max + (level >= item.max ? " \u00b7 max" : "");
     } else if (equipped) {
       note.textContent = "Equipped";
     } else if (owned) {
-      note.textContent = "Equip";
+      note.textContent = "Owned";
     } else {
-      note.textContent = LUMEN.glyph + " " + item.cost + (affordable ? " \u00b7 unlock" : " \u00b7 locked");
+      note.textContent = "Locked \u00b7 " + item.cost + " lumen";
     }
     const desc = makeEl(doc, "span", "hangar-desc", item.desc);
+    appendAll(body, name, note, desc);
+
+    if (isUpgrade) {
+      const delta = makeEl(doc, "span", "hangar-delta");
+      if (level >= item.max) {
+        delta.textContent = "Fully tuned \u00b7 all " + item.max + " levels fitted.";
+      } else {
+        delta.textContent = upgradeDelta(item, level);
+      }
+      const pips = makeEl(doc, "span", "hangar-pips");
+      pips.setAttribute("aria-hidden", "true");
+      for (let i = 0; i < item.max; i++) {
+        const pip = makeEl(doc, "span", "hangar-pip");
+        if (i < level) pip.classList.add("is-on");
+        pips.appendChild(pip);
+      }
+      appendAll(body, delta, pips);
+    }
+
+    const action = makeEl(doc, "span", "hangar-action");
+    if (item.kind === "postcard") {
+      action.textContent = owned ? "Collected" : "Unexplored";
+      action.classList.add("is-muted");
+    } else if (isUpgrade) {
+      if (level >= item.max) {
+        action.textContent = "Max level";
+        action.classList.add("is-muted");
+      } else {
+        action.textContent = "Upgrade \u00b7 " + nextCost;
+        action.classList.add("is-cost");
+      }
+    } else if (equipped) {
+      action.textContent = "Equipped";
+    } else if (owned) {
+      action.textContent = "Equip";
+    } else {
+      action.textContent = (affordable ? "Unlock \u00b7 " : "Unlock \u00b7 ") + item.cost;
+      if (!affordable) action.classList.add("is-muted");
+      else action.classList.add("is-cost");
+    }
+    body.appendChild(action);
 
     el.setAttribute(
       "aria-label",
@@ -952,7 +1285,7 @@ export function createMetaProgression(deps = {}) {
       render();
     });
 
-    appendAll(el, swatch, name, note, desc);
+    appendAll(el, art, body);
     el.setAttribute("data-index", String(index));
     return el;
   }
@@ -1066,12 +1399,19 @@ export function createMetaProgression(deps = {}) {
     const fresh = state.visitRegion(id);
     if (fresh) {
       render();
-      showToast("Postcard", (REGION_NAMES[id] || id) + " \u00b7 +" + AWARDS.region + " lumen");
+      // First-run quiet zone: the first region postcard is still collected,
+      // but its reward toast waits until onboarding has released the screen.
+      const onboarding = doc.body && doc.body.classList &&
+        (doc.body.classList.contains("is-onboarding") || doc.body.classList.contains("onboarding-intro"));
+      if (!onboarding) {
+        showToast("Postcard", (REGION_NAMES[id] || id) + " \u00b7 +" + AWARDS.region + " lumen");
+      }
     }
     return fresh;
   }
 
   function beginRun() {
+    runStartedAt = Date.now();
     render();
   }
 
@@ -1096,6 +1436,14 @@ export function createMetaProgression(deps = {}) {
     awardEvent,
     addDistance,
     visitRegion,
+    collectFragment: (id) => {
+      const note = state.collectFragment(id);
+      if (note) {
+        render();
+        checkAffordable();
+      }
+      return note;
+    },
     equipped: (kind) => state.equippedItem(kind),
     render,
     stats,

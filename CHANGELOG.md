@@ -27,6 +27,74 @@ in `apps/<app>/version.js`; bump both together when deploying.
 - **QA 103/103**, 0 errors; `?noart` clean; docs `redesign-6.9.md`,
   architecture, standard, backlog KG-077; footer `v6.9 · RITE`.
 
+## Lumen Drift 0.41.1 — Re-score pass (2026-12-27)
+
+- Wind VFX rebuilt: 3 narrow silk streaks + fewer motes hugging the river
+  surface, faded well before the camera and hidden on title/photo (kills the
+  dotted orbital arcs flagged in re-score).
+- Megafauna camera clearance: mossbacks fade in between 18-36u and sit closer
+  to the cliff-foot glades; sky-rays fly further ahead/higher and smaller, so
+  they frame views instead of blocking the lens.
+- HUD truth: top chip now reads Lights (gathered total, not carried cargo);
+  first-load canyon-wall warning suppressed for the opening 8 seconds.
+- Hangar: Account & save collapsed by default (Skins tab fits 900px, no inner
+  scroll); smoke suite opens it explicitly.
+- Boot/console hygiene: scene shaders precompiled while the painted veil is up;
+  veil lifts on the first painted frame. Fresh profiles skip the pointless
+  cloud GET that logged a 404; returning profiles still pull/merge.
+- Mix loudness: master raised 0.52 -> 1.5 (~+9 dB, limiter-protected).
+- Mobile: smaller minimap/objective cards and wrapping tip strip; day grade
+  saturation tamed slightly.
+- QA: smoke, first-minute (desktop+touch), gameplay-fixes browser, and
+  before/after sweep all green with zero page errors or request failures.
+
+## Lumen Drift 0.41.0 — The Painted Valley (2026-12-27)
+
+Four-judge overhaul (baseline combined 3.4/10; reports in
+`docs/judging/lumen-drift/`).
+
+- **Art/render**: rebuilt palette + unified atmosphere (day/night/storm drives
+  sky, terrain, ship, fog and post together); gouache sky with layered cloud
+  decks, fine stars and storm wall; world-space strata, moss shelves, wet
+  banks, deep teal river and inked terrain seams; filmic split-tone post with
+  high bloom threshold, paper grain and ink edge; ship glows tamed, scavenger
+  skiff detail, curated establishing title vista; reduced-motion support.
+- **World/assets**: lit gouache materials and painted botanical card atlas;
+  rebuilt parasol trees, ribbed fans, fiddlehead ferns, reeds and region
+  species (crystal geodes, amber fungus, wetland lilies); dense groundcover,
+  long-neck reed grazers, lantern jellies, skimmer flocks, sky-ray and
+  mossback megafauna; protected beacons as ribbed lantern-trees with sky
+  beams; grounded pod pavilions, twin-rib river spans and overgrown ruins;
+  organic visitor craft.
+- **Gameplay/flight**: reachable river lantern chains (100% inside corridor,
+  straight cruise collects 20+), active-beacon 3-shrine chapters that pay +12
+  once, physical 17u delivery, single objective source; zero-input drift 0,
+  level-flight trim, Hover = altitude hold + drift stop that still glides,
+  speed-driven FOV, soft corridor pushback, 34u ceiling, bridge underpass
+  clearance; storm warning/gust/clear events drive weather, scatter, camera
+  shove and HUD; opening trail works after a 5s wait at 60fps and 20fps.
+- **Audio**: new adaptive procedural director — wind/river/rain/rumble beds,
+  per-region pad chords and sparse pentatonic plucks, speed-tied engine,
+  collect/delivery/payout/gong/visitor cues and storm cues through a
+  compressor/limiter; existing mix/mute controls preserved.
+- **UX/shell**: cinematic field-journal title with Daily/About drawers; new
+  field-instrument HUD with labelled Carried lights vs Lumen, single toast
+  lane styling and type floor; mobile menu sheet and popover fixes (no
+  overflow 320-1440, clean 844x390 landscape); illustrated hangar (ship skins,
+  trails, region postcards, upgrade icons/levels, explicit action buttons,
+  collapsible account/save); pause/settings sheet on Esc with sensitivity,
+  invert Y, reduce motion/flashes, shake, quality and audio; focus-trapped
+  modals, inert background and focus restore; loading veil covers shader
+  compile and the adaptive scaler ignores the 1.8s boot hitch; photo mode FOV
+  slider + mobile gesture hint.
+- **Fixes**: `meta.collectFragment is not a function` (field notes now record
+  and pay), ghost first shrine, bridge ribs teleporting the ship, 414ms boot
+  scaler collapse.
+- **QA**: smoke green; onboarding/controls/meta/world/explore tests green;
+  first-minute desktop + touch green; gameplay-fixes pure + browser green;
+  responsive sweep 1440/1280/390/360/320/844x390 zero overflow; before/after
+  screenshots under `docs/judging/lumen-drift/`.
+
 ## KAGAMI 6.8.0 — Grounded (2026-12-27)
 
 - **Grounded actors (no more models on roofs)**: per-stage walkable floor
@@ -616,6 +684,42 @@ exploits and loop bugs.
 - Three verbs on every device: Move (WASD/arrows/stick/touch), Strike
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
+
+## Abyssfall 0.32.0 — 2026-12-27
+
+- Phase 4: meta, Daily and world picker. Chip Cage now has 8 perks and a
+  642-chip track (House Credit, High Limit, House Cut, Short Fuse + raised
+  caps); 12 inline-read souvenirs with skin swatches and 8 skins.
+- House Rules tier after clearing the World 6 boss (+tier ward/boss HP,
+  +25% chips per tier); Daily gets a deterministic daily rule, 7-day
+  calendar, title summary and rule-named share line; world button opens an
+  explicit chooser sheet with lock/boost info.
+- 26 logic checks; progress/desktop/mobile/daily/gate/win/reroll/boss QA
+  all pass; desktop/phone screenshots reviewed.
+
+## Abyssfall 0.31.0 — 2026-12-27
+
+- Phase 3: draft clarity and build depth. Reroll excludes the previous hand,
+  rarity shows shape+word badges, Wardbreaker copy fixed, skip-for-pearl
+  added, and a Power-ups drawer (desktop + phone) lists owned cards with
+  rarity, stacks and effects.
+- New behaviour-changing epics: Bombardier (ward/boss hit AoE), Second Wind
+  (refund a no-ward drained pearl once per run), High Roller (slot triples
+  5×). New icons and slot pay text follow the boosted multiplier.
+- 25 logic checks; QA reroll checks no repeats, rarity badges, skip, build
+  drawer and Escape close.
+
+## Abyssfall 0.30.0 — 2026-12-27
+
+- Phase 2: Bosses 2.0. Six bosses cover Worlds 1-6: The House, The
+  Dealer, The Pit Boss, The Shark (vertical sweep), The Vault (shielded
+  while guards live), The Collector (skims updrafts).
+- Every phase 2/3 beat changes state: wider sweep / blink step, guard
+  re-deals (revive or fresh reserve spawn), pearl magnet + payout cuts,
+  guard calls, shield re-plating, updraft skims. Persistent boss chip on
+  the HUD; phase banners queue until a live drop ends.
+- New pixel art for Shark, Vault and Collector plus magnet rings; full
+  sweep/reserve-spot arena clearing; QA `--boss` covers all six bosses.
 
 ## Abyssfall 0.29.0 — 2026-12-27
 

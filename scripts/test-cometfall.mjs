@@ -7,8 +7,8 @@ import { BOARD, BALL_R } from "../apps/cometfall/constants.js";
 import { generateStage, mulberry32, wardsLeft, PEG_R, bossPhaseFor } from "../apps/cometfall/stage.js";
 import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall, updraft, UPDRAFT } from "../apps/cometfall/sim.js";
-import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
-import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust, unlockWorld, cycleWorld } from "../apps/cometfall/meta.js";
+import { baseMods, draft, applyUpgrade, UPGRADES, byId } from "../apps/cometfall/upgrades.js";
+import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust, unlockWorld, cycleWorld, PERK_TOTAL_COST, DAILY_RULES, dailyRuleFor } from "../apps/cometfall/meta.js";
 import { WORLDS, STAGES_PER_WORLD, worldForStage, stageStep, isWorldBoss, headStartPicks } from "../apps/cometfall/worlds.js";
 import { BOUNTIES, COMBO_TIERS, SLOT_SYMBOLS, comboTier, rollSlot, slotPayText, slotDud, jackpotBase } from "../apps/cometfall/rewards.js";
 import { ACHIEVEMENTS, unlock, cycleSkin } from "../apps/cometfall/unlocks.js";
@@ -151,7 +151,7 @@ test("boss pegs never overlap other pegs", () => {
 });
 
 test("the rotating guard ring never overlaps the vault, even while the boss sweeps", () => {
-  for (let stage = 5; stage <= 25; stage += 5) {
+  for (let stage = 5; stage <= 30; stage += 5) {
     for (let seed = 0; seed < 5; seed += 1) {
       const s = generateStage(stage, mulberry32(stage * 100 + seed));
       const eye = s.pegs.find((p) => p.type === "warden");
@@ -160,10 +160,18 @@ test("the rotating guard ring never overlaps the vault, even while the boss swee
       assert.ok(orbiting.length > 0, `stage ${stage} orbiting guards`);
       const others = s.pegs.filter((p) => p.type !== "warden" && p.type !== "guard");
       const centers = [];
-      for (let i = 0; i < 8; i += 1) {
-        centers.push(eye.sweepAmp > 0
-          ? [eye.baseX + Math.sin((i / 8) * Math.PI * 2) * eye.sweepAmp, eye.y]
-          : [eye.x, eye.y]);
+      if (eye.sweepMax > 0) {
+        for (let i = 0; i < 16; i += 1) {
+          const d = Math.sin((i / 16) * Math.PI * 2) * eye.sweepMax;
+          centers.push(eye.sweepAxis === "x" ? [eye.baseX + d, eye.baseY] : [eye.baseX, eye.baseY + d]);
+        }
+      } else {
+        centers.push([eye.baseX, eye.baseY]);
+      }
+      for (const spot of s.bossReserve ?? []) {
+        for (const p of others) {
+          assert.ok(Math.hypot(spot.x - p.x, spot.y - p.y) >= PEG_R * 1.15 + p.r, `stage ${stage} reserve overlaps ${p.type}`);
+        }
       }
       for (const [cx, cy] of centers) {
         for (const p of others) {
@@ -200,34 +208,53 @@ test("boss phases step down at two-thirds and one-third health", () => {
 });
 
 test("bosses rotate through the roster with their own rules", () => {
-  const kinds = [5, 10, 15, 20].map((stage) => generateStage(stage, mulberry32(stage)).bossKind);
-  assert.deepEqual(kinds, ["eye", "maw", "angler", "eye"]);
-  for (const stage of [5, 10, 15]) {
+  const kinds = [5, 10, 15, 20, 25, 30].map((stage) => generateStage(stage, mulberry32(stage)).bossKind);
+  assert.deepEqual(kinds, ["eye", "maw", "angler", "shark", "vault", "collector"]);
+  for (const stage of [5, 10, 15, 20, 25, 30]) {
     const s = generateStage(stage, mulberry32(stage));
     assert.ok(s.boss);
     assert.ok(s.bossName && s.bossRule, `stage ${stage} boss identity`);
     assert.ok(s.wards.length > 0, `stage ${stage} ward objective`);
     const eye = s.pegs.find((p) => p.type === "warden");
-    const late = Math.max(0, Math.floor((stage - 13) / 2));
+    const late = Math.max(0, Math.floor((stage - 13) / 2)) + Math.max(0, Math.floor((stage - 21) / 3));
     const baseHp = 5 + Math.floor(stage / 5) + late;
     assert.equal(eye.hp, baseHp, `stage ${stage} boss hp`);
     assert.equal(eye.maxHp, baseHp);
     assert.equal(eye.phase, 1);
     assert.equal(s.bossT, 0);
     if (s.bossKind === "eye") {
-      assert.ok(eye.sweepAmp > 0, "the House slides");
+      assert.equal(eye.sweepAxis, "x");
+      assert.ok(eye.sweepAmp > 0 && eye.sweepMax > eye.sweepAmp, "the House slides with a wider phase sweep");
       assert.ok(s.pegs.filter((p) => p.type === "ward").every((p) => p.hp === 2), "hardened wards");
       assert.ok(/slides/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 0);
+    } else if (s.bossKind === "shark") {
+      assert.equal(eye.sweepAxis, "y");
+      assert.ok(eye.sweepAmp > 0 && eye.sweepMax > eye.sweepAmp, "the Shark circles vertically");
+      assert.equal(s.payout, 0.9);
+      assert.ok(/circles/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 4);
     } else {
       assert.equal(eye.sweepAmp, 0);
     }
     if (s.bossKind === "maw") {
       assert.ok(s.sealGate, "maw seals the gate");
       assert.ok(/re-deals/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 4);
     }
     if (s.bossKind === "angler") {
       assert.ok(s.payout < 1, "angler dims payouts");
       assert.ok(/skims/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 0);
+    }
+    if (s.bossKind === "vault") {
+      assert.ok(/shielded/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 4);
+    }
+    if (s.bossKind === "collector") {
+      assert.equal(s.payout, 0.85);
+      assert.ok(/updraft/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 4);
     }
   }
 });
@@ -242,6 +269,31 @@ test("boss drafts are luckier", () => {
     lucky += value(draft(run, mulberry32(seed), 2));
   }
   assert.ok(lucky > plain, `lucky ${lucky} vs plain ${plain}`);
+});
+
+test("rerolls never repeat the previous hand", () => {
+  for (let seed = 0; seed < 300; seed += 1) {
+    const run = { mods: baseMods(), owned: new Map() };
+    const rng = mulberry32(seed * 17 + 3);
+    const hand = draft(run, rng);
+    const before = hand.map((c) => c.id);
+    const next = draft(run, rng, 0, before);
+    assert.equal(next.length, 3);
+    for (const card of next) assert.ok(!before.includes(card.id), `seed ${seed}: repeated ${card.id}`);
+  }
+});
+
+test("new epic power-ups apply their modifiers and High Roller boosts triples", () => {
+  const run = { mods: baseMods(), owned: new Map() };
+  applyUpgrade(run, byId("bombard"));
+  assert.equal(run.mods.bombDrop, 0.25);
+  applyUpgrade(run, byId("secondwind"));
+  assert.equal(run.mods.secondWind, true);
+  applyUpgrade(run, byId("slots"));
+  assert.equal(run.mods.slotBoost, 5);
+  const triple = { reels: [], match: SLOT_SYMBOLS.find((x) => x.id === "bell"), count: 3 };
+  assert.ok(slotPayText(triple, 5, 5).includes("×5"));
+  assert.ok(slotPayText(triple, 5).includes("×3"));
 });
 
 test("draft runs dry only when every force is maxed", () => {
@@ -305,7 +357,7 @@ test("souvenirs unlock once, grant their skin and survive the save", () => {
   assert.ok(save.skins.unlocked.includes("rose"));
   assert.equal(cycleSkin(save).id, "rose");
   assert.equal(save.skins.selected, "rose");
-  assert.equal(ACHIEVEMENTS.length, 6);
+  assert.equal(ACHIEVEMENTS.length, 12);
 
   // Hostile or stale save data falls back to Ember and known ids only.
   const store = new Map();
@@ -343,6 +395,36 @@ test("lucky clovers appear from stage 3 and never displace wards", () => {
     assert.ok(s.wards.length > 0, `stage ${stage} wards`);
     if (stage % 5 !== 0) assert.equal(s.wards.length, Math.min(5, 2 + Math.floor(stage / 4)), `stage ${stage} ward count`);
   }
+});
+
+test("meta perks, daily rules and house rules stay deterministic and safe", () => {
+  assert.ok(PERK_TOTAL_COST >= 600 && PERK_TOTAL_COST <= 1000, `shop total ${PERK_TOTAL_COST}`);
+  assert.equal(dailyRuleFor("2026-12-27").id, dailyRuleFor("2026-12-27").id);
+  const seen = new Set();
+  for (let day = 1; day <= 31; day += 1) seen.add(dailyRuleFor(`2026-12-${String(day).padStart(2, "0")}`).id);
+  assert.equal(seen.size, DAILY_RULES.length, "all daily rules rotate through a month");
+  const mods = baseMods({ gate: 2, boost: 2, spark: 2 });
+  assert.equal(mods.gateBonus, 2);
+  assert.ok(Math.abs(mods.jackpotGain - 1.16) < 1e-9);
+  assert.equal(mods.feverAt, 2);
+
+  const store = new Map();
+  store.getItem = () => JSON.stringify({
+    houseRules: 9, houseUnlocked: 2,
+    daily: { history: [{ date: "2026-12-26", score: 1200 }, { date: "bad", score: 5 }, { date: "2026-12-27", score: 3400 }] },
+  });
+  const loaded = loadSave(store);
+  assert.equal(loaded.houseUnlocked, 2);
+  assert.equal(loaded.houseRules, 2);
+  assert.equal(loaded.daily.history.length, 2);
+  assert.equal(loaded.daily.history[1].score, 3400);
+
+  const save = freshSave();
+  bankRun(save, { score: 500, stage: 1, daily: true, dailyDate: "2026-12-26", dust: 0 });
+  bankRun(save, { score: 900, stage: 1, daily: true, dailyDate: "2026-12-27", dust: 0 });
+  bankRun(save, { score: 300, stage: 1, daily: true, dailyDate: "2026-12-27", dust: 0 });
+  assert.equal(save.daily.history.length, 2);
+  assert.equal(save.daily.history[1].score, 900, "same-day daily keeps its best");
 });
 
 test("daily streaks count consecutive days and reset on a gap", () => {

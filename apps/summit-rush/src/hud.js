@@ -317,6 +317,16 @@ export class Hud {
     } else {
       this.#setRings(0);
       this.#setCombo(0);
+      // Never let a previous run's flash or hint leak into the new one.
+      if (this.ringFlash) {
+        this.ringFlash.textContent = "";
+        this.ringFlash.classList.remove("pop");
+      }
+      if (this.hintEl) {
+        clearTimeout(this._hintTimer);
+        this.hintEl.classList.add("hidden");
+        this.hintEl.classList.remove("show");
+      }
       this.ringsExternal = false;
       this.comboExternal = false;
       this.tapeH = this.altWindow?.clientHeight || 0;
@@ -329,6 +339,11 @@ export class Hud {
 
   showTutorial() {
     this.onboard?.classList.remove("hidden");
+    $("btn-onboard-ok")?.focus({ preventScroll: true });
+  }
+
+  isTutorialOpen() {
+    return !!this.onboard && !this.onboard.classList.contains("hidden");
   }
 
   hideTutorial() {
@@ -920,6 +935,12 @@ export class Hud {
         meta.appendChild(best);
         if (Array.isArray(it.stars)) meta.appendChild(starRow(it.stars));
         card.appendChild(meta);
+        if (it.completion) {
+          const comp = document.createElement("span");
+          comp.className = "map-completion";
+          comp.textContent = it.completion;
+          card.appendChild(comp);
+        }
       }
 
       if (locked) {

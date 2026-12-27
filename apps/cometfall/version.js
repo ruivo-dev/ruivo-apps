@@ -1,8 +1,35 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.29.0";
+export const VERSION = "0.32.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.32.0",
+    notes: [
+      "Chip Cage expanded to 8 perks and 642 chips total: House Credit (extra gate refunds), High Limit (+jackpot charge), House Cut (+chips banked) and Short Fuse (earlier fever), alongside raised caps on the classics. Perks show Now → Next effects.",
+      "12 souvenirs with visible inline requirements and skin swatches; 8 skins now (Gold, Violet and Crimson join the set).",
+      "House Rules after World 6: clear the final boss to unlock tier I in Chip Cage; each tier adds ward/boss HP and +25% chips (up to III).",
+      "Daily Drop has a deterministic daily rule (Hot Table, Deep Pockets, Triple Threat, Loaded Dice, Short Fuse), a 7-day calendar and title summary (rule, best, streak, yesterday hint, top), and the share line names the rule.",
+      "World button now opens an explicit world chooser with active/unlocked/locked worlds, blurbs, boss lock requirements and head-start boost counts.",
+    ],
+  },
+  {
+    version: "0.31.0",
+    notes: [
+      "Draft: reroll now deals a genuinely new hand - no card repeats from the previous hand - and costs 1 pearl with improved odds. Rarity is readable in grayscale with shape + word badges (● COMMON, ◆ RARE, ★ EPIC).",
+      "New epics that change how a run plays: Bombardier (ward/boss hits can blast nearby pegs), Second Wind (refunds one no-ward drained pearl per run) and High Roller (slot triples pay 5×). Wardbreaker's copy now matches its effect: wards break 1 hit sooner.",
+      "Skip option: pass on the draft for +1 pearl (S key or button). New Power-ups drawer (desktop top-right button, phone bottom bar) lists every owned card with icon, rarity, stacks and effect; Esc/Back closes.",
+    ],
+  },
+  {
+    version: "0.30.0",
+    notes: [
+      "Bosses 2.0: six distinct bosses now cover the six worlds - The House, The Dealer, The Pit Boss, The Shark (vertical circles), The Vault (shielded while guards live) and The Collector (skims updrafts).",
+      "Every phase 2/3 beat changes the fight: House widens its sweep then blinks, Dealer always re-deals two guards, Pit Boss adds a pearl magnet and payout cuts, Shark widens/blinks and calls guards, Vault re-plates its shield, Collector skims updrafts and cuts payout.",
+      "Persistent boss rule/payout chip on the HUD boss bar (compact tag on phones); phase banners during a live drop wait until the shot ends so they never cover live pegs.",
+      "New boss pixel art for Shark, Vault and Collector plus magnet rings; arena generation clears the full sweep path and guard spawn spots; QA --boss covers all six bosses.",
+    ],
+  },
   {
     version: "0.29.0",
     notes: [

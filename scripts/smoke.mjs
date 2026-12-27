@@ -187,6 +187,14 @@ const score = await page.locator("#score").textContent();
 // LD-057: hangar save-data controls (export backup, two-step cloud delete).
 await page.click("#hangar-btn");
 await page.waitForSelector("#hangar.is-open", { timeout: 30000 });
+// LD-069: Account & save is collapsed by default in the field locker.
+const openAccountDrawer = async () => {
+  const details = page.locator("#hangar-account-details");
+  if ((await details.count()) && !(await details.evaluate((el) => el.open))) {
+    await details.locator("summary").click();
+  }
+};
+await openAccountDrawer();
 const cloudLabels = await page.locator("#hangar-cloud-actions button").allTextContents();
 if (cloudLabels.length !== 2 || cloudLabels[0] !== "Export save" || cloudLabels[1] !== "Delete cloud save") {
   errors.push("cloud-controls: unexpected buttons " + JSON.stringify(cloudLabels));
@@ -222,6 +230,7 @@ if ((await page.locator("#hangar.is-open").count()) === 0) {
   await page.click("#hangar-btn");
   await page.waitForSelector("#hangar.is-open", { timeout: 30000 });
 }
+await openAccountDrawer();
 const accountButtons = await page.locator("#hangar-account-body button").allTextContents();
 if (!accountButtons.includes("Sign in") || !accountButtons.includes("Create account")) {
   errors.push("account-ui: unexpected buttons " + JSON.stringify(accountButtons));
