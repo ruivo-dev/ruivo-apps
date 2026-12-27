@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.32.0";
+export const VERSION = "0.33.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.33.0",
+    notes: [
+      "Settings from the title and pause: Reduce motion, Screen shake, Bloom, Pixel mode, optional Aim preview line and Score on every hit, Music and SFX volume sliders with persisted values and a Test SFX button.",
+      "Onboarding and accessibility: complete 8-plaque How to Play, a 3-beat first-run tutorial (aim a red ward → drop → updraft), Esc closes every modal with a Tab focus trap, Game Over focuses One more run, live screen-reader status, 44px phone touch targets and the phone HUD now names the area.",
+      "Board clarity: normal pegs are neutral cream/stone so wards, crystals, prism, lucky, heart and bomb keep their hues; stale drops fast-forward and finish sooner; gate catch radius is 1.35 and slows while a pearl is low; haptics on ward/boss breaks and jackpots.",
+      "Every table from stage 2 carries a twist (anomaly); anti-stuck physics is deterministic for seeded Daily replays; pause button renamed Changelog.",
+    ],
+  },
   {
     version: "0.32.0",
     notes: [

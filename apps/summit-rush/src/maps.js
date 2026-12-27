@@ -41,7 +41,7 @@ export const MAPS = [
     seed: 23,
     finishZ: -7900,
     difficulty: 2,
-    unlockLevel: 2,
+    unlockLevel: 1,
     wind: 1.05,
     palette: {
       snow: 0xeef4fd,
@@ -63,7 +63,7 @@ export const MAPS = [
     seed: 51,
     finishZ: -7200,
     difficulty: 3,
-    unlockLevel: 4,
+    unlockLevel: 3,
     wind: 1.25,
     palette: {
       snow: 0xe4ebe9,
@@ -85,7 +85,7 @@ export const MAPS = [
     seed: 77,
     finishZ: -6600,
     difficulty: 4,
-    unlockLevel: 6,
+    unlockLevel: 5,
     wind: 1.5,
     palette: {
       snow: 0xf7efe4,
@@ -107,7 +107,7 @@ export const MAPS = [
     seed: 99,
     finishZ: -6000,
     difficulty: 5,
-    unlockLevel: 8,
+    unlockLevel: 6,
     wind: 1.8,
     palette: {
       snow: 0xe6f0fb,

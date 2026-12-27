@@ -503,9 +503,9 @@ try {
   check(
     "winning the race pays score, XP and a record",
     raceOver.outcome?.won === true && raceOver.outcome.place === 1 && raceOver.outcome.total === 6 &&
-      raceOver.outcome.margin > 30 && raceOver.outcome.name === names[1] &&
+      raceOver.outcome.margin > 30 && raceOver.outcome.name === names[0] &&
       raceOver.rec?.wins === 1 && raceOver.rec?.podiums === 1 && raceOver.rec?.bestPlace === 1 &&
-      raceOver.highlights.some((t) => t.startsWith(`1st of 6 · Beat ${names[1]} by`) && t.endsWith("+750")),
+      raceOver.highlights.some((t) => t.startsWith(`1st of 6 · Beat ${names[0]} by`) && t.endsWith("+750")),
     `${raceOver.highlights.join(" | ")}`,
   );
 
@@ -894,7 +894,7 @@ try {
     phase2.peak.x !== phase2.glacier.x && phase2.glacier.x !== phase2.redhorn.x && phase2.peak.x !== phase2.redhorn.x,
     `centerX(-3000): peak ${phase2.peak.x}, glacier ${phase2.glacier.x}, redhorn ${phase2.redhorn.x}`);
   check("rotors and drifting gates sit on every corridor; first gates are generous",
-    phase2.peak.onLine >= Math.ceil(phase2.peak.rotors / 2) && phase2.peak.drift >= 1 &&
+    phase2.peak.onLine >= Math.ceil(phase2.peak.rotors * 0.7) && phase2.peak.drift >= 1 &&
       phase2.glacier.drift >= 1 && phase2.redhorn.drift >= 1 && phase2.peak.firstRadius > 15,
     `${phase2.peak.onLine}/${phase2.peak.rotors} rotors on line, drift peak ${phase2.peak.drift} glacier ${phase2.glacier.drift} redhorn ${phase2.redhorn.drift}, first radius ${phase2.peak.firstRadius.toFixed(1)}`);
   check("race pace, drafting and camera look-ahead are tuned",
@@ -927,6 +927,353 @@ try {
   check("map cards show completion; city and glacier have landmarks",
     phase3.completion.includes("Secrets 1/4") && phase3.glass && phase3.glacier,
     `"${phase3.completion}", glassCrown ${phase3.glass}, iceBore ${phase3.glacier}`);
+
+  // ---- settings sheet: live tuning, persistence, pause integration
+  const settingsTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    if (sr.state !== "menu") sr.quitToMenu();
+    sr.profile.settings = { ...(sr.profile.settings || {}), tutorialSeen: true };
+    await frame();
+    document.getElementById("btn-settings")?.click();
+    const overlay = document.getElementById("settings");
+    const opened = !overlay.classList.contains("hidden");
+    const focused = document.activeElement?.id;
+    const setInput = (id, val) => {
+      const el = document.getElementById(id);
+      if (el.type === "checkbox") el.checked = val;
+      else el.value = String(val);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    setInput("set-sens", 1.4);
+    setInput("set-invert", true);
+    setInput("set-fov", 6);
+    setInput("set-dist", 1.25);
+    setInput("set-shake", 0.5);
+    setInput("set-volume", 0.35);
+    setInput("set-motion", true);
+    const applied = {
+      sens: sr.input.sensitivity,
+      invert: sr.input.invertPitch,
+      fov: sr.chase.fovOffset,
+      dist: sr.chase.distance,
+      shake: sr.chase.shakeScale,
+      volume: sr.sound.volume,
+      reduce: sr.player.reduceMotion,
+      motionText: document.getElementById("btn-motion")?.textContent,
+      labels: [
+        document.getElementById("set-sens-val")?.textContent,
+        document.getElementById("set-fov-val")?.textContent,
+        document.getElementById("set-volume-val")?.textContent,
+      ],
+      stored: JSON.parse(localStorage.getItem("summit-rush-profile") || "{}").settings,
+    };
+    // Input honours sensitivity + invert: 0.5 stick * 1.4 = 0.7 -> inverted -0.7.
+    sr.input.keys.clear();
+    sr.input.touchPitch = 0.5;
+    sr.input.update();
+    const invertedPitch = sr.input.pitch;
+    sr.input.touchPitch = 0;
+    sr.input.invertPitch = false;
+    sr.input.sensitivity = 0.5;
+    sr.input.touchPitch = 0.5;
+    sr.input.update();
+    const halfPitch = sr.input.pitch;
+    sr.input.touchPitch = 0;
+    sr.input.update();
+    // Escape closes the sheet and drops focus back on its opener.
+    dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", bubbles: true }));
+    const closed = overlay.classList.contains("hidden");
+    // Reset keeps tutorialSeen and restores defaults.
+    document.getElementById("btn-settings")?.click();
+    document.getElementById("btn-settings-reset")?.click();
+    const afterReset = {
+      sens: sr.input.sensitivity,
+      invert: sr.input.invertPitch,
+      fov: sr.chase.fovOffset,
+      dist: sr.chase.distance,
+      shake: sr.chase.shakeScale,
+      volume: sr.sound.volume,
+      motion: sr.player.reduceMotion,
+      tutorialSeen: !!sr.profile.settings?.tutorialSeen,
+    };
+    document.getElementById("btn-settings-close")?.click();
+    // Pause integration: open settings from pause; Escape only closes settings.
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 4; i++) await frame();
+    sr.hud.requestPause();
+    document.getElementById("btn-pause-settings")?.click();
+    const fromPauseOpen = !overlay.classList.contains("hidden");
+    dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", bubbles: true }));
+    const fromPause = {
+      open: fromPauseOpen,
+      settingsClosed: overlay.classList.contains("hidden"),
+      stillPaused: sr.hud.paused,
+    };
+    sr.hud.resume();
+    sr.quitToMenu();
+    return { opened, focused, applied, invertedPitch, halfPitch, closed, afterReset, fromPause };
+  });
+  check(
+    "settings sheet tunes input, camera, audio and motion live and persists",
+    settingsTest.opened && settingsTest.focused === "set-sens" &&
+      Math.abs(settingsTest.applied.sens - 1.4) < 1e-6 && settingsTest.applied.invert === true &&
+      settingsTest.applied.fov === 6 && settingsTest.applied.dist === 1.25 &&
+      settingsTest.applied.shake === 0.5 && settingsTest.applied.volume === 0.35 &&
+      settingsTest.applied.reduce === true && /Reduce motion: on/.test(settingsTest.applied.motionText || "") &&
+      settingsTest.applied.labels[0] === "1.40×" && settingsTest.applied.labels[1] === "+6°" &&
+      settingsTest.applied.labels[2] === "35%" &&
+      Math.abs(settingsTest.applied.stored.sens - 1.4) < 1e-6 &&
+      Math.abs(settingsTest.invertedPitch + 0.7) < 0.01 && Math.abs(settingsTest.halfPitch - 0.25) < 0.01,
+    `sens ${settingsTest.applied.sens}, invert ${settingsTest.applied.invert}, pitch ${settingsTest.invertedPitch.toFixed(2)}/${settingsTest.halfPitch.toFixed(2)}, labels ${settingsTest.applied.labels.join(",")}`,
+  );
+  check(
+    "settings close with Escape, reset defaults and cooperate with pause",
+    settingsTest.closed && Math.abs(settingsTest.afterReset.sens - 1) < 1e-6 &&
+      settingsTest.afterReset.invert === false && settingsTest.afterReset.fov === 0 &&
+      settingsTest.afterReset.dist === 1 && settingsTest.afterReset.shake === 1 &&
+      Math.abs(settingsTest.afterReset.volume - 0.8) < 1e-6 && settingsTest.afterReset.tutorialSeen === true &&
+      settingsTest.fromPause.open && settingsTest.fromPause.settingsClosed && settingsTest.fromPause.stillPaused,
+    `reset ${JSON.stringify(settingsTest.afterReset)}, pause ${JSON.stringify(settingsTest.fromPause)}`,
+  );
+
+  // ---- trick risk 2.0: recovery cost, path coupling, low-altitude bonus
+  const trickRisk = await page.evaluate(async () => {
+    const { Player } = await import(`${location.origin}/summit-rush/src/player.js`);
+    const mk = () => {
+      const inp = { pitch: 0, roll: 0, tuck: false, flare: false, trick: 0, flip: 0 };
+      const w = { collidersNear: () => [], finishZ: -1e9 };
+      const p = new Player(w, inp);
+      p.reset();
+      p.pos.set(0, 2600, 0);
+      p.speed = 60;
+      p.pitch = 0;
+      p.yaw = 0;
+      p.roll = 0;
+      return { p, inp };
+    };
+    // Recovery: heavier drag and 32% less turn authority for a full second.
+    const rec = mk(); rec.p.trickRecover = 1; rec.inp.roll = 1; rec.p.update(0.1);
+    const nor = mk(); nor.inp.roll = 1; nor.p.update(0.1);
+    const turnRatio = rec.p.yaw / nor.p.yaw;
+    const dr = mk(); dr.p.trickRecover = 1; dr.p.update(0.1);
+    const dn = mk(); dn.p.update(0.1);
+    const dragDelta = dn.p.speed - dr.p.speed;
+    const done = mk();
+    done.p.trickActive = true; done.p.trickType = "roll"; done.p.trickDir = 1; done.p._trickTime = 0.54;
+    done.p.update(0.02);
+    const recoverSet = done.p.trickRecover;
+    // Roll sideslips harder: dir.x ~= -0.2 at mid-trick.
+    const roll = mk();
+    roll.p.trickActive = true; roll.p.trickType = "roll"; roll.p.trickDir = 1; roll.p._trickTime = 0.275;
+    const rx0 = roll.p.pos.x, rz0 = roll.p.pos.z;
+    roll.p.update(0.01);
+    const rollSide = (roll.p.pos.x - rx0) / Math.max(0.001, rz0 - roll.p.pos.z) * -1; // x drift per metre forward
+    // Backflip arcs up (+0.26 dir.y) and bleeds speed (-3.2/s at mid-flip).
+    const flip = mk();
+    flip.p.trickActive = true; flip.p.trickType = "flip"; flip.p.trickDir = 1; flip.p._trickTime = 0.275;
+    const fy0 = flip.p.pos.y, fz0 = flip.p.pos.z, fs0 = flip.p.speed;
+    flip.p.update(0.01);
+    const flipClimb = (flip.p.pos.y - fy0) / Math.max(0.001, fz0 - flip.p.pos.z);
+    const flipDrop = fs0 - flip.p.speed;
+    // Low-altitude bonus in the live run: finish a trick below 32 m.
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 3; i++) await frame();
+    const p = sr.player;
+    p.alive = true; p.crashedInto = null; p.speed = 55;
+    sr.input.trick = 1;
+    let lowFlash = "";
+    for (let i = 0; i < 70; i++) {
+      p.alive = true; p.crashedInto = null;
+      p.pos.y = sr.heightAt(p.pos.x, p.pos.z) + 22;
+      await frame();
+      const f = document.getElementById("ring-flash").textContent;
+      if (/LOW /.test(f)) { lowFlash = f; break; }
+    }
+    const lowCount = sr.lowTricks;
+    sr.quitToMenu();
+    return { turnRatio, dragDelta, recoverSet, rollSide, flipClimb, flipDrop, lowFlash, lowCount };
+  });
+  check(
+    "tricks cost handling and energy, couple to the path and pay low",
+    Math.abs(trickRisk.turnRatio - 0.68) < 0.03 && trickRisk.dragDelta > 0.03 &&
+      trickRisk.recoverSet >= 0.95 && trickRisk.rollSide > 0.15 &&
+      trickRisk.flipClimb > 0.15 && trickRisk.flipDrop > 0.04 &&
+      trickRisk.lowCount >= 1 && /^LOW .*\+\d+$/.test(trickRisk.lowFlash),
+    `turn ${trickRisk.turnRatio.toFixed(2)}, drag +${trickRisk.dragDelta.toFixed(3)}, recover ${trickRisk.recoverSet.toFixed(2)}, roll ${trickRisk.rollSide.toFixed(2)}, flip climb ${trickRisk.flipClimb.toFixed(2)} drop ${trickRisk.flipDrop.toFixed(3)}, low "${trickRisk.lowFlash}"`,
+  );
+
+  // ---- reactive rivals + sector splits
+  const reactive = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="race"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 5; i++) await frame();
+    const p = sr.player;
+    const r = sr.racers[0];
+    // Silence the avalanche set piece so its flash cannot overwrite a split.
+    if (sr.avalanche) sr.avalanche.update = () => {};
+    const place = (z, dx = 0) => {
+      p.zen = true; p.alive = true; p.crashedInto = null;
+      const x = sr.centerX(z) + dx;
+      p.pos.set(x, sr.heightAt(x, z) + 260, z);
+    };
+    place(r.z + 600);
+    await frame(); await frame();
+    const behind = { rubber: r.rubber, cur: r.currentSpeed, base: r.speed };
+    const zAhead = Math.max(r.z - 700, sr.world.finishZ + 400);
+    place(zAhead);
+    await frame(); await frame();
+    const ahead = { rubber: r.rubber, cur: r.currentSpeed };
+    const total = 60 - sr.world.finishZ;
+    const flashes = [];
+    for (let k = 0; k < 3; k++) {
+      const frac = [0.25, 0.5, 0.75][k];
+      const z = 60 - total * frac - 18;
+      place(z, 560);
+      await frame();
+      flashes.push(document.getElementById("ring-flash").textContent);
+    }
+    const times = sr.sectorTimes;
+    const splits = sr.sectorSplits;
+    const res = sr.raceField.results().map((e) => ({ name: e.r.character.name, time: e.time }));
+    const sorted = res.every((e, i) => i === 0 || res[i - 1].time <= e.time);
+    sr.quitToMenu();
+    return { behind, ahead, times, splits, flashes, res, sorted };
+  });
+  check(
+    "rivals rubber-band within bounds and finish on their live clocks",
+    // Player far behind: the leader eases off slightly (>= 0.95). Player far
+    // ahead: the chasing pack pushes (<= 1.08) without ever going unbounded.
+    reactive.behind.rubber < 0.99 && reactive.behind.rubber >= 0.95 &&
+      reactive.ahead.rubber > 1.03 && reactive.ahead.rubber <= 1.08 &&
+      reactive.ahead.cur > reactive.behind.cur &&
+      reactive.res.length === 5 && reactive.sorted && reactive.res.every((e) => Number.isFinite(e.time)),
+    `trailing player -> leader x${reactive.behind.rubber.toFixed(3)} (${reactive.behind.cur.toFixed(1)}), leading player -> pack x${reactive.ahead.rubber.toFixed(3)}, results ${reactive.res.map((e) => `${e.name}:${e.time.toFixed(0)}`).join(" ")}`,
+  );
+  check(
+    "25 / 50 / 75 % sector splits flash against the race target",
+    reactive.times.length === 3 && reactive.splits.length === 3 &&
+      reactive.splits.every((v) => typeof v === "number" && Number.isFinite(v)) &&
+      [1, 2, 3].every((n, i) => new RegExp(`^SECTOR ${n}/3 · [-+]\\d+\\.\\ds$`).test(reactive.flashes[i] || "")),
+    `times ${reactive.times.join(",")}, splits ${reactive.splits.join(",")}, flashes ${reactive.flashes.join(" | ")}`,
+  );
+
+  // ---- landmark gates + progression cleanup + render budget
+  const landmark = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    if (sr.state !== "menu") sr.quitToMenu();
+    const inspect = (mapId, kind) => {
+      document.querySelector('.mode-btn[data-mode="descent"]').click();
+      sr.profile.selectedMap = mapId;
+      sr.startRun();
+      sr.hud.hideTutorial();
+      const lm = sr.world.landmarks.find((l) => l.kind === kind);
+      const ring = sr.world.rings.find((r) => r.landmark?.kind === kind);
+      return {
+        lm: !!lm, gate: !!lm?.gate, ring: !!ring,
+        aligned: !!ring && Math.abs(ring.center.x - lm.gate.x) < 0.5 &&
+          Math.abs(ring.center.y - lm.gate.y) < 0.5 && Math.abs(ring.center.z - lm.gate.z) < 0.5,
+        name: ring?.landmark?.name, drifting: !!ring?.drift, radius: ring?.radius,
+      };
+    };
+    const glass = inspect("glassfall", "glassCrown");
+    const bore = inspect("glacier", "iceBore");
+    const arch = inspect("needle", "colossalArch");
+    // Fly the Glass Crown gate: +500 bonus, landmark flash and surge.
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "glassfall";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 3; i++) await frame();
+    const ring = sr.world.rings.find((r) => r.landmark?.kind === "glassCrown");
+    sr.player.zen = true; sr.player.alive = true; sr.player.crashedInto = null;
+    sr.player.pos.copy(ring.center);
+    await frame(); await frame();
+    const pass = {
+      passed: ring.passed,
+      landmark: sr.landmarkPass,
+      bonus: sr.landmarkBonus,
+      flash: document.getElementById("ring-flash").textContent,
+    };
+    sr.quitToMenu();
+    return { glass, bore, arch, pass };
+  });
+  check(
+    "Glass Crown, Blue Bore and Needle Gate align gates and pay a landmark pass",
+    landmark.glass.ring && landmark.glass.aligned && landmark.glass.name === "The Glass Crown" &&
+      !landmark.glass.drifting && landmark.glass.radius >= 18 &&
+      landmark.bore.ring && landmark.bore.aligned && landmark.bore.name === "The Blue Bore" &&
+      landmark.arch.ring && landmark.arch.aligned &&
+      landmark.pass.passed && landmark.pass.landmark === "The Glass Crown" &&
+      landmark.pass.bonus >= 500 && /GLASS CROWN \+500/.test(landmark.pass.flash),
+    `glass ${JSON.stringify(landmark.glass)}, bore ${JSON.stringify(landmark.bore)}, arch ${!!landmark.arch.ring}, pass ${JSON.stringify(landmark.pass)}`,
+  );
+
+  const progression = await page.evaluate(async () => {
+    const { MAPS } = await import(`${location.origin}/summit-rush/src/maps.js`);
+    const { defaultProfile, loadProfile, grantRun } = await import(`${location.origin}/summit-rush/src/profile.js`);
+    const lv = Object.fromEntries(MAPS.map((m) => [m.id, m.unlockLevel]));
+    const base = defaultProfile();
+    const res = grantRun(base, { mapId: "peak", score: 1200, distance: 1200, rings: 3, finished: false, casual: false });
+    return { lv, startMaps: base.unlockedMaps, unlockedAtL1: res.profile.unlockedMaps, lvAfter: res.profile.level };
+  });
+  check(
+    "map unlocks ramp across early levels (Needle 1, Hollow 3, Redhorn 5, Gale 6)",
+    progression.lv.needle === 1 && progression.lv.hollow === 3 && progression.lv.redhorn === 5 &&
+      progression.lv.gale === 6 && progression.lv.peak === 0 && progression.lv.glassfall === 0 &&
+      progression.lv.glacier === 0 && progression.startMaps.includes("glassfall") &&
+      progression.unlockedAtL1.includes("needle"),
+    JSON.stringify(progression),
+  );
+
+  const budget = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 5; i++) await frame();
+    sr.player.pos.z -= 1200;
+    for (let i = 0; i < 2; i++) await frame();
+    const r = sr.renderer;
+    r.info.autoReset = false;
+    r.info.reset();
+    await frame();
+    const calls = r.info.render.calls;
+    const tris = r.info.render.triangles;
+    r.info.autoReset = true;
+    r.info.reset();
+    const inst = {
+      rotors: !!sr.world._rotorArms?.isInstancedMesh && !!sr.world._rotorHubs?.isInstancedMesh,
+      rings: !!sr.world._ringBatch?.isInstancedMesh,
+      rotorArms: sr.world._rotorArms?.count || 0,
+      ringInstances: sr.world._ringBatch?.count || 0,
+    };
+    sr.quitToMenu();
+    return { calls, tris, inst };
+  });
+  check(
+    "render budget: instanced hazards and gates stay under 200 calls / 500k tris",
+    budget.calls <= 200 && budget.tris <= 500000 && budget.inst.rotors && budget.inst.rings &&
+      budget.inst.ringInstances === 25 && budget.inst.rotorArms === 21,
+    `${budget.calls} calls, ${budget.tris} tris, ${JSON.stringify(budget.inst)}`,
+  );
 
   // ---- adaptive resolution resilience + sharper quality ladder
   const quality = await page.evaluate(async () => {

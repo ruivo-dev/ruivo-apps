@@ -134,7 +134,10 @@ export function stepBall(ball, pegs, dt, mods, emit) {
     ball.stuck += dt;
     if (ball.stuck > 0.65) {
       ball.stuck = 0;
-      ball.vx += (Math.random() - 0.5) * 7;
+      // Deterministic kick from the simulation state so seeded replays match.
+      const seed = Math.sin(ball.age * 12.9898 + ball.x * 78.233 + ball.y * 37.719) * 43758.5453;
+      const jitter = seed - Math.floor(seed);
+      ball.vx += (jitter - 0.5) * 7;
       ball.vy += 2.4;
     }
   } else {
@@ -144,8 +147,8 @@ export function stepBall(ball, pegs, dt, mods, emit) {
   ball.nearDrain = ball.y < BOARD.minY + 1.6;
 
   // Long-shot safety: the vault starts pulling a comet that overstays.
-  if (ball.age > 18) ball.vy -= 7 * dt;
-  if (ball.age > 30) {
+  if (ball.age > 12) ball.vy -= 9 * dt;
+  if (ball.age > 22) {
     ball.alive = false;
     emit("drain", { ball, timeout: true });
     return;

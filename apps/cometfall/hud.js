@@ -710,7 +710,7 @@ function drawStacked(ctx, Lw, Lh, board) {
   drawNumber(ctx, shownScore, xA + 5, y1 + 10, wA - 10, { color: COL.ink, scale: 2, shadow: COL.inkDark });
 
   const xB = xA + wA + 3;
-  const wB = Lw - xB - 44; // leave the top-right corner for the DOM buttons
+  const wB = Lw - xB - 54; // leave the top-right corner for the DOM buttons
   frame(ctx, xB, y1, wB, h1);
   const bx = xB + 4;
   const bw = wB - 8;
@@ -750,7 +750,8 @@ function drawStacked(ctx, Lw, Lh, board) {
     const barW = innerW - nw - 6 - (comboOn ? comboW + 8 : 0);
     if (barW >= 14) gauge(ctx, lx + nw + 6, y2 + 5, barW, 3, hud.boss, 10, COL.redHot, { marks: [1 / 3, 2 / 3] });
   } else {
-    const stageTxt = `W${hud.world ?? 1} T${hud.stage ?? 1}/5`;
+    const areaLabel = clean(hud.stageName || `W${hud.world ?? 1}`);
+    const stageTxt = `${areaLabel} T${hud.stage ?? 1}/5`;
     const stageW = measure(stageTxt, 1, 1);
     if (!comboOn && hud.anomaly) {
       const label = "TWIST";
@@ -759,12 +760,12 @@ function drawStacked(ctx, Lw, Lh, board) {
       const vw = measure(value, 1, 1);
       const total = lw + 4 + vw;
       const withStage = lx + stageW + 6 + total <= rx + 1;
-      if (withStage) drawText(ctx, stageTxt, lx, y2 + 3, { color: COL.gold });
+      if (withStage) drawText(ctx, stageTxt, lx, y2 + 3, { color: COL.gold, maxWidth: Math.max(20, innerW - total - 8) });
       const at = Math.max(lx, rx - total);
       drawText(ctx, label, at, y2 + 3, { color: COL.violet });
       drawText(ctx, value, at + lw + 4, y2 + 3, { color: COL.ink, maxWidth: rx - (at + lw + 4) });
     } else {
-      drawText(ctx, stageTxt, lx, y2 + 3, { color: COL.gold });
+      drawText(ctx, stageTxt, lx, y2 + 3, { color: COL.gold, maxWidth: Math.max(30, innerW - (comboOn ? comboW + 8 : 0)) });
     }
   }
   if (comboOn) {

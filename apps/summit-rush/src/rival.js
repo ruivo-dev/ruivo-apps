@@ -127,7 +127,10 @@ export class Rival {
     this.active = false;
     this.world = null;
     this._avoid = 0;
-    this.speed = 60;
+    this.speed = 60; // nominal/base pace (sets the target time & grid order)
+    this.currentSpeed = 60; // live pace after bounded rubber-banding
+    this.rubber = 1;
+    this.finishedAt = null;
     this.startZ = 0;
     this.finishZ = 0;
     this.scheduledTime = 0;
@@ -154,6 +157,9 @@ export class Rival {
     this.world = world;
     this._avoid = 0;
     this.speed = speed;
+    this.currentSpeed = speed;
+    this.rubber = 1;
+    this.finishedAt = null;
     // Staggered grid rows just ahead of the player's launch pad, and a lane
     // each so the pack starts side by side rather than on one pixel.
     this.startZ = COURSE.startZ - 20 - 35 - this.slot * 14;
@@ -190,9 +196,37 @@ export class Rival {
     this.tag.visible = false;
   }
 
-  /** This racer's scheduled course position (z) at elapsed seconds t. */
+  /** Nominal schedule position (z) at elapsed seconds t (pre-rubber-band). */
   zAt(t) {
     return Math.max(this.finishZ, this.startZ - this.speed * t);
+  }
+
+  /**
+   * Bounded rubber-band: rivals ahead ease off (max -5%) once they have a
+   * clear lead, rivals behind push (max +8%) so the pack stays in the fight.
+   * Bounded and only while the player is alive and racing, so it can never
+   * produce a runaway or erase a genuinely faster run.
+   */
+  paceFactor(player) {
+    if (!player || !player.alive || player.finished || this.finishedAt != null) return 1;
+    const gap = this.z - player.pos.z; // > 0: rival is behind (higher z)
+    if (gap > 0) return 1 + Math.min(1, Math.max(0, gap - 40) / 900) * 0.08;
+    return 1 - Math.min(1, Math.max(0, -gap - 120) / 1200) * 0.05;
+  }
+
+  /** Actual race clock when this racer crossed the finish (null while flying). */
+  resultTime() {
+    if (this.finishedAt != null) return this.finishedAt;
+    const remaining = Math.max(0, this.z - this.finishZ);
+    const speed = Math.max(1, this.currentSpeed || this.speed);
+    return this.t + remaining / speed;
+  }
+
+  /** Fixed speed a racer travels at when projecting a finish time. */
+  projectedTime() {
+    if (this.finishedAt != null) return this.finishedAt;
+    const remaining = Math.max(0, this.z - this.finishZ);
+    return this.t + remaining / Math.max(1, this.currentSpeed || this.speed);
   }
 
   /** Seconds from launch until this racer's schedule reaches position z. */
@@ -206,15 +240,37 @@ export class Rival {
    */
   gapFor(playerZ, elapsed) {
     if (!this.active) return null;
-    const z = Math.max(playerZ, this.finishZ);
-    return (this.startZ - z) / this.speed - elapsed;
+    const pz = Math.max(playerZ, this.finishZ);
+    const speed = Math.max(1, this.currentSpeed || this.speed);
+    // Real positions now decide the gap: positive means the player is ahead.
+    return (this.z - pz) / speed;
   }
 
   update(dt, player, t = 0) {
     if (!this.active) return;
     this.t += dt;
     this.prev.set(this.x, this.y, this.z);
-    this.z = this.zAt(this.t);
+    if (this.finishedAt == null) {
+      // Advance from the live position, reacting mildly to the player's z.
+      this.rubber = this.paceFactor(player);
+      this.currentSpeed = this.speed * this.rubber;
+      const rem = this.z - this.finishZ;
+      const step = this.currentSpeed * dt;
+      if (rem <= 0) {
+        this.z = this.finishZ;
+        this.finishedAt = this.t;
+      } else if (step >= rem) {
+        const over = step - rem;
+        this.z = this.finishZ;
+        this.finishedAt = Math.max(0, this.t - over / Math.max(1, this.currentSpeed));
+      } else {
+        this.z -= step;
+      }
+    } else {
+      this.rubber = 1;
+      this.currentSpeed = 0;
+      this.z = this.finishZ;
+    }
 
     // Plausible racing line: a lane each, weaving gently through the valley
     // corridor ~84 m over the deck, diving from launch height in the first
@@ -347,6 +403,18 @@ export class RaceField {
     return this.schedules[0]?.r ?? this.racers[0] ?? null;
   }
 
+  /** Nominal pacesetter target time shown on the launch cue & splits. */
+  get pacesetterTime() {
+    return this.schedules[0]?.t ?? 0;
+  }
+
+  /** Rivals ordered by their live/projected finish time. */
+  results() {
+    return this.racers
+      .map((r) => ({ r, time: r.projectedTime() }))
+      .sort((a, b) => a.time - b.time);
+  }
+
   update(dt, player, t = 0) {
     if (!this.active) return;
     for (const r of this.racers) r.update(dt, player, t + r.slot * 0.37);
@@ -383,9 +451,9 @@ export class RaceField {
    * unfinished run is a DNF and concedes to the pacesetter.
    */
   outcome(finished, finishTime) {
-    if (!this.active || !this.schedules.length) return null;
-    const sched = this.schedules;
-    const winner = sched[0].r;
+    if (!this.active || !this.racers.length) return null;
+    const res = this.results();
+    const winner = res[0].r;
     const total = this.total;
     if (!finished || finishTime == null) {
       return {
@@ -399,26 +467,26 @@ export class RaceField {
       };
     }
     let ahead = 0;
-    for (const s of sched) if (s.t < finishTime) ahead++;
+    for (const s of res) if (s.time < finishTime) ahead++;
     const place = ahead + 1;
     if (place === 1) {
-      const second = sched[1]?.r;
+      // First place: compare against the quickest rival (second overall).
       return {
         won: true,
         place: 1,
         total,
-        margin: second ? Math.max(0, second.scheduledTime - finishTime) : 0,
-        name: second?.character.name ?? winner.character.name,
+        margin: Math.max(0, res[0].time - finishTime),
+        name: res[0].r.character.name,
         winnerName: winner.character.name,
       };
     }
-    const justAhead = sched[ahead - 1].r;
+    const justAhead = res[ahead - 1];
     return {
       won: false,
       place,
       total,
-      margin: Math.max(0, finishTime - justAhead.scheduledTime),
-      name: justAhead.character.name,
+      margin: Math.max(0, finishTime - justAhead.time),
+      name: justAhead.r.character.name,
       winnerName: winner.character.name,
     };
   }
