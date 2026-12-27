@@ -43,6 +43,7 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--boss") opts.boss = true;
   else if (args[i] === "--progress") opts.progress = true;
   else if (args[i] === "--ux") opts.ux = true;
+  else if (args[i] === "--fun") opts.fun = true;
   else if (args[i] === "--pad") opts.pad = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
@@ -269,10 +270,13 @@ if (opts.stage) {
     });
     await page.click("#skip-btn");
     await page.waitForFunction((s0) => window.cometfall.game.state.stageIndex > s0, skipBefore.stage, { timeout: 30000 });
-    const skipAfter = await page.evaluate(() => ({ comets: window.cometfall.game.state.comets, stage: window.cometfall.game.state.stageIndex }));
+    const skipAfter = await page.evaluate(() => {
+      const g = window.cometfall.game;
+      return { comets: g.state.comets, stage: g.state.stageIndex, bonus: (g.state.stage?.anomaly?.cometBonus ?? 0) + (g.state.mods.extraComets ?? 0) };
+    });
     await shot("after-skip");
     console.log(JSON.stringify({ reroll: { before, after, twice, overlap, build, closed, skipBefore, skipAfter } }, null, 2));
-    if (skipAfter.comets !== skipBefore.comets + 1) errors.push("skip did not pay +1 pearl");
+    if (skipAfter.comets !== skipBefore.comets + 1 + skipAfter.bonus) errors.push("skip did not pay +1 pearl");
     if (skipAfter.stage !== skipBefore.stage + 1) errors.push("skip did not advance the stage");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
@@ -298,6 +302,39 @@ if (opts.stage) {
     console.log(JSON.stringify({ pad: { before, left, mode } }, null, 2));
     if (!(left < before)) errors.push("gamepad stick did not aim");
     if (mode !== "drop") errors.push("gamepad A did not drop");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
+  if (opts.fun) {
+    // Round 3: Pip wager, Mab timed bat, new interaction buttons.
+    const fun = await page.evaluate(async () => {
+      const cf = window.cometfall; const g = cf.game; const doc = document;
+      const out = {};
+      g.startRun();
+      out.wager = g.state.wager ? { id: g.state.wager.id, title: g.state.wager.title, offer: g.state.wager.offer } : null;
+      out.buttons = { pip: Boolean(doc.getElementById("wager-btn")), mab: Boolean(doc.getElementById("mab-btn")) };
+      g.toggleWager();
+      out.accepted = g.state.wager.accepted;
+      g.aim(-1);
+      g.drop();
+      const ball = g.state.balls.find((b) => b.alive);
+      if (ball) { ball.y = -5; ball.vy = -4; }
+      g.mab();
+      out.mab = { charges: g.state.mabCharges, vy: ball ? ball.vy : null };
+      g.state.dropWardHit = true;
+      g.state.dropHits = 6;
+      if (ball) ball.alive = false;
+      for (let i = 0; i < 5 && g.state.mode === "drop"; i += 1) g.update(0.05);
+      out.afterDrop = { mode: g.state.mode, wagerDone: Boolean(g.state.wager?.done), score: Math.round(g.state.score), comets: g.state.comets };
+      return out;
+    });
+    console.log(JSON.stringify({ fun }, null, 2));
+    if (!fun.wager || !fun.buttons.pip || !fun.buttons.mab) errors.push("Pip/Mab buttons or wager missing");
+    if (!fun.accepted) errors.push("Pip wager did not accept");
+    if (!fun.mab || fun.mab.charges !== 0 || !(fun.mab.vy > 0)) errors.push("Mab bat did not fire");
+    if (!fun.afterDrop.wagerDone) errors.push("Pip wager did not resolve");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();

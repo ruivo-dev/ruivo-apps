@@ -30,6 +30,9 @@ export function baseMods(perks = {}) {
     bombDrop: 0,
     secondWind: false,
     slotBoost: 0,
+    pairBoost: 0,
+    blast: 0,
+    wardChain: 0,
   };
 }
 
@@ -228,6 +231,36 @@ export const UPGRADES = [
     tag: "Slot",
     desc: "Slot triples pay 5× instead of 3×.",
     apply: (m) => { m.slotBoost = 5; },
+  },
+  {
+    id: "blast",
+    name: "Updraft Blast",
+    icon: "✦",
+    rarity: "epic",
+    max: 2,
+    tag: "Updraft",
+    desc: "Each updraft hits nearby pegs for 1 damage per stack.",
+    apply: (m) => { m.blast += 1; },
+  },
+  {
+    id: "wardchain",
+    name: "Ward Chain",
+    icon: "✧",
+    rarity: "epic",
+    max: 2,
+    tag: "Wards",
+    desc: "Ward breaks zap the nearest peg for 1 hit per stack.",
+    apply: (m) => { m.wardChain += 1; },
+  },
+  {
+    id: "pairup",
+    name: "Pair Up",
+    icon: "❖",
+    rarity: "rare",
+    max: 2,
+    tag: "Slot",
+    desc: "Slot pairs pay one extra time per stack.",
+    apply: (m) => { m.pairBoost += 1; },
   },
   {
     id: "heal",
