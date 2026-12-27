@@ -125,6 +125,24 @@ try {
   check("run starts flying", run.state === "flying" && run.alive);
   check("descent has an avalanche and rings", run.avalanche && run.rings > 0, `${run.rings} rings`);
 
+  // ---- onboarding / controls discoverability
+  const onboarding = await page.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    await frame();
+    const sr = window.__summitRush;
+    const legend = document.getElementById("controls-legend")?.textContent || "";
+    const desc = document.getElementById("mode-desc")?.textContent || "";
+    const onboard = document.getElementById("onboard");
+    const visible = !!onboard && !onboard.classList.contains("hidden");
+    document.getElementById("btn-onboard-ok")?.click();
+    await frame();
+    return { legend, desc, visible, dismissed: onboard?.classList.contains("hidden"), pressed: document.querySelector('.mode-btn[data-mode="descent"]')?.getAttribute("aria-pressed") };
+  });
+  check("controls legend, mode description and first-run card exist",
+    onboarding.legend.includes("Space") && onboarding.legend.includes("Q/E") && onboarding.legend.includes("Gamepad") &&
+      onboarding.desc.length > 20 && onboarding.visible && onboarding.dismissed && onboarding.pressed === "true",
+    `${onboarding.desc.slice(0, 40)} | onboard ${onboarding.visible} -> ${onboarding.dismissed}`);
+
   // ---- rings and ring lines (teleport through the first five)
   const lines = await page.evaluate(async () => {
     const sr = window.__summitRush;
@@ -646,6 +664,180 @@ try {
       controls.padTuck === true && controls.padTrick === 1,
     `stick pitch ${controls.stick.pitch} roll ${controls.stick.roll}, tuck ${controls.padTuck}, trick ${controls.padTrick}`,
   );
+
+  // ---- Phase 1: true pause, instant quit, input buffering, economy/records
+  const pauseTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="race"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 8; i++) await frame();
+    // Hide the first-run card if it is still up from an earlier start.
+    document.getElementById("btn-onboard-ok")?.click();
+    const rival = sr.racers[0];
+    const before = { runTime: sr.runTime, z: sr.player.pos.z, rivalZ: rival.z, paused: sr.hud.paused };
+    sr.hud.requestPause();
+    await new Promise((r) => setTimeout(r, 900));
+    const during = { runTime: sr.runTime, z: sr.player.pos.z, rivalZ: rival.z, paused: sr.hud.paused };
+    sr.hud.resume();
+    for (let i = 0; i < 6; i++) await frame();
+    const after = { runTime: sr.runTime, z: sr.player.pos.z, paused: sr.hud.paused };
+    return { before, during, after };
+  });
+  check("pause freezes timers, player and rivals",
+    pauseTest.before.paused === false && pauseTest.during.paused === true &&
+      pauseTest.during.runTime === pauseTest.before.runTime &&
+      pauseTest.during.z === pauseTest.before.z && pauseTest.during.rivalZ === pauseTest.before.rivalZ &&
+      pauseTest.after.paused === false && pauseTest.after.runTime > pauseTest.during.runTime,
+    `t ${pauseTest.before.runTime.toFixed(2)}->${pauseTest.during.runTime.toFixed(2)}->${pauseTest.after.runTime.toFixed(2)}, rival dz ${(pauseTest.during.rivalZ - pauseTest.before.rivalZ).toFixed(2)}`);
+
+  const quitTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    window.__quitMarker = 424242;
+    sr.hud.requestPause();
+    await frame();
+    document.getElementById("btn-quit")?.click();
+    for (let i = 0; i < 6; i++) await frame();
+    return {
+      state: sr.state,
+      marker: window.__quitMarker,
+      startVisible: !document.getElementById("start")?.classList.contains("hidden"),
+      hudHidden: document.getElementById("hud")?.classList.contains("hidden"),
+      paused: sr.hud.paused,
+    };
+  });
+  check("quit returns to the menu without reloading",
+    quitTest.state === "menu" && quitTest.marker === 424242 && quitTest.startVisible && quitTest.hudHidden && !quitTest.paused,
+    JSON.stringify(quitTest));
+
+  const trickTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const p = sr.player;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    document.getElementById("btn-onboard-ok")?.click();
+    // Grab a little altitude so path coupling doesn't hit the ground.
+    p.pos.y = sr.heightAt(p.pos.x, p.pos.z) + 260;
+    const speedBefore = p.speed;
+    sr.input.trick = 1;
+    await frame();
+    await frame();
+    const first = { active: p.trickActive, dir: p.trickDir, speedGain: p.speed - speedBefore };
+    // Queue the opposite roll while the first is still running.
+    sr.input.trick = -1;
+    let sawQueued = false;
+    for (let i = 0; i < 90; i++) {
+      await frame();
+      if (p.trickActive && p.trickDir === -1) { sawQueued = true; break; }
+    }
+    for (let i = 0; i < 90 && p.trickActive; i++) await frame();
+    await frame();
+    const flash = document.getElementById("ring-flash").textContent;
+    return { first, sawQueued, flash, bestTrick: sr.bestTrick.name, tricks: sr.tricks, recover: p.trickRecover };
+  });
+  const trickSpeedGain = trickTest.first.speedGain;
+  check("trick inputs buffer and chain into combos",
+    trickTest.first.active && trickTest.first.dir === 1 && trickSpeedGain < 4 &&
+      trickTest.sawQueued && trickTest.tricks >= 2 &&
+      /Double|Corkscrew|Rodeo|Misty|Bio/.test(trickTest.bestTrick) && trickTest.recover > 0,
+    `speedGain ${trickSpeedGain.toFixed(1)}, queued ${trickTest.sawQueued}, tricks ${trickTest.tricks}, best "${trickTest.bestTrick}"`);
+
+  const zenTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="zen"]').click();
+    sr.profile.selectedMap = "peak";
+    const beforeXp = sr.profile.xp;
+    const beforeBest = JSON.stringify(sr.profile.bestByMap);
+    const beforeSecrets = JSON.stringify(sr.profile.secrets);
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    sr.player.pos.z -= 400; // get some distance on the board
+    for (let i = 0; i < 3; i++) await frame();
+    sr.endRun(false);
+    return {
+      xpDelta: sr.profile.xp - beforeXp,
+      bestSame: JSON.stringify(sr.profile.bestByMap) === beforeBest,
+      secretsSame: JSON.stringify(sr.profile.secrets) === beforeSecrets,
+      personal: document.getElementById("over-personal")?.textContent,
+      medal: document.getElementById("over-medal")?.textContent,
+      highlights: [...document.querySelectorAll("#over-highlights span")].map((s) => s.textContent),
+    };
+  });
+  check("zen runs are practice only: no XP, records or medals",
+    zenTest.xpDelta === 0 && zenTest.bestSame && zenTest.secretsSame &&
+      zenTest.personal === "Practice run — not recorded" && /Practice mode/.test(zenTest.medal),
+    `xp +${zenTest.xpDelta}, personal "${zenTest.personal}", medal "${zenTest.medal}"`);
+
+  const crashSummary = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    sr.player.pos.z -= 350;
+    for (let i = 0; i < 3; i++) await frame();
+    sr.player.alive = false;
+    sr.player.crashedInto = "rock";
+    sr.endRun(false);
+    return {
+      gradeHidden: document.getElementById("over-grade-row")?.classList.contains("hidden"),
+      personalHidden: document.getElementById("over-personal")?.classList.contains("hidden"),
+      personalText: document.getElementById("over-personal")?.textContent,
+      highlights: [...document.querySelectorAll("#over-highlights span")].map((s) => s.textContent),
+      medal: document.getElementById("over-medal")?.textContent,
+    };
+  });
+  check("crash summary is a DNF, not a landing grade or personal best",
+    crashSummary.gradeHidden && crashSummary.personalHidden &&
+      !crashSummary.highlights.some((t) => /landing/i.test(t)) && !/New personal best/.test(crashSummary.personalText || ""),
+    JSON.stringify({ hidden: crashSummary.personalHidden, medal: crashSummary.medal }));
+
+  const dailyTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    // Daily must force standard rules even when Zen is selected in the menu.
+    document.querySelector('.mode-btn[data-mode="zen"]').click();
+    sr.quitToMenu();
+    await frame();
+    const beforeBest = JSON.stringify(sr.profile.bestByMap);
+    const ghostBefore = localStorage.getItem("summit-rush-ghosts") || "";
+    document.getElementById("btn-daily")?.click();
+    await frame();
+    for (let i = 0; i < 5; i++) await frame();
+    const dailyRun = { state: sr.state, mode: sr.runMode, zen: sr.player.zen, map: sr.map.id };
+    sr.player.pos.z -= 500;
+    for (let i = 0; i < 3; i++) await frame();
+    sr.endRun(false);
+    return {
+      dailyRun,
+      bestSame: JSON.stringify(sr.profile.bestByMap) === beforeBest,
+      ghostSame: (localStorage.getItem("summit-rush-ghosts") || "") === ghostBefore,
+      dailyBest: sr.profile.daily?.best || 0,
+      dailyDate: sr.profile.daily?.date || "",
+      history: (sr.profile.daily?.history || []).length,
+      eyebrow: document.getElementById("over-eyebrow")?.textContent,
+    };
+  });
+  check("daily runs use standard rules and their own record book",
+    dailyTest.dailyRun.state === "flying" && dailyTest.dailyRun.mode === "descent" && dailyTest.dailyRun.zen === false &&
+      dailyTest.bestSame && dailyTest.ghostSame && dailyTest.dailyBest > 0 && dailyTest.dailyDate && dailyTest.history >= 1 &&
+      dailyTest.eyebrow.startsWith("Daily"),
+    `${JSON.stringify(dailyTest.dailyRun)}, best ${dailyTest.dailyBest}, "${dailyTest.eyebrow}"`);
+
+  const unlockTest = await page.evaluate(async () => {
+    const { grantRun, defaultProfile } = await import(`${location.origin}/summit-rush/src/profile.js`);
+    const p = defaultProfile();
+    const res = grantRun(p, { mapId: "peak", rings: 5, distance: 500, score: 500, finished: true, casual: false });
+    return { hasRaven: res.profile.unlockedCharacters.includes("raven"), unlocked: res.unlocked.map((u) => u.name) };
+  });
+  check("run-condition unlocks fire (Raven: 5 rings in a run)", unlockTest.hasRaven, unlockTest.unlocked.join(","));
 
   // ---- adaptive resolution resilience + sharper quality ladder
   const quality = await page.evaluate(async () => {

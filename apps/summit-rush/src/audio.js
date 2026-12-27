@@ -314,6 +314,29 @@ export class Sound {
     this.#blip(660, t, 0.08, "sine", 0.05);
   }
 
+  // Pause/resume the whole audio graph (wind, pad, beat) with the game clock.
+  pause() {
+    if (!this.ctx) return;
+    if (this.beatTimer) {
+      clearInterval(this.beatTimer);
+      this.beatTimer = null;
+    }
+    try {
+      this.ctx.suspend?.();
+    } catch {}
+  }
+
+  resume() {
+    if (!this.ctx) return;
+    try {
+      this.ctx.resume?.();
+    } catch {}
+    if (!this.beatTimer && this.beatBus) {
+      this._nextBeatAt = this.ctx.currentTime + 0.2;
+      this.beatTimer = setInterval(() => this.#scheduleBeat(), 60);
+    }
+  }
+
   setEnabled(on) {
     this.enabled = !!on;
     storeMute(!this.enabled);

@@ -185,6 +185,9 @@ export class Hud {
     this.comboValue = $("combo-value");
     this.ringFlash = $("ring-flash");
     this.touchActions = $("touch-actions");
+    this.finishCue = $("finish-cue");
+    this.onboard = $("onboard");
+    this.overGradeRow = $("over-grade-row");
     this.ghostGap = $("ghost-gap");
     this.rivalGapEl = $("rival-gap");
     this.pullup = $("pullup");
@@ -246,6 +249,7 @@ export class Hud {
     this.overMedal = $("over-medal");
     this.overPersonal = $("over-personal");
     this.shareBtn = $("btn-share");
+    this.shareBtn?.setAttribute("aria-live", "polite");
     this.pauseOverlay = $("pause");
     this.quitBtn = $("btn-quit");
 
@@ -275,6 +279,7 @@ export class Hud {
 
     this.#buildTape();
     this.#bindPause();
+    $("btn-onboard-ok")?.addEventListener("click", () => this.hideTutorial());
     this.#bindJoystick();
     this.#bindShare();
     this.#bindPickerKeys(this.charPicker);
@@ -299,7 +304,10 @@ export class Hud {
       this.#setCombo(0);
       this.ghostGap?.classList.add("hidden");
       this.rivalGapEl?.classList.add("hidden");
+      this.finishCue?.classList.add("hidden");
       this.touchActions?.classList.add("hidden");
+      this.root?.classList.remove("stalling");
+      this.hideTutorial();
       if (this.paused) {
         this.paused = false;
         this.#unfreeze();
@@ -317,6 +325,14 @@ export class Hud {
       this.#hideCelebration();
       this.#syncHudLevel();
     }
+  }
+
+  showTutorial() {
+    this.onboard?.classList.remove("hidden");
+  }
+
+  hideTutorial() {
+    this.onboard?.classList.add("hidden");
   }
 
   showStart(on) {
@@ -386,6 +402,7 @@ export class Hud {
       b.disabled = !!l.locked;
       b.title = l.locked ? `${l.name} - ${l.unlockHint}` : l.name;
       b.setAttribute("aria-label", b.title);
+      b.setAttribute("aria-pressed", l.selected ? "true" : "false");
       b.style.setProperty("--swatch", l.color);
       if (!l.locked) b.addEventListener("click", () => onPick?.(l.id));
       this.liveryRow.appendChild(b);
@@ -418,7 +435,7 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0, ghostGap = null, race = null } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0, ghostGap = null, race = null, finishIn = null, stall = 0 } = {}) {
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -505,6 +522,17 @@ export class Hud {
           : `${place} · ${gap} TO ${String(race.name || "").toUpperCase()}`;
       }
     }
+
+    // Finish-line cue: distance to the gate appears in the last 600 m.
+    if (this.finishCue) {
+      const showFinish = Number.isFinite(finishIn) && finishIn > 0 && finishIn <= 600;
+      this.finishCue.classList.toggle("hidden", !showFinish);
+      if (showFinish) {
+        this.finishCue.textContent = `FINISH ${Math.round(finishIn)} m`;
+        this.finishCue.classList.toggle("near", finishIn < 160);
+      }
+    }
+    this.root?.classList.toggle("stalling", stall > 0.05);
 
     this.#checkCombo();
     this.#updatePullup(alt);
@@ -646,6 +674,7 @@ export class Hud {
     $("btn-resume")?.addEventListener("click", () => this.resume());
     $("btn-pause-restart")?.addEventListener("click", () => {
       this.#leavePause();
+      this.onResume?.();
       if (this.onRestart) this.onRestart();
       else window.__summitRush?.startRun?.();
     });
@@ -663,10 +692,39 @@ export class Hud {
       else this.requestPause();
     });
 
+    // Keep keyboard focus inside the open modal so Tab never wanders onto
+    // HUD elements underneath the overlay.
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Tab") return;
+      const container = this.paused
+        ? this.pauseOverlay
+        : (!this.over?.classList.contains("hidden") ? this.over : null);
+      if (container) this.#trapTab(e, container);
+    });
+
     // Coming back from another app or a locked phone should not cost a run.
     document.addEventListener("visibilitychange", () => {
       if (document.hidden && this.playing && !this.paused) this.requestPause();
     });
+  }
+
+  #trapTab(e, container) {
+    const focusables = [...container.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => el.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (!container.contains(active)) {
+      e.preventDefault();
+      first.focus({ preventScroll: true });
+    } else if (e.shiftKey && active === first) {
+      e.preventDefault();
+      last.focus({ preventScroll: true });
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus({ preventScroll: true });
+    }
   }
 
   requestPause() {
@@ -912,6 +970,14 @@ export class Hud {
       container.classList.toggle("can-right", container.scrollLeft < max - 2);
     };
     container.addEventListener("scroll", update, { passive: true });
+    // Let a vertical mouse wheel scroll the rail sideways.
+    container.addEventListener("wheel", (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const max = container.scrollWidth - container.clientWidth;
+      if (max <= 0) return;
+      container.scrollLeft = Math.max(0, Math.min(max, container.scrollLeft + e.deltaY));
+      e.preventDefault();
+    }, { passive: false });
     addEventListener("resize", update);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(update).observe(container);
     container._updateRail = update;
@@ -960,7 +1026,7 @@ export class Hud {
   setMotionState(reduced) {
     const btn = $("btn-motion");
     if (!btn) return;
-    btn.textContent = reduced ? "Reduce shake: on" : "Reduce shake: off";
+    btn.textContent = reduced ? "Reduce motion: on" : "Reduce motion: off";
     btn.setAttribute("aria-pressed", String(!!reduced));
   }
 
@@ -983,6 +1049,12 @@ export class Hud {
   #bindShare() {
     this.shareBtn?.addEventListener("click", async () => {
       if (!this.shareLine) return;
+      if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+        try {
+          await navigator.share({ title: "Summit Rush", text: this.shareLine });
+          return;
+        } catch {}
+      }
       const ok = await copyText(this.shareLine);
       const old = this.shareBtn.textContent;
       this.shareBtn.textContent = ok ? "Copied!" : "Copy failed";
@@ -1010,7 +1082,15 @@ export class Hud {
     mapId,
     medal = null,
     medalNext = 0,
+    medalNextLabel = "Bronze",
     highlights = [],
+    finished = true,
+    casual = false,
+    recorded = true,
+    modeLabel = "",
+    dailyDate = null,
+    dailyBest = 0,
+    personal = null,
   } = {}) {
     if (this.overEyebrow) this.overEyebrow.textContent = eyebrow;
     if (this.overTitle) this.overTitle.textContent = title;
@@ -1031,6 +1111,8 @@ export class Hud {
     if (this.overLevel) this.overLevel.textContent = leveled ? `${prog.level} ↑` : String(prog.level);
 
     const g = grade ?? gradeFor({ distance, rings, topSpeed });
+    // Landing grade only belongs to a finish; crashes are DNF, not a grade.
+    this.overGradeRow?.classList.toggle("hidden", !finished);
     if (this.overGrade) {
       this.overGrade.textContent = g;
       this.overGrade.className = `grade grade-${g.toLowerCase()}`;
@@ -1038,18 +1120,42 @@ export class Hud {
     if (this.overGradeLabel) this.overGradeLabel.textContent = GRADE_COPY[g] ?? "";
 
     if (this.overMedal) {
-      if (medal) {
+      if (casual) {
+        this.overMedal.textContent = "Practice mode · no medal";
+        this.overMedal.className = "over-medal";
+      } else if (medal) {
         this.overMedal.textContent = `${medal} medal`;
         this.overMedal.className = `over-medal medal-${medal}`;
+      } else if (medalNext) {
+        this.overMedal.textContent = `Next medal: ${medalNextLabel} at ${fmt(medalNext)}`;
+        this.overMedal.className = "over-medal";
       } else {
-        this.overMedal.textContent = medalNext ? `Next medal: Bronze at ${fmt(medalNext)}` : "";
-        this.overMedal.className = medalNext ? "over-medal" : "over-medal hidden";
+        this.overMedal.textContent = "";
+        this.overMedal.className = "over-medal hidden";
       }
     }
 
     const map = mapById(mapId || this.selectedMapId || this.profile?.selectedMap);
-    const personal = score > 0 && score >= best;    this.overPersonal?.classList.toggle("hidden", !personal);
-    if (this.overBest) this.overBest.textContent = personal ? `${map.name} best: ${fmt(score)}` : `${map.name} best: ${fmt(best)}`;
+    const isPersonal = casual ? false : (personal != null ? personal : (finished && recorded && score > 0 && score >= best));
+    if (this.overPersonal) {
+      if (casual) {
+        this.overPersonal.textContent = "Practice run — not recorded";
+        this.overPersonal.classList.remove("hidden");
+      } else if (dailyDate) {
+        this.overPersonal.textContent = `Daily run · best ${fmt(Math.max(dailyBest, score))}`;
+        this.overPersonal.classList.remove("hidden");
+      } else if (isPersonal) {
+        this.overPersonal.textContent = "New personal best!";
+        this.overPersonal.classList.remove("hidden");
+      } else {
+        this.overPersonal.classList.add("hidden");
+      }
+    }
+    if (this.overBest) {
+      if (casual) this.overBest.textContent = "Not saved to records";
+      else if (dailyDate) this.overBest.textContent = `${map.name} daily best: ${fmt(Math.max(dailyBest, score))}`;
+      else this.overBest.textContent = isPersonal ? `${map.name} best: ${fmt(score)}` : `${map.name} best: ${fmt(best)}`;
+    }
 
     if (this.overHighlights) {
       const items = highlights.filter(Boolean);
@@ -1063,8 +1169,10 @@ export class Hud {
       );
     }
 
+    const context = [map?.name, casual ? "Zen" : modeLabel, dailyDate ? `Daily ${dailyDate}` : null].filter(Boolean).join(" · ");
+    const result = casual ? "practice run" : finished ? `grade ${g}` : "crashed";
     this.shareLine =
-      `Summit Rush - grade ${g}: ${fmt(distance)} m, ${rings} ring${rings === 1 ? "" : "s"}, ` +
+      `Summit Rush${context ? ` · ${context}` : ""} - ${result}: ${fmt(distance)} m, ${rings} ring${rings === 1 ? "" : "s"}, ` +
       `top ${Math.round(topSpeed)} km/h, ${fmt(score)} pts. Beat it: apps.ruivo.dev/summit-rush/`;
 
     // Show the panel first so the XP bar has a visible start to animate from.
