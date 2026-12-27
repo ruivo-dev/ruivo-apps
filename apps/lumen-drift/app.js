@@ -4,6 +4,7 @@ import { createWorld, REGION_GLSL, REGION_TINTS } from "./world.js";
 import { createMinimap } from "./minimap.js";
 import { createPhotoMode } from "./photo.js";
 import { createStructures } from "./structures.js";
+import { createLandmarks } from "./landmarks.js";
 import { createGameplay } from "./gameplay.js";
 import { createWind } from "./wind.js";
 import { createFauna } from "./fauna.js";
@@ -278,6 +279,9 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   const curHullDark = new THREE.Color(0x6f9182);
   const curWing = new THREE.Color(0xecc08d);
   const curGlass = new THREE.Color(0xb8ecdf);
+  // Fixed brass/patina trim + pilot-dark role for the v0.42.0 ship detailing.
+  const curTrim = new THREE.Color(0xb8904f);
+  const curPilot = new THREE.Color(0x1f2f33);
 
   // ---------- Renderer ----------
   let renderer;
@@ -745,6 +749,12 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   });
   scene.add(structures.group);
 
+  // ---------- Authored landmark crag overlays (v0.42.0) ----------
+  // Faceted rock meshes placed over the nearest heightfield peak apexes
+  // (spire / massif / mesa archetypes, region-coloured). One merged draw.
+  const landmarks = createLandmarks(THREE, { world });
+  scene.add(landmarks.group);
+
   // ---------- Guided landmark trail + discovery (WS-7 / LD-003, LD-011) ----------
   const gameplay = createGameplay(THREE, {
     world,
@@ -859,7 +869,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   // Development hook for smoke tests (?debug=1). Inert in normal play.
   if (qualityParam.has("debug")) {
     window.__lumenDebug = {
-      world, ecosystem, minimap, structures, gameplay, wind, fauna, ships, photo, camera, renderer,
+      world, ecosystem, minimap, structures, landmarks, gameplay, wind, fauna, ships, photo, camera, renderer,
       terrainUniforms, online,
       setDayPhase: (value) => { dayPhase = ((Number(value) % 1) + 1) % 1; updateLivingWorld(0); },
       livingWorld: () => ({ dayPhase, night: nightAmount, cycle: !cycleOff, ...weather.stats() }),
@@ -1256,59 +1266,225 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     return g;
   }
 
+  const TAU = Math.PI * 2;
+  // v0.42.0 ship geometry: a lofted, cambered gull wing with real airfoil
+  // thickness and taper, separate trailing-edge flaps, blade-feather winglets,
+  // a lofted teardrop canopy, and distinct recessed engine bells.
+  function wingChordAt(s) {
+    const zLE = -0.78 + Math.pow(s, 1.22) * 0.86;
+    const zTE = 0.82 - Math.pow(s, 1.06) * 0.30;
+    return {
+      zLE: zLE, zTE: zTE, chord: zTE - zLE,
+      // 4° dihedral plus a gentle gull bend near the tip.
+      y0: s * 0.132 + Math.max(0, s - 0.72) * 0.17,
+    };
+  }
+  function wingPointAt(s, u, side, lift) {
+    const w = wingChordAt(s);
+    const camber = w.chord * 0.085 * Math.sin(Math.PI * Math.pow(u, 0.85)) * (1 - 0.32 * u);
+    const base = w.chord * 0.115 * Math.pow(1 - s, 0.82) + 0.032;
+    const th = base * Math.pow(Math.sin(Math.PI * Math.pow(Math.max(0, Math.min(1, u)), 0.9)), 0.78);
+    const y = w.y0 + camber + (side > 0 ? th : side < 0 ? -th * 0.56 : 0) + (lift || 0);
+    return [0.12 + s * 1.76, y, w.zLE + u * w.chord];
+  }
+  function flapChordAt(s) {
+    return 0.055 + 0.185 * (1 - s * 0.68);
+  }
+  function flapPointAt(s, u, side, lift) {
+    const w = wingChordAt(s);
+    const ch = flapChordAt(s);
+    const th = (0.03 * (1 - s * 0.55) + 0.008) * Math.pow(Math.sin(Math.PI * Math.max(0, Math.min(1, u))), 0.8);
+    return [
+      0.12 + s * 1.76,
+      w.y0 - 0.018 - 0.055 * u + (side > 0 ? th : side < 0 ? -th * 0.55 : 0) + (lift || 0),
+      w.zTE + 0.014 + u * ch,
+    ];
+  }
+  const WING_LOOP = [[0, 0], [0.1, 1], [0.28, 1], [0.5, 1], [0.74, 1], [0.93, 1], [1, 0], [0.74, -1], [0.46, -1], [0.2, -1]];
+  function buildLoftedWing(pointFn) {
+    const spans = [0, 0.12, 0.26, 0.42, 0.58, 0.74, 0.86, 0.94, 1.0];
+    const L = WING_LOOP.length;
+    const ring = [];
+    for (let i = 0; i < spans.length; i++) {
+      const pts = [];
+      for (let k = 0; k < L; k++) pts.push(pointFn(spans[i], WING_LOOP[k][0], WING_LOOP[k][1], 0));
+      ring.push(pts);
+    }
+    const pos = [];
+    function tri(a, b, c) { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); }
+    for (let i = 0; i < spans.length - 1; i++) {
+      for (let k = 0; k < L; k++) {
+        const k2 = (k + 1) % L;
+        const a = ring[i][k], b = ring[i][k2], c = ring[i + 1][k], d = ring[i + 1][k2];
+        tri(a, b, c);
+        tri(b, d, c);
+      }
+    }
+    // Tip cap (fan), winding auto-fixed to face +X.
+    const tip = ring[spans.length - 1];
+    const cx = tip.reduce((s, p) => s + p[0], 0) / L;
+    const cy = tip.reduce((s, p) => s + p[1], 0) / L;
+    const cz = tip.reduce((s, p) => s + p[2], 0) / L;
+    for (let k = 0; k < L; k++) {
+      const p = tip[k], q = tip[(k + 1) % L];
+      const ux = p[0] - cx, uy = p[1] - cy, uz = p[2] - cz;
+      const vx = q[0] - cx, vy = q[1] - cy, vz = q[2] - cz;
+      const nx = uy * vz - uz * vy;
+      if (nx >= 0) tri([cx, cy, cz], p, q);
+      else tri([cx, cy, cz], q, p);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+  // Swept blade-feather winglet (airfoil section in X, span +Y, chord Z).
+  function buildBladeGeo(len, chordBase, sweep, thick) {
+    const loops = [[0, 0], [0.2, -1], [0.5, -1], [0.8, -1], [1, 0], [0.8, 1], [0.5, 1], [0.2, 1]];
+    const L = loops.length;
+    const rings = [];
+    const steps = 6;
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1);
+      const zLE = -chordBase * 0.42 + sweep * t * t;
+      const ch = chordBase * (1 - 0.72 * Math.pow(t, 1.25));
+      const th = thick * (1 - 0.7 * t);
+      const ring = [];
+      for (let k = 0; k < L; k++) {
+        const u = loops[k][0], side = loops[k][1];
+        const x = side * th * Math.pow(Math.sin(Math.PI * Math.max(0, Math.min(1, u))), 0.75) * (1 - 0.25 * Math.sin(Math.PI * u));
+        ring.push([x, t * len, zLE + u * ch]);
+      }
+      rings.push(ring);
+    }
+    const pos = [];
+    function tri(a, b, c) { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); }
+    for (let i = 0; i < steps - 1; i++) {
+      for (let k = 0; k < L; k++) {
+        const k2 = (k + 1) % L;
+        const a = rings[i][k], b = rings[i][k2], c = rings[i + 1][k], d = rings[i + 1][k2];
+        tri(a, b, c);
+        tri(b, d, c);
+      }
+    }
+    // Tip cap facing +Y.
+    const tip = rings[steps - 1];
+    let cx = 0, cy = 0, cz = 0;
+    for (let k = 0; k < L; k++) { cx += tip[k][0]; cy += tip[k][1]; cz += tip[k][2]; }
+    cx /= L; cy /= L; cz /= L;
+    for (let k = 0; k < L; k++) {
+      const p = tip[k], q = tip[(k + 1) % L];
+      const ux = p[0] - cx, uy = p[1] - cy, uz = p[2] - cz;
+      const vx = q[0] - cx, vy = q[1] - cy, vz = q[2] - cz;
+      const ny = uz * vx - ux * vz;
+      if (ny >= 0) tri([cx, cy, cz], p, q);
+      else tri([cx, cy, cz], q, p);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+  // Teardrop glass canopy loft: 7 lengthwise stations, 6-segment half ring.
+  function canopyPoint(t, a, lift) {
+    const shape = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.72)), 0.72);
+    const w = 0.292 * shape + 0.004;
+    const h = 0.215 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.78)), 0.74) + 0.004;
+    return [Math.cos(a) * (w + (lift || 0)), 0.268 + Math.sin(a) * (h + (lift || 0)), -1.0 + t * 0.98];
+  }
+  function buildCanopyGeo() {
+    const stations = 8, arc = 6;
+    const pos = [];
+    function pt(t, j) {
+      const a = (j / arc) * Math.PI;
+      return canopyPoint(t, a, 0);
+    }
+    for (let i = 0; i < stations - 1; i++) {
+      const t0 = i / (stations - 1), t1 = (i + 1) / (stations - 1);
+      for (let j = 0; j < arc; j++) {
+        const a = pt(t0, j), b = pt(t0, j + 1), c = pt(t1, j), d = pt(t1, j + 1);
+        pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+        pos.push(b[0], b[1], b[2], d[0], d[1], d[2], c[0], c[1], c[2]);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+  function buildPetalRing(innerR, outerR, len, segs) {
+    // Radial intake petals / cooling gills: thin wedge fins around a circle.
+    const pos = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * TAU;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const nx = -sa, nz = ca; // tangent
+      const w0 = 0.018, w1 = 0.045;
+      const b0 = [ca * innerR - nx * w0, -sa * w0, sa * innerR - nz * w0];
+      const b1 = [ca * innerR + nx * w0, sa * w0, sa * innerR + nz * w0];
+      const t0 = [ca * outerR - nx * w1, -len, sa * outerR - nz * w1];
+      const t1 = [ca * outerR + nx * w1, -len, sa * outerR + nz * w1];
+      // base y adjusted by caller via position; build local with y span [-len, 0]
+      const quad = [
+        [b0[0], 0, b0[2]], [b1[0], 0, b1[2]], [t1[0], -len * 0.3, t1[2]],
+        [b0[0], 0, b0[2]], [t1[0], -len * 0.3, t1[2]], [t0[0], -len * 0.3, t0[2]],
+      ];
+      for (const p of quad) pos.push(p[0], p[1], p[2]);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
   const shipGeos = {
     hull: latheZ([
-      [0.0, -1.62], [0.065, -1.5], [0.15, -1.28], [0.28, -0.9],
-      [0.4, -0.45], [0.46, 0.0], [0.47, 0.35], [0.43, 0.68],
-      [0.33, 0.95], [0.18, 1.1], [0.0, 1.16],
-    ], 22),
+      [0.0, -1.62], [0.06, -1.52], [0.14, -1.32], [0.25, -1.02],
+      [0.355, -0.62], [0.425, -0.22], [0.46, 0.08], [0.462, 0.4],
+      [0.42, 0.7], [0.32, 0.96], [0.18, 1.1], [0.0, 1.16],
+    ], 24),
     nose: latheZ([
       [0.0, -1.66], [0.08, -1.53], [0.175, -1.28], [0.205, -1.16], [0.0, -1.16],
-    ], 22),
-    wing: (() => {
-      const s = new THREE.Shape();
-      s.moveTo(0.14, 0.78);
-      s.lineTo(0.78, 0.34);
-      s.lineTo(1.82, -0.22);
-      s.lineTo(1.86, -0.52);
-      s.lineTo(0.85, -0.46);
-      s.lineTo(0.14, -0.74);
-      s.closePath();
-      const g = new THREE.ExtrudeGeometry(s, { depth: 0.07, bevelEnabled: false });
-      g.translate(0, 0, -0.035);
-      g.rotateX(-Math.PI / 2);
-      g.computeVertexNormals();
-      return g;
-    })(),
-    winglet: (() => {
-      const s = new THREE.Shape();
-      s.moveTo(0, 0);
-      s.lineTo(0.46, 0);
-      s.lineTo(0.16, 0.56);
-      s.lineTo(0, 0.48);
-      s.closePath();
-      return uprightPanel(s, 0.06, 0);
-    })(),
+    ], 24),
+    wing: buildLoftedWing(wingPointAt),
+    flap: buildLoftedWing(flapPointAt),
+    winglet: buildBladeGeo(0.76, 0.3, 0.2, 0.034),
+    wingletSmall: buildBladeGeo(0.48, 0.22, 0.15, 0.028),
     fin: (() => {
       const s = new THREE.Shape();
       s.moveTo(0, 0);
-      s.lineTo(0.7, 0);
-      s.lineTo(0.46, 0.62);
-      s.lineTo(0.26, 0.6);
+      s.lineTo(0.72, 0);
+      s.quadraticCurveTo(0.58, 0.36, 0.42, 0.66);
+      s.lineTo(0.3, 0.62);
+      s.quadraticCurveTo(0.26, 0.34, 0.12, 0.1);
       s.closePath();
       return uprightPanel(s, 0.06, 0.95);
     })(),
+    dome: new THREE.SphereGeometry(0.25, 16, 12),
+    canopy: buildCanopyGeo(),
+    bead: new THREE.SphereGeometry(0.05, 8, 6),
     nacelle: latheZ([
-      [0.0, -0.5], [0.1, -0.46], [0.17, -0.34], [0.2, -0.12],
-      [0.2, 0.3], [0.18, 0.42], [0.0, 0.44],
+      [0.0, -0.5], [0.09, -0.48], [0.165, -0.4], [0.19, -0.26],
+      [0.2, -0.08], [0.2, 0.18], [0.19, 0.34], [0.17, 0.42], [0.0, 0.44],
+    ], 18),
+    // Central drive bell: flared outer lip folding back into a deep throat.
+    driveHousing: latheZ([
+      [0.22, 0.0], [0.285, 0.02], [0.31, 0.1], [0.3, 0.2],
+      [0.268, 0.25], [0.24, 0.262], [0.215, 0.225], [0.19, 0.16],
+      [0.16, 0.12], [0.12, 0.1], [0.0, 0.1],
+    ], 22),
+    // Outboard thruster bell (smaller, shorter, sharper flare).
+    bellHousing: latheZ([
+      [0.1, 0.0], [0.135, 0.02], [0.17, 0.07], [0.198, 0.15],
+      [0.208, 0.2], [0.19, 0.212], [0.16, 0.175], [0.13, 0.115],
+      [0.095, 0.08], [0.0, 0.08],
     ], 16),
     nozzle: latheZ([
       [0.095, 0.0], [0.115, 0.05], [0.15, 0.12], [0.2, 0.22], [0.225, 0.3], [0.2, 0.305],
     ], 14),
-    dome: new THREE.SphereGeometry(0.25, 16, 12),
-    bead: new THREE.SphereGeometry(0.05, 8, 6),
-    engineCore: new THREE.SphereGeometry(0.115, 12, 8),
+    engineCore: new THREE.SphereGeometry(0.056, 12, 8),
+    engineCoreBig: new THREE.SphereGeometry(0.07, 14, 10),
     engineRing: new THREE.TorusGeometry(0.185, 0.03, 6, 22),
+    intakePetal: buildPetalRing(0.13, 0.21, 0.12, 6),
   };
 
   // ---------- Player ship: Kite-class scout ----------
@@ -1639,6 +1815,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   const shipSeamMat = new THREE.MeshBasicMaterial({ color: curInk });
   const shipGlintMat = new THREE.MeshBasicMaterial({ color: 0xfff8e8 });
   const shipIntakeMat = new THREE.MeshBasicMaterial({ color: curDeep });
+  const shipAmberMat = new THREE.MeshBasicMaterial({ color: 0xffc46a });
   const engineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const engineRingMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
@@ -1651,8 +1828,57 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   const edgeGlowMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.12,
+    opacity: 0.1,
     blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  // Translucent painted glass for the teardrop canopy so the pilot silhouette
+  // and seat read through it. Rendered as its own material (not merged).
+  const shipGlassMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColorA: { value: curDeep },
+      uColorB: { value: curGlass },
+      uDim: shipDim,
+      uSun: GOUACHE_SUN,
+    },
+    vertexShader: `
+      varying vec3 vNormalV;
+      varying vec3 vViewDir;
+      varying vec3 vLocal;
+      void main() {
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vec4 mv = viewMatrix * worldPos;
+        vNormalV = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mv.xyz);
+        vLocal = position;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColorA;
+      uniform vec3 uColorB;
+      uniform vec3 uDim;
+      uniform vec3 uSun;
+      varying vec3 vNormalV;
+      varying vec3 vViewDir;
+      varying vec3 vLocal;
+      void main() {
+        vec3 n = normalize(vNormalV);
+        vec3 v = normalize(vViewDir);
+        float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.0);
+        float grad = clamp((vLocal.y - 0.27) / 0.24, 0.0, 1.0);
+        vec3 base = mix(uColorA, uColorB, grad) * uDim;
+        float lit = smoothstep(-0.2, 0.6, dot(n, normalize(uSun)));
+        vec3 col = base * (0.62 + 0.5 * lit) + vec3(0.86, 1.0, 0.96) * fres * 0.28;
+        // painted diagonal highlight band
+        float band = smoothstep(0.045, 0.0, abs((vLocal.z + 0.6) * 0.75 + (vLocal.y - 0.38) * 0.9 + 0.035));
+        col += vec3(0.95, 1.0, 0.95) * band * 0.22;
+        float a = clamp(0.34 + 0.44 * fres + 0.14 * grad + band * 0.2, 0.0, 0.92);
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+    transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -1672,6 +1898,15 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     shipGlowMats.push({ mat: mat, base: opacity, phase: phase || 0 });
     return sprite;
   }
+  // Small gouache tube helper for raised spars / joinery.
+  function gouacheTube(parent, pts, radius, a, b, dir, min, max, segs, ink) {
+    const vecs = pts.map(function (p) { return new THREE.Vector3(p[0], p[1], p[2]); });
+    const curve = new THREE.CatmullRomCurve3(vecs, false);
+    const geo = new THREE.TubeGeometry(curve, segs || 12, radius, 5, false);
+    const mesh = toonShipMesh(geo, { a: a, b: b, dir: dir, min: min, max: max }, ink || 0);
+    parent.add(mesh);
+    return mesh;
+  }
 
   const scoutNode = new THREE.Group();
   ship.add(scoutNode);
@@ -1683,225 +1918,597 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   scoutHullGroup.add(toonShipMesh(shipGeos.hull, { a: curHull, b: curHullDark, dir: zAxis, min: -0.22, max: 0.22 }, 1.25));
   scoutHullGroup.add(toonShipMesh(shipGeos.nose, { a: curWing, b: curWing, min: 0, max: 1 }, 1.3));
 
-  const shipSeamRings = [[0.302, -0.86], [0.474, 0.04], [0.448, 0.64]];
+  // Panel seams / riveted frame rings around the fuselage.
+  const shipSeamRings = [
+    [0.205, -1.16, 0.024], [0.302, -0.86, 0.022], [0.415, -0.4, 0.02],
+    [0.474, 0.04, 0.022], [0.452, 0.52, 0.02], [0.36, 0.9, 0.022],
+  ];
   for (const s of shipSeamRings) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(s[0], 0.022, 6, 40), shipSeamMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(s[0], s[2], 6, 40), shipSeamMat);
     ring.position.z = s[1];
     scoutHullGroup.add(ring);
   }
+  // Brass nose-cap clamp ring + probe tip.
+  const noseClamp = toonShipMesh(new THREE.TorusGeometry(0.212, 0.024, 6, 26), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.6);
+  noseClamp.position.z = -1.155;
+  scoutHullGroup.add(noseClamp);
+  const noseProbe = toonShipMesh(new THREE.CylinderGeometry(0.018, 0.04, 0.3, 7).rotateX(Math.PI / 2), { a: curTrim, b: curHullDark, dir: zAxis, min: -1.9, max: -1.6 }, 0.5);
+  noseProbe.position.set(0, -0.02, -1.76);
+  scoutHullGroup.add(noseProbe);
 
-  // Bubble canopy with drawn frame hoops and soft glints
-  const shipCanopy = toonShipMesh(shipGeos.dome, { a: curDeep, b: curGlass, dir: yAxis, min: -0.25, max: 0.25 }, 0.6);
-  shipCanopy.position.set(0, 0.29, -0.5);
-  shipCanopy.scale.set(1.0, 0.62, 1.85);
+  // Belly keel plate: a bolted armoured strip following the hull underside.
+  const keelPts = [
+    [-1.06, -0.2], [-0.74, -0.34], [-0.34, -0.4], [0.06, -0.445], [0.46, -0.43], [0.84, -0.345],
+  ];
+  for (let i = 0; i < keelPts.length - 1; i++) {
+    const a = keelPts[i], b = keelPts[i + 1];
+    const dz = b[0] - a[0], dy = b[1] - a[1];
+    const len = Math.hypot(dz, dy);
+    const plate = toonShipMesh(new THREE.BoxGeometry(0.25 - i * 0.012, 0.055, len * 1.03), {
+      a: curHullDark, b: curHullDark, min: 0, max: 1,
+    }, 0.7);
+    plate.position.set(0, (a[1] + b[1]) * 0.5 - 0.012, (a[0] + b[0]) * 0.5);
+    plate.rotation.x = -Math.atan2(dy, dz);
+    scoutHullGroup.add(plate);
+    // brass fasteners along the keel plate edge
+    for (const sx of [-0.09, 0.09]) {
+      const riv = new THREE.Mesh(shipGeos.bead, shipSeamMat);
+      riv.position.set(sx, (a[1] + b[1]) * 0.5 - 0.048, (a[0] + b[0]) * 0.5);
+      riv.scale.setScalar(0.22);
+      scoutHullGroup.add(riv);
+    }
+  }
+  // Dorsal spine plate + exposed rib ladders behind the canopy.
+  const spinePts = [
+    [-0.06, 0.452], [0.22, 0.462], [0.5, 0.446], [0.78, 0.38], [1.0, 0.26],
+  ];
+  for (let i = 0; i < spinePts.length - 1; i++) {
+    const a = spinePts[i], b = spinePts[i + 1];
+    const dz = b[0] - a[0], dy = b[1] - a[1];
+    const len = Math.hypot(dz, dy);
+    const plate = toonShipMesh(new THREE.BoxGeometry(0.17 - i * 0.022, 0.05, len * 1.04), {
+      a: curHullDark, b: curWing, dir: zAxis, min: -0.1, max: 1.05,
+    }, 0.65);
+    plate.position.set(0, (a[1] + b[1]) * 0.5 + 0.008, (a[0] + b[0]) * 0.5);
+    plate.rotation.x = -Math.atan2(dy, dz);
+    scoutHullGroup.add(plate);
+  }
+  for (const zz of [-0.08, 0.12, 0.32, 0.52, 0.72]) {
+    const t = Math.max(0, Math.min(1, (zz + 0.06) / 1.06));
+    const ry = 0.46 - t * 0.08;
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.018, 5, 14, Math.PI), shipSeamMat);
+    rib.position.set(0, ry - 0.13, zz);
+    rib.scale.set(0.85, 0.52, 1);
+    scoutHullGroup.add(rib);
+  }
+  // Side equipment pods (asymmetric details: two per side, different lengths).
+  for (const sgn of [1, -1]) {
+    const pod = toonShipMesh(latheZ([
+      [0.0, -0.24], [0.065, -0.2], [0.092, -0.11], [0.098, 0.02], [0.086, 0.14], [0.062, 0.2], [0.0, 0.23],
+    ], 12), { a: curHullDark, b: curWing, dir: zAxis, min: -0.24, max: 0.23 }, 0.7);
+    pod.position.set(sgn * 0.418, 0.06, sgn > 0 ? -0.34 : -0.28);
+    pod.rotation.y = sgn * 0.08;
+    scoutHullGroup.add(pod);
+    const band = toonShipMesh(new THREE.TorusGeometry(0.102, 0.02, 5, 18), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.5);
+    band.position.copy(pod.position).z += 0.04;
+    scoutHullGroup.add(band);
+    const vent = toonShipMesh(latheZ([
+      [0.0, -0.13], [0.05, -0.1], [0.072, -0.03], [0.07, 0.06], [0.045, 0.12], [0.0, 0.14],
+    ], 10), { a: curWing, b: curHullDark, dir: zAxis, min: -0.13, max: 0.14 }, 0.6);
+    vent.position.set(sgn * 0.452, 0.02, sgn > 0 ? 0.06 : 0.12);
+    scoutHullGroup.add(vent);
+  }
+  // Landing skids under the hull (two sprung rails + struts).
+  for (const sgn of [1, -1]) {
+    gouacheTube(scoutHullGroup, [
+      [sgn * 0.3, -0.5, -0.26], [sgn * 0.33, -0.56, 0.1], [sgn * 0.32, -0.55, 0.55],
+    ], 0.032, curHullDark, curHullDark, xAxis, 0, 1, 10, 0.5);
+    for (const zz of [-0.1, 0.3]) {
+      scoutHullGroup.add(toonShipMesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 5).rotateX(0.4), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0));
+    }
+  }
+
+  // ---------- Canopy: teardrop glass, frame ribs, pilot + seat, lantern glint ----------
+  const shipCanopy = new THREE.Mesh(shipGeos.canopy, shipGlassMat);
+  shipCanopy.renderOrder = 2;
   scoutNode.add(shipCanopy);
+  addContour(shipCanopy, 0.55);
+  // Frame hoops across the canopy (3) + spine rail + A-pillars.
+  for (const tt of [0.2, 0.5, 0.82]) {
+    const pts = [];
+    for (let i = 0; i <= 8; i++) pts.push(canopyPoint(tt, (i / 8) * Math.PI, 0.012));
+    scoutNode.add(tubeFromPoints(pts, tt === 0.5 ? 0.019 : 0.015, shipSeamMat, 16, false));
+  }
+  {
+    const topPts = [];
+    for (let i = 0; i <= 8; i++) { const t = 0.02 + (i / 8) * 0.94; topPts.push(canopyPoint(t, Math.PI / 2, 0.016)); }
+    scoutNode.add(tubeFromPoints(topPts, 0.019, shipSeamMat, 16, false));
+    for (const aa of [0.0, Math.PI]) {
+      const sill = [];
+      for (let i = 0; i <= 6; i++) sill.push(canopyPoint(0.04 + (i / 6) * 0.92, aa, 0.008));
+      scoutNode.add(tubeFromPoints(sill, 0.022, shipSeamMat, 14, false));
+    }
+    for (const aa of [0.34, Math.PI - 0.34]) {
+      const pil = [];
+      for (let i = 0; i <= 6; i++) pil.push(canopyPoint(0.06 + (i / 6) * 0.88, aa, 0.012));
+      scoutNode.add(tubeFromPoints(pil, 0.014, shipSeamMat, 14, false));
+    }
+  }
+  // Cockpit interior: dark pilot bust + seat + headrest visible through glass.
+  {
+    const pilotSpec = { a: curPilot, b: curPilot, min: 0, max: 1 };
+    const seatBack = toonShipMesh(new THREE.BoxGeometry(0.22, 0.25, 0.075), pilotSpec, 0.5);
+    seatBack.position.set(0, 0.355, -0.23);
+    seatBack.rotation.x = -0.16;
+    scoutNode.add(seatBack);
+    const torso = toonShipMesh(new THREE.SphereGeometry(0.1, 10, 8), { a: curDeep, b: curPilot, dir: yAxis, min: 0.26, max: 0.4 }, 0.55);
+    torso.position.set(0, 0.33, -0.33);
+    torso.scale.set(1.1, 1.15, 0.72);
+    scoutNode.add(torso);
+    const head = toonShipMesh(new THREE.SphereGeometry(0.074, 10, 8), pilotSpec, 0.55);
+    head.position.set(0.01, 0.405, -0.39);
+    head.scale.set(0.95, 1.02, 1.05);
+    scoutNode.add(head);
+    const helmet = toonShipMesh(new THREE.SphereGeometry(0.084, 10, 8), { a: curTrim, b: curHullDark, dir: yAxis, min: 0.39, max: 0.48 }, 0.5);
+    helmet.position.set(0.01, 0.418, -0.385);
+    helmet.scale.set(1.0, 0.78, 1.05);
+    scoutNode.add(helmet);
+    const consoleBox = toonShipMesh(new THREE.BoxGeometry(0.24, 0.05, 0.12), { a: curPilot, b: curHullDark, min: 0, max: 1 }, 0.4);
+    consoleBox.position.set(0, 0.3, -0.6);
+    consoleBox.rotation.x = 0.32;
+    scoutNode.add(consoleBox);
+    // harness straps over the pilot shoulders
+    scoutNode.add(tubeFromPoints([[-0.07, 0.43, -0.31], [-0.04, 0.36, -0.34], [0, 0.31, -0.36]], 0.011, shipAmberMat, 8, false));
+    scoutNode.add(tubeFromPoints([[0.075, 0.43, -0.31], [0.045, 0.36, -0.34], [0.01, 0.31, -0.36]], 0.011, shipAmberMat, 8, false));
+    // tiny warm cabin lantern on the dash
+    const dashLamp = new THREE.Mesh(shipGeos.bead, shipAmberMat);
+    dashLamp.position.set(0.075, 0.325, -0.585);
+    dashLamp.scale.setScalar(0.55);
+    scoutNode.add(dashLamp);
+    scoutNode.add(shipGlowSprite([0.075, 0.33, -0.585], 0.2, 0.26, 0.8));
+  }
+  // Painted specular glints on the glass.
   const shipGlintA = new THREE.Mesh(shipGeos.bead, shipGlintMat);
-  shipGlintA.position.set(-0.09, 0.23, -0.05);
-  shipGlintA.scale.set(0.75, 0.5, 1.6);
+  shipGlintA.position.set(-0.13, 0.405, -0.56);
+  shipGlintA.scale.set(0.78, 0.34, 1.55);
+  shipGlintA.rotation.z = 0.5;
   shipCanopy.add(shipGlintA);
   const shipGlintB = new THREE.Mesh(shipGeos.bead, shipGlintMat);
-  shipGlintB.position.set(0.105, 0.215, -0.085);
-  shipGlintB.scale.set(0.55, 0.42, 0.55);
+  shipGlintB.position.set(0.115, 0.4, -0.66);
+  shipGlintB.scale.set(0.5, 0.3, 0.75);
+  shipGlintB.rotation.z = 0.5;
   shipCanopy.add(shipGlintB);
 
-  scoutNode.add(tubeFromPoints([
-    [-0.26, 0.29, -0.5], [-0.225, 0.35, -0.5], [-0.12, 0.425, -0.5],
-    [0, 0.447, -0.5], [0.12, 0.425, -0.5], [0.225, 0.35, -0.5], [0.26, 0.29, -0.5],
-  ], 0.02, shipSeamMat, 20, false));
-  scoutNode.add(tubeFromPoints([
-    [0, 0.368, -0.9], [0, 0.432, -0.7], [0, 0.448, -0.5], [0, 0.432, -0.3], [0, 0.39, -0.13],
-  ], 0.017, shipSeamMat, 16, false));
-
-  // Swept delta wings with panel lines, glowing trailing strips and roundels
+  // ---------- Wings: lofted gull wings, separate flaps, rib lines, feathers ----------
   const shipWingGeoL = mirrorGeometryX(shipGeos.wing);
+  const shipFlapGeoL = mirrorGeometryX(shipGeos.flap);
   const wingR = new THREE.Group();
   const wingL = new THREE.Group();
   wingR.position.set(0, 0.0, 0.04);
   wingL.position.set(0, 0.0, 0.04);
   scoutNode.add(wingR, wingL);
-  const shipWingMeshR = toonShipMesh(shipGeos.wing, { a: curWing, b: curHullDark, dir: xAxis, min: 0.14, max: 1.86 }, 1.15);
-  const shipWingMeshL = toonShipMesh(shipWingGeoL, { a: curWing, b: curHullDark, dir: negXAxis, min: 0.14, max: 1.86 }, 1.15);
+  const shipWingMeshR = toonShipMesh(shipGeos.wing, { a: curHull, b: curWing, dir: xAxis, min: 0.12, max: 1.88 }, 1.15);
+  const shipWingMeshL = toonShipMesh(shipWingGeoL, { a: curHull, b: curWing, dir: negXAxis, min: 0.12, max: 1.88 }, 1.15);
   wingR.add(shipWingMeshR);
   wingL.add(shipWingMeshL);
+  const shipFlapR = toonShipMesh(shipGeos.flap, { a: curHullDark, b: curWing, dir: xAxis, min: 0.12, max: 1.88 }, 0.95);
+  const shipFlapL = toonShipMesh(shipFlapGeoL, { a: curHullDark, b: curWing, dir: negXAxis, min: 0.12, max: 1.88 }, 0.95);
+  wingR.add(shipFlapR);
+  wingL.add(shipFlapL);
 
   function addShipWingDetail(mesh, mirrored) {
     const sign = mirrored ? -1 : 1;
-    function mx(pts) { return pts.map(function (p) { return [p[0] * sign, p[1], p[2]]; }); }
-    mesh.add(tubeFromPoints(mx([[0.24, 0.046, -0.5], [0.82, 0.046, -0.18], [1.62, 0.046, 0.22]]), 0.019, shipSeamMat, 16, false));
-    mesh.add(tubeFromPoints(mx([[0.3, 0.046, 0.38], [0.82, 0.046, 0.28], [1.6, 0.046, 0.38]]), 0.017, shipSeamMat, 14, false));
-    mesh.add(tubeFromPoints(mx([[0.7, 0.046, -0.25], [0.62, 0.046, 0.1], [0.68, 0.046, 0.42]]), 0.016, shipSeamMat, 12, false));
-    mesh.add(tubeFromPoints(mx([[0.24, 0.045, 0.67], [0.85, 0.045, 0.44], [1.8, 0.045, 0.49]]), 0.026, edgeGlowMat, 16, false));
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.105, 18), shipGlintMat);
-    disc.rotation.x = -Math.PI / 2;
-    disc.position.set(sign * 0.98, 0.043, 0.02);
-    mesh.add(disc);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.019, 6, 22), shipSeamMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(sign * 0.98, 0.045, 0.02);
-    mesh.add(ring);
-    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.045, 14), shipSeamMat);
-    dot.rotation.x = -Math.PI / 2;
-    dot.position.set(sign * 0.98, 0.047, 0.02);
-    mesh.add(dot);
+    // Spanwise ribs / panel seams running root→tip at 4 chord stations.
+    for (const u of [0.16, 0.36, 0.58, 0.8]) {
+      const pts = [];
+      for (let i = 0; i <= 7; i++) {
+        const p = wingPointAt(0.05 + (i / 7) * 0.91, u, 1, 0.008);
+        pts.push([p[0] * sign, p[1], p[2]]);
+      }
+      mesh.add(tubeFromPoints(pts, u === 0.16 || u === 0.58 ? 0.016 : 0.011, shipSeamMat, 16, false));
+    }
+    // Chordwise wing ribs at two span stations.
+    for (const s of [0.36, 0.68]) {
+      const pts = [];
+      for (let i = 0; i <= 6; i++) {
+        const p = wingPointAt(s, 0.05 + (i / 6) * 0.9, 1, 0.007);
+        pts.push([p[0] * sign, p[1], p[2]]);
+      }
+      mesh.add(tubeFromPoints(pts, 0.013, shipSeamMat, 14, false));
+    }
+    // Painted leading-edge spar (lighter cream, catches rim light).
+    {
+      const pts = [];
+      for (let i = 0; i <= 8; i++) {
+        const p = wingPointAt(0.02 + (i / 8) * 0.95, 0.035, 1, 0.004);
+        pts.push([p[0] * sign, p[1], p[2]]);
+      }
+      gouacheTube(mesh, pts, 0.03, curWing, curHull, xAxis, 0.12 * sign, 1.88 * sign, 16, 0);
+      const le = [];
+      for (let i = 0; i <= 8; i++) {
+        const p = wingPointAt(0.03 + (i / 8) * 0.94, 0.008, 0, 0.002);
+        le.push([p[0] * sign, p[1] - 0.005, p[2]]);
+      }
+      mesh.add(tubeFromPoints(le, 0.011, shipSeamMat, 16, false));
+    }
+    // Flap hinge seam + two brass hinge tabs on the trailing edge.
+    {
+      const hinge = [];
+      for (let i = 0; i <= 7; i++) {
+        const w = wingChordAt(0.05 + (i / 7) * 0.9);
+        hinge.push([(0.12 + (0.05 + (i / 7) * 0.9) * 1.76) * sign, w.y0 - 0.018, w.zTE + 0.012]);
+      }
+      mesh.add(tubeFromPoints(hinge, 0.012, shipSeamMat, 16, false));
+      for (const s of [0.42, 0.76]) {
+        const w = wingChordAt(s);
+        const tab = toonShipMesh(new THREE.BoxGeometry(0.1, 0.045, 0.07), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0);
+        tab.position.set((0.12 + s * 1.76) * sign, w.y0 - 0.03, w.zTE + 0.015);
+        mesh.add(tab);
+      }
+    }
+    // Subtle warm additive slipstream line along the flap edge.
+    {
+      const glowPts = [];
+      for (let i = 0; i <= 6; i++) {
+        const s = 0.1 + (i / 6) * 0.82;
+        const p = flapPointAt(s, 1, 0, 0.004);
+        glowPts.push([p[0] * sign, p[1], p[2]]);
+      }
+      mesh.add(tubeFromPoints(glowPts, 0.013, edgeGlowMat, 14, false));
+    }
+    // Painted registration roundel + wing stripe panel.
+    {
+      const p = wingPointAt(0.48, 0.52, 1, 0.004);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.098, 18), shipGlintMat);
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.set(p[0] * sign, p[1] + 0.003, p[2]);
+      mesh.add(disc);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.017, 6, 22), shipSeamMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(p[0] * sign, p[1] + 0.006, p[2]);
+      mesh.add(ring);
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.042, 14), shipSeamMat);
+      dot.rotation.x = -Math.PI / 2;
+      dot.position.set(p[0] * sign, p[1] + 0.009, p[2]);
+      mesh.add(dot);
+      // warm ochre stripe band near the root
+      const pA = wingPointAt(0.2, 0.3, 1, 0.005), pB = wingPointAt(0.2, 0.62, 1, 0.005);
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.075, Math.abs(pB[2] - pA[2])), new THREE.MeshBasicMaterial({ color: 0xb85a3e }));
+      stripe.material.color.copy(curWing).multiplyScalar(0.72);
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.rotation.y = sign * 0.12;
+      stripe.position.set(pA[0] * sign, (pA[1] + pB[1]) * 0.5 + 0.005, (pA[2] + pB[2]) * 0.5);
+      mesh.add(stripe);
+    }
+    // Rivet rows along root chord.
+    for (const u of [0.14, 0.32, 0.52, 0.72, 0.9]) {
+      const p = wingPointAt(0.1, u, 1, 0.004);
+      const riv = new THREE.Mesh(shipGeos.bead, shipSeamMat);
+      riv.position.set(p[0] * sign, p[1] + 0.004, p[2]);
+      riv.scale.setScalar(0.24);
+      mesh.add(riv);
+    }
   }
   addShipWingDetail(shipWingMeshR, false);
   addShipWingDetail(shipWingMeshL, true);
 
+  // Swept blade-feather winglets: three blades per side fanned fore/aft.
   for (const sgn of [1, -1]) {
-    const winglet = toonShipMesh(shipGeos.winglet, { a: curWing, b: curHull, dir: yAxis, min: 0, max: 0.56 }, 1.0);
-    winglet.position.set(sgn * 1.74, 0.0, 0.42);
-    winglet.rotation.z = -sgn * 0.24;
-    scoutNode.add(winglet);
+    const main = toonShipMesh(shipGeos.winglet, { a: curWing, b: curHull, dir: yAxis, min: 0, max: 0.76 }, 1.0);
+    main.position.set(sgn * 1.78, 0.132, 0.44);
+    main.rotation.set(0.2, 0, -sgn * 0.26);
+    scoutNode.add(main);
+    const front = toonShipMesh(shipGeos.wingletSmall, { a: curHull, b: curWing, dir: yAxis, min: 0, max: 0.48 }, 0.85);
+    front.position.set(sgn * 1.72, 0.12, 0.24);
+    front.rotation.set(0.08, 0.1 * sgn, -sgn * 0.36);
+    scoutNode.add(front);
+    const back = toonShipMesh(shipGeos.wingletSmall, { a: curHullDark, b: curWing, dir: yAxis, min: 0, max: 0.48 }, 0.85);
+    back.position.set(sgn * 1.7, 0.115, 0.6);
+    back.rotation.set(0.34, -0.12 * sgn, -sgn * 0.18);
+    scoutNode.add(back);
+    const collar = toonShipMesh(new THREE.SphereGeometry(0.06, 8, 6), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.4);
+    collar.position.set(sgn * 1.78, 0.132, 0.44);
+    scoutNode.add(collar);
   }
 
   // Dorsal fin + beacon
-  const shipFin = toonShipMesh(shipGeos.fin, { a: curHullDark, b: curWing, dir: yAxis, min: 0, max: 0.62 }, 1.0);
+  const shipFin = toonShipMesh(shipGeos.fin, { a: curHullDark, b: curWing, dir: yAxis, min: 0, max: 0.66 }, 1.0);
   shipFin.position.set(0, 0.22, 0);
   scoutNode.add(shipFin);
   const finBead = new THREE.Mesh(shipGeos.bead, shipGlintMat);
-  finBead.position.set(0, 0.85, 0.58);
+  finBead.position.set(0, 0.87, 0.62);
   finBead.scale.setScalar(0.8);
   scoutNode.add(finBead);
-  scoutNode.add(shipGlowSprite([0, 0.86, 0.58], 0.4, 0.42, 0.4));
+  scoutNode.add(shipGlowSprite([0, 0.88, 0.62], 0.36, 0.36, 0.4));
 
-  // Thruster builder: flared bell, glowing core, ring, halo sprite
-  function addShipThruster(parent, x, y, z, scale, glowSize, glowOpacity, phase) {
+  // ---------- Engines: one large recessed ringed drive + two small bells ----------
+  const centralDrive = new THREE.Group();
+  centralDrive.position.set(0, 0.02, 0.94);
+  centralDrive.scale.setScalar(0.94);
+  scoutNode.add(centralDrive);
+  centralDrive.add(toonShipMesh(shipGeos.driveHousing, { a: curHullDark, b: curTrim, dir: zAxis, min: 0, max: 0.26, doubleSide: true }, 0.9));
+  // dark recessed throat + small glow core deep inside
+  const throatC = new THREE.Mesh(new THREE.CircleGeometry(0.165, 20), shipIntakeMat);
+  throatC.position.z = 0.112;
+  centralDrive.add(throatC);
+  const coreC = new THREE.Mesh(shipGeos.engineCoreBig, engineMat);
+  coreC.position.set(0, 0, 0.146);
+  coreC.scale.set(1, 1, 0.7);
+  centralDrive.add(coreC);
+  const coreRingC = new THREE.Mesh(new THREE.TorusGeometry(0.094, 0.02, 6, 20), engineRingMat);
+  coreRingC.position.z = 0.152;
+  centralDrive.add(coreRingC);
+  // brass clamp ring on the outer lip + inner patina ring
+  const clampA = toonShipMesh(new THREE.TorusGeometry(0.292, 0.03, 6, 26), { a: curHullDark, b: curTrim, dir: zAxis, min: -0.1, max: 0.16 }, 0.7);
+  clampA.position.z = 0.085;
+  centralDrive.add(clampA);
+  const clampB = toonShipMesh(new THREE.TorusGeometry(0.218, 0.024, 6, 22), { a: curTrim, b: curHullDark, dir: zAxis, min: 0.16, max: 0.24 }, 0.55);
+  clampB.position.z = 0.222;
+  centralDrive.add(clampB);
+  // three radial stator vanes inside the bell
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * TAU + 0.5;
+    const vane = toonShipMesh(new THREE.BoxGeometry(0.03, 0.15, 0.06), { a: curPilot, b: curHullDark, min: 0, max: 1 }, 0.3);
+    vane.position.set(0, 0, 0.215);
+    vane.rotation.z = a;
+    vane.translateY(0.116);
+    centralDrive.add(vane);
+  }
+  centralDrive.add(shipGlowSprite([0, 0, 0.28], 0.38, 0.2, 1.3));
+
+  function addOutboardBell(parent, phase) {
     const grp = new THREE.Group();
-    grp.position.set(x, y, z);
-    grp.scale.setScalar(scale);
-    grp.add(toonShipMesh(shipGeos.nozzle, { a: curHullDark, b: curHullDark, min: 0, max: 0.3, doubleSide: true }, 0.75));
-    const core = new THREE.Mesh(shipGeos.engineCore, engineMat);
-    core.position.set(0, 0, 0.3);
-    core.scale.set(1.0, 1.0, 0.62);
-    grp.add(core);
-    const ring = new THREE.Mesh(shipGeos.engineRing, engineRingMat);
-    ring.position.set(0, 0, 0.31);
-    ring.scale.setScalar(1.0);
-    grp.add(ring);
-    grp.add(shipGlowSprite([0, 0, 0.47], glowSize, glowOpacity, phase || 0));
+    grp.position.set(0, 0, 0.36);
+    grp.scale.setScalar(0.93);
     parent.add(grp);
+    grp.add(toonShipMesh(shipGeos.bellHousing, { a: curHullDark, b: curTrim, dir: zAxis, min: 0, max: 0.212, doubleSide: true }, 0.75));
+    const throat = new THREE.Mesh(new THREE.CircleGeometry(0.1, 18), shipIntakeMat);
+    throat.position.z = 0.102;
+    grp.add(throat);
+    const core = new THREE.Mesh(shipGeos.engineCore, engineMat);
+    core.position.z = 0.124;
+    core.scale.set(1, 1, 0.7);
+    grp.add(core);
+    const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.016, 5, 18), engineRingMat);
+    coreRing.position.z = 0.128;
+    grp.add(coreRing);
+    // brass clamp ring + petal prongs around the flared lip
+    const clamp = toonShipMesh(new THREE.TorusGeometry(0.198, 0.024, 6, 22), { a: curHullDark, b: curTrim, dir: zAxis, min: -0.1, max: 0.12 }, 0.6);
+    clamp.position.z = 0.075;
+    grp.add(clamp);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + 0.4;
+      const prong = toonShipMesh(new THREE.ConeGeometry(0.05, 0.2, 4).rotateX(Math.PI / 2), { a: curTrim, b: curHullDark, dir: zAxis, min: 0.1, max: 0.3 }, 0.5);
+      prong.position.set(Math.cos(a) * 0.185, Math.sin(a) * 0.185, 0.225);
+      prong.scale.set(0.55, 0.55, 1);
+      grp.add(prong);
+    }
+    grp.add(shipGlowSprite([0, 0, 0.24], 0.25, 0.16, phase || 0));
     return grp;
   }
 
-  // Twin engine nacelles
+  // Twin engine nacelles: flared intake cowl with petals + gill slots + pylons.
   for (const sgn of [1, -1]) {
     const nac = new THREE.Group();
-    nac.position.set(sgn * 0.5, 0.165, 0.84);
-    nac.add(toonShipMesh(shipGeos.nacelle, { a: curHull, b: curHullDark, dir: zAxis, min: -0.5, max: 0.42 }, 1.0));
-    const intakeDisc = new THREE.Mesh(new THREE.CircleGeometry(0.105, 18), shipIntakeMat);
-    intakeDisc.position.z = -0.463;
+    nac.position.set(sgn * 0.52, 0.175, 0.82);
+    nac.add(toonShipMesh(shipGeos.nacelle, { a: curHull, b: curHullDark, dir: zAxis, min: -0.5, max: 0.42 }, 0.95));
+    const intakeDisc = new THREE.Mesh(new THREE.CircleGeometry(0.1, 16), shipIntakeMat);
+    intakeDisc.position.z = -0.445;
     intakeDisc.rotation.y = Math.PI;
     nac.add(intakeDisc);
-    const intakeRing = toonShipMesh(new THREE.TorusGeometry(0.195, 0.045, 6, 26), { a: curWing, b: curWing, min: 0, max: 1 }, 0.9);
-    intakeRing.position.z = -0.2;
+    // intake cowl ring + 4 intake petals
+    const intakeRing = toonShipMesh(new THREE.TorusGeometry(0.19, 0.04, 6, 24), { a: curWing, b: curHull, dir: zAxis, min: -0.5, max: -0.3 }, 0.8);
+    intakeRing.position.z = -0.43;
     nac.add(intakeRing);
-    const seamRing = new THREE.Mesh(new THREE.TorusGeometry(0.203, 0.02, 6, 26), shipSeamMat);
-    seamRing.position.z = 0.14;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4;
+      const petal = toonShipMesh(new THREE.ConeGeometry(0.055, 0.2, 4).rotateX(-Math.PI / 2), { a: curTrim, b: curWing, dir: zAxis, min: -0.6, max: -0.4 }, 0.45);
+      petal.position.set(Math.cos(a) * 0.155, Math.sin(a) * 0.155, -0.52);
+      petal.scale.set(0.85, 0.4, 1);
+      nac.add(petal);
+    }
+    // cooling gills: three dark slotted fins along the cowl sides
+    for (let i = 0; i < 3; i++) {
+      const gill = toonShipMesh(new THREE.BoxGeometry(0.075, 0.022, 0.15), { a: curPilot, b: curHullDark, min: 0, max: 1 }, 0.35);
+      gill.position.set(sgn * 0.175, 0.05 - i * 0.055, -0.2 + i * 0.045);
+      gill.rotation.z = -sgn * 0.35;
+      nac.add(gill);
+    }
+    // brass band + patina seam ring
+    const band = toonShipMesh(new THREE.TorusGeometry(0.202, 0.028, 6, 24), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.6);
+    band.position.z = -0.08;
+    nac.add(band);
+    const seamRing = new THREE.Mesh(new THREE.TorusGeometry(0.203, 0.018, 6, 26), shipSeamMat);
+    seamRing.position.z = 0.16;
     nac.add(seamRing);
-    addShipThruster(nac, 0, 0, 0.36, 1.0, 0.62, 0.34, sgn * 0.6);
+    addOutboardBell(nac, sgn * 0.6);
     scoutNode.add(nac);
-    const pylon = toonShipMesh(new THREE.BoxGeometry(0.22, 0.09, 0.42), { a: curHullDark, b: curHullDark, min: 0, max: 1 }, 0.85);
-    pylon.position.set(sgn * 0.34, 0.14, 0.92);
-    scoutNode.add(pylon);
+    // twin mounting pylon struts (upper + lower) with brass clamps
+    for (const yy of [0.11, 0.2]) {
+      const pylon = toonShipMesh(new THREE.BoxGeometry(0.24, 0.045, 0.4), { a: curHullDark, b: curHullDark, min: 0, max: 1 }, 0.6);
+      pylon.position.set(sgn * 0.335, yy + 0.01, 0.9);
+      pylon.rotation.z = -sgn * (yy < 0.15 ? 0.2 : -0.16);
+      scoutNode.add(pylon);
+    }
+    const pylonClamp = toonShipMesh(new THREE.TorusGeometry(0.07, 0.022, 5, 14), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0);
+    pylonClamp.position.set(sgn * 0.36, 0.155, 0.94);
+    pylonClamp.rotation.y = Math.PI / 2;
+    pylonClamp.scale.set(1.7, 1, 1.2);
+    scoutNode.add(pylonClamp);
   }
-  addShipThruster(scoutNode, 0, 0.02, 1.06, 0.88, 0.7, 0.34, 1.3);
 
-  // Antenna whip + cabin lights
-  scoutNode.add(tubeFromPoints([
-    [0.2, 0.16, -0.82], [0.26, 0.42, -0.98], [0.32, 0.66, -1.12], [0.36, 0.8, -1.2],
-  ], 0.018, shipSeamMat, 14, false));
+  // Antenna whip + mast base + cabin lights
+  gouacheTube(scoutNode, [
+    [0.2, 0.16, -0.82], [0.26, 0.4, -0.98], [0.32, 0.66, -1.12], [0.36, 0.82, -1.2],
+  ], 0.018, curHullDark, curHullDark, yAxis, 0, 1, 14, 0.5);
+  const whipBase = toonShipMesh(new THREE.CylinderGeometry(0.045, 0.06, 0.09, 7), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.4);
+  whipBase.position.set(0.2, 0.17, -0.82);
+  whipBase.rotation.z = 0.3;
+  scoutNode.add(whipBase);
   const whipBead = new THREE.Mesh(shipGeos.bead, shipGlintMat);
-  whipBead.position.set(0.36, 0.8, -1.2);
-  whipBead.scale.setScalar(0.75);
+  whipBead.position.set(0.36, 0.82, -1.2);
+  whipBead.scale.setScalar(0.7);
   scoutNode.add(whipBead);
-  scoutNode.add(shipGlowSprite([0.36, 0.8, -1.2], 0.34, 0.34, 1.1));
+  scoutNode.add(shipGlowSprite([0.36, 0.82, -1.2], 0.3, 0.28, 1.1));
 
-  const shipLampPositions = [[-0.388, 0.06, -0.5], [-0.335, 0.06, -0.72], [0.388, 0.06, -0.5], [0.335, 0.06, -0.72]];
+  const shipLampPositions = [[-0.455, 0.07, -0.5], [-0.39, 0.07, -0.78], [0.455, 0.07, -0.5], [0.39, 0.07, -0.78]];
   for (const p of shipLampPositions) {
     const lamp = new THREE.Mesh(shipGeos.bead, shipGlintMat);
     lamp.position.set(p[0], p[1], p[2]);
-    lamp.scale.setScalar(0.52);
+    lamp.scale.setScalar(0.46);
     scoutNode.add(lamp);
-    scoutNode.add(shipGlowSprite(p, 0.22, 0.22, p[2] * 3));
+    scoutNode.add(shipGlowSprite(p, 0.18, 0.18, p[2] * 3));
   }
 
-  // ---------- Scavenger skiff kit: seams, rivets, asymmetric cargo, charm ----------
-  // Everything here routes through the existing gouache roles + ink materials
-  // so mergePlayerShipGeometry folds it into the same handful of draw calls.
+  // ---------- Scavenger skiff kit: cargo, tarp, lantern, pennant ----------
   {
-    // longitudinal hull panel seams with rivets
+    // Longitudinal hull panel seams + rivet rows.
     for (const sgn of [1, -1]) {
       scoutNode.add(tubeFromPoints([
-        [sgn * 0.12, 0.17, -1.06], [sgn * 0.31, 0.15, -0.52], [sgn * 0.4, 0.13, 0.02],
-        [sgn * 0.34, 0.14, 0.62], [sgn * 0.19, 0.15, 1.0],
+        [sgn * 0.1, 0.17, -1.06], [sgn * 0.3, 0.16, -0.52], [sgn * 0.4, 0.145, 0.02],
+        [sgn * 0.35, 0.15, 0.6], [sgn * 0.2, 0.16, 1.0],
       ], 0.012, shipSeamMat, 18, false));
-      for (const rv of [[0.17, -0.8], [0.36, -0.25], [0.38, 0.3], [0.25, 0.82]]) {
+      for (const rv of [[0.17, -0.86], [0.33, -0.32], [0.385, 0.26], [0.26, 0.8]]) {
         const rivet = new THREE.Mesh(shipGeos.bead, shipSeamMat);
-        rivet.position.set(sgn * (rv[0] + 0.05), 0.15 + (0.05 - Math.abs(rv[0] - 0.3) * 0.1), rv[1]);
-        rivet.scale.setScalar(0.34);
+        rivet.position.set(sgn * (rv[0] + 0.045), 0.135 + (0.05 - Math.abs(rv[0] - 0.29) * 0.1), rv[1]);
+        rivet.scale.setScalar(0.3);
         scoutNode.add(rivet);
       }
     }
-    // exposed dorsal spine ribs behind the canopy
-    scoutNode.add(tubeFromPoints([
-      [0, 0.395, -0.18], [0, 0.41, 0.18], [0, 0.36, 0.55], [0, 0.3, 0.86],
-    ], 0.022, shipSeamMat, 14, false));
-    for (const zz of [0.02, 0.24, 0.46]) {
+    // Raised dorsal turtle-deck behind the canopy with cross ribs + fasteners.
+    gouacheTube(scoutNode, [
+      [0, 0.385, -0.08], [0, 0.4, 0.2], [0, 0.37, 0.5], [0, 0.3, 0.84],
+    ], 0.032, curHullDark, curHullDark, yAxis, 0, 1, 14, 0.6);
+    for (const zz of [0.06, 0.26, 0.46, 0.66]) {
       scoutNode.add(tubeFromPoints([
-        [-0.13, 0.365, zz], [0, 0.405, zz - 0.02], [0.13, 0.365, zz],
-      ], 0.016, shipSeamMat, 8, false));
+        [-0.14, 0.352, zz], [0, 0.4, zz - 0.02], [0.14, 0.352, zz],
+      ], 0.015, shipSeamMat, 8, false));
     }
+    const hatch = toonShipMesh(new THREE.CylinderGeometry(0.115, 0.115, 0.03, 14), { a: curWing, b: curHullDark, min: 0, max: 1 }, 0.4);
+    hatch.position.set(0, 0.448, 0.34);
+    scoutNode.add(hatch);
+    const hatchRing = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.016, 5, 18), shipSeamMat);
+    hatchRing.position.set(0, 0.46, 0.34);
+    hatchRing.rotation.x = Math.PI / 2;
+    scoutNode.add(hatchRing);
 
-    // asymmetric cargo: a strapped ochre crate on the right wing root
+    // Right wing root: strapped ochre cargo crate with plank lines, corner
+    // brackets, rope lashing and tiedown ropes.
     const cargo = new THREE.Group();
-    cargo.position.set(0.74, 0.205, 0.16);
+    cargo.position.set(0.76, 0.225, 0.16);
     cargo.rotation.set(0.04, 0.2, 0.1);
-    cargo.add(toonShipMesh(new THREE.BoxGeometry(0.3, 0.2, 0.42), { a: curWing, b: curHullDark, dir: xAxis, min: 0.5, max: 0.9 }, 0.9));
+    cargo.add(toonShipMesh(new THREE.BoxGeometry(0.32, 0.21, 0.44), { a: curWing, b: curHullDark, dir: xAxis, min: 0.5, max: 0.95 }, 0.9));
+    // lid + horizontal/vertical plank grooves
+    cargo.add(toonShipMesh(new THREE.BoxGeometry(0.34, 0.035, 0.46), { a: curHull, b: curWing, min: 0, max: 1 }, 0.6)).position.y = 0.105;
+    for (const sz of [-0.16, -0.05, 0.06, 0.17]) {
+      const groove = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.012, 0.012), shipSeamMat);
+      groove.position.set(0, 0.125, sz);
+      cargo.add(groove);
+    }
+    for (const sx of [-0.13, 0.13]) for (const sz of [-0.18, 0.18]) {
+      const bracket = toonShipMesh(new THREE.BoxGeometry(0.055, 0.16, 0.055), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.5);
+      bracket.position.set(sx, 0.015, sz);
+      cargo.add(bracket);
+    }
     for (const sz of [-0.11, 0.11]) {
-      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.315, 0.212, 0.045), shipSeamMat);
-      strap.position.set(0, 0.002, sz);
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.238, 0.022, 5, 4), shipSeamMat);
+      strap.rotation.y = Math.PI / 2;
+      strap.scale.set(1.0, 1.13, 1.0);
+      strap.position.set(0, 0.0, sz);
       cargo.add(strap);
     }
+    const cargoRope = tubeFromPoints([
+      [0.05, 0.125, -0.18], [0.14, 0.02, -0.3], [0.22, -0.07, -0.34],
+    ], 0.015, shipSeamMat, 8, false);
+    cargo.add(cargoRope);
     scoutNode.add(cargo);
 
-    // rolled tarp lashed to the left wing
+    // Left wing root: rolled tarp with end caps, three rope bands, tiedown
+    // and a small lantern hanging beside it.
     const roll = new THREE.Group();
-    roll.position.set(-0.72, 0.2, 0.2);
+    roll.position.set(-0.75, 0.215, 0.2);
     roll.rotation.set(0.0, -0.08, 0.05);
-    const rollGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.56, 10, 1);
+    const rollGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.58, 12, 1);
     rollGeo.rotateX(Math.PI / 2);
-    roll.add(toonShipMesh(rollGeo, { a: curHullDark, b: curHullDark, dir: zAxis, min: -0.28, max: 0.28 }, 0.7));
-    for (const sz of [-0.14, 0.14]) {
-      const band = new THREE.Mesh(new THREE.TorusGeometry(0.074, 0.015, 5, 12), shipSeamMat);
-      band.position.set(0, 0, sz);
+    roll.add(toonShipMesh(rollGeo, { a: curHullDark, b: curWing, dir: zAxis, min: -0.29, max: 0.29 }, 0.8));
+    for (const sz of [-0.29, 0.29]) {
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(0.062, 10), shipSeamMat);
+      cap.position.z = sz + (sz > 0 ? 0.004 : -0.004);
+      if (sz < 0) cap.rotation.y = Math.PI;
+      roll.add(cap);
+      const spiral = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.01, 4, 10), shipSeamMat);
+      spiral.position.z = sz + (sz > 0 ? 0.007 : -0.007);
+      roll.add(spiral);
+    }
+    for (const sz of [-0.17, 0.0, 0.17]) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.016, 5, 14), shipSeamMat);
+      band.position.z = sz;
       roll.add(band);
     }
+    roll.add(tubeFromPoints([[0.0, 0.08, -0.2], [0.08, -0.05, -0.29], [0.12, -0.11, -0.32]], 0.013, shipSeamMat, 8, false));
     scoutNode.add(roll);
+    // small brass lantern tucked beside the tarp with a warm glow
+    gouacheTube(scoutNode, [
+      [-0.64, 0.19, 0.02], [-0.66, 0.3, -0.04], [-0.68, 0.36, -0.06],
+    ], 0.014, curTrim, curTrim, yAxis, 0, 1, 8, 0.3);
+    const lanternBody = toonShipMesh(new THREE.CylinderGeometry(0.055, 0.07, 0.13, 6), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.5);
+    lanternBody.position.set(-0.68, 0.31, -0.06);
+    scoutNode.add(lanternBody);
+    const lanternCore = new THREE.Mesh(shipGeos.bead, shipAmberMat);
+    lanternCore.position.set(-0.68, 0.31, -0.06);
+    lanternCore.scale.setScalar(0.85);
+    scoutNode.add(lanternCore);
+    scoutNode.add(shipGlowSprite([-0.68, 0.31, -0.06], 0.3, 0.32, 2.4));
 
-    // hanging wind-charm lantern under the left wingtip
+    // Hanging wind-charm / lantern under the left wing.
     scoutNode.add(tubeFromPoints([
-      [-1.22, -0.01, -0.1], [-1.24, -0.16, -0.11], [-1.22, -0.3, -0.1],
-    ], 0.011, shipSeamMat, 8, false));
-    const charm = toonShipMesh(new THREE.SphereGeometry(0.06, 8, 6), { a: curWing, b: curWing, dir: yAxis, min: -0.06, max: 0.06 }, 0.5);
-    charm.position.set(-1.22, -0.34, -0.1);
+      [-1.22, -0.005, -0.1], [-1.24, -0.16, -0.11], [-1.22, -0.3, -0.1],
+    ], 0.012, shipSeamMat, 8, false));
+    const charm = toonShipMesh(new THREE.SphereGeometry(0.065, 8, 6), { a: curWing, b: curWing, dir: yAxis, min: -0.06, max: 0.06 }, 0.5);
+    charm.position.set(-1.22, -0.35, -0.1);
     charm.scale.set(1.0, 1.25, 1.0);
     scoutNode.add(charm);
-    scoutNode.add(shipGlowSprite([-1.22, -0.34, -0.1], 0.3, 0.32, 2.1));
+    const charmTail = toonShipMesh(new THREE.ConeGeometry(0.035, 0.16, 5), { a: curTrim, b: curTrim, min: 0, max: 1 }, 0.4);
+    charmTail.position.set(-1.22, -0.47, -0.1);
+    charmTail.rotation.x = Math.PI;
+    scoutNode.add(charmTail);
+    scoutNode.add(shipGlowSprite([-1.22, -0.35, -0.1], 0.26, 0.26, 2.1));
 
-    // a short tail pennant on a stub mast
+    // Tattered swallow-tail pennant on a short stub mast (wave-bent cloth).
     scoutNode.add(tubeFromPoints([
-      [-0.62, 0.2, 0.78], [-0.66, 0.36, 0.86], [-0.68, 0.48, 0.92],
-    ], 0.014, shipSeamMat, 8, false));
+      [-0.62, 0.16, 0.78], [-0.66, 0.34, 0.86], [-0.69, 0.5, 0.93],
+    ], 0.016, shipSeamMat, 8, false));
     const pennantShape = new THREE.Shape();
     pennantShape.moveTo(0, 0);
-    pennantShape.lineTo(-0.26, 0.07);
-    pennantShape.lineTo(-0.2, 0);
-    pennantShape.lineTo(-0.26, -0.07);
+    pennantShape.lineTo(-0.2, 0.09);
+    pennantShape.lineTo(-0.38, 0.05);
+    pennantShape.lineTo(-0.28, 0.0);
+    pennantShape.lineTo(-0.4, -0.055);
+    pennantShape.lineTo(-0.19, -0.08);
     pennantShape.closePath();
-    const pennantGeo = new THREE.ShapeGeometry(pennantShape);
-    const pennant = toonShipMesh(pennantGeo, { a: curWing, b: curHullDark, dir: negXAxis, min: 0, max: 0.26, doubleSide: true }, 0.6);
-    pennant.position.set(-0.67, 0.46, 0.92);
+    const pennantGeo = new THREE.ShapeGeometry(pennantShape, 6);
+    {
+      const pp = pennantGeo.getAttribute("position");
+      for (let i = 0; i < pp.count; i++) {
+        const x = pp.getX(i);
+        pp.setZ(i, Math.sin(x * 16 + 1) * 0.055 * Math.min(1, -x / 0.16));
+      }
+      pp.needsUpdate = true;
+      pennantGeo.computeVertexNormals();
+    }
+    const pennant = toonShipMesh(pennantGeo, { a: curWing, b: curHullDark, dir: negXAxis, min: 0, max: 0.38, doubleSide: true }, 0.55);
+    pennant.position.set(-0.67, 0.48, 0.93);
     scoutNode.add(pennant);
+    // second small coral tatter behind it
+    const tatterShape = new THREE.Shape();
+    tatterShape.moveTo(0, 0);
+    tatterShape.lineTo(-0.2, 0.055);
+    tatterShape.lineTo(-0.13, 0);
+    tatterShape.lineTo(-0.22, -0.05);
+    tatterShape.closePath();
+    const tatter = toonShipMesh(new THREE.ShapeGeometry(tatterShape), { a: curHullDark, b: curWing, dir: negXAxis, min: 0, max: 0.22, doubleSide: true }, 0.45);
+    tatter.position.set(-0.65, 0.38, 0.88);
+    scoutNode.add(tatter);
   }
 
   // ---------- LD-040: merge the player ship's static detail meshes ----------
@@ -1935,6 +2542,8 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     uniform vec3 uWing;
     uniform vec3 uGlass;
     uniform vec3 uDeep;
+    uniform vec3 uTrim;
+    uniform vec3 uPilot;
     varying vec3 vNormalV;
     varying vec3 vViewDir;
     varying vec3 vGradSel;
@@ -1943,6 +2552,8 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
       if (i < 1.5) return uHullDark;
       if (i < 2.5) return uWing;
       if (i < 3.5) return uGlass;
+      if (i < 4.5) return uTrim;
+      if (i < 5.5) return uPilot;
       return uDeep;
     }
     void main() {
@@ -1982,6 +2593,8 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
         uWing: { value: curWing },
         uGlass: { value: curGlass },
         uDeep: { value: curDeep },
+        uTrim: { value: curTrim },
+        uPilot: { value: curPilot },
       },
       vertexShader: GOUACHE_MERGED_VERT,
       fragmentShader: GOUACHE_MERGED_FRAG,
@@ -2026,7 +2639,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
 
   function mergePlayerShipGeometry(root) {
     const gouacheRoles = new Map([
-      [curHull, 0], [curHullDark, 1], [curWing, 2], [curGlass, 3], [curDeep, 4],
+      [curHull, 0], [curHullDark, 1], [curWing, 2], [curGlass, 3], [curTrim, 4], [curPilot, 5], [curDeep, 6],
     ]);
     root.updateMatrixWorld(true);
     const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
@@ -4105,6 +4718,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     fauna.reset();
     ships.reset();
     structures.reset();
+    landmarks.reset();
     gameplay.reset();
     wind.reset();
     meta.close();
@@ -4372,6 +4986,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     fauna.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     ecosystem.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
     structures.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
+    landmarks.update(dt, time, shipX, shipY, shipZ);
     // LD-002: structures are solid. Lift the ship over a tower, pavilion roof
     // or bridge deck it would otherwise clip; the bridge arches stay open so
     // you can still fly underneath.
