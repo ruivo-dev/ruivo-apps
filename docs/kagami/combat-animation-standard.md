@@ -379,3 +379,13 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   exact skill it upgrades; death card shows true depth; ending reload keeps
   the actual payout; Fox Vigor/Moon Siphon every rank has combat value.
 - QA 107/107.
+
+
+## 7.1 Gale & Claw pass
+- **Rule 56 — seven archetypes, two new silhouettes.** Tengu Gale reads as a
+  long-nosed red crow mask + indigo haori + leaf fan (ranged 3-way wind);
+  Nekomata reads as twin tails + heterochromia + bell (fast lunge). Both ship
+  authored procedural windup/strike strips, not recolors.
+- **Rule 57 — new waves stay grounded.** Every new spawn sits on a painted
+  floor shape and is asserted by QA.
+- QA 108/108.

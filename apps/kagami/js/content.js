@@ -19,6 +19,7 @@ export const REGIONS = [
         { k: 'sumi', x: 486, y: 291 },
         { k: 'chochin', x: 500, y: 124 },
         { k: 'chochin', x: 316, y: 111 },
+        { k: 'nekomata', x: 382, y: 300 },
       ],
       [
         { k: 'kasa', x: 96, y: 237, elite: true },
@@ -27,6 +28,7 @@ export const REGIONS = [
         { k: 'sumi', x: 208, y: 111 },
         { k: 'sumi', x: 544, y: 310 },
         { k: 'sumi', x: 355, y: 310 },
+        { k: 'tengu', x: 430, y: 126 },
       ],
     ],
     boss: 'bell_widow',
@@ -50,6 +52,7 @@ export const REGIONS = [
         { k: 'kasa', x: 553, y: 196 },
         { k: 'sumi', x: 169, y: 310 },
         { k: 'sumi', x: 494, y: 310 },
+        { k: 'tengu', x: 420, y: 120 },
       ],
       [
         { k: 'sumi', x: 154, y: 301 },
@@ -58,6 +61,7 @@ export const REGIONS = [
         { k: 'koi', x: 331, y: 109 },
         { k: 'chochin', x: 75, y: 131, elite: true },
         { k: 'oni', x: 520, y: 266 },
+        { k: 'nekomata', x: 300, y: 300 },
       ],
     ],
     boss: 'ink_crane',
@@ -81,6 +85,7 @@ export const REGIONS = [
         { k: 'oni', x: 522, y: 252 },
         { k: 'sumi', x: 234, y: 305 },
         { k: 'sumi', x: 418, y: 305 },
+        { k: 'nekomata', x: 350, y: 250 },
       ],
       [
         { k: 'oni', x: 120, y: 262, elite: true },
@@ -88,6 +93,7 @@ export const REGIONS = [
         { k: 'chochin', x: 518, y: 176 },
         { k: 'kasa', x: 231, y: 190 },
         { k: 'koi', x: 401, y: 131 },
+        { k: 'tengu', x: 260, y: 150 },
       ],
     ],
     boss: 'mirror_thief',
@@ -133,6 +139,16 @@ export const ENEMIES = {
     name: 'Oni Brute', spr: 'oni', hp: 118, r: 20, speed: 52, poise: 5, shadow: 24,
     melee: true, weight: 2.2, heavy: true,
     atk: { type: 'slam', windup: 0.84, strike: 0.14, recover: 0.92, radius: 64, dmg: 2, kb: 260, cd: [1.5, 2.0] },
+  },
+  nekomata: {
+    name: 'Nekomata', spr: 'nekomata', hp: 34, r: 12, speed: 152, poise: 2, shadow: 13,
+    melee: true, weight: 0.8,
+    atk: { type: 'melee', windup: 0.34, strike: 0.1, recover: 0.36, range: 64, arc: 0.95, dmg: 1, kb: 150, lunge: 150, cd: [0.65, 1.05] },
+  },
+  tengu: {
+    name: 'Tengu Gale', spr: 'tengu', open: 'tengu_open', hp: 52, r: 13, speed: 88, poise: 2, shadow: 14,
+    ranged: true, weight: 1.0, standoff: [140, 250],
+    atk: { type: 'proj', windup: 0.68, strike: 0.12, recover: 0.52, count: 3, spread: 0.34, proj: { kind: 'ink', speed: 220, r: 8, dmg: 1 }, cd: [1.7, 2.3] },
   },
 };
 

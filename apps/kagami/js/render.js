@@ -890,7 +890,7 @@ function actorSortKey(o) { return o.y; }
 
 // Top-down scale ladder: the hero is ~64 px tall on a 360 px stage so the court
 // has room for movement, tells and VFX. Ratios stay consistent with hitboxes.
-const ACTOR_SCALE = { hero: 0.62, sumi: 1.12, chochin: 0.82, kasa: 0.72, koi: 0.95, oni: 0.66 };
+const ACTOR_SCALE = { hero: 0.62, sumi: 1.12, chochin: 0.82, kasa: 0.72, koi: 0.95, oni: 0.66, tengu: 0.78, nekomata: 0.64 };
 const BOSS_SCALE = { bell_widow: 0.90, ink_crane: 0.86, mirror_thief: 1.02 };
 function enemyScale(kind) { return ACTOR_SCALE[kind] || 0.62; }
 function bossScale(id) { return BOSS_SCALE[id] || 0.64; }
@@ -2090,7 +2090,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.0  ·  GUARD', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.1  ·  GALE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);

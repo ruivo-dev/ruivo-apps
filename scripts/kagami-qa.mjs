@@ -1488,6 +1488,23 @@ try {
   assert('boss HP is 3000/4000/5000-scale and sustained heavy hits trigger a BREAK stun window', p70.bossMax === 3000 && p70.broke && p70.bossStun > 0, JSON.stringify({ hp: p70.bossMax, broke: p70.broke, stun: p70.bossStun }));
   assert('death card records the depth where the keeper fell (3/6) and Enter returns to hub', p70.deadOverlay === 'dead' && p70.lastDepth === 3 && p70.afterDead === 'hub', JSON.stringify({ ov: p70.deadOverlay, depth: p70.lastDepth, after: p70.afterDead }));
 
+  // 7g. 7.1 contracts: two new yokai archetypes with procedural strips + wave placement
+  const p71 = await E(async () => {
+    const content = await import('./js/content.js?qa=71');
+    const sp = (await import('./js/sprites.js?qa=71')).getSprites();
+    const kinds = Object.keys(content.ENEMIES);
+    const need = ['chochin', 'kasa', 'sumi', 'koi', 'oni', 'tengu', 'nekomata'];
+    const frames = {};
+    for (const k of need) frames[k] = { idle: sp.anim[k] ? sp.anim[k].idle.length : 0, windup: sp.anim[k] ? sp.anim[k].windup.length : 0, strike: sp.anim[k] ? sp.anim[k].strike.length : 0 };
+    let tenguWave = 0, nekoWave = 0;
+    for (const r of content.REGIONS) for (const w of r.waves) for (const s of w) { if (s.k === 'tengu') tenguWave++; if (s.k === 'nekomata') nekoWave++; }
+    return {
+      kindsOk: need.every((k) => kinds.includes(k)) && content.ENEMIES.tengu.ranged && content.ENEMIES.tengu.atk.count === 3 && content.ENEMIES.nekomata.melee && content.ENEMIES.nekomata.speed > 140,
+      frames, tenguWave, nekoWave,
+    };
+  });
+  assert('7 yokai archetypes: Tengu Gale (3-way ranged) and Nekomata (fast pouncer) have multi-frame strips and wave placements', p71.kindsOk && Object.values(p71.frames).every((f) => f.idle >= 3 && f.windup >= 5 && f.strike >= 3) && p71.tenguWave >= 2 && p71.nekoWave >= 2, JSON.stringify(p71));
+
   // 8. Dialogue budget: exactly two conversation trees
   const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length }; });
   assert('story budget is exactly two conversations', dlg.keys.length === 2 && dlg.keys.includes('cold_open') && dlg.keys.includes('thief'), JSON.stringify(dlg.keys));

@@ -593,3 +593,13 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   lastMoon normalized/saved in progress; boss dash targets use
   clampToStageFloor.
 - **QA**: 107 checks.
+
+
+## 7.1 Gale & Claw layer
+- enemies-art.js adds `tengu`/`nekomata` Pen drawings + frame tables
+  (tenguFrames: idle/chase/windup/strike; nekomataFrames: idle/run/windup/
+  strike); buildYokaiFrames registers them; sprites.js maps `anim.tengu` /
+  `anim.nekomata` + idle aliases; render ACTOR_SCALE adds 0.78 / 0.64.
+- content.js ENEMIES adds `nekomata` (fast melee) and `tengu` (3-way
+  ranged) and adds them to region waves (validated by inStageFloor QA).
+- QA: 108 checks.

@@ -3,6 +3,18 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.1.0 — Gale & Claw (2026-12-27)
+
+- **Two new yokai archetypes** (7 total): **Tengu Gale** (wind-crow ranged
+  archer, 3-projectile gale spread, 52 HP, bespoke procedural sprite strip)
+  and **Nekomata** (twin-tailed fast pouncer, 152 speed, 34 HP, heterochromia
+  amber/jade eyes, bespoke strip). 4 idle / 4 chase / 7 windup / 5 strike
+  frames each; rim-lit and scaled to the roster.
+- **Wave placements** across all three acts (Shrine/Bamboo/Sanctum), all
+  verified on painted floor shapes.
+- **QA 108/108**, 0 errors; `?noart` clean; footer `v7.1 · GALE`; docs
+  redesign-7.1.md, architecture, standard, backlog KG-079.
+
 ## KAGAMI 7.0.0 — Guard (2026-12-27)
 
 - **Dodge-only ground AOEs**: oni slam, Bell Widow toss/echo, Ink Crane
