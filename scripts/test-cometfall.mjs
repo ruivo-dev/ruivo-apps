@@ -151,7 +151,7 @@ test("boss pegs never overlap other pegs", () => {
 });
 
 test("the rotating guard ring never overlaps the vault, even while the boss sweeps", () => {
-  for (let stage = 5; stage <= 25; stage += 5) {
+  for (let stage = 5; stage <= 30; stage += 5) {
     for (let seed = 0; seed < 5; seed += 1) {
       const s = generateStage(stage, mulberry32(stage * 100 + seed));
       const eye = s.pegs.find((p) => p.type === "warden");
@@ -160,10 +160,18 @@ test("the rotating guard ring never overlaps the vault, even while the boss swee
       assert.ok(orbiting.length > 0, `stage ${stage} orbiting guards`);
       const others = s.pegs.filter((p) => p.type !== "warden" && p.type !== "guard");
       const centers = [];
-      for (let i = 0; i < 8; i += 1) {
-        centers.push(eye.sweepAmp > 0
-          ? [eye.baseX + Math.sin((i / 8) * Math.PI * 2) * eye.sweepAmp, eye.y]
-          : [eye.x, eye.y]);
+      if (eye.sweepMax > 0) {
+        for (let i = 0; i < 16; i += 1) {
+          const d = Math.sin((i / 16) * Math.PI * 2) * eye.sweepMax;
+          centers.push(eye.sweepAxis === "x" ? [eye.baseX + d, eye.baseY] : [eye.baseX, eye.baseY + d]);
+        }
+      } else {
+        centers.push([eye.baseX, eye.baseY]);
+      }
+      for (const spot of s.bossReserve ?? []) {
+        for (const p of others) {
+          assert.ok(Math.hypot(spot.x - p.x, spot.y - p.y) >= PEG_R * 1.15 + p.r, `stage ${stage} reserve overlaps ${p.type}`);
+        }
       }
       for (const [cx, cy] of centers) {
         for (const p of others) {
@@ -200,34 +208,53 @@ test("boss phases step down at two-thirds and one-third health", () => {
 });
 
 test("bosses rotate through the roster with their own rules", () => {
-  const kinds = [5, 10, 15, 20].map((stage) => generateStage(stage, mulberry32(stage)).bossKind);
-  assert.deepEqual(kinds, ["eye", "maw", "angler", "eye"]);
-  for (const stage of [5, 10, 15]) {
+  const kinds = [5, 10, 15, 20, 25, 30].map((stage) => generateStage(stage, mulberry32(stage)).bossKind);
+  assert.deepEqual(kinds, ["eye", "maw", "angler", "shark", "vault", "collector"]);
+  for (const stage of [5, 10, 15, 20, 25, 30]) {
     const s = generateStage(stage, mulberry32(stage));
     assert.ok(s.boss);
     assert.ok(s.bossName && s.bossRule, `stage ${stage} boss identity`);
     assert.ok(s.wards.length > 0, `stage ${stage} ward objective`);
     const eye = s.pegs.find((p) => p.type === "warden");
-    const late = Math.max(0, Math.floor((stage - 13) / 2));
+    const late = Math.max(0, Math.floor((stage - 13) / 2)) + Math.max(0, Math.floor((stage - 21) / 3));
     const baseHp = 5 + Math.floor(stage / 5) + late;
     assert.equal(eye.hp, baseHp, `stage ${stage} boss hp`);
     assert.equal(eye.maxHp, baseHp);
     assert.equal(eye.phase, 1);
     assert.equal(s.bossT, 0);
     if (s.bossKind === "eye") {
-      assert.ok(eye.sweepAmp > 0, "the House slides");
+      assert.equal(eye.sweepAxis, "x");
+      assert.ok(eye.sweepAmp > 0 && eye.sweepMax > eye.sweepAmp, "the House slides with a wider phase sweep");
       assert.ok(s.pegs.filter((p) => p.type === "ward").every((p) => p.hp === 2), "hardened wards");
       assert.ok(/slides/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 0);
+    } else if (s.bossKind === "shark") {
+      assert.equal(eye.sweepAxis, "y");
+      assert.ok(eye.sweepAmp > 0 && eye.sweepMax > eye.sweepAmp, "the Shark circles vertically");
+      assert.equal(s.payout, 0.9);
+      assert.ok(/circles/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 4);
     } else {
       assert.equal(eye.sweepAmp, 0);
     }
     if (s.bossKind === "maw") {
       assert.ok(s.sealGate, "maw seals the gate");
       assert.ok(/re-deals/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 4);
     }
     if (s.bossKind === "angler") {
       assert.ok(s.payout < 1, "angler dims payouts");
       assert.ok(/skims/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 0);
+    }
+    if (s.bossKind === "vault") {
+      assert.ok(/shielded/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 4);
+    }
+    if (s.bossKind === "collector") {
+      assert.equal(s.payout, 0.85);
+      assert.ok(/updraft/i.test(s.bossRule));
+      assert.equal(s.bossReserve.length, 4);
     }
   }
 });

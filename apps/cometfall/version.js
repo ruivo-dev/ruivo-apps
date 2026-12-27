@@ -1,8 +1,17 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.29.0";
+export const VERSION = "0.30.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.30.0",
+    notes: [
+      "Bosses 2.0: six distinct bosses now cover the six worlds - The House, The Dealer, The Pit Boss, The Shark (vertical circles), The Vault (shielded while guards live) and The Collector (skims updrafts).",
+      "Every phase 2/3 beat changes the fight: House widens its sweep then blinks, Dealer always re-deals two guards, Pit Boss adds a pearl magnet and payout cuts, Shark widens/blinks and calls guards, Vault re-plates its shield, Collector skims updrafts and cuts payout.",
+      "Persistent boss rule/payout chip on the HUD boss bar (compact tag on phones); phase banners during a live drop wait until the shot ends so they never cover live pegs.",
+      "New boss pixel art for Shark, Vault and Collector plus magnet rings; arena generation clears the full sweep path and guard spawn spots; QA --boss covers all six bosses.",
+    ],
+  },
   {
     version: "0.29.0",
     notes: [

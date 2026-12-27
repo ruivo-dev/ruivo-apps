@@ -107,6 +107,18 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.30.0 — 2026-12-27
+
+- Phase 2: Bosses 2.0. Six bosses cover Worlds 1-6: The House, The
+  Dealer, The Pit Boss, The Shark (vertical sweep), The Vault (shielded
+  while guards live), The Collector (skims updrafts).
+- Every phase 2/3 beat changes state: wider sweep / blink step, guard
+  re-deals (revive or fresh reserve spawn), pearl magnet + payout cuts,
+  guard calls, shield re-plating, updraft skims. Persistent boss chip on
+  the HUD; phase banners queue until a live drop ends.
+- New pixel art for Shark, Vault and Collector plus magnet rings; full
+  sweep/reserve-spot arena clearing; QA `--boss` covers all six bosses.
+
 ## Abyssfall 0.29.0 — 2026-12-27
 
 - Phase 1 of the judge feedback: real-run economy, difficulty curve and

@@ -82,8 +82,8 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on("pageerror", (e) => console.log("PAGEERR", e.message));
-await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
-await page.waitForFunction(() => Boolean(window.cometfall), null, { timeout: 30000 });
+await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load", timeout: 90000 });
+await page.waitForFunction(() => Boolean(window.cometfall), null, { timeout: 60000 });
 
 const configs = [
   { name: "naive_first", skill: 0, pick: "first", trials: Math.max(2, Math.round(24 * SCALE)), startWorld: 1, noise: 0.35 },
