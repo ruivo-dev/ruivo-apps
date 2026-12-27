@@ -1013,11 +1013,17 @@ try {
     sr.hud.requestPause();
     document.getElementById("btn-pause-settings")?.click();
     const fromPauseOpen = !overlay.classList.contains("hidden");
+    const pauseModalDuring = document.getElementById("pause").getAttribute("aria-modal");
+    const pauseHiddenDuring = document.getElementById("pause").getAttribute("aria-hidden");
     dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", bubbles: true }));
     const fromPause = {
       open: fromPauseOpen,
       settingsClosed: overlay.classList.contains("hidden"),
       stillPaused: sr.hud.paused,
+      pauseModalDuring,
+      pauseHiddenDuring,
+      pauseModalAfter: document.getElementById("pause").getAttribute("aria-modal"),
+      pauseHiddenAfter: document.getElementById("pause").getAttribute("aria-hidden"),
     };
     sr.hud.resume();
     sr.quitToMenu();
@@ -1042,7 +1048,9 @@ try {
       settingsTest.afterReset.invert === false && settingsTest.afterReset.fov === 0 &&
       settingsTest.afterReset.dist === 1 && settingsTest.afterReset.shake === 1 &&
       Math.abs(settingsTest.afterReset.volume - 0.8) < 1e-6 && settingsTest.afterReset.tutorialSeen === true &&
-      settingsTest.fromPause.open && settingsTest.fromPause.settingsClosed && settingsTest.fromPause.stillPaused,
+      settingsTest.fromPause.open && settingsTest.fromPause.settingsClosed && settingsTest.fromPause.stillPaused &&
+      settingsTest.fromPause.pauseModalDuring === null && settingsTest.fromPause.pauseHiddenDuring === "true" &&
+      settingsTest.fromPause.pauseModalAfter === "true" && settingsTest.fromPause.pauseHiddenAfter === null,
     `reset ${JSON.stringify(settingsTest.afterReset)}, pause ${JSON.stringify(settingsTest.fromPause)}`,
   );
 
@@ -1098,14 +1106,15 @@ try {
   const kbShare = await page.evaluate(() => ({
     state: window.__summitRush.state,
     label: document.getElementById("btn-share").textContent,
+    focus: document.activeElement?.id || "",
   }));
   await page.evaluate(() => window.__summitRush.quitToMenu());
   check(
     "real keyboard events drive settings, menus, pause and summary controls",
     Number(sensAfter) > Number(sensBefore) && kbSettings.sens > 1 && kbSettings.checked === true &&
       kbSettings.invert === true && kbMode === "true" && kbFlying === "flying" && kbQuit === "menu" &&
-      kbShare.state === "over" && /copied|copy failed/i.test(kbShare.label),
-    `sens ${sensBefore}->${sensAfter} (${kbSettings.sens}), invert ${kbSettings.invert}/${kbSettings.checked}, mode ${kbMode}, fly ${kbFlying}, quit ${kbQuit}, share "${kbShare.label}" @${kbShare.state}`,
+      kbShare.state === "over" && /copied|copy failed/i.test(kbShare.label) && kbShare.focus === "btn-share",
+    `sens ${sensBefore}->${sensAfter} (${kbSettings.sens}), invert ${kbSettings.invert}/${kbSettings.checked}, mode ${kbMode}, fly ${kbFlying}, quit ${kbQuit}, share "${kbShare.label}" @${kbShare.state} focus ${kbShare.focus}`,
   );
 
   // ---- trick risk 2.0: recovery cost, path coupling, low-altitude bonus
@@ -1393,6 +1402,13 @@ try {
     for (let i = 0; i < 2; i++) await frame();
     const openNow = sr.hud.isTutorialOpen();
     const desktop = disp();
+    const keysText = document.querySelector(".onboard-keys").textContent;
+    const padDisp = () => getComputedStyle(document.querySelector(".onboard-pad")).display;
+    const padHidden = padDisp();
+    document.body.classList.add("pad-ui");
+    const padShown = padDisp();
+    const padText = document.querySelector(".onboard-pad").textContent;
+    document.body.classList.remove("pad-ui");
     const r0 = sr.runTime;
     await new Promise((r) => setTimeout(r, 200));
     const frozen = sr.runTime === r0 && r0 === 0;
@@ -1411,15 +1427,17 @@ try {
     document.body.classList.remove("touch-ui");
     sr.profile.settings.tutorialSeen = true;
     sr.quitToMenu();
-    return { openNow, desktop, touch, frozen, closed, notPaused, actionsHidden, actionsRestored };
+    return { openNow, desktop, touch, frozen, closed, notPaused, actionsHidden, actionsRestored, keysText, padHidden, padShown, padText };
   });
   check(
     "onboarding is modal, input-aware (desktop vs touch) and Escape dismisses it without pausing",
     onboardTest.openNow && onboardTest.frozen && onboardTest.closed && onboardTest.notPaused &&
       onboardTest.desktop.keys === "grid" && onboardTest.desktop.touch === "none" &&
       onboardTest.touch.keys === "none" && onboardTest.touch.touch === "grid" &&
-      onboardTest.actionsHidden && onboardTest.actionsRestored,
-    JSON.stringify(onboardTest),
+      onboardTest.actionsHidden && onboardTest.actionsRestored &&
+      /bank/i.test(onboardTest.keysText) && /A \/ D/.test(onboardTest.keysText) &&
+      onboardTest.padHidden === "none" && onboardTest.padShown === "grid" && /Start/.test(onboardTest.padText),
+    JSON.stringify({ ...onboardTest, keysText: onboardTest.keysText.slice(0, 80), padText: onboardTest.padText.slice(0, 60) }),
   );
 
   const allLandmarks = await page.evaluate(async () => {
@@ -1476,6 +1494,8 @@ try {
     const frame = () => new Promise((r) => requestAnimationFrame(r));
     if (sr.state !== "menu") sr.quitToMenu();
     document.querySelector('.mode-btn[data-mode="descent"]').click();
+    // Verify the per-map intro hints as if each map were visited for the first time.
+    sr.hud._hints?.clear?.();
     const rows = {};
     for (const id of ["peak", "needle", "hollow", "redhorn", "gale", "glassfall", "glacier"]) {
       sr.profile.selectedMap = id;
@@ -1494,6 +1514,7 @@ try {
         rockKind: w.rockfalls[0]?.kind || null,
         towers: w.cityTowers?.count || 0,
         ground: w.cityGround || null,
+        hint: document.getElementById("hint").textContent,
       };
       if (id === "redhorn") {
         const rf = w.rockfalls[0];
@@ -1519,7 +1540,8 @@ try {
       kits.glassfall.towers > 50 && kits.glassfall.ground?.ribbons === 4 &&
       kits.glassfall.ground?.dashes > 50 && kits.glassfall.ground?.lamps > 50 &&
       kits.glacier.rockfalls === 5 && kits.glacier.rockKind === "ice" &&
-      new Set(Object.values(kits).map((r) => r.name)).size === 7,
+      new Set(Object.values(kits).map((r) => r.name)).size === 7 &&
+      /Peak/.test(kits.peak.hint) && /Glassfall/.test(kits.glassfall.hint) && !/Peak/.test(kits.glassfall.hint),
     Object.entries(kits).map(([k, v]) => `${k}:${v.name}(${v.updrafts}/${v.shear}/${v.downdrafts}/${v.rockfalls}${v.ground ? " city" : ""}${v.rockCrash ? " " + v.rockCrash : ""})`).join(" "),
   );
 
@@ -1583,17 +1605,30 @@ try {
     document.getElementById("btn-daily")?.click();
     await frame(); await frame();
     sr.hud.hideTutorial();
+    const hintDaily = document.getElementById("hint").textContent;
     for (let i = 0; i < 3; i++) await frame();
     sr.player.pos.z -= 400;
     await frame();
     sr.endRun(false);
-    const dailyRec = { mod: sr.profile.daily?.modifier, date: sr.profile.daily?.date, eyebrow: document.getElementById("over-eyebrow").textContent };
+    const dailyRec = {
+      mod: sr.profile.daily?.modifier,
+      date: sr.profile.daily?.date,
+      eyebrow: document.getElementById("over-eyebrow").textContent,
+      highlights: [...document.querySelectorAll("#over-highlights span")].map((x) => x.textContent).join(" | "),
+    };
     document.getElementById("btn-weekly")?.click();
     await frame(); await frame();
     sr.hud.hideTutorial();
+    const hintWeekly = document.getElementById("hint").textContent;
     for (let i = 0; i < 3; i++) await frame();
     sr.endRun(false);
-    const weeklyRec = { date: sr.profile.weekly?.date, mod: sr.profile.weekly?.modifier, eyebrow: document.getElementById("over-eyebrow").textContent };
+    const weeklyRec = {
+      date: sr.profile.weekly?.date,
+      mod: sr.profile.weekly?.modifier,
+      eyebrow: document.getElementById("over-eyebrow").textContent,
+      share: sr.hud.shareLine,
+    };
+    const brief = document.getElementById("challenge-brief").textContent;
     sr.quitToMenu();
     document.querySelector('.mode-btn[data-mode="survival"]').click();
     sr.profile.selectedMap = "peak";
@@ -1615,7 +1650,7 @@ try {
       dailyMod: d1.modifier?.id,
       deterministic: d1.modifier?.id === d1b.modifier?.id && d1.modifier?.id !== d2.modifier?.id,
       weekly: { kind: w1.kind, key: w1.date, mod: w1.modifier?.id },
-      tail, dailyRec, weeklyRec, avStart, surv,
+      tail, dailyRec, weeklyRec, avStart, surv, hintDaily, hintWeekly, brief,
     };
   });
   check(
@@ -1623,10 +1658,15 @@ try {
     challenges.modifiers === 4 && !!challenges.dailyMod && challenges.deterministic &&
       challenges.weekly.kind === "weekly" && /^\d{4}-W\d{2}$/.test(challenges.weekly.key) && !!challenges.weekly.mod &&
       challenges.tail === 3.2 && !!challenges.dailyRec.mod && challenges.dailyRec.eyebrow.startsWith("Daily") &&
+      challenges.dailyRec.highlights.includes("Daily best only — map records unchanged") &&
+      /Daily challenge/.test(challenges.hintDaily) && /Weekly challenge/.test(challenges.hintWeekly) &&
+      !/Daily challenge/.test(challenges.hintWeekly) &&
+      /Daily/.test(challenges.brief) && /Weekly/.test(challenges.brief) && /recent/.test(challenges.brief) &&
       !!challenges.weeklyRec.mod && challenges.weeklyRec.eyebrow.startsWith("Weekly") &&
+      /Weekly 20\d\d-W\d\d/.test(challenges.weeklyRec.share) &&
       challenges.avStart.active && challenges.avStart.base > 50 &&
       challenges.surv.record?.distance > 0 && /Survival/.test(challenges.surv.highlights),
-    `mod ${challenges.dailyMod} det ${challenges.deterministic}, weekly ${challenges.weekly.key}/${challenges.weekly.mod}, tail ${challenges.tail}, daily ${challenges.dailyRec.eyebrow}, weekly ${challenges.weeklyRec.eyebrow}, survival ${JSON.stringify(challenges.surv.record)} "${challenges.surv.highlights.slice(0, 80)}"`,
+    `mod ${challenges.dailyMod} det ${challenges.deterministic}, weekly ${challenges.weekly.key}/${challenges.weekly.mod}, tail ${challenges.tail}, daily "${challenges.dailyRec.eyebrow}" "${challenges.dailyRec.highlights.slice(0, 80)}", hints "${challenges.hintDaily.slice(0, 30)}" / "${challenges.hintWeekly.slice(0, 30)}", brief "${challenges.brief.slice(0, 90)}", share "${challenges.weeklyRec.share.slice(0, 60)}", survival ${JSON.stringify(challenges.surv.record)}`,
   );
 
   const padNavTest = await page.evaluate(async () => {
@@ -1755,6 +1795,7 @@ try {
       actions: r("#over .over-actions"),
       title: r("#over-title"),
       toast: r("#unlock-celebrate .unlock-row"),
+      toastHidden: getComputedStyle(document.getElementById("unlock-celebrate")).display === "none",
     };
   });
   const overlap = (a, b) => !!a && !!b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
@@ -1763,8 +1804,7 @@ try {
     !!land.panel && land.panel.top >= 0 && land.panel.bottom <= land.vh + 1 &&
       land.actions.top >= land.scroll.bottom - 1 && land.actions.bottom <= land.vh + 1 &&
       land.scroll.top >= land.panel.top && land.scroll.bottom <= land.actions.top + 1 &&
-      !!land.toast && land.toast.right <= land.vw && land.toast.top >= 0 &&
-      !overlap(land.toast, land.title),
+      land.toastHidden && !overlap(land.toast, land.title),
     JSON.stringify(land),
   );
   await page.evaluate(() => {

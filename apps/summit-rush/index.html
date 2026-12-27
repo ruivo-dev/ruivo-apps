@@ -72,9 +72,14 @@
     <div id="onboard" class="onboard hidden" role="dialog" aria-modal="true" aria-label="How to fly">
       <p class="onboard-title">How to fly</p>
       <ul class="onboard-keys">
-        <li><b>↓</b> dive for speed · <b>↑</b> pull up (same as S / W)</li>
+        <li><b>← / →</b> or <b>A / D</b> bank · <b>↓ / ↑</b> or <b>S / W</b> dive / pull up</li>
         <li><b>Space</b> hold to tuck (faster) · <b>Shift</b> hold to flare (landing)</li>
         <li><b>Q / E</b> roll · <b>Z / C</b> flip — or double-tap <b>←→ / ↑↓</b>; chain for combos</li>
+      </ul>
+      <ul class="onboard-pad">
+        <li><b>Left stick / D-pad</b> bank and pitch · <b>A</b> hold to tuck · <b>B</b> flare</li>
+        <li><b>LB / RB</b> roll · <b>Y / X</b> flip · <b>Start</b> pause</li>
+        <li>In menus: D-pad moves focus · <b>A</b> confirms · <b>B</b> back · <b>Start</b> launches</li>
       </ul>
       <ul class="onboard-touch">
         <li>Drag anywhere to <b>steer</b> and pitch</li>
@@ -111,6 +116,7 @@
           </span>
         </div>
         <div id="pick-map" class="map-rail" role="group" aria-labelledby="pick-map-label"></div>
+        <p id="challenge-brief" class="challenge-brief" aria-live="polite"></p>
         <ul id="mission-list" class="mission-list" aria-label="Missions for this mountain"></ul>
         <p id="secret-count" class="secret-count"></p>
       </section>

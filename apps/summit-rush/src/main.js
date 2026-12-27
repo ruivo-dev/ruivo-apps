@@ -282,6 +282,19 @@ addEventListener("pointerdown", (e) => {
 let world = null;
 let builtMapId = null;
 
+// Show gamepad teaching copy whenever a controller is connected.
+function detectGamepad() {
+  let connected = false;
+  try {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    connected = [...pads].some((p) => p && p.connected);
+  } catch {}
+  document.body.classList.toggle("pad-ui", connected);
+}
+addEventListener("gamepadconnected", () => detectGamepad());
+addEventListener("gamepaddisconnected", () => detectGamepad());
+detectGamepad();
+
 function ensureWorld(map, seedOverride = null, keyOverride = null) {
   const key = keyOverride ?? map.id;
   if (world && builtMapId === key) return;
@@ -744,11 +757,12 @@ function startRun(daily = null) {
   }
   if (daily) {
     const mod = daily.modifier;
-    hud.showHint("daily-rules", `${daily.kind === "weekly" ? "Weekly" : "Daily"} challenge · fixed seed${mod ? ` · ${mod.name}: ${mod.desc}` : ""}`, 5600);
+    const kind = daily.kind === "weekly" ? "weekly" : "daily";
+    hud.showHint(`challenge:${kind}:${daily.date}`, `${kind === "weekly" ? "Weekly" : "Daily"} challenge · fixed seed${mod ? ` · ${mod.name}: ${mod.desc}` : ""}`, 5600);
   } else if (runMode === "survival" && !firstRun) {
     hud.flashRing("SURVIVAL · OUTRUN THE AVALANCHE");
   } else if (!firstRun && currentMap.hazardKit?.name && runMode !== "race") {
-    hud.showHint("map-kit", `${currentMap.name} · ${currentMap.hazardKit.name}`, 3600);
+    hud.showHint(`map-kit:${currentMap.id}`, `${currentMap.name} · ${currentMap.hazardKit.name}`, 3600);
   }
   if (!firstRun && document.body.classList.contains("touch-ui")) {
     if (runMode !== "race" && !daily) hud.showHint("touch-controls", "Drag to steer · hold Tuck / Flare · tap Roll / Flip twice for the other way", 5200);
@@ -882,6 +896,9 @@ function endRun(finished) {
       profile.daily = { date: dailyDate, best: nextBest, modifier: modId, history: history.slice(-14) };
     }
     activeDaily = null;
+    // Keep the poster chips and briefing/history line current after a run.
+    renderDaily();
+    renderWeekly();
   }
 
   const newMissions = runMode === "zen" || wasDaily ? [] : activeMissions.filter((m) => m.newly);
@@ -970,7 +987,7 @@ function endRun(finished) {
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
       linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
       rideTime > 0.5 ? `avalanche ride ${rideTime.toFixed(0)}s` : null,
-      wasDaily ? `${dailyKind === "weekly" ? "Weekly" : "Daily"} seed — records stay on your map best` : null,
+      wasDaily ? `${dailyKind === "weekly" ? "Weekly" : "Daily"} best only — map records unchanged` : null,
       runMode === "survival"
         ? (survivalRecord ? `Survival record ${Math.round(distance)} m` : survivalBest ? `Survival best ${survivalBest} m` : "Survival run")
         : null,
@@ -1050,16 +1067,36 @@ function renderDaily() {
     }
     cursor.setDate(cursor.getDate() - 1);
   }
-  hud.setDaily(`Daily · ${d.date} · ${d.map.name} · ${d.modifier.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}${streak > 1 ? ` · ${streak}-day streak` : ""}`);
+  const shortDate = d.date.slice(5);
+  hud.setDaily(`Daily · ${shortDate} · ${d.map.name}${best ? ` · ${best.toLocaleString("en-US")}` : ""}`);
   if (dailyBtn) dailyBtn.title = `Daily ${d.date} · ${d.map.name} · ${d.modifier.name}: ${d.modifier.desc}${streak > 1 ? ` · ${streak}-day streak` : ""}`;
+  renderChallengeBrief();
 }
 function renderWeekly() {
   const w = weeklyEntry();
   const best = profile.weekly?.date === w.date ? profile.weekly.best : 0;
   const el = document.getElementById("btn-weekly");
   if (!el) return;
-  el.textContent = `Weekly · ${w.date.split("-")[1]} · ${w.map.name} · ${w.modifier.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}`;
+  el.textContent = `Weekly · ${w.date.split("-")[1]} · ${w.map.name}${best ? ` · ${best.toLocaleString("en-US")}` : ""}`;
   el.title = `Weekly ${w.date} · ${w.map.name} · ${w.modifier.name}: ${w.modifier.desc}`;
+  renderChallengeBrief();
+}
+function renderChallengeBrief() {
+  const el = document.getElementById("challenge-brief");
+  if (!el) return;
+  const d = dailyEntry();
+  const w = weeklyEntry();
+  const dailyBest = profile.daily?.date === d.date ? profile.daily.best : 0;
+  const weeklyBest = profile.weekly?.date === w.date ? profile.weekly.best : 0;
+  const dHist = (profile.daily?.history || []).slice(-3).reverse()
+    .map((h) => `${h.date.slice(5)} ${Number(h.best || 0).toLocaleString("en-US")}`).join(" · ");
+  const wHist = (profile.weekly?.history || []).slice(-2).reverse()
+    .map((h) => `${h.date} ${Number(h.best || 0).toLocaleString("en-US")}`).join(" · ");
+  const parts = [
+    `<b>Daily</b> ${d.date.slice(5)} · ${d.map.name} · ${d.modifier.name} (${d.modifier.short})${dailyBest ? ` · best ${dailyBest.toLocaleString("en-US")}` : ""}${dHist ? ` · recent ${dHist}` : ""}`,
+    `<b>Weekly</b> ${w.date} · ${w.map.name} · ${w.modifier.name} (${w.modifier.short})${weeklyBest ? ` · best ${weeklyBest.toLocaleString("en-US")}` : ""}${wHist ? ` · recent ${wHist}` : ""}`,
+  ];
+  el.innerHTML = parts.map((t) => `<span>${t}</span>`).join("<br>");
 }
 dailyBtn?.addEventListener("click", () => startRun(dailyEntry()));
 weeklyBtn?.addEventListener("click", () => startRun(weeklyEntry()));
@@ -1139,12 +1176,23 @@ function openSettings() {
   if (!settingsOverlay || settingsOpen()) return;
   settingsReturnFocus = document.activeElement;
   syncSettingsUI();
+  // Only one modal announces itself at a time: hand aria-modal over from pause.
+  const pause = document.getElementById("pause");
+  if (pause && !pause.classList.contains("hidden")) {
+    pause.removeAttribute("aria-modal");
+    pause.setAttribute("aria-hidden", "true");
+  }
   settingsOverlay.classList.remove("hidden");
   document.getElementById("set-sens")?.focus({ preventScroll: true });
 }
 function closeSettings() {
   if (!settingsOpen()) return;
   settingsOverlay.classList.add("hidden");
+  const pause = document.getElementById("pause");
+  if (pause && !pause.classList.contains("hidden")) {
+    pause.removeAttribute("aria-hidden");
+    pause.setAttribute("aria-modal", "true");
+  }
   if (settingsReturnFocus?.isConnected) settingsReturnFocus.focus({ preventScroll: true });
   settingsReturnFocus = null;
 }
@@ -1719,8 +1767,9 @@ function frame(now) {
     // Anticipation cues: teach a mechanic as its obstacle comes into view
     // rather than only after the player has already hit or used it.
     const nextRing = world.rings[expectedRing] || world.rings[Math.min(expectedRing, world.rings.length - 1)];
-    if (nextRing && nextRing.center.z < player.pos.z && player.pos.z - nextRing.center.z < 280) {
-      if (nextRing.risky) hud.showHint("risky", "Red gate ahead: risky and low — worth more");
+    if (nextRing && nextRing.center.z < player.pos.z && player.pos.z - nextRing.center.z < 320) {
+      if (nextRing.landmark) hud.showHint(`landmark-ahead:${nextRing.landmark.kind}`, `Landmark gate ahead — thread ${nextRing.landmark.name} for +500`);
+      else if (nextRing.risky) hud.showHint("risky", "Red gate ahead: risky and low — worth more");
       else if (nextRing.boost) hud.showHint("boost-gate", "Blue boost gate ahead — launches you skyward");
     }
     for (const rotor of world.rotors) {

@@ -28,10 +28,10 @@ function hashStr(s) {
 
 // Rotating rules modifiers. Every one is small, legible and applied live.
 export const MODIFIERS = [
-  { id: "clear", name: "Clear skies", desc: "Gentle crosswinds (×0.6).", wind: 0.6 },
-  { id: "gale", name: "Gale warning", desc: "Strong crosswinds (×1.6) — hold your line.", wind: 1.6 },
-  { id: "tailwind", name: "Tailwind", desc: "A steady tailwind pushes your speed.", tailwind: 3.2 },
-  { id: "redalert", name: "Red alert", desc: "Risky red gates pay double.", riskyMult: 2 },
+  { id: "clear", name: "Clear skies", short: "×0.6 wind", desc: "Gentle crosswinds (×0.6).", wind: 0.6 },
+  { id: "gale", name: "Gale warning", short: "×1.6 wind", desc: "Strong crosswinds (×1.6) — hold your line.", wind: 1.6 },
+  { id: "tailwind", name: "Tailwind", short: "+3.2 tailwind", desc: "A steady tailwind pushes your speed.", tailwind: 3.2 },
+  { id: "redalert", name: "Red alert", short: "risky gates ×2", desc: "Risky red gates pay double.", riskyMult: 2 },
 ];
 
 export function modifierFor(key) {

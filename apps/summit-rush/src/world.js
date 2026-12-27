@@ -1210,12 +1210,13 @@ float cwhash(vec2 p) {
           diffuseColor.rgb = mix(vec3(0.035, 0.04, 0.05), twGlass, twPane);
           float twLit = cwhash(twCell * 1.37 + vec2(twSeed + 9.0, 5.0));
           float twWarm = cwhash(twCell + vec2(41.0, twSeed));
-          twEmit = twPane * step(0.72, twLit) * (0.5 + 0.5 * fract(twLit * 13.0));
-          twEmitCol = mix(vec3(1.0, 0.76, 0.46), vec3(0.58, 0.8, 1.0), step(0.3, twWarm));
+          twEmit = twPane * step(0.78, twLit) * (0.45 + 0.4 * fract(twLit * 13.0));
+          twEmitCol = mix(vec3(0.95, 0.7, 0.42), vec3(0.55, 0.72, 0.95), step(0.3, twWarm));
           // Distance antialiasing: once panes shrink toward a pixel the
           // checkerboard melts into average glass instead of moire.
-          float twFar = smoothstep(0.13, 0.55, max(fwidth(twUv.x), fwidth(twUv.y)));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.21, 0.29), twFar);`,
+          float twFar = smoothstep(0.1, 0.42, max(fwidth(twUv.x), fwidth(twUv.y)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.14, 0.19, 0.26), twFar);
+          twEmit *= (1.0 - twFar);`,
         )
         .replace(
           "vec3 totalEmissiveRadiance = emissive;",
@@ -1226,7 +1227,7 @@ float cwhash(vec2 p) {
         .replace(
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
-          totalEmissiveRadiance += twEmitCol * twEmit * 1.5 * (1.0 - twFar * 0.85);`,
+          totalEmissiveRadiance += twEmitCol * twEmit * 1.25 * (1.0 - twFar);`,
         );
     };
     mat.customProgramCacheKey = () => "city-curtain-wall";
@@ -1252,7 +1253,7 @@ float cwhash(vec2 p) {
       const sideOffset = nearLine ? 34 + rand() * 62 : 135 + rand() * 600;
       const x = line + side * sideOffset;
       // Keep the valley-floor river/road corridor clear of tower footprints.
-      if (Math.abs(x - this.#cityRiverX(z)) < 46) continue;
+      if (Math.abs(x - this.#cityRiverX(z)) < 62) continue;
       const h = heightAt(x, z);
       const slope = slopeAt(x, z);
       if (slope > 0.85 || h > 1750) continue;
@@ -1364,28 +1365,33 @@ float cwhash(vec2 p) {
       this.root.add(mesh);
     };
     const riverMat = new THREE.MeshStandardMaterial({
-      color: 0x12344c,
-      emissive: 0x061a2a,
-      emissiveIntensity: 0.55,
-      roughness: 0.12,
-      metalness: 0.7,
+      color: 0x2f7ea3,
+      emissive: 0x0d3957,
+      emissiveIntensity: 1.15,
+      roughness: 0.1,
+      metalness: 0.82,
     });
     const roadMat = new THREE.MeshStandardMaterial({
-      color: 0x171b21,
-      roughness: 0.78,
-      metalness: 0.18,
+      color: 0x343c48,
+      roughness: 0.66,
+      metalness: 0.26,
     });
-    buildRibbon(0, 24, 0.9, riverMat);
-    buildRibbon(-34, 15, 1.2, roadMat);
-    buildRibbon(34, 15, 1.2, roadMat);
-    // River embankment kerbs: two pale strips hugging the water.
-    const kerbMat = new THREE.MeshStandardMaterial({ color: 0x5d6672, roughness: 0.85 });
-    buildRibbon(-13.4, 2.4, 1.6, kerbMat);
-    buildRibbon(13.4, 2.4, 1.6, kerbMat);
+    buildRibbon(0, 30, 1.1, riverMat);
+    buildRibbon(-40, 18, 1.4, roadMat);
+    buildRibbon(40, 18, 1.4, roadMat);
+    // Bright river embankments make the water read from flight altitude.
+    const kerbMat = new THREE.MeshStandardMaterial({
+      color: 0xaab6c6,
+      emissive: 0x1f2c3a,
+      emissiveIntensity: 0.5,
+      roughness: 0.78,
+    });
+    buildRibbon(-16.6, 2.8, 1.8, kerbMat);
+    buildRibbon(16.6, 2.8, 1.8, kerbMat);
 
     // Lane dashes down both roads (one instanced mesh).
-    const dashGeo = new THREE.BoxGeometry(0.9, 0.12, 6);
-    const dashMat = new THREE.MeshBasicMaterial({ color: 0xd9d2bc, toneMapped: false });
+    const dashGeo = new THREE.BoxGeometry(1.1, 0.14, 8);
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xffe4a6, toneMapped: false });
     const dashes = new THREE.InstancedMesh(dashGeo, dashMat, 400);
     dashes.frustumCulled = false;
     let di = 0;
@@ -1393,13 +1399,13 @@ float cwhash(vec2 p) {
     const q = new THREE.Quaternion();
     const p = new THREE.Vector3();
     const s = new THREE.Vector3();
-    for (const off of [-34, 34]) {
+    for (const off of [-40, 40]) {
       for (let z = COURSE.startZ + 40; z >= finishZ - 40 && di < dashes.count; z -= 42) {
         const x = this.#cityRiverX(z) + off;
         const dx = this.#cityRiverX(z - 8) - this.#cityRiverX(z + 8);
         const ang = Math.atan2(dx, -16);
         q.setFromAxisAngle(UP_AXIS, ang);
-        p.set(x, heightAt(x, z) + 1.45, z);
+        p.set(x, heightAt(x, z) + 1.75, z);
         s.set(1, 1, 1);
         m.compose(p, q, s);
         dashes.setMatrixAt(di++, m);
@@ -1409,26 +1415,26 @@ float cwhash(vec2 p) {
     this.root.add(dashes);
 
     // Street lamps along the outer kerbs (poles + warm heads, 2 calls).
-    const lampGeo = new THREE.CylinderGeometry(0.35, 0.55, 13, 5);
-    lampGeo.translate(0, 6.5, 0);
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.6, metalness: 0.5 });
-    const headGeo = new THREE.SphereGeometry(1.2, 6, 4);
-    const headMat = new THREE.MeshBasicMaterial({ color: 0xffd59a, toneMapped: false });
+    const lampGeo = new THREE.CylinderGeometry(0.45, 0.75, 18, 5);
+    lampGeo.translate(0, 9, 0);
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0x536070, roughness: 0.55, metalness: 0.45 });
+    const headGeo = new THREE.SphereGeometry(1.9, 7, 5);
+    const headMat = new THREE.MeshBasicMaterial({ color: 0xffd596, toneMapped: false });
     const poles = new THREE.InstancedMesh(lampGeo, lampMat, 260);
     const heads = new THREE.InstancedMesh(headGeo, headMat, 260);
     poles.frustumCulled = false;
     heads.frustumCulled = false;
     let li = 0;
-    for (const off of [-47, -21, 21, 47]) {
-      for (let z = COURSE.startZ - 80; z >= finishZ + 40 && li < 260; z -= 118) {
+    for (const off of [-51, -29, 29, 51]) {
+      for (let z = COURSE.startZ - 80; z >= finishZ + 40 && li < 260; z -= 110) {
         const x = this.#cityRiverX(z) + off + (rand() - 0.5) * 4;
-        const y = heightAt(x, z) + 0.8;
+        const y = heightAt(x, z) + 1.2;
         q.identity();
         p.set(x, y, z);
         s.set(1, 1, 1);
         m.compose(p, q, s);
         poles.setMatrixAt(li, m);
-        p.set(x, y + 13.4, z);
+        p.set(x, y + 18.4, z);
         s.set(1, 1, 1);
         m.compose(p, q, s);
         heads.setMatrixAt(li, m);
@@ -1782,36 +1788,34 @@ float cwhash(vec2 p) {
         half: (cfg.width ?? 70) * 0.5,
       });
     }
-    // Additive wind streaks drawn across each corridor as one instanced mesh.
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xdff1ff,
+    // Fine additive streak lines like fast air, not slabs: short tapered
+    // dashes across the corridor (one LineSegments call for the whole kit).
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xe2f0ff,
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.34,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     });
     this._shearMat = mat;
-    const total = zones * 10;
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, total);
-    mesh.frustumCulled = false;
-    this.root.add(mesh);
-    this._shearMesh = mesh;
-    let idx = 0;
+    const pts = [];
     for (const zone of this.shearZones) {
       const floor = heightAt(centerX(zone.z), zone.z);
-      for (let k = 0; k < 10; k++) {
-        _q1.setFromEuler(_e1.set(0, 0, zone.dir * 0.1));
-        _v1.set(
-          centerX(zone.z) + (rand() * 2 - 1) * 190,
-          floor + 62 + rand() * 190,
-          zone.z + (rand() - 0.5) * zone.width * 0.75,
-        );
-        _v2.set(80 + rand() * 140, 1.1, 1.6);
-        _m1.compose(_v1, _q1, _v2);
-        mesh.setMatrixAt(idx++, _m1);
+      for (let k = 0; k < 16; k++) {
+        const x0 = centerX(zone.z) + (rand() * 2 - 1) * 210;
+        const y0 = floor + 52 + rand() * 200;
+        const z0 = zone.z + (rand() - 0.5) * zone.width * 0.8;
+        const len = 14 + rand() * 24;
+        pts.push(x0, y0, z0, x0 + zone.dir * len, y0 + (rand() - 0.5) * 6, z0 + (rand() - 0.5) * 3);
       }
     }
-    mesh.instanceMatrix.needsUpdate = true;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.frustumCulled = false;
+    this.root.add(lines);
+    this._shearMesh = lines;
   }
 
   /** Lateral wind-shear vector at course position z, or null outside a zone. */
@@ -1874,17 +1878,17 @@ float cwhash(vec2 p) {
           p.y -= h * aHeight;
           vAlpha = sin(h * 3.14159);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = (4.0 + aSeed * 6.0) * (170.0 / max(1.0, -mv.z));
+          gl_PointSize = (2.0 + aSeed * 4.0) * (120.0 / max(1.0, -mv.z));
           gl_Position = projectionMatrix * mv;
         }
       `,
       fragmentShader: /* glsl */ `
         varying float vAlpha;
         void main() {
-          vec2 d = gl_PointCoord - 0.5;
-          float a = smoothstep(0.5, 0.1, length(d)) * vAlpha * 0.3;
+          vec2 d = vec2((gl_PointCoord.x - 0.5) * 2.4, gl_PointCoord.y - 0.5);
+          float a = smoothstep(0.5, 0.08, length(d)) * vAlpha * 0.26;
           if (a < 0.01) discard;
-          gl_FragColor = vec4(0.7, 0.84, 1.0, a);
+          gl_FragColor = vec4(0.72, 0.86, 1.0, a);
         }
       `,
     });
@@ -1938,7 +1942,7 @@ float cwhash(vec2 p) {
           flatShading: true,
         })
       : this.#stoneMaterial(this.palette.rock);
-    const mesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), mat, count);
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), mat, count);
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.root.add(mesh);
@@ -1959,9 +1963,14 @@ float cwhash(vec2 p) {
     for (let i = 0; i < this.rockfalls.length; i++) {
       const rf = this.rockfalls[i];
       const y = this.rockfallY(rf);
+      const p = ((this.time + rf.phase) % rf.period) / rf.period;
+      // Stretch with fall speed so it reads as motion, not a floating rock.
+      const k = p < 0.55 ? p / 0.55 : 1;
+      const sy = rf.r * (1 + 0.45 * k);
+      const sx = rf.r * (1 - 0.1 * k);
       _q1.setFromEuler(_e1.set(this.time * 1.4 + rf.phase, this.time * 0.9 + rf.phase, 0));
       _v1.set(rf.x, y, rf.z);
-      _v2.set(rf.r, rf.r, rf.r);
+      _v2.set(sx, sy, sx);
       _m1.compose(_v1, _q1, _v2);
       mesh.setMatrixAt(i, _m1);
     }
