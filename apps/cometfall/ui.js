@@ -39,6 +39,9 @@ export function createUI() {
     nudgeCount: $("nudge-count"),
     nudgeBtn: $("nudge-btn"),
     build: $("build"),
+    wagerBtn: $("wager-btn"),
+    mabBtn: $("mab-btn"),
+    mabCount: $("mab-count"),
     popups: $("popups"),
     banner: $("banner"),
     toast: $("toast"),
@@ -240,6 +243,31 @@ export function createUI() {
         refs.build.appendChild(node);
       }
     }
+    const wState = s.wagerState ?? "";
+    if (wState !== last.wagerState || s.wagerOffer !== last.wagerOffer || s.wagerCan !== last.wagerCan) {
+      last.wagerState = wState;
+      last.wagerOffer = s.wagerOffer ?? "";
+      last.wagerCan = s.wagerCan;
+      const btn = refs.wagerBtn;
+      if (btn) {
+        btn.classList.toggle("offer", wState === "offer");
+        btn.classList.toggle("accepted", wState === "accepted");
+        btn.classList.toggle("done", wState === "done");
+        btn.textContent = wState === "accepted" ? "PIP!" : "PIP";
+        btn.disabled = !s.wagerCan || !(wState === "offer" || wState === "accepted");
+        btn.title = s.wagerOffer || "Pip has no call this table";
+        btn.setAttribute("aria-label", s.wagerOffer ? `Pip's wager: ${s.wagerOffer}` : "Pip's wager");
+      }
+    }
+    if (s.mab !== last.mab || s.canMab !== last.canMab) {
+      last.mab = s.mab;
+      last.canMab = s.canMab;
+      if (refs.mabCount) refs.mabCount.textContent = String(s.mab ?? 0);
+      if (refs.mabBtn) {
+        refs.mabBtn.disabled = !s.canMab;
+        refs.mabBtn.classList.toggle("ready", Boolean(s.canMab));
+      }
+    }
   }
 
   function banner(kicker, text) {
@@ -259,7 +287,7 @@ export function createUI() {
     const faces = slot.reels.map((reel) => reel.art);
     const pool = SLOT_SYMBOLS.map((symbol) => symbol.art);
     const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    pay.textContent = "";
+    pay.textContent = "PAIR ×1 · TRIPLE ×3";
     stamp.textContent = "";
     cabinet.classList.remove("paid", "pull", "win", "big");
     cabinet.classList.add("show", "pull");
@@ -599,10 +627,7 @@ export function createUI() {
     }
   }
 
-  function showPause(settings) {
-    $("opt-motion").checked = Boolean(settings.reduceMotion);
-    $("opt-bloom").checked = settings.bloom !== false;
-    $("opt-pixel").checked = settings.pixel !== false;
+  function showPause() {
     openScreen("pause-screen");
   }
 
@@ -825,6 +850,8 @@ export function createUI() {
     on("mute-btn", handlers.onMute);
     on("skin-btn", handlers.onSkin);
     on("nudge-btn", handlers.onNudge);
+    on("mab-btn", () => handlers.onMab?.());
+    on("wager-btn", () => handlers.onWager?.());
     on("share-btn", copyShare);
     on("opt-motion", (e) => handlers.onSetting("reduceMotion", e.target.checked));
     on("opt-bloom", (e) => handlers.onSetting("bloom", e.target.checked));

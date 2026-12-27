@@ -54,6 +54,7 @@
             <b id="jackpot-pct">0%</b>
           </div>
         </div>
+        <button class="icon-btn wager-btn" id="wager-btn" type="button" aria-label="Pip's wager" title="Pip's wager">PIP</button>
         <button class="icon-btn build-btn" id="build-btn" type="button" aria-label="Power-ups this run" title="Power-ups this run">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
             <rect x="4" y="4" width="6" height="6" rx="1" fill="currentColor"/>
@@ -84,6 +85,7 @@
 
     <div class="bottom-bar">
       <p class="hint" id="hint">Drag to aim · click or space to drop · N for an updraft</p>
+      <button class="mab-btn" id="mab-btn" type="button" title="Mab bats a low pearl back up (B)">Mab <span id="mab-count">1</span></button>
       <button class="nudge-btn" id="nudge-btn" type="button">Updraft <span id="nudge-count">3</span></button>
     </div>
 
@@ -212,11 +214,6 @@
         <button class="btn ghost" id="pause-log-btn" type="button">Changelog</button>
         <button class="btn ghost" id="quit-btn" type="button">Abandon run</button>
       </div>
-      <div class="toggles">
-        <label class="toggle"><input type="checkbox" id="opt-motion"> Reduce motion</label>
-        <label class="toggle"><input type="checkbox" id="opt-bloom"> Bloom</label>
-        <label class="toggle"><input type="checkbox" id="opt-pixel"> Pixel mode</label>
-      </div>
     </section>
 
     <!-- Meta -->
@@ -243,7 +240,7 @@
         <li><b>Jackpot ★</b>: crystals +5 (+8 pop), wards +2, gate +3, boss +15, Lucky 7 +12. Full meter pays a depth-scaled bonus × multiplier.</li>
         <li><b>Slot</b>: pair ×1, triple ×3. Cherry +1 pearl, Bell score, Lemon updraft, Clover +10% ★, Diamond +15% ★, BAR +1 cap, 7 +12% ★.</li>
         <li>Each clear spins the slot, then pick 1 of 3 <b>power-ups</b>. Reroll 1 pearl (new cards) · skip +1 pearl.</li>
-        <li><b>Updraft</b> (N / X / button) lifts the pearl toward your aim. Bosses every 5th table change gear when hurt.</li>
+        <li><b>Updraft</b> (N / X / button) lifts the pearl toward your aim. <b>Mab</b> (B / button) bats a low pearl back up once a table. Tap <b>PIP</b> before a drop to take its one-drop wager.</li>
         <li>Clear a world boss to unlock that world as a starting point with head-start boosts. Daily uses one board and rule for everyone.</li>
       </ol>
       <button class="btn primary" id="how-back-btn" type="button">Got it</button>

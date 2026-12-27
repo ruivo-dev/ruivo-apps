@@ -376,7 +376,7 @@ export function generateStage(index, rng, options = {}) {
 
   const wardCount = boss
     ? 2 + Math.min(2, Math.floor(stage / 15))
-    : Math.min(5 + Math.min(2, Math.floor((stage - 1) / 30)), 2 + Math.floor(stage / 4));
+    : Math.min(5 + Math.min(2, Math.floor((stage - 1) / 30)), 2 + Math.floor(stage / 5));
   const wardHp = boss
     ? Math.min(3 + Math.floor((stage - 1) / 10) + lap, 1 + Math.floor(stage / 10) + bossWardHp)
     : 1 + Math.floor(stage / 7) + late + lap + (anomaly?.wardHpBonus ?? 0);

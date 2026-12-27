@@ -308,6 +308,14 @@ test("new epic power-ups apply their modifiers and High Roller boosts triples", 
   const triple = { reels: [], match: SLOT_SYMBOLS.find((x) => x.id === "bell"), count: 3 };
   assert.ok(slotPayText(triple, 5, 5).includes("×5"));
   assert.ok(slotPayText(triple, 5).includes("×3"));
+  applyUpgrade(run, byId("pairup"));
+  assert.equal(run.mods.pairBoost, 1);
+  applyUpgrade(run, byId("blast"));
+  assert.equal(run.mods.blast, 1);
+  applyUpgrade(run, byId("wardchain"));
+  assert.equal(run.mods.wardChain, 1);
+  const pair = { reels: [], match: SLOT_SYMBOLS.find((x) => x.id === "bell"), count: 2 };
+  assert.ok(slotPayText(pair, 5, 3, 2).includes("×2"));
 });
 
 test("draft runs dry only when every force is maxed", () => {
@@ -415,7 +423,7 @@ test("lucky clovers appear from stage 3 and never displace wards", () => {
     const s = generateStage(stage, mulberry32(stage * 7));
     assert.ok(s.pegs.some((p) => p.type === "lucky"), `stage ${stage} clover`);
     assert.ok(s.wards.length > 0, `stage ${stage} wards`);
-    if (stage % 5 !== 0) assert.equal(s.wards.length, Math.min(5, 2 + Math.floor(stage / 4)), `stage ${stage} ward count`);
+    if (stage % 5 !== 0) assert.equal(s.wards.length, Math.min(5, 2 + Math.floor(stage / 5)), `stage ${stage} ward count`);
   }
 });
 

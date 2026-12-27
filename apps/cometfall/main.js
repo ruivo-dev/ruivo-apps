@@ -80,6 +80,8 @@ function boot() {
       ui.showTitle(save);
     },
     onNudge: () => game.nudge(),
+    onMab: () => game.mab(),
+    onWager: () => game.toggleWager(),
     onSetting: (key, value) => {
       save.settings[key] = value;
       persist(save);
@@ -127,6 +129,7 @@ function boot() {
       return;
     }
     if (key === "n" || key === "N") { game.nudge(); return; }
+    if (key === "b" || key === "B") { game.mab(); return; }
     if (key === "m" || key === "M") { toggleMute(); return; }
     if (key === "Escape") {
       if (inScreen && !["pause", "meta"].includes(mode)) return;

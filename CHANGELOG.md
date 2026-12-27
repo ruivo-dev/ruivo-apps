@@ -107,6 +107,18 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.34.0 — 2026-12-27
+
+- Round 3 interactivity: Pip the Croupier one-drop wagers (tap PIP to
+  accept/decline; ward or 6-peg targets with pearl/score stakes) and Mab the
+  Railrunner (B / Mab button bats a low pearl back toward aim once per table).
+- New cards: Updraft Blast, Ward Chain, Pair Up; slot cabinet legend and
+  FEVER +25% HUD label; aim preview default-on with first-bounce hint.
+- Round-2 layout fixes: wrapped banners inside board, wrapped toasts,
+  tutorial/hint collision fixed, opaque phone How-to, legacy pause toggles
+  removed, 44px phone menu buttons, larger Chip Cage text, spelled-out phone
+  boss tags, touch tutorial copy. Difficulty smoothed stages 7-10.
+
 ## Abyssfall 0.33.0 — 2026-12-27
 
 - Phase 5: controls, feel, accessibility, mobile and onboarding. Title +

@@ -571,7 +571,7 @@ function drawComboPanel(ctx, x, y, w, h) {
       shadow: COL.inkDark,
       maxWidth: cw * 0.64,
     });
-    drawText(ctx, hud.tier || "COMBO", rx, y + 6, { color: fever ? COL.goldHot : COL.gold, align: "right", maxWidth: cw * 0.36 });
+    drawText(ctx, fever ? "FEVER +25%" : hud.tier || "COMBO", rx, y + 6, { color: fever ? COL.goldHot : COL.gold, align: "right", maxWidth: cw * 0.4 });
     drawText(ctx, "COMBO", cx, y + 19, { color: COL.muted });
     gauge(ctx, cx + 46, y + 20, cw - 46, 4, hud.comboFill ?? 0, 4, fever ? COL.goldHot : COL.gold);
     return;
@@ -583,10 +583,10 @@ function drawComboPanel(ctx, x, y, w, h) {
     shadow: COL.inkDark,
     maxWidth: cw * 0.58,
   });
-  drawText(ctx, hud.tier || "COMBO", rx, y + 9, {
+  drawText(ctx, fever ? "FEVER +25%" : hud.tier || "COMBO", rx, y + 9, {
     color: fever ? COL.goldHot : COL.gold,
     align: "right",
-    maxWidth: cw * 0.42,
+    maxWidth: cw * 0.44,
   });
   drawText(ctx, "COMBO", cx, y + 34, { color: COL.muted });
   gauge(ctx, cx, y + 45, cw, 5, hud.comboFill ?? 0, 4, fever ? COL.goldHot : COL.gold);
@@ -738,7 +738,7 @@ function drawStacked(ctx, Lw, Lh, board) {
   const rx = Lw - P - 5;
   const innerW = rx - lx;
 
-  const comboText = `X${Number(mult.toFixed(1))}${hud.tier ? ` ${hud.tier}` : ""}`;
+  const comboText = `X${Number(mult.toFixed(1))}${fever ? " FEVER" : hud.tier ? ` ${hud.tier}` : ""}`;
   const comboW = comboOn ? measure(comboText, 1, 1) : 0;
 
   if (bossOn) {
