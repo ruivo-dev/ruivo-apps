@@ -725,6 +725,7 @@ export function createMetaProgression(deps = {}) {
       awardEvent: (event) => state.awardEvent(event),
       addDistance: (d) => state.addDistance(d),
       visitRegion: (id) => state.visitRegion(id),
+      collectFragment: (id) => state.collectFragment(id),
       equipped: (kind) => state.equippedItem(kind),
       render: () => {},
       stats: () => ({ ...state.snapshot(), open: false }),
@@ -1096,6 +1097,14 @@ export function createMetaProgression(deps = {}) {
     awardEvent,
     addDistance,
     visitRegion,
+    collectFragment: (id) => {
+      const note = state.collectFragment(id);
+      if (note) {
+        render();
+        checkAffordable();
+      }
+      return note;
+    },
     equipped: (kind) => state.equippedItem(kind),
     render,
     stats,
