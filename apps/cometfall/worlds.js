@@ -44,4 +44,4 @@ export function stageDisplayName(stage) {
 
 /** Power-ups granted when a run starts at a later world. */
 export const headStartPicks = (world) =>
-  Math.max(0, (Math.max(1, Math.round(Number(world)) || 1) - 1) * STAGES_PER_WORLD);
+  Math.min(8, Math.max(0, (Math.round(Number(world)) || 1) - 1) * 2);

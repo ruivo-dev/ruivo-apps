@@ -29,37 +29,72 @@ function kikuPortrait() {
     return kikuCache;
   }
   const p = new Pen(64, 64);
-  const cx = 32, cy = 34;
-  // Moon-round frame
-  p.ellipse(cx, cy, 29, 29, PAL.amber1);
-  p.ellipse(cx, cy, 27, 27, PAL.amber2);
-  p.ellipse(cx, cy, 25, 25, PAL.night2);
-  p.ellipse(cx, cy - 2, 23, 22, PAL.night3);
-  // Ears
-  p.poly([[17, 24], [15, 6], [29, 20]], PAL.paper);
-  p.poly([[47, 24], [49, 6], [35, 20]], PAL.paper);
-  p.poly([[19, 21], [18, 10], [26, 20]], PAL.petal2);
-  p.poly([[45, 21], [46, 10], [38, 20]], PAL.petal2);
-  // Head + muzzle
-  p.ellipse(cx, cy + 1, 18, 15, PAL.paper);
-  p.ellipse(cx + 7, cy + 3, 12, 13, PAL.steel4);
-  p.ellipse(cx, cy + 10, 9, 6, PAL.steel4);
-  // Jade eyes, sly lids
-  p.poly([[17, 32], [28, 34], [24, 39], [16, 36]], PAL.fox3);
-  p.poly([[47, 32], [36, 34], [40, 39], [48, 36]], PAL.fox3);
-  p.rect(21, 35, 3, 4, PAL.ink1);
-  p.rect(40, 35, 3, 4, PAL.ink1);
-  p.px(22, 35, PAL.fox4); p.px(41, 35, PAL.fox4);
-  p.line(15, 30, 28, 33, 2, PAL.ink1);
-  p.line(49, 30, 36, 33, 2, PAL.ink1);
+  // Night sky disc with moon halo
+  p.rect(0, 0, 64, 64, PAL.night1);
+  p.ellipse(32, 30, 31, 31, PAL.night2);
+  p.ellipse(32, 29, 26, 26, PAL.night3);
+  p.ring(32, 29, 29, 29, 2, PAL.amber1);
+  p.ellipse(32, 18, 11, 11, PAL.amber1);
+  p.ellipse(33, 17, 8, 8, PAL.amber2);
+  p.ellipse(35, 15, 5, 5, PAL.amber4);
+  p.ellipse(37, 13, 2, 2, PAL.paper);
+  // scattered petals / stars
+  p.px(8, 12, PAL.petal3); p.px(10, 16, PAL.petal2); p.px(55, 22, PAL.petal3);
+  p.px(50, 8, PAL.steel3); p.px(14, 40, PAL.steel3); p.px(58, 44, PAL.petal2);
+  // Shoulders / haori
+  p.poly([[2, 64], [10, 50], [24, 46], [32, 56], [40, 46], [54, 50], [62, 64]], PAL.ink1);
+  p.poly([[4, 64], [12, 52], [24, 48], [31, 58], [33, 58], [34, 48], [46, 50], [56, 54], [60, 64]], PAL.verm1);
+  p.poly([[6, 64], [13, 54], [22, 50], [20, 64]], PAL.verm2);
+  p.poly([[58, 64], [51, 54], [42, 50], [44, 64]], PAL.verm2);
+  p.poly([[26, 46], [32, 54], [38, 46], [36, 64], [28, 64]], PAL.paper);
+  p.poly([[29, 52], [35, 52], [34, 64], [30, 64]], PAL.verm2);
+  // Gold bell + cord
+  p.line(30, 55, 32, 58, 1, PAL.ink1); p.line(34, 55, 32, 58, 1, PAL.ink1);
+  p.ellipse(32, 59, 4, 4, PAL.ink1);
+  p.ellipse(32, 59, 3, 3, PAL.amber3);
+  p.rect(31, 57, 2, 2, PAL.amber4);
+  p.rect(31, 61, 2, 1, PAL.ink1);
+  // Ears (outline, white, pink inner)
+  p.poly([[13, 29], [9, 5], [29, 19]], PAL.ink1);
+  p.poly([[14, 26], [12, 9], [26, 19]], PAL.paper);
+  p.poly([[16, 23], [15, 14], [22, 19]], PAL.petal2);
+  p.poly([[51, 29], [55, 5], [35, 19]], PAL.ink1);
+  p.poly([[50, 26], [52, 9], [38, 19]], PAL.paper);
+  p.poly([[48, 23], [49, 14], [42, 19]], PAL.petal2);
+  // Head mass
+  p.ellipse(32, 35, 21, 17, PAL.ink1);
+  p.ellipse(32, 35, 19, 15, PAL.paper);
+  p.ellipse(39, 38, 12, 12, PAL.steel4);
+  p.ellipse(11, 36, 4, 6, PAL.ink1); p.ellipse(53, 36, 4, 6, PAL.ink1);
+  p.poly([[12, 34], [6, 39], [14, 41]], PAL.paper);
+  p.poly([[52, 34], [58, 39], [50, 41]], PAL.paper);
+  // Lower jaw / muzzle
+  p.ellipse(32, 43, 11, 8, PAL.paper);
+  p.ellipse(36, 45, 8, 6, PAL.steel4);
+  p.ellipse(32, 42, 4, 3, PAL.steel4);
+  // Vermilion brow mark
+  p.poly([[32, 19], [35, 24], [32, 28], [29, 24]], PAL.verm3);
+  p.poly([[32, 21], [33, 24], [32, 26], [31, 24]], PAL.verm4);
+  p.line(35, 27, 45, 27, 1, PAL.verm3);
+  p.line(29, 27, 19, 27, 1, PAL.verm3);
+  // Eyes: teal almond with dark liner and slit pupil
+  p.poly([[16, 33], [28, 35], [25, 40], [17, 38]], PAL.ink1);
+  p.poly([[17, 34], [26, 36], [24, 38], [18, 37]], PAL.fox3);
+  p.rect(21, 35, 2, 4, PAL.ink1); p.px(20, 35, PAL.fox4);
+  p.poly([[48, 33], [36, 35], [39, 40], [47, 38]], PAL.ink1);
+  p.poly([[47, 34], [38, 36], [40, 38], [46, 37]], PAL.fox3);
+  p.rect(41, 35, 2, 4, PAL.ink1); p.px(43, 35, PAL.fox4);
+  // Cheek markings
+  p.rect(13, 41, 5, 2, PAL.verm3); p.rect(46, 41, 5, 2, PAL.verm3);
+  p.rect(14, 44, 3, 1, PAL.verm2); p.rect(47, 44, 3, 1, PAL.verm2);
   // Nose + mouth
-  p.ellipse(cx, cy + 8, 3, 2.4, PAL.ink1);
-  p.line(cx, cy + 10, cx - 4, cy + 13, 1.4, PAL.ink1);
-  p.line(cx, cy + 10, cx + 4, cy + 13, 1.4, PAL.ink1);
-  // Vermilion shrine markings
-  p.poly([[cx - 2, cy - 15], [cx + 2, cy - 15], [cx, cy - 6]], PAL.verm3);
-  p.line(cx - 12, cy + 2, cx - 6, cy + 5, 2, PAL.verm3);
-  p.line(cx + 12, cy + 2, cx + 6, cy + 5, 2, PAL.verm3);
+  p.ellipse(32, 42, 3, 2, PAL.ink1);
+  p.rect(31, 41, 2, 1, PAL.steel4);
+  p.rect(32, 44, 1, 3, PAL.ink1);
+  p.line(32, 46, 27, 48, 1, PAL.ink1);
+  p.line(32, 46, 37, 48, 1, PAL.ink1);
+  // Whiskers
+  p.px(18, 44, PAL.steel2); p.px(16, 46, PAL.steel2); p.px(46, 44, PAL.steel2); p.px(48, 46, PAL.steel2);
   kikuCache = p.canvas;
   return kikuCache;
 }
@@ -819,7 +854,8 @@ function drawEnemy(ctx, e, game, time) {
   // Hades-style enemy health pip: appears for a beat after a hit lands.
   if (!e.dead && e.hpShowT > 0 && e.maxHp > 1) {
     const fade = clamp(e.hpShowT / 0.35, 0, 1);
-    const bw = 28, bx = Math.round(e.x - bw / 2), by = Math.round(baseY - frame.ay * sc - 4 - z * 0.5);
+    const topOff = e.kind === 'oni' ? 60 : e.kind === 'kasa' ? 48 : e.kind === 'koi' ? 30 : e.kind === 'chochin' ? 40 : 26;
+    const bw = 28, bx = Math.round(e.x - bw / 2), by = Math.round(baseY - topOff - 4 - z * 0.5);
     const frac = clamp(e.hp / e.maxHp, 0, 1);
     ctx.save();
     ctx.globalAlpha = fade;
@@ -1341,7 +1377,8 @@ function drawHud(ctx, game) {
     drawText(ctx, 'Q', castX + 1, castY - 3, { size: 1, color: PAL.amber3, align: 'center' });
     if (p.castCd > 0) {
       ctx.fillStyle = 'rgba(7,10,20,0.72)';
-      ctx.fillRect(castX, castY, cw, Math.round(cw * clamp(p.castCd / 1.0, 0, 1)));
+      const cMax = 1.0 * (1 - 0.15 * clamp(Number(((game.progress && game.progress.meta && game.progress.meta.castCd) || 0)), 0, 2));
+      ctx.fillRect(castX, castY, cw, Math.round(cw * clamp(p.castCd / cMax, 0, 1)));
     }
     // Form stance pill
     const sx = 47, sy = 302, sw = 68, sh = 24;
@@ -1498,7 +1535,7 @@ function drawDialogue(ctx, game) {
   ctx.save();
   ctx.beginPath(); ctx.rect(px + 1, py + 1, pw - 2, ph - 2); ctx.clip();
   if (line.mark === 'fox') {
-    ctx.drawImage(kikuPortrait(), px, py - 4, 56, 56);
+    ctx.drawImage(kikuPortrait(), px + 3, py + 1, 52, 52);
   } else if (line.mark === 'thief') {
     drawSprite(ctx, sprites().spr.thief_idle, px + 30, py + 94, { scale: 1, flip: false });
   } else {
@@ -1578,7 +1615,7 @@ function drawDraft(ctx, game) {
     ctx.fillRect(cx + 17, cy + 28, cw - 34, 1);
     if (icon) ctx.drawImage(icon.small, Math.round(cx + cw / 2 - 28), cy + 34, 56, 56);
     // Name (auto-fit to card width)
-    const nameSize = textWidth(s.name, 2) > cw - 18 ? 1 : 2;
+    const nameSize = textWidth(s.name, 2) > cw - 8 ? 1 : 2;
     drawText(ctx, s.name, cx + cw / 2, nameSize === 2 ? cy + 96 : cy + 102, { size: nameSize, color: PAL.paper, outline: PAL.ink0, align: 'center' });
     // Divider
     ctx.fillStyle = PAL.steel0; ctx.fillRect(cx + 12, cy + 115, cw - 24, 1);
@@ -1749,6 +1786,23 @@ function drawDead(ctx, game) {
 function drawTitle(ctx, game) {
   ctx.drawImage(getBackground('title'), 0, 0);
   const t = game.clock;
+  // Living light: slow lantern pulse + moon shimmer + drifting mist wisps.
+  const pulse = 0.5 + 0.5 * Math.sin(t * 1.6);
+  ctx.save();
+  ctx.globalAlpha = 0.10 + 0.08 * pulse;
+  fillEllipseCrisp(ctx, 566, 46, 30, 24, '#ffe9a8');
+  ctx.globalAlpha = 0.16 + 0.10 * pulse;
+  fillEllipseCrisp(ctx, 566, 46, 14, 12, '#fff3c4');
+  ctx.globalAlpha = 0.05 + 0.04 * pulse;
+  fillEllipseCrisp(ctx, 302, 82, 112, 108, '#ffe9a8');
+  ctx.restore();
+  ctx.save();
+  for (let i = 0; i < 3; i++) {
+    const mx = ((t * (6 + i * 3) + i * 240) % (W + 220)) - 110;
+    ctx.globalAlpha = 0.06;
+    fillEllipseCrisp(ctx, mx, 96 + i * 18, 70, 8, '#b4d3e6');
+  }
+  ctx.restore();
   // The keeper on the crossbeam, breathing through her idle strip. Painted
   // key art already carries her, so the baked sprite only stands in on the
   // procedural fallback.
@@ -1816,10 +1870,284 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v6.5  ·  ASCENT', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.8  ·  GROUNDED', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
+}
+
+
+// ---------------------------------------------------------------------------
+// Mirror Hall hub (6.7): walkable hub between runs with stations
+// ---------------------------------------------------------------------------
+function drawHub(ctx, game) {
+  const h = game.hub || { x: 320, y: 300, face: 1, moving: false, runT: 0, near: null, msg: null };
+  const t = game.clock;
+  ctx.drawImage(getBackground('sanctumBoss'), -48, -27);
+  ctx.fillStyle = 'rgba(7,10,20,0.44)';
+  ctx.fillRect(0, 0, W, H);
+  // Soft stage vignette at the very edges
+  ctx.fillStyle = 'rgba(7,10,20,0.35)';
+  ctx.fillRect(0, 0, W, 8); ctx.fillRect(0, H - 8, W, 8); ctx.fillRect(0, 0, 8, H); ctx.fillRect(W - 8, 0, 8, H);
+  // ambient dust
+  for (let i = 0; i < 12; i++) {
+    const px = (i * 173 + t * (8 + i % 3 * 4)) % W;
+    const py = 70 + ((i * 97) % 230) + Math.sin(t * 0.7 + i) * 6;
+    ctx.fillStyle = i % 3 === 0 ? PAL.petal3 : PAL.steel2;
+    ctx.globalAlpha = 0.45; ctx.fillRect(Math.round(px), Math.round(py), 1, 1); ctx.globalAlpha = 1;
+  }
+  const stations = game.HUB_STATIONS || [];
+  for (const st of stations) {
+    const near = h.near && h.near.id === st.id;
+    const x = st.x, y = st.y;
+    // floor ring
+    ctx.save();
+    ctx.globalAlpha = near ? 0.95 : 0.5;
+    pixelRing(ctx, x, y + 26, 40, 15, near ? PAL.paper : PAL.steel2, 2, near ? 1 : 0.7, 0, 0);
+    ctx.restore();
+    if (st.id === 'gate') {
+      // Descent torii: full shrine gate with rope, lanterns and portal light.
+      fillEllipseCrisp(ctx, x + 2, y + 31, 46, 13, 'rgba(4,7,14,0.7)');
+      ctx.save();
+      for (let i = 0; i < 4; i++) {
+        ctx.globalAlpha = (near ? 0.2 : 0.12) + i * 0.045;
+        ctx.fillStyle = i % 2 ? PAL.amber2 : PAL.amber3;
+        ctx.fillRect(x - 24 + i * 4, y - 6 + i * 3, 48 - i * 8, 50 - i * 3);
+      }
+      ctx.restore();
+      for (let i = 0; i < 4; i++) {
+        const py = y + 12 - ((t * 16 + i * 13) % 40);
+        ctx.globalAlpha = 0.6; ctx.fillStyle = i % 2 ? PAL.paper : PAL.amber4;
+        ctx.fillRect(x - 10 + i * 7, Math.round(py), 2, 2); ctx.globalAlpha = 1;
+      }
+      // stone feet + steps
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 36, y + 22, 14, 10); ctx.fillRect(x + 22, y + 22, 14, 10);
+      ctx.fillStyle = PAL.steel1; ctx.fillRect(x - 34, y + 23, 10, 7); ctx.fillRect(x + 24, y + 23, 10, 7);
+      ctx.fillStyle = PAL.steel3; ctx.fillRect(x - 34, y + 23, 10, 1); ctx.fillRect(x + 24, y + 23, 10, 1);
+      // lacquer posts
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 31, y - 32, 13, 58); ctx.fillRect(x + 18, y - 32, 13, 58);
+      ctx.fillStyle = PAL.verm2; ctx.fillRect(x - 29, y - 30, 9, 54); ctx.fillRect(x + 20, y - 30, 9, 54);
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(x - 29, y - 30, 2, 52); ctx.fillRect(x + 20, y - 30, 2, 52);
+      ctx.fillStyle = PAL.verm0; ctx.fillRect(x - 23, y - 30, 3, 52); ctx.fillRect(x + 26, y - 30, 3, 52);
+      // lower tie beam
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 36, y - 22, 72, 8);
+      ctx.fillStyle = PAL.verm1; ctx.fillRect(x - 34, y - 21, 68, 6);
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(x - 34, y - 21, 68, 1);
+      // upswept kasagi lintel
+      ctx.fillStyle = PAL.ink0;
+      ctx.fillRect(x - 42, y - 48, 84, 11);
+      ctx.fillRect(x - 48, y - 52, 14, 6); ctx.fillRect(x + 34, y - 52, 14, 6);
+      ctx.fillRect(x - 52, y - 55, 8, 5); ctx.fillRect(x + 44, y - 55, 8, 5);
+      ctx.fillRect(x - 32, y - 36, 64, 4);
+      ctx.fillStyle = PAL.verm2;
+      ctx.fillRect(x - 40, y - 46, 80, 7);
+      ctx.fillRect(x - 46, y - 50, 12, 4); ctx.fillRect(x + 34, y - 50, 12, 4);
+      ctx.fillRect(x - 50, y - 53, 7, 3); ctx.fillRect(x + 43, y - 53, 7, 3);
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(x - 40, y - 46, 80, 2);
+      ctx.fillRect(x - 30, y - 36, 60, 2);
+      ctx.fillStyle = PAL.amber3;
+      ctx.fillRect(x - 50, y - 53, 3, 2); ctx.fillRect(x + 47, y - 53, 3, 2);
+      ctx.fillRect(x - 46, y - 50, 2, 2); ctx.fillRect(x + 44, y - 50, 2, 2);
+      // shimenawa rope + shide
+      for (let i = 0; i < 12; i++) {
+        ctx.fillStyle = i % 2 ? PAL.amber2 : PAL.amber3;
+        ctx.fillRect(x - 27 + i * 5, y - 31 + (i % 3 === 0 ? 1 : 0), 5, 3);
+      }
+      for (const sx of [-16, 6]) {
+        ctx.fillStyle = PAL.paper;
+        ctx.fillRect(x + sx, y - 29, 4, 3); ctx.fillRect(x + sx + 2, y - 26, 3, 3);
+        ctx.fillRect(x + sx, y - 23, 4, 3); ctx.fillRect(x + sx + 2, y - 20, 3, 3);
+      }
+      // lanterns
+      for (const lx of [-28, 27]) {
+        ctx.fillStyle = PAL.ink0; ctx.fillRect(x + lx - 1, y - 31, 2, 7);
+        ctx.fillStyle = PAL.verm3; ctx.fillRect(x + lx - 5, y - 25, 10, 11);
+        ctx.fillStyle = PAL.amber4; ctx.fillRect(x + lx - 3, y - 22, 6, 5);
+        ctx.fillStyle = PAL.verm4; ctx.fillRect(x + lx - 3, y - 15, 6, 2);
+        fillEllipseCrisp(ctx, x + lx, y - 19, 9, 9, near ? 'rgba(255,233,168,0.24)' : 'rgba(255,233,168,0.13)');
+      }
+      // gold crest medallion on the lintel
+      fillEllipseCrisp(ctx, x, y - 42, 7, 7, PAL.ink0);
+      fillEllipseCrisp(ctx, x, y - 42, 5, 5, near ? PAL.paper : PAL.amber3);
+      fillEllipseCrisp(ctx, x, y - 42, 2, 2, PAL.verm2);
+      drawText(ctx, 'DESCENT', x, y - 68, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
+    } else if (st.id === 'mirror') {
+      // Ornate standing mirror on a shrine plinth.
+      fillEllipseCrisp(ctx, x, y + 32, 34, 12, 'rgba(4,7,14,0.68)');
+      ctx.save();
+      ctx.globalAlpha = near ? 0.26 : 0.16;
+      fillEllipseCrisp(ctx, x, y + 28, 26, 9, PAL.steel3);
+      ctx.restore();
+      // stepped plinth
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 30, y + 16, 60, 16);
+      ctx.fillStyle = PAL.amber1; ctx.fillRect(x - 28, y + 18, 56, 12);
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(x - 28, y + 18, 56, 2);
+      ctx.fillStyle = PAL.verm1; ctx.fillRect(x - 28, y + 28, 56, 2);
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 24, y + 10, 48, 8);
+      ctx.fillStyle = PAL.steel1; ctx.fillRect(x - 22, y + 11, 44, 6);
+      // side posts + crest
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 22, y - 42, 6, 52); ctx.fillRect(x + 16, y - 42, 6, 52);
+      ctx.fillStyle = PAL.amber2; ctx.fillRect(x - 20, y - 40, 3, 48); ctx.fillRect(x + 17, y - 40, 3, 48);
+      fillPolyCrisp(ctx, [[x, y - 58], [x + 13, y - 46], [x, y - 40], [x - 13, y - 46]], PAL.ink0);
+      fillPolyCrisp(ctx, [[x, y - 55], [x + 10, y - 46], [x, y - 42], [x - 10, y - 46]], PAL.amber2);
+      fillPolyCrisp(ctx, [[x, y - 51], [x + 5, y - 46], [x, y - 44], [x - 5, y - 46]], PAL.verm2);
+      // frame + glass
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 17, y - 42, 34, 52);
+      ctx.fillStyle = PAL.steel4; ctx.fillRect(x - 15, y - 40, 30, 48);
+      ctx.fillStyle = PAL.steel1; ctx.fillRect(x - 15, y - 40, 30, 3);
+      ctx.fillStyle = PAL.steel3; ctx.fillRect(x - 15, y - 40, 2, 46);
+      ctx.fillStyle = PAL.night2; ctx.fillRect(x - 11, y - 36, 22, 40);
+      ctx.fillStyle = PAL.night3; ctx.fillRect(x - 11, y - 36, 22, 16);
+      // moon reflection in glass
+      fillEllipseCrisp(ctx, x + 1, y - 22, 7, 7, 'rgba(255,233,168,0.82)');
+      fillEllipseCrisp(ctx, x + 3, y - 24, 4, 4, PAL.paper);
+      ctx.fillStyle = 'rgba(169,205,230,0.45)'; ctx.fillRect(x - 8, y - 12, 16, 2); ctx.fillRect(x - 5, y - 8, 10, 1);
+      ctx.fillStyle = 'rgba(255,248,236,0.7)'; ctx.fillRect(x - 8, y - 28, 2, 12); ctx.fillRect(x + 7, y - 14, 1, 9);
+      ctx.fillStyle = PAL.fox3; ctx.fillRect(x - 1, y - 2, 3, 3);
+      // sparkles
+      const tw = 0.5 + 0.5 * Math.sin(t * 2.4);
+      ctx.fillStyle = tw > 0.5 ? PAL.paper : PAL.steel3;
+      ctx.fillRect(x - 23, y - 36, 2, 2); ctx.fillRect(x + 23, y - 16, 2, 2); ctx.fillRect(x + 20, y - 46, 2, 2);
+      drawText(ctx, 'MIRROR', x, y - 76, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
+      if (near) drawText(ctx, 'SPEND MOON', x, y + 34, { size: 1, color: PAL.amber3, outline: PAL.ink0, align: 'center' });
+    } else if (st.id === 'arsenal') {
+      // Weapon rack with the three blades displayed.
+      const wid = (game.progress && game.progress.meta && game.progress.meta.weapon) || 'katana';
+      const wn = wid === 'fan' ? 'TESSEN FAN' : wid === 'odachi' ? 'ODACHI' : 'KATANA';
+      fillEllipseCrisp(ctx, x, y + 30, 34, 11, 'rgba(4,7,14,0.68)');
+      // back panel + posts
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 32, y - 18, 64, 48);
+      ctx.fillStyle = PAL.verm0; ctx.fillRect(x - 29, y - 15, 58, 42);
+      ctx.fillStyle = PAL.verm1; ctx.fillRect(x - 29, y - 15, 58, 3);
+      ctx.fillStyle = 'rgba(8,13,26,0.45)'; ctx.fillRect(x - 25, y - 10, 50, 32);
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 35, y - 22, 10, 58); ctx.fillRect(x + 25, y - 22, 10, 58);
+      ctx.fillStyle = PAL.amber1; ctx.fillRect(x - 33, y - 20, 6, 54); ctx.fillRect(x + 27, y - 20, 6, 54);
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(x - 33, y - 20, 2, 52); ctx.fillRect(x + 27, y - 20, 2, 52);
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 38, y - 26, 76, 9);
+      ctx.fillStyle = PAL.verm2; ctx.fillRect(x - 36, y - 24, 72, 6);
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(x - 36, y - 24, 72, 1);
+      // three weapon silhouettes: katana left, fan centre, odachi right
+      const glint = 0.6 + 0.4 * Math.sin(t * 3);
+      // katana (left)
+      ctx.fillStyle = wid === 'katana' ? PAL.paper : PAL.steel3;
+      fillPolyCrisp(ctx, [[x - 19, y + 16], [x - 13, y - 32], [x - 10, y - 32], [x - 15, y + 16]], wid === 'katana' ? PAL.paper : PAL.steel3);
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(x - 22, y + 12, 11, 3);
+      ctx.fillStyle = PAL.ink1; ctx.fillRect(x - 17, y + 15, 3, 10);
+      if (wid === 'katana') fillEllipseCrisp(ctx, x - 15, y - 12, 12, 26, `rgba(255,248,236,${0.25 * glint})`);
+      // tessen fan (centre)
+      fillPolyCrisp(ctx, [[x, y - 2], [x - 13, y - 22], [x - 8, y - 30], [x, y - 33], [x + 8, y - 30], [x + 13, y - 22]], wid === 'fan' ? PAL.petal3 : PAL.petal2);
+      fillPolyCrisp(ctx, [[x, y - 2], [x - 7, y - 21], [x, y - 26], [x + 7, y - 21]], wid === 'fan' ? PAL.paper : PAL.petal1);
+      ctx.fillStyle = PAL.verm2;
+      for (let i = -2; i <= 2; i++) { ctx.fillRect(x - 1, y - 9, 2, 1); ctx.fillRect(x + i * 5 - 1, y - 20, 2, 2); }
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(x - 1, y - 2, 3, 14);
+      if (wid === 'fan') fillEllipseCrisp(ctx, x, y - 16, 15, 17, `rgba(255,201,214,${0.3 * glint})`);
+      // odachi (right)
+      ctx.fillStyle = PAL.ink0; fillPolyCrisp(ctx, [[x + 10, y + 16], [x + 19, y - 38], [x + 26, y - 38], [x + 18, y + 16]], PAL.ink0);
+      fillPolyCrisp(ctx, [[x + 12, y + 15], [x + 21, y - 36], [x + 24, y - 36], [x + 16, y + 15]], wid === 'odachi' ? PAL.paper : PAL.steel3);
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(x + 9, y + 12, 13, 3);
+      ctx.fillStyle = PAL.ink1; ctx.fillRect(x + 14, y + 15, 4, 11);
+      if (wid === 'odachi') fillEllipseCrisp(ctx, x + 19, y - 14, 12, 28, `rgba(214,234,248,${0.28 * glint})`);
+      // base board
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 32, y + 28, 64, 6);
+      ctx.fillStyle = PAL.amber1; ctx.fillRect(x - 30, y + 29, 60, 3);
+      drawText(ctx, 'ARSENAL', x, y - 44, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
+      drawText(ctx, wn, x, y + 38, { size: 1, color: near ? PAL.amber3 : PAL.steel3, outline: PAL.ink0, align: 'center' });
+    } else if (st.id === 'kiku') {
+      // Kiku: seated white fox spirit on a shrine cushion.
+      fillEllipseCrisp(ctx, x, y + 32, 34, 11, 'rgba(4,7,14,0.68)');
+      ctx.save();
+      ctx.globalAlpha = near ? 0.24 : 0.14;
+      fillEllipseCrisp(ctx, x, y + 26, 24, 9, PAL.fox3);
+      ctx.restore();
+      // pedestal + red cushion
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 28, y + 20, 56, 13);
+      ctx.fillStyle = PAL.steel1; ctx.fillRect(x - 26, y + 21, 52, 10);
+      ctx.fillStyle = PAL.steel3; ctx.fillRect(x - 26, y + 21, 52, 2);
+      ctx.fillStyle = PAL.verm1; ctx.fillRect(x - 23, y + 15, 46, 7);
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(x - 23, y + 15, 46, 2);
+      // curling tail behind
+      fillEllipseCrisp(ctx, x + 21, y - 2, 10, 18, PAL.paper);
+      fillEllipseCrisp(ctx, x + 24, y - 12, 9, 9, PAL.paper);
+      fillEllipseCrisp(ctx, x + 27, y - 16, 6, 6, PAL.petal2);
+      fillEllipseCrisp(ctx, x + 21, y - 4, 5, 12, PAL.steel4);
+      // robe/body
+      fillEllipseCrisp(ctx, x, y + 6, 19, 17, PAL.paper);
+      fillEllipseCrisp(ctx, x + 4, y + 8, 15, 14, PAL.steel4);
+      // haori collar + red bib
+      fillPolyCrisp(ctx, [[x - 16, y - 6], [x - 4, y + 12], [x, y + 8], [x - 9, y - 10]], PAL.verm2);
+      fillPolyCrisp(ctx, [[x + 16, y - 6], [x + 4, y + 12], [x, y + 8], [x + 9, y - 10]], PAL.verm3);
+      fillPolyCrisp(ctx, [[x - 7, y + 1], [x + 7, y + 1], [x + 4, y + 10], [x - 4, y + 10]], PAL.verm2);
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(x - 2, y + 3, 4, 4);
+      ctx.fillStyle = PAL.amber4; ctx.fillRect(x - 1, y + 4, 2, 2);
+      // fox head
+      fillPolyCrisp(ctx, [[x - 16, y - 22], [x - 22, y - 50], [x - 4, y - 34]], PAL.ink0);
+      fillPolyCrisp(ctx, [[x + 16, y - 22], [x + 22, y - 50], [x + 4, y - 34]], PAL.ink0);
+      fillPolyCrisp(ctx, [[x - 15, y - 25], [x - 19, y - 45], [x - 6, y - 34]], PAL.paper);
+      fillPolyCrisp(ctx, [[x + 15, y - 25], [x + 19, y - 45], [x + 6, y - 34]], PAL.paper);
+      fillPolyCrisp(ctx, [[x - 14, y - 29], [x - 16, y - 40], [x - 9, y - 34]], PAL.petal2);
+      fillPolyCrisp(ctx, [[x + 14, y - 29], [x + 16, y - 40], [x + 9, y - 34]], PAL.petal2);
+      fillEllipseCrisp(ctx, x, y - 23, 18, 15, PAL.ink0);
+      fillEllipseCrisp(ctx, x, y - 23, 16, 13, PAL.paper);
+      fillEllipseCrisp(ctx, x + 5, y - 20, 11, 11, PAL.steel4);
+      fillEllipseCrisp(ctx, x, y - 15, 7, 6, PAL.paper);
+      // closed serene eyes + brows
+      ctx.fillStyle = PAL.ink1;
+      ctx.fillRect(x - 12, y - 25, 8, 2); ctx.fillRect(x + 5, y - 25, 8, 2);
+      ctx.fillStyle = PAL.fox3;
+      ctx.fillRect(x - 10, y - 23, 2, 2); ctx.fillRect(x + 9, y - 23, 2, 2);
+      // vermilion markings + nose
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(x - 1, y - 35, 3, 6); ctx.fillRect(x - 9, y - 21, 4, 2); ctx.fillRect(x + 6, y - 21, 4, 2);
+      ctx.fillStyle = PAL.ink1; ctx.fillRect(x - 2, y - 17, 4, 3);
+      ctx.fillRect(x - 4, y - 13, 3, 1); ctx.fillRect(x + 1, y - 13, 3, 1);
+      // floating ofuda charm
+      const fy = y - 44 + Math.sin(t * 1.6) * 2;
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x + 26, Math.round(fy), 10, 15);
+      ctx.fillStyle = PAL.paper; ctx.fillRect(x + 27, Math.round(fy) + 1, 8, 13);
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(x + 30, Math.round(fy) + 3, 2, 7); ctx.fillRect(x + 29, Math.round(fy) + 5, 4, 1);
+      drawText(ctx, 'KIKU', x, y - 58, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
+    }
+    if (near && !h.msg) {
+      const tw = 36;
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - tw / 2, y + 44, tw, 13);
+      ctx.fillStyle = PAL.amber2; ctx.fillRect(x - tw / 2, y + 44, tw, 1);
+      drawText(ctx, 'ENTER', x, y + 47, { size: 1, color: PAL.amber3, align: 'center' });
+    }
+  }
+  // Keeper in the hall
+  const setA = sprites().anim.hina_sakura;
+  const fr = h.moving ? setA.run[Math.floor((h.runT || 0) * 11) % setA.run.length] : setA.idle[Math.floor(t * 5) % setA.idle.length];
+  drawShadow(ctx, h.x, h.y + 1, 13, 5, 0.5);
+  drawSprite(ctx, fr, h.x, h.y, { flip: h.face < 0, scale: ACTOR_SCALE.hero });
+
+  // header + status (plates sized to their text)
+  const hsub = 'BETWEEN RUNS · SPEND MOON · CHOOSE A BLADE';
+  const hw = Math.max(textWidth('THE MIRROR HALL', 2) + 44, textWidth(hsub, 1) + 28, 196);
+  inkPlate(ctx, Math.round(W / 2 - hw / 2), 8, hw, 44, PAL.amber3);
+  drawText(ctx, 'THE MIRROR HALL', W / 2, 16, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, hsub, W / 2, 36, { size: 1, color: PAL.amber3, align: 'center' });
+  const meta = (game.progress && game.progress.meta) || { moon: 0 };
+  const wid = meta.weapon || 'katana';
+  const wn = wid === 'fan' ? 'TESSEN FAN' : wid === 'odachi' ? 'ODACHI' : 'KATANA';
+  inkPlate(ctx, 8, 8, 148, 36, PAL.steel2);
+  drawText(ctx, `MOON ${meta.moon || 0}  ·  CLEARS ${(game.progress && game.progress.clears) || 0}`, 16, 14, { size: 1, color: PAL.amber4, shadow: PAL.ink0 });
+  drawText(ctx, `BLADE  ${wn}`, 16, 27, { size: 1, color: PAL.steel3, shadow: PAL.ink0 });
+  const bhelp = 'WASD MOVE · ENTER INTERACT · ESC TITLE';
+  const bw = textWidth(bhelp, 1) + 26;
+  inkPlate(ctx, W - bw - 8, H - 28, bw, 20, PAL.steel2);
+  drawText(ctx, bhelp, W - bw / 2 - 8, H - 23, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
+
+  // Kiku / Arsenal message panel
+  if (h.msg) {
+    const px = 110, py = 232, pw = 420, ph = 84;
+    panel(ctx, px, py, pw, ph, { fill: 'rgba(10,18,32,0.97)', border: PAL.amber2 });
+    ctx.fillStyle = PAL.verm2; ctx.fillRect(px + 10, py + 7, textWidth(h.msg.who, 1) + 14, 13);
+    drawText(ctx, h.msg.who, px + 17, py + 10, { size: 1, color: PAL.paper });
+    const lines = wrapLines(h.msg.text, pw - 40, 1);
+    let ly = py + 30;
+    for (const ln of lines.slice(0, 4)) { drawText(ctx, ln, px + 16, ly, { size: 1, color: PAL.steel3 }); ly += 12; }
+    drawText(ctx, 'ENTER / ESC  CLOSE', px + pw - 14, py + ph - 15, { size: 1, color: PAL.steel1, align: 'right' });
+  }
+  // overlays handled by drawFrame hook
 }
 
 function drawEnding(ctx, game) {
@@ -1827,6 +2155,19 @@ function drawEnding(ctx, game) {
   ctx.fillStyle = 'rgba(7,10,20,0.42)';
   ctx.fillRect(0, 0, W, H);
   const t = game.endingT;
+  // Mended-mirror moon disc behind the keeper: the visual payoff of the run.
+  const mc = { x: 320, y: 244 };
+  fillEllipseCrisp(ctx, mc.x, mc.y, 96, 96, 'rgba(8,13,26,0.55)');
+  fillEllipseCrisp(ctx, mc.x, mc.y, 84, 84, 'rgba(169,205,230,0.14)');
+  fillEllipseCrisp(ctx, mc.x, mc.y, 68, 68, 'rgba(255,233,168,0.16)');
+  fillEllipseCrisp(ctx, mc.x, mc.y, 52, 52, 'rgba(255,248,236,0.22)');
+  pixelRing(ctx, mc.x, mc.y, 86, 86, PAL.steel3, 2, 0.5, 0, 0);
+  pixelRing(ctx, mc.x, mc.y, 98, 98, PAL.amber3, 2, 0.3, 0, 0);
+  for (let i = 0; i < 8; i++) {
+    const a = t * 0.35 + (i / 8) * TAU;
+    ctx.fillStyle = i % 2 ? PAL.paper : PAL.amber3;
+    ctx.fillRect(Math.round(mc.x + Math.cos(a) * 104) - 1, Math.round(mc.y + Math.sin(a) * 104) - 1, 3, 3);
+  }
   // Keeper at rest on the mirror floor.
   drawShadow(ctx, 320, 306, 16, 5, 0.4);
   const endIdles = sprites().anim.hina_sakura.idle;
@@ -1887,20 +2228,20 @@ function drawGates(ctx, game, time) {
     const col = g.color;
     const near = game.gateNear === g;
     const x = Math.round(g.x), y = Math.round(g.y);
-    // Grounded floor shadow + light pool + trigger ring
-    fillEllipseCrisp(ctx, x + 2, y + 3, 48, 18, 'rgba(4,7,14,0.62)');
-    ctx.save();
-    ctx.globalAlpha = near ? 0.42 : 0.24;
-    ctx.fillStyle = col;
-    fillEllipseCrisp(ctx, x, y, 42, 15, col);
-    ctx.restore();
-    ctx.save();
-    ctx.globalAlpha = near ? 0.22 : 0.12;
-    ctx.fillStyle = PAL.paper;
-    fillEllipseCrisp(ctx, x, y, 26, 9, PAL.paper);
-    ctx.restore();
     const gry = g.r * 0.636;
-    pixelRing(ctx, x, y, g.r, gry, col, 2, near ? 0.95 : 0.55, 0, 0);
+    // Ground shadow + coloured light pool + matching trigger ring
+    fillEllipseCrisp(ctx, x + 2, y + 3, 48, 18, 'rgba(4,7,14,0.68)');
+    ctx.save();
+    ctx.globalAlpha = near ? 0.34 : 0.2;
+    ctx.fillStyle = col;
+    fillEllipseCrisp(ctx, x, y, 42, 16, col);
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = near ? 0.18 : 0.1;
+    ctx.fillStyle = PAL.paper;
+    fillEllipseCrisp(ctx, x, y, 24, 9, PAL.paper);
+    ctx.restore();
+    pixelRing(ctx, x, y, g.r, gry, near ? PAL.paper : col, 2, near ? 0.95 : 0.6, 0, 0);
     if (near) {
       const pr = clamp(game.gateOpen / 0.2, 0, 1);
       if (pr > 0) {
@@ -1912,45 +2253,90 @@ function drawGates(ctx, game, time) {
         }
       }
     }
-    // Portal light pillar (crisp nested rects)
+    // Portal shaft: soft nested vertical glow with drifting motes
     ctx.save();
     for (let i = 0; i < 4; i++) {
-      ctx.globalAlpha = near ? 0.16 + i * 0.06 : 0.1 + i * 0.04;
+      ctx.globalAlpha = near ? 0.13 + i * 0.05 : 0.08 + i * 0.035;
       ctx.fillStyle = col;
-      ctx.fillRect(x - 22 + i * 4, y - 66 + i * 4, 44 - i * 8, 66 - i * 4);
-      ctx.fillRect(x - 12 + i * 3, y - 84, 24 - i * 6, 20);
+      ctx.fillRect(x - 22 + i * 4, y - 66 + i * 4, 44 - i * 8, 64 - i * 4);
     }
     ctx.restore();
-    // Torii gate frame with ink outline and lit rim
+    for (let i = 0; i < 3; i++) {
+      const py = y - 12 - ((time * 16 + i * 17) % 46);
+      ctx.globalAlpha = 0.55; ctx.fillStyle = i === 1 ? PAL.paper : col;
+      ctx.fillRect(x - 12 + i * 11, Math.round(py), 2, 2); ctx.globalAlpha = 1;
+    }
+    // Stone plinths
     ctx.fillStyle = PAL.ink0;
-    ctx.fillRect(x - 34, y - 70, 12, 82); ctx.fillRect(x + 22, y - 70, 12, 82);
-    ctx.fillRect(x - 44, y - 79, 88, 12); ctx.fillRect(x - 48, y - 83, 14, 6); ctx.fillRect(x + 34, y - 83, 14, 6);
-    ctx.fillRect(x - 36, y - 62, 72, 7);
-    ctx.fillStyle = col;
-    ctx.fillRect(x - 32, y - 68, 8, 78); ctx.fillRect(x + 24, y - 68, 8, 78);
-    ctx.fillRect(x - 42, y - 77, 84, 8); ctx.fillRect(x - 46, y - 81, 12, 4); ctx.fillRect(x + 34, y - 81, 12, 4);
+    ctx.fillRect(x - 38, y + 8, 16, 8); ctx.fillRect(x + 22, y + 8, 16, 8);
+    ctx.fillStyle = PAL.steel1;
+    ctx.fillRect(x - 36, y + 9, 12, 5); ctx.fillRect(x + 24, y + 9, 12, 5);
+    ctx.fillStyle = PAL.steel3;
+    ctx.fillRect(x - 36, y + 9, 12, 1); ctx.fillRect(x + 24, y + 9, 12, 1);
+    // Crimson lacquer posts (ink outline)
+    ctx.fillStyle = PAL.ink0;
+    ctx.fillRect(x - 33, y - 66, 14, 74); ctx.fillRect(x + 19, y - 66, 14, 74);
     ctx.fillStyle = PAL.verm2;
-    ctx.fillRect(x - 34, y - 61, 68, 5);
+    ctx.fillRect(x - 31, y - 64, 10, 70); ctx.fillRect(x + 21, y - 64, 10, 70);
+    ctx.fillStyle = PAL.verm3;
+    ctx.fillRect(x - 31, y - 64, 3, 68); ctx.fillRect(x + 21, y - 64, 3, 68);
+    ctx.fillStyle = PAL.ink1;
+    ctx.fillRect(x - 28, y - 64, 4, 68); ctx.fillRect(x + 24, y - 64, 4, 68);
+    // Lower tie beam with ink outline and accent
+    ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 40, y - 56, 80, 9);
+    ctx.fillStyle = PAL.verm1; ctx.fillRect(x - 38, y - 55, 76, 7);
+    ctx.fillStyle = col; ctx.fillRect(x - 38, y - 55, 76, 2);
+    // Curved upper lintel (kasagi): stepped upswept ends
+    ctx.fillStyle = PAL.ink0;
+    ctx.fillRect(x - 46, y - 85, 92, 12);
+    ctx.fillRect(x - 52, y - 91, 14, 8); ctx.fillRect(x + 38, y - 91, 14, 8);
+    ctx.fillRect(x - 56, y - 95, 8, 6); ctx.fillRect(x + 48, y - 95, 8, 6);
+    ctx.fillRect(x - 38, y - 74, 76, 5);
+    ctx.fillStyle = PAL.verm2;
+    ctx.fillRect(x - 44, y - 83, 88, 8);
+    ctx.fillRect(x - 50, y - 89, 12, 5); ctx.fillRect(x + 38, y - 89, 12, 5);
+    ctx.fillRect(x - 54, y - 93, 7, 4); ctx.fillRect(x + 47, y - 93, 7, 4);
+    ctx.fillStyle = PAL.verm3;
+    ctx.fillRect(x - 44, y - 83, 88, 2);
+    ctx.fillRect(x - 36, y - 74, 72, 3);
     ctx.fillStyle = PAL.amber3;
-    ctx.fillRect(x - 41, y - 77, 82, 1);
-    ctx.fillStyle = 'rgba(255,248,236,0.35)';
-    ctx.fillRect(x - 31, y - 66, 2, 72); ctx.fillRect(x + 25, y - 66, 2, 72);
-    // Floating reward emblem
-    fillEllipseCrisp(ctx, x, y - 26, 14, 14, 'rgba(8,13,26,0.82)');
-    pixelRing(ctx, x, y - 26, 14, 14, col, 2, 0.85, 0, 0);
-    drawGateIcon(ctx, g.type, x, y - 26, col);
-    // Label plate above the gate
-    const lw = Math.max(textWidth(g.label, 2) + 22, textWidth(g.sub, 1) + 16, 92);
-    const lx = Math.round(x - lw / 2), ly = y - 124;
-    ctx.fillStyle = 'rgba(8,13,26,0.92)';
-    ctx.fillRect(lx - 2, ly - 2, lw + 4, 38);
-    ctx.fillStyle = PAL.ink0; ctx.fillRect(lx, ly, lw, 34);
+    ctx.fillRect(x - 54, y - 93, 3, 2); ctx.fillRect(x + 51, y - 93, 3, 2);
+    ctx.fillRect(x - 50, y - 89, 2, 3); ctx.fillRect(x + 48, y - 89, 2, 3);
+    // Shimenawa rope + shide streamers across the lintel
+    for (let i = 0; i < 14; i++) {
+      ctx.fillStyle = i % 2 === 0 ? PAL.amber2 : PAL.amber3;
+      ctx.fillRect(x - 30 + i * 4, y - 70 + (i % 3 === 0 ? 1 : 0), 4, 3);
+    }
+    for (const sx of [-18, 4]) {
+      ctx.fillStyle = PAL.paper;
+      ctx.fillRect(x + sx, y - 68, 4, 3); ctx.fillRect(x + sx + 2, y - 65, 3, 3);
+      ctx.fillRect(x + sx, y - 62, 4, 3); ctx.fillRect(x + sx + 2, y - 59, 3, 3);
+    }
+    // Hanging lanterns
+    for (const lx of [-30, 28]) {
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x + lx - 1, y - 66, 2, 7);
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(x + lx - 5, y - 60, 10, 12);
+      ctx.fillStyle = PAL.amber4; ctx.fillRect(x + lx - 3, y - 57, 6, 6);
+      ctx.fillStyle = PAL.verm4; ctx.fillRect(x + lx - 3, y - 51, 6, 2);
+      fillEllipseCrisp(ctx, x + lx, y - 54, 10, 10, near ? 'rgba(255,233,168,0.18)' : 'rgba(255,233,168,0.1)');
+    }
+    // Floating reward emblem medallion
+    fillEllipseCrisp(ctx, x, y - 24, 15, 15, 'rgba(8,13,26,0.88)');
+    pixelRing(ctx, x, y - 24, 15, 15, col, 2, near ? 1 : 0.8, 0, 0);
+    pixelRing(ctx, x, y - 24, 18, 18, near ? PAL.paper : col, 1, near ? 0.6 : 0.25, 0, 0);
+    drawGateIcon(ctx, g.type, x, y - 24, col);
+    // Label plate above the gate, sized to the preview text
+    const lw = Math.max(textWidth(g.label, 2) + 24, textWidth(g.sub, 1) + 18, 100);
+    const lx = Math.round(x - lw / 2), ly = y - 128;
+    ctx.fillStyle = 'rgba(8,13,26,0.94)';
+    ctx.fillRect(lx - 2, ly - 2, lw + 4, 40);
+    ctx.fillStyle = PAL.ink0; ctx.fillRect(lx, ly, lw, 36);
     ctx.fillStyle = near ? PAL.paper : col;
-    ctx.fillRect(lx, ly, lw, 2); ctx.fillRect(lx, ly + 32, lw, 2); ctx.fillRect(lx, ly, 2, 34); ctx.fillRect(lx + lw - 2, ly, 2, 34);
-    drawText(ctx, g.label, x, ly + 4, { size: 2, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
-    drawText(ctx, g.sub, x, ly + 20, { size: 1, color: near ? PAL.paper : col, outline: PAL.ink0, align: 'center' });
-    // tiny walk hint under ring
-    if (near) drawText(ctx, 'HOLD', x, y + 22, { size: 1, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+    ctx.fillRect(lx, ly, lw, 2); ctx.fillRect(lx, ly + 34, lw, 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(lx + 2, ly + 2, lw - 4, 1);
+    drawText(ctx, g.label, x, ly + 5, { size: 2, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
+    drawText(ctx, g.sub, x, ly + 21, { size: 1, color: near ? PAL.paper : col, outline: PAL.ink0, align: 'center' });
+    if (near) drawText(ctx, 'ENTER', x, y + 24, { size: 1, color: PAL.paper, outline: PAL.ink0, align: 'center' });
   }
 }
 
@@ -2011,6 +2397,18 @@ function drawMapOverlay(ctx, game) {
     const nx = px + 58 + i * 89;
     const ny = py + 92 + (i % 2 === 0 ? 0 : 24) + (regionI === 1 ? 6 : regionI === 2 ? 12 : 0);
     nodes.push([nx, ny]);
+  }
+  // Act colour bands behind the route groups
+  const bands = [
+    { i0: 0, i1: 1, col: 'rgba(184,42,49,0.12)', line: PAL.verm3, name: 'ACT I · SHRINE' },
+    { i0: 2, i1: 3, col: 'rgba(35,156,132,0.11)', line: PAL.fox3, name: 'ACT II · BAMBOO' },
+    { i0: 4, i1: 5, col: 'rgba(123,163,191,0.12)', line: PAL.steel3, name: 'ACT III · SANCTUM' },
+  ];
+  for (const b of bands) {
+    const bx0 = nodes[b.i0][0] - 30, bx1 = nodes[b.i1][0] + 30;
+    ctx.fillStyle = b.col; ctx.fillRect(bx0, py + 58, bx1 - bx0, 146);
+    ctx.fillStyle = b.line; ctx.fillRect(bx0, py + 58, bx1 - bx0, 1);
+    drawText(ctx, b.name, (bx0 + bx1) / 2, py + 63, { size: 1, color: b.line, align: 'center' });
   }
   // connectors
   for (let i = 0; i < total - 1; i++) {
@@ -2184,6 +2582,11 @@ export function drawFrame(ctx, game) {
   ctx.imageSmoothingEnabled = false;
   ctx.globalAlpha = 1;
   if (game.scene === 'title') { drawTitle(ctx, game); return; }
+  if (game.scene === 'hub') {
+    drawHub(ctx, game);
+    if (game.overlay === 'mirror') drawMirror(ctx, game);
+    return;
+  }
   if (game.scene === 'ending') { drawEnding(ctx, game); return; }
   if (game.scene === 'dialogue' && game.dialogue && game.dialogue.id === 'cold_open') {
     // Cold open plays over the first court before the world exists.

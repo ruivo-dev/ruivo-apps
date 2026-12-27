@@ -17,6 +17,8 @@ export class ChaseCamera {
     this.up = new THREE.Vector3(0, 1, 0);
     this.shake = 0;
     this.fovPunch = 0;
+    this.lookAhead = new THREE.Vector3();
+    this.hasLookAhead = false;
     this.zoomPulse = 0;
     this.crash = 0;
     this.time = 0;
@@ -169,13 +171,15 @@ export class ChaseCamera {
     if (player.alive) {
       this._lookTarget.copy(player.forward).multiplyScalar(26 + speedT * 14).add(player.pos);
       this._lookTarget.y += 1.2;
+      // Slight look-ahead toward the next gate so it reads earlier during turns.
+      if (this.hasLookAhead) this._lookTarget.lerp(this.lookAhead, 0.16);
     } else {
       this._lookTarget.copy(player.pos); // frame the impact
     }
     this.look.lerp(this._lookTarget, 1 - Math.exp(-9 * dt));
 
     // ---- up vector: partial roll ------------------------------------------
-    this._upTarget.set(0, 1, 0).lerp(player.up, 0.35).normalize();
+    this._upTarget.set(0, 1, 0).lerp(player.up, player.reduceMotion ? 0.1 : 0.35).normalize();
     this.up.lerp(this._upTarget, 1 - Math.exp(-6 * dt)).normalize();
 
     // ---- final transform + shake ------------------------------------------
@@ -184,7 +188,7 @@ export class ChaseCamera {
 
     // Handheld drift: only bites at high speed.
     const drift = speedT * speedT * 0.18;
-    if (drift > 0.001) {
+    if (drift > 0.001 && !player.reduceMotion) {
       this.camera.position.x += (Math.sin(this.time * 1.7) * 0.6 + Math.sin(this.time * 3.1 + 2) * 0.4) * drift;
       this.camera.position.y += (Math.sin(this.time * 2.3 + 1.1) * 0.6 + Math.sin(this.time * 4.7) * 0.4) * drift * 0.6;
     }
@@ -206,7 +210,8 @@ export class ChaseCamera {
     if (this.shake > 0.05) this.camera.rotateZ((Math.random() - 0.5) * this.shake * 0.06);
 
     // ---- FOV ---------------------------------------------------------------
-    const fovTarget = baseFov + speedT * SPEED_FOV + this.fovPunch - this.zoomPulse * RING_ZOOM;
+    const calm = player.reduceMotion ? 0.25 : 1;
+    const fovTarget = baseFov + speedT * SPEED_FOV * calm + this.fovPunch * calm - this.zoomPulse * RING_ZOOM * calm;
     const fovRate = this.crash > 0 ? 2.5 : 6;
     this.camera.fov += (fovTarget - this.camera.fov) * (1 - Math.exp(-fovRate * dt));
     this.camera.updateProjectionMatrix();

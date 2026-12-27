@@ -43,7 +43,7 @@ export function rivalFor(map, playerCharacterId, slot = 0) {
  * mountain difficulty: The Peak ~63.5 m/s (~136 s), Gale Pass ~77.5 m/s.
  */
 export function rivalSpeed(map) {
-  return 60 + (map.difficulty || 1) * 3.5;
+  return 56 + (map.difficulty || 1) * 3.2;
 }
 
 function nameTagTexture(name, livery) {
@@ -125,6 +125,8 @@ export class Rival {
     scene.add(this.tag);
 
     this.active = false;
+    this.world = null;
+    this._avoid = 0;
     this.speed = 60;
     this.startZ = 0;
     this.finishZ = 0;
@@ -147,8 +149,10 @@ export class Rival {
   }
 
   /** Put this racer on the grid for the mountain at a given target speed. */
-  start(map, speed, mapIndex = 0) {
+  start(map, speed, mapIndex = 0, world = null) {
     this.active = true;
+    this.world = world;
+    this._avoid = 0;
     this.speed = speed;
     // Staggered grid rows just ahead of the player's launch pad, and a lane
     // each so the pack starts side by side rather than on one pixel.
@@ -222,6 +226,21 @@ export class Rival {
     const dive = THREE.MathUtils.smoothstep(this.z, this.startZ - 900, this.startZ);
     this.y = this.startAlt + (yTarget - this.startAlt) * (1 - dive);
     if (this.y < floor + 24) this.y = floor + 24;
+
+    // Keep the racing line clear of rocks, towers and trees: rise smoothly
+    // over any collider within the wing span instead of clipping through it.
+    const baseY = this.y;
+    let need = 0;
+    if (this.world?.collidersAround) {
+      for (const c of this.world.collidersAround(this.x, this.z, 70)) {
+        if (c.kind === "rotor" || c.kind === "bridge") continue;
+        if (Math.hypot(this.x - c.x, this.z - c.z) >= c.r + 18) continue;
+        const top = heightAt(c.x, c.z) + (c.top ?? 20) + 16;
+        if (baseY < top) need = Math.max(need, top - baseY);
+      }
+    }
+    this._avoid += (need - this._avoid) * (1 - Math.exp(-7 * dt));
+    if (this._avoid > 0.05) this.y = baseY + this._avoid;
 
     // Heading from the actual motion, like the crowd flyers.
     this._move.set(this.x - this.prev.x, this.y - this.prev.y, this.z - this.prev.z);
@@ -298,7 +317,7 @@ export class RaceField {
   }
 
   /** Put a fresh pack on the grid; rebuilds only if the roster changed. */
-  start(map, playerCharacterId, count = RACE_FIELD) {
+  start(map, playerCharacterId, count = RACE_FIELD, world = null) {
     const mapIndex = Math.max(0, MAPS.findIndex((m) => m.id === map.id));
     const poolSize = Math.max(1, CHARACTERS.length - 1);
     const n = Math.max(1, Math.min(count, poolSize));
@@ -311,7 +330,7 @@ export class RaceField {
       this._ids = ids;
     }
     const base = rivalSpeed(map);
-    this.racers.forEach((r, i) => r.start(map, base * (RACE_PACE[i % RACE_PACE.length] || 0.85), mapIndex));
+    this.racers.forEach((r, i) => r.start(map, base * (RACE_PACE[i % RACE_PACE.length] || 0.85), mapIndex, world));
     this.active = true;
     this.total = this.racers.length + 1; // + the player
     this.schedules = this.racers

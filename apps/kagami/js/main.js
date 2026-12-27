@@ -7,8 +7,7 @@ import {
 import { createGame } from './game.js';
 import { drawFrame } from './render.js';
 import { registerGeneratedBackground } from './art.js';
-import { registerHeroPose } from './hina.js';
-import { registerKikuPortrait } from './render.js';
+import { registerHeroPose, registerThiefPose } from './hina.js';
 import { registerYokaiPose } from './enemies-art.js';
 import { registerBossPose } from './boss-art.js';
 
@@ -40,6 +39,10 @@ const HERO_ART = {
   slam: './assets/hero-slam.png',
   sweep: './assets/hero-sweep.png',
   lunge: './assets/hero-lunge.png',
+  followSlam: './assets/hero-follow-slam.png',
+  followCleave: './assets/hero-follow-cleave.png',
+  followSweep: './assets/hero-follow-sweep.png',
+  followLunge: './assets/hero-follow-lunge.png',
 };
 const YOKAI_ART = {
   chochin: { idle: './assets/mon-chochin-idle.png', strike: './assets/mon-chochin-strike.png' },
@@ -52,8 +55,13 @@ const BOSS_ART = {
   bell_widow: { idle: './assets/boss-widow-idle.png', strike: './assets/boss-widow-strike.png', slam: './assets/boss-widow-slam.png' },
   ink_crane: { fly: './assets/boss-crane-fly.png', dive: './assets/boss-crane-dive.png' },
 };
-const KIKU_ART = './assets/kiku-portrait.png';
-const ART_VERSION = '65';
+const THIEF_ART = {
+  base: './assets/thief-base.png',
+  slash: './assets/thief-slash.png',
+  cast: './assets/thief-cast.png',
+  dash: './assets/thief-dash.png',
+};
+const ART_VERSION = '68';
 
 function loadImage(src) {
   return new Promise((resolve) => {
@@ -73,6 +81,10 @@ function loadGeneratedArt() {
     const img = await loadImage(src);
     if (img) registerHeroPose(name, img);
   });
+  const thiefJobs = Object.entries(THIEF_ART).map(async ([name, src]) => {
+    const img = await loadImage(src);
+    if (img) registerThiefPose(name, img);
+  });
   const yokaiJobs = Object.entries(YOKAI_ART).flatMap(([kind, roles]) => Object.entries(roles).map(async ([role, src]) => {
     const img = await loadImage(src);
     if (img) registerYokaiPose(kind, role, img);
@@ -81,8 +93,8 @@ function loadGeneratedArt() {
     const img = await loadImage(src);
     if (img) registerBossPose(group, role, img);
   }));
-  const kikuJob = loadImage(KIKU_ART).then((img) => { if (img) registerKikuPortrait(img); });
-  return Promise.all([...bgJobs, ...heroJobs, ...yokaiJobs, ...bossJobs, kikuJob]);
+  // Use the crisp procedural fox-mask Kiku portrait (Pen pixel art) instead of the blurry raster.
+  return Promise.all([...bgJobs, ...heroJobs, ...thiefJobs, ...yokaiJobs, ...bossJobs]);
 }
 if (!params.has('noart')) await loadGeneratedArt();
 

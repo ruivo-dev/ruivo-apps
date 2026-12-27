@@ -49,6 +49,71 @@ Four-judge overhaul (baseline combined 3.4/10; reports in
   first-minute desktop + touch green; gameplay-fixes pure + browser green;
   responsive sweep 1440/1280/390/360/320/844x390 zero overflow; before/after
   screenshots under `docs/judging/lumen-drift/`.
+## KAGAMI 6.8.0 — Grounded (2026-12-27)
+
+- **Grounded actors (no more models on roofs)**: per-stage walkable floor
+  shapes (`STAGE_FLOORS` in art.js) for all three regions + bosses + hub;
+  `clampToStageFloor` / `inStageFloor` drive player/enemy clamps, wave
+  spawns and hub movement; five off-floor spawns remapped; QA asserts every
+  wave spawn sits on painted floor and roof points clamp inward.
+- **Gate staging rework**: full walk-in torii portals (upswept kasagi,
+  shimenawa/shide, hanging lanterns, stone plinths, portal shaft + motes,
+  light pool/ring, medallion, text-sized label plate), near highlight +
+  dwell ring + ENTER prompt.
+- **Route map**: three tinted act bands behind the nodes.
+- **Hub art**: redrawn Descent torii, ornate moon mirror, three-weapon
+  arsenal rack with current-blade glow, seated fox Kiku with bib/bell/tail/
+  ofuda; new 64×64 pixel-night-halo Kiku portrait (removed old raster);
+  title moon/lantern pulse + drifting mist; ending mended-mirror moon disc.
+- **QA 95/95**, 0 errors; `?noart` clean; footer `v6.8 · GROUNDED`;
+  docs `redesign-6.8.md`, architecture, standard, backlog KG-076.
+
+## KAGAMI 6.7.0 — Hall (2026-12-27)
+
+- **Mirror Hall hub**: walkable full-screen inter-run hub (title ENTER HALL)
+  with four stations — DESCENT torii gate (starts cold open once / run),
+  MIRROR pedestal (Mirror of Night overlay), ARSENAL rack (cycles weapons),
+  KIKU fox-mask NPC (rotating tips); WASD movement, nearest highlight +
+  ENTER prompt, message panel, ESC title; plates auto-size; Moon/clears/blade
+  status. `newGame()` enters hub preserving meta; `startRunFromHub()`.
+- **Weapons**: meta.weapon Katana / Tessen Fan (0.8 dmg, 0.94 reach, +8%
+  move) / Odachi (1.35 dmg, 1.12 reach, 1.2 kb, 0.96 move) applied through
+  weaponized attack-def clones while preserving frame data/holds; persists
+  via save and Arsenal rack.
+- **6.6 P1 fixes**: ending idempotency (`endingPending` kept through card,
+  `endingPaid` prevents double pay; reload during ending replays card;
+  dismiss clears; legacy migration); MIRRORED only counters within melee
+  reach (ranged hits pass through); ring hit band matches drawn thickness;
+  stagger immunity covers parry/Glass Bell; eliteClaims no longer reset on
+  death/retryRun; dot ticks skip mark/stagger multipliers; gate ENTER key
+  commits; progress.tutorialDone persisted; title MIRROR sub shows clears.
+- **QA 95/95**, 0 errors; docs `redesign-6.7.md`, architecture, standard,
+  backlog KG-075; footer `v6.7 · HALL`; 6.7 features sheet.
+
+## KAGAMI 6.6.0 — Resonance (2026-12-27)
+
+- **P0/P1 correctness**: ending payout moved to settleClear (+80 Moon,
+  clears++, run reset, `endingPending` saved) — reload resumes ending, never
+  double-pays; Foxfire single pool + dot ticks skip hitstop/kick/shake/
+  text/stagger; enemy rings hit-test drawn ellipse; boss dash lanes widened
+  (Widow 86, Crane 86, Thief 76); Mirror Thief MIRRORED range-limited;
+  stagger immunity 1.8 s; elite Moon claims once per slot (`eliteClaims`);
+  Thief P1 adds BLADE RAIN; boss slow removed; mark 1.1 s; style bloom via
+  gainBloom; Cast HUD uses Cast Focus cd; SPIRIT toast fixed; tutorial waits
+  for stage intro + marks done; gate prompt `ENTER`.
+- **Bespoke Mirror Thief + follow-through frames**: 4 generated green-screen
+  Thief cutouts (base/slash/cast/dash, 224×144) build her full boss strip
+  set; 4 hero follow-through cutouts (slam/cleave/sweep/lunge) replace affine
+  carry/settle frames in heavy/cleave/light3/dash-attack while preserving
+  frame counts and hold sheets; cold-open uses procedural pixel fox Kiku.
+- **Produced audio**: 7 offline-composed 20–24 s WAV loops (title, shrine,
+  bamboo, sanctum, boss, boss_p2, ending) with koto/flute/taiko/bass/pads +
+  circular reverb; WebAudio sample engine with convolver reverb send,
+  crossfades, preload, per-track ambience beds, synth fallback; ~4.8 MB.
+- **Visual polish**: draft name hierarchy fixed, enemy HP bars closer to
+  sprites, QA action shots cleaned/repositioned.
+- **QA 92/92**, 0 errors; docs `redesign-6.6.md`, architecture, standard,
+  backlog KG-074; footer `v6.6 · RESONANCE`; 6.6 features sheet and reel.
 
 ## KAGAMI 6.5.0 — Ascent (2026-12-27)
 
@@ -573,6 +638,32 @@ exploits and loop bugs.
 - Three verbs on every device: Move (WASD/arrows/stick/touch), Strike
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
+
+## Abyssfall 0.30.0 — 2026-12-27
+
+- Phase 2: Bosses 2.0. Six bosses cover Worlds 1-6: The House, The
+  Dealer, The Pit Boss, The Shark (vertical sweep), The Vault (shielded
+  while guards live), The Collector (skims updrafts).
+- Every phase 2/3 beat changes state: wider sweep / blink step, guard
+  re-deals (revive or fresh reserve spawn), pearl magnet + payout cuts,
+  guard calls, shield re-plating, updraft skims. Persistent boss chip on
+  the HUD; phase banners queue until a live drop ends.
+- New pixel art for Shark, Vault and Collector plus magnet rings; full
+  sweep/reserve-spot arena clearing; QA `--boss` covers all six bosses.
+
+## Abyssfall 0.29.0 — 2026-12-27
+
+- Phase 1 of the judge feedback: real-run economy, difficulty curve and
+  scoring scale. Pearls cap at 9 (overflow becomes score), clear pays +1,
+  lucky pegs feed jackpot, hearts rarer, head starts cap at 8 boosted picks.
+- Ward HP/count and boss HP now ramp steeply after stage 13 to end the
+  snowball; first boss stays fair (bare sim 83% within 6 drops).
+- Bell 1500+450×stage, dud 900+180×stage, jackpot 1600+380×stage × mult;
+  win tiers 15k/40k/100k; fever ×3 charges jackpot 25% faster; How to Play
+  lists charge and slot values.
+- Chips: `min(45, 6 + 2×(stage-1) + floor(sqrt(score)/120))`.
+- New `scripts/cometfall-runs.mjs` bot. 48/48/24/24 trials: naive median
+  stage 8, skilled median 14, max 27, World 3 median 14, avg chips 26-45.
 
 ## Abyssfall 0.28.0 — 2026-12-26
 

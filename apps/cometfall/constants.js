@@ -16,6 +16,7 @@ export const BOARD = {
 };
 
 export const BALL_R = 0.27;
+export const PEARL_CAP = 9;
 export const GRAVITY = -17.5;
 
 export const PEG_COLORS = {

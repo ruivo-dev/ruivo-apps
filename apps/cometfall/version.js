@@ -1,8 +1,26 @@
 // Version shown in Cometfall's title/meta UI. Bump this and CHANGELOG.md
 // whenever a change is deployed to main. Newest entry first.
-export const VERSION = "0.28.0";
+export const VERSION = "0.30.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.30.0",
+    notes: [
+      "Bosses 2.0: six distinct bosses now cover the six worlds - The House, The Dealer, The Pit Boss, The Shark (vertical circles), The Vault (shielded while guards live) and The Collector (skims updrafts).",
+      "Every phase 2/3 beat changes the fight: House widens its sweep then blinks, Dealer always re-deals two guards, Pit Boss adds a pearl magnet and payout cuts, Shark widens/blinks and calls guards, Vault re-plates its shield, Collector skims updrafts and cuts payout.",
+      "Persistent boss rule/payout chip on the HUD boss bar (compact tag on phones); phase banners during a live drop wait until the shot ends so they never cover live pegs.",
+      "New boss pixel art for Shark, Vault and Collector plus magnet rings; arena generation clears the full sweep path and guard spawn spots; QA --boss covers all six bosses.",
+    ],
+  },
+  {
+    version: "0.29.0",
+    notes: [
+      "Run economy rebalanced from the judges' real-run bot: pearls cap at 9 and overflow converts to score, clears pay +1 pearl, Lucky pegs feed +10% jackpot instead of a pearl, hearts are rarer, head starts cap at 8 boosted picks, and clear chips scale sublinearly with a 45-chip cap.",
+      "Difficulty curve rebuilt: early wards are lighter (stage 1-6 at 1 HP), then ward count/HP and boss HP ramp steeply from stage 13 to stop snowballing; first boss tuned to a fair 83% bare-sim clear.",
+      "Scoring brought onto one scale: Bell 1,500 + 450×stage, dud 900 + 180×stage, jackpot base 1,600 + 380×stage × multiplier, win tiers at 15k / 40k / 100k. Fever at ×3 charges the jackpot 25% faster.",
+      "How to Play now lists jackpot charge values and slot symbol effects. New scripts/cometfall-runs.mjs real-run bot for balance regression checks.",
+    ],
+  },
   {
     version: "0.28.0",
     notes: [

@@ -289,3 +289,57 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - QA 86/86 (top-band projectiles, gate ellipse, press-frame dash, dual-boon
   previews, Mirror 5 rows, Cast Focus/Second Wind, 135° cleave, riposte 1.6×,
   Mirror Eye .18 s, final-fight reload → ending).
+
+
+## 6.6 Resonance pass
+
+- **Rule 39 — state changes pay once and persist atomically.** Final-boss
+  payout/clear/reset happens in settleClear with `endingPending`; ending is a
+  display card; reload resumes ending without replay or double-pay.
+- **Rule 40 — hitboxes equal drawn shapes.** Ring hits use the 0.62 squash
+  ellipse; boss dash lanes match contact width (86/86/76); MIRRORED has
+  melee reach; dot ticks skip hitstop/star/text/stagger; foxfire is one
+  replaceable pool; stagger immunity 1.8 s; elite Moon claims once per slot.
+- **Rule 41 — second drawings, not just warps.** heavy/cleave/light3/
+  dash-attack hold frames include authored follow-through cutouts; Mirror
+  Thief uses bespoke generated cutouts for her full strip set (no Hina
+  recolor).
+- **Rule 42 — produced audio.** Seven 20–24 s composed loops with reverb send,
+  crossfade, preload and ambience beds; synth fallback remains.
+- QA 92/92 (music assets, thief/follow cutouts, foxfire single dot pool,
+  stagger immunity, elite claim, MIRRORED reach, tutorial timing, ending
+  atomic payout/reload).
+
+
+## 6.7 Hall pass
+
+- **Rule 43 — runs start from a place.** New Game enters the walkable Mirror
+  Hall (Descent gate / Mirror / Arsenal / Kiku); the run starts by walking to
+  the gate. Weapons (Katana/Fan/Odachi) persist in meta and change attack
+  damage/reach/kb/move without altering frame data or hold sheets.
+- **Rule 44 — fair stance & hazards.** MIRRORED counters only in melee reach;
+  ranged hits pass through; enemy ring hit band matches drawn thickness;
+  stagger immunity applies to poise, parry and Glass Bell; elite Moon pays
+  once per slot per save-run; dot ticks ignore mark/stagger multipliers.
+- **Rule 45 — ending is idempotent.** Payout once at clear (`endingPaid`),
+  endingPending kept through the card, reload resumes ending; dismissal
+  clears state and hides Continue.
+- QA 95/95 (hub stations, weapons, ending reload/dismiss, gate Enter,
+  tutorialDone persisted, 6.6 contracts).
+
+
+## 6.8 Grounded pass
+
+- **Rule 46 — actors stand on painted ground.** Every stage has an explicit
+  walkable shape; player, enemies, spawns and hub NPC/player are clamped to
+  it, so nobody can stand on roofs, stairs or buildings. QA checks all wave
+  spawns and a roof clamp.
+- **Rule 47 — gate/ending staging reads as a place.** Reward gates are full
+  torii portals with label plates sized to their dual-boon previews; act
+  bands label the route map; ending frames the keeper in a mended-mirror
+  moon disc.
+- **Rule 48 — hub art carries the same pixel weight as gameplay.** Stations
+  are specific props (moon mirror, 3-blade rack, fox shrine keeper) with
+  contact shadows and floor light; Kiku's portrait is a bespoke 64×64 pixel
+  night-halo fox.
+- QA 95/95 (all previous contracts + per-stage floor contract).

@@ -35,6 +35,7 @@ export class AdaptiveResolution {
     this._raisedAt = -Infinity;
     this._graceUntil = -Infinity;
     this._raiseBackoff = 1; // doubles when a raise is quickly undone by a drop
+    this._blocked = new Set(); // levels that failed to hold 60 fps; never retried
     this.drops = 0;
     this.raises = 0;
   }
@@ -78,22 +79,25 @@ export class AdaptiveResolution {
 
     if (avg > this.dropMs && this.index > 0 && now - this._lastChange > this.dropCooldown) {
       // A drop soon after a raise means that level was too much: wait longer
-      // before trying it again so the resolution cannot ping-pong.
+      // before trying it again so the resolution cannot ping-pong. A top step
+      // that fails is blacklisted for this session (no 1.5 <-> 2.0 pumping).
+      const failed = this.index;
       if (now - this._raisedAt < 8000) this._raiseBackoff = Math.min(this._raiseBackoff * 2, 4);
+      if (now - this._raisedAt < 8000 || failed === this.steps.length - 1) this._blocked.add(failed);
       this.index--;
       this._lastChange = now;
       this.drops++;
       this.onChange?.(this.ratio);
-    } else if (
-      avg < this.raiseMs &&
-      this.index < this.steps.length - 1 &&
-      now - this._lastChange > this.raiseCooldown * this._raiseBackoff
-    ) {
-      this.index++;
-      this._lastChange = now;
-      this._raisedAt = now;
-      this.raises++;
-      this.onChange?.(this.ratio);
+    } else if (avg < this.raiseMs && now - this._lastChange > this.raiseCooldown * this._raiseBackoff) {
+      let next = this.index + 1;
+      while (next < this.steps.length && this._blocked.has(next)) next++;
+      if (next < this.steps.length) {
+        this.index = next;
+        this._lastChange = now;
+        this._raisedAt = now;
+        this.raises++;
+        this.onChange?.(this.ratio);
+      }
     }
   }
 }

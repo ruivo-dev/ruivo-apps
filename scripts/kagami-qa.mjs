@@ -78,18 +78,29 @@ try {
   // 1. Title
   let s = await E(() => ({ scene: __game.scene, items: __game.titleItems.map((i) => i.id), w: document.querySelector('canvas').width, h: document.querySelector('canvas').height }));
   assert('title boots', s.scene === 'title' && s.w === 640 && s.h === 360, JSON.stringify(s));
-  assert('title menu is New Game + Mirror + Settings', s.items.join(',') === 'new,mirror,settings', s.items.join(','));
+  assert('title menu is Enter Hall + Mirror + Settings', s.items.join(',') === 'new,mirror,settings', s.items.join(','));
   await shot('title');
 
-  // 2. New game -> cold open (7 lines? content: 4 lines) via real input
-  await E(() => {
+  // 2. Enter Hall -> walk to the Descent gate -> cold open -> first arena
+  s = await E(() => {
     const g = __game.game;
-    __game.press('confirm'); __step(2);
-    // Finish typing the first line so the capture reads clearly.
-    __step(38);
+    __game.press('confirm'); __step(3);
+    return { scene: g.scene, hub: Boolean(g.hub), stations: (g.HUB_STATIONS || []).map((x) => x.id), weapon: g.progress.meta.weapon };
   });
-  s = await E(() => ({ scene: __game.scene, dlg: __game.game.dialogue && __game.game.dialogue.id, lines: __game.game.dialogue && __game.game.dialogue.lines.length }));
-  assert('new game opens cold_open', s.scene === 'dialogue' && s.dlg === 'cold_open' && s.lines === 4, JSON.stringify(s));
+  assert('New Game enters the walkable Mirror Hall hub with stations', s.scene === 'hub' && s.hub && s.stations.join(',') === 'gate,mirror,arsenal,kiku' && s.weapon === 'katana', JSON.stringify(s));
+  await shot('hub');
+  s = await E(() => {
+    const g = __game.game;
+    __game.hold('up', true);
+    let guard = 0;
+    while (g.scene === 'hub' && guard++ < 220 && !(g.hub.near && g.hub.near.id === 'gate')) __step(1);
+    __game.hold('up', false); __step(1);
+    const near = g.hub.near && g.hub.near.id;
+    __game.press('confirm'); __step(2);
+    __step(72);
+    return { near, scene: g.scene, dlg: g.dialogue && g.dialogue.id, lines: g.dialogue && g.dialogue.lines.length };
+  });
+  assert('walking into the Descent station starts the cold_open dialogue', s.near === 'gate' && s.scene === 'dialogue' && s.dlg === 'cold_open' && s.lines === 4, JSON.stringify(s));
   await shot('cold-open');
   s = await E(() => {
     const g = __game.game;
@@ -618,11 +629,15 @@ try {
     const art = await import('./js/art.js');
     const content = await import('./js/content.js?qa=60');
     const bgs = ['title', 'shrine', 'shrineBoss', 'bamboo', 'bambooBoss', 'sanctum', 'sanctumBoss'].map((id) => Boolean(art.hasGeneratedBackground(id)));
-    const F = art.FLOOR;
+    const F = art.FLOOR_MAX || art.FLOOR;
     let inBounds = true; const out = [];
     for (const r of content.REGIONS) for (const wave of r.waves) for (const s of wave) {
-      if (s.x < F.x0 + 8 || s.x > F.x1 - 8 || s.y < F.y0 + 8 || s.y > F.y1 - 6) { inBounds = false; out.push(s); }
+      if (!art.inStageFloor(r.bg, s.x, s.y, 8)) { inBounds = false; out.push({ region: r.id, ...s }); }
     }
+    const floorShapes = Object.keys(art.STAGE_FLOORS || {}).length;
+    // sample: a point on the shrine's painted roof must clamp to the floor, not stay on the building
+    const roofClamped = art.inStageFloor('shrine', 20, 60, 4) === false && art.inStageFloor('shrine', art.clampToStageFloor('shrine', 20, 60, 6).x, art.clampToStageFloor('shrine', 20, 60, 6).y, 4) === true;
+    const bossShapes = ['shrineBoss', 'bambooBoss', 'sanctumBoss'].every((k) => art.STAGE_FLOORS && art.STAGE_FLOORS[k] && art.STAGE_FLOORS[k].ellipse);
     const g = __game.game;
     __game.startStage(0); __step(2);
     g.stageIntro = 0; g.tutorialT = 0; g.waves = []; g.waveIndex = 0; g.waveDelay = 9999; g.awaitingClear = false; g.clearedT = 0;
@@ -645,10 +660,10 @@ try {
     const e0 = g.enemies.find((e) => !e.dead);
     let hpShow = 0;
     if (e0) { __game.debug.dealHit(e0, 1, { poise: 0, kb: 0 }); hpShow = e0.hpShowT || 0; }
-    return { bgs, floor: F, inBounds, out, camRight, camReduced, portals, inward, rising, hpShow };
+    return { bgs, floor: F, inBounds, out, floorShapes, roofClamped, bossShapes, camRight, camReduced, portals, inward, rising, hpShow };
   });
   assert('painted top-down backgrounds are loaded for title, arenas and boss rooms', topdown.bgs.every(Boolean), JSON.stringify(topdown.bgs));
-  assert('top-down arena floor fills the screen and every wave spawn lies inside it', (topdown.floor.x1 - topdown.floor.x0) >= 560 && (topdown.floor.y1 - topdown.floor.y0) >= 250 && ((topdown.floor.x1 - topdown.floor.x0) * (topdown.floor.y1 - topdown.floor.y0)) >= 0.65 * 640 * 360 && topdown.inBounds, JSON.stringify({ floor: topdown.floor, inBounds: topdown.inBounds, out: topdown.out }));
+  assert('per-stage floor shapes keep every wave spawn on painted floor (never roofs/buildings) and clamp roof points inward', (topdown.floor.x1 - topdown.floor.x0) >= 560 && (topdown.floor.y1 - topdown.floor.y0) >= 250 && topdown.inBounds && topdown.floorShapes === 6 && topdown.roofClamped && topdown.bossShapes, JSON.stringify({ floor: topdown.floor, inBounds: topdown.inBounds, out: topdown.out, shapes: topdown.floorShapes, roofClamped: topdown.roofClamped, bossShapes: topdown.bossShapes }));
   assert('full-arena static camera keeps the whole court fixed (only impact kick/shake move it)', Math.abs(topdown.camRight.x) < 0.5 && Math.abs(topdown.camRight.y) < 0.5 && Math.abs(topdown.camReduced.x) < 0.5 && Math.abs(topdown.camReduced.y) < 0.5, JSON.stringify({ right: topdown.camRight, reduced: topdown.camReduced }));
   assert('arena waves enter through spawn sigils and hit enemies show health pips', topdown.portals >= 5 && topdown.inward >= 5 && topdown.rising >= 5 && topdown.hpShow > 0, JSON.stringify(topdown));
 
@@ -1150,24 +1165,142 @@ try {
     g.stageIntro = 0; g.waves = []; g.enemies.length = 0; g.telegraphs.length = 0;
     g.player.inv = 999;
     const b = g.boss; b.invuln = 0; b.state = 'idle';
+    const finalBefore = { moon: g.progress.meta.moon, clears: g.progress.clears };
     __game.debug.damageBoss(b, 99999, { unblockable: true, heavy: true });
-    for (let i = 0; i < 30 && g.progress.clearedStage !== 5; i++) __step(1);
-    const finalState = { clearedStage: g.progress.clearedStage, scene: g.scene, saved: Boolean(g.save) };
+    for (let i = 0; i < 40 && !g.progress.endingPending; i++) __step(1);
+    const finalState = {
+      endingPending: g.progress.endingPending, scene: g.scene, saved: Boolean(g.save),
+      stage: g.progress.stage, skills: g.progress.skills.length, hp: g.progress.hp,
+      moonGain: g.progress.meta.moon - finalBefore.moon, clearGain: g.progress.clears - finalBefore.clears,
+      saveMoon: g.save && g.save.meta && g.save.meta.moon,
+    };
     return { survived, hitTop, eliteLines, noDwellOutside, dashFrame, finalState };
   });
   assert('top-band projectiles survive the full-screen floor (no y<130 cull)', p0.survived && p0.hitTop, JSON.stringify({ survived: p0.survived, hitTop: p0.hitTop }));
   assert('elite Chochin fans 4 lanes, gate dwell uses the drawn ellipse, press-frame dash grants i-frames', p0.eliteLines === 4 && p0.noDwellOutside && p0.dashFrame.state === 'dash' && p0.dashFrame.hp === 8, JSON.stringify({ lines: p0.eliteLines, noDwell: p0.noDwellOutside, dash: p0.dashFrame }));
-  assert('final boss clear persists clearedStage before the ending card', p0.finalState.clearedStage === 5 && p0.finalState.saved, JSON.stringify(p0.finalState));
+  assert('final boss clear pays +80 Moon & clears once immediately and persists endingPending (run reset)', p0.finalState.endingPending === true && p0.finalState.saved && p0.finalState.stage === 0 && p0.finalState.skills === 0 && p0.finalState.hp === null && p0.finalState.moonGain === 80 && p0.finalState.clearGain === 1 && p0.finalState.saveMoon >= 80, JSON.stringify(p0.finalState));
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
-  s = await E(() => { const g = __game.game; __game.press('confirm'); __step(4); return { scene: g.scene, items: g.titleItems.map((i) => i.id) }; });
-  assert('reload after final boss death resumes the ending, never the boss kill', s.scene === 'ending', JSON.stringify(s));
-  await E(() => { const g = __game.game; __step(130); __game.press('confirm'); __step(3); });
+  s = await E(() => {
+    const g = __game.game; const items = g.titleItems.map((i) => i.id); const moon0 = g.save && g.save.meta && g.save.meta.moon;
+    __game.press('confirm'); __step(4);
+    const out = { items, moon0, moon1: g.progress.meta.moon, scene: g.scene, clears: g.progress.clears, lastMoon: g.lastMoon };
+    __step(130); __game.press('confirm'); __step(3);
+    out.titleAfter = g.scene; out.itemsAfter = g.titleItems.map((i) => i.id); out.moon2 = g.progress.meta.moon;
+    return out;
+  });
+  assert('reload after final boss death resumes the ending, never the boss kill, and never double-pays', s.scene === 'ending' && s.clears === 1 && s.moon1 === s.moon0 && s.moon2 === s.moon0 && s.lastMoon === 80 && s.titleAfter === 'title' && !s.itemsAfter.includes('continue'), JSON.stringify(s));
   // reset a fresh run state for the remaining flow tests
   await E(() => { const g = __game.game; __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; });
   await E(() => { localStorage.clear(); });
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+
+  // 7d. 6.7 Mirror Hall hub, stations, weapon cycling and gate launch
+  const hubTest = await E(() => {
+    const g = __game.game;
+    __game.press('confirm'); __step(3); // enter hub
+    const h = g.hub; const st = (id) => g.HUB_STATIONS.find((x) => x.id === id);
+    const go = (id, dy = 8) => { const s0 = st(id); h.x = s0.x; h.y = s0.y + dy; __step(1); return h.near && h.near.id; };
+    const nearArs = go('arsenal');
+    __game.press('confirm'); __step(2); const w1 = g.progress.meta.weapon;
+    __game.press('confirm'); __step(2); // close arsenal message
+    __game.press('confirm'); __step(2); const w2 = g.progress.meta.weapon;
+    __game.press('confirm'); __step(2); // close arsenal message
+    const nearMir = go('mirror');
+    __game.press('confirm'); __step(2); const ov = g.overlay;
+    __game.press('pause'); __step(2); const ovClosed = g.overlay;
+    const nearKiku = go('kiku');
+    __game.press('confirm'); __step(2); const msg1 = h.msg && h.msg.who; __game.press('confirm'); __step(2); const msgClosed = !h.msg;
+    // weapon matters: odachi stronger than fan on the same target
+    g.progress.meta.weapon = 'fan'; __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0;
+    let p = g.player; p.x = 260; p.y = 292; p.state = 'idle'; p.inv = 999; p.buf = {};
+    const d1 = __game.debug.spawnEnemy('oni', 330, 292); d1.rise = 0; d1.state = 'idle'; d1.cd = 999; d1.hp = 500; d1.maxHp = 500; d1.poise = 99; d1.maxPoise = 99;
+    p.aimX = 1; p.aimY = 0; p.face = 1; __game.press('heavy'); __step(12); const fanDmg = 500 - d1.hp;
+    g.progress.meta.weapon = 'odachi'; __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0;
+    p = g.player; p.x = 260; p.y = 292; p.state = 'idle'; p.inv = 999; p.buf = {}; p.aimX = 1; p.aimY = 0; p.face = 1;
+    const d2 = __game.debug.spawnEnemy('oni', 330, 292); d2.rise = 0; d2.state = 'idle'; d2.cd = 999; d2.hp = 500; d2.maxHp = 500; d2.poise = 99; d2.maxPoise = 99;
+    __game.press('heavy'); __step(12); const odaDmg = 500 - d2.hp;
+    g.progress.meta.weapon = 'katana';
+    // return to hub and enter the gate (fresh progress has not seen cold_open after storage clear? progress seen reset)
+    g.enterHub(); __step(2); const h2 = g.hub; const gs = st('gate'); h2.x = gs.x; h2.y = gs.y + 10; __step(1);
+    __game.press('confirm'); __step(2); const gateScene = g.scene; const gateDlg = g.dialogue && g.dialogue.id;
+    if (g.dialogue) g.finishDialogue(); __step(2);
+    return { nearArs, w1, w2, nearMir, ov, ovClosed, nearKiku, msg1, msgClosed, fanDmg, odaDmg, gateScene, gateDlg, afterScene: g.scene };
+  });
+  assert('Mirror Hall hub: arsenal cycles weapons, mirror opens, Kiku talks, gate launches a run', hubTest.nearArs === 'arsenal' && hubTest.w1 === 'fan' && hubTest.w2 === 'odachi' && hubTest.nearMir === 'mirror' && hubTest.ov === 'mirror' && hubTest.ovClosed === null && hubTest.nearKiku === 'kiku' && hubTest.msg1 === 'KIKU' && hubTest.msgClosed && hubTest.fanDmg > 0 && hubTest.odaDmg > hubTest.fanDmg && hubTest.gateScene === 'dialogue' && hubTest.gateDlg === 'cold_open' && hubTest.afterScene === 'play', JSON.stringify(hubTest));
+
+  // 7c. 6.6 contracts: produced audio, bespoke thief/follow art, foxfire single pool/dot, stagger immunity, elite claims, mirror range, tutorial timing
+  const p66 = await E(async () => {
+    const g = __game.game;
+    // audio assets present (produced tracks)
+    const musicNames = ['title', 'shrine', 'bamboo', 'sanctum', 'boss', 'boss_p2', 'ending'];
+    const music = {};
+    for (const n of musicNames) {
+      try { const r = await fetch(`./assets/music/${n}.wav`); const b = await r.arrayBuffer(); music[n] = r.ok ? b.byteLength : 0; } catch (e) { music[n] = 0; }
+    }
+    // bespoke thief cutouts + hero follow-through cutouts
+    const load = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res(null); im.src = src; });
+    const art = {
+      thiefBase: await load('./assets/thief-base.png'), followSlam: await load('./assets/hero-follow-slam.png'),
+      followCleave: await load('./assets/hero-follow-cleave.png'), followSweep: await load('./assets/hero-follow-sweep.png'), followLunge: await load('./assets/hero-follow-lunge.png'),
+    };
+    const sp = (await import('./js/sprites.js?qa=66')).getSprites();
+    const thiefStrips = { idle: sp.anim.thief.idle.length, atk1: sp.anim.thief.atk1.length, atk3: sp.anim.thief.atk3.length, heavy: sp.anim.thief.heavy.length, cleave: sp.anim.thief.cleave.length, cast: sp.anim.thief.cast.length };
+
+    // Foxfire: repeated dashes keep exactly one pool; dot ticks skip hitstop/text spam.
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.zones.length = 0; g.texts.length = 0; g.hitstop = 0;
+    let p = g.player; p.x = 260; p.y = 292; p.state = 'idle'; p.atk = null; p.buf = {}; p.inv = 999; p.cds = {};
+    __game.debug.castSkill(p, 'foxfire-step', 0);
+    p.dashCharges = 1; __game.press('dash'); __step(2);
+    p.dashCharges = 1; p.state = 'idle'; p.buf = {}; __game.press('dash'); __step(14);
+    const foxPools = g.zones.filter((z) => z.kind === 'foxfire').length;
+    const fz = g.zones.find((z) => z.kind === 'foxfire');
+    const fe = __game.debug.spawnEnemy('sumi', fz ? fz.x : p.x, fz ? fz.y : p.y); fe.rise = 0; fe.state = 'idle'; fe.cd = 999; fe.hp = 100; fe.maxHp = 100; fe.poise = 99; fe.maxPoise = 99;
+    g.hitstop = 0; let dotHitstop = 0, dotTexts = 0;
+    for (let i = 0; i < 90 && fe.hp >= 100; i++) { __step(1); if (fe.hp < 100) { dotHitstop = g.hitstop; dotTexts = g.texts.filter((t) => t.owner === fe).length; } }
+    const dotDamage = 100 - fe.hp;
+
+    // Stagger immunity: a second poise break during immunity does not reset stagger.
+    __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0;
+    const s1 = __game.debug.spawnEnemy('sumi', 360, 292); s1.rise = 0; s1.state = 'idle'; s1.cd = 999; s1.hp = 80; s1.maxHp = 80; s1.poise = 2; s1.maxPoise = 2;
+    __game.debug.dealHit(s1, 1, { poise: 2, heavy: true, kb: 0 });
+    const st1 = s1.staggerT, imm1 = s1.staggerImmune;
+    __game.debug.dealHit(s1, 1, { poise: 5, heavy: true, kb: 0 });
+    const st2 = s1.staggerT;
+    // elite claim cannot be farmed by restarting/respawning the same slot
+    __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.progress.meta.moon = 0; g.progress.eliteClaims = [];
+    const e1 = __game.debug.spawnEnemy('sumi', 360, 240, 0, { elite: true }); e1.rise = 0; e1.eliteKey = '0:0:9'; __game.debug.killEnemy(e1, 1, 0, false);
+    const m1 = g.progress.meta.moon;
+    const e2 = __game.debug.spawnEnemy('sumi', 360, 240, 0, { elite: true }); e2.rise = 0; e2.eliteKey = '0:0:9'; __game.debug.killEnemy(e2, 1, 0, false);
+    const m2 = g.progress.meta.moon;
+    // Mirror Thief MIRRORED counter only hurts within melee reach
+    __game.startStage(5); __step(2); if (g.dialogue) { g.finishDialogue(); __step(2); }
+    g.stageIntro = 0; g.waves = []; g.enemies.length = 0;
+    const b = g.boss; const bhp0 = b.hp, php0 = g.player.hp;
+    g.player.x = 80; g.player.y = 320; g.player.inv = 0; g.player.state = 'idle'; b.x = 520; b.y = 120; b.invuln = 0; b.busy = 0; b.state = 'idle'; b.stance = 0.5;
+    const farRes = __game.debug.damageBoss(b, 10, {});
+    const farHurt = php0 - g.player.hp;
+    g.player.x = b.x - 20; g.player.y = b.y; g.player.inv = 0; b.state = 'idle'; b.busy = 0; b.stance = 0.5;
+    const nearRes = __game.debug.damageBoss(b, 10, {});
+    const nearHurt = php0 - g.player.hp;
+    // tutorial clock waits for stage intro and marks done
+    __game.startStage(0); __step(1);
+    const tutStart = g.tutorialT; __step(20); const tutDuring = g.tutorialT;
+    g.stageIntro = 0; for (let i = 0; i < 20; i++) __step(1);
+    const tutAfter = g.tutorialT;
+    g.tutorialT = 0.02; __step(3); const tutDone = g.tutorialDone && g.progress.tutorialDone;
+    // reset progression side effects
+    g.progress.meta.moon = 0; g.progress.meta.revive = 0; g.progress.meta.castCd = 0; g.progress.eliteClaims = [];
+    return { music, art, thiefStrips, foxPools, dotDamage, dotHitstop, dotTexts, stagger: { st1, st2, imm1, imm2: s1.staggerImmune }, elite: { m1, m2 }, mirror: { farRes, farHurt, nearRes, nearHurt }, tut: { tutStart, tutDuring, tutAfter, tutDone } };
+  });
+  assert('7 produced WAV tracks ship (>500KB each) for title/shrine/bamboo/sanctum/boss/boss_p2/ending', Object.values(p66.music).every((n) => n > 500000), JSON.stringify(p66.music));
+  assert('bespoke Mirror Thief cutouts + hero follow-through cutouts load and thief strips are full', [p66.art.thiefBase, p66.art.followSlam, p66.art.followCleave, p66.art.followSweep, p66.art.followLunge].every((v) => v && v[0] === 224 && v[1] === 144) && p66.thiefStrips.idle >= 6 && p66.thiefStrips.atk1 >= 7 && p66.thiefStrips.atk3 >= 9 && p66.thiefStrips.heavy >= 10 && p66.thiefStrips.cleave >= 11 && p66.thiefStrips.cast >= 6, JSON.stringify({ art: p66.art, strips: p66.thiefStrips }));
+  assert('Foxfire keeps one pool, ticks as dot without hitstop or text spam', p66.foxPools === 1 && p66.dotDamage > 0 && p66.dotHitstop < 0.015 && p66.dotTexts === 0, JSON.stringify({ pools: p66.foxPools, dmg: p66.dotDamage, hitstop: p66.dotHitstop, texts: p66.dotTexts }));
+  assert('stagger immunity blocks chain re-stagger; elite Moon claim cannot be farmed', p66.stagger.imm1 > 0 && Math.abs(p66.stagger.st2 - p66.stagger.st1) < 0.0001 && p66.stagger.imm2 > 0 && p66.elite.m1 === 4 && p66.elite.m2 === 4, JSON.stringify({ stg: p66.stagger, elite: p66.elite }));
+  assert('Mirror Thief MIRRORED only counters in melee reach; ranged hits go through', p66.mirror.farRes === 'hit' && p66.mirror.farHurt === 0 && p66.mirror.nearRes === 'blocked' && p66.mirror.nearHurt >= 1, JSON.stringify(p66.mirror));
+  assert('tutorial clock waits for stage intro and completes once', p66.tut.tutStart === 12 && Math.abs(p66.tut.tutDuring - 12) < 0.001 && p66.tut.tutAfter < 12 && p66.tut.tutDone === true, JSON.stringify(p66.tut));
 
   // 8. Dialogue budget: exactly two conversation trees
   const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length }; });
@@ -1197,12 +1330,25 @@ try {
     if (g.scene === 'ending') __step(120);
     return { r1, r2, dead: b.dead, scene: g.scene, endingT: +g.endingT.toFixed(2), save: g.save };
   });
-  assert('final boss defeat reaches the ending and keeps Moon shards (+80) in the save', s.scene === 'ending' && s.save && s.save.clears === 1 && s.save.meta && s.save.meta.moon >= 80 && s.save.pendingDraft === null && s.save.hp === null, JSON.stringify({ scene: s.scene, save: s.save }));
+  assert('final boss defeat reaches the ending and keeps Moon shards (+80) in the save', s.scene === 'ending' && s.save && s.save.clears === 1 && s.save.meta && s.save.meta.moon >= 80 && s.save.pendingDraft === null && s.save.hp === null && s.save.stage === 0 && s.save.skills.length === 0 && s.save.endingPending === true, JSON.stringify({ scene: s.scene, save: s.save }));
   await shot('ending');
+  // Reload during the ending card: resumes ending, does not double-pay, no Continue after dismissal.
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
   s = await E(() => {
-    const g = __game.game; __step(60);
-    __game.press('confirm'); __step(3);
+    const g = __game.game;
+    const items = g.titleItems.map((i) => i.id);
+    const saveMoon = g.save && g.save.meta && g.save.meta.moon;
+    const saveClears = g.save && g.save.clears;
+    __game.press('confirm'); __step(4);
+    return { items, saveMoon, saveClears, scene: g.scene, moon: g.progress.meta.moon, clears: g.progress.clears, endingPending: g.progress.endingPending };
+  });
+  assert('reload during the ending resumes the ending card with no double Moon payout', s.items[0] === 'continue' && s.scene === 'ending' && s.endingPending === true && s.moon === s.saveMoon && s.clears === s.saveClears && s.saveClears === 1, JSON.stringify(s));
+  s = await E(() => {
+    const g = __game.game; __step(130); __game.press('confirm'); __step(4);
+    const items = g.titleItems.map((i) => i.id);
     const moon = g.progress.meta.moon;
+    const pendingAfter = g.progress.endingPending;
     // Buy rank 1 PETAL VITALITY from the Mirror of Night (cost 40).
     const mirrorIdx = g.titleItems.findIndex((i) => i.id === 'mirror');
     for (let i = 0; i < mirrorIdx; i++) { __game.press('down'); __step(1); }
@@ -1211,13 +1357,17 @@ try {
     __game.press('confirm'); __step(2);
     const vit = g.progress.meta.vit, moonAfter = g.progress.meta.moon, savedMoon = g.save && g.save.meta && g.save.meta.moon;
     __game.press('pause'); __step(2);
-    // Start a fresh run and verify the purchased vitality applies.
+    // Start a fresh run via the hub and verify the purchased vitality applies.
     const newIdx = g.titleItems.findIndex((i) => i.id === 'new');
-    g.titleCursor = newIdx; __game.press('confirm'); __step(2);
+    g.titleCursor = newIdx; __game.press('confirm'); __step(3);
+    const hubScene = g.scene;
+    const h = g.hub; const gate = g.HUB_STATIONS.find((x) => x.id === 'gate');
+    h.x = gate.x; h.y = gate.y + 10; __step(1);
+    __game.press('confirm'); __step(30);
     if (g.dialogue) { g.finishDialogue(); __step(3); }
-    return { items: g.titleItems.map((i) => i.id), save: Boolean(g.save), opened, vit, moon, moonAfter, savedMoon, hp: g.player && g.player.hp, maxHp: g.player && g.player.maxHp, runScene: g.scene };
+    return { items, moon, moonAfter, savedMoon, opened, vit, pendingAfter, hubScene, save: Boolean(g.save), hp: g.player && g.player.hp, maxHp: g.player && g.player.maxHp, runScene: g.scene };
   });
-  assert('ending returns to title with Moon shards and Mirror purchases persist into the next run', s.opened === 'mirror' && s.vit === 1 && s.moonAfter === s.moon - 40 && s.savedMoon === s.moonAfter && s.maxHp === 9 && s.hp === 9 && s.runScene === 'play', JSON.stringify(s));
+  assert('ending dismissal clears endingPending; Mirror purchase persists and next run starts via hub with maxHp 9', !s.items.includes('continue') && s.pendingAfter === false && s.opened === 'mirror' && s.vit === 1 && s.moonAfter === s.moon - 40 && s.savedMoon === s.moonAfter && s.hubScene === 'hub' && s.maxHp === 9 && s.hp === 9 && s.runScene === 'play', JSON.stringify(s));
 
   // 10. Clean review shots for every region and boss (direct stage setup, banner cleared)
   await E(() => { __game.newGame(); __game.game.finishDialogue(); });
@@ -1259,8 +1409,8 @@ try {
   await E(() => {
     const g = __game.game;
     for (const e of g.enemies) { e.dead = true; } g.enemies.length = 0; g.texts.length = 0; g.slashes.length = 0;
-    const p = g.player; p.x = 300; p.y = 302; p.face = 1; p.aimX = 1; p.aimY = 0; p.state = 'idle'; p.stateT = 0; p.comboT = 0; p.vx = 0; p.vy = 0;
-    const e = __game.debug.spawnEnemy('kasa', 380, 300); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 99; e.maxHp = 99; e.shieldDown = 5;
+    const p = g.player; p.x = 300; p.y = 252; p.face = 1; p.aimX = 1; p.aimY = 0; p.state = 'idle'; p.stateT = 0; p.comboT = 0; p.vx = 0; p.vy = 0;
+    const e = __game.debug.spawnEnemy('kasa', 384, 250); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 99; e.maxHp = 99; e.shieldDown = 5;
     __game.hold('heavy', true); __step(16); __game.release(); __step(11);
   });
   await shot('action-cleave');

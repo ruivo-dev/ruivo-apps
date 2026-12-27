@@ -27,8 +27,8 @@ const FLARE_GRAVITY = 0.45;
 const FLARE_PITCH = 0.22;
 
 const TRICK_TIME = 0.55; // seconds per barrel roll
-const TRICK_BONUS = 9; // speed gained on a clean trick
-const TRICK_WINDOW = 0.28; // max seconds between taps
+const TRICK_QUEUE_MS = 900; // buffered trick press survives until the active trick ends
+const TRICK_WINDOW = 0.35; // max seconds between taps
 
 export class Input {
   constructor() {
@@ -51,7 +51,10 @@ export class Input {
     this.btnFlarePad = false;
     this.padPitch = 0;
     this.padRoll = 0;
+    this.padPause = false;
     this._padPrev = [];
+    this._padStartPrev = false;
+    this._btnTapAt = { roll: -Infinity, flip: -Infinity };
 
     addEventListener("keydown", (e) => {
       if (!e.repeat) this.#keyDown(e.code);
@@ -68,6 +71,11 @@ export class Input {
     else if (code === "ArrowRight" || code === "KeyD") this.#tap("right", -1, now);
     else if (code === "ArrowUp" || code === "KeyW") this.#tapFlip("up", now);
     else if (code === "ArrowDown" || code === "KeyS") this.#tapFlip("down", now);
+    // Single-key tricks: Q/E barrel rolls, Z/C front/back flips.
+    else if (code === "KeyQ") this.trick = 1;
+    else if (code === "KeyE") this.trick = -1;
+    else if (code === "KeyZ") this.flip = -1;
+    else if (code === "KeyC") this.flip = 1;
   }
 
   // Double-tap up/down queues a back/front flip.
@@ -146,8 +154,27 @@ export class Input {
     };
     bind(tuck, () => { this.btnTuck = true; }, () => { this.btnTuck = false; });
     bind(flare, () => { this.btnFlare = true; }, () => { this.btnFlare = false; });
-    bind(roll, () => { this.trick = 1; });
-    bind(flip, () => { this.flip = 1; });
+    // Tap = left roll / backflip; double-tap = right roll / frontflip.
+    bind(roll, () => {
+      const now = performance.now();
+      if (now - this._btnTapAt.roll < TRICK_WINDOW * 1000) {
+        this.trick = -1;
+        this._btnTapAt.roll = -Infinity;
+      } else {
+        this.trick = 1;
+        this._btnTapAt.roll = now;
+      }
+    });
+    bind(flip, () => {
+      const now = performance.now();
+      if (now - this._btnTapAt.flip < TRICK_WINDOW * 1000) {
+        this.flip = -1;
+        this._btnTapAt.flip = -Infinity;
+      } else {
+        this.flip = 1;
+        this._btnTapAt.flip = now;
+      }
+    });
   }
 
   // Standard-mapping gamepad: left stick / d-pad steer + pitch, hold A to
@@ -186,6 +213,9 @@ export class Input {
     if (edge(5)) this.trick = -1; // RB: barrel roll right
     if (edge(3)) this.flip = 1; // Y: backflip
     if (edge(2)) this.flip = -1; // X: frontflip
+    const startHeld = held(9);
+    if (startHeld && !this._padStartPrev) this.padPause = true;
+    this._padStartPrev = startHeld;
     this._padPrev = (pad.buttons || []).map((b) => !!b && (b.pressed || (b.value ?? 0) > 0.5));
   }
 
@@ -233,6 +263,9 @@ export class Player {
     this.surgeActive = 0;
     this.surgeFired = false;
     this._trickTime = 0;
+    this._queuedTrick = null;
+    this._queuedLife = 0;
+    this.trickRecover = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
     this._buffetRoll = 0;
@@ -281,11 +314,14 @@ export class Player {
     this.surgeActive = 0;
     this.surgeFired = false;
     this._trickTime = 0;
+    this._queuedTrick = null;
+    this._queuedLife = 0;
+    this.trickRecover = 0;
     this._buffetTime = 0;
     this._buffetPitch = 0;
     this._buffetRoll = 0;
     this._windT = 0;
-    if (this.input) this.input.trick = 0;
+    if (this.input) { this.input.trick = 0; this.input.flip = 0; }
     this.#applyOrientation();
   }
 
@@ -343,15 +379,25 @@ export class Player {
     }
     const inp = this.input;
 
+    this.trickRecover = Math.max(0, this.trickRecover - dt);
+    if (this._queuedTrick) {
+      this._queuedLife -= dt * 1000;
+      if (this._queuedLife <= 0) this._queuedTrick = null;
+    }
     if (inp.trick) {
       const dir = inp.trick;
       inp.trick = 0;
-      if (!this.trickActive) this.#startTrick(dir, "roll");
+      this.#queueOrStartTrick(dir, "roll");
     }
     if (inp.flip) {
       const dir = inp.flip;
       inp.flip = 0;
-      if (!this.trickActive) this.#startTrick(dir, "flip");
+      this.#queueOrStartTrick(dir, "flip");
+    }
+    if (!this.trickActive && this._queuedTrick) {
+      const q = this._queuedTrick;
+      this._queuedTrick = null;
+      this.#startTrick(q.dir, q.type);
     }
     this.#updateTrick(dt);
 
@@ -396,7 +442,8 @@ export class Player {
     let grav = 1;
     if (this.tuck) { drag *= TUCK_DRAG; grav *= TUCK_GRAVITY; }
     if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
-    if (this.trickActive) drag *= 0.75; // brief speed bonus window
+    if (this.trickActive) drag *= 0.9; // slight streamlining only
+    if (this.trickRecover > 0) drag *= 1.12; // coming out of a trick costs a little energy
     this.speed += (gravityAlong * grav - drag * this.speed * this.speed) * dt;
     const cap = (this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED) + (this.skim || 0) * 16 + (this.surgeActive > 0 ? 26 : 0);
     this.speed = THREE.MathUtils.clamp(this.speed, MIN_SPEED, cap);
@@ -413,6 +460,19 @@ export class Player {
     const dir = this._dir.copy(this.forward);
     if (this.stall > 0) {
       dir.y -= this.stall * 1.1;
+      dir.normalize();
+    }
+    // Tricks are flown, not posed: rolls sideslip the path, flips arc it.
+    // Backflips climb slightly and bleed speed; frontflips dip and gain it.
+    if (this.trickActive) {
+      const u = Math.min(1, this._trickTime / (TRICK_TIME * this.mod.trick));
+      const k = Math.sin(u * Math.PI);
+      if (this.trickType === "flip") {
+        dir.y += this.trickDir * 0.2 * k;
+        this.speed = Math.max(MIN_SPEED, this.speed - this.trickDir * 2.4 * k * dt);
+      } else {
+        dir.x -= this.trickDir * 0.15 * k;
+      }
       dir.normalize();
     }
 
@@ -473,13 +533,23 @@ export class Player {
     if (this.pos.z < (this.world.finishZ ?? COURSE.finishZ)) this.finished = true;
   }
 
+  #queueOrStartTrick(dir, type = "roll") {
+    if (this.trickActive) {
+      // Buffer one input across the active trick instead of dropping it.
+      this._queuedTrick = { dir, type };
+      this._queuedLife = TRICK_QUEUE_MS;
+    } else {
+      this.#startTrick(dir, type);
+    }
+  }
+
   #startTrick(dir, type = "roll") {
     this.trickActive = true;
     this.trickType = type;
     this.trickDir = dir;
     this.trickAngle = 0;
     this._trickTime = 0;
-    this.speed += TRICK_BONUS; // the per-frame clamp applies the real cap
+    this.trickRecover = 0;
   }
 
   #updateTrick(dt) {
@@ -495,6 +565,7 @@ export class Player {
       this.trickActive = false;
       this.trickAngle = 0;
       this.trickDir = 0;
+      this.trickRecover = 0.85; // brief handling/energy recovery after every trick
     }
   }
 

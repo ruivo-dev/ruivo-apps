@@ -125,6 +125,24 @@ try {
   check("run starts flying", run.state === "flying" && run.alive);
   check("descent has an avalanche and rings", run.avalanche && run.rings > 0, `${run.rings} rings`);
 
+  // ---- onboarding / controls discoverability
+  const onboarding = await page.evaluate(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    await frame();
+    const sr = window.__summitRush;
+    const legend = document.getElementById("controls-legend")?.textContent || "";
+    const desc = document.getElementById("mode-desc")?.textContent || "";
+    const onboard = document.getElementById("onboard");
+    const visible = !!onboard && !onboard.classList.contains("hidden");
+    document.getElementById("btn-onboard-ok")?.click();
+    await frame();
+    return { legend, desc, visible, dismissed: onboard?.classList.contains("hidden"), pressed: document.querySelector('.mode-btn[data-mode="descent"]')?.getAttribute("aria-pressed"), bootHidden: document.getElementById("boot")?.classList.contains("hidden") };
+  });
+  check("controls legend, mode description and first-run card exist",
+    onboarding.legend.includes("Space") && onboarding.legend.includes("Q/E") && onboarding.legend.includes("Gamepad") &&
+      onboarding.desc.length > 20 && onboarding.visible && onboarding.dismissed && onboarding.pressed === "true" && onboarding.bootHidden,
+    `${onboarding.desc.slice(0, 40)} | onboard ${onboarding.visible} -> ${onboarding.dismissed}`);
+
   // ---- rings and ring lines (teleport through the first five)
   const lines = await page.evaluate(async () => {
     const sr = window.__summitRush;
@@ -647,6 +665,258 @@ try {
     `stick pitch ${controls.stick.pitch} roll ${controls.stick.roll}, tuck ${controls.padTuck}, trick ${controls.padTrick}`,
   );
 
+  // ---- Phase 1: true pause, instant quit, input buffering, economy/records
+  const pauseTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="race"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 8; i++) await frame();
+    // Hide the first-run card if it is still up from an earlier start.
+    document.getElementById("btn-onboard-ok")?.click();
+    const rival = sr.racers[0];
+    const before = { runTime: sr.runTime, z: sr.player.pos.z, rivalZ: rival.z, paused: sr.hud.paused };
+    sr.hud.requestPause();
+    await new Promise((r) => setTimeout(r, 900));
+    const during = { runTime: sr.runTime, z: sr.player.pos.z, rivalZ: rival.z, paused: sr.hud.paused };
+    sr.hud.resume();
+    for (let i = 0; i < 6; i++) await frame();
+    const after = { runTime: sr.runTime, z: sr.player.pos.z, paused: sr.hud.paused };
+    return { before, during, after };
+  });
+  check("pause freezes timers, player and rivals",
+    pauseTest.before.paused === false && pauseTest.during.paused === true &&
+      pauseTest.during.runTime === pauseTest.before.runTime &&
+      pauseTest.during.z === pauseTest.before.z && pauseTest.during.rivalZ === pauseTest.before.rivalZ &&
+      pauseTest.after.paused === false && pauseTest.after.runTime > pauseTest.during.runTime,
+    `t ${pauseTest.before.runTime.toFixed(2)}->${pauseTest.during.runTime.toFixed(2)}->${pauseTest.after.runTime.toFixed(2)}, rival dz ${(pauseTest.during.rivalZ - pauseTest.before.rivalZ).toFixed(2)}`);
+
+  const quitTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    window.__quitMarker = 424242;
+    sr.hud.requestPause();
+    await frame();
+    document.getElementById("btn-quit")?.click();
+    for (let i = 0; i < 6; i++) await frame();
+    return {
+      state: sr.state,
+      marker: window.__quitMarker,
+      startVisible: !document.getElementById("start")?.classList.contains("hidden"),
+      hudHidden: document.getElementById("hud")?.classList.contains("hidden"),
+      paused: sr.hud.paused,
+    };
+  });
+  check("quit returns to the menu without reloading",
+    quitTest.state === "menu" && quitTest.marker === 424242 && quitTest.startVisible && quitTest.hudHidden && !quitTest.paused,
+    JSON.stringify(quitTest));
+
+  const trickTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const p = sr.player;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    document.getElementById("btn-onboard-ok")?.click();
+    // Grab a little altitude so path coupling doesn't hit the ground.
+    p.pos.y = sr.heightAt(p.pos.x, p.pos.z) + 260;
+    const speedBefore = p.speed;
+    sr.input.trick = 1;
+    await frame();
+    await frame();
+    const first = { active: p.trickActive, dir: p.trickDir, speedGain: p.speed - speedBefore };
+    // Queue the opposite roll while the first is still running.
+    sr.input.trick = -1;
+    let sawQueued = false;
+    for (let i = 0; i < 90; i++) {
+      await frame();
+      if (p.trickActive && p.trickDir === -1) { sawQueued = true; break; }
+    }
+    for (let i = 0; i < 90 && p.trickActive; i++) await frame();
+    await frame();
+    const flash = document.getElementById("ring-flash").textContent;
+    return { first, sawQueued, flash, bestTrick: sr.bestTrick.name, tricks: sr.tricks, recover: p.trickRecover };
+  });
+  const trickSpeedGain = trickTest.first.speedGain;
+  check("trick inputs buffer and chain into combos",
+    trickTest.first.active && trickTest.first.dir === 1 && trickSpeedGain < 4 &&
+      trickTest.sawQueued && trickTest.tricks >= 2 &&
+      /Double|Corkscrew|Rodeo|Misty|Bio/.test(trickTest.bestTrick) && trickTest.recover > 0,
+    `speedGain ${trickSpeedGain.toFixed(1)}, queued ${trickTest.sawQueued}, tricks ${trickTest.tricks}, best "${trickTest.bestTrick}"`);
+
+  const zenTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="zen"]').click();
+    sr.profile.selectedMap = "peak";
+    const beforeXp = sr.profile.xp;
+    const beforeBest = JSON.stringify(sr.profile.bestByMap);
+    const beforeSecrets = JSON.stringify(sr.profile.secrets);
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    sr.player.pos.z -= 400; // get some distance on the board
+    for (let i = 0; i < 3; i++) await frame();
+    sr.endRun(false);
+    return {
+      xpDelta: sr.profile.xp - beforeXp,
+      bestSame: JSON.stringify(sr.profile.bestByMap) === beforeBest,
+      secretsSame: JSON.stringify(sr.profile.secrets) === beforeSecrets,
+      personal: document.getElementById("over-personal")?.textContent,
+      medal: document.getElementById("over-medal")?.textContent,
+      highlights: [...document.querySelectorAll("#over-highlights span")].map((s) => s.textContent),
+    };
+  });
+  check("zen runs are practice only: no XP, records or medals",
+    zenTest.xpDelta === 0 && zenTest.bestSame && zenTest.secretsSame &&
+      zenTest.personal === "Practice run — not recorded" && /Practice mode/.test(zenTest.medal),
+    `xp +${zenTest.xpDelta}, personal "${zenTest.personal}", medal "${zenTest.medal}"`);
+
+  const crashSummary = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    sr.player.pos.z -= 350;
+    for (let i = 0; i < 3; i++) await frame();
+    sr.player.alive = false;
+    sr.player.crashedInto = "rock";
+    sr.endRun(false);
+    return {
+      gradeHidden: document.getElementById("over-grade-row")?.classList.contains("hidden"),
+      personalHidden: document.getElementById("over-personal")?.classList.contains("hidden"),
+      personalText: document.getElementById("over-personal")?.textContent,
+      highlights: [...document.querySelectorAll("#over-highlights span")].map((s) => s.textContent),
+      medal: document.getElementById("over-medal")?.textContent,
+    };
+  });
+  check("crash summary is a DNF, not a landing grade or personal best",
+    crashSummary.gradeHidden && crashSummary.personalHidden &&
+      !crashSummary.highlights.some((t) => /landing/i.test(t)) && !/New personal best/.test(crashSummary.personalText || ""),
+    JSON.stringify({ hidden: crashSummary.personalHidden, medal: crashSummary.medal }));
+
+  const dailyTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    // Daily must force standard rules even when Zen is selected in the menu.
+    document.querySelector('.mode-btn[data-mode="zen"]').click();
+    sr.quitToMenu();
+    await frame();
+    const beforeBest = JSON.stringify(sr.profile.bestByMap);
+    const ghostBefore = localStorage.getItem("summit-rush-ghosts") || "";
+    document.getElementById("btn-daily")?.click();
+    await frame();
+    for (let i = 0; i < 5; i++) await frame();
+    const dailyRun = { state: sr.state, mode: sr.runMode, zen: sr.player.zen, map: sr.map.id };
+    sr.player.pos.z -= 500;
+    for (let i = 0; i < 3; i++) await frame();
+    sr.endRun(false);
+    return {
+      dailyRun,
+      bestSame: JSON.stringify(sr.profile.bestByMap) === beforeBest,
+      ghostSame: (localStorage.getItem("summit-rush-ghosts") || "") === ghostBefore,
+      dailyBest: sr.profile.daily?.best || 0,
+      dailyDate: sr.profile.daily?.date || "",
+      history: (sr.profile.daily?.history || []).length,
+      eyebrow: document.getElementById("over-eyebrow")?.textContent,
+    };
+  });
+  check("daily runs use standard rules and their own record book",
+    dailyTest.dailyRun.state === "flying" && dailyTest.dailyRun.mode === "descent" && dailyTest.dailyRun.zen === false &&
+      dailyTest.bestSame && dailyTest.ghostSame && dailyTest.dailyBest > 0 && dailyTest.dailyDate && dailyTest.history >= 1 &&
+      dailyTest.eyebrow.startsWith("Daily"),
+    `${JSON.stringify(dailyTest.dailyRun)}, best ${dailyTest.dailyBest}, "${dailyTest.eyebrow}"`);
+
+  const unlockTest = await page.evaluate(async () => {
+    const { grantRun, defaultProfile } = await import(`${location.origin}/summit-rush/src/profile.js`);
+    const p = defaultProfile();
+    const res = grantRun(p, { mapId: "peak", rings: 5, distance: 500, score: 500, finished: true, casual: false });
+    return { hasRaven: res.profile.unlockedCharacters.includes("raven"), unlocked: res.unlocked.map((u) => u.name) };
+  });
+  check("run-condition unlocks fire (Raven: 5 rings in a run)", unlockTest.hasRaven, unlockTest.unlocked.join(","));
+
+  // ---- Phase 2: distinct map profiles, corridor hazards, race tuning
+  const phase2 = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="race"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    document.getElementById("btn-onboard-ok")?.click();
+    const peak = {
+      rotors: sr.world.rotors.length,
+      onLine: sr.world.rotors.filter((r) => Math.abs(r.x - sr.world.ringPathX(r.z)) < 110).length,
+      drift: sr.world.rings.filter((r) => r.drift).length,
+      firstRadius: sr.world.rings[0]?.radius ?? 0,
+      x: +sr.centerX(-3000).toFixed(1),
+      rivalSpeed: +sr.racers[0].speed.toFixed(2),
+      lookAhead: sr.chase.hasLookAhead,
+    };
+    // Draft directly behind the pacesetter.
+    const r0 = sr.racers[0];
+    const p = sr.player;
+    p.alive = true;
+    p.crashedInto = null;
+    p.pos.set(r0.x, r0.y, r0.z + 30);
+    p.speed = 50;
+    await frame();
+    await frame();
+    const draft = p.draft;
+    // Different valley shapes and drift gates on other maps.
+    sr.profile.selectedMap = "glacier";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    const glacier = { drift: sr.world.rings.filter((r) => r.drift).length, x: +sr.centerX(-3000).toFixed(1) };
+    sr.profile.selectedMap = "redhorn";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    const redhorn = { drift: sr.world.rings.filter((r) => r.drift).length, x: +sr.centerX(-3000).toFixed(1) };
+    sr.endRun(false);
+    return { peak, draft, glacier, redhorn };
+  });
+  check("each mountain has its own valley profile",
+    phase2.peak.x !== phase2.glacier.x && phase2.glacier.x !== phase2.redhorn.x && phase2.peak.x !== phase2.redhorn.x,
+    `centerX(-3000): peak ${phase2.peak.x}, glacier ${phase2.glacier.x}, redhorn ${phase2.redhorn.x}`);
+  check("rotors and drifting gates sit on every corridor; first gates are generous",
+    phase2.peak.onLine >= Math.ceil(phase2.peak.rotors / 2) && phase2.peak.drift >= 1 &&
+      phase2.glacier.drift >= 1 && phase2.redhorn.drift >= 1 && phase2.peak.firstRadius > 15,
+    `${phase2.peak.onLine}/${phase2.peak.rotors} rotors on line, drift peak ${phase2.peak.drift} glacier ${phase2.glacier.drift} redhorn ${phase2.redhorn.drift}, first radius ${phase2.peak.firstRadius.toFixed(1)}`);
+  check("race pace, drafting and camera look-ahead are tuned",
+    Math.abs(phase2.peak.rivalSpeed - 59.2) < 0.1 && phase2.draft > 0.2 && phase2.peak.lookAhead === true,
+    `pace ${phase2.peak.rivalSpeed} m/s, draft ${phase2.draft.toFixed(2)}, lookAhead ${phase2.peak.lookAhead}`);
+
+  // ---- Phase 3: landmarks, map completion card, no 2x ping-pong
+  const phase3 = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    sr.quitToMenu();
+    await frame();
+    sr.profile.secrets.peak = ["secret-0"];
+    document.querySelector('#pick-map .card[data-id="glacier"]')?.click();
+    await frame();
+    document.querySelector('#pick-map .card[data-id="peak"]')?.click();
+    await frame();
+    const completion = document.querySelector('#pick-map .card[data-id="peak"] .map-completion')?.textContent || "";
+    sr.profile.selectedMap = "glassfall";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    const glass = sr.world.landmarks.some((l) => l.kind === "glassCrown");
+    sr.profile.selectedMap = "glacier";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    const glacier = sr.world.landmarks.some((l) => l.kind === "iceBore");
+    sr.endRun(false);
+    return { completion, glass, glacier };
+  });
+  check("map cards show completion; city and glacier have landmarks",
+    phase3.completion.includes("Secrets 1/4") && phase3.glass && phase3.glacier,
+    `"${phase3.completion}", glassCrown ${phase3.glass}, iceBore ${phase3.glacier}`);
+
   // ---- adaptive resolution resilience + sharper quality ladder
   const quality = await page.evaluate(async () => {
     const mod = await import(`${location.origin}/summit-rush/src/quality.js`);
@@ -668,12 +938,21 @@ try {
     // Sustained fast frames climb back up after the cooldown.
     for (let i = 0; i < 24; i++) a.sample(12, 6000 + i * 12);
     const afterFast = { ratio: a.ratio, raises: a.raises };
+    // A top step that fails is blacklisted: no 1.5 <-> 2.0 pumping.
+    const b = new A({ steps: [1, 1.5, 2], startIndex: 2, window: 24, trimSlow: 0, dropCooldown: 100, raiseCooldown: 100 });
+    b.onChange = () => {};
+    for (let i = 0; i < 24; i++) b.sample(24, 1000 + i * 24);
+    const blocked = { afterDrop: b.ratio };
+    for (let i = 0; i < 48; i++) b.sample(12, 3000 + i * 12);
+    blocked.afterFast = b.ratio;
+    blocked.raises = b.raises;
     const sr = window.__summitRush;
     return {
       afterHold,
       afterTrim,
       afterSlow,
       afterFast,
+      blocked,
       steps: sr.quality.steps,
       ratio: sr.quality.ratio,
       startIndex: sr.quality.index,
@@ -686,8 +965,9 @@ try {
     quality.afterHold.ratio === 1 && quality.afterHold.drops === 0 &&
       quality.afterTrim.ratio === 1 && quality.afterTrim.drops === 0 &&
       quality.afterSlow.ratio === 0.75 && quality.afterSlow.drops === 1 &&
-      quality.afterFast.ratio === 1 && quality.afterFast.raises === 1,
-    `hold ${quality.afterHold.ratio}, trim ${quality.afterTrim.ratio}, slow ${quality.afterSlow.ratio}, fast ${quality.afterFast.ratio}`,
+      quality.afterFast.ratio === 1 && quality.afterFast.raises === 1 &&
+      quality.blocked.afterDrop === 1.5 && quality.blocked.afterFast === 1.5 && quality.blocked.raises === 0,
+    `hold ${quality.afterHold.ratio}, trim ${quality.afterTrim.ratio}, slow ${quality.afterSlow.ratio}, fast ${quality.afterFast.ratio}, top ${quality.blocked.afterDrop}->${quality.blocked.afterFast}`,
   );
   check(
     "quality ladder adds sharper steps and drops redundant default MSAA",

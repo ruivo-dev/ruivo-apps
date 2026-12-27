@@ -81,13 +81,15 @@ export function getSprites() {
   const anim = {};
   anim.hina_sakura = mapAnim(hinaRaw.sakura);
   anim.hina_ink = mapAnim(hinaRaw.ink);
-  // Reuse the full-looking thief keys in render: alias atk3/heavy/cleave to atk1.
   const thief = mapAnim(hinaRaw.thief);
-  thief.atk3 = thief.atk1;
-  thief.heavy = thief.atk1;
-  thief.cleave = thief.atk1;
-  thief.dashatk = thief.atk1;
-  thief.parry = thief.cast;
+  if (!thief.atk3) thief.atk3 = thief.atk1;
+  if (!thief.heavy) thief.heavy = thief.atk1;
+  if (!thief.cleave) thief.cleave = thief.atk1;
+  if (!thief.dashatk) thief.dashatk = thief.atk1;
+  if (!thief.parry) thief.parry = thief.cast;
+  if (!thief.flip) thief.flip = thief.cast;
+  if (!thief.hurt) thief.hurt = thief.idle;
+  if (!thief.dash) thief.dash = thief.run;
   anim.thief = thief;
   anim.chochin = mapAnim(yokaiRaw.chochin);
   anim.kasa = mapAnim(yokaiRaw.kasa);

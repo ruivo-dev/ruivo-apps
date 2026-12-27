@@ -200,8 +200,8 @@ export const UPGRADES = [
     icon: "♥",
     rarity: "epic",
     max: 2,
-    tag: "Pearls",
-    desc: "+1 pearl now, and +1 more after every stage clear.",
+    tag: "Boss",
+    desc: "+1 pearl now, and every boss clear pays +1 extra pearl.",
     apply: (m) => { m.cometHeal += 1; },
   },
 ];

@@ -463,3 +463,79 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   `drawShadow` 3-band contact; boss scales `.90/.86/1.02` + thief halo/pool;
   `drawGates` outline/glow/ellipse; map/route/HUD layout fixes.
 - **QA**: 86 checks.
+
+
+## 6.6 Resonance layer (ending atomicity, dot foxfire, bespoke thief, produced audio)
+
+- **Ending**: final `settleClear` pays +80 Moon, clears++, resets run fields,
+  sets `progress.endingPending=true`, saves; `showEnding` only switches scene
+  and clears the flag. `hasActiveRun` recognizes endingPending (Continue
+  resumes ending via `loadGame`, which clears the flag and writes save;
+  legacy `clearedStage===5` saves pay once). `retryStage` routes endingPending
+  to `showEnding`.
+- **Combat correctness**: `addZone.dot`; `updateZones` passes `dot:true` for
+  foxfire (single pool replaced per dash, r26/dur3/dmg 4+2*lvl); damageEnemy/
+  damageBoss short-circuit feel/poise/text for dot; `spawnEnemy.staggerImmune`
+  (1.8 s, ticked in updateEnemy) blocks poise application; `spawnWave` sets
+  `e.eliteKey`; killEnemy grants +4 Moon only if not in `progress.eliteClaims`;
+  updateRings hit-tests ellipse `hypot(dx,(dy-8)/.62)`; boss dash telegraph
+  widths 86/86/76; MIRRORED range `dist<=46+p.r`; boss markT 1.1; thief P1
+  sequence includes rain; boss slowT removed.
+- **Art pipeline**: `THIEF_IMG`/`registerThiefPose` in hina.js; THIEF_ART in
+  main.js (base/slash/cast/dash); `buildGeneratedHeroSet('thief')` maps those
+  onto the shared strip builder without recolor; HERO_ART adds followSlam/
+  followCleave/followSweep/followLunge and strips use them for post frames.
+- **Audio**: `assets/music/{title,shrine,bamboo,sanctum,boss,boss_p2,ending}.wav`
+  generated offline (16 kHz 16-bit mono); `Audio.ensure` builds sampleBus,
+  convolver reverb IR, ambience noise loop; `startSampleMusic` fetches/
+  decodes (`loadMusicBuffer`), crossfades (`stopSampleMusic`), preloads all;
+  `setTrack` swaps buffers; `pump` falls back to synth only when no buffer.
+- **UI/onboarding**: tutorialT waits for stageIntro and sets tutorialDone;
+  Kiku portrait procedural; draft name fit cw-8; enemy hp bar kind offsets;
+  gate prompt ENTER; QA 92 checks.
+
+
+## 6.7 Hall layer (walkable hub, weapons, idempotent ending)
+
+- **Hub**: game state `hub {x,y,face,moving,runT,near,msg}`, `hubTalkIdx`,
+  `HUB_STATIONS` (gate 320,132 r56; mirror 140,196 r52; arsenal 238,146 r46;
+  kiku 500,196 r52). `newGame` resets run (preserving meta), saves and calls
+  `enterHub` (scene='hub', audio 'title'). `tick` routes scene hub to
+  `updateHub(dt)`: WASD movement/clamps, nearest station, confirm actions
+  (`gate`→`startRunFromHub`, `mirror`→overlay, `arsenal`→cycle meta.weapon +
+  message, `kiku`→rotating tip), pause→goTitle. `drawFrame` draws `drawHub`
+  (+ mirror overlay). `startRunFromHub` opens cold_open first time else
+  startStage(0).
+- **Weapons**: `WEAPONS` table (`katana/fan/odachi`) with dmg/reach/kb/
+  lunge/move multipliers; `defaultMeta.weapon` normalized; `startAttack`
+  clones def with scaled dmg/range/kb/lunge; idle/dash-exit speed multiplies
+  `weapon.move`.
+- **Ending**: `endingPending` + `endingPaid` persisted; final settleClear
+  pays/reset/sets both; showEnding keeps pending; loadGame resumes ending
+  without paying (legacy pays once); `updateEnding` confirm clears both and
+  writes clean save before goTitle.
+- **Combat fixes**: MIRRORED condition adds `dist<=46+p.r`; ring band
+  `width/2+4`; staggerEnemy/Bell set/respect staggerImmune (35% duration
+  during immunity); eliteClaims not reset in killPlayer/retryRun; dealHit
+  dot skips mark/stagger multipliers; gate confirm commits; progress.
+  tutorialDone persisted; title mirror sub shows clears.
+- **QA**: 95 checks.
+
+
+## 6.8 Grounded layer (per-stage floors, gate staging, hub art)
+
+- **Floors**: `art.js` exports `FLOOR_MAX`, mutable `FLOOR`, `STAGE_FLOORS`
+  (shrine/shrineBoss/bamboo/bambooBoss/sanctum/sanctumBoss), `setStageFloor`,
+  `inStageFloor`, `clampToStageFloor` (rect unions + ellipses). game.js calls
+  `setStageFloor(game.bgId)` in startStage/resume, sets hub/ending to
+  `sanctumBoss`, resets on title. `clampFloor`, wave `spawnEnemy` and hub
+  movement use it. Five wave spawn positions moved onto painted floor.
+- **Gates**: drawGates rewritten with detailed torii geometry, rope/shide,
+  lantern glows, portal shaft, reward medallion, dynamic label plate.
+- **Map**: drawMapOverlay draws 3 act bands before connectors.
+- **Hub art**: drawHub stations detailed (torii, standing mirror, 3-weapon
+  rack with weapon glow, seated fox Kiku + ofuda); kikuPortrait redrawn via
+  Pen; dialogue portrait draws 52×52 inside frame; removed
+  assets/kiku-portrait.png and its loader constant.
+- **Title/ending**: drawTitle pulse/mist; drawEnding mended-mirror disc.
+- **Version**: footer v6.8 · GROUNDED, ART_VERSION 68. QA 95 checks.
