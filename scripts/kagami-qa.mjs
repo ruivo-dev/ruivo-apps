@@ -562,7 +562,29 @@ try {
       __step(1);
       if (b.lastMove === 'RETURN STROKE') { returnSeen = true; returnTel = g.telegraphs.find((t) => t.width === 52) || null; }
     }
-    out.returnStroke = { fanLines, returnSeen, tracked: Boolean(returnTel && returnTel.trackSrc) };
+    let retDir = null, retX = 0, retY = 0, retLocked = false, retProj = null;
+    if (returnTel) {
+      retX = returnTel.x; retY = returnTel.y;
+      const beforeProj = new Set(g.projectiles);
+      for (let i = 0; i < 70 && !retProj; i++) {
+        // Once the tell locks, step sideways: the shot must still follow the lane.
+        if (i === 14) { p.x = 180; p.y = 190; }
+        if (g.telegraphs.includes(returnTel)) {
+          retLocked = Boolean(returnTel.locked);
+          if (retLocked) retDir = { ax: returnTel.ax, ay: returnTel.ay };
+        }
+        __step(1);
+        retProj = g.projectiles.find((pr) => pr.kind === 'wave' && !beforeProj.has(pr)) || null;
+      }
+    }
+    let retErr = { ang: 99, perp: 99, along: 99 };
+    if (retProj && retDir) {
+      const vx = retProj.x - retX, vy = retProj.y - retY;
+      const ang = Math.atan2(retProj.vy, retProj.vx), want = Math.atan2(retDir.ay, retDir.ax);
+      let da = Math.abs(ang - want); if (da > Math.PI) da = Math.PI * 2 - da;
+      retErr = { ang: +da.toFixed(3), perp: +Math.abs(vx * -retDir.ay + vy * retDir.ax).toFixed(2), along: +(vx * retDir.ax + vy * retDir.ay).toFixed(1) };
+    }
+    out.returnStroke = { fanLines, returnSeen, tracked: Boolean(returnTel && returnTel.trackSrc), locked: retLocked, err: retErr, seen: Boolean(retProj) };
 
     // D. Bell Widow P2 toss leaves a delayed BELL ECHO at the locked spot.
     ({ g, p, b } = setup(1, 1));
@@ -591,7 +613,7 @@ try {
   });
   assert('Bell Widow wind-ups track then lock before release', bossMoves.trackLock.hasTrack && bossMoves.trackLock.trackedLeft && bossMoves.trackLock.locked && bossMoves.trackLock.lockStable, JSON.stringify(bossMoves.trackLock));
   assert('Bell Widow P2 swing queues SECOND CUT, parrying the first cancels it', bossMoves.secondCut.secondSeen && bossMoves.secondCut.hasTel && bossMoves.secondCut.arc > 2 && bossMoves.parryCancel.pressed && bossMoves.parryCancel.parried && !bossMoves.parryCancel.secondAfterParry, JSON.stringify({ second: bossMoves.secondCut, parry: bossMoves.parryCancel }));
-  assert('Ink Crane feathers carry velocity-matched line tells and P2 sweep adds RETURN STROKE', bossMoves.feathers.lines === 5 && bossMoves.feathers.proj >= 5 && bossMoves.feathers.laneErr < 0.03 && bossMoves.returnStroke.fanLines === 3 && bossMoves.returnStroke.returnSeen && bossMoves.returnStroke.tracked, JSON.stringify({ f: bossMoves.feathers, r: bossMoves.returnStroke }));
+  assert('Ink Crane feathers carry velocity-matched line tells and P2 RETURN STROKE fires down its locked lane', bossMoves.feathers.lines === 5 && bossMoves.feathers.proj >= 5 && bossMoves.feathers.laneErr < 0.03 && bossMoves.returnStroke.fanLines === 3 && bossMoves.returnStroke.returnSeen && bossMoves.returnStroke.tracked && bossMoves.returnStroke.locked && bossMoves.returnStroke.seen && bossMoves.returnStroke.err.ang < 0.03 && bossMoves.returnStroke.err.perp < 1.5, JSON.stringify({ f: bossMoves.feathers, r: bossMoves.returnStroke }));
   assert('Bell Widow P2 toss leaves a delayed BELL ECHO at the locked spot', bossMoves.bellEcho.echoSeen && bossMoves.bellEcho.hasTel, JSON.stringify(bossMoves.bellEcho));
   assert('Mirror Thief P2 TWIN CUT is two sequential telegraphed cuts', bossMoves.twin.firstLine && bossMoves.twin.secondLine && bossMoves.twin.twinTick >= 0 && bossMoves.twin.secondTick > bossMoves.twin.twinTick && bossMoves.twin.gap >= 20, JSON.stringify(bossMoves.twin));
 
@@ -783,12 +805,23 @@ try {
       const e = __game.debug.spawnEnemy('chochin', x, y); e.rise = 0; e.state = 'chase'; e.cd = 0.01; e.t = 0;
     }
     g.player.x = 200; g.player.y = 260; g.player.inv = 999;
-    let maxRangedWind = 0;
-    for (let i = 0; i < 180; i++) {
+    let maxRangedWind = 0, volleys = 0, maxStrikeFrames = 0;
+    const prevState = new Map(), strikeRun = new Map();
+    for (let i = 0; i < 480; i++) {
       __step(1);
       const n = g.enemies.filter((e) => !e.dead && e.def.ranged && e.state === 'windup').length;
       if (n > maxRangedWind) maxRangedWind = n;
+      for (const e of g.enemies) {
+        if (e.dead) continue;
+        const key = e.x + ':' + e.y;
+        if (prevState.get(key) !== 'windup' && e.state === 'windup') volleys++;
+        prevState.set(key, e.state);
+        if (e.state === 'strike') { strikeRun.set(key, (strikeRun.get(key) || 0) + 1); maxStrikeFrames = Math.max(maxStrikeFrames, strikeRun.get(key)); }
+        else strikeRun.set(key, 0);
+      }
     }
+    // Clear lethal projectiles before the next probe; keep the test keeper alive.
+    g.projectiles.length = 0; g.player.inv = 999;
     // Probe: enemy projectile telegraph starts where the projectile spawns.
     __game.startStage(0); __step(2);
     g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.projectiles.length = 0;
@@ -815,15 +848,34 @@ try {
     __game.press('down'); __step(1);
     __game.press('confirm'); __step(4);
     const afterRestart = { hp: g.player.hp, overlay: g.overlay, scene: g.scene };
-    return { hand, parry: { r2: resR2, r0: resR0 }, bad: bad.slice(0, 8), maxRangedWind, probe, ov0, afterRestart, clearReward: 80, maxDeathReward: 12 + 4 * 5 };
+    return { hand, parry: { r2: resR2, r0: resR0 }, bad: bad.slice(0, 8), maxRangedWind, volleys, maxStrikeFrames, probe, ov0, afterRestart, clearReward: 80, maxDeathReward: 12 + 4 * 5 };
   });
   assert('Opening Hand grants one active skill on a fresh stage 1', judge.hand.skills.length === 1 && judge.hand.lv[judge.hand.skills[0]] === 1, JSON.stringify(judge.hand));
   assert('Mirror Eye extends the real parry window to 0.20s at rank 2', judge.parry.r2 === 'parry' && judge.parry.r0 === 'hit', JSON.stringify(judge.parry));
   assert('every skill / mirror / dialogue glyph exists in the pixel font', judge.bad.length === 0, JSON.stringify(judge.bad));
-  assert('ranged foes take turns (one ranged windup at a time)', judge.maxRangedWind === 1, String(judge.maxRangedWind));
+  assert('ranged foes take turns, fire repeated volleys and never freeze in strike', judge.maxRangedWind === 1 && judge.volleys >= 4 && judge.maxStrikeFrames <= 12, JSON.stringify({ wind: judge.maxRangedWind, volleys: judge.volleys, strikeFrames: judge.maxStrikeFrames }));
   assert('enemy projectile telegraph origin matches its spawn along the lane', Boolean(judge.probe) && judge.probe.along > -1 && judge.probe.along < 12 && judge.probe.perp < 1.5, JSON.stringify(judge.probe));
   assert('pause -> Restart Fight keeps current HP (no free heal)', judge.ov0 === 'pause' && judge.afterRestart.scene === 'play' && judge.afterRestart.overlay === null && judge.afterRestart.hp === 3, JSON.stringify(judge.afterRestart));
   assert('clearing the game pays strictly more Moon than any death bank', judge.clearReward > judge.maxDeathReward, JSON.stringify({ clear: judge.clearReward, death: judge.maxDeathReward }));
+
+  // 3l. 6.3.1: damage persists through reload (no browser-refresh full heal)
+  const dmgSave = await E(() => {
+    const g = __game.game;
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0;
+    const p = g.player; p.hp = 4; p.inv = 0; p.shield = 0;
+    __game.debug.damagePlayer(1, p.x + 20, p.y, {});
+    return { hp: p.hp, savedHp: g.save && g.save.hp, progressHp: g.progress.hp };
+  });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  const dmgAfter = await E(() => {
+    const g = __game.game;
+    const items = g.titleItems.map((i) => i.id);
+    __game.press('confirm'); __step(3);
+    return { items, scene: g.scene, stage: g.stageIndex, hp: g.player && g.player.hp, savedHp: g.save && g.save.hp };
+  });
+  assert('reload mid-stage keeps damaged HP (no free full heal from refresh)', dmgSave.hp === 3 && dmgSave.savedHp === 3 && dmgAfter.items[0] === 'continue' && dmgAfter.scene === 'play' && dmgAfter.stage === 0 && dmgAfter.hp === 3, JSON.stringify({ before: dmgSave, after: dmgAfter }));
 
   const heroCut = await E(async () => {
     const load = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res(null); im.src = src; });
@@ -846,16 +898,16 @@ try {
   });
   assert('clearing the arena opens a 3-card skill draft', s.scene === 'draft' && s.draft && s.draft.length === 3, JSON.stringify(s));
   await shot('draft');
-  const draftSave = await E(() => { const g = __game.game; return { choices: g.draft.choices.map((c) => c.id), stage: g.stageIndex, saved: Boolean(g.save && g.save.pendingDraft) }; });
+  const draftSave = await E(() => { const g = __game.game; return { choices: g.draft.choices.map((c) => c.id), stage: g.stageIndex, saved: Boolean(g.save && g.save.pendingDraft), hp: g.player.hp, savedHp: g.save && g.save.hp }; });
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
   s = await E(() => {
     const g = __game.game;
     const items = g.titleItems.map((i) => i.id);
     __game.press('confirm'); __step(3);
-    return { items, scene: g.scene, choices: g.draft && g.draft.choices.map((c) => c.id), stage: g.stageIndex, hp: g.player && g.player.hp };
+    return { items, scene: g.scene, choices: g.draft && g.draft.choices.map((c) => c.id), stage: g.stageIndex, hp: g.player && g.player.hp, healedStage: g.progress.healedStage };
   });
-  assert('reload during a draft resumes the same draft with Continue and no replayed chamber', draftSave.saved && s.items[0] === 'continue' && s.scene === 'draft' && s.stage === draftSave.stage && s.choices.join(',') === draftSave.choices.join(','), JSON.stringify({ saved: draftSave, resumed: s }));
+  assert('reload during a draft resumes the same draft, once-only heal and no replayed chamber', draftSave.saved && draftSave.hp === 6 && draftSave.savedHp === 6 && s.items[0] === 'continue' && s.scene === 'draft' && s.stage === draftSave.stage && s.hp === 6 && s.healedStage === 0 && s.choices.join(',') === draftSave.choices.join(','), JSON.stringify({ saved: draftSave, resumed: s }));
   s = await E(() => {
     const g = __game.game;
     const picked = g.draft.choices[0].id;
