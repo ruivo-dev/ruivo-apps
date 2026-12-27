@@ -131,7 +131,7 @@ Useful QA flags: `--stage N`, `--anomaly ID`, `--drops N`, `--smart`,
 `--fast`, `--mobile`, `--flow-only`, `--daily`, `--gate`, `--win`, `--reroll`,
 `--hot` (fever HUD at x3+), `--boss` (three-phase boss mechanics),
 `--progress` (world chooser, souvenirs, House Rules, Daily rule/calendar),
-`--ux` (settings, tutorial, Esc/focus behavior), `--fun` (Pip wager + Mab bat). Screenshots land in `/tmp/opencode/cometfall-qa`.
+`--ux` (settings, tutorial, Esc/focus behavior), `--fun` (Pip wager, Mab bat, 1/2/3-lane drop plans). Screenshots land in `/tmp/opencode/cometfall-qa`.
 
 ## Backlog
 

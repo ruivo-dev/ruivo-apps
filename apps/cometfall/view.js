@@ -12,8 +12,8 @@
  * impact rings, flash.
  */
 
-import { BOARD, PEG_COLORS } from "./constants.js";
-import { createHud, hudMetrics } from "./hud.js";
+import { BOARD, PEG_COLORS, GRAVITY } from "./constants.js";
+import { createHud, hudMetrics, drawText } from "./hud.js";
 import { drawTitleScene } from "./titlescene.js";
 
 // World box the camera fits: the board plus the frame, launcher and drain.
@@ -1201,9 +1201,15 @@ export function createView(canvas, { bloom = true } = {}) {
 
   let aim = 0;
   let aiming = true;
+  let dropLanes = [{ dx: 0, vx: 0, vy: -1.6 }];
   function setTrajectory(on) { trajectory = Boolean(on); }
   function setAim(x) { aim = x; }
   function setAiming(on) { aiming = on; }
+  function setDropPlan(lanes) {
+    dropLanes = Array.isArray(lanes) && lanes.length
+      ? lanes.map((l) => ({ dx: l.dx ?? 0, vx: l.vx ?? 0, vy: l.vy ?? -1.6 }))
+      : [{ dx: 0, vx: 0, vy: -1.6 }];
+  }
 
   function drawLauncher() {
     const x = Math.round(artX(aim));
@@ -1227,10 +1233,15 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.fillStyle = rgba(0xfff0b0, 0.95);
       ctx.fillRect(x + Math.round(dx * (ring + 2)) - 1, y + Math.round(dy * (ring + 2)) - 1, 3, 3);
     }
-    // The next pearl, waiting in the cradle.
+    // The next pearl(s), waiting in the cradle: one, a pair, or a fan of three.
     const pr = Math.max(3, Math.round(0.27 * scale));
-    const sp = bubbleSprite(pr, mix(skin, 0xffffff, 0.25), null);
-    ctx.drawImage(sp.canvas, x - pr - 1, y - pr - 1);
+    const count = dropLanes.length;
+    const ps = count > 1 ? Math.max(3, Math.round(pr * 0.62)) : pr;
+    const sp = bubbleSprite(ps, mix(skin, 0xffffff, 0.25), null);
+    const offs = count === 3
+      ? [-Math.round(pr * 0.9), 0, Math.round(pr * 0.9)]
+      : count === 2 ? [-Math.round(pr * 0.55), Math.round(pr * 0.55)] : [0];
+    for (const dx of offs) ctx.drawImage(sp.canvas, x + dx - ps - 1, y - ps - 1);
     // A bold chevron pointing down into the table.
     const cy2 = y + ring + 4;
     ctx.fillStyle = rgba(0xffe28a, 0.92);
@@ -1241,46 +1252,110 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.fillRect(x, cy2 + 4, 1, 1);
   }
 
+  /** Trace one lane's ballistic path to its first peg and a reflected bounce hint. */
+  function traceLane(lane) {
+    const R = 0.27;
+    const dt = 1 / 60;
+    let x = aim + lane.dx;
+    let y = BOARD.spawnY;
+    let vx = lane.vx;
+    let vy = lane.vy;
+    const points = [];
+    let hit = null;
+    const pegs = pegList.filter((p) => p.alive && p.y <= BOARD.spawnY - 0.3);
+    for (let i = 0; i < 220; i += 1) {
+      vy += GRAVITY * dt;
+      x += vx * dt;
+      y += vy * dt;
+      if (x < BOARD.minX + R) { x = BOARD.minX + R; vx = -vx * 0.56; }
+      else if (x > BOARD.maxX - R) { x = BOARD.maxX - R; vx = -vx * 0.56; }
+      let found = null;
+      for (const peg of pegs) {
+        const dx = x - peg.x;
+        const dy = y - peg.y;
+        const rr = peg.r + R;
+        if (dx * dx + dy * dy < rr * rr) { found = { peg, dx, dy, rr }; break; }
+      }
+      if (found) {
+        const d = Math.hypot(found.dx, found.dy) || 0.0001;
+        const nx = found.dx / d;
+        const ny = found.dy / d;
+        const hx = found.peg.x + nx * found.rr;
+        const hy = found.peg.y + ny * found.rr;
+        const vn = vx * nx + vy * ny;
+        const e = 0.88;
+        let bvx = vx - (1 + e) * vn * nx + nx * 0.85;
+        let bvy = vy - (1 + e) * vn * ny + ny * 0.85;
+        let bx = hx + nx * 0.02;
+        let by = hy + ny * 0.02;
+        const bounce = [];
+        for (let j = 0; j < 24; j += 1) {
+          bvy += GRAVITY * dt;
+          bx += bvx * dt;
+          by += bvy * dt;
+          if (bx < BOARD.minX + R || bx > BOARD.maxX - R || by < BOARD.minY + 0.1) break;
+          if (j % 2 === 0) bounce.push({ x: bx, y: by });
+        }
+        hit = { x: hx, y: hy, bounce };
+        break;
+      }
+      if (i % 2 === 0) points.push({ x, y });
+      if (y < BOARD.minY + 0.1) break;
+    }
+    return { points, hit };
+  }
+
   function drawTrajectory() {
     if (!trajectory || !aiming) return;
-    let hitY = BOARD.minY + 0.3;
-    let hitPeg = null;
-    const R = 0.27 + 0.02;
-    for (const peg of pegList) {
-      if (!peg.alive || peg.y > BOARD.spawnY - 0.3) continue;
-      if (Math.abs(peg.x - aim) > peg.r + R) continue;
-      const yHit = peg.y + Math.sqrt(Math.max(0, (peg.r + R) ** 2 - (peg.x - aim) ** 2));
-      if (yHit < hitY) { hitY = yHit; hitPeg = peg; }
-    }
-    const sx = Math.round(artX(aim));
-    const sy = Math.round(artY(BOARD.spawnY - 0.35));
-    const ey = Math.round(artY(hitY));
+    const lanes = dropLanes;
+    const multi = lanes.length > 1;
+    const colors = [0x8ff5ff, 0xffcf4a, 0xff7ab0];
     ctx.save();
-    ctx.fillStyle = rgba(0x8ff5ff, trajectory ? 0.55 : 0.35);
-    for (let y = sy; y < ey; y += 5) ctx.fillRect(sx, y, 1, 2);
-    if (hitPeg) {
-      const hx = Math.round(artX(hitPeg.x));
-      const hy = Math.round(artY(hitY));
-      ctx.fillStyle = rgba(0xfff3c8, 0.8);
-      ctx.fillRect(hx - 2, hy, 5, 1);
-      ctx.fillRect(hx, hy - 2, 1, 5);
-      // First-bounce hint: reflect the falling direction off the peg normal.
-      const nx = (aim - hitPeg.x) / (hitPeg.r + R);
-      const ny = (hitY - hitPeg.y) / (hitPeg.r + R);
-      const dot = -ny; // incoming direction (0,-1) . (nx,ny)
-      let rx = -2 * dot * nx;
-      let ry = -1 - 2 * dot * ny;
-      const len = Math.max(0.01, Math.hypot(rx, ry));
-      rx /= len; ry /= len;
-      ctx.fillStyle = rgba(0x8ff5ff, 0.32);
-      for (let i = 1; i <= 16; i += 1) {
-        if (i % 2 === 0) continue;
-        const wx = aim + rx * (i / 16) * 2.2;
-        const wy = hitY + ry * (i / 16) * 2.2;
-        if (wx < BOARD.minX || wx > BOARD.maxX || wy < BOARD.minY) continue;
-        ctx.fillRect(Math.round(artX(wx)), Math.round(artY(wy)), 2, 1);
+    lanes.forEach((lane, i) => {
+      const color = multi ? colors[i % colors.length] : 0x8ff5ff;
+      const { points, hit } = traceLane(lane);
+      ctx.fillStyle = rgba(color, multi ? 0.78 : 0.55);
+      for (const p of points) {
+        ctx.fillRect(Math.round(artX(p.x)), Math.round(artY(p.y)), multi ? 2 : 1, 2);
       }
-    }
+      if (hit) {
+        const hx = Math.round(artX(hit.x));
+        const hy = Math.round(artY(hit.y));
+        ctx.fillStyle = rgba(0x1d0a10, 0.7);
+        ctx.fillRect(hx - 3, hy - 1, 7, 3);
+        ctx.fillRect(hx - 1, hy - 3, 3, 7);
+        ctx.fillStyle = rgba(color, 0.95);
+        ctx.fillRect(hx - 2, hy, 5, 1);
+        ctx.fillRect(hx, hy - 2, 1, 5);
+        ctx.fillStyle = rgba(color, 0.36);
+        for (const p of hit.bounce) {
+          ctx.fillRect(Math.round(artX(p.x)), Math.round(artY(p.y)), 1, 1);
+        }
+      }
+    });
+    ctx.restore();
+  }
+
+  /** X2 / X3 badge beside the launcher so the next drop count is unmissable. */
+  function drawDropBadge() {
+    const count = dropLanes.length;
+    if (count < 2 || !aiming) return;
+    const sx = Math.round(artX(aim));
+    const sy = Math.round(artY(BOARD.spawnY + 0.42));
+    const ring = Math.max(4, Math.round(0.34 * scale));
+    const bw = 19;
+    const bh = 13;
+    const bx = Math.round(aim >= 0 ? sx - ring - 4 - bw : sx + ring + 4);
+    const by = sy - Math.round(bh / 2);
+    ctx.save();
+    ctx.fillStyle = rgba(0x140810, 0.92);
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = rgba(0xffcf4a, 0.95);
+    ctx.fillRect(bx, by, bw, 1);
+    ctx.fillRect(bx, by + bh - 1, bw, 1);
+    ctx.fillRect(bx, by, 1, bh);
+    ctx.fillRect(bx + bw - 1, by, 1, bh);
+    drawText(ctx, `X${count}`, bx + 4, by + 3, { color: "#ffe9a8", shadow: "#5a1c28" });
     ctx.restore();
   }
 
@@ -1596,6 +1671,7 @@ export function createView(canvas, { bloom = true } = {}) {
     drawLauncher();
     drawAimArc();
     drawTrajectory();
+    drawDropBadge();
     drawNpcs();
     setBalls(balls ?? []);
     drawParticles();
@@ -1656,7 +1732,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
   return {
     setStage, syncPegs, setBalls, trail, burst, ring, coinShower, shake, punch, flash,
-    setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose,
+    setAim, setAiming, setDropPlan, setGate, aimFromScreen, project, resize, render, dispose,
     setBloom, setPixel, setReducedMotion, setShakeScale, setTrajectory, setSkin, setFever,
     setHUD, popup, setHudVisible, setTitleMode,
   };
