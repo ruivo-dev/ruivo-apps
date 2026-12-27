@@ -3,6 +3,15 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.5.1 — Safe boot follow-up (2026-12-27)
+
+- **Removed top-level await** from main.js (SyntaxError on older Safari/
+  WebViews) and **stopped blocking boot on image downloads**: game starts
+  immediately with procedural art and streams generated art in background,
+  refreshing caches when loaded (per-image 8s timeout). Slow PNGs delayed 4s:
+  playable title at 1.2s. Watchdog raised to 10s.
+- QA 111/111; footer `v7.5.1 · SAFE`.
+
 ## KAGAMI 7.5.0 — Safe (2026-12-27)
 
 - **Boot watchdog** (from 7.4.1): loading card, error/rejection/timeout

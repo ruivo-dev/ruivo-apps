@@ -43,3 +43,17 @@
 - QA 111/111, 0 errors; `?noart` clean; footer `v7.5 · SAFE`.
 - If a player still sees a non-loading screen, they now get an explicit error
   and reload button instead of a black canvas.
+
+## 7.5.1 boot reliability follow-up
+- **Removed top-level `await` from `main.js`** (required Safari 15+/modern
+  browsers; caused a module SyntaxError → "KAGAMI COULD NOT START" on older
+  browsers/WebViews). The game now boots synchronously with procedural pixel
+  art and streams generated images in the background, hot-swapping sprites
+  and backgrounds (`resetSprites` + `refreshArtCaches`) when loaded.
+- **Per-image 8 s timeout** and non-blocking image load: slow/blocked CDN
+  requests can no longer hang startup; with all PNGs delayed 4 s the title
+  was playable at 1.2 s and generated art swapped in when ready.
+- Watchdog timeout raised 6 s → 10 s; boot card hides as soon as gameplay is
+  ready.
+- QA waits on `__ART_LOADED` for deterministic art checks; QA 111/111;
+  `?noart` clean; footer `v7.5.1 · SAFE`.

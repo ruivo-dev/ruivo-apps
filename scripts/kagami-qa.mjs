@@ -76,7 +76,7 @@ const fastStage = () => page.evaluate(() => {
 });
 const boot = async () => {
   await page.goto(`http://127.0.0.1:${PORT}/index.html?step`, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__game && window.__step && window.__ART_LOADED !== false, null, { timeout: 15000 });
   await fastStage();
   await fastStage();
 };
@@ -893,7 +893,7 @@ try {
     return { hp: p.hp, savedHp: g.save && g.save.hp, progressHp: g.progress.hp };
   });
   await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__game && window.__step && window.__ART_LOADED !== false, null, { timeout: 15000 });
   await fastStage();
   const dmgAfter = await E(() => {
     const g = __game.game;
@@ -1030,7 +1030,7 @@ try {
   assert('M/Tab opens a freezing route map and closes again', mapOv.ov === 'map' && mapOv.frozen && (await E(() => __game.game.overlay)) === null, JSON.stringify(mapOv));
   const gatesSave = await E(() => { const g = __game.game; return { choices: g.progress.pendingDraft.choices.map((c) => c.id), clearedStage: g.progress.clearedStage, hp: g.player.hp }; });
   await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__game && window.__step && window.__ART_LOADED !== false, null, { timeout: 15000 });
   await fastStage();
   s = await E(() => {
     const g = __game.game; const items = g.titleItems.map((i) => i.id);
@@ -1049,7 +1049,7 @@ try {
   await shot('draft');
   const draftSave = await E(() => { const g = __game.game; return { choices: g.draft.choices.map((c) => c.id), stage: g.stageIndex, saved: Boolean(g.save && g.save.pendingDraft), hp: g.player.hp, savedHp: g.save && g.save.hp }; });
   await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__game && window.__step && window.__ART_LOADED !== false, null, { timeout: 15000 });
   await fastStage();
   s = await E(() => {
     const g = __game.game;
@@ -1102,7 +1102,7 @@ try {
 
   // 7. Reload mid-run -> Continue resumes the saved stage with build intact
   await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__game && window.__step && window.__ART_LOADED !== false, null, { timeout: 15000 });
   await fastStage();
   s = await E(() => {
     const g = __game.game; const items = g.titleItems.map((i) => i.id);
@@ -1195,7 +1195,7 @@ try {
   assert('elite Chochin fans 4 lanes, gate dwell uses the drawn ellipse, press-frame dash grants i-frames', p0.eliteLines === 4 && p0.noDwellOutside && p0.dashFrame.state === 'dash' && p0.dashFrame.hp === 8, JSON.stringify({ lines: p0.eliteLines, noDwell: p0.noDwellOutside, dash: p0.dashFrame }));
   assert('final boss clear pays +80 Moon & clears once immediately and persists endingPending (run reset)', p0.finalState.endingPending === true && p0.finalState.saved && p0.finalState.stage === 0 && p0.finalState.skills === 0 && p0.finalState.hp === null && p0.finalState.moonGain === 80 && p0.finalState.clearGain === 1 && p0.finalState.saveMoon >= 80, JSON.stringify(p0.finalState));
   await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__game && window.__step && window.__ART_LOADED !== false, null, { timeout: 15000 });
   await fastStage();
   s = await E(() => {
     const g = __game.game; const items = g.titleItems.map((i) => i.id); const moon0 = g.save && g.save.meta && g.save.meta.moon;
@@ -1212,7 +1212,7 @@ try {
   await E(() => { const g = __game.game; __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; });
   await E(() => { localStorage.clear(); });
   await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__game && window.__step && window.__ART_LOADED !== false, null, { timeout: 15000 });
   await fastStage();
   await fastStage();
 
@@ -1597,7 +1597,7 @@ try {
   await shot('ending');
   // Reload during the ending card: resumes ending, does not double-pay, no Continue after dismissal.
   await page.reload({ waitUntil: 'load' });
-  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  await page.waitForFunction(() => window.__game && window.__step && window.__ART_LOADED !== false, null, { timeout: 15000 });
   await fastStage();
   s = await E(() => {
     const g = __game.game;

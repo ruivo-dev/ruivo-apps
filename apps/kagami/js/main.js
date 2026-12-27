@@ -5,7 +5,8 @@ import {
   W, H, createInput, createLoop, Audio, loadSettings, writeSettings,
 } from './core.js';
 import { createGame } from './game.js';
-import { drawFrame } from './render.js';
+import { drawFrame, refreshArtCaches } from './render.js';
+import { resetSprites } from './sprites.js';
 import { registerGeneratedBackground } from './art.js';
 import { registerHeroPose, registerThiefPose } from './hina.js';
 import { registerYokaiPose } from './enemies-art.js';
@@ -61,13 +62,16 @@ const THIEF_ART = {
   cast: './assets/thief-cast.png',
   dash: './assets/thief-dash.png',
 };
-const ART_VERSION = '75';
+const ART_VERSION = '751';
 
 function loadImage(src) {
   return new Promise((resolve) => {
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; clearTimeout(t); resolve(v); } };
+    const t = setTimeout(() => finish(null), 8000);
+    img.onload = () => finish(img);
+    img.onerror = () => finish(null);
     img.src = `${src}?v=${ART_VERSION}`;
   });
 }
@@ -96,7 +100,15 @@ function loadGeneratedArt() {
   // Use the crisp procedural fox-mask Kiku portrait (Pen pixel art) instead of the blurry raster.
   return Promise.all([...bgJobs, ...heroJobs, ...thiefJobs, ...yokaiJobs, ...bossJobs]);
 }
-if (!params.has('noart')) await loadGeneratedArt();
+// Start with procedural pixel art immediately (no top-level await, no network
+// dependency); generated images stream in and hot-swap when ready.
+window.__ART_LOADED = params.has('noart');
+if (!params.has('noart')) {
+  loadGeneratedArt().then(() => {
+    try { resetSprites(); refreshArtCaches(); } catch (e) { /* keep procedural art */ }
+    window.__ART_LOADED = true;
+  }).catch(() => { window.__ART_LOADED = true; });
+}
 
 const canvas = document.getElementById('view');
 const ctx = canvas && canvas.getContext('2d');

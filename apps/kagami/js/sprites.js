@@ -71,6 +71,7 @@ export function getDissolve(spr) {
 }
 
 let cached = null;
+export function resetSprites() { cached = null; }
 
 export function getSprites() {
   if (cached) return cached;

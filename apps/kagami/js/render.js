@@ -236,7 +236,7 @@ function panel(ctx, x, y, w, h, opts = {}) {
 // drop/duplicate pixel rows every frame; instead each frame is resampled once
 // with smoothing to its final size and then drawn 1:1 (flip is a whole-pixel
 // mirror), so the silhouette stays stable.
-const scaledCache = new WeakMap();
+let scaledCache = new WeakMap();
 const palRGB = PAL_LIST.map((hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]);
 const nearestPal = new Map();
 function crispPalette(r, g, b) {
@@ -2150,7 +2150,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.5  ·  SAFE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.5.1  ·  SAFE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -3001,6 +3001,8 @@ function drawPlay(ctx, game) {
   if (game.overlay === 'dead') drawDead(ctx, game);
   if (game.overlay === 'map') drawMapOverlay(ctx, game);
 }
+
+export function refreshArtCaches() { SP = null; scaledCache = new WeakMap(); }
 
 export function drawFrame(ctx, game) {
   ctx.imageSmoothingEnabled = false;
