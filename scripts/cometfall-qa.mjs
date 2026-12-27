@@ -42,6 +42,7 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--hot") opts.hot = true;
   else if (args[i] === "--boss") opts.boss = true;
   else if (args[i] === "--progress") opts.progress = true;
+  else if (args[i] === "--ux") opts.ux = true;
   else if (args[i] === "--pad") opts.pad = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
@@ -297,6 +298,59 @@ if (opts.stage) {
     console.log(JSON.stringify({ pad: { before, left, mode } }, null, 2));
     if (!(left < before)) errors.push("gamepad stick did not aim");
     if (mode !== "drop") errors.push("gamepad A did not drop");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
+  if (opts.ux) {
+    // Phase 5: title settings, Esc/focus behavior, tutorial beats and 44px targets.
+    const ux = await page.evaluate(async () => {
+      const cf = window.cometfall; const g = cf.game; const s = cf.save; const doc = document;
+      const out = {};
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      doc.getElementById("settings-btn").click();
+      out.settingsOpen = doc.getElementById("settings-screen").classList.contains("open");
+      out.controls = ["set-motion", "set-shake", "set-bloom", "set-pixel", "set-trajectory", "set-all-popups", "set-music", "set-sfx", "set-test-btn"].every((id) => Boolean(doc.getElementById(id)));
+      const music = doc.getElementById("set-music");
+      music.value = "40";
+      music.dispatchEvent(new Event("input", { bubbles: true }));
+      const shake = doc.getElementById("set-shake");
+      shake.checked = false;
+      shake.dispatchEvent(new Event("change", { bubbles: true }));
+      out.persisted = { music: s.settings.musicVolume, shake: s.settings.shake };
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      out.settingsClosed = !doc.getElementById("settings-screen").classList.contains("open");
+      doc.getElementById("how-btn").click();
+      const how = doc.getElementById("how-screen");
+      out.howOpen = how.classList.contains("open");
+      out.howPlaques = how.querySelectorAll(".how-list li").length;
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      out.howClosed = !how.classList.contains("open");
+      g.startRun();
+      out.tutStart = doc.getElementById("tutorial").textContent;
+      g.aim(-1);
+      out.tutAim = doc.getElementById("tutorial").textContent;
+      g.drop();
+      g.nudge();
+      out.tutDone = Boolean(s.tutorialDone) && doc.getElementById("tutorial").classList.contains("hidden");
+      g.debugOver();
+      await sleep(350);
+      out.overOpen = doc.getElementById("over-screen").classList.contains("open");
+      out.overFocus = doc.activeElement?.id ?? "";
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      out.overClosed = !doc.getElementById("over-screen").classList.contains("open");
+      const box = doc.getElementById("scene").getBoundingClientRect();
+      out.touch = { width: Math.round(box.width) };
+      return out;
+    });
+    console.log(JSON.stringify({ ux }, null, 2));
+    if (!ux.settingsOpen || !ux.controls) errors.push("settings screen missing controls");
+    if (ux.persisted.music !== 0.4 || ux.persisted.shake !== false) errors.push("settings did not persist");
+    if (!ux.settingsClosed) errors.push("Escape did not close settings");
+    if (!ux.howOpen || !ux.howClosed || ux.howPlaques < 8) errors.push("how-to Escape or completeness failed");
+    if (!/1\/3/.test(ux.tutStart) || !/2\/3/.test(ux.tutAim) || !ux.tutDone) errors.push("tutorial beats failed");
+    if (!ux.overOpen || ux.overFocus !== "retry-btn" || !ux.overClosed) errors.push("game-over focus/Escape failed");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();

@@ -685,6 +685,18 @@ exploits and loop bugs.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.33.0 — 2026-12-27
+
+- Phase 5: controls, feel, accessibility, mobile and onboarding. Title +
+  pause Settings (volume sliders, motion, shake, bloom, pixel, aim preview,
+  every-hit score, test SFX); 8-plaque How to Play; 3-beat tutorial; Esc
+  closes modals + focus trap + game-over autofocus; live sr status; 44px
+  phone targets; phone HUD area name; neutral normal pegs; deterministic
+  anti-stuck; wider/slower gate; stale drop fast-forward; twists every
+  stage 2+.
+- 27 logic checks; UX/progress/desktop/mobile/daily/gate/win/reroll/hot/boss
+  QA pass; bot naive median 9, skilled median 11, max 23.
+
 ## Abyssfall 0.32.0 — 2026-12-27
 
 - Phase 4: meta, Daily and world picker. Chip Cage now has 8 perks and a

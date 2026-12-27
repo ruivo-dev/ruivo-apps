@@ -81,7 +81,36 @@ export function createGame({ view, ui, audio, save, onSave }) {
     houseRules: 0,
     dailyRule: null,
     bossesBroken: 0,
+    tutorialStep: 9,
+    tutorialDrops: 0,
   };
+
+  function haptic(ms = 12) {
+    try { navigator.vibrate?.(ms); } catch { /* unsupported */ }
+  }
+
+  function showTutorialStep(step) {
+    state.tutorialStep = step;
+    if (step === 0) ui.setTutorial("1/3 · Aim at a red ward (drag or A/D)");
+    else if (step === 1) ui.setTutorial("2/3 · Drop the pearl (Space, click or release)");
+    else if (step === 2) ui.setTutorial("3/3 · Press N or UPDRAFT to lift a falling pearl");
+  }
+
+  function startTutorial() {
+    if (!state.tutorial) return;
+    state.tutorialDrops = 0;
+    showTutorialStep(0);
+  }
+
+  function completeTutorial() {
+    if (!state.tutorial) return;
+    state.tutorial = false;
+    state.tutorialStep = 9;
+    save.tutorialDone = true;
+    persist();
+    ui.setTutorial("");
+    ui.toast("Tutorial done · good luck", 1800);
+  }
 
   /** Add pearls up to the bank cap; overflow converts to score. */
   function addPearls(n, silent = false) {
@@ -212,19 +241,19 @@ export function createGame({ view, ui, audio, save, onSave }) {
       applyUpgrade(state, card);
       if ((state.owned.get(card.id) ?? 0) < card.max) applyUpgrade(state, card);
     }
-    state.tutorial = save.runs === 0 && startWorld === 1;
+    state.tutorial = !save.tutorialDone && save.runs === 0 && startWorld === 1 && !daily;
     ui.setPlayChrome(true);
     ui.closeScreens();
     audio.startMusic();
     audio.setIntensity(0.15);
     startStage();
-    if (state.tutorial) ui.toast("Drag to aim · release to drop", 3600);
     if (headStart > 0) {
       const area = worldForStage(state.stageIndex);
       ui.toast(`World ${area.id} · ${area.name} · head start: ${headStart} power-ups`, 3400);
     }
     if (dailyRule) ui.toast(`Daily rule · ${dailyRule.name}: ${dailyRule.desc}`, 3600);
     else if (state.houseRules > 0) ui.toast(`House Rules ${["", "I", "II", "III"][state.houseRules]} · +${state.houseRules * 25}% chips`, 3200);
+    if (state.tutorial) startTutorial();
   }
 
   function startRun() {
@@ -275,6 +304,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function aim(x) {
     state.aimX = Math.max(BOARD.minX + 0.45, Math.min(BOARD.maxX - 0.45, x));
     if (state.mode === "aim") view.setAim(state.aimX);
+    if (state.tutorial && state.mode === "aim" && state.tutorialStep === 0) showTutorialStep(1);
   }
 
   function aimBy(dx) {
@@ -284,6 +314,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function drop() {
     if (state.mode !== "aim") return;
     state.mode = "drop";
+    if (state.tutorial) {
+      state.tutorialDrops = (state.tutorialDrops ?? 0) + 1;
+      if (state.tutorialStep <= 1) showTutorialStep(2);
+    }
     state.dropScore = state.score;
     state.dropWardBreak = false;
     state.jackpotAtDrop = state.jackpot;
@@ -316,6 +350,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (!live.length) return;
     state.nudges -= 1;
     for (const ball of live) updraft(ball, state.aimX);
+    if (state.tutorial) completeTutorial();
     // A breath of slow motion sells the save and gives the player time to aim.
     state.hitStop = Math.max(state.hitStop, 0.18);
     const lead = live[0];
@@ -587,7 +622,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function drainBall(ball) {
     const atMouth = !ball || ball.y < BOARD.minY + 0.6;
     const gap = ball ? Math.abs(ball.x - state.gateX) : Infinity;
-    const inGate = gap < 1.0;
+    const inGate = gap < 1.35;
     if (atMouth && inGate && state.gateCatches > 0) {
       state.gateCatches -= 1;
       addPearls(1, true);
@@ -607,8 +642,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (atMouth && ball) {
       // The gate is a skill target: say why a near miss did not pay.
       const spot = view.project(ball.x, BOARD.minY + 0.2);
-      if (state.gateCatches <= 0 && gap < 1.6) ui.popup("gate spent", spot.x, spot.y, "");
-      else if (gap < 2.6) ui.popup("so close", spot.x, spot.y, "");
+      if (state.gateCatches <= 0 && gap < 1.9) ui.popup("gate spent", spot.x, spot.y, "");
+      else if (gap < 2.9) ui.popup("so close", spot.x, spot.y, "");
       view.ring(ball.x, BOARD.minY + 0.1, state.gateCatches > 0 ? 0x7d8ce8 : 0x4a4f70, { size: 0.8, life: 0.4 });
       if (state.mods.secondWind && !state.secondWindUsed && !state.dropWardBreak) {
         state.secondWindUsed = true;
@@ -657,7 +692,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
     const spot = view.project(data.x, data.y);
     const cls = crit ? "crit" : peg.type === "ward" || peg.type === "warden" ? "ward" : peg.type === "crystal" ? "crystal" : "";
-    if (crit || peg.type !== "peg" || state.hitCount % 2 === 0) ui.popup(`${crit ? "CRIT " : ""}+${gain}`, spot.x, spot.y, cls);
+    if (save.settings?.allPopups || crit || peg.type !== "peg" || state.hitCount % 2 === 0) ui.popup(`${crit ? "CRIT " : ""}+${gain}`, spot.x, spot.y, cls);
     if (shielded) ui.popup("SHIELDED", spot.x, spot.y - 15, "ward");
 
     audio.peg(Math.min(1, state.combo / 32), Math.min(1, (data.speed ?? 6) / 16));
@@ -756,6 +791,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       }
     } else if (peg.type === "ward") {
       state.dropWardBreak = true;
+      haptic(18);
       audio.wardBreak();
       view.flash(0.07);
       view.shake(0.1);
@@ -766,6 +802,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       checkJackpot();
     } else if (peg.type === "warden") {
       state.dropWardBreak = true;
+      haptic(35);
       audio.wardBreak();
       view.flash(0.35, 2.5);
       view.shake(0.45);
@@ -800,6 +837,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.jackpot = 0;
     const gain = Math.round(jackpotBase(state.stageIndex) * multNow());
     state.score += gain;
+    haptic([20, 30, 40]);
     audio.jackpot();
     view.flash(0.55, 2);
     view.shake(0.45);
@@ -825,7 +863,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function updateDrop(dt) {
     const danger = state.mods.slowDrain && state.balls.some((b) => b.alive && b.nearDrain);
-    const target = state.hitStop > 0 ? 0.08 : danger ? 0.35 : 1;
+    const stale = state.balls.some((b) => b.alive && b.age > 10);
+    const target = state.hitStop > 0 ? 0.08 : danger ? 0.35 : stale ? 2.1 : 1;
     state.hitStop = Math.max(0, state.hitStop - dt);
     state.timeScale += (target - state.timeScale) * Math.min(1, dt * 14);
     state.acc += dt * state.timeScale;
@@ -861,6 +900,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       gameOver();
       return;
     }
+    if (state.tutorial && state.tutorialStep === 2 && (state.tutorialDrops ?? 0) >= 2) completeTutorial();
     const gained = state.score - state.dropScore;
     announceWin(gained);
     state.mode = "aim";
@@ -893,6 +933,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (state.mode !== "drop") return;
     state.mode = "clear";
     state.clearTimer = 1.3;
+    if (state.tutorial) completeTutorial();
     const bonus = 500 + state.stageIndex * 250 + state.comets * 80;
     state.score += bonus;
     addPearls(1, true);
@@ -1037,6 +1078,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function gameOver() {
     if (state.mode === "over") return;
+    if (state.tutorial) completeTutorial();
     state.mode = "over";
     state.balls = [];
     view.setAiming(false);
@@ -1218,7 +1260,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     checkRecord();
 
     if (state.mode === "aim" || state.mode === "drop") {
-      state.gatePhase += step * 1.05;
+      const gateSlow = state.mode === "drop" && state.balls.some((b) => b.alive && b.y < -5);
+      state.gatePhase += step * (gateSlow ? 0.55 : 1.05);
       state.gateX = Math.sin(state.gatePhase) * 3.3;
       view.setGate(state.gateX, state.gateCatches > 0);
       view.setFever(multNow() >= 3);
