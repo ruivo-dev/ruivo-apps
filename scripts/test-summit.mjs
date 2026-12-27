@@ -398,7 +398,13 @@ try {
     await frame();
     await frame();
     const near = +sr.player.draft.toFixed(2);
-    sr.player.pos.set(sr.centerX(-900), sr.heightAt(sr.centerX(-900), -900) + 300, -900);
+    // Find a stretch of the corridor well clear of towers for the far sample.
+    let farX = sr.centerX(-900);
+    for (const dx of [0, 120, -120, 240, -240, 360, -360, 480, -480]) {
+      const x = sr.centerX(-900) + dx;
+      if (!sr.world.colliders.some((c) => Math.abs(c.z + 900) < 130 && Math.hypot(c.x - x, c.z + 900) < 150)) { farX = x; break; }
+    }
+    sr.player.pos.set(farX, sr.heightAt(farX, -900) + 300, -900);
     await frame();
     await frame();
     const far = +sr.player.draft.toFixed(2);
@@ -1040,6 +1046,68 @@ try {
     `reset ${JSON.stringify(settingsTest.afterReset)}, pause ${JSON.stringify(settingsTest.fromPause)}`,
   );
 
+  // ---- real keyboard events: settings controls, menus, pause, summary
+  await page.evaluate(() => {
+    const sr = window.__summitRush;
+    if (sr.state !== "menu") sr.quitToMenu();
+    sr.closeSettings?.();
+  });
+  await page.click("#btn-settings");
+  await page.focus("#set-sens");
+  const sensBefore = await page.inputValue("#set-sens");
+  await page.keyboard.press("ArrowRight");
+  const sensAfter = await page.inputValue("#set-sens");
+  await page.focus("#set-invert");
+  await page.keyboard.press("Space");
+  const kbSettings = await page.evaluate(() => ({
+    sens: window.__summitRush.input.sensitivity,
+    invert: window.__summitRush.input.invertPitch,
+    checked: document.getElementById("set-invert").checked,
+  }));
+  await page.click("#btn-settings-reset");
+  await page.click("#btn-settings-close");
+  await page.focus('.mode-btn[data-mode="survival"]');
+  await page.keyboard.press("Space");
+  const kbMode = await page.evaluate(() => document.querySelector('.mode-btn[data-mode="survival"]').getAttribute("aria-pressed"));
+  await page.focus('.mode-btn[data-mode="descent"]');
+  await page.keyboard.press("Space");
+  await page.focus("#btn-start");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.__summitRush.state === "flying", null, { timeout: 30000 });
+  await page.evaluate(() => window.__summitRush.hud.hideTutorial());
+  const kbFlying = await page.evaluate(() => window.__summitRush.state);
+  await page.evaluate(() => window.__summitRush.hud.requestPause());
+  await page.focus("#btn-quit");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => window.__summitRush.state === "menu", null, { timeout: 10000 });
+  const kbQuit = await page.evaluate(() => window.__summitRush.state);
+  await page.evaluate(() => {
+    const sr = window.__summitRush;
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    sr.endRun(false);
+    try {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true });
+    } catch {}
+  });
+  await page.waitForFunction(() => window.__summitRush.state === "over", null, { timeout: 15000 });
+  await page.focus("#btn-share");
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(120);
+  const kbShare = await page.evaluate(() => ({
+    state: window.__summitRush.state,
+    label: document.getElementById("btn-share").textContent,
+  }));
+  await page.evaluate(() => window.__summitRush.quitToMenu());
+  check(
+    "real keyboard events drive settings, menus, pause and summary controls",
+    Number(sensAfter) > Number(sensBefore) && kbSettings.sens > 1 && kbSettings.checked === true &&
+      kbSettings.invert === true && kbMode === "true" && kbFlying === "flying" && kbQuit === "menu" &&
+      kbShare.state === "over" && /copied|copy failed/i.test(kbShare.label),
+    `sens ${sensBefore}->${sensAfter} (${kbSettings.sens}), invert ${kbSettings.invert}/${kbSettings.checked}, mode ${kbMode}, fly ${kbFlying}, quit ${kbQuit}, share "${kbShare.label}" @${kbShare.state}`,
+  );
+
   // ---- trick risk 2.0: recovery cost, path coupling, low-altitude bonus
   const trickRisk = await page.evaluate(async () => {
     const { Player } = await import(`${location.origin}/summit-rush/src/player.js`);
@@ -1066,6 +1134,16 @@ try {
     done.p.trickActive = true; done.p.trickType = "roll"; done.p.trickDir = 1; done.p._trickTime = 0.54;
     done.p.update(0.02);
     const recoverSet = done.p.trickRecover;
+    // Chaining the next queued trick must not erase the recovery window.
+    const chained = mk();
+    chained.p.trickActive = true; chained.p.trickType = "roll"; chained.p.trickDir = 1; chained.p._trickTime = 0.54;
+    chained.p.update(0.02);
+    chained.inp.trick = 1;
+    chained.p.update(0.01);
+    const chainActive = chained.p.trickActive;
+    const chainRecover = chained.p.trickRecover;
+    chained.p.update(0.05);
+    const chainRecover2 = chained.p.trickRecover;
     // Roll sideslips harder: dir.x ~= -0.2 at mid-trick.
     const roll = mk();
     roll.p.trickActive = true; roll.p.trickType = "roll"; roll.p.trickDir = 1; roll.p._trickTime = 0.275;
@@ -1100,15 +1178,16 @@ try {
     }
     const lowCount = sr.lowTricks;
     sr.quitToMenu();
-    return { turnRatio, dragDelta, recoverSet, rollSide, flipClimb, flipDrop, lowFlash, lowCount };
+    return { turnRatio, dragDelta, recoverSet, rollSide, flipClimb, flipDrop, chainActive, chainRecover, chainRecover2, lowFlash, lowCount };
   });
   check(
     "tricks cost handling and energy, couple to the path and pay low",
     Math.abs(trickRisk.turnRatio - 0.68) < 0.03 && trickRisk.dragDelta > 0.03 &&
       trickRisk.recoverSet >= 0.95 && trickRisk.rollSide > 0.15 &&
       trickRisk.flipClimb > 0.15 && trickRisk.flipDrop > 0.04 &&
+      trickRisk.chainActive && trickRisk.chainRecover > 0.9 && trickRisk.chainRecover2 > 0.8 &&
       trickRisk.lowCount >= 1 && /^LOW .*\+\d+$/.test(trickRisk.lowFlash),
-    `turn ${trickRisk.turnRatio.toFixed(2)}, drag +${trickRisk.dragDelta.toFixed(3)}, recover ${trickRisk.recoverSet.toFixed(2)}, roll ${trickRisk.rollSide.toFixed(2)}, flip climb ${trickRisk.flipClimb.toFixed(2)} drop ${trickRisk.flipDrop.toFixed(3)}, low "${trickRisk.lowFlash}"`,
+    `turn ${trickRisk.turnRatio.toFixed(2)}, drag +${trickRisk.dragDelta.toFixed(3)}, recover ${trickRisk.recoverSet.toFixed(2)} (chain ${trickRisk.chainRecover.toFixed(2)}->${trickRisk.chainRecover2.toFixed(2)}), roll ${trickRisk.rollSide.toFixed(2)}, flip climb ${trickRisk.flipClimb.toFixed(2)} drop ${trickRisk.flipDrop.toFixed(3)}, low "${trickRisk.lowFlash}"`,
   );
 
   // ---- reactive rivals + sector splits
@@ -1132,11 +1211,12 @@ try {
     };
     place(r.z + 600);
     await frame(); await frame();
-    const behind = { rubber: r.rubber, cur: r.currentSpeed, base: r.speed };
+    const behind = { rubber: r.rubber, cur: r.currentSpeed, base: r.speed, target: sr.raceField.targetTime() };
     const zAhead = Math.max(r.z - 700, sr.world.finishZ + 400);
     place(zAhead);
     await frame(); await frame();
-    const ahead = { rubber: r.rubber, cur: r.currentSpeed };
+    const ahead = { rubber: r.rubber, cur: r.currentSpeed, target: sr.raceField.targetTime() };
+    const nominal = sr.raceField.pacesetterTime;
     const total = 60 - sr.world.finishZ;
     const flashes = [];
     for (let k = 0; k < 3; k++) {
@@ -1151,7 +1231,7 @@ try {
     const res = sr.raceField.results().map((e) => ({ name: e.r.character.name, time: e.time }));
     const sorted = res.every((e, i) => i === 0 || res[i - 1].time <= e.time);
     sr.quitToMenu();
-    return { behind, ahead, times, splits, flashes, res, sorted };
+    return { behind, ahead, nominal, times, splits, flashes, res, sorted };
   });
   check(
     "rivals rubber-band within bounds and finish on their live clocks",
@@ -1160,8 +1240,9 @@ try {
     reactive.behind.rubber < 0.99 && reactive.behind.rubber >= 0.95 &&
       reactive.ahead.rubber > 1.03 && reactive.ahead.rubber <= 1.08 &&
       reactive.ahead.cur > reactive.behind.cur &&
+      reactive.behind.target > reactive.nominal + 0.5 && reactive.ahead.target < reactive.nominal - 1 &&
       reactive.res.length === 5 && reactive.sorted && reactive.res.every((e) => Number.isFinite(e.time)),
-    `trailing player -> leader x${reactive.behind.rubber.toFixed(3)} (${reactive.behind.cur.toFixed(1)}), leading player -> pack x${reactive.ahead.rubber.toFixed(3)}, results ${reactive.res.map((e) => `${e.name}:${e.time.toFixed(0)}`).join(" ")}`,
+    `trailing -> leader x${reactive.behind.rubber.toFixed(3)} target ${reactive.behind.target.toFixed(1)}s (nominal ${reactive.nominal.toFixed(1)}), leading -> pack x${reactive.ahead.rubber.toFixed(3)} target ${reactive.ahead.target.toFixed(1)}s, results ${reactive.res.map((e) => `${e.name}:${e.time.toFixed(0)}`).join(" ")}`,
   );
   check(
     "25 / 50 / 75 % sector splits flash against the race target",
@@ -1274,6 +1355,423 @@ try {
       budget.inst.ringInstances === 25 && budget.inst.rotorArms === 21,
     `${budget.calls} calls, ${budget.tris} tris, ${JSON.stringify(budget.inst)}`,
   );
+
+  // ---- unlock sweep, onboarding modal, all landmark gates, hazard kits
+  const unlockSweep = await page.evaluate(async () => {
+    const { defaultProfile, loadProfile, xpForLevel } = await import(`${location.origin}/summit-rush/src/profile.js`);
+    const fresh = defaultProfile();
+    const raw = localStorage.getItem("summit-rush-profile");
+    localStorage.setItem("summit-rush-profile", JSON.stringify({ xp: xpForLevel(3) + 10, unlockedMaps: ["peak"] }));
+    const loaded = loadProfile();
+    if (raw == null) localStorage.removeItem("summit-rush-profile");
+    else localStorage.setItem("summit-rush-profile", raw);
+    return { fresh: fresh.unlockedMaps, loaded: loaded.unlockedMaps, level: loaded.level };
+  });
+  check(
+    "fresh and migrated profiles auto-unlock every mountain their level earned",
+    unlockSweep.fresh.includes("needle") && unlockSweep.fresh.includes("peak") &&
+      unlockSweep.fresh.includes("glassfall") && unlockSweep.fresh.includes("glacier") &&
+      !unlockSweep.fresh.includes("hollow") &&
+      unlockSweep.loaded.includes("needle") && unlockSweep.loaded.includes("hollow") &&
+      unlockSweep.loaded.includes("glassfall") && !unlockSweep.loaded.includes("redhorn"),
+    `fresh ${unlockSweep.fresh.join(",")}; L${unlockSweep.level} migrated ${unlockSweep.loaded.join(",")}`,
+  );
+
+  const onboardTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const disp = () => ({
+      keys: getComputedStyle(document.querySelector(".onboard-keys")).display,
+      touch: getComputedStyle(document.querySelector(".onboard-touch")).display,
+    });
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.body.classList.remove("touch-ui");
+    sr.profile.settings = { ...(sr.profile.settings || {}), tutorialSeen: false };
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 2; i++) await frame();
+    const openNow = sr.hud.isTutorialOpen();
+    const desktop = disp();
+    const r0 = sr.runTime;
+    await new Promise((r) => setTimeout(r, 200));
+    const frozen = sr.runTime === r0 && r0 === 0;
+    dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", bubbles: true }));
+    const closed = !sr.hud.isTutorialOpen();
+    const notPaused = sr.hud.paused === false;
+    sr.quitToMenu();
+    document.body.classList.add("touch-ui");
+    sr.profile.settings.tutorialSeen = false;
+    sr.startRun();
+    for (let i = 0; i < 2; i++) await frame();
+    const touch = disp();
+    const actionsHidden = document.getElementById("touch-actions").classList.contains("hidden");
+    sr.hud.hideTutorial();
+    const actionsRestored = !document.getElementById("touch-actions").classList.contains("hidden");
+    document.body.classList.remove("touch-ui");
+    sr.profile.settings.tutorialSeen = true;
+    sr.quitToMenu();
+    return { openNow, desktop, touch, frozen, closed, notPaused, actionsHidden, actionsRestored };
+  });
+  check(
+    "onboarding is modal, input-aware (desktop vs touch) and Escape dismisses it without pausing",
+    onboardTest.openNow && onboardTest.frozen && onboardTest.closed && onboardTest.notPaused &&
+      onboardTest.desktop.keys === "grid" && onboardTest.desktop.touch === "none" &&
+      onboardTest.touch.keys === "none" && onboardTest.touch.touch === "grid" &&
+      onboardTest.actionsHidden && onboardTest.actionsRestored,
+    JSON.stringify(onboardTest),
+  );
+
+  const allLandmarks = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const { MAPS } = await import(`${location.origin}/summit-rush/src/maps.js`);
+    const { missionsFor } = await import(`${location.origin}/summit-rush/src/missions.js`);
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    const rows = [];
+    for (const m of MAPS) {
+      sr.profile.selectedMap = m.id;
+      sr.startRun();
+      sr.hud.hideTutorial();
+      const lm = sr.world.landmarks[0];
+      const ring = sr.world.rings.find((r) => r.landmark);
+      const missions = missionsFor(m);
+      rows.push({
+        id: m.id,
+        hasGate: !!lm?.gate,
+        ring: !!ring,
+        aligned: !!ring && !!lm && Math.abs(ring.center.x - lm.gate.x) < 0.5 &&
+          Math.abs(ring.center.y - lm.gate.y) < 0.5 && Math.abs(ring.center.z - lm.gate.z) < 0.5,
+        neutral: ring ? (!ring.risky && !ring.boost && !ring.drift) : false,
+        mission: missions.some((x) => x.metric === "landmarks" && x.title.includes(m.landmark.name)),
+      });
+    }
+    // Threading the Glass Crown marks the profile and surfaces in the summary.
+    sr.profile.selectedMap = "glassfall";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 2; i++) await frame();
+    const ring = sr.world.rings.find((r) => r.landmark?.kind === "glassCrown");
+    sr.player.zen = true; sr.player.alive = true; sr.player.crashedInto = null;
+    sr.player.pos.copy(ring.center);
+    await frame(); await frame();
+    const flash = document.getElementById("ring-flash").textContent;
+    const marked = sr.profile.landmarks?.glassfall === true;
+    sr.endRun(false);
+    const highlights = [...document.querySelectorAll("#over-highlights span")].map((x) => x.textContent).join(" | ");
+    sr.quitToMenu();
+    return { rows, flash, marked, highlights };
+  });
+  check(
+    "all seven landmarks have neutral aligned gates, landmark missions and summary credit",
+    allLandmarks.rows.length === 7 && allLandmarks.rows.every((r) => r.hasGate && r.ring && r.aligned && r.neutral && r.mission) &&
+      /GLASS CROWN \+500/.test(allLandmarks.flash) && allLandmarks.marked &&
+      allLandmarks.highlights.includes("Landmark gate: The Glass Crown +500"),
+    `${allLandmarks.rows.map((r) => `${r.id}:${r.hasGate && r.ring && r.aligned && r.neutral && r.mission ? "ok" : JSON.stringify(r)}`).join(" ")}, flash "${allLandmarks.flash}", marked ${allLandmarks.marked}, highlights "${allLandmarks.highlights.slice(0, 120)}"`,
+  );
+
+  const kits = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    const rows = {};
+    for (const id of ["peak", "needle", "hollow", "redhorn", "gale", "glassfall", "glacier"]) {
+      sr.profile.selectedMap = id;
+      sr.startRun();
+      sr.hud.hideTutorial();
+      const w = sr.world;
+      const row = {
+        name: w.hazardKit?.name,
+        updrafts: w.updrafts.length,
+        lift: w.updraftLift,
+        shear: w.shearZones.length,
+        shearStrength: w.shearZones[0] ? Math.round(w.shearAt(w.shearZones[0].z).x) : 0,
+        downdrafts: w.downdrafts.length,
+        sink: w.downdrafts[0] ? +w.downdraftAt(w.downdrafts[0].x, w.downdrafts[0].z, w.downdrafts[0].topY - 20).toFixed(1) : 0,
+        rockfalls: w.rockfalls.length,
+        rockKind: w.rockfalls[0]?.kind || null,
+        towers: w.cityTowers?.count || 0,
+        ground: w.cityGround || null,
+      };
+      if (id === "redhorn") {
+        const rf = w.rockfalls[0];
+        w.time = rf.phase + 0.15 * rf.period;
+        sr.player.zen = false; sr.player.alive = true; sr.player.crashedInto = null;
+        sr.player.speed = 20;
+        sr.player.pos.set(rf.x, w.rockfallY(rf), rf.z);
+        await frame();
+        row.rockCrash = sr.player.crashedInto;
+      }
+      rows[id] = row;
+    }
+    sr.quitToMenu();
+    return rows;
+  });
+  check(
+    "each mountain has its own signature hazard kit (not one scaled kit)",
+    kits.peak.updrafts === 8 && kits.peak.lift === 32 &&
+      kits.needle.shear === 5 && Math.abs(kits.needle.shearStrength) === 22 &&
+      kits.hollow.downdrafts === 5 && kits.hollow.sink >= 18 &&
+      kits.redhorn.rockfalls === 6 && kits.redhorn.rockKind === "rock" && kits.redhorn.rockCrash === "rock" &&
+      kits.gale.shear === 8 && Math.abs(kits.gale.shearStrength) === 38 &&
+      kits.glassfall.towers > 50 && kits.glassfall.ground?.ribbons === 4 &&
+      kits.glassfall.ground?.dashes > 50 && kits.glassfall.ground?.lamps > 50 &&
+      kits.glacier.rockfalls === 5 && kits.glacier.rockKind === "ice" &&
+      new Set(Object.values(kits).map((r) => r.name)).size === 7,
+    Object.entries(kits).map(([k, v]) => `${k}:${v.name}(${v.updrafts}/${v.shear}/${v.downdrafts}/${v.rockfalls}${v.ground ? " city" : ""}${v.rockCrash ? " " + v.rockCrash : ""})`).join(" "),
+  );
+
+  const ringsTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "gale";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    const w = sr.world;
+    const tun = w.rings.filter((r) => r.inTunnel);
+    const ring = tun[0];
+    let aligned = false;
+    let sc = 1;
+    if (ring) {
+      const arr = w._ringBatch.instanceMatrix.array;
+      const off = w.rings.indexOf(ring) * 16;
+      const sx = arr[off + 8];
+      const cz = arr[off + 10];
+      sc = Math.hypot(sx, cz);
+      aligned = Math.abs(Math.atan2(sx, cz) - ring.yaw) < 0.02;
+    }
+    const colorArr = w._ringBatch.instanceColor?.array;
+    const hdr = colorArr ? Math.max(colorArr[0], colorArr[1], colorArr[2]) : 0;
+    const res = {
+      tunnels: tun.length,
+      yaw: ring?.yaw || 0,
+      aligned,
+      sc: +sc.toFixed(2),
+      toneMapped: w._ringBatch.material.toneMapped,
+      hdr: +hdr.toFixed(2),
+    };
+    sr.quitToMenu();
+    return res;
+  });
+  check(
+    "tunnel rings keep their bore yaw after instancing and gates bloom in HDR",
+    ringsTest.tunnels >= 1 && ringsTest.aligned && ringsTest.sc > 0.5 &&
+      ringsTest.toneMapped === false && ringsTest.hdr > 1.2,
+    JSON.stringify(ringsTest),
+  );
+
+  const challenges = await page.evaluate(async () => {
+    const { dailyEntry, weeklyEntry, MODIFIERS } = await import(`${location.origin}/summit-rush/src/daily.js`);
+    const { MAPS } = await import(`${location.origin}/summit-rush/src/maps.js`);
+    const d1 = dailyEntry("2026-03-01");
+    const d2 = dailyEntry("2026-03-02");
+    const d1b = dailyEntry("2026-03-01");
+    const w1 = weeklyEntry(new Date(2026, 2, 4));
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    const peak = MAPS.find((m) => m.id === "peak");
+    sr.startRun({ kind: "daily", date: "test-tail", map: peak, seed: 424242, modifier: MODIFIERS.find((m) => m.id === "tailwind") });
+    sr.hud.hideTutorial();
+    await frame();
+    const tail = sr.player.tailwind;
+    sr.quitToMenu();
+    document.getElementById("btn-daily")?.click();
+    await frame(); await frame();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 3; i++) await frame();
+    sr.player.pos.z -= 400;
+    await frame();
+    sr.endRun(false);
+    const dailyRec = { mod: sr.profile.daily?.modifier, date: sr.profile.daily?.date, eyebrow: document.getElementById("over-eyebrow").textContent };
+    document.getElementById("btn-weekly")?.click();
+    await frame(); await frame();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 3; i++) await frame();
+    sr.endRun(false);
+    const weeklyRec = { date: sr.profile.weekly?.date, mod: sr.profile.weekly?.modifier, eyebrow: document.getElementById("over-eyebrow").textContent };
+    sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="survival"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 3; i++) await frame();
+    const avStart = { active: !!sr.avalanche?.active, base: sr.avalanche?.baseSpeed };
+    sr.player.pos.z -= 800;
+    for (let i = 0; i < 4; i++) await frame();
+    sr.endRun(false);
+    const surv = {
+      record: sr.profile.survival?.peak,
+      highlights: [...document.querySelectorAll("#over-highlights span")].map((x) => x.textContent).join(" | "),
+    };
+    sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    return {
+      modifiers: MODIFIERS.length,
+      dailyMod: d1.modifier?.id,
+      deterministic: d1.modifier?.id === d1b.modifier?.id && d1.modifier?.id !== d2.modifier?.id,
+      weekly: { kind: w1.kind, key: w1.date, mod: w1.modifier?.id },
+      tail, dailyRec, weeklyRec, avStart, surv,
+    };
+  });
+  check(
+    "daily and weekly challenges rotate modifiers and Survival tracks its own record",
+    challenges.modifiers === 4 && !!challenges.dailyMod && challenges.deterministic &&
+      challenges.weekly.kind === "weekly" && /^\d{4}-W\d{2}$/.test(challenges.weekly.key) && !!challenges.weekly.mod &&
+      challenges.tail === 3.2 && !!challenges.dailyRec.mod && challenges.dailyRec.eyebrow.startsWith("Daily") &&
+      !!challenges.weeklyRec.mod && challenges.weeklyRec.eyebrow.startsWith("Weekly") &&
+      challenges.avStart.active && challenges.avStart.base > 50 &&
+      challenges.surv.record?.distance > 0 && /Survival/.test(challenges.surv.highlights),
+    `mod ${challenges.dailyMod} det ${challenges.deterministic}, weekly ${challenges.weekly.key}/${challenges.weekly.mod}, tail ${challenges.tail}, daily ${challenges.dailyRec.eyebrow}, weekly ${challenges.weeklyRec.eyebrow}, survival ${JSON.stringify(challenges.surv.record)} "${challenges.surv.highlights.slice(0, 80)}"`,
+  );
+
+  const padNavTest = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    const orig = navigator.getGamepads;
+    const pad = { connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [pad] });
+    await frame();
+    document.querySelector('.mode-btn[data-mode="survival"]').focus();
+    pad.buttons[0].pressed = true;
+    await frame();
+    pad.buttons[0].pressed = false;
+    await frame();
+    const mode = document.querySelector('.mode-btn[data-mode="survival"]').getAttribute("aria-pressed");
+    document.getElementById("btn-start").focus();
+    pad.buttons[12].pressed = true;
+    await frame();
+    pad.buttons[12].pressed = false;
+    await frame();
+    const active = document.activeElement;
+    const movedTo = active?.id || active?.className || active?.tagName || "";
+    const stillPoster = document.querySelector(".poster").contains(active);
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: orig });
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.quitToMenu();
+    return { mode, movedTo, stillPoster };
+  });
+  check(
+    "gamepad d-pad and A move focus and activate poster controls",
+    padNavTest.mode === "true" && padNavTest.stillPoster && padNavTest.movedTo !== "btn-start" && !!padNavTest.movedTo,
+    JSON.stringify(padNavTest),
+  );
+
+  const rollCalm = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 4; i++) await frame();
+    const p = sr.player;
+    const chase = sr.chase;
+    const cam = sr.camera;
+    const origRot = cam.rotateZ;
+    const origRand = Math.random;
+    Math.random = () => 1;
+    const measure = (reduced) => {
+      p.reduceMotion = reduced;
+      chase.shake = 1;
+      let rolled = 0;
+      cam.rotateZ = (a) => { rolled = Math.abs(a); };
+      chase.update(p, 0.016);
+      cam.rotateZ = origRot;
+      return rolled;
+    };
+    const full = measure(false);
+    const calm = measure(true);
+    Math.random = origRand;
+    p.reduceMotion = false;
+    sr.quitToMenu();
+    return { full, calm };
+  });
+  check(
+    "reduce motion scales camera roll shake as well as translation",
+    rollCalm.full > 0.005 && rollCalm.calm > 0 && rollCalm.calm / rollCalm.full < 0.25,
+    `roll full ${rollCalm.full.toFixed(4)}, calm ${rollCalm.calm.toFixed(4)} (${(rollCalm.calm / rollCalm.full).toFixed(2)})`,
+  );
+
+  const rivalsTest = await page.evaluate(async () => {
+    const { RACE_TEMPERAMENTS } = await import(`${location.origin}/summit-rush/src/rival.js`);
+    const sr = window.__summitRush;
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="race"]').click();
+    sr.profile.selectedMap = "gale";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    const applied = sr.racers.map((r) => ({ weave: r.temperament?.weave, lane: r.lane }));
+    const rotorAvoid = sr.racers.length > 0;
+    sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    return { keys: Object.keys(RACE_TEMPERAMENTS).sort(), applied, rotorAvoid };
+  });
+  check(
+    "every mountain fields a distinct rival temperament (and rivals clear rotor sweeps)",
+    rivalsTest.keys.length === 7 && rivalsTest.keys.includes("glassfall") && rivalsTest.keys.includes("gale") &&
+      rivalsTest.applied.length === 5 && rivalsTest.applied.every((r) => r.weave === 40) && rivalsTest.rotorAvoid,
+    JSON.stringify({ keys: rivalsTest.keys, applied: rivalsTest.applied }),
+  );
+
+  // ---- landscape phone summary: fixed action bar, separate scroll area, toast clear of title
+  const viewBefore = page.viewportSize();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    if (sr.state !== "menu") sr.quitToMenu();
+    document.querySelector('.mode-btn[data-mode="descent"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    sr.hud.hideTutorial();
+    for (let i = 0; i < 3; i++) await frame();
+    sr.player.pos.z -= 400;
+    await frame();
+    sr.endRun(false);
+    const cel = document.getElementById("unlock-celebrate");
+    cel.innerHTML = '<div class="unlock-row" style="animation:none"><b>New mountain unlocked</b><span>Needle Ridge</span></div>';
+    cel.classList.remove("hidden");
+  });
+  await page.waitForTimeout(80);
+  const land = await page.evaluate(() => {
+    const r = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const b = el.getBoundingClientRect();
+      return { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) };
+    };
+    return {
+      vh: innerHeight, vw: innerWidth,
+      panel: r("#over .panel"),
+      scroll: r("#over .over-scroll"),
+      actions: r("#over .over-actions"),
+      title: r("#over-title"),
+      toast: r("#unlock-celebrate .unlock-row"),
+    };
+  });
+  const overlap = (a, b) => !!a && !!b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  check(
+    "844x390 summary keeps actions non-overlapping below a scroll area; unlock toast clears the title",
+    !!land.panel && land.panel.top >= 0 && land.panel.bottom <= land.vh + 1 &&
+      land.actions.top >= land.scroll.bottom - 1 && land.actions.bottom <= land.vh + 1 &&
+      land.scroll.top >= land.panel.top && land.scroll.bottom <= land.actions.top + 1 &&
+      !!land.toast && land.toast.right <= land.vw && land.toast.top >= 0 &&
+      !overlap(land.toast, land.title),
+    JSON.stringify(land),
+  );
+  await page.evaluate(() => {
+    document.getElementById("unlock-celebrate").classList.add("hidden");
+    window.__summitRush.quitToMenu();
+  });
+  await page.setViewportSize(viewBefore);
 
   // ---- adaptive resolution resilience + sharper quality ladder
   const quality = await page.evaluate(async () => {

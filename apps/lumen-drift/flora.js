@@ -86,6 +86,8 @@ export function createFlora(THREE, deps) {
   var COPPER_MID = new THREE.Color(0x9a4f2c);
   var COPPER_LIGHT = new THREE.Color(0xdd9646);
   var AMBER_TIP = new THREE.Color(0xf6d48e);
+  var FAN_TIP = new THREE.Color(0xe6d99a);
+  var FAN_TIP_COOL = new THREE.Color(0xbcd29a);
 
   var WISTERIA = new THREE.Color(0xb98fd0);
   var WISTERIA_TIP = new THREE.Color(0xf2e6ff);
@@ -290,63 +292,139 @@ export function createFlora(THREE, deps) {
     return { geo: merge(geos), anchors: [] };
   }
 
-  // Broadleaf wind-bent tree: curved trunk, forked branches, painted canopy
-  // cards layered over two sculpted crown lobes, hanging moss.
+  // Broadleaf wind-bent tree: flared root stool, forked branch sweeps,
+  // sculpted canopy lobes + painted leaf clusters, curling ribbon vines.
   function buildBroadleafTree() {
     var geos = [];
 
+    // Root flare + curved trunk.
     var trunk = sweepGeometry([
-      new THREE.Vector3(0.0, -0.4, 0.0),
-      new THREE.Vector3(0.1, 0.6, 0.03),
+      new THREE.Vector3(0.0, -0.5, 0.0),
+      new THREE.Vector3(0.1, 0.55, 0.03),
       new THREE.Vector3(0.28, 1.35, 0.06),
       new THREE.Vector3(0.4, 2.0, 0.05),
-      new THREE.Vector3(0.5, 2.5, 0.0),
-    ], 7, 6, function (t) { return 0.2 * (1 - t) * (1 - t) + 0.09 + 0.06 * (1 - t); });
+      new THREE.Vector3(0.5, 2.6, 0.0),
+    ], 8, 6, function (t) {
+      return 0.34 * Math.pow(1 - t, 2.6) + 0.09 + 0.05 * (1 - t);
+    });
     geos.push(stalkPaint(trunk, 2.8, BARK_DARK, BARK_MID, BARK_LIGHT));
 
-    // Two forked branches reaching into the crown.
+    // Four flared roots gripping the slope.
+    for (var r = 0; r < 4; r++) {
+      var ra = r * 1.58 + 0.4;
+      var root = sweepGeometry([
+        new THREE.Vector3(Math.cos(ra) * 0.12, 0.45, Math.sin(ra) * 0.12),
+        new THREE.Vector3(Math.cos(ra) * 0.46, 0.14, Math.sin(ra) * 0.46),
+        new THREE.Vector3(Math.cos(ra + 0.15) * 0.88, -0.12, Math.sin(ra + 0.15) * 0.88),
+      ], 4, 4, function (t) { return 0.15 * (1 - t) + 0.025; });
+      geos.push(stalkPaint(root, 0.6, BARK_DARK, BARK_MID, BARK_LIGHT));
+    }
+
+    // Three forked branch sweeps reaching into the crown.
     var forkA = sweepGeometry([
-      new THREE.Vector3(0.26, 1.45, 0.05),
-      new THREE.Vector3(-0.2, 1.85, 0.1),
-      new THREE.Vector3(-0.62, 2.25, 0.04),
-    ], 4, 5, function (t) { return 0.075 * (1 - t) + 0.025; });
+      new THREE.Vector3(0.24, 1.4, 0.05),
+      new THREE.Vector3(-0.22, 1.86, 0.12),
+      new THREE.Vector3(-0.72, 2.3, 0.06),
+    ], 5, 5, function (t) { return 0.1 * (1 - t) + 0.025; });
     geos.push(stalkPaint(forkA, 2.3, BARK_DARK, BARK_MID, BARK_LIGHT));
     var forkB = sweepGeometry([
-      new THREE.Vector3(0.36, 1.7, 0.04),
-      new THREE.Vector3(0.66, 2.1, -0.06),
-      new THREE.Vector3(0.84, 2.55, -0.02),
-    ], 4, 5, function (t) { return 0.065 * (1 - t) + 0.022; });
+      new THREE.Vector3(0.34, 1.62, 0.04),
+      new THREE.Vector3(0.68, 2.02, -0.08),
+      new THREE.Vector3(0.9, 2.5, -0.04),
+    ], 5, 5, function (t) { return 0.09 * (1 - t) + 0.022; });
     geos.push(stalkPaint(forkB, 2.6, BARK_DARK, BARK_MID, BARK_LIGHT));
+    var forkC = sweepGeometry([
+      new THREE.Vector3(0.4, 1.82, 0.02),
+      new THREE.Vector3(0.22, 2.35, -0.2),
+      new THREE.Vector3(0.3, 2.85, -0.12),
+    ], 5, 5, function (t) { return 0.08 * (1 - t) + 0.02; });
+    geos.push(stalkPaint(forkC, 2.8, BARK_DARK, BARK_MID, BARK_LIGHT));
 
-    // Three painted canopy clusters at different heights and tilts.
-    var crown = [
-      { x: 0.28, y: 1.62, z: 0.04, w: 2.5, h: 1.7, yaw: 0.3, tilt: 0.2, name: "canopy", base: 0.58 },
-      { x: 0.02, y: 2.22, z: 0.0, w: 2.2, h: 1.5, yaw: 1.85, tilt: -0.1, name: "canopy", base: 0.66 },
-      { x: 0.52, y: 2.72, z: 0.02, w: 1.7, h: 1.15, yaw: 2.9, tilt: 0.14, name: "canopy", base: 0.74 },
-      { x: 0.3, y: 2.0, z: 0.06, w: 2.3, h: 1.55, yaw: 4.1, tilt: -0.16, name: "frondPale", base: 0.6 },
+    // Sculpted canopy lobes: irregular faceted leaf masses with gouache
+    // vertex bands (deep underside -> sage mid -> sunlit crown).
+    var lobes = [
+      { x: -0.42, y: 2.42, z: 0.06, sx: 0.86, sy: 0.58, sz: 0.78, seed: 1.2 },
+      { x: 0.52, y: 2.6, z: -0.04, sx: 0.82, sy: 0.56, sz: 0.74, seed: 2.7 },
+      { x: 0.18, y: 2.96, z: -0.1, sx: 0.72, sy: 0.52, sz: 0.68, seed: 4.1 },
+      { x: 0.05, y: 2.32, z: -0.42, sx: 0.68, sy: 0.46, sz: 0.62, seed: 5.3 },
+      { x: 0.15, y: 2.45, z: 0.46, sx: 0.68, sy: 0.46, sz: 0.6, seed: 6.6 },
     ];
-    for (var i = 0; i < crown.length; i++) {
-      var C = crown[i];
+    for (var li = 0; li < lobes.length; li++) {
+      var L = lobes[li];
+      var g = new THREE.SphereGeometry(1.0, 9, 6);
+      var pos = g.getAttribute("position");
+      for (var pi = 0; pi < pos.count; pi++) {
+        var px = pos.getX(pi), py = pos.getY(pi), pz = pos.getZ(pi);
+        var ang0 = Math.atan2(pz, px);
+        var jitter = 1 + 0.14 * Math.sin(px * 4.1 + L.seed) + 0.1 * Math.sin(py * 5.3 + pz * 3.1 + L.seed)
+          + 0.08 * Math.cos(ang0 * 3 + py * 4 + L.seed);
+        var yy = py > 0 ? Math.pow(py, 0.8) : py * 0.7;
+        pos.setXYZ(pi, px * jitter * L.sx + L.x, yy * jitter * L.sy + L.y, pz * jitter * L.sz + L.z);
+      }
+      (function (seed) {
+        paint(g, function (x, y, z, c) {
+          var top = clamp((y - 2.15) / 1.15, 0, 1);
+          var ang = Math.atan2(z, x);
+          c.copy(LEAF_DARK).lerp(LEAF_MID, 0.25 + top * 0.85);
+          c.lerp(LEAF_LIGHT, smoothstep(0.55, 1, top) * 0.8);
+          c.lerp(COPPER_LIGHT, smoothstep(0.82, 1, top) * 0.18 * (0.5 + 0.5 * Math.sin(ang * 3 + seed)));
+          c.multiplyScalar(0.84 + 0.16 * Math.sin(ang * 6 + y * 5 + seed));
+          c.lerp(LEAF_DARK, smoothstep(0.35, 0, top) * 0.4);
+        });
+      })(L.seed);
+      g.computeVertexNormals();
+      geos.push(g);
+    }
+
+    // Painted leaf clusters layered over / around the lobes for a broken
+    // leafy outline (not big rectangular slabs).
+    var fringe = [
+      { x: -0.52, y: 2.02, z: 0.18, w: 1.65, h: 1.25, yaw: 0.35, name: "canopy" },
+      { x: 0.55, y: 2.2, z: -0.12, w: 1.55, h: 1.15, yaw: 1.95, name: "leafCluster" },
+      { x: 0.2, y: 2.72, z: -0.2, w: 1.4, h: 1.05, yaw: 3.1, name: "canopy" },
+      { x: 0.05, y: 2.1, z: 0.55, w: 1.35, h: 1.0, yaw: 4.5, name: "leafCluster" },
+      { x: 0.0, y: 1.9, z: -0.45, w: 1.3, h: 0.98, yaw: 5.5, name: "leafCluster" },
+    ];
+    for (var fi = 0; fi < fringe.length; fi++) {
+      var F = fringe[fi];
       addCard(geos, {
-        name: C.name, x: C.x, y: C.y, z: C.z, w: C.w, h: C.h,
-        yaw: C.yaw, lean: 0.12 + C.tilt, bend: 0.38, rows: 3,
-        shadeBase: C.base, shadeTip: 0.98,
+        name: F.name, x: F.x, y: F.y, z: F.z, w: F.w, h: F.h,
+        yaw: F.yaw, lean: 0.1, bend: 0.36, rows: 3,
+        shadeBase: 0.58, shadeTip: 0.98,
       });
     }
 
-    // Hanging moss curtain under the canopy.
+    // Curling ribbon vines instead of rectangular moss slabs: two tapering
+    // tendrils spiralling down from the forks.
+    for (var v = 0; v < 2; v++) {
+      var vx = v === 0 ? -0.4 : 0.52;
+      var vz = v === 0 ? 0.18 : -0.05;
+      var pts = [];
+      for (var s = 0; s <= 8; s++) {
+        var t = s / 8;
+        var curl = Math.pow(Math.max(0, t - 0.55) / 0.45, 2) * 5.2;
+        pts.push(new THREE.Vector3(
+          vx + Math.sin(t * 4.0 + v * 2) * 0.16 + Math.cos(curl + v) * 0.16 * (t > 0.55 ? 1 : 0),
+          1.98 - t * 1.45 + (t > 0.55 ? Math.sin(curl + v) * 0.16 : 0),
+          vz + Math.cos(t * 3.2 + v) * 0.14 + Math.sin(curl + v) * 0.12 * (t > 0.55 ? 1 : 0)
+        ));
+      }
+      var vine = sweepGeometry(pts, 8, 3, function (t) { return 0.05 * (1 - t) + 0.012; });
+      paint(vine, function (x, y, z, c) {
+        c.copy(LEAF_DARK).lerp(LEAF_MID, 0.4 + 0.3 * Math.sin(y * 5 + x * 3));
+        c.lerp(AMBER_TIP, clamp((1.9 - y) / 1.5, 0, 1) * 0.3);
+      });
+      geos.push(vine);
+    }
+
+    // A blossom sprig on the windward side + bark/moss patch at the base.
     addCard(geos, {
-      name: "moss", x: 0.1, y: 0.28, z: 0.08, w: 1.5, h: 1.35,
-      yaw: 0.6, lean: 0.0, bend: 0.12, rows: 3, shadeBase: 0.6, shadeTip: 0.9,
+      name: "blossom", x: 0.68, y: 1.25, z: 0.12, w: 0.8, h: 1.05,
+      yaw: 1.1, lean: 0.35, bend: 0.32, rows: 3, shadeBase: 0.62, shadeTip: 0.96,
     });
-    // Side sprig cards for a broken, natural outline.
     addCard(geos, {
-      name: "blossom", x: 0.62, y: 1.2, z: 0.1, w: 1.0, h: 1.3,
-      yaw: 0.9, lean: 0.35, bend: 0.35, rows: 3, shadeBase: 0.62, shadeTip: 0.96,
-    });
-    addCard(geos, {
-      name: "frond", x: -0.4, y: 1.45, z: 0.0, w: 1.15, h: 1.25,
-      yaw: 3.5, lean: 0.45, bend: 0.3, rows: 3, shadeBase: 0.58, shadeTip: 0.95,
+      name: "barkMoss", x: 0.12, y: 0.35, z: 0.14, w: 0.42, h: 0.95,
+      yaw: 0.85, lean: 0.02, bend: 0.14, rows: 2, shadeBase: 0.72, shadeTip: 0.96,
     });
 
     return { geo: merge(geos), anchors: [] };
@@ -449,128 +527,432 @@ export function createFlora(THREE, deps) {
     return { geo: merge(geos), anchors: [] };
   }
 
-  // Giant ribbed riff fan / coral-frond tree. Trunk + ribbed 3D ribs wrapped
-  // in painted fan cards (no banana tubes). Reads as a fan at 64 px.
+  // Giant ribbed riff fan tree: a true wide planar fan (pivot fan angled ~25
+  // degrees from vertical, 8 wedge lobes over a ~130 degree arc, 3D tapered
+  // fan ribs behind them, a secondary smaller fan offset behind for volume,
+  // forked stems, and a 3D base rosette). ~7.5-8u wide, ~8u tall.
   function buildRiffFan() {
     var geos = [];
-    var trunk = sweepGeometry([
-      new THREE.Vector3(0, -0.35, 0),
-      new THREE.Vector3(0.16, 0.6, 0.04),
-      new THREE.Vector3(0.04, 1.4, 0.0),
-      new THREE.Vector3(0.22, 2.0, 0.02),
-    ], 5, 6, function (t) { return 0.2 * (1 - t) + 0.085; });
-    geos.push(stalkPaint(trunk, 2.2, BARK_DARK, BARK_MID, BARK_LIGHT));
 
-    // Two knee roots.
-    for (var k = 0; k < 2; k++) {
-      var ka = k * 2.8 + 0.6;
+    // Trunk with flared base.
+    var trunk = sweepGeometry([
+      new THREE.Vector3(0, -0.45, 0),
+      new THREE.Vector3(0.14, 0.55, 0.04),
+      new THREE.Vector3(0.02, 1.35, 0.0),
+      new THREE.Vector3(0.12, 2.1, 0.02),
+      new THREE.Vector3(0.04, 2.75, 0.0),
+    ], 7, 6, function (t) { return 0.36 * Math.pow(1 - t, 2.4) + 0.14 - 0.04 * t; });
+    geos.push(stalkPaint(trunk, 2.9, BARK_DARK, BARK_MID, BARK_LIGHT));
+
+    // Four flared roots.
+    for (var k = 0; k < 4; k++) {
+      var ka = k * 1.62 + 0.5;
       var knee = sweepGeometry([
-        new THREE.Vector3(Math.cos(ka) * 0.08, 0.42, Math.sin(ka) * 0.08),
-        new THREE.Vector3(Math.cos(ka) * 0.42, 0.1, Math.sin(ka) * 0.42),
-        new THREE.Vector3(Math.cos(ka + 0.25) * 0.72, -0.2, Math.sin(ka + 0.25) * 0.72),
-      ], 4, 4, function (t) { return 0.09 * (1 - t) + 0.02; });
-      geos.push(stalkPaint(knee, 0.5, BARK_DARK, BARK_MID, BARK_LIGHT));
+        new THREE.Vector3(Math.cos(ka) * 0.1, 0.5, Math.sin(ka) * 0.1),
+        new THREE.Vector3(Math.cos(ka) * 0.48, 0.12, Math.sin(ka) * 0.48),
+        new THREE.Vector3(Math.cos(ka + 0.22) * 0.9, -0.32, Math.sin(ka + 0.22) * 0.9),
+      ], 4, 4, function (t) { return 0.14 * (1 - t) + 0.022; });
+      geos.push(stalkPaint(knee, 0.7, BARK_DARK, BARK_MID, BARK_LIGHT));
     }
 
-    // Ribbed fan: 5 painted fan cards sweeping through a 130 degree arc from
-    // the crown, alternating heights and one copper accent frond.
-    var fans = [
-      { yaw: -1.05, w: 2.1, h: 2.5, lean: 0.32, bend: 0.5, name: "fanFrond" },
-      { yaw: -0.5, w: 2.35, h: 3.15, lean: 0.26, bend: 0.55, name: "fanFrond" },
-      { yaw: 0.05, w: 2.6, h: 3.6, lean: 0.2, bend: 0.6, name: "frondPale" },
-      { yaw: 0.58, w: 2.3, h: 3.0, lean: 0.26, bend: 0.55, name: "fanFrond" },
-      { yaw: 1.12, w: 2.0, h: 2.4, lean: 0.32, bend: 0.5, name: "frond" },
+    // Trunk forks into three stems under the fan.
+    var stemTips = [
+      new THREE.Vector3(-0.62, 3.08, 0.02),
+      new THREE.Vector3(0.16, 3.3, -0.16),
+      new THREE.Vector3(0.78, 3.0, 0.1),
     ];
-    for (var i = 0; i < fans.length; i++) {
-      var F = fans[i];
-      addCard(geos, {
-        name: F.name, x: 0.2, y: 1.82, z: 0.02, w: F.w, h: F.h,
-        yaw: F.yaw, lean: F.lean, bend: F.bend, rows: 4,
-        shadeBase: 0.6, shadeTip: 1.0,
+    for (var st = 0; st < stemTips.length; st++) {
+      var tip = stemTips[st];
+      var stem = sweepGeometry([
+        new THREE.Vector3(0.04, 2.05 + st * 0.06, 0.0),
+        new THREE.Vector3(tip.x * 0.45, 2.62 + st * 0.04, tip.z * 0.5 - 0.02),
+        tip,
+      ], 5, 5, function (t) { return 0.15 * (1 - t) + 0.05; });
+      geos.push(stalkPaint(stem, 1.2, BARK_DARK, BARK_MID, BARK_LIGHT));
+    }
+
+    // ---- Fan construction helpers (fan-local: X side, Y up, Z normal) ----
+    function placeFan(px, py, pz, cx, cy, cz, tilt, yaw) {
+      var ct = Math.cos(tilt), stt = Math.sin(tilt);
+      var y1 = py * ct - pz * stt;
+      var z1 = py * stt + pz * ct;
+      var cyw = Math.cos(yaw), syw = Math.sin(yaw);
+      return [px * cyw + z1 * syw + cx, y1 + cy, -px * syw + z1 * cyw + cz];
+    }
+
+    // One wedge-shaped frond lobe with scalloped rounded tip + atlas UVs.
+    function addLobe(opt) {
+      var rows = 5, cols = 5;
+      var pos = [], uv = [], col = [], idx = [];
+      var c = new THREE.Color();
+      var rect = cards && typeof cards.rect === "function" ? cards.rect("fanLobe") : null;
+      var uMin = 0.3, uMax = 0.7;
+      var dirX = Math.sin(opt.ang), dirY = Math.cos(opt.ang);
+      var perpX = Math.cos(opt.ang), perpY = -Math.sin(opt.ang);
+      var r, j;
+      for (r = 0; r < rows; r++) {
+        var t = r / (rows - 1);
+        for (j = 0; j < cols; j++) {
+          var v = (j / (cols - 1)) * 2 - 1;
+          var tt = t;
+          if (r === rows - 1) {
+            // rounded + scalloped tip edge
+            tt = t * (1 - 0.1 * v * v) * (1 + 0.075 * Math.cos(v * Math.PI * 3.0));
+          }
+          var rad = tt * opt.len;
+          var half = opt.len * Math.sin(opt.halfAng) * (0.1 + 0.9 * Math.pow(t, 0.72));
+          var lx = dirX * rad + perpX * v * half;
+          var ly = dirY * rad + perpY * v * half;
+          var wave = Math.sin(t * Math.PI) * (0.28 + 0.12 * Math.sin(opt.seed));
+          var cup = (Math.abs(v) - 0.35) * 0.55 * t;
+          var lz = opt.zOff - opt.curve * Math.sin(t * Math.PI * 0.9) + cup;
+          lz += Math.sin(v * 4 + opt.seed) * 0.07 * t;
+          var w3 = placeFan(lx, ly, lz + (opt.roll || 0) * rad * 0.16, opt.cx, opt.cy, opt.cz, opt.tilt, opt.yaw);
+          pos.push(w3[0], w3[1], w3[2]);
+          // UV: central strip of the painted fanLobe cell (keeps texel detail)
+          var uu = uMin + (uMax - uMin) * ((v + 1) * 0.5);
+          var vv = t;
+          if (rect) uv.push(rect.u0 + (rect.u1 - rect.u0) * uu, rect.v0 + (rect.v1 - rect.v0) * vv);
+          else uv.push(uu, vv);
+          // Gouache vertex bands: deep base -> mid -> light -> warm tip
+          var tipT = Math.pow(t, 2.2);
+          c.copy(opt.deep).lerp(opt.mid, 0.15 + t * 0.8);
+          c.lerp(opt.light, smoothstep(0.45, 0.95, t) * 0.85);
+          c.lerp(opt.tip, tipT * 0.5 * (0.5 + 0.5 * Math.cos(v * 2.2 + opt.seed)));
+          if (j === 0 || j === cols - 1) c.multiplyScalar(0.82);
+          if (j === 2) c.offsetHSL(0, 0, 0.035);
+          c.offsetHSL(0.006 * Math.sin(opt.ang * 3 + opt.seed), 0.01, 0.03 * Math.sin(t * 5 + v * 2 + opt.seed));
+          col.push(c.r, c.g, c.b);
+        }
+      }
+      for (r = 0; r < rows - 1; r++) {
+        for (j = 0; j < cols - 1; j++) {
+          var a = r * cols + j;
+          var b = a + 1;
+          var e = a + cols;
+          var f = e + 1;
+          idx.push(a, b, e, b, f, e);
+        }
+      }
+      var g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      geos.push(g);
+
+      // 3D tapered fan rib running just behind the lobe.
+      var rp = [];
+      for (var s = 0; s <= 4; s++) {
+        var rt = s / 4;
+        var rr = rt * opt.len * 0.97;
+        var lx2 = dirX * rr;
+        var ly2 = dirY * rr;
+        var lz2 = opt.zOff - 0.17 - opt.curve * Math.sin(rt * Math.PI * 0.9) * 0.9;
+        var w4 = placeFan(lx2, ly2, lz2, opt.cx, opt.cy, opt.cz, opt.tilt, opt.yaw);
+        rp.push(new THREE.Vector3(w4[0], w4[1], w4[2]));
+      }
+      var rib = sweepGeometry(rp, 5, 4, function (t) { return 0.07 * (1 - t) * (1 - t) + 0.016; });
+      paint(rib, function (x, y, z, cc) {
+        cc.copy(opt.ribDark).lerp(opt.ribLight, 0.15 + 0.35 * Math.sin((y - opt.cy) * 1.7 + 0.6));
+        cc.multiplyScalar(0.82);
+      });
+      geos.push(rib);
+    }
+
+    // ---- Primary fan: 8 lobes over a 128 degree arc ----
+    var pivotY = 3.02, tilt = 0.44, yaw = 0.2;
+    var mainAngles = [-1.12, -0.8, -0.48, -0.16, 0.16, 0.48, 0.8, 1.12];
+    var mainLens  = [4.45, 4.95, 5.35, 5.55, 5.45, 5.15, 4.8, 4.35];
+    var accentIdx = 2;
+    for (var mi = 0; mi < mainAngles.length; mi++) {
+      var ang = mainAngles[mi] + 0.035 * Math.sin(mi * 2.3);
+      var isAccent = mi === accentIdx;
+      addLobe({
+        ang: ang, len: mainLens[mi] * (1 + 0.05 * Math.sin(mi * 1.7 + 0.4)),
+        halfAng: 0.2, curve: 0.42, zOff: 0, seed: mi * 1.7 + 0.6,
+        cx: 0.06 + 0.06 * Math.sin(mi * 1.3), cy: pivotY, cz: 0.0,
+        tilt: tilt, yaw: yaw, roll: (mi - 3.5) * 0.035,
+        deep: isAccent ? COPPER_DARK : LEAF_DARK,
+        mid: isAccent ? COPPER_MID : LEAF_MID,
+        light: isAccent ? COPPER_LIGHT : LEAF_LIGHT,
+        tip: isAccent ? AMBER_TIP : FAN_TIP,
+        ribDark: isAccent ? COPPER_DARK : BARK_DARK,
+        ribLight: isAccent ? COPPER_LIGHT : "#94805a",
       });
     }
-    // Back-facing fan cards so the fan reads from both directions.
+
+    // ---- Secondary fan: 6 shorter lobes offset behind, angled for volume ----
+    var sAngles = [-1.0, -0.6, -0.2, 0.2, 0.6, 1.0];
+    var sLens = [2.55, 3.0, 3.35, 3.3, 2.95, 2.5];
+    for (var si = 0; si < sAngles.length; si++) {
+      addLobe({
+        ang: sAngles[si] + 0.05, len: sLens[si],
+        halfAng: 0.23, curve: 0.32, zOff: 0.0, seed: si * 2.1 + 4.0,
+        cx: 0.34, cy: 2.86, cz: -0.58,
+        tilt: 0.3, yaw: yaw + 0.62, roll: (si - 2.5) * 0.05,
+        deep: LEAF_DARK, mid: REED_MID, light: LEAF_MID, tip: FAN_TIP_COOL,
+        ribDark: BARK_DARK, ribLight: "#7d6a4a",
+      });
+    }
+
+    // ---- Side paddle fronds for side-view width (2 broad painted lobes) ----
+    if (cards && typeof cards.add === "function") {
+      var sidePiv = placeFan(0, 0.2, -0.1, 0.06, pivotY, 0.0, tilt, yaw);
+      addCard(geos, {
+        name: "fanLobe", x: sidePiv[0] - 0.2, y: sidePiv[1], z: sidePiv[2] - 0.15,
+        w: 1.7, h: 2.6, yaw: 1.35, lean: 0.35, bend: 0.5, rows: 4, twist: 0.25,
+        shadeBase: 0.58, shadeTip: 0.98,
+      });
+      addCard(geos, {
+        name: "fanLobe", x: sidePiv[0] + 0.2, y: sidePiv[1], z: sidePiv[2] + 0.05,
+        w: 1.6, h: 2.45, yaw: 1.85, lean: 0.35, bend: 0.5, rows: 4, twist: -0.2,
+        shadeBase: 0.55, shadeTip: 0.95, flip: true,
+      });
+    }
+
+    // ---- Base rosette: geometry-led curved blades + one low fringe card ----
+    for (var rb = 0; rb < 8; rb++) {
+      var rba = (rb / 8) * TAU + 0.3;
+      var rh = 0.85 + 0.45 * Math.abs(Math.sin(rb * 1.9 + 0.4));
+      geos.push(bladeGeometry({
+        baseX: Math.cos(rba) * 0.18, baseZ: Math.sin(rba) * 0.18, baseY: -0.04,
+        height: rh, width: 0.3,
+        leanX: Math.cos(rba) * (0.85 + 0.25 * Math.sin(rb * 1.3)),
+        leanZ: Math.sin(rba) * (0.85 + 0.25 * Math.sin(rb * 1.3)),
+        rows: 4, across: 3,
+        colorFn: function (t, k, c) {
+          c.copy(LEAF_DARK).lerp(LEAF_MID, 0.25 + t * 0.6).lerp(LEAF_LIGHT, t * t * 0.6);
+          if (k !== 1) c.multiplyScalar(0.84);
+        },
+      }));
+    }
     addCard(geos, {
-      name: "fanFrond", x: 0.2, y: 1.82, z: 0.02, w: 2.5, h: 3.2,
-      yaw: 0.05 + Math.PI, lean: 0.24, bend: 0.55, rows: 4, shadeBase: 0.52, shadeTip: 0.9, flip: true,
+      name: "rosette", x: 0, y: 0.0, z: 0.0, w: 1.5, h: 0.8,
+      yaw: 0.8, lean: 0.05, bend: 0.1, rows: 2, shadeBase: 0.56, shadeTip: 0.92,
     });
-    addCard(geos, {
-      name: "fanFrond", x: 0.2, y: 1.82, z: 0.02, w: 2.0, h: 2.6,
-      yaw: 0.75 + Math.PI, lean: 0.3, bend: 0.5, rows: 3, shadeBase: 0.5, shadeTip: 0.88, flip: true,
-    });
-    // Base rosette cards + a moss card at the foot.
-    addCard(geos, {
-      name: "rosette", x: 0, y: -0.04, z: 0, w: 1.5, h: 0.9,
-      yaw: 1.0, lean: 0.04, bend: 0.1, rows: 2, shadeBase: 0.56, shadeTip: 0.92,
-    });
+
     return { geo: merge(geos), anchors: [] };
   }
 
-  // Mid: fiddlehead fern cluster — two spiral croziers + arching fern cards.
+  // Mid: fiddlehead fern cluster — prominent 3D spiral croziers (1.5 turns,
+  // tapered tips, warm glyph highlight) plus three arching fronds built on a
+  // real tapered rachis with branching leaflet cards in 2 rows per side.
   function buildFiddleFern() {
     var geos = [];
-    // Spiral fiddlehead coil: r shrinks and winding angle increases with t.
-    function coil(ox, oz, height, turns, dir, seed) {
+
+    function coil(ox, oz, height, R, turns, dir, seed, yaw) {
+      var Hc = height - R;
       var pts = [];
-      var n = 8;
-      for (var i = 0; i <= n; i++) {
-        var t = i / n;
-        var ang = t * Math.PI * 2 * turns;
-        var rad = 0.3 * (1 - t) * (1 - t);
+      var i;
+      // rising stem with a gentle S-bend
+      for (i = 0; i <= 5; i++) {
+        var t = i / 5;
+        var sy = t * Hc;
+        var bend = Math.sin(t * Math.PI * 0.9) * 0.1 * dir;
+        pts.push(new THREE.Vector3(ox + Math.cos(yaw) * bend, sy, oz + Math.sin(yaw) * bend));
+      }
+      // planar spiral: 1.5 turns shrinking toward the eye
+      var steps = 15;
+      var cyc = Math.cos(yaw), syw = Math.sin(yaw);
+      for (i = 1; i <= steps; i++) {
+        var u = i / steps;
+        var a = -Math.PI * 0.5 + u * TAU * turns;
+        var rad = R * (1 - 0.84 * u);
+        var lx = Math.cos(a) * rad * dir;
+        var ly = Math.sin(a) * rad;
         pts.push(new THREE.Vector3(
-          ox + dir * rad * Math.cos(ang) * 0.9,
-          0.12 + t * height + rad * Math.sin(ang) * 0.9,
-          oz + 0.05 * Math.sin(t * 5 + seed)
+          ox + cyc * lx - Math.sin(yaw) * 0.06 * Math.sin(u * 5 + seed),
+          Hc + ly,
+          oz + syw * lx + Math.cos(yaw) * 0.06 * Math.sin(u * 5 + seed)
         ));
       }
-      var g = sweepGeometry(pts, 14, 4, function (t) { return 0.085 * (1 - t * 0.82) + 0.014; });
+      var g = sweepGeometry(pts, 18, 4, function (t) {
+        return 0.135 * (1 - t * 0.86) * (1 - t * 0.86) + 0.018;
+      });
       paint(g, function (x, y, z, c) {
-        var t = clamp((y - 0.1) / height, 0, 1);
-        c.copy(LEAF_DARK).lerp(LEAF_MID, 0.3 + t * 0.55).lerp(LEAF_LIGHT, t * t * 0.5);
-        c.multiplyScalar(0.86 + 0.14 * Math.sin(y * 9.0 + x * 4.0));
+        var ddx = x - ox, ddy = y - Hc;
+        var radial = Math.sqrt(ddx * ddx + ddy * ddy);
+        var inner = (y > Hc - R * 1.05) ? smoothstep(R * 0.9, R * 0.1, radial) : 0;
+        c.copy(LEAF_DARK).lerp(LEAF_MID, 0.22 + inner * 0.55);
+        c.lerp(LEAF_LIGHT, inner * inner * 0.7);
+        c.lerp(AMBER_TIP, inner * inner * inner * 0.45);
+        // spiral stripe shading along the coil
+        c.multiplyScalar(0.84 + 0.16 * Math.sin(y * 5.5 + Math.atan2(ddy, ddx) * 3.0 + seed));
+        // warm lit highlight band on the upper-facing curl
+        c.offsetHSL(0.01, 0.02, 0.05 * Math.pow(inner, 2));
       });
       return g;
     }
-    geos.push(coil(0.0, 0.0, 1.35, 1.15, 1, 0.3));
-    geos.push(coil(0.22, 0.12, 0.86, 0.95, -1, 1.7));
+    // three croziers of differing radius/height/yaw (R 0.26-0.4)
+    geos.push(coil(0.0, 0.0, 2.45, 0.36, 1.5, 1, 0.3, 0.15));
+    geos.push(coil(0.3, 0.16, 1.95, 0.42, 1.35, -1, 1.7, 0.9));
+    geos.push(coil(-0.24, 0.2, 1.6, 0.28, 1.45, 1, 2.9, -0.7));
 
-    // Arching painted fern fronds radiating around the crown.
-    for (var i = 0; i < 5; i++) {
-      var yaw = (i / 5) * TAU + 0.4;
-      addCard(geos, {
-        name: i % 2 ? "fern" : "frond", x: 0, y: -0.02, z: 0,
-        w: 1.25 + 0.25 * (i % 2), h: 1.55 + 0.4 * wobble(i, 0.3),
-        yaw: yaw, lean: 0.42, bend: 0.62, rows: 4, twist: 0.2,
-        shadeBase: 0.6, shadeTip: 0.98,
+    // Three arching fronds on real 3D rachis + branching leaflet cards.
+    for (var f = 0; f < 3; f++) {
+      var fa = (f / 3) * TAU + 0.55;
+      var dx = Math.cos(fa), dz = Math.sin(fa);
+      var reach = 1.62 + 0.16 * Math.sin(f * 1.9);
+      var rachisPts = [
+        new THREE.Vector3(dx * 0.1, 0.02, dz * 0.1),
+        new THREE.Vector3(dx * reach * 0.34, 0.74 + 0.08 * f, dz * reach * 0.34),
+        new THREE.Vector3(dx * reach * 0.72, 1.1 + 0.05 * f, dz * reach * 0.72),
+        new THREE.Vector3(dx * reach, 0.76 + 0.04 * f, dz * reach),
+      ];
+      var curve = new THREE.CatmullRomCurve3(rachisPts);
+      var rachis = sweepGeometry(rachisPts, 6, 3, function (t) { return 0.05 * (1 - t) + 0.012; });
+      paint(rachis, function (x, y, z, c) {
+        var t = clamp(y / 1.1, 0, 1);
+        c.copy(LEAF_DARK).lerp(LEAF_MID, 0.3 + t * 0.55).lerp(LEAF_LIGHT, t * t * 0.4);
       });
+      geos.push(rachis);
+      // leaflet rows along the rachis: 2 cards per side per station
+      for (var st = 0; st < 4; st++) {
+        var tt = 0.26 + st * 0.19;
+        var p = curve.getPointAt(tt);
+        var tangent = curve.getTangentAt(tt);
+        var tangYaw = Math.atan2(tangent.x, tangent.z);
+        var perp = Math.atan2(-tangent.z, tangent.x);
+        for (var side = 0; side < 2; side++) {
+          var sideSign = side === 0 ? 1 : -1;
+          for (var row = 0; row < 2; row++) {
+            var rowT = row === 0 ? 1.0 : 0.72;
+            var yawL = perp + (sideSign > 0 ? 0 : Math.PI) + (row === 0 ? -0.45 : -0.9) * sideSign * 0.4;
+            var lw = (1.05 - st * 0.1) * rowT;
+            var lh = (0.66 - st * 0.055) * rowT;
+            var dist = 0.26 * rowT + 0.12;
+            addCard(geos, {
+              name: (f + st + row) % 4 === 0 ? "frondPale" : "fern",
+              x: p.x + Math.cos(perp) * sideSign * dist * 0.72 + dx * row * 0.12,
+              y: p.y - 0.16 - row * 0.08,
+              z: p.z + Math.sin(perp) * sideSign * dist * 0.72 + dz * row * 0.12,
+              w: lw, h: lh,
+              yaw: yawL + tangYaw * 0.25, lean: 0.34 + row * 0.2, bend: 0.4,
+              rows: 2, twist: sideSign * 0.22, shadeBase: 0.56 + row * 0.06, shadeTip: 0.96,
+            });
+          }
+        }
+      }
     }
-    // Central pale frond for the 64 px silhouette accent.
+
+    // One soft backdrop frond for mass (not the dominant silhouette).
     addCard(geos, {
-      name: "frondPale", x: 0.02, y: 0.0, z: 0.0, w: 1.1, h: 2.0,
-      yaw: 0.9, lean: 0.16, bend: 0.3, rows: 4, shadeBase: 0.66, shadeTip: 1.0,
+      name: "frondPale", x: 0.02, y: 0.05, z: 0.0, w: 0.9, h: 1.25,
+      yaw: 1.1, lean: 0.24, bend: 0.36, rows: 2, shadeBase: 0.46, shadeTip: 0.82,
     });
-    // Base rosette card.
-    addCard(geos, {
-      name: "rosette", x: 0, y: -0.04, z: 0, w: 1.3, h: 0.8,
-      yaw: 0.7, lean: 0.04, bend: 0.08, rows: 2, shadeBase: 0.56, shadeTip: 0.94,
-    });
+
+    // Geometry-led base rosette (curved blades) instead of a flat sticker.
+    for (var rb = 0; rb < 5; rb++) {
+      var rba = (rb / 5) * TAU + 0.2;
+      geos.push(bladeGeometry({
+        baseX: Math.cos(rba) * 0.1, baseZ: Math.sin(rba) * 0.1, baseY: -0.03,
+        height: 0.42 + 0.12 * (rb % 2), width: 0.2,
+        leanX: Math.cos(rba) * 0.62, leanZ: Math.sin(rba) * 0.62,
+        rows: 3, across: 3,
+        colorFn: function (t, k, c) {
+          c.copy(LEAF_DARK).lerp(LEAF_MID, 0.3 + t * 0.55).lerp(LEAF_LIGHT, t * t * 0.6);
+          if (k !== 1) c.multiplyScalar(0.84);
+        },
+      }));
+    }
     return { geo: merge(geos), anchors: [] };
   }
 
-  // Ambient: low groundcover mat — crossed painted rosette + grass cards.
+  // Ambient: geometry-led groundcover patch with four archetypes (grass tuft,
+  // clover/moss mat, broadleaf rosette, spore stalks) rooted in 3D blades;
+  // painted cards are only a small low fringe (no rectangular slabs).
   function buildGroundCover() {
     var geos = [];
+    var blade = bladeGeometry;
+
+    // 1. Grass tuft (tall fine blades) at (+0.5, -0.3)
+    for (var g = 0; g < 5; g++) {
+      var ga = (g / 5) * TAU + 0.3;
+      var gh = 0.42 + 0.28 * Math.abs(Math.sin(g * 1.7 + 0.5));
+      geos.push(blade({
+        baseX: 0.5 + Math.cos(ga) * 0.06, baseZ: -0.3 + Math.sin(ga) * 0.06, baseY: -0.04,
+        height: gh, width: 0.085,
+        leanX: Math.cos(ga) * (0.2 + 0.1 * Math.sin(g * 2.1)),
+        leanZ: Math.sin(ga) * (0.22 + 0.1 * Math.cos(g * 1.3)),
+        rows: 3, across: 3,
+        colorFn: function (t, k, c) {
+          c.copy(REED_DARK).lerp(REED_MID, 0.25 + t * 0.6).lerp(REED_TIP, t * t * 0.65);
+          if (k !== 1) c.multiplyScalar(0.84);
+        },
+      }));
+    }
+
+    // 2. Clover / moss mat (broad low rounded leaflets) at (-0.48, +0.32)
+    for (var cl = 0; cl < 5; cl++) {
+      var ca = (cl / 5) * TAU + 0.9;
+      var cr = 0.08 + 0.16 * (cl % 2);
+      geos.push(blade({
+        baseX: -0.48 + Math.cos(ca) * cr, baseZ: 0.32 + Math.sin(ca) * cr, baseY: -0.02,
+        height: 0.16 + 0.05 * (cl % 3), width: 0.17,
+        leanX: Math.cos(ca) * 0.24, leanZ: Math.sin(ca) * 0.24,
+        rows: 2, across: 3,
+        colorFn: function (t, k, c) {
+          c.copy(LEAF_DARK).lerp(LEAF_MID, 0.35 + t * 0.45).lerp(LEAF_LIGHT, t * 0.55);
+          if (k !== 1) c.multiplyScalar(0.82);
+        },
+      }));
+    }
+
+    // 3. Broadleaf rosette (fewer, wider curved blades) at (-0.42, -0.5)
+    for (var br = 0; br < 4; br++) {
+      var ba = (br / 4) * TAU + 0.45;
+      geos.push(blade({
+        baseX: -0.42 + Math.cos(ba) * 0.05, baseZ: -0.5 + Math.sin(ba) * 0.05, baseY: -0.04,
+        height: 0.38 + 0.12 * (br % 2), width: 0.19,
+        leanX: Math.cos(ba) * 0.36, leanZ: Math.sin(ba) * 0.36,
+        rows: 3, across: 3,
+        colorFn: function (t, k, c) {
+          c.copy(LEAF_DARK).lerp(LEAF_MID, 0.2 + t * 0.55).lerp(LEAF_LIGHT, t * t * 0.72);
+          if (k !== 1) c.multiplyScalar(0.82);
+        },
+      }));
+    }
+
+    // 4. Spore stalks (thin stems + pale amber bead heads) at (+0.48, +0.42)
+    for (var sp = 0; sp < 3; sp++) {
+      var sa = sp * 2.1 + 0.4;
+      var sh = 0.44 + 0.16 * (sp % 2);
+      var sx = 0.48 + Math.cos(sa) * 0.1, sz = 0.42 + Math.sin(sa) * 0.1;
+      var lx = Math.cos(sa) * 0.1, lz = Math.sin(sa) * 0.1;
+      geos.push(blade({
+        baseX: sx, baseZ: sz, baseY: -0.04, height: sh, width: 0.035,
+        leanX: lx, leanZ: lz, rows: 3, across: 2,
+        colorFn: function (t, k, c) {
+          c.copy(REED_DARK).lerp(CATTAIL, 0.25 + t * 0.5).lerp(CATTAIL_TIP, t * t * 0.4);
+        },
+      }));
+      var bead = new THREE.OctahedronGeometry(0.075, 0);
+      bead.scale(1, 1.35, 1);
+      paint(bead, function (x, y, z, c) {
+        c.copy(BULB_LOW).lerp(BULB_HIGH, clamp((y + 0.08) / 0.18, 0, 0.55) + 0.35);
+      });
+      bead.translate(sx + lx, sh - 0.03, sz + lz);
+      geos.push(bead);
+    }
+
+    // Painted fringe cards only: small, low, tucked inside the 3D clumps.
     addCard(geos, {
-      name: "rosette", x: 0, y: -0.02, z: 0, w: 1.15, h: 0.66,
-      yaw: 0.2, lean: 0.03, bend: 0.08, rows: 2, shadeBase: 0.58, shadeTip: 0.94,
+      name: "grass", x: 0.46, y: -0.03, z: -0.28, w: 0.62, h: 0.42,
+      yaw: 0.6, lean: 0.06, bend: 0.16, rows: 2, shadeBase: 0.6, shadeTip: 0.95,
     });
     addCard(geos, {
-      name: "rosette", x: 0, y: -0.02, z: 0, w: 1.05, h: 0.6,
-      yaw: 0.2 + Math.PI * 0.5, lean: -0.03, bend: 0.08, rows: 2, shadeBase: 0.52, shadeTip: 0.9, flip: true,
+      name: "grass", x: -0.44, y: -0.03, z: 0.3, w: 0.46, h: 0.3,
+      yaw: 1.4, lean: 0.05, bend: 0.1, rows: 2, shadeBase: 0.58, shadeTip: 0.92,
     });
     addCard(geos, {
-      name: "grass", x: 0.1, y: -0.02, z: -0.06, w: 0.9, h: 0.62,
-      yaw: 1.25, lean: 0.05, bend: 0.14, rows: 2, shadeBase: 0.6, shadeTip: 0.95,
+      name: "grass", x: -0.4, y: -0.03, z: -0.46, w: 0.48, h: 0.36,
+      yaw: 2.2, lean: 0.05, bend: 0.12, rows: 2, shadeBase: 0.5, shadeTip: 0.88,
+    });
+    addCard(geos, {
+      name: "grass", x: 0.46, y: -0.03, z: 0.4, w: 0.4, h: 0.3,
+      yaw: 3.4, lean: 0.04, bend: 0.1, rows: 2, shadeBase: 0.46, shadeTip: 0.84, flip: true,
     });
     return { geo: merge(geos), anchors: [] };
   }

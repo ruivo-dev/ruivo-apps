@@ -341,6 +341,8 @@ export class Hud {
 
   showTutorial() {
     this.onboard?.classList.remove("hidden");
+    this.onboard?.setAttribute("aria-modal", "true");
+    this.touchActions?.classList.add("hidden");
     $("btn-onboard-ok")?.focus({ preventScroll: true });
   }
 
@@ -349,7 +351,11 @@ export class Hud {
   }
 
   hideTutorial() {
-    this.onboard?.classList.add("hidden");
+    if (!this.onboard || this.onboard.classList.contains("hidden")) return;
+    this.onboard.classList.add("hidden");
+    if (this.playing && !this.paused && document.body.classList.contains("touch-ui")) {
+      this.touchActions?.classList.remove("hidden");
+    }
   }
 
   showStart(on) {
@@ -708,6 +714,12 @@ export class Hud {
       if ((e.code !== "Escape" && e.code !== "KeyP") || !this.playing) return;
       // The settings sheet owns Escape while it is open.
       if (!$("settings")?.classList.contains("hidden")) return;
+      // The first-run card is a modal too: Escape dismisses it instead of
+      // opening the pause overlay behind it.
+      if (this.isTutorialOpen()) {
+        if (e.code === "Escape") { e.preventDefault(); this.hideTutorial(); }
+        return;
+      }
       if (this.paused) this.resume();
       else this.requestPause();
     });
@@ -719,9 +731,11 @@ export class Hud {
       const settingsOverlay = $("settings");
       const container = !settingsOverlay?.classList.contains("hidden")
         ? settingsOverlay.querySelector(".panel")
-        : this.paused
-          ? this.pauseOverlay
-          : (!this.over?.classList.contains("hidden") ? this.over : null);
+        : this.isTutorialOpen()
+          ? this.onboard
+          : this.paused
+            ? this.pauseOverlay
+            : (!this.over?.classList.contains("hidden") ? this.over : null);
       if (container) this.#trapTab(e, container);
     });
 
@@ -1119,6 +1133,7 @@ export class Hud {
     modeLabel = "",
     dailyDate = null,
     dailyBest = 0,
+    challengeLabel = "Daily",
     personal = null,
   } = {}) {
     if (this.overEyebrow) this.overEyebrow.textContent = eyebrow;
@@ -1171,7 +1186,7 @@ export class Hud {
         this.overPersonal.textContent = "Practice run — not recorded";
         this.overPersonal.classList.remove("hidden");
       } else if (dailyDate) {
-        this.overPersonal.textContent = `Daily run · best ${fmt(Math.max(dailyBest, score))}`;
+        this.overPersonal.textContent = `${challengeLabel} run · best ${fmt(Math.max(dailyBest, score))}`;
         this.overPersonal.classList.remove("hidden");
       } else if (isPersonal) {
         this.overPersonal.textContent = "New personal best!";
@@ -1182,7 +1197,7 @@ export class Hud {
     }
     if (this.overBest) {
       if (casual) this.overBest.textContent = "Not saved to records";
-      else if (dailyDate) this.overBest.textContent = `${map.name} daily best: ${fmt(Math.max(dailyBest, score))}`;
+      else if (dailyDate) this.overBest.textContent = `${map.name} ${challengeLabel.toLowerCase()} best: ${fmt(Math.max(dailyBest, score))}`;
       else this.overBest.textContent = isPersonal ? `${map.name} best: ${fmt(score)}` : `${map.name} best: ${fmt(best)}`;
     }
 

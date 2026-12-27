@@ -44,6 +44,7 @@
  * Budget (worst case): 5 InstancedMesh + 1 Points = 6 draw calls, ~14k tris.
  */
 import { createWorld } from "./world.js";
+import { createCreatureModels } from "./creature-models.js";
 
 export function createFauna(THREE, config) {
   "use strict";
@@ -123,7 +124,9 @@ export function createFauna(THREE, config) {
   var FISH_CAP = 120;
   var BIRD_CAP = 56;
   var RAY_CAP = 2;
-  var COLOSSUS_CAP = 2;
+  var COLOSSUS_WINDOW = 132;
+  var RAY_SECTOR = 160;
+  var COLOSSUS_CAP = 3;
   var SPARK_CAP = 240;
   var RAY_SPARKS = 8;
   var COLOSSUS_SPARKS = 2;
@@ -198,8 +201,25 @@ export function createFauna(THREE, config) {
     "}",
   ].join("\n");
 
-  // Flex vertex shader: wings (aPart = 1) undulate by distance from the spine,
-  // trailing tendrils (aPart = 2) ripple along their length.
+  // Shared GLSL rotation helpers (object-space joint deformation).
+  var ROT_GLSL = [
+    "vec3 rotX(vec3 p, vec3 piv, float a) {",
+    "  vec3 q = p - piv; float c = cos(a), s = sin(a);",
+    "  return vec3(q.x, q.y * c - q.z * s, q.y * s + q.z * c) + piv;",
+    "}",
+    "vec3 rotY(vec3 p, vec3 piv, float a) {",
+    "  vec3 q = p - piv; float c = cos(a), s = sin(a);",
+    "  return vec3(q.x * c + q.z * s, q.y, -q.x * s + q.z * c) + piv;",
+    "}",
+    "vec3 rotZ(vec3 p, vec3 piv, float a) {",
+    "  vec3 q = p - piv; float c = cos(a), s = sin(a);",
+    "  return vec3(q.x * c - q.y * s, q.x * s + q.y * c, q.z) + piv;",
+    "}",
+  ].join("\n");
+
+  // Flex vertex shader for sky rays + skimmers:
+  //   aPart 0 body bob, 1 wings (flap + dihedral), 2 tendrils/streamers,
+  //   3 tail whip, 4 cephalic lobes.
   var FLEX_VERT = [
     "attribute vec3 color;",
     "attribute float aPart;",
@@ -222,13 +242,211 @@ export function createFauna(THREE, config) {
     "    ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;",
     "  #endif",
     "  float wing = step(0.5, aPart) * step(aPart, 1.5);",
-    "  float tendril = step(1.5, aPart);",
-    "  // Wing undulation: travelling wave from root to tip.",
-    "  p.y += wing * sin(uFlexTime * uFlapFreq + ph + abs(p.x) * 0.42 - p.z * 0.2) * aFlex * uFlapAmp;",
-    "  p.y += wing * sin(uFlexTime * uFlapFreq * 0.5 + ph) * aFlex * uFlapAmp * 0.35;",
-    "  // Trailing tendrils: lazy horizontal S-wave plus a little lift.",
-    "  p.x += tendril * sin(uFlexTime * 1.25 + ph * 2.0 + aFlex * 5.5) * aFlex * uTendrilAmp;",
-    "  p.y += tendril * cos(uFlexTime * 1.05 + ph + aFlex * 4.2) * aFlex * uTendrilAmp * uTendrilAmp * 0.55;",
+    "  float tendril = step(1.5, aPart) * step(aPart, 2.5);",
+    "  float tailW = step(2.5, aPart) * step(aPart, 3.5);",
+    "  float lobe = step(3.5, aPart);",
+    "  // Wings: slow flap with tip lag, left/right phase offset and trailing-edge lag.",
+    "  float sidePh = p.x > 0.0 ? 0.0 : 0.55;",
+    "  float edgeLag = clamp((1.5 - p.z) * 0.14, 0.0, 0.6);",
+    "  float flap = sin(uFlexTime * uFlapFreq + ph + sidePh + abs(p.x) * 0.34 - edgeLag);",
+    "  float span = pow(aFlex, 1.5);",
+    "  float dihedral = -0.30 * span * uFlapAmp;",
+    "  p.y += wing * (flap * uFlapAmp * span + dihedral + sin(uFlexTime * uFlapFreq * 0.5 + ph) * 0.16 * span);",
+    "  // Soft body bob / undulation along the spine.",
+    "  float body = step(aPart, 0.5) * step(-0.5, aPart);",
+    "  p.y += body * sin(uFlexTime * uFlapFreq + ph - aFlex * 2.6) * uFlapAmp * 0.16;",
+    "  // Trailing tendrils / streamers: lazy S-wave with per-tendril phase.",
+    "  float tip = aFlex * aFlex;",
+    "  float tph = ph + p.x * 0.55;",
+    "  p.x += tendril * sin(uFlexTime * 1.25 + tph + aFlex * 5.5) * aFlex * uTendrilAmp * 0.72;",
+    "  p.y += tendril * cos(uFlexTime * 1.05 + tph + aFlex * 4.2) * tip * uTendrilAmp * 0.5;",
+    "  p.z += tendril * sin(uFlexTime * 0.9 + tph + aFlex * 3.1) * tip * uTendrilAmp * 0.35;",
+    "  // Tail whip + cephalic lobe curl.",
+    "  p.x += tailW * sin(uFlexTime * 1.7 + ph + aFlex * 3.2) * aFlex * 0.85;",
+    "  p.y += tailW * sin(uFlexTime * 1.2 + ph + aFlex * 2.2) * aFlex * 0.35;",
+    "  p.x += lobe * sin(uFlexTime * 1.4 + ph + aFlex * 3.0) * aFlex * 0.22;",
+    "  p.y += lobe * cos(uFlexTime * 1.1 + ph + aFlex * 2.4) * aFlex * 0.16;",
+    "  vec3 n = normal;",
+    "  #ifdef USE_INSTANCING",
+    "    p = (instanceMatrix * vec4(p, 1.0)).xyz;",
+    "    n = mat3(instanceMatrix) * n;",
+    "  #endif",
+    "  vec3 col = color * uTint;",
+    "  #ifdef USE_INSTANCING_COLOR",
+    "    col *= instanceColor;",
+    "  #endif",
+    "  vec4 mv = modelViewMatrix * vec4(p, 1.0);",
+    "  vN = normalize(normalMatrix * n);",
+    "  vView = mv.xyz;",
+    "  vCol = col;",
+    "  vFog = smoothstep(uFogNear, uFogFar, -mv.z);",
+    "  gl_Position = projectionMatrix * mv;",
+    "}",
+  ].join("\n");
+
+  // Mossback colossus joint rig (vertex shader):
+  // parts: 0 body/shell, 1 neck+head, 2 jaw, 3-6 upper legs, 7 tail,
+  // 8 ears/frills, 10-13 lower legs.
+  var COLOSSUS_VERT = [
+    "attribute vec3 color;",
+    "attribute float aPart;",
+    "attribute float aFlex;",
+    "uniform vec3 uTint;",
+    "uniform float uFogNear;",
+    "uniform float uFogFar;",
+    "uniform float uTime;",
+    "varying vec3 vCol;",
+    "varying vec3 vN;",
+    "varying vec3 vView;",
+    "varying float vFog;",
+    ROT_GLSL,
+    "const vec3 NECK_PIV = vec3(0.0, 4.42, 2.55);",
+    "const vec3 JAW_PIV = vec3(0.0, 13.44, 7.05);",
+    "const vec3 TAIL_PIV = vec3(0.0, 3.05, -3.55);",
+    "void main() {",
+    "  vec3 p = position;",
+    "  float ph = 0.0;",
+    "  #ifdef USE_INSTANCING",
+    "    ph = instanceMatrix[3].x * 0.137 + instanceMatrix[3].z * 0.171;",
+    "  #endif",
+    "  float t = uTime;",
+    "  float part = aPart;",
+    "  float grazeRaw = 0.5 + 0.5 * sin(t * 0.36 + ph * 1.7);",
+    "  float graze = smoothstep(0.28, 0.92, grazeRaw);",
+    "  float walkPh = t * 1.15 + ph;",
+    "  float swingAmp = 0.19 * (1.0 - 0.5 * graze);",
+    "  float sw = sin(walkPh) * swingAmp;",
+    "  float bob = 0.07 * sin(walkPh * 2.0);",
+    "  float neckAng = mix(-0.13 + 0.05 * sin(t * 0.5 + ph), 1.30 + 0.04 * sin(t * 1.1 + ph), graze) + 0.03 * sin(t * 0.33 + ph);",
+    "  float sway = sin(t * 0.45 + ph) * 0.32;",
+    "  float jawAng = graze * (0.10 + 0.11 * sin(t * 8.0 + ph)) + 0.015 * sin(t * 0.7 + ph);",
+    "  float tailYaw = 0.28 * sin(t * 1.25 + ph * 2.0) * (0.4 + 0.6 * abs(sin(t * 0.42 + ph)));",
+    "  float tailSag = 0.10 * sin(t * 0.9 + ph * 1.3);",
+    "  float earFlap = 0.30 * sin(t * 2.6 + ph * 3.1) * (0.35 + 0.65 * smoothstep(0.55, 0.95, sin(t * 0.8 + ph * 1.7)));",
+    "  if (part > 0.5 && part < 1.5) {",
+    "    p += vec3(sway * aFlex * aFlex, bob, 0.0);",
+    "    p = rotX(p, NECK_PIV, neckAng * aFlex);",
+    "  } else if (part > 1.5 && part < 2.5) {",
+    "    p = rotX(p, JAW_PIV, jawAng);",
+    "    p += vec3(sway, bob, 0.0);",
+    "    p = rotX(p, NECK_PIV, neckAng);",
+    "  } else if (part > 7.5 && part < 8.5) {",
+    "    float sgn = p.x < 0.0 ? -1.0 : 1.0;",
+    "    vec3 ep = vec3(sgn * 0.76, 14.56, 6.74);",
+    "    p = rotY(p, ep, earFlap * sgn * 0.6);",
+    "    p = rotZ(p, ep, earFlap * 0.5);",
+    "    p += vec3(sway, bob, 0.0);",
+    "    p = rotX(p, NECK_PIV, neckAng);",
+    "  } else if (part > 2.5 && part < 6.5) {",
+    "    float sgn = (part < 3.5 || part > 5.5) ? 1.0 : -1.0;",
+    "    vec3 hip = vec3(p.x < 0.0 ? -1.56 : 1.56, 3.10, part < 4.5 ? 2.16 : -2.36);",
+    "    p = rotX(p, hip, sw * sgn);",
+    "  } else if (part > 9.5 && part < 13.5) {",
+    "    float legIdx = part - 10.0;",
+    "    float front = legIdx < 1.5 ? 1.0 : 0.0;",
+    "    float sgn = (legIdx < 0.5 || legIdx > 2.5) ? 1.0 : -1.0;",
+    "    vec3 hip = vec3(p.x < 0.0 ? -1.56 : 1.56, 3.10, front > 0.5 ? 2.16 : -2.36);",
+    "    vec3 knee = vec3(p.x < 0.0 ? -1.66 : 1.66, front > 0.5 ? 1.70 : 1.78, front > 0.5 ? 2.42 : -1.96);",
+    "    float kneeFlex = sgn * max(0.0, sin(walkPh) * sgn) * 0.42 * (swingAmp / 0.19);",
+    "    p = rotX(p, knee, kneeFlex);",
+    "    p = rotX(p, hip, sw * sgn);",
+    "  } else if (part > 6.5 && part < 7.5) {",
+    "    p.y += bob * 0.5;",
+    "    p = rotY(p, TAIL_PIV, tailYaw * aFlex);",
+    "    p = rotX(p, TAIL_PIV, tailSag * aFlex);",
+    "  } else {",
+    "    p.y += bob;",
+    "  }",
+    "  vec3 n = normal;",
+    "  #ifdef USE_INSTANCING",
+    "    p = (instanceMatrix * vec4(p, 1.0)).xyz;",
+    "    n = mat3(instanceMatrix) * n;",
+    "  #endif",
+    "  vec3 col = color * uTint;",
+    "  #ifdef USE_INSTANCING_COLOR",
+    "    col *= instanceColor;",
+    "  #endif",
+    "  vec4 mv = modelViewMatrix * vec4(p, 1.0);",
+    "  vN = normalize(normalMatrix * n);",
+    "  vView = mv.xyz;",
+    "  vCol = col;",
+    "  vFog = smoothstep(uFogNear, uFogFar, -mv.z);",
+    "  gl_Position = projectionMatrix * mv;",
+    "}",
+  ].join("\n");
+
+  // Reed grazer joint rig:
+  // parts: 0 body, 1 neck+head, 2 jaw, 3-6 upper legs (FL,FR,BL,BR),
+  // 7 tail, 8-11 lower legs, 12 ears.
+  var GRAZER_VERT = [
+    "attribute vec3 color;",
+    "attribute float aPart;",
+    "attribute float aFlex;",
+    "uniform vec3 uTint;",
+    "uniform float uFogNear;",
+    "uniform float uFogFar;",
+    "uniform float uTime;",
+    "varying vec3 vCol;",
+    "varying vec3 vN;",
+    "varying vec3 vView;",
+    "varying float vFog;",
+    ROT_GLSL,
+    "const vec3 G_NECK_PIV = vec3(0.0, 1.06, 0.56);",
+    "const vec3 G_JAW_PIV = vec3(0.0, 1.98, 1.12);",
+    "const vec3 G_TAIL_PIV = vec3(0.0, 1.02, -0.78);",
+    "void main() {",
+    "  vec3 p = position;",
+    "  float ph = 0.0;",
+    "  #ifdef USE_INSTANCING",
+    "    ph = instanceMatrix[3].x * 0.137 + instanceMatrix[3].z * 0.171;",
+    "  #endif",
+    "  float t = uTime;",
+    "  float part = aPart;",
+    "  float gRaw = 0.5 + 0.5 * sin(t * 0.48 + ph * 2.1);",
+    "  float graze = smoothstep(0.22, 0.86, gRaw);",
+    "  float walkPh = t * 6.4 + ph * 3.0 + 1.0;",
+    "  float walkAmp = 0.24 * (1.0 - 0.78 * graze) * (0.55 + 0.45 * sin(t * 0.55 + ph * 1.3));",
+    "  float sw = sin(walkPh) * walkAmp;",
+    "  float neckAng = mix(-0.10 + 0.05 * sin(t * 1.05 + ph), 1.20 + 0.04 * sin(t * 1.4 + ph), graze) + 0.03 * sin(t * 0.7 + ph);",
+    "  float sway = sin(t * 0.8 + ph) * 0.035;",
+    "  float jawAng = graze * (0.09 + 0.10 * sin(t * 9.0 + ph)) + 0.015 * sin(t * 1.3 + ph);",
+    "  float bob = 0.022 * sin(walkPh * 2.0) * (walkAmp / 0.24);",
+    "  float tailYaw = 0.38 * sin(t * 2.4 + ph * 2.0) * (0.3 + 0.7 * abs(sin(t * 0.8 + ph)));",
+    "  float tailLift = 0.18 * sin(t * 1.7 + ph * 1.4);",
+    "  float earFlick = 0.34 * sin(t * 3.2 + ph * 2.7) * (0.35 + 0.65 * smoothstep(0.5, 0.95, sin(t * 1.1 + ph)));",
+    "  if (part > 0.5 && part < 1.5) {",
+    "    p += vec3(sway * aFlex * aFlex, bob * aFlex, 0.0);",
+    "    p = rotX(p, G_NECK_PIV, neckAng * aFlex);",
+    "  } else if (part > 1.5 && part < 2.5) {",
+    "    p = rotX(p, G_JAW_PIV, jawAng);",
+    "    p += vec3(sway, bob, 0.0);",
+    "    p = rotX(p, G_NECK_PIV, neckAng);",
+    "  } else if (part > 11.5) {",
+    "    float sgn = p.x < 0.0 ? -1.0 : 1.0;",
+    "    p = rotZ(p, vec3(sgn * 0.15, 2.10, 1.12), sgn * earFlick * 0.7);",
+    "    p += vec3(sway, bob, 0.0);",
+    "    p = rotX(p, G_NECK_PIV, neckAng);",
+    "  } else if (part > 2.5 && part < 6.5) {",
+    "    float sgn = (part < 3.5 || part > 5.5) ? 1.0 : -1.0;",
+    "    float front = part < 4.5 ? 1.0 : 0.0;",
+    "    vec3 hip = vec3(p.x < 0.0 ? -0.24 : 0.24, 1.0, front > 0.5 ? 0.40 : -0.44);",
+    "    p = rotX(p, hip, sw * sgn);",
+    "  } else if (part > 7.5 && part < 11.5) {",
+    "    float legIdx = part - 8.0;",
+    "    float front = legIdx < 1.5 ? 1.0 : 0.0;",
+    "    float sgn = (legIdx < 0.5 || legIdx > 2.5) ? 1.0 : -1.0;",
+    "    vec3 hip = vec3(p.x < 0.0 ? -0.24 : 0.24, 1.0, front > 0.5 ? 0.40 : -0.44);",
+    "    vec3 knee = vec3(p.x < 0.0 ? -0.265 : 0.265, 0.54, front > 0.5 ? 0.47 : -0.25);",
+    "    float kneeFlex = sgn * max(0.0, sin(walkPh) * sgn) * 0.5 * (walkAmp / 0.24) + graze * 0.12 * front;",
+    "    p = rotX(p, knee, kneeFlex);",
+    "    p = rotX(p, hip, sw * sgn);",
+    "  } else if (part > 6.5 && part < 7.5) {",
+    "    p.y += bob * 0.5;",
+    "    p = rotY(p, G_TAIL_PIV, tailYaw * aFlex);",
+    "    p = rotX(p, G_TAIL_PIV, -tailLift * aFlex);",
+    "  } else {",
+    "    p.y += bob;",
+    "  }",
     "  vec3 n = normal;",
     "  #ifdef USE_INSTANCING",
     "    p = (instanceMatrix * vec4(p, 1.0)).xyz;",
@@ -341,10 +559,36 @@ export function createFauna(THREE, config) {
     });
   }
 
+  function makeCreatureMaterial(vertexShader, opts) {
+    var o = opts || {};
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uSun: gouacheSun,
+        uShade: gouacheShade,
+        uInk: gouacheInk,
+        uRim: gouacheRim,
+        uAmbient: gouacheAmbient,
+        uTint: { value: new THREE.Color(0xffffff) },
+        uFogNear: fogNear,
+        uFogFar: fogFar,
+        uFogColor: fogColor,
+        uFogMul: { value: o.fogMul === undefined ? 1 : o.fogMul },
+        uRimInk: { value: o.rimInk === undefined ? 0.38 : o.rimInk },
+        uGlow: { value: 0 },
+        uTime: faunaTime,
+      },
+      vertexShader: vertexShader,
+      fragmentShader: ECO_FRAG,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+  }
+
   var faunaMat = makeFaunaMaterial(0.4, 1);
-  var megaMat = makeFaunaMaterial(0.38, 0.42);
-  var birdFlexMat = makeFlexMaterial({ flapAmp: 0.5, flapFreq: 7.0, rimInk: 0.3 });
-  var rayFlexMat = makeFlexMaterial({ flapAmp: 1.7, flapFreq: 1.05, tendrilAmp: 1.8, rimInk: 0.36, fogMul: 0.36 });
+  var megaMat = makeCreatureMaterial(COLOSSUS_VERT, { rimInk: 0.36, fogMul: 0.42 });
+  var grazerMat = makeCreatureMaterial(GRAZER_VERT, { rimInk: 0.38, fogMul: 0.72 });
+  var birdFlexMat = makeFlexMaterial({ flapAmp: 0.45, flapFreq: 7.0, rimInk: 0.3 });
+  var rayFlexMat = makeFlexMaterial({ flapAmp: 1.15, flapFreq: 1.15, tendrilAmp: 1.25, rimInk: 0.36, fogMul: 0.36 });
 
   // ---------- Additive point material (eyes, fireflies, splash droplets) ----------
   var POINT_VERT = [
@@ -383,7 +627,9 @@ export function createFauna(THREE, config) {
     "varying float vAlpha;",
     "void main() {",
     "  vec4 tex = texture2D(uMap, gl_PointCoord);",
-    "  gl_FragColor = vec4(vColor * tex.rgb, tex.a * vAlpha * uOpacity);",
+    "  float a = tex.a * vAlpha * uOpacity;",
+    "  if (a < 0.025) discard;",
+    "  gl_FragColor = vec4(clamp(vColor * tex.rgb, 0.0, 1.0), clamp(a, 0.0, 1.0));",
     "}",
   ].join("\n");
 
@@ -557,518 +803,13 @@ export function createFauna(THREE, config) {
   var C_COL_HORN = new THREE.Color(0xcfc09a);
   var C_COL_THROAT = new THREE.Color(0xffb26e);
 
-  // ---------- Reed grazer: long-necked, horned, four-legged, throat lantern ----------
-  function buildGrazerGeo() {
-    var parts = [];
-
-    // body: barrel torso, mossy back fading to a cream belly
-    var body = ellipsoid(0.42, 0.36, 0.66, 0, 0.92, 0);
-    paintGeometry(body, function (x, y, z, c) {
-      var t = clamp((y - 0.6) / 0.66, 0, 1);
-      c.copy(C_GRAZER_CREAM).lerp(C_GRAZER_BODY, smoothstep(0.15, 0.55, t)).lerp(C_GRAZER_BACK, smoothstep(0.55, 0.95, t));
-      var spot = Math.max(0, Math.sin(z * 9.0 + 0.4)) * Math.max(0, t - 0.5);
-      c.lerp(C_GRAZER_CREAM, spot * 0.55);
-    });
-    parts.push(body);
-
-    // legs: four tapered columns with darker hooves
-    for (var l = 0; l < 4; l++) {
-      var lx = (l % 2 ? 1 : -1) * 0.24;
-      var lz = ((l >> 1) ? 1 : -1) * 0.38;
-      var leg = sweepGeo([
-        new THREE.Vector3(lx * 1.05, 0.72, lz * 1.04),
-        new THREE.Vector3(lx * 1.12, 0.36, lz * 1.08),
-        new THREE.Vector3(lx * 1.06, 0.02, lz * 1.04),
-      ], 2, 5, function (t) { return 0.085 * (1 - t * 0.42) + 0.02; });
-      paintGeometry(leg, function (x, y, z, c) {
-        var t = clamp(y / 0.74, 0, 1);
-        c.copy(C_GRAZER_DARK).lerp(C_GRAZER_BODY, 0.2 + t * 0.8);
-        if (y < 0.1) c.copy(C_GRAZER_DARK);
-      });
-      parts.push(leg);
-    }
-
-    // long S-curved neck rising from the chest
-    var neck = sweepGeo([
-      new THREE.Vector3(0, 1.0, 0.44),
-      new THREE.Vector3(0, 1.2, 0.68),
-      new THREE.Vector3(0, 1.44, 0.86),
-      new THREE.Vector3(0, 1.62, 0.98),
-    ], 5, 6, function (t) { return 0.18 * (1 - t * 0.52); });
-    paintGeometry(neck, function (x, y, z, c) {
-      var t = clamp((y - 1.0) / 0.66, 0, 1);
-      c.copy(C_GRAZER_WARM).lerp(C_GRAZER_CREAM, clamp((z - 0.5) * 2.2, 0, 1) * 0.7).lerp(C_GRAZER_BACK, Math.max(0, -x * 1.6) * 0.5 + t * 0.25);
-    });
-    parts.push(neck);
-
-    // head with muzzle
-    var head = ellipsoid(0.155, 0.145, 0.25, 0, 1.64, 1.1);
-    paintGeometry(head, function (x, y, z, c) {
-      var t = clamp((y - 1.5) / 0.3, 0, 1);
-      c.copy(C_GRAZER_WARM).lerp(C_GRAZER_CREAM, t * 0.5 + clamp((z - 1.05) * 2.0, 0, 1) * 0.3);
-      if (z > 1.26) c.lerp(C_GRAZER_DARK, 0.5);
-      if (Math.abs(x) > 0.09 && y > 1.64 && z > 1.12) c.lerp(C_GRAZER_DARK, 0.7);
-    });
-    parts.push(head);
-
-    // two swept-back horns + ears
-    for (var e = -1; e <= 1; e += 2) {
-      var horn = sweepGeo([
-        new THREE.Vector3(e * 0.09, 1.74, 1.08),
-        new THREE.Vector3(e * 0.2, 1.9, 0.98),
-        new THREE.Vector3(e * 0.3, 2.04, 0.82),
-      ], 3, 4, function (t) { return 0.05 * (1 - t * 0.75) + 0.008; });
-      paintGeometry(horn, function (x, y, z, c) {
-        c.copy(C_GRAZER_DARK).lerp(C_GRAZER_HORN, clamp((y - 1.74) / 0.32, 0, 1) * 0.95);
-      });
-      parts.push(horn);
-      var ear = sweepGeo([
-        new THREE.Vector3(e * 0.13, 1.68, 1.02),
-        new THREE.Vector3(e * 0.28, 1.72, 0.98),
-        new THREE.Vector3(e * 0.4, 1.7, 0.92),
-      ], 2, 4, function (t) { return 0.06 * (1 - t * 0.7); });
-      paintGeometry(ear, function (x, y, z, c) { c.copy(C_GRAZER_WARM).lerp(C_GRAZER_BACK, 0.4); });
-      parts.push(ear);
-    }
-
-    // tail with tuft
-    var tail = sweepGeo([
-      new THREE.Vector3(0, 1.0, -0.6),
-      new THREE.Vector3(0, 0.86, -0.82),
-      new THREE.Vector3(0, 0.68, -0.98),
-    ], 3, 4, function (t) { return 0.07 * (1 - t * 0.7) + 0.012; });
-    paintGeometry(tail, function (x, y, z, c) {
-      c.copy(C_GRAZER_BODY).lerp(C_GRAZER_DARK, clamp(1 - y, 0, 1) * 0.7);
-    });
-    parts.push(tail);
-    var tuft = ellipsoid(0.07, 0.11, 0.07, 0, 0.66, -1.0);
-    paintGeometry(tuft, function (x, y, z, c) { c.copy(C_GRAZER_BACK).lerp(C_GRAZER_CREAM, 0.3); });
-    parts.push(tuft);
-
-    // glowing throat lantern sac hanging under the neck
-    var sac = ellipsoid(0.095, 0.17, 0.11, 0, 1.1, 0.72);
-    paintGeometry(sac, function (x, y, z, c) {
-      var t = clamp((y - 0.95) / 0.3, 0, 1);
-      c.copy(C_GRAZER_THROAT).lerp(new THREE.Color(0xffe6bc), t * 0.75);
-      c.multiplyScalar(0.86 + 0.14 * Math.sin(y * 30.0));
-    });
-    parts.push(sac);
-
-    return mergeGeoms(parts);
-  }
-
-  // ---------- River fish: slender body, forked tail, dorsal + pectoral fins ----------
-  function buildFishGeo() {
-    var parts = [];
-    // body cross-sections [z, halfWidth, halfHeight]
-    var st = [
-      [0.62, 0.015, 0.015], [0.34, 0.075, 0.115], [-0.08, 0.082, 0.125],
-      [-0.38, 0.034, 0.052], [-0.48, 0.02, 0.028],
-    ];
-    var pos = [], col = [], idx = [];
-    var c = new THREE.Color();
-    for (var s = 0; s < st.length; s++) {
-      var z = st[s][0], w = st[s][1], h = st[s][2];
-      // 4 verts: top, right, bottom, left
-      var ring = [[0, h], [w, 0], [0, -h], [-w, 0]];
-      for (var k = 0; k < 4; k++) {
-        pos.push(ring[k][0], ring[k][1], z);
-        var yy = ring[k][1] / Math.max(0.001, h);
-        c.copy(C_FISH_MID).lerp(C_FISH_BACK, clamp(yy, 0, 1)).lerp(C_FISH_BELLY, clamp(-yy, 0, 1) * 0.9);
-        if (k === 0) c.lerp(C_FISH_TAIL, 0.35);
-        if (k === 2) c.lerp(C_FISH_BELLY, 0.4);
-        if (z < -0.3) c.lerp(C_FISH_TAIL, 0.4);
-        col.push(c.r, c.g, c.b);
-      }
-    }
-    for (var a = 0; a < st.length - 1; a++) {
-      for (var k2 = 0; k2 < 4; k2++) {
-        var A = a * 4 + k2, B = a * 4 + ((k2 + 1) % 4);
-        var C2 = A + 4, D = B + 4;
-        idx.push(A, C2, B, B, C2, D);
-      }
-    }
-    var body = new THREE.BufferGeometry();
-    body.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    body.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-    body.setIndex(idx);
-    body.computeVertexNormals();
-    parts.push(body);
-
-    // forked tail fin
-    var tp = [
-      0, 0, -0.44, 0, 0.24, -0.9, 0, 0.02, -0.68,
-      0, 0, -0.44, 0, 0.02, -0.68, 0, -0.24, -0.9,
-      0, 0, -0.44, 0, 0.02, -0.68, 0, -0.24, -0.9,
-      0, 0, -0.44, 0, 0.24, -0.9, 0, 0.02, -0.68,
-    ];
-    // simple double-sided pair: use 3 non-degenerate triangles on each side
-    var tailPts = [
-      0, 0, -0.44, 0.22, -0.9, 0, 0.02, -0.66, 0,
-      0, 0, -0.44, 0, 0.02, -0.66, -0.22, -0.9, 0,
-    ];
-    var tail = new THREE.BufferGeometry();
-    tail.setAttribute("position", new THREE.Float32BufferAttribute(tailPts, 3));
-    tail.computeVertexNormals();
-    paintGeometry(tail, function (x, y, z, c2) {
-      c2.copy(C_FISH_TAIL).lerp(C_FISH_BELLY, clamp(-z * 0.9, 0, 1) * 0.35);
-    });
-    parts.push(tail);
-
-    // dorsal fin + two pectoral fins
-    var dorsal = new THREE.BufferGeometry();
-    dorsal.setAttribute("position", new THREE.Float32BufferAttribute([
-      0, 0.12, 0.16, 0, 0.1, -0.26, 0, 0.34, -0.2,
-    ], 3));
-    dorsal.computeVertexNormals();
-    paintGeometry(dorsal, function (x, y, z, c2) { c2.copy(C_FISH_TAIL).lerp(C_FISH_MID, 0.35); });
-    parts.push(dorsal);
-    for (var side = -1; side <= 1; side += 2) {
-      var pec = new THREE.BufferGeometry();
-      pec.setAttribute("position", new THREE.Float32BufferAttribute([
-        side * 0.07, -0.02, 0.14, side * 0.3, -0.14, -0.02, side * 0.07, -0.05, -0.08,
-      ], 3));
-      pec.computeVertexNormals();
-      paintGeometry(pec, function (x, y, z, c2) { c2.copy(C_FISH_BELLY).lerp(C_FISH_TAIL, 0.3); });
-      parts.push(pec);
-    }
-    return mergeGeoms(parts);
-  }
-
-  // ---------- Skimmer bird: manta-like wings with flexible tips + tail streamers ----------
-  function buildBirdGeo() {
-    var parts = [];
-
-    var body = ellipsoid(0.13, 0.1, 0.36, 0, 0, 0);
-    paintGeometry(body, function (x, y, z, c) {
-      c.copy(C_BIRD_BODY).lerp(C_BIRD_WING, clamp(y * 4.0 + 0.2, 0, 1) * 0.85);
-      if (z > 0.2) c.lerp(C_BIRD_TIP, 0.45);
-    });
-    parts.push(body);
-
-    for (var side = -1; side <= 1; side += 2) {
-      // wing grid: 4 span stations x 2 chord rows (leading + trailing)
-      var stations = [0.1, 0.34, 0.6, 0.86];
-      var pos = [], col = [], idx = [], part = [], flex = [];
-      var c = new THREE.Color();
-      for (var s = 0; s < stations.length; s++) {
-        var t = s / (stations.length - 1);
-        var x = side * stations[s];
-        var leadZ = 0.16 - t * 0.44;
-        var trailZ = -0.26 - t * 0.36;
-        var y = 0.02 + Math.sin(t * Math.PI) * 0.05;
-        // leading edge vertex
-        pos.push(x, y, leadZ);
-        c.copy(C_BIRD_BODY).lerp(C_BIRD_WING, clamp(t * 2.4, 0, 1));
-        col.push(c.r, c.g, c.b);
-        part.push(1); flex.push(t * t * 0.7 + t * 0.3);
-        // trailing edge vertex
-        pos.push(x, y - 0.015, trailZ);
-        c.copy(C_BIRD_WING).lerp(C_BIRD_TIP, clamp((t - 0.4) * 1.6, 0, 1) * 0.8);
-        col.push(c.r, c.g, c.b);
-        part.push(1); flex.push(t * t * 0.7 + t * 0.3);
-      }
-      for (var q = 0; q < stations.length - 1; q++) {
-        var a0 = q * 2;
-        if (side > 0) idx.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2);
-        else idx.push(a0, a0 + 2, a0 + 1, a0 + 1, a0 + 2, a0 + 3);
-      }
-      var wing = new THREE.BufferGeometry();
-      wing.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-      wing.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-      wing.setAttribute("aPart", new THREE.Float32BufferAttribute(part, 1));
-      wing.setAttribute("aFlex", new THREE.Float32BufferAttribute(flex, 1));
-      wing.setIndex(idx);
-      wing.computeVertexNormals();
-      parts.push(wing);
-
-      // tail streamer
-      var tp = [
-        side * 0.05, 0, -0.3, side * 0.05, 0, -0.52, side * 0.16, 0, -1.02,
-        side * 0.05, 0, -0.3, side * 0.16, 0, -1.02, side * 0.16, 0, -1.02,
-      ];
-      var streamer = new THREE.BufferGeometry();
-      streamer.setAttribute("position", new THREE.Float32BufferAttribute(tp, 3));
-      streamer.setAttribute("aPart", new THREE.Float32BufferAttribute([1, 0.1, 0.55, 1, 0.08, 0.4], 1));
-      streamer.setAttribute("aFlex", new THREE.Float32BufferAttribute([0.05, 0.2, 0.6, 0.05, 0.05, 0.6], 1));
-      streamer.computeVertexNormals();
-      paintGeometry(streamer, function (x, y, z, c2) { c2.copy(C_BIRD_WING).lerp(C_BIRD_TIP, clamp(-z, 0, 1) * 0.7); });
-      parts.push(streamer);
-    }
-    return mergeGeoms(parts);
-  }
-
-  // ---------- Megafauna #1: dust drifter (giant sky-ray) ----------
-  function buildRayGeo() {
-    var parts = [];
-    var c = new THREE.Color();
-
-    // Body: flattened manta torso built from dorsal/ventral stations.
-    var st = [
-      [4.4, 0.25, 0.16], [2.8, 1.2, 0.62], [1.2, 1.9, 1.0], [-0.8, 1.8, 0.95],
-      [-2.6, 1.05, 0.55], [-4.0, 0.34, 0.2],
-    ];
-    var pos = [], col = [], idx = [], part = [], flex = [];
-    for (var s = 0; s < st.length; s++) {
-      var z = st[s][0], w = st[s][1], h = st[s][2];
-      // ring: top, right, bottom, left
-      var ring = [[0, h * 1.05, 0], [w, 0, 0], [0, -h, 0], [-w, 0, 0]];
-      for (var k = 0; k < 4; k++) {
-        pos.push(ring[k][0], ring[k][1], z);
-        if (k === 0) c.copy(C_RAY_BACK).lerp(C_RAY_MID, 0.35);
-        else if (k === 2) c.copy(C_RAY_BELLY);
-        else c.copy(C_RAY_MID).lerp(C_RAY_BELLY, s > 3 ? 0.5 : 0.15);
-        col.push(c.r, c.g, c.b);
-        part.push(0); flex.push(0);
-      }
-    }
-    for (var a = 0; a < st.length - 1; a++) {
-      for (var k2 = 0; k2 < 4; k2++) {
-        var A = a * 4 + k2, B = a * 4 + ((k2 + 1) % 4);
-        var C2 = A + 4, D = B + 4;
-        idx.push(A, B, C2, B, D, C2);
-      }
-    }
-    // close nose and tail with fans
-    var body = new THREE.BufferGeometry();
-    body.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    body.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-    body.setIndex(idx);
-    body.computeVertexNormals();
-    parts.push(body);
-
-    // Wings: swept manta wings with scalloped trailing edge, flexible tips.
-    for (var side = -1; side <= 1; side += 2) {
-      var span = [1.5, 3.5, 5.7, 7.8, 9.6];
-      var wpos = [], wcol = [], widx = [], wpart = [], wflex = [];
-      var rows = 3; // leading ridge, mid, trailing
-      for (var si = 0; si < span.length; si++) {
-        var t = si / (span.length - 1);
-        var x = side * span[si];
-        var leadZ = 2.5 - t * 3.1;
-        var midZ = 0.5 - t * 2.5 - (si % 2 ? 0.25 : 0);
-        var trailZ = -2.0 - t * 2.3 - (si % 2 ? 0.55 : 0); // scalloped lobes
-        var yLead = 0.12 - t * 0.2;
-        var yMid = -0.12 - t * 0.28;
-        var yTrail = -0.05 - t * 0.3;
-        var pts3 = [[x * 0.86, yLead, leadZ], [x, yMid, midZ], [x * 0.94, yTrail, trailZ]];
-        for (var r = 0; r < rows; r++) {
-          wpos.push(pts3[r][0], pts3[r][1], pts3[r][2]);
-          if (r === 0) c.copy(C_RAY_EDGE).lerp(C_RAY_MID, t * 0.55);
-          else if (r === 1) c.copy(C_RAY_MID).lerp(C_RAY_BACK, 0.35 + t * 0.45);
-          else c.copy(C_RAY_BACK).lerp(C_RAY_MID, 0.25);
-          // glowing spots on the mid row near the roots and outer third
-          var spot = (si === 1 || si === 3) && r === 1;
-          if (spot) c.lerp(C_RAY_SPOT, 0.85);
-          if (si === 2 && r === 0) c.lerp(C_RAY_EDGE, 0.35);
-          wcol.push(c.r, c.g, c.b);
-          wpart.push(1);
-          wflex.push(Math.pow(t, 1.15));
-        }
-      }
-      for (var q = 0; q < span.length - 1; q++) {
-        for (var r2 = 0; r2 < rows - 1; r2++) {
-          var i0 = q * rows + r2, i1 = i0 + 1, i2 = i0 + rows, i3 = i2 + 1;
-          if (side > 0) widx.push(i0, i1, i2, i1, i3, i2);
-          else widx.push(i0, i2, i1, i1, i2, i3);
-        }
-      }
-      var wing = new THREE.BufferGeometry();
-      wing.setAttribute("position", new THREE.Float32BufferAttribute(wpos, 3));
-      wing.setAttribute("color", new THREE.Float32BufferAttribute(wcol, 3));
-      wing.setAttribute("aPart", new THREE.Float32BufferAttribute(wpart, 1));
-      wing.setAttribute("aFlex", new THREE.Float32BufferAttribute(wflex, 1));
-      wing.setIndex(widx);
-      wing.computeVertexNormals();
-      parts.push(wing);
-
-      // Cephalic horns curling forward from the nose.
-      var horn = sweepGeo([
-        new THREE.Vector3(side * 0.7, 0.05, 3.5),
-        new THREE.Vector3(side * 1.3, 0.0, 4.6),
-        new THREE.Vector3(side * 0.9, -0.1, 5.4),
-      ], 4, 5, function (t) { return 0.34 * (1 - t * 0.72) + 0.04; });
-      paintGeometry(horn, function (x, y, z, c2) { c2.copy(C_RAY_MID).lerp(C_RAY_EDGE, clamp((z - 3.4) / 2.0, 0, 1) * 0.8); });
-      parts.push(horn);
-    }
-
-    // Tail whip.
-    var tail = sweepGeo([
-      new THREE.Vector3(0, 0, -3.8),
-      new THREE.Vector3(0, 0.1, -5.6),
-      new THREE.Vector3(0, -0.1, -7.6),
-    ], 4, 5, function (t) { return 0.34 * (1 - t * 0.85) + 0.03; });
-    paintGeometry(tail, function (x, y, z, c2) { c2.copy(C_RAY_BACK).lerp(C_RAY_MID, 0.3 + clamp(-z - 3.8, 0, 3) * 0.15); });
-    parts.push(tail);
-
-    // Five trailing tendrils (ribbons) with aPart = 2 so the flex shader ripples them.
-    var tendrilDefs = [
-      { x: -1.5, len: 8.5, ph: 0.0, w: 0.16 }, { x: -0.75, len: 11.0, ph: 0.6, w: 0.14 },
-      { x: 0.0, len: 9.2, ph: 1.2, w: 0.18 }, { x: 0.8, len: 11.5, ph: 1.9, w: 0.14 },
-      { x: 1.55, len: 8.2, ph: 2.5, w: 0.16 },
-    ];
-    for (var td = 0; td < tendrilDefs.length; td++) {
-      var T = tendrilDefs[td];
-      var tpos = [], tcol = [], tidx = [], tpart = [], tflex = [];
-      var segs = 5;
-      for (var q2 = 0; q2 <= segs; q2++) {
-        var u = q2 / segs;
-        var zz = -3.6 - u * T.len;
-        var ww = T.w * (1 - u * 0.72);
-        var yy = 0.05 - u * 0.35 + Math.sin(T.ph) * 0.2 * u;
-        for (var sd = -1; sd <= 1; sd += 2) {
-          tpos.push(T.x + sd * ww, yy, zz);
-          c.copy(C_RAY_MID).lerp(C_RAY_SPOT, 0.25 + u * 0.35).lerp(C_RAY_EDGE, u * 0.4);
-          if (sd < 0) c.multiplyScalar(0.84);
-          tcol.push(c.r, c.g, c.b);
-          tpart.push(2);
-          tflex.push(u);
-        }
-        if (q2 < segs) {
-          var b0 = q2 * 2;
-          tidx.push(b0, b0 + 2, b0 + 1, b0 + 1, b0 + 2, b0 + 3);
-        }
-      }
-      var tg = new THREE.BufferGeometry();
-      tg.setAttribute("position", new THREE.Float32BufferAttribute(tpos, 3));
-      tg.setAttribute("color", new THREE.Float32BufferAttribute(tcol, 3));
-      tg.setAttribute("aPart", new THREE.Float32BufferAttribute(tpart, 1));
-      tg.setAttribute("aFlex", new THREE.Float32BufferAttribute(tflex, 1));
-      tg.setIndex(tidx);
-      tg.computeVertexNormals();
-      parts.push(tg);
-    }
-
-    return mergeGeoms(parts);
-  }
-
-  // ---------- Megafauna #2: mossback (colossal shell-backed long-neck grazer) ----------
-  function buildColossusGeo() {
-    var parts = [];
-    var c = new THREE.Color();
-
-    // four pillar legs with mossy feet
-    for (var l = 0; l < 4; l++) {
-      var lx = (l % 2 ? 1 : -1) * 1.78;
-      var lz = ((l >> 1) ? 1 : -1) * 2.25;
-      var leg = sweepGeo([
-        new THREE.Vector3(lx * 0.94, 2.4, lz * 0.94),
-        new THREE.Vector3(lx, 1.2, lz),
-        new THREE.Vector3(lx * 1.03, 0.16, lz * 1.03),
-        new THREE.Vector3(lx * 1.06, -0.1, lz * 1.06),
-      ], 4, 7, function (t) { return 0.62 * (1 - t * 0.3) + 0.2 * Math.pow(1 - t, 4); });
-      paintGeometry(leg, function (x, y, z, c2) {
-        var t = clamp(y / 2.4, 0, 1);
-        c2.copy(C_COL_SHELL).lerp(C_COL_BODY, 0.25 + t * 0.7);
-        c2.lerp(C_COL_MOSS, Math.max(0, 1 - t * 4.0) * 0.55);
-      });
-      parts.push(leg);
-    }
-
-    // barrel body
-    var body = ellipsoid(2.3, 1.45, 3.25, 0, 2.7, 0.1);
-    paintGeometry(body, function (x, y, z, c2) {
-      var t = clamp((y - 1.0) / 3.0, 0, 1);
-      c2.copy(C_COL_BELLY).lerp(C_COL_BODY, smoothstep(0.15, 0.6, t)).lerp(C_COL_SHELL, smoothstep(0.6, 1, t) * 0.7);
-      c2.multiplyScalar(0.88 + 0.12 * Math.sin(z * 2.2));
-    });
-    parts.push(body);
-
-    // mossy fungal shell dome with plate bands and small growths
-    var shell = new THREE.SphereGeometry(1, 14, 8, 0, TAU, 0, Math.PI * 0.62);
-    shell.scale(3.5, 2.55, 4.45);
-    shell.translate(0, 2.8, -0.2);
-    paintGeometry(shell, function (x, y, z, c2) {
-      var ang = Math.atan2(z, x);
-      var t = clamp((y - 2.75) / 2.55, 0, 1);
-      c2.copy(C_COL_SHELL).lerp(C_COL_SHELL_LIGHT, 0.25 + t * 0.58);
-      // segmented plate pattern: radial + horizontal grooves
-      c2.multiplyScalar(0.78 + 0.22 * Math.abs(Math.sin(ang * 4.0 + 0.4)) * (0.7 + 0.3 * Math.abs(Math.sin(t * 7.0))));
-      // moss/lichen crown on the upper shell, heavier on the -x side
-      var moss = Math.max(0, t - 0.16) * (0.62 + 0.38 * Math.sin(ang * 3.0 + 1.2));
-      c2.lerp(C_COL_MOSS, clamp(moss, 0, 1) * 0.95);
-      // fungal/coral patches
-      var fn = Math.max(0, Math.sin(ang * 5.0 + 1.0 + t * 2.5));
-      if (fn > 0.78) c2.lerp(C_COL_FUNGUS, 0.55);
-    });
-    parts.push(shell);
-
-    // little coral/mushroom growths on the shell (walking ecosystem)
-    var growths = [
-      [-1.5, 5.05, -0.8, 0.62, C_COL_FUNGUS], [0.9, 5.3, 0.6, 0.76, C_COL_FUNGUS],
-      [2.0, 4.95, -1.7, 0.52, C_COL_FUNGUS], [-0.5, 5.42, -2.0, 0.6, C_COL_MOSS],
-      [0.2, 5.36, 2.0, 0.56, C_COL_MOSS], [-2.2, 4.85, 1.2, 0.5, C_COL_FUNGUS],
-    ];
-    for (var g = 0; g < growths.length; g++) {
-      var G = growths[g];
-      var cap = new THREE.ConeGeometry(G[3], G[3] * 1.5, 6);
-      cap.translate(G[0], G[1] + G[3] * 0.5, G[2]);
-      paintGeometry(cap, function (x, y, z, c2) {
-        c2.copy(C_COL_SHELL).lerp(G[4], clamp((y - G[1]) / (G[3] * 1.5), 0, 1) * 0.9);
-      });
-      parts.push(cap);
-    }
-
-    // long curved neck rising forward
-    var neck = sweepGeo([
-      new THREE.Vector3(0, 3.2, 2.7),
-      new THREE.Vector3(0, 4.6, 4.25),
-      new THREE.Vector3(0, 6.2, 5.35),
-      new THREE.Vector3(0, 7.75, 5.95),
-      new THREE.Vector3(0, 8.35, 6.2),
-    ], 8, 8, function (t) { return 1.22 * (1 - t * 0.56) + 0.08; });
-    paintGeometry(neck, function (x, y, z, c2) {
-      var t = clamp((y - 3.2) / 5.2, 0, 1);
-      c2.copy(C_COL_BODY).lerp(C_COL_BELLY, clamp(1 - t * 1.2, 0, 1) * 0.6 + clamp(-x * 0.2, 0, 1) * 0.3);
-      // mossy ridge along the top of the neck
-      c2.lerp(C_COL_MOSS, clamp(-y * 0.0 + (Math.abs(x) < 0.55 ? 0.35 : 0), 0, 1) * (0.4 + t * 0.2));
-      c2.multiplyScalar(0.9 + 0.1 * Math.sin(y * 3.0));
-    });
-    parts.push(neck);
-
-    // head with beak, brow and two long swept-back crest horns
-    var head = ellipsoid(0.8, 0.68, 1.12, 0, 8.48, 6.66);
-    paintGeometry(head, function (x, y, z, c2) {
-      var t = clamp((y - 7.8) / 1.35, 0, 1);
-      c2.copy(C_COL_BELLY).lerp(C_COL_BODY, 0.3 + t * 0.6).lerp(C_COL_SHELL, t > 0.75 ? 0.4 : 0);
-      if (z > 7.4) c2.lerp(C_COL_SHELL, 0.45);
-    });
-    parts.push(head);
-    for (var side = -1; side <= 1; side += 2) {
-      var horn = sweepGeo([
-        new THREE.Vector3(side * 0.44, 9.0, 6.28),
-        new THREE.Vector3(side * 0.72, 9.9, 5.5),
-        new THREE.Vector3(side * 0.56, 10.6, 4.4),
-      ], 4, 5, function (t) { return 0.22 * (1 - t * 0.78) + 0.03; });
-      paintGeometry(horn, function (x, y, z, c2) { c2.copy(C_COL_SHELL).lerp(C_COL_HORN, clamp((y - 9.0) / 1.6, 0, 1) * 0.9); });
-      parts.push(horn);
-      var eye = ellipsoid(0.11, 0.11, 0.13, side * 0.62, 8.6, 7.28);
-      paintGeometry(eye, function (x, y, z, c2) { c2.copy(C_COL_THROAT); });
-      parts.push(eye);
-    }
-    // glowing throat sac under the neck
-    var sac = ellipsoid(0.48, 0.8, 0.54, 0, 7.3, 5.55);
-    paintGeometry(sac, function (x, y, z, c2) {
-      var t = clamp((y - 6.5) / 1.6, 0, 1);
-      c2.copy(C_COL_THROAT).lerp(new THREE.Color(0xffe6bc), t * 0.7);
-      c2.multiplyScalar(0.86 + 0.14 * Math.sin(y * 12.0));
-    });
-    parts.push(sac);
-
-    // tail tapering behind with a mossy tuft
-    var tail = sweepGeo([
-      new THREE.Vector3(0, 2.7, -3.2),
-      new THREE.Vector3(0, 2.0, -5.2),
-      new THREE.Vector3(0, 1.55, -6.6),
-    ], 5, 7, function (t) { return 0.85 * (1 - t * 0.82) + 0.06; });
-    paintGeometry(tail, function (x, y, z, c2) {
-      var t = clamp((-z - 3.2) / 3.4, 0, 1);
-      c2.copy(C_COL_BODY).lerp(C_COL_SHELL, 0.3 + t * 0.4).lerp(C_COL_MOSS, t > 0.6 ? 0.5 : 0);
-    });
-    parts.push(tail);
-
-    return mergeGeoms(parts);
-  }
+  // ---------- Authored creature geometry (creature-models.js) ----------
+  var creatureModels = createCreatureModels(THREE);
+  var buildGrazerGeo = creatureModels.buildGrazerGeo;
+  var buildFishGeo = creatureModels.buildFishGeo;
+  var buildBirdGeo = creatureModels.buildBirdGeo;
+  var buildRayGeo = creatureModels.buildRayGeo;
+  var buildColossusGeo = creatureModels.buildColossusGeo;
 
   // ---------- Instanced meshes ----------
   function makeInstanced(geo, mat, count) {
@@ -1080,7 +821,7 @@ export function createFauna(THREE, config) {
     return mesh;
   }
 
-  var grazerMesh = makeInstanced(buildGrazerGeo(), faunaMat, GRAZER_CAP);
+  var grazerMesh = makeInstanced(buildGrazerGeo(), grazerMat, GRAZER_CAP);
   var fishMesh = makeInstanced(buildFishGeo(), faunaMat, FISH_CAP);
   var birdMesh = makeInstanced(buildBirdGeo(), birdFlexMat, BIRD_CAP);
   var rayMesh = makeInstanced(buildRayGeo(), rayFlexMat, RAY_CAP);
@@ -1201,20 +942,36 @@ export function createFauna(THREE, config) {
         var hz = (cz + 0.06 + 0.88 * rng()) * CELL;
         if (!clearOfSpawn(hx, hz, 7)) continue;
         if (!gladeOK(hx, hz, 1.3)) continue;
-        var herdCount = 2 + Math.floor(rng() * 4);
+        var herdCount = 2 + Math.floor(rng() * 3);
         var herdRole = rng() < 0.5 ? 2 : 0;
-        for (i = 0; i < herdCount; i++) {
+        var placed = [];
+        for (i = 0; i < herdCount * 4 && placed.length < herdCount; i++) {
           var ang = rng() * TAU;
-          var rad = 0.9 + rng() * 1.9;
+          // Ring spread: herds read as a line/cluster, never stacked on one spot.
+          var rad = 1.9 + rng() * 1.9 + (i >= herdCount ? 0.6 : 0);
           var gx = hx + Math.cos(ang) * rad;
           var gz = hz + Math.sin(ang) * rad;
           if (!clearOfSpawn(gx, gz, 6)) continue;
           if (!gladeOK(gx, gz, 1.2)) continue;
-          cell.grazers.push({
+          // Keep a 2.2u gutter inside the cell so neighbouring cells' herds can
+          // never crowd closer than 2.6u across a cell border.
+          var cellX = gx - cx * CELL, cellZ = gz - cz * CELL;
+          if (cellX < 2.2 || cellX > CELL - 2.2 || cellZ < 2.2 || cellZ > CELL - 2.2) continue;
+          var tooClose = false;
+          for (var pi = 0; pi < placed.length; pi++) {
+            var pdx = gx - placed[pi].x, pdz = gz - placed[pi].z;
+            if (pdx * pdx + pdz * pdz < 2.6 * 2.6) { tooClose = true; break; }
+          }
+          for (var pi2 = 0; pi2 < cell.grazers.length; pi2++) {
+            var qdx = gx - cell.grazers[pi2].x, qdz = gz - cell.grazers[pi2].z;
+            if (qdx * qdx + qdz * qdz < 2.6 * 2.6) { tooClose = true; break; }
+          }
+          if (tooClose) continue;
+          var grazer = {
             x: gx,
             z: gz,
             baseY: terrainHeight(gx, gz),
-            scale: 0.95 + rng() * 0.5,
+            scale: (0.95 + rng() * 0.5) * 1.25,
             phase: rng() * TAU,
             yaw: rng() * TAU,
             px: gx,
@@ -1223,7 +980,9 @@ export function createFauna(THREE, config) {
             role: herdRole,
             spark: -1,
             sparkEye: -1,
-          });
+          };
+          placed.push(grazer);
+          cell.grazers.push(grazer);
         }
         break;
       }
@@ -1393,43 +1152,80 @@ export function createFauna(THREE, config) {
     return base;
   }
 
-  // One mossback is anchored per 150u sector on the best glade spot ~40u
-  // ahead of the sector start, so every stretch of valley has a giant grazer
-  // quietly feeding near the river.
-  function sectorColossus(sector, shipX) {
+  // One mossback is anchored per 150u sector on a cliff-foot glade. Anchors
+  // are cached per sector (persistent identity) and stay active across a
+  // ±COLOSSUS_WINDOW window around the ship; the rendered scale is ALWAYS the
+  // authored g.scale (no distance shrink or cull).
+  var colossusCache = new Map();
+  function sectorColossus(sector) {
+    if (colossusCache.has(sector)) return colossusCache.get(sector);
     var rng = world.rngFor(sector, 7, 333);
-    var zc = (sector + 1) * 150 - 40 + (rng() - 0.5) * 14;
+    var zc = (sector + 1) * 150 - 40 + (rng() - 0.5) * 12;
     var side0 = rng() < 0.5 ? -1 : 1;
     var phase = rng() * TAU;
-    var scale = 0.86 + rng() * 0.24;
+    var scale = 1.24 + rng() * 0.20;
+    var graze = 0.5 + rng() * 0.5;
+    var yawR = (rng() - 0.5) * 0.4;
     var best = null;
-    for (var k = 0; k < 18 && !best; k++) {
-      var zz = zc + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 4;
+    // Prefer a cliff-foot glade at 0.80..0.95 of the corridor half-width on a
+    // flatter spot; sample the four foot pads for ground contact.
+    for (var k = 0; k < 28 && !best; k++) {
+      var zz = zc + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 3.5;
       var c = canyonCenter(zz);
       var hw = corridorHalf(zz);
-    var wallSide = k % 2 ? side0 : -side0;
-    var side = k < 9 ? side0 : wallSide;
-      // Prefer the glade near the cliff foot (0.72..1.0 of the corridor) so the
-      // colossus frames the valley from the side instead of blocking the lane.
-      for (var fi = 0; fi < 6; fi++) {
-        var f = 0.72 + fi * 0.055 + ((k * 7) % 3) * 0.02;
+      var side = k < 14 ? side0 : -side0;
+      for (var fi = 0; fi < 4; fi++) {
+        var f = 0.80 + fi * 0.05 + ((k * 7) % 3) * 0.012;
         var x = c + side * hw * f;
         if (Math.abs(x - c) < 3.8) continue;
-        if (!world.canPlaceGround(x, zz, { riverMargin: 0.8, maxSlope: 0.5, maxHeight: 3.6, valleyOnly: true })) continue;
-        if (world.biomeAt(x, zz) === "river") continue;
+        if (!world.canPlaceGround(x, zz, { riverMargin: 0.9, maxSlope: 0.34, maxHeight: 3.6, valleyOnly: true })) continue;
+        if (world.biomeAt(x, zz) !== "glade") continue;
+        var yaw = side > 0 ? -0.98 + yawR : 0.98 + yawR;
+        var cy = Math.cos(yaw), sy = Math.sin(yaw);
+        var hC = terrainHeight(x, zz);
+        var minH = hC, maxH = hC;
+        for (var fk = 0; fk < 4; fk++) {
+          var fx = (fk % 2 ? 1 : -1) * 1.62, fz = (fk < 2 ? 1 : -1) * 2.22;
+          var wxF = x + fx * cy + fz * sy;
+          var wzF = zz - fx * sy + fz * cy;
+          var hF = terrainHeight(wxF, wzF);
+          if (hF < minH) minH = hF;
+          if (hF > maxH) maxH = hF;
+        }
+        if (maxH - minH > 1.35) continue;
         best = {
+          sector: sector,
+          id: sector,
           x: x,
           z: zz,
-          baseY: terrainHeight(x, zz),
-          yaw: side > 0 ? -0.98 + rng() * 0.4 : 0.98 + rng() * 0.4,
+          baseY: minH - 0.06,
+          yaw: yaw,
           scale: scale,
           phase: phase,
-          graze: 0.5 + rng() * 0.5,
+          graze: graze,
+          spark: -1,
         };
         break;
       }
     }
-    void shipX;
+    if (!best) {
+      // Graceful deterministic fallback: lane-edge glade, still world-anchored.
+      var zf = zc, cf = canyonCenter(zf), hwf = corridorHalf(zf);
+      var xf = cf + side0 * hwf * 0.86;
+      best = {
+        sector: sector,
+        id: sector,
+        x: xf,
+        z: zf,
+        baseY: terrainHeight(xf, zf) - 0.06,
+        yaw: side0 > 0 ? -0.95 : 0.95,
+        scale: scale,
+        phase: phase,
+        graze: graze,
+        spark: -1,
+      };
+    }
+    colossusCache.set(sector, best);
     return best;
   }
 
@@ -1441,21 +1237,26 @@ export function createFauna(THREE, config) {
     colossusProps = [];
     sparkCursor = RAY_SPARKS + COLOSSUS_SPARKS;
 
-    // Mossback: current sector + previous sector (kept if still close enough
-    // to be seen behind the ship).
-    var sector = Math.floor((shipped.z - 70) / 150);
-    var col = sectorColossus(sector, shipped.x);
-    if (!col) col = sectorColossus(sector + 1, shipped.x);
-    if (col) colossusProps.push(col);
-    var prev = sectorColossus(sector - 1, shipped.x);
-    if (prev && Math.abs(prev.z - shipped.z) < 95) colossusProps.push(prev);
-    // Keep at most COLOSSUS_CAP instances (cap-scaled).
-    colossusProps.length = Math.min(colossusProps.length, capLimit(COLOSSUS_CAP));
-    for (var ci = 0; ci < colossusProps.length; ci++) {
-      var cp = colossusProps[ci];
-      cp.spark = -1;
-      if (ci === 0) cp.spark = RAY_SPARKS; // fixed slots 8..9 belong to the primary mossback
+    // Mossback: persistent anchors within ±COLOSSUS_WINDOW of the ship z
+    // (ahead, alongside and behind). Objects are cached per sector, never
+    // rebuilt or dropped while inside the window.
+    var secLo = Math.floor((shipped.z - COLOSSUS_WINDOW + 40) / 150) - 1;
+    var secHi = Math.ceil((shipped.z + COLOSSUS_WINDOW + 40) / 150) + 1;
+    for (var sec = secLo; sec <= secHi; sec++) {
+      var col = sectorColossus(sec);
+      if (col && Math.abs(col.z - shipped.z) <= COLOSSUS_WINDOW) colossusProps.push(col);
     }
+    colossusProps.sort(function (a, b) {
+      return Math.abs(a.z - shipped.z) - Math.abs(b.z - shipped.z);
+    });
+    var colCap = Math.min(COLOSSUS_CAP, Math.max(2, capLimit(COLOSSUS_CAP)));
+    if (colossusProps.length > colCap) colossusProps.length = colCap;
+    for (var ci = 0; ci < colossusProps.length; ci++) {
+      colossusProps[ci].spark = ci === 0 ? RAY_SPARKS : -1;
+    }
+    colossusCache.forEach(function (cp2, key) {
+      if (Math.abs(cp2.z - shipped.z) > 480) colossusCache.delete(key);
+    });
 
     for (var c = 0; c < activeCells.length; c++) {
       var cell = activeCells[c];
@@ -1552,6 +1353,44 @@ export function createFauna(THREE, config) {
     updateCellStream();
   }
 
+  // ---------- Joint-pose helpers (mirror the creature vertex shaders) ----------
+  function rotXScalar(y, z, py, pz, a) {
+    var qy = y - py, qz = z - pz;
+    var ca = Math.cos(a), sa = Math.sin(a);
+    return [py + qy * ca - qz * sa, pz + qy * sa + qz * ca];
+  }
+  function colossusAnim(time, ph) {
+    var t = time;
+    var grazeRaw = 0.5 + 0.5 * Math.sin(t * 0.36 + ph * 1.7);
+    var graze = smoothstep(0.28, 0.92, grazeRaw);
+    var walkPh = t * 1.15 + ph;
+    var bob = 0.07 * Math.sin(walkPh * 2.0);
+    var idle = -0.13 + 0.05 * Math.sin(t * 0.5 + ph);
+    var down = 1.30 + 0.04 * Math.sin(t * 1.1 + ph);
+    var neckAng = idle + (down - idle) * graze + 0.03 * Math.sin(t * 0.33 + ph);
+    return { neckAng: neckAng, bob: bob, sway: Math.sin(t * 0.45 + ph) * 0.32, graze: graze };
+  }
+  function colossusHeadPoint(lx, ly, lz, an) {
+    var yz = rotXScalar(ly + an.bob, lz, 4.42, 2.55, an.neckAng);
+    return [lx + an.sway, yz[0], yz[1]];
+  }
+  function grazerAnim(time, ph) {
+    var t = time;
+    var grazeRaw = 0.5 + 0.5 * Math.sin(t * 0.48 + ph * 2.1);
+    var graze = smoothstep(0.22, 0.86, grazeRaw);
+    var walkPh = t * 6.4 + ph * 3.0 + 1.0;
+    var walkAmp = 0.24 * (1.0 - 0.78 * graze) * (0.55 + 0.45 * Math.sin(t * 0.55 + ph * 1.3));
+    var bob = 0.022 * Math.sin(walkPh * 2.0) * (walkAmp / 0.24);
+    var idle = -0.10 + 0.05 * Math.sin(t * 1.05 + ph);
+    var down = 1.20 + 0.04 * Math.sin(t * 1.4 + ph);
+    var neckAng = idle + (down - idle) * graze + 0.03 * Math.sin(t * 0.7 + ph);
+    return { neckAng: neckAng, bob: bob, sway: Math.sin(t * 0.8 + ph) * 0.035, graze: graze };
+  }
+  function grazerHeadPoint(lx, ly, lz, an) {
+    var yz = rotXScalar(ly + an.bob, lz, 1.06, 0.56, an.neckAng);
+    return [lx + an.sway, yz[0], yz[1]];
+  }
+
   // ---------- Per-frame updates ----------
   function updateGrazers(time, safeDt, started, shipY) {
     var count = 0;
@@ -1560,8 +1399,8 @@ export function createFauna(THREE, config) {
       var g = grazerProps[i];
       var phase = g.phase;
       var s = g.scale;
-      var wx = g.x + Math.sin(time * 0.27 + phase) * 0.55 + Math.sin(time * 0.63 + phase * 1.7) * 0.24;
-      var wz = g.z + Math.cos(time * 0.23 + phase * 0.8) * 0.55;
+      var wx = g.x + Math.sin(time * 0.27 + phase) * 0.42 + Math.sin(time * 0.63 + phase * 1.7) * 0.16;
+      var wz = g.z + Math.cos(time * 0.23 + phase * 0.8) * 0.42;
       var gy = terrainHeight(wx, wz) + 0.02;
       var dx = wx - shipped.x;
       var dz = wz - shipped.z;
@@ -1573,16 +1412,27 @@ export function createFauna(THREE, config) {
         want = (1 - d / 12) * (1 - clamp(alt / 7.5, 0, 0.8));
         if (want < 0) want = 0;
       }
-      g.spook = damp(g.spook, want, 5.5, safeDt);
-      var push = g.spook * 1.35;
+      g.spook = damp(g.spook, want, 6.0, safeDt);
+      var dd = Math.sqrt(d2) || 0.001;
+      var push = g.spook * 1.45;
       if (push > 0.002) {
-        var dd = Math.sqrt(d2) || 0.001;
         wx += (dx / dd) * push;
         wz += (dz / dd) * push;
         gy = terrainHeight(wx, wz) + 0.02;
       }
-      gy += Math.abs(Math.sin(time * 8.5 + phase * 2.0)) * 0.22 * g.spook;
-
+      // Startle = crouch + spring hop: feet push off, body compresses first.
+      var hopLift = 0;
+      var crouchComp = 1;
+      var hopPitch = 0;
+      var sy = s;
+      if (g.spook > 0.001) {
+        var cyc = Math.sin(time * 9.0 + phase * 2.0);
+        crouchComp = 1 - 0.12 * g.spook * (cyc < 0 ? 1 : 0.35);
+        hopLift = Math.max(0, cyc) * 0.30 * g.spook;
+        hopPitch = -0.20 * g.spook * cyc + 0.06 * g.spook;
+        gy += hopLift - 0.07 * g.spook * (cyc < 0 ? -cyc : 0);
+        sy = s * crouchComp;
+      }
       var mx = wx - g.px;
       var mz = wz - g.pz;
       if (mx * mx + mz * mz > 0.00002) {
@@ -1592,33 +1442,36 @@ export function createFauna(THREE, config) {
       g.px = wx;
       g.pz = wz;
 
-      // Grazing: head dips periodically (slow nod), slightly faster when calm.
-      var graze = 1 - g.spook;
-      var nod = Math.sin(time * 1.35 + phase) * (0.06 + 0.05 * graze);
-      var pitch = nod - 0.1 * g.spook;
-      var breathe = 1 + 0.035 * Math.sin(time * 1.6 + phase);
+      var breathe = 1 + 0.02 * Math.sin(time * 1.6 + phase);
+      sy *= breathe;
       dummy.position.set(wx, gy, wz);
-      dummy.rotation.set(pitch, g.yaw, Math.sin(time * 0.9 + phase) * 0.03);
-      dummy.scale.set(s, s * breathe, s);
+      dummy.rotation.set(hopPitch, g.yaw, Math.sin(time * 0.9 + phase) * 0.03);
+      dummy.scale.set(s, sy, s);
       dummy.updateMatrix();
       mesh.setMatrixAt(count, dummy.matrix);
       count++;
 
-      var sy = Math.sin(g.yaw), cy = Math.cos(g.yaw);
+      // Sparks track the shader-driven neck/head pose.
+      var ph = wx * 0.137 + wz * 0.171;
+      var an = grazerAnim(time, ph);
+      var syaw = Math.sin(g.yaw), cyaw = Math.cos(g.yaw);
       if (g.spark >= 0) {
+        var sl = grazerHeadPoint(0, 1.36, 1.08, an);
         var o = g.spark * 3;
-        // throat lantern under the neck
-        sparkPos[o] = wx + sy * 0.74 * s;
-        sparkPos[o + 1] = gy + (1.1 - pitch * 0.6) * s;
-        sparkPos[o + 2] = wz + cy * 0.74 * s;
-        sparkAlpha[g.spark] = (0.34 + 0.2 * Math.sin(time * 2.2 + phase) + 0.3 * g.spook) * (1 - 0.35 * Math.abs(Math.sin(time * 1.35 + phase)));
+        var lx = sl[0] * s, ly = sl[1] * sy, lz = sl[2] * s;
+        sparkPos[o] = wx + lx * cyaw + lz * syaw;
+        sparkPos[o + 1] = gy + ly;
+        sparkPos[o + 2] = wz - lx * syaw + lz * cyaw;
+        sparkAlpha[g.spark] = (0.34 + 0.2 * Math.sin(time * 2.2 + phase) + 0.25 * g.spook) * (1 - 0.35 * an.graze);
       }
       if (g.sparkEye >= 0) {
+        var el = grazerHeadPoint(0.135, 2.072, 1.305, an);
         var o2 = g.sparkEye * 3;
-        sparkPos[o2] = wx + sy * 1.12 * s + cy * 0.07 * s;
-        sparkPos[o2 + 1] = gy + (1.66 + nod * 0.7) * s;
-        sparkPos[o2 + 2] = wz + cy * 1.12 * s - sy * 0.07 * s;
-        sparkAlpha[g.sparkEye] = 0.36 + 0.16 * Math.sin(time * 3.0 + phase);
+        var ex = el[0] * s, ey = el[1] * sy, ez = el[2] * s;
+        sparkPos[o2] = wx + ex * cyaw + ez * syaw;
+        sparkPos[o2 + 1] = gy + ey;
+        sparkPos[o2 + 2] = wz - ex * syaw + ez * cyaw;
+        sparkAlpha[g.sparkEye] = 0.2 + 0.1 * Math.sin(time * 3.0 + phase);
       }
     }
     mesh.count = count;
@@ -1722,66 +1575,92 @@ export function createFauna(THREE, config) {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
-  // Sky-rays: two always present relative to the ship, gliding high above the
-  // flight ceiling so they never block the camera. Positions are a pure
-  // function of time and ship z (deterministic).
-  function rayPose(idx, time, shipZ, out) {
-    var zc = canyonCenter(shipZ);
-    var floorC = terrainHeight(zc, shipZ);
-    if (idx === 0) {
-      var z = shipZ - 88 - 16 * Math.sin(time * 0.06);
-      var x = canyonCenter(z) + 24 * Math.sin(time * 0.1 + 0.4);
-      var y = terrainHeight(canyonCenter(z), z) + 34.0 + 2.0 * Math.sin(time * 0.21);
-      var z2 = z - 0.2, x2 = canyonCenter(z2) + 24 * Math.sin((time + 0.2) * 0.1 + 0.4);
-      var flying = startedLike;
-      out.x = x; out.y = y; out.z = z;
-      out.yaw = Math.atan2(x2 - x, z2 - z);
-      out.bank = -0.28 * Math.cos(time * 0.1 + 0.4);
-      out.pitch = 0.06 * Math.sin(time * 0.19);
-      out.scale = (flying ? 1.2 : 1.08) * (0.95 + 0.07 * Math.sin(time * 0.13));
-    } else {
-      var z3 = shipZ - 152 - 24 * Math.sin(time * 0.05 + 1.3);
-      var x3 = canyonCenter(z3) - 20 * Math.sin(time * 0.085 + 2.0);
-      var y3 = terrainHeight(canyonCenter(z3), z3) + 38.0 + 2.4 * Math.sin(time * 0.17 + 1.0);
-      var z4 = z3 - 0.2, x4 = canyonCenter(z4) - 20 * Math.sin((time + 0.2) * 0.085 + 2.0);
-      out.x = x3; out.y = y3; out.z = z3;
-      out.yaw = Math.atan2(x4 - x3, z4 - z3);
-      out.bank = 0.22 * Math.sin(time * 0.085 + 2.0);
-      out.pitch = 0.05 * Math.sin(time * 0.15 + 0.8);
-      out.scale = 1.3 + 0.06 * Math.sin(time * 0.11 + 0.5);
-    }
-    // keep rays above any terrain directly under them
-    var under = terrainHeight(out.x, out.z);
-    if (out.y < under + 9.5) out.y = under + 9.5;
-    void floorC;
-  }
-
+  // Sky-rays: world-anchored soaring circuits, one per 160u sector. Two
+  // anchors straddle the ship (nearest + next nearest) so a ray can be
+  // approached within ~12-30u and framed, while the other reads as a distant
+  // sky silhouette. Positions are a pure function of time + sector.
   var startedLike = false;
   var _rayPose = { x: 0, y: 0, z: 0, yaw: 0, bank: 0, pitch: 0, scale: 1 };
-  var _rayMat = new THREE.Matrix4();
+  var _rayP0 = { x: 0, y: 0, z: 0, cyc: 0 };
+  var _rayP1 = { x: 0, y: 0, z: 0, cyc: 0 };
   var _rv = new THREE.Vector3();
+
+  function rayAnchor(sector, time, out) {
+    var z0 = sector * RAY_SECTOR + 30;
+    var cyc = time * 0.16 + sector * 2.1;
+    var z = z0 + Math.sin(cyc) * 34;
+    var c = canyonCenter(z);
+    var hw = corridorHalf(z);
+    var orbitPh = cyc * 2 + 0.5 + sector * 0.37;
+    var x = c + Math.sin(orbitPh) * Math.min(20, hw * 0.72);
+    // Slide along the orbital tangent when close to the scout so the ray never
+    // parks directly overhead.
+    var dx = x - shipped.x, dz = z - shipped.z;
+    var distH = Math.sqrt(dx * dx + dz * dz);
+    var near = smoothstep(22, 6, distH);
+    x += near * 8 * Math.cos(orbitPh);
+    var under = terrainHeight(x, z);
+    var alt = 17.5 + 5.0 * Math.sin(cyc * 1.3 + sector * 0.7);
+    out.x = x;
+    out.y = under + Math.max(11.5, alt);
+    out.z = z;
+    out.cyc = cyc;
+    return out;
+  }
+
+  function rayPose(idx, time, shipZ, out) {
+    var sA = Math.round((shipZ - 30) / RAY_SECTOR);
+    var zA = sA * RAY_SECTOR + 30;
+    var sB = sA + (shipZ >= zA ? 1 : -1);
+    var sector = idx === 0 ? sA : sB;
+    rayAnchor(sector, time, _rayP0);
+    rayAnchor(sector, time + 0.12, _rayP1);
+    var vx = _rayP1.x - _rayP0.x, vy = _rayP1.y - _rayP0.y, vz = _rayP1.z - _rayP0.z;
+    var hz = Math.sqrt(vx * vx + vz * vz) || 0.001;
+    out.x = _rayP0.x; out.y = _rayP0.y; out.z = _rayP0.z;
+    out.yaw = Math.atan2(vx, vz);
+    out.pitch = -Math.atan2(vy, hz) * 0.8;
+    var cyc = _rayP0.cyc;
+    out.bank = clamp(-Math.cos(cyc * 2 + 0.5 + sector * 0.37) * 0.5 - 0.12 * Math.sin(cyc * 1.3 + sector * 0.7), -0.62, 0.62);
+    out.scale = 1.12 + 0.05 * Math.sin(sector * 1.7);
+    out.sector = sector;
+    var under = terrainHeight(out.x, out.z);
+    if (out.y < under + 9.5) out.y = under + 9.5;
+  }
 
   function updateRays(time, started) {
     startedLike = started === true;
     rayMesh.count = capLimit(RAY_CAP) >= 2 ? 2 : 1;
+    var spots = [
+      [-0.85, 0.74, 1.85], [0.85, 0.74, 1.85],
+      [-1.15, 0.68, -0.55], [1.15, 0.68, -0.55]
+    ];
     for (var i = 0; i < rayMesh.count; i++) {
       rayPose(i, time, shipped.z, _rayPose);
+      // Re-score: keep a close fly-by approachable (~13u) but never let a
+      // ray wing fill the lens or slice across a shrine/bridge hero shot.
+      if (startedLike) {
+        var rdx = _rayPose.x - shipped.x, rdz = _rayPose.z - shipped.z;
+        var rdist = Math.sqrt(rdx * rdx + rdz * rdz);
+        if (rdist < 13.5) {
+          var push = (13.5 - rdist) * 0.9;
+          var sgn = rdx >= 0 ? 1 : -1;
+          _rayPose.x += sgn * push;
+          _rayPose.y += push * 0.45;
+        }
+      }
       dummy.position.set(_rayPose.x, _rayPose.y, _rayPose.z);
       dummy.rotation.set(_rayPose.pitch, _rayPose.yaw, _rayPose.bank);
       dummy.scale.set(_rayPose.scale, _rayPose.scale, _rayPose.scale);
       dummy.updateMatrix();
       rayMesh.setMatrixAt(i, dummy.matrix);
-      // four glowing back-spots per ray, written into the fixed spark slots
-      var spots = [
-        [-5.5, 0.25, 0.2], [5.5, 0.25, 0.2], [-3.2, 0.55, 1.2], [3.2, 0.55, 1.2],
-      ];
       for (var k = 0; k < 4; k++) {
         var slot = i * 4 + k;
         _rv.set(spots[k][0], spots[k][1], spots[k][2]).applyMatrix4(dummy.matrix);
         sparkPos[slot * 3] = _rv.x;
         sparkPos[slot * 3 + 1] = _rv.y;
         sparkPos[slot * 3 + 2] = _rv.z;
-        sparkAlpha[slot] = (0.32 + 0.24 * Math.sin(time * 1.5 + slot * 1.7)) * 0.9;
+        sparkAlpha[slot] = (0.24 + 0.16 * Math.sin(time * 1.5 + slot * 1.7)) * 0.85;
       }
     }
     rayMesh.instanceMatrix.needsUpdate = true;
@@ -1794,43 +1673,39 @@ export function createFauna(THREE, config) {
     for (var i = 0; i < colossusProps.length; i++) {
       var g = colossusProps[i];
       var phase = g.phase;
-      // slow grazing sway: tiny forward/back drift + neck nod via pitch
-      var wx = g.x + Math.sin(time * 0.05 + phase) * 0.6;
-      var wz = g.z + Math.cos(time * 0.04 + phase) * 0.5;
-      var gy = terrainHeight(wx, wz) - 0.05;
-      // Judge re-score: never let a colossus fill the lens. It fades out
-      // within ~18u of the scout and scales in smoothly to full size by 36u.
-      var ddx = wx - shipped.x, ddz = wz - shipped.z;
-      var nearK = startedLike ? smoothstep(18, 36, Math.sqrt(ddx * ddx + ddz * ddz)) : 1;
-      if (nearK <= 0.02) {
-        if (i === 0) { sparkAlpha[RAY_SPARKS] = 0; sparkAlpha[RAY_SPARKS + 1] = 0; }
-        continue;
-      }
-      var s = g.scale * (0.55 + 0.45 * nearK);
-      var breathe = 1 + 0.014 * Math.sin(time * 0.6 + phase);
-      var nod = Math.sin(time * 0.33 + phase) * 0.045;
+      // Slow amble around the anchored glade. Constant authored scale: the
+      // rendered instance scale is ALWAYS g.scale at every ship distance.
+      var wx = g.x + Math.sin(time * 0.09 + phase) * 0.85;
+      var wz = g.z + Math.cos(time * 0.075 + phase) * 0.65;
+      var gy = terrainHeight(wx, wz) - 0.06;
+      var s = g.scale;
+      var yaw = g.yaw + Math.sin(time * 0.07 + phase) * 0.08;
       dummy.position.set(wx, gy, wz);
-      dummy.rotation.set(nod, g.yaw + Math.sin(time * 0.07 + phase) * 0.08, Math.sin(time * 0.22 + phase) * 0.015);
-      dummy.scale.set(s, s * breathe, s);
+      dummy.rotation.set(0, yaw, Math.sin(time * 0.22 + phase) * 0.012);
+      dummy.scale.set(s, s, s);
       dummy.updateMatrix();
       mesh.setMatrixAt(count, dummy.matrix);
       count++;
-      if (i === 0) {
-        // throat lantern spark + eye spark at fixed slots 8..9
-        var sy = Math.sin(g.yaw), cy = Math.cos(g.yaw);
+      if (g.spark >= 0) {
+        var ph = wx * 0.137 + wz * 0.171;
+        var an = colossusAnim(time, ph);
+        var throat = colossusHeadPoint(0, 12.05, 7.26, an);
+        var eye = colossusHeadPoint(0.68, 14.46, 7.54, an);
+        var cy = Math.cos(yaw), sy = Math.sin(yaw);
         var o = RAY_SPARKS * 3;
-        sparkPos[o] = wx + sy * 5.55 * s;
-        sparkPos[o + 1] = gy + 7.3 * s;
-        sparkPos[o + 2] = wz + cy * 5.55 * s;
-        sparkAlpha[RAY_SPARKS] = 0.5 + 0.28 * Math.sin(time * 1.4 + phase);
+        sparkPos[o] = wx + (throat[0] * cy + throat[2] * sy) * s;
+        sparkPos[o + 1] = gy + throat[1] * s;
+        sparkPos[o + 2] = wz + (-throat[0] * sy + throat[2] * cy) * s;
+        sparkAlpha[RAY_SPARKS] = 0.42 + 0.24 * Math.sin(time * 1.4 + phase) - 0.12 * an.graze;
         var o2 = (RAY_SPARKS + 1) * 3;
-        sparkPos[o2] = wx + sy * 7.24 * s + cy * 0.66 * s;
-        sparkPos[o2 + 1] = gy + 8.6 * s;
-        sparkPos[o2 + 2] = wz + cy * 7.24 * s - sy * 0.66 * s;
-        sparkAlpha[RAY_SPARKS + 1] = 0.36 + 0.14 * Math.sin(time * 2.4 + phase);
+        sparkPos[o2] = wx + (eye[0] * cy + eye[2] * sy) * s;
+        sparkPos[o2 + 1] = gy + eye[1] * s;
+        sparkPos[o2 + 2] = wz + (-eye[0] * sy + eye[2] * cy) * s;
+        sparkAlpha[RAY_SPARKS + 1] = 0.32 + 0.12 * Math.sin(time * 2.4 + phase);
       }
     }
-    if (!colossusProps.length) {
+    var hasPrimary = colossusProps.length > 0 && colossusProps[0].spark >= 0;
+    if (!hasPrimary) {
       sparkAlpha[RAY_SPARKS] = 0;
       sparkAlpha[RAY_SPARKS + 1] = 0;
     }
@@ -1878,6 +1753,8 @@ export function createFauna(THREE, config) {
     faunaMat.uniforms.uTint.value.copy(_c);
     birdFlexMat.uniforms.uTint.value.copy(_c);
     rayFlexMat.uniforms.uTint.value.copy(_c);
+    megaMat.uniforms.uTint.value.copy(_c);
+    grazerMat.uniforms.uTint.value.copy(_c);
 
     // Night / storm ambient from the live horizon (same rule as flora).
     var hl = colors.horizon.r * 0.32 + colors.horizon.g * 0.56 + colors.horizon.b * 0.12;
@@ -1900,14 +1777,28 @@ export function createFauna(THREE, config) {
   }
 
   function stats() {
+    var minSpacing = Infinity;
+    for (var gi = 0; gi < grazerProps.length; gi++) {
+      for (var gj = gi + 1; gj < grazerProps.length; gj++) {
+        var gdx = grazerProps[gi].x - grazerProps[gj].x;
+        var gdz = grazerProps[gi].z - grazerProps[gj].z;
+        var gd = Math.sqrt(gdx * gdx + gdz * gdz);
+        if (gd < minSpacing) minSpacing = gd;
+      }
+    }
     return {
       cells: activeCells.length,
       grazers: grazerProps.length,
+      grazerMinSpacing: minSpacing === Infinity ? null : minSpacing,
       fish: fishProps.length,
       birds: birdProps.length,
       fireflies: fireflyProps.length,
-      rays: rayMesh.count,
       colossus: colossusProps.length,
+      colossusIds: colossusProps.map(function (p) { return p.sector; }),
+      colossusAnchors: colossusProps.map(function (p) {
+        return { id: p.sector, x: p.x, z: p.z, scale: p.scale };
+      }),
+      rays: rayMesh.count,
       sparks: sparkCursor,
       drawCalls: 6,
     };

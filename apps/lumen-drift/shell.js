@@ -374,8 +374,13 @@
   const scoreEl = doc.getElementById("score");
   const visitorChip = doc.getElementById("visitor-chip");
   const visitorEl = doc.getElementById("visitors");
+  const scoreLabel = scoreChip && scoreChip.querySelector ? scoreChip.querySelector(".chip-label") : null;
   function mirrorLabels() {
-    if (scoreChip && scoreEl) scoreChip.setAttribute("aria-label", "Lights gathered: " + scoreEl.textContent.trim());
+    if (scoreChip && scoreEl) {
+      const n = Number(scoreEl.textContent.trim()) || 0;
+      scoreChip.setAttribute("aria-label", "Lights gathered: " + scoreEl.textContent.trim());
+      if (scoreLabel) scoreLabel.textContent = n === 1 ? "Light" : "Lights";
+    }
     if (visitorChip && visitorEl) visitorChip.setAttribute("aria-label", "Sky creatures spotted: " + visitorEl.textContent.trim());
   }
   const labelObserver = new MutationObserver(mirrorLabels);

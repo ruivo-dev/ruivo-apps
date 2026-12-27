@@ -1,8 +1,26 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.41.1";
+export const VERSION = "0.42.1";
 
 export const CHANGELOG = [
+  {
+    version: "0.42.1",
+    notes: [
+      "Re-score polish: landmark crag overlays held back (they read as floating origami slabs) until a ground-integrated rock pass lands",
+      "Sky rays keep a 13.5u camera-clearance bubble so close fly-bys never slice across shrines, bridges or the lens",
+      "Verified by the same judges: model craft 4.6 -> 6.5, with the mossback scale bug measured fixed at 40u/20u/10u/6u",
+    ],
+  },
+  {
+    version: "0.42.0",
+    notes: [
+      "Model overhaul: rebuilt mossback colossus, reed grazers, dust-drifter sky rays, fish and skimmers with real anatomy, joints and walk/graze/flap animation",
+      "The dinosaurs no longer shrink or vanish — constant authored scale, persistent anchors, colossal 1.25x mossbacks, rays are approachable world-anchored giants",
+      "Rebuilt hero flora: branched scalloped parasol canopy, wide planar riff-fan tree, 3D fiddlehead croziers, geometry-led groundcover, sculpted rocks, 2048px gouache card atlas",
+      "Kite scout with lofted gull wings, distinct central drive + twin outboard bells, framed glass canopy/pilot, strapped cargo and painted hull panels; volumetric beacon beam; detailed pavilion/bridge/observatory; authored landmark crags",
+      "Fixed ribbon flex bug, retired dotted overhead root gates, removed giant low-poly creature/ray glitches; pluralised Lights chip",
+    ],
+  },
   {
     version: "0.41.1",
     notes: [

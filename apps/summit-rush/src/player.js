@@ -57,11 +57,22 @@ export class Input {
     this.padPitch = 0;
     this.padRoll = 0;
     this.padPause = false;
+    this.padNav = null; // menu navigation edges: { x, y, confirm, back }
     this._padPrev = [];
     this._padStartPrev = false;
+    this._navX = 0;
+    this._navY = 0;
+    this._navXAt = 0;
+    this._navYAt = 0;
     this._btnTapAt = { roll: -Infinity, flip: -Infinity };
 
     addEventListener("keydown", (e) => {
+      // Native controls own their keys: sliders/checkboxes/buttons inside
+      // menus, settings and overlays must receive arrows and Space untouched.
+      const el = e.target;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || el?.isContentEditable) return;
+      if (el?.closest?.("button, a, [role=button], .overlay:not(.hidden), #onboard:not(.hidden)")) return;
       if (!e.repeat) this.#keyDown(e.code);
       this.keys.add(e.code);
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
@@ -189,6 +200,7 @@ export class Input {
     this.padRoll = 0;
     this.btnTuckPad = false;
     this.btnFlarePad = false;
+    this.padNav = null;
     let pad = null;
     try {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -218,6 +230,24 @@ export class Input {
     if (edge(5)) this.trick = -1; // RB: barrel roll right
     if (edge(3)) this.flip = 1; // Y: backflip
     if (edge(2)) this.flip = -1; // X: frontflip
+    // Menu navigation edges: stick/D-pad directions repeat slowly, A confirms
+    // and B backs out. Flight still reads the same buttons on their own.
+    const now = performance.now();
+    const navX = held(15) || ax > 0.55 ? 1 : held(14) || ax < -0.55 ? -1 : 0;
+    const navY = held(13) || ay > 0.55 ? 1 : held(12) || ay < -0.55 ? -1 : 0;
+    let nx = 0;
+    let ny = 0;
+    if (navX !== this._navX || (navX && now - this._navXAt > 260)) {
+      if (navX) { nx = navX; this._navXAt = now; }
+      this._navX = navX;
+    }
+    if (navY !== this._navY || (navY && now - this._navYAt > 260)) {
+      if (navY) { ny = navY; this._navYAt = now; }
+      this._navY = navY;
+    }
+    const confirm = held(0) && !prev[0];
+    const back = held(1) && !prev[1];
+    if (nx || ny || confirm || back) this.padNav = { x: nx, y: ny, confirm, back };
     const startHeld = held(9);
     if (startHeld && !this._padStartPrev) this.padPause = true;
     this._padStartPrev = startHeld;
@@ -284,6 +314,7 @@ export class Player {
     this.perk = null;
     this.mapMod = {}; // per-stage physics (see maps.js)
     this.draft = 0; // slipstream between towers (main.js sets it)
+    this.tailwind = 0; // steady tailwind push (daily modifier)
     this.mod = { flow: 1, boost: 0, skimRange: 14, trick: 1, surge: 2.2, drag: 1, wind: 1, points: 1 };
     this.reset();
   }
@@ -329,6 +360,7 @@ export class Player {
     this._buffetPitch = 0;
     this._buffetRoll = 0;
     this._windT = 0;
+    this.tailwind = 0;
     if (this.input) { this.input.trick = 0; this.input.flip = 0; }
     this.#applyOrientation();
   }
@@ -454,6 +486,7 @@ export class Player {
     if (this.trickActive) drag *= 0.9; // slight streamlining only
     if (this.trickRecover > 0) drag *= RECOVER_DRAG; // coming out of a trick bleeds energy
     this.speed += (gravityAlong * grav - drag * this.speed * this.speed) * dt;
+    if (this.tailwind) this.speed = Math.min(this.speed + this.tailwind * dt, MAX_SPEED * 1.15);
     const cap = (this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED) + (this.skim || 0) * 16 + (this.surgeActive > 0 ? 26 : 0);
     this.speed = THREE.MathUtils.clamp(this.speed, MIN_SPEED, cap);
     this.stall = THREE.MathUtils.clamp((STALL_SPEED - this.speed) / (STALL_SPEED - MIN_SPEED), 0, 1);
@@ -558,7 +591,8 @@ export class Player {
     this.trickDir = dir;
     this.trickAngle = 0;
     this._trickTime = 0;
-    this.trickRecover = 0;
+    // Never clear an active recovery: queuing the next trick carries the
+    // handling/energy cost forward instead of bypassing it.
   }
 
   #updateTrick(dt) {

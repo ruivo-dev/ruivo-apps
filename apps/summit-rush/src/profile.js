@@ -12,8 +12,9 @@ export function defaultProfile() {
     rings: 0,
     bestByMap: {},
     unlockedCharacters: [CHARACTERS[0].id],
-    // Every map that needs no level is playable from the first launch.
-    unlockedMaps: MAPS.filter((m) => !m.unlockLevel).map((m) => m.id),
+    // Every map whose unlock level is already met is playable from the first
+    // launch (level 1 opens The Peak, Needle Ridge, Glassfall and Glacier).
+    unlockedMaps: MAPS.filter((m) => levelForXp(0) >= (m.unlockLevel || 0)).map((m) => m.id),
     selectedCharacter: CHARACTERS[0].id,
     selectedMap: MAPS[0].id,
     selectedLivery: {},
@@ -21,6 +22,8 @@ export function defaultProfile() {
     missions: {},
     secrets: {},
     race: {},
+    survival: {},
+    landmarks: {},
     settings: {},
   };
 }
@@ -74,9 +77,18 @@ export function loadProfile() {
     merged.missions = isObj(merged.missions) ? merged.missions : {};
     merged.secrets = isObj(merged.secrets) ? merged.secrets : {};
     merged.race = isObj(merged.race) ? merged.race : {};
+    merged.survival = isObj(merged.survival) ? merged.survival : {};
+    merged.landmarks = isObj(merged.landmarks) ? merged.landmarks : {};
     merged.daily = isObj(merged.daily) ? merged.daily : { date: null, best: 0 };
     merged.settings = isObj(merged.settings) ? merged.settings : {};
     merged.level = levelForXp(merged.xp || 0);
+    // Unlock sweep: a lowered unlock level (or an older save) must not leave
+    // an already-earned mountain locked until the next completed run.
+    for (const m of MAPS) {
+      if (merged.level >= (m.unlockLevel || 0) && !merged.unlockedMaps.includes(m.id)) {
+        merged.unlockedMaps.push(m.id);
+      }
+    }
     return merged;
   } catch {
     return base;

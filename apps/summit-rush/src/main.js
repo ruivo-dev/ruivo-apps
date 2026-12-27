@@ -33,7 +33,7 @@ import { BloomPass } from "./bloom.js";
 import { createSpeedBlurPass, setSpeed as setFxSpeed, speedToAmount } from "./postfx.js";
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
 import { RaceField } from "./rival.js";
-import { dailyEntry, todayKey } from "./daily.js";
+import { dailyEntry, weeklyEntry, todayKey } from "./daily.js";
 import { Avalanche } from "./avalanche.js";
 import { AdaptiveResolution } from "./quality.js";
 import { FlyerCrowd } from "./npcs.js";
@@ -335,6 +335,7 @@ function renderPickers() {
     maps: MAPS.map((m) => {
       const p = mapProgressSummary(m, profile);
       const bits = [];
+      if (m.hazardKit?.name) bits.push(m.hazardKit.name);
       const foundSecrets = (profile.secrets?.[m.id] || []).length;
       if (foundSecrets) bits.push(`Secrets ${foundSecrets}/4`);
       const doneMissions = completedMissionIds(profile, m.id).size;
@@ -342,6 +343,16 @@ function renderPickers() {
       const raceRec = profile.race?.[m.id];
       if (raceRec?.wins) bits.push(`Race ${raceRec.wins}W`);
       if (raceRec?.bestPlace) bits.push(`Best P${raceRec.bestPlace}`);
+      if (profile.landmarks?.[m.id]) bits.push("Landmark ✓");
+      const starsArr = starsFor(m, profile.bestByMap?.[m.id] || {});
+      const feats = [
+        starsArr.every(Boolean),
+        doneMissions >= 3,
+        foundSecrets >= 4,
+        (raceRec?.wins || 0) > 0,
+        !!profile.landmarks?.[m.id],
+      ].filter(Boolean).length;
+      bits.push(feats >= 5 ? "Mastered" : `Mastery ${feats}/5`);
       return {
         id: m.id,
         name: m.name,
@@ -457,6 +468,8 @@ let nextSector = 0;
 let sectorTargetTime = null;
 let lastLandmark = null;
 let landmarkBonus = 0;
+let landmarksPassed = 0;
+let landmarkAt = 0;
 let lowTricks = 0;
 let avalanche = null;
 let chain = 0; // consecutive rings / near misses
@@ -569,6 +582,7 @@ function checkMissions() {
     riskyRings,
     tricks: tricksLanded,
     lines: linesCleared,
+    landmarks: landmarksPassed,
     rideTime,
     avalancheOutran,
     lowLineTime,
@@ -579,7 +593,8 @@ function checkMissions() {
     if ((missionStats[m.metric] || 0) < m.target) continue;
     m.completed = true;
     m.newly = true;
-    hud.flashRing(`MISSION ${m.title}`);
+    const withLandmark = lastLandmark && m.metric === "landmarks";
+    hud.flashRing(withLandmark ? `MISSION ${m.title} · ${lastLandmark.toUpperCase()} +500` : `MISSION ${m.title}`);
     player.chargeSurge(0.2);
   }
 }
@@ -589,13 +604,15 @@ function startRun(daily = null) {
   runMode = daily ? "descent" : mode;
   const map = daily ? daily.map : mapById(profile.selectedMap);
   currentMap = map;
-  if (daily) ensureWorld(map, daily.seed, `daily:${daily.date}`);
+  if (daily) ensureWorld(map, daily.seed, `${daily.kind === "weekly" ? "weekly" : "daily"}:${daily.date}`);
   else ensureWorld(map);
   player.applyCharacter(characterById(profile.selectedCharacter));
   player.wind = map.wind ?? 0;
   player.mapMod = map.mods || {};
   player.zen = runMode === "zen";
   player.reset();
+  // Challenge modifiers apply on top of the map's normal flight feel.
+  player.tailwind = activeDaily?.modifier?.tailwind || 0;
   setFlyer(characterById(profile.selectedCharacter));
   distance = 0;
   rings = 0;
@@ -635,6 +652,8 @@ function startRun(daily = null) {
   sectorTargetTime = null;
   lastLandmark = null;
   landmarkBonus = 0;
+  landmarksPassed = 0;
+  landmarkAt = 0;
   lowTricks = 0;
   sameTrickRepeats = 0;
   secretXp = 0;
@@ -673,6 +692,7 @@ function startRun(daily = null) {
   avalanche = runMode === "zen" ? null : new Avalanche(scene, world, {
     speed: (runMode === "survival" ? 52 : 48) + (currentMap.difficulty || 1) * 2,
   });
+  if (avalanche) avalanche.baseSpeed = avalanche.speed;
   if (avalanche && runMode === "survival") {
     // No breathing room: the wall is already rolling at the start.
     avalanche.active = true;
@@ -705,24 +725,32 @@ function startRun(daily = null) {
   hud.showStart(false);
   hud.hideOver();
   hud.setPlaying(true);
+  // Drop focus from the hidden poster so keyboard flight input is live.
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
   if (runMode === "race" && raceField?.active) {
     const target = raceField.pacesetterTime || 0;
-    sectorTargetTime = target || null;
-    hud.flashRing(`RACE · ${raceField.total} RACERS${target ? ` · WIN UNDER ${fmtTime(target)}` : ""}`);
+    sectorTargetTime = null;
+    hud.flashRing(`RACE · ${raceField.total} RACERS${target ? ` · PACE ${fmtTime(target)}` : ""}`);
   } else if (prevGhostFinishTime != null) {
     sectorTargetTime = prevGhostFinishTime;
   }
-  if (daily) {
-    hud.showHint("daily-rules", "Daily challenge · fixed seed · standard rules", 5200);
-  }
-  if (!profile.settings?.tutorialSeen) {
+  const firstRun = !profile.settings?.tutorialSeen;
+  if (firstRun) {
     hud.showTutorial();
     profile.settings = { ...(profile.settings || {}), tutorialSeen: true };
     saveProfile(profile);
   } else {
     hud.hideTutorial();
   }
-  if (document.body.classList.contains("touch-ui") && profile.settings?.tutorialSeen) {
+  if (daily) {
+    const mod = daily.modifier;
+    hud.showHint("daily-rules", `${daily.kind === "weekly" ? "Weekly" : "Daily"} challenge · fixed seed${mod ? ` · ${mod.name}: ${mod.desc}` : ""}`, 5600);
+  } else if (runMode === "survival" && !firstRun) {
+    hud.flashRing("SURVIVAL · OUTRUN THE AVALANCHE");
+  } else if (!firstRun && currentMap.hazardKit?.name && runMode !== "race") {
+    hud.showHint("map-kit", `${currentMap.name} · ${currentMap.hazardKit.name}`, 3600);
+  }
+  if (!firstRun && document.body.classList.contains("touch-ui")) {
     if (runMode !== "race" && !daily) hud.showHint("touch-controls", "Drag to steer · hold Tuck / Flare · tap Roll / Flip twice for the other way", 5200);
   }
   sound.ensure();
@@ -764,6 +792,7 @@ function crashTitle(kind) {
   if (kind === "arch") return "Clipped the arch.";
   if (kind === "tower") return "Tower: 1, wingsuit: 0.";
   if (kind === "rotor") return "Chopped by the mountain.";
+  if (kind === "ice") return "Frozen solid by falling ice.";
   if (kind === "avalanche") return "Buried. The mountain wins.";
   return "Splatted on the ridge.";
 }
@@ -771,9 +800,14 @@ function crashTitle(kind) {
 function endRun(finished) {
   state = "over";
   const wasDaily = !!activeDaily;
+  const dailyKind = activeDaily?.kind || "daily";
   const dailyDate = activeDaily?.date ?? null;
   const prevBestScore = profile.bestByMap?.[currentMap.id]?.score ?? 0;
-  const prevDailyBest = wasDaily && profile.daily?.date === dailyDate ? profile.daily.best || 0 : 0;
+  const prevDailyBest = wasDaily && dailyKind === "daily" && profile.daily?.date === dailyDate
+    ? profile.daily.best || 0
+    : wasDaily && dailyKind === "weekly" && profile.weekly?.date === dailyDate
+      ? profile.weekly.best || 0
+      : 0;
   // Race outcome: every rival runs on a fixed schedule, so your place is
   // just where your finish clock falls in the pack's finish times. Podium
   // places pay score and XP and go on the per-mountain record; a crash is
@@ -805,6 +839,20 @@ function endRun(finished) {
   // Bank the finishing rank, the landing and any race win: mastery of the
   // whole run is worth points, and the score was last computed in the loop.
   score += style.index * 400 + (finished && landing ? landing.bonus : 0) + rivalBonus;
+  // Survival keeps its own per-mountain distance/score record.
+  let survivalRecord = false;
+  let survivalBest = null;
+  if (runMode === "survival" && !wasDaily) {
+    profile.survival = profile.survival || {};
+    const prev = profile.survival[currentMap.id] || { distance: 0, score: 0 };
+    survivalRecord = Math.round(distance) > (prev.distance || 0) && distance > 0;
+    profile.survival[currentMap.id] = {
+      distance: Math.max(prev.distance || 0, Math.round(distance)),
+      score: Math.max(prev.score || 0, Math.round(score)),
+    };
+    survivalBest = profile.survival[currentMap.id].distance;
+    saveProfile(profile);
+  }
   outro = null;
   hud.setPlaying(false);
   avalanche?.dispose();
@@ -818,12 +866,21 @@ function endRun(finished) {
   ghostPlayer = null;
 
   if (wasDaily) {
-    const history = Array.isArray(profile.daily?.history) ? profile.daily.history.slice() : [];
     const nextBest = Math.max(prevDailyBest, score);
-    const existing = history.findIndex((h) => h.date === dailyDate);
-    if (existing >= 0) history[existing] = { date: dailyDate, best: nextBest };
-    else history.push({ date: dailyDate, best: nextBest });
-    profile.daily = { date: dailyDate, best: nextBest, history: history.slice(-14) };
+    const modId = activeDaily?.modifier?.id || null;
+    if (dailyKind === "weekly") {
+      const history = Array.isArray(profile.weekly?.history) ? profile.weekly.history.slice() : [];
+      const existing = history.findIndex((h) => h.date === dailyDate);
+      if (existing >= 0) history[existing] = { date: dailyDate, best: nextBest, modifier: modId };
+      else history.push({ date: dailyDate, best: nextBest, modifier: modId });
+      profile.weekly = { date: dailyDate, best: nextBest, modifier: modId, history: history.slice(-8) };
+    } else {
+      const history = Array.isArray(profile.daily?.history) ? profile.daily.history.slice() : [];
+      const existing = history.findIndex((h) => h.date === dailyDate);
+      if (existing >= 0) history[existing] = { date: dailyDate, best: nextBest, modifier: modId };
+      else history.push({ date: dailyDate, best: nextBest, modifier: modId });
+      profile.daily = { date: dailyDate, best: nextBest, modifier: modId, history: history.slice(-14) };
+    }
     activeDaily = null;
   }
 
@@ -860,7 +917,7 @@ function endRun(finished) {
   }
   const personal = finished && recordable && score > prevBestScore;
   hud.showOver({
-    eyebrow: wasDaily ? `Daily · ${dailyDate}` : finished ? "Run complete" : "Run over",
+    eyebrow: wasDaily ? `${dailyKind === "weekly" ? "Weekly" : "Daily"} · ${dailyDate}` : finished ? "Run complete" : "Run over",
     title: finished ? (landing?.label ?? "Valley runout") : crashTitle(player.crashedInto),
     distance,
     topSpeed,
@@ -880,7 +937,8 @@ function endRun(finished) {
     recorded: recordable,
     modeLabel: MODE_LABELS[runMode] || "",
     dailyDate: wasDaily ? dailyDate : null,
-    dailyBest: profile.daily?.best ?? score,
+    dailyBest: wasDaily ? (dailyKind === "weekly" ? profile.weekly?.best ?? score : profile.daily?.best ?? score) : score,
+    challengeLabel: dailyKind === "weekly" ? "Weekly" : "Daily",
     personal,
     highlights: [
       ...newMissions.map((m) => `✓ ${m.title} +${m.xp} XP`),
@@ -895,7 +953,10 @@ function endRun(finished) {
         : null,
       finished && sectorSplits.some((v) => v != null)
         ? `Sectors ${sectorSplits.map((v) => (v == null ? "–" : `${v <= 0 ? "-" : "+"}${Math.abs(v).toFixed(1)}s`)).join(" / ")}`
-        : null,
+        : finished && sectorTimes.length >= 3
+          ? `Sectors ${sectorTimes.slice(0, 3).map((v) => `${v.toFixed(1)}s`).join(" / ")}`
+          : null,
+      lastLandmark ? `Landmark gate: ${lastLandmark} +500` : null,
       lowTricks ? `Low tricks ×${lowTricks} +50%` : null,
       rivalOutcome
         ? rivalOutcome.dnf
@@ -909,7 +970,10 @@ function endRun(finished) {
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
       linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
       rideTime > 0.5 ? `avalanche ride ${rideTime.toFixed(0)}s` : null,
-      wasDaily ? "Daily seed — records stay on your map best" : null,
+      wasDaily ? `${dailyKind === "weekly" ? "Weekly" : "Daily"} seed — records stay on your map best` : null,
+      runMode === "survival"
+        ? (survivalRecord ? `Survival record ${Math.round(distance)} m` : survivalBest ? `Survival best ${survivalBest} m` : "Survival run")
+        : null,
     ].filter(Boolean),
   });
   if (finished) sound.finish();
@@ -955,13 +1019,20 @@ soundBtn.addEventListener("click", () => {
 });
 addEventListener("keydown", (e) => {
   if (e.code === "KeyF" && !e.repeat) fpsEl?.classList.toggle("hidden");
-  if (state === "over" && (e.code === "Enter" || e.code === "Space" || e.code === "KeyR")) startRun();
+  if (state === "over" && (e.code === "Enter" || e.code === "Space" || e.code === "KeyR")) {
+    const el = document.activeElement;
+    const onControl = el && el !== document.body && document.getElementById("over")?.contains(el) &&
+      ["BUTTON", "A", "INPUT", "SELECT", "TEXTAREA"].includes(el.tagName);
+    if (onControl && (e.code === "Enter" || e.code === "Space")) return;
+    startRun();
+  }
   if (state === "over" && e.code === "Escape") quitToMenu();
 });
 document.getElementById("btn-menu")?.addEventListener("click", () => quitToMenu());
 
 // Daily challenge: one mountain + seed per day, shared by everyone.
 const dailyBtn = document.getElementById("btn-daily");
+const weeklyBtn = document.getElementById("btn-weekly");
 function renderDaily() {
   const d = dailyEntry();
   const best = profile.daily?.date === d.date ? profile.daily.best : 0;
@@ -979,10 +1050,21 @@ function renderDaily() {
     }
     cursor.setDate(cursor.getDate() - 1);
   }
-  hud.setDaily(`Daily · ${d.date} · ${d.map.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}${streak > 1 ? ` · ${streak}-day streak` : ""}`);
+  hud.setDaily(`Daily · ${d.date} · ${d.map.name} · ${d.modifier.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}${streak > 1 ? ` · ${streak}-day streak` : ""}`);
+  if (dailyBtn) dailyBtn.title = `Daily ${d.date} · ${d.map.name} · ${d.modifier.name}: ${d.modifier.desc}${streak > 1 ? ` · ${streak}-day streak` : ""}`;
+}
+function renderWeekly() {
+  const w = weeklyEntry();
+  const best = profile.weekly?.date === w.date ? profile.weekly.best : 0;
+  const el = document.getElementById("btn-weekly");
+  if (!el) return;
+  el.textContent = `Weekly · ${w.date.split("-")[1]} · ${w.map.name} · ${w.modifier.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}`;
+  el.title = `Weekly ${w.date} · ${w.map.name} · ${w.modifier.name}: ${w.modifier.desc}`;
 }
 dailyBtn?.addEventListener("click", () => startRun(dailyEntry()));
+weeklyBtn?.addEventListener("click", () => startRun(weeklyEntry()));
 renderDaily();
+renderWeekly();
 
 // Settings sheet: tuning persisted in profile.settings, applied live to the
 // input, chase camera, audio and motion. With no explicit choice, reduced
@@ -1066,6 +1148,95 @@ function closeSettings() {
   if (settingsReturnFocus?.isConnected) settingsReturnFocus.focus({ preventScroll: true });
   settingsReturnFocus = null;
 }
+
+// ------------------------------------------------ gamepad menu navigation
+function padFocusables(container) {
+  if (!container) return [];
+  return [...container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    .filter((el) => el.offsetParent !== null);
+}
+function padMoveFocus(container, dx, dy) {
+  const list = padFocusables(container);
+  if (!list.length) return;
+  const active = document.activeElement;
+  if (!active || !list.includes(active)) {
+    list[0].focus({ preventScroll: true });
+    return;
+  }
+  // A focused range responds to left/right directly (like arrow keys).
+  if (dx && active.tagName === "INPUT" && active.type === "range") {
+    const step = Number(active.step) || 0.1;
+    const min = Number(active.min);
+    const max = Number(active.max);
+    const next = clamp((Number(active.value) || 0) + dx * step, min, max);
+    active.value = String(+next.toFixed(4));
+    active.dispatchEvent(new Event("input", { bubbles: true }));
+    active.dispatchEvent(new Event("change", { bubbles: true }));
+    return;
+  }
+  const ar = active.getBoundingClientRect();
+  let best = null;
+  let bestScore = Infinity;
+  for (const el of list) {
+    if (el === active) continue;
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2 - (ar.left + ar.width / 2);
+    const cy = r.top + r.height / 2 - (ar.top + ar.height / 2);
+    const along = cx * dx + cy * dy;
+    if (along <= 2) continue;
+    const perp = Math.abs(cx * dy - cy * dx);
+    const score = along + perp * 2.2;
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+  if (!best) {
+    // Wrap around to the furthest item in the opposite direction.
+    let far = null;
+    let farDot = -Infinity;
+    for (const el of list) {
+      if (el === active) continue;
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2 - (ar.left + ar.width / 2);
+      const cy = r.top + r.height / 2 - (ar.top + ar.height / 2);
+      const dot = -(cx * dx + cy * dy);
+      if (dot > farDot) { farDot = dot; far = el; }
+    }
+    best = far;
+  }
+  best?.focus({ preventScroll: true });
+}
+function handlePadNav() {
+  const nav = input.padNav;
+  input.padNav = null;
+  if (!nav) return;
+  let container = null;
+  if (settingsOpen()) container = document.querySelector("#settings .panel");
+  else if (hud.isTutorialOpen()) container = document.getElementById("onboard");
+  else if (state === "flying" && hud.paused) container = document.getElementById("pause");
+  else if (state === "flying") return;
+  else if (state === "over") container = document.querySelector("#over .panel");
+  else if (state === "menu") container = document.querySelector(".poster");
+  if (!container) return;
+  if (nav.back) {
+    if (settingsOpen()) { closeSettings(); return; }
+    if (hud.isTutorialOpen()) { hud.hideTutorial(); return; }
+    if (state === "flying" && hud.paused) { hud.resume(); return; }
+    return;
+  }
+  if (nav.confirm) {
+    const active = document.activeElement;
+    if (active && container.contains(active)) {
+      if (active.tagName === "INPUT" && (active.type === "range" || active.type === "checkbox")) {
+        if (active.type === "checkbox") active.click();
+        return;
+      }
+      active.click();
+      return;
+    }
+    padFocusables(container)[0]?.focus({ preventScroll: true });
+    return;
+  }
+  if (nav.x || nav.y) padMoveFocus(container, nav.x, nav.y);
+}
 document.getElementById("btn-settings")?.addEventListener("click", openSettings);
 document.getElementById("btn-pause-settings")?.addEventListener("click", openSettings);
 document.getElementById("btn-settings-close")?.addEventListener("click", closeSettings);
@@ -1119,16 +1290,20 @@ function frame(now) {
   last = now;
   input.update();
 
-  // Gamepad Start toggles pause in flight, or starts a run from the menu/summary.
+  // Gamepad Start closes the top modal or toggles pause in flight, and starts
+  // a run from the menu/summary. Face buttons drive the menus (handlePadNav).
   if (input.padPause) {
     input.padPause = false;
-    if (state === "flying") {
+    if (settingsOpen()) closeSettings();
+    else if (hud.isTutorialOpen()) hud.hideTutorial();
+    else if (state === "flying") {
       if (hud.paused) hud.resume();
       else hud.requestPause();
     } else if (state === "menu" || state === "over") {
       startRun();
     }
   }
+  handlePadNav();
 
   // True pause: freeze the simulation, timers, rivals, ghost, avalanche,
   // weather, audio and adaptive sampling. The frozen frame stays on screen.
@@ -1171,11 +1346,43 @@ function frame(now) {
       // Ride the runout: pull up and flare into the valley floor.
       player.input = { pitch: 1, roll: 0, tuck: false, flare: true, trick: 0 };
     }
-    // The director's gust and squall ride on top of the map's own weather.
-    player.wind = (currentMap.wind ?? 0) + (director?.gust || 0) + (director?.squall || 0) * 0.8;
+    // The director's gust and squall ride on top of the map's own weather;
+    // daily/weekly modifiers scale the crosswind.
+    player.wind = ((currentMap.wind ?? 0) + (director?.gust || 0) + (director?.squall || 0) * 0.8) * (activeDaily?.modifier?.wind ?? 1);
     player.update(dt);
     if (outro?.kind === "finish") player.input = realInput;
     if (!outro) runTime += dt;
+
+    // Signature mountain hazards (SR-75): wind-shear corridors, cold sinks
+    // and falling rock/ice lanes, applied on top of the base flight model.
+    if (player.alive && world) {
+      const shear = world.shearAt?.(player.pos.z) || null;
+      if (shear) {
+        const k = (0.55 + player.speed / 120) * dt;
+        player.pos.x += shear.x * k;
+        hud.showHint("shear", "Wind shear — bank into the gust or dive under it");
+      }
+      const sink = world.downdraftAt?.(player.pos.x, player.pos.z, player.pos.y) || 0;
+      if (sink > 0.05) {
+        player.pos.y -= sink * dt;
+        if (sink > 8) chase.shake = Math.max(chase.shake, 0.08);
+        hud.showHint("downdraft", "Cold sink — climb through the edge or dive free");
+      }
+      if (world.rockfalls?.length) {
+        for (const rf of world.rockfalls) {
+          if (Math.abs(player.pos.z - rf.z) > rf.r + 18) continue;
+          const ry = world.rockfallY(rf);
+          const dx = player.pos.x - rf.x;
+          const dy = player.pos.y - ry;
+          const dz = player.pos.z - rf.z;
+          const rr = rf.r * 0.85 + 5;
+          if (dx * dx + dy * dy + dz * dz < rr * rr) {
+            player.crashInto(rf.kind === "ice" ? "ice" : "rock");
+            break;
+          }
+        }
+      }
+    }
 
     ghostRecorder?.update(player, dt);
     ghostPlayer?.update(dt);
@@ -1231,7 +1438,12 @@ function frame(now) {
         const threshold = COURSE.startZ - total * frac;
         if (player.pos.z > threshold) break;
         const t = runTime;
-        const delta = sectorTargetTime != null ? t - sectorTargetTime * frac : null;
+        // Race sectors compare against the live projected pace of the pack
+        // (rubber-band included), Descent against the PB ghost.
+        const paceTarget = runMode === "race" && raceField?.active
+          ? raceField.targetTime()
+          : sectorTargetTime;
+        const delta = paceTarget != null ? t - paceTarget * frac : null;
         sectorTimes.push(+t.toFixed(2));
         sectorSplits.push(delta == null ? null : +delta.toFixed(2));
         if (delta != null) {
@@ -1325,8 +1537,12 @@ function frame(now) {
       }
     }
 
-    // Avalanche pressure: it chases from behind, rewards the outrun.
+    // Avalanche pressure: it chases from behind, rewards the outrun. In
+    // Survival it accelerates steadily the longer you stay ahead.
     if (avalanche) {
+      if (runMode === "survival" && !avalanche.done && avalanche.baseSpeed != null) {
+        avalanche.speed = avalanche.baseSpeed + Math.min(26, runTime * 0.55);
+      }
       avalanche.update(dt, player);
       if (avalanche.justStarted) {
         avalanche.justStarted = false;
@@ -1391,7 +1607,8 @@ function frame(now) {
     lastTrick = player.trickActive;
     if (player.surgeFired) {
       player.surgeFired = false;
-      hud.flashRing("SURGE!");
+      // Do not stomp a landmark/mission callout fired a heartbeat earlier.
+      if (performance.now() - landmarkAt > 1200) hud.flashRing("SURGE!");
       sound.ring();
     }
 
@@ -1405,7 +1622,8 @@ function frame(now) {
       longestChain = Math.max(longestChain, chain);
       ringLine++;
       expectedRing = ring.index + 1;
-      const bonus = Math.round(250 * chainMultiplier() * proxMult * player.mod.points);
+      const riskyMod = ring.risky ? (activeDaily?.modifier?.riskyMult || 1) : 1;
+      const bonus = Math.round(250 * chainMultiplier() * proxMult * player.mod.points * riskyMod);
       ringPoints += bonus;
       // Landmark gates: threading the Glass Crown / Blue Bore / Needle Gate
       // pays a 500-point pass bonus and tops up the surge meter.
@@ -1413,7 +1631,14 @@ function frame(now) {
       if (lm) {
         lastLandmark = lm.name;
         landmarkBonus += 500;
+        landmarksPassed++;
+        landmarkAt = performance.now();
         stylePoints += 500;
+        if (runMode !== "zen" && !activeDaily) {
+          profile.landmarks = profile.landmarks || {};
+          profile.landmarks[currentMap.id] = true;
+          saveProfile(profile);
+        }
         player.chargeSurge(0.25);
         addStyle("landmark", 120);
       }
@@ -1505,6 +1730,30 @@ function frame(now) {
       }
     }
     if (finishIn > 0 && finishIn < 340) hud.showHint("finish", "Finish ahead — hold Shift to flare and land level");
+    if (world.shearZones?.length) {
+      for (const zone of world.shearZones) {
+        if (zone.z < player.pos.z && player.pos.z - zone.z < 300) {
+          hud.showHint("shear-ahead", "Wind-shear corridor ahead — bank into the gust");
+          break;
+        }
+      }
+    }
+    if (world.downdrafts?.length) {
+      for (const d of world.downdrafts) {
+        if (d.z < player.pos.z && player.pos.z - d.z < 300) {
+          hud.showHint("sink-ahead", "Cold sink ahead — keep height or fly around it");
+          break;
+        }
+      }
+    }
+    if (world.rockfalls?.length) {
+      for (const rf of world.rockfalls) {
+        if (rf.z < player.pos.z && player.pos.z - rf.z < 280) {
+          hud.showHint("rockfall-ahead", rf.kind === "ice" ? "Breakaway icefall ahead — time the gap" : "Rockfall lane ahead — time the gap");
+          break;
+        }
+      }
+    }
 
     // Contextual teaching: each hint fires once, when the player first does
     // the thing it explains.
