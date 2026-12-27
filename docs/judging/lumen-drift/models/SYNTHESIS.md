@@ -158,3 +158,42 @@ models but still stylized-mid-poly rather than hand-drawn close-up art; grazer/r
 close-ups and animated gag clips should get another art pass, landmarks still sit
 between heightfield and authored rock, and photo mode still needs a free-camera /
 creature focus mode for unframed inspection.
+
+## Independent re-score — v0.42.0 (same four judges)
+
+| Judge | Audit | v0.42.0 | Δ | Report |
+|---|---:|---:|---:|---|
+| 1 — hero props, ship, structures | 4.9 | **6.4** | +1.5 | [rescore-1-hero-props.md](rescore-1-hero-props.md) |
+| 2 — creature anatomy, animation, staging | 5.1 | **7.3** | +2.2 | [rescore-2-creatures.md](rescore-2-creatures.md) |
+| 3 — flora, ecology forms, rock language | 3.5 | **4.8** | +1.3 | [rescore-3-flora.md](rescore-3-flora.md) |
+| 4 — pipeline, pop/LOD, technical craft | 4.7 | **7.5** | +2.8 | [rescore-4-tech.md](rescore-4-tech.md) |
+| **Combined** | **4.55** | **6.5** | **+1.95** | |
+
+All four independently verified the reported bug is gone: `fauna:mossbacks`
+keeps constant authored scale (1.395–1.416) and stays visible at 40u, 20u, 10u
+and 6u; the colossus is now a towering, jointed, shell-plated animal. They also
+credited the rebuilt scout (gold-cowled engines, layered wings/canopy), the
+approachable cambered sky ray, the branching parasol/riff fan, slat-deck bridge,
+volumetric beacon and geometry-led groundcover.
+
+Top remaining gaps they named:
+- **Surface paint / UV discipline:** models are still clean flat-shaded low-poly
+  at close range; grazer flank shows a dark atlas/UV patch; colossus neck UV
+  smears at 10u.
+- **Photo inspect / camera clearance:** photo mode still orbits the ship only
+  (cannot frame a 20u mossback whole), low-bank camera can clip terrain, and
+  rays can still photobomb hero structures (addressed by 0.42.1 clearance).
+- **Landmark crags** read as floating origami prisms (disabled in 0.42.1 until
+  a ground-integrated rock pass).
+- **Budget:** scene grew to ~370–410k tris / 87–114 draws on M1 at 60fps;
+  mid/low mobile budget needs LODs and a real device pass.
+- **Remaining model craft:** neck/shell plate finish, ray face/gills readable
+  from below, small-fauna close-ups, hull paint wear.
+
+### v0.42.1 follow-up
+
+- Landmark crag overlays disabled (keeps module/API for a future grounded pass).
+- Sky rays keep a 13.5u camera-clearance bubble so close passes stay dramatic
+  without covering the lens or hero structures.
+- Verified: smoke 0 errors, test-models 1950/1950, test-props, onboarding, meta,
+  gameplay-fixes, first-minute, screenshot sweep with zero console errors.

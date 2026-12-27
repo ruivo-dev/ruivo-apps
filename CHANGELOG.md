@@ -3,6 +3,18 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Lumen Drift 0.42.1 — Model re-score polish (2026-12-27)
+
+- Landmark crag overlays disabled: the spire/massif caps still read as
+  floating origami slabs above the heightfield peaks in judge captures; the
+  module/API stays for a future ground-integrated rock pass.
+- Sky rays keep a 13.5u camera-clearance bubble (lateral + lift push) so close
+  approachable fly-bys never slice a wing across shrines, bridges or the lens.
+- Same four judges re-scored v0.42.0 model rubric: **4.6 → 6.5** (Art 4.9→6.4,
+  Creatures 5.1→7.3, Flora 3.5→4.8, Tech 4.7→7.5). Mossback scale verified
+  constant (1.395–1.416×) at 40u/20u/10u/6u with no vanish. Remaining gap is
+  surface paint/UV craft, free-camera photo inspect and mobile budget proof.
+
 ## Lumen Drift 0.42.0 — Model Overhaul (2026-12-27)
 
 Second judge round (model-quality audit, overall 4.6/10; reports in

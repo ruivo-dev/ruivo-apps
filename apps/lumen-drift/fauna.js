@@ -1637,6 +1637,18 @@ export function createFauna(THREE, config) {
     ];
     for (var i = 0; i < rayMesh.count; i++) {
       rayPose(i, time, shipped.z, _rayPose);
+      // Re-score: keep a close fly-by approachable (~13u) but never let a
+      // ray wing fill the lens or slice across a shrine/bridge hero shot.
+      if (startedLike) {
+        var rdx = _rayPose.x - shipped.x, rdz = _rayPose.z - shipped.z;
+        var rdist = Math.sqrt(rdx * rdx + rdz * rdz);
+        if (rdist < 13.5) {
+          var push = (13.5 - rdist) * 0.9;
+          var sgn = rdx >= 0 ? 1 : -1;
+          _rayPose.x += sgn * push;
+          _rayPose.y += push * 0.45;
+        }
+      }
       dummy.position.set(_rayPose.x, _rayPose.y, _rayPose.z);
       dummy.rotation.set(_rayPose.pitch, _rayPose.yaw, _rayPose.bank);
       dummy.scale.set(_rayPose.scale, _rayPose.scale, _rayPose.scale);

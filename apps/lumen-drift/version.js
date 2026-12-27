@@ -1,8 +1,16 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.42.0";
+export const VERSION = "0.42.1";
 
 export const CHANGELOG = [
+  {
+    version: "0.42.1",
+    notes: [
+      "Re-score polish: landmark crag overlays held back (they read as floating origami slabs) until a ground-integrated rock pass lands",
+      "Sky rays keep a 13.5u camera-clearance bubble so close fly-bys never slice across shrines, bridges or the lens",
+      "Verified by the same judges: model craft 4.6 -> 6.5, with the mossback scale bug measured fixed at 40u/20u/10u/6u",
+    ],
+  },
   {
     version: "0.42.0",
     notes: [

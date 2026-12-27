@@ -607,6 +607,13 @@ export function createLandmarks(THREE, deps) {
 
   function rebuild(shipZ) {
     lastZ = shipZ;
+    // Re-score: the v0.42 crag overlays read as floating origami slabs above
+    // the heightfield peaks, so they are disabled until a ground-integrated
+    // rock pass lands. Keep the module/API for that follow-up.
+    active = [];
+    tris = 0;
+    if (mesh) mesh.visible = false;
+    return;
     const lms = world.landmarks(shipZ, cfg.radius || 420);
     lms.sort((a, b) => Math.abs(a.z - shipZ) - Math.abs(b.z - shipZ));
     const kept = lms.slice(0, Math.max(3, cfg.maxActive || 5));
