@@ -139,15 +139,15 @@ export const ENEMIES = {
 export const BOSSES = {
   bell_widow: {
     name: 'THE BELL WIDOW', sub: 'KEEPER OF THE HOLLOW TOLL',
-    spr: 'bell_widow', rage: 'bell_widow_rage', hp: 540, r: 23, shadow: 30, fly: 0, scale: 1,
+    spr: 'bell_widow', rage: 'bell_widow_rage', hp: 1400, r: 23, shadow: 30, fly: 0, scale: 1,
   },
   ink_crane: {
     name: 'THE INK CRANE', sub: 'A STROKE THAT NEVER LANDED',
-    spr: 'ink_crane', rage: 'ink_crane_rage', hp: 640, r: 23, shadow: 34, fly: 16, scale: 1,
+    spr: 'ink_crane', rage: 'ink_crane_rage', hp: 1800, r: 23, shadow: 34, fly: 16, scale: 1,
   },
   mirror_thief: {
     name: 'THE MIRROR THIEF', sub: 'SHE LEARNED THIS FROM YOU',
-    spr: 'thief_idle', rage: 'thief_idle', atkSpr: 'thief_attack', hp: 780, r: 18, shadow: 22, fly: 0, scale: 1,
+    spr: 'thief_idle', rage: 'thief_idle', atkSpr: 'thief_attack', hp: 2300, r: 18, shadow: 22, fly: 0, scale: 1,
   },
 };
 
@@ -204,6 +204,42 @@ export const SKILLS = {
   'wind-step': {
     id: 'wind-step', name: 'Wind Step', kind: 'passive', tag: 'JADE', color: '#7fe0b8', icon: 'wind-step',
     desc: 'One extra dash charge, faster recharge.', fx: 'wind',
+  },
+  'fox-swap': {
+    id: 'fox-swap', name: 'Fox Swap', kind: 'active', tag: 'JADE', color: '#7fe0b8', icon: 'fox-swap', cd: 5,
+    desc: 'Blink through foes with a burning foxfire wake.', fx: 'swap',
+  },
+  'lotus-bloom': {
+    id: 'lotus-bloom', name: 'Lotus Bloom', kind: 'active', tag: 'PETAL', color: '#f5b0c3', icon: 'lotus-bloom', cd: 7,
+    desc: 'Plant a lotus seal that bursts after a beat.', fx: 'lotus',
+  },
+  'blade-flurry': {
+    id: 'blade-flurry', name: 'Blade Flurry', kind: 'active', tag: 'MIRROR', color: '#b4d3e6', icon: 'blade-flurry', cd: 6,
+    desc: 'Loose a fan of three mirror blades ahead.', fx: 'flurry',
+  },
+  'thunder-seal': {
+    id: 'thunder-seal', name: 'Thunder Seal', kind: 'active', tag: 'BELL', color: '#f6c453', icon: 'thunder-seal', cd: 8,
+    desc: 'Seal the nearest foes and detonate them.', fx: 'seal',
+  },
+  'fox-vigor': {
+    id: 'fox-vigor', name: 'Fox Vigor', kind: 'passive', tag: 'JADE', color: '#7fe0b8', icon: 'fox-vigor',
+    desc: 'One extra petal; two at rank 3.', fx: 'vigor',
+  },
+  'moon-siphon': {
+    id: 'moon-siphon', name: 'Moon Siphon', kind: 'passive', tag: 'MIRROR', color: '#b4d3e6', icon: 'moon-siphon',
+    desc: 'Clears and moon gates pay 15% more per rank.', fx: 'siphon',
+  },
+  'quick-draw': {
+    id: 'quick-draw', name: 'Quick Draw', kind: 'passive', tag: 'BELL', color: '#f6c453', icon: 'quick-draw',
+    desc: 'Parry window opens 0.02s wider per rank.', fx: 'quick',
+  },
+  'cleave-mastery': {
+    id: 'cleave-mastery', name: 'Cleave Mastery', kind: 'passive', tag: 'PETAL', color: '#f5b0c3', icon: 'cleave-mastery',
+    desc: 'Wide cleave deals +15% damage and sweeps wider.', fx: 'cleave',
+  },
+  'thorn-retaliate': {
+    id: 'thorn-retaliate', name: 'Thorn Petals', kind: 'passive', tag: 'PETAL', color: '#ffe3ea', icon: 'thorn-retaliate',
+    desc: 'A perfect parry bursts into damaging petals.', fx: 'thorn',
   },
 };
 

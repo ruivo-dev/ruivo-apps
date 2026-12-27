@@ -343,3 +343,24 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   contact shadows and floor light; Kiku's portrait is a bespoke 64×64 pixel
   night-halo fox.
 - QA 95/95 (all previous contracts + per-stage floor contract).
+
+
+## 6.9 Rite pass
+
+- **Rule 49 — intros are safe tables.** No wave spawns or enemy/boss/hazard
+  ticks before the stage banner clears; the first-run tutorial strip runs
+  only after it. QA holds the keeper untouched through the intro.
+- **Rule 50 — runs begin and end in the hall.** Death and ending return to
+  the Mirror Hall; NEW RUN confirms before discarding an active save;
+  Settings opened from Pause returns to Pause.
+- **Rule 51 — crisp pixels, readable feedback.** Scaled sprites are baked
+  once with area coverage + palette snap; damage numbers merge/stack; boss
+  callouts live on a dedicated plate; hub props are solid, depth-sorted and
+  prompts sit on opaque plates; display lettering distinguishes titles from
+  body copy.
+- **Rule 52 — longer duels, real choices.** Boss HP 1400/1800/2300; no free
+  clear heal; REST/MOON gates restore petals; 21 skills with 4 new actives
+  and 5 new passives; elite claims reset only on new runs; floor rect
+  overlaps allow seam walking; array snapshot updates prevent boss-kill
+  crashes.
+- QA 103/103.

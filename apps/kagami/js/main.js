@@ -61,7 +61,7 @@ const THIEF_ART = {
   cast: './assets/thief-cast.png',
   dash: './assets/thief-dash.png',
 };
-const ART_VERSION = '68';
+const ART_VERSION = '69';
 
 function loadImage(src) {
   return new Promise((resolve) => {
@@ -118,11 +118,18 @@ function onSettingsChange(s) {
 const game = createGame({ input, audio, settings, onSettingsChange });
 
 function fitCanvas() {
-  const scale = Math.max(1, Math.min(Math.floor(window.innerWidth / W), Math.floor(window.innerHeight / H)));
-  canvas.style.width = `${W * scale}px`;
-  canvas.style.height = `${H * scale}px`;
+  // Fill the viewport while preserving 16:9: no crop on narrow windows, no
+  // letterbox bars on 1600x900 / 1024x576. Pixel edges stay hard via CSS
+  // image-rendering: pixelated.
+  const vw = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
+  const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+  const scale = Math.max(0.1, Math.min(vw / W, vh / H));
+  canvas.style.width = `${Math.floor(W * scale)}px`;
+  canvas.style.height = `${Math.floor(H * scale)}px`;
+  document.body.classList.toggle('portrait', vh > vw);
 }
 window.addEventListener('resize', fitCanvas);
+window.addEventListener('orientationchange', fitCanvas);
 fitCanvas();
 
 function unlock() { audio.ensure(); }

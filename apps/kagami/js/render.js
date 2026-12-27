@@ -2,7 +2,7 @@
 // draft cards, menus, title and ending. Pure drawing; reads game state only.
 
 import {
-  W, H, PAL, PAL_LIST, clamp, lerp, TAU, drawText, textWidth, wrapLines, rng32,
+  W, H, PAL, PAL_LIST, clamp, lerp, TAU, drawText, textWidth, wrapLines, rng32, drawDisplay, displayWidth,
 } from './core.js';
 import { getBackground, hasGeneratedBackground, Pen, FLOOR } from './art.js';
 import { getSprites, getDissolve } from './sprites.js';
@@ -99,6 +99,115 @@ function kikuPortrait() {
   return kikuCache;
 }
 
+let thiefCache = null;
+let hinaCache = null;
+function thiefPortrait() {
+  if (thiefCache) return thiefCache;
+  const p = new Pen(64, 64);
+  p.rect(0, 0, 64, 64, PAL.night1);
+  p.ellipse(32, 30, 31, 31, PAL.night2);
+  p.ellipse(32, 28, 25, 25, PAL.night3);
+  p.ring(32, 28, 28, 28, 2, PAL.steel2);
+  // crescent glint
+  p.ellipse(49, 14, 8, 8, PAL.steel3);
+  p.ellipse(51, 12, 7, 7, PAL.night2);
+  // shard crown
+  p.poly([[8, 30], [2, 8], [18, 22]], PAL.steel1);
+  p.poly([[14, 24], [10, 12], [20, 21]], PAL.steel4);
+  p.poly([[56, 30], [62, 8], [46, 22]], PAL.steel1);
+  p.poly([[50, 24], [54, 12], [44, 21]], PAL.steel4);
+  p.poly([[24, 18], [28, 2], [34, 17]], PAL.steel1);
+  p.poly([[28, 16], [30, 7], [33, 16]], PAL.petal3);
+  // cloak / shoulders
+  p.poly([[2, 64], [8, 47], [22, 42], [32, 51], [42, 42], [56, 47], [62, 64]], PAL.ink1);
+  p.poly([[5, 64], [12, 50], [23, 45], [31, 53], [33, 53], [35, 45], [47, 49], [57, 55], [60, 64]], PAL.night3);
+  p.poly([[20, 46], [27, 39], [32, 52], [24, 64], [12, 64]], PAL.steel0);
+  p.poly([[44, 46], [37, 39], [32, 52], [40, 64], [52, 64]], PAL.steel0);
+  p.rect(30, 53, 4, 11, PAL.verm2);
+  p.rect(31, 55, 2, 2, PAL.amber3);
+  // hood mass
+  p.ellipse(32, 32, 20, 21, PAL.ink1);
+  p.poly([[11, 32], [15, 15], [32, 8], [49, 15], [53, 32], [46, 44], [18, 44]], PAL.night2);
+  p.poly([[16, 31], [20, 17], [32, 12], [44, 17], [48, 31], [42, 38], [22, 38]], PAL.night3);
+  // porcelain mask
+  p.ellipse(32, 33, 14, 15, PAL.ink1);
+  p.ellipse(32, 32, 12, 13, PAL.paper);
+  p.ellipse(37, 35, 8, 10, PAL.steel4);
+  p.poly([[32, 45], [27, 40], [32, 38], [37, 40]], PAL.steel4);
+  // mask cracks
+  p.line(26, 21, 29, 28, 1, PAL.steel2); p.line(29, 28, 26, 32, 1, PAL.steel2);
+  p.line(40, 22, 38, 29, 1, PAL.steel2);
+  // slanted eyes
+  p.poly([[18, 31], [29, 33], [27, 38], [20, 36]], PAL.ink1);
+  p.poly([[46, 31], [35, 33], [37, 38], [44, 36]], PAL.ink1);
+  p.poly([[20, 32], [27, 34], [26, 36], [21, 35]], PAL.fox3);
+  p.poly([[44, 32], [37, 34], [38, 36], [43, 35]], PAL.fox3);
+  p.rect(23, 34, 2, 3, PAL.ink1); p.rect(40, 34, 2, 3, PAL.ink1);
+  p.px(22, 33, PAL.paper); p.px(41, 33, PAL.paper);
+  // brow / mask mark + lips
+  p.rect(31, 19, 2, 5, PAL.verm3);
+  p.rect(25, 22, 5, 1, PAL.verm3); p.rect(34, 22, 5, 1, PAL.verm3);
+  p.rect(29, 41, 6, 1, PAL.ink1); p.rect(31, 42, 2, 1, PAL.verm3);
+  // blade glints in corners
+  p.line(6, 54, 12, 48, 2, PAL.steel4); p.line(52, 48, 58, 54, 2, PAL.steel4);
+  thiefCache = p.canvas;
+  return thiefCache;
+}
+function hinaPortrait() {
+  if (hinaCache) return hinaCache;
+  const p = new Pen(64, 64);
+  p.rect(0, 0, 64, 64, PAL.night1);
+  p.ellipse(32, 30, 31, 31, PAL.night2);
+  p.ellipse(32, 28, 25, 25, PAL.night3);
+  p.ring(32, 28, 28, 28, 2, PAL.amber1);
+  // moon and petals
+  p.ellipse(49, 14, 8, 8, PAL.amber1);
+  p.ellipse(50, 15, 6, 6, PAL.amber2);
+  p.ellipse(52, 13, 3, 3, PAL.paper);
+  p.px(10, 12, PAL.petal3); p.px(8, 18, PAL.petal2); p.px(55, 28, PAL.petal3);
+  // haori shoulders
+  p.poly([[2, 64], [9, 48], [23, 43], [32, 52], [41, 43], [55, 48], [62, 64]], PAL.ink1);
+  p.poly([[5, 64], [12, 51], [24, 46], [31, 54], [33, 54], [35, 46], [47, 50], [57, 56], [60, 64]], PAL.verm1);
+  p.poly([[8, 64], [15, 54], [24, 49], [22, 64]], PAL.verm2);
+  p.poly([[56, 64], [49, 54], [40, 49], [42, 64]], PAL.verm2);
+  p.poly([[24, 45], [32, 54], [40, 45], [37, 64], [27, 64]], PAL.paper);
+  p.poly([[29, 52], [35, 52], [34, 64], [30, 64]], PAL.verm2);
+  p.rect(30, 58, 4, 3, PAL.amber3);
+  // back hair
+  p.poly([[10, 62], [8, 26], [15, 11], [32, 5], [49, 11], [56, 26], [54, 62], [44, 62], [43, 34], [21, 34], [20, 62]], PAL.ink1);
+  p.poly([[13, 58], [11, 27], [17, 14], [32, 9], [47, 14], [53, 27], [51, 58], [45, 58], [45, 30], [19, 30], [19, 58]], PAL.steel3);
+  p.poly([[16, 46], [14, 26], [20, 15], [26, 17], [22, 28], [22, 48]], PAL.steel4);
+  p.poly([[48, 48], [50, 26], [44, 15], [38, 17], [42, 28], [42, 48]], PAL.steel2);
+  // face
+  p.ellipse(32, 34, 13, 14, PAL.ink1);
+  p.ellipse(32, 34, 11, 12, PAL.paper);
+  p.ellipse(37, 37, 7, 9, PAL.steel4);
+  p.poly([[21, 31], [25, 22], [32, 19], [39, 22], [43, 31], [40, 27], [32, 23], [24, 27]], PAL.steel3);
+  // fringe
+  p.poly([[19, 27], [24, 18], [31, 16], [29, 25], [25, 29]], PAL.steel4);
+  p.poly([[33, 16], [40, 19], [45, 27], [39, 29], [35, 24]], PAL.steel3);
+  p.poly([[29, 25], [33, 25], [32, 31], [30, 30]], PAL.steel4);
+  // eyes (amber-gold, steady)
+  p.poly([[21, 33], [29, 34], [27, 39], [22, 38]], PAL.ink1);
+  p.poly([[43, 33], [35, 34], [37, 39], [42, 38]], PAL.ink1);
+  p.poly([[23, 34], [28, 35], [27, 37], [23, 37]], PAL.amber3);
+  p.poly([[41, 34], [36, 35], [37, 37], [41, 37]], PAL.amber3);
+  p.rect(24, 35, 2, 3, PAL.ink1); p.rect(38, 35, 2, 3, PAL.ink1);
+  p.px(23, 34, PAL.paper); p.px(40, 34, PAL.paper);
+  p.rect(20, 33, 1, 3, PAL.ink1); p.rect(43, 33, 1, 3, PAL.ink1);
+  // nose + mouth + blush
+  p.rect(32, 39, 1, 3, PAL.steel2);
+  p.rect(30, 43, 4, 1, PAL.verm3); p.px(34, 44, PAL.verm2);
+  p.px(23, 41, PAL.petal2); p.px(41, 41, PAL.petal2);
+  // red ribbon + gold bell pin
+  p.poly([[11, 20], [4, 13], [8, 25]], PAL.verm2);
+  p.poly([[11, 20], [18, 12], [16, 24]], PAL.verm3);
+  p.ellipse(12, 21, 3, 3, PAL.amber3);
+  p.px(11, 20, PAL.paper);
+  hinaCache = p.canvas;
+  return hinaCache;
+}
+
 // ---------------------------------------------------------------------------
 // Small drawing utilities
 // ---------------------------------------------------------------------------
@@ -146,26 +255,54 @@ function scaledEntry(canvas, ax, ay, scale) {
   const key = `${ax}|${ay}|${Math.round(scale * 1000)}`;
   let e = byScale.get(key);
   if (!e) {
-    const sw = Math.max(1, Math.round(canvas.width * scale));
-    const sh = Math.max(1, Math.round(canvas.height * scale));
+    const srcW = canvas.width, srcH = canvas.height;
+    const sw = Math.max(1, Math.round(srcW * scale));
+    const sh = Math.max(1, Math.round(srcH * scale));
     const cv = document.createElement('canvas'); cv.width = sw; cv.height = sh;
     const g = cv.getContext('2d');
-    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-    g.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, sw, sh);
-    // Re-crisp the baked frame to the 56-colour palette grid: hard alpha edge +
-    // nearest-palette pixel fill, so actors match the plate pixel density and
-    // never carry 1px semi-transparent fringes.
     try {
-      const img = g.getImageData(0, 0, sw, sh);
-      const d = img.data;
-      const post = (v) => (v < 8 ? 0 : v > 247 ? 255 : ((v >> 3) << 3) + 4);
-      for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] < 120) { d[i + 3] = 0; continue; }
-        d[i] = post(d[i]); d[i + 1] = post(d[i + 1]); d[i + 2] = post(d[i + 2]); d[i + 3] = 255;
+      const sg = canvas.getContext('2d');
+      const src = sg.getImageData(0, 0, srcW, srcH).data;
+      const out = g.createImageData(sw, sh);
+      const od = out.data;
+      // Area-coverage downsample: each destination pixel averages the source
+      // rect it covers, then snaps to the 56-colour palette with a hard alpha
+      // edge. No smoothing pass, no per-channel quantisation fringes.
+      for (let y = 0; y < sh; y++) {
+        const sy0 = y * srcH / sh, sy1 = (y + 1) * srcH / sh;
+        for (let x = 0; x < sw; x++) {
+          const sx0 = x * srcW / sw, sx1 = (x + 1) * srcW / sw;
+          let r = 0, gg = 0, b = 0, a = 0, cov = 0;
+          for (let sy = Math.floor(sy0); sy < Math.ceil(sy1); sy++) {
+            if (sy < 0 || sy >= srcH) continue;
+            const wy = Math.min(sy + 1, sy1) - Math.max(sy, sy0);
+            if (wy <= 0) continue;
+            for (let sx = Math.floor(sx0); sx < Math.ceil(sx1); sx++) {
+              if (sx < 0 || sx >= srcW) continue;
+              const wx = Math.min(sx + 1, sx1) - Math.max(sx, sx0);
+              if (wx <= 0) continue;
+              const area = wx * wy;
+              const i = (sy * srcW + sx) * 4;
+              const sa = src[i + 3] / 255;
+              if (sa <= 0.02) continue;
+              const w = area * sa;
+              r += src[i] * w; gg += src[i + 1] * w; b += src[i + 2] * w; a += w; cov += area * sa;
+            }
+          }
+          const o = (y * sw + x) * 4;
+          if (cov / ((sx1 - sx0) * (sy1 - sy0)) < 0.42) { od[o + 3] = 0; continue; }
+          const inv = 1 / Math.max(1e-6, a);
+          const col = crispPalette(Math.round(r * inv), Math.round(gg * inv), Math.round(b * inv));
+          od[o] = col[0]; od[o + 1] = col[1]; od[o + 2] = col[2]; od[o + 3] = 255;
+        }
       }
-      g.putImageData(img, 0, 0);
-    } catch (err) { /* canvas readback blocked: keep smoothed bake */ }
-    e = { canvas: cv, ax: Math.round(ax * sw / canvas.width), ay: Math.round(ay * sh / canvas.height) };
+      g.putImageData(out, 0, 0);
+    } catch (err) {
+      // Canvas readback blocked: nearest-neighbour fallback keeps pixels hard.
+      g.imageSmoothingEnabled = false;
+      g.drawImage(canvas, 0, 0, srcW, srcH, 0, 0, sw, sh);
+    }
+    e = { canvas: cv, ax: Math.round(ax * sw / srcW), ay: Math.round(ay * sh / srcH) };
     byScale.set(key, e);
   }
   return e;
@@ -1480,6 +1617,14 @@ function drawHud(ctx, game) {
       drawText(ctx, b.phase === 0 ? tn : 'ENRAGED', W / 2, y + 24, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center', alpha: a });
     }
   }
+  if (b && game.bossCall && game.bossCall.t > 0 && game.clearPhase !== 'gates' && !(game.stageIntro > 0.55 && game.kind === 'boss')) {
+    const a = Math.min(1, game.bossCall.t / 0.22);
+    const cw2 = textWidth(game.bossCall.text, 1) + 26;
+    ctx.save(); ctx.globalAlpha = a;
+    inkPlate(ctx, Math.round(W / 2 - cw2 / 2), 52, cw2, 18, game.bossCall.color);
+    drawText(ctx, game.bossCall.text, W / 2, 57, { size: 1, color: game.bossCall.color, outline: PAL.ink0, align: 'center' });
+    ctx.restore();
+  }
 
   // Stage intro banner
   if (game.stageIntro > 0) {
@@ -1493,15 +1638,16 @@ function drawHud(ctx, game) {
     if (alpha > 0) {
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = 'rgba(7,10,20,0.55)';
-      const w = Math.max(textWidth(title, 2) + 48, textWidth(sub, 1) + 48);
-      ctx.fillRect(Math.round(W / 2 - w / 2), 54, w, 52);
+      const w = Math.max(displayWidth(title, 2) + 56, textWidth(sub, 1) + 56);
+      ctx.fillStyle = 'rgba(7,10,20,0.93)';
+      ctx.fillRect(0, 50, W, 8);
+      ctx.fillRect(Math.round(W / 2 - w / 2), 56, w, 54);
       ctx.fillStyle = isBoss ? PAL.verm3 : PAL.amber3;
-      ctx.fillRect(Math.round(W / 2 - w / 2), 54, w, 2);
+      ctx.fillRect(Math.round(W / 2 - w / 2), 56, w, 2);
       ctx.fillStyle = PAL.amber1;
-      ctx.fillRect(Math.round(W / 2 - w / 2), 104, w, 1);
-      drawText(ctx, sub, W / 2, 60, { size: 1, color: isBoss ? PAL.verm4 : PAL.steel3, align: 'center' });
-      drawText(ctx, title, W / 2, 72, { size: 2, color: PAL.paper, shadow: PAL.ink0, align: 'center' });
+      ctx.fillRect(Math.round(W / 2 - w / 2), 109, w, 1);
+      drawText(ctx, sub, W / 2, 62, { size: 1, color: isBoss ? PAL.verm4 : PAL.steel3, align: 'center' });
+      drawDisplay(ctx, title, W / 2, 73, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
       ctx.restore();
     }
   }
@@ -1537,9 +1683,9 @@ function drawDialogue(ctx, game) {
   if (line.mark === 'fox') {
     ctx.drawImage(kikuPortrait(), px + 3, py + 1, 52, 52);
   } else if (line.mark === 'thief') {
-    drawSprite(ctx, sprites().spr.thief_idle, px + 30, py + 94, { scale: 1, flip: false });
+    ctx.drawImage(thiefPortrait(), px + 3, py + 1, 52, 52);
   } else {
-    drawSprite(ctx, sprites().spr.hina_sakura_idle, px + 30, py + 94, { flip: false });
+    ctx.drawImage(hinaPortrait(), px + 3, py + 1, 52, 52);
   }
   ctx.restore();
   ctx.fillStyle = PAL.amber1; ctx.fillRect(px, py, pw, 1); ctx.fillRect(px, py + ph - 1, pw, 1); ctx.fillRect(px, py, 1, ph); ctx.fillRect(px + pw - 1, py, 1, ph);
@@ -1577,8 +1723,8 @@ function drawDraft(ctx, game) {
   ctx.fillStyle = 'rgba(246,196,83,0.05)';
   ctx.fillRect(0, 62, W, 232);
   const isBoss = game.kind === 'boss';
-  drawText(ctx, 'BOON OF THE MIRROR', W / 2, 28, { size: 2, color: PAL.paper, shadow: PAL.ink0, align: 'center' });
-  drawText(ctx, isBoss ? 'THE GUARDIAN FALLS · ONE PICK STAYS WITH YOU' : 'CHOOSE A MEMORY · ONE PICK STAYS WITH YOU', W / 2, 50, { size: 1, color: PAL.amber3, align: 'center' });
+  drawDisplay(ctx, 'BOON OF THE MIRROR', W / 2, 20, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, isBoss ? 'THE GUARDIAN FALLS · ONE PICK STAYS WITH YOU' : 'CHOOSE A MEMORY · ONE PICK STAYS WITH YOU', W / 2, 48, { size: 1, color: PAL.amber3, align: 'center' });
 
   const cw = 160, ch = 204, gap = 18;
   const n = d.choices.length;
@@ -1670,7 +1816,7 @@ function drawPause(ctx, game) {
   ctx.fillRect(0, 0, W, H);
   const px = 150, py = 52, pw = 340, ph = 254;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.97)' });
-  drawText(ctx, 'PAUSED', W / 2, py + 20, { size: 2, color: PAL.paper, align: 'center', shadow: PAL.ink0 });
+  drawDisplay(ctx, 'PAUSED', W / 2, py + 16, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
   ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 36, py + 42, 72, 2);
   const items = ['RESUME', 'RESTART FIGHT', 'SETTINGS', 'QUIT TO TITLE'];
   for (let i = 0; i < items.length; i++) {
@@ -1684,8 +1830,8 @@ function drawPause(ctx, game) {
       drawText(ctx, items[i], px + 44, y, { size: 2, color: PAL.steel2 });
     }
   }
-  drawText(ctx, 'J ATTACK · K SPECIAL/CLEAVE · Q CAST · L PARRY', W / 2, py + ph - 48, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'SPACE DASH · F FORM · 1-3 ARTS · M ROUTE MAP', W / 2, py + ph - 36, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'WASD MOVE · J ATTACK · K CLEAVE · Q CAST · L PARRY', W / 2, py + ph - 48, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'SPACE DASH · F FORM · 1-3 ARTS · M MAP · ENTER INTERACT', W / 2, py + ph - 36, { size: 1, color: PAL.steel2, align: 'center' });
   drawText(ctx, 'ENTER SELECT  ·  ESC RESUME', W / 2, py + ph - 18, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
@@ -1694,7 +1840,7 @@ function drawSettings(ctx, game) {
   ctx.fillRect(0, 0, W, H);
   const px = 140, py = 66, pw = 360, ph = 224;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.97)' });
-  drawText(ctx, 'SETTINGS', W / 2, py + 20, { size: 2, color: PAL.paper, align: 'center' });
+  drawDisplay(ctx, 'SETTINGS', W / 2, py + 16, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
   ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 36, py + 42, 72, 2);
   const s = game.settings;
   const rows = [
@@ -1726,7 +1872,7 @@ function drawMirror(ctx, game) {
   ctx.fillRect(0, 0, W, H);
   const px = 116, py = 22, pw = 408, ph = 316;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.97)', border: PAL.amber2 });
-  drawText(ctx, 'MIRROR OF NIGHT', W / 2, py + 12, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  drawDisplay(ctx, 'MIRROR OF NIGHT', W / 2, py + 8, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
   drawText(ctx, `MOON SHARDS  ${meta.moon}`, W / 2, py + 32, { size: 1, color: PAL.amber4, align: 'center' });
   ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 54, py + 44, 108, 2);
   for (let i = 0; i < MIRROR_UPGRADES.length; i++) {
@@ -1745,9 +1891,11 @@ function drawMirror(ctx, game) {
     drawText(ctx, u.desc, px + 30, y + 16, { size: 1, color: PAL.steel2 });
     // rank pips
     for (let r = 0; r < u.max; r++) {
-      ctx.fillStyle = r < rank ? PAL.fox3 : PAL.night3;
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(px + 29 + r * 10, y + 28, 8, 7);
+      ctx.fillStyle = r < rank ? PAL.fox3 : PAL.steel1;
       ctx.fillRect(px + 30 + r * 10, y + 29, 6, 5);
       if (r < rank) { ctx.fillStyle = PAL.paper; ctx.fillRect(px + 30 + r * 10, y + 29, 6, 1); }
+      else { ctx.fillStyle = PAL.steel3; ctx.fillRect(px + 30 + r * 10, y + 29, 6, 1); }
     }
     // cost / maxed
     if (maxed) drawText(ctx, 'MAX', px + pw - 30, y + 12, { size: 1, color: PAL.fox3, align: 'right' });
@@ -1756,27 +1904,72 @@ function drawMirror(ctx, game) {
   drawText(ctx, '↑ ↓ MOVE  ·  ENTER BUY  ·  ESC BACK', W / 2, py + ph - 16, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
-function drawDead(ctx, game) {
-  ctx.fillStyle = 'rgba(7,10,20,0.8)';
+function drawConfirm(ctx, game) {
+  const c = game.confirm || { title: 'ABANDON CURRENT RUN?', sub: '', cursor: 0 };
+  ctx.fillStyle = 'rgba(7,10,20,0.82)';
   ctx.fillRect(0, 0, W, H);
-  // Lacquer card behind the run-over summary so actors never cut through text.
-  ctx.fillStyle = 'rgba(9,15,28,0.9)';
-  ctx.fillRect(84, 88, 472, 204);
-  ctx.fillStyle = 'rgba(184,42,49,0.72)';
-  ctx.fillRect(84, 88, 472, 2); ctx.fillRect(84, 290, 472, 2);
-  ctx.fillRect(84, 88, 2, 204); ctx.fillRect(554, 88, 2, 204);
-  ctx.fillStyle = 'rgba(246,196,83,0.5)';
-  ctx.fillRect(84, 88, 10, 2); ctx.fillRect(546, 88, 10, 2);
-  ctx.fillRect(84, 290, 10, 2); ctx.fillRect(546, 290, 10, 2);
-  drawText(ctx, 'YOU DIED', W / 2, 106, { size: 3, color: PAL.verm3, outline: PAL.ink0, align: 'center' });
-  ctx.fillStyle = PAL.verm3; ctx.fillRect(W / 2 - 70, 152, 140, 2);
-  drawText(ctx, `MOON SHARDS  +${game.lastMoon || 0}`, W / 2, 166, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
-  drawText(ctx, 'THE RUN ENDS · THE MIRROR KEEPS WHAT YOU LEARNED', W / 2, 184, { size: 1, color: PAL.steel3, align: 'center' });
-  const a = 0.86 + 0.14 * Math.sin(game.clock * 5);
-  drawText(ctx, 'ENTER  NEW RUN', W / 2, 212, { size: 2, color: PAL.amber4, outline: PAL.ink0, align: 'center', alpha: a });
-  drawText(ctx, 'ESC  TITLE · SPEND MOON AT THE MIRROR', W / 2, 244, { size: 1, color: PAL.steel3, align: 'center' });
+  const pw = 360, ph = 132, px = (W - pw) / 2, py = 114;
+  panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.98)', border: PAL.verm3 });
+  drawText(ctx, c.title, W / 2, py + 16, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(W / 2 - 40, py + 38, 80, 2);
+  drawText(ctx, c.sub, W / 2, py + 50, { size: 1, color: PAL.steel2, align: 'center' });
+  const opts = ['NO · KEEP RUN', 'YES · ABANDON'];
+  for (let i = 0; i < 2; i++) {
+    const bw = 150, bx = W / 2 - bw - 6 + i * (bw + 12), by = py + 78;
+    const on = (c.cursor || 0) === i;
+    ctx.fillStyle = on ? (i === 1 ? 'rgba(122,26,42,0.92)' : 'rgba(42,64,96,0.92)') : 'rgba(8,13,26,0.9)';
+    ctx.fillRect(bx, by, bw, 26);
+    ctx.fillStyle = on ? (i === 1 ? PAL.verm4 : PAL.amber3) : PAL.steel1;
+    ctx.fillRect(bx, by, bw, 2); ctx.fillRect(bx, by + 24, bw, 2); ctx.fillRect(bx, by, 2, 26); ctx.fillRect(bx + bw - 2, by, 2, 26);
+    drawText(ctx, opts[i], bx + bw / 2, by + 9, { size: 1, color: on ? PAL.paper : PAL.steel2, align: 'center' });
+  }
+  drawText(ctx, '← → CHOOSE · ENTER CONFIRM · ESC CANCEL', W / 2, py + ph - 16, { size: 1, color: PAL.steel1, align: 'center' });
+}
+
+function drawDead(ctx, game) {
+  ctx.fillStyle = 'rgba(7,10,20,0.86)';
+  ctx.fillRect(0, 0, W, H);
+  const px = 112, py = 80, pw = 416, ph = 204;
+  // Broken mirror shards behind the card
+  fillPolyCrisp(ctx, [[px - 26, py + 28], [px + 6, py + 8], [px + 10, py + 52], [px - 18, py + 84]], 'rgba(123,163,191,0.22)');
+  fillPolyCrisp(ctx, [[px + pw + 24, py + 18], [px + pw - 4, py + 36], [px + pw + 4, py + 78], [px + pw + 34, py + 50]], 'rgba(169,205,230,0.18)');
+  fillPolyCrisp(ctx, [[px - 34, py + 120], [px - 8, py + 104], [px - 2, py + 150], [px - 26, py + 168]], 'rgba(184,42,49,0.20)');
+  // Lacquer card
+  ctx.fillStyle = 'rgba(9,15,28,0.95)';
+  ctx.fillRect(px, py, pw, ph);
+  ctx.fillStyle = 'rgba(184,42,49,0.8)';
+  ctx.fillRect(px, py, pw, 2); ctx.fillRect(px, py + ph - 2, pw, 2);
+  ctx.fillRect(px, py, 2, ph); ctx.fillRect(px + pw - 2, py, 2, ph);
+  ctx.fillStyle = PAL.amber2;
+  ctx.fillRect(px + 4, py + 4, 12, 2); ctx.fillRect(px + pw - 16, py + 4, 12, 2);
+  ctx.fillRect(px + 4, py + ph - 6, 12, 2); ctx.fillRect(px + pw - 16, py + ph - 6, 12, 2);
+  // Red seal glyph + title
+  fillPolyCrisp(ctx, [[px + 32, py + 20], [px + 46, py + 16], [px + 52, py + 34], [px + 40, py + 44], [px + 30, py + 34]], PAL.verm2);
+  ctx.fillStyle = PAL.ink0; ctx.fillRect(px + 40, py + 22, 2, 14); ctx.fillRect(px + 36, py + 28, 10, 2);
+  drawDisplay(ctx, 'YOU DIED', W / 2, py + 16, { scale: 3, color: PAL.verm4, outline: PAL.ink0, shadow: PAL.verm1 });
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(W / 2 - 72, py + 54, 144, 2);
+  ctx.fillStyle = PAL.amber2; ctx.fillRect(W / 2 - 20, py + 56, 40, 1);
+  drawText(ctx, 'THE RUN ENDS · THE MIRROR KEEPS WHAT YOU LEARNED', W / 2, py + 66, { size: 1, color: PAL.steel3, align: 'center' });
+  // Stat boxes
   const tot = (game.progress && game.progress.meta && game.progress.meta.moon) || 0;
-  drawText(ctx, `MOON HELD  ${tot}`, W / 2, 262, { size: 1, color: PAL.amber3, align: 'center' });
+  const boxes = [
+    ['MOON BANKED', `+${game.lastMoon || 0}`, PAL.amber4],
+    ['MOON HELD', String(tot), PAL.amber3],
+    ['DEPTH', `${Math.max(1, (game.progress.stage || 0) + 1)} / ${TOTAL_STAGES}`, PAL.steel3],
+  ];
+  for (let i = 0; i < 3; i++) {
+    const bx = px + 26 + i * 122, by = py + 84, bw = 114, bh = 36;
+    ctx.fillStyle = 'rgba(8,13,26,0.86)'; ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = PAL.steel0; ctx.fillRect(bx, by, bw, 1); ctx.fillRect(bx, by + bh - 1, bw, 1);
+    ctx.fillRect(bx, by, 1, bh); ctx.fillRect(bx + bw - 1, by, 1, bh);
+    drawText(ctx, boxes[i][0], bx + bw / 2, by + 6, { size: 1, color: PAL.steel2, align: 'center' });
+    drawText(ctx, boxes[i][1], bx + bw / 2, by + 18, { size: 2, color: boxes[i][2], align: 'center' });
+  }
+  const a = 0.88 + 0.12 * Math.sin(game.clock * 5);
+  ctx.fillStyle = 'rgba(42,64,96,0.82)'; ctx.fillRect(W / 2 - 138, py + 132, 276, 28);
+  ctx.fillStyle = PAL.amber3; ctx.fillRect(W / 2 - 138, py + 132, 276, 1); ctx.fillRect(W / 2 - 138, py + 159, 276, 1);
+  drawText(ctx, 'ENTER · RETURN TO HALL', W / 2, py + 142, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center', alpha: a });
+  drawText(ctx, 'ESC · TITLE', W / 2, py + 174, { size: 1, color: PAL.steel3, align: 'center' });
 }
 
 // ---------------------------------------------------------------------------
@@ -1830,15 +2023,14 @@ function drawTitle(ctx, game) {
   ctx.fillStyle = PAL.amber1;
   ctx.fillRect(22, 86, 244, 1);
   // Big logotype with a vermilion drop shadow.
-  drawText(ctx, 'KAGAMI', 32, 24, { size: 4, color: PAL.verm2, shadow: PAL.ink0 });
-  drawText(ctx, 'KAGAMI', 31, 23, { size: 4, color: PAL.paper, outline: PAL.ink0 });
+  drawDisplay(ctx, 'KAGAMI', 31, 21, { scale: 4, color: PAL.paper, outline: PAL.ink0, shadow: PAL.verm1 });
   // Vermilion hanko seal with a carved mirror mark.
-  ctx.fillStyle = PAL.verm2; ctx.fillRect(198, 26, 34, 34);
-  ctx.fillStyle = PAL.verm3; ctx.fillRect(198, 26, 34, 2);
-  ctx.fillStyle = PAL.verm1; ctx.fillRect(198, 58, 34, 2);
+  ctx.fillStyle = PAL.verm2; ctx.fillRect(222, 24, 34, 34);
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(222, 24, 34, 2);
+  ctx.fillStyle = PAL.verm1; ctx.fillRect(222, 56, 34, 2);
   ctx.fillStyle = PAL.paper;
-  ctx.fillRect(209, 34, 12, 2); ctx.fillRect(209, 42, 12, 2); ctx.fillRect(214, 32, 2, 22); ctx.fillRect(203, 39, 7, 2); ctx.fillRect(220, 47, 7, 2);
-  ctx.fillStyle = PAL.paper; ctx.fillRect(203, 52, 2, 2); ctx.fillRect(225, 34, 2, 2);
+  ctx.fillRect(233, 32, 12, 2); ctx.fillRect(233, 40, 12, 2); ctx.fillRect(238, 30, 2, 22); ctx.fillRect(227, 37, 7, 2); ctx.fillRect(244, 45, 7, 2);
+  ctx.fillStyle = PAL.paper; ctx.fillRect(227, 50, 2, 2); ctx.fillRect(249, 32, 2, 2);
   drawText(ctx, 'A MOON IN TWO WORLDS', 34, 60, { size: 1, color: PAL.steel3, shadow: PAL.ink0 });
   ctx.fillStyle = PAL.verm3; ctx.fillRect(34, 72, 58, 2);
 
@@ -1847,19 +2039,20 @@ function drawTitle(ctx, game) {
   let y = items.length > 2 ? 198 : 214;
   if (hasGeneratedBackground('title')) {
     // Soft ink plate keeps the menu legible over the painted bridge/hair.
-    ctx.fillStyle = 'rgba(6,9,20,0.72)';
-    ctx.fillRect(26, y - 18, 224, items.length * 34 + 20);
-    ctx.fillStyle = 'rgba(246,196,83,0.55)';
+    ctx.fillStyle = 'rgba(6,9,20,0.94)';
+    ctx.fillRect(26, y - 18, 240, items.length * 34 + 20);
+    ctx.fillRect(266, y - 18, 8, 8);
+    ctx.fillStyle = 'rgba(246,196,83,0.65)';
     ctx.fillRect(26, y - 18, 2, items.length * 34 + 20);
-    ctx.fillStyle = 'rgba(122,26,42,0.65)';
-    ctx.fillRect(28, y - 18, 222, 2);
+    ctx.fillStyle = 'rgba(122,26,42,0.85)';
+    ctx.fillRect(28, y - 18, 238, 2);
   }
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const on = i === game.titleCursor;
     if (on) {
       // Selected row: ink plate, gold left rule and vermilion seal bullet.
-      ctx.fillStyle = 'rgba(7,10,20,0.72)'; ctx.fillRect(40, y - 5, textWidth(it.label, 2) + 52, 27);
+      ctx.fillStyle = 'rgba(42,20,32,0.92)'; ctx.fillRect(40, y - 5, textWidth(it.label, 2) + 52, 27);
       ctx.fillStyle = PAL.amber2; ctx.fillRect(40, y - 5, 2, 27);
       ctx.fillStyle = PAL.verm2; ctx.fillRect(48, y + 4, 10, 10);
       ctx.fillStyle = PAL.amber3; ctx.fillRect(51, y + 7, 4, 4);
@@ -1870,36 +2063,24 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v6.8  ·  GROUNDED', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
+  const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
+  drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.9  ·  RITE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
+  if (game.overlay === 'confirm') drawConfirm(ctx, game);
 }
 
 
 // ---------------------------------------------------------------------------
 // Mirror Hall hub (6.7): walkable hub between runs with stations
 // ---------------------------------------------------------------------------
-function drawHub(ctx, game) {
-  const h = game.hub || { x: 320, y: 300, face: 1, moving: false, runT: 0, near: null, msg: null };
-  const t = game.clock;
-  ctx.drawImage(getBackground('sanctumBoss'), -48, -27);
-  ctx.fillStyle = 'rgba(7,10,20,0.44)';
-  ctx.fillRect(0, 0, W, H);
-  // Soft stage vignette at the very edges
-  ctx.fillStyle = 'rgba(7,10,20,0.35)';
-  ctx.fillRect(0, 0, W, 8); ctx.fillRect(0, H - 8, W, 8); ctx.fillRect(0, 0, 8, H); ctx.fillRect(W - 8, 0, 8, H);
-  // ambient dust
-  for (let i = 0; i < 12; i++) {
-    const px = (i * 173 + t * (8 + i % 3 * 4)) % W;
-    const py = 70 + ((i * 97) % 230) + Math.sin(t * 0.7 + i) * 6;
-    ctx.fillStyle = i % 3 === 0 ? PAL.petal3 : PAL.steel2;
-    ctx.globalAlpha = 0.45; ctx.fillRect(Math.round(px), Math.round(py), 1, 1); ctx.globalAlpha = 1;
-  }
-  const stations = game.HUB_STATIONS || [];
-  for (const st of stations) {
-    const near = h.near && h.near.id === st.id;
-    const x = st.x, y = st.y;
+function nearCol(id) { return id === 'gate' ? PAL.amber3 : id === 'mirror' ? PAL.steel3 : id === 'arsenal' ? PAL.verm4 : PAL.fox3; }
+function drawHubStation(ctx, game, st, h, t) {
+  const x = st.x, y = st.y;
+  const near = h.near && h.near.id === st.id;
     // floor ring
     ctx.save();
     ctx.globalAlpha = near ? 0.95 : 0.5;
@@ -2106,25 +2287,57 @@ function drawHub(ctx, game) {
       ctx.fillStyle = PAL.verm3; ctx.fillRect(x + 30, Math.round(fy) + 3, 2, 7); ctx.fillRect(x + 29, Math.round(fy) + 5, 4, 1);
       drawText(ctx, 'KIKU', x, y - 58, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
     }
-    if (near && !h.msg) {
-      const tw = 36;
-      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - tw / 2, y + 44, tw, 13);
-      ctx.fillStyle = PAL.amber2; ctx.fillRect(x - tw / 2, y + 44, tw, 1);
-      drawText(ctx, 'ENTER', x, y + 47, { size: 1, color: PAL.amber3, align: 'center' });
-    }
   }
-  // Keeper in the hall
+
+function drawHub(ctx, game) {
+  const h = game.hub || { x: 320, y: 300, face: 1, moving: false, runT: 0, near: null, msg: null };
+  const t = game.clock;
+  ctx.drawImage(getBackground('sanctumBoss'), -48, -27);
+  ctx.fillStyle = 'rgba(7,10,20,0.44)';
+  ctx.fillRect(0, 0, W, H);
+  // Soft stage vignette at the very edges
+  ctx.fillStyle = 'rgba(7,10,20,0.35)';
+  ctx.fillRect(0, 0, W, 8); ctx.fillRect(0, H - 8, W, 8); ctx.fillRect(0, 0, 8, H); ctx.fillRect(W - 8, 0, 8, H);
+  // ambient dust
+  for (let i = 0; i < 12; i++) {
+    const px = (i * 173 + t * (8 + i % 3 * 4)) % W;
+    const py = 70 + ((i * 97) % 230) + Math.sin(t * 0.7 + i) * 6;
+    ctx.fillStyle = i % 3 === 0 ? PAL.petal3 : PAL.steel2;
+    ctx.globalAlpha = 0.45; ctx.fillRect(Math.round(px), Math.round(py), 1, 1); ctx.globalAlpha = 1;
+  }
+  const stations = game.HUB_STATIONS || [];
+  // Keeper in the hall, depth-sorted with the station props.
   const setA = sprites().anim.hina_sakura;
   const fr = h.moving ? setA.run[Math.floor((h.runT || 0) * 11) % setA.run.length] : setA.idle[Math.floor(t * 5) % setA.idle.length];
-  drawShadow(ctx, h.x, h.y + 1, 13, 5, 0.5);
-  drawSprite(ctx, fr, h.x, h.y, { flip: h.face < 0, scale: ACTOR_SCALE.hero });
+  const drawKeeper = () => {
+    drawShadow(ctx, h.x, h.y + 1, 13, 5, 0.5);
+    drawSprite(ctx, fr, h.x, h.y, { flip: h.face < 0, scale: ACTOR_SCALE.hero });
+  };
+  // Stations whose ground line is behind the keeper are painted first; the
+  // remaining ones are painted after so she can walk behind them.
+  for (const st of stations) if (st.y + 24 < h.y) drawHubStation(ctx, game, st, h, t);
+  drawKeeper();
+  for (const st of stations) if (st.y + 24 >= h.y) drawHubStation(ctx, game, st, h, t);
+  // Opaque interact prompt plate, anchored above the help bar and never over the actor.
+  if (h.near && !h.msg) {
+    const pmap = { gate: 'BEGIN RUN', mirror: 'OPEN MIRROR', arsenal: 'CHANGE BLADE', kiku: 'TALK TO KIKU' };
+    const ptxt = `ENTER  ·  ${pmap[h.near.id] || h.near.label}`;
+    const pw = textWidth(ptxt, 1) + 30;
+    const pxp = Math.round(W / 2 - pw / 2), pyp = H - 52;
+    ctx.fillStyle = 'rgba(8,13,26,0.96)';
+    ctx.fillRect(pxp - 2, pyp - 2, pw + 4, 21);
+    ctx.fillStyle = PAL.ink0; ctx.fillRect(pxp, pyp, pw, 17);
+    ctx.fillStyle = nearCol(h.near.id);
+    ctx.fillRect(pxp, pyp, pw, 2); ctx.fillRect(pxp, pyp + 15, pw, 2);
+    drawText(ctx, ptxt, W / 2, pyp + 5, { size: 1, color: PAL.paper, align: 'center' });
+  }
 
   // header + status (plates sized to their text)
   const hsub = 'BETWEEN RUNS · SPEND MOON · CHOOSE A BLADE';
-  const hw = Math.max(textWidth('THE MIRROR HALL', 2) + 44, textWidth(hsub, 1) + 28, 196);
-  inkPlate(ctx, Math.round(W / 2 - hw / 2), 8, hw, 44, PAL.amber3);
-  drawText(ctx, 'THE MIRROR HALL', W / 2, 16, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
-  drawText(ctx, hsub, W / 2, 36, { size: 1, color: PAL.amber3, align: 'center' });
+  const hw = Math.max(displayWidth('THE MIRROR HALL', 2) + 48, textWidth(hsub, 1) + 28, 196);
+  inkPlate(ctx, Math.round(W / 2 - hw / 2), 8, hw, 46, PAL.amber3);
+  drawDisplay(ctx, 'THE MIRROR HALL', W / 2, 12, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, hsub, W / 2, 37, { size: 1, color: PAL.amber3, align: 'center' });
   const meta = (game.progress && game.progress.meta) || { moon: 0 };
   const wid = meta.weapon || 'katana';
   const wn = wid === 'fan' ? 'TESSEN FAN' : wid === 'odachi' ? 'ODACHI' : 'KATANA';
@@ -2138,7 +2351,7 @@ function drawHub(ctx, game) {
 
   // Kiku / Arsenal message panel
   if (h.msg) {
-    const px = 110, py = 232, pw = 420, ph = 84;
+    const px = Math.round(W / 2 - 220), py = 240, pw = 440, ph = 76;
     panel(ctx, px, py, pw, ph, { fill: 'rgba(10,18,32,0.97)', border: PAL.amber2 });
     ctx.fillStyle = PAL.verm2; ctx.fillRect(px + 10, py + 7, textWidth(h.msg.who, 1) + 14, 13);
     drawText(ctx, h.msg.who, px + 17, py + 10, { size: 1, color: PAL.paper });
@@ -2151,46 +2364,119 @@ function drawHub(ctx, game) {
 }
 
 function drawEnding(ctx, game) {
-  ctx.drawImage(getBackground('sanctumBoss'), -48, -27);
-  ctx.fillStyle = 'rgba(7,10,20,0.42)';
-  ctx.fillRect(0, 0, W, H);
   const t = game.endingT;
-  // Mended-mirror moon disc behind the keeper: the visual payoff of the run.
-  const mc = { x: 320, y: 244 };
-  fillEllipseCrisp(ctx, mc.x, mc.y, 96, 96, 'rgba(8,13,26,0.55)');
-  fillEllipseCrisp(ctx, mc.x, mc.y, 84, 84, 'rgba(169,205,230,0.14)');
-  fillEllipseCrisp(ctx, mc.x, mc.y, 68, 68, 'rgba(255,233,168,0.16)');
-  fillEllipseCrisp(ctx, mc.x, mc.y, 52, 52, 'rgba(255,248,236,0.22)');
-  pixelRing(ctx, mc.x, mc.y, 86, 86, PAL.steel3, 2, 0.5, 0, 0);
-  pixelRing(ctx, mc.x, mc.y, 98, 98, PAL.amber3, 2, 0.3, 0, 0);
-  for (let i = 0; i < 8; i++) {
-    const a = t * 0.35 + (i / 8) * TAU;
-    ctx.fillStyle = i % 2 ? PAL.paper : PAL.amber3;
-    ctx.fillRect(Math.round(mc.x + Math.cos(a) * 104) - 1, Math.round(mc.y + Math.sin(a) * 104) - 1, 3, 3);
+  // Bespoke dawn-after-the-mirror scene: night bands, returning moon disc made
+  // of mended glass, mirrored water, and the keeper at rest.
+  const sky = ['#080d1c', '#0a1022', '#101a32', '#172744', '#213658', '#2f496f'];
+  ctx.fillStyle = '#0b1326'; ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < sky.length; i++) {
+    ctx.fillStyle = sky[i];
+    ctx.fillRect(0, i * 38, W, 40);
   }
-  // Keeper at rest on the mirror floor.
-  drawShadow(ctx, 320, 306, 16, 5, 0.4);
+  // Stars
+  for (let i = 0; i < 46; i++) {
+    const sx = (i * 137 + 29) % W, sy = (i * 53 + 11) % 170;
+    const tw = 0.4 + 0.6 * Math.abs(Math.sin(game.clock * (0.7 + (i % 5) * 0.3) + i));
+    ctx.globalAlpha = tw * 0.7; ctx.fillStyle = i % 4 === 0 ? PAL.amber4 : PAL.steel3;
+    ctx.fillRect(sx, sy, i % 7 === 0 ? 2 : 1, i % 7 === 0 ? 2 : 1);
+  }
+  ctx.globalAlpha = 1;
+  // Distant shrine ridge + torii silhouette on the horizon
+  for (let i = 0; i < 7; i++) {
+    const hx = 30 + i * 96, hh = 26 + ((i * 37) % 32);
+    fillPolyCrisp(ctx, [[hx, 226], [hx + 48, 226 - hh], [hx + 104, 226]], 'rgba(12,20,38,0.85)');
+  }
+  ctx.fillStyle = '#0b1326'; ctx.fillRect(0, 212, W, 16);
+  ctx.fillStyle = PAL.verm1; ctx.fillRect(64, 184, 4, 32); ctx.fillRect(112, 184, 4, 32);
+  ctx.fillRect(56, 180, 68, 5); ctx.fillRect(52, 175, 10, 5); ctx.fillRect(118, 175, 10, 5);
+  ctx.fillStyle = PAL.verm2; ctx.fillRect(56, 180, 68, 2);
+  // Mirror water
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = i % 2 ? '#101b32' : '#0c1528';
+    ctx.fillRect(0, 228 + i * 22, W, 24);
+  }
+  // Mended mirror moon (right)
+  const mc = { x: 476, y: 142, r: 104 };
+  fillEllipseCrisp(ctx, mc.x, mc.y, mc.r + 28, mc.r + 28, 'rgba(246,196,83,0.07)');
+  fillEllipseCrisp(ctx, mc.x, mc.y, mc.r + 12, mc.r + 12, 'rgba(246,196,83,0.12)');
+  fillEllipseCrisp(ctx, mc.x, mc.y, mc.r + 4, mc.r + 4, PAL.ink0);
+  fillEllipseCrisp(ctx, mc.x, mc.y, mc.r, mc.r, PAL.amber1);
+  fillEllipseCrisp(ctx, mc.x, mc.y, mc.r - 8, mc.r - 8, PAL.amber2);
+  fillEllipseCrisp(ctx, mc.x - 12, mc.y - 10, mc.r - 28, mc.r - 28, PAL.amber4);
+  fillEllipseCrisp(ctx, mc.x - 22, mc.y - 16, mc.r - 50, mc.r - 50, PAL.paper);
+  // Glass segments / seams (heal over the first seconds)
+  const seamA = Math.max(0, 1 - t / 4.5);
+  const seams = [
+    [[0, 0], [0.86, -0.28], [0.72, 0.42], [0.2, 0.86]],
+    [[0.86, -0.28], [1, 0.1]], [[0.72, 0.42], [0.92, 0.48]], [[0.2, 0.86], [0.46, 1]],
+    [[0, 0], [-0.8, -0.42], [-0.62, -0.82]], [[-0.8, -0.42], [-1, -0.18]], [[-0.62, -0.82], [-0.24, -1]],
+  ];
+  ctx.save();
+  for (const [a2, b2] of seams) {
+    const x0 = mc.x + a2[0] * mc.r, y0 = mc.y + a2[1] * mc.r;
+    const x1 = mc.x + b2[0] * mc.r, y1 = mc.y + b2[1] * mc.r;
+    ctx.strokeStyle = seamA > 0.05 ? `rgba(11,19,34,${0.35 + seamA * 0.5})` : PAL.amber3;
+    ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,233,168,0.85)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x0 + 2, y0 + 2); ctx.lineTo(x1 + 2, y1 + 2); ctx.stroke();
+  }
+  ctx.restore();
+  pixelRing(ctx, mc.x, mc.y, mc.r, mc.r, PAL.amber3, 3, 0.95, 0, 0);
+  pixelRing(ctx, mc.x, mc.y, mc.r + 7, mc.r + 7, PAL.steel3, 1, 0.5, 0, 0);
+  // Orbiting healed shards / sparkles
+  for (let i = 0; i < 10; i++) {
+    const a2 = game.clock * 0.22 + (i / 10) * TAU;
+    const rx = mc.x + Math.cos(a2) * (mc.r + 20), ry = mc.y + Math.sin(a2) * (mc.r + 20);
+    ctx.fillStyle = i % 2 ? PAL.paper : PAL.amber4;
+    const sz = i % 3 === 0 ? 3 : 2;
+    ctx.fillRect(Math.round(rx) - 1, Math.round(ry) - 1, sz, sz);
+  }
+  // Reflection of the moon in the mirror water
+  ctx.save();
+  for (let i = 0; i < 7; i++) {
+    const w = 76 - i * 9 + Math.sin(game.clock * 1.6 + i) * 6;
+    ctx.globalAlpha = 0.16 - i * 0.015;
+    fillEllipseCrisp(ctx, mc.x + Math.sin(game.clock * 1.2 + i) * 8, 246 + i * 14, w, 5, PAL.amber4);
+  }
+  ctx.restore();
+  // Keeper kneeling at the shore, with a soft mirror reflection
+  drawShadow(ctx, 288, 290, 20, 6, 0.45);
   const endIdles = sprites().anim.hina_sakura.idle;
-  drawSprite(ctx, endIdles[Math.floor(game.clock * 5) % endIdles.length], 320, 304, { flip: false, scale: ACTOR_SCALE.hero });
+  const endFr = endIdles[Math.floor(game.clock * 5) % endIdles.length];
+  ctx.save(); ctx.globalAlpha = 0.18;
+  ctx.translate(288, 296); ctx.scale(1, -0.62); ctx.translate(-288, -296);
+  drawSprite(ctx, endFr, 288, 288, { flip: false, scale: 0.78 });
+  ctx.restore();
+  drawSprite(ctx, endFr, 288, 288, { flip: false, scale: 0.78 });
+  // Drifting petals
   for (const p of game.titlePetals) {
     const x = ((p.x + p.vx * t * 0.6 + Math.sin(t * p.sp + p.ph) * 16) % (W + 20) + (W + 20)) % (W + 20) - 10;
     const y = ((p.y + p.vy * t * 0.45) % (H + 20) + (H + 20)) % (H + 20) - 10;
     ctx.fillStyle = p.col; ctx.fillRect(Math.round(x), Math.round(y), 2, 1);
   }
-  ctx.fillStyle = 'rgba(7,10,20,0.62)';
-  ctx.fillRect(0, 40, W, 110);
-  ctx.fillStyle = PAL.amber2; ctx.fillRect(0, 40, W, 1); ctx.fillRect(0, 149, W, 1);
-  drawText(ctx, ENDING.title, W / 2, 52, { size: 3, color: PAL.paper, shadow: PAL.ink0, align: 'center' });
-  ctx.fillStyle = PAL.amber3; ctx.fillRect(W / 2 - 84, 82, 168, 2);
-  drawText(ctx, ENDING.lines[0], W / 2, 94, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
-  drawText(ctx, ENDING.lines[1], W / 2, 106, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'center' });
+  // Left ink title card (asymmetric composition)
+  const px = 30, py = 28, pw = 332, ph = 138;
+  ctx.fillStyle = 'rgba(8,13,26,0.9)';
+  ctx.fillRect(px, py, pw, ph);
+  ctx.fillStyle = PAL.amber2; ctx.fillRect(px, py, pw, 2); ctx.fillRect(px, py, 2, ph);
+  ctx.fillStyle = PAL.verm2; ctx.fillRect(px, py + ph - 3, pw, 3);
+  drawText(ctx, 'THE MOON RETURNS', px + 14, py + 12, { size: 1, color: PAL.amber3 });
+  drawDisplay(ctx, ENDING.title, px + 14, py + 26, { scale: 2, color: PAL.paper, outline: PAL.ink0 });
+  ctx.fillStyle = PAL.amber3; ctx.fillRect(px + 14, py + 52, 120, 2);
+  drawText(ctx, ENDING.lines[0], px + 14, py + 64, { size: 1, color: PAL.steel3, shadow: PAL.ink0 });
+  drawText(ctx, ENDING.lines[1], px + 14, py + 76, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
   const mins = Math.floor(game.time / 60), secs = Math.floor(game.time % 60);
-  drawText(ctx, `TIME ${mins}:${String(secs).padStart(2, '0')}   ·   DEATHS ${game.progress.deaths || 0}`, W / 2, 124, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'center' });
+  drawText(ctx, `TIME ${mins}:${String(secs).padStart(2, '0')}  ·  DEATHS ${game.progress.deaths || 0}`, px + 14, py + 96, { size: 1, color: PAL.amber3 });
   const moonTot = (game.progress && game.progress.meta && game.progress.meta.moon) || 0;
-  drawText(ctx, `MOON SHARDS +${game.lastMoon || 0}   ·   MOON HELD ${moonTot}`, W / 2, 136, { size: 1, color: PAL.petal4, shadow: PAL.ink0, align: 'center' });
-  if (t > 1.6) {
-    const a = 0.6 + 0.4 * Math.sin(game.clock * 4);
-    drawText(ctx, 'ENTER  RETURN TO TITLE', W / 2, 328, { size: 1, color: PAL.paper, shadow: PAL.ink0, align: 'center', alpha: a });
+  drawText(ctx, `MOON SHARDS +${game.lastMoon || 0}  ·  MOON HELD ${moonTot}`, px + 14, py + 108, { size: 1, color: PAL.petal4 });
+  drawText(ctx, `CLEARS ${game.progress.clears || 0}  ·  THE MIRROR IS WHOLE`, px + 14, py + 120, { size: 1, color: PAL.steel3 });
+  if (t > 1.4) {
+    const a = 0.72 + 0.28 * Math.sin(game.clock * 4);
+    const tw = textWidth('ENTER  ·  RETURN TO MIRROR HALL', 1) + 32;
+    const bx = Math.round(W / 2 - tw / 2), by = 328;
+    ctx.fillStyle = 'rgba(8,13,26,0.94)'; ctx.fillRect(bx, by, tw, 20);
+    ctx.fillStyle = PAL.amber3; ctx.fillRect(bx, by, tw, 2); ctx.fillRect(bx, by + 18, tw, 2);
+    drawText(ctx, 'ENTER  ·  RETURN TO MIRROR HALL', W / 2, by + 6, { size: 1, color: PAL.paper, align: 'center', alpha: a });
   }
 }
 
@@ -2379,11 +2665,11 @@ function drawRouteStrip(ctx, game) {
 }
 
 function drawMapOverlay(ctx, game) {
-  ctx.fillStyle = 'rgba(7,10,20,0.86)';
+  ctx.fillStyle = 'rgba(7,10,20,0.88)';
   ctx.fillRect(0, 0, W, H);
-  const px = 40, py = 30, pw = 560, ph = 286;
-  panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.97)', border: PAL.amber2 });
-  drawText(ctx, 'THE DESCENT', W / 2, py + 14, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  const px = 32, py = 22, pw = 576, ph = 306;
+  panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.98)', border: PAL.amber2 });
+  drawDisplay(ctx, 'THE DESCENT', W / 2, py + 10, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
   const region = game.region || REGIONS[0];
   drawText(ctx, `${region.act} · ${region.name}`, W / 2, py + 34, { size: 1, color: PAL.amber3, align: 'center' });
   ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 58, py + 46, 116, 2);
@@ -2393,31 +2679,45 @@ function drawMapOverlay(ctx, game) {
   const clearedNow = game.clearPhase === 'gates' || game.awaitingClear;
   const nodes = [];
   for (let i = 0; i < total; i++) {
-    const regionI = Math.floor(i / 2);
-    const nx = px + 58 + i * 89;
-    const ny = py + 92 + (i % 2 === 0 ? 0 : 24) + (regionI === 1 ? 6 : regionI === 2 ? 12 : 0);
+    const nx = px + 68 + i * 88;
+    const ny = py + 112 + (i % 2 === 0 ? 0 : 22);
     nodes.push([nx, ny]);
   }
-  // Act colour bands behind the route groups
   const bands = [
-    { i0: 0, i1: 1, col: 'rgba(184,42,49,0.12)', line: PAL.verm3, name: 'ACT I · SHRINE' },
-    { i0: 2, i1: 3, col: 'rgba(35,156,132,0.11)', line: PAL.fox3, name: 'ACT II · BAMBOO' },
-    { i0: 4, i1: 5, col: 'rgba(123,163,191,0.12)', line: PAL.steel3, name: 'ACT III · SANCTUM' },
+    { i0: 0, i1: 1, col: 'rgba(184,42,49,0.16)', line: PAL.verm3, name: 'ACT I · SHRINE', motif: 'torii' },
+    { i0: 2, i1: 3, col: 'rgba(35,156,132,0.14)', line: PAL.fox3, name: 'ACT II · BAMBOO', motif: 'bamboo' },
+    { i0: 4, i1: 5, col: 'rgba(123,163,191,0.15)', line: PAL.steel3, name: 'ACT III · SANCTUM', motif: 'mirror' },
   ];
   for (const b of bands) {
-    const bx0 = nodes[b.i0][0] - 30, bx1 = nodes[b.i1][0] + 30;
-    ctx.fillStyle = b.col; ctx.fillRect(bx0, py + 58, bx1 - bx0, 146);
-    ctx.fillStyle = b.line; ctx.fillRect(bx0, py + 58, bx1 - bx0, 1);
-    drawText(ctx, b.name, (bx0 + bx1) / 2, py + 63, { size: 1, color: b.line, align: 'center' });
+    const bx0 = nodes[b.i0][0] - 38, bx1 = nodes[b.i1][0] + 38;
+    ctx.fillStyle = b.col; ctx.fillRect(bx0, py + 62, bx1 - bx0, 152);
+    ctx.fillStyle = b.line; ctx.fillRect(bx0, py + 62, bx1 - bx0, 1);
+    ctx.fillRect(bx0, py + 62, 1, 152); ctx.fillRect(bx1 - 1, py + 62, 1, 152);
+    drawText(ctx, b.name, (bx0 + bx1) / 2, py + 67, { size: 1, color: b.line, align: 'center' });
+    // Region silhouette motif.
+    const mx = bx1 - 30, my = py + 94;
+    if (b.motif === 'torii') {
+      ctx.fillStyle = b.line;
+      ctx.fillRect(mx - 12, my - 12, 24, 3); ctx.fillRect(mx - 15, my - 15, 6, 2); ctx.fillRect(mx + 9, my - 15, 6, 2);
+      ctx.fillRect(mx - 8, my - 9, 3, 22); ctx.fillRect(mx + 5, my - 9, 3, 22);
+      ctx.fillStyle = PAL.ink1; ctx.fillRect(mx - 4, my - 9, 8, 2);
+    } else if (b.motif === 'bamboo') {
+      ctx.fillStyle = b.line;
+      ctx.fillRect(mx - 10, my - 20, 2, 30); ctx.fillRect(mx - 2, my - 24, 2, 34); ctx.fillRect(mx + 6, my - 18, 2, 28);
+      ctx.fillStyle = PAL.ink1; ctx.fillRect(mx - 10, my - 10, 2, 1); ctx.fillRect(mx - 2, my - 14, 2, 1); ctx.fillRect(mx + 6, my - 7, 2, 1);
+    } else {
+      pixelRing(ctx, mx, my - 6, 11, 14, b.line, 2, 0.9, 0, 0);
+      ctx.fillStyle = b.line; ctx.fillRect(mx - 3, my - 12, 2, 6); ctx.fillRect(mx + 2, my - 4, 2, 5);
+    }
   }
-  // connectors
+  // Connectors (ink dots, gold once cleared)
   for (let i = 0; i < total - 1; i++) {
     const [ax, ay] = nodes[i], [bx, by] = nodes[i + 1];
     const done = i < cur || (i === cur && clearedNow);
     const steps = 24;
     for (let k = 0; k <= steps; k++) {
       const t = k / steps;
-      ctx.fillStyle = done ? PAL.fox2 : PAL.steel0;
+      ctx.fillStyle = done ? PAL.fox2 : PAL.steel1;
       ctx.fillRect(Math.round(ax + (bx - ax) * t) - 1, Math.round(ay + (by - ay) * t) - 1, 3, 3);
     }
   }
@@ -2427,44 +2727,57 @@ function drawMapOverlay(ctx, game) {
     const boss = i % 2 === 1;
     const done = i < cur || (i === cur && clearedNow);
     const here = i === cur;
-    const r = boss ? 14 : 11;
+    const r = boss ? 17 : 13;
     if (here) {
       const pulse = 0.55 + 0.45 * Math.sin(game.clock * 5);
       ctx.save(); ctx.globalAlpha = pulse;
-      pixelRing(ctx, x, y, r + 8, r + 8, PAL.paper, 2, 0.9, 0, 0);
+      pixelRing(ctx, x, y, r + 9, r + 9, PAL.paper, 2, 0.9, 0, 0);
       ctx.restore();
     }
+    if (done) pixelRing(ctx, x, y, r + 4, r + 4, PAL.fox2, 2, 0.8, 0, 0);
     ctx.fillStyle = PAL.ink0;
-    fillPolyCrisp(ctx, [[x, y - r - 3], [x + r + 3, y], [x, y + r + 3], [x - r - 3, y]], PAL.ink0);
-    ctx.fillStyle = done ? PAL.fox2 : here ? PAL.amber2 : PAL.night2;
+    fillPolyCrisp(ctx, [[x, y - r - 4], [x + r + 4, y], [x, y + r + 4], [x - r - 4, y]], PAL.ink0);
+    ctx.fillStyle = done ? PAL.fox2 : here ? PAL.amber2 : boss ? PAL.verm1 : PAL.night3;
     fillPolyCrisp(ctx, [[x, y - r], [x + r, y], [x, y + r], [x - r, y]], ctx.fillStyle);
     ctx.fillStyle = done ? PAL.fox3 : here ? PAL.amber4 : PAL.steel1;
-    fillPolyCrisp(ctx, [[x, y - r + 3], [x + r - 3, y], [x, y + r - 3], [x - r + 3, y]], ctx.fillStyle);
+    fillPolyCrisp(ctx, [[x, y - r + 4], [x + r - 4, y], [x, y + r - 4], [x - r + 4, y]], ctx.fillStyle);
     if (boss) {
-      ctx.fillStyle = here || done ? PAL.ink0 : PAL.amber3;
-      ctx.fillRect(x - 1, y - 4, 2, 2); ctx.fillRect(x - 4, y - 1, 8, 2); ctx.fillRect(x - 1, y + 3, 2, 2);
+      ctx.fillStyle = here || done ? PAL.ink0 : PAL.amber4;
+      ctx.fillRect(x - 5, y - 5, 10, 8);
+      ctx.fillRect(x - 8, y - 8, 3, 4); ctx.fillRect(x + 5, y - 8, 3, 4);
+      ctx.fillStyle = here || done ? PAL.amber4 : PAL.ink0;
+      ctx.fillRect(x - 3, y - 2, 2, 2); ctx.fillRect(x + 1, y - 2, 2, 2);
+      ctx.fillRect(x - 1, y + 1, 2, 1);
     } else {
-      ctx.fillStyle = here || done ? PAL.paper : PAL.steel2;
-      ctx.fillRect(x - 2, y - 2, 4, 4);
+      ctx.fillStyle = here || done ? PAL.paper : PAL.steel3;
+      ctx.fillRect(x - 3, y - 3, 6, 6);
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 1, y - 1, 2, 2);
     }
-    drawText(ctx, names[i], x, y + r + 10, { size: 1, color: here ? PAL.paper : done ? PAL.steel3 : PAL.steel1, outline: PAL.ink0, align: 'center' });
-    drawText(ctx, i === 0 ? 'START' : boss ? 'BOSS' : 'COURT', x, y + r + 22, { size: 1, color: here ? PAL.amber3 : PAL.steel1, align: 'center' });
+    drawText(ctx, names[i], x, y + r + 13, { size: 1, color: here ? PAL.paper : done ? PAL.steel3 : PAL.steel2, outline: PAL.ink0, align: 'center' });
+    const tag = i === 0 ? 'START' : boss ? 'GUARDIAN' : 'COURT';
+    if (here) {
+      const tw2 = textWidth(tag, 1) + 12;
+      ctx.fillStyle = 'rgba(8,13,26,0.94)'; ctx.fillRect(Math.round(x - tw2 / 2), y + r + 23, tw2, 12);
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(Math.round(x - tw2 / 2), y + r + 23, tw2, 1);
+      drawText(ctx, tag, x, y + r + 26, { size: 1, color: PAL.amber4, align: 'center' });
+    } else {
+      drawText(ctx, tag, x, y + r + 26, { size: 1, color: PAL.steel1, align: 'center' });
+    }
   }
-  // Current room / next gates line
   let info = '';
   if (game.clearPhase === 'gates' && game.gates.length) {
-    info = `CLEAR · ${game.gates[0].label}: ${game.gates[0].sub}   ·   ${game.gates[1].label}: ${game.gates[1].sub}`;
+    info = `NEXT · ${game.gates[0].label}: ${game.gates[0].sub}   ·   ${game.gates[1].label}: ${game.gates[1].sub}`;
   } else if (cur >= total - 1) {
     info = 'FINAL GUARDIAN · THE MIRROR THIEF';
   } else {
     const si = stageInfo(cur);
     info = si.kind === 'boss' ? `GUARDIAN · ${BOSSES[si.region.boss].name}` : `COURT · ${si.region.name}`;
   }
-  ctx.fillStyle = PAL.steel0; ctx.fillRect(px + 24, py + 214, pw - 48, 1);
-  drawText(ctx, info, W / 2, py + 222, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
-  drawText(ctx, 'WASD MOVE · J ATTACK · K SPECIAL / CLEAVE · Q CAST', W / 2, py + 238, { size: 1, color: PAL.steel3, align: 'center' });
-  drawText(ctx, 'L PARRY · SPACE DASH · F FORM · 1-3 ARTS · M / ESC CLOSE', W / 2, py + 252, { size: 1, color: PAL.steel3, align: 'center' });
-  drawText(ctx, 'ENTER GATES TO CHOOSE YOUR NEXT REWARD', W / 2, py + 266, { size: 1, color: PAL.steel1, align: 'center' });
+  ctx.fillStyle = PAL.steel0; ctx.fillRect(px + 24, py + 224, pw - 48, 1);
+  drawText(ctx, info, W / 2, py + 232, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, 'WASD MOVE · J ATTACK · K CLEAVE · Q CAST · L PARRY · SPACE DASH', W / 2, py + 252, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'F FORM · 1-3 ARTS · ENTER / WALK INTO GATES · M / ESC CLOSE', W / 2, py + 266, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'STAND IN A GATE TO CHOOSE YOUR REWARD', W / 2, py + 284, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
 function drawPlay(ctx, game) {

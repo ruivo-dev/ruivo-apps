@@ -3,6 +3,30 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.9.0 — Rite (2026-12-27)
+
+- **First-run + Hades loop**: safe stage intro (waves/enemies/bosses frozen
+  until banner clears; stageIntro clamped); tutorial strip now renders;
+  death and ending return to Mirror Hall; NEW RUN guarded by abandon-confirm
+  modal when a run is active; Settings returns to Pause; cold open/tutorial
+  persist; canvas fills any viewport without cropping; prefers-reduced-motion
+  default; missing glyphs (— & •) added; draft tap bleed fixed.
+- **Hub staging**: solid station footprints + front stand-off anchors +
+  depth sorting; opaque ENTER prompt plate; Kiku reacts to clears; title
+  shows persistent Moon/Clears; Mirror pips outlined; title menu opaque.
+- **Art/UI**: new 7x9 heavy display font for all major titles; crisp
+  area-coverage+palette-snap sprite bake (no smooth downscale); damage-number
+  merge/stacking; boss callouts on a fixed plate under boss bar; bespoke
+  Kiku/Thief/Hina 64x64 dialogue portraits; rebuilt map, death card and
+  ending moon-mirror scene; opaque boss intro band.
+- **Content/balance**: 21 skills (4 new actives + 5 new passives, all with
+  icons); boss HP 1400/1800/2300; no free clear heal (REST +3 petals, MOON
+  +2 petals/+20 Moon); eliteClaims reset per run; floor seam overlap fix;
+  snapshot array iteration fixes boss-kill projectile crash; Moon Siphon,
+  Fox Vigor, Quick Draw, Cleave Mastery, Thorn Petals effects.
+- **QA 103/103**, 0 errors; `?noart` clean; docs `redesign-6.9.md`,
+  architecture, standard, backlog KG-077; footer `v6.9 · RITE`.
+
 ## KAGAMI 6.8.0 — Grounded (2026-12-27)
 
 - **Grounded actors (no more models on roofs)**: per-stage walkable floor

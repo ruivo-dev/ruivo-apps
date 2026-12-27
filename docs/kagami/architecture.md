@@ -539,3 +539,41 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   assets/kiku-portrait.png and its loader constant.
 - **Title/ending**: drawTitle pulse/mist; drawEnding mended-mirror disc.
 - **Version**: footer v6.8 · GROUNDED, ART_VERSION 68. QA 95 checks.
+
+
+## 6.9 Rite layer (flow safety, display type, crisp actors, build depth)
+
+- **Safe intro**: `stageIntro` clamps to 0; during intro, waves wait and
+  enemy/boss/projectile/zone/ring updates are skipped; tutorialT begins
+  after intro. QA helper wraps `__game.startStage` to skip intros except the
+  dedicated intro test.
+- **Flow**: `retryRun` resets run fields incl. eliteClaims, saves and calls
+  `enterHub`; `updateEnding` confirm clears endingPending, saves and enters
+  hub; `newGame` preserves meta + seen + tutorialDone; title NEW RUN opens
+  `overlay='confirm'` when active save exists; drawConfirm modal; settings
+  overlayReturn pause restores pause; goTitle/enterHub/startStage/draft call
+  `input.clearTaps`.
+- **Viewport**: `fitCanvas` CSS fit = min(vw/W, vh/H); no crop; reduced
+  motion media query seeds `loadSettings`.
+- **Hub**: HUB_STATIONS have block/anchorY/talkR; updateHub pushes player out
+  of station footprint circles before ellipse clamp; near test anchors;
+  drawHub depth-sorts stations around the keeper; prompt plate bottom-center.
+- **Display type**: core.js `D` 7x9 alphabet, `dispRows`, `displayWidth`,
+  `drawDisplay`; render.js uses for logo, hub, draft, pause, settings,
+  mirror, boss intro, map, death, ending.
+- **Crisp sprites**: `scaledEntry` area-coverage downsample + hard alpha
+  threshold + `crispPalette` snap; nearest fallback if readback blocked.
+- **Combat readability**: addDamageText merges <0.5s and stacks with
+  collision; bossCall writes `game.bossCall` drawn under boss bar; tick
+  decays it.
+- **Portraits**: thiefPortrait/hinaPortrait Pen 64x64 caches; drawDialogue
+  uses 52x52 for all marks.
+- **Screens**: map rewrite with region cards/motifs; drawDead compact card;
+  drawEnding procedural dawn/mirror-mirror scene.
+- **Content**: SKILLS 21; icons ICON_KINDS 21; castSkill cases fox-swap,
+  lotus-bloom, blade-flurry, thunder-seal; passives hooks in maxHpOf,
+  startAttack, damagePlayer parry window, parrySuccess, moonMul/settleClear.
+  BOSSES hp 1400/1800/2300; settleClear(0) on clear; REST +3, MOON +2.
+- **Safety**: floor rect overlaps >=30px; updateProjectiles/Zones/Rings/
+  Telegraphs/Timers iterate slices and remove by identity via removeFrom.
+- **QA**: 103 checks.

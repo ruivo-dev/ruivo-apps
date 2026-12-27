@@ -1313,12 +1313,15 @@ function sakuraBough(p, rng, x0, y0, x1, y1, s = 1) {
 export const FLOOR_MAX = { x0: 24, x1: 616, y0: 56, y1: 340 };
 export const FLOOR = { ...FLOOR_MAX };
 // Per-stage walkable floor shapes (rects [x0,x1,y0,y1] or ellipse [cx,cy,rx,ry]).
+// Overlaps are deliberately deep (>= 30 logical px) so walking across a
+// sub-floor seam never hits an invisible wall once actor radius padding is
+// subtracted from both sides.
 export const STAGE_FLOORS = {
-  shrine: { rects: [[54, 586, 156, 334], [122, 518, 86, 162]] },
+  shrine: { rects: [[54, 586, 150, 334], [122, 518, 86, 182]] },
   shrineBoss: { ellipse: [320, 198, 240, 138] },
-  bamboo: { rects: [[54, 586, 118, 334], [118, 522, 84, 124]] },
+  bamboo: { rects: [[54, 586, 110, 334], [118, 522, 84, 142]] },
   bambooBoss: { ellipse: [320, 206, 236, 124] },
-  sanctum: { rects: [[104, 536, 138, 316], [128, 512, 94, 146], [166, 474, 306, 332]] },
+  sanctum: { rects: [[104, 536, 138, 316], [128, 512, 94, 176], [166, 474, 280, 332]] },
   sanctumBoss: { ellipse: [320, 214, 246, 128] },
 };
 export function setStageFloor(bgId) {
