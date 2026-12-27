@@ -74,6 +74,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
     ambientTimer: 0,
     tutorial: false,
     pendingBossBanner: null,
+    draftExclude: [],
+    draftHand: [],
+    secondWindUsed: false,
+    dropWardBreak: false,
   };
 
   /** Add pearls up to the bank cap; overflow converts to score. */
@@ -112,7 +116,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function buildList() {
     return [...state.owned.entries()].map(([id, count]) => {
       const up = byId(id);
-      return { id, icon: up?.icon ?? "?", name: up?.name ?? id, count };
+      return {
+        id, icon: up?.icon ?? "?", name: up?.name ?? id, count,
+        max: up?.max ?? 1, rarity: up?.rarity ?? "common", tag: up?.tag ?? "", desc: up?.desc ?? "",
+      };
     });
   }
 
@@ -164,6 +171,10 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.prism = 0;
     state.tierSeen = 0;
     state.recordBeat = false;
+    state.draftExclude = [];
+    state.draftHand = [];
+    state.secondWindUsed = false;
+    state.dropWardBreak = false;
     state.slot = null;
     state.slotShown = false;
     state.slotPending = false;
@@ -258,6 +269,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (state.mode !== "aim") return;
     state.mode = "drop";
     state.dropScore = state.score;
+    state.dropWardBreak = false;
     state.jackpotAtDrop = state.jackpot;
     view.setAiming(false);
     state.comets = Math.max(0, state.comets - 1);
@@ -583,6 +595,16 @@ export function createGame({ view, ui, audio, save, onSave }) {
       if (state.gateCatches <= 0 && gap < 1.6) ui.popup("gate spent", spot.x, spot.y, "");
       else if (gap < 2.6) ui.popup("so close", spot.x, spot.y, "");
       view.ring(ball.x, BOARD.minY + 0.1, state.gateCatches > 0 ? 0x7d8ce8 : 0x4a4f70, { size: 0.8, life: 0.4 });
+      if (state.mods.secondWind && !state.secondWindUsed && !state.dropWardBreak) {
+        state.secondWindUsed = true;
+        addPearls(1, true);
+        ui.toast("Second Wind · pearl refunded", 1800);
+        ui.popup("SECOND WIND", spot.x, spot.y, "crystal");
+        view.flash(0.1);
+        view.ring(ball.x, BOARD.minY + 0.1, PEG_COLORS.crystal, { size: 1.3, life: 0.5 });
+        audio.coin();
+        pushHUD();
+      }
     }
     audio.drain();
   }
@@ -648,6 +670,11 @@ export function createGame({ view, ui, audio, save, onSave }) {
     }
 
     if (peg.hp <= 0) killPeg(peg);
+
+    if (state.mods.bombDrop && (peg.type === "ward" || peg.type === "warden") && state.rng() < state.mods.bombDrop) {
+      view.ring(peg.x, peg.y, PEG_COLORS.bomb, { size: 1.9, life: 0.45 });
+      explode(peg, 0);
+    }
   }
 
   function chainZap(from) {
@@ -712,6 +739,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
         if (eye.hp <= 0) killPeg(eye);
       }
     } else if (peg.type === "ward") {
+      state.dropWardBreak = true;
       audio.wardBreak();
       view.flash(0.07);
       view.shake(0.1);
@@ -721,6 +749,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       chargeJackpot(2, peg.x, peg.y);
       checkJackpot();
     } else if (peg.type === "warden") {
+      state.dropWardBreak = true;
       audio.wardBreak();
       view.flash(0.35, 2.5);
       view.shake(0.45);
@@ -850,6 +879,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.clearTimer = 1.3;
     const bonus = 500 + state.stageIndex * 250 + state.comets * 80;
     state.score += bonus;
+    addPearls(1, true);
     for (const ball of state.balls) {
       if (ball.alive) view.burst(ball.x, ball.y, PEG_COLORS.crystal, { count: 20, speed: 7, size: 0.15, life: 0.8 });
       ball.alive = false;
@@ -881,7 +911,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     pushHUD();
   }
 
-  /** The slot pays on settle: a pair pays once, a triple pays three times. */
+  /** The slot pays on settle: a pair pays once, a triple pays three times
+   * (five times with High Roller). */
   function applySlot(slot) {
     const stage = state.stageIndex;
     if (!slot.match) {
@@ -890,7 +921,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       ui.toast(`No line · +${gain}`, 1600);
       return;
     }
-    const times = slot.count === 3 ? 3 : 1;
+    const times = slot.count === 3 ? (state.mods.slotBoost || 3) : 1;
     if (slot.match.id === "jackpot") {
       chargeJackpot(SLOT_JACKPOT_CHARGE * times);
     } else {
@@ -917,11 +948,15 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function showDraft() {
     state.draftLuck = state.stage?.boss ? 2 : 0;
     state.draftRerolled = false;
+    state.draftExclude = [];
+    state.draftHand = [];
     dealDraft();
   }
 
   function dealDraft() {
-    const cards = draft(state, state.rng, state.draftLuck);
+    const cards = draft(state, state.rng, state.draftLuck, state.draftExclude);
+    state.draftExclude = [];
+    state.draftHand = cards.map((c) => c.id);
     if (!cards.length) {
       // Every force is mastered: pay the run out and keep descending.
       const windfall = 500 * state.stageIndex;
@@ -939,6 +974,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       used: state.draftRerolled,
       cost: 1,
       onReroll: rerollDraft,
+      onSkip: skipDraft,
     });
   }
 
@@ -948,6 +984,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.draftRerolled = true;
     state.comets -= 1;
     state.draftLuck += 1;
+    state.draftExclude = [...state.draftHand];
     audio.reel();
     view.shake(0.06);
     dealDraft();
@@ -957,10 +994,18 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function pickUpgrade(card) {
     applyUpgrade(state, card);
     if (card.id === "heal") addPearls(1);
-    addPearls(1);
     state.stageIndex += 1;
     audio.upgrade();
     ui.toast(`${card.name} acquired`, 1800);
+    startStage();
+  }
+
+  function skipDraft() {
+    if (state.mode !== "draft") return;
+    addPearls(1);
+    state.stageIndex += 1;
+    audio.coin();
+    ui.toast("Skipped · +1 pearl", 1600);
     startStage();
   }
 
@@ -1149,7 +1194,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
         state.slotShown = true;
         state.slotPending = true;
         const slot = state.slot;
-        ui.spinSlot(slot, slotPayText(slot, state.stageIndex), () => applySlot(slot), () => {
+        ui.spinSlot(slot, slotPayText(slot, state.stageIndex, state.mods.slotBoost || 3), () => applySlot(slot), () => {
           state.slotPending = false;
         });
       }
@@ -1196,5 +1241,6 @@ export function createGame({ view, ui, audio, save, onSave }) {
     debugOver,
     debugHot,
     debugHit,
+    skipDraft,
   };
 }

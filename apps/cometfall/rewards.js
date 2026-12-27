@@ -128,12 +128,13 @@ export const slotDud = (stage) => 900 + stage * 180;
 export const jackpotBase = (stage) => 1600 + stage * 380;
 
 /** The line under the reels: what the spin paid. */
-export function slotPayText(slot, stage = 1) {
+export function slotPayText(slot, stage = 1, triple = 3) {
   if (!slot.match) return `No line · +${slotDud(stage)}`;
+  const times = slot.count === 3 ? triple : 1;
   const line = slot.count === 3 ? "TRIPLE" : "PAIR";
   if (slot.match.id === "jackpot") {
-    const gain = SLOT_JACKPOT_CHARGE * (slot.count === 3 ? 3 : 1);
-    return `${line} LUCKY 7 · jackpot +${gain}%${slot.count === 3 ? " ×3" : ""}`;
+    const gain = SLOT_JACKPOT_CHARGE * times;
+    return `${line} LUCKY 7 · jackpot +${gain}%${slot.count === 3 ? ` ×${triple}` : ""}`;
   }
-  return `${line} ${slot.match.label(stage)}${slot.count === 3 ? " ×3" : ""}`;
+  return `${line} ${slot.match.label(stage)}${slot.count === 3 ? ` ×${triple}` : ""}`;
 }

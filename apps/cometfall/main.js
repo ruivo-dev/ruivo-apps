@@ -83,22 +83,25 @@ function boot() {
   // ------------------------------------------------------------ input
 
   canvas.addEventListener("pointermove", (event) => {
+    if (ui.isScreenOpen()) return;
     if (game.state.mode === "aim" || game.state.mode === "drop") game.aim(view.aimFromScreen(event.clientX));
   });
   canvas.addEventListener("pointerdown", (event) => {
     unlock();
-    if (game.state.mode !== "aim") return;
+    if (ui.isScreenOpen() || game.state.mode !== "aim") return;
     game.aim(view.aimFromScreen(event.clientX));
     try { canvas.setPointerCapture(event.pointerId); } catch { /* not all pointers capture */ }
   });
   canvas.addEventListener("pointerup", () => {
-    if (game.state.mode === "aim") game.drop();
+    if (!ui.isScreenOpen() && game.state.mode === "aim") game.drop();
   });
 
   window.addEventListener("keydown", (event) => {
     unlock();
     const mode = game.state.mode;
     const key = event.key;
+    const inScreen = ui.isScreenOpen();
+    if (inScreen && key !== "Escape") return;
     if (key === " " || key === "Spacebar") {
       if (mode === "aim") { game.drop(); event.preventDefault(); }
       return;
@@ -114,6 +117,7 @@ function boot() {
     if (key === "n" || key === "N") { game.nudge(); return; }
     if (key === "m" || key === "M") { toggleMute(); return; }
     if (key === "Escape") {
+      if (inScreen && !["pause", "meta"].includes(mode)) return;
       if (mode === "meta") { game.backFromMeta(); return; }
       if (["aim", "drop", "clear", "pause"].includes(mode)) game.togglePause();
       return;
@@ -134,6 +138,7 @@ function boot() {
   const padHeld = { a: false, x: false, start: false };
 
   function pollPad() {
+    if (ui.isScreenOpen()) return;
     const pad = navigator.getGamepads?.().find(Boolean);
     if (!pad) return;
     const mode = game.state.mode;
