@@ -14,22 +14,28 @@ const TEMPLATES = [
   { id: "outrun", title: () => "Outrun the avalanche", metric: "avalancheOutran", base: 1, perDiff: 0, xp: 200 },
   { id: "low", title: (n) => `Fly the low line for ${n}s`, metric: "lowLineTime", base: 5, perDiff: 2, xp: 150 },
   { id: "speed", title: (n) => `Hit ${n} km/h`, metric: "topSpeed", base: 150, perDiff: 12, xp: 120 },
+  { id: "landmark", title: () => "Thread the landmark gate", metric: "landmarks", base: 1, perDiff: 0, xp: 220 },
 ];
 
 // The three goals for a mountain, with targets for its difficulty.
 export function missionsFor(map) {
   const i = Math.max(0, MAPS.findIndex((m) => m.id === map?.id));
   const diff = Math.max(1, map?.difficulty || 1);
-  return [i, i + 3, i + 5].map((k) => {
+  // Third goal is always the mountain's own landmark gate.
+  const landmarkIdx = TEMPLATES.findIndex((t) => t.id === "landmark");
+  return [i, i + 3, landmarkIdx].map((k) => {
     const t = TEMPLATES[k % TEMPLATES.length];
     const target = Math.max(1, Math.round(t.base + t.perDiff * (diff - 1)));
+    const title = t.id === "landmark"
+      ? `Thread ${map?.landmark?.name ?? "the landmark"}`
+      : t.title(target);
     return {
       id: `${map.id}:${t.id}`,
       templateId: t.id,
       metric: t.metric,
       target,
       xp: t.xp,
-      title: t.title(target),
+      title,
     };
   });
 }

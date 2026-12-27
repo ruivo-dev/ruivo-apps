@@ -69,10 +69,10 @@
       <button id="btn-roll" class="touch-btn touch-tap" type="button">Roll</button>
       <button id="btn-flip" class="touch-btn touch-tap" type="button">Flip</button>
     </div>
-    <div id="onboard" class="onboard hidden" role="dialog" aria-label="How to fly">
+    <div id="onboard" class="onboard hidden" role="dialog" aria-modal="true" aria-label="How to fly">
       <p class="onboard-title">How to fly</p>
       <ul class="onboard-keys">
-        <li><b>↓</b> dive for speed · <b>↑</b> pull up</li>
+        <li><b>↓</b> dive for speed · <b>↑</b> pull up (same as S / W)</li>
         <li><b>Space</b> hold to tuck (faster) · <b>Shift</b> hold to flare (landing)</li>
         <li><b>Q / E</b> roll · <b>Z / C</b> flip — or double-tap <b>←→ / ↑↓</b>; chain for combos</li>
       </ul>
@@ -105,7 +105,10 @@
       <section class="poster-section" aria-labelledby="pick-map-label">
         <div class="selector-head">
           <p id="pick-map-label" class="picker-label">Mountain</p>
-          <button id="btn-daily" class="daily-btn" type="button"></button>
+          <span class="challenge-row">
+            <button id="btn-daily" class="daily-btn" type="button"></button>
+            <button id="btn-weekly" class="daily-btn" type="button"></button>
+          </span>
         </div>
         <div id="pick-map" class="map-rail" role="group" aria-labelledby="pick-map-label"></div>
         <ul id="mission-list" class="mission-list" aria-label="Missions for this mountain"></ul>
@@ -121,7 +124,7 @@
         </div>
         <p id="mode-desc" class="mode-desc" aria-live="polite"></p>
         <p id="controls-legend" class="controls-legend">
-          <span class="legend-keys"><b>↑↓</b> dive / pull up · <b>←→</b> bank · <b>Space</b> tuck · <b>Shift</b> flare · <b>Q/E</b> roll · <b>Z/C</b> flip · double-tap <b>←→ / ↑↓</b> tricks</span>
+          <span class="legend-keys"><b>↓</b> dive · <b>↑</b> pull up · <b>←→</b> bank · <b>Space</b> tuck · <b>Shift</b> flare · <b>Q/E</b> roll · <b>Z/C</b> flip · double-tap <b>←→ / ↑↓</b> tricks</span>
           <span class="legend-touch">Drag to steer · hold <b>Tuck</b> / <b>Flare</b> · tap <b>Roll</b> / <b>Flip</b> twice for the other way</span>
           <span class="legend-pad">Gamepad: stick steer · <b>A</b> tuck · <b>B</b> flare · <b>LB/RB</b> roll · <b>Y/X</b> flip · <b>Start</b> pause</span>
         </p>
@@ -146,6 +149,7 @@
 
   <div id="over" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="over-title">
     <div class="panel">
+      <div class="over-scroll">
       <p id="over-eyebrow" class="eyebrow">Run over</p>
       <h2 id="over-title">Splatted on the ridge</h2>
       <div class="grade-row" id="over-grade-row">
@@ -176,6 +180,7 @@
       </div>
       <p id="over-unlocks" class="unlocks hidden"></p>
       <p id="over-best" class="best">Best: 0</p>
+      </div>
       <div class="over-actions">
         <button id="btn-again" class="btn">Fly again ↟</button>
         <button id="btn-share" class="btn btn-ghost">Copy share line</button>
@@ -237,6 +242,7 @@
         <button id="btn-settings-close" class="btn" type="button">Done</button>
         <button id="btn-settings-reset" class="btn btn-ghost" type="button">Reset defaults</button>
       </div>
+      <p class="settings-note"><b>Fixed controls:</b> <kbd>↓/↑</kbd> or <kbd>S/W</kbd> pitch · <kbd>←/→</kbd> or <kbd>A/D</kbd> bank · <kbd>Space</kbd> tuck · <kbd>Shift</kbd> flare · <kbd>Q/E</kbd> roll · <kbd>Z/C</kbd> flip · <kbd>Esc</kbd> pause.</p>
       <p class="pause-hint">Changes save automatically and apply immediately.</p>
     </div>
   </div>

@@ -33,6 +33,7 @@ export const MAPS = [
     // Per-mountain valley shape: bends, valley width, ridge and spur relief.
     course: { bend: 1, twist: 1, width: 1, ridge: 1, spur: 1, phase: 0 },
     landmark: { kind: "iceLake", name: "Mirror Tarn", z: -3200 },
+    hazardKit: { name: "Warm thermals", updrafts: 8, lift: 32 },
   },
   {
     id: "needle",
@@ -55,6 +56,7 @@ export const MAPS = [
     // Per-mountain valley shape: bends, valley width, ridge and spur relief.
     course: { bend: 0.75, twist: 1.35, width: 0.82, ridge: 1.16, spur: 1.22, phase: 0.9 },
     landmark: { kind: "colossalArch", name: "The Needle Gate", z: -4300 },
+    hazardKit: { name: "Ridge shear", shear: { zones: 5, strength: 22, width: 70 } },
   },
   {
     id: "hollow",
@@ -77,6 +79,7 @@ export const MAPS = [
     // Per-mountain valley shape: bends, valley width, ridge and spur relief.
     course: { bend: 1.15, twist: 0.72, width: 1.28, ridge: 1.25, spur: 0.75, phase: 2.1 },
     landmark: { kind: "hangingGlacier", name: "The Hanging Giant", z: -3700, side: -1 },
+    hazardKit: { name: "Cold sinks", downdrafts: { zones: 5, strength: 20, radius: 80 } },
   },
   {
     id: "redhorn",
@@ -99,6 +102,7 @@ export const MAPS = [
     // Per-mountain valley shape: bends, valley width, ridge and spur relief.
     course: { bend: 1.05, twist: 1.62, width: 0.92, ridge: 1.1, spur: 1.15, phase: 3.4 },
     landmark: { kind: "monolith", name: "The Red Obelisk", z: -3400, side: 1 },
+    hazardKit: { name: "Rockfall lanes", rockfalls: { count: 6, kind: "rock", radius: 10 } },
   },
   {
     id: "gale",
@@ -121,6 +125,7 @@ export const MAPS = [
     // Per-mountain valley shape: bends, valley width, ridge and spur relief.
     course: { bend: 0.95, twist: 1.18, width: 1.02, ridge: 1.2, spur: 1.32, phase: 4.6 },
     landmark: { kind: "iceCascade", name: "The Weeping Wall", z: -3100, side: 1 },
+    hazardKit: { name: "Gust corridors", shear: { zones: 8, strength: 38, width: 85 } },
   },
   {
     id: "glassfall",
@@ -146,6 +151,7 @@ export const MAPS = [
     // Per-mountain valley shape: bends, valley width, ridge and spur relief.
     course: { bend: 0.72, twist: 0.68, width: 0.9, ridge: 0.62, spur: 0.45, phase: 5.3 },
     landmark: { kind: "glassCrown", name: "The Glass Crown", z: -3300 },
+    hazardKit: { name: "Canyon wakes", draft: 1 },
   },
   {
     id: "glacier",
@@ -171,6 +177,7 @@ export const MAPS = [
     // Per-mountain valley shape: bends, valley width, ridge and spur relief.
     course: { bend: 0.82, twist: 0.92, width: 1.16, ridge: 0.95, spur: 0.85, phase: 1.4 },
     landmark: { kind: "iceBore", name: "The Blue Bore", z: -3500 },
+    hazardKit: { name: "Breakaway icefall", rockfalls: { count: 5, kind: "ice", radius: 9 } },
   },
 ];
 
