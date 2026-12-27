@@ -8,6 +8,9 @@ import { createGame } from './game.js';
 import { drawFrame } from './render.js';
 import { registerGeneratedBackground } from './art.js';
 import { registerHeroPose } from './hina.js';
+import { registerKikuPortrait } from './render.js';
+import { registerYokaiPose } from './enemies-art.js';
+import { registerBossPose } from './boss-art.js';
 
 const params = new URLSearchParams(location.search);
 
@@ -31,7 +34,19 @@ const HERO_ART = {
   cast: './assets/hero-cast.png',
   guard: './assets/hero-guard.png',
 };
-const ART_VERSION = '43';
+const YOKAI_ART = {
+  chochin: { idle: './assets/mon-chochin-idle.png', strike: './assets/mon-chochin-strike.png' },
+  kasa: { idle: './assets/mon-kasa-idle.png', strike: './assets/mon-kasa-strike.png' },
+  sumi: { idle: './assets/mon-sumi-idle.png', strike: './assets/mon-sumi-strike.png' },
+  koi: { idle: './assets/mon-koi-idle.png', strike: './assets/mon-koi-strike.png' },
+  oni: { idle: './assets/mon-oni-idle.png', strike: './assets/mon-oni-strike.png' },
+};
+const BOSS_ART = {
+  bell_widow: { idle: './assets/boss-widow-idle.png', strike: './assets/boss-widow-strike.png', slam: './assets/boss-widow-slam.png' },
+  ink_crane: { fly: './assets/boss-crane-fly.png', dive: './assets/boss-crane-dive.png' },
+};
+const KIKU_ART = './assets/kiku-portrait.png';
+const ART_VERSION = '45';
 
 function loadImage(src) {
   return new Promise((resolve) => {
@@ -51,7 +66,16 @@ function loadGeneratedArt() {
     const img = await loadImage(src);
     if (img) registerHeroPose(name, img);
   });
-  return Promise.all([...bgJobs, ...heroJobs]);
+  const yokaiJobs = Object.entries(YOKAI_ART).flatMap(([kind, roles]) => Object.entries(roles).map(async ([role, src]) => {
+    const img = await loadImage(src);
+    if (img) registerYokaiPose(kind, role, img);
+  }));
+  const bossJobs = Object.entries(BOSS_ART).flatMap(([group, roles]) => Object.entries(roles).map(async ([role, src]) => {
+    const img = await loadImage(src);
+    if (img) registerBossPose(group, role, img);
+  }));
+  const kikuJob = loadImage(KIKU_ART).then((img) => { if (img) registerKikuPortrait(img); });
+  return Promise.all([...bgJobs, ...heroJobs, ...yokaiJobs, ...bossJobs, kikuJob]);
 }
 if (!params.has('noart')) await loadGeneratedArt();
 

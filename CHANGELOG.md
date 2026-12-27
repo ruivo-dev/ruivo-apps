@@ -3,6 +3,27 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 4.5.0 — Night Parade (2026-12-27)
+
+- Rest of the cast now matches the generated hero art: all five yokai
+  (Ink Rat, Lantern Imp, Umbrella Yokai, Koi Spirit, Oni Brute), both bosses
+  (Bell Widow, Ink Crane) and Kiku's dialogue portrait.
+- Assets in `apps/kagami/assets/`: `mon-*-{idle,strike}.png` (5 pairs),
+  `boss-widow-{idle,strike,slam}.png`, `boss-crane-{fly,dive}.png` and
+  `kiku-portrait.png` (64x64). Every cutout is chroma-keyed from Bing Image
+  Creator (MAI-Image-2.6-Flash) green-screen art with despill, anchored fixed
+  canvases, 1 px navy outline and 64-colour palette.
+- `enemies-art.js` / `boss-art.js` build the same strip counts as before from
+  the cutouts via anchored transforms: yokai idle 4 / windup 5 / strike 3 plus
+  chase/run/swim/step/open; Bell Widow idle 5 / windup 5 / strike 3; Ink Crane
+  fly 5 / dive 4. Rage phases are palette clones (widow oxblood/ember, crane
+  steel/jade) preserving silhouette and timing. `?noart` falls back to the
+  previous Pen frames per character.
+- Kiku's dialogue portrait is a pixelised 64x64 generated illustration loaded
+  via `registerKikuPortrait` with the Pen fallback intact.
+- QA 37/37, 0 console errors (new generated-cast size assertion); docs
+  `redesign-4.5.md`, architecture note, backlog KG-062; fresh stills.
+
 ## KAGAMI 4.4.0 — The Keeper Redrawn (2026-12-27)
 
 - Main character art completely replaced: seven generated full-body anime

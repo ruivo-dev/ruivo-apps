@@ -641,12 +641,132 @@ function oniFrames() {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Generated yokai cutouts (4.5): idle + strike PNGs cut from Bing Image
+// Creator green-screen output. buildYokaiFrames() prefers these when loaded
+// and falls back to the Pen generators above when ?noart is used.
+// ---------------------------------------------------------------------------
+
+const YOKAI_CFG = {
+  chochin: { w: 104, h: 104, ax: 52, ay: 96 },
+  kasa: { w: 128, h: 120, ax: 64, ay: 112 },
+  sumi: { w: 96, h: 64, ax: 48, ay: 56 },
+  koi: { w: 160, h: 96, ax: 80, ay: 86 },
+  oni: { w: 200, h: 152, ax: 100, ay: 146 },
+};
+const YOKAI_IMG = {};
+
+export function registerYokaiPose(kind, role, img) {
+  if (!img || !img.width) return;
+  if (!YOKAI_IMG[kind]) YOKAI_IMG[kind] = {};
+  YOKAI_IMG[kind][role] = img;
+}
+
+export function hasGeneratedYokai() {
+  return Object.keys(YOKAI_CFG).every((k) => YOKAI_IMG[k] && YOKAI_IMG[k].idle);
+}
+
+function yokaiFrame(img, cfg) {
+  const c = document.createElement('canvas');
+  c.width = cfg.w; c.height = cfg.h;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, 0, 0);
+  return { canvas: c, ax: cfg.ax, ay: cfg.ay };
+}
+
+function yokaiTransform(spr, cfg, o = {}) {
+  const angle = o.angle || 0, dx = o.dx || 0, dy = o.dy || 0;
+  const sx = o.sx ?? 1, sy = o.sy ?? 1;
+  if (!angle && !dx && !dy && sx === 1 && sy === 1) return spr;
+  const c = document.createElement('canvas');
+  c.width = cfg.w; c.height = cfg.h;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.translate(cfg.ax + dx, cfg.ay + dy);
+  g.rotate(angle);
+  g.scale(sx, sy);
+  g.translate(-cfg.ax, -cfg.ay);
+  g.drawImage(spr.canvas, 0, 0);
+  return { canvas: c, ax: cfg.ax, ay: cfg.ay };
+}
+
+function generatedYokai(kind) {
+  const cfg = YOKAI_CFG[kind];
+  const poses = YOKAI_IMG[kind];
+  if (!poses || !poses.idle) return null;
+  const idle = yokaiFrame(poses.idle, cfg);
+  const strike = poses.strike ? yokaiFrame(poses.strike, cfg) : idle;
+  const fx = (spr, o) => yokaiTransform(spr, cfg, o);
+  const idleFrames = [
+    idle,
+    fx(idle, { angle: 0.012, dy: -1 }),
+    fx(idle, { angle: 0, sx: 1.015, sy: 0.985 }),
+    fx(idle, { angle: -0.012, dy: -1 }),
+  ];
+  const windup = [
+    idle,
+    fx(idle, { angle: -0.025, sx: 1.03, sy: 0.97 }),
+    fx(idle, { angle: 0.025, sx: 1.05, sy: 0.95, dy: -1 }),
+    fx(strike, { angle: -0.05, sx: 0.96, sy: 1.03 }),
+    strike,
+  ];
+  const strikeFrames = [
+    strike,
+    fx(strike, { angle: 0.06, dx: 2, dy: 1, sx: 1.02, sy: 0.98 }),
+    fx(idle, { angle: 0.03 }),
+  ];
+  const bounce = (n, amp) => {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const ph = (i / n) * TAU, s = Math.sin(ph);
+      out.push(fx(idle, {
+        angle: s * 0.03, dy: -Math.round(Math.abs(s) * amp),
+        sx: 1 + (s > 0 ? s * 0.025 : 0), sy: 1 - Math.abs(s) * 0.025,
+      }));
+    }
+    return out;
+  };
+  const base = { idle: idleFrames, windup, strike: strikeFrames };
+  if (kind === 'chochin') return { ...base, chase: bounce(4, 4) };
+  if (kind === 'kasa') return { ...base, chase: bounce(4, 5), open: [strike, fx(strike, { angle: 0.05, dy: 1 })] };
+  if (kind === 'sumi') {
+    const run = [];
+    for (let i = 0; i < 6; i++) {
+      const ph = (i / 6) * TAU, s = Math.sin(ph);
+      run.push(fx(idle, { angle: s * 0.05, dy: -Math.round(Math.abs(s) * 2), sx: 1 + s * 0.035, sy: 1 - Math.abs(s) * 0.025 }));
+    }
+    return { ...base, run };
+  }
+  if (kind === 'koi') {
+    const swim = [];
+    for (let i = 0; i < 4; i++) {
+      const ph = (i / 4) * TAU, s = Math.sin(ph);
+      swim.push(fx(idle, { angle: s * 0.09, dy: -Math.round(s * 2), sy: 1 + s * 0.04 }));
+    }
+    return { ...base, swim };
+  }
+  // oni
+  const step = [];
+  for (let i = 0; i < 4; i++) {
+    const ph = (i / 4) * TAU, s = Math.sin(ph);
+    step.push(fx(idle, { angle: s * 0.035, dy: -Math.round(Math.abs(s) * 2), dx: Math.round(s * 1) }));
+  }
+  return { ...base, step };
+}
+
 export function buildYokaiFrames() {
-  return {
+  const procedural = {
     chochin: chochinFrames(),
     kasa: kasaFrames(),
     sumi: sumiFrames(),
     koi: koiFrames(),
     oni: oniFrames(),
   };
+  const out = {};
+  for (const kind of Object.keys(procedural)) {
+    const gen = generatedYokai(kind);
+    out[kind] = gen || procedural[kind];
+  }
+  return out;
 }

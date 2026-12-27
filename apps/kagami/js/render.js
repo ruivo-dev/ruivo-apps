@@ -12,8 +12,21 @@ let SP = null;
 function sprites() { return SP || (SP = getSprites()); }
 
 let kikuCache = null;
+let generatedKiku = null;
+export function registerKikuPortrait(img) {
+  if (img && img.width > 0) { generatedKiku = img; kikuCache = null; }
+}
 function kikuPortrait() {
   if (kikuCache) return kikuCache;
+  if (generatedKiku) {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(generatedKiku, 0, 0);
+    kikuCache = c;
+    return kikuCache;
+  }
   const p = new Pen(64, 64);
   const cx = 32, cy = 34;
   // Moon-round frame
@@ -1341,7 +1354,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v4.4  ·  THE KEEPER', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v4.5  ·  NIGHT PARADE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }

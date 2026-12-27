@@ -1,10 +1,11 @@
-# KAGAMI architecture (4.4)
+# KAGAMI architecture (4.5)
 
 *11 modules, one canvas, one fixed-step loop. See `redesign-4.0.md` for the
 game design, `redesign-4.1.md` for the animation/combat iteration,
 `redesign-4.2.md` for the hand-drawn redraw, `redesign-4.3.md` for the
-generated painted backdrops + combat animation rewrite and `redesign-4.4.md`
-for the generated hero sprite set.*
+generated painted backdrops + combat animation rewrite, `redesign-4.4.md`
+for the generated hero sprite set and `redesign-4.5.md` for the generated
+yokai/boss cutouts + Kiku portrait.*
 
 ## Layers
 
@@ -49,14 +50,14 @@ canvas (640×360 → 1280×720 at 2×, 1920×1080 at 3×).
 | `core.js` | `W/H`, `PAL`, math, `createInput`, `createLoop`, `drawText/textWidth/wrapLines`, `Audio` (SFX + sequenced tracks), save/settings |
 | `art.js` | `Pen` (scanline pixel rasteriser + outline), `getBackground(id)`, `FLOOR` bounds |
 | `hina.js` | Hina + Mirror Thief frame strips: generated `assets/hero-*.png` pose cutouts when loaded (`registerHeroPose`), palette-swapped for `ink` / `thief`, with anchored transform variants; procedural Pen strips as `?noart` fallback |
-| `enemies-art.js` | Yokai frame strips (`chochin`, `kasa`, `sumi`, `koi`, `oni`) |
-| `boss-art.js` | Bell Widow + Ink Crane calm/rage frame strips |
+| `enemies-art.js` | Yokai frame strips (`chochin`, `kasa`, `sumi`, `koi`, `oni`): generated `assets/mon-*-{idle,strike}.png` cutouts when loaded (`registerYokaiPose`), transforms for chase/run/swim/step/open; Pen generators as fallback |
+| `boss-art.js` | Bell Widow + Ink Crane calm/rage frame strips: generated `assets/boss-widow-{idle,strike,slam}.png` / `boss-crane-{fly,dive}.png` (`registerBossPose`), rage sets palette-cloned from calm frames; Pen generators as fallback |
 | `icons.js` | 12 skill icons |
 | `sprites.js` | `getSprites()` → `{ spr, icons, anim }`, `getDissolve(frame)`; each frame has `canvas`, `ax/ay` and lazy tinted copies (`warm/cool/gold/jade/pink/dark/white`); `anim` holds per-actor frame groups and flat aliases kept for old ids |
 | `content.js` | `REGIONS`, `stageInfo(i)`, `ENEMIES`, `BOSSES`, `SKILLS`, `DIALOGUE`, `ENDING` |
 | `game.js` | `createGame({ input, audio, settings, onSettingsChange })`; owns flow, player, enemies, bosses, skills, draft, save |
 | `render.js` | `drawFrame(ctx, game)`; reads state only |
-| `main.js` | preloads generated backdrops (`assets/bg-*.png`) and hero poses (`assets/hero-*.png`); `?noart` skips both; canvas fit, input/audio/settings wiring, hooks |
+| `main.js` | preloads generated backdrops (`assets/bg-*.png`), hero poses (`assets/hero-*.png`), yokai/boss cutouts (`mon-*`, `boss-*`) and `kiku-portrait.png`; `?noart` skips all generated art; canvas fit, input/audio/settings wiring, hooks |
 
 ## State and flow
 
@@ -79,6 +80,24 @@ canvas (640×360 → 1280×720 at 2×, 1920×1080 at 3×).
   `pickDraft(i)` applies the pick, saves, and starts the next stage.
 - Death: `killPlayer()` saves, `overlay='dead'` after 0.85 s; Enter calls
   `retryStage()` (same stage, full petals, skills untouched).
+
+## Generated cast pipeline (4.5)
+
+- `apps/kagami/assets/mon-{chochin,kasa,sumi,koi,oni}-{idle,strike}.png` are
+  transparent cutouts on fixed canvases: `chochin` 104×104 (ax 52, ay 96),
+  `kasa` 128×120 (64/112), `sumi` 96×64 (48/56), `koi` 160×96 (80/86),
+  `oni` 200×152 (100/146).
+- `boss-widow-{idle,strike,slam}.png` sit on 256×216 (128/208);
+  `boss-crane-{fly,dive}.png` on 288×208 (144/200). Rage variants use
+  `recolorBossFrame` (widow: indigo→oxblood, gold→ember; crane: paper→steel,
+  red/gold→jade) on every frame.
+- `enemies-art.js` builds `idle` 4, `windup` 5, `strike` 3 plus chase/run/
+  swim/step/open from the two cutouts via anchored transforms;
+  `boss-art.js` builds Widow `idle` 5 / `windup` 5 / `strike` 3 and Crane
+  `fly` 5 / `dive` 4. Missing files fall back per character to the Pen strips.
+- `kiku-portrait.png` (64×64, palette-quantised) replaces the procedural
+  dialogue portrait through `registerKikuPortrait` in `render.js`; fallback
+  remains.
 
 ## Hero sprite pipeline
 

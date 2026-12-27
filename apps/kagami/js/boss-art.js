@@ -361,12 +361,170 @@ function craneFrames(rage) {
   return { fly, dive };
 }
 
+// ---------------------------------------------------------------------------
+// Generated boss cutouts (4.5): green-screen idle/strike/slam + fly/dive PNGs
+// from Bing Image Creator. Rage sets are palette-cloned from the calm art so
+// silhouette and timing stay identical.
+// ---------------------------------------------------------------------------
+
+const BOSS_CFG = {
+  bell_widow: { w: 256, h: 216, ax: 128, ay: 208 },
+  ink_crane: { w: 288, h: 208, ax: 144, ay: 200 },
+};
+const BOSS_IMG = { bell_widow: {}, ink_crane: {} };
+
+export function registerBossPose(group, role, img) {
+  if (!img || !img.width || !BOSS_IMG[group]) return;
+  BOSS_IMG[group][role] = img;
+}
+
+export function hasGeneratedBossArt() {
+  return Boolean(BOSS_IMG.bell_widow.idle && BOSS_IMG.ink_crane.fly);
+}
+
+function bossFrame(img, cfg) {
+  const c = document.createElement('canvas');
+  c.width = cfg.w; c.height = cfg.h;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, 0, 0);
+  return { canvas: c, ax: cfg.ax, ay: cfg.ay };
+}
+
+function bossTransform(spr, cfg, o = {}) {
+  const angle = o.angle || 0, dx = o.dx || 0, dy = o.dy || 0;
+  const sx = o.sx ?? 1, sy = o.sy ?? 1;
+  if (!angle && !dx && !dy && sx === 1 && sy === 1) return spr;
+  const c = document.createElement('canvas');
+  c.width = cfg.w; c.height = cfg.h;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.translate(cfg.ax + dx, cfg.ay + dy);
+  g.rotate(angle);
+  g.scale(sx, sy);
+  g.translate(-cfg.ax, -cfg.ay);
+  g.drawImage(spr.canvas, 0, 0);
+  return { canvas: c, ax: cfg.ax, ay: cfg.ay };
+}
+
+function bossRgbToHsv(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d > 1e-6) {
+    if (mx === r) h = ((g - b) / d) % 6;
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60; if (h < 0) h += 360;
+  }
+  return [h, mx <= 0 ? 0 : d / mx, mx];
+}
+
+function bossHsvToRgb(h, s, v) {
+  const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; }
+  else if (h < 120) { r = x; g = c; }
+  else if (h < 180) { g = c; b = x; }
+  else if (h < 240) { g = x; b = c; }
+  else if (h < 300) { r = x; b = c; }
+  else { r = c; b = x; }
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+
+function recolorBossFrame(spr, kind) {
+  const c = document.createElement('canvas');
+  c.width = spr.canvas.width; c.height = spr.canvas.height;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(spr.canvas, 0, 0);
+  const id = g.getImageData(0, 0, c.width, c.height);
+  const d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    let [h, s, v] = bossRgbToHsv(d[i], d[i + 1], d[i + 2]);
+    if (kind === 'bell_widow') {
+      if (s > 0.18 && h >= 185 && h <= 285) { h = 352; s = Math.min(0.72, s * 0.95 + 0.1); v *= 0.72; }
+      else if (s > 0.3 && h >= 36 && h <= 66) { h = 20; s = Math.min(0.85, s * 1.05); v = Math.min(1, v * 1.05); }
+      else if (s > 0.32 && (h < 18 || h > 340)) { h = 352; v *= 0.9; }
+      else if (s > 0.1 && s < 0.4 && h > 15 && h < 40) { s *= 0.85; v *= 0.94; }
+    } else {
+      if (s < 0.24 && v > 0.55) { h = 212; s = 0.32; v *= 0.5; }
+      else if (s > 0.3 && (h < 20 || h > 335)) { h = 162; s = 0.7; v = Math.min(1, v * 0.9 + 0.05); }
+      else if (s > 0.3 && h >= 30 && h <= 66) { h = 165; s = Math.max(0.35, s * 0.7); v = Math.min(1, v + 0.05); }
+      else if (s > 0.2 && h > 180 && h < 290) { h = 222; s = 0.35; v *= 0.62; }
+    }
+    const [nr, ng, nb] = bossHsvToRgb(h, s, v);
+    d[i] = nr; d[i + 1] = ng; d[i + 2] = nb;
+  }
+  g.putImageData(id, 0, 0);
+  return { canvas: c, ax: spr.ax, ay: spr.ay };
+}
+
+function generatedBossSet(group) {
+  const rage = group.endsWith('_rage');
+  const kind = rage ? group.slice(0, -5) : group;
+  const cfg = BOSS_CFG[kind];
+  const poses = BOSS_IMG[kind];
+  if (!cfg || !poses) return null;
+  const mk = (img) => {
+    const f = bossFrame(img, cfg);
+    return rage ? recolorBossFrame(f, kind) : f;
+  };
+  const fx = (spr, o) => bossTransform(spr, cfg, o);
+  if (kind === 'bell_widow') {
+    if (!poses.idle) return null;
+    const base = mk(poses.idle);
+    const strike = poses.strike ? mk(poses.strike) : base;
+    const slamBase = poses.slam ? mk(poses.slam) : fx(base, { angle: 0.09, dx: 4, dy: 2 });
+    const idle = [
+      base,
+      fx(base, { angle: 0.01, dy: -1 }),
+      fx(base, { angle: 0, sx: 1.01, sy: 0.99, dy: -2 }),
+      fx(base, { angle: -0.01, dy: -1 }),
+      fx(base, { angle: -0.006, sx: 0.996, sy: 1.004 }),
+    ];
+    const windup = [
+      base,
+      fx(base, { angle: -0.02, dy: -1, sx: 1.015, sy: 0.985 }),
+      fx(strike, { angle: -0.05, sx: 0.96, sy: 1.03 }),
+      fx(strike, { angle: -0.08, sx: 0.99, sy: 1.04, dy: -1 }),
+      strike,
+    ];
+    const strikeFrames = [
+      slamBase,
+      fx(slamBase, { angle: 0.07, dx: 2, dy: 2, sx: 1.01, sy: 0.99 }),
+      fx(base, { angle: 0.03 }),
+    ];
+    return { idle, windup, strike: strikeFrames };
+  }
+  // ink_crane
+  if (!poses.fly) return null;
+  const baseFly = mk(poses.fly);
+  const fly = [];
+  for (let i = 0; i < 5; i++) {
+    const ph = (i / 5) * TAU, s = Math.sin(ph);
+    fly.push(fx(baseFly, { angle: s * 0.035, dy: -Math.round(s * 2), sy: 1 + s * 0.05, sx: 1 - s * 0.025 }));
+  }
+  const baseDive = poses.dive ? mk(poses.dive) : baseFly;
+  const dive = [
+    baseDive,
+    fx(baseDive, { angle: 0.06, dx: 2, dy: 1, sx: 1.02, sy: 0.98 }),
+    fx(baseDive, { angle: 0.12, dx: 3, dy: 2, sx: 1.04, sy: 0.95 }),
+    fx(fly[0], { angle: 0.08, dy: 1 }),
+  ];
+  return { fly, dive, idle: fly };
+}
+
 export function buildBossFrames() {
   const widow = widowFrames();
-  return {
+  const procedural = {
     bell_widow: widow.bell_widow,
     bell_widow_rage: widow.bell_widow_rage,
     ink_crane: craneFrames(false),
     ink_crane_rage: craneFrames(true),
   };
+  const out = {};
+  for (const key of Object.keys(procedural)) out[key] = generatedBossSet(key) || procedural[key];
+  return out;
 }

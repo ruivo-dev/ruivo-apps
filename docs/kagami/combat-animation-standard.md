@@ -12,7 +12,11 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - Since 4.4 the player strips are built from generated pose cutouts
   (`hero-base/run/windup/slash/rise/cast/guard.png`) plus anchored
   rotation/scale variants; the same frame counts and segment layout below
-  apply. The old Pen strips remain the `?noart` fallback.
+  apply. Since 4.5 enemy and boss strips are likewise built from
+  `mon-*-{idle,strike}.png`, `boss-widow-{idle,strike,slam}.png` and
+  `boss-crane-{fly,dive}.png` cutouts (idle 4, windup 5, strike 3; widow
+  idle 5 / windup 5 / strike 3; crane fly 5 / dive 4). The old Pen strips
+  remain the `?noart` fallback per character.
 - A strip is an ordered array of baked poses. The renderer maps attack time to
   the strip in three segments: **pre-contact**, **active**, **post-contact**.
 
