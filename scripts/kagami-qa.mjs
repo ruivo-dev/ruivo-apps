@@ -629,11 +629,15 @@ try {
     const art = await import('./js/art.js');
     const content = await import('./js/content.js?qa=60');
     const bgs = ['title', 'shrine', 'shrineBoss', 'bamboo', 'bambooBoss', 'sanctum', 'sanctumBoss'].map((id) => Boolean(art.hasGeneratedBackground(id)));
-    const F = art.FLOOR;
+    const F = art.FLOOR_MAX || art.FLOOR;
     let inBounds = true; const out = [];
     for (const r of content.REGIONS) for (const wave of r.waves) for (const s of wave) {
-      if (s.x < F.x0 + 8 || s.x > F.x1 - 8 || s.y < F.y0 + 8 || s.y > F.y1 - 6) { inBounds = false; out.push(s); }
+      if (!art.inStageFloor(r.bg, s.x, s.y, 8)) { inBounds = false; out.push({ region: r.id, ...s }); }
     }
+    const floorShapes = Object.keys(art.STAGE_FLOORS || {}).length;
+    // sample: a point on the shrine's painted roof must clamp to the floor, not stay on the building
+    const roofClamped = art.inStageFloor('shrine', 20, 60, 4) === false && art.inStageFloor('shrine', art.clampToStageFloor('shrine', 20, 60, 6).x, art.clampToStageFloor('shrine', 20, 60, 6).y, 4) === true;
+    const bossShapes = ['shrineBoss', 'bambooBoss', 'sanctumBoss'].every((k) => art.STAGE_FLOORS && art.STAGE_FLOORS[k] && art.STAGE_FLOORS[k].ellipse);
     const g = __game.game;
     __game.startStage(0); __step(2);
     g.stageIntro = 0; g.tutorialT = 0; g.waves = []; g.waveIndex = 0; g.waveDelay = 9999; g.awaitingClear = false; g.clearedT = 0;
@@ -656,10 +660,10 @@ try {
     const e0 = g.enemies.find((e) => !e.dead);
     let hpShow = 0;
     if (e0) { __game.debug.dealHit(e0, 1, { poise: 0, kb: 0 }); hpShow = e0.hpShowT || 0; }
-    return { bgs, floor: F, inBounds, out, camRight, camReduced, portals, inward, rising, hpShow };
+    return { bgs, floor: F, inBounds, out, floorShapes, roofClamped, bossShapes, camRight, camReduced, portals, inward, rising, hpShow };
   });
   assert('painted top-down backgrounds are loaded for title, arenas and boss rooms', topdown.bgs.every(Boolean), JSON.stringify(topdown.bgs));
-  assert('top-down arena floor fills the screen and every wave spawn lies inside it', (topdown.floor.x1 - topdown.floor.x0) >= 560 && (topdown.floor.y1 - topdown.floor.y0) >= 250 && ((topdown.floor.x1 - topdown.floor.x0) * (topdown.floor.y1 - topdown.floor.y0)) >= 0.65 * 640 * 360 && topdown.inBounds, JSON.stringify({ floor: topdown.floor, inBounds: topdown.inBounds, out: topdown.out }));
+  assert('per-stage floor shapes keep every wave spawn on painted floor (never roofs/buildings) and clamp roof points inward', (topdown.floor.x1 - topdown.floor.x0) >= 560 && (topdown.floor.y1 - topdown.floor.y0) >= 250 && topdown.inBounds && topdown.floorShapes === 6 && topdown.roofClamped && topdown.bossShapes, JSON.stringify({ floor: topdown.floor, inBounds: topdown.inBounds, out: topdown.out, shapes: topdown.floorShapes, roofClamped: topdown.roofClamped, bossShapes: topdown.bossShapes }));
   assert('full-arena static camera keeps the whole court fixed (only impact kick/shake move it)', Math.abs(topdown.camRight.x) < 0.5 && Math.abs(topdown.camRight.y) < 0.5 && Math.abs(topdown.camReduced.x) < 0.5 && Math.abs(topdown.camReduced.y) < 0.5, JSON.stringify({ right: topdown.camRight, reduced: topdown.camReduced }));
   assert('arena waves enter through spawn sigils and hit enemies show health pips', topdown.portals >= 5 && topdown.inward >= 5 && topdown.rising >= 5 && topdown.hpShow > 0, JSON.stringify(topdown));
 

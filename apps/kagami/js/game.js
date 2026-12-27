@@ -4,7 +4,7 @@
 import {
   W, H, PAL, clamp, lerp, damp, dist, rng32, TAU, angleDiff, loadSave, writeSave, clearSave,
 } from './core.js';
-import { FLOOR } from './art.js';
+import { FLOOR, setStageFloor, clampToStageFloor, inStageFloor } from './art.js';
 import { REGIONS, TOTAL_STAGES, stageInfo, ENEMIES, BOSSES, SKILLS, DIALOGUE, STYLE_RANKS, MIRROR_UPGRADES } from './content.js';
 
 const MOVE_SPEED = 234;
@@ -154,6 +154,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.stageIndex = stage; game.progress.stage = stage;
     game.region = info.region; game.regionIndex = info.regionIndex; game.kind = info.kind;
     game.bgId = info.kind === 'boss' ? info.region.bgBoss : info.region.bg;
+    setStageFloor(game.bgId);
     game.stageTime = 0; game.clearedT = 0; game.awaitingClear = true; game.overlay = null;
     game.stageIntro = 0; game.tutorialT = 0; game.hitstop = 0; game.slowmo = 0; game.shake = 0; game.flash = 0; game.zoom = 0;
     game.enemies = []; game.boss = null; game.projectiles = []; game.telegraphs = []; game.zones = [];
@@ -181,6 +182,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.stageIndex = stage; game.progress.stage = stage;
     game.region = info.region; game.regionIndex = info.regionIndex; game.kind = info.kind;
     game.bgId = info.kind === 'boss' ? info.region.bgBoss : info.region.bg;
+    setStageFloor(game.bgId);
     game.stageTime = 0; game.clearedT = 0.0001; game.awaitingClear = true; game.overlay = null;
     game.stageIntro = 0; game.tutorialT = 0; game.hitstop = 0; game.slowmo = 0; game.shake = 0; game.flash = 0; game.zoom = 0;
     game.enemies = []; game.boss = null; game.projectiles = []; game.telegraphs = []; game.zones = [];
@@ -265,8 +267,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   };
 
   const clampFloor = (o) => {
-    o.x = clamp(o.x, FLOOR.x0 + (o.r || 10) * 0.6, FLOOR.x1 - (o.r || 10) * 0.6);
-    o.y = clamp(o.y, FLOOR.y0 + (o.r || 10) * 0.5, FLOOR.y1 - 4);
+    const r = (o.r || 10) * 0.62;
+    const c = clampToStageFloor(game.bgId, o.x, o.y, r);
+    o.x = c.x; o.y = Math.min(c.y, 338);
   };
 
   const later = (t, fn) => { game.timers.push({ t, fn }); };
@@ -437,6 +440,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.projectiles = []; game.telegraphs = []; game.zones = []; game.rings = []; game.ringsV = [];
     game.timers = []; game.particles = []; game.texts = []; game.slashes = []; game.afterimages = []; game.fx = [];
     game.dialogue = null; game.draft = null; game.titleCursor = 0;
+    setStageFloor(null);
     game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
     game.save = normalizeProgress(loadSave());
     game.progress = game.save ? { ...game.save } : newProgress();
@@ -478,7 +482,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function enterHub() {
     game.scene = 'hub';
     game.overlay = null;
-    game.bgId = 'hub';
+    game.bgId = 'sanctumBoss';
+    setStageFloor('sanctumBoss');
     game.player = null; game.enemies = []; game.boss = null;
     game.projectiles = []; game.telegraphs = []; game.zones = []; game.rings = []; game.ringsV = [];
     game.timers = []; game.particles = []; game.texts = []; game.slashes = []; game.afterimages = []; game.fx = [];
@@ -520,8 +525,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const l = Math.hypot(ax, ay);
     h.moving = Boolean(ax || ay);
     if (h.moving) {
-      h.x = clamp(h.x + (ax / (l || 1)) * 190 * dt, 46, 594);
-      h.y = clamp(h.y + (ay / (l || 1)) * 150 * dt, 118, 322);
+      const nx = h.x + (ax / (l || 1)) * 190 * dt, ny = h.y + (ay / (l || 1)) * 150 * dt;
+      const hc = clampToStageFloor('sanctumBoss', nx, ny, 14);
+      h.x = hc.x; h.y = Math.min(hc.y, 330);
       if (Math.abs(ax) > 0.01) h.face = ax < 0 ? -1 : 1;
       h.runT += dt;
     } else h.runT = 0;
@@ -2837,7 +2843,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (!wave) return;
     const regionCol = game.region && game.region.id === 'bamboo' ? PAL.fox3 : game.region && game.region.id === 'sanctum' ? PAL.petal3 : PAL.amber3;
     wave.forEach((s, i) => {
-      const e = spawnEnemy(s.k, s.x, s.y, i * 0.1, { elite: Boolean(s.elite) });
+      const ep = clampToStageFloor(game.bgId, s.x, s.y, 12);
+      const e = spawnEnemy(s.k, ep.x, ep.y, i * 0.1, { elite: Boolean(s.elite) });
       e.eliteKey = `${game.stageIndex}:${index}:${i}`;
       e.face = s.x < game.player.x ? 1 : -1;
       // Spawn sigil: a gathering ring and cast-ring sheet under each rise slot.
@@ -2867,7 +2874,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const leftCard = pd && pd.choices && pd.choices[0] ? SKILLS[pd.choices[0].id] : null;
     const left = {
       side: 'left', slot: 0, type: 'boon', x: 178, y, r: 44, label: 'BOON',
-      sub: leftCard ? `${leftCard.kind === 'active' ? 'ACTIVE' : 'PASSIVE'} · ${leftCard.name.toUpperCase()}` : 'CHOOSE A MEMORY', color: PAL.petal2,
+      sub: leftCard ? `${leftCard.kind === 'active' ? 'ACTIVE' : 'PASSIVE'} · ${leftCard.name.toUpperCase()}` : 'CHOOSE A MEMORY', color: PAL.verm4,
     };
     const dual = game.stageIndex % 2 === 1 && pd && pd.choicesB && pd.choicesB.length;
     let right;
@@ -3355,7 +3362,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     startDialogue, finishDialogue,
     debug: {
       spawnEnemy, spawnBoss, startStage, castSkill, damageBoss, damageEnemy, killEnemy, dealHit, spawnProj, addZone, addTelegraph,
-      SKILL_IDS, newProgress, skillLvl, hasSkill, maxHpOf, styleRankIdx, MIRROR_UPGRADES, damagePlayer,
+      SKILL_IDS, newProgress, skillLvl, hasSkill, maxHpOf, styleRankIdx, MIRROR_UPGRADES, damagePlayer, clampToStageFloor, inStageFloor,
     },
   });
 

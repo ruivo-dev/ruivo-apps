@@ -3,6 +3,25 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.8.0 — Grounded (2026-12-27)
+
+- **Grounded actors (no more models on roofs)**: per-stage walkable floor
+  shapes (`STAGE_FLOORS` in art.js) for all three regions + bosses + hub;
+  `clampToStageFloor` / `inStageFloor` drive player/enemy clamps, wave
+  spawns and hub movement; five off-floor spawns remapped; QA asserts every
+  wave spawn sits on painted floor and roof points clamp inward.
+- **Gate staging rework**: full walk-in torii portals (upswept kasagi,
+  shimenawa/shide, hanging lanterns, stone plinths, portal shaft + motes,
+  light pool/ring, medallion, text-sized label plate), near highlight +
+  dwell ring + ENTER prompt.
+- **Route map**: three tinted act bands behind the nodes.
+- **Hub art**: redrawn Descent torii, ornate moon mirror, three-weapon
+  arsenal rack with current-blade glow, seated fox Kiku with bib/bell/tail/
+  ofuda; new 64×64 pixel-night-halo Kiku portrait (removed old raster);
+  title moon/lantern pulse + drifting mist; ending mended-mirror moon disc.
+- **QA 95/95**, 0 errors; `?noart` clean; footer `v6.8 · GROUNDED`;
+  docs `redesign-6.8.md`, architecture, standard, backlog KG-076.
+
 ## KAGAMI 6.7.0 — Hall (2026-12-27)
 
 - **Mirror Hall hub**: walkable full-screen inter-run hub (title ENTER HALL)

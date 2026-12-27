@@ -326,3 +326,20 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   clears state and hides Continue.
 - QA 95/95 (hub stations, weapons, ending reload/dismiss, gate Enter,
   tutorialDone persisted, 6.6 contracts).
+
+
+## 6.8 Grounded pass
+
+- **Rule 46 — actors stand on painted ground.** Every stage has an explicit
+  walkable shape; player, enemies, spawns and hub NPC/player are clamped to
+  it, so nobody can stand on roofs, stairs or buildings. QA checks all wave
+  spawns and a roof clamp.
+- **Rule 47 — gate/ending staging reads as a place.** Reward gates are full
+  torii portals with label plates sized to their dual-boon previews; act
+  bands label the route map; ending frames the keeper in a mended-mirror
+  moon disc.
+- **Rule 48 — hub art carries the same pixel weight as gameplay.** Stations
+  are specific props (moon mirror, 3-blade rack, fox shrine keeper) with
+  contact shadows and floor light; Kiku's portrait is a bespoke 64×64 pixel
+  night-halo fox.
+- QA 95/95 (all previous contracts + per-stage floor contract).

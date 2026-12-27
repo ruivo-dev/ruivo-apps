@@ -520,3 +520,22 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   dot skips mark/stagger multipliers; gate confirm commits; progress.
   tutorialDone persisted; title mirror sub shows clears.
 - **QA**: 95 checks.
+
+
+## 6.8 Grounded layer (per-stage floors, gate staging, hub art)
+
+- **Floors**: `art.js` exports `FLOOR_MAX`, mutable `FLOOR`, `STAGE_FLOORS`
+  (shrine/shrineBoss/bamboo/bambooBoss/sanctum/sanctumBoss), `setStageFloor`,
+  `inStageFloor`, `clampToStageFloor` (rect unions + ellipses). game.js calls
+  `setStageFloor(game.bgId)` in startStage/resume, sets hub/ending to
+  `sanctumBoss`, resets on title. `clampFloor`, wave `spawnEnemy` and hub
+  movement use it. Five wave spawn positions moved onto painted floor.
+- **Gates**: drawGates rewritten with detailed torii geometry, rope/shide,
+  lantern glows, portal shaft, reward medallion, dynamic label plate.
+- **Map**: drawMapOverlay draws 3 act bands before connectors.
+- **Hub art**: drawHub stations detailed (torii, standing mirror, 3-weapon
+  rack with weapon glow, seated fox Kiku + ofuda); kikuPortrait redrawn via
+  Pen; dialogue portrait draws 52×52 inside frame; removed
+  assets/kiku-portrait.png and its loader constant.
+- **Title/ending**: drawTitle pulse/mist; drawEnding mended-mirror disc.
+- **Version**: footer v6.8 · GROUNDED, ART_VERSION 68. QA 95 checks.

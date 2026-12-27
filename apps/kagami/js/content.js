@@ -14,10 +14,10 @@ export const REGIONS = [
     arenaTitle: 'COURT OF BELLS',
     waves: [
       [
-        { k: 'chochin', x: 79, y: 151 },
+        { k: 'chochin', x: 140, y: 126 },
         { k: 'sumi', x: 187, y: 276 },
         { k: 'sumi', x: 486, y: 291 },
-        { k: 'chochin', x: 569, y: 136 },
+        { k: 'chochin', x: 500, y: 124 },
         { k: 'chochin', x: 316, y: 111 },
       ],
       [
@@ -54,7 +54,7 @@ export const REGIONS = [
       [
         { k: 'sumi', x: 154, y: 301 },
         { k: 'sumi', x: 492, y: 310 },
-        { k: 'sumi', x: 579, y: 215 },
+        { k: 'sumi', x: 566, y: 215 },
         { k: 'koi', x: 331, y: 109 },
         { k: 'chochin', x: 75, y: 131, elite: true },
         { k: 'oni', x: 520, y: 266 },
@@ -77,7 +77,7 @@ export const REGIONS = [
       [
         { k: 'koi', x: 164, y: 136 },
         { k: 'koi', x: 483, y: 122, elite: true },
-        { k: 'kasa', x: 108, y: 248 },
+        { k: 'kasa', x: 124, y: 248 },
         { k: 'oni', x: 522, y: 252 },
         { k: 'sumi', x: 234, y: 305 },
         { k: 'sumi', x: 418, y: 305 },
@@ -85,7 +85,7 @@ export const REGIONS = [
       [
         { k: 'oni', x: 120, y: 262, elite: true },
         { k: 'chochin', x: 327, y: 117 },
-        { k: 'chochin', x: 579, y: 165 },
+        { k: 'chochin', x: 518, y: 176 },
         { k: 'kasa', x: 231, y: 190 },
         { k: 'koi', x: 401, y: 131 },
       ],
