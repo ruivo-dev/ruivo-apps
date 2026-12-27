@@ -8,7 +8,7 @@ import { generateStage, mulberry32, wardsLeft, PEG_R, bossPhaseFor } from "../ap
 import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall, updraft, UPDRAFT } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES, byId } from "../apps/cometfall/upgrades.js";
-import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust, unlockWorld, cycleWorld } from "../apps/cometfall/meta.js";
+import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust, unlockWorld, cycleWorld, PERK_TOTAL_COST, DAILY_RULES, dailyRuleFor } from "../apps/cometfall/meta.js";
 import { WORLDS, STAGES_PER_WORLD, worldForStage, stageStep, isWorldBoss, headStartPicks } from "../apps/cometfall/worlds.js";
 import { BOUNTIES, COMBO_TIERS, SLOT_SYMBOLS, comboTier, rollSlot, slotPayText, slotDud, jackpotBase } from "../apps/cometfall/rewards.js";
 import { ACHIEVEMENTS, unlock, cycleSkin } from "../apps/cometfall/unlocks.js";
@@ -357,7 +357,7 @@ test("souvenirs unlock once, grant their skin and survive the save", () => {
   assert.ok(save.skins.unlocked.includes("rose"));
   assert.equal(cycleSkin(save).id, "rose");
   assert.equal(save.skins.selected, "rose");
-  assert.equal(ACHIEVEMENTS.length, 6);
+  assert.equal(ACHIEVEMENTS.length, 12);
 
   // Hostile or stale save data falls back to Ember and known ids only.
   const store = new Map();
@@ -395,6 +395,36 @@ test("lucky clovers appear from stage 3 and never displace wards", () => {
     assert.ok(s.wards.length > 0, `stage ${stage} wards`);
     if (stage % 5 !== 0) assert.equal(s.wards.length, Math.min(5, 2 + Math.floor(stage / 4)), `stage ${stage} ward count`);
   }
+});
+
+test("meta perks, daily rules and house rules stay deterministic and safe", () => {
+  assert.ok(PERK_TOTAL_COST >= 600 && PERK_TOTAL_COST <= 1000, `shop total ${PERK_TOTAL_COST}`);
+  assert.equal(dailyRuleFor("2026-12-27").id, dailyRuleFor("2026-12-27").id);
+  const seen = new Set();
+  for (let day = 1; day <= 31; day += 1) seen.add(dailyRuleFor(`2026-12-${String(day).padStart(2, "0")}`).id);
+  assert.equal(seen.size, DAILY_RULES.length, "all daily rules rotate through a month");
+  const mods = baseMods({ gate: 2, boost: 2, spark: 2 });
+  assert.equal(mods.gateBonus, 2);
+  assert.ok(Math.abs(mods.jackpotGain - 1.16) < 1e-9);
+  assert.equal(mods.feverAt, 2);
+
+  const store = new Map();
+  store.getItem = () => JSON.stringify({
+    houseRules: 9, houseUnlocked: 2,
+    daily: { history: [{ date: "2026-12-26", score: 1200 }, { date: "bad", score: 5 }, { date: "2026-12-27", score: 3400 }] },
+  });
+  const loaded = loadSave(store);
+  assert.equal(loaded.houseUnlocked, 2);
+  assert.equal(loaded.houseRules, 2);
+  assert.equal(loaded.daily.history.length, 2);
+  assert.equal(loaded.daily.history[1].score, 3400);
+
+  const save = freshSave();
+  bankRun(save, { score: 500, stage: 1, daily: true, dailyDate: "2026-12-26", dust: 0 });
+  bankRun(save, { score: 900, stage: 1, daily: true, dailyDate: "2026-12-27", dust: 0 });
+  bankRun(save, { score: 300, stage: 1, daily: true, dailyDate: "2026-12-27", dust: 0 });
+  assert.equal(save.daily.history.length, 2);
+  assert.equal(save.daily.history[1].score, 900, "same-day daily keeps its best");
 });
 
 test("daily streaks count consecutive days and reset on a gap", () => {

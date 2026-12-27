@@ -150,7 +150,8 @@ export function generateStage(index, rng, options = {}) {
   const rand = rng ?? mulberry32(stage * 7919);
   const boss = isWorldBoss(stage);
   const lap = Math.floor((stage - 1) / 30);
-  const late = Math.max(0, Math.floor((stage - 13) / 2)) + Math.max(0, Math.floor((stage - 21) / 3));
+  const houseRules = Math.max(0, Math.min(3, options.houseRules ?? 0));
+  const late = Math.max(0, Math.floor((stage - 13) / 2)) + Math.max(0, Math.floor((stage - 21) / 3)) + houseRules;
   const pattern = PATTERNS[(stage + Math.floor(rand() * PATTERNS.length)) % PATTERNS.length];
   const candidates = pattern(rand, stage);
 

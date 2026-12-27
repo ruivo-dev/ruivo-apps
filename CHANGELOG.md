@@ -661,6 +661,18 @@ exploits and loop bugs.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.32.0 — 2026-12-27
+
+- Phase 4: meta, Daily and world picker. Chip Cage now has 8 perks and a
+  642-chip track (House Credit, High Limit, House Cut, Short Fuse + raised
+  caps); 12 inline-read souvenirs with skin swatches and 8 skins.
+- House Rules tier after clearing the World 6 boss (+tier ward/boss HP,
+  +25% chips per tier); Daily gets a deterministic daily rule, 7-day
+  calendar, title summary and rule-named share line; world button opens an
+  explicit chooser sheet with lock/boost info.
+- 26 logic checks; progress/desktop/mobile/daily/gate/win/reroll/boss QA
+  all pass; desktop/phone screenshots reviewed.
+
 ## Abyssfall 0.31.0 — 2026-12-27
 
 - Phase 3: draft clarity and build depth. Reroll excludes the previous hand,

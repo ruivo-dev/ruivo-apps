@@ -16,9 +16,9 @@ export const PERKS = [
     id: "core",
     icon: "☄",
     name: "Front Money",
-    desc: "Start every run with +1 extra pearl per level.",
+    desc: "Start every run with +1 extra pearl per level (capped at 9).",
     summary: (level) => `+${level} pearl${level === 1 ? "" : "s"} at run start`,
-    max: 3,
+    max: 5,
     cost: (level) => 6 + level * 5,
   },
   {
@@ -27,7 +27,7 @@ export const PERKS = [
     name: "Steady Hand",
     desc: "+1 updraft charge each stage per level.",
     summary: (level) => `+${level} updraft${level === 1 ? "" : "s"} each stage`,
-    max: 3,
+    max: 4,
     cost: (level) => 5 + level * 4,
   },
   {
@@ -36,7 +36,7 @@ export const PERKS = [
     name: "Sharp Eye",
     desc: "+6% score from every peg per level.",
     summary: (level) => `+${level * 6}% peg score`,
-    max: 5,
+    max: 8,
     cost: (level) => 4 + level * 3,
   },
   {
@@ -45,10 +45,68 @@ export const PERKS = [
     name: "Twin Pearl",
     desc: "+8% chance a drop splits into two pearls per level.",
     summary: (level) => `${level * 8}% split chance`,
-    max: 3,
+    max: 5,
     cost: (level) => 9 + level * 6,
   },
+  {
+    id: "gate",
+    icon: "▣",
+    name: "House Credit",
+    desc: "+1 gate refund each table per level.",
+    summary: (level) => `+${level} gate refund${level === 1 ? "" : "s"} each table`,
+    max: 3,
+    cost: (level) => 12 + level * 8,
+  },
+  {
+    id: "boost",
+    icon: "★",
+    name: "High Limit",
+    desc: "+8% jackpot charge per level.",
+    summary: (level) => `+${level * 8}% jackpot charge`,
+    max: 4,
+    cost: (level) => 10 + level * 8,
+  },
+  {
+    id: "broker",
+    icon: "◈",
+    name: "House Cut",
+    desc: "+8% chips banked per level.",
+    summary: (level) => `+${level * 8}% chips banked`,
+    max: 3,
+    cost: (level) => 18 + level * 10,
+  },
+  {
+    id: "spark",
+    icon: "✹",
+    name: "Short Fuse",
+    desc: "Fever starts one multiplier step earlier per level.",
+    summary: (level) => `Fever at ×${3 - 0.5 * level}`,
+    max: 2,
+    cost: (level) => 25 + level * 15,
+  },
 ];
+
+export const DAILY_RULES = [
+  { id: "hot", name: "Hot Table", desc: "Jackpot charges 50% faster" },
+  { id: "pockets", name: "Deep Pockets", desc: "Start with 7 pearls" },
+  { id: "triple", name: "Triple Threat", desc: "Slot triples pay 5×" },
+  { id: "dice", name: "Loaded Dice", desc: "+1 updraft each table" },
+  { id: "fuse", name: "Short Fuse", desc: "Fever starts at ×2.5" },
+];
+
+/** Same Daily rule for everyone on a given YYYY-MM-DD key. */
+export function dailyRuleFor(dateKey) {
+  let h = 2166136261;
+  const text = `daily-rule:${dateKey ?? ""}`;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return DAILY_RULES[(h >>> 0) % DAILY_RULES.length];
+}
+
+/** Total Chip Cage cost for all perks (used by balance/QA checks). */
+export const PERK_TOTAL_COST = PERKS.reduce((sum, perk) => sum + Array.from({ length: perk.max }, (_, i) => perk.cost(i)).reduce((a, b) => a + b, 0), 0);
 
 const DEFAULTS = {
   bestScore: 0,
@@ -58,9 +116,11 @@ const DEFAULTS = {
   runs: 0,
   world: 1,
   worldUnlocked: 1,
-  perks: { core: 0, tilt: 0, lens: 0, twin: 0 },
+  houseRules: 0,
+  houseUnlocked: 0,
+  perks: { core: 0, tilt: 0, lens: 0, twin: 0, gate: 0, boost: 0, broker: 0, spark: 0 },
   settings: { muted: false, reduceMotion: false, bloom: true, pixel: true },
-  daily: { date: null, best: 0, streak: 0, last: null },
+  daily: { date: null, best: 0, streak: 0, last: null, history: [] },
   skins: { unlocked: ["ember"], selected: "ember" },
   achievements: {},
 };
@@ -81,6 +141,8 @@ function sanitize(raw) {
   // starting area and can never point past what is unlocked.
   save.worldUnlocked = Math.max(1, Math.min(WORLDS.length, Math.floor(num(raw.worldUnlocked, 1))));
   save.world = Math.max(1, Math.min(save.worldUnlocked, Math.floor(num(raw.world, 1))));
+  save.houseUnlocked = Math.max(0, Math.min(3, Math.floor(num(raw.houseUnlocked, 0))));
+  save.houseRules = Math.max(0, Math.min(save.houseUnlocked, Math.floor(num(raw.houseRules, 0))));
   for (const perk of PERKS) {
     const level = Math.floor(num(raw.perks?.[perk.id], 0));
     save.perks[perk.id] = Math.max(0, Math.min(perk.max, level));
@@ -93,6 +155,13 @@ function sanitize(raw) {
   if (typeof raw.daily?.last === "string") save.daily.last = raw.daily.last;
   save.daily.best = Math.max(0, num(raw.daily?.best, 0));
   save.daily.streak = Math.max(0, Math.floor(num(raw.daily?.streak, 0)));
+  if (Array.isArray(raw.daily?.history)) {
+    save.daily.history = raw.daily.history
+      .filter((e) => e && typeof e.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.date))
+      .map((e) => ({ date: e.date, score: Math.max(0, num(e.score, 0)) }))
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-7);
+  }
 
   // Souvenirs: only known ids survive, Ember is always available and the
   // selected skin must be one that is actually unlocked.
@@ -176,6 +245,11 @@ export function bankRun(save, run) {
     } else {
       save.daily.best = Math.max(save.daily.best, score);
     }
+    const history = Array.isArray(save.daily.history) ? save.daily.history : [];
+    const existing = history.find((e) => e.date === key);
+    if (existing) existing.score = Math.max(existing.score, score);
+    else history.push({ date: key, score });
+    save.daily.history = history.sort((a, b) => a.date.localeCompare(b.date)).slice(-7);
   }
   return { dust, record };
 }
