@@ -2,7 +2,7 @@
 // draft cards, menus, title and ending. Pure drawing; reads game state only.
 
 import {
-  W, H, PAL, clamp, lerp, TAU, drawText, textWidth, wrapLines, rng32,
+  W, H, PAL, PAL_LIST, clamp, lerp, TAU, drawText, textWidth, wrapLines, rng32,
 } from './core.js';
 import { getBackground, hasGeneratedBackground, Pen, FLOOR } from './art.js';
 import { getSprites, getDissolve } from './sprites.js';
@@ -88,6 +88,23 @@ function panel(ctx, x, y, w, h, opts = {}) {
 // with smoothing to its final size and then drawn 1:1 (flip is a whole-pixel
 // mirror), so the silhouette stays stable.
 const scaledCache = new WeakMap();
+const palRGB = PAL_LIST.map((hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]);
+const nearestPal = new Map();
+function crispPalette(r, g, b) {
+  const key = (r << 16) | (g << 8) | b;
+  let hit = nearestPal.get(key);
+  if (hit) return hit;
+  let best = 0, bd = 1e9;
+  for (let i = 0; i < palRGB.length; i++) {
+    const p = palRGB[i];
+    const dr = r - p[0], dg = g - p[1], db = b - p[2];
+    const d = dr * dr * 0.3 + dg * dg * 0.59 + db * db * 0.11;
+    if (d < bd) { bd = d; best = i; }
+  }
+  hit = palRGB[best];
+  nearestPal.set(key, hit);
+  return hit;
+}
 function scaledEntry(canvas, ax, ay, scale) {
   let byScale = scaledCache.get(canvas);
   if (!byScale) { byScale = new Map(); scaledCache.set(canvas, byScale); }
@@ -100,6 +117,19 @@ function scaledEntry(canvas, ax, ay, scale) {
     const g = cv.getContext('2d');
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
     g.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, sw, sh);
+    // Re-crisp the baked frame to the 56-colour palette grid: hard alpha edge +
+    // nearest-palette pixel fill, so actors match the plate pixel density and
+    // never carry 1px semi-transparent fringes.
+    try {
+      const img = g.getImageData(0, 0, sw, sh);
+      const d = img.data;
+      const post = (v) => (v < 8 ? 0 : v > 247 ? 255 : ((v >> 3) << 3) + 4);
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 120) { d[i + 3] = 0; continue; }
+        d[i] = post(d[i]); d[i + 1] = post(d[i + 1]); d[i + 2] = post(d[i + 2]); d[i + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+    } catch (err) { /* canvas readback blocked: keep smoothed bake */ }
     e = { canvas: cv, ax: Math.round(ax * sw / canvas.width), ay: Math.round(ay * sh / canvas.height) };
     byScale.set(key, e);
   }
@@ -136,10 +166,11 @@ function drawSprite(ctx, spr, x, y, opts = {}) {
 }
 
 function drawShadow(ctx, x, y, rx, ry, alpha = 0.4) {
-  // Crisp scanline pixel shadow in two bands (no anti-aliased ellipse): soft
-  // outer pool offset from a top-left key light plus a denser core at the feet.
-  fillEllipseCrisp(ctx, x + 2, y + 2, rx * 1.18, ry * 1.15, `rgba(6,9,20,${(alpha * 0.62).toFixed(3)})`);
-  fillEllipseCrisp(ctx, x, y + 1, rx * 0.82, ry * 0.8, `rgba(6,9,20,${Math.min(0.85, alpha * 1.25).toFixed(3)})`);
+  // Three-band crisp pixel shadow: soft outer pool, mid body, and a dense
+  // contact-occlusion core directly under the feet.
+  fillEllipseCrisp(ctx, x + 2, y + 2, rx * 1.18, ry * 1.15, `rgba(6,9,20,${(alpha * 0.55).toFixed(3)})`);
+  fillEllipseCrisp(ctx, x, y + 1, rx * 0.82, ry * 0.8, `rgba(6,9,20,${Math.min(0.8, alpha * 1.15).toFixed(3)})`);
+  fillEllipseCrisp(ctx, x, y + 1, rx * 0.5, ry * 0.46, `rgba(4,7,14,${Math.min(0.9, alpha * 1.5).toFixed(3)})`);
 }
 
 function h2(x, y) {
@@ -676,7 +707,7 @@ function actorSortKey(o) { return o.y; }
 // Top-down scale ladder: the hero is ~64 px tall on a 360 px stage so the court
 // has room for movement, tells and VFX. Ratios stay consistent with hitboxes.
 const ACTOR_SCALE = { hero: 0.62, sumi: 1.12, chochin: 0.82, kasa: 0.72, koi: 0.95, oni: 0.66 };
-const BOSS_SCALE = { bell_widow: 0.84, ink_crane: 0.80, mirror_thief: 0.76 };
+const BOSS_SCALE = { bell_widow: 0.90, ink_crane: 0.86, mirror_thief: 1.02 };
 function enemyScale(kind) { return ACTOR_SCALE[kind] || 0.62; }
 function bossScale(id) { return BOSS_SCALE[id] || 0.64; }
 
@@ -835,7 +866,7 @@ export const HINA_HOLDS = {
   light2: [0.012, 0.014, 0.019, 0.060, 0.028, 0.022, 0.015],
   light3: [0.018, 0.018, 0.024, 0.045, 0.045, 0.040, 0.035, 0.020, 0.015],
   heavy: [0.020, 0.030, 0.035, 0.025, 0.055, 0.055, 0.045, 0.032, 0.025, 0.018],
-  cleave: [0.030, 0.045, 0.035, 0.060, 0.060, 0.045, 0.040, 0.032, 0.022, 0.016, 0.015],
+  cleave: [0.035, 0.050, 0.045, 0.050, 0.050, 0.045, 0.040, 0.032, 0.022, 0.016, 0.015],
   dashatk: [0.012, 0.013, 0.105, 0.045, 0.035, 0.030],
 };
 
@@ -893,7 +924,7 @@ function pickPlayerFrame(p, time, game) {
       if (n <= 1) return fr[0];
       if (p.parryT < 0.02) return fr[0];
       const eye = clamp(Number(((game.progress && game.progress.meta && game.progress.meta.parry) || 0)), 0, 2);
-      const parryHi = 0.16 + 0.02 * eye;
+      const parryHi = 0.14 + 0.02 * eye;
       if (p.parryT < parryHi || p.parrySuccessT > 0) {
         if (n === 3) return fr[1];
         const k = clamp((p.parryT - 0.05) / Math.max(0.05, parryHi - 0.05), 0, 0.999);
@@ -983,7 +1014,7 @@ function drawPlayer(ctx, p, game, time) {
   if (p.state === 'parry') {
     const a0 = Math.atan2(p.aimY, p.aimX);
     const eye = clamp(Number(((game.progress && game.progress.meta && game.progress.meta.parry) || 0)), 0, 2);
-    const parryHi = 0.16 + 0.02 * eye;
+    const parryHi = 0.14 + 0.02 * eye;
     const inWindow = p.parryT >= 0 && p.parryT <= parryHi;
     if (inWindow) {
       const col = p.parrySuccessT > 0 ? PAL.amber4 : PAL.steel4;
@@ -1117,7 +1148,18 @@ function drawBoss(ctx, b, game, time) {
       } else drawSprite(ctx, set.idle[0], b.x, b.y, { flip: b.face < 0, tint: set.idle[0].warm, tintAlpha: 0.6, scale: bsc });
       return;
     }
-    drawShadow(ctx, b.x, b.y + 1, def.shadow, def.shadow * 0.4, 0.4);
+    drawShadow(ctx, b.x, b.y + 1, def.shadow * 1.1, def.shadow * 0.42, 0.46);
+    fillEllipseCrisp(ctx, b.x, b.y + 2, 46, 16, 'rgba(233,245,252,0.13)');
+    fillEllipseCrisp(ctx, b.x, b.y + 2, 28, 10, 'rgba(233,245,252,0.12)');
+    // Mirror halo behind the boss: a crisp broken ring with orbiting shards.
+    const hk = time * 0.7;
+    for (let i = 0; i < 8; i++) {
+      const a = hk + (i / 8) * TAU;
+      const rx = b.x + Math.cos(a) * 42, ry = b.y - 54 + Math.sin(a) * 15;
+      ctx.fillStyle = i % 2 ? PAL.steel3 : PAL.steel2;
+      ctx.fillRect(Math.round(rx) - 2, Math.round(ry) - 1, 4, 2);
+      ctx.fillRect(Math.round(rx) - 1, Math.round(ry) - 3, 2, 6);
+    }
     const blink = b.invuln > 0 && Math.floor(time * 24) % 2 === 0;
     const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
     const tintA = b.hitFlash > 0 ? Math.min(0.42, b.hitFlash * 6) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
@@ -1216,9 +1258,9 @@ function drawHud(ctx, game) {
   const p = game.player;
   if (!p) return;
   // Top-left: petals + Moonrise bar only (room/wave info moved to map & gates).
-  const petalStep = p.maxHp > 10 ? Math.max(10, Math.floor(126 / p.maxHp)) : 15;
-  const petalW = 14 + p.maxHp * petalStep + 4;
-  const hudW = Math.min(172, Math.max(158, petalW + 12));
+  const petalStep = p.maxHp > 10 ? 12 : 15;
+  const petalW = 14 + Math.max(0, p.maxHp - 1) * petalStep + 12;
+  const hudW = Math.min(164, Math.max(154, petalW + 4));
   inkPlate(ctx, 6, 4, hudW, 38, PAL.verm3);
   for (let i = 0; i < p.maxHp; i++) {
     const filled = i < p.hp;
@@ -1248,7 +1290,7 @@ function drawHud(ctx, game) {
     drawText(ctx, 'MOONRISE', bx + bw + 8, by - 3, { size: 1, color: PAL.petal4, shadow: PAL.ink0 });
   }
 
-  // Compact style chip (top-right).
+  // Compact style chip (top-right): rank block + word + bar.
   {
     const score = p.style || 0;
     let ri = 0;
@@ -1256,25 +1298,26 @@ function drawHud(ctx, game) {
     const cur = STYLE_RANKS[ri], next = STYLE_RANKS[ri + 1];
     const rcol = cur.color;
     const up = p.styleRankUp > 0;
-    const rx = W - 16, ry = 7;
-    inkPlate(ctx, W - 92, 4, 86, 38, PAL.amber3);
+    const px0 = W - 104, py0 = 4, pw0 = 98, ph0 = 38;
+    inkPlate(ctx, px0, py0, pw0, ph0, PAL.amber3);
     ctx.fillStyle = 'rgba(8,13,26,0.78)';
-    ctx.fillRect(rx - 28, ry, 28, 24);
+    ctx.fillRect(px0 + 6, py0 + 5, 26, 24);
     if (up) {
       const fl = 0.55 + 0.45 * Math.sin(p.styleRankUp * 26);
       ctx.fillStyle = rcol;
-      ctx.globalAlpha = fl; ctx.fillRect(rx - 30, ry - 2, 32, 28); ctx.globalAlpha = 1;
-      ctx.fillStyle = 'rgba(8,13,26,0.82)'; ctx.fillRect(rx - 28, ry, 28, 24);
+      ctx.globalAlpha = fl; ctx.fillRect(px0 + 5, py0 + 4, 28, 26); ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(8,13,26,0.82)'; ctx.fillRect(px0 + 6, py0 + 5, 26, 24);
     }
     ctx.fillStyle = rcol;
-    ctx.fillRect(rx - 28, ry + 23, 28, 2);
-    drawText(ctx, cur.name, rx - 14, ry + 5, { size: 2, color: rcol, shadow: PAL.ink0, align: 'center' });
-    const bw2 = 54, bx0 = rx - bw2, by0 = ry + 27;
-    ctx.fillStyle = 'rgba(8,13,26,0.75)';
-    ctx.fillRect(bx0 - 1, by0 - 1, bw2 + 2, 4);
-    ctx.fillStyle = PAL.night3; ctx.fillRect(bx0, by0, bw2, 2);
+    ctx.fillRect(px0 + 6, py0 + 28, 26, 2);
+    drawText(ctx, cur.name, px0 + 19, py0 + 9, { size: 2, color: rcol, shadow: PAL.ink0, align: 'center' });
+    drawText(ctx, cur.word, px0 + 38, py0 + 8, { size: 1, color: rcol, shadow: PAL.ink0 });
+    // progress bar under word
+    const bw2 = 52, bx0 = px0 + 38, by0 = py0 + 26;
+    ctx.fillStyle = PAL.night3; ctx.fillRect(bx0, by0, bw2, 3);
     const frac = next ? clamp((score - cur.min) / (next.min - cur.min), 0, 1) : 1;
-    ctx.fillStyle = rcol; ctx.fillRect(bx0, by0, Math.round(bw2 * frac), 2);
+    ctx.fillStyle = rcol; ctx.fillRect(bx0, by0, Math.round(bw2 * frac), 3);
+    ctx.fillStyle = 'rgba(255,248,236,0.75)'; ctx.fillRect(bx0, by0, Math.round(bw2 * frac), 1);
   }
 
   // Bottom-left: basic Cast + Form stance kit.
@@ -1282,7 +1325,7 @@ function drawHud(ctx, game) {
     const castX = 12, castY = 298, cw = 30;
     ctx.fillStyle = 'rgba(8,13,26,0.82)';
     ctx.fillRect(castX - 2, castY - 2, cw + 4, cw + 4);
-    ctx.fillStyle = p.castCd > 0 ? PAL.steel1 : (p.form === 'ink' ? PAL.fox3 : PAL.petal3);
+    ctx.fillStyle = p.castCd > 0 ? PAL.steel0 : PAL.amber2;
     ctx.fillRect(castX - 2, castY - 2, cw + 4, 1); ctx.fillRect(castX - 2, castY + cw + 1, cw + 4, 1);
     ctx.fillRect(castX - 2, castY - 2, 1, cw + 4); ctx.fillRect(castX + cw + 1, castY - 2, 1, cw + 4);
     // Crescent talisman glyph
@@ -1305,7 +1348,7 @@ function drawHud(ctx, game) {
     const ink = p.form === 'ink';
     ctx.fillStyle = 'rgba(8,13,26,0.82)';
     ctx.fillRect(sx - 2, sy - 2, sw + 4, sh + 4);
-    ctx.fillStyle = ink ? PAL.fox2 : PAL.petal1;
+    ctx.fillStyle = ink ? PAL.fox1 : PAL.petal1;
     ctx.fillRect(sx - 2, sy - 2, sw + 4, 1); ctx.fillRect(sx - 2, sy + sh + 1, sw + 4, 1);
     ctx.fillRect(sx - 2, sy - 2, 1, sh + 4); ctx.fillRect(sx + sw + 1, sy - 2, 1, sh + 4);
     drawText(ctx, ink ? 'INK' : 'SAKURA', sx + 16, sy + 6, { size: 1, color: ink ? PAL.fox3 : PAL.petal3, shadow: PAL.ink0 });
@@ -1344,6 +1387,32 @@ function drawHud(ctx, game) {
     ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 3, y - 5, 11, 10);
     ctx.fillStyle = PAL.night3; ctx.fillRect(x - 2, y - 4, 9, 8);
     drawText(ctx, String(i + 1), x + 2, y - 3, { size: 1, color: PAL.amber3, align: 'center' });
+  }
+
+  // Clear banner (backed so it never floats over busy cobble)
+  if (game.clearPhase === 'gates') {
+    const pulse = 0.82 + 0.18 * Math.sin(game.clock * 4);
+    inkPlate(ctx, W / 2 - 92, 198, 184, 22, PAL.amber3);
+    drawText(ctx, 'CHAMBER CLEAR  ·  CHOOSE A GATE', W / 2, 204, { size: 1, color: PAL.amber4, shadow: PAL.ink0, align: 'center', alpha: pulse });
+  }
+
+  // First-run onboarding prompts (small, floor-safe plate near bottom center)
+  if (game.stageIndex === 0 && game.tutorialT > 0 && !game.stageIntro) {
+    const msg = game.tutorialT > 9 ? 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE'
+      : game.tutorialT > 5 ? 'Q CAST · SPACE DASH · L PARRY'
+      : 'F FORM SWAP · M MAP · WALK INTO GATES';
+    const tw = textWidth(msg, 1) + 20;
+    inkPlate(ctx, Math.round(W / 2 - tw / 2), 333, tw, 18, PAL.steel2);
+    drawText(ctx, msg, W / 2, 338, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
+  }
+
+  if (game.toast && game.toast.t > 0) {
+    const a = clamp(game.toast.t / 0.4, 0, 1);
+    const tw = textWidth(game.toast.text, 1) + 22;
+    ctx.save(); ctx.globalAlpha = a;
+    inkPlate(ctx, Math.round(W / 2 - tw / 2), 307, tw, 20, PAL.amber3);
+    drawText(ctx, game.toast.text, W / 2, 313, { size: 1, color: game.toast.color || PAL.amber4, shadow: PAL.ink0, align: 'center' });
+    ctx.restore();
   }
 
   // Boss bar
@@ -1413,52 +1482,52 @@ function drawDialogue(ctx, game) {
   const line = d.lines[d.i];
   ctx.fillStyle = 'rgba(7,10,20,0.45)';
   ctx.fillRect(0, 0, W, H);
-  const x = 64, y = 232, w = 512, h = 104;
+  const x = 86, y = 248, w = 468, h = 84;
   panel(ctx, x, y, w, h, { fill: 'rgba(10,18,32,0.96)', border: PAL.amber2 });
-  // Name plate
-  const nw = textWidth(line.who, 1) + 18;
-  ctx.fillStyle = PAL.verm2; ctx.fillRect(x + 14, y - 9, nw, 15);
-  ctx.fillStyle = PAL.verm3; ctx.fillRect(x + 14, y - 9, nw, 1);
-  ctx.fillStyle = PAL.verm0; ctx.fillRect(x + 14, y + 5, nw, 1);
-  drawText(ctx, line.who, x + 23, y - 5, { size: 1, color: PAL.paper });
+  // Name plate tucked inside the panel
+  const nw = textWidth(line.who, 1) + 14;
+  ctx.fillStyle = PAL.verm2; ctx.fillRect(x + 10, y + 7, nw, 13);
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(x + 10, y + 7, nw, 1);
+  ctx.fillStyle = PAL.verm0; ctx.fillRect(x + 10, y + 19, nw, 1);
+  drawText(ctx, line.who, x + 18, y + 10, { size: 1, color: PAL.paper });
 
-  // Portrait 76x78
-  const px = x + 14, py = y + 14, pw = 76, ph = 78;
+  // Portrait 64x64
+  const px = x + 10, py = y + 24, pw = 60, ph = 54;
   ctx.fillStyle = PAL.ink0; ctx.fillRect(px, py, pw, ph);
   ctx.fillStyle = PAL.night2; ctx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
   ctx.save();
   ctx.beginPath(); ctx.rect(px + 1, py + 1, pw - 2, ph - 2); ctx.clip();
   if (line.mark === 'fox') {
-    ctx.drawImage(kikuPortrait(), px + 6, py + 6, 64, 64);
+    ctx.drawImage(kikuPortrait(), px, py - 4, 56, 56);
   } else if (line.mark === 'thief') {
-    drawSprite(ctx, sprites().spr.thief_idle, px + 40, py + 112, { scale: 1, flip: false });
+    drawSprite(ctx, sprites().spr.thief_idle, px + 30, py + 94, { scale: 1, flip: false });
   } else {
-    drawSprite(ctx, sprites().spr.hina_sakura_idle, px + 38, py + 112, { flip: false });
+    drawSprite(ctx, sprites().spr.hina_sakura_idle, px + 30, py + 94, { flip: false });
   }
   ctx.restore();
   ctx.fillStyle = PAL.amber1; ctx.fillRect(px, py, pw, 1); ctx.fillRect(px, py + ph - 1, pw, 1); ctx.fillRect(px, py, 1, ph); ctx.fillRect(px + pw - 1, py, 1, ph);
 
   // Text with typewriter
   const shown = line.text.slice(0, Math.floor(d.chars));
-  const lines = wrapLines(line.text, w - 112, 1);
-  const vis = wrapLines(shown, w - 112, 1);
-  let ly = y + 18;
-  const tx = x + 102;
+  const lines = wrapLines(line.text, w - 96, 1);
+  const vis = wrapLines(shown, w - 96, 1);
+  let ly = y + 28;
+  const tx = x + 82;
   for (let i = 0; i < lines.length; i++) {
     if (i < vis.length) drawText(ctx, vis[i], tx, ly, { size: 1, color: PAL.paper, shadow: PAL.ink0 });
     ly += 12;
   }
   const done = d.chars >= line.text.length;
-  ctx.fillStyle = PAL.night3; ctx.fillRect(x + 98, y + 10, 1, h - 20);
+  ctx.fillStyle = PAL.night3; ctx.fillRect(x + 78, y + 24, 1, h - 34);
   if (done) {
     const blink = Math.floor(game.clock * 3) % 2 === 0;
-    drawText(ctx, d.i + 1 < d.lines.length ? 'ENTER' : 'ENTER', x + w - 52, y + h - 14, { size: 1, color: blink ? PAL.amber3 : PAL.amber1 });
+    drawText(ctx, 'ENTER', x + w - 96, y + h - 13, { size: 1, color: blink ? PAL.amber3 : PAL.amber1 });
   }
-  drawText(ctx, 'ESC SKIP', x + w - 14, y + h - 14, { size: 1, color: PAL.steel1, align: 'right' });
+  drawText(ctx, 'ESC SKIP', x + w - 12, y + h - 13, { size: 1, color: PAL.steel1, align: 'right' });
   // Progress dots
   for (let i = 0; i < d.lines.length; i++) {
     ctx.fillStyle = i === d.i ? PAL.amber3 : i < d.i ? PAL.steel1 : PAL.night3;
-    ctx.fillRect(tx + i * 8, y + h - 11, 4, 4);
+    ctx.fillRect(tx + i * 8, y + h - 10, 4, 4);
   }
 }
 
@@ -1472,7 +1541,7 @@ function drawDraft(ctx, game) {
   ctx.fillRect(0, 62, W, 232);
   const isBoss = game.kind === 'boss';
   drawText(ctx, 'BOON OF THE MIRROR', W / 2, 28, { size: 2, color: PAL.paper, shadow: PAL.ink0, align: 'center' });
-  drawText(ctx, isBoss ? 'THE SHRINE REMEMBERS · ONE PICK STAYS WITH YOU' : 'CHOOSE A MEMORY · ONE PICK STAYS WITH YOU', W / 2, 50, { size: 1, color: PAL.amber3, align: 'center' });
+  drawText(ctx, isBoss ? 'THE GUARDIAN FALLS · ONE PICK STAYS WITH YOU' : 'CHOOSE A MEMORY · ONE PICK STAYS WITH YOU', W / 2, 50, { size: 1, color: PAL.amber3, align: 'center' });
 
   const cw = 160, ch = 204, gap = 18;
   const n = d.choices.length;
@@ -1562,7 +1631,7 @@ function drawDraft(ctx, game) {
 function drawPause(ctx, game) {
   ctx.fillStyle = 'rgba(7,10,20,0.74)';
   ctx.fillRect(0, 0, W, H);
-  const px = 170, py = 62, pw = 300, ph = 226;
+  const px = 150, py = 52, pw = 340, ph = 254;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.97)' });
   drawText(ctx, 'PAUSED', W / 2, py + 20, { size: 2, color: PAL.paper, align: 'center', shadow: PAL.ink0 });
   ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 36, py + 42, 72, 2);
@@ -1578,7 +1647,9 @@ function drawPause(ctx, game) {
       drawText(ctx, items[i], px + 44, y, { size: 2, color: PAL.steel2 });
     }
   }
-  drawText(ctx, 'ENTER SELECT  ·  ESC RESUME', W / 2, py + ph - 22, { size: 1, color: PAL.steel1, align: 'center' });
+  drawText(ctx, 'J ATTACK · K SPECIAL/CLEAVE · Q CAST · L PARRY', W / 2, py + ph - 48, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'SPACE DASH · F FORM · 1-3 ARTS · M ROUTE MAP', W / 2, py + ph - 36, { size: 1, color: PAL.steel2, align: 'center' });
+  drawText(ctx, 'ENTER SELECT  ·  ESC RESUME', W / 2, py + ph - 18, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
 function drawSettings(ctx, game) {
@@ -1614,38 +1685,38 @@ function drawSettings(ctx, game) {
 
 function drawMirror(ctx, game) {
   const meta = (game.progress && game.progress.meta) || { moon: 0, vit: 0, parry: 0, hand: 0 };
-  ctx.fillStyle = 'rgba(7,10,20,0.78)';
+  ctx.fillStyle = 'rgba(7,10,20,0.86)';
   ctx.fillRect(0, 0, W, H);
-  const px = 116, py = 42, pw = 408, ph = 278;
+  const px = 116, py = 22, pw = 408, ph = 316;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.97)', border: PAL.amber2 });
-  drawText(ctx, 'MIRROR OF NIGHT', W / 2, py + 16, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
-  drawText(ctx, `MOON SHARDS  ${meta.moon}`, W / 2, py + 38, { size: 1, color: PAL.amber4, align: 'center' });
-  ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 54, py + 52, 108, 2);
+  drawText(ctx, 'MIRROR OF NIGHT', W / 2, py + 12, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, `MOON SHARDS  ${meta.moon}`, W / 2, py + 32, { size: 1, color: PAL.amber4, align: 'center' });
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 54, py + 44, 108, 2);
   for (let i = 0; i < MIRROR_UPGRADES.length; i++) {
     const u = MIRROR_UPGRADES[i];
     const rank = Number(meta[u.id] || 0);
     const maxed = rank >= u.max;
     const cost = u.costs[rank];
     const can = !maxed && meta.moon >= cost;
-    const y = py + 68 + i * 58;
+    const y = py + 52 + i * 45;
     const on = i === game.overlayCursor;
     ctx.fillStyle = on ? 'rgba(42,64,96,0.72)' : 'rgba(8,13,26,0.62)';
-    ctx.fillRect(px + 18, y, pw - 36, 48);
+    ctx.fillRect(px + 18, y, pw - 36, 40);
     ctx.fillStyle = on ? PAL.amber3 : PAL.steel1;
-    ctx.fillRect(px + 18, y, 2, 48);
-    drawText(ctx, u.name, px + 32, y + 8, { size: 1, color: on ? PAL.paper : PAL.steel3, shadow: PAL.ink0 });
-    drawText(ctx, u.desc, px + 32, y + 22, { size: 1, color: PAL.steel2 });
+    ctx.fillRect(px + 18, y, 2, 40);
+    drawText(ctx, u.name, px + 30, y + 5, { size: 1, color: on ? PAL.paper : PAL.steel3, shadow: PAL.ink0 });
+    drawText(ctx, u.desc, px + 30, y + 16, { size: 1, color: PAL.steel2 });
     // rank pips
     for (let r = 0; r < u.max; r++) {
       ctx.fillStyle = r < rank ? PAL.fox3 : PAL.night3;
-      ctx.fillRect(px + 32 + r * 10, y + 36, 6, 5);
-      if (r < rank) { ctx.fillStyle = PAL.paper; ctx.fillRect(px + 32 + r * 10, y + 36, 6, 1); }
+      ctx.fillRect(px + 30 + r * 10, y + 29, 6, 5);
+      if (r < rank) { ctx.fillStyle = PAL.paper; ctx.fillRect(px + 30 + r * 10, y + 29, 6, 1); }
     }
     // cost / maxed
-    if (maxed) drawText(ctx, 'MAX', px + pw - 32, y + 16, { size: 1, color: PAL.fox3, align: 'right' });
-    else drawText(ctx, `${cost} MOON`, px + pw - 32, y + 16, { size: 1, color: can ? PAL.amber4 : PAL.verm3, align: 'right' });
+    if (maxed) drawText(ctx, 'MAX', px + pw - 30, y + 12, { size: 1, color: PAL.fox3, align: 'right' });
+    else drawText(ctx, `${cost} MOON`, px + pw - 30, y + 12, { size: 1, color: can ? PAL.amber4 : PAL.verm3, align: 'right' });
   }
-  drawText(ctx, '↑ ↓ MOVE  ·  ENTER BUY  ·  ESC BACK', W / 2, py + ph - 20, { size: 1, color: PAL.steel1, align: 'center' });
+  drawText(ctx, '↑ ↓ MOVE  ·  ENTER BUY  ·  ESC BACK', W / 2, py + ph - 16, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
 function drawDead(ctx, game) {
@@ -1745,7 +1816,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v6.4  ·  DESCENT', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.5  ·  ASCENT', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -1816,22 +1887,28 @@ function drawGates(ctx, game, time) {
     const col = g.color;
     const near = game.gateNear === g;
     const x = Math.round(g.x), y = Math.round(g.y);
-    // Floor glow + trigger ring
-    fillEllipseCrisp(ctx, x, y, 44, 17, 'rgba(8,13,26,0.55)');
+    // Grounded floor shadow + light pool + trigger ring
+    fillEllipseCrisp(ctx, x + 2, y + 3, 48, 18, 'rgba(4,7,14,0.62)');
     ctx.save();
-    ctx.globalAlpha = near ? 0.34 : 0.2;
+    ctx.globalAlpha = near ? 0.42 : 0.24;
     ctx.fillStyle = col;
-    fillEllipseCrisp(ctx, x, y, 40, 15, col);
+    fillEllipseCrisp(ctx, x, y, 42, 15, col);
     ctx.restore();
-    pixelRing(ctx, x, y, g.r, g.r * 0.42, col, 2, near ? 0.95 : 0.55, 0, 0);
+    ctx.save();
+    ctx.globalAlpha = near ? 0.22 : 0.12;
+    ctx.fillStyle = PAL.paper;
+    fillEllipseCrisp(ctx, x, y, 26, 9, PAL.paper);
+    ctx.restore();
+    const gry = g.r * 0.636;
+    pixelRing(ctx, x, y, g.r, gry, col, 2, near ? 0.95 : 0.55, 0, 0);
     if (near) {
-      const pr = clamp(game.gateOpen / 0.25, 0, 1);
+      const pr = clamp(game.gateOpen / 0.2, 0, 1);
       if (pr > 0) {
         const steps = Math.max(6, Math.ceil(28 * pr));
         for (let i = 0; i < steps; i++) {
           const a = -Math.PI / 2 + (TAU * pr * i) / Math.max(1, steps - 1);
           ctx.fillStyle = i === steps - 1 ? PAL.paper : col;
-          ctx.fillRect(Math.round(x + Math.cos(a) * g.r) - 2, Math.round(y + Math.sin(a) * g.r * 0.42) - 2, 4, 4);
+          ctx.fillRect(Math.round(x + Math.cos(a) * g.r) - 2, Math.round(y + Math.sin(a) * gry) - 2, 4, 4);
         }
       }
     }
@@ -1844,18 +1921,20 @@ function drawGates(ctx, game, time) {
       ctx.fillRect(x - 12 + i * 3, y - 84, 24 - i * 6, 20);
     }
     ctx.restore();
-    // Torii gate frame
+    // Torii gate frame with ink outline and lit rim
     ctx.fillStyle = PAL.ink0;
-    ctx.fillRect(x - 32, y - 68, 8, 78); ctx.fillRect(x + 24, y - 68, 8, 78);
-    ctx.fillRect(x - 42, y - 76, 84, 9); ctx.fillRect(x - 46, y - 80, 12, 4); ctx.fillRect(x + 34, y - 80, 12, 4);
-    ctx.fillRect(x - 34, y - 60, 68, 5);
+    ctx.fillRect(x - 34, y - 70, 12, 82); ctx.fillRect(x + 22, y - 70, 12, 82);
+    ctx.fillRect(x - 44, y - 79, 88, 12); ctx.fillRect(x - 48, y - 83, 14, 6); ctx.fillRect(x + 34, y - 83, 14, 6);
+    ctx.fillRect(x - 36, y - 62, 72, 7);
     ctx.fillStyle = col;
-    ctx.fillRect(x - 31, y - 67, 6, 76); ctx.fillRect(x + 25, y - 67, 6, 76);
-    ctx.fillRect(x - 41, y - 75, 82, 6); ctx.fillRect(x - 45, y - 79, 10, 3); ctx.fillRect(x + 35, y - 79, 10, 3);
-    ctx.fillStyle = PAL.verm3;
-    ctx.fillRect(x - 34, y - 60, 68, 4);
+    ctx.fillRect(x - 32, y - 68, 8, 78); ctx.fillRect(x + 24, y - 68, 8, 78);
+    ctx.fillRect(x - 42, y - 77, 84, 8); ctx.fillRect(x - 46, y - 81, 12, 4); ctx.fillRect(x + 34, y - 81, 12, 4);
+    ctx.fillStyle = PAL.verm2;
+    ctx.fillRect(x - 34, y - 61, 68, 5);
     ctx.fillStyle = PAL.amber3;
-    ctx.fillRect(x - 41, y - 75, 82, 1);
+    ctx.fillRect(x - 41, y - 77, 82, 1);
+    ctx.fillStyle = 'rgba(255,248,236,0.35)';
+    ctx.fillRect(x - 31, y - 66, 2, 72); ctx.fillRect(x + 25, y - 66, 2, 72);
     // Floating reward emblem
     fillEllipseCrisp(ctx, x, y - 26, 14, 14, 'rgba(8,13,26,0.82)');
     pixelRing(ctx, x, y - 26, 14, 14, col, 2, 0.85, 0, 0);
@@ -1863,11 +1942,11 @@ function drawGates(ctx, game, time) {
     // Label plate above the gate
     const lw = Math.max(textWidth(g.label, 2) + 22, textWidth(g.sub, 1) + 16, 92);
     const lx = Math.round(x - lw / 2), ly = y - 124;
-    ctx.fillStyle = 'rgba(8,13,26,0.88)';
-    ctx.fillRect(lx, ly, lw, 34);
+    ctx.fillStyle = 'rgba(8,13,26,0.92)';
+    ctx.fillRect(lx - 2, ly - 2, lw + 4, 38);
+    ctx.fillStyle = PAL.ink0; ctx.fillRect(lx, ly, lw, 34);
     ctx.fillStyle = near ? PAL.paper : col;
-    ctx.fillRect(lx, ly, lw, 2); ctx.fillRect(lx, ly + 32, lw, 2);
-    ctx.fillStyle = 'rgba(8,13,26,0.9)';
+    ctx.fillRect(lx, ly, lw, 2); ctx.fillRect(lx, ly + 32, lw, 2); ctx.fillRect(lx, ly, 2, 34); ctx.fillRect(lx + lw - 2, ly, 2, 34);
     drawText(ctx, g.label, x, ly + 4, { size: 2, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
     drawText(ctx, g.sub, x, ly + 20, { size: 1, color: near ? PAL.paper : col, outline: PAL.ink0, align: 'center' });
     // tiny walk hint under ring
@@ -1879,12 +1958,12 @@ function drawRouteStrip(ctx, game) {
   const y = 349;
   const total = TOTAL_STAGES;
   const curStage = game.stageIndex;
-  const x0 = 14, step = 17;
+  const x0 = 14, step = 18;
   ctx.save();
   ctx.fillStyle = 'rgba(8,13,26,0.7)';
-  ctx.fillRect(6, 338, 132, 18);
+  ctx.fillRect(6, 338, 162, 18);
   ctx.fillStyle = 'rgba(246,196,83,0.35)';
-  ctx.fillRect(6, 338, 132, 1);
+  ctx.fillRect(6, 338, 162, 1);
   for (let i = 0; i < total; i++) {
     const x = x0 + i * step;
     if (i < total - 1) {
@@ -1909,19 +1988,19 @@ function drawRouteStrip(ctx, game) {
       ctx.globalAlpha = 1;
     }
   }
-  drawText(ctx, 'M MAP', 122, 343, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'M MAP', 124, 343, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
   ctx.restore();
 }
 
 function drawMapOverlay(ctx, game) {
   ctx.fillStyle = 'rgba(7,10,20,0.86)';
   ctx.fillRect(0, 0, W, H);
-  const px = 46, py = 54, pw = 548, ph = 252;
+  const px = 40, py = 30, pw = 560, ph = 286;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.97)', border: PAL.amber2 });
-  drawText(ctx, 'THE DESCENT', W / 2, py + 16, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, 'THE DESCENT', W / 2, py + 14, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
   const region = game.region || REGIONS[0];
-  drawText(ctx, `${region.act} · ${region.name}`, W / 2, py + 38, { size: 1, color: PAL.amber3, align: 'center' });
-  ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 58, py + 50, 116, 2);
+  drawText(ctx, `${region.act} · ${region.name}`, W / 2, py + 34, { size: 1, color: PAL.amber3, align: 'center' });
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 58, py + 46, 116, 2);
 
   const total = TOTAL_STAGES;
   const cur = game.stageIndex;
@@ -1929,8 +2008,8 @@ function drawMapOverlay(ctx, game) {
   const nodes = [];
   for (let i = 0; i < total; i++) {
     const regionI = Math.floor(i / 2);
-    const nx = px + 62 + i * 84;
-    const ny = py + 104 + (i % 2 === 0 ? 0 : 32) + (regionI === 1 ? 14 : regionI === 2 ? 24 : 0);
+    const nx = px + 58 + i * 89;
+    const ny = py + 92 + (i % 2 === 0 ? 0 : 24) + (regionI === 1 ? 6 : regionI === 2 ? 12 : 0);
     nodes.push([nx, ny]);
   }
   // connectors
@@ -1983,11 +2062,11 @@ function drawMapOverlay(ctx, game) {
     const si = stageInfo(cur);
     info = si.kind === 'boss' ? `GUARDIAN · ${BOSSES[si.region.boss].name}` : `COURT · ${si.region.name}`;
   }
-  drawText(ctx, info, W / 2, py + 186, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
-  ctx.fillStyle = PAL.steel0; ctx.fillRect(px + 24, py + 200, pw - 48, 1);
-  drawText(ctx, 'WASD MOVE · J ATTACK · K SPECIAL / CLEAVE · Q CAST', W / 2, py + 208, { size: 1, color: PAL.steel3, align: 'center' });
-  drawText(ctx, 'L PARRY · SPACE DASH · F FORM · 1-3 ARTS · M / ESC CLOSE', W / 2, py + 222, { size: 1, color: PAL.steel3, align: 'center' });
-  drawText(ctx, 'ENTER GATES TO CHOOSE YOUR NEXT REWARD', W / 2, py + 236, { size: 1, color: PAL.steel1, align: 'center' });
+  ctx.fillStyle = PAL.steel0; ctx.fillRect(px + 24, py + 214, pw - 48, 1);
+  drawText(ctx, info, W / 2, py + 222, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, 'WASD MOVE · J ATTACK · K SPECIAL / CLEAVE · Q CAST', W / 2, py + 238, { size: 1, color: PAL.steel3, align: 'center' });
+  drawText(ctx, 'L PARRY · SPACE DASH · F FORM · 1-3 ARTS · M / ESC CLOSE', W / 2, py + 252, { size: 1, color: PAL.steel3, align: 'center' });
+  drawText(ctx, 'ENTER GATES TO CHOOSE YOUR NEXT REWARD', W / 2, py + 266, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
 function drawPlay(ctx, game) {
@@ -2087,7 +2166,7 @@ function drawPlay(ctx, game) {
     ctx.fillRect(0, 0, W, 10); ctx.fillRect(0, H - 10, W, 10); ctx.fillRect(0, 0, 10, H); ctx.fillRect(W - 10, 0, 10, H);
   }
 
-  if (game.scene === 'play' && game.overlay !== 'dead' && !(game.dialogue && game.dialogue.id === 'cold_open')) {
+  if (game.scene === 'play' && !game.overlay && !(game.dialogue && game.dialogue.id === 'cold_open')) {
     drawRouteStrip(ctx, game);
     drawHud(ctx, game);
   }

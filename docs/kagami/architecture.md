@@ -431,3 +431,35 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   overlay not dead; `drawDraft` title/hint updated, overlay 0.84;
   ending includes Moon reward + held; flash/vignette budgets reduced.
 - **QA**: 81 checks (see redesign-6.4.md).
+
+
+## 6.5 Ascent layer (correctness, balance, dual boon gates, Mirror depth)
+
+- **Bounds/dash**: `updateProjectiles` culls outside `FLOOR ± (60/70,60/40)`;
+  `tick` order is timers → player → telegraphs → gates/toast → waves/enemies/
+  projectiles; `damagePlayer` and zones accept dash i-frames from `stateT=0`
+  to `.14`; `separatePlayer` returns during dash/flip.
+- **Gates**: `makeGates` reads pre-rolled `pendingDraft.choices` (active
+  bias) and `choicesB` (passive bias); odd `stageIndex` (boss cleared) yields
+  two BOON gates with previews, even yields BOON + region reward. `GATE_DWELL
+  .2`, `GATE_RY .636`; dwell ellipse test `(dx/r)^2+(dy/(r*RY))^2<=1` shared
+  with `drawGates`. `commitGate` slot 1 boon swaps in `choicesB`, sets
+  `pendingDraft.gate='boon'`, saves, enters draft; other gates apply reward,
+  set `toast`, clear pending/clearedStage, save, `nextStage`.
+- **Ending persistence**: final clear sets `progress.clearedStage=5` before
+  `onFightCleared`; `loadGame` resumes `scene='ending'` for that state;
+  `retryStage` routes it to `showEnding`.
+- **Combat**: `gainBloom(amount)` applies Sakura×1.15 and Moonrise×0.3;
+  cleave `arc 2.35, range 102, dmg 46, active [.13,.23]`, `HINA_HOLDS.cleave`
+  matches; `PARRY_WIN [.02,.14]`, `PARRY_TOTAL .28`, cd `.44`, riposte 1.6;
+  `FLIP_CD 1.0`, flip dmg 6/mark 1.1; `basicCast` pierce `ink?2:1` and
+  cooldown `1.0*(1-.15*meta.castCd)`; `killPlayer` Second Wind branch sets
+  `usedRevive`, hp 4, inv 1.6; elite Chochin 4 lanes spread .5; enemy `fx/fy`
+  facing for shield dot; `spawnEnemy` initializes fx/fy.
+- **Meta**: `defaultMeta` adds `castCd`, `revive`; `newProgress` adds
+  `usedRevive`; `MIRROR_UPGRADES` has 5 rows; `drawMirror` 5-row panel;
+  `onboarding` tutorialT plate; `toast`.
+- **Render**: `scaledEntry` alpha threshold + 5-bit RGB posterize;
+  `drawShadow` 3-band contact; boss scales `.90/.86/1.02` + thief halo/pool;
+  `drawGates` outline/glow/ellipse; map/route/HUD layout fixes.
+- **QA**: 86 checks.

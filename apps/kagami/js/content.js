@@ -175,7 +175,7 @@ export const SKILLS = {
   },
   'foxfire-step': {
     id: 'foxfire-step', name: 'Foxfire Step', kind: 'active', tag: 'JADE', color: '#7fe0b8', icon: 'foxfire-step', cd: 7,
-    desc: 'Your dashes leave a burning trail for 4 s.', fx: 'foxfire',
+    desc: 'Dash leaves a burning foxfire pool for 3 s.', fx: 'foxfire',
   },
   'ink-tide': {
     id: 'ink-tide', name: 'Ink Tide', kind: 'active', tag: 'INK', color: '#7ba3bf', icon: 'ink-tide', cd: 6,
@@ -253,4 +253,6 @@ export const MIRROR_UPGRADES = [
   { id: 'vit', name: 'PETAL VITALITY', desc: '+1 max petal per rank', max: 4, costs: [40, 80, 120, 160] },
   { id: 'parry', name: 'MIRROR EYE', desc: '+0.02s parry window per rank', max: 2, costs: [50, 90] },
   { id: 'hand', name: 'OPENING HAND', desc: 'Start each run with a random active skill', max: 1, costs: [90] },
+  { id: 'castCd', name: 'CAST FOCUS', desc: '-15% basic cast cooldown per rank', max: 2, costs: [60, 100] },
+  { id: 'revive', name: 'SECOND WIND', desc: 'Once per run, rise again with 4 petals', max: 1, costs: [120] },
 ];

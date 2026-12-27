@@ -3,6 +3,37 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.5.0 — Ascent (2026-12-27)
+
+- **P0 fixes**: projectile cull uses FLOOR bounds (top-band shots/casts no
+  longer vanish); gate dwell matches the drawn ellipse (44×28, 0.2 s);
+  telegraphs resolve after player input + dash i-frames start at stateT 0 +
+  body separation skipped during dash/flip; route strip/map/petal HUD
+  collisions fixed and HUD hidden under overlays; final-boss clear persists
+  `clearedStage` and reloads into the ending; thief dialogue `seen` saved;
+  draft wraps by choice count; boss draft subtitle generic.
+- **Balance/feel**: cleave 135°/102 range/46 dmg/active [0.13,0.23]; light3
+  30, dash-attack 28; parry [0.02,0.14] total .28 cd .44, Mirror Eye 0.18 s
+  at rank 2, riposte 1.6×, stun/stagger .7/.95 s; flip cd 1.0/AoE 6/mark
+  1.1 s; bloom `gainBloom` applies Sakura +15% everywhere and ×0.3 during
+  Moonrise; Sakura dash-exit speed; trimmed lunges + stronger light knockback;
+  elite Chochin 4-lane fan; Kasa facing-vector shield; Mirror Image hits
+  twice; Foxfire 3 s matching desc; single Glass Bell sfx; R bloom binding
+  removed; gate reward toasts.
+- **Navigation/meta**: boss clears offer two Boon gates (active-biased vs
+  passive-biased) with first-card previews; arena clears offer Boon vs
+  REST/MOON/SPIRIT; Mirror expanded to 5 rows with **Cast Focus** (-15% cast
+  cd per rank, 60/100) and **Second Wind** (once/run revive at 4 petals,
+  120); Mirror overlay re-laid; contextual first-run onboarding prompts +
+  pause controls legend.
+- **Visual**: scaled actor sprites alpha-thresholded + 5-bit posterized
+  (no blurry fringes, thief purple preserved); 3-band contact shadows; boss
+  scales Widow .90 / Crane .86 / Thief 1.02 with floor pool + orbiting mirror
+  shards; ink-outlined grounded gates + clear plate; HUD accent cleanup,
+  style word, route strip fix; map overlay clean; compact cold-open panel.
+- **QA 86/86**, 0 errors; docs `redesign-6.5.md`, architecture, standard,
+  backlog KG-073; footer `v6.5 · ASCENT`; 6.5 features sheet and reel.
+
 ## KAGAMI 6.4.0 — Descent (2026-12-27)
 
 - **Full-screen court**: six new floor-first 736×414 arena plates (Shrine

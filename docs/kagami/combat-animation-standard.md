@@ -267,3 +267,25 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - QA 81/81 (gates + map + reload resume, right-gate rewards, Q cast/parry
   refund, Moonrise auto, Ink +15%, elite HP, directional cleave, floor 73%
   and static camera, updated hold/impact/auto-aim contracts).
+
+
+## 6.5 Ascent pass
+
+- **Rule 35 — state resolves after input, bounds match the world.** Player
+  update runs before telegraphs; dash i-frames include the press tick and
+  skip body push; projectile culling uses the full-screen FLOOR, never a
+  y=130 wall.
+- **Rule 36 — balance caps:** cleave is a ~135° directional heavy (46 dmg,
+  range 102, active .13–.23); parry window [.02,.14] (Mirror Eye +.02/rank,
+  total .28, cd .44), riposte ×1.6, stun .7/.95; flip cd 1.0, AoE 6, mark
+  1.1; Moonrise gain ×0.3 while active; Sakura bloom bonus applied through
+  `gainBloom` everywhere.
+- **Rule 37 — honest rewards/previews:** Boon gates preview the first
+  pre-rolled card; boss clears offer two Boon pools (active vs passive);
+  gate rings are ellipses matching their dwell hitbox; rewards toast.
+- **Rule 38 — crisp pixels, grounded shadows:** scaled frames are alpha-
+  thresholded and 5-bit posterized; three-band contact shadows; bosses
+  0.86–1.02 scale with dedicated floor pools/halos.
+- QA 86/86 (top-band projectiles, gate ellipse, press-frame dash, dual-boon
+  previews, Mirror 5 rows, Cast Focus/Second Wind, 135° cleave, riposte 1.6×,
+  Mirror Eye .18 s, final-fight reload → ending).

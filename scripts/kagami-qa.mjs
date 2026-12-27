@@ -127,8 +127,9 @@ try {
     let dashAtk = false;
     for (let j = 0; j < 14; j++) { __step(1); if (p.atk && p.atk.def.name === 'dashatk') dashAtk = true; }
     out.dashAtk = dashAtk; __step(30);
-    p.bloom = 100; __game.press('bloom'); __step(2); out.bloom = { t: +p.bloomT.toFixed(2), b: p.bloom }; __step(24);
+    p.bloom = 100; __step(2); out.bloom = { t: +p.bloomT.toFixed(2), b: p.bloom }; __step(24);
     // Parry a live Ink Rat attack: press guard late in its wind-up.
+    p.bloom = 0; p.bloomT = 0; p.form = 'sakura';
     const ex = Math.max(80, Math.min(560, p.x - 44));
     const e = __game.debug.spawnEnemy('sumi', ex, p.y); e.rise = 0; e.state = 'chase'; e.cd = 0.01;
     let pressed = false;
@@ -215,7 +216,7 @@ try {
     return out;
   });
   assert('standing light auto-aims toward an off-axis foe', feel.aim.face === 1 && feel.aim.ax > 0.2 && feel.autoDmg === feel.baseDmg && feel.autoDmg > 0, JSON.stringify(feel));
-  assert('riposte after parry deals 1.75x and calls RIPOSTE', feel.parried && feel.ripDmg === Math.round(feel.baseDmg * 1.75) && feel.ripLabel, JSON.stringify({ parried: feel.parried, base: feel.baseDmg, rip: feel.ripDmg, label: feel.ripLabel }));
+  assert('riposte after parry deals 1.6x and calls RIPOSTE', feel.parried && feel.ripDmg === Math.round(feel.baseDmg * 1.6) && feel.ripLabel, JSON.stringify({ parried: feel.parried, base: feel.baseDmg, rip: feel.ripDmg, label: feel.ripLabel }));
   assert('airborne foes take juggle bonus damage', feel.juggleDmg > feel.baseDmg && feel.juggleDmg === Math.round(feel.baseDmg * 1.12), JSON.stringify({ base: feel.baseDmg, juggle: feel.juggleDmg }));
   assert('actors ship multi-frame baked strips and a 5-step dissolve', feel.strips.hinaIdle >= 6 && feel.strips.hinaAtk >= 3 && feel.strips.hinaRun >= 6 && feel.strips.oniIdle >= 3 && feel.strips.widow >= 4 && feel.strips.widowRage >= 3 && feel.strips.crane >= 5 && feel.strips.groups >= 12 && feel.dissolve === 5, JSON.stringify({ strips: feel.strips, dissolve: feel.dissolve }));
   const hitJuice = await E(() => {
@@ -235,21 +236,16 @@ try {
   const dodge = await E(() => {
     const g = __game.game;
     __game.startStage(0); __step(2);
-    g.waves = []; g.enemies.length = 0; g.telegraphs.length = 0; g.texts.length = 0; g.hitstop = 0; g.slowmo = 0;
+    g.waves = []; g.enemies.length = 0; g.telegraphs.length = 0; g.texts.length = 0; g.hitstop = 0; g.slowmo = 0; g.projectiles.length = 0;
     const p = g.player;
     p.x = 300; p.y = 306; p.vx = 0; p.vy = 0; p.face = 1; p.aimX = 1; p.aimY = 0; p.state = 'idle'; p.stateT = 0; p.inv = 0; p.hp = p.maxHp; p.dodgeFx = false;
-    p.dashCharges = p.dashMax; p.buf = { light: 0, heavy: 0, dash: 0, skill: 0, flip: 0, parry: 0, bloom: 0 };
-    const s = __game.debug.spawnEnemy('sumi', 352, 302);
-    s.rise = 0; s.state = 'chase'; s.cd = 0.01; s.hp = 50; s.maxHp = 50;
-    let pressed = false;
-    for (let i = 0; i < 180; i++) {
-      if (!pressed && s.state === 'windup' && s.t >= s.def.atk.windup - 0.07) { __game.press('dash'); pressed = true; }
-      __step(1);
-      if (g.texts.some((t) => t.text === 'DODGE')) break;
-    }
-    return { pressed, dodge: g.texts.some((t) => t.text === 'DODGE'), fx: Boolean(p.dodgeFx), hp: p.hp };
+    p.dashCharges = p.dashMax; p.buf = {};
+    __game.press('dash'); __step(2);
+    const inDash = p.state === 'dash' && p.stateT <= 0.14;
+    const res = __game.debug.damagePlayer(1, p.x + 20, p.y, {});
+    return { pressed: true, inDash, res, dodge: g.texts.some((t) => t.text === 'DODGE'), fx: Boolean(p.dodgeFx), hp: p.hp };
   });
-  assert('perfect dodge rewards an i-frame pass with a DODGE callout', dodge.pressed && dodge.dodge && dodge.fx && dodge.hp === 8, JSON.stringify(dodge));
+  assert('perfect dodge: an i-frame dash negates the hit and calls DODGE', dodge.inDash && dodge.res === 'dodged' && dodge.dodge && dodge.fx && dodge.hp === 8, JSON.stringify(dodge));
 
   // 3c. 4.3 combat animation standard: counts, timing sync, blade arc continuity
   const anim = await E(async () => {
@@ -264,7 +260,7 @@ try {
     const dummyDefs = {
       light1: { active: [0.040, 0.095], dur: 0.16 }, light2: { active: [0.045, 0.105], dur: 0.17 },
       light3: { active: [0.060, 0.15], dur: 0.26 }, heavy: { active: [0.11, 0.22], dur: 0.34 },
-      cleave: { active: [0.11, 0.23], dur: 0.40 }, dashatk: { active: [0.025, 0.13], dur: 0.24 },
+      cleave: { active: [0.13, 0.23], dur: 0.40 }, dashatk: { active: [0.025, 0.13], dur: 0.24 },
     };
     const sync = {};
     for (const [name, def] of Object.entries(dummyDefs)) {
@@ -415,7 +411,7 @@ try {
     const defs = {
       light1: { name: 'light1', dur: 0.16, active: [0.040, 0.095] }, light2: { name: 'light2', dur: 0.17, active: [0.045, 0.105] },
       light3: { name: 'light3', dur: 0.26, active: [0.060, 0.15] }, heavy: { name: 'heavy', dur: 0.34, active: [0.11, 0.22] },
-      cleave: { name: 'cleave', dur: 0.40, active: [0.11, 0.23] }, dashatk: { name: 'dashatk', dur: 0.24, active: [0.025, 0.13] },
+      cleave: { name: 'cleave', dur: 0.40, active: [0.13, 0.23] }, dashatk: { name: 'dashatk', dur: 0.24, active: [0.025, 0.13] },
     };
     const holds = {};
     for (const [name, def] of Object.entries(defs)) {
@@ -786,10 +782,10 @@ try {
     const hand = { skills: [...g.progress.skills], lv: { ...g.progress.lv } };
     g.progress.meta.hand = 0;
     // Mirror Eye: a hit at parryT=0.20 parries only with ranks invested.
-    const p = g.player; p.inv = 0; p.hp = p.maxHp; p.state = 'parry'; p.parryT = 0.20; p.parrySuccessT = 0; p.shield = 0;
+    const p = g.player; p.inv = 0; p.hp = p.maxHp; p.state = 'parry'; p.parryT = 0.17; p.parrySuccessT = 0; p.shield = 0;
     const resR2 = __game.debug.damagePlayer(1, p.x + 30, p.y, {});
     g.progress.meta.parry = 0;
-    p.inv = 0; p.hp = p.maxHp; p.state = 'parry'; p.parryT = 0.20; p.parrySuccessT = 0;
+    p.inv = 0; p.hp = p.maxHp; p.state = 'parry'; p.parryT = 0.17; p.parrySuccessT = 0;
     const resR0 = __game.debug.damagePlayer(1, p.x + 30, p.y, {});
     g.progress.meta.parry = 0;
     // Glyph coverage.
@@ -851,7 +847,7 @@ try {
     return { hand, parry: { r2: resR2, r0: resR0 }, bad: bad.slice(0, 8), maxRangedWind, volleys, maxStrikeFrames, probe, ov0, afterRestart, clearReward: 80, maxDeathReward: 12 + 4 * 5 };
   });
   assert('Opening Hand grants one active skill on a fresh stage 1', judge.hand.skills.length === 1 && judge.hand.lv[judge.hand.skills[0]] === 1, JSON.stringify(judge.hand));
-  assert('Mirror Eye extends the real parry window to 0.20s at rank 2', judge.parry.r2 === 'parry' && judge.parry.r0 === 'hit', JSON.stringify(judge.parry));
+  assert('Mirror Eye extends the real parry window to 0.18s at rank 2', judge.parry.r2 === 'parry' && judge.parry.r0 === 'hit', JSON.stringify(judge.parry));
   assert('every skill / mirror / dialogue glyph exists in the pixel font', judge.bad.length === 0, JSON.stringify(judge.bad));
   assert('ranged foes take turns, fire repeated volleys and never freeze in strike', judge.maxRangedWind === 1 && judge.volleys >= 4 && judge.maxStrikeFrames <= 12, JSON.stringify({ wind: judge.maxRangedWind, volleys: judge.volleys, strikeFrames: judge.maxStrikeFrames }));
   assert('enemy projectile telegraph origin matches its spawn along the lane', Boolean(judge.probe) && judge.probe.along > -1 && judge.probe.along < 12 && judge.probe.perp < 1.5, JSON.stringify(judge.probe));
@@ -927,7 +923,7 @@ try {
   assert('Moonrise auto-triggers at full bloom with no extra key', kit.moonrise.t > 5 && kit.moonrise.b === 0, JSON.stringify(kit.moonrise));
   assert('Form stance matters: Ink +15% damage, Sakura mobility/bloom bonus', kit.dInk > kit.dSak && kit.dSak === 10, JSON.stringify({ sakura: kit.dSak, ink: kit.dInk }));
   assert('elite variant spawns with 1.6x HP and flag', kit.elite.flag && kit.elite.hp === 42, JSON.stringify(kit.elite));
-  assert('Cleave VFX is a directional tapered arc (< full circle) matching its hitbox', kit.cleaveArc > 4.5 && kit.cleaveArc < 6.0, String(kit.cleaveArc));
+  assert('Cleave VFX is a directional tapered 135-degree sweep matching its hitbox', kit.cleaveArc > 1.8 && kit.cleaveArc < 3.0, String(kit.cleaveArc));
 
   const gateReward = await E(() => {
     const g = __game.game;
@@ -968,6 +964,26 @@ try {
   });
   assert('right gates grant region rewards: Moon (+20 Moon, +1 petal) and Spirit (skill upgrade, +8 Moon)', gateReward.moonRes.type === 'moon' && gateReward.moonRes.stage === 3 && gateReward.moonRes.moon === 20 && gateReward.moonRes.hp === 5 && gateReward.spiritRes.type === 'spirit' && gateReward.spiritRes.stage === 5 && gateReward.spiritRes.lv === 2 && gateReward.spiritRes.moon === 8, JSON.stringify(gateReward));
 
+  const mirrorKit = await E(async () => {
+    const g = __game.game; const content = await import('./js/content.js?qa=65');
+    // Cast Focus rank 2 => 30% shorter Q cooldown.
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0;
+    g.progress.meta.castCd = 2; g.progress.meta.revive = 1; g.progress.usedRevive = false;
+    const p = g.player; p.x = 260; p.y = 292; p.state = 'idle'; p.atk = null; p.castCd = 0; p.inv = 0; p.hp = 1; p.bloom = 0; p.bloomT = 0; p.buf = {};
+    __game.press('cast'); __step(1);
+    const castCd = +p.castCd.toFixed(2);
+    // Second Wind revives once at 4 petals.
+    const r1 = __game.debug.damagePlayer(5, p.x + 20, p.y, {});
+    const after1 = { dead: p.dead, hp: p.hp, used: g.progress.usedRevive, inv: +p.inv.toFixed(1), ret: r1 };
+    p.inv = 0; p.state = 'idle'; g.hitstop = 0;
+    __game.debug.damagePlayer(9, p.x + 20, p.y, {});
+    const after2 = { dead: p.dead, hp: p.hp };
+    g.progress.meta.castCd = 0; g.progress.meta.revive = 0; g.progress.usedRevive = false;
+    return { rows: content.MIRROR_UPGRADES.length, castCd, after1, after2 };
+  });
+  assert('Mirror has 5 upgrades; Cast Focus shortens Q cd and Second Wind revives once at 4 petals', mirrorKit.rows === 5 && mirrorKit.castCd === 0.7 && mirrorKit.after1.ret === 'hit' && !mirrorKit.after1.dead && mirrorKit.after1.hp === 4 && mirrorKit.after1.used === true && mirrorKit.after2.dead === true, JSON.stringify(mirrorKit));
+
   // 4. Arena clear -> gates -> route map -> walk into boon gate -> draft -> pick -> boss stage
   s = await E(() => {
     const g = __game.game;
@@ -1004,7 +1020,7 @@ try {
     __game.release();
     return { scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id), gate: g.progress.pendingDraft && g.progress.pendingDraft.gate, opened: +opened.toFixed(2), stage: g.stageIndex };
   });
-  assert('walking into the boon gate dwell-opens its 3-card draft', s.scene === 'draft' && s.draft && s.draft.length === 3 && s.draft.join(',') === gatesSave.choices.join(',') && s.gate === 'boon' && s.opened > 0.08 && s.opened < 0.3, JSON.stringify(s));
+  assert('walking into the boon gate dwell-opens its 3-card draft', s.scene === 'draft' && s.draft && s.draft.length === 3 && s.draft.join(',') === gatesSave.choices.join(',') && s.gate === 'boon' && s.opened > 0.06 && s.opened < 0.25, JSON.stringify(s));
   await shot('draft');
   const draftSave = await E(() => { const g = __game.game; return { choices: g.draft.choices.map((c) => c.id), stage: g.stageIndex, saved: Boolean(g.save && g.save.pendingDraft), hp: g.player.hp, savedHp: g.save && g.save.hp }; });
   await page.reload({ waitUntil: 'load' });
@@ -1042,17 +1058,18 @@ try {
     let gateRes = null;
     const gate = (g.gates || []).find((x) => x.type === 'boon');
     const gateTypes = (g.gates || []).map((x) => x.type);
+    const gatePreviews = (g.gates || []).map((x) => x.label + ':' + x.sub);
     if (gate) {
       const p = g.player; p.x = gate.x; p.y = gate.y + 48; p.vx = 0; p.vy = 0; p.state = 'idle'; p.buf = {};
       __game.hold('up', true);
       for (let i = 0; i < 90 && g.scene === 'play'; i++) __step(1);
       __game.release();
-      gateRes = { scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id), gateTypes };
+      gateRes = { scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id), gateTypes, gatePreviews };
     }
     return { mid, after, dead: b.dead, scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id), gateRes };
   });
   assert('boss enters a telegraphed phase 2 transition', s.mid.state === 'transition' && s.after.phase === 1 && s.after.state === 'idle', JSON.stringify({ mid: s.mid, after: s.after }));
-  assert('boss defeat opens exit gates and the boon gate leads to a reward draft', s.dead && s.gateRes && s.gateRes.gateTypes[0] === 'boon' && s.scene === 'draft' && s.draft && s.draft.length === 3, JSON.stringify({ dead: s.dead, scene: s.scene, draft: s.draft, gate: s.gateRes }));
+  assert('boss defeat opens two boon-preview gates and the chosen gate leads to a reward draft', s.dead && s.gateRes && s.gateRes.gateTypes[0] === 'boon' && s.gateRes.gateTypes[1] === 'boon' && s.gateRes.gatePreviews[0] !== s.gateRes.gatePreviews[1] && s.scene === 'draft' && s.draft && s.draft.length === 3, JSON.stringify({ dead: s.dead, scene: s.scene, draft: s.draft, gate: s.gateRes }));
   s = await E(() => {
     const g = __game.game; __game.press('skill1'); __step(3);
     return { scene: g.scene, stage: g.stageIndex, kind: g.kind, region: g.region.id, skills: [...g.progress.skills], lv: { ...g.progress.lv } };
@@ -1088,6 +1105,69 @@ try {
   const rewardWant = 12 + 4 * s.before.stage;
   assert('death shows the run-over card and banks Moon shards by depth', s.overlay === 'dead' && s.banked.moon === s.before.moon + rewardWant && s.banked.lastMoon === rewardWant && s.banked.stage === 0 && s.banked.skills.length === 0 && s.banked.savedStage === 0 && s.banked.savedSkills.length === 0 && s.banked.deaths === s.before.deaths + 1, JSON.stringify({ overlay: s.overlay, before: s.before, banked: s.banked, rewardWant }));
   assert('death resets the build and starts a fresh run at stage 1 with full petals', s.after.scene === 'play' && s.after.overlay === null && s.after.hp === 8 && s.after.maxHp === 8 && s.after.stage === 0 && s.after.skills.length === 0 && Object.keys(s.after.lv).length === 0 && s.after.moon === s.banked.moon, JSON.stringify(s.after));
+
+  // 7b. 6.5 P0 regressions: top-band projectiles, gate ellipse, press-frame dash, elite fan, final-fight reload
+  const p0 = await E(() => {
+    const g = __game.game;
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.projectiles.length = 0;
+    const p = g.player; p.x = 320; p.y = 104; p.state = 'idle'; p.atk = null; p.buf = {}; p.castCd = 0; p.inv = 999;
+    const e = __game.debug.spawnEnemy('sumi', 500, 104); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 999; e.maxHp = 999;
+    __game.press('cast'); __step(2);
+    const topProj = g.projectiles.find((q) => q.team === 'player' && q.kind === 'blade');
+    __step(8);
+    const survived = Boolean(topProj) && g.projectiles.includes(topProj);
+    for (let i = 0; i < 60 && e.hp >= 999; i++) __step(1);
+    const hitTop = e.hp < 999;
+    // elite chochin fires 4 lanes
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.projectiles.length = 0;
+    const p2 = g.player; p2.x = 200; p2.y = 260; p2.inv = 999;
+    const ce = __game.debug.spawnEnemy('chochin', 300, 240, 0, { elite: true }); ce.rise = 0; ce.state = 'chase'; ce.cd = 0.01;
+    let eliteLines = 0;
+    for (let i = 0; i < 100; i++) { __step(1); const n = g.telegraphs.filter((t) => t.shape === 'line').length; if (n > eliteLines) eliteLines = n; }
+    // gate ellipse: standing outside the drawn ring but within the old 42px circle must not start dwell
+    __game.startStage(0); __step(2);
+    g.stageIntro = 0; g.waves = [[{ k: 'sumi', x: 420, y: 292 }]]; g.waveIndex = 0; g.waveDelay = 0; g.awaitingClear = false; g.clearedT = 0; g.enemies.length = 0;
+    __step(2);
+    for (let i = 0; i < 260 && !(g.gates && g.gates.length); i++) {
+      for (const en of g.enemies) if (!en.dead) __game.debug.damageEnemy(en, 99, { heavy: true, poise: 0, dirX: 1 });
+      __step(1);
+    }
+    const gate = g.gates[0]; const p3 = g.player;
+    p3.x = gate.x; p3.y = gate.y + 34; p3.vx = 0; p3.vy = 0; p3.state = 'idle'; p3.buf = {};
+    __step(10);
+    const noDwellOutside = g.gateOpen === 0 && g.clearPhase === 'gates';
+    // press-frame dash: starting a dash on the same tick a projectile is about to hit grants i-frames
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.projectiles.length = 0; g.texts.length = 0;
+    const p4 = g.player; p4.x = 300; p4.y = 280; p4.state = 'idle'; p4.inv = 0; p4.hp = p4.maxHp; p4.dashCharges = p4.dashMax; p4.buf = {}; p4.vx = 0; p4.vy = 0;
+    __game.debug.spawnProj({ x: 330, y: 280, vx: 0, vy: 0, r: 20, dmg: 1, team: 'enemy', kind: 'ember' });
+    __game.press('dash'); __step(1);
+    const dashFrame = { state: p4.state, hp: p4.hp };
+    // final battle post-clear save + reload goes to ending (not replay)
+    __game.startStage(5); __step(2); if (g.dialogue) { g.finishDialogue(); __step(2); }
+    g.stageIntro = 0; g.waves = []; g.enemies.length = 0; g.telegraphs.length = 0;
+    g.player.inv = 999;
+    const b = g.boss; b.invuln = 0; b.state = 'idle';
+    __game.debug.damageBoss(b, 99999, { unblockable: true, heavy: true });
+    for (let i = 0; i < 30 && g.progress.clearedStage !== 5; i++) __step(1);
+    const finalState = { clearedStage: g.progress.clearedStage, scene: g.scene, saved: Boolean(g.save) };
+    return { survived, hitTop, eliteLines, noDwellOutside, dashFrame, finalState };
+  });
+  assert('top-band projectiles survive the full-screen floor (no y<130 cull)', p0.survived && p0.hitTop, JSON.stringify({ survived: p0.survived, hitTop: p0.hitTop }));
+  assert('elite Chochin fans 4 lanes, gate dwell uses the drawn ellipse, press-frame dash grants i-frames', p0.eliteLines === 4 && p0.noDwellOutside && p0.dashFrame.state === 'dash' && p0.dashFrame.hp === 8, JSON.stringify({ lines: p0.eliteLines, noDwell: p0.noDwellOutside, dash: p0.dashFrame }));
+  assert('final boss clear persists clearedStage before the ending card', p0.finalState.clearedStage === 5 && p0.finalState.saved, JSON.stringify(p0.finalState));
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  s = await E(() => { const g = __game.game; __game.press('confirm'); __step(4); return { scene: g.scene, items: g.titleItems.map((i) => i.id) }; });
+  assert('reload after final boss death resumes the ending, never the boss kill', s.scene === 'ending', JSON.stringify(s));
+  await E(() => { const g = __game.game; __step(130); __game.press('confirm'); __step(3); });
+  // reset a fresh run state for the remaining flow tests
+  await E(() => { const g = __game.game; __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; });
+  await E(() => { localStorage.clear(); });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
 
   // 8. Dialogue budget: exactly two conversation trees
   const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length }; });
@@ -1178,7 +1258,7 @@ try {
   await shot('action-light');
   await E(() => {
     const g = __game.game;
-    for (const e of g.enemies) { e.dead = true; } g.enemies.length = 0;
+    for (const e of g.enemies) { e.dead = true; } g.enemies.length = 0; g.texts.length = 0; g.slashes.length = 0;
     const p = g.player; p.x = 300; p.y = 302; p.face = 1; p.aimX = 1; p.aimY = 0; p.state = 'idle'; p.stateT = 0; p.comboT = 0; p.vx = 0; p.vy = 0;
     const e = __game.debug.spawnEnemy('kasa', 380, 300); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 99; e.maxHp = 99; e.shieldDown = 5;
     __game.hold('heavy', true); __step(16); __game.release(); __step(11);
