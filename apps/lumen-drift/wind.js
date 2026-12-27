@@ -35,11 +35,39 @@ const WINDOW_AHEAD = 58;    // window extends this far ahead of the ship (+z is 
 const WINDOW_BEHIND = -168; // and this far behind it
 const REBUILD_STEP = 8;     // rebuild the ribbon window after this much travel
 const CURRENT_RADIUS = 7.4; // lateral half-width of the flyable current
-const CURRENT_BOOST = 0.42; // max speed multiplier bonus at the centre
-const CURRENT_LIFT = 5.4;   // max upward units/second at the centre
+const CURRENT_BOOST = 0.32; // max speed multiplier bonus at the centre
+// Baseline river lift is ZERO: the current is a tailwind, not an elevator.
+// Upward lift only exists inside discrete, deterministic updraft columns
+// spaced along the valley (sail into one with throttle to ride it).
+const UPDRAFT_SPACING = 190; // units between updraft columns
+const UPDRAFT_RADIUS = 4.4;  // column radius
+const UPDRAFT_LIFT = 4.2;    // peak upward units/second inside a column
+const UPDRAFT_SALT = 621;
 
 const RIBBON_SALT = 611;
 const MOTE_SALT = 612;
+
+// Pure, deterministic updraft field (exported for Node checks). Returns the
+// upward acceleration (units/s) at a world point: 0 outside the columns.
+export function updraftAt(world, x, y, z) {
+  const k = Math.round(z / UPDRAFT_SPACING);
+  let best = 0;
+  for (let j = k - 1; j <= k + 1; j++) {
+    const h1 = world.hash01(j, 1, UPDRAFT_SALT);
+    const h2 = world.hash01(j, 2, UPDRAFT_SALT);
+    const cz = j * UPDRAFT_SPACING - 38 + (h1 - 0.5) * 54;
+    const cx = world.canyonCenter(cz) + (h2 * 2 - 1) * 2.0;
+    const gy = world.terrainHeight(cx, cz);
+    if (y < gy + 1.0 || y > gy + 16.5) continue;
+    const d = Math.hypot(x - cx, z - cz);
+    if (d >= UPDRAFT_RADIUS) continue;
+    const r = 1 - d / UPDRAFT_RADIUS;
+    const band = world.smoothstep(gy + 1.0, gy + 3.2, y) * (1 - world.smoothstep(gy + 12.5, gy + 16.5, y));
+    const v = r * r * band * UPDRAFT_LIFT;
+    if (v > best) best = v;
+  }
+  return best;
+}
 
 export function createWind(THREE, deps = {}) {
   const world = deps.world || createWorld();
@@ -366,7 +394,7 @@ export function createWind(THREE, deps = {}) {
     if (d >= CURRENT_RADIUS) {
       sampleOut.strength = 0;
       sampleOut.boost = 0;
-      sampleOut.lift = 0;
+      sampleOut.lift = updraftAt(world, x, y, z);
       sampleOut.alignment = 1;
       return sampleOut;
     }
@@ -374,8 +402,8 @@ export function createWind(THREE, deps = {}) {
     const inBand = world.smoothstep(1.2, 3.4, y) * (1 - world.smoothstep(14.5, 18.0, y));
     const strength = lateral * lateral * inBand;
     // Direction-aware boost (LD-022): strongest flying downstream along the
-    // current, weaker across it, weakest fighting upstream. Lift stays a
-    // plain updraft so the current is still readable when hovering.
+    // current, weaker across it, weakest fighting upstream. The baseline
+    // current contributes NO vertical lift; only discrete updraft columns do.
     const ds = downstreamAt(z);
     let dirX2 = dirX, dirZ2 = dirZ;
     const dl = Math.hypot(dirX2 || 0, dirZ2 || 0);
@@ -388,7 +416,7 @@ export function createWind(THREE, deps = {}) {
     const dirFactor = 0.25 + 0.75 * world.smoothstep(-1, 1, alignment);
     sampleOut.strength = strength;
     sampleOut.boost = strength * CURRENT_BOOST * dirFactor;
-    sampleOut.lift = strength * CURRENT_LIFT;
+    sampleOut.lift = updraftAt(world, x, y, z);
     sampleOut.alignment = alignment;
     return sampleOut;
   }
