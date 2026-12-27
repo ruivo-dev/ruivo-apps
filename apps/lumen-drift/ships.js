@@ -146,8 +146,10 @@ export function createShips(THREE, config) {
   var fogColor = { value: colors.horizon.clone() };
 
   var gouacheSun = { value: new THREE.Vector3(-0.38, 0.82, 0.42).normalize() };
-  var gouacheShade = { value: new THREE.Vector3(0.68, 0.60, 0.58) };
-  var gouacheInk = { value: new THREE.Color(0x4a332b) };
+  var gouacheShade = { value: new THREE.Vector3(0.44, 0.54, 0.56) };
+  var gouacheInk = { value: new THREE.Color(0x2a211c) };
+  var gouacheRim = { value: new THREE.Color(0xffe7b8) };
+  var gouacheAmbient = { value: new THREE.Vector3(1, 1, 1) };
 
   var SHIP_VERT = [
     "attribute vec3 color;",
@@ -182,6 +184,8 @@ export function createShips(THREE, config) {
     "uniform vec3 uSun;",
     "uniform vec3 uShade;",
     "uniform vec3 uInk;",
+    "uniform vec3 uRim;",
+    "uniform vec3 uAmbient;",
     "uniform vec3 uFogColor;",
     "uniform float uRimInk;",
     "uniform float uGlow;",
@@ -194,12 +198,25 @@ export function createShips(THREE, config) {
     "  if (!gl_FrontFacing) n = -n;",
     "  vec3 sun = normalize(uSun);",
     "  float ndl = dot(n, sun);",
-    "  float lit = smoothstep(-0.30, 0.50, ndl);",
-    "  vec3 col = mix(vCol * uShade, vCol, lit);",
-    "  col = mix(col, vCol * 1.08 + vec3(0.035, 0.03, 0.02), smoothstep(0.45, 0.90, ndl) * 0.5);",
-    "  float rim = pow(1.0 - clamp(abs(dot(n, normalize(-vView))), 0.0, 1.0), 2.0);",
-    "  col = mix(col, uInk, smoothstep(0.5, 0.92, rim) * uRimInk);",
-    "  col += vCol * uGlow * 0.16;",
+    "  float b = ndl * 0.5 + 0.5;",
+    "  float t1 = smoothstep(0.30, 0.39, b);",
+    "  float t2 = smoothstep(0.50, 0.59, b);",
+    "  float t3 = smoothstep(0.72, 0.80, b);",
+    "  vec3 base = vCol;",
+    "  vec3 deep = base * uShade;",
+    "  vec3 mid = base * 0.9;",
+    "  vec3 light = base * 1.1 + vec3(0.03, 0.024, 0.012);",
+    "  vec3 bright = base * 1.2 + vec3(0.07, 0.058, 0.03);",
+    "  vec3 col = mix(deep, mid, t1);",
+    "  col = mix(col, light, t2);",
+    "  col = mix(col, bright, t3);",
+    "  float rim = pow(1.0 - clamp(abs(dot(n, normalize(-vView))), 0.0, 1.0), 2.2);",
+    "  col = mix(col, uRim, rim * 0.3 * smoothstep(-0.25, 0.55, ndl + 0.2));",
+    "  col = mix(col, uInk, smoothstep(0.52, 0.94, rim) * uRimInk);",
+    "  col += base * uGlow * 0.16;",
+    "  col *= uAmbient;",
+    "  float grain = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);",
+    "  col *= 0.975 + grain * 0.05;",
     "  col = mix(col, uFogColor, vFog);",
     "  gl_FragColor = vec4(col, 1.0);",
     "}",
@@ -210,11 +227,13 @@ export function createShips(THREE, config) {
       uSun: gouacheSun,
       uShade: gouacheShade,
       uInk: gouacheInk,
+      uRim: gouacheRim,
+      uAmbient: gouacheAmbient,
       uTint: { value: new THREE.Color(0xffffff) },
       uFogNear: fogNear,
       uFogFar: fogFar,
       uFogColor: fogColor,
-      uRimInk: { value: 0.34 },
+      uRimInk: { value: 0.42 },
       uGlow: { value: 0 },
     },
     vertexShader: SHIP_VERT,
@@ -245,8 +264,8 @@ export function createShips(THREE, config) {
     "  vColor = tint * pulse;",
     "  vec4 mv = modelViewMatrix * vec4(position, 1.0);",
     "  float dist = max(1.0, -mv.z);",
-    "  gl_PointSize = aSize * uSizeScale * uPixelRatio * (240.0 / dist);",
-    "  gl_PointSize = min(gl_PointSize, 88.0 * uPixelRatio);",
+    "  gl_PointSize = aSize * uSizeScale * uPixelRatio * (200.0 / dist);",
+    "  gl_PointSize = min(gl_PointSize, 30.0 * uPixelRatio);",
     "  float fade = 1.0 - smoothstep(34.0, 104.0, dist);",
     "  vAlpha = aAlpha * fade;",
     "  gl_Position = projectionMatrix * mv;",
@@ -270,7 +289,7 @@ export function createShips(THREE, config) {
   var pointSecondary = { value: colors.secondary };
   var pointOrb = { value: colors.orb };
   var pointMap = { value: glowTexture };
-  var pointOpacity = { value: 0.9 };
+  var pointOpacity = { value: 0.6 };
   var pointSizeScale = { value: 1 };
 
   var trafficPointMat = new THREE.ShaderMaterial({
@@ -383,168 +402,402 @@ export function createShips(THREE, config) {
     return geo;
   }
 
-  // Paints: warm gouache hull set, kept neutral so the palette tint can ride.
-  var C_HULL = new THREE.Color(0xefdcbb);
-  var C_HULL_TOP = new THREE.Color(0xfff0d2);
-  var C_HULL_LOW = new THREE.Color(0x8d7a69);
-  var C_TRIM = new THREE.Color(0xecc08d);
-  var C_TEAL = new THREE.Color(0x7d9c88);
-  var C_INK = new THREE.Color(0x4a332b);
-  var C_GLASS = new THREE.Color(0xb8ecdf);
-  var C_POD = new THREE.Color(0xd9b98c);
+  // Paints: natural scavenger gouache set (ochre canvas, teal patina, rust,
+  // ink seams) — rich enough to read as lived-in craft without neon.
+  var C_HULL = new THREE.Color(0xdcb98a);
+  var C_HULL_TOP = new THREE.Color(0xf1d9ab);
+  var C_HULL_LOW = new THREE.Color(0x6f5a4a);
+  var C_TRIM = new THREE.Color(0xd98a5c);
+  var C_TEAL = new THREE.Color(0x4f857a);
+  var C_PATINA = new THREE.Color(0x35595b);
+  var C_INK = new THREE.Color(0x2e2520);
+  var C_GLASS = new THREE.Color(0x8fe0cf);
+  var C_POD = new THREE.Color(0xc47a52);
+  var C_CANVAS = new THREE.Color(0xb7653f);
+  var C_ROPE = new THREE.Color(0xc9ad7e);
+  var C_BRASS = new THREE.Color(0xc69a52);
 
   function hullPaint(x, y, z, c) {
     if (y > 0.05) c.copy(C_HULL).lerp(C_HULL_TOP, clamp((y - 0.05) * 2.2, 0, 1) * 0.55);
     else c.copy(C_HULL_LOW).lerp(C_HULL, clamp((y + 0.42) * 2.2, 0, 1));
-    var stripe = 1 - clamp(Math.abs(y - 0.03) / 0.055, 0, 1);
-    c.lerp(C_TRIM, stripe * 0.5);
+    // painted plank seams along the length
+    c.multiplyScalar(0.9 + 0.1 * Math.abs(Math.sin(y * 26.0 + z * 0.8)));
+    var stripe = 1 - clamp(Math.abs(y - 0.03) / 0.05, 0, 1);
+    c.lerp(C_TRIM, stripe * 0.55);
+    // patina bloom near the keel
+    c.lerp(C_TEAL, clamp(-y * 1.6, 0, 1) * 0.35);
     return c;
   }
   function trimPaint(x, y, z, c) {
-    c.copy(C_TRIM);
+    c.copy(C_TRIM).multiplyScalar(0.9 + 0.1 * Math.sin(z * 5.0 + x * 2.0));
     return c;
   }
   function tealPaint(x, y, z, c) {
-    c.copy(C_TEAL).lerp(C_HULL, clamp((y + 0.3) * 0.8, 0, 1) * 0.25);
+    c.copy(C_TEAL).lerp(C_PATINA, clamp(-y * 1.5, 0, 1) * 0.5).lerp(C_HULL, clamp((y + 0.3) * 0.8, 0, 1) * 0.25);
     return c;
   }
   function darkPaint(x, y, z, c) {
-    c.copy(C_INK).lerp(C_TRIM, 0.12);
+    c.copy(C_INK).lerp(C_TRIM, 0.14);
     return c;
   }
   function glassPaint(x, y, z, c) {
-    c.copy(C_GLASS).lerp(C_HULL_TOP, 0.3);
+    c.copy(C_GLASS).lerp(C_HULL_TOP, 0.35);
     return c;
   }
   function podPaint(x, y, z, c) {
-    c.copy(C_POD).lerp(C_TEAL, clamp(0.5 - y * 0.8, 0, 1) * 0.35);
+    var band = 0.5 + 0.5 * Math.sin(y * 18.0 + z * 2.0);
+    c.copy(C_POD).lerp(C_TRIM, band * 0.4).lerp(C_TEAL, clamp(0.4 - y * 0.7, 0, 1) * 0.45);
+    return c;
+  }
+  function canvasPaint(x, y, z, c) {
+    c.copy(C_CANVAS).lerp(C_TRIM, clamp(y * 2.2 + 0.3, 0, 1) * 0.4);
+    c.multiplyScalar(0.86 + 0.14 * Math.abs(Math.sin(z * 4.0 + x * 3.0)));
+    return c;
+  }
+  function brassPaint(x, y, z, c) {
+    c.copy(C_BRASS).lerp(C_HULL_TOP, clamp(y * 2.0, 0, 1) * 0.3);
+    return c;
+  }
+
+  // ---------- Geometry helpers (organic sweeps & lathes) ----------
+  function sweepGeo(pts, seg, radial, radiusFn) {
+    var curve = new THREE.CatmullRomCurve3(pts);
+    var frames = curve.computeFrenetFrames(seg, false);
+    var pos = [], idx = [];
+    for (var i = 0; i <= seg; i++) {
+      var t = i / seg;
+      var p = curve.getPointAt(t);
+      var N = frames.normals[i], B = frames.binormals[i];
+      var r = typeof radiusFn === "function" ? radiusFn(t) : radiusFn;
+      for (var j = 0; j < radial; j++) {
+        var a = (j / radial) * TAU;
+        var ca = Math.cos(a) * r, sa = Math.sin(a) * r;
+        pos.push(p.x + N.x * ca + B.x * sa, p.y + N.y * ca + B.y * sa, p.z + N.z * ca + B.z * sa);
+      }
+    }
+    for (var i2 = 0; i2 < seg; i2++) {
+      for (var j2 = 0; j2 < radial; j2++) {
+        var a0 = i2 * radial + j2, a1 = i2 * radial + ((j2 + 1) % radial);
+        var b0 = a0 + radial, b1 = a1 + radial;
+        idx.push(a0, a1, b0, a1, b1, b0);
+      }
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // Tapered box along +Z (back at -len/2, front at +len/2), non-indexed.
+  function taperBoxGeo(len, wBack, hBack, wFront, hFront, yBack, yFront) {
+    var zb = -len / 2, zf = len / 2;
+    var v = [
+      [-wBack / 2, yBack - hBack / 2, zb],
+      [wBack / 2, yBack - hBack / 2, zb],
+      [wBack / 2, yBack + hBack / 2, zb],
+      [-wBack / 2, yBack + hBack / 2, zb],
+      [-wFront / 2, yFront - hFront / 2, zf],
+      [wFront / 2, yFront - hFront / 2, zf],
+      [wFront / 2, yFront + hFront / 2, zf],
+      [-wFront / 2, yFront + hFront / 2, zf],
+    ];
+    var quads = [
+      [4, 5, 6, 7], [1, 0, 3, 2], [0, 4, 7, 3], [5, 1, 2, 6], [3, 7, 6, 2], [0, 1, 5, 4],
+    ];
+    var out = [];
+    for (var q = 0; q < quads.length; q++) {
+      var a = v[quads[q][0]], b = v[quads[q][1]], c = v[quads[q][2]], d = v[quads[q][3]];
+      out.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      out.push(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(out), 3));
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Belly-to-deck lathe hull lying along Z (lathe is built around Y, then
+  // rotated so +Z is forward), with a blunt prow and tapered stern.
+  function hullLathe(profile, seg) {
+    var pts = profile.map(function (p) { return new THREE.Vector2(p[0], p[1]); });
+    var g = new THREE.LatheGeometry(pts, seg);
+    g.rotateX(Math.PI / 2); // lathe Y -> -Z; flip profile below so +Z is bow
+    g.scale(-1, -1, 1);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // Wing/blade strip: flexible membrane from root to tip (single ribbon).
+  function wingGeo(root, tip, chordRoot, chordTip, sweep, droop, segs) {
+    var n = segs || 4;
+    var pos = [], idx = [];
+    for (var i = 0; i <= n; i++) {
+      var t = i / n;
+      var x = root[0] + (tip[0] - root[0]) * t;
+      var y = root[1] + (tip[1] - root[1]) * t - droop * t * t;
+      var z = root[2] + (tip[2] - root[2]) * t - sweep * t * t;
+      var chord = chordRoot + (chordTip - chordRoot) * t;
+      var thick = 0.05 * (1 - t * 0.6);
+      // leading edge, ridge (top), trailing edge, bottom
+      pos.push(x, y + 0.02, z + chord * 0.5);
+      pos.push(x, y + thick, z);
+      pos.push(x, y + 0.02, z - chord * 0.5);
+      pos.push(x, y - thick, z);
+    }
+    for (var q = 0; q < n; q++) {
+      for (var k = 0; k < 4; k++) {
+        var a0 = q * 4 + k, a1 = q * 4 + ((k + 1) % 4);
+        var b0 = a0 + 4, b1 = a1 + 4;
+        idx.push(a0, a1, b0, a1, b1, b0);
+      }
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function wingPaint(x, y, z, c) {
+    var tip = clamp(Math.abs(x) * 0.9, 0, 1);
+    c.copy(C_TRIM).lerp(C_HULL, tip * 0.45).lerp(C_CANVAS, clamp(tip - 0.4, 0, 1) * 0.7);
+    c.lerp(C_TEAL, clamp(-y * 4.0 + 0.2, 0, 1) * 0.4);
     return c;
   }
 
   // ---------- Ship classes (forward = +Z) ----------
+
+  // 0 — Trader barge: curved pod-galleon hull, ribbed cargo amphorae under a
+  // canvas awning, twin teal outrigger pontoons and a curled tail fin.
   function buildBargeGeo() {
     var parts = [];
-    var hull = taperBoxGeo(3.4, 1.15, 0.72, 0.9, 0.56, 0, 0);
+    // Hull: lathe profile (radius, axial) — profile runs stern (-2.2) to bow (+2.4).
+    var hull = hullLathe([
+      [0.001, 1.9], [0.28, 2.15], [0.5, 2.05], [0.72, 1.3], [0.82, 0.3],
+      [0.78, -0.8], [0.62, -1.55], [0.38, -2.0], [0.001, -2.2],
+    ], 9);
+    hull.scale(1.0, 0.72, 1.0);
+    hull.translate(0, 0.04, 0.1);
     paintGeometry(hull, hullPaint);
     parts.push(hull);
-    var nose = taperBoxGeo(0.95, 0.9, 0.56, 0.16, 0.16, 0.04, 0.06);
-    nose.translate(0, 0, 2.17);
-    paintGeometry(nose, hullPaint);
-    parts.push(nose);
-    var keel = new THREE.BoxGeometry(0.78, 0.3, 2.3);
-    keel.translate(0, -0.44, -0.15);
+
+    // Raised prow stem (curved neck + brass eye charm).
+    var stem = sweepGeo([
+      new THREE.Vector3(0, 0.24, 2.0),
+      new THREE.Vector3(0, 0.72, 2.42),
+      new THREE.Vector3(0, 1.06, 2.5),
+      new THREE.Vector3(0, 1.2, 2.28),
+    ], 5, 6, function (t) { return 0.16 * (1 - t * 0.72) + 0.03; });
+    paintGeometry(stem, trimPaint);
+    parts.push(stem);
+    var prowEye = new THREE.SphereGeometry(0.11, 6, 5);
+    prowEye.translate(0, 0.96, 2.44);
+    paintGeometry(prowEye, brassPaint);
+    parts.push(prowEye);
+
+    // Keel skid + deck plate.
+    var keel = taperBoxGeo(2.6, 0.46, 0.26, 0.3, 0.2, -0.46, -0.3);
+    keel.translate(0, 0, -0.2);
     paintGeometry(keel, darkPaint);
     parts.push(keel);
-    var deck = new THREE.BoxGeometry(0.95, 0.12, 1.7);
-    deck.translate(0, 0.4, -0.35);
+    var deck = new THREE.BoxGeometry(0.92, 0.1, 1.7);
+    deck.translate(0, 0.42, -0.25);
     paintGeometry(deck, tealPaint);
     parts.push(deck);
-    for (var p = 0; p < 3; p++) {
-      var pod = new THREE.IcosahedronGeometry(0.34, 0);
-      pod.scale(1.0, 0.88, 1.08);
-      pod.translate(0, 0.86, -0.85 + p * 0.62);
+
+    // Cargo amphorae: ribbed teardrop pods (lathe) clustered on deck.
+    var podProfile = [
+      [0.001, -0.42], [0.24, -0.34], [0.36, -0.08], [0.34, 0.16], [0.2, 0.34], [0.13, 0.42], [0.16, 0.5], [0.001, 0.52],
+    ];
+    var podDefs = [
+      { x: 0, y: 0.86, z: -0.72, s: 1.0, tilt: 0.1 }, { x: 0, y: 0.82, z: 0.02, s: 0.92, tilt: -0.06 },
+      { x: 0, y: 0.72, z: 0.72, s: 0.78, tilt: 0.12 },
+      { x: 0.36, y: 0.64, z: -0.3, s: 0.62, tilt: 0.2 }, { x: -0.36, y: 0.64, z: -0.34, s: 0.6, tilt: -0.18 },
+    ];
+    for (var p = 0; p < podDefs.length; p++) {
+      var P = podDefs[p];
+      var pod = new THREE.LatheGeometry(podProfile.map(function (q) { return new THREE.Vector2(q[0] * P.s, q[1] * P.s); }), 8);
       paintGeometry(pod, podPaint);
+      pod.rotateZ(P.tilt);
+      pod.translate(P.x, P.y, P.z);
       parts.push(pod);
     }
+
+    // Ribbed canvas awning over the cargo: 3 curved hoop ribs + cloth canopy.
+    for (var hr = -1; hr <= 1; hr++) {
+      var hoop = sweepGeo([
+        new THREE.Vector3(-0.62, 0.44, hr * 0.55 - 0.1),
+        new THREE.Vector3(-0.5, 1.16, hr * 0.55 - 0.1),
+        new THREE.Vector3(0, 1.36, hr * 0.55 - 0.1),
+        new THREE.Vector3(0.5, 1.16, hr * 0.55 - 0.1),
+        new THREE.Vector3(0.62, 0.44, hr * 0.55 - 0.1),
+      ], 6, 4, 0.035);
+      paintGeometry(hoop, darkPaint);
+      parts.push(hoop);
+    }
+    var cloth = new THREE.CylinderGeometry(0.56, 0.56, 1.3, 8, 1, true, -Math.PI * 0.5, Math.PI);
+    cloth.rotateX(Math.PI / 2);
+    cloth.rotateZ(Math.PI / 2);
+    cloth.scale(1.0, 0.86, 1.0);
+    cloth.translate(0, 0.9, -0.12);
+    paintGeometry(cloth, canvasPaint);
+    parts.push(cloth);
+
+    // Twin outrigger pontoons with curved prow + sail fins + engines.
     for (var s = -1; s <= 1; s += 2) {
-      var pont = new THREE.BoxGeometry(0.32, 0.28, 2.2);
-      pont.translate(s * 0.86, -0.16, -0.1);
+      var pont = sweepGeo([
+        new THREE.Vector3(s * 0.96, -0.16, -1.5),
+        new THREE.Vector3(s * 1.02, -0.18, -0.4),
+        new THREE.Vector3(s * 1.0, -0.14, 0.8),
+        new THREE.Vector3(s * 0.86, 0.12, 1.62),
+      ], 6, 6, function (t) { return 0.2 * Math.sin(Math.PI * (0.15 + t * 0.72)) + 0.06; });
       paintGeometry(pont, tealPaint);
       parts.push(pont);
-      var eng = new THREE.CylinderGeometry(0.16, 0.2, 0.46, 6, 1, true);
+      // outrigger struts
+      var strut = new THREE.BoxGeometry(0.36, 0.08, 0.18);
+      strut.translate(s * 0.72, 0.0, 0.2);
+      paintGeometry(strut, darkPaint);
+      parts.push(strut);
+      // small batten sail
+      var fin = wingGeo([s * 0.78, 0.34, -0.9], [s * 1.42, 0.9, -1.5], 0.7, 0.28, 0.2, 0.1, 3);
+      paintGeometry(fin, wingPaint);
+      parts.push(fin);
+      // engine bell
+      var eng = new THREE.CylinderGeometry(0.15, 0.21, 0.44, 7, 1, true);
       eng.rotateX(Math.PI / 2);
-      eng.translate(s * 0.42, 0.04, -1.98);
+      eng.translate(s * 0.42, 0.06, -2.02);
       paintGeometry(eng, darkPaint);
       parts.push(eng);
-      var sideFin = taperBoxGeo(0.9, 0.58, 0.1, 0.18, 0.06, 0.02, 0.06);
-      sideFin.rotateY(Math.PI / 2);
-      sideFin.translate(s * 1.02, -0.02, -1.3);
-      paintGeometry(sideFin, trimPaint);
-      parts.push(sideFin);
     }
-    var tailFin = taperBoxGeo(0.85, 0.16, 0.5, 0.06, 0.2, 0.58, 0.86);
-    tailFin.translate(0, 0, -1.62);
+
+    // Curled tail fin at the stern.
+    var tailFin = sweepGeo([
+      new THREE.Vector3(0, 0.34, -1.9),
+      new THREE.Vector3(0, 0.86, -2.2),
+      new THREE.Vector3(0, 1.2, -2.02),
+      new THREE.Vector3(0, 1.22, -1.74),
+    ], 5, 4, function (t) { return 0.16 * (1 - t * 0.6) + 0.03; });
     paintGeometry(tailFin, trimPaint);
     parts.push(tailFin);
+
+    // Rope coil / cargo net detail on the deck edge.
+    var rope = new THREE.TorusGeometry(0.13, 0.035, 5, 9);
+    rope.rotateX(Math.PI / 2);
+    rope.translate(0.3, 0.5, 1.02);
+    paintGeometry(rope, brassPaint);
+    parts.push(rope);
+
     return mergeGeoms(parts);
   }
 
+  // 1 — Patrol skiff: manta-winged scout with a teardrop hull, glass eye and
+  // ring engine, twin curled wingtips carrying beacons.
   function buildSkiffGeo() {
     var parts = [];
-    var hull = taperBoxGeo(2.6, 0.62, 0.44, 0.34, 0.22, 0, 0);
+    var hull = hullLathe([
+      [0.001, 1.35], [0.16, 1.5], [0.3, 1.3], [0.38, 0.7], [0.4, 0.05],
+      [0.32, -0.7], [0.2, -1.25], [0.001, -1.5],
+    ], 8);
+    hull.scale(1.0, 0.7, 1.0);
     paintGeometry(hull, hullPaint);
     parts.push(hull);
-    var nose = taperBoxGeo(1.05, 0.34, 0.22, 0.06, 0.05, 0, 0.03);
-    nose.translate(0, 0, 1.82);
-    paintGeometry(nose, hullPaint);
-    parts.push(nose);
-    var canopy = new THREE.IcosahedronGeometry(0.24, 0);
-    canopy.scale(0.85, 0.72, 1.7);
-    canopy.translate(0, 0.28, 0.52);
+
+    // Glass canopy eye.
+    var canopy = new THREE.SphereGeometry(0.25, 8, 6);
+    canopy.scale(0.86, 0.74, 1.65);
+    canopy.translate(0, 0.28, 0.42);
     paintGeometry(canopy, glassPaint);
     parts.push(canopy);
-    var bar = new THREE.BoxGeometry(0.52, 0.07, 0.2);
-    bar.translate(0, 0.32, -0.2);
-    paintGeometry(bar, glassPaint);
-    parts.push(bar);
+    var brow = new THREE.TorusGeometry(0.22, 0.045, 5, 10, Math.PI);
+    brow.rotateY(Math.PI / 2);
+    brow.rotateZ(Math.PI / 2);
+    brow.scale(1.0, 1.0, 1.4);
+    brow.translate(0, 0.24, 0.44);
+    paintGeometry(brow, darkPaint);
+    parts.push(brow);
+
+    // Swept manta wings with drooping, curled tips + wingtip pods.
     for (var s = -1; s <= 1; s += 2) {
-      var wing = taperBoxGeo(1.1, 0.46, 0.14, 0.16, 0.06, 0, 0);
-      wing.rotateY(s * Math.PI * 0.5);
-      wing.translate(s * 0.92, -0.03, 0.14);
-      paintGeometry(wing, trimPaint);
+      var wing = wingGeo([s * 0.3, 0.04, 0.5], [s * 1.62, -0.06, -0.42], 0.86, 0.24, 0.42, 0.34, 4);
+      paintGeometry(wing, wingPaint);
       parts.push(wing);
-      var pod = new THREE.IcosahedronGeometry(0.17, 0);
-      pod.scale(0.8, 0.8, 1.5);
-      pod.translate(s * 1.48, 0.0, 0.12);
-      paintGeometry(pod, tealPaint);
-      parts.push(pod);
+      // wingtip beacon pod
+      var tipPod = new THREE.SphereGeometry(0.13, 6, 5);
+      tipPod.scale(0.8, 0.8, 1.6);
+      tipPod.translate(s * 1.5, -0.06, 0.1);
+      paintGeometry(tipPod, tealPaint);
+      parts.push(tipPod);
+      // twin tail fins
+      var fin = wingGeo([s * 0.16, 0.16, -0.95], [s * 0.58, 0.66, -1.34], 0.5, 0.16, 0.14, 0.05, 2);
+      paintGeometry(fin, trimPaint);
+      parts.push(fin);
     }
-    var tailFin = taperBoxGeo(0.62, 0.1, 0.36, 0.04, 0.12, 0.44, 0.62);
-    tailFin.translate(0, 0, -1.28);
-    paintGeometry(tailFin, trimPaint);
-    parts.push(tailFin);
-    var ring = new THREE.CylinderGeometry(0.17, 0.19, 0.26, 6, 1, true);
+
+    // Ring engine at the stern + brass antenna.
+    var ring = new THREE.CylinderGeometry(0.2, 0.24, 0.34, 8, 1, true);
     ring.rotateX(Math.PI / 2);
-    ring.translate(0, 0.02, -1.46);
+    ring.translate(0, 0.02, -1.5);
     paintGeometry(ring, darkPaint);
     parts.push(ring);
+    var ant = sweepGeo([
+      new THREE.Vector3(0.1, 0.28, 0.2),
+      new THREE.Vector3(0.22, 0.62, -0.1),
+      new THREE.Vector3(0.2, 0.84, -0.46),
+    ], 3, 4, 0.03);
+    paintGeometry(ant, brassPaint);
+    parts.push(ant);
+
     return mergeGeoms(parts);
   }
 
+  // 2 — Skimmer racer: needle-skinned dart with forward-swept blades, twin
+  // curling tail fins and a long ribbon-engine boom.
   function buildRacerGeo() {
     var parts = [];
-    var hull = taperBoxGeo(2.9, 0.44, 0.32, 0.09, 0.07, 0, 0);
+    var hull = hullLathe([
+      [0.001, 1.65], [0.1, 1.8], [0.2, 1.5], [0.27, 0.8], [0.28, 0.0],
+      [0.2, -0.8], [0.13, -1.4], [0.12, -1.62], [0.001, -1.68],
+    ], 7);
+    hull.scale(1.0, 0.66, 1.0);
     paintGeometry(hull, hullPaint);
     parts.push(hull);
-    var nose = taperBoxGeo(1.05, 0.09, 0.07, 0.02, 0.03, 0, 0);
-    nose.translate(0, 0, 1.95);
-    paintGeometry(nose, hullPaint);
-    parts.push(nose);
-    var canopy = new THREE.IcosahedronGeometry(0.2, 0);
-    canopy.scale(0.85, 0.7, 1.7);
-    canopy.translate(0, 0.22, 0.5);
+
+    var canopy = new THREE.SphereGeometry(0.18, 7, 5);
+    canopy.scale(0.8, 0.66, 1.8);
+    canopy.translate(0, 0.2, 0.42);
     paintGeometry(canopy, glassPaint);
     parts.push(canopy);
+
     for (var s = -1; s <= 1; s += 2) {
-      var wing = taperBoxGeo(1.35, 0.5, 0.1, 0.14, 0.05, 0, 0);
-      wing.rotateY(s * 2.02); // swept back from mid-fuselage
-      wing.translate(s * 0.82, -0.02, -0.3);
-      paintGeometry(wing, trimPaint);
+      // forward-swept blade wing with a curled tip
+      var wing = wingGeo([s * 0.22, 0.0, 0.3], [s * 1.42, 0.16, 0.86], 0.7, 0.16, -0.3, 0.22, 4);
+      paintGeometry(wing, wingPaint);
       parts.push(wing);
-      var fin = taperBoxGeo(0.5, 0.08, 0.3, 0.03, 0.06, 0.3, 0.42);
-      fin.translate(s * 0.5, 0, -0.92);
-      paintGeometry(fin, tealPaint);
+      // trailing tail fin curling up
+      var fin = sweepGeo([
+        new THREE.Vector3(s * 0.14, 0.1, -0.9),
+        new THREE.Vector3(s * 0.44, 0.42, -1.36),
+        new THREE.Vector3(s * 0.36, 0.72, -1.5),
+      ], 3, 4, function (t) { return 0.11 * (1 - t * 0.6) + 0.02; });
+      paintGeometry(fin, trimPaint);
       parts.push(fin);
     }
-    var boom = new THREE.BoxGeometry(0.14, 0.16, 0.7);
-    boom.translate(0, 0.04, -1.25);
+
+    // engine bell + boom fin
+    var boom = taperBoxGeo(0.9, 0.12, 0.16, 0.16, 0.22, 0.04, 0.04);
+    boom.translate(0, 0.04, -1.28);
     paintGeometry(boom, tealPaint);
     parts.push(boom);
-    var eng = new THREE.CylinderGeometry(0.14, 0.17, 0.34, 6, 1, true);
+    var eng = new THREE.CylinderGeometry(0.14, 0.18, 0.36, 7, 1, true);
     eng.rotateX(Math.PI / 2);
-    eng.translate(0, 0.02, -1.56);
+    eng.translate(0, 0.03, -1.62);
     paintGeometry(eng, darkPaint);
     parts.push(eng);
+    var dorsal = wingGeo([0, 0.2, -0.6], [0, 0.56, -1.3], 0.42, 0.14, 0.1, 0.0, 2);
+    paintGeometry(dorsal, trimPaint);
+    parts.push(dorsal);
+
     return mergeGeoms(parts);
   }
 
@@ -699,21 +952,21 @@ export function createShips(THREE, config) {
     var i, k;
     // engine points
     glowRole[base] = role;
-    glowSize[base] = cls === 0 ? 2.6 : (cls === 1 ? 2.1 : 2.3);
+    glowSize[base] = cls === 0 ? 1.25 : (cls === 1 ? 1.0 : 1.1);
     glowPhase[base] = r.phase2;
     glowRole[base + 1] = role;
-    glowSize[base + 1] = cls === 0 ? 2.6 : 2.0;
+    glowSize[base + 1] = cls === 0 ? 1.25 : 0.95;
     glowPhase[base + 1] = r.phase2 + 0.9;
     // beacon / cargo-pod points
     glowRole[base + 2] = 2;
     glowRole[base + 3] = 2;
-    glowSize[base + 2] = cls === 0 ? 1.25 : 0.9;
-    glowSize[base + 3] = cls === 0 ? 1.25 : 0.9;
+    glowSize[base + 2] = cls === 0 ? 0.62 : 0.5;
+    glowSize[base + 3] = cls === 0 ? 0.62 : 0.5;
     glowPhase[base + 2] = r.phase2 + 1.4;
     glowPhase[base + 3] = r.phase2 + 2.3;
     // trail points
     var trailLen = cls === 0 ? 6 : (cls === 1 ? 8 : TRAIL_LEN);
-    var trailSize = cls === 0 ? 0.95 : (cls === 1 ? 0.8 : 1.05);
+    var trailSize = cls === 0 ? 0.55 : (cls === 1 ? 0.48 : 0.62);
     for (k = 0; k < TRAIL_LEN; k++) {
       i = base + 4 + k;
       glowRole[i] = cls === 2 ? (k % 2 ? 1 : 0) : role;
@@ -852,11 +1105,15 @@ export function createShips(THREE, config) {
     pointSecondary.value = colors.secondary;
     pointOrb.value = colors.orb;
     pointPixelRatio.value = dpr;
-    pointOpacity.value = 0.72 + 0.24 * activity;
-    pointSizeScale.value = 0.92 + 0.12 * activity;
+    pointOpacity.value = 0.46 + 0.16 * activity;
+    pointSizeScale.value = 0.74 + 0.1 * activity;
     fogColor.value.copy(colors.horizon).lerp(colors.orb, 0.34);
-    _c.setRGB(1, 1, 1).lerp(colors.accent, 0.04).lerp(colors.secondary, 0.025);
+    _c.setRGB(1, 1, 1).lerp(colors.accent, 0.03).lerp(colors.secondary, 0.02);
     shipMat.uniforms.uTint.value.copy(_c);
+    // Night / storm ambient from the live horizon (same rule as flora/fauna).
+    var hl = colors.horizon.r * 0.32 + colors.horizon.g * 0.56 + colors.horizon.b * 0.12;
+    var dayK = smoothstep(0.5, 0.92, hl / 0.78);
+    gouacheAmbient.value.set(0.48 + 0.52 * dayK, 0.57 + 0.43 * dayK, 0.78 + 0.22 * dayK);
 
     var bargeCount = 0;
     var skiffCount = 0;
