@@ -101,11 +101,23 @@ assert.equal(veteranStore.getItem(ONBOARDING_KEY), "1");
 veteran.replay();
 assert.equal(veteran.begin(), true);
 
-// ---------- Approaching the shrine flips the goal even with no carry ----------
+// ---------- The goal never flips to the shrine empty-handed ----------
+// (Judge 2 P0-5 / Judge 4 P0-5: collect persists until >=2 carried, or the
+// shrine is reached WITH a light aboard.)
 const approaching = createOnboardingState({});
 approaching.begin();
 approaching.update({ dt: 0.1, carried: 0, beaconDistance: 60 });
-assert.equal(approaching.snapshot().stage, STAGE.shrine);
+assert.equal(approaching.snapshot().stage, STAGE.collect, "zero carry keeps the collect goal");
+approaching.update({ dt: 0.1, carried: 0, beaconDistance: 26 });
+assert.equal(approaching.snapshot().stage, STAGE.collect, "reaching the shrine empty-handed still gathers first");
+approaching.update({ dt: 0.1, carried: 1, beaconDistance: 26 });
+assert.equal(approaching.snapshot().stage, STAGE.shrine, "shrine reached with a light flips the goal");
+const holding = createOnboardingState({});
+holding.begin();
+holding.update({ dt: 0.1, carried: 1, beaconDistance: 320 });
+assert.equal(holding.snapshot().stage, STAGE.collect, "one light + distant shrine stays collecting");
+holding.update({ dt: 0.1, carried: 2, beaconDistance: 320 });
+assert.equal(holding.snapshot().stage, STAGE.shrine, "two lights flips the goal");
 
 // ---------- Patience bows out of the UI without losing the win ----------
 const patient = createOnboardingState({ storage: fakeStorage() });
