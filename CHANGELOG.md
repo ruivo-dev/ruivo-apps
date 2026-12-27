@@ -51,6 +51,7 @@ approached.
   scale across approach, anchors, budgets), `scripts/test-props.mjs`, smoke
   0 errors, meta/controls/onboarding/world/explore green, before/after
   screenshots under `docs/judging/lumen-drift/models/`.
+
 ## KAGAMI 7.2.0 — Edge (2026-12-27)
 
 - **BREAK interrupt**: guard break clears boss telegraphs, rings, boss
