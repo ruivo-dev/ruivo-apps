@@ -422,6 +422,37 @@ function drawSlashes(ctx, game) {
   for (const s of game.slashes) {
     const k = clamp(s.t / s.dur, 0, 1);
     const alpha = 1 - k * k;
+    if (s.kind === 'hit') {
+      // Crisp four-point anime impact star with stair-step diagonal rays and orbiting grit.
+      const fade = Math.max(0, 1 - k * k);
+      const r = s.size * (0.55 + k * 1.1);
+      const cx = Math.round(s.x), cy = Math.round(s.y);
+      const wid = Math.max(1, Math.round(2.4 - k * 1.4));
+      const len = Math.round(r * 1.7);
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = s.color;
+      ctx.fillRect(cx - len, cy - Math.floor(wid / 2), len * 2, wid);
+      ctx.fillRect(cx - Math.floor(wid / 2), cy - len, wid, len * 2);
+      const dl = Math.round(r * 0.8);
+      const s2 = Math.max(1, Math.round(wid * 0.7));
+      for (let d = 1; d <= dl; d++) {
+        ctx.fillRect(cx + d, cy + d, s2, s2); ctx.fillRect(cx - d, cy + d, s2, s2);
+        ctx.fillRect(cx + d, cy - d, s2, s2); ctx.fillRect(cx - d, cy - d, s2, s2);
+      }
+      ctx.fillStyle = PAL.paper;
+      const cr = Math.max(1, Math.round(r * 0.42));
+      ctx.fillRect(cx - cr, cy - Math.floor(wid / 2), cr * 2, wid);
+      ctx.fillRect(cx - Math.floor(wid / 2), cy - cr, wid, cr * 2);
+      ctx.fillStyle = s.c2 || PAL.petal3;
+      const ar = Math.round(r * 1.15);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * TAU;
+        ctx.fillRect(Math.round(cx + Math.cos(a) * ar), Math.round(cy + Math.sin(a) * ar * 0.85), 2, 2);
+      }
+      ctx.restore();
+      continue;
+    }
     if (s.kind === 'line') {
       // Tapered stroke: wide at the caster, needle at the far end, white-hot core.
       const dx = s.x2 - s.x, dy = s.y2 - s.y;
@@ -634,12 +665,12 @@ function drawEnemy(ctx, e, game, time) {
 // contact pose lands on active[0], holds through active[1], then follows
 // through over the recovery instead of snapping between three held poses.
 export const HINA_ATTACK_ANIM = {
-  light1: { key: 'atk1', pre: 2, active: 1 },
-  light2: { key: 'atk2', pre: 2, active: 1 },
-  light3: { key: 'atk3', pre: 2, active: 1 },
-  heavy: { key: 'heavy', pre: 3, active: 1 },
+  light1: { key: 'atk1', pre: 3, active: 1 },
+  light2: { key: 'atk2', pre: 3, active: 1 },
+  light3: { key: 'atk3', pre: 2, active: 2 },
+  heavy: { key: 'heavy', pre: 3, active: 2 },
   cleave: { key: 'cleave', pre: 2, active: 2 },
-  dashatk: { key: 'dashatk', pre: 1, active: 1 },
+  dashatk: { key: 'dashatk', pre: 2, active: 1 },
 };
 
 export function pickAttackFrame(fr, a, def, meta) {
@@ -680,9 +711,15 @@ function pickPlayerFrame(p, time, game) {
     }
     case 'parry': {
       const fr = set.parry;
+      const n = fr.length;
+      if (n <= 1) return fr[0];
       if (p.parryT < 0.05) return fr[0];
-      if (p.parryT < 0.18 || p.parrySuccessT > 0) return fr[Math.min(1, fr.length - 1)];
-      return fr[Math.min(2, fr.length - 1)];
+      if (p.parryT < 0.18 || p.parrySuccessT > 0) {
+        if (n === 3) return fr[1];
+        const k = clamp((p.parryT - 0.05) / 0.13, 0, 0.999);
+        return fr[1 + Math.min(n - 2, Math.floor(k * (n - 2)))];
+      }
+      return fr[n - 1];
     }
     case 'flip': {
       const fr = set.flip;
@@ -691,9 +728,13 @@ function pickPlayerFrame(p, time, game) {
     }
     case 'hurt': {
       const fr = set.hurt;
-      return fr[p.hurtT > 0.1 ? 0 : Math.min(fr.length - 1, 1)];
+      const k = clamp(1 - p.hurtT / 0.24, 0, 0.999);
+      return fr[Math.min(fr.length - 1, Math.floor(k * fr.length))];
     }
-    case 'dash': return set.run[Math.floor(time * 28) % set.run.length];
+    case 'dash': {
+      const fr = set.dash || set.run;
+      return fr[Math.floor(time * 24) % fr.length];
+    }
     default: {
       if (p.moving) return set.run[Math.floor(p.runT * 15) % set.run.length];
       if (game.settings.reduced) return set.idle[0];
@@ -802,12 +843,13 @@ function drawPlayer(ctx, p, game, time) {
 function pickBossFrame(b, time, A) {
   const idle = A.idle || A.fly;
   if (b.bossId === 'ink_crane') {
+    const dive = A.dive || A.fly;
     if (b.dashT > 0) {
-      const dive = A.dive || A.fly;
-      return dive[b.dashT > 0.11 ? 0 : Math.min(dive.length - 1, 1)];
+      const k = clamp(1 - b.dashT / 0.24, 0, 0.999);
+      return dive[Math.min(dive.length - 1, Math.floor(k * dive.length))];
     }
     const fly = A.fly;
-    return fly[Math.floor(time * 9 + 1) % Math.min(fly.length, 4)];
+    return fly[Math.floor(time * 12 + 1) % fly.length];
   }
   if (b.bossId === 'mirror_thief') {
     if (b.stance > 0) return (A.parry || A.cast)[0];
@@ -1354,7 +1396,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v4.5  ·  NIGHT PARADE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v4.6  ·  TEMPO', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }
@@ -1390,18 +1432,26 @@ function drawEnding(ctx, game) {
 
 function drawPlay(ctx, game) {
   const time = game.time;
+  // Camera shake + impact zoom punch in whole pixels, deterministic from the clock.
+  const sh = game.settings.shake ? game.shake : 0;
+  const shakeX = sh > 0.2 ? Math.round(Math.sin(game.clock * 97.3) * sh) : 0;
+  const shakeY = sh > 0.2 ? Math.round(Math.cos(game.clock * 83.1) * sh * 0.6) : 0;
+  const zoom = game.settings.reduced ? 0 : (game.zoom || 0);
+
+  ctx.save();
+  if (zoom > 0.002) {
+    const fx = game.player ? game.player.x : W / 2;
+    const fy = game.player ? game.player.y - 36 : H / 2;
+    ctx.translate(fx + shakeX, fy + shakeY);
+    ctx.scale(1 + zoom, 1 + zoom);
+    ctx.translate(-fx, -fy);
+  } else {
+    ctx.translate(shakeX, shakeY);
+  }
   const bg = getBackground(game.bgId);
   ctx.drawImage(bg, 0, 0);
   const regionId = game.region.id;
   drawAmbient(ctx, regionId, game.clock * 0.6);
-
-  // Camera shake in whole pixels, deterministic from the clock.
-  const sh = game.settings.shake ? game.shake : 0;
-  const shakeX = sh > 0.2 ? Math.round(Math.sin(game.clock * 97.3) * sh) : 0;
-  const shakeY = sh > 0.2 ? Math.round(Math.cos(game.clock * 83.1) * sh * 0.6) : 0;
-
-  ctx.save();
-  ctx.translate(shakeX, shakeY);
 
   // Floor layer
   drawTelegraphs(ctx, game);
@@ -1417,7 +1467,8 @@ function drawPlay(ctx, game) {
     const s = sprites().spr[a.spr];
     if (!s) continue;
     const k = a.t / a.dur;
-    drawSprite(ctx, s, a.x, a.y, { flip: a.flip, alpha: (1 - k) * 0.5, tint: s.cool, tintAlpha: (1 - k) * 0.5 });
+    const w = a.soft ? 0.62 : 1;
+    drawSprite(ctx, s, a.x, a.y, { flip: a.flip, alpha: (1 - k) * 0.5 * w, tint: s.cool, tintAlpha: (1 - k) * 0.5 * w });
   }
 
   // Depth-sorted actors

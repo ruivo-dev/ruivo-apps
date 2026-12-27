@@ -3,6 +3,27 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 4.6.0 — Tempo (2026-12-27)
+
+- Combat feel pass: snappier frame data (light1 .18s, light2 .19s, light3 .29s,
+  heavy .37s, cleave .43s, dash attack .27s), input/window timings re-tested.
+- Juice: crisp hit-star flashes at every impact, camera zoom punch on hits,
+  parries, boss phases and kills, soft active-swing afterimages behind the
+  blade, perfect-dodge reward (`DODGE` callout + bloom + slow-mo beat) on dash
+  or flip i-frame passes, and new low-sprint dash cutout with trailing ghosts.
+- More animation frames + new hero cutouts: `hero-run-b.png` alternates into an
+  8-frame two-stride run cycle; `hero-dash.png` powers a new 4-frame dash
+  strip; `hero-hurt.png` powers a 4-frame recoil strip. Attack strips expanded:
+  light1/light2 5→7, light3 6→8 (2 active), heavy 7→9 (2 active), cleave 8→10
+  (2 active), dashatk 4→6, cast 4→6, parry 3→4, flip 4→6.
+- Enemy/boss strips expanded: every yokai idle 4→6, windup 5→7, strike 3→5;
+  Bell Widow idle→7, windup→7, strike→5; Ink Crane fly 5→8 (full loop),
+  dive 4→6 (played across the dash). Rage palette clones reuse all frames.
+- QA 39/39, 0 console errors (new hit-juice and perfect-dodge contracts;
+  timing/strip assertions updated); docs `redesign-4.6.md`, architecture note,
+  combat-animation standard, backlog KG-063; before/after captures + focused
+  combat reel in `qa-shots/`.
+
 ## KAGAMI 4.5.0 — Night Parade (2026-12-27)
 
 - Rest of the cast now matches the generated hero art: all five yokai

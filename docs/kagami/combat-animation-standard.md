@@ -65,6 +65,20 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - In play, at 60 fps: no single frame accounts for more than ~45% of an
   attack's active window, and killed enemies do not freeze mid-strike.
 
+## 4.6 Tempo pass
+
+- Frame budget grew: hero light1/2 7, light3 8, heavy 9, cleave 10, dashatk 6,
+  cast 6, parry 4, flip 6, hurt 4, run 8 alternating stride poses, dash 4;
+  yokai idle 6 / wind-up 7 / strike 5; Widow 7 / 7 / 5; Crane fly 8 / dive 6.
+- Frame data tightened: light1 .18s [.05,.11], light2 .19s [.05,.115],
+  light3 .29s [.075,.17], heavy .37s [.125,.24], cleave .43s [.125,.25],
+  dash attack .27s [.03,.14]. The contact frame still lands on `active[0]`;
+  QA's synthetic strip timing contract uses these exact windows.
+- Juice contract: every damaging hit spawns a `hit` star slash, kicks
+  `game.zoom`, and attack active frames spawn soft swing afterimages; an
+  i-frame dash/flip pass calls `DODGE` once, adds bloom and a slow-mo beat.
+  `settings.reduced` keeps zoom at 0; shake toggle guards shake only.
+
 ## Baseline before this pass
 
 - Hina: atk1/atk2/atk3/heavy/cleave were 3 frames each, dashatk/cast/parry/flip

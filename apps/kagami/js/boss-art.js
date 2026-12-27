@@ -479,21 +479,27 @@ function generatedBossSet(group) {
     const slamBase = poses.slam ? mk(poses.slam) : fx(base, { angle: 0.09, dx: 4, dy: 2 });
     const idle = [
       base,
-      fx(base, { angle: 0.01, dy: -1 }),
-      fx(base, { angle: 0, sx: 1.01, sy: 0.99, dy: -2 }),
-      fx(base, { angle: -0.01, dy: -1 }),
-      fx(base, { angle: -0.006, sx: 0.996, sy: 1.004 }),
+      fx(base, { angle: 0.008, dy: -1 }),
+      fx(base, { sx: 1.008, sy: 0.992, dy: -2 }),
+      fx(base, { angle: 0.004, dy: -3 }),
+      fx(base, { dy: -2 }),
+      fx(base, { angle: -0.008, dy: -1 }),
+      fx(base, { angle: -0.005, sx: 0.996, sy: 1.004 }),
     ];
     const windup = [
       base,
-      fx(base, { angle: -0.02, dy: -1, sx: 1.015, sy: 0.985 }),
-      fx(strike, { angle: -0.05, sx: 0.96, sy: 1.03 }),
-      fx(strike, { angle: -0.08, sx: 0.99, sy: 1.04, dy: -1 }),
+      fx(base, { angle: -0.015, dy: -1, sx: 1.01, sy: 0.99 }),
+      fx(base, { angle: -0.03, dy: -2, sx: 1.02, sy: 0.98 }),
+      fx(strike, { angle: -0.04, sx: 0.95, sy: 1.04 }),
+      fx(strike, { angle: -0.06, sx: 0.97, sy: 1.055, dy: -1 }),
+      fx(strike, { angle: -0.075, sx: 0.99, sy: 1.05, dy: -2 }),
       strike,
     ];
     const strikeFrames = [
       slamBase,
-      fx(slamBase, { angle: 0.07, dx: 2, dy: 2, sx: 1.01, sy: 0.99 }),
+      fx(slamBase, { angle: 0.03, dx: 1, dy: 1, sx: 1.01, sy: 0.99 }),
+      fx(slamBase, { angle: 0.07, dx: 2, dy: 2, sx: 1.015, sy: 0.985 }),
+      fx(slamBase, { angle: 0.11, dx: 2, dy: 3, sx: 0.98, sy: 0.955 }),
       fx(base, { angle: 0.03 }),
     ];
     return { idle, windup, strike: strikeFrames };
@@ -502,16 +508,18 @@ function generatedBossSet(group) {
   if (!poses.fly) return null;
   const baseFly = mk(poses.fly);
   const fly = [];
-  for (let i = 0; i < 5; i++) {
-    const ph = (i / 5) * TAU, s = Math.sin(ph);
-    fly.push(fx(baseFly, { angle: s * 0.035, dy: -Math.round(s * 2), sy: 1 + s * 0.05, sx: 1 - s * 0.025 }));
+  for (let i = 0; i < 8; i++) {
+    const ph = (i / 8) * TAU, s = Math.sin(ph);
+    fly.push(fx(baseFly, { angle: s * 0.035, dy: -Math.round(s * 2 + 1), sy: 1 + s * 0.05, sx: 1 - s * 0.025 }));
   }
   const baseDive = poses.dive ? mk(poses.dive) : baseFly;
   const dive = [
     baseDive,
-    fx(baseDive, { angle: 0.06, dx: 2, dy: 1, sx: 1.02, sy: 0.98 }),
+    fx(baseDive, { angle: 0.04, dx: 1, dy: 1, sx: 1.015, sy: 0.985 }),
+    fx(baseDive, { angle: 0.08, dx: 2, dy: 2, sx: 1.03, sy: 0.97 }),
     fx(baseDive, { angle: 0.12, dx: 3, dy: 2, sx: 1.04, sy: 0.95 }),
     fx(fly[0], { angle: 0.08, dy: 1 }),
+    fx(fly[2], { angle: 0.02 }),
   ];
   return { fly, dive, idle: fly };
 }

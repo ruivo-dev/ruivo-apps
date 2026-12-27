@@ -107,18 +107,23 @@ export function getSprites() {
   }
   // Named aliases used by older call sites, the art lab and the renderer.
   const first = (group, key) => anim[group][key][0];
+  const contact = (group) => {
+    const a = anim[group].atk1;
+    return a.length >= 7 ? a[3] : a[Math.min(1, a.length - 1)];
+  };
+  const dashFrame = (group) => anim[group].dash ? anim[group].dash[0] : anim[group].run[0];
   Object.assign(spr, {
     chochin: first('chochin', 'idle'), chochin_open: first('chochin', 'windup'),
     kasa: first('kasa', 'idle'), kasa_open: first('kasa', 'open'),
     sumi: first('sumi', 'idle'), koi: first('koi', 'idle'), oni: first('oni', 'idle'),
     bell_widow: first('bell_widow', 'idle'), bell_widow_rage: first('bell_widow_rage', 'idle'),
     ink_crane: first('ink_crane', 'fly'), ink_crane_rage: first('ink_crane_rage', 'fly'),
-    thief_idle: first('thief', 'idle'), thief_attack: first('thief', 'atk1')[1],
+    thief_idle: first('thief', 'idle'), thief_attack: contact('thief'),
     hina_sakura_idle: first('hina_sakura', 'idle'), hina_sakura_run: first('hina_sakura', 'run'),
-    hina_sakura_attack: first('hina_sakura', 'atk1')[1], hina_sakura_cast: first('hina_sakura', 'cast'),
+    hina_sakura_dash: dashFrame('hina_sakura'), hina_sakura_attack: contact('hina_sakura'), hina_sakura_cast: first('hina_sakura', 'cast'),
     hina_sakura_hurt: first('hina_sakura', 'hurt'),
     hina_ink_idle: first('hina_ink', 'idle'), hina_ink_run: first('hina_ink', 'run'),
-    hina_ink_attack: first('hina_ink', 'atk1')[1], hina_ink_cast: first('hina_ink', 'cast'),
+    hina_ink_dash: dashFrame('hina_ink'), hina_ink_attack: contact('hina_ink'), hina_ink_cast: first('hina_ink', 'cast'),
     hina_ink_hurt: first('hina_ink', 'hurt'),
   });
 

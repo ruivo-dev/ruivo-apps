@@ -28,11 +28,14 @@ const GENERATED_ART = {
 const HERO_ART = {
   base: './assets/hero-base.png',
   run: './assets/hero-run.png',
+  runB: './assets/hero-run-b.png',
   windup: './assets/hero-windup.png',
   slash: './assets/hero-slash.png',
   rise: './assets/hero-rise.png',
   cast: './assets/hero-cast.png',
   guard: './assets/hero-guard.png',
+  dash: './assets/hero-dash.png',
+  hurt: './assets/hero-hurt.png',
 };
 const YOKAI_ART = {
   chochin: { idle: './assets/mon-chochin-idle.png', strike: './assets/mon-chochin-strike.png' },
@@ -46,7 +49,7 @@ const BOSS_ART = {
   ink_crane: { fly: './assets/boss-crane-fly.png', dive: './assets/boss-crane-dive.png' },
 };
 const KIKU_ART = './assets/kiku-portrait.png';
-const ART_VERSION = '45';
+const ART_VERSION = '46';
 
 function loadImage(src) {
   return new Promise((resolve) => {

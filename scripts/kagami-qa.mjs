@@ -218,6 +218,38 @@ try {
   assert('riposte after parry deals 1.75x and calls RIPOSTE', feel.parried && feel.ripDmg === Math.round(feel.baseDmg * 1.75) && feel.ripLabel, JSON.stringify({ parried: feel.parried, base: feel.baseDmg, rip: feel.ripDmg, label: feel.ripLabel }));
   assert('airborne foes take juggle bonus damage', feel.juggleDmg > feel.baseDmg && feel.juggleDmg === Math.round(feel.baseDmg * 1.12), JSON.stringify({ base: feel.baseDmg, juggle: feel.juggleDmg }));
   assert('actors ship multi-frame baked strips and a 5-step dissolve', feel.strips.hinaIdle >= 6 && feel.strips.hinaAtk >= 3 && feel.strips.hinaRun >= 6 && feel.strips.oniIdle >= 3 && feel.strips.widow >= 4 && feel.strips.widowRage >= 3 && feel.strips.crane >= 5 && feel.strips.groups >= 12 && feel.dissolve === 5, JSON.stringify({ strips: feel.strips, dissolve: feel.dissolve }));
+  const hitJuice = await E(() => {
+    const g = __game.game;
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.telegraphs.length = 0; g.slashes.length = 0; g.zoom = 0; g.hitstop = 0;
+    const p = g.player;
+    p.x = 300; p.y = 306; p.vx = 0; p.vy = 0; p.face = 1; p.aimX = 1; p.aimY = 0; p.state = 'idle'; p.stateT = 0; p.atk = null;
+    p.buf = { light: 0, heavy: 0, dash: 0, skill: 0, flip: 0, parry: 0, bloom: 0 }; p.inv = 99; p.comboT = 0;
+    const e = __game.debug.spawnEnemy('oni', 360, 306);
+    e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 200; e.maxHp = 200; e.poise = 99; e.maxPoise = 99;
+    __game.press('light'); __step(6);
+    const ghost = g.afterimages.some((a) => a.soft === true);
+    return { star: g.slashes.some((s) => s.kind === 'hit'), zoom: g.zoom, ghost };
+  });
+  assert('hits add impact stars, camera zoom punch and swing ghosts', hitJuice.star && hitJuice.zoom > 0.005 && hitJuice.ghost, JSON.stringify(hitJuice));
+  const dodge = await E(() => {
+    const g = __game.game;
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.telegraphs.length = 0; g.texts.length = 0; g.hitstop = 0; g.slowmo = 0;
+    const p = g.player;
+    p.x = 300; p.y = 306; p.vx = 0; p.vy = 0; p.face = 1; p.aimX = 1; p.aimY = 0; p.state = 'idle'; p.stateT = 0; p.inv = 0; p.hp = p.maxHp; p.dodgeFx = false;
+    p.dashCharges = p.dashMax; p.buf = { light: 0, heavy: 0, dash: 0, skill: 0, flip: 0, parry: 0, bloom: 0 };
+    const s = __game.debug.spawnEnemy('sumi', 352, 302);
+    s.rise = 0; s.state = 'chase'; s.cd = 0.01; s.hp = 50; s.maxHp = 50;
+    let pressed = false;
+    for (let i = 0; i < 180; i++) {
+      if (!pressed && s.state === 'windup' && s.t >= s.def.atk.windup - 0.07) { __game.press('dash'); pressed = true; }
+      __step(1);
+      if (g.texts.some((t) => t.text === 'DODGE')) break;
+    }
+    return { pressed, dodge: g.texts.some((t) => t.text === 'DODGE'), fx: Boolean(p.dodgeFx), hp: p.hp };
+  });
+  assert('perfect dodge rewards an i-frame pass with a DODGE callout', dodge.pressed && dodge.dodge && dodge.fx && dodge.hp === 8, JSON.stringify(dodge));
 
   // 3c. 4.3 combat animation standard: counts, timing sync, blade arc continuity
   const anim = await E(async () => {
@@ -230,9 +262,9 @@ try {
       for (const [k, arr] of Object.entries(sp.anim[grp])) counts[grp][k] = arr.length;
     }
     const dummyDefs = {
-      light1: { active: [0.055, 0.12], dur: 0.20 }, light2: { active: [0.055, 0.13], dur: 0.21 },
-      light3: { active: [0.085, 0.19], dur: 0.32 }, heavy: { active: [0.15, 0.27], dur: 0.40 },
-      cleave: { active: [0.15, 0.28], dur: 0.46 }, dashatk: { active: [0.035, 0.155], dur: 0.30 },
+      light1: { active: [0.050, 0.11], dur: 0.18 }, light2: { active: [0.050, 0.115], dur: 0.19 },
+      light3: { active: [0.075, 0.17], dur: 0.29 }, heavy: { active: [0.125, 0.24], dur: 0.37 },
+      cleave: { active: [0.125, 0.25], dur: 0.43 }, dashatk: { active: [0.030, 0.14], dur: 0.27 },
     };
     const sync = {};
     for (const [name, def] of Object.entries(dummyDefs)) {
@@ -266,7 +298,7 @@ try {
   });
   assert('generated yokai and boss cutouts are loaded', JSON.stringify(monsterArt) === JSON.stringify({ sumi: [96, 64], chochin: [104, 104], kasa: [128, 120], koi: [160, 96], oni: [200, 152], widow: [256, 216], widowRage: [256, 216], crane: [288, 208], craneRage: [288, 208] }), JSON.stringify(monsterArt));
   const hc = anim.counts.hina_sakura;
-  assert('player attack strips are multi-frame', hc.atk1 >= 5 && hc.atk2 >= 5 && hc.atk3 >= 6 && hc.heavy >= 7 && hc.cleave >= 8 && hc.dashatk >= 4 && hc.run >= 8, JSON.stringify({ atk1: hc.atk1, atk2: hc.atk2, atk3: hc.atk3, heavy: hc.heavy, cleave: hc.cleave, dashatk: hc.dashatk, run: hc.run }));
+  assert('player attack strips are multi-frame', hc.atk1 >= 7 && hc.atk2 >= 7 && hc.atk3 >= 8 && hc.heavy >= 9 && hc.cleave >= 10 && hc.dashatk >= 6 && hc.run >= 8 && hc.dash >= 4 && hc.cast >= 6 && hc.parry >= 4 && hc.flip >= 6 && hc.hurt >= 4, JSON.stringify({ atk1: hc.atk1, atk2: hc.atk2, atk3: hc.atk3, heavy: hc.heavy, cleave: hc.cleave, dashatk: hc.dashatk, run: hc.run, dash: hc.dash, cast: hc.cast, parry: hc.parry, flip: hc.flip, hurt: hc.hurt }));
   assert('cast, parry, flip and hurt have dedicated strips', hc.cast >= 4 && hc.parry >= 3 && hc.flip >= 4 && hc.hurt >= 2 && anim.counts.hina_ink.cast >= 4 && anim.counts.hina_ink.flip >= 4, JSON.stringify({ cast: hc.cast, parry: hc.parry, flip: hc.flip, hurt: hc.hurt }));
   const syncOk = Object.values(anim.sync).every((x) => x.atStart === 0 && x.beforeActive === x.pre - 1 && x.firstActive === x.pre && x.lastActive === x.pre + x.active - 1 && x.afterActive === x.postStart && x.nearEnd === 11);
   assert('contact pose lands on active[0] and holds through active[1]', syncOk, JSON.stringify(anim.sync));
@@ -285,9 +317,9 @@ try {
   const arcsOk = Object.entries(arcs).every(([k, v]) => v.max <= 2.2 && v.total >= arcMin[k] && v.bodyDiff >= 3);
   assert('attack blade arcs are continuous and body drives the swing', arcsOk, JSON.stringify(arcs));
   const ec = anim.counts;
-  const enemyOk = ['chochin', 'kasa', 'sumi', 'koi', 'oni'].every((k) => ec[k].windup >= 5 && ec[k].strike >= 3);
+  const enemyOk = ['chochin', 'kasa', 'sumi', 'koi', 'oni'].every((k) => ec[k].windup >= 7 && ec[k].strike >= 5);
   assert('enemy wind-ups and strikes are multi-frame', enemyOk, JSON.stringify(Object.fromEntries(['chochin', 'kasa', 'sumi', 'koi', 'oni'].map((k) => [k, { windup: ec[k].windup, strike: ec[k].strike }]))));
-  assert('boss wind-up/dive strips expanded', ec.bell_widow.windup >= 5 && ec.bell_widow_rage.windup >= 5 && ec.ink_crane.dive >= 4 && ec.ink_crane_rage.dive >= 4, JSON.stringify({ widow: ec.bell_widow.windup, widowRage: ec.bell_widow_rage.windup, craneDive: ec.ink_crane.dive, craneRageDive: ec.ink_crane_rage.dive }));
+  assert('boss wind-up/dive strips expanded', ec.bell_widow.windup >= 7 && ec.bell_widow_rage.windup >= 7 && ec.ink_crane.fly >= 8 && ec.ink_crane.dive >= 6 && ec.ink_crane_rage.dive >= 6, JSON.stringify({ widowWindup: ec.bell_widow.windup, widowRageWindup: ec.bell_widow_rage.windup, widowStrike: ec.bell_widow.strike, craneFly: ec.ink_crane.fly, craneDive: ec.ink_crane.dive, craneRageDive: ec.ink_crane_rage.dive }));
 
   // 4. Arena clear -> draft -> pick -> boss stage
   s = await E(() => {

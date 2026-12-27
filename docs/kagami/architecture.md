@@ -1,11 +1,12 @@
-# KAGAMI architecture (4.5)
+# KAGAMI architecture (4.6)
 
 *11 modules, one canvas, one fixed-step loop. See `redesign-4.0.md` for the
 game design, `redesign-4.1.md` for the animation/combat iteration,
 `redesign-4.2.md` for the hand-drawn redraw, `redesign-4.3.md` for the
 generated painted backdrops + combat animation rewrite, `redesign-4.4.md`
-for the generated hero sprite set and `redesign-4.5.md` for the generated
-yokai/boss cutouts + Kiku portrait.*
+for the generated hero sprite set, `redesign-4.5.md` for the generated
+yokai/boss cutouts + Kiku portrait and `redesign-4.6.md` for the tempo /
+frame-data / juice pass.*
 
 ## Layers
 
@@ -121,13 +122,20 @@ canvas (640×360 → 1280×720 at 2×, 1920×1080 at 3×).
   frames over `[active[1], dur]` from the same `atk.t` clock `coneHit` uses.
   Contact pose therefore lands on the first hit tick and follows through
   after the hit window instead of snapping.
-- Strips: light1/light2 5 frames, light3 6, heavy 7, cleave 8 (2 active),
-  dashatk/cast/flip 4, parry 3, hurt 2, run/idle 6+ frames. Cast/parry/flip/
-  hurt map their own `stateT/parryT/flipT/hurtT` windows in `pickPlayerFrame`.
-- Enemy/boss strips: every yokai wind-up is 5 poses and every strike 3 poses;
-  Bell Widow wind-up is 5; Ink Crane dive is 4. The shared
-  `docs/kagami/combat-animation-standard.md` records the numbered rules and
-  the QA assertions that enforce them.
+- Strips (4.6): light1/light2 7 frames (pre 3 / active 1 / post 3), light3 8
+  (2 active), heavy 9 (2 active), cleave 10 (2 active), dashatk 6, cast 6,
+  parry 4, flip 6, hurt 4, run 8 (alternating `hero-run.png` +
+  `hero-run-b.png` stride cutouts), dash 4 (`hero-dash.png`), idle 6.
+  Cast/parry/flip/hurt map their own `stateT/parryT/flipT/hurtT` windows in
+  `pickPlayerFrame`.
+- Enemy/boss strips (4.6): every yokai idle 6, wind-up 7, strike 5; Bell Widow
+  idle 7 / wind-up 7 / strike 5; Ink Crane fly 8 / dive 6 (walked across the
+  dash). The shared `docs/kagami/combat-animation-standard.md` records the
+  numbered rules and the QA assertions that enforce them.
+- Combat juice: `game.zoom` (impact zoom punch, decayed each tick, disabled by
+  `settings.reduced`), `game.slashes` `kind:'hit'` impact stars, soft active
+  afterimages (`hina_*_attack`), perfect-dodge reward in `damagePlayer` when
+  dashing/flipping (`DODGE` + bloom + slow-mo beat, once per dash/flip).
 
 ## Combat contracts
 

@@ -701,20 +701,26 @@ function generatedYokai(kind) {
   const idleFrames = [
     idle,
     fx(idle, { angle: 0.012, dy: -1 }),
-    fx(idle, { angle: 0, sx: 1.015, sy: 0.985 }),
+    fx(idle, { angle: 0.004, sx: 1.015, sy: 0.985 }),
+    fx(idle, { angle: -0.004 }),
     fx(idle, { angle: -0.012, dy: -1 }),
+    fx(idle, { angle: -0.005, sx: 0.995, sy: 1.005 }),
   ];
   const windup = [
     idle,
-    fx(idle, { angle: -0.025, sx: 1.03, sy: 0.97 }),
-    fx(idle, { angle: 0.025, sx: 1.05, sy: 0.95, dy: -1 }),
-    fx(strike, { angle: -0.05, sx: 0.96, sy: 1.03 }),
+    fx(idle, { angle: -0.02, sx: 1.015, sy: 0.985 }),
+    fx(idle, { angle: -0.03, sx: 1.035, sy: 0.965, dy: -1 }),
+    fx(strike, { angle: -0.06, sx: 0.94, sy: 1.05 }),
+    fx(strike, { angle: -0.085, sx: 0.96, sy: 1.06, dy: -1 }),
+    fx(strike, { angle: -0.05, sx: 0.99, sy: 1.03, dy: -1 }),
     strike,
   ];
   const strikeFrames = [
     strike,
-    fx(strike, { angle: 0.06, dx: 2, dy: 1, sx: 1.02, sy: 0.98 }),
-    fx(idle, { angle: 0.03 }),
+    fx(strike, { angle: 0.04, dx: 1, sx: 1.015, sy: 0.985 }),
+    fx(strike, { angle: 0.07, dx: 2, dy: 1, sx: 1.02, sy: 0.98 }),
+    fx(strike, { angle: 0.11, dx: 2, dy: 2, sx: 0.98, sy: 0.97 }),
+    fx(idle, { angle: 0.04, dy: 1 }),
   ];
   const bounce = (n, amp) => {
     const out = [];
