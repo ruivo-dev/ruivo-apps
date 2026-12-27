@@ -835,7 +835,7 @@ function pickPlayerFrame(p, time, game) {
     case 'charge': return set.heavy[p.chargeT > 0.2 ? Math.min(1, set.heavy.length - 1) : 0];
     case 'cast': {
       const fr = set.cast;
-      const k = clamp(p.stateT / 0.2, 0, 0.999);
+      const k = clamp(p.stateT / 0.14, 0, 0.999);
       return fr[Math.min(fr.length - 1, Math.floor(k * fr.length))];
     }
     case 'parry': {
@@ -852,7 +852,7 @@ function pickPlayerFrame(p, time, game) {
     }
     case 'flip': {
       const fr = set.flip;
-      const k = clamp(p.flipT / 0.24, 0, 0.999);
+      const k = clamp(p.flipT / 0.18, 0, 0.999);
       return fr[Math.min(fr.length - 1, Math.floor(k * fr.length))];
     }
     case 'hurt': {
@@ -946,7 +946,7 @@ function drawPlayer(ctx, p, game, time) {
     }
   }
   if (p.state === 'flip') {
-    const k = clamp(p.flipT / 0.24, 0, 1);
+    const k = clamp(p.flipT / 0.18, 0, 1);
     pixelRing(ctx, p.x, p.y - 32, 24 + k * 34, (24 + k * 34) * 0.72, p.form === 'ink' ? PAL.fox3 : PAL.petal3, 2, (1 - k) * 0.9, 0, 0);
   }
   if (p.state === 'charge' && p.chargeT > 0.12) {
@@ -1309,7 +1309,7 @@ function drawHud(ctx, game) {
   // Tutorial strip (first arena only, first 12 s)
   if (game.tutorialT > 0 && game.stageIndex === 0) {
     const a = clamp(game.tutorialT / 1.5, 0, 1);
-    drawText(ctx, 'WASD MOVE  ·  J LIGHT  ·  K HEAVY  ·  SPACE DASH  ·  L PARRY  ·  F FLIP', W / 2, 340, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center', alpha: a });
+    drawText(ctx, 'WASD MOVE  ·  J LIGHT  ·  K HEAVY / HOLD = CLEAVE  ·  SPACE DASH  ·  L PARRY  ·  F FLIP', W / 2, 340, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center', alpha: a });
   }
 }
 
@@ -1593,7 +1593,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v6.1  ·  CLARITY', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.2  ·  FLUID', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }

@@ -474,7 +474,7 @@ try {
     const decayed = e.recoilT;
     return { light, heavy, crit, decayed };
   });
-  assert('impact contract: hitstop + recoil scale light < heavy < crit and sparks sit off-centre', impact.light.hitstop <= 0.06 && impact.heavy.hitstop >= 0.09 && impact.crit.hitstop >= 0.115 && impact.light.recoil > 0 && impact.heavy.recoil > impact.light.recoil && impact.crit.recoil >= impact.heavy.recoil && impact.decayed < impact.crit.recoil && Math.abs(impact.light.starDx) >= 3 && impact.light.heavy === false && impact.heavy.heavy === true, JSON.stringify(impact));
+  assert('impact contract: hitstop + recoil scale light < heavy < crit and sparks sit off-centre', impact.light.hitstop <= 0.05 && impact.heavy.hitstop >= 0.075 && impact.crit.hitstop >= 0.098 && impact.light.recoil > 0 && impact.heavy.recoil > impact.light.recoil && impact.crit.recoil >= impact.heavy.recoil && impact.decayed < impact.crit.recoil && Math.abs(impact.light.starDx) >= 3 && impact.light.heavy === false && impact.heavy.heavy === true, JSON.stringify(impact));
 
   // 3f. 5.2 boss duel contracts: track-lock, second decisions, honest fans
   const bossMoves = await E(() => {
@@ -650,6 +650,68 @@ try {
     return out;
   });
   assert('arena background plates stay dark and low-noise for readability', Object.values(clarity).every((v) => v.mean <= 50 && v.std <= 28 && v.hf <= 4.5), JSON.stringify(clarity));
+
+  // 3i. 6.2 Fluid contracts: instant heavy, hold-upgrade, cancels, soft aim, cast recovery
+  const fluid = await E(() => {
+    const g = __game.game;
+    const setup = () => {
+      __game.startStage(0); __step(2);
+      g.stageIntro = 0; g.tutorialT = 0; g.waves = []; g.waveIndex = 0; g.waveDelay = 9999; g.awaitingClear = false; g.clearedT = 0;
+      g.enemies.length = 0; g.telegraphs.length = 0; g.texts.length = 0; g.fx.length = 0; g.timers.length = 0; g.slashes.length = 0;
+      g.hitstop = 0; g.slowmo = 0; g.shake = 0; g.flash = 0; g.zoom = 0;
+      g.progress.skills = ['petal-storm', 'chain-draw', 'mirror-image']; g.progress.lv = {};
+      const p = g.player; p.x = 300; p.y = 306; p.vx = 0; p.vy = 0; p.state = 'idle'; p.stateT = 0; p.atk = null; p.form = 'sakura'; p.face = 1; p.aimX = 1; p.aimY = 0; p.inv = 999; p.hp = p.maxHp; p.buf = { light: 0, heavy: 0, dash: 0, parry: 0, flip: 0, skill1: 0, skill2: 0, skill3: 0, bloom: 0 }; p.combo = 0; p.comboT = 0; p.flipCd = 0; p.parryCd = 0; p.cds = {}; p.dashCharges = p.dashMax; p.dashRechargeT = 0; p.style = 0;
+      __step(1);
+      return p;
+    };
+    const out = {};
+    // A. tap heavy starts HEAVY immediately (no charge state); hold upgrades to CLEAVE pre-active.
+    let p = setup();
+    __game.press('heavy'); __step(1);
+    out.tapHeavy = { state: p.state, move: p.atk && p.atk.def.name };
+    p = setup();
+    __game.hold('heavy', true); __step(12);
+    out.holdCleave = { state: p.state, move: p.atk && p.atk.def.name, hits: p.atk ? p.atk.hit.size : -1 };
+    __game.hold('heavy', false); __step(4);
+    // B. dash cancels heavy startup within 2 ticks.
+    p = setup();
+    __game.hold('heavy', true); __step(2); __game.press('dash'); __step(2);
+    out.cancel = { state: p.state, charges: p.dashCharges, heavyOff: !p.atk };
+    __game.hold('heavy', false); __step(20);
+    // C. moving away and pressing light snaps to the foe and lands.
+    p = setup();
+    const e = __game.debug.spawnEnemy('oni', 362, 306); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 999; e.maxHp = 999; e.poise = 999; e.maxPoise = 999; e.face = -1;
+    __game.hold('left', true); __step(5);
+    __game.press('light'); __step(1);
+    const aim = { state: p.state, ax: +p.aimX.toFixed(2), face: p.face };
+    for (let i = 0; i < 24 && e.hp >= 999; i++) __step(1);
+    out.movingAim = { ...aim, hp: e.hp };
+    __game.hold('left', false); __step(24);
+    // D. cast recovery ends fast and cancels into a buffered light.
+    p = setup();
+    __game.press('skill1'); __step(1);
+    const castStarted = p.state;
+    for (let i = 0; i < 16 && p.state === 'cast'; i++) __step(1);
+    out.castEnd = { started: castStarted, ticksLeft: 16, state: p.state };
+    p = setup();
+    __game.press('skill1'); __step(1); __game.press('light');
+    let atkTicks = 0;
+    for (let i = 0; i < 12 && p.state !== 'attack'; i++) { __step(1); atkTicks++; }
+    out.castCancel = { state: p.state, move: p.atk && p.atk.def.name, atkTicks };
+    __step(30);
+    // E. regular enemy kill leaves no slow-motion beat.
+    p = setup();
+    const k = __game.debug.spawnEnemy('sumi', 346, 306); k.rise = 0; k.state = 'idle'; k.cd = 999; k.hp = 1; k.maxHp = 1; k.poise = 99; k.maxPoise = 99; k.face = -1;
+    __game.press('light');
+    for (let i = 0; i < 24 && !k.dead; i++) __step(1);
+    out.kill = { dead: k.dead, slowmo: +(g.slowmo || 0).toFixed(3) };
+    return out;
+  });
+  assert('heavy is instant on tap and upgrades to cleave only when held', fluid.tapHeavy.state === 'attack' && fluid.tapHeavy.move === 'heavy' && fluid.holdCleave.state === 'attack' && fluid.holdCleave.move === 'cleave' && fluid.holdCleave.hits === 0, JSON.stringify({ tap: fluid.tapHeavy, hold: fluid.holdCleave }));
+  assert('dash cancels heavy startup within two ticks', fluid.cancel.state === 'dash' && fluid.cancel.charges === 1 && fluid.cancel.heavyOff, JSON.stringify(fluid.cancel));
+  assert('moving attacks softly re-aim at nearby foes and connect', fluid.movingAim.state === 'attack' && fluid.movingAim.ax > 0.2 && fluid.movingAim.face === 1 && fluid.movingAim.hp < 999, JSON.stringify(fluid.movingAim));
+  assert('cast recovery ends within 0.16s and cancels into the next light', fluid.castEnd.started === 'cast' && fluid.castEnd.state === 'idle' && fluid.castCancel.state === 'attack' && fluid.castCancel.move === 'light1' && fluid.castCancel.atkTicks <= 8, JSON.stringify({ end: fluid.castEnd, cancel: fluid.castCancel }));
+  assert('regular enemy kills no longer trigger slow motion', fluid.kill.dead && fluid.kill.slowmo <= 0.02, JSON.stringify(fluid.kill));
 
   // 4. Arena clear -> draft -> pick -> boss stage
   s = await E(() => {

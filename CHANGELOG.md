@@ -3,6 +3,35 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.2.0 — Fluid (2026-12-27)
+
+- **Input & movement feel**: isotropic top-down movement (vertical speed no
+  longer ×0.72/0.82), tighter accel/stop (damp 22), dash carries momentum
+  into held movement instead of stopping dead, dash i-frames widened to
+  0.01–0.14 s, input buffer .19 → .26 s, camera follow tightened (damp 10),
+  flip shortened .24 → .18 s with cooldown 1.05 → 0.75 s.
+- **Instant heavy + hold-to-cleave**: pressing heavy now swings HEAVY
+  immediately (no charge stance / key-release wait); holding heavy through
+  the 0.13 s wind-up upgrades the same swing into CLEAVE before heavy's
+  active frame (never double-hits). Tutorial strip updated.
+- **Dash cancel flexibility**: dash now cancels attack startups from t≥.02 s
+  (was active[0]−.02) as well as cast/parry/idle; cast recovery cut .20 →
+  .14 s and cancels into light/heavy/flip/parry after .06 s; dash attack
+  softly re-aims at the nearest foe.
+- **Soft auto-aim everywhere**: every light chain link, heavy, cleave, dash
+  attack and skill cast snaps to the nearest target in reach (170–280 px)
+  even while moving; moving attacks no longer swing in the run direction
+  and whiff (QA: moving left → aim right, enemy 999→987).
+- **Less stop-start**: regular enemy kills no longer trigger slow-motion
+  (was .22 s per kill; boss/death slow-mo kept); hitstop retuned for flow:
+  light .042 s, heavy .082 s, crit .105 s, kills .06 s, parry .09 s.
+- **QA 61/61**, 0 console errors (5 new fluid contracts + updated impact
+  thresholds): instant heavy tap, hold-upgrade without hitting on heavy,
+  two-tick dash cancel, moving soft-aim hit, cast recovery/cancel timing,
+  no slow-mo on regular kills. Docs `redesign-6.2.md`, architecture,
+  combat standard, backlog KG-069; title footer `v6.2 · FLUID`; before/after
+  input strips + 60 fps fluid reel in `qa-shots/`.
+
 ## KAGAMI 6.1.0 — Clarity (2026-12-27)
 
 - **Regraded top-down arena plates**: all six arena/boss backdrops

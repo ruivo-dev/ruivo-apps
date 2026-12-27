@@ -287,3 +287,27 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 - **QA**: 56/56; new `clarity` check rasterises the six plates to a canvas
   and asserts luma mean ≤ 50, luma std ≤ 28 and mean adjacent-pixel delta
   ≤ 4.5 (guards against noisy replacements).
+
+## 6.2 Fluid combat layer
+
+- **Constants (`game.js`)**: `BUFFER_TIME = 0.26`, `CLEAVE_HOLD = 0.13`,
+  `FLIP_CD = 0.75`. `bufferInputs` writes `BUFFER_TIME` on tap.
+- **Heavy / cleave**: idle heavy press starts `HEAVY` immediately.
+  `case 'attack'` upgrades `def.name === 'heavy'` at `a.t >= CLEAVE_HOLD`
+  while `input.down('heavy')` is still true, before heavy's active frame,
+  calling `startAttack(p, CLEAVE, ...)`. No charge state is entered.
+- **Movement**: idle accel/stop `damp(22, dt)`, dash/lunge y uses full speed
+  (no 0.72 factor); dash end seeds `vx/vy` from held input; dash-cancel
+  check in `updatePlayer` cancels any attack once `atk.t >= 0.02`, plus
+  cast/charge/parry/idle. Dash i-frames `stateT 0.01–0.14` in
+  `damagePlayer` and `0.01–0.13` for zones.
+- **Soft aim**: `softAim(p, range)` and `autoAim` applied on idle light/heavy
+  (195), every attack chain link (200), cleave upgrade (200), dash attack
+  (180) and `castSkill` (280), even while moving.
+- **Cast / flip**: `castSkill` sets `castT = 0.14`; `case 'cast'` ends at
+  `.14` or cancels to idle at `.06` when light/heavy/flip/parry is
+  buffered; render strip maps `/0.14`. `case 'flip'` ends at `.18`
+  (`pickPlayerFrame` `/0.18`).
+- **Impact tuning**: hitstop light .042 / heavy .082 / crit .105; killEnemy
+  sets hitstop .06 and no slow-mo; parry .09 hitstop, .18 slow-mo. Camera
+  follow `damp(10, step)`.

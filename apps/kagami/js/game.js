@@ -16,7 +16,9 @@ const DASH_RECHARGE = 0.34;
 const MAX_HP = 8;
 const PARRY_TOTAL = 0.3;
 const PARRY_WIN = [0.03, 0.17];
-const FLIP_CD = 1.05;
+const FLIP_CD = 0.75;
+const BUFFER_TIME = 0.26;
+const CLEAVE_HOLD = 0.13;
 const STYLE_DECAY_AFTER = 2.4;
 const STYLE_DECAY_RATE = 34;
 function styleRankIdx(score) { let idx = 0; for (let i = 0; i < STYLE_RANKS.length; i++) if (score >= STYLE_RANKS[i].min) idx = i; return idx; }
@@ -385,7 +387,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const list = ['light', 'heavy', 'dash', 'parry', 'flip', 'skill1', 'skill2', 'skill3', 'bloom'];
     for (const a of list) {
       if (p.buf[a] > 0) p.buf[a] -= 1 / 60;
-      if (game.input.tap(a)) p.buf[a] = 0.19;
+      if (game.input.tap(a)) p.buf[a] = BUFFER_TIME;
     }
   }
 
@@ -463,6 +465,17 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     return [dx / l, dy / l];
   }
 
+  // Soft auto-aim used by every attack and skill: snap to the nearest foe in
+  // reach regardless of whether the keeper is moving, so keyboard combat
+  // never swings away from the target.
+  function softAim(p, range = 190) {
+    const best = autoAim(p, range);
+    if (!best) return false;
+    p.aimX = best[0]; p.aimY = best[1];
+    if (Math.abs(best[0]) > 0.01) p.face = best[0] < 0 ? -1 : 1;
+    return true;
+  }
+
   function startAttack(p, def, dirX, dirY) {
     const l = Math.hypot(dirX, dirY) || 1;
     p.aimX = dirX / l; p.aimY = dirY / l;
@@ -531,12 +544,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const def = SKILLS[id];
     const cd = def.cd * (1 - 0.12 * (lvl - 1));
     p.cds[id] = cd;
-    p.state = 'cast'; p.stateT = 0; p.castT = 0.22; p.atk = null;
+    p.state = 'cast'; p.stateT = 0; p.castT = 0.14; p.atk = null;
     p.castFx = id;
-    if (!p.moving) {
-      const aa = autoAim(p, 210);
-      if (aa) { p.aimX = aa[0]; p.aimY = aa[1]; if (Math.abs(aa[0]) > 0.01) p.face = aa[0] < 0 ? -1 : 1; }
-    }
+    if (!softAim(p, 280) && p.moving) { /* keep move aim */ }
     const ax = p.aimX, ay = p.aimY;
     const px = p.x, py = p.y;
     game.audio.sfx('skill');
@@ -790,7 +800,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
     game.player.bloom = Math.min(100, game.player.bloom + (opts.bloom ?? (heavy ? 9 : 5)));
     // Weighted freeze: light .055, heavy .095, crit .12 of a second.
-    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.12 : heavy ? 0.095 : 0.055);
+    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.105 : heavy ? 0.082 : 0.042);
     kickZoom(opts.crit ? 0.06 : heavy ? 0.038 : 0.016);
     hitFlashStar(e.x - dirX * Math.min(18, 6 + e.r * 0.25), e.y - 30, heavy, Boolean(opts.crit), e.kind === 'chochin' ? PAL.amber3 : PAL.petal3);
     if (game.settings.shake) game.shake = Math.min(11, game.shake + (opts.crit ? 6 : heavy ? 4 : 2));
@@ -819,8 +829,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const p = game.player;
     p.bloom = Math.min(100, p.bloom + 7);
     addStyle(p, 12 + (heavy ? 5 : 0));
-    game.slowmo = Math.max(game.slowmo, 0.22);
-    game.hitstop = Math.max(game.hitstop, 0.08);
+    game.hitstop = Math.max(game.hitstop, 0.06);
     kickZoom(heavy ? 0.048 : 0.026);
     hitFlashStar(e.x, e.y - 26, true, heavy, PAL.paper);
     if (game.settings.shake) game.shake = Math.min(12, game.shake + (heavy ? 6 : 4));
@@ -847,7 +856,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const p = game.player;
     if (!p || p.dead) return 'none';
     if (p.inv > 0 && !opts.ignoreInv) return 'none';
-    const dashing = p.state === 'dash' && p.stateT >= 0.01 && p.stateT <= 0.125;
+    const dashing = p.state === 'dash' && p.stateT >= 0.01 && p.stateT <= 0.14;
     const flipping = p.state === 'flip' && p.flipT >= 0.015 && p.flipT <= 0.17;
     if ((dashing || flipping) && !opts.unblockable) {
       // Perfect dodge: reward an i-frame pass with a small bloom beat and callout.
@@ -908,8 +917,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     addStyle(p, 16);
     p.bloom = Math.min(100, p.bloom + 22 + 8 * skillLvl('mirror-heart'));
     p.inv = Math.max(p.inv, 0.22);
-    game.hitstop = Math.max(game.hitstop, 0.1);
-    game.slowmo = Math.max(game.slowmo, 0.2); kickZoom(0.05);
+    game.hitstop = Math.max(game.hitstop, 0.09);
+    game.slowmo = Math.max(game.slowmo, 0.18); kickZoom(0.05);
     hitFlashStar(p.x + (p.face || 1) * 16, p.y - 30, false, true, PAL.amber4);
     if (game.settings.shake) game.shake = Math.min(10, game.shake + 5);
     game.flash = Math.max(game.flash, 0.35); game.flashCol = '#ffe9a8';
@@ -1754,7 +1763,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     b.kx += (opts.dirX ?? 0) * kb * (b.bossId === 'ink_crane' ? 0.9 : 0.22);
     b.ky += (opts.dirY ?? 0) * kb * 0.2;
     game.player.bloom = Math.min(100, game.player.bloom + (opts.bloom ?? 5));
-    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.12 : opts.heavy ? 0.095 : 0.055);
+    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.105 : opts.heavy ? 0.082 : 0.042);
     kickZoom(opts.crit ? 0.06 : opts.heavy ? 0.04 : 0.018);
     hitFlashStar(b.x - bdx * (b.bossId === 'ink_crane' ? 14 : 20), b.y - (b.bossId === 'ink_crane' ? 36 : 46), Boolean(opts.heavy), Boolean(opts.crit), b.bossId === 'ink_crane' ? PAL.steel3 : PAL.amber3);
     if (game.settings.shake) game.shake = Math.min(11, game.shake + (opts.crit ? 6 : opts.heavy ? 4 : 2));
@@ -1902,7 +1911,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       if (z.t >= z.next) {
         z.next += z.tick;
         if (z.team === 'enemy') {
-          if (p && !p.dead && dist(p.x, p.y, z.x, z.y) < z.r && p.inv <= 0 && !(p.state === 'dash' && p.stateT >= 0.015 && p.stateT <= 0.115)) {
+          if (p && !p.dead && dist(p.x, p.y, z.x, z.y) < z.r && p.inv <= 0 && !(p.state === 'dash' && p.stateT >= 0.01 && p.stateT <= 0.13)) {
             // Zones are floor hazards: not parryable.
             damagePlayer(z.dmg, z.x, z.y, { parryable: false, unblockable: false });
           }
@@ -2079,35 +2088,40 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (p.moving) p.runT += dt;
     else p.runT = 0;
 
-    // Global escape hatches that work in almost any state.
+    // Global escape hatches: Hades-style dash cancel out of almost anything
+    // (including slow attack startups and casts) once the swing has begun.
     const canDash = p.buf.dash > 0 && p.dashCharges > 0 && p.state !== 'dash' && p.state !== 'hurt' && p.state !== 'flip';
-    if (canDash && (p.state !== 'attack' || (p.atk && p.atk.t >= 0.04))) {
-      // Dash cancels attacks from their first active beat and any recovery.
-      if (p.state === 'attack') { if (p.atk && p.atk.t >= p.atk.def.active[0] - 0.02) { startDash(p, ax || p.aimX, ay || p.aimY); return; } }
-      else if (p.state === 'charge' || p.state === 'cast' || p.state === 'idle' || (p.state === 'parry' && p.parrySuccessT <= 0)) {
-        startDash(p, ax || p.aimX, ay || p.aimY); return;
-      }
+    if (canDash) {
+      const cancelAttack = p.state === 'attack' && p.atk && p.atk.t >= 0.02;
+      const cancelState = p.state === 'charge' || p.state === 'cast' || p.state === 'idle' || (p.state === 'parry' && p.parrySuccessT <= 0);
+      if (cancelAttack || cancelState) { startDash(p, ax || p.aimX, ay || p.aimY); return; }
     }
 
     switch (p.state) {
       case 'idle': {
-        // movement
+        // Isotropic top-down movement with a tight accel/stop curve.
         if (p.moving) {
           setAimFromMove(p, ax, ay);
-          p.vx += (ax * MOVE_SPEED - p.vx) * damp(18, dt);
-          p.vy += (ay * MOVE_SPEED * 0.82 - p.vy) * damp(18, dt);
+          p.vx += (ax * MOVE_SPEED - p.vx) * damp(22, dt);
+          p.vy += (ay * MOVE_SPEED - p.vy) * damp(22, dt);
         } else {
-          const f = damp(16, dt);
+          const f = damp(22, dt);
           p.vx += (0 - p.vx) * f; p.vy += (0 - p.vy) * f;
         }
         p.x += p.vx * dt; p.y += p.vy * dt;
 
         if (tryCastBuffered(p, false)) break;
-        if (p.buf.heavy > 0) { startCharge(p); break; }
+        if (p.buf.heavy > 0) {
+          consume(p, 'heavy');
+          let dx = p.moving ? ax : p.face, dy = p.moving ? ay : 0;
+          const aa = autoAim(p, 195); if (aa) { dx = aa[0]; dy = aa[1]; }
+          startAttack(p, HEAVY, dx, dy);
+          break;
+        }
         if (p.buf.light > 0) {
           const idx = p.comboT > 0 ? (p.combo % 3) : 0;
           let dx = p.moving ? ax : p.face, dy = p.moving ? ay : 0;
-          if (!p.moving) { const aa = autoAim(p, 150); if (aa) { dx = aa[0]; dy = aa[1]; } }
+          const aa = autoAim(p, 195); if (aa) { dx = aa[0]; dy = aa[1]; }
           startAttack(p, LIGHT[idx], dx, dy);
           consume(p, 'light');
           break;
@@ -2118,7 +2132,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         p.stateT += dt; p.dashT += dt;
         const sp = DASH_SPEED * (1 - 0.45 * (p.stateT / DASH_TIME));
         p.x += p.dashDirX * sp * dt;
-        p.y += p.dashDirY * sp * dt * 0.72;
+        p.y += p.dashDirY * sp * dt;
         p.afterT -= dt;
         if (p.afterT <= 0) {
           p.afterT = 0.028;
@@ -2130,9 +2144,15 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         }
         if (p.dashT >= DASH_TIME) {
           p.state = 'idle'; p.stateT = 0;
+          // Carry momentum straight into the held direction so dashes chain
+          // into runs without a dead stop.
+          if (ax || ay) { p.vx = ax * MOVE_SPEED; p.vy = ay * MOVE_SPEED; }
+          else { p.vx = 0; p.vy = 0; }
           if (p.dashBuf) {
             const b = p.dashBuf; p.dashBuf = null;
-            startAttack(p, DASH_ATK, p.dashDirX, p.dashDirY);
+            const aa = autoAim(p, 180);
+            const ddx = aa ? aa[0] : p.dashDirX, ddy = aa ? aa[1] : p.dashDirY;
+            startAttack(p, DASH_ATK, ddx, ddy);
             consume(p, 'light'); consume(p, 'heavy');
             void b;
           }
@@ -2144,6 +2164,16 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         if (!a) { p.state = 'idle'; break; }
         const def = a.def;
         a.t += dt;
+        // Hold heavy through the wind-up to upgrade the slam into a full
+        // cleave (checked before heavy's active frame, so it never double-hits).
+        if (def.name === 'heavy' && a.t >= CLEAVE_HOLD && game.input.down('heavy')) {
+          const aa = autoAim(p, 200);
+          const dx = aa ? aa[0] : p.aimX, dy = aa ? aa[1] : p.aimY;
+          startAttack(p, CLEAVE, dx, dy);
+          game.audio.sfx('heavy');
+          kickZoom(0.018);
+          break;
+        }
         // Active-swing smear: ghost the contact pose behind the blade.
         if (a.t >= def.active[0] - 0.01 && a.t <= def.active[1] + 0.03) {
           a.ghostT = (a.ghostT || 0) - dt;
@@ -2160,7 +2190,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         if (a.t < def.active[1]) {
           const l = def.lunge * (a.t < def.active[0] ? 1 : 0.35);
           p.x += p.aimX * l * dt;
-          p.y += p.aimY * l * dt * 0.72;
+          p.y += p.aimY * l * dt;
         }
         const rm = reachMul();
         const range = def.range * rm;
@@ -2198,12 +2228,17 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           if (p.buf.flip > 0 && p.flipCd <= 0) { consume(p, 'flip'); if (startFlip(p)) break; }
           if (p.buf.parry > 0 && p.parryCd <= 0) { consume(p, 'parry'); if (startParry(p)) break; }
           if (p.buf.dash > 0 && p.dashCharges > 0) { consume(p, 'dash'); if (startDash(p, ax || p.aimX, ay || p.aimY)) break; }
-          if (p.buf.heavy > 0) { consume(p, 'heavy'); if (def.name === 'light1' || def.name === 'light2') { startHeavy(p); break; } }
+          // Each chain link re-aims at the nearest foe in reach.
+          const aimLink = () => { const aa = autoAim(p, 200); return aa ? aa : [p.aimX, p.aimY]; };
+          if (p.buf.heavy > 0) {
+            consume(p, 'heavy');
+            if (def.name === 'light1' || def.name === 'light2') { const [lx, ly] = aimLink(); startAttack(p, HEAVY, lx, ly); break; }
+          }
           if (p.buf.light > 0 && def.name !== 'dashatk' && def.name !== 'cleave') {
-            if (def.name === 'light1') { consume(p, 'light'); startAttack(p, LIGHT[1], p.aimX, p.aimY); break; }
-            if (def.name === 'light2') { consume(p, 'light'); startAttack(p, LIGHT[2], p.aimX, p.aimY); break; }
-            if (def.name === 'light3') { consume(p, 'light'); startAttack(p, HEAVY, p.aimX, p.aimY); break; }
-            if (def.name === 'heavy') { consume(p, 'light'); startAttack(p, LIGHT[0], p.aimX, p.aimY); break; }
+            if (def.name === 'light1') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, LIGHT[1], lx, ly); break; }
+            if (def.name === 'light2') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, LIGHT[2], lx, ly); break; }
+            if (def.name === 'light3') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, HEAVY, lx, ly); break; }
+            if (def.name === 'heavy') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, LIGHT[0], lx, ly); break; }
           }
         }
         if (a.t >= def.dur) { p.state = 'idle'; p.stateT = 0; p.atk = null; }
@@ -2231,10 +2266,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       }
       case 'cast': {
         p.stateT += dt;
-        const f = damp(16, dt);
+        const f = damp(22, dt);
         p.vx += (0 - p.vx) * f; p.vy += (0 - p.vy) * f;
         p.x += p.vx * dt; p.y += p.vy * dt;
-        if (p.stateT >= 0.2) { p.state = 'idle'; p.castFx = null; }
+        // Cancel the short cast recovery into the next action.
+        if (p.stateT >= 0.06 && (p.buf.light > 0 || p.buf.heavy > 0 || p.buf.flip > 0 || p.buf.parry > 0)) {
+          p.state = 'idle'; p.castFx = null; break;
+        }
+        if (p.stateT >= 0.14) { p.state = 'idle'; p.castFx = null; }
         break;
       }
       case 'parry': {
@@ -2261,7 +2300,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           }
           game.afterimages.push({ spr: p.form === 'ink' ? 'hina_sakura_dash' : 'hina_ink_dash', x: p.x, y: p.y, t: 0, dur: 0.28, col: PAL.steel3, flip: p.face < 0 });
         }
-        if (p.flipT >= 0.24) { p.state = 'idle'; p.flipT = 0; }
+        if (p.flipT >= 0.18) { p.state = 'idle'; p.flipT = 0; }
         break;
       }
       case 'hurt': {
@@ -2607,7 +2646,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const camBias = (p.state === 'attack' || p.state === 'cast' || p.state === 'dash') ? 1 : 0.35;
     const camTx = game.settings.reduced ? 0 : clamp((p.x - W / 2) * 0.16 + p.aimX * 6 * camBias, -22, 22);
     const camTy = game.settings.reduced ? 0 : clamp((p.y - 286) * 0.16, -8, 8);
-    const camA = damp(6, step);
+    const camA = damp(10, step);
     cam.x = lerp(cam.x, camTx, camA);
     cam.y = lerp(cam.y, camTy, camA);
 

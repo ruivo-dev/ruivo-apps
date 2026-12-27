@@ -185,3 +185,28 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   luma std ≤ 28 on every arena/boss plate — enforced by QA (`clarity`
   contract, 56/56). Characters, health pips, telegraphs, spawn sigils and
   hit numbers now read against every room.
+
+## 6.2 Fluid pass
+
+- **Rule 19 — input is answered on press.** Heavy swings immediately on tap
+  (never a charge stance waiting for key-up); continuing to hold heavy
+  upgrades the same swing into CLEAVE at 0.13 s, checked before heavy's
+  active frame so it never double-hits and never hits on the upgrade tick.
+  Input buffer is 0.26 s.
+- **Rule 20 — movement is isotropic and cancel-friendly.** Top-down speed is
+  equal on both axes, accel/stop use damp 22, dashes keep momentum into a
+  held direction, and any attack can be dash-cancelled after 2 ticks
+  (`atk.t >= 0.02`) along with casts, parries and idle. Cast recovery is
+  0.14 s with a 0.06 s cancel window into light/heavy/flip/parry; flip is
+  0.18 s with a 0.75 s cooldown.
+- **Rule 21 — attacks aim themselves at the nearest foe.** Every attack,
+  chain link, cleave upgrade, dash attack and skill cast runs soft auto-aim
+  while moving too (170–280 px), so running attacks connect instead of
+  swinging in the run direction.
+- **Rule 22 — no slow-motion tax on regular kills.** Arena enemies die at
+  full speed (hitstop .06 s, no slow-mo); slow-mo is reserved for boss
+  deaths, player death, parries and perfect dodges. Hitstop tiers: light
+  .042 s, heavy .082 s, crit .105 s, parry .09 s.
+- **QA**: 61/61 including 5 new fluid contracts (instant heavy, hold-upgrade
+  pre-active, 2-tick dash cancel, moving soft-aim hit, cast cancel timing,
+  no kill slow-mo) and updated impact thresholds.
