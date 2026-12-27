@@ -259,56 +259,114 @@ if (opts.stage) {
     process.exit(errors.length ? 1 : 0);
   }
   if (opts.boss) {
-    // Harder run defaults + three-phase boss mechanics, driven through
-    // game.update() so software WebGL frame time cannot stall the checks.
+    // Phase 2 boss pass: run defaults, pearl cap and all six bosses' phase 2/3
+    // beats driven through game.update() so software WebGL cannot stall it.
     const boss = await page.evaluate(() => {
       const g = window.cometfall.game;
       const out = {};
+      const guardsAlive = () => g.state.stage.pegs.filter((p) => p.type === "guard" && p.alive).length;
       g.startRun();
       out.start = { comets: g.state.comets, nudges: g.state.nudges, gate: g.state.gateCatches };
-      // Pearl bank caps at 9; overflow converts to score.
       g.state.comets = 8;
       g.state.score = 0;
       g.state.gainPearls(3);
       out.cap = { comets: g.state.comets, overflowScore: g.state.score };
-      g.state.comets = g.state.comets;
-      // Stage 5: The House slides and speeds up when crossing 2/3 hp.
+
+      // Stage 5: The House slides, then widens sweep, then blinks.
       g.debugJump(5);
       let eye = g.state.stage.pegs.find((p) => p.type === "warden");
       const hx0 = eye.x;
       for (let i = 0; i < 12; i += 1) g.update(0.05);
       const hx1 = eye.x;
-      eye.hp = Math.floor(eye.maxHp * 0.6);
+      const houseBase = eye.maxHp;
+      eye.hp = Math.floor(houseBase * 0.6);
       g.update(0.05);
-      out.house = { kind: g.state.stage.bossKind, slide: +(Math.abs(hx1 - hx0)).toFixed(2), phase: eye.phase, maxHp: eye.maxHp };
-      // Stage 10: The Dealer re-deals fallen orbiting guards at phase 2.
+      const h2 = { phase: eye.phase, sweepAmp: eye.sweepAmp, sweepMax: eye.sweepMax };
+      eye.hp = Math.floor(houseBase * 0.25);
+      g.update(0.05);
+      out.house = { kind: g.state.stage.bossKind, slide: +(Math.abs(hx1 - hx0)).toFixed(2), maxHp: houseBase, h2, phase3: eye.phase, sweepMode: eye.sweepMode, chip: g.state.stage === null ? "" : "" };
+
+      // Stage 10: The Dealer always re-deals two guards (revives fallen ones here).
       g.debugJump(10);
       eye = g.state.stage.pegs.find((p) => p.type === "warden");
-      const orbiting = g.state.stage.pegs.filter((p) => p.type === "guard" && p.orbit);
-      const dead = orbiting.slice(0, 2);
+      const dead = g.state.stage.pegs.filter((p) => p.type === "guard" && p.orbit).slice(0, 2);
       for (const d of dead) d.alive = false;
       eye.hp = Math.floor(eye.maxHp * 0.6);
       g.update(0.05);
       out.dealer = { kind: g.state.stage.bossKind, phase: eye.phase, revived: dead.filter((d) => d.alive && d.hp === 2).length };
-      // Stage 15: The Pit Boss skims a pearl and lowers payout at each phase.
+
+      // Stage 15: The Pit Boss skims a pearl, cuts payout and adds magnet levels.
       g.debugJump(15);
       eye = g.state.stage.pegs.find((p) => p.type === "warden");
       g.state.comets = 5;
       eye.hp = Math.floor(eye.maxHp * 0.6);
       g.update(0.05);
-      const p2 = { phase: eye.phase, comets: g.state.comets, payout: g.state.stage.payout };
+      const p2 = { phase: eye.phase, comets: g.state.comets, payout: g.state.stage.payout, magnet: eye.magnet };
       eye.hp = Math.floor(eye.maxHp * 0.25);
       g.update(0.05);
-      out.pit = { kind: g.state.stage.bossKind, p2, p3: { phase: eye.phase, comets: g.state.comets, payout: g.state.stage.payout } };
+      out.pit = { kind: g.state.stage.bossKind, p2, p3: { phase: eye.phase, comets: g.state.comets, payout: g.state.stage.payout, magnet: eye.magnet } };
+
+      // Stage 20: The Shark circles vertically, widens, then blinks and calls guards.
+      g.debugJump(20);
+      eye = g.state.stage.pegs.find((p) => p.type === "warden");
+      const shark0 = { axis: eye.sweepAxis, amp: eye.sweepAmp, max: eye.sweepMax, payout: g.state.stage.payout, guards: guardsAlive() };
+      eye.hp = Math.floor(eye.maxHp * 0.6);
+      g.update(0.05);
+      const sh2 = { phase: eye.phase, amp: eye.sweepAmp, payout: g.state.stage.payout, guards: guardsAlive() };
+      eye.hp = Math.floor(eye.maxHp * 0.25);
+      g.update(0.05);
+      const sh3 = { phase: eye.phase, mode: eye.sweepMode, payout: g.state.stage.payout, guards: guardsAlive() };
+      out.shark = { kind: g.state.stage.bossKind, shark0, sh2, sh3 };
+
+      // Stage 25: The Vault blocks direct hits while guards live, re-plates at phase 2.
+      g.debugJump(25);
+      eye = g.state.stage.pegs.find((p) => p.type === "warden");
+      g.update(0.05);
+      const vGuards0 = guardsAlive();
+      const vHp0 = eye.hp;
+      g.debugHit(eye);
+      const blocked = eye.hp === vHp0 && eye.shielded === true;
+      const killed = g.state.stage.pegs.filter((p) => p.type === "guard" && p.alive).slice(0, 2);
+      for (const k of killed) k.alive = false;
+      eye.hp = Math.floor(eye.maxHp * 0.6);
+      g.update(0.05);
+      const v2 = { phase: eye.phase, shielded: eye.shielded, guards: guardsAlive() };
+      for (const p of g.state.stage.pegs) if (p.type === "guard") p.alive = false;
+      g.update(0.05);
+      const exposed = eye.shielded === false;
+      const beforeHit = eye.hp;
+      g.debugHit(eye);
+      out.vault = { kind: g.state.stage.bossKind, vGuards0, blocked, v2, exposed, damage: beforeHit - eye.hp };
+
+      // Stage 30: The Collector skims updraft charges, cuts payout and calls a guard.
+      g.debugJump(30);
+      eye = g.state.stage.pegs.find((p) => p.type === "warden");
+      g.state.nudges = 2;
+      const colGuards = guardsAlive();
+      eye.hp = Math.floor(eye.maxHp * 0.6);
+      g.update(0.05);
+      const c2 = { phase: eye.phase, nudges: g.state.nudges, payout: g.state.stage.payout, guards: guardsAlive() };
+      eye.hp = Math.floor(eye.maxHp * 0.25);
+      g.update(0.05);
+      out.collector = { kind: g.state.stage.bossKind, colGuards, c2, c3: { phase: eye.phase, nudges: g.state.nudges, payout: g.state.stage.payout, guards: guardsAlive() } };
       return out;
     });
     console.log(JSON.stringify({ boss }, null, 2));
-    if (boss.start.comets !== 6 || boss.start.nudges !== 2 || boss.start.gate !== 1) errors.push("start defaults not tightened");
+    if (boss.start.comets !== 5 || boss.start.nudges !== 2 || boss.start.gate !== 1) errors.push("start defaults not tightened");
     if (boss.cap.comets !== 9 || !(boss.cap.overflowScore > 0)) errors.push("pearl cap overflow failed");
-    if (boss.house.kind !== "eye" || !(boss.house.slide > 0.1) || boss.house.phase !== 2) errors.push("the House did not slide or phase");
+    if (boss.house.kind !== "eye" || !(boss.house.slide > 0.1) || boss.house.h2.phase !== 2 || boss.house.h2.sweepAmp <= 1.8) errors.push("the House did not slide or widen");
+    if (boss.house.phase3 !== 3 || boss.house.sweepMode !== "blink") errors.push("the House phase 3 did not blink");
     if (boss.dealer.kind !== "maw" || boss.dealer.phase !== 2 || boss.dealer.revived !== 2) errors.push("the Dealer did not re-deal guards");
-    if (boss.pit.kind !== "angler" || boss.pit.p2.phase !== 2 || boss.pit.p2.comets !== 4 || boss.pit.p2.payout !== 0.6) errors.push("the Pit Boss phase 2 wrong");
-    if (boss.pit.p3.phase !== 3 || boss.pit.p3.comets !== 3 || boss.pit.p3.payout !== 0.45) errors.push("the Pit Boss phase 3 wrong");
+    if (boss.pit.kind !== "angler" || boss.pit.p2.phase !== 2 || boss.pit.p2.comets !== 4 || boss.pit.p2.payout !== 0.6 || boss.pit.p2.magnet !== 1) errors.push("the Pit Boss phase 2 wrong");
+    if (boss.pit.p3.phase !== 3 || boss.pit.p3.comets !== 3 || boss.pit.p3.payout !== 0.45 || boss.pit.p3.magnet !== 2) errors.push("the Pit Boss phase 3 wrong");
+    if (boss.shark.kind !== "shark" || boss.shark.shark0.axis !== "y" || boss.shark.shark0.payout !== 0.9) errors.push("the Shark base wrong");
+    if (boss.shark.sh2.phase !== 2 || !(boss.shark.sh2.amp > boss.shark.shark0.amp) || boss.shark.sh2.payout !== 0.75 || boss.shark.sh2.guards !== boss.shark.shark0.guards + 1) errors.push("the Shark phase 2 wrong");
+    if (boss.shark.sh3.phase !== 3 || boss.shark.sh3.mode !== "blink" || boss.shark.sh3.payout !== 0.6 || boss.shark.sh3.guards !== boss.shark.shark0.guards + 3) errors.push("the Shark phase 3 wrong");
+    if (boss.vault.kind !== "vault" || !boss.vault.blocked) errors.push("the Vault shield did not block");
+    if (boss.vault.v2.phase !== 2 || !boss.vault.v2.shielded || boss.vault.v2.guards !== boss.vault.vGuards0) errors.push("the Vault did not re-plate");
+    if (!boss.vault.exposed || boss.vault.damage !== 1) errors.push("the Vault core did not take damage after guards fell");
+    if (boss.collector.kind !== "collector" || boss.collector.c2.phase !== 2 || boss.collector.c2.nudges !== 1 || boss.collector.c2.payout !== 0.7) errors.push("the Collector phase 2 wrong");
+    if (boss.collector.c3.phase !== 3 || boss.collector.c3.nudges !== 0 || boss.collector.c3.payout !== 0.55 || boss.collector.c3.guards !== boss.collector.colGuards + 1) errors.push("the Collector phase 3 wrong");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();

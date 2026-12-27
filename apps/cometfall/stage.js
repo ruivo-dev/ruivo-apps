@@ -187,26 +187,35 @@ export function generateStage(index, rng, options = {}) {
   // one (or null) to exercise a specific rule.
   const anomaly = "forceAnomaly" in options ? options.forceAnomaly : rollAnomaly(stage, rand, { boss });
 
-  // Boss roster: The House, The Dealer and The Pit Boss take turns by depth,
-  // so every fifth stage is a different fight, not a checkpoint.
+  // Boss roster: six distinct fights, one per world cycle: The House, The
+  // Dealer, The Pit Boss, The Shark, The Vault and The Collector.
   let bossKind = null;
+  let bossReserve = [];
   if (boss) {
-    const cycle = Math.floor(stage / 5) % 3;
-    bossKind = cycle === 1 ? "eye" : cycle === 2 ? "maw" : "angler";
+    const kinds = ["eye", "maw", "angler", "shark", "vault", "collector"];
+    bossKind = kinds[(((Math.floor(stage / 5) - 1) % 6) + 6) % 6];
     const phase = rand();
     const eyeHp = 5 + Math.floor(stage / 5) + late + lap * 2;
+    const eyeY = bossKind === "maw" ? -1.2 : bossKind === "angler" ? 1.0 : bossKind === "shark" ? 0 : -0.2;
+    const sweepAxis = bossKind === "eye" ? "x" : bossKind === "shark" ? "y" : null;
     const eye = {
       id: pegs.length,
       x: 0,
-      y: bossKind === "maw" ? -1.2 : bossKind === "angler" ? 1.0 : -0.2,
+      y: eyeY,
       baseX: 0,
-      r: bossKind === "maw" ? 0.84 : 0.72,
+      baseY: eyeY,
+      r: bossKind === "maw" ? 0.84 : bossKind === "vault" ? 0.8 : 0.72,
       type: "warden",
       variant: bossKind,
       hp: eyeHp,
       maxHp: eyeHp,
       phase: 1,
-      sweepAmp: bossKind === "eye" ? 1.8 : 0,
+      sweepAxis,
+      sweepAmp: sweepAxis ? (bossKind === "eye" ? 1.8 : 1.5) : 0,
+      sweepMax: sweepAxis ? (bossKind === "eye" ? 2.4 : 2.2) : 0,
+      sweepMode: "sweep",
+      magnet: 0,
+      shielded: false,
       alive: true, cool: 0, glow: 0, popT: 0, flash: 0,
     };
     pegs.push(eye);
@@ -238,7 +247,7 @@ export function generateStage(index, rng, options = {}) {
         const a = Math.PI * (0.18 + i * 0.22) + phase * 0.2;
         addGuard(eye.x + Math.cos(a) * 2.8, eye.y + Math.sin(a) * 2.5, 2, PEG_R * 1.15, 2.8, 2.5);
       }
-    } else {
+    } else if (bossKind === "angler") {
       // A fan of guards below the wheel.
       for (let i = 0; i < 5; i += 1) {
         const a = Math.PI * (0.16 + i * 0.17) + phase * 0.3;
@@ -250,18 +259,40 @@ export function generateStage(index, rng, options = {}) {
       };
       pegs.push(lure);
       guards.push(lure);
+    } else if (bossKind === "shark") {
+      // The Shark circles vertically with a ring of five fins.
+      for (let i = 0; i < 5; i += 1) {
+        const a = (i / 5) * Math.PI * 2 + phase;
+        addGuard(eye.x + Math.cos(a) * 2.6, eye.y + Math.sin(a) * 1.9, 2, PEG_R * 1.15, 2.6, 1.9);
+      }
+    } else if (bossKind === "vault") {
+      // The Vault hides behind six orbiting lock plates.
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2 + phase;
+        addGuard(eye.x + Math.cos(a) * 2.2, eye.y + Math.sin(a) * 2.1, 2, PEG_R * 1.15, 2.2, 2.1);
+      }
+    } else {
+      // The Collector keeps four enforcers close.
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i / 4) * Math.PI * 2 + phase;
+        addGuard(eye.x + Math.cos(a) * 2.6, eye.y + Math.sin(a) * 2.2, 2, PEG_R * 1.15, 2.6, 2.2);
+      }
+    }
+    if (["maw", "shark", "vault", "collector"].includes(bossKind)) {
+      bossReserve = [{ x: -4.0, y: 2.6 }, { x: 4.0, y: 2.6 }, { x: -4.1, y: -4.4 }, { x: 4.1, y: -4.4 }];
     }
     const bossPegs = [eye, ...guards];
     // Clear the arena for the boss's whole movement path: the warden can
     // slide across the table (The House), so sample every sweep center and
     // every orbiting guard around it. Nothing may overlap while they move.
     const centers = [];
-    if (eye.sweepAmp > 0) {
+    if (eye.sweepMax > 0) {
       for (let i = 0; i <= 16; i += 1) {
-        centers.push([eye.x - eye.sweepAmp + (2 * eye.sweepAmp * i) / 16, eye.y]);
+        const d = -eye.sweepMax + (2 * eye.sweepMax * i) / 16;
+        centers.push(eye.sweepAxis === "x" ? [eye.baseX + d, eye.baseY] : [eye.baseX, eye.baseY + d]);
       }
     } else {
-      centers.push([eye.x, eye.y]);
+      centers.push([eye.baseX, eye.baseY]);
     }
     const shapes = [];
     for (const [cx, cy] of centers) {
@@ -275,6 +306,7 @@ export function generateStage(index, rng, options = {}) {
       }
     }
     for (const guard of guards) if (!guard.orbit) shapes.push({ x: guard.x, y: guard.y, r: guard.r });
+    for (const spot of bossReserve) shapes.push({ x: spot.x, y: spot.y, r: PEG_R * 1.15 });
     for (let i = pegs.length - 1; i >= 0; i -= 1) {
       const p = pegs[i];
       if (bossPegs.includes(p)) continue;
@@ -290,9 +322,12 @@ export function generateStage(index, rng, options = {}) {
     bossKind === "eye" ? "Hardened wards · The House slides"
       : bossKind === "maw" ? "Gate sealed · Re-deals guards when hurt"
         : bossKind === "angler" ? "Payout -25% · Skims a pearl when hurt"
-          : "";
+          : bossKind === "shark" ? "Circles the table · Payout -10%"
+            : bossKind === "vault" ? "Shielded while guards live"
+              : bossKind === "collector" ? "Skims an updraft · Payout -15%"
+                : "";
   const bossWardHp = bossKind === "eye" ? 1 : 0;
-  const bossPayout = bossKind === "angler" ? 0.75 : 1;
+  const bossPayout = bossKind === "angler" ? 0.75 : bossKind === "shark" ? 0.9 : bossKind === "collector" ? 0.85 : 1;
   const bossSealsGate = bossKind === "maw";
 
   // Anomalies that reshape the board run before dressing, so the ward
@@ -381,8 +416,9 @@ export function generateStage(index, rng, options = {}) {
     worldBoss: boss,
     boss,
     bossKind,
-    bossName: bossKind === "maw" ? "The Dealer" : bossKind === "angler" ? "The Pit Boss" : bossKind === "eye" ? "The House" : "",
+    bossName: { eye: "The House", maw: "The Dealer", angler: "The Pit Boss", shark: "The Shark", vault: "The Vault", collector: "The Collector" }[bossKind] ?? "",
     bossRule,
+    bossReserve,
     bossT: 0,
     payout: bossPayout,
     sealGate: bossSealsGate,

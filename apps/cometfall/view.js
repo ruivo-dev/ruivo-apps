@@ -585,6 +585,141 @@ export function createView(canvas, { bloom = true } = {}) {
     const rr = Math.round(r * pulse);
     halo(x, y, rr * 1.7, color, 0.4 + glow);
 
+    if (variant === "shark") {
+      // The Shark: a golden dorsal fin over a jaw of teeth.
+      ctx.fillStyle = rgba(mix(color, 0x3a2410, 0.55));
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(0x1a0f18);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(0xffcf4a);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(2, rr - 2), 0, Math.PI * 2);
+      ctx.stroke();
+      // Dorsal fin (jagged gold triangle).
+      const fin = Math.max(6, Math.round(rr * 0.55));
+      ctx.fillStyle = rgba(0xffcf4a);
+      ctx.beginPath();
+      ctx.moveTo(x - fin, y - Math.round(rr * 0.72));
+      ctx.lineTo(x - Math.round(fin * 0.1), y - rr - fin);
+      ctx.lineTo(x + Math.round(fin * 0.75), y - Math.round(rr * 0.66));
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = rgba(0x1a0f18);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Teeth along the lower jaw.
+      const teeth = 5;
+      for (let i = 0; i < teeth; i += 1) {
+        const tx = x - Math.round(rr * 0.68) + Math.round((i * rr * 1.36) / (teeth - 1));
+        const ty = y + Math.round(rr * 0.42);
+        ctx.fillStyle = rgba(0xfff3d6);
+        ctx.beginPath();
+        ctx.moveTo(tx - 2, ty);
+        ctx.lineTo(tx, ty + Math.max(3, Math.round(rr * 0.32)));
+        ctx.lineTo(tx + 2, ty);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = rgba(0xffcf4a);
+      ctx.fillRect(x - Math.round(rr * 0.22), y - Math.round(rr * 0.15), Math.max(2, Math.round(rr * 0.44)), 2);
+      const hp = peg.maxHp > 0 ? Math.max(0, peg.hp) / peg.maxHp : 1;
+      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.3), 0.9);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, rr + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hp);
+      ctx.stroke();
+      return;
+    }
+
+    if (variant === "vault") {
+      // The Vault: a steel safe door with a ruby dial and a shield while guarded.
+      ctx.fillStyle = rgba(0x241a2a);
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(mix(color, 0xffcf4a, 0.55));
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(0xd9c6a8, 0.8);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(2, rr - 4), 0, Math.PI * 2);
+      ctx.stroke();
+      // Dial spokes.
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i / 4) * Math.PI * 2 + clock * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * Math.max(2, rr * 0.3), y + Math.sin(a) * Math.max(2, rr * 0.3));
+        ctx.lineTo(x + Math.cos(a) * Math.max(2, rr * 0.72), y + Math.sin(a) * Math.max(2, rr * 0.72));
+        ctx.stroke();
+      }
+      ctx.fillStyle = rgba(0xff5a6e);
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(2, Math.round(rr * 0.27)), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rgba(0xfff3d6);
+      ctx.fillRect(x - 1, y - 1, 2, 2);
+      if (peg.shielded) {
+        const pulse = 0.55 + 0.35 * Math.sin(clock * 4.2);
+        ctx.strokeStyle = rgba(0x6fe7ff, pulse);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, rr + 6 + Math.round(Math.sin(clock * 3) * 1), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      const hp = peg.maxHp > 0 ? Math.max(0, peg.hp) / peg.maxHp : 1;
+      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.3), 0.9);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, rr + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hp);
+      ctx.stroke();
+      return;
+    }
+
+    if (variant === "collector") {
+      // The Collector: a gold coin with a stamped mark.
+      ctx.fillStyle = rgba(mix(color, 0x4a2c10, 0.45));
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = rgba(0x1a0f18);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(0xffcf4a);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(2, rr - 3), 0, Math.PI * 2);
+      ctx.stroke();
+      const w = Math.max(2, Math.round(rr * 0.16));
+      const bar = Math.max(6, Math.round(rr * 0.88));
+      ctx.fillStyle = rgba(0x1a0f18);
+      ctx.fillRect(x - Math.round(bar * 0.26), y - Math.round(bar * 0.44), Math.round(bar * 0.52), w);
+      ctx.fillRect(x - Math.round(bar * 0.26), y - Math.round(bar * 0.26), w, Math.round(bar * 0.28));
+      ctx.fillRect(x - Math.round(bar * 0.26), y - Math.round(bar * 0.02), Math.round(bar * 0.52), w);
+      ctx.fillRect(x + Math.round(bar * 0.26) - w, y - Math.round(bar * 0.02), w, Math.round(bar * 0.26));
+      ctx.fillRect(x - Math.round(bar * 0.26), y + Math.round(bar * 0.24), Math.round(bar * 0.52), w);
+      ctx.fillRect(x - Math.round(w / 2), y - Math.round(bar * 0.58), w, Math.round(bar * 1.16));
+      ctx.fillStyle = rgba(0xfff3d6, 0.8);
+      ctx.fillRect(x - Math.round(rr * 0.4), y - Math.round(rr * 0.5), 2, 2);
+      const hp = peg.maxHp > 0 ? Math.max(0, peg.hp) / peg.maxHp : 1;
+      ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.3), 0.9);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, rr + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * hp);
+      ctx.stroke();
+      return;
+    }
+
     if (variant === "maw") {
       // The Dealer: a fanned hand of cards with a glowing chip at the base.
       const cards = 5;
@@ -666,6 +801,17 @@ export function createView(canvas, { bloom = true } = {}) {
       ctx.beginPath();
       ctx.arc(x + Math.cos(ba) * br, y + Math.sin(ba) * br, Math.max(1, Math.round(rr * 0.1)), 0, Math.PI * 2);
       ctx.fill();
+      if (peg.magnet) {
+        const rings = 1 + peg.magnet;
+        for (let i = 0; i < rings; i += 1) {
+          const mr = rr + 8 + i * 7 + Math.round(Math.sin(clock * 3 + i) * 1.5);
+          ctx.strokeStyle = rgba(0x6fe7ff, (0.5 - i * 0.12) + 0.18 * Math.sin(clock * 5 + i));
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(x, y, mr, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
       const hp = peg.maxHp > 0 ? Math.max(0, peg.hp) / peg.maxHp : 1;
       ctx.strokeStyle = rgba(mix(color, 0xffffff, 0.3), 0.9);
       ctx.beginPath();

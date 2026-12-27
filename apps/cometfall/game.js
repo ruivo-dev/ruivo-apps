@@ -7,7 +7,7 @@
  */
 
 import { BOARD, BALL_R, PEG_COLORS, PEARL_CAP } from "./constants.js";
-import { generateStage, wardsLeft, mulberry32, seedFromString, bossPhaseFor } from "./stage.js";
+import { generateStage, wardsLeft, mulberry32, seedFromString, bossPhaseFor, PEG_R } from "./stage.js";
 import { createBall, stepBall, updraft } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
 import { ANOMALIES } from "./anomalies.js";
@@ -73,6 +73,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     lastOver: null,
     ambientTimer: 0,
     tutorial: false,
+    pendingBossBanner: null,
   };
 
   /** Add pearls up to the bank cap; overflow converts to score. */
@@ -126,6 +127,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
       wards: state.stage ? wardsLeft(state.stage) : 0,
       boss: playing && warden ? warden.hp / warden.maxHp : 0,
       bossName: state.stage?.bossName ?? "",
+      bossChip: bossChipFor(state.stage, warden),
+      bossShort: bossShortFor(state.stage, warden),
       mult: multNow(),
       prism: state.prism > 0,
       fever: multNow() >= 3,
@@ -225,6 +228,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.mode = "aim";
     state.acc = 0;
     state.timeScale = 1;
+    state.pendingBossBanner = null;
     view.setAiming(true);
     aim(state.aimX);
     const world = worldForStage(state.stageIndex);
@@ -298,14 +302,101 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   // ---------------------------------------------------------------- physics
 
+  /** Short persistent rule chip shown on the HUD boss bar. */
+  function bossChipFor(stage, warden) {
+    if (!stage?.boss) return "";
+    const phase = warden?.phase ?? 1;
+    if (stage.bossKind === "eye") return phase >= 3 ? "BLINK STEP" : phase === 2 ? "WIDE SWEEP" : "HARDENED · SLIDES";
+    if (stage.bossKind === "maw") return phase >= 2 ? "GATE SEALED · RE-DEALS" : "GATE SEALED";
+    if (stage.bossKind === "angler") return `PAY ${(stage.payout ?? 1).toFixed(2)}X${phase >= 2 ? " · MAGNET" : ""}`;
+    if (stage.bossKind === "shark") return phase >= 3 ? "BLINK CIRCLES · 0.60X" : phase === 2 ? "WIDE CIRCLES · 0.75X" : "CIRCLES · PAY 0.90X";
+    if (stage.bossKind === "vault") return stage.pegs.some((p) => p.type === "guard" && p.alive) ? "SHIELDED · BREAK GUARDS" : "CORE EXPOSED";
+    if (stage.bossKind === "collector") return phase >= 3 ? "SKIMS UPDRAFT · 0.55X" : phase === 2 ? "SKIMS UPDRAFT · 0.70X" : "UPDRAFT SKIM · 0.85X";
+    return stage.bossRule ?? "";
+  }
+
+  /** Ultra-short boss rule tag for the slim phone info line. */
+  function bossShortFor(stage, warden) {
+    if (!stage?.boss) return "";
+    const phase = warden?.phase ?? 1;
+    if (stage.bossKind === "eye") return phase >= 3 ? "BLINK" : phase === 2 ? "SWEEP" : "SLIDE";
+    if (stage.bossKind === "maw") return phase >= 2 ? "RE-DEAL" : "SEALED";
+    if (stage.bossKind === "angler") return `PAY ${(stage.payout ?? 1).toFixed(2)}`;
+    if (stage.bossKind === "shark") return phase >= 3 ? "BLINK" : phase === 2 ? "WIDE" : "CIRCLE";
+    if (stage.bossKind === "vault") return stage.pegs.some((p) => p.type === "guard" && p.alive) ? "SHIELD" : "EXPOSED";
+    if (stage.bossKind === "collector") return `SKIM ${(stage.payout ?? 1).toFixed(2)}X`;
+    return "";
+  }
+
+  function addGuardAt(x, y, hp = 2) {
+    const stage = state.stage;
+    const guard = {
+      id: stage.pegs.length, x, y, r: PEG_R * 1.15, type: "guard", hp, maxHp: hp,
+      alive: true, cool: 0, glow: 1, popT: 0, flash: 0, appear: 0, baseColor: PEG_COLORS.guard,
+    };
+    stage.pegs.push(guard);
+    return guard;
+  }
+
+  /** Revive fallen guards, then deal fresh ones from the cleared reserve spots. */
+  function reinforceGuards(eye, count = 2) {
+    const stage = state.stage;
+    const added = [];
+    for (const g of stage.pegs) {
+      if (added.length >= count) break;
+      if (g.type !== "guard" || g.alive) continue;
+      g.alive = true;
+      g.hp = 2;
+      g.maxHp = 2;
+      g.popT = 0;
+      g.appear = 0;
+      g.glow = 1;
+      g.cool = 0;
+      added.push(g);
+    }
+    const reserve = stage.bossReserve ?? [];
+    while (added.length < count && reserve.length) {
+      const spot = reserve.shift();
+      if (stage.pegs.some((p) => p.alive && p.type === "guard" && Math.hypot(p.x - spot.x, p.y - spot.y) < p.r + PEG_R * 1.15 + 0.05)) continue;
+      added.push(addGuardAt(spot.x, spot.y));
+    }
+    if (added.length < count) {
+      for (const g of stage.pegs) {
+        if (added.length >= count) break;
+        if (g.type !== "guard" || !g.alive) continue;
+        g.maxHp += 1;
+        g.hp += 1;
+        g.glow = 1;
+        added.push(g);
+      }
+    }
+    return added.length;
+  }
+
+  function showBossBeat(title, sub, toast) {
+    if (state.mode === "drop") state.pendingBossBanner = { title, sub };
+    else ui.banner(title, sub);
+    if (toast) ui.toast(toast, 2300);
+  }
+
+  function flushBossBanner() {
+    if (!state.pendingBossBanner) return;
+    const beat = state.pendingBossBanner;
+    state.pendingBossBanner = null;
+    ui.banner(beat.title, beat.sub);
+  }
+
   /**
-   * Boss phase beat: the House slides faster, the Dealer re-deals fallen
-   * guards, the Pit Boss skims a pearl and cuts the payout again.
+   * Boss phase beat: every boss changes the fight state at 2/3 and 1/3 HP.
+   * House widens then blinks; Dealer re-deals guards; Pit Boss skims + magnet;
+   * Shark circles wider/blinks and adds guards; Vault re-plates its shield;
+   * Collector skims updraft charges and cuts payout.
    */
   function bossPhaseUp(eye, phase) {
     eye.phase = phase;
     eye.glow = 1;
     const stage = state.stage;
+    const kind = stage?.bossKind;
     const name = stage?.bossName ?? "Boss";
     view.flash(0.22, 2);
     view.shake(0.3);
@@ -313,34 +404,72 @@ export function createGame({ view, ui, audio, save, onSave }) {
     view.ring(eye.x, eye.y, PEG_COLORS.warden, { size: 2.4, life: 0.8 });
     view.burst(eye.x, eye.y, PEG_COLORS.warden, { count: 24, speed: 7, size: 0.17, life: 0.8, gravity: -2 });
     audio.winTier(2);
-    if (stage?.bossKind === "maw") {
-      const fallen = stage.pegs.filter((p) => p.type === "guard" && p.orbit && !p.alive).slice(0, 2);
-      for (const g of fallen) {
-        g.alive = true;
-        g.hp = 2;
-        g.maxHp = 2;
-        g.popT = 0;
-        g.appear = 1;
-        g.glow = 1;
-        g.cool = 0;
+    let sub = "";
+    let toast = "";
+    if (kind === "eye") {
+      eye.sweepAmp = eye.sweepMax;
+      if (phase === 2) {
+        sub = "Wide sweep";
+        toast = "The House widens its sweep";
+      } else {
+        eye.sweepMode = "blink";
+        eye.blinkK = Math.floor((stage.bossT ?? 0) / 2.4);
+        sub = "Blink step";
+        toast = "The House blinks across the table";
       }
-      const n = fallen.length;
-      ui.banner(`${name} · phase ${phase}`, n ? `Re-deals ${n} guard${n === 1 ? "" : "s"}` : "No guards left to deal");
-      if (n) ui.toast(`The Dealer re-deals ${n} guard${n === 1 ? "" : "s"}`, 2200);
-    } else if (stage?.bossKind === "angler") {
+    } else if (kind === "maw") {
+      const n = reinforceGuards(eye, 2);
+      sub = `Re-deals ${n} guard${n === 1 ? "" : "s"}`;
+      toast = `The Dealer re-deals ${n} guard${n === 1 ? "" : "s"}`;
+    } else if (kind === "angler") {
       stage.payout = Math.max(0.45, Math.round((0.75 - (phase - 1) * 0.15) * 100) / 100);
+      eye.magnet = phase - 1;
       const skim = state.comets > 1 ? 1 : 0;
       state.comets -= skim;
-      ui.banner(`${name} · phase ${phase}`, skim ? "Skims a pearl" : "House edge deepens");
+      sub = phase === 2 ? "Skims a pearl · Magnet" : "Skims a pearl · Strong magnet";
+      if (!skim) sub = phase === 2 ? "Magnet · House edge" : "Strong magnet";
+      toast = phase === 2 ? "The Pit Boss magnetizes the wheel" : "The Pit Boss turns up the magnet";
       if (skim) {
-        ui.toast("The Pit Boss skims a pearl", 2200);
         const spot = view.project(eye.x, eye.y);
         ui.popup("-1 pearl", spot.x, spot.y - 22, "ward");
       }
-    } else {
-      ui.banner(`${name} · phase ${phase}`, "Slides faster");
-      ui.toast("The House closes in", 2000);
+    } else if (kind === "shark") {
+      eye.sweepAmp = eye.sweepMax;
+      if (phase === 2) {
+        stage.payout = 0.75;
+        const n = reinforceGuards(eye, 1);
+        sub = `Wider circles · +${n} guard`;
+        toast = "The Shark calls a fin";
+      } else {
+        eye.sweepMode = "blink";
+        eye.blinkK = Math.floor((stage.bossT ?? 0) / 2.4);
+        stage.payout = 0.6;
+        const n = reinforceGuards(eye, 2);
+        sub = `Blink circles · +${n} guards`;
+        toast = "The Shark blinks and calls guards";
+      }
+    } else if (kind === "vault") {
+      const n = reinforceGuards(eye, 2);
+      eye.shielded = true;
+      sub = `Re-plates ${n} guard${n === 1 ? "" : "s"}`;
+      toast = `The Vault re-plates ${n} shield${n === 1 ? "" : "s"}`;
+    } else if (kind === "collector") {
+      stage.payout = phase === 2 ? 0.7 : 0.55;
+      const skim = state.nudges > 0 ? 1 : 0;
+      state.nudges -= skim;
+      if (phase === 3) {
+        const n = reinforceGuards(eye, 1);
+        sub = `Skims updraft · +${n} guard`;
+      } else {
+        sub = "Skims an updraft";
+      }
+      toast = "The Collector skims an updraft";
+      if (skim) {
+        const spot = view.project(eye.x, eye.y);
+        ui.popup("-1 updraft", spot.x, spot.y - 22, "ward");
+      }
     }
+    showBossBeat(`${name} · phase ${phase}`, sub, toast);
     pushHUD();
   }
 
@@ -353,8 +482,30 @@ export function createGame({ view, ui, audio, save, onSave }) {
     const phase = eye.phase ?? 1;
     const rush = phase >= 3 ? 1.95 : phase === 2 ? 1.45 : 1;
     stage.bossT = (stage.bossT ?? 0) + dt * rush;
-    if (eye.sweepAmp) {
-      eye.x = eye.baseX + Math.sin(stage.bossT * 0.85) * eye.sweepAmp;
+    if (eye.sweepAxis) {
+      let pos;
+      if (eye.sweepMode === "blink") {
+        const period = 2.4;
+        const k = Math.floor(stage.bossT / period);
+        if (k !== (eye.blinkK ?? 0)) {
+          eye.blinkK = k;
+          if (k > 0) {
+            view.flash(0.12);
+            view.shake(0.16);
+            view.ring(eye.x, eye.y, PEG_COLORS.warden, { size: 1.6, life: 0.5 });
+            view.burst(eye.x, eye.y, PEG_COLORS.warden, { count: 12, speed: 6, size: 0.14, life: 0.5 });
+            audio.reel();
+          }
+        }
+        const side = k % 2 === 0 ? 1 : -1;
+        const base = eye.sweepAxis === "x" ? eye.baseX : eye.baseY;
+        pos = base + side * eye.sweepAmp + Math.sin(stage.bossT * 2.2) * 0.25;
+      } else {
+        const base = eye.sweepAxis === "x" ? eye.baseX : eye.baseY;
+        pos = base + Math.sin(stage.bossT * 0.85) * eye.sweepAmp;
+      }
+      if (eye.sweepAxis === "x") eye.x = pos;
+      else eye.y = pos;
     }
     for (const peg of stage.pegs) {
       if (peg.type !== "guard" || !peg.alive || !peg.orbit) continue;
@@ -363,6 +514,21 @@ export function createGame({ view, ui, audio, save, onSave }) {
       peg.y = eye.y + Math.sin(peg.orbitAngle) * (peg.orbitRy ?? 2.2);
     }
     eye.orbit = true;
+    eye.shielded = stage.bossKind === "vault" && stage.pegs.some((p) => p.type === "guard" && p.alive);
+    if (stage.bossKind === "angler" && eye.magnet && state.mode === "drop") {
+      const pull = 8 + eye.magnet * 5;
+      const range = 4.5;
+      for (const ball of state.balls) {
+        if (!ball.alive) continue;
+        const dx = eye.x - ball.x;
+        const dy = eye.y - ball.y;
+        const d = Math.hypot(dx, dy);
+        if (d > range || d < 0.01) continue;
+        const a = pull * (1 - d / range) * dt;
+        ball.vx += (dx / d) * a;
+        ball.vy += (dy / d) * a;
+      }
+    }
     const want = bossPhaseFor(eye.hp, eye.maxHp);
     while ((eye.phase ?? 1) < want) bossPhaseUp(eye, (eye.phase ?? 1) + 1);
   }
@@ -397,7 +563,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     const inGate = gap < 1.0;
     if (atMouth && inGate && state.gateCatches > 0) {
       state.gateCatches -= 1;
-      state.comets += 1;
+      addPearls(1, true);
       state.score += 150;
       chargeJackpot(3);
       if (state.jackpot >= 100) checkJackpot();
@@ -425,7 +591,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     if (!peg.alive) return;
     const crit = state.rng() < state.mods.crit;
     const wardish = peg.type === "ward" || peg.type === "warden" || peg.type === "guard";
-    const damage = 1 + (wardish ? state.mods.wardDamage : 0);
+    const shielded = peg.type === "warden" && state.stage?.bossKind === "vault" && state.stage.pegs.some((p) => p.type === "guard" && p.alive);
+    const damage = shielded ? 0 : 1 + (wardish ? state.mods.wardDamage : 0);
     peg.hp -= damage;
     peg.glow = 1;
 
@@ -453,6 +620,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     const spot = view.project(data.x, data.y);
     const cls = crit ? "crit" : peg.type === "ward" || peg.type === "warden" ? "ward" : peg.type === "crystal" ? "crystal" : "";
     if (crit || peg.type !== "peg" || state.hitCount % 2 === 0) ui.popup(`${crit ? "CRIT " : ""}+${gain}`, spot.x, spot.y, cls);
+    if (shielded) ui.popup("SHIELDED", spot.x, spot.y - 15, "ward");
 
     audio.peg(Math.min(1, state.combo / 32), Math.min(1, (data.speed ?? 6) / 16));
     const fury = Math.min(1, state.mult / 8);
@@ -654,6 +822,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     view.setAiming(true);
     view.setAim(state.aimX);
     audio.setIntensity(0.15);
+    flushBossBanner();
   }
 
   const WIN_TIERS = [
@@ -685,6 +854,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       if (ball.alive) view.burst(ball.x, ball.y, PEG_COLORS.crystal, { count: 20, speed: 7, size: 0.15, life: 0.8 });
       ball.alive = false;
     }
+    state.pendingBossBanner = null;
     audio.stageClear();
     audio.setIntensity(0.1);
     view.flash(0.22);
@@ -928,6 +1098,12 @@ export function createGame({ view, ui, audio, save, onSave }) {
     }
   }
 
+  /** QA route: hit one peg once through the live hit pipeline. */
+  function debugHit(peg) {
+    if (!peg) return;
+    hitPeg(peg, { x: peg.x, y: peg.y, speed: 6 });
+  }
+
   /** QA route: jump the combo multiplier into fever range. */
   function debugHot() {
     state.combo = Math.max(state.combo, 16);
@@ -1019,5 +1195,6 @@ export function createGame({ view, ui, audio, save, onSave }) {
     debugClear,
     debugOver,
     debugHot,
+    debugHit,
   };
 }
