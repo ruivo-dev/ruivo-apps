@@ -353,11 +353,12 @@ assert.ok(guidedStarter, "guidedBeacon finds the shrine ahead of spawn");
 assert.equal(guidedStarter.z, starter.z);
 assert.ok(Math.abs(guidedStarter.distance - Math.hypot(starter.x - spawnX, starter.z)) < 1e-9);
 
-// The starter shrine is not streamed in from spawn (ACTIVE_RADIUS 235), so
-// structures.ahead() must find it from the deterministic anchor stream.
+// LD-069: beacons are protected from de-overlap, so the starter shrine is a
+// real active structure from spawn (no more phantom guide to a culled beacon).
 const freshStructures = createStructures(THREE, { world });
-assert.equal(guidedBeacon({ x: spawnX, z: 0 }, freshStructures.structures), null,
-  "no active shrine is ahead of spawn");
+const activeStarter = guidedBeacon({ x: spawnX, z: 0 }, freshStructures.structures);
+assert.ok(activeStarter, "the active starter shrine is present from spawn");
+assert.equal(activeStarter.z, starter.z);
 const streamAhead = freshStructures.ahead("beacon", spawnX, 0);
 assert.ok(streamAhead, "structures.ahead finds a shrine ahead from spawn");
 assert.equal(streamAhead.id, starter.id);
