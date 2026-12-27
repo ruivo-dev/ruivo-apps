@@ -3,6 +3,27 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 4.3.0 — Painted Worlds, Real Swings (2026-12-27)
+
+- Generated painted backdrops replace the procedural title and arena bakes:
+  640x360 PNGs in `apps/kagami/assets/` loaded before boot, with the old Pen
+  bakes kept as automatic fallback (`?noart` forces them). Title key art and
+  Shrine come from FLUX.1-schnell (HF Space); the five remaining arenas from
+  Bing Image Creator (MAI-Image-2.6-Flash), cropped to 16:9 and each
+  downscaled/palette-quantised to the game grid.
+- Title screen uses the painted poster (procedural Hina hidden when it is
+  loaded) and an ink plate keeps the menu readable.
+- Combat animation rewrite: multi-frame attack strips (light 5, light3 6,
+  heavy 7, cleave 8, dash attack/cast/flip 4, parry 3, hurt 2, run 8) walked
+  through `[pre-contact | active | post-contact]` segments on the hit clock;
+  contact lands on `active[0]` and holds through `active[1]`, follow-through
+  covers recovery. Enemy wind-ups now 5 poses and strikes 3; Bell Widow
+  wind-up 5 and Ink Crane dive 4.
+- New standard `docs/kagami/combat-animation-standard.md`, docs
+  `redesign-4.3.md`, architecture note; QA 35/35 with 0 console errors
+  (cross-platform Playwright runner), 6 new animation contracts; portal card
+  refreshed; backlog KG-059/KG-060.
+
 ## KAGAMI 4.2.0 — Redrawn (2026-12-23)
 
 - Art overhaul so the game no longer reads like 4.0/4.1 at a glance; image

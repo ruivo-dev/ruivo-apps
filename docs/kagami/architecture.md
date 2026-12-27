@@ -1,15 +1,19 @@
-# KAGAMI architecture (4.2)
+# KAGAMI architecture (4.3)
 
 *11 modules, one canvas, one fixed-step loop. See `redesign-4.0.md` for the
-game design, `redesign-4.1.md` for the animation/combat iteration and
-`redesign-4.2.md` for the art redraw.*
+game design, `redesign-4.1.md` for the animation/combat iteration,
+`redesign-4.2.md` for the hand-drawn redraw and `redesign-4.3.md` for the
+generated painted backdrops + combat animation rewrite.*
 
 ## Layers
 
 One 640×360 canvas (`#view`), drawn in one pass per animation frame at whole
 pixels:
 
-1. baked arena backdrop (offscreen canvas from `art.js`)
+1. painted arena backdrop: a generated 640×360 PNG under `apps/kagami/assets/`
+   loaded by `main.js` and registered in `art.js` (`registerGeneratedBackground`);
+   missing assets fall back to the deterministic Pen bake (`?noart` skips the
+   loader entirely)
 2. animated ambient motes/petals/leaves
 3. floor telegraphs, zones, rings (all in the same `(x, y)` floor space as
    hit detection, so the painted warning is the hitbox)
@@ -51,7 +55,7 @@ canvas (640×360 → 1280×720 at 2×, 1920×1080 at 3×).
 | `content.js` | `REGIONS`, `stageInfo(i)`, `ENEMIES`, `BOSSES`, `SKILLS`, `DIALOGUE`, `ENDING` |
 | `game.js` | `createGame({ input, audio, settings, onSettingsChange })`; owns flow, player, enemies, bosses, skills, draft, save |
 | `render.js` | `drawFrame(ctx, game)`; reads state only |
-| `main.js` | canvas fit, input/audio/settings wiring, hooks |
+| `main.js` | preloads generated backdrops (`assets/bg-*.png`, `?noart` disables), canvas fit, input/audio/settings wiring, hooks |
 
 ## State and flow
 
@@ -74,6 +78,22 @@ canvas (640×360 → 1280×720 at 2×, 1920×1080 at 3×).
   `pickDraft(i)` applies the pick, saves, and starts the next stage.
 - Death: `killPlayer()` saves, `overlay='dead'` after 0.85 s; Enter calls
   `retryStage()` (same stage, full petals, skills untouched).
+
+## Combat animation timeline
+
+- Player attack strips are segmented `[pre-contact | active | post-contact]`
+  (`HINA_ATTACK_ANIM` in `render.js`). `pickAttackFrame` walks pre frames over
+  `[0, active[0]]`, active frames over `[active[0], active[1]]` and post
+  frames over `[active[1], dur]` from the same `atk.t` clock `coneHit` uses.
+  Contact pose therefore lands on the first hit tick and follows through
+  after the hit window instead of snapping.
+- Strips: light1/light2 5 frames, light3 6, heavy 7, cleave 8 (2 active),
+  dashatk/cast/flip 4, parry 3, hurt 2, run/idle 6+ frames. Cast/parry/flip/
+  hurt map their own `stateT/parryT/flipT/hurtT` windows in `pickPlayerFrame`.
+- Enemy/boss strips: every yokai wind-up is 5 poses and every strike 3 poses;
+  Bell Widow wind-up is 5; Ink Crane dive is 4. The shared
+  `docs/kagami/combat-animation-standard.md` records the numbered rules and
+  the QA assertions that enforce them.
 
 ## Combat contracts
 

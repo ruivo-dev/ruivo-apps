@@ -10,7 +10,19 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require('/Users/ruivo/Projects/lumen-harness/node_modules/playwright-core');
+function loadPlaywright() {
+  const candidates = [
+    process.env.PLAYWRIGHT_CORE,
+    'playwright-core',
+    path.join(process.env.HOME || '', 'workspace/lumen-harness/node_modules/playwright-core'),
+    path.join(process.env.HOME || '', 'Projects/lumen-harness/node_modules/playwright-core'),
+  ].filter(Boolean);
+  for (const c of candidates) {
+    try { return require(c); } catch (e) { /* try next */ }
+  }
+  throw new Error('playwright-core not found; set PLAYWRIGHT_CORE');
+}
+const { chromium } = loadPlaywright();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP = path.join(ROOT, 'apps', 'kagami');
 const SHOTS = path.join(ROOT, 'qa-shots');
@@ -29,10 +41,18 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 
-const browser = await chromium.launch({
-  executablePath: `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell`,
-  headless: true,
-});
+function findChrome() {
+  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  const home = process.env.HOME || '';
+  const candidates = [
+    path.join(home, '.cache/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-linux-arm64/chrome-headless-shell'),
+    path.join(home, 'Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'),
+    path.join(home, '.t3/tools/chrome-headless-shell'),
+  ];
+  for (const c of candidates) if (fs.existsSync(c)) return c;
+  return undefined;
+}
+const browser = await chromium.launch({ executablePath: findChrome(), headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
@@ -198,6 +218,62 @@ try {
   assert('riposte after parry deals 1.75x and calls RIPOSTE', feel.parried && feel.ripDmg === Math.round(feel.baseDmg * 1.75) && feel.ripLabel, JSON.stringify({ parried: feel.parried, base: feel.baseDmg, rip: feel.ripDmg, label: feel.ripLabel }));
   assert('airborne foes take juggle bonus damage', feel.juggleDmg > feel.baseDmg && feel.juggleDmg === Math.round(feel.baseDmg * 1.12), JSON.stringify({ base: feel.baseDmg, juggle: feel.juggleDmg }));
   assert('actors ship multi-frame baked strips and a 5-step dissolve', feel.strips.hinaIdle >= 6 && feel.strips.hinaAtk >= 3 && feel.strips.hinaRun >= 6 && feel.strips.oniIdle >= 3 && feel.strips.widow >= 4 && feel.strips.widowRage >= 3 && feel.strips.crane >= 5 && feel.strips.groups >= 12 && feel.dissolve === 5, JSON.stringify({ strips: feel.strips, dissolve: feel.dissolve }));
+
+  // 3c. 4.3 combat animation standard: counts, timing sync, blade arc continuity
+  const anim = await E(async () => {
+    const m = await import('./js/hina.js?qa=3');
+    const r = await import('./js/render.js?qa=3');
+    const sp = (await import('./js/sprites.js?qa=3')).getSprites();
+    const counts = {};
+    for (const grp of ['hina_sakura', 'hina_ink', 'chochin', 'kasa', 'sumi', 'koi', 'oni', 'bell_widow', 'bell_widow_rage', 'ink_crane', 'ink_crane_rage']) {
+      counts[grp] = {};
+      for (const [k, arr] of Object.entries(sp.anim[grp])) counts[grp][k] = arr.length;
+    }
+    const dummyDefs = {
+      light1: { active: [0.055, 0.12], dur: 0.20 }, light2: { active: [0.055, 0.13], dur: 0.21 },
+      light3: { active: [0.085, 0.19], dur: 0.32 }, heavy: { active: [0.15, 0.27], dur: 0.40 },
+      cleave: { active: [0.15, 0.28], dur: 0.46 }, dashatk: { active: [0.035, 0.155], dur: 0.30 },
+    };
+    const sync = {};
+    for (const [name, def] of Object.entries(dummyDefs)) {
+      const meta = r.HINA_ATTACK_ANIM[name];
+      const fr = Array.from({ length: 12 }, (_, i) => i);
+      sync[name] = {
+        pre: meta.pre, active: meta.active,
+        atStart: r.pickAttackFrame(fr, { t: 0 }, def, meta),
+        beforeActive: r.pickAttackFrame(fr, { t: def.active[0] - 0.001 }, def, meta),
+        firstActive: r.pickAttackFrame(fr, { t: def.active[0] }, def, meta),
+        lastActive: r.pickAttackFrame(fr, { t: def.active[1] }, def, meta),
+        afterActive: r.pickAttackFrame(fr, { t: def.active[1] + 0.001 }, def, meta),
+        nearEnd: r.pickAttackFrame(fr, { t: def.dur - 0.001 }, def, meta),
+        postStart: meta.pre + meta.active,
+      };
+    }
+    return { counts, sync, audit: m.hinaAnimAudit() };
+  });
+  const hc = anim.counts.hina_sakura;
+  assert('player attack strips are multi-frame', hc.atk1 >= 5 && hc.atk2 >= 5 && hc.atk3 >= 6 && hc.heavy >= 7 && hc.cleave >= 8 && hc.dashatk >= 4 && hc.run >= 8, JSON.stringify({ atk1: hc.atk1, atk2: hc.atk2, atk3: hc.atk3, heavy: hc.heavy, cleave: hc.cleave, dashatk: hc.dashatk, run: hc.run }));
+  assert('cast, parry, flip and hurt have dedicated strips', hc.cast >= 4 && hc.parry >= 3 && hc.flip >= 4 && hc.hurt >= 2 && anim.counts.hina_ink.cast >= 4 && anim.counts.hina_ink.flip >= 4, JSON.stringify({ cast: hc.cast, parry: hc.parry, flip: hc.flip, hurt: hc.hurt }));
+  const syncOk = Object.values(anim.sync).every((x) => x.atStart === 0 && x.beforeActive === x.pre - 1 && x.firstActive === x.pre && x.lastActive === x.pre + x.active - 1 && x.afterActive === x.postStart && x.nearEnd === 11);
+  assert('contact pose lands on active[0] and holds through active[1]', syncOk, JSON.stringify(anim.sync));
+  const wr = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+  const arcs = {};
+  for (const k of ['atk1', 'atk2', 'atk3', 'heavy', 'cleave', 'dashatk']) {
+    const fr = anim.audit[k];
+    let total = 0, max = 0;
+    for (let i = 1; i < fr.length; i++) { const d = Math.abs(wr(fr[i].sa - fr[i - 1].sa)); total += d; max = Math.max(max, d); }
+    const p0 = fr[0], pc = fr[Math.floor(fr.length / 2)];
+    let bodyDiff = 0;
+    for (const key of ['lean', 'crouch', 'front', 'back', 'handX', 'handY']) if (Math.abs(p0[key] - pc[key]) > 0.5) bodyDiff++;
+    arcs[k] = { total: +total.toFixed(2), max: +max.toFixed(2), frames: fr.length, bodyDiff };
+  }
+  const arcMin = { atk1: 2.5, atk2: 2.0, atk3: 2.5, heavy: 2.8, cleave: 6.0, dashatk: 2.0 };
+  const arcsOk = Object.entries(arcs).every(([k, v]) => v.max <= 2.2 && v.total >= arcMin[k] && v.bodyDiff >= 3);
+  assert('attack blade arcs are continuous and body drives the swing', arcsOk, JSON.stringify(arcs));
+  const ec = anim.counts;
+  const enemyOk = ['chochin', 'kasa', 'sumi', 'koi', 'oni'].every((k) => ec[k].windup >= 5 && ec[k].strike >= 3);
+  assert('enemy wind-ups and strikes are multi-frame', enemyOk, JSON.stringify(Object.fromEntries(['chochin', 'kasa', 'sumi', 'koi', 'oni'].map((k) => [k, { windup: ec[k].windup, strike: ec[k].strike }]))));
+  assert('boss wind-up/dive strips expanded', ec.bell_widow.windup >= 5 && ec.bell_widow_rage.windup >= 5 && ec.ink_crane.dive >= 4 && ec.ink_crane_rage.dive >= 4, JSON.stringify({ widow: ec.bell_widow.windup, widowRage: ec.bell_widow_rage.windup, craneDive: ec.ink_crane.dive, craneRageDive: ec.ink_crane_rage.dive }));
 
   // 4. Arena clear -> draft -> pick -> boss stage
   s = await E(() => {

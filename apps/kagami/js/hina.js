@@ -90,68 +90,98 @@ function hinaAnims() {
     { bob: -1, handY: -45, sa: 0.92, sway: -1.5, ribbon: -1, offY: 9 },
     { bob: 0, handY: -44, sa: 0.94, sway: -0.5, ribbon: 0 },
   ];
-  // Run: six frames from one stride phase.
+  // Run: eight frames from one stride phase (two contacts, two flight beats).
   const run = [];
-  for (let i = 0; i < 6; i++) {
-    const p = (i / 6) * TAU;
+  for (let i = 0; i < 8; i++) {
+    const p = (i / 8) * TAU;
     const s = Math.sin(p), c = Math.cos(p);
     run.push({
-      bob: -1 - Math.round(Math.abs(Math.sin(p * 2)) * 1),
-      lean: 3, front: 3 + Math.round(c * 8), frontLift: Math.round(Math.max(0, s) * 5),
-      back: -3 - Math.round(c * 8), backLift: Math.round(Math.max(0, -s) * 5),
-      handX: 13 + Math.round(c * 2), handY: -45 + Math.round(s * 2), sa: 1.05 + s * 0.14, len: 34,
-      tail: 'back', sway: -s * 2.5, wind: 1, ribbon: s * 2, backSwing: -5,
-      eye: 'open', mouth: 'neutral', offX: -5 - Math.round(c * 2), offY: 9,
+      bob: -1 - Math.round(Math.abs(Math.sin(p * 2)) * 1.4),
+      lean: 4 + (i % 2) * 0.5, front: 4 + Math.round(c * 9), frontLift: Math.round(Math.max(0, s) * 6),
+      back: -4 - Math.round(c * 9), backLift: Math.round(Math.max(0, -s) * 6),
+      handX: 13 + Math.round(c * 3), handY: -45 + Math.round(s * 3), sa: 1.05 + s * 0.18, len: 34,
+      tail: 'back', sway: -s * 3, wind: 1.15, ribbon: s * 2.4, backSwing: -6 - c * 3,
+      eye: 'open', mouth: 'neutral', offX: -5 - Math.round(c * 3), offY: 9 - Math.round(s * 2),
+      curl: 12 + Math.round(s * 3),
     });
   }
-  // Light 1: chamber back -> diagonal cut across the front -> low follow.
+  // Light 1 (5f): chamber high behind the shoulder -> diagonal down-cut -> low settle.
   const atk1 = [
-    { lean: -2, crouch: 1, front: -1, back: -4, handX: 4, handY: -56, sa: -2.25, len: 38, tail: 'back', wind: 1, sway: 0, eye: 'fierce', mouth: 'grit', ribbon: 2, offX: 2, offY: -2, backSwing: -4 },
-    { lean: 4, front: 9, back: -6, handX: 22, handY: -48, sa: 0.28, len: 40, tail: 'back', wind: 1.4, sway: 2, eye: 'fierce', mouth: 'grit', ribbon: 1 },
-    { lean: 3, crouch: 1, front: 7, back: -5, handX: 16, handY: -34, sa: 1.0, len: 39, tail: 'back', wind: 1, sway: 3, eye: 'open', mouth: 'neutral' },
+    { lean: -3, crouch: 2, front: -1, back: -5, handX: 1, handY: -59, sa: -2.55, len: 38, tail: 'back', wind: 1.1, sway: -1, ribbon: 2, eye: 'fierce', mouth: 'grit', offX: 3, offY: -3, backSwing: -5, bladeBend: -1, curl: 18 },
+    { lean: 1, crouch: 1, front: 5, back: -6, frontLift: 1, handX: 10, handY: -58, sa: -1.55, len: 40, tail: 'whip', wind: 1.7, sway: 1, ribbon: 1, eye: 'fierce', mouth: 'grit', offX: 0, offY: 5, backSwing: -2, bladeBend: -2, curl: 8 },
+    { lean: 6, front: 11, back: -8, handX: 24, handY: -47, sa: 0.22, len: 43, tail: 'back', wind: 1.9, sway: 2, ribbon: 0, eye: 'fierce', mouth: 'open', offX: -6, offY: 10, backSwing: 4, bladeBend: 1, curl: -4 },
+    { lean: 5, crouch: 1, front: 10, back: -7, handX: 21, handY: -36, sa: 0.92, len: 42, tail: 'whip', wind: 1.4, sway: 3, ribbon: -1, eye: 'open', mouth: 'neutral', offX: -5, offY: 12, backSwing: 2, bladeBend: 2, curl: 14 },
+    { lean: 2, front: 5, back: -4, handX: 16, handY: -44, sa: 1.12, len: 39, tail: 'idle', wind: 0.7, sway: 1, ribbon: 0, eye: 'open', mouth: 'neutral', offX: -4, offY: 10, curl: 12 },
   ];
-  // Light 2: low gather -> rising cut.
+  // Light 2 (5f): low gather -> rising cut -> overhead finish.
   const atk2 = [
-    { lean: -1, crouch: 2, front: 2, back: -4, handX: 12, handY: -30, sa: 1.25, len: 37, tail: 'back', wind: 1, sway: 0, eye: 'fierce', mouth: 'grit', ribbon: 1 },
-    { lean: 4, front: 8, back: -6, handX: 21, handY: -52, sa: -0.48, len: 40, tail: 'back', wind: 1.4, sway: -1, eye: 'fierce', mouth: 'grit' },
-    { lean: 3, front: 6, back: -5, handX: 20, handY: -64, sa: -1.2, len: 39, tail: 'back', wind: 1, sway: 2, eye: 'open', mouth: 'neutral' },
+    { lean: -2, crouch: 3, front: -1, back: -5, handX: 7, handY: -28, sa: 1.85, len: 38, tail: 'back', wind: 1.1, sway: 1, ribbon: 1, eye: 'fierce', mouth: 'grit', offX: 1, offY: 4, backSwing: -3, bladeBend: -1, curl: 16 },
+    { lean: 1, crouch: 2, front: 5, back: -6, handX: 16, handY: -34, sa: 0.95, len: 40, tail: 'whip', wind: 1.6, ribbon: 0, eye: 'fierce', mouth: 'grit', offX: -4, offY: 8, bladeBend: -2, curl: 6 },
+    { lean: 5, crouch: -1, front: 9, back: -7, frontLift: 1, handX: 24, handY: -58, sa: -0.62, len: 43, tail: 'back', wind: 1.9, sway: -1, ribbon: -1, eye: 'fierce', mouth: 'open', offX: -6, offY: 9, backSwing: 3, bladeBend: 1, curl: -6 },
+    { lean: 4, front: 7, back: -5, handX: 20, handY: -68, sa: -1.28, len: 42, tail: 'whip', wind: 1.5, sway: -2, ribbon: 1, eye: 'fierce', mouth: 'neutral', offX: -5, offY: 8, backSwing: 2, bladeBend: 2, curl: 12 },
+    { lean: 2, crouch: 1, front: 4, back: -4, handX: 17, handY: -50, sa: -0.7, len: 39, tail: 'idle', wind: 0.7, sway: -1, ribbon: 0, eye: 'open', mouth: 'neutral', curl: 12 },
   ];
-  // Light 3: full-body finisher, blade far behind -> wide sweep -> settle.
+  // Light 3 (6f): deep coil -> full-body horizontal sweep -> recoil -> settle.
   const atk3 = [
-    { lean: -4, crouch: 2, front: -2, back: -5, handX: -4, handY: -44, sa: 2.65, len: 40, tail: 'back', wind: 1.2, sway: -2, eye: 'fierce', mouth: 'grit', ribbon: 2, backSwing: -5 },
-    { lean: 6, front: 11, back: -8, handX: 24, handY: -50, sa: 0.1, len: 44, tail: 'whip', wind: 1.8, sway: 0, eye: 'fierce', mouth: 'open', ribbon: 0 },
-    { lean: 4, crouch: 1, front: 8, back: -6, handX: 17, handY: -36, sa: 0.85, len: 42, tail: 'back', wind: 1, sway: 3, eye: 'open', mouth: 'neutral' },
+    { lean: -5, crouch: 3, front: -2, back: -6, handX: -6, handY: -44, sa: 2.65, len: 40, tail: 'back', wind: 1.3, sway: -2, ribbon: 2, eye: 'fierce', mouth: 'grit', offX: 4, offY: -2, backSwing: -5, bladeBend: -1, curl: 18 },
+    { lean: -2, crouch: 2, front: 4, back: -7, frontLift: 2, handX: -2, handY: -56, sa: -1.6, len: 42, tail: 'whip', wind: 1.8, sway: -1, ribbon: 1, eye: 'fierce', mouth: 'grit', offX: 2, offY: 0, backSwing: -3, bladeBend: -2, curl: 8 },
+    { lean: 7, front: 12, back: -9, handX: 25, handY: -50, sa: 0.08, len: 46, tail: 'whip', wind: 2.1, sway: 0, ribbon: 0, eye: 'fierce', mouth: 'open', offX: -7, offY: 10, backSwing: 4, bladeBend: 2, curl: -8 },
+    { lean: 6, crouch: 1, front: 11, back: -8, handX: 22, handY: -37, sa: 0.82, len: 45, tail: 'whip', wind: 1.7, sway: 3, ribbon: -1, eye: 'fierce', mouth: 'open', offX: -6, offY: 11, backSwing: 2, bladeBend: 3, curl: 14 },
+    { lean: 3, crouch: 2, front: 8, back: -6, handX: 16, handY: -33, sa: 1.25, len: 43, tail: 'back', wind: 1.1, sway: 2, ribbon: 0, eye: 'open', mouth: 'neutral', offX: -4, offY: 10, backSwing: 1, bladeBend: 1, curl: 16 },
+    { lean: 1, front: 4, back: -4, handX: 17, handY: -44, sa: 1.0, len: 39, tail: 'idle', wind: 0.6, sway: 1, ribbon: 0, eye: 'open', mouth: 'neutral', curl: 12 },
   ];
-  // Heavy: overhead slam.
+  // Heavy (7f): overhead raise -> peak -> slam start -> impact -> pressed low -> recoil -> settle.
   const heavy = [
-    { lean: -1, crouch: -1, front: 2, back: -4, handX: 6, handY: -72, sa: -1.25, len: 40, tail: 'back', wind: 1.2, sway: -1, eye: 'fierce', mouth: 'grit', ribbon: 3, offX: 2, offY: -8 },
-    { lean: 5, crouch: 2, front: 8, back: -6, handX: 20, handY: -30, sa: 1.05, len: 41, tail: 'whip', wind: 1.6, eye: 'fierce', mouth: 'open' },
-    { lean: 4, crouch: 3, front: 7, back: -5, handX: 18, handY: -26, sa: 1.2, len: 40, tail: 'idle', sway: 1, eye: 'open', mouth: 'neutral' },
+    { lean: -3, crouch: 2, front: 0, back: -5, handX: 5, handY: -68, sa: -1.95, len: 40, tail: 'back', wind: 1.2, sway: -1, ribbon: 2, eye: 'fierce', mouth: 'grit', offX: 3, offY: -6, backSwing: -4, bladeBend: -1, curl: 16 },
+    { lean: -5, crouch: 4, front: -1, back: -6, handX: 1, handY: -74, sa: -2.35, len: 41, tail: 'whip', wind: 1.5, sway: -2, ribbon: 3, eye: 'fierce', mouth: 'grit', offX: 4, offY: -8, backSwing: -6, bladeBend: -2, curl: 20 },
+    { lean: 1, crouch: 2, front: 6, back: -7, frontLift: 2, handX: 12, handY: -66, sa: -1.05, len: 43, tail: 'whip', wind: 1.9, sway: 0, ribbon: 1, eye: 'fierce', mouth: 'open', offX: 1, offY: 2, backSwing: -2, bladeBend: 2, curl: 4 },
+    { lean: 7, crouch: 3, front: 12, back: -9, handX: 25, handY: -31, sa: 0.98, len: 45, tail: 'whip', wind: 2.1, sway: 2, ribbon: 0, eye: 'fierce', mouth: 'open', offX: -7, offY: 12, backSwing: 4, bladeBend: 3, curl: -8 },
+    { lean: 6, crouch: 4, front: 11, back: -8, handX: 22, handY: -25, sa: 1.24, len: 44, tail: 'back', wind: 1.6, sway: 3, ribbon: -1, eye: 'open', mouth: 'grit', offX: -6, offY: 13, backSwing: 2, bladeBend: 2, curl: 16 },
+    { lean: 4, crouch: 2, front: 8, back: -6, handX: 18, handY: -34, sa: 1.12, len: 42, tail: 'back', wind: 1.1, sway: 1, ribbon: 0, eye: 'open', mouth: 'neutral', offX: -4, offY: 10, bladeBend: 1, curl: 14 },
+    { lean: 1, front: 4, back: -4, handX: 16, handY: -44, sa: 1.0, len: 38, tail: 'idle', wind: 0.6, eye: 'open', mouth: 'neutral', curl: 12 },
   ];
-  // Cleave: coiled spin into a full crescent.
+  // Cleave (8f): two full-turn active frames -> carries through the back -> settles on the grip.
   const cleave = [
-    { lean: -4, crouch: 2, front: -1, back: -5, handX: -12, handY: -46, sa: 2.95, len: 40, tail: 'back', wind: 1.4, sway: -2, eye: 'fierce', mouth: 'grit', ribbon: 3 },
-    { lean: 3, front: 10, back: -9, handX: 22, handY: -54, sa: -0.15, len: 42, tail: 'whip', wind: 2.0, eye: 'fierce', mouth: 'open', ribbon: 0 },
-    { lean: 2, crouch: 1, front: 7, back: -6, handX: 8, handY: -38, sa: 0.75, len: 41, tail: 'back', wind: 1, sway: 2, eye: 'open', mouth: 'neutral' },
+    { lean: -4, crouch: 3, front: -2, back: -6, handX: -11, handY: -46, sa: 2.9, len: 40, tail: 'back', wind: 1.4, sway: -2, ribbon: 3, eye: 'fierce', mouth: 'grit', offX: 3, offY: -2, backSwing: -5, bladeBend: -1, curl: 18 },
+    { lean: -2, crouch: 2, front: 2, back: -6, handX: -6, handY: -58, sa: -2.7, len: 41, tail: 'whip', wind: 1.8, sway: -1, ribbon: 2, eye: 'fierce', mouth: 'grit', offX: 1, offY: 2, backSwing: -3, bladeBend: -2, curl: 8 },
+    { lean: 3, front: 8, back: -7, frontLift: 1, handX: 12, handY: -58, sa: -1.25, len: 44, tail: 'whip', wind: 2.1, ribbon: 0, eye: 'fierce', mouth: 'open', offX: -3, offY: 8, backSwing: 2, bladeBend: 2, curl: 2 },
+    { lean: 5, crouch: 1, front: 10, back: -8, handX: 24, handY: -46, sa: 0.2, len: 46, tail: 'whip', wind: 2.2, sway: 2, ribbon: -1, eye: 'fierce', mouth: 'open', offX: -6, offY: 11, backSwing: 4, bladeBend: 3, curl: -8 },
+    { lean: 3, crouch: 3, front: 8, back: -7, handX: 10, handY: -30, sa: 1.55, len: 45, tail: 'whip', wind: 1.8, sway: 3, ribbon: 1, eye: 'fierce', mouth: 'grit', offX: -4, offY: 12, backSwing: 2, bladeBend: 2, curl: 18 },
+    { lean: 1, crouch: 2, front: 4, back: -5, handX: 0, handY: -40, sa: 2.95, len: 44, tail: 'whip', wind: 1.5, sway: 2, ribbon: 0, eye: 'open', mouth: 'grit', offX: -3, offY: 9, backSwing: 1, bladeBend: 1, curl: 20 },
+    { lean: 0, crouch: 1, front: 2, back: -4, handX: 8, handY: -50, sa: -2.2, len: 41, tail: 'back', wind: 1.0, sway: -1, eye: 'open', mouth: 'neutral', offX: -3, offY: 9, curl: 14 },
+    { lean: 1, front: 4, back: -4, handX: 15, handY: -46, sa: -0.4, len: 39, tail: 'idle', wind: 0.6, ribbon: 0, eye: 'open', mouth: 'neutral', curl: 12 },
   ];
+  // Dash attack (4f): compressed launch -> stretched contact -> follow -> recover.
   const dashatk = [
-    { lean: 6, front: 9, back: -7, handX: 21, handY: -48, sa: 0.12, len: 42, tail: 'whip', wind: 1.6, sway: 1, eye: 'fierce', mouth: 'grit' },
-    { lean: 4, crouch: 1, front: 7, back: -5, handX: 23, handY: -46, sa: 0.35, len: 42, tail: 'back', wind: 1.2, sway: 2, eye: 'fierce', mouth: 'grit' },
+    { lean: 4, crouch: 2, front: 6, back: -6, frontLift: 1, handX: 7, handY: -50, sa: -1.9, len: 39, tail: 'back', wind: 1.8, sway: -1, ribbon: 2, eye: 'fierce', mouth: 'grit', offX: 2, offY: 2, backSwing: -4, bladeBend: -1, curl: 16 },
+    { lean: 8, front: 12, back: -9, handX: 25, handY: -48, sa: 0.15, len: 44, tail: 'whip', wind: 2.2, sway: 1, ribbon: 0, eye: 'fierce', mouth: 'open', offX: -7, offY: 10, backSwing: 4, bladeBend: 2, curl: -6 },
+    { lean: 5, crouch: 1, front: 10, back: -7, handX: 20, handY: -36, sa: 0.95, len: 43, tail: 'whip', wind: 1.5, sway: 2, ribbon: -1, eye: 'open', mouth: 'neutral', offX: -5, offY: 11, backSwing: 2, bladeBend: 2, curl: 14 },
+    { lean: 2, front: 5, back: -4, handX: 16, handY: -44, sa: 1.05, len: 39, tail: 'idle', wind: 0.7, ribbon: 0, eye: 'open', mouth: 'neutral', curl: 12 },
   ];
+  // Cast (4f): draw the mirror in -> lift -> release -> settle.
   const cast = [
-    { lean: 0, handX: 14, handY: -60, sa: -1.5, len: 38, tail: 'back', wind: 1.1, sway: -1, eye: 'fierce', mouth: 'grit', ribbon: 2 },
-    { lean: 2, handX: 18, handY: -56, sa: -0.95, len: 39, tail: 'back', wind: 1.4, sway: 2, eye: 'fierce', mouth: 'open', ribbon: -1 },
+    { lean: -1, crouch: 1, handX: 12, handY: -58, sa: -1.9, len: 36, tail: 'back', wind: 0.8, sway: -1, eye: 'fierce', mouth: 'grit', ribbon: 1, offX: -2, offY: 6, curl: 16 },
+    { crouch: 0, handX: 16, handY: -64, sa: -1.3, len: 38, tail: 'back', wind: 1.2, ribbon: 2, eye: 'fierce', mouth: 'grit', offX: 0, offY: 2, curl: 10 },
+    { lean: 2, front: 5, back: -5, handX: 24, handY: -55, sa: -0.65, len: 40, tail: 'whip', wind: 1.6, sway: 1, eye: 'fierce', mouth: 'open', ribbon: 0, offX: -5, offY: 8, curl: -4 },
+    { lean: 1, front: 2, back: -4, handX: 18, handY: -46, sa: 0.2, len: 37, tail: 'back', wind: 0.8, eye: 'open', mouth: 'neutral', ribbon: 0, curl: 12 },
   ];
+  // Parry (3f): snap guard -> deflect hold -> recover.
   const parry = [
-    { lean: -1, crouch: 1, front: 2, back: -4, handX: 14, handY: -50, sa: -1.35, len: 34, tail: 'back', wind: 0.9, sway: 0, eye: 'fierce', mouth: 'neutral' },
-    { lean: -3, front: 0, back: -5, handX: 20, handY: -55, sa: -1.05, len: 34, tail: 'back', wind: 1.2, sway: -2, eye: 'fierce', mouth: 'open' },
+    { lean: -2, crouch: 2, front: 2, back: -5, handX: 10, handY: -52, sa: -1.75, len: 34, tail: 'back', wind: 0.9, sway: -1, eye: 'fierce', mouth: 'grit', ribbon: 1, offX: -2, offY: 4, backSwing: -3, bladeBend: -1, curl: 16 },
+    { lean: -3, crouch: 1, front: 1, back: -5, handX: 20, handY: -56, sa: -1.05, len: 36, tail: 'whip', wind: 1.4, sway: -2, eye: 'fierce', mouth: 'open', ribbon: 0, offX: 2, offY: 0, backSwing: -1, bladeBend: 1, curl: 4 },
+    { lean: 0, front: 3, back: -4, handX: 15, handY: -48, sa: 0.4, len: 35, tail: 'idle', wind: 0.7, sway: 0, eye: 'open', mouth: 'neutral', ribbon: 0, curl: 12 },
   ];
+  // Flip (4f): dip -> twist -> land -> settle.
   const flip = [
-    { bob: -2, crouch: 2, lean: 1, front: 1, back: -2, frontLift: 2, backLift: 1, handX: 8, handY: -46, sa: -0.3, len: 36, tail: 'whip', wind: 1.8, sway: 1, eye: 'fierce', mouth: 'grit' },
-    { bob: -3, crouch: 2, lean: -1, front: 3, back: -1, frontLift: 1, backLift: 3, handX: 4, handY: -48, sa: -0.9, len: 36, tail: 'whip', wind: 1.8, sway: -2, eye: 'fierce', mouth: 'grit' },
+    { bob: -1, crouch: 3, lean: 2, front: 2, back: -3, frontLift: 1, handX: 8, handY: -42, sa: -0.7, len: 35, tail: 'back', wind: 1.6, sway: 1, ribbon: 1, eye: 'fierce', mouth: 'grit', offX: -5, offY: 8, curl: 18 },
+    { bob: -3, crouch: 2, lean: 0, front: 4, back: -2, frontLift: 3, backLift: 1, handX: 3, handY: -52, sa: -1.6, len: 36, tail: 'whip', wind: 2.0, sway: -2, ribbon: 2, eye: 'fierce', mouth: 'grit', offX: -7, offY: 4, curl: 6 },
+    { bob: -2, crouch: 1, lean: -2, front: 2, back: -1, frontLift: 1, backLift: 3, handX: 10, handY: -50, sa: -2.0, len: 36, tail: 'whip', wind: 1.8, sway: 2, ribbon: 1, eye: 'fierce', mouth: 'grit', offX: -4, offY: 8, curl: 10 },
+    { bob: 0, crouch: 2, lean: 1, front: 4, back: -4, handX: 15, handY: -44, sa: 0.0, len: 36, tail: 'idle', wind: 0.8, sway: 0, ribbon: 0, eye: 'open', mouth: 'neutral', offX: -4, offY: 10, curl: 12 },
   ];
+  // Hurt (2f): recoil -> recover.
   const hurt = [
-    { lean: -4, bob: 1, crouch: 1, front: -1, back: -5, handX: 8, handY: -36, sa: 1.15, len: 36, tail: 'idle', sway: 1, eye: 'closed', mouth: 'grit', ribbon: -1 },
+    { lean: -5, bob: 1, crouch: 2, front: -1, back: -6, handX: 6, handY: -34, sa: 1.3, len: 35, tail: 'back', wind: 1.1, sway: 2, eye: 'closed', mouth: 'grit', ribbon: -1, offX: -2, offY: 6, curl: 18 },
+    { lean: -2, bob: 0, crouch: 1, front: 2, back: -4, handX: 12, handY: -40, sa: 1.05, len: 36, tail: 'idle', wind: 0.7, sway: 0, eye: 'open', mouth: 'grit', ribbon: 0, offX: -3, offY: 9, curl: 12 },
   ];
   return defineAnim({ idle, run, atk1, atk2, atk3, heavy, cleave, dashatk, cast, parry, flip, hurt });
 }
@@ -724,6 +754,13 @@ function drawRibbonTails(p, C, rx, ry, pose) {
   const t2 = cubic([rx + 1, ry + 1], [rx - 4, ry + 5], [rx - 4 - wind * 2, ry + 12], [rx - 1 - wind * 3, ry + 18 + droop], 5);
   drawTaperCurve(p, t2, 3.4, 1, R[2]);
   drawTaperCurve(p, t2.map(([x, y]) => [x - 0.4, y - 0.6]), 1.8, 0.7, R[1]);
+}
+
+export function hinaAnimAudit() {
+  const a = hinaAnims();
+  const out = {};
+  for (const k of Object.keys(a)) out[k] = a[k].map((f) => ({ sa: f.sa, handX: f.handX, handY: f.handY, lean: f.lean ?? 0, crouch: f.crouch ?? 0, front: f.front ?? 0, back: f.back ?? 0 }));
+  return out;
 }
 
 export function buildHinaAnimSet() {

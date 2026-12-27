@@ -142,13 +142,16 @@ function chochinFrames() {
       chochin({ bob: -1, sx: 1.04, sy: 0.96, hopL: 2, hopR: 0, lean: 1, flame: 1.0, sway: 0 }),
     ],
     windup: [
-      chochin({ sx: 1.08, sy: 1.0, open: 0, flame: 1.3, sway: 2, lean: -1 }),
-      chochin({ sx: 1.15, sy: 0.95, open: 1, gape: 0, flame: 1.5, sway: 2, lean: -2 }),
-      chochin({ sx: 1.2, sy: 0.9, open: 1, gape: 1, flame: 1.7, sway: 1, lean: -1 }),
+      chochin({ sx: 1.06, sy: 1.02, open: 0, flame: 1.25, sway: 2, lean: -1 }),
+      chochin({ sx: 1.1, sy: 0.98, open: 1, gape: 0, flame: 1.4, sway: 2, lean: -2 }),
+      chochin({ sx: 1.14, sy: 0.95, open: 1, gape: 0.35, flame: 1.52, sway: 1.6, lean: -2 }),
+      chochin({ sx: 1.19, sy: 0.91, open: 1, gape: 0.8, flame: 1.68, sway: 1.1, lean: -1 }),
+      chochin({ sx: 1.23, sy: 0.87, open: 1, gape: 1.4, flame: 1.85, sway: 0.5, lean: 0, bob: -1 }),
     ],
     strike: [
-      chochin({ sx: 0.9, sy: 1.05, open: 1, gape: 0.4, lean: 4, flame: 0.7, sway: -2 }),
-      chochin({ sx: 0.95, sy: 1.0, open: 1, gape: 0, lean: 3, flame: 0.8, sway: -2 }),
+      chochin({ sx: 0.86, sy: 1.1, open: 1, gape: 0.6, lean: 5, flame: 0.65, sway: -2, bob: 1 }),
+      chochin({ sx: 0.92, sy: 1.04, open: 1, gape: 0.2, lean: 4, flame: 0.75, sway: -2, bob: 0 }),
+      chochin({ sx: 1.0, sy: 1.0, open: 1, gape: 0, lean: 2, flame: 0.9, sway: -1 }),
     ],
   };
 }
@@ -263,13 +266,16 @@ function kasaFrames() {
       kasa({ bob: 0, tilt: 0.1, hopL: 0, hopR: 0 }),
     ],
     windup: [
-      kasa({ open: 0.5, tilt: -0.45, bob: 1, crouch: 1, flame: 1 }),
-      kasa({ open: 1, tilt: -0.7, bob: 2, crouch: 2, look: -1 }),
-      kasa({ open: 1, tilt: -0.5, bob: 0, crouch: 0, look: -1 }),
+      kasa({ open: 0.45, tilt: -0.35, bob: 1, crouch: 1, flame: 1, look: -1 }),
+      kasa({ open: 0.75, tilt: -0.55, bob: 2, crouch: 2, flame: 1.1, look: -1 }),
+      kasa({ open: 1, tilt: -0.68, bob: 1, crouch: 2, look: -1 }),
+      kasa({ open: 1, tilt: -0.76, bob: 0, crouch: 1, look: -1, hopL: 1 }),
+      kasa({ open: 1, tilt: -0.62, bob: 0, crouch: 0, look: -1, hopR: 1 }),
     ],
     strike: [
-      kasa({ open: 1, tilt: 0.75, bob: 1, crouch: 2, hop: 1, look: 2 }),
-      kasa({ open: 1, tilt: 0.5, bob: 0, crouch: 1, hop: 1, look: 2 }),
+      kasa({ open: 1, tilt: 0.8, bob: 1, crouch: 2, hop: 1, look: 2 }),
+      kasa({ open: 1, tilt: 0.65, bob: 1, crouch: 2, hop: 1, look: 2 }),
+      kasa({ open: 1, tilt: 0.35, bob: 0, crouch: 1, look: 1 }),
     ],
     open: [
       kasa({ open: 1, bob: 0, tilt: 0.15, look: 0 }),
@@ -360,12 +366,16 @@ function sumiFrames() {
     ],
     run,
     windup: [
-      sumi({ phase: 0.2, crouch: 2, stretch: 0, fierce: true, bob: 1 }),
-      sumi({ phase: 0.2, crouch: 3.2, stretch: 0, fierce: true, bob: 2 }),
+      sumi({ phase: 0.2, crouch: 1.2, stretch: 0.02, fierce: true, bob: 1 }),
+      sumi({ phase: 0.2, crouch: 2.0, stretch: 0, fierce: true, bob: 1.6 }),
+      sumi({ phase: 0.2, crouch: 2.8, stretch: 0, fierce: true, bob: 2.2 }),
+      sumi({ phase: 0.2, crouch: 3.4, stretch: 0, fierce: true, bob: 2.8 }),
+      sumi({ phase: 0.2, crouch: 3.8, stretch: 0, fierce: true, bob: 3.2 }),
     ],
     strike: [
-      sumi({ phase: 1.2, stretch: 0.9, fierce: true, bob: -1 }),
-      sumi({ phase: 2.2, stretch: 0.65, fierce: true, bob: 0 }),
+      sumi({ phase: 0.8, stretch: 1.0, fierce: true, bob: -1 }),
+      sumi({ phase: 1.4, stretch: 0.82, fierce: true, bob: 0 }),
+      sumi({ phase: 2.2, stretch: 0.3, fierce: true, bob: 0.5 }),
     ],
   };
 }
@@ -441,12 +451,16 @@ function koiFrames() {
     swim,
     idle: [koi({ phase: 0, bob: 0 }), koi({ phase: 1.2, bob: 1 }), koi({ phase: 2.4, bob: 0 }), koi({ phase: 3.6, bob: -1 })],
     windup: [
-      koi({ phase: 0.8, arch: 1, bob: -2, open: 0 }),
+      koi({ phase: 0.4, arch: 0.5, bob: -1, open: 0 }),
+      koi({ phase: 0.8, arch: 0.9, bob: -2, open: 0 }),
+      koi({ phase: 1.0, arch: 1.2, bob: -3, open: 0.5 }),
       koi({ phase: 1.2, arch: 1.4, bob: -3, open: 1 }),
+      koi({ phase: 1.4, arch: 1.55, bob: -4, open: 1 }),
     ],
     strike: [
-      koi({ phase: 0.6, dart: 1, bob: 1, open: 1 }),
-      koi({ phase: 1.8, dart: 0.6, bob: 0, open: 1 }),
+      koi({ phase: 0.4, dart: 1.1, bob: 1, open: 1 }),
+      koi({ phase: 0.9, dart: 1.0, bob: 0.5, open: 1 }),
+      koi({ phase: 1.8, dart: 0.4, bob: 0, open: 0.5 }),
     ],
   };
 }
@@ -613,13 +627,16 @@ function oniFrames() {
       oni({ bob: 0, club: -0.95, stepL: 0.2, stepR: 0.2, eye: 0 }),
     ],
     windup: [
-      oni({ club: -1.5, lean: -2, crouch: 1, eye: 1, bob: 1 }),
-      oni({ club: -1.9, lean: -4, crouch: 2, eye: 1, bob: 2 }),
-      oni({ club: -2.15, lean: -5, crouch: 2, eye: 1, bob: 2 }),
+      oni({ club: -1.25, lean: -1, crouch: 1, eye: 1, bob: 1 }),
+      oni({ club: -1.55, lean: -2, crouch: 1, eye: 1, bob: 1.5 }),
+      oni({ club: -1.8, lean: -3, crouch: 2, eye: 1, bob: 2 }),
+      oni({ club: -2.0, lean: -4, crouch: 2, eye: 1, bob: 2.3 }),
+      oni({ club: -2.15, lean: -5, crouch: 2, eye: 1, bob: 2.5, stepL: 1 }),
     ],
     strike: [
       oni({ club: 0.55, lean: 6, crouch: 4, eye: 1, bob: 2 }),
-      oni({ club: 0.2, lean: 4, crouch: 3, eye: 0, bob: 1 }),
+      oni({ club: 0.62, lean: 5, crouch: 4, eye: 1, bob: 2 }),
+      oni({ club: 0.2, lean: 3, crouch: 2, eye: 0, bob: 1 }),
     ],
   };
 }

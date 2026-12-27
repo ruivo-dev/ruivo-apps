@@ -201,9 +201,11 @@ function widowFrames() {
       widow({ float: -3, sway: 2, mallet: -0.7, rage, tilt: 0.2 }),
     ],
     windup: [
-      widow({ float: -1, sway: -1, mallet: -1.15, rage, tilt: -0.5, gaze: -1 }),
+      widow({ float: -1, sway: -1, mallet: -1.0, rage, tilt: -0.4, gaze: -1 }),
+      widow({ float: 0, sway: -2, mallet: -1.3, rage, lean: -1, tilt: -0.6, gaze: -1, crouch: 1 }),
       widow({ float: 0, sway: -2, mallet: -1.62, rage, lean: -2, tilt: -0.8, gaze: -1, crouch: 1 }),
-      widow({ float: 0, sway: -2, mallet: -1.8, rage, lean: -3, tilt: -1, gaze: -1, crouch: 2 }),
+      widow({ float: -1, sway: -2, mallet: -1.8, rage, lean: -3, tilt: -0.95, gaze: -1, crouch: 2 }),
+      widow({ float: -1, sway: -1, mallet: -1.95, rage, lean: -4, tilt: -1, gaze: -1, crouch: 2 }),
     ],
     strike: [
       widow({ float: 1, sway: 2, mallet: 0.45, rage, lean: 4, tilt: 0.8, gaze: 1, crouch: 2 }),
@@ -351,8 +353,10 @@ function craneFrames(rage) {
     inkCrane({ ...base, wing: 0.2, bob: -1, sway: -0.2 }),
   ];
   const dive = [
-    inkCrane({ ...base, wing: 0.5, dive: 1, bob: 2, sway: 0 }),
+    inkCrane({ ...base, wing: 0.2, dive: 0.4, bob: 1, sway: 0 }),
+    inkCrane({ ...base, wing: 0.5, dive: 0.8, bob: 2, sway: 0 }),
     inkCrane({ ...base, wing: 0.8, dive: 1, bob: 3, sway: 0 }),
+    inkCrane({ ...base, wing: 0.55, dive: 0.5, bob: 1, sway: -0.4 }),
   ];
   return { fly, dive };
 }

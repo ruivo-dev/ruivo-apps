@@ -1311,9 +1311,23 @@ function sakuraBough(p, rng, x0, y0, x1, y1, s = 1) {
 
 export const FLOOR = { x0: 58, x1: 582, y0: 216, y1: 340 };
 
+// Generated painted backgrounds live as 640x360 PNGs under assets/ and are
+// registered by main.js once decoded. Missing/failed assets fall through to
+// the deterministic Pen bakes below, so the game never depends on the network.
+const generatedBgs = new Map();
+
+export function registerGeneratedBackground(id, img) {
+  if (img && img.width > 0) generatedBgs.set(id, img);
+}
+
+export function hasGeneratedBackground(id) {
+  return generatedBgs.has(id);
+}
+
 const bgCache = new Map();
 
 export function getBackground(id) {
+  if (generatedBgs.has(id)) return generatedBgs.get(id);
   if (bgCache.has(id)) return bgCache.get(id);
   const p = new Pen(W, H);
   if (id === 'title') paintTitle(p);

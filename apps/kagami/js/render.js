@@ -4,7 +4,7 @@
 import {
   W, H, PAL, clamp, lerp, TAU, drawText, textWidth, wrapLines, rng32,
 } from './core.js';
-import { getBackground, Pen, FLOOR } from './art.js';
+import { getBackground, hasGeneratedBackground, Pen, FLOOR } from './art.js';
 import { getSprites, getDissolve } from './sprites.js';
 import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo } from './content.js';
 
@@ -616,10 +616,37 @@ function drawEnemy(ctx, e, game, time) {
   }
 }
 
-const HINA_FRAME_KEY = {
-  light1: 'atk1', light2: 'atk2', light3: 'atk3',
-  heavy: 'heavy', cleave: 'cleave', dashatk: 'dashatk',
+// Attack strips are cut into [pre-contact | active | post-contact] segments.
+// The renderer walks each segment with the same clock the hit cone uses, so the
+// contact pose lands on active[0], holds through active[1], then follows
+// through over the recovery instead of snapping between three held poses.
+export const HINA_ATTACK_ANIM = {
+  light1: { key: 'atk1', pre: 2, active: 1 },
+  light2: { key: 'atk2', pre: 2, active: 1 },
+  light3: { key: 'atk3', pre: 2, active: 1 },
+  heavy: { key: 'heavy', pre: 3, active: 1 },
+  cleave: { key: 'cleave', pre: 2, active: 2 },
+  dashatk: { key: 'dashatk', pre: 1, active: 1 },
 };
+
+export function pickAttackFrame(fr, a, def, meta) {
+  if (!fr || !fr.length) return null;
+  const n = fr.length;
+  const preN = Math.min(Math.max(1, meta.pre), Math.max(1, n - 1));
+  const actN = Math.min(Math.max(1, meta.active), Math.max(1, n - preN));
+  const postStart = preN + actN;
+  if (a.t < def.active[0]) {
+    const k = clamp(a.t / Math.max(0.001, def.active[0]), 0, 0.999);
+    return fr[Math.min(preN - 1, Math.floor(k * preN))];
+  }
+  if (a.t <= def.active[1]) {
+    const k = clamp((a.t - def.active[0]) / Math.max(0.001, def.active[1] - def.active[0]), 0, 0.999);
+    return fr[Math.min(n - 1, preN + Math.min(actN - 1, Math.floor(k * actN)))];
+  }
+  const postN = Math.max(1, n - postStart);
+  const k = clamp((a.t - def.active[1]) / Math.max(0.001, def.dur - def.active[1]), 0, 0.999);
+  return fr[Math.min(n - 1, postStart + Math.floor(k * postN))];
+}
 
 function pickPlayerFrame(p, time, game) {
   const set = p.form === 'ink' ? sprites().anim.hina_ink : sprites().anim.hina_sakura;
@@ -628,19 +655,31 @@ function pickPlayerFrame(p, time, game) {
     case 'attack': {
       const a = p.atk;
       if (!a) return set.idle[0];
-      const key = HINA_FRAME_KEY[a.def.name] || 'atk1';
-      const fr = set[key] || set.atk1;
-      const def = a.def;
-      if (fr.length === 2) return fr[a.t < def.active[0] + (def.active[1] - def.active[0]) * 0.35 ? 0 : 1];
-      if (a.t < def.active[0]) return fr[0];
-      if (a.t <= def.active[1] + 0.035) return fr[1];
-      return fr[fr.length - 1];
+      const meta = HINA_ATTACK_ANIM[a.def.name] || HINA_ATTACK_ANIM.light1;
+      const fr = set[meta.key] || set.atk1;
+      return pickAttackFrame(fr, a, a.def, meta);
     }
-    case 'charge': return set.heavy[0];
-    case 'cast': return set.cast[p.stateT < 0.09 ? 0 : Math.min(set.cast.length - 1, 1)];
-    case 'parry': return set.parry[p.parrySuccessT > 0 ? Math.min(set.parry.length - 1, 1) : 0];
-    case 'flip': return set.flip[p.flipT < 0.11 ? 0 : Math.min(set.flip.length - 1, 1)];
-    case 'hurt': return set.hurt[0];
+    case 'charge': return set.heavy[p.chargeT > 0.2 ? Math.min(1, set.heavy.length - 1) : 0];
+    case 'cast': {
+      const fr = set.cast;
+      const k = clamp(p.stateT / 0.2, 0, 0.999);
+      return fr[Math.min(fr.length - 1, Math.floor(k * fr.length))];
+    }
+    case 'parry': {
+      const fr = set.parry;
+      if (p.parryT < 0.05) return fr[0];
+      if (p.parryT < 0.18 || p.parrySuccessT > 0) return fr[Math.min(1, fr.length - 1)];
+      return fr[Math.min(2, fr.length - 1)];
+    }
+    case 'flip': {
+      const fr = set.flip;
+      const k = clamp(p.flipT / 0.24, 0, 0.999);
+      return fr[Math.min(fr.length - 1, Math.floor(k * fr.length))];
+    }
+    case 'hurt': {
+      const fr = set.hurt;
+      return fr[p.hurtT > 0.1 ? 0 : Math.min(fr.length - 1, 1)];
+    }
     case 'dash': return set.run[Math.floor(time * 28) % set.run.length];
     default: {
       if (p.moving) return set.run[Math.floor(p.runT * 15) % set.run.length];
@@ -1235,11 +1274,15 @@ function drawDead(ctx, game) {
 function drawTitle(ctx, game) {
   ctx.drawImage(getBackground('title'), 0, 0);
   const t = game.clock;
-  // The keeper on the crossbeam, breathing through her idle strip.
-  drawShadow(ctx, 240, 314, 26, 7, 0.35);
-  const idles = sprites().anim.hina_sakura.idle;
-  const frame = idles[Math.floor(t * 5) % idles.length];
-  drawSprite(ctx, frame, 240, 314);
+  // The keeper on the crossbeam, breathing through her idle strip. Painted
+  // key art already carries her, so the baked sprite only stands in on the
+  // procedural fallback.
+  if (!hasGeneratedBackground('title')) {
+    drawShadow(ctx, 240, 314, 26, 7, 0.35);
+    const idles = sprites().anim.hina_sakura.idle;
+    const frame = idles[Math.floor(t * 5) % idles.length];
+    drawSprite(ctx, frame, 240, 314);
+  }
   // Falling petals.
   for (const p of game.titlePetals) {
     const x = ((p.x + p.vx * t + Math.sin(t * p.sp + p.ph) * 18) % (W + 20) + (W + 20)) % (W + 20) - 10;
@@ -1273,6 +1316,15 @@ function drawTitle(ctx, game) {
   // Menu
   const items = game.titleItems;
   let y = items.length > 2 ? 198 : 214;
+  if (hasGeneratedBackground('title')) {
+    // Soft ink plate keeps the menu legible over the painted bridge/hair.
+    ctx.fillStyle = 'rgba(6,9,20,0.62)';
+    ctx.fillRect(26, y - 18, 238, items.length * 34 + 20);
+    ctx.fillStyle = 'rgba(246,196,83,0.55)';
+    ctx.fillRect(26, y - 18, 2, items.length * 34 + 20);
+    ctx.fillStyle = 'rgba(122,26,42,0.65)';
+    ctx.fillRect(28, y - 18, 236, 2);
+  }
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const on = i === game.titleCursor;
@@ -1289,7 +1341,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v4.2  ·  A PROPER FIGHT', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v4.3  ·  NIGHTBLOOM', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }

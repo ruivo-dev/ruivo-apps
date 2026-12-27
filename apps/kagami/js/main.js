@@ -6,8 +6,33 @@ import {
 } from './core.js';
 import { createGame } from './game.js';
 import { drawFrame } from './render.js';
+import { registerGeneratedBackground } from './art.js';
 
 const params = new URLSearchParams(location.search);
+
+// Generated key art (FLUX.1-schnell, pixelised to the 640x360 palette).
+// Any missing file simply falls back to the procedural Pen backdrop.
+const GENERATED_ART = {
+  title: './assets/bg-title.png',
+  shrine: './assets/bg-shrine.png',
+  shrineBoss: './assets/bg-shrine-boss.png',
+  bamboo: './assets/bg-bamboo.png',
+  bambooBoss: './assets/bg-bamboo-boss.png',
+  sanctum: './assets/bg-sanctum.png',
+  sanctumBoss: './assets/bg-sanctum-boss.png',
+};
+const ART_VERSION = '43';
+
+function loadGeneratedArt() {
+  return Promise.all(Object.entries(GENERATED_ART).map(([id, src]) => new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => { registerGeneratedBackground(id, img); resolve(); };
+    img.onerror = () => resolve();
+    img.src = `${src}?v=${ART_VERSION}`;
+  })));
+}
+if (!params.has('noart')) await loadGeneratedArt();
+
 const canvas = document.getElementById('view');
 const ctx = canvas.getContext('2d');
 ctx.imageSmoothingEnabled = false;
