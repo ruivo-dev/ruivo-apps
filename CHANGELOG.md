@@ -3,6 +3,28 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.7.0 — Hall (2026-12-27)
+
+- **Mirror Hall hub**: walkable full-screen inter-run hub (title ENTER HALL)
+  with four stations — DESCENT torii gate (starts cold open once / run),
+  MIRROR pedestal (Mirror of Night overlay), ARSENAL rack (cycles weapons),
+  KIKU fox-mask NPC (rotating tips); WASD movement, nearest highlight +
+  ENTER prompt, message panel, ESC title; plates auto-size; Moon/clears/blade
+  status. `newGame()` enters hub preserving meta; `startRunFromHub()`.
+- **Weapons**: meta.weapon Katana / Tessen Fan (0.8 dmg, 0.94 reach, +8%
+  move) / Odachi (1.35 dmg, 1.12 reach, 1.2 kb, 0.96 move) applied through
+  weaponized attack-def clones while preserving frame data/holds; persists
+  via save and Arsenal rack.
+- **6.6 P1 fixes**: ending idempotency (`endingPending` kept through card,
+  `endingPaid` prevents double pay; reload during ending replays card;
+  dismiss clears; legacy migration); MIRRORED only counters within melee
+  reach (ranged hits pass through); ring hit band matches drawn thickness;
+  stagger immunity covers parry/Glass Bell; eliteClaims no longer reset on
+  death/retryRun; dot ticks skip mark/stagger multipliers; gate ENTER key
+  commits; progress.tutorialDone persisted; title MIRROR sub shows clears.
+- **QA 95/95**, 0 errors; docs `redesign-6.7.md`, architecture, standard,
+  backlog KG-075; footer `v6.7 · HALL`; 6.7 features sheet.
+
 ## KAGAMI 6.6.0 — Resonance (2026-12-27)
 
 - **P0/P1 correctness**: ending payout moved to settleClear (+80 Moon,

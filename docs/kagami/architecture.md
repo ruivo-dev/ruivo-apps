@@ -493,3 +493,30 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 - **UI/onboarding**: tutorialT waits for stageIntro and sets tutorialDone;
   Kiku portrait procedural; draft name fit cw-8; enemy hp bar kind offsets;
   gate prompt ENTER; QA 92 checks.
+
+
+## 6.7 Hall layer (walkable hub, weapons, idempotent ending)
+
+- **Hub**: game state `hub {x,y,face,moving,runT,near,msg}`, `hubTalkIdx`,
+  `HUB_STATIONS` (gate 320,132 r56; mirror 140,196 r52; arsenal 238,146 r46;
+  kiku 500,196 r52). `newGame` resets run (preserving meta), saves and calls
+  `enterHub` (scene='hub', audio 'title'). `tick` routes scene hub to
+  `updateHub(dt)`: WASD movement/clamps, nearest station, confirm actions
+  (`gate`→`startRunFromHub`, `mirror`→overlay, `arsenal`→cycle meta.weapon +
+  message, `kiku`→rotating tip), pause→goTitle. `drawFrame` draws `drawHub`
+  (+ mirror overlay). `startRunFromHub` opens cold_open first time else
+  startStage(0).
+- **Weapons**: `WEAPONS` table (`katana/fan/odachi`) with dmg/reach/kb/
+  lunge/move multipliers; `defaultMeta.weapon` normalized; `startAttack`
+  clones def with scaled dmg/range/kb/lunge; idle/dash-exit speed multiplies
+  `weapon.move`.
+- **Ending**: `endingPending` + `endingPaid` persisted; final settleClear
+  pays/reset/sets both; showEnding keeps pending; loadGame resumes ending
+  without paying (legacy pays once); `updateEnding` confirm clears both and
+  writes clean save before goTitle.
+- **Combat fixes**: MIRRORED condition adds `dist<=46+p.r`; ring band
+  `width/2+4`; staggerEnemy/Bell set/respect staggerImmune (35% duration
+  during immunity); eliteClaims not reset in killPlayer/retryRun; dealHit
+  dot skips mark/stagger multipliers; gate confirm commits; progress.
+  tutorialDone persisted; title mirror sub shows clears.
+- **QA**: 95 checks.

@@ -62,7 +62,7 @@ const THIEF_ART = {
   dash: './assets/thief-dash.png',
 };
 const KIKU_ART = './assets/kiku-portrait.png';
-const ART_VERSION = '66';
+const ART_VERSION = '67';
 
 function loadImage(src) {
   return new Promise((resolve) => {

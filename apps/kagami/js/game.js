@@ -35,8 +35,14 @@ const LIGHT = [
 const HEAVY = { name: 'heavy', dur: 0.34, active: [0.11, 0.22], range: 90, arc: 2.3, dmg: 34, poise: 2, kb: 300, lunge: 70, sfx: 'heavy', heavy: true };
 const CLEAVE = { name: 'cleave', dur: 0.40, active: [0.13, 0.23], range: 102, arc: 2.35, dmg: 46, poise: 3, kb: 360, lunge: 50, sfx: 'heavy', heavy: true, ring: true };
 const DASH_ATK = { name: 'dashatk', dur: 0.24, active: [0.025, 0.13], range: 92, arc: 2.4, dmg: 28, poise: 2, kb: 260, lunge: 120, sfx: 'swing2', heavy: true };
+const WEAPONS = {
+  katana: { name: 'KATANA', dmg: 1, reach: 1, kb: 1, lunge: 1, move: 1, desc: 'BALANCED BLADE' },
+  fan: { name: 'TESSEN FAN', dmg: 0.8, reach: 0.94, kb: 0.85, lunge: 0.85, move: 1.08, desc: 'LIGHT & QUICK · +8% MOVE' },
+  odachi: { name: 'ODACHI', dmg: 1.35, reach: 1.12, kb: 1.2, lunge: 0.8, move: 0.96, desc: 'HEAVY REACH · +35% DMG' },
+};
+function weaponById(id) { return WEAPONS[id] || WEAPONS.katana; }
 
-function defaultMeta() { return { moon: 0, vit: 0, parry: 0, hand: 0, castCd: 0, revive: 0 }; }
+function defaultMeta() { return { moon: 0, vit: 0, parry: 0, hand: 0, castCd: 0, revive: 0, weapon: 'katana' }; }
 function maxHpOf(progress) {
   const m = (progress && progress.meta) || {};
   return Math.min(12, MAX_HP + clamp(Number(m.vit) || 0, 0, 4));
@@ -45,7 +51,7 @@ function maxHpOf(progress) {
 function newProgress() {
   return {
     v: 4, stage: 0, skills: [], lv: {}, seen: [], deaths: 0, totalTime: 0, completed: false,
-    hp: null, meta: defaultMeta(), clears: 0, pendingDraft: null, healedStage: -1, clearedStage: null, usedRevive: false, endingPending: false, eliteClaims: [],
+    hp: null, meta: defaultMeta(), clears: 0, pendingDraft: null, healedStage: -1, clearedStage: null, usedRevive: false, endingPending: false, endingPaid: false, eliteClaims: [], tutorialDone: false,
   };
 }
 
@@ -69,6 +75,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     draft: null, draftCursor: 0, dialogue: null, endingT: 0,
     waveIndex: 0, waveDelay: 0, waves: [], clearedT: 0, awaitingClear: false, deathOverlayT: 0,
     gates: [], gateOpen: 0, gateNear: null, clearPhase: null, toast: null,
+    hub: { x: 320, y: 300, face: 1, moving: false, runT: 0, near: null, msg: null },
+    hubTalkIdx: 0,
     tutorialT: 0, tutorialDone: false, hintUsed: {},
     bloomT: 0, questFx: [],
     titlePetals: [],
@@ -104,9 +112,12 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     m.hand = clamp(Math.round(Number(m.hand) || 0), 0, 1);
     m.castCd = clamp(Math.round(Number(m.castCd) || 0), 0, 2);
     m.revive = clamp(Math.round(Number(m.revive) || 0), 0, 1);
+    m.weapon = ['katana', 'fan', 'odachi'].includes(m.weapon) ? m.weapon : 'katana';
     out.meta = m;
     out.usedRevive = Boolean(out.usedRevive);
     out.endingPending = Boolean(out.endingPending);
+    out.endingPaid = Boolean(out.endingPaid);
+    out.tutorialDone = Boolean(out.tutorialDone);
     out.eliteClaims = Array.isArray(out.eliteClaims) ? out.eliteClaims.filter((x) => typeof x === 'string').slice(-64) : [];
     out.healedStage = Number.isFinite(Number(out.healedStage)) ? Math.round(Number(out.healedStage)) : -1;
     out.clearedStage = Number.isFinite(Number(out.clearedStage)) && p.clearedStage !== null ? clamp(Math.round(Number(out.clearedStage)), 0, TOTAL_STAGES - 1) : null;
@@ -206,7 +217,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     // Saved after the final boss died: resume ending; payout already happened in settleClear.
     const legacyFinal = s.clearedStage === TOTAL_STAGES - 1 && s.stage === TOTAL_STAGES - 1 && !s.pendingDraft;
     if (s.endingPending || legacyFinal) {
-      if (legacyFinal && !s.endingPending) {
+      if ((legacyFinal || !s.endingPaid) && !s.endingPaid) {
         // Migrate a 6.5 save that landed before the payout refactor: pay once.
         const m = s.meta || (s.meta = defaultMeta());
         m.moon = (m.moon || 0) + 80;
@@ -214,7 +225,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         s.stage = 0; s.skills = []; s.lv = {}; s.hp = null; s.clearedStage = null; s.healedStage = -1; s.pendingDraft = null; s.usedRevive = false; s.eliteClaims = [];
         game.lastMoon = 80;
       } else if (game.lastMoon == null) game.lastMoon = 80;
-      s.endingPending = false;
+      // Keep endingPending true through the ending card so a second reload
+      // replays the ending; it is cleared only when the player returns to title.
+      s.endingPending = true;
+      if (s.endingPaid == null) s.endingPaid = true;
       game.progress = s; game.save = JSON.parse(JSON.stringify(s)); writeSave(game.save);
       game.stageIndex = TOTAL_STAGES - 1; game.region = REGIONS[2]; game.regionIndex = 2; game.kind = 'boss'; game.bgId = 'sanctumBoss';
       game.scene = 'ending'; game.endingT = 1.7; game.overlay = null; game.player = null; game.enemies = []; game.boss = null;
@@ -258,6 +272,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   const later = (t, fn) => { game.timers.push({ t, fn }); };
 
   function kickZoom(v) { game.zoom = Math.max(game.zoom || 0, v); }
+  function weaponFactor(key) { return (currentWeapon()[key] ?? 1); }
+  function currentWeapon() { const id = game.progress && game.progress.meta && game.progress.meta.weapon; return WEAPONS[id] || WEAPONS.katana; }
   function gainBloom(amount) {
     const p = game.player;
     if (!p || !(amount > 0)) return;
@@ -438,9 +454,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const si = stageInfo(game.save.stage);
       items.push({ id: 'continue', label: 'CONTINUE', sub: `${si.region.act} · ${si.kind === 'boss' ? BOSSES[si.region.boss].name : si.region.name}` });
     }
-    items.push({ id: 'new', label: 'NEW GAME', sub: '' });
+    items.push({ id: 'new', label: 'ENTER HALL', sub: 'MIRROR HALL' });
     const moon = (game.save && game.save.meta && game.save.meta.moon) || (game.progress && game.progress.meta && game.progress.meta.moon) || 0;
-    items.push({ id: 'mirror', label: 'MIRROR', sub: `MOON ${moon}` });
+    items.push({ id: 'mirror', label: 'MIRROR', sub: `MOON ${moon} · CLEARS ${(game.save && game.save.clears) || 0}` });
     items.push({ id: 'settings', label: 'SETTINGS', sub: '' });
     game.titleItems = items;
     game.titleCursor = clamp(game.titleCursor, 0, items.length - 1);
@@ -454,8 +470,89 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.meta = meta;
     game.save = null;
     game.time = 0;
+    game.progress.tutorialDone = false;
     saveProgress();
-    startDialogue('cold_open', () => { startStage(0); });
+    enterHub();
+  }
+
+  function enterHub() {
+    game.scene = 'hub';
+    game.overlay = null;
+    game.bgId = 'hub';
+    game.player = null; game.enemies = []; game.boss = null;
+    game.projectiles = []; game.telegraphs = []; game.zones = []; game.rings = []; game.ringsV = [];
+    game.timers = []; game.particles = []; game.texts = []; game.slashes = []; game.afterimages = []; game.fx = [];
+    game.dialogue = null; game.draft = null; game.gates = []; game.clearPhase = null;
+    game.hub = { x: 320, y: 300, face: 1, moving: false, runT: 0, near: null, msg: null };
+    game.audio.setTrack('title');
+  }
+
+  const HUB_STATIONS = [
+    { id: 'gate', x: 320, y: 132, r: 56, label: 'DESCENT' },
+    { id: 'mirror', x: 140, y: 196, r: 52, label: 'MIRROR' },
+    { id: 'arsenal', x: 238, y: 146, r: 46, label: 'ARSENAL' },
+    { id: 'kiku', x: 500, y: 196, r: 52, label: 'KIKU' },
+  ];
+  const KIKU_HUB_LINES = [
+    'THE MIRROR KEEPS WHAT YOU SPEND, KEEPER.',
+    'TRY ANOTHER WEAPON AT THE RACK. A FAN OR AN ODACHI CHANGES THE RHYTHM.',
+    'STAND IN A GATE TO CHOOSE YOUR PATH. THE RING FILLS AS YOU STAY.',
+    'PARRY, THEN CAST. THE MIRROR REWARDS RHYTHM.',
+    'MOON SHARDS BUY PERMANENT RANKS AT THE MIRROR.',
+  ];
+
+  function startRunFromHub() {
+    game.scene = 'play';
+    game.hub.msg = null;
+    if (!game.progress.seen.includes('cold_open')) startDialogue('cold_open', () => { startStage(0); });
+    else startStage(0);
+  }
+
+  function updateHub(dt) {
+    const h = game.hub || (game.hub = { x: 320, y: 300, face: 1, moving: false, runT: 0, near: null, msg: null });
+    if (game.overlay) return;
+    if (h.msg) {
+      if (game.input.tap('confirm') || game.input.tap('light') || game.input.tap('pause')) { h.msg = null; game.audio.sfx('ui'); }
+      return;
+    }
+    const ax = (game.input.down('right') ? 1 : 0) - (game.input.down('left') ? 1 : 0);
+    const ay = (game.input.down('down') ? 1 : 0) - (game.input.down('up') ? 1 : 0);
+    const l = Math.hypot(ax, ay);
+    h.moving = Boolean(ax || ay);
+    if (h.moving) {
+      h.x = clamp(h.x + (ax / (l || 1)) * 190 * dt, 46, 594);
+      h.y = clamp(h.y + (ay / (l || 1)) * 150 * dt, 118, 322);
+      if (Math.abs(ax) > 0.01) h.face = ax < 0 ? -1 : 1;
+      h.runT += dt;
+    } else h.runT = 0;
+    h.near = null;
+    let best = 1e9;
+    for (const st of HUB_STATIONS) {
+      const dd = Math.hypot(h.x - st.x, h.y - st.y);
+      if (dd < st.r && dd < best) { best = dd; h.near = st; }
+    }
+    if (game.input.tap('pause')) { game.audio.sfx('ui'); goTitle(); return; }
+    if (game.input.tap('confirm') || game.input.tap('light')) {
+      if (!h.near) return;
+      const st = h.near;
+      if (st.id === 'gate') { game.audio.sfx('confirm'); startRunFromHub(); }
+      else if (st.id === 'mirror') { game.audio.sfx('ui'); game.overlay = 'mirror'; game.overlayReturn = 'hub'; game.overlayCursor = 0; }
+      else if (st.id === 'arsenal') {
+        const order = ['katana', 'fan', 'odachi'];
+        const cur = game.progress.meta.weapon || 'katana';
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        game.progress.meta.weapon = next;
+        saveProgress();
+        game.audio.sfx('pick');
+        h.msg = { who: 'ARSENAL', text: `${weaponById(next).name} — ${weaponById(next).desc}` };
+      } else if (st.id === 'kiku') {
+        const lines = KIKU_HUB_LINES;
+        const idx = (game.hubTalkIdx || 0) % lines.length;
+        game.hubTalkIdx = idx + 1;
+        game.audio.sfx('ui');
+        h.msg = { who: 'KIKU', text: lines[idx] };
+      }
+    }
   }
 
   function startDialogue(id, onEnd) {
@@ -498,7 +595,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.clearedStage = null;
     game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
     game.waveIndex = 0; game.waveDelay = 0.55; game.waves = info.kind === 'arena' ? info.region.waves : [];
-    game.tutorialT = index === 0 && !game.tutorialDone ? 12 : 0;
+    game.tutorialT = index === 0 && !game.progress.tutorialDone && !game.tutorialDone ? 12 : 0;
     game.bloomT = 0;
     game.cam = { x: 0, y: 0 };
     game.rand = rng32(1000 + index * 77 + (game.progress.deaths || 0) * 13);
@@ -567,14 +664,15 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.pendingDraft = null;
     game.progress.healedStage = -1;
     game.progress.clearedStage = null;
-    game.progress.usedRevive = false; game.progress.eliteClaims = []; game.progress.endingPending = false;
+    game.progress.usedRevive = false; game.progress.endingPending = false; game.progress.endingPaid = false;
     startStage(0, { retry: true });
   }
 
   function showEnding() {
     game.scene = 'ending';
     game.endingT = 0;
-    game.progress.endingPending = false;
+    game.progress.endingPending = true;
+    game.progress.endingPaid = true;
     game.progress.clearedStage = null;
     game.gates = []; game.clearPhase = null;
     if (game.lastMoon == null) game.lastMoon = 80;
@@ -711,6 +809,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   }
 
   function startAttack(p, def, dirX, dirY) {
+    if (def && WEAPONS[game.progress.meta && game.progress.meta.weapon]) {
+      const w = WEAPONS[game.progress.meta.weapon];
+      def = { ...def, dmg: Math.max(1, Math.round(def.dmg * w.dmg)), range: Math.round(def.range * w.reach), kb: Math.round(def.kb * w.kb), lunge: Math.round(def.lunge * w.lunge * 10) / 10 };
+    }
     const l = Math.hypot(dirX, dirY) || 1;
     p.aimX = dirX / l; p.aimY = dirY / l;
     p.state = 'attack'; p.stateT = 0;
@@ -985,8 +1087,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const p = game.player;
     let dmg = baseDmg;
     if (p.bloomT > 0) dmg *= 1.25;
-    if (t.markT > 0) dmg *= 1.2;
-    if (t.staggerT > 0 || t.stunT > 0) dmg *= 1.35;
+    if (!opts.dot) {
+      if (t.markT > 0) dmg *= 1.2;
+      if (t.staggerT > 0 || t.stunT > 0) dmg *= 1.35;
+    }
     if (!t.isBoss && (t.z || 0) > 3) dmg *= 1.12;
     if (p.form === 'ink') dmg *= 1.15;
     dmg = Math.max(1, Math.round(dmg));
@@ -1129,7 +1233,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function staggerEnemy(e, time = 1.2) {
     if (!e || e.dead) return;
     if (e.isBoss) { e.stunT = Math.max(e.stunT || 0, time * 0.7); e.busy = Math.max(e.busy || 0, 0.35); return; }
+    if (e.staggerImmune > 0) { e.staggerT = Math.max(e.staggerT || 0, time * 0.35); e.state = 'stagger'; e.t = 0; return; }
     e.staggerT = Math.max(e.staggerT || 0, time);
+    e.staggerImmune = 1.8;
     e.state = 'stagger'; e.t = 0; e.kx = 0; e.ky = 0;
     e.shieldDown = Math.max(e.shieldDown || 0, time);
   }
@@ -1265,7 +1371,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     meta.moon = (meta.moon || 0) + reward;
     game.lastMoon = reward;
     g.stage = 0; g.skills = []; g.lv = {}; g.hp = null; g.pendingDraft = null; g.healedStage = -1; g.clearedStage = null;
-    g.usedRevive = false; g.eliteClaims = []; g.endingPending = false;
+    g.usedRevive = false; g.endingPending = false; g.endingPaid = false;
     game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
     game.slowmo = 0.7;
     game.hitstop = 0.1;
@@ -2100,7 +2206,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const p = game.player;
     if (b.dead || b.invuln > 0 || b.state === 'transition') return 'none';
     // Mirror Thief's stance counters a greedy swing.
-    if (b.bossId === 'mirror_thief' && b.stance > 0.08 && !opts.unblockable) {
+    if (b.bossId === 'mirror_thief' && b.stance > 0.08 && !opts.unblockable && dist(p.x, p.y, b.x, b.y) <= 46 + p.r) {
       b.stance = 0;
       b.busy = 0.55;
       b.markT = 0;
@@ -2277,8 +2383,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             dealHit(t, z.dmg, { poise: 2, kb: 60, skill: true, dirX: 0, dirY: 0 });
             if (!t.dead) {
               if (t.isBoss) { t.stunT = Math.max(t.stunT || 0, z.stun * 0.75); t.busy = Math.max(t.busy || 0, 0.45); }
-              else { t.staggerT = Math.max(t.staggerT || 0, z.stun); t.state = 'stagger'; t.t = 0; }
-              t.markT = 1.6;
+              else if (!(t.staggerImmune > 0)) { t.staggerT = Math.max(t.staggerT || 0, z.stun); t.staggerImmune = 1.8; t.state = 'stagger'; t.t = 0; }
+              else { t.staggerT = Math.max(t.staggerT || 0, z.stun * 0.35); t.state = 'stagger'; t.t = 0; }
+              t.markT = 1.1;
             }
           }
         }
@@ -2318,7 +2425,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       r.r = lerp(r.r0, r.r1, 1 - Math.pow(1 - k, 1.6));
       if (!r.hit && p && !p.dead) {
         const d = Math.hypot(p.x - r.x, (p.y - (r.y - 8)) / 0.62);
-        if (Math.abs(d - r.r) <= r.width * 0.5 + p.r * 0.6) {
+        if (Math.abs(d - r.r) <= r.width * 0.5 + 4) {
           const res = damagePlayer(r.dmg, r.x, r.y, { source: r.source, parryable: true });
           if (res !== 'none') r.hit = true;
           if (res === 'parry') { r.life = 0; }
@@ -2485,7 +2592,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         // Isotropic top-down movement with a tight accel/stop curve.
         if (p.moving) {
           setAimFromMove(p, ax, ay);
-          const ms = MOVE_SPEED * (p.form === 'sakura' ? 1.08 : 1);
+          const ms = MOVE_SPEED * (p.form === 'sakura' ? 1.08 : 1) * weaponFactor('move');
           p.vx += (ax * ms - p.vx) * damp(25, dt);
           p.vy += (ay * ms - p.vy) * damp(25, dt);
         } else {
@@ -2531,7 +2638,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           p.state = 'idle'; p.stateT = 0;
           // Carry momentum straight into the held direction so dashes chain
           // into runs without a dead stop.
-          if (ax || ay) { const ms = MOVE_SPEED * (p.form === 'sakura' ? 1.08 : 1); p.vx = ax * ms; p.vy = ay * ms; }
+          if (ax || ay) { const ms = MOVE_SPEED * (p.form === 'sakura' ? 1.08 : 1) * weaponFactor('move'); p.vx = ax * ms; p.vy = ay * ms; }
           else { p.vx = 0; p.vy = 0; }
           if (p.dashBuf) {
             const b = p.dashBuf; p.dashBuf = null;
@@ -2892,7 +2999,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       game.progress.clears = (game.progress.clears || 0) + 1;
       game.progress.stage = 0; game.progress.skills = []; game.progress.lv = {}; game.progress.hp = null;
       game.progress.healedStage = -1; game.progress.clearedStage = null; game.progress.pendingDraft = null;
-      game.progress.usedRevive = false; game.progress.eliteClaims = []; game.progress.endingPending = true;
+      game.progress.usedRevive = false; game.progress.eliteClaims = []; game.progress.endingPending = true; game.progress.endingPaid = true;
       game.clearPhase = null; game.gates = [];
       saveProgress();
       onFightCleared();
@@ -3055,6 +3162,11 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.endingT += dt;
     if (game.endingT > 1.6 && (game.input.tap('confirm') || game.input.tap('light'))) {
       game.audio.sfx('confirm');
+      // Dismissing the ending completes the run save: no Continue afterwards.
+      if (game.progress.endingPending) {
+        game.progress.endingPending = false; game.progress.endingPaid = false;
+        game.save = JSON.parse(JSON.stringify(game.progress)); writeSave(game.save);
+      }
       goTitle();
     }
   }
@@ -3091,6 +3203,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     }
 
     if (game.scene === 'title') { updateTitle(); return; }
+    if (game.scene === 'hub') { updateHub(step); return; }
     if (game.scene === 'dialogue') { updateDialogue(step); return; }
     if (game.scene === 'draft') { updateDraft(step); return; }
     if (game.scene === 'ending') { updateEnding(step); return; }
@@ -3113,7 +3226,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.frame = game.frame || 0;
     game.stageTime += dt;
     if (game.stageIntro > 0) game.stageIntro -= step;
-    if (game.tutorialT > 0 && game.stageIntro <= 0) { game.tutorialT -= dt; if (game.tutorialT <= 0) { game.tutorialT = 0; game.tutorialDone = true; } }
+    if (game.tutorialT > 0 && game.stageIntro <= 0) { game.tutorialT -= dt; if (game.tutorialT <= 0) { game.tutorialT = 0; game.tutorialDone = true; game.progress.tutorialDone = true; saveProgress(); } }
 
     game.shake *= Math.exp(-8 * step);
     if (game.shake < 0.2) game.shake = 0;
@@ -3138,7 +3251,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       if (near) {
         if (game.gateNear !== near) { game.gateNear = near; game.gateOpen = 0; }
         game.gateOpen += step;
-        if (game.gateOpen >= GATE_DWELL) { commitGate(near); return; }
+        if (game.gateOpen >= GATE_DWELL || game.input.tap('confirm')) { commitGate(near); return; }
       } else { game.gateNear = null; game.gateOpen = 0; }
     }
     if (game.toast) { game.toast.t -= dt; if (game.toast.t <= 0) game.toast = null; }
@@ -3238,7 +3351,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
   // Expose internals for tests / renderer.
   Object.assign(game, {
-    tick, goTitle, newGame, loadGame, retryStage, retryRun, startStage, pickDraft, draftPick: pickDraft,
+    tick, goTitle, newGame, loadGame, retryStage, retryRun, startStage, pickDraft, draftPick: pickDraft, enterHub, startRunFromHub, weaponById, HUB_STATIONS,
     startDialogue, finishDialogue,
     debug: {
       spawnEnemy, spawnBoss, startStage, castSkill, damageBoss, damageEnemy, killEnemy, dealHit, spawnProj, addZone, addTelegraph,

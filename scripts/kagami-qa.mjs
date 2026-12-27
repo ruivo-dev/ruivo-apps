@@ -78,18 +78,29 @@ try {
   // 1. Title
   let s = await E(() => ({ scene: __game.scene, items: __game.titleItems.map((i) => i.id), w: document.querySelector('canvas').width, h: document.querySelector('canvas').height }));
   assert('title boots', s.scene === 'title' && s.w === 640 && s.h === 360, JSON.stringify(s));
-  assert('title menu is New Game + Mirror + Settings', s.items.join(',') === 'new,mirror,settings', s.items.join(','));
+  assert('title menu is Enter Hall + Mirror + Settings', s.items.join(',') === 'new,mirror,settings', s.items.join(','));
   await shot('title');
 
-  // 2. New game -> cold open (7 lines? content: 4 lines) via real input
-  await E(() => {
+  // 2. Enter Hall -> walk to the Descent gate -> cold open -> first arena
+  s = await E(() => {
     const g = __game.game;
-    __game.press('confirm'); __step(2);
-    // Finish typing the first line so the capture reads clearly.
-    __step(72);
+    __game.press('confirm'); __step(3);
+    return { scene: g.scene, hub: Boolean(g.hub), stations: (g.HUB_STATIONS || []).map((x) => x.id), weapon: g.progress.meta.weapon };
   });
-  s = await E(() => ({ scene: __game.scene, dlg: __game.game.dialogue && __game.game.dialogue.id, lines: __game.game.dialogue && __game.game.dialogue.lines.length }));
-  assert('new game opens cold_open', s.scene === 'dialogue' && s.dlg === 'cold_open' && s.lines === 4, JSON.stringify(s));
+  assert('New Game enters the walkable Mirror Hall hub with stations', s.scene === 'hub' && s.hub && s.stations.join(',') === 'gate,mirror,arsenal,kiku' && s.weapon === 'katana', JSON.stringify(s));
+  await shot('hub');
+  s = await E(() => {
+    const g = __game.game;
+    __game.hold('up', true);
+    let guard = 0;
+    while (g.scene === 'hub' && guard++ < 220 && !(g.hub.near && g.hub.near.id === 'gate')) __step(1);
+    __game.hold('up', false); __step(1);
+    const near = g.hub.near && g.hub.near.id;
+    __game.press('confirm'); __step(2);
+    __step(72);
+    return { near, scene: g.scene, dlg: g.dialogue && g.dialogue.id, lines: g.dialogue && g.dialogue.lines.length };
+  });
+  assert('walking into the Descent station starts the cold_open dialogue', s.near === 'gate' && s.scene === 'dialogue' && s.dlg === 'cold_open' && s.lines === 4, JSON.stringify(s));
   await shot('cold-open');
   s = await E(() => {
     const g = __game.game;
@@ -1181,6 +1192,40 @@ try {
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
 
+  // 7d. 6.7 Mirror Hall hub, stations, weapon cycling and gate launch
+  const hubTest = await E(() => {
+    const g = __game.game;
+    __game.press('confirm'); __step(3); // enter hub
+    const h = g.hub; const st = (id) => g.HUB_STATIONS.find((x) => x.id === id);
+    const go = (id, dy = 8) => { const s0 = st(id); h.x = s0.x; h.y = s0.y + dy; __step(1); return h.near && h.near.id; };
+    const nearArs = go('arsenal');
+    __game.press('confirm'); __step(2); const w1 = g.progress.meta.weapon;
+    __game.press('confirm'); __step(2); // close arsenal message
+    __game.press('confirm'); __step(2); const w2 = g.progress.meta.weapon;
+    __game.press('confirm'); __step(2); // close arsenal message
+    const nearMir = go('mirror');
+    __game.press('confirm'); __step(2); const ov = g.overlay;
+    __game.press('pause'); __step(2); const ovClosed = g.overlay;
+    const nearKiku = go('kiku');
+    __game.press('confirm'); __step(2); const msg1 = h.msg && h.msg.who; __game.press('confirm'); __step(2); const msgClosed = !h.msg;
+    // weapon matters: odachi stronger than fan on the same target
+    g.progress.meta.weapon = 'fan'; __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0;
+    let p = g.player; p.x = 260; p.y = 292; p.state = 'idle'; p.inv = 999; p.buf = {};
+    const d1 = __game.debug.spawnEnemy('oni', 330, 292); d1.rise = 0; d1.state = 'idle'; d1.cd = 999; d1.hp = 500; d1.maxHp = 500; d1.poise = 99; d1.maxPoise = 99;
+    p.aimX = 1; p.aimY = 0; p.face = 1; __game.press('heavy'); __step(12); const fanDmg = 500 - d1.hp;
+    g.progress.meta.weapon = 'odachi'; __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0;
+    p = g.player; p.x = 260; p.y = 292; p.state = 'idle'; p.inv = 999; p.buf = {}; p.aimX = 1; p.aimY = 0; p.face = 1;
+    const d2 = __game.debug.spawnEnemy('oni', 330, 292); d2.rise = 0; d2.state = 'idle'; d2.cd = 999; d2.hp = 500; d2.maxHp = 500; d2.poise = 99; d2.maxPoise = 99;
+    __game.press('heavy'); __step(12); const odaDmg = 500 - d2.hp;
+    g.progress.meta.weapon = 'katana';
+    // return to hub and enter the gate (fresh progress has not seen cold_open after storage clear? progress seen reset)
+    g.enterHub(); __step(2); const h2 = g.hub; const gs = st('gate'); h2.x = gs.x; h2.y = gs.y + 10; __step(1);
+    __game.press('confirm'); __step(2); const gateScene = g.scene; const gateDlg = g.dialogue && g.dialogue.id;
+    if (g.dialogue) g.finishDialogue(); __step(2);
+    return { nearArs, w1, w2, nearMir, ov, ovClosed, nearKiku, msg1, msgClosed, fanDmg, odaDmg, gateScene, gateDlg, afterScene: g.scene };
+  });
+  assert('Mirror Hall hub: arsenal cycles weapons, mirror opens, Kiku talks, gate launches a run', hubTest.nearArs === 'arsenal' && hubTest.w1 === 'fan' && hubTest.w2 === 'odachi' && hubTest.nearMir === 'mirror' && hubTest.ov === 'mirror' && hubTest.ovClosed === null && hubTest.nearKiku === 'kiku' && hubTest.msg1 === 'KIKU' && hubTest.msgClosed && hubTest.fanDmg > 0 && hubTest.odaDmg > hubTest.fanDmg && hubTest.gateScene === 'dialogue' && hubTest.gateDlg === 'cold_open' && hubTest.afterScene === 'play', JSON.stringify(hubTest));
+
   // 7c. 6.6 contracts: produced audio, bespoke thief/follow art, foxfire single pool/dot, stagger immunity, elite claims, mirror range, tutorial timing
   const p66 = await E(async () => {
     const g = __game.game;
@@ -1241,7 +1286,7 @@ try {
     const tutStart = g.tutorialT; __step(20); const tutDuring = g.tutorialT;
     g.stageIntro = 0; for (let i = 0; i < 20; i++) __step(1);
     const tutAfter = g.tutorialT;
-    g.tutorialT = 0.02; __step(3); const tutDone = g.tutorialDone;
+    g.tutorialT = 0.02; __step(3); const tutDone = g.tutorialDone && g.progress.tutorialDone;
     // reset progression side effects
     g.progress.meta.moon = 0; g.progress.meta.revive = 0; g.progress.meta.castCd = 0; g.progress.eliteClaims = [];
     return { music, art, thiefStrips, foxPools, dotDamage, dotHitstop, dotTexts, stagger: { st1, st2, imm1, imm2: s1.staggerImmune }, elite: { m1, m2 }, mirror: { farRes, farHurt, nearRes, nearHurt }, tut: { tutStart, tutDuring, tutAfter, tutDone } };
@@ -1250,7 +1295,7 @@ try {
   assert('bespoke Mirror Thief cutouts + hero follow-through cutouts load and thief strips are full', [p66.art.thiefBase, p66.art.followSlam, p66.art.followCleave, p66.art.followSweep, p66.art.followLunge].every((v) => v && v[0] === 224 && v[1] === 144) && p66.thiefStrips.idle >= 6 && p66.thiefStrips.atk1 >= 7 && p66.thiefStrips.atk3 >= 9 && p66.thiefStrips.heavy >= 10 && p66.thiefStrips.cleave >= 11 && p66.thiefStrips.cast >= 6, JSON.stringify({ art: p66.art, strips: p66.thiefStrips }));
   assert('Foxfire keeps one pool, ticks as dot without hitstop or text spam', p66.foxPools === 1 && p66.dotDamage > 0 && p66.dotHitstop < 0.015 && p66.dotTexts === 0, JSON.stringify({ pools: p66.foxPools, dmg: p66.dotDamage, hitstop: p66.dotHitstop, texts: p66.dotTexts }));
   assert('stagger immunity blocks chain re-stagger; elite Moon claim cannot be farmed', p66.stagger.imm1 > 0 && Math.abs(p66.stagger.st2 - p66.stagger.st1) < 0.0001 && p66.stagger.imm2 > 0 && p66.elite.m1 === 4 && p66.elite.m2 === 4, JSON.stringify({ stg: p66.stagger, elite: p66.elite }));
-  assert('Mirror Thief MIRRORED counter only hits within reach', p66.mirror.farRes === 'blocked' && p66.mirror.farHurt === 0 && p66.mirror.nearRes === 'blocked' && p66.mirror.nearHurt >= 1, JSON.stringify(p66.mirror));
+  assert('Mirror Thief MIRRORED only counters in melee reach; ranged hits go through', p66.mirror.farRes === 'hit' && p66.mirror.farHurt === 0 && p66.mirror.nearRes === 'blocked' && p66.mirror.nearHurt >= 1, JSON.stringify(p66.mirror));
   assert('tutorial clock waits for stage intro and completes once', p66.tut.tutStart === 12 && Math.abs(p66.tut.tutDuring - 12) < 0.001 && p66.tut.tutAfter < 12 && p66.tut.tutDone === true, JSON.stringify(p66.tut));
 
   // 8. Dialogue budget: exactly two conversation trees
@@ -1281,12 +1326,25 @@ try {
     if (g.scene === 'ending') __step(120);
     return { r1, r2, dead: b.dead, scene: g.scene, endingT: +g.endingT.toFixed(2), save: g.save };
   });
-  assert('final boss defeat reaches the ending and keeps Moon shards (+80) in the save', s.scene === 'ending' && s.save && s.save.clears === 1 && s.save.meta && s.save.meta.moon >= 80 && s.save.pendingDraft === null && s.save.hp === null && s.save.stage === 0 && s.save.skills.length === 0 && !s.save.endingPending, JSON.stringify({ scene: s.scene, save: s.save }));
+  assert('final boss defeat reaches the ending and keeps Moon shards (+80) in the save', s.scene === 'ending' && s.save && s.save.clears === 1 && s.save.meta && s.save.meta.moon >= 80 && s.save.pendingDraft === null && s.save.hp === null && s.save.stage === 0 && s.save.skills.length === 0 && s.save.endingPending === true, JSON.stringify({ scene: s.scene, save: s.save }));
   await shot('ending');
+  // Reload during the ending card: resumes ending, does not double-pay, no Continue after dismissal.
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
   s = await E(() => {
-    const g = __game.game; __step(60);
-    __game.press('confirm'); __step(3);
+    const g = __game.game;
+    const items = g.titleItems.map((i) => i.id);
+    const saveMoon = g.save && g.save.meta && g.save.meta.moon;
+    const saveClears = g.save && g.save.clears;
+    __game.press('confirm'); __step(4);
+    return { items, saveMoon, saveClears, scene: g.scene, moon: g.progress.meta.moon, clears: g.progress.clears, endingPending: g.progress.endingPending };
+  });
+  assert('reload during the ending resumes the ending card with no double Moon payout', s.items[0] === 'continue' && s.scene === 'ending' && s.endingPending === true && s.moon === s.saveMoon && s.clears === s.saveClears && s.saveClears === 1, JSON.stringify(s));
+  s = await E(() => {
+    const g = __game.game; __step(130); __game.press('confirm'); __step(4);
+    const items = g.titleItems.map((i) => i.id);
     const moon = g.progress.meta.moon;
+    const pendingAfter = g.progress.endingPending;
     // Buy rank 1 PETAL VITALITY from the Mirror of Night (cost 40).
     const mirrorIdx = g.titleItems.findIndex((i) => i.id === 'mirror');
     for (let i = 0; i < mirrorIdx; i++) { __game.press('down'); __step(1); }
@@ -1295,13 +1353,17 @@ try {
     __game.press('confirm'); __step(2);
     const vit = g.progress.meta.vit, moonAfter = g.progress.meta.moon, savedMoon = g.save && g.save.meta && g.save.meta.moon;
     __game.press('pause'); __step(2);
-    // Start a fresh run and verify the purchased vitality applies.
+    // Start a fresh run via the hub and verify the purchased vitality applies.
     const newIdx = g.titleItems.findIndex((i) => i.id === 'new');
-    g.titleCursor = newIdx; __game.press('confirm'); __step(2);
+    g.titleCursor = newIdx; __game.press('confirm'); __step(3);
+    const hubScene = g.scene;
+    const h = g.hub; const gate = g.HUB_STATIONS.find((x) => x.id === 'gate');
+    h.x = gate.x; h.y = gate.y + 10; __step(1);
+    __game.press('confirm'); __step(30);
     if (g.dialogue) { g.finishDialogue(); __step(3); }
-    return { items: g.titleItems.map((i) => i.id), save: Boolean(g.save), opened, vit, moon, moonAfter, savedMoon, hp: g.player && g.player.hp, maxHp: g.player && g.player.maxHp, runScene: g.scene };
+    return { items, moon, moonAfter, savedMoon, opened, vit, pendingAfter, hubScene, save: Boolean(g.save), hp: g.player && g.player.hp, maxHp: g.player && g.player.maxHp, runScene: g.scene };
   });
-  assert('ending returns to title with Moon shards and Mirror purchases persist into the next run', s.opened === 'mirror' && s.vit === 1 && s.moonAfter === s.moon - 40 && s.savedMoon === s.moonAfter && s.maxHp === 9 && s.hp === 9 && s.runScene === 'play', JSON.stringify(s));
+  assert('ending dismissal clears endingPending; Mirror purchase persists and next run starts via hub with maxHp 9', !s.items.includes('continue') && s.pendingAfter === false && s.opened === 'mirror' && s.vit === 1 && s.moonAfter === s.moon - 40 && s.savedMoon === s.moonAfter && s.hubScene === 'hub' && s.maxHp === 9 && s.hp === 9 && s.runScene === 'play', JSON.stringify(s));
 
   // 10. Clean review shots for every region and boss (direct stage setup, banner cleared)
   await E(() => { __game.newGame(); __game.game.finishDialogue(); });

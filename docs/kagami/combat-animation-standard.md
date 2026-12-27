@@ -309,3 +309,20 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - QA 92/92 (music assets, thief/follow cutouts, foxfire single dot pool,
   stagger immunity, elite claim, MIRRORED reach, tutorial timing, ending
   atomic payout/reload).
+
+
+## 6.7 Hall pass
+
+- **Rule 43 — runs start from a place.** New Game enters the walkable Mirror
+  Hall (Descent gate / Mirror / Arsenal / Kiku); the run starts by walking to
+  the gate. Weapons (Katana/Fan/Odachi) persist in meta and change attack
+  damage/reach/kb/move without altering frame data or hold sheets.
+- **Rule 44 — fair stance & hazards.** MIRRORED counters only in melee reach;
+  ranged hits pass through; enemy ring hit band matches drawn thickness;
+  stagger immunity applies to poise, parry and Glass Bell; elite Moon pays
+  once per slot per save-run; dot ticks ignore mark/stagger multipliers.
+- **Rule 45 — ending is idempotent.** Payout once at clear (`endingPaid`),
+  endingPending kept through the card, reload resumes ending; dismissal
+  clears state and hides Continue.
+- QA 95/95 (hub stations, weapons, ending reload/dismiss, gate Enter,
+  tutorialDone persisted, 6.6 contracts).

@@ -1818,10 +1818,139 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v6.6  ·  RESONANCE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.7  ·  HALL', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
+}
+
+
+// ---------------------------------------------------------------------------
+// Mirror Hall hub (6.7): walkable hub between runs with stations
+// ---------------------------------------------------------------------------
+function drawHub(ctx, game) {
+  const h = game.hub || { x: 320, y: 300, face: 1, moving: false, runT: 0, near: null, msg: null };
+  const t = game.clock;
+  ctx.drawImage(getBackground('sanctum'), -48, -27);
+  ctx.fillStyle = 'rgba(7,10,20,0.34)';
+  ctx.fillRect(0, 0, W, H);
+  // Soft stage vignette at the very edges
+  ctx.fillStyle = 'rgba(7,10,20,0.35)';
+  ctx.fillRect(0, 0, W, 8); ctx.fillRect(0, H - 8, W, 8); ctx.fillRect(0, 0, 8, H); ctx.fillRect(W - 8, 0, 8, H);
+  // ambient dust
+  for (let i = 0; i < 12; i++) {
+    const px = (i * 173 + t * (8 + i % 3 * 4)) % W;
+    const py = 70 + ((i * 97) % 230) + Math.sin(t * 0.7 + i) * 6;
+    ctx.fillStyle = i % 3 === 0 ? PAL.petal3 : PAL.steel2;
+    ctx.globalAlpha = 0.45; ctx.fillRect(Math.round(px), Math.round(py), 1, 1); ctx.globalAlpha = 1;
+  }
+  const stations = game.HUB_STATIONS || [];
+  for (const st of stations) {
+    const near = h.near && h.near.id === st.id;
+    const x = st.x, y = st.y;
+    // floor ring
+    ctx.save();
+    ctx.globalAlpha = near ? 0.95 : 0.5;
+    pixelRing(ctx, x, y + 26, 40, 15, near ? PAL.paper : PAL.steel2, 2, near ? 1 : 0.7, 0, 0);
+    ctx.restore();
+    if (st.id === 'gate') {
+      // descent torii
+      ctx.save();
+      for (let i = 0; i < 3; i++) { ctx.globalAlpha = 0.16 + i * 0.08; ctx.fillStyle = PAL.amber3; ctx.fillRect(x - 22 + i * 4, y - 4 + i * 3, 44 - i * 8, 46 - i * 3); }
+      ctx.restore();
+      ctx.fillStyle = PAL.ink0;
+      ctx.fillRect(x - 32, y - 16, 10, 50); ctx.fillRect(x + 22, y - 16, 10, 50);
+      ctx.fillRect(x - 42, y - 24, 84, 11); ctx.fillRect(x - 46, y - 29, 12, 5); ctx.fillRect(x + 34, y - 29, 12, 5);
+      ctx.fillRect(x - 34, y - 6, 68, 6);
+      ctx.fillStyle = PAL.verm2; ctx.fillRect(x - 31, y - 15, 8, 48); ctx.fillRect(x + 23, y - 15, 8, 48);
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(x - 41, y - 23, 82, 9);
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(x - 41, y - 23, 82, 2);
+      fillEllipseCrisp(ctx, x, y + 22, 20, 8, 'rgba(246,196,83,0.25)');
+      drawText(ctx, 'DESCENT', x, y - 46, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
+    } else if (st.id === 'mirror') {
+      fillEllipseCrisp(ctx, x, y + 34, 32, 12, 'rgba(8,13,26,0.6)');
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 28, y + 8, 56, 26);
+      ctx.fillStyle = PAL.amber1; ctx.fillRect(x - 26, y + 10, 52, 22);
+      ctx.fillStyle = PAL.steel1; ctx.fillRect(x - 18, y - 38, 36, 48);
+      ctx.fillStyle = PAL.steel4; ctx.fillRect(x - 16, y - 36, 32, 44);
+      ctx.fillStyle = PAL.steel3; ctx.fillRect(x - 16, y - 36, 32, 8);
+      ctx.fillStyle = PAL.night2; ctx.fillRect(x - 9, y - 22, 18, 22);
+      ctx.fillStyle = PAL.steel4; ctx.fillRect(x - 12, y - 18, 3, 15); ctx.fillRect(x + 9, y - 26, 2, 8);
+      ctx.fillStyle = PAL.fox3; ctx.fillRect(x - 2, y - 8, 4, 4);
+      drawText(ctx, 'MIRROR', x, y - 46, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
+    } else if (st.id === 'arsenal') {
+      // weapon rack
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 26, y - 8, 52, 6); ctx.fillRect(x - 26, y + 24, 52, 5);
+      ctx.fillRect(x - 22, y - 10, 5, 40); ctx.fillRect(x + 17, y - 10, 5, 40);
+      // katana
+      ctx.fillStyle = PAL.steel4; ctx.fillRect(x - 16, y - 42, 2, 38); ctx.fillStyle = PAL.amber3; ctx.fillRect(x - 18, y - 6, 6, 2);
+      // tessen fan
+      ctx.fillStyle = PAL.petal3; ctx.fillRect(x - 3, y - 32, 10, 6); ctx.fillStyle = PAL.amber3; ctx.fillRect(x + 1, y - 24, 3, 20);
+      // odachi
+      ctx.fillStyle = PAL.steel3; ctx.fillRect(x + 12, y - 48, 4, 44); ctx.fillStyle = PAL.verm3; ctx.fillRect(x + 10, y - 6, 8, 2);
+      const wid = (game.progress && game.progress.meta && game.progress.meta.weapon) || 'katana';
+      const wn = wid === 'fan' ? 'TESSEN FAN' : wid === 'odachi' ? 'ODACHI' : 'KATANA';
+      drawText(ctx, 'ARSENAL', x, y - 62, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
+      drawText(ctx, wn, x, y + 34, { size: 1, color: near ? PAL.amber3 : PAL.steel2, outline: PAL.ink0, align: 'center' });
+    } else if (st.id === 'kiku') {
+      // fox mask on pedestal
+      fillEllipseCrisp(ctx, x, y + 34, 30, 11, 'rgba(8,13,26,0.6)');
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 24, y + 10, 48, 24);
+      ctx.fillStyle = PAL.amber1; ctx.fillRect(x - 22, y + 12, 44, 20);
+      fillEllipseCrisp(ctx, x, y - 12, 23, 22, PAL.paper);
+      fillEllipseCrisp(ctx, x + 4, y - 10, 18, 17, PAL.steel4);
+      fillPolyCrisp(ctx, [[x - 20, y - 22], [x - 22, y - 42], [x - 8, y - 28]], PAL.paper);
+      fillPolyCrisp(ctx, [[x + 20, y - 22], [x + 22, y - 42], [x + 8, y - 28]], PAL.paper);
+      fillPolyCrisp(ctx, [[x - 18, y - 25], [x - 19, y - 36], [x - 11, y - 28]], PAL.petal2);
+      fillPolyCrisp(ctx, [[x + 18, y - 25], [x + 19, y - 36], [x + 11, y - 28]], PAL.petal2);
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(x - 3, y - 17, 6, 3);
+      ctx.fillStyle = PAL.fox3; ctx.fillRect(x - 12, y - 12, 6, 4); ctx.fillRect(x + 6, y - 12, 6, 4);
+      ctx.fillStyle = PAL.ink1; ctx.fillRect(x - 10, y - 11, 2, 3); ctx.fillRect(x + 8, y - 11, 2, 3);
+      ctx.fillStyle = PAL.ink1; ctx.fillRect(x - 1, y - 4, 2, 2); ctx.fillRect(x - 6, y, 5, 1); ctx.fillRect(x + 1, y, 5, 1);
+      drawText(ctx, 'KIKU', x, y - 52, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
+    }
+    if (near && !h.msg) {
+      const tw = 36;
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(x - tw / 2, y + 44, tw, 13);
+      ctx.fillStyle = PAL.amber2; ctx.fillRect(x - tw / 2, y + 44, tw, 1);
+      drawText(ctx, 'ENTER', x, y + 47, { size: 1, color: PAL.amber3, align: 'center' });
+    }
+  }
+  // Keeper in the hall
+  const setA = sprites().anim.hina_sakura;
+  const fr = h.moving ? setA.run[Math.floor((h.runT || 0) * 11) % setA.run.length] : setA.idle[Math.floor(t * 5) % setA.idle.length];
+  drawShadow(ctx, h.x, h.y + 1, 13, 5, 0.5);
+  drawSprite(ctx, fr, h.x, h.y, { flip: h.face < 0, scale: ACTOR_SCALE.hero });
+
+  // header + status (plates sized to their text)
+  const hsub = 'BETWEEN RUNS · SPEND MOON · CHOOSE A BLADE';
+  const hw = Math.max(textWidth('THE MIRROR HALL', 2) + 44, textWidth(hsub, 1) + 28, 196);
+  inkPlate(ctx, Math.round(W / 2 - hw / 2), 8, hw, 44, PAL.amber3);
+  drawText(ctx, 'THE MIRROR HALL', W / 2, 16, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, hsub, W / 2, 36, { size: 1, color: PAL.amber3, align: 'center' });
+  const meta = (game.progress && game.progress.meta) || { moon: 0 };
+  const wid = meta.weapon || 'katana';
+  const wn = wid === 'fan' ? 'TESSEN FAN' : wid === 'odachi' ? 'ODACHI' : 'KATANA';
+  inkPlate(ctx, 8, 8, 148, 36, PAL.steel2);
+  drawText(ctx, `MOON ${meta.moon || 0}  ·  CLEARS ${(game.progress && game.progress.clears) || 0}`, 16, 14, { size: 1, color: PAL.amber4, shadow: PAL.ink0 });
+  drawText(ctx, `BLADE  ${wn}`, 16, 27, { size: 1, color: PAL.steel3, shadow: PAL.ink0 });
+  const bhelp = 'WASD MOVE · ENTER INTERACT · ESC TITLE';
+  const bw = textWidth(bhelp, 1) + 26;
+  inkPlate(ctx, W - bw - 8, H - 28, bw, 20, PAL.steel2);
+  drawText(ctx, bhelp, W - bw / 2 - 8, H - 23, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
+
+  // Kiku / Arsenal message panel
+  if (h.msg) {
+    const px = 110, py = 232, pw = 420, ph = 84;
+    panel(ctx, px, py, pw, ph, { fill: 'rgba(10,18,32,0.97)', border: PAL.amber2 });
+    ctx.fillStyle = PAL.verm2; ctx.fillRect(px + 10, py + 7, textWidth(h.msg.who, 1) + 14, 13);
+    drawText(ctx, h.msg.who, px + 17, py + 10, { size: 1, color: PAL.paper });
+    const lines = wrapLines(h.msg.text, pw - 40, 1);
+    let ly = py + 30;
+    for (const ln of lines.slice(0, 4)) { drawText(ctx, ln, px + 16, ly, { size: 1, color: PAL.steel3 }); ly += 12; }
+    drawText(ctx, 'ENTER / ESC  CLOSE', px + pw - 14, py + ph - 15, { size: 1, color: PAL.steel1, align: 'right' });
+  }
+  // overlays handled by drawFrame hook
 }
 
 function drawEnding(ctx, game) {
@@ -2186,6 +2315,11 @@ export function drawFrame(ctx, game) {
   ctx.imageSmoothingEnabled = false;
   ctx.globalAlpha = 1;
   if (game.scene === 'title') { drawTitle(ctx, game); return; }
+  if (game.scene === 'hub') {
+    drawHub(ctx, game);
+    if (game.overlay === 'mirror') drawMirror(ctx, game);
+    return;
+  }
   if (game.scene === 'ending') { drawEnding(ctx, game); return; }
   if (game.scene === 'dialogue' && game.dialogue && game.dialogue.id === 'cold_open') {
     // Cold open plays over the first court before the world exists.
