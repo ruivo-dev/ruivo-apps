@@ -408,6 +408,74 @@ try {
   });
   assert('style meter climbs on hits, ranks up (CLEAN) and breaks on damage', style.afterHit.rank >= 1 && style.afterHit.rankUp > 0 && style.afterHit.text && style.afterHurt.hp === 7 && style.afterHurt.style <= 90 && style.fresh === 0, JSON.stringify(style));
 
+  // 3e. 5.1 Performance: hold sheets, smear frames, impact contract
+  const perf = await E(async () => {
+    const r = await import('./js/render.js?qa=51');
+    const sp = (await import('./js/sprites.js?qa=51')).getSprites();
+    const defs = {
+      light1: { name: 'light1', dur: 0.18, active: [0.050, 0.11] }, light2: { name: 'light2', dur: 0.19, active: [0.050, 0.115] },
+      light3: { name: 'light3', dur: 0.29, active: [0.075, 0.17] }, heavy: { name: 'heavy', dur: 0.37, active: [0.125, 0.24] },
+      cleave: { name: 'cleave', dur: 0.43, active: [0.125, 0.25] }, dashatk: { name: 'dashatk', dur: 0.27, active: [0.03, 0.14] },
+    };
+    const holds = {};
+    for (const [name, def] of Object.entries(defs)) {
+      const meta = r.HINA_ATTACK_ANIM[name], arr = r.HINA_HOLDS[name];
+      const fr = sp.anim.hina_sakura[meta.key];
+      const sum = arr.reduce((a, b) => a + b, 0);
+      const preSum = arr.slice(0, meta.pre).reduce((a, b) => a + b, 0);
+      const actSum = arr.slice(meta.pre, meta.pre + meta.active).reduce((a, b) => a + b, 0);
+      const distinct = new Set(arr.map((h) => h.toFixed(3))).size;
+      const maxPost = Math.max(...arr.slice(meta.pre + meta.active));
+      let acc = 0; const picks = [];
+      for (const h of arr) { const mid = acc + h / 2; acc += h; picks.push(fr.indexOf(r.pickAttackFrame(fr, { t: mid }, def, meta))); }
+      const idx = (t) => fr.indexOf(r.pickAttackFrame(fr, { t }, def, meta));
+      holds[name] = {
+        n: fr.length, holdLen: arr.length, distinct, sum: +sum.toFixed(4), preSum: +preSum.toFixed(4), actSum: +actSum.toFixed(4),
+        totalOk: Math.abs(sum - def.dur) < 1e-3, preOk: Math.abs(preSum - def.active[0]) < 1e-3,
+        actOk: Math.abs(actSum - (def.active[1] - def.active[0])) < 1e-3,
+        seqOk: picks.every((p, i) => p === i), contact: idx(def.active[0]), lastActive: idx(def.active[1] - 0.001), after: idx(def.active[1] + 0.001),
+        maxPost: +maxPost.toFixed(3), pre: meta.pre, active: meta.active, picks,
+      };
+    }
+    const smear = {
+      koiWindup: sp.anim.koi.windup.length,
+      koiLastIsSmear: sp.anim.koi.windup[sp.anim.koi.windup.length - 1].canvas !== sp.anim.koi.strike[0].canvas,
+      sumiLastIsSmear: sp.anim.sumi.windup[sp.anim.sumi.windup.length - 1].canvas !== sp.anim.sumi.strike[0].canvas,
+      widowLastIsSmear: sp.anim.bell_widow.windup[sp.anim.bell_widow.windup.length - 1].canvas !== sp.anim.bell_widow.strike[0].canvas,
+      craneDive: sp.anim.ink_crane.dive.length,
+    };
+    return { holds, smear };
+  });
+  const holdsOk = Object.values(perf.holds).every((h) => h.totalOk && h.preOk && h.actOk && h.seqOk && h.distinct >= 5 && h.n === h.holdLen && h.contact === h.pre && h.lastActive === h.pre + h.active - 1 && h.after === h.pre + h.active && h.maxPost >= 0.02);
+  assert('attack hold sheets are uneven, match frame data and keep contact on active[0]', holdsOk, JSON.stringify(perf.holds));
+  assert('smear drawings sit right before contact on yokai, Bell Widow and Crane wind-ups', perf.smear.koiLastIsSmear && perf.smear.sumiLastIsSmear && perf.smear.widowLastIsSmear && perf.smear.craneDive >= 6, JSON.stringify(perf.smear));
+
+  const impact = await E(() => {
+    const g = __game.game;
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.texts.length = 0; g.hitstop = 0; g.zoom = 0;
+    const p = g.player; p.x = 300; p.y = 306; p.state = 'idle'; p.stateT = 0; p.inv = 99; p.hp = p.maxHp; p.buf = {};
+    const mk = (x) => {
+      const e = __game.debug.spawnEnemy('oni', x, 306);
+      e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 999; e.maxHp = 999; e.poise = 999; e.maxPoise = 999; e.face = -1; e.kx = 0; e.ky = 0; e.recoilT = 0;
+      return e;
+    };
+    let e = mk(360); g.slashes.length = 0; g.hitstop = 0; g.zoom = 0;
+    __game.debug.dealHit(e, 5, { poise: 0, kb: 0 });
+    const star = g.slashes.find((s) => s.kind === 'hit');
+    const light = { hitstop: +g.hitstop.toFixed(3), recoil: e.recoilT, dur: e.recoilDur, heavy: e.recoilHeavy, starDx: star ? +(star.x - e.x).toFixed(1) : 0 };
+    e = mk(360); g.hitstop = 0;
+    __game.debug.dealHit(e, 20, { poise: 0, kb: 0, heavy: true });
+    const heavy = { hitstop: +g.hitstop.toFixed(3), recoil: e.recoilT, dur: e.recoilDur, heavy: e.recoilHeavy };
+    e = mk(360); g.hitstop = 0;
+    __game.debug.dealHit(e, 20, { poise: 0, kb: 0, heavy: true, crit: true });
+    const crit = { hitstop: +g.hitstop.toFixed(3), recoil: e.recoilT, dur: e.recoilDur };
+    __step(14);
+    const decayed = e.recoilT;
+    return { light, heavy, crit, decayed };
+  });
+  assert('impact contract: hitstop + recoil scale light < heavy < crit and sparks sit off-centre', impact.light.hitstop <= 0.06 && impact.heavy.hitstop >= 0.09 && impact.crit.hitstop >= 0.115 && impact.light.recoil > 0 && impact.heavy.recoil > impact.light.recoil && impact.crit.recoil >= impact.heavy.recoil && impact.decayed < impact.crit.recoil && Math.abs(impact.light.starDx) >= 3 && impact.light.heavy === false && impact.heavy.heavy === true, JSON.stringify(impact));
+
   // 4. Arena clear -> draft -> pick -> boss stage
   s = await E(() => {
     const g = __game.game;

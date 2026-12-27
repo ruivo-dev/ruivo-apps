@@ -678,13 +678,14 @@ function yokaiFrame(img, cfg) {
 function yokaiTransform(spr, cfg, o = {}) {
   const angle = o.angle || 0, dx = o.dx || 0, dy = o.dy || 0;
   const sx = o.sx ?? 1, sy = o.sy ?? 1;
-  if (!angle && !dx && !dy && sx === 1 && sy === 1) return spr;
+  if (!angle && !dx && !dy && sx === 1 && sy === 1 && !o.skew) return spr;
   const c = document.createElement('canvas');
   c.width = cfg.w; c.height = cfg.h;
   const g = c.getContext('2d');
   g.imageSmoothingEnabled = false;
   g.translate(cfg.ax + dx, cfg.ay + dy);
   g.rotate(angle);
+  if (o.skew) g.transform(1, 0, o.skew, 1, 0, 0);
   g.scale(sx, sy);
   g.translate(-cfg.ax, -cfg.ay);
   g.drawImage(spr.canvas, 0, 0);
@@ -713,7 +714,8 @@ function generatedYokai(kind) {
     fx(strike, { angle: -0.06, sx: 0.94, sy: 1.05 }),
     fx(strike, { angle: -0.085, sx: 0.96, sy: 1.06, dy: -1 }),
     fx(strike, { angle: -0.05, sx: 0.99, sy: 1.03, dy: -1 }),
-    strike,
+    // final wind-up drawing is an opaque smear right before the strike lands
+    fx(strike, { angle: 0.09, dx: 2, sx: 1.12, sy: 0.93, skew: -0.14 }),
   ];
   const strikeFrames = [
     strike,

@@ -84,11 +84,11 @@ function panel(ctx, x, y, w, h, opts = {}) {
 
 function drawSprite(ctx, spr, x, y, opts = {}) {
   if (!spr) return;
-  const { flip = false, alpha = 1, scale = 1, tint = null, tintAlpha = 0 } = opts;
+  const { flip = false, alpha = 1, scale = 1, sx = 1, sy = 1, tint = null, tintAlpha = 0 } = opts;
   ctx.save();
   if (alpha !== 1) ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx.translate(Math.round(x), Math.round(y));
-  ctx.scale(flip ? -scale : scale, scale);
+  ctx.scale((flip ? -scale : scale) * sx, scale * sy);
   ctx.drawImage(spr.canvas, -spr.ax, -spr.ay);
   if (tint && tintAlpha > 0) {
     ctx.globalAlpha = Math.max(0, Math.min(1, tintAlpha));
@@ -630,6 +630,19 @@ function drawParticles(ctx, game) {
 
 function actorSortKey(o) { return o.y; }
 
+// Post-contact carry: the hit body squashes and gives 2-4 px along the blow,
+// settling through the hitstop. Heavy/crit blows push further than lights.
+function recoilOf(o) {
+  if (!o || !(o.recoilT > 0)) return null;
+  const k = clamp(o.recoilT / (o.recoilDur || 0.08), 0, 1);
+  const heavy = Boolean(o.recoilHeavy);
+  return {
+    x: (o.recoilDir || 1) * Math.round(k * (heavy ? 4 : 2)),
+    sx: 1 + k * (heavy ? 0.055 : 0.035),
+    sy: 1 - k * (heavy ? 0.04 : 0.025),
+  };
+}
+
 function enemyFrame(e, time) {
   const A = sprites().anim[e.kind];
   if (!A) return sprites().spr[e.def.spr] || sprites().spr.chochin;
@@ -637,12 +650,14 @@ function enemyFrame(e, time) {
   switch (e.state) {
     case 'windup': {
       const arr = A.windup && A.windup.length ? A.windup : idle;
-      const k = clamp(e.t / Math.max(0.01, e.def.atk.windup), 0, 0.999);
+      let k = clamp(e.t / Math.max(0.01, e.def.atk.windup), 0, 0.999);
+      k = Math.pow(k, 1.3); // hold the coil, then accelerate into the smear
       return arr[Math.floor(k * arr.length)];
     }
     case 'strike': {
       const arr = A.strike && A.strike.length ? A.strike : idle;
-      const k = clamp(e.t / Math.max(0.01, e.def.atk.strike), 0, 0.999);
+      let k = clamp(e.t / Math.max(0.01, e.def.atk.strike), 0, 0.999);
+      k = 1 - Math.pow(1 - k, 1.7); // snap out of contact, settle slowly
       return arr[Math.floor(k * arr.length)];
     }
     case 'stagger':
@@ -706,8 +721,8 @@ function drawEnemy(ctx, e, game, time) {
   const stagOff = e.state === 'stagger' ? Math.round(Math.sin(time * 44 + e.x * 0.1) * 1.6) : 0;
   const tint = e.hitFlash > 0 ? frame.warm : (e.slowT > 0 || e.markT > 0) ? frame.jade : null;
   const tintA = e.hitFlash > 0 ? Math.min(0.6, e.hitFlash * 7) : Math.max(e.slowT > 0 ? 0.2 : 0, e.markT > 0 ? 0.15 : 0);
-  const bobY = e.kind === 'chochin' || e.kind === 'koi' ? 0 : 0;
-  drawSprite(ctx, frame, e.x + stagOff, baseY + bobY, { flip, tint, tintAlpha: tintA });
+  const rc = recoilOf(e);
+  drawSprite(ctx, frame, e.x + stagOff + (rc ? rc.x : 0), baseY, { flip, tint, tintAlpha: tintA, sx: rc ? rc.sx : 1, sy: rc ? rc.sy : 1 });
 
   if (e.state === 'stagger') {
     for (let i = 0; i < 3; i++) {
@@ -730,15 +745,41 @@ function drawEnemy(ctx, e, game, time) {
 export const HINA_ATTACK_ANIM = {
   light1: { key: 'atk1', pre: 3, active: 1 },
   light2: { key: 'atk2', pre: 3, active: 1 },
-  light3: { key: 'atk3', pre: 2, active: 2 },
-  heavy: { key: 'heavy', pre: 3, active: 2 },
-  cleave: { key: 'cleave', pre: 2, active: 2 },
+  light3: { key: 'atk3', pre: 3, active: 2 },
+  heavy: { key: 'heavy', pre: 4, active: 2 },
+  cleave: { key: 'cleave', pre: 3, active: 2 },
   dashatk: { key: 'dashatk', pre: 2, active: 1 },
 };
 
+// Hold sheets (seconds per drawing) for the generated strips: uneven timing
+// written before the poses, so the anticipation holds, the frame before
+// contact is a short smear, contact freezes the whole active window and the
+// carry-through / settle holds breathe out. Sums equal each move's dur; the
+// pre holds add up to active[0] and the active holds to active[1] - active[0].
+export const HINA_HOLDS = {
+  light1: [0.015, 0.015, 0.020, 0.060, 0.034, 0.024, 0.012],
+  light2: [0.015, 0.015, 0.020, 0.065, 0.034, 0.025, 0.016],
+  light3: [0.020, 0.020, 0.035, 0.070, 0.025, 0.055, 0.035, 0.017, 0.013],
+  heavy: [0.020, 0.035, 0.045, 0.025, 0.065, 0.050, 0.065, 0.035, 0.020, 0.010],
+  cleave: [0.030, 0.055, 0.040, 0.070, 0.055, 0.070, 0.045, 0.030, 0.020, 0.010, 0.005],
+  dashatk: [0.012, 0.018, 0.110, 0.055, 0.045, 0.030],
+};
+
+// Map an attack clock through its hold sheet. Exact boundaries keep the sync
+// contract: contact starts on active[0], the last active drawing holds through
+// active[1], and recovery starts at active[1].
 export function pickAttackFrame(fr, a, def, meta) {
   if (!fr || !fr.length) return null;
   const n = fr.length;
+  const holds = HINA_HOLDS[def.name];
+  if (holds && holds.length === n) {
+    let acc = 0;
+    for (let i = 0; i < n; i++) {
+      acc += holds[i];
+      if (a.t < acc - 1e-6) return fr[i];
+    }
+    return fr[n - 1];
+  }
   const preN = Math.min(Math.max(1, meta.pre), Math.max(1, n - 1));
   const actN = Math.min(Math.max(1, meta.active), Math.max(1, n - preN));
   const postStart = preN + actN;
@@ -925,12 +966,14 @@ function pickBossFrame(b, time, A) {
   if (b.stunT > 0) return idle[0];
   if (b.busy > 0.42 && b.state === 'idle') {
     const w = A.windup;
-    const k = clamp(1 - (b.busy - 0.42) / 0.55, 0, 0.999);
+    let k = clamp(1 - (b.busy - 0.42) / 0.55, 0, 0.999);
+    k = Math.pow(k, 1.3);
     return w[Math.floor(k * w.length)];
   }
   if (b.busy > 0.06 && b.state === 'idle') {
     const st = A.strike;
-    const k = clamp(1 - (b.busy - 0.06) / 0.4, 0, 0.999);
+    let k = clamp(1 - (b.busy - 0.06) / 0.4, 0, 0.999);
+    k = 1 - Math.pow(1 - k, 1.7);
     return st[Math.floor(k * st.length)];
   }
   if (b.state === 'transition') return idle[Math.floor(time * 16) % idle.length];
@@ -963,7 +1006,8 @@ function drawBoss(ctx, b, game, time) {
     }
     const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
     const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
-    drawSprite(ctx, frame, b.x, b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA });
+    const rcC = recoilOf(b);
+    drawSprite(ctx, frame, b.x + (rcC ? rcC.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcC ? rcC.sx : 1, sy: rcC ? rcC.sy : 1 });
     if (b.state === 'transition') {
       const k2 = clamp(b.t / 1.35, 0, 1);
       pixelRing(ctx, b.x, b.y - 20, 44 + k2 * 120, (44 + k2 * 120) * 0.62, rage ? PAL.fox3 : PAL.verm4, 3, (1 - k2) * 0.9, 0, 0);
@@ -986,7 +1030,8 @@ function drawBoss(ctx, b, game, time) {
     const blink = b.invuln > 0 && Math.floor(time * 24) % 2 === 0;
     const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
     const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
-    drawSprite(ctx, frame, b.x, b.y, { flip: b.face < 0, alpha: blink ? 0.6 : 1, tint, tintAlpha: tintA });
+    const rcT = recoilOf(b);
+    drawSprite(ctx, frame, b.x + (rcT ? rcT.x : 0), b.y, { flip: b.face < 0, alpha: blink ? 0.6 : 1, tint, tintAlpha: tintA, sx: rcT ? rcT.sx : 1, sy: rcT ? rcT.sy : 1 });
     if (b.stance > 0) {
       const pulse = 0.55 + 0.35 * Math.sin(time * 24);
       pixelRing(ctx, b.x, b.y - 36, 30, 36, PAL.steel4, 2, pulse, 0, 0);
@@ -1026,7 +1071,8 @@ function drawBoss(ctx, b, game, time) {
   const transitionFlash = b.state === 'transition' && Math.floor(time * 26) % 2 === 0;
   const tint = b.hitFlash > 0 ? frame.warm : transitionFlash ? frame.gold : b.stunT > 0 ? frame.gold : rage ? frame.warm : null;
   const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : transitionFlash ? 0.45 : b.stunT > 0 ? 0.2 : rage ? 0.1 : 0;
-  drawSprite(ctx, frame, b.x, b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA });
+  const rcW = recoilOf(b);
+  drawSprite(ctx, frame, b.x + (rcW ? rcW.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcW ? rcW.sx : 1, sy: rcW ? rcW.sy : 1 });
   if (b.stunT > 0) {
     for (let i = 0; i < 4; i++) {
       const a = time * 7 + (i / 4) * TAU;
@@ -1494,7 +1540,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v5.0  ·  STYLE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v5.1  ·  PERFORMANCE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }

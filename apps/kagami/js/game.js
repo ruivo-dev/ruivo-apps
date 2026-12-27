@@ -154,7 +154,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       dur: crit ? 0.18 : heavy ? 0.15 : 0.12,
       color: crit ? PAL.paper : heavy ? PAL.amber4 : PAL.paper,
       c2: color || PAL.petal3,
-      size: crit ? 18 : heavy ? 13 : 9,
+      size: crit ? 15 : heavy ? 11 : 8,
     });
   }
 
@@ -759,11 +759,13 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       }
     }
 
+    const heavy = Boolean(opts.heavy || opts.skill);
     e.hp -= dmg;
     e.hitFlash = 0.13;
+    e.recoilT = e.recoilDur = opts.crit ? 0.14 : heavy ? 0.12 : 0.08;
+    e.recoilDir = dirX; e.recoilHeavy = Boolean(heavy || opts.crit);
     e.markT = opts.mark ? 1.6 : Math.max(e.markT || 0, 0.15);
     const kb = (opts.kb ?? 100);
-    const heavy = Boolean(opts.heavy || opts.skill);
     e.kx = (e.kx || 0) + dirX * kb * (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1);
     e.ky = (e.ky || 0) + dirY * kb * 0.55 * (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1);
     if (!e.def.heavy && !e.isBoss && opts.kb > 190) {
@@ -785,15 +787,16 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     }
 
     game.player.bloom = Math.min(100, game.player.bloom + (opts.bloom ?? (heavy ? 9 : 5)));
-    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.09 : heavy ? 0.075 : 0.05);
-    kickZoom(opts.crit ? 0.055 : heavy ? 0.034 : 0.014);
-    hitFlashStar(e.x, e.y - 26, heavy, Boolean(opts.crit), e.kind === 'chochin' ? PAL.amber3 : PAL.petal3);
+    // Weighted freeze: light .055, heavy .095, crit .12 of a second.
+    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.12 : heavy ? 0.095 : 0.055);
+    kickZoom(opts.crit ? 0.06 : heavy ? 0.038 : 0.016);
+    hitFlashStar(e.x - dirX * Math.min(18, 6 + e.r * 0.25), e.y - 30, heavy, Boolean(opts.crit), e.kind === 'chochin' ? PAL.amber3 : PAL.petal3);
     if (game.settings.shake) game.shake = Math.min(11, game.shake + (opts.crit ? 6 : heavy ? 4 : 2));
     game.audio.sfx(heavy ? 'heavyhit' : (game.rand() > 0.5 ? 'hit' : 'hit2'));
     spawnParticlesOverTarget(e, heavy ? 'heavy' : 'light');
     addText(e.x + (game.rand() - 0.5) * 16, e.y - 52, String(dmg), opts.crit ? PAL.amber4 : heavy ? PAL.amber4 : PAL.paper, opts.crit ? 2 : heavy ? 2 : 1);
     if (opts.crit) addText(e.x, e.y - 72, 'RIPOSTE', PAL.paper, 1);
-    burst(e.x, e.y - 26, { n: heavy ? 16 : 8, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: heavy ? 300 : 190, dur: 0.32, vz: 60 });
+    burst(e.x - dirX * 6, e.y - 27, { n: heavy ? 16 : 8, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: heavy ? 300 : 190, dur: 0.32, vz: 60, vx: dirX * 55 });
     if (heavy) {
       ringFx(e.x, e.y - 16, 8, 46, opts.crit ? PAL.paper : PAL.amber4, 0.2, 2, 0.62);
       game.flash = Math.max(game.flash, opts.crit ? 0.2 : 0.1); game.flashCol = PAL.amber4;
@@ -814,8 +817,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const p = game.player;
     p.bloom = Math.min(100, p.bloom + 7);
     addStyle(p, 12 + (heavy ? 5 : 0));
-    game.slowmo = Math.max(game.slowmo, 0.19);
-    game.hitstop = Math.max(game.hitstop, 0.06);
+    game.slowmo = Math.max(game.slowmo, 0.22);
+    game.hitstop = Math.max(game.hitstop, 0.08);
     kickZoom(heavy ? 0.048 : 0.026);
     hitFlashStar(e.x, e.y - 26, true, heavy, PAL.paper);
     if (game.settings.shake) game.shake = Math.min(12, game.shake + (heavy ? 6 : 4));
@@ -903,7 +906,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     addStyle(p, 16);
     p.bloom = Math.min(100, p.bloom + 22 + 8 * skillLvl('mirror-heart'));
     p.inv = Math.max(p.inv, 0.22);
-    game.hitstop = Math.max(game.hitstop, 0.08);
+    game.hitstop = Math.max(game.hitstop, 0.1);
     game.slowmo = Math.max(game.slowmo, 0.2); kickZoom(0.05);
     hitFlashStar(p.x + (p.face || 1) * 16, p.y - 30, false, true, PAL.amber4);
     if (game.settings.shake) game.shake = Math.min(10, game.shake + 5);
@@ -1065,6 +1068,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       return;
     }
     e.hitFlash = Math.max(0, e.hitFlash - dt);
+    if (e.recoilT > 0) e.recoilT = Math.max(0, e.recoilT - dt);
     if (e.markT > 0) e.markT -= dt;
     if (e.slowT > 0) e.slowT -= dt;
     if (e.shieldDown > 0) e.shieldDown -= dt;
@@ -1239,6 +1243,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       return;
     }
     b.hitFlash = Math.max(0, b.hitFlash - dt);
+    if (b.recoilT > 0) b.recoilT = Math.max(0, b.recoilT - dt);
     if (b.markT > 0) b.markT -= dt;
     if (b.invuln > 0) b.invuln -= dt;
     if (b.stunT > 0) b.stunT -= dt;
@@ -1567,6 +1572,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
     b.hp -= dmg;
     b.hitFlash = 0.12;
+    const bdx = opts.dirX ?? (b.x >= p.x ? 1 : -1);
+    b.recoilT = b.recoilDur = opts.crit ? 0.14 : opts.heavy ? 0.12 : 0.08;
+    b.recoilDir = bdx; b.recoilHeavy = Boolean(opts.heavy || opts.crit);
     addStyle(p, opts.skill ? 6 : opts.heavy ? 6 : 3);
     if (opts.crit) addStyle(p, 6);
     b.markT = opts.mark ? 1.6 : Math.max(b.markT || 0, 0.15);
@@ -1574,12 +1582,12 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     b.kx += (opts.dirX ?? 0) * kb * (b.bossId === 'ink_crane' ? 0.9 : 0.22);
     b.ky += (opts.dirY ?? 0) * kb * 0.2;
     game.player.bloom = Math.min(100, game.player.bloom + (opts.bloom ?? 5));
-    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.09 : opts.heavy ? 0.075 : 0.05);
-    kickZoom(opts.crit ? 0.06 : opts.heavy ? 0.038 : 0.016);
-    hitFlashStar(b.x, b.y - (b.bossId === 'ink_crane' ? 34 : 44), Boolean(opts.heavy), Boolean(opts.crit), b.bossId === 'ink_crane' ? PAL.steel3 : PAL.amber3);
+    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.12 : opts.heavy ? 0.095 : 0.055);
+    kickZoom(opts.crit ? 0.06 : opts.heavy ? 0.04 : 0.018);
+    hitFlashStar(b.x - bdx * (b.bossId === 'ink_crane' ? 14 : 20), b.y - (b.bossId === 'ink_crane' ? 36 : 46), Boolean(opts.heavy), Boolean(opts.crit), b.bossId === 'ink_crane' ? PAL.steel3 : PAL.amber3);
     if (game.settings.shake) game.shake = Math.min(11, game.shake + (opts.crit ? 6 : opts.heavy ? 4 : 2));
     game.audio.sfx(opts.heavy ? 'heavyhit' : 'hit');
-    burst(b.x, b.y - (b.bossId === 'ink_crane' ? 34 : 40), { n: opts.heavy ? 14 : 7, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: opts.heavy ? 280 : 170, dur: 0.35, vz: 60 });
+    burst(b.x - bdx * 8, b.y - (b.bossId === 'ink_crane' ? 35 : 41), { n: opts.heavy ? 14 : 7, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: opts.heavy ? 280 : 170, dur: 0.35, vz: 60, vx: bdx * 55 });
     addText(b.x + (game.rand() - 0.5) * 24, b.y - (b.bossId === 'ink_crane' ? 82 : 88), String(dmg), opts.crit ? PAL.amber4 : opts.heavy ? PAL.amber4 : PAL.paper, opts.heavy || opts.crit ? 2 : 1);
     if (opts.crit) addText(b.x, b.y - (b.bossId === 'ink_crane' ? 102 : 108), 'RIPOSTE', PAL.paper, 1);
     if (opts.heavy || opts.crit) {

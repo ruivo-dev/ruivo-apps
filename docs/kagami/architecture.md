@@ -205,3 +205,22 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   `drawHud` top-right.
 - QA is now 43/43 (adds VFX sheet coverage, per-skill FX sequence, projectile
   trail and style climb/break contracts).
+
+## 5.1 Performance layer
+
+- **Hold sheets**: `HINA_HOLDS` in `render.js` gives per-drawing hold seconds
+  for light1/2/3, heavy, cleave and dashatk. `pickAttackFrame` consumes it
+  when `holds.length === strip.length` (else falls back to the 4.x uniform
+  pre/active/post split). Boundaries remain exact: contact = `active[0]`,
+  last active holds to `active[1]`, recovery from `active[1]`.
+- **Smears + transforms**: `heroTransform` / `heroSmear` (hina.js) and
+  `yokaiTransform` / `bossTransform` accept a `skew` shear. Generated attack
+  strips include a dedicated opaque smear frame at `pre - 1`; yokai wind-ups,
+  Bell Widow wind-up and Crane dive end/insert a smear built from the strike
+  cutout. `enemyFrame` and `pickBossFrame` ease wind-up (`pow(k,1.3)`) and
+  strike (`1-pow(1-k,1.7)`).
+- **Impact**: damageEnemy/damageBoss set `recoilT`/`recoilDur`/`recoilDir`/
+  `recoilHeavy`, decayed in their update loops; `drawSprite` accepts `sx/sy`
+  and the renderer applies `recoilOf(o)` (shove + squash) around the sprite
+  anchor. Hitstop tiers .055/.095/.12; `hitFlashStar` sizes 8/11/15 and is
+  offset toward the contact side; sparks get a directional `vx`.

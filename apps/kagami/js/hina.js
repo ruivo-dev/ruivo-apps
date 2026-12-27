@@ -792,9 +792,31 @@ function heroTransform(spr, o = {}) {
   g.imageSmoothingEnabled = false;
   g.translate(HERO_AX + dx, HERO_AY + dy);
   g.rotate(angle);
+  if (o.skew) g.transform(1, 0, o.skew, 1, 0, 0);
   g.scale(sx, sy);
   g.translate(-HERO_AX, -HERO_AY);
   g.drawImage(spr.canvas, 0, 0);
+  return { canvas: c, ax: HERO_AX, ay: HERO_AY };
+}
+
+// Smear drawing (pixel-motion): one opaque, lightly sheared + stretched take
+// of the strike pose, shown for a single beat right before contact instead of
+// more in-betweens. Reads as speed, not as a soft glow or a double exposure.
+function heroSmear(spr, o = {}) {
+  const c = document.createElement('canvas');
+  c.width = HERO_W; c.height = HERO_H;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  const dx = o.dx ?? 4, dy = o.dy ?? 0, ang = o.angle ?? 0.08;
+  const sx = o.sx ?? 1.1, sy = o.sy ?? 0.95, skew = o.skew ?? -0.1;
+  g.save();
+  g.translate(HERO_AX + dx, HERO_AY + dy);
+  g.rotate(ang);
+  g.transform(1, 0, skew, 1, 0, 0);
+  g.scale(sx, sy);
+  g.translate(-HERO_AX, -HERO_AY);
+  g.drawImage(spr.canvas, 0, 0);
+  g.restore();
   return { canvas: c, ax: HERO_AX, ay: HERO_AY };
 }
 
@@ -906,30 +928,34 @@ function buildGeneratedHeroSet(mode) {
     fx(dashP, { angle: 0.02, sx: 1.03, sy: 0.97 }),
     fx(dashP, { angle: 0, sx: 1.01, sy: 0.99 }),
   ];
-  // 7-frame light 1: coil -> swing -> contact -> two follow-throughs -> settle.
+  // Generated attacks carry one opaque smear drawing right before contact.
+  // Frame layout: [anticipation | SMEAR | contact(active) | carry-through | settle]
+  // 7-frame light 1: base -> coil -> SMEAR -> contact -> 2 follow -> settle.
   const atk1 = [
     fx(base, { angle: -0.02 }),
-    fx(windup, { angle: -0.03 }),
     fx(windup, { angle: -0.07, sx: 0.98, sy: 1.02, dy: -1 }),
+    heroSmear(slash, { dx: 4, angle: 0.09, sx: 1.1, sy: 0.95, skew: -0.12 }),
     slash,
     fx(slash, { angle: 0.08, dx: 1, dy: 1, sx: 0.985, sy: 0.99 }),
     fx(slash, { angle: 0.15, dx: 1, dy: 2, sx: 0.95, sy: 0.97 }),
     fx(base, { angle: 0.03 }),
   ];
-  // 7-frame light 2: low gather -> rising cut -> overhead follow.
+  // 7-frame light 2: gather -> coil -> SMEAR -> rising contact -> follow -> 2 settle.
   const atk2 = [
     fx(base, { angle: -0.03 }),
-    fx(windup, { angle: 0.02, dy: 1, sx: 0.98, sy: 1.02 }),
     fx(windup, { angle: 0.05, dy: 2, sx: 0.95, sy: 1.04 }),
+    heroSmear(rise, { dx: 3, dy: -1, angle: 0.04, sx: 1.08, sy: 0.97, skew: -0.1 }),
     rise,
     fx(rise, { angle: 0.1, dx: -1, dy: 1, sx: 0.98 }),
     fx(base, { angle: -0.02, dy: -1 }),
     base,
   ];
-  // 8-frame light 3 finisher: 2 active sweep frames built from the cleave cutout.
+  // 9-frame light 3 finisher: base -> 2 coil poses -> SMEAR -> 2 active sweep
+  // frames -> 4 follow-through / settle frames.
   const atk3 = [
     fx(base, { angle: -0.04 }),
     fx(windup, { angle: -0.05, dy: -1, sx: 1.02, sy: 0.98 }),
+    heroSmear(cleaveP, { dx: 4, angle: 0.1, sx: 1.12, sy: 0.94, skew: -0.13 }),
     cleaveP,
     fx(cleaveP, { angle: 0.12, dx: 2, dy: 1, sx: 0.98 }),
     fx(cleaveP, { angle: 0.24, dx: 1, dy: 2, sx: 0.94, sy: 0.97 }),
@@ -937,11 +963,13 @@ function buildGeneratedHeroSet(mode) {
     fx(base, { angle: 0.05, dx: 1, dy: 1 }),
     base,
   ];
-  // 9-frame heavy: overhead raise -> slam contact (2 active) -> recoil/settle.
+  // 10-frame heavy: base -> 2 overhead coil poses -> SMEAR -> slam contact
+  // (2 active frames) -> 2 recoil frames -> 2 settle frames.
   const heavy = [
     base,
     fx(windup, { angle: -0.03 }),
     fx(windup, { angle: -0.09, dy: -1, sx: 1.02, sy: 0.98 }),
+    heroSmear(slamP, { dx: 4, dy: 1, angle: 0.09, sx: 1.1, sy: 0.93, skew: -0.11 }),
     slamP,
     fx(slamP, { angle: 0.05, dx: 1, dy: 1, sx: 1.02, sy: 0.98 }),
     fx(slamP, { angle: 0.12, dx: 1, dy: 2, sx: 0.97 }),
@@ -949,10 +977,12 @@ function buildGeneratedHeroSet(mode) {
     fx(base, { angle: 0.03, dy: -1 }),
     base,
   ];
-  // 10-frame cleave: wind-up, 2 active spin frames, 6 recovery frames.
+  // 11-frame cleave: 2 coil poses -> SMEAR -> 2 active spin frames -> 6
+  // follow-through frames that carry the spin around and settle low.
   const cleave = [
     fx(windup, { angle: -0.02 }),
     fx(windup, { angle: 0.04, sx: 0.97, sy: 1.03 }),
+    heroSmear(cleaveP, { dx: 5, angle: 0.13, sx: 1.13, sy: 0.93, skew: -0.14 }),
     fx(cleaveP, { angle: -0.12 }),
     fx(cleaveP, { angle: 0.12, dx: 2, dy: 1, sx: 1.02 }),
     fx(cleaveP, { angle: 0.32, dx: 1, dy: 2, sx: 0.95, sy: 0.96 }),
@@ -962,10 +992,10 @@ function buildGeneratedHeroSet(mode) {
     fx(base, { angle: 0.05 }),
     base,
   ];
-  // 6-frame dash attack: low dash pose -> contact -> carry -> settle.
+  // 6-frame dash attack: dash pose -> SMEAR -> contact -> carry -> 2 settle.
   const dashatk = [
     fx(dashP, { angle: -0.03, sx: 1.02, sy: 0.98 }),
-    fx(dashP, { angle: 0.02, sx: 1.04, sy: 0.96, dy: -1 }),
+    heroSmear(slash, { dx: 5, angle: 0.11, sx: 1.12, sy: 0.93, skew: -0.14 }),
     slash,
     fx(slash, { angle: 0.08, dx: 2, dy: 1, sx: 0.98 }),
     fx(slash, { angle: 0.15, dx: 1, dy: 2, sx: 0.95, sy: 0.97 }),

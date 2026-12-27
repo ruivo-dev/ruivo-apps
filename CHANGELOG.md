@@ -3,6 +3,33 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 5.1.0 — Performance (2026-12-27)
+
+- **Hold sheets** (`HINA_HOLDS`): every hero attack now walks an uneven
+  per-drawing hold table instead of uniform sampling — anticipation holds,
+  the pre-contact smear is one short beat, contact spans the exact active
+  window, and carry-through/settle breathe out. Light1/2 7f, light3 9f,
+  heavy 10f, cleave 11f, dashatk 6f; contact still lands on `active[0]` and
+  the last active drawing holds through `active[1]`.
+- **Smear drawings**: opaque, sheared + stretched strike-pose smear frames
+  added right before contact on every hero attack, on every yokai wind-up
+  (last wind-up frame), Bell Widow's wind-up and Ink Crane's dive. No soft
+  glow/ghost substitute for the blow. Enemy/boss wind-ups ease in (`k^1.3`)
+  and strikes snap out then settle (`1-(1-k)^1.7`).
+- **Impact contract**: hitstop tiers light .055 s / heavy .095 s / crit
+  .12 s (boss hits same); hit bodies get recoil squash-and-shove (2 px light,
+  4 px heavy, wider + shorter sprite through the freeze, decays after);
+  impact star shrunk and moved to the contact side so it stays off the
+  body's centre; sparks fly away from the attacker; kill slow-mo raised to
+  .22 and kill hitstop to .08; parry hitstop .10.
+- **Skills/doc reference**: unchanged 5.0 VFX sheets + Style meter. New
+  `docs/kagami/redesign-5.1.md`, architecture + combat animation standard
+  updated, backlog KG-065.
+- QA **46/46**, 0 console errors (new contracts: uneven hold sheets sum to
+  frame data and stay in sync; smear frames on wind-ups; hitstop tiering +
+  recoil + off-centre stars). Title footer `v5.1 · PERFORMANCE`; before/after
+  stills and a 60 fps focused reel in `qa-shots/`.
+
 ## KAGAMI 5.0.0 — Style (2026-12-27)
 
 - **VFX sprite sheets**: new `apps/kagami/js/vfx-art.js` bakes 23 anchored

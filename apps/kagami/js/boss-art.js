@@ -394,13 +394,14 @@ function bossFrame(img, cfg) {
 function bossTransform(spr, cfg, o = {}) {
   const angle = o.angle || 0, dx = o.dx || 0, dy = o.dy || 0;
   const sx = o.sx ?? 1, sy = o.sy ?? 1;
-  if (!angle && !dx && !dy && sx === 1 && sy === 1) return spr;
+  if (!angle && !dx && !dy && sx === 1 && sy === 1 && !o.skew) return spr;
   const c = document.createElement('canvas');
   c.width = cfg.w; c.height = cfg.h;
   const g = c.getContext('2d');
   g.imageSmoothingEnabled = false;
   g.translate(cfg.ax + dx, cfg.ay + dy);
   g.rotate(angle);
+  if (o.skew) g.transform(1, 0, o.skew, 1, 0, 0);
   g.scale(sx, sy);
   g.translate(-cfg.ax, -cfg.ay);
   g.drawImage(spr.canvas, 0, 0);
@@ -493,7 +494,8 @@ function generatedBossSet(group) {
       fx(strike, { angle: -0.04, sx: 0.95, sy: 1.04 }),
       fx(strike, { angle: -0.06, sx: 0.97, sy: 1.055, dy: -1 }),
       fx(strike, { angle: -0.075, sx: 0.99, sy: 1.05, dy: -2 }),
-      strike,
+      // final wind-up drawing is an opaque smear of the incoming slam
+      fx(slamBase, { angle: 0.11, dx: 3, dy: 1, sx: 1.12, sy: 0.93, skew: -0.14 }),
     ];
     const strikeFrames = [
       slamBase,
@@ -516,7 +518,7 @@ function generatedBossSet(group) {
   const dive = [
     baseDive,
     fx(baseDive, { angle: 0.04, dx: 1, dy: 1, sx: 1.015, sy: 0.985 }),
-    fx(baseDive, { angle: 0.08, dx: 2, dy: 2, sx: 1.03, sy: 0.97 }),
+    fx(baseDive, { angle: 0.09, dx: 3, dy: 2, sx: 1.12, sy: 0.92, skew: -0.15 }),
     fx(baseDive, { angle: 0.12, dx: 3, dy: 2, sx: 1.04, sy: 0.95 }),
     fx(fly[0], { angle: 0.08, dy: 1 }),
     fx(fly[2], { angle: 0.02 }),

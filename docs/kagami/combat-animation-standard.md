@@ -108,3 +108,23 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - QA contracts (43/43): 23 sheet minimum frame counts; all 8 skill FX
   sequences appear; projectiles leave trail particles; style climbs past C
   with `CLEAN` callout and breaks on damage; fresh stage resets style to 0.
+
+## 5.1 Performance pass
+
+- **Rule 11 — uneven holds.** Every attack plays a hold sheet (`HINA_HOLDS`),
+  not uniform sampling: at least 5 distinct hold lengths, pre holds sum to
+  `active[0]`, active holds sum to `active[1]-active[0]`, recovery frames
+  each have their own hold (max post hold >= 20 ms). QA asserts sum, sync,
+  distinct count and strip length.
+- **Rule 12 — a smear drawing before the blow.** Each hero attack has an
+  opaque, sheared + stretched smear frame at `pre - 1` (never a soft glow);
+  yokai, Bell Widow and Ink Crane replace their last wind-up/start-dive frame
+  with a smear of the strike cutout. QA verifies smear frames differ from the
+  contact frame and strips keep >= 7/7/9/10/11/6 hero frames.
+- **Rule 13 — impact contract.** Light/heavy/crit hits freeze for .055/.095/
+  .12 s; struck bodies shove 2–4 px and squash (sx up, sy down) through the
+  freeze then settle; sparks stay small and sit on the contact side (>= 3 px
+  off centre), flying away from the attacker. QA asserts the tier order,
+  recoil decay and off-centre star.
+- Enemy/boss wind-ups hold the coil then accelerate into the smear (`k^1.3`);
+  strikes burst out of contact and settle (`1-(1-k)^1.7`).
