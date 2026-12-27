@@ -313,6 +313,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.waveIndex = 0; game.waveDelay = 0.55; game.waves = info.kind === 'arena' ? info.region.waves : [];
     game.tutorialT = index === 0 ? 12 : 0;
     game.bloomT = 0;
+    game.cam = { x: 0, y: 0 };
     game.rand = rng32(1000 + index * 77 + (game.progress.deaths || 0) * 13);
 
     game.player = createPlayer();
@@ -762,6 +763,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const heavy = Boolean(opts.heavy || opts.skill);
     e.hp -= dmg;
     e.hitFlash = 0.13;
+    e.hpShowT = 1.8;
     e.recoilT = e.recoilDur = opts.crit ? 0.14 : heavy ? 0.12 : 0.08;
     e.recoilDir = dirX; e.recoilHeavy = Boolean(heavy || opts.crit);
     e.markT = opts.mark ? 1.6 : Math.max(e.markT || 0, 0.15);
@@ -1069,6 +1071,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       return;
     }
     e.hitFlash = Math.max(0, e.hitFlash - dt);
+    if (e.hpShowT > 0) e.hpShowT = Math.max(0, e.hpShowT - dt);
     if (e.recoilT > 0) e.recoilT = Math.max(0, e.recoilT - dt);
     if (e.markT > 0) e.markT -= dt;
     if (e.slowT > 0) e.slowT -= dt;
@@ -2285,9 +2288,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function spawnWave(index) {
     const wave = game.waves[index];
     if (!wave) return;
+    const regionCol = game.region && game.region.id === 'bamboo' ? PAL.fox3 : game.region && game.region.id === 'sanctum' ? PAL.petal3 : PAL.amber3;
     wave.forEach((s, i) => {
       const e = spawnEnemy(s.k, s.x, s.y, i * 0.1);
       e.face = s.x < game.player.x ? 1 : -1;
+      // Spawn sigil: a gathering ring and cast-ring sheet under each rise slot.
+      ringFx(s.x, s.y, 44, 8, regionCol, 0.52, 3, 0.62);
+      spawnFx('castRing', { x: s.x, y: s.y, dur: 0.55, scale: 0.9 + (i % 2) * 0.08, layer: 'floor' });
+      burst(s.x, s.y - 4, { n: 6, kind: 'dust', cols: [regionCol, PAL.steel2, PAL.ink1], speed: 70, dur: 0.5, vz: 20 });
     });
   }
 
@@ -2553,7 +2561,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       }
       if (game.awaitingClear && game.clearedT === 0 && !alive) {
         game.clearedT = 0.0001;
-        if (p.hp < p.maxHp) { p.hp = Math.min(p.maxHp, p.hp + 1); game.audio.sfx('heal'); }
+        addText(p.x, p.y - 88, 'CHAMBER CLEAR', PAL.amber4, 1);
+        if (p.hp < p.maxHp) { p.hp = Math.min(p.maxHp, p.hp + 1); game.audio.sfx('heal'); addText(p.x, p.y - 104, '+1 PETAL', PAL.petal4, 1); }
         saveProgress();
         onFightCleared();
       }
@@ -2590,6 +2599,17 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
     // Enemy/player body overlap: keep the keeper from standing inside enemies.
     separatePlayer(p);
+
+    // Top-down follow camera: a soft look-ahead toward the keeper's position
+    // and facing, clamped so the painted arena always fills the frame.
+    if (!game.cam) game.cam = { x: 0, y: 0 };
+    const cam = game.cam;
+    const camBias = (p.state === 'attack' || p.state === 'cast' || p.state === 'dash') ? 1 : 0.35;
+    const camTx = game.settings.reduced ? 0 : clamp((p.x - W / 2) * 0.16 + p.aimX * 6 * camBias, -22, 22);
+    const camTy = game.settings.reduced ? 0 : clamp((p.y - 286) * 0.16, -8, 8);
+    const camA = damp(6, step);
+    cam.x = lerp(cam.x, camTx, camA);
+    cam.y = lerp(cam.y, camTy, camA);
 
     // Falling ambient in play handled by renderer.
 

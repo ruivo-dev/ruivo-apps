@@ -155,3 +155,22 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   `bossCanFollow`; `lastMove` and cycle order are documented in
   `boss-moves.md`. QA verifies P2 swing queues SECOND CUT, parry cancels it,
   BELL ECHO appears at the locked spot, and TWIN CUT gaps ≥20 ticks.
+
+## 6.0 Top-down pass
+
+- **Stage framing**: all arenas use high-angle top-down painted floors with
+  a 1.12 camera crop, slow look-ahead toward the keeper, and impact zoom
+  layered on top. The camera never shows outside the 640×360 painting
+  (clamped follow + shake budget); `settings.reduced` freezes the pan at 0.
+- **Feet on the floor**: every actor carries a two-step contact shadow and a
+  depth scale from 0.94 (top of floor) to 1.06 (bottom), so moving in y reads
+  as depth instead of sliding. Enemy hits expose a temporary health pip for
+  1.8 s — instant read of remaining hits.
+- **Wave grammar**: arena waves announce themselves with one spawn sigil per
+  enemy (gathering ring + floor cast-ring + dust) while the enemy rises; the
+  HUD keeps a quiet `CHAMBER · WAVE · FOES` line under the bloom gauge and
+  flips to `CLEAR` when the room empties (`CHAMBER CLEAR` + `+1 PETAL`).
+- **Verification**: QA asserts background presence for title + 6 rooms,
+  every wave spawn inside floor bounds, camera >12px follow ≤22px / ≤8px
+  clamps and reduced-motion return to 0, ≥5 spawn sigils on first wave and
+  `hpShowT > 0` after a hit (55/55).

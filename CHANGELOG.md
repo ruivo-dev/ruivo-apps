@@ -3,6 +3,35 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.0.0 — Top-Down (2026-12-27)
+
+- **High-angle top-down arena art**: all six arena/boss backdrops regenerated
+  with Bing Image Creator (MAI-Image-2.6-Flash) as top-down 3/4 painted
+  courts — shrine + bell court, bamboo clearing + moonlit torii ring, mirror
+  hall + shattered sanctum — cropped 16:9, downscaled to 640×360, quantised
+  to 56 colours. `ART_VERSION` 60; procedural `?noart` fallbacks unchanged.
+- **Top-down follow camera**: `game.cam` damped look-ahead toward the keeper
+  and facing (clamped ±22 / ±8 world px, forced to 0 under reduced motion);
+  `drawPlay` applies a 1.12 base crop + follow pan + impact zoom punch, so
+  the painted arena always fills the 640×360 frame. New soft cinematic
+  vignette before HUD.
+- **Arena floor & waves**: `FLOOR` becomes a taller top-down court
+  (`x 74..566, y 178..330`, height 124→152, area +15%); all region wave
+  spawns remapped across it (`x 92..548, y 190..318`).
+- **Grounded actors**: two-step contact shadows (soft outer pool + denser
+  core), subtle depth scale (0.94→1.06 by floor y), enemy health pips
+  (`hpShowT`, 1.8 s) above damaged foes.
+- **Hades-style chamber dressing**: arena waves enter through spawn sigils
+  (`castRing` floor sheet + inward ring + dust per spawn), chamber/wave/foe
+  readout under the bloom gauge (`CHAMBER 1/6 · WAVE 1/2 · 5 FOES`),
+  `CHAMBER CLEAR` (+ `+1 PETAL`) callout on clear, lighter draft veil so the
+  arena stays visible behind boon cards.
+- **QA 55/55**, 0 console errors (new contracts: 7 painted backgrounds;
+  floor/wave bounds; follow camera clamp + reduced motion; spawn sigils +
+  health pips). Docs `redesign-6.0.md`, architecture, combat standard,
+  backlog KG-067. Title footer `v6.0 · TOP-DOWN`; before/after arena sheet
+  and 11.7 s top-down reel in `qa-shots/`.
+
 ## KAGAMI 5.2.0 — Duel (2026-12-27)
 
 - **Boss duels rebuilt around commit → lock → second decision** (game-bosses

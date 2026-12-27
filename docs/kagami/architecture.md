@@ -248,3 +248,27 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 - **QA** is 51/51; tests fire moves directly by resetting boss
   `phase`/`cycle`/`busy`/`cd`, advance with `__step(1)` and inspect
   `game.telegraphs`, `lastMove`, projectiles and parry outcomes.
+
+## 6.0 Top-down presentation layer
+
+- **Painted top-down arenas**: `assets/bg-{shrine,shrine-boss,bamboo,bamboo-boss,sanctum,sanctum-boss}.png`
+  replaced with 640×360 56-colour high-angle backdrops (Bing Image Creator,
+  cropped 16:9, downscaled, quantised). `main.js` `ART_VERSION = '60'`;
+  `art.js` still falls back to procedural bakes under `?noart`.
+- **Floor**: `FLOOR = { x0: 74, x1: 566, y0: 178, y1: 330 }`. Region wave
+  coordinates in `content.js` are remapped inside these bounds.
+- **Camera**: `game.cam = { x, y }` reset in `startStage`, updated at the end
+  of `tick` from `p.x/p.y/p.aimX` (clamped ±22 / ±8; target 0 when
+  `settings.reduced`; damped with `lerp(..., damp(6, step))`). `drawPlay`
+  transforms world by `translate(W/2+shake) · scale(1.12 + zoom) ·
+  translate(-(W/2+cam.x), -(H/2+cam.y))`; HUD/vignette/flash draw after
+  `ctx.restore()` in screen space.
+- **Grounded actors**: two-step `drawShadow`; `depthScale(y)` (0.94..1.06)
+  passed as `scale` to actor `drawSprite` calls. `drawEnemy` draws a small
+  health pip while `e.hpShowT > 0` (set to 1.8 in `damageEnemy`, decayed in
+  `updateEnemy`).
+- **Arena dressing**: `spawnWave` emits a `castRing` floor fx, inward
+  `ringFx` (44→8) and dust burst per enemy; `drawHud` prints chamber/wave/foe
+  readout at (14, 44); arena clear adds `CHAMBER CLEAR` / `+1 PETAL` texts.
+- **QA** 55/55: adds painted-background presence, floor/wave bounds, camera
+  follow/clamp/reduced-motion, spawn-sigil + health-pip contracts.

@@ -98,11 +98,17 @@ function drawSprite(ctx, spr, x, y, opts = {}) {
 }
 
 function drawShadow(ctx, x, y, rx, ry, alpha = 0.4) {
+  // Two-step contact shadow: a soft outer pool and a denser core under the feet
+  // so every actor reads as planted on the high-angle floor.
   ctx.save();
-  ctx.globalAlpha = alpha;
   ctx.fillStyle = PAL.ink0;
+  ctx.globalAlpha = Math.min(0.8, alpha * 0.62);
   ctx.beginPath();
-  ctx.ellipse(Math.round(x), Math.round(y), rx, ry, 0, 0, TAU);
+  ctx.ellipse(Math.round(x), Math.round(y) + 1, rx * 1.2, ry * 1.18, 0, 0, TAU);
+  ctx.fill();
+  ctx.globalAlpha = Math.min(0.82, alpha * 1.22);
+  ctx.beginPath();
+  ctx.ellipse(Math.round(x), Math.round(y) + 1, rx * 0.84, ry * 0.82, 0, 0, TAU);
   ctx.fill();
   ctx.restore();
 }
@@ -630,6 +636,12 @@ function drawParticles(ctx, game) {
 
 function actorSortKey(o) { return o.y; }
 
+// Subtle top-down perspective: actors lower on the screen are a touch larger.
+function depthScale(y) {
+  const k = clamp((y - FLOOR.y0) / Math.max(1, FLOOR.y1 - FLOOR.y0), 0, 1);
+  return 0.94 + k * 0.12;
+}
+
 // Post-contact carry: the hit body squashes and gives 2-4 px along the blow,
 // settling through the hitstop. Heavy/crit blows push further than lights.
 function recoilOf(o) {
@@ -722,8 +734,21 @@ function drawEnemy(ctx, e, game, time) {
   const tint = e.hitFlash > 0 ? frame.warm : (e.slowT > 0 || e.markT > 0) ? frame.jade : null;
   const tintA = e.hitFlash > 0 ? Math.min(0.6, e.hitFlash * 7) : Math.max(e.slowT > 0 ? 0.2 : 0, e.markT > 0 ? 0.15 : 0);
   const rc = recoilOf(e);
-  drawSprite(ctx, frame, e.x + stagOff + (rc ? rc.x : 0), baseY, { flip, tint, tintAlpha: tintA, sx: rc ? rc.sx : 1, sy: rc ? rc.sy : 1 });
+  drawSprite(ctx, frame, e.x + stagOff + (rc ? rc.x : 0), baseY, { flip, tint, tintAlpha: tintA, sx: rc ? rc.sx : 1, sy: rc ? rc.sy : 1, scale: depthScale(e.y) });
 
+  // Hades-style enemy health pip: appears for a beat after a hit lands.
+  if (!e.dead && e.hpShowT > 0 && e.maxHp > 1) {
+    const fade = clamp(e.hpShowT / 0.35, 0, 1);
+    const bw = 30, bx = Math.round(e.x - bw / 2), by = Math.round(baseY - frame.ay - 2 - z * 0.6);
+    const frac = clamp(e.hp / e.maxHp, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = 'rgba(8,13,26,0.86)'; ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
+    ctx.fillStyle = PAL.night3; ctx.fillRect(bx, by, bw, 4);
+    ctx.fillStyle = e.def.heavy ? PAL.verm3 : PAL.verm4; ctx.fillRect(bx, by, Math.round(bw * frac), 4);
+    ctx.fillStyle = PAL.paper; ctx.fillRect(bx, by, Math.round(bw * frac), 1);
+    ctx.restore();
+  }
   if (e.state === 'stagger') {
     for (let i = 0; i < 3; i++) {
       const a = time * 7 + (i / 3) * TAU;
@@ -874,7 +899,7 @@ function drawPlayer(ctx, p, game, time) {
   if (p.hitFlash > 0) { tint = fr.warm; tintA = Math.min(0.58, p.hitFlash * 7); }
   else if (p.parrySuccessT > 0) { tint = fr.gold; tintA = 0.32; }
   else if (p.bloomT > 0) { tint = fr.pink; tintA = 0.1; }
-  drawSprite(ctx, fr, p.x, p.y, { flip, alpha, tint, tintAlpha: tintA });
+  drawSprite(ctx, fr, p.x, p.y, { flip, alpha, tint, tintAlpha: tintA, scale: depthScale(p.y) });
 
   // Riposte window marker: a small gold glint on the blade hand.
   if (p.riposteT > 0) {
@@ -1016,7 +1041,7 @@ function drawBoss(ctx, b, game, time) {
     const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
     const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
     const rcC = recoilOf(b);
-    drawSprite(ctx, frame, b.x + (rcC ? rcC.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcC ? rcC.sx : 1, sy: rcC ? rcC.sy : 1 });
+    drawSprite(ctx, frame, b.x + (rcC ? rcC.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcC ? rcC.sx : 1, sy: rcC ? rcC.sy : 1, scale: depthScale(b.y) });
     if (b.state === 'transition') {
       const k2 = clamp(b.t / 1.35, 0, 1);
       pixelRing(ctx, b.x, b.y - 20, 44 + k2 * 120, (44 + k2 * 120) * 0.62, rage ? PAL.fox3 : PAL.verm4, 3, (1 - k2) * 0.9, 0, 0);
@@ -1040,7 +1065,7 @@ function drawBoss(ctx, b, game, time) {
     const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
     const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
     const rcT = recoilOf(b);
-    drawSprite(ctx, frame, b.x + (rcT ? rcT.x : 0), b.y, { flip: b.face < 0, alpha: blink ? 0.6 : 1, tint, tintAlpha: tintA, sx: rcT ? rcT.sx : 1, sy: rcT ? rcT.sy : 1 });
+    drawSprite(ctx, frame, b.x + (rcT ? rcT.x : 0), b.y, { flip: b.face < 0, alpha: blink ? 0.6 : 1, tint, tintAlpha: tintA, sx: rcT ? rcT.sx : 1, sy: rcT ? rcT.sy : 1, scale: depthScale(b.y) });
     if (b.stance > 0) {
       const pulse = 0.55 + 0.35 * Math.sin(time * 24);
       pixelRing(ctx, b.x, b.y - 36, 30, 36, PAL.steel4, 2, pulse, 0, 0);
@@ -1081,7 +1106,7 @@ function drawBoss(ctx, b, game, time) {
   const tint = b.hitFlash > 0 ? frame.warm : transitionFlash ? frame.gold : b.stunT > 0 ? frame.gold : rage ? frame.warm : null;
   const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : transitionFlash ? 0.45 : b.stunT > 0 ? 0.2 : rage ? 0.1 : 0;
   const rcW = recoilOf(b);
-  drawSprite(ctx, frame, b.x + (rcW ? rcW.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcW ? rcW.sx : 1, sy: rcW ? rcW.sy : 1 });
+  drawSprite(ctx, frame, b.x + (rcW ? rcW.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcW ? rcW.sx : 1, sy: rcW ? rcW.sy : 1, scale: depthScale(b.y) });
   if (b.stunT > 0) {
     for (let i = 0; i < 4; i++) {
       const a = time * 7 + (i / 4) * TAU;
@@ -1149,6 +1174,22 @@ function drawHud(ctx, game) {
     drawText(ctx, 'R  BLOOM', bx + bw + 10, by - 2, { size: 1, color: PAL.petal4, shadow: PAL.ink0, alpha: a });
   } else if (p.bloomT > 0) {
     drawText(ctx, 'BLOOM', bx + bw + 10, by - 2, { size: 1, color: PAL.petal4, shadow: PAL.ink0 });
+  }
+
+  // Chamber / wave readout (6.0): small line under the bloom gauge.
+  {
+    if (game.kind === 'arena') {
+      const total = game.waves.length || 1;
+      const cur = Math.min(total, Math.max(1, game.waveIndex + (game.awaitingClear ? 0 : 1)));
+      const alive = game.enemies.filter((e) => !e.dead && e.state !== 'rise').length;
+      const clear = game.awaitingClear || (alive === 0 && game.waveIndex >= total);
+      const label = clear
+        ? `CHAMBER ${game.stageIndex + 1}/${TOTAL_STAGES} · CLEAR`
+        : `CHAMBER ${game.stageIndex + 1}/${TOTAL_STAGES} · WAVE ${cur}/${total} · ${alive} FOES`;
+      drawText(ctx, label, 14, 44, { size: 1, color: clear ? PAL.amber3 : PAL.steel2, shadow: PAL.ink0 });
+    } else if (game.kind === 'boss' && game.boss) {
+      drawText(ctx, `CHAMBER ${game.stageIndex + 1}/${TOTAL_STAGES} · GUARDIAN`, 14, 44, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
+    }
   }
 
   // Style rank meter (5.0): top-right letter + progress to next rank.
@@ -1334,8 +1375,11 @@ function drawDialogue(ctx, game) {
 function drawDraft(ctx, game) {
   const d = game.draft;
   if (!d) return;
-  ctx.fillStyle = 'rgba(7,10,20,0.86)';
+  ctx.fillStyle = 'rgba(7,10,20,0.78)';
   ctx.fillRect(0, 0, W, H);
+  // Faint floor glow behind the boon row (the arena stays visible under it).
+  ctx.fillStyle = 'rgba(246,196,83,0.04)';
+  ctx.fillRect(0, 62, W, 232);
   const isBoss = game.kind === 'boss';
   drawText(ctx, isBoss ? 'THE SHRINE REMEMBERS' : 'CHOOSE A MEMORY', W / 2, 30, { size: 2, color: PAL.paper, shadow: PAL.ink0, align: 'center' });
   drawText(ctx, 'ONE PICK  ·  IT STAYS WITH YOU', W / 2, 52, { size: 1, color: PAL.amber3, align: 'center' });
@@ -1549,7 +1593,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v5.2  ·  DUEL', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.0  ·  TOP-DOWN', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }
@@ -1590,17 +1634,15 @@ function drawPlay(ctx, game) {
   const shakeX = sh > 0.2 ? Math.round(Math.sin(game.clock * 97.3) * sh) : 0;
   const shakeY = sh > 0.2 ? Math.round(Math.cos(game.clock * 83.1) * sh * 0.6) : 0;
   const zoom = game.settings.reduced ? 0 : (game.zoom || 0);
+  const cam = game.cam || { x: 0, y: 0 };
+  // Top-down 3/4 camera: a constant 1.12 crop for a closer Hades-style framing,
+  // plus a damped look-ahead pan toward the keeper and impact zoom punches.
+  const baseZoom = 1.12;
 
   ctx.save();
-  if (zoom > 0.002) {
-    const fx = game.player ? game.player.x : W / 2;
-    const fy = game.player ? game.player.y - 36 : H / 2;
-    ctx.translate(fx + shakeX, fy + shakeY);
-    ctx.scale(1 + zoom, 1 + zoom);
-    ctx.translate(-fx, -fy);
-  } else {
-    ctx.translate(shakeX, shakeY);
-  }
+  ctx.translate(Math.round(W / 2 + shakeX), Math.round(H / 2 + shakeY));
+  ctx.scale(baseZoom + zoom, baseZoom + zoom);
+  ctx.translate(-Math.round(W / 2 + cam.x), -Math.round(H / 2 + cam.y));
   const bg = getBackground(game.bgId);
   ctx.drawImage(bg, 0, 0);
   const regionId = game.region.id;
@@ -1652,6 +1694,16 @@ function drawPlay(ctx, game) {
     drawText(ctx, t.text, t.x, t.y, { size: t.size || 1, color: t.color, shadow: PAL.ink0, align: 'center', alpha: a });
   }
   ctx.restore();
+
+  // Soft cinematic vignette keeps the eye on the keeper and the hazard tells.
+  if (ctx.createRadialGradient) {
+    const vg = ctx.createRadialGradient(W / 2, H / 2 + 6, 118, W / 2, H / 2 + 6, 378);
+    vg.addColorStop(0, 'rgba(4,6,14,0)');
+    vg.addColorStop(0.62, 'rgba(4,6,14,0.05)');
+    vg.addColorStop(1, 'rgba(4,6,14,0.42)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+  }
 
   // Soft screen flash (warm, capped).
   if (game.flash > 0.01) {

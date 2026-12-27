@@ -1309,7 +1309,7 @@ function sakuraBough(p, rng, x0, y0, x1, y1, s = 1) {
   }
 }
 
-export const FLOOR = { x0: 58, x1: 582, y0: 216, y1: 340 };
+export const FLOOR = { x0: 74, x1: 566, y0: 178, y1: 330 };
 
 // Generated painted backgrounds live as 640x360 PNGs under assets/ and are
 // registered by main.js once decoded. Missing/failed assets fall through to
