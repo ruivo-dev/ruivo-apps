@@ -4184,6 +4184,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let perfWindowStart = 0;
   let perfFrames = 0;
   let perfStableWindows = 0;
+  // LD-069: shader compilation and the first painted frame can hitch for
+  // 300-450 ms on fast hardware. That is a startup cost, not sustained
+  // slowness, so the adaptive scaler ignores the first 1.8 s instead of
+  // leaving the whole title/onboarding at 62-67% resolution.
+  let perfWarmupStart = 0;
 
   function degradePerformance(avgMs) {
     if (qualityScale > MIN_QUALITY + 0.001) {
@@ -4506,7 +4511,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
 
     // Adaptive resolution: sample ~0.8s windows of real wall-clock time.
-    if (rawDt >= 2.0) {
+    if (!perfWarmupStart) perfWarmupStart = ts;
+    if (ts - perfWarmupStart < 1800) {
+      // Startup compile/first-render hitch: let the frame settle at full res
+      // and begin sampling only once the scene is warm.
+      perfWindowStart = ts;
+      perfFrames = 0;
+      perfStableWindows = 0;
+    } else if (rawDt >= 2.0) {
       // Tab was hidden or the machine hitched hard — restart the sample.
       perfWindowStart = ts;
       perfFrames = 0;
@@ -4527,12 +4539,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
           degradePerformance(avgMs);
         } else if (avgMs < 17.2) {
           perfStableWindows += 1;
-          if (perfStableWindows >= 6) {
+          if (perfStableWindows >= 4) {
             if (runtimeStep > 0) {
               runtimeStep -= 1;
               applyRuntimeQuality();
             } else if (qualityScale < 1) {
-              qualityScale = Math.min(1, qualityScale + 0.05);
+              qualityScale = Math.min(1, qualityScale + 0.12);
               applySize();
             }
             perfStableWindows = 0;
