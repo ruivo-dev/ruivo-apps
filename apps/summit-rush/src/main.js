@@ -650,7 +650,7 @@ function startRun(daily = null) {
   // leftover racer is still on the course from an earlier race.
   if (runMode === "race") {
     raceField ??= new RaceField(scene);
-    raceField.start(map, profile.selectedCharacter, lowPower ? 4 : 5);
+    raceField.start(map, profile.selectedCharacter, lowPower ? 4 : 5, world);
   } else {
     raceField?.stop();
   }
@@ -950,11 +950,15 @@ function frame(now) {
   last = now;
   input.update();
 
-  // Gamepad Start toggles pause like Esc / P.
-  if (state === "flying" && input.padPause) {
+  // Gamepad Start toggles pause in flight, or starts a run from the menu/summary.
+  if (input.padPause) {
     input.padPause = false;
-    if (hud.paused) hud.resume();
-    else hud.requestPause();
+    if (state === "flying") {
+      if (hud.paused) hud.resume();
+      else hud.requestPause();
+    } else if (state === "menu" || state === "over") {
+      startRun();
+    }
   }
 
   // True pause: freeze the simulation, timers, rivals, ghost, avalanche,
@@ -1064,7 +1068,19 @@ function frame(now) {
         draft = Math.max(draft, 1 - Math.max(0, d) / 90);
       }
     }
-    player.draft = draft;
+    // Race mode: tuck in behind a rival to draft (+slipstream speed).
+    let rivalDraft = 0;
+    if (runMode === "race" && raceField?.active) {
+      for (const r of raceField.racers) {
+        const dz = player.pos.z - r.z; // positive while the player is behind
+        if (dz > 4 && dz < 60) {
+          const dx = Math.abs(player.pos.x - r.x);
+          const dy = Math.abs(player.pos.y - r.y);
+          if (dx < 26 && dy < 20) rivalDraft = Math.max(rivalDraft, (1 - dz / 60) * (player.tuck ? 1 : 0.55));
+        }
+      }
+    }
+    player.draft = Math.max(draft, rivalDraft);
 
     // Rotating rock blades sweep the corridor; they move, so they are checked
     // here against the player instead of being static colliders.
@@ -1289,6 +1305,14 @@ function frame(now) {
     if (player.stall > 0.5) hud.showHint("stall", "Stalling - pull up or dive to regain speed");
     sound.setSpeed(player.speed);
     speedLines.update(player, dt);
+    // Chase camera looks a little toward the next gate so bends read earlier.
+    const nextGate = world.rings[expectedRing] || world.rings[Math.min(expectedRing, world.rings.length - 1)];
+    if (nextGate && !nextGate.passed && nextGate.center.z < player.pos.z + 30) {
+      chase.lookAhead.copy(nextGate.center);
+      chase.hasLookAhead = true;
+    } else {
+      chase.hasLookAhead = false;
+    }
     chase.update(player, dt);
 
     if (!player.alive && !outro) outro = { kind: "crash", t: 0 };

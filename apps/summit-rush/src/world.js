@@ -69,8 +69,21 @@ function fbm(x, z, octaves = 4) {
 
 // ------------------------------------------------------- height field
 
+// Per-map valley shape. Set from maps.js `course` before a World builds so
+// every mountain has its own bends and relief instead of one corridor in
+// seven colours.
+const DEFAULT_COURSE = { bend: 1, twist: 1, width: 1, ridge: 1, spur: 1, phase: 0 };
+let courseProfile = { ...DEFAULT_COURSE };
+export function setCourseProfile(map) {
+  courseProfile = { ...DEFAULT_COURSE, ...(map?.course || {}) };
+}
+
 export function centerX(z) {
-  return Math.sin(z * 0.00062) * 260 + Math.sin(z * 0.00021 + 1.7) * 180;
+  const P = courseProfile;
+  return (
+    Math.sin(z * 0.00062 * P.twist + P.phase) * 260 * P.bend +
+    Math.sin(z * 0.00021 * P.twist + 1.7 + P.phase * 0.5) * 180 * P.bend
+  );
 }
 
 function baseHeight(z) {
@@ -80,24 +93,26 @@ function baseHeight(z) {
 }
 
 export function heightAt(x, z) {
+  const P = courseProfile;
   const cx = centerX(z);
   const d = Math.abs(x - cx);
   const base = baseHeight(z);
-  const wall = Math.pow(Math.min(d / 900, 1.8), 1.6) * 560;
-  const shoulder = Math.max(0, d - 620) * 0.5;
-  const corridor = THREE.MathUtils.clamp(d / 420, 0, 1);
-  const ridge = (fbm(x * 0.0011 + 11.3, z * 0.0011 + 4.7) - 0.5) * 520 * corridor;
+  const width = P.width;
+  const wall = Math.pow(Math.min(d / (900 * width), 1.8), 1.6) * 560;
+  const shoulder = Math.max(0, d - 620 * width) * 0.5;
+  const corridor = THREE.MathUtils.clamp(d / (420 * width), 0, 1);
+  const ridge = (fbm(x * 0.0011 + 11.3 + P.phase * 3.1, z * 0.0011 + 4.7 + P.phase * 1.7) - 0.5) * 520 * corridor * P.ridge;
   const detail = (fbm(x * 0.006 + 3.1, z * 0.006 + 9.2, 3) - 0.5) * 46;
-  const carve = Math.exp(-(d * d) / (2 * 380 * 380)) * 190;
+  const carve = Math.exp(-(d * d) / (2 * (380 * width) * (380 * width))) * 190;
 
   // Layered spurs: buttresses that jut from the walls into the valley at an
   // irregular rhythm, plus a higher back-ridge layer behind them. This is
   // what gives the massif depth instead of one smooth V.
-  const wallT = THREE.MathUtils.clamp((d - 250) / 620, 0, 1);
-  const spurWave = Math.sin(z * 0.0042 + Math.sin(z * 0.0013) * 2.1);
-  const spur = Math.pow(Math.max(0, spurWave), 2.4) * wallT * 260;
-  const backWave = Math.pow(Math.max(0, Math.sin(z * 0.0017 + 1.3)), 2) * THREE.MathUtils.smoothstep(d, 800, 1600);
-  const backRidge = backWave * 420;
+  const wallT = THREE.MathUtils.clamp((d - 250 * width) / (620 * width), 0, 1);
+  const spurWave = Math.sin(z * 0.0042 * P.twist + Math.sin(z * 0.0013) * 2.1 + P.phase);
+  const spur = Math.pow(Math.max(0, spurWave), 2.4) * wallT * 260 * P.spur;
+  const backWave = Math.pow(Math.max(0, Math.sin(z * 0.0017 * P.twist + 1.3 + P.phase)), 2) * THREE.MathUtils.smoothstep(d, 800, 1600);
+  const backRidge = backWave * 420 * P.ridge;
 
   return base + wall + shoulder + ridge + detail + spur + backRidge - carve;
 }
@@ -544,6 +559,7 @@ export class World {
     this.scene = scene;
     this.map = map;
     this.mapId = map?.id || null;
+    setCourseProfile(map);
     this.theme = options.theme ?? map?.theme ?? "alpine";
     this.seed = seed;
     this.difficulty = THREE.MathUtils.clamp(
@@ -1519,25 +1535,31 @@ float cwhash(vec2 p) {
     const count = 5 + this.difficulty * 2;
     const armGeo = new THREE.BoxGeometry(1, 1, 1);
     armGeo.translate(0.5, 0, 0); // pivot at the hub
-    const mat = this.#stoneMaterial(this.palette.darkRock);
-    const hubGeo = new THREE.CylinderGeometry(6, 6, 12, 8);
+    const mat = this.#stoneMaterial(this.palette.rock);
+    const hubGeo = new THREE.CylinderGeometry(9, 9, 16, 8);
     const course = COURSE.startZ - this.finishZ;
 
     for (let i = 0; i < count; i++) {
       const z = COURSE.startZ - (0.1 + (i + rand() * 0.7) / count) * course;
+      // Alternate corridor hazards with flank decoration: at least half of
+      // the blades sit on the flight line where the player actually flies.
+      const onLine = i % 2 === 0;
       const side = rand() < 0.5 ? -1 : 1;
-      const x = centerX(z) + side * (250 + rand() * 160);
-      const floor = heightAt(x, z);
-      const y = floor + 75 + rand() * 95;
+      const floor = heightAt(centerX(z), z);
+      const x = onLine
+        ? this.#ringPathX(z) + (rand() - 0.5) * 110
+        : centerX(z) + side * (260 + rand() * 160);
+      const floorX = heightAt(x, z);
+      const y = onLine ? floorX + 84 + rand() * 60 : floorX + 75 + rand() * 95;
       const hub = new THREE.Group();
       hub.position.set(x, y, z);
 
-      const r = 80 + rand() * 30;
+      const r = onLine ? 62 + rand() * 26 : 80 + rand() * 30;
       for (let k = 0; k < 3; k++) {
         const pivot = new THREE.Group();
         pivot.rotation.z = (k / 3) * Math.PI * 2;
         const arm = new THREE.Mesh(armGeo, mat);
-        arm.scale.set(r * (0.85 + rand() * 0.15), 4.5, 4.5);
+        arm.scale.set(r * (0.85 + rand() * 0.15), 7.5, 7.5);
         pivot.add(arm);
         hub.add(pivot);
       }
@@ -2492,6 +2514,10 @@ float cwhash(vec2 p) {
     return centerX(z) + Math.sin(z * 0.0021 + 0.4) * 240 * c + Math.sin(z * 0.0047 + 2.1) * 110 * c;
   }
 
+  ringPathX(z) {
+    return this.#ringPathX(z);
+  }
+
   // True when a ring at (x, y, z) clears the terrain and every collider.
   #ringClear(x, y, z, radius) {
     if (Math.abs(x - centerX(z)) > COURSE.halfWidth - radius) return false;
@@ -2535,6 +2561,7 @@ float cwhash(vec2 p) {
       blending: THREE.AdditiveBlending,
     });
     this._ringMats = [normalMat, riskyMat, boostMat];
+    haloMat.opacity = 0.28;
 
     // Tighter ring spacing and smaller gates as difficulty rises.
     const spacing = 340 - t * 60; // 340 at 1 .. 280 at 5
@@ -2555,7 +2582,9 @@ float cwhash(vec2 p) {
       const floor = heightAt(cx, z);
       const risky = k % riskyEvery === riskyEvery - 2;
       const boost = !risky && k % 6 === 3;
-      const radius = (risky ? 12 : 13) - t * 1.5;
+      // First two gates are generous, then difficulty tightens them; risky
+      // gates stay smaller and lower.
+      const radius = (risky ? 12.5 : 14.5) - t * 1.6 + (k < 2 ? 2.2 : 0);
       let x = this.#ringPathX(z);
       const vertical = this.theme === "city" ? 135 : 60;
       let y = floor + (this.theme === "city" ? 125 : 100) + Math.sin(z * 0.0035 + 1.2) * vertical;
@@ -2581,7 +2610,7 @@ float cwhash(vec2 p) {
       // Soft halo so a gate reads as a light source from far away.
       const halo = new THREE.Sprite(haloMat);
       halo.position.copy(ring.position);
-      halo.scale.setScalar(radius * 4.4);
+      halo.scale.setScalar(radius * 4.7);
       halo.material.color.setHex(risky ? 0xff7a55 : boost ? 0x66e0ff : 0xffc46a);
       this.root.add(halo);
       this.rings.push({
@@ -2601,12 +2630,11 @@ float cwhash(vec2 p) {
       i++;
     }
 
-    // Drifting gates: some rings slide across the valley, so you time the
-    // crossing instead of just aiming at a fixed donut.
-    for (const ring of this.rings) {
-      if (ring.risky || ring.boost || ring.inTunnel) continue;
-      if (ring.index % 3 !== 1) continue;
-      ring.drift = {
+    // Drifting gates: pick from the normal gates that actually exist, so high
+    // difficulty (where every third gate is risky) still gets moving rings.
+    const driftPool = this.rings.filter((r) => !r.risky && !r.boost && !r.inTunnel);
+    for (let di = 1; di < driftPool.length; di += 3) {
+      driftPool[di].drift = {
         amp: 22 + this.difficulty * 7,
         speed: 0.3 + this.rand() * 0.3,
         phase: this.rand() * Math.PI * 2,

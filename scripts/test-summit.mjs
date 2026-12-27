@@ -839,6 +839,57 @@ try {
   });
   check("run-condition unlocks fire (Raven: 5 rings in a run)", unlockTest.hasRaven, unlockTest.unlocked.join(","));
 
+  // ---- Phase 2: distinct map profiles, corridor hazards, race tuning
+  const phase2 = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    document.querySelector('.mode-btn[data-mode="race"]').click();
+    sr.profile.selectedMap = "peak";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    document.getElementById("btn-onboard-ok")?.click();
+    const peak = {
+      rotors: sr.world.rotors.length,
+      onLine: sr.world.rotors.filter((r) => Math.abs(r.x - sr.world.ringPathX(r.z)) < 110).length,
+      drift: sr.world.rings.filter((r) => r.drift).length,
+      firstRadius: sr.world.rings[0]?.radius ?? 0,
+      x: +sr.centerX(-3000).toFixed(1),
+      rivalSpeed: +sr.racers[0].speed.toFixed(2),
+      lookAhead: sr.chase.hasLookAhead,
+    };
+    // Draft directly behind the pacesetter.
+    const r0 = sr.racers[0];
+    const p = sr.player;
+    p.alive = true;
+    p.crashedInto = null;
+    p.pos.set(r0.x, r0.y, r0.z + 30);
+    p.speed = 50;
+    await frame();
+    await frame();
+    const draft = p.draft;
+    // Different valley shapes and drift gates on other maps.
+    sr.profile.selectedMap = "glacier";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    const glacier = { drift: sr.world.rings.filter((r) => r.drift).length, x: +sr.centerX(-3000).toFixed(1) };
+    sr.profile.selectedMap = "redhorn";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    const redhorn = { drift: sr.world.rings.filter((r) => r.drift).length, x: +sr.centerX(-3000).toFixed(1) };
+    sr.endRun(false);
+    return { peak, draft, glacier, redhorn };
+  });
+  check("each mountain has its own valley profile",
+    phase2.peak.x !== phase2.glacier.x && phase2.glacier.x !== phase2.redhorn.x && phase2.peak.x !== phase2.redhorn.x,
+    `centerX(-3000): peak ${phase2.peak.x}, glacier ${phase2.glacier.x}, redhorn ${phase2.redhorn.x}`);
+  check("rotors and drifting gates sit on every corridor; first gates are generous",
+    phase2.peak.onLine >= Math.ceil(phase2.peak.rotors / 2) && phase2.peak.drift >= 1 &&
+      phase2.glacier.drift >= 1 && phase2.redhorn.drift >= 1 && phase2.peak.firstRadius > 15,
+    `${phase2.peak.onLine}/${phase2.peak.rotors} rotors on line, drift peak ${phase2.peak.drift} glacier ${phase2.glacier.drift} redhorn ${phase2.redhorn.drift}, first radius ${phase2.peak.firstRadius.toFixed(1)}`);
+  check("race pace, drafting and camera look-ahead are tuned",
+    Math.abs(phase2.peak.rivalSpeed - 59.2) < 0.1 && phase2.draft > 0.2 && phase2.peak.lookAhead === true,
+    `pace ${phase2.peak.rivalSpeed} m/s, draft ${phase2.draft.toFixed(2)}, lookAhead ${phase2.peak.lookAhead}`);
+
   // ---- adaptive resolution resilience + sharper quality ladder
   const quality = await page.evaluate(async () => {
     const mod = await import(`${location.origin}/summit-rush/src/quality.js`);

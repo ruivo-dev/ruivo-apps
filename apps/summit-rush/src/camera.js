@@ -17,6 +17,8 @@ export class ChaseCamera {
     this.up = new THREE.Vector3(0, 1, 0);
     this.shake = 0;
     this.fovPunch = 0;
+    this.lookAhead = new THREE.Vector3();
+    this.hasLookAhead = false;
     this.zoomPulse = 0;
     this.crash = 0;
     this.time = 0;
@@ -169,6 +171,8 @@ export class ChaseCamera {
     if (player.alive) {
       this._lookTarget.copy(player.forward).multiplyScalar(26 + speedT * 14).add(player.pos);
       this._lookTarget.y += 1.2;
+      // Slight look-ahead toward the next gate so it reads earlier during turns.
+      if (this.hasLookAhead) this._lookTarget.lerp(this.lookAhead, 0.16);
     } else {
       this._lookTarget.copy(player.pos); // frame the impact
     }

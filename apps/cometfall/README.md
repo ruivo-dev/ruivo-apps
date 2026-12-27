@@ -120,6 +120,9 @@ node scripts/test-cometfall.mjs
 
 # headless browser playtest + screenshots (needs playwright-core)
 NODE_PATH=/path/to/node_modules node scripts/cometfall-qa.mjs --drops 4 --smart --fast
+
+# real-run balance bot (playwright-core + Chromium)
+node scripts/cometfall-runs.mjs --trials 12 --out /tmp/opencode/cometfall-runs.json
 ```
 
 Useful QA flags: `--stage N`, `--anomaly ID`, `--drops N`, `--smart`,
