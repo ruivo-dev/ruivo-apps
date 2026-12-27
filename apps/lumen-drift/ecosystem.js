@@ -80,6 +80,7 @@
 import { createWorld } from "./world.js";
 import { createFlora } from "./flora.js";
 import { createHeroes } from "./heroes.js";
+import { createPaintedCards } from "./painted-cards.js";
 
 export function createEcosystem(THREE, config) {
   "use strict";
@@ -114,6 +115,12 @@ export function createEcosystem(THREE, config) {
   };
 
   var glowTexture = cfg.glowTexture || makeFallbackGlowTexture();
+
+  // Painted botanical alpha-card atlas (one 1024x1024 canvas, painted at boot).
+  // Shared by every foliage material and both flora registries below.
+  var cards = createPaintedCards(THREE);
+  var blankUV = cards.blankUV();
+  var TAU = Math.PI * 2;
 
   // ---------- Small math helpers ----------
   function clamp(v, a, b) {
@@ -166,8 +173,8 @@ export function createEcosystem(THREE, config) {
   var EARTH_MAUVE = new THREE.Color(0xb9838b);
   var ROOT_DARK = new THREE.Color(0x6a4535);
   var ROOT_LIGHT = new THREE.Color(0xb98a67);
-  var STEM_DARK = new THREE.Color(0xb9997a);
-  var STEM_LIGHT = new THREE.Color(0xf3e5c8);
+  var STEM_DARK = new THREE.Color(0xc9a886);
+  var STEM_LIGHT = new THREE.Color(0xfaf0d8);
   var GILL_CREAM = new THREE.Color(0xf6e9d2);
   var SPOT_CREAM = new THREE.Color(0xfff6e2);
   var GLOW_LOW = new THREE.Color(0x8f8f8f);
@@ -248,14 +255,21 @@ export function createEcosystem(THREE, config) {
   }
 
   // ---------- Materials ----------
-  // Gouache ecosystem shading: same two-band toon light + warm ink rim as the
-  // Kite scout so flora reads as part of the same painting.
+  // Gouache ecosystem shading (judge overhaul):
+  //  - four quantized value planes (deep teal-umber shadow -> local -> light -> cream),
+  //  - warm sunlit rim on the upper silhouette, thin warm ink contour at grazing angles,
+  //  - painted alpha cards from the shared atlas (alpha-tested, up-biased lighting),
+  //  - one shared sun direction (setSunView), live palette tint, distance fog,
+  //  - a cool night/storm ambient tint derived from the live palette.
   var gouacheSun = { value: new THREE.Vector3(-0.38, 0.82, 0.42).normalize() };
-  var gouacheShade = { value: new THREE.Vector3(0.68, 0.60, 0.58) };
-  var gouacheInk = { value: new THREE.Color(0x4a332b) };
+  var gouacheShade = { value: new THREE.Vector3(0.46, 0.56, 0.58) };
+  var gouacheInk = { value: new THREE.Color(0x2a211c) };
+  var gouacheRim = { value: new THREE.Color(0xffe7b8) };
+  var gouacheAmbient = { value: new THREE.Vector3(1, 1, 1) };
 
   var ECO_VERT = [
     "attribute vec3 color;",
+    "attribute float aCard;",
     "uniform vec3 uTint;",
     "uniform float uFogNear;",
     "uniform float uFogFar;",
@@ -265,6 +279,8 @@ export function createEcosystem(THREE, config) {
     "varying vec3 vN;",
     "varying vec3 vView;",
     "varying float vFog;",
+    "varying float vCard;",
+    "varying vec2 vCardUv;",
     "void main() {",
     "  vec3 p = position;",
     "  vec3 n = normal;",
@@ -272,29 +288,43 @@ export function createEcosystem(THREE, config) {
     "    p = (instanceMatrix * vec4(p, 1.0)).xyz;",
     "    n = mat3(instanceMatrix) * n;",
     "  #endif",
-    "  // Wind sway for reeds and canopies: taller vertices move more, phased",
-    "  // by world position so neighbouring plants are not in lockstep.",
+    "  // Three-phase wind sway: taller vertices move more, phased by world",
+    "  // position, with a slow gust envelope so neighbouring plants breathe together.",
     "  float swayH = max(position.y, 0.0);",
+    "  float gust = 0.62 + 0.38 * sin(uTime * 0.37 + p.x * 0.045 - p.z * 0.03);",
     "  float swayPh = uTime * 1.6 + p.x * 0.37 + p.z * 0.23;",
-    "  p.x += sin(swayPh) * uSway * swayH * swayH;",
-    "  p.z += cos(swayPh * 0.83 + 1.7) * uSway * 0.55 * swayH * swayH;",
+    "  p.x += sin(swayPh) * uSway * gust * swayH * swayH;",
+    "  p.z += cos(swayPh * 0.83 + 1.7) * uSway * 0.55 * gust * swayH * swayH;",
+    "  p.x += sin(uTime * 2.9 + p.y * 1.3 + p.z * 0.6) * uSway * 0.12 * swayH;",
     "  vec3 col = color * uTint;",
     "  #ifdef USE_INSTANCING_COLOR",
     "    col *= instanceColor;",
     "  #endif",
     "  vec4 mv = modelViewMatrix * vec4(p, 1.0);",
-    "  vN = normalize(normalMatrix * n);",
+    "  vec3 nv = normalize(normalMatrix * n);",
+    "  // Painted cards are lit as up-facing painted planes (mostly sun/up light",
+    "  // plus a little of their own orientation) so quads never read as flat cutouts.",
+    "  if (aCard > 0.5) {",
+    "    vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);",
+    "    nv = normalize(mix(nv, upV, 0.74));",
+    "  }",
+    "  vN = nv;",
     "  vView = mv.xyz;",
     "  vCol = col;",
+    "  vCard = aCard;",
+    "  vCardUv = uv;",
     "  vFog = smoothstep(uFogNear, uFogFar, -mv.z);",
     "  gl_Position = projectionMatrix * mv;",
     "}",
   ].join("\n");
 
   var ECO_FRAG = [
+    "uniform sampler2D uMap;",
     "uniform vec3 uSun;",
     "uniform vec3 uShade;",
     "uniform vec3 uInk;",
+    "uniform vec3 uRim;",
+    "uniform vec3 uAmbient;",
     "uniform vec3 uFogColor;",
     "uniform float uRimInk;",
     "uniform float uGlow;",
@@ -302,19 +332,38 @@ export function createEcosystem(THREE, config) {
     "varying vec3 vN;",
     "varying vec3 vView;",
     "varying float vFog;",
+    "varying float vCard;",
+    "varying vec2 vCardUv;",
     "void main() {",
+    "  vec4 tex = texture2D(uMap, vCardUv);",
+    "  if (tex.a < 0.42) discard;",
+    "  vec3 base = vCol * tex.rgb * 1.14;",
     "  vec3 n = normalize(vN);",
-    "  if (!gl_FrontFacing) n = -n;",
+    "  if (!gl_FrontFacing && vCard < 0.5) n = -n;",
     "  vec3 sun = normalize(uSun);",
     "  float ndl = dot(n, sun);",
-    "  // Same soft two-step gouache light as the Kite scout hull.",
-    "  float lit = smoothstep(-0.30, 0.50, ndl);",
-    "  vec3 col = mix(vCol * uShade, vCol, lit);",
-    "  col = mix(col, vCol * 1.08 + vec3(0.035, 0.03, 0.02), smoothstep(0.45, 0.90, ndl) * 0.5);",
-    "  // Thin warm ink edge at grazing angles for painted silhouettes.",
-    "  float rim = pow(1.0 - clamp(abs(dot(n, normalize(-vView))), 0.0, 1.0), 2.0);",
-    "  col = mix(col, uInk, smoothstep(0.5, 0.92, rim) * uRimInk);",
-    "  col += vCol * uGlow * 0.16;",
+    "  float b = ndl * 0.5 + 0.5;",
+    "  // Four soft-edged gouache planes: deep shadow, local colour, light, cream.",
+    "  float t1 = smoothstep(0.30, 0.39, b);",
+    "  float t2 = smoothstep(0.50, 0.59, b);",
+    "  float t3 = smoothstep(0.72, 0.80, b);",
+    "  vec3 deep = base * uShade * vec3(0.92, 0.98, 1.0);",
+    "  vec3 mid = base * 0.9;",
+    "  vec3 light = base * 1.12 + vec3(0.03, 0.024, 0.012);",
+    "  vec3 bright = base * 1.24 + vec3(0.075, 0.062, 0.03);",
+    "  vec3 col = mix(deep, mid, t1);",
+    "  col = mix(col, light, t2);",
+    "  col = mix(col, bright, t3);",
+    "  // Warm sunlit rim on the upper silhouette.",
+    "  float face = clamp(abs(dot(n, normalize(-vView))), 0.0, 1.0);",
+    "  float rim = pow(1.0 - face, 2.3);",
+    "  col = mix(col, uRim, rim * 0.34 * smoothstep(-0.25, 0.55, ndl + 0.2));",
+    "  // Thin warm ink contour at grazing angles (hero silhouettes).",
+    "  col = mix(col, uInk, smoothstep(0.52, 0.94, rim) * uRimInk);",
+    "  // Small biological glow accents glow a little in shade.",
+    "  col += base * uGlow * 0.2;",
+    "  // Night / storm ambient (live palette driven).",
+    "  col *= uAmbient;",
     "  // Faint paper grain keeps large painted petals from looking vector-clean.",
     "  float grain = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);",
     "  col *= 0.972 + grain * 0.056;",
@@ -330,14 +379,17 @@ export function createEcosystem(THREE, config) {
     var o = opts || {};
     return new THREE.ShaderMaterial({
       uniforms: {
+        uMap: { value: cards.texture },
         uSun: gouacheSun,
         uShade: gouacheShade,
         uInk: gouacheInk,
+        uRim: gouacheRim,
+        uAmbient: gouacheAmbient,
         uTint: { value: new THREE.Color(o.tint || 0xffffff) },
         uFogNear: fogNear,
         uFogFar: fogFar,
         uFogColor: fogColor,
-        uRimInk: { value: o.rimInk === undefined ? 0.3 : o.rimInk },
+        uRimInk: { value: o.rimInk === undefined ? 0.34 : o.rimInk },
         uGlow: { value: o.glow || 0 },
         uTime: ecoTime,
         uSway: { value: o.sway || 0 },
@@ -349,13 +401,13 @@ export function createEcosystem(THREE, config) {
     });
   }
 
-  var foliageMat = makeGouacheMaterial({ rimInk: 0.34 });
+  var foliageMat = makeGouacheMaterial({ rimInk: 0.42 });
 
   // Same gouache, with wind sway in the vertex shader (reeds, canopies).
-  var foliageSwayMat = makeGouacheMaterial({ rimInk: 0.34, sway: 0.035 });
+  var foliageSwayMat = makeGouacheMaterial({ rimInk: 0.42, sway: 0.028 });
 
   // Caps are matte gouache solid paint; halos come from the glow point cloud.
-  var glowCapMat = makeGouacheMaterial({ rimInk: 0.26 });
+  var glowCapMat = makeGouacheMaterial({ rimInk: 0.34 });
 
   // Inverted-hull ink shells for solid props (stems, caps, roots, rocks).
   function makeInkMaterial(thick) {
@@ -431,8 +483,8 @@ export function createEcosystem(THREE, config) {
     "  vColor = tint * pulse;",
     "  vec4 mv = modelViewMatrix * vec4(position, 1.0);",
     "  float dist = max(1.0, -mv.z);",
-    "  gl_PointSize = aSize * pulse * uSizeScale * uPixelRatio * (240.0 / dist);",
-    "  gl_PointSize = min(gl_PointSize, 64.0 * uPixelRatio);",
+    "  gl_PointSize = aSize * pulse * uSizeScale * uPixelRatio * (220.0 / dist);",
+    "  gl_PointSize = min(gl_PointSize, 26.0 * uPixelRatio);",
     "  vFade = 1.0 - smoothstep(30.0, 96.0, dist);",
     "  gl_Position = projectionMatrix * mv;",
     "}",
@@ -510,6 +562,8 @@ export function createEcosystem(THREE, config) {
     var pos = new Float32Array(totalVerts * 3);
     var nor = new Float32Array(totalVerts * 3);
     var col = new Float32Array(totalVerts * 3);
+    var uv = new Float32Array(totalVerts * 2);
+    var card = new Float32Array(totalVerts);
     var idx = new Uint32Array(totalIdx);
     var vo = 0;
     var io = 0;
@@ -532,6 +586,21 @@ export function createEcosystem(THREE, config) {
       } else {
         for (var k = 0; k < p.count * 3; k++) col[vo * 3 + k] = 1;
       }
+      // Painted alpha cards carry atlas UVs and an aCard flag; solid geometry
+      // samples the opaque white atlas cell so it stays untouched.
+      var guv = g.getAttribute("uv");
+      if (guv) {
+        for (var u = 0; u < p.count; u++) {
+          uv[(vo + u) * 2] = guv.getX(u);
+          uv[(vo + u) * 2 + 1] = guv.getY(u);
+          card[vo + u] = 1;
+        }
+      } else {
+        for (var v = 0; v < p.count; v++) {
+          uv[(vo + v) * 2] = blankUV[0];
+          uv[(vo + v) * 2 + 1] = blankUV[1];
+        }
+      }
       if (g.index) {
         var ia = g.index.array;
         for (var j = 0; j < ia.length; j++) idx[io + j] = ia[j] + vo;
@@ -546,6 +615,8 @@ export function createEcosystem(THREE, config) {
     out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
     out.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    out.setAttribute("aCard", new THREE.BufferAttribute(card, 1));
     out.setIndex(new THREE.BufferAttribute(idx, 1));
     out.computeBoundingSphere();
     return out;
@@ -558,6 +629,7 @@ export function createEcosystem(THREE, config) {
   var flora = createFlora(THREE, {
     mergeGeoms: mergeGeoms,
     paintGeometry: paintGeometry,
+    cards: cards,
   });
 
   // LD-032 hero family: the parasol tree at three scales. Same registry shape,
@@ -565,6 +637,7 @@ export function createEcosystem(THREE, config) {
   var heroes = createHeroes(THREE, {
     mergeGeoms: mergeGeoms,
     paintGeometry: paintGeometry,
+    cards: cards,
   });
   for (var heroBatch in heroes.batches) {
     if (!Object.prototype.hasOwnProperty.call(heroes.batches, heroBatch)) continue;
@@ -574,110 +647,185 @@ export function createEcosystem(THREE, config) {
     flora.species.push(heroes.species[heroSp]);
   }
 
-  // ---------- Set piece 1: giant ribbed fan / coral frond ----------
+  // ---------- Tapered swept tube helper (trunks, ribs, tendrils, stems) ----------
+  function sweepGeo(pts, seg, radial, radiusFn) {
+    var curve = new THREE.CatmullRomCurve3(pts);
+    var frames = curve.computeFrenetFrames(seg, false);
+    var pos = [];
+    var idx = [];
+    var i, j;
+    for (i = 0; i <= seg; i++) {
+      var t = i / seg;
+      var p = curve.getPointAt(t);
+      var N = frames.normals[i];
+      var B = frames.binormals[i];
+      var r = typeof radiusFn === "function" ? radiusFn(t) : radiusFn;
+      for (j = 0; j < radial; j++) {
+        var a = (j / radial) * TAU;
+        var ca = Math.cos(a) * r;
+        var sa = Math.sin(a) * r;
+        pos.push(p.x + N.x * ca + B.x * sa, p.y + N.y * ca + B.y * sa, p.z + N.z * ca + B.z * sa);
+      }
+    }
+    for (i = 0; i < seg; i++) {
+      for (j = 0; j < radial; j++) {
+        var a0 = i * radial + j;
+        var a1 = i * radial + ((j + 1) % radial);
+        var b0 = a0 + radial;
+        var b1 = a1 + radial;
+        idx.push(a0, a1, b0, a1, b1, b0);
+      }
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function ecoTimeUnused() {}
+
+  // ---------- Set piece 1: giant ribbed fan / coral-frond tree ----------
+  // A curved stalk carrying a fan of hand-painted ribbed frond cards, backed
+  // by three sculpted 3D rib ridges that catch the sun. Replaces the old
+  // banana-tube blades.
   function buildFanGeometry(bladeCount, height, spread, tipColor, seed) {
-    var positions = [];
-    var cols = [];
-    var indices = [];
-    var rows = 5;
-    var colsPerBlade = 3;
-    var c = new THREE.Color();
-    var b, r, col;
+    var geos = [];
+    var H = height;
+    var ox = 0.16 * Math.sin(seed + 1.0);
+    var crownY = H * 0.3;
 
-    function bladeShape(t) {
-      var angle = (t - 0.5) * spread;
-      return {
-        angle: angle,
-        len: height * (0.72 + 0.34 * Math.sin(t * Math.PI)),
-        width: 0.22 + 0.12 * Math.sin(t * Math.PI),
-        dirX: Math.sin(angle),
-        dirY: Math.cos(angle),
-        perpX: Math.cos(angle),
-        perpY: -Math.sin(angle),
-      };
+    // Leaning stalk with a flared, rooted foot.
+    var stalk = sweepGeo([
+      new THREE.Vector3(0, -0.9, 0),
+      new THREE.Vector3(0.2 * Math.cos(seed), H * 0.1, 0.12 * Math.sin(seed)),
+      new THREE.Vector3(-0.14 * Math.cos(seed + 1), H * 0.2, 0.08),
+      new THREE.Vector3(ox, crownY, 0.04),
+    ], 5, 6, function (t) {
+      return 0.14 * H * 0.12 * (1 - t) * (1 - t) + 0.26 * (1 - t * 0.55);
+    });
+    paintGeometry(stalk, function (x, y, z, c) {
+      var t = clamp(y / crownY, 0, 1);
+      c.copy(ROOT_DARK).lerp(ROOT_LIGHT, 0.15 + t * 0.75).lerp(EARTH_DARK, (1 - t) * 0.3);
+      c.multiplyScalar(0.86 + 0.14 * Math.sin(y * 2.6 + Math.atan2(z, x) * 4.0));
+    });
+    geos.push(stalk);
+
+    // Two root knees gripping the slope.
+    for (var k = 0; k < 2; k++) {
+      var ka = k * 2.9 + seed * 0.7 + 0.5;
+      var rr = H * 0.22;
+      var knee = sweepGeo([
+        new THREE.Vector3(Math.cos(ka) * 0.12, H * 0.06, Math.sin(ka) * 0.12),
+        new THREE.Vector3(Math.cos(ka) * rr * 0.6, 0.16, Math.sin(ka) * rr * 0.6),
+        new THREE.Vector3(Math.cos(ka + 0.3) * rr, -0.5, Math.sin(ka + 0.3) * rr),
+      ], 4, 4, function (t) { return 0.2 * (1 - t) + 0.045; });
+      paintGeometry(knee, function (x, y, z, c) { c.copy(ROOT_DARK).lerp(ROOT_LIGHT, 0.35); });
+      geos.push(knee);
     }
 
-    for (b = 0; b < bladeCount; b++) {
-      var t = bladeCount === 1 ? 0.5 : b / (bladeCount - 1);
-      var sh = bladeShape(t);
-      var bladeBase = positions.length / 3;
-      for (r = 0; r < rows; r++) {
-        var u = r / (rows - 1);
-        var along = sh.len * u;
-        var taper = Math.sin(u * Math.PI * 0.9) * (1 - u * 0.25) + 0.06;
-        var w = sh.width * taper;
-        var bend = Math.sin(u * Math.PI * 0.5) * 0.18 + Math.sin(u * 7.0 + b * 1.7 + seed) * 0.03;
-        for (col = 0; col < colsPerBlade; col++) {
-          var v = col - 1;
-          positions.push(
-            sh.dirX * along + sh.perpX * w * v,
-            sh.dirY * along + sh.perpY * w * v,
-            bend * (1 - Math.abs(v) * 0.35)
-          );
-          c.copy(EARTH_DARK).lerp(EARTH_MID, u * 0.9).lerp(tipColor, u * u * 0.85);
-          if (col === 1) c.lerp(EARTH_LIGHT, 0.25); // light central rib
-          if (col !== 1) c.multiplyScalar(0.86);   // darker edges
-          c.offsetHSL((b % 3 - 1) * 0.012, 0.015, 0.015 * Math.sin(b * 2.1 + seed));
-          cols.push(c.r, c.g, c.b);
-        }
-      }
-      for (r = 0; r < rows - 1; r++) {
-        for (col = 0; col < colsPerBlade - 1; col++) {
-          var a = bladeBase + r * colsPerBlade + col;
-          var d = a + colsPerBlade;
-          indices.push(a, a + 1, d, a + 1, d + 1, d);
-        }
-      }
+    // Front fan of painted ribbed fronds: the main silhouette.
+    var names = ["fanFrond", "frondPale", "fanFrond", "frond", "fanFrond", "frondPale", "frond"];
+    var mid = 0;
+    for (var i = 0; i < bladeCount; i++) {
+      var t = bladeCount === 1 ? 0.5 : i / (bladeCount - 1);
+      var ang = (t - 0.5) * spread * 1.95;
+      var len = H * (0.74 + 0.3 * Math.sin(t * Math.PI));
+      var w = H * (0.78 + 0.18 * Math.sin(t * Math.PI)) * 0.86;
+      if (Math.abs(t - 0.5) < 0.13) mid = i;
+      cards.add(geos, {
+        name: names[(i + Math.round(seed)) % names.length],
+        x: ox, y: crownY - H * 0.05, z: 0.04,
+        w: w, h: len,
+        yaw: ang, lean: 0.1 + 0.06 * Math.cos(t * 3.1 + seed), bend: 0.34 + 0.1 * Math.abs(t - 0.5),
+        rows: 4, twist: (t - 0.5) * 0.3,
+        shadeBase: 0.58, shadeTip: 1.0,
+      });
+    }
+    // Back fan (flipped, slightly shorter, darker) gives the plant volume from
+    // behind and a layered double-fan silhouette from the side.
+    var backN = Math.max(3, bladeCount - 3);
+    for (var b = 0; b < backN; b++) {
+      var tb = backN === 1 ? 0.5 : b / (backN - 1);
+      var bang = (tb - 0.5) * spread * 1.7;
+      var blen = H * (0.62 + 0.26 * Math.sin(tb * Math.PI));
+      cards.add(geos, {
+        name: names[(b + 3 + Math.round(seed)) % names.length],
+        x: ox, y: crownY - H * 0.06, z: -0.04,
+        w: H * 0.66, h: blen,
+        yaw: bang + Math.PI, lean: 0.12, bend: 0.32,
+        rows: 3, twist: (tb - 0.5) * 0.25, flip: true,
+        shadeBase: 0.48, shadeTip: 0.88,
+      });
     }
 
-    var geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    geo.computeBoundingSphere();
+    // Sculpted 3D rib ridges: three curved amber ribs fanning out in front of
+    // the cards so the fan catches a highlight and reads at close range.
+    var ribDefs = [-0.46, 0.0, 0.46];
+    for (var r = 0; r < ribDefs.length; r++) {
+      var ra = ribDefs[r] * spread * 1.8;
+      var rlen = H * (0.78 + 0.16 * (r === 1 ? 1 : 0));
+      var px = Math.sin(ra) * rlen;
+      var py = Math.cos(ra) * rlen;
+      var rib = sweepGeo([
+        new THREE.Vector3(ox, crownY, 0.22),
+        new THREE.Vector3(ox + px * 0.38, crownY + py * 0.42, 0.55 + 0.12 * Math.sin(r)),
+        new THREE.Vector3(ox + px * 0.74, crownY + py * 0.8, 0.86 + 0.1 * Math.cos(r)),
+        new THREE.Vector3(ox + px * 0.96, crownY + py * 1.02, 0.96),
+      ], 4, 4, function (t) { return H * 0.05 * (1 - t) + 0.03; });
+      paintGeometry(rib, function (x, y, z, c) {
+        var tt = clamp((y - crownY) / (rlen + 0.1), 0, 1);
+        c.copy(EARTH_DARK).lerp(EARTH_OLIVE, 0.3 + tt * 0.5).lerp(tipColor, tt * tt * 0.55);
+      });
+      geos.push(rib);
+    }
+
+    // Rosette card at the foot.
+    cards.add(geos, {
+      name: "rosette", x: 0, y: -0.06, z: 0, w: H * 0.72, h: H * 0.38,
+      yaw: seed + 0.4, lean: 0.04, bend: 0.08, rows: 2, shadeBase: 0.55, shadeTip: 0.92,
+    });
 
     // Glow anchors along the central rib (used by the halo Points cloud).
-    var midT = bladeCount === 1 ? 0.5 : ((bladeCount - 1) / 2) / (bladeCount - 1);
-    var mid = bladeShape(midT);
     var anchors = [];
-    var us = [0.5, 0.76, 1.0];
+    var us = [0.45, 0.64, 0.82, 0.98];
     for (var q = 0; q < us.length; q++) {
-      var uu = us[q];
-      var bendMid = Math.sin(uu * Math.PI * 0.5) * 0.18 + Math.sin(uu * 7.0 + ((bladeCount - 1) / 2) * 1.7 + seed) * 0.03;
-      anchors.push(new THREE.Vector3(mid.dirX * mid.len * uu, mid.dirY * mid.len * uu, bendMid));
+      anchors.push(new THREE.Vector3(
+        ox + Math.sin((mid / Math.max(1, bladeCount - 1) - 0.5) * spread * 1.95) * H * 0.8 * us[q],
+        crownY + Math.cos(0.0) * H * 0.8 * us[q],
+        0.6
+      ));
     }
-    return { geo: geo, anchors: anchors };
+    return { geo: mergeGeoms(geos), anchors: anchors };
   }
 
   // ---------- Set piece 2: mushroom clusters ----------
   var MUSHROOM_SPOTS = [
-    { x: 0.0, z: 0.0, h: 1.25, s: 1.0, tilt: 0.05 },
-    { x: 0.42, z: 0.18, h: 0.95, s: 0.78, tilt: -0.16 },
-    { x: -0.32, z: 0.28, h: 1.05, s: 0.84, tilt: 0.14 },
-    { x: 0.12, z: -0.4, h: 0.82, s: 0.7, tilt: -0.08 },
+    { x: 0.0, z: 0.0, h: 1.18, s: 1.0, tilt: 0.06 },
+    { x: 0.42, z: 0.16, h: 0.88, s: 0.78, tilt: -0.18 },
+    { x: -0.34, z: 0.24, h: 0.72, s: 0.66, tilt: 0.16 },
+    { x: 0.08, z: -0.36, h: 0.56, s: 0.54, tilt: -0.1 },
   ];
 
   function buildMushroomStems() {
     var geos = [];
-    var prof = [
-      [0.0, 0.0], [0.25, 0.0], [0.2, 0.1], [0.12, 0.32],
-      [0.08, 0.62], [0.075, 0.9], [0.105, 1.08], [0.15, 1.16], [0.0, 1.16],
-    ];
     for (var i = 0; i < MUSHROOM_SPOTS.length; i++) {
       var s = MUSHROOM_SPOTS[i];
-      var hr = s.h / 1.16;
-      var vecs = [];
-      for (var k = 0; k < prof.length; k++) vecs.push(new THREE.Vector2(prof[k][0] * s.s, prof[k][1] * hr));
-      var g = new THREE.LatheGeometry(vecs, 7);
-      g.rotateZ(s.tilt);
-      g.rotateX(s.tilt * 0.55);
-      g.translate(s.x, 0, s.z);
+      var bx = s.x;
+      var bz = s.z;
+      var tx = -s.tilt * s.h * 0.9;
+      var tz = s.tilt * s.h * 0.4;
+      var g = sweepGeo([
+        new THREE.Vector3(bx, -0.12, bz),
+        new THREE.Vector3(bx + tx * 0.3, s.h * 0.36, bz + tz * 0.3),
+        new THREE.Vector3(bx + tx * 0.8, s.h * 0.7, bz + tz * 0.8),
+        new THREE.Vector3(bx + tx, s.h * 0.94, bz + tz),
+      ], 5, 5, function (t) { return s.s * (0.15 * Math.pow(1 - t, 2.4) + 0.062 * (1 - t) + 0.05); });
       (function (h, seed) {
         paintGeometry(g, function (x, y, z, c) {
           var t = clamp(y / h, 0, 1);
-          c.copy(STEM_DARK).lerp(STEM_LIGHT, 0.35 + t * 0.65);
-          c.offsetHSL(0, 0, 0.012 * Math.sin(seed * 2.3));
+          c.copy(STEM_DARK).lerp(STEM_LIGHT, 0.25 + t * 0.72);
+          c.offsetHSL(0, 0, 0.015 * Math.sin(seed * 2.3 + t * 6.0));
         });
       })(s.h, i);
       geos.push(g);
@@ -687,55 +835,59 @@ export function createEcosystem(THREE, config) {
 
   function buildMushroomCaps() {
     var geos = [];
+    // Domed cap with a thick rolled rim and a painted gill underside.
     var profile = [
-      [0.0, 0.46], [0.16, 0.44], [0.36, 0.36], [0.55, 0.22],
-      [0.67, 0.07], [0.7, -0.01], [0.62, -0.06], [0.44, -0.09],
-      [0.2, -0.06], [0.0, -0.02],
+      [0.0, 0.46], [0.2, 0.45], [0.42, 0.38], [0.6, 0.25],
+      [0.72, 0.1], [0.775, -0.03], [0.75, -0.13], [0.58, -0.11],
+      [0.32, -0.06], [0.0, 0.0],
     ];
-    var gillProf = [
-      [0.66, 0.0], [0.5, -0.05], [0.28, -0.1], [0.0, -0.12],
-    ];
-    var spotGeo = new THREE.SphereGeometry(0.085, 5, 4);
-    spotGeo.scale(1, 0.3, 1);
-    var spotRings = [[0.3, 0.3, 0.6], [1.6, 0.45, 0.85], [3.1, 0.32, 0.7], [4.6, 0.4, 0.75]];
+    var spotGeo = new THREE.SphereGeometry(0.075, 5, 3);
+    spotGeo.scale(1, 0.32, 1);
+    var capCream = new THREE.Color(0xf4e2b8);
+    var capTan = new THREE.Color(0xd3a672);
+    var capDeep = new THREE.Color(0x94694a);
+    var capRim = new THREE.Color(0xfff2d4);
+    var gill = new THREE.Color(0x8a6a4c);
     for (var i = 0; i < MUSHROOM_SPOTS.length; i++) {
       var s = MUSHROOM_SPOTS[i];
-      var capY = s.h * 0.98;
-      // domed cap
+      var capY = s.h * 0.96;
       var vecs = [];
       for (var k = 0; k < profile.length; k++) vecs.push(new THREE.Vector2(profile[k][0], profile[k][1]));
-      var capG = new THREE.LatheGeometry(vecs, 9);
+      var capG = new THREE.LatheGeometry(vecs, 8);
       capG.scale(s.s, s.s * 0.92, s.s);
-      (function (spot, seed) {
+      (function (seed) {
         paintGeometry(capG, function (x, y, z, c) {
-          var ry = clamp((y / 0.46) * 0.7 + 0.3, 0, 1);
-          c.copy(GLOW_LOW).lerp(GLOW_HIGH, clamp(0.6 + ry * 0.4, 0, 1));
+          var ang = Math.atan2(z, x);
+          var rad = Math.sqrt(x * x + z * z);
+          if (y < 0.015) {
+            // Painted gills: dark warm stripes under the cap.
+            c.copy(capDeep).lerp(gill, 0.5 + 0.5 * Math.sin(ang * 8.0 + seed));
+            c.lerp(capRim, clamp((rad - 0.5) * 1.4, 0, 1) * 0.35);
+          } else {
+            var ry = clamp(y / 0.46, 0, 1);
+            c.copy(capDeep).lerp(capTan, smoothstep(0.25, 0.9, ry) * 0.85 + 0.1);
+            c.lerp(capCream, smoothstep(0.55, 1.0, ry) * 0.6);
+            // warm sunlit lobes around the crown
+            c.lerp(capRim, Math.pow(clamp(rad / 0.78, 0, 1), 3) * 0.45);
+            c.multiplyScalar(0.9 + 0.1 * Math.cos(ang * 4.0 + seed * 1.7));
+          }
+          c.offsetHSL(0, 0.015 * Math.sin(seed * 2.1), 0.02 * Math.sin(seed * 1.3 + ang * 2.0));
         });
-      })(s, i);
+      })(i);
       capG.rotateZ(s.tilt);
       capG.rotateX(s.tilt * 0.55);
-      capG.translate(s.x, capY, s.z);
+      capG.translate(s.x + (-s.tilt * s.h * 0.9), capY, s.z + (s.tilt * s.h * 0.4));
       geos.push(capG);
-      // gill skirt under the cap
-      var gvecs = [];
-      for (var gk = 0; gk < gillProf.length; gk++) gvecs.push(new THREE.Vector2(gillProf[gk][0], gillProf[gk][1]));
-      var gillG = new THREE.LatheGeometry(gvecs, 9);
-      gillG.scale(s.s * 0.97, s.s * 0.92, s.s * 0.97);
-      paintGeometry(gillG, function (x, y, z, c) { c.copy(GILL_CREAM); });
-      gillG.rotateZ(s.tilt);
-      gillG.rotateX(s.tilt * 0.55);
-      gillG.translate(s.x, capY - 0.015 * s.s, s.z);
-      geos.push(gillG);
-      // painted spots on larger caps
-      if (s.s > 0.58) {
-        for (var si = 0; si < spotRings.length; si++) {
-          var ring = spotRings[si];
+      // Painted cream warts on the two largest caps.
+      if (s.s > 0.7) {
+        var spots = [[0.3, 0.34, 0.7], [1.7, 0.42, 0.9], [3.4, 0.3, 0.65]];
+        for (var si = 0; si < spots.length; si++) {
+          var ring = spots[si];
           var rr = ring[1] * s.s;
-          var hy = capY + (0.46 - rr * 0.62) * s.s * 0.92 + 0.012;
           var sp = spotGeo.clone();
-          sp.scale(ring[2] * s.s, ring[2] * s.s, ring[2] * s.s);
-          sp.translate(s.x + Math.cos(ring[0]) * rr, hy, s.z + Math.sin(ring[0]) * rr);
-          paintGeometry(sp, function (x, y, z, c) { c.copy(SPOT_CREAM); });
+          sp.scale(s.s, s.s, s.s);
+          sp.translate(s.x + Math.cos(ring[0]) * rr, capY + (0.46 - rr * 0.55) * s.s * 0.92 + 0.01, s.z + Math.sin(ring[0]) * rr);
+          paintGeometry(sp, function (x, y, z, c) { c.copy(capRim); });
           geos.push(sp);
         }
       }
@@ -747,219 +899,348 @@ export function createEcosystem(THREE, config) {
   for (var ma = 0; ma < MUSHROOM_SPOTS.length; ma++) {
     mushroomAnchors.push(new THREE.Vector3(
       MUSHROOM_SPOTS[ma].x,
-      MUSHROOM_SPOTS[ma].h * 0.98 + 0.16 * MUSHROOM_SPOTS[ma].s,
+      MUSHROOM_SPOTS[ma].h * 0.96 + 0.2 * MUSHROOM_SPOTS[ma].s,
       MUSHROOM_SPOTS[ma].z
     ));
   }
 
-  // ---------- Set piece 3: giant ribbed root arches ----------
+  // ---------- Set piece 3: high twin-rib root gate ----------
+  // Two great ribbed roots spring from the canyon shoulders and meet high
+  // above the flight lane (apex ~26u), so the gate frames the sky and the
+  // river without ever crossing the camera lane. A slimmer inner rib follows
+  // each main rib for a ribcage/root-frame read.
+  var ARCH_SHOULDER = 15.5;
   function buildArchGeometry() {
     var geos = [];
+    var half = 15.2;
     var mainPts = [
-      new THREE.Vector3(-11.0, 1.0, 0.2),
-      new THREE.Vector3(-10.4, 7.6, 0.6),
-      new THREE.Vector3(-7.2, 13.4, -0.4),
-      new THREE.Vector3(-3.6, 15.6, 0.3),
-      new THREE.Vector3(0.0, 16.2, 0.0),
-      new THREE.Vector3(3.6, 15.6, -0.3),
-      new THREE.Vector3(7.2, 13.4, 0.4),
-      new THREE.Vector3(10.4, 7.6, -0.6),
-      new THREE.Vector3(11.0, 1.0, -0.2),
+      new THREE.Vector3(-half, -2.6, 0.5),
+      new THREE.Vector3(-half + 0.4, 3.6, 0.6),
+      new THREE.Vector3(-13.2, 11.4, 0.1),
+      new THREE.Vector3(-9.2, 18.2, -0.4),
+      new THREE.Vector3(-4.6, 23.4, 0.3),
+      new THREE.Vector3(0.0, 26.0, 0.0),
+      new THREE.Vector3(4.6, 23.4, -0.3),
+      new THREE.Vector3(9.2, 18.2, 0.4),
+      new THREE.Vector3(13.2, 11.4, -0.1),
+      new THREE.Vector3(half - 0.4, 3.6, -0.6),
+      new THREE.Vector3(half, -2.6, -0.5),
     ];
-    var mainCurve = new THREE.CatmullRomCurve3(mainPts);
-    var mainGeo = new THREE.TubeGeometry(mainCurve, 26, 0.36, 5, false);
-    paintGeometry(mainGeo, function (x, y, z, c) {
-      var t = clamp(y / 16.5, 0, 1);
-      c.copy(ROOT_DARK).lerp(ROOT_LIGHT, t * 0.85).lerp(EARTH_MAUVE, 0.16 + 0.08 * Math.sin(y * 0.9 + z * 2.0));
-      c.multiplyScalar(0.88 + 0.12 * Math.sin(y * 2.2 + x * 0.7));
+    var main = sweepGeo(mainPts, 18, 6, function (t) {
+      // Thick buttressed feet, slim waist, knotted apex.
+      var mid = Math.sin(t * Math.PI);
+      return 0.52 * (1 - mid * 0.58) + 0.22 * (1 - Math.abs(t * 2 - 1)) * 0.0;
     });
-    geos.push(mainGeo);
+    paintGeometry(main, function (x, y, z, c) {
+      var t = clamp((y + 2.6) / 28.6, 0, 1);
+      c.copy(ROOT_DARK).lerp(ROOT_LIGHT, 0.2 + t * 0.72).lerp(EARTH_MAUVE, 0.12 + 0.06 * Math.sin(y * 0.9 + z * 2.0));
+      // Ringed bark bands along the limbs.
+      c.multiplyScalar(0.8 + 0.2 * Math.abs(Math.sin(y * 1.35 + x * 0.3)));
+      c.lerp(MOSS_TOP, smoothstep(0.55, 0.9, clamp((-x * 0.04 + 0.5), 0, 1)) * (1 - t) * 0.25);
+    });
+    geos.push(main);
+    var mainCurve = new THREE.CatmullRomCurve3(mainPts);
 
-    var branchDefs = [
-      [new THREE.Vector3(-7.2, 13.4, -0.4), new THREE.Vector3(-8.6, 10.8, 0.5), new THREE.Vector3(-8.0, 6.4, 0.2), new THREE.Vector3(-9.6, 2.0, -0.3)],
-      [new THREE.Vector3(7.2, 13.4, 0.4), new THREE.Vector3(8.8, 11.0, -0.5), new THREE.Vector3(8.2, 6.8, -0.2), new THREE.Vector3(9.4, 2.4, 0.3)],
-    ];
-    for (var i = 0; i < branchDefs.length; i++) {
-      var curve = new THREE.CatmullRomCurve3(branchDefs[i]);
-      var tube = new THREE.TubeGeometry(curve, 14, 0.2, 4, false);
-      paintGeometry(tube, function (x, y, z, c) {
-        var t = clamp(y / 14.0, 0, 1);
-        c.copy(ROOT_DARK).lerp(ROOT_LIGHT, t * 0.7).lerp(EARTH_MAUVE, 0.12);
-        c.multiplyScalar(0.9 + 0.1 * Math.sin(y * 2.6 + x));
+    // Inner secondary ribs (slimmer, offset in z, a little lower), like the
+    // paired ribs of an ancient root frame.
+    for (var s = -1; s <= 1; s += 2) {
+      var innerPts = [];
+      for (var i = 0; i <= 10; i++) {
+        var p = mainCurve.getPoint(i / 10);
+        var shrink = 0.82 + 0.12 * Math.sin(i * 0.9);
+        innerPts.push(new THREE.Vector3(p.x * 0.96 + s * 0.2, p.y * shrink + 1.6, p.z + s * 1.15));
+      }
+      innerPts[0].y = -2.2;
+      innerPts[10].y = -2.2;
+      var rib = sweepGeo(innerPts, 12, 4, function (t) {
+        return 0.3 * (1 - Math.sin(t * Math.PI) * 0.5) * (0.75 + 0.25 * s);
       });
-      geos.push(tube);
+      paintGeometry(rib, function (x, y, z, c) {
+        var t = clamp((y + 2.2) / 25.5, 0, 1);
+        c.copy(ROOT_DARK).lerp(ROOT_LIGHT, 0.16 + t * 0.62).lerp(EARTH_OLIVE, 0.1 + 0.08 * Math.sin(y * 1.8 + z));
+        c.multiplyScalar(0.84 + 0.16 * Math.sin(y * 1.9 + x * 0.8));
+      });
+      geos.push(rib);
+    }
+
+    // Splayed toe roots at both shoulders to hug the canyon wall.
+    for (var f = -1; f <= 1; f += 2) {
+      for (var r = 0; r < 2; r++) {
+        var dir = r === 0 ? 1 : -1;
+        var toe = sweepGeo([
+          new THREE.Vector3(f * (half - 0.8), 1.6, dir * 0.4),
+          new THREE.Vector3(f * (half + 0.9), -0.2, dir * 1.6),
+          new THREE.Vector3(f * (half + 2.6), -2.6, dir * 2.2),
+        ], 4, 4, function (t) { return 0.36 * (1 - t) + 0.1; });
+        paintGeometry(toe, function (x, y, z, c) {
+          c.copy(ROOT_DARK).lerp(ROOT_LIGHT, 0.3 + 0.2 * Math.sin(y * 1.6));
+        });
+        geos.push(toe);
+      }
     }
 
     var anchors = [];
-    var ts = [0.2, 0.38, 0.55, 0.72, 0.85];
+    var ts = [0.24, 0.4, 0.5, 0.6, 0.76];
     for (var k = 0; k < ts.length; k++) anchors.push(mainCurve.getPoint(ts[k]));
     return { geo: mergeGeoms(geos), anchors: anchors };
   }
 
-  // ---------- Set piece 4: hanging vines / tendrils ----------
+  // ---------- Set piece 4: hanging vine curtains (cards + tendrils) ----------
   function buildVineGeometry() {
     var geos = [];
+    var h1 = 4.7;
+    cards.add(geos, {
+      name: "vine", x: 0, y: 0.2 - h1, z: 0, w: 2.7, h: h1,
+      yaw: 0.2, lean: 0.0, bend: 0.24, rows: 3, shadeBase: 0.6, shadeTip: 0.95,
+    });
+    var h2 = 3.9;
+    cards.add(geos, {
+      name: "moss", x: 0.1, y: 0.18 - h2, z: -0.1, w: 2.2, h: h2,
+      yaw: 1.7, lean: 0.0, bend: 0.28, rows: 3, shadeBase: 0.52, shadeTip: 0.9,
+    });
     var tips = [];
     var strands = [
-      { x: 0.0, z: 0.0, len: 5.4, sway: 0.45, r: 0.085 },
-      { x: 0.38, z: 0.2, len: 4.3, sway: -0.55, r: 0.07 },
-      { x: -0.34, z: -0.24, len: 6.2, sway: 0.35, r: 0.075 },
+      { x: 0.0, z: 0.0, len: 5.6, sway: 0.45, r: 0.075 },
+      { x: 0.4, z: 0.2, len: 4.3, sway: -0.5, r: 0.062 },
+      { x: -0.36, z: -0.22, len: 6.3, sway: 0.36, r: 0.066 },
     ];
     for (var i = 0; i < strands.length; i++) {
       var s = strands[i];
-      var curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(s.sway * 0.35, -s.len * 0.32, s.z * 0.4),
-        new THREE.Vector3(s.sway * 0.95, -s.len * 0.64, s.z * 0.9),
-        new THREE.Vector3(s.sway * 0.65, -s.len, s.z * 1.3),
-      ]);
-      var tube = new THREE.TubeGeometry(curve, 8, s.r, 3, false);
+      var tube = sweepGeo([
+        new THREE.Vector3(s.x, 0.1, s.z),
+        new THREE.Vector3(s.x + s.sway * 0.3, -s.len * 0.34, s.z * 0.5),
+        new THREE.Vector3(s.x + s.sway * 0.85, -s.len * 0.68, s.z),
+        new THREE.Vector3(s.x + s.sway * 0.6, -s.len, s.z * 0.7),
+      ], 6, 4, function (t) { return s.r * (1 - t * 0.6); });
       (function (len) {
         paintGeometry(tube, function (x, y, z, c) {
           var t = clamp((y + len) / len, 0, 1); // 0 tip, 1 top
-          c.copy(EARTH_LIGHT).lerp(EARTH_MID, t * 0.8).lerp(EARTH_DARK, t * t * 0.5);
-          c.lerp(EARTH_MAUVE, 0.12);
-          c.multiplyScalar(0.9 + 0.1 * Math.sin(y * 3 + x));
+          c.copy(EARTH_LIGHT).lerp(EARTH_MID, t * 0.75).lerp(EARTH_DARK, t * t * 0.55);
+          c.lerp(EARTH_MAUVE, 0.1);
+          c.multiplyScalar(0.88 + 0.12 * Math.sin(y * 3 + x));
         });
       })(s.len);
       geos.push(tube);
-      tips.push(new THREE.Vector3(s.sway * 0.65, -s.len, s.z * 1.3));
+      // small lantern bulb at each tendril tip
+      var bulb = new THREE.SphereGeometry(0.11, 6, 5);
+      bulb.scale(1, 1.5, 1);
+      bulb.translate(s.x + s.sway * 0.6, -s.len - 0.1, s.z * 0.7);
+      paintGeometry(bulb, function (x, y, z, c) { c.copy(EARTH_LIGHT).lerp(EARTH_OLIVE, 0.4); });
+      geos.push(bulb);
+      tips.push(new THREE.Vector3(s.x + s.sway * 0.6, -s.len - 0.2, s.z * 0.7));
     }
     return { geo: mergeGeoms(geos), anchors: [tips[0], tips[2]] };
   }
 
-  // ---------- Set piece 5: floating jellyfish-like creatures ----------
+  // ---------- Set piece 5: lantern jellies (ribbed bell + inner organ) ----------
   function buildJellyBell() {
+    var geos = [];
+    // Bell: domed lantern silhouette with scalloped lobes, painted warm crown
+    // and deep teal rim stripes.
     var profile = [
-      new THREE.Vector2(0.0, 0.62),
-      new THREE.Vector2(0.16, 0.58),
-      new THREE.Vector2(0.36, 0.38),
-      new THREE.Vector2(0.5, 0.1),
-      new THREE.Vector2(0.46, -0.06),
-      new THREE.Vector2(0.24, -0.16),
+      new THREE.Vector2(0.0, 0.66),
+      new THREE.Vector2(0.15, 0.63),
+      new THREE.Vector2(0.34, 0.5),
+      new THREE.Vector2(0.5, 0.28),
+      new THREE.Vector2(0.56, 0.08),
+      new THREE.Vector2(0.52, -0.06),
+      new THREE.Vector2(0.34, -0.13),
+      new THREE.Vector2(0.12, -0.12),
     ];
-    var geo = new THREE.LatheGeometry(profile, 10);
-    paintGeometry(geo, function (x, y, z, c) {
-      var t = clamp((y + 0.16) / 0.78, 0, 1);
-      var stripes = 0.85 + 0.15 * Math.sin(Math.atan2(z, x) * 7.0);
-      c.copy(GLOW_LOW).lerp(GLOW_HIGH, t * 0.92);
-      c.multiplyScalar(stripes);
+    var bell = new THREE.LatheGeometry(profile, 12);
+    var bp = bell.getAttribute("position");
+    for (var i = 0; i < bp.count; i++) {
+      var x = bp.getX(i), y = bp.getY(i), z = bp.getZ(i);
+      var ang = Math.atan2(z, x);
+      var rad = Math.sqrt(x * x + z * z);
+      var lob = 1 + 0.14 * Math.cos(ang * 6.0) * clamp((0.4 - y) * 2.0, 0, 1);
+      bp.setXYZ(i, x * lob, y + 0.04 * Math.cos(ang * 6.0) * clamp((0.4 - y) * 2.0, 0, 1), z * lob);
+    }
+    bell.computeVertexNormals();
+    var crownCol = new THREE.Color(0xd9a17c);
+    var midCol = new THREE.Color(0x2f7a74);
+    var rimCol = new THREE.Color(0xbfe8da);
+    paintGeometry(bell, function (x, y, z, c) {
+      var ang = Math.atan2(z, x);
+      var t = clamp((y + 0.13) / 0.79, 0, 1);
+      c.copy(rimCol).lerp(midCol, smoothstep(0.05, 0.5, t)).lerp(crownCol, smoothstep(0.55, 0.95, t) * 0.9);
+      c.multiplyScalar(0.82 + 0.18 * Math.cos(ang * 6.0) * 0.5 + 0.09);
     });
-    return geo;
+    geos.push(bell);
+    // Inner organ: a bright teardrop visible through the translucent bell.
+    var organ = new THREE.LatheGeometry([
+      new THREE.Vector2(0.0, 0.44),
+      new THREE.Vector2(0.1, 0.38),
+      new THREE.Vector2(0.19, 0.2),
+      new THREE.Vector2(0.16, 0.02),
+      new THREE.Vector2(0.07, -0.08),
+      new THREE.Vector2(0.0, -0.1),
+    ], 7);
+    paintGeometry(organ, function (x, y, z, c) {
+      var t = clamp((y + 0.1) / 0.56, 0, 1);
+      c.copy(new THREE.Color(0xf2c08e)).lerp(new THREE.Color(0xfff1cf), t * 0.7);
+    });
+    geos.push(organ);
+    return mergeGeoms(geos);
   }
 
   function buildJellyTendrils() {
     var geos = [];
     var tips = [];
-    for (var i = 0; i < 5; i++) {
-      var a = (i / 5) * Math.PI * 2 + 0.4;
-      var r = 0.28 + 0.08 * Math.sin(i * 2.3);
-      var x = Math.cos(a) * r;
-      var z = Math.sin(a) * r;
-      var len = 1.35 + 0.65 * Math.sin(i * 1.7 + 1.0);
-      var curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(x, -0.1, z),
-        new THREE.Vector3(x * 1.25, -len * 0.35, z * 1.25),
-        new THREE.Vector3(x * 1.1 + 0.08 * Math.sin(i), -len * 0.7, z * 1.1),
-        new THREE.Vector3(x * 1.5, -len, z * 1.5),
-      ]);
-      var tube = new THREE.TubeGeometry(curve, 6, 0.025, 3, false);
-      (function (l, seed) {
-        paintGeometry(tube, function (px, py, pz, c) {
-          var t = clamp((py + l) / (l - 0.1), 0, 1); // 0 tip, 1 top
-          c.copy(GLOW_HIGH).lerp(GLOW_LOW, t * 0.9);
-          c.multiplyScalar(0.85 + 0.15 * Math.sin(py * 4 + seed));
-        });
-      })(len, i);
-      geos.push(tube);
-      tips.push(new THREE.Vector3(x * 1.5, -len, z * 1.5));
+    // Four ribbon tentacles + three shorter frilly oral arms.
+    var strands = [
+      { a: 0.4, r: 0.3, len: 1.7, w: 0.07 },
+      { a: 1.5, r: 0.34, len: 2.1, w: 0.075 },
+      { a: 2.6, r: 0.3, len: 1.55, w: 0.065 },
+      { a: 3.7, r: 0.33, len: 2.0, w: 0.075 },
+      { a: 4.8, r: 0.28, len: 1.6, w: 0.065 },
+      { a: 5.8, r: 0.32, len: 1.85, w: 0.07 },
+    ];
+    var topCol = new THREE.Color(0x3f8074);
+    var tipCol = new THREE.Color(0xe9d6a8);
+    for (var i = 0; i < strands.length; i++) {
+      var s = strands[i];
+      var x = Math.cos(s.a) * s.r;
+      var z = Math.sin(s.a) * s.r;
+      var rows = 5;
+      var pos = [];
+      var col = [];
+      var idx = [];
+      var c = new THREE.Color();
+      var px = -Math.sin(s.a), pz = Math.cos(s.a);
+      for (var r = 0; r < rows; r++) {
+        var t = r / (rows - 1);
+        var y = -0.08 - t * s.len;
+        var wave = Math.sin(t * 5.2 + s.a * 2.0) * 0.18 * t;
+        var cx = x + Math.cos(s.a) * t * 0.22 + px * wave;
+        var cz = z + Math.sin(s.a) * t * 0.22 + pz * wave;
+        var w = s.w * (1 - t * 0.72) * (0.8 + 0.25 * Math.sin(t * 9 + i));
+        for (var k = 0; k < 2; k++) {
+          var sg = k === 0 ? -1 : 1;
+          pos.push(cx + px * w * sg, y, cz + pz * w * sg);
+          c.copy(topCol).lerp(tipCol, t * 0.9);
+          if (k === 0) c.multiplyScalar(0.84);
+          col.push(c.r, c.g, c.b);
+        }
+      }
+      for (var rr = 0; rr < rows - 1; rr++) {
+        var a0 = rr * 2;
+        idx.push(a0, a0 + 2, a0 + 1, a0 + 1, a0 + 2, a0 + 3);
+      }
+      var g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      geos.push(g);
+      if (i === 1 || i === 3) tips.push(new THREE.Vector3(x + Math.cos(s.a) * 0.3, -0.1 - s.len, z + Math.sin(s.a) * 0.3));
     }
-    return { geo: mergeGeoms(geos), anchors: [tips[0], tips[2]] };
+    return { geo: mergeGeoms(geos), anchors: tips };
   }
 
-  // ---------- Ground cover: grass tufts, fern rosettes, mossy boulders ----------
+  // ---------- Ground cover: grass cards, ferns, mossy boulder clusters ----------
   function buildTuftGeometry() {
-    var blades = [];
-    var specs = [
-      [-0.08, 0, 0.44, 0.26], [0.07, 0.04, 0.58, -0.22],
-      [0.0, -0.07, 0.38, -0.05], [0.15, -0.02, 0.3, 0.36],
-    ];
-    for (var i = 0; i < specs.length; i++) {
-      var sp = specs[i];
-      var g = new THREE.ConeGeometry(0.062, sp[2], 4);
-      g.translate(sp[0], sp[2] * 0.5, sp[1]);
-      g.rotateZ(sp[3]);
-      (function (h, seed) {
-        paintGeometry(g, function (x, y, z, c) {
-          var t = clamp(y / h, 0, 1);
-          c.copy(EARTH_DARK).lerp(EARTH_MID, t * 0.8).lerp(FERN_TIP, t * t * 0.3);
-          c.offsetHSL(0, 0, 0.02 * Math.sin(seed * 3.1));
-        });
-      })(sp[2], i);
-      blades.push(g);
-    }
-    return mergeGeoms(blades);
+    var geos = [];
+    cards.add(geos, {
+      name: "grass", x: 0, y: -0.04, z: 0, w: 1.0, h: 0.68,
+      yaw: 0.25, lean: 0.04, bend: 0.12, rows: 2, shadeBase: 0.6, shadeTip: 0.96,
+    });
+    cards.add(geos, {
+      name: "grass", x: 0, y: -0.04, z: 0, w: 0.9, h: 0.6,
+      yaw: 0.25 + Math.PI * 0.5, lean: -0.04, bend: 0.1, rows: 2, shadeBase: 0.54, shadeTip: 0.92, flip: true,
+    });
+    cards.add(geos, {
+      name: "rosette", x: 0.04, y: -0.05, z: -0.03, w: 0.82, h: 0.46,
+      yaw: 1.3, lean: 0.03, bend: 0.08, rows: 2, shadeBase: 0.56, shadeTip: 0.94,
+    });
+    return mergeGeoms(geos);
   }
 
   function buildFernGeometry() {
-    var positions = [], cols = [], indices = [];
-    var c = new THREE.Color();
-    var fronds = 6, rows = 6, across = 3;
+    var geos = [];
+    // Five arching 3D fronds with a raised centre ridge, serrated width.
+    var fronds = 5, rows = 5, across = 3;
     for (var f = 0; f < fronds; f++) {
-      var a = (f / fronds) * Math.PI * 2 + 0.35;
+      var a = (f / fronds) * TAU + 0.35;
       var dx = Math.cos(a), dz = Math.sin(a);
       var px = -dz, pz = dx;
-      var base = positions.length / 3;
+      var spread = 0.95 + 0.16 * Math.sin(f * 1.9);
+      var positions = [], cols = [], indices = [];
+      var c = new THREE.Color();
       for (var r = 0; r < rows; r++) {
         var t = r / (rows - 1);
-        var rad = 0.86 * t;
-        var h = 0.16 + 0.7 * Math.sin(t * Math.PI * 0.9) - 0.28 * t * t;
-        var w = 0.25 * Math.sin(Math.PI * Math.min(1, t * 1.12)) + 0.02;
+        var rad = spread * t;
+        var h = 0.18 + 0.86 * Math.sin(t * Math.PI * 0.86) - 0.3 * t * t;
+        var w = (0.3 * Math.sin(Math.PI * Math.min(1, t * 1.1)) + 0.025) * (0.72 + 0.28 * Math.abs(Math.sin(t * 11 + f)));
         for (var k = 0; k < across; k++) {
           var v = k - 1;
           positions.push(
             dx * rad + px * w * v,
-            h + 0.05 * (1 - Math.abs(v)) * Math.sin(t * Math.PI),
+            h + 0.08 * (1 - Math.abs(v)) * Math.sin(t * Math.PI),
             dz * rad + pz * w * v
           );
-          c.copy(EARTH_DARK).lerp(EARTH_MID, 0.25 + t * 0.55).lerp(FERN_TIP, t * t * 0.7);
-          if (k === 1) c.lerp(GILL_CREAM, 0.18);
-          else c.multiplyScalar(0.84);
+          c.copy(EARTH_DARK).lerp(EARTH_MID, 0.25 + t * 0.55).lerp(FERN_TIP, t * t * 0.72);
+          if (k === 1) c.lerp(GILL_CREAM, 0.2);
+          else c.multiplyScalar(0.8);
           cols.push(c.r, c.g, c.b);
         }
       }
       for (var rr = 0; rr < rows - 1; rr++) {
         for (var cc = 0; cc < across - 1; cc++) {
-          var q = base + rr * across + cc;
+          var q = rr * across + cc;
           var d = q + across;
           indices.push(q, q + 1, d, q + 1, d + 1, d);
         }
       }
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      geos.push(geo);
     }
-    var geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    return geo;
+    // Painted frond cards layered on top for botanical detail.
+    cards.add(geos, {
+      name: "fern", x: 0, y: 0, z: 0, w: 1.7, h: 1.2, yaw: 0.5, lean: 0.3, bend: 0.55,
+      rows: 3, shadeBase: 0.58, shadeTip: 0.96,
+    });
+    cards.add(geos, {
+      name: "fern", x: 0, y: 0, z: 0, w: 1.6, h: 1.15, yaw: 0.5 + Math.PI * 0.5, lean: 0.3, bend: 0.55,
+      rows: 3, shadeBase: 0.52, shadeTip: 0.92, flip: true,
+    });
+    return mergeGeoms(geos);
   }
 
   function buildRockGeometry() {
-    var g = new THREE.DodecahedronGeometry(0.62, 0);
-    var pos = g.getAttribute("position");
-    for (var i = 0; i < pos.count; i++) {
-      var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      var j = 1 + 0.13 * Math.sin(x * 5.1 + z * 3.7) + 0.09 * Math.sin(y * 6.3 + x * 2.1);
-      pos.setXYZ(i, x * j, y * j * 0.68 + 0.2, z * j);
+    var geos = [];
+    var defs = [
+      { x: 0, y: 0, z: 0, s: 1.0, sy: 0.68, seed: 1.0 },
+      { x: 0.62, y: -0.05, z: 0.3, s: 0.52, sy: 0.6, seed: 2.7 },
+      { x: -0.5, y: -0.02, z: -0.28, s: 0.42, sy: 0.62, seed: 4.1 },
+    ];
+    for (var d = 0; d < defs.length; d++) {
+      var D = defs[d];
+      var g = new THREE.DodecahedronGeometry(0.62 * D.s, 0);
+      var pos = g.getAttribute("position");
+      for (var i = 0; i < pos.count; i++) {
+        var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        var j = 1 + 0.13 * Math.sin(x * 5.1 + z * 3.7 + D.seed) + 0.09 * Math.sin(y * 6.3 + x * 2.1 + D.seed);
+        pos.setXYZ(i, x * j + D.x, y * j * D.sy + 0.2 * D.s + D.y, z * j + D.z);
+      }
+      (function (seed) {
+        paintGeometry(g, function (x, y, z, c) {
+          var m = clamp((y - 0.2 - 0.2 * 0) / 0.42, 0, 1);
+          var rock = clamp((y + 0.2) / 0.72, 0, 1);
+          c.copy(ROCK_DARK).lerp(ROCK_LIGHT, rock);
+          // Pale lichen patches and moss caps on the upper faces.
+          c.lerp(MOSS_TOP, m * m * 0.88);
+          c.lerp(new THREE.Color(0xc8c0b4), clamp(Math.sin(x * 6.0 + z * 5.0 + seed) * 0.5, 0, 1) * 0.3 * (1 - m));
+        });
+      })(D.seed);
+      g.computeVertexNormals();
+      geos.push(g);
     }
-    paintGeometry(g, function (x, y, z, c) {
-      var m = clamp((y - 0.18) / 0.5, 0, 1);
-      var rock = clamp((y + 0.25) / 0.8, 0, 1);
-      c.copy(ROCK_DARK).lerp(ROCK_LIGHT, rock);
-      c.lerp(MOSS_TOP, m * m * 0.85);
-    });
-    g.computeVertexNormals();
-    return g;
+    return mergeGeoms(geos);
   }
 
   // ---------- Build shared geometries once ----------
@@ -994,13 +1275,14 @@ export function createEcosystem(THREE, config) {
   // LD-017 regional species mix: multipliers per region (moss / crystal /
   // autumn / wetland), blended smoothly by world.regionSpeciesWeight().
   var REGION_W = {
-    fan: { moss: 1.1, crystal: 0.5, autumn: 1.35, wetland: 0.9 },
-    mushroom: { moss: 1.1, crystal: 0.5, autumn: 0.9, wetland: 1.5 },
-    jelly: { moss: 0.8, crystal: 1.1, autumn: 0.7, wetland: 1.4 },
-    glow: { moss: 0.9, crystal: 1.0, autumn: 0.8, wetland: 1.5 },
-    tuft: { moss: 1.35, crystal: 0.6, autumn: 1.0, wetland: 1.0 },
-    fern: { moss: 1.4, crystal: 0.4, autumn: 1.2, wetland: 0.9 },
-    rock: { moss: 0.8, crystal: 1.5, autumn: 0.7, wetland: 0.7 },
+    fan: { moss: 1.1, crystal: 0.45, autumn: 1.3, wetland: 0.9 },
+    mushroom: { moss: 1.1, crystal: 0.45, autumn: 1.15, wetland: 1.45 },
+    jelly: { moss: 0.75, crystal: 1.05, autumn: 0.65, wetland: 1.55 },
+    glow: { moss: 0.95, crystal: 0.85, autumn: 0.85, wetland: 1.5 },
+    tuft: { moss: 1.35, crystal: 0.65, autumn: 1.05, wetland: 1.1 },
+    fern: { moss: 1.5, crystal: 0.3, autumn: 1.2, wetland: 1.05 },
+    rock: { moss: 0.8, crystal: 1.6, autumn: 0.7, wetland: 0.7 },
+    arch: { moss: 1.2, crystal: 1.0, autumn: 0.9, wetland: 1.1 },
   };
 
   function regionMul(z, table) {
@@ -1021,17 +1303,33 @@ export function createEcosystem(THREE, config) {
   // recreates the same grove, and reset() restores the opening layout.
   // LD-019 density budget: fewer simultaneous instances, hero props carry the
   // silhouette and small ground cover is thinned out.
-  var FAN_A_CAP = 34;
-  var FAN_B_CAP = 28;
-  var MUSHROOM_CAP = 96;
-  var ROOT_CAP = 16;
-  var VINE_CAP = 32;
-  var TUFT_CAP = 150;
-  var FERN_CAP = 64;
-  var ROCK_CAP = 96;
+  // Judge overhaul budgets: denser micro-ecology (painted cards are cheap),
+  // rarer high root gates, quieter glow.
+  var FAN_A_CAP = 26;
+  var FAN_B_CAP = 22;
+  var MUSHROOM_CAP = 84;
+  var ROOT_CAP = 5;
+  var VINE_CAP = 38;
+  var TUFT_CAP = 520;
+  var FERN_CAP = 220;
+  var ROCK_CAP = 180;
   var JELLY_CAP = 20;
-  var GLOW_CAP = 460;
+  var GLOW_CAP = 320;
   var SPORE_CAP = 140;
+
+  // Largest footprints are placed first inside a cell so groundcover mats fill
+  // the gaps between trees, fans and hero flora instead of blocking them.
+  var floraPlacementOrder = (function () {
+    var list = flora.species.filter(function (sp) {
+      return sp.batch && sp.kind !== "drift" && sp.kind !== "epiphyte" && sp.kind !== "overhead";
+    });
+    list.sort(function (a, b) {
+      var sa = a.spacing || 0.8, sb = b.spacing || 0.8;
+      if (sb !== sa) return sb - sa;
+      return (a.salt || 0) - (b.salt || 0);
+    });
+    return list;
+  })();
 
   var cells = new Map();
   var activeCells = [];
@@ -1079,7 +1377,7 @@ export function createEcosystem(THREE, config) {
       x: pos.x,
       y: terrainHeight(pos.x, pos.z) - 0.3,
       wz: pos.z,
-      scale: (1.35 + rng() * 2.05) * scaleMul,
+      scale: (1.0 + rng() * 1.25) * scaleMul,
       rotY: rng() * TAU,
       rotZ: (rng() - 0.5) * 0.2,
       phase: rng() * TAU,
@@ -1236,39 +1534,41 @@ export function createEcosystem(THREE, config) {
     }
 
     // Giant fans: sheltered glade edges and ridge foots, off the flight lane.
-    // Fewer, bigger hero plants (LD-019).
+    // Painted-card fans are cheap, so keep a few more mid-size ones alive.
     rng = world.rngFor(cx, cz, 101);
-    if (rng() < 0.6 * regionMul(midZ, REGION_W.fan)) {
-      var pos = tryPlace(rng, plantRule(2.2, 0.5, 11.0, 3.5), 2.6, 10);
-      if (pos) cell.fanA.push(makeFanDesc(pos, rng, 1.0, fanAData));
+    if (rng() < 0.56 * regionMul(midZ, REGION_W.fan)) {
+      var pos = tryPlace(rng, plantRule(2.6, 0.55, 11.0, 5.0), 2.4, 10);
+      if (pos) cell.fanA.push(makeFanDesc(pos, rng, 0.86, fanAData));
     }
     rng = world.rngFor(cx, cz, 102);
-    if (rng() < 0.45 * regionMul(midZ, REGION_W.fan)) {
-      pos = tryPlace(rng, plantRule(2.2, 0.5, 11.0, 3.5), 2.6, 10);
-      if (pos) cell.fanB.push(makeFanDesc(pos, rng, 1.12, fanBData));
+    if (rng() < 0.46 * regionMul(midZ, REGION_W.fan)) {
+      pos = tryPlace(rng, plantRule(2.6, 0.55, 11.0, 5.0), 2.4, 10);
+      if (pos) cell.fanB.push(makeFanDesc(pos, rng, 0.94, fanBData));
     }
 
     // Mushroom clusters grow in small glades near the river.
     rng = world.rngFor(cx, cz, 103);
-    for (var mi = 0; mi < 2; mi++) {
-      if (rng() < 0.55 * regionMul(midZ, REGION_W.mushroom)) {
-        pos = tryPlace(rng, plantRule(1.8, 0.5, 8.5, 2.6), 1.6, 4);
+    for (var mi = 0; mi < 3; mi++) {
+      if (rng() < 0.66 * regionMul(midZ, REGION_W.mushroom)) {
+        pos = tryPlace(rng, plantRule(1.8, 0.5, 8.5, 2.6), 1.5, 4);
         if (pos) cell.mushrooms.push(makeMushroomDesc(pos, rng));
       }
     }
 
-    // Ribbed root arches span the valley at deterministic z cells; vines hang
-    // from the arch itself so nothing floats in mid-air.
+    // High twin-rib root gates: rare, slimmer, and rooted on the canyon
+    // shoulders so they arch high over the lane (apex ~26u) and never cross the
+    // camera path. Vines hang from the upper ribs, well above the flight band.
     rng = world.rngFor(cx, cz, 104);
     var centerAtMid = canyonCenter(midZ);
     var holdsCenter = centerAtMid >= cx * CELL_SIZE && centerAtMid < (cx + 1) * CELL_SIZE;
-    if (holdsCenter && rng() < 0.62) {
+    if (holdsCenter && rng() < 0.3 * regionMul(midZ, REGION_W.arch)) {
       var az = (cz + 0.15 + rng() * 0.7) * CELL_SIZE;
       var ax0 = canyonCenter(az) + (rng() - 0.5) * 1.6;
-      if (clearOfSpawn(ax0, az) && Math.abs(az - SPAWN_Z) > 34 && !tooClose(ax0, az, 3.5)) {
+      var archClear = !exclude || (!exclude(ax0, az) && !exclude(ax0 - 11, az) && !exclude(ax0 + 11, az) && !exclude(ax0 - 15, az) && !exclude(ax0 + 15, az));
+      if (archClear && clearOfSpawn(ax0, az) && Math.abs(az - SPAWN_Z) > 70 && !tooClose(ax0, az, 3.5)) {
         placed.push({ x: ax0, z: az, r: 3.5 });
         var arot = Math.atan((canyonCenter(az + 1) - canyonCenter(az - 1)) * 0.5);
-        var ascale = 0.95 + rng() * 0.3;
+        var ascale = 0.95 + rng() * 0.25;
         var ar = {
           x: ax0,
           y: terrainHeight(ax0, az),
@@ -1285,7 +1585,7 @@ export function createEcosystem(THREE, config) {
         for (var vi = 0; vi < vineIdx.length; vi++) {
           var anchor = archData.anchors[vineIdx[vi]];
           if (!anchor) continue;
-          var vs = 0.75 + rng() * 0.35;
+          var vs = 0.8 + rng() * 0.35;
           var lax = anchor.x * ascale, lay = anchor.y * ascale, laz = anchor.z * ascale;
           var cosA = Math.cos(arot), sinA = Math.sin(arot);
           cell.vines.push({
@@ -1304,20 +1604,20 @@ export function createEcosystem(THREE, config) {
       }
     }
 
-    // Floating sky jellies over the corridor.
+    // Floating lantern jellies over the corridor (more in the wetlands).
     rng = world.rngFor(cx, cz, 105);
     for (var ji = 0; ji < 2; ji++) {
-      if (rng() < 0.18 * regionMul(midZ, REGION_W.jelly)) {
+      if (rng() < 0.24 * regionMul(midZ, REGION_W.jelly)) {
         var jp = sample(rng);
         var jdx = Math.abs(jp.x - canyonCenter(jp.z));
-        if (jdx <= corridorHalf(jp.z) + 4 && clearOfSpawn(jp.x, jp.z)) {
-          var jy = terrainHeight(jp.x, jp.z) + 4.5 + rng() * 6.0;
+        if (jdx <= corridorHalf(jp.z) + 5 && clearOfSpawn(jp.x, jp.z)) {
+          var jy = terrainHeight(jp.x, jp.z) + 5.5 + rng() * 6.0;
           cell.jellies.push({
             x: jp.x,
             wz: jp.z,
             baseY: jy,
             y: jy,
-            scale: 0.8 + rng() * 0.6,
+            scale: 0.9 + rng() * 0.7,
             phase: rng() * TAU,
             role: rng() < 0.6 ? 0 : 1,
             biome: world.biomeAt(jp.x, jp.z),
@@ -1327,10 +1627,10 @@ export function createEcosystem(THREE, config) {
       }
     }
 
-    // Overhead drifting glow blooms.
+    // Sparse drifting glow motes (tiny, no giant white blooms).
     rng = world.rngFor(cx, cz, 106);
-    for (var gi = 0; gi < 2; gi++) {
-      if (rng() < 0.35 * regionMul(midZ, REGION_W.glow)) {
+    for (var gi = 0; gi < 1; gi++) {
+      if (rng() < 0.22 * regionMul(midZ, REGION_W.glow)) {
         var gp = sample(rng);
         var gdx = Math.abs(gp.x - canyonCenter(gp.z));
         if (gdx <= corridorHalf(gp.z) + 6 && clearOfSpawn(gp.x, gp.z)) {
@@ -1347,39 +1647,38 @@ export function createEcosystem(THREE, config) {
       }
     }
 
-    // Ground cover: tufts, ferns and rocks, embedded into the actual terrain.
-    // Thinner and dimmer than the hero flora (LD-019 size hierarchy).
+    // Ground cover: grass-card tufts, ferns and mossy boulder clusters,
+    // embedded into the actual terrain. Dense layered carpet.
     rng = world.rngFor(cx, cz, 107);
-    for (var ti = 0; ti < 7; ti++) {
-      if (rng() < 0.7 * regionMul(midZ, REGION_W.tuft)) {
-        pos = tryPlace(rng, plantRule(0.6, 0.9, 14.0, 0), 0.55, 3);
+    for (var ti = 0; ti < 26; ti++) {
+      if (rng() < 0.86 * regionMul(midZ, REGION_W.tuft)) {
+        pos = tryPlace(rng, plantRule(0.5, 1.25, 18.0, 0), 0.34, 5);
         if (pos) cell.tufts.push(makeGroundDesc(pos, 0, rng));
       }
     }
     rng = world.rngFor(cx, cz, 108);
-    for (var fi = 0; fi < 2; fi++) {
-      if (rng() < 0.6 * regionMul(midZ, REGION_W.fern)) {
-        pos = tryPlace(rng, plantRule(1.3, 0.6, 10.0, 0), 0.95, 3);
+    for (var fi = 0; fi < 10; fi++) {
+      if (rng() < 0.8 * regionMul(midZ, REGION_W.fern)) {
+        pos = tryPlace(rng, plantRule(1.1, 0.95, 15.0, 0), 0.62, 4);
         if (pos) cell.ferns.push(makeGroundDesc(pos, 1, rng));
       }
     }
     rng = world.rngFor(cx, cz, 109);
-    for (var ri = 0; ri < 3; ri++) {
-      if (rng() < 0.55 * regionMul(midZ, REGION_W.rock)) {
+    for (var ri = 0; ri < 6; ri++) {
+      if (rng() < 0.64 * regionMul(midZ, REGION_W.rock)) {
         pos = tryPlace(rng, function (x, z) {
           if (exclude && exclude(x, z)) return false;
           if (!world.canPlaceGround(x, z, { riverMargin: 0.6, maxSlope: 1.3, maxHeight: 15.0 })) return false;
           return world.biomeAt(x, z) !== "peak";
-        }, 1.0, 3);
+        }, 0.7, 4);
         if (pos) cell.rocks.push(makeGroundDesc(pos, 2, rng));
       }
     }
 
-    // Registry-driven flora: reeds on the banks, trees and lanterns in glades,
-    // crystal rosettes on dry slopes. Placement reads species metadata only.
-    for (var fsi = 0; fsi < flora.species.length; fsi++) {
-      var fsp = flora.species[fsi];
-      if (!fsp.batch || fsp.kind === "drift" || fsp.kind === "epiphyte" || fsp.kind === "overhead") continue;
+    // Registry-driven flora, largest footprints first so groundcover mats fill
+    // the gaps between trees, fans and hero plants.
+    for (var fsi = 0; fsi < floraPlacementOrder.length; fsi++) {
+      var fsp = floraPlacementOrder[fsi];
       if (!cell.flora[fsp.batch]) continue;
       rng = world.rngFor(cx, cz, fsp.salt);
       for (var fn = 0; fn < (fsp.count || 1); fn++) {
@@ -1449,9 +1748,10 @@ export function createEcosystem(THREE, config) {
   var fernMesh = makeInstanced(fernGeo, foliageSwayMat, FERN_CAP);
   var rockMesh = makeInstanced(rockGeo, foliageMat, ROCK_CAP);
 
-  // Ink hull companions (same matrices, written in the update loops).
+  // Ink hull companions (same matrices, written in the update loops). Cap ink
+  // shells are skipped: the shader rim ink carries their contour and the
+  // hand-painted gills keep the caps from reading as flat discs.
   var stemInk = makeInstanced(stemGeo, inkThinMat, MUSHROOM_CAP);
-  var capInk = makeInstanced(capGeo, inkThinMat, MUSHROOM_CAP);
   var rootInk = makeInstanced(archData.geo, inkRootMat, ROOT_CAP);
   // Base rock geometry for the ink shell: shelf fungi are painted detail, not
   // a silhouette that needs an inked hull.
@@ -1505,10 +1805,10 @@ export function createEcosystem(THREE, config) {
   // Per-instance hue variation by biome: the same species reads cooler in the
   // river haze, warmer on dry ridges and a little mauve near peaks.
   var BIOME_TINTS = {
-    river: new THREE.Color(0.84, 1.0, 0.96),
-    glade: new THREE.Color(1.0, 0.99, 0.84),
-    ridge: new THREE.Color(1.0, 0.92, 0.82),
-    peak: new THREE.Color(0.96, 0.87, 0.93),
+    river: new THREE.Color(0.92, 1.08, 1.04),
+    glade: new THREE.Color(1.06, 1.04, 0.9),
+    ridge: new THREE.Color(1.06, 0.97, 0.86),
+    peak: new THREE.Color(1.0, 0.92, 0.98),
   };
 
   function tintProps(mesh, props, salt) {
@@ -1516,7 +1816,7 @@ export function createEcosystem(THREE, config) {
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
       var tint = BIOME_TINTS[p.biome] || BIOME_TINTS.glade;
-      var shade = 0.8 + 0.26 * world.hash01(i, props.length, salt);
+      var shade = 0.88 + 0.26 * world.hash01(i, props.length, salt);
       // Region hue (LD-017): same species reads greener in the moss valley,
       // warmer in the autumn grove, cooler in the crystal highlands.
       var rt = world.regionTintAt ? world.regionTintAt(p.wz, _regionTint) : null;
@@ -1612,8 +1912,16 @@ export function createEcosystem(THREE, config) {
     for (var fr = 0; fr < floraBatchNames.length; fr++) floraProps[floraBatchNames[fr]] = [];
     glowCursor = 0;
 
-    for (var c = 0; c < activeCells.length; c++) {
-      var cell = activeCells[c];
+    // Allocate caps nearest-first so the densest detail sits around the ship.
+    var order = activeCells.slice().sort(function (a, b) {
+      var ax = (a.cx + 0.5) * CELL_SIZE - ship.x, az = (a.cz + 0.5) * CELL_SIZE - ship.z;
+      var bx = (b.cx + 0.5) * CELL_SIZE - ship.x, bz = (b.cz + 0.5) * CELL_SIZE - ship.z;
+      var da = ax * ax + az * az, db = bx * bx + bz * bz;
+      if (da !== db) return da - db;
+      return a.cz - b.cz || a.cx - b.cx;
+    });
+    for (var c = 0; c < order.length; c++) {
+      var cell = order[c];
       var i, p;
 
       // Far cells only contribute halo/spore points: geometry there is fully
@@ -1622,37 +1930,37 @@ export function createEcosystem(THREE, config) {
       for (i = 0; i < cell.fanA.length; i++) {
         if (fanAProps.length >= capLimit(FAN_A_CAP)) break;
         p = cell.fanA[i];
-        allocGlowSlots(p, p.role, [0.9, 1.4, 1.9]);
+        allocGlowSlots(p, p.role, [0.55, 0.8, 1.0]);
         fanAProps.push(p);
       }
       for (i = 0; i < cell.fanB.length; i++) {
         if (fanBProps.length >= capLimit(FAN_B_CAP)) break;
         p = cell.fanB[i];
-        allocGlowSlots(p, p.role, [1.1, 1.6, 2.1]);
+        allocGlowSlots(p, p.role, [0.6, 0.85, 1.05]);
         fanBProps.push(p);
       }
       for (i = 0; i < cell.mushrooms.length; i++) {
         if (mushroomProps.length >= capLimit(MUSHROOM_CAP)) break;
         p = cell.mushrooms[i];
-        allocGlowSlots(p, p.role, [1.0, 1.2, 1.4]);
+        allocGlowSlots(p, p.role, [0.55, 0.68, 0.78]);
         mushroomProps.push(p);
       }
       for (i = 0; i < cell.roots.length; i++) {
         if (rootProps.length >= capLimit(ROOT_CAP)) break;
         p = cell.roots[i];
-        allocGlowSlots(p, [p.role, 1, p.role, 1], [1.6, 1.9, 2.2, 2.5]);
+        allocGlowSlots(p, [p.role, 1, 1, p.role], [0.66, 0.8, 0.8, 0.66]);
         rootProps.push(p);
       }
       for (i = 0; i < cell.vines.length; i++) {
         if (vineProps.length >= capLimit(VINE_CAP)) break;
         p = cell.vines[i];
-        allocGlowSlots(p, p.role, [1.2, 1.6]);
+        allocGlowSlots(p, p.role, [0.62, 0.8]);
         vineProps.push(p);
       }
       for (i = 0; i < cell.jellies.length; i++) {
         if (jellyProps.length >= capLimit(JELLY_CAP)) break;
         p = cell.jellies[i];
-        allocGlowSlots(p, [1, p.role], [1.8, 0.9]);
+        allocGlowSlots(p, [1, p.role], [0.92, 0.46]);
         jellyProps.push(p);
       }
       }
@@ -1661,7 +1969,7 @@ export function createEcosystem(THREE, config) {
         if (glowCursor >= capLimit(GLOW_CAP)) break;
         p.glowIndex = glowCursor;
         glowRoles[glowCursor] = p.role;
-        glowSizes[glowCursor] = 2.6 + 0.8 * Math.sin(p.phase * 1.7);
+        glowSizes[glowCursor] = 1.15 + 0.35 * Math.sin(p.phase * 1.7);
         glowPhases[glowCursor] = p.phase;
         glowCursor++;
         freeGlows.push(p);
@@ -1834,14 +2142,13 @@ export function createEcosystem(THREE, config) {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
-  function updateMushrooms(stem, cap, stemInkM, capInkM, props, time) {
+  function updateMushrooms(stem, cap, stemInkM, props, time) {
     stem.count = props.length;
     cap.count = props.length;
     stemInkM.count = props.length;
-    capInkM.count = props.length;
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
-      var s = p.scale * (1 + 0.012 * Math.sin(time * 1.1 + p.phase));
+      var s = p.scale * (1 + 0.014 * Math.sin(time * 1.1 + p.phase));
       dummy.position.set(p.x, p.y, p.wz);
       dummy.rotation.set(
         0,
@@ -1853,13 +2160,11 @@ export function createEcosystem(THREE, config) {
       stem.setMatrixAt(i, dummy.matrix);
       cap.setMatrixAt(i, dummy.matrix);
       stemInkM.setMatrixAt(i, dummy.matrix);
-      capInkM.setMatrixAt(i, dummy.matrix);
       writeGlow(p, dummy.matrix);
     }
     stem.instanceMatrix.needsUpdate = true;
     cap.instanceMatrix.needsUpdate = true;
     stemInkM.instanceMatrix.needsUpdate = true;
-    capInkM.instanceMatrix.needsUpdate = true;
   }
 
   function updateRoots(mesh, inkMesh, props, time) {
@@ -1981,15 +2286,18 @@ export function createEcosystem(THREE, config) {
     for (var i = 0; i < props.length; i++) {
       var p = props[i];
       var col = p.role === 0 ? colors.accent : (p.role === 1 ? colors.secondary : colors.orb);
-      var pulse = 0.82 + 0.18 * Math.sin(time * 1.2 + p.phase);
+      var pulse = 0.86 + 0.14 * Math.sin(time * 1.2 + p.phase);
       // Regional hue on glowing flora too (LD-017).
       var rt = world.regionTintAt ? world.regionTintAt(p.wz, _regionTint) : null;
       var rr = rt ? 1 + (rt[0] - 1) * 0.7 : 1;
       var rg = rt ? 1 + (rt[1] - 1) * 0.7 : 1;
       var rb = rt ? 1 + (rt[2] - 1) * 0.7 : 1;
-      arr[i * 3] = col.r * pulse * rr;
-      arr[i * 3 + 1] = col.g * pulse * rg;
-      arr[i * 3 + 2] = col.b * pulse * rb;
+      // Blend the live palette with warm natural paint so glowing flora and
+      // jellies stay part of the gouache world instead of reading as neon.
+      var nat = 0.44;
+      arr[i * 3] = (col.r * (1 - nat) + 0.66 * nat) * pulse * rr;
+      arr[i * 3 + 1] = (col.g * (1 - nat) + 0.56 * nat) * pulse * rg;
+      arr[i * 3 + 2] = (col.b * (1 - nat) + 0.42 * nat) * pulse * rb;
     }
     mesh.instanceColor.needsUpdate = true;
   }
@@ -2038,20 +2346,26 @@ export function createEcosystem(THREE, config) {
     pointPixelRatio.value = dpr;
     fogColor.value.copy(colors.horizon).lerp(colors.orb, 0.34);
 
-    _c.setRGB(1, 1, 1).lerp(colors.accent, 0.045).lerp(colors.secondary, 0.025);
+    _c.setRGB(1, 1, 1).lerp(colors.accent, 0.03).lerp(colors.secondary, 0.02);
     foliageMat.uniforms.uTint.value.copy(_c);
+    // Night / storm ambient from the live horizon colour: daytime palettes
+    // land at (1,1,1); a dimmed night or storm horizon cools and darkens the
+    // whole botanical layer so it never stays day-lit.
+    var hl = colors.horizon.r * 0.32 + colors.horizon.g * 0.56 + colors.horizon.b * 0.12;
+    var dayK = smoothstep(0.5, 0.92, hl / 0.78);
+    gouacheAmbient.value.set(0.46 + 0.54 * dayK, 0.55 + 0.45 * dayK, 0.76 + 0.24 * dayK);
 
     // Palette plumbing for the wind-sway clock as well.
     ecoTime.value = time;
 
-    glowMat.uniforms.uOpacity.value = 0.52 + activity * 0.1;
-    glowMat.uniforms.uSizeScale.value = 0.76 + activity * 0.08;
-    sporeMat.uniforms.uOpacity.value = 0.2 + activity * 0.12;
-    sporeMat.uniforms.uSizeScale.value = 0.6 + activity * 0.15;
+    glowMat.uniforms.uOpacity.value = 0.36 + activity * 0.08;
+    glowMat.uniforms.uSizeScale.value = 0.62 + activity * 0.06;
+    sporeMat.uniforms.uOpacity.value = 0.16 + activity * 0.1;
+    sporeMat.uniforms.uSizeScale.value = 0.5 + activity * 0.12;
 
     updateFanGroup(fanAMesh, fanAProps, time);
     updateFanGroup(fanBMesh, fanBProps, time);
-    updateMushrooms(stemMesh, capMesh, stemInk, capInk, mushroomProps, time);
+    updateMushrooms(stemMesh, capMesh, stemInk, mushroomProps, time);
     updateRoots(rootMesh, rootInk, rootProps, time);
     updateVines(vineMesh, vineProps, time);
     updateJellies(bellMesh, tendrilMesh, jellyProps, time, started, flow);
