@@ -111,3 +111,42 @@ not yet a shipped game beside *Scavengers Reign*.
 Merged and verified on `t3/lumen-drift-judge-improvements`; release bump on
 merge; pushed to `main` for GitHub Pages deployment, then re-scored by the same
 four judges.
+
+## Implementation outcome — v0.41.0 "The Painted Valley"
+
+All four workstreams merged clean together (one conflict, `CAMERA` keys, resolved)
+plus orchestrator wiring for pause/settings, reduced motion, the startup-scaler
+grace window, and bridge underpass collision.
+
+| Workstream | Commits | Highlights |
+|---|---|---|
+| Art/render | `509403a`, `b0521d5` | Palette/atmosphere state, painted sky + storm wall, world-space terrain strata/moss/river, filmic split-tone post with ink edges/grain, tamed glows, scavenger skiff, curated title vista, rewritten art bible |
+| Eco/assets | `8f16b3e`, `0903c51` | Painted botanical card atlas, lit gouache material, rebuilt hero flora + region species + groundcover, grazing herds/jellies/skimmers + sky-ray and mossback megafauna, protected beacons as lantern-trees, pod pavilions, twin-rib bridges, overgrown ruins, organic visitor craft |
+| Gameplay/audio | `c738e88`, `c2dc892` | Reachable lantern chains (2,368/2,368 sampled inside corridor), active-beacon 3-shrine chapters paying +12, single objective source, level trim/zero drift, Hover glide, speed FOV, soft corridor, storm weather/events, adaptive region score + ambience |
+| UX/shell | `1cf52c6` | Cinematic title + Daily/About drawers, field-instrument HUD + labelled currencies, mobile menu, illustrated hangar/plates, pause/settings, focus traps, loading veil, photo FOV slider, fonts |
+| Integration | `333642b`, `b96f4bd` | Pause freeze/resume/restart/quit/replay wiring, reduced-motion/shake/invert-Y/sensitivity hooks, boot scaler warmup, bridge underpass fix, version 0.41.0 |
+
+Verification at merge:
+
+- `bash scripts/build.sh` clean.
+- `scripts/smoke.mjs`: 0 errors, deterministic ecosystem snapshots identical.
+- `scripts/test-meta.mjs` (incl. new `collectFragment` DOM + headless guards),
+  `test-onboarding.mjs`, `test-controls.mjs`, `test-world.mjs`,
+  `test-explore.mjs`: green.
+- `scripts/first-minute.mjs`: desktop + touch green, 0 errors.
+- `scripts/test-gameplay-fixes.mjs`: pure + full Playwright browser green
+  (opening trail after 5 s idle at 60 fps and 20 fps, chapter payout through
+  the real page, storm event drive, audio layers, pointer lock safety).
+- Responsive sweep 1440×900 / 1280×720 / 390×844 / 360×640 / 320×568 /
+  844×390: zero horizontal overflow, CTA visible, pause sheet opens, 0 errors.
+- Pause test: sim freezes while open, settings persist, resume continues,
+  quit returns to title, restart starts a fresh run.
+- Before/after screenshots in `docs/judging/lumen-drift/orch-baseline/` and
+  `docs/judging/lumen-drift/merged-2/` (selected copies under `before/` and
+  `after/`).
+
+Known remaining gaps (honest): the world is still a shaped river corridor
+(not the full 2.3 km open world prototyped in `terrain2.js`), postcards are
+illustrated plates rather than live captures, and real-device mobile/gamepad
+QA is still unverified hardware-wise. Re-judge after deployment for the
+after-score.

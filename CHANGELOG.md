@@ -49,6 +49,7 @@ Four-judge overhaul (baseline combined 3.4/10; reports in
   first-minute desktop + touch green; gameplay-fixes pure + browser green;
   responsive sweep 1440/1280/390/360/320/844x390 zero overflow; before/after
   screenshots under `docs/judging/lumen-drift/`.
+
 ## KAGAMI 6.8.0 — Grounded (2026-12-27)
 
 - **Grounded actors (no more models on roofs)**: per-stage walkable floor
