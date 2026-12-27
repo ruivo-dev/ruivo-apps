@@ -58,7 +58,8 @@ export function createCreatureModels(THREE) {
       colorFn(x, y, z, c, i);
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
       part[i] = typeof partId === "function" ? partId(x, y, z, i) : (partId || 0);
-      flex[i] = typeof flexFn === "function" ? flexFn(x, y, z, i) : (flexFn || 0);
+      var fv = typeof flexFn === "function" ? flexFn(x, y, z, i) : (flexFn || 0);
+      flex[i] = Math.max(0, Math.min(1, Number.isFinite(fv) ? fv : 0));
     }
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
     g.setAttribute("aPart", new THREE.BufferAttribute(part, 1));
@@ -226,9 +227,15 @@ export function createCreatureModels(THREE) {
       idx.push(b, b + 1, c, b + 1, c + 1, c);
       idx.push(b + 1, b + 2, c + 1, b + 2, c + 2, c + 1);
     }
+    var rows = Math.max(1, n - 1);
     var g = makeGeo(pos, idx);
-    return tagGeo(g, opts.colorFn, partId, function (x, y, z, k) {
-      return opts.flexFn ? opts.flexFn(k) : 0;
+    // aFlex is the parameter along the ribbon (0 root .. 1 tip), not the raw
+    // vertex index — the old index value (up to 23) blew up the ray flex
+    // shader into giant polygons.
+    return tagGeo(g, opts.colorFn, partId, function (x, y, z, i) {
+      var row = Math.min(rows, Math.floor(i / 3));
+      var k = row / rows;
+      return opts.flexFn ? clamp(opts.flexFn(k), 0, 1) : 0;
     });
   }
 

@@ -335,8 +335,14 @@ export function createEcosystem(THREE, config) {
     "varying float vCard;",
     "varying vec2 vCardUv;",
     "void main() {",
-    "  vec4 tex = texture2D(uMap, vCardUv);",
-    "  if (tex.a < 0.42) discard;",
+    "  // Only alpha-card geometry samples the botanical atlas. Solid gouache",
+    "  // meshes (roots, trunks, rocks, ribs) use their full painted vertex colour;",
+    "  // sampling the atlas on them produced dotted, semi-discarded arches.",
+    "  vec4 tex = vec4(1.0);",
+    "  if (vCard > 0.5) {",
+    "    tex = texture2D(uMap, vCardUv);",
+    "    if (tex.a < 0.42) discard;",
+    "  }",
     "  vec3 base = vCol * tex.rgb * 1.14;",
     "  vec3 n = normalize(vN);",
     "  if (!gl_FrontFacing && vCard < 0.5) n = -n;",
@@ -372,6 +378,10 @@ export function createEcosystem(THREE, config) {
     "}",
   ].join("\n");
 
+  // Solid gouache variant for geometry-led props (root arches, rocks, stems):
+  // never samples the alpha-card atlas and never discards.
+  var ECO_FRAG_SOLID = ECO_FRAG.replace("if (vCard > 0.5) {", "if (false) {");
+
   // Shared clock for vertex wind sway (updated from update()).
   var ecoTime = { value: 0 };
 
@@ -395,13 +405,14 @@ export function createEcosystem(THREE, config) {
         uSway: { value: o.sway || 0 },
       },
       vertexShader: ECO_VERT,
-      fragmentShader: ECO_FRAG,
+      fragmentShader: o.solid ? ECO_FRAG_SOLID : ECO_FRAG,
       side: THREE.DoubleSide,
       fog: false,
     });
   }
 
   var foliageMat = makeGouacheMaterial({ rimInk: 0.42 });
+  var foliageSolidMat = makeGouacheMaterial({ rimInk: 0.42, solid: true });
 
   // Same gouache, with wind sway in the vertex shader (reeds, canopies).
   var foliageSwayMat = makeGouacheMaterial({ rimInk: 0.42, sway: 0.028 });
@@ -1780,7 +1791,11 @@ export function createEcosystem(THREE, config) {
     rng = world.rngFor(cx, cz, 104);
     var centerAtMid = canyonCenter(midZ);
     var holdsCenter = centerAtMid >= cx * CELL_SIZE && centerAtMid < (cx + 1) * CELL_SIZE;
-    if (holdsCenter && rng() < 0.3 * regionMul(midZ, REGION_W.arch)) {
+    // v0.42.1: overhead root gates retired. Their large dark ribs read as
+    // alien arches, but at flight distance the combined rib/ink/vine assembly
+    // resolved into dotted orbital loops over the ship and dominated the sky.
+    // Keep the valley floor lush and let the authored landmarks carry scale.
+    if (false && holdsCenter && rng() < 0.3 * regionMul(midZ, REGION_W.arch)) {
       var az = (cz + 0.15 + rng() * 0.7) * CELL_SIZE;
       var ax0 = canyonCenter(az) + (rng() - 0.5) * 1.6;
       var archClear = !exclude || (!exclude(ax0, az) && !exclude(ax0 - 11, az) && !exclude(ax0 + 11, az) && !exclude(ax0 - 15, az) && !exclude(ax0 + 15, az));
@@ -1959,13 +1974,13 @@ export function createEcosystem(THREE, config) {
   var fanBMesh = makeInstanced(fanBData.geo, foliageMat, FAN_B_CAP);
   var stemMesh = makeInstanced(stemGeo, foliageMat, MUSHROOM_CAP);
   var capMesh = makeInstanced(capGeo, glowCapMat, MUSHROOM_CAP);
-  var rootMesh = makeInstanced(archData.geo, foliageMat, ROOT_CAP);
+  var rootMesh = makeInstanced(archData.geo, foliageSolidMat, ROOT_CAP);
   var vineMesh = makeInstanced(vineData.geo, foliageMat, VINE_CAP);
   var bellMesh = makeInstanced(bellGeo, jellyMat, JELLY_CAP);
   var tendrilMesh = makeInstanced(jellyTendrilData.geo, tendrilMat, JELLY_CAP);
   var tuftMesh = makeInstanced(tuftGeo, foliageMat, TUFT_CAP);
   var fernMesh = makeInstanced(fernGeo, foliageSwayMat, FERN_CAP);
-  var rockMesh = makeInstanced(rockGeo, foliageMat, ROCK_CAP);
+  var rockMesh = makeInstanced(rockGeo, foliageSolidMat, ROCK_CAP);
   rockMesh.name = "eco:rocks";
   tuftMesh.name = "eco:tufts";
   fernMesh.name = "eco:ferns";

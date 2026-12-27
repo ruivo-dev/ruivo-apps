@@ -111,3 +111,50 @@ Acceptance for the wave:
   peak landmarks have authored silhouettes.
 - Tests: build, smoke, onboarding/controls/meta/world/explore, first-minute, gameplay
   fixes, new model tests (scale constancy + budgets), responsive sanity, screenshots.
+
+## Outcome — v0.42.0
+
+Merged `ld/model-creatures` (`21c5619`), `ld/model-props` (`8fdb4b7`, `78f24c6`),
+and `ld/model-flora` (`784e865`) on top of the audit (`65b8083`).
+
+- **Dinosaur scale bug eliminated:** `updateColossus` no longer scales or culls by
+  distance; the mossback keeps authored scale (≈1.25–1.45) at 5–120u and anchors
+  persist across a ±132u window. `test-models.mjs` asserts 1,950 checks including
+  constant matrix scale across approach, persistent anchors, and species triangle
+  budgets.
+- **Creatures rebuilt** in `creature-models.js`: mossback (lofted body, shoulder
+  hump, jointed legs with toes, sculpted skull/brow/eyes/jaw/mouth/ears/horns,
+  overlapping shell plates, mushroom/vine growths, tail; shader walk/graze/ear/tail
+  rig), grazers (chest/haunch, jointed legs + hooves, muzzle/jaw/eyes/ears, gait and
+  graze rigs, larger bodies), sky ray (8-point elliptical body, closed cambered
+  wings with spar + finger ribs + scalloped membrane, eyes/mouth/gills/cephalic
+  lobes, ribbon tendrils, belly markings; world-anchored approachable circuits), plus
+  upgraded fish and skimmers.
+- **Flora rebuilt:** branched multi-pad parasol canopies with limb scaffold and
+  teardrop lanterns; true wide planar riff-fan tree with 3D ribs/trusses; visible
+  spiral fiddlehead croziers with leaflet fronds; geometry-led groundcover clumps
+  (no slab cards); three sculpted rock variants; 2048px atlas with finer ink and
+  richer gouache passes.
+- **Props rebuilt:** lofted gull-wing scout with camber/thickness, ribs, flaps and
+  feather winglets; recessed central ringed drive + two smaller flared outboard
+  bells; framed teardrop canopy with pilot silhouette; strapped cargo, tarp,
+  lantern, antenna; soft volumetric beacon shaft; more joinery/masonry/railings/
+  cloth/lanterns on pavilion, twin-rib bridge and observatory; authored crag caps
+  on spire/massif landmarks (mesa overlay removed after reading as floating slabs).
+- **Integration fixes found during merge testing:**
+  - `ribbon3` in `creature-models.js` passed raw vertex index as `aFlex` (max 23
+    instead of 0..1), making the ray flex shader blow vertices into screen-filling
+    polygons. Fixed to normalized row parameter (and clamped in `tagGeo`).
+  - Ecosystem gouache shader now uses a solid fragment variant for root/rock
+    meshes instead of atlas alpha testing; overhead root gates were retired because
+    the combined rib/ink/vine assembly read as dotted orbital arcs from the lane.
+  - `1 LIGHTS` chip pluralised to `1 Light`.
+- **QA on merged build:** smoke 0 errors; meta/controls/onboarding/world/explore
+  green; `test-models` 1950/1950; `test-props` green; screenshot sweep + storm/night
+  /mobile verified with zero console errors.
+
+Remaining honest gap to 9.5–10 in model craft: creatures are now real articulated
+models but still stylized-mid-poly rather than hand-drawn close-up art; grazer/ray
+close-ups and animated gag clips should get another art pass, landmarks still sit
+between heightfield and authored rock, and photo mode still needs a free-camera /
+creature focus mode for unframed inspection.

@@ -3,6 +3,55 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Lumen Drift 0.42.0 — Model Overhaul (2026-12-27)
+
+Second judge round (model-quality audit, overall 4.6/10; reports in
+`docs/judging/lumen-drift/models/`), driven by user feedback that the 3D
+models still read as cheap primitives and that the "dinosaurs" shrink when
+approached.
+
+- **Dinosaur shrink bug fixed:** removed the distance-based scale/cull in
+  `updateColossus`; mossbacks keep constant authored scale at every distance
+  and stay active across a persistent ±132u window (no sector pop). Hero
+  scale raised to ~1.25–1.45 for a 18–20u neck height.
+- **Creature rebuild (`creature-models.js` + `fauna.js`):**
+  - Mossback: lofted chest/rump body, shoulder hump, jointed legs with
+    knee/hock/foot pad/toes, 7-ring neck with spine plates/ruff, sculpted
+    skull with brow, eyes, muzzle, hinged jaw + dark mouth, leaf ears, ridged
+    swept horns, overlapping carapace plates, mushroom/vine growths, tail
+    chain; shader rig for walk, graze (head lowers, jaw chews), ear/tail follow.
+  - Grazers: chest/haunch volumes, 3-part jointed legs + hooves, sculpted
+    head/muzzle/jaw/eyes/ears/horns, gait/graze shader rig, larger herds with
+    spacing.
+  - Sky ray: 8-point ring body, closed cambered wings with leading-edge spar,
+    wing-finger ribs + scalloped trailing margin, eyes/mouth/gills/cephalic
+    lobes, 3-wide ribbon tendrils, painted belly markings; world-anchored
+    approachable soaring circuits.
+  - Fish and skimmers rebuilt with eyes/fins/bodies; fixed ribbon `aFlex`
+    index-vs-parameter bug that had blown ray geometry up after launch.
+- **Flora rebuild:** parasol trees as branched three-tier canopies of
+  overlapping scalloped pads with visible limb scaffold and 3D lanterns; wide
+  planar riff-fan trees with 3D ribs and forked stems; visible spiral
+  fiddlehead croziers with leaflet fronds; geometry-led groundcover clumps
+  (no card slabs); 3 sculpted rock families; 2048px painted-card atlas with
+  fine broken ink outlines and richer gouache passes.
+- **Props rebuild:** lofted gull-wing Kite with camber/thickness, ribs, flaps
+  and feather winglets; one recessed central ringed drive + two smaller
+  flared outboard bells with dark throats/petal cowls; framed teardrop canopy
+  with pilot silhouette; strapped crate, tarp, lantern, tether details;
+  volumetric soft beacon sky-beam shader; extra joinery/masonry/railings/
+  banners/lamps on pavilion, twin-rib bridge and observatory; authored crag
+  overlays on spire/massif landmarks (mesa crag disabled after it read as
+  floating slabs).
+- **Integration fixes:** eco gouache shader no longer samples/discards atlas
+  on solid meshes (dedicated solid material for roots/rocks); overhead root
+  gates retired (they were the "dotted sky arcs" reported as wind VFX);
+  pluralised "1 Light" chip.
+- **QA:** new `scripts/test-models.mjs` (1950 checks incl. constant colossus
+  scale across approach, anchors, budgets), `scripts/test-props.mjs`, smoke
+  0 errors, meta/controls/onboarding/world/explore green, before/after
+  screenshots under `docs/judging/lumen-drift/models/`.
+
 ## Lumen Drift 0.41.1 — Re-score pass (2026-12-27)
 
 - Wind VFX rebuilt: 3 narrow silk streaks + fewer motes hugging the river

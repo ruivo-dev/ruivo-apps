@@ -618,8 +618,17 @@ export function createLandmarks(THREE, deps) {
     active = [];
     for (let i = 0; i < kept.length; i++) {
       const lp = kept[i];
+      // The mesa heightfield already reads cleanly; its extra crag shards
+      // appeared as floating slabs above the canyon rim from spawn, so only
+      // spire and massif get authored crag overlays.
+      if (lp.kind === 2) continue;
       const g = buildForLandmark(lp, null);
       const pa = g.attributes.position.array;
+      const apexY = world.terrainHeight(lp.x, lp.z);
+      // Keep the rock shelf as a cap rather than a tall stacked tower.
+      for (let k = 1; k < pa.length; k += 3) {
+        if (pa[k] > apexY) pa[k] = apexY + (pa[k] - apexY) * 0.58;
+      }
       for (let k = 0; k < pa.length; k++) posAll.push(pa[k]);
       const na = g.attributes.normal.array;
       for (let k = 0; k < na.length; k++) norAll.push(na[k]);
