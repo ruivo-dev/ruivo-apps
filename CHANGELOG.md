@@ -3,6 +3,53 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Lumen Drift 0.41.0 — The Painted Valley (2026-12-27)
+
+Four-judge overhaul (baseline combined 3.4/10; reports in
+`docs/judging/lumen-drift/`).
+
+- **Art/render**: rebuilt palette + unified atmosphere (day/night/storm drives
+  sky, terrain, ship, fog and post together); gouache sky with layered cloud
+  decks, fine stars and storm wall; world-space strata, moss shelves, wet
+  banks, deep teal river and inked terrain seams; filmic split-tone post with
+  high bloom threshold, paper grain and ink edge; ship glows tamed, scavenger
+  skiff detail, curated establishing title vista; reduced-motion support.
+- **World/assets**: lit gouache materials and painted botanical card atlas;
+  rebuilt parasol trees, ribbed fans, fiddlehead ferns, reeds and region
+  species (crystal geodes, amber fungus, wetland lilies); dense groundcover,
+  long-neck reed grazers, lantern jellies, skimmer flocks, sky-ray and
+  mossback megafauna; protected beacons as ribbed lantern-trees with sky
+  beams; grounded pod pavilions, twin-rib river spans and overgrown ruins;
+  organic visitor craft.
+- **Gameplay/flight**: reachable river lantern chains (100% inside corridor,
+  straight cruise collects 20+), active-beacon 3-shrine chapters that pay +12
+  once, physical 17u delivery, single objective source; zero-input drift 0,
+  level-flight trim, Hover = altitude hold + drift stop that still glides,
+  speed-driven FOV, soft corridor pushback, 34u ceiling, bridge underpass
+  clearance; storm warning/gust/clear events drive weather, scatter, camera
+  shove and HUD; opening trail works after a 5s wait at 60fps and 20fps.
+- **Audio**: new adaptive procedural director — wind/river/rain/rumble beds,
+  per-region pad chords and sparse pentatonic plucks, speed-tied engine,
+  collect/delivery/payout/gong/visitor cues and storm cues through a
+  compressor/limiter; existing mix/mute controls preserved.
+- **UX/shell**: cinematic field-journal title with Daily/About drawers; new
+  field-instrument HUD with labelled Carried lights vs Lumen, single toast
+  lane styling and type floor; mobile menu sheet and popover fixes (no
+  overflow 320-1440, clean 844x390 landscape); illustrated hangar (ship skins,
+  trails, region postcards, upgrade icons/levels, explicit action buttons,
+  collapsible account/save); pause/settings sheet on Esc with sensitivity,
+  invert Y, reduce motion/flashes, shake, quality and audio; focus-trapped
+  modals, inert background and focus restore; loading veil covers shader
+  compile and the adaptive scaler ignores the 1.8s boot hitch; photo mode FOV
+  slider + mobile gesture hint.
+- **Fixes**: `meta.collectFragment is not a function` (field notes now record
+  and pay), ghost first shrine, bridge ribs teleporting the ship, 414ms boot
+  scaler collapse.
+- **QA**: smoke green; onboarding/controls/meta/world/explore tests green;
+  first-minute desktop + touch green; gameplay-fixes pure + browser green;
+  responsive sweep 1440/1280/390/360/320/844x390 zero overflow; before/after
+  screenshots under `docs/judging/lumen-drift/`.
+
 ## KAGAMI 6.5.0 — Ascent (2026-12-27)
 
 - **P0 fixes**: projectile cull uses FLOOR bounds (top-band shots/casts no

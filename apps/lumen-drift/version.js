@@ -1,8 +1,17 @@
 // Version shown on the intro screen. Bump this (and CHANGELOG.md) whenever a
 // change is deployed to main. Keep the newest entry first.
-export const VERSION = "0.40.0";
+export const VERSION = "0.41.0";
 
 export const CHANGELOG = [
+  {
+    version: "0.41.0",
+    notes: [
+      "Four-judge overhaul: painted gouache valley, rebuilt sky/terrain/post, organic flora, megafauna and grounded shrines",
+      "Functional loop: reachable light chains, active-beacon chapters that pay +12, zero-drift flight with level trim, real storm events",
+      "Adaptive procedural score and ambience, cinematic field-journal title, illustrated field-locker hangar, pause/settings, mobile menu",
+      "Fixes the field-note crash and eliminates mobile overflow; reduced-motion, invert-Y, sensitivity and quality settings persist",
+    ],
+  },
   {
     version: "0.40.0",
     notes: [
