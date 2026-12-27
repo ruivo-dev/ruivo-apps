@@ -119,7 +119,7 @@ function skyFrag(detail) {
       float sd = max(dot(d, sdir), 0.0);
 
       // ---- 2. night veil: stars + milky band ----
-      float starVis = smoothstep(0.30, 0.82, night) * (1.0 - smoothstep(0.25, 0.70, storm));
+      float starVis = smoothstep(0.45, 0.88, night) * (1.0 - smoothstep(0.25, 0.70, storm));
       if (starVis > 0.002) {
         vec3 nd = d;
         vec2 sp = vec2(atan(nd.z, nd.x), asin(clamp(nd.y, -1.0, 1.0)));
@@ -188,7 +188,7 @@ function skyFrag(detail) {
       }
 
       // Moons (night, and faintly at deep twilight).
-      float moonVis = smoothstep(0.25, 0.8, night) * (1.0 - storm * 0.72);
+      float moonVis = smoothstep(0.45, 0.9, night) * (1.0 - storm * 0.72);
       if (moonVis > 0.002) {
         vec3 mdir = normalize(uMoonDir);
         float md = max(dot(d, mdir), 0.0);
@@ -259,7 +259,7 @@ function skyFrag(detail) {
       if (uFlash > 0.001) {
         float dirBoost = 0.45 + 0.55 * smoothstep(0.1, 0.9, dot(d, normalize(uFlashDir)));
         float sheet = (0.35 + 0.65 * clamp(dens * 1.4, 0.0, 1.0)) * dirBoost;
-        col += vec3(0.62, 0.74, 0.94) * uFlash * sheet * 0.85;
+        col += vec3(0.62, 0.74, 0.94) * uFlash * sheet * 0.5;
       }
 
       // ---- 5. horizon haze band ----

@@ -318,7 +318,7 @@ export const TERRAIN_FRAG = `
     col = mix(col, uFogColor, fog);
 
     // sheet lightning briefly lifts the whole slope
-    col += vec3(0.62, 0.74, 0.92) * uFlash * (0.26 + 0.22 * up);
+    col += vec3(0.62, 0.74, 0.92) * uFlash * (0.12 + 0.14 * up);
 
     gl_FragColor = vec4(col, 1.0);
   }

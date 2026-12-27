@@ -51,7 +51,7 @@ export function createWeather({ THREE, scene, camera, quality = "high", params =
   scene.add(rain);
 
   // ---------- rain curtains: a camera-centred shell of falling dashes ----------
-  const curtainGeo = new THREE.CylinderGeometry(24, 34, 46, 28, 1, true);
+  const curtainGeo = new THREE.CylinderGeometry(34, 46, 56, 32, 1, true);
   const curtainMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -262,7 +262,7 @@ export function createWeather({ THREE, scene, camera, quality = "high", params =
     // ---------- curtains ----------
     curtain.visible = now.rain > 0.04;
     if (curtain.visible) {
-      curtain.position.set(cx, cy - 3.5, cz);
+      curtain.position.set(cx, cy - 8.0, cz);
       curtainMat.uniforms.uTime.value = t;
       curtainMat.uniforms.uRain.value = Math.min(1, now.rain * 1.15);
       curtainMat.uniforms.uFlash.value = flash;

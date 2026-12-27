@@ -217,9 +217,11 @@ export function createAtmosphere(THREE) {
     const flash = clamp01(flashIn || 0);
     const th = dayPhase * Math.PI * 2;
     const elev = Math.sin(th);
-    const night = 1 - clamp01((elev + 0.18) / 0.48);
-    const day = clamp01((elev + 0.05) / 0.32);
-    const twi = Math.exp(-Math.pow(elev / 0.24, 2));
+    // Elevation → phase weights. Sunset/sunrise (elev 0) stays a warm dusk
+    // (night ~0.4) instead of snapping to midnight; night completes by elev -0.42.
+    const night = 1 - clamp01((elev + 0.42) / 0.74);
+    const day = clamp01((elev + 0.02) / 0.3);
+    const twi = Math.exp(-Math.pow(elev / 0.22, 2));
 
     // Skip the colour maths when nothing that drives it has changed.
     if (Math.abs(dayPhase - lastPhase) < 1e-5 && Math.abs(storm - lastStorm) < 1e-4
@@ -235,9 +237,11 @@ export function createAtmosphere(THREE) {
     // ---- key light geometry ----
     // Sun rises on the right (+x), arcs high behind the valley at noon and
     // sets on the left (-x); the moon takes over as key at night.
-    const sx = Math.cos(th) * 0.95 - 0.12;
+    // Rises right-front, arcs high behind-left at noon, sets left-front so the
+    // low sun sits in the valley notch ahead of the camera at dawn and dusk.
+    const sx = Math.cos(th) * 0.9 - 0.12;
     const sy = elev * 0.92;
-    const sz = 0.42 + 0.14 * Math.sin(th);
+    const sz = Math.sin(th) * 0.42 - Math.abs(Math.cos(th)) * 0.62;
     state.sunDir.set(sx, sy, sz).normalize();
     _sunKey.set(sx, Math.max(sy, 0.2), sz).normalize();
     const sunW = day + twi * 0.3;
@@ -254,9 +258,10 @@ export function createAtmosphere(THREE) {
     _a.copy(base.secondary).lerp(K.duskSkyMid, 0.35);
     state.skyMid.lerp(_a, twi * 0.62);
     state.skyHorizon.lerp(K.duskHorizon, twi * 0.72);
-    state.skyTop.lerp(K.nightTop, night);
-    state.skyMid.lerp(K.nightMid, night);
-    state.skyHorizon.lerp(K.nightHorizon, night);
+    const nSky = night * (1 - twi * 0.5);                 // dusk keeps its warm glow
+    state.skyTop.lerp(K.nightTop, nSky);
+    state.skyMid.lerp(K.nightMid, nSky);
+    state.skyHorizon.lerp(K.nightHorizon, nSky);
     state.skyTop.lerp(K.stormTop, storm * 0.8);
     state.skyMid.lerp(K.stormMid, storm * 0.8);
     state.skyHorizon.lerp(K.stormHorizon, storm * 0.74);
@@ -267,11 +272,11 @@ export function createAtmosphere(THREE) {
     state.moonDisc.copy(K.moonDisc);
 
     // clouds
-    state.cloudLit.copy(base.cloudLit).lerp(K.sunsetSun, twi * 0.5)
-      .lerp(K.nightCloudLit, night * 0.86).lerp(K.stormCloudLit, storm * 0.74);
+    state.cloudLit.copy(base.cloudLit).lerp(K.sunsetSun, twi * 0.55)
+      .lerp(K.nightCloudLit, nSky * 0.9).lerp(K.stormCloudLit, storm * 0.74);
     state.cloudLit.multiplyScalar(1 - storm * 0.16);
     state.cloudShade.copy(base.cloudShade).lerp(K.duskSkyTop, twi * 0.5)
-      .lerp(K.nightCloudShade, night * 0.93).lerp(K.stormCloudShade, storm * 0.62);
+      .lerp(K.nightCloudShade, nSky * 0.95).lerp(K.stormCloudShade, storm * 0.62);
 
     // ---- light colours ----
     _a.copy(base.sunColor).lerp(K.sunsetSun, twi * 0.75);
@@ -288,7 +293,7 @@ export function createAtmosphere(THREE) {
     _a.lerp(_b, storm * 0.72);
     state.ambient.copy(_a);
     // lightning briefly lifts the fill
-    if (flash > 0) state.ambient.add(_b.setRGB(0.34, 0.42, 0.56).multiplyScalar(flash * 1.4));
+    if (flash > 0) state.ambient.add(_b.setRGB(0.34, 0.42, 0.56).multiplyScalar(flash * 0.6));
 
     // ---- fog / aerial perspective ----
     state.fogColor.copy(state.skyHorizon).lerp(state.skyMid, 0.58).multiplyScalar(0.9);
@@ -317,7 +322,7 @@ export function createAtmosphere(THREE) {
     state.rimAmt = 0.075 + night * 0.11 + storm * 0.02 + twi * 0.03;
 
     // ---- post grade ----
-    state.exposure = (1.0 - night * 0.27) * (1 - storm * 0.15);
+    state.exposure = (1.04 - night * 0.31) * (1 - storm * 0.16);
     state.saturation = 1.07 + night * 0.05 + storm * 0.03;
     state.bloom = 0.85 + night * 0.25;
     state.vignette = 0.52 + night * 0.14 + storm * 0.1;

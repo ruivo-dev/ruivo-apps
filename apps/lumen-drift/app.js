@@ -226,7 +226,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     // --- post grade ---
     if (post) {
       const pu = post.uniforms;
-      pu.uExposure.value = atmo.exposure * (1 + flash * 0.22);
+      pu.uExposure.value = atmo.exposure * (1 + flash * 0.07);
       pu.uSaturation.value = atmo.saturation;
       pu.uBloom.value = atmo.bloom;
       pu.uVignette.value = atmo.vignette;
