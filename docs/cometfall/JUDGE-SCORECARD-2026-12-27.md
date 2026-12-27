@@ -51,7 +51,7 @@ Strengths: cohesive pixel-cabinet art direction, strong drop/juice loop, clear s
    - Dust sublinear: `8 + 2×stage + floor(sqrt(score)/50)` (or similar); total shop 600–1,000 chips so completion takes ~15–25 runs; no single run buys >10–15% of the shop.
    - Add real late-game scaling per cycle: ward count/HP, hazards/tighter gate, lower pearl income, stronger boss HP/mechanics.
    - Target: skilled bot median stage 10–15 (max <25), naive median 7–11, World 6 start ≤ +3–5 stages; chips median 25–40/run.
-   - Promote Judge A's real-state bot harness into the repo/CI so balance regressions are caught.
+   - Promote Judge A's real-state bot harness into the repo/CI so balance regressions are caught; add full-run telemetry (median run length, stage histogram, chips/run) and smooth the first-boss onboarding step too (Judge B's bare-sim target: stage-5 clear ≥75% vs 96% at stage 4 — e.g. stage-5 warden HP 7→6 or one fewer ward — while keeping stages 9–10 hard). Reconcile with Judge A's real-run snowball fix: first boss should be fair for new players, late cycles should still wall veterans.
 2. **Make every boss phase change the fight state.**
    - Dealer: always spawn/re-deal a fresh guard pair (or rotate/swap guards) at phases 2 and 3 — never a no-op.
    - House: phase 2 adds a second ring/wind current/sweep offset; phase 3 speeds up and reverses/hazard.
@@ -72,6 +72,19 @@ Strengths: cohesive pixel-cabinet art direction, strong drop/juice loop, clear s
 8. Gate forgiveness radius 1.0→1.35 and slow the gate ~35% while a ball is low; optional faint first-impact trajectory preview; hold-to-speed-up dead drops; cap natural drop length ≤15s.
 9. Guarantee a stage twist from stage 2 (or add a second objective) for within-stage variety; add one extra mid-drop lever beyond updraft.
 10. Every-hit popup option, shake/flash/reduce-motion pass, boss-phase audio sting, haptics on ward break/jackpot, phase-distinct boss silhouettes/poses/colours.
+
+## Judge B specifics to fold into the pass
+Judge B's report is the source for the feel/UX half of the plan; the concrete asks not already spelled out above:
+- **Core loop:** add a visible mid-table beat (e.g. a hot peg at combo ×3 or a table modifier revealed at spawn); verify ≥2 non-aim decisions per drop in tables 1–5 and ≥90% of testers use an updraft by table 2.
+- **Controls:** optional first-bounce trajectory hint; short-range aim-snap/hold on touch drag; deterministic Daily test (same seed + inputs → identical replay ×10).
+- **Scoring:** touch-accessible jackpot legend (+5 crystal hit, +8 crystal pop, +2 ward, +4 lucky, +3 gate, +15 boss, +12 Lucky 7 / +36 triple) and pre-spin slot symbol payoff table; fever payoff stated in How to Play (×1.25 jackpot charge or +5% payout); 5-player comprehension check ≥4/5 can name what charges jackpot and each symbol.
+- **Draft:** rewrite Wardbreaker as a trade-off card (e.g. "wards take 1 extra hit, pay double jackpot and +30% score on hit"); add 3–4 behaviour-changing epics (echo on ward break, updraft blast, every 3rd drop twin); build rail tappable on phone; upgrade-pair matrix test ≥5 worthwhile synergies; every card benefit stated in ≤1 line.
+- **Meta:** inline souvenir unlock descriptions + skin swatch previews (all 6 readable without hover at 390px); "House Rules"/ascension tier after World 6 paying bonus chips; Daily streak + yesterday's result + top score surfaced on title; a returning player can name 3 next goals.
+- **Bosses:** add a 4th–6th boss or new mechanic per 15-stage cycle so the 6 worlds don't repeat only 3 fights; examples — House adds a moving shadow-peg sweep, Dealer seals one updraft slot at phase 3, Pit Boss visibly launches a pearl-steal projectile; verify first-time viewers can name each boss gimmick.
+- **Feel/audio:** settings on title with SFX/music volume sliders and a preview chime; distinct boss-phase audio sting / boss-tier music layer; popup on every peg hit or a setting; Vibration API haptics on ward break/jackpot; 5-person playtest rates hits "punchy" ≥4/5. (Judge B could not audition audio by ear in headless Chrome; audio was source-audited only.)
+- **Visuals:** first-glance test — ≥90% of special pegs identified in <1s on 390px captures after neutralising normal pegs; mobile score panel 4–6px padding so "12.5K" never touches the border; world name on phone HUD.
+- **UX:** rename "Release ledger" to "Changelog" or "Version log"; explicit world chooser sheet (locked/unlocked, blurb, head-start picks); Slot symbols + all input methods in How to Play; pause toggles ≥44px on 390px; 5-user first-run test completes first drop without asking "what do I do?".
+- **Judge B's test result:** 23/23 logic checks, zero console/page errors, no overflow at 390×730 on title/how-to/ledger/game/pause/draft/run-over/Chip Cage; two headless QA timeouts were Chrome concurrency contention and passed sequentially, not a game defect.
 
 ## Evidence
 - Judge A: live desktop runs (60.5 fps, 772ms boot, real pointer drop, updraft, jackpot takeover), balance sim, 72-run autoplay (`/tmp/opencode/judge-A/bot-runs.json`, `bot-runs.mjs`, `bot-runs.log`), source audit.
