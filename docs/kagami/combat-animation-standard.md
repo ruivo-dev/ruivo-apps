@@ -389,3 +389,14 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - **Rule 57 — new waves stay grounded.** Every new spawn sits on a painted
   floor shape and is asserted by QA.
 - QA 108/108.
+
+
+## 7.2 Edge pass
+- **Rule 58 — BREAK must interrupt.** Guard break cancels in-flight boss
+  hazards/projectiles and freezes the boss for the stun; no poise build-up or
+  re-trigger during stun; dash endpoints match telegraphs exactly with real
+  per-dash durations.
+- **Rule 59 — one hazard grammar.** Every floor hazard is orange X / hatch
+  and dodge-only (slam, toss, storm, rain, burst, toll rings); damage numbers
+  and RIPOSTE occupy lanes above HP bars; boss poise is visible as GUARD.
+- QA 108/108.

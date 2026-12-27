@@ -530,11 +530,25 @@ function drawTelegraphs(ctx, game) {
       for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         ctx.fillRect(Math.round(t.x + ax * (t.r + 5) - 3), Math.round(t.y + ay * (t.r + 5) - 1), 6, 2);
       }
-      // Ground-only / dodge-only hazards carry an inner X caution mark.
+      // Ground-only / dodge-only hazards: orange broken ring + X marks on
+      // the rim (visible around the actor) + inner X.
       if (t.style === 'aoe') {
         ctx.globalAlpha = 0.55 + 0.2 * Math.sin(game.clock * 16);
         drawCrispSegment(ctx, t.x - 7, t.y - 7, t.x + 7, t.y + 7, 2, st.c);
         drawCrispSegment(ctx, t.x + 7, t.y - 7, t.x - 7, t.y + 7, 2, st.c);
+        const rr = t.r + 3;
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * TAU + Math.PI / 4;
+          const mx = t.x + Math.cos(a) * rr, my = t.y + Math.sin(a) * rr * 0.72;
+          drawCrispSegment(ctx, mx - 4, my - 4, mx + 4, my + 4, 2, st.c);
+          drawCrispSegment(ctx, mx + 4, my - 4, mx - 4, my + 4, 2, st.c);
+        }
+        // diagonal hatch inside the fill
+        for (let k = -2; k <= 2; k++) {
+          const off = k * (t.r / 3);
+          const hw = Math.sqrt(Math.max(0, t.r * t.r - off * off)) * 0.8;
+          if (hw > 4) drawCrispSegment(ctx, t.x - hw, t.y + off * 0.7 - hw * 0.45, t.x + hw, t.y + off * 0.7 + hw * 0.45, 1, st.c);
+        }
       }
       ctx.restore();
     } else if (t.shape === 'line') {
@@ -635,6 +649,14 @@ function drawRings(ctx, game) {
     const k = clamp(r.t / r.dur, 0, 1);
     pixelRing(ctx, r.x, r.y - 8, r.r, r.r * 0.62, r.color, 3, 0.85 * (1 - k * 0.5), 0);
     pixelRing(ctx, r.x, r.y - 8, r.r + 5, (r.r + 5) * 0.62, r.color, 2, 0.35 * (1 - k), 0);
+    if (r.parryable === false) {
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * TAU + Math.PI / 4;
+        const mx = r.x + Math.cos(a) * (r.r + 2), my = r.y - 8 + Math.sin(a) * (r.r + 2) * 0.62;
+        drawCrispSegment(ctx, mx - 4, my - 4, mx + 4, my + 4, 2, PAL.verm4);
+        drawCrispSegment(ctx, mx + 4, my - 4, mx - 4, my + 4, 2, PAL.verm4);
+      }
+    }
   }
 }
 
@@ -1578,15 +1600,15 @@ function drawHud(ctx, game) {
   // Clear banner (backed so it never floats over busy cobble)
   if (game.clearPhase === 'gates') {
     const pulse = 0.82 + 0.18 * Math.sin(game.clock * 4);
-    inkPlate(ctx, W / 2 - 92, 198, 184, 22, PAL.amber3);
-    drawText(ctx, 'CHAMBER CLEAR  ·  CHOOSE A GATE', W / 2, 204, { size: 1, color: PAL.amber4, shadow: PAL.ink0, align: 'center', alpha: pulse });
+    inkPlate(ctx, W / 2 - 62, 200, 124, 20, PAL.amber3);
+    drawText(ctx, 'CHOOSE A GATE', W / 2, 206, { size: 1, color: PAL.amber4, shadow: PAL.ink0, align: 'center', alpha: pulse });
   }
 
   // First-run onboarding prompts (small, floor-safe plate near bottom center)
   if (game.stageIndex === 0 && game.tutorialT > 0 && !game.stageIntro) {
     const msg = game.tutorialT > 9 ? 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE'
-      : game.tutorialT > 5 ? 'Q CAST · SPACE DASH · L PARRY'
-      : 'F FORM SWAP · M MAP · WALK INTO GATES';
+      : game.tutorialT > 5 ? 'Q CAST · SPACE DASH · L PARRY GOLD TELLS'
+      : 'F FORM · M MAP · ORANGE × = DODGE ONLY · WALK INTO GATES';
     const tw = textWidth(msg, 1) + 20;
     inkPlate(ctx, Math.round(W / 2 - tw / 2), 333, tw, 18, PAL.steel2);
     drawText(ctx, msg, W / 2, 338, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
@@ -1605,7 +1627,7 @@ function drawHud(ctx, game) {
   const b = game.boss;
   if (b && game.clearPhase !== 'gates' && (!b.dead || b.deathT < 1.2) && !(game.stageIntro > 0.55 && game.kind === 'boss')) {
     const w = 236, x = (W - w) / 2, y = 15;
-    inkPlate(ctx, (W - 288) / 2, 6, 288, 42, PAL.verm3);
+    inkPlate(ctx, (W - 320) / 2, 6, 320, 44, PAL.verm3);
     drawText(ctx, b.def.name, W / 2, y - 3, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
     ctx.fillStyle = 'rgba(8,13,26,0.85)'; ctx.fillRect(x - 2, y + 11, w + 4, 10);
     ctx.fillStyle = PAL.night3; ctx.fillRect(x, y + 13, w, 6);
@@ -1617,6 +1639,18 @@ function drawHud(ctx, game) {
     // 25% tick marks
     ctx.fillStyle = 'rgba(7,10,20,0.6)';
     for (let i = 1; i < 4; i++) ctx.fillRect(Math.round(x + (w * i) / 4), y + 13, 1, 6);
+    // Guard/poise meter under HP: fills with heavy/crit hits; BREAK empties it.
+    if (b.state !== 'transition' && !b.dead) {
+      const gx = x - 38, gy = y + 21;
+      drawText(ctx, 'GUARD', gx, gy, { size: 1, color: b.stunT > 0 ? PAL.amber4 : PAL.steel2 });
+      ctx.fillStyle = 'rgba(8,13,26,0.9)'; ctx.fillRect(x - 1, gy - 1, w + 2, 6);
+      ctx.fillStyle = PAL.night3; ctx.fillRect(x, gy, w, 4);
+      const pr = clamp((b.poise || 0) / (b.poiseMax || 130), 0, 1);
+      ctx.fillStyle = b.stunT > 0 ? PAL.paper : PAL.amber3;
+      ctx.fillRect(x, gy, Math.round(w * pr), 4);
+      ctx.fillStyle = 'rgba(7,10,20,0.7)';
+      for (let i = 1; i < 5; i++) ctx.fillRect(Math.round(x + (w * i) / 5), gy, 1, 4);
+    }
     // Phase pips (2)
     for (let i = 0; i < 2; i++) {
       const px = x + w + 8 + i * 10, py = y + 14;
@@ -1633,8 +1667,17 @@ function drawHud(ctx, game) {
     const a = Math.min(1, game.bossCall.t / 0.22);
     const cw2 = textWidth(game.bossCall.text, 1) + 26;
     ctx.save(); ctx.globalAlpha = a;
-    inkPlate(ctx, Math.round(W / 2 - cw2 / 2), 52, cw2, 18, game.bossCall.color);
-    drawText(ctx, game.bossCall.text, W / 2, 57, { size: 1, color: game.bossCall.color, outline: PAL.ink0, align: 'center' });
+    inkPlate(ctx, Math.round(W / 2 - cw2 / 2), 54, cw2, 18, game.bossCall.color);
+    drawText(ctx, game.bossCall.text, W / 2, 59, { size: 1, color: game.bossCall.color, outline: PAL.ink0, align: 'center' });
+    ctx.restore();
+  }
+  if (game.breakT > 0 && b && !b.dead) {
+    const a = Math.min(1, game.breakT / 0.2);
+    const bw = 236, bx = (W - bw) / 2, by = 76;
+    ctx.save(); ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(7,10,20,0.92)'; ctx.fillRect(bx - 6, by - 3, bw + 12, 28);
+    ctx.fillStyle = PAL.amber3; ctx.fillRect(bx - 6, by - 3, bw + 12, 2); ctx.fillRect(bx - 6, by + 23, bw + 12, 2);
+    drawDisplay(ctx, 'GUARD BROKEN', W / 2, by + 4, { scale: 2, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
     ctx.restore();
   }
 
@@ -2090,7 +2133,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.1  ·  GALE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.2  ·  EDGE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -2377,22 +2420,26 @@ function drawHub(ctx, game) {
   // Kiku / Arsenal message panel (Kiku gets her portrait in hub talk too)
   if (h.msg) {
     const isKiku = h.msg.who === 'KIKU';
-    const px = Math.round(W / 2 - 220), py = 240, pw = 440, ph = 80;
+    const pw = 440;
+    const tx0 = isKiku ? 66 : 16;
+    const lines = wrapLines(h.msg.text, pw - tx0 - 22, 1).slice(0, 4);
+    const ph = Math.max(isKiku ? 60 : 44, 30 + lines.length * 12 + 18);
+    const px = Math.round(W / 2 - pw / 2), py = Math.max(120, 320 - ph);
     panel(ctx, px, py, pw, ph, { fill: 'rgba(10,18,32,0.98)', border: PAL.amber2 });
     ctx.fillStyle = PAL.verm2; ctx.fillRect(px + 10, py + 7, textWidth(h.msg.who, 1) + 14, 13);
     drawText(ctx, h.msg.who, px + 17, py + 10, { size: 1, color: PAL.paper });
     let tx = px + 16;
     if (isKiku) {
-      ctx.fillStyle = PAL.ink0; ctx.fillRect(px + 12, py + 23, 46, 46);
-      ctx.drawImage(kikuPortrait(), px + 14, py + 25, 42, 42);
-      ctx.fillStyle = PAL.amber1; ctx.fillRect(px + 12, py + 23, 46, 1); ctx.fillRect(px + 12, py + 68, 46, 1);
-      ctx.fillRect(px + 12, py + 23, 1, 46); ctx.fillRect(px + 57, py + 23, 1, 46);
-      tx = px + 68;
+      const psz = 38;
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(px + 12, py + 24, psz + 2, psz + 2);
+      ctx.drawImage(kikuPortrait(), px + 13, py + 25, psz, psz);
+      ctx.fillStyle = PAL.amber1; ctx.fillRect(px + 12, py + 24, psz + 2, 1); ctx.fillRect(px + 12, py + 24 + psz + 1, psz + 2, 1);
+      ctx.fillRect(px + 12, py + 24, 1, psz + 2); ctx.fillRect(px + 12 + psz + 1, py + 24, 1, psz + 2);
+      tx = px + 12 + psz + 12;
     }
-    const lines = wrapLines(h.msg.text, pw - (tx - px) - 22, 1);
     let ly = py + 30;
-    for (const ln of lines.slice(0, 4)) { drawText(ctx, ln, tx, ly, { size: 1, color: PAL.steel3 }); ly += 12; }
-    drawText(ctx, 'ENTER / ESC  CLOSE', px + pw - 14, py + ph - 15, { size: 1, color: PAL.steel1, align: 'right' });
+    for (const ln of lines) { drawText(ctx, ln, tx, ly, { size: 1, color: PAL.steel3 }); ly += 12; }
+    drawText(ctx, 'ENTER / ESC', px + pw - 12, py + ph - 14, { size: 1, color: PAL.steel1, align: 'right' });
   }
   // overlays handled by drawFrame hook
 }

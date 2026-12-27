@@ -1467,13 +1467,23 @@ try {
     // Boss HP + poise break window.
     g.progress.lv = {};
     __game.startStage(1); __step(2); g.stageIntro = 0; g.waves = []; g.enemies.length = 0; g.telegraphs.length = 0; g.player.inv = 999;
-    const b = g.boss; b.invuln = 0; b.busy = 999; b.cd = 999; b.stance = 0;
+    const b = g.boss; b.invuln = 0; b.busy = 999; b.cd = 999; b.stance = 0.5;
+    __game.debug.addTelegraph({ shape: 'circle', x: 200, y: 200, r: 30, dur: 9, style: 'danger', onFire: () => {} });
+    __game.debug.spawnProj({ x: 180, y: 200, vx: 0, vy: 0, r: 8, dmg: 1, team: 'enemy', kind: 'ember', life: 3 });
+    __game.debug.spawnProj({ x: 180, y: 220, vx: 0, vy: 0, r: 8, dmg: 1, team: 'player', kind: 'blade', life: 3 });
     let broke = false;
     for (let i = 0; i < 24; i++) {
       __game.debug.damageBoss(b, 1, { unblockable: true, heavy: true });
-      if (g.texts.some((t) => String(t.text) === 'BREAK')) broke = true;
+      if (g.breakT > 0) broke = true;
     }
     const bossMax = b.maxHp, bossStun = +(b.stunT || 0);
+    const breakClean = {
+      tele: g.telegraphs.length, enemyProj: g.projectiles.filter((q) => q.team === 'enemy').length,
+      playerProj: g.projectiles.filter((q) => q.team === 'player').length, stance: b.stance, breakT: g.breakT,
+    };
+    __game.debug.damageBoss(b, 1, { unblockable: true, heavy: true });
+    const poiseDuringStun = b.poise;
+    const foxCap = __game.debug.maxHpOf({ meta: { vit: 4 }, lv: { 'fox-vigor': 3 } });
     // Death card depth uses the stage where the keeper fell (stage index 2 -> depth 3).
     __game.startStage(2); __step(2); g.stageIntro = 0; g.waves = []; g.enemies.length = 0; g.telegraphs.length = 0;
     p = g.player; p.inv = 0; p.state = 'idle'; p.hp = p.maxHp;
@@ -1481,11 +1491,11 @@ try {
     for (let i = 0; i < 220 && g.overlay !== 'dead'; i++) __step(1);
     const deadOverlay = g.overlay, lastDepth = g.lastDepth;
     __game.press('confirm'); __step(4);
-    return { groundHit, parriedGround, moonriseT, broke, bossMax, bossStun, deadOverlay, lastDepth, afterDead: g.scene };
+    return { groundHit, parriedGround, moonriseT, broke, bossMax, bossStun, breakClean, poiseDuringStun, foxCap, deadOverlay, lastDepth, afterDead: g.scene };
   });
   assert('ground AOE slam is dodge-only (parry attempt still takes damage)', p70.groundHit && !p70.parriedGround, JSON.stringify(p70));
   assert('Moon Siphon rank 3 extends Moonrise to 7s', p70.moonriseT > 6.9 && p70.moonriseT <= 7, JSON.stringify({ t: p70.moonriseT }));
-  assert('boss HP is 3000/4000/5000-scale and sustained heavy hits trigger a BREAK stun window', p70.bossMax === 3000 && p70.broke && p70.bossStun > 0, JSON.stringify({ hp: p70.bossMax, broke: p70.broke, stun: p70.bossStun }));
+  assert('boss HP 3000 + heavy hits trigger BREAK which clears boss hazards & in-flight projectiles while keeping player shots and stun immunity', p70.bossMax === 3000 && p70.broke && p70.bossStun > 0 && p70.breakClean.tele === 0 && p70.breakClean.enemyProj === 0 && p70.breakClean.playerProj === 1 && p70.breakClean.stance === 0 && p70.breakClean.breakT > 0 && p70.poiseDuringStun === 0 && p70.foxCap === 15, JSON.stringify({ hp: p70.bossMax, broke: p70.broke, stun: p70.bossStun, clean: p70.breakClean, poise: p70.poiseDuringStun, foxCap: p70.foxCap }));
   assert('death card records the depth where the keeper fell (3/6) and Enter returns to hub', p70.deadOverlay === 'dead' && p70.lastDepth === 3 && p70.afterDead === 'hub', JSON.stringify({ ov: p70.deadOverlay, depth: p70.lastDepth, after: p70.afterDead }));
 
   // 7g. 7.1 contracts: two new yokai archetypes with procedural strips + wave placement

@@ -603,3 +603,15 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 - content.js ENEMIES adds `nekomata` (fast melee) and `tengu` (3-way
   ranged) and adds them to region waves (validated by inStageFloor QA).
 - QA: 108 checks.
+
+
+## 7.2 Edge layer
+- game.js: break clears telegraphs/rings/ringsV, filters boss projectiles and
+  zones, sets breakT; updateBoss returns early while stunT>0; poise guarded by
+  stunT; dash endpoint no 0.62 factor + dashDur; MIRROR BURST aoe/parryable
+  false; ring objects parryable:false; previews use moonMul; maxHpOf cap 15;
+  pickDraft heals Fox Vigor max gain; damage lanes y-74/-84, RIPOSTE y-100;
+  ring draw X marks; break banner + poise meter in drawHud; compact hub msg;
+  tutorial copy teaches gold vs orange X.
+- render.js/index.html/styles.css: version v7.2, portrait rotate overlay.
+- QA: 108 checks.

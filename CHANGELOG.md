@@ -3,6 +3,25 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.2.0 — Edge (2026-12-27)
+
+- **BREAK interrupt**: guard break clears boss telegraphs, rings, boss
+  projectiles and boss zones (keeps player shots), zeroes stance/dash, freezes
+  boss updates for the 1.25 s stun, blocks poise accumulation while stunned;
+  new full-width GUARD BROKEN banner + segmented GUARD meter under boss HP.
+- **Dash geometry**: removed *0.62 y compression on boss dash endpoints;
+  per-dash durations (0.22/0.24/0.20) drive interpolation.
+- **One ground-hazard language**: MIRROR BURST is `aoe` + unparryable; Bell
+  toll rings are dodge-only with orange rim X marks; AOE telegraphs add hatch
+  fill + perimeter X marks; tutorial teaches gold parry vs orange × dodge.
+- **Truthful previews**: SPIRIT preview includes target/+8 Moon/+1 petal;
+  MOON preview scales with Moon Siphon; Fox Vigor cap 15 and mid-run pickup
+  heals the new petal.
+- **Readability**: damage/heavy/crit/RIPOSTE lanes clear of HP bars; compact
+  hub panels; shorter gate-clear plate; portrait phones show rotate overlay.
+- **QA 108/108**, 0 errors; footer `v7.2 · EDGE`; docs redesign-7.2.md,
+  architecture, standard, backlog KG-080.
+
 ## KAGAMI 7.1.0 — Gale & Claw (2026-12-27)
 
 - **Two new yokai archetypes** (7 total): **Tengu Gale** (wind-crow ranged
