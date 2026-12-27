@@ -756,6 +756,214 @@ function drawRibbonTails(p, C, rx, ry, pose) {
   drawTaperCurve(p, t2.map(([x, y]) => [x - 0.4, y - 0.6]), 1.8, 0.7, R[1]);
 }
 
+// ---------------------------------------------------------------------------
+// Generated character art (4.3): transparent 224x144 PNG poses cut from
+// Bing Image Creator output (silver-haired shrine maiden, crimson haori,
+// indigo hakama, katana). Registered by main.js before the first render; if
+// the files are absent (?noart) buildHinaAnimSet falls back to the vector
+// Pen strips below.
+// ---------------------------------------------------------------------------
+
+const HERO_W = 224, HERO_H = 144, HERO_AX = 104, HERO_AY = 138;
+const HERO_IMG = {};
+
+export function registerHeroPose(name, img) {
+  if (img && img.width > 0) HERO_IMG[name] = img;
+}
+
+export function hasGeneratedHeroArt() { return Boolean(HERO_IMG.base); }
+
+function heroFrameFromImage(img) {
+  const c = document.createElement('canvas');
+  c.width = HERO_W; c.height = HERO_H;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, 0, 0);
+  return { canvas: c, ax: HERO_AX, ay: HERO_AY };
+}
+
+function heroTransform(spr, o = {}) {
+  const angle = o.angle || 0, dx = o.dx || 0, dy = o.dy || 0;
+  const sx = o.sx ?? 1, sy = o.sy ?? 1;
+  if (!angle && !dx && !dy && sx === 1 && sy === 1) return spr;
+  const c = document.createElement('canvas');
+  c.width = HERO_W; c.height = HERO_H;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.translate(HERO_AX + dx, HERO_AY + dy);
+  g.rotate(angle);
+  g.scale(sx, sy);
+  g.translate(-HERO_AX, -HERO_AY);
+  g.drawImage(spr.canvas, 0, 0);
+  return { canvas: c, ax: HERO_AX, ay: HERO_AY };
+}
+
+function rgbToHsv(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d > 1e-6) {
+    if (mx === r) h = ((g - b) / d) % 6;
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60; if (h < 0) h += 360;
+  }
+  return [h, mx <= 0 ? 0 : d / mx, mx];
+}
+
+function hsvToRgb(h, s, v) {
+  const c = v * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = v - c;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; }
+  else if (h < 120) { r = x; g = c; }
+  else if (h < 180) { g = c; b = x; }
+  else if (h < 240) { g = x; b = c; }
+  else if (h < 300) { r = x; b = c; }
+  else { r = c; b = x; }
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+
+// Palette swap for Ink form (indigo coat + jade trim) and the Mirror Thief
+// (violet coat + rose trim + pale hair). Skin hues (20-34°) are left alone.
+function recolorHeroFrame(spr, mode) {
+  if (mode === 'sakura') return spr;
+  const c = document.createElement('canvas');
+  c.width = HERO_W; c.height = HERO_H;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(spr.canvas, 0, 0);
+  const id = g.getImageData(0, 0, HERO_W, HERO_H);
+  const d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    let [h, s, v] = rgbToHsv(d[i], d[i + 1], d[i + 2]);
+    const red = s > 0.32 && (h < 18 || h > 340);
+    const gold = s > 0.32 && h >= 36 && h <= 64;
+    const silver = s < 0.18 && v > 0.68;
+    const skin = s > 0.12 && s < 0.46 && h > 18 && h < 36;
+    if (mode === 'ink') {
+      if (red) { h = 224 + (v - 0.5) * 16; s = Math.min(0.8, s * 0.95); v = Math.min(1, v * 0.9 + 0.03); }
+      else if (gold) { h = 162; s = Math.max(0.35, s * 0.8); v = Math.min(1, v * 1.08 + 0.04); }
+      else if (silver) { h = 208; s = 0.1; }
+      else if (skin) { s *= 0.9; }
+    } else if (mode === 'thief') {
+      if (red) { h = 284 + (v - 0.5) * 14; s = Math.min(0.72, s * 0.9); v = Math.min(1, v * 0.9 + 0.02); }
+      else if (gold) { h = 326; s = Math.min(0.82, s * 0.85); v = Math.min(1, v * 1.05 + 0.03); }
+      else if (silver) { h = 286; s = 0.16; v = Math.min(1, v * 0.96 + 0.04); }
+      else if (skin) { s *= 0.62; v = Math.min(1, v * 1.05 + 0.04); }
+    }
+    const [nr, ng, nb] = hsvToRgb(h, s, v);
+    d[i] = nr; d[i + 1] = ng; d[i + 2] = nb;
+  }
+  g.putImageData(id, 0, 0);
+  return { canvas: c, ax: HERO_AX, ay: HERO_AY };
+}
+
+function buildGeneratedHeroSet(mode) {
+  const raw = {};
+  for (const k of ['base', 'run', 'windup', 'slash', 'rise', 'cast', 'guard']) {
+    if (HERO_IMG[k]) raw[k] = recolorHeroFrame(heroFrameFromImage(HERO_IMG[k]), mode);
+  }
+  if (!raw.base) return null;
+  const base = raw.base;
+  const runP = raw.run || base;
+  const windup = raw.windup || base;
+  const slash = raw.slash || base;
+  const rise = raw.rise || slash;
+  const cast = raw.cast || base;
+  const guard = raw.guard || base;
+  const fx = (spr, o) => heroTransform(spr, o);
+
+  const idle = [
+    base,
+    fx(base, { angle: 0.012, dy: -1 }),
+    fx(base, { angle: 0.006, sx: 1.008, sy: 0.992 }),
+    fx(base, { angle: -0.004 }),
+    fx(base, { angle: -0.012, dy: -1 }),
+    fx(base, { angle: -0.004, sx: 0.995, sy: 1.004 }),
+  ];
+  const run = [];
+  for (let i = 0; i < 8; i++) {
+    const ph = (i / 8) * TAU;
+    run.push(fx(runP, {
+      angle: -0.04 + Math.sin(ph * 2) * 0.025,
+      dx: Math.round(Math.sin(ph * 2) * 1.2),
+      dy: -Math.round(Math.abs(Math.sin(ph)) * 2.2),
+      sx: 1 + Math.max(0, -Math.cos(ph)) * 0.015,
+      sy: 1 - Math.abs(Math.sin(ph)) * 0.014,
+    }));
+  }
+  const atk1 = [
+    base,
+    fx(windup, { angle: -0.02 }),
+    slash,
+    fx(slash, { angle: 0.08, dx: 1, dy: 1, sx: 0.985, sy: 0.99 }),
+    fx(base, { angle: 0.03 }),
+  ];
+  const atk2 = [
+    fx(base, { angle: -0.03 }),
+    windup,
+    rise,
+    fx(rise, { angle: 0.1, dx: -1, dy: 2 }),
+    base,
+  ];
+  const atk3 = [
+    fx(base, { angle: -0.04 }),
+    fx(windup, { angle: -0.04, dy: -1 }),
+    slash,
+    fx(slash, { angle: 0.1, dx: 2, dy: 1, sx: 0.98, sy: 0.99 }),
+    fx(slash, { angle: 0.16, dx: 1, dy: 2, sx: 0.95, sy: 0.97 }),
+    base,
+  ];
+  const heavy = [
+    base,
+    fx(windup, { angle: -0.03 }),
+    fx(windup, { angle: -0.07, dy: -1, sx: 1.02, sy: 0.98 }),
+    slash,
+    fx(slash, { angle: 0.13, dx: 2, dy: 2, sx: 0.97 }),
+    fx(base, { angle: 0.06, dx: 1, dy: 1 }),
+    base,
+  ];
+  const cleave = [
+    windup,
+    fx(windup, { angle: 0.04, sx: 0.98, sy: 1.02 }),
+    fx(slash, { angle: -0.06 }),
+    fx(slash, { angle: 0.1, dx: 2, dy: 1 }),
+    fx(slash, { angle: 0.2, dx: 1, dy: 2, sx: 0.96, sy: 0.98 }),
+    fx(rise, { angle: 0.12, dx: -2, dy: 1, sx: 0.98 }),
+    fx(base, { angle: 0.04 }),
+    base,
+  ];
+  const dashatk = [
+    fx(windup, { angle: 0.02 }),
+    slash,
+    fx(slash, { angle: 0.11, dx: 2, dy: 1, sx: 0.98 }),
+    base,
+  ];
+  const castAnim = [
+    base,
+    cast,
+    fx(cast, { angle: 0.03, dy: -1, sx: 1.015, sy: 1.01 }),
+    base,
+  ];
+  const parry = [
+    guard,
+    fx(guard, { angle: 0.025, dx: 2, dy: -1, sx: 1.02, sy: 1.01 }),
+    base,
+  ];
+  const flip = [
+    fx(base, { sx: 1.05, sy: 0.94 }),
+    fx(rise, { angle: -0.05, dy: -2, sy: 0.96 }),
+    fx(cast, { sy: 0.97, dy: -1 }),
+    base,
+  ];
+  const hurt = [
+    fx(base, { angle: -0.13, dx: -3, dy: 1, sx: 0.97 }),
+    fx(base, { angle: -0.04, dx: -1 }),
+  ];
+  return { idle, run, atk1, atk2, atk3, heavy, cleave, dashatk, cast: castAnim, parry, flip, hurt };
+}
+
 export function hinaAnimAudit() {
   const a = hinaAnims();
   const out = {};
@@ -765,6 +973,13 @@ export function hinaAnimAudit() {
 
 export function buildHinaAnimSet() {
   const out = {};
+  if (HERO_IMG.base) {
+    for (const pal of ['sakura', 'ink', 'thief']) {
+      const set = buildGeneratedHeroSet(pal);
+      if (set) out[pal] = set;
+    }
+    if (out.sakura) return out;
+  }
   for (const pal of ['sakura', 'ink', 'thief']) {
     const anim = hinaAnims();
     const set = {};

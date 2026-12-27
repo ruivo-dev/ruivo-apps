@@ -9,6 +9,10 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 
 - The simulation runs at 60 Hz. Visual strips are selected from the same
   `t` / `stateT` clock that drives hit detection, never from wall time.
+- Since 4.4 the player strips are built from generated pose cutouts
+  (`hero-base/run/windup/slash/rise/cast/guard.png`) plus anchored
+  rotation/scale variants; the same frame counts and segment layout below
+  apply. The old Pen strips remain the `?noart` fallback.
 - A strip is an ordered array of baked poses. The renderer maps attack time to
   the strip in three segments: **pre-contact**, **active**, **post-contact**.
 

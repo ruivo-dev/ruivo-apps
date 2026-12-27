@@ -7,6 +7,7 @@ import {
 import { createGame } from './game.js';
 import { drawFrame } from './render.js';
 import { registerGeneratedBackground } from './art.js';
+import { registerHeroPose } from './hina.js';
 
 const params = new URLSearchParams(location.search);
 
@@ -21,15 +22,36 @@ const GENERATED_ART = {
   sanctum: './assets/bg-sanctum.png',
   sanctumBoss: './assets/bg-sanctum-boss.png',
 };
+const HERO_ART = {
+  base: './assets/hero-base.png',
+  run: './assets/hero-run.png',
+  windup: './assets/hero-windup.png',
+  slash: './assets/hero-slash.png',
+  rise: './assets/hero-rise.png',
+  cast: './assets/hero-cast.png',
+  guard: './assets/hero-guard.png',
+};
 const ART_VERSION = '43';
 
-function loadGeneratedArt() {
-  return Promise.all(Object.entries(GENERATED_ART).map(([id, src]) => new Promise((resolve) => {
+function loadImage(src) {
+  return new Promise((resolve) => {
     const img = new Image();
-    img.onload = () => { registerGeneratedBackground(id, img); resolve(); };
-    img.onerror = () => resolve();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
     img.src = `${src}?v=${ART_VERSION}`;
-  })));
+  });
+}
+
+function loadGeneratedArt() {
+  const bgJobs = Object.entries(GENERATED_ART).map(async ([id, src]) => {
+    const img = await loadImage(src);
+    if (img) registerGeneratedBackground(id, img);
+  });
+  const heroJobs = Object.entries(HERO_ART).map(async ([name, src]) => {
+    const img = await loadImage(src);
+    if (img) registerHeroPose(name, img);
+  });
+  return Promise.all([...bgJobs, ...heroJobs]);
 }
 if (!params.has('noart')) await loadGeneratedArt();
 

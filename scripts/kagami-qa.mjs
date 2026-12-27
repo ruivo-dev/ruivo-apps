@@ -251,6 +251,14 @@ try {
     }
     return { counts, sync, audit: m.hinaAnimAudit() };
   });
+  const heroArt = await E(async () => {
+    const m = await import('./js/hina.js');
+    const sp = (await import('./js/sprites.js')).getSprites();
+    const fr = sp.anim.hina_sakura.idle[0];
+    const atk = sp.anim.hina_sakura.atk1;
+    return { generated: m.hasGeneratedHeroArt(), w: fr.w, h: fr.h, idle: sp.anim.hina_sakura.idle.length, ink: sp.anim.hina_ink.idle.length, thief: sp.anim.thief.idle.length, atk1: atk ? atk.length : 0 };
+  });
+  assert('generated hero sprite cutouts are loaded at 224x144', heroArt.generated === true && heroArt.w === 224 && heroArt.h === 144 && heroArt.idle >= 6 && heroArt.ink >= 6 && heroArt.thief >= 6 && heroArt.atk1 >= 5, JSON.stringify(heroArt));
   const hc = anim.counts.hina_sakura;
   assert('player attack strips are multi-frame', hc.atk1 >= 5 && hc.atk2 >= 5 && hc.atk3 >= 6 && hc.heavy >= 7 && hc.cleave >= 8 && hc.dashatk >= 4 && hc.run >= 8, JSON.stringify({ atk1: hc.atk1, atk2: hc.atk2, atk3: hc.atk3, heavy: hc.heavy, cleave: hc.cleave, dashatk: hc.dashatk, run: hc.run }));
   assert('cast, parry, flip and hurt have dedicated strips', hc.cast >= 4 && hc.parry >= 3 && hc.flip >= 4 && hc.hurt >= 2 && anim.counts.hina_ink.cast >= 4 && anim.counts.hina_ink.flip >= 4, JSON.stringify({ cast: hc.cast, parry: hc.parry, flip: hc.flip, hurt: hc.hurt }));

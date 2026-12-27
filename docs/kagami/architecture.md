@@ -1,9 +1,10 @@
-# KAGAMI architecture (4.3)
+# KAGAMI architecture (4.4)
 
 *11 modules, one canvas, one fixed-step loop. See `redesign-4.0.md` for the
 game design, `redesign-4.1.md` for the animation/combat iteration,
-`redesign-4.2.md` for the hand-drawn redraw and `redesign-4.3.md` for the
-generated painted backdrops + combat animation rewrite.*
+`redesign-4.2.md` for the hand-drawn redraw, `redesign-4.3.md` for the
+generated painted backdrops + combat animation rewrite and `redesign-4.4.md`
+for the generated hero sprite set.*
 
 ## Layers
 
@@ -47,7 +48,7 @@ canvas (640×360 → 1280×720 at 2×, 1920×1080 at 3×).
 |---|---|
 | `core.js` | `W/H`, `PAL`, math, `createInput`, `createLoop`, `drawText/textWidth/wrapLines`, `Audio` (SFX + sequenced tracks), save/settings |
 | `art.js` | `Pen` (scanline pixel rasteriser + outline), `getBackground(id)`, `FLOOR` bounds |
-| `hina.js` | Hina + Mirror Thief frame strips (`sakura`, `ink`, `thief` palettes) |
+| `hina.js` | Hina + Mirror Thief frame strips: generated `assets/hero-*.png` pose cutouts when loaded (`registerHeroPose`), palette-swapped for `ink` / `thief`, with anchored transform variants; procedural Pen strips as `?noart` fallback |
 | `enemies-art.js` | Yokai frame strips (`chochin`, `kasa`, `sumi`, `koi`, `oni`) |
 | `boss-art.js` | Bell Widow + Ink Crane calm/rage frame strips |
 | `icons.js` | 12 skill icons |
@@ -55,7 +56,7 @@ canvas (640×360 → 1280×720 at 2×, 1920×1080 at 3×).
 | `content.js` | `REGIONS`, `stageInfo(i)`, `ENEMIES`, `BOSSES`, `SKILLS`, `DIALOGUE`, `ENDING` |
 | `game.js` | `createGame({ input, audio, settings, onSettingsChange })`; owns flow, player, enemies, bosses, skills, draft, save |
 | `render.js` | `drawFrame(ctx, game)`; reads state only |
-| `main.js` | preloads generated backdrops (`assets/bg-*.png`, `?noart` disables), canvas fit, input/audio/settings wiring, hooks |
+| `main.js` | preloads generated backdrops (`assets/bg-*.png`) and hero poses (`assets/hero-*.png`); `?noart` skips both; canvas fit, input/audio/settings wiring, hooks |
 
 ## State and flow
 
@@ -78,6 +79,20 @@ canvas (640×360 → 1280×720 at 2×, 1920×1080 at 3×).
   `pickDraft(i)` applies the pick, saves, and starts the next stage.
 - Death: `killPlayer()` saves, `overlay='dead'` after 0.85 s; Enter calls
   `retryStage()` (same stage, full petals, skills untouched).
+
+## Hero sprite pipeline
+
+- `apps/kagami/assets/hero-{base,run,windup,slash,rise,cast,guard}.png` are
+  224×144 RGBA palette PNGs with the feet anchored at `(104, 138)`; all were
+  cut from Bing Image Creator (MAI-Image-2.6-Flash) green-screen illustrations
+  and share one scale (`104 px` base body height).
+- `registerHeroPose(name, img)` in `hina.js` stores the decoded images;
+  `buildGeneratedHeroSet(mode)` turns them into frame strips. `sakura` uses
+  the cutouts directly, `ink` / `thief` pass through `recolorHeroFrame`
+  (HSV region remap protecting skin hue). Missing `hero-base.png` falls back
+  to the old Pen strips.
+- Frame objects use the same `{canvas, ax, ay}` contract, so tinting,
+  afterimages, dissolves and `pickAttackFrame` work unchanged.
 
 ## Combat animation timeline
 

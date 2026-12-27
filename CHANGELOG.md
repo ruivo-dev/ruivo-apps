@@ -3,6 +3,25 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 4.4.0 — The Keeper Redrawn (2026-12-27)
+
+- Main character art completely replaced: seven generated full-body anime
+  pose cutouts (base, run, windup, slash, rise, cast, guard) on a shared
+  224x144 transparent sprite canvas / foot anchor, 104 px body height.
+  Sources came from Bing Image Creator (MAI-Image-2.6-Flash, green-screen
+  prompts), keyed with a per-image corner-sampled chroma matte, despilled,
+  1 px navy outline, 64-colour palette (97 KB total in
+  `apps/kagami/assets/hero-*.png`).
+- Ink form and Mirror Thief are palette swaps of the same generated poses
+  (indigo/jade and violet/rose, skin protected) instead of separate
+  procedural builds.
+- Animation strips keep the 4.3 timeline contract: idle 6, run 8, light1/2 5,
+  light3 6, heavy 7, cleave 8, dashatk/cast/flip 4, parry 3, hurt 2, built
+  from the generated poses plus anchored rotation/scale variants. `?noart`
+  still falls back to the old Pen strips.
+- QA 36/36, 0 console errors (new generated-hero assertion); docs
+  `redesign-4.4.md`, architecture note, backlog KG-061; fresh stills.
+
 ## KAGAMI 4.3.0 — Painted Worlds, Real Swings (2026-12-27)
 
 - Generated painted backdrops replace the procedural title and arena bakes:
