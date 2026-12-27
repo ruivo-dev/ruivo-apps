@@ -22,6 +22,9 @@ import { createOnline, ghostPose, ghostReplay } from "./online.js";
 import { createPost } from "./post.js";
 import { createWeather } from "./weather.js";
 import { VERSION, LATEST_CHANGES } from "./version.js";
+import { PALETTE_STEP, SEASON_PALETTES, createPaletteState, createAtmosphere } from "./art-palette.js";
+import { createSkyShader } from "./sky-shader.js";
+import { TERRAIN_FRAG } from "./terrain-shader.js";
 
 (async () => {
   "use strict";
@@ -136,107 +139,115 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     fovMobile: 86,         // portrait field of view
     fovBoost: 9,           // extra FOV while boosting / in a current
     fovDamp: 4.5,
+    fovIntro: 58,          // establishing vista (title backdrop)
+    fovIntroMobile: 74,
+    introBlendSeconds: 1.15, // glide from the vista into the chase camera
   };
 
-  // ---------- Guache biomes: sun-baked sage, terracotta and soft pastel sky ----------
-  const PALETTES = [
-    // 0 — Sage Morning: mint river, apricot blossoms, warm cream haze
-    { accent: 0xa6ecd4, secondary: 0xf0b7a2, orb: 0xfff0c0, deep: 0x35595b, horizon: 0xe9c9a0, rock: 0xa17c5e, moss: 0x86a06b },
-    // 1 — Honey Afternoon: ochre cliffs, golden light, sage growth
-    { accent: 0x9fe6cf, secondary: 0xf2a38a, orb: 0xfff3cf, deep: 0x3f6258, horizon: 0xf0c79b, rock: 0xb0805c, moss: 0x92a964 },
-    // 2 — Rose Dusk: lilac haze, dusty rose flora, cool teal sky
-    { accent: 0xb8e8da, secondary: 0xe69298, orb: 0xffe9c8, deep: 0x4a4b63, horizon: 0xe6b7a8, rock: 0x9d7468, moss: 0x7f9274 },
-    // 3 — Mist Teal: pale morning fog, seafoam glow, warm stone
-    { accent: 0x9fe8e0, secondary: 0xe8b48c, orb: 0xfff4da, deep: 0x2f6166, horizon: 0xd9d3bb, rock: 0x8f7f6a, moss: 0x7fa08e },
-  ];
-  const PALETTE_STEP = 5;
+  // ---------- Gouache Drift palette + unified atmosphere (art-palette.js) ----------
+  // Seasons drift every PALETTE_STEP lights. `palette.cur` holds the live
+  // colours shared with flora / fauna / structures / ships; `palette.base`
+  // holds the unlit season colours that the atmosphere re-lights each frame.
+  const palette = createPaletteState(THREE);
+  const atmo = createAtmosphere(THREE);
+  const curAccent = palette.cur.accent;
+  const curSecondary = palette.cur.secondary;
+  const curDeep = palette.cur.deep;
+  const curHorizon = palette.cur.horizon;
+  const curOrb = palette.cur.orb;
+  const curRock = palette.cur.rock;
+  const curMoss = palette.cur.moss;
 
-  const curAccent = new THREE.Color(PALETTES[0].accent);
-  const curSecondary = new THREE.Color(PALETTES[0].secondary);
-  const curDeep = new THREE.Color(PALETTES[0].deep);
-  const curHorizon = new THREE.Color(PALETTES[0].horizon);
-  const curOrb = new THREE.Color(PALETTES[0].orb);
-  const curRock = new THREE.Color(PALETTES[0].rock);
-  const curMoss = new THREE.Color(PALETTES[0].moss);
-
-  // Living world (LD-068): the season palette is the daytime base; a slow day
-  // cycle tints the shared colour objects toward night without touching any
-  // shader (every material already holds these same references).
-  const baseAccent = curAccent.clone();
-  const baseSecondary = curSecondary.clone();
-  const baseDeep = curDeep.clone();
-  const baseHorizon = curHorizon.clone();
-  const baseOrb = curOrb.clone();
-  const baseRock = curRock.clone();
-  const baseMoss = curMoss.clone();
+  // Living world (LD-068): season -> day phase -> weather -> one lighting
+  // state that drives the sky, terrain, ship, fog and post grade together.
   const CYCLE_SECONDS = 600;
   const dayParam = new URLSearchParams(window.location.search);
   const cycleOff = dayParam.get("cycle") === "off";
   const pinnedDay = dayParam.has("day") ? Number(dayParam.get("day")) : null;
   let dayPhase = Number.isFinite(pinnedDay) ? ((pinnedDay % 1) + 1) % 1 : 0.3;
   let nightAmount = 0;
-  const _nightCol = new THREE.Color();
+  let dayClock = 0;
   function updateLivingWorld(dt) {
     if (!cycleOff && dt > 0) dayPhase = (dayPhase + dt / CYCLE_SECONDS) % 1;
+    dayClock += Math.max(0, dt || 0);
     // Phase 0 = sunrise, 0.25 = noon, 0.5 = sunset, 0.75 = midnight.
-    const elevation = Math.sin(dayPhase * Math.PI * 2);
-    const night = 1 - Math.min(1, Math.max(0, (elevation + 0.12) / 0.4));
-    nightAmount = night;
-    const storm = weather ? weather.gloom : 0;
-    skyUniforms.uNight.value = Math.min(1, night + storm * 0.55);
-    const dark = (1 - night * 0.68) * (1 - storm * 0.55);
-    curRock.copy(baseRock).multiplyScalar(dark);
-    curMoss.copy(baseMoss).multiplyScalar(dark * 0.96);
-    curDeep.copy(baseDeep).multiplyScalar(1 - night * 0.45).lerp(_nightCol.setRGB(0.03, 0.05, 0.12), night * 0.3);
-    curHorizon.copy(baseHorizon).multiplyScalar(1 - night * 0.55);
-    curAccent.copy(baseAccent).multiplyScalar(1 - night * 0.12);
-    curSecondary.copy(baseSecondary).multiplyScalar(1 - night * 0.2);
-    curOrb.copy(baseOrb).multiplyScalar(1 - night * 0.05);
+    const storm = weather ? Math.max(0, Math.min(1, weather.gloom)) : 0;
+    const rain = weather ? Math.max(0, Math.min(1, weather.rain)) : 0;
+    const flash = weather ? Math.max(0, Math.min(1, weather.flash)) : 0;
+    atmo.update(palette.base, dayPhase, storm, flash, rain);
+    nightAmount = atmo.night;
+
+    // Shared live colours written every frame: every module that keeps a
+    // reference to these (flora, fauna, structures, ships, glow sprites)
+    // follows the time of day and weather automatically.
+    curAccent.copy(atmo.out.accent);
+    curSecondary.copy(atmo.out.secondary);
+    curOrb.copy(atmo.out.orb);
+    curDeep.copy(atmo.out.deep);
+    curHorizon.copy(atmo.out.horizon);
+    curRock.copy(atmo.rock);
+    curMoss.copy(atmo.moss);
+
+    // --- sky ---
+    skyUniforms.uNight.value = atmo.night;
+    skyUniforms.uDay.value = atmo.day;
+    skyUniforms.uTwilight.value = atmo.twilight;
+    skyUniforms.uStorm.value = storm;
+    skyUniforms.uFlash.value = flash;
+    skyUniforms.uSkyTop.value.copy(atmo.skyTop);
+    skyUniforms.uSkyMid.value.copy(atmo.skyMid);
+    skyUniforms.uSkyHorizon.value.copy(atmo.skyHorizon);
+    skyUniforms.uCloudLit.value.copy(atmo.cloudLit);
+    skyUniforms.uCloudShade.value.copy(atmo.cloudShade);
+    skyUniforms.uSunDisc.value.copy(atmo.sunDisc);
+    skyUniforms.uMoonDisc.value.copy(atmo.moonDisc);
+    skyUniforms.uSunDir.value.copy(atmo.sunDir);
+    if (weather && weather.flashDir) skyUniforms.uFlashDir.value.copy(weather.flashDir);
+
+    // --- terrain ---
+    terrainUniforms.uSunDir.value.copy(atmo.keyDir);
+    terrainUniforms.uSunColor.value.copy(atmo.keyColor);
+    terrainUniforms.uAmbient.value.copy(atmo.ambient);
+    terrainUniforms.uNight.value = atmo.night;
+    terrainUniforms.uStorm.value = storm;
+    terrainUniforms.uWet.value = atmo.wet;
+    terrainUniforms.uFlash.value = flash;
+    terrainUniforms.uWater.value.copy(atmo.water);
+    terrainUniforms.uWaterDeep.value.copy(atmo.waterDeep);
+    terrainUniforms.uInk.value.copy(atmo.ink);
+    terrainUniforms.uFogColor.value.copy(atmo.fogColor);
+    terrainUniforms.uFogMid.value.copy(atmo.fogMid);
+
+    // --- ship / props ---
+    shipDim.value.copy(atmo.dim);
+    shipRim.value.copy(atmo.rim);
+    shipRimAmt.value = atmo.rimAmt;
+
+    // --- post grade ---
+    if (post) {
+      const pu = post.uniforms;
+      pu.uExposure.value = atmo.exposure * (1 + flash * 0.22);
+      pu.uSaturation.value = atmo.saturation;
+      pu.uBloom.value = atmo.bloom;
+      pu.uVignette.value = atmo.vignette;
+      pu.uInk.value = atmo.inkStrength;
+    }
   }
 
-  const targetAccent = new THREE.Color(PALETTES[0].accent);
-  const targetSecondary = new THREE.Color(PALETTES[0].secondary);
-  const targetDeep = new THREE.Color(PALETTES[0].deep);
-  const targetHorizon = new THREE.Color(PALETTES[0].horizon);
-  const targetOrb = new THREE.Color(PALETTES[0].orb);
-  const targetRock = new THREE.Color(PALETTES[0].rock);
-  const targetMoss = new THREE.Color(PALETTES[0].moss);
-
-  // Fixed gouache ship palette (raw sRGB values written straight to shaders).
-  const curInk = new THREE.Color(0x4a332b);
-  const curHull = new THREE.Color(0xefdcbb);
-  const curHullDark = new THREE.Color(0x7d9c88);
-  const curWing = new THREE.Color(0xecc08d);
-  const curGlass = new THREE.Color(0xb8ecdf);
-
   function setTargetPalette(index) {
-    const p = PALETTES[index % PALETTES.length];
-    targetAccent.setHex(p.accent);
-    targetSecondary.setHex(p.secondary);
-    targetDeep.setHex(p.deep);
-    targetHorizon.setHex(p.horizon);
-    targetOrb.setHex(p.orb);
-    targetRock.setHex(p.rock);
-    targetMoss.setHex(p.moss);
+    palette.setTarget(index);
   }
 
   function snapPalette(index) {
-    const p = PALETTES[index % PALETTES.length];
-    curAccent.setHex(p.accent);
-    curSecondary.setHex(p.secondary);
-    curDeep.setHex(p.deep);
-    curHorizon.setHex(p.horizon);
-    curOrb.setHex(p.orb);
-    curRock.setHex(p.rock);
-    curMoss.setHex(p.moss);
-    baseAccent.copy(curAccent);
-    baseSecondary.copy(curSecondary);
-    baseDeep.copy(curDeep);
-    baseHorizon.copy(curHorizon);
-    baseOrb.copy(curOrb);
-    baseRock.copy(curRock);
-    baseMoss.copy(curMoss);
+    palette.snap(index);
   }
+
+  // Fixed gouache ship palette (raw sRGB values written straight to shaders).
+  const curInk = new THREE.Color(0x3d2a26);
+  const curHull = new THREE.Color(0xefdcbb);
+  const curHullDark = new THREE.Color(0x6f9182);
+  const curWing = new THREE.Color(0xecc08d);
+  const curGlass = new THREE.Color(0xb8ecdf);
 
   // ---------- Renderer ----------
   let renderer;
@@ -261,11 +272,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 820);
-  const weather = createWeather({ THREE, scene, camera, quality: qualityTier, params: qualityParam });
-
-  // Optional desktop post chain (bloom + grade + vignette). The game keeps
-  // its linear output convention, so the composite adds no colour-space
-  // conversion; ?post=off restores the direct path.
+  // Optional desktop post chain (filmic grade + emissive bloom + paper grain).
+  // The game keeps its linear-output convention, so the composite adds no
+  // colour-space conversion; ?post=off restores the direct path.
   const postWanted = qualityParam.get("post") === "on"
     || (qualityParam.get("post") !== "off" && qualityTier === "high");
   const post = postWanted ? createPost({ THREE, renderer, scene, camera }) : null;
@@ -277,140 +286,41 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   let pixelRatio = Math.min(window.devicePixelRatio || 1, QUALITY.pixelRatioCap);
   const uPixelRatio = { value: pixelRatio };
 
-  // ---------- Sky ----------
-  const skyVert = `
-    varying vec3 vDir;
-    void main() {
-      vDir = position;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `;
-
-  // Low tier: reuse the first noise sample for the cloud veils instead of
-  // evaluating a second one. The sky is a full-screen fragment shader, so this
-  // is the cheapest fill-rate win on a phone; desktop keeps both octaves.
-  const skyCloudNoise = qualityTier === "low"
-    ? "float n2 = n1;"
-    : "float n2 = vnoise(vec2(cp.x * 1.1 - uTime * 0.018 + 3.1, cp.y * 1.8 + 7.7));";
-
-  const skyFrag = `
-    uniform float uTime;
-    uniform float uPulse;
-    uniform float uNight;
-    uniform vec3 uAccent;
-    uniform vec3 uSecondary;
-    uniform vec3 uDeep;
-    uniform vec3 uHorizon;
-    uniform vec3 uOrb;
-    varying vec3 vDir;
-
-    float hash21(vec2 p) {
-      p = fract(p * vec2(123.34, 345.45));
-      p += dot(p, p + 34.345);
-      return fract(p.x * p.y);
-    }
-
-    float vnoise(vec2 p) {
-      vec2 i = floor(p);
-      vec2 f = fract(p);
-      f = f * f * (3.0 - 2.0 * f);
-      float a = hash21(i);
-      float b = hash21(i + vec2(1.0, 0.0));
-      float c = hash21(i + vec2(0.0, 1.0));
-      float d = hash21(i + vec2(1.0, 1.0));
-      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-    }
-
-    void main() {
-      vec3 d = normalize(vDir);
-      float y = d.y;
-
-      // Gouache gradient: broad soft-painted bands from warm cream horizon to teal sky
-      float grad = smoothstep(-0.08, 0.78, y);
-      grad = floor(grad * 4.0 + 0.5) / 4.0 * 0.28 + grad * 0.72;
-      vec3 col = mix(uHorizon, uDeep, grad);
-      col = mix(col, uOrb, (1.0 - smoothstep(0.0, 0.3, abs(y + 0.01))) * 0.34);
-      col *= mix(0.72, 1.0, smoothstep(-0.45, 0.0, y));
-
-      // Broad drifting cloud veils
-      vec2 cp = vec2(d.x, d.z) / (abs(y) + 0.42);
-      float n1 = vnoise(vec2(cp.x * 0.42 + uTime * 0.012, cp.y * 0.85 - uTime * 0.007));
-      ${skyCloudNoise}
-      float cloud = smoothstep(0.5, 0.86, n1 * 0.68 + n2 * 0.42);
-      cloud *= smoothstep(0.0, 0.16, y) * (1.0 - smoothstep(0.46, 0.84, y));
-      vec3 cloudCol = mix(uOrb, vec3(1.0, 0.97, 0.9), 0.45);
-      col = mix(col, cloudCol, cloud * 0.5);
-
-      // High wispy streaks catching the last light
-      float streak = smoothstep(0.62, 0.9, n2) * smoothstep(0.16, 0.4, y) * (1.0 - smoothstep(0.6, 0.95, y));
-      col += mix(uHorizon, vec3(1.0), 0.35) * streak * 0.13;
-
-      // Giant pale sun hanging over the valley ahead
-      vec3 moonDir = normalize(vec3(-0.22, 0.34, -1.0));
-      float md = max(dot(d, moonDir), 0.0);
-      float moonDisc = smoothstep(0.9972, 0.9978, md);
-      float moonHalo = pow(max(md, 0.0001), 32.0) * 0.42 + pow(max(md, 0.0001), 180.0) * 0.5;
-      col += mix(uOrb, vec3(1.0, 0.93, 0.78), 0.5) * moonHalo * 0.55;
-      float moonBand = 0.5 + 0.5 * sin(d.y * 55.0 + d.x * 20.0 + 1.3);
-      vec3 moonCol = mix(vec3(1.0, 0.93, 0.78), uSecondary, 0.18 + 0.16 * moonBand);
-      col = mix(col, moonCol, moonDisc * 0.95);
-
-      // Small ringed planet to the upper right
-      vec3 planDir = normalize(vec3(0.4, 0.27, -1.0));
-      float pd = dot(d, planDir);
-      col += mix(uSecondary, uOrb, 0.5) * pow(max(pd, 0.0001), 160.0) * 0.45;
-      if (pd > 0.97) {
-        vec3 tangR = normalize(cross(planDir, vec3(0.0, 1.0, 0.0)));
-        vec3 tangU = normalize(cross(tangR, planDir));
-        vec2 rq = vec2(dot(d, tangR), dot(d, tangU));
-        float ca = cos(0.38), sa = sin(0.38);
-        vec2 rr = vec2(rq.x * ca + rq.y * sa, -rq.x * sa + rq.y * ca);
-        float ringDist = abs(length(rr * vec2(1.0, 3.3)) - 0.062);
-        float ring = (1.0 - smoothstep(0.0, 0.007, ringDist)) * smoothstep(0.985, 0.994, pd);
-        float pDisc = smoothstep(0.99862, 0.99898, pd);
-        col += mix(uOrb, vec3(1.0), 0.3) * ring * 0.6;
-        col = mix(col, mix(uSecondary, vec3(1.0, 0.93, 0.82), 0.4), pDisc * 0.92);
-      }
-
-      // Drifting pollen motes far in the sky
-      vec2 fp = d.xz / (abs(y) + 0.5) * 12.0;
-      vec2 fcell = floor(fp);
-      float frnd = hash21(fcell + 17.0);
-      float mote = step(0.975, frnd) * smoothstep(0.2, 0.0, length(fract(fp) - 0.5));
-      mote *= 0.5 + 0.5 * sin(uTime * 0.9 + frnd * 50.0);
-      col += mix(uOrb, uAccent, 0.4) * mote * smoothstep(0.0, 0.2, y) * 0.5;
-
-      col *= 1.0 + uPulse * 0.16;
-      // Living world (LD-068): night deepens the sky toward indigo and lets
-      // the stars through; the sun/moon and horizon keep their glow.
-      vec3 nightSky = mix(uDeep * 0.5, vec3(0.05, 0.07, 0.16), 0.65);
-      col = mix(col, nightSky + col * 0.18, uNight);
-      vec2 starCell = floor(d.xz / (abs(y) + 0.4) * 90.0);
-      float starRnd = hash21(starCell + 5.0);
-      float star = step(0.992, starRnd) * smoothstep(0.45, 0.0, length(fract(d.xz / (abs(y) + 0.4) * 90.0) - 0.5));
-      star *= smoothstep(0.02, 0.3, y) * (0.55 + 0.45 * sin(uTime * 1.7 + starRnd * 40.0));
-      col += vec3(0.85, 0.9, 1.0) * star * uNight * 0.9;
-      gl_FragColor = vec4(col, 1.0);
-    }
-  `;
-
+  // ---------- Sky: hand-painted living sky (sky-shader.js) ----------
+  const skyShader = createSkyShader({ detail: qualityTier === "low" ? "low" : "high" });
   const skyUniforms = {
     uTime: { value: 0 },
     uPulse: { value: 0 },
     uNight: { value: 0 },
+    uDay: { value: 1 },
+    uTwilight: { value: 0 },
+    uStorm: { value: 0 },
+    uFlash: { value: 0 },
     uAccent: { value: curAccent },
     uSecondary: { value: curSecondary },
     uDeep: { value: curDeep },
     uHorizon: { value: curHorizon },
     uOrb: { value: curOrb },
+    uSkyTop: { value: atmo.skyTop },
+    uSkyMid: { value: atmo.skyMid },
+    uSkyHorizon: { value: atmo.skyHorizon },
+    uCloudLit: { value: atmo.cloudLit },
+    uCloudShade: { value: atmo.cloudShade },
+    uSunDisc: { value: atmo.sunDisc },
+    uMoonDisc: { value: atmo.moonDisc },
+    uSunDir: { value: atmo.sunDir },
+    uMoonDir: { value: atmo.moonDir },
+    uMoon2Dir: { value: atmo.moon2Dir },
+    uPlanetDir: { value: atmo.planetDir },
+    uFlashDir: { value: new THREE.Vector3(-0.4, 0.26, -0.88).normalize() },
   };
 
   const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(400, 32, 16),
+    new THREE.SphereGeometry(400, 40, 20),
     new THREE.ShaderMaterial({
       uniforms: skyUniforms,
-      vertexShader: skyVert,
-      fragmentShader: skyFrag,
+      vertexShader: skyShader.vertexShader,
+      fragmentShader: skyShader.fragmentShader,
       side: THREE.BackSide,
       depthWrite: false,
     })
@@ -556,183 +466,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
   `;
 
-  const terrainFrag = `
-    uniform float uTime;
-    uniform float uPulse;
-    uniform vec3 uAccent;
-    uniform vec3 uSecondary;
-    uniform vec3 uDeep;
-    uniform vec3 uHorizon;
-    uniform vec3 uOrb;
-    uniform vec3 uRock;
-    uniform vec3 uMoss;
-    uniform vec2 uRipple;
-    uniform float uRippleAge;
-    varying vec3 vNormal;
-    varying vec3 vPos;
-    varying float vH;
-    varying float vDepth;
-    varying float vCenter;
-    varying float vPeak;
-    varying vec3 vRegionTint;
-    varying vec4 vRegionW;
-    uniform vec4 uGateA;
-    uniform vec2 uGateB;
-
-    void main() {
-      vec3 n = normalize(vNormal);
-      float up = clamp(n.y, 0.0, 1.0);
-      float slope = 1.0 - up;
-      float peak = smoothstep(0.25, 3.0, vPeak);
-      vec3 p = vPos;
-
-      // Gouache daylight: same warm key light direction as the ship and flora
-      vec3 sunDir = normalize(vec3(-0.38, 0.82, 0.42));
-      float light = max(dot(n, sunDir), 0.0);
-      float sky = 0.5 + 0.5 * n.y;
-
-      // Broad painted mottling (kept soft and low-contrast)
-      float mott = sin(p.x * 0.31 + sin(p.z * 0.17) * 2.4) * sin(p.z * 0.23 + sin(p.x * 0.29) * 1.8);
-      float mott2 = sin(p.x * 1.1 + p.z * 0.8 + 2.1) * sin(p.z * 0.9 - p.x * 0.5 + 0.4);
-      float detail = mott * 0.6 + mott2 * 0.22;
-
-      // Two broad, soft-edged cel bands
-      float band = smoothstep(0.16, 0.28, light) * 0.45 + smoothstep(0.6, 0.72, light) * 0.55;
-
-      // Sun-baked terracotta stone with painted shadow and cream highlights
-      vec3 rock = mix(uRock * 0.72, uRock * 1.08, band);
-      rock = mix(rock, mix(uRock, uHorizon, 0.35), sky * 0.18);
-      rock += uRock * detail * 0.12;
-      float strata = 0.5 + 0.5 * sin(vH * 1.15 + mott * 1.4 + p.z * 0.04);
-      rock *= 0.94 + 0.12 * strata;
-      rock = mix(rock, mix(uRock, uOrb, 0.45), smoothstep(0.7, 0.92, light) * 0.42);
-
-      // Thin warm-brown ink contours tracing the cliff strata (fade with distance)
-      float ink = abs(fract(vH * 0.40 + mott * 0.14 + p.z * 0.01) - 0.5);
-      float inkLine = 1.0 - smoothstep(0.016, 0.052, ink);
-      float inkFade = 1.0 - smoothstep(34.0, 88.0, vDepth);
-      vec3 inkCol = vec3(0.29, 0.20, 0.17);
-      rock = mix(rock, inkCol, inkLine * inkFade * (0.34 + 0.26 * slope));
-
-      // Sage moss hugging ledges and the valley floor, with pale painted highlights
-      float mossMask = smoothstep(0.30, 0.80, up + detail * 0.26 - smoothstep(5.5, 10.5, vH) * 0.2);
-      mossMask *= 1.0 - peak * 0.42;
-      vec3 moss = mix(uMoss * 0.76, uMoss * 1.1, band);
-      moss = mix(moss, mix(uMoss, uOrb, 0.3), sky * 0.16 + detail * 0.08);
-      moss = mix(moss, mix(uMoss, uAccent, 0.45), smoothstep(0.6, 0.95, mott2 * 0.5 + 0.5) * 0.22);
-
-      // Regional palette drift (LD-017): each stretch of the valley leans
-      // toward its own hue while the global season palette keeps working.
-      moss *= mix(vec3(1.0), vRegionTint, 0.62);
-      rock *= mix(vec3(1.0), vRegionTint, 0.42);
-
-      // LD-029: beyond tint, each region gets one signature surface treatment
-      // so the four stretches read as different places, not one place recoloured.
-      //   moss    soft lichen freckles hugging the floor
-      //   crystal cooler faceted strata with a pale glint
-      //   autumn  dry warm bands and drifting-leaf flecks
-      //   wetland dark wet banks with a cool sheen near the river
-      float mossW = vRegionW.x;
-      float crystalW = vRegionW.y;
-      float autumnW = vRegionW.z;
-      float wetlandW = vRegionW.w;
-      float lichen = sin(p.x * 0.83 + sin(p.z * 0.61) * 1.7) * sin(p.z * 0.74 + p.x * 0.37 + 1.1);
-      moss = mix(moss, mix(moss, uMoss * 1.18, 0.5), max(0.0, lichen) * 0.35 * mossW);
-      float facet = abs(fract(vH * 0.34 + p.x * 0.11 + p.z * 0.06) - 0.5);
-      rock = mix(rock, mix(rock, uSecondary, 0.22) * (0.9 + facet * 0.42), crystalW * 0.34);
-      rock = mix(rock, mix(rock, uHorizon, 0.3) * (0.92 + 0.16 * sin(vH * 1.6 + p.z * 0.2)), autumnW * 0.30);
-      float wetBank = 1.0 - smoothstep(2.2, 9.5, abs(p.x - vCenter));
-      rock = mix(rock, rock * vec3(0.82, 0.97, 1.06), wetlandW * wetBank * 0.55);
-      rock += vec3(0.022, 0.05, 0.05) * wetlandW * wetBank * sky;
-
-      // Paper grain, dry-brush strata and pebble erosion: a painted surface
-      // instead of flat vertex colour. Fades with distance so the broad
-      // gouache mottling keeps doing the far work.
-      float nearDetail = 1.0 - smoothstep(18.0, 62.0, vDepth);
-      float paper = fract(sin(dot(floor(p.xz * 16.0) + floor(vH * 21.0), vec2(12.9898, 78.233))) * 43758.5453);
-      float brush = sin(p.x * 2.4 + p.z * 0.6 + mott * 2.9) * sin(p.z * 3.2 - p.x * 0.8 + 1.3);
-      float grain = (paper - 0.5) * 0.09 + brush * 0.05;
-      rock *= 1.0 + grain * (0.4 + nearDetail * 0.9);
-      moss *= 1.0 + grain * (0.3 + nearDetail * 0.55);
-      vec2 pebUv = fract(p.xz * 2.7);
-      float pebHash = fract(sin(dot(floor(p.xz * 2.7), vec2(127.1, 311.7))) * 43758.5453);
-      float pebble = smoothstep(0.17, 0.02, length(pebUv - 0.5));
-      rock = mix(rock, mix(rock, inkCol, 0.45), pebble * step(0.66, pebHash) * nearDetail * 0.4);
-
-      vec3 col = mix(rock, moss, mossMask);
-
-      // Ink seam around moss shelves
-      float mossSeam = smoothstep(0.16, 0.28, mossMask) * (1.0 - smoothstep(0.32, 0.46, mossMask));
-      col = mix(col, inkCol, mossSeam * inkFade * 0.35);
-
-      // Tiny bioluminescent fungi specks in the moss (kept sparse and faded
-      // with distance so they read as texture, not competing lights).
-      vec2 sq = vec2(p.x, p.z) * 1.9;
-      vec2 spk = floor(sq);
-      float hsp = fract(sin(dot(spk, vec2(41.7, 289.3))) * 43758.5);
-      float speck = step(0.93, hsp) * smoothstep(0.24, 0.0, length(fract(sq) - 0.5));
-      float twinkle = 0.65 + 0.35 * sin(uTime * 1.5 + hsp * 40.0);
-      float speckFade = 1.0 - smoothstep(28.0, 85.0, vDepth);
-      col += mix(uAccent, uOrb, step(0.93, hsp)) * speck * mossMask * twinkle * 0.45 * speckFade;
-
-      // Soft glowing mycelium veins threading the cliff faces
-      float vField = sin(p.x * 0.2 + sin(p.z * 0.13 + p.y * 0.25) * 2.6) * sin(p.y * 0.34 - p.z * 0.08 + 1.3);
-      float vein = pow(max(0.0, 1.0 - abs(vField)), 24.0);
-      float veinMask = smoothstep(0.16, 0.5, slope) * (1.0 - smoothstep(0.78, 0.98, slope));
-      float pulseWave = 0.75 + 0.25 * sin(p.z * 0.5 - uTime * 3.0 + p.x * 0.3);
-      col += mix(uAccent, uSecondary, 0.35) * vein * veinMask * pulseWave * 0.32;
-
-      // Luminous river winding down the canyon floor; in fork zones it splits
-      // into two channels around a raised grassy median.
-      float cdx = abs(p.x - vCenter);
-      float fork = smoothstep(0.58, 0.86, 0.5 + 0.5 * sin(p.z * 0.017 + 1.2));
-      float sep = 4.4 * fork;
-      float cdxF = min(abs(p.x - (vCenter - sep)), abs(p.x - (vCenter + sep)));
-      float channelDist = mix(cdx, cdxF, smoothstep(0.02, 0.25, fork));
-      float noPeak = 1.0 - smoothstep(0.2, 1.3, vPeak);
-      float riverEdge = (1.0 - smoothstep(0.65, 2.25, channelDist)) * noPeak;
-      float bank = (1.0 - smoothstep(1.8, 4.4, channelDist)) * (1.0 - riverEdge) * noPeak;
-      float flow = 0.55 + 0.45 * sin(p.z * 0.2 - uTime * 2.1 + sin(p.x * 0.7) * 0.9);
-      float shimmer = 0.5 + 0.5 * sin(p.z * 0.9 - uTime * 3.6 + p.x * 1.9 + mott * 1.2);
-      vec3 riverCol = mix(uOrb, uAccent, 0.35 + 0.3 * shimmer);
-      col = mix(col, riverCol, riverEdge * riverEdge * (0.6 + flow * 0.22));
-      col += bank * uAccent * 0.16;
-
-      // LD-029: region gates. A threshold motif crosses the valley exactly
-      // where the leading region changes, so a transition is something you
-      // pass through instead of a slow colour drift.
-      float gateDist = min(
-        min(min(abs(p.z - uGateA.x), abs(p.z - uGateA.y)),
-            min(abs(p.z - uGateA.z), abs(p.z - uGateA.w))),
-        min(abs(p.z - uGateB.x), abs(p.z - uGateB.y))
-      );
-      float corridorMask = 1.0 - smoothstep(6.0, 30.0, abs(p.x - vCenter));
-      // Twin painted lines with a soft halo: reads on the bright river floor
-      // and on shadowed rock alike.
-      float gateCore = exp(-gateDist * gateDist / 26.0);
-      float gateRim = exp(-pow(abs(gateDist) - 4.2, 2.0) / 2.2);
-      col = mix(col, mix(vec3(0.18, 0.12, 0.10), uAccent, 0.5), gateCore * corridorMask * 0.14);
-      col += mix(uAccent, uOrb, 0.5) * gateRim * corridorMask * 0.26;
-      col += uOrb * exp(-gateDist * gateDist / 900.0) * corridorMask * 0.035;
-
-      // Expanding bioluminescent shockwave from collects
-      float rdist = distance(p.xz, uRipple);
-      float rad = uRippleAge * 17.0;
-      float rd = (rdist - rad) / 1.7;
-      float ring = exp(-rd * rd) * max(0.0, 1.0 - uRippleAge * 1.15);
-      col += mix(uOrb, vec3(1.0), 0.3) * ring * 0.95;
-
-      col += mix(uAccent, uOrb, 0.5) * slope * uPulse * 0.18;
-
-      // Misty atmospheric perspective: fades into the sky's warm horizon haze
-      // well before the terrain tile edge (LD-016 pushed the view distance).
-      float fog = smoothstep(74.0, 224.0, vDepth);
-      fog = fog * fog * (3.0 - 2.0 * fog);
-      vec3 haze = mix(uHorizon, uOrb, 0.34) * mix(vec3(1.0), vRegionTint, 0.25);
-      col = mix(col, haze, fog);
-      gl_FragColor = vec4(col, 1.0);
-    }
-  `;
+  const terrainFrag = TERRAIN_FRAG;
 
   const terrainUniforms = {
     uCenter: { value: new THREE.Vector2(0, 0) },
@@ -750,6 +484,22 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     uRegionPhase: { value: 0 },
     uGateA: { value: new THREE.Vector4(1e9, 1e9, 1e9, 1e9) },
     uGateB: { value: new THREE.Vector2(1e9, 1e9) },
+    // Unified atmosphere state (art-palette.js): key light, sky fill, wetness,
+    // night/storm weights, fog bands and the ink colour for contours.
+    uSunDir: { value: atmo.keyDir },
+    uSunColor: { value: atmo.keyColor },
+    uAmbient: { value: atmo.ambient },
+    uNight: { value: 0 },
+    uStorm: { value: 0 },
+    uWet: { value: 0 },
+    uFlash: { value: 0 },
+    uWater: { value: atmo.water },
+    uWaterDeep: { value: atmo.waterDeep },
+    uInk: { value: atmo.ink },
+    uFogColor: { value: atmo.fogColor },
+    uFogMid: { value: atmo.fogMid },
+    uFogNear: { value: 58 },
+    uFogFar: { value: 214 },
   };
 
   // 450 units of terrain around the ship (fog is fully opaque at 205), at a
@@ -801,6 +551,56 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const corridorHalf = world.corridorHalf;
   const terrainHeightJS = world.terrainHeight;
   terrainUniforms.uRegionPhase.value = world.regionPhase;
+
+  // Weather layer (rain streaks, curtains, splashes, sheet lightning) needs the
+  // terrain height to place ground splashes; it shares camera + palette state.
+  const weather = createWeather({ THREE, scene, camera, quality: qualityTier, params: qualityParam, terrainHeight: terrainHeightJS });
+
+  // ---------- Establishing intro camera (title backdrop) ----------
+  // While the title card is up, the camera is a composed establishing vista
+  // rather than a wing close-up: it idles above the right bank looking down
+  // the first bend, with the river catching light through the middle distance
+  // and the ridge / beacon side kept on the right two-thirds so the left third
+  // of the frame stays calm for the title. A slow push-in dolly keeps it
+  // alive; startDrift() glides from the last intro pose into the chase camera.
+  const introCam = {
+    pos: new THREE.Vector3(),
+    look: new THREE.Vector3(),
+    fov: CAMERA.fovIntro,
+    exit: 0,
+    fromPos: new THREE.Vector3(),
+    fromLook: new THREE.Vector3(),
+    fromFov: CAMERA.fovIntro,
+  };
+  const _introPos = new THREE.Vector3();
+  const _introLook = new THREE.Vector3();
+  const _blendLook = new THREE.Vector3();
+  const _blendPos = new THREE.Vector3();
+  let introOverride = null;                              // debug-only camera override (?debug=1)
+  const _ovPos = new THREE.Vector3();
+  const _ovLook = new THREE.Vector3();
+  function introPose(t, outPos, outLook) {
+    if (introOverride) {
+      outPos.copy(_ovPos);
+      outLook.copy(_ovLook);
+      return;
+    }
+    // High on the right bank above the first bend, looking down-valley: the
+    // river S-curve leads under the root arch toward the beacon / far bend,
+    // foreground flora and the ochre ridge hold the right two-thirds while the
+    // left third stays a darker, quieter mass for the title card.
+    const drift = 0.5 - 0.5 * Math.cos(t * 0.11);       // gentle push-in dolly (~57 s loop)
+    const cz = 10.5 - 11.0 * drift;
+    const cx = canyonCenter(cz) + 2.6 + Math.sin(t * 0.07) * 0.6;
+    const cy = 14.6 - 0.8 * drift + Math.sin(t * 0.09 + 0.4) * 0.3;
+    outPos.set(cx, cy, cz);
+    // Aim left of the river so the arch / bend / beacon focal sits right of
+    // centre and the left third of the frame stays a dark, quiet cliff mass.
+    const lz = -92.0;
+    const lx = canyonCenter(lz) - 6.0 + Math.sin(t * 0.06) * 0.8;
+    const ly = 4.7 + Math.cos(t * 0.08) * 0.3;
+    outLook.set(lx, ly, lz);
+  }
 
   // LD-029: region gate seams around the ship. Boundaries are static in world
   // space, so a few refreshes per second are enough; the shader draws them as
@@ -1077,6 +877,17 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       // Test-only teleport used by the screenshot/placement harnesses: place
       // the ship (and snap the chase camera) at a world point. No effect on
       // normal play because the hook only exists with ?debug=1.
+      // Debug-only: pin the establishing intro camera for composition tests.
+      setIntroCam: (px, py, pz, lx, ly, lz, fov) => {
+        if (px === undefined || px === null) { introOverride = null; return null; }
+        introOverride = true;
+        _ovPos.set(px, py, pz);
+        _ovLook.set(lx, ly, lz);
+        introCam.pos.copy(_ovPos);
+        introCam.look.copy(_ovLook);
+        if (typeof fov === "number") introCam.fov = fov;
+        return { pos: _ovPos.toArray(), look: _ovLook.toArray(), fov: introCam.fov };
+      },
       teleport: (x, z, heading, altitude) => {
         shipX = Number(x) || 0;
         shipZ = Number(z) || 0;
@@ -1195,21 +1006,22 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     uniform vec3 uColorB;
     uniform vec3 uShade;
     uniform vec3 uSun;
-    uniform vec3 uRim;
+    uniform vec3 uRimCol;
     uniform float uRimAmt;
+    uniform vec3 uDim;
     varying vec3 vNormalV;
     varying vec3 vViewDir;
     varying float vGrad;
     void main() {
       vec3 n = normalize(vNormalV);
       vec3 v = normalize(vViewDir);
-      vec3 base = mix(uColorA, uColorB, vGrad);
+      vec3 base = mix(uColorA, uColorB, vGrad) * uDim;
       float ndl = dot(n, normalize(uSun));
-      float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
-      float lit = smoothstep(-0.30, 0.50, ndl);
+      float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
+      float lit = smoothstep(-0.28, 0.46, ndl);
       vec3 col = mix(base * uShade, base, lit);
-      col = mix(col, base * 1.10 + vec3(0.04), smoothstep(0.45, 0.90, ndl) * 0.55);
-      col += uRim * rim * uRimAmt;
+      col = mix(col, base * 1.12 + vec3(0.03) * uDim, smoothstep(0.45, 0.90, ndl) * 0.5);
+      col += uRimCol * rim * uRimAmt;
       gl_FragColor = vec4(col, 1.0);
     }
   `;
@@ -1229,8 +1041,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     }
   `;
 
-  const SHADE_TINT = new THREE.Color(0.74, 0.68, 0.66);
+  const SHADE_TINT = new THREE.Color(0.70, 0.66, 0.68);
   const RIM_TINT = new THREE.Color(0xfff1d6);
+  // Unified day / night / storm re-light for every gouache-painted prop.
+  // Written by updateLivingWorld() from the atmosphere state.
+  const shipDim = { value: new THREE.Color(1, 1, 1) };
+  const shipRim = { value: RIM_TINT };
+  const shipRimAmt = { value: 0.075 };
 
   function gouacheMaterial(spec) {
     function col(v) {
@@ -1243,8 +1060,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         uColorB: { value: col(spec.b) },
         uShade: { value: SHADE_TINT },
         uSun: GOUACHE_SUN,
-        uRim: { value: RIM_TINT },
-        uRimAmt: { value: 0.06 },
+        uRimCol: shipRim,
+        uRimAmt: shipRimAmt,
+        uDim: shipDim,
         uGradDir: { value: spec.dir ? spec.dir.clone() : new THREE.Vector3(0, 1, 0) },
         uGradMin: { value: spec.min !== undefined ? spec.min : 0.0 },
         uGradMax: { value: spec.max !== undefined ? spec.max : 1.0 },
@@ -1306,7 +1124,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     return new THREE.ShaderMaterial({
       uniforms: {
         uInk: { value: curInk },
-        uThick: { value: 0.018 * scale },
+        uThick: { value: 0.021 * scale },
       },
       vertexShader: CONTOUR_VERT,
       fragmentShader: CONTOUR_FRAG,
@@ -1429,12 +1247,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       [0.2, 0.3], [0.18, 0.42], [0.0, 0.44],
     ], 16),
     nozzle: latheZ([
-      [0.12, 0.0], [0.135, 0.07], [0.18, 0.2], [0.205, 0.3],
+      [0.095, 0.0], [0.115, 0.05], [0.15, 0.12], [0.2, 0.22], [0.225, 0.3], [0.2, 0.305],
     ], 14),
     dome: new THREE.SphereGeometry(0.25, 16, 12),
     bead: new THREE.SphereGeometry(0.05, 8, 6),
-    engineCore: new THREE.SphereGeometry(0.15, 14, 10),
-    engineRing: new THREE.TorusGeometry(0.3, 0.04, 8, 28),
+    engineCore: new THREE.SphereGeometry(0.115, 12, 8),
+    engineRing: new THREE.TorusGeometry(0.185, 0.03, 6, 22),
   };
 
   // ---------- Player ship: Kite-class scout ----------
@@ -1475,7 +1293,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     ring.rotation.x = Math.PI / 2;
     ghostMarker.add(ring);
     const glow = new THREE.Sprite(ghostMarkerGlowMat);
-    glow.scale.set(2.4, 2.4, 1);
+    glow.scale.set(1.5, 1.5, 1);
     ghostMarker.add(glow);
   }
   ghostMarker.visible = false;
@@ -1536,11 +1354,12 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   ];
   const ghostMerged = ghostMergeParts(ghostParts);
   ghostWingL.dispose();
+  // A replayed ghost is a soft, painted after-image: normal alpha blending
+  // (not additive) so it never reads as a giant white silhouette or blooms.
   const ghostShipMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.5,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.42,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -1681,8 +1500,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       ghostMarker.visible = true;
       ghostMarker.position.set(pose.x, pose.y, pose.z);
       ghostMarker.rotation.y = pose.yaw;
-      ghostMarkerMat.opacity = 0.32;
-      ghostMarkerGlowMat.opacity = 0.3;
+      ghostMarkerMat.opacity = 0.26;
+      ghostMarkerGlowMat.opacity = 0.22;
       ghostMarkerMat.color.copy(curAccent);
       ghostMarkerGlowMat.color.copy(curAccent);
       ghostState.pose = pose;
@@ -1722,8 +1541,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     if (!ghostShip.visible) return;
     ghostShip.position.set(pose.x, pose.y, pose.z);
     ghostShip.rotation.set(pose.pitch, pose.yaw, pose.bank);
-    ghostShipMat.opacity = 0.5 * alpha;
-    ghostTrailMat.opacity = 0.8 * alpha;
+    ghostShipMat.opacity = 0.4 * alpha;
+    ghostTrailMat.opacity = 0.5 * alpha;
     if (!ghostState.trailInit) {
       resetGhostTrail(pose.x, pose.y, pose.z);
       ghostState.trailInit = true;
@@ -1768,7 +1587,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const engineRingMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.26,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -1776,7 +1595,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const edgeGlowMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.12,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -1887,7 +1706,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   finBead.position.set(0, 0.85, 0.58);
   finBead.scale.setScalar(0.8);
   scoutNode.add(finBead);
-  scoutNode.add(shipGlowSprite([0, 0.86, 0.58], 0.7, 0.55, 0.4));
+  scoutNode.add(shipGlowSprite([0, 0.86, 0.58], 0.4, 0.42, 0.4));
 
   // Thruster builder: flared bell, glowing core, ring, halo sprite
   function addShipThruster(parent, x, y, z, scale, glowSize, glowOpacity, phase) {
@@ -1896,14 +1715,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     grp.scale.setScalar(scale);
     grp.add(toonShipMesh(shipGeos.nozzle, { a: curHullDark, b: curHullDark, min: 0, max: 0.3, doubleSide: true }, 0.75));
     const core = new THREE.Mesh(shipGeos.engineCore, engineMat);
-    core.position.set(0, 0, 0.28);
-    core.scale.set(1.08, 1.08, 0.55);
+    core.position.set(0, 0, 0.3);
+    core.scale.set(1.0, 1.0, 0.62);
     grp.add(core);
     const ring = new THREE.Mesh(shipGeos.engineRing, engineRingMat);
-    ring.position.set(0, 0, 0.29);
-    ring.scale.setScalar(0.72);
+    ring.position.set(0, 0, 0.31);
+    ring.scale.setScalar(1.0);
     grp.add(ring);
-    grp.add(shipGlowSprite([0, 0, 0.44], glowSize, glowOpacity, phase || 0));
+    grp.add(shipGlowSprite([0, 0, 0.47], glowSize, glowOpacity, phase || 0));
     parent.add(grp);
     return grp;
   }
@@ -1923,13 +1742,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     const seamRing = new THREE.Mesh(new THREE.TorusGeometry(0.203, 0.02, 6, 26), shipSeamMat);
     seamRing.position.z = 0.14;
     nac.add(seamRing);
-    addShipThruster(nac, 0, 0, 0.36, 1.0, 1.7, 0.34, sgn * 0.6);
+    addShipThruster(nac, 0, 0, 0.36, 1.0, 0.62, 0.34, sgn * 0.6);
     scoutNode.add(nac);
     const pylon = toonShipMesh(new THREE.BoxGeometry(0.22, 0.09, 0.42), { a: curHullDark, b: curHullDark, min: 0, max: 1 }, 0.85);
     pylon.position.set(sgn * 0.34, 0.14, 0.92);
     scoutNode.add(pylon);
   }
-  addShipThruster(scoutNode, 0, 0.02, 1.06, 0.88, 1.9, 0.42, 1.3);
+  addShipThruster(scoutNode, 0, 0.02, 1.06, 0.88, 0.7, 0.34, 1.3);
 
   // Antenna whip + cabin lights
   scoutNode.add(tubeFromPoints([
@@ -1939,7 +1758,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   whipBead.position.set(0.36, 0.8, -1.2);
   whipBead.scale.setScalar(0.75);
   scoutNode.add(whipBead);
-  scoutNode.add(shipGlowSprite([0.36, 0.8, -1.2], 0.6, 0.45, 1.1));
+  scoutNode.add(shipGlowSprite([0.36, 0.8, -1.2], 0.34, 0.34, 1.1));
 
   const shipLampPositions = [[-0.388, 0.06, -0.5], [-0.335, 0.06, -0.72], [0.388, 0.06, -0.5], [0.335, 0.06, -0.72]];
   for (const p of shipLampPositions) {
@@ -1947,7 +1766,86 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     lamp.position.set(p[0], p[1], p[2]);
     lamp.scale.setScalar(0.52);
     scoutNode.add(lamp);
-    scoutNode.add(shipGlowSprite(p, 0.34, 0.28, p[2] * 3));
+    scoutNode.add(shipGlowSprite(p, 0.22, 0.22, p[2] * 3));
+  }
+
+  // ---------- Scavenger skiff kit: seams, rivets, asymmetric cargo, charm ----------
+  // Everything here routes through the existing gouache roles + ink materials
+  // so mergePlayerShipGeometry folds it into the same handful of draw calls.
+  {
+    // longitudinal hull panel seams with rivets
+    for (const sgn of [1, -1]) {
+      scoutNode.add(tubeFromPoints([
+        [sgn * 0.12, 0.17, -1.06], [sgn * 0.31, 0.15, -0.52], [sgn * 0.4, 0.13, 0.02],
+        [sgn * 0.34, 0.14, 0.62], [sgn * 0.19, 0.15, 1.0],
+      ], 0.012, shipSeamMat, 18, false));
+      for (const rv of [[0.17, -0.8], [0.36, -0.25], [0.38, 0.3], [0.25, 0.82]]) {
+        const rivet = new THREE.Mesh(shipGeos.bead, shipSeamMat);
+        rivet.position.set(sgn * (rv[0] + 0.05), 0.15 + (0.05 - Math.abs(rv[0] - 0.3) * 0.1), rv[1]);
+        rivet.scale.setScalar(0.34);
+        scoutNode.add(rivet);
+      }
+    }
+    // exposed dorsal spine ribs behind the canopy
+    scoutNode.add(tubeFromPoints([
+      [0, 0.395, -0.18], [0, 0.41, 0.18], [0, 0.36, 0.55], [0, 0.3, 0.86],
+    ], 0.022, shipSeamMat, 14, false));
+    for (const zz of [0.02, 0.24, 0.46]) {
+      scoutNode.add(tubeFromPoints([
+        [-0.13, 0.365, zz], [0, 0.405, zz - 0.02], [0.13, 0.365, zz],
+      ], 0.016, shipSeamMat, 8, false));
+    }
+
+    // asymmetric cargo: a strapped ochre crate on the right wing root
+    const cargo = new THREE.Group();
+    cargo.position.set(0.74, 0.205, 0.16);
+    cargo.rotation.set(0.04, 0.2, 0.1);
+    cargo.add(toonShipMesh(new THREE.BoxGeometry(0.3, 0.2, 0.42), { a: curWing, b: curHullDark, dir: xAxis, min: 0.5, max: 0.9 }, 0.9));
+    for (const sz of [-0.11, 0.11]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.315, 0.212, 0.045), shipSeamMat);
+      strap.position.set(0, 0.002, sz);
+      cargo.add(strap);
+    }
+    scoutNode.add(cargo);
+
+    // rolled tarp lashed to the left wing
+    const roll = new THREE.Group();
+    roll.position.set(-0.72, 0.2, 0.2);
+    roll.rotation.set(0.0, -0.08, 0.05);
+    const rollGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.56, 10, 1);
+    rollGeo.rotateX(Math.PI / 2);
+    roll.add(toonShipMesh(rollGeo, { a: curHullDark, b: curHullDark, dir: zAxis, min: -0.28, max: 0.28 }, 0.7));
+    for (const sz of [-0.14, 0.14]) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.074, 0.015, 5, 12), shipSeamMat);
+      band.position.set(0, 0, sz);
+      roll.add(band);
+    }
+    scoutNode.add(roll);
+
+    // hanging wind-charm lantern under the left wingtip
+    scoutNode.add(tubeFromPoints([
+      [-1.22, -0.01, -0.1], [-1.24, -0.16, -0.11], [-1.22, -0.3, -0.1],
+    ], 0.011, shipSeamMat, 8, false));
+    const charm = toonShipMesh(new THREE.SphereGeometry(0.06, 8, 6), { a: curWing, b: curWing, dir: yAxis, min: -0.06, max: 0.06 }, 0.5);
+    charm.position.set(-1.22, -0.34, -0.1);
+    charm.scale.set(1.0, 1.25, 1.0);
+    scoutNode.add(charm);
+    scoutNode.add(shipGlowSprite([-1.22, -0.34, -0.1], 0.3, 0.32, 2.1));
+
+    // a short tail pennant on a stub mast
+    scoutNode.add(tubeFromPoints([
+      [-0.62, 0.2, 0.78], [-0.66, 0.36, 0.86], [-0.68, 0.48, 0.92],
+    ], 0.014, shipSeamMat, 8, false));
+    const pennantShape = new THREE.Shape();
+    pennantShape.moveTo(0, 0);
+    pennantShape.lineTo(-0.26, 0.07);
+    pennantShape.lineTo(-0.2, 0);
+    pennantShape.lineTo(-0.26, -0.07);
+    pennantShape.closePath();
+    const pennantGeo = new THREE.ShapeGeometry(pennantShape);
+    const pennant = toonShipMesh(pennantGeo, { a: curWing, b: curHullDark, dir: negXAxis, min: 0, max: 0.26, doubleSide: true }, 0.6);
+    pennant.position.set(-0.67, 0.46, 0.92);
+    scoutNode.add(pennant);
   }
 
   // ---------- LD-040: merge the player ship's static detail meshes ----------
@@ -1973,8 +1871,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const GOUACHE_MERGED_FRAG = `
     uniform vec3 uShade;
     uniform vec3 uSun;
-    uniform vec3 uRim;
+    uniform vec3 uRimCol;
     uniform float uRimAmt;
+    uniform vec3 uDim;
     uniform vec3 uHull;
     uniform vec3 uHullDark;
     uniform vec3 uWing;
@@ -1994,12 +1893,17 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       vec3 n = normalize(vNormalV);
       vec3 v = normalize(vViewDir);
       vec3 base = mix(paletteColor(vGradSel.x), paletteColor(vGradSel.y), vGradSel.z);
+      // weathered paint: low-frequency mottling keyed to the palette role so
+      // hull cream carries ochre patina and trim carries cool drift marks
+      float pat = sin(vGradSel.z * 21.0 + vGradSel.x * 5.0) * sin(vGradSel.z * 13.0 - vGradSel.x * 3.7 + 1.3);
+      base *= 0.94 + 0.09 * pat;
+      base *= uDim;
       float ndl = dot(n, normalize(uSun));
-      float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
-      float lit = smoothstep(-0.30, 0.50, ndl);
+      float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.4);
+      float lit = smoothstep(-0.28, 0.46, ndl);
       vec3 col = mix(base * uShade, base, lit);
-      col = mix(col, base * 1.10 + vec3(0.04), smoothstep(0.45, 0.90, ndl) * 0.55);
-      col += uRim * rim * uRimAmt;
+      col = mix(col, base * 1.12 + vec3(0.03) * uDim, smoothstep(0.45, 0.90, ndl) * 0.5);
+      col += uRimCol * rim * uRimAmt;
       gl_FragColor = vec4(col, 1.0);
     }
   `;
@@ -2014,8 +1918,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       uniforms: {
         uShade: { value: SHADE_TINT },
         uSun: GOUACHE_SUN,
-        uRim: { value: RIM_TINT },
-        uRimAmt: { value: 0.06 },
+        uRimCol: shipRim,
+        uRimAmt: shipRimAmt,
+        uDim: shipDim,
         uHull: { value: curHull },
         uHullDark: { value: curHullDark },
         uWing: { value: curWing },
@@ -2164,9 +2069,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   function refreshShipMaterials() {
     shipSeamMat.color.copy(curInk);
     shipIntakeMat.color.copy(curDeep);
-    engineMat.color.copy(curOrb);
-    engineRingMat.color.copy(curAccent);
-    edgeGlowMat.color.copy(curAccent);
+    // HDR emitter values: only true emitters cross the bloom threshold (~1.18)
+    engineMat.color.copy(curOrb).multiplyScalar(1.95);
+    engineRingMat.color.copy(curAccent).multiplyScalar(1.55);
+    edgeGlowMat.color.copy(curAccent).multiplyScalar(1.15);
   }
 
 
@@ -2178,7 +2084,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const orbBaseSizes = new Float32Array(ORB_COUNT);
   for (let i = 0; i < ORB_COUNT; i++) {
     orbPositions[i * 3 + 1] = -999;
-    orbBaseSizes[i] = rand(0.85, 1.3);
+    orbBaseSizes[i] = rand(0.64, 0.98);
     orbSizes[i] = orbBaseSizes[i];
   }
   const orbAttrPos = new THREE.BufferAttribute(orbPositions, 3);
@@ -2202,8 +2108,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float dist = max(1.0, -mv.z);
-        gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.28) * (150.0 / dist);
-        gl_PointSize = min(gl_PointSize, 72.0 * uPixelRatio);
+        gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.14) * (150.0 / dist);
+        gl_PointSize = min(gl_PointSize, 54.0 * uPixelRatio);
         vFade = 1.0 - smoothstep(108.0, 134.0, dist);
         gl_Position = projectionMatrix * mv;
       }
@@ -2214,11 +2120,13 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       void main() {
         vec2 uv = gl_PointCoord - 0.5;
         float d = length(uv) * 2.0;
-        float halo = pow(max(0.0, 1.0 - d), 2.6);
-        float core = smoothstep(0.34, 0.0, d);
-        float ring = smoothstep(0.64, 0.52, d) * smoothstep(0.3, 0.42, d);
-        float a = (halo * 0.85 + core + ring * 0.35) * vFade;
-        vec3 col = uColor * (halo * 0.8 + core * 1.4 + ring * 0.7);
+        float halo = pow(max(0.0, 1.0 - d), 2.8);
+        float core = smoothstep(0.30, 0.0, d);
+        float ring = smoothstep(0.62, 0.52, d) * smoothstep(0.34, 0.44, d);
+        float a = (halo * 0.62 + core + ring * 0.28) * vFade;
+        vec3 col = uColor * (halo * 0.62 + core * 1.12 + ring * 0.5);
+        // warm core, cool cyan halo: reads as living light, not a white ball
+        col = mix(col, col * vec3(0.82, 1.0, 1.06), halo * 0.6);
         gl_FragColor = vec4(col, min(a, 1.0));
       }
     `,
@@ -2286,7 +2194,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
   const fireflySizes = new Float32Array(MAX_FIREFLIES);
   for (let i = 0; i < MAX_FIREFLIES; i++) {
     fireflyPositions[i * 3 + 1] = -999;
-    fireflySizes[i] = rand(0.28, 0.42);
+    fireflySizes[i] = rand(0.22, 0.34);
   }
   const fireflyPosAttr = new THREE.BufferAttribute(fireflyPositions, 3);
   fireflyPosAttr.setUsage(THREE.DynamicDrawUsage);
@@ -2306,8 +2214,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float dist = max(1.0, -mv.z);
-        gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.35) * (150.0 / dist);
-        gl_PointSize = min(gl_PointSize, 40.0 * uPixelRatio);
+        gl_PointSize = aSize * uPixelRatio * (1.0 + uPulse * 0.16) * (150.0 / dist);
+        gl_PointSize = min(gl_PointSize, 28.0 * uPixelRatio);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -2315,10 +2223,11 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       uniform vec3 uColor;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
-        float halo = pow(max(0.0, 1.0 - d), 2.4);
-        float core = smoothstep(0.42, 0.0, d);
-        vec3 col = uColor * (halo * 0.9 + core * 1.5);
-        gl_FragColor = vec4(col, min(halo * 0.8 + core, 1.0));
+        float halo = pow(max(0.0, 1.0 - d), 2.6);
+        float core = smoothstep(0.36, 0.0, d);
+        vec3 col = uColor * (halo * 0.58 + core * 1.08);
+        col = mix(col, col * vec3(0.82, 1.0, 1.06), halo * 0.6);
+        gl_FragColor = vec4(col, min(halo * 0.66 + core, 1.0));
       }
     `,
     transparent: true,
@@ -2796,8 +2705,8 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         // Fade with distance so far trail points dissolve instead of merging
         // into one bright smear (LD-019).
         vLife = aLife * (1.0 - smoothstep(52.0, 122.0, dist));
-        gl_PointSize = aSize * uPixelRatio * (220.0 / dist) * (0.45 + 0.55 * aLife);
-        gl_PointSize = min(gl_PointSize, 48.0 * uPixelRatio);
+        gl_PointSize = aSize * uPixelRatio * (200.0 / dist) * (0.45 + 0.55 * aLife);
+        gl_PointSize = min(gl_PointSize, 34.0 * uPixelRatio);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -2806,10 +2715,10 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       varying float vLife;
       void main() {
         float d = length(gl_PointCoord - 0.5) * 2.0;
-        float halo = pow(max(0.0, 1.0 - d), 2.4);
-        float core = smoothstep(0.4, 0.0, d);
-        float a = (halo * 0.8 + core) * vLife;
-        gl_FragColor = vec4(vColor * (halo * 0.75 + core * 1.35), min(a, 1.0));
+        float halo = pow(max(0.0, 1.0 - d), 2.6);
+        float core = smoothstep(0.34, 0.0, d);
+        float a = (halo * 0.62 + core * 0.9) * vLife;
+        gl_FragColor = vec4(vColor * (halo * 0.55 + core * 1.05), min(a, 1.0));
       }
     `,
     transparent: true,
@@ -3911,9 +3820,9 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     // The equipped trail tints the ribbon; the default ("Season Ribbon")
     // keeps following the live season accent.
     const tint = equippedTrailHex == null ? curAccent : trailTint.setHex(equippedTrailHex);
-    const r = tint.r * 0.7 + 0.3;
-    const g = tint.g * 0.8 + 0.2;
-    const b = tint.b * 0.8 + 0.2;
+    const r = tint.r * 0.85 + 0.05;
+    const g = tint.g * 0.9 + 0.04;
+    const b = tint.b * 0.9 + 0.05;
     const lx = rand(-0.18, 0.18);
     const lz = 0.85 + rand(0, 0.2);
     emitParticle(
@@ -3923,38 +3832,39 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
       velX * 0.5 + rand(-0.4, 0.4),
       velY * 0.3 + rand(-0.35, 0.25),
       velZ * 0.5 + rand(-0.4, 0.4),
-      rand(0.45, 0.95),
-      rand(0.1, 0.2),
+      rand(0.4, 0.85),
+      rand(0.065, 0.13),
       r, g, b, 1.4, 0
     );
   }
 
   function spawnBurst(x, y, z) {
-    const count = Math.max(9, Math.round(22 * effectScale()));
+    // Small, coloured, short-lived: a puff of fireflies, never a white flood.
+    const count = Math.max(7, Math.round(15 * effectScale()));
     for (let i = 0; i < count; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
-      const sp = rand(2.0, 7.0);
+      const sp = rand(1.4, 4.6);
       const bvx = Math.sin(phi) * Math.cos(theta) * sp;
-      const bvy = Math.cos(phi) * sp * 0.9;
-      const bvz = Math.sin(phi) * Math.sin(theta) * sp * 0.55 - 1.2;
+      const bvy = Math.cos(phi) * sp * 0.85;
+      const bvz = Math.sin(phi) * Math.sin(theta) * sp * 0.55 - 1.0;
       const mix = Math.random();
       let r, g, b;
-      if (mix < 0.45) {
+      if (mix < 0.5) {
         r = curAccent.r; g = curAccent.g; b = curAccent.b;
-      } else if (mix < 0.8) {
-        r = curOrb.r; g = curOrb.g; b = curOrb.b;
+      } else if (mix < 0.82) {
+        r = curSecondary.r; g = curSecondary.g; b = curSecondary.b;
       } else {
-        r = 1; g = 1; b = 1;
+        r = curOrb.r; g = curOrb.g; b = curOrb.b;
       }
-      emitParticle(x, y, z, bvx, bvy, bvz, rand(0.45, 0.95), rand(0.16, 0.34), r, g, b, 2.2, 0.4);
+      emitParticle(x, y, z, bvx, bvy, bvz, rand(0.38, 0.78), rand(0.08, 0.17), r, g, b, 2.2, 0.4);
     }
   }
 
   // Shared palette driver: light-collect milestones and landmark discoveries
   // both push the valley into a new season (palette + flora accent live refs).
   function applySeasonPalette() {
-    setTargetPalette((Math.floor(score / PALETTE_STEP) + bloomCount) % PALETTES.length);
+    setTargetPalette((Math.floor(score / PALETTE_STEP) + bloomCount) % SEASON_PALETTES.length);
   }
 
   function collectOrb(orb) {
@@ -4096,6 +4006,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     ships.setPixelRatio(pixelRatio);
     gameplay.setPixelRatio(pixelRatio);
     wind.setPixelRatio(pixelRatio);
+    if (weather && weather.setPixelRatio) weather.setPixelRatio(pixelRatio);
     minimap.resize();
     camera.aspect = w / h;
     camera.fov = camera.aspect < 0.8 ? CAMERA.fovMobile : CAMERA.fovBase;
@@ -4107,6 +4018,14 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     started = true;
     document.body.classList.add("playing");
     intro.classList.add("is-hidden");
+    // Hand the camera over from the establishing vista: remember where it was
+    // and glide into the chase rig over CAMERA.introBlendSeconds.
+    if (introCam.exit <= 0) {
+      introCam.fromPos.copy(introCam.pos);
+      introCam.fromLook.copy(introCam.look);
+      introCam.fromFov = introCam.fov;
+      introCam.exit = 1;
+    }
 
     score = 0;
     scoreEl.textContent = "0";
@@ -4148,7 +4067,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     visitorEl.textContent = "0";
     visitorChip.classList.remove("has", "pop");
     terrainUniforms.uRipple.value.set(shipX, shipZ);
-    terrainUniforms.uRippleAge.value = 0;
+    terrainUniforms.uRippleAge.value = 0.25;
     ecosystem.reset();
     fauna.reset();
     ships.reset();
@@ -4310,35 +4229,35 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
         velY = Math.min(0, velY);
       }
     } else {
-      // Intro fly-by autopilot: drifts through the valley behind the card.
-      speed = FLIGHT.idleSpeed;
-      boostAmount = damp(boostAmount, 0, CAMERA.fovDamp, dt);
-      yawRate = damp(yawRate, Math.sin(time * 0.22) * 0.42, 1.5, dt);
-      yaw += yawRate * dt;
-      const fwdX = -Math.sin(yaw), fwdZ = -Math.cos(yaw);
-      shipX += fwdX * speed * dt;
-      shipZ += fwdZ * speed * dt;
-      velX = fwdX * speed;
+      // Intro establishing shot: the scout drifts down the river ahead of the
+      // composed vista camera, so the valley reads alive without a wing
+      // filling the frame. The loop resets far ahead where the ship is tiny.
+      const loop = ((time * 0.045) % 1 + 1) % 1;
+      const sz = -26 - loop * 56;
+      const wave = (s) => canyonCenter(s) + 1.3 + Math.sin(s * 5.2) * 1.9 + Math.sin(s * 2.1 + 0.5) * 0.9;
+      const sx = wave(loop);
+      const ahead = 0.06;
+      const ax = wave((loop + ahead) % 1);
+      const az = sz - ahead * 56;
+      const ground = terrainHeightJS(sx, sz);
+      shipX = sx;
+      shipZ = sz;
+      shipY = Math.max(ground + 3.4, 4.4) + Math.sin(loop * Math.PI * 4.0) * 0.8;
+      yaw = Math.atan2(-(ax - sx), -(az - sz));
+      if (az < sz) yaw = Math.atan2(-(ax - sx), -(az - sz));
+      yawRate = Math.sin(time * 0.23) * 0.12;
+      velX = -Math.sin(yaw) * 11;
+      velZ = -Math.cos(yaw) * 11;
       velY = 0;
-      velZ = fwdZ * speed;
-      pitch = damp(pitch, 0, 2, dt);
-      const minY = terrainHeightJS(shipX, shipZ) + 2.4;
-      const aheadIdle = terrainHeightJS(shipX + fwdX * 6.5, shipZ + fwdZ * 6.5) + 2.3;
-      const targetY = Math.max(4.8, minY + 0.8, aheadIdle) + Math.sin(time * 0.42) * 1.3;
-      shipY = damp(shipY, targetY, 2.0, dt);
-      if (shipY < minY) shipY = minY;
+      speed = 11;
+      boostAmount = damp(boostAmount, 0, CAMERA.fovDamp, dt);
+      pitch = damp(pitch, -0.02, 2, dt);
+      bank = damp(bank, Math.sin(loop * Math.PI * 4.0 + 0.5) * 0.24, 2.2, dt);
     }
 
     keepInValley(dt);
 
-    const blend = 1 - Math.exp(-2.2 * dt);
-    baseAccent.lerp(targetAccent, blend);
-    baseSecondary.lerp(targetSecondary, blend);
-    baseDeep.lerp(targetDeep, blend);
-    baseHorizon.lerp(targetHorizon, blend);
-    baseOrb.lerp(targetOrb, blend);
-    baseRock.lerp(targetRock, blend);
-    baseMoss.lerp(targetMoss, blend);
+    palette.step(dt);
     updateLivingWorld(dt);
 
     pulse = Math.max(0, pulse - dt * 1.7);
@@ -4424,7 +4343,7 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     ship.rotation.set(visualPitch, yaw, bank);
     refreshShipMaterials();
     for (const gm of shipGlowMats) {
-      gm.mat.opacity = Math.max(0, gm.base * (0.86 + 0.16 * Math.sin(time * 3.2 + gm.phase) + pulse * 0.45));
+      gm.mat.opacity = Math.max(0, Math.min(0.6, gm.base * (0.9 + 0.1 * Math.sin(time * 3.2 + gm.phase) + pulse * 0.18)));
     }
 
     const camFwdX = -Math.sin(yaw), camFwdZ = -Math.cos(yaw);
@@ -4457,7 +4376,30 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     // Boost-only FOV kick + speed lines (LD-018): cruise keeps the calm base
     // field of view, currents push it open for a moment.
     const baseFov = camera.aspect < 0.8 ? CAMERA.fovMobile : CAMERA.fovBase;
-    const targetFov = baseFov + boostAmount * CAMERA.fovBoost;
+    let targetFov = baseFov + boostAmount * CAMERA.fovBoost;
+
+    if (!started) {
+      // Curated establishing vista + gentle cinematic dolly behind the title.
+      introPose(time, _introPos, _introLook);
+      camera.position.copy(_introPos);
+      camera.lookAt(_introLook);
+      camera.rotateZ(Math.sin(time * 0.13) * 0.012);
+      targetFov = camera.aspect < 0.8 ? CAMERA.fovIntroMobile : CAMERA.fovIntro;
+      introCam.pos.copy(_introPos);
+      introCam.look.copy(_introLook);
+      introCam.fov = targetFov;
+    } else if (introCam.exit > 0) {
+      // Clean glide from the vista into the chase camera when the run starts.
+      introCam.exit = Math.max(0, introCam.exit - dt / CAMERA.introBlendSeconds);
+      const k = 1 - introCam.exit;
+      const e = k * k * (3 - 2 * k);
+      _blendPos.copy(camera.position);
+      camera.position.lerpVectors(introCam.fromPos, _blendPos, e);
+      _blendLook.lerpVectors(introCam.fromLook, _blendLook.set(lookX, lookY, lookZ), e);
+      camera.lookAt(_blendLook);
+      camera.rotateZ(camRoll * e);
+      targetFov = introCam.fromFov + (targetFov - introCam.fromFov) * e;
+    }
     if (Math.abs(camera.fov - targetFov) > 0.01) {
       camera.fov = targetFov;
       camera.updateProjectionMatrix();
@@ -4466,12 +4408,15 @@ import { VERSION, LATEST_CHANGES } from "./version.js";
     sky.position.copy(camera.position);
 
     // Keep the painted key light anchored to the world as the camera turns.
+    // The atmosphere drives its direction (sun by day, moon by night, blended
+    // at dusk/dawn), so terrain, ship, flora, fauna and structures share it.
     _invCamQ.copy(camera.quaternion).invert();
-    _sunView.copy(SUN_WORLD).applyQuaternion(_invCamQ);
+    _sunView.copy(atmo.keyDir).applyQuaternion(_invCamQ);
     GOUACHE_SUN.value.copy(_sunView);
     ecosystem.setSunView(_sunView);
     fauna.setSunView(_sunView);
     ships.setSunView(_sunView);
+    if (post) post.uniforms.uBoost.value = started ? boostAmount : 0;
 
     trailAccum += dt * (started ? 42 : 24) * effectScale();
     while (trailAccum >= 1) {
