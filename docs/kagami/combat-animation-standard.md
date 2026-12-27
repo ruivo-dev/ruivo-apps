@@ -174,3 +174,14 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   every wave spawn inside floor bounds, camera >12px follow ≤22px / ≤8px
   clamps and reduced-motion return to 0, ≥5 spawn sigils on first wave and
   `hpShowT > 0` after a hit (55/55).
+
+## 6.1 Clarity pass
+
+- **Background is a stage, not a competitor.** Arena plates are denoised,
+  depth-blurred at the edges, desaturated/darkened and quantised to 40
+  colours; a 6% background-only veil runs before ambient/actors/tells; the
+  title key art is exempt. Ambient specks drop by ~40%.
+- **Readability numbers**: high-frequency luma delta ≤ 4.5, luma mean ≤ 50,
+  luma std ≤ 28 on every arena/boss plate — enforced by QA (`clarity`
+  contract, 56/56). Characters, health pips, telegraphs, spawn sigils and
+  hit numbers now read against every room.

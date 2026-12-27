@@ -212,9 +212,9 @@ function pixelArc(ctx, cx, cy, r0, r1, a0, a1, color, size = 2, alpha = 1) {
 // ---------------------------------------------------------------------------
 
 const AMBIENT = {
-  shrine: { count: 26, kind: 'petals', cols: [PAL.petal3, PAL.petal4, PAL.petal2] },
-  bamboo: { count: 20, kind: 'leaves', cols: [PAL.fox3, PAL.fox2, PAL.moss2, PAL.fox4] },
-  sanctum: { count: 28, kind: 'motes', cols: [PAL.steel3, PAL.petal3, PAL.amber3, PAL.fox3] },
+  shrine: { count: 15, kind: 'petals', cols: [PAL.petal3, PAL.petal4, PAL.petal2] },
+  bamboo: { count: 12, kind: 'leaves', cols: [PAL.fox3, PAL.fox2, PAL.moss2, PAL.fox4] },
+  sanctum: { count: 16, kind: 'motes', cols: [PAL.steel3, PAL.petal3, PAL.amber3, PAL.fox3] },
 };
 const ambSeed = {};
 function ambients(regionId) {
@@ -1593,7 +1593,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v6.0  ·  TOP-DOWN', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.1  ·  CLARITY', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }
@@ -1645,6 +1645,10 @@ function drawPlay(ctx, game) {
   ctx.translate(-Math.round(W / 2 + cam.x), -Math.round(H / 2 + cam.y));
   const bg = getBackground(game.bgId);
   ctx.drawImage(bg, 0, 0);
+  // Background-only veil: keeps the painted court present while actors,
+  // telegraphs and VFX drawn on top stay full-bright.
+  ctx.fillStyle = 'rgba(5,8,18,0.06)';
+  ctx.fillRect(-40, -40, W + 80, H + 80);
   const regionId = game.region.id;
   drawAmbient(ctx, regionId, game.clock * 0.6);
 

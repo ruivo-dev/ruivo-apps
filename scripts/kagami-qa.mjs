@@ -622,6 +622,35 @@ try {
   assert('follow camera pans toward the keeper, clamps, and respects reduced motion', topdown.camRight.x > 12 && topdown.camRight.x <= 22 && Math.abs(topdown.camRight.y) <= 8 && Math.abs(topdown.camReduced.x) < 1.5 && Math.abs(topdown.camReduced.y) < 1.5, JSON.stringify({ right: topdown.camRight, reduced: topdown.camReduced }));
   assert('arena waves enter through spawn sigils and hit enemies show health pips', topdown.portals >= 5 && topdown.inward >= 5 && topdown.rising >= 5 && topdown.hpShow > 0, JSON.stringify(topdown));
 
+  // 3h. 6.1 clarity contract: arena plates stay dark / low-noise under actors
+  const clarity = await E(async () => {
+    const art = await import('./js/art.js');
+    const ids = ['shrine', 'shrineBoss', 'bamboo', 'bambooBoss', 'sanctum', 'sanctumBoss'];
+    const out = {};
+    for (const id of ids) {
+      const bg = art.getBackground(id);
+      const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360;
+      const g = cv.getContext('2d'); g.drawImage(bg, 0, 0, 640, 360);
+      const d = g.getImageData(0, 0, 640, 360).data;
+      const n = 640 * 360, lum = new Float32Array(n);
+      let sum = 0, sum2 = 0;
+      for (let i = 0; i < n; i++) {
+        const l = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+        lum[i] = l; sum += l; sum2 += l * l;
+      }
+      let e = 0, c = 0;
+      for (let y = 0; y < 360; y++) for (let x = 0; x < 640; x++) {
+        const i = y * 640 + x;
+        if (x < 639) { e += Math.abs(lum[i] - lum[i + 1]); c++; }
+        if (y < 359) { e += Math.abs(lum[i] - lum[i + 640]); c++; }
+      }
+      const mean = sum / n;
+      out[id] = { mean: +mean.toFixed(1), std: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(1), hf: +(e / c).toFixed(2) };
+    }
+    return out;
+  });
+  assert('arena background plates stay dark and low-noise for readability', Object.values(clarity).every((v) => v.mean <= 50 && v.std <= 28 && v.hf <= 4.5), JSON.stringify(clarity));
+
   // 4. Arena clear -> draft -> pick -> boss stage
   s = await E(() => {
     const g = __game.game;

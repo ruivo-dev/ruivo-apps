@@ -272,3 +272,18 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   readout at (14, 44); arena clear adds `CHAMBER CLEAR` / `+1 PETAL` texts.
 - **QA** 55/55: adds painted-background presence, floor/wave bounds, camera
   follow/clamp/reduced-motion, spawn-sigil + health-pip contracts.
+
+## 6.1 Clarity layer
+
+- **Arena plate regrade**: the six `assets/bg-{shrine,shrine-boss,bamboo,bamboo-boss,sanctum,sanctum-boss}.png`
+  files are re-baked from the 6.0 raw 1248×832 sources: 3×3 median filter,
+  radial blur (0.35 px centre floor → 0.85 px perimeter/top), saturation
+  ×0.74, contrast ×0.90, exposure ×0.88, radial navy wash (10% centre → 30%
+  edge), 40-colour quantise. `bg-title.png` untouched.
+- **Runtime separation**: `drawPlay` draws the plate, then a 6%
+  `rgba(5,8,18)` veil before `drawAmbient` / telegraphs / actors / VFX.
+  `AMBIENT` counts are 15 (shrine petals), 12 (bamboo leaves), 16 (sanctum
+  motes). Vignette, HUD and flash unchanged.
+- **QA**: 56/56; new `clarity` check rasterises the six plates to a canvas
+  and asserts luma mean ≤ 50, luma std ≤ 28 and mean adjacent-pixel delta
+  ≤ 4.5 (guards against noisy replacements).

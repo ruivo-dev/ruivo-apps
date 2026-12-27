@@ -3,6 +3,24 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.1.0 — Clarity (2026-12-27)
+
+- **Regraded top-down arena plates**: all six arena/boss backdrops
+  re-processed from the 1248×832 sources — 3×3 median denoise, radial depth
+  blur (0.35 px floor → 0.85 px perimeter/top), saturation ×0.74, contrast
+  ×0.90, exposure ×0.88, radial navy wash 10→30%, 40-colour quantise.
+  High-frequency luma detail drops 4–5× (9.6–18.3 → 2.2–3.9), luma spread
+  roughly halves (clarity QA contract: mean ≤ 50, std ≤ 28, hf ≤ 4.5).
+  Title key art untouched.
+- **Layer separation**: 6% background-only veil drawn after the plate so
+  ambient, telegraphs, actors and VFX stay full-bright; ambient density
+  reduced (petals 26→15, leaves 20→12, motes 28→16).
+- **QA 56/56**, 0 console errors (new readability contract over the six
+  generated plates); `?noart` clean; `ART_VERSION` 61; footer
+  `v6.1 · CLARITY`. Docs `redesign-6.1.md`, architecture, combat standard,
+  backlog KG-068; before/after clarity sheet + 11.7 s clarity reel in
+  `qa-shots/`.
+
 ## KAGAMI 6.0.0 — Top-Down (2026-12-27)
 
 - **High-angle top-down arena art**: all six arena/boss backdrops regenerated
