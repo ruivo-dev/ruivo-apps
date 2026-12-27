@@ -82,7 +82,6 @@ export const ANOMALIES = [
  */
 export function rollAnomaly(stage, rand, { boss = false } = {}) {
   if (stage < 2) return null;
-  if (rand() >= (boss ? 0.3 : 0.45)) return null;
   const pool = ANOMALIES.filter((a) => stage >= a.minStage && (a.boss || !boss));
   if (!pool.length) return null;
   let total = 0;

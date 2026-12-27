@@ -14,7 +14,7 @@ import { ACHIEVEMENTS, SKINS, skinById } from "./unlocks.js";
 import { drawIcon } from "./icons.js";
 import { drawSlotArt } from "./slotart.js";
 
-const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen", "log-screen", "build-screen", "world-screen"];
+const SCREENS = ["title-screen", "draft-screen", "over-screen", "pause-screen", "meta-screen", "how-screen", "log-screen", "build-screen", "world-screen", "settings-screen"];
 
 
 export function createUI() {
@@ -65,6 +65,7 @@ export function createUI() {
   let playChrome = false;
   let screenOpen = false;
   let currentBuild = [];
+  let lastSr = 0;
 
   function setHudSink(sink) {
     hudSink = sink;
@@ -112,6 +113,11 @@ export function createUI() {
 
   function setHUD(s) {
     hudSink?.hud?.(s);
+    const sr = $("sr-status");
+    if (sr && Date.now() - lastSr > 900) {
+      lastSr = Date.now();
+      sr.textContent = `Score ${Math.round(s.score).toLocaleString("en-US")} · pearls ${s.comets} · wards ${s.wards} · jackpot ${Math.round(s.jackpot)}% · multiplier ×${Number((s.mult ?? 1).toFixed(1))}${s.bossName ? ` · boss ${s.bossName}` : ""}`;
+    }
     // Casino payout meter: the number rolls up instead of jumping.
     if (s.score !== last.score) last.score = s.score;
     if (shownScore !== last.score) {
@@ -366,7 +372,15 @@ export function createUI() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
+  function setTutorial(text) {
+    const el = $("tutorial");
+    if (!el) return;
+    el.textContent = text ?? "";
+    el.classList.toggle("hidden", !text);
+  }
+
   function showTitle(save) {
+    setTutorial("");
     const unlocked = save.worldUnlocked ?? 1;
     const area = worldByNumber(save.world ?? 1);
     $("world-num").textContent = area.id;
@@ -477,19 +491,49 @@ export function createUI() {
     const choose = (card) => draftPick?.(card);
   }
 
+  function currentScreen() {
+    return SCREENS.map((id) => $(id)).find((el) => el?.classList.contains("open")) ?? null;
+  }
+
+  function trapTab(event) {
+    const open = currentScreen();
+    if (!open) return;
+    const items = [...open.querySelectorAll('button:not(:disabled), input:not(:disabled), [href], select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => el.offsetParent !== null);
+    if (!items.length) { event.preventDefault(); return; }
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!open.contains(document.activeElement)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   function keydown(event) {
-    if (event.key === "Escape" && $("build-screen")?.classList.contains("open")) {
-      closeScreens();
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      return;
+    if (event.key === "Escape" && screenOpen) {
+      const open = currentScreen();
+      const id = open?.id;
+      let handled = false;
+      if (id === "log-screen") { closeLog(); handled = true; }
+      else if (id === "build-screen") { closeScreens(); handled = true; }
+      else if (id === "how-screen") { $("how-back-btn")?.click(); handled = true; }
+      else if (id === "meta-screen") { $("meta-back-btn")?.click(); handled = true; }
+      else if (id === "world-screen") { $("world-back-btn")?.click(); handled = true; }
+      else if (id === "settings-screen") { $("settings-back-btn")?.click(); handled = true; }
+      else if (id === "over-screen") { $("home-btn")?.click(); handled = true; }
+      if (handled) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
     }
-    if (event.key === "Escape" && logBack) {
-      closeLog();
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      return;
-    }
+    if (event.key === "Tab" && screenOpen) trapTab(event);
     if (!draftPick) return;
     if (event.key === "r" || event.key === "R") {
       const reel = $("reroll-btn");
@@ -560,6 +604,23 @@ export function createUI() {
     $("opt-bloom").checked = settings.bloom !== false;
     $("opt-pixel").checked = settings.pixel !== false;
     openScreen("pause-screen");
+  }
+
+  function showSettings(settings, { onBack } = {}) {
+    $("set-motion").checked = Boolean(settings.reduceMotion);
+    $("set-bloom").checked = settings.bloom !== false;
+    $("set-pixel").checked = settings.pixel !== false;
+    $("set-shake").checked = settings.shake !== false;
+    $("set-trajectory").checked = Boolean(settings.trajectory);
+    $("set-all-popups").checked = Boolean(settings.allPopups);
+    const music = Math.round((settings.musicVolume ?? 0.7) * 100);
+    const sfx = Math.round((settings.sfxVolume ?? 0.8) * 100);
+    $("set-music").value = String(music);
+    $("set-music-val").textContent = String(music);
+    $("set-sfx").value = String(sfx);
+    $("set-sfx-val").textContent = String(sfx);
+    $("settings-back-btn").onclick = () => onBack?.();
+    openScreen("settings-screen");
   }
 
   function showMeta(save, handlers) {
@@ -725,6 +786,25 @@ export function createUI() {
     const on = (id, fn) => $(id)?.addEventListener("click", fn);
     on("build-btn", () => showBuild());
     on("build-back-btn", closeScreens);
+    on("settings-btn", () => handlers.onOpenSettings?.());
+    on("pause-settings-btn", () => handlers.onOpenPauseSettings?.());
+    on("set-test-btn", () => handlers.onTestSfx?.());
+    const onChange = (id, fn) => $(id)?.addEventListener("change", fn);
+    const onInput = (id, fn) => $(id)?.addEventListener("input", fn);
+    onChange("set-motion", (e) => handlers.onSetting("reduceMotion", e.target.checked));
+    onChange("set-bloom", (e) => handlers.onSetting("bloom", e.target.checked));
+    onChange("set-pixel", (e) => handlers.onSetting("pixel", e.target.checked));
+    onChange("set-shake", (e) => handlers.onSetting("shake", e.target.checked));
+    onChange("set-trajectory", (e) => handlers.onSetting("trajectory", e.target.checked));
+    onChange("set-all-popups", (e) => handlers.onSetting("allPopups", e.target.checked));
+    onInput("set-music", (e) => {
+      $("set-music-val").textContent = e.target.value;
+      handlers.onSetting("musicVolume", Number(e.target.value) / 100);
+    });
+    onInput("set-sfx", (e) => {
+      $("set-sfx-val").textContent = e.target.value;
+      handlers.onSetting("sfxVolume", Number(e.target.value) / 100);
+    });
     on("play-btn", handlers.onPlay);
     on("daily-btn", handlers.onDaily);
     on("world-btn", handlers.onWorld);
@@ -756,7 +836,7 @@ export function createUI() {
 
   return {
     refs, bind, setHUD, setHudSink, banner, spinSlot, jackpot, toast, popup, setHint, setMuted, setPlayChrome,
-    showTitle, showDraft, showGameOver, showPause, showMeta, showHow, showLog, showBuild, showWorlds, openScreen, closeScreens,
+    showTitle, showDraft, showGameOver, showPause, showSettings, showMeta, showHow, showLog, showBuild, showWorlds, setTutorial, openScreen, closeScreens,
     isScreenOpen: () => screenOpen,
   };
 }

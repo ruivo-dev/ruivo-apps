@@ -283,6 +283,20 @@ test("rerolls never repeat the previous hand", () => {
   }
 });
 
+test("physics replays deterministically with no stray Math.random", () => {
+  const a = generateStage(6, mulberry32(7), { forceAnomaly: null });
+  const b = generateStage(6, mulberry32(7), { forceAnomaly: null });
+  const ba = createBall(0.3, BOARD.maxY - 0.4, { vx: 0.2, vy: -1.2 });
+  const bb = createBall(0.3, BOARD.maxY - 0.4, { vx: 0.2, vy: -1.2 });
+  const mods = baseMods();
+  for (let i = 0; i < 900; i += 1) {
+    stepBall(ba, a.pegs, 1 / 120, mods, () => {});
+    stepBall(bb, b.pegs, 1 / 120, mods, () => {});
+  }
+  assert.equal(ba.alive, bb.alive);
+  assert.ok(Math.abs(ba.x - bb.x) < 1e-9 && Math.abs(ba.y - bb.y) < 1e-9, "trajectories diverged");
+});
+
 test("new epic power-ups apply their modifiers and High Roller boosts triples", () => {
   const run = { mods: baseMods(), owned: new Map() };
   applyUpgrade(run, byId("bombard"));
@@ -309,8 +323,9 @@ test("anomalies are deterministic, stage-gated and boss-safe", () => {
 
   for (let seed = 0; seed < 200; seed += 1) {
     assert.equal(rollAnomaly(1, mulberry32(seed)), null, "stage 1 has no anomaly");
+    assert.ok(rollAnomaly(2, mulberry32(seed)), "every stage 2+ table gets a twist");
     const bossAnomaly = rollAnomaly(10, mulberry32(seed), { boss: true });
-    if (bossAnomaly) assert.ok(bossAnomaly.boss, `${bossAnomaly.id} must be boss-safe`);
+    assert.ok(bossAnomaly && bossAnomaly.boss, `${bossAnomaly?.id} must be boss-safe`);
   }
   const seen = new Set();
   for (let seed = 0; seed < 500; seed += 1) {
@@ -370,6 +385,13 @@ test("souvenirs unlock once, grant their skin and survive the save", () => {
   assert.equal(loaded.skins.selected, "ember");
   assert.ok(loaded.achievements["first-jackpot"]);
   assert.equal(loaded.achievements.hacked, undefined);
+  const settingsStore = new Map();
+  settingsStore.getItem = () => JSON.stringify({ settings: { musicVolume: 5, sfxVolume: -2, shake: false }, tutorialDone: 1 });
+  const loadedSettings = loadSave(settingsStore);
+  assert.equal(loadedSettings.settings.musicVolume, 1);
+  assert.equal(loadedSettings.settings.sfxVolume, 0);
+  assert.equal(loadedSettings.settings.shake, false);
+  assert.equal(loadedSettings.tutorialDone, true);
 });
 
 test("every upgrade has a valid 16x16 pixel sigil", () => {
