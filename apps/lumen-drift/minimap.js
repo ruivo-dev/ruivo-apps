@@ -50,7 +50,7 @@ const REGION_FLASH_MS = 2600;   // how long a region name stays highlighted
 const EMPTY = Object.freeze([]);
 const LANDMARK_NAMES = ["Spire", "Massif", "Mesa"];
 const COMPASS_POINTS = ["N", "E", "S", "W"];
-const FONT_STACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT_STACK = '"Instrument Sans", "Avenir Next", "Segoe UI", sans-serif';
 
 // Region paint for the map bands. Kept as plain hex so this module stays free
 // of a runtime world.js dependency; world.js exports the same values.
@@ -120,12 +120,12 @@ function buildColors(theme) {
   const landmarkBright = mixRgb(violet, white, 0.3);
   const visitor = mixRgb(violet, white, 0.4);
   return {
-    mapBgInner: "rgba(42, 74, 68, 0.94)",
-    mapBgMid: "rgba(20, 42, 39, 0.95)",
-    mapBgOuter: "rgba(9, 23, 22, 0.96)",
-    ring: "rgba(255, 238, 208, 0.10)",
-    scaleText: "rgba(255, 238, 208, 0.34)",
-    rim: "rgba(255, 238, 208, 0.26)",
+    mapBgInner: "rgba(48, 86, 72, 0.96)",
+    mapBgMid: "rgba(21, 46, 39, 0.97)",
+    mapBgOuter: "rgba(7, 20, 17, 0.98)",
+    ring: "rgba(231, 204, 147, 0.14)",
+    scaleText: "rgba(245, 236, 214, 0.42)",
+    rim: "rgba(231, 204, 147, 0.42)",
     north: rgba(accent, 0.95),
     river: rgba(accent, 0.46),
     riverCore: rgba(riverC, 0.62),
@@ -147,7 +147,7 @@ function buildColors(theme) {
     wedge: rgba(accent, 0.08),
     tick: "rgba(251, 244, 228, 0.3)",
     muted: "rgba(216, 211, 189, 0.62)",
-    regionPaint: REGION_HEX.map((h) => rgba(hexToRgb(h, [120, 150, 130]), 0.24)),
+    regionPaint: REGION_HEX.map((h) => rgba(hexToRgb(h, [120, 150, 130]), 0.3)),
     regionEdge: "rgba(255, 238, 208, 0.5)",
     regionLabel: "rgba(251, 244, 228, 0.74)",
     regionLabelShadow: "rgba(8, 20, 18, 0.8)",
@@ -1044,7 +1044,9 @@ export function createMinimap(options = {}) {
         txt = "\u2014";
       } else {
         const d1 = Math.round(Math.sqrt(near1D2));
-        txt = near2 >= 0 ? d1 + "u \u00b7 " + Math.round(Math.sqrt(near2D2)) + "u" : d1 + "u";
+        // Phones keep a single nearest-light distance so the row stays on one line.
+        const narrow = typeof window !== "undefined" && window.innerWidth <= 700;
+        txt = near2 >= 0 && !narrow ? d1 + "u \u00b7 " + Math.round(Math.sqrt(near2D2)) + "u" : d1 + "u";
       }
       if (txt !== lastOrbText) {
         lastOrbText = txt;

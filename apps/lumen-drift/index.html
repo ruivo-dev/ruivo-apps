@@ -1,68 +1,134 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="is-loading">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Lumen Drift — glide a Kite-class scout through a sun-baked alien valley of painted mushrooms, drifting sky creatures and a glowing river.">
-  <meta name="theme-color" content="#2f5955">
-  <title>Lumen Drift · apps.ruivo.dev</title>
+  <meta name="description" content="Lumen Drift — a painted alien valley. Gather drifting lights, wake the ancient shrines and watch the season bloom.">
+  <meta name="theme-color" content="#122622">
+  <meta property="og:title" content="Lumen Drift">
+  <meta property="og:description" content="A painted alien valley. Gather the lights. Wake the shrines.">
+  <meta property="og:type" content="website">
+  <title>Lumen Drift</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/instrument-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/instrument-serif-400-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="is-loading">
   <canvas id="scene" aria-hidden="true"></canvas>
   <div class="vignette" aria-hidden="true"></div>
 
+  <!-- Field-instrument emblem set: one painted family of glyphs, reused across the shell. -->
+  <svg class="icon-sprite" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-lantern" viewBox="0 0 24 24">
+        <path d="M12 2.4c.7 2.2 2.3 3.6 4.6 4.5 2.6 1 4.2 3.4 4.2 6.2 0 4.3-3.9 8.1-8.8 8.1s-8.8-3.8-8.8-8.1c0-2.8 1.6-5.2 4.2-6.2C9.7 6 11.3 4.6 12 2.4Z" fill="currentColor"/>
+        <path d="M12 8.1c1.7 1.4 2.8 3.2 2.8 5.1 0 2.1-1.3 3.9-2.8 4.9-1.5-1-2.8-2.8-2.8-4.9 0-1.9 1.1-3.7 2.8-5.1Z" fill="#142621" opacity=".62"/>
+        <path d="M12 5.1v1.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>
+      </symbol>
+      <symbol id="i-lumen" viewBox="0 0 24 24">
+        <path d="M12 2.3c1.6 3.2 3.1 5.4 9.7 9.7-6.6 4.3-8.1 6.5-9.7 9.7-1.6-3.2-3.1-5.4-9.7-9.7 6.6-4.3 8.1-6.5 9.7-9.7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+        <path d="M12 6.8 17.2 12 12 17.2 6.8 12 12 6.8Z" fill="currentColor" opacity=".9"/>
+        <circle cx="12" cy="12" r="1.5" fill="#1a2e29"/>
+      </symbol>
+      <symbol id="i-creature" viewBox="0 0 24 24">
+        <path d="M4.2 10.3C4.5 6.2 7.8 3.2 12 3.2s7.5 3 7.8 7.1c-2.5 1.5-5.1 2.1-7.8 2.1s-5.3-.6-7.8-2.1Z" fill="currentColor" opacity=".92"/>
+        <path d="M7.4 13.6c-.2 2 .4 3.3 1.5 4.5M10.5 13.9c-.4 2.2.1 4 1 5.2M13.5 13.9c.4 2.2-.1 4-1 5.2M16.6 13.6c.2 2-.4 3.3-1.5 4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".78"/>
+        <circle cx="9.7" cy="7.9" r="1" fill="#142621" opacity=".85"/>
+        <circle cx="14.3" cy="7.9" r="1" fill="#142621" opacity=".85"/>
+      </symbol>
+      <symbol id="i-photo" viewBox="0 0 24 24">
+        <path d="M4.4 8.3h3l1.4-2.2h6.4l1.4 2.2h3A1.5 1.5 0 0 1 21 9.8v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.8v-8a1.5 1.5 0 0 1 1.4-1.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        <circle cx="12" cy="13.3" r="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="12" cy="13.3" r="1.1" fill="currentColor"/>
+      </symbol>
+      <symbol id="i-map" viewBox="0 0 24 24">
+        <path d="M4.6 6.9 9.3 4.6l5.4 2.3 4.7-2.3v12.2l-4.7 2.3-5.4-2.3-4.7 2.3V6.9Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M9.3 4.6v12.2M14.7 6.9v12.2" fill="none" stroke="currentColor" stroke-width="1.1" opacity=".55"/>
+        <path d="m12.9 9.4 1.3 2.2-1.3 2.2-1.3-2.2 1.3-2.2Z" fill="currentColor"/>
+      </symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24">
+        <path class="speaker" d="M4 9.2v5.6h3.6L12.8 19V5L7.6 9.2H4z" fill="currentColor"/>
+        <path class="waves" d="M15.6 8.6a4.8 4.8 0 0 1 0 6.8M18.2 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        <path class="mute" d="M15.8 9.4l4.8 5.2M20.6 9.4l-4.8 5.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="i-audio" viewBox="0 0 24 24">
+        <path d="M5 7.5h5M15 7.5h4M5 12h1.5M11.5 12h7.5M5 16.5h6M16 16.5h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        <circle cx="12.5" cy="7.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="9" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="13.5" cy="16.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M5 7.5h14M5 12h14M5 16.5h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="18" cy="16.5" r="1.5" fill="currentColor"/>
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="i-leaf" viewBox="0 0 24 24">
+        <path d="M19.5 4.5C11 4.6 5.4 8 5.4 14.2c0 1.6.4 3 1.1 4.1 1.1.7 2.5 1.1 4.1 1.1 6.2 0 9.6-5.6 9.7-14.9h-.8Z" fill="currentColor" opacity=".85"/>
+        <path d="M4.5 20c3.2-5.2 7.4-8.8 12.7-11.3" fill="none" stroke="#142621" stroke-width="1.3" stroke-linecap="round" opacity=".7"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <!-- Hand-painted loading veil: covers shader compile on first boot. -->
+  <div id="loading-veil" class="loading-veil" aria-hidden="true">
+    <div class="veil-inner">
+      <svg class="veil-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="26" fill="rgba(255,224,168,.08)"/>
+        <path d="M32 6c8 6 12 14 11 23-1 9-6 17-11 23-5-6-10-14-11-23C20 20 24 12 32 6Z" fill="rgba(243,234,212,.14)" stroke="#e7cc93" stroke-width="1.3"/>
+        <path d="M32 21c4 5 6.5 9 6.5 13 0 4.2-2.7 7.6-6.5 9.8-3.8-2.2-6.5-5.6-6.5-9.8 0-4 2.5-8 6.5-13Z" fill="#a6ecd4"/>
+      </svg>
+      <p class="veil-title">Lumen <em>Drift</em></p>
+      <p class="veil-sub">Waking the valley</p>
+    </div>
+  </div>
+
   <header class="topbar">
-    <a class="brand" href="https://ruivo.dev" aria-label="ruivo.dev">
-      <span class="brand-dot" aria-hidden="true"></span>
-      <span>ruivo<span class="brand-dim">.dev</span></span>
-    </a>
+    <div class="brand" aria-hidden="true">
+      <svg class="brand-mark" viewBox="0 0 24 24"><use href="#i-lantern"/></svg>
+      <span class="brand-name">Lumen <em>Drift</em></span>
+    </div>
     <div class="top-actions">
-      <div class="score-chip" id="score-chip" aria-live="polite" aria-label="Lights collected">
-        <span class="score-star" aria-hidden="true">✦</span>
-        <span id="score">0</span>
+      <div class="score-chip" id="score-chip" aria-live="polite" aria-label="Carried lights: 0">
+        <svg class="chip-icon chip-lantern" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-lantern"/></svg>
+        <span class="chip-value" id="score">0</span>
+        <span class="chip-label">Carried</span>
       </div>
-      <div class="score-chip visitor-chip" id="visitor-chip" aria-live="polite" aria-label="Sky creatures spotted">
-        <svg class="visitor-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-          <path d="M4.2 10.3C4.5 6.2 7.8 3.2 12 3.2s7.5 3 7.8 7.1c-2.5 1.5-5.1 2.1-7.8 2.1s-5.3-.6-7.8-2.1Z" fill="currentColor" opacity=".9"/>
-          <path d="M7.4 13.6c-.2 2 .4 3.3 1.5 4.5M10.5 13.9c-.4 2.2.1 4 1 5.2M13.5 13.9c.4 2.2-.1 4-1 5.2M16.6 13.6c.2 2-.4 3.3-1.5 4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".75"/>
-          <circle cx="9.7" cy="7.9" r="1" fill="#0b1c1c" opacity=".85"/>
-          <circle cx="14.3" cy="7.9" r="1" fill="#0b1c1c" opacity=".85"/>
-        </svg>
-        <span id="visitors">0</span>
+      <div class="score-chip visitor-chip" id="visitor-chip" aria-live="polite" aria-label="Sky creatures spotted: 0">
+        <svg class="chip-icon chip-creature" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-creature"/></svg>
+        <span class="chip-value" id="visitors">0</span>
+        <span class="chip-label">Seen</span>
       </div>
-      <button id="photo-btn" class="icon-btn photo-toggle" type="button" aria-label="Photo mode (P)" aria-pressed="false" aria-controls="photo-bar">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path d="M4.5 8.2h3l1.4-2.2h6.2l1.4 2.2h3A1.5 1.5 0 0 1 21 9.7v8.1a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.8V9.7a1.5 1.5 0 0 1 1.5-1.5Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-          <circle cx="12" cy="13.3" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/>
-        </svg>
+      <span class="tool-divider" aria-hidden="true"></span>
+      <button id="map-btn" class="icon-btn map-toggle tool-btn" type="button" aria-label="Hide minimap (M)" aria-pressed="true" aria-controls="minimap">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><use href="#i-map"/></svg>
       </button>
-      <button id="map-btn" class="icon-btn map-toggle" type="button" aria-label="Hide minimap (M)" aria-pressed="true" aria-controls="minimap">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path d="M4.6 6.9 9.3 4.6l5.4 2.3 4.7-2.3v12.2l-4.7 2.3-5.4-2.3-4.7 2.3V6.9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-          <path d="M9.3 4.6v12.2M14.7 6.9v12.2" fill="none" stroke="currentColor" stroke-width="1.1" opacity=".5"/>
-          <circle cx="12" cy="11.6" r="1.4" fill="currentColor"/>
-        </svg>
+      <button id="photo-btn" class="icon-btn photo-toggle tool-btn" type="button" aria-label="Photo mode (P)" aria-pressed="false" aria-controls="photo-bar">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><use href="#i-photo"/></svg>
       </button>
-      <button id="help-btn" class="icon-btn help-toggle" type="button" aria-label="Controls (?)" aria-controls="controls-legend" aria-expanded="false">?</button>
-      <button id="sound-btn" class="icon-btn" type="button" aria-label="Mute sound" aria-pressed="false">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path class="speaker" d="M4 9.2v5.6h3.6L12.8 19V5L7.6 9.2H4z" fill="currentColor"/>
-          <path class="waves" d="M15.6 8.6a4.8 4.8 0 0 1 0 6.8M18.2 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-          <path class="mute" d="M15.8 9.4l4.8 5.2M20.6 9.4l-4.8 5.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-        </svg>
+      <button id="help-btn" class="icon-btn help-toggle tool-btn" type="button" aria-label="Controls (?)" aria-controls="controls-legend" aria-expanded="false">
+        <span aria-hidden="true">?</span>
       </button>
-      <button id="audio-btn" class="icon-btn audio-toggle" type="button" aria-label="Audio mix (O)" aria-expanded="false" aria-controls="audio-panel">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-          <path d="M5 7.5h8M17 7.5h2M5 12h3M12 12h7M5 16.5h8M17 16.5h2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          <circle cx="15" cy="7.5" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
-          <circle cx="10" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
-          <circle cx="15" cy="16.5" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
-        </svg>
+      <button id="sound-btn" class="icon-btn tool-btn" type="button" aria-label="Mute sound" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><use href="#i-sound"/></svg>
+      </button>
+      <button id="audio-btn" class="icon-btn audio-toggle tool-btn" type="button" aria-label="Audio mix (O)" aria-expanded="false" aria-controls="audio-panel">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><use href="#i-audio"/></svg>
+      </button>
+      <!-- meta.js inserts #hangar-btn (lumen balance) just before the menu button. -->
+      <button id="menu-btn" class="icon-btn menu-btn" type="button" aria-label="Menu and settings (Esc)" aria-haspopup="dialog" aria-controls="pause-overlay" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><use href="#i-menu"/></svg>
       </button>
       <div id="audio-panel" class="audio-panel" role="group" aria-label="Audio mix" aria-hidden="true">
-        <div class="audio-panel-head"><span>Audio mix</span><span class="audio-panel-key" aria-hidden="true">O</span></div>
+        <div class="audio-panel-head">
+          <span>Field audio</span>
+          <button class="audio-close" type="button" data-audio-close aria-label="Close audio mix">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><use href="#i-close"/></svg>
+          </button>
+        </div>
         <div class="audio-row">
           <label class="audio-name" for="audio-master">Master</label>
           <input id="audio-master" type="range" min="0" max="100" step="1" value="100">
@@ -79,10 +145,6 @@
           <output id="audio-effects-out" class="audio-value" for="audio-effects">100%</output>
         </div>
       </div>
-      <a class="back" href="/">
-        <svg class="back-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.75 3.5 5.25 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>All apps</span>
-      </a>
     </div>
   </header>
 
@@ -113,76 +175,124 @@
   </aside>
 
   <section id="intro" class="overlay" aria-labelledby="intro-title">
-    <div class="panel">
-      <span class="eyebrow">Gouache valley experiment</span>
+    <div class="title-panel panel">
+      <div class="title-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64">
+          <defs>
+            <radialGradient id="title-glow" cx="50%" cy="52%" r="50%">
+              <stop offset="0" stop-color="#ffe7b4" stop-opacity=".55"/>
+              <stop offset=".55" stop-color="#a6ecd4" stop-opacity=".16"/>
+              <stop offset="1" stop-color="#a6ecd4" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="title-flame" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#fff0c4"/>
+              <stop offset=".55" stop-color="#a6ecd4"/>
+              <stop offset="1" stop-color="#f0b7a2"/>
+            </linearGradient>
+          </defs>
+          <circle cx="32" cy="34" r="31" fill="url(#title-glow)"/>
+          <path d="M32 5c9 7 14 15 13 25-1 10-7 19-13 26-6-7-12-16-13-26C18 20 23 12 32 5Z" fill="#1b322c" fill-opacity=".72" stroke="#e7cc93" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M32 20c4.6 5.4 7.4 9.8 7.4 14.4 0 4.8-3 8.8-7.4 11.4-4.4-2.6-7.4-6.6-7.4-11.4 0-4.6 2.8-9 7.4-14.4Z" fill="url(#title-flame)" stroke="#2b2119" stroke-width="1.1"/>
+          <path d="M32 27.5c2.2 2.8 3.5 5 3.5 7.3 0 2.4-1.5 4.4-3.5 5.8-2-1.4-3.5-3.4-3.5-5.8 0-2.3 1.3-4.5 3.5-7.3Z" fill="#fff6dc" opacity=".88"/>
+          <path d="M41 11c6-4 12-3 17 2-6 2-11 2-16 0-1-1-1-1-1-2Z" fill="#5f9d86" stroke="#2b2119" stroke-width="1.1" stroke-linejoin="round"/>
+          <path d="M24 13c-4-3-8-3-12 0 4 2 8 2 12 .8Z" fill="#d8a56f" stroke="#2b2119" stroke-width="1" stroke-linejoin="round"/>
+          <path d="M32 5v5" stroke="#2b2119" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </div>
       <h1 id="intro-title">Lumen <em>Drift</em></h1>
-      <p class="lede">Pilot a Kite-class scout through an open, soft-painted alien valley. Turn freely around painted peaks, climb over ridges, follow forked streams — chase drifting lights, greet sky creatures, and watch the world bloom into a new season.</p>
+      <p class="lede tagline">A painted alien valley. Gather the lights. Wake the shrines.</p>
 
-      <div class="hints" aria-hidden="true">
-        <div class="hint desktop-hint">
-          <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
-          <span>Fly, strafe &amp; reverse</span>
+      <!-- onboarding.js inserts .onboarding-intro and .onboarding-replay before #start-btn; keep #start-btn a direct child of .panel. -->
+      <button id="start-btn" class="start-btn" type="button">
+        <span class="start-label">Begin flight</span>
+        <span class="start-arrow" aria-hidden="true">▸</span>
+      </button>
+      <p class="start-key" aria-hidden="true">
+        <span class="desktop-hint">Click or press any key</span>
+        <span class="touch-hint">Tap to begin</span>
+      </p>
+
+      <div class="title-links">
+        <button class="title-link" type="button" data-intro-drawer="daily" aria-controls="intro-drawer" aria-expanded="false">
+          <span class="title-link-mark" aria-hidden="true">✦</span> Daily pilots
+        </button>
+        <button class="title-link" type="button" data-intro-drawer="about" aria-controls="intro-drawer" aria-expanded="false">
+          <span class="title-link-mark" aria-hidden="true">❧</span> About
+        </button>
+      </div>
+    </div>
+
+    <!-- Slide-over pilot ledger: leaderboard + patch notes stay off the title until asked for. -->
+    <aside id="intro-drawer" class="intro-drawer" aria-hidden="true" aria-label="Pilot ledger">
+      <div class="drawer-scrim" data-drawer-close></div>
+      <div class="drawer-sheet" role="dialog" aria-modal="true" aria-label="Pilot ledger">
+        <header class="drawer-head">
+          <div class="drawer-tabs" role="tablist" aria-label="Ledger sections">
+            <button class="drawer-tab" type="button" role="tab" id="drawer-tab-daily" data-drawer-tab="daily" data-drawer-panel="daily" aria-selected="true" aria-controls="drawer-daily">Daily pilots</button>
+            <button class="drawer-tab" type="button" role="tab" id="drawer-tab-about" data-drawer-tab="about" data-drawer-panel="about" aria-selected="false" aria-controls="drawer-about">About</button>
+          </div>
+          <button class="icon-btn drawer-close" type="button" data-drawer-close aria-label="Close ledger">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><use href="#i-close"/></svg>
+          </button>
+        </header>
+
+        <div class="drawer-panel" id="drawer-daily" data-drawer-view="daily" role="tabpanel" aria-labelledby="drawer-tab-daily">
+          <h2 class="drawer-title">Today's pilots</h2>
+          <p class="drawer-sub">Every pilot flies the same valley today. The board resets when the world turns over.</p>
+          <section class="daily-board" aria-label="Daily leaderboard">
+            <div class="daily-board-head">
+              <span>Pilot ledger</span>
+              <span class="daily-board-note" id="daily-board-note" aria-live="polite"></span>
+            </div>
+            <ol class="daily-board-list" id="daily-board-list"></ol>
+            <div class="daily-board-row">
+              <label class="daily-board-name" for="daily-name">Name</label>
+              <input id="daily-name" class="daily-board-input" type="text" maxlength="24" placeholder="optional · remembered" autocomplete="nickname" spellcheck="false">
+              <button id="daily-share" class="daily-board-share" type="button">Share</button>
+            </div>
+          </section>
+          <p class="fine fine-daily" id="daily-line" hidden>Daily world · <span id="daily-date">today</span> · seed <span id="daily-seed" class="daily-seed">local</span></p>
         </div>
-        <div class="hint desktop-hint">
-          <span class="keys"><kbd>Mouse</kbd></span>
-          <span>Look · drag or capture</span>
-        </div>
-        <div class="hint desktop-hint">
-          <span class="keys"><kbd>Space</kbd><kbd>C</kbd><kbd>Shift</kbd><kbd>X</kbd><kbd>H</kbd></span>
-          <span>Climb · boost · brake · hover</span>
-        </div>
-        <div class="hint desktop-hint">
-          <span class="keys"><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></span>
-          <span>Look (arrows) · gamepad works too</span>
-        </div>
-        <div class="hint desktop-hint">
-          <span class="keys"><kbd>M</kbd><kbd>P</kbd><kbd>?</kbd></span>
-          <span>Map · photo · controls</span>
-        </div>
-        <div class="hint desktop-hint">
-          <span class="keys"><kbd>O</kbd></span>
-          <span>Audio mix</span>
-        </div>
-        <div class="hint touch-hint">
-          <span class="touch-icon"></span>
-          <span>Left stick to fly · drag the right side to look · Boost / Brake / Hover buttons</span>
+
+        <div class="drawer-panel" id="drawer-about" data-drawer-view="about" role="tabpanel" aria-labelledby="drawer-tab-about" hidden>
+          <h2 class="drawer-title">About this valley</h2>
+          <p class="drawer-sub">Lumen Drift is a quiet, painted flight through an alien valley. Chase drifting lights, follow the glowing river, wake the old shrines and watch the season turn.</p>
+          <div class="about-block">
+            <h3 class="drawer-kicker">Field notes</h3>
+            <p class="fine">Sound on · Plays offline in your browser · <span id="version-label">v0.0.0</span></p>
+            <p class="fine fine-whatsnew" id="whatsnew" hidden></p>
+          </div>
+          <div class="about-block">
+            <h3 class="drawer-kicker">Controls</h3>
+            <p class="fine">Desktop: WASD fly · mouse look · Space / C climb &amp; dive · Shift boost · X brake · H hover · <kbd>Esc</kbd> pause. Touch: left stick fly · drag the right side to look · Boost / Brake / Hover.</p>
+          </div>
+          <div class="about-block about-credit">
+            <h3 class="drawer-kicker">Credits</h3>
+            <p class="fine">A small handmade world, part of <a class="about-link" href="https://ruivo.dev" rel="noopener">ruivo.dev</a>. Set in Instrument Serif, Instrument Sans &amp; JetBrains Mono (SIL OFL).</p>
+          </div>
         </div>
       </div>
-
-      <button id="start-btn" class="start-btn" type="button">Tap to drift <span aria-hidden="true">→</span></button>
-
-      <section class="daily-board" aria-label="Daily leaderboard">
-        <div class="daily-board-head">
-          <span>Today's pilots</span>
-          <span class="daily-board-note" id="daily-board-note" aria-live="polite"></span>
-        </div>
-        <ol class="daily-board-list" id="daily-board-list"></ol>
-        <div class="daily-board-row">
-          <label class="daily-board-name" for="daily-name">Name</label>
-          <input id="daily-name" class="daily-board-input" type="text" maxlength="24" placeholder="optional · remembered" autocomplete="nickname" spellcheck="false">
-          <button id="daily-share" class="daily-board-share" type="button">Share</button>
-        </div>
-      </section>
-
-      <p class="fine">Sound on · No install · Runs in your browser · <span id="version-label">v0.0.0</span></p>
-      <p class="fine fine-whatsnew" id="whatsnew" hidden></p>
-      <p class="fine fine-daily" id="daily-line" hidden>Daily world · <span id="daily-date">today</span> · seed <span id="daily-seed" class="daily-seed">local</span></p>
-    </div>
+    </aside>
   </section>
 
   <div id="tip" class="tip" aria-hidden="true">
-    <span class="desktop-hint">WASD fly · mouse look · Space/C up/down · Shift boost · X brake · H hover</span>
+    <span class="desktop-hint">WASD fly · mouse look · Space / C up &amp; down · Shift boost · X brake · H hover</span>
     <span class="touch-hint">Left stick fly · right side look · Boost / Brake / Hover</span>
   </div>
 
   <section id="controls-legend" class="controls-legend" aria-hidden="true" aria-label="Controls">
     <div class="legend-card" role="dialog" aria-modal="true" aria-labelledby="legend-title">
       <div class="legend-head">
-        <h2 id="legend-title">Controls</h2>
-        <button class="icon-btn legend-close" type="button" data-legend-close aria-label="Close controls">✕</button>
+        <div>
+          <span class="field-kicker">Field manual</span>
+          <h2 id="legend-title">Controls</h2>
+        </div>
+        <button class="icon-btn legend-close" type="button" data-legend-close aria-label="Close controls">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
       </div>
       <div class="legend-grid">
-        <div class="legend-col">
+        <div class="legend-col legend-col-desktop">
           <h3>Desktop</h3>
           <div class="legend-row"><span>Throttle / reverse</span><span class="legend-keys"><kbd>W</kbd><kbd>S</kbd></span></div>
           <div class="legend-row"><span>Strafe</span><span class="legend-keys"><kbd>A</kbd><kbd>D</kbd></span></div>
@@ -191,10 +301,15 @@
           <div class="legend-row"><span>Boost</span><span class="legend-keys"><kbd>Shift</kbd></span></div>
           <div class="legend-row"><span>Brake</span><span class="legend-keys"><kbd>X</kbd></span></div>
           <div class="legend-row"><span>Hover</span><span class="legend-keys"><kbd>H</kbd></span></div>
-          <div class="legend-row"><span>Hangar / unlocks</span><span class="legend-keys"><kbd>I</kbd></span></div>
+          <div class="legend-row"><span>Map</span><span class="legend-keys"><kbd>M</kbd></span></div>
+          <div class="legend-row"><span>Photo mode</span><span class="legend-keys"><kbd>P</kbd></span></div>
+          <div class="legend-row"><span>Audio mix</span><span class="legend-keys"><kbd>O</kbd></span></div>
+          <div class="legend-row"><span>Hangar</span><span class="legend-keys"><kbd>I</kbd></span></div>
           <div class="legend-row"><span>Capture mouse</span><span class="legend-keys"><kbd>L</kbd></span></div>
+          <div class="legend-row"><span>Controls</span><span class="legend-keys"><kbd>?</kbd></span></div>
+          <div class="legend-row"><span>Pause &amp; settings</span><span class="legend-keys"><kbd>Esc</kbd></span></div>
         </div>
-        <div class="legend-col">
+        <div class="legend-col legend-col-gamepad">
           <h3>Gamepad</h3>
           <div class="legend-row"><span>Throttle / strafe</span><span class="legend-keys"><kbd>Left stick</kbd></span></div>
           <div class="legend-row"><span>Look</span><span class="legend-keys"><kbd>Right stick</kbd></span></div>
@@ -203,19 +318,23 @@
           <div class="legend-row"><span>Hover</span><span class="legend-keys"><kbd>A</kbd></span></div>
           <div class="legend-row"><span>Climb / dive</span><span class="legend-keys"><kbd>RB</kbd><kbd>LB</kbd></span></div>
         </div>
-        <div class="legend-col">
+        <div class="legend-col legend-col-touch">
           <h3>Touch</h3>
           <div class="legend-row"><span>Fly / steer</span><span class="legend-keys"><kbd>Left stick</kbd></span></div>
           <div class="legend-row"><span>Look</span><span class="legend-keys"><kbd>Right drag</kbd></span></div>
           <div class="legend-row"><span>Boost</span><span class="legend-keys"><kbd>Boost</kbd></span></div>
           <div class="legend-row"><span>Brake</span><span class="legend-keys"><kbd>Brake</kbd></span></div>
           <div class="legend-row"><span>Hover</span><span class="legend-keys"><kbd>Hover</kbd></span></div>
+          <div class="legend-row"><span>Menu · map · photo · help</span><span class="legend-keys"><kbd>☰ Menu</kbd></span></div>
         </div>
       </div>
-      <p class="legend-note">Everything is remappable in code through the input contract in <code>controls.js</code>. <kbd>?</kbd> toggles this panel · <kbd>M</kbd> map · <kbd>P</kbd> photo · <kbd>I</kbd> hangar.</p>
+      <p class="legend-note">Double-click the view to capture the mouse. <kbd>Esc</kbd> opens the pause menu · <kbd>?</kbd> reopens this page.</p>
+      <button class="legend-done" type="button">Back to the valley</button>
     </div>
   </section>
 
+  <script type="module" src="shell.js"></script>
+  <script type="module" src="pause.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
