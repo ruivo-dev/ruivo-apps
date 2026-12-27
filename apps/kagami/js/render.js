@@ -505,6 +505,7 @@ const TELE_STYLE = {
   ink: { r: 127, g: 224, b: 184, c: PAL.fox3 },
   petal: { r: 245, g: 176, b: 195, c: PAL.petal3 },
   mirror: { r: 233, g: 245, b: 252, c: PAL.steel4 },
+  aoe: { r: 255, g: 132, b: 70, c: PAL.verm4 },
 };
 
 function telegraphColor(style) { return TELE_STYLE[style] || TELE_STYLE.danger; }
@@ -528,6 +529,12 @@ function drawTelegraphs(ctx, game) {
       ctx.fillStyle = st.c;
       for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         ctx.fillRect(Math.round(t.x + ax * (t.r + 5) - 3), Math.round(t.y + ay * (t.r + 5) - 1), 6, 2);
+      }
+      // Ground-only / dodge-only hazards carry an inner X caution mark.
+      if (t.style === 'aoe') {
+        ctx.globalAlpha = 0.55 + 0.2 * Math.sin(game.clock * 16);
+        drawCrispSegment(ctx, t.x - 7, t.y - 7, t.x + 7, t.y + 7, 2, st.c);
+        drawCrispSegment(ctx, t.x + 7, t.y - 7, t.x - 7, t.y + 7, 2, st.c);
       }
       ctx.restore();
     } else if (t.shape === 'line') {
@@ -1960,7 +1967,7 @@ function drawDead(ctx, game) {
   const boxes = [
     ['MOON BANKED', `+${game.lastMoon || 0}`, PAL.amber4],
     ['MOON HELD', String(tot), PAL.amber3],
-    ['DEPTH', `${Math.max(1, (game.progress.stage || 0) + 1)} / ${TOTAL_STAGES}`, PAL.steel3],
+    ['DEPTH', `${Math.max(1, game.lastDepth || (game.progress.stage || 0) + 1)} / ${TOTAL_STAGES}`, PAL.steel3],
   ];
   for (let i = 0; i < 3; i++) {
     const bx = px + 26 + i * 122, by = py + 84, bw = 114, bh = 36;
@@ -2083,7 +2090,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v6.9.1  ·  RITE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.0  ·  GUARD', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);

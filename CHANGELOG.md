@@ -3,6 +3,22 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.0.0 — Guard (2026-12-27)
+
+- **Dodge-only ground AOEs**: oni slam, Bell Widow toss/echo, Ink Crane
+  storm and Mirror Thief rain/hail ignore parry (`parryable:false`); new
+  orange `aoe` telegraph with X caution mark distinguishes them.
+- **Boss poise BREAK**: non-dot hits build boss poise (light 4 / heavy 8 /
+  crit 12, threshold 130); break stuns 1.25 s with BREAK callout, ring,
+  hitstop; resets on phase change. Boss HP 3000/4000/5000.
+- **Fixes**: Mirror Thief stance ring radius matches trigger (46+p.r);
+  SPIRIT gate heals +1 petal, deterministic target + previewed skill name;
+  Fox Vigor +1 max petal per rank; Moon Siphon extends Moonrise +0.5 s/rank;
+  boss dashes clamp to stage floor shape; death card shows true DEPTH;
+  ending reload restores persisted lastMoon payout.
+- **QA 107/107**, 0 errors; `?noart` clean; footer `v7.0 · GUARD`; docs
+  redesign-7.0.md, architecture, standard, backlog KG-078.
+
 ## KAGAMI 6.9.1 — Rite follow-up (2026-12-27)
 
 - **Safe tutorial**: tutorial strip now gates wave spawns and enemy/boss/

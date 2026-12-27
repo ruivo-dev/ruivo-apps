@@ -139,21 +139,21 @@ export const ENEMIES = {
 export const BOSSES = {
   bell_widow: {
     name: 'THE BELL WIDOW', sub: 'KEEPER OF THE HOLLOW TOLL',
-    spr: 'bell_widow', rage: 'bell_widow_rage', hp: 1400, r: 23, shadow: 30, fly: 0, scale: 1,
+    spr: 'bell_widow', rage: 'bell_widow_rage', hp: 3000, r: 23, shadow: 30, fly: 0, scale: 1,
   },
   ink_crane: {
     name: 'THE INK CRANE', sub: 'A STROKE THAT NEVER LANDED',
-    spr: 'ink_crane', rage: 'ink_crane_rage', hp: 1800, r: 23, shadow: 34, fly: 16, scale: 1,
+    spr: 'ink_crane', rage: 'ink_crane_rage', hp: 4000, r: 23, shadow: 34, fly: 16, scale: 1,
   },
   mirror_thief: {
     name: 'THE MIRROR THIEF', sub: 'SHE LEARNED THIS FROM YOU',
-    spr: 'thief_idle', rage: 'thief_idle', atkSpr: 'thief_attack', hp: 2300, r: 18, shadow: 22, fly: 0, scale: 1,
+    spr: 'thief_idle', rage: 'thief_idle', atkSpr: 'thief_attack', hp: 5000, r: 18, shadow: 22, fly: 0, scale: 1,
   },
 };
 
 // ---------------------------------------------------------------------------
-// Skills: 8 actives (1/2/3 loadout, first three actives fill the slots) and
-// 4 passives. Duplicates level a skill up to 3.
+// Skills: 12 actives (1/2/3 loadout, first three actives fill the slots) and
+// 9 passives. Duplicates level a skill up to 3.
 // ---------------------------------------------------------------------------
 
 export const SKILLS = {
@@ -223,11 +223,11 @@ export const SKILLS = {
   },
   'fox-vigor': {
     id: 'fox-vigor', name: 'Fox Vigor', kind: 'passive', tag: 'JADE', color: '#7fe0b8', icon: 'fox-vigor',
-    desc: 'One extra petal; two at rank 3.', fx: 'vigor',
+    desc: 'One extra max petal per rank.', fx: 'vigor',
   },
   'moon-siphon': {
     id: 'moon-siphon', name: 'Moon Siphon', kind: 'passive', tag: 'MIRROR', color: '#b4d3e6', icon: 'moon-siphon',
-    desc: 'Clears and moon gates pay 15% more per rank.', fx: 'siphon',
+    desc: 'Clears pay 15% more Moon; Moonrise lasts +0.5s per rank.', fx: 'siphon',
   },
   'quick-draw': {
     id: 'quick-draw', name: 'Quick Draw', kind: 'passive', tag: 'BELL', color: '#f6c453', icon: 'quick-draw',

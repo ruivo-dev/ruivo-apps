@@ -577,3 +577,19 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 - **Safety**: floor rect overlaps >=30px; updateProjectiles/Zones/Rings/
   Telegraphs/Timers iterate slices and remove by identity via removeFrom.
 - **QA**: 103 checks.
+
+
+## 7.0 Guard layer
+
+- **Dodge-only hazards**: oni slam (2 places), Bell toss blast, Crane storm,
+  Thief rain/hail call damagePlayer/bossHit with `parryable:false`; telegraph
+  style `aoe` (TELE_STYLE + inner X in drawTelegraphs).
+- **Boss poise**: spawnBoss adds `poise/poiseMax=130`; damageBoss non-dot
+  adds poise and triggers stunT/busy/cd + BREAK text/ring/audio; reset on
+  phase transition. BOSSES hp 3000/4000/5000.
+- **Misc**: stance telegraph r=46+p.r; spiritTarget() deterministic pick
+  reused by gateRightInfo/commitGate (+1 petal heal); maxHpOf adds vigor
+  level; bloomT base 5.5 + 0.5*moon-siphon; lastDepth saved in killPlayer;
+  lastMoon normalized/saved in progress; boss dash targets use
+  clampToStageFloor.
+- **QA**: 107 checks.

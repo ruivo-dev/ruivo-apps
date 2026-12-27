@@ -364,3 +364,18 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   overlaps allow seam walking; array snapshot updates prevent boss-kill
   crashes.
 - QA 103/103.
+
+
+## 7.0 Guard pass
+
+- **Rule 53 — not every red circle can be parried.** Floor hazards (oni
+  slam, bell toss/echo, ink storm, blade rain/hail) are dodge-only and show
+  the orange X-marked `aoe` telegraph; parryable arcs, lines and projectiles
+  keep their existing styles.
+- **Rule 54 — bosses have a guard meter.** Heavy/crit pressure breaks poise
+  for a 1.25 s BREAK window; bosses have 3000/4000/5000 HP so phase 2 plays
+  out; stance counter radius equals the drawn ring.
+- **Rule 55 — attrition and truth.** SPIRIT heals +1 petal and previews the
+  exact skill it upgrades; death card shows true depth; ending reload keeps
+  the actual payout; Fox Vigor/Moon Siphon every rank has combat value.
+- QA 107/107.
