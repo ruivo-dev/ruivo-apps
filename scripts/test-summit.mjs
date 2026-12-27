@@ -753,6 +753,8 @@ try {
     document.querySelector('.mode-btn[data-mode="zen"]').click();
     sr.profile.selectedMap = "peak";
     const beforeXp = sr.profile.xp;
+    const beforeRuns = sr.profile.runs;
+    const beforeGhost = localStorage.getItem("summit-rush-ghosts") || "";
     const beforeBest = JSON.stringify(sr.profile.bestByMap);
     const beforeSecrets = JSON.stringify(sr.profile.secrets);
     sr.startRun();
@@ -762,6 +764,8 @@ try {
     sr.endRun(false);
     return {
       xpDelta: sr.profile.xp - beforeXp,
+      runsSame: sr.profile.runs === beforeRuns,
+      ghostSame: (localStorage.getItem("summit-rush-ghosts") || "") === beforeGhost,
       bestSame: JSON.stringify(sr.profile.bestByMap) === beforeBest,
       secretsSame: JSON.stringify(sr.profile.secrets) === beforeSecrets,
       personal: document.getElementById("over-personal")?.textContent,
@@ -769,10 +773,10 @@ try {
       highlights: [...document.querySelectorAll("#over-highlights span")].map((s) => s.textContent),
     };
   });
-  check("zen runs are practice only: no XP, records or medals",
-    zenTest.xpDelta === 0 && zenTest.bestSame && zenTest.secretsSame &&
+  check("zen runs are practice only: no XP, runs, ghosts, records or medals",
+    zenTest.xpDelta === 0 && zenTest.runsSame && zenTest.ghostSame && zenTest.bestSame && zenTest.secretsSame &&
       zenTest.personal === "Practice run — not recorded" && /Practice mode/.test(zenTest.medal),
-    `xp +${zenTest.xpDelta}, personal "${zenTest.personal}", medal "${zenTest.medal}"`);
+    `xp +${zenTest.xpDelta}, runs ${zenTest.runsSame}, ghost ${zenTest.ghostSame}, personal "${zenTest.personal}", medal "${zenTest.medal}"`);
 
   const crashSummary = await page.evaluate(async () => {
     const sr = window.__summitRush;
@@ -832,12 +836,19 @@ try {
     `${JSON.stringify(dailyTest.dailyRun)}, best ${dailyTest.dailyBest}, "${dailyTest.eyebrow}"`);
 
   const unlockTest = await page.evaluate(async () => {
-    const { grantRun, defaultProfile } = await import(`${location.origin}/summit-rush/src/profile.js`);
+    const { grantRun, defaultProfile, starsFor } = await import(`${location.origin}/summit-rush/src/profile.js`);
     const p = defaultProfile();
     const res = grantRun(p, { mapId: "peak", rings: 5, distance: 500, score: 500, finished: true, casual: false });
-    return { hasRaven: res.profile.unlockedCharacters.includes("raven"), unlocked: res.unlocked.map((u) => u.name) };
+    return {
+      hasRaven: res.profile.unlockedCharacters.includes("raven"),
+      unlocked: res.unlocked.map((u) => u.name),
+      starHard: starsFor({ difficulty: 5 }, { finished: false, rings: 6, score: 0 })[1],
+      starNear: starsFor({ difficulty: 5 }, { finished: false, rings: 5, score: 0 })[1],
+    };
   });
-  check("run-condition unlocks fire (Raven: 5 rings in a run)", unlockTest.hasRaven, unlockTest.unlocked.join(","));
+  check("run-condition unlocks fire and star ring targets scale per map",
+    unlockTest.hasRaven && unlockTest.starHard === true && unlockTest.starNear === false,
+    `${unlockTest.unlocked.join(",")}; d5 rings 6=${unlockTest.starHard}, 5=${unlockTest.starNear}`);
 
   // ---- Phase 2: distinct map profiles, corridor hazards, race tuning
   const phase2 = await page.evaluate(async () => {

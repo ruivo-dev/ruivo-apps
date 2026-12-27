@@ -35,7 +35,7 @@ export class AdaptiveResolution {
     this._raisedAt = -Infinity;
     this._graceUntil = -Infinity;
     this._raiseBackoff = 1; // doubles when a raise is quickly undone by a drop
-    this._blocked = new Set(); // levels that failed to hold 60 fps; never retried
+    this._blockedUntil = new Map(); // step index -> timestamp after which it may be retried
     this.drops = 0;
     this.raises = 0;
   }
@@ -82,15 +82,20 @@ export class AdaptiveResolution {
       // before trying it again so the resolution cannot ping-pong. A top step
       // that fails is blacklisted for this session (no 1.5 <-> 2.0 pumping).
       const failed = this.index;
-      if (now - this._raisedAt < 8000) this._raiseBackoff = Math.min(this._raiseBackoff * 2, 4);
-      if (now - this._raisedAt < 8000 || failed === this.steps.length - 1) this._blocked.add(failed);
+      const soonAfterRaise = now - this._raisedAt < 8000;
+      if (soonAfterRaise) this._raiseBackoff = Math.min(this._raiseBackoff * 2, 4);
+      // The top step gets a long cooldown so 1.5 <-> 2.0 never pumps; a step
+      // that fails right after being raised gets a shorter cooldown and is
+      // retried automatically later instead of being stranded for good.
+      if (failed === this.steps.length - 1) this._blockedUntil.set(failed, now + 60000);
+      else if (soonAfterRaise) this._blockedUntil.set(failed, now + 20000);
       this.index--;
       this._lastChange = now;
       this.drops++;
       this.onChange?.(this.ratio);
     } else if (avg < this.raiseMs && now - this._lastChange > this.raiseCooldown * this._raiseBackoff) {
       let next = this.index + 1;
-      while (next < this.steps.length && this._blocked.has(next)) next++;
+      while (next < this.steps.length && (this._blockedUntil.get(next) || 0) > now) next++;
       if (next < this.steps.length) {
         this.index = next;
         this._lastChange = now;

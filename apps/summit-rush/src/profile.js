@@ -117,19 +117,22 @@ export function grantRun(profile, run) {
       (run.secretXp || 0) +
       (run.raceXp || 0);
 
+  // Practice (Zen) touches nothing at all: no runs, XP, records or unlocks.
+  if (casual) return { profile: p, xpGained: 0, levelUps: 0, unlocked: [] };
+
   p.xp = (p.xp || 0) + xpGained;
   p.runs = (p.runs || 0) + 1;
-  if (!casual && !daily) p.rings = (p.rings || 0) + (run.rings || 0);
+  if (!daily) p.rings = (p.rings || 0) + (run.rings || 0);
   p.level = levelForXp(p.xp || 0);
 
-  if (!casual && !daily && run.missions?.length) {
+  if (!daily && run.missions?.length) {
     p.missions = p.missions || {};
     const done = new Set(p.missions[run.mapId] || []);
     for (const id of run.missions) done.add(id);
     p.missions[run.mapId] = [...done];
   }
 
-  if (!casual && !daily) {
+  if (!daily) {
     p.bestByMap = p.bestByMap || {};
     const best = p.bestByMap[run.mapId] || { score: 0, distance: 0 };
     best.score = Math.max(best.score || 0, run.score || 0);
@@ -139,7 +142,6 @@ export function grantRun(profile, run) {
     p.bestByMap[run.mapId] = best;
   }
 
-  if (casual) return { profile: p, xpGained, levelUps: 0, unlocked: [] };
   p.unlockedCharacters = Array.isArray(p.unlockedCharacters) ? p.unlockedCharacters : [CHARACTERS[0].id];
   p.unlockedMaps = Array.isArray(p.unlockedMaps) ? p.unlockedMaps : [];
   const unlocked = [];
@@ -206,7 +208,7 @@ export function ringTargetFor(map) {
 
 export function starsFor(map, best = {}) {
   const t = medalTargets(map);
-  return [!!best.finished, (best.rings || 0) >= ringTargetFor(map) || (best.rings || 0) >= 8, (best.score || 0) >= t.gold];
+  return [!!best.finished, (best.rings || 0) >= ringTargetFor(map), (best.score || 0) >= t.gold];
 }
 
 // Total stars earned across every mountain (drives livery unlocks).

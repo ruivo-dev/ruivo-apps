@@ -33,7 +33,7 @@ import { BloomPass } from "./bloom.js";
 import { createSpeedBlurPass, setSpeed as setFxSpeed, speedToAmount } from "./postfx.js";
 import { GhostRecorder, GhostPlayer, loadGhost, saveGhost } from "./ghost.js";
 import { RaceField } from "./rival.js";
-import { dailyEntry } from "./daily.js";
+import { dailyEntry, todayKey } from "./daily.js";
 import { Avalanche } from "./avalanche.js";
 import { AdaptiveResolution } from "./quality.js";
 import { FlyerCrowd } from "./npcs.js";
@@ -791,7 +791,7 @@ function endRun(finished) {
 
   // Daily runs keep their own history and never touch the map record book
   // or the personal-best ghost.
-  if (!wasDaily) saveGhost(currentMap.id, score, ghostRecorder?.samples || []);
+  if (!wasDaily && runMode !== "zen") saveGhost(currentMap.id, score, ghostRecorder?.samples || []);
   ghostRecorder = null;
   ghostPlayer?.dispose();
   ghostPlayer = null;
@@ -884,7 +884,6 @@ function endRun(finished) {
       longestChain >= 2 ? `chain ×${Math.min(longestChain, CHAIN_MAX)}` : null,
       linesCleared ? `${linesCleared} line${linesCleared === 1 ? "" : "s"} cleared` : null,
       rideTime > 0.5 ? `avalanche ride ${rideTime.toFixed(0)}s` : null,
-      casual ? "Practice run — not recorded" : null,
       wasDaily ? "Daily seed — records stay on your map best" : null,
     ].filter(Boolean),
   });
@@ -941,7 +940,21 @@ const dailyBtn = document.getElementById("btn-daily");
 function renderDaily() {
   const d = dailyEntry();
   const best = profile.daily?.date === d.date ? profile.daily.best : 0;
-  hud.setDaily(`Daily · ${d.date} · ${d.map.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}`);
+  // Count a consecutive-day streak from stored daily history.
+  const played = new Set((profile.daily?.history || []).map((h) => h?.date).filter(Boolean));
+  if (best) played.add(d.date);
+  let streak = 0;
+  const cursor = new Date();
+  for (let i = 0; i < 60; i++) {
+    const key = todayKey(cursor);
+    if (played.has(key)) {
+      streak++;
+    } else if (i > 0 || !played.has(todayKey(new Date(cursor.getTime() - 86400000)))) {
+      break;
+    }
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  hud.setDaily(`Daily · ${d.date} · ${d.map.name}${best ? ` · best ${best.toLocaleString("en-US")}` : ""}${streak > 1 ? ` · ${streak}-day streak` : ""}`);
 }
 dailyBtn?.addEventListener("click", () => startRun(dailyEntry()));
 renderDaily();
@@ -991,7 +1004,8 @@ function frame(now) {
 
   // True pause: freeze the simulation, timers, rivals, ghost, avalanche,
   // weather, audio and adaptive sampling. The frozen frame stays on screen.
-  if (state === "flying" && hud.paused) {
+  if (state === "flying" && (hud.paused || hud.isTutorialOpen())) {
+    gradePass.uniforms.uTime.value = now * 0.001;
     composer.render();
     return;
   }

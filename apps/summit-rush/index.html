@@ -70,10 +70,15 @@
     </div>
     <div id="onboard" class="onboard hidden" role="dialog" aria-label="How to fly">
       <p class="onboard-title">How to fly</p>
-      <ul>
+      <ul class="onboard-keys">
         <li><b>↓</b> dive for speed · <b>↑</b> pull up</li>
         <li><b>Space</b> hold to tuck (faster) · <b>Shift</b> hold to flare (landing)</li>
-        <li>Double-tap <b>←/→</b> to roll, <b>↑/↓</b> to flip — chain them for combos</li>
+        <li><b>Q / E</b> roll · <b>Z / C</b> flip — or double-tap <b>←→ / ↑↓</b>; chain for combos</li>
+      </ul>
+      <ul class="onboard-touch">
+        <li>Drag anywhere to <b>steer</b> and pitch</li>
+        <li>Hold <b>Tuck</b> to dive faster · hold <b>Flare</b> to land</li>
+        <li>Tap <b>Roll</b> / <b>Flip</b> — tap twice for the other way; chain for combos</li>
       </ul>
       <button id="btn-onboard-ok" class="btn btn-ghost" type="button">Got it</button>
     </div>
@@ -115,7 +120,7 @@
         </div>
         <p id="mode-desc" class="mode-desc" aria-live="polite"></p>
         <p id="controls-legend" class="controls-legend">
-          <span class="legend-keys"><b>↑↓</b> dive / pull up · <b>←→</b> bank · <b>Space</b> tuck · <b>Shift</b> flare · <b>Q/E</b> roll · double-tap <b>←→ / ↑↓</b> tricks</span>
+          <span class="legend-keys"><b>↑↓</b> dive / pull up · <b>←→</b> bank · <b>Space</b> tuck · <b>Shift</b> flare · <b>Q/E</b> roll · <b>Z/C</b> flip · double-tap <b>←→ / ↑↓</b> tricks</span>
           <span class="legend-touch">Drag to steer · hold <b>Tuck</b> / <b>Flare</b> · tap <b>Roll</b> / <b>Flip</b> twice for the other way</span>
           <span class="legend-pad">Gamepad: stick steer · <b>A</b> tuck · <b>B</b> flare · <b>LB/RB</b> roll · <b>Y/X</b> flip · <b>Start</b> pause</span>
         </p>
@@ -187,7 +192,7 @@
         <button id="btn-motion" class="btn btn-ghost" aria-pressed="false">Reduce motion: off</button>
         <button id="btn-quit" class="btn btn-ghost">Quit to menu</button>
       </div>
-      <p class="pause-hint"><kbd>Esc</kbd> or <kbd>P</kbd> to resume · <kbd>Space</kbd> tuck · <kbd>Shift</kbd> flare · double-tap <kbd>←→ / ↑↓</kbd> tricks</p>
+      <p class="pause-hint"><kbd>Esc</kbd>/<kbd>P</kbd> resume · <kbd>Space</kbd> tuck · <kbd>Shift</kbd> flare · <kbd>Q/E</kbd> roll · <kbd>Z/C</kbd> flip · double-tap arrows tricks</p>
     </div>
   </div>
 
