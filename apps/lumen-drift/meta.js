@@ -1097,8 +1097,9 @@ export function createMetaProgression(deps = {}) {
   // of the locker. Open by default so the controls are one tap away (and the
   // smoke suite can reach them) but tucked under a clear summary row.
   const details = makeEl(doc, "details", "hangar-account-details");
-  details.open = true;
-  details.setAttribute("open", "");
+  details.id = "hangar-account-details";
+  // Collapsed by default so the first hangar tab fits 900px without inner scroll.
+  details.open = false;
   const summary = makeEl(doc, "summary", "hangar-account-summary", "Account & save");
   const accountDrawer = makeEl(doc, "div", "hangar-account-drawer");
   appendAll(accountDrawer, cloudEl, accountEl, foot);

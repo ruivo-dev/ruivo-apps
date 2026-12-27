@@ -77,6 +77,7 @@ async function openPage(browser, viewport, query = "debug=1&api=off&cycle=off&we
   await page.goto(`http://127.0.0.1:${port}/lumen-drift/?${query}`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => !!window.__lumenDebug?.ecosystem, null, { timeout: 180000 });
   await page.evaluate(() => localStorage.removeItem("lumen-drift:onboarding:v1"));
+  await page.waitForFunction(() => !document.documentElement.classList.contains("is-loading"), null, { timeout: 30000 }).catch(() => {});
   return { page, errors };
 }
 

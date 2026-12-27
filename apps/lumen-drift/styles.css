@@ -2655,3 +2655,33 @@ body.reduce-motion *::after {
   scroll-behavior: auto !important;
 }
 body.reduce-motion .hangar-art-trail .trail-ribbon { animation: none !important; }
+
+/* LD-069 re-score: trim the portrait mobile HUD so it sits under ~25% of the
+   viewport and never clips a toast/tip line. */
+@media (max-width: 700px) {
+  .minimap {
+    --map-size: 86px;
+    width: calc(var(--map-size) + 16px);
+    padding: 7px 7px 6px;
+  }
+  .region-row { font-size: 10.5px; }
+  .minimap-guide { padding-top: 2px; }
+  .quest-hud, .onboarding-hud {
+    top: calc(92px + env(safe-area-inset-top, 0px));
+    width: 174px;
+    padding: 8px 10px 8px;
+  }
+  .quest-hud { gap: 5px; }
+  .quest-region { font-size: 17px; line-height: 1.08; }
+  .quest-objective { font-size: 11.5px; }
+  .onboarding-hud { width: 184px; gap: 5px; }
+  .onboarding-goal { font-size: 12.5px; }
+  .onboarding-sub { font-size: 11px; }
+  .compass { width: 146px; }
+  .tip {
+    max-width: calc(100vw - 24px);
+    white-space: normal;
+    text-align: center;
+    line-height: 1.35;
+  }
+}

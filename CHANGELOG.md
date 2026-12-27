@@ -3,6 +3,27 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Lumen Drift 0.41.1 — Re-score pass (2026-12-27)
+
+- Wind VFX rebuilt: 3 narrow silk streaks + fewer motes hugging the river
+  surface, faded well before the camera and hidden on title/photo (kills the
+  dotted orbital arcs flagged in re-score).
+- Megafauna camera clearance: mossbacks fade in between 18-36u and sit closer
+  to the cliff-foot glades; sky-rays fly further ahead/higher and smaller, so
+  they frame views instead of blocking the lens.
+- HUD truth: top chip now reads Lights (gathered total, not carried cargo);
+  first-load canyon-wall warning suppressed for the opening 8 seconds.
+- Hangar: Account & save collapsed by default (Skins tab fits 900px, no inner
+  scroll); smoke suite opens it explicitly.
+- Boot/console hygiene: scene shaders precompiled while the painted veil is up;
+  veil lifts on the first painted frame. Fresh profiles skip the pointless
+  cloud GET that logged a 404; returning profiles still pull/merge.
+- Mix loudness: master raised 0.52 -> 1.5 (~+9 dB, limiter-protected).
+- Mobile: smaller minimap/objective cards and wrapping tip strip; day grade
+  saturation tamed slightly.
+- QA: smoke, first-minute (desktop+touch), gameplay-fixes browser, and
+  before/after sweep all green with zero page errors or request failures.
+
 ## Lumen Drift 0.41.0 — The Painted Valley (2026-12-27)
 
 Four-judge overhaul (baseline combined 3.4/10; reports in

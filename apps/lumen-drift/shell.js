@@ -40,16 +40,9 @@
     doc.documentElement.classList.add("is-loading");
     body.classList.add("is-loading");
   }
-  function scheduleVeilHide() {
-    // Two frames let the first painted title (or the booted canvas) land
-    // before the veil fades. app.js may call hideVeil() earlier/later.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      win.setTimeout(hideVeil, 420);
-    }));
-  }
-  if (doc.readyState === "complete") scheduleVeilHide();
-  else win.addEventListener("load", scheduleVeilHide, { once: true });
-  // Safety net: never leave a player behind the veil if `load` is delayed.
+  // LD-069: the app lifts the veil on its first compiled frame (after shader
+  // precompile), so the 400 ms compile never lands on a visible, blurry page.
+  // The safety net still lifts it if the app fails before its first frame.
   win.setTimeout(hideVeil, 4500);
 
   // ---------- Title ledger drawers ----------
@@ -382,7 +375,7 @@
   const visitorChip = doc.getElementById("visitor-chip");
   const visitorEl = doc.getElementById("visitors");
   function mirrorLabels() {
-    if (scoreChip && scoreEl) scoreChip.setAttribute("aria-label", "Carried lights: " + scoreEl.textContent.trim());
+    if (scoreChip && scoreEl) scoreChip.setAttribute("aria-label", "Lights gathered: " + scoreEl.textContent.trim());
     if (visitorChip && visitorEl) visitorChip.setAttribute("aria-label", "Sky creatures spotted: " + visitorEl.textContent.trim());
   }
   const labelObserver = new MutationObserver(mirrorLabels);

@@ -190,7 +190,7 @@ export function createAtmosphere(THREE) {
       horizon: new THREE.Color(0.86, 0.78, 0.65),
     },
     exposure: 1.0,
-    saturation: 1.07,
+    saturation: 1.0,
     bloom: 0.85,
     vignette: 0.52,
     rimAmt: 0.075,
@@ -323,7 +323,7 @@ export function createAtmosphere(THREE) {
 
     // ---- post grade ----
     state.exposure = (1.04 - night * 0.31) * (1 - storm * 0.16);
-    state.saturation = 1.07 + night * 0.05 + storm * 0.03;
+    state.saturation = 1.0 + night * 0.05 + storm * 0.03;
     state.bloom = 0.85 + night * 0.25;
     state.vignette = 0.52 + night * 0.14 + storm * 0.1;
     state.inkStrength = 0.30 + night * 0.05;

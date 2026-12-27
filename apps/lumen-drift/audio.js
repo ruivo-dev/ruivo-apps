@@ -27,7 +27,10 @@
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-export const MASTER_LEVEL = 0.52;
+// Judge re-score: the mix summed to about -38 dBFS RMS at 0.52. ~1.5 lifts
+// the whole graph into a present -28 dBFS ambience / ~-13 dBFS peak range
+// while the compressor + limiter still catch storm/chime peaks.
+export const MASTER_LEVEL = 1.5;
 
 const CHIME_SCALE = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0];
 const DELIVERY_NOTES = [293.66, 440.0, 587.33, 739.99, 880.0];

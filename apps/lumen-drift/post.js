@@ -166,7 +166,7 @@ const COMPOSITE_FRAGMENT = `
   }
 `;
 
-export function createPost({ THREE, renderer, scene, camera, bloom = 0.85, threshold = 1.18, vignette = 0.52, exposure = 1.0, saturation = 1.07 }) {
+export function createPost({ THREE, renderer, scene, camera, bloom = 0.85, threshold = 1.18, vignette = 0.52, exposure = 1.0, saturation = 1.0 }) {
   const quadScene = new THREE.Scene();
   const quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);

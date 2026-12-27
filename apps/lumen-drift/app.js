@@ -3258,12 +3258,19 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     importSave: (blob) => meta.state.importSave(blob),
     snapshot: () => meta.state.snapshot(),
   });
-  online.pullSave().then((res) => {
-    if (res && res.imported) {
-      applyMetaLoadout();
-      meta.render();
-    }
-  }).catch(() => {});
+  // LD-069: a brand-new local profile has no cloud copy yet (profile ids are
+  // generated per browser), so skip the boot GET that only produced a noisy
+  // 404 on first load. Returning profiles still pull/merge as before; the
+  // first save is created by the normal PUT throttle.
+  const bootSnap = meta.state.snapshot();
+  if (bootSnap && ((bootSnap.lumen || 0) > 0 || (bootSnap.earned || 0) > 0)) {
+    online.pullSave().then((res) => {
+      if (res && res.imported) {
+        applyMetaLoadout();
+        meta.render();
+      }
+    }).catch(() => {});
+  }
 
   // LD-057: hangar save-data controls. Export downloads the local blob (with
   // its recovery key) as JSON; delete removes only the cloud copy and keeps
@@ -3768,7 +3775,10 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
       yaw += diff * Math.min(1, dt * FLIGHT.wallYaw);
       yawRate *= Math.max(0, 1 - dt * 2.0);
     }
-    if (over > 0.45 && typeof meta !== "undefined" && meta && typeof meta.showToast === "function") {
+    // Quiet one-off hint, but never in the opening seconds: the first toast a
+    // new pilot sees must be a reward, not a correction.
+    const runT = gameplay.stats().quest ? gameplay.stats().quest.runTime : 0;
+    if (started && runT >= 8 && over > 0.45 && typeof meta !== "undefined" && meta && typeof meta.showToast === "function") {
       const ms = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
       if (ms - lastCorridorHintAt > 9000) {
         lastCorridorHintAt = ms;
@@ -4566,6 +4576,7 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
     // Drag orbits the ship and scroll/pinch zooms (LD-020, photo.js).
     if (photo.active) {
       speedLines.visible = false;
+      if (wind.group) wind.group.visible = false;
       photo.applyOrbit();
       renderFrame();
       return;
@@ -4746,5 +4757,11 @@ import { TERRAIN_FRAG } from "./terrain-shader.js";
   });
 
   startBtn.addEventListener("click", startDrift);
+  // LD-069: compile scene shaders before the first visible frame; the loading
+  // veil stays up until that frame has actually painted.
+  try {
+    if (typeof renderer.compileAsync === "function") await renderer.compileAsync(scene, camera);
+    else if (typeof renderer.compile === "function") renderer.compile(scene, camera);
+  } catch (err) { /* best-effort: first render still compiles normally */ }
   animate();
 })();

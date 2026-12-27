@@ -73,7 +73,7 @@ export function createPauseMenu(options = {}) {
           <span class="field-kicker">Lumen Drift · field pause</span>
           <h2 id="pause-title" class="pause-title">Paused</h2>
         </div>
-        <span class="pause-balance" aria-hidden="true">Carried <b id="pause-carried">0</b> · Lumen <b id="pause-lumen">0</b></span>
+        <span class="pause-balance" aria-hidden="true">Lights gathered <b id="pause-carried">0</b> · Lumen <b id="pause-lumen">0</b></span>
         <button class="icon-btn pause-close" type="button" data-pause-close aria-label="Resume flight">${SHELL_ICON("close")}</button>
       </header>
       <div class="pause-body">

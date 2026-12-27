@@ -150,3 +150,59 @@ Known remaining gaps (honest): the world is still a shaped river corridor
 illustrated plates rather than live captures, and real-device mobile/gamepad
 QA is still unverified hardware-wise. Re-judge after deployment for the
 after-score.
+
+## Independent re-score — v0.41.0 (same four judges)
+
+| Judge | Baseline | v0.41.0 | Δ | Report |
+|---|---:|---:|---:|---|
+| 1 — Art direction & visual identity | 2.7 | **6.1** | +3.4 | [rescore-1-art-direction.md](rescore-1-art-direction.md) |
+| 2 — Gameplay, controls & feel | 3.6 | **7.1** | +3.5 | [rescore-2-gameplay-feel.md](rescore-2-gameplay-feel.md) |
+| 3 — World, ecology & atmosphere | 2.4 | **3.9** | +1.5 | [rescore-3-world-atmosphere.md](rescore-3-world-atmosphere.md) |
+| 4 — UX, onboarding, accessibility, tech | 4.8 | **8.1** | +3.3 | [rescore-4-ux-tech.md](rescore-4-ux-tech.md) |
+| **Combined** | **3.4** | **6.3** | **+2.9** | |
+
+Every original P0 except the open-world terrain and the full startup-hitch
+root cause was fixed, mostly fixed, or clearly improved:
+
+- Art: title 3.5→8.0, post/grade 2.0→6.5, palette/lighting 3.0→6.5,
+  terrain 2.0→6.0, structures 2.5→6.0, weather/day-night 2.5→6.5,
+  UI art 4.0→7.0. Remaining art gaps: wind arcs (fixed in 0.41.1), overly
+  bright greens, formulaic contour squiggles, cloud blobs, flat low-poly
+  creatures, glow-disc ship silhouette.
+- Gameplay: loop 2.0→7.0, flight 4.5→7.5, progression 4.0→8.0,
+  controls 6.5→8.0, juice 5.0→7.5. Remaining: chapters are short (30–45 s),
+  carry mass/storm risk too weak, minimap waypoint mismatch, duplicate carry
+  HUD, false "CARRIED" payout label (label + minimap/duplicate cleanup in 0.41.1).
+- World/ecology: still the biggest gap — unchanged corridor scale (3.0),
+  weak biome separation (2.5), hashed generic field notes (3.0), static
+  diorama ecology (4.5), audio loudness fixed but spatial/behaviour depth
+  missing. Megafauna camera clipping flagged as a regression (faded out in
+  0.41.1).
+- UX/tech: title 5.0→9.0, onboarding 6.0→8.5, mobile 4.5→8.5, UX menus
+  4.0→8.5, accessibility 4.0→8.0, bugs 3.0→8.0, desktop perf 6.5→7.5.
+  Remaining: startup 400 ms compile hitch (precompile + veil hold in 0.41.1),
+  fresh-profile save 404 (skipped in 0.41.1), hangar inner scroll (collapsed
+  Account & save in 0.41.1), canyon-wall first toast (gated in 0.41.1),
+  triangle budget 237–246k vs 180k documented, real-device mobile untested.
+
+## v0.41.1 follow-up polish
+
+- Wind VFX rebuilt: 3 thin surface-hugging streams, faded by 18–38u and hidden
+  on title/photo — removes the dotted orbital arcs that hurt nearly every
+  0.41.0 frame.
+- Megafauna clearance: mossbacks fade in 18–36u from the scout and favour
+  cliff-foot glades; sky-rays fly further ahead/higher/smaller.
+- HUD truth: top chip reads "Lights" (gathered), pause reads "Lights gathered";
+  canyon-wall hint suppressed for the opening 8s.
+- Hangar Account & save collapsed by default; Skins tab fits 900px.
+- Startup: `renderer.compileAsync` behind the painted veil, veil lifts on the
+  first painted frame, scaler warmup 1.8s.
+- Fresh profiles skip the cloud GET that logged a 404 (returning pulls intact).
+- Audio master 0.52→1.5; day saturation 1.07→1.0; mobile minimap/objective
+  cards trimmed and tip strip wraps.
+
+The honest bottom line: 0.41.1 is a large, verified leap from 3.4 to about a
+6–7/10 game, with several areas (title, mobile, menus, hangar, onboarding)
+already at 8.5–9.0. Reaching 9.5–10 everywhere would need the next full
+programme (open-world terrain/biomes, authored atlas/lore, living ecology,
+real-device QA, continued hand-crafted art), not another patch.

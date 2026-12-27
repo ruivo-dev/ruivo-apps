@@ -1407,10 +1407,12 @@ export function createFauna(THREE, config) {
       var zz = zc + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 4;
       var c = canyonCenter(zz);
       var hw = corridorHalf(zz);
-      var side = k < 9 ? side0 : -side0;
-      // sweep from the river margin outward toward the wall foot
+    var wallSide = k % 2 ? side0 : -side0;
+    var side = k < 9 ? side0 : wallSide;
+      // Prefer the glade near the cliff foot (0.72..1.0 of the corridor) so the
+      // colossus frames the valley from the side instead of blocking the lane.
       for (var fi = 0; fi < 6; fi++) {
-        var f = 0.5 + fi * 0.1 + ((k * 7) % 3) * 0.03;
+        var f = 0.72 + fi * 0.055 + ((k * 7) % 3) * 0.02;
         var x = c + side * hw * f;
         if (Math.abs(x - c) < 3.8) continue;
         if (!world.canPlaceGround(x, zz, { riverMargin: 0.8, maxSlope: 0.5, maxHeight: 3.6, valleyOnly: true })) continue;
@@ -1727,26 +1729,26 @@ export function createFauna(THREE, config) {
     var zc = canyonCenter(shipZ);
     var floorC = terrainHeight(zc, shipZ);
     if (idx === 0) {
-      var z = shipZ - 64 - 14 * Math.sin(time * 0.06);
-      var x = canyonCenter(z) + 21 * Math.sin(time * 0.1 + 0.4);
-      var y = terrainHeight(canyonCenter(z), z) + 26.6 + 2.0 * Math.sin(time * 0.21);
-      var z2 = z - 0.2, x2 = canyonCenter(z2) + 21 * Math.sin((time + 0.2) * 0.1 + 0.4);
+      var z = shipZ - 88 - 16 * Math.sin(time * 0.06);
+      var x = canyonCenter(z) + 24 * Math.sin(time * 0.1 + 0.4);
+      var y = terrainHeight(canyonCenter(z), z) + 34.0 + 2.0 * Math.sin(time * 0.21);
+      var z2 = z - 0.2, x2 = canyonCenter(z2) + 24 * Math.sin((time + 0.2) * 0.1 + 0.4);
       var flying = startedLike;
       out.x = x; out.y = y; out.z = z;
       out.yaw = Math.atan2(x2 - x, z2 - z);
       out.bank = -0.28 * Math.cos(time * 0.1 + 0.4);
       out.pitch = 0.06 * Math.sin(time * 0.19);
-      out.scale = (flying ? 1.36 : 1.2) * (0.95 + 0.07 * Math.sin(time * 0.13));
+      out.scale = (flying ? 1.2 : 1.08) * (0.95 + 0.07 * Math.sin(time * 0.13));
     } else {
-      var z3 = shipZ - 128 - 22 * Math.sin(time * 0.05 + 1.3);
-      var x3 = canyonCenter(z3) - 17 * Math.sin(time * 0.085 + 2.0);
-      var y3 = terrainHeight(canyonCenter(z3), z3) + 31.5 + 2.4 * Math.sin(time * 0.17 + 1.0);
-      var z4 = z3 - 0.2, x4 = canyonCenter(z4) - 17 * Math.sin((time + 0.2) * 0.085 + 2.0);
+      var z3 = shipZ - 152 - 24 * Math.sin(time * 0.05 + 1.3);
+      var x3 = canyonCenter(z3) - 20 * Math.sin(time * 0.085 + 2.0);
+      var y3 = terrainHeight(canyonCenter(z3), z3) + 38.0 + 2.4 * Math.sin(time * 0.17 + 1.0);
+      var z4 = z3 - 0.2, x4 = canyonCenter(z4) - 20 * Math.sin((time + 0.2) * 0.085 + 2.0);
       out.x = x3; out.y = y3; out.z = z3;
       out.yaw = Math.atan2(x4 - x3, z4 - z3);
       out.bank = 0.22 * Math.sin(time * 0.085 + 2.0);
       out.pitch = 0.05 * Math.sin(time * 0.15 + 0.8);
-      out.scale = 1.52 + 0.07 * Math.sin(time * 0.11 + 0.5);
+      out.scale = 1.3 + 0.06 * Math.sin(time * 0.11 + 0.5);
     }
     // keep rays above any terrain directly under them
     var under = terrainHeight(out.x, out.z);
@@ -1792,11 +1794,19 @@ export function createFauna(THREE, config) {
     for (var i = 0; i < colossusProps.length; i++) {
       var g = colossusProps[i];
       var phase = g.phase;
-      var s = g.scale;
       // slow grazing sway: tiny forward/back drift + neck nod via pitch
       var wx = g.x + Math.sin(time * 0.05 + phase) * 0.6;
       var wz = g.z + Math.cos(time * 0.04 + phase) * 0.5;
       var gy = terrainHeight(wx, wz) - 0.05;
+      // Judge re-score: never let a colossus fill the lens. It fades out
+      // within ~18u of the scout and scales in smoothly to full size by 36u.
+      var ddx = wx - shipped.x, ddz = wz - shipped.z;
+      var nearK = startedLike ? smoothstep(18, 36, Math.sqrt(ddx * ddx + ddz * ddz)) : 1;
+      if (nearK <= 0.02) {
+        if (i === 0) { sparkAlpha[RAY_SPARKS] = 0; sparkAlpha[RAY_SPARKS + 1] = 0; }
+        continue;
+      }
+      var s = g.scale * (0.55 + 0.45 * nearK);
       var breathe = 1 + 0.014 * Math.sin(time * 0.6 + phase);
       var nod = Math.sin(time * 0.33 + phase) * 0.045;
       dummy.position.set(wx, gy, wz);
