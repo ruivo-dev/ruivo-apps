@@ -6,7 +6,8 @@ import {
 } from './core.js';
 import { getBackground, hasGeneratedBackground, Pen, FLOOR } from './art.js';
 import { getSprites, getDissolve } from './sprites.js';
-import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo } from './content.js';
+import { getVfx } from './vfx-art.js';
+import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo, STYLE_RANKS } from './content.js';
 
 let SP = null;
 function sprites() { return SP || (SP = getSprites()); }
@@ -326,34 +327,44 @@ function drawTelegraphs(ctx, game) {
   }
 }
 
+function vfxDraw(ctx, sheet, idx, x, y, opts = {}) {
+  if (!sheet || !sheet.frames.length) return;
+  const fr = sheet.frames[Math.max(0, Math.min(sheet.frames.length - 1, idx))];
+  if (!fr) return;
+  ctx.save();
+  if (opts.alpha !== undefined) ctx.globalAlpha = opts.alpha;
+  if (opts.additive) ctx.globalCompositeOperation = 'lighter';
+  ctx.translate(Math.round(x), Math.round(y));
+  if (opts.rot) ctx.rotate(opts.rot);
+  if ((opts.sx ?? 1) !== 1 || (opts.sy ?? 1) !== 1) ctx.scale(opts.sx ?? 1, opts.sy ?? 1);
+  ctx.drawImage(fr.canvas, -fr.ax, -fr.ay);
+  ctx.restore();
+}
+
 function drawZones(ctx, game) {
   for (const z of game.zones) {
     if (z.kind === 'foxfire') {
-      const fade = clamp((z.dur - z.t) / 0.5, 0, 1);
-      const pulse = 0.7 + 0.3 * Math.sin(game.clock * 12 + z.x);
-      ctx.save();
-      ctx.globalAlpha = 0.32 * fade;
-      ctx.fillStyle = PAL.fox2;
-      ctx.beginPath(); ctx.ellipse(z.x, z.y, z.r, z.r * 0.62, 0, 0, TAU); ctx.fill();
-      ctx.restore();
-      pixelRing(ctx, z.x, z.y, z.r, z.r * 0.62, PAL.fox3, 2, 0.75 * fade * pulse, 4, Math.floor(game.clock * 12) % 4);
-      pixelRing(ctx, z.x, z.y, z.r * 0.55, z.r * 0.34, PAL.fox4, 2, 0.6 * fade, 3, Math.floor(game.clock * 16) % 3);
+      const sh = getVfx('foxfirePool');
+      const fade = clamp((z.dur - z.t) / 0.5, 0, 1) * clamp(z.t / 0.1 + 0.3, 0, 1);
+      if (sh) {
+        const idx = Math.floor(game.clock * sh.fps + z.x * 0.01) % sh.frames.length;
+        vfxDraw(ctx, sh, idx, z.x, z.y, { alpha: 0.95 * fade, sx: 0.8, sy: 0.8 });
+      } else {
+        pixelRing(ctx, z.x, z.y, z.r, z.r * 0.62, PAL.fox3, 2, 0.75 * fade, 4, Math.floor(game.clock * 12) % 4);
+      }
     } else if (z.kind === 'inkpool') {
-      ctx.save();
-      ctx.globalAlpha = 0.55;
-      ctx.fillStyle = PAL.ink0;
-      ctx.beginPath(); ctx.ellipse(z.x, z.y, z.r, z.r * 0.55, 0, 0, TAU); ctx.fill();
-      ctx.restore();
-      pixelRing(ctx, z.x, z.y, z.r * 0.9, z.r * 0.5, PAL.fox2, 2, 0.7 + 0.2 * Math.sin(game.clock * 6), 5, Math.floor(game.clock * 8) % 5);
+      const sh = getVfx('inkPool');
+      const fade = clamp((z.dur - z.t) / 0.4, 0, 1) * clamp(z.t / 0.12 + 0.3, 0, 1);
+      if (sh) {
+        const idx = Math.floor(game.clock * sh.fps + z.x * 0.02) % sh.frames.length;
+        const sc = clamp(z.r / 36, 0.75, 1.5);
+        vfxDraw(ctx, sh, idx, z.x, z.y + 2, { alpha: 0.95 * fade, sx: sc, sy: sc });
+      } else {
+        pixelRing(ctx, z.x, z.y, z.r * 0.9, z.r * 0.5, PAL.fox2, 2, 0.7, 5, Math.floor(game.clock * 8) % 5);
+      }
     } else if (z.kind === 'bell') {
-      const pulse = 1 - clamp(z.t / (z.dur || 0.34), 0, 1);
-      pixelRing(ctx, z.x, z.y, z.r, z.r * 0.62, PAL.amber3, 2, 0.5 + pulse * 0.5, 3, 0);
-      ctx.save();
-      ctx.globalAlpha = 0.75;
-      ctx.fillStyle = PAL.amber4;
-      ctx.fillRect(Math.round(z.x) - 2, Math.round(z.y) - 26, 4, 10);
-      ctx.fillRect(Math.round(z.x) - 5, Math.round(z.y) - 22, 10, 3);
-      ctx.restore();
+      const k = clamp(z.t / Math.max(0.01, z.dur || 0.38), 0, 1);
+      pixelRing(ctx, z.x, z.y, z.r * 0.96, z.r * 0.62, PAL.amber3, 2, 0.5 * (1 - k), 4, Math.floor(game.clock * 16) % 4);
     }
   }
 }
@@ -375,47 +386,99 @@ function drawRings(ctx, game) {
 }
 
 function drawProjectiles(ctx, game) {
-  ctx.save();
   for (const pr of game.projectiles) {
     const x = Math.round(pr.x), y = Math.round(pr.y - 8);
     const ang = Math.atan2(pr.vy, pr.vx);
-    const teamCol = pr.team === 'player' ? PAL.steel4 : PAL.verm3;
+    const sheetName = pr.kind === 'blade' ? (pr.color === PAL.fox3 ? 'bladeInk' : 'blade') : pr.kind;
+    const sh = getVfx(sheetName);
+    if (sh) {
+      const fr = sh.frames[Math.floor(pr.t * (sh.fps || 18)) % sh.frames.length];
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(ang);
+      ctx.drawImage(fr.canvas, -fr.ax, -fr.ay);
+      ctx.restore();
+      continue;
+    }
     if (pr.kind === 'ember') {
-      ctx.fillStyle = 'rgba(184,42,49,0.35)'; ctx.fillRect(x - 9, y - 5, 18, 10);
       ctx.fillStyle = PAL.verm3; ctx.fillRect(x - 7, y - 5, 14, 10);
-      ctx.fillStyle = PAL.amber2; ctx.fillRect(x - 4, y - 3, 8, 6);
-      ctx.fillStyle = PAL.amber4; ctx.fillRect(x - 1, y - 2, 3, 3);
-      ctx.fillStyle = PAL.paper; ctx.fillRect(x - 1, y - 3, 2, 1);
+      ctx.fillStyle = PAL.amber4; ctx.fillRect(x - 2, y - 2, 4, 4);
     } else if (pr.kind === 'ink') {
-      ctx.fillStyle = 'rgba(13,22,38,0.7)'; ctx.fillRect(x - 7, y - 6, 14, 12);
       ctx.fillStyle = PAL.steel1; ctx.fillRect(x - 5, y - 5, 10, 10);
       ctx.fillStyle = PAL.fox3; ctx.fillRect(x - 2, y - 3, 4, 2);
-    } else if (pr.kind === 'wave' || pr.kind === 'tide') {
-      const col = pr.team === 'player' ? PAL.fox3 : PAL.steel1;
-      const col2 = pr.team === 'player' ? PAL.steel4 : PAL.fox2;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
-      ctx.fillStyle = col; ctx.fillRect(-16, -12, 12, 24); ctx.fillRect(-6, -8, 12, 16);
-      ctx.fillStyle = col2; ctx.fillRect(-12, -8, 4, 16); ctx.fillRect(-20, -4, 6, 8);
-      ctx.fillStyle = PAL.fox4; ctx.fillRect(-14, -3, 3, 6);
-      ctx.restore();
-    } else if (pr.kind === 'feather') {
-      ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
-      ctx.fillStyle = PAL.steel3; ctx.fillRect(-8, -3, 16, 6);
-      ctx.fillStyle = PAL.paper; ctx.fillRect(-5, -2, 11, 2);
-      ctx.fillStyle = PAL.ink1; ctx.fillRect(-9, -2, 4, 4);
-      ctx.restore();
-    } else if (pr.kind === 'blade') {
-      ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
-      ctx.fillStyle = pr.color || PAL.petal3; ctx.fillRect(-10, -6, 16, 12);
-      ctx.fillStyle = PAL.paper; ctx.fillRect(-6, -3, 14, 5);
-      ctx.fillStyle = PAL.steel4; ctx.fillRect(4, -1, 8, 2);
-      ctx.restore();
     } else {
-      ctx.fillStyle = teamCol; ctx.fillRect(x - 5, y - 5, 10, 10);
-      ctx.fillStyle = PAL.paper; ctx.fillRect(x - 2, y - 2, 4, 4);
+      ctx.fillStyle = teamColOf(pr); ctx.fillRect(x - 5, y - 5, 10, 10);
     }
   }
-  ctx.restore();
+}
+
+function teamColOf(pr) { return pr.team === 'player' ? PAL.steel4 : PAL.verm3; }
+
+function drawFx(ctx, game, layer) {
+  if (!game.fx) return;
+  for (const f of game.fx) {
+    if ((f.layer || 'over') !== layer) continue;
+    if (f.name === 'chainBeam') {
+      const sh = getVfx('chainLink'), hk = getVfx('hookHead');
+      if (!sh || !hk) continue;
+      const dx = f.x2 - f.x1, dy = f.y2 - f.y1, len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len, uy = dy / len, ang = Math.atan2(dy, dx);
+      const ext = clamp(f.t / 0.14, 0, 1), extE = 1 - Math.pow(1 - ext, 2);
+      const ret = clamp((f.t - 0.25) / 0.15, 0, 1);
+      const reach = extE * (1 - ret * 0.8);
+      const linkFrame = sh.frames[Math.floor(f.t * 22) % sh.frames.length];
+      ctx.save();
+      ctx.globalAlpha = 1 - ret * 0.45;
+      const gap = 12;
+      const maxD = len * reach;
+      for (let d = (f.t * 140) % gap; d < maxD; d += gap) {
+        ctx.save();
+        ctx.translate(f.x1 + ux * d, f.y1 + uy * d + Math.sin(f.t * 22 + d * 0.2) * 1.2);
+        ctx.rotate(ang + (Math.round(d / gap) % 2 ? 0.2 : -0.2));
+        ctx.drawImage(linkFrame.canvas, -linkFrame.ax, -linkFrame.ay);
+        ctx.restore();
+      }
+      const hf = hk.frames[Math.floor(f.t * 24) % hk.frames.length];
+      ctx.save();
+      ctx.translate(f.x1 + ux * maxD, f.y1 + uy * maxD);
+      ctx.rotate(ang);
+      ctx.drawImage(hf.canvas, -hf.ax, -hf.ay);
+      ctx.restore();
+      ctx.restore();
+      continue;
+    }
+    if (f.name === 'mirrorDash') {
+      const k = clamp(f.t / f.dur, 0, 1);
+      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      const ss = sprites();
+      const fr = (ss.anim.hina_sakura.atk1 && ss.anim.hina_sakura.atk1[2]) || ss.spr.hina_sakura_idle;
+      if (fr) {
+        const flip = f.x2 < f.x1;
+        const env = Math.sin(Math.min(1, k * 1.05) * Math.PI);
+        // Three cooling silver afterimages trailing the shade.
+        for (let g = 2; g >= 0; g--) {
+          const ee = clamp(e - g * 0.085, 0, 1);
+          const gx = f.x1 + (f.x2 - f.x1) * ee, gy = f.y1 + (f.y2 - f.y1) * ee;
+          const a = env * (g === 0 ? 0.42 : g === 1 ? 0.26 : 0.14);
+          if (a <= 0.02) continue;
+          drawSprite(ctx, fr, gx, gy, { flip, alpha: a, tint: g === 0 ? fr.cool : fr.jade, tintAlpha: a * 0.85 });
+        }
+        // Mirror ripple behind the dash start.
+        const bs = getVfx('mirrorBurst');
+        if (bs && k < 0.7) {
+          const bi = Math.min(bs.frames.length - 1, Math.floor((k / 0.7) * bs.frames.length));
+          vfxDraw(ctx, bs, bi, f.x1, f.y1 - 22, { sx: 0.62, sy: 0.62, alpha: 0.7 * env });
+        }
+      }
+      continue;
+    }
+    const sh = getVfx(f.name);
+    if (!sh) continue;
+    const n = sh.frames.length;
+    const idx = f.loop ? Math.floor(f.t * (f.fps || sh.fps) ) % n : Math.min(n - 1, Math.floor((f.t / Math.max(0.01, f.dur)) * n));
+    const fade = f.loop ? 1 : clamp((f.dur - f.t) / 0.07, 0, 1);
+    vfxDraw(ctx, sh, idx, f.x, f.y, { rot: f.rot, sx: f.sx * f.scale, sy: f.sy * f.scale, alpha: f.alpha * fade, additive: f.additive });
+  }
 }
 
 function drawSlashes(ctx, game) {
@@ -789,16 +852,15 @@ function drawPlayer(ctx, p, game, time) {
       if (i % 2 === 0) ctx.fillRect(Math.round(p.x + Math.cos(a + 0.4) * 28), Math.round(p.y - 34 + Math.sin(a + 0.4) * 14), 1, 2);
     }
   }
-  // Sakura Guard: three petals orbiting the keeper.
+  // Sakura Guard: looping petal ward sheet orbiting the keeper.
   if (p.shield > 0) {
-    for (let i = 0; i < 3; i++) {
-      const a = time * 2.4 + (i / 3) * TAU;
-      const sx = Math.round(p.x + Math.cos(a) * 36), sy = Math.round(p.y - 34 + Math.sin(a) * 20);
-      ctx.fillStyle = PAL.petal3; ctx.fillRect(sx - 2, sy - 2, 4, 4);
-      ctx.fillStyle = PAL.petal4; ctx.fillRect(sx - 1, sy - 2, 2, 2);
-      ctx.fillStyle = PAL.petal2; ctx.fillRect(sx - 2, sy + 1, 4, 1);
+    const gs = getVfx('petalGuard');
+    if (gs) {
+      const idx = Math.floor(time * gs.fps) % gs.frames.length;
+      vfxDraw(ctx, gs, idx, p.x, p.y - 38, { alpha: 0.95 });
+    } else {
+      pixelRing(ctx, p.x, p.y - 32, 34, 24, PAL.petal3, 1, 0.3, 0, 0);
     }
-    pixelRing(ctx, p.x, p.y - 32, 34, 24, PAL.petal3, 1, 0.3, 0, 0);
   }
   // Parry stance: a crisp crescent in front of the keeper during the window.
   if (p.state === 'parry') {
@@ -1032,6 +1094,42 @@ function drawHud(ctx, game) {
     drawText(ctx, 'R  BLOOM', bx + bw + 10, by - 2, { size: 1, color: PAL.petal4, shadow: PAL.ink0, alpha: a });
   } else if (p.bloomT > 0) {
     drawText(ctx, 'BLOOM', bx + bw + 10, by - 2, { size: 1, color: PAL.petal4, shadow: PAL.ink0 });
+  }
+
+  // Style rank meter (5.0): top-right letter + progress to next rank.
+  {
+    const score = p.style || 0;
+    let ri = 0;
+    for (let i = 0; i < STYLE_RANKS.length; i++) if (score >= STYLE_RANKS[i].min) ri = i;
+    const cur = STYLE_RANKS[ri], next = STYLE_RANKS[ri + 1];
+    const rcol = cur.color;
+    const up = p.styleRankUp > 0;
+    const rx = W - 18, ry = 8;
+    // Rank letter block
+    ctx.fillStyle = 'rgba(8,13,26,0.78)';
+    ctx.fillRect(rx - 32, ry, 34, 32);
+    if (up) {
+      const fl = 0.55 + 0.45 * Math.sin(p.styleRankUp * 26);
+      ctx.fillStyle = rcol;
+      ctx.globalAlpha = fl; ctx.fillRect(rx - 34, ry - 2, 38, 36); ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(8,13,26,0.82)'; ctx.fillRect(rx - 32, ry, 34, 32);
+    }
+    ctx.fillStyle = rcol;
+    ctx.fillRect(rx - 32, ry + 30, 34, 2);
+    drawText(ctx, 'STYLE', rx - 15, ry + 2, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
+    drawText(ctx, cur.name, rx - 15, ry + 11, { size: 2, color: rcol, shadow: PAL.ink0, align: 'center' });
+    // Progress bar to the next rank, right-aligned under the block.
+    const bw2 = 86, bx0 = rx - 2 - bw2, by0 = ry + 37;
+    ctx.fillStyle = 'rgba(8,13,26,0.75)';
+    ctx.fillRect(bx0 - 1, by0 - 1, bw2 + 2, 5);
+    ctx.fillStyle = PAL.night3; ctx.fillRect(bx0, by0, bw2, 3);
+    const frac = next ? clamp((score - cur.min) / (next.min - cur.min), 0, 1) : 1;
+    ctx.fillStyle = rcol; ctx.fillRect(bx0, by0, Math.round(bw2 * frac), 3);
+    if (!next) {
+      const fl = 0.65 + 0.35 * Math.sin(game.clock * 9);
+      ctx.fillStyle = `rgba(255,248,236,${fl})`;
+      ctx.fillRect(bx0 + bw2 - 3, by0 - 1, 3, 5);
+    }
   }
 
   // Skills bottom-right
@@ -1396,7 +1494,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v4.6  ·  TEMPO', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v5.0  ·  STYLE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }
@@ -1455,6 +1553,7 @@ function drawPlay(ctx, game) {
 
   // Floor layer
   drawTelegraphs(ctx, game);
+  drawFx(ctx, game, 'floor');
   drawZones(ctx, game);
   drawRings(ctx, game);
   if (game.boss && game.boss.phase === 1 && game.boss.bossId === 'mirror_thief' && !game.boss.dead) {
@@ -1489,6 +1588,7 @@ function drawPlay(ctx, game) {
   drawSlashes(ctx, game);
   drawProjectiles(ctx, game);
   drawParticles(ctx, game);
+  drawFx(ctx, game, 'over');
 
   // Floating damage / status text
   for (const t of game.texts) {

@@ -232,3 +232,16 @@ export const ENDING = {
   title: 'THE MOON REMEMBERS',
   lines: ['THE MIRROR IS WHOLE.', 'THE SKY IS QUIET. FOR NOW.'],
 };
+
+
+// ---------------------------------------------------------------------------
+// 5.0 Style meter: skill expression ranks (D -> S). Score climbs on hits,
+// parries, perfect dodges and kills; decays when you idle, breaks on damage.
+// ---------------------------------------------------------------------------
+export const STYLE_RANKS = [
+  { min: 0, name: 'D', word: 'DRAW', color: '#7ba3bf' },
+  { min: 60, name: 'C', word: 'CLEAN', color: '#b4d3e6' },
+  { min: 180, name: 'B', word: 'BRUTAL', color: '#7fe0b8' },
+  { min: 360, name: 'A', word: 'ARTFUL', color: '#f6c453' },
+  { min: 600, name: 'S', word: 'SAKURA', color: '#ffe3ea' },
+];

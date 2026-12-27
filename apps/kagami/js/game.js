@@ -5,7 +5,7 @@ import {
   W, H, PAL, clamp, lerp, damp, dist, rng32, TAU, angleDiff, loadSave, writeSave, clearSave,
 } from './core.js';
 import { FLOOR } from './art.js';
-import { REGIONS, TOTAL_STAGES, stageInfo, ENEMIES, BOSSES, SKILLS, DIALOGUE } from './content.js';
+import { REGIONS, TOTAL_STAGES, stageInfo, ENEMIES, BOSSES, SKILLS, DIALOGUE, STYLE_RANKS } from './content.js';
 
 const MOVE_SPEED = 216;
 const ACCEL = 3000;
@@ -17,6 +17,9 @@ const MAX_HP = 8;
 const PARRY_TOTAL = 0.3;
 const PARRY_WIN = [0.03, 0.17];
 const FLIP_CD = 1.05;
+const STYLE_DECAY_AFTER = 2.4;
+const STYLE_DECAY_RATE = 34;
+function styleRankIdx(score) { let idx = 0; for (let i = 0; i < STYLE_RANKS.length; i++) if (score >= STYLE_RANKS[i].min) idx = i; return idx; }
 
 // Player attack frames in seconds.
 const LIGHT = [
@@ -52,7 +55,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     stageIntro: 0, stageTime: 0, introKind: 'arena',
     progress: newProgress(), save: null,
     player: null, enemies: [], boss: null,
-    projectiles: [], telegraphs: [], zones: [], rings: [], timers: [], particles: [], texts: [], slashes: [], afterimages: [],
+    projectiles: [], telegraphs: [], zones: [], rings: [], timers: [], particles: [], texts: [], slashes: [], afterimages: [], fx: [],
     draft: null, draftCursor: 0, dialogue: null, endingT: 0,
     waveIndex: 0, waveDelay: 0, waves: [], clearedT: 0, awaitingClear: false, deathOverlayT: 0,
     tutorialT: 0, hintUsed: {},
@@ -120,6 +123,31 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
   function kickZoom(v) { game.zoom = Math.max(game.zoom || 0, v); }
 
+  function addStyle(p, amount) {
+    if (!p || p.dead || amount <= 0) return;
+    const before = styleRankIdx(p.style || 0);
+    p.style = Math.min(999, (p.style || 0) + amount);
+    p.styleT = 0;
+    const after = styleRankIdx(p.style);
+    if (after > before) {
+      const r = STYLE_RANKS[after];
+      p.styleRankUp = 0.9;
+      addText(p.x, p.y - 98, `${r.name} · ${r.word}`, r.color, after >= 3 ? 2 : 1);
+      ringFx(p.x, p.y - 24, 10, 44 + after * 10, r.color, 0.32, 3, 0.8);
+      kickZoom(0.018 + after * 0.005);
+      p.bloom = Math.min(100, p.bloom + 3 * after);
+      if (after >= 4) {
+        burst(p.x, p.y - 26, { n: 18, kind: 'petal', cols: [PAL.petal4, PAL.amber4, PAL.paper], speed: 260, dur: 0.6, vz: 90 });
+        spawnFx('petalStorm', { x: p.x, y: p.y - 2, dur: 0.36, scale: 0.55 });
+      }
+    }
+  }
+
+  function breakStyle(p) {
+    if (!p) return;
+    if ((p.style || 0) > 0) { p.style = Math.round(p.style * 0.4); p.styleT = 0; p.styleRankUp = 0; }
+  }
+
   function hitFlashStar(x, y, heavy = false, crit = false, color = PAL.petal3) {
     game.slashes.push({
       kind: 'hit', x, y, t: 0,
@@ -175,6 +203,30 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.slashes.push({ x, y, ax, ay, range, arc, color, c2, t: 0, dur, thick, flip: ax < 0 });
   }
 
+  function spawnFx(name, o = {}) {
+    const f = {
+      name, x: o.x ?? 0, y: o.y ?? 0, t: 0, dur: o.dur ?? 0.5,
+      fps: o.fps || 0, loop: o.loop ?? false, rot: o.rot ?? 0, spin: o.spin ?? 0,
+      scale: o.scale ?? 1, sx: o.sx ?? 1, sy: o.sy ?? 1, alpha: o.alpha ?? 1,
+      additive: o.additive ?? false, layer: o.layer || 'over',
+      vx: o.vx ?? 0, vy: o.vy ?? 0, color: o.color || null,
+      x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, ease: o.ease || 'out',
+    };
+    game.fx.push(f);
+    return f;
+  }
+
+  function updateFx(dt) {
+    for (let i = game.fx.length - 1; i >= 0; i--) {
+      const f = game.fx[i];
+      f.t += dt;
+      if (f.vx) f.x += f.vx * dt;
+      if (f.vy) f.y += f.vy * dt;
+      if (f.spin) f.rot += f.spin * dt;
+      if (f.t >= f.dur) game.fx.splice(i, 1);
+    }
+  }
+
   function spawnParticlesOverTarget(t, type) {
     burst(t.x, t.y - 28, {
       n: type === 'heavy' ? 12 : 6, kind: type === 'heavy' ? 'petal' : 'spark',
@@ -193,7 +245,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.bgId = 'title';
     game.player = null; game.enemies = []; game.boss = null;
     game.projectiles = []; game.telegraphs = []; game.zones = []; game.rings = []; game.ringsV = [];
-    game.timers = []; game.particles = []; game.texts = []; game.slashes = []; game.afterimages = [];
+    game.timers = []; game.particles = []; game.texts = []; game.slashes = []; game.afterimages = []; game.fx = [];
     game.dialogue = null; game.draft = null; game.titleCursor = 0;
     game.save = normalizeProgress(loadSave());
     game.progress = game.save ? { ...game.save } : newProgress();
@@ -257,7 +309,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.hitstop = 0; game.slowmo = 0; game.shake = 0; game.flash = 0; game.zoom = 0;
     game.enemies = []; game.boss = null; game.projectiles = []; game.telegraphs = []; game.zones = [];
     game.rings = []; game.ringsV = []; game.timers = []; game.particles = []; game.texts = []; game.slashes = [];
-    game.afterimages = []; game.draft = null; game.dialogue = null;
+    game.afterimages = []; game.fx = []; game.draft = null; game.dialogue = null;
     game.waveIndex = 0; game.waveDelay = 0.55; game.waves = info.kind === 'arena' ? info.region.waves : [];
     game.tutorialT = index === 0 ? 12 : 0;
     game.bloomT = 0;
@@ -323,6 +375,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       bloom: 0, bloomT: 0, shield: 0, shieldT: 0, heartCd: 0, foxfireT: 0, riposteT: 0,
       cds: {}, dead: false, deadT: 0, afterT: 0, dodgeFx: false,
       castT: 0, castFx: null,
+      style: 0, styleT: 0, styleRankUp: 0,
     };
     return p;
   }
@@ -366,6 +419,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     particle('puff', p.x, p.y, { kind: 'puff', col: PAL.steel2, size: 6, dur: 0.3, vz: 10, z: 2, vx: -p.dashDirX * 20, vy: -p.dashDirY * 10 });
     if (p.foxfireT > 0) {
       // Foxfire Step: ignite a short trail along the dash.
+      spawnFx('foxfireBurst', { x: p.x, y: p.y - 4, dur: 0.3, sy: 0.8, scale: 0.7 });
       later(0.02, () => addZone({ x: p.x, y: p.y, r: 24, dmg: 5 + 2 * skillLvl('foxfire-step'), team: 'player', dur: 2.6, tick: 0.45, kind: 'foxfire' }));
     }
     return true;
@@ -485,65 +539,89 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const ax = p.aimX, ay = p.aimY;
     const px = p.x, py = p.y;
     game.audio.sfx('skill');
-    game.flash = 0.08; game.flashCol = def.color;
+    game.flash = Math.max(game.flash, 0.1); game.flashCol = def.color;
+    kickZoom(0.022);
+    spawnFx('castRing', { x: px, y: py + 1, dur: 0.34, scale: 1 + 0.08 * (lvl - 1), layer: 'floor' });
 
     switch (id) {
       case 'petal-storm': {
+        spawnFx('petalStorm', { x: px, y: py - 2, dur: 0.5, scale: 1 + 0.08 * (lvl - 1) });
         ringFx(px, py, 20, 108, PAL.petal3, 0.32, 4, 0.62);
-        ringFx(px, py, 10, 78, PAL.petal4, 0.24, 2, 0.62);
-        burst(px, py - 18, { n: 26, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.petal2, PAL.petal1], speed: 280, dur: 0.6, vz: 60 });
-        areaHit(px, py, 106, 24 * mul, { poise: 2, kb: 220, skill: true, heavy: true });
+        burst(px, py - 18, { n: 36, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.petal2, PAL.petal1], speed: 320, dur: 0.8, vz: 90 });
+        areaHit(px, py, 106 + (lvl - 1) * 6, 24 * mul, { poise: 2, kb: 220, skill: true, heavy: true });
+        kickZoom(0.035);
         break;
       }
       case 'chain-draw': {
-        const len = 218;
+        const len = 210 + 14 * (lvl - 1);
         const ex = px + ax * len, ey = py + ay * len;
-        game.slashes.push({ kind: 'line', x: px, y: py - 24, x2: ex, y2: ey - 24, color: PAL.steel3, c2: PAL.fox3, t: 0, dur: 0.22, thick: 3 });
+        spawnFx('chainBeam', { x1: px, y1: py - 16, x2: ex, y2: ey - 16, dur: 0.4, color: def.color });
+        burst(px + ax * 20, py + ay * 12 - 18, { n: 6, kind: 'spark', cols: [PAL.fox3, PAL.steel3], speed: 130, dur: 0.25 });
         for (const t of targets()) {
           const proj = pointSeg(t.x, t.y, px, py, ex, ey);
-          if (proj.d < 34 + t.r) {
+          if (proj.d < (34 + (lvl - 1) * 4) + t.r) {
             dealHit(t, 18 * mul, { poise: 1, kb: 0, skill: true, bloom: 6, noKnock: true });
             if (!t.dead) {
-              // Reel toward the keeper.
               const dx = px - t.x, dy = py - t.y;
               const d = Math.hypot(dx, dy) || 1;
-              const want = Math.min(d, 60);
+              const want = Math.min(d, 70 + (lvl - 1) * 10);
               if (!t.isBoss) { t.x = px + (dx / d) * want * -1; t.y = py + (dy / d) * want * -1; clampFloor(t); }
-              t.kx = (dx / d) * 160; t.ky = (dy / d) * 160;
-              burst(t.x, t.y - 24, { n: 6, kind: 'spark', cols: [PAL.fox3, PAL.steel3], speed: 120, dur: 0.35 });
+              t.kx = (dx / d) * 175; t.ky = (dy / d) * 175;
+              burst(t.x, t.y - 24, { n: 8, kind: 'spark', cols: [PAL.fox3, PAL.steel3, PAL.paper], speed: 150, dur: 0.35 });
+              spawnFx('mirrorBurst', { x: t.x, y: t.y - 22, dur: 0.24, scale: 0.42 });
             }
           }
         }
+        kickZoom(0.028);
         break;
       }
       case 'mirror-image': {
-        const len = 200;
+        const len = 200 + 12 * (lvl - 1);
         const ex = px + ax * len, ey = py + ay * len;
-        game.afterimages.push({ spr: p.form === 'ink' ? 'hina_ink_run' : 'hina_sakura_run', x: px, y: py, t: 0, dur: 0.35, col: PAL.steel3, flip: playerFlipX(p) });
+        spawnFx('mirrorDash', { x1: px, y1: py, x2: ex, y2: ey, dur: 0.32 });
         later(0.08, () => {
+          const rot = Math.atan2(ay * 0.8, ax);
+          spawnFx('mirrorCut', { x: px + ax * len * 0.82, y: py + ay * len * 0.82 - 24, rot, dur: 0.26 });
+          spawnFx('mirrorBurst', { x: px + ax * len * 0.58, y: py + ay * len * 0.58 - 22, dur: 0.34 });
+          if (lvl >= 2) spawnFx('mirrorCut', { x: px + ax * len * 0.55, y: py + ay * len * 0.55 - 20, rot: rot + 2.2, dur: 0.26, sy: -1 });
           game.slashes.push({ kind: 'line', x: px, y: py - 26, x2: ex, y2: ey - 26, color: PAL.steel4, c2: PAL.fox3, t: 0, dur: 0.25, thick: 5 });
           for (const t of targets()) {
             const proj = pointSeg(t.x, t.y, px, py, ex, ey);
             if (proj.d < 30 + t.r) dealHit(t, 30 * mul, { poise: 2, kb: 180, skill: true, bloom: 7 });
           }
-          burst(ex, ey - 22, { n: 12, kind: 'petal', cols: [PAL.fox3, PAL.steel4, PAL.petal3], speed: 190, dur: 0.45 });
+          burst(ex, ey - 22, { n: 14, kind: 'petal', cols: [PAL.fox3, PAL.steel4, PAL.petal3], speed: 200, dur: 0.45 });
         });
         p.inv = Math.max(p.inv, 0.16);
+        kickZoom(0.035);
         break;
       }
       case 'glass-bell': {
-        addZone({ x: px, y: py, r: 108, dmg: 12 * mul, team: 'player', dur: 0.34, tick: 9, kind: 'bell', stun: 1.5, oneShot: true, onDone: () => { game.audio.sfx('bell'); ringFx(px, py, 30, 112, PAL.amber3, 0.4, 4, 0.62); } });
+        const rr = 108 + (lvl - 1) * 5;
+        spawnFx('glassBell', { x: px, y: py - 2, dur: 0.42, sy: 0.72, scale: 1 + (lvl - 1) * 0.04 });
+        addZone({
+          x: px, y: py, r: rr, dmg: 12 * mul, team: 'player', dur: 0.38, tick: 9, kind: 'bell', stun: 1.5 + (lvl - 1) * 0.15, oneShot: true,
+          onDone: () => {
+            game.audio.sfx('bell');
+            spawnFx('glassShatter', { x: px, y: py - 4, dur: 0.55, sy: 0.72 });
+            burst(px, py - 10, { n: 18, kind: 'spark', cols: [PAL.amber4, PAL.paper, PAL.amber3], speed: 240, dur: 0.5, vz: 80 });
+            kickZoom(0.04);
+          },
+        });
         break;
       }
       case 'foxfire-step': {
         p.foxfireT = 4 + (lvl >= 3 ? 1 : 0);
+        spawnFx('foxfireBurst', { x: px, y: py - 4, dur: 0.36, sy: 0.8 });
         ringFx(px, py, 16, 64, PAL.fox3, 0.3, 3, 0.62);
-        burst(px, py - 20, { n: 8, kind: 'ember', cols: [PAL.fox3, PAL.fox4, PAL.amber3], speed: 120, dur: 0.5 });
+        burst(px, py - 20, { n: 12, kind: 'ember', cols: [PAL.fox3, PAL.fox4, PAL.amber3], speed: 150, dur: 0.55 });
+        kickZoom(0.02);
         break;
       }
       case 'ink-tide': {
-        spawnProj({ x: px + ax * 26, y: py + ay * 26 - 8, vx: ax * 380, vy: ay * 380, r: 28, dmg: 22 * mul, team: 'player', kind: 'tide', pierce: 99, life: 0.72, slowT: 1.6, skill: true });
+        spawnProj({ x: px + ax * 26, y: py + ay * 26 - 8, vx: ax * 380, vy: ay * 380, r: 28 + (lvl - 1) * 3, dmg: 22 * mul, team: 'player', kind: 'tide', pierce: 99, life: 0.72, slowT: 1.6, skill: true });
+        burst(px + ax * 24, py + ay * 18 - 18, { n: 12, kind: 'ink', cols: [PAL.ink1, PAL.steel1, PAL.fox3], speed: 190, dur: 0.38, vx: ax * 80, vy: ay * 60 });
         game.audio.sfx('dash');
+        kickZoom(0.03);
         break;
       }
       case 'plum-rain': {
@@ -554,19 +632,29 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         picks.forEach((t, i) => {
           const tx = clamp(t.x, FLOOR.x0, FLOOR.x1), ty = clamp(t.y, FLOOR.y0, FLOOR.y1);
           later(0.06 * i, () => {
-            addTelegraph({ shape: 'circle', x: tx, y: ty, r: 38, dur: 0.5, style: 'petal', onFire: () => {
-              areaHit(tx, ty, 40, 14 * mul, { poise: 1, kb: 60, skill: true, bloom: 4 });
-              burst(tx, ty - 10, { n: 8, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.petal2], speed: 130, dur: 0.5, vz: 40 });
-            } });
+            spawnFx('plumMark', { x: tx, y: ty - 1, dur: 0.56, loop: true, sy: 0.9 });
+            spawnFx('plumBolt', { x: tx, y: ty - 64, vy: 112, dur: 0.57, loop: true, fps: 24 });
+            addTelegraph({
+              shape: 'circle', x: tx, y: ty, r: 38, dur: 0.5, style: 'petal',
+              onFire: () => {
+                spawnFx('plumBurst', { x: tx, y: ty - 12, dur: 0.42, scale: 1 + 0.06 * (lvl - 1) });
+                areaHit(tx, ty, 40 + (lvl - 1) * 3, 14 * mul, { poise: 1, kb: 60, skill: true, bloom: 4 });
+                burst(tx, ty - 10, { n: 14, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.petal2], speed: 170, dur: 0.65, vz: 60 });
+                ringFx(tx, ty, 8, 44, PAL.petal3, 0.3, 2, 0.62);
+              },
+            });
           });
         });
         break;
       }
       case 'sakura-guard': {
         p.shield = 2 + (lvl - 1);
-        p.shieldT = 7;
+        p.shieldT = 7 + (lvl - 1);
+        spawnFx('petalStorm', { x: px, y: py - 4, dur: 0.3, scale: 0.55 });
         ringFx(px, py - 20, 14, 52, PAL.petal3, 0.4, 3, 0.8);
+        burst(px, py - 20, { n: 16, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.paper], speed: 150, dur: 0.5, vz: 50 });
         p.inv = Math.max(p.inv, 0.2);
+        kickZoom(0.025);
         game.audio.sfx('heal');
         break;
       }
@@ -711,6 +799,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       game.flash = Math.max(game.flash, opts.crit ? 0.2 : 0.1); game.flashCol = PAL.amber4;
     }
 
+    addStyle(game.player, opts.skill ? 7 : heavy ? 7 : 4);
+    if (opts.crit) addStyle(game.player, 6);
     if (e.hp <= 0) killEnemy(e, dirX, dirY, heavy);
     return 'hit';
   }
@@ -723,6 +813,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     e.kx = (e.kx || 0) + dirX * (heavy ? 260 : 170); e.ky = (e.ky || 0) + dirY * (heavy ? 130 : 80);
     const p = game.player;
     p.bloom = Math.min(100, p.bloom + 7);
+    addStyle(p, 12 + (heavy ? 5 : 0));
     game.slowmo = Math.max(game.slowmo, 0.19);
     game.hitstop = Math.max(game.hitstop, 0.06);
     kickZoom(heavy ? 0.048 : 0.026);
@@ -759,6 +850,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         p.dodgeFx = true;
         game.slowmo = Math.max(game.slowmo, 0.06);
         p.bloom = Math.min(100, p.bloom + 4);
+        addStyle(p, 10);
         addText(p.x, p.y - 70, 'DODGE', PAL.steel4, 1);
         burst(p.x, p.y - 26, { n: 8, kind: 'petal', cols: [PAL.petal3, PAL.steel4, PAL.paper], speed: 150, dur: 0.3 });
         slashFx(p.x, p.y, p.aimX, p.aimY, 36, 1.3, PAL.steel4, PAL.paper, 0.16, 2);
@@ -777,8 +869,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       p.inv = Math.max(p.inv, 0.35);
       game.audio.sfx('block');
       ringFx(p.x, p.y - 20, 22, 56, PAL.petal3, 0.28, 3, 0.8);
+      spawnFx('guardBreak', { x: p.x, y: p.y - 28, dur: 0.36 });
       burst(p.x, p.y - 24, { n: 10, kind: 'petal', cols: [PAL.petal3, PAL.petal4], speed: 190, dur: 0.4 });
       addText(p.x, p.y - 72, 'GUARDED', PAL.petal3, 1);
+      addStyle(p, 4);
       return 'shield';
     }
 
@@ -797,6 +891,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.audio.sfx('hurt');
     burst(p.x, p.y - 28, { n: 12, kind: 'petal', cols: [PAL.petal2, PAL.petal1, PAL.verm3, PAL.petal3], speed: 220, dur: 0.55, vz: 70 });
     addText(p.x, p.y - 70, '-' + dmg, PAL.verm4, 2);
+    breakStyle(p);
     p.bloom = Math.max(0, p.bloom - 18);
     if (p.hp <= 0) killPlayer();
     return 'hit';
@@ -805,6 +900,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function parrySuccess(p, sx, sy, opts) {
     p.parrySuccessT = 0.2;
     p.riposteT = 0.85;
+    addStyle(p, 16);
     p.bloom = Math.min(100, p.bloom + 22 + 8 * skillLvl('mirror-heart'));
     p.inv = Math.max(p.inv, 0.22);
     game.hitstop = Math.max(game.hitstop, 0.08);
@@ -1471,6 +1567,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
     b.hp -= dmg;
     b.hitFlash = 0.12;
+    addStyle(p, opts.skill ? 6 : opts.heavy ? 6 : 3);
+    if (opts.crit) addStyle(p, 6);
     b.markT = opts.mark ? 1.6 : Math.max(b.markT || 0, 0.15);
     const kb = opts.kb ?? 80;
     b.kx += (opts.dirX ?? 0) * kb * (b.bossId === 'ink_crane' ? 0.9 : 0.22);
@@ -1547,6 +1645,17 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       pr.t += dt;
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
+      // Comet trail / ink droplets behind every projectile.
+      pr.trailT = (pr.trailT ?? 0) - dt;
+      if (pr.trailT <= 0) {
+        pr.trailT = 0.04;
+        const l = Math.hypot(pr.vx, pr.vy) || 1;
+        const bx = pr.x - (pr.vx / l) * 12, by = pr.y - 8 - (pr.vy / l) * 8;
+        if (pr.kind === 'ember') particle('spark', bx + (game.rand() - 0.5) * 6, by + (game.rand() - 0.5) * 6, { vx: -pr.vx * 0.08 + (game.rand() - 0.5) * 25, vy: -pr.vy * 0.08 - 10, dur: 0.28, size: 2, col: game.rand() > 0.5 ? PAL.amber3 : PAL.verm3, col2: PAL.amber4, drag: 2.2 });
+        else if (pr.kind === 'ink' || pr.kind === 'wave' || pr.kind === 'tide') particle('ink', bx + (game.rand() - 0.5) * 8, by + (game.rand() - 0.5) * 8, { vx: -pr.vx * 0.06 + (game.rand() - 0.5) * 20, vy: -pr.vy * 0.06 + 12, dur: 0.34, size: pr.kind === 'tide' ? 3 : 2, col: game.rand() > 0.35 ? PAL.steel1 : PAL.fox3, col2: PAL.fox4, drag: 2.0, z: 4 });
+        else if (pr.kind === 'feather') particle('petal', bx, by, { vx: -pr.vx * 0.05 + (game.rand() - 0.5) * 18, vy: -8, dur: 0.32, size: 2, col: game.rand() > 0.5 ? PAL.steel3 : PAL.ink1, col2: PAL.paper, drag: 2.4, spin: 4 });
+        else particle('petal', bx, by, { vx: -pr.vx * 0.05 + (game.rand() - 0.5) * 22, vy: -8, dur: 0.34, size: 2, col: pr.color === PAL.fox3 ? PAL.fox3 : PAL.petal3, col2: PAL.paper, drag: 2.2, spin: 5 });
+      }
       if (pr.kind === 'feather' || pr.kind === 'blade') pr.vy += 0; // flies flat across the floor
       if (pr.t > pr.life || pr.x < -30 || pr.x > W + 30 || pr.y < 130 || pr.y > H + 30) {
         game.projectiles.splice(i, 1); continue;
@@ -1736,6 +1845,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (p.foxfireT > 0) p.foxfireT -= dt;
     if (p.bloomT > 0) p.bloomT -= dt;
     if (p.comboT > 0) { p.comboT -= dt; if (p.comboT <= 0) p.combo = 0; }
+    if (p.styleRankUp > 0) p.styleRankUp = Math.max(0, p.styleRankUp - dt);
+    if (p.styleT !== undefined) p.styleT += dt;
+    if ((p.style || 0) > 0 && p.styleT > STYLE_DECAY_AFTER) p.style = Math.max(0, p.style - STYLE_DECAY_RATE * dt);
     for (const id of Object.keys(p.cds)) if (p.cds[id] > 0) p.cds[id] = Math.max(0, p.cds[id] - dt);
 
     // Dash charges recharge.
@@ -2261,6 +2373,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     updateZones(dt);
     updateRings(dt);
     updateParticles(dt);
+    updateFx(dt);
     updateTexts(dt);
 
     // Cleanup dead enemies (keep them for the death animation).
@@ -2315,7 +2428,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     startDialogue, finishDialogue,
     debug: {
       spawnEnemy, spawnBoss, startStage, castSkill, damageBoss, damageEnemy, killEnemy, dealHit, spawnProj, addZone, addTelegraph,
-      SKILL_IDS, newProgress, skillLvl, hasSkill, maxHpOf,
+      SKILL_IDS, newProgress, skillLvl, hasSkill, maxHpOf, styleRankIdx,
     },
   });
 

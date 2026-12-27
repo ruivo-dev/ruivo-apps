@@ -3,6 +3,41 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 5.0.0 — Style (2026-12-27)
+
+- **VFX sprite sheets**: new `apps/kagami/js/vfx-art.js` bakes 23 anchored
+  multi-frame pixel strips (no network assets): projectiles `ember`, `ink`,
+  `wave`, `feather`, `blade`, `bladeInk`, `tide`; skill/impact sheets
+  `castRing`, `petalStorm`, `glassBell`, `glassShatter`, `chainLink`,
+  `hookHead`, `mirrorCut`, `mirrorBurst`, `foxfirePool`, `foxfireBurst`,
+  `plumMark`, `plumBolt`, `plumBurst`, `inkPool`, `petalGuard`, `guardBreak`.
+  Projectiles are no longer rectangles: they use animated sheets with a 1 px
+  ink rim, hot-core/cool-rim ramps and comet-trail particles.
+- **FX queue + renderer**: `game.fx` with `spawnFx` / `updateFx`, `drawFx` /
+  `vfxDraw` floor/over layers; multi-part sequences for Chain Draw (link chain
+  + animated hook, reel) and Mirror Image (3 cooling attack-pose ghosts +
+  ripple + mirrored cut arcs).
+- **All 8 active skills rebuilt as sequences**: Petal Storm spiral-petal nova;
+  Chain Draw chain+hook+reel; Mirror Image ghost dash + double cut; Glass Bell
+  mandala then shatter burst/stun; Foxfire Step burst + animated trail pools;
+  Ink Tide wave projectile + ink burst; Plum Rain ground sigils + falling
+  bolts + five-petal bursts; Sakura Guard orbiting ward + guard-break FX.
+  Skill hits/guards/kills keep the existing zoom, hitstop and flash.
+- **Style rank meter** (`STYLE_RANKS`): D → C (60, CLEAN) → B (180, BRUTAL) →
+  A (360, ARTFUL) → S (600, SAKURA). Gains on hits, heavies/skills, crits,
+  guards, perfect dodges, parries and kills; decays after 2.4 s idle; taking a
+  hit cuts score to 40%. Rank-up fires ring + zoom + callout + bloom bonus
+  (+ petal storm at S). Top-right HUD box shows rank letter + progress bar.
+- **New game-dev skills installed** under `.opencode/skills/`: 2MeterScale
+  pixel-motion family (9 animation skills, MIT) and our `pixel-vfx-craft`
+  distillation of spritefx/pixelfx craft rules.
+- Title footer `v5.0 · STYLE`; `ART_VERSION` 50; saves (`kagami_v4_save`),
+  controls and story budget unchanged.
+- QA **43/43**, 0 console errors (VFX sheet coverage, all 8 skill FX
+  sequences, projectile trails, style climb/break). Before/after stills and a
+  focused skill/VFX reel in `qa-shots/`; docs `redesign-5.0.md`, architecture,
+  combat animation standard, backlog KG-064.
+
 ## KAGAMI 4.6.0 — Tempo (2026-12-27)
 
 - Combat feel pass: snappier frame data (light1 .18s, light2 .19s, light3 .29s,

@@ -49,7 +49,7 @@ const BOSS_ART = {
   ink_crane: { fly: './assets/boss-crane-fly.png', dive: './assets/boss-crane-dive.png' },
 };
 const KIKU_ART = './assets/kiku-portrait.png';
-const ART_VERSION = '46';
+const ART_VERSION = '50';
 
 function loadImage(src) {
   return new Promise((resolve) => {

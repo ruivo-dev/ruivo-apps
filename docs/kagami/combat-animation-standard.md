@@ -88,3 +88,23 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   wind-ups 3 frames, strikes 2 frames.
 - No executable assertions covered frame counts, contact-tick sync or blade
   arc continuity.
+
+## 5.0 Style pass
+
+- **Every projectile is an animated sheet**, not geometry: `ember` 10f, `ink`
+  12f, `wave` 8f, `feather` 12f, `blade`/`bladeInk` 10f, `tide` 12f, each with
+  1 px ink rim on the solid body and comet-trail particles every 0.04 s.
+- **Every active skill is a timed sequence** (cast ring → signature sheet(s) →
+  impact/aftermath), not one instant ring. Skill hits still zoom/hitstop;
+  Chain Draw and Glass Bell defer their latch/shatter 0.08–0.3 s so the cast
+  reads before the payoff.
+- **Style rank** gives the player a visible performance curve: hits, parries
+  (+16), dodges (+10), guards and kills climb D→S; 2.4 s idle decays; damage
+  cuts score to 40%. Rank-up has a ring, callout, zoom and bloom reward; S
+  adds a petal storm.
+- **VFX craft** (see `.opencode/skills/pixel-vfx-craft`): flash first, hot
+  core/cool rim, erosion not alpha fade, projectiles outlined, effects read at
+  1× on dark/mid/light ground, spark stays off the body silhouette.
+- QA contracts (43/43): 23 sheet minimum frame counts; all 8 skill FX
+  sequences appear; projectiles leave trail particles; style climbs past C
+  with `CLEAN` callout and breaks on damage; fresh stage resets style to 0.

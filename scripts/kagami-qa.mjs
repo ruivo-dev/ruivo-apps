@@ -321,6 +321,93 @@ try {
   assert('enemy wind-ups and strikes are multi-frame', enemyOk, JSON.stringify(Object.fromEntries(['chochin', 'kasa', 'sumi', 'koi', 'oni'].map((k) => [k, { windup: ec[k].windup, strike: ec[k].strike }]))));
   assert('boss wind-up/dive strips expanded', ec.bell_widow.windup >= 7 && ec.bell_widow_rage.windup >= 7 && ec.ink_crane.fly >= 8 && ec.ink_crane.dive >= 6 && ec.ink_crane_rage.dive >= 6, JSON.stringify({ widowWindup: ec.bell_widow.windup, widowRageWindup: ec.bell_widow_rage.windup, widowStrike: ec.bell_widow.strike, craneFly: ec.ink_crane.fly, craneDive: ec.ink_crane.dive, craneRageDive: ec.ink_crane_rage.dive }));
 
+  // 3d. 5.0 VFX sheets + Style meter contracts
+  const vfx = await E(async () => {
+    const m = await import('./js/vfx-art.js?qa=50');
+    const needs = { ember: 8, ink: 8, wave: 6, feather: 8, blade: 8, bladeInk: 8, tide: 10, petalStorm: 12, castRing: 8, glassBell: 12, glassShatter: 10, chainLink: 4, hookHead: 6, mirrorCut: 6, mirrorBurst: 8, foxfirePool: 10, foxfireBurst: 6, plumMark: 8, plumBolt: 6, plumBurst: 8, inkPool: 10, petalGuard: 8, guardBreak: 8 };
+    const counts = {};
+    for (const [k, min] of Object.entries(needs)) counts[k] = m.getVfx(k) ? m.getVfx(k).frames.length : 0;
+    const ok = Object.entries(needs).every(([k, min]) => counts[k] >= min);
+    return { ok, sheets: m.VFX_NAMES.length, counts };
+  });
+  assert('vfx sprite sheets cover every projectile and skill burst', vfx.ok && vfx.sheets >= 23, JSON.stringify({ ok: vfx.ok, sheets: vfx.sheets }));
+
+  const casts = await E(() => {
+    const g = __game.game;
+    const skills = ['petal-storm', 'chain-draw', 'mirror-image', 'glass-bell', 'foxfire-step', 'ink-tide', 'plum-rain', 'sakura-guard'];
+    const expect = {
+      'petal-storm': ['castRing', 'petalStorm'],
+      'chain-draw': ['castRing', 'chainBeam'],
+      'mirror-image': ['castRing', 'mirrorDash', 'mirrorCut', 'mirrorBurst'],
+      'glass-bell': ['castRing', 'glassBell', 'glassShatter'],
+      'foxfire-step': ['castRing', 'foxfireBurst'],
+      'ink-tide': ['castRing', 'proj:tide'],
+      'plum-rain': ['castRing', 'plumMark', 'plumBolt', 'plumBurst'],
+      'sakura-guard': ['castRing', 'petalStorm'],
+    };
+    const seen = {};
+    for (const id of skills) {
+      __game.startStage(0); __step(2);
+      g.waves = []; g.enemies.length = 0; g.telegraphs.length = 0; g.zones.length = 0; g.fx.length = 0; g.timers.length = 0; g.projectiles.length = 0; g.waves = [];
+      g.progress.skills = [id, 'petal-storm', 'chain-draw'];
+      const p = g.player; p.x = 280; p.y = 300; p.state = 'idle'; p.stateT = 0; p.cds = {}; p.aimX = 1; p.aimY = 0; p.buf = {}; p.inv = 99;
+      const names = new Set();
+      __game.debug.castSkill(p, id, 0);
+      for (let i = 0; i < 95; i++) {
+        __step(1);
+        for (const f of g.fx) names.add(f.name);
+        for (const pr of g.projectiles) names.add('proj:' + pr.kind);
+        if (i === 12 && id === 'sakura-guard') names.add(p.shield > 0 ? 'shield' : 'noshield');
+      }
+      seen[id] = [...names];
+    }
+    const missing = {};
+    for (const [id, need] of Object.entries(expect)) {
+      const miss = need.filter((n) => !seen[id].includes(n));
+      if (miss.length) missing[id] = miss;
+    }
+    if (!seen['sakura-guard'].includes('shield')) missing['sakura-guard'] = (missing['sakura-guard'] || []).concat(['shield']);
+    return { missing, seen };
+  });
+  assert('all 8 active skills spawn their multi-frame VFX sequences', Object.keys(casts.missing).length === 0, JSON.stringify(casts.missing));
+
+  const proj = await E(() => {
+    const g = __game.game;
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.fx.length = 0; g.particles.length = 0; g.projectiles.length = 0; g.telegraphs.length = 0;
+    const p = g.player; p.x = 120; p.y = 300; p.inv = 99;
+    const kinds = [['ember', 12], ['ink', 12], ['wave', 14], ['feather', 10], ['blade', 10], ['tide', 22]];
+    for (let i = 0; i < kinds.length; i++) {
+      __game.debug.spawnProj({ x: 200, y: 230 + i * 22, vx: 180, vy: 0, r: kinds[i][1], dmg: 1, team: 'enemy', kind: kinds[i][0], color: null, life: 3 });
+    }
+    __step(24);
+    return { particles: g.particles.length, kinds: g.projectiles.map((x) => x.kind).sort() };
+  });
+  assert('projectiles leave comet trails while travelling', proj.particles > 0 && proj.kinds.length === 6 && proj.kinds.includes('tide'), JSON.stringify(proj));
+
+  const style = await E(() => {
+    const g = __game.game;
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.texts.length = 0; g.slashes.length = 0; g.zoom = 0;
+    const p = g.player; p.x = 300; p.y = 306; p.style = 57; p.styleT = 0; p.styleRankUp = 0; p.inv = 99;
+    const e = __game.debug.spawnEnemy('oni', 360, 306); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 999; e.maxHp = 999; e.poise = 999; e.maxPoise = 999;
+    __game.debug.dealHit(e, 5, { poise: 0, kb: 0 });
+    __step(2);
+    const afterHit = { style: p.style, rank: __game.debug.styleRankIdx(p.style), rankUp: p.styleRankUp, text: g.texts.some((t) => String(t.text).includes('CLEAN')) };
+    // Damage breaks style.
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0;
+    const p2 = g.player; p2.x = 300; p2.y = 306; p2.style = 200; p2.styleT = 0; p2.inv = 0; p2.hp = 8;
+    const s = __game.debug.spawnEnemy('sumi', 346, 302); s.rise = 0; s.state = 'chase'; s.cd = 0.01; s.hp = 99; s.maxHp = 99;
+    for (let i = 0; i < 90 && p2.hp === 8; i++) __step(1);
+    const afterHurt = { style: p2.style, rank: __game.debug.styleRankIdx(p2.style), hp: p2.hp };
+    // New stage resets style.
+    __game.startStage(0); __step(2);
+    const fresh = g.player.style;
+    return { afterHit, afterHurt, fresh };
+  });
+  assert('style meter climbs on hits, ranks up (CLEAN) and breaks on damage', style.afterHit.rank >= 1 && style.afterHit.rankUp > 0 && style.afterHit.text && style.afterHurt.hp === 7 && style.afterHurt.style <= 90 && style.fresh === 0, JSON.stringify(style));
+
   // 4. Arena clear -> draft -> pick -> boss stage
   s = await E(() => {
     const g = __game.game;

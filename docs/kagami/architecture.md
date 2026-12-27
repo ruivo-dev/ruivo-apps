@@ -183,3 +183,25 @@ the next attack gets `atk.riposte` (×1.75, crit hitstop/shake, `RIPOSTE`
 text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 `killEnemy` launches with `vz` and `render.js` plays `getDissolve()` over the
 0.55 s `deathT`.
+
+## 5.0 VFX + style layer
+
+- `js/vfx-art.js`: 23 anchored multi-frame sheets (`sheet(w,h,ax,ay,n,fps,loop,draw)`),
+  `getVfx(name)`, `VFX_NAMES`. Frames are `Pen` raster canvases; `solidOutline`
+  adds a 1 px ink rim to the solid body of projectile sheets. No network
+  assets; `drawFx` falls back if a sheet is missing.
+- `game.fx` + `spawnFx({name,x,y,dur,loop,fps,rot,scale,sx,sy,alpha,additive,layer,
+  vx,vy,spin,x1,y1,x2,y2})`, `updateFx(dt)`. `render.js` `drawFx(ctx,game,layer)`
+  draws `floor` before zones and `over` after projectiles/particles; `vfxDraw`
+  blits a sheet frame at an anchor with rotation/scale/alpha. Special-cased
+  names: `chainBeam` (links + hook extend/reel along a segment), `mirrorDash`
+  (three cooling attack-pose afterimages + ripple). Projectile trails push
+  `particles` from `updateProjectiles` every 0.04 s.
+- Style: `STYLE_RANKS` in `content.js` (`min/name/word/color`), score in
+  `player.style`, decay clock `styleT`, rank-up flash `styleRankUp`.
+  `addStyle(p, n)` handles rank-up callout/ring/zoom/bloom; `breakStyle(p)`
+  cuts score to 40% on damage; player tick decays 34/s after 2.4 s idle;
+  `debug.styleRankIdx(score)` exposed for QA. HUD box/progress bar drawn in
+  `drawHud` top-right.
+- QA is now 43/43 (adds VFX sheet coverage, per-skill FX sequence, projectile
+  trail and style climb/break contracts).
