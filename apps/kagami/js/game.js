@@ -969,9 +969,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       kind: 'boss', bossId: id, def, isBoss: true, x: 320, y: 236, r: def.r, hp: def.hp, maxHp: def.hp,
       phase: 0, hpMax: def.hp, state: 'idle', t: 0, face: 1, kx: 0, ky: 0, hitFlash: 0,
       busy: 0.8, cd: 0.8, cycle: 0, stunT: 0, dead: false, deathT: 0, invuln: 0.35,
-      dashT: 0, dashFromX: 0, dashFromY: 0, dashToX: 0, dashToY: 0, dashLen: 0, dashHit: false,
+      dashT: 0, dashFromX: 0, dashFromY: 0, dashToX: 0, dashToY: 0, dashLen: 0, dashHit: false, dashTrailT: 0,
       stance: 0, stanceArmed: false, stanceCd: 4, markT: 0, x0: 320, y0: 236,
       driftT: 0, targetX: 320, targetY: 236, subt: 0, blinkT: 0, slowT: 0, counterDone: false,
+      move: null, moveT: 0, lastMove: null,
     };
     if (id === 'bell_widow') { b.x = 320; b.y = 238; }
     else if (id === 'ink_crane') { b.x = 320; b.y = 214; b.targetX = 320; b.targetY = 216; }
@@ -1234,6 +1235,23 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     return res;
   }
 
+  // Move calls: store the current move (for pose selection / QA), a readable
+  // callout above the boss, and let follow-up phases share one clock.
+  function bossCall(b, move, name, color = PAL.amber3) {
+    if (!b) return;
+    if (b.move !== move) { b.move = move; b.moveT = 0; }
+    b.lastMove = name;
+    const y = b.bossId === 'ink_crane' ? b.y - 108 : b.bossId === 'bell_widow' ? b.y - 150 : b.y - 132;
+    addText(b.x, y, name, color, 1);
+  }
+
+  function bossCanFollow(b) {
+    if (!b || b.dead || game.boss !== b) return false;
+    if (b.state === 'dead' || b.state === 'transition') return false;
+    if (b.stunT > 0 || b.invuln > 0) return false;
+    return true;
+  }
+
   function updateBoss(b, dt) {
     if (!b) return;
     if (b.dead) {
@@ -1243,6 +1261,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       return;
     }
     b.hitFlash = Math.max(0, b.hitFlash - dt);
+    b.moveT += dt;
     if (b.recoilT > 0) b.recoilT = Math.max(0, b.recoilT - dt);
     if (b.markT > 0) b.markT -= dt;
     if (b.invuln > 0) b.invuln -= dt;
@@ -1260,6 +1279,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const k = clamp(1 - b.dashT / 0.22, 0, 1);
       const kx = lerp(b.dashFromX, b.dashToX, k), ky = lerp(b.dashFromY, b.dashToY, k);
       b.x = kx; b.y = ky;
+      // Dash afterimage puffs so a charge/dive/dash reads as a body crossing the floor.
+      b.dashTrailT -= dt;
+      if (b.dashTrailT <= 0) {
+        b.dashTrailT = 0.026;
+        const col = b.bossId === 'ink_crane' ? PAL.fox3 : b.bossId === 'mirror_thief' ? PAL.petal3 : PAL.amber3;
+        particle('puff', b.x, b.y - 10, { kind: 'puff', col, size: 5, dur: 0.3, vz: 8, z: 8, vx: (b.dashFromX - b.dashToX) * 0.6, vy: (b.dashFromY - b.dashToY) * 0.45 });
+        particle('petal', b.x, b.y - 18, { kind: 'petal', col, size: 2, dur: 0.32, vz: 24, z: 12, vx: (b.dashFromX - b.dashToX) * 0.3, vy: (b.dashFromY - b.dashToY) * 0.2, spin: 6 });
+      }
       if (!b.dashHit && dist(b.x, b.y, p.x, p.y) < b.r + p.r + 8) {
         b.dashHit = true;
         bossHit(b, 2, b.x, b.y);
@@ -1311,53 +1338,104 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (aim.d < 70) pick = 'swing';
     else if (aim.d > 230 && pick === 'charge') pick = 'toss';
     b.cycle++;
-    const a = telegraphCircle, ln = telegraphLine;
     const speedUp = P2 ? 0.86 : 1;
+    const tint = P2 ? PAL.verm4 : PAL.amber3;
 
     if (pick === 'swing') {
       b.busy = 0.98 * speedUp; b.cd = 0.32 * speedUp;
-      const ux = aim.dx, uy = aim.dy;
-      addTelegraph({ shape: 'arc', x: b.x, y: b.y, ax: ux, ay: uy, range: 104, arc: 2.1, dur: 0.62 * speedUp, style: 'gold', onFire: () => {
-        const cur = game.player;
-        const ddx = cur.x - b.x, ddy = cur.y - b.y;
-        const dd = Math.hypot(ddx, ddy);
-        if (dd <= 104 + cur.r && Math.abs(angleDiff(Math.atan2(ddy, ddx), Math.atan2(uy, ux))) <= 1.05 + 0.22) {
-          bossHit(b, 2, b.x, b.y);
-        }
-        slashFx(b.x, b.y - 4, ux, uy, 104, 2.1, PAL.amber3, PAL.paper, 0.22, 4);
-        game.audio.sfx('heavy');
-        if (game.settings.shake) game.shake = Math.min(9, game.shake + 4);
-      } });
+      bossCall(b, 'swing', 'BELL SWING', tint);
+      const dur = 0.62 * speedUp;
+      // Track the keeper for the first 42% of the windup, then lock: a step
+      // sideways after the freeze is a real dodge, not a homing hit.
+      const tel = addTelegraph({
+        shape: 'arc', x: b.x, y: b.y, ax: aim.dx, ay: aim.dy, range: 104, arc: 2.1, dur, style: 'gold',
+        trackSrc: b, trackT: 0.42,
+        onFire: () => {
+          const ux = tel.ax, uy = tel.ay;
+          const cur = game.player;
+          const ddx = cur.x - b.x, ddy = cur.y - b.y;
+          const dd = Math.hypot(ddx, ddy);
+          let parried = false;
+          if (dd <= 104 + cur.r && Math.abs(angleDiff(Math.atan2(ddy, ddx), Math.atan2(uy, ux))) <= 1.05 + 0.22) {
+            parried = bossHit(b, 2, b.x, b.y) === 'parry';
+          }
+          slashFx(b.x, b.y - 4, ux, uy, 104, 2.1, PAL.amber3, PAL.paper, 0.22, 4);
+          game.audio.sfx('heavy');
+          if (game.settings.shake) game.shake = Math.min(9, game.shake + 4);
+          // Phase 2 second decision: a return cut from the other side. Parrying
+          // the first cut staggers the Widow and cancels it.
+          if (P2 && !parried) {
+            later(0.32, () => {
+              if (!bossCanFollow(b)) return;
+              const c2 = game.player;
+              const dx2 = c2.x - b.x, dy2 = c2.y - b.y, d2 = Math.hypot(dx2, dy2) || 1;
+              bossCall(b, 'swing2', 'SECOND CUT', PAL.verm4);
+              b.busy = Math.max(b.busy, 0.72);
+              b.cd = Math.max(b.cd, 0.45);
+              const tel2 = addTelegraph({
+                shape: 'arc', x: b.x, y: b.y, ax: dx2 / d2, ay: dy2 / d2, range: 118, arc: 2.35, dur: 0.36, style: 'gold',
+                trackSrc: b, trackT: 0.34,
+                onFire: () => {
+                  const ku = tel2.ax, kv = tel2.ay;
+                  const c3 = game.player;
+                  const ex = c3.x - b.x, ey = c3.y - b.y, ed = Math.hypot(ex, ey);
+                  if (ed <= 118 + c3.r && Math.abs(angleDiff(Math.atan2(ey, ex), Math.atan2(ku, kv))) <= 1.175 + 0.22) bossHit(b, 2, b.x, b.y);
+                  slashFx(b.x, b.y - 4, ku, kv, 118, 2.35, PAL.verm4, PAL.paper, 0.22, 4);
+                  game.audio.sfx('heavy');
+                  if (game.settings.shake) game.shake = Math.min(10, game.shake + 5);
+                },
+              });
+            });
+          }
+        },
+      });
     } else if (pick === 'toll') {
       b.busy = 1.35 * speedUp; b.cd = 0.4 * speedUp;
+      bossCall(b, 'toll', P2 ? 'DEEP TOLL' : 'TOLL', tint);
       addTelegraph({ shape: 'circle', x: b.x, y: b.y, r: 26, dur: 0.5 * speedUp, style: 'gold', onFire: () => {
         game.audio.sfx('bell');
+        spawnFx('glassBell', { x: b.x, y: b.y - 4, dur: 0.46, sy: 0.72, scale: P2 ? 1.35 : 1.15 });
         ringFx(b.x, b.y - 16, 26, 220, PAL.amber3, 0.9, 4, 0.62);
         addEnemyRing(b, b.x, b.y, 34, 236, 0.78, 1, PAL.amber3, 0.52);
-        if (P2) addEnemyRing(b, b.x, b.y, 34, 236, 0.62, 1, PAL.verm3, 1.15);
+        if (P2) {
+          addEnemyRing(b, b.x, b.y, 34, 236, 0.62, 1, PAL.verm3, 1.15);
+          ringFx(b.x, b.y - 16, 34, 180, PAL.verm4, 0.7, 3, 0.62);
+        }
         if (game.settings.shake) game.shake = Math.min(8, game.shake + 3);
       } });
     } else if (pick === 'toss') {
       b.busy = 1.0 * speedUp; b.cd = 0.35 * speedUp;
+      bossCall(b, 'toss', P2 ? 'GRAVE TOSS' : 'BELL TOSS', tint);
       const tx = clamp(p.x, FLOOR.x0 + 20, FLOOR.x1 - 20);
       const ty = clamp(p.y, FLOOR.y0 + 8, FLOOR.y1 - 6);
-      telegraphCircle(tx, ty, 58, 0.74 * speedUp, 'gold', () => {
+      const blast = (x, y, r, col) => () => {
         const cur = game.player;
-        if (dist(cur.x, cur.y, tx, ty) <= 58) bossHit(b, 2, tx, ty);
-        ringFx(tx, ty, 10, 64, PAL.amber3, 0.34, 4, 0.62);
-        burst(tx, ty - 8, { n: 14, kind: 'ember', cols: [PAL.amber3, PAL.amber4, PAL.verm3], speed: 220, dur: 0.5 });
+        if (dist(cur.x, cur.y, x, y) <= r) bossHit(b, 2, x, y);
+        ringFx(x, y, 10, r + 6, col, 0.34, 4, 0.62);
+        spawnFx('glassShatter', { x, y: y - 4, dur: 0.44, sy: 0.72, scale: r > 54 ? 0.92 : 0.8 });
+        burst(x, y - 8, { n: 14, kind: 'ember', cols: [col, PAL.amber4, PAL.verm3], speed: 220, dur: 0.5 });
         game.audio.sfx('heavyhit');
         if (game.settings.shake) game.shake = Math.min(10, game.shake + 5);
-      });
+      };
+      telegraphCircle(tx, ty, 58, 0.74 * speedUp, 'gold', blast(tx, ty, 58, PAL.amber3));
+      if (P2) {
+        later(0.78 * speedUp, () => {
+          if (!bossCanFollow(b)) return;
+          bossCall(b, 'toss_echo', 'BELL ECHO', PAL.verm4);
+          b.busy = Math.max(b.busy, 0.5);
+          telegraphCircle(tx, ty, 52, 0.44, 'gold', blast(tx, ty, 52, PAL.verm4));
+        });
+      }
     } else if (pick === 'charge') {
       b.busy = 1.12 * speedUp; b.cd = 0.35 * speedUp;
+      bossCall(b, 'charge', 'BELL CHARGE', PAL.verm4);
       const len = Math.min(196, aim.d + 60);
       const ux = aim.dx, uy = aim.dy;
       telegraphLine(b, ux, uy, len, 48, 0.58 * speedUp, 'gold', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
         b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 24, FLOOR.x1 - 24);
         b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 10, FLOOR.y1 - 6);
-        b.dashT = 0.22; b.dashHit = false;
+        b.dashT = 0.22; b.dashHit = false; b.dashTrailT = 0;
         game.audio.sfx('dash');
         burst(b.x, b.y - 20, { n: 10, kind: 'ember', cols: [PAL.amber3, PAL.verm3], speed: 180, dur: 0.35 });
       });
@@ -1372,7 +1450,6 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function updateInkCrane(b, dt, aim) {
     const p = game.player;
     const P2 = b.phase === 1;
-    const flyY = 16;
     b.driftT -= dt;
     if (b.driftT <= 0) {
       b.driftT = P2 ? 1.5 : 2.0;
@@ -1392,21 +1469,42 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const seq = P2 ? ['sweep', 'dive', 'storm', 'feathers', 'sweep', 'dive', 'storm'] : ['sweep', 'dive', 'feathers', 'sweep', 'dive'];
     const pick = seq[b.cycle % seq.length];
     b.cycle++;
+    const tint = P2 ? PAL.fox3 : PAL.steel3;
 
     if (pick === 'sweep') {
       b.busy = 0.95 * speedUp; b.cd = 0.35 * speedUp;
-      const ux = aim.dx, uy = aim.dy;
-      const base = Math.atan2(uy, ux);
-      const angles = P2 ? [-0.34, 0, 0.34] : [-0.2, 0.2];
-      for (const off of angles) {
+      bossCall(b, 'sweep', P2 ? 'INK FAN' : 'INK SWEEP', tint);
+      const base = aim.ang;
+      const offsets = P2 ? [-0.34, 0, 0.34] : [-0.22, 0.22];
+      const dur = 0.58 * speedUp;
+      for (const off of offsets) {
         const ang = base + off;
-        telegraphLine(b, Math.cos(ang), Math.sin(ang), 300, 22, 0.58 * speedUp, 'ink', () => {
+        telegraphLine(b, Math.cos(ang), Math.sin(ang), 300, 22, dur, 'ink', () => {
           spawnProj({ x: b.x + Math.cos(ang) * 20, y: b.y + Math.sin(ang) * 12, vx: Math.cos(ang) * 240, vy: Math.sin(ang) * 240 * 0.75, r: 12, dmg: 1, team: 'enemy', kind: 'wave', color: PAL.steel2 });
         });
       }
-      later(0.42 * speedUp, () => game.audio.sfx('cast'));
+      later(0.24, () => game.audio.sfx('cast'));
+      if (P2) {
+        later(dur + 0.14, () => {
+          if (!bossCanFollow(b)) return;
+          const cur = game.player;
+          const dx = cur.x - b.x, dy = cur.y - b.y, d = Math.hypot(dx, dy) || 1;
+          bossCall(b, 'sweep2', 'RETURN STROKE', PAL.verm4);
+          b.busy = Math.max(b.busy, 0.62);
+          const rt = addTelegraph({
+            shape: 'line', x: b.x, y: b.y, ax: dx / d, ay: dy / d, len: 300, width: 24, dur: 0.46, style: 'ink',
+            trackSrc: b, trackT: 0.36,
+            onFire: () => {
+              const ux = rt.ax, uy = rt.ay;
+              spawnProj({ x: b.x + ux * 20, y: b.y + uy * 12, vx: ux * 260, vy: uy * 260 * 0.75, r: 12, dmg: 1, team: 'enemy', kind: 'wave', color: PAL.verm3 });
+              game.audio.sfx('cast');
+            },
+          });
+        });
+      }
     } else if (pick === 'dive') {
       b.busy = 1.35 * speedUp; b.cd = 0.4 * speedUp;
+      bossCall(b, 'dive', 'DIVE', tint);
       const tx = clamp(p.x, FLOOR.x0 + 20, FLOOR.x1 - 20);
       const ty = clamp(p.y, FLOOR.y0 + 6, FLOOR.y1 - 4);
       const dx = tx - b.x, dy = ty - b.y;
@@ -1417,35 +1515,56 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         b.dashFromX = b.x; b.dashFromY = b.y;
         b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 24, FLOOR.x1 - 24);
         b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 6, FLOOR.y1 - 10);
-        b.dashT = 0.24; b.dashHit = false;
+        b.dashT = 0.24; b.dashHit = false; b.dashTrailT = 0;
         slashFx(b.x, b.y, ux, uy, len, 1.2, PAL.fox3, PAL.steel4, 0.24, 4);
         game.audio.sfx('heavy');
-        // Ink puddle where it lands.
+        // Ink puddle where it lands; phase 2 adds a floor shock ring.
         later(0.24, () => {
           addZone({ x: b.dashToX, y: b.dashToY, r: 44, dmg: 1, team: 'enemy', dur: 2.6, tick: 0.8, kind: 'inkpool' });
           burst(b.dashToX, b.dashToY - 6, { n: 14, kind: 'dust', cols: [PAL.ink1, PAL.steel1, PAL.fox2], speed: 170, dur: 0.5 });
+          if (P2) {
+            addEnemyRing(b, b.dashToX, b.dashToY, 28, 118, 0.62, 1, PAL.verm3, 0.28);
+            ringFx(b.dashToX, b.dashToY - 6, 18, 80, PAL.fox3, 0.34, 3, 0.62);
+          }
         });
       });
     } else if (pick === 'feathers') {
       b.busy = 0.95 * speedUp; b.cd = 0.4 * speedUp;
+      bossCall(b, 'feathers', P2 ? 'FEATHER FAN ×2' : 'FEATHER FAN', tint);
       const base = aim.ang;
+      const dur = 0.5 * speedUp;
       for (let i = 0; i < 5; i++) {
         const ang = base + (i - 2) * 0.2;
-        later(0.34 * speedUp, () => {
+        telegraphLine(b, Math.cos(ang), Math.sin(ang), 300, 16, dur, 'ink', () => {
           spawnProj({ x: b.x + Math.cos(ang) * 16, y: b.y + Math.sin(ang) * 10 - 8, vx: Math.cos(ang) * 290, vy: Math.sin(ang) * 290 * 0.72, r: 7, dmg: 1, team: 'enemy', kind: 'feather', color: PAL.steel3 });
         });
       }
-      addTelegraph({ shape: 'arc', x: b.x, y: b.y, ax: aim.dx, ay: aim.dy, range: 110, arc: 1.4, dur: 0.5 * speedUp, style: 'ink', onFire: () => game.audio.sfx('swing') });
+      if (P2) {
+        later(dur + 0.12, () => {
+          if (!bossCanFollow(b)) return;
+          const cur = game.player;
+          const ang2 = Math.atan2(cur.y - b.y, cur.x - b.x);
+          bossCall(b, 'feathers2', 'SECOND FAN', PAL.verm4);
+          b.busy = Math.max(b.busy, 0.62);
+          for (let i = 0; i < 5; i++) {
+            const ang = ang2 + (i - 2 + 0.5) * 0.2;
+            telegraphLine(b, Math.cos(ang), Math.sin(ang), 300, 16, dur, 'ink', () => {
+              spawnProj({ x: b.x + Math.cos(ang) * 16, y: b.y + Math.sin(ang) * 10 - 8, vx: Math.cos(ang) * 300, vy: Math.sin(ang) * 300 * 0.72, r: 7, dmg: 1, team: 'enemy', kind: 'feather', color: PAL.verm3 });
+            });
+          }
+        });
+      }
     } else if (pick === 'storm') {
-      b.busy = 1.85 * speedUp; b.cd = 0.45 * speedUp;
-      const spots = [];
-      spots.push([p.x, p.y]);
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * TAU + game.rand();
+      b.busy = (P2 ? 2.05 : 1.85) * speedUp; b.cd = 0.45 * speedUp;
+      bossCall(b, 'storm', P2 ? 'INK STORM · DEEP' : 'INK STORM', tint);
+      const spots = [[clamp(p.x, FLOOR.x0 + 24, FLOOR.x1 - 24), clamp(p.y, FLOOR.y0 + 6, FLOOR.y1 - 6)]];
+      const extra = P2 ? 7 : 5;
+      for (let i = 0; i < extra; i++) {
+        const a = (i / extra) * TAU + game.rand();
         spots.push([clamp(p.x + Math.cos(a) * (70 + game.rand() * 70), FLOOR.x0 + 24, FLOOR.x1 - 24), clamp(p.y + Math.sin(a) * (40 + game.rand() * 36), FLOOR.y0 + 6, FLOOR.y1 - 6)]);
       }
       spots.forEach(([x, y], i) => {
-        telegraphCircle(x, y, 36, (0.66 + i * 0.07) * speedUp, 'ink', () => {
+        telegraphCircle(x, y, 36, (0.66 + i * 0.06) * speedUp, 'ink', () => {
           const cur = game.player;
           if (dist(cur.x, cur.y, x, y) <= 36) bossHit(b, 1, x, y);
           ringFx(x, y, 6, 40, PAL.fox3, 0.25, 3, 0.62);
@@ -1466,6 +1585,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       if (b.stance <= 0) {
         // Nobody took the bait: the mirror spits blades.
         b.busy = Math.max(b.busy, 0.35);
+        bossCall(b, 'stance_end', 'MIRROR SPITE', PAL.steel3);
         const base = Math.atan2(p.y - b.y, p.x - b.x);
         for (const off of [-0.3, 0, 0.3]) {
           const ang = base + off;
@@ -1486,30 +1606,49 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const speedUp = P2 ? 0.82 : 1;
     const seq = P2 ? ['dash', 'stance', 'rain', 'dash', 'twin', 'stance', 'dash'] : ['dash', 'stance', 'dash', 'stance'];
     let pick = seq[b.cycle % seq.length];
-    if (pick === 'stance' && b.stanceCd > 0) pick = aim.d > 110 ? 'dash' : 'dash';
+    if (pick === 'stance' && b.stanceCd > 0) pick = 'dash';
     b.cycle++;
 
     if (pick === 'dash') {
       b.busy = 0.92 * speedUp; b.cd = 0.35 * speedUp;
+      bossCall(b, 'dash', P2 ? 'MIRROR DASH' : 'SHADE DASH', P2 ? PAL.verm4 : PAL.petal3);
       const ux = aim.dx, uy = aim.dy;
       const len = Math.min(206, aim.d + 70);
       telegraphLine(b, ux, uy, len, 46, 0.5 * speedUp, 'danger', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
         b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 22, FLOOR.x1 - 22);
         b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 6, FLOOR.y1 - 6);
-        b.dashT = 0.2; b.dashHit = false;
+        b.dashT = 0.2; b.dashHit = false; b.dashTrailT = 0;
         slashFx(b.x, b.y - 4, ux, uy, len, 1.2, PAL.petal3, PAL.paper, 0.22, 4);
         game.audio.sfx('swing2');
+        if (P2) {
+          later(0.24, () => {
+            if (!bossCanFollow(b)) return;
+            const cx = b.x, cy = b.y;
+            bossCall(b, 'burst', 'MIRROR BURST', PAL.steel4);
+            b.busy = Math.max(b.busy, 0.52);
+            telegraphCircle(cx, cy, 46, 0.42, 'mirror', () => {
+              const cur = game.player;
+              if (dist(cur.x, cur.y, cx, cy) <= 46) bossHit(b, 1, cx, cy);
+              spawnFx('mirrorBurst', { x: cx, y: cy - 18, dur: 0.32, scale: 0.72 });
+              ringFx(cx, cy, 10, 54, PAL.steel4, 0.28, 3, 0.7);
+              burst(cx, cy - 20, { n: 8, kind: 'petal', cols: [PAL.petal3, PAL.steel4, PAL.paper], speed: 160, dur: 0.35 });
+            });
+          });
+        }
       });
     } else if (pick === 'stance') {
       b.busy = 1.15 * speedUp; b.cd = 0.35 * speedUp; b.stanceCd = P2 ? 3.0 : 4.2;
       b.stance = 0.85 * speedUp;
       b.cycle++;
+      bossCall(b, 'stance', 'MIRROR STANCE', PAL.petal3);
       game.audio.sfx('cast');
+      spawnFx('mirrorBurst', { x: b.x, y: b.y - 22, dur: 0.36, scale: 0.7 });
       ringFx(b.x, b.y - 22, 14, 58, PAL.steel3, 0.3, 3, 0.75);
       addTelegraph({ shape: 'circle', x: b.x, y: b.y, r: 44, dur: 0.62 * speedUp, style: 'mirror', onFire: () => {} });
     } else if (pick === 'rain') {
       b.busy = 1.8 * speedUp; b.cd = 0.45 * speedUp;
+      bossCall(b, 'rain', P2 ? 'BLADE RAIN · DEEP' : 'BLADE RAIN', PAL.petal3);
       const spots = [[p.x, p.y]];
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * TAU + 0.4;
@@ -1520,23 +1659,53 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           const cur = game.player;
           if (dist(cur.x, cur.y, x, y) <= 34) bossHit(b, 1, x, y);
           slashFx(x, y, 0.2, 1, 46, 1.2, PAL.petal3, PAL.steel4, 0.2, 3);
+          spawnFx('mirrorCut', { x, y: y - 18, dur: 0.24, rot: 1.25, scale: 0.72, sy: 0.85 });
           ringFx(x, y, 6, 38, PAL.steel3, 0.24, 2, 0.62);
         });
       });
-    } else if (pick === 'twin') {
-      b.busy = 1.15 * speedUp; b.cd = 0.4 * speedUp;
-      for (const s of [-1, 1]) {
-        const ang = aim.ang + s * 0.62;
-        const ux = Math.cos(ang), uy = Math.sin(ang);
-        telegraphLine(b, ux, uy, 250, 42, 0.55 * speedUp, 'danger', () => {
-          // Slash the whole line once.
+      if (P2) {
+        later(0.3, () => {
+          if (!bossCanFollow(b)) return;
           const cur = game.player;
-          const pr = pointSeg(cur.x, cur.y, b.x, b.y, b.x + ux * 250, b.y + uy * 250);
-          if (pr.d < 24 + cur.r) bossHit(b, 2, cur.x - ux * 20, cur.y - uy * 20);
-          slashFx(b.x, b.y - 4, ux, uy, 250, 0.7, PAL.petal3, PAL.paper, 0.22, 4);
-          game.audio.sfx('heavy');
+          bossCall(b, 'rain2', 'MIRROR HAIL', PAL.verm4);
+          b.busy = Math.max(b.busy, 0.9);
+          for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * TAU + 1.1;
+            const x = clamp(cur.x + Math.cos(a) * 72, FLOOR.x0 + 24, FLOOR.x1 - 24);
+            const y = clamp(cur.y + Math.sin(a) * 38, FLOOR.y0 + 6, FLOOR.y1 - 6);
+            telegraphCircle(x, y, 34, (0.5 + i * 0.05) * speedUp, 'danger', () => {
+              const c2 = game.player;
+              if (dist(c2.x, c2.y, x, y) <= 34) bossHit(b, 1, x, y);
+              slashFx(x, y, 0.2, 1, 46, 1.2, PAL.verm3, PAL.paper, 0.2, 3);
+              spawnFx('mirrorCut', { x, y: y - 18, dur: 0.24, rot: 1.25, scale: 0.72, sy: 0.85 });
+              ringFx(x, y, 6, 38, PAL.verm3, 0.24, 2, 0.62);
+            });
+          }
         });
       }
+    } else if (pick === 'twin') {
+      b.busy = 1.15 * speedUp; b.cd = 0.4 * speedUp;
+      bossCall(b, 'twin', 'TWIN CUT', PAL.petal3);
+      const swingCut = (tel, range, col) => {
+        const ux = tel.ax, uy = tel.ay;
+        const cur = game.player;
+        const pr = pointSeg(cur.x, cur.y, b.x, b.y, b.x + ux * range, b.y + uy * range);
+        if (pr.d < 24 + cur.r) bossHit(b, 2, cur.x - ux * 20, cur.y - uy * 20);
+        slashFx(b.x, b.y - 4, ux, uy, range, 0.7, col, PAL.paper, 0.22, 4);
+        game.audio.sfx('heavy');
+      };
+      const a1 = aim.ang - 0.42;
+      const tel1 = addTelegraph({ shape: 'line', x: b.x, y: b.y, ax: Math.cos(a1), ay: Math.sin(a1), len: 250, width: 42, dur: 0.5 * speedUp, style: 'danger',
+        onFire: () => swingCut(tel1, 250, PAL.petal3) });
+      later(0.5 * speedUp + 0.06, () => {
+        if (!bossCanFollow(b)) return;
+        const cur = game.player;
+        bossCall(b, 'twin2', 'SECOND CUT', PAL.verm4);
+        b.busy = Math.max(b.busy, 0.48 * speedUp + 0.18);
+        const a2 = Math.atan2(cur.y - b.y, cur.x - b.x) + 0.42;
+        const tel2 = addTelegraph({ shape: 'line', x: b.x, y: b.y, ax: Math.cos(a2), ay: Math.sin(a2), len: 250, width: 42, dur: 0.48 * speedUp, style: 'danger', trackSrc: b, trackT: 0.4,
+          onFire: () => swingCut(tel2, 250, PAL.verm4) });
+      });
     }
   }
 
@@ -1621,6 +1790,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       game.flash = 0.55; game.flashCol = PAL.paper;
       game.audio.sfx('roar');
       game.audio.sfx('die');
+      spawnFx('petalStorm', { x: b.x, y: b.y - 6, dur: 0.62, scale: b.bossId === 'bell_widow' ? 1.3 : 1.5 });
       burst(b.x, b.y - 34, { n: 46, kind: 'petal', cols: b.bossId === 'ink_crane' ? [PAL.fox3, PAL.fox4, PAL.steel3, PAL.ink1] : b.bossId === 'mirror_thief' ? [PAL.petal3, PAL.steel3, PAL.verm3, PAL.paper] : [PAL.amber3, PAL.amber4, PAL.verm3, PAL.paper], speed: 360, dur: 1.2, vz: 140 });
       ringFx(b.x, b.y - 20, 20, 240, PAL.petal3, 0.8, 5, 0.62);
       // Clear pressure so the death beat belongs to the player.
@@ -1776,9 +1946,23 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   }
 
   function updateTelegraphs(dt) {
+    const p = game.player;
     for (let i = game.telegraphs.length - 1; i >= 0; i--) {
       const t = game.telegraphs[i];
       t.t += dt;
+      // Track-then-lock tells: aim follows the keeper while t.t < trackT of
+      // the wind-up, then freezes so a step/roll after the lock is the dodge.
+      if (t.trackSrc && !t.locked) {
+        const cut = t.dur * (t.trackT ?? 0.45);
+        const src = t.trackSrc;
+        if (t.t < cut && p && !p.dead && src && !src.dead && game.boss === src) {
+          const dx = p.x - t.x, dy = p.y - t.y;
+          const d = Math.hypot(dx, dy) || 1;
+          t.ax = dx / d; t.ay = dy / d;
+        } else {
+          t.locked = true; t.lockT = 0;
+        }
+      }
       if (t.t >= t.dur) {
         game.telegraphs.splice(i, 1);
         if (!t.fired) { t.fired = true; if (t.onFire) t.onFire(); }

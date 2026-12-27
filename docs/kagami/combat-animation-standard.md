@@ -128,3 +128,30 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   recoil decay and off-centre star.
 - Enemy/boss wind-ups hold the coil then accelerate into the smear (`k^1.3`);
   strikes burst out of contact and settle (`1-(1-k)^1.7`).
+
+## 5.2 Duel pass
+
+- **Rule 14 — track, then lock.** A boss wind-up may follow the keeper only
+  for the first 34–42% of its tell; the telegraph freezes after that and the
+  strike resolves against the frozen bearing. Parry/roll after the lock is a
+  real dodge. QA: Widow swing `trackSrc`, tracks left then `locked` with
+  stable `ax`.
+- **Rule 15 — second decisions are fresh tells.** Phase 2 follow-ups
+  (SECOND CUT, RETURN STROKE, BELL ECHO, SECOND FAN, MIRROR BURST, MIRROR
+  HAIL, sequential TWIN CUT) each show their own telegraph with a readable
+  wind-up and a punish window; they never reuse a stale hitbox. Defensive
+  answers cancel them: parrying Widow's first cut cancels SECOND CUT; parry
+  stun / phase transition cancels any queued `later(...)` follow-up via
+  `bossCanFollow`.
+- **Rule 16 — honest projectile tells.** Every Crane feather has a thin line
+  telegraph (width 16) fired on the same tick as its feather; sweeps use
+  width 22, return strokes width 24, thief twin cuts width 42. QA: 5 lines →
+  ≥5 feathers; P2 sweeps → 3 fan lines + tracked return stroke.
+- **Rule 17 — readable boss beats.** Every boss move calls `bossCall` (name
+  floating above the boss) and plays move-appropriate VFX/poses: glass-bell
+  mandala + rings on TOLL, shatter on TOSS/Echo, mirrorBurst/mirrorCut on
+  Thief beats, dash trail puffs on every boss dash, petal storm on death.
+- **Rule 18 — no queued attack after death/transition.** Follow-ups check
+  `bossCanFollow`; `lastMove` and cycle order are documented in
+  `boss-moves.md`. QA verifies P2 swing queues SECOND CUT, parry cancels it,
+  BELL ECHO appears at the locked spot, and TWIN CUT gaps ≥20 ticks.

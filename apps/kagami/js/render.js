@@ -951,12 +951,21 @@ function pickBossFrame(b, time, A) {
       const k = clamp(1 - b.dashT / 0.24, 0, 0.999);
       return dive[Math.min(dive.length - 1, Math.floor(k * dive.length))];
     }
+    // During a dive wind-up the crane folds into the dive cutout, then dives.
+    if (b.move === 'dive' && b.busy > 0.2) {
+      const k = clamp(1 - b.busy / 1.4, 0, 0.999);
+      return dive[Math.min(1, Math.floor(k * 2))];
+    }
     const fly = A.fly;
-    return fly[Math.floor(time * 12 + 1) % fly.length];
+    const fast = b.move === 'storm' || b.move === 'sweep' || b.move === 'feathers' || b.move === 'sweep2' || b.move === 'feathers2';
+    return fly[Math.floor(time * (fast ? 17 : 12) + 1) % fly.length];
   }
   if (b.bossId === 'mirror_thief') {
-    if (b.stance > 0) return (A.parry || A.cast)[0];
-    if (b.dashT > 0) return A.atk1[1];
+    if (b.stance > 0 || b.move === 'stance') return (A.parry || A.cast || idle)[0];
+    if (b.dashT > 0) return (A.dash && A.dash[1]) || A.atk1[1];
+    if (b.move === 'rain' || b.move === 'rain2') return (A.cast && A.cast[3]) || idle[0];
+    if (b.move === 'twin' || b.move === 'twin2') return (A.atk2 && A.atk2[2]) || A.atk1[2];
+    if (b.move === 'burst') return (A.cast && A.cast[1]) || A.atk1[0];
     if (b.busy > 0.42 && b.state === 'idle') return A.atk1[0];
     if (b.busy > 0.06 && b.state === 'idle') return A.atk1[2];
     if (b.state === 'idle' && !b.stale) return A.run[Math.floor(time * 11) % A.run.length];
@@ -1540,7 +1549,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v5.1  ·  PERFORMANCE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v5.2  ·  DUEL', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
 }

@@ -476,6 +476,113 @@ try {
   });
   assert('impact contract: hitstop + recoil scale light < heavy < crit and sparks sit off-centre', impact.light.hitstop <= 0.06 && impact.heavy.hitstop >= 0.09 && impact.crit.hitstop >= 0.115 && impact.light.recoil > 0 && impact.heavy.recoil > impact.light.recoil && impact.crit.recoil >= impact.heavy.recoil && impact.decayed < impact.crit.recoil && Math.abs(impact.light.starDx) >= 3 && impact.light.heavy === false && impact.heavy.heavy === true, JSON.stringify(impact));
 
+  // 3f. 5.2 boss duel contracts: track-lock, second decisions, honest fans
+  const bossMoves = await E(() => {
+    const setup = (stage, phase = 0) => {
+      const g = __game.game;
+      __game.startStage(stage); __step(2);
+      if (g.dialogue) { g.finishDialogue(); __step(2); }
+      g.stageIntro = 0; g.tutorialT = 0; g.waves = []; g.waveIndex = 0; g.awaitingClear = false; g.clearedT = 0;
+      g.enemies.length = 0; g.telegraphs.length = 0; g.projectiles.length = 0; g.zones.length = 0; g.rings.length = 0; g.texts.length = 0; g.fx.length = 0; g.timers.length = 0;
+      g.hitstop = 0; g.slowmo = 0; g.shake = 0; g.flash = 0; g.zoom = 0;
+      const p = g.player; p.x = 300; p.y = 306; p.vx = 0; p.vy = 0; p.inv = 999; p.hp = p.maxHp; p.state = 'idle'; p.stateT = 0; p.parryT = 0; p.parryCd = 0; p.parrySuccessT = 0; p.buf = {}; p.style = 0;
+      const b = g.boss; b.invuln = 0; b.busy = 0; b.cd = 0; b.stunT = 0; b.phase = phase; b.state = 'idle'; b.stance = 0; b.dashT = 0; b.move = null; b.lastMove = null;
+      return { g, p, b };
+    };
+    const out = {};
+
+    // A. Bell Widow wind-up tracks then locks; a step after the freeze is a real dodge.
+    let { g, p, b } = setup(1, 0);
+    b.cycle = 0; b.x = 320; b.y = 240; p.x = 430; p.y = 280;
+    __step(1);
+    const tel = g.telegraphs.find((t) => t.trackSrc);
+    const ax0 = tel.ax;
+    p.x = 210; p.y = 260;
+    __step(2);
+    const trackedLeft = tel.ax < -0.5;
+    for (let i = 0; i < 17; i++) __step(1);
+    const lockedAx = tel.ax, locked = Boolean(tel.locked);
+    p.x = 470; p.y = 320;
+    __step(3);
+    out.trackLock = { hasTrack: Boolean(tel.trackSrc), ax0: +ax0.toFixed(2), trackedLeft, locked, lockStable: Math.abs(tel.ax - lockedAx) < 1e-6 };
+
+    // B. Phase-2 swing: missing it queues SECOND CUT; parrying the first cancels it.
+    ({ g, p, b } = setup(1, 1));
+    b.cycle = 0; b.x = 320; b.y = 280; p.x = 470; p.y = 300;
+    __step(1);
+    let secondSeen = false, secondTel = null;
+    for (let i = 0; i < 90 && !secondSeen; i++) {
+      __step(1);
+      if (b.lastMove === 'SECOND CUT') { secondSeen = true; secondTel = g.telegraphs.find((t) => t.range === 118) || null; }
+    }
+    out.secondCut = { secondSeen, hasTel: Boolean(secondTel), arc: secondTel ? secondTel.arc : 0 };
+
+    ({ g, p, b } = setup(1, 1));
+    b.cycle = 0; b.x = 320; b.y = 280; p.x = 392; p.y = 300; p.inv = 0;
+    __step(1);
+    const p2tel = g.telegraphs.find((t) => t.range === 104);
+    let parried = false, pressed = false;
+    for (let i = 0; i < 80; i++) {
+      if (!pressed && p2tel && p2tel.t >= p2tel.dur - 0.07) { __game.press('parry'); pressed = true; }
+      __step(1);
+      if (p.parrySuccessT > 0) { parried = true; break; }
+    }
+    let secondAfterParry = false;
+    for (let i = 0; i < 70; i++) { __step(1); if (b.lastMove === 'SECOND CUT') secondAfterParry = true; }
+    out.parryCancel = { pressed, parried, secondAfterParry, stun: +(b.stunT || 0).toFixed(2) };
+
+    // C. Ink Crane feathers are honest per-line telegraphs; P2 sweep adds RETURN STROKE.
+    ({ g, p, b } = setup(3, 0));
+    b.cycle = 2; b.x = 320; b.y = 240; p.x = 430; p.y = 300;
+    __step(1);
+    const featherLines = g.telegraphs.filter((t) => t.shape === 'line' && t.width === 16);
+    const fDur = featherLines.length ? featherLines[0].dur : 0;
+    for (let i = 0; i < Math.ceil(fDur * 60) + 3; i++) __step(1);
+    const featherProj = g.projectiles.filter((pr) => pr.kind === 'feather').length;
+    out.feathers = { lines: featherLines.length, proj: featherProj };
+
+    ({ g, p, b } = setup(3, 1));
+    b.cycle = 0; b.x = 320; b.y = 240; p.x = 430; p.y = 300;
+    __step(1);
+    const fanLines = g.telegraphs.filter((t) => t.shape === 'line' && t.width === 22).length;
+    let returnSeen = false, returnTel = null;
+    for (let i = 0; i < 120 && !returnSeen; i++) {
+      __step(1);
+      if (b.lastMove === 'RETURN STROKE') { returnSeen = true; returnTel = g.telegraphs.find((t) => t.width === 24) || null; }
+    }
+    out.returnStroke = { fanLines, returnSeen, tracked: Boolean(returnTel && returnTel.trackSrc) };
+
+    // D. Bell Widow P2 toss leaves a delayed BELL ECHO at the locked spot.
+    ({ g, p, b } = setup(1, 1));
+    b.cycle = 3; b.x = 320; b.y = 240; p.x = 470; p.y = 300;
+    __step(1);
+    let echoSeen = false, echoTel = null;
+    for (let i = 0; i < 150 && !echoSeen; i++) {
+      __step(1);
+      if (b.lastMove === 'BELL ECHO') { echoSeen = true; echoTel = g.telegraphs.find((t) => t.shape === 'circle' && t.r === 52) || null; }
+    }
+    out.bellEcho = { echoSeen, hasTel: Boolean(echoTel) };
+
+    // E. Mirror Thief P2 twin cut is sequential: TWIN CUT, then SECOND CUT ~0.5 s later.
+    ({ g, p, b } = setup(5, 1));
+    b.cycle = 4; b.x = 320; b.y = 270; p.x = 470; p.y = 290;
+    let twinTick = -1, secondTick = -1, firstLine = false, secondLine = false;
+    for (let i = 0; i < 120; i++) {
+      __step(1);
+      if (b.lastMove === 'TWIN CUT' && twinTick < 0) twinTick = i;
+      if (g.telegraphs.some((t) => t.shape === 'line' && t.width === 42)) { if (twinTick >= 0 && secondTick < 0) firstLine = true; }
+      if (b.lastMove === 'SECOND CUT' && secondTick < 0) { secondTick = i; secondLine = g.telegraphs.some((t) => t.shape === 'line' && t.width === 42); break; }
+    }
+    out.twin = { twinTick, secondTick, gap: secondTick - twinTick, firstLine, secondLine };
+
+    return out;
+  });
+  assert('Bell Widow wind-ups track then lock before release', bossMoves.trackLock.hasTrack && bossMoves.trackLock.trackedLeft && bossMoves.trackLock.locked && bossMoves.trackLock.lockStable, JSON.stringify(bossMoves.trackLock));
+  assert('Bell Widow P2 swing queues SECOND CUT, parrying the first cancels it', bossMoves.secondCut.secondSeen && bossMoves.secondCut.hasTel && bossMoves.secondCut.arc > 2 && bossMoves.parryCancel.pressed && bossMoves.parryCancel.parried && !bossMoves.parryCancel.secondAfterParry, JSON.stringify({ second: bossMoves.secondCut, parry: bossMoves.parryCancel }));
+  assert('Ink Crane feathers carry per-line tells and P2 sweep adds RETURN STROKE', bossMoves.feathers.lines === 5 && bossMoves.feathers.proj >= 5 && bossMoves.returnStroke.fanLines === 3 && bossMoves.returnStroke.returnSeen && bossMoves.returnStroke.tracked, JSON.stringify({ f: bossMoves.feathers, r: bossMoves.returnStroke }));
+  assert('Bell Widow P2 toss leaves a delayed BELL ECHO at the locked spot', bossMoves.bellEcho.echoSeen && bossMoves.bellEcho.hasTel, JSON.stringify(bossMoves.bellEcho));
+  assert('Mirror Thief P2 TWIN CUT is two sequential telegraphed cuts', bossMoves.twin.firstLine && bossMoves.twin.secondLine && bossMoves.twin.twinTick >= 0 && bossMoves.twin.secondTick > bossMoves.twin.twinTick && bossMoves.twin.gap >= 20, JSON.stringify(bossMoves.twin));
+
   // 4. Arena clear -> draft -> pick -> boss stage
   s = await E(() => {
     const g = __game.game;

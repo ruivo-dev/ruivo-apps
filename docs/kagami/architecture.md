@@ -224,3 +224,27 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   and the renderer applies `recoilOf(o)` (shove + squash) around the sprite
   anchor. Hitstop tiers .055/.095/.12; `hitFlashStar` sizes 8/11/15 and is
   offset toward the contact side; sparks get a directional `vx`.
+
+## 5.2 Boss duel layer
+
+- **Boss state**: `spawnBoss` adds `move`, `moveT`, `lastMove`, `dashTrailT`.
+  `bossCall(b, move, name, color)` sets the move tag, resets `moveT`, stores
+  `lastMove` and floats a callout above the boss; `bossCanFollow(b)` gates
+  queued follow-ups (false when dead, transitioning, stunned, invulnerable or
+  no longer `game.boss`).
+- **Track-then-lock tells**: telegraph objects may carry `trackSrc`, `trackT`
+  and `locked`. `updateTelegraphs` rewrites `ax/ay` toward the player while
+  `t.t < dur * trackT`, then freezes them (`locked = true`). `onFire`
+  closures read the telegraph's final `ax/ay` (e.g. `tel.ax`), so the swept
+  lane matches the frozen tell.
+- **Boss moves**: `updateBellWidow` (swing/toll/toss/charge + P2 `swing2`,
+  `toss_echo`), `updateInkCrane` (sweep/dive/feathers/storm + P2 `sweep2`,
+  `feathers2`, second ring), `updateMirrorThief` (dash/stance/rain/twin +
+  P2 `burst`, `rain2`, `twin2`). Follow-ups schedule with `later(...)` +
+  `bossCanFollow`, and extend `b.busy` so no new move overlaps them.
+- **Rendering**: `pickBossFrame` reads `b.move` for thief poses (dash, cast,
+  atk2, parry), crane dive fold-in/fast wingbeat, and existing widow
+  windup/strike easing. `drawBoss` handles recoil via `recoilOf`.
+- **QA** is 51/51; tests fire moves directly by resetting boss
+  `phase`/`cycle`/`busy`/`cd`, advance with `__step(1)` and inspect
+  `game.telegraphs`, `lastMove`, projectiles and parry outcomes.

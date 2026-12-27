@@ -3,6 +3,39 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 5.2.0 — Duel (2026-12-27)
+
+- **Boss duels rebuilt around commit → lock → second decision** (game-bosses
+  rules): wind-ups now track the keeper for a fraction of the tell, then lock
+  and freeze the telegraph; every move prints a readable callout over the
+  boss and uses move-specific poses/FX.
+- **Bell Widow**: BELL SWING tracks 42% then locks, locks arc and can be
+  parried; phase 2 adds a return **SECOND CUT** 0.32 s later (different arc,
+  tracked 34%) that is cancelled if the first cut is parried. DEEP TOLL adds
+  a `glassBell` mandala VFX and a second sequential ring. GRAVE TOSS in P2
+  leaves a delayed **BELL ECHO** at the locked impact spot. BELL CHARGE gets
+  a dash trail.
+- **Ink Crane**: INK SWEEP releases 2 (P1) / 3 (P2) waves; P2 adds a tracked
+  **RETURN STROKE** after the fan. FEATHER FAN now telegraphs every feather
+  with its own honest line (5 lines per volley); P2 fires a re-aimed
+  **SECOND FAN**. DIVE adds a floor shock ring on landing in P2. INK STORM
+  grows to 8 circles in P2. Crane folds into its dive cutout during dive
+  wind-up.
+- **Mirror Thief**: SHADE/MIRROR DASH adds a delayed **MIRROR BURST** circle
+  in P2; BLADE RAIN adds **MIRROR HAIL** (4 extra circles) in P2; TWIN CUT is
+  now two sequential telegraphed cuts (first locked, **SECOND CUT** tracked)
+  instead of one simultaneous pair; move-specific thief poses (dash, cast,
+  atk2, parry) and `mirrorBurst`/`mirrorCut` VFX.
+- **Boss callouts, VFX & trails**: per-move names above the boss (`lastMove`
+  for tests), `glassBell` on TOLL, `glassShatter` on TOSS blasts,
+  `mirrorBurst`/`mirrorCut` on Thief moves, `petalStorm` on boss death, and
+  dash trail puffs/petals for every boss dash.
+- QA **51/51**, 0 console errors (new contracts: track-then-lock swing;
+  SECOND CUT queued and parry-cancelled; Crane 5-line feather fan + RETURN
+  STROKE; BELL ECHO; sequential Twin Cut). Docs: `redesign-5.2.md`,
+  `boss-moves.md`, architecture/combat standard, backlog KG-066. Title footer
+  `v5.2 · DUEL`; before/after sheet + 15 s boss reel in `qa-shots/`.
+
 ## KAGAMI 5.1.0 — Performance (2026-12-27)
 
 - **Hold sheets** (`HINA_HOLDS`): every hero attack now walks an uneven
