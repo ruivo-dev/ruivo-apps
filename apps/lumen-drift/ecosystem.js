@@ -1138,48 +1138,119 @@ export function createEcosystem(THREE, config) {
     return { geo: mergeGeoms(geos), anchors: tips };
   }
 
-  // ---------- Ground cover: grass cards, ferns, mossy boulder clusters ----------
+  // ---------- Ground cover: 3D tufts, 3D ferns, sculpted rock families ----------
+  // Shared tapered blade with a raised centre ridge (geometry-led clumps).
+  function ecoBlade(spec) {
+    var rows = spec.rows || 3;
+    var across = spec.across || 3;
+    var positions = [], cols = [], indices = [];
+    var c = new THREE.Color();
+    var leanX = spec.leanX || 0, leanZ = spec.leanZ || 0;
+    var len = Math.sqrt(leanX * leanX + leanZ * leanZ) || 1;
+    var perpX = -leanZ / len, perpZ = leanX / len;
+    var r, k;
+    for (r = 0; r < rows; r++) {
+      var t = r / (rows - 1);
+      var bend = t * t;
+      var cx = (spec.baseX || 0) + leanX * bend;
+      var cz = (spec.baseZ || 0) + leanZ * bend;
+      var w = spec.width * (0.35 + 0.65 * Math.sin(Math.PI * (0.18 + t * 0.72))) * (1 - t * 0.35);
+      if (spec.roundTip) w = spec.width * (1 - t * 0.55) * (0.4 + 0.6 * Math.sin(Math.PI * (0.2 + t * 0.7)));
+      var y = (spec.baseY || 0) + (spec.height || 0.4) * t;
+      for (k = 0; k < across; k++) {
+        var v = across === 1 ? 0 : k / (across - 1) - 0.5;
+        positions.push(
+          cx + perpX * w * v,
+          y + (1 - Math.abs(v * 2)) * 0.05 * Math.sin(t * Math.PI) * (spec.ridge === undefined ? 1 : spec.ridge),
+          cz + perpZ * w * v
+        );
+        spec.colorFn(t, k, c);
+        cols.push(c.r, c.g, c.b);
+      }
+    }
+    for (r = 0; r < rows - 1; r++) {
+      for (k = 0; k < across - 1; k++) {
+        var a = r * across + k;
+        var e = a + across;
+        indices.push(a, a + 1, e, a + 1, e + 1, e);
+      }
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   function buildTuftGeometry() {
     var geos = [];
+    // Geometry-led grass clump: 6 curved tapered blades, dark inner base.
+    for (var i = 0; i < 5; i++) {
+      var a = (i / 5) * TAU + 0.3;
+      var h = 0.44 + 0.26 * Math.abs(Math.sin(i * 1.9 + 0.4));
+      var lean = 0.2 + 0.12 * Math.sin(i * 2.3);
+      geos.push(ecoBlade({
+        baseX: Math.cos(a) * 0.07, baseZ: Math.sin(a) * 0.07, baseY: -0.04,
+        height: h, width: 0.1,
+        leanX: Math.cos(a) * lean, leanZ: Math.sin(a) * lean,
+        rows: 3, across: 3,
+        colorFn: function (t, k, c) {
+          c.copy(EARTH_DARK).lerp(EARTH_MID, 0.12 + t * 0.55).lerp(EARTH_LIGHT, t * t * 0.5);
+          if (k !== 1) c.multiplyScalar(0.82);
+        },
+      }));
+    }
+    // Low broadleaf tuft blades (second archetype in the clump).
+    for (var j = 0; j < 2; j++) {
+      var b = j * 2.6 + 0.9;
+      geos.push(ecoBlade({
+        baseX: Math.cos(b) * 0.14, baseZ: Math.sin(b) * 0.14, baseY: -0.03,
+        height: 0.2 + 0.05 * (j % 2), width: 0.17,
+        leanX: Math.cos(b) * 0.3, leanZ: Math.sin(b) * 0.3,
+        rows: 2, across: 3, roundTip: true,
+        colorFn: function (t, k, c) {
+          c.copy(EARTH_DARK).lerp(EARTH_MID, 0.28 + t * 0.42).lerp(FERN_TIP, t * t * 0.4);
+          if (k !== 1) c.multiplyScalar(0.84);
+        },
+      }));
+    }
+    // Painted grass cards only as a small soft fringe (not a rectangular slab).
     cards.add(geos, {
-      name: "grass", x: 0, y: -0.04, z: 0, w: 1.0, h: 0.68,
-      yaw: 0.25, lean: 0.04, bend: 0.12, rows: 2, shadeBase: 0.6, shadeTip: 0.96,
+      name: "grass", x: 0, y: -0.04, z: 0, w: 0.66, h: 0.46,
+      yaw: 0.3, lean: 0.04, bend: 0.1, rows: 2, shadeBase: 0.6, shadeTip: 0.96,
     });
     cards.add(geos, {
-      name: "grass", x: 0, y: -0.04, z: 0, w: 0.9, h: 0.6,
-      yaw: 0.25 + Math.PI * 0.5, lean: -0.04, bend: 0.1, rows: 2, shadeBase: 0.54, shadeTip: 0.92, flip: true,
-    });
-    cards.add(geos, {
-      name: "rosette", x: 0.04, y: -0.05, z: -0.03, w: 0.82, h: 0.46,
-      yaw: 1.3, lean: 0.03, bend: 0.08, rows: 2, shadeBase: 0.56, shadeTip: 0.94,
+      name: "grass", x: 0, y: -0.04, z: 0, w: 0.54, h: 0.38,
+      yaw: 0.3 + Math.PI * 0.5, lean: -0.03, bend: 0.08, rows: 2, shadeBase: 0.54, shadeTip: 0.92, flip: true,
     });
     return mergeGeoms(geos);
   }
 
   function buildFernGeometry() {
     var geos = [];
-    // Five arching 3D fronds with a raised centre ridge, serrated width.
-    var fronds = 5, rows = 5, across = 3;
+    // Four arching 3D fronds with serrated width + a central ridge.
+    var fronds = 3, rows = 4, across = 3;
     for (var f = 0; f < fronds; f++) {
       var a = (f / fronds) * TAU + 0.35;
       var dx = Math.cos(a), dz = Math.sin(a);
       var px = -dz, pz = dx;
-      var spread = 0.95 + 0.16 * Math.sin(f * 1.9);
+      var spread = 0.86 + 0.16 * Math.sin(f * 1.9);
       var positions = [], cols = [], indices = [];
       var c = new THREE.Color();
       for (var r = 0; r < rows; r++) {
         var t = r / (rows - 1);
         var rad = spread * t;
-        var h = 0.18 + 0.86 * Math.sin(t * Math.PI * 0.86) - 0.3 * t * t;
-        var w = (0.3 * Math.sin(Math.PI * Math.min(1, t * 1.1)) + 0.025) * (0.72 + 0.28 * Math.abs(Math.sin(t * 11 + f)));
+        var h = 0.16 + 0.74 * Math.sin(t * Math.PI * 0.86) - 0.26 * t * t;
+        var w = (0.3 * Math.sin(Math.PI * Math.min(1, t * 1.1)) + 0.02) * (0.68 + 0.32 * Math.abs(Math.sin(t * 11 + f)));
         for (var k = 0; k < across; k++) {
           var v = k - 1;
           positions.push(
             dx * rad + px * w * v,
-            h + 0.08 * (1 - Math.abs(v)) * Math.sin(t * Math.PI),
+            h + 0.07 * (1 - Math.abs(v)) * Math.sin(t * Math.PI),
             dz * rad + pz * w * v
           );
-          c.copy(EARTH_DARK).lerp(EARTH_MID, 0.25 + t * 0.55).lerp(FERN_TIP, t * t * 0.72);
+          c.copy(EARTH_DARK).lerp(EARTH_MID, 0.22 + t * 0.55).lerp(FERN_TIP, t * t * 0.72);
           if (k === 1) c.lerp(GILL_CREAM, 0.2);
           else c.multiplyScalar(0.8);
           cols.push(c.r, c.g, c.b);
@@ -1198,48 +1269,196 @@ export function createEcosystem(THREE, config) {
       geo.setIndex(indices);
       geo.computeVertexNormals();
       geos.push(geo);
+      // Branching leaflet cards along each frond (2 rows per side).
+      for (var st = 0; st < 3; st++) {
+        var tt = 0.32 + st * 0.24;
+        var rad2 = spread * tt;
+        var h2 = 0.16 + 0.72 * Math.sin(tt * Math.PI * 0.86) - 0.26 * tt * tt - 0.06;
+        for (var side = 0; side < 2; side++) {
+          var sg = side === 0 ? 1 : -1;
+          cards.add(geos, {
+            name: st % 2 === 0 ? "fern" : "frondPale",
+            x: dx * rad2 + px * sg * 0.16, y: h2, z: dz * rad2 + pz * sg * 0.16,
+            w: 0.52 - st * 0.06, h: 0.36 - st * 0.04,
+            yaw: Math.atan2(dx, dz) + (side ? Math.PI : 0) + 0.7, lean: 0.3, bend: 0.3,
+            rows: 2, twist: sg * 0.2, shadeBase: 0.55, shadeTip: 0.95,
+          });
+        }
+      }
     }
-    // Painted frond cards layered on top for botanical detail.
+    // One soft upright frond card for fill (kept small).
     cards.add(geos, {
-      name: "fern", x: 0, y: 0, z: 0, w: 1.7, h: 1.2, yaw: 0.5, lean: 0.3, bend: 0.55,
+      name: "fern", x: 0, y: 0, z: 0, w: 0.95, h: 0.85, yaw: 0.5, lean: 0.28, bend: 0.42,
       rows: 3, shadeBase: 0.58, shadeTip: 0.96,
-    });
-    cards.add(geos, {
-      name: "fern", x: 0, y: 0, z: 0, w: 1.6, h: 1.15, yaw: 0.5 + Math.PI * 0.5, lean: 0.3, bend: 0.55,
-      rows: 3, shadeBase: 0.52, shadeTip: 0.92, flip: true,
     });
     return mergeGeoms(geos);
   }
 
+  // Sculpted rock families: stratified slab, cracked boulder, pebble cluster,
+  // with baked vertex bands (warm lit top, cool dark moss-contact base, ink
+  // crevices) and terrain-sunk skirts. All three share one instanced mesh.
   function buildRockGeometry() {
     var geos = [];
-    var defs = [
-      { x: 0, y: 0, z: 0, s: 1.0, sy: 0.68, seed: 1.0 },
-      { x: 0.62, y: -0.05, z: 0.3, s: 0.52, sy: 0.6, seed: 2.7 },
-      { x: -0.5, y: -0.02, z: -0.28, s: 0.42, sy: 0.62, seed: 4.1 },
-    ];
-    for (var d = 0; d < defs.length; d++) {
-      var D = defs[d];
-      var g = new THREE.DodecahedronGeometry(0.62 * D.s, 0);
-      var pos = g.getAttribute("position");
-      for (var i = 0; i < pos.count; i++) {
-        var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-        var j = 1 + 0.13 * Math.sin(x * 5.1 + z * 3.7 + D.seed) + 0.09 * Math.sin(y * 6.3 + x * 2.1 + D.seed);
-        pos.setXYZ(i, x * j + D.x, y * j * D.sy + 0.2 * D.s + D.y, z * j + D.z);
+    var SLATE = new THREE.Color(0x3d4952);
+    var MOSS_DARK = new THREE.Color(0x33463a);
+    var ROCK_MIDC = new THREE.Color(0x6c5a50);
+    var ROCK_WARM = new THREE.Color(0x9c7e66);
+    var ROCK_CREAM = new THREE.Color(0xbfa07e);
+    var CRACK = new THREE.Color(0x1e1815);
+    var c = new THREE.Color();
+    var tmp = new THREE.Color();
+
+    function bandColor(y, topY, side, out) {
+      // vertical banded rock colour: mossy/slate base -> warm mid -> cream top
+      var t = clamp((y + 0.32) / (topY + 0.32), 0, 1);
+      out.copy(MOSS_DARK).lerp(SLATE, smoothstep(0.05, 0.32, t));
+      out.lerp(ROCK_MIDC, smoothstep(0.28, 0.62, t));
+      out.lerp(ROCK_WARM, smoothstep(0.58, 0.9, t));
+      out.lerp(ROCK_CREAM, smoothstep(0.86, 1.0, t) * 0.55);
+      if (side) out.multiplyScalar(0.86);
+      return out;
+    }
+
+    // ---- Variant A: stratified slab (three stepped irregular strata) ----
+    (function () {
+      var cx = -0.08, cz = 0.02, seed = 1.4;
+      var layers = [
+        { y0: -0.36, h: 0.46, rx: 0.86, rz: 0.68, rot: 0.25, ox: -0.05, oz: 0.04 },
+        { y0: 0.1, h: 0.3, rx: 0.62, rz: 0.5, rot: 0.52, ox: 0.07, oz: -0.03 },
+        { y0: 0.4, h: 0.2, rx: 0.4, rz: 0.34, rot: 0.86, ox: -0.03, oz: 0.05 },
+      ];
+      var sides = 7;
+      var pos = [], col = [], idx = [];
+      function vert(x, y, z, yTop, isTop, shade) {
+        pos.push(x, y, z);
+        if (isTop) c.copy(ROCK_WARM).lerp(ROCK_CREAM, clamp((y - 0.2) / 0.5, 0, 1) * 0.6);
+        else bandColor(y, yTop, true, c);
+        c.multiplyScalar(shade);
+        col.push(c.r, c.g, c.b);
+        return pos.length / 3 - 1;
       }
-      (function (seed) {
-        paintGeometry(g, function (x, y, z, c) {
-          var m = clamp((y - 0.2 - 0.2 * 0) / 0.42, 0, 1);
-          var rock = clamp((y + 0.2) / 0.72, 0, 1);
-          c.copy(ROCK_DARK).lerp(ROCK_LIGHT, rock);
-          // Pale lichen patches and moss caps on the upper faces.
-          c.lerp(MOSS_TOP, m * m * 0.88);
-          c.lerp(new THREE.Color(0xc8c0b4), clamp(Math.sin(x * 6.0 + z * 5.0 + seed) * 0.5, 0, 1) * 0.3 * (1 - m));
-        });
-      })(D.seed);
+      for (var li = 0; li < layers.length; li++) {
+        var L = layers[li];
+        var top = L.y0 + L.h;
+        var ring = [];
+        for (var i = 0; i < sides; i++) {
+          var a = (i / sides) * TAU + L.rot;
+          var jit = 1 + 0.2 * Math.sin(i * 2.3 + seed + li * 1.7) + 0.11 * Math.cos(i * 4.1 + seed);
+          ring.push({
+            x: cx + (L.ox || 0) + Math.cos(a) * L.rx * jit,
+            z: cz + (L.oz || 0) + Math.sin(a) * L.rz * jit,
+            y: L.y0 + (i % 2 ? 0.025 : -0.02),
+            top: top + (i % 2 ? 0.03 : -0.02),
+          });
+        }
+        // side quads with strata bands; one or two faces darkened as crevices
+        for (i = 0; i < sides; i++) {
+          var p0 = ring[i], p1 = ring[(i + 1) % sides];
+          var crack = (i === 2 && li === 0) || (i === 5 && li === 1);
+          var shade = crack ? 0.42 : 0.9 + 0.16 * Math.sin(i * 1.7 + li + seed);
+          var a0 = vert(p0.x, p0.y, p0.z, top, false, shade);
+          var a1 = vert(p1.x, p1.y, p1.z, top, false, shade);
+          var b0 = vert(p0.x, p0.top, p0.z, top, false, shade * 1.04);
+          var b1 = vert(p1.x, p1.top, p1.z, top, false, shade * 1.04);
+          idx.push(a0, a1, b0, a1, b1, b0);
+          // dark upper ledge lip on alternate faces (strata shadow line)
+          if (li === 0) {
+            var u0 = vert(p0.x, top, p0.z, top, true, 0.8);
+            var u1 = vert(p1.x, top, p1.z, top, true, 0.8);
+            idx.push(b0, b1, u0, b1, u1, u0);
+          }
+        }
+        // top cap (slightly domed) in warm lit tone
+        var tc = vert(cx + 0.02 * Math.sin(seed + li), top + 0.05 + (li === layers.length - 1 ? 0.04 : 0.02), cz, top, true, 1.0);
+        for (i = 0; i < sides; i++) {
+          var q0 = ring[i], q1 = ring[(i + 1) % sides];
+          var m0 = vert(q0.x, q0.top, q0.z, top, true, 0.9 + 0.1 * Math.sin(i * 2.1 + li));
+          var m1 = vert(q1.x, q1.top, q1.z, top, true, 0.9 + 0.1 * Math.sin((i + 1) * 2.1 + li));
+          idx.push(tc, m0, m1);
+        }
+      }
+      var g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
       g.computeVertexNormals();
       geos.push(g);
-    }
+    })();
+
+    // ---- Variant B: cracked boulder (chiselled icosahedron, 80 tris) ----
+    (function () {
+      var g = new THREE.IcosahedronGeometry(0.55, 1);
+      var pos = g.getAttribute("position");
+      var seed = 3.1;
+      var bx = 0.74, by = 0.12, bz = 0.3;
+      for (var i = 0; i < pos.count; i++) {
+        var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        // chisel flat planes + shallow fracture
+        var j = 1 + 0.18 * Math.sin(x * 5.3 + y * 3.1 + seed) + 0.12 * Math.cos(z * 6.1 + seed);
+        x *= 1.12 * j; y *= 0.86 * j; z *= 0.94 * j;
+        if (y < -0.3) y = -0.3 + (y + 0.3) * 0.2; // flat sunken base
+        x = clamp(x, -0.68, 0.68);
+        // split the boulder along a diagonal fracture: push the right half out
+        if (x > 0.12) { x += 0.045; z += 0.03; }
+        pos.setXYZ(i, x + bx, y + by + 0.4, z + bz);
+      }
+      g.computeVertexNormals();
+      // bake per-vertex bands + ice/ink crack plane + moss cap
+      paintGeometry(g, function (x, y, z, out) {
+        var lx = x - bx, lz = z - bz;
+        var top = clamp((y - 0.12) / 0.68, 0, 1);
+        out.copy(MOSS_DARK).lerp(SLATE, smoothstep(0.02, 0.3, top));
+        out.lerp(ROCK_MIDC, smoothstep(0.26, 0.6, top));
+        out.lerp(ROCK_WARM, smoothstep(0.55, 0.95, top));
+        // warm top lit planes
+        out.lerp(ROCK_CREAM, smoothstep(0.82, 1, top) * 0.5);
+        // moss contact base
+        out.lerp(MOSS_TOP, smoothstep(0.28, 0.02, top) * 0.45);
+        // ink fracture crevice on the split plane
+        var crack = smoothstep(0.11, 0.0, Math.abs(lx - 0.12 - 0.02 * Math.sin(y * 4)));
+        out.lerp(CRACK, crack * 0.72);
+        // faceted planar shading noise
+        out.multiplyScalar(0.88 + 0.16 * Math.sin(lx * 7 + lz * 5 + y * 4 + seed));
+      });
+      geos.push(g);
+    })();
+
+    // ---- Variant C: pebble cluster (5 displaced low-poly pebbles) ----
+    (function () {
+      var defs = [
+        { x: -0.62, y: 0.08, z: -0.34, s: 0.23, sy: 0.7, seed: 1.1 },
+        { x: 0.16, y: 0.07, z: 0.56, s: 0.2, sy: 0.68, seed: 3.9 },
+      ];
+      for (var d = 0; d < defs.length; d++) {
+        var D = defs[d];
+        var g = new THREE.IcosahedronGeometry(D.s, 0);
+        var pos2 = g.getAttribute("position");
+        for (var i = 0; i < pos2.count; i++) {
+          var x = pos2.getX(i), y = pos2.getY(i), z = pos2.getZ(i);
+          var j = 1 + 0.16 * Math.sin(x * 11 + D.seed) + 0.1 * Math.cos(z * 9 + D.seed);
+          pos2.setXYZ(i, x * j * 1.15 + D.x, Math.max(y * j * D.sy, -D.s * 0.55) + D.y, z * j + D.z);
+        }
+        g.computeVertexNormals();
+        (function (dd) {
+          paintGeometry(g, function (x, y, z, out) {
+            var ty = clamp((y + 0.14) / 0.34, 0, 1);
+            out.copy(MOSS_DARK).lerp(ROCK_MIDC, smoothstep(0.1, 0.6, ty));
+            out.lerp(ROCK_WARM, smoothstep(0.5, 1, ty) * 0.85);
+            out.lerp(MOSS_TOP, smoothstep(0.35, 0.05, ty) * 0.4);
+            out.multiplyScalar(0.86 + 0.16 * Math.sin(x * 9 + z * 7 + dd.seed));
+          });
+        })(D);
+        geos.push(g);
+      }
+      // low terrain-sunk scree skirt slab under the pebbles
+      var skirt = new THREE.CylinderGeometry(0.64, 0.78, 0.16, 7, 1);
+      skirt.translate(-0.28, -0.02, 0.02);
+      paintGeometry(skirt, function (x, y, z, out) {
+        out.copy(MOSS_DARK).lerp(SLATE, clamp((y + 0.1) / 0.2, 0, 1) * 0.6).lerp(ROCK_MIDC, clamp((y + 0.05) / 0.15, 0, 1) * 0.3);
+      });
+      geos.push(skirt);
+    })();
+
     return mergeGeoms(geos);
   }
 
@@ -1747,15 +1966,18 @@ export function createEcosystem(THREE, config) {
   var tuftMesh = makeInstanced(tuftGeo, foliageMat, TUFT_CAP);
   var fernMesh = makeInstanced(fernGeo, foliageSwayMat, FERN_CAP);
   var rockMesh = makeInstanced(rockGeo, foliageMat, ROCK_CAP);
+  rockMesh.name = "eco:rocks";
+  tuftMesh.name = "eco:tufts";
+  fernMesh.name = "eco:ferns";
 
   // Ink hull companions (same matrices, written in the update loops). Cap ink
   // shells are skipped: the shader rim ink carries their contour and the
   // hand-painted gills keep the caps from reading as flat discs.
   var stemInk = makeInstanced(stemGeo, inkThinMat, MUSHROOM_CAP);
   var rootInk = makeInstanced(archData.geo, inkRootMat, ROOT_CAP);
-  // Base rock geometry for the ink shell: shelf fungi are painted detail, not
-  // a silhouette that needs an inked hull.
-  var rockInk = makeInstanced(rockBaseGeo, inkRockMat, ROCK_CAP);
+  // Rock contours are carried by the gouache rim ink in foliageMat, so rocks
+  // need no inverted-hull shell (keeps the high-tier triangle budget in check).
+  var rockInk = null;
 
   // Registry flora batches (4 added draw calls: reeds, trees, lanterns, rosettes).
   for (var fb = 0; fb < floraBatchNames.length; fb++) {
@@ -2371,7 +2593,7 @@ export function createEcosystem(THREE, config) {
     updateJellies(bellMesh, tendrilMesh, jellyProps, time, started, flow);
     updateGround(tuftMesh, null, tuftProps, time);
     updateGround(fernMesh, null, fernProps, time);
-    updateGround(rockMesh, rockInk, rockProps, time);
+    updateGround(rockMesh, null, rockProps, time);
     for (var fu = 0; fu < floraBatchNames.length; fu++) {
       var fuName = floraBatchNames[fu];
       updateFloraBatch(floraMeshes[fuName], floraProps[fuName], time);
