@@ -61,7 +61,7 @@ const THIEF_ART = {
   cast: './assets/thief-cast.png',
   dash: './assets/thief-dash.png',
 };
-const ART_VERSION = '69';
+const ART_VERSION = '691';
 
 function loadImage(src) {
   return new Promise((resolve) => {

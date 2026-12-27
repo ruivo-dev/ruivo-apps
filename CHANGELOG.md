@@ -3,6 +3,23 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.9.1 — Rite follow-up (2026-12-27)
+
+- **Safe tutorial**: tutorial strip now gates wave spawns and enemy/boss/
+  hazard ticks for its full duration on stage 0; completion only while alive
+  (idle newcomer takes 0 damage, then wave 1 enters).
+- **Hub**: anchors moved farther in front (gate 236 / arsenal 254 / mirror
+  and Kiku 298); weapon and SPEND MOON labels moved to the top stack; Kiku
+  hub message shows her pixel portrait.
+- **Gates**: dwell raised to 0.8 s with a fill ring (no accidental crossing
+  commits); Enter still commits immediately.
+- **Title**: menu plate auto-sizes to label + sub (CONTINUE overflow fixed),
+  4-item rows compact to 28 px, footer scrim, seal moved clear of wordmark.
+- **?noart**: paintBg uses 640x360 fallback at (0,0) and clears frames;
+  no ghost HUD; title plate always drawn.
+- **Readability**: enemy damage numbers above HP bars; sumi/kasa rim light
+  brightened. QA 103/103, 0 errors; docs redesign-6.9.1.md.
+
 ## KAGAMI 6.9.0 — Rite (2026-12-27)
 
 - **First-run + Hades loop**: safe stage intro (waves/enemies/bosses frozen

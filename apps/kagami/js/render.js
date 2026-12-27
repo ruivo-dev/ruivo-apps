@@ -11,6 +11,11 @@ import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo, STYL
 
 let SP = null;
 function sprites() { return SP || (SP = getSprites()); }
+function paintBg(ctx, id) {
+  const bg = getBackground(id);
+  if (hasGeneratedBackground(id)) ctx.drawImage(bg, -48, -27);
+  else ctx.drawImage(bg, 0, 0);
+}
 
 let kikuCache = null;
 let generatedKiku = null;
@@ -2025,48 +2030,60 @@ function drawTitle(ctx, game) {
   // Big logotype with a vermilion drop shadow.
   drawDisplay(ctx, 'KAGAMI', 31, 21, { scale: 4, color: PAL.paper, outline: PAL.ink0, shadow: PAL.verm1 });
   // Vermilion hanko seal with a carved mirror mark.
-  ctx.fillStyle = PAL.verm2; ctx.fillRect(222, 24, 34, 34);
-  ctx.fillStyle = PAL.verm3; ctx.fillRect(222, 24, 34, 2);
-  ctx.fillStyle = PAL.verm1; ctx.fillRect(222, 56, 34, 2);
+  ctx.fillStyle = PAL.verm2; ctx.fillRect(230, 24, 32, 34);
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(230, 24, 32, 2);
+  ctx.fillStyle = PAL.verm1; ctx.fillRect(230, 56, 32, 2);
   ctx.fillStyle = PAL.paper;
-  ctx.fillRect(233, 32, 12, 2); ctx.fillRect(233, 40, 12, 2); ctx.fillRect(238, 30, 2, 22); ctx.fillRect(227, 37, 7, 2); ctx.fillRect(244, 45, 7, 2);
-  ctx.fillStyle = PAL.paper; ctx.fillRect(227, 50, 2, 2); ctx.fillRect(249, 32, 2, 2);
+  ctx.fillRect(240, 32, 12, 2); ctx.fillRect(240, 40, 12, 2); ctx.fillRect(245, 30, 2, 22); ctx.fillRect(234, 37, 7, 2); ctx.fillRect(251, 45, 7, 2);
+  ctx.fillStyle = PAL.paper; ctx.fillRect(234, 50, 2, 2); ctx.fillRect(255, 32, 2, 2);
   drawText(ctx, 'A MOON IN TWO WORLDS', 34, 60, { size: 1, color: PAL.steel3, shadow: PAL.ink0 });
   ctx.fillStyle = PAL.verm3; ctx.fillRect(34, 72, 58, 2);
 
-  // Menu
+  // Menu: rows compact to 28 px when 4 items exist; plate auto-sizes to the
+  // longest label + sub-hint so CONTINUE never spills over the artwork.
   const items = game.titleItems;
-  let y = items.length > 2 ? 198 : 214;
-  if (hasGeneratedBackground('title')) {
-    // Soft ink plate keeps the menu legible over the painted bridge/hair.
-    ctx.fillStyle = 'rgba(6,9,20,0.94)';
-    ctx.fillRect(26, y - 18, 240, items.length * 34 + 20);
-    ctx.fillRect(266, y - 18, 8, 8);
-    ctx.fillStyle = 'rgba(246,196,83,0.65)';
-    ctx.fillRect(26, y - 18, 2, items.length * 34 + 20);
-    ctx.fillStyle = 'rgba(122,26,42,0.85)';
-    ctx.fillRect(28, y - 18, 238, 2);
+  const stepY = items.length >= 4 ? 28 : 34;
+  const startY = items.length >= 4 ? 164 : items.length > 2 ? 198 : 214;
+  let y = startY;
+  let maxRow = 0;
+  for (const it of items) {
+    const w = 64 - 26 + textWidth(it.label, 2) + (it.sub ? 12 + textWidth(it.sub, 1) : 0) + 14;
+    if (w > maxRow) maxRow = w;
   }
+  const plateW = Math.max(240, Math.ceil(maxRow));
+  const plateH = items.length * stepY + 20;
+  ctx.fillStyle = 'rgba(6,9,20,0.94)';
+  ctx.fillRect(26, y - 18, plateW, plateH);
+  ctx.fillRect(26 + plateW, y - 18, 8, 8);
+  ctx.fillStyle = 'rgba(246,196,83,0.65)';
+  ctx.fillRect(26, y - 18, 2, plateH);
+  ctx.fillStyle = 'rgba(122,26,42,0.85)';
+  ctx.fillRect(28, y - 18, plateW - 2, 2);
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     const on = i === game.titleCursor;
+    const rowH = stepY - 4;
     if (on) {
       // Selected row: ink plate, gold left rule and vermilion seal bullet.
-      ctx.fillStyle = 'rgba(42,20,32,0.92)'; ctx.fillRect(40, y - 5, textWidth(it.label, 2) + 52, 27);
-      ctx.fillStyle = PAL.amber2; ctx.fillRect(40, y - 5, 2, 27);
-      ctx.fillStyle = PAL.verm2; ctx.fillRect(48, y + 4, 10, 10);
-      ctx.fillStyle = PAL.amber3; ctx.fillRect(51, y + 7, 4, 4);
-      ctx.fillStyle = PAL.paper; ctx.fillRect(52, y + 6, 2, 2);
+      const selW = textWidth(it.label, 2) + (it.sub ? 12 + textWidth(it.sub, 1) : 0) + 56;
+      ctx.fillStyle = 'rgba(42,20,32,0.92)'; ctx.fillRect(40, y - 5, Math.min(selW, plateW - 20), rowH);
+      ctx.fillStyle = PAL.amber2; ctx.fillRect(40, y - 5, 2, rowH);
+      ctx.fillStyle = PAL.verm2; ctx.fillRect(48, y + 3, 10, 10);
+      ctx.fillStyle = PAL.amber3; ctx.fillRect(51, y + 6, 4, 4);
+      ctx.fillStyle = PAL.paper; ctx.fillRect(52, y + 5, 2, 2);
     }
     drawText(ctx, it.label, 64, y, { size: 2, color: on ? PAL.paper : PAL.steel3, shadow: on ? PAL.ink0 : '#070a14' });
     if (on && it.sub) drawText(ctx, it.sub, 64 + textWidth(it.label, 2) + 12, y + 6, { size: 1, color: PAL.amber3, shadow: PAL.ink0 });
-    y += 34;
+    y += stepY;
   }
-  drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
+  // Help footer scrim so artwork never cuts through the hint line.
+  ctx.fillStyle = 'rgba(6,9,20,0.78)'; ctx.fillRect(24, 336, 220, 18);
+  ctx.fillStyle = 'rgba(246,196,83,0.35)'; ctx.fillRect(24, 336, 220, 1);
+  drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 341, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v6.9  ·  RITE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.9.1  ·  RITE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -2190,7 +2207,7 @@ function drawHubStation(ctx, game, st, h, t) {
       ctx.fillStyle = tw > 0.5 ? PAL.paper : PAL.steel3;
       ctx.fillRect(x - 23, y - 36, 2, 2); ctx.fillRect(x + 23, y - 16, 2, 2); ctx.fillRect(x + 20, y - 46, 2, 2);
       drawText(ctx, 'MIRROR', x, y - 76, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
-      if (near) drawText(ctx, 'SPEND MOON', x, y + 34, { size: 1, color: PAL.amber3, outline: PAL.ink0, align: 'center' });
+      if (near) drawText(ctx, 'SPEND MOON', x, y - 64, { size: 1, color: PAL.amber3, outline: PAL.ink0, align: 'center' });
     } else if (st.id === 'arsenal') {
       // Weapon rack with the three blades displayed.
       const wid = (game.progress && game.progress.meta && game.progress.meta.weapon) || 'katana';
@@ -2231,8 +2248,8 @@ function drawHubStation(ctx, game, st, h, t) {
       // base board
       ctx.fillStyle = PAL.ink0; ctx.fillRect(x - 32, y + 28, 64, 6);
       ctx.fillStyle = PAL.amber1; ctx.fillRect(x - 30, y + 29, 60, 3);
-      drawText(ctx, 'ARSENAL', x, y - 44, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
-      drawText(ctx, wn, x, y + 38, { size: 1, color: near ? PAL.amber3 : PAL.steel3, outline: PAL.ink0, align: 'center' });
+      drawText(ctx, 'ARSENAL', x, y - 58, { size: 1, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
+      drawText(ctx, wn, x, y - 45, { size: 1, color: near ? PAL.amber3 : PAL.steel3, outline: PAL.ink0, align: 'center' });
     } else if (st.id === 'kiku') {
       // Kiku: seated white fox spirit on a shrine cushion.
       fillEllipseCrisp(ctx, x, y + 32, 34, 11, 'rgba(4,7,14,0.68)');
@@ -2292,7 +2309,8 @@ function drawHubStation(ctx, game, st, h, t) {
 function drawHub(ctx, game) {
   const h = game.hub || { x: 320, y: 300, face: 1, moving: false, runT: 0, near: null, msg: null };
   const t = game.clock;
-  ctx.drawImage(getBackground('sanctumBoss'), -48, -27);
+  ctx.fillStyle = PAL.night0; ctx.fillRect(0, 0, W, H);
+  paintBg(ctx, 'sanctumBoss');
   ctx.fillStyle = 'rgba(7,10,20,0.44)';
   ctx.fillRect(0, 0, W, H);
   // Soft stage vignette at the very edges
@@ -2349,15 +2367,24 @@ function drawHub(ctx, game) {
   inkPlate(ctx, W - bw - 8, H - 28, bw, 20, PAL.steel2);
   drawText(ctx, bhelp, W - bw / 2 - 8, H - 23, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
 
-  // Kiku / Arsenal message panel
+  // Kiku / Arsenal message panel (Kiku gets her portrait in hub talk too)
   if (h.msg) {
-    const px = Math.round(W / 2 - 220), py = 240, pw = 440, ph = 76;
-    panel(ctx, px, py, pw, ph, { fill: 'rgba(10,18,32,0.97)', border: PAL.amber2 });
+    const isKiku = h.msg.who === 'KIKU';
+    const px = Math.round(W / 2 - 220), py = 240, pw = 440, ph = 80;
+    panel(ctx, px, py, pw, ph, { fill: 'rgba(10,18,32,0.98)', border: PAL.amber2 });
     ctx.fillStyle = PAL.verm2; ctx.fillRect(px + 10, py + 7, textWidth(h.msg.who, 1) + 14, 13);
     drawText(ctx, h.msg.who, px + 17, py + 10, { size: 1, color: PAL.paper });
-    const lines = wrapLines(h.msg.text, pw - 40, 1);
+    let tx = px + 16;
+    if (isKiku) {
+      ctx.fillStyle = PAL.ink0; ctx.fillRect(px + 12, py + 23, 46, 46);
+      ctx.drawImage(kikuPortrait(), px + 14, py + 25, 42, 42);
+      ctx.fillStyle = PAL.amber1; ctx.fillRect(px + 12, py + 23, 46, 1); ctx.fillRect(px + 12, py + 68, 46, 1);
+      ctx.fillRect(px + 12, py + 23, 1, 46); ctx.fillRect(px + 57, py + 23, 1, 46);
+      tx = px + 68;
+    }
+    const lines = wrapLines(h.msg.text, pw - (tx - px) - 22, 1);
     let ly = py + 30;
-    for (const ln of lines.slice(0, 4)) { drawText(ctx, ln, px + 16, ly, { size: 1, color: PAL.steel3 }); ly += 12; }
+    for (const ln of lines.slice(0, 4)) { drawText(ctx, ln, tx, ly, { size: 1, color: PAL.steel3 }); ly += 12; }
     drawText(ctx, 'ENTER / ESC  CLOSE', px + pw - 14, py + ph - 15, { size: 1, color: PAL.steel1, align: 'right' });
   }
   // overlays handled by drawFrame hook
@@ -2529,7 +2556,7 @@ function drawGates(ctx, game, time) {
     ctx.restore();
     pixelRing(ctx, x, y, g.r, gry, near ? PAL.paper : col, 2, near ? 0.95 : 0.6, 0, 0);
     if (near) {
-      const pr = clamp(game.gateOpen / 0.2, 0, 1);
+      const pr = clamp(game.gateOpen / 0.8, 0, 1);
       if (pr > 0) {
         const steps = Math.max(6, Math.ceil(28 * pr));
         for (let i = 0; i < steps; i++) {
@@ -2781,6 +2808,7 @@ function drawMapOverlay(ctx, game) {
 }
 
 function drawPlay(ctx, game) {
+  ctx.fillStyle = PAL.night0; ctx.fillRect(0, 0, W, H);
   const time = game.time;
   // Camera shake + impact zoom punch in whole pixels, deterministic from the clock.
   const sh = game.settings.shake ? game.shake : 0;
@@ -2796,8 +2824,7 @@ function drawPlay(ctx, game) {
 
   ctx.save();
   ctx.translate(shakeX - camX, shakeY - camY - kick);
-  const bg = getBackground(game.bgId);
-  ctx.drawImage(bg, -48, -27);
+  paintBg(ctx, game.bgId);
   const regionId = game.region.id;
   drawAmbient(ctx, regionId, game.clock * 0.6);
 
@@ -2903,7 +2930,8 @@ export function drawFrame(ctx, game) {
   if (game.scene === 'ending') { drawEnding(ctx, game); return; }
   if (game.scene === 'dialogue' && game.dialogue && game.dialogue.id === 'cold_open') {
     // Cold open plays over the first court before the world exists.
-    ctx.drawImage(getBackground('shrine'), -48, -27);
+    ctx.fillStyle = PAL.night0; ctx.fillRect(0, 0, W, H);
+    paintBg(ctx, 'shrine');
     drawAmbient(ctx, 'shrine', game.clock * 0.6);
     ctx.fillStyle = 'rgba(7,10,20,0.35)';
     ctx.fillRect(0, 0, W, H);

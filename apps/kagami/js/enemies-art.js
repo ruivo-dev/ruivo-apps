@@ -346,8 +346,8 @@ function sumi(o = {}) {
     p.px(hx + 12, hy + 3, PAL.paper);
   }
 
-  p.outline(PAL.night1, true);
-  rim(p, PAL.steel2);
+  p.outline(PAL.night0, true);
+  rim(p, PAL.steel3);
   return { canvas: p.canvas, ax: 30, ay: 45 };
 }
 

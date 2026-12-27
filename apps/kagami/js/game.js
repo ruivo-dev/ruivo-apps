@@ -17,7 +17,7 @@ const MAX_HP = 8;
 const PARRY_TOTAL = 0.28;
 const PARRY_WIN = [0.02, 0.14];
 const FLIP_CD = 1.0;
-const GATE_DWELL = 0.2;
+const GATE_DWELL = 0.8;
 const GATE_RY = 0.636;
 const BUFFER_TIME = 0.32;
 const CLEAVE_HOLD = 0.11;
@@ -510,10 +510,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   }
 
   const HUB_STATIONS = [
-    { id: 'gate', x: 320, y: 132, r: 56, label: 'DESCENT', anchorY: 224, block: 44, talkR: 46 },
-    { id: 'mirror', x: 140, y: 196, r: 52, label: 'MIRROR', anchorY: 292, block: 34, talkR: 46 },
-    { id: 'arsenal', x: 238, y: 146, r: 46, label: 'ARSENAL', anchorY: 238, block: 34, talkR: 46 },
-    { id: 'kiku', x: 500, y: 196, r: 52, label: 'KIKU', anchorY: 292, block: 34, talkR: 46 },
+    { id: 'gate', x: 320, y: 132, r: 56, label: 'DESCENT', anchorY: 236, block: 44, talkR: 50 },
+    { id: 'mirror', x: 140, y: 196, r: 52, label: 'MIRROR', anchorY: 298, block: 34, talkR: 52 },
+    { id: 'arsenal', x: 238, y: 146, r: 46, label: 'ARSENAL', anchorY: 254, block: 34, talkR: 56 },
+    { id: 'kiku', x: 500, y: 196, r: 52, label: 'KIKU', anchorY: 298, block: 34, talkR: 52 },
   ];
   const KIKU_HUB_LINES = [
     'THE MIRROR KEEPS WHAT YOU SPEND, KEEPER.',
@@ -1292,7 +1292,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (game.settings.shake) game.shake = Math.min(6, game.shake + (opts.crit ? 2.5 : heavy ? 1.5 : 0.6));
     game.audio.sfx(heavy ? 'heavyhit' : (game.rand() > 0.5 ? 'hit' : 'hit2'));
     spawnParticlesOverTarget(e, heavy ? 'heavy' : 'light');
-    addDamageText(e, e.x + (game.rand() - 0.5) * 10, e.y - (opts.crit || heavy ? 48 : 42), dmg, opts.crit ? PAL.amber4 : heavy ? PAL.amber4 : PAL.paper, opts.crit ? 2 : heavy ? 2 : 1);
+    addDamageText(e, e.x + (game.rand() - 0.5) * 10, e.y - (opts.crit || heavy ? 70 : 62), dmg, opts.crit ? PAL.amber4 : heavy ? PAL.amber4 : PAL.paper, opts.crit ? 2 : heavy ? 2 : 1);
     if (opts.crit) addStatusText(e, e.x, e.y - 68, 'RIPOSTE', PAL.paper, 1);
     burst(e.x - dirX * 6, e.y - 27, { n: heavy ? 8 : 4, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: heavy ? 270 : 170, dur: 0.28, vz: 50, vx: dirX * 45 });
     if (heavy) {
@@ -3394,7 +3394,13 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.frame = game.frame || 0;
     game.stageTime += dt;
     if (game.stageIntro > 0) game.stageIntro = Math.max(0, game.stageIntro - step);
-    if (game.tutorialT > 0 && game.stageIntro <= 0) { game.tutorialT -= dt; if (game.tutorialT <= 0) { game.tutorialT = 0; game.tutorialDone = true; game.progress.tutorialDone = true; saveProgress(); } }
+    // First-run tutorial is a safe lesson: enemies and waves wait until the
+    // prompts finish (and completion is never marked while dead).
+    const tutorialLock = game.stageIndex === 0 && game.tutorialT > 0;
+    if (game.tutorialT > 0 && game.stageIntro <= 0 && game.player && !game.player.dead) {
+      game.tutorialT -= dt;
+      if (game.tutorialT <= 0) { game.tutorialT = 0; game.tutorialDone = true; game.progress.tutorialDone = true; saveProgress(); }
+    }
 
     game.shake *= Math.exp(-8 * step);
     if (game.shake < 0.2) game.shake = 0;
@@ -3431,7 +3437,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     } else game.heartbeatT = 0;
 
     // Waves: alternate spawn -> fight -> short breath -> spawn, then clear.
-    if (game.kind === 'arena' && !game.awaitingClear && game.waves.length && game.stageIntro <= 0) {
+    if (game.kind === 'arena' && !game.awaitingClear && game.waves.length && game.stageIntro <= 0 && !tutorialLock) {
       const alive = waveAlive();
       if (!alive) {
         if (game.waveIndex >= game.waves.length) {
@@ -3454,7 +3460,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
     // The stage intro is a safe tableau: no enemy, boss, projectile or
     // hazard ticks until the banner clears.
-    if (game.stageIntro <= 0) {
+    if (game.stageIntro <= 0 && !tutorialLock) {
       for (const e of game.enemies) updateEnemy(e, dt);
       if (game.boss) updateBoss(game.boss, dt);
       updateProjectiles(dt);
