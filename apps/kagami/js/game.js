@@ -17,7 +17,7 @@ const MAX_HP = 8;
 const PARRY_TOTAL = 0.28;
 const PARRY_WIN = [0.02, 0.14];
 const FLIP_CD = 1.0;
-const GATE_DWELL = 0.2;
+const GATE_DWELL = 0.8;
 const GATE_RY = 0.636;
 const BUFFER_TIME = 0.32;
 const CLEAVE_HOLD = 0.11;
@@ -45,7 +45,9 @@ function weaponById(id) { return WEAPONS[id] || WEAPONS.katana; }
 function defaultMeta() { return { moon: 0, vit: 0, parry: 0, hand: 0, castCd: 0, revive: 0, weapon: 'katana' }; }
 function maxHpOf(progress) {
   const m = (progress && progress.meta) || {};
-  return Math.min(12, MAX_HP + clamp(Number(m.vit) || 0, 0, 4));
+  const lv = (progress && progress.lv) || {};
+  const vigor = clamp(Number(lv['fox-vigor']) || 0, 0, 3);
+  return Math.min(15, MAX_HP + clamp(Number(m.vit) || 0, 0, 4) + vigor);
 }
 
 function newProgress() {
@@ -118,6 +120,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     out.endingPending = Boolean(out.endingPending);
     out.endingPaid = Boolean(out.endingPaid);
     out.tutorialDone = Boolean(out.tutorialDone);
+    out.lastMoon = Math.max(0, Math.round(Number(p.lastMoon) || 0));
     out.eliteClaims = Array.isArray(out.eliteClaims) ? out.eliteClaims.filter((x) => typeof x === 'string').slice(-64) : [];
     out.healedStage = Number.isFinite(Number(out.healedStage)) ? Math.round(Number(out.healedStage)) : -1;
     out.clearedStage = Number.isFinite(Number(out.clearedStage)) && p.clearedStage !== null ? clamp(Math.round(Number(out.clearedStage)), 0, TOTAL_STAGES - 1) : null;
@@ -170,6 +173,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.draft = { choices: pd.choices.map((c) => ({ ...c })), cursor: 0, t: 0 };
     game.draftCursor = 0;
     game.scene = 'draft';
+    game.input.clearTaps();
     game.time = Number(s.totalTime) || 0;
     game.audio.setTrack(info.kind === 'boss' ? 'boss' : info.region.music);
   }
@@ -226,7 +230,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         s.clears = (s.clears || 0) + 1;
         s.stage = 0; s.skills = []; s.lv = {}; s.hp = null; s.clearedStage = null; s.healedStage = -1; s.pendingDraft = null; s.usedRevive = false; s.eliteClaims = [];
         game.lastMoon = 80;
-      } else if (game.lastMoon == null) game.lastMoon = 80;
+      } else if (game.lastMoon == null) game.lastMoon = s.lastMoon || 80;
       // Keep endingPending true through the ending card so a second reload
       // replays the ending; it is cleared only when the player returns to title.
       s.endingPending = true;
@@ -338,18 +342,26 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     return addText(x, y, text, color, size, { owner, kind: 'status', dur: 0.62, vy: -18 });
   }
   function addDamageText(owner, x, y, dmg, color = PAL.paper, size = 1) {
-    const ex = game.texts.find((q) => q.owner === owner && q.kind === 'dmg' && q.t < 0.36);
+    const ex = game.texts.find((q) => q.owner === owner && q.kind === 'dmg' && q.t < 0.5);
     if (ex) {
       ex.total = (ex.total || Number(ex.text) || 0) + dmg;
       ex.text = String(ex.total);
-      ex.t = 0; ex.x = x; ex.y = y; ex.color = color; ex.size = Math.max(ex.size, size); ex.dur = 0.55;
+      ex.t = 0; ex.color = color; ex.size = Math.max(ex.size, size); ex.dur = 0.55;
       return ex;
     }
-    // Nudge away from an existing damage number so simultaneous cleave hits stay readable.
-    let tx = x, ty = y;
-    for (const q of game.texts) {
-      if (q.kind !== 'dmg') continue;
-      if (Math.abs(q.x - tx) < 26 && Math.abs(q.y - ty) < 13) tx = q.x + (tx >= q.x ? 22 : -22);
+    // Stack simultaneous damage numbers instead of letting them pile on top of
+    // each other; merge windows above already collapse rapid hits per owner.
+    let tx = clamp(x, 34, W - 34), ty = clamp(y, 54, 326);
+    for (let tries = 0; tries < 10; tries++) {
+      let hit = false;
+      for (const q of game.texts) {
+        if (q.kind !== 'dmg') continue;
+        if (Math.abs(q.x - tx) < 30 && Math.abs(q.y - ty) < 14) {
+          ty -= 14; tx = clamp(tx + (tries % 2 ? 14 : -14), 34, W - 34);
+          hit = true; break;
+        }
+      }
+      if (!hit) break;
     }
     const t = addText(tx, ty, String(dmg), color, size, { owner, kind: 'dmg', dur: 0.55, vy: -26 });
     t.total = dmg;
@@ -433,6 +445,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   // -------------------------------------------------------------------------
 
   function goTitle() {
+    game.input.clearTaps();
     game.scene = 'title';
     game.overlay = null;
     game.bgId = 'title';
@@ -458,7 +471,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const si = stageInfo(game.save.stage);
       items.push({ id: 'continue', label: 'CONTINUE', sub: `${si.region.act} · ${si.kind === 'boss' ? BOSSES[si.region.boss].name : si.region.name}` });
     }
-    items.push({ id: 'new', label: 'ENTER HALL', sub: 'MIRROR HALL' });
+    items.push({ id: 'new', label: 'NEW RUN', sub: 'ENTER MIRROR HALL' });
     const moon = (game.save && game.save.meta && game.save.meta.moon) || (game.progress && game.progress.meta && game.progress.meta.moon) || 0;
     items.push({ id: 'mirror', label: 'MIRROR', sub: `MOON ${moon} · CLEARS ${(game.save && game.save.clears) || 0}` });
     items.push({ id: 'settings', label: 'SETTINGS', sub: '' });
@@ -467,19 +480,24 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   }
 
   function newGame() {
-    const prevMeta = (game.save && game.save.meta) ? game.save.meta : (game.progress && game.progress.meta) || defaultMeta();
+    const prevSave = game.progress || {};
+    const prevMeta = (game.save && game.save.meta) ? game.save.meta : prevSave.meta || defaultMeta();
     const meta = { ...defaultMeta(), ...JSON.parse(JSON.stringify(prevMeta)) };
+    const seen = Array.isArray(prevSave.seen) ? [...prevSave.seen] : [];
+    const tutDone = Boolean(prevSave.tutorialDone);
     clearSave();
     game.progress = newProgress();
     game.progress.meta = meta;
+    game.progress.seen = seen;
+    game.progress.tutorialDone = tutDone;
     game.save = null;
     game.time = 0;
-    game.progress.tutorialDone = false;
     saveProgress();
     enterHub();
   }
 
   function enterHub() {
+    game.input.clearTaps();
     game.scene = 'hub';
     game.overlay = null;
     game.bgId = 'sanctumBoss';
@@ -493,10 +511,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   }
 
   const HUB_STATIONS = [
-    { id: 'gate', x: 320, y: 132, r: 56, label: 'DESCENT' },
-    { id: 'mirror', x: 140, y: 196, r: 52, label: 'MIRROR' },
-    { id: 'arsenal', x: 238, y: 146, r: 46, label: 'ARSENAL' },
-    { id: 'kiku', x: 500, y: 196, r: 52, label: 'KIKU' },
+    { id: 'gate', x: 320, y: 132, r: 56, label: 'DESCENT', anchorY: 236, block: 44, talkR: 50 },
+    { id: 'mirror', x: 140, y: 196, r: 52, label: 'MIRROR', anchorY: 298, block: 34, talkR: 52 },
+    { id: 'arsenal', x: 238, y: 146, r: 46, label: 'ARSENAL', anchorY: 254, block: 34, talkR: 56 },
+    { id: 'kiku', x: 500, y: 196, r: 52, label: 'KIKU', anchorY: 298, block: 34, talkR: 52 },
   ];
   const KIKU_HUB_LINES = [
     'THE MIRROR KEEPS WHAT YOU SPEND, KEEPER.',
@@ -528,14 +546,27 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const nx = h.x + (ax / (l || 1)) * 190 * dt, ny = h.y + (ay / (l || 1)) * 150 * dt;
       const hc = clampToStageFloor('sanctumBoss', nx, ny, 14);
       h.x = hc.x; h.y = Math.min(hc.y, 330);
+      // Solid station props: walk around them, never through/under the art.
+      for (const st of HUB_STATIONS) {
+        const by = st.y + 24, R = st.block || 34;
+        let dx = h.x - st.x, dy = h.y - by;
+        const d = Math.hypot(dx, dy);
+        if (d < R) {
+          if (d < 0.001) { dx = 0; dy = 1; }
+          const inv = R / Math.max(0.001, Math.hypot(dx, dy));
+          h.x = st.x + dx * inv; h.y = by + dy * inv;
+        }
+      }
+      const hf = clampToStageFloor('sanctumBoss', h.x, h.y, 12);
+      h.x = hf.x; h.y = Math.min(hf.y, 330);
       if (Math.abs(ax) > 0.01) h.face = ax < 0 ? -1 : 1;
       h.runT += dt;
     } else h.runT = 0;
     h.near = null;
     let best = 1e9;
     for (const st of HUB_STATIONS) {
-      const dd = Math.hypot(h.x - st.x, h.y - st.y);
-      if (dd < st.r && dd < best) { best = dd; h.near = st; }
+      const dd = Math.hypot(h.x - st.x, h.y - (st.anchorY ?? st.y));
+      if (dd < (st.talkR || 40) && dd < best) { best = dd; h.near = st; }
     }
     if (game.input.tap('pause')) { game.audio.sfx('ui'); goTitle(); return; }
     if (game.input.tap('confirm') || game.input.tap('light')) {
@@ -552,7 +583,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         game.audio.sfx('pick');
         h.msg = { who: 'ARSENAL', text: `${weaponById(next).name} — ${weaponById(next).desc}` };
       } else if (st.id === 'kiku') {
-        const lines = KIKU_HUB_LINES;
+        const clears = game.progress.clears || 0;
+        const lines = clears > 0
+          ? [`YOU BROUGHT THE MOON BACK ${clears === 1 ? 'ONCE' : clears + ' TIMES'}. THE HALL REMEMBERS, KEEPER.`].concat(KIKU_HUB_LINES)
+          : KIKU_HUB_LINES;
         const idx = (game.hubTalkIdx || 0) % lines.length;
         game.hubTalkIdx = idx + 1;
         game.audio.sfx('ui');
@@ -599,7 +633,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.afterimages = []; game.fx = []; game.draft = null; game.dialogue = null;
     game.progress.pendingDraft = null;
     game.progress.clearedStage = null;
-    game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
+    game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null; game.bossCall = null; game.breakT = 0;
     game.waveIndex = 0; game.waveDelay = 0.55; game.waves = info.kind === 'arena' ? info.region.waves : [];
     game.tutorialT = index === 0 && !game.progress.tutorialDone && !game.tutorialDone ? 12 : 0;
     game.bloomT = 0;
@@ -627,6 +661,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       game.stageIntro = 1.8;
     }
     game.scene = 'play';
+    game.input.clearTaps();
     game.audio.sfx('gate');
     game.audio.setTrack(info.kind === 'boss' ? 'boss' : info.region.music);
     if (!opts.fromContinue && !opts.retry) saveProgress();
@@ -671,7 +706,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.healedStage = -1;
     game.progress.clearedStage = null;
     game.progress.usedRevive = false; game.progress.endingPending = false; game.progress.endingPaid = false;
-    startStage(0, { retry: true });
+    game.progress.eliteClaims = [];
+    saveProgress();
+    enterHub();
   }
 
   function showEnding() {
@@ -696,6 +733,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function hasSkill(id) { return skillLvl(id) > 0; }
   function activeSlots() { return game.progress.skills; }
   function reachMul() { return 1 + 0.22 * skillLvl('long-reach'); }
+  function moonMul() { return 1 + 0.15 * clamp(skillLvl('moon-siphon'), 0, 3); }
   function dashMax() { return 1 + (skillLvl('wind-step') >= 1 ? 1 : 0); }
   function dashRecharge() { return DASH_RECHARGE * (1 - 0.12 * skillLvl('wind-step')); }
 
@@ -817,7 +855,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function startAttack(p, def, dirX, dirY) {
     if (def && WEAPONS[game.progress.meta && game.progress.meta.weapon]) {
       const w = WEAPONS[game.progress.meta.weapon];
-      def = { ...def, dmg: Math.max(1, Math.round(def.dmg * w.dmg)), range: Math.round(def.range * w.reach), kb: Math.round(def.kb * w.kb), lunge: Math.round(def.lunge * w.lunge * 10) / 10 };
+      const cm = def.name === 'cleave' ? clamp(skillLvl('cleave-mastery'), 0, 3) : 0;
+      def = { ...def, dmg: Math.max(1, Math.round(def.dmg * w.dmg * (1 + 0.15 * cm))), range: Math.round(def.range * w.reach * (1 + 0.06 * cm)), kb: Math.round(def.kb * w.kb), lunge: Math.round(def.lunge * w.lunge * 10) / 10 };
     }
     const l = Math.hypot(dirX, dirY) || 1;
     p.aimX = dirX / l; p.aimY = dirY / l;
@@ -1034,6 +1073,79 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         game.audio.sfx('heal');
         break;
       }
+      case 'fox-swap': {
+        const len = 130 + 14 * (lvl - 1);
+        const ec = clampToStageFloor(game.bgId, px + ax * len, py + ay * len, 8);
+        const ex = ec.x, ey = ec.y;
+        spawnFx('mirrorDash', { x1: px, y1: py, x2: ex, y2: ey, dur: 0.28 });
+        spawnFx('foxfireBurst', { x: px, y: py - 4, dur: 0.34, sy: 0.8 });
+        spawnFx('foxfireBurst', { x: ex, y: ey - 4, dur: 0.34, sy: 0.8 });
+        ringFx(px, py, 14, 54, PAL.fox3, 0.26, 3, 0.62);
+        ringFx(ex, ey, 14, 66, PAL.fox3, 0.28, 3, 0.62);
+        for (const t of targets()) {
+          const pr = pointSeg(t.x, t.y, px, py, ex, ey);
+          if (pr.d < 30 + t.r) dealHit(t, 18 * mul, { poise: 1, kb: 130, skill: true, bloom: 4, dirX: ax, dirY: ay });
+        }
+        p.x = ex; p.y = ey; p.inv = Math.max(p.inv, 0.28);
+        p.vx = 0; p.vy = 0;
+        burst(ex, ey - 20, { n: 12, kind: 'ember', cols: [PAL.fox3, PAL.fox4, PAL.petal3], speed: 170, dur: 0.45 });
+        kickZoom(0.032);
+        break;
+      }
+      case 'lotus-bloom': {
+        const tx = clamp(px + ax * 140, FLOOR.x0 + 20, FLOOR.x1 - 20);
+        const ty = clamp(py + ay * 96, FLOOR.y0 + 12, FLOOR.y1 - 8);
+        spawnFx('plumMark', { x: tx, y: ty - 1, dur: 0.6, loop: true, sy: 1 });
+        addTelegraph({
+          shape: 'circle', x: tx, y: ty, r: 62, dur: 0.55, style: 'petal',
+          onFire: () => {
+            spawnFx('plumBurst', { x: tx, y: ty - 10, dur: 0.44, scale: 1.25 });
+            spawnFx('petalStorm', { x: tx, y: ty - 4, dur: 0.42, scale: 0.75 });
+            ringFx(tx, ty, 18, 70, PAL.petal3, 0.32, 4, 0.62);
+            areaHit(tx, ty, 64, 24 * mul, { poise: 2, kb: 170, skill: true, heavy: true, bloom: 5 });
+            burst(tx, ty - 12, { n: 22, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.amber4], speed: 220, dur: 0.62, vz: 75 });
+            kickZoom(0.03);
+          },
+        });
+        break;
+      }
+      case 'blade-flurry': {
+        const base = Math.atan2(ay, ax);
+        const n = 3 + (lvl >= 3 ? 2 : 0);
+        for (let i = 0; i < n; i++) {
+          const ang = base + (i - (n - 1) / 2) * 0.2;
+          spawnProj({
+            x: px + Math.cos(ang) * 22, y: py + Math.sin(ang) * 16 - 8,
+            vx: Math.cos(ang) * 470, vy: Math.sin(ang) * 470, r: 13,
+            dmg: Math.round(12 * mul), team: 'player', kind: 'blade', pierce: lvl >= 2 ? 2 : 1, life: 0.72, color: PAL.steel4,
+          });
+        }
+        spawnFx('mirrorCut', { x: px + ax * 44, y: py + ay * 32 - 22, rot: base, dur: 0.22 });
+        burst(px + ax * 24, py + ay * 16 - 18, { n: 8, kind: 'spark', cols: [PAL.steel4, PAL.petal3, PAL.paper], speed: 170, dur: 0.3 });
+        kickZoom(0.026);
+        break;
+      }
+      case 'thunder-seal': {
+        const ts = targets().filter((t) => !t.dead).sort((a, b) => dist(a.x, a.y, px, py) - dist(b.x, b.y, px, py)).slice(0, 2 + lvl);
+        const marks = ts.map((t) => ({ x: t.x, y: t.y }));
+        if (!marks.length) marks.push({ x: clamp(px + ax * 110, FLOOR.x0 + 20, FLOOR.x1 - 20), y: clamp(py + ay * 80, FLOOR.y0 + 12, FLOOR.y1 - 8) });
+        marks.forEach((mk, i) => {
+          later(0.05 * i, () => {
+            spawnFx('plumMark', { x: mk.x, y: mk.y - 1, dur: 0.5, loop: true, sy: 0.85 });
+            addTelegraph({
+              shape: 'circle', x: mk.x, y: mk.y, r: 44, dur: 0.45, style: 'danger',
+              onFire: () => {
+                spawnFx('glassShatter', { x: mk.x, y: mk.y - 4, dur: 0.42, sy: 0.55 });
+                ringFx(mk.x, mk.y, 10, 50, PAL.amber4, 0.26, 3, 0.62);
+                areaHit(mk.x, mk.y, 46, 18 * mul, { poise: 2, kb: 100, skill: true, bloom: 4 });
+                burst(mk.x, mk.y - 14, { n: 12, kind: 'spark', cols: [PAL.amber4, PAL.paper, PAL.steel3], speed: 200, dur: 0.36, vz: 55 });
+              },
+            });
+          });
+        });
+        kickZoom(0.03);
+        break;
+      }
       default: break;
     }
     gainBloom(4);
@@ -1181,8 +1293,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (game.settings.shake) game.shake = Math.min(6, game.shake + (opts.crit ? 2.5 : heavy ? 1.5 : 0.6));
     game.audio.sfx(heavy ? 'heavyhit' : (game.rand() > 0.5 ? 'hit' : 'hit2'));
     spawnParticlesOverTarget(e, heavy ? 'heavy' : 'light');
-    addDamageText(e, e.x + (game.rand() - 0.5) * 10, e.y - (opts.crit || heavy ? 48 : 42), dmg, opts.crit ? PAL.amber4 : heavy ? PAL.amber4 : PAL.paper, opts.crit ? 2 : heavy ? 2 : 1);
-    if (opts.crit) addStatusText(e, e.x, e.y - 68, 'RIPOSTE', PAL.paper, 1);
+    addDamageText(e, e.x + (game.rand() - 0.5) * 10, e.y - (opts.crit || heavy ? 84 : 74), dmg, opts.crit ? PAL.amber4 : heavy ? PAL.amber4 : PAL.paper, opts.crit ? 2 : heavy ? 2 : 1);
+    if (opts.crit) addStatusText(e, e.x, e.y - 100, 'RIPOSTE', PAL.paper, 1);
     burst(e.x - dirX * 6, e.y - 27, { n: heavy ? 8 : 4, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: heavy ? 270 : 170, dur: 0.28, vz: 50, vx: dirX * 45 });
     if (heavy) {
       ringFx(e.x, e.y - 16, 8, 38, opts.crit ? PAL.paper : PAL.amber4, 0.18, 2, 0.62);
@@ -1269,7 +1381,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       return 'dodged';
     }
 
-    const parryHi = PARRY_WIN[1] + 0.02 * clamp(Number((game.progress.meta && game.progress.meta.parry) || 0), 0, 2);
+    const parryHi = PARRY_WIN[1] + 0.02 * clamp(Number((game.progress.meta && game.progress.meta.parry) || 0), 0, 2) + 0.02 * clamp(skillLvl('quick-draw'), 0, 3);
     if (p.state === 'parry' && p.parryT >= PARRY_WIN[0] && p.parryT <= parryHi && opts.parryable !== false) {
       parrySuccess(p, sx, sy, opts);
       return 'parry';
@@ -1330,6 +1442,13 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     ringFx(p.x, p.y - 22, 12, 64, PAL.amber4, 0.26, 3, 0.8);
     burst(p.x, p.y - 26, { n: 16, kind: 'spark', cols: [PAL.amber4, PAL.paper, PAL.petal4], speed: 250, dur: 0.4, vz: 90 });
     addText(p.x, p.y - 82, 'PARRY', PAL.amber4, 2);
+    // Thorn Petals: perfect parry detonates a petal ring.
+    const thorn = clamp(skillLvl('thorn-retaliate'), 0, 3);
+    if (thorn > 0) {
+      spawnFx('petalStorm', { x: p.x, y: p.y - 4, dur: 0.3, scale: 0.5 + 0.06 * thorn });
+      ringFx(p.x, p.y, 16, 72 + 6 * thorn, PAL.petal3, 0.28, 3, 0.62);
+      areaHit(p.x, p.y, 70 + 6 * thorn, 12 + 6 * thorn, { poise: 1, kb: 130, skill: true, bloom: 3 });
+    }
     // Mirror Heart: a perfect parry restores a petal.
     if (hasSkill('mirror-heart') && p.heartCd <= 0 && p.hp < p.maxHp) {
       p.hp = Math.min(p.maxHp, p.hp + 1);
@@ -1372,6 +1491,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     g.usedRevive = false;
     g.deaths = (g.deaths || 0) + 1;
     // Run over: bank Moon shards by depth, wipe the build and return to stage 1.
+    game.lastDepth = (game.stageIndex || 0) + 1;
     const reward = 12 + 4 * (game.stageIndex || 0);
     const meta = g.meta || (g.meta = defaultMeta());
     meta.moon = (meta.moon || 0) + reward;
@@ -1417,7 +1537,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       dashT: 0, dashFromX: 0, dashFromY: 0, dashToX: 0, dashToY: 0, dashLen: 0, dashHit: false, dashTrailT: 0,
       stance: 0, stanceArmed: false, stanceCd: 4, markT: 0, x0: 320, y0: 236,
       driftT: 0, targetX: 320, targetY: 236, subt: 0, blinkT: 0, slowT: 0, counterDone: false,
-      move: null, moveT: 0, lastMove: null,
+      move: null, moveT: 0, lastMove: null, poise: 0, poiseMax: 130,
     };
     if (id === 'bell_widow') { b.x = 320; b.y = 182; }
     else if (id === 'ink_crane') { b.x = 320; b.y = 170; b.targetX = 320; b.targetY = 172; }
@@ -1475,12 +1595,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const tx = clamp(p.x, FLOOR.x0 + 30, FLOOR.x1 - 30);
       const ty = clamp(p.y, FLOOR.y0 + 10, FLOOR.y1 - 4);
       e.atkState.slam = { tx, ty };
-      addTelegraph({ shape: 'circle', x: tx, y: ty, r: a.radius, dur: windup, style: 'danger', onFire: () => {
+      addTelegraph({ shape: 'circle', x: tx, y: ty, r: a.radius, dur: windup, style: 'aoe', onFire: () => {
         const cur = game.player;
-        if (dist(cur.x, cur.y, tx, ty) <= a.radius) {
-          const res = damagePlayer(a.dmg, tx, ty, { source: e });
-          if (res === 'parry') e.atkState.parried = true;
-        }
+        if (dist(cur.x, cur.y, tx, ty) <= a.radius) damagePlayer(a.dmg, tx, ty, { source: e, parryable: false });
         ringFx(tx, ty, 12, a.radius, PAL.verm3, 0.32, 4, 0.62);
         burst(tx, ty - 8, { n: 10, kind: 'dust', cols: [PAL.steel2, PAL.steel1, PAL.petal2], speed: 180, dur: 0.5, vz: 35 });
         if (game.settings.shake) game.shake = Math.min(7, game.shake + 3);
@@ -1491,9 +1608,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             const cur = game.player;
             const tx2 = clamp(cur.x, FLOOR.x0 + 30, FLOOR.x1 - 30);
             const ty2 = clamp(cur.y, FLOOR.y0 + 10, FLOOR.y1 - 4);
-            addTelegraph({ shape: 'circle', x: tx2, y: ty2, r: a.radius * 0.85, dur: 0.52, style: 'danger', onFire: () => {
+            addTelegraph({ shape: 'circle', x: tx2, y: ty2, r: a.radius * 0.85, dur: 0.52, style: 'aoe', onFire: () => {
               const c2 = game.player;
-              if (dist(c2.x, c2.y, tx2, ty2) <= a.radius * 0.85) damagePlayer(a.dmg, tx2, ty2, { source: e });
+              if (dist(c2.x, c2.y, tx2, ty2) <= a.radius * 0.85) damagePlayer(a.dmg, tx2, ty2, { source: e, parryable: false });
               ringFx(tx2, ty2, 10, a.radius * 0.85, PAL.verm4, 0.28, 3, 0.62);
               burst(tx2, ty2 - 8, { n: 8, kind: 'dust', cols: [PAL.steel2, PAL.verm3, PAL.petal2], speed: 180, dur: 0.45, vz: 35 });
               game.audio.sfx('heavyhit');
@@ -1720,8 +1837,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (b.move !== move) { b.move = move; b.moveT = 0; }
     b.lastMove = name;
     game.audio.sfx(BOSS_TELL_SFX[move] || 'warn');
-    const y = b.bossId === 'ink_crane' ? b.y - 92 : b.bossId === 'bell_widow' ? b.y - 122 : b.y - 108;
-    addText(b.x, y, name, color, 1);
+    // Callouts live in a dedicated plate under the boss bar so they never
+    // collide with the boss sprite, damage numbers or telegraphs.
+    game.bossCall = { text: name, color, t: 1.1 };
   }
 
   function bossCanFollow(b) {
@@ -1750,6 +1868,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (b.stanceCd > 0) b.stanceCd -= dt;
     // No boss pressure under the stage intro banner.
     if (game.stageIntro > 0.6) b.busy = Math.max(b.busy, game.stageIntro - 0.6);
+    if ((b.stunT || 0) > 0 && b.state !== 'transition' && b.state !== 'dead') { b.stance = 0; return; }
     const p = game.player;
     if (b.kx || b.ky) {
       b.x += b.kx * dt; b.y += b.ky * dt;
@@ -1757,7 +1876,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     }
     if (b.dashT > 0) {
       b.dashT -= dt;
-      const k = clamp(1 - b.dashT / 0.22, 0, 1);
+      const k = clamp(1 - b.dashT / (b.dashDur || 0.22), 0, 1);
       const kx = lerp(b.dashFromX, b.dashToX, k), ky = lerp(b.dashFromY, b.dashToY, k);
       b.x = kx; b.y = ky;
       // Dash afterimage puffs so a charge/dive/dash reads as a body crossing the floor.
@@ -1891,14 +2010,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const ty = clamp(p.y, FLOOR.y0 + 8, FLOOR.y1 - 6);
       const blast = (x, y, r, col) => () => {
         const cur = game.player;
-        if (dist(cur.x, cur.y, x, y) <= r) bossHit(b, 2, x, y);
+        if (dist(cur.x, cur.y, x, y) <= r) bossHit(b, 2, x, y, { parryable: false });
         ringFx(x, y, 10, r + 6, col, 0.34, 4, 0.62);
         spawnFx('glassShatter', { x, y: y - 4, dur: 0.44, sy: 0.72, scale: r > 54 ? 0.92 : 0.8 });
         burst(x, y - 8, { n: 14, kind: 'ember', cols: [col, PAL.amber4, PAL.verm3], speed: 220, dur: 0.5 });
         game.audio.sfx('heavyhit');
         if (game.settings.shake) game.shake = Math.min(10, game.shake + 5);
       };
-      telegraphCircle(tx, ty, 58, 0.74 * speedUp, 'gold', blast(tx, ty, 58, PAL.amber3));
+      telegraphCircle(tx, ty, 58, 0.74 * speedUp, 'aoe', blast(tx, ty, 58, PAL.amber3));
       if (P2) {
         later(0.78 * speedUp, () => {
           if (!bossCanFollow(b)) return;
@@ -1907,7 +2026,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           const cur2 = game.player;
           const ex2 = clamp(cur2.x, FLOOR.x0 + 20, FLOOR.x1 - 20);
           const ey2 = clamp(cur2.y, FLOOR.y0 + 8, FLOOR.y1 - 6);
-          telegraphCircle(ex2, ey2, 52, 0.44, 'gold', blast(ex2, ey2, 52, PAL.verm4));
+          telegraphCircle(ex2, ey2, 52, 0.44, 'aoe', blast(ex2, ey2, 52, PAL.verm4));
         });
       }
     } else if (pick === 'charge') {
@@ -1917,9 +2036,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const ux = aim.dx, uy = aim.dy;
       telegraphLine(b, ux, uy, len, 86, 0.58 * speedUp, 'gold', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
-        b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 24, FLOOR.x1 - 24);
-        b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 10, FLOOR.y1 - 6);
-        b.dashT = 0.22; b.dashHit = false; b.dashTrailT = 0;
+        const dA = clampToStageFloor(game.bgId, b.x + ux * len, b.y + uy * len, b.r);
+        b.dashToX = dA.x; b.dashToY = dA.y;
+        b.dashT = 0.22; b.dashDur = 0.22; b.dashHit = false; b.dashTrailT = 0;
         game.audio.sfx('dash');
         burst(b.x, b.y - 20, { n: 10, kind: 'ember', cols: [PAL.amber3, PAL.verm3], speed: 180, dur: 0.35 });
       });
@@ -1927,7 +2046,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   }
 
   function addEnemyRing(b, x, y, r0, r1, dur, dmg, color, startDelay = 0) {
-    game.rings.push({ x, y, r: r0, r0, r1, t: -startDelay, dur, dmg, color, width: 12, hit: false, source: b, kind: 'ring' });
+    game.rings.push({ x, y, r: r0, r0, r1, t: -startDelay, dur, dmg, color, width: 12, hit: false, source: b, kind: 'ring', parryable: false });
   }
 
   // --- Boss 2: Ink Crane ----------------------------------------------------
@@ -2005,9 +2124,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const len = Math.min(310, d + 40);
       telegraphLine(b, ux, uy, len, 86, 0.72 * speedUp, 'ink', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
-        b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 24, FLOOR.x1 - 24);
-        b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 6, FLOOR.y1 - 10);
-        b.dashT = 0.24; b.dashHit = false; b.dashTrailT = 0;
+        const dB = clampToStageFloor(game.bgId, b.x + ux * len, b.y + uy * len, b.r);
+        b.dashToX = dB.x; b.dashToY = dB.y;
+        b.dashT = 0.24; b.dashDur = 0.24; b.dashHit = false; b.dashTrailT = 0;
         slashFx(b.x, b.y, ux, uy, len, 1.2, PAL.fox3, PAL.steel4, 0.24, 4);
         game.audio.sfx('heavy');
         // Ink puddle where it lands; phase 2 adds a floor shock ring.
@@ -2064,9 +2183,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         spots.push([clamp(p.x + Math.cos(a) * (70 + game.rand() * 70), FLOOR.x0 + 24, FLOOR.x1 - 24), clamp(p.y + Math.sin(a) * (40 + game.rand() * 36), FLOOR.y0 + 6, FLOOR.y1 - 6)]);
       }
       spots.forEach(([x, y], i) => {
-        telegraphCircle(x, y, 36, (0.66 + i * 0.06) * speedUp, 'ink', () => {
+        telegraphCircle(x, y, 36, (0.66 + i * 0.06) * speedUp, 'aoe', () => {
           const cur = game.player;
-          if (dist(cur.x, cur.y, x, y) <= 36) bossHit(b, 1, x, y);
+          if (dist(cur.x, cur.y, x, y) <= 36) bossHit(b, 1, x, y, { parryable: false });
           ringFx(x, y, 6, 40, PAL.fox3, 0.25, 3, 0.62);
           burst(x, y - 6, { n: 7, kind: 'ink', cols: [PAL.ink1, PAL.fox2, PAL.steel2], speed: 150, dur: 0.4 });
         });
@@ -2116,9 +2235,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const len = Math.min(206, aim.d + 70);
       telegraphLine(b, ux, uy, len, 76, 0.5 * speedUp, 'danger', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
-        b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 22, FLOOR.x1 - 22);
-        b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 6, FLOOR.y1 - 6);
-        b.dashT = 0.2; b.dashHit = false; b.dashTrailT = 0;
+        const dC = clampToStageFloor(game.bgId, b.x + ux * len, b.y + uy * len, b.r);
+        b.dashToX = dC.x; b.dashToY = dC.y;
+        b.dashT = 0.2; b.dashDur = 0.2; b.dashHit = false; b.dashTrailT = 0;
         slashFx(b.x, b.y - 4, ux, uy, len, 1.2, PAL.petal3, PAL.paper, 0.22, 4);
         game.audio.sfx('swing2');
         if (P2) {
@@ -2127,9 +2246,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             const cx = b.x, cy = b.y;
             bossCall(b, 'burst', 'MIRROR BURST', PAL.steel4);
             b.busy = Math.max(b.busy, 0.52);
-            telegraphCircle(cx, cy, 46, 0.42, 'mirror', () => {
+            telegraphCircle(cx, cy, 46, 0.42, 'aoe', () => {
               const cur = game.player;
-              if (dist(cur.x, cur.y, cx, cy) <= 46) bossHit(b, 1, cx, cy);
+              if (dist(cur.x, cur.y, cx, cy) <= 46) bossHit(b, 1, cx, cy, { parryable: false });
               spawnFx('mirrorBurst', { x: cx, y: cy - 18, dur: 0.32, scale: 0.72 });
               ringFx(cx, cy, 10, 54, PAL.steel4, 0.28, 3, 0.7);
               burst(cx, cy - 20, { n: 8, kind: 'petal', cols: [PAL.petal3, PAL.steel4, PAL.paper], speed: 160, dur: 0.35 });
@@ -2144,7 +2263,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       game.audio.sfx('cast');
       spawnFx('mirrorBurst', { x: b.x, y: b.y - 22, dur: 0.36, scale: 0.7 });
       ringFx(b.x, b.y - 22, 14, 58, PAL.steel3, 0.3, 3, 0.75);
-      addTelegraph({ shape: 'circle', x: b.x, y: b.y, r: 44, dur: 0.62 * speedUp, style: 'mirror', onFire: () => {} });
+      addTelegraph({ shape: 'circle', x: b.x, y: b.y, r: 46 + (p ? p.r : 11), dur: 0.62 * speedUp, style: 'mirror', onFire: () => {} });
     } else if (pick === 'rain') {
       b.busy = 1.8 * speedUp; b.cd = 0.45 * speedUp;
       bossCall(b, 'rain', P2 ? 'BLADE RAIN · DEEP' : 'BLADE RAIN', PAL.petal3);
@@ -2154,9 +2273,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         spots.push([clamp(p.x + Math.cos(a) * 96, FLOOR.x0 + 24, FLOOR.x1 - 24), clamp(p.y + Math.sin(a) * 50, FLOOR.y0 + 6, FLOOR.y1 - 6)]);
       }
       spots.forEach(([x, y], i) => {
-        telegraphCircle(x, y, 34, (0.62 + i * 0.08) * speedUp, 'danger', () => {
+        telegraphCircle(x, y, 34, (0.62 + i * 0.08) * speedUp, 'aoe', () => {
           const cur = game.player;
-          if (dist(cur.x, cur.y, x, y) <= 34) bossHit(b, 1, x, y);
+          if (dist(cur.x, cur.y, x, y) <= 34) bossHit(b, 1, x, y, { parryable: false });
           slashFx(x, y, 0.2, 1, 46, 1.2, PAL.petal3, PAL.steel4, 0.2, 3);
           spawnFx('mirrorCut', { x, y: y - 18, dur: 0.24, rot: 1.25, scale: 0.72, sy: 0.85 });
           ringFx(x, y, 6, 38, PAL.steel3, 0.24, 2, 0.62);
@@ -2172,9 +2291,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             const a = (i / 4) * TAU + 1.1;
             const x = clamp(cur.x + Math.cos(a) * 72, FLOOR.x0 + 24, FLOOR.x1 - 24);
             const y = clamp(cur.y + Math.sin(a) * 38, FLOOR.y0 + 6, FLOOR.y1 - 6);
-            telegraphCircle(x, y, 34, (0.5 + i * 0.05) * speedUp, 'danger', () => {
+            telegraphCircle(x, y, 34, (0.5 + i * 0.05) * speedUp, 'aoe', () => {
               const c2 = game.player;
-              if (dist(c2.x, c2.y, x, y) <= 34) bossHit(b, 1, x, y);
+              if (dist(c2.x, c2.y, x, y) <= 34) bossHit(b, 1, x, y, { parryable: false });
               slashFx(x, y, 0.2, 1, 46, 1.2, PAL.verm3, PAL.paper, 0.2, 3);
               spawnFx('mirrorCut', { x, y: y - 18, dur: 0.24, rot: 1.25, scale: 0.72, sy: 0.85 });
               ringFx(x, y, 6, 38, PAL.verm3, 0.24, 2, 0.62);
@@ -2226,9 +2345,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       // Hop back out of range.
       const dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy) || 1;
       b.dashFromX = b.x; b.dashFromY = b.y;
-      b.dashToX = clamp(b.x + (dx / d) * 90, FLOOR.x0 + 24, FLOOR.x1 - 24);
-      b.dashToY = clamp(b.y + (dy / d) * 60, FLOOR.y0 + 10, FLOOR.y1 - 8);
-      b.dashT = 0.2; b.dashHit = true;
+      const dD = clampToStageFloor(game.bgId, b.x + (dx / d) * 90, b.y + (dy / d) * 60, b.r);
+      b.dashToX = dD.x; b.dashToY = dD.y;
+      b.dashT = 0.2; b.dashDur = 0.2; b.dashHit = true;
       return 'blocked';
     }
 
@@ -2261,8 +2380,34 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       gainBloom(0.4);
     }
 
+    // Boss poise: sustained heavy/crit pressure breaks the guardian's guard
+    // for a real punish window (no damage-over-time credit).
+    if (!opts.dot && b.hp > 0 && b.state !== 'transition' && b.invuln <= 0 && (b.stunT || 0) <= 0) {
+      b.poise = (b.poise || 0) + (opts.crit ? 12 : opts.heavy ? 8 : 4);
+      if (b.poise >= (b.poiseMax || 130)) {
+        b.poise = 0;
+        b.stunT = Math.max(b.stunT || 0, 1.25);
+        b.busy = Math.max(b.busy || 0, 1.25);
+        b.cd = Math.max(b.cd || 0, 0.85);
+        b.stance = 0; b.dashT = 0;
+        // Breaking the guard cancels every boss-owned hazard already in play.
+        game.telegraphs.length = 0; game.rings.length = 0;
+        if (game.ringsV) game.ringsV.length = 0;
+        if (game.projectiles && game.projectiles.filter) game.projectiles = game.projectiles.filter((pr) => pr.team === 'player');
+        if (game.zones && game.zones.filter) game.zones = game.zones.filter((z) => z.team === 'player');
+        game.breakT = 1.15;
+        ringFx(b.x, b.y - 22, 14, 90, PAL.amber4, 0.34, 4, 0.62);
+        burst(b.x, b.y - 28, { n: 18, kind: 'spark', cols: [PAL.amber4, PAL.paper, PAL.steel3], speed: 240, dur: 0.45, vz: 70 });
+        game.hitstop = Math.max(game.hitstop, 0.08);
+        game.slowmo = Math.max(game.slowmo, 0.16);
+        game.audio.sfx('heavyhit');
+        if (game.settings.shake) game.shake = Math.min(8, game.shake + 4);
+      }
+    }
+
     if (b.phase === 0 && b.hp <= b.maxHp * 0.5 && b.hp > 0) {
       b.hp = Math.max(1, b.hp);
+      b.poise = 0;
       b.state = 'transition'; b.t = 0; b.invuln = 1.5; b.busy = 1.7; b.cd = 0.6; b.stance = 0;
       game.telegraphs.length = 0; game.rings.length = 0; game.projectiles.length = 0; game.zones.length = 0; game.ringsV.length = 0; game.timers.length = 0;
       game.audio.setTrack('boss_p2');
@@ -2318,10 +2463,18 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     });
   }
 
+  function removeFrom(arr, item) {
+    if (!arr) return;
+    const ix = arr.indexOf(item);
+    if (ix >= 0) arr.splice(ix, 1);
+  }
+
   function updateProjectiles(dt) {
     const p = game.player;
-    for (let i = game.projectiles.length - 1; i >= 0; i--) {
-      const pr = game.projectiles[i];
+    // Snapshot iteration: a projectile kill can trigger a boss phase change or
+    // boss death that clears/replaces the live arrays mid-tick.
+    for (const pr of game.projectiles.slice()) {
+      if (pr.dead || !game.projectiles.includes(pr)) continue;
       pr.t += dt;
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
@@ -2338,7 +2491,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       }
       if (pr.kind === 'feather' || pr.kind === 'blade') pr.vy += 0; // flies flat across the floor
       if (pr.t > pr.life || pr.x < FLOOR.x0 - 60 || pr.x > FLOOR.x1 + 60 || pr.y < FLOOR.y0 - 70 || pr.y > FLOOR.y1 + 40) {
-        game.projectiles.splice(i, 1); continue;
+        pr.dead = true; removeFrom(game.projectiles, pr); continue;
       }
       if (pr.team === 'enemy') {
         if (pr.deflectCd > 0) pr.deflectCd -= dt;
@@ -2350,20 +2503,22 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           }
           if (res !== 'none') {
             burst(pr.x, pr.y - 8, { n: 8, kind: pr.kind === 'ink' || pr.kind === 'wave' ? 'ink' : 'spark', cols: [PAL.amber3, PAL.amber4, PAL.steel3], speed: 150, dur: 0.35 });
-            game.projectiles.splice(i, 1); continue;
+            pr.dead = true; removeFrom(game.projectiles, pr); continue;
           }
         }
       } else {
         for (const t of targets()) {
+          if (pr.dead || !game.projectiles.includes(pr)) break;
           if (pr.hit.has(t)) continue;
           if (dist(pr.x, pr.y, t.x, t.y) < pr.r + t.r) {
             pr.hit.add(t);
             dealHit(t, pr.dmg, { poise: 1, kb: 90, dirX: pr.vx / (Math.hypot(pr.vx, pr.vy) || 1), dirY: pr.vy / (Math.hypot(pr.vx, pr.vy) || 1), skill: pr.kind === 'tide' || pr.kind === 'blade', bloom: 4 });
+            if (!game.projectiles.includes(pr)) break;
             if (pr.slowT && t.isBoss === false) t.slowT = Math.max(t.slowT || 0, pr.slowT);
             if (pr.kind === 'tide') pr.slowT = 1.6;
             pr.pierce -= 1;
             burst(pr.x, pr.y - 8, { n: 5, kind: pr.kind === 'blade' ? 'petal' : 'ink', cols: [PAL.steel3, PAL.fox3, PAL.petal3], speed: 140, dur: 0.3 });
-            if (pr.pierce <= 0) { game.projectiles.splice(i, 1); break; }
+            if (pr.pierce <= 0) { pr.dead = true; removeFrom(game.projectiles, pr); break; }
           }
         }
       }
@@ -2376,26 +2531,30 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
   function updateZones(dt) {
     const p = game.player;
-    for (let i = game.zones.length - 1; i >= 0; i--) {
-      const z = game.zones[i];
+    for (const z of game.zones.slice()) {
+      if (z.dead || !game.zones.includes(z)) continue;
       z.t += dt;
       if (z.oneShot) {
         if (!z.done && z.t >= 0.3) {
           z.done = true;
           if (z.onDone) z.onDone();
+          if (!game.zones.includes(z)) continue;
           game.audio.sfx('bell');
           ringFx(z.x, z.y, 20, z.r, PAL.amber3, 0.35, 4, 0.62);
-          for (const t of targets()) if (dist(t.x, t.y, z.x, z.y) <= z.r + t.r) {
-            dealHit(t, z.dmg, { poise: 2, kb: 60, skill: true, dirX: 0, dirY: 0 });
-            if (!t.dead) {
-              if (t.isBoss) { t.stunT = Math.max(t.stunT || 0, z.stun * 0.75); t.busy = Math.max(t.busy || 0, 0.45); }
-              else if (!(t.staggerImmune > 0)) { t.staggerT = Math.max(t.staggerT || 0, z.stun); t.staggerImmune = 1.8; t.state = 'stagger'; t.t = 0; }
-              else { t.staggerT = Math.max(t.staggerT || 0, z.stun * 0.35); t.state = 'stagger'; t.t = 0; }
-              t.markT = 1.1;
+          for (const t of targets()) {
+            if (z.dead || !game.zones.includes(z)) break;
+            if (dist(t.x, t.y, z.x, z.y) <= z.r + t.r) {
+              dealHit(t, z.dmg, { poise: 2, kb: 60, skill: true, dirX: 0, dirY: 0 });
+              if (!t.dead) {
+                if (t.isBoss) { t.stunT = Math.max(t.stunT || 0, z.stun * 0.75); t.busy = Math.max(t.busy || 0, 0.45); }
+                else if (!(t.staggerImmune > 0)) { t.staggerT = Math.max(t.staggerT || 0, z.stun); t.staggerImmune = 1.8; t.state = 'stagger'; t.t = 0; }
+                else { t.staggerT = Math.max(t.staggerT || 0, z.stun * 0.35); t.state = 'stagger'; t.t = 0; }
+                t.markT = 1.1;
+              }
             }
           }
         }
-        if (z.t >= z.dur) game.zones.splice(i, 1);
+        if (game.zones.includes(z) && z.t >= z.dur) { z.dead = true; removeFrom(game.zones, z); }
         continue;
       }
       if (z.t >= z.next) {
@@ -2410,6 +2569,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           }
         } else {
           for (const t of targets()) {
+            if (z.dead || !game.zones.includes(z)) break;
             if (dist(t.x, t.y, z.x, z.y) <= z.r + t.r) {
               if (z.dot) dealHit(t, z.dmg, { poise: 0, kb: 0, skill: false, dot: true, bloom: 0.4, dirX: 0, dirY: 0, heavy: false });
               else dealHit(t, z.dmg, { poise: 1, kb: 40, skill: true, bloom: 3, dirX: 0, dirY: 0, heavy: false });
@@ -2417,14 +2577,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           }
         }
       }
-      if (z.t >= z.dur) game.zones.splice(i, 1);
+      if (game.zones.includes(z) && z.t >= z.dur) { z.dead = true; removeFrom(game.zones, z); }
     }
   }
 
   function updateRings(dt) {
     const p = game.player;
-    for (let i = game.rings.length - 1; i >= 0; i--) {
-      const r = game.rings[i];
+    for (const r of game.rings.slice()) {
+      if (r.dead || !game.rings.includes(r)) continue;
       r.t += dt;
       if (r.t < 0) continue;
       const k = clamp(r.t / r.dur, 0, 1);
@@ -2432,26 +2592,26 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       if (!r.hit && p && !p.dead) {
         const d = Math.hypot(p.x - r.x, (p.y - (r.y - 8)) / 0.62);
         if (Math.abs(d - r.r) <= r.width * 0.5 + 4) {
-          const res = damagePlayer(r.dmg, r.x, r.y, { source: r.source, parryable: true });
+          const res = damagePlayer(r.dmg, r.x, r.y, { source: r.source, parryable: r.parryable !== false });
           if (res !== 'none') r.hit = true;
           if (res === 'parry') { r.life = 0; }
         }
       }
-      if (r.t >= r.dur) game.rings.splice(i, 1);
+      if (game.rings.includes(r) && r.t >= r.dur) { r.dead = true; removeFrom(game.rings, r); }
     }
     if (game.ringsV) {
-      for (let i = game.ringsV.length - 1; i >= 0; i--) {
-        const f = game.ringsV[i];
+      for (const f of game.ringsV.slice()) {
+        if (f.dead || !game.ringsV.includes(f)) continue;
         f.t += dt;
-        if (f.t >= f.dur) game.ringsV.splice(i, 1);
+        if (f.t >= f.dur) { f.dead = true; removeFrom(game.ringsV, f); }
       }
     }
   }
 
   function updateTelegraphs(dt) {
     const p = game.player;
-    for (let i = game.telegraphs.length - 1; i >= 0; i--) {
-      const t = game.telegraphs[i];
+    for (const t of game.telegraphs.slice()) {
+      if (t.dead || !game.telegraphs.includes(t)) continue;
       t.t += dt;
       // Track-then-lock tells: aim follows the keeper while t.t < trackT of
       // the wind-up, then freezes so a step/roll after the lock is the dodge.
@@ -2467,17 +2627,17 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         }
       }
       if (t.t >= t.dur) {
-        game.telegraphs.splice(i, 1);
+        t.dead = true; removeFrom(game.telegraphs, t);
         if (!t.fired) { t.fired = true; if (t.onFire) t.onFire(); }
       }
     }
   }
 
   function updateTimers(dt) {
-    for (let i = game.timers.length - 1; i >= 0; i--) {
-      const t = game.timers[i];
+    for (const t of game.timers.slice()) {
+      if (t.dead || !game.timers.includes(t)) continue;
       t.t -= dt;
-      if (t.t <= 0) { game.timers.splice(i, 1); t.fn(); }
+      if (t.t <= 0) { t.dead = true; removeFrom(game.timers, t); t.fn(); }
     }
   }
 
@@ -2560,7 +2720,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     bufferInputs(p);
     // Moonrise auto-triggers at full bloom (no extra button).
     if (p.bloom >= 100 && p.bloomT <= 0) {
-      p.bloom = 0; p.bloomT = 5.5;
+      p.bloom = 0; p.bloomT = 5.5 + 0.5 * clamp(skillLvl('moon-siphon'), 0, 3);
       game.slowmo = Math.max(game.slowmo, 0.12);
       game.flash = Math.max(game.flash, 0.12); game.flashCol = PAL.petal3;
       game.audio.sfx('phase');
@@ -2861,11 +3021,19 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     }
   }
 
+  function spiritTarget() {
+    const lv = game.progress.lv || {};
+    const order = Object.keys(SKILLS);
+    const cand = order.filter((id) => (lv[id] || 0) > 0 && (lv[id] || 0) < 3).sort((a, b) => (lv[b] - lv[a]) || (order.indexOf(a) - order.indexOf(b)));
+    return cand[0] || null;
+  }
+
   function gateRightInfo() {
     const ri = game.regionIndex || 0;
-    if (ri === 0) return { type: 'rest', label: 'REST', sub: '+2 PETALS · +8 MOON', color: PAL.fox3 };
-    if (ri === 1) return { type: 'moon', label: 'MOON', sub: '+20 MOON · +1 PETAL', color: PAL.amber3 };
-    return { type: 'spirit', label: 'SPIRIT', sub: 'SKILL UP · +8 MOON', color: PAL.steel3 };
+    if (ri === 0) return { type: 'rest', label: 'REST', sub: '+3 PETALS · +8 MOON', color: PAL.fox3 };
+    if (ri === 1) return { type: 'moon', label: 'MOON', sub: `+${Math.round(20 * moonMul())} MOON · +2 PETALS`, color: PAL.amber3 };
+    const st = spiritTarget();
+    return { type: 'spirit', label: 'SPIRIT', sub: st ? `SKILL UP · ${SKILLS[st].name.toUpperCase()} · +8 MOON · +1 PETAL` : '+23 MOON · +1 PETAL', color: PAL.steel3 };
   }
 
   function makeGates() {
@@ -2905,26 +3073,27 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       return;
     }
     if (g.type === 'rest') {
-      p.hp = Math.min(p.maxHp, p.hp + 2);
+      p.hp = Math.min(p.maxHp, p.hp + 3);
       meta.moon = (meta.moon || 0) + 8;
       game.audio.sfx('heal');
-      setToast('REST · +2 PETALS · +8 MOON', PAL.fox3);
+      setToast('REST · +3 PETALS · +8 MOON', PAL.fox3);
     } else if (g.type === 'moon') {
-      p.hp = Math.min(p.maxHp, p.hp + 1);
-      meta.moon = (meta.moon || 0) + 20;
+      p.hp = Math.min(p.maxHp, p.hp + 2);
+      const pay = Math.round(20 * moonMul());
+      meta.moon = (meta.moon || 0) + pay;
       game.audio.sfx('pick');
-      setToast('MOON · +20 MOON · +1 PETAL', PAL.amber4);
+      setToast(`MOON · +${pay} MOON · +2 PETALS`, PAL.amber4);
     } else if (g.type === 'spirit') {
-      const cand = Object.keys(game.progress.lv).filter((id) => (game.progress.lv[id] || 0) < 3);
-      if (cand.length) {
-        const id = cand[Math.min(cand.length - 1, Math.floor(game.rand() * cand.length))];
+      p.hp = Math.min(p.maxHp, p.hp + 1);
+      const id = spiritTarget();
+      if (id) {
         game.progress.lv[id] = Math.min(3, (game.progress.lv[id] || 0) + 1);
         game.audio.sfx('pick');
-        setToast(`SPIRIT · ${SKILLS[id].name.toUpperCase()} LV ${game.progress.lv[id]} · +8 MOON`, PAL.steel3);
+        setToast(`SPIRIT · ${SKILLS[id].name.toUpperCase()} LV ${game.progress.lv[id]} · +8 MOON · +1 PETAL`, PAL.steel3);
       } else {
         meta.moon = (meta.moon || 0) + 15;
         game.audio.sfx('pick');
-        setToast('SPIRIT · +23 MOON', PAL.steel3);
+        setToast('SPIRIT · +23 MOON · +1 PETAL', PAL.steel3);
       }
       meta.moon = (meta.moon || 0) + 8;
     }
@@ -2979,6 +3148,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.draft = { choices: pd.choices.map((c) => ({ ...c })), cursor: 0, t: 0 };
     game.scene = 'draft';
     game.draftCursor = 0;
+    game.input.clearTaps();
     game.audio.sfx('ui');
   }
 
@@ -3001,8 +3171,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       // Pay out once at clear; the ending card is display-only so reloads can
       // never lose or duplicate the reward.
       const meta = game.progress.meta || (game.progress.meta = defaultMeta());
-      meta.moon = (meta.moon || 0) + 80;
-      game.lastMoon = 80;
+      const pay = Math.round(80 * moonMul());
+      meta.moon = (meta.moon || 0) + pay;
+      game.lastMoon = pay;
+      game.progress.lastMoon = pay;
       game.progress.clears = (game.progress.clears || 0) + 1;
       game.progress.stage = 0; game.progress.skills = []; game.progress.lv = {}; game.progress.hp = null;
       game.progress.healedStage = -1; game.progress.clearedStage = null; game.progress.pendingDraft = null;
@@ -3041,6 +3213,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     } else {
       lv[c.id] = Math.min(3, (lv[c.id] || 0) + 1);
     }
+    // Fox Vigor picked mid-run: max HP rise also grants the new petal.
+    if (game.player) {
+      const nm = maxHpOf(game.progress);
+      const gain = Math.max(0, nm - game.player.maxHp);
+      game.player.maxHp = nm;
+      if (gain > 0) game.player.hp = Math.min(nm, game.player.hp + gain);
+      game.progress.hp = game.player.hp;
+    }
     game.draft = null;
     game.progress.pendingDraft = null;
     game.progress.clearedStage = null;
@@ -3061,6 +3241,17 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   // -------------------------------------------------------------------------
 
   function updateOverlayInput() {
+    if (game.overlay === 'confirm') {
+      const c = game.confirm || { action: 'new', cursor: 0 };
+      if (game.input.tap('left') || game.input.tap('right') || game.input.tap('up') || game.input.tap('down')) { c.cursor = c.cursor ? 0 : 1; game.overlayCursor = c.cursor; game.audio.sfx('ui'); }
+      if (game.input.tap('pause')) { game.overlay = null; game.confirm = null; game.overlayCursor = 0; game.audio.sfx('ui'); return true; }
+      if (game.input.tap('confirm') || game.input.tap('light')) {
+        const yes = c.cursor === 1;
+        game.overlay = null; game.confirm = null; game.overlayCursor = 0;
+        if (yes) { game.audio.sfx('confirm'); newGame(); } else game.audio.sfx('ui');
+      }
+      return true;
+    }
     if (game.overlay === 'pause') {
       const items = ['RESUME', 'RESTART FIGHT', 'SETTINGS', 'QUIT TO TITLE'];
       if (game.input.tap('up')) { game.overlayCursor = (game.overlayCursor + items.length - 1) % items.length; game.audio.sfx('ui'); }
@@ -3077,12 +3268,18 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     }
     if (game.overlay === 'settings') {
       const items = ['shake', 'reduced', 'sound', 'back'];
+      const closeSettings = () => {
+        const ret = game.overlayReturn; game.overlayReturn = null;
+        game.overlay = ret === 'pause' ? 'pause' : null;
+        game.overlayCursor = ret === 'pause' ? 2 : 0;
+        game.audio.sfx('ui');
+      };
       if (game.input.tap('up')) { game.overlayCursor = (game.overlayCursor + items.length - 1) % items.length; game.audio.sfx('ui'); }
       if (game.input.tap('down')) { game.overlayCursor = (game.overlayCursor + 1) % items.length; game.audio.sfx('ui'); }
-      if (game.input.tap('pause')) { game.overlay = null; game.overlayCursor = 0; game.audio.sfx('ui'); return true; }
+      if (game.input.tap('pause')) { closeSettings(); return true; }
       if (game.input.tap('confirm') || game.input.tap('light')) {
         const k = items[game.overlayCursor];
-        if (k === 'back') { game.overlay = null; game.overlayCursor = 0; game.audio.sfx('ui'); return true; }
+        if (k === 'back') { closeSettings(); return true; }
         if (k === 'sound') { game.settings.sound = !game.settings.sound; onSettingsChange && onSettingsChange(game.settings); }
         else { game.settings[k] = !game.settings[k]; onSettingsChange && onSettingsChange(game.settings); }
         game.audio.sfx('confirm');
@@ -3133,7 +3330,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const it = game.titleItems[game.titleCursor];
       game.audio.sfx('confirm');
       if (it.id === 'continue') { game.progress = { ...game.save }; loadGame(); }
-      else if (it.id === 'new') { newGame(); }
+      else if (it.id === 'new') {
+        if (game.save && hasActiveRun(game.save)) {
+          game.overlay = 'confirm';
+          game.confirm = { action: 'new', title: 'ABANDON CURRENT RUN?', sub: 'RUN PROGRESS IS LOST · MOON AND MIRROR STAY', cursor: 0 };
+          game.overlayCursor = 0;
+          game.audio.sfx('warn');
+        } else newGame();
+      }
       else if (it.id === 'mirror') { game.overlay = 'mirror'; game.overlayReturn = 'title'; game.overlayCursor = 0; }
       else if (it.id === 'settings') { game.overlay = 'settings'; game.overlayReturn = 'title'; game.overlayCursor = 0; }
     }
@@ -3174,7 +3378,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         game.progress.endingPending = false; game.progress.endingPaid = false;
         game.save = JSON.parse(JSON.stringify(game.progress)); writeSave(game.save);
       }
-      goTitle();
+      enterHub();
     }
   }
 
@@ -3232,8 +3436,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.time += dt;
     game.frame = game.frame || 0;
     game.stageTime += dt;
-    if (game.stageIntro > 0) game.stageIntro -= step;
-    if (game.tutorialT > 0 && game.stageIntro <= 0) { game.tutorialT -= dt; if (game.tutorialT <= 0) { game.tutorialT = 0; game.tutorialDone = true; game.progress.tutorialDone = true; saveProgress(); } }
+    if (game.stageIntro > 0) game.stageIntro = Math.max(0, game.stageIntro - step);
+    // First-run tutorial is a safe lesson: enemies and waves wait until the
+    // prompts finish (and completion is never marked while dead).
+    const tutorialLock = game.stageIndex === 0 && game.tutorialT > 0;
+    if (game.tutorialT > 0 && game.stageIntro <= 0 && game.player && !game.player.dead) {
+      game.tutorialT -= dt;
+      if (game.tutorialT <= 0) { game.tutorialT = 0; game.tutorialDone = true; game.progress.tutorialDone = true; saveProgress(); }
+    }
 
     game.shake *= Math.exp(-8 * step);
     if (game.shake < 0.2) game.shake = 0;
@@ -3262,6 +3472,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       } else { game.gateNear = null; game.gateOpen = 0; }
     }
     if (game.toast) { game.toast.t -= dt; if (game.toast.t <= 0) game.toast = null; }
+    if (game.bossCall) { game.bossCall.t -= step; if (game.bossCall.t <= 0) game.bossCall = null; }
+    if (game.breakT) { game.breakT -= step; if (game.breakT <= 0) game.breakT = 0; }
     // Low-health heartbeat cue.
     if (!p.dead && p.hp <= 2) {
       game.heartbeatT = (game.heartbeatT || 0) - dt;
@@ -3269,7 +3481,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     } else game.heartbeatT = 0;
 
     // Waves: alternate spawn -> fight -> short breath -> spawn, then clear.
-    if (game.kind === 'arena' && !game.awaitingClear && game.waves.length) {
+    if (game.kind === 'arena' && !game.awaitingClear && game.waves.length && game.stageIntro <= 0 && !tutorialLock) {
       const alive = waveAlive();
       if (!alive) {
         if (game.waveIndex >= game.waves.length) {
@@ -3286,15 +3498,19 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       }
       if (game.awaitingClear && game.clearedT === 0 && !alive && !p.dead) {
         game.clearedT = 0.0001;
-        settleClear(1);
+        settleClear(0);
       }
     }
 
-    for (const e of game.enemies) updateEnemy(e, dt);
-    if (game.boss) updateBoss(game.boss, dt);
-    updateProjectiles(dt);
-    updateZones(dt);
-    updateRings(dt);
+    // The stage intro is a safe tableau: no enemy, boss, projectile or
+    // hazard ticks until the banner clears.
+    if (game.stageIntro <= 0 && !tutorialLock) {
+      for (const e of game.enemies) updateEnemy(e, dt);
+      if (game.boss) updateBoss(game.boss, dt);
+      updateProjectiles(dt);
+      updateZones(dt);
+      updateRings(dt);
+    }
     updateParticles(dt);
     updateFx(dt);
     updateTexts(dt);
@@ -3309,7 +3525,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (game.boss && game.boss.dead) {
       if (game.awaitingClear && game.clearedT === 0) {
         game.clearedT = 0.0001;
-        settleClear(2);
+        settleClear(0);
       }
       if (game.boss.deathT > 3) game.boss = null;
     } else if (game.boss && game.awaitingClear && game.clearedT === 0) {

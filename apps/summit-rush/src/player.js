@@ -29,6 +29,9 @@ const FLARE_PITCH = 0.22;
 const TRICK_TIME = 0.55; // seconds per barrel roll
 const TRICK_QUEUE_MS = 900; // buffered trick press survives until the active trick ends
 const TRICK_WINDOW = 0.35; // max seconds between taps
+const TRICK_RECOVER = 1.0; // seconds of heavier drag and softer handling after a trick
+const RECOVER_DRAG = 1.3; // energy cost multiplier while recovering
+const RECOVER_TURN = 0.68; // turn authority multiplier while recovering
 
 export class Input {
   constructor() {
@@ -42,6 +45,8 @@ export class Input {
     this.flare = false; // Shift held: hard flare
     this.trick = 0; // queued barrel roll (+1 left, -1 right), consumed by Player
     this.flip = 0; // queued flip (+1 back, -1 front), consumed by Player
+    this.sensitivity = 1; // steering multiplier from settings
+    this.invertPitch = false; // invert the pitch axis (flight-stick style)
     this._tapAt = { left: -Infinity, right: -Infinity, up: -Infinity, down: -Infinity };
     // On-screen / gamepad states. Button holds live here so touch players
     // get tuck, flare and tricks, not just steering.
@@ -224,8 +229,11 @@ export class Input {
     const k = this.keys;
     const up = (k.has("ArrowUp") || k.has("KeyW") ? 1 : 0) - (k.has("ArrowDown") || k.has("KeyS") ? 1 : 0);
     const left = (k.has("ArrowLeft") || k.has("KeyA") ? 1 : 0) - (k.has("ArrowRight") || k.has("KeyD") ? 1 : 0);
-    this.pitch = THREE.MathUtils.clamp(up + this.touchPitch + this.padPitch, -1, 1);
-    this.roll = THREE.MathUtils.clamp(left + this.touchRoll + this.padRoll, -1, 1);
+    const sens = this.sensitivity ?? 1;
+    let pitch = THREE.MathUtils.clamp(up + this.touchPitch + this.padPitch, -1, 1) * sens;
+    if (this.invertPitch) pitch = -pitch;
+    this.pitch = THREE.MathUtils.clamp(pitch, -1, 1);
+    this.roll = THREE.MathUtils.clamp((left + this.touchRoll + this.padRoll) * sens, -1, 1);
     this.tuck = k.has("Space") || this.btnTuck || this.btnTuckPad;
     this.flare = k.has("ShiftLeft") || k.has("ShiftRight") || this.btnFlare || this.btnFlarePad;
   }
@@ -430,7 +438,8 @@ export class Player {
 
     // Bank turns the suit (more speed, tighter turn; less authority in a stall).
     const speedFactor = THREE.MathUtils.clamp(this.speed / 55, 0.55, 1.35);
-    this.yaw += this.roll * 0.95 * speedFactor * (1 - stallNow * 0.7) * (this.stats.turn ?? 1) * (this.mapMod.turn ?? 1) * dt;
+    const recoverTurn = this.trickRecover > 0 ? RECOVER_TURN : 1;
+    this.yaw += this.roll * 0.95 * speedFactor * (1 - stallNow * 0.7) * (this.stats.turn ?? 1) * (this.mapMod.turn ?? 1) * recoverTurn * dt;
 
     // Path vector for this frame's attitude.
     this._euler.set(this.pitch, this.yaw, this.roll, "YXZ");
@@ -443,7 +452,7 @@ export class Player {
     if (this.tuck) { drag *= TUCK_DRAG; grav *= TUCK_GRAVITY; }
     if (this.flare) { drag *= FLARE_DRAG; grav *= FLARE_GRAVITY; }
     if (this.trickActive) drag *= 0.9; // slight streamlining only
-    if (this.trickRecover > 0) drag *= 1.12; // coming out of a trick costs a little energy
+    if (this.trickRecover > 0) drag *= RECOVER_DRAG; // coming out of a trick bleeds energy
     this.speed += (gravityAlong * grav - drag * this.speed * this.speed) * dt;
     const cap = (this.tuck ? MAX_SPEED * 1.08 : MAX_SPEED) + (this.skim || 0) * 16 + (this.surgeActive > 0 ? 26 : 0);
     this.speed = THREE.MathUtils.clamp(this.speed, MIN_SPEED, cap);
@@ -468,10 +477,10 @@ export class Player {
       const u = Math.min(1, this._trickTime / (TRICK_TIME * this.mod.trick));
       const k = Math.sin(u * Math.PI);
       if (this.trickType === "flip") {
-        dir.y += this.trickDir * 0.2 * k;
-        this.speed = Math.max(MIN_SPEED, this.speed - this.trickDir * 2.4 * k * dt);
+        dir.y += this.trickDir * 0.26 * k;
+        this.speed = Math.max(MIN_SPEED, this.speed - this.trickDir * 3.2 * k * dt);
       } else {
-        dir.x -= this.trickDir * 0.15 * k;
+        dir.x -= this.trickDir * 0.2 * k;
       }
       dir.normalize();
     }
@@ -565,7 +574,7 @@ export class Player {
       this.trickActive = false;
       this.trickAngle = 0;
       this.trickDir = 0;
-      this.trickRecover = 0.85; // brief handling/energy recovery after every trick
+      this.trickRecover = TRICK_RECOVER; // handling/energy recovery after every trick
     }
   }
 

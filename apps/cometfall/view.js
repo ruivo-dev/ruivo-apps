@@ -59,7 +59,7 @@ const feverHex = (time) => rgbHex(FEVER[Math.floor(time * 6) % FEVER.length]);
 
 // Regular pegs get one chip colour each (Puzzle-Bobble gloss, poker-chip
 // hues), so the board reads as a bowl of bright chips instead of dots.
-const JEWELS = [0xf4ead2, 0xff5a6e, 0x4aa8ff, 0x5fe08a, 0xa77bff, 0xffcf4a];
+const JEWELS = [0xf0e4cc, 0xe2d2b4, 0xf7ecd8, 0xcfc0a6, 0xe8dcc4, 0xd8c8ac];
 const RAINBOW = [0xff5a5a, 0xff9840, 0xffe047, 0x6bff9e, 0x35d6ff, 0xa77bff];
 
 // 7x7 pixel glyphs stamped on special bubbles so each role reads at a glance.
@@ -144,6 +144,7 @@ export function createView(canvas, { bloom = true } = {}) {
   function setFever(on) { fever = Boolean(on); }
   let pixelated = true;
   let reduceMotion = typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  let trajectory = false;
   let skin = 0xffcf8a;
 
   // ------------------------------------------------------------ projection
@@ -1200,6 +1201,7 @@ export function createView(canvas, { bloom = true } = {}) {
 
   let aim = 0;
   let aiming = true;
+  function setTrajectory(on) { trajectory = Boolean(on); }
   function setAim(x) { aim = x; }
   function setAiming(on) { aiming = on; }
 
@@ -1237,6 +1239,33 @@ export function createView(canvas, { bloom = true } = {}) {
     ctx.fillRect(x - 2, cy2 + 2, 5, 1);
     ctx.fillRect(x - 1, cy2 + 3, 3, 1);
     ctx.fillRect(x, cy2 + 4, 1, 1);
+  }
+
+  function drawTrajectory() {
+    if (!trajectory || !aiming) return;
+    let hitY = BOARD.minY + 0.3;
+    let hitPeg = null;
+    const R = 0.27 + 0.02;
+    for (const peg of pegList) {
+      if (!peg.alive || peg.y > BOARD.spawnY - 0.3) continue;
+      if (Math.abs(peg.x - aim) > peg.r + R) continue;
+      const yHit = peg.y + Math.sqrt(Math.max(0, (peg.r + R) ** 2 - (peg.x - aim) ** 2));
+      if (yHit < hitY) { hitY = yHit; hitPeg = peg; }
+    }
+    const sx = Math.round(artX(aim));
+    const sy = Math.round(artY(BOARD.spawnY - 0.35));
+    const ey = Math.round(artY(hitY));
+    ctx.save();
+    ctx.fillStyle = rgba(0x8ff5ff, 0.55);
+    for (let y = sy; y < ey; y += 5) ctx.fillRect(sx, y, 1, 2);
+    if (hitPeg) {
+      const hx = Math.round(artX(hitPeg.x));
+      const hy = Math.round(artY(hitY));
+      ctx.fillStyle = rgba(0xfff3c8, 0.8);
+      ctx.fillRect(hx - 2, hy, 5, 1);
+      ctx.fillRect(hx, hy - 2, 1, 5);
+    }
+    ctx.restore();
   }
 
   function drawAimArc() {
@@ -1443,8 +1472,10 @@ export function createView(canvas, { bloom = true } = {}) {
   let flashDecay = 4;
   let punchAmt = 0;
 
-  const shake = (amount) => { shakeAmt = Math.max(shakeAmt, reduceMotion ? amount * 0.15 : amount); };
-  const punch = (amount) => { punchAmt = Math.max(punchAmt, reduceMotion ? amount * 0.25 : amount); };
+  let shakeScale = 1;
+  function setShakeScale(on) { shakeScale = on ? 1 : 0; }
+  const shake = (amount) => { shakeAmt = Math.max(shakeAmt, reduceMotion ? amount * 0.15 : amount * shakeScale); };
+  const punch = (amount) => { punchAmt = Math.max(punchAmt, reduceMotion ? amount * 0.25 : amount * shakeScale); };
   const flash = (amount, decay = 4) => {
     flashAmt = Math.max(flashAmt, reduceMotion ? amount * 0.5 : amount);
     flashDecay = decay;
@@ -1498,6 +1529,7 @@ export function createView(canvas, { bloom = true } = {}) {
     drawDrain();
     drawLauncher();
     drawAimArc();
+    drawTrajectory();
     setBalls(balls ?? []);
     drawParticles();
     drawRings();
@@ -1558,7 +1590,7 @@ export function createView(canvas, { bloom = true } = {}) {
   return {
     setStage, syncPegs, setBalls, trail, burst, ring, coinShower, shake, punch, flash,
     setAim, setAiming, setGate, aimFromScreen, project, resize, render, dispose,
-    setBloom, setPixel, setReducedMotion, setSkin, setFever,
+    setBloom, setPixel, setReducedMotion, setShakeScale, setTrajectory, setSkin, setFever,
     setHUD, popup, setHudVisible, setTitleMode,
   };
 }

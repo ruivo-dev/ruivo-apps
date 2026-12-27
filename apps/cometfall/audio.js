@@ -71,6 +71,8 @@ export function createAudio() {
   let noiseBuffer = null;
 
   let muted = false;
+  let musicVolume = 0.7;
+  let sfxVolume = 0.8;
   let voices = 0;
 
   let musicOn = false;
@@ -101,7 +103,7 @@ export function createAudio() {
     master.connect(ctx.destination);
 
     sfxBus = ctx.createGain();
-    sfxBus.gain.value = 0.9;
+    sfxBus.gain.value = 0.9 * sfxVolume;
     sfxBus.connect(master);
 
     musicBus = ctx.createGain();
@@ -126,6 +128,16 @@ export function createAudio() {
 
   function isMuted() {
     return muted;
+  }
+
+  /** Set 0..1 SFX and music volumes (persisted by main settings). */
+  function setVolumes({ sfx, music } = {}) {
+    if (Number.isFinite(sfx)) sfxVolume = clamp01(sfx);
+    if (Number.isFinite(music)) musicVolume = clamp01(music);
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    sfxBus.gain.setTargetAtTime(0.9 * sfxVolume, t, 0.02);
+    if (musicOn) musicBus.gain.setTargetAtTime(musicVolume, t, 0.05);
   }
 
   // ------------------------------------------------------------- synth voices
@@ -481,7 +493,7 @@ export function createAudio() {
     const gain = musicBus.gain;
     gain.cancelScheduledValues(t);
     gain.setValueAtTime(gain.value, t);
-    gain.linearRampToValueAtTime(1, t + 0.6);
+    gain.linearRampToValueAtTime(Math.max(0.001, musicVolume), t + 0.6);
   }
 
   function startMusic() {
@@ -589,6 +601,7 @@ export function createAudio() {
     unlock,
     setMuted,
     isMuted,
+    setVolumes,
     update,
     peg,
     pop,

@@ -51,6 +51,93 @@ approached.
   scale across approach, anchors, budgets), `scripts/test-props.mjs`, smoke
   0 errors, meta/controls/onboarding/world/explore green, before/after
   screenshots under `docs/judging/lumen-drift/models/`.
+## KAGAMI 7.2.0 — Edge (2026-12-27)
+
+- **BREAK interrupt**: guard break clears boss telegraphs, rings, boss
+  projectiles and boss zones (keeps player shots), zeroes stance/dash, freezes
+  boss updates for the 1.25 s stun, blocks poise accumulation while stunned;
+  new full-width GUARD BROKEN banner + segmented GUARD meter under boss HP.
+- **Dash geometry**: removed *0.62 y compression on boss dash endpoints;
+  per-dash durations (0.22/0.24/0.20) drive interpolation.
+- **One ground-hazard language**: MIRROR BURST is `aoe` + unparryable; Bell
+  toll rings are dodge-only with orange rim X marks; AOE telegraphs add hatch
+  fill + perimeter X marks; tutorial teaches gold parry vs orange × dodge.
+- **Truthful previews**: SPIRIT preview includes target/+8 Moon/+1 petal;
+  MOON preview scales with Moon Siphon; Fox Vigor cap 15 and mid-run pickup
+  heals the new petal.
+- **Readability**: damage/heavy/crit/RIPOSTE lanes clear of HP bars; compact
+  hub panels; shorter gate-clear plate; portrait phones show rotate overlay.
+- **QA 108/108**, 0 errors; footer `v7.2 · EDGE`; docs redesign-7.2.md,
+  architecture, standard, backlog KG-080.
+
+## KAGAMI 7.1.0 — Gale & Claw (2026-12-27)
+
+- **Two new yokai archetypes** (7 total): **Tengu Gale** (wind-crow ranged
+  archer, 3-projectile gale spread, 52 HP, bespoke procedural sprite strip)
+  and **Nekomata** (twin-tailed fast pouncer, 152 speed, 34 HP, heterochromia
+  amber/jade eyes, bespoke strip). 4 idle / 4 chase / 7 windup / 5 strike
+  frames each; rim-lit and scaled to the roster.
+- **Wave placements** across all three acts (Shrine/Bamboo/Sanctum), all
+  verified on painted floor shapes.
+- **QA 108/108**, 0 errors; `?noart` clean; footer `v7.1 · GALE`; docs
+  redesign-7.1.md, architecture, standard, backlog KG-079.
+
+## KAGAMI 7.0.0 — Guard (2026-12-27)
+
+- **Dodge-only ground AOEs**: oni slam, Bell Widow toss/echo, Ink Crane
+  storm and Mirror Thief rain/hail ignore parry (`parryable:false`); new
+  orange `aoe` telegraph with X caution mark distinguishes them.
+- **Boss poise BREAK**: non-dot hits build boss poise (light 4 / heavy 8 /
+  crit 12, threshold 130); break stuns 1.25 s with BREAK callout, ring,
+  hitstop; resets on phase change. Boss HP 3000/4000/5000.
+- **Fixes**: Mirror Thief stance ring radius matches trigger (46+p.r);
+  SPIRIT gate heals +1 petal, deterministic target + previewed skill name;
+  Fox Vigor +1 max petal per rank; Moon Siphon extends Moonrise +0.5 s/rank;
+  boss dashes clamp to stage floor shape; death card shows true DEPTH;
+  ending reload restores persisted lastMoon payout.
+- **QA 107/107**, 0 errors; `?noart` clean; footer `v7.0 · GUARD`; docs
+  redesign-7.0.md, architecture, standard, backlog KG-078.
+
+## KAGAMI 6.9.1 — Rite follow-up (2026-12-27)
+
+- **Safe tutorial**: tutorial strip now gates wave spawns and enemy/boss/
+  hazard ticks for its full duration on stage 0; completion only while alive
+  (idle newcomer takes 0 damage, then wave 1 enters).
+- **Hub**: anchors moved farther in front (gate 236 / arsenal 254 / mirror
+  and Kiku 298); weapon and SPEND MOON labels moved to the top stack; Kiku
+  hub message shows her pixel portrait.
+- **Gates**: dwell raised to 0.8 s with a fill ring (no accidental crossing
+  commits); Enter still commits immediately.
+- **Title**: menu plate auto-sizes to label + sub (CONTINUE overflow fixed),
+  4-item rows compact to 28 px, footer scrim, seal moved clear of wordmark.
+- **?noart**: paintBg uses 640x360 fallback at (0,0) and clears frames;
+  no ghost HUD; title plate always drawn.
+- **Readability**: enemy damage numbers above HP bars; sumi/kasa rim light
+  brightened. QA 103/103, 0 errors; docs redesign-6.9.1.md.
+
+## KAGAMI 6.9.0 — Rite (2026-12-27)
+
+- **First-run + Hades loop**: safe stage intro (waves/enemies/bosses frozen
+  until banner clears; stageIntro clamped); tutorial strip now renders;
+  death and ending return to Mirror Hall; NEW RUN guarded by abandon-confirm
+  modal when a run is active; Settings returns to Pause; cold open/tutorial
+  persist; canvas fills any viewport without cropping; prefers-reduced-motion
+  default; missing glyphs (— & •) added; draft tap bleed fixed.
+- **Hub staging**: solid station footprints + front stand-off anchors +
+  depth sorting; opaque ENTER prompt plate; Kiku reacts to clears; title
+  shows persistent Moon/Clears; Mirror pips outlined; title menu opaque.
+- **Art/UI**: new 7x9 heavy display font for all major titles; crisp
+  area-coverage+palette-snap sprite bake (no smooth downscale); damage-number
+  merge/stacking; boss callouts on a fixed plate under boss bar; bespoke
+  Kiku/Thief/Hina 64x64 dialogue portraits; rebuilt map, death card and
+  ending moon-mirror scene; opaque boss intro band.
+- **Content/balance**: 21 skills (4 new actives + 5 new passives, all with
+  icons); boss HP 1400/1800/2300; no free clear heal (REST +3 petals, MOON
+  +2 petals/+20 Moon); eliteClaims reset per run; floor seam overlap fix;
+  snapshot array iteration fixes boss-kill projectile crash; Moon Siphon,
+  Fox Vigor, Quick Draw, Cleave Mastery, Thorn Petals effects.
+- **QA 103/103**, 0 errors; `?noart` clean; docs `redesign-6.9.md`,
+  architecture, standard, backlog KG-077; footer `v6.9 · RITE`.
 
 ## Lumen Drift 0.41.1 — Re-score pass (2026-12-27)
 
@@ -709,6 +796,30 @@ exploits and loop bugs.
 - Three verbs on every device: Move (WASD/arrows/stick/touch), Strike
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
+
+## Abyssfall 0.33.0 — 2026-12-27
+
+- Phase 5: controls, feel, accessibility, mobile and onboarding. Title +
+  pause Settings (volume sliders, motion, shake, bloom, pixel, aim preview,
+  every-hit score, test SFX); 8-plaque How to Play; 3-beat tutorial; Esc
+  closes modals + focus trap + game-over autofocus; live sr status; 44px
+  phone targets; phone HUD area name; neutral normal pegs; deterministic
+  anti-stuck; wider/slower gate; stale drop fast-forward; twists every
+  stage 2+.
+- 27 logic checks; UX/progress/desktop/mobile/daily/gate/win/reroll/hot/boss
+  QA pass; bot naive median 9, skilled median 11, max 23.
+
+## Abyssfall 0.32.0 — 2026-12-27
+
+- Phase 4: meta, Daily and world picker. Chip Cage now has 8 perks and a
+  642-chip track (House Credit, High Limit, House Cut, Short Fuse + raised
+  caps); 12 inline-read souvenirs with skin swatches and 8 skins.
+- House Rules tier after clearing the World 6 boss (+tier ward/boss HP,
+  +25% chips per tier); Daily gets a deterministic daily rule, 7-day
+  calendar, title summary and rule-named share line; world button opens an
+  explicit chooser sheet with lock/boost info.
+- 26 logic checks; progress/desktop/mobile/daily/gate/win/reroll/boss QA
+  all pass; desktop/phone screenshots reviewed.
 
 ## Abyssfall 0.31.0 — 2026-12-27
 

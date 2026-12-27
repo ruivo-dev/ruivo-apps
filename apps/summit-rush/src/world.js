@@ -147,6 +147,8 @@ const _e1 = new THREE.Euler();
 const _m1 = new THREE.Matrix4();
 const _one = new THREE.Vector3(1, 1, 1);
 const _ringRel = new THREE.Vector3();
+const _rotorZ = new THREE.Vector3(0, 0, 1);
+const _rotorHubQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
 
 let cloudTexCache = null;
 
@@ -688,6 +690,9 @@ export class World {
     this.root.clear();
     this.colliders = [];
     this.colliderBuckets.clear();
+    this._ringBatch = null;
+    this._rotorArms = null;
+    this._rotorHubs = null;
     this.rings = [];
     this.landmarks = [];
     this.cliffs = [];
@@ -758,8 +763,10 @@ export class World {
   #buildTerrain() {
     const width = COURSE.halfWidth * 2;
     const length = COURSE.terrainFromZ - COURSE.terrainToZ;
-    const segX = 340;
-    const segZ = 900;
+    // 190 x 540 keeps the baked shadows, AO and palette crisp while holding
+    // the whole scene under ~500k triangles (terrain was 612k alone).
+    const segX = 190;
+    const segZ = 540;
     const geo = new THREE.PlaneGeometry(width, length, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     // Center of the plane sits at z = midway between the bounds.
@@ -1567,7 +1574,15 @@ float cwhash(vec2 p) {
     // Legs are solid; the opening stays flyable.
     this.#addCollider({ x: cx - R, z, r: 34, top: R * 0.55, kind: "arch" });
     this.#addCollider({ x: cx + R, z, r: 34, top: R * 0.55, kind: "arch" });
-    this.landmarks.push({ kind: "glassCrown", name: cfg.name || "The Glass Crown", x: cx, y: floor + R, z });
+    this.landmarks.push({
+      kind: "glassCrown",
+      name: cfg.name || "The Glass Crown",
+      x: cx,
+      y: floor + R,
+      z,
+      // Fly-through gate under the arch crown.
+      gate: { x: cx, y: floor + 104, z, r: 18 },
+    });
   }
 
   // A frozen bore ring: fly through the heart of the glacier blue.
@@ -1603,7 +1618,15 @@ float cwhash(vec2 p) {
       ic.position.set(cx + (t - 0.5) * R * 1.35, y - R * 0.94 - l * 0.3, z);
       this.root.add(ic);
     }
-    this.landmarks.push({ kind: "iceBore", name: cfg.name || "The Blue Bore", x: cx, y, z });
+    this.landmarks.push({
+      kind: "iceBore",
+      name: cfg.name || "The Blue Bore",
+      x: cx,
+      y,
+      z,
+      // Fly-through gate centred on the bore opening.
+      gate: { x: cx, y, z, r: 18 },
+    });
   }
 
   // ------------------------------------------------ rotating rock hazards
@@ -1620,11 +1643,23 @@ float cwhash(vec2 p) {
     const hubGeo = new THREE.CylinderGeometry(9, 9, 16, 8);
     const course = COURSE.startZ - this.finishZ;
 
+    // Every blade is one instance of a shared arm mesh + one hub instance:
+    // 2 draw calls for the whole set instead of 4 per rotor.
+    const arms = new THREE.InstancedMesh(armGeo, mat, count * 3);
+    const hubs = new THREE.InstancedMesh(hubGeo, mat, count);
+    arms.frustumCulled = false;
+    hubs.frustumCulled = false;
+    arms.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    hubs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.root.add(arms, hubs);
+    this._rotorArms = arms;
+    this._rotorHubs = hubs;
+
     for (let i = 0; i < count; i++) {
       const z = COURSE.startZ - (0.1 + (i + rand() * 0.7) / count) * course;
-      // Alternate corridor hazards with flank decoration: at least half of
-      // the blades sit on the flight line where the player actually flies.
-      const onLine = i % 2 === 0;
+      // Three in four blades sit on the flight line; the rest flank the
+      // corridor as silhouettes. On-line rotors are the corridor hazard.
+      const onLine = i % 4 !== 3;
       const side = rand() < 0.5 ? -1 : 1;
       const floor = heightAt(centerX(z), z);
       const x = onLine
@@ -1632,34 +1667,45 @@ float cwhash(vec2 p) {
         : centerX(z) + side * (260 + rand() * 160);
       const floorX = heightAt(x, z);
       const y = onLine ? floorX + 84 + rand() * 60 : floorX + 75 + rand() * 95;
-      const hub = new THREE.Group();
-      hub.position.set(x, y, z);
-
       const r = onLine ? 62 + rand() * 26 : 80 + rand() * 30;
-      for (let k = 0; k < 3; k++) {
-        const pivot = new THREE.Group();
-        pivot.rotation.z = (k / 3) * Math.PI * 2;
-        const arm = new THREE.Mesh(armGeo, mat);
-        arm.scale.set(r * (0.85 + rand() * 0.15), 7.5, 7.5);
-        pivot.add(arm);
-        hub.add(pivot);
-      }
-      const core = new THREE.Mesh(hubGeo, mat);
-      core.rotation.x = Math.PI / 2;
-      hub.add(core);
-      this.root.add(hub);
-
+      const armScales = [];
+      for (let k = 0; k < 3; k++) armScales.push(r * (0.85 + rand() * 0.15));
       this.rotors.push({
-        hub,
         x,
         y,
         z,
         r,
+        armScales,
         angle: 0,
         spin: (rand() < 0.5 ? -1 : 1) * (0.45 + rand() * 0.45),
         phase: rand() * Math.PI * 2,
       });
     }
+    this.#updateRotors();
+  }
+
+  // Write every blade and hub matrix for the current animation time.
+  #updateRotors() {
+    const arms = this._rotorArms;
+    const hubs = this._rotorHubs;
+    if (!arms || !hubs) return;
+    for (let i = 0; i < this.rotors.length; i++) {
+      const rt = this.rotors[i];
+      rt.angle = this.time * rt.spin + rt.phase;
+      for (let k = 0; k < 3; k++) {
+        _q1.setFromAxisAngle(_rotorZ, rt.angle + (k / 3) * Math.PI * 2);
+        _v1.set(rt.x, rt.y, rt.z);
+        _v2.set(rt.armScales[k], 7.5, 7.5);
+        _m1.compose(_v1, _q1, _v2);
+        arms.setMatrixAt(i * 3 + k, _m1);
+      }
+      _v1.set(rt.x, rt.y, rt.z);
+      _v2.set(1, 1, 1);
+      _m1.compose(_v1, _rotorHubQ, _v2);
+      hubs.setMatrixAt(i, _m1);
+    }
+    arms.instanceMatrix.needsUpdate = true;
+    hubs.instanceMatrix.needsUpdate = true;
   }
 
   // -------------------------------------------------------- secrets
@@ -2400,7 +2446,15 @@ float cwhash(vec2 p) {
     }
     this.root.add(icicles);
 
-    this.landmarks.push({ kind: cfg.kind, name: cfg.name, x: cx, y: floor + radius, z });
+    this.landmarks.push({
+      kind: cfg.kind,
+      name: cfg.name,
+      x: cx,
+      y: floor + radius,
+      z,
+      // Fly-through gate under the span.
+      gate: { x: cx, y: floor + 110, z, r: 18 },
+    });
   }
 
   // Glacier tongue hanging off the valley wall, seracs on its back.
@@ -2616,35 +2670,24 @@ float cwhash(vec2 p) {
 
   #buildRings() {
     const t = this.hazard;
-    const geo = new THREE.TorusGeometry(13, 0.9, 10, 48);
-    const normalMat = new THREE.MeshStandardMaterial({
-      color: 0xffb84d,
-      emissive: 0xff8a1f,
-      emissiveIntensity: 1.4,
-      roughness: 0.4,
-    });
-    const riskyMat = new THREE.MeshStandardMaterial({
-      color: 0xff6b4d,
-      emissive: 0xff2a1f,
-      emissiveIntensity: 1.5,
-      roughness: 0.4,
-    });
-    const boostMat = new THREE.MeshStandardMaterial({
-      color: 0x7fe6ff,
-      emissive: 0x2bc4ff,
-      emissiveIntensity: 1.6,
-      roughness: 0.35,
-    });
-    const haloMat = new THREE.SpriteMaterial({
+    const normalColor = 0xffb84d;
+    const riskyColor = 0xff6b4d;
+    const boostColor = 0x7fe6ff;
+    // Soft halo so a gate reads as a light source from far away. One material
+    // per colour, so the whole line doesn't inherit the last gate's tint.
+    const haloBase = {
       map: glowTexture(),
-      color: 0xffc46a,
+      color: normalColor,
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.28,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-    });
-    this._ringMats = [normalMat, riskyMat, boostMat];
-    haloMat.opacity = 0.28;
+    };
+    const haloMats = {
+      normal: new THREE.SpriteMaterial(haloBase),
+      risky: new THREE.SpriteMaterial({ ...haloBase, color: riskyColor }),
+      boost: new THREE.SpriteMaterial({ ...haloBase, color: boostColor }),
+    };
 
     // Tighter ring spacing and smaller gates as difficulty rises.
     const spacing = 340 - t * 60; // 340 at 1 .. 280 at 5
@@ -2679,30 +2722,17 @@ float cwhash(vec2 p) {
       }
       if (!this.#ringClear(x, y, z, radius)) continue;
 
-      const ring = new THREE.Mesh(geo, risky ? riskyMat : boost ? boostMat : normalMat);
-      ring.position.set(x, y, z);
-      // Detection radius shrinks with difficulty - shrink the visible gate too.
-      ring.scale.setScalar(radius / 13);
-      // Every gate faces the same way - straight down the valley - so the
-      // slalom reads consistently instead of twisting with the path.
-      ring.rotation.y = 0;
-
-      const normal = new THREE.Vector3(0, 0, 1);
-      this.root.add(ring);
-
-      // Soft halo so a gate reads as a light source from far away.
-      const halo = new THREE.Sprite(haloMat);
-      halo.position.copy(ring.position);
+      const center = new THREE.Vector3(x, y, z);
+      const halo = new THREE.Sprite(risky ? haloMats.risky : boost ? haloMats.boost : haloMats.normal);
+      halo.position.copy(center);
       halo.scale.setScalar(radius * 4.7);
-      halo.material.color.setHex(risky ? 0xff7a55 : boost ? 0x66e0ff : 0xffc46a);
       this.root.add(halo);
       this.rings.push({
-        mesh: ring,
         halo,
-        base: ring.position.clone(),
+        base: center.clone(),
         drift: null,
-        center: ring.position.clone(),
-        normal,
+        center,
+        normal: new THREE.Vector3(0, 0, 1),
         radius,
         boost,
         passed: false,
@@ -2713,9 +2743,50 @@ float cwhash(vec2 p) {
       i++;
     }
 
+    // Line a ring up with each tunnel bore so the hole is a fly-through.
+    for (const tun of this.tunnels) {
+      let best = null;
+      let bestD = 220;
+      for (const ring of this.rings) {
+        const d = Math.abs(ring.center.z - tun.z);
+        if (d < bestD) {
+          bestD = d;
+          best = ring;
+        }
+      }
+      if (!best) continue;
+      best.center.set(tun.x, tun.y, tun.z);
+      best.base.copy(best.center);
+      const yaw = Math.atan2(centerX(tun.z - 40) - tun.x, -40);
+      best.normal.set(Math.sin(yaw), 0, Math.cos(yaw));
+      best.inTunnel = true;
+    }
+
+    // Landmarks are gameplay too: thread a gate straight through the Glass
+    // Crown, the Blue Bore and the Needle Gate for a landmark pass bonus.
+    for (const lm of this.landmarks) {
+      if (!lm.gate) continue;
+      let best = null;
+      let bestD = 320;
+      for (const ring of this.rings) {
+        if (ring.inTunnel || ring.landmark) continue;
+        const d = Math.abs(ring.center.z - lm.gate.z);
+        if (d < bestD) {
+          bestD = d;
+          best = ring;
+        }
+      }
+      if (!best) continue;
+      best.center.set(lm.gate.x, lm.gate.y, lm.gate.z);
+      best.base.copy(best.center);
+      best.radius = Math.max(best.radius, lm.gate.r ?? 16);
+      best.drift = null;
+      best.landmark = { kind: lm.kind, name: lm.name };
+    }
+
     // Drifting gates: pick from the normal gates that actually exist, so high
     // difficulty (where every third gate is risky) still gets moving rings.
-    const driftPool = this.rings.filter((r) => !r.risky && !r.boost && !r.inTunnel);
+    const driftPool = this.rings.filter((r) => !r.risky && !r.boost && !r.inTunnel && !r.landmark);
     for (let di = 1; di < driftPool.length; di += 3) {
       driftPool[di].drift = {
         amp: 22 + this.difficulty * 7,
@@ -2724,25 +2795,41 @@ float cwhash(vec2 p) {
       };
     }
 
-    // Line a ring up with each tunnel bore so the hole is a fly-through.
-    for (const t of this.tunnels) {
-      let best = null;
-      let bestD = 220;
-      for (const ring of this.rings) {
-        const d = Math.abs(ring.center.z - t.z);
-        if (d < bestD) {
-          bestD = d;
-          best = ring;
-        }
-      }
-      if (!best) continue;
-      best.center.set(t.x, t.y, t.z);
-      best.mesh.position.copy(best.center);
-      const yaw = Math.atan2(centerX(t.z - 40) - t.x, -40);
-      best.mesh.rotation.y = yaw;
-      best.normal.set(Math.sin(yaw), 0, Math.cos(yaw));
-      best.inTunnel = true;
+    // All gates share one instanced torus mesh (1 draw call, per-instance
+    // colour) and sync their halo sprites to the final gate positions.
+    for (const ring of this.rings) ring.halo.position.copy(ring.center);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const batch = new THREE.InstancedMesh(
+      new THREE.TorusGeometry(13, 0.9, 10, 48),
+      ringMat,
+      this.rings.length,
+    );
+    batch.frustumCulled = false;
+    batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this._ringBatch = batch;
+    this.root.add(batch);
+    const color = new THREE.Color();
+    for (let ri = 0; ri < this.rings.length; ri++) {
+      const ring = this.rings[ri];
+      color.setHex(ring.risky ? riskyColor : ring.boost ? boostColor : normalColor);
+      batch.setColorAt(ri, color);
+      this.#syncRingMatrix(ri);
     }
+    batch.instanceMatrix.needsUpdate = true;
+    if (batch.instanceColor) batch.instanceColor.needsUpdate = true;
+  }
+
+  // Compose one gate's instance matrix (position + radius scale, facing down
+  // the valley).
+  #syncRingMatrix(i) {
+    const ring = this.rings[i];
+    if (!ring || !this._ringBatch) return;
+    const sc = ring.radius / 13;
+    _v1.copy(ring.center);
+    _v2.set(sc, sc, sc);
+    _q1.identity();
+    _m1.compose(_v1, _q1, _v2);
+    this._ringBatch.setMatrixAt(i, _m1);
   }
 
   // Returns a just-passed ring, if any. Also drives the player-coupled bits of
@@ -3240,9 +3327,9 @@ float cwhash(vec2 p) {
   #animate() {
     const dt = this.#tick();
     const t = this.time;
-    if (this._ringMats) {
-      const pulse = 1.25 + Math.sin(t * 2.4) * 0.35;
-      for (const m of this._ringMats) m.emissiveIntensity = pulse;
+    if (this._ringBatch) {
+      const pulse = 0.92 + Math.sin(t * 2.4) * 0.14;
+      this._ringBatch.material.color.setScalar(pulse);
     }
     if (this.waterfallMat) this.waterfallMat.uniforms.uTime.value = t;
     if (this.mistMat) this.mistMat.uniforms.uTime.value = t;
@@ -3255,16 +3342,17 @@ float cwhash(vec2 p) {
     this.#animateBalloons();
     this.#animateWindsocks();
     this.#animatePlumes(dt);
-    for (const rotor of this.rotors) {
-      rotor.angle = t * rotor.spin + rotor.phase;
-      rotor.hub.rotation.z = rotor.angle;
-    }
-    for (const ring of this.rings) {
+    this.#updateRotors();
+    let ringDirty = false;
+    for (let ri = 0; ri < this.rings.length; ri++) {
+      const ring = this.rings[ri];
       if (!ring.drift) continue;
       ring.center.x = ring.base.x + Math.sin(t * ring.drift.speed + ring.drift.phase) * ring.drift.amp;
-      ring.mesh.position.copy(ring.center);
       ring.halo.position.copy(ring.center);
+      this.#syncRingMatrix(ri);
+      ringDirty = true;
     }
+    if (ringDirty && this._ringBatch) this._ringBatch.instanceMatrix.needsUpdate = true;
     for (const sec of this.secrets) {
       if (!sec.group.visible) continue;
       sec.crystal.rotation.y = t * 0.7 + sec.phase;

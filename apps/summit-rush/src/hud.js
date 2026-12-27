@@ -182,6 +182,7 @@ export class Hud {
     this.ringsValue = $("stat-rings");
     this.altValue = $("stat-alt");
     this.combo = $("combo");
+    this.recoverEl = $("recover");
     this.comboValue = $("combo-value");
     this.ringFlash = $("ring-flash");
     this.touchActions = $("touch-actions");
@@ -305,6 +306,7 @@ export class Hud {
       this.ghostGap?.classList.add("hidden");
       this.rivalGapEl?.classList.add("hidden");
       this.finishCue?.classList.add("hidden");
+      this.recoverEl?.classList.add("hidden");
       this.touchActions?.classList.add("hidden");
       this.root?.classList.remove("stalling");
       this.hideTutorial();
@@ -450,7 +452,8 @@ export class Hud {
 
   // ------------------------------------------------------------ in-run
 
-  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0, ghostGap = null, race = null, finishIn = null, stall = 0 } = {}) {
+  update({ speedKmh = 0, altitude = 0, score = 0, distance = 0, rings, combo, skim, surge = 0, surgeActive = 0, prox = 1, rank = "D", rankPct = 0, ghostGap = null, race = null, finishIn = null, stall = 0, recovering = false } = {}) {
+    this.recoverEl?.classList.toggle("hidden", !recovering);
     const speed = Math.max(0, speedKmh);
     if (this.speedValue) this.speedValue.textContent = Math.round(speed);
     if (this.speedFill) this.speedFill.style.width = `${Math.min(100, (speed / SPEED_MAX) * 100).toFixed(1)}%`;
@@ -703,6 +706,8 @@ export class Hud {
 
     addEventListener("keydown", (e) => {
       if ((e.code !== "Escape" && e.code !== "KeyP") || !this.playing) return;
+      // The settings sheet owns Escape while it is open.
+      if (!$("settings")?.classList.contains("hidden")) return;
       if (this.paused) this.resume();
       else this.requestPause();
     });
@@ -711,9 +716,12 @@ export class Hud {
     // HUD elements underneath the overlay.
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Tab") return;
-      const container = this.paused
-        ? this.pauseOverlay
-        : (!this.over?.classList.contains("hidden") ? this.over : null);
+      const settingsOverlay = $("settings");
+      const container = !settingsOverlay?.classList.contains("hidden")
+        ? settingsOverlay.querySelector(".panel")
+        : this.paused
+          ? this.pauseOverlay
+          : (!this.over?.classList.contains("hidden") ? this.over : null);
       if (container) this.#trapTab(e, container);
     });
 

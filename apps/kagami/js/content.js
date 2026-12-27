@@ -19,6 +19,7 @@ export const REGIONS = [
         { k: 'sumi', x: 486, y: 291 },
         { k: 'chochin', x: 500, y: 124 },
         { k: 'chochin', x: 316, y: 111 },
+        { k: 'nekomata', x: 382, y: 300 },
       ],
       [
         { k: 'kasa', x: 96, y: 237, elite: true },
@@ -27,6 +28,7 @@ export const REGIONS = [
         { k: 'sumi', x: 208, y: 111 },
         { k: 'sumi', x: 544, y: 310 },
         { k: 'sumi', x: 355, y: 310 },
+        { k: 'tengu', x: 430, y: 126 },
       ],
     ],
     boss: 'bell_widow',
@@ -50,6 +52,7 @@ export const REGIONS = [
         { k: 'kasa', x: 553, y: 196 },
         { k: 'sumi', x: 169, y: 310 },
         { k: 'sumi', x: 494, y: 310 },
+        { k: 'tengu', x: 420, y: 120 },
       ],
       [
         { k: 'sumi', x: 154, y: 301 },
@@ -58,6 +61,7 @@ export const REGIONS = [
         { k: 'koi', x: 331, y: 109 },
         { k: 'chochin', x: 75, y: 131, elite: true },
         { k: 'oni', x: 520, y: 266 },
+        { k: 'nekomata', x: 300, y: 300 },
       ],
     ],
     boss: 'ink_crane',
@@ -81,6 +85,7 @@ export const REGIONS = [
         { k: 'oni', x: 522, y: 252 },
         { k: 'sumi', x: 234, y: 305 },
         { k: 'sumi', x: 418, y: 305 },
+        { k: 'nekomata', x: 350, y: 250 },
       ],
       [
         { k: 'oni', x: 120, y: 262, elite: true },
@@ -88,6 +93,7 @@ export const REGIONS = [
         { k: 'chochin', x: 518, y: 176 },
         { k: 'kasa', x: 231, y: 190 },
         { k: 'koi', x: 401, y: 131 },
+        { k: 'tengu', x: 260, y: 150 },
       ],
     ],
     boss: 'mirror_thief',
@@ -134,26 +140,36 @@ export const ENEMIES = {
     melee: true, weight: 2.2, heavy: true,
     atk: { type: 'slam', windup: 0.84, strike: 0.14, recover: 0.92, radius: 64, dmg: 2, kb: 260, cd: [1.5, 2.0] },
   },
+  nekomata: {
+    name: 'Nekomata', spr: 'nekomata', hp: 34, r: 12, speed: 152, poise: 2, shadow: 13,
+    melee: true, weight: 0.8,
+    atk: { type: 'melee', windup: 0.34, strike: 0.1, recover: 0.36, range: 64, arc: 0.95, dmg: 1, kb: 150, lunge: 150, cd: [0.65, 1.05] },
+  },
+  tengu: {
+    name: 'Tengu Gale', spr: 'tengu', open: 'tengu_open', hp: 52, r: 13, speed: 88, poise: 2, shadow: 14,
+    ranged: true, weight: 1.0, standoff: [140, 250],
+    atk: { type: 'proj', windup: 0.68, strike: 0.12, recover: 0.52, count: 3, spread: 0.34, proj: { kind: 'ink', speed: 220, r: 8, dmg: 1 }, cd: [1.7, 2.3] },
+  },
 };
 
 export const BOSSES = {
   bell_widow: {
     name: 'THE BELL WIDOW', sub: 'KEEPER OF THE HOLLOW TOLL',
-    spr: 'bell_widow', rage: 'bell_widow_rage', hp: 540, r: 23, shadow: 30, fly: 0, scale: 1,
+    spr: 'bell_widow', rage: 'bell_widow_rage', hp: 3000, r: 23, shadow: 30, fly: 0, scale: 1,
   },
   ink_crane: {
     name: 'THE INK CRANE', sub: 'A STROKE THAT NEVER LANDED',
-    spr: 'ink_crane', rage: 'ink_crane_rage', hp: 640, r: 23, shadow: 34, fly: 16, scale: 1,
+    spr: 'ink_crane', rage: 'ink_crane_rage', hp: 4000, r: 23, shadow: 34, fly: 16, scale: 1,
   },
   mirror_thief: {
     name: 'THE MIRROR THIEF', sub: 'SHE LEARNED THIS FROM YOU',
-    spr: 'thief_idle', rage: 'thief_idle', atkSpr: 'thief_attack', hp: 780, r: 18, shadow: 22, fly: 0, scale: 1,
+    spr: 'thief_idle', rage: 'thief_idle', atkSpr: 'thief_attack', hp: 5000, r: 18, shadow: 22, fly: 0, scale: 1,
   },
 };
 
 // ---------------------------------------------------------------------------
-// Skills: 8 actives (1/2/3 loadout, first three actives fill the slots) and
-// 4 passives. Duplicates level a skill up to 3.
+// Skills: 12 actives (1/2/3 loadout, first three actives fill the slots) and
+// 9 passives. Duplicates level a skill up to 3.
 // ---------------------------------------------------------------------------
 
 export const SKILLS = {
@@ -204,6 +220,42 @@ export const SKILLS = {
   'wind-step': {
     id: 'wind-step', name: 'Wind Step', kind: 'passive', tag: 'JADE', color: '#7fe0b8', icon: 'wind-step',
     desc: 'One extra dash charge, faster recharge.', fx: 'wind',
+  },
+  'fox-swap': {
+    id: 'fox-swap', name: 'Fox Swap', kind: 'active', tag: 'JADE', color: '#7fe0b8', icon: 'fox-swap', cd: 5,
+    desc: 'Blink through foes with a burning foxfire wake.', fx: 'swap',
+  },
+  'lotus-bloom': {
+    id: 'lotus-bloom', name: 'Lotus Bloom', kind: 'active', tag: 'PETAL', color: '#f5b0c3', icon: 'lotus-bloom', cd: 7,
+    desc: 'Plant a lotus seal that bursts after a beat.', fx: 'lotus',
+  },
+  'blade-flurry': {
+    id: 'blade-flurry', name: 'Blade Flurry', kind: 'active', tag: 'MIRROR', color: '#b4d3e6', icon: 'blade-flurry', cd: 6,
+    desc: 'Loose a fan of three mirror blades ahead.', fx: 'flurry',
+  },
+  'thunder-seal': {
+    id: 'thunder-seal', name: 'Thunder Seal', kind: 'active', tag: 'BELL', color: '#f6c453', icon: 'thunder-seal', cd: 8,
+    desc: 'Seal the nearest foes and detonate them.', fx: 'seal',
+  },
+  'fox-vigor': {
+    id: 'fox-vigor', name: 'Fox Vigor', kind: 'passive', tag: 'JADE', color: '#7fe0b8', icon: 'fox-vigor',
+    desc: 'One extra max petal per rank.', fx: 'vigor',
+  },
+  'moon-siphon': {
+    id: 'moon-siphon', name: 'Moon Siphon', kind: 'passive', tag: 'MIRROR', color: '#b4d3e6', icon: 'moon-siphon',
+    desc: 'Clears pay 15% more Moon; Moonrise lasts +0.5s per rank.', fx: 'siphon',
+  },
+  'quick-draw': {
+    id: 'quick-draw', name: 'Quick Draw', kind: 'passive', tag: 'BELL', color: '#f6c453', icon: 'quick-draw',
+    desc: 'Parry window opens 0.02s wider per rank.', fx: 'quick',
+  },
+  'cleave-mastery': {
+    id: 'cleave-mastery', name: 'Cleave Mastery', kind: 'passive', tag: 'PETAL', color: '#f5b0c3', icon: 'cleave-mastery',
+    desc: 'Wide cleave deals +15% damage and sweeps wider.', fx: 'cleave',
+  },
+  'thorn-retaliate': {
+    id: 'thorn-retaliate', name: 'Thorn Petals', kind: 'passive', tag: 'PETAL', color: '#ffe3ea', icon: 'thorn-retaliate',
+    desc: 'A perfect parry bursts into damaging petals.', fx: 'thorn',
   },
 };
 

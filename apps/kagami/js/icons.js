@@ -8,7 +8,8 @@ const INK = PAL.ink0;
 export const ICON_KINDS = [
   'petal-storm', 'chain-draw', 'mirror-image', 'glass-bell', 'foxfire-step',
   'ink-tide', 'plum-rain', 'sakura-guard', 'twin-fang', 'mirror-heart',
-  'long-reach', 'wind-step',
+  'long-reach', 'wind-step', 'fox-swap', 'lotus-bloom', 'blade-flurry', 'thunder-seal',
+  'fox-vigor', 'moon-siphon', 'quick-draw', 'cleave-mastery', 'thorn-retaliate',
 ];
 
 function iconSprite(kind) {
@@ -97,6 +98,57 @@ function iconSprite(kind) {
       p.line(6, 10, 17, 10, 1.8, PAL.steel2);
       p.line(9, 22, 22, 22, 1.8, PAL.steel2);
       p.poly([[22, 14], [25, 17], [22, 20], [22, 18], [12, 18], [12, 16], [22, 16]], acc);
+      break;
+    case 'fox-swap':
+      p.poly([[14, 3], [21, 10], [22, 17], [18, 23], [10, 23], [6, 17], [8, 11], [12, 13]], PAL.fox2);
+      p.poly([[14, 7], [18, 13], [18, 19], [14, 22], [11, 19], [11, 14], [14, 15]], PAL.fox3);
+      p.line(3, 22, 9, 16, 2.2, PAL.fox4); p.line(19, 9, 25, 4, 2.2, PAL.fox4);
+      p.poly([[14, 12], [16, 17], [15, 20], [13, 20], [12, 17]], PAL.fox4);
+      break;
+    case 'lotus-bloom':
+      for (let i = 0; i < 6; i++) {
+        const a = (i * TAU) / 6, x = 14 + Math.cos(a) * 6.5, y = 15 + Math.sin(a) * 5;
+        p.ellipse(x, y, 4.2, 3, i % 2 ? PAL.petal3 : PAL.petal2);
+      }
+      p.ellipse(14, 15, 4, 3.4, PAL.amber3); p.ellipse(14, 15, 2, 1.6, PAL.paper);
+      p.line(14, 20, 14, 26, 2, PAL.fox2); p.line(14, 23, 9, 25, 1.6, PAL.fox3); p.line(14, 23, 19, 25, 1.6, PAL.fox3);
+      break;
+    case 'blade-flurry':
+      for (const [dx, dy] of [[-5, 4], [0, -1], [5, 4]]) {
+        p.line(7 + dx, 21 - dy, 20 + dx, 7 - dy, 2.2, PAL.steel4);
+        p.poly([[20 + dx, 7 - dy], [17 + dx, 8 - dy], [19 + dx, 11 - dy]], PAL.paper);
+        p.rect(7 + dx - 2, 20 - dy - 2, 4, 4, acc);
+      }
+      break;
+    case 'thunder-seal':
+      p.rect(4, 4, 20, 20, PAL.ink0); p.rect(6, 6, 16, 16, PAL.amber1); p.rect(8, 8, 12, 12, PAL.amber3);
+      p.rect(10, 10, 8, 8, PAL.ink1); p.poly([[14, 11], [11, 16], [14, 16], [13, 21], [18, 14], [15, 14]], acc);
+      break;
+    case 'fox-vigor':
+      p.poly([[14, 4], [22, 8], [22, 15], [14, 24], [6, 15], [6, 8]], PAL.verm2);
+      p.poly([[14, 6], [20, 9], [20, 14], [14, 21], [8, 14], [8, 9]], PAL.petal3);
+      p.rect(13, 10, 2, 8, PAL.paper); p.rect(10, 13, 8, 2, PAL.paper);
+      break;
+    case 'moon-siphon':
+      p.ellipse(14, 14, 9, 9, PAL.steel4); p.ellipse(17, 11, 8, 8, PAL.night2);
+      p.poly([[5, 20], [9, 14], [12, 20]], PAL.steel3); p.poly([[15, 21], [19, 13], [23, 21]], PAL.steel2);
+      p.px(8, 7, PAL.paper); p.px(21, 8, PAL.paper); p.px(19, 4, acc);
+      break;
+    case 'quick-draw':
+      p.poly([[5, 9], [15, 7], [21, 12], [19, 19], [11, 22], [5, 19]], PAL.steel2);
+      p.poly([[8, 11], [15, 10], [18, 13], [17, 17], [11, 19], [8, 17]], PAL.steel4);
+      p.line(3, 23, 24, 5, 2, acc); p.line(21, 20, 25, 24, 2.2, PAL.verm3);
+      break;
+    case 'cleave-mastery':
+      p.arc(14, 17, 11, 9, 3.6, 3.7, 5.8, PAL.petal3);
+      p.arc(14, 17, 8, 6, 2.4, 3.9, 5.6, PAL.paper);
+      p.line(14, 21, 24, 7, 2.4, PAL.steel4); p.rect(9, 19, 6, 4, acc);
+      p.px(6, 8, PAL.petal2); p.px(21, 4, PAL.petal2);
+      break;
+    case 'thorn-retaliate':
+      p.poly([[14, 4], [18, 11], [24, 10], [19, 16], [21, 23], [14, 19], [7, 23], [9, 16], [4, 10], [10, 11]], PAL.verm3);
+      p.poly([[14, 8], [16, 13], [20, 13], [17, 16], [18, 20], [14, 17], [10, 20], [11, 16], [8, 13], [12, 13]], PAL.petal3);
+      p.ellipse(14, 14, 2.2, 2.2, acc);
       break;
     default: break;
   }

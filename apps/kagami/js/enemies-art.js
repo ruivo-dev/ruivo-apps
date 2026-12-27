@@ -346,8 +346,8 @@ function sumi(o = {}) {
     p.px(hx + 12, hy + 3, PAL.paper);
   }
 
-  p.outline(PAL.night1, true);
-  rim(p, PAL.steel2);
+  p.outline(PAL.night0, true);
+  rim(p, PAL.steel3);
   return { canvas: p.canvas, ax: 30, ay: 45 };
 }
 
@@ -692,6 +692,164 @@ function yokaiTransform(spr, cfg, o = {}) {
   return { canvas: c, ax: cfg.ax, ay: cfg.ay };
 }
 
+// ---------------------------------------------------------------------------
+// Tengu — wind-crow archer (new in 7.1)
+// ---------------------------------------------------------------------------
+
+function tengu(o = {}) {
+  const p = new Pen(78, 90);
+  const cx = 39, gy = 86;
+  const bob = o.bob || 0, flap = o.flap || 0, lean = o.lean || 0, open = o.open || 0;
+  const bx = cx + lean, by = gy - 42 + bob;
+  // Geta + taloned feet
+  p.rect(bx - 11, gy - 14, 5, 10, PAL.ink1); p.rect(bx + 5, gy - 14, 5, 10, PAL.ink1);
+  p.rect(bx - 16, gy - 5, 12, 4, PAL.ink0); p.rect(bx + 3, gy - 5, 12, 4, PAL.ink0);
+  p.rect(bx - 15, gy - 5, 10, 2, PAL.verm3); p.rect(bx + 4, gy - 5, 10, 2, PAL.verm3);
+  // Wings behind
+  for (const side of [-1, 1]) {
+    const wy = -flap * 12;
+    p.poly([[bx + side * 9, by - 4], [bx + side * 30, by - 20 + wy], [bx + side * 36, by - 4 + wy * 0.5], [bx + side * 28, by + 10], [bx + side * 13, by + 7]], PAL.night2);
+    p.poly([[bx + side * 11, by - 2], [bx + side * 28, by - 15 + wy], [bx + side * 32, by - 4 + wy * 0.5], [bx + side * 22, by + 5]], PAL.steel1);
+    p.line(bx + side * 14, by, bx + side * 28, by - 12 + wy, 1.4, PAL.steel3);
+    p.line(bx + side * 16, by + 4, bx + side * 29, by - 4 + wy * 0.5, 1.2, PAL.steel2);
+  }
+  // Haori body
+  p.poly([[bx - 13, by - 12], [bx + 13, by - 12], [bx + 17, gy - 12], [bx - 17, gy - 12]], PAL.night3);
+  p.poly([[bx - 9, by - 10], [bx + 9, by - 10], [bx + 11, gy - 14], [bx - 11, gy - 14]], PAL.steel1);
+  p.rect(bx - 15, by + 13, 30, 3, PAL.paper);
+  p.rect(bx - 2, by + 11, 4, 7, PAL.amber3);
+  // Vermilion scarf streaming behind
+  p.poly([[bx + 6, by - 9], [bx + 27, by - 12 + lean * 0.6], [bx + 31, by - 5 + lean * 0.4], [bx + 8, by - 3]], PAL.verm2);
+  p.poly([[bx + 8, by - 8], [bx + 25, by - 9 + lean * 0.6], [bx + 27, by - 5 + lean * 0.4], [bx + 8, by - 4]], PAL.verm3);
+  // Leaf fan (tessen) in right hand
+  const fanCol = open ? PAL.fox3 : PAL.fox2;
+  p.rect(bx + 13, by + 2, 2, 13, PAL.amber1);
+  p.poly([[bx + 14, by + 3], [bx + 24, by - 8], [bx + 31, by + 1], [bx + 25, by + 10], [bx + 16, by + 9]], fanCol);
+  p.poly([[bx + 16, by + 3], [bx + 24, by - 5], [bx + 27, by + 1], [bx + 22, by + 7]], PAL.fox4);
+  p.line(bx + 14, by + 3, bx + 27, by + 2, 1, PAL.ink1); p.line(bx + 14, by + 4, bx + 24, by + 8, 1, PAL.ink1);
+  // Crow mask head
+  p.ellipse(bx, by - 21, 12, 11, PAL.verm2);
+  p.ellipse(bx - 3, by - 23, 8, 7, PAL.verm3);
+  p.poly([[bx + 2, by - 23], [bx + 22 + open * 2, by - 15], [bx + 2, by - 13]], PAL.verm3);
+  p.line(bx + 3, by - 22, bx + 21 + open * 2, by - 15, 2, PAL.amber3);
+  p.poly([[bx - 12, by - 29], [bx + 3, by - 27], [bx - 3, by - 23], [bx - 12, by - 24]], PAL.ink1);
+  p.ellipse(bx - 6, by - 24, 3.4, 2.6, PAL.amber4); p.ellipse(bx + 4, by - 24, 2.8, 2.2, PAL.amber4);
+  p.rect(bx - 7, by - 25, 2, 3, PAL.ink0); p.rect(bx + 3, by - 25, 2, 3, PAL.ink0);
+  p.ellipse(bx - 1, by - 31, 8, 5, PAL.ink1);
+  p.rect(bx - 2, by - 39, 4, 8, PAL.ink0);
+  p.ellipse(bx, by - 40, 3.2, 3.2, PAL.amber3);
+  p.px(bx, by - 41, PAL.paper);
+  p.outline(INK, true);
+  rim(p, PAL.steel3);
+  return { canvas: p.canvas, ax: 39, ay: 86 };
+}
+
+function tenguFrames() {
+  const idle = [
+    tengu({ bob: 0, flap: 0 }), tengu({ bob: -1, flap: 0.25 }),
+    tengu({ bob: -2, flap: 0.45 }), tengu({ bob: -1, flap: 0.2 }),
+  ];
+  const chase = [
+    tengu({ bob: -3, flap: 1, lean: -1 }), tengu({ bob: -1, flap: 0.4, lean: 0 }),
+    tengu({ bob: -3, flap: -0.5, lean: 1 }), tengu({ bob: -1, flap: 0.2, lean: 0 }),
+  ];
+  const windup = [
+    tengu({ flap: 0.3, lean: -1 }), tengu({ flap: 0.6, lean: -2 }),
+    tengu({ flap: 0.9, lean: -3, open: 0.3 }), tengu({ flap: 1.1, lean: -4, open: 0.6, bob: -2 }),
+    tengu({ flap: 1.3, lean: -5, open: 0.9, bob: -3 }), tengu({ flap: 1.4, lean: -5, open: 1.2, bob: -3 }),
+    tengu({ flap: 0.2, lean: 3, open: 1.5, bob: 0 }),
+  ];
+  const strike = [
+    tengu({ flap: -0.4, lean: 4, open: 1.4 }), tengu({ flap: -0.7, lean: 5, open: 1.2 }),
+    tengu({ flap: -0.4, lean: 4, open: 1.0 }), tengu({ flap: 0, lean: 2, open: 0.7 }),
+    tengu({ flap: 0.2, lean: 1, open: 0.3 }),
+  ];
+  return { idle, chase, windup, strike };
+}
+
+// ---------------------------------------------------------------------------
+// Nekomata — twin-tailed pouncer (new in 7.1)
+// ---------------------------------------------------------------------------
+
+function nekomata(o = {}) {
+  const p = new Pen(88, 78);
+  const cx = 44, gy = 74;
+  const bob = o.bob || 0, stride = o.stride || 0, tilt = o.tilt || 0, crouch = o.crouch || 0, stretch = o.stretch || 0;
+  const by = gy - 22 + bob + crouch * 4;
+  // Twin tails arcing up behind
+  for (const [dx, dir] of [[-15, -1], [-8, -1]]) {
+    p.ellipse(cx + dx - 8, by - 20, 4.6, 14, PAL.night2);
+    p.ellipse(cx + dx - 12, by - 34 - (o.tail || 0), 6.5, 6.5, PAL.night2);
+    p.ellipse(cx + dx - 12, by - 35 - (o.tail || 0), 3.6, 3.6, PAL.verm3);
+    p.ellipse(cx + dx - 8, by - 20, 2.2, 10, PAL.steel1);
+  }
+  // Legs + paws
+  const legY = gy - 15;
+  for (const [lx, lift] of [[-17, stride], [-8, -stride], [8, -stride], [17, stride]]) {
+    p.rect(cx + lx - 2, legY + bob, 5, 13 - Math.max(0, lift), PAL.night2);
+    p.ellipse(cx + lx + 1, gy - 2, 5, 3, PAL.night2);
+    p.rect(cx + lx - 2, gy - 3, 7, 2, PAL.steel1);
+    p.px(cx + lx + 4, gy - 2, PAL.paper);
+  }
+  // Sleek body
+  p.ellipse(cx + 2, by, 22 + stretch, 13 - stretch * 0.25, PAL.ink1);
+  p.ellipse(cx + 2, by - 1, 20 + stretch, 11 - stretch * 0.25, PAL.night2);
+  p.ellipse(cx, by - 4, 14 + stretch * 0.6, 6, PAL.steel1);
+  p.ellipse(cx + 6, by + 4, 12, 5, PAL.steel0);
+  // Ribs / flank stripes
+  for (let i = 0; i < 3; i++) p.line(cx - 8 + i * 7, by - 9, cx - 4 + i * 7, by + 3, 1.4, PAL.ink1);
+  // Head (faces right)
+  const hx = cx + 22 - tilt * 4 + stretch * 4, hy = gy - 37 + bob - tilt * 3;
+  p.ellipse(hx, hy, 13, 12, PAL.night2);
+  p.ellipse(hx + 2, hy + 1, 10, 9, PAL.steel1);
+  // Ears
+  p.poly([[hx - 10, hy - 8], [hx - 13, hy - 23], [hx - 1, hy - 12]], PAL.night2);
+  p.poly([[hx + 4, hy - 11], [hx + 10, hy - 24], [hx + 14, hy - 8]], PAL.night2);
+  p.poly([[hx - 9, hy - 10], [hx - 10, hy - 20], [hx - 3, hy - 13]], PAL.petal2);
+  p.poly([[hx + 6, hy - 12], [hx + 10, hy - 21], [hx + 12, hy - 10]], PAL.petal2);
+  // Muzzle
+  p.ellipse(hx + 9, hy + 4, 7, 5, PAL.paper);
+  p.ellipse(hx + 11, hy + 2, 2.4, 1.8, PAL.verm3);
+  p.line(hx + 11, hy + 4, hx + 7, hy + 7, 1.2, PAL.ink1); p.line(hx + 11, hy + 4, hx + 15, hy + 7, 1.2, PAL.ink1);
+  // Eyes: heterochromia amber + jade, slit pupils
+  p.poly([[hx - 4, hy - 3], [hx + 4, hy - 2], [hx + 2, hy + 2], [hx - 4, hy + 1]], PAL.amber4);
+  p.poly([[hx + 6, hy - 2], [hx + 13, hy - 3], [hx + 12, hy + 1], [hx + 6, hy + 2]], PAL.fox3);
+  p.rect(hx - 1, hy - 3, 2, 5, PAL.ink0); p.rect(hx + 9, hy - 3, 2, 5, PAL.ink0);
+  p.poly([[hx - 5, hy - 6], [hx + 4, hy - 4], [hx + 3, hy - 3]], PAL.ink1);
+  p.poly([[hx + 6, hy - 4], [hx + 15, hy - 6], [hx + 13, hy - 4]], PAL.ink1);
+  // Collar + bell
+  p.rect(hx - 10, hy + 9, 19, 3, PAL.verm2);
+  p.ellipse(hx - 1, hy + 13, 3.4, 3.4, PAL.amber3); p.px(hx - 2, hy + 12, PAL.paper);
+  // Whiskers
+  p.line(hx + 12, hy + 5, hx + 21, hy + 2, 0.8, PAL.steel4); p.line(hx + 12, hy + 6, hx + 21, hy + 8, 0.8, PAL.steel4);
+  p.outline(INK, true);
+  rim(p, PAL.steel4);
+  return { canvas: p.canvas, ax: 44, ay: 74 };
+}
+
+function nekomataFrames() {
+  const idle = [
+    nekomata({ bob: 0 }), nekomata({ bob: -1, tail: 1 }),
+    nekomata({ bob: -2, tail: 2 }), nekomata({ bob: -1, tail: 1 }),
+  ];
+  const run = [
+    nekomata({ bob: -2, stride: 3, tilt: 0.4, stretch: 2 }), nekomata({ bob: -1, stride: -3, tilt: 0.2, stretch: 1 }),
+    nekomata({ bob: -2, stride: 3, tilt: 0.4, stretch: 2 }), nekomata({ bob: -1, stride: -3, tilt: 0.2, stretch: 1 }),
+  ];
+  const windup = [
+    nekomata({ crouch: 0.4, tilt: -0.3, stretch: -1 }), nekomata({ crouch: 0.8, tilt: -0.5, stretch: -2 }),
+    nekomata({ crouch: 1.1, tilt: -0.7, stretch: -3, tail: 1 }), nekomata({ crouch: 1.3, tilt: -0.8, stretch: -4, tail: 2 }),
+    nekomata({ crouch: 1.5, tilt: -0.9, stretch: -5, tail: 2 }), nekomata({ crouch: 1.6, tilt: -1.0, stretch: -6, tail: 3 }),
+    nekomata({ crouch: 1.0, tilt: 0.5, stretch: 4, tail: 3 }),
+  ];
+  const strike = [
+    nekomata({ bob: -2, tilt: 0.8, stretch: 6, stride: 4 }), nekomata({ bob: -2, tilt: 1.0, stretch: 7, stride: 5 }),
+    nekomata({ bob: -1, tilt: 0.8, stretch: 6, stride: 4 }), nekomata({ bob: 0, tilt: 0.5, stretch: 4, stride: 2 }),
+    nekomata({ bob: 0, tilt: 0.2, stretch: 2, stride: 1 }),
+  ];
+  return { idle, run, windup, strike };
+}
+
 function generatedYokai(kind) {
   const cfg = YOKAI_CFG[kind];
   const poses = YOKAI_IMG[kind];
@@ -770,6 +928,8 @@ export function buildYokaiFrames() {
     sumi: sumiFrames(),
     koi: koiFrames(),
     oni: oniFrames(),
+    tengu: tenguFrames(),
+    nekomata: nekomataFrames(),
   };
   const out = {};
   for (const kind of Object.keys(procedural)) {

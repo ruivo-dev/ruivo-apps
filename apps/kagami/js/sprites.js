@@ -96,6 +96,8 @@ export function getSprites() {
   anim.sumi = mapAnim(yokaiRaw.sumi);
   anim.koi = mapAnim(yokaiRaw.koi);
   anim.oni = mapAnim(yokaiRaw.oni);
+  if (yokaiRaw.tengu) anim.tengu = mapAnim(yokaiRaw.tengu);
+  if (yokaiRaw.nekomata) anim.nekomata = mapAnim(yokaiRaw.nekomata);
   anim.bell_widow = mapAnim(bossRaw.bell_widow);
   anim.bell_widow_rage = mapAnim(bossRaw.bell_widow_rage);
   anim.ink_crane = mapAnim(bossRaw.ink_crane);
@@ -118,6 +120,7 @@ export function getSprites() {
     chochin: first('chochin', 'idle'), chochin_open: first('chochin', 'windup'),
     kasa: first('kasa', 'idle'), kasa_open: first('kasa', 'open'),
     sumi: first('sumi', 'idle'), koi: first('koi', 'idle'), oni: first('oni', 'idle'),
+    tengu: yokaiRaw.tengu ? first('tengu', 'idle') : undefined, nekomata: yokaiRaw.nekomata ? first('nekomata', 'idle') : undefined,
     bell_widow: first('bell_widow', 'idle'), bell_widow_rage: first('bell_widow_rage', 'idle'),
     ink_crane: first('ink_crane', 'fly'), ink_crane_rage: first('ink_crane_rage', 'fly'),
     thief_idle: first('thief', 'idle'), thief_attack: contact('thief'),

@@ -343,3 +343,60 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   contact shadows and floor light; Kiku's portrait is a bespoke 64×64 pixel
   night-halo fox.
 - QA 95/95 (all previous contracts + per-stage floor contract).
+
+
+## 6.9 Rite pass
+
+- **Rule 49 — intros are safe tables.** No wave spawns or enemy/boss/hazard
+  ticks before the stage banner clears; the first-run tutorial strip runs
+  only after it. QA holds the keeper untouched through the intro.
+- **Rule 50 — runs begin and end in the hall.** Death and ending return to
+  the Mirror Hall; NEW RUN confirms before discarding an active save;
+  Settings opened from Pause returns to Pause.
+- **Rule 51 — crisp pixels, readable feedback.** Scaled sprites are baked
+  once with area coverage + palette snap; damage numbers merge/stack; boss
+  callouts live on a dedicated plate; hub props are solid, depth-sorted and
+  prompts sit on opaque plates; display lettering distinguishes titles from
+  body copy.
+- **Rule 52 — longer duels, real choices.** Boss HP 1400/1800/2300; no free
+  clear heal; REST/MOON gates restore petals; 21 skills with 4 new actives
+  and 5 new passives; elite claims reset only on new runs; floor rect
+  overlaps allow seam walking; array snapshot updates prevent boss-kill
+  crashes.
+- QA 103/103.
+
+
+## 7.0 Guard pass
+
+- **Rule 53 — not every red circle can be parried.** Floor hazards (oni
+  slam, bell toss/echo, ink storm, blade rain/hail) are dodge-only and show
+  the orange X-marked `aoe` telegraph; parryable arcs, lines and projectiles
+  keep their existing styles.
+- **Rule 54 — bosses have a guard meter.** Heavy/crit pressure breaks poise
+  for a 1.25 s BREAK window; bosses have 3000/4000/5000 HP so phase 2 plays
+  out; stance counter radius equals the drawn ring.
+- **Rule 55 — attrition and truth.** SPIRIT heals +1 petal and previews the
+  exact skill it upgrades; death card shows true depth; ending reload keeps
+  the actual payout; Fox Vigor/Moon Siphon every rank has combat value.
+- QA 107/107.
+
+
+## 7.1 Gale & Claw pass
+- **Rule 56 — seven archetypes, two new silhouettes.** Tengu Gale reads as a
+  long-nosed red crow mask + indigo haori + leaf fan (ranged 3-way wind);
+  Nekomata reads as twin tails + heterochromia + bell (fast lunge). Both ship
+  authored procedural windup/strike strips, not recolors.
+- **Rule 57 — new waves stay grounded.** Every new spawn sits on a painted
+  floor shape and is asserted by QA.
+- QA 108/108.
+
+
+## 7.2 Edge pass
+- **Rule 58 — BREAK must interrupt.** Guard break cancels in-flight boss
+  hazards/projectiles and freezes the boss for the stun; no poise build-up or
+  re-trigger during stun; dash endpoints match telegraphs exactly with real
+  per-dash durations.
+- **Rule 59 — one hazard grammar.** Every floor hazard is orange X / hatch
+  and dodge-only (slam, toss, storm, rain, burst, toll rings); damage numbers
+  and RIPOSTE occupy lanes above HP bars; boss poise is visible as GUARD.
+- QA 108/108.

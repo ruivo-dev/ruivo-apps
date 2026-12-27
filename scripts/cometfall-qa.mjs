@@ -41,6 +41,8 @@ for (let i = 0; i < args.length; i += 1) {
   else if (args[i] === "--reroll") opts.reroll = true;
   else if (args[i] === "--hot") opts.hot = true;
   else if (args[i] === "--boss") opts.boss = true;
+  else if (args[i] === "--progress") opts.progress = true;
+  else if (args[i] === "--ux") opts.ux = true;
   else if (args[i] === "--pad") opts.pad = true;
   else if (args[i] === "--out") opts.out = path.resolve(args[++i]);
 }
@@ -296,6 +298,110 @@ if (opts.stage) {
     console.log(JSON.stringify({ pad: { before, left, mode } }, null, 2));
     if (!(left < before)) errors.push("gamepad stick did not aim");
     if (mode !== "drop") errors.push("gamepad A did not drop");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
+  if (opts.ux) {
+    // Phase 5: title settings, Esc/focus behavior, tutorial beats and 44px targets.
+    const ux = await page.evaluate(async () => {
+      const cf = window.cometfall; const g = cf.game; const s = cf.save; const doc = document;
+      const out = {};
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      doc.getElementById("settings-btn").click();
+      out.settingsOpen = doc.getElementById("settings-screen").classList.contains("open");
+      out.controls = ["set-motion", "set-shake", "set-bloom", "set-pixel", "set-trajectory", "set-all-popups", "set-music", "set-sfx", "set-test-btn"].every((id) => Boolean(doc.getElementById(id)));
+      const music = doc.getElementById("set-music");
+      music.value = "40";
+      music.dispatchEvent(new Event("input", { bubbles: true }));
+      const shake = doc.getElementById("set-shake");
+      shake.checked = false;
+      shake.dispatchEvent(new Event("change", { bubbles: true }));
+      out.persisted = { music: s.settings.musicVolume, shake: s.settings.shake };
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      out.settingsClosed = !doc.getElementById("settings-screen").classList.contains("open");
+      doc.getElementById("how-btn").click();
+      const how = doc.getElementById("how-screen");
+      out.howOpen = how.classList.contains("open");
+      out.howPlaques = how.querySelectorAll(".how-list li").length;
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      out.howClosed = !how.classList.contains("open");
+      g.startRun();
+      out.tutStart = doc.getElementById("tutorial").textContent;
+      g.aim(-1);
+      out.tutAim = doc.getElementById("tutorial").textContent;
+      g.drop();
+      g.nudge();
+      out.tutDone = Boolean(s.tutorialDone) && doc.getElementById("tutorial").classList.contains("hidden");
+      g.debugOver();
+      await sleep(350);
+      out.overOpen = doc.getElementById("over-screen").classList.contains("open");
+      out.overFocus = doc.activeElement?.id ?? "";
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      out.overClosed = !doc.getElementById("over-screen").classList.contains("open");
+      const box = doc.getElementById("scene").getBoundingClientRect();
+      out.touch = { width: Math.round(box.width) };
+      return out;
+    });
+    console.log(JSON.stringify({ ux }, null, 2));
+    if (!ux.settingsOpen || !ux.controls) errors.push("settings screen missing controls");
+    if (ux.persisted.music !== 0.4 || ux.persisted.shake !== false) errors.push("settings did not persist");
+    if (!ux.settingsClosed) errors.push("Escape did not close settings");
+    if (!ux.howOpen || !ux.howClosed || ux.howPlaques < 8) errors.push("how-to Escape or completeness failed");
+    if (!/1\/3/.test(ux.tutStart) || !/2\/3/.test(ux.tutAim) || !ux.tutDone) errors.push("tutorial beats failed");
+    if (!ux.overOpen || ux.overFocus !== "retry-btn" || !ux.overClosed) errors.push("game-over focus/Escape failed");
+    if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
+    await browser.close();
+    server.close();
+    process.exit(errors.length ? 1 : 0);
+  }
+  if (opts.progress) {
+    // Meta, world chooser, souvenirs, skins, House Rules and Daily rule.
+    const prog = await page.evaluate(() => {
+      const cf = window.cometfall; const g = cf.game; const s = cf.save; const ui = cf.ui;
+      const out = {};
+      s.worldUnlocked = 6; s.world = 4; s.stardust = 64; s.houseUnlocked = 2; s.houseRules = 0;
+      s.achievements = {}; s.daily = { date: null, best: 0, streak: 0, last: null, history: [] };
+      ui.showTitle(s);
+      out.title = {
+        note: document.getElementById("daily-note").textContent,
+        dots: document.querySelectorAll("#daily-week .daily-dot").length,
+        today: document.querySelectorAll("#daily-week .daily-dot.today").length,
+      };
+      ui.showWorlds(s, { onPick: (w) => { s.world = w; ui.showTitle(s); }, onBack: () => ui.showTitle(s) });
+      const rows = [...document.querySelectorAll("#world-list .world-row")];
+      out.worlds = { count: rows.length, locked: rows.filter((r) => r.disabled).length, active: document.querySelector("#world-list .world-row.active")?.textContent.replace(/\\s+/g, " ").trim() };
+      rows[1].click();
+      out.picked = document.getElementById("world-title").textContent;
+      g.showMeta();
+      out.meta = {
+        perks: document.querySelectorAll("#perks .perk").length,
+        achs: document.querySelectorAll("#achievements .ach").length,
+        descs: [...document.querySelectorAll("#achievements .ach-desc")].filter((n) => n.textContent.trim()).length,
+        skins: document.querySelectorAll("#achievements .ach-skin").length,
+        rules: document.getElementById("rules-btn").textContent,
+      };
+      document.getElementById("rules-btn").click();
+      out.meta.rules1 = document.getElementById("rules-btn").textContent;
+      document.getElementById("rules-btn").click();
+      out.meta.rules2 = document.getElementById("rules-btn").textContent;
+      out.meta.houseRules = s.houseRules;
+      ui.showTitle(s);
+      g.startDaily();
+      out.daily = { rule: g.state.dailyRule?.name ?? "", nudgeMax: g.state.mods.nudgeMax, date: g.state.dailyDate };
+      g.state.score = 24500; g.state.stageIndex = 4; g.debugOver();
+      out.daily.share = document.getElementById("share-text").textContent;
+      out.daily.history = s.daily.history.length;
+      return out;
+    });
+    console.log(JSON.stringify({ progress: prog }, null, 2));
+    if (!prog.title.note || prog.title.dots !== 7 || prog.title.today !== 1) errors.push("daily note/week missing");
+    if (prog.worlds.count !== 6 || prog.worlds.locked !== 0 || !/W4/.test(prog.worlds.active ?? "")) errors.push("world sheet wrong");
+    if (prog.picked !== "Emerald Room") errors.push("world pick did not switch");
+    if (prog.meta.perks !== 8 || prog.meta.achs !== 12 || prog.meta.descs !== 12 || prog.meta.skins < 7) errors.push("meta panel incomplete");
+    if (!/Off/.test(prog.meta.rules) || !/I/.test(prog.meta.rules1) || !/II/.test(prog.meta.rules2) || prog.meta.houseRules !== 2) errors.push("house rules cycle wrong");
+    if (!prog.daily.rule || !prog.daily.share.includes(prog.daily.rule) || prog.daily.history !== 1) errors.push("daily rule/share/history wrong");
     if (errors.length) console.log(JSON.stringify({ errors }, null, 2));
     await browser.close();
     server.close();

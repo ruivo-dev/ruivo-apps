@@ -53,6 +53,7 @@
     <div id="prox" class="prox hidden" aria-hidden="true"><span id="prox-mult" class="prox-mult">×1.0</span><span class="prox-label">Low line</span></div>
     <div id="style-rank" class="style-rank hidden" aria-hidden="true"><span id="style-rank-letter" class="style-rank-letter">D</span><span class="style-rank-track"><span id="style-rank-fill" class="style-rank-fill"></span></span></div>
     <div id="combo" class="combo hidden"><span id="combo-value" class="combo-value">×2</span><span class="combo-label">combo</span></div>
+    <div id="recover" class="recover hidden" aria-hidden="true">Recovering · handling reduced</div>
     <div id="ring-flash" class="ring-flash" aria-live="polite" aria-atomic="true"></div>
     <div id="ghost-gap" class="ghost-gap hidden" aria-hidden="true">BEST +0.0s</div>
     <div id="rival-gap" class="rival-gap hidden" aria-hidden="true">RIVAL · 0.0s AHEAD</div>
@@ -137,6 +138,7 @@
       <footer class="poster-foot">
         <button id="btn-start" class="btn btn-launch">Launch ↟</button>
         <button id="btn-sound" class="icon-btn icon-sound" aria-pressed="true" aria-label="Toggle sound">♪</button>
+        <button id="btn-settings" class="icon-btn icon-settings" type="button" aria-label="Settings" aria-haspopup="dialog">⚙</button>
         <p id="start-best" class="best"></p>
       </footer>
     </div>
@@ -189,10 +191,53 @@
       <div class="stack">
         <button id="btn-resume" class="btn">Resume</button>
         <button id="btn-pause-restart" class="btn btn-ghost">Restart run</button>
+        <button id="btn-pause-settings" class="btn btn-ghost" aria-haspopup="dialog">Settings</button>
         <button id="btn-motion" class="btn btn-ghost" aria-pressed="false">Reduce motion: off</button>
         <button id="btn-quit" class="btn btn-ghost">Quit to menu</button>
       </div>
       <p class="pause-hint"><kbd>Esc</kbd>/<kbd>P</kbd> resume · <kbd>Space</kbd> tuck · <kbd>Shift</kbd> flare · <kbd>Q/E</kbd> roll · <kbd>Z/C</kbd> flip · double-tap arrows tricks</p>
+    </div>
+  </div>
+
+  <div id="settings" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="panel panel-settings">
+      <p class="eyebrow">Settings</p>
+      <h2 id="settings-title">Tune your flight</h2>
+      <div class="settings-grid">
+        <label class="set-row" for="set-sens">
+          <span class="set-head">Steering sensitivity <output id="set-sens-val" for="set-sens">1.00×</output></span>
+          <input id="set-sens" data-set="sens" type="range" min="0.5" max="1.6" step="0.05" value="1">
+        </label>
+        <label class="set-check" for="set-invert">
+          <input id="set-invert" data-set="invertPitch" type="checkbox">
+          <span>Invert pitch axis (<b>↑</b> dives, <b>↓</b> climbs)</span>
+        </label>
+        <label class="set-row" for="set-fov">
+          <span class="set-head">Field of view <output id="set-fov-val" for="set-fov">0°</output></span>
+          <input id="set-fov" data-set="fov" type="range" min="-8" max="10" step="1" value="0">
+        </label>
+        <label class="set-row" for="set-dist">
+          <span class="set-head">Camera distance <output id="set-dist-val" for="set-dist">1.00×</output></span>
+          <input id="set-dist" data-set="dist" type="range" min="0.75" max="1.4" step="0.05" value="1">
+        </label>
+        <label class="set-row" for="set-shake">
+          <span class="set-head">Shake &amp; rumble <output id="set-shake-val" for="set-shake">100%</output></span>
+          <input id="set-shake" data-set="shake" type="range" min="0" max="1.5" step="0.1" value="1">
+        </label>
+        <label class="set-row" for="set-volume">
+          <span class="set-head">Master volume <output id="set-volume-val" for="set-volume">80%</output></span>
+          <input id="set-volume" data-set="volume" type="range" min="0" max="1" step="0.05" value="0.8">
+        </label>
+        <label class="set-check" for="set-motion">
+          <input id="set-motion" data-set="reducedMotion" type="checkbox">
+          <span>Reduce camera motion (calmer FOV, roll, drift and swirl)</span>
+        </label>
+      </div>
+      <div class="over-actions settings-actions">
+        <button id="btn-settings-close" class="btn" type="button">Done</button>
+        <button id="btn-settings-reset" class="btn btn-ghost" type="button">Reset defaults</button>
+      </div>
+      <p class="pause-hint">Changes save automatically and apply immediately.</p>
     </div>
   </div>
 

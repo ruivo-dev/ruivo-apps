@@ -341,6 +341,7 @@ function renderPickers() {
       if (doneMissions) bits.push(`Missions ${doneMissions}/3`);
       const raceRec = profile.race?.[m.id];
       if (raceRec?.wins) bits.push(`Race ${raceRec.wins}W`);
+      if (raceRec?.bestPlace) bits.push(`Best P${raceRec.bestPlace}`);
       return {
         id: m.id,
         name: m.name,
@@ -444,9 +445,19 @@ const RACE_REWARDS = [
   { score: 350, xp: 120 },
   { score: 150, xp: 60 },
 ];
+// Sector splits at 25 / 50 / 75 % of the course, against the leader's pace
+// (race mode) or your personal-best ghost finish time.
+const SECTOR_FRACS = [0.25, 0.5, 0.75];
 let raceField = null;
 let liveRace = null; // { pos, total, kind, name, gap } or null
 let rivalOutcome = null; // final classification once the run ends
+let sectorTimes = [];
+let sectorSplits = [];
+let nextSector = 0;
+let sectorTargetTime = null;
+let lastLandmark = null;
+let landmarkBonus = 0;
+let lowTricks = 0;
 let avalanche = null;
 let chain = 0; // consecutive rings / near misses
 let chainAt = 0;
@@ -618,6 +629,13 @@ function startRun(daily = null) {
   prevGhostFinishTime = null;
   liveRace = null;
   rivalOutcome = null;
+  sectorTimes = [];
+  sectorSplits = [];
+  nextSector = 0;
+  sectorTargetTime = null;
+  lastLandmark = null;
+  landmarkBonus = 0;
+  lowTricks = 0;
   sameTrickRepeats = 0;
   secretXp = 0;
   riskyRings = 0;
@@ -688,8 +706,11 @@ function startRun(daily = null) {
   hud.hideOver();
   hud.setPlaying(true);
   if (runMode === "race" && raceField?.active) {
-    const target = raceField.leader?.scheduledTime ?? 0;
+    const target = raceField.pacesetterTime || 0;
+    sectorTargetTime = target || null;
     hud.flashRing(`RACE · ${raceField.total} RACERS${target ? ` · WIN UNDER ${fmtTime(target)}` : ""}`);
+  } else if (prevGhostFinishTime != null) {
+    sectorTargetTime = prevGhostFinishTime;
   }
   if (daily) {
     hud.showHint("daily-rules", "Daily challenge · fixed seed · standard rules", 5200);
@@ -872,6 +893,10 @@ function endRun(finished) {
             ? `Ghost ahead by ${finalGhostGap.toFixed(2)}s`
             : "Matched your ghost"
         : null,
+      finished && sectorSplits.some((v) => v != null)
+        ? `Sectors ${sectorSplits.map((v) => (v == null ? "–" : `${v <= 0 ? "-" : "+"}${Math.abs(v).toFixed(1)}s`)).join(" / ")}`
+        : null,
+      lowTricks ? `Low tricks ×${lowTricks} +50%` : null,
       rivalOutcome
         ? rivalOutcome.dnf
           ? `DNF · ${rivalOutcome.winnerName} took the win`
@@ -959,18 +984,121 @@ function renderDaily() {
 dailyBtn?.addEventListener("click", () => startRun(dailyEntry()));
 renderDaily();
 
-// Accessibility: reduced camera motion, persisted in the profile. With no
-// explicit choice, follow the operating system's reduced-motion preference.
+// Settings sheet: tuning persisted in profile.settings, applied live to the
+// input, chase camera, audio and motion. With no explicit choice, reduced
+// motion follows the operating system's preference.
 const prefersReduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const storedReduceMotion = profile.settings?.reducedMotion;
-player.reduceMotion = storedReduceMotion == null ? prefersReduceMotion : !!storedReduceMotion;
-hud.setMotionState(player.reduceMotion);
-document.getElementById("btn-motion")?.addEventListener("click", () => {
-  const on = !player.reduceMotion;
-  player.reduceMotion = on;
-  profile.settings = { ...(profile.settings || {}), reducedMotion: on };
+const SETTINGS_DEFAULTS = { sens: 1, invertPitch: false, fov: 0, dist: 1, shake: 1, volume: 0.8 };
+const numOr = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+const clamp = THREE.MathUtils.clamp;
+function settingsValue(key) {
+  const raw = profile.settings?.[key];
+  if (key === "invertPitch") return !!raw;
+  const d = SETTINGS_DEFAULTS[key];
+  const v = raw == null ? d : numOr(raw, d);
+  if (key === "sens") return clamp(v, 0.5, 1.6);
+  if (key === "fov") return clamp(v, -8, 10);
+  if (key === "dist") return clamp(v, 0.75, 1.4);
+  if (key === "shake") return clamp(v, 0, 1.5);
+  if (key === "volume") return clamp(v, 0, 1);
+  return v;
+}
+function syncSettingsUI() {
+  const s = {
+    sens: settingsValue("sens"),
+    invertPitch: settingsValue("invertPitch"),
+    fov: settingsValue("fov"),
+    dist: settingsValue("dist"),
+    shake: settingsValue("shake"),
+    volume: settingsValue("volume"),
+  };
+  const set = (id, prop, val) => {
+    const el = document.getElementById(id);
+    if (el && el[prop] !== val) el[prop] = val;
+  };
+  set("set-sens", "value", String(s.sens));
+  set("set-invert", "checked", s.invertPitch);
+  set("set-fov", "value", String(s.fov));
+  set("set-dist", "value", String(s.dist));
+  set("set-shake", "value", String(s.shake));
+  set("set-volume", "value", String(s.volume));
+  set("set-motion", "checked", !!player.reduceMotion);
+  const out = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  out("set-sens-val", `${s.sens.toFixed(2)}×`);
+  out("set-fov-val", `${s.fov > 0 ? "+" : ""}${Math.round(s.fov)}°`);
+  out("set-dist-val", `${s.dist.toFixed(2)}×`);
+  out("set-shake-val", `${Math.round(s.shake * 100)}%`);
+  out("set-volume-val", `${Math.round(s.volume * 100)}%`);
+}
+function applySettings() {
+  const storedReduceMotion = profile.settings?.reducedMotion;
+  player.reduceMotion = storedReduceMotion == null ? prefersReduceMotion : !!storedReduceMotion;
+  input.sensitivity = settingsValue("sens");
+  input.invertPitch = settingsValue("invertPitch");
+  chase.fovOffset = settingsValue("fov");
+  chase.distance = settingsValue("dist");
+  chase.shakeScale = settingsValue("shake");
+  sound.setVolume(settingsValue("volume"));
+  hud.setMotionState(player.reduceMotion);
+  syncSettingsUI();
+}
+function updateSetting(key, value) {
+  profile.settings = { ...(profile.settings || {}), [key]: value };
   saveProfile(profile);
-  hud.setMotionState(on);
+  applySettings();
+}
+applySettings();
+const settingsOverlay = document.getElementById("settings");
+let settingsReturnFocus = null;
+function settingsOpen() {
+  return !!settingsOverlay && !settingsOverlay.classList.contains("hidden");
+}
+function openSettings() {
+  if (!settingsOverlay || settingsOpen()) return;
+  settingsReturnFocus = document.activeElement;
+  syncSettingsUI();
+  settingsOverlay.classList.remove("hidden");
+  document.getElementById("set-sens")?.focus({ preventScroll: true });
+}
+function closeSettings() {
+  if (!settingsOpen()) return;
+  settingsOverlay.classList.add("hidden");
+  if (settingsReturnFocus?.isConnected) settingsReturnFocus.focus({ preventScroll: true });
+  settingsReturnFocus = null;
+}
+document.getElementById("btn-settings")?.addEventListener("click", openSettings);
+document.getElementById("btn-pause-settings")?.addEventListener("click", openSettings);
+document.getElementById("btn-settings-close")?.addEventListener("click", closeSettings);
+settingsOverlay?.addEventListener("click", (e) => {
+  if (e.target === settingsOverlay) closeSettings();
+});
+addEventListener("keydown", (e) => {
+  if (e.code === "Escape" && settingsOpen()) {
+    e.preventDefault();
+    closeSettings();
+  }
+});
+document.getElementById("btn-settings-reset")?.addEventListener("click", () => {
+  // Reset tuning only; keep tutorialSeen and any other bookkeeping flags.
+  const keep = { ...(profile.settings || {}) };
+  delete keep.sens; delete keep.invertPitch; delete keep.fov;
+  delete keep.dist; delete keep.shake; delete keep.volume;
+  keep.reducedMotion = prefersReduceMotion;
+  profile.settings = keep;
+  saveProfile(profile);
+  applySettings();
+});
+for (const el of settingsOverlay?.querySelectorAll("[data-set]") || []) {
+  const key = el.dataset.set;
+  const read = () => {
+    if (el.type === "checkbox") return el.checked;
+    return numOr(el.value, SETTINGS_DEFAULTS[key] ?? 0);
+  };
+  el.addEventListener("input", () => updateSetting(key, read()));
+  el.addEventListener("change", () => updateSetting(key, read()));
+}
+document.getElementById("btn-motion")?.addEventListener("click", () => {
+  updateSetting("reducedMotion", !player.reduceMotion);
 });
 
 addEventListener("resize", () => {
@@ -1093,6 +1221,25 @@ function frame(now) {
       }
     }
     director?.update(dt, player);
+
+    // Sector splits: 25 / 50 / 75 % of the course timed against the pace to
+    // beat (race leader schedule or PB ghost). Crossings are always recorded.
+    if (player.alive && !player.finished && nextSector < SECTOR_FRACS.length) {
+      const total = COURSE.startZ - (currentMap.finishZ ?? COURSE.finishZ);
+      while (nextSector < SECTOR_FRACS.length) {
+        const frac = SECTOR_FRACS[nextSector];
+        const threshold = COURSE.startZ - total * frac;
+        if (player.pos.z > threshold) break;
+        const t = runTime;
+        const delta = sectorTargetTime != null ? t - sectorTargetTime * frac : null;
+        sectorTimes.push(+t.toFixed(2));
+        sectorSplits.push(delta == null ? null : +delta.toFixed(2));
+        if (delta != null) {
+          hud.flashRing(`SECTOR ${nextSector + 1}/${SECTOR_FRACS.length} · ${delta <= 0 ? "-" : "+"}${Math.abs(delta).toFixed(1)}s`);
+        }
+        nextSector++;
+      }
+    }
 
     // Low-line risk: the closer to the slope, the bigger the score multiplier
     // (and the faster the flow meter charges).
@@ -1227,9 +1374,14 @@ function frame(now) {
       sameTrickRepeats = combo && lastTrickName === activeTrickName ? sameTrickRepeats + 1 : 0;
       const variety = Math.pow(0.5, sameTrickRepeats);
       const comboMult = combo ? 2 : 1;
-      const pts = Math.round((120 + Math.round(player.speed * 2)) * mult * proxMult * comboMult * variety);
+      // Risk pays properly: finishing a trick in the low band adds +50%, on
+      // top of the proximity multiplier, and is called out in the flash.
+      const lowTrick = player.altitude < 32;
+      const riskMult = lowTrick ? 1.5 : 1;
+      const pts = Math.round((120 + Math.round(player.speed * 2)) * mult * proxMult * comboMult * variety * riskMult);
       stylePoints += pts;
-      hud.flashRing(`${combo ? "COMBO " : ""}${name}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
+      if (lowTrick) lowTricks++;
+      hud.flashRing(`${combo ? "COMBO " : ""}${lowTrick ? "LOW " : ""}${name}${mult > 1 ? ` ×${mult}` : ""} +${pts}`);
       if (pts > bestTrick.pts) bestTrick = { name: `${name}${mult > 1 ? ` ×${mult}` : ""}`, pts };
       lastTrickName = activeTrickName;
       tricksLanded++;
@@ -1255,6 +1407,16 @@ function frame(now) {
       expectedRing = ring.index + 1;
       const bonus = Math.round(250 * chainMultiplier() * proxMult * player.mod.points);
       ringPoints += bonus;
+      // Landmark gates: threading the Glass Crown / Blue Bore / Needle Gate
+      // pays a 500-point pass bonus and tops up the surge meter.
+      const lm = ring.landmark || null;
+      if (lm) {
+        lastLandmark = lm.name;
+        landmarkBonus += 500;
+        stylePoints += 500;
+        player.chargeSurge(0.25);
+        addStyle("landmark", 120);
+      }
       player.chargeSurge(ring.risky ? 0.16 : ring.boost ? 0.12 : 0.09);
       addStyle("ring", ring.risky ? 36 : ring.boost ? 34 : 26);
       if (ringLine >= LINE_LEN) {
@@ -1265,7 +1427,11 @@ function frame(now) {
         ringLine = 0;
         player.chargeSurge(0.12);
         addStyle("line", 120);
-        hud.flashRing(`LINE CLEAR +${lineBonus}`);
+        hud.flashRing(`LINE CLEAR +${lineBonus}${lm ? ` · ${lm.name.toUpperCase()} +500` : ""}`);
+      } else if (lm) {
+        if (ring.boost) player.applyBoost();
+        hud.flashRing(`${lm.name.toUpperCase()} +500${ring.boost ? " · BOOST" : ""}`);
+        hud.showHint("landmark-gate", `Landmark gate: fly through ${lm.name} for +500`);
       } else if (ring.boost) {
         player.applyBoost();
         hud.flashRing(`BOOST! ${ringLine}/${LINE_LEN} +${bonus}`);
@@ -1322,6 +1488,7 @@ function frame(now) {
       combo: chain >= 2 ? chain : 0,
       finishIn,
       stall: player.stall,
+      recovering: player.trickRecover > 0,
     });
 
     // Anticipation cues: teach a mechanic as its obstacle comes into view
@@ -1457,6 +1624,16 @@ window.__summitRush = {
   get raceStatus() { return liveRace; },
   get rivalGap() { return liveRace ? (liveRace.kind === "lead" ? liveRace.gap : -liveRace.gap) : null; },
   get rivalOutcome() { return rivalOutcome; },
+  get settingsOpen() { return settingsOpen(); },
+  openSettings,
+  closeSettings,
+  get sectorTimes() { return sectorTimes.slice(); },
+  get sectorSplits() { return sectorSplits.slice(); },
+  get landmarkPass() { return lastLandmark; },
+  get landmarkBonus() { return landmarkBonus; },
+  get lowTricks() { return lowTricks; },
+  get renderer() { return renderer; },
+  get sound() { return sound; },
   get avalanche() { return avalanche; },
   bloom,
   composer,

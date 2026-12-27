@@ -10,7 +10,7 @@ import { createView } from "./view.js";
 import { createUI } from "./ui.js";
 import { createAudio } from "./audio.js";
 import { createGame } from "./game.js";
-import { loadSave, persist } from "./meta.js";
+import { loadSave, persist, selectWorld } from "./meta.js";
 import { VERSION, CHANGELOG } from "./version.js";
 import { cycleSkin, skinById } from "./unlocks.js";
 
@@ -38,8 +38,11 @@ function boot() {
     view.setBloom(save.settings.bloom);
     view.setPixel(save.settings.pixel !== false);
     view.setReducedMotion(save.settings.reduceMotion);
+    view.setShakeScale(save.settings.shake !== false);
+    view.setTrajectory(Boolean(save.settings.trajectory));
     view.setSkin(skinById(save.skins.selected).color);
     audio.setMuted(save.settings.muted);
+    audio.setVolumes({ sfx: save.settings.sfxVolume ?? 0.8, music: save.settings.musicVolume ?? 0.7 });
     ui.setMuted(save.settings.muted);
   }
 
@@ -52,7 +55,13 @@ function boot() {
   ui.bind({
     onPlay: () => { unlock(); game.startRun(); },
     onDaily: () => { unlock(); game.startDaily(); },
-    onWorld: () => { unlock(); game.cycleWorld(); },
+    onWorld: () => {
+      unlock();
+      ui.showWorlds(save, {
+        onPick: (world) => { selectWorld(save, world); persist(save); audio.reel(); ui.showTitle(save); },
+        onBack: () => ui.showTitle(save),
+      });
+    },
     onMeta: () => { unlock(); game.showMeta(); },
     onMetaBack: () => game.backFromMeta(),
     onHowBack: () => ui.showTitle(save),
@@ -76,6 +85,9 @@ function boot() {
       persist(save);
       applySettings();
     },
+    onOpenSettings: () => ui.showSettings(save.settings, { onBack: () => ui.showTitle(save) }),
+    onOpenPauseSettings: () => ui.showSettings(save.settings, { onBack: () => ui.showPause(save.settings) }),
+    onTestSfx: () => { unlock(); audio.coin(); },
   });
 
   applySettings();

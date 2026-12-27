@@ -8,7 +8,7 @@ import { generateStage, mulberry32, wardsLeft, PEG_R, bossPhaseFor } from "../ap
 import { ANOMALIES, rollAnomaly } from "../apps/cometfall/anomalies.js";
 import { createBall, stepBall, updraft, UPDRAFT } from "../apps/cometfall/sim.js";
 import { baseMods, draft, applyUpgrade, UPGRADES, byId } from "../apps/cometfall/upgrades.js";
-import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust, unlockWorld, cycleWorld } from "../apps/cometfall/meta.js";
+import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust, unlockWorld, cycleWorld, PERK_TOTAL_COST, DAILY_RULES, dailyRuleFor } from "../apps/cometfall/meta.js";
 import { WORLDS, STAGES_PER_WORLD, worldForStage, stageStep, isWorldBoss, headStartPicks } from "../apps/cometfall/worlds.js";
 import { BOUNTIES, COMBO_TIERS, SLOT_SYMBOLS, comboTier, rollSlot, slotPayText, slotDud, jackpotBase } from "../apps/cometfall/rewards.js";
 import { ACHIEVEMENTS, unlock, cycleSkin } from "../apps/cometfall/unlocks.js";
@@ -283,6 +283,20 @@ test("rerolls never repeat the previous hand", () => {
   }
 });
 
+test("physics replays deterministically with no stray Math.random", () => {
+  const a = generateStage(6, mulberry32(7), { forceAnomaly: null });
+  const b = generateStage(6, mulberry32(7), { forceAnomaly: null });
+  const ba = createBall(0.3, BOARD.maxY - 0.4, { vx: 0.2, vy: -1.2 });
+  const bb = createBall(0.3, BOARD.maxY - 0.4, { vx: 0.2, vy: -1.2 });
+  const mods = baseMods();
+  for (let i = 0; i < 900; i += 1) {
+    stepBall(ba, a.pegs, 1 / 120, mods, () => {});
+    stepBall(bb, b.pegs, 1 / 120, mods, () => {});
+  }
+  assert.equal(ba.alive, bb.alive);
+  assert.ok(Math.abs(ba.x - bb.x) < 1e-9 && Math.abs(ba.y - bb.y) < 1e-9, "trajectories diverged");
+});
+
 test("new epic power-ups apply their modifiers and High Roller boosts triples", () => {
   const run = { mods: baseMods(), owned: new Map() };
   applyUpgrade(run, byId("bombard"));
@@ -309,8 +323,9 @@ test("anomalies are deterministic, stage-gated and boss-safe", () => {
 
   for (let seed = 0; seed < 200; seed += 1) {
     assert.equal(rollAnomaly(1, mulberry32(seed)), null, "stage 1 has no anomaly");
+    assert.ok(rollAnomaly(2, mulberry32(seed)), "every stage 2+ table gets a twist");
     const bossAnomaly = rollAnomaly(10, mulberry32(seed), { boss: true });
-    if (bossAnomaly) assert.ok(bossAnomaly.boss, `${bossAnomaly.id} must be boss-safe`);
+    assert.ok(bossAnomaly && bossAnomaly.boss, `${bossAnomaly?.id} must be boss-safe`);
   }
   const seen = new Set();
   for (let seed = 0; seed < 500; seed += 1) {
@@ -357,7 +372,7 @@ test("souvenirs unlock once, grant their skin and survive the save", () => {
   assert.ok(save.skins.unlocked.includes("rose"));
   assert.equal(cycleSkin(save).id, "rose");
   assert.equal(save.skins.selected, "rose");
-  assert.equal(ACHIEVEMENTS.length, 6);
+  assert.equal(ACHIEVEMENTS.length, 12);
 
   // Hostile or stale save data falls back to Ember and known ids only.
   const store = new Map();
@@ -370,6 +385,13 @@ test("souvenirs unlock once, grant their skin and survive the save", () => {
   assert.equal(loaded.skins.selected, "ember");
   assert.ok(loaded.achievements["first-jackpot"]);
   assert.equal(loaded.achievements.hacked, undefined);
+  const settingsStore = new Map();
+  settingsStore.getItem = () => JSON.stringify({ settings: { musicVolume: 5, sfxVolume: -2, shake: false }, tutorialDone: 1 });
+  const loadedSettings = loadSave(settingsStore);
+  assert.equal(loadedSettings.settings.musicVolume, 1);
+  assert.equal(loadedSettings.settings.sfxVolume, 0);
+  assert.equal(loadedSettings.settings.shake, false);
+  assert.equal(loadedSettings.tutorialDone, true);
 });
 
 test("every upgrade has a valid 16x16 pixel sigil", () => {
@@ -395,6 +417,36 @@ test("lucky clovers appear from stage 3 and never displace wards", () => {
     assert.ok(s.wards.length > 0, `stage ${stage} wards`);
     if (stage % 5 !== 0) assert.equal(s.wards.length, Math.min(5, 2 + Math.floor(stage / 4)), `stage ${stage} ward count`);
   }
+});
+
+test("meta perks, daily rules and house rules stay deterministic and safe", () => {
+  assert.ok(PERK_TOTAL_COST >= 600 && PERK_TOTAL_COST <= 1000, `shop total ${PERK_TOTAL_COST}`);
+  assert.equal(dailyRuleFor("2026-12-27").id, dailyRuleFor("2026-12-27").id);
+  const seen = new Set();
+  for (let day = 1; day <= 31; day += 1) seen.add(dailyRuleFor(`2026-12-${String(day).padStart(2, "0")}`).id);
+  assert.equal(seen.size, DAILY_RULES.length, "all daily rules rotate through a month");
+  const mods = baseMods({ gate: 2, boost: 2, spark: 2 });
+  assert.equal(mods.gateBonus, 2);
+  assert.ok(Math.abs(mods.jackpotGain - 1.16) < 1e-9);
+  assert.equal(mods.feverAt, 2);
+
+  const store = new Map();
+  store.getItem = () => JSON.stringify({
+    houseRules: 9, houseUnlocked: 2,
+    daily: { history: [{ date: "2026-12-26", score: 1200 }, { date: "bad", score: 5 }, { date: "2026-12-27", score: 3400 }] },
+  });
+  const loaded = loadSave(store);
+  assert.equal(loaded.houseUnlocked, 2);
+  assert.equal(loaded.houseRules, 2);
+  assert.equal(loaded.daily.history.length, 2);
+  assert.equal(loaded.daily.history[1].score, 3400);
+
+  const save = freshSave();
+  bankRun(save, { score: 500, stage: 1, daily: true, dailyDate: "2026-12-26", dust: 0 });
+  bankRun(save, { score: 900, stage: 1, daily: true, dailyDate: "2026-12-27", dust: 0 });
+  bankRun(save, { score: 300, stage: 1, daily: true, dailyDate: "2026-12-27", dust: 0 });
+  assert.equal(save.daily.history.length, 2);
+  assert.equal(save.daily.history[1].score, 900, "same-day daily keeps its best");
 });
 
 test("daily streaks count consecutive days and reset on a gap", () => {
