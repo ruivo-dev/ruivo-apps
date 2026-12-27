@@ -3,6 +3,31 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.6.0 — Resonance (2026-12-27)
+
+- **P0/P1 correctness**: ending payout moved to settleClear (+80 Moon,
+  clears++, run reset, `endingPending` saved) — reload resumes ending, never
+  double-pays; Foxfire single pool + dot ticks skip hitstop/kick/shake/
+  text/stagger; enemy rings hit-test drawn ellipse; boss dash lanes widened
+  (Widow 86, Crane 86, Thief 76); Mirror Thief MIRRORED range-limited;
+  stagger immunity 1.8 s; elite Moon claims once per slot (`eliteClaims`);
+  Thief P1 adds BLADE RAIN; boss slow removed; mark 1.1 s; style bloom via
+  gainBloom; Cast HUD uses Cast Focus cd; SPIRIT toast fixed; tutorial waits
+  for stage intro + marks done; gate prompt `ENTER`.
+- **Bespoke Mirror Thief + follow-through frames**: 4 generated green-screen
+  Thief cutouts (base/slash/cast/dash, 224×144) build her full boss strip
+  set; 4 hero follow-through cutouts (slam/cleave/sweep/lunge) replace affine
+  carry/settle frames in heavy/cleave/light3/dash-attack while preserving
+  frame counts and hold sheets; cold-open uses procedural pixel fox Kiku.
+- **Produced audio**: 7 offline-composed 20–24 s WAV loops (title, shrine,
+  bamboo, sanctum, boss, boss_p2, ending) with koto/flute/taiko/bass/pads +
+  circular reverb; WebAudio sample engine with convolver reverb send,
+  crossfades, preload, per-track ambience beds, synth fallback; ~4.8 MB.
+- **Visual polish**: draft name hierarchy fixed, enemy HP bars closer to
+  sprites, QA action shots cleaned/repositioned.
+- **QA 92/92**, 0 errors; docs `redesign-6.6.md`, architecture, standard,
+  backlog KG-074; footer `v6.6 · RESONANCE`; 6.6 features sheet and reel.
+
 ## KAGAMI 6.5.0 — Ascent (2026-12-27)
 
 - **P0 fixes**: projectile cull uses FLOOR bounds (top-band shots/casts no

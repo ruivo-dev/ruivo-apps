@@ -463,3 +463,33 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   `drawShadow` 3-band contact; boss scales `.90/.86/1.02` + thief halo/pool;
   `drawGates` outline/glow/ellipse; map/route/HUD layout fixes.
 - **QA**: 86 checks.
+
+
+## 6.6 Resonance layer (ending atomicity, dot foxfire, bespoke thief, produced audio)
+
+- **Ending**: final `settleClear` pays +80 Moon, clears++, resets run fields,
+  sets `progress.endingPending=true`, saves; `showEnding` only switches scene
+  and clears the flag. `hasActiveRun` recognizes endingPending (Continue
+  resumes ending via `loadGame`, which clears the flag and writes save;
+  legacy `clearedStage===5` saves pay once). `retryStage` routes endingPending
+  to `showEnding`.
+- **Combat correctness**: `addZone.dot`; `updateZones` passes `dot:true` for
+  foxfire (single pool replaced per dash, r26/dur3/dmg 4+2*lvl); damageEnemy/
+  damageBoss short-circuit feel/poise/text for dot; `spawnEnemy.staggerImmune`
+  (1.8 s, ticked in updateEnemy) blocks poise application; `spawnWave` sets
+  `e.eliteKey`; killEnemy grants +4 Moon only if not in `progress.eliteClaims`;
+  updateRings hit-tests ellipse `hypot(dx,(dy-8)/.62)`; boss dash telegraph
+  widths 86/86/76; MIRRORED range `dist<=46+p.r`; boss markT 1.1; thief P1
+  sequence includes rain; boss slowT removed.
+- **Art pipeline**: `THIEF_IMG`/`registerThiefPose` in hina.js; THIEF_ART in
+  main.js (base/slash/cast/dash); `buildGeneratedHeroSet('thief')` maps those
+  onto the shared strip builder without recolor; HERO_ART adds followSlam/
+  followCleave/followSweep/followLunge and strips use them for post frames.
+- **Audio**: `assets/music/{title,shrine,bamboo,sanctum,boss,boss_p2,ending}.wav`
+  generated offline (16 kHz 16-bit mono); `Audio.ensure` builds sampleBus,
+  convolver reverb IR, ambience noise loop; `startSampleMusic` fetches/
+  decodes (`loadMusicBuffer`), crossfades (`stopSampleMusic`), preloads all;
+  `setTrack` swaps buffers; `pump` falls back to synth only when no buffer.
+- **UI/onboarding**: tutorialT waits for stageIntro and sets tutorialDone;
+  Kiku portrait procedural; draft name fit cw-8; enemy hp bar kind offsets;
+  gate prompt ENTER; QA 92 checks.

@@ -819,7 +819,8 @@ function drawEnemy(ctx, e, game, time) {
   // Hades-style enemy health pip: appears for a beat after a hit lands.
   if (!e.dead && e.hpShowT > 0 && e.maxHp > 1) {
     const fade = clamp(e.hpShowT / 0.35, 0, 1);
-    const bw = 28, bx = Math.round(e.x - bw / 2), by = Math.round(baseY - frame.ay * sc - 4 - z * 0.5);
+    const topOff = e.kind === 'oni' ? 60 : e.kind === 'kasa' ? 48 : e.kind === 'koi' ? 30 : e.kind === 'chochin' ? 40 : 26;
+    const bw = 28, bx = Math.round(e.x - bw / 2), by = Math.round(baseY - topOff - 4 - z * 0.5);
     const frac = clamp(e.hp / e.maxHp, 0, 1);
     ctx.save();
     ctx.globalAlpha = fade;
@@ -1341,7 +1342,8 @@ function drawHud(ctx, game) {
     drawText(ctx, 'Q', castX + 1, castY - 3, { size: 1, color: PAL.amber3, align: 'center' });
     if (p.castCd > 0) {
       ctx.fillStyle = 'rgba(7,10,20,0.72)';
-      ctx.fillRect(castX, castY, cw, Math.round(cw * clamp(p.castCd / 1.0, 0, 1)));
+      const cMax = 1.0 * (1 - 0.15 * clamp(Number(((game.progress && game.progress.meta && game.progress.meta.castCd) || 0)), 0, 2));
+      ctx.fillRect(castX, castY, cw, Math.round(cw * clamp(p.castCd / cMax, 0, 1)));
     }
     // Form stance pill
     const sx = 47, sy = 302, sw = 68, sh = 24;
@@ -1578,7 +1580,7 @@ function drawDraft(ctx, game) {
     ctx.fillRect(cx + 17, cy + 28, cw - 34, 1);
     if (icon) ctx.drawImage(icon.small, Math.round(cx + cw / 2 - 28), cy + 34, 56, 56);
     // Name (auto-fit to card width)
-    const nameSize = textWidth(s.name, 2) > cw - 18 ? 1 : 2;
+    const nameSize = textWidth(s.name, 2) > cw - 8 ? 1 : 2;
     drawText(ctx, s.name, cx + cw / 2, nameSize === 2 ? cy + 96 : cy + 102, { size: nameSize, color: PAL.paper, outline: PAL.ink0, align: 'center' });
     // Divider
     ctx.fillStyle = PAL.steel0; ctx.fillRect(cx + 12, cy + 115, cw - 24, 1);
@@ -1816,7 +1818,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v6.5  ·  ASCENT', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.6  ·  RESONANCE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -1950,7 +1952,7 @@ function drawGates(ctx, game, time) {
     drawText(ctx, g.label, x, ly + 4, { size: 2, color: near ? PAL.amber4 : PAL.paper, outline: PAL.ink0, align: 'center' });
     drawText(ctx, g.sub, x, ly + 20, { size: 1, color: near ? PAL.paper : col, outline: PAL.ink0, align: 'center' });
     // tiny walk hint under ring
-    if (near) drawText(ctx, 'HOLD', x, y + 22, { size: 1, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+    if (near) drawText(ctx, 'ENTER', x, y + 22, { size: 1, color: PAL.paper, outline: PAL.ink0, align: 'center' });
   }
 }
 

@@ -766,9 +766,13 @@ function drawRibbonTails(p, C, rx, ry, pose) {
 
 const HERO_W = 224, HERO_H = 144, HERO_AX = 104, HERO_AY = 138;
 const HERO_IMG = {};
+const THIEF_IMG = {};
 
 export function registerHeroPose(name, img) {
   if (img && img.width > 0) HERO_IMG[name] = img;
+}
+export function registerThiefPose(name, img) {
+  if (img && img.width > 0) THIEF_IMG[name] = img;
 }
 
 export function hasGeneratedHeroArt() { return Boolean(HERO_IMG.base); }
@@ -883,8 +887,18 @@ function recolorHeroFrame(spr, mode) {
 
 function buildGeneratedHeroSet(mode) {
   const raw = {};
-  for (const k of ['base', 'run', 'runB', 'windup', 'slash', 'rise', 'cleave', 'slam', 'sweep', 'lunge', 'dash', 'cast', 'guard', 'hurt']) {
-    if (HERO_IMG[k]) raw[k] = recolorHeroFrame(heroFrameFromImage(HERO_IMG[k]), mode);
+  if (mode === 'thief' && THIEF_IMG.base) {
+    // Bespoke Mirror Thief cutouts (twin blades, mirror-shard silhouette);
+    // mapped onto the shared strip builder without recoloring Hina.
+    const map = {
+      base: 'base', run: 'base', runB: 'dash', windup: 'base', slash: 'slash', rise: 'slash',
+      cleave: 'slash', slam: 'slash', sweep: 'slash', lunge: 'slash', dash: 'dash', cast: 'cast', guard: 'base', hurt: 'base',
+    };
+    for (const [k, src] of Object.entries(map)) if (THIEF_IMG[src]) raw[k] = heroFrameFromImage(THIEF_IMG[src]);
+  } else {
+    for (const k of ['base', 'run', 'runB', 'windup', 'slash', 'rise', 'cleave', 'slam', 'sweep', 'lunge', 'followSlam', 'followCleave', 'followSweep', 'followLunge', 'dash', 'cast', 'guard', 'hurt']) {
+      if (HERO_IMG[k]) raw[k] = recolorHeroFrame(heroFrameFromImage(HERO_IMG[k]), mode);
+    }
   }
   if (!raw.base) return null;
   const base = raw.base;
@@ -897,6 +911,10 @@ function buildGeneratedHeroSet(mode) {
   const slamP = raw.slam || slash;
   const sweepP = raw.sweep || slash;
   const lungeP = raw.lunge || slash;
+  const followSlam = raw.followSlam || slamP;
+  const followCleave = raw.followCleave || cleaveP;
+  const followSweep = raw.followSweep || sweepP;
+  const followLunge = raw.followLunge || lungeP;
   const dashP = raw.dash || runP;
   const cast = raw.cast || base;
   const guard = raw.guard || base;
@@ -960,9 +978,9 @@ function buildGeneratedHeroSet(mode) {
     heroSmear(sweepP, { dx: 4, angle: 0.09, sx: 1.1, sy: 0.94, skew: -0.12 }),
     sweepP,
     fx(sweepP, { angle: 0.1, dx: 2, dy: 1, sx: 0.98 }),
-    fx(cleaveP, { angle: 0.22, dx: 1, dy: 2, sx: 0.93, sy: 0.96 }),
+    followSweep,
+    fx(followSweep, { angle: 0.07, dx: -1, dy: 1, sx: 0.96, sy: 0.98 }),
     fx(slash, { angle: 0.1, dx: 1, dy: 1 }),
-    fx(base, { angle: 0.05, dx: 1, dy: 1 }),
     base,
   ];
   // 10-frame heavy: base -> 2 overhead coil poses -> SMEAR -> slam contact
@@ -974,9 +992,9 @@ function buildGeneratedHeroSet(mode) {
     heroSmear(slamP, { dx: 4, dy: 1, angle: 0.09, sx: 1.1, sy: 0.93, skew: -0.11 }),
     slamP,
     fx(slamP, { angle: 0.05, dx: 1, dy: 1, sx: 1.02, sy: 0.98 }),
-    fx(slamP, { angle: 0.12, dx: 1, dy: 2, sx: 0.97 }),
+    followSlam,
+    fx(followSlam, { angle: 0.04, dy: -1, sx: 0.98, sy: 1.01 }),
     fx(base, { angle: 0.06, dx: 1, dy: 1 }),
-    fx(base, { angle: 0.03, dy: -1 }),
     base,
   ];
   // 11-frame cleave: 2 coil poses -> SMEAR -> 2 active spin frames -> 6
@@ -987,11 +1005,11 @@ function buildGeneratedHeroSet(mode) {
     heroSmear(cleaveP, { dx: 5, angle: 0.13, sx: 1.13, sy: 0.93, skew: -0.14 }),
     fx(cleaveP, { angle: -0.12 }),
     fx(cleaveP, { angle: 0.12, dx: 2, dy: 1, sx: 1.02 }),
-    fx(cleaveP, { angle: 0.32, dx: 1, dy: 2, sx: 0.95, sy: 0.96 }),
-    fx(cleaveP, { angle: 0.5, dx: -1, dy: 1, sx: 0.9, sy: 0.94 }),
-    fx(rise, { angle: 0.18, dx: -2, dy: 1, sx: 0.98 }),
-    fx(slash, { angle: 0.12, dx: 1, dy: 1 }),
-    fx(base, { angle: 0.05 }),
+    followCleave,
+    fx(followCleave, { angle: -0.05, dx: -1, dy: 1, sx: 0.97, sy: 0.98 }),
+    followSweep,
+    fx(followSweep, { angle: 0.08, dx: 1, dy: 1, sx: 0.96, sy: 0.97 }),
+    fx(base, { angle: 0.06, dy: -1 }),
     base,
   ];
   // 6-frame dash attack: dash pose -> SMEAR -> contact -> carry -> 2 settle.
@@ -999,8 +1017,8 @@ function buildGeneratedHeroSet(mode) {
     fx(dashP, { angle: -0.03, sx: 1.02, sy: 0.98 }),
     heroSmear(lungeP, { dx: 5, angle: 0.07, sx: 1.1, sy: 0.94, skew: -0.12 }),
     lungeP,
-    fx(lungeP, { angle: 0.06, dx: 1, dy: 1, sx: 0.98 }),
-    fx(lungeP, { angle: 0.12, dx: 1, dy: 2, sx: 0.95, sy: 0.97 }),
+    followLunge,
+    fx(followLunge, { angle: 0.04, dx: -1, dy: 1, sx: 0.97, sy: 0.99 }),
     fx(base, { angle: 0.02 }),
   ];
   const castAnim = [

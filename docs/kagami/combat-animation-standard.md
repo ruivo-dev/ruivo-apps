@@ -289,3 +289,23 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - QA 86/86 (top-band projectiles, gate ellipse, press-frame dash, dual-boon
   previews, Mirror 5 rows, Cast Focus/Second Wind, 135° cleave, riposte 1.6×,
   Mirror Eye .18 s, final-fight reload → ending).
+
+
+## 6.6 Resonance pass
+
+- **Rule 39 — state changes pay once and persist atomically.** Final-boss
+  payout/clear/reset happens in settleClear with `endingPending`; ending is a
+  display card; reload resumes ending without replay or double-pay.
+- **Rule 40 — hitboxes equal drawn shapes.** Ring hits use the 0.62 squash
+  ellipse; boss dash lanes match contact width (86/86/76); MIRRORED has
+  melee reach; dot ticks skip hitstop/star/text/stagger; foxfire is one
+  replaceable pool; stagger immunity 1.8 s; elite Moon claims once per slot.
+- **Rule 41 — second drawings, not just warps.** heavy/cleave/light3/
+  dash-attack hold frames include authored follow-through cutouts; Mirror
+  Thief uses bespoke generated cutouts for her full strip set (no Hina
+  recolor).
+- **Rule 42 — produced audio.** Seven 20–24 s composed loops with reverb send,
+  crossfade, preload and ambience beds; synth fallback remains.
+- QA 92/92 (music assets, thief/follow cutouts, foxfire single dot pool,
+  stagger immunity, elite claim, MIRRORED reach, tutorial timing, ending
+  atomic payout/reload).

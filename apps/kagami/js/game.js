@@ -45,7 +45,7 @@ function maxHpOf(progress) {
 function newProgress() {
   return {
     v: 4, stage: 0, skills: [], lv: {}, seen: [], deaths: 0, totalTime: 0, completed: false,
-    hp: null, meta: defaultMeta(), clears: 0, pendingDraft: null, healedStage: -1, clearedStage: null, usedRevive: false,
+    hp: null, meta: defaultMeta(), clears: 0, pendingDraft: null, healedStage: -1, clearedStage: null, usedRevive: false, endingPending: false, eliteClaims: [],
   };
 }
 
@@ -69,7 +69,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     draft: null, draftCursor: 0, dialogue: null, endingT: 0,
     waveIndex: 0, waveDelay: 0, waves: [], clearedT: 0, awaitingClear: false, deathOverlayT: 0,
     gates: [], gateOpen: 0, gateNear: null, clearPhase: null, toast: null,
-    tutorialT: 0, hintUsed: {},
+    tutorialT: 0, tutorialDone: false, hintUsed: {},
     bloomT: 0, questFx: [],
     titlePetals: [],
     version: '3.0',
@@ -106,6 +106,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     m.revive = clamp(Math.round(Number(m.revive) || 0), 0, 1);
     out.meta = m;
     out.usedRevive = Boolean(out.usedRevive);
+    out.endingPending = Boolean(out.endingPending);
+    out.eliteClaims = Array.isArray(out.eliteClaims) ? out.eliteClaims.filter((x) => typeof x === 'string').slice(-64) : [];
     out.healedStage = Number.isFinite(Number(out.healedStage)) ? Math.round(Number(out.healedStage)) : -1;
     out.clearedStage = Number.isFinite(Number(out.clearedStage)) && p.clearedStage !== null ? clamp(Math.round(Number(out.clearedStage)), 0, TOTAL_STAGES - 1) : null;
     out.hp = typeof out.hp === 'number' && Number.isFinite(out.hp) ? clamp(Math.round(out.hp), 1, maxHpOf(out)) : null;
@@ -201,11 +203,22 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const s = normalizeProgress(loadSave());
     if (!s) return false;
     game.time = Number(s.totalTime) || 0;
-    // Saved right after the final boss died (before the ending card): resume ending.
-    if (s.clearedStage === TOTAL_STAGES - 1 && s.stage === TOTAL_STAGES - 1 && !s.pendingDraft) {
-      game.progress = s; game.save = JSON.parse(JSON.stringify(s));
+    // Saved after the final boss died: resume ending; payout already happened in settleClear.
+    const legacyFinal = s.clearedStage === TOTAL_STAGES - 1 && s.stage === TOTAL_STAGES - 1 && !s.pendingDraft;
+    if (s.endingPending || legacyFinal) {
+      if (legacyFinal && !s.endingPending) {
+        // Migrate a 6.5 save that landed before the payout refactor: pay once.
+        const m = s.meta || (s.meta = defaultMeta());
+        m.moon = (m.moon || 0) + 80;
+        s.clears = (s.clears || 0) + 1;
+        s.stage = 0; s.skills = []; s.lv = {}; s.hp = null; s.clearedStage = null; s.healedStage = -1; s.pendingDraft = null; s.usedRevive = false; s.eliteClaims = [];
+        game.lastMoon = 80;
+      } else if (game.lastMoon == null) game.lastMoon = 80;
+      s.endingPending = false;
+      game.progress = s; game.save = JSON.parse(JSON.stringify(s)); writeSave(game.save);
       game.stageIndex = TOTAL_STAGES - 1; game.region = REGIONS[2]; game.regionIndex = 2; game.kind = 'boss'; game.bgId = 'sanctumBoss';
       game.scene = 'ending'; game.endingT = 1.7; game.overlay = null; game.player = null; game.enemies = []; game.boss = null;
+      game.gates = []; game.clearPhase = null;
       game.audio.setTrack('ending');
       return true;
     }
@@ -268,7 +281,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       addText(p.x, p.y - 98, `${r.name} · ${r.word}`, r.color, after >= 3 ? 2 : 1);
       ringFx(p.x, p.y - 24, 10, 44 + after * 10, r.color, 0.32, 3, 0.8);
       kickZoom(0.018 + after * 0.005);
-      p.bloom = Math.min(100, p.bloom + 3 * after);
+      gainBloom(3 * after);
       if (after >= 4) {
         burst(p.x, p.y - 26, { n: 18, kind: 'petal', cols: [PAL.petal4, PAL.amber4, PAL.paper], speed: 260, dur: 0.6, vz: 90 });
         spawnFx('petalStorm', { x: p.x, y: p.y - 2, dur: 0.36, scale: 0.55 });
@@ -416,7 +429,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   }
 
   function hasActiveRun(sv) {
-    return Boolean(sv && (sv.pendingDraft || typeof sv.hp === 'number' || sv.stage > 0 || (sv.skills && sv.skills.length) || (sv.lv && Object.keys(sv.lv).length)));
+    return Boolean(sv && (sv.endingPending || sv.pendingDraft || typeof sv.hp === 'number' || sv.stage > 0 || (sv.skills && sv.skills.length) || (sv.lv && Object.keys(sv.lv).length)));
   }
 
   function buildTitleItems() {
@@ -485,7 +498,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.clearedStage = null;
     game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
     game.waveIndex = 0; game.waveDelay = 0.55; game.waves = info.kind === 'arena' ? info.region.waves : [];
-    game.tutorialT = index === 0 ? 12 : 0;
+    game.tutorialT = index === 0 && !game.tutorialDone ? 12 : 0;
     game.bloomT = 0;
     game.cam = { x: 0, y: 0 };
     game.rand = rng32(1000 + index * 77 + (game.progress.deaths || 0) * 13);
@@ -527,7 +540,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.overlay = null;
     game.deathOverlayT = 0;
     // Final boss already defeated: go to the ending, never replay the kill.
-    if (game.kind === 'boss' && game.stageIndex >= TOTAL_STAGES - 1 && game.progress.clearedStage === game.stageIndex) { showEnding(); return; }
+    if (game.progress.endingPending || (game.kind === 'boss' && game.stageIndex >= TOTAL_STAGES - 1 && game.progress.clearedStage === game.stageIndex)) { showEnding(); return; }
     // A cleared chamber is not replayed: stay on its gates or open its draft.
     if (game.progress.pendingDraft) {
       if (game.progress.pendingDraft.gate === 'boon') enterDraft();
@@ -554,26 +567,17 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.pendingDraft = null;
     game.progress.healedStage = -1;
     game.progress.clearedStage = null;
-    game.progress.usedRevive = false;
+    game.progress.usedRevive = false; game.progress.eliteClaims = []; game.progress.endingPending = false;
     startStage(0, { retry: true });
   }
 
   function showEnding() {
     game.scene = 'ending';
     game.endingT = 0;
-    const meta = game.progress.meta || (game.progress.meta = defaultMeta());
-    meta.moon = (meta.moon || 0) + 80;
-    game.lastMoon = 80;
-    game.progress.clears = (game.progress.clears || 0) + 1;
-    game.progress.stage = 0;
-    game.progress.skills = [];
-    game.progress.lv = {};
-    game.progress.hp = null;
-    game.progress.pendingDraft = null;
-    game.progress.healedStage = -1;
+    game.progress.endingPending = false;
     game.progress.clearedStage = null;
-    game.progress.usedRevive = false;
-    game.progress.completed = false;
+    game.gates = []; game.clearPhase = null;
+    if (game.lastMoon == null) game.lastMoon = 80;
     game.save = JSON.parse(JSON.stringify(game.progress));
     writeSave(game.save);
     game.audio.setTrack('ending');
@@ -648,7 +652,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (p.foxfireT > 0) {
       // Foxfire Step: ignite a short trail along the dash.
       spawnFx('foxfireBurst', { x: p.x, y: p.y - 4, dur: 0.3, sy: 0.8, scale: 0.7 });
-      later(0.02, () => addZone({ x: p.x, y: p.y, r: 26, dmg: 5 + 2 * skillLvl('foxfire-step'), team: 'player', dur: 3.0, tick: 0.45, kind: 'foxfire' }));
+      game.zones = game.zones.filter((z) => z.kind !== 'foxfire');
+      addZone({ x: p.x, y: p.y, r: 26, dmg: 4 + 2 * skillLvl('foxfire-step'), team: 'player', dur: 3.0, tick: 0.45, kind: 'foxfire', dot: true });
     }
     return true;
   }
@@ -1023,13 +1028,16 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       }
     }
 
-    const heavy = Boolean(opts.heavy || opts.skill);
+    const dot = Boolean(opts.dot);
+    const heavy = Boolean((opts.heavy || opts.skill) && !dot);
     e.hp -= dmg;
-    e.hitFlash = 0.13;
-    e.hpShowT = 1.8;
-    e.recoilT = e.recoilDur = opts.crit ? 0.14 : heavy ? 0.12 : 0.08;
-    e.recoilDir = dirX; e.recoilHeavy = Boolean(heavy || opts.crit);
-    e.markT = opts.mark ? 1.1 : Math.max(e.markT || 0, 0.15);
+    if (!dot) {
+      e.hitFlash = 0.13;
+      e.hpShowT = 1.8;
+      e.recoilT = e.recoilDur = opts.crit ? 0.14 : heavy ? 0.12 : 0.08;
+      e.recoilDir = dirX; e.recoilHeavy = Boolean(heavy || opts.crit);
+      e.markT = opts.mark ? 1.1 : Math.max(e.markT || 0, 0.15);
+    }
     const kb = (opts.kb ?? 100);
     e.kx = (e.kx || 0) + dirX * kb * (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1);
     e.ky = (e.ky || 0) + dirY * kb * 0.55 * (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1);
@@ -1038,12 +1046,17 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       e.z = Math.max(e.z || 0, 1);
     }
 
+    if (dot) {
+      if (e.hp <= 0) killEnemy(e, dirX, dirY, false);
+      return 'hit';
+    }
     const poiseDmg = (opts.poise ?? 1) * (opts.heavy ? 1.3 : 1);
-    if (opts.poise !== 0) {
+    if (opts.poise !== 0 && !(e.staggerImmune > 0)) {
       e.poise -= poiseDmg;
       if (e.poise <= 0 && e.hp > 0 && !e.staggerT) {
         e.poise = e.maxPoise;
         e.staggerT = 1.0 + (e.def.heavy ? 0.2 : 0);
+        e.staggerImmune = 1.8;
         e.state = 'stagger'; e.t = 0;
         e.shieldDown = Math.max(e.shieldDown || 0, 1.4);
         burst(e.x, e.y - 28, { n: 4, kind: 'spark', cols: [PAL.amber4, PAL.paper], speed: 160, dur: 0.35 });
@@ -1091,10 +1104,15 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     burst(e.x, e.y - 26, { n: 4, kind: 'spark', cols: [PAL.paper, PAL.amber4], speed: 230, dur: 0.35 });
     ringFx(e.x, e.y - 6, 6, 44, PAL.steel3, 0.24, 2, 0.62);
     if (e.elite) {
-      const meta = game.progress.meta || (game.progress.meta = defaultMeta());
-      meta.moon = (meta.moon || 0) + 4;
-      saveProgress();
-      addText(e.x, e.y - 78, '+4 MOON', PAL.amber4, 1, { dur: 0.9, vy: -20 });
+      const claims = game.progress.eliteClaims || (game.progress.eliteClaims = []);
+      const key = e.eliteKey || `${game.stageIndex}:${Math.round(e.x)}:${Math.round(e.y)}`;
+      if (!claims.includes(key)) {
+        claims.push(key);
+        const meta = game.progress.meta || (game.progress.meta = defaultMeta());
+        meta.moon = (meta.moon || 0) + 4;
+        saveProgress();
+        addText(e.x, e.y - 78, '+4 MOON', PAL.amber4, 1, { dur: 0.9, vy: -20 });
+      }
     }
     // Moonrise chain: kills detonate a petal blast into nearby foes.
     if (p.bloomT > 0) {
@@ -1247,6 +1265,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     meta.moon = (meta.moon || 0) + reward;
     game.lastMoon = reward;
     g.stage = 0; g.skills = []; g.lv = {}; g.hp = null; g.pendingDraft = null; g.healedStage = -1; g.clearedStage = null;
+    g.usedRevive = false; g.eliteClaims = []; g.endingPending = false;
     game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
     game.slowmo = 0.7;
     game.hitstop = 0.1;
@@ -1270,7 +1289,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       speedMul: elite ? 1.06 : 1,
       state: 'rise', t: 0, rise: 0.42 + delay, riseMax: 0.42 + delay,
       face: 1, fx: 0, fy: 0, vx: 0, vy: 0, kx: 0, ky: 0, z: 0, vz: 0,
-      hitFlash: 0, staggerT: 0, slowT: 0, cd: 0.5 + game.rand() * 0.9, shieldDown: 0,
+      hitFlash: 0, staggerT: 0, staggerImmune: 0, slowT: 0, cd: 0.5 + game.rand() * 0.9, shieldDown: 0,
       atkState: null, dead: false, deathT: 0, zOnGround: true, isBoss: false, markT: 0,
     };
     game.enemies.push(e);
@@ -1405,6 +1424,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       return;
     }
     e.hitFlash = Math.max(0, e.hitFlash - dt);
+    if (e.staggerImmune > 0) e.staggerImmune = Math.max(0, e.staggerImmune - dt);
     if (e.hpShowT > 0) e.hpShowT = Math.max(0, e.hpShowT - dt);
     if (e.recoilT > 0) e.recoilT = Math.max(0, e.recoilT - dt);
     if (e.markT > 0) e.markT -= dt;
@@ -1783,7 +1803,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       bossCall(b, 'charge', 'BELL CHARGE', PAL.verm4);
       const len = Math.min(196, aim.d + 60);
       const ux = aim.dx, uy = aim.dy;
-      telegraphLine(b, ux, uy, len, 48, 0.58 * speedUp, 'gold', () => {
+      telegraphLine(b, ux, uy, len, 86, 0.58 * speedUp, 'gold', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
         b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 24, FLOOR.x1 - 24);
         b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 10, FLOOR.y1 - 6);
@@ -1871,7 +1891,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const d = Math.hypot(dx, dy) || 1;
       const ux = dx / d, uy = dy / d;
       const len = Math.min(310, d + 40);
-      telegraphLine(b, ux, uy, len, 56, 0.72 * speedUp, 'ink', () => {
+      telegraphLine(b, ux, uy, len, 86, 0.72 * speedUp, 'ink', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
         b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 24, FLOOR.x1 - 24);
         b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 6, FLOOR.y1 - 10);
@@ -1972,7 +1992,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     }
     if (!bossTryAttack(b)) return;
     const speedUp = P2 ? 0.82 : 1;
-    const seq = P2 ? ['dash', 'stance', 'rain', 'dash', 'twin', 'stance', 'dash'] : ['dash', 'stance', 'dash', 'stance'];
+    const seq = P2 ? ['dash', 'stance', 'rain', 'dash', 'twin', 'stance', 'dash'] : ['dash', 'stance', 'rain', 'dash', 'stance'];
     let pick = seq[b.cycle % seq.length];
     if (pick === 'stance' && b.stanceCd > 0) pick = 'dash';
     b.cycle++;
@@ -1982,7 +2002,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       bossCall(b, 'dash', P2 ? 'MIRROR DASH' : 'SHADE DASH', P2 ? PAL.verm4 : PAL.petal3);
       const ux = aim.dx, uy = aim.dy;
       const len = Math.min(206, aim.d + 70);
-      telegraphLine(b, ux, uy, len, 46, 0.5 * speedUp, 'danger', () => {
+      telegraphLine(b, ux, uy, len, 76, 0.5 * speedUp, 'danger', () => {
         b.dashFromX = b.x; b.dashFromY = b.y;
         b.dashToX = clamp(b.x + ux * len, FLOOR.x0 + 22, FLOOR.x1 - 22);
         b.dashToY = clamp(b.y + uy * len, FLOOR.y0 + 6, FLOOR.y1 - 6);
@@ -2090,7 +2110,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       ringFx(b.x, b.y - 22, 12, 64, PAL.petal3, 0.28, 3, 0.8);
       addText(b.x, b.y - 86, 'MIRRORED', PAL.petal3, 2);
       burst(b.x, b.y - 28, { n: 12, kind: 'spark', cols: [PAL.petal3, PAL.paper, PAL.steel3], speed: 230, dur: 0.4 });
-      damagePlayer(1, b.x, b.y, { source: b, parryable: false });
+      if (dist(p.x, p.y, b.x, b.y) <= 46 + p.r) damagePlayer(1, b.x, b.y, { source: b, parryable: false });
       // Hop back out of range.
       const dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy) || 1;
       b.dashFromX = b.x; b.dashFromY = b.y;
@@ -2101,28 +2121,32 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     }
 
     b.hp -= dmg;
-    b.hitFlash = 0.12;
-    const bdx = opts.dirX ?? (b.x >= p.x ? 1 : -1);
-    b.recoilT = b.recoilDur = opts.crit ? 0.14 : opts.heavy ? 0.12 : 0.08;
-    b.recoilDir = bdx; b.recoilHeavy = Boolean(opts.heavy || opts.crit);
-    addStyle(p, opts.skill ? 6 : opts.heavy ? 6 : 3);
-    if (opts.crit) addStyle(p, 6);
-    b.markT = opts.mark ? 1.6 : Math.max(b.markT || 0, 0.15);
-    const kb = opts.kb ?? 80;
-    b.kx += (opts.dirX ?? 0) * kb * (b.bossId === 'ink_crane' ? 0.9 : 0.22);
-    b.ky += (opts.dirY ?? 0) * kb * 0.2;
-    gainBloom(opts.bloom ?? 5);
-    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.07 : opts.heavy ? 0.05 : 0.022);
-    kickZoom(opts.crit ? 0.032 : opts.heavy ? 0.02 : 0.004);
-    hitFlashStar(b.x - bdx * (b.bossId === 'ink_crane' ? 14 : 20), b.y - (b.bossId === 'ink_crane' ? 36 : 46), Boolean(opts.heavy), Boolean(opts.crit), b.bossId === 'ink_crane' ? PAL.steel3 : PAL.amber3);
-    if (game.settings.shake) game.shake = Math.min(6, game.shake + (opts.crit ? 2.5 : opts.heavy ? 1.5 : 0.6));
-    game.audio.sfx(opts.heavy ? 'heavyhit' : 'hit');
-    burst(b.x - bdx * 8, b.y - (b.bossId === 'ink_crane' ? 35 : 41), { n: opts.heavy ? 8 : 4, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: opts.heavy ? 250 : 150, dur: 0.3, vz: 50, vx: bdx * 45 });
-    addDamageText(b, b.x + (game.rand() - 0.5) * 14, b.y - (b.bossId === 'ink_crane' ? 82 : 88), dmg, opts.crit ? PAL.amber4 : opts.heavy ? PAL.amber4 : PAL.paper, opts.heavy || opts.crit ? 2 : 1);
-    if (opts.crit) addStatusText(b, b.x, b.y - (b.bossId === 'ink_crane' ? 102 : 108), 'RIPOSTE', PAL.paper, 1);
-    if (opts.heavy || opts.crit) {
-      ringFx(b.x, b.y - 24, 10, 54, opts.crit ? PAL.paper : PAL.amber4, 0.2, 2, 0.62);
-      game.flash = Math.max(game.flash, opts.crit ? 0.14 : 0.06); game.flashCol = PAL.amber4;
+    if (!opts.dot) {
+      b.hitFlash = 0.12;
+      const bdx = opts.dirX ?? (b.x >= p.x ? 1 : -1);
+      b.recoilT = b.recoilDur = opts.crit ? 0.14 : opts.heavy ? 0.12 : 0.08;
+      b.recoilDir = bdx; b.recoilHeavy = Boolean(opts.heavy || opts.crit);
+      addStyle(p, opts.skill ? 6 : opts.heavy ? 6 : 3);
+      if (opts.crit) addStyle(p, 6);
+      b.markT = opts.mark ? 1.1 : Math.max(b.markT || 0, 0.15);
+      const kb = opts.kb ?? 80;
+      b.kx += (opts.dirX ?? 0) * kb * (b.bossId === 'ink_crane' ? 0.9 : 0.22);
+      b.ky += (opts.dirY ?? 0) * kb * 0.2;
+      gainBloom(opts.bloom ?? 5);
+      game.hitstop = Math.max(game.hitstop, opts.crit ? 0.07 : opts.heavy ? 0.05 : 0.022);
+      kickZoom(opts.crit ? 0.032 : opts.heavy ? 0.02 : 0.004);
+      hitFlashStar(b.x - bdx * (b.bossId === 'ink_crane' ? 14 : 20), b.y - (b.bossId === 'ink_crane' ? 36 : 46), Boolean(opts.heavy), Boolean(opts.crit), b.bossId === 'ink_crane' ? PAL.steel3 : PAL.amber3);
+      if (game.settings.shake) game.shake = Math.min(6, game.shake + (opts.crit ? 2.5 : opts.heavy ? 1.5 : 0.6));
+      game.audio.sfx(opts.heavy ? 'heavyhit' : 'hit');
+      burst(b.x - bdx * 8, b.y - (b.bossId === 'ink_crane' ? 35 : 41), { n: opts.heavy ? 8 : 4, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: opts.heavy ? 250 : 150, dur: 0.3, vz: 50, vx: bdx * 45 });
+      addDamageText(b, b.x + (game.rand() - 0.5) * 14, b.y - (b.bossId === 'ink_crane' ? 82 : 88), dmg, opts.crit ? PAL.amber4 : opts.heavy ? PAL.amber4 : PAL.paper, opts.heavy || opts.crit ? 2 : 1);
+      if (opts.crit) addStatusText(b, b.x, b.y - (b.bossId === 'ink_crane' ? 102 : 108), 'RIPOSTE', PAL.paper, 1);
+      if (opts.heavy || opts.crit) {
+        ringFx(b.x, b.y - 24, 10, 54, opts.crit ? PAL.paper : PAL.amber4, 0.2, 2, 0.62);
+        game.flash = Math.max(game.flash, opts.crit ? 0.14 : 0.06); game.flashCol = PAL.amber4;
+      }
+    } else {
+      gainBloom(0.4);
     }
 
     if (b.phase === 0 && b.hp <= b.maxHp * 0.5 && b.hp > 0) {
@@ -2224,7 +2248,6 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             pr.hit.add(t);
             dealHit(t, pr.dmg, { poise: 1, kb: 90, dirX: pr.vx / (Math.hypot(pr.vx, pr.vy) || 1), dirY: pr.vy / (Math.hypot(pr.vx, pr.vy) || 1), skill: pr.kind === 'tide' || pr.kind === 'blade', bloom: 4 });
             if (pr.slowT && t.isBoss === false) t.slowT = Math.max(t.slowT || 0, pr.slowT);
-            if (pr.slowT && t.isBoss) t.slowT = Math.max(t.slowT || 0, pr.slowT);
             if (pr.kind === 'tide') pr.slowT = 1.6;
             pr.pierce -= 1;
             burst(pr.x, pr.y - 8, { n: 5, kind: pr.kind === 'blade' ? 'petal' : 'ink', cols: [PAL.steel3, PAL.fox3, PAL.petal3], speed: 140, dur: 0.3 });
@@ -2236,7 +2259,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   }
 
   function addZone(z) {
-    game.zones.push({ x: z.x, y: z.y, r: z.r || 30, dmg: z.dmg || 5, team: z.team || 'enemy', dur: z.dur || 2, tick: z.tick || 0.5, t: 0, next: 0, kind: z.kind || 'ink', oneShot: Boolean(z.oneShot), stun: z.stun || 0, onDone: z.onDone || null, hit: new Set(), color: z.color || null });
+    game.zones.push({ x: z.x, y: z.y, r: z.r || 30, dmg: z.dmg || 5, team: z.team || 'enemy', dur: z.dur || 2, tick: z.tick || 0.5, t: 0, next: 0, kind: z.kind || 'ink', oneShot: Boolean(z.oneShot), stun: z.stun || 0, onDone: z.onDone || null, hit: new Set(), color: z.color || null, dot: Boolean(z.dot) });
   }
 
   function updateZones(dt) {
@@ -2275,7 +2298,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         } else {
           for (const t of targets()) {
             if (dist(t.x, t.y, z.x, z.y) <= z.r + t.r) {
-              dealHit(t, z.dmg, { poise: 1, kb: 40, skill: true, bloom: 3, dirX: 0, dirY: 0, heavy: false });
+              if (z.dot) dealHit(t, z.dmg, { poise: 0, kb: 0, skill: false, dot: true, bloom: 0.4, dirX: 0, dirY: 0, heavy: false });
+              else dealHit(t, z.dmg, { poise: 1, kb: 40, skill: true, bloom: 3, dirX: 0, dirY: 0, heavy: false });
             }
           }
         }
@@ -2293,7 +2317,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const k = clamp(r.t / r.dur, 0, 1);
       r.r = lerp(r.r0, r.r1, 1 - Math.pow(1 - k, 1.6));
       if (!r.hit && p && !p.dead) {
-        const d = dist(p.x, p.y, r.x, r.y);
+        const d = Math.hypot(p.x - r.x, (p.y - (r.y - 8)) / 0.62);
         if (Math.abs(d - r.r) <= r.width * 0.5 + p.r * 0.6) {
           const res = damagePlayer(r.dmg, r.x, r.y, { source: r.source, parryable: true });
           if (res !== 'none') r.hit = true;
@@ -2707,6 +2731,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const regionCol = game.region && game.region.id === 'bamboo' ? PAL.fox3 : game.region && game.region.id === 'sanctum' ? PAL.petal3 : PAL.amber3;
     wave.forEach((s, i) => {
       const e = spawnEnemy(s.k, s.x, s.y, i * 0.1, { elite: Boolean(s.elite) });
+      e.eliteKey = `${game.stageIndex}:${index}:${i}`;
       e.face = s.x < game.player.x ? 1 : -1;
       // Spawn sigil: a gathering ring and cast-ring sheet under each rise slot.
       ringFx(s.x, s.y, 44, 8, regionCol, 0.52, 3, 0.62);
@@ -2735,13 +2760,13 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const leftCard = pd && pd.choices && pd.choices[0] ? SKILLS[pd.choices[0].id] : null;
     const left = {
       side: 'left', slot: 0, type: 'boon', x: 178, y, r: 44, label: 'BOON',
-      sub: leftCard ? leftCard.name.toUpperCase() : 'CHOOSE A MEMORY', color: PAL.petal2,
+      sub: leftCard ? `${leftCard.kind === 'active' ? 'ACTIVE' : 'PASSIVE'} · ${leftCard.name.toUpperCase()}` : 'CHOOSE A MEMORY', color: PAL.petal2,
     };
     const dual = game.stageIndex % 2 === 1 && pd && pd.choicesB && pd.choicesB.length;
     let right;
     if (dual) {
       const rc = SKILLS[pd.choicesB[0].id];
-      right = { side: 'right', slot: 1, type: 'boon', x: 462, y, r: 44, label: 'BOON', sub: rc ? rc.name.toUpperCase() : 'CHOOSE A MEMORY', color: PAL.steel3 };
+      right = { side: 'right', slot: 1, type: 'boon', x: 462, y, r: 44, label: 'BOON', sub: rc ? `${rc.kind === 'active' ? 'ACTIVE' : 'PASSIVE'} · ${rc.name.toUpperCase()}` : 'CHOOSE A MEMORY', color: PAL.steel3 };
     } else {
       const r = gateRightInfo();
       right = { side: 'right', slot: 1, type: r.type, x: 462, y, r: 44, label: r.label, sub: r.sub, color: r.color };
@@ -2785,7 +2810,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       } else {
         meta.moon = (meta.moon || 0) + 15;
         game.audio.sfx('pick');
-        setToast('SPIRIT · +15 MOON · +8 MOON', PAL.steel3);
+        setToast('SPIRIT · +23 MOON', PAL.steel3);
       }
       meta.moon = (meta.moon || 0) + 8;
     }
@@ -2859,8 +2884,15 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.hp = p.hp;
     const isFinal = game.kind === 'boss' && game.stageIndex >= TOTAL_STAGES - 1;
     if (isFinal) {
-      game.progress.pendingDraft = null;
-      game.progress.clearedStage = game.stageIndex;
+      // Pay out once at clear; the ending card is display-only so reloads can
+      // never lose or duplicate the reward.
+      const meta = game.progress.meta || (game.progress.meta = defaultMeta());
+      meta.moon = (meta.moon || 0) + 80;
+      game.lastMoon = 80;
+      game.progress.clears = (game.progress.clears || 0) + 1;
+      game.progress.stage = 0; game.progress.skills = []; game.progress.lv = {}; game.progress.hp = null;
+      game.progress.healedStage = -1; game.progress.clearedStage = null; game.progress.pendingDraft = null;
+      game.progress.usedRevive = false; game.progress.eliteClaims = []; game.progress.endingPending = true;
       game.clearPhase = null; game.gates = [];
       saveProgress();
       onFightCleared();
@@ -3081,7 +3113,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.frame = game.frame || 0;
     game.stageTime += dt;
     if (game.stageIntro > 0) game.stageIntro -= step;
-    if (game.tutorialT > 0) game.tutorialT -= dt;
+    if (game.tutorialT > 0 && game.stageIntro <= 0) { game.tutorialT -= dt; if (game.tutorialT <= 0) { game.tutorialT = 0; game.tutorialDone = true; } }
 
     game.shake *= Math.exp(-8 * step);
     if (game.shake < 0.2) game.shake = 0;

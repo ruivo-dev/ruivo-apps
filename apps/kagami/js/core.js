@@ -338,6 +338,7 @@ export class Audio {
   ensure() {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      if (this.enabled && !this.musicNode && this.track) this.startSampleMusic(this.track);
       return true;
     }
     try {
@@ -352,6 +353,35 @@ export class Audio {
       this.master.connect(comp); comp.connect(ctx.destination);
       this.musicGain = ctx.createGain(); this.musicGain.gain.value = 0.42; this.musicGain.connect(this.master);
       this.sfxGain = ctx.createGain(); this.sfxGain.gain.value = 0.85; this.sfxGain.connect(this.master);
+      // Shared reverb send for music + ambience (decaying noise impulse).
+      const conv = ctx.createConvolver();
+      const len = Math.floor(ctx.sampleRate * 1.8);
+      const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      }
+      conv.buffer = ir;
+      const wet = ctx.createGain(); wet.gain.value = 0.22; conv.connect(wet); wet.connect(this.master);
+      this.reverb = conv;
+      this.sampleBus = ctx.createGain(); this.sampleBus.gain.value = 1; this.sampleBus.connect(this.master); this.sampleBus.connect(conv);
+      this.ambienceGain = ctx.createGain(); this.ambienceGain.gain.value = 0; this.ambienceGain.connect(this.master);
+      // Looping filtered-noise ambience bed, level set per track.
+      const ab = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 3), ctx.sampleRate);
+      const ad = ab.getChannelData(0);
+      let lp = 0;
+      for (let i = 0; i < ad.length; i++) { lp += ((Math.random() * 2 - 1) - lp) * 0.08; ad[i] = lp; }
+      this.ambSource = ctx.createBufferSource(); this.ambSource.buffer = ab; this.ambSource.loop = true;
+      this.ambFilter = ctx.createBiquadFilter(); this.ambFilter.type = 'bandpass'; this.ambFilter.frequency.value = 700; this.ambFilter.Q.value = 0.5;
+      this.ambSource.connect(this.ambFilter); this.ambFilter.connect(this.ambienceGain);
+      try { this.ambSource.start(); } catch (e) { /* ignore */ }
+      if (this.track) this.startSampleMusic(this.track);
+      if (!this._preloaded) {
+        this._preloaded = true;
+        setTimeout(() => {
+          for (const n of ['title', 'shrine', 'bamboo', 'sanctum', 'boss', 'boss_p2', 'ending']) this.loadMusicBuffer(n);
+        }, 350);
+      }
       return true;
     } catch { return false; }
   }
@@ -359,6 +389,61 @@ export class Audio {
   setEnabled(v) {
     this.enabled = Boolean(v);
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.enabled ? 0.72 : 0, this.ctx.currentTime, 0.03);
+    if (this.enabled && this.ctx && !this.musicNode && this.track) this.startSampleMusic(this.track);
+  }
+
+  async loadMusicBuffer(name) {
+    if (!this.ctx) return null;
+    this.musicBuffers = this.musicBuffers || {};
+    if (this.musicBuffers[name]) return this.musicBuffers[name];
+    if (this.musicLoading && this.musicLoading[name]) return this.musicLoading[name];
+    const p = fetch(`./assets/music/${name}.wav`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('music ' + r.status))))
+      .then((ab) => new Promise((res, rej) => this.ctx.decodeAudioData(ab, res, rej)))
+      .then((buf) => { this.musicBuffers[name] = buf; return buf; })
+      .catch(() => null);
+    this.musicLoading = this.musicLoading || {};
+    this.musicLoading[name] = p;
+    return p;
+  }
+
+  stopSampleMusic(fade = 0.25) {
+    const cur = this.musicNode;
+    if (!cur || !this.ctx) return;
+    this.musicNode = null;
+    const t = this.ctx.currentTime;
+    try { cur.gain.gain.cancelScheduledValues(t); cur.gain.gain.setValueAtTime(cur.gain.gain.value, t); cur.gain.gain.linearRampToValueAtTime(0.0001, t + fade); } catch (e) { /* ignore */ }
+    const src = cur.src;
+    setTimeout(() => { try { src.stop(); } catch (e) { /* ignore */ } }, Math.ceil(fade * 1000) + 60);
+  }
+
+  startSampleMusic(name) {
+    if (!this.ctx) return;
+    this.musicBuffers = this.musicBuffers || {};
+    const token = (this.trackToken = (this.trackToken || 0) + 1);
+    this.loadMusicBuffer(name).then((buf) => {
+      if (!buf || token !== this.trackToken || this.track !== name) return;
+      this.stopSampleMusic(0.35);
+      const ctx = this.ctx;
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      const gain = ctx.createGain(); gain.gain.value = 0.0001;
+      src.connect(gain); gain.connect(this.sampleBus || this.musicGain || this.master);
+      const t = ctx.currentTime;
+      gain.gain.linearRampToValueAtTime(0.62, t + 0.35);
+      try { src.start(t); } catch (e) { /* ignore */ }
+      this.musicNode = { src, gain, name };
+    });
+    // Ambience bed character per track
+    if (this.ambFilter && this.ambienceGain) {
+      const cfg = {
+        title: [520, 0.045], shrine: [900, 0.035], bamboo: [1100, 0.04], sanctum: [2400, 0.03],
+        boss: [180, 0.05], boss_p2: [220, 0.055], ending: [620, 0.035], hub: [520, 0.04],
+      }[name] || [700, 0.03];
+      try {
+        this.ambFilter.frequency.setTargetAtTime(cfg[0], this.ctx.currentTime, 0.6);
+        this.ambienceGain.gain.setTargetAtTime(cfg[1], this.ctx.currentTime, 0.5);
+      } catch (e) { /* ignore */ }
+    }
   }
 
   tone({ freq, to = null, dur = 0.12, type = 'triangle', vol = 0.2, when = 0, dest = null, attack = 0.005 }) {
@@ -449,11 +534,16 @@ export class Audio {
     this.track = name;
     this.step = 0;
     this.nextT = 0;
+    this.stopSampleMusic(0.28);
+    if (this.ctx) this.startSampleMusic(name);
   }
 
   // Called once per animation frame; schedules a short way ahead.
   pump() {
     if (!this.ctx || !this.enabled) return;
+    // Produced sample tracks play through WebAudio buffers; synth fallback only
+    // runs if the sample file failed to load.
+    if (this.musicNode || this.trackFailed === this.track) return;
     const def = this.trackDefs[this.track];
     if (!def || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
