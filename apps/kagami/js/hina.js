@@ -883,7 +883,7 @@ function recolorHeroFrame(spr, mode) {
 
 function buildGeneratedHeroSet(mode) {
   const raw = {};
-  for (const k of ['base', 'run', 'runB', 'windup', 'slash', 'rise', 'cleave', 'slam', 'dash', 'cast', 'guard', 'hurt']) {
+  for (const k of ['base', 'run', 'runB', 'windup', 'slash', 'rise', 'cleave', 'slam', 'sweep', 'lunge', 'dash', 'cast', 'guard', 'hurt']) {
     if (HERO_IMG[k]) raw[k] = recolorHeroFrame(heroFrameFromImage(HERO_IMG[k]), mode);
   }
   if (!raw.base) return null;
@@ -895,6 +895,8 @@ function buildGeneratedHeroSet(mode) {
   const rise = raw.rise || slash;
   const cleaveP = raw.cleave || slash;
   const slamP = raw.slam || slash;
+  const sweepP = raw.sweep || slash;
+  const lungeP = raw.lunge || slash;
   const dashP = raw.dash || runP;
   const cast = raw.cast || base;
   const guard = raw.guard || base;
@@ -955,10 +957,10 @@ function buildGeneratedHeroSet(mode) {
   const atk3 = [
     fx(base, { angle: -0.04 }),
     fx(windup, { angle: -0.05, dy: -1, sx: 1.02, sy: 0.98 }),
-    heroSmear(cleaveP, { dx: 4, angle: 0.1, sx: 1.12, sy: 0.94, skew: -0.13 }),
-    cleaveP,
-    fx(cleaveP, { angle: 0.12, dx: 2, dy: 1, sx: 0.98 }),
-    fx(cleaveP, { angle: 0.24, dx: 1, dy: 2, sx: 0.94, sy: 0.97 }),
+    heroSmear(sweepP, { dx: 4, angle: 0.09, sx: 1.1, sy: 0.94, skew: -0.12 }),
+    sweepP,
+    fx(sweepP, { angle: 0.1, dx: 2, dy: 1, sx: 0.98 }),
+    fx(cleaveP, { angle: 0.22, dx: 1, dy: 2, sx: 0.93, sy: 0.96 }),
     fx(slash, { angle: 0.1, dx: 1, dy: 1 }),
     fx(base, { angle: 0.05, dx: 1, dy: 1 }),
     base,
@@ -995,10 +997,10 @@ function buildGeneratedHeroSet(mode) {
   // 6-frame dash attack: dash pose -> SMEAR -> contact -> carry -> 2 settle.
   const dashatk = [
     fx(dashP, { angle: -0.03, sx: 1.02, sy: 0.98 }),
-    heroSmear(slash, { dx: 5, angle: 0.11, sx: 1.12, sy: 0.93, skew: -0.14 }),
-    slash,
-    fx(slash, { angle: 0.08, dx: 2, dy: 1, sx: 0.98 }),
-    fx(slash, { angle: 0.15, dx: 1, dy: 2, sx: 0.95, sy: 0.97 }),
+    heroSmear(lungeP, { dx: 5, angle: 0.07, sx: 1.1, sy: 0.94, skew: -0.12 }),
+    lungeP,
+    fx(lungeP, { angle: 0.06, dx: 1, dy: 1, sx: 0.98 }),
+    fx(lungeP, { angle: 0.12, dx: 1, dy: 2, sx: 0.95, sy: 0.97 }),
     fx(base, { angle: 0.02 }),
   ];
   const castAnim = [

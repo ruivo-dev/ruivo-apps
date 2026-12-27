@@ -7,7 +7,7 @@ import {
 import { getBackground, hasGeneratedBackground, Pen, FLOOR } from './art.js';
 import { getSprites, getDissolve } from './sprites.js';
 import { getVfx } from './vfx-art.js';
-import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo, STYLE_RANKS } from './content.js';
+import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo, STYLE_RANKS, MIRROR_UPGRADES } from './content.js';
 
 let SP = null;
 function sprites() { return SP || (SP = getSprites()); }
@@ -82,9 +82,47 @@ function panel(ctx, x, y, w, h, opts = {}) {
   ctx.fillRect(x + 2, y + h - 5, 3, 3); ctx.fillRect(x + w - 5, y + h - 5, 3, 3);
 }
 
+// One-time high-quality down-bake for the actor scale ladder. Drawing the
+// 224x144 source sheets at 0.62/0.72/0.84 with nearest-neighbour scales would
+// drop/duplicate pixel rows every frame; instead each frame is resampled once
+// with smoothing to its final size and then drawn 1:1 (flip is a whole-pixel
+// mirror), so the silhouette stays stable.
+const scaledCache = new WeakMap();
+function scaledEntry(canvas, ax, ay, scale) {
+  let byScale = scaledCache.get(canvas);
+  if (!byScale) { byScale = new Map(); scaledCache.set(canvas, byScale); }
+  const key = `${ax}|${ay}|${Math.round(scale * 1000)}`;
+  let e = byScale.get(key);
+  if (!e) {
+    const sw = Math.max(1, Math.round(canvas.width * scale));
+    const sh = Math.max(1, Math.round(canvas.height * scale));
+    const cv = document.createElement('canvas'); cv.width = sw; cv.height = sh;
+    const g = cv.getContext('2d');
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, sw, sh);
+    e = { canvas: cv, ax: Math.round(ax * sw / canvas.width), ay: Math.round(ay * sh / canvas.height) };
+    byScale.set(key, e);
+  }
+  return e;
+}
 function drawSprite(ctx, spr, x, y, opts = {}) {
   if (!spr) return;
   const { flip = false, alpha = 1, scale = 1, sx = 1, sy = 1, tint = null, tintAlpha = 0 } = opts;
+  if (scale !== 1 && sx === 1 && sy === 1 && spr.canvas && spr.canvas.width) {
+    const e = scaledEntry(spr.canvas, spr.ax, spr.ay, scale);
+    ctx.save();
+    if (alpha !== 1) ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.translate(Math.round(x), Math.round(y));
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(e.canvas, -e.ax, -e.ay);
+    if (tint && tintAlpha > 0) {
+      const te = scaledEntry(tint, spr.ax, spr.ay, scale);
+      ctx.globalAlpha = Math.max(0, Math.min(1, tintAlpha));
+      ctx.drawImage(te.canvas, -e.ax, -e.ay);
+    }
+    ctx.restore();
+    return;
+  }
   ctx.save();
   if (alpha !== 1) ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx.translate(Math.round(x), Math.round(y));
@@ -98,19 +136,10 @@ function drawSprite(ctx, spr, x, y, opts = {}) {
 }
 
 function drawShadow(ctx, x, y, rx, ry, alpha = 0.4) {
-  // Two-step contact shadow: a soft outer pool and a denser core under the feet
-  // so every actor reads as planted on the high-angle floor.
-  ctx.save();
-  ctx.fillStyle = PAL.ink0;
-  ctx.globalAlpha = Math.min(0.8, alpha * 0.62);
-  ctx.beginPath();
-  ctx.ellipse(Math.round(x), Math.round(y) + 1, rx * 1.2, ry * 1.18, 0, 0, TAU);
-  ctx.fill();
-  ctx.globalAlpha = Math.min(0.82, alpha * 1.22);
-  ctx.beginPath();
-  ctx.ellipse(Math.round(x), Math.round(y) + 1, rx * 0.84, ry * 0.82, 0, 0, TAU);
-  ctx.fill();
-  ctx.restore();
+  // Crisp scanline pixel shadow in two bands (no anti-aliased ellipse): soft
+  // outer pool offset from a top-left key light plus a denser core at the feet.
+  fillEllipseCrisp(ctx, x + 2, y + 2, rx * 1.18, ry * 1.15, `rgba(6,9,20,${(alpha * 0.62).toFixed(3)})`);
+  fillEllipseCrisp(ctx, x, y + 1, rx * 0.82, ry * 0.8, `rgba(6,9,20,${Math.min(0.85, alpha * 1.25).toFixed(3)})`);
 }
 
 function h2(x, y) {
@@ -212,9 +241,9 @@ function pixelArc(ctx, cx, cy, r0, r1, a0, a1, color, size = 2, alpha = 1) {
 // ---------------------------------------------------------------------------
 
 const AMBIENT = {
-  shrine: { count: 15, kind: 'petals', cols: [PAL.petal3, PAL.petal4, PAL.petal2] },
-  bamboo: { count: 12, kind: 'leaves', cols: [PAL.fox3, PAL.fox2, PAL.moss2, PAL.fox4] },
-  sanctum: { count: 16, kind: 'motes', cols: [PAL.steel3, PAL.petal3, PAL.amber3, PAL.fox3] },
+  shrine: { count: 10, kind: 'petals', cols: [PAL.petal3, PAL.petal2, PAL.petal4] },
+  bamboo: { count: 8, kind: 'leaves', cols: [PAL.fox2, PAL.moss2, PAL.fox3, PAL.fox4] },
+  sanctum: { count: 10, kind: 'motes', cols: [PAL.steel3, PAL.petal2, PAL.amber3, PAL.fox3] },
 };
 const ambSeed = {};
 function ambients(regionId) {
@@ -393,7 +422,7 @@ function drawRings(ctx, game) {
 
 function drawProjectiles(ctx, game) {
   for (const pr of game.projectiles) {
-    const x = Math.round(pr.x), y = Math.round(pr.y - 8);
+    const x = Math.round(pr.x), y = Math.round(pr.y);
     const ang = Math.atan2(pr.vy, pr.vx);
     const sheetName = pr.kind === 'blade' ? (pr.color === PAL.fox3 ? 'bladeInk' : 'blade') : pr.kind;
     const sh = getVfx(sheetName);
@@ -487,8 +516,11 @@ function drawFx(ctx, game, layer) {
   }
 }
 
-function drawSlashes(ctx, game) {
+function drawSlashes(ctx, game, layer = 'all') {
   for (const s of game.slashes) {
+    const isTop = s.kind === 'hit' || s.kind === 'line';
+    if (layer === 'under' && isTop) continue;
+    if (layer === 'over' && !isTop) continue;
     const k = clamp(s.t / s.dur, 0, 1);
     const alpha = 1 - k * k;
     if (s.kind === 'hit') {
@@ -636,11 +668,12 @@ function drawParticles(ctx, game) {
 
 function actorSortKey(o) { return o.y; }
 
-// Subtle top-down perspective: actors lower on the screen are a touch larger.
-function depthScale(y) {
-  const k = clamp((y - FLOOR.y0) / Math.max(1, FLOOR.y1 - FLOOR.y0), 0, 1);
-  return 0.94 + k * 0.12;
-}
+// Top-down scale ladder: the hero is ~64 px tall on a 360 px stage so the court
+// has room for movement, tells and VFX. Ratios stay consistent with hitboxes.
+const ACTOR_SCALE = { hero: 0.62, sumi: 1.12, chochin: 0.82, kasa: 0.72, koi: 0.95, oni: 0.66 };
+const BOSS_SCALE = { bell_widow: 0.84, ink_crane: 0.80, mirror_thief: 0.76 };
+function enemyScale(kind) { return ACTOR_SCALE[kind] || 0.62; }
+function bossScale(id) { return BOSS_SCALE[id] || 0.64; }
 
 // Post-contact carry: the hit body squashes and gives 2-4 px along the blow,
 // settling through the hitstop. Heavy/crit blows push further than lights.
@@ -701,27 +734,29 @@ function drawEnemy(ctx, e, game, time) {
   if (e.state === 'rise' && !e.dead) {
     const k = 1 - clamp(e.rise / Math.max(0.01, e.riseMax), 0, 1);
     const rf = sprites().anim[e.kind].idle[0];
-    drawShadow(ctx, e.x, e.y, e.r * 1.1, e.r * 0.42, 0.22);
+    drawShadow(ctx, e.x, e.y, e.r * 1.25, e.r * 0.48, 0.38);
+    const scRise = enemyScale(e.kind);
     ctx.save();
     ctx.beginPath(); ctx.rect(e.x - 70, 0, 140, Math.max(0, e.y)); ctx.clip();
-    drawSprite(ctx, rf, e.x, e.y + (1 - k) * 36);
+    drawSprite(ctx, rf, e.x, e.y + (1 - k) * 26, { scale: scRise });
     ctx.restore();
     fillEllipseCrisp(ctx, e.x, e.y, 34 * (0.5 + k * 0.6), 13 * (0.5 + k * 0.6), e.kind === 'koi' || e.kind === 'chochin' ? 'rgba(246,196,83,0.22)' : 'rgba(123,163,191,0.22)');
     pixelRing(ctx, e.x, e.y, 20 + k * 16, (20 + k * 16) * 0.5, e.kind === 'koi' || e.kind === 'chochin' ? PAL.amber3 : PAL.steel2, 2, 0.65, 0, 0);
     return;
   }
+  const sc = enemyScale(e.kind);
   if (e.dead) {
     const k = clamp(e.deathT / 0.55, 0, 1);
     const dis = getDissolve(frame);
     if (k < 0.12) {
-      drawSprite(ctx, frame, e.x, baseY, { flip: (e.face || 1) < 0, tint: frame.warm, tintAlpha: 0.55 });
+      drawSprite(ctx, frame, e.x, baseY, { flip: (e.face || 1) < 0, tint: frame.warm, tintAlpha: 0.55, scale: sc });
     } else {
       const idx = Math.min(dis.length - 1, Math.floor(((k - 0.12) / 0.88) * dis.length));
-      ctx.drawImage(dis[idx], Math.round(e.x - frame.ax), Math.round(baseY - frame.ay - (k < 0.5 ? 2 : 0)));
+      drawSprite(ctx, { canvas: dis[idx], ax: frame.ax, ay: frame.ay }, e.x, baseY - (k < 0.5 ? 2 : 0), { scale: sc });
     }
     return;
   }
-  drawShadow(ctx, e.x, e.y, (def.shadow || e.r) * (e.kind === 'koi' ? 0.72 : 1), (def.shadow || e.r) * (e.kind === 'koi' ? 0.3 : 0.38), e.kind === 'koi' ? 0.24 : 0.4);
+  drawShadow(ctx, e.x, e.y, (def.shadow || e.r) * (e.kind === 'koi' ? 0.72 : 0.95), (def.shadow || e.r) * (e.kind === 'koi' ? 0.3 : 0.38), e.kind === 'koi' ? 0.26 : 0.46);
 
   // Wind-up: the body swells and a ring tightens around it.
   if (e.state === 'windup') {
@@ -732,14 +767,14 @@ function drawEnemy(ctx, e, game, time) {
   const flip = (e.face || 1) < 0;
   const stagOff = e.state === 'stagger' ? Math.round(Math.sin(time * 44 + e.x * 0.1) * 1.6) : 0;
   const tint = e.hitFlash > 0 ? frame.warm : (e.slowT > 0 || e.markT > 0) ? frame.jade : null;
-  const tintA = e.hitFlash > 0 ? Math.min(0.6, e.hitFlash * 7) : Math.max(e.slowT > 0 ? 0.2 : 0, e.markT > 0 ? 0.15 : 0);
+  const tintA = e.hitFlash > 0 ? Math.min(0.36, e.hitFlash * 5.5) : Math.max(e.slowT > 0 ? 0.2 : 0, e.markT > 0 ? 0.15 : 0);
   const rc = recoilOf(e);
-  drawSprite(ctx, frame, e.x + stagOff + (rc ? rc.x : 0), baseY, { flip, tint, tintAlpha: tintA, sx: rc ? rc.sx : 1, sy: rc ? rc.sy : 1, scale: depthScale(e.y) });
+  drawSprite(ctx, frame, e.x + stagOff + (rc ? rc.x : 0), baseY, { flip, tint, tintAlpha: tintA, sx: rc ? rc.sx : 1, sy: rc ? rc.sy : 1, scale: sc });
 
   // Hades-style enemy health pip: appears for a beat after a hit lands.
   if (!e.dead && e.hpShowT > 0 && e.maxHp > 1) {
     const fade = clamp(e.hpShowT / 0.35, 0, 1);
-    const bw = 30, bx = Math.round(e.x - bw / 2), by = Math.round(baseY - frame.ay - 2 - z * 0.6);
+    const bw = 28, bx = Math.round(e.x - bw / 2), by = Math.round(baseY - frame.ay * sc - 4 - z * 0.5);
     const frac = clamp(e.hp / e.maxHp, 0, 1);
     ctx.save();
     ctx.globalAlpha = fade;
@@ -753,11 +788,11 @@ function drawEnemy(ctx, e, game, time) {
     for (let i = 0; i < 3; i++) {
       const a = time * 7 + (i / 3) * TAU;
       ctx.fillStyle = i === 0 ? PAL.paper : PAL.amber4;
-      ctx.fillRect(Math.round(e.x + Math.cos(a) * 17) - 1, Math.round(baseY - 58 + Math.sin(a) * 4) - 1, 3, 3);
+      ctx.fillRect(Math.round(e.x + Math.cos(a) * 15) - 1, Math.round(baseY - frame.ay * sc - 8 + Math.sin(a) * 4) - 1, 3, 3);
     }
   }
   if (e.markT > 0) {
-    const mx = Math.round(e.x), my = Math.round(baseY - (def.shadow || 30) - 46);
+    const mx = Math.round(e.x), my = Math.round(baseY - frame.ay * sc - 10);
     ctx.fillStyle = PAL.amber3;
     ctx.fillRect(mx, my, 2, 2); ctx.fillRect(mx - 2, my + 2, 6, 1); ctx.fillRect(mx - 1, my + 3, 4, 1); ctx.fillRect(mx, my + 4, 2, 2);
   }
@@ -843,9 +878,11 @@ function pickPlayerFrame(p, time, game) {
       const n = fr.length;
       if (n <= 1) return fr[0];
       if (p.parryT < 0.05) return fr[0];
-      if (p.parryT < 0.18 || p.parrySuccessT > 0) {
+      const eye = clamp(Number(((game.progress && game.progress.meta && game.progress.meta.parry) || 0)), 0, 2);
+      const parryHi = 0.17 + 0.02 * eye;
+      if (p.parryT < parryHi || p.parrySuccessT > 0) {
         if (n === 3) return fr[1];
-        const k = clamp((p.parryT - 0.05) / 0.13, 0, 0.999);
+        const k = clamp((p.parryT - 0.05) / Math.max(0.05, parryHi - 0.05), 0, 0.999);
         return fr[1 + Math.min(n - 2, Math.floor(k * (n - 2)))];
       }
       return fr[n - 1];
@@ -878,18 +915,18 @@ function drawPlayer(ctx, p, game, time) {
     const set = p.form === 'ink' ? sprites().anim.hina_ink : sprites().anim.hina_sakura;
     const fr = set.hurt[0];
     const k = clamp(p.deadT / 0.8, 0, 1);
-    drawShadow(ctx, p.x, p.y, 16, 6, 0.3 * (1 - k));
+    drawShadow(ctx, p.x, p.y, 13, 5, 0.36 * (1 - k));
     if (k < 0.98) {
-      if (k < 0.12) drawSprite(ctx, fr, p.x, p.y, { flip: p.face < 0, tint: fr.warm, tintAlpha: 0.55 });
+      if (k < 0.12) drawSprite(ctx, fr, p.x, p.y, { flip: p.face < 0, tint: fr.warm, tintAlpha: 0.55, scale: ACTOR_SCALE.hero });
       else {
         const dis = getDissolve(fr);
         const idx = Math.min(dis.length - 1, Math.floor(((k - 0.12) / 0.86) * dis.length));
-        ctx.drawImage(dis[idx], Math.round(p.x - fr.ax), Math.round(p.y - fr.ay - k * 8));
+        drawSprite(ctx, { canvas: dis[idx], ax: fr.ax, ay: fr.ay }, p.x, p.y - k * 8, { scale: ACTOR_SCALE.hero });
       }
     }
     return;
   }
-  drawShadow(ctx, p.x, p.y + 1, 16, 6, 0.42);
+  drawShadow(ctx, p.x, p.y + 1, 13, 5, 0.5);
   const fr = pickPlayerFrame(p, time, game);
   if (!fr) return;
   const flip = p.face < 0;
@@ -899,11 +936,11 @@ function drawPlayer(ctx, p, game, time) {
   if (p.hitFlash > 0) { tint = fr.warm; tintA = Math.min(0.58, p.hitFlash * 7); }
   else if (p.parrySuccessT > 0) { tint = fr.gold; tintA = 0.32; }
   else if (p.bloomT > 0) { tint = fr.pink; tintA = 0.1; }
-  drawSprite(ctx, fr, p.x, p.y, { flip, alpha, tint, tintAlpha: tintA, scale: depthScale(p.y) });
+  drawSprite(ctx, fr, p.x, p.y, { flip, alpha, tint, tintAlpha: tintA, scale: ACTOR_SCALE.hero });
 
   // Riposte window marker: a small gold glint on the blade hand.
   if (p.riposteT > 0) {
-    const gx = Math.round(p.x + p.face * 24), gy = Math.round(p.y - 44);
+    const gx = Math.round(p.x + p.face * 17), gy = Math.round(p.y - 30);
     const pulse = Math.floor(time * 16) % 2 === 0;
     ctx.fillStyle = pulse ? PAL.paper : PAL.amber4;
     ctx.fillRect(gx - 1, gy - 3, 2, 6); ctx.fillRect(gx - 3, gy - 1, 6, 2);
@@ -914,8 +951,8 @@ function drawPlayer(ctx, p, game, time) {
     for (let i = 0; i < 6; i++) {
       const a = time * 3.4 + (i / 6) * TAU;
       ctx.fillStyle = i % 2 ? PAL.petal3 : PAL.petal4;
-      ctx.fillRect(Math.round(p.x + Math.cos(a) * (26 + (i % 2) * 6)), Math.round(p.y - 34 + Math.sin(a) * 14), 2, 2);
-      if (i % 2 === 0) ctx.fillRect(Math.round(p.x + Math.cos(a + 0.4) * 28), Math.round(p.y - 34 + Math.sin(a + 0.4) * 14), 1, 2);
+      ctx.fillRect(Math.round(p.x + Math.cos(a) * (20 + (i % 2) * 5)), Math.round(p.y - 24 + Math.sin(a) * 11), 2, 2);
+      if (i % 2 === 0) ctx.fillRect(Math.round(p.x + Math.cos(a + 0.4) * 22), Math.round(p.y - 24 + Math.sin(a + 0.4) * 11), 1, 2);
     }
   }
   // Sakura Guard: looping petal ward sheet orbiting the keeper.
@@ -923,7 +960,7 @@ function drawPlayer(ctx, p, game, time) {
     const gs = getVfx('petalGuard');
     if (gs) {
       const idx = Math.floor(time * gs.fps) % gs.frames.length;
-      vfxDraw(ctx, gs, idx, p.x, p.y - 38, { alpha: 0.95 });
+      vfxDraw(ctx, gs, idx, p.x, p.y - 26, { alpha: 0.95, sx: 0.82, sy: 0.82 });
     } else {
       pixelRing(ctx, p.x, p.y - 32, 34, 24, PAL.petal3, 1, 0.3, 0, 0);
     }
@@ -931,23 +968,25 @@ function drawPlayer(ctx, p, game, time) {
   // Parry stance: a crisp crescent in front of the keeper during the window.
   if (p.state === 'parry') {
     const a0 = Math.atan2(p.aimY, p.aimX);
-    const inWindow = p.parryT >= 0.03 && p.parryT <= 0.17;
+    const eye = clamp(Number(((game.progress && game.progress.meta && game.progress.meta.parry) || 0)), 0, 2);
+    const parryHi = 0.17 + 0.02 * eye;
+    const inWindow = p.parryT >= 0.03 && p.parryT <= parryHi;
     if (inWindow) {
       const col = p.parrySuccessT > 0 ? PAL.amber4 : PAL.steel4;
-      const span = 1.25 + Math.sin(time * 20) * 0.04;
-      drawCrispArc(ctx, p.x, p.y - 28, 37, 37, a0 - span, a0 + span, 3.4, col);
-      drawCrispArc(ctx, p.x, p.y - 28, 43, 43, a0 - 0.8, a0 + 0.8, 2, PAL.paper);
-      drawCrispArc(ctx, p.x, p.y - 28, 30, 30, a0 - 0.9, a0 + 0.9, 1.6, PAL.steel3);
-    } else if (p.parryT > 0.17) {
+      const span = 1.25 + Math.sin(time * 20) * 0.04 + 0.08 * eye;
+      drawCrispArc(ctx, p.x, p.y - 22, 28, 28, a0 - span, a0 + span, 3, col);
+      drawCrispArc(ctx, p.x, p.y - 22, 33, 33, a0 - 0.8, a0 + 0.8, 2, PAL.paper);
+      drawCrispArc(ctx, p.x, p.y - 22, 22, 22, a0 - 0.9, a0 + 0.9, 1.6, PAL.steel3);
+    } else if (p.parryT > parryHi) {
       ctx.save();
-      ctx.globalAlpha = 0.35 * (1 - (p.parryT - 0.17) / 0.13);
-      drawCrispArc(ctx, p.x, p.y - 28, 37, 37, a0 - 1.0, a0 + 1.0, 2, PAL.steel2);
+      ctx.globalAlpha = 0.35 * (1 - (p.parryT - parryHi) / Math.max(0.03, 0.3 - parryHi));
+      drawCrispArc(ctx, p.x, p.y - 22, 28, 28, a0 - 1.0, a0 + 1.0, 2, PAL.steel2);
       ctx.restore();
     }
   }
   if (p.state === 'flip') {
     const k = clamp(p.flipT / 0.18, 0, 1);
-    pixelRing(ctx, p.x, p.y - 32, 24 + k * 34, (24 + k * 34) * 0.72, p.form === 'ink' ? PAL.fox3 : PAL.petal3, 2, (1 - k) * 0.9, 0, 0);
+    pixelRing(ctx, p.x, p.y - 20, 20 + k * 30, (20 + k * 30) * 0.72, p.form === 'ink' ? PAL.fox3 : PAL.petal3, 2, (1 - k) * 0.9, 0, 0);
   }
   if (p.state === 'charge' && p.chargeT > 0.12) {
     const k = clamp(p.chargeT / 0.44, 0, 1);
@@ -1024,24 +1063,25 @@ function drawBoss(ctx, b, game, time) {
     : anim.thief;
   const frame = pickBossFrame(b, time, set);
   if (!frame) return;
+  const bsc = bossScale(b.bossId);
 
   if (b.bossId === 'ink_crane') {
     const k = clamp(b.deathT / 1.8, 0, 1);
-    drawShadow(ctx, b.x, b.y + 4, def.shadow * (1 - k * 0.6), def.shadow * 0.36, b.dead ? 0.2 : 0.32);
+    drawShadow(ctx, b.x, b.y + 4, def.shadow * 1.1 * (1 - k * 0.6), def.shadow * 0.38, b.dead ? 0.22 : 0.46);
     if (b.dead) {
       const dis = getDissolve(frame);
       if (k > 0.08) {
         const idx = Math.min(dis.length - 1, Math.floor(((k - 0.08) / 0.9) * dis.length));
-        ctx.drawImage(dis[idx], Math.round(b.x - frame.ax), Math.round(b.y + 2 - frame.ay - k * 10));
+        drawSprite(ctx, { canvas: dis[idx], ax: frame.ax, ay: frame.ay }, b.x, b.y + 2 - k * 10, { scale: bsc });
       } else {
-        drawSprite(ctx, frame, b.x, b.y + 2, { flip: b.face < 0, tint: frame.warm, tintAlpha: 0.6 });
+        drawSprite(ctx, frame, b.x, b.y + 2, { flip: b.face < 0, tint: frame.warm, tintAlpha: 0.6, scale: bsc });
       }
       return;
     }
     const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
-    const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
+    const tintA = b.hitFlash > 0 ? Math.min(0.42, b.hitFlash * 6) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
     const rcC = recoilOf(b);
-    drawSprite(ctx, frame, b.x + (rcC ? rcC.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcC ? rcC.sx : 1, sy: rcC ? rcC.sy : 1, scale: depthScale(b.y) });
+    drawSprite(ctx, frame, b.x + (rcC ? rcC.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcC ? rcC.sx : 1, sy: rcC ? rcC.sy : 1, scale: bsc });
     if (b.state === 'transition') {
       const k2 = clamp(b.t / 1.35, 0, 1);
       pixelRing(ctx, b.x, b.y - 20, 44 + k2 * 120, (44 + k2 * 120) * 0.62, rage ? PAL.fox3 : PAL.verm4, 3, (1 - k2) * 0.9, 0, 0);
@@ -1056,16 +1096,16 @@ function drawBoss(ctx, b, game, time) {
       const dis = getDissolve(set.idle[0]);
       if (k > 0.08) {
         const idx = Math.min(dis.length - 1, Math.floor(((k - 0.08) / 0.9) * dis.length));
-        ctx.drawImage(dis[idx], Math.round(b.x - set.idle[0].ax), Math.round(b.y - set.idle[0].ay - k * 12));
-      } else drawSprite(ctx, set.idle[0], b.x, b.y, { flip: b.face < 0, tint: set.idle[0].warm, tintAlpha: 0.6 });
+        drawSprite(ctx, { canvas: dis[idx], ax: set.idle[0].ax, ay: set.idle[0].ay }, b.x, b.y - k * 12, { scale: bsc });
+      } else drawSprite(ctx, set.idle[0], b.x, b.y, { flip: b.face < 0, tint: set.idle[0].warm, tintAlpha: 0.6, scale: bsc });
       return;
     }
     drawShadow(ctx, b.x, b.y + 1, def.shadow, def.shadow * 0.4, 0.4);
     const blink = b.invuln > 0 && Math.floor(time * 24) % 2 === 0;
     const tint = b.hitFlash > 0 ? frame.warm : rage ? frame.pink : (b.state === 'transition' && Math.floor(time * 22) % 2 === 0 ? frame.gold : null);
-    const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
+    const tintA = b.hitFlash > 0 ? Math.min(0.42, b.hitFlash * 6) : rage ? 0.12 : (b.state === 'transition' ? 0.35 : 0);
     const rcT = recoilOf(b);
-    drawSprite(ctx, frame, b.x + (rcT ? rcT.x : 0), b.y, { flip: b.face < 0, alpha: blink ? 0.6 : 1, tint, tintAlpha: tintA, sx: rcT ? rcT.sx : 1, sy: rcT ? rcT.sy : 1, scale: depthScale(b.y) });
+    drawSprite(ctx, frame, b.x + (rcT ? rcT.x : 0), b.y, { flip: b.face < 0, alpha: blink ? 0.6 : 1, tint, tintAlpha: tintA, sx: rcT ? rcT.sx : 1, sy: rcT ? rcT.sy : 1, scale: bsc });
     if (b.stance > 0) {
       const pulse = 0.55 + 0.35 * Math.sin(time * 24);
       pixelRing(ctx, b.x, b.y - 36, 30, 36, PAL.steel4, 2, pulse, 0, 0);
@@ -1097,21 +1137,21 @@ function drawBoss(ctx, b, game, time) {
     const dis = getDissolve(set.idle[0]);
     if (kd > 0.08) {
       const idx = Math.min(dis.length - 1, Math.floor(((kd - 0.08) / 0.9) * dis.length));
-      ctx.drawImage(dis[idx], Math.round(b.x - set.idle[0].ax), Math.round(b.y + 2 - set.idle[0].ay - kd * 8));
-    } else drawSprite(ctx, set.idle[0], b.x, b.y + 2, { flip: b.face < 0, tint: set.idle[0].warm, tintAlpha: 0.6 });
+      drawSprite(ctx, { canvas: dis[idx], ax: set.idle[0].ax, ay: set.idle[0].ay }, b.x, b.y + 2 - kd * 8, { scale: bsc });
+    } else drawSprite(ctx, set.idle[0], b.x, b.y + 2, { flip: b.face < 0, tint: set.idle[0].warm, tintAlpha: 0.6, scale: bsc });
     return;
   }
   drawShadow(ctx, b.x, b.y + 2, def.shadow, def.shadow * 0.38, 0.42);
   const transitionFlash = b.state === 'transition' && Math.floor(time * 26) % 2 === 0;
   const tint = b.hitFlash > 0 ? frame.warm : transitionFlash ? frame.gold : b.stunT > 0 ? frame.gold : rage ? frame.warm : null;
-  const tintA = b.hitFlash > 0 ? Math.min(0.6, b.hitFlash * 7) : transitionFlash ? 0.45 : b.stunT > 0 ? 0.2 : rage ? 0.1 : 0;
+  const tintA = b.hitFlash > 0 ? Math.min(0.42, b.hitFlash * 6) : transitionFlash ? 0.45 : b.stunT > 0 ? 0.2 : rage ? 0.1 : 0;
   const rcW = recoilOf(b);
-  drawSprite(ctx, frame, b.x + (rcW ? rcW.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcW ? rcW.sx : 1, sy: rcW ? rcW.sy : 1, scale: depthScale(b.y) });
+  drawSprite(ctx, frame, b.x + (rcW ? rcW.x : 0), b.y + 2, { flip: b.face < 0, tint, tintAlpha: tintA, sx: rcW ? rcW.sx : 1, sy: rcW ? rcW.sy : 1, scale: bsc });
   if (b.stunT > 0) {
     for (let i = 0; i < 4; i++) {
       const a = time * 7 + (i / 4) * TAU;
       ctx.fillStyle = i % 2 ? PAL.amber4 : PAL.paper;
-      ctx.fillRect(Math.round(b.x + Math.cos(a) * 28) - 1, Math.round(b.y - 118 + Math.sin(a) * 6) - 1, 3, 3);
+      ctx.fillRect(Math.round(b.x + Math.cos(a) * 24) - 1, Math.round(b.y - 82 + Math.sin(a) * 6) - 1, 3, 3);
     }
   }
   if (b.state === 'transition') {
@@ -1144,16 +1184,45 @@ function drawPetalIcon(ctx, x, y, col, col2, empty = false) {
   }
 }
 
+function inkPlate(ctx, x, y, w, h, accent = PAL.amber3) {
+  ctx.fillStyle = 'rgba(7,10,20,0.72)';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = 'rgba(246,196,83,0.45)';
+  ctx.fillRect(x, y + h - 1, w, 1);
+  ctx.fillStyle = accent;
+  ctx.fillRect(x, y, 2, h);
+  ctx.fillStyle = 'rgba(255,240,184,0.75)';
+  ctx.fillRect(x + 2, y, 2, 1);
+}
+
 function drawHud(ctx, game) {
   const p = game.player;
   if (!p) return;
+  // Chamber / wave label computed first so the top-left plate can fit it.
+  let chamberLabel = null, chamberClear = false;
+  if (game.kind === 'arena') {
+    const total = game.waves.length || 1;
+    const cur = Math.min(total, Math.max(1, game.waveIndex));
+    const alive = game.enemies.filter((e) => !e.dead && e.state !== 'rise').length;
+    chamberClear = game.awaitingClear || (alive === 0 && game.waveIndex >= total);
+    chamberLabel = chamberClear
+      ? `CH ${game.stageIndex + 1}/${TOTAL_STAGES}  CLEAR`
+      : `CH ${game.stageIndex + 1}/${TOTAL_STAGES}  W${cur}/${total}  ${alive} FOE`;
+  } else if (game.kind === 'boss' && game.boss) {
+    chamberLabel = `CH ${game.stageIndex + 1}/${TOTAL_STAGES}  GUARDIAN`;
+  }
+  const petalStep = p.maxHp > 10 ? Math.min(13, Math.floor(150 / p.maxHp)) : 15;
+  const petalW = 14 + p.maxHp * petalStep + 4;
+  const hudW = Math.min(168, Math.max(136, chamberLabel ? textWidth(chamberLabel, 1) + 24 : 136, petalW));
+  inkPlate(ctx, 6, 4, hudW, 50, PAL.verm3);
   // Petals
   for (let i = 0; i < p.maxHp; i++) {
     const filled = i < p.hp;
-    drawPetalIcon(ctx, 14 + i * 15, 12, filled ? PAL.petal3 : PAL.night3, filled ? PAL.petal2 : PAL.night2, !filled);
+    const px = 13 + i * petalStep;
+    drawPetalIcon(ctx, px, 12, filled ? PAL.petal3 : PAL.steel1, filled ? PAL.petal2 : PAL.night3, !filled);
     if (filled) {
       ctx.fillStyle = PAL.petal4;
-      ctx.fillRect(18 + i * 15, 16, 2, 2);
+      ctx.fillRect(px + 4, 16, 2, 2);
     }
   }
   // Bloom gauge
@@ -1176,21 +1245,8 @@ function drawHud(ctx, game) {
     drawText(ctx, 'BLOOM', bx + bw + 10, by - 2, { size: 1, color: PAL.petal4, shadow: PAL.ink0 });
   }
 
-  // Chamber / wave readout (6.0): small line under the bloom gauge.
-  {
-    if (game.kind === 'arena') {
-      const total = game.waves.length || 1;
-      const cur = Math.min(total, Math.max(1, game.waveIndex + (game.awaitingClear ? 0 : 1)));
-      const alive = game.enemies.filter((e) => !e.dead && e.state !== 'rise').length;
-      const clear = game.awaitingClear || (alive === 0 && game.waveIndex >= total);
-      const label = clear
-        ? `CHAMBER ${game.stageIndex + 1}/${TOTAL_STAGES} · CLEAR`
-        : `CHAMBER ${game.stageIndex + 1}/${TOTAL_STAGES} · WAVE ${cur}/${total} · ${alive} FOES`;
-      drawText(ctx, label, 14, 44, { size: 1, color: clear ? PAL.amber3 : PAL.steel2, shadow: PAL.ink0 });
-    } else if (game.kind === 'boss' && game.boss) {
-      drawText(ctx, `CHAMBER ${game.stageIndex + 1}/${TOTAL_STAGES} · GUARDIAN`, 14, 44, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-    }
-  }
+  // Chamber / wave readout (6.0/6.3): line inside the top-left lacquer plate.
+  if (chamberLabel) drawText(ctx, chamberLabel, 14, 43, { size: 1, color: chamberClear ? PAL.amber3 : PAL.steel3, shadow: PAL.ink0 });
 
   // Style rank meter (5.0): top-right letter + progress to next rank.
   {
@@ -1201,6 +1257,7 @@ function drawHud(ctx, game) {
     const rcol = cur.color;
     const up = p.styleRankUp > 0;
     const rx = W - 18, ry = 8;
+    inkPlate(ctx, W - 110, 4, 102, 48, PAL.amber3);
     // Rank letter block
     ctx.fillStyle = 'rgba(8,13,26,0.78)';
     ctx.fillRect(rx - 32, ry, 34, 32);
@@ -1230,6 +1287,7 @@ function drawHud(ctx, game) {
 
   // Skills bottom-right
   const slots = game.progress.skills;
+  if (slots.length) inkPlate(ctx, W - 20 - slots.length * 38, 307, slots.length * 38 + 8, 38, PAL.amber3);
   for (let i = 0; i < slots.length; i++) {
     const id = slots[i];
     const def = SKILLS[id];
@@ -1260,24 +1318,29 @@ function drawHud(ctx, game) {
   // Boss bar
   const b = game.boss;
   if (b && (!b.dead || b.deathT < 1.2) && !(game.stageIntro > 0.55 && game.kind === 'boss')) {
-    const w = 260, x = (W - w) / 2, y = 16;
-    drawText(ctx, b.def.name, W / 2, y - 2, { size: 1, color: PAL.paper, shadow: PAL.ink0, align: 'center' });
-    ctx.fillStyle = 'rgba(8,13,26,0.82)'; ctx.fillRect(x - 2, y + 11, w + 4, 10);
+    const w = 236, x = (W - w) / 2, y = 15;
+    inkPlate(ctx, (W - 288) / 2, 6, 288, 42, PAL.verm3);
+    drawText(ctx, b.def.name, W / 2, y - 3, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
+    ctx.fillStyle = 'rgba(8,13,26,0.85)'; ctx.fillRect(x - 2, y + 11, w + 4, 10);
     ctx.fillStyle = PAL.night3; ctx.fillRect(x, y + 13, w, 6);
     const ratio = clamp(b.hp / b.maxHp, 0, 1);
     ctx.fillStyle = b.phase === 1 ? PAL.verm4 : PAL.verm3;
     ctx.fillRect(x, y + 13, Math.round(w * ratio), 6);
     ctx.fillStyle = b.phase === 1 ? PAL.amber4 : PAL.verm4;
     ctx.fillRect(x, y + 13, Math.round(w * ratio), 2);
+    // 25% tick marks
+    ctx.fillStyle = 'rgba(7,10,20,0.6)';
+    for (let i = 1; i < 4; i++) ctx.fillRect(Math.round(x + (w * i) / 4), y + 13, 1, 6);
     // Phase pips (2)
     for (let i = 0; i < 2; i++) {
-      const px = x + w + 8 + i * 9, py = y + 14;
+      const px = x + w + 8 + i * 10, py = y + 14;
       ctx.fillStyle = i <= b.phase ? PAL.amber3 : PAL.night3;
-      ctx.fillRect(px, py, 5, 5);
+      ctx.fillRect(px, py, 6, 6);
     }
     if (b.state === 'transition') {
       const a = 0.6 + 0.4 * Math.sin(game.clock * 18);
-      drawText(ctx, b.phase === 0 ? 'THE MIRROR CRACKS' : 'ENRAGED', W / 2, y + 24, { size: 1, color: PAL.amber4, shadow: PAL.ink0, align: 'center', alpha: a });
+      const tn = b.bossId === 'bell_widow' ? 'THE BELL RINGS DEEPER' : b.bossId === 'ink_crane' ? 'INK STORM' : 'THE MIRROR CRACKS';
+      drawText(ctx, b.phase === 0 ? tn : 'ENRAGED', W / 2, y + 24, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center', alpha: a });
     }
   }
 
@@ -1375,10 +1438,10 @@ function drawDialogue(ctx, game) {
 function drawDraft(ctx, game) {
   const d = game.draft;
   if (!d) return;
-  ctx.fillStyle = 'rgba(7,10,20,0.78)';
+  ctx.fillStyle = 'rgba(7,10,20,0.74)';
   ctx.fillRect(0, 0, W, H);
   // Faint floor glow behind the boon row (the arena stays visible under it).
-  ctx.fillStyle = 'rgba(246,196,83,0.04)';
+  ctx.fillStyle = 'rgba(246,196,83,0.05)';
   ctx.fillRect(0, 62, W, 232);
   const isBoss = game.kind === 'boss';
   drawText(ctx, isBoss ? 'THE SHRINE REMEMBERS' : 'CHOOSE A MEMORY', W / 2, 30, { size: 2, color: PAL.paper, shadow: PAL.ink0, align: 'center' });
@@ -1396,27 +1459,37 @@ function drawDraft(ctx, game) {
     const selected = i === d.cursor;
     const cx = x0 + i * (cw + gap);
     const cy = 74 - (selected ? 6 : 0);
-    // Card body
-    ctx.fillStyle = selected ? '#111e36' : '#0b1528';
+    // Card body: warm ink wash, lacquer frame and a lit emblem medallion.
+    ctx.fillStyle = selected ? '#152742' : '#0d1930';
     ctx.fillRect(cx, cy, cw, ch);
-    ctx.fillStyle = 'rgba(7,10,20,0.55)';
+    ctx.fillStyle = selected ? 'rgba(246,196,83,0.07)' : 'rgba(255,255,255,0.025)';
+    ctx.fillRect(cx + 2, cy + 2, cw - 4, 86);
+    ctx.fillStyle = 'rgba(7,10,20,0.62)';
     ctx.fillRect(cx, cy + ch - 26, cw, 26);
     // Tag band
     ctx.fillStyle = s.color;
     ctx.fillRect(cx, cy, cw, 3);
-    ctx.fillRect(cx + 10, cy + 12, 10, 10);
-    drawText(ctx, s.tag, cx + 26, cy + 13, { size: 1, color: s.color });
-    drawText(ctx, s.kind === 'active' ? 'ACTIVE' : 'PASSIVE', cx + cw - 10, cy + 13, { size: 1, color: PAL.steel1, align: 'right' });
-    // Icon
-    if (icon) ctx.drawImage(icon.big, Math.round(cx + cw / 2 - 20), cy + 30);
-    // Name
-    drawText(ctx, s.name, cx + cw / 2, cy + 80, { size: 2, color: PAL.paper, shadow: PAL.ink0, align: 'center' });
+    ctx.fillRect(cx + 10, cy + 11, 10, 10);
+    drawText(ctx, s.tag, cx + 26, cy + 12, { size: 1, color: s.color });
+    drawText(ctx, s.kind === 'active' ? 'ACTIVE' : 'PASSIVE', cx + cw - 10, cy + 12, { size: 1, color: PAL.steel2, align: 'right' });
+    // Emblem medallion (2x nearest pixel icon)
+    ctx.fillStyle = 'rgba(5,8,18,0.72)';
+    ctx.fillRect(cx + 15, cy + 26, cw - 30, 66);
+    ctx.fillStyle = s.color;
+    ctx.fillRect(cx + 15, cy + 26, cw - 30, 1); ctx.fillRect(cx + 15, cy + 91, cw - 30, 1);
+    ctx.fillRect(cx + 15, cy + 26, 1, 66); ctx.fillRect(cx + cw - 16, cy + 26, 1, 66);
+    ctx.fillStyle = 'rgba(255,240,184,0.12)';
+    ctx.fillRect(cx + 17, cy + 28, cw - 34, 1);
+    if (icon) ctx.drawImage(icon.small, Math.round(cx + cw / 2 - 28), cy + 34, 56, 56);
+    // Name (auto-fit to card width)
+    const nameSize = textWidth(s.name, 2) > cw - 18 ? 1 : 2;
+    drawText(ctx, s.name, cx + cw / 2, nameSize === 2 ? cy + 96 : cy + 102, { size: nameSize, color: PAL.paper, outline: PAL.ink0, align: 'center' });
     // Divider
-    ctx.fillStyle = PAL.steel0; ctx.fillRect(cx + 12, cy + 100, cw - 24, 1);
-    ctx.fillStyle = s.color; ctx.fillRect(cx + 12, cy + 100, 18, 1);
+    ctx.fillStyle = PAL.steel0; ctx.fillRect(cx + 12, cy + 115, cw - 24, 1);
+    ctx.fillStyle = s.color; ctx.fillRect(cx + 12, cy + 115, 22, 1);
     // Description
     const lines = wrapLines(s.desc, cw - 24, 1);
-    let ly = cy + 112;
+    let ly = cy + 125;
     for (const ln of lines.slice(0, 4)) {
       drawText(ctx, ln, cx + 12, ly, { size: 1, color: PAL.steel3 });
       ly += 11;
@@ -1432,9 +1505,9 @@ function drawDraft(ctx, game) {
       if (p < next) { ctx.fillStyle = PAL.paper; ctx.fillRect(cx + cw - 34 + p * 8, cy + ch - 17, 5, 1); }
     }
     // Border
-    ctx.fillStyle = selected ? PAL.amber3 : PAL.steel0;
-    ctx.fillRect(cx, cy, cw, selected ? 2 : 1); ctx.fillRect(cx, cy + ch - 1, cw, 1);
-    ctx.fillRect(cx, cy, 1, ch); ctx.fillRect(cx + cw - 1, cy, 1, ch);
+    ctx.fillStyle = selected ? PAL.amber3 : PAL.steel1;
+    ctx.fillRect(cx, cy, cw, selected ? 2 : 1); ctx.fillRect(cx, cy + ch - 1, cw, selected ? 2 : 1);
+    ctx.fillRect(cx, cy, selected ? 2 : 1, ch); ctx.fillRect(cx + cw - (selected ? 2 : 1), cy, selected ? 2 : 1, ch);
     if (selected) {
       ctx.fillStyle = PAL.amber4;
       ctx.fillRect(cx + 3, cy + 3, 3, 3); ctx.fillRect(cx + cw - 6, cy + 3, 3, 3);
@@ -1447,10 +1520,14 @@ function drawDraft(ctx, game) {
     drawText(ctx, String(i + 1), cx + 13, cy + 9, { size: 1, color: selected ? PAL.amber3 : PAL.steel2, align: 'center' });
   }
   if (d.cursor < n) {
-    // Cursor wedge under the chosen card.
-    const cx = x0 + d.cursor * (cw + gap);
-    ctx.fillStyle = PAL.verm3;
-    ctx.fillRect(cx + cw / 2 - 5, 74 + ch + 2, 10, 3);
+    // Cursor chevron under the chosen card.
+    const cx = x0 + d.cursor * (cw + gap), my = 74 + ch + 3;
+    ctx.fillStyle = PAL.amber3;
+    ctx.fillRect(cx + cw / 2 - 6, my, 12, 2);
+    ctx.fillRect(cx + cw / 2 - 4, my + 2, 8, 2);
+    ctx.fillRect(cx + cw / 2 - 2, my + 4, 4, 2);
+    ctx.fillStyle = PAL.paper;
+    ctx.fillRect(cx + cw / 2 - 2, my, 4, 1);
   }
   drawText(ctx, '1  2  3   OR  ← → + ENTER', W / 2, 322, { size: 1, color: PAL.steel3, align: 'center' });
 }
@@ -1508,15 +1585,63 @@ function drawSettings(ctx, game) {
   drawText(ctx, '↑ ↓ MOVE  ·  ENTER TOGGLE  ·  ESC BACK', W / 2, py + ph - 22, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
-function drawDead(ctx, game) {
-  ctx.fillStyle = 'rgba(7,10,20,0.74)';
+function drawMirror(ctx, game) {
+  const meta = (game.progress && game.progress.meta) || { moon: 0, vit: 0, parry: 0, hand: 0 };
+  ctx.fillStyle = 'rgba(7,10,20,0.78)';
   ctx.fillRect(0, 0, W, H);
-  drawText(ctx, 'YOU DIED', W / 2, 118, { size: 3, color: PAL.verm3, shadow: PAL.ink0, align: 'center' });
-  ctx.fillStyle = PAL.verm3; ctx.fillRect(W / 2 - 70, 166, 140, 2);
-  drawText(ctx, 'SKILLS ARE KEPT', W / 2, 180, { size: 1, color: PAL.amber3, align: 'center' });
-  const a = 0.65 + 0.35 * Math.sin(game.clock * 5);
-  drawText(ctx, 'ENTER  RETRY', W / 2, 216, { size: 2, color: PAL.paper, shadow: PAL.ink0, align: 'center', alpha: a });
-  drawText(ctx, 'ESC  RETURN TO TITLE', W / 2, 244, { size: 1, color: PAL.steel2, align: 'center' });
+  const px = 116, py = 42, pw = 408, ph = 278;
+  panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.97)', border: PAL.amber2 });
+  drawText(ctx, 'MIRROR OF NIGHT', W / 2, py + 16, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, `MOON SHARDS  ${meta.moon}`, W / 2, py + 38, { size: 1, color: PAL.amber4, align: 'center' });
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 54, py + 52, 108, 2);
+  for (let i = 0; i < MIRROR_UPGRADES.length; i++) {
+    const u = MIRROR_UPGRADES[i];
+    const rank = Number(meta[u.id] || 0);
+    const maxed = rank >= u.max;
+    const cost = u.costs[rank];
+    const can = !maxed && meta.moon >= cost;
+    const y = py + 68 + i * 58;
+    const on = i === game.overlayCursor;
+    ctx.fillStyle = on ? 'rgba(42,64,96,0.72)' : 'rgba(8,13,26,0.62)';
+    ctx.fillRect(px + 18, y, pw - 36, 48);
+    ctx.fillStyle = on ? PAL.amber3 : PAL.steel1;
+    ctx.fillRect(px + 18, y, 2, 48);
+    drawText(ctx, u.name, px + 32, y + 8, { size: 1, color: on ? PAL.paper : PAL.steel3, shadow: PAL.ink0 });
+    drawText(ctx, u.desc, px + 32, y + 22, { size: 1, color: PAL.steel2 });
+    // rank pips
+    for (let r = 0; r < u.max; r++) {
+      ctx.fillStyle = r < rank ? PAL.fox3 : PAL.night3;
+      ctx.fillRect(px + 32 + r * 10, y + 36, 6, 5);
+      if (r < rank) { ctx.fillStyle = PAL.paper; ctx.fillRect(px + 32 + r * 10, y + 36, 6, 1); }
+    }
+    // cost / maxed
+    if (maxed) drawText(ctx, 'MAX', px + pw - 32, y + 16, { size: 1, color: PAL.fox3, align: 'right' });
+    else drawText(ctx, `${cost} MOON`, px + pw - 32, y + 16, { size: 1, color: can ? PAL.amber4 : PAL.verm3, align: 'right' });
+  }
+  drawText(ctx, '↑ ↓ MOVE  ·  ENTER BUY  ·  ESC BACK', W / 2, py + ph - 20, { size: 1, color: PAL.steel1, align: 'center' });
+}
+
+function drawDead(ctx, game) {
+  ctx.fillStyle = 'rgba(7,10,20,0.8)';
+  ctx.fillRect(0, 0, W, H);
+  // Lacquer card behind the run-over summary so actors never cut through text.
+  ctx.fillStyle = 'rgba(9,15,28,0.9)';
+  ctx.fillRect(84, 88, 472, 204);
+  ctx.fillStyle = 'rgba(184,42,49,0.72)';
+  ctx.fillRect(84, 88, 472, 2); ctx.fillRect(84, 290, 472, 2);
+  ctx.fillRect(84, 88, 2, 204); ctx.fillRect(554, 88, 2, 204);
+  ctx.fillStyle = 'rgba(246,196,83,0.5)';
+  ctx.fillRect(84, 88, 10, 2); ctx.fillRect(546, 88, 10, 2);
+  ctx.fillRect(84, 290, 10, 2); ctx.fillRect(546, 290, 10, 2);
+  drawText(ctx, 'YOU DIED', W / 2, 106, { size: 3, color: PAL.verm3, outline: PAL.ink0, align: 'center' });
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(W / 2 - 70, 152, 140, 2);
+  drawText(ctx, `MOON SHARDS  +${game.lastMoon || 0}`, W / 2, 166, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, 'THE RUN ENDS · THE MIRROR KEEPS WHAT YOU LEARNED', W / 2, 184, { size: 1, color: PAL.steel3, align: 'center' });
+  const a = 0.86 + 0.14 * Math.sin(game.clock * 5);
+  drawText(ctx, 'ENTER  NEW RUN', W / 2, 212, { size: 2, color: PAL.amber4, outline: PAL.ink0, align: 'center', alpha: a });
+  drawText(ctx, 'ESC  TITLE · SPEND MOON AT THE MIRROR', W / 2, 244, { size: 1, color: PAL.steel3, align: 'center' });
+  const tot = (game.progress && game.progress.meta && game.progress.meta.moon) || 0;
+  drawText(ctx, `MOON HELD  ${tot}`, W / 2, 262, { size: 1, color: PAL.amber3, align: 'center' });
 }
 
 // ---------------------------------------------------------------------------
@@ -1544,7 +1669,7 @@ function drawTitle(ctx, game) {
     if (Math.sin(t * 2 + p.ph) > 0.3) ctx.fillRect(Math.round(x) + 1, Math.round(y) + 1, 1, 1);
   }
   // Logo panel: an ink wash with a cut corner and gold rule.
-  ctx.fillStyle = 'rgba(6,9,20,0.72)';
+  ctx.fillStyle = 'rgba(6,9,20,0.88)';
   ctx.fillRect(18, 16, 250, 72);
   ctx.fillRect(268, 16, 10, 8);
   ctx.fillRect(14, 86, 254, 4);
@@ -1554,7 +1679,7 @@ function drawTitle(ctx, game) {
   ctx.fillRect(22, 86, 244, 1);
   // Big logotype with a vermilion drop shadow.
   drawText(ctx, 'KAGAMI', 32, 24, { size: 4, color: PAL.verm2, shadow: PAL.ink0 });
-  drawText(ctx, 'KAGAMI', 31, 23, { size: 4, color: PAL.paper, shadow: null });
+  drawText(ctx, 'KAGAMI', 31, 23, { size: 4, color: PAL.paper, outline: PAL.ink0 });
   // Vermilion hanko seal with a carved mirror mark.
   ctx.fillStyle = PAL.verm2; ctx.fillRect(198, 26, 34, 34);
   ctx.fillStyle = PAL.verm3; ctx.fillRect(198, 26, 34, 2);
@@ -1570,12 +1695,12 @@ function drawTitle(ctx, game) {
   let y = items.length > 2 ? 198 : 214;
   if (hasGeneratedBackground('title')) {
     // Soft ink plate keeps the menu legible over the painted bridge/hair.
-    ctx.fillStyle = 'rgba(6,9,20,0.62)';
-    ctx.fillRect(26, y - 18, 238, items.length * 34 + 20);
+    ctx.fillStyle = 'rgba(6,9,20,0.72)';
+    ctx.fillRect(26, y - 18, 224, items.length * 34 + 20);
     ctx.fillStyle = 'rgba(246,196,83,0.55)';
     ctx.fillRect(26, y - 18, 2, items.length * 34 + 20);
     ctx.fillStyle = 'rgba(122,26,42,0.65)';
-    ctx.fillRect(28, y - 18, 236, 2);
+    ctx.fillRect(28, y - 18, 222, 2);
   }
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
@@ -1588,25 +1713,26 @@ function drawTitle(ctx, game) {
       ctx.fillStyle = PAL.amber3; ctx.fillRect(51, y + 7, 4, 4);
       ctx.fillStyle = PAL.paper; ctx.fillRect(52, y + 6, 2, 2);
     }
-    drawText(ctx, it.label, 64, y, { size: 2, color: on ? PAL.paper : PAL.steel2, shadow: on ? PAL.ink0 : '#070a14' });
+    drawText(ctx, it.label, 64, y, { size: 2, color: on ? PAL.paper : PAL.steel3, shadow: on ? PAL.ink0 : '#070a14' });
     if (on && it.sub) drawText(ctx, it.sub, 64 + textWidth(it.label, 2) + 12, y + 6, { size: 1, color: PAL.amber3, shadow: PAL.ink0 });
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v6.2  ·  FLUID', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.3  ·  RUN', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
+  if (game.overlay === 'mirror') drawMirror(ctx, game);
 }
 
 function drawEnding(ctx, game) {
-  ctx.drawImage(getBackground('sanctumBoss'), 0, 0);
+  ctx.drawImage(getBackground('sanctumBoss'), -48, -27);
   ctx.fillStyle = 'rgba(7,10,20,0.42)';
   ctx.fillRect(0, 0, W, H);
   const t = game.endingT;
   // Keeper at rest on the mirror floor.
-  drawShadow(ctx, 320, 306, 22, 6, 0.35);
+  drawShadow(ctx, 320, 306, 16, 5, 0.4);
   const endIdles = sprites().anim.hina_sakura.idle;
-  drawSprite(ctx, endIdles[Math.floor(game.clock * 5) % endIdles.length], 320, 304, { flip: false });
+  drawSprite(ctx, endIdles[Math.floor(game.clock * 5) % endIdles.length], 320, 304, { flip: false, scale: ACTOR_SCALE.hero });
   for (const p of game.titlePetals) {
     const x = ((p.x + p.vx * t * 0.6 + Math.sin(t * p.sp + p.ph) * 16) % (W + 20) + (W + 20)) % (W + 20) - 10;
     const y = ((p.y + p.vy * t * 0.45) % (H + 20) + (H + 20)) % (H + 20) - 10;
@@ -1633,22 +1759,18 @@ function drawPlay(ctx, game) {
   const sh = game.settings.shake ? game.shake : 0;
   const shakeX = sh > 0.2 ? Math.round(Math.sin(game.clock * 97.3) * sh) : 0;
   const shakeY = sh > 0.2 ? Math.round(Math.cos(game.clock * 83.1) * sh * 0.6) : 0;
-  const zoom = game.settings.reduced ? 0 : (game.zoom || 0);
   const cam = game.cam || { x: 0, y: 0 };
-  // Top-down 3/4 camera: a constant 1.12 crop for a closer Hades-style framing,
-  // plus a damped look-ahead pan toward the keeper and impact zoom punches.
-  const baseZoom = 1.12;
+  // Pixel-perfect 1:1 world: a whole-pixel pan over 736x414 plates (48/27 px
+  // bleed each side), never a fractional zoom. Impact zoom becomes a crisp
+  // whole-pixel camera kick.
+  const camX = Math.round(clamp(cam.x, -22, 22));
+  const camY = Math.round(clamp(cam.y, -8, 8));
+  const kick = game.settings.reduced ? 0 : Math.round((game.zoom || 0) * 90);
 
   ctx.save();
-  ctx.translate(Math.round(W / 2 + shakeX), Math.round(H / 2 + shakeY));
-  ctx.scale(baseZoom + zoom, baseZoom + zoom);
-  ctx.translate(-Math.round(W / 2 + cam.x), -Math.round(H / 2 + cam.y));
+  ctx.translate(shakeX - camX, shakeY - camY - kick);
   const bg = getBackground(game.bgId);
-  ctx.drawImage(bg, 0, 0);
-  // Background-only veil: keeps the painted court present while actors,
-  // telegraphs and VFX drawn on top stay full-bright.
-  ctx.fillStyle = 'rgba(5,8,18,0.06)';
-  ctx.fillRect(-40, -40, W + 80, H + 80);
+  ctx.drawImage(bg, -48, -27);
   const regionId = game.region.id;
   drawAmbient(ctx, regionId, game.clock * 0.6);
 
@@ -1658,18 +1780,29 @@ function drawPlay(ctx, game) {
   drawZones(ctx, game);
   drawRings(ctx, game);
   if (game.boss && game.boss.phase === 1 && game.boss.bossId === 'mirror_thief' && !game.boss.dead) {
-    ctx.fillStyle = 'rgba(8,13,26,0.16)';
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(8,13,26,0.14)';
+    ctx.fillRect(-60, -40, W + 120, H + 80);
   }
 
   // Afterimages under actors
   for (const a of game.afterimages) {
-    const s = sprites().spr[a.spr];
+    let s = sprites().spr[a.spr];
+    if (a.akey) {
+      const setA = sprites().anim[a.form === 'ink' ? 'hina_ink' : 'hina_sakura'];
+      const meta = HINA_ATTACK_ANIM[a.akey];
+      if (setA && meta && setA[meta.key]) {
+        const arrF = setA[meta.key];
+        s = arrF[Math.min(arrF.length - 1, meta.pre + Math.max(0, meta.active - 1))] || s;
+      }
+    }
     if (!s) continue;
     const k = a.t / a.dur;
-    const w = a.soft ? 0.62 : 1;
-    drawSprite(ctx, s, a.x, a.y, { flip: a.flip, alpha: (1 - k) * 0.5 * w, tint: s.cool, tintAlpha: (1 - k) * 0.5 * w });
+    const w = a.soft ? 0.55 : 1;
+    const ga = (1 - k) * (a.soft ? 0.24 : 0.5);
+    drawSprite(ctx, s, a.x, a.y, { flip: a.flip, alpha: ga * w, tint: a.akey ? s.warm : s.cool, tintAlpha: ga * (a.akey ? 0.7 : 1), scale: ACTOR_SCALE.hero });
   }
+
+  drawSlashes(ctx, game, 'under');
 
   // Depth-sorted actors
   const actors = [];
@@ -1686,7 +1819,7 @@ function drawPlay(ctx, game) {
     else drawEnemy(ctx, a.o, game, time);
   }
 
-  drawSlashes(ctx, game);
+  drawSlashes(ctx, game, 'over');
   drawProjectiles(ctx, game);
   drawParticles(ctx, game);
   drawFx(ctx, game, 'over');
@@ -1695,19 +1828,9 @@ function drawPlay(ctx, game) {
   for (const t of game.texts) {
     const k = t.t / t.dur;
     const a = k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1;
-    drawText(ctx, t.text, t.x, t.y, { size: t.size || 1, color: t.color, shadow: PAL.ink0, align: 'center', alpha: a });
+    drawText(ctx, t.text, t.x, t.y, { size: t.size || 1, color: t.color, outline: PAL.ink0, align: 'center', alpha: a });
   }
   ctx.restore();
-
-  // Soft cinematic vignette keeps the eye on the keeper and the hazard tells.
-  if (ctx.createRadialGradient) {
-    const vg = ctx.createRadialGradient(W / 2, H / 2 + 6, 118, W / 2, H / 2 + 6, 378);
-    vg.addColorStop(0, 'rgba(4,6,14,0)');
-    vg.addColorStop(0.62, 'rgba(4,6,14,0.05)');
-    vg.addColorStop(1, 'rgba(4,6,14,0.42)');
-    ctx.fillStyle = vg;
-    ctx.fillRect(0, 0, W, H);
-  }
 
   // Soft screen flash (warm, capped).
   if (game.flash > 0.01) {
@@ -1735,6 +1858,7 @@ function drawPlay(ctx, game) {
   if (game.scene === 'draft') drawDraft(ctx, game);
   if (game.overlay === 'pause') drawPause(ctx, game);
   if (game.overlay === 'settings') drawSettings(ctx, game);
+  if (game.overlay === 'mirror') drawMirror(ctx, game);
   if (game.overlay === 'dead') drawDead(ctx, game);
 }
 
@@ -1745,7 +1869,7 @@ export function drawFrame(ctx, game) {
   if (game.scene === 'ending') { drawEnding(ctx, game); return; }
   if (game.scene === 'dialogue' && game.dialogue && game.dialogue.id === 'cold_open') {
     // Cold open plays over the first court before the world exists.
-    ctx.drawImage(getBackground('shrine'), 0, 0);
+    ctx.drawImage(getBackground('shrine'), -48, -27);
     drawAmbient(ctx, 'shrine', game.clock * 0.6);
     ctx.fillStyle = 'rgba(7,10,20,0.35)';
     ctx.fillRect(0, 0, W, H);

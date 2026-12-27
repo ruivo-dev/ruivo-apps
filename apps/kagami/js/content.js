@@ -14,19 +14,19 @@ export const REGIONS = [
     arenaTitle: 'COURT OF BELLS',
     waves: [
       [
-        { k: 'chochin', x: 108, y: 217 },
-        { k: 'sumi', x: 204, y: 288 },
-        { k: 'sumi', x: 465, y: 296 },
-        { k: 'chochin', x: 538, y: 209 },
-        { k: 'chochin', x: 316, y: 195 },
+        { k: 'chochin', x: 100, y: 211 },
+        { k: 'sumi', x: 199, y: 301 },
+        { k: 'sumi', x: 471, y: 312 },
+        { k: 'chochin', x: 547, y: 200 },
+        { k: 'chochin', x: 316, y: 182 },
       ],
       [
-        { k: 'kasa', x: 124, y: 266 },
-        { k: 'chochin', x: 528, y: 225 },
-        { k: 'chochin', x: 432, y: 190 },
-        { k: 'sumi', x: 222, y: 195 },
-        { k: 'sumi', x: 516, y: 312 },
-        { k: 'sumi', x: 351, y: 318 },
+        { k: 'kasa', x: 116, y: 273 },
+        { k: 'chochin', x: 536, y: 221 },
+        { k: 'chochin', x: 436, y: 180 },
+        { k: 'sumi', x: 218, y: 182 },
+        { k: 'sumi', x: 524, y: 326 },
+        { k: 'sumi', x: 352, y: 326 },
       ],
     ],
     boss: 'bell_widow',
@@ -44,20 +44,20 @@ export const REGIONS = [
     arenaTitle: 'SWAYING GROVE',
     waves: [
       [
-        { k: 'koi', x: 300, y: 193 },
-        { k: 'koi', x: 206, y: 212 },
-        { k: 'kasa', x: 120, y: 261 },
-        { k: 'kasa', x: 524, y: 242 },
-        { k: 'sumi', x: 187, y: 307 },
-        { k: 'sumi', x: 473, y: 310 },
+        { k: 'koi', x: 299, y: 180 },
+        { k: 'koi', x: 201, y: 204 },
+        { k: 'kasa', x: 112, y: 267 },
+        { k: 'kasa', x: 532, y: 243 },
+        { k: 'sumi', x: 182, y: 326 },
+        { k: 'sumi', x: 479, y: 326 },
       ],
       [
-        { k: 'sumi', x: 175, y: 302 },
-        { k: 'sumi', x: 471, y: 310 },
-        { k: 'sumi', x: 548, y: 253 },
-        { k: 'koi', x: 330, y: 193 },
-        { k: 'chochin', x: 106, y: 206 },
-        { k: 'oni', x: 495, y: 282 },
+        { k: 'sumi', x: 169, y: 319 },
+        { k: 'sumi', x: 477, y: 326 },
+        { k: 'sumi', x: 556, y: 257 },
+        { k: 'koi', x: 330, y: 180 },
+        { k: 'chochin', x: 97, y: 196 },
+        { k: 'oni', x: 502, y: 294 },
       ],
     ],
     boss: 'ink_crane',
@@ -75,20 +75,19 @@ export const REGIONS = [
     arenaTitle: 'FOLDED HALL',
     waves: [
       [
-        { k: 'koi', x: 183, y: 209 },
-        { k: 'koi', x: 463, y: 201 },
-        { k: 'kasa', x: 134, y: 272 },
-        { k: 'kasa', x: 518, y: 269 },
-        { k: 'sumi', x: 245, y: 304 },
-        { k: 'sumi', x: 406, y: 304 },
+        { k: 'koi', x: 178, y: 200 },
+        { k: 'koi', x: 469, y: 190 },
+        { k: 'kasa', x: 127, y: 281 },
+        { k: 'oni', x: 504, y: 284 },
+        { k: 'sumi', x: 242, y: 322 },
+        { k: 'sumi', x: 409, y: 322 },
       ],
       [
-        { k: 'oni', x: 497, y: 274 },
-        { k: 'oni', x: 145, y: 280 },
-        { k: 'chochin', x: 326, y: 198 },
-        { k: 'chochin', x: 548, y: 225 },
-        { k: 'kasa', x: 242, y: 239 },
-        { k: 'koi', x: 391, y: 206 },
+        { k: 'oni', x: 138, y: 291 },
+        { k: 'chochin', x: 326, y: 186 },
+        { k: 'chochin', x: 556, y: 221 },
+        { k: 'kasa', x: 239, y: 239 },
+        { k: 'koi', x: 394, y: 196 },
       ],
     ],
     boss: 'mirror_thief',
@@ -111,27 +110,27 @@ export function stageInfo(index) {
 
 export const ENEMIES = {
   sumi: {
-    name: 'Ink Rat', spr: 'sumi', hp: 2, r: 14, speed: 124, poise: 1, shadow: 15,
+    name: 'Ink Rat', spr: 'sumi', hp: 20, r: 11, speed: 124, poise: 2, shadow: 12,
     melee: true, weight: 0.7,
     atk: { type: 'melee', windup: 0.4, strike: 0.12, recover: 0.44, range: 70, arc: 0.9, dmg: 1, kb: 150, lunge: 90, cd: [0.7, 1.2] },
   },
   chochin: {
-    name: 'Lantern Imp', spr: 'chochin', open: 'chochin_open', hp: 2, r: 15, speed: 62, poise: 1, shadow: 14,
+    name: 'Lantern Imp', spr: 'chochin', open: 'chochin_open', hp: 18, r: 12, speed: 62, poise: 1, shadow: 12,
     ranged: true, weight: 0.9, standoff: [110, 220],
     atk: { type: 'proj', windup: 0.62, recover: 0.55, count: 1, spread: 0, proj: { kind: 'ember', speed: 205, r: 8, dmg: 1 }, cd: [1.4, 2.0] },
   },
   kasa: {
-    name: 'Umbrella Yokai', spr: 'kasa', open: 'kasa_open', hp: 4, r: 18, speed: 64, poise: 2, shadow: 20,
+    name: 'Umbrella Yokai', spr: 'kasa', open: 'kasa_open', hp: 46, r: 15, speed: 64, poise: 3, shadow: 16,
     melee: true, weight: 1.3, shield: true,
     atk: { type: 'charge', windup: 0.64, strike: 0.2, recover: 0.68, range: 156, width: 36, dmg: 1, kb: 190, cd: [1.2, 1.7] },
   },
   koi: {
-    name: 'Koi Spirit', spr: 'koi', hp: 3, r: 15, speed: 56, poise: 1, shadow: 14,
+    name: 'Koi Spirit', spr: 'koi', hp: 26, r: 12, speed: 56, poise: 2, shadow: 12,
     ranged: true, weight: 0.9, fly: 10, standoff: [130, 236],
     atk: { type: 'proj', windup: 0.66, recover: 0.55, count: 3, spread: 0.3, proj: { kind: 'ink', speed: 180, r: 7, dmg: 1 }, cd: [1.6, 2.2] },
   },
   oni: {
-    name: 'Oni Brute', spr: 'oni', hp: 8, r: 26, speed: 44, poise: 3, shadow: 30,
+    name: 'Oni Brute', spr: 'oni', hp: 118, r: 20, speed: 44, poise: 5, shadow: 24,
     melee: true, weight: 2.2, heavy: true,
     atk: { type: 'slam', windup: 0.84, strike: 0.14, recover: 0.92, radius: 64, dmg: 2, kb: 260, cd: [1.5, 2.0] },
   },
@@ -140,15 +139,15 @@ export const ENEMIES = {
 export const BOSSES = {
   bell_widow: {
     name: 'THE BELL WIDOW', sub: 'KEEPER OF THE HOLLOW TOLL',
-    spr: 'bell_widow', rage: 'bell_widow_rage', hp: 540, r: 28, shadow: 36, fly: 0, scale: 1,
+    spr: 'bell_widow', rage: 'bell_widow_rage', hp: 540, r: 23, shadow: 30, fly: 0, scale: 1,
   },
   ink_crane: {
     name: 'THE INK CRANE', sub: 'A STROKE THAT NEVER LANDED',
-    spr: 'ink_crane', rage: 'ink_crane_rage', hp: 640, r: 28, shadow: 42, fly: 16, scale: 1,
+    spr: 'ink_crane', rage: 'ink_crane_rage', hp: 640, r: 23, shadow: 34, fly: 16, scale: 1,
   },
   mirror_thief: {
     name: 'THE MIRROR THIEF', sub: 'SHE LEARNED THIS FROM YOU',
-    spr: 'thief_idle', rage: 'thief_idle', atkSpr: 'thief_attack', hp: 780, r: 22, shadow: 26, fly: 0, scale: 1.12,
+    spr: 'thief_idle', rage: 'thief_idle', atkSpr: 'thief_attack', hp: 780, r: 18, shadow: 22, fly: 0, scale: 1,
   },
 };
 
@@ -204,7 +203,7 @@ export const SKILLS = {
   },
   'wind-step': {
     id: 'wind-step', name: 'Wind Step', kind: 'passive', tag: 'JADE', color: '#7fe0b8', icon: 'wind-step',
-    desc: 'One extra dash charge; faster recharge.', fx: 'wind',
+    desc: 'One extra dash charge, faster recharge.', fx: 'wind',
   },
 };
 
@@ -244,4 +243,14 @@ export const STYLE_RANKS = [
   { min: 180, name: 'B', word: 'BRUTAL', color: '#7fe0b8' },
   { min: 360, name: 'A', word: 'ARTFUL', color: '#f6c453' },
   { min: 600, name: 'S', word: 'SAKURA', color: '#ffe3ea' },
+];
+
+
+// ---------------------------------------------------------------------------
+// 6.3 Mirror of Night: meta upgrades bought with Moon between runs.
+// ---------------------------------------------------------------------------
+export const MIRROR_UPGRADES = [
+  { id: 'vit', name: 'PETAL VITALITY', desc: '+1 max petal per rank', max: 4, costs: [40, 80, 120, 160] },
+  { id: 'parry', name: 'MIRROR EYE', desc: '+0.02s parry window per rank', max: 2, costs: [50, 90] },
+  { id: 'hand', name: 'OPENING HAND', desc: 'Start each run with a random active skill', max: 1, costs: [90] },
 ];

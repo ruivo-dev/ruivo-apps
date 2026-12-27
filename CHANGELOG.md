@@ -3,6 +3,67 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.3.0 — Hunt (2026-12-27)
+
+- **Run stakes + Mirror of Night**: HP now carries chamber to chamber
+  (`progress.hp`; arena clear +1, boss +2); death ends the run, banks
+  `12 + 4×stage` Moon Shards (max 32), resets stage/skills/lv/hp and saves a
+  fresh run; clearing the game awards **+80 Moon** and `clears`. Drafts persist
+  (`progress.pendingDraft`) so reloading mid-draft resumes the same 3 cards;
+  pause Restart Fight keeps actual current HP (no free heal). New title
+  **MIRROR** overlay (`MIRROR_UPGRADES`): Petal Vitality (+1 max petal, 4
+  ranks 40/80/120/160), Mirror Eye (+0.02 s parry window, 50/90 — mirrored in
+  the parry crescent/frames), Opening Hand (fresh run starts with a seeded
+  random active skill, 90). Meta persists across New Game and reloads; old v4
+  saves normalize with default meta.
+- **Crisp 1:1 stage + smaller cast + more space**: removed the 1.12
+  fractional zoom and fractional depthScale; world is pixel-exact 1:1 over
+  **736×414** plates (pan/kick are whole pixels). New scale ladder — hero
+  ~64 px, Sumi 1.12, Chochin .82, Kasa .72, Koi .95, Oni .66, Bell Widow .84
+  (~140 px), Ink Crane .80, Mirror Thief .76 — with collision radii sized to
+  the art, a larger `FLOOR` (52..588 × 168..336, +20% area) and remapped wave
+  spawns (Sanctum W2 split so the two Oni arrive in separate waves). Scaled
+  actor sprites are down-baked once (high-quality resample cache) and drawn
+  1:1 to end nearest-neighbour row dropout. Plates regraded + de-speckled at
+  736×414: brighter stage colour than 6.1, quieter glints than first 6.3 (QA
+  band mean 36–70 / std 12–46 / detail 2.5–8.2).
+- **Presentation**: crisp scanline shadows (no AA ellipse), no gradient
+  vignette, outlined floating text; HUD lacquer plates with compact labels,
+  dynamic petal spacing/width (fits 12 petals clear of the boss plate),
+  framed boss bar with 25% ticks + per-boss transition names; draft cards
+  with exact 2× icon medallion, auto-fit names, chevron cursor; brighter
+  title menu rows + outlined logo; dead screen summary card with Moon total
+  and ESC hint.
+- **Combat balance & honesty**: mobs are multi-hit and scale with
+  `region.hpMul` (Sumi 20/2, Chochin 18/1, Koi 26/2, Kasa 46/3, Oni 118/5);
+  dash back to 1 base charge (+Wind Step), recharge .46 s; flip loses
+  i-frames and dodge rewards; enemies/bosses take turns (ranged cap 1
+  windup); projectile telegraph origins now equal the spawn point, widths
+  equal `2*(r+14)`, projectiles draw at collision y (no -8 visual offset),
+  RETURN STROKE flies at a fixed 230 px/s; arc slack .22→.06 rad, Kasa charge
+  lane 64 px; Mirror Thief stance duration matches its tell and counters via
+  `damagePlayer`; boss AI waits out the intro banner, phase transitions clear
+  telegraphs/rings/projectiles/zones, BELL ECHO re-aims at the keeper's
+  current spot, `boss_p2` track; raised audio tell volumes, 118→88 Hz
+  heartbeat, separate `playerdie` cue, clear chime; `;` glyph + Wind Step
+  comma fix; draft no longer offers level-3 cards when thin.
+- **Authored hero attack art**: new generated cutouts `hero-sweep`,
+  `hero-slam`, `hero-cleave`, `hero-lunge` (Bing green-screen → existing
+  hero_process pipeline) wired into light3 / heavy / cleave / dash-attack
+  and their smear frames; active-swing afterimages resolve the actual attack
+  frame, only spawn when the lunge displaced the keeper, and use a lower
+  alpha; cleave VFX is a full-circle vermilion/gold crescent under actors
+  plus a quiet ground ring.
+- **QA 71/71**, 0 console errors (new contracts: draft reload resume, Opening
+  Hand, Mirror Eye 0.20 s parry, glyph coverage, ranged turn-taking,
+  projectile telegraph origin, pause-restart HP, clear-vs-death Moon, plus
+  all 6.3 contracts: 736×414 plates, multi-hit mobs + hpMul + 1-charge dash,
+  authored hero cutouts, HP carry 5→6, death banking + run reset, ending
+  meta + Mirror purchase, Crane velocity-matched lanes). Docs
+  `redesign-6.3.md`, architecture, combat standard, backlog KG-070; title
+  footer `v6.3 · RUN`; author/rebuild of before/after arenas sheet, features
+  sheet and 60 fps reel in `qa-shots/`.
+
 ## KAGAMI 6.2.0 — Fluid (2026-12-27)
 
 - **Input & movement feel**: isotropic top-down movement (vertical speed no

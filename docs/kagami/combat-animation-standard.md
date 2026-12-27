@@ -210,3 +210,31 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - **QA**: 61/61 including 5 new fluid contracts (instant heavy, hold-upgrade
   pre-active, 2-tick dash cancel, moving soft-aim hit, cast cancel timing,
   no kill slow-mo) and updated impact thresholds.
+
+## 6.3 Hunt pass
+
+- **Rule 23 — authored attack drawings, not slash-for-everything.** light1
+  uses `hero-slash`, light2 `hero-rise`, light3 `hero-sweep`, heavy
+  `hero-slam`, cleave `hero-cleave`, dash-attack `hero-lunge`; every contact
+  frame lands on its own drawing with its own smear and actual-frame
+  afterimages. QA loads the four new 224×144 cutouts.
+- **Rule 24 — crisp 1:1 grid.** No fractional world scale or fractional
+  depth scale; camera pan/kick are whole pixels over 736×414 plates; shadows
+  are scanline pixel ellipses; floating combat text is ink-outlined.
+- **Rule 25 — one dodge tool.** Dash has 1 base charge (Wind Step +1) with
+  0.01–0.14 s i-frames; flip is a form-swap AoE with no i-frames.
+- **Rule 26 — honest tells to the pixel.** Projectile lanes use the exact
+  projectile velocity direction, widths equal `2*(r+14)`, arcs only +.06 rad
+  slack, Kasa lane 64 px, Mirror Thief stance ends with its 0.62 s tell and
+  routes through `damagePlayer`.
+- **Rule 27 — run stakes.** HP carries between chambers; death banks Moon
+  shards and resets the run; Mirror of Night ranks persist and change max
+  petals / parry window / opening skill.
+- **Rule 28 — keep tells and sprites where the hitbox is.** Projectile
+  telegraph origin == spawn point; sprite draws at collision y; lane width =
+  `2*(r+14)`; RETURN STROKE speed 230 px/s; cleave VFX covers the full hit
+  circle; afterimage ghosts only when the lunge moves the keeper; scaled
+  sprites are pre-baked once and drawn 1:1.
+- QA 71/71 (HP carry 5→6, death reset + Moon bank 12+4*stage / clear 80,
+  Mirror purchase → maxHp 9, multi-hit enemy scaling, draft reload resume,
+  Mirror Eye parry at 0.20 s, ranged turn-taking, telegraph-origin alignment).

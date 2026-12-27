@@ -311,3 +311,48 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 - **Impact tuning**: hitstop light .042 / heavy .082 / crit .105; killEnemy
   sets hitstop .06 and no slow-mo; parry .09 hitstop, .18 slow-mo. Camera
   follow `damp(10, step)`.
+
+## 6.3 Hunt layer (run, clarity, authored attacks)
+
+- **Save/run model**: progress adds `hp`, `meta {moon,vit,parry,hand}`,
+  `clears`, `pendingDraft`. `maxHpOf = min(12, 8 + meta.vit)`.
+  `startStage` applies `progress.hp` + maxHp, clears `pendingDraft`, and
+  saves; clearing persists healed `hp`. `pickDraft` clears `pendingDraft`
+  and advances atomically. `openDraft` saves `{stage, choices}` and
+  `resumeDraft(s)` (called from `loadGame` when a draft was pending) restores
+  the draft scene directly. `hasActiveRun` recognizes `pendingDraft`/`hp`.
+  `killPlayer` banks `12+4*stage` Moon, resets stage/skills/lv/hp/pendingDraft
+  and saves; dead confirm calls `retryRun()` (resets `game.time`); pause
+  `retryStage` carries actual current HP. `showEnding` banks +80 Moon, keeps
+  meta, resets run. `newGame` preserves meta. `MIRROR_UPGRADES` buys ranks via
+  `overlay==='mirror'`; purchases write save and rebuild title items. Opening
+  Hand picks a seeded-random active on fresh stage 1.
+- **Pixel-exact stage**: `drawPlay` translates by whole pixels
+  `(shakeX - camX, shakeY - camY - kick)` with `camX ∈ ±22`, `camY ∈ ±8`,
+  `kick = round(zoom*90)`; backgrounds are 736×414 drawn at (-48,-27); no
+  ctx.scale, no depthScale, no radial vignette. `ACTOR_SCALE` (hero .62, sumi
+  1.12, chochin .82, kasa .72, koi .95, oni .66) / `BOSS_SCALE` (widow .84,
+  crane .80, thief .76) feed `drawSprite`, which down-bakes scaled sprites
+  once through a WeakMap cache (`scaledEntry`, high-quality smoothing) and
+  draws them 1:1 with mirrored flip. Shadows use `fillEllipseCrisp`.
+- **Hero strips**: `HERO_ART` adds cleave/slam/sweep/lunge; `buildGeneratedHeroSet`
+  uses `sweepP` for light3, `slamP` for heavy, `cleaveP` for cleave, `lungeP`
+  for dash attack, each with `heroSmear` from the same pose. Attack
+  afterimages store `akey/form` (render resolves the active attack frame);
+  they only spawn when `def.lunge >= 60` and the keeper displaced ≥3 px.
+  `drawSlashes(ctx, game, 'under'|'over')` splits attack arcs from hit
+  stars/line slashes; cleave draws a full-TAU vermilion/gold crescent with a
+  quiet inner ring.
+- **Balance/honesty**: `spawnEnemy` scales HP by `region.hpMul`;
+  `enemyToken` uses `Boolean(def.melee)` → 2 melee or 1 ranged windup;
+  `dashMax = 1 + wind-step`, `DASH_RECHARGE .46`; `damagePlayer` i-frames only
+  on dash; `updateBoss` gates `busy` on `stageIntro > .6`; transitions clear
+  tells/rings/projectiles/zones and `setTrack('boss_p2')`; projectile
+  telegraphs and spawns share the same `(sx,sy)` origin, direction from
+  `(vx,vy)`, width `2*(r+14)`; projectiles draw at collision y; RETURN
+  STROKE uses fixed 230 px/s; arc slack .06; stance .62 s + `damagePlayer`;
+  parry high bound `PARRY_WIN[1] + .02*meta.parry` mirrored in render.
+- **Audio**: `core.js` adds `boss_p2` track, `tell_*` / `bosstell_*` cues
+  (mapped in `BOSS_TELL_SFX`), `heartbeat` (118→88 Hz), `playerdie`;
+  `Audio.lastSfx` recorded for QA; clear chime always plays.
+- **QA**: 71 checks (see redesign-6.3.md).

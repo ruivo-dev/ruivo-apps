@@ -231,6 +231,7 @@ const G = {
   '.': ['.....', '.....', '.....', '.....', '.....', '.....', '..#..'],
   ',': ['.....', '.....', '.....', '.....', '.....', '..#..', '.#...'],
   ':': ['.....', '..#..', '.....', '.....', '.....', '..#..', '.....'],
+  ';': ['.....', '..#..', '.....', '.....', '.....', '..#..', '.#...'],
   '!': ['..#..', '..#..', '..#..', '..#..', '..#..', '.....', '..#..'],
   '?': ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'],
   '-': ['.....', '.....', '.....', '#####', '.....', '.....', '.....'],
@@ -255,6 +256,7 @@ const G = {
   '→': ['.....', '..#..', '...#.', '#####', '...#.', '..#..', '.....'],
   '×': ['.....', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '.....'],
 };
+export function hasGlyph(ch) { return Object.prototype.hasOwnProperty.call(G, ch); }
 
 export function textWidth(str, size = 1) {
   return str.length ? (str.length * 6 - 1) * size : 0;
@@ -328,6 +330,7 @@ export class Audio {
       bamboo: { step: 0.22, root: 65, melody: [0, -1, 2, 5, -1, 7, -1, 5, 10, -1, 7, 5, -1, 2, -1, 0], bass: [0, -1, -1, -1, 5, -1, -1, -1, 0, -1, -1, -1, 7, -1, -1, -1], drum: 0 },
       sanctum: { step: 0.21, root: 64, melody: [0, 7, 3, 10, 12, 10, 7, 3, 5, 12, 7, 14, 15, 12, 10, 7], bass: [0, -1, -1, -1, -1, -1, 7, -1, 5, -1, -1, -1, -1, -1, 3, -1], drum: 1 },
       boss: { step: 0.155, root: 57, melody: [0, 3, 2, 7, 3, 10, 0, 3, 7, 3, 12, 10, 7, 5, 3, 2, 0, 3, 2, 7, 10, 12, 10, 7, 5, 3, 2, 0, 3, 5, 7, 10], bass: [0, -1, 0, -1, -1, -1, 5, -1, 0, -1, 0, -1, -1, -1, 7, -1], drum: 2 },
+      boss_p2: { step: 0.132, root: 56, melody: [0, 3, 2, 7, 3, 10, 0, 3, 7, 3, 12, 15, 12, 10, 7, 3, 0, 3, 2, 7, 10, 12, 15, 12, 10, 7, 5, 3, 2, 0, 3, 7], bass: [0, -1, 0, -1, -1, -1, 5, -1, 0, -1, 0, -1, -1, -1, 7, -1], drum: 2 },
       ending: { step: 0.3, root: 62, melody: [0, -1, 7, -1, 10, -1, 12, -1, 10, -1, 7, -1, 5, -1, 3, -1], bass: [0, -1, -1, -1, -1, -1, -1, -1, 5, -1, -1, -1, -1, -1, -1, -1], drum: 0 },
     };
   }
@@ -392,6 +395,7 @@ export class Audio {
   }
 
   sfx(name) {
+    this.lastSfx = name;
     if (!this.ctx || !this.enabled) return;
     switch (name) {
       case 'swing': this.noise({ dur: 0.08, vol: 0.16, freq: 1500, sweepTo: 600, q: 1.2 }); this.tone({ freq: 520, to: 260, dur: 0.08, type: 'triangle', vol: 0.07 }); break;
@@ -405,18 +409,37 @@ export class Audio {
       case 'parry': this.tone({ freq: 1320, dur: 0.28, type: 'triangle', vol: 0.2 }); this.tone({ freq: 1980, dur: 0.22, type: 'sine', vol: 0.12 }); this.tone({ freq: 2640, dur: 0.14, type: 'sine', vol: 0.07 }); this.noise({ dur: 0.06, vol: 0.12, freq: 5000, q: 2 }); break;
       case 'hurt': this.tone({ freq: 200, to: 80, dur: 0.2, type: 'sawtooth', vol: 0.16 }); this.noise({ dur: 0.1, vol: 0.16, freq: 500, q: 0.5 }); break;
       case 'die': this.noise({ dur: 0.3, vol: 0.18, freq: 1400, sweepTo: 180, q: 0.6 }); this.tone({ freq: 320, to: 50, dur: 0.32, type: 'sawtooth', vol: 0.12 }); break;
+      case 'playerdie': this.tone({ freq: 392, to: 98, dur: 0.55, type: 'triangle', vol: 0.2 }); this.tone({ freq: 196, to: 55, dur: 0.7, type: 'sine', vol: 0.14, when: 0.06 }); this.noise({ dur: 0.4, vol: 0.12, freq: 900, sweepTo: 160, q: 0.7 }); break;
       case 'cast': this.tone({ freq: 523, to: 784, dur: 0.16, type: 'triangle', vol: 0.12 }); this.tone({ freq: 784, to: 1046, dur: 0.16, type: 'sine', vol: 0.08, when: 0.06 }); break;
       case 'bell': this.tone({ freq: 660, dur: 0.5, type: 'sine', vol: 0.16 }); this.tone({ freq: 990, dur: 0.4, type: 'triangle', vol: 0.08 }); this.tone({ freq: 1310, dur: 0.25, type: 'sine', vol: 0.04 }); break;
       case 'pick': this.tone({ freq: 660, dur: 0.1, type: 'triangle', vol: 0.14 }); this.tone({ freq: 990, dur: 0.18, type: 'triangle', vol: 0.14, when: 0.07 }); break;
       case 'ui': this.tone({ freq: 440, dur: 0.04, type: 'square', vol: 0.06 }); break;
       case 'confirm': this.tone({ freq: 660, dur: 0.06, type: 'square', vol: 0.08 }); this.tone({ freq: 880, dur: 0.1, type: 'square', vol: 0.08, when: 0.05 }); break;
       case 'deny': this.tone({ freq: 180, to: 120, dur: 0.12, type: 'square', vol: 0.08 }); break;
-      case 'warn': this.tone({ freq: 880, dur: 0.05, type: 'square', vol: 0.05 }); break;
+      case 'warn': this.tone({ freq: 880, dur: 0.06, type: 'square', vol: 0.09 }); break;
       case 'phase': this.tone({ freq: 110, to: 40, dur: 0.7, type: 'sawtooth', vol: 0.2 }); this.noise({ dur: 0.5, vol: 0.2, freq: 600, sweepTo: 120, q: 0.7 }); this.tone({ freq: 440, to: 220, dur: 0.5, type: 'triangle', vol: 0.1 }); break;
       case 'roar': this.tone({ freq: 80, to: 36, dur: 0.6, type: 'sawtooth', vol: 0.22 }); this.noise({ dur: 0.5, vol: 0.2, freq: 350, q: 0.6 }); break;
       case 'skill': this.tone({ freq: 392, to: 659, dur: 0.18, type: 'triangle', vol: 0.13 }); this.tone({ freq: 659, to: 988, dur: 0.2, type: 'sine', vol: 0.09, when: 0.08 }); break;
       case 'heal': this.tone({ freq: 784, to: 1175, dur: 0.22, type: 'sine', vol: 0.12 }); break;
       case 'gate': this.noise({ dur: 0.4, vol: 0.14, freq: 300, sweepTo: 1400, q: 0.8 }); this.tone({ freq: 196, to: 392, dur: 0.35, type: 'triangle', vol: 0.09 }); break;
+      case 'heartbeat': this.tone({ freq: 118, to: 88, dur: 0.11, type: 'sine', vol: 0.2 }); this.tone({ freq: 104, to: 76, dur: 0.13, type: 'triangle', vol: 0.13, when: 0.17 }); this.noise({ dur: 0.05, vol: 0.04, freq: 180, q: 0.7, when: 0.17 }); break;
+      case 'tell_melee': this.tone({ freq: 760, to: 520, dur: 0.09, type: 'square', vol: 0.1 }); break;
+      case 'tell_proj': this.tone({ freq: 540, to: 900, dur: 0.11, type: 'triangle', vol: 0.11 }); break;
+      case 'tell_slam': this.tone({ freq: 130, to: 72, dur: 0.2, type: 'sawtooth', vol: 0.14 }); this.noise({ dur: 0.12, vol: 0.08, freq: 320, q: 0.8 }); break;
+      case 'tell_charge': this.noise({ dur: 0.18, vol: 0.1, freq: 320, sweepTo: 1300, q: 1.2 }); this.tone({ freq: 150, to: 230, dur: 0.14, type: 'square', vol: 0.08 }); break;
+      case 'bosstell_swing': this.noise({ dur: 0.1, vol: 0.109, freq: 1200, sweepTo: 400, q: 1.1 }); this.tone({ freq: 330, to: 240, dur: 0.1, type: 'triangle', vol: 0.093 }); break;
+      case 'bosstell_toll': this.tone({ freq: 440, dur: 0.3, type: 'sine', vol: 0.171 }); this.tone({ freq: 660, dur: 0.22, type: 'triangle', vol: 0.093, when: 0.03 }); break;
+      case 'bosstell_toss': this.noise({ dur: 0.12, vol: 0.109, freq: 700, sweepTo: 200, q: 0.8 }); this.tone({ freq: 280, to: 180, dur: 0.12, type: 'triangle', vol: 0.093 }); break;
+      case 'bosstell_charge': this.noise({ dur: 0.22, vol: 0.124, freq: 240, sweepTo: 1700, q: 1.3 }); this.tone({ freq: 110, to: 220, dur: 0.2, type: 'sawtooth', vol: 0.109 }); break;
+      case 'bosstell_sweep': this.noise({ dur: 0.22, vol: 0.124, freq: 420, sweepTo: 1800, q: 1.3 }); this.tone({ freq: 300, to: 520, dur: 0.18, type: 'triangle', vol: 0.093 }); break;
+      case 'bosstell_dive': this.tone({ freq: 580, to: 160, dur: 0.28, type: 'sawtooth', vol: 0.124 }); this.noise({ dur: 0.2, vol: 0.109, freq: 1400, sweepTo: 300, q: 0.8 }); break;
+      case 'bosstell_feathers': this.noise({ dur: 0.12, vol: 0.093, freq: 2200, sweepTo: 900, q: 2 }); this.tone({ freq: 880, to: 660, dur: 0.1, type: 'triangle', vol: 0.078 }); break;
+      case 'bosstell_storm': this.tone({ freq: 220, to: 110, dur: 0.3, type: 'sawtooth', vol: 0.124 }); this.noise({ dur: 0.25, vol: 0.109, freq: 800, sweepTo: 240, q: 0.8, when: 0.05 }); break;
+      case 'bosstell_stance': this.tone({ freq: 660, dur: 0.18, type: 'triangle', vol: 0.124 }); this.tone({ freq: 990, dur: 0.2, type: 'sine', vol: 0.078, when: 0.05 }); break;
+      case 'bosstell_dash': this.noise({ dur: 0.12, vol: 0.124, freq: 600, sweepTo: 2200, q: 1.5 }); break;
+      case 'bosstell_burst': this.tone({ freq: 520, to: 1040, dur: 0.14, type: 'triangle', vol: 0.109 }); break;
+      case 'bosstell_rain': this.noise({ dur: 0.18, vol: 0.093, freq: 3200, q: 2, sweepTo: 1500 }); this.tone({ freq: 740, to: 560, dur: 0.14, type: 'sine', vol: 0.078 }); break;
+      case 'bosstell_twin': this.noise({ dur: 0.12, vol: 0.124, freq: 1600, sweepTo: 500, q: 1.4 }); this.tone({ freq: 420, to: 300, dur: 0.1, type: 'square', vol: 0.078 }); break;
       default: break;
     }
   }

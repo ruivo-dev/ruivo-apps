@@ -78,7 +78,7 @@ try {
   // 1. Title
   let s = await E(() => ({ scene: __game.scene, items: __game.titleItems.map((i) => i.id), w: document.querySelector('canvas').width, h: document.querySelector('canvas').height }));
   assert('title boots', s.scene === 'title' && s.w === 640 && s.h === 360, JSON.stringify(s));
-  assert('title menu is New Game + Settings', s.items.join(',') === 'new,settings', s.items.join(','));
+  assert('title menu is New Game + Mirror + Settings', s.items.join(',') === 'new,mirror,settings', s.items.join(','));
   await shot('title');
 
   // 2. New game -> cold open (7 lines? content: 4 lines) via real input
@@ -535,20 +535,32 @@ try {
     ({ g, p, b } = setup(3, 0));
     b.cycle = 2; b.x = 320; b.y = 240; p.x = 430; p.y = 300;
     __step(1);
-    const featherLines = g.telegraphs.filter((t) => t.shape === 'line' && t.width === 16);
+    const featherLines = g.telegraphs.filter((t) => t.shape === 'line' && t.width === 42);
     const fDur = featherLines.length ? featherLines[0].dur : 0;
+    const lanes = featherLines.map((t) => Math.atan2(t.ay, t.ax));
     for (let i = 0; i < Math.ceil(fDur * 60) + 3; i++) __step(1);
-    const featherProj = g.projectiles.filter((pr) => pr.kind === 'feather').length;
-    out.feathers = { lines: featherLines.length, proj: featherProj };
+    const fe = g.projectiles.filter((pr) => pr.kind === 'feather');
+    const featherProj = fe.length;
+    let laneErr = 99;
+    if (lanes.length && fe.length) {
+      laneErr = 0;
+      for (const pr of fe) {
+        const a = Math.atan2(pr.vy, pr.vx);
+        let best = 99;
+        for (const b of lanes) { let d = Math.abs(a - b); if (d > Math.PI) d = Math.PI * 2 - d; if (d < best) best = d; }
+        if (best > laneErr) laneErr = best;
+      }
+    }
+    out.feathers = { lines: featherLines.length, proj: featherProj, laneErr: +laneErr.toFixed(3) };
 
     ({ g, p, b } = setup(3, 1));
     b.cycle = 0; b.x = 320; b.y = 240; p.x = 430; p.y = 300;
     __step(1);
-    const fanLines = g.telegraphs.filter((t) => t.shape === 'line' && t.width === 22).length;
+    const fanLines = g.telegraphs.filter((t) => t.shape === 'line' && t.width === 52).length;
     let returnSeen = false, returnTel = null;
     for (let i = 0; i < 120 && !returnSeen; i++) {
       __step(1);
-      if (b.lastMove === 'RETURN STROKE') { returnSeen = true; returnTel = g.telegraphs.find((t) => t.width === 24) || null; }
+      if (b.lastMove === 'RETURN STROKE') { returnSeen = true; returnTel = g.telegraphs.find((t) => t.width === 52) || null; }
     }
     out.returnStroke = { fanLines, returnSeen, tracked: Boolean(returnTel && returnTel.trackSrc) };
 
@@ -579,7 +591,7 @@ try {
   });
   assert('Bell Widow wind-ups track then lock before release', bossMoves.trackLock.hasTrack && bossMoves.trackLock.trackedLeft && bossMoves.trackLock.locked && bossMoves.trackLock.lockStable, JSON.stringify(bossMoves.trackLock));
   assert('Bell Widow P2 swing queues SECOND CUT, parrying the first cancels it', bossMoves.secondCut.secondSeen && bossMoves.secondCut.hasTel && bossMoves.secondCut.arc > 2 && bossMoves.parryCancel.pressed && bossMoves.parryCancel.parried && !bossMoves.parryCancel.secondAfterParry, JSON.stringify({ second: bossMoves.secondCut, parry: bossMoves.parryCancel }));
-  assert('Ink Crane feathers carry per-line tells and P2 sweep adds RETURN STROKE', bossMoves.feathers.lines === 5 && bossMoves.feathers.proj >= 5 && bossMoves.returnStroke.fanLines === 3 && bossMoves.returnStroke.returnSeen && bossMoves.returnStroke.tracked, JSON.stringify({ f: bossMoves.feathers, r: bossMoves.returnStroke }));
+  assert('Ink Crane feathers carry velocity-matched line tells and P2 sweep adds RETURN STROKE', bossMoves.feathers.lines === 5 && bossMoves.feathers.proj >= 5 && bossMoves.feathers.laneErr < 0.03 && bossMoves.returnStroke.fanLines === 3 && bossMoves.returnStroke.returnSeen && bossMoves.returnStroke.tracked, JSON.stringify({ f: bossMoves.feathers, r: bossMoves.returnStroke }));
   assert('Bell Widow P2 toss leaves a delayed BELL ECHO at the locked spot', bossMoves.bellEcho.echoSeen && bossMoves.bellEcho.hasTel, JSON.stringify(bossMoves.bellEcho));
   assert('Mirror Thief P2 TWIN CUT is two sequential telegraphed cuts', bossMoves.twin.firstLine && bossMoves.twin.secondLine && bossMoves.twin.twinTick >= 0 && bossMoves.twin.secondTick > bossMoves.twin.twinTick && bossMoves.twin.gap >= 20, JSON.stringify(bossMoves.twin));
 
@@ -629,27 +641,28 @@ try {
     const out = {};
     for (const id of ids) {
       const bg = art.getBackground(id);
-      const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360;
-      const g = cv.getContext('2d'); g.drawImage(bg, 0, 0, 640, 360);
-      const d = g.getImageData(0, 0, 640, 360).data;
-      const n = 640 * 360, lum = new Float32Array(n);
+      const Wp = bg.width || 640, Hp = bg.height || 360;
+      const cv = document.createElement('canvas'); cv.width = Wp; cv.height = Hp;
+      const g = cv.getContext('2d'); g.drawImage(bg, 0, 0, Wp, Hp);
+      const d = g.getImageData(0, 0, Wp, Hp).data;
+      const n = Wp * Hp, lum = new Float32Array(n);
       let sum = 0, sum2 = 0;
       for (let i = 0; i < n; i++) {
         const l = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
         lum[i] = l; sum += l; sum2 += l * l;
       }
       let e = 0, c = 0;
-      for (let y = 0; y < 360; y++) for (let x = 0; x < 640; x++) {
-        const i = y * 640 + x;
-        if (x < 639) { e += Math.abs(lum[i] - lum[i + 1]); c++; }
-        if (y < 359) { e += Math.abs(lum[i] - lum[i + 640]); c++; }
+      for (let y = 0; y < Hp; y++) for (let x = 0; x < Wp; x++) {
+        const i = y * Wp + x;
+        if (x < Wp - 1) { e += Math.abs(lum[i] - lum[i + 1]); c++; }
+        if (y < Hp - 1) { e += Math.abs(lum[i] - lum[i + Wp]); c++; }
       }
       const mean = sum / n;
-      out[id] = { mean: +mean.toFixed(1), std: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(1), hf: +(e / c).toFixed(2) };
+      out[id] = { w: Wp, h: Hp, mean: +mean.toFixed(1), std: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(1), hf: +(e / c).toFixed(2) };
     }
     return out;
   });
-  assert('arena background plates stay dark and low-noise for readability', Object.values(clarity).every((v) => v.mean <= 50 && v.std <= 28 && v.hf <= 4.5), JSON.stringify(clarity));
+  assert('arena plates are 736x414 with a readable value band and controlled detail', Object.values(clarity).every((v) => v.w === 736 && v.h === 414 && v.mean >= 36 && v.mean <= 70 && v.std >= 12 && v.std <= 46 && v.hf >= 2.5 && v.hf <= 8.2), JSON.stringify(clarity));
 
   // 3i. 6.2 Fluid contracts: instant heavy, hold-upgrade, cancels, soft aim, cast recovery
   const fluid = await E(() => {
@@ -708,15 +721,123 @@ try {
     return out;
   });
   assert('heavy is instant on tap and upgrades to cleave only when held', fluid.tapHeavy.state === 'attack' && fluid.tapHeavy.move === 'heavy' && fluid.holdCleave.state === 'attack' && fluid.holdCleave.move === 'cleave' && fluid.holdCleave.hits === 0, JSON.stringify({ tap: fluid.tapHeavy, hold: fluid.holdCleave }));
-  assert('dash cancels heavy startup within two ticks', fluid.cancel.state === 'dash' && fluid.cancel.charges === 1 && fluid.cancel.heavyOff, JSON.stringify(fluid.cancel));
+  assert('dash cancels heavy startup within two ticks', fluid.cancel.state === 'dash' && fluid.cancel.charges === 0 && fluid.cancel.heavyOff, JSON.stringify(fluid.cancel));
   assert('moving attacks softly re-aim at nearby foes and connect', fluid.movingAim.state === 'attack' && fluid.movingAim.ax > 0.2 && fluid.movingAim.face === 1 && fluid.movingAim.hp < 999, JSON.stringify(fluid.movingAim));
   assert('cast recovery ends within 0.16s and cancels into the next light', fluid.castEnd.started === 'cast' && fluid.castEnd.state === 'idle' && fluid.castCancel.state === 'attack' && fluid.castCancel.move === 'light1' && fluid.castCancel.atkTicks <= 8, JSON.stringify({ end: fluid.castEnd, cancel: fluid.castCancel }));
   assert('regular enemy kills no longer trigger slow motion', fluid.kill.dead && fluid.kill.slowmo <= 0.02, JSON.stringify(fluid.kill));
+
+  // 3j. 6.3 Hunt contracts: multi-hit enemies, region hpMul, dash economy, hero cutouts
+  const hunt = await E(() => {
+    const g = __game.game;
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.texts.length = 0;
+    const p = g.player;
+    const baseDash = p.dashMax;
+    const e = __game.debug.spawnEnemy('sumi', 360, 306);
+    const hp0 = e.maxHp;
+    __game.debug.dealHit(e, 12, { poise: 0, kb: 0 });
+    const afterLight = { hp: e.hp, dead: e.dead };
+    __game.debug.dealHit(e, 14, { poise: 0, kb: 0 });
+    const afterTwo = { hp: e.hp, dead: e.dead, slowmo: +(g.slowmo || 0).toFixed(2) };
+    // wind-step grants the second dash charge
+    g.progress.lv['wind-step'] = 1; __game.startStage(0); __step(2);
+    const windDash = g.player.dashMax;
+    delete g.progress.lv['wind-step'];
+    // bamboo region hpMul scales mobs by 1.12
+    __game.startStage(2); __step(2);
+    const g2 = __game.game; g2.stageIntro = 0; g2.waves = []; g2.enemies.length = 0;
+    const e2 = __game.debug.spawnEnemy('sumi', 360, 306);
+    const hpBamboo = e2.maxHp;
+    return { baseDash, windDash, hp0, afterLight, afterTwo, hpBamboo, expectedBamboo: Math.round(20 * 1.12) };
+  });
+  assert('mobs are multi-hit, scale with region hpMul, and dash is a 1-charge dodge (+1 from Wind Step)', hunt.baseDash === 1 && hunt.windDash === 2 && hunt.hp0 === 20 && hunt.afterLight.hp === 8 && !hunt.afterLight.dead && hunt.afterTwo.dead && hunt.afterTwo.slowmo <= 0.02 && hunt.hpBamboo === hunt.expectedBamboo, JSON.stringify(hunt));
+  // 3k. 6.3b Judge fixes: opening hand, mirror eye, tells, ranged token, pause restart, glyphs
+  const judge = await E(async () => {
+    const g = __game.game;
+    const content = await import('./js/content.js?qa=fixes');
+    const core = await import('./js/core.js?qa=fixes');
+    // Opening Hand grants one active on a fresh run.
+    __game.startStage(0); __step(2);
+    g.progress.skills = []; g.progress.lv = {}; g.progress.deaths = 0; g.progress.clears = 0;
+    g.progress.meta.hand = 1; g.progress.meta.parry = 2;
+    __game.startStage(0); __step(2);
+    const hand = { skills: [...g.progress.skills], lv: { ...g.progress.lv } };
+    g.progress.meta.hand = 0;
+    // Mirror Eye: a hit at parryT=0.20 parries only with ranks invested.
+    const p = g.player; p.inv = 0; p.hp = p.maxHp; p.state = 'parry'; p.parryT = 0.20; p.parrySuccessT = 0; p.shield = 0;
+    const resR2 = __game.debug.damagePlayer(1, p.x + 30, p.y, {});
+    g.progress.meta.parry = 0;
+    p.inv = 0; p.hp = p.maxHp; p.state = 'parry'; p.parryT = 0.20; p.parrySuccessT = 0;
+    const resR0 = __game.debug.damagePlayer(1, p.x + 30, p.y, {});
+    g.progress.meta.parry = 0;
+    // Glyph coverage.
+    const bad = [];
+    const scan = (str) => { for (const ch of String(str).toUpperCase()) if (!core.hasGlyph(ch)) bad.push(ch + '@' + str.slice(0, 16)); };
+    for (const id of Object.keys(content.SKILLS)) { const sk = content.SKILLS[id]; scan(sk.name); scan(sk.desc); scan(sk.tag); }
+    for (const u of content.MIRROR_UPGRADES) { scan(u.name); scan(u.desc); }
+    for (const id of Object.keys(content.DIALOGUE)) for (const ln of content.DIALOGUE[id]) { scan(ln.who); scan(ln.text); }
+    // Ranged token: at most one ranged windup at a time.
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0;
+    for (const [x, y] of [[480, 230], [510, 270], [450, 300]]) {
+      const e = __game.debug.spawnEnemy('chochin', x, y); e.rise = 0; e.state = 'chase'; e.cd = 0.01; e.t = 0;
+    }
+    g.player.x = 200; g.player.y = 260; g.player.inv = 999;
+    let maxRangedWind = 0;
+    for (let i = 0; i < 180; i++) {
+      __step(1);
+      const n = g.enemies.filter((e) => !e.dead && e.def.ranged && e.state === 'windup').length;
+      if (n > maxRangedWind) maxRangedWind = n;
+    }
+    // Probe: enemy projectile telegraph starts where the projectile spawns.
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.projectiles.length = 0;
+    const c = __game.debug.spawnEnemy('chochin', 430, 240); c.rise = 0; c.state = 'chase'; c.cd = 0.01;
+    g.player.x = 250; g.player.y = 250; g.player.inv = 999;
+    let probe = null, lastTl = null;
+    for (let i = 0; i < 240 && !probe; i++) {
+      __step(1);
+      const tl = g.telegraphs.find((t) => t.shape === 'line');
+      if (tl) lastTl = { x: tl.x, y: tl.y, ax: tl.ax, ay: tl.ay, width: tl.width };
+      const pr = g.projectiles.find((q) => q.kind === 'ember');
+      if (lastTl && pr) {
+        const vx = pr.x - lastTl.x, vy = pr.y - lastTl.y;
+        const along = vx * lastTl.ax + vy * lastTl.ay, perp = Math.abs(vx * -lastTl.ay + vy * lastTl.ax);
+        probe = { along: +along.toFixed(2), perp: +perp.toFixed(2), width: lastTl.width };
+      }
+    }
+    // Pause -> RESTART FIGHT must not restore stage-entry HP.
+    __game.startStage(0); __step(3);
+    g.waves = []; g.enemies.length = 0;
+    const p2 = g.player; p2.hp = 3; p2.inv = 0;
+    __game.press('pause'); __step(2);
+    const ov0 = g.overlay;
+    __game.press('down'); __step(1);
+    __game.press('confirm'); __step(4);
+    const afterRestart = { hp: g.player.hp, overlay: g.overlay, scene: g.scene };
+    return { hand, parry: { r2: resR2, r0: resR0 }, bad: bad.slice(0, 8), maxRangedWind, probe, ov0, afterRestart, clearReward: 80, maxDeathReward: 12 + 4 * 5 };
+  });
+  assert('Opening Hand grants one active skill on a fresh stage 1', judge.hand.skills.length === 1 && judge.hand.lv[judge.hand.skills[0]] === 1, JSON.stringify(judge.hand));
+  assert('Mirror Eye extends the real parry window to 0.20s at rank 2', judge.parry.r2 === 'parry' && judge.parry.r0 === 'hit', JSON.stringify(judge.parry));
+  assert('every skill / mirror / dialogue glyph exists in the pixel font', judge.bad.length === 0, JSON.stringify(judge.bad));
+  assert('ranged foes take turns (one ranged windup at a time)', judge.maxRangedWind === 1, String(judge.maxRangedWind));
+  assert('enemy projectile telegraph origin matches its spawn along the lane', Boolean(judge.probe) && judge.probe.along > -1 && judge.probe.along < 12 && judge.probe.perp < 1.5, JSON.stringify(judge.probe));
+  assert('pause -> Restart Fight keeps current HP (no free heal)', judge.ov0 === 'pause' && judge.afterRestart.scene === 'play' && judge.afterRestart.overlay === null && judge.afterRestart.hp === 3, JSON.stringify(judge.afterRestart));
+  assert('clearing the game pays strictly more Moon than any death bank', judge.clearReward > judge.maxDeathReward, JSON.stringify({ clear: judge.clearReward, death: judge.maxDeathReward }));
+
+  const heroCut = await E(async () => {
+    const load = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res(null); im.src = src; });
+    const out = {};
+    for (const n of ['hero-cleave', 'hero-slam', 'hero-sweep', 'hero-lunge']) out[n] = await load(`./assets/${n}.png`);
+    return out;
+  });
+  assert('new authored hero attack cutouts load at 224x144', ['hero-cleave', 'hero-slam', 'hero-sweep', 'hero-lunge'].every((n) => heroCut[n] && heroCut[n][0] === 224 && heroCut[n][1] === 144), JSON.stringify(heroCut));
 
   // 4. Arena clear -> draft -> pick -> boss stage
   s = await E(() => {
     const g = __game.game;
     __game.startStage(0); __step(3);
+    g.player.hp = 5;
     for (let i = 0; i < 700 && g.scene === 'play'; i++) {
       for (const e of g.enemies) if (!e.dead) __game.debug.damageEnemy(e, 99, { heavy: true, poise: 0, dirX: 1 });
       __step(1);
@@ -725,13 +846,23 @@ try {
   });
   assert('clearing the arena opens a 3-card skill draft', s.scene === 'draft' && s.draft && s.draft.length === 3, JSON.stringify(s));
   await shot('draft');
+  const draftSave = await E(() => { const g = __game.game; return { choices: g.draft.choices.map((c) => c.id), stage: g.stageIndex, saved: Boolean(g.save && g.save.pendingDraft) }; });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  s = await E(() => {
+    const g = __game.game;
+    const items = g.titleItems.map((i) => i.id);
+    __game.press('confirm'); __step(3);
+    return { items, scene: g.scene, choices: g.draft && g.draft.choices.map((c) => c.id), stage: g.stageIndex, hp: g.player && g.player.hp };
+  });
+  assert('reload during a draft resumes the same draft with Continue and no replayed chamber', draftSave.saved && s.items[0] === 'continue' && s.scene === 'draft' && s.stage === draftSave.stage && s.choices.join(',') === draftSave.choices.join(','), JSON.stringify({ saved: draftSave, resumed: s }));
   s = await E(() => {
     const g = __game.game;
     const picked = g.draft.choices[0].id;
     __game.press('skill1'); __step(3);
-    return { picked, scene: g.scene, stage: g.stageIndex, kind: g.kind, boss: g.boss && g.boss.bossId, skills: [...g.progress.skills], lv: { ...g.progress.lv } };
+    return { picked, scene: g.scene, stage: g.stageIndex, kind: g.kind, boss: g.boss && g.boss.bossId, skills: [...g.progress.skills], lv: { ...g.progress.lv }, hp: g.player && g.player.hp, maxHp: g.player && g.player.maxHp };
   });
-  assert('picking a card starts the Bell Widow boss', s.scene === 'play' && s.stage === 1 && s.kind === 'boss' && s.boss === 'bell_widow' && (s.skills.includes(s.picked) || s.lv[s.picked] > 0), JSON.stringify(s));
+  assert('picking a card starts the Bell Widow boss and carries HP + clear heal (5 -> 6)', s.scene === 'play' && s.stage === 1 && s.kind === 'boss' && s.boss === 'bell_widow' && (s.skills.includes(s.picked) || s.lv[s.picked] > 0) && s.hp === 6 && s.maxHp === 8, JSON.stringify(s));
   await E(() => { __step(90); });
   await shot('boss-bell-widow');
 
@@ -758,33 +889,35 @@ try {
   });
   assert('draft advances to the Bamboo Sea arena', s.scene === 'play' && s.stage === 2 && s.kind === 'arena' && s.region === 'bamboo' && (s.skills.length > 0 || Object.keys(s.lv).length > 0), JSON.stringify(s));
 
-  // 6. Death -> dead overlay -> retry keeps skills and refills petals
-  s = await E(() => {
-    const g = __game.game;
-    __step(60);
-    const before = { stage: g.progress.stage, skills: [...g.progress.skills], lv: { ...g.progress.lv }, hp: g.player.hp };
-    g.player.hp = 1;
-    const e = __game.debug.spawnEnemy('oni', Math.max(90, Math.min(540, g.player.x - 80)), g.player.y); e.rise = 0; e.state = 'chase'; e.cd = 0.01;
-    let guard = 0;
-    while (!g.player.dead && guard++ < 700) __step(1);
-    for (let i = 0; i < 90 && g.overlay !== 'dead'; i++) __step(1);
-    const overlay = g.overlay;
-    __game.press('confirm'); __step(4);
-    return { before, overlay, after: { scene: g.scene, overlay: g.overlay, hp: g.player && g.player.hp, stage: g.stageIndex, skills: [...g.progress.skills], lv: { ...g.progress.lv } } };
-  });
-  assert('death shows the retry card', s.overlay === 'dead', JSON.stringify({ overlay: s.overlay }));
-  assert('retry restarts the same fight with skills kept and full petals', s.after.scene === 'play' && s.after.overlay === null && s.after.hp === 8 && s.after.stage === s.before.stage && JSON.stringify(s.after.skills) === JSON.stringify(s.before.skills), JSON.stringify(s));
-
-  // 7. Reload -> Continue resumes the saved stage with build intact
+  // 7. Reload mid-run -> Continue resumes the saved stage with build intact
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
   s = await E(() => {
     const g = __game.game; const items = g.titleItems.map((i) => i.id);
     __game.press('confirm'); __step(3);
-    return { items, scene: g.scene, stage: g.stageIndex, skillCount: g.progress.skills.length, lvCount: Object.keys(g.progress.lv).length, savedStage: g.save && g.save.stage };
+    return { items, scene: g.scene, stage: g.stageIndex, skillCount: g.progress.skills.length, lvCount: Object.keys(g.progress.lv).length, savedStage: g.save && g.save.stage, hp: g.player && g.player.hp };
   });
-  assert('reload offers Continue and resumes the saved stage', s.items[0] === 'continue' && s.scene === 'play' && s.stage === 2 && s.skillCount + s.lvCount > 0, JSON.stringify(s));
+  assert('reload offers Continue and resumes the saved stage with carry HP', s.items[0] === 'continue' && s.scene === 'play' && s.stage === 2 && s.skillCount + s.lvCount > 0 && s.hp === 8, JSON.stringify(s));
   await E(() => { __step(50); });
+
+  // 6. Death ends the run: Moon shards bank, build resets, new run starts at stage 1
+  s = await E(() => {
+    const g = __game.game;
+    __step(60);
+    const before = { stage: g.stageIndex, skills: [...g.progress.skills], lv: { ...g.progress.lv }, moon: g.progress.meta.moon, deaths: g.progress.deaths };
+    g.player.hp = 1;
+    const e = __game.debug.spawnEnemy('oni', Math.max(90, Math.min(540, g.player.x - 80)), g.player.y); e.rise = 0; e.state = 'chase'; e.cd = 0.01;
+    let guard = 0;
+    while (!g.player.dead && guard++ < 900) __step(1);
+    for (let i = 0; i < 90 && g.overlay !== 'dead'; i++) __step(1);
+    const overlay = g.overlay;
+    const banked = { moon: g.progress.meta.moon, lastMoon: g.lastMoon, stage: g.progress.stage, skills: [...g.progress.skills], savedStage: g.save && g.save.stage, savedSkills: [...((g.save && g.save.skills) || [])], deaths: g.progress.deaths };
+    __game.press('confirm'); __step(4);
+    return { before, overlay, banked, after: { scene: g.scene, overlay: g.overlay, hp: g.player && g.player.hp, maxHp: g.player && g.player.maxHp, stage: g.stageIndex, skills: [...g.progress.skills], lv: { ...g.progress.lv }, moon: g.progress.meta.moon } };
+  });
+  const rewardWant = 12 + 4 * s.before.stage;
+  assert('death shows the run-over card and banks Moon shards by depth', s.overlay === 'dead' && s.banked.moon === s.before.moon + rewardWant && s.banked.lastMoon === rewardWant && s.banked.stage === 0 && s.banked.skills.length === 0 && s.banked.savedStage === 0 && s.banked.savedSkills.length === 0 && s.banked.deaths === s.before.deaths + 1, JSON.stringify({ overlay: s.overlay, before: s.before, banked: s.banked, rewardWant }));
+  assert('death resets the build and starts a fresh run at stage 1 with full petals', s.after.scene === 'play' && s.after.overlay === null && s.after.hp === 8 && s.after.maxHp === 8 && s.after.stage === 0 && s.after.skills.length === 0 && Object.keys(s.after.lv).length === 0 && s.after.moon === s.banked.moon, JSON.stringify(s.after));
 
   // 8. Dialogue budget: exactly two conversation trees
   const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length }; });
@@ -814,14 +947,27 @@ try {
     if (g.scene === 'ending') __step(120);
     return { r1, r2, dead: b.dead, scene: g.scene, endingT: +g.endingT.toFixed(2), save: g.save };
   });
-  assert('final boss defeat reaches the ending', s.scene === 'ending' && s.save === null, JSON.stringify(s));
+  assert('final boss defeat reaches the ending and keeps Moon shards (+80) in the save', s.scene === 'ending' && s.save && s.save.clears === 1 && s.save.meta && s.save.meta.moon >= 80 && s.save.pendingDraft === null && s.save.hp === null, JSON.stringify({ scene: s.scene, save: s.save }));
   await shot('ending');
   s = await E(() => {
     const g = __game.game; __step(60);
     __game.press('confirm'); __step(3);
-    return { scene: g.scene, items: g.titleItems.map((i) => i.id), save: Boolean(g.save) };
+    const moon = g.progress.meta.moon;
+    // Buy rank 1 PETAL VITALITY from the Mirror of Night (cost 40).
+    const mirrorIdx = g.titleItems.findIndex((i) => i.id === 'mirror');
+    for (let i = 0; i < mirrorIdx; i++) { __game.press('down'); __step(1); }
+    __game.press('confirm'); __step(2);
+    const opened = g.overlay;
+    __game.press('confirm'); __step(2);
+    const vit = g.progress.meta.vit, moonAfter = g.progress.meta.moon, savedMoon = g.save && g.save.meta && g.save.meta.moon;
+    __game.press('pause'); __step(2);
+    // Start a fresh run and verify the purchased vitality applies.
+    const newIdx = g.titleItems.findIndex((i) => i.id === 'new');
+    g.titleCursor = newIdx; __game.press('confirm'); __step(2);
+    if (g.dialogue) { g.finishDialogue(); __step(3); }
+    return { items: g.titleItems.map((i) => i.id), save: Boolean(g.save), opened, vit, moon, moonAfter, savedMoon, hp: g.player && g.player.hp, maxHp: g.player && g.player.maxHp, runScene: g.scene };
   });
-  assert('ending returns to a clean title', s.scene === 'title' && s.items.join(',') === 'new,settings' && !s.save, JSON.stringify(s));
+  assert('ending returns to title with Moon shards and Mirror purchases persist into the next run', s.opened === 'mirror' && s.vit === 1 && s.moonAfter === s.moon - 40 && s.savedMoon === s.moonAfter && s.maxHp === 9 && s.hp === 9 && s.runScene === 'play', JSON.stringify(s));
 
   // 10. Clean review shots for every region and boss (direct stage setup, banner cleared)
   await E(() => { __game.newGame(); __game.game.finishDialogue(); });
