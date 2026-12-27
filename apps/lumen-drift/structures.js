@@ -1,5 +1,7 @@
 /**
- * structures.js — procedural buildings, ruins and beacons for Lumen Drift (WS-4).
+ * structures.js — procedural buildings, ruins and beacons for Lumen Drift
+ * (judge overhaul: organic-ancient architecture, grounded rock aprons,
+ * ribbed detail, patina, reachable beacons).
  *
  * ES module; Three.js is passed in by the caller (`createStructures(THREE, deps)`),
  * world math comes from world.js. Placement is fully deterministic from the
@@ -8,64 +10,32 @@
  * Public API
  * ----------
  *   import { createStructures } from "./structures.js";
- *
  *   const structures = createStructures(THREE, {
- *     world: world,                 // createWorld() instance
- *     colors: { accent, secondary, orb, deep, horizon }, // live THREE.Color instances
- *     onPing: (event) => {},        // optional WS-7 stub: called once when a
- *                                   // structure first comes within PING_RADIUS
+ *     world: world,
+ *     colors: { accent, secondary, orb, deep, horizon },
+ *     onPing: (event) => {},
  *   });
  *   scene.add(structures.group);
- *   // every frame, next to ecosystem.update():
  *   structures.update(dt, time, shipX, shipY, shipZ, yaw, speed, started);
+ *   // -> { group, update, reset, structures, stats, isExcluded, nearest,
+ *   //      ahead, floorAt, drainEvents }
  *
- * Returns { group, update, reset, structures, stats, isExcluded, nearest, floorAt, drainEvents }.
- *
- * What it builds
- * --------------
- * Four procedural gouache/ink-shell structure types. Each type is drawn as one
- * instanced mesh merging its opaque body with its ink contour shell (one draw
- * call), plus one instanced additive glow mesh:
- *   - beacon:   tall lantern shrine with a pulsing light + faint sky beam;
- *   - pavilion: stilt watch-hut on the riverbank with glowing windows and a dock;
- *   - bridge:   stone aqueduct spanning the river (flight lane passes under);
- *   - ruins:    broken stone ring / observatory on a landmark shoulder.
- *
- * Placement rules (LD-030 v2)
- * ---------------------------
- * Every anchor comes from a seeded per-stream RNG (`world.rngFor(index, 0, salt)`):
- *   - never inside the flight lane: non-bridge anchors sit at |dx| >= corridorHalf+2
- *     (the app keeps the ship at |dx| <= corridorHalf+1), bridge piers sit at
- *     |dx| = 14 with the deck above the highest bank (fly under or over);
- *   - never over the river except bridges;
- *   - the plot is picked by `findSpot()`: 24 deterministic candidates are scored
- *     for slope and height range across the painted footprint, and plots that
- *     tilt more than the type's maxDrop or rise above the ship's flyable band
- *     are rejected;
- *   - foundations start at the *highest* terrain sample of the footprint and
- *     carry a skirt deep enough to stay buried on the downhill side;
- *   - orientation follows the river: beacon doors face the water, pavilion
- *     docks point across the bank, ruin telescopes look over the valley and
- *     bridge spans stay perpendicular to the flow;
- *   - the whole system streams around the ship (ACTIVE_RADIUS) with hysteresis,
- *     reusing the same deterministic anchors every time you come back, and a
- *     priority de-overlap keeps bridges and pavilions from crowding.
- *
- * Distance fog
- * ------------
- * Every structure material fades into the same warm horizon haze as the
- * terrain, flora and fauna (LD-024), so structures dissolve smoothly instead
- * of popping in crisp at the streaming radius. The range lives in shared
- * uniforms, so the draw-call count is unchanged.
- *
- * Ship avoidance
- * --------------
- * `floorAt(x, y, z)` returns the lowest safe flight height near a structure
- * (LD-002). app.js lifts the ship over towers, pavilion roofs and bridge
- * decks with it; the bridge arches stay open so you can fly underneath.
- *
- * `structures` is a live array of { id, type, name, x, y, z, active } descriptors
- * for the active set; minimap.js already accepts it via getStructures().
+ * Four procedural structure families, each drawn as one instanced opaque mesh
+ * (painted body + reversed-winding ink contour shell, one draw call) plus one
+ * instanced additive glow mesh:
+ *   - beacon:   ribbed lantern-tree / monolith shrine with a petal crown, warm
+ *               slit windows and a long narrow sky beam. Sits INSIDE the
+ *               flyable corridor on the river bank (never in the water or deep
+ *               in the wall) and is protected from de-overlap eviction so every
+ *               deterministic beacon index stays alive for chapters/onboarding.
+ *   - pavilion: cluster of ribbed pod huts with parasol roofs hung on three
+ *               branching stilt-root trunks, a plank deck and a curling root
+ *               dock reaching toward the river; rock piles root every trunk.
+ *   - bridge:   slender twin-rib arch span whose deck rides high above the
+ *               flight lane (fly under between the ribs or over the parapet);
+ *               big tapered piers root into rock aprons on both banks.
+ *   - ruins:    leaning broken ribcage, cracked shell wall, broken arch,
+ *               fluted columns, fallen drum and a hovering astrolabe lens.
  */
 import { createWorld, smoothstep } from "./world.js";
 
@@ -77,20 +47,18 @@ const STREAM_DEFS = {
   beacon: { spacing: 245, offset: 120, jitter: 55, salt: 401 },
   pavilion: { spacing: 300, offset: 62, jitter: 45, salt: 402 },
   bridge: { spacing: 365, offset: 200, jitter: 55, salt: 403 },
-  ruins: { spacing: 365, offset: 268, jitter: 18, salt: 404 },
+  ruins: { spacing: 360, offset: 90, jitter: 24, salt: 404 },
 };
 const STREAM_ORDER = ["beacon", "pavilion", "bridge", "ruins"];
 
 // radius: painted footprint used by the ecosystem exclusion mask and spacing.
-// maxDrop: the tallest height range a foundation may span (geometry carries a
-// deeper skirt than this, so every structure is grounded into the downhill side).
+// maxDrop: the tallest height range a foundation may span.
 // maxY: keep anchors inside the ship's flyable band (ceiling is 22.5).
-// scale: relative to the Kite scout (~2.5u long) and the hero flora (4-15u tall).
 const TYPE_META = {
-  beacon: { name: "Beacon Shrine", radius: 6.0, cap: 4, maxDrop: 6.2, maxY: 18, sink: 0.2, scale: [1.02, 1.24] },
-  pavilion: { name: "Stilt Pavilion", radius: 11.0, cap: 3, maxDrop: 8.5, maxY: 17, sink: 0.15, scale: [1.02, 1.26] },
-  bridge: { name: "River Span", radius: 17.0, cap: 3, maxDrop: 7.0, maxY: 22, sink: 0.0, scale: [1.02, 1.16] },
-  ruins: { name: "Ruined Observatory", radius: 8.5, cap: 3, maxDrop: 9.5, maxY: 18, sink: 0.2, scale: [1.02, 1.22] },
+  beacon: { name: "Beacon Shrine", radius: 5.6, cap: 4, maxDrop: 6.2, maxY: 18, sink: 0.2, scale: [1.02, 1.22] },
+  pavilion: { name: "Stilt Pavilion", radius: 10.5, cap: 3, maxDrop: 8.5, maxY: 17, sink: 0.15, scale: [1.0, 1.22] },
+  bridge: { name: "River Span", radius: 17.0, cap: 3, maxDrop: 7.0, maxY: 22, sink: 0.0, scale: [1.0, 1.12] },
+  ruins: { name: "Ruined Observatory", radius: 8.5, cap: 3, maxDrop: 9.5, maxY: 18, sink: 0.2, scale: [1.0, 1.2] },
 };
 
 const ACTIVE_RADIUS = 235;      // structures stream in/out around the ship
@@ -103,9 +71,6 @@ const SPAWN_CLEAR = 55;        // keep the opening frame free of structures
 // Pure, deterministic anchor math (also exported for Node smoke checks).
 // ---------------------------------------------------------------------------
 
-// Height range and worst slope over a circular footprint. Foundations are
-// sized from this instead of one centre sample, so a structure can never
-// hover over the downhill side of its own plot.
 function footprintAt(world, x, z, radius, samples = 8) {
   const h0 = world.terrainHeight(x, z);
   let min = h0;
@@ -127,9 +92,6 @@ function footprintAt(world, x, z, radius, samples = 8) {
 }
 
 // Pick the flattest, most level spot inside a search disc around (x0, z0).
-// Candidates come from the stream's seeded RNG, so the same index always lands
-// on the same plot; plots that tilt more than maxDrop across the footprint are
-// rejected outright.
 function findSpot(world, x0, z0, searchRadius, footRadius, rng, guard, maxDrop, maxY) {
   let best = null;
   let bestScore = Infinity;
@@ -153,8 +115,44 @@ function findSpot(world, x0, z0, searchRadius, footRadius, rng, guard, maxDrop, 
   return best;
 }
 
-// Unit direction from a bank point back toward the river, perpendicular to the
-// local river tangent so it still reads right where the valley curves.
+// Beacon shrines live on the river bank INSIDE the flyable corridor: land
+// (outside the river margin), inside |dx| <= corridorHalf - 0.6, near the wall
+// foot so they read as landmarks without ever sitting deep inside the wall or
+// blocking the middle of the lane. Deterministic search along z escapes fork
+// zones where the banks split into channels.
+function findBeaconSpot(world, zTarget, side) {
+  let best = null;
+  let bestScore = Infinity;
+  const zOffs = [0, 8, -8, 16, -16, 24, -24, 36, -36, 50, -50, 66, -66];
+  for (let zi = 0; zi < zOffs.length; zi++) {
+    const z = zTarget + zOffs[zi];
+    const c = world.canyonCenter(z);
+    const hw = world.corridorHalf(z);
+    const fork = world.forkZone ? world.forkZone(z) : 0;
+    // Outer bank foot: land just outside the river edge, inside the corridor.
+    const offs = [hw - 0.9, hw - 1.8, hw - 2.8, Math.min(hw - 0.9, 6.6), Math.min(hw - 1.2, 5.4)];
+    for (let oi = 0; oi < offs.length; oi++) {
+      const off = Math.max(4.9, Math.min(hw - 0.6, offs[oi]));
+      const x = c + side * off;
+      const rd = world.riverDistance(x, z);
+      if (rd < 4.55 && oi < offs.length - 1) continue;
+      const fp = footprintAt(world, x, z, 3.3, 6);
+      const drop = fp.max - fp.min;
+      if (fp.max > 18) continue;
+      // Prefer level bank plots, close to the target z, outside the water and
+      // on non-fork stretches (clean bank silhouette).
+      const score = fp.slope * 8 + drop * 1.1 + Math.abs(zOffs[zi]) * 0.045 +
+        Math.max(0, 4.8 - rd) * 9 + fork * 6.0 + Math.abs(drop - 1.6) * 0.25;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { x, z, min: fp.min, max: fp.max, mean: fp.mean, slope: fp.slope, drop };
+      }
+    }
+    if (best && Math.abs(zOffs[zi]) === 0 && bestScore < 3.2) break;
+  }
+  return best;
+}
+
 function towardRiver(world, x, z) {
   const c = world.canyonCenter(z);
   const dc = (world.canyonCenter(z + 1) - world.canyonCenter(z - 1)) * 0.5;
@@ -163,11 +161,10 @@ function towardRiver(world, x, z) {
   return { x: -side * inv, z: side * dc * inv };
 }
 
-// Yaw that points one local axis ("+x" | "-x" | "+z") along a world direction.
 function yawToward(dir, axis) {
   if (axis === "+z") return Math.atan2(dir.x, dir.z);
   if (axis === "-x") return Math.atan2(dir.z, -dir.x);
-  return Math.atan2(-dir.z, dir.x); // +x
+  return Math.atan2(-dir.z, dir.x);
 }
 
 function nearSpawn(world, x, z) {
@@ -188,12 +185,7 @@ export function structureAnchor(world, stream, index) {
 
   if (stream === "beacon") {
     const side = rng() < 0.5 ? -1 : 1;
-    const hw = world.corridorHalf(z);
-    const x0 = world.canyonCenter(z) + side * (hw + 9 + rng() * 7);
-    const spot = findSpot(world, x0, z, 13, 3.4, rng, (x, zz) =>
-      world.riverDistance(x, zz) > 7 &&
-      Math.abs(x - world.canyonCenter(zz)) >= world.corridorHalf(zz) + 5.5,
-      meta.maxDrop, meta.maxY);
+    const spot = findBeaconSpot(world, z, side);
     if (!spot || nearSpawn(world, spot.x, spot.z)) return null;
     const dir = towardRiver(world, spot.x, spot.z);
     return {
@@ -223,8 +215,6 @@ export function structureAnchor(world, stream, index) {
   }
 
   if (stream === "bridge") {
-    // Prefer narrow stretches or fork zones where both banks sit at a similar
-    // height, so the span reads as a crossing and both piers land on ground.
     let bestZ = z;
     let bestScore = Infinity;
     for (let j = -5; j <= 5; j++) {
@@ -256,36 +246,38 @@ export function structureAnchor(world, stream, index) {
     };
   }
 
-  // Ruins belong to every second landmark, but they sit at its valley-facing
-  // foot: the shoulder itself is a cliff far above the ship's 22.5 ceiling.
-  const lmIndex = 1 + 2 * index;
+  // Ruins sit at every second landmark's valley-facing foot (midway between
+  // the bridge stream ticks, so a span rarely crowds them out).
+  const lmIndex = 2 * index;
   const lmZ = lmIndex * 180 + 90;
-  const found = world.landmarks(lmZ, 30);
+  const found = world.landmarks(lmZ, 34);
   let lm = null;
   for (let i = 0; i < found.length; i++) {
     if (!lm || Math.abs(found[i].z - lmZ) < Math.abs(lm.z - lmZ)) lm = found[i];
   }
   if (!lm) return null;
   const lmSide = lm.x > world.canyonCenter(lmZ) ? 1 : -1;
-  const x0 = world.canyonCenter(lmZ) + lmSide * (world.corridorHalf(lmZ) + 6 + rng() * 9);
-  const z0 = lmZ + (rng() - 0.5) * 22;
-  const spot = findSpot(world, x0, z0, 10, 4.6, rng, (x, zz) =>
-    Math.abs(x - world.canyonCenter(zz)) > world.corridorHalf(zz) + 3.2 &&
-    world.riverDistance(x, zz) > 6,
-    meta.maxDrop, meta.maxY);
+  let spot = null;
+  for (let attempt = 0; attempt < 4 && !spot; attempt++) {
+    const x0 = world.canyonCenter(lmZ) + lmSide * (world.corridorHalf(lmZ) + 3.5 + attempt * 2 + rng() * 5);
+    const z0 = lmZ + (rng() - 0.5) * 30;
+    spot = findSpot(world, x0, z0, 10 + attempt * 5, 4.0, rng, (x, zz) =>
+      Math.abs(x - world.canyonCenter(zz)) > world.corridorHalf(zz) + 2.0 &&
+      world.riverDistance(x, zz) > 4.8 &&
+      world.terrainHeight(x, zz) <= 8.5 + attempt * 2.5,
+      meta.maxDrop + attempt * 1.5, Math.min(meta.maxY, 12 + attempt * 3));
+  }
   if (!spot || nearSpawn(world, spot.x, spot.z)) return null;
   const dir = towardRiver(world, spot.x, spot.z);
   return {
     id: "ruins:" + index, stream, index, type: "ruins", name: meta.name,
     x: spot.x, y: spot.max - meta.sink, z: spot.z,
-    // The broken telescope (+X) looks out over the valley.
     rotY: yawToward(dir, "+x") + (rng() - 0.5) * 0.4,
     scale, drop: spot.drop,
   };
 }
 
 // All anchors from every stream inside |z - centerZ| <= radius, sorted by z/id.
-// Purely functional: useful for Node determinism checks and future map layers.
 export function anchorsNear(world, centerZ, radius = ACTIVE_RADIUS) {
   const out = [];
   for (let s = 0; s < STREAM_ORDER.length; s++) {
@@ -305,30 +297,22 @@ export function anchorsNear(world, centerZ, radius = ACTIVE_RADIUS) {
 // ---------------------------------------------------------------------------
 // LD-002: ship-vs-structure avoidance
 // ---------------------------------------------------------------------------
-// Solid columns per structure type, in local space (y = 0 at the foundation
-// top, before the anchor scale/rotation). `r` is the painted footprint and
-// `top` the height the ship is lifted to; `y0` is the underside, so the open
-// space under a dock deck stays flyable. A soft ring outside the footprint
-// eases the lift in instead of snapping the ship up.
-const SHIP_RADIUS = 1.2;   // half-width of the skiff, wings included
-const SHIP_HALF_H = 0.7;   // half-height, used for passing under masonry
+const SHIP_RADIUS = 1.2;
+const SHIP_HALF_H = 0.7;
 
 const STRUCTURE_SOLIDS = {
   beacon: [
-    { x: 0, z: 0, r: 1.8, y0: -2.0, top: 12.6 },     // tower, lantern, roof
+    { x: 0, z: 0, r: 1.9, y0: -2.0, top: 13.4 },     // tower, lantern, crown
   ],
   pavilion: [
-    { x: 0, z: 0, r: 3.6, y0: -5.0, top: 6.7 },      // stilts, hut, two-tier roof
-    { x: -6.4, z: 0, r: 3.5, y0: 1.7, top: 3.6 },    // dock deck, rail and lanterns
+    { x: 0, z: -0.2, r: 3.7, y0: -5.0, top: 7.7 },   // stilt roots, deck, pods, roofs
+    { x: -5.6, z: 0.1, r: 3.3, y0: 1.5, top: 3.5 },  // root dock and its lantern posts
   ],
   ruins: [
-    { x: 0, z: 0, r: 5.5, y0: -4.0, top: 4.5 },      // platform, stones, dome
+    { x: 0, z: 0, r: 5.4, y0: -4.0, top: 4.8 },      // mound, shell wall, ribcage
   ],
 };
 
-// World -> structure local: rotate by -rotY, then divide by the anchor scale.
-// The result is a shared scratch record: callers use it immediately and never
-// keep it, so the per-frame avoidance loop allocates nothing.
 const _local = { x: 0, z: 0, sc: 1 };
 function localOf(a, x, z) {
   const sc = a.scale || 1;
@@ -349,38 +333,36 @@ function columnFloor(a, v, x, y, z) {
   if (ly + SHIP_HALF_H < v.y0 || ly >= v.top) return -Infinity;
   const d = Math.hypot(p.x - v.x, p.z - v.z);
   const solid = v.r + SHIP_RADIUS;
-  // Wider structures get a wider ease-in ring; small ones stay tight so a
-  // near miss beside the lane never turns into an invisible elevator.
   const outer = solid + Math.max(1.0, v.r * 0.6);
   if (d >= outer) return -Infinity;
   const ramp = 1 - smoothstep(solid, outer, d);
   return a.y + p.sc * (ly + (v.top - ly) * ramp);
 }
 
-// A bridge is a wall with three arch openings: the ship may fly through an
-// arch, but the piers, spandrels and the deck itself are solid.
-function bridgeFloor(a, x, y, z) {
-  const p = localOf(a, x, z);
-  const ly = (y - a.y) / p.sc;
-  const top = a.y + 9.7 * p.sc;
-  // End piers.
-  if (Math.abs(p.x) > 13.0 && Math.abs(p.x) < 15.6 && Math.abs(p.z) < 2.0) return top;
-  if (Math.abs(p.z) > 2.4 || Math.abs(p.x) > 13.0) return -Infinity;
-  if (ly >= 9.7) return -Infinity;                     // above the parapet
-  if (ly + SHIP_HALF_H < -0.2) return -Infinity;       // below the arch sill
-  const R = 30 / 6 - 0.55;
-  const spring = 8.4 * 0.33;
-  for (let i = -1; i <= 1; i++) {
-    const dxa = Math.abs(p.x - i * 10);
-    if (dxa > R) continue;
-    const arc = spring + Math.sqrt(Math.max(0, R * R - dxa * dxa));
-    if (ly - SHIP_HALF_H > -0.2 && ly + SHIP_HALF_H < arc) return -Infinity;
-  }
-  return top;
+// Bridge deck height (local y) above the flight lane: cambered walkway.
+function bridgeDeckAt(px) {
+  const t = Math.max(-1, Math.min(1, px / 15));
+  return 10.9 + 0.7 * Math.cos(t * Math.PI * 0.5);
 }
 
-// Lowest safe flight height at (x, y, z) for one structure anchor, or
-// -Infinity when the ship is clear. Used by the app's soft avoidance.
+// The span is two slender rib arches at local z = +-1.35 carrying a deck well
+// above the flight lane. Flying through the middle (|z| < 1.0) passes cleanly
+// underneath; crossing a rib plane or rising to deck height lifts over it.
+function bridgeFloor(a, x, y, z) {
+  const p = localOf(a, x, z);
+  if (Math.abs(p.z) > 2.3 || Math.abs(p.x) > 15.4) return -Infinity;
+  const ly = (y - a.y) / p.sc;
+  const deckTop = bridgeDeckAt(p.x) + 0.35;
+  if (ly >= deckTop) return -Infinity;                    // above the parapet
+  // Piers and the two rib planes are solid from below up to the deck.
+  if (Math.abs(p.x) > 13.0) return a.y + p.sc * deckTop;
+  if (Math.abs(p.z) > 1.0) return a.y + p.sc * deckTop;
+  // Open under-deck window between the ribs.
+  const under = bridgeDeckAt(p.x) - 0.85;
+  if (ly + SHIP_HALF_H < under) return -Infinity;
+  return a.y + p.sc * deckTop;
+}
+
 export function structureFloorAt(a, x, y, z) {
   if (!a) return -Infinity;
   if (a.type === "bridge") return bridgeFloor(a, x, y, z);
@@ -416,17 +398,9 @@ export function createStructures(THREE, deps) {
   const SUN_WORLD = new THREE.Vector3(-0.38, 0.82, 0.42).normalize();
 
   // ---------- Gouache / ink materials ----------
-
-  // Shared distance fog (LD-024), same soft haze as flora/fauna so nothing
-  // pops in crisp at the streaming radius. One uniform object per value is
-  // reused by every structure material: no extra draw calls, no per-material
-  // copies to keep in sync.
   const fogNear = { value: 30 };
   const fogFar = { value: 108 };
 
-  // Opaque body and ink contour shell share one instanced mesh: the shell
-  // vertices are pre-expanded along their normals and wound in reverse so the
-  // fragment shader can tell them apart by `aInk`.
   const STRUCT_VERT = `
     attribute vec3 color;
     attribute float aTint;
@@ -439,6 +413,7 @@ export function createStructures(THREE, deps) {
     varying vec3 vViewDir;
     varying vec3 vSunV;
     varying float vFogDepth;
+    varying vec3 vWorld;
     void main() {
       vec4 localPos = vec4(position, 1.0);
       vec3 objNormal = normal;
@@ -447,6 +422,7 @@ export function createStructures(THREE, deps) {
         objNormal = mat3(instanceMatrix) * objNormal;
       #endif
       vec4 worldPos = modelMatrix * localPos;
+      vWorld = worldPos.xyz;
       vec4 mv = viewMatrix * worldPos;
       vFogDepth = -mv.z;
       vNormalV = normalize(normalMatrix * objNormal);
@@ -467,6 +443,7 @@ export function createStructures(THREE, deps) {
     uniform vec3 uOrb;
     uniform vec3 uShade;
     uniform vec3 uRim;
+    uniform vec3 uAmbient;
     uniform float uFogNear;
     uniform float uFogFar;
     varying vec3 vColor;
@@ -476,26 +453,41 @@ export function createStructures(THREE, deps) {
     varying vec3 vViewDir;
     varying vec3 vSunV;
     varying float vFogDepth;
+    varying vec3 vWorld;
     void main() {
-      // Warm horizon haze, matching the terrain/sky at distance.
       float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
-      vec3 haze = mix(uHorizon, uOrb, 0.34);
+      vec3 haze = mix(uHorizon, uOrb, 0.28);
       if (vInk > 0.5) {
         gl_FragColor = vec4(mix(uInk, haze, fog), 1.0);
-      } else {
-        vec3 base = mix(vColor, uAccent, vTint * 0.34);
-        base = mix(base, uSecondary, vTint * 0.14);
-        vec3 n = normalize(vNormalV);
-        vec3 v = normalize(vViewDir);
-        float ndl = dot(n, normalize(vSunV));
-        float lit = smoothstep(-0.34, 0.50, ndl);
-        vec3 col = mix(base * uShade, base, lit);
-        col = mix(col, base * 1.10 + vec3(0.035), smoothstep(0.42, 0.92, ndl) * 0.5);
-        float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2);
-        col += uRim * rim * 0.10;
-        col = mix(col, haze, fog);
-        gl_FragColor = vec4(col, 1.0);
+        return;
       }
+      vec3 base = mix(vColor, uAccent, vTint * 0.22);
+      base = mix(base, uSecondary, vTint * 0.12);
+      // Weathering / patina streaks from world position.
+      float streak = 0.93 + 0.07 * sin(vWorld.y * 2.6 + vWorld.x * 1.9 + vWorld.z * 1.4);
+      base *= streak;
+      vec3 n = normalize(vNormalV);
+      float ndl = dot(n, normalize(vSunV));
+      float b = ndl * 0.5 + 0.5;
+      float t1 = smoothstep(0.32, 0.41, b);
+      float t2 = smoothstep(0.52, 0.61, b);
+      float t3 = smoothstep(0.74, 0.82, b);
+      vec3 deepCol = base * uShade;
+      vec3 midCol = base * 0.9;
+      vec3 lightCol = base * 1.1 + vec3(0.03, 0.024, 0.012);
+      vec3 brightCol = base * 1.2 + vec3(0.075, 0.06, 0.03);
+      vec3 col = mix(deepCol, midCol, t1);
+      col = mix(col, lightCol, t2);
+      col = mix(col, brightCol, t3);
+      // Warm sunlit rim on the upper silhouette.
+      float face = clamp(dot(n, normalize(vViewDir)), 0.0, 1.0);
+      float rim = pow(1.0 - face, 2.4);
+      col = mix(col, uRim, rim * 0.26 * smoothstep(-0.2, 0.6, ndl + 0.2));
+      col *= uAmbient;
+      float grain = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+      col *= 0.972 + grain * 0.056;
+      col = mix(col, haze, fog);
+      gl_FragColor = vec4(col, 1.0);
     }
   `;
 
@@ -503,11 +495,12 @@ export function createStructures(THREE, deps) {
     uniforms: {
       uAccent: { value: accent },
       uSecondary: { value: secondary },
-      uInk: { value: new THREE.Color(0x3a2b25) },
+      uInk: { value: new THREE.Color(0x2a211c) },
       uHorizon: { value: horizon },
       uOrb: { value: orb },
-      uShade: { value: new THREE.Color(0.72, 0.67, 0.64) },
-      uRim: { value: new THREE.Color(0xfff1d6) },
+      uShade: { value: new THREE.Vector3(0.44, 0.54, 0.56) },
+      uRim: { value: new THREE.Color(0xffe8bc) },
+      uAmbient: { value: new THREE.Vector3(1, 1, 1) },
       uSunWorld: { value: SUN_WORLD },
       uFogNear: fogNear,
       uFogFar: fogFar,
@@ -548,13 +541,13 @@ export function createStructures(THREE, deps) {
     varying float vAlt;
     varying float vFogDepth;
     void main() {
-      float win = 0.62 + 0.38 * sin(uTime * 1.15 + 1.7);
-      float beacon = 0.55 + 0.45 * sin(uTime * 2.1);
+      float win = 0.58 + 0.42 * sin(uTime * 1.15 + 1.7);
+      float beacon = 0.5 + 0.5 * sin(uTime * 2.1);
       float p = mix(win, beacon, vPulse);
       float fade = 1.0 - smoothstep(uFogNear, uFogFar, vFogDepth);
       vec3 tint = mix(uOrb, uAccent, vAlt);
-      vec3 col = tint * vColor * (0.55 + p * 1.5);
-      gl_FragColor = vec4(col * fade, fade * (0.3 + p * 0.7));
+      vec3 col = tint * vColor * (0.34 + p * 0.72);
+      gl_FragColor = vec4(col * fade, fade * (0.24 + p * 0.5));
     }
   `;
   const glowMat = new THREE.ShaderMaterial({
@@ -601,10 +594,8 @@ export function createStructures(THREE, deps) {
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float dist = max(1.0, -mv.z);
-        float pulse = 0.66 + 0.34 * sin(uTime * 2.0 + aPhase);
-        gl_PointSize = clamp(10.0 * uPixelRatio * (150.0 / dist) * pulse, 2.5 * uPixelRatio, 64.0 * uPixelRatio);
-        // The beacon spark reads a little further than the masonry, but is
-        // still fully gone before the streaming radius (LD-024).
+        float pulse = 0.7 + 0.3 * sin(uTime * 2.0 + aPhase);
+        gl_PointSize = clamp(6.0 * uPixelRatio * (140.0 / dist) * pulse, 2.0 * uPixelRatio, 22.0 * uPixelRatio);
         vFade = (1.0 - smoothstep(uFogNear + 40.0, uFogFar + 70.0, dist)) * pulse;
         gl_Position = projectionMatrix * mv;
       }
@@ -615,10 +606,10 @@ export function createStructures(THREE, deps) {
       void main() {
         vec2 uv = gl_PointCoord - 0.5;
         float d = length(uv) * 2.0;
-        float halo = pow(max(0.0, 1.0 - d), 2.4);
-        float core = smoothstep(0.32, 0.0, d);
-        vec3 col = uOrb * (halo * 0.9 + core * 1.7);
-        gl_FragColor = vec4(col * vFade, min(1.0, (halo * 0.7 + core) * vFade));
+        float halo = pow(max(0.0, 1.0 - d), 2.6);
+        float core = smoothstep(0.28, 0.0, d);
+        vec3 col = uOrb * (halo * 0.42 + core * 0.8);
+        gl_FragColor = vec4(col * vFade, min(1.0, (halo * 0.55 + core * 0.8) * vFade));
       }
     `,
     transparent: true,
@@ -629,22 +620,32 @@ export function createStructures(THREE, deps) {
   beaconPoints.frustumCulled = false;
   group.add(beaconPoints);
 
-  // ---------- Geometry helpers ----------
+  // ---------- Palette (earthy natural base; patina, moss, warm wood) ----------
   const C = {
-    stoneDark: new THREE.Color(0x6d5c4d),
-    stone: new THREE.Color(0xa4907a),
-    stoneLight: new THREE.Color(0xc9b89a),
-    stoneWarm: new THREE.Color(0xb59a72),
-    plaster: new THREE.Color(0xe0cfa8),
-    wood: new THREE.Color(0x9a6a44),
-    woodDark: new THREE.Color(0x5f4330),
-    woodLight: new THREE.Color(0xbd8d5c),
-    roof: new THREE.Color(0x8a4f3b),
-    roofDark: new THREE.Color(0x5d3a30),
-    moss: new THREE.Color(0x7f905a),
-    inkWood: new THREE.Color(0x3a2c25),
-    brass: new THREE.Color(0xbf9a5a),
-    banner: new THREE.Color(0xb7593f),
+    stoneDark: new THREE.Color(0x6b5a4c),
+    stone: new THREE.Color(0xa8957c),
+    stoneLight: new THREE.Color(0xd8c6a2),
+    stoneWarm: new THREE.Color(0xbea179),
+    plaster: new THREE.Color(0xe8d5ab),
+    wood: new THREE.Color(0xa06e46),
+    woodDark: new THREE.Color(0x644837),
+    woodLight: new THREE.Color(0xcb9c69),
+    roof: new THREE.Color(0xb85f3f),
+    roofDark: new THREE.Color(0x7a4632),
+    moss: new THREE.Color(0x6f8a4e),
+    mossDark: new THREE.Color(0x3f5a3b),
+    inkWood: new THREE.Color(0x30241e),
+    brass: new THREE.Color(0xb8904f),
+    patina: new THREE.Color(0x4f7f74),
+    banner: new THREE.Color(0xb2573f),
+    bone: new THREE.Color(0xd4c39c),
+    boneDark: new THREE.Color(0x8a7a62),
+    root: new THREE.Color(0x6a4a34),
+    rootLight: new THREE.Color(0xa87c58),
+    shell: new THREE.Color(0x9c8f84),
+    shellDark: new THREE.Color(0x5e5750),
+    glowWarm: new THREE.Color(1.0, 0.86, 0.62),
+    glowCool: new THREE.Color(0.62, 0.95, 0.84),
   };
 
   const _m = new THREE.Matrix4();
@@ -652,6 +653,7 @@ export function createStructures(THREE, deps) {
   const _e = new THREE.Euler();
   const _p = new THREE.Vector3();
   const _s = new THREE.Vector3();
+  const _c = new THREE.Color();
 
   function xform(geo, o) {
     _e.set(o.rx || 0, o.ry || 0, o.rz || 0);
@@ -675,11 +677,182 @@ export function createStructures(THREE, deps) {
   }
   function box(list, w, h, d, o) { push(list, new THREE.BoxGeometry(w, h, d), o); }
   function cyl(list, rt, rb, h, seg, o) { push(list, new THREE.CylinderGeometry(rt, rb, h, seg), o); }
-  function cone(list, r, h, seg, o) { push(list, new THREE.ConeGeometry(r, h, seg), o); }
-  function sphere(list, r, o) { push(list, new THREE.SphereGeometry(r, 10, 8), o); }
-  function torus(list, r, tube, o) { push(list, new THREE.TorusGeometry(r, tube, 6, 18), o); }
-  function plane(list, w, h, o) { push(list, new THREE.PlaneGeometry(w, h), o); }
-  function ring(list, inner, outer, seg, o) { push(list, new THREE.RingGeometry(inner, outer, seg), o); }
+  function sphere(list, r, o) { push(list, new THREE.SphereGeometry(r, 8, 6), o); }
+  function torus(list, r, tube, o) { push(list, new THREE.TorusGeometry(r, tube, 6, 16), o); }
+
+  // Paint vertex colours on a geometry (so merged entries can keep gradients,
+  // moss caps, strata bands and warm undersides).
+  function paintVerts(geo, fn) {
+    const pos = geo.getAttribute("position");
+    const arr = new Float32Array(pos.count * 3);
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      c.copy(geo.userData.baseColor || C.stone);
+      fn(pos.getX(i), pos.getY(i), pos.getZ(i), c, i);
+      arr[i * 3] = c.r;
+      arr[i * 3 + 1] = c.g;
+      arr[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+    return geo;
+  }
+
+  // Tapered swept tube helper (ribs, roots, branches, tendrils).
+  function sweepGeo(pts, seg, radial, radiusFn) {
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const frames = curve.computeFrenetFrames(seg, false);
+    const pos = [];
+    const idx = [];
+    for (let i = 0; i <= seg; i++) {
+      const t = i / seg;
+      const p = curve.getPointAt(t);
+      const N = frames.normals[i];
+      const B = frames.binormals[i];
+      const r = typeof radiusFn === "function" ? radiusFn(t) : radiusFn;
+      for (let j = 0; j < radial; j++) {
+        const a = (j / radial) * TAU;
+        const ca = Math.cos(a) * r;
+        const sa = Math.sin(a) * r;
+        pos.push(p.x + N.x * ca + B.x * sa, p.y + N.y * ca + B.y * sa, p.z + N.z * ca + B.z * sa);
+      }
+    }
+    for (let i = 0; i < seg; i++) {
+      for (let j = 0; j < radial; j++) {
+        const a0 = i * radial + j;
+        const a1 = i * radial + ((j + 1) % radial);
+        const b0 = a0 + radial;
+        const b1 = a1 + radial;
+        idx.push(a0, a1, b0, a1, b1, b0);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // Organic ribbed tube: swept curve painted with dark foot -> warm mid ->
+  // lit top, plus moss on upward-facing stretches.
+  function ribTube(list, pts, seg, radial, radiusFn, o) {
+    const g = sweepGeo(pts, seg, radial, radiusFn);
+    const base = o.color || C.root;
+    const light = o.light || C.rootLight;
+    const y0 = o.y0 === undefined ? -8 : o.y0;
+    const y1 = o.y1 === undefined ? 4 : o.y1;
+    g.userData.baseColor = base;
+    paintVerts(g, (x, y, z, c) => {
+      const t = Math.max(0, Math.min(1, (y - y0) / (y1 - y0)));
+      c.copy(base).lerp(light, 0.18 + t * 0.72);
+      c.multiplyScalar(0.82 + 0.18 * Math.abs(Math.sin(y * 1.9 + x * 1.3 + z * 1.1)));
+      if (o.moss && o.moss > 0) c.lerp(C.moss, o.moss * Math.max(0, 1 - t) * 0.5);
+    });
+    if (o.tint) g.userData.tint = o.tint;
+    list.push({ geo: g, color: base, tint: o.tint || 0, pulse: 0, alt: 0 });
+    return g;
+  }
+
+  // Irregular boulder pile: grounded rock apron pieces with mossy tops.
+  function boulder(list, o) {
+    const s = o.size || 0.7;
+    const g = new THREE.DodecahedronGeometry(1, 0);
+    const pos = g.getAttribute("position");
+    const seed = o.seed || 0;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const j = 1 + 0.17 * Math.sin(x * 4.7 + z * 3.1 + seed) + 0.11 * Math.sin(y * 5.3 + x * 2.2 + seed * 2.0);
+      pos.setXYZ(i, x * j * s * (o.sx || 1), y * j * s * (o.sy || 0.72), z * j * s * (o.sz || 1));
+    }
+    g.userData.baseColor = o.color || C.stone;
+    paintVerts(g, (x, y, z, c) => {
+      const t = Math.max(0, Math.min(1, (y + s * 0.6) / (s * 1.2)));
+      c.copy(o.dark || C.stoneDark).lerp(o.color || C.stone, 0.2 + t * 0.8);
+      c.lerp(o.light || C.stoneLight, Math.pow(t, 3) * 0.35);
+      if (o.moss) c.lerp(C.moss, Math.max(0, (t - 0.45) / 0.55) * o.moss);
+    });
+    push(list, g, {
+      x: o.x, y: o.y, z: o.z, rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || (seed * 0.37) % 0.4,
+    });
+  }
+
+  // Parasol roof shell with scalloped drooping rim, warm underside and ribs.
+  function parasolRoof(op, gl, o) {
+    const seg = o.seg || 12;
+    const rings = o.rings || 4;
+    const R = o.radius;
+    const H = o.height;
+    const lobes = o.lobes || 6;
+    const droop = o.droop === undefined ? R * 0.3 : o.droop;
+    const thick = o.thickness === undefined ? 0.16 : o.thickness;
+    const seed = o.seed || 0;
+    const pos = [];
+    const col = [];
+    const idx = [];
+    function pt(t, a) {
+      const lob = 1 + 0.13 * Math.cos(lobes * a + seed) * t * t;
+      const rad = R * t * lob;
+      const ld = 1 + 0.35 * Math.cos(lobes * a + seed + 0.4) * t * t;
+      const y = H * (1 - t * t) - droop * t * t * t * ld + 0.1 * Math.cos(a + seed * 1.3) * t * t;
+      return { x: Math.cos(a) * rad, y, z: Math.sin(a) * rad };
+    }
+    const c = new THREE.Color();
+    const topCol = o.top || C.roof;
+    const topDark = o.topDark || C.roofDark;
+    const underWarm = o.under || C.wood;
+    const underDark = C.inkWood;
+    // top
+    for (let r = 0; r < rings; r++) {
+      const t = r / (rings - 1);
+      for (let s = 0; s <= seg; s++) {
+        const a = (s / seg) * TAU;
+        const p = pt(t, a);
+        pos.push(p.x, o.y + p.y, p.z);
+        c.copy(topDark).lerp(topCol, 0.2 + t * 0.8).lerp(C.stoneLight, Math.pow(t, 4) * 0.4);
+        c.offsetHSL(0, 0.02, 0.03 * Math.sin(a * 5 + t * 5 + seed));
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    for (let r = 0; r < rings - 1; r++) {
+      for (let s = 0; s < seg; s++) {
+        const q0 = r * (seg + 1) + s, q1 = q0 + 1, q2 = q0 + seg + 1, q3 = q2 + 1;
+        idx.push(q0, q1, q2, q1, q3, q2);
+      }
+    }
+    // underside
+    const topCount = rings * (seg + 1);
+    for (let r = 0; r < rings; r++) {
+      const tu = 1 - r / (rings - 1);
+      for (let s = 0; s <= seg; s++) {
+        const a = (s / seg) * TAU;
+        const p = pt(tu, a);
+        const under = 0.05 + thick * Math.pow(tu, 1.4);
+        pos.push(p.x * 0.98, o.y + p.y - under, p.z * 0.98);
+        c.copy(underWarm).lerp(underDark, 0.25 + (1 - tu) * 0.6);
+        c.multiplyScalar(0.86 + 0.14 * Math.cos(lobes * a + seed));
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    const topRim = (rings - 1) * (seg + 1);
+    for (let s = 0; s < seg; s++) {
+      idx.push(topRim + s, topCount + s, topRim + s + 1, topRim + s + 1, topCount + s, topCount + s + 1);
+    }
+    for (let r = 0; r < rings - 1; r++) {
+      for (let s = 0; s < seg; s++) {
+        const u0 = topCount + r * (seg + 1) + s, u1 = u0 + 1, u2 = u0 + seg + 1, u3 = u2 + 1;
+        idx.push(u0, u2, u1, u1, u2, u3);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    if (o.offsetX || o.offsetZ) g.translate(o.offsetX || 0, 0, o.offsetZ || 0);
+    op.push({ geo: g, color: C.roof, tint: 0.25, pulse: 0, alt: 0 });
+    // Finial
+    cyl(op, 0.06, 0.12, 0.9, 5, { x: o.offsetX || 0, y: o.y + H + 0.32, z: o.offsetZ || 0, color: C.inkWood });
+    sphere(op, 0.18, { x: o.offsetX || 0, y: o.y + H + 0.86, z: o.offsetZ || 0, color: C.brass, tint: 0.45 });
+  }
 
   function mergeGeoms(entries) {
     let total = 0;
@@ -705,11 +878,18 @@ export function createStructures(THREE, deps) {
       const e = item.e;
       pos.set(g.attributes.position.array, off * 3);
       nor.set(g.attributes.normal.array, off * 3);
+      const vcol = g.attributes.color;
       for (let v = 0; v < item.count; v++) {
         const k = (off + v) * 3;
-        col[k] = e.color.r;
-        col[k + 1] = e.color.g;
-        col[k + 2] = e.color.b;
+        if (vcol) {
+          col[k] = vcol.array[v * 3];
+          col[k + 1] = vcol.array[v * 3 + 1];
+          col[k + 2] = vcol.array[v * 3 + 2];
+        } else {
+          col[k] = e.color.r;
+          col[k + 1] = e.color.g;
+          col[k + 2] = e.color.b;
+        }
         tint[off + v] = e.tint;
         pulse[off + v] = e.pulse;
         alt[off + v] = e.alt;
@@ -726,12 +906,8 @@ export function createStructures(THREE, deps) {
     return out;
   }
 
-  const INK_THICK = 0.08;
+  const INK_THICK = 0.075;
 
-  // Append an ink contour shell to a merged opaque geometry: every triangle is
-  // duplicated with its vertices expanded along their normals and reversed
-  // winding (the old BackSide ink mesh's front-facing surfaces stay visible
-  // under FrontSide culling), tagged with aInk = 1 for the fragment shader.
   function addInkShell(geo, thick) {
     const count = geo.attributes.position.count;
     const pos = geo.attributes.position.array;
@@ -792,250 +968,775 @@ export function createStructures(THREE, deps) {
     return out;
   }
 
+  // A lathe body painted with horizontal bands + rib shading from angle.
+  function latheBand(op, profile, seg, dark, mid, light, o) {
+    const pts = profile.map((p) => new THREE.Vector2(p[0], p[1]));
+    const g = new THREE.LatheGeometry(pts, seg);
+    const y0 = profile[0][1], y1 = profile[profile.length - 1][1];
+    g.userData.baseColor = mid;
+    paintVerts(g, (x, y, z, c) => {
+      const ang = Math.atan2(z, x);
+      const t = Math.max(0, Math.min(1, (y - y0) / Math.max(0.001, y1 - y0)));
+      c.copy(dark).lerp(mid, 0.15 + t * 0.8).lerp(light, Math.pow(t, 2.5) * 0.5);
+      c.multiplyScalar(0.86 + 0.12 * Math.cos(ang * 5.0 + y * 0.5));
+      if (o && o.band) c.multiplyScalar(1 - o.band * (0.5 + 0.5 * Math.sin(y * o.bandFreq + 0.6)));
+    });
+    // Position is applied by the caller (geometry.translate) so multi-part
+    // structures can offset the lathe body without double transforms.
+    push(op, g, { color: (o && o.color) || mid, tint: (o && o.tint) || 0 });
+    return g;
+  }
+
   // ---------- Structure builders (local space, y = 0 at foundation top) ----------
 
   function buildBeacon() {
     const op = [];
     const gl = [];
-    // Sunken foundation + stepped plinth. The skirt reaches 6.6u below the
-    // anchor so a plot that drops across its footprint still sits on stone.
-    cyl(op, 3.0, 3.9, 7.2, 8, { y: -3.0, color: C.stoneDark });
-    cyl(op, 3.0, 3.2, 0.35, 8, { y: 0.18, color: C.stone });
-    cyl(op, 2.55, 2.75, 0.32, 8, { y: 0.5, color: C.stoneLight });
-    cyl(op, 2.1, 2.3, 0.32, 8, { y: 0.82, color: C.stone });
-    // Weathered footing stones break the manufactured circle.
-    for (let i = 0; i < 5; i++) {
-      const a = i * 1.7 + 0.4;
-      const r = 3.0 + (i % 2) * 0.5;
-      box(op, 0.9 + (i % 3) * 0.25, 0.5 + (i % 2) * 0.25, 0.7, {
-        x: Math.cos(a) * r, y: 0.04 + (i % 2) * 0.08, z: Math.sin(a) * r,
-        ry: a, color: i % 2 ? C.stoneDark : C.stone,
-      });
-    }
-    // Tapered tower with painted bands.
-    cyl(op, 1.05, 1.55, 7.0, 8, { y: 4.6, color: C.stoneWarm, tint: 0.05 });
-    cyl(op, 1.62, 1.62, 0.22, 8, { y: 2.4, color: C.stoneLight });
-    cyl(op, 1.38, 1.38, 0.2, 8, { y: 4.6, color: C.stoneLight });
-    cyl(op, 1.12, 1.12, 0.2, 8, { y: 6.8, color: C.stoneLight });
-    // Door + lintel.
-    box(op, 0.72, 1.5, 0.3, { y: 1.7, z: 1.36, color: C.inkWood });
-    box(op, 0.95, 0.18, 0.36, { y: 2.5, z: 1.38, color: C.wood });
-    // Gallery, lantern room and roof.
-    cyl(op, 1.5, 1.25, 0.32, 8, { y: 8.25, color: C.woodDark });
-    cyl(op, 0.92, 0.92, 1.4, 8, { y: 9.12, color: C.plaster, tint: 0.08 });
-    for (let i = 0; i < 4; i++) {
-      const a = i * TAU / 4 + Math.PI / 4;
-      box(op, 0.12, 1.5, 0.12, { x: Math.cos(a) * 0.94, y: 9.15, z: Math.sin(a) * 0.94, color: C.woodDark });
-      plane(gl, 0.62, 0.78, {
-        x: Math.cos(a) * 0.96, y: 9.2, z: Math.sin(a) * 0.96,
-        ry: Math.atan2(Math.cos(a), Math.sin(a)),
-        color: new THREE.Color(1.0, 0.94, 0.78), pulse: 1, alt: 0.1,
-      });
-      sphere(gl, 0.1, {
-        x: Math.cos(a) * 1.42, y: 8.02, z: Math.sin(a) * 1.42,
-        color: new THREE.Color(1, 0.9, 0.7), pulse: 0, alt: 0,
-      });
-    }
-    cyl(op, 0.9, 1.1, 0.18, 8, { y: 9.9, color: C.roofDark });
-    cone(op, 1.55, 1.35, 8, { y: 10.5, color: C.roof, tint: 0.5 });
-    cyl(op, 0.04, 0.07, 2.0, 5, { y: 11.9, color: C.inkWood });
-    sphere(op, 0.16, { y: 12.15, color: C.brass, tint: 0.4 });
-    // Beacon core + sky beam (additive).
-    sphere(gl, 0.32, { y: 9.55, color: new THREE.Color(1, 0.98, 0.86), pulse: 1, alt: 0.15 });
-    cone(gl, 0.5, 12.0, 8, {
-      y: 15.6, color: new THREE.Color(0.32, 0.44, 0.4), pulse: 1, alt: 0.45,
+
+    // Grounded rock apron: a deep, strata-painted hillock with a mossy crown
+    // plus boulders around the foot. Extends 8u down so the downhill side is
+    // always buried in the slope.
+    const apron = new THREE.CylinderGeometry(3.3, 5.4, 8.8, 11, 3, false);
+    apron.translate(0, -4.2, 0);
+    apron.userData.baseColor = C.stone;
+    paintVerts(apron, (x, y, z, c) => {
+      const ang = Math.atan2(z, x);
+      const r = Math.sqrt(x * x + z * z);
+      const j = 1 + 0.09 * Math.sin(ang * 4.0 + y * 1.4) + 0.06 * Math.cos(ang * 7.0 - y * 0.8);
+      c.copy(C.stoneDark).lerp(C.stoneWarm, 0.25 + Math.max(0, (y + 1.5) / 2.6) * 0.7);
+      // strata bands
+      c.multiplyScalar(0.82 + 0.2 * Math.abs(Math.sin(y * 2.1 + ang)));
+      // moss cap + lit top rim
+      const topT = Math.max(0, Math.min(1, (y + 0.35) / 0.8));
+      c.lerp(C.moss, topT * 0.72 * (0.55 + 0.45 * Math.cos(ang * 2.0 + 0.4)));
+      c.lerp(C.stoneLight, Math.max(0, 1 - Math.abs(y + 0.25) * 2.4) * 0.25);
+      if (r < 0.1) c.copy(C.stoneDark);
     });
-    // Banners and weathered stones around the base.
-    for (let i = 0; i < 2; i++) {
-      const a = i * Math.PI + 0.6;
-      box(op, 0.34, 1.25, 0.05, {
-        x: Math.cos(a) * 1.35, y: 7.55, z: Math.sin(a) * 1.35,
-        ry: -a + Math.PI / 2, color: C.banner, tint: 0.9,
+    // displace apron radially for an eroded, non-cylindrical silhouette
+    {
+      const p = apron.getAttribute("position");
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const j = 1 + 0.11 * Math.sin(Math.atan2(z, x) * 3 + y * 0.7) + 0.05 * Math.sin(y * 1.9);
+        p.setXYZ(i, x * j, y, z * j);
+      }
+      apron.computeVertexNormals();
+    }
+    op.push({ geo: apron, color: C.stone, tint: 0, pulse: 0, alt: 0 });
+    const apronRocks = [
+      [3.1, 0.3, 0.5, 1.05, 1.1], [-2.9, 0.25, 1.3, 0.9, 1.7], [-2.6, 0.2, -2.1, 1.0, 2.3],
+      [0.9, 0.2, -3.2, 0.86, 3.1], [2.4, -0.1, -2.5, 0.72, 4.2], [-3.8, -0.7, -0.6, 0.8, 5.0],
+      [3.9, -0.8, 1.7, 0.78, 5.8], [1.0, 0.25, 3.2, 0.7, 6.4], [-1.4, 0.2, 3.0, 0.62, 7.1],
+    ];
+    for (let i = 0; i < apronRocks.length; i++) {
+      const r = apronRocks[i];
+      boulder(op, {
+        x: r[0], y: r[1], z: r[2], size: r[3], seed: r[4],
+        moss: 0.78, color: i % 2 ? C.stone : C.stoneWarm, dark: C.stoneDark, light: C.stoneLight,
+        ry: r[4] * 1.3,
       });
     }
-    box(op, 0.9, 0.5, 0.6, { x: 2.15, y: 0.22, z: 0.8, ry: 0.4, color: C.moss, tint: 0.1 });
-    box(op, 0.7, 0.4, 0.5, { x: -2.0, y: 0.18, z: -1.1, ry: -0.7, color: C.stoneLight });
-    return { opaque: op, glow: gl, beacon: new THREE.Vector3(0, 9.55, 0) };
+
+    // Stepped octagonal plinth (half-buried in the mossy crown).
+    latheBand(op, [[2.75, -0.5], [2.6, 0.2], [2.42, 0.3], [2.42, 0.55], [2.2, 0.65], [2.2, 0.86], [1.95, 0.95]], 10,
+      C.stoneDark, C.stone, C.stoneLight, { band: 0.1, bandFreq: 5.0 });
+
+    // Flared cocoon/lantern tower body: swells at the belly, pinches at the
+    // neck and flares into the lantern gallery.
+    const towerProfile = [
+      [1.85, 0.9], [1.52, 1.6], [1.24, 2.6], [1.08, 3.6],
+      [1.2, 4.6], [1.1, 5.6], [0.94, 6.6], [0.86, 7.4],
+      [1.02, 7.9], [0.74, 8.2], [0.86, 8.55], [0.98, 9.05], [1.02, 10.1], [0.86, 10.35],
+    ];
+    latheBand(op, towerProfile, 12, C.stoneWarm, C.stoneLight, new THREE.Color(0xf2e0b8), {
+      band: 0.14, bandFreq: 2.3, tint: 0.04,
+    });
+    // Carved collar rings (patina bronze) around the tower.
+    for (const ry of [2.35, 4.75, 6.85, 8.05]) {
+      const rr = ry < 3 ? 1.32 : (ry < 5 ? 1.24 : (ry < 7 ? 1.0 : 1.06));
+      push(op, new THREE.TorusGeometry(rr, 0.085, 5, 14), { x: 0, y: ry, z: 0, rx: Math.PI / 2, color: C.patina, tint: 0.25 });
+    }
+
+    // Eight vertical ribs climbing the tower (ribbed monolith detail).
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + 0.22;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const pts = [
+        new THREE.Vector3(ca * 2.0, 0.95, sa * 2.0),
+        new THREE.Vector3(ca * 1.62, 2.0, sa * 1.62),
+        new THREE.Vector3(ca * 1.22, 3.6, sa * 1.22),
+        new THREE.Vector3(ca * 1.3, 4.7, sa * 1.3),
+        new THREE.Vector3(ca * 1.04, 6.7, sa * 1.04),
+        new THREE.Vector3(ca * 1.08, 8.1, sa * 1.08),
+        new THREE.Vector3(ca * 1.14, 9.6, sa * 1.14),
+      ];
+      ribTube(op, pts, 7, 4, (t) => 0.11 * (1 - t * 0.35), {
+        color: C.woodDark, light: C.stoneLight, y0: 0.9, y1: 9.8, moss: i % 2 ? 0.5 : 0.2,
+      });
+    }
+
+    // Four flared root buttresses gripping the plinth.
+    const rootAngles = [0.55, 2.0, 3.55, 5.05];
+    for (let i = 0; i < rootAngles.length; i++) {
+      const a = rootAngles[i];
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ribTube(op, [
+        new THREE.Vector3(ca * 1.15, 2.5, sa * 1.15),
+        new THREE.Vector3(ca * 1.85, 1.35, sa * 1.85),
+        new THREE.Vector3(ca * 2.6, 0.45, sa * 2.6),
+        new THREE.Vector3(ca * 3.35, -0.35, sa * 3.35),
+      ], 5, 4, (t) => 0.3 * (1 - t) + 0.07, {
+        color: C.root, light: C.rootLight, y0: -0.4, y1: 2.6, moss: 0.7,
+      });
+    }
+
+    // Door arch (+z faces the river) with lintel and warm slit.
+    push(op, new THREE.BoxGeometry(0.78, 1.5, 0.36), { x: 0, y: 1.72, z: 1.72, color: C.inkWood });
+    push(op, new THREE.TorusGeometry(0.47, 0.11, 4, 9, Math.PI), { x: 0, y: 2.46, z: 1.76, color: C.stoneLight, ry: 0 });
+    box(op, 1.25, 0.2, 0.42, { y: 2.98, z: 1.78, color: C.stoneWarm });
+    for (let i = -1; i <= 1; i += 2) {
+      box(op, 0.16, 1.9, 0.3, { x: i * 0.56, y: 1.85, z: 1.74, color: C.stone });
+    }
+    // Steps down to the bank.
+    box(op, 1.5, 0.22, 0.7, { y: 0.98, z: 2.2, color: C.stoneLight });
+    box(op, 1.8, 0.22, 0.7, { y: 0.72, z: 2.72, color: C.stone });
+    box(op, 2.0, 0.24, 0.7, { y: 0.44, z: 3.22, color: C.stoneWarm });
+
+    // Warm slit windows leaking light from the lantern gallery + mid tower.
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4;
+      const r = 1.0;
+      push(gl, new THREE.PlaneGeometry(0.36, 0.94), {
+        x: Math.cos(a) * (r + 0.08), y: 9.55, z: Math.sin(a) * (r + 0.08),
+        ry: Math.atan2(Math.cos(a), Math.sin(a)),
+        color: C.glowWarm, pulse: 1, alt: 0.12,
+      });
+    }
+    for (let i = 0; i < 2; i++) {
+      const a = i === 0 ? 2.2 : -0.9;
+      push(gl, new THREE.PlaneGeometry(0.16, 0.7), {
+        x: Math.cos(a + Math.PI / 2) * 1.28, y: 4.7, z: Math.sin(a + Math.PI / 2) * 1.28,
+        ry: Math.atan2(Math.cos(a + Math.PI / 2), Math.sin(a + Math.PI / 2)),
+        color: C.glowWarm, pulse: 1, alt: 0.1,
+      });
+    }
+
+    // Lantern core inside the gallery (small, warm) + petal crown opening
+    // around it. Six outer petals + four inner ones = a lantern-flower crown.
+    sphere(gl, 0.5, { y: 10.72, color: new THREE.Color(1, 0.86, 0.6), pulse: 1, alt: 0.12 });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + 0.25;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ribTube(op, [
+        new THREE.Vector3(ca * 0.86, 10.2, sa * 0.86),
+        new THREE.Vector3(ca * 1.72, 11.0, sa * 1.72),
+        new THREE.Vector3(ca * 2.35, 12.05, sa * 2.35),
+        new THREE.Vector3(ca * 2.72, 13.25, sa * 2.72),
+      ], 5, 4, (t) => 0.3 * (1 - t * 0.74) + 0.03, {
+        color: C.roof, light: C.woodLight, y0: 10.2, y1: 13.4, tint: 0.32,
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + 0.85;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ribTube(op, [
+        new THREE.Vector3(ca * 0.62, 10.45, sa * 0.62),
+        new THREE.Vector3(ca * 1.12, 11.5, sa * 1.12),
+        new THREE.Vector3(ca * 1.32, 12.65, sa * 1.32),
+      ], 4, 4, (t) => 0.2 * (1 - t * 0.7) + 0.025, {
+        color: C.patina, light: C.stoneLight, y0: 10.4, y1: 12.7, tint: 0.22,
+      });
+    }
+    push(op, new THREE.TorusGeometry(1.04, 0.09, 5, 14), { x: 0, y: 10.3, z: 0, rx: Math.PI / 2, color: C.brass, tint: 0.35 });
+    cyl(op, 0.05, 0.11, 1.05, 5, { y: 12.95, color: C.inkWood });
+    sphere(op, 0.17, { y: 13.5, color: C.brass, tint: 0.45 });
+
+    // Hanging bells on cords around the gallery rim (silhouette accent).
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + 0.5;
+      const bx = Math.cos(a) * 1.22, bz = Math.sin(a) * 1.22;
+      cyl(op, 0.025, 0.025, 0.8, 3, { x: bx, y: 9.85, z: bz, color: C.inkWood });
+      const bell = new THREE.ConeGeometry(0.15, 0.34, 6);
+      push(op, bell, { x: bx, y: 9.36, z: bz, rx: Math.PI, color: C.roof, tint: 0.35 });
+    }
+
+    // Sky beam (narrow, low additive so it never blows out) + far sparkle.
+    push(gl, new THREE.CylinderGeometry(0.1, 0.34, 24.0, 6, 1, true), {
+      y: 25.5, color: new THREE.Color(0.2, 0.3, 0.26), pulse: 1, alt: 0.55,
+    });
+
+    // Moss drapes and hanging vines on the gallery + buttress.
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + 0.6;
+      ribTube(op, [
+        new THREE.Vector3(Math.cos(a) * 1.1, 10.15, Math.sin(a) * 1.1),
+        new THREE.Vector3(Math.cos(a + 0.12) * 1.16, 9.2, Math.sin(a + 0.12) * 1.16),
+        new THREE.Vector3(Math.cos(a + 0.2) * 1.1, 8.2, Math.sin(a + 0.2) * 1.1),
+      ], 4, 3, (t) => 0.07 * (1 - t * 0.6) + 0.02, {
+        color: C.mossDark, light: C.moss, y0: 8.2, y1: 10.2,
+      });
+    }
+    boulder(op, { x: 2.6, y: 0.58, z: 2.4, size: 0.5, seed: 1.3, moss: 0.9, color: C.stone, dark: C.stoneDark });
+    boulder(op, { x: -2.4, y: 0.42, z: -2.5, size: 0.6, seed: 2.7, moss: 0.85, color: C.stoneWarm, dark: C.stoneDark });
+
+    return { opaque: op, glow: gl, beacon: new THREE.Vector3(0, 9.5, 0) };
   }
 
   function buildPavilion() {
     const op = [];
     const gl = [];
-    // Stilts down into the slope + cross braces. Long enough to find ground on
-    // the downhill side of the plot (the anchor sits on the highest sample).
-    const stiltX = [-2.3, 0, 2.3];
-    const stiltZ = [-1.9, 1.9];
-    for (let i = 0; i < stiltX.length; i++) {
-      for (let j = 0; j < stiltZ.length; j++) {
-        cyl(op, 0.16, 0.2, 11.0, 6, { x: stiltX[i], y: -3.0, z: stiltZ[j], color: C.woodDark });
-        cyl(op, 0.5, 0.68, 0.7, 6, { x: stiltX[i], y: -0.18, z: stiltZ[j], color: C.stoneDark });
+
+    // Three branching stilt-root trunks: thick, curved and rooted deep below
+    // the deck so they always meet the slope (anchor sits on the highest
+    // sample of the footprint, downhill sides drop up to ~8u).
+    const trunks = [
+      { x: -2.3, z: 1.7, lean: 0.3, seed: 0.4 },
+      { x: 2.5, z: 1.5, lean: -0.25, seed: 1.8 },
+      { x: 0.3, z: -2.4, lean: -0.15, seed: 3.1 },
+    ];
+    for (let ti = 0; ti < trunks.length; ti++) {
+      const T = trunks[ti];
+      // main stem
+      ribTube(op, [
+        new THREE.Vector3(T.x * 1.5, -12.5, T.z * 1.5),
+        new THREE.Vector3(T.x * 1.3, -5.2, T.z * 1.3),
+        new THREE.Vector3(T.x * 1.12, -1.4, T.z * 1.12),
+        new THREE.Vector3(T.x, 0.9, T.z),
+        new THREE.Vector3(T.x + T.lean * 0.3, 2.35, T.z),
+      ], 10, 6, (t) => 0.24 + 0.34 * Math.pow(1 - t, 1.6) + 0.38 * Math.pow(1 - t, 7), {
+        color: C.root, light: C.rootLight, y0: -12.5, y1: 2.4, moss: 0.55,
+      });
+      // root flares around the trunk lower down
+      for (let r = 0; r < 3; r++) {
+        const a = (r / 3) * TAU + T.seed * 1.7;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        ribTube(op, [
+          new THREE.Vector3(T.x * 1.16, -1.2, T.z * 1.16),
+          new THREE.Vector3(T.x * 1.16 + ca * 0.9, -2.4, T.z * 1.16 + sa * 0.9),
+          new THREE.Vector3(T.x * 1.16 + ca * 1.7, -4.6, T.z * 1.16 + sa * 1.7),
+        ], 4, 4, (t) => 0.3 * (1 - t) + 0.07, {
+          color: C.root, light: C.rootLight, y0: -4.6, y1: -1.0, moss: 0.6,
+        });
+      }
+      // boulders packed around the trunk where it breaks the slope
+      const rockYs = [-0.35, -1.5];
+      for (let k = 0; k < 2; k++) {
+        const a = T.seed * 2.0 + k * 2.4;
+        boulder(op, {
+          x: T.x * 1.14 + Math.cos(a) * (0.95 + k * 0.35),
+          y: rockYs[k],
+          z: T.z * 1.14 + Math.sin(a) * (0.95 + k * 0.35),
+          size: 0.78 - k * 0.16, seed: T.seed * 3.0 + k * 1.7, moss: 0.7,
+          color: k ? C.stoneWarm : C.stone, dark: C.stoneDark, light: C.stoneLight,
+        });
+      }
+      // branching arms up to the deck corners
+      for (let b = 0; b < 2; b++) {
+        const ang = T.seed * 1.3 + b * 2.6 + 0.4;
+        const ex = T.x + Math.cos(ang) * 1.35;
+        const ez = T.z + Math.sin(ang) * 1.35;
+        ribTube(op, [
+          new THREE.Vector3(T.x, 1.2, T.z),
+          new THREE.Vector3((T.x + ex) * 0.52, 1.95, (T.z + ez) * 0.52),
+          new THREE.Vector3(ex, 2.5, ez),
+        ], 4, 4, (t) => 0.2 * (1 - t) + 0.08, {
+          color: C.root, light: C.rootLight, y0: 1.2, y1: 2.5,
+        });
       }
     }
-    box(op, 5.6, 0.22, 0.22, { y: 1.35, z: -1.9, color: C.woodDark });
-    box(op, 5.6, 0.22, 0.22, { y: 1.35, z: 1.9, color: C.woodDark });
-    box(op, 0.22, 0.22, 4.0, { x: -2.3, y: 0.45, color: C.woodDark });
-    box(op, 0.22, 0.22, 4.0, { x: 2.3, y: 0.45, color: C.woodDark });
-    // Deck + trim.
-    box(op, 5.8, 0.3, 4.6, { y: 2.65, color: C.wood });
-    box(op, 6.0, 0.15, 0.25, { y: 2.85, z: 2.35, color: C.woodLight });
-    box(op, 6.0, 0.15, 0.25, { y: 2.85, z: -2.35, color: C.woodLight });
-    // Dock toward the river (-X local).
+
+    // Deck: thick round woven platform with plank bands and a carved rim.
+    latheBand(op, [[2.9, 2.24], [3.32, 2.34], [3.38, 2.62], [3.28, 2.86], [2.86, 2.94]], 12,
+      C.woodDark, C.wood, C.woodLight, { band: 0.16, bandFreq: 9.0 });
+    push(op, new THREE.TorusGeometry(3.34, 0.09, 5, 18), { y: 2.62, rx: Math.PI / 2, color: C.stoneLight, tint: 0.1 });
+
+    // Main pod hut: ribbed ovoid shell with glowing slit windows.
+    latheBand(op, [[1.35, 2.9], [2.0, 3.25], [2.3, 4.3], [2.2, 5.35], [1.62, 6.18], [0.66, 6.66], [0.0, 6.76]], 12,
+      C.stoneWarm, C.plaster, new THREE.Color(0xf4e4bc), { band: 0.12, bandFreq: 2.8 });
     for (let i = 0; i < 8; i++) {
-      box(op, 0.85, 0.16, 1.0, { x: -3.4 - i * 0.85, y: 2.35, color: i % 2 ? C.wood : C.woodLight });
+      const a = (i / 8) * TAU + 0.3;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ribTube(op, [
+        new THREE.Vector3(ca * 2.02, 3.1, sa * 2.02),
+        new THREE.Vector3(ca * 2.36, 4.3, sa * 2.36),
+        new THREE.Vector3(ca * 2.22, 5.42, sa * 2.22),
+        new THREE.Vector3(ca * 1.4, 6.34, sa * 1.4),
+        new THREE.Vector3(ca * 0.4, 6.78, sa * 0.4),
+      ], 5, 4, (t) => 0.1 * (1 - t * 0.5) + 0.03, {
+        color: C.woodLight, light: C.plaster, y0: 3.0, y1: 6.8, moss: i % 3 === 0 ? 0.35 : 0,
+      });
     }
-    for (let i = 0; i < 3; i++) {
-      const dx = -4.6 - i * 1.7;
-      cyl(op, 0.12, 0.15, 11.0, 6, { x: dx, y: -2.9, z: -0.8, color: C.woodDark });
-      cyl(op, 0.12, 0.15, 11.0, 6, { x: dx, y: -2.9, z: 0.8, color: C.woodDark });
-      box(op, 0.1, 0.8, 0.1, { x: dx, y: 2.9, z: -0.95, color: C.woodDark });
-      box(op, 0.1, 0.8, 0.1, { x: dx, y: 2.9, z: 0.95, color: C.woodDark });
-    }
-    box(op, 6.4, 0.1, 0.1, { x: -5.6, y: 3.28, z: -0.95, color: C.woodDark });
-    box(op, 6.4, 0.1, 0.1, { x: -5.6, y: 3.28, z: 0.95, color: C.woodDark });
-    // Hut walls + corner posts.
-    box(op, 3.2, 2.0, 2.8, { y: 3.85, color: C.plaster, tint: 0.06 });
-    box(op, 1.55, 1.75, 0.14, { y: 3.72, z: 1.42, color: C.woodLight });
-    box(op, 1.45, 1.65, 0.1, { y: 3.78, z: 1.5, color: C.woodDark });
+    // Door (+z) with arch + two warm windows and a river-side slit.
+    box(op, 0.86, 1.55, 0.32, { y: 3.62, z: 1.86, color: C.inkWood });
+    push(op, new THREE.TorusGeometry(0.47, 0.1, 4, 9, Math.PI), { x: 0, y: 4.36, z: 1.9, color: C.woodLight });
     for (let sx = -1; sx <= 1; sx += 2) {
+      push(gl, new THREE.PlaneGeometry(0.42, 0.62), { x: sx * 0.86, y: 4.62, z: 1.93, color: C.glowWarm, pulse: 0, alt: 0.05 });
+      box(op, 0.54, 0.1, 0.14, { x: sx * 0.86, y: 4.96, z: 1.9, color: C.woodDark });
+      box(op, 0.54, 0.1, 0.14, { x: sx * 0.86, y: 4.28, z: 1.9, color: C.woodDark });
+    }
+    push(gl, new THREE.PlaneGeometry(0.34, 0.7), { x: -1.98, y: 4.4, z: 0.2, ry: -Math.PI / 2, color: C.glowWarm, pulse: 0, alt: 0.05 });
+
+    // Main parasol roof (scalloped, warm underside, ribs) with mossy crown.
+    parasolRoof(op, gl, {
+      radius: 3.5, height: 1.4, y: 6.5, seg: 14, rings: 4, lobes: 6, seed: 0.7,
+      top: C.roof, topDark: C.roofDark, under: C.woodLight, droop: 1.05,
+    });
+
+    // Second smaller pod hanging on the deck shoulder with its own parasol.
+    const bx = 2.15, bz = -1.3;
+    latheBand(op, [[0.9, 2.86], [1.3, 3.2], [1.48, 4.05], [1.32, 4.92], [0.62, 5.56], [0.0, 5.68]], 10,
+      C.stoneWarm, C.plaster, new THREE.Color(0xf2e0b6), { band: 0.12, bandFreq: 3.2, x: bx, z: bz, ry: 0.6 });
+    // shift the lathe body to (bx, bz) — latheBand pushed at origin, so rebuild:
+    // (the push above was at origin; move its geometry)
+    {
+      const last = op[op.length - 1];
+      last.geo.translate(bx, 0, bz);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + 0.8;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      ribTube(op, [
+        new THREE.Vector3(bx + ca * 1.28, 3.05, bz + sa * 1.28),
+        new THREE.Vector3(bx + ca * 1.38, 4.05, bz + sa * 1.38),
+        new THREE.Vector3(bx + ca * 1.12, 4.95, bz + sa * 1.12),
+        new THREE.Vector3(bx + ca * 0.5, 5.56, bz + sa * 0.5),
+      ], 4, 4, (t) => 0.085 * (1 - t * 0.5) + 0.025, {
+        color: C.root, light: C.stoneLight, y0: 3.0, y1: 5.6,
+      });
+    }
+    push(gl, new THREE.PlaneGeometry(0.46, 0.36), { x: bx - 0.7, y: 4.2, z: bz + 1.06, ry: -0.5, color: C.glowWarm, pulse: 0, alt: 0.05 });
+    parasolRoof(op, gl, {
+      radius: 2.35, height: 1.05, y: 5.62, seg: 12, rings: 4, lobes: 5, seed: 2.4,
+      top: C.roof, topDark: C.roofDark, under: C.woodLight, droop: 0.7,
+      offsetX: bx, offsetZ: bz,
+    });
+    // glowing lantern hanging under the small roof
+    sphere(gl, 0.17, { x: bx + 0.2, y: 5.12, z: bz + 1.25, color: C.glowWarm, pulse: 0, alt: 0.2 });
+
+    // Curling root-tendril dock reaching toward the river (-X local).
+    ribTube(op, [
+      new THREE.Vector3(-3.0, 2.42, 0.05),
+      new THREE.Vector3(-5.0, 2.18, 0.1),
+      new THREE.Vector3(-7.2, 2.1, 0.16),
+      new THREE.Vector3(-8.7, 2.32, 0.12),
+      new THREE.Vector3(-9.25, 2.86, 0.05),
+    ], 10, 6, (t) => 0.42 * (1 - t * 0.62) + 0.08, {
+      color: C.root, light: C.rootLight, y0: 2.0, y1: 2.9, moss: 0.35,
+    });
+    // dock planks (slightly tilted slabs following the tendril)
+    for (let i = 0; i < 7; i++) {
+      const px = -3.75 - i * 0.8;
+      const py = 2.5 - i * 0.035 + Math.sin(i * 0.6) * 0.05;
+      box(op, 0.66, 0.16, 1.95, {
+        x: px, y: py, z: 0.08, ry: (i % 2 ? 0.04 : -0.03), rz: -0.02,
+        color: i % 2 ? C.wood : C.woodLight,
+      });
+    }
+    // dock posts + rope rails + lantern at the tip
+    for (let i = 0; i < 3; i++) {
+      const px = -4.4 - i * 1.55;
       for (let sz = -1; sz <= 1; sz += 2) {
-        box(op, 0.22, 2.2, 0.22, { x: sx * 1.55, y: 3.85, z: sz * 1.35, color: C.woodDark });
+        cyl(op, 0.055, 0.075, 1.0, 5, { x: px, y: 2.98, z: 0.08 + sz * 0.78, color: C.woodDark });
       }
     }
-    // Glowing windows (front + river side).
-    plane(gl, 0.7, 0.8, { x: -0.85, y: 3.95, z: 1.58, color: new THREE.Color(1, 0.9, 0.66), pulse: 0, alt: 0 });
-    plane(gl, 0.7, 0.8, { x: 0.85, y: 3.95, z: 1.58, color: new THREE.Color(1, 0.9, 0.66), pulse: 0, alt: 0 });
-    plane(gl, 0.62, 0.72, { x: -1.62, y: 3.95, z: 0.5, ry: -Math.PI / 2, color: new THREE.Color(1, 0.86, 0.6), pulse: 0, alt: 0 });
-    // Two-tier roof.
-    cone(op, 3.15, 0.95, 4, { y: 5.25, ry: Math.PI / 4, color: C.roof, tint: 0.45 });
-    cone(op, 2.1, 1.0, 4, { y: 5.95, ry: Math.PI / 4, color: C.roofDark, tint: 0.25 });
-    box(op, 0.35, 0.18, 0.18, { x: 2.65, y: 5.05, z: 2.65, ry: Math.PI / 4, color: C.roofDark });
-    box(op, 0.35, 0.18, 0.18, { x: -2.65, y: 5.05, z: 2.65, ry: Math.PI / 4, color: C.roofDark });
-    box(op, 0.35, 0.18, 0.18, { x: 2.65, y: 5.05, z: -2.65, ry: Math.PI / 4, color: C.roofDark });
-    box(op, 0.35, 0.18, 0.18, { x: -2.65, y: 5.05, z: -2.65, ry: Math.PI / 4, color: C.roofDark });
-    // Lantern pole.
-    cyl(op, 0.06, 0.08, 3.2, 5, { x: 2.3, y: 4.2, z: 1.9, color: C.woodDark });
-    box(op, 0.4, 0.08, 0.08, { x: 2.1, y: 5.75, z: 1.9, color: C.woodDark });
-    sphere(gl, 0.2, { x: 1.95, y: 5.55, z: 1.9, color: new THREE.Color(1, 0.9, 0.7), pulse: 0, alt: 0.25 });
-    // Deck railing.
-    for (let i = 0; i < 5; i++) {
-      box(op, 0.08, 0.75, 0.08, { x: -2.7 + i * 1.35, y: 3.3, z: 2.3, color: C.woodDark });
+    for (let sz = -1; sz <= 1; sz += 2) {
+      ribTube(op, [
+        new THREE.Vector3(-4.4, 3.4, 0.08 + sz * 0.78),
+        new THREE.Vector3(-5.95, 3.28, 0.08 + sz * 0.78),
+        new THREE.Vector3(-7.5, 3.38, 0.08 + sz * 0.78),
+      ], 4, 3, 0.03, { color: C.woodDark, light: C.wood, y0: 3.2, y1: 3.5 });
     }
-    box(op, 5.7, 0.08, 0.08, { y: 3.65, z: 2.3, color: C.woodDark });
+    cyl(op, 0.05, 0.075, 1.6, 5, { x: -8.35, y: 3.28, z: 0.08, color: C.woodDark });
+    box(op, 0.42, 0.07, 0.07, { x: -8.18, y: 4.02, z: 0.08, color: C.woodDark });
+    sphere(gl, 0.19, { x: -8.05, y: 3.8, z: 0.08, color: C.glowWarm, pulse: 0, alt: 0.22 });
+
+    // Deck railing on the valley side (+z) between the pods.
+    for (let i = 0; i < 4; i++) {
+      const a = 0.55 + i * 0.42;
+      box(op, 0.08, 0.82, 0.08, { x: Math.cos(a) * 3.1, y: 3.32, z: Math.sin(a) * 3.1, color: C.woodDark });
+    }
+    ribTube(op, [
+      new THREE.Vector3(Math.cos(0.45) * 3.12, 3.7, Math.sin(0.45) * 3.12),
+      new THREE.Vector3(Math.cos(1.05) * 3.16, 3.78, Math.sin(1.05) * 3.16),
+      new THREE.Vector3(Math.cos(1.72) * 3.12, 3.68, Math.sin(1.72) * 3.12),
+    ], 4, 3, 0.055, { color: C.woodDark, light: C.wood, y0: 3.5, y1: 3.9 });
+
+    // Hanging vines from the eaves + moss clumps on the roof.
+    for (let i = 0; i < 3; i++) {
+      const a = 1.4 + i * 1.9;
+      const r = 3.02;
+      ribTube(op, [
+        new THREE.Vector3(Math.cos(a) * r, 6.12, Math.sin(a) * r),
+        new THREE.Vector3(Math.cos(a + 0.1) * (r + 0.06), 5.25, Math.sin(a + 0.1) * (r + 0.06)),
+        new THREE.Vector3(Math.cos(a + 0.16) * r, 4.3, Math.sin(a + 0.16) * r),
+      ], 4, 3, (t) => 0.06 * (1 - t * 0.5) + 0.02, {
+        color: C.mossDark, light: C.moss, y0: 4.3, y1: 6.15,
+      });
+    }
+    boulder(op, { x: 0.4, y: 6.62, z: 0.2, size: 0.5, seed: 4.2, moss: 1.0, sy: 0.4, color: C.moss, dark: C.mossDark, light: C.moss });
+    boulder(op, { x: -1.1, y: 6.52, z: 0.6, size: 0.4, seed: 5.5, moss: 1.0, sy: 0.45, color: C.moss, dark: C.mossDark, light: C.moss });
+
     return { opaque: op, glow: gl, beacon: null };
   }
 
   function buildBridge() {
     const op = [];
     const gl = [];
-    const S = 30;
-    const H = 8.4;
-    // Spandrel wall with three arched openings, extruded across the river.
-    const shape = new THREE.Shape();
-    shape.moveTo(-S / 2, -0.6);
-    shape.lineTo(S / 2, -0.6);
-    shape.lineTo(S / 2, H);
-    shape.lineTo(-S / 2, H);
-    shape.closePath();
-    const centers = [-S / 3, 0, S / 3];
-    for (let i = 0; i < centers.length; i++) {
-      const c = centers[i];
-      const R = S / 6 - 0.55;
-      const spring = H * 0.33;
-      const hole = new THREE.Path();
-      hole.moveTo(c - R, -0.2);
-      hole.lineTo(c - R, spring);
-      hole.absarc(c, spring, R, Math.PI, 0, true);
-      hole.lineTo(c + R, -0.2);
-      hole.closePath();
-      shape.holes.push(hole);
+    const HALF = 14.9;
+
+    // Two slender ribbed arch ribs (local z = +-1.35) springing from the
+    // piers to a crown under the deck. They carry the deck like a root frame.
+    for (let side = -1; side <= 1; side += 2) {
+      const zr = side * 1.35;
+      const pts = [
+        new THREE.Vector3(-HALF, -3.4, zr * 1.12),
+        new THREE.Vector3(-HALF + 0.3, 1.6, zr),
+        new THREE.Vector3(-11.2, 6.4, zr),
+        new THREE.Vector3(-6.4, 9.9, zr * 0.96),
+        new THREE.Vector3(0, 10.62, zr * 0.92),
+        new THREE.Vector3(6.4, 9.9, zr * 0.96),
+        new THREE.Vector3(11.2, 6.4, zr),
+        new THREE.Vector3(HALF - 0.3, 1.6, zr),
+        new THREE.Vector3(HALF, -3.4, zr * 1.12),
+      ];
+      ribTube(op, pts, 16, 6, (t) => 0.34 + 0.3 * Math.pow(Math.abs(t * 2 - 1), 1.7), {
+        color: C.root, light: C.stoneLight, y0: -3.4, y1: 10.6, moss: 0.35, tint: 0.04,
+      });
+      // A secondary slimmer rib hugging the main one from outside (twin-rib).
+      const pts2 = pts.map((p, i) => new THREE.Vector3(p.x, p.y * 0.86 + 1.0, p.z + side * 0.52));
+      pts2[0].y = -3.0; pts2[pts2.length - 1].y = -3.0;
+      ribTube(op, pts2, 12, 4, (t) => 0.2 + 0.16 * Math.pow(Math.abs(t * 2 - 1), 1.5), {
+        color: C.root, light: C.woodLight, y0: -3.0, y1: 9.6,
+      });
     }
-    const bodyGeo = new THREE.ExtrudeGeometry(shape, { depth: 2.2, bevelEnabled: false, curveSegments: 10 });
-    bodyGeo.translate(0, 0, -1.1);
-    push(op, bodyGeo, { color: C.stoneWarm, tint: 0.06 });
-    // Deck, parapets and end piers.
-    box(op, S + 0.8, 0.45, 3.0, { y: H + 0.12, color: C.stoneLight });
-    box(op, S + 0.8, 0.5, 0.26, { y: H + 0.55, z: 1.42, color: C.stone });
-    box(op, S + 0.8, 0.5, 0.26, { y: H + 0.55, z: -1.42, color: C.stone });
-    for (let s = -1; s <= 1; s += 2) {
-      // Pier column reaches 8u below the anchor so it is buried on the lower
-      // bank while the deck still clears the higher one.
-      box(op, 1.8, H + 8.0, 3.0, { x: s * (S / 2 - 0.8), y: (H - 8.0) / 2, color: C.stoneDark });
-      box(op, 2.2, 1.1, 3.4, { x: s * (S / 2 - 0.8), y: 0.2, color: C.stoneDark });
-      box(op, 2.0, 0.3, 3.2, { x: s * (S / 2 - 0.8), y: H + 0.9, color: C.stoneLight });
-      // Weathered boulders around the pier footing.
-      for (let k = 0; k < 3; k++) {
-        const a = k * 2.1 + s;
-        box(op, 0.8, 0.45, 0.6, {
-          x: s * (S / 2 - 0.8) + Math.cos(a) * 1.4,
-          y: -0.15 - k * 0.12,
-          z: Math.sin(a) * 1.3,
-          ry: a, color: k % 2 ? C.stone : C.stoneDark,
+
+    // Deck: cambered walkway slabs (not a solid wall), so the span reads light
+    // and the view underneath stays open.
+    const slabN = 10;
+    for (let i = 0; i < slabN; i++) {
+      const x0 = -15 + (i / slabN) * 30;
+      const x1 = -15 + ((i + 1) / slabN) * 30;
+      const xm = (x0 + x1) * 0.5;
+      const y0 = bridgeDeckAt(x0), y1 = bridgeDeckAt(x1);
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      const ang = Math.atan2(y1 - y0, x1 - x0);
+      box(op, len + 0.14, 0.32, 3.5, {
+        x: xm, y: (y0 + y1) * 0.5, z: 0, rz: ang,
+        color: i % 2 ? C.stoneWarm : C.wood, tint: 0.04,
+      });
+      // Edge fascia beams along both sides.
+      for (let sz = -1; sz <= 1; sz += 2) {
+        box(op, len + 0.1, 0.42, 0.3, {
+          x: xm, y: (y0 + y1) * 0.5 - 0.12, z: sz * 1.72, rz: ang, color: C.woodDark,
         });
       }
-      // Parapet lamps.
-      cyl(op, 0.08, 0.1, 1.1, 5, { x: s * (S / 2 - 2.2), y: H + 1.0, z: 1.42, color: C.woodDark });
-      sphere(gl, 0.2, { x: s * (S / 2 - 2.2), y: H + 1.65, z: 1.42, color: new THREE.Color(1, 0.9, 0.7), pulse: 0, alt: 0.2 });
     }
-    // Keystones + hanging lanterns under the deck.
-    for (let i = 0; i < centers.length; i++) {
-      box(op, 0.5, 0.7, 2.3, { x: centers[i], y: H * 0.33 + (S / 6 - 0.55), color: C.stoneLight });
-      sphere(gl, 0.16, { x: centers[i], y: H - 0.9, z: 0, color: new THREE.Color(1, 0.85, 0.62), pulse: 0, alt: 0.35 });
+
+    // Parapet posts + rope rail following the camber on both edges.
+    for (let side = -1; side <= 1; side += 2) {
+      const zr = side * 1.78;
+      const railPts = [];
+      for (let i = 0; i <= 12; i++) {
+        const px = -15 + i * 2.5;
+        const py = bridgeDeckAt(px);
+        if (i % 2 === 0) {
+          box(op, 0.16, 0.95, 0.16, { x: px, y: py + 0.66, z: zr, color: C.woodDark });
+          cyl(op, 0.2, 0.16, 0.14, 5, { x: px, y: py + 1.18, z: zr, color: C.stoneLight });
+        } else {
+          box(op, 0.1, 0.56, 0.1, { x: px, y: py + 0.5, z: zr, color: C.wood });
+        }
+        railPts.push(new THREE.Vector3(px, py + 1.05, zr));
+      }
+      ribTube(op, railPts, 14, 4, 0.075, { color: C.woodDark, light: C.woodLight, y0: 10.6, y1: 11.8, tint: 0.0 });
     }
-    // A little moss / wear on the deck.
-    box(op, 2.2, 0.08, 0.8, { x: 3.4, y: H + 0.38, z: 0.4, color: C.moss, tint: 0.12 });
+
+    // Crown lantern shrine at the centre of the deck (low-profile, 2.6u tall).
+    const cy = bridgeDeckAt(0) + 0.16;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + Math.PI / 4;
+      cyl(op, 0.09, 0.12, 1.7, 5, { x: Math.cos(a) * 0.95, y: cy + 0.85, z: Math.sin(a) * 0.95, color: C.woodDark });
+    }
+    parasolRoof(op, gl, {
+      radius: 1.75, height: 0.95, y: cy + 1.62, seg: 10, rings: 3, lobes: 5, seed: 1.3,
+      top: C.roof, topDark: C.roofDark, under: C.woodLight, droop: 0.5,
+    });
+    latheBand(op, [[0.55, cy + 0.4], [0.72, cy + 0.8], [0.56, cy + 1.3], [0.28, cy + 1.55]], 8,
+      C.woodDark, C.plaster, C.stoneLight, { band: 0.1, bandFreq: 3.0 });
+    sphere(gl, 0.24, { y: cy + 1.08, color: C.glowWarm, pulse: 0, alt: 0.12 });
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + 0.7;
+      sphere(gl, 0.15, { x: Math.cos(a) * 1.45, y: cy + 1.42, z: Math.sin(a) * 1.45, color: C.glowWarm, pulse: 0, alt: 0.22 });
+    }
+
+    // Piers: tapered stone columns rooted into rock aprons + root buttresses.
+    for (let side = -1; side <= 1; side += 2) {
+      const px = side * (HALF - 0.2);
+      // pier column down to y=-11 so it always reaches the bank
+      latheBand(op, [[1.5, 1.25], [1.28, 1.55], [1.16, 2.2], [1.32, 2.7]], 8,
+        C.stoneDark, C.stone, C.stoneLight, { band: 0.14, bandFreq: 3.0, x: px });
+      // move the lathe to the pier x
+      op[op.length - 1].geo.translate(px, 0, 0);
+      const shaft = new THREE.CylinderGeometry(1.12, 1.62, 13.2, 8, 3);
+      shaft.translate(px, -5.1, 0);
+      shaft.userData.baseColor = C.stone;
+      paintVerts(shaft, (x, y, z, c) => {
+        const ang = Math.atan2(z, x - px);
+        const t = Math.max(0, Math.min(1, (y + 11.5) / 12.8));
+        c.copy(C.stoneDark).lerp(C.stoneWarm, 0.2 + t * 0.7);
+        c.multiplyScalar(0.82 + 0.2 * Math.abs(Math.sin(y * 1.8 + ang * 1.5)));
+        c.lerp(C.moss, Math.max(0, 1 - t * 3.0) * 0.5 * (0.5 + 0.5 * Math.cos(ang * 2 + 0.5)));
+      });
+      op.push({ geo: shaft, color: C.stone, tint: 0, pulse: 0, alt: 0 });
+      // root buttresses gripping the bank
+      for (let r = 0; r < 3; r++) {
+        const a = r * 2.1 + (side > 0 ? 0.4 : 1.6);
+        const ca = Math.cos(a), sa = Math.sin(a);
+        ribTube(op, [
+          new THREE.Vector3(px + ca * 1.1, 1.6, sa * 1.1),
+          new THREE.Vector3(px + ca * 2.2, 0.2, sa * 2.2),
+          new THREE.Vector3(px + ca * 3.3, -2.2, sa * 3.3),
+        ], 5, 4, (t) => 0.42 * (1 - t) + 0.1, {
+          color: C.root, light: C.rootLight, y0: -2.4, y1: 1.8, moss: 0.6,
+        });
+      }
+      const baseRocks = [
+        [1.4, 0.2, 1.3, 1.1], [-1.2, -0.1, -1.5, 1.2], [0.3, -0.5, 1.9, 0.9],
+        [-0.4, -0.9, -2.0, 1.0], [2.4, -1.3, 0.4, 1.0], [-2.6, -1.5, 0.5, 1.05],
+      ];
+      for (let i = 0; i < baseRocks.length; i++) {
+        const r = baseRocks[i];
+        boulder(op, {
+          x: px + r[0] * side, y: r[1] - 0.2, z: r[2], size: r[3] * 0.88, seed: 7 + i + side * 1.5,
+          moss: 0.72, color: i % 2 ? C.stone : C.stoneWarm, dark: C.stoneDark, light: C.stoneLight,
+        });
+      }
+    }
+
+    // Hanging lanterns under the deck (small warm points) and vines near ends.
+    for (let i = -1; i <= 1; i++) {
+      const px = i * 5.4;
+      const py = bridgeDeckAt(px) - 0.6;
+      cyl(op, 0.025, 0.025, 0.55, 3, { x: px, y: py + 0.38, z: 0, color: C.inkWood });
+      sphere(gl, 0.15, { x: px, y: py, z: 0, color: C.glowWarm, pulse: 0, alt: 0.28 });
+    }
+    for (let side = -1; side <= 1; side += 2) {
+      for (let k = 0; k < 2; k++) {
+        const px = side * (8.2 + k * 2.6);
+        const py = bridgeDeckAt(px) - 0.25;
+        ribTube(op, [
+          new THREE.Vector3(px, py, 1.86),
+          new THREE.Vector3(px + 0.15, py - 1.1, 1.98),
+          new THREE.Vector3(px - 0.1, py - 2.2 - k * 0.6, 1.9),
+        ], 4, 3, (t) => 0.07 * (1 - t * 0.5) + 0.02, {
+          color: C.mossDark, light: C.moss, y0: py - 2.8, y1: py,
+        });
+      }
+    }
+    // Mossy deck patches / planter tufts.
+    for (let i = 0; i < 4; i++) {
+      const px = -10 + i * 6.6;
+      const side = i % 2 ? 1 : -1;
+      boulder(op, {
+        x: px, y: bridgeDeckAt(px) + 0.34, z: side * 1.2, size: 0.36, seed: 9 + i, sy: 0.42,
+        moss: 1.0, color: C.moss, dark: C.mossDark, light: C.moss,
+      });
+    }
+
     return { opaque: op, glow: gl, beacon: null };
   }
 
   function buildRuins() {
     const op = [];
     const gl = [];
-    // Deep foundation skirt in weathered strata + tilted stone platform, so
-    // the downhill face reads as a rocky promontory rather than a pedestal.
-    cyl(op, 5.4, 6.1, 7.0, 10, { y: -6.4, color: C.stoneDark });
-    cyl(op, 5.2, 5.6, 3.2, 10, { y: -1.6, color: C.stoneWarm });
-    cyl(op, 5.0, 5.2, 1.2, 10, { y: 0.4, color: C.stone });
-    cyl(op, 4.5, 4.5, 0.18, 10, { y: 1.22, color: C.stoneLight });
-    // Rough boulders where the platform meets the slope.
-    for (let i = 0; i < 6; i++) {
-      const a = i * 1.05 + 0.3;
-      box(op, 1.0, 0.55, 0.8, {
-        x: Math.cos(a) * 5.5, y: 0.12, z: Math.sin(a) * 5.5,
-        ry: a, color: i % 2 ? C.stoneDark : C.stone,
-      });
-    }
-    // Standing stones, some tall, one fallen.
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * TAU + 0.18;
-      const r = 4.45;
-      const h = i === 2 || i === 6 ? 0.55 : 1.5 + world.hash01(i, 3, 77) * 2.0;
-      const tilt = i === 5 ? 1.45 : (world.hash01(i, 8, 78) - 0.5) * 0.22;
-      box(op, 0.62, h, 0.4, {
-        x: Math.cos(a) * r, y: 1.2 + h * 0.5, z: Math.sin(a) * r,
-        ry: -a + Math.PI / 2, rz: tilt,
-        color: i % 3 === 0 ? C.stone : (i % 3 === 1 ? C.stoneWarm : C.stoneLight),
-      });
-      if (i % 3 === 0 && h > 2.2) {
-        box(op, 1.5, 0.3, 0.5, {
-          x: Math.cos(a) * (r + 0.25), y: 1.2 + h + 0.12, z: Math.sin(a) * (r + 0.25),
-          ry: -a, color: C.stone,
-        });
-      }
-    }
-    // Fallen slab + pedestal + broken telescope.
-    box(op, 2.6, 0.35, 1.0, { x: 3.1, y: 1.38, z: -2.7, ry: 0.7, rz: 0.05, color: C.stoneWarm });
-    cyl(op, 0.8, 1.05, 1.2, 8, { y: 1.9, color: C.stone });
-    cyl(op, 0.26, 0.34, 3.0, 8, { x: 0.8, y: 2.9, z: 0.2, rz: -1.0, ry: 0.5, color: C.brass, tint: 0.25 });
-    torus(op, 0.36, 0.09, { x: 2.05, y: 3.15, z: 0.35, ry: 0.5, rz: -1.0, color: C.woodDark });
-    // Broken dome shell.
-    push(op, new THREE.SphereGeometry(2.6, 10, 6, 0, Math.PI * 1.2, 0, Math.PI * 0.45), {
-      x: -1.9, y: 1.2, z: -0.8, ry: 0.9, rz: 0.15, color: C.stoneLight, tint: 0.05,
+
+    // Grounded rock apron mound with strata + boulders around the foot.
+    const apron = new THREE.CylinderGeometry(4.9, 8.2, 15.0, 11, 4, false);
+    apron.translate(0, -7.0, 0);
+    apron.userData.baseColor = C.stone;
+    paintVerts(apron, (x, y, z, c) => {
+      const ang = Math.atan2(z, x);
+      c.copy(C.stoneDark).lerp(C.stoneWarm, 0.15 + Math.max(0, Math.min(1, (y + 5.0) / 5.6)) * 0.7);
+      c.multiplyScalar(0.8 + 0.22 * Math.abs(Math.sin(y * 1.35 + ang * 1.3)));
+      const topT = Math.max(0, Math.min(1, (y + 0.3) / 0.8));
+      c.lerp(C.moss, topT * 0.62 * (0.5 + 0.5 * Math.cos(ang * 2.4 + 0.7)));
+      c.lerp(C.stoneLight, Math.max(0, 1 - Math.abs(y + 0.1) * 2.0) * 0.25);
     });
-    // Moss patches.
-    sphere(op, 0.8, { x: -3.4, y: 1.3, z: 1.8, sy: 0.22, color: C.moss, tint: 0.1 });
-    sphere(op, 0.6, { x: 1.6, y: 1.3, z: 3.2, sy: 0.2, color: C.moss, tint: 0.1 });
-    // Rune ring + floating shard (accent glow).
-    ring(gl, 2.3, 3.4, 24, { y: 1.33, rx: -Math.PI / 2, color: new THREE.Color(0.55, 0.95, 0.8), pulse: 0.25, alt: 1.0 });
-    sphere(gl, 0.17, { y: 3.45, color: new THREE.Color(0.8, 1.0, 0.9), pulse: 0.55, alt: 1.0 });
+    {
+      const p = apron.getAttribute("position");
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const j = 1 + 0.1 * Math.sin(Math.atan2(z, x) * 4 + y * 0.6) + 0.05 * Math.cos(y * 1.6);
+        p.setXYZ(i, x * j, y, z * j);
+      }
+      apron.computeVertexNormals();
+    }
+    op.push({ geo: apron, color: C.stone, tint: 0, pulse: 0, alt: 0 });
+    const apronRocks = [
+      [4.6, 0.15, 1.2, 1.15, 1.1], [-4.4, 0.1, 2.2, 1.05, 1.8], [-4.9, 0.0, -1.6, 1.1, 2.5],
+      [1.8, -0.1, -4.8, 1.0, 3.3], [3.6, 0.2, 3.8, 0.9, 4.1], [-2.6, 0.05, -4.6, 0.92, 5.2],
+      [5.4, -0.9, -0.4, 0.9, 6.0], [-5.4, -0.8, 0.6, 0.88, 6.8],
+    ];
+    for (let i = 0; i < apronRocks.length; i++) {
+      const r = apronRocks[i];
+      boulder(op, {
+        x: r[0], y: r[1], z: r[2], size: r[3], seed: r[4], moss: 0.75,
+        color: i % 2 ? C.stone : C.stoneWarm, dark: C.stoneDark, light: C.stoneLight,
+      });
+    }
+
+    // Tilted flagstone platform (two weathered drum courses).
+    latheBand(op, [[4.7, -0.9], [4.55, 0.1], [4.25, 0.3], [4.2, 0.55], [3.95, 0.68]], 12,
+      C.stoneDark, C.stoneWarm, C.stoneLight, { band: 0.14, bandFreq: 4.2 });
+    // Inlaid rune ring (dim teal, replaces the blown-out rune disc).
+    push(gl, new THREE.RingGeometry(2.0, 2.16, 22), {
+      y: 0.71, rx: -Math.PI / 2, color: new THREE.Color(0.42, 0.72, 0.62), pulse: 0.25, alt: 1.0,
+    });
+
+    // Broken ribbed shell wall: a cracked half-dome with raised ribs.
+    const domeR = 3.0;
+    const shell = new THREE.SphereGeometry(domeR, 11, 6, 0.25, Math.PI * 1.3, 0, Math.PI * 0.56);
+    shell.scale(1, 1.14, 0.86);
+    shell.userData.baseColor = C.shell;
+    paintVerts(shell, (x, y, z, c) => {
+      const ang = Math.atan2(z, x);
+      const t = Math.max(0, Math.min(1, y / (domeR * 1.14)));
+      c.copy(C.shellDark).lerp(C.shell, 0.2 + t * 0.8).lerp(C.stoneLight, Math.pow(t, 2.5) * 0.45);
+      c.multiplyScalar(0.84 + 0.16 * Math.cos(ang * 9.0));
+      c.lerp(C.moss, Math.max(0, t - 0.55) * 0.9);
+    });
+    push(op, shell, { x: -1.9, y: 0.86, z: -0.9, ry: 0.9, rz: 0.14, color: C.shell });
+    // Six curved shell ribs following the dome edge.
+    for (let i = 0; i < 6; i++) {
+      const a = 0.55 + i * 0.56;
+      const pts = [];
+      for (let k = 0; k <= 5; k++) {
+        const phi = (k / 5) * Math.PI * 0.55;
+        const rr = Math.cos(phi) * domeR + 0.06;
+        const y = Math.sin(phi) * domeR * 1.14 + 0.86;
+        pts.push(new THREE.Vector3(-1.9 + Math.cos(a) * rr * Math.cos(0.9) + Math.sin(a) * rr * 0.86 * Math.sin(0.9), y, -0.9 - Math.cos(a) * rr * Math.sin(0.9) + Math.sin(a) * rr * 0.86 * Math.cos(0.9)));
+      }
+      ribTube(op, pts, 6, 4, (t) => 0.16 * (1 - t * 0.55) + 0.04, {
+        color: C.stoneDark, light: C.stoneLight, y0: 0.9, y1: 4.4, moss: 0.45,
+      });
+    }
+
+    // Leaning ribcage: five great curved ribs rising from a buried spine,
+    // with some broken short, reading as an ancient leviathan frame.
+    const cageX = 1.3, cageZ = 1.3, cageRot = -0.5;
+    for (let i = 0; i < 5; i++) {
+      const bx = cageX + (i - 2) * 0.86;
+      const lean = 0.16 * (i - 1.5);
+      const h = 4.6 - Math.abs(i - 2) * 0.5 + (i === 3 ? -1.4 : 0);
+      const pts = [];
+      const n = i === 3 ? 4 : 7;
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        const ang = Math.PI * (1 - t);
+        const z = cageZ + Math.cos(ang) * 1.55;
+        const y = 0.75 + Math.sin(ang) * h;
+        const xOff = Math.sin(t * Math.PI) * 0.18 + lean * t;
+        // rotate around Y for a natural diagonal lean
+        const rx = (bx - cageX) * Math.cos(cageRot) - (z - cageZ) * Math.sin(cageRot) + cageX + xOff;
+        const rz = (bx - cageX) * Math.sin(cageRot) + (z - cageZ) * Math.cos(cageRot) + cageZ;
+        pts.push(new THREE.Vector3(rx, y, rz));
+      }
+      ribTube(op, pts, 7, 5, (t) => 0.19 * (1 - t * 0.55) + 0.045, {
+        color: C.boneDark, light: C.bone, y0: 0.7, y1: 5.4, moss: 0.2, tint: 0.06,
+      });
+    }
+    // Spine beam along the top of the cage (broken at one end).
+    ribTube(op, [
+      new THREE.Vector3(cageX - 2.2 * Math.cos(cageRot), 1.35, cageZ - 2.6 * Math.sin(cageRot) * -1 - 0.7),
+      new THREE.Vector3(cageX, 2.1, cageZ + 0.2),
+      new THREE.Vector3(cageX + 2.0 * Math.cos(cageRot), 1.55, cageZ + 1.5),
+    ], 6, 5, (t) => 0.28 * (1 - t * 0.35), {
+      color: C.boneDark, light: C.bone, y0: 1.0, y1: 2.4, moss: 0.3,
+    });
+
+    // Broken arch: two stubs and one half arch springing between them.
+    const archX = -0.2, archZ = -1.6;
+    latheBand(op, [[0.62, 0.68], [0.52, 0.9], [0.48, 2.7], [0.64, 2.9]], 8,
+      C.stoneDark, C.stone, C.stoneLight, { band: 0.12, bandFreq: 3.4, x: archX - 1.9, z: archZ });
+    op[op.length - 1].geo.translate(archX - 1.9, 0, archZ);
+    latheBand(op, [[0.6, 0.68], [0.5, 0.9], [0.46, 1.9], [0.58, 2.1]], 8,
+      C.stoneDark, C.stoneWarm, C.stoneLight, { band: 0.12, bandFreq: 3.4, x: archX + 1.9, z: archZ });
+    op[op.length - 1].geo.translate(archX + 1.9, 0, archZ);
+    {
+      const pts = [];
+      for (let k = 0; k <= 6; k++) {
+        const t = k / 6;
+        const ang = Math.PI * (1 - t * 0.68);
+        pts.push(new THREE.Vector3(archX + Math.cos(ang) * 1.9, 2.75 + Math.sin(ang) * 1.85, archZ));
+      }
+      ribTube(op, pts, 7, 5, (t) => 0.32 * (1 - t * 0.3), {
+        color: C.stoneDark, light: C.stoneLight, y0: 2.6, y1: 4.7, moss: 0.45,
+      });
+    }
+
+    // Fluted standing columns, one leaning, one fallen drum.
+    function column(px, pz, h, lean, seed) {
+      const g = new THREE.CylinderGeometry(0.36, 0.44, h, 9, 2);
+      g.translate(0, h * 0.5, 0);
+      g.userData.baseColor = C.stone;
+      paintVerts(g, (x, y, z, c) => {
+        const ang = Math.atan2(z, x);
+        const t = Math.max(0, Math.min(1, y / h));
+        c.copy(C.stoneDark).lerp(C.stone, 0.25 + t * 0.7).lerp(C.stoneLight, Math.pow(t, 3) * 0.4);
+        c.multiplyScalar(0.8 + 0.2 * Math.cos(ang * 9.0));
+        c.lerp(C.moss, Math.max(0, 1 - t * 3.2) * 0.45);
+      });
+      push(op, g, { x: px, y: 0.68, z: pz, rz: lean, rx: lean * 0.3, color: C.stone });
+      // base + capital
+      box(op, 1.1, 0.26, 1.1, { x: px, y: 0.8, z: pz, color: C.stoneWarm });
+      push(op, new THREE.BoxGeometry(1.15, 0.28, 1.15), {
+        x: px + Math.sin(lean) * h * 0.9, y: 0.68 + Math.cos(lean) * h, z: pz + h * 0.2 * lean,
+        rz: lean, color: C.stoneLight,
+      });
+      // carved glyph band
+      push(op, new THREE.CylinderGeometry(0.42, 0.42, 0.34, 9), {
+        x: px + Math.sin(lean) * h * 0.45, y: 0.68 + Math.cos(lean) * h * 0.5, z: pz,
+        rz: lean, color: C.patina, tint: 0.2,
+      });
+    }
+    column(-2.9, 1.5, 3.7, -0.1, 1.0);
+    column(3.3, -2.1, 2.7, 0.24, 2.0);
+    // Fallen column drum lying on the platform edge.
+    push(op, new THREE.CylinderGeometry(0.38, 0.42, 2.4, 9), {
+      x: 2.9, y: 1.0, z: 3.0, rz: Math.PI / 2, ry: 0.5, color: C.stoneWarm, tint: 0.05,
+    });
+
+    // Central pedestal + hovering astrolabe / lens rings (warm glow core).
+    latheBand(op, [[0.95, 0.68], [0.82, 0.95], [0.62, 1.25], [0.72, 1.55], [0.52, 1.75]], 9,
+      C.stoneDark, C.stone, C.stoneLight, { band: 0.1, bandFreq: 4.0, x: 0.35, z: 0.5 });
+    op[op.length - 1].geo.translate(0.35, 0, 0.5);
+    cyl(op, 0.06, 0.1, 2.1, 5, { x: 0.35, y: 2.7, z: 0.5, color: C.brass, tint: 0.3 });
+    push(op, new THREE.TorusGeometry(0.95, 0.085, 6, 18), { x: 0.35, y: 4.05, z: 0.5, rx: 0.5, ry: 0.3, color: C.brass, tint: 0.35 });
+    push(op, new THREE.TorusGeometry(0.72, 0.07, 6, 16), { x: 0.35, y: 4.05, z: 0.5, rx: 1.2, ry: -0.4, color: C.brass, tint: 0.35 });
+    push(op, new THREE.TorusGeometry(0.5, 0.055, 5, 14), { x: 0.35, y: 4.05, z: 0.5, rx: 0.1, ry: 0.9, color: C.patina, tint: 0.25 });
+    sphere(gl, 0.19, { x: 0.35, y: 4.05, z: 0.5, color: new THREE.Color(0.75, 1.0, 0.9), pulse: 0.55, alt: 1.0 });
+
+    // Rubble blocks + mossy caps.
+    const rubble = [
+      [2.2, 0.95, -0.4, 0.7, 0.5, 0.6, 0.4], [-3.5, 0.86, -1.8, 0.8, 0.45, 0.65, -0.2],
+      [-0.8, 0.88, 3.2, 0.6, 0.4, 0.55, 0.8], [3.8, 0.82, 1.3, 0.55, 0.36, 0.5, 0.1],
+    ];
+    for (let i = 0; i < rubble.length; i++) {
+      const r = rubble[i];
+      box(op, r[3], r[4], r[5], { x: r[0], y: r[1], z: r[2], ry: r[6], color: i % 2 ? C.stone : C.stoneWarm });
+      if (i % 2 === 0) boulder(op, { x: r[0], y: r[1] + 0.24, z: r[2], size: 0.42, seed: 12 + i, moss: 0.95, sy: 0.4, color: C.moss, dark: C.mossDark, light: C.moss });
+    }
+    // Hanging moss/vine strands on the shell and ribcage.
+    for (let i = 0; i < 3; i++) {
+      const px = -2.9 + i * 1.0;
+      ribTube(op, [
+        new THREE.Vector3(px, 3.3 - i * 0.2, 0.4),
+        new THREE.Vector3(px + 0.15, 2.5 - i * 0.2, 0.55),
+        new THREE.Vector3(px - 0.05, 1.75 - i * 0.15, 0.5),
+      ], 4, 3, (t) => 0.06 * (1 - t * 0.5) + 0.02, {
+        color: C.mossDark, light: C.moss, y0: 1.6, y1: 3.4,
+      });
+    }
+
     return { opaque: op, glow: gl, beacon: null };
   }
 
@@ -1107,6 +1808,20 @@ export function createStructures(THREE, deps) {
     return _mat;
   }
 
+  function separation(a, b) {
+    let sep = Math.max(22, (TYPE_META[a.type].radius + TYPE_META[b.type].radius) * 1.05);
+    if (a.type === b.type) sep = Math.max(sep, 34);
+    if (a.type === "bridge" || b.type === "bridge") sep = Math.max(sep, 46);
+    return Math.min(sep, 52);
+  }
+
+  function collides(a, b) {
+    const dx = a.x - b.x;
+    const dz = a.z - b.z;
+    const sep = separation(a, b);
+    return dx * dx + dz * dz < sep * sep;
+  }
+
   function rebuild(shipX, shipZ) {
     // Collect every stream anchor within the active radius.
     const candidates = [];
@@ -1124,11 +1839,11 @@ export function createStructures(THREE, deps) {
         candidates.push(a);
       }
     }
-    // Deterministic de-overlap with a priority order: rare, large anchors
-    // (bridges, then pavilions) win over small shrines so a crossing never gets
-    // crowded out. Separation scales with the painted footprints, with extra
-    // room between two of the same type and around bridges.
-    const priority = { bridge: 0, pavilion: 1, beacon: 2, ruins: 3 };
+    // Deterministic de-overlap. Beacons have the HIGHEST priority and are never
+    // evicted: shrines are the gameplay spine (chapters use floor(index / 3)
+    // and onboarding guides to the first one ahead of spawn), so when a bridge
+    // or pavilion would crowd a shrine, the larger structure yields instead.
+    const priority = { beacon: 0, bridge: 1, pavilion: 2, ruins: 3 };
     candidates.sort((a, b) =>
       (priority[a.type] - priority[b.type]) ||
       (a.z - b.z) ||
@@ -1136,16 +1851,16 @@ export function createStructures(THREE, deps) {
     const kept = [];
     for (let i = 0; i < candidates.length; i++) {
       const a = candidates[i];
+      if (a.type === "beacon") {
+        for (let j = kept.length - 1; j >= 0; j--) {
+          if (collides(a, kept[j])) kept.splice(j, 1);
+        }
+        kept.push(a);
+        continue;
+      }
       let ok = true;
       for (let j = 0; j < kept.length; j++) {
-        const b = kept[j];
-        const dx = a.x - b.x;
-        const dz = a.z - b.z;
-        let sep = Math.max(22, (TYPE_META[a.type].radius + TYPE_META[b.type].radius) * 1.05);
-        if (a.type === b.type) sep = Math.max(sep, 34);
-        if (a.type === "bridge" || b.type === "bridge") sep = Math.max(sep, 46);
-        sep = Math.min(sep, 52);
-        if (dx * dx + dz * dz < sep * sep) { ok = false; break; }
+        if (collides(a, kept[j])) { ok = false; break; }
       }
       if (ok) kept.push(a);
     }
@@ -1186,8 +1901,6 @@ export function createStructures(THREE, deps) {
     beaconPosAttr.needsUpdate = true;
     beaconGeo.attributes.aPhase.needsUpdate = true;
 
-    // Live descriptor array for minimap / fauna. rotY/scale are also what the
-    // ship avoidance needs, so it can work from this public list.
     structures.length = 0;
     for (let i = 0; i < kept.length; i++) {
       const a = kept[i];
@@ -1197,7 +1910,6 @@ export function createStructures(THREE, deps) {
       });
     }
 
-    // Re-arm ping bookkeeping for anchors that left the active set.
     const activeIds = new Set();
     for (let i = 0; i < activeAnchors.length; i++) activeIds.add(activeAnchors[i].id);
     pinged.forEach((id) => { if (!activeIds.has(id)) pinged.delete(id); });
@@ -1234,6 +1946,12 @@ export function createStructures(THREE, deps) {
     }
     glowMat.uniforms.uTime.value = t;
     beaconMat.uniforms.uTime.value = t;
+    // Night / storm ambient from the live horizon colour (same rule as the
+    // flora layer): daylight lands at 1, a dimmed night/storm cools and darkens
+    // structures so they never stay day-lit against a dark sky.
+    const hl = horizon.r * 0.32 + horizon.g * 0.56 + horizon.b * 0.12;
+    const dayK = smoothstep(0.5, 0.92, hl / 0.78);
+    opaqueMat.uniforms.uAmbient.value.set(0.46 + 0.54 * dayK, 0.56 + 0.44 * dayK, 0.78 + 0.22 * dayK);
     checkPings(sx, sz, started);
   }
 
@@ -1245,8 +1963,6 @@ export function createStructures(THREE, deps) {
     lastPing = null;
   }
 
-  // Rule mask for ecosystem placement (called from ecosystem.js when wired):
-  // rejects props inside a structure footprint + margin.
   function isExcluded(x, z, margin) {
     const m = typeof margin === "number" ? margin : 2.0;
     for (let s = 0; s < STREAM_ORDER.length; s++) {
@@ -1279,9 +1995,6 @@ export function createStructures(THREE, deps) {
     return best ? { structure: best, distance: Math.sqrt(bestD) } : null;
   }
 
-  // Nearest deterministic anchor of a stream strictly ahead of the ship,
-  // including shrines still outside the active streaming radius. Onboarding
-  // points at this from spawn so the first goal never waits for streaming.
   function ahead(stream, x, z, minAhead = 20) {
     const def = STREAM_DEFS[stream];
     if (!def) return null;
@@ -1306,8 +2019,6 @@ export function createStructures(THREE, deps) {
     } : null;
   }
 
-  // Soft ship avoidance (LD-002): the lowest safe flight height around the
-  // active structures. app.js lifts the ship to it, like the terrain cushion.
   function floorAt(x, y, z) {
     let floor = -Infinity;
     for (let i = 0; i < structures.length; i++) {
@@ -1332,7 +2043,6 @@ export function createStructures(THREE, deps) {
     };
   }
 
-  // Prime the opening view before the first render.
   rebuild(world.canyonCenter(0), 0);
 
   return {
