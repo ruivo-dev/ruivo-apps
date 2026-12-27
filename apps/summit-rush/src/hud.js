@@ -920,6 +920,12 @@ export class Hud {
         meta.appendChild(best);
         if (Array.isArray(it.stars)) meta.appendChild(starRow(it.stars));
         card.appendChild(meta);
+        if (it.completion) {
+          const comp = document.createElement("span");
+          comp.className = "map-completion";
+          comp.textContent = it.completion;
+          card.appendChild(comp);
+        }
       }
 
       if (locked) {

@@ -42,10 +42,29 @@ import { Director } from "./director.js";
 import { BlobShadow } from "./blob.js";
 
 const canvas = document.getElementById("game");
+const bootEl = document.getElementById("boot");
+function showBootError(message) {
+  if (!bootEl) return;
+  bootEl.classList.remove("hidden");
+  bootEl.classList.add("boot-error");
+  const sub = bootEl.querySelector(".boot-sub");
+  if (sub) sub.textContent = message;
+}
 // antialias: false on purpose: the composer renders to its own targets (the
 // default-framebuffer MSAA never applied to the 3D scene) and the final pass
 // is a full-screen quad, so MSAA only added a resolve on every frame.
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+let renderer;
+try {
+  if (!window.WebGL2RenderingContext) throw new Error("WebGL 2 is not available");
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+} catch (err) {
+  showBootError("Summit Rush needs WebGL 2. Enable hardware acceleration or open it in a current browser, then reload.");
+  throw err;
+}
+canvas.addEventListener("webglcontextlost", (event) => {
+  event.preventDefault();
+  showBootError("The graphics context was lost. Reload the page to keep flying.");
+});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -315,6 +334,13 @@ function renderPickers() {
     }),
     maps: MAPS.map((m) => {
       const p = mapProgressSummary(m, profile);
+      const bits = [];
+      const foundSecrets = (profile.secrets?.[m.id] || []).length;
+      if (foundSecrets) bits.push(`Secrets ${foundSecrets}/4`);
+      const doneMissions = completedMissionIds(profile, m.id).size;
+      if (doneMissions) bits.push(`Missions ${doneMissions}/3`);
+      const raceRec = profile.race?.[m.id];
+      if (raceRec?.wins) bits.push(`Race ${raceRec.wins}W`);
       return {
         id: m.id,
         name: m.name,
@@ -322,6 +348,7 @@ function renderPickers() {
         stars: starsFor(m, profile.bestByMap?.[m.id] || {}),
         locked: !isMapUnlocked(profile, m.id),
         unlockHint: `reach level ${m.unlockLevel}`,
+        completion: bits.join(" · "),
       };
     }),
     selectedCharacter: profile.selectedCharacter,
@@ -940,6 +967,7 @@ addEventListener("resize", () => {
 });
 
 let last = performance.now();
+let bootHidden = false;
 let fpsAcc = 0;
 let fpsFrames = 0;
 let fpsAt = 0;
@@ -1362,6 +1390,10 @@ function frame(now) {
   speedBlurPass.enabled = fxOn;
   setFxSpeed(speedBlurPass, fxT * 0.6);
   composer.render();
+  if (!bootHidden) {
+    bootHidden = true;
+    bootEl?.classList.add("hidden");
+  }
 }
 
 requestAnimationFrame(frame);

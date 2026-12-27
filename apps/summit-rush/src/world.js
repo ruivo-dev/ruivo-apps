@@ -632,6 +632,7 @@ export class World {
       // A downtown canyon: towers instead of the alpine kit. Everything else
       // (rings, birds, balloons, flags, clouds, plumes, shadows) is shared.
       this.#buildCity();
+      this.#buildLandmarks();
     } else if (this.theme === "glacier") {
       // The same valley, refrozen: forests and falls stay, glass teeth grow.
       this.#buildTrees();
@@ -639,6 +640,7 @@ export class World {
       this.#buildWaterfalls();
       this.#buildUpdrafts();
       this.#buildIceShards();
+      this.#buildLandmarks();
     } else {
       this.#buildTrees();
       this.#buildRocks();
@@ -1189,7 +1191,11 @@ float cwhash(vec2 p) {
           float twLit = cwhash(twCell * 1.37 + vec2(twSeed + 9.0, 5.0));
           float twWarm = cwhash(twCell + vec2(41.0, twSeed));
           twEmit = twPane * step(0.72, twLit) * (0.5 + 0.5 * fract(twLit * 13.0));
-          twEmitCol = mix(vec3(1.0, 0.76, 0.46), vec3(0.58, 0.8, 1.0), step(0.3, twWarm));`,
+          twEmitCol = mix(vec3(1.0, 0.76, 0.46), vec3(0.58, 0.8, 1.0), step(0.3, twWarm));
+          // Distance antialiasing: once panes shrink toward a pixel the
+          // checkerboard melts into average glass instead of moire.
+          float twFar = smoothstep(0.28, 0.8, max(fwidth(twUv.x), fwidth(twUv.y)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.21, 0.29), twFar);`,
         )
         .replace(
           "vec3 totalEmissiveRadiance = emissive;",
@@ -1200,7 +1206,7 @@ float cwhash(vec2 p) {
         .replace(
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
-          totalEmissiveRadiance += twEmitCol * twEmit * 1.5;`,
+          totalEmissiveRadiance += twEmitCol * twEmit * 1.5 * (1.0 - twFar * 0.65);`,
         );
     };
     mat.customProgramCacheKey = () => "city-curtain-wall";
@@ -1523,6 +1529,77 @@ float cwhash(vec2 p) {
       });
     }
     build(hoodooGeo, hoodoos, true, { r: 1.05, top: 2.6, min: 7, kind: "hoodoo" });
+  }
+
+  // A colossal glass arch spanning the canyon: the city's signature gate.
+  #landmarkGlassCrown(z, rand, cfg) {
+    const cx = centerX(z);
+    const floor = heightAt(cx, z);
+    const R = 210;
+    const glass = new THREE.MeshStandardMaterial({
+      color: 0x26384c,
+      emissive: 0x1a4a6e,
+      emissiveIntensity: 0.7,
+      roughness: 0.25,
+      metalness: 0.6,
+    });
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(R, 12, 8, 36, Math.PI), glass);
+    arch.position.set(cx, floor + 14, z);
+    this.root.add(arch);
+    const trim = new THREE.Mesh(
+      new THREE.TorusGeometry(R, 3.4, 6, 36, Math.PI),
+      new THREE.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0.85 }),
+    );
+    trim.position.set(cx, floor + 14, z + 9);
+    this.root.add(trim);
+    // Glass fins rising from the arch crown.
+    for (let i = 0; i < 5; i++) {
+      const a = Math.PI * (0.3 + i * 0.1);
+      const h = 46 + rand() * 36;
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(10, h, 14), glass);
+      fin.position.set(cx + Math.cos(a) * R, floor + 14 + Math.sin(a) * R + h * 0.45, z);
+      this.root.add(fin);
+    }
+    // Legs are solid; the opening stays flyable.
+    this.#addCollider({ x: cx - R, z, r: 34, top: R * 0.55, kind: "arch" });
+    this.#addCollider({ x: cx + R, z, r: 34, top: R * 0.55, kind: "arch" });
+    this.landmarks.push({ kind: "glassCrown", name: cfg.name || "The Glass Crown", x: cx, y: floor + R, z });
+  }
+
+  // A frozen bore ring: fly through the heart of the glacier blue.
+  #landmarkIceBore(z, rand, cfg) {
+    const cx = centerX(z);
+    const floor = heightAt(cx, z);
+    const y = floor + 128;
+    const R = 96;
+    const ice = new THREE.MeshStandardMaterial({
+      color: 0xbfe9ff,
+      emissive: 0x2c8fc4,
+      emissiveIntensity: 0.45,
+      roughness: 0.14,
+      metalness: 0.1,
+      flatShading: true,
+    });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(R, 26, 7, 28), ice);
+    ring.position.set(cx, y, z);
+    this.root.add(ring);
+    const glow = new THREE.Mesh(
+      new THREE.TorusGeometry(R - 8, 3.2, 6, 28),
+      new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    glow.position.set(cx, y, z - 22);
+    this.root.add(glow);
+    // Icicle fringe under the bore.
+    const icicleMat = ice;
+    for (let i = 0; i < 10; i++) {
+      const t = (i + 0.5) / 10;
+      const l = 14 + rand() * 30;
+      const ic = new THREE.Mesh(new THREE.ConeGeometry(5 + rand() * 4, l, 5), icicleMat);
+      ic.rotation.x = Math.PI;
+      ic.position.set(cx + (t - 0.5) * R * 1.45, y - R * 0.93 - l * 0.35, z);
+      this.root.add(ic);
+    }
+    this.landmarks.push({ kind: "iceBore", name: cfg.name || "The Blue Bore", x: cx, y, z });
   }
 
   // ------------------------------------------------ rotating rock hazards
@@ -2183,6 +2260,8 @@ float cwhash(vec2 p) {
       hangingGlacier: this.#landmarkHangingGlacier,
       monolith: this.#landmarkMonolith,
       iceCascade: this.#landmarkIceCascade,
+      glassCrown: this.#landmarkGlassCrown,
+      iceBore: this.#landmarkIceBore,
     };
     const build = builders[cfg.kind];
     if (build) build.call(this, z, rand, cfg);

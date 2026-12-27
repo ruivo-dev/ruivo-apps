@@ -136,11 +136,11 @@ try {
     const visible = !!onboard && !onboard.classList.contains("hidden");
     document.getElementById("btn-onboard-ok")?.click();
     await frame();
-    return { legend, desc, visible, dismissed: onboard?.classList.contains("hidden"), pressed: document.querySelector('.mode-btn[data-mode="descent"]')?.getAttribute("aria-pressed") };
+    return { legend, desc, visible, dismissed: onboard?.classList.contains("hidden"), pressed: document.querySelector('.mode-btn[data-mode="descent"]')?.getAttribute("aria-pressed"), bootHidden: document.getElementById("boot")?.classList.contains("hidden") };
   });
   check("controls legend, mode description and first-run card exist",
     onboarding.legend.includes("Space") && onboarding.legend.includes("Q/E") && onboarding.legend.includes("Gamepad") &&
-      onboarding.desc.length > 20 && onboarding.visible && onboarding.dismissed && onboarding.pressed === "true",
+      onboarding.desc.length > 20 && onboarding.visible && onboarding.dismissed && onboarding.pressed === "true" && onboarding.bootHidden,
     `${onboarding.desc.slice(0, 40)} | onboard ${onboarding.visible} -> ${onboarding.dismissed}`);
 
   // ---- rings and ring lines (teleport through the first five)
@@ -890,6 +890,33 @@ try {
     Math.abs(phase2.peak.rivalSpeed - 59.2) < 0.1 && phase2.draft > 0.2 && phase2.peak.lookAhead === true,
     `pace ${phase2.peak.rivalSpeed} m/s, draft ${phase2.draft.toFixed(2)}, lookAhead ${phase2.peak.lookAhead}`);
 
+  // ---- Phase 3: landmarks, map completion card, no 2x ping-pong
+  const phase3 = await page.evaluate(async () => {
+    const sr = window.__summitRush;
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    sr.quitToMenu();
+    await frame();
+    sr.profile.secrets.peak = ["secret-0"];
+    document.querySelector('#pick-map .card[data-id="glacier"]')?.click();
+    await frame();
+    document.querySelector('#pick-map .card[data-id="peak"]')?.click();
+    await frame();
+    const completion = document.querySelector('#pick-map .card[data-id="peak"] .map-completion')?.textContent || "";
+    sr.profile.selectedMap = "glassfall";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    const glass = sr.world.landmarks.some((l) => l.kind === "glassCrown");
+    sr.profile.selectedMap = "glacier";
+    sr.startRun();
+    for (let i = 0; i < 4; i++) await frame();
+    const glacier = sr.world.landmarks.some((l) => l.kind === "iceBore");
+    sr.endRun(false);
+    return { completion, glass, glacier };
+  });
+  check("map cards show completion; city and glacier have landmarks",
+    phase3.completion.includes("Secrets 1/4") && phase3.glass && phase3.glacier,
+    `"${phase3.completion}", glassCrown ${phase3.glass}, iceBore ${phase3.glacier}`);
+
   // ---- adaptive resolution resilience + sharper quality ladder
   const quality = await page.evaluate(async () => {
     const mod = await import(`${location.origin}/summit-rush/src/quality.js`);
@@ -911,12 +938,21 @@ try {
     // Sustained fast frames climb back up after the cooldown.
     for (let i = 0; i < 24; i++) a.sample(12, 6000 + i * 12);
     const afterFast = { ratio: a.ratio, raises: a.raises };
+    // A top step that fails is blacklisted: no 1.5 <-> 2.0 pumping.
+    const b = new A({ steps: [1, 1.5, 2], startIndex: 2, window: 24, trimSlow: 0, dropCooldown: 100, raiseCooldown: 100 });
+    b.onChange = () => {};
+    for (let i = 0; i < 24; i++) b.sample(24, 1000 + i * 24);
+    const blocked = { afterDrop: b.ratio };
+    for (let i = 0; i < 48; i++) b.sample(12, 3000 + i * 12);
+    blocked.afterFast = b.ratio;
+    blocked.raises = b.raises;
     const sr = window.__summitRush;
     return {
       afterHold,
       afterTrim,
       afterSlow,
       afterFast,
+      blocked,
       steps: sr.quality.steps,
       ratio: sr.quality.ratio,
       startIndex: sr.quality.index,
@@ -929,8 +965,9 @@ try {
     quality.afterHold.ratio === 1 && quality.afterHold.drops === 0 &&
       quality.afterTrim.ratio === 1 && quality.afterTrim.drops === 0 &&
       quality.afterSlow.ratio === 0.75 && quality.afterSlow.drops === 1 &&
-      quality.afterFast.ratio === 1 && quality.afterFast.raises === 1,
-    `hold ${quality.afterHold.ratio}, trim ${quality.afterTrim.ratio}, slow ${quality.afterSlow.ratio}, fast ${quality.afterFast.ratio}`,
+      quality.afterFast.ratio === 1 && quality.afterFast.raises === 1 &&
+      quality.blocked.afterDrop === 1.5 && quality.blocked.afterFast === 1.5 && quality.blocked.raises === 0,
+    `hold ${quality.afterHold.ratio}, trim ${quality.afterTrim.ratio}, slow ${quality.afterSlow.ratio}, fast ${quality.afterFast.ratio}, top ${quality.blocked.afterDrop}->${quality.blocked.afterFast}`,
   );
   check(
     "quality ladder adds sharper steps and drops redundant default MSAA",
