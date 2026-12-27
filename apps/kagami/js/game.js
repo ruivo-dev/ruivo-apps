@@ -7,31 +7,32 @@ import {
 import { FLOOR } from './art.js';
 import { REGIONS, TOTAL_STAGES, stageInfo, ENEMIES, BOSSES, SKILLS, DIALOGUE, STYLE_RANKS, MIRROR_UPGRADES } from './content.js';
 
-const MOVE_SPEED = 216;
-const ACCEL = 3000;
-const FRICTION = 2800;
-const DASH_SPEED = 790;
-const DASH_TIME = 0.15;
-const DASH_RECHARGE = 0.46;
+const MOVE_SPEED = 234;
+const ACCEL = 3400;
+const FRICTION = 3200;
+const DASH_SPEED = 840;
+const DASH_TIME = 0.14;
+const DASH_RECHARGE = 0.42;
 const MAX_HP = 8;
-const PARRY_TOTAL = 0.3;
-const PARRY_WIN = [0.03, 0.17];
-const FLIP_CD = 0.75;
-const BUFFER_TIME = 0.26;
-const CLEAVE_HOLD = 0.13;
+const PARRY_TOTAL = 0.24;
+const PARRY_WIN = [0, 0.16];
+const FLIP_CD = 0.7;
+const BUFFER_TIME = 0.32;
+const CLEAVE_HOLD = 0.11;
+const BASIC_CAST_CD = 1.0;
 const STYLE_DECAY_AFTER = 2.4;
 const STYLE_DECAY_RATE = 34;
 function styleRankIdx(score) { let idx = 0; for (let i = 0; i < STYLE_RANKS.length; i++) if (score >= STYLE_RANKS[i].min) idx = i; return idx; }
 
 // Player attack frames in seconds.
 const LIGHT = [
-  { name: 'light1', dur: 0.18, active: [0.050, 0.11], range: 66, arc: 1.5, dmg: 12, poise: 1, kb: 95, lunge: 95, sfx: 'swing', heavy: false },
-  { name: 'light2', dur: 0.19, active: [0.050, 0.115], range: 68, arc: 1.55, dmg: 14, poise: 1, kb: 130, lunge: 105, sfx: 'swing2', heavy: false },
-  { name: 'light3', dur: 0.29, active: [0.075, 0.17], range: 82, arc: 2.1, dmg: 26, poise: 2, kb: 320, lunge: 165, sfx: 'heavy', heavy: true },
+  { name: 'light1', dur: 0.16, active: [0.040, 0.095], range: 66, arc: 1.5, dmg: 13, poise: 1, kb: 95, lunge: 95, sfx: 'swing', heavy: false },
+  { name: 'light2', dur: 0.17, active: [0.045, 0.105], range: 68, arc: 1.55, dmg: 15, poise: 1, kb: 130, lunge: 105, sfx: 'swing2', heavy: false },
+  { name: 'light3', dur: 0.26, active: [0.060, 0.15], range: 82, arc: 2.1, dmg: 28, poise: 2, kb: 320, lunge: 165, sfx: 'heavy', heavy: true },
 ];
-const HEAVY = { name: 'heavy', dur: 0.37, active: [0.125, 0.24], range: 88, arc: 2.3, dmg: 34, poise: 2, kb: 300, lunge: 90, sfx: 'heavy', heavy: true };
-const CLEAVE = { name: 'cleave', dur: 0.43, active: [0.125, 0.25], range: 102, arc: TAU, dmg: 54, poise: 3, kb: 350, lunge: 34, sfx: 'heavy', heavy: true, ring: true };
-const DASH_ATK = { name: 'dashatk', dur: 0.27, active: [0.030, 0.14], range: 92, arc: 2.4, dmg: 24, poise: 2, kb: 250, lunge: 140, sfx: 'swing2', heavy: true };
+const HEAVY = { name: 'heavy', dur: 0.34, active: [0.11, 0.22], range: 88, arc: 2.3, dmg: 34, poise: 2, kb: 300, lunge: 90, sfx: 'heavy', heavy: true };
+const CLEAVE = { name: 'cleave', dur: 0.40, active: [0.11, 0.23], range: 98, arc: TAU * 0.84, dmg: 48, poise: 3, kb: 340, lunge: 34, sfx: 'heavy', heavy: true, ring: true };
+const DASH_ATK = { name: 'dashatk', dur: 0.24, active: [0.025, 0.13], range: 92, arc: 2.4, dmg: 26, poise: 2, kb: 250, lunge: 140, sfx: 'swing2', heavy: true };
 
 function defaultMeta() { return { moon: 0, vit: 0, parry: 0, hand: 0 }; }
 function maxHpOf(progress) {
@@ -42,7 +43,7 @@ function maxHpOf(progress) {
 function newProgress() {
   return {
     v: 4, stage: 0, skills: [], lv: {}, seen: [], deaths: 0, totalTime: 0, completed: false,
-    hp: null, meta: defaultMeta(), clears: 0, pendingDraft: null, healedStage: -1,
+    hp: null, meta: defaultMeta(), clears: 0, pendingDraft: null, healedStage: -1, clearedStage: null,
   };
 }
 
@@ -65,6 +66,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     projectiles: [], telegraphs: [], zones: [], rings: [], timers: [], particles: [], texts: [], slashes: [], afterimages: [], fx: [],
     draft: null, draftCursor: 0, dialogue: null, endingT: 0,
     waveIndex: 0, waveDelay: 0, waves: [], clearedT: 0, awaitingClear: false, deathOverlayT: 0,
+    gates: [], gateOpen: 0, gateNear: null, clearPhase: null,
     tutorialT: 0, hintUsed: {},
     bloomT: 0, questFx: [],
     titlePetals: [],
@@ -100,6 +102,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     m.hand = clamp(Math.round(Number(m.hand) || 0), 0, 1);
     out.meta = m;
     out.healedStage = Number.isFinite(Number(out.healedStage)) ? Math.round(Number(out.healedStage)) : -1;
+    out.clearedStage = Number.isFinite(Number(out.clearedStage)) && p.clearedStage !== null ? clamp(Math.round(Number(out.clearedStage)), 0, TOTAL_STAGES - 1) : null;
     out.hp = typeof out.hp === 'number' && Number.isFinite(out.hp) ? clamp(Math.round(out.hp), 1, maxHpOf(out)) : null;
     out.pendingDraft = null;
     const pd = p.pendingDraft;
@@ -108,8 +111,11 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         .filter((c) => c && SKILLS[c.id])
         .map((c) => ({ id: c.id, new: Boolean(c.new), active: Boolean(c.active) }))
         .slice(0, 3);
-      if (ch.length) out.pendingDraft = { stage: clamp(Number(pd.stage ?? out.stage) || 0, 0, TOTAL_STAGES - 1), choices: ch };
+      const hasGateProp = Object.prototype.hasOwnProperty.call(pd, 'gate');
+      const gate = hasGateProp ? (pd.gate === 'boon' ? 'boon' : null) : 'boon'; // legacy 6.3 drafts resume directly
+      if (ch.length) out.pendingDraft = { stage: clamp(Number(pd.stage ?? out.stage) || 0, 0, TOTAL_STAGES - 1), gate, choices: ch };
     }
+    if (out.pendingDraft && out.pendingDraft.gate === 'boon') out.clearedStage = null;
     return out;
   }
 
@@ -133,6 +139,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.enemies = []; game.boss = null; game.projectiles = []; game.telegraphs = []; game.zones = [];
     game.rings = []; game.ringsV = []; game.timers = []; game.particles = []; game.texts = []; game.slashes = [];
     game.afterimages = []; game.fx = []; game.dialogue = null; game.waves = []; game.waveIndex = 0;
+    game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
     game.cam = { x: 0, y: 0 };
     game.player = createPlayer();
     game.player.maxHp = maxHpOf(game.progress);
@@ -146,11 +153,58 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.audio.setTrack(info.kind === 'boss' ? 'boss' : info.region.music);
   }
 
+  function resumedClearState(s, stage) {
+    const info = stageInfo(stage);
+    const pd = s.pendingDraft;
+    game.progress = s;
+    game.save = JSON.parse(JSON.stringify(s));
+    game.stageIndex = stage; game.progress.stage = stage;
+    game.region = info.region; game.regionIndex = info.regionIndex; game.kind = info.kind;
+    game.bgId = info.kind === 'boss' ? info.region.bgBoss : info.region.bg;
+    game.stageTime = 0; game.clearedT = 0.0001; game.awaitingClear = true; game.overlay = null;
+    game.stageIntro = 0; game.tutorialT = 0; game.hitstop = 0; game.slowmo = 0; game.shake = 0; game.flash = 0; game.zoom = 0;
+    game.enemies = []; game.boss = null; game.projectiles = []; game.telegraphs = []; game.zones = [];
+    game.rings = []; game.ringsV = []; game.timers = []; game.particles = []; game.texts = []; game.slashes = [];
+    game.afterimages = []; game.fx = []; game.dialogue = null; game.waves = []; game.waveIndex = 0;
+    game.cam = { x: 0, y: 0 };
+    game.player = createPlayer();
+    game.player.maxHp = maxHpOf(game.progress);
+    const hp = typeof s.hp === 'number' ? s.hp : game.player.maxHp;
+    game.player.hp = clamp(hp, 1, game.player.maxHp);
+    game.progress.hp = game.player.hp;
+    game.time = Number(s.totalTime) || 0;
+    game.draft = null;
+    pd.stage = stage;
+    return { info, pd };
+  }
+
+  function resumeGates(s) {
+    const pd = s.pendingDraft;
+    const { info } = resumedClearState(s, pd.stage);
+    game.progress.clearedStage = pd.stage;
+    game.clearedT = 0.0001;
+    game.clearPhase = 'gates';
+    game.gates = makeGates();
+    game.gateOpen = 0; game.gateNear = null;
+    game.scene = 'play';
+    game.audio.setTrack(info.region.music);
+  }
+
   function loadGame() {
     const s = normalizeProgress(loadSave());
     if (!s) return false;
     game.time = Number(s.totalTime) || 0;
-    if (s.pendingDraft) { resumeDraft(s); return true; }
+    if (s.pendingDraft && s.pendingDraft.gate === 'boon') { resumeDraft(s); return true; }
+    if (s.pendingDraft || (typeof s.clearedStage === 'number' && s.clearedStage === s.stage)) {
+      // Legacy clear-phase saves without pre-rolled cards: rebuild the gates draft.
+      if (!s.pendingDraft) {
+        game.progress = s; game.progress.lv = game.progress.lv || {}; game.progress.skills = game.progress.skills || [];
+        const ch = buildDraftChoices();
+        s.pendingDraft = { stage: s.stage, gate: null, choices: ch.map((c) => ({ ...c })) };
+      }
+      resumeGates(s);
+      return true;
+    }
     game.progress = s;
     game.save = s;
     startStage(s.stage, { fromContinue: true });
@@ -212,9 +266,31 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     });
   }
 
-  function addText(x, y, text, color = PAL.paper, size = 1) {
-    game.texts.push({ x, y, text: String(text), color, size, t: 0, dur: 0.7, vy: -34 });
-    if (game.texts.length > 30) game.texts.shift();
+  function addText(x, y, text, color = PAL.paper, size = 1, opts = {}) {
+    const t = { x, y, text: String(text), color, size, t: 0, dur: opts.dur ?? 0.7, vy: opts.vy ?? -34 };
+    if (opts.owner) { t.owner = opts.owner; t.kind = opts.kind || 'text'; }
+    game.texts.push(t);
+    if (game.texts.length > 24) game.texts.shift();
+    return t;
+  }
+  function addStatusText(owner, x, y, text, color = PAL.amber4, size = 1) {
+    for (let i = game.texts.length - 1; i >= 0; i--) {
+      const q = game.texts[i];
+      if (q.owner === owner && q.kind === 'status') game.texts.splice(i, 1);
+    }
+    return addText(x, y, text, color, size, { owner, kind: 'status', dur: 0.62, vy: -18 });
+  }
+  function addDamageText(owner, x, y, dmg, color = PAL.paper, size = 1) {
+    const ex = game.texts.find((q) => q.owner === owner && q.kind === 'dmg' && q.t < 0.36);
+    if (ex) {
+      ex.total = (ex.total || Number(ex.text) || 0) + dmg;
+      ex.text = String(ex.total);
+      ex.t = 0; ex.x = x; ex.y = y; ex.color = color; ex.size = Math.max(ex.size, size); ex.dur = 0.55;
+      return ex;
+    }
+    const t = addText(x, y, String(dmg), color, size, { owner, kind: 'dmg', dur: 0.55, vy: -26 });
+    t.total = dmg;
+    return t;
   }
 
   function particle(kind, x, y, opts = {}) {
@@ -283,9 +359,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
   function spawnParticlesOverTarget(t, type) {
     burst(t.x, t.y - 28, {
-      n: type === 'heavy' ? 12 : 6, kind: type === 'heavy' ? 'petal' : 'spark',
+      n: type === 'heavy' ? 7 : 4, kind: type === 'heavy' ? 'petal' : 'spark',
       cols: type === 'heavy' ? [PAL.petal4, PAL.petal3, PAL.amber4] : [PAL.paper, PAL.amber4, PAL.steel4],
-      speed: type === 'heavy' ? 260 : 190, dur: 0.45, vz: 90,
+      speed: type === 'heavy' ? 240 : 170, dur: 0.4, vz: 80,
     });
   }
 
@@ -301,6 +377,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.projectiles = []; game.telegraphs = []; game.zones = []; game.rings = []; game.ringsV = [];
     game.timers = []; game.particles = []; game.texts = []; game.slashes = []; game.afterimages = []; game.fx = [];
     game.dialogue = null; game.draft = null; game.titleCursor = 0;
+    game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
     game.save = normalizeProgress(loadSave());
     game.progress = game.save ? { ...game.save } : newProgress();
     buildTitleItems();
@@ -374,6 +451,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.rings = []; game.ringsV = []; game.timers = []; game.particles = []; game.texts = []; game.slashes = [];
     game.afterimages = []; game.fx = []; game.draft = null; game.dialogue = null;
     game.progress.pendingDraft = null;
+    game.progress.clearedStage = null;
+    game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
     game.waveIndex = 0; game.waveDelay = 0.55; game.waves = info.kind === 'arena' ? info.region.waves : [];
     game.tutorialT = index === 0 ? 12 : 0;
     game.bloomT = 0;
@@ -415,9 +494,12 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function retryStage() {
     game.overlay = null;
     game.deathOverlayT = 0;
-    // A cleared chamber's draft is already persisted: go straight to it rather
-    // than replaying the room for another clear heal.
-    if (game.progress.pendingDraft) { enterDraft(); return; }
+    // A cleared chamber is not replayed: stay on its gates or open its draft.
+    if (game.progress.pendingDraft) {
+      if (game.progress.pendingDraft.gate === 'boon') enterDraft();
+      else { game.gates = game.gates.length ? game.gates : makeGates(); game.clearPhase = 'gates'; }
+      return;
+    }
     // Restart carries the keeper's actual current petals (no free heal from
     // stale stage-entry HP).
     if (game.player && !game.player.dead) {
@@ -437,6 +519,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.hp = null;
     game.progress.pendingDraft = null;
     game.progress.healedStage = -1;
+    game.progress.clearedStage = null;
     startStage(0, { retry: true });
   }
 
@@ -453,6 +536,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.hp = null;
     game.progress.pendingDraft = null;
     game.progress.healedStage = -1;
+    game.progress.clearedStage = null;
     game.progress.completed = false;
     game.save = JSON.parse(JSON.stringify(game.progress));
     writeSave(game.save);
@@ -473,7 +557,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
   function createPlayer() {
     const p = {
-      x: 320, y: 306, r: 12, vx: 0, vy: 0, aimX: 1, aimY: 0, face: 1,
+      x: 320, y: 292, r: 12, vx: 0, vy: 0, aimX: 1, aimY: 0, face: 1,
       hp: MAX_HP, maxHp: MAX_HP,
       state: 'idle', stateT: 0, atk: null, combo: 0, comboT: 0,
       buf: {}, dashCharges: dashMax(), dashMax: dashMax(), dashRechargeT: 0, dashT: 0, dashDirX: 1, dashDirY: 0,
@@ -482,14 +566,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       chargeT: 0, hitFlash: 0, moveT: 0, moving: false, runT: 0,
       bloom: 0, bloomT: 0, shield: 0, shieldT: 0, heartCd: 0, foxfireT: 0, riposteT: 0,
       cds: {}, dead: false, deadT: 0, afterT: 0, dodgeFx: false,
-      castT: 0, castFx: null,
+      castT: 0, castFx: null, castCd: 0,
       style: 0, styleT: 0, styleRankUp: 0,
     };
     return p;
   }
 
   function bufferInputs(p) {
-    const list = ['light', 'heavy', 'dash', 'parry', 'flip', 'skill1', 'skill2', 'skill3', 'bloom'];
+    const list = ['light', 'heavy', 'dash', 'parry', 'flip', 'cast', 'skill1', 'skill2', 'skill3', 'bloom'];
     for (const a of list) {
       if (p.buf[a] > 0) p.buf[a] -= 1 / 60;
       if (game.input.tap(a)) p.buf[a] = BUFFER_TIME;
@@ -557,12 +641,16 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
   // Soft aim: a standing swing snaps toward the nearest foe within reach so
   // keyboard combat never whiffs because an enemy stood a few degrees off.
-  function autoAim(p, range = 150) {
+  function autoAim(p, range = 150, maxAngle = 0.65) {
     let best = null, bd = 1e9;
+    const aimAng = Math.atan2(p.aimY, p.aimX);
     for (const t of targets()) {
       const dx = t.x - p.x, dy = t.y - p.y;
       const d = Math.hypot(dx, dy) - t.r;
-      if (d <= range && d < bd) { bd = d; best = t; }
+      if (d <= range && d < bd) {
+        if (p.moving && Math.abs(angleDiff(Math.atan2(dy, dx), aimAng)) > maxAngle) continue;
+        bd = d; best = t;
+      }
     }
     if (!best) return null;
     const dx = best.x - p.x, dy = best.y - p.y;
@@ -619,6 +707,25 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function startDashAttack(p) {
     startAttack(p, DASH_ATK, p.dashDirX, p.dashDirY);
     p.aimX = p.dashDirX; p.aimY = p.dashDirY;
+  }
+
+  function basicCast(p) {
+    if (p.castCd > 0) return false;
+    p.castCd = BASIC_CAST_CD;
+    // Instant cast: fires on the press tick and never locks movement or attacks.
+    softAim(p, 260);
+    const ax = p.aimX, ay = p.aimY;
+    const ink = p.form === 'ink';
+    spawnProj({
+      x: p.x + ax * 24, y: p.y + ay * 24 - 8, vx: ax * 430, vy: ay * 430, r: 16,
+      dmg: Math.round(16 * (ink ? 1.15 : 1)), team: 'player', kind: 'blade',
+      pierce: 2, life: 0.82, color: ink ? PAL.fox3 : PAL.petal3,
+    });
+    spawnFx('castRing', { x: p.x, y: p.y + 1, dur: 0.18, scale: 0.5, layer: 'floor' });
+    burst(p.x + ax * 20, p.y + ay * 14 - 14, { n: 3, kind: 'spark', cols: ink ? [PAL.fox3, PAL.fox4] : [PAL.petal3, PAL.paper], speed: 110, dur: 0.22 });
+    kickZoom(0.006);
+    game.audio.sfx('swing2');
+    return true;
   }
 
   function startCharge(p) {
@@ -837,6 +944,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (t.markT > 0) dmg *= 1.2;
     if (t.staggerT > 0 || t.stunT > 0) dmg *= 1.35;
     if (!t.isBoss && (t.z || 0) > 3) dmg *= 1.12;
+    if (p.form === 'ink') dmg *= 1.15;
     dmg = Math.max(1, Math.round(dmg));
     if (t.isBoss) return damageBoss(t, dmg, opts);
     return damageEnemy(t, dmg, opts);
@@ -860,18 +968,17 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         e.poise -= 0.35;
         e.hitFlash = 0.05;
         game.audio.sfx('block');
-        burst(e.x - dirX * 14, e.y - 26, { n: 5, kind: 'spark', cols: [PAL.paper, PAL.steel3], speed: 120, dur: 0.25 });
-        addText(e.x, e.y - 56, 'BLOCK', PAL.steel3, 1);
+        burst(e.x - dirX * 14, e.y - 26, { n: 3, kind: 'spark', cols: [PAL.paper, PAL.steel3], speed: 120, dur: 0.25 });
         if (e.poise <= 0) {
           e.poise = e.maxPoise; e.shieldDown = 2.2; e.staggerT = 1.1; e.state = 'stagger'; e.t = 0;
-          addText(e.x, e.y - 66, 'GUARD BREAK', PAL.amber4, 1);
+          addStatusText(e, e.x, e.y - 58, 'GUARD BREAK', PAL.amber4, 1);
           game.audio.sfx('heavyhit');
         }
         return 'blocked';
       }
       if (heavy) {
         e.shieldDown = Math.max(e.shieldDown, 1.3);
-        addText(e.x, e.y - 60, 'GUARD BREAK', PAL.amber4, 1);
+        addStatusText(e, e.x, e.y - 58, 'GUARD BREAK', PAL.amber4, 1);
         game.audio.sfx('heavyhit');
       }
     }
@@ -899,25 +1006,25 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         e.staggerT = 1.0 + (e.def.heavy ? 0.2 : 0);
         e.state = 'stagger'; e.t = 0;
         e.shieldDown = Math.max(e.shieldDown || 0, 1.4);
-        addText(e.x, e.y - 70, 'STAGGER', PAL.amber4, 1);
-        burst(e.x, e.y - 28, { n: 6, kind: 'spark', cols: [PAL.amber4, PAL.paper], speed: 160, dur: 0.35 });
+        burst(e.x, e.y - 28, { n: 4, kind: 'spark', cols: [PAL.amber4, PAL.paper], speed: 160, dur: 0.35 });
       }
     }
 
-    game.player.bloom = Math.min(100, game.player.bloom + (opts.bloom ?? (heavy ? 9 : 5)));
-    // Weighted freeze: light .055, heavy .095, crit .12 of a second.
-    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.105 : heavy ? 0.082 : 0.042);
-    kickZoom(opts.crit ? 0.06 : heavy ? 0.038 : 0.016);
+    const bloomGain = (opts.bloom ?? (heavy ? 9 : 5)) * (game.player.form === 'sakura' ? 1.15 : 1);
+    game.player.bloom = Math.min(100, game.player.bloom + bloomGain);
+    // Clean, snappy hit feedback: short freezes, restrained camera chatter.
+    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.07 : heavy ? 0.05 : 0.022);
+    kickZoom(opts.crit ? 0.032 : heavy ? 0.02 : 0.004);
     hitFlashStar(e.x - dirX * Math.min(18, 6 + e.r * 0.25), e.y - 30, heavy, Boolean(opts.crit), e.kind === 'chochin' ? PAL.amber3 : PAL.petal3);
-    if (game.settings.shake) game.shake = Math.min(11, game.shake + (opts.crit ? 6 : heavy ? 4 : 2));
+    if (game.settings.shake) game.shake = Math.min(6, game.shake + (opts.crit ? 2.5 : heavy ? 1.5 : 0.6));
     game.audio.sfx(heavy ? 'heavyhit' : (game.rand() > 0.5 ? 'hit' : 'hit2'));
     spawnParticlesOverTarget(e, heavy ? 'heavy' : 'light');
-    addText(e.x + (game.rand() - 0.5) * 16, e.y - 40, String(dmg), opts.crit ? PAL.amber4 : heavy ? PAL.amber4 : PAL.paper, opts.crit ? 2 : heavy ? 2 : 1);
-    if (opts.crit) addText(e.x, e.y - 64, 'RIPOSTE', PAL.paper, 1);
-    burst(e.x - dirX * 6, e.y - 27, { n: heavy ? 16 : 8, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: heavy ? 300 : 190, dur: 0.32, vz: 60, vx: dirX * 55 });
+    addDamageText(e, e.x + (game.rand() - 0.5) * 10, e.y - (opts.crit || heavy ? 48 : 42), dmg, opts.crit ? PAL.amber4 : heavy ? PAL.amber4 : PAL.paper, opts.crit ? 2 : heavy ? 2 : 1);
+    if (opts.crit) addStatusText(e, e.x, e.y - 68, 'RIPOSTE', PAL.paper, 1);
+    burst(e.x - dirX * 6, e.y - 27, { n: heavy ? 8 : 4, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: heavy ? 270 : 170, dur: 0.28, vz: 50, vx: dirX * 45 });
     if (heavy) {
-      ringFx(e.x, e.y - 16, 8, 46, opts.crit ? PAL.paper : PAL.amber4, 0.2, 2, 0.62);
-      game.flash = Math.max(game.flash, opts.crit ? 0.2 : 0.1); game.flashCol = PAL.amber4;
+      ringFx(e.x, e.y - 16, 8, 38, opts.crit ? PAL.paper : PAL.amber4, 0.18, 2, 0.62);
+      game.flash = Math.max(game.flash, opts.crit ? 0.14 : 0.06); game.flashCol = PAL.amber4;
     }
 
     addStyle(game.player, opts.skill ? 7 : heavy ? 7 : 4);
@@ -935,15 +1042,31 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const p = game.player;
     p.bloom = Math.min(100, p.bloom + 7);
     addStyle(p, 12 + (heavy ? 5 : 0));
-    game.hitstop = Math.max(game.hitstop, 0.06);
-    kickZoom(heavy ? 0.048 : 0.026);
+    game.hitstop = Math.max(game.hitstop, 0.032);
+    kickZoom(heavy ? 0.024 : 0.01);
     hitFlashStar(e.x, e.y - 26, true, heavy, PAL.paper);
-    if (game.settings.shake) game.shake = Math.min(12, game.shake + (heavy ? 6 : 4));
+    if (game.settings.shake) game.shake = Math.min(7, game.shake + (heavy ? 3 : 1.5));
     game.audio.sfx('die');
     const cols = e.kind === 'chochin' ? [PAL.amber3, PAL.verm3, PAL.amber4] : e.kind === 'koi' ? [PAL.verm3, PAL.paper, PAL.steel3] : e.kind === 'kasa' ? [PAL.steel2, PAL.steel3, PAL.verm3] : [PAL.steel2, PAL.petal3, PAL.steel3];
-    burst(e.x, e.y - 26, { n: 20, kind: 'petal', cols, speed: 220, dur: 0.75, vz: 110 });
-    burst(e.x, e.y - 26, { n: 8, kind: 'spark', cols: [PAL.paper, PAL.amber4], speed: 260, dur: 0.4 });
-    ringFx(e.x, e.y - 6, 6, 52, PAL.steel3, 0.28, 2, 0.62);
+    burst(e.x, e.y - 26, { n: 11, kind: 'petal', cols, speed: 210, dur: 0.7, vz: 100 });
+    burst(e.x, e.y - 26, { n: 4, kind: 'spark', cols: [PAL.paper, PAL.amber4], speed: 230, dur: 0.35 });
+    ringFx(e.x, e.y - 6, 6, 44, PAL.steel3, 0.24, 2, 0.62);
+    if (e.elite) {
+      const meta = game.progress.meta || (game.progress.meta = defaultMeta());
+      meta.moon = (meta.moon || 0) + 4;
+      saveProgress();
+      addText(e.x, e.y - 78, '+4 MOON', PAL.amber4, 1, { dur: 0.9, vy: -20 });
+    }
+    // Moonrise chain: kills detonate a petal blast into nearby foes.
+    if (p.bloomT > 0) {
+      const cx = e.x, cy = e.y;
+      ringFx(cx, cy - 10, 12, 60, PAL.petal3, 0.24, 2, 0.62);
+      for (const t of targets()) {
+        if (dist(t.x, t.y, cx, cy) > 60 + t.r) continue;
+        const ddx = t.x - cx, ddy = t.y - cy, dd = Math.hypot(ddx, ddy) || 1;
+        dealHit(t, 10, { poise: 1, kb: 120, skill: true, bloom: 0, dirX: ddx / dd, dirY: ddy / dd });
+      }
+    }
   }
 
   function staggerEnemy(e, time = 1.2) {
@@ -967,7 +1090,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       // Perfect dodge: reward an i-frame pass with a small bloom beat and callout.
       if (!p.dodgeFx) {
         p.dodgeFx = true;
-        game.slowmo = Math.max(game.slowmo, 0.06);
+        game.slowmo = Math.max(game.slowmo, 0.03);
         p.bloom = Math.min(100, p.bloom + 4);
         addStyle(p, 10);
         addText(p.x, p.y - 70, 'DODGE', PAL.steel4, 1);
@@ -997,20 +1120,20 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     }
 
     p.hp -= dmg;
-    p.inv = 0.85;
-    p.hitFlash = 0.14;
-    p.hurtT = 0.24;
+    p.inv = 0.7;
+    p.hitFlash = 0.1;
+    p.hurtT = 0.14;
     if (p.state !== 'dead') { p.state = 'hurt'; p.stateT = 0; p.atk = null; p.dashBuf = null; }
     const dx = p.x - sx, dy = p.y - sy;
     const d = Math.hypot(dx, dy) || 1;
-    p.vx = (dx / d) * 310; p.vy = (dy / d) * 210;
-    game.hitstop = Math.max(game.hitstop, 0.075);
-    game.slowmo = Math.max(game.slowmo, 0.08); kickZoom(0.04);
-    if (game.settings.shake) game.shake = Math.min(12, game.shake + 7);
-    game.flash = Math.max(game.flash, 0.55); game.flashCol = '#ff8f66';
+    p.vx = (dx / d) * 200; p.vy = (dy / d) * 130;
+    game.hitstop = Math.max(game.hitstop, 0.035);
+    kickZoom(0.016);
+    if (game.settings.shake) game.shake = Math.min(5, game.shake + 2.5);
+    game.flash = Math.max(game.flash, 0.2); game.flashCol = '#ff8f66';
     game.audio.sfx('hurt');
-    burst(p.x, p.y - 28, { n: 12, kind: 'petal', cols: [PAL.petal2, PAL.petal1, PAL.verm3, PAL.petal3], speed: 220, dur: 0.55, vz: 70 });
-    addText(p.x, p.y - 70, '-' + dmg, PAL.verm4, 2);
+    burst(p.x, p.y - 28, { n: 8, kind: 'petal', cols: [PAL.petal2, PAL.petal1, PAL.verm3, PAL.petal3], speed: 190, dur: 0.5, vz: 60 });
+    addText(p.x, p.y - 70, '-' + dmg, PAL.verm4, 2, { dur: 0.6 });
     breakStyle(p);
     p.bloom = Math.max(0, p.bloom - 18);
     if (p.hp <= 0) { killPlayer(); return 'hit'; }
@@ -1026,11 +1149,12 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     addStyle(p, 16);
     p.bloom = Math.min(100, p.bloom + 22 + 8 * skillLvl('mirror-heart'));
     p.inv = Math.max(p.inv, 0.22);
-    game.hitstop = Math.max(game.hitstop, 0.09);
-    game.slowmo = Math.max(game.slowmo, 0.18); kickZoom(0.05);
+    p.castCd = 0;
+    game.hitstop = Math.max(game.hitstop, 0.05);
+    game.slowmo = Math.max(game.slowmo, 0.1); kickZoom(0.026);
     hitFlashStar(p.x + (p.face || 1) * 16, p.y - 30, false, true, PAL.amber4);
-    if (game.settings.shake) game.shake = Math.min(10, game.shake + 5);
-    game.flash = Math.max(game.flash, 0.35); game.flashCol = '#ffe9a8';
+    if (game.settings.shake) game.shake = Math.min(6, game.shake + 2.5);
+    game.flash = Math.max(game.flash, 0.18); game.flashCol = '#ffe9a8';
     game.audio.sfx('parry');
     const ang = Math.atan2(p.y - sy, p.x - sx);
     slashFx(p.x, p.y, Math.cos(ang), Math.sin(ang), 42, 1.6, PAL.amber4, PAL.paper, 0.22, 4);
@@ -1066,7 +1190,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const meta = g.meta || (g.meta = defaultMeta());
     meta.moon = (meta.moon || 0) + reward;
     game.lastMoon = reward;
-    g.stage = 0; g.skills = []; g.lv = {}; g.hp = null; g.pendingDraft = null; g.healedStage = -1;
+    g.stage = 0; g.skills = []; g.lv = {}; g.hp = null; g.pendingDraft = null; g.healedStage = -1; g.clearedStage = null;
+    game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
     game.slowmo = 0.7;
     game.hitstop = 0.1;
     if (game.settings.shake) game.shake = 12;
@@ -1079,12 +1204,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   // Enemies
   // -------------------------------------------------------------------------
 
-  function spawnEnemy(kind, x, y, delay = 0) {
+  function spawnEnemy(kind, x, y, delay = 0, opts = {}) {
     const def = ENEMIES[kind];
     const hpMul = (game.region && game.region.hpMul) || 1;
-    const hp = Math.max(1, Math.round(def.hp * hpMul));
+    const elite = Boolean(opts.elite);
+    const hp = Math.max(1, Math.round(def.hp * hpMul * (elite ? 1.6 : 1)));
     const e = {
-      kind, def, x, y, r: def.r, hp, maxHp: hp, poise: def.poise, maxPoise: def.poise,
+      kind, def, x, y, elite, r: def.r + (elite ? 2 : 0), hp, maxHp: hp, poise: def.poise + (elite ? 1 : 0), maxPoise: def.poise + (elite ? 1 : 0),
+      speedMul: elite ? 1.06 : 1,
       state: 'rise', t: 0, rise: 0.42 + delay, riseMax: 0.42 + delay,
       face: 1, vx: 0, vy: 0, kx: 0, ky: 0, z: 0, vz: 0,
       hitFlash: 0, staggerT: 0, slowT: 0, cd: 0.5 + game.rand() * 0.9, shieldDown: 0,
@@ -1105,9 +1232,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       driftT: 0, targetX: 320, targetY: 236, subt: 0, blinkT: 0, slowT: 0, counterDone: false,
       move: null, moveT: 0, lastMove: null,
     };
-    if (id === 'bell_widow') { b.x = 320; b.y = 238; }
-    else if (id === 'ink_crane') { b.x = 320; b.y = 214; b.targetX = 320; b.targetY = 216; }
-    else { b.x = 320; b.y = 240; b.stanceCd = 3.5; }
+    if (id === 'bell_widow') { b.x = 320; b.y = 182; }
+    else if (id === 'ink_crane') { b.x = 320; b.y = 170; b.targetX = 320; b.targetY = 172; }
+    else { b.x = 320; b.y = 190; b.stanceCd = 3.5; }
     game.boss = b;
     return b;
   }
@@ -1168,16 +1295,32 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           if (res === 'parry') e.atkState.parried = true;
         }
         ringFx(tx, ty, 12, a.radius, PAL.verm3, 0.32, 4, 0.62);
-        burst(tx, ty - 8, { n: 16, kind: 'dust', cols: [PAL.steel2, PAL.steel1, PAL.petal2], speed: 200, dur: 0.55, vz: 40 });
-        if (game.settings.shake) game.shake = Math.min(10, game.shake + 6);
+        burst(tx, ty - 8, { n: 10, kind: 'dust', cols: [PAL.steel2, PAL.steel1, PAL.petal2], speed: 180, dur: 0.5, vz: 35 });
+        if (game.settings.shake) game.shake = Math.min(7, game.shake + 3);
         game.audio.sfx('heavyhit');
+        if (e.elite) {
+          later(0.3, () => {
+            if (e.dead || !game.player || game.player.dead || game.awaitingClear) return;
+            const cur = game.player;
+            const tx2 = clamp(cur.x, FLOOR.x0 + 30, FLOOR.x1 - 30);
+            const ty2 = clamp(cur.y, FLOOR.y0 + 10, FLOOR.y1 - 4);
+            addTelegraph({ shape: 'circle', x: tx2, y: ty2, r: a.radius * 0.85, dur: 0.52, style: 'danger', onFire: () => {
+              const c2 = game.player;
+              if (dist(c2.x, c2.y, tx2, ty2) <= a.radius * 0.85) damagePlayer(a.dmg, tx2, ty2, { source: e });
+              ringFx(tx2, ty2, 10, a.radius * 0.85, PAL.verm4, 0.28, 3, 0.62);
+              burst(tx2, ty2 - 8, { n: 8, kind: 'dust', cols: [PAL.steel2, PAL.verm3, PAL.petal2], speed: 180, dur: 0.45, vz: 35 });
+              game.audio.sfx('heavyhit');
+            } });
+          });
+        }
       } });
     } else if (a.type === 'proj') {
       // One honest lane per shot, locked at wind-up. Step out of the lane.
       const base = Math.atan2(uy, ux);
-      const n = a.count || 1;
+      const n = (a.count || 1) + (e.elite ? 1 : 0);
+      const spread = a.spread || (e.elite ? 0.28 : 0);
       const angles = [];
-      for (let i = 0; i < n; i++) angles.push(base + (n > 1 ? (i - (n - 1) / 2) * (a.spread / Math.max(1, (n - 1) / 2)) : 0));
+      for (let i = 0; i < n; i++) angles.push(base + (n > 1 ? (i - (n - 1) / 2) * (spread / Math.max(1, (n - 1) / 2)) : 0));
       const pw = Math.max(24, Math.round((a.proj.r + 14) * 2));
       for (const ang of angles) {
         const vx = Math.cos(ang) * a.proj.speed, vy = Math.sin(ang) * a.proj.speed * 0.7;
@@ -1327,7 +1470,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const min = e.r + o.r + 4;
       if (dd < min && dd > 0.01) { const push = (min - dd) / min; sx += (ddx / dd) * push; sy += (ddy / dd) * push; }
     }
-    const speed = e.def.speed * slowMul;
+    const speed = e.def.speed * slowMul * (e.speedMul || 1);
     e.x += (mx * speed + sx * speed * 2.2) * dt;
     e.y += (my * speed * 0.72 + sy * speed * 1.9) * dt;
     clampFloor(e);
@@ -1606,8 +1749,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       b.driftT = P2 ? 1.5 : 2.0;
       // Pick a hover point in the upper-middle of the court.
       const r = game.rand();
-      b.targetX = 170 + r * 300;
-      b.targetY = 218 + game.rand() * 40;
+      b.targetX = 160 + r * 320;
+      b.targetY = 142 + game.rand() * 50;
     }
     if (b.state === 'idle' && b.busy <= 0) {
       const dx = b.targetX - b.x, dy = b.targetY - b.y;
@@ -1911,17 +2054,17 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     b.kx += (opts.dirX ?? 0) * kb * (b.bossId === 'ink_crane' ? 0.9 : 0.22);
     b.ky += (opts.dirY ?? 0) * kb * 0.2;
     game.player.bloom = Math.min(100, game.player.bloom + (opts.bloom ?? 5));
-    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.105 : opts.heavy ? 0.082 : 0.042);
-    kickZoom(opts.crit ? 0.06 : opts.heavy ? 0.04 : 0.018);
+    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.07 : opts.heavy ? 0.05 : 0.022);
+    kickZoom(opts.crit ? 0.032 : opts.heavy ? 0.02 : 0.004);
     hitFlashStar(b.x - bdx * (b.bossId === 'ink_crane' ? 14 : 20), b.y - (b.bossId === 'ink_crane' ? 36 : 46), Boolean(opts.heavy), Boolean(opts.crit), b.bossId === 'ink_crane' ? PAL.steel3 : PAL.amber3);
-    if (game.settings.shake) game.shake = Math.min(11, game.shake + (opts.crit ? 6 : opts.heavy ? 4 : 2));
+    if (game.settings.shake) game.shake = Math.min(6, game.shake + (opts.crit ? 2.5 : opts.heavy ? 1.5 : 0.6));
     game.audio.sfx(opts.heavy ? 'heavyhit' : 'hit');
-    burst(b.x - bdx * 8, b.y - (b.bossId === 'ink_crane' ? 35 : 41), { n: opts.heavy ? 14 : 7, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: opts.heavy ? 280 : 170, dur: 0.35, vz: 60, vx: bdx * 55 });
-    addText(b.x + (game.rand() - 0.5) * 24, b.y - (b.bossId === 'ink_crane' ? 82 : 88), String(dmg), opts.crit ? PAL.amber4 : opts.heavy ? PAL.amber4 : PAL.paper, opts.heavy || opts.crit ? 2 : 1);
-    if (opts.crit) addText(b.x, b.y - (b.bossId === 'ink_crane' ? 102 : 108), 'RIPOSTE', PAL.paper, 1);
+    burst(b.x - bdx * 8, b.y - (b.bossId === 'ink_crane' ? 35 : 41), { n: opts.heavy ? 8 : 4, kind: 'spark', cols: [PAL.paper, PAL.amber4, PAL.petal3], speed: opts.heavy ? 250 : 150, dur: 0.3, vz: 50, vx: bdx * 45 });
+    addDamageText(b, b.x + (game.rand() - 0.5) * 14, b.y - (b.bossId === 'ink_crane' ? 82 : 88), dmg, opts.crit ? PAL.amber4 : opts.heavy ? PAL.amber4 : PAL.paper, opts.heavy || opts.crit ? 2 : 1);
+    if (opts.crit) addStatusText(b, b.x, b.y - (b.bossId === 'ink_crane' ? 102 : 108), 'RIPOSTE', PAL.paper, 1);
     if (opts.heavy || opts.crit) {
-      ringFx(b.x, b.y - 24, 10, 70, opts.crit ? PAL.paper : PAL.amber4, 0.22, 2, 0.62);
-      game.flash = Math.max(game.flash, opts.crit ? 0.2 : 0.1); game.flashCol = PAL.amber4;
+      ringFx(b.x, b.y - 24, 10, 54, opts.crit ? PAL.paper : PAL.amber4, 0.2, 2, 0.62);
+      game.flash = Math.max(game.flash, opts.crit ? 0.14 : 0.06); game.flashCol = PAL.amber4;
     }
 
     if (b.phase === 0 && b.hp <= b.maxHp * 0.5 && b.hp > 0) {
@@ -1940,7 +2083,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         spawnEnemy('chochin', 120, 278, 0.5);
         spawnEnemy('chochin', 520, 278, 0.7);
       }
-      if (b.bossId === 'ink_crane') later(0.9, () => { b.x = 320; b.y = 214; ringFx(b.x, b.y - 20, 10, 90, PAL.fox3, 0.4, 3, 0.62); });
+      if (b.bossId === 'ink_crane') later(0.9, () => { b.x = 320; b.y = 170; ringFx(b.x, b.y - 20, 10, 90, PAL.fox3, 0.4, 3, 0.62); });
       return 'transition';
     }
 
@@ -2196,6 +2339,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     p.flipCd = Math.max(0, p.flipCd - dt);
     p.parrySuccessT = Math.max(0, p.parrySuccessT - dt);
     p.heartCd = Math.max(0, p.heartCd - dt);
+    p.castCd = Math.max(0, p.castCd - dt);
     p.riposteT = Math.max(0, p.riposteT - dt);
     p.shieldT = Math.max(0, p.shieldT - dt);
     if (p.shieldT <= 0) p.shield = 0;
@@ -2219,16 +2363,15 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     } else p.dashRechargeT = 0;
 
     bufferInputs(p);
-    // Bloom activation.
-    if (p.buf.bloom > 0 && p.bloom >= 100 && p.bloomT <= 0) {
-      consume(p, 'bloom');
-      p.bloom = 0; p.bloomT = 6;
-      game.slowmo = Math.max(game.slowmo, 0.25);
-      game.flash = Math.max(game.flash, 0.3); game.flashCol = PAL.petal3;
+    // Moonrise auto-triggers at full bloom (no extra button).
+    if (p.bloom >= 100 && p.bloomT <= 0) {
+      p.bloom = 0; p.bloomT = 5.5;
+      game.slowmo = Math.max(game.slowmo, 0.12);
+      game.flash = Math.max(game.flash, 0.12); game.flashCol = PAL.petal3;
       game.audio.sfx('phase');
-      ringFx(p.x, p.y - 20, 20, 160, PAL.petal3, 0.6, 5, 0.62);
-      burst(p.x, p.y - 26, { n: 26, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.petal2], speed: 300, dur: 0.9, vz: 100 });
-      addText(p.x, p.y - 86, 'BLOOM', PAL.petal4, 2);
+      ringFx(p.x, p.y - 20, 20, 150, PAL.petal3, 0.5, 4, 0.62);
+      burst(p.x, p.y - 26, { n: 14, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.petal2], speed: 260, dur: 0.8, vz: 90 });
+      addText(p.x, p.y - 86, 'MOONRISE', PAL.petal4, 1, { dur: 0.8 });
     }
 
     const axRaw = (game.input.down('right') ? 1 : 0) - (game.input.down('left') ? 1 : 0);
@@ -2249,21 +2392,28 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const cancelState = p.state === 'charge' || p.state === 'cast' || p.state === 'idle' || (p.state === 'parry' && p.parrySuccessT <= 0);
       if (cancelAttack || cancelState) { startDash(p, ax || p.aimX, ay || p.aimY); return; }
     }
+    // Parry and Cast can also cancel attack start-up / charge / cast recovery.
+    if (p.state === 'attack' && p.atk && p.atk.t >= 0.02) {
+      if (p.buf.parry > 0 && p.parryCd <= 0) { consume(p, 'parry'); if (startParry(p)) return; }
+      if (p.buf.cast > 0 && p.castCd <= 0) { consume(p, 'cast'); if (basicCast(p)) { /* keep swing going */ } }
+    }
 
     switch (p.state) {
       case 'idle': {
         // Isotropic top-down movement with a tight accel/stop curve.
         if (p.moving) {
           setAimFromMove(p, ax, ay);
-          p.vx += (ax * MOVE_SPEED - p.vx) * damp(22, dt);
-          p.vy += (ay * MOVE_SPEED - p.vy) * damp(22, dt);
+          const ms = MOVE_SPEED * (p.form === 'sakura' ? 1.08 : 1);
+          p.vx += (ax * ms - p.vx) * damp(25, dt);
+          p.vy += (ay * ms - p.vy) * damp(25, dt);
         } else {
-          const f = damp(22, dt);
+          const f = damp(25, dt);
           p.vx += (0 - p.vx) * f; p.vy += (0 - p.vy) * f;
         }
         p.x += p.vx * dt; p.y += p.vy * dt;
 
         if (tryCastBuffered(p, false)) break;
+        if (p.buf.cast > 0 && p.castCd <= 0) { consume(p, 'cast'); if (basicCast(p)) break; }
         if (p.buf.heavy > 0) {
           consume(p, 'heavy');
           let dx = p.moving ? ax : p.face, dy = p.moving ? ay : 0;
@@ -2334,7 +2484,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             a.ghostT = 0.065;
             // Only leave a swing ghost if the keeper actually moved; a
             // stationary cleave/slash would otherwise double the silhouette.
-            if (def.lunge >= 60 && (p.ghostX === undefined || Math.hypot(p.x - p.ghostX, p.y - p.ghostY) >= 3)) {
+            if (def.heavy && (p.ghostX === undefined || Math.hypot(p.x - p.ghostX, p.y - p.ghostY) >= 2.5)) {
               p.ghostX = p.x; p.ghostY = p.y;
               game.afterimages.push({
                 spr: p.form === 'ink' ? 'hina_ink_attack' : 'hina_sakura_attack',
@@ -2359,13 +2509,11 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           const colBody = p.form === 'ink' ? PAL.fox3 : PAL.petal3;
           const colCore = p.form === 'ink' ? PAL.fox4 : PAL.paper;
           if (def.ring) {
-            // Cleave: deep vermilion/gold crescent with a trailing gap plus a quiet
-            // ground shock ring (drawn under actors).
+            // Cleave: one directional tapered ink-brush sweep matching its hit arc.
             const ringBody = p.form === 'ink' ? PAL.fox3 : PAL.verm3;
             const ringCore = p.form === 'ink' ? PAL.fox4 : PAL.amber4;
-            slashFx(p.x, p.y, p.aimX, p.aimY, range * 0.93, TAU, ringBody, ringCore, 0.22, 4);
-            ringFx(p.x, p.y, 12, range * 0.6, PAL.steel3, 0.24, 2, 0.62);
-            pixelBurst(p.x, p.y - 18);
+            slashFx(p.x, p.y, p.aimX, p.aimY, range * 0.96, def.arc, ringBody, ringCore, 0.24, 5);
+            burst(p.x + p.aimX * 22, p.y + p.aimY * 22 - 14, { n: 4, kind: 'petal', cols: [ringBody, ringCore, PAL.paper], speed: 150, dur: 0.3, vz: 40 });
           } else {
             slashFx(p.x, p.y, p.aimX, p.aimY, range, def.arc, colBody, colCore, 0.16, def.heavy ? 4 : 3);
           }
@@ -2386,8 +2534,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         }
         const activeEnd = def.active[1];
         // Cancels / chains after the active frames.
-        if (a.t >= activeEnd - 0.015) {
+        if (a.t >= activeEnd - 0.03) {
           if (tryCastBuffered(p, false)) break;
+          if (p.buf.cast > 0 && p.castCd <= 0) { consume(p, 'cast'); if (basicCast(p)) break; }
           if (p.buf.flip > 0 && p.flipCd <= 0) { consume(p, 'flip'); if (startFlip(p)) break; }
           if (p.buf.parry > 0 && p.parryCd <= 0) { consume(p, 'parry'); if (startParry(p)) break; }
           if (p.buf.dash > 0 && p.dashCharges > 0) { consume(p, 'dash'); if (startDash(p, ax || p.aimX, ay || p.aimY)) break; }
@@ -2499,7 +2648,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (!wave) return;
     const regionCol = game.region && game.region.id === 'bamboo' ? PAL.fox3 : game.region && game.region.id === 'sanctum' ? PAL.petal3 : PAL.amber3;
     wave.forEach((s, i) => {
-      const e = spawnEnemy(s.k, s.x, s.y, i * 0.1);
+      const e = spawnEnemy(s.k, s.x, s.y, i * 0.1, { elite: Boolean(s.elite) });
       e.face = s.x < game.player.x ? 1 : -1;
       // Spawn sigil: a gathering ring and cast-ring sheet under each rise slot.
       ringFx(s.x, s.y, 44, 8, regionCol, 0.52, 3, 0.62);
@@ -2509,16 +2658,69 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   }
 
   function onFightCleared() {
-    if (game.kind === 'boss') {
-      // End of the line.
-      if (game.stageIndex >= TOTAL_STAGES - 1) {
-        later(1.2, () => { if (game.scene === 'play' && game.player && !game.player.dead) showEnding(); });
-        return;
-      }
-      later(0.9, () => enterDraft());
-    } else {
-      later(0.55, () => enterDraft());
+    // Only the final boss bypasses gates and goes to the ending.
+    if (game.kind === 'boss' && game.stageIndex >= TOTAL_STAGES - 1) {
+      later(1.2, () => { if (game.scene === 'play' && game.player && !game.player.dead) showEnding(); });
     }
+  }
+
+  function gateRightInfo() {
+    const ri = game.regionIndex || 0;
+    if (ri === 0) return { type: 'rest', label: 'REST', sub: '+2 PETALS · +8 MOON', color: PAL.fox3 };
+    if (ri === 1) return { type: 'moon', label: 'MOON', sub: '+20 MOON · +1 PETAL', color: PAL.amber3 };
+    return { type: 'spirit', label: 'SPIRIT', sub: 'SKILL UP · +8 MOON', color: PAL.steel3 };
+  }
+
+  function makeGates() {
+    const y = FLOOR.y0 + 122;
+    const r = gateRightInfo();
+    return [
+      { side: 'left', type: 'boon', x: 178, y, r: 42, label: 'BOON', sub: 'CHOOSE A MEMORY', color: PAL.petal3 },
+      { side: 'right', type: r.type, x: 462, y, r: 42, label: r.label, sub: r.sub, color: r.color },
+    ];
+  }
+
+  function commitGate(g) {
+    if (!g || game.clearPhase !== 'gates') return;
+    const p = game.player;
+    const meta = game.progress.meta || (game.progress.meta = defaultMeta());
+    if (g.type === 'boon') {
+      const pd = game.progress.pendingDraft;
+      if (!pd || !pd.choices || !pd.choices.length) return;
+      pd.gate = 'boon';
+      game.progress.clearedStage = null;
+      game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
+      saveProgress();
+      game.gates = [];
+      enterDraft();
+      return;
+    }
+    if (g.type === 'rest') {
+      p.hp = Math.min(p.maxHp, p.hp + 2);
+      meta.moon = (meta.moon || 0) + 8;
+      game.audio.sfx('heal');
+    } else if (g.type === 'moon') {
+      p.hp = Math.min(p.maxHp, p.hp + 1);
+      meta.moon = (meta.moon || 0) + 20;
+      game.audio.sfx('pick');
+    } else if (g.type === 'spirit') {
+      const cand = Object.keys(game.progress.lv).filter((id) => (game.progress.lv[id] || 0) < 3);
+      if (cand.length) {
+        const id = cand[Math.min(cand.length - 1, Math.floor(game.rand() * cand.length))];
+        game.progress.lv[id] = Math.min(3, (game.progress.lv[id] || 0) + 1);
+        game.audio.sfx('pick');
+      } else {
+        meta.moon = (meta.moon || 0) + 15;
+        game.audio.sfx('pick');
+      }
+      meta.moon = (meta.moon || 0) + 8;
+    }
+    game.progress.hp = p.hp;
+    game.progress.clearedStage = null;
+    game.progress.pendingDraft = null;
+    game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null;
+    saveProgress();
+    nextStage();
   }
 
   function buildDraftChoices() {
@@ -2560,9 +2762,11 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   }
 
   function enterDraft() {
-    if (game.scene !== 'play' || !game.player || game.player.dead) return;
+    if (!game.player || game.player.dead) return;
+    if (game.scene !== 'play' && game.scene !== 'draft') return;
     const pd = game.progress.pendingDraft;
     if (!pd || !pd.choices || !pd.choices.length) { nextStage(); return; }
+    game.gates = []; game.clearPhase = null; game.gateOpen = 0; game.gateNear = null;
     game.draft = { choices: pd.choices.map((c) => ({ ...c })), cursor: 0, t: 0 };
     game.scene = 'draft';
     game.draftCursor = 0;
@@ -2573,24 +2777,35 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const p = game.player;
     if (!p || p.dead) return;
     // Clear hostile pressure before the fanfare so a stray projectile/zone can
-    // never steal the clear heal or race the draft transition.
+    // never steal the clear heal or race the gate choice.
     game.telegraphs.length = 0; game.projectiles.length = 0; game.zones.length = 0;
     if (game.progress.healedStage !== game.stageIndex) {
       if (heal > 0 && p.hp < p.maxHp) {
         p.hp = Math.min(p.maxHp, p.hp + heal);
-        addText(p.x, p.y - 104, heal === 1 ? '+1 PETAL' : `+${heal} PETALS`, PAL.petal4, 1);
       }
       game.progress.healedStage = game.stageIndex;
       game.audio.sfx('heal');
     }
     game.progress.hp = p.hp;
     const isFinal = game.kind === 'boss' && game.stageIndex >= TOTAL_STAGES - 1;
-    if (!isFinal) {
-      const choices = buildDraftChoices();
-      if (choices.length) game.progress.pendingDraft = { stage: game.stageIndex, choices: choices.map((c) => ({ ...c })) };
+    if (isFinal) {
+      game.progress.pendingDraft = null;
+      game.progress.clearedStage = null;
+      game.clearPhase = null; game.gates = [];
+      saveProgress();
+      onFightCleared();
+      return;
     }
+    // Pre-roll the Boon draft so reloading during gates or draft is deterministic.
+    const choices = buildDraftChoices().map((c) => ({ ...c }));
+    game.progress.pendingDraft = { stage: game.stageIndex, gate: null, choices };
+    game.progress.clearedStage = game.stageIndex;
+    game.clearPhase = 'gates';
+    game.gates = makeGates();
+    game.gateOpen = 0; game.gateNear = null;
+    game.audio.sfx('pick');
+    addText(p.x, p.y - 88, 'CHAMBER CLEAR', PAL.amber4, 1, { dur: 0.9, vy: -18 });
     saveProgress();
-    onFightCleared();
   }
 
   const SKILL_IDS = Object.keys(SKILLS);
@@ -2612,6 +2827,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     }
     game.draft = null;
     game.progress.pendingDraft = null;
+    game.progress.clearedStage = null;
+    game.gates = []; game.clearPhase = null;
     game.audio.sfx('pick');
     saveProgress();
     nextStage();
@@ -2745,6 +2962,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.input.setClock(game.clock);
     // Overlays work in play only; title settings overlay handled here too.
     if (game.overlay) {
+      if (game.overlay === 'map') {
+        if (game.input.tap('map') || game.input.tap('pause') || game.input.tap('confirm')) { game.overlay = null; game.audio.sfx('ui'); }
+        return;
+      }
       if (game.overlay === 'settings' && game.overlayReturn === 'title') {
         const items = ['shake', 'reduced', 'sound', 'back'];
         if (game.input.tap('up')) { game.overlayCursor = (game.overlayCursor + items.length - 1) % items.length; game.audio.sfx('ui'); }
@@ -2779,6 +3000,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       if (game.zoom < 0.001) game.zoom = 0;
       return;
     }
+    if (game.input.tap('map') && game.player && !game.player.dead) { game.overlay = 'map'; game.audio.sfx('ui'); return; }
     if (game.input.tap('pause') && game.player && !game.player.dead) { game.overlay = 'pause'; game.overlayCursor = 0; game.audio.sfx('ui'); return; }
     if (game.hitstop > 0) return;
     const slow = game.slowmo > 0;
@@ -2803,6 +3025,16 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     updateTelegraphs(dt);
     if (!p.dead) updatePlayer(p, dt);
     else updatePlayer(p, dt);
+    // Hades-style gates: stand inside a gate ring for 0.25 s to commit.
+    if (game.clearPhase === 'gates' && game.gates.length && !p.dead) {
+      let near = null;
+      for (const g of game.gates) if (Math.hypot(p.x - g.x, p.y - g.y) <= g.r) { near = g; break; }
+      if (near) {
+        if (game.gateNear !== near) { game.gateNear = near; game.gateOpen = 0; }
+        game.gateOpen += step;
+        if (game.gateOpen >= 0.25) { commitGate(near); return; }
+      } else { game.gateNear = null; game.gateOpen = 0; }
+    }
     // Low-health heartbeat cue.
     if (!p.dead && p.hp <= 2) {
       game.heartbeatT = (game.heartbeatT || 0) - dt;
@@ -2867,8 +3099,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (!game.cam) game.cam = { x: 0, y: 0 };
     const cam = game.cam;
     const camBias = (p.state === 'attack' || p.state === 'cast' || p.state === 'dash') ? 1 : 0.35;
-    const camTx = game.settings.reduced ? 0 : clamp((p.x - W / 2) * 0.16 + p.aimX * 6 * camBias, -22, 22);
-    const camTy = game.settings.reduced ? 0 : clamp((p.y - 286) * 0.16, -8, 8);
+    // Static full-arena camera: the whole court stays readable; only impact kick/shake move it.
+    const camTx = 0;
+    const camTy = 0;
     const camA = damp(10, step);
     cam.x = lerp(cam.x, camTx, camA);
     cam.y = lerp(cam.y, camTy, camA);

@@ -381,3 +381,53 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   `tryCastBuffered`; Mirror Thief stance no longer double-increments `cycle`.
 - **QA**: 72 checks; added ranged volleys/no-freeze, reload damaged HP, draft
   once-only heal, and post-lock RETURN STROKE direction/offset.
+
+
+## 6.4 Descent layer (full court, gates/map, cast/stance, declutter)
+
+- **World**: `PLAYER/TOTAL` constants unchanged (640×360). `FLOOR = {x0:24,
+  x1:616, y0:56, y1:340}` in `art.js` (592×284, 73%). Six floor-first
+  736×414 plates drawn at (-48,-27). Camera is static: `camTx=camTy=0`
+  (impact kick/shake only).
+- **Gates**: `settleClear(heal)` clears hazards, heals once via
+  `healedStage`, pre-rolls `buildDraftChoices()`, sets `clearPhase='gates'`,
+  `gates=makeGates()` (`BOON` left / `REST|MOON|SPIRIT` right by
+  `regionIndex`), `progress.clearedStage=stageIndex`, and saves. In `tick`
+  play, the player's distance to each gate accumulates `gateOpen`; at
+  `>=0.25` s `commitGate(g)` runs: Boon marks `pendingDraft.gate='boon'`,
+  saves, `enterDraft()`; other gates apply rewards (hp/Moon/skill level),
+  clear pending/clearedStage, save and `nextStage()`. `retryStage` routes
+  pendingDraft to draft or leaves gates; `resumeGates(s)` rebuilds a cleared
+  play scene from saved gates; `loadGame` routes `pendingDraft.gate==='boon'`
+  to `resumeDraft`, `gate===null`/`clearedStage` to `resumeGates`, legacy
+  6.3 pendingDraft (no gate field) to `resumeDraft`.
+- **Map**: `KeyM`/`Tab` → `map` action; play tick sets `overlay='map'`
+  (freezes sim); overlay handler closes on map/pause/confirm. Draw:
+  `drawRouteStrip` (bottom-left 6-node strip during play) and
+  `drawMapOverlay` (full route panel with act label, node states, gate
+  previews, controls legend); `drawGates` draws torii frames, portals,
+  emblems, labels and dwell ring in world space under actors.
+- **Input/kit**: `KeyQ: 'cast'` added to `KEYMAP`/`INPUT_ACTIONS` and
+  `bufferInputs`; `basicCast(p)` sets `p.castCd=1.0`, fires a `blade`
+  projectile (r16, 430 px/s, dmg 16, pierce 2, life .82) without locking
+  state; `parrySuccess` sets `p.castCd=0`. `startFlip` swaps
+  `p.form`; `dealHit` applies Ink ×1.15; idle move speed Sakura ×1.08;
+  bloom gain Sakura ×1.15; Moonrise auto-triggers when `bloom>=100` in
+  `updatePlayer` (`bloomT=5.5`); killEnemy while `bloomT>0` blasts enemies
+  within 60px for 10. Parry cancel/cast cancel added in global input block
+  for `state==='attack' && atk.t>=0.02`.
+- **Feel**: constants at top of `game.js`; `HINA_HOLDS` in `render.js`
+  match new attack durations; autoAim cone ±0.65 rad while moving;
+  hitstop/kick/shake budgets in damageEnemy/damageBoss/damagePlayer/
+  parrySuccess/killEnemy; `addDamageText` merges per target;
+  `addStatusText` replaces per target.
+- **Elites**: `spawnEnemy(kind,x,y,delay,{elite})` → 1.6× HP, +2 radius,
+  +1 poise, speed ×1.06, `elite`; `spawnWave` passes `s.elite`; ranged
+  elites add one lane; elite Oni schedules a delayed second slam;
+  `drawEnemy` draws gold ring/crown and gold HP bar; `killEnemy` awards
+  +4 Moon.
+- **HUD/overlays**: drawHud compact (petals+Moonrise, style chip, skill
+  strip, Cast/Stance kit); HUD drawn only when `scene==='play'` and
+  overlay not dead; `drawDraft` title/hint updated, overlay 0.84;
+  ending includes Moon reward + held; flash/vignette budgets reduced.
+- **QA**: 81 checks (see redesign-6.4.md).

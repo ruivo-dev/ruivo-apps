@@ -1309,7 +1309,8 @@ function sakuraBough(p, rng, x0, y0, x1, y1, s = 1) {
   }
 }
 
-export const FLOOR = { x0: 52, x1: 588, y0: 168, y1: 336 };
+// 6.4: the playable court fills the screen (73% of the 640x360 canvas).
+export const FLOOR = { x0: 24, x1: 616, y0: 56, y1: 340 };
 
 // Generated painted backgrounds live as 640x360 PNGs under assets/ and are
 // registered by main.js once decoded. Missing/failed assets fall through to

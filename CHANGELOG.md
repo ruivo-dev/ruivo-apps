@@ -3,6 +3,48 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.4.0 — Descent (2026-12-27)
+
+- **Full-screen court**: six new floor-first 736×414 arena plates (Shrine
+  blue flagstones, crimson bell court, Bamboo mossy courtyard/ink ring, Sanctum
+  violet mirror floor, obsidian/silver mirror rings); playable `FLOOR` now
+  592×284 (73% of the 640×360 canvas, `x24..616 y56..340`); all waves remapped
+  and bosses repositioned; static full-arena camera (no ±22/±8 pan; only
+  whole-pixel kick/shake).
+- **Hades-style navigation**: after every non-final clear, two walk-in torii
+  gates appear — **BOON** (3-card draft) and region reward (**REST** +2 petals
+  +8 Moon / **MOON** +20 Moon +1 petal / **SPIRIT** skill level-up +8 Moon).
+  Hold inside a gate ring for 0.25 s to commit. Gates state persists
+  (`clearedStage`, pre-rolled `pendingDraft`) across reloads; no chamber
+  replay. **Route map** on M/Tab freezes the sim, shows the 6-node descent,
+  current/cleared/boss nodes, gate rewards and full controls; compact route
+  strip bottom-left in play.
+- **Combat feel**: free **Q Cast** instant piercing blade (16 dmg, 1.0 s cd,
+  parry refunds to ready); **F Form** stance swap now matters (Sakura +8%
+  move/+15% bloom, Ink +15% damage/cast pierce 2); **Moonrise** auto-triggers
+  at 100 bloom (5.5 s, kills chain petal blasts; no R key); snappier timings
+  (move 234, dash 840/0.14/0.42, light 0.16/0.17/0.26, heavy 0.34, cleave 0.40,
+  hurt 0.14, parry [0,0.16] total 0.24, parry/cast cancel attack startup);
+  moving auto-aim cone (±0.65 rad) instead of backward snap; hitstop/kick/
+  shake cut roughly half; light 13/15/28; cleave 48 in a 302° directional
+  tapered brush sweep (no full hoop); elite variants (1.6× HP, gold ring,
+  +4 Moon; elite Kasa/Chochin/Koi/Oni with extra lanes/double slam); enemy
+  speeds +15%.
+- **Declutter**: compact HUD (petals + Moonrise bar only; 86×38 style chip;
+  slim skill strip; bottom-left Cast/Stance kit); HUD hidden on draft/dead;
+  merged per-target damage numbers and single status label; removed STAGGER/
+  BLOCK words, cleave inner rings/pixelBurst, light orbit grit, light attack
+  ghosts; fewer particles/ambient motes; flash cap 0.05; 10px low-health
+  vignette; pixelised Kiku dialogue portrait; map/legend replaces tutorial
+  strip.
+- **QA 81/81**, 0 console errors (new contracts: 73% floor + static camera,
+  gates + reload resume + walk-in dwell, map overlay freeze, right-gate Moon/
+  Spirit rewards, Q cast/cooldown/parry refund, Moonrise auto, Ink +15%,
+  elite HP, directional cleave arc, updated hold/impact/auto-aim contracts).
+  Docs `redesign-6.4.md`, architecture, combat standard, backlog KG-072;
+  footer `v6.4 · DESCENT`; before/after arenas sheet, features sheet and
+  10 s Descent reel in `qa-shots/`.
+
 ## KAGAMI 6.3.1 — Hunt fixes (2026-12-27)
 
 Follow-up judge pass (combat 7.0/10, visuals 8.0/10) closed the remaining

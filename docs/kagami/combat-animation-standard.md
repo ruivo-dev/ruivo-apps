@@ -240,3 +240,30 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   Mirror Eye parry at 0.20 s, ranged turn-taking + repeated volleys + no
   strike freeze, telegraph-origin alignment, reload keeps damaged HP,
   post-lock RETURN STROKE truthful).
+
+
+## 6.4 Descent pass
+
+- **Rule 29 — whole court, static camera.** Playable floor is 73% of the
+  canvas; the full arena is always on screen (no follow pan), with only
+  whole-pixel kick/shake.
+- **Rule 30 — navigation is movement.** Cleared chambers end with two
+  walk-in gates (Boon + region reward). Standing in a gate for 0.25 s with a
+  filling ring commits; the route map (`M`/`Tab`) is read-only and freezes
+  the sim.
+- **Rule 31 — every button has an identity.** Q is an instant piercing Cast
+  (parry refunds its cooldown); F swaps Sakura (+8% move, +15% bloom) and
+  Ink (+15% damage, cast pierce 2) stances; Moonrise auto-triggers at 100
+  bloom and chains kill blasts. No dead R/AoE-only flip.
+- **Rule 32 — responsive cancels & honest aim.** Parry/cast cancel attack
+  startup from 0.02 s; parry window [0,0.16]s (no dead zone); moving
+  auto-aim stays inside ±0.65 rad of input direction; parry 360° guard ring.
+- **Rule 33 — quiet feedback.** Hitstop ≤0.022/0.05/0.07, shake cap 6, kick
+  ≤0.032; damage numbers merge per target; one status word per target;
+  light swings no ghost; cleave is a tapered 302° brush sweep.
+- **Rule 34 — floor-first plates.** Architecture frames the edge; detail
+  and bright glints stay out of the combat centre; ambient motes ≤5 at 55%
+  alpha.
+- QA 81/81 (gates + map + reload resume, right-gate rewards, Q cast/parry
+  refund, Moonrise auto, Ink +15%, elite HP, directional cleave, floor 73%
+  and static camera, updated hold/impact/auto-aim contracts).

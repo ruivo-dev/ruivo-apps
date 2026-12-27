@@ -53,7 +53,7 @@ const BOSS_ART = {
   ink_crane: { fly: './assets/boss-crane-fly.png', dive: './assets/boss-crane-dive.png' },
 };
 const KIKU_ART = './assets/kiku-portrait.png';
-const ART_VERSION = '63';
+const ART_VERSION = '64';
 
 function loadImage(src) {
   return new Promise((resolve) => {
@@ -161,6 +161,9 @@ function snapshot() {
     skills: [...g.progress.skills],
     lv: { ...g.progress.lv },
     title: g.titleItems ? g.titleItems.map((i) => i.id) : [],
+    clearPhase: g.clearPhase || null,
+    gates: (g.gates || []).map((x) => ({ type: x.type, side: x.side, x: x.x, y: x.y, r: x.r })),
+    clearedStage: g.progress.clearedStage ?? null,
     save: Boolean(g.save),
   };
 }

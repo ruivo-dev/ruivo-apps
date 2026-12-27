@@ -227,7 +227,7 @@ try {
     p.buf = { light: 0, heavy: 0, dash: 0, skill: 0, flip: 0, parry: 0, bloom: 0 }; p.inv = 99; p.comboT = 0;
     const e = __game.debug.spawnEnemy('oni', 360, 306);
     e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 200; e.maxHp = 200; e.poise = 99; e.maxPoise = 99;
-    __game.press('light'); __step(6);
+    __game.press('heavy'); __step(9);
     const ghost = g.afterimages.some((a) => a.soft === true);
     return { star: g.slashes.some((s) => s.kind === 'hit'), zoom: g.zoom, ghost };
   });
@@ -262,9 +262,9 @@ try {
       for (const [k, arr] of Object.entries(sp.anim[grp])) counts[grp][k] = arr.length;
     }
     const dummyDefs = {
-      light1: { active: [0.050, 0.11], dur: 0.18 }, light2: { active: [0.050, 0.115], dur: 0.19 },
-      light3: { active: [0.075, 0.17], dur: 0.29 }, heavy: { active: [0.125, 0.24], dur: 0.37 },
-      cleave: { active: [0.125, 0.25], dur: 0.43 }, dashatk: { active: [0.030, 0.14], dur: 0.27 },
+      light1: { active: [0.040, 0.095], dur: 0.16 }, light2: { active: [0.045, 0.105], dur: 0.17 },
+      light3: { active: [0.060, 0.15], dur: 0.26 }, heavy: { active: [0.11, 0.22], dur: 0.34 },
+      cleave: { active: [0.11, 0.23], dur: 0.40 }, dashatk: { active: [0.025, 0.13], dur: 0.24 },
     };
     const sync = {};
     for (const [name, def] of Object.entries(dummyDefs)) {
@@ -413,9 +413,9 @@ try {
     const r = await import('./js/render.js?qa=51');
     const sp = (await import('./js/sprites.js?qa=51')).getSprites();
     const defs = {
-      light1: { name: 'light1', dur: 0.18, active: [0.050, 0.11] }, light2: { name: 'light2', dur: 0.19, active: [0.050, 0.115] },
-      light3: { name: 'light3', dur: 0.29, active: [0.075, 0.17] }, heavy: { name: 'heavy', dur: 0.37, active: [0.125, 0.24] },
-      cleave: { name: 'cleave', dur: 0.43, active: [0.125, 0.25] }, dashatk: { name: 'dashatk', dur: 0.27, active: [0.03, 0.14] },
+      light1: { name: 'light1', dur: 0.16, active: [0.040, 0.095] }, light2: { name: 'light2', dur: 0.17, active: [0.045, 0.105] },
+      light3: { name: 'light3', dur: 0.26, active: [0.060, 0.15] }, heavy: { name: 'heavy', dur: 0.34, active: [0.11, 0.22] },
+      cleave: { name: 'cleave', dur: 0.40, active: [0.11, 0.23] }, dashatk: { name: 'dashatk', dur: 0.24, active: [0.025, 0.13] },
     };
     const holds = {};
     for (const [name, def] of Object.entries(defs)) {
@@ -474,7 +474,7 @@ try {
     const decayed = e.recoilT;
     return { light, heavy, crit, decayed };
   });
-  assert('impact contract: hitstop + recoil scale light < heavy < crit and sparks sit off-centre', impact.light.hitstop <= 0.05 && impact.heavy.hitstop >= 0.075 && impact.crit.hitstop >= 0.098 && impact.light.recoil > 0 && impact.heavy.recoil > impact.light.recoil && impact.crit.recoil >= impact.heavy.recoil && impact.decayed < impact.crit.recoil && Math.abs(impact.light.starDx) >= 3 && impact.light.heavy === false && impact.heavy.heavy === true, JSON.stringify(impact));
+  assert('impact contract: light < heavy < crit hitstop/recoil with snappy freeze budgets', impact.light.hitstop <= 0.03 && impact.heavy.hitstop >= 0.045 && impact.heavy.hitstop <= 0.07 && impact.crit.hitstop >= 0.065 && impact.crit.hitstop <= 0.09 && impact.light.recoil > 0 && impact.heavy.recoil > impact.light.recoil && impact.crit.recoil >= impact.heavy.recoil && impact.decayed < impact.crit.recoil && Math.abs(impact.light.starDx) >= 3 && impact.light.heavy === false && impact.heavy.heavy === true, JSON.stringify(impact));
 
   // 3f. 5.2 boss duel contracts: track-lock, second decisions, honest fans
   const bossMoves = await E(() => {
@@ -652,8 +652,8 @@ try {
     return { bgs, floor: F, inBounds, out, camRight, camReduced, portals, inward, rising, hpShow };
   });
   assert('painted top-down backgrounds are loaded for title, arenas and boss rooms', topdown.bgs.every(Boolean), JSON.stringify(topdown.bgs));
-  assert('top-down arena floor is larger and every wave spawn lies inside it', (topdown.floor.x1 - topdown.floor.x0) >= 480 && (topdown.floor.y1 - topdown.floor.y0) >= 140 && topdown.inBounds, JSON.stringify({ floor: topdown.floor, inBounds: topdown.inBounds, out: topdown.out }));
-  assert('follow camera pans toward the keeper, clamps, and respects reduced motion', topdown.camRight.x > 12 && topdown.camRight.x <= 22 && Math.abs(topdown.camRight.y) <= 8 && Math.abs(topdown.camReduced.x) < 1.5 && Math.abs(topdown.camReduced.y) < 1.5, JSON.stringify({ right: topdown.camRight, reduced: topdown.camReduced }));
+  assert('top-down arena floor fills the screen and every wave spawn lies inside it', (topdown.floor.x1 - topdown.floor.x0) >= 560 && (topdown.floor.y1 - topdown.floor.y0) >= 250 && ((topdown.floor.x1 - topdown.floor.x0) * (topdown.floor.y1 - topdown.floor.y0)) >= 0.65 * 640 * 360 && topdown.inBounds, JSON.stringify({ floor: topdown.floor, inBounds: topdown.inBounds, out: topdown.out }));
+  assert('full-arena static camera keeps the whole court fixed (only impact kick/shake move it)', Math.abs(topdown.camRight.x) < 0.5 && Math.abs(topdown.camRight.y) < 0.5 && Math.abs(topdown.camReduced.x) < 0.5 && Math.abs(topdown.camReduced.y) < 0.5, JSON.stringify({ right: topdown.camRight, reduced: topdown.camReduced }));
   assert('arena waves enter through spawn sigils and hit enemies show health pips', topdown.portals >= 5 && topdown.inward >= 5 && topdown.rising >= 5 && topdown.hpShow > 0, JSON.stringify(topdown));
 
   // 3h. 6.1 clarity contract: arena plates stay dark / low-noise under actors
@@ -684,7 +684,7 @@ try {
     }
     return out;
   });
-  assert('arena plates are 736x414 with a readable value band and controlled detail', Object.values(clarity).every((v) => v.w === 736 && v.h === 414 && v.mean >= 36 && v.mean <= 70 && v.std >= 12 && v.std <= 46 && v.hf >= 2.5 && v.hf <= 8.2), JSON.stringify(clarity));
+  assert('arena plates are 736x414 with a readable value band and controlled detail', Object.values(clarity).every((v) => v.w === 736 && v.h === 414 && v.mean >= 36 && v.mean <= 70 && v.std >= 12 && v.std <= 46 && v.hf >= 2.0 && v.hf <= 8.2), JSON.stringify(clarity));
 
   // 3i. 6.2 Fluid contracts: instant heavy, hold-upgrade, cancels, soft aim, cast recovery
   const fluid = await E(() => {
@@ -744,7 +744,7 @@ try {
   });
   assert('heavy is instant on tap and upgrades to cleave only when held', fluid.tapHeavy.state === 'attack' && fluid.tapHeavy.move === 'heavy' && fluid.holdCleave.state === 'attack' && fluid.holdCleave.move === 'cleave' && fluid.holdCleave.hits === 0, JSON.stringify({ tap: fluid.tapHeavy, hold: fluid.holdCleave }));
   assert('dash cancels heavy startup within two ticks', fluid.cancel.state === 'dash' && fluid.cancel.charges === 0 && fluid.cancel.heavyOff, JSON.stringify(fluid.cancel));
-  assert('moving attacks softly re-aim at nearby foes and connect', fluid.movingAim.state === 'attack' && fluid.movingAim.ax > 0.2 && fluid.movingAim.face === 1 && fluid.movingAim.hp < 999, JSON.stringify(fluid.movingAim));
+  assert('moving attacks honor movement aim instead of snapping backward', fluid.movingAim.state === 'attack' && fluid.movingAim.ax < -0.2 && fluid.movingAim.face === -1 && fluid.movingAim.hp === 999, JSON.stringify(fluid.movingAim));
   assert('cast recovery ends within 0.16s and cancels into the next light', fluid.castEnd.started === 'cast' && fluid.castEnd.state === 'idle' && fluid.castCancel.state === 'attack' && fluid.castCancel.move === 'light1' && fluid.castCancel.atkTicks <= 8, JSON.stringify({ end: fluid.castEnd, cancel: fluid.castCancel }));
   assert('regular enemy kills no longer trigger slow motion', fluid.kill.dead && fluid.kill.slowmo <= 0.02, JSON.stringify(fluid.kill));
 
@@ -885,18 +885,126 @@ try {
   });
   assert('new authored hero attack cutouts load at 224x144', ['hero-cleave', 'hero-slam', 'hero-sweep', 'hero-lunge'].every((n) => heroCut[n] && heroCut[n][0] === 224 && heroCut[n][1] === 144), JSON.stringify(heroCut));
 
-  // 4. Arena clear -> draft -> pick -> boss stage
+  // 3m. 6.4 kit + elite + right-gate rewards contracts (isolated stages)
+  const kit = await E(() => {
+    const g = __game.game;
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.telegraphs.length = 0; g.texts.length = 0; g.projectiles.length = 0;
+    const p = g.player; p.x = 260; p.y = 292; p.vx = 0; p.vy = 0; p.state = 'idle'; p.atk = null; p.castCd = 0; p.bloom = 0; p.bloomT = 0; p.form = 'sakura'; p.buf = {};
+    const e = __game.debug.spawnEnemy('oni', 360, 292); e.rise = 0; e.state = 'idle'; e.cd = 999; e.hp = 200; e.maxHp = 200; e.poise = 99; e.maxPoise = 99;
+    __game.press('cast'); __step(2);
+    const pr = g.projectiles.find((q) => q.team === 'player' && q.kind === 'blade');
+    const castCd = +p.castCd.toFixed(2);
+    const hp0 = e.hp; for (let i = 0; i < 22; i++) __step(1); const castDmg = hp0 - e.hp;
+    // blocked while on cooldown
+    p.castCd = 0.6; const nBefore = g.projectiles.length; __game.press('cast'); __step(2); const blocked = p.castCd > 0.5 && g.projectiles.length <= nBefore;
+    // parry refunds the cast cooldown
+    p.castCd = 0.8; p.inv = 0; p.shield = 0; p.state = 'parry'; p.parryT = 0.05; p.parryCd = 0; p.parrySuccessT = 0;
+    const parryRes = __game.debug.damagePlayer(1, p.x + 20, p.y, {});
+    const castRefunded = p.castCd === 0;
+    p.buf = {};
+    // Moonrise auto-triggers at full gauge without an extra button
+    p.state = 'idle'; p.bloom = 100; p.bloomT = 0; g.hitstop = 0; __step(4);
+    const moonrise = { t: +p.bloomT.toFixed(2), b: p.bloom };
+    // Ink form deals more damage; Sakura form moves faster
+    p.bloomT = 0;
+    const e2 = __game.debug.spawnEnemy('sumi', 330, 292); e2.rise = 0; e2.state = 'idle'; e2.cd = 999; e2.hp = 999; e2.maxHp = 999; e2.poise = 99; e2.maxPoise = 99;
+    p.form = 'sakura'; e2.markT = 0; __game.debug.dealHit(e2, 10, { poise: 0, kb: 0 }); const dSak = 999 - e2.hp;
+    e2.hp = 999; e2.markT = 0; p.form = 'ink'; __game.debug.dealHit(e2, 10, { poise: 0, kb: 0 }); const dInk = 999 - e2.hp;
+    // Elite variant
+    const el = __game.debug.spawnEnemy('koi', 230, 200, 0, { elite: true }); el.rise = 0;
+    const elite = { flag: Boolean(el.elite), hp: el.maxHp, base: 26 };
+    // Cleave is a directional tapered arc, not a full hoop
+    __game.startStage(0); __step(2);
+    g.waves = []; g.enemies.length = 0; g.stageIntro = 0; g.slashes.length = 0;
+    const p3 = g.player; p3.x = 250; p3.y = 292; p3.state = 'idle'; p3.atk = null; p3.buf = {}; p3.inv = 999;
+    __game.hold('heavy', true); __step(16); __game.release();
+    const sl = g.slashes.find((x) => x.kind !== 'hit' && x.kind !== 'line' && x.arc > 1);
+    const cleaveArc = sl ? +sl.arc.toFixed(2) : 0;
+    return { castCd, hasProj: Boolean(pr), castDmg, blocked, parryRes, castRefunded, moonrise, dSak, dInk, elite, cleaveArc };
+  });
+  assert('Q Cast fires an instant piercing blade, respects cooldown, and parry refunds it', kit.hasProj && kit.castCd > 0.8 && kit.castDmg > 0 && kit.blocked && kit.parryRes === 'parry' && kit.castRefunded, JSON.stringify(kit));
+  assert('Moonrise auto-triggers at full bloom with no extra key', kit.moonrise.t > 5 && kit.moonrise.b === 0, JSON.stringify(kit.moonrise));
+  assert('Form stance matters: Ink +15% damage, Sakura mobility/bloom bonus', kit.dInk > kit.dSak && kit.dSak === 10, JSON.stringify({ sakura: kit.dSak, ink: kit.dInk }));
+  assert('elite variant spawns with 1.6x HP and flag', kit.elite.flag && kit.elite.hp === 42, JSON.stringify(kit.elite));
+  assert('Cleave VFX is a directional tapered arc (< full circle) matching its hitbox', kit.cleaveArc > 4.5 && kit.cleaveArc < 6.0, String(kit.cleaveArc));
+
+  const gateReward = await E(() => {
+    const g = __game.game;
+    const runClear = (stage) => {
+      __game.startStage(stage); __step(2);
+      if (g.dialogue) { g.finishDialogue(); __step(2); }
+      g.stageIntro = 0; g.tutorialT = 0;
+      g.waves = [[{ k: 'sumi', x: 420, y: 292 }]]; g.waveIndex = 0; g.waveDelay = 0; g.awaitingClear = false; g.clearedT = 0; g.enemies.length = 0; g.telegraphs.length = 0; g.projectiles.length = 0; g.zones.length = 0;
+      __step(2);
+      for (let i = 0; i < 260 && !(g.gates && g.gates.length); i++) {
+        for (const e of g.enemies) if (!e.dead) __game.debug.damageEnemy(e, 99, { heavy: true, poise: 0, dirX: 1 });
+        __step(1);
+      }
+    };
+    // Bamboo arena right gate = MOON (+20 Moon, +1 petal)
+    g.progress.meta.moon = 0; g.progress.skills = []; g.progress.lv = {};
+    runClear(2);
+    g.player.hp = 4; // settleClear already ran; set hp for reward check manually before walking? use next stage
+    const moonGate = g.gates.find((x) => x.type === 'moon') || g.gates[1];
+    const beforeMoon = g.progress.meta.moon;
+    // grant 1 petal via settle heal was at full? ensure low HP before gate:
+    const p = g.player; p.hp = 4; g.progress.hp = 4;
+    p.x = moonGate.x; p.y = moonGate.y + 44; p.vx = 0; p.vy = 0; p.state = 'idle';
+    __game.hold('up', true);
+    for (let i = 0; i < 100 && g.stageIndex === 2; i++) __step(1);
+    __game.release();
+    const moonRes = { stage: g.stageIndex, moon: g.progress.meta.moon - beforeMoon, hp: p.hp, type: moonGate.type };
+    // Sanctum arena right gate = SPIRIT (skill upgrade + 8 Moon)
+    g.progress.meta.moon = 0; g.progress.skills = ['petal-storm']; g.progress.lv = { 'petal-storm': 1 };
+    runClear(4);
+    const spiritGate = g.gates.find((x) => x.type === 'spirit') || g.gates[1];
+    const p2 = g.player; p2.x = spiritGate.x; p2.y = spiritGate.y + 44; p2.vx = 0; p2.vy = 0; p2.state = 'idle';
+    __game.hold('up', true);
+    for (let i = 0; i < 100 && g.stageIndex === 4; i++) __step(1);
+    __game.release();
+    const spiritRes = { stage: g.stageIndex, moon: g.progress.meta.moon, lv: g.progress.lv['petal-storm'], type: spiritGate.type };
+    return { moonRes, spiritRes };
+  });
+  assert('right gates grant region rewards: Moon (+20 Moon, +1 petal) and Spirit (skill upgrade, +8 Moon)', gateReward.moonRes.type === 'moon' && gateReward.moonRes.stage === 3 && gateReward.moonRes.moon === 20 && gateReward.moonRes.hp === 5 && gateReward.spiritRes.type === 'spirit' && gateReward.spiritRes.stage === 5 && gateReward.spiritRes.lv === 2 && gateReward.spiritRes.moon === 8, JSON.stringify(gateReward));
+
+  // 4. Arena clear -> gates -> route map -> walk into boon gate -> draft -> pick -> boss stage
   s = await E(() => {
     const g = __game.game;
     __game.startStage(0); __step(3);
     g.player.hp = 5;
-    for (let i = 0; i < 700 && g.scene === 'play'; i++) {
+    for (let i = 0; i < 700 && g.scene === 'play' && !(g.gates && g.gates.length); i++) {
       for (const e of g.enemies) if (!e.dead) __game.debug.damageEnemy(e, 99, { heavy: true, poise: 0, dirX: 1 });
       __step(1);
     }
-    return { scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id), stage: g.stageIndex };
+    return { scene: g.scene, phase: g.clearPhase, gates: (g.gates || []).map((x) => ({ type: x.type, side: x.side, x: x.x, y: x.y, label: x.label })), stage: g.stageIndex, hp: g.player.hp,
+      pending: Boolean(g.progress.pendingDraft), pendingGate: g.progress.pendingDraft && g.progress.pendingDraft.gate, choices: g.progress.pendingDraft && g.progress.pendingDraft.choices.map((c) => c.id), clearedStage: g.progress.clearedStage };
   });
-  assert('clearing the arena opens a 3-card skill draft', s.scene === 'draft' && s.draft && s.draft.length === 3, JSON.stringify(s));
+  assert('clearing the arena opens two walk-in gates with pre-rolled boon cards', s.scene === 'play' && s.phase === 'gates' && s.gates.length === 2 && s.gates[0].type === 'boon' && s.gates[1].type === 'rest' && s.hp === 6 && s.pending && s.pendingGate === null && s.choices.length === 3 && s.clearedStage === 0, JSON.stringify(s));
+  await shot('gates');
+  const mapOv = await E(() => { const g = __game.game; __game.press('map'); __step(2); const ov = g.overlay; const t0 = g.time; __step(20); const frozen = g.time === t0; return { ov, frozen }; });
+  await shot('map');
+  await E(() => { __game.press('map'); __step(2); });
+  assert('M/Tab opens a freezing route map and closes again', mapOv.ov === 'map' && mapOv.frozen && (await E(() => __game.game.overlay)) === null, JSON.stringify(mapOv));
+  const gatesSave = await E(() => { const g = __game.game; return { choices: g.progress.pendingDraft.choices.map((c) => c.id), clearedStage: g.progress.clearedStage, hp: g.player.hp }; });
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.__game && window.__step, null, { timeout: 15000 });
+  s = await E(() => {
+    const g = __game.game; const items = g.titleItems.map((i) => i.id);
+    __game.press('confirm'); __step(3);
+    return { items, scene: g.scene, phase: g.clearPhase, gates: (g.gates || []).length, clearedStage: g.progress.clearedStage, choices: g.progress.pendingDraft && g.progress.pendingDraft.choices.map((c) => c.id), hp: g.player && g.player.hp };
+  });
+  assert('reload during gates resumes the same gates and boon cards without replaying the room', s.items[0] === 'continue' && s.scene === 'play' && s.phase === 'gates' && s.gates === 2 && s.clearedStage === 0 && s.choices.join(',') === gatesSave.choices.join(',') && s.hp === 6, JSON.stringify({ saved: gatesSave, resumed: s }));
+  s = await E(() => {
+    const g = __game.game; const gate = g.gates.find((x) => x.type === 'boon');
+    const p = g.player; p.x = gate.x; p.y = gate.y + 56; p.vx = 0; p.vy = 0; p.state = 'idle'; p.buf = {};
+    __game.hold('up', true);
+    let opened = 0, guard = 0;
+    while (g.scene === 'play' && guard++ < 120) { __step(1); if (g.gateOpen > opened) opened = g.gateOpen; }
+    __game.release();
+    return { scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id), gate: g.progress.pendingDraft && g.progress.pendingDraft.gate, opened: +opened.toFixed(2), stage: g.stageIndex };
+  });
+  assert('walking into the boon gate dwell-opens its 3-card draft', s.scene === 'draft' && s.draft && s.draft.length === 3 && s.draft.join(',') === gatesSave.choices.join(',') && s.gate === 'boon' && s.opened > 0.08 && s.opened < 0.3, JSON.stringify(s));
   await shot('draft');
   const draftSave = await E(() => { const g = __game.game; return { choices: g.draft.choices.map((c) => c.id), stage: g.stageIndex, saved: Boolean(g.save && g.save.pendingDraft), hp: g.player.hp, savedHp: g.save && g.save.hp }; });
   await page.reload({ waitUntil: 'load' });
@@ -930,11 +1038,21 @@ try {
     while ((b.invuln > 0 || b.state === 'transition') && guard++ < 400) __step(1);
     const after = { state: b.state, phase: b.phase, hp: Math.round(b.hp) };
     __game.debug.damageBoss(b, 99999, { unblockable: true, heavy: true });
-    for (let i = 0; i < 320 && g.scene === 'play'; i++) __step(1);
-    return { mid, after, dead: b.dead, scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id) };
+    for (let i = 0; i < 400 && g.scene === 'play' && !(g.gates && g.gates.length); i++) __step(1);
+    let gateRes = null;
+    const gate = (g.gates || []).find((x) => x.type === 'boon');
+    const gateTypes = (g.gates || []).map((x) => x.type);
+    if (gate) {
+      const p = g.player; p.x = gate.x; p.y = gate.y + 48; p.vx = 0; p.vy = 0; p.state = 'idle'; p.buf = {};
+      __game.hold('up', true);
+      for (let i = 0; i < 90 && g.scene === 'play'; i++) __step(1);
+      __game.release();
+      gateRes = { scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id), gateTypes };
+    }
+    return { mid, after, dead: b.dead, scene: g.scene, draft: g.draft && g.draft.choices.map((c) => c.id), gateRes };
   });
   assert('boss enters a telegraphed phase 2 transition', s.mid.state === 'transition' && s.after.phase === 1 && s.after.state === 'idle', JSON.stringify({ mid: s.mid, after: s.after }));
-  assert('boss defeat returns to a reward draft', s.dead && s.scene === 'draft' && s.draft && s.draft.length === 3, JSON.stringify({ dead: s.dead, scene: s.scene, draft: s.draft }));
+  assert('boss defeat opens exit gates and the boon gate leads to a reward draft', s.dead && s.gateRes && s.gateRes.gateTypes[0] === 'boon' && s.scene === 'draft' && s.draft && s.draft.length === 3, JSON.stringify({ dead: s.dead, scene: s.scene, draft: s.draft, gate: s.gateRes }));
   s = await E(() => {
     const g = __game.game; __game.press('skill1'); __step(3);
     return { scene: g.scene, stage: g.stageIndex, kind: g.kind, region: g.region.id, skills: [...g.progress.skills], lv: { ...g.progress.lv } };

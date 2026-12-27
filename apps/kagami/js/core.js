@@ -54,15 +54,15 @@ const KEYMAP = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
   KeyJ: 'light', KeyK: 'heavy', KeyL: 'parry', KeyF: 'flip',
   Space: 'dash', ShiftLeft: 'dash', ShiftRight: 'dash',
-  Digit1: 'skill1', Digit2: 'skill2', Digit3: 'skill3',
+  Digit1: 'skill1', Digit2: 'skill2', Digit3: 'skill3', KeyQ: 'cast',
   Numpad1: 'skill1', Numpad2: 'skill2', Numpad3: 'skill3',
-  KeyR: 'bloom', Enter: 'confirm', NumpadEnter: 'confirm',
+  KeyR: 'bloom', KeyM: 'map', Tab: 'map', Enter: 'confirm', NumpadEnter: 'confirm',
   Escape: 'pause',
 };
 
 const INPUT_ACTIONS = [
-  'up', 'down', 'left', 'right', 'light', 'heavy', 'parry', 'flip', 'dash',
-  'skill1', 'skill2', 'skill3', 'bloom', 'confirm', 'pause',
+  'up', 'down', 'left', 'right', 'light', 'heavy', 'parry', 'flip', 'dash', 'cast',
+  'skill1', 'skill2', 'skill3', 'bloom', 'map', 'confirm', 'pause',
 ];
 const MOVE_ACTIONS = ['up', 'down', 'left', 'right'];
 
