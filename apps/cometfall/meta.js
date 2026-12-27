@@ -193,9 +193,11 @@ export function todayKey() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** Stardust for a run: depth pays, score pays a little. */
+/** Chips for a run: depth pays, score pays a little, capped per run. */
 export function runDust({ score, stage }) {
-  return Math.floor(score / 700) + Math.max(0, stage - 1) * 2;
+  const depth = Math.max(0, stage - 1) * 2;
+  const bonus = Math.floor(Math.sqrt(Math.max(0, score)) / 120);
+  return Math.min(45, 6 + depth + bonus);
 }
 
 /** Record a cleared world boss, unlocking and selecting the next area. */

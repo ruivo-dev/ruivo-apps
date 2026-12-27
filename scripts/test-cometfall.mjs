@@ -10,7 +10,7 @@ import { createBall, stepBall, updraft, UPDRAFT } from "../apps/cometfall/sim.js
 import { baseMods, draft, applyUpgrade, UPGRADES } from "../apps/cometfall/upgrades.js";
 import { freshSave, loadSave, bankRun, buyPerk, perkCost, runDust, unlockWorld, cycleWorld } from "../apps/cometfall/meta.js";
 import { WORLDS, STAGES_PER_WORLD, worldForStage, stageStep, isWorldBoss, headStartPicks } from "../apps/cometfall/worlds.js";
-import { BOUNTIES, COMBO_TIERS, SLOT_SYMBOLS, comboTier, rollSlot, slotPayText } from "../apps/cometfall/rewards.js";
+import { BOUNTIES, COMBO_TIERS, SLOT_SYMBOLS, comboTier, rollSlot, slotPayText, slotDud, jackpotBase } from "../apps/cometfall/rewards.js";
 import { ACHIEVEMENTS, unlock, cycleSkin } from "../apps/cometfall/unlocks.js";
 import { ICONS, SIZE, PALETTE, iconGrid } from "../apps/cometfall/icons.js";
 
@@ -65,16 +65,17 @@ test("every stage has ward targets, boss stages have a warden", () => {
 });
 
 test("difficulty curve tightens wards and starting resources", () => {
-  const hp = (stage) => generateStage(stage, mulberry32(stage * 3)).wards.find((p) => p.type === "ward").hp;
+  const hp = (stage) => generateStage(stage, mulberry32(stage * 3), { forceAnomaly: null }).wards.find((p) => p.type === "ward").hp;
   assert.equal(hp(1), 1);
-  assert.equal(hp(4), 1);
-  assert.equal(hp(6), 2);
-  assert.equal(hp(9), 2);
-  assert.equal(hp(11), 2);
-  assert.equal(hp(16), 3);
+  assert.equal(hp(3), 1);
+  assert.equal(hp(6), 1);
+  assert.equal(hp(7), 2);
+  assert.equal(hp(14), 3);
+  assert.equal(hp(16), 4);
+  assert.equal(hp(17), 5);
   assert.equal(baseMods().nudgeMax, 2, "two updrafts by default");
   const boss5 = generateStage(5, mulberry32(5));
-  assert.equal(boss5.pegs.find((p) => p.type === "warden").hp, 7);
+  assert.equal(boss5.pegs.find((p) => p.type === "warden").hp, 6);
   assert.ok(boss5.wards.every((p) => p.hp >= 2), "boss wards take multiple hits");
 });
 
@@ -207,14 +208,15 @@ test("bosses rotate through the roster with their own rules", () => {
     assert.ok(s.bossName && s.bossRule, `stage ${stage} boss identity`);
     assert.ok(s.wards.length > 0, `stage ${stage} ward objective`);
     const eye = s.pegs.find((p) => p.type === "warden");
-    const baseHp = 7 + Math.floor(stage / 10);
+    const late = Math.max(0, Math.floor((stage - 13) / 2));
+    const baseHp = 5 + Math.floor(stage / 5) + late;
     assert.equal(eye.hp, baseHp, `stage ${stage} boss hp`);
     assert.equal(eye.maxHp, baseHp);
     assert.equal(eye.phase, 1);
     assert.equal(s.bossT, 0);
     if (s.bossKind === "eye") {
       assert.ok(eye.sweepAmp > 0, "the House slides");
-      assert.ok(s.pegs.filter((p) => p.type === "ward").every((p) => p.hp === 3), "hardened wards");
+      assert.ok(s.pegs.filter((p) => p.type === "ward").every((p) => p.hp === 2), "hardened wards");
       assert.ok(/slides/i.test(s.bossRule));
     } else {
       assert.equal(eye.sweepAmp, 0);
@@ -339,7 +341,7 @@ test("lucky clovers appear from stage 3 and never displace wards", () => {
     const s = generateStage(stage, mulberry32(stage * 7));
     assert.ok(s.pegs.some((p) => p.type === "lucky"), `stage ${stage} clover`);
     assert.ok(s.wards.length > 0, `stage ${stage} wards`);
-    if (stage % 5 !== 0) assert.equal(s.wards.length, Math.min(5, 2 + Math.floor(stage / 3)), `stage ${stage} ward count`);
+    if (stage % 5 !== 0) assert.equal(s.wards.length, Math.min(5, 2 + Math.floor(stage / 4)), `stage ${stage} ward count`);
   }
 });
 
@@ -362,6 +364,9 @@ test("daily streaks count consecutive days and reset on a gap", () => {
 test("meta save banks runs, buys perks and survives corruption", () => {
   const save = freshSave();
   const earned = runDust({ score: 5000, stage: 4 });
+  assert.equal(earned, 12);
+  assert.equal(runDust({ score: 0, stage: 1 }), 6);
+  assert.equal(runDust({ score: 999999999, stage: 99 }), 45, "chips per run are capped");
   const { dust, record } = bankRun(save, { score: 5000, stage: 4, bestCombo: 3.5, dust: earned });
   assert.equal(dust, earned);
   assert.ok(record);
@@ -402,15 +407,18 @@ test("the combo ladder descends and every bounty pays its declared effect", () =
   const byId = (id) => BOUNTIES.find((b) => b.id === id);
   const s = run();
   byId("cherry").apply(s, 3);
-  assert.equal(s.comets, 2);
+  assert.equal(s.comets, 1);
   byId("bell").apply(s, 3);
-  assert.equal(s.score, 1750);
+  assert.equal(s.score, 2850);
+  assert.equal(slotDud(5), 1800);
+  assert.equal(jackpotBase(10), 5400);
   byId("lemon").apply(s, 3);
   assert.equal(s.nudges, 1);
   byId("clover").apply(s, 3);
-  assert.equal(s.comets, 3);
+  assert.equal(s.comets, 1, "clover feeds jackpot, not pearls");
+  assert.equal(s.jackpot, 10);
   byId("diamond").apply(s, 3);
-  assert.equal(s.jackpot, 15);
+  assert.equal(s.jackpot, 25);
   byId("bar").apply(s, 3);
   assert.equal(s.mods.nudgeMax, 1);
   assert.equal(s.nudges, 2);
@@ -463,7 +471,8 @@ test("worlds group stages in fives and saved progress unlocks the next area", ()
   assert.ok(isWorldBoss(5));
   assert.ok(!isWorldBoss(6));
   assert.equal(headStartPicks(1), 0);
-  assert.equal(headStartPicks(3), 10);
+  assert.equal(headStartPicks(3), 4);
+  assert.equal(headStartPicks(6), 8);
 
   // A world shares one room theme, and its last stage is the boss table.
   const a = generateStage(3, mulberry32(42));

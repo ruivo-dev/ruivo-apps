@@ -266,6 +266,12 @@ if (opts.stage) {
       const out = {};
       g.startRun();
       out.start = { comets: g.state.comets, nudges: g.state.nudges, gate: g.state.gateCatches };
+      // Pearl bank caps at 9; overflow converts to score.
+      g.state.comets = 8;
+      g.state.score = 0;
+      g.state.gainPearls(3);
+      out.cap = { comets: g.state.comets, overflowScore: g.state.score };
+      g.state.comets = g.state.comets;
       // Stage 5: The House slides and speeds up when crossing 2/3 hp.
       g.debugJump(5);
       let eye = g.state.stage.pegs.find((p) => p.type === "warden");
@@ -297,7 +303,8 @@ if (opts.stage) {
       return out;
     });
     console.log(JSON.stringify({ boss }, null, 2));
-    if (boss.start.comets !== 5 || boss.start.nudges !== 2 || boss.start.gate !== 1) errors.push("start defaults not tightened");
+    if (boss.start.comets !== 6 || boss.start.nudges !== 2 || boss.start.gate !== 1) errors.push("start defaults not tightened");
+    if (boss.cap.comets !== 9 || !(boss.cap.overflowScore > 0)) errors.push("pearl cap overflow failed");
     if (boss.house.kind !== "eye" || !(boss.house.slide > 0.1) || boss.house.phase !== 2) errors.push("the House did not slide or phase");
     if (boss.dealer.kind !== "maw" || boss.dealer.phase !== 2 || boss.dealer.revived !== 2) errors.push("the Dealer did not re-deal guards");
     if (boss.pit.kind !== "angler" || boss.pit.p2.phase !== 2 || boss.pit.p2.comets !== 4 || boss.pit.p2.payout !== 0.6) errors.push("the Pit Boss phase 2 wrong");
@@ -334,7 +341,7 @@ if (opts.stage) {
     await page.waitForTimeout(1800);
     await page.evaluate(() => {
       const g = window.cometfall.game;
-      g.state.score = 20000;
+      g.state.score = 60000;
       g.state.dropScore = 15000;
       g.state.mode = "drop";
       g.state.gateX = 99;

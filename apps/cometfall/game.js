@@ -6,12 +6,12 @@
  * simulation, the view, the HUD and the audio. main.js only feeds it input.
  */
 
-import { BOARD, BALL_R, PEG_COLORS } from "./constants.js";
+import { BOARD, BALL_R, PEG_COLORS, PEARL_CAP } from "./constants.js";
 import { generateStage, wardsLeft, mulberry32, seedFromString, bossPhaseFor } from "./stage.js";
 import { createBall, stepBall, updraft } from "./sim.js";
 import { baseMods, draft, applyUpgrade, byId } from "./upgrades.js";
 import { ANOMALIES } from "./anomalies.js";
-import { SLOT_JACKPOT_CHARGE, comboTier, rollSlot, slotDud, slotPayText } from "./rewards.js";
+import { SLOT_JACKPOT_CHARGE, comboTier, jackpotBase, rollSlot, slotDud, slotPayText } from "./rewards.js";
 import { bankRun, runDust, buyPerk, PERKS, todayKey, unlockWorld, cycleWorld as cycleSavedWorld } from "./meta.js";
 import { STAGES_PER_WORLD, WORLDS, headStartPicks, isWorldBoss, stageStep, worldForStage } from "./worlds.js";
 import { unlock } from "./unlocks.js";
@@ -74,6 +74,22 @@ export function createGame({ view, ui, audio, save, onSave }) {
     ambientTimer: 0,
     tutorial: false,
   };
+
+  /** Add pearls up to the bank cap; overflow converts to score. */
+  function addPearls(n, silent = false) {
+    const gain = Math.max(0, Math.round(n));
+    if (!gain) return 0;
+    const before = state.comets;
+    state.comets = Math.min(PEARL_CAP, state.comets + gain);
+    const overflow = before + gain - state.comets;
+    if (overflow > 0) {
+      const bonus = overflow * (150 + state.stageIndex * 40);
+      state.score += bonus;
+      if (!silent) ui.toast(`Pearl bank full · +${bonus.toLocaleString("en-US")} score`, 1600);
+    }
+    return overflow;
+  }
+  state.gainPearls = addPearls;
 
   const multNow = () => Math.min(15, 1 + Math.floor(state.combo / 4) * 0.5) * (state.prism > 0 ? 2 : 1);
 
@@ -162,12 +178,12 @@ export function createGame({ view, ui, audio, save, onSave }) {
     // Starting at a later world grants the power-ups a normal run would have
     // drafted on the way there, so skipping ahead stays fair.
     const headStart = daily ? 0 : headStartPicks(startWorld);
+    if (headStart > 0) addPearls(Math.min(4, headStart), true);
     for (let i = 0; i < headStart; i += 1) {
       const card = draft(state, state.rng, 0)[0];
       if (!card) break;
       applyUpgrade(state, card);
-      state.comets += 2 + state.mods.cometHeal;
-      if (card.id === "heal") state.comets += 1;
+      if ((state.owned.get(card.id) ?? 0) < card.max) applyUpgrade(state, card);
     }
     state.tutorial = save.runs === 0 && startWorld === 1;
     ui.setPlayChrome(true);
@@ -203,8 +219,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
     state.combo = 0;
     state.mult = 1;
     state.tierSeen = 0;
-    if (state.stageIndex > 1) state.comets += state.mods.extraComets;
-    if (anomaly?.cometBonus) state.comets += anomaly.cometBonus;
+    if (state.stageIndex > 1) addPearls(state.mods.extraComets, true);
+    if (anomaly?.cometBonus) addPearls(anomaly.cometBonus);
     if (state.stageIndex >= 10) award("stage-10");
     state.mode = "aim";
     state.acc = 0;
@@ -361,7 +377,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
    * can connect "crystal / ward / boss / 7" with the meter filling.
    */
   function chargeJackpot(base, worldX, worldY) {
-    const amount = Math.round(base * state.mods.jackpotGain);
+    const fever = multNow() >= 3;
+    const amount = Math.round(base * state.mods.jackpotGain * (fever ? 1.25 : 1));
     if (amount <= 0) return 0;
     const before = state.jackpot;
     state.jackpot = Math.min(100, state.jackpot + amount);
@@ -507,12 +524,13 @@ export function createGame({ view, ui, audio, save, onSave }) {
       ui.toast("Prism light: score doubled", 1800);
       view.flash(0.12);
     } else if (peg.type === "heart") {
-      state.comets += 1;
+      addPearls(1);
       ui.toast("+1 pearl", 1600);
     } else if (peg.type === "lucky") {
-      state.comets += 1;
       state.score += Math.round(300 * multNow());
-      ui.toast("Lucky seven: +1 pearl", 1800);
+      chargeJackpot(10, peg.x, peg.y);
+      checkJackpot();
+      ui.toast("Lucky seven: jackpot +10%", 1800);
       audio.coin();
     } else if (peg.type === "bomb" && depth < 3) {
       explode(peg, depth);
@@ -567,7 +585,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
   function checkJackpot() {
     if (state.jackpot < 100) return;
     state.jackpot = 0;
-    const gain = Math.round((900 + state.stageIndex * 150) * multNow());
+    const gain = Math.round(jackpotBase(state.stageIndex) * multNow());
     state.score += gain;
     audio.jackpot();
     view.flash(0.55, 2);
@@ -639,9 +657,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
   }
 
   const WIN_TIERS = [
-    { at: 8000, name: "Colossal win", level: 3 },
-    { at: 3500, name: "Mega win", level: 2 },
-    { at: 1500, name: "Big win", level: 1 },
+    { at: 100000, name: "Colossal win", level: 3 },
+    { at: 40000, name: "Mega win", level: 2 },
+    { at: 15000, name: "Big win", level: 1 },
   ];
 
   /** A single drop that pays like a slot hit gets the full casino treatment. */
@@ -652,7 +670,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
     view.flash(0.18);
     view.shake(0.25);
     view.punch(0.03);
-    view.coinShower(gained >= 3500 ? 40 : 22);
+    view.coinShower(gained >= 40000 ? 40 : 22);
     audio.winTier(tier.level);
     audio.coin();
   }
@@ -672,8 +690,9 @@ export function createGame({ view, ui, audio, save, onSave }) {
     view.flash(0.22);
     view.shake(0.22);
     ui.banner("Stage clear", `+${bonus}`);
-    // Clearing a world boss unlocks the next area as a saved starting point.
+    // Clearing a world boss unlocks the next area and pays a boss cache pearl.
     if (isWorldBoss(state.stageIndex)) {
+      addPearls(1 + state.mods.cometHeal);
       const cleared = worldForStage(state.stageIndex);
       const unlocked = unlockWorld(save, cleared.id);
       if (unlocked) {
@@ -737,7 +756,7 @@ export function createGame({ view, ui, audio, save, onSave }) {
       // Every force is mastered: pay the run out and keep descending.
       const windfall = 500 * state.stageIndex;
       state.score += windfall;
-      state.comets += 2;
+      addPearls(2);
       state.stageIndex += 1;
       ui.banner("Vault overflow", `+${windfall} · +2 pearls`);
       ui.toast("Every power-up maxed: the bank pays out", 2400);
@@ -767,8 +786,8 @@ export function createGame({ view, ui, audio, save, onSave }) {
 
   function pickUpgrade(card) {
     applyUpgrade(state, card);
-    if (card.id === "heal") state.comets += 1;
-    state.comets += 2 + state.mods.cometHeal;
+    if (card.id === "heal") addPearls(1);
+    addPearls(1);
     state.stageIndex += 1;
     audio.upgrade();
     ui.toast(`${card.name} acquired`, 1800);

@@ -107,6 +107,20 @@ in `apps/<app>/version.js`; bump both together when deploying.
   (J/X/click/pad X), Dash (Space/Shift/pad B). 2.0 removes Three.js and
   every flight system.
 
+## Abyssfall 0.29.0 — 2026-12-27
+
+- Phase 1 of the judge feedback: real-run economy, difficulty curve and
+  scoring scale. Pearls cap at 9 (overflow becomes score), clear pays +1,
+  lucky pegs feed jackpot, hearts rarer, head starts cap at 8 boosted picks.
+- Ward HP/count and boss HP now ramp steeply after stage 13 to end the
+  snowball; first boss stays fair (bare sim 83% within 6 drops).
+- Bell 1500+450×stage, dud 900+180×stage, jackpot 1600+380×stage × mult;
+  win tiers 15k/40k/100k; fever ×3 charges jackpot 25% faster; How to Play
+  lists charge and slot values.
+- Chips: `min(45, 6 + 2×(stage-1) + floor(sqrt(score)/120))`.
+- New `scripts/cometfall-runs.mjs` bot. 48/48/24/24 trials: naive median
+  stage 8, skilled median 14, max 27, World 3 median 14, avg chips 26-45.
+
 ## Abyssfall 0.28.0 — 2026-12-26
 
 - Harder defaults: 5 starting pearls, 2 updrafts, 1 gate refund per table.
