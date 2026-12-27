@@ -356,3 +356,28 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   (mapped in `BOSS_TELL_SFX`), `heartbeat` (118→88 Hz), `playerdie`;
   `Audio.lastSfx` recorded for QA; clear chime always plays.
 - **QA**: 71 checks (see redesign-6.3.md).
+
+
+## 6.3.1 correctness layer
+
+- **Ranged enemies**: `ENEMIES.chochin/koi.atk.strike = 0.12`; `updateEnemy`
+  uses `(a.strike > 0 ? a.strike : 0.12)` and sets a fallback on windup end,
+  so ranged foes cycle windup→strike→recover→cooldown and can fire multiple
+  volleys; `enemyToken` still allows one ranged (`windup || strike`) at a
+  time.
+- **Persistence at source**: `damagePlayer` saves `progress.hp` on any
+  surviving hit; `parrySuccess` Mirror Heart heal does the same. `newProgress`
+  adds `healedStage: -1` (normalized). `settleClear(heal)` runs at arena/boss
+  clear: clears enemy hazards, heals once (`healedStage !== stageIndex`),
+  persists `hp`, builds `pendingDraft` via `buildDraftChoices()` immediately,
+  saves, then schedules `onFightCleared` → `enterDraft()`. `retryStage` with a
+  pending draft calls `enterDraft()` instead of `startStage`; `enterDraft`
+  guards scene/player-dead. Boss transition/death clear
+  `zones/ringsV/timers`; Crane dive `later` callback guards
+  `bossCanFollow(b)`.
+- **Truthful return stroke/parry**: RETURN STROKE `onFire` fires along
+  `rt.ax/rt.ay` from `rt.x/rt.y + 18` along the lane; boss spawn offsets are
+  collinear; render draws a full 360° parry ring; riposte chains heavy and
+  `tryCastBuffered`; Mirror Thief stance no longer double-increments `cycle`.
+- **QA**: 72 checks; added ranged volleys/no-freeze, reload damaged HP, draft
+  once-only heal, and post-lock RETURN STROKE direction/offset.

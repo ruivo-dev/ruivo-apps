@@ -212,3 +212,46 @@ Artifacts (untracked in `qa-shots/`):
 - `scripts/kagami-qa.mjs` (63 checks)
 - `docs/kagami/redesign-6.3.md`, `architecture.md`,
   `combat-animation-standard.md`, `CHANGELOG.md`, backlog KG-070
+
+
+## 6.3.1 — Judge follow-up fixes
+
+A second judge pass on final 6.3 scored combat **7.0/10** and visuals
+**8.0/10 overall** (crispness 9.0, plates 8.5, menus 8.5). The combat judge
+found four correctness issues that were fixed and covered by QA:
+
+1. **Ranged enemies froze after one shot.** `Chochin`/`Koi` attacks lacked
+   `strike`, so `e.t >= undefined` never transitioned out of `strike`; the
+   token then blocked every other ranged foe. Added `strike: 0.12` (+
+   defensive fallback in `updateEnemy`), so they recover, cooldown and fire
+   repeated volleys.
+2. **Refresh still restored stage-entry HP.** `damagePlayer` and Mirror Heart
+   now write `progress.hp` and save immediately. Test: damage 4→3, reload,
+   Continue → 3 HP.
+3. **Post-clear heal replay exploit.** `settleClear()` now runs at clear:
+   clears telegraphs/projectiles/zones, heals once per stage via
+   `progress.healedStage`, builds and persists `pendingDraft` immediately,
+   then saves; `retryStage` routes an existing `pendingDraft` straight to
+   `enterDraft` instead of replaying; `openDraft` was split into
+   `buildDraftChoices` + `enterDraft`; dead-player guards on draft/ending.
+   Boss transition/death additionally clear `zones`, `ringsV` and `timers`;
+   Crane dive's delayed inkpool checks `bossCanFollow`.
+4. **RETURN STROKE lied after lock.** The return wave now uses `rt.ax/ay` at
+   fire time and a collinear spawn offset (`+18 px` along the lane); sweep
+   and feather spawns are collinear too. QA moves the keeper after lock and
+   asserts angle error <0.03 rad and cross-track <1.5 px.
+
+Also: parry renders a full 360° guard ring plus facing crescent; riposte
+chains heavy and skills; removed the duplicate `b.cycle++` in Mirror Thief
+stance; HUD counts rising foes; ending shows `MOON SHARDS +80 · MOON HELD`;
+footer `v6.3.1`. QA is now **72/72**.
+
+### Visual judge's 6.4 backlog (not in 6.3.1)
+
+- Directional tapered cleave arc (not a uniform circle) + suppress the inner
+  ring during cleave.
+- Declutter hit-moment text/star (radial offsets, status above HP bar).
+- Re-grade koi luminance (~-15%), Oni contrast, ground puddle/shard contrast
+  under actors, subtle stage ambient multiply on sprites.
+- True second-drawing follow-through frames for signature attacks + 4-draw
+  run cycle; enemy idle breaths.

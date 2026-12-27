@@ -974,6 +974,9 @@ function drawPlayer(ctx, p, game, time) {
     if (inWindow) {
       const col = p.parrySuccessT > 0 ? PAL.amber4 : PAL.steel4;
       const span = 1.25 + Math.sin(time * 20) * 0.04 + 0.08 * eye;
+      // Parry protects all around the keeper: show the full guard ring plus a
+      // brighter facing crescent so the visual matches the 360-degree rule.
+      drawCrispArc(ctx, p.x, p.y - 22, 24, 21, 0, TAU, 2, col);
       drawCrispArc(ctx, p.x, p.y - 22, 28, 28, a0 - span, a0 + span, 3, col);
       drawCrispArc(ctx, p.x, p.y - 22, 33, 33, a0 - 0.8, a0 + 0.8, 2, PAL.paper);
       drawCrispArc(ctx, p.x, p.y - 22, 22, 22, a0 - 0.9, a0 + 0.9, 1.6, PAL.steel3);
@@ -1203,7 +1206,7 @@ function drawHud(ctx, game) {
   if (game.kind === 'arena') {
     const total = game.waves.length || 1;
     const cur = Math.min(total, Math.max(1, game.waveIndex));
-    const alive = game.enemies.filter((e) => !e.dead && e.state !== 'rise').length;
+    const alive = game.enemies.filter((e) => !e.dead).length;
     chamberClear = game.awaitingClear || (alive === 0 && game.waveIndex >= total);
     chamberLabel = chamberClear
       ? `CH ${game.stageIndex + 1}/${TOTAL_STAGES}  CLEAR`
@@ -1718,7 +1721,7 @@ function drawTitle(ctx, game) {
     y += 34;
   }
   drawText(ctx, 'ENTER SELECT  ·  ↑↓ MOVE', 36, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0 });
-  drawText(ctx, 'v6.3  ·  RUN', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v6.3.1  ·  RUN', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -1746,7 +1749,9 @@ function drawEnding(ctx, game) {
   drawText(ctx, ENDING.lines[0], W / 2, 94, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
   drawText(ctx, ENDING.lines[1], W / 2, 106, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'center' });
   const mins = Math.floor(game.time / 60), secs = Math.floor(game.time % 60);
-  drawText(ctx, `TIME ${mins}:${String(secs).padStart(2, '0')}   ·   DEATHS ${game.progress.deaths || 0}`, W / 2, 126, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'center' });
+  drawText(ctx, `TIME ${mins}:${String(secs).padStart(2, '0')}   ·   DEATHS ${game.progress.deaths || 0}`, W / 2, 124, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'center' });
+  const moonTot = (game.progress && game.progress.meta && game.progress.meta.moon) || 0;
+  drawText(ctx, `MOON SHARDS +${game.lastMoon || 0}   ·   MOON HELD ${moonTot}`, W / 2, 136, { size: 1, color: PAL.petal4, shadow: PAL.ink0, align: 'center' });
   if (t > 1.6) {
     const a = 0.6 + 0.4 * Math.sin(game.clock * 4);
     drawText(ctx, 'ENTER  RETURN TO TITLE', W / 2, 328, { size: 1, color: PAL.paper, shadow: PAL.ink0, align: 'center', alpha: a });

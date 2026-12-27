@@ -42,7 +42,7 @@ function maxHpOf(progress) {
 function newProgress() {
   return {
     v: 4, stage: 0, skills: [], lv: {}, seen: [], deaths: 0, totalTime: 0, completed: false,
-    hp: null, meta: defaultMeta(), clears: 0, pendingDraft: null,
+    hp: null, meta: defaultMeta(), clears: 0, pendingDraft: null, healedStage: -1,
   };
 }
 
@@ -99,6 +99,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     m.parry = clamp(Math.round(Number(m.parry) || 0), 0, 2);
     m.hand = clamp(Math.round(Number(m.hand) || 0), 0, 1);
     out.meta = m;
+    out.healedStage = Number.isFinite(Number(out.healedStage)) ? Math.round(Number(out.healedStage)) : -1;
     out.hp = typeof out.hp === 'number' && Number.isFinite(out.hp) ? clamp(Math.round(out.hp), 1, maxHpOf(out)) : null;
     out.pendingDraft = null;
     const pd = p.pendingDraft;
@@ -414,12 +415,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
   function retryStage() {
     game.overlay = null;
     game.deathOverlayT = 0;
-    // Restart costs nothing: carry the keeper's actual current petals into the
-    // restart (no free heal from stale stage-entry HP) and drop any draft.
+    // A cleared chamber's draft is already persisted: go straight to it rather
+    // than replaying the room for another clear heal.
+    if (game.progress.pendingDraft) { enterDraft(); return; }
+    // Restart carries the keeper's actual current petals (no free heal from
+    // stale stage-entry HP).
     if (game.player && !game.player.dead) {
       game.progress.hp = clamp(Math.round(game.player.hp), 1, game.player.maxHp);
     }
-    game.progress.pendingDraft = null;
     startStage(game.progress.stage, { retry: true });
   }
 
@@ -433,6 +436,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.lv = {};
     game.progress.hp = null;
     game.progress.pendingDraft = null;
+    game.progress.healedStage = -1;
     startStage(0, { retry: true });
   }
 
@@ -448,6 +452,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.lv = {};
     game.progress.hp = null;
     game.progress.pendingDraft = null;
+    game.progress.healedStage = -1;
     game.progress.completed = false;
     game.save = JSON.parse(JSON.stringify(game.progress));
     writeSave(game.save);
@@ -1008,7 +1013,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     addText(p.x, p.y - 70, '-' + dmg, PAL.verm4, 2);
     breakStyle(p);
     p.bloom = Math.max(0, p.bloom - 18);
-    if (p.hp <= 0) killPlayer();
+    if (p.hp <= 0) { killPlayer(); return 'hit'; }
+    // Persist damage immediately so a reload can never restore stage-entry HP.
+    game.progress.hp = p.hp;
+    saveProgress();
     return 'hit';
   }
 
@@ -1033,6 +1041,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (hasSkill('mirror-heart') && p.heartCd <= 0 && p.hp < p.maxHp) {
       p.hp = Math.min(p.maxHp, p.hp + 1);
       p.heartCd = 2.2;
+      game.progress.hp = p.hp;
+      saveProgress();
       addText(p.x, p.y - 100, '+1', PAL.petal4, 1);
       game.audio.sfx('heal');
     }
@@ -1056,7 +1066,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const meta = g.meta || (g.meta = defaultMeta());
     meta.moon = (meta.moon || 0) + reward;
     game.lastMoon = reward;
-    g.stage = 0; g.skills = []; g.lv = {}; g.hp = null; g.pendingDraft = null;
+    g.stage = 0; g.skills = []; g.lv = {}; g.hp = null; g.pendingDraft = null; g.healedStage = -1;
     game.slowmo = 0.7;
     game.hitstop = 0.1;
     if (game.settings.shake) game.shake = 12;
@@ -1253,6 +1263,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       }
       if (e.t >= a.windup) {
         e.state = 'strike'; e.t = 0;
+        if (!(a.strike > 0)) a.strike = 0.12;
         e.atkState.fired = true;
         if (a.type === 'melee' || a.type === 'slam' || a.type === 'proj') e.atkState.lunge = a.lunge || 0;
         if (a.type === 'charge') { e.atkState.sx = e.x; e.atkState.sy = e.y; e.atkState.hit = false; e.shieldDown = Math.max(e.shieldDown, 1.2); }
@@ -1277,7 +1288,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         const l = a.lunge * Math.exp(-5 * e.t);
         e.x += ux * l * dt; e.y += uy * l * dt * 0.8;
       }
-      if (e.t >= a.strike) {
+      if (e.t >= (a.strike > 0 ? a.strike : 0.12)) {
         e.state = 'recover'; e.t = 0;
         if (e.def.shield) e.shieldDown = Math.max(e.shieldDown, a.recover + 0.5);
       }
@@ -1622,7 +1633,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         const ang = base + off;
         const vx = Math.cos(ang) * 240, vy = Math.sin(ang) * 240 * 0.75;
         const mag = Math.hypot(vx, vy) || 1;
-        const sx = b.x + Math.cos(ang) * 20, sy = b.y + Math.sin(ang) * 12;
+        const sx = b.x + Math.cos(ang) * 18, sy = b.y + Math.sin(ang) * 18;
         addTelegraph({ shape: 'line', x: sx, y: sy, ax: vx / mag, ay: vy / mag, len: 300, width: waveW, dur, style: 'ink', onFire: () => {
           spawnProj({ x: sx, y: sy, vx, vy, r: 12, dmg: 1, team: 'enemy', kind: 'wave', color: PAL.steel2 });
         } });
@@ -1642,7 +1653,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             shape: 'line', x: b.x, y: b.y, ax: rvx / rmag, ay: rvy / rmag, len: 300, width: Math.round((12 + 14) * 2), dur: 0.46, style: 'ink',
             trackSrc: b, trackT: 0.36,
             onFire: () => {
-              spawnProj({ x: rt.x + rt.ax * 20, y: rt.y + rt.ay * 12, vx: ux * 230, vy: uy * 230 * 0.82, r: 12, dmg: 1, team: 'enemy', kind: 'wave', color: PAL.verm3 });
+              // Fire down the LOCKED track direction (may have turned while tracking).
+              const ax = rt.ax, ay = rt.ay;
+              spawnProj({ x: rt.x + ax * 18, y: rt.y + ay * 18, vx: ax * 230, vy: ay * 230, r: 12, dmg: 1, team: 'enemy', kind: 'wave', color: PAL.verm3 });
               game.audio.sfx('cast');
             },
           });
@@ -1666,6 +1679,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         game.audio.sfx('heavy');
         // Ink puddle where it lands; phase 2 adds a floor shock ring.
         later(0.24, () => {
+          if (!bossCanFollow(b)) return;
           addZone({ x: b.dashToX, y: b.dashToY, r: 44, dmg: 1, team: 'enemy', dur: 2.6, tick: 0.8, kind: 'inkpool' });
           burst(b.dashToX, b.dashToY - 6, { n: 14, kind: 'dust', cols: [PAL.ink1, PAL.steel1, PAL.fox2], speed: 170, dur: 0.5 });
           if (P2) {
@@ -1684,7 +1698,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         const ang = base + (i - 2) * 0.2;
         const vx = Math.cos(ang) * 290, vy = Math.sin(ang) * 290 * 0.72;
         const mag = Math.hypot(vx, vy) || 1;
-        const sx = b.x + Math.cos(ang) * 16, sy = b.y + Math.sin(ang) * 10 - 8;
+        const sx = b.x + Math.cos(ang) * 16, sy = b.y + Math.sin(ang) * 16;
         addTelegraph({ shape: 'line', x: sx, y: sy, ax: vx / mag, ay: vy / mag, len: 300, width: featherW, dur, style: 'ink', onFire: () => {
           spawnProj({ x: sx, y: sy, vx, vy, r: 7, dmg: 1, team: 'enemy', kind: 'feather', color: PAL.steel3 });
         } });
@@ -1700,7 +1714,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             const ang = ang2 + (i - 2 + 0.5) * 0.2;
             const vx = Math.cos(ang) * 300, vy = Math.sin(ang) * 300 * 0.72;
             const mag = Math.hypot(vx, vy) || 1;
-            const sx = b.x + Math.cos(ang) * 16, sy = b.y + Math.sin(ang) * 10 - 8;
+            const sx = b.x + Math.cos(ang) * 16, sy = b.y + Math.sin(ang) * 16;
             addTelegraph({ shape: 'line', x: sx, y: sy, ax: vx / mag, ay: vy / mag, len: 300, width: featherW, dur, style: 'ink', onFire: () => {
               spawnProj({ x: sx, y: sy, vx, vy, r: 7, dmg: 1, team: 'enemy', kind: 'feather', color: PAL.verm3 });
             } });
@@ -1793,7 +1807,6 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     } else if (pick === 'stance') {
       b.busy = 1.15 * speedUp; b.cd = 0.35 * speedUp; b.stanceCd = P2 ? 3.0 : 4.2;
       b.stance = 0.62 * speedUp;
-      b.cycle++;
       bossCall(b, 'stance', 'MIRROR STANCE', PAL.petal3);
       game.audio.sfx('cast');
       spawnFx('mirrorBurst', { x: b.x, y: b.y - 22, dur: 0.36, scale: 0.7 });
@@ -1914,7 +1927,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (b.phase === 0 && b.hp <= b.maxHp * 0.5 && b.hp > 0) {
       b.hp = Math.max(1, b.hp);
       b.state = 'transition'; b.t = 0; b.invuln = 1.5; b.busy = 1.7; b.cd = 0.6; b.stance = 0;
-      game.telegraphs.length = 0; game.rings.length = 0; game.projectiles.length = 0; game.zones.length = 0; game.ringsV.length = 0;
+      game.telegraphs.length = 0; game.rings.length = 0; game.projectiles.length = 0; game.zones.length = 0; game.ringsV.length = 0; game.timers.length = 0;
       game.audio.setTrack('boss_p2');
       game.hitstop = 0.1; game.slowmo = 0.4; kickZoom(0.06);
       game.flash = 0.5; game.flashCol = b.bossId === 'ink_crane' ? PAL.fox3 : PAL.verm4;
@@ -1946,6 +1959,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       game.telegraphs = [];
       game.projectiles = [];
       game.rings = [];
+      game.ringsV = [];
+      game.zones = [];
+      game.timers = [];
       for (const e of game.enemies) if (!e.dead) killEnemy(e, 0, 0, false);
       game.clearedT = 0;
       game.awaitingClear = true;
@@ -2428,8 +2444,15 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         p.vx += (0 - p.vx) * damp(20, dt); p.vy += (0 - p.vy) * damp(20, dt);
         p.x += p.vx * dt; p.y += p.vy * dt;
         if (p.parrySuccessT > 0) {
-          // Brief frozen riposte window; can chain straight into an attack.
+          // Brief frozen riposte window; can chain straight into any attack or skill.
           if (p.buf.light > 0) { consume(p, 'light'); startAttack(p, LIGHT[0], p.aimX, p.aimY); break; }
+          if (p.buf.heavy > 0) {
+            consume(p, 'heavy');
+            const aa = autoAim(p, 180);
+            startAttack(p, HEAVY, aa ? aa[0] : p.aimX, aa ? aa[1] : p.aimY);
+            break;
+          }
+          if (tryCastBuffered(p, false)) break;
         }
         if (p.parryT >= PARRY_TOTAL) { p.state = 'idle'; p.parryT = 0; }
         break;
@@ -2489,17 +2512,16 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (game.kind === 'boss') {
       // End of the line.
       if (game.stageIndex >= TOTAL_STAGES - 1) {
-        later(1.2, () => { if (game.scene === 'play') showEnding(); });
+        later(1.2, () => { if (game.scene === 'play' && game.player && !game.player.dead) showEnding(); });
         return;
       }
-      later(0.9, () => openDraft());
+      later(0.9, () => enterDraft());
     } else {
-      later(0.55, () => openDraft());
+      later(0.55, () => enterDraft());
     }
   }
 
-  function openDraft() {
-    if (game.scene !== 'play') return;
+  function buildDraftChoices() {
     const lv = game.progress.lv;
     const slots = game.progress.skills;
     const actives = [], passives = [];
@@ -2534,15 +2556,41 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         if (SKILLS[s].kind === 'passive' || (cur > 0 && slots.length <= 3)) choices.push({ id: s, new: cur === 0, active: SKILLS[s].kind === 'active' });
       }
     }
-    if (!choices.length) { nextStage(); return; }
-    game.draft = { choices: choices.slice(0, 3), cursor: 0, t: 0 };
-    // Persist the offered cards so quitting/reloading mid-draft resumes the
-    // same draft (no replayed chamber, no re-rolled cards, no lost Continue).
-    game.progress.pendingDraft = { stage: game.stageIndex, choices: choices.slice(0, 3).map((c) => ({ ...c })) };
-    saveProgress();
+    return choices.slice(0, 3);
+  }
+
+  function enterDraft() {
+    if (game.scene !== 'play' || !game.player || game.player.dead) return;
+    const pd = game.progress.pendingDraft;
+    if (!pd || !pd.choices || !pd.choices.length) { nextStage(); return; }
+    game.draft = { choices: pd.choices.map((c) => ({ ...c })), cursor: 0, t: 0 };
     game.scene = 'draft';
     game.draftCursor = 0;
     game.audio.sfx('ui');
+  }
+
+  function settleClear(heal) {
+    const p = game.player;
+    if (!p || p.dead) return;
+    // Clear hostile pressure before the fanfare so a stray projectile/zone can
+    // never steal the clear heal or race the draft transition.
+    game.telegraphs.length = 0; game.projectiles.length = 0; game.zones.length = 0;
+    if (game.progress.healedStage !== game.stageIndex) {
+      if (heal > 0 && p.hp < p.maxHp) {
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        addText(p.x, p.y - 104, heal === 1 ? '+1 PETAL' : `+${heal} PETALS`, PAL.petal4, 1);
+      }
+      game.progress.healedStage = game.stageIndex;
+      game.audio.sfx('heal');
+    }
+    game.progress.hp = p.hp;
+    const isFinal = game.kind === 'boss' && game.stageIndex >= TOTAL_STAGES - 1;
+    if (!isFinal) {
+      const choices = buildDraftChoices();
+      if (choices.length) game.progress.pendingDraft = { stage: game.stageIndex, choices: choices.map((c) => ({ ...c })) };
+    }
+    saveProgress();
+    onFightCleared();
   }
 
   const SKILL_IDS = Object.keys(SKILLS);
@@ -2777,14 +2825,10 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           }
         }
       }
-      if (game.awaitingClear && game.clearedT === 0 && !alive) {
+      if (game.awaitingClear && game.clearedT === 0 && !alive && !p.dead) {
         game.clearedT = 0.0001;
         addText(p.x, p.y - 88, 'CHAMBER CLEAR', PAL.amber4, 1);
-        if (p.hp < p.maxHp) { p.hp = Math.min(p.maxHp, p.hp + 1); addText(p.x, p.y - 104, '+1 PETAL', PAL.petal4, 1); }
-        game.audio.sfx('heal');
-        game.progress.hp = p.hp;
-        saveProgress();
-        onFightCleared();
+        settleClear(1);
       }
     }
 
@@ -2807,14 +2851,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (game.boss && game.boss.dead) {
       if (game.awaitingClear && game.clearedT === 0) {
         game.clearedT = 0.0001;
-        if (p.hp < p.maxHp) {
-          p.hp = Math.min(p.maxHp, p.hp + 2);
-          addText(p.x, p.y - 104, '+2 PETALS', PAL.petal4, 1);
-        }
-        game.audio.sfx('heal');
-        game.progress.hp = p.hp;
-        saveProgress();
-        onFightCleared();
+        settleClear(2);
       }
       if (game.boss.deathT > 3) game.boss = null;
     } else if (game.boss && game.awaitingClear && game.clearedT === 0) {

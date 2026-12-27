@@ -235,6 +235,8 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   `2*(r+14)`; RETURN STROKE speed 230 px/s; cleave VFX covers the full hit
   circle; afterimage ghosts only when the lunge moves the keeper; scaled
   sprites are pre-baked once and drawn 1:1.
-- QA 71/71 (HP carry 5→6, death reset + Moon bank 12+4*stage / clear 80,
+- QA 72/72 (HP carry 5→6, death reset + Moon bank 12+4*stage / clear 80,
   Mirror purchase → maxHp 9, multi-hit enemy scaling, draft reload resume,
-  Mirror Eye parry at 0.20 s, ranged turn-taking, telegraph-origin alignment).
+  Mirror Eye parry at 0.20 s, ranged turn-taking + repeated volleys + no
+  strike freeze, telegraph-origin alignment, reload keeps damaged HP,
+  post-lock RETURN STROKE truthful).

@@ -3,6 +3,39 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 6.3.1 — Hunt fixes (2026-12-27)
+
+Follow-up judge pass (combat 7.0/10, visuals 8.0/10) closed the remaining
+exploits and loop bugs.
+
+- **Ranged AI fixed**: Chochin/Koi had no `strike` duration, so after firing
+  once they froze in `strike` forever and held the only ranged token
+  (blocking every other ranged foe). Both attacks now have a 0.12 s release
+  beat with a defensive fallback, return to `recover`/cooldown and fire
+  repeated volleys; ranged token counts the short release beat.
+- **Run/save integrity**: `damagePlayer` and Mirror Heart heals persist
+  `progress.hp` immediately, so reloading mid-stage keeps damaged HP; the
+  clear heal is once per stage (`healedStage`) and the draft (`pendingDraft`)
+  is persisted at the moment of clear, closing the post-clear restart/refresh
+  heal exploit. Clearing clears telegraphs/projectiles/zones first; dead/
+  post-clear guards added to draft/ending transitions; boss phase transitions
+  and death also clear `zones`/`ringsV`/`timers`; Crane dive's delayed inkpool
+  checks `bossCanFollow`.
+- **Honest RETURN STROKE**: the Crane's P2 return wave fires down the locked
+  telegraph direction (was using the pre-lock aim) from a collinear spawn
+  offset; sweep/feather spawn offsets are collinear too. QA tests post-lock
+  angle error (<0.03 rad) and cross-track offset (<1.5 px) after moving the
+  keeper following lock.
+- **Parry truth**: the guard now draws a full 360° ring (matching the hit
+  rule) plus the brighter facing crescent; the riposte window chains heavy
+  and buffered skills as well as light.
+- **Bosses/polish**: removed Mirror Thief's extra `cycle++` in stance (no more
+  skipped sequence entries); HUD foe counter includes rising foes; ending
+  shows `MOON SHARDS +80 · MOON HELD`; footer `v6.3.1`.
+- **QA 72/72**, 0 console errors (new contracts: repeated ranged volleys +
+  no strike freeze, reload keeps damaged HP, draft resume keeps once-only
+  heal, RETURN STROKE post-lock truth). Live smoke verified.
+
 ## KAGAMI 6.3.0 — Hunt (2026-12-27)
 
 - **Run stakes + Mirror of Night**: HP now carries chamber to chamber

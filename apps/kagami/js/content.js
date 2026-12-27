@@ -117,7 +117,7 @@ export const ENEMIES = {
   chochin: {
     name: 'Lantern Imp', spr: 'chochin', open: 'chochin_open', hp: 18, r: 12, speed: 62, poise: 1, shadow: 12,
     ranged: true, weight: 0.9, standoff: [110, 220],
-    atk: { type: 'proj', windup: 0.62, recover: 0.55, count: 1, spread: 0, proj: { kind: 'ember', speed: 205, r: 8, dmg: 1 }, cd: [1.4, 2.0] },
+    atk: { type: 'proj', windup: 0.62, strike: 0.12, recover: 0.55, count: 1, spread: 0, proj: { kind: 'ember', speed: 205, r: 8, dmg: 1 }, cd: [1.4, 2.0] },
   },
   kasa: {
     name: 'Umbrella Yokai', spr: 'kasa', open: 'kasa_open', hp: 46, r: 15, speed: 64, poise: 3, shadow: 16,
@@ -127,7 +127,7 @@ export const ENEMIES = {
   koi: {
     name: 'Koi Spirit', spr: 'koi', hp: 26, r: 12, speed: 56, poise: 2, shadow: 12,
     ranged: true, weight: 0.9, fly: 10, standoff: [130, 236],
-    atk: { type: 'proj', windup: 0.66, recover: 0.55, count: 3, spread: 0.3, proj: { kind: 'ink', speed: 180, r: 7, dmg: 1 }, cd: [1.6, 2.2] },
+    atk: { type: 'proj', windup: 0.66, strike: 0.12, recover: 0.55, count: 3, spread: 0.3, proj: { kind: 'ink', speed: 180, r: 7, dmg: 1 }, cd: [1.6, 2.2] },
   },
   oni: {
     name: 'Oni Brute', spr: 'oni', hp: 118, r: 20, speed: 44, poise: 5, shadow: 24,
