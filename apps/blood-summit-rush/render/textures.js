@@ -86,7 +86,9 @@ export function normalFromTexture(src, strength = 2) {
   return finish(out, { srgb: false, repeat: 1 });
 }
 
-// Rocky ground: mid-grey base, warped strata, dark cracks, speckled grain.
+// Rocky ground: neutral mid-grey with warped strata, dark cracks, speckled
+// grain. Kept colour-neutral so the per-map palette owns the tint; the shader
+// only multiplies this as luminance detail.
 export function makeRockTexture(size = 512) {
   const canvas = makeCanvas(size);
   const ctx = canvas.getContext("2d");
@@ -96,17 +98,19 @@ export function makeRockTexture(size = 512) {
     for (let x = 0; x < size; x++) {
       const u = (x / size) * 4;
       const v = (y / size) * 4;
-      const warp = fbm(u * 1.5, v * 1.5, 4);
-      const strata = Math.sin((v + warp * 1.4) * 9.0) * 0.5 + 0.5;
-      const grain = fbm(u * 6 + 3.1, v * 6 + 8.7, 4);
-      const crack = Math.max(0, 1 - Math.abs(fbm(u * 3 + 11, v * 3 + 5, 3) - 0.5) * 14);
-      let lum = 0.46 + strata * 0.12 + grain * 0.22 - crack * 0.34;
-      lum = Math.max(0.08, Math.min(0.92, lum));
-      const warm = 0.02 + strata * 0.04;
+      const warp = fbm(u * 1.3, v * 1.6, 4);
+      const strata = Math.pow(0.5 + 0.5 * Math.sin((v + warp * 1.5) * 10.0), 2.2);
+      const grain = fbm(u * 7 + 3.1, v * 7 + 8.7, 4);
+      const vein = Math.max(0, 1 - Math.abs(fbm(u * 3 + 11, v * 3 + 5, 3) - 0.5) * 16);
+      const crack = Math.max(0, 1 - Math.abs(fbm(u * 1.7 + 21, v * 1.7 + 13, 3) - 0.5) * 26);
+      let lum = 0.68 + strata * 0.14 + (grain - 0.5) * 0.22 - vein * 0.15 - crack * 0.22;
+      lum = Math.max(0.42, Math.min(0.98, lum));
       const o = (y * size + x) * 4;
+      // Very slight cool/warm strata variation only; no brown cast baked in.
+      const warm = (strata - 0.5) * 0.018;
       d[o] = Math.round(Math.min(1, lum + warm) * 255);
-      d[o + 1] = Math.round(Math.min(1, lum + warm * 0.4) * 255);
-      d[o + 2] = Math.round(Math.min(1, lum - warm * 0.4) * 255);
+      d[o + 1] = Math.round(Math.min(1, lum + 0.004) * 255);
+      d[o + 2] = Math.round(Math.min(1, lum - warm) * 255);
       d[o + 3] = 255;
     }
   }
@@ -114,7 +118,9 @@ export function makeRockTexture(size = 512) {
   return finish(canvas, { repeat: 1 });
 }
 
-// Snow: near-white with soft undulations and a faint blue shadow tint.
+// Snow detail: near-white with wind-drift ripples (sastrugi), soft dunes and
+// faint blue-shaded troughs. Multiplied by the terrain shader as luminance
+// detail so the palette snow colour stays clean.
 export function makeSnowTexture(size = 512) {
   const canvas = makeCanvas(size);
   const ctx = canvas.getContext("2d");
@@ -124,13 +130,17 @@ export function makeSnowTexture(size = 512) {
     for (let x = 0; x < size; x++) {
       const u = (x / size) * 4;
       const v = (y / size) * 4;
-      const drift = fbm(u * 2 + 4.2, v * 2 + 1.8, 4);
-      const grain = fbm(u * 9 + 1.3, v * 9 + 7.4, 3);
-      const lum = 0.88 + drift * 0.09 + grain * 0.03;
+      const drift = fbm(u * 1.9 + 4.2, v * 1.9 + 1.8, 4);
+      // elongated wind ripples along x with gentle warping
+      const ripple = Math.sin((v * 5.2 + fbm(u * 1.4 + 2.7, v * 1.4 + 6.1, 3) * 2.6 + u * 1.7) * Math.PI * 2);
+      const ripple2 = Math.sin((v * 11.5 + fbm(u * 2.6 + 8.2, v * 2.6 + 3.4, 2) * 1.8 - u * 2.2) * Math.PI * 2);
+      const grain = fbm(u * 11 + 1.3, v * 11 + 7.4, 3);
+      const lum = 0.9 + (drift - 0.5) * 0.09 + ripple * 0.022 + ripple2 * 0.01 + (grain - 0.5) * 0.035;
       const o = (y * size + x) * 4;
-      d[o] = Math.round(lum * 255);
-      d[o + 1] = Math.round(Math.min(1, lum + 0.02) * 255);
-      d[o + 2] = Math.round(Math.min(1, lum + 0.04) * 255);
+      const shade = (1 - ripple) * 0.012;
+      d[o] = Math.round(Math.min(1, lum - shade * 0.4) * 255);
+      d[o + 1] = Math.round(Math.min(1, lum) * 255);
+      d[o + 2] = Math.round(Math.min(1, lum + shade * 1.6) * 255);
       d[o + 3] = 255;
     }
   }
@@ -184,14 +194,29 @@ function neutralDetailCanvas(img, size = 1024) {
     mean[2] += px[i + 2];
   }
   for (let c = 0; c < 3; c++) mean[c] /= n;
-  const gain = 0.52;
-  const gamma = 0.9;
-  for (let c = 0; c < 3; c++) {
-    const m = Math.max(1, mean[c]);
-    for (let i = c; i < px.length; i += 4) {
-      const v = Math.pow((px[i] / m) * gain, gamma);
-      px[i] = Math.max(8, Math.min(255, Math.round(v * 255)));
+  const gain = 0.8;
+  const gamma = 0.52;
+  // Pull every channel toward the shared luminance so no warm cast leaks in.
+  const lumPx = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    lumPx[i] = px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
+  }
+  let lumMean = 0;
+  for (let i = 0; i < n; i++) lumMean += lumPx[i];
+  lumMean = Math.max(1, lumMean / n);
+  for (let i = 0; i < n; i++) {
+    const L = px[i * 4], G = px[i * 4 + 1], B = px[i * 4 + 2];
+    const base = Math.pow((lumPx[i] / lumMean) * gain, gamma);
+    const out = [0, 0, 0];
+    for (let c = 0; c < 3; c++) {
+      const mean = Math.max(1, mean[c]);
+      const own = Math.pow((px[i * 4 + c] / mean) * gain, gamma);
+      // 75% neutral luminance detail + 25% original subtle hue variation
+      out[c] = Math.max(0.34, Math.min(0.99, 0.3 + (own - 0.35) * 0.62 + base * 0.12));
     }
+    px[i * 4] = Math.round(out[0] * 255);
+    px[i * 4 + 1] = Math.round(out[1] * 255);
+    px[i * 4 + 2] = Math.round(out[2] * 255);
   }
   ctx.putImageData(image, 0, 0);
   return canvas;
