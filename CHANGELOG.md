@@ -3,6 +3,28 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.8.0 — True Aim (2026-12-28)
+
+- **Combat P0**: buffered light chains re-aim from movement/nearest target
+  (no cone lock); light-only bots now clear all arenas and all 3 bosses;
+  dash attack re-aims after passing a close target.
+- **Heavy input**: heavy press during recovery buffered; HOLD CLEAVE repeats
+  cleave; late hold can no longer upgrade into a double hit; enemy kill/
+  stagger cancels source telegraphs (no ghost hits); facing locks during
+  commits; Bell Widow cycles all moves at melee range.
+- **Balance**: Sakura Guard duration always below cooldown; fan/odachi
+  retuned as sidegrades; cleave knockback/lunge keeps single-target in range.
+- **Animation**: cleaned baked white arcs from hero slash/rise/sweep;
+  vertical strips exit on follow-through (no base snap); distinct heavyD;
+  light2/heavy horizontal contact poses; all holds >=1 60Hz tick; wind-up
+  drawings no longer pop to strike mid-windup; art fallback RELOAD ART notice.
+- **UX**: inset visible focus ring; state-aware screen-reader live region with
+  selected rows/build/draft/tutorial/gates/boss/ending/dead; truthful BUILD
+  inspector (effective cooldowns, passive descriptions, weapon/Mirror,
+  dynamic footer, 9-passive overflow); draft rank deltas; player-paced
+  tutorial with Enter; OS reduced-motion precedence + shake-off kick; honest
+  coarse-landscape keyboard notice. QA 127/127; footer `v7.8 · TRUE AIM`.
+
 ## KAGAMI 7.7.0 — Attuned (2026-12-28)
 
 - **Animation P0 fixes**: directional attack selector corrected (up/down/45°

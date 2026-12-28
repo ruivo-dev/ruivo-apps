@@ -290,8 +290,8 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
 
 ## 6.2 Fluid combat layer
 
-- **Constants (`game.js`)**: `BUFFER_TIME = 0.26`, `CLEAVE_HOLD = 0.13`,
-  `FLIP_CD = 0.75`. `bufferInputs` writes `BUFFER_TIME` on tap.
+- **Constants (`game.js`)**: `BUFFER_TIME = 0.32`, `CLEAVE_HOLD = 0.055`,
+  `FLIP_CD = 1.0`, `GATE_DWELL = 0.8`. `bufferInputs` writes `BUFFER_TIME` on tap.
 - **Heavy / cleave**: idle heavy press starts `HEAVY` immediately.
   `case 'attack'` upgrades `def.name === 'heavy'` at `a.t >= CLEAVE_HOLD`
   while `input.down('heavy')` is still true, before heavy's active frame,
@@ -663,4 +663,30 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   generated pack applied only on title/hub/ending (`__ART_PENDING` deferral,
   never mid-fight).
 - QA 114/114, 0 errors; noart clean; docs redesign-7.7.md + KG-085.
+
+## 7.8 True Aim layer
+- content.js exports `WEAPONS` (fan dmg .94 move 1.12; odachi dmg 1.2
+  reach 1.08 move .88 lunge .78); passive/guard descriptions updated.
+- game.js: chain re-aim = movement input else `nearestTargetAny(240)`;
+  dash-exit re-aim; heavy buffer preserved except light1/2->heavy chains;
+  HOLD CLEAVE repeats while held; late upgrade requires `a.t < active[0]`;
+  enemy telegraphs tagged `src`, cancelled on kill/poise-break/stagger and
+  skipped by `updateTelegraphs`; enemy/boss facing locked while committed;
+  Widow melee override removed; Sakura Guard shieldT 5/5.4/5.8;
+  light1/2 active[0]=0.052, dash active[0]=0.034; tutorial three-step
+  player-paced (`tutorialStep`, 6s timeout/Enter) with `tutorialMessage`.
+- render.js: `HINA_HOLDS` all >=0.0167s and sums exact; vertical strips
+  follow-through exits; cleaned hero-slash/rise/sweep assets; `heavyD`
+  separate slam strip; lunge/sweep horizontal contacts; `buildModel`,
+  `effectiveSkillCd`, `draftRankEffect`, `tutorialMessage` exported; pause
+  BUILD truthful + 2-column passives; draft rank delta line; reduced-motion
+  title/ending/ambient/pulse/flash gating; shake-off disables zoom kick;
+  footer v7.8 · TRUE AIM.
+- main.js: state-aware `#sr-status` (selected rows, build, draft effects,
+  tutorial, gates, boss phase/HP bucket, ending, dead, overlay priority,
+  stable play SR); OS reduced-motion precedence + media listener; coarse
+  landscape keyboard-required hint; art fallback notice/RELOAD ART.
+- enemies-art/boss-art: wind-up coils idle/base silhouette, strike cutout
+  only at contact. QA 127/127, 0 errors; noart clean; docs redesign-7.8.md
+  + KG-086.
 

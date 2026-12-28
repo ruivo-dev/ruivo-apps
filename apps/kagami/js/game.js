@@ -5,7 +5,7 @@ import {
   W, H, PAL, clamp, lerp, damp, dist, rng32, TAU, angleDiff, loadSave, writeSave, clearSave,
 } from './core.js';
 import { FLOOR, setStageFloor, clampToStageFloor, inStageFloor } from './art.js';
-import { REGIONS, TOTAL_STAGES, stageInfo, ENEMIES, BOSSES, SKILLS, DIALOGUE, STYLE_RANKS, MIRROR_UPGRADES } from './content.js';
+import { REGIONS, TOTAL_STAGES, stageInfo, ENEMIES, BOSSES, SKILLS, DIALOGUE, STYLE_RANKS, MIRROR_UPGRADES, WEAPONS } from './content.js';
 
 const MOVE_SPEED = 234;
 const ACCEL = 3400;
@@ -21,6 +21,7 @@ const GATE_DWELL = 0.8;
 const GATE_RY = 0.636;
 const BUFFER_TIME = 0.32;
 const CLEAVE_HOLD = 0.055;
+const TUTORIAL_STEP_TIME = 6;
 const BASIC_CAST_CD = 1.0;
 const STYLE_DECAY_AFTER = 2.4;
 const STYLE_DECAY_RATE = 34;
@@ -28,18 +29,13 @@ function styleRankIdx(score) { let idx = 0; for (let i = 0; i < STYLE_RANKS.leng
 
 // Player attack frames in seconds.
 const LIGHT = [
-  { name: 'light1', dur: 0.16, active: [0.040, 0.095], range: 66, arc: 1.5, dmg: 11, poise: 1, kb: 140, lunge: 70, sfx: 'swing', heavy: false },
-  { name: 'light2', dur: 0.17, active: [0.045, 0.105], range: 68, arc: 1.55, dmg: 13, poise: 1, kb: 180, lunge: 75, sfx: 'swing2', heavy: false },
-  { name: 'light3', dur: 0.26, active: [0.060, 0.15], range: 82, arc: 2.1, dmg: 18, poise: 2, kb: 320, lunge: 110, sfx: 'heavy', heavy: true },
+  { name: 'light1', dur: 0.16, active: [0.052, 0.095], range: 66, arc: 1.5, dmg: 11, poise: 1, kb: 140, lunge: 70, sfx: 'swing', heavy: false },
+  { name: 'light2', dur: 0.17, active: [0.052, 0.105], range: 68, arc: 1.55, dmg: 13, poise: 1, kb: 160, lunge: 75, sfx: 'swing2', heavy: false },
+  { name: 'light3', dur: 0.26, active: [0.060, 0.15], range: 82, arc: 2.1, dmg: 18, poise: 2, kb: 240, lunge: 110, sfx: 'heavy', heavy: true },
 ];
 const HEAVY = { name: 'heavy', dur: 0.34, active: [0.11, 0.22], range: 90, arc: 2.3, dmg: 68, poise: 3, kb: 300, lunge: 70, sfx: 'heavy', heavy: true };
-const CLEAVE = { name: 'cleave', dur: 0.40, active: [0.13, 0.23], range: 110, arc: 2.35, dmg: 78, poise: 4, kb: 380, lunge: 50, sfx: 'heavy', heavy: true, ring: true };
-const DASH_ATK = { name: 'dashatk', dur: 0.24, active: [0.025, 0.13], range: 100, arc: 2.4, dmg: 68, poise: 3, kb: 280, lunge: 120, sfx: 'swing2', heavy: true };
-const WEAPONS = {
-  katana: { name: 'KATANA', dmg: 1, reach: 1, kb: 1, lunge: 1, move: 1, desc: 'BALANCED BLADE' },
-  fan: { name: 'TESSEN FAN', dmg: 0.8, reach: 0.94, kb: 0.85, lunge: 0.85, move: 1.08, desc: 'LIGHT & QUICK · +8% MOVE' },
-  odachi: { name: 'ODACHI', dmg: 1.35, reach: 1.12, kb: 1.2, lunge: 0.8, move: 0.96, desc: 'HEAVY REACH · +35% DMG' },
-};
+const CLEAVE = { name: 'cleave', dur: 0.40, active: [0.13, 0.23], range: 110, arc: 2.35, dmg: 78, poise: 4, kb: 200, lunge: 70, sfx: 'heavy', heavy: true, ring: true };
+const DASH_ATK = { name: 'dashatk', dur: 0.24, active: [0.034, 0.13], range: 100, arc: 2.4, dmg: 68, poise: 3, kb: 260, lunge: 120, sfx: 'swing2', heavy: true };
 function weaponById(id) { return WEAPONS[id] || WEAPONS.katana; }
 
 function defaultMeta() { return { moon: 0, vit: 0, parry: 0, hand: 0, castCd: 0, revive: 0, weapon: 'katana' }; }
@@ -638,7 +634,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.progress.clearedStage = null;
     game.gates = []; game.gateOpen = 0; game.gateNear = null; game.clearPhase = null; game.bossCall = null; game.breakT = 0;
     game.waveIndex = 0; game.waveDelay = 0.55; game.waves = info.kind === 'arena' ? info.region.waves : [];
-    game.tutorialT = index === 0 && !game.progress.tutorialDone && !game.tutorialDone ? 15 : 0;
+    game.tutorialT = index === 0 && !game.progress.tutorialDone && !game.tutorialDone ? TUTORIAL_STEP_TIME : 0;
+    game.tutorialStep = 0;
     game.bloomT = 0;
     game.cam = { x: 0, y: 0 };
     game.rand = rng32(1000 + index * 77 + (game.progress.deaths || 0) * 13);
@@ -837,6 +834,20 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         if (Math.abs(angleDiff(Math.atan2(dy, dx), aimAng)) > maxAngle) continue;
         bd = d; best = t;
       }
+    }
+    if (!best) return null;
+    const dx = best.x - p.x, dy = best.y - p.y;
+    const l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
+  }
+
+  // Full-circle nearest target used for chain re-aim and dash-attack exits:
+  // a target that circles behind the keeper is still valid after a buffered link.
+  function nearestTargetAny(p, range = 240) {
+    let best = null, bd = 1e9;
+    for (const t of targets()) {
+      const d = Math.hypot(t.x - p.x, t.y - p.y) - t.r;
+      if (d <= range && d < bd) { bd = d; best = t; }
     }
     if (!best) return null;
     const dx = best.x - p.x, dy = best.y - p.y;
@@ -1069,7 +1080,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       }
       case 'sakura-guard': {
         p.shield = 2 + (lvl - 1);
-        p.shieldT = 7 + (lvl - 1);
+        // Duration stays below cooldown at every rank (5 / 5.4 / 5.8s vs
+        // 9 / 7.92 / 6.84s) so the ward cannot be kept up permanently.
+        p.shieldT = 5 + 0.4 * (lvl - 1);
         spawnFx('petalStorm', { x: px, y: py - 4, dur: 0.3, scale: 0.55 });
         ringFx(px, py - 20, 14, 52, PAL.petal3, 0.4, 3, 0.8);
         burst(px, py - 20, { n: 16, kind: 'petal', cols: [PAL.petal3, PAL.petal4, PAL.paper], speed: 150, dur: 0.5, vz: 50 });
@@ -1286,6 +1299,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         e.staggerT = 1.0 + (e.def.heavy ? 0.2 : 0);
         e.staggerImmune = 1.8;
         e.state = 'stagger'; e.t = 0;
+        cancelEnemyTelegraphs(e);
         e.shieldDown = Math.max(e.shieldDown || 0, 1.4);
         burst(e.x, e.y - 28, { n: 4, kind: 'spark', cols: [PAL.amber4, PAL.paper], speed: 160, dur: 0.35 });
       }
@@ -1313,9 +1327,16 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     return 'hit';
   }
 
+  function cancelEnemyTelegraphs(e) {
+    for (let i = game.telegraphs.length - 1; i >= 0; i--) {
+      if (game.telegraphs[i] && game.telegraphs[i].src === e) game.telegraphs.splice(i, 1);
+    }
+  }
+
   function killEnemy(e, dirX = 0, dirY = 0, heavy = false) {
     if (e.dead) return;
     e.dead = true; e.deathT = 0; e.hp = 0; e.staggerT = 0;
+    cancelEnemyTelegraphs(e);
     e.vz = Math.max(e.vz || 0, heavy ? 165 : 110);
     e.z = Math.max(e.z || 0, 2);
     e.kx = (e.kx || 0) + dirX * (heavy ? 260 : 170); e.ky = (e.ky || 0) + dirY * (heavy ? 130 : 80);
@@ -1361,6 +1382,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     e.staggerT = Math.max(e.staggerT || 0, time);
     e.staggerImmune = 1.8;
     e.state = 'stagger'; e.t = 0; e.kx = 0; e.ky = 0;
+    cancelEnemyTelegraphs(e);
     e.shieldDown = Math.max(e.shieldDown || 0, time);
   }
 
@@ -1579,12 +1601,12 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const plen = Math.hypot(pdx, pdy) || 1;
       e.atkState.pounce = { sx: e.x, sy: e.y, ex: ep.x, ey: ep.y, ux: pdx / plen, uy: pdy / plen, len: plen, hit: false };
       e.face = pdx < 0 ? -1 : 1;
-      addTelegraph({ shape: 'line', x: e.x, y: e.y, ax: pdx / plen, ay: pdy / plen, len: plen, width: 40, dur: windup, style: 'danger', onFire: () => {
+      addTelegraph({ src: e, shape: 'line', x: e.x, y: e.y, ax: pdx / plen, ay: pdy / plen, len: plen, width: 40, dur: windup, style: 'danger', onFire: () => {
         game.audio.sfx('swing');
       } });
     } else if (def.melee && a.type === 'melee') {
       const range = a.range;
-      addTelegraph({ shape: 'arc', x: e.x, y: e.y, ax: ux, ay: uy, range, arc: a.arc, dur: windup, style: 'danger', onFire: () => {
+      addTelegraph({ src: e, shape: 'arc', x: e.x, y: e.y, ax: ux, ay: uy, range, arc: a.arc, dur: windup, style: 'danger', onFire: () => {
         // Hit check at fire time, in case the keeper moved into the arc.
         const cur = game.player;
         const ddx = cur.x - e.x, ddy = cur.y - e.y;
@@ -1603,14 +1625,14 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       const rdx = tx - e.x, rdy = ty - e.y;
       const rl = Math.hypot(rdx, rdy) || 1;
       e.atkState.charge = { ux: rdx / rl, uy: rdy / rl, len: rl, tx, ty };
-      addTelegraph({ shape: 'line', x: e.x, y: e.y, ax: rdx / rl, ay: rdy / rl, len: rl, width: Math.max(a.width, 64), dur: windup, style: 'danger', onFire: () => {
+      addTelegraph({ src: e, shape: 'line', x: e.x, y: e.y, ax: rdx / rl, ay: rdy / rl, len: rl, width: Math.max(a.width, 64), dur: windup, style: 'danger', onFire: () => {
         game.audio.sfx('dash');
       } });
     } else if (a.type === 'slam') {
       const tx = clamp(p.x, FLOOR.x0 + 30, FLOOR.x1 - 30);
       const ty = clamp(p.y, FLOOR.y0 + 10, FLOOR.y1 - 4);
       e.atkState.slam = { tx, ty };
-      addTelegraph({ shape: 'circle', x: tx, y: ty, r: a.radius, dur: windup, style: 'aoe', onFire: () => {
+      addTelegraph({ src: e, shape: 'circle', x: tx, y: ty, r: a.radius, dur: windup, style: 'aoe', onFire: () => {
         const cur = game.player;
         if (dist(cur.x, cur.y, tx, ty) <= a.radius) damagePlayer(a.dmg, tx, ty, { source: e, parryable: false });
         ringFx(tx, ty, 12, a.radius, PAL.verm3, 0.32, 4, 0.62);
@@ -1623,7 +1645,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
             const cur = game.player;
             const tx2 = clamp(cur.x, FLOOR.x0 + 30, FLOOR.x1 - 30);
             const ty2 = clamp(cur.y, FLOOR.y0 + 10, FLOOR.y1 - 4);
-            addTelegraph({ shape: 'circle', x: tx2, y: ty2, r: a.radius * 0.85, dur: 0.52, style: 'aoe', onFire: () => {
+            addTelegraph({ src: e, shape: 'circle', x: tx2, y: ty2, r: a.radius * 0.85, dur: 0.52, style: 'aoe', onFire: () => {
               const c2 = game.player;
               if (dist(c2.x, c2.y, tx2, ty2) <= a.radius * 0.85) damagePlayer(a.dmg, tx2, ty2, { source: e, parryable: false });
               ringFx(tx2, ty2, 10, a.radius * 0.85, PAL.verm4, 0.28, 3, 0.62);
@@ -1646,7 +1668,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         const vx = Math.cos(ang) * a.proj.speed, vy = Math.sin(ang) * a.proj.speed;
         const mag = Math.hypot(vx, vy) || 1;
         const sx = e.x + Math.cos(ang) * 18, sy = e.y + Math.sin(ang) * 10 - 14;
-        addTelegraph({ shape: 'line', x: sx, y: sy, ax: vx / mag, ay: vy / mag, len: 300, width: pw, dur: windup, style: a.proj.kind === 'ink' ? 'ink' : 'danger', onFire: () => {
+        addTelegraph({ src: e, shape: 'line', x: sx, y: sy, ax: vx / mag, ay: vy / mag, len: 300, width: pw, dur: windup, style: a.proj.kind === 'ink' ? 'ink' : 'danger', onFire: () => {
           spawnProj({ x: sx, y: sy, vx, vy, r: a.proj.r, dmg: a.proj.dmg, team: 'enemy', kind: a.proj.kind });
           game.audio.sfx(a.proj.kind === 'ink' ? 'cast' : 'heavy');
         } });
@@ -1720,7 +1742,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
     if (e.state === 'windup') {
       e.t += dt;
-      e.face = e.atkState.pounce ? (e.atkState.pounce.ux < 0 ? -1 : 1) : (ux < 0 ? -1 : 1);
+      // Facing is locked to the committed attack direction while winding up.
+      if (e.atkState.pounce) e.face = e.atkState.pounce.ux < 0 ? -1 : 1;
+      else if (e.atkState.lockUx !== undefined) e.face = e.atkState.lockUx < 0 ? -1 : 1;
       if (!e.atkState.glinted && e.t >= a.windup * 0.55) {
         e.atkState.glinted = true;
         game.audio.sfx('warn');
@@ -1940,7 +1964,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     if (b.state === 'dead') return;
 
     const aim = bossAim(b);
-    if (Math.abs(aim.dx) > 0.05) b.face = aim.dx < 0 ? -1 : 1;
+    if (!(b.busy > 0.08 || b.dashT > 0) && Math.abs(aim.dx) > 0.05) b.face = aim.dx < 0 ? -1 : 1;
 
     if (b.bossId === 'bell_widow') updateBellWidow(b, dt, aim);
     else if (b.bossId === 'ink_crane') updateInkCrane(b, dt, aim);
@@ -1968,9 +1992,9 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const P2 = b.phase === 1;
     const seq = P2 ? ['swing', 'charge', 'toll', 'toss', 'swing', 'charge', 'toll'] : ['swing', 'toll', 'toss', 'swing', 'toss'];
     let pick = seq[b.cycle % seq.length];
-    // If the keeper is right on top, swing; if very far, toss.
-    if (aim.d < 70) pick = 'swing';
-    else if (aim.d > 230 && pick === 'charge') pick = 'toss';
+    // Keep the full move cycle at every range (no melee one-move lock);
+    // only swap a far charge into a toss so she can still reach.
+    if (aim.d > 230 && pick === 'charge') pick = 'toss';
     b.cycle++;
     const speedUp = P2 ? 0.86 : 1;
     const tint = P2 ? PAL.verm4 : PAL.amber3;
@@ -2667,7 +2691,12 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       }
       if (t.t >= t.dur) {
         t.dead = true; removeFrom(game.telegraphs, t);
-        if (!t.fired) { t.fired = true; if (t.onFire) t.onFire(); }
+        if (!t.fired) {
+          t.fired = true;
+          const s = t.src;
+          const cancelled = s && (s.dead || s.staggerT > 0 || s.state === 'stagger');
+          if (t.onFire && !cancelled) t.onFire();
+        }
       }
     }
   }
@@ -2808,7 +2837,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
         if (tryCastBuffered(p, false)) break;
         if (p.buf.cast > 0 && p.castCd <= 0) { consume(p, 'cast'); if (basicCast(p)) break; }
-        if (p.buf.heavy > 0) {
+        if (p.buf.heavy > 0 || game.input.down('heavy')) {
           consume(p, 'heavy');
           let dx = p.moving ? ax : p.face, dy = p.moving ? ay : 0;
           const aa = autoAim(p, 195); if (aa) { dx = aa[0]; dy = aa[1]; }
@@ -2847,7 +2876,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           else { p.vx = 0; p.vy = 0; }
           if (p.dashBuf) {
             const b = p.dashBuf; p.dashBuf = null;
-            const aa = autoAim(p, 180);
+            const aa = nearestTargetAny(p, 240);
             const ddx = aa ? aa[0] : p.dashDirX, ddy = aa ? aa[1] : p.dashDirY;
             startAttack(p, DASH_ATK, ddx, ddy);
             consume(p, 'light'); consume(p, 'heavy');
@@ -2863,7 +2892,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         a.t += dt;
         // Hold heavy through the wind-up to upgrade the slam into a full
         // cleave (checked before heavy's active frame, so it never double-hits).
-        if (def.name === 'heavy' && a.t >= CLEAVE_HOLD && game.input.down('heavy')) {
+        if (def.name === 'heavy' && a.t >= CLEAVE_HOLD && a.t < def.active[0] && game.input.down('heavy')) {
           const aa = autoAim(p, 200);
           const dx = aa ? aa[0] : p.aimX, dy = aa ? aa[1] : p.aimY;
           const carried = Math.min(0.11, a.t + 0.02);
@@ -2922,11 +2951,19 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           if (p.buf.flip > 0 && p.flipCd <= 0) { consume(p, 'flip'); if (startFlip(p)) break; }
           if (p.buf.parry > 0 && p.parryCd <= 0) { consume(p, 'parry'); if (startParry(p)) break; }
           if (p.buf.dash > 0 && p.dashCharges > 0) { consume(p, 'dash'); if (startDash(p, ax || p.aimX, ay || p.aimY)) break; }
-          // Each chain link re-aims at the nearest foe in reach.
-          const aimLink = () => { const aa = autoAim(p, 200); return aa ? aa : [p.aimX, p.aimY]; };
-          if (p.buf.heavy > 0) {
+          // Each chain link re-aims from current movement intent, else the
+          // nearest foe in any direction (never a stale cone-locked aim).
+          const aimLink = () => {
+            if (p.moving) {
+              const ml = Math.hypot(ax, ay) || 1;
+              return [ax / ml, ay / ml];
+            }
+            const aa = nearestTargetAny(p, 240);
+            return aa ? aa : [p.aimX, p.aimY];
+          };
+          if (p.buf.heavy > 0 && (def.name === 'light1' || def.name === 'light2')) {
             consume(p, 'heavy');
-            if (def.name === 'light1' || def.name === 'light2') { const [lx, ly] = aimLink(); startAttack(p, HEAVY, lx, ly); break; }
+            const [lx, ly] = aimLink(); startAttack(p, HEAVY, lx, ly); break;
           }
           if (p.buf.light > 0 && def.name !== 'dashatk' && def.name !== 'cleave') {
             if (def.name === 'light1') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, LIGHT[1], lx, ly); break; }
@@ -3467,12 +3504,25 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     game.frame = game.frame || 0;
     game.stageTime += dt;
     if (game.stageIntro > 0) game.stageIntro = Math.max(0, game.stageIntro - step);
-    // First-run tutorial is a safe lesson: enemies and waves wait until the
-    // prompts finish (and completion is never marked while dead).
+    // First-run tutorial is player-paced: each prompt advances on its action,
+    // Enter (skip), or a 6 s safety timeout; enemies/waves wait until done.
     const tutorialLock = game.stageIndex === 0 && game.tutorialT > 0;
     if (game.tutorialT > 0 && game.stageIntro <= 0 && game.player && !game.player.dead) {
-      game.tutorialT -= dt;
-      if (game.tutorialT <= 0) { game.tutorialT = 0; game.tutorialDone = true; game.progress.tutorialDone = true; saveProgress(); }
+      game.tutorialT = Math.max(0, game.tutorialT - dt);
+      const pl = game.player;
+      const stp = game.tutorialStep || 0;
+      const didAction = stp === 0 ? Boolean(pl.moving)
+        : stp === 1 ? (pl.state === 'attack' || pl.state === 'charge')
+        : (pl.state === 'cast' || pl.state === 'flip' || pl.state === 'parry' || pl.state === 'dash');
+      const skip = game.input.tap('confirm');
+      if (game.tutorialT <= 0 || skip || didAction) {
+        if (skip) game.input.consume('confirm');
+        if (stp < 2) { game.tutorialStep = stp + 1; game.tutorialT = TUTORIAL_STEP_TIME; }
+        else {
+          game.tutorialT = 0; game.tutorialDone = true; game.progress.tutorialDone = true;
+          game.stageIntro = 0; saveProgress();
+        }
+      }
     }
 
     game.shake *= Math.exp(-8 * step);

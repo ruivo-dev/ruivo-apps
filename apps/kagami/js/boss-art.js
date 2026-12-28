@@ -491,11 +491,11 @@ function generatedBossSet(group) {
       base,
       fx(base, { angle: -0.015, dy: -1, sx: 1.01, sy: 0.99 }),
       fx(base, { angle: -0.03, dy: -2, sx: 1.02, sy: 0.98 }),
-      fx(strike, { angle: -0.04, sx: 0.95, sy: 1.04 }),
-      fx(strike, { angle: -0.06, sx: 0.97, sy: 1.055, dy: -1 }),
-      fx(strike, { angle: -0.075, sx: 0.99, sy: 1.05, dy: -2 }),
-      // final wind-up drawing is an opaque smear of the incoming slam
-      fx(slamBase, { angle: 0.11, dx: 3, dy: 1, sx: 1.12, sy: 0.93, skew: -0.14 }),
+      fx(base, { angle: -0.055, sx: 0.94, sy: 1.05 }),
+      fx(base, { angle: -0.075, sx: 0.95, sy: 1.065, dy: -1 }),
+      fx(base, { angle: -0.055, sx: 0.98, sy: 1.045, dy: -2 }),
+      // final wind-up drawing is an opaque smear right before the strike
+      fx(base, { angle: 0.11, dx: 3, dy: 1, sx: 1.12, sy: 0.93, skew: -0.14 }),
     ];
     const strikeFrames = [
       slamBase,

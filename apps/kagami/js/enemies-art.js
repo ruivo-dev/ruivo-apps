@@ -892,15 +892,17 @@ function generatedYokai(kind) {
     fx(idle, { angle: -0.012, dy: -1 }),
     fx(idle, { angle: -0.005, sx: 0.995, sy: 1.005 }),
   ];
+  // Wind-up coils the idle silhouette; the strike drawing only appears at
+  // contact instead of popping in mid-wind-up.
   const windup = [
     idle,
     fx(idle, { angle: -0.02, sx: 1.015, sy: 0.985 }),
-    fx(idle, { angle: -0.03, sx: 1.035, sy: 0.965, dy: -1 }),
-    fx(strike, { angle: -0.06, sx: 0.94, sy: 1.05 }),
-    fx(strike, { angle: -0.085, sx: 0.96, sy: 1.06, dy: -1 }),
-    fx(strike, { angle: -0.05, sx: 0.99, sy: 1.03, dy: -1 }),
+    fx(idle, { angle: -0.03, sx: 1.03, sy: 0.97, dy: -1 }),
+    fx(idle, { angle: -0.08, sx: 0.94, sy: 1.05 }),
+    fx(idle, { angle: -0.11, sx: 0.95, sy: 1.07, dy: -1 }),
+    fx(idle, { angle: -0.06, sx: 0.98, sy: 1.04, dy: -1 }),
     // final wind-up drawing is an opaque smear right before the strike lands
-    fx(strike, { angle: 0.09, dx: 2, sx: 1.12, sy: 0.93, skew: -0.14 }),
+    fx(idle, { angle: 0.09, dx: 2, sx: 1.12, sy: 0.93, skew: -0.14 }),
   ];
   const strikeFrames = [
     strike,

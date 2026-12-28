@@ -982,7 +982,8 @@ function buildGeneratedHeroSet(mode) {
   ];
   // Generated attacks carry one opaque smear drawing right before contact.
   // Frame layout: [anticipation | SMEAR | contact(active) | carry-through | settle]
-  // 7-frame light 1: base -> coil -> SMEAR -> contact -> 2 follow -> settle.
+  // Horizontal strips use the horizontal drawings; vertical strips stay on
+  // rising/slam poses and end on follow-through drawings (never snap to base).
   const atk1 = [
     fx(base, { angle: -0.015 }),
     fx(windup, { angle: -0.05, sx: 0.98, sy: 1.02, dy: -1 }),
@@ -992,18 +993,15 @@ function buildGeneratedHeroSet(mode) {
     fx(followSweep, { angle: 0.06, dx: 1, dy: 2, sx: 0.98, sy: 0.98 }),
     fx(followSweep, { angle: 0.12, dx: 1, dy: 2, sx: 0.94, sy: 0.96 }),
   ];
-  // 7-frame light 2: gather -> coil -> SMEAR -> rising contact -> follow -> 2 settle.
   const atk2 = [
     fx(base, { angle: -0.02 }),
     fx(windup, { angle: 0.04, dy: 2, sx: 0.96, sy: 1.04 }),
-    fx(rise, { angle: -0.04, dy: 1, sx: 0.98, sy: 1.02 }),
-    rise,
-    fx(followSweep, { angle: 0.08, dy: 1 }),
-    fx(followSweep, { angle: 0.12, dx: 1, dy: 2, sx: 0.94, sy: 0.96 }),
-    fx(followSweep, { angle: 0.16, dx: 1, dy: 3, sx: 0.92, sy: 0.95 }),
+    fx(lungeP, { angle: -0.04, dy: 1, sx: 0.98, sy: 1.02 }),
+    lungeP,
+    followLunge,
+    fx(followLunge, { angle: 0.06, dx: 1, dy: 1, sx: 0.98, sy: 0.98 }),
+    fx(followLunge, { angle: 0.11, dx: 1, dy: 2, sx: 0.94, sy: 0.96 }),
   ];
-  // 9-frame light 3 finisher: base -> 2 coil poses -> SMEAR -> 2 active sweep
-  // frames -> 4 follow-through / settle frames.
   const atk3 = [
     fx(base, { angle: -0.03 }),
     fx(windup, { angle: -0.05, dy: -1, sx: 1.02, sy: 0.98 }),
@@ -1015,22 +1013,18 @@ function buildGeneratedHeroSet(mode) {
     fx(followSweep, { angle: 0.16, dx: 1, dy: 3, sx: 0.92, sy: 0.95 }),
     fx(followSweep, { angle: 0.2, dy: 3, sx: 0.9, sy: 0.95 }),
   ];
-  // 10-frame heavy: base -> 2 overhead coil poses -> SMEAR -> slam contact
-  // (2 active frames) -> 2 recoil frames -> 2 settle frames.
   const heavy = [
     base,
     fx(windup, { angle: -0.03 }),
     fx(windup, { angle: -0.08, dy: -1, sx: 1.02, sy: 0.98 }),
-    fx(slamP, { angle: -0.03, dy: -1, sx: 1.03, sy: 0.97 }),
-    slamP,
-    fx(slamP, { angle: 0.04, dx: 1, dy: 1, sx: 1.02, sy: 0.98 }),
-    followSlam,
-    fx(followSlam, { angle: 0.03, dy: -1, sx: 0.99, sy: 1.01 }),
-    fx(followSlam, { angle: 0.06, dx: 1, sx: 0.96, sy: 0.99 }),
-    fx(followSlam, { angle: 0.09, dx: 2, dy: 1, sx: 0.94, sy: 0.98 }),
+    fx(sweepP, { angle: -0.04, dy: -1, sx: 1.03, sy: 0.97 }),
+    sweepP,
+    fx(sweepP, { angle: 0.05, dx: 1, dy: 1, sx: 1.02, sy: 0.98 }),
+    followSweep,
+    fx(followSweep, { angle: 0.03, dy: 1, sx: 0.99, sy: 1.01 }),
+    fx(followSweep, { angle: 0.07, dx: 1, dy: 2, sx: 0.96, sy: 0.99 }),
+    fx(followSweep, { angle: 0.11, dx: 2, dy: 2, sx: 0.94, sy: 0.98 }),
   ];
-  // 11-frame cleave: 2 coil poses -> SMEAR -> 2 active spin frames -> 6
-  // follow-through frames that carry the spin around and settle low.
   const cleave = [
     fx(windup, { angle: -0.02 }),
     fx(windup, { angle: 0.04, sx: 0.97, sy: 1.03 }),
@@ -1044,7 +1038,6 @@ function buildGeneratedHeroSet(mode) {
     fx(followSweep, { angle: 0.1, dx: 1, dy: 2, sx: 0.95, sy: 0.97 }),
     fx(followSweep, { angle: 0.14, dx: 1, dy: 3, sx: 0.93, sy: 0.96 }),
   ];
-  // 6-frame dash attack: dash pose -> SMEAR -> contact -> carry -> 2 settle.
   const dashatk = [
     fx(dashP, { angle: -0.02, sx: 1.02, sy: 0.98 }),
     fx(lungeP, { angle: -0.03, dx: 2, dy: -1, sx: 1.02, sy: 0.98 }),
@@ -1053,47 +1046,50 @@ function buildGeneratedHeroSet(mode) {
     fx(followLunge, { angle: 0.04, dx: -1, dy: 1, sx: 0.97, sy: 0.99 }),
     fx(followLunge, { angle: 0.08, dy: 2, sx: 0.95, sy: 0.98 }),
   ];
-  // Directional variants: the cutouts are side-view, so vertical attacks use
-  // the rising (up) and slam (down) drawings instead of a sideways slash.
   const atk1U = [
     fx(base, { angle: -0.015 }), fx(windup, { angle: -0.05, sx: 0.98, sy: 1.02, dy: -1 }),
     fx(windup, { angle: -0.02, dy: -2, sx: 1.02, sy: 0.98 }), rise,
-    fx(followSweep, { angle: -0.04, dy: -1 }), fx(followSweep, { angle: 0.03, dy: 1, sx: 0.98, sy: 0.98 }), fx(base, { angle: 0.02 }),
+    fx(followSweep, { angle: -0.04, dy: -1 }), fx(followSweep, { angle: 0.03, dy: 1, sx: 0.98, sy: 0.98 }), fx(followSweep, { angle: 0.06, dx: 1, dy: 1, sx: 0.95, sy: 0.97 }),
   ];
   const atk1D = [
     fx(base, { angle: -0.015 }), fx(windup, { angle: -0.05, sx: 0.98, sy: 1.02, dy: -1 }),
     fx(slamP, { angle: -0.03, dy: -1, sx: 1.03, sy: 0.97 }), slamP,
-    fx(followSlam, { angle: 0.03, dy: 1 }), fx(followSlam, { angle: 0.06, dx: 1, sx: 0.97, sy: 0.99 }), fx(base, { angle: 0.03 }),
+    fx(followSlam, { angle: 0.03, dy: 1 }), fx(followSlam, { angle: 0.06, dx: 1, sx: 0.97, sy: 0.99 }), fx(followSlam, { angle: 0.09, dy: 2, sx: 0.94, sy: 0.97 }),
   ];
   const atk2U = [
     fx(base, { angle: -0.02 }), fx(windup, { angle: 0.04, dy: 2, sx: 0.96, sy: 1.04 }),
     fx(rise, { angle: -0.04, dy: 1, sx: 0.98, sy: 1.02 }), rise,
-    fx(followSweep, { angle: -0.04, dy: -1 }), fx(base, { angle: -0.02, dy: -1 }), base,
+    fx(followSweep, { angle: -0.04, dy: -1 }), fx(followSweep, { angle: 0.03, dy: 1, sx: 0.98, sy: 0.98 }), fx(followSweep, { angle: 0.07, dx: 1, dy: 1, sx: 0.95, sy: 0.97 }),
   ];
   const atk2D = [
     fx(base, { angle: -0.02 }), fx(windup, { angle: -0.04, dy: -1 }),
     fx(slamP, { angle: -0.03, dy: -1 }), slamP,
-    fx(followSlam, { angle: 0.03, dy: 1 }), fx(base, { angle: 0.02, dy: 1 }), base,
+    fx(followSlam, { angle: 0.03, dy: 1 }), fx(followSlam, { angle: 0.06, dx: 1, sx: 0.97, sy: 0.99 }), fx(followSlam, { angle: 0.09, dy: 2, sx: 0.94, sy: 0.97 }),
   ];
   const atk3U = [
     fx(base, { angle: -0.03 }), fx(windup, { angle: -0.05, dy: -1, sx: 1.02, sy: 0.98 }),
     fx(windup, { angle: -0.02, dy: -2, sx: 1.04, sy: 0.96 }), rise,
     fx(followSweep, { angle: -0.04, dy: -1 }), fx(followSweep, { angle: 0.04, dy: 1, sx: 0.98, sy: 0.98 }),
-    fx(followCleave, { angle: 0.02, dy: 1 }), fx(base, { angle: 0.02 }), base,
+    fx(followCleave, { angle: 0.02, dy: 1 }), fx(followCleave, { angle: 0.05, dy: 2, sx: 0.96, sy: 0.97 }), fx(followSweep, { angle: 0.08, dy: 2, sx: 0.93, sy: 0.96 }),
   ];
   const atk3D = [
     fx(base, { angle: -0.03 }), fx(windup, { angle: -0.05, dy: -1, sx: 1.02, sy: 0.98 }),
     fx(slamP, { angle: -0.04, dy: -2, sx: 1.04, sy: 0.96 }), slamP,
     fx(followSlam, { angle: 0.03, dy: 1 }), fx(followSlam, { angle: 0.08, dx: 1, dy: 2, sx: 0.98, sy: 0.98 }),
-    fx(followCleave, { angle: 0.02, dy: 1 }), fx(base, { angle: 0.02 }), base,
+    fx(followCleave, { angle: 0.02, dy: 1 }), fx(followSlam, { angle: 0.08, dy: 2, sx: 0.96, sy: 0.97 }), fx(followSlam, { angle: 0.11, dy: 2, sx: 0.93, sy: 0.96 }),
   ];
   const heavyU = [
     base, fx(windup, { angle: -0.03 }), fx(windup, { angle: -0.08, dy: -1, sx: 1.02, sy: 0.98 }),
     fx(rise, { angle: -0.05, dy: 1, sx: 1.03, sy: 0.97 }), rise,
     fx(rise, { angle: 0.04, dx: 1, dy: 1, sx: 1.02, sy: 0.98 }),
-    followSweep, fx(followSweep, { angle: 0.04, dy: 1 }), fx(followSweep, { angle: 0.08, dx: 1, sx: 0.96, sy: 0.99 }), fx(base, { angle: 0.03 }),
+    followSweep, fx(followSweep, { angle: 0.04, dy: 1 }), fx(followSweep, { angle: 0.08, dx: 1, sx: 0.96, sy: 0.99 }), fx(followSweep, { angle: 0.12, dy: 1, sx: 0.93, sy: 0.97 }),
   ];
-  const heavyD = heavy;
+  const heavyD = [
+    base, fx(windup, { angle: -0.03 }), fx(windup, { angle: -0.08, dy: -1, sx: 1.02, sy: 0.98 }),
+    fx(slamP, { angle: -0.04, dy: -1, sx: 1.03, sy: 0.97 }), slamP,
+    fx(slamP, { angle: 0.04, dx: 1, dy: 1, sx: 1.02, sy: 0.98 }),
+    followSlam, fx(followSlam, { angle: 0.03, dy: 1, sx: 0.99, sy: 1.01 }), fx(followSlam, { angle: 0.07, dx: 1, dy: 2, sx: 0.96, sy: 0.99 }), fx(followSlam, { angle: 0.11, dx: 2, dy: 2, sx: 0.94, sy: 0.98 }),
+  ];
   const cleaveU = [
     fx(windup, { angle: -0.02 }), fx(windup, { angle: 0.04, sx: 0.97, sy: 1.03 }),
     fx(rise, { angle: -0.05, dy: 1, sx: 1.02, sy: 0.98 }), fx(rise, { angle: -0.03 }),
@@ -1111,32 +1107,32 @@ function buildGeneratedHeroSet(mode) {
   ];
   const dashatkU = [
     fx(dashP, { angle: -0.02, sx: 1.02, sy: 0.98 }), fx(rise, { angle: -0.03, dy: 1, sx: 1.02, sy: 0.98 }),
-    rise, followSweep, fx(followSweep, { angle: 0.04, dx: -1, dy: 1, sx: 0.97, sy: 0.99 }), fx(base, { angle: 0.02 }),
+    rise, followSweep, fx(followSweep, { angle: 0.04, dx: -1, dy: 1, sx: 0.97, sy: 0.99 }), fx(followSweep, { angle: 0.08, dy: 1, sx: 0.94, sy: 0.97 }),
   ];
   const dashatkD = [
     fx(dashP, { angle: -0.02, sx: 1.02, sy: 0.98 }), fx(slamP, { angle: -0.03, dy: 1, sx: 1.02, sy: 0.98 }),
-    slamP, followSlam, fx(followSlam, { angle: 0.04, dx: 1, dy: 1, sx: 0.97, sy: 0.99 }), fx(base, { angle: 0.02 }),
+    slamP, followSlam, fx(followSlam, { angle: 0.04, dx: 1, dy: 1, sx: 0.97, sy: 0.99 }), fx(followSlam, { angle: 0.08, dy: 1, sx: 0.94, sy: 0.97 }),
   ];
   const castAnim = [
     fx(base, { angle: -0.01 }),
-    cast,
-    fx(cast, { angle: -0.015, dy: -1, sx: 1.01 }),
-    fx(cast, { angle: 0, dy: -2, sx: 1.02, sy: 1.015 }),
-    fx(cast, { angle: 0.02, dy: -1 }),
+    fx(cast, { angle: -0.05, dy: -1, sx: 1.02, sy: 0.98 }),
+    fx(cast, { angle: -0.02, dy: -2, sx: 1.03, sy: 1.01 }),
+    fx(cast, { angle: 0.03, dx: 1, dy: -1, sx: 1.01 }),
+    fx(cast, { angle: 0.05, dy: 0, sx: 0.99, sy: 1.01 }),
     base,
   ];
   const parry = [
     guard,
-    fx(guard, { angle: 0.02, dx: 1, dy: -1, sx: 1.015, sy: 1.01 }),
-    fx(guard, { angle: 0.035, dx: 2, dy: -1, sx: 1.03, sy: 1.02 }),
+    fx(guard, { angle: 0.03, dx: 2, dy: -1, sx: 1.02, sy: 1.01 }),
+    fx(guard, { angle: 0.06, dx: 3, dy: -2, sx: 1.04, sy: 1.02 }),
     base,
   ];
   const flip = [
     fx(base, { sx: 1.05, sy: 0.94 }),
-    fx(dashP, { angle: 0.04, sx: 1.03, sy: 0.97 }),
-    fx(rise, { angle: -0.08, dy: -3, sy: 0.97 }),
-    fx(rise, { angle: 0.06, dy: -2, sx: 0.98 }),
-    fx(cast, { sy: 0.97, dy: -1 }),
+    fx(dashP, { angle: -0.12, dy: -2, sx: 1.03, sy: 0.97 }),
+    fx(rise, { angle: -0.22, dy: -4, sx: 0.98, sy: 0.95 }),
+    fx(rise, { angle: 0.18, dy: -4, sx: 0.98, sy: 0.93 }),
+    fx(cast, { angle: 0.06, dy: -1, sy: 0.97 }),
     base,
   ];
   const hurt = [

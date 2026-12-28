@@ -703,6 +703,9 @@ export function loadSettings() {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) Object.assign(base, JSON.parse(raw));
   } catch { /* ignore */ }
+  // The OS reduced-motion preference always composes on top of stored prefs.
+  if (reduce) base.reduced = true;
+  if (base.reduced) base.shake = false;
   return base;
 }
 

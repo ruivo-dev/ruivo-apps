@@ -5,7 +5,8 @@ import {
   W, H, createInput, createLoop, Audio, loadSettings, writeSettings,
 } from './core.js';
 import { createGame } from './game.js';
-import { drawFrame, refreshArtCaches } from './render.js';
+import { drawFrame, refreshArtCaches, buildModel, draftRankEffect, tutorialMessage } from './render.js';
+import { SKILLS, MIRROR_UPGRADES, BOSSES } from './content.js';
 import { resetSprites } from './sprites.js';
 import { registerGeneratedBackground } from './art.js';
 import { registerHeroPose, registerThiefPose } from './hina.js';
@@ -62,7 +63,7 @@ const THIEF_ART = {
   cast: './assets/thief-cast.png',
   dash: './assets/thief-dash.png',
 };
-const ART_VERSION = '77';
+const ART_VERSION = '78';
 
 function loadImage(src) {
   return new Promise((resolve) => {
@@ -131,15 +132,22 @@ function tryApplyLoadedArt() {
   window.__ART_PENDING = false;
   try { resetSprites(); refreshArtCaches(); artApplied = true; window.__ART_APPLIED = true; } catch (e) { /* keep procedural art */ }
 }
+function showArtFallback() {
+  window.__ART_FAILED = true;
+  const el = document.getElementById('art-fallback');
+  if (el) el.classList.add('show');
+}
 if (!params.has('noart')) {
+  const retryBtn = document.getElementById('art-retry');
+  if (retryBtn) retryBtn.addEventListener('click', () => location.reload());
   loadGeneratedArt().then((ok) => {
     if (ok) {
       pendingArtApply = true;
       window.__ART_PENDING = true;
       tryApplyLoadedArt();
-    }
+    } else showArtFallback();
     window.__ART_LOADED = true;
-  }).catch(() => { window.__ART_LOADED = true; });
+  }).catch(() => { showArtFallback(); window.__ART_LOADED = true; });
 }
 
 const canvas = document.getElementById('view');
@@ -152,14 +160,25 @@ const audio = new Audio();
 const settings = loadSettings();
 if (settings.reduced) settings.shake = false;
 audio.enabled = settings.sound !== false;
+const reducedMq = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+const osReduced = () => Boolean(reducedMq && reducedMq.matches);
 
 function onSettingsChange(s) {
   settings.shake = Boolean(s.shake);
   settings.reduced = Boolean(s.reduced);
   settings.sound = Boolean(s.sound);
+  // OS reduced-motion always wins over stored prefs.
+  if (osReduced()) settings.reduced = true;
   if (settings.reduced) settings.shake = false;
   audio.setEnabled(settings.sound);
   writeSettings(settings);
+}
+if (reducedMq) {
+  const onReduceChange = () => {
+    if (osReduced()) { settings.reduced = true; settings.shake = false; writeSettings(settings); }
+  };
+  if (reducedMq.addEventListener) reducedMq.addEventListener('change', onReduceChange);
+  else if (reducedMq.addListener) reducedMq.addListener(onReduceChange);
 }
 
 game = createGame({ input, audio, settings, onSettingsChange });
@@ -179,9 +198,15 @@ function fitCanvas() {
   const sh = document.getElementById('small-hint');
   if (sh) {
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    if (portrait && !coarse) { sh.textContent = 'ROTATE WINDOW TO LANDSCAPE FOR READABLE TEXT'; sh.style.display = 'block'; }
-    else if (portrait) sh.style.display = 'none';
-    else { sh.textContent = 'SMALL WINDOW · RESIZE TO 960×540+ FOR READABLE TEXT'; sh.style.display = (vw < 960 || vh < 540) ? 'block' : 'none'; }
+    if (coarse) {
+      sh.classList.add('coarse');
+      if (portrait) sh.style.display = 'none';
+      else { sh.textContent = 'KEYBOARD REQUIRED · TOUCH CONTROLS NOT AVAILABLE'; sh.style.display = 'block'; }
+    } else {
+      sh.classList.remove('coarse');
+      if (portrait) { sh.textContent = 'ROTATE WINDOW TO LANDSCAPE FOR READABLE TEXT'; sh.style.display = 'block'; }
+      else { sh.textContent = 'SMALL WINDOW · RESIZE TO 960×540+ FOR READABLE TEXT'; sh.style.display = (vw < 960 || vh < 540) ? 'block' : 'none'; }
+    }
   }
 }
 window.addEventListener('resize', fitCanvas);
@@ -193,21 +218,101 @@ input.firstInput(unlock);
 window.addEventListener('pointerdown', unlock);
 
 let lastSr = '';
+function srBuildSummary(g) {
+  const m = buildModel(g);
+  const arts = m.arts.filter((a) => !a.empty).map((a) => `${a.name} level ${a.rank}, cooldown ${a.cd.toFixed(1)} seconds`);
+  const pass = m.passives.map((p) => `${p.name} level ${p.rank}: ${p.desc}`);
+  const parts = [`Weapon ${m.weapon.name}: ${m.weapon.desc}.`];
+  parts.push(arts.length ? `Arts: ${arts.join('; ')}.` : 'No arts equipped.');
+  parts.push(pass.length ? `Passives: ${pass.join('; ')}.` : 'No passives yet.');
+  if (m.mirror.length) parts.push(`Mirror upgrades: ${m.mirror.map((u) => `${u.name} level ${u.rank}`).join(', ')}.`);
+  if (m.hp) parts.push(`HP ${m.hp.hp} of ${m.hp.max}.`);
+  return parts.join(' ');
+}
+
 function updateSrStatus() {
   const el = document.getElementById('sr-status');
   if (!el) return;
   const g = game;
+  document.body.dataset.scene = g.scene + (g.overlay ? '-' + g.overlay : '');
   let txt = '';
-  if (g.scene === 'title') txt = g.overlay === 'mirror' ? 'Mirror of Night upgrade menu' : g.overlay === 'settings' ? 'Settings menu' : `Title menu. ${g.titleItems.map((i) => i.label).join(', ')}.`;
-  else if (g.scene === 'hub') txt = `Mirror Hall hub. ${g.hub && g.hub.near ? g.hub.near.label + ' station. Press Enter.' : 'Walk to the Descent gate.'}`;
-  else if (g.scene === 'dialogue' && g.dialogue) txt = `${g.dialogue.lines[g.dialogue.i].who}: ${g.dialogue.lines[g.dialogue.i].text}`;
-  else if (g.scene === 'draft' && g.draft) txt = `Boon draft. ${g.draft.choices.map((c) => c.id).join(', ')}. Press 1, 2 or 3.`;
-  else if (g.scene === 'ending') txt = 'Ending: The Moon Remembers. Press Enter to return to the Mirror Hall.';
-  else if (g.overlay === 'pause') txt = `Paused. ${g.progress.skills.map((id) => id).join(', ') || 'No arts'}.`;
-  else if (g.overlay === 'dead') txt = 'You died. Press Enter to return to the Mirror Hall.';
-  else if (g.overlay === 'map') txt = 'Route map overlay. Press M or Escape to close.';
-  else if (g.overlay === 'mirror') txt = 'Mirror of Night upgrade menu.';
-  else if (g.scene === 'play') txt = `Stage ${g.stageIndex + 1} of 6. ${g.region ? g.region.name : ''}. Enemies: ${g.enemies.filter((e) => !e.dead).length}. HP ${g.player ? g.player.hp : 0} of ${g.player ? g.player.maxHp : 0}.`;
+  if (g.overlay === 'confirm') {
+    const c = g.confirm || { title: 'Confirm', cursor: 0 };
+    const choice = (c.cursor || 0) === 1 ? 'Yes, abandon run' : 'No, keep run';
+    txt = `Confirm: ${c.title}. ${c.sub ? c.sub + '. ' : ''}Selected: ${choice}. Left and Right change, Enter confirm, Escape cancel.`;
+  } else if (g.overlay === 'settings') {
+    const rows = [
+      ['Screen Shake', g.settings.shake ? 'on' : 'off'],
+      ['Reduced Motion', g.settings.reduced ? 'on' : 'off'],
+      ['Sound', g.settings.sound ? 'on' : 'off'],
+      ['Back', ''],
+    ];
+    const sel = rows[g.overlayCursor || 0] || rows[0];
+    txt = `Settings. Selected: ${sel[0]}${sel[1] ? ', ' + sel[1] : ''}. Screen Shake ${rows[0][1]}, Reduced Motion ${rows[1][1]}, Sound ${rows[2][1]}. Up and Down select, Enter toggle, Escape back.`;
+  } else if (g.overlay === 'mirror') {
+    const meta = (g.progress && g.progress.meta) || {};
+    const u = MIRROR_UPGRADES[g.overlayCursor || 0] || MIRROR_UPGRADES[0];
+    const rank = Number(meta[u.id] || 0);
+    const maxed = rank >= u.max;
+    const price = maxed ? 'maxed' : `costs ${u.costs[rank]} Moon`;
+    txt = `Mirror of Night. ${meta.moon || 0} Moon shards. Selected: ${u.name}, level ${rank} of ${u.max}, ${u.desc}, ${price}. Up and Down select, Enter buy, Escape back.`;
+  } else if (g.overlay === 'pause') {
+    const items = ['Resume', 'Restart fight', 'Settings', 'Quit to title'];
+    txt = `Paused. Selected: ${items[g.overlayCursor || 0] || items[0]}. Up and Down select, Enter confirm, Escape resume. ${srBuildSummary(g)}`;
+  } else if (g.overlay === 'map') {
+    const region = g.region || { act: '', name: '' };
+    const boss = g.boss && !g.boss.dead && BOSSES[g.boss.bossId];
+    txt = `Route map. ${region.act} ${region.name}. Stage ${g.stageIndex + 1} of 6${boss ? ', boss ' + boss.name : ''}. Press M or Escape to close.`;
+  } else if (g.overlay === 'dead') {
+    const tot = (g.progress && g.progress.meta && g.progress.meta.moon) || 0;
+    const depth = Math.max(1, g.lastDepth || (g.progress.stage || 0) + 1);
+    txt = `You died. Moon banked plus ${g.lastMoon || 0}. Moon held ${tot}. Depth ${depth} of 6. Enter returns to the hall. Escape goes to the title.`;
+  } else if (g.scene === 'title') {
+    const items = g.titleItems || [];
+    const sel = items[g.titleCursor || 0] || { label: '' };
+    txt = `Title menu. Selected: ${sel.label}${sel.sub ? ', ' + sel.sub : ''}. Options: ${items.map((i) => i.label).join(', ')}. Up and Down move, Enter select.`;
+  } else if (g.scene === 'hub') {
+    if (g.hub && g.hub.msg) txt = `${g.hub.msg.who}: ${g.hub.msg.text}. Press Enter to close.`;
+    else if (g.hub && g.hub.near) txt = `Mirror Hall. ${g.hub.near.label} station selected. Press Enter to interact.`;
+    else txt = 'Mirror Hall. Walk to a station. Stations: Mirror, Arsenal, Kiku, Descent gate.';
+  } else if (g.scene === 'dialogue' && g.dialogue) {
+    const line = g.dialogue.lines[g.dialogue.i] || { who: '', text: '' };
+    txt = `${line.who}: ${line.text} Dialogue line ${g.dialogue.i + 1} of ${g.dialogue.lines.length}. Enter next, Escape finish.`;
+  } else if (g.scene === 'draft' && g.draft) {
+    const d = g.draft;
+    const sel = d.choices[d.cursor || 0] || d.choices[0];
+    const s = SKILLS[sel.id];
+    const cur = (g.progress.lv && g.progress.lv[sel.id]) || 0;
+    const nextLv = cur + 1;
+    const cleanDesc = (d) => String(d || '').replace(/\.$/, '');
+    const choicesTxt = d.choices.map((c, i) => {
+      const sk = SKILLS[c.id];
+      const lv = (g.progress.lv && g.progress.lv[c.id]) || 0;
+      return `${i + 1}: ${sk.name}, ${lv ? 'level ' + lv + ' to ' + (lv + 1) : 'new'}, ${cleanDesc(sk.desc)}. ${draftRankEffect(c.id, lv + 1)}`;
+    }).join('. ');
+    txt = `Boon draft. Selected: ${s.name}, ${s.kind}, ${cur ? `level ${cur} to ${nextLv}` : 'new'}. ${cleanDesc(s.desc)}. ${draftRankEffect(sel.id, nextLv)}. Choices: ${choicesTxt}. Left and Right move, Enter or 1 to ${d.choices.length} select.`;
+  } else if (g.scene === 'ending') {
+    const mins = Math.floor(g.time / 60), secs = Math.floor(g.time % 60);
+    const deaths = (g.progress && g.progress.deaths) || 0;
+    const moonTot = (g.progress && g.progress.meta && g.progress.meta.moon) || 0;
+    const clears = (g.progress && g.progress.clears) || 0;
+    txt = `Ending: The Moon Remembers. Time ${mins}:${String(secs).padStart(2, '0')}. Deaths ${deaths}. Moon shards plus ${g.lastMoon || 0}, moon held ${moonTot}. Clears ${clears}. The sky remembers you. Press Enter to return to the Mirror Hall.`;
+  } else if (g.scene === 'play') {
+    if (g.stageIndex === 0 && g.tutorialT > 0 && !g.stageIntro) {
+      txt = `Tutorial. ${tutorialMessage(g)}`;
+    } else if (g.clearPhase === 'gates' && g.gates && g.gates.length) {
+      const gs = g.gates.map((x) => `${x.label}: ${x.sub}`).join('; ');
+      const near = g.gateNear ? `Near ${g.gateNear.label}: ${g.gateNear.sub}. Hold position or press Enter.` : 'Walk into a gate ring to choose.';
+      txt = `Room clear. Choose a gate. ${gs}. ${near}`;
+    } else if (g.boss && !g.boss.dead) {
+      const b = g.boss;
+      const bd = BOSSES[b.bossId] || b.def || { name: 'Guardian' };
+      const pct = Math.max(0, Math.ceil((b.hp / Math.max(1, b.maxHp)) * 10) * 10);
+      txt = `Boss ${bd.name || 'Guardian'}. Phase ${(b.phase || 0) + 1}. HP ${pct} percent.${(b.stunT || 0) > 0 ? ' Guard broken.' : ''}`;
+    } else {
+      txt = `Stage ${g.stageIndex + 1} of 6. ${g.region ? g.region.name : ''}.`;
+    }
+  }
   if (txt !== lastSr) { lastSr = txt; el.textContent = txt; }
 }
 function renderFrame() {

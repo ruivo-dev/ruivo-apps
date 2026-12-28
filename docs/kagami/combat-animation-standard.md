@@ -190,9 +190,10 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 
 - **Rule 19 — input is answered on press.** Heavy swings immediately on tap
   (never a charge stance waiting for key-up); continuing to hold heavy
-  upgrades the same swing into CLEAVE at 0.13 s, checked before heavy's
-  active frame so it never double-hits and never hits on the upgrade tick.
-  Input buffer is 0.26 s.
+  upgrades the same swing into CLEAVE at 0.055 s, checked only while
+  `CLEAVE_HOLD <= atk.t < HEAVY.active[0]` so it never upgrades after active
+  frames and never double-hits. Holding K repeats cleave; a heavy press
+  during heavy recovery is buffered. Input buffer is 0.32 s.
 - **Rule 20 — movement is isotropic and cancel-friendly.** Top-down speed is
   equal on both axes, accel/stop use damp 22, dashes keep momentum into a
   held direction, and any attack can be dash-cancelled after 2 ticks
@@ -436,4 +437,22 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - **Rule 68 — telegraph origin is frozen.** Enemy knockback multiplier is 0
   during windup/strike and lunge direction locks at windup start.
 - QA 114/114; attack sheet `qa-shots/kagami-7.7-attack-sheet.png`.
+
+## 7.8 True Aim pass
+- **Rule 69 — buffered chains re-aim from current intent.** Movement input
+  wins while moving; standing chains target the nearest foe in any direction
+  within 240px (never the stale ±66° cone). Dash-attack exit and chained
+  follow-ups use the same rule.
+- **Rule 70 — attacks own their telegraph.** Enemy telegraphs carry `src`;
+  kill, poise-break and stagger remove them and `onFire` skips dead or
+  staggered sources. Committed wind-up/strike facing is locked.
+- **Rule 71 — holds are visible at 60 Hz.** Every hold-sheet entry is at
+  least one 60Hz tick (0.0167s), sums match frame data, and vertical strips
+  end on follow-through drawings, never upright base.
+- **Rule 72 — one FX layer.** Slash/rise/sweep cutouts carry no baked white
+  arcs; the engine slash crescent/ring is the only attack FX.
+- **Rule 73 — build numbers are truthful.** Pause BUILD uses effective
+  cooldown `base*(1-0.12*(rank-1))`, shows passive meanings, weapon and
+  Mirror ranks, and all owned passives; draft cards show next-rank deltas.
+- QA 127/127; attack sheet `qa-shots/kagami-7.8-attack-sheet.png`.
 

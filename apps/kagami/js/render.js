@@ -7,7 +7,7 @@ import {
 import { getBackground, hasGeneratedBackground, Pen, FLOOR } from './art.js';
 import { getSprites, getDissolve } from './sprites.js';
 import { getVfx } from './vfx-art.js';
-import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo, STYLE_RANKS, MIRROR_UPGRADES } from './content.js';
+import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo, STYLE_RANKS, MIRROR_UPGRADES, WEAPONS } from './content.js';
 
 let SP = null;
 function sprites() { return SP || (SP = getSprites()); }
@@ -466,7 +466,8 @@ function ambients(regionId) {
   return ambSeed[regionId];
 }
 
-function drawAmbient(ctx, regionId, time) {
+function drawAmbient(ctx, regionId, time, still = false) {
+  if (still) return;
   const { list, kind } = ambients(regionId);
   ctx.save();
   ctx.globalAlpha *= 0.55;
@@ -1015,7 +1016,7 @@ function drawEnemy(ctx, e, game, time) {
     pixelRing(ctx, e.x, e.y - 2, rr, rr * 0.55, k > 0.7 && Math.floor(game.clock * 22) % 2 === 0 ? PAL.paper : PAL.amber3, 2, 0.35 + 0.4 * k, 0, 0);
   }
   const flip = (e.face || 1) < 0;
-  const stagOff = e.state === 'stagger' ? Math.round(Math.sin(time * 44 + e.x * 0.1) * 1.6) : 0;
+  const stagOff = e.state === 'stagger' && !(game.settings && game.settings.reduced) ? Math.round(Math.sin(time * 44 + e.x * 0.1) * 1.6) : 0;
   const tint = e.hitFlash > 0 ? frame.warm : (e.slowT > 0 || e.markT > 0) ? frame.jade : null;
   const tintA = e.hitFlash > 0 ? Math.min(0.26, e.hitFlash * 4.5) : Math.max(e.slowT > 0 ? 0.2 : 0, e.markT > 0 ? 0.15 : 0);
   const rc = recoilOf(e);
@@ -1073,12 +1074,13 @@ export const HINA_ATTACK_ANIM = {
 // carry-through / settle holds breathe out. Sums equal each move's dur; the
 // pre holds add up to active[0] and the active holds to active[1] - active[0].
 export const HINA_HOLDS = {
-  light1: [0.022, 0.010, 0.008, 0.055, 0.030, 0.024, 0.011],
-  light2: [0.022, 0.011, 0.012, 0.060, 0.030, 0.024, 0.011],
-  light3: [0.024, 0.018, 0.018, 0.045, 0.045, 0.040, 0.035, 0.020, 0.015],
+  // Every hold is >= one 60 Hz tick so no authored pre-pose is dropped.
+  light1: [0.018, 0.017, 0.017, 0.043, 0.028, 0.020, 0.017],
+  light2: [0.018, 0.017, 0.017, 0.053, 0.026, 0.021, 0.018],
+  light3: [0.024, 0.018, 0.018, 0.045, 0.045, 0.040, 0.032, 0.020, 0.018],
   heavy: [0.020, 0.030, 0.035, 0.025, 0.055, 0.055, 0.045, 0.032, 0.025, 0.018],
-  cleave: [0.035, 0.050, 0.045, 0.050, 0.050, 0.045, 0.040, 0.032, 0.022, 0.016, 0.015],
-  dashatk: [0.012, 0.013, 0.105, 0.045, 0.035, 0.030],
+  cleave: [0.035, 0.050, 0.045, 0.050, 0.050, 0.043, 0.038, 0.030, 0.021, 0.019, 0.019],
+  dashatk: [0.017, 0.017, 0.096, 0.045, 0.035, 0.030],
 };
 
 // Map an attack clock through its hold sheet. Exact boundaries keep the sync
@@ -1210,7 +1212,7 @@ function drawPlayer(ctx, p, game, time) {
   const iFrameBlink = p.inv > 0 && p.state !== 'dash' && p.state !== 'flip' && p.state !== 'hurt' && !game.settings.reduced && Math.floor(time * 30) % 2 === 0;
   const alpha = iFrameBlink ? 0.62 : 1;
   let tint = null, tintA = 0;
-  if (p.hitFlash > 0) { tint = fr.warm; tintA = Math.min(0.58, p.hitFlash * 7); }
+  if (p.hitFlash > 0) { tint = fr.warm; tintA = Math.min(game.settings.reduced ? 0.28 : 0.58, p.hitFlash * 7); }
   else if (p.parrySuccessT > 0) { tint = fr.gold; tintA = 0.32; }
   else if (p.bloomT > 0) { tint = fr.pink; tintA = 0.1; }
   drawSprite(ctx, fr, p.x, p.y, { flip, alpha, tint, tintAlpha: tintA, scale: ACTOR_SCALE.hero });
@@ -1398,7 +1400,7 @@ function drawBoss(ctx, b, game, time) {
     const rcT = recoilOf(b);
     drawSprite(ctx, frame, b.x + (rcT ? rcT.x : 0), b.y, { flip: b.face < 0, alpha: blink ? 0.6 : 1, tint, tintAlpha: tintA, sx: rcT ? rcT.sx : 1, sy: rcT ? rcT.sy : 1, scale: bsc });
     if (b.stance > 0) {
-      const pulse = 0.55 + 0.35 * Math.sin(time * 24);
+      const pulse = (game.settings && game.settings.reduced) ? 0.7 : 0.55 + 0.35 * Math.sin(time * 24);
       pixelRing(ctx, b.x, b.y - 36, 30, 36, PAL.steel4, 2, pulse, 0, 0);
       pixelRing(ctx, b.x, b.y - 36, 38, 44, PAL.petal3, 2, 0.3, 0, 0);
       for (let i = 0; i < 3; i++) {
@@ -1629,16 +1631,14 @@ function drawHud(ctx, game) {
 
   // Clear banner (backed so it never floats over busy cobble)
   if (game.clearPhase === 'gates') {
-    const pulse = 0.82 + 0.18 * Math.sin(game.clock * 4);
+    const pulse = game.settings.reduced ? 0.9 : 0.82 + 0.18 * Math.sin(game.clock * 4);
     inkPlate(ctx, W / 2 - 62, 200, 124, 20, PAL.amber3);
     drawText(ctx, 'CHOOSE A GATE', W / 2, 206, { size: 1, color: PAL.amber4, shadow: PAL.ink0, align: 'center', alpha: pulse });
   }
 
   // First-run onboarding prompts (small, floor-safe plate near bottom center)
   if (game.stageIndex === 0 && game.tutorialT > 0 && !game.stageIntro) {
-    const msg = game.tutorialT > 10 ? 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE'
-      : game.tutorialT > 5 ? 'Q CAST · SPACE DASH · L PARRY GOLD RING'
-      : 'F FORM · M MAP · RED × = DODGE ONLY';
+    const msg = tutorialMessage(game);
     const tw = textWidth(msg, 1) + 20;
     inkPlate(ctx, Math.round(W / 2 - tw / 2), 284, tw, 18, PAL.steel2);
     drawText(ctx, msg, W / 2, 289, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
@@ -1696,7 +1696,7 @@ function drawHud(ctx, game) {
       ctx.fillRect(px, py, 5, 6);
     }
     if (b.state === 'transition') {
-      const a = 0.6 + 0.4 * Math.sin(game.clock * 18);
+      const a = (game.settings && game.settings.reduced) ? 0.8 : 0.6 + 0.4 * Math.sin(game.clock * 18);
       const tn = b.bossId === 'bell_widow' ? 'THE BELL RINGS DEEPER' : b.bossId === 'ink_crane' ? 'INK STORM' : 'THE MIRROR CRACKS';
       drawText(ctx, b.phase === 0 ? tn : 'ENRAGED', W / 2, y + 24, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center', alpha: a });
     }
@@ -1859,13 +1859,14 @@ function drawDraft(ctx, game) {
     // Divider
     ctx.fillStyle = PAL.steel0; ctx.fillRect(cx + 12, cy + 115, cw - 24, 1);
     ctx.fillStyle = s.color; ctx.fillRect(cx + 12, cy + 115, 22, 1);
-    // Description
+    // Description + next-rank effect delta
     const lines = wrapLines(s.desc, cw - 24, 1);
-    let ly = cy + 125;
-    for (const ln of lines.slice(0, 4)) {
+    let ly = cy + 123;
+    for (const ln of lines.slice(0, 3)) {
       drawText(ctx, ln, cx + 12, ly, { size: 1, color: PAL.steel3 });
-      ly += 11;
+      ly += 10;
     }
+    drawText(ctx, draftRankEffect(c.id, next), cx + 12, ly + 1, { size: 1, color: s.color });
     // Status (new / upgrade)
     const slotText = c.active ? `SLOT ${(game.progress.skills.indexOf(c.id) >= 0 ? game.progress.skills.indexOf(c.id) : game.progress.skills.length) + 1}` : '';
     const status = c.active ? (cur === 0 ? 'NEW · ' + slotText : `LEVEL ${cur} → ${next}`) : (cur === 0 ? 'NEW' : `LEVEL ${cur} → ${next}`);
@@ -1904,6 +1905,65 @@ function drawDraft(ctx, game) {
   drawText(ctx, '← → MOVE   ·   ENTER / 1-3 SELECT', W / 2, 318, { size: 1, color: PAL.paper, shadow: PAL.ink0, align: 'center' });
 }
 
+export function effectiveSkillCd(base, rank) {
+  return (Number(base) || 0) * (1 - 0.12 * Math.max(0, (Number(rank) || 1) - 1));
+}
+
+export function draftRankEffect(id, next) {
+  const sk = SKILLS[id];
+  if (!sk) return '';
+  if (sk.kind === 'active') return `LV ${next}: DMG +${25 * (next - 1)}% · CD ${effectiveSkillCd(sk.cd, next).toFixed(1)}s`;
+  switch (id) {
+    case 'twin-fang': return `LV ${next}: WAVE DMG ${10 + 5 * (next - 1)}`;
+    case 'mirror-heart': return `LV ${next}: PARRY HEALS 1 · BLOOM +${22 + 8 * next}`;
+    case 'long-reach': return `LV ${next}: REACH +${22 * next}%`;
+    case 'wind-step': return `LV ${next}: +1 DASH CHARGE · RECHARGE −${12 * next}%`;
+    case 'fox-vigor': return `LV ${next}: +${next} MAX PETAL`;
+    case 'moon-siphon': return `LV ${next}: MOON +${15 * next}% · MOONRISE +${(0.5 * next).toFixed(1)}s`;
+    case 'quick-draw': return `LV ${next}: PARRY +${(0.02 * next).toFixed(2)}s`;
+    case 'cleave-mastery': return `LV ${next}: CLEAVE +${15 * next}%`;
+    case 'thorn-retaliate': return `LV ${next}: BURST ${12 + 6 * next} · R ${70 + 6 * next}`;
+    default: return `LV ${next}`;
+  }
+}
+
+export function tutorialMessage(game) {
+  const step = game.tutorialStep || 0;
+  if (step <= 0) return 'WASD MOVE · ENTER NEXT';
+  if (step === 1) return 'J ATTACK · K HEAVY / HOLD CLEAVE · ENTER NEXT';
+  return 'Q CAST · SPACE DASH · L PARRY · F FORM · M MAP · ENTER NEXT';
+}
+
+// Truthful build model shared by the pause inspector and the screen-reader
+// live region: effective cooldowns, passive meanings, weapon and Mirror ranks.
+export function buildModel(game) {
+  const prog = game.progress || {};
+  const slots = prog.skills || [];
+  const lv = prog.lv || {};
+  const meta = prog.meta || {};
+  const arts = [0, 1, 2].map((i) => {
+    const id = slots[i];
+    if (!id || !SKILLS[id]) return { slot: i + 1, empty: true };
+    const sk = SKILLS[id], rank = lv[id] || 1;
+    return { slot: i + 1, id, name: sk.name, rank, cd: effectiveSkillCd(sk.cd, rank), desc: sk.desc };
+  });
+  const passives = Object.keys(lv)
+    .filter((id) => SKILLS[id] && SKILLS[id].kind === 'passive' && lv[id] > 0)
+    .map((id) => ({ id, name: SKILLS[id].name, rank: lv[id], desc: SKILLS[id].desc, effect: draftRankEffect(id, lv[id]) }));
+  const wid = meta.weapon || 'katana';
+  const w = WEAPONS[wid] || WEAPONS.katana;
+  const mirror = MIRROR_UPGRADES
+    .filter((u) => Number(meta[u.id] || 0) > 0)
+    .map((u) => ({ id: u.id, name: u.name, rank: Number(meta[u.id]), max: u.max, desc: u.desc }));
+  const artsCount = slots.filter((id) => id && SKILLS[id]).length;
+  const hp = game.player ? { hp: game.player.hp, max: game.player.maxHp } : null;
+  return {
+    arts, passives, weapon: { id: wid, name: w.name, desc: w.desc }, mirror, hp,
+    artsCount, passiveCount: passives.length,
+    footer: `ARTS ${artsCount}/3 · PASSIVES ${passives.length}`,
+  };
+}
+
 function drawPause(ctx, game) {
   ctx.fillStyle = 'rgba(7,10,20,0.78)';
   ctx.fillRect(0, 0, W, H);
@@ -1923,50 +1983,66 @@ function drawPause(ctx, game) {
       drawText(ctx, items[i], px + 34, y, { size: 2, color: PAL.steel2 });
     }
   }
+  const hasArts = (game.progress.skills || []).length > 0;
   const lines = [
     'WASD MOVE · J ATTACK',
     'K HEAVY / HOLD CLEAVE',
     'Q CAST · L PARRY · SPACE DASH',
-    'F FORM · 1-3 ARTS · M MAP',
+    hasArts ? 'F FORM · 1-3 ARTS · M MAP' : 'F FORM · M MAP',
     'ENTER SELECT · ESC RESUME',
   ];
   for (let i = 0; i < lines.length; i++) {
     drawText(ctx, lines[i], px + pw / 2, py + ph - 82 + i * 13, { size: 1, color: i === 4 ? PAL.steel2 : PAL.steel3, align: 'center' });
   }
-  // Build inspector (right): actives with slot/level/cooldown + passives.
-  const bx = 292, bw = 318;
+  // BUILD inspector (right): truthful effective cooldowns, passive meanings,
+  // weapon + Mirror context, and every owned passive (never silently clipped).
+  const bx = 292, bw = 318, bottom = py + ph;
   panel(ctx, bx, py, bw, ph, { fill: 'rgba(11,19,34,0.97)', border: PAL.steel2 });
   drawDisplay(ctx, 'BUILD', bx + 14, py + 12, { scale: 2, color: PAL.paper, outline: PAL.ink0 });
+  const model = buildModel(game);
+  drawText(ctx, `WEAPON · ${model.weapon.name}`, bx + bw - 14, py + 17, { size: 1, color: PAL.steel2, align: 'right' });
   ctx.fillStyle = PAL.amber2; ctx.fillRect(bx + 14, py + 34, bw - 28, 1);
-  let y = py + 42;
-  const slots = game.progress.skills || [];
-  const lv = game.progress.lv || {};
-  drawText(ctx, 'ARTS', bx + 14, y, { size: 1, color: PAL.amber3 }); y += 14;
-  for (let i = 0; i < 3; i++) {
-    const id = slots[i];
-    if (!id || !SKILLS[id]) {
-      drawText(ctx, `${i + 1}. — EMPTY —`, bx + 18, y, { size: 1, color: PAL.steel1 });
-      y += 13;
-      continue;
+  let y = py + 40;
+  // Mirror meta upgrades (if any) wrap compactly under the header.
+  const mirrorTxt = model.mirror.length
+    ? 'MIRROR · ' + model.mirror.map((u) => `${u.name} ${u.rank}`).join(' · ')
+    : 'MIRROR · NONE';
+  const ml = wrapLines(mirrorTxt, bw - 28, 1).slice(0, 2);
+  for (const ln of ml) { drawText(ctx, ln, bx + 14, y, { size: 1, color: PAL.steel1 }); y += 10; }
+  y += 2;
+  drawText(ctx, 'ARTS · +25% DMG/LV · −12% CD/LV', bx + 14, y, { size: 1, color: PAL.amber3 }); y += 11;
+  const artDescLines = model.passiveCount > 4 ? 1 : 2;
+  for (const a of model.arts) {
+    if (a.empty) { drawText(ctx, `${a.slot}. — EMPTY —`, bx + 18, y, { size: 1, color: PAL.steel1 }); y += 11; continue; }
+    const cdTxt = a.cd >= 10 ? a.cd.toFixed(0) : a.cd.toFixed(1).replace(/\.0$/, '');
+    drawText(ctx, `${a.slot}. ${a.name.toUpperCase()}  LV${a.rank}  ${cdTxt}s`, bx + 18, y, { size: 1, color: PAL.paper }); y += 10;
+    for (const ln of wrapLines(a.desc, bw - 46, 1).slice(0, artDescLines)) { drawText(ctx, ln, bx + 26, y, { size: 1, color: PAL.steel2 }); y += 9; }
+    y += 3;
+  }
+  drawText(ctx, 'PASSIVES', bx + 14, y, { size: 1, color: PAL.amber3 }); y += 11;
+  if (!model.passives.length) { drawText(ctx, '— NONE YET —', bx + 18, y, { size: 1, color: PAL.steel1 }); y += 11; }
+  else {
+    const cols = model.passives.length >= 3 ? 2 : 1;
+    const colW = cols === 2 ? (bw - 28 - 10) / 2 : bw - 30;
+    const descLines = model.passives.length > 6 ? 1 : 2;
+    for (let i = 0; i < model.passives.length; i++) {
+      const col = cols === 2 ? (i < Math.ceil(model.passives.length / 2) ? 0 : 1) : 0;
+      const row = cols === 2 && col === 1 ? i - Math.ceil(model.passives.length / 2) : i;
+      const cx = bx + 14 + col * (colW + 10);
+      const cy = y + row * (cols === 2 ? (10 + descLines * 9 + 2) : (10 + descLines * 9 + 3));
+      const ps = model.passives[i];
+      drawText(ctx, `${ps.name.toUpperCase()} LV${ps.rank}`, cx + 4, cy, { size: 1, color: PAL.steel3 });
+      let py2 = cy + 10;
+      for (const ln of wrapLines(ps.desc, colW - 4, 1).slice(0, descLines)) { drawText(ctx, ln, cx + 4, py2, { size: 1, color: PAL.steel2 }); py2 += 9; }
+      if (cols === 1) y = py2 + 1;
     }
-    const sk = SKILLS[id], rank = lv[id] || 1;
-    drawText(ctx, `${i + 1}. ${sk.name.toUpperCase()}  LV${rank}  ${sk.cd || 0}s`, bx + 18, y, { size: 1, color: PAL.paper });
-    y += 12;
-    const dl = wrapLines(sk.desc, bw - 44, 1).slice(0, 2);
-    for (const ln of dl) { drawText(ctx, ln, bx + 26, y, { size: 1, color: PAL.steel2 }); y += 11; }
-    y += 4;
+    if (cols === 2) {
+      const rows = Math.ceil(model.passives.length / 2);
+      y = y + rows * (10 + descLines * 9 + 2);
+    }
   }
-  // passives (all learned passives, compact)
-  drawText(ctx, 'PASSIVES', bx + 14, y, { size: 1, color: PAL.amber3 }); y += 14;
-  const passives = Object.keys(lv).filter((id) => SKILLS[id] && SKILLS[id].kind === 'passive' && lv[id] > 0);
-  if (!passives.length) drawText(ctx, '— NONE YET —', bx + 18, y, { size: 1, color: PAL.steel1 });
-  for (const id of passives.slice(0, 8)) {
-    const sk = SKILLS[id];
-    drawText(ctx, `${sk.name.toUpperCase()}  LV${lv[id]}`, bx + 18, y, { size: 1, color: PAL.steel3 });
-    y += 11;
-  }
-  if (y < py + ph - 28) {
-    drawText(ctx, 'PASSIVES STACK ALL RUN · 3 ARTS EQUIPPED', bx + bw / 2, py + ph - 16, { size: 1, color: PAL.steel1, align: 'center' });
+  if (y < bottom - 22) {
+    drawText(ctx, `PASSIVES STACK ALL RUN · ${model.footer}`, bx + bw / 2, bottom - 14, { size: 1, color: PAL.steel1, align: 'center' });
   }
 }
 
@@ -2100,7 +2176,7 @@ function drawDead(ctx, game) {
     drawText(ctx, boxes[i][0], bx + bw / 2, by + 6, { size: 1, color: PAL.steel2, align: 'center' });
     drawText(ctx, boxes[i][1], bx + bw / 2, by + 18, { size: 2, color: boxes[i][2], align: 'center' });
   }
-  const a = 0.88 + 0.12 * Math.sin(game.clock * 5);
+  const a = (game.settings && game.settings.reduced) ? 0.94 : 0.88 + 0.12 * Math.sin(game.clock * 5);
   ctx.fillStyle = 'rgba(42,64,96,0.82)'; ctx.fillRect(W / 2 - 138, py + 132, 276, 28);
   ctx.fillStyle = PAL.amber3; ctx.fillRect(W / 2 - 138, py + 132, 276, 1); ctx.fillRect(W / 2 - 138, py + 159, 276, 1);
   drawText(ctx, 'ENTER · RETURN TO HALL', W / 2, py + 142, { size: 2, color: PAL.paper, outline: PAL.ink0, align: 'center', alpha: a });
@@ -2114,8 +2190,9 @@ function drawDead(ctx, game) {
 function drawTitle(ctx, game) {
   ctx.drawImage(getBackground('title'), 0, 0);
   const t = game.clock;
+  const still = Boolean(game.settings && game.settings.reduced);
   // Living light: slow lantern pulse + moon shimmer + drifting mist wisps.
-  const pulse = 0.5 + 0.5 * Math.sin(t * 1.6);
+  const pulse = still ? 0.5 : 0.5 + 0.5 * Math.sin(t * 1.6);
   ctx.save();
   ctx.globalAlpha = 0.10 + 0.08 * pulse;
   fillEllipseCrisp(ctx, 566, 46, 30, 24, '#ffe9a8');
@@ -2124,13 +2201,15 @@ function drawTitle(ctx, game) {
   ctx.globalAlpha = 0.05 + 0.04 * pulse;
   fillEllipseCrisp(ctx, 302, 82, 112, 108, '#ffe9a8');
   ctx.restore();
-  ctx.save();
-  for (let i = 0; i < 3; i++) {
-    const mx = ((t * (6 + i * 3) + i * 240) % (W + 220)) - 110;
-    ctx.globalAlpha = 0.06;
-    fillEllipseCrisp(ctx, mx, 96 + i * 18, 70, 8, '#b4d3e6');
+  if (!still) {
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const mx = ((t * (6 + i * 3) + i * 240) % (W + 220)) - 110;
+      ctx.globalAlpha = 0.06;
+      fillEllipseCrisp(ctx, mx, 96 + i * 18, 70, 8, '#b4d3e6');
+    }
+    ctx.restore();
   }
-  ctx.restore();
   // The keeper on the crossbeam, breathing through her idle strip. Painted
   // key art already carries her, so the baked sprite only stands in on the
   // procedural fallback.
@@ -2140,8 +2219,8 @@ function drawTitle(ctx, game) {
     const frame = idles[Math.floor(t * 5) % idles.length];
     drawSprite(ctx, frame, 240, 314);
   }
-  // Falling petals.
-  for (const p of game.titlePetals) {
+  // Falling petals (skipped under reduced motion).
+  if (!still) for (const p of game.titlePetals) {
     const x = ((p.x + p.vx * t + Math.sin(t * p.sp + p.ph) * 18) % (W + 20) + (W + 20)) % (W + 20) - 10;
     const y = ((p.y + p.vy * t) % (H + 20) + (H + 20)) % (H + 20) - 10;
     ctx.fillStyle = p.col;
@@ -2213,12 +2292,13 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.7  ·  ATTUNED', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.8  ·  TRUE AIM', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
   if (game.overlay === 'confirm') drawConfirm(ctx, game);
 }
+
 
 
 // ---------------------------------------------------------------------------
@@ -2537,6 +2617,7 @@ function drawHub(ctx, game) {
 
 function drawEnding(ctx, game) {
   const t = game.endingT;
+  const still = Boolean(game.settings && game.settings.reduced);
   // Bespoke dawn-after-the-mirror scene: night bands, returning moon disc made
   // of mended glass, mirrored water, and the keeper at rest.
   const sky = ['#080d1c', '#0a1022', '#101a32', '#172744', '#213658', '#2f496f'];
@@ -2548,7 +2629,7 @@ function drawEnding(ctx, game) {
   // Stars
   for (let i = 0; i < 46; i++) {
     const sx = (i * 137 + 29) % W, sy = (i * 53 + 11) % 170;
-    const tw = 0.4 + 0.6 * Math.abs(Math.sin(game.clock * (0.7 + (i % 5) * 0.3) + i));
+    const tw = still ? 0.7 : 0.4 + 0.6 * Math.abs(Math.sin(game.clock * (0.7 + (i % 5) * 0.3) + i));
     ctx.globalAlpha = tw * 0.7; ctx.fillStyle = i % 4 === 0 ? PAL.amber4 : PAL.steel3;
     ctx.fillRect(sx, sy, i % 7 === 0 ? 2 : 1, i % 7 === 0 ? 2 : 1);
   }
@@ -2577,7 +2658,7 @@ function drawEnding(ctx, game) {
   fillEllipseCrisp(ctx, mc.x - 12, mc.y - 10, mc.r - 28, mc.r - 28, PAL.amber4);
   fillEllipseCrisp(ctx, mc.x - 22, mc.y - 16, mc.r - 50, mc.r - 50, PAL.paper);
   // Glass segments / seams (heal over the first seconds)
-  const seamA = Math.max(0, 1 - t / 4.5);
+  const seamA = still ? 0 : Math.max(0, 1 - t / 4.5);
   const seams = [
     [[0, 0], [0.86, -0.28], [0.72, 0.42], [0.2, 0.86]],
     [[0.86, -0.28], [1, 0.1]], [[0.72, 0.42], [0.92, 0.48]], [[0.2, 0.86], [0.46, 1]],
@@ -2596,7 +2677,7 @@ function drawEnding(ctx, game) {
   pixelRing(ctx, mc.x, mc.y, mc.r, mc.r, PAL.amber3, 3, 0.95, 0, 0);
   pixelRing(ctx, mc.x, mc.y, mc.r + 7, mc.r + 7, PAL.steel3, 1, 0.5, 0, 0);
   // Orbiting healed shards / sparkles
-  for (let i = 0; i < 10; i++) {
+  if (!still) for (let i = 0; i < 10; i++) {
     const a2 = game.clock * 0.22 + (i / 10) * TAU;
     const rx = mc.x + Math.cos(a2) * (mc.r + 20), ry = mc.y + Math.sin(a2) * (mc.r + 20);
     ctx.fillStyle = i % 2 ? PAL.paper : PAL.amber4;
@@ -2606,9 +2687,9 @@ function drawEnding(ctx, game) {
   // Reflection of the moon in the mirror water
   ctx.save();
   for (let i = 0; i < 7; i++) {
-    const w = 76 - i * 9 + Math.sin(game.clock * 1.6 + i) * 6;
+    const w = 76 - i * 9 + (still ? 0 : Math.sin(game.clock * 1.6 + i) * 6);
     ctx.globalAlpha = 0.16 - i * 0.015;
-    fillEllipseCrisp(ctx, mc.x + Math.sin(game.clock * 1.2 + i) * 8, 246 + i * 14, w, 5, PAL.amber4);
+    fillEllipseCrisp(ctx, mc.x + (still ? 0 : Math.sin(game.clock * 1.2 + i) * 8), 246 + i * 14, w, 5, PAL.amber4);
   }
   ctx.restore();
   // Keeper kneeling at the shore, with a soft mirror reflection
@@ -2620,8 +2701,8 @@ function drawEnding(ctx, game) {
   drawSprite(ctx, endFr, 288, 288, { flip: false, scale: 0.78 });
   ctx.restore();
   drawSprite(ctx, endFr, 288, 288, { flip: false, scale: 0.78 });
-  // Drifting petals
-  for (const p of game.titlePetals) {
+  // Drifting petals (skipped under reduced motion)
+  if (!still) for (const p of game.titlePetals) {
     const x = ((p.x + p.vx * t * 0.6 + Math.sin(t * p.sp + p.ph) * 16) % (W + 20) + (W + 20)) % (W + 20) - 10;
     const y = ((p.y + p.vy * t * 0.45) % (H + 20) + (H + 20)) % (H + 20) - 10;
     ctx.fillStyle = p.col; ctx.fillRect(Math.round(x), Math.round(y), 2, 1);
@@ -2643,7 +2724,7 @@ function drawEnding(ctx, game) {
   drawText(ctx, `MOON SHARDS +${game.lastMoon || 0}  ·  MOON HELD ${moonTot}`, px + 14, py + 108, { size: 1, color: PAL.petal4 });
   drawText(ctx, `CLEARS ${game.progress.clears || 0}  ·  THE SKY REMEMBERS YOU`, px + 14, py + 120, { size: 1, color: PAL.steel3 });
   if (t > 1.4) {
-    const a = 0.72 + 0.28 * Math.sin(game.clock * 4);
+    const a = still ? 0.86 : 0.72 + 0.28 * Math.sin(game.clock * 4);
     const tw = textWidth('ENTER  ·  RETURN TO MIRROR HALL', 1) + 32;
     const bx = Math.round(W / 2 - tw / 2), by = 328;
     ctx.fillStyle = 'rgba(8,13,26,0.94)'; ctx.fillRect(bx, by, tw, 20);
@@ -2825,7 +2906,7 @@ function drawRouteStrip(ctx, game) {
       ctx.fillRect(x - 1, y - 2, 2, 2); ctx.fillRect(x - 2, y + 2, 4, 1);
     }
     if (cur) {
-      const pulse = 0.6 + 0.4 * Math.sin(game.clock * 5);
+      const pulse = game.settings.reduced ? 0.8 : 0.6 + 0.4 * Math.sin(game.clock * 5);
       ctx.globalAlpha = pulse;
       ctx.fillStyle = PAL.paper;
       ctx.fillRect(x - r - 3, y - 1, 2, 2); ctx.fillRect(x + r + 1, y - 1, 2, 2);
@@ -2901,7 +2982,7 @@ function drawMapOverlay(ctx, game) {
     const here = i === cur;
     const r = boss ? 17 : 13;
     if (here) {
-      const pulse = 0.55 + 0.45 * Math.sin(game.clock * 5);
+      const pulse = game.settings.reduced ? 0.75 : 0.55 + 0.45 * Math.sin(game.clock * 5);
       ctx.save(); ctx.globalAlpha = pulse;
       pixelRing(ctx, x, y, r + 9, r + 9, PAL.paper, 2, 0.9, 0, 0);
       ctx.restore();
@@ -2950,7 +3031,8 @@ function drawMapOverlay(ctx, game) {
   for (let i = 0; i < infoLines.length; i++) drawText(ctx, infoLines[i], W / 2, py + 231 + i * 11, { size: 1, color: PAL.amber4, outline: PAL.ink0, align: 'center' });
   const ctlY = infoLines.length > 1 ? py + 258 : py + 248;
   drawText(ctx, 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE · Q CAST', W / 2, ctlY, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'L PARRY · SPACE DASH · F FORM · 1-3 ARTS · M / ESC CLOSE', W / 2, ctlY + 14, { size: 1, color: PAL.steel2, align: 'center' });
+  const mapCtl = (game.progress.skills || []).length ? 'L PARRY · SPACE DASH · F FORM · 1-3 ARTS · M / ESC CLOSE' : 'L PARRY · SPACE DASH · F FORM · M / ESC CLOSE';
+  drawText(ctx, mapCtl, W / 2, ctlY + 14, { size: 1, color: PAL.steel2, align: 'center' });
   drawText(ctx, 'STAND IN A GATE · ENTER OR HOLD 0.8s TO CHOOSE', W / 2, ctlY + 30, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
@@ -2967,13 +3049,13 @@ function drawPlay(ctx, game) {
   // whole-pixel camera kick.
   const camX = Math.round(clamp(cam.x, -22, 22));
   const camY = Math.round(clamp(cam.y, -8, 8));
-  const kick = game.settings.reduced ? 0 : Math.round((game.zoom || 0) * 90);
+  const kick = (game.settings.reduced || !game.settings.shake) ? 0 : Math.round((game.zoom || 0) * 90);
 
   ctx.save();
   ctx.translate(shakeX - camX, shakeY - camY - kick);
   paintBg(ctx, game.bgId);
   const regionId = game.region.id;
-  drawAmbient(ctx, regionId, game.clock * 0.6);
+  drawAmbient(ctx, regionId, game.clock * 0.6, game.settings.reduced);
 
   // Floor layer
   drawTelegraphs(ctx, game);
@@ -3036,7 +3118,7 @@ function drawPlay(ctx, game) {
   ctx.restore();
 
   // Soft screen flash (warm, capped).
-  if (game.flash > 0.01) {
+  if (game.flash > 0.01 && !game.settings.reduced) {
     const f = Math.min(0.055, game.flash * 0.18);
     ctx.fillStyle = game.flashCol || '#ffd9b0';
     ctx.globalAlpha = f;
@@ -3046,7 +3128,7 @@ function drawPlay(ctx, game) {
   // Low-health warning: quiet edge vignette only.
   const p = game.player;
   if (p && !p.dead && p.hp <= 2) {
-    const a = 0.06 + 0.04 * Math.sin(game.clock * 6);
+    const a = game.settings.reduced ? 0.08 : 0.06 + 0.04 * Math.sin(game.clock * 6);
     ctx.fillStyle = `rgba(184,42,49,${a})`;
     ctx.fillRect(0, 0, W, 10); ctx.fillRect(0, H - 10, W, 10); ctx.fillRect(0, 0, 10, H); ctx.fillRect(W - 10, 0, 10, H);
   }
@@ -3081,7 +3163,7 @@ export function drawFrame(ctx, game) {
     // Cold open plays over the first court before the world exists.
     ctx.fillStyle = PAL.night0; ctx.fillRect(0, 0, W, H);
     paintBg(ctx, 'shrine');
-    drawAmbient(ctx, 'shrine', game.clock * 0.6);
+    drawAmbient(ctx, 'shrine', game.clock * 0.6, game.settings.reduced);
     ctx.fillStyle = 'rgba(7,10,20,0.35)';
     ctx.fillRect(0, 0, W, H);
     drawText(ctx, 'VERMILION SHRINE', 24, 22, { size: 1, color: PAL.steel3, shadow: PAL.ink0 });

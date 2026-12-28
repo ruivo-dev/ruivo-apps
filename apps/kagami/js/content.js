@@ -167,6 +167,13 @@ export const BOSSES = {
   },
 };
 
+// Weapon loadouts: three stat/moveset sidegrades cycled at the Mirror Hall rack.
+export const WEAPONS = {
+  katana: { name: 'KATANA', dmg: 1, reach: 1, kb: 1, lunge: 1, move: 1, desc: 'BALANCED BLADE' },
+  fan: { name: 'TESSEN FAN', dmg: 0.94, reach: 0.98, kb: 0.9, lunge: 0.9, move: 1.12, desc: 'QUICK STEP · +12% MOVE' },
+  odachi: { name: 'ODACHI', dmg: 1.2, reach: 1.08, kb: 1.1, lunge: 0.78, move: 0.88, desc: 'LONG REACH · +20% DMG · SLOW STEP' },
+};
+
 // ---------------------------------------------------------------------------
 // Skills: 12 actives (1/2/3 loadout, first three actives fill the slots) and
 // 9 passives. Duplicates level a skill up to 3.
@@ -203,23 +210,23 @@ export const SKILLS = {
   },
   'sakura-guard': {
     id: 'sakura-guard', name: 'Sakura Guard', kind: 'active', tag: 'PETAL', color: '#f5b0c3', icon: 'sakura-guard', cd: 9,
-    desc: 'A petal shield absorbs the next two hits.', fx: 'guard',
+    desc: 'A 5s petal shield blocks 2 hits; +1 hit per rank.', fx: 'guard',
   },
   'twin-fang': {
     id: 'twin-fang', name: 'Twin Fang', kind: 'passive', tag: 'PETAL', color: '#ffe3ea', icon: 'twin-fang',
-    desc: 'The finisher looses an extra blade wave.', fx: 'twin',
+    desc: 'The finisher looses an extra blade wave (+5 dmg per rank).', fx: 'twin',
   },
   'mirror-heart': {
     id: 'mirror-heart', name: 'Mirror Heart', kind: 'passive', tag: 'MIRROR', color: '#b4d3e6', icon: 'mirror-heart',
-    desc: 'A perfect parry restores one petal.', fx: 'heart',
+    desc: 'A perfect parry restores one petal; more Bloom per rank.', fx: 'heart',
   },
   'long-reach': {
     id: 'long-reach', name: 'Long Reach', kind: 'passive', tag: 'BELL', color: '#f6c453', icon: 'long-reach',
-    desc: 'All melee attacks reach 22% further.', fx: 'reach',
+    desc: 'All melee attacks reach 22% further per rank.', fx: 'reach',
   },
   'wind-step': {
     id: 'wind-step', name: 'Wind Step', kind: 'passive', tag: 'JADE', color: '#7fe0b8', icon: 'wind-step',
-    desc: 'One extra dash charge, faster recharge.', fx: 'wind',
+    desc: 'One extra dash charge; faster recharge per rank.', fx: 'wind',
   },
   'fox-swap': {
     id: 'fox-swap', name: 'Fox Swap', kind: 'active', tag: 'JADE', color: '#7fe0b8', icon: 'fox-swap', cd: 5,
@@ -251,7 +258,7 @@ export const SKILLS = {
   },
   'cleave-mastery': {
     id: 'cleave-mastery', name: 'Cleave Mastery', kind: 'passive', tag: 'PETAL', color: '#f5b0c3', icon: 'cleave-mastery',
-    desc: 'Wide cleave deals +15% damage and sweeps wider.', fx: 'cleave',
+    desc: 'Wide cleave deals +15% damage and sweeps wider per rank.', fx: 'cleave',
   },
   'thorn-retaliate': {
     id: 'thorn-retaliate', name: 'Thorn Petals', kind: 'passive', tag: 'PETAL', color: '#ffe3ea', icon: 'thorn-retaliate',
