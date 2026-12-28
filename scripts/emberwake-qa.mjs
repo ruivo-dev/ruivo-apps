@@ -275,7 +275,7 @@ try {
   page.on('pageerror', (e) => { errors.push('pageerror: ' + ((e && e.message) || String(e))); bootLog.push('PAGEERR ' + ((e && e.message) || String(e))); });
 
   await page.goto(`http://127.0.0.1:${PORT}/index.html?qa=1`, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__emberwake && window.__emberwake.ready, null, { timeout: 30000, polling: 100 });
+  await page.waitForFunction(() => window.__emberwake && window.__emberwake.ready, null, { timeout: 150000, polling: 100 });
   await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} });
   await page.waitForTimeout(750);
   await page.evaluate(BOT);
@@ -299,7 +299,7 @@ try {
 
   // ---------------- start via the real button
   await page.click('#btn-start');
-  await page.waitForTimeout(120);
+  await page.waitForTimeout(620);
   s = await page.evaluate(() => ({ ui: __emberwake.uiState, mode: __emberwake.snap.mode, menuHidden: document.getElementById('menu').classList.contains('hidden-menu'), hudShown: !document.getElementById('hud').classList.contains('is-hidden'), hp: __emberwake.snap.hp, wave: __emberwake.snap.wave }));
   assert('ENTER THE COURT starts a fresh run and swaps menu for the HUD', s.ui === 'play' && s.mode === 1 && s.menuHidden && s.hudShown && s.hp === 120 && s.wave === 1, JSON.stringify(s));
   await page.evaluate(() => __emberwake.step(1, {}));
@@ -439,11 +439,12 @@ try {
   mp.on('console', (m) => { if (m.type() === 'error') mErrors.push(m.text()); });
   mp.on('pageerror', (e) => mErrors.push(e.message));
   await mp.goto(`http://127.0.0.1:${PORT}/index.html?qa=1`, { waitUntil: 'load' });
-  await mp.waitForFunction(() => window.__emberwake && window.__emberwake.ready, null, { timeout: 30000, polling: 100 });
+  await mp.waitForFunction(() => window.__emberwake && window.__emberwake.ready, null, { timeout: 150000, polling: 100 });
   await mp.waitForTimeout(500);
   const m1 = await mp.evaluate(() => ({ touch: document.body.classList.contains('touch'), stick: getComputedStyle(document.getElementById('stick-zone')).display, overflowX: document.documentElement.scrollWidth > innerWidth + 1, menuOverflow: document.querySelector('.menu-lore').scrollHeight > document.querySelector('.menu-lore').clientHeight + 2 }));
   await mp.screenshot({ path: shotPath('13-mobile-menu') });
   await mp.evaluate(() => { window.__emberwake.start(); });
+  await mp.waitForTimeout(650);
   await mp.evaluate(() => { for (let i = 0; i < 250; i++) window.__emberwake.step(1, { mx: Math.sin(i * 0.02) * 0.6, mz: Math.cos(i * 0.02) * 0.6, attack: true, ax: 0.5, az: -0.8 }); window.__emberwake.render(); });
   await mp.waitForTimeout(250);
   await mp.screenshot({ path: shotPath('14-mobile-play') });

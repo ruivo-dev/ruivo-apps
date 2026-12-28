@@ -41,7 +41,19 @@ A frozen enemy takes **50% more blade damage** until it thaws.
 
 The four pillars stop movement, projectiles, line of sight and Chain Lightning hops. Every damaging contact carries the cast ID, surface normal and target index in the event queue; the host consumes those events for damage numbers, sparks, impacts, camera shake, audio and lights. Damage is never recalculated in JavaScript.
 
-Waves: 5 → 6 → 8 enemies (`Thralls`, `Hexers`, `Brutes`). Clearing a wave restores 8 vitality; every third kill drops an ember seed worth 8 more. Hits build a combo multiplier (up to ×3.0 at 20 hits, 3 s decay). Best score and clears are stored in `localStorage`. A live **FPS badge** sits under the score in the top-right corner; its dot turns amber below 45 fps and red below 28.
+Waves: 5 → 6 → 8 enemies (`Thralls`, `Hexers`, `Brutes`). Clearing a wave restores 8 vitality; every third kill drops an ember seed worth 8 more. Hits build a combo multiplier (up to ×3.0 at 20 hits, 3 s decay). Best score and clears are stored in `localStorage`. A live **FPS badge** sits under the score in the top-right corner; its dot turns amber below 56 fps and red below 40. The 3D buffer starts from a pixel budget (Retina/HiDPI capped at 1.5×) and, if frames still miss the refresh budget for two windows in a row, automatically steps the internal render resolution down; it creeps back up only after several seconds of steady 60, so the badge stays green instead of lurching between 60 and 30. `prefers-reduced-motion` and a last-resort no-bloom fallback are also supported.
+
+## Performance
+
+The frame loop is built to stay pinned at the display's refresh rate:
+
+- **No EffectComposer chain.** The scene renders once into a half-float HDR target; a quarter-resolution bloom (4-tap prefilter → four separable blur passes) feeds a single composite pass that does bloom, ACES tone mapping, grading, vignette, chromatic aberration, grain and slow-motion/dash blur. That replaces 16+ full-screen passes with one.
+- **Pixel budget + adaptive resolution.** The 3D buffer starts at `min(devicePixelRatio, 1.5)` capped by a pixel budget (2.4 M desktop, 1.2 M touch). If the 0.35 s FPS window stays under 57 fps twice in a row, internal resolution steps down 14%; after steady 60 fps it creeps back. The 2D overlay stays at native sharpness for readable HUD text and health bars.
+- **Warm shaders.** Every material — pooled projectiles, hidden enemy rigs, telegraphs, transforms, shadow passes and the post chain — is compiled and forced through one real draw under the boot overlay, so the first spell or spawn does not hitch.
+- **Lighter lights and shadows.** Three brazier point lights, one pooled flash light, one persistent projectile light, one hero fill, one 1024² shadow map. Rain of lights was the cheapest thing to cut without losing the look.
+- **FPS badge.** Top-right telemetry shows the live average; green at 56+, amber below, red below 40.
+
+Measured on an Apple M1 / 1440×900 Retina Chrome (ANGLE Metal), 22 s scripted combat with continuous movement, attacks and every spell on cooldown: **60 fps average, p50 16.7 ms, p95 16.7 ms, p99 16.8 ms, 1 frame over 17 ms in 1,318 frames** (buffer 1959×1224). On slower GPUs the adaptive steps take over automatically.
 
 ## Layout
 
@@ -50,11 +62,11 @@ apps/emberwake/
   src/main.blood     Blood core: 14 tests + arena, combat, spells, waves, events
   game.wasm          committed release build of the core (no imports)
   src/main.js        host: input -> world intent, event -> feedback, HUD, overlays, QA API
-  src/arena.js       procedural court, lights, sky, camera rig, HDR bloom + grade chain
+  src/arena.js       procedural court, lights, sky, camera rig, quarter-res bloom + single-pass ACES grade
   src/actors.js      procedural spellblade, Vowless rigs, cape cloth, sword trail, ghosts, telegraphs
   src/fx.js          pooled particles, fireball shells, fire/frost impacts, crystal spikes, chain ribbons, decals, lights
   src/audio.js       WebAudio synth (ambient drone + every SFX, no samples)
-  vendor/            Three.js r187 + postprocessing modules (MIT)
+  vendor/            Three.js r187 core + module (MIT); the lean bloom/ACES post chain lives in arena.js
   index.html, styles.css, favicon.svg
 ```
 

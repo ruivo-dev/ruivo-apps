@@ -300,24 +300,25 @@ class CrystalSpikes {
 // ---------------------------------------------------------------- spell lights
 class SpellLights {
   constructor(scene) {
+    // One pooled flash light plus one persistent light for the active projectile.
     this.slots = [];
-    for (let i = 0; i < 4; i++) { const light = new THREE.PointLight(0xff8a3c, 0, 12, 1.8); scene.add(light); this.slots.push({ light, kind: 0, power: 0, life: 0, max: 1, baseY: 1.2, dyn: false }); }
-    this.cursor = 0; this.persist = 0;
+    for (let i = 0; i < 2; i++) { const light = new THREE.PointLight(0xff8a3c, 0, 12, 1.8); scene.add(light); this.slots.push({ light, kind: 0, power: 0, life: 0, max: 1, dyn: true, x: 0, y: 1.2, z: 0, seed: 0 }); }
   }
-  begin() { this.persist = 0; for (let i = 2; i < 4; i++) { this.slots[i].power = 0; this.slots[i].life = 0; } }
+  begin() { const s = this.slots[1]; s.power = 0; s.life = 0; s.light.intensity = 0; }
   color(kind) { return kind === 'fire' ? [1.0, 0.46, 0.16] : kind === 'frost' ? [0.42, 0.82, 1.0] : kind === 'bolt' ? [0.55, 0.68, 1.0] : kind === 'heal' ? [0.55, 1.0, 0.55] : kind === 'violet' ? [0.72, 0.4, 1.0] : [1.0, 0.85, 0.6]; }
   flash(kind, x, y, z, power, life) {
-    const s = this.slots[this.cursor]; this.cursor = (this.cursor + 1) % 2;
+    const s = this.slots[0]; if (s.power > 0 && s.life / s.max > 0.45 && power < s.power * 0.8) return; // keep the stronger flash
     const c = this.color(kind); s.light.color.setRGB(c[0], c[1], c[2]); s.kind = kind; s.power = power; s.life = s.max = life; s.dyn = true; s.x = x; s.y = y; s.z = z; s.seed = Math.random() * 10;
   }
   addPersistent(kind, x, y, z, power) {
-    if (this.persist >= 2) return; const s = this.slots[2 + this.persist++]; const c = this.color(kind);
+    const s = this.slots[1]; if (s.power > 0 && s.power < power * 1.25) { s.x = x; s.y = y; s.z = z; return; }
+    const c = this.color(kind);
     s.light.color.setRGB(c[0], c[1], c[2]); s.kind = kind; s.power = power; s.life = 1; s.max = 1; s.dyn = false; s.x = x; s.y = y; s.z = z; s.seed = 0;
   }
   update(dt, time) {
     for (const s of this.slots) {
       if (s.power <= 0) { s.light.intensity = 0; continue; }
-      if (s.dyn) { s.life -= dt; if (s.life <= 0) { s.power = 0; s.light.intensity = 0; continue; } const k = s.life / s.max; s.light.position.set(s.x, s.y, s.z); s.light.intensity = s.power * k * k * (0.82 + 0.18 * Math.sin(time * 31 + (s.seed || 0))); }
+      if (s.dyn) { s.life -= dt; if (s.life <= 0) { s.power = 0; s.light.intensity = 0; continue; } const k = s.life / s.max; s.light.position.set(s.x, s.y, s.z); s.light.intensity = s.power * k * k * (0.82 + 0.18 * Math.sin(time * 31 + s.seed)); }
       else { s.light.position.set(s.x, s.y, s.z); s.light.intensity = s.power * (0.86 + 0.14 * Math.sin(time * 14 + s.x * 2.0)); }
     }
   }

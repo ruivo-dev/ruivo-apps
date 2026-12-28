@@ -107,6 +107,7 @@ async function boot() {
     core.e.tick(core.statePtr, STATE_FLOATS, 0, 0, 0, 0, 0, 0, core.outPtr, OUT_FLOATS);
     parseSnapshot();
     resize();
+    arena.warmup();
     window.addEventListener('resize', resize);
     bindUi();
     $('tech-size').textContent = `${(core.bytes / 1024).toFixed(1)} KB WASM`;
@@ -139,8 +140,38 @@ function updateFpsBadge() {
   const shown = fpsValue > 0;
   el.textContent = shown ? String(Math.round(fpsValue)) : '—';
   wrap.classList.toggle('idle', !shown);
-  wrap.classList.toggle('warn', shown && fpsValue < 45);
-  wrap.classList.toggle('bad', shown && fpsValue < 28);
+  wrap.classList.toggle('warn', shown && fpsValue < 56);
+  wrap.classList.toggle('bad', shown && fpsValue < 40);
+}
+// Adaptive resolution: render fewer pixels until frames fit inside the refresh budget again.
+const perf = { baseDpr: 1, scale: 1, minScale: 0.62, upStreak: 0, downStreak: 0, lastChange: 0, lastDrop: 0, lowFx: false, auto: true, graceUntil: 0 };
+function adaptResolution(fps) {
+  if (!perf.auto || QA_MODE || uiState !== 'play' || paused || runOver) return;
+  const now = performance.now();
+  if (now < perf.graceUntil) return;          // startup and fresh-resolution settling
+  if (now - perf.lastChange < 900) return;
+  if (fps < 57.0) {
+    perf.upStreak = 0; perf.downStreak++;
+    if (perf.downStreak >= 2) {                // sustained drop, not a single noisy window
+      perf.downStreak = 0;
+      if (perf.scale > perf.minScale + 0.001) {
+        perf.scale = Math.max(perf.minScale, perf.scale * 0.86);
+        perf.lastChange = now; perf.lastDrop = now;
+        applyResolution();
+      } else if (fps < 42 && !perf.lowFx) {     // last resort: keep the frame, drop the bloom pass
+        perf.lowFx = true; arena.bloom.enabled = false; perf.lastChange = now;
+      }
+    }
+  } else if (fps > 59.2) {
+    perf.downStreak = 0; perf.upStreak++;
+    if (perf.upStreak >= 14 && perf.scale < 1 && !perf.lowFx && now - perf.lastDrop > 9000) {
+      perf.scale = Math.min(1, perf.scale * 1.035 + 0.01);
+      perf.upStreak = 0; perf.lastChange = now; perf.graceUntil = now + 1400;
+      applyResolution();
+    }
+  } else {
+    perf.upStreak = 0; perf.downStreak = Math.max(0, perf.downStreak - 1);
+  }
 }
 function tickFps(rawDt) {
   if (rawDt > 1.0) { fpsWindowTime = 0; fpsWindowFrames = 0; return; } // tab was suspended; don't poison the average
@@ -149,6 +180,7 @@ function tickFps(rawDt) {
     const measured = fpsWindowFrames / fpsWindowTime;
     fpsValue = fpsValue > 0 ? fpsValue * 0.35 + measured * 0.65 : measured;
     fpsWindowTime = 0; fpsWindowFrames = 0; updateFpsBadge();
+    adaptResolution(fpsValue);
   }
 }
 let feedback = { shake: 0, flash: 0, flashR: 1, flashG: 0.6, flashB: 0.3, hurt: 0, dashKick: 0, aberr: 0 };
@@ -169,6 +201,7 @@ function startMenuPresentation() {
   for (const rig of enemyRigs) rig.reset();
   playerRig.reset(0, 0);
   document.body.classList.remove('in-run');
+  octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, overlay.width, overlay.height);
   arena.resetCamera();
   arena.setGrade({ flash: 0, hurt: 0, low: 0, aberration: 0.0014 });
   refreshMenuStats();
@@ -195,6 +228,7 @@ function startRun() {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
   audio?.play('ui');
   lastNow = performance.now(); resetFpsMeter();
+  perf.graceUntil = performance.now() + 2500; perf.downStreak = 0; perf.upStreak = 0;
 }
 
 function quitToMenu() {
@@ -583,6 +617,7 @@ function updateHud(force = false) {
 
 // ---------------------------------------------------------------- camera / presentation
 const screenV = new THREE.Vector3();
+const flashTint = new THREE.Color();
 function projectToScreen(x, y, z) {
   screenV.set(x, y, z).project(arena.camera);
   return { x: (screenV.x * 0.5 + 0.5) * window.innerWidth, y: (-screenV.y * 0.5 + 0.5) * window.innerHeight, vis: screenV.z > -1 && screenV.z < 1 };
@@ -611,16 +646,17 @@ function present(dt, dtVisual, render = true) {
   fx.update(dtVisual, envTime, s, uiState === 'menu' ? 'menu' : 'play');
   // grade
   const low = clamp((0.34 - s.hp / Math.max(1, s.maxHp)) / 0.34, 0, 1) * (uiState === 'menu' ? 0 : 1);
+  flashTint.setRGB(feedback.flashR, feedback.flashG, feedback.flashB);
   arena.setGrade({
-    flash: reducedMotion ? feedback.flash * 0.45 : feedback.flash, flashColor: new THREE.Color(feedback.flashR, feedback.flashG, feedback.flashB),
+    flash: reducedMotion ? feedback.flash * 0.45 : feedback.flash, flashColor: flashTint,
     hurt: feedback.hurt, low, aberration: 0.0014 + (s.player.act === 3 ? 0.003 : 0) + (reducedMotion ? 0 : feedback.aberr * 0.003),
     blur: reducedMotion ? 0 : clamp(feedback.dashKick * 0.09 + (s.player.act === 3 ? 0.025 : 0), 0, 0.14), time: envTime,
   });
   if (render) {
     arena.render();
-    drawOverlay();
+    if (uiState !== 'menu') drawOverlay();
   }
-  updateHud();
+  if (uiState !== 'menu') updateHud();
   checkRunEnd();
 }
 
@@ -704,15 +740,29 @@ function drawOverlay() {
   }
 }
 
-function resize() {
-  const w = Math.max(320, window.innerWidth), h = Math.max(240, window.innerHeight);
-  const touchMode = document.body.classList.contains('touch');
-  const dpr = Math.min(window.devicePixelRatio || 1, touchMode ? 1.35 : 1.75);
+function computeBaseDpr(w, h) {
+  const native = window.devicePixelRatio || 1;
+  const coarse = matchMedia('(pointer: coarse)').matches || document.body.classList.contains('touch');
+  const cap = coarse ? 1.25 : 1.5;
+  const budget = coarse ? 1_200_000 : 2_400_000; // pixels in the 3D drawing buffer
+  return Math.max(0.55, Math.min(native, cap, Math.sqrt(budget / Math.max(1, w * h))));
+}
+function applyResolution() {
   if (!arena) return;
+  const w = Math.max(320, window.innerWidth), h = Math.max(240, window.innerHeight);
+  const dpr = Math.max(0.5, perf.baseDpr * perf.scale);
   arena.resize(w, h, dpr);
-  overlay.width = Math.floor(w * dpr); overlay.height = Math.floor(h * dpr); overlay._dpr = dpr;
-  overlay.style.width = w + 'px'; overlay.style.height = h + 'px';
+  // Crisp 2D overlay (health bars, damage text) stays at near-native resolution.
+  const odpr = Math.min(window.devicePixelRatio || 1, 2);
+  const ow = Math.round(w * odpr), oh = Math.round(h * odpr);
+  if (overlay.width !== ow || overlay.height !== oh) { overlay.width = ow; overlay.height = oh; }
+  overlay._dpr = odpr; overlay.style.width = w + 'px'; overlay.style.height = h + 'px';
   fx.setPixelHeight(Math.floor(h * dpr));
+}
+function resize() {
+  if (!arena) return;
+  perf.baseDpr = computeBaseDpr(Math.max(320, window.innerWidth), Math.max(240, window.innerHeight));
+  applyResolution();
 }
 
 // ---------------------------------------------------------------- QA-driven stepping (also used by rAF)
@@ -835,7 +885,7 @@ function installDebug() {
     spawnSummary() { return snap.enemies.map((e, i) => ({ i, kind: e.kind, state: e.state, hp: e.hp, x: e.x, z: e.z, ai: e.aiState, aiT: e.aiT, freeze: e.freeze, chill: e.chill, burn: e.burn })).filter((e) => e.state !== 0); },
     events() { return snap.events.map((e) => ({ ...e })); },
     setMuted(m) { setMuted(!!m); return bestMuted; },
-    _debug() { return { arena, fx, playerRig, enemyRigs, telegraphs, THREE }; },
+    _debug() { return { arena, fx, playerRig, enemyRigs, telegraphs, THREE, perf, applyResolution }; },
   };
 }
 

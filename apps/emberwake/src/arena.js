@@ -1,11 +1,6 @@
 // Emberwake arena: the static 3D court, its sky and lighting, the isometric
 // camera and the HDR post chain. Everything here is procedural — no assets.
 import * as THREE from 'three';
-import { EffectComposer } from '../vendor/postprocessing/EffectComposer.js';
-import { RenderPass } from '../vendor/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from '../vendor/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from '../vendor/postprocessing/ShaderPass.js';
-import { OutputPass } from '../vendor/postprocessing/OutputPass.js';
 
 export const BOUND = 12.5;
 export const PILLARS = [[5.4, 2.2], [-5.4, -5.4], [2.2, -5.4], [-2.2, 5.4]];
@@ -160,49 +155,6 @@ function makeFlameMaterial() {
   });
 }
 
-const GRADE_SHADER = {
-  uniforms: {
-    tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) },
-    uAberration: { value: 0.0016 }, uBlur: { value: 0.0 }, uFlash: { value: 0.0 }, uFlashColor: { value: new THREE.Color(1, 0.6, 0.3) },
-    uHurt: { value: 0.0 }, uVignette: { value: 0.55 }, uLow: { value: 0.0 },
-  },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `precision highp float;
-varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uTime, uAberration, uBlur, uFlash, uHurt, uVignette, uLow; uniform vec3 uFlashColor;
-float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-void main(){
-  vec2 uv = vUv; vec2 c = uv - 0.5; float aspect = uRes.x / uRes.y; vec2 ca = c * vec2(1.0, 1.0);
-  vec3 col;
-  float ab = uAberration + uHurt * 0.0035;
-  col.r = texture(tDiffuse, uv + c * ab).r;
-  col.g = texture(tDiffuse, uv).g;
-  col.b = texture(tDiffuse, uv - c * ab).b;
-  if (uBlur > 0.001) {
-    vec3 acc = col; float wsum = 1.0;
-    for (int i = 1; i <= 6; i++) {
-      float k = float(i) / 6.0; float w = 1.0 - k * 0.6;
-      vec2 su = uv - c * uBlur * k * (0.6 + 0.5 * length(c));
-      acc += texture(tDiffuse, su).rgb * w; wsum += w;
-    }
-    col = acc / wsum;
-  }
-  // gentle teal shadows / amber highlights
-  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  vec3 shadowTint = vec3(0.90, 0.97, 1.06);
-  vec3 highTint = vec3(1.05, 1.0, 0.94);
-  col *= mix(shadowTint, highTint, smoothstep(0.02, 0.65, lum));
-  col = mix(vec3(lum), col, 1.08);
-  // low-health pulse
-  float edge = smoothstep(0.34, 0.86, length(c * vec2(aspect * 0.72, 1.0)));
-  col += vec3(0.36, 0.018, 0.025) * edge * max(uLow, uHurt * 0.95);
-  col += uFlashColor * uFlash * (0.22 + 0.58 * edge);
-  // vignette + grain
-  col *= 1.0 - uVignette * smoothstep(0.38, 1.02, length(c * vec2(aspect * 0.78, 1.0)));
-  col += (hash(uv * uRes + fract(uTime) * 53.0) - 0.5) * 0.018;
-  gl_FragColor = vec4(max(col, 0.0), 1.0);
-}`,
-};
-
 export class Arena {
   constructor(canvas) {
     this.canvas = canvas;
@@ -235,15 +187,109 @@ export class Arena {
 
   _buildPost() {
     const r = this.renderer;
-    const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: true });
-    const composer = new EffectComposer(r, rt);
-    composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.5, 0.55, 0.92);
-    composer.addPass(this.bloom);
-    this.grade = new ShaderPass(GRADE_SHADER);
-    composer.addPass(this.grade);
-    composer.addPass(new OutputPass());
-    this.composer = composer;
+    const target = (depth) => new THREE.WebGLRenderTarget(4, 4, {
+      type: THREE.HalfFloatType, depthBuffer: depth, stencilBuffer: false,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
+    });
+    const hdr = target(true), bloomA = target(false), bloomB = target(false);
+    const quadGeo = new THREE.PlaneGeometry(2, 2);
+    const quadScene = new THREE.Scene();
+    const quadCam = new THREE.Camera();
+    const VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+    const prefilterMat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false, toneMapped: false,
+      uniforms: { tScene: { value: hdr.texture }, uTexel: { value: new THREE.Vector2(1, 1) }, uThreshold: { value: 0.82 } },
+      vertexShader: VERT,
+      fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D tScene; uniform vec2 uTexel; uniform float uThreshold;
+        void main(){
+          vec3 c = texture2D(tScene, vUv + uTexel * vec2(-1.4, -1.4)).rgb;
+          c += texture2D(tScene, vUv + uTexel * vec2(1.4, -1.4)).rgb;
+          c += texture2D(tScene, vUv + uTexel * vec2(-1.4, 1.4)).rgb;
+          c += texture2D(tScene, vUv + uTexel * vec2(1.4, 1.4)).rgb;
+          c = min(c * 0.25, vec3(6.0));
+          float br = max(c.r, max(c.g, c.b));
+          float knee = max(uThreshold * 0.45, 0.0001);
+          float soft = clamp(br - uThreshold + knee, 0.0, 2.0 * knee);
+          soft = soft * soft / (4.0 * knee + 0.0001);
+          float contrib = max(soft, br - uThreshold) / max(br, 0.0001);
+          gl_FragColor = vec4(c * contrib, 1.0);
+        }`,
+    });
+    const blurMat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false, toneMapped: false,
+      uniforms: { tSrc: { value: bloomA.texture }, uDir: { value: new THREE.Vector2(1, 0) } },
+      vertexShader: VERT,
+      fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uDir;
+        void main(){
+          vec3 c = texture2D(tSrc, vUv).rgb * 0.227027;
+          c += texture2D(tSrc, vUv + uDir * 1.384615).rgb * 0.316216;
+          c += texture2D(tSrc, vUv - uDir * 1.384615).rgb * 0.316216;
+          c += texture2D(tSrc, vUv + uDir * 3.230769).rgb * 0.070270;
+          c += texture2D(tSrc, vUv - uDir * 3.230769).rgb * 0.070270;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    });
+    const compositeMat = new THREE.ShaderMaterial({
+      depthTest: false, depthWrite: false, toneMapped: false,
+      uniforms: {
+        tScene: { value: hdr.texture }, tBloom: { value: bloomA.texture }, uRes: { value: new THREE.Vector2(1, 1) },
+        uTime: { value: 0 }, uBloom: { value: 0.95 }, uExposure: { value: 1.08 }, uAberration: { value: 0.0016 }, uBlur: { value: 0 },
+        uFlash: { value: 0 }, uFlashColor: { value: new THREE.Color(1, 0.6, 0.3) }, uHurt: { value: 0 }, uVignette: { value: 0.55 }, uLow: { value: 0 },
+      },
+      vertexShader: VERT,
+      fragmentShader: `precision highp float; varying vec2 vUv;
+        uniform sampler2D tScene; uniform sampler2D tBloom; uniform vec2 uRes;
+        uniform float uTime, uBloom, uExposure, uAberration, uBlur, uFlash, uHurt, uVignette, uLow; uniform vec3 uFlashColor;
+        float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        vec3 RRTAndODTFit(vec3 v){ vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
+        vec3 aces(vec3 color){
+          const mat3 ACESInputMat = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+          const mat3 ACESOutputMat = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+          color *= uExposure / 0.6;
+          color = ACESInputMat * color;
+          color = RRTAndODTFit(color);
+          color = ACESOutputMat * color;
+          return clamp(color, 0.0, 1.0);
+        }
+        vec3 toSRGB(vec3 c){ return mix(pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) * 1.055 - 0.055, c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308)))); }
+        void main(){
+          vec2 uv = vUv; vec2 c = uv - 0.5; float aspect = uRes.x / uRes.y;
+          vec3 s0 = texture2D(tScene, uv).rgb;
+          vec3 col;
+          float ab = uAberration + uHurt * 0.0035;
+          if (ab > 0.00001) {
+            col.r = texture2D(tScene, uv + c * ab).r;
+            col.g = s0.g;
+            col.b = texture2D(tScene, uv - c * ab).b;
+          } else col = s0;
+          if (uBlur > 0.001) {
+            vec3 acc = col; float wsum = 1.0;
+            for (int i = 1; i <= 4; i++) {
+              float k = float(i) / 4.0; float w = 1.0 - k * 0.62;
+              acc += texture2D(tScene, uv - c * uBlur * k * (0.6 + 0.55 * length(c))).rgb * w; wsum += w;
+            }
+            col = acc / wsum;
+          }
+          col += texture2D(tBloom, uv).rgb * uBloom;
+          // gentle teal shadows, amber highlights
+          float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          col *= mix(vec3(0.92, 0.98, 1.06), vec3(1.05, 1.0, 0.95), smoothstep(0.02, 0.65, lum));
+          col = mix(vec3(lum), col, 1.08);
+          float edge = smoothstep(0.34, 0.86, length(c * vec2(aspect * 0.72, 1.0)));
+          col += vec3(0.36, 0.018, 0.025) * edge * max(uLow, uHurt * 0.95);
+          col += uFlashColor * uFlash * (0.22 + 0.58 * edge);
+          col *= 1.0 - uVignette * smoothstep(0.38, 1.02, length(c * vec2(aspect * 0.78, 1.0)));
+          col = aces(col);
+          col = toSRGB(col);
+          col = pow(col, vec3(0.99, 0.998, 1.01));
+          col += (hash(uv * uRes + fract(uTime) * 53.0) - 0.5) * 0.018;
+          gl_FragColor = vec4(max(col, 0.0), 1.0);
+        }`,
+    });
+    const quad = new THREE.Mesh(quadGeo, compositeMat); quad.frustumCulled = false; quadScene.add(quad);
+    this.post = { hdr, bloomA, bloomB, hdrW: 4, hdrH: 4, bloomW: 1, bloomH: 1, quad, quadScene, quadCam, prefilterMat, blurMat, compositeMat };
+    this.bloom = { strength: 0.95, enabled: true, threshold: 0.82 };
+    this.cssW = 1; this.cssH = 1; this.quality = 2;
   }
 
   _buildSky() {
@@ -283,8 +329,7 @@ void main(){
     this.heroLight = new THREE.PointLight(0xffd2a2, 9, 9, 1.7); this.heroLight.position.set(0, 3.4, 1.4); s.add(this.heroLight);
     const moon = new THREE.DirectionalLight(0x9bb6ff, 2.25);
     moon.position.set(-11, 21, -9); moon.target.position.set(0, 0, 0);
-    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-    moon.castShadow = true; moon.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
+    moon.castShadow = true; moon.shadow.mapSize.set(1024, 1024);
     moon.shadow.camera.left = -17; moon.shadow.camera.right = 17; moon.shadow.camera.top = 17; moon.shadow.camera.bottom = -17;
     moon.shadow.camera.near = 1; moon.shadow.camera.far = 60; moon.shadow.bias = -0.0006; moon.shadow.normalBias = 0.035;
     s.add(moon); s.add(moon.target); this.moon = moon;
@@ -342,7 +387,7 @@ void main(){
   vec3 col = mix(vec3(1.0, 0.38, 0.10), vec3(1.0, 0.72, 0.34), smoothstep(3.6, 5.4, r));
   float alpha = clamp(f, 0.0, 1.4) * pulse * edge;
   if (alpha < 0.005) discard;
-  gl_FragColor = vec4(col * alpha * 0.95, alpha);
+  gl_FragColor = vec4(col * alpha * 1.25, alpha);
 }`,
     });
     this.sigilMat = sigilMat;
@@ -350,7 +395,7 @@ void main(){
     sigil.rotation.x = -Math.PI / 2; sigil.position.y = 0.024; sigil.renderOrder = 2; s.add(sigil);
 
     // outer floor runes: thin glowing arcs near the edge
-    const arcMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 0.48, 0.16), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const arcMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.35, 0.55, 0.2), transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     for (let i = 0; i < 12; i++) {
       const arc = new THREE.Mesh(new THREE.RingGeometry(13.15, 13.24, 20, 1, i * Math.PI / 6 + 0.05, Math.PI / 6 - 0.16), arcMat);
       arc.rotation.x = -Math.PI / 2; arc.position.y = 0.02; s.add(arc);
@@ -403,9 +448,9 @@ void main(){
         const f = new THREE.Mesh(new THREE.PlaneGeometry(1.32, 2.25), fm); f.position.y = 2.42; f.rotation.y = k * Math.PI / 2 + 0.4; f.renderOrder = 3; g.add(f); flames.push(f);
       }
       let light = null;
-      if (i % 2 === 0) {
-        light = new THREE.PointLight(0xff8638, 62, 17, 1.75); light.position.set(0, 2.35, 0); g.add(light);
-        this.brazierLights.push({ light, base: 58, seed: i * 2.3 });
+      if (i % 3 === 0) {
+        light = new THREE.PointLight(0xff8638, 72, 18, 1.75); light.position.set(0, 2.35, 0); g.add(light);
+        this.brazierLights.push({ light, base: 68, seed: i * 2.3 });
       }
       s.add(g); this.braziers.push({ group: g, flames, seed: i * 1.37 });
     }
@@ -508,20 +553,43 @@ void main(){
     // (kept intentionally simple; fog + sky do the heavy lifting)
   }
 
+  /** Compile and link every material up front (hidden FX, enemy rigs, shadows, post) under the boot overlay. */
+  warmup() {
+    const hidden = [];
+    this.scene.traverse((o) => { if (o.visible === false) hidden.push(o); });
+    try {
+      this.renderer.compile(this.scene, this.camera);
+      // Force one real draw with pooled actors/FX temporarily visible so the GPU driver
+      // finishes linking every pipeline now instead of on the first cast or spawn.
+      for (const o of hidden) o.visible = true;
+      this.renderer.setRenderTarget(this.post.hdr);
+      this.renderer.clear();
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setRenderTarget(null);
+    } catch (e) { /* warmup is best-effort */ }
+    for (const o of hidden) o.visible = false;
+    try { this.render(); } catch (e) { /* ignore */ }
+  }
+
   resize(w, h, dpr) {
+    const p = this.post;
+    this.cssW = w; this.cssH = h;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(w, h);
-    this.grade.uniforms.uRes.value.set(w, h);
-    if (this.bloom.resolution) this.bloom.resolution.set(w, h);
+    const bw = Math.max(2, Math.round(w * dpr)), bh = Math.max(2, Math.round(h * dpr));
+    if (bw !== p.hdrW || bh !== p.hdrH) {
+      p.hdr.setSize(bw, bh); p.hdrW = bw; p.hdrH = bh;
+      const qw = Math.max(2, Math.ceil(bw / 4)), qh = Math.max(2, Math.ceil(bh / 4));
+      p.bloomA.setSize(qw, qh); p.bloomB.setSize(qw, qh); p.bloomW = qw; p.bloomH = qh;
+    }
+    p.compositeMat.uniforms.uRes.value.set(w, h);
   }
 
   setQuality(q) {
-    // q: 0 low, 1 medium, 2 high
+    // q: 0 low (no shadows, softer bloom), 1 medium, 2 high
     this.quality = q;
-    this.bloom.strength = q === 0 ? 0.4 : 0.5;
+    this.bloom.strength = q === 0 ? 0.72 : 0.95;
     this.renderer.shadowMap.enabled = q > 0;
     this.moon.castShadow = q > 0;
   }
@@ -593,12 +661,35 @@ void main(){
   }
 
   setGrade({ flash = 0, flashColor = null, hurt = 0, low = 0, aberration = 0.0016, blur = 0, time = 0 } = {}) {
-    const u = this.grade.uniforms;
+    const u = this.post.compositeMat.uniforms;
     u.uTime.value = time; u.uFlash.value = flash; u.uHurt.value = hurt; u.uLow.value = low; u.uAberration.value = aberration; u.uBlur.value = blur;
     if (flashColor) u.uFlashColor.value.copy(flashColor);
   }
 
   render() {
-    this.composer.render();
+    const r = this.renderer, p = this.post;
+    r.setRenderTarget(p.hdr);
+    r.clear();
+    r.render(this.scene, this.camera);
+    const bloomOn = this.bloom.enabled && this.bloom.strength > 0.001;
+    if (bloomOn) {
+      const quad = p.quad;
+      p.prefilterMat.uniforms.uTexel.value.set(1 / p.hdrW, 1 / p.hdrH);
+      p.prefilterMat.uniforms.uThreshold.value = this.bloom.threshold;
+      quad.material = p.prefilterMat;
+      r.setRenderTarget(p.bloomA); r.render(p.quadScene, p.quadCam);
+      const bx = 1 / p.bloomW, by = 1 / p.bloomH;
+      const blur = (src, dst, dx, dy) => { p.blurMat.uniforms.tSrc.value = src.texture; p.blurMat.uniforms.uDir.value.set(dx, dy); quad.material = p.blurMat; r.setRenderTarget(dst); r.render(p.quadScene, p.quadCam); };
+      blur(p.bloomA, p.bloomB, bx, 0);
+      blur(p.bloomB, p.bloomA, 0, by);
+      blur(p.bloomA, p.bloomB, bx * 1.4, 0);
+      blur(p.bloomB, p.bloomA, 0, by * 1.4);
+    }
+    const u = p.compositeMat.uniforms;
+    u.tScene.value = p.hdr.texture; u.tBloom.value = p.bloomA.texture;
+    u.uBloom.value = bloomOn ? this.bloom.strength : 0.0;
+    p.quad.material = p.compositeMat;
+    r.setRenderTarget(null);
+    r.render(p.quadScene, p.quadCam);
   }
 }
