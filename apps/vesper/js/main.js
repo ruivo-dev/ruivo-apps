@@ -10,31 +10,51 @@ const LEG_ROMAN = ['I', 'II', 'III'];
 const MODE_KEYS = { campaign: 0, endless: 1, daily: 2 };
 const MODE_CYCLE = ['campaign', 'daily', 'endless'];
 const FLARE_COOLDOWN = 5.0;
-const FLARE_RADIUS = 282.0;
-const PERFECT_RADIUS = 178.0;
-const MAX_BIRDS = 4800;
-const MAX_HAWKS = 6;
-const MAX_MOTES = 12;
-const WORLD_H = 1080;
+const FLARE_RADIUS = 313.0;
+const PERFECT_RADIUS = 197.0;
+const MAX_BIRDS = 8000;
+const MAX_HAWKS = 8;
+const MAX_MOTES = 16;
+const WORLD_H = 1200;
 const WORLD_MIN_ASPECT = 0.36;
 const WORLD_MAX_ASPECT = 3.2;
-const CLOUDHERD_PEAK = 3100;
-const MAX_SPRITES = 1400;
+const CLOUDHERD_PEAK = 4000;
+const MAX_SPRITES = 1600;
 const SPRITE_STRIDE = 14;
 const FX = {
   EMBER: 1, EATEN: 2, FLARE: 3, STUN: 4, LEG_CLEAR: 5, DEFEAT: 6, VICTORY: 7, DIVE: 8, LEG_START: 9,
   BOSS: 10, PERFECT: 11, SHAPE: 12, COMET: 13, ROOST_OPEN: 14, BOSS_DOWN: 15, BANK: 16,
+  SECOND_WIND: 17, RAIDER_STEAL: 18, RAIDER_DROP: 19,
 };
 const FOLD_FLAG = 8;
 
 const PLUMAGES = {
   ember: { name: 'Ember', unlock: 'Default plumage', swatch: '#ffb45a', warm: [1.0, 0.60, 0.26], hot: [1.0, 0.87, 0.60], coral: [1.0, 0.34, 0.20] },
   rose: { name: 'Rose', unlock: 'Reach dawn once', swatch: '#ff8fa3', warm: [1.0, 0.55, 0.48], hot: [1.0, 0.86, 0.80], coral: [0.96, 0.30, 0.44] },
-  tide: { name: 'Tide', unlock: 'Grow the flock to 3,100', swatch: '#69e0d0', warm: [0.42, 0.84, 0.86], hot: [0.88, 0.98, 0.96], coral: [0.30, 0.60, 0.92] },
+  tide: { name: 'Tide', unlock: 'Grow the flock to 4,000', swatch: '#69e0d0', warm: [0.42, 0.84, 0.86], hot: [0.88, 0.98, 0.96], coral: [0.30, 0.60, 0.92] },
   dawn: { name: 'Dawn', unlock: 'Keep flying for 4 legs in Long Dusk', swatch: '#ffe6a0', warm: [1.0, 0.78, 0.46], hot: [1.0, 0.97, 0.84], coral: [1.0, 0.52, 0.34] },
 };
 const PLUMAGE_ORDER = ['ember', 'rose', 'tide', 'dawn'];
-function hawkSpecies(i) { return i === 1 || i === 5 ? 'kestrel' : i === 2 ? 'merlin' : i === 3 ? 'warden' : 'goshawk'; }
+function hawkSpecies(i) { return i === 1 || i === 5 ? 'kestrel' : i === 2 ? 'merlin' : i === 3 ? 'warden' : i >= 6 ? 'raider' : 'goshawk'; }
+
+const BLESSINGS = [
+  { id: 0, name: 'Ribbon Cutter', text: 'Fold drains 35% less breath and recovers faster.' },
+  { id: 1, name: 'Ember Lure', text: 'Embers drift toward your star within reach.' },
+  { id: 2, name: 'Roost Call', text: 'Roost needs 35% (70% early dawn) and pulls from farther.' },
+  { id: 3, name: "Warden's Bane", text: 'One flare drives off the Warden; bonus grows by 50%.' },
+  { id: 4, name: 'Tide Heart', text: 'Murmuration lasts 2.5s longer and returns 2s sooner.' },
+  { id: 5, name: 'Second Wind', text: 'Once per run, survive a collapse with 220 starlings.' },
+  { id: 6, name: 'Comet Chaser', text: 'Comets appear twice as often and pay 1.5× score.' },
+  { id: 7, name: 'Gale Reader', text: 'Wind pushes the star and flock 45% less.' },
+];
+
+const DAILY_MODIFIERS = [
+  { id: 0, name: 'Gale Surge', blurb: 'Wind lanes push 35% harder.' },
+  { id: 1, name: 'Magpie Raid', blurb: 'Raiders hunt your embers from the first leg.' },
+  { id: 2, name: 'Merlin Skies', blurb: 'Hunter packs arrive one stronger; merlins lead the first wave.' },
+  { id: 3, name: 'Ember Rush', blurb: 'Embers bloom 22% faster and carry 20% more birds.' },
+];
+function dailyModifierFor(seed) { return (seed >>> 0) % DAILY_MODIFIERS.length; }
 
 const params = new URLSearchParams(location.search);
 const queryNumber = (key, fallback) => {
@@ -54,6 +74,11 @@ const el = {
   bootRetry: $('boot-retry'),
   title: $('title-screen'),
   clear: $('clear-screen'),
+  clearBlessings: $('clear-blessings'),
+  blessingOptions: $('blessing-options'),
+  clearBlessingHint: $('clear-blessing-hint'),
+  clearActiveBlessings: $('clear-active-blessings'),
+  pauseBlessings: $('pause-blessings'),
   victory: $('victory-screen'),
   defeat: $('defeat-screen'),
   pause: $('pause-screen'),
@@ -62,6 +87,8 @@ const el = {
   legLabel: $('leg-label'),
   duskFill: $('dusk-fill'),
   duskMarker: $('dusk-marker'),
+  duskGoalHold: $('dusk-goal-hold'),
+  duskGoalEarly: $('dusk-goal-early'),
   duskBar: $('dusk-bar'),
   roostGoal: $('roost-goal'),
   timeLeft: $('time-left'),
@@ -166,8 +193,8 @@ const coarsePointerQuery = window.matchMedia('(hover: none), (pointer: coarse)')
 const S = {
   mode: 'loading',
   pausedFrom: null,
-  worldW: 1728,
-  worldH: 1080,
+  worldW: 1920,
+  worldH: 1200,
   cssW: 1,
   cssH: 1,
   quality: 1.0,
@@ -258,6 +285,11 @@ const S = {
   shareReturnFocus: null,
   tutorialFlags: {},
   audioFrame: 0,
+  dailyModifier: 0,
+  blessings: [],
+  pendingBlessings: [],
+  selectedBlessing: -1,
+  lastRoostNeed: 0,
 };
 
 // ── Visual effects generated on the JS side (purely decorative) ───────────────────────────────
@@ -266,7 +298,7 @@ const VFX = {
   particles: [],
   rings: [],
   wispTrail: [],
-  hawkTrails: [[], [], [], [], [], []],
+  hawkTrails: [[], [], [], [], [], [], [], []],
   ambient: [],
   lastTrailAt: 0,
   lastWindAt: 0,
@@ -630,6 +662,11 @@ async function loadSim() {
     birds: new Float32Array(e.memory.buffer, statePtr, MAX_BIRDS * 8),
     hawks: new Float32Array(e.memory.buffer, statePtr + hawkOffset, MAX_HAWKS * 8),
     motes: new Float32Array(e.memory.buffer, statePtr + moteOffset, MAX_MOTES * 8),
+    blessingOption(idx) { return (e.vesper_blessing_option ? e.vesper_blessing_option(statePtr, idx >>> 0) : 0) >>> 0; },
+    takeBlessing(idx) { return (e.vesper_take_blessing ? (e.vesper_take_blessing(statePtr, idx >>> 0) || 0) : 0) >>> 0; },
+    blessings() { return (e.vesper_blessings ? (e.vesper_blessings(statePtr) || 0) : 0) >>> 0; },
+    setModifier(m) { if (e.vesper_set_modifier) e.vesper_set_modifier(statePtr, m >>> 0); },
+    modifier() { return (e.vesper_modifier ? (e.vesper_modifier(statePtr) || 0) : 0) >>> 0; },
     fx: new Float32Array(e.memory.buffer, fxPtr, fxFloats),
     stats: new Float32Array(e.memory.buffer, statsPtr, 32),
     refreshViews() {
@@ -781,6 +818,63 @@ function modeBestLabel(mode) {
   return 'Best flight';
 }
 
+function dailyMod() {
+  return DAILY_MODIFIERS[S.dailyModifier] || DAILY_MODIFIERS[0];
+}
+function hasBlessing(id) {
+  return S.blessings.includes(id);
+}
+function roostNeeds() {
+  const call = hasBlessing(2);
+  return { need: call ? 35 : 45, early: call ? 70 : 80 };
+}
+
+function syncBlessingSummary() {
+  const names = S.blessings.map((id) => BLESSINGS[id] && BLESSINGS[id].name).filter(Boolean);
+  if (el.clearActiveBlessings) {
+    el.clearActiveBlessings.hidden = names.length === 0;
+    el.clearActiveBlessings.textContent = names.length ? `Blessings this flight: ${names.join(' · ')}` : '';
+  }
+  if (el.pauseBlessings) {
+    el.pauseBlessings.hidden = names.length === 0;
+    el.pauseBlessings.textContent = names.length ? `Blessings: ${names.join(' · ')}` : '';
+  }
+}
+
+function renderBlessingOptions() {
+  const wrap = el.blessingOptions;
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  if (!S.pendingBlessings.length) {
+    if (el.clearBlessings) el.clearBlessings.hidden = true;
+    return;
+  }
+  if (el.clearBlessings) el.clearBlessings.hidden = false;
+  if (el.clearBlessingHint) el.clearBlessingHint.textContent = 'Choose one for the rest of this flight — Continue takes the first.';
+  S.pendingBlessings.forEach((b, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'blessing-card';
+    btn.dataset.blessing = String(b.id);
+    btn.setAttribute('aria-pressed', 'false');
+    btn.title = `${b.name} — ${b.text}`;
+    btn.setAttribute('aria-label', `${b.name} blessing. ${b.text}`);
+    btn.innerHTML = `<span class="blessing-name">${b.name}</span><span class="blessing-text">${b.text}</span>`;
+    btn.addEventListener('click', () => {
+      S.selectedBlessing = i;
+      wrap.querySelectorAll('.blessing-card').forEach((node, j) => {
+        const on = j === i;
+        node.classList.toggle('selected', on);
+        node.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      if (el.clearBlessingHint) el.clearBlessingHint.textContent = `${b.name} chosen — continue when ready.`;
+      if (S.audio) S.audio.uiTick(0);
+    });
+    wrap.appendChild(btn);
+  });
+  syncBlessingSummary();
+}
+
 function refreshTitleUi() {
   // mode tabs
   for (const tab of el.modeTabs) {
@@ -791,9 +885,10 @@ function refreshTitleUi() {
   }
   if (el.modeDailyDate) el.modeDailyDate.textContent = prettyDate(S.dailyDate);
   if (el.modeEndlessBest) el.modeEndlessBest.textContent = S.endlessBest.legs > 0 ? `${S.endlessBest.legs} legs` : 'No dawn';
+  const dmod = dailyMod();
   const notes = {
-    campaign: 'Three legs to dawn. Wind, goshawks and the Warden rise with the night; keep 200 starlings aloft.',
-    daily: `Same dusk for everyone today (${prettyDate(S.dailyDate)}). One shared seed, one best score.`,
+    campaign: 'Three legs to dawn. Wind, goshawks, merlins and the Warden rise with the night; keep 200 starlings aloft.',
+    daily: `Same dusk for everyone today (${prettyDate(S.dailyDate)}). Twist: ${dmod.name} — ${dmod.blurb} One shared seed, one best score.`,
     endless: 'No dawn, only the long dusk. Every third leg wakes the Warden; how many nights can you keep?',
   };
   if (el.titleModeNote) el.titleModeNote.textContent = notes[S.selectedMode] || notes.campaign;
@@ -915,12 +1010,18 @@ function startRun(mode = S.selectedMode || 'campaign') {
   if (!(mode in MODE_KEYS)) mode = 'campaign';
   S.runMode = mode;
   S.selectedMode = mode;
+  S.blessings = [];
+  S.pendingBlessings = [];
+  S.selectedBlessing = -1;
+  if (el.clearBlessings) el.clearBlessings.hidden = true;
+  syncBlessingSummary();
   if (S.audio) {
     S.audio.ensure();
     S.audio.setPaused(false);
   }
   const seed = nextRunSeed(mode);
   S.currentRunSeed = seed;
+  sim.setModifier(mode === 'daily' ? S.dailyModifier : 0);
   sim.seedRun(seed);
   if (mode === 'campaign') sim.start(); else sim.startMode(MODE_KEYS[mode]);
   S.stats.set(sim.stats);
@@ -958,7 +1059,8 @@ function startRun(mode = S.selectedMode || 'campaign') {
   hideOverlays();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   if (S.audio) S.audio.start();
-  announce(MODE_INTRO[mode] || MODE_INTRO.campaign);
+  const dmodStart = dailyMod();
+  announce((MODE_INTRO[mode] || MODE_INTRO.campaign) + (mode === 'daily' ? ` Today’s twist: ${dmodStart.name}. ${dmodStart.blurb}` : ''));
   syncHud(true);
   if (el.hint) {
     const coarse = S.coarse;
@@ -976,6 +1078,15 @@ function chordForLeg(leg) {
 function continueFlight() {
   if (S.mode !== 'legClear' || !S.sim) return;
   const sim = S.sim;
+  if (S.pendingBlessings && S.pendingBlessings.length) {
+    const pick = S.selectedBlessing >= 0 && S.selectedBlessing < S.pendingBlessings.length ? S.pendingBlessings[S.selectedBlessing] : S.pendingBlessings[0];
+    const code = sim.takeBlessing(pick.index);
+    if (code > 0) S.blessings.push(code - 1);
+    S.pendingBlessings = [];
+    S.selectedBlessing = -1;
+    if (el.clearBlessings) el.clearBlessings.hidden = true;
+    syncBlessingSummary();
+  }
   sim.next();
   S.stats.set(sim.stats);
   if ((S.stats[0] | 0) !== PHASE.PLAYING) return;
@@ -1027,7 +1138,7 @@ function computeMedals(summary) {
   const list = [];
   if (victory) list.push({ id: 'dawn', name: 'Dawnbringer', detail: 'Reached the roost at dawn.' });
   if (peak >= CLOUDHERD_PEAK) list.push({ id: 'cloud', name: 'Cloudherd', detail: `Grew the flock to ${fmt(CLOUDHERD_PEAK)} starlings.` });
-  if (peak >= 4000) list.push({ id: 'sky', name: 'Skybreaker', detail: 'Grew the flock to 4,000 starlings.' });
+  if (peak >= 5000) list.push({ id: 'sky', name: 'Skybreaker', detail: 'Grew the flock to 5,000 starlings.' });
   if (embers >= 100) list.push({ id: 'chain', name: 'Chainkeeper', detail: 'Gathered 100 embers in one flight.' });
   if (spawned >= 12 && embers / spawned >= 0.92) list.push({ id: 'ember', name: 'Emberheart', detail: 'Caught at least 92% of the embers that appeared.' });
   if (perfects >= 8) list.push({ id: 'quick', name: 'Quick Hands', detail: 'Landed 8 perfect flares.' });
@@ -1157,7 +1268,8 @@ function enterClear() {
     if (el.btnContinueLabel) el.btnContinueLabel.textContent = 'Fly deeper into the long dusk';
   } else {
     const nextLeg = leg + 1;
-    el.clearEyebrow.textContent = mode === 'daily' ? `${LEG_ROMAN[leg - 1]} of III · Daily Dusk` : `${LEG_ROMAN[leg - 1]} of III · Roost reached`;
+    const dmodClear = dailyMod();
+    el.clearEyebrow.textContent = mode === 'daily' ? `${LEG_ROMAN[leg - 1]} of III · Daily Dusk · ${dmodClear.name}` : `${LEG_ROMAN[leg - 1]} of III · Roost reached`;
     el.clearTitle.textContent = leg === 1 ? 'The flock holds.' : 'They follow you still.';
     el.clearNote.textContent = leg === 1
       ? 'The first star is out. Gale lanes are rising, and the goshawks are learning your shape.'
@@ -1166,6 +1278,21 @@ function enterClear() {
       ? 'Continue into the last light'
       : 'Continue into the first light';
   }
+  // Blessing offers come from the deterministic Blood RNG and arrive as 1-based codes.
+  const offers = [];
+  if (S.sim) {
+    for (let i = 0; i < 3; i++) {
+      const code = S.sim.blessingOption(i);
+      if (code > 0) {
+        const b = BLESSINGS[code - 1];
+        if (b) offers.push({ ...b, index: i });
+      }
+    }
+  }
+  S.pendingBlessings = offers;
+  S.selectedBlessing = -1;
+  renderBlessingOptions();
+  syncBlessingSummary();
   el.clearBirds.textContent = fmt(S.stats[4]);
   el.clearBonus.textContent = `+${fmt(bonus)}`;
   el.clearScore.textContent = fmt(S.stats[3]);
@@ -1180,7 +1307,8 @@ function enterVictory() {
   setMode('victory');
   S.flareQueued = false;
   S.aimActive = false;
-  el.victoryEyebrow.textContent = mode === 'daily' ? `Daily Dusk · dawn · ${prettyDate(S.dailyDate)}` : 'Dawn · the roost is reached';
+  const dmodVic = dailyMod();
+  el.victoryEyebrow.textContent = mode === 'daily' ? `Daily Dusk · ${dmodVic.name} · dawn · ${prettyDate(S.dailyDate)}` : 'Dawn · the roost is reached';
   el.victoryTitle.textContent = 'You brought them through.';
   el.victoryNote.textContent = 'The valley turns gold, the hunters peel away, and every starling you kept is home. The night can have what’s left of the sky.';
   el.victoryNewBest.hidden = !summary.newBest;
@@ -1222,13 +1350,15 @@ function enterDefeat() {
     if (el.defeatLegs) el.defeatLegs.textContent = `${S.endlessBest.legs} legs`;
     if (el.defeatLegsRow) el.defeatLegsRow.hidden = false;
   } else {
-    el.defeatEyebrow.textContent = mode === 'daily' ? `Nightfall · Daily Dusk · ${prettyDate(S.dailyDate)}` : 'Nightfall';
+    const dmodDef = dailyMod();
+    el.defeatEyebrow.textContent = mode === 'daily' ? `Nightfall · Daily Dusk · ${dmodDef.name} · ${prettyDate(S.dailyDate)}` : 'Nightfall';
     if (el.defeatSep) el.defeatSep.hidden = false;
     if (el.defeatLeg) { el.defeatLeg.hidden = false; el.defeatLeg.textContent = `${LEG_ROMAN[leg - 1] || 'I'} · ${LEG_NAMES[(leg - 1) % 3] || 'Blue hour'}`; }
     if (el.defeatBestLabel) el.defeatBestLabel.textContent = 'Best flight';
     if (roostFail) {
+      const rn = roostNeeds();
       el.defeatTitle.textContent = 'The branches stayed too empty.';
-      el.defeatNote.textContent = 'The last light went out before enough of the flock reached the roost. Dawn needs at least 45% of the flock safe in the branches — 80% brings it early. Without them, the night takes the rest.';
+      el.defeatNote.textContent = `The last light went out before enough of the flock reached the roost. Dawn needs at least ${rn.need}% of the flock safe in the branches — ${rn.early}% brings it early. Without them, the night takes the rest.`;
     } else {
       el.defeatTitle.textContent = 'The sky went quiet.';
       el.defeatNote.textContent = 'A murmuration needs a few hundred wings to hold its shape. With the flock thinned below 200, the last stragglers scatter into the dark — but the ridge will be here when you come back.';
@@ -1250,12 +1380,13 @@ function enterDefeat() {
     if (el.defeatBestLabel) el.defeatBestLabel.textContent = 'In the branches';
     if (el.defeatEmbersLabel) el.defeatEmbersLabel.textContent = 'Dawn needs';
     el.defeatScore.textContent = fmt(flock);
+    const rn = roostNeeds();
     el.defeatBest.textContent = `${pct}%`;
-    el.defeatEmbers.textContent = '45%';
+    el.defeatEmbers.textContent = `${rn.need}%`;
     el.defeatScore.classList.remove('gold');
     el.defeatEmbers.classList.add('gold');
     const roostPct = flock > 0 ? Math.floor((roosted * 100) / flock) : 0;
-    el.defeatNote.textContent = `The last light went out with ${fmt(roosted)} of ${fmt(flock)} starlings (${roostPct}%) safe in the roost. Dawn needs at least 45% in the branches — 80% brings it early. Without them, the night takes the rest.`;
+    el.defeatNote.textContent = `The last light went out with ${fmt(roosted)} of ${fmt(flock)} starlings (${roostPct}%) safe in the roost. Dawn needs at least ${rn.need}% in the branches — ${rn.early}% brings it early. Without them, the night takes the rest.`;
   }
   renderMedals(el.defeatMedals, summary.medals, el.defeatMedalNote);
   renderUnlocks(el.defeatUnlocks, summary.newUnlocks);
@@ -1271,6 +1402,10 @@ function returnToTitle() {
     S.audio.uiTick(0);
   }
   S.shareOpen = false;
+  S.blessings = [];
+  S.pendingBlessings = [];
+  S.selectedBlessing = -1;
+  syncBlessingSummary();
   S.sim.init(makeAttractSeed());
   S.stats.set(S.sim.stats);
   S.aimActive = false;
@@ -1284,6 +1419,7 @@ function pauseGame(force = false) {
   S.pausedRendered = false;
   setMode('paused');
   S.keys.clear();
+  syncBlessingSummary();
   if (S.audio) S.audio.setPaused(true);
   showOverlay('pause', el.btnResume);
 }
@@ -1437,10 +1573,11 @@ function processEvents(count) {
         const species = data | 0;
         if (audio && playing) audio.dive();
         if (playing) {
-          if (species === 2) showHawkAlert('The Warden dives — flare!', 'warden', 1900);
+          if (species === 4) showHawkAlert('Magpie raider — flare it to drop the cache!', 'raider', 1500);
+          else if (species === 2) showHawkAlert('The Warden dives — flare!', 'warden', 1900);
           else if (species === 3) showHawkAlert('Merlin stoops — quick!', 'merlin', 1300);
           else if (species === 1) showHawkAlert('Kestrel stoops — flare!', 'kestrel', 1400);
-          else showHawkAlert('Goshawk diving — flare!', '', 1500);
+          else if (species === 0) showHawkAlert('Goshawk diving — flare!', '', 1500);
           if (S.clock - S.lastDiveHint > 9) {
             S.lastDiveHint = S.clock;
             if (species === 0) {
@@ -1497,8 +1634,48 @@ function processEvents(count) {
         burstRoostOpen(x, y);
         if (audio) audio.roostOpen();
         if (playing) {
-          setHint(S.coarse ? 'Roost open — fill the branches to 45% (80% = early dawn)' : 'Roost open — fill the branches to 45% for dawn (80% breaks it early)', 5.5);
-          announce('The roost is open. Fill at least 45% of the branches before the last light; 80% brings dawn early.');
+          const rn = roostNeeds();
+          setHint(S.coarse ? `Roost open — fill the branches to ${rn.need}% (${rn.early}% = early dawn)` : `Roost open — fill the branches to ${rn.need}% for dawn (${rn.early}% breaks it early)`, 5.5);
+          announce(`The roost is open. Fill at least ${rn.need}% of the branches before the last light; ${rn.early}% brings dawn early.`);
+        }
+        break;
+      }
+      case FX.SECOND_WIND: {
+        VFX.rings.push({ x, y, r0: 18, r1: 430, age: 0, dur: 1.1, color: COLORS.cream, alpha: 0.7, width: 1.2 });
+        VFX.rings.push({ x, y, r0: 10, r1: 260, age: 0, dur: 0.9, color: COLORS.gold, alpha: 0.55, width: 1.0 });
+        for (let k = 0; k < 18; k++) {
+          const a = Math.random() * Math.PI * 2;
+          spawnParticle({ x, y, vx: Math.cos(a) * rnd(120, 280), vy: Math.sin(a) * rnd(120, 280), life: rnd(0.5, 1.0), size: rnd(4, 8), kind: 5, color: pick([COLORS.cream, COLORS.gold]), alpha: 0.9, drag: 2.2, gravity: 0 });
+        }
+        if (audio && playing) audio.perfect();
+        if (playing) {
+          addFloater(x, y - 20, 'SECOND WIND <i>+220</i>', 'hot');
+          setHint(S.coarse ? 'Second Wind — the flock rallies once' : 'Second Wind — the flock rallies once', 3.6);
+          announce('Second Wind! The flock rallies.');
+        }
+        break;
+      }
+      case FX.RAIDER_STEAL: {
+        VFX.rings.push({ x, y, r0: 8, r1: 90, age: 0, dur: 0.55, color: COLORS.teal, alpha: 0.45, width: 1.0 });
+        if (playing) {
+          addFloater(x, y - 12, 'EMBER STOLEN', '');
+          if (!S.tutorialFlags.raider) {
+            S.tutorialFlags.raider = true;
+            setHint(S.coarse ? 'A magpie stole an ember — flare it to make it drop the cache' : 'A magpie stole an ember — flare it to make it drop the cache', 4.2);
+          }
+        }
+        break;
+      }
+      case FX.RAIDER_DROP: {
+        VFX.rings.push({ x, y, r0: 12, r1: 150, age: 0, dur: 0.7, color: COLORS.teal, alpha: 0.65, width: 1.2 });
+        for (let k = 0; k < 12; k++) {
+          const a = Math.random() * Math.PI * 2;
+          spawnParticle({ x, y, vx: Math.cos(a) * rnd(80, 210), vy: Math.sin(a) * rnd(80, 210), life: rnd(0.35, 0.7), size: rnd(3, 6), kind: 5, color: pick([COLORS.teal, COLORS.cream, COLORS.gold]), alpha: 0.9, drag: 2.4, gravity: 10 });
+        }
+        if (audio && playing) audio.chime(3, S.stats[1] | 0);
+        if (playing) {
+          const reward = fmt(Math.max(0, Math.round(data)));
+          addFloater(x, y - 12, `CACHE DROPPED <i>+${reward}</i>`, 'warm');
         }
         break;
       }
@@ -1897,7 +2074,8 @@ function syncFullscreenButton() {
 // ── Share card ────────────────────────────────────────────────────────────────────────────────
 
 function shareText(summary) {
-  const modeLabel = summary.mode === 'daily' ? `Daily Dusk ${prettyDate(summary.dailyDate)}` : summary.mode === 'endless' ? `Long Dusk · leg ${summary.leg}` : summary.victory ? 'Blue Hour to Dawn' : 'A Dusk Flight';
+  const dmodShare = dailyMod();
+  const modeLabel = summary.mode === 'daily' ? `Daily Dusk ${prettyDate(summary.dailyDate)} · ${dmodShare.name}` : summary.mode === 'endless' ? `Long Dusk · leg ${summary.leg}` : summary.victory ? 'Blue Hour to Dawn' : 'A Dusk Flight';
   const medalStr = summary.medals.length ? ` · ${summary.medals.map((m) => m.name).join(', ')}` : '';
   const tail = summary.mode === 'daily' ? `?daily=${summary.dailyDate}` : '';
   return `Vesper · ${modeLabel} — ${fmt(summary.score)} points · ${fmt(summary.peak)} peak flock${medalStr}. Beat it: https://apps.ruivo.dev/vesper/${tail}`;
@@ -2292,8 +2470,14 @@ function syncHud(force = false) {
   }
 
   // Roost countdown / progress
+  const rn = roostNeeds();
+  if (force || S.lastRoostNeed !== rn.need) {
+    S.lastRoostNeed = rn.need;
+    if (el.duskGoalHold) el.duskGoalHold.style.left = `${rn.need}%`;
+    if (el.duskGoalEarly) el.duskGoalEarly.style.left = `${rn.early}%`;
+  }
   if (el.roostGoalLabel) {
-    const goal = roostOpen ? 'Branches · pass 45%' : 'Roost in';
+    const goal = roostOpen ? `Branches · pass ${rn.need}%` : 'Roost in';
     if (force || el.roostGoalLabel.textContent !== goal) el.roostGoalLabel.textContent = goal;
   }
   el.duskBar.classList.toggle('roost-open', roostOpen && phase === PHASE.PLAYING);
@@ -2303,7 +2487,7 @@ function syncHud(force = false) {
     setText(el.timeLeft, timeText);
     el.duskBar.setAttribute('aria-valuenow', String(Math.round(barProgress * 100)));
     el.duskBar.setAttribute('aria-valuetext', roostOpen
-      ? `Roost open. ${Math.round(roostProg * 100)} percent of the flock safe in the branches. 45 percent needed for dawn; 80 percent brings dawn early.`
+      ? `Roost open. ${Math.round(roostProg * 100)} percent of the flock safe in the branches. ${rn.need} percent needed for dawn; ${rn.early} percent brings dawn early.`
       : `${Math.round(progress * 100)} percent of this leg of dusk, ${timeLeft} seconds to the roost`);
   }
 
@@ -2517,11 +2701,11 @@ function updateVisuals(dt) {
       if (state > 0.5) {
         const spec = hawkSpecies(i);
         trail.push({ x: hawks[i * 8], y: hawks[i * 8 + 1], age: 0, state, idx: i });
-        const cap = spec === 'warden' ? 18 : spec === 'merlin' ? 8 : 12;
+        const cap = spec === 'warden' ? 18 : spec === 'merlin' || spec === 'raider' ? 8 : 12;
         if (trail.length > cap) trail.shift();
-        const rate = spec === 'warden' ? 42 : spec === 'merlin' ? 32 : 26;
+        const rate = spec === 'warden' ? 42 : spec === 'merlin' || spec === 'raider' ? 30 : 26;
         if (state === 2 && Math.random() < dtC * rate) {
-          const col = spec === 'warden' ? [0.72, 0.40, 1.0] : spec === 'merlin' ? [0.52, 0.86, 1.0] : spec === 'kestrel' ? [1.0, 0.60, 0.28] : COLORS.crimson;
+          const col = spec === 'warden' ? [0.72, 0.40, 1.0] : spec === 'raider' ? [0.78, 0.93, 1.0] : spec === 'merlin' ? [0.52, 0.86, 1.0] : spec === 'kestrel' ? [1.0, 0.60, 0.28] : COLORS.crimson;
           spawnParticle({
             x: hawks[i * 8] + rnd(-7, 7), y: hawks[i * 8 + 1] + rnd(-7, 7),
             vx: -hawks[i * 8 + 2] * 0.12 + rnd(-20, 20), vy: -hawks[i * 8 + 3] * 0.12 + rnd(-20, 20),
@@ -2705,8 +2889,8 @@ function buildSprites() {
   for (let i = 0; i < MAX_HAWKS; i++) {
     const trail = VFX.hawkTrails[i];
     const spec = hawkSpecies(i);
-    const col = spec === 'warden' ? [0.72, 0.38, 1.0] : spec === 'merlin' ? [0.50, 0.84, 1.0] : spec === 'kestrel' ? [1.0, 0.58, 0.26] : [1.0, 0.32, 0.24];
-    const baseSize = spec === 'warden' ? 28 : spec === 'merlin' ? 10 : spec === 'kestrel' ? 12 : 16;
+    const col = spec === 'warden' ? [0.72, 0.38, 1.0] : spec === 'raider' ? [0.78, 0.93, 1.0] : spec === 'merlin' ? [0.50, 0.84, 1.0] : spec === 'kestrel' ? [1.0, 0.58, 0.26] : [1.0, 0.32, 0.24];
+    const baseSize = spec === 'warden' ? 28 : spec === 'raider' ? 9 : spec === 'merlin' ? 10 : spec === 'kestrel' ? 12 : 16;
     for (let k = 0; k < trail.length; k++) {
       const p = trail[k];
       const q = clamp(p.age / 0.34, 0, 1);
@@ -2908,6 +3092,7 @@ async function boot() {
 
   S.dailyDate = params.get('daily') && params.get('daily') !== '1' ? params.get('daily') : utcDateStr();
   S.dailySeed = fnv1a('vesper-daily-' + S.dailyDate) || 1;
+  S.dailyModifier = dailyModifierFor(S.dailySeed);
   loadMemory();
 
   const readBool = (key, fallback) => { try { const v = localStorage.getItem(key); return v === null ? fallback : v === '1'; } catch { return fallback; } };
@@ -2995,6 +3180,11 @@ function installDebugApi() {
     get runSeed() { return S.currentRunSeed; },
     get shareOpen() { return S.shareOpen; },
     get lastSummary() { return S.lastSummary; },
+    get dailyModifier() { const m = dailyMod(); return { id: m.id, name: m.name, blurb: m.blurb }; },
+    get modifier() { return S.runMode === 'daily' ? S.dailyModifier : 0; },
+    get blessings() { return [...S.blessings]; },
+    get pendingBlessings() { return S.pendingBlessings.map((b) => ({ id: b.id, name: b.name, index: b.index })); },
+    get selectedBlessing() { return S.selectedBlessing; },
     get quality() { return S.quality; },
     get gamepadSeen() { return S.gamepadSeen; },
     get wisp() { return { x: simWispX(), y: simWispY() }; },

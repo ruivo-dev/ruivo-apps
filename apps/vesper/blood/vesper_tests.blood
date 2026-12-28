@@ -2,7 +2,7 @@ namespace vesper
 
 fn test_state(seed: u32) -> State {
     let s = blank_state()
-    world_init(mut s, seed, 1728.0, 1080.0)
+    world_init(mut s, seed, 1920.0, 1200.0)
     s
 }
 
@@ -26,14 +26,14 @@ fn count_fx(fx: [f32], kind: f32) -> u32 {
 test "attract mode starts with a living flock and stays in bounds" {
     let s = test_state(7u32)
     assert s.phase == PHASE_ATTRACT
-    assert s.count == 760u32
+    assert s.count == 900u32
     let fx: [f32; 128] = [0.0; 128]
     let i: u32 = 0
     while i < 240u32 {
         let _ = world_step(mut s, 0.016, 0.0, 0.0, 0u32, mut fx)
         i += 1u32
     }
-    assert s.count >= 760u32 && s.count <= ATTRACT_CAP
+    assert s.count >= 900u32 && s.count <= ATTRACT_CAP
     assert s.phase == PHASE_ATTRACT
     let k: u64 = 0
     while k < s.count.to_u64() {
@@ -47,7 +47,7 @@ test "attract mode starts with a living flock and stays in bounds" {
     assert active_mote_count(s) <= 5u32
 }
 
-test "start begins leg one with a clean run and 420 birds" {
+test "start begins leg one with a clean run and 520 birds" {
     let s = test_state(11u32)
     let fx: [f32; 128] = [0.0; 128]
     world_start(mut s, mut fx)
@@ -790,5 +790,171 @@ test "a longer herd cap and fuller flock are available" {
     s.motes[0] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
     assert s.count == MAX_BIRDS.to_u32()
-    assert MAX_BIRDS == 4800u64
+    assert MAX_BIRDS == 8000u64
+}
+
+test "blessing offers are distinct, deterministic and grant a run buff" {
+    let a = test_state(401u32)
+    let b = test_state(401u32)
+    let fa: [f32; 128] = [0.0; 128]
+    let fb: [f32; 128] = [0.0; 128]
+    world_start(mut a, mut fa)
+    world_start(mut b, mut fb)
+    finish_leg(mut a, mut fa)
+    finish_leg(mut b, mut fb)
+    assert a.phase == PHASE_LEG_CLEAR
+    assert a.offer_a > 0u32 && a.offer_b > 0u32 && a.offer_c > 0u32
+    assert a.offer_a != a.offer_b && a.offer_b != a.offer_c && a.offer_a != a.offer_c
+    assert a.offer_a == b.offer_a && a.offer_b == b.offer_b && a.offer_c == b.offer_c
+    let taken = api_take_blessing(mut a, 1u32)
+    assert taken == b.offer_b
+    assert a.blessings != 0u32
+    assert a.offer_a == 0u32 && a.offer_b == 0u32 && a.offer_c == 0u32
+    assert api_take_blessing(mut a, 1u32) == 0u32
+    assert api_blessings(a) == a.blessings
+}
+
+test "Second Wind survives one collapse and consumes itself" {
+    let s = test_state(402u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    clear_motes(mut s)
+    s.defeat_cause = 0u32
+    s.blessings = 1u32 << 5u32
+    s.count = 190u32
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.phase == PHASE_PLAYING
+    assert s.count > DEFEAT_FLOOR
+    assert (s.blessings & (1u32 << 5u32)) == 0u32
+    assert count_fx(fx, FX_SECOND_WIND) == 1u32
+    // A second collapse is fatal.
+    s.count = 190u32
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.phase == PHASE_DEFEAT
+}
+
+test "Roost Call lowers both roost thresholds" {
+    let s = test_state(403u32)
+    assert roost_defeat_pct(s) == 45u32
+    assert roost_early_pct(s) == 80u32
+    let b = test_state(403u32)
+    b.blessings = 1u32 << 2u32
+    assert roost_defeat_pct(b) == 35u32
+    assert roost_early_pct(b) == 70u32
+}
+
+test "Warden's Bane drives the Warden off with one flare" {
+    let s = test_state(404u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.leg = 3u32
+    s.blessings = 1u32 << 3u32
+    s.flare_cooldown = 0.0
+    s.hawks[3] = Hawk { x: s.wisp_x + 90.0, y: s.wisp_y, vx: 0.0, vy: 0.0, state: HAWK_STALK, timer: 2.0, seed: 0.3, eaten: 0.0 }
+    let before = s.score
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.boss_hits == 1u32
+    assert s.boss_defeated == 1u32
+    assert s.score >= before + 3750u32
+    assert count_fx(fx, FX_BOSS_DOWN) == 1u32
+}
+
+test "Comet Chaser boosts comet score and Ember Lure pulls embers" {
+    let s = test_state(405u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.blessings = (1u32 << 6u32) | (1u32 << 1u32)
+    s.combo = 3u32
+    s.combo_timer = 1.0
+    s.motes[0] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 2.0, vx: 0.0, vy: 0.0 }
+    let before = s.score
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.score >= before + 135u32 * 4u32
+    // An ember well away from the star drifts toward it under Ember Lure.
+    clear_motes(mut s)
+    s.blessings = 1u32 << 1u32
+    s.motes[1] = Mote { x: s.wisp_x + 300.0, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let x0 = s.motes[1].x
+    let _ = world_step(mut s, 0.05, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.motes[1].x < x0
+}
+
+test "Magpie raiders steal embers and drop a cache when flared" {
+    let s = test_state(406u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.leg = 2u32
+    s.leg_duration = 46.0
+    s.raider_timer = 0.0
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.hawks[6].state > 0.0
+    // Put an ember right on the raider and let it steal.
+    s.motes[0] = Mote { x: s.hawks[6].x, y: s.hawks[6].y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.motes[0].active < 0.5
+    assert s.hawks[6].eaten > 0.5
+    assert count_fx(fx, FX_RAIDER_STEAL) == 1u32
+    // Flare it while it carries the ember: it drops a cache.
+    s.flare_cooldown = 0.0
+    let before = s.score
+    s.hawks[6].x = s.wisp_x + 100.0
+    s.hawks[6].y = s.wisp_y
+    s.hawks[6].state = HAWK_RETREAT
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert count_fx(fx, FX_RAIDER_DROP) == 1u32
+    assert s.score >= before + 150u32
+    assert s.hawks[6].eaten == 0.0
+}
+
+test "Daily modifiers change wind, hunter pack, raiders and ember yields" {
+    let g = test_state(407u32)
+    let fg: [f32; 256] = [0.0; 256]
+    g.modifier = 0u32
+    world_start_mode(mut g, MODE_DAILY, mut fg)
+    finish_leg(mut g, mut fg)
+    world_next(mut g, mut fg)
+    assert g.leg == 2u32
+    assert g.wind_strength > 1.3
+    let base = test_state(408u32)
+    let fb: [f32; 256] = [0.0; 256]
+    base.modifier = 2u32
+    world_start_mode(mut base, MODE_DAILY, mut fb)
+    finish_leg(mut base, mut fb)
+    world_next(mut base, mut fb)
+    assert base.wind_strength > 0.9 && base.wind_strength < 1.1
+    assert g.wind_strength > base.wind_strength + 0.3
+    let m = test_state(409u32)
+    let fm: [f32; 256] = [0.0; 256]
+    m.modifier = 2u32
+    world_start_mode(mut m, MODE_DAILY, mut fm)
+    assert m.modifier == 2u32
+    assert regular_target_for(m) == 2u32
+    let r = test_state(410u32)
+    let fr: [f32; 256] = [0.0; 256]
+    r.modifier = 1u32
+    world_start_mode(mut r, MODE_DAILY, mut fr)
+    r.leg = 1u32
+    assert raider_target_for(r) == 1u32
+    let e = test_state(411u32)
+    let fe: [f32; 256] = [0.0; 256]
+    e.modifier = 3u32
+    world_start_mode(mut e, MODE_DAILY, mut fe)
+    clear_motes(mut e)
+    e.hawk_timer = 99.0
+    e.mote_timer = 99.0
+    let before = e.count
+    e.motes[0] = Mote { x: e.wisp_x, y: e.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let _ = world_step(mut e, 0.016, e.wisp_x, e.wisp_y, AIM_ACTIVE, mut fe)
+    assert e.count == before + 21u32
 }

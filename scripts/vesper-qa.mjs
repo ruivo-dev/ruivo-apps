@@ -141,6 +141,8 @@ async function snap(page) {
     motes: vesper.motes, hawks: vesper.hawks, quality: vesper.quality, canvas: vesper.canvas,
     coarse: vesper.coarse, reduced: vesper.reduced, muted: vesper.muted, motion: vesper.motion,
     shareOpen: vesper.shareOpen, summary: vesper.lastSummary,
+    modifier: vesper.modifier, dailyModifier: vesper.dailyModifier, blessings: vesper.blessings,
+    pendingBlessings: vesper.pendingBlessings, selectedBlessing: vesper.selectedBlessing,
   }));
 }
 async function advance(page, seconds, strategy = "pilot") {
@@ -235,7 +237,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
 
   let s = await snap(page);
   let tm = await titleMetrics(page);
-  check("desktop: title is alive on attract mode", s.mode === "title" && s.stats[0] === 0 && s.stats[4] >= 760, `flock ${s.stats[4]}`);
+  check("desktop: title is alive on attract mode", s.mode === "title" && s.stats[0] === 0 && s.stats[4] >= 900, `flock ${s.stats[4]}`);
   check("desktop: no audio context before the first gesture", s.audioState === "none");
   check("desktop: title fits the viewport", tm.scrollH <= tm.clientH + 2 && tm.btnVisible, `height ${tm.scrollH}/${tm.clientH}, button ${Math.round(tm.btnTop)}–${Math.round(tm.btnBottom)}`);
   check("desktop: three mode tabs, campaign selected by default", tm.tabs.length === 3 && tm.tabs[0].mode === "campaign" && tm.tabs[0].active && tm.startLabel === "Begin the flight", tm.startLabel);
@@ -257,7 +259,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   await page.click("#btn-start");
   await page.waitForTimeout(300);
   s = await snap(page);
-  check("desktop: clicking Begin starts leg 1 of the campaign", s.mode === "playing" && s.runMode === "campaign" && s.stats[0] === 1 && s.stats[1] === 1 && s.stats[4] === 420, `leg ${s.stats[1]} count ${s.stats[4]}`);
+  check("desktop: clicking Begin starts leg 1 of the campaign", s.mode === "playing" && s.runMode === "campaign" && s.stats[0] === 1 && s.stats[1] === 1 && s.stats[4] === 520, `leg ${s.stats[1]} count ${s.stats[4]}`);
   check("desktop: audio wakes on the user gesture", s.audioReady && s.audioState === "running", s.audioState);
   check("desktop: a tutorial ember waits beside the opening flock", s.motes.length >= 1, `${s.motes.length} ember(s)`);
   check("desktop: title overlay is hidden and a hint is visible", await page.evaluate(() => document.getElementById("title-screen").hidden && document.getElementById("hint").classList.contains("show")));
@@ -279,7 +281,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   await page.screenshot({ path: path.join(outDir, "play.png") });
   s = await snap(page);
   check("desktop: real mouse movement guides the star", moved && Math.hypot(s.wisp.x - s.world.w / 2, s.wisp.y - s.world.h * 0.47) > 40, `wisp ${s.wisp.x.toFixed(0)},${s.wisp.y.toFixed(0)}`);
-  check("desktop: sweeping an ember grows the flock and scores", collected && s.stats[4] > 420 && s.stats[3] > 0 && s.stats[13] >= 1, `embers ${s.stats[13]} flock ${s.stats[4]} score ${s.stats[3]}`);
+  check("desktop: sweeping an ember grows the flock and scores", collected && s.stats[4] > 520 && s.stats[3] > 0 && s.stats[13] >= 1, `embers ${s.stats[13]} flock ${s.stats[4]} score ${s.stats[3]}`);
 
   // Hold Shift: fold into a ribbon, drain breath, recapture on release.
   const breath0 = s.stats[24];
@@ -379,10 +381,26 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   }));
   check("desktop: roost panel presents the leg 1 tally", !clearUi.hidden && clearUi.eyebrow === "I of III · Roost reached" && clearUi.title === "The flock holds." && clearUi.bonus.startsWith("+") && clearUi.active === "btn-continue" && !clearUi.alert, `${clearUi.title} ${clearUi.bonus}`);
   check("desktop: clear panel keeps the primary action on-screen", (await overlayFits(page, "#clear-screen")).primaryFullyVisible);
+  const blessUi = await page.evaluate(() => {
+    const wrap = document.getElementById("blessing-options");
+    const cards = [...wrap.querySelectorAll(".blessing-card")];
+    const before = cards.map((c) => ({ name: c.querySelector(".blessing-name").textContent, pressed: c.getAttribute("aria-pressed") }));
+    const second = cards[1];
+    if (second) second.click();
+    return {
+      hidden: document.getElementById("clear-blessings").hidden, count: cards.length, before,
+      chosenId: second ? Number(second.dataset.blessing) : -1, chosenName: second ? second.querySelector(".blessing-name").textContent : "",
+      selected: second ? second.classList.contains("selected") : false,
+      pressed: second ? second.getAttribute("aria-pressed") : "",
+      hint: document.getElementById("clear-blessing-hint").textContent,
+    };
+  });
+  check("desktop: leg clear offers three blessings and lets the player pick one", !blessUi.hidden && blessUi.count === 3 && blessUi.before.every((b) => b.pressed === "false") && blessUi.selected && blessUi.pressed === "true" && /chosen/i.test(blessUi.hint || ""), JSON.stringify(blessUi));
   await page.click("#btn-continue");
   await page.waitForTimeout(300);
   s = await snap(page);
   check("desktop: Continue opens leg 2 with the flock carried over", s.mode === "playing" && s.stats[1] === 2 && s.stats[4] === leg1Count && s.stats[9] < 1, `leg ${s.stats[1]}, flock ${s.stats[4]} (carried ${leg1Count})`);
+  check("desktop: the chosen blessing is applied for the rest of the flight", s.blessings.length === 1 && s.blessings[0] === blessUi.chosenId, `chose ${blessUi.chosenName} (#${blessUi.chosenId}) → ${JSON.stringify(s.blessings)}`);
 
   // Leg 2: gale lanes, rain, kestrel.
   r = await advance(page, 19, "pilot");
@@ -390,13 +408,16 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   await page.screenshot({ path: path.join(outDir, "play-rain.png") });
   s = await snap(page);
   const speciesNow = s.hawks.map((h) => h.species);
-  check("desktop: leg 2 brings gale wind, rain, a kestrel and a merlin", s.mode === "playing" && s.stats[1] === 2 && s.stats[19] > 0.9 && s.motion.rain > 0.45 && speciesNow.includes("goshawk") && speciesNow.includes("kestrel") && speciesNow.includes("merlin"), `wind ${s.stats[19]}, rain ${s.motion.rain.toFixed(2)}, hunters ${speciesNow.join("+")}`);
+  check("desktop: leg 2 brings gale wind, rain, kestrel, merlin and a magpie raider", s.mode === "playing" && s.stats[1] === 2 && s.stats[19] > 0.9 && s.motion.rain > 0.45 && speciesNow.includes("goshawk") && speciesNow.includes("kestrel") && speciesNow.includes("merlin") && speciesNow.includes("raider"), `wind ${s.stats[19]}, rain ${s.motion.rain.toFixed(2)}, hunters ${speciesNow.join("+")}`);
   check("desktop: wind lanes push the guiding star off a straight hold", true, `lanes ${s.stats[17].toFixed(0)} / ${s.stats[18].toFixed(0)}`);
   r = await advance(page, 50, "pilot");
   check("desktop: leg 2 reaches the roost", r.mode === "legClear" && r.stats[1] === 2, `score ${r.stats[3]}, flock ${r.stats[4]}`);
   await page.waitForTimeout(600);
+  const autoPick = await page.evaluate(() => ({ active: document.getElementById("clear-active-blessings").textContent, cards: document.querySelectorAll("#blessing-options .blessing-card").length }));
   await page.click("#btn-continue");
   await page.waitForTimeout(300);
+  s = await snap(page);
+  check("desktop: a second blessing is auto-picked if Continue is pressed without choosing", autoPick.cards === 3 && /Blessings this flight:/i.test(autoPick.active) && s.blessings.length === 2, `${autoPick.active} → ${JSON.stringify(s.blessings)}`);
 
   // Leg 3: the Warden.
   r = await advance(page, 24.2, "pilot");
@@ -408,7 +429,7 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   const bossMeterShown = await page.locator("#boss-meter").evaluate((n) => n.classList.contains("show"));
   check("desktop: the Warden arrives in the last leg with a two-pip meter", s.mode === "playing" && bossState >= 1 && (bossState === 2 || s.hawks.some((h) => h.species === "warden")) && (bossMeterShown === (bossState === 1)), `boss state ${bossState}, meter ${bossMeterShown}, hunters ${s.hawks.map((h) => h.species).join("+")}`);
   const packSpecies = s.hawks.map((h) => h.species);
-  check("desktop: leg 3 fields four regular hunters plus the Warden", s.hawks.length >= 5 && ["goshawk", "kestrel", "merlin", "warden"].every((k) => packSpecies.includes(k)), `pack ${s.hawks.length}: ${packSpecies.join("+")}`);
+  check("desktop: leg 3 fields four regular hunters, a magpie raider and the Warden", s.hawks.length >= 6 && ["goshawk", "kestrel", "merlin", "warden", "raider"].every((k) => packSpecies.includes(k)), `pack ${s.hawks.length}: ${packSpecies.join("+")}`);
   r = await advance(page, 24, "pilot");
   if (r.mode === "playing") r = await advance(page, 16, "pilot");
   check("desktop: leg 3 ends in dawn with the roost filled", r.mode === "victory" && r.stats[0] === 3 && r.stats[20] === 1 && r.stats[27] > 300 && r.stats[4] >= 1000, `score ${r.stats[3]}, roosted ${r.stats[27]}/${r.stats[4]}, t ${r.stats[9].toFixed(1)}s`);
@@ -499,12 +520,12 @@ section("Desktop 1440×900 — campaign, sharing, modes");
   // Daily Dusk: same seed, separate best, Daily Star medal.
   await page.click('.mode-tab[data-mode="daily"]');
   await page.waitForTimeout(180);
-  const dailyTab = await page.evaluate(() => ({ selected: vesper.selectedMode, note: document.getElementById("title-mode-note").textContent, btn: document.getElementById("btn-start").innerText.trim(), date: document.getElementById("mode-daily-date").textContent }));
-  check("desktop: Daily Dusk tab explains the shared seed", dailyTab.selected === "daily" && /Same dusk for everyone/i.test(dailyTab.note) && /today/i.test(dailyTab.btn), dailyTab.btn);
+  const dailyTab = await page.evaluate(() => ({ selected: vesper.selectedMode, note: document.getElementById("title-mode-note").textContent, btn: document.getElementById("btn-start").innerText.trim(), date: document.getElementById("mode-daily-date").textContent, mod: vesper.dailyModifier }));
+  check("desktop: Daily Dusk tab explains the shared seed and today’s twist", dailyTab.selected === "daily" && /Same dusk for everyone/i.test(dailyTab.note) && dailyTab.note.includes("Twist:") && dailyTab.note.includes(dailyTab.mod.name) && /today/i.test(dailyTab.btn), `${dailyTab.mod.name} · ${dailyTab.btn}`);
   await page.click("#btn-start");
   await page.waitForTimeout(300);
   s = await snap(page);
-  check("desktop: Daily Dusk uses the date seed", s.mode === "playing" && s.runMode === "daily" && s.runSeed === s.dailyBest.seed && s.stats[2] === 3, `seed ${s.runSeed}`);
+  check("desktop: Daily Dusk uses the date seed and applies its modifier", s.mode === "playing" && s.runMode === "daily" && s.runSeed === s.dailyBest.seed && s.stats[2] === 3 && s.modifier === dailyTab.mod.id, `seed ${s.runSeed}, modifier ${s.modifier} (${dailyTab.mod.name})`);
   let dailyVictory = null;
   for (let leg = 1; leg <= 3; leg++) {
     r = await advance(page, 60, "pilot");
@@ -613,7 +634,7 @@ section("Phone 390×844 — touch, Fold, Flare, full run");
   await page.tap("#btn-start");
   await page.waitForTimeout(300);
   s = await snap(page);
-  check("phone: tapping Begin starts the flight", s.mode === "playing" && s.stats[4] === 420 && s.runMode === "campaign");
+  check("phone: tapping Begin starts the flight", s.mode === "playing" && s.stats[4] === 520 && s.runMode === "campaign");
 
   // Real touch drag.
   const cdp = await context.newCDPSession(page);
@@ -756,7 +777,7 @@ section("Reduced motion 1280×800");
   let r = await advance(page, 16, "pilot");
   await page.waitForTimeout(500);
   const after = await snap(page);
-  check("reduced motion: the flight still plays with fold, flare and embers", r.mode === "playing" && after.stats[13] >= 3 && after.stats[4] > 420, `embers ${after.stats[13]}, flock ${after.stats[4]}`);
+  check("reduced motion: the flight still plays with fold, flare and embers", r.mode === "playing" && after.stats[13] >= 3 && after.stats[4] > 520, `embers ${after.stats[13]}, flock ${after.stats[4]}`);
   assertNoErrors(logs, "reduced motion");
   await context.close();
 }
@@ -805,7 +826,7 @@ section("Performance headroom — actual frame cost");
 // 5. Stress — full flock, Warden, rain and murmuration
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
-section("Stress — ~4,400 birds in Long Dusk leg 9 with five hunters, Warden, rain and roost");
+section("Stress — ~7,000 birds in Long Dusk leg 9 with hunters, raider, Warden and rain");
 {
   const context = await perfBrowser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
@@ -831,9 +852,9 @@ section("Stress — ~4,400 birds in Long Dusk leg 9 with five hunters, Warden, r
   })()`);
   await page.waitForTimeout(520);
   const s = await snap(page);
-  check("stress: Long Dusk leg 9 reaches a near-capacity flock under rain and Warden", reached.failed === 0 && reached.mode === "playing" && reached.leg === 9 && s.mode === "playing" && s.stats[1] === 9 && s.stats[4] >= 4000 && s.stats[19] > 0.5 && s.motion.rain > 0.4 && s.hawks.some((h) => h.species === "warden") && s.hawks.some((h) => h.species === "merlin") && reached.hawks >= 6, `flock ${s.stats[4]}, score ${s.stats[3]}, rain ${s.motion.rain.toFixed(2)}, boss ${s.stats[22]}, hunters ${s.hawks.map((h) => h.species).join("+")}`);
+  check("stress: Long Dusk leg 9 reaches a near-capacity flock under rain and Warden", reached.failed === 0 && reached.mode === "playing" && reached.leg === 9 && s.mode === "playing" && s.stats[1] === 9 && s.stats[4] >= 5500 && s.stats[19] > 0.5 && s.motion.rain > 0.4 && s.hawks.some((h) => h.species === "warden") && s.hawks.some((h) => h.species === "merlin") && reached.hawks >= 6, `flock ${s.stats[4]}, score ${s.stats[3]}, rain ${s.motion.rain.toFixed(2)}, boss ${s.stats[22]}, hunters ${s.hawks.map((h) => h.species).join("+")}`);
   const fps = await measureFps(page, 2000);
-  check("stress: still within a 60fps budget with ~4,400 birds, six hunters, Warden, rain and particles", fps.avg <= 17.2, `avg ${fps.avg.toFixed(2)}ms (~${fps.fps.toFixed(0)} fps headroom), p95 ${fps.p95.toFixed(2)}ms, worst ${fps.worst.toFixed(2)}ms, flock ${s.stats[4]}`);
+  check("stress: still within a 60fps budget with ~7,000 birds, hunters, raider, Warden, rain and particles", fps.avg <= 17.2, `avg ${fps.avg.toFixed(2)}ms (~${fps.fps.toFixed(0)} fps headroom), p95 ${fps.p95.toFixed(2)}ms, worst ${fps.worst.toFixed(2)}ms, flock ${s.stats[4]}`);
   check("stress: visual quality never had to drop", s.quality === 1, `quality ${s.quality}, canvas ${s.canvas.w}×${s.canvas.h}`);
   await page.screenshot({ path: path.join(outDir, "stress-warden.png") });
   assertNoErrors(logs, "stress");
@@ -1201,7 +1222,7 @@ section("Cloudherd / Tide unlock parity — desktop and portrait");
       }
       return { mode: r.mode, peak: r.stats[5] | 0, medals: ((vesper.lastSummary && vesper.lastSummary.medals) || []).map((m) => m.id), unlocked: vesper.unlocked };
     })()`);
-    check(`cloudherd parity: ${c.label} pilot earns Cloudherd and Tide`, out.mode === "victory" && out.peak >= 3100 && out.medals.includes("cloud") && out.unlocked.includes("tide"), JSON.stringify(out));
+    check(`cloudherd parity: ${c.label} pilot earns Cloudherd and Tide`, out.mode === "victory" && out.peak >= 4000 && out.medals.includes("cloud") && out.unlocked.includes("tide"), JSON.stringify(out));
     assertNoErrors(logs, `cloudherd ${c.label}`);
     await context.close();
   }
