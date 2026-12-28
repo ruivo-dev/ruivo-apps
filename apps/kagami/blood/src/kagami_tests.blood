@@ -1196,12 +1196,14 @@ test "shrine waves avoid koi and tengu" {
     assert entry_kind(wave_entry(0, 0, 0)) == 1
     assert entry_kind(wave_entry(0, 1, 0)) == 2 && is_elite_entry(wave_entry(0, 1, 0))
     assert entry_kind(wave_entry(0, 1, 6)) == 5
+    assert entry_kind(wave_entry(0, 1, 7)) == 5 && is_elite_entry(wave_entry(0, 1, 7))
     assert entry_kind(wave_entry(0, 2, 0)) == 4
     assert entry_kind(wave_entry(0, 2, 1)) == 1
     assert entry_kind(wave_entry(0, 2, 2)) == 1
     assert entry_kind(wave_entry(0, 2, 3)) == 2 && is_elite_entry(wave_entry(0, 2, 3))
     assert entry_kind(wave_entry(0, 2, 6)) == 0
     assert entry_kind(wave_entry(0, 2, 7)) == 0
+    assert entry_kind(wave_entry(0, 2, 8)) == 4 && is_elite_entry(wave_entry(0, 2, 8))
     // Bamboo and sanctum keep koi/tengu variety.
     assert entry_kind(wave_entry(1, 0, 0)) == 3
     assert entry_kind(wave_entry(1, 0, 6)) == 6

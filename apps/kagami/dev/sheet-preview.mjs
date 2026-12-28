@@ -148,9 +148,11 @@ try {
       g.debug.forceStage(stage);
       for (let i = 0; i < 30; i++) window.__step(1);
       for (let k = 0; k < dialogue && g.host.dialogue; k++) window.__qa.tap('confirm', 2);
-      for (let i = 0; i < 160; i++) window.__step(1);
-      for (let i = 0; i < 500; i++) { window.__step(1); if (g.snap.boss && g.snap.boss.state === 1 && g.snap.boss.stateT > 0.25) break; }
     }, { stage, dialogue });
+    // boss intro card (roomT ~ 0.45)
+    await page.evaluate(() => { const g = window.__game; for (let i = 0; i < 60; i++) { const s = window.__step(1); if (g.snap.header && g.snap.boss && g.snap.boss.present && g.snap.header.roomT > 0.42) break; } });
+    await shot(tag + '-intro');
+    await page.evaluate(() => { const g = window.__game; for (let i = 0; i < 500; i++) { window.__step(1); if (g.snap.boss && g.snap.boss.state === 1 && g.snap.boss.stateT > 0.25) break; } });
     await shot(tag);
   };
   await bossShot(1, '06-boss-widow');

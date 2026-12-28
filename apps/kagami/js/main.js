@@ -11,6 +11,7 @@ import { createVfx } from './vfx.js';
 import { loadArt } from './art/backdrops.js';
 import { preloadSprites } from './sheetrig.js';
 import { preloadFx, createSheetFx } from './art/sheetfx.js';
+import { preloadUi } from './art/sengoku-ui.js';
 
 const params = new URLSearchParams(location.search);
 // Deterministic test mode: ?step fixes the run seed (override with &seed=N).
@@ -126,7 +127,8 @@ async function boot() {
   const corePromise = loadCore({ url: './kagami.wasm?v=90' });
   const spritePromise = preloadSprites();
   const fxPromise = preloadFx();
-  const [art, core] = await Promise.all([artPromise, corePromise, spritePromise, fxPromise]);
+  const uiPromise = preloadUi();
+  const [art, core] = await Promise.all([artPromise, corePromise, spritePromise, fxPromise, uiPromise]);
   window.__SPRITES_READY = true;
   if (!core || core.version !== 900) throw new Error(`kagami.wasm version mismatch (${core && core.version})`);
   window.__ART_LOADED = true;

@@ -104,16 +104,43 @@ const colOf = (c) => COL[Math.max(0, Math.min(COL.length - 1, Math.floor(c || 0)
 // Per-kind paint routines
 // ---------------------------------------------------------------------------
 function paintSlashArc(ctx, f, k) {
-  const range = f.a > 4 ? f.a : 64, heavy = (f.aux | 0) === 1;
+  const range = f.a > 4 ? f.a : 64;
+  const aux = f.aux | 0;
+  const weapon = Math.floor(aux / 4) % 4; // 0 katana, 1 tessen, 2 odachi, 3 dash
+  const heavy = (aux & 1) === 1;
+  const finisher = (aux & 2) === 2;
   let dx = +f.ax || 0, dy = +f.ay || 0;
   if (!dx && !dy) dx = 1;
   const dir = Math.atan2(dy, dx);
-  const hex = colOf(f.c);
-  const s = clamp(range / (heavy ? 145 : 168), 0.42, 1.15);
+  let hex = colOf(f.c);
+  if (weapon === 1 && f.c === 0) hex = '#e8f6ff'; // tessen wind blades: pale steel
+  if (weapon === 2 && f.c === 0) hex = '#ffd28a'; // odachi: warm gold slash
+  const alpha = k > 0.8 ? (1 - k) / 0.2 : 1;
+  if (weapon === 1) {
+    // Tessen fan: sickle-wind crescent; finisher scatters shuriken blades.
+    if (finisher) {
+      const key2 = 'shuriken_scatter';
+      const s2 = clamp(range / 150, 0.42, 1.05);
+      const fr2 = Math.floor(clamp(k, 0, 0.999) * IMGS[key2].frames);
+      stamp(ctx, key2, hex, fr2, f.x + Math.cos(dir) * 6, f.y - 10 + Math.sin(dir) * 6, s2, dir, 'center', alpha);
+    } else {
+      const s = clamp(range / (heavy ? 165 : 190), 0.42, 1.05);
+      const fr = Math.floor(clamp(k, 0, 0.999) * IMGS.sickle_wind.frames);
+      stamp(ctx, 'sickle_wind', hex, fr, f.x + Math.cos(dir) * 6, f.y - 10 + Math.sin(dir) * 6, s, dir, 'left', alpha);
+    }
+    return;
+  }
+  if (finisher) {
+    const s = clamp(range / (weapon === 2 ? 120 : 145), 0.45, 1.25);
+    const fr = Math.floor(clamp(k, 0, 0.999) * IMGS.cross_slash.frames);
+    stamp(ctx, 'cross_slash', hex, fr, f.x + Math.cos(dir) * 6, f.y - 10 + Math.sin(dir) * 6, s, dir, 'center', alpha);
+    return;
+  }
+  const s = clamp(range / (weapon === 2 ? (heavy ? 120 : 132) : (heavy ? 145 : 168)), 0.42, 1.35);
   const key = 'iai_slash';
   const fr = Math.floor(clamp(k, 0, 0.999) * IMGS[key].frames);
   const off = heavy ? 6 : 4;
-  stamp(ctx, key, hex, fr, f.x + Math.cos(dir) * off, f.y - 10 + Math.sin(dir) * off, s, dir, 'left', k > 0.8 ? (1 - k) / 0.2 : 1);
+  stamp(ctx, key, hex, fr, f.x + Math.cos(dir) * off, f.y - 10 + Math.sin(dir) * off, s, dir, 'left', alpha);
 }
 
 function paintSlashRing(ctx, f, k) {
@@ -244,7 +271,7 @@ function readyFor(rule) {
     return [IMGS.petal_storm, IMGS.seal_circle].every((s) => s && s.ready);
   }
   if (rule.need === 'iai_slash') {
-    return [IMGS.iai_slash, IMGS.spin_slash].every((s) => s && s.ready);
+    return [IMGS.iai_slash, IMGS.spin_slash, IMGS.cross_slash, IMGS.sickle_wind, IMGS.shuriken_scatter].every((s) => s && s.ready);
   }
   const a = IMGS[rule.need];
   return Boolean(a && a.ready);

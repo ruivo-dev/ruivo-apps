@@ -124,11 +124,11 @@ priv fn start_dash(mut w: World, dirx: f32, diry: f32) -> bool {
     }
     p.state = PS_DASH
     p.state_t = 0.0
-    p.state_dur = 0.14
+    p.state_dur = 0.15
     p.dash_t = 0.0
     p.atk_kind = AK_DASH
     p.atk_t = 0.0
-    p.atk_dur = 0.14
+    p.atk_dur = 0.15
     p.atk_active = 0
     p.atk_dir_fx = 0
     p.atk_riposte = 0
@@ -291,14 +291,17 @@ priv fn resolve_attack_hits(mut w: World, def: AtkDef) {
 priv fn attack_start_fx(mut w: World, kind: u32, def: AtkDef) {
     let p = w.player
     let range_v = def.range * attack_range_mul(w, kind)
-    let color = if p.form == 1 { 3.0 } else { 0.0 }
+    let color: f32 = if p.form == 1 { 3.0 } else { 0.0 }
     let heavy = def.heavy != 0
+    // aux encodes weapon (bits 2-3: 0 katana, 1 tessen, 2 odachi), finisher
+    // (bit 1: L3) and heavy (bit 0) so the sheet FX layer can vary per weapon.
+    let auxv: f32 = (if heavy { 1.0 } else { 0.0 }) + (if kind == AK_LIGHT3 { 2.0 } else { 0.0 }) + p.weapon.to_f32() * 4.0
     if kind == AK_CLEAVE {
-        let ring_col = if p.form == 1 { 3.0 } else { 1.0 }
-        spawn_fx(mut w, FX_SLASH_ARC, p.x, p.y, p.atk_aim_x, p.atk_aim_y, 0.24, range_v, def.arc, ring_col, 1.0)
+        let ring_col: f32 = if p.form == 1 { 3.0 } else if p.weapon == 1 { 4.0 } else if p.weapon == 2 { 2.0 } else { 1.0 }
+        spawn_fx(mut w, FX_SLASH_ARC, p.x, p.y, p.atk_aim_x, p.atk_aim_y, 0.24, range_v, def.arc, if p.form == 1 { 3.0 } else { ring_col }, (if heavy { 1.0 } else { 0.0 }) + w.player.weapon.to_f32() * 4.0)
         spawn_fx(mut w, FX_SLASH_RING, p.x, p.y, 0.0, 0.0, 0.24, range_v * 0.96, 0.0, ring_col, 0.0)
     } else {
-        spawn_fx(mut w, FX_SLASH_ARC, p.x, p.y, p.atk_aim_x, p.atk_aim_y, if heavy { 0.2 } else { 0.16 }, range_v, def.arc, color, if heavy { 1.0 } else { 0.0 })
+        spawn_fx(mut w, FX_SLASH_ARC, p.x, p.y, p.atk_aim_x, p.atk_aim_y, if heavy { 0.2 } else { 0.16 }, range_v, def.arc, color, auxv)
     }
     if kind == AK_LIGHT3 && skill_has(w, SK_TWIN_FANG) {
         let lv = skill_lv(w, SK_TWIN_FANG).to_f32()
@@ -519,8 +522,8 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
     // ── State: DASH ─────────────────────────────────────────────────────────
     if p.state == PS_DASH {
         let q = w.player
-        let prog = clampf(q.state_t / 0.14, 0.0, 1.0)
-        let sp = 840.0 * (1.0 - 0.45 * prog)
+        let prog = clampf(q.state_t / 0.15, 0.0, 1.0)
+        let sp = 930.0 * (1.0 - 0.42 * prog)
         q.x = clamp_floor_x(q.x + q.dash_dir_x * sp * dt, PLAYER_R)
         q.y = clamp_floor_y(q.y + q.dash_dir_y * sp * dt, PLAYER_R)
         q.dash_t += dt
@@ -541,7 +544,7 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             q.atk_active = 0
             q.post_dash_t = 0.12
             if moving {
-                let sp2 = 234.0 * (if q.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
+                let sp2 = 252.0 * (if q.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
                 q.vx = nx * sp2
                 q.vy = ny * sp2
             } else {
@@ -688,10 +691,23 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         }
         let _ = prev_for_hit
 
+        // Hades-style dash-cancel: once the active window opens, a dash charge
+        // may cancel any attack recovery. Dash charges gate the loop and it
+        // keeps the attack -> dash -> dash-attack rhythm fluid.
+        if q.buf_dash > 0.0 && q.dash_charges > 0 && q.atk_t >= def.act0 {
+            q.buf_dash = 0.0
+            w.player = q
+            let ddx = if moving { nx } else { q.aim_x }
+            let ddy = if moving { ny } else { q.aim_y }
+            let _ = start_dash(mut w, ddx, ddy)
+            separate_player(mut w)
+            return
+        }
+
         // Chain / cancel after active window.
-        // Heavy is a committed finisher: it cannot chain out (light / dash /
-        // parry / skill / flip) until its full 0.38 s recovery ends, closing
-        // the light<->heavy cancel loop; other attacks must also finish their
+        // Heavy is a committed finisher: it cannot chain out (light / parry /
+        // skill / flip) until its full 0.38 s recovery ends, closing the
+        // light<->heavy cancel loop; other attacks must also finish their
         // recovery before cancelling INTO heavy (checked below).
         if q.atk_t >= def.act1 && (kind != AK_HEAVY || q.atk_t >= def.dur) {
             if q.buf_skill[0] > 0.0 || q.buf_skill[1] > 0.0 || q.buf_skill[2] > 0.0 {
@@ -873,7 +889,7 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             }
         }
     }
-    let speed = 234.0 * (if q0.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
+    let speed = 252.0 * (if q0.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
     let tx = if moving { nx * speed } else { 0.0 }
     let ty = if moving { ny * speed } else { 0.0 }
     let f = minf(1.0, 25.0 * dt)

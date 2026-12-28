@@ -48,6 +48,15 @@ const FX = [
   ['afterimage_dash', 'jp_afterimage_dash'],
   ['smoke_escape', 'jp_smoke_escape'],
   ['seal_circle', 'jp_seal_circle'],
+  ['sickle_wind', 'jp_sickle_wind'],
+  ['shuriken_scatter', 'jp_shuriken_scatter'],
+  ['tidal_wave', 'jp_tidal_wave'],
+  ['crow_swarm', 'jp_crow_swarm'],
+  ['flame_wall', 'jp_flame_wall'],
+  ['tatsumaki', 'jp_tatsumaki'],
+  ['paper_cranes', 'jp_paper_cranes'],
+  ['quake', 'jp_quake'],
+  ['arrow_rain', 'jp_arrow_rain'],
 ];
 
 function mkdirp(p) { fs.mkdirSync(p, { recursive: true }); }
@@ -91,6 +100,35 @@ for (const rel of COPY_EXTRA) {
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(destRoot, rel));
 }
 
+// UI skill/item icons (32x32)
+const uiOut = path.join(destRoot, 'ui');
+mkdirp(uiOut);
+const uiManifest = {};
+const uiKeys = ['barrier', 'block', 'cast', 'dash', 'fire', 'heal', 'shuriken', 'slash', 'stealth', 'talisman', 'thrust', 'whirlwind'];
+for (const k of uiKeys) {
+  const f = `ui_sengoku_skill_${k}.png`;
+  const src = path.join(srcRoot, 'ui', f);
+  if (fs.existsSync(src)) { fs.copyFileSync(src, path.join(uiOut, f)); uiManifest[`skill_${k}`] = `./assets/sengoku/ui/${f}`; }
+}
+for (const k of ['key', 'koban', 'lantern_blue', 'lantern_red', 'medicine', 'onigiri', 'rice_bag', 'rope', 'sake', 'scroll', 'smoke_bomb', 'talisman', 'tea_bowl']) {
+  const f = `ui_sengoku_item_${k}.png`;
+  const src = path.join(srcRoot, 'ui', f);
+  if (fs.existsSync(src)) { fs.copyFileSync(src, path.join(uiOut, f)); uiManifest[`item_${k}`] = `./assets/sengoku/ui/${f}`; }
+}
+
+// Dialogue / shop / event portraits (128px, 3 expressions each where present)
+const portraitOut = path.join(destRoot, 'portraits');
+mkdirp(portraitOut);
+const portraitManifest = {};
+const npcs = ['merchant', 'teahouse', 'kannushi', 'onmyoji', 'smith', 'geisha', 'daimyo', 'kunoichi', 'tomoe', 'monk', 'farmer'];
+for (const npc of npcs) {
+  for (const ex of ['neutral', 'happy', 'angry', 'surprised', 'worried', 'battle']) {
+    const f = `jp_npc_${npc}_${ex}.png`;
+    const src = path.join(srcRoot, 'characters', f);
+    if (fs.existsSync(src)) { fs.copyFileSync(src, path.join(portraitOut, f)); portraitManifest[`${npc}_${ex}`] = `./assets/sengoku/portraits/${f}`; }
+  }
+}
+
 const jsOut = path.join(repo, 'apps/kagami/js/art/sengoku-manifest.js');
 mkdirp(path.dirname(jsOut));
 const lines = [
@@ -102,6 +140,14 @@ const lines = [
   '',
   'export const SENGOKU_FX = {',
   ...Object.entries(fxManifest).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`),
+  '};',
+  '',
+  'export const SENGOKU_UI = {',
+  ...Object.entries(uiManifest).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`),
+  '};',
+  '',
+  'export const SENGOKU_PORTRAITS = {',
+  ...Object.entries(portraitManifest).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`),
   '};',
   '',
 ];

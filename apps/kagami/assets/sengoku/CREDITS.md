@@ -38,10 +38,15 @@ sprites, see the evaluation notes in `docs/kagami/redesign-9.0.md`.
   - Ink Crane → **Ink Tengu** `jp_boss_daitengu_*`
   - Mirror Thief → `jp_boss_tamamo_human_*` (phase 1) / `jp_boss_tamamo_*`
     (phase 2 nine-tailed fox)
-- `fx/` — 13 white→grey 256 px strips used by `js/art/sheetfx.js`
+- `fx/` — 22 white→grey 256 px strips used by `js/art/sheetfx.js`
   (iai_slash, spin_slash, cross_slash, petal_storm, ward_barrier,
   chain_bind, raikiri, kitsunebi, ink_splatter, drum_wave, afterimage_dash,
-  smoke_escape, seal_circle).
+  smoke_escape, seal_circle, sickle_wind, shuriken_scatter, tidal_wave,
+  crow_swarm, flame_wall, tatsumaki, paper_cranes, quake, arrow_rain).
+- `ui/` — 12 skill icons + 13 item icons (32 px) used on boon cards, HUD
+  slots and shop rows (`js/art/sengoku-ui.js`).
+- `portraits/` — 55 NPC dialogue portraits (128 px, multiple expressions)
+  for peddler / event / dialogue frames.
 
 ## Runtime modifications
 

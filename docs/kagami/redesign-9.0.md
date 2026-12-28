@@ -209,9 +209,49 @@ width, smaller spin-ring scale, death splat drawn under actors at ~0.6×,
 parry uses the talisman ward-ring frame instead of the pale slab.
 
 Still open for round 5: illustrated draft/shop/event/dialogue plates and
-portraits; per-move/per-weapon miko attack differentiation; stronger actor
+portraits (draft/shop/event/dialogue portrait+icon pass landed in 2d); per-move
+miko attack differentiation (weapon/finisher FX bits in 2d); stronger actor
 light grade / pixel backdrops; pause BUILD footer wrap; run depth (3 acts,
 3 events, rank-up shops); lazier FX/fallback loading; audio audition.
+
+## 2d. Round 5 — "Hades-like" feel + presentation pass
+
+Trigger: user feedback that the game plays 1/10 next to Hades and asked for a
+Hades-style overhaul (non-commercial hobby project) + noted Hugging Face models
+might be the answer for proper animation sheets (research captured in
+`docs/kagami/art/hf-animation-models-2026.md`).
+
+- **Combat feel (Blood)**:
+  - Dash-cancel: once an attack's active window opens (`atk_t >= act0`) a dash
+    charge cancels its recovery (Hades attack→dash→dash-attack rhythm); dash
+    charges still gate the loop, and heavy's full-recovery chain gate still
+    blocks free cancel chains.
+  - Move speed 234→252, dash 0.14 s/840 → 0.15 s/930; light/heavy/kill hitstop,
+    shake & zoom nudged up for chunkier contact.
+  - Faster wave pacing after clears (0.9/0.55 → 0.5/0.35 s); waves enlarged to
+    8/9/10 enemies with more elites (Elite Oni in final waves, double-elite
+    bamboo/sanctum waves).
+  - Weapon & finisher identity in slash FX: `aux` now encodes weapon (katana /
+    tessen / odachi), L3 finisher and heavy; tessen uses `sickle_wind` +
+    `shuriken_scatter` finisher, odachi gets larger gold crescents, katana keeps
+    pink/jade `iai_slash`, L3 uses `cross_slash`; cleave ring tinted per weapon.
+- **Presentation (render.js / sengoku-ui.js)**:
+  - **Boss intro cards**: letterboxed title card with act tag, boss name
+    (scale 2 display font), subtitle and gold rule during the 0.9 s intro.
+  - **Boon draft**: patron-coloured Hades-style screen — "BLESSING OF {owner}",
+    aura + ornamental rule, owner colour bands, 64×64 pack skill/item icon
+    medallions with glow, rarity/type/level/footer hierarchy (3 columns).
+  - **Portraits**: dialogue box gets a speaker bust frame (Hina, Kiku, cropped
+    Tamamo thief); shop shows the pack merchant portrait + "TEA & RELICS"
+    plate; events show a portrait/fox illustration panel (Onmyoji mirror voice,
+    Kitsune fox, Smith moon forge) beside the option panel.
+  - **HUD**: active-art slots use pack skill icons; shop/draft use pack icons.
+- **Vendored assets**: 22 FX strips (+sickle_wind, shuriken_scatter, tidal_wave,
+  crow_swarm, flame_wall, tatsumaki, paper_cranes, quake, arrow_rain), 25 UI
+  skill/item icons, 55 NPC portraits (128 px) from the same CC0 pack.
+
+Verification (round 5 in progress): Blood 18/18 + check + lint, core-check
+29/29, QA 73/73 (0 errors/warnings), near-white Petal Storm 0.98 %.
 
 ## 3. Judge loop
 

@@ -46,7 +46,7 @@ priv fn update_arena_flow(mut w: World, dt: f32) {
         return
     }
     if alive == 0 {
-        let threshold = if w.wave + 1 < w.wave_count { 0.9 } else { 0.55 }
+        let threshold = if w.wave + 1 < w.wave_count { 0.5 } else { 0.35 }
         if w.wave_delay <= 0.0 { w.wave_delay = threshold }
         w.wave_delay -= dt
         if w.wave_delay <= 0.0 {

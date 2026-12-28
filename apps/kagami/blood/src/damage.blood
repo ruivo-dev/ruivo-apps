@@ -71,9 +71,9 @@ priv fn kill_enemy(mut w: World, idx: u64, dirx: f32, diry: f32, heavy: bool) {
     w.events |= EV_KILL
     add_style(mut w, 8.0)
     add_bloom(mut w, 6.0)
-    w.hitstop = maxf(w.hitstop, if heavy { 0.04 } else { 0.025 })
-    w.shake = maxf(w.shake, if heavy { 0.35 } else { 0.2 })
-    w.zoom = maxf(w.zoom, if heavy { 0.12 } else { 0.07 })
+    w.hitstop = maxf(w.hitstop, if heavy { 0.05 } else { 0.032 })
+    w.shake = maxf(w.shake, if heavy { 0.38 } else { 0.24 })
+    w.zoom = maxf(w.zoom, if heavy { 0.13 } else { 0.08 })
     spawn_fx(mut w, FX_DEATH_POP, e.x, e.y, 0.0, 0.0, 0.4, 42.0 + e.r, 0.0, e.kind.to_f32(), 0.0)
     fx_hit_spark(mut w, e.x, e.y - 20.0, 16.0, 6.0)
     fx_ring(mut w, FX_SHOCK_RING, e.x, e.y, 32.0, 4.0, 0.26)
@@ -176,9 +176,9 @@ priv fn damage_enemy(mut w: World, idx: u64, base: f32, poise: f32, kb: f32, dir
         add_style(mut w, style_gain)
         let bloom_base = if bloom_gain > 0.0 { bloom_gain } else if light { 5.0 } else if heavy { 9.0 } else { 4.0 }
         add_bloom(mut w, bloom_base)
-        w.hitstop = maxf(w.hitstop, if crit { 0.07 } else if heavy { 0.05 } else { 0.018 })
-        w.shake = maxf(w.shake, if crit { 0.45 } else if heavy { 0.3 } else { 0.1 })
-        w.zoom = maxf(w.zoom, if crit { 0.16 } else if heavy { 0.1 } else { 0.02 })
+        w.hitstop = maxf(w.hitstop, if crit { 0.08 } else if heavy { 0.07 } else { 0.028 })
+        w.shake = maxf(w.shake, if crit { 0.45 } else if heavy { 0.34 } else { 0.13 })
+        w.zoom = maxf(w.zoom, if crit { 0.16 } else if heavy { 0.11 } else { 0.035 })
         let txt_kind = if crit { TX_CRIT } else { TX_DMG }
         let size = if crit || heavy { 2.0 } else { 1.0 }
         spawn_text(mut w, txt_kind, e.x + rng_range(mut w, -8.0, 8.0), e.y - 62.0, dmg, size, 0.65)
@@ -399,9 +399,9 @@ priv fn damage_boss(mut w: World, base: f32, poise: f32, kb: f32, dirx: f32, dir
         add_style(mut w, style_gain)
         let bloom_base = if bloom_gain > 0.0 { bloom_gain } else if light { 5.0 } else if heavy { 9.0 } else { 4.0 }
         add_bloom(mut w, bloom_base)
-        w.hitstop = maxf(w.hitstop, if crit { 0.07 } else if heavy { 0.05 } else { 0.018 })
-        w.shake = maxf(w.shake, if crit { 0.5 } else if heavy { 0.35 } else { 0.12 })
-        w.zoom = maxf(w.zoom, if crit { 0.18 } else if heavy { 0.11 } else { 0.025 })
+        w.hitstop = maxf(w.hitstop, if crit { 0.08 } else if heavy { 0.065 } else { 0.026 })
+        w.shake = maxf(w.shake, if crit { 0.5 } else if heavy { 0.37 } else { 0.14 })
+        w.zoom = maxf(w.zoom, if crit { 0.18 } else if heavy { 0.115 } else { 0.032 })
         let txt_kind = if crit { TX_CRIT } else { TX_DMG }
         let size = if crit || heavy { 2.0 } else { 1.0 }
         spawn_text(mut w, txt_kind, b.x + rng_range(mut w, -10.0, 10.0), b.y - 82.0, dmg, size, 0.7)

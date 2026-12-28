@@ -15,6 +15,7 @@ import {
   RARITY_COL, OWNER_COL, ENDING, TUTORIAL_TIPS, TEXT_WORDS, DIALOGUE, HUB_STATIONS,
 } from './content.js';
 import { buildIcons } from './icons.js';
+import { drawUiIcon, drawPortrait, portraitReady } from './art/sengoku-ui.js';
 import { RUN_SCENE } from './bridge.js';
 
 const ENEMY_KINDS = ['sumi', 'chochin', 'kasa', 'koi', 'oni', 'nekomata', 'tengu'];
@@ -22,6 +23,31 @@ const BOSS_KINDS = ['bell_widow', 'ink_crane', 'thief'];
 let ICONS = null;
 function icons() { if (!ICONS) ICONS = buildIcons(); return ICONS; }
 
+// Hades-style patron icon map: every boon borrows a pack skill/item icon.
+const BOON_UI_ICON = {
+  'petal-storm': 'skill_whirlwind', 'chain-draw': 'skill_talisman', 'mirror-image': 'skill_stealth',
+  'glass-bell': 'skill_block', 'foxfire-step': 'skill_fire', 'ink-tide': 'skill_cast',
+  'plum-rain': 'item_talisman', 'sakura-guard': 'skill_barrier', 'fox-swap': 'skill_dash',
+  'lotus-bloom': 'skill_cast', 'blade-flurry': 'skill_shuriken', 'thunder-seal': 'skill_talisman',
+  'star-needle': 'skill_thrust', 'cinder-fan': 'skill_fire', 'mirror-bulwark': 'skill_barrier',
+  'twin-fang': 'skill_slash', 'mirror-heart': 'item_medicine', 'long-reach': 'skill_thrust',
+  'wind-step': 'skill_dash', 'fox-vigor': 'item_onigiri', 'moon-siphon': 'item_koban',
+  'quick-draw': 'skill_block', 'cleave-mastery': 'skill_slash', 'thorn-retaliate': 'item_talisman',
+  'keen-edge': 'skill_slash', 'flow-state': 'skill_cast', 'moon-vow': 'item_scroll',
+  'dash-fang': 'skill_dash', 'parry-tempo': 'skill_block', 'tempest-bloom': 'skill_whirlwind',
+  'mirror-barrage': 'skill_shuriken', 'storm-seal': 'skill_talisman',
+};
+function drawBoonIcon(ctx, key, x, y, size, alpha = 1) {
+  const ui = BOON_UI_ICON[key];
+  if (ui && drawUiIcon(ctx, ui, x, y, size, alpha)) return true;
+  const ic = icons()[key];
+  if (!ic) return false;
+  ctx.save(); ctx.imageSmoothingEnabled = false; if (alpha !== 1) ctx.globalAlpha *= alpha;
+  if (size >= 38) ctx.drawImage(ic.big, 0, 0, 40, 40, x, y, size, size);
+  else ctx.drawImage(ic.small, 0, 0, 28, 28, x, y, size, size);
+  ctx.restore();
+  return true;
+}
 const SKILL_BY_ID = SKILLS;
 function skillCd(id, lv) {
   const s = SKILLS[id];
@@ -469,22 +495,41 @@ function drawDialogue(ctx, host, time) {
   if (!d) return;
   ctx.fillStyle = 'rgba(4,6,16,0.45)'; ctx.fillRect(0, 0, W, H);
   const line = d.lines[d.i] || { who: '', text: '' };
-  const bw = 540, bh = 104, bx = (W - bw) / 2, by = H - bh - 26;
-  panel(ctx, bx, by, bw, bh, { fill: 'rgba(7,11,24,0.95)' });
-  const wcol = line.mark === 'hina' ? UI.vermHi : line.mark === 'thief' ? '#c98bff' : UI.jade;
+  const bw = 572, bh = 112, bx = (W - bw) / 2, by = H - bh - 20;
+  panel(ctx, bx, by, bw, bh, { fill: 'rgba(7,11,24,0.96)' });
+  const wcol = line.mark === 'hina' ? UI.vermHi : line.mark === 'thief' ? '#c98bff' : line.mark === 'fox' ? '#7fe0b8' : UI.goldHi;
   ctx.fillStyle = wcol; ctx.fillRect(bx + 1, by + 1, 5, bh - 2);
-  drawDisplay(ctx, line.who, bx + 18, by + 12, { scale: 1, color: wcol });
-  // sigil
-  const gx = bx + bw - 34, gy = by + 26;
-  ctx.save(); ctx.globalAlpha = 0.9;
-  if (line.mark === 'fox') drawGlyph(ctx, 'spirit', gx, gy, 22, wcol, time);
-  else if (line.mark === 'thief') drawGlyph(ctx, 'event', gx, gy, 22, wcol, time);
-  else drawGlyph(ctx, 'art', gx, gy, 22, wcol, time);
+  // speaker portrait frame (Hades-style talking bust)
+  const pbx = bx + 13, pby = by + 11, pbw = 72, pbh = bh - 22;
+  ctx.fillStyle = '#0b1322'; ctx.fillRect(pbx, pby, pbw, pbh);
+  ctx.fillStyle = mixHex(wcol, '#0b1020', 0.35); ctx.fillRect(pbx, pby, pbw, 1); ctx.fillRect(pbx, pby + pbh - 1, pbw, 1); ctx.fillRect(pbx, pby, 1, pbh); ctx.fillRect(pbx + pbw - 1, pby, 1, pbh);
+  let drew = false;
+  ctx.save(); ctx.beginPath(); ctx.rect(pbx + 1, pby + 1, pbw - 2, pbh - 2); ctx.clip();
+  if (line.mark === 'hina') {
+    drawActor(ctx, 'hina', pbx + pbw / 2, pby + pbh - 3, { clip: 'idle', t: time, dur: 0, dirX: 1, dirY: 0.1, face: 1, form: 0, alpha: 1, time, seed: 1, scale: 1 });
+    drew = true;
+  } else if (line.mark === 'fox') {
+    drawActor(ctx, 'kiku', pbx + pbw / 2 - 2, pby + pbh - 3, { clip: 'idle', t: time + 0.7, dur: 0, dirX: -1, dirY: 0.1, face: -1, alpha: 1, time, seed: 2, scale: 1 });
+    drew = true;
+  } else if (line.mark === 'thief') {
+    // cropped bust: the 150px Tamamo sheet framed as a portrait
+    drawActor(ctx, 'thief', pbx + pbw / 2, pby + pbh + 44, { clip: 'idle', t: time, dur: 0, dirX: -1, dirY: 0.1, face: -1, phase: 0, alpha: 1, time, seed: 3, scale: 1 });
+    drew = true;
+  }
+  if (!drew) {
+    ctx.save(); ctx.globalAlpha = 0.9;
+    if (line.mark === 'fox') drawGlyph(ctx, 'spirit', pbx + pbw / 2, pby + pbh / 2, 24, wcol, time);
+    else if (line.mark === 'thief') drawGlyph(ctx, 'event', pbx + pbw / 2, pby + pbh / 2, 24, wcol, time);
+    else drawGlyph(ctx, 'art', pbx + pbw / 2, pby + pbh / 2, 24, wcol, time);
+    ctx.restore();
+  }
   ctx.restore();
+  const tx = bx + 96;
+  drawDisplay(ctx, line.who, tx, by + 12, { scale: 1, color: wcol });
+  drawText(ctx, `${d.i + 1}/${d.lines.length}`, bx + bw - 16, by + 12, { size: 1, color: UI.steel2, align: 'right' });
   const text = line.text;
-  const lines = wrapText(ctx, text, bw - 40, 1);
-  for (let i = 0; i < lines.length; i++) drawText(ctx, lines[i], bx + 18, by + 32 + i * 12, { size: 1, color: UI.paper });
-  drawText(ctx, `${d.i + 1}/${d.lines.length}`, bx + bw - 44, by + 12, { size: 1, color: UI.steel2, align: 'right' });
+  const lines = wrapText(ctx, text, bw - 124, 1);
+  for (let i = 0; i < lines.length; i++) drawText(ctx, lines[i], tx, by + 34 + i * 12, { size: 1, color: UI.paper });
   const blink = Math.sin(time * 5) > -0.2 ? 1 : 0.4;
   ctx.save(); ctx.globalAlpha = blink;
   drawText(ctx, 'ENTER NEXT · ESC SKIP', bx + bw - 14, by + bh - 12, { size: 1, color: UI.goldHi, align: 'right' });
@@ -574,6 +619,7 @@ function drawRun(ctx, host, art, time, dt) {
 
   if (host.cleanShot) return;
   drawHud(ctx, host, snap, time);
+  if (h.kind === 1 && b && b.present && (h.roomT || 0) < 1.35) drawBossIntro(ctx, snap, time);
 
   // Host overlays inside the run
   if (host.overlay === 'pause') drawPause(ctx, host, snap, time);
@@ -910,8 +956,7 @@ function drawHud(ctx, host, snap, time) {
     ctx.fillStyle = ready ? s.color : 'rgba(105,146,176,0.55)';
     ctx.fillRect(x, y, sw, 1); ctx.fillRect(x, y + sw - 1, sw, 1); ctx.fillRect(x, y, 1, sw); ctx.fillRect(x + sw - 1, y, 1, sw);
     if (s.kind === 'art' && s.id >= 0 && SKILLS[s.id]) {
-      const ic = icons()[SKILLS[s.id].key];
-      if (ic) { ctx.save(); if (!ready) ctx.globalAlpha = 0.38; ctx.drawImage(ic.small, 0, 0, 28, 28, x + 2, y + 2, 28, 28); ctx.restore(); }
+      drawBoonIcon(ctx, SKILLS[s.id].key, x + 2, y + 2, 28, ready ? 1 : 0.38);
       if (!ready) { ctx.fillStyle = 'rgba(7,11,24,0.55)'; ctx.fillRect(x + 1, y + 1, sw - 2, sw - 2); }
       if (!ready) drawText(ctx, s.cd >= 1 ? s.cd.toFixed(0) : s.cd.toFixed(1), x + sw / 2, y + 12, { size: 1, color: '#fff8ec', align: 'center', outline: '#070a14' });
       if (s.lv > 1) drawText(ctx, `L${s.lv}`, x + sw - 2, y + sw - 9, { size: 1, color: UI.goldHi, align: 'right', outline: '#070a14' });
@@ -957,39 +1002,63 @@ function drawHud(ctx, host, snap, time) {
 function drawDraft(ctx, host, snap, time) {
   const chs = snap.choices.draft;
   if (!chs.length) return;
-  fadeRect(ctx, 0.78);
+  fadeRect(ctx, 0.84);
   const lv = snap.choices.lv;
-  drawDisplay(ctx, 'BOON OF THE MIRROR', W / 2, 24, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
-  drawText(ctx, 'CHOOSE A MEMORY · ONE PICK STAYS WITH YOU', W / 2, 52, { size: 1, color: UI.steel2, align: 'center' });
   const n = chs.length;
-  const cw = 156, gap = 14, x0 = Math.round((W - (n * cw + (n - 1) * gap)) / 2), cy = 78, chh = 208;
   host.draftCursor = clamp(host.draftCursor, 0, n - 1);
+  const curS = SKILLS[chs[host.draftCursor].id];
+  const curOwner = curS ? (OWNER_COL[curS.owner] || '#ffe9a8') : '#ffe9a8';
+  // patron-coloured aura behind the spread (Hades boon screen)
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const aura = ctx.createRadialGradient(W / 2, 20, 4, W / 2, 60, 420);
+  aura.addColorStop(0, mixHex(curOwner, '#000000', 0.25)); aura.addColorStop(0.5, 'rgba(0,0,0,0)');
+  ctx.globalAlpha = 0.22; ctx.fillStyle = aura; ctx.fillRect(0, 0, W, H); ctx.restore();
+  // ornamental patron rule
+  ctx.fillStyle = mixHex(curOwner, '#070a14', 0.35); ctx.fillRect(W / 2 - 150, 40, 300, 1);
+  ctx.fillStyle = curOwner; ctx.fillRect(W / 2 - 2, 38, 4, 4); ctx.fillRect(W / 2 - 118, 39, 2, 2); ctx.fillRect(W / 2 + 116, 39, 2, 2);
+  drawText(ctx, `BLESSING OF ${curS ? curS.owner : 'THE MIRROR'}`, W / 2, 12, { size: 1, color: curOwner, align: 'center', outline: '#070a14' });
+  drawDisplay(ctx, 'CHOOSE A BOON', W / 2, 20, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
+  drawText(ctx, 'ONE GIFT STAYS WITH YOU', W / 2, 46, { size: 1, color: UI.steel2, align: 'center' });
+
+  const cw = 170, gap = 14, x0 = Math.round((W - (n * cw + (n - 1) * gap)) / 2), cy = 60, chh = 238;
   for (let i = 0; i < n; i++) {
     const c = chs[i], s = SKILLS[c.id], sel = i === host.draftCursor;
     const x = x0 + i * (cw + gap), y = cy - (sel ? 5 : 0);
     const rc = RARITY_COL[s.rarity] || UI.steel3;
-    panel(ctx, x, y, cw, chh, { fill: sel ? 'rgba(16,24,46,0.98)' : 'rgba(9,14,28,0.94)', border: sel ? '#ffe9a8' : 'rgba(105,146,176,0.6)', accent: rc, inner: 'rgba(180,211,230,0.08)' });
-    // rarity band
-    ctx.fillStyle = mixHex(rc, '#0b1020', 0.55); ctx.fillRect(x + 1, y + 1, cw - 2, 16);
-    ctx.fillStyle = rc; ctx.fillRect(x + 1, y + 17, cw - 2, 1);
-    drawText(ctx, s.owner, x + 8, y + 6, { size: 1, color: OWNER_COL[s.owner] || UI.paper });
+    const oc = OWNER_COL[s.owner] || '#b4d3e6';
+    if (sel) {
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      const gl = ctx.createRadialGradient(x + cw / 2, y + 72, 12, x + cw / 2, y + 72, 154);
+      gl.addColorStop(0, mixHex(oc, '#000000', 0.2)); gl.addColorStop(0.55, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.2; ctx.fillStyle = gl; ctx.fillRect(x - 56, y - 24, cw + 112, chh + 70); ctx.restore();
+    }
+    panel(ctx, x, y, cw, chh, { fill: sel ? mixHex(oc, '#0c1226', 0.84) : 'rgba(9,14,28,0.95)', border: sel ? '#ffe9a8' : mixHex(oc, '#162036', 0.45), accent: oc, inner: 'rgba(180,211,230,0.08)' });
+    // patron band
+    ctx.fillStyle = mixHex(oc, '#0b1020', 0.55); ctx.fillRect(x + 1, y + 1, cw - 2, 20);
+    ctx.fillStyle = oc; ctx.fillRect(x + 1, y + 21, cw - 2, 1);
+    drawText(ctx, s.owner, x + 8, y + 6, { size: 1, color: mixHex(oc, '#ffffff', 0.35) });
     drawText(ctx, rarityName(s.rarity), x + cw - 8, y + 6, { size: 1, color: rc, align: 'right' });
-    // icon tile
-    const ix = x + cw / 2 - 25, iy = y + 28;
-    ctx.fillStyle = '#0b1322'; ctx.fillRect(ix, iy, 50, 50);
-    ctx.fillStyle = mixHex(rc, '#0b1020', 0.3); ctx.fillRect(ix, iy, 50, 1); ctx.fillRect(ix, iy + 49, 50, 1); ctx.fillRect(ix, iy, 1, 50); ctx.fillRect(ix + 49, iy, 1, 50);
-    const ic = icons()[s.key];
-    if (ic) { ctx.imageSmoothingEnabled = false; ctx.drawImage(ic.big, 0, 0, 40, 40, ix + 5, iy + 5, 40, 40); }
+    // icon medallion: 64x64 pack icon in a 68px tile with patron glow
+    const ix = x + cw / 2 - 34, iy = y + 28;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const ig = ctx.createRadialGradient(x + cw / 2, iy + 34, 4, x + cw / 2, iy + 34, 52);
+    ig.addColorStop(0, mixHex(oc, '#000000', 0.3)); ig.addColorStop(1, 'rgba(0,0,0,0)'); ctx.globalAlpha = 0.35; ctx.fillStyle = ig; ctx.fillRect(ix - 18, iy - 18, 104, 104); ctx.restore();
+    ctx.fillStyle = '#0b1322'; ctx.fillRect(ix, iy, 68, 68);
+    ctx.fillStyle = mixHex(oc, '#0b1020', 0.2); ctx.fillRect(ix, iy, 68, 1); ctx.fillRect(ix, iy + 67, 68, 1); ctx.fillRect(ix, iy, 1, 68); ctx.fillRect(ix + 67, iy, 1, 68);
+    if (!drawBoonIcon(ctx, s.key, ix + 2, iy + 2, 64)) drawGlyph(ctx, 'art', x + cw / 2, iy + 34, 26, oc, time);
+    // corner studs
+    ctx.fillStyle = oc; ctx.fillRect(ix - 3, iy + 31, 2, 2); ctx.fillRect(ix + 69, iy + 31, 2, 2);
     // name
-    drawDisplay(ctx, s.name, x + cw / 2, y + 84, { scale: 1, color: '#fff3d6', align: 'center' });
+    drawDisplay(ctx, s.name, x + cw / 2, y + 106, { scale: 1, color: '#fff3d6', align: 'center' });
     // kind line
-    const kindTxt = s.kind === 'active' ? 'ACTIVE ART' : s.rarity === 'duo' ? 'DUO BOON' : 'PASSIVE';
+    const kindTxt = s.kind === 'active' ? 'ACTIVE ART' : s.rarity === 'duo' ? 'DUO BOON' : 'PASSIVE BOON';
     const slotIdx = s.kind === 'active' ? findSlot(snap, c.id) : -1;
-    drawText(ctx, kindTxt + (s.kind === 'active' ? (slotIdx >= 0 ? ` · SLOT ${slotIdx + 1}` : ' · NEW SLOT') : ''), x + cw / 2, y + 98, { size: 1, color: sel ? UI.goldHi : UI.steel2, align: 'center' });
-    ctx.fillStyle = 'rgba(180,211,230,0.22)'; ctx.fillRect(x + 12, y + 108, cw - 24, 1);
+    drawText(ctx, kindTxt, x + cw / 2, y + 120, { size: 1, color: sel ? UI.goldHi : oc, align: 'center' });
+    drawText(ctx, s.kind === 'active' ? (slotIdx >= 0 ? `SLOT ${slotIdx + 1}` : 'NEW SLOT') : (s.kind === 'passive' ? 'ALWAYS ON' : 'DUO'), x + cw / 2, y + 132, { size: 1, color: UI.steel2, align: 'center' });
+    ctx.fillStyle = 'rgba(180,211,230,0.22)'; ctx.fillRect(x + 14, y + 144, cw - 28, 1);
     // desc
-    const dl = wrapText(ctx, s.desc, cw - 24, 1);
-    for (let k = 0; k < Math.min(3, dl.length); k++) drawText(ctx, dl[k], x + 12, y + 114 + k * 10, { size: 1, color: UI.paper });
+    const dl = wrapText(ctx, s.desc, cw - 26, 1);
+    for (let k = 0; k < Math.min(3, dl.length); k++) drawText(ctx, dl[k], x + 13, y + 151 + k * 10, { size: 1, color: UI.paper });
     // level / effect
     const cur = c.nextRank - 1;
     const lvlTxt = c.nextRank <= 1 ? 'NEW' : `LV ${cur} → ${c.nextRank}`;
@@ -1006,7 +1075,7 @@ function drawDraft(ctx, host, snap, time) {
     }
   }
   // footer
-  const fy = 312;
+  const fy = 324;
   let kx = W / 2 - 108;
   kx += keycap(ctx, '←', kx, fy) + 4; kx += keycap(ctx, '→', kx, fy) + 10;
   drawText(ctx, 'MOVE', kx, fy + 3, { size: 1, color: UI.steel2 }); kx += 34;
@@ -1015,6 +1084,33 @@ function drawDraft(ctx, host, snap, time) {
   kx += keycap(ctx, '1', kx, fy) + 3; kx += keycap(ctx, '2', kx, fy) + 3; kx += keycap(ctx, '3', kx, fy) + 10;
   drawText(ctx, 'DIRECT', kx, fy + 3, { size: 1, color: UI.steel2 });
 }
+function drawBossIntro(ctx, snap, time) {
+  const h = snap.header, b = snap.boss;
+  if (!b || !b.present || h.kind !== 1) return;
+  const t = +(h.roomT || 0);
+  if (t > 1.3) return;
+  const a = t < 0.16 ? t / 0.16 : t > 0.92 ? Math.max(0, 1 - (t - 0.92) / 0.34) : 1;
+  if (a <= 0.01) return;
+  const def = BOSSES[clamp(h.region | 0, 0, 2)];
+  const reg = REGIONS[clamp(h.region | 0, 0, 2)];
+  const cx = W / 2;
+  ctx.save(); ctx.globalAlpha = a;
+  const g = ctx.createLinearGradient(0, 198, 0, 292);
+  g.addColorStop(0, 'rgba(4,6,16,0)'); g.addColorStop(0.32, 'rgba(4,6,16,0.88)'); g.addColorStop(0.72, 'rgba(4,6,16,0.88)'); g.addColorStop(1, 'rgba(4,6,16,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 198, W, 94);
+  const slide = Math.round((1 - Math.min(1, t / 0.3)) * 14);
+  drawText(ctx, `${reg.act} · BOSS`, cx, 212, { size: 1, color: UI.goldHi, align: 'center', outline: '#070a14' });
+  drawDisplay(ctx, def.name, cx + slide, 222, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
+  // ornate rule
+  ctx.fillStyle = 'rgba(246,196,83,0.75)'; ctx.fillRect(cx - 164, 250, 328, 1);
+  ctx.fillStyle = '#ffe9a8'; ctx.fillRect(cx - 3, 248, 6, 6); ctx.fillStyle = 'rgba(246,196,83,0.7)'; ctx.fillRect(cx - 96, 252, 2, 2); ctx.fillRect(cx + 94, 252, 2, 2); ctx.fillRect(cx - 74, 252, 2, 2); ctx.fillRect(cx + 72, 252, 2, 2);
+  drawText(ctx, def.sub, cx, 262, { size: 1, color: UI.goldHi, align: 'center', outline: '#070a14' });
+  // flanking diamonds
+  ctx.fillStyle = 'rgba(246,196,83,0.75)';
+  for (const d of [-1, 1]) { ctx.fillRect(cx + d * 182 - 2, 232, 5, 5); ctx.fillRect(cx + d * 170 - 1, 234, 3, 1); ctx.fillRect(cx + d * 170 - 1, 236, 3, 1); }
+  ctx.restore();
+}
+
 function findSlot(snap, id) {
   for (let i = 0; i < 3; i++) if (snap.player.skillId[i] === id) return i;
   return -1;
@@ -1031,17 +1127,22 @@ export function shopRowsOf(ch) {
 function drawShop(ctx, host, snap, time) {
   fadeRect(ctx, 0.74);
   const ch = snap.choices, h = snap.header;
-  const pw = 440, ph = 262, px = (W - pw) / 2, py = 46;
+  // peddler portrait on the left, shop panel on the right (Hades shopkeep)
+  panel(ctx, 18, 78, 136, 160, { fill: 'rgba(8,12,26,0.94)', border: 'rgba(246,196,83,0.45)' });
+  if (!drawPortrait(ctx, 'merchant_happy', 22, 86, 128)) drawGlyph(ctx, 'shop', 86, 150, 30, UI.gold, time);
+  ctx.fillStyle = 'rgba(246,196,83,0.5)'; ctx.fillRect(34, 219, 104, 1);
+  drawText(ctx, 'TEA & RELICS', 86, 225, { size: 1, color: UI.goldHi, align: 'center' });
+  const pw = 456, ph = 262, px = 168, py = 46, cx = px + pw / 2;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(8,12,26,0.97)' });
-  drawDisplay(ctx, 'THE PEDDLER', W / 2, py + 14, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
-  drawText(ctx, `GILT ${h.gilt} · SPEND ON RELICS OR LEAVE`, W / 2, py + 40, { size: 1, color: UI.goldHi, align: 'center' });
+  drawDisplay(ctx, 'THE PEDDLER', cx, py + 14, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
+  drawText(ctx, `GILT ${h.gilt} · SPEND ON RELICS OR LEAVE`, cx, py + 40, { size: 1, color: UI.goldHi, align: 'center' });
   // Header lists only the offers actually present in this shop.
   const rows0 = shopRowsOf(ch);
   const hparts = [];
   if (rows0.some((o) => o.type === 1)) hparts.push(`RANK UPS ${Math.min(...rows0.filter((o) => o.type === 1).map((o) => o.cost))}`);
   if (rows0.some((o) => o.type === 2)) hparts.push(`MYSTERY BOON ${rows0.find((o) => o.type === 2).cost}`);
   if (rows0.some((o) => o.type === 0)) hparts.push(`TONIC ${rows0.find((o) => o.type === 0).cost}`);
-  drawText(ctx, hparts.join(' · '), W / 2, py + 51, { size: 1, color: UI.steel1, align: 'center' });
+  drawText(ctx, hparts.join(' · '), cx, py + 51, { size: 1, color: UI.steel1, align: 'center' });
   const rows = shopRowsOf(ch);
   const total = rows.length;
   host.shopCursor = clamp(host.shopCursor, 0, total - 1);
@@ -1067,7 +1168,7 @@ function drawShop(ctx, host, snap, time) {
       ctx.save(); if (sold) ctx.globalAlpha = 0.4;
       if (o.type === 0) drawPetalPip(ctx, px + 29, y + 10, true, { size: 2 });
       else if (o.type === 2) drawGlyph(ctx, 'art', px + 36, y + 17, 18, '#ffe9a8', time);
-      else { const oic = icons()[SKILLS[clamp(o.id | 0, 0, 31)].key]; if (oic) { ctx.imageSmoothingEnabled = false; ctx.drawImage(oic.small, 0, 0, 28, 28, px + 22, y + 3, 28, 28); } }
+      else if (!drawBoonIcon(ctx, SKILLS[clamp(o.id | 0, 0, 31)].key, px + 23, y + 4, 26)) { const oic = icons()[SKILLS[clamp(o.id | 0, 0, 31)].key]; if (oic) { ctx.imageSmoothingEnabled = false; ctx.drawImage(oic.small, 0, 0, 28, 28, px + 22, y + 3, 28, 28); } }
       ctx.restore();
       drawText(ctx, name, px + 58, y + 5, { size: 1, color: sold ? UI.steel1 : '#fff3d6' });
       drawText(ctx, desc, px + 58, y + 17, { size: 1, color: sold ? UI.steel1 : UI.steel2 });
@@ -1078,30 +1179,51 @@ function drawShop(ctx, host, snap, time) {
       }
     }
   }
-  drawText(ctx, '↑↓ SELECT · ENTER BUY · ESC LEAVE', W / 2, py + ph - 14, { size: 1, color: UI.steel2, align: 'center' });
+  drawText(ctx, '↑↓ SELECT · ENTER BUY · ESC LEAVE', cx, py + ph - 14, { size: 1, color: UI.steel2, align: 'center' });
 }
 
 function drawEvent(ctx, host, snap, time) {
-  fadeRect(ctx, 0.76);
+  fadeRect(ctx, 0.78);
   const ev = EVENTS[clamp(snap.choices.eventId, 0, EVENTS.length - 1)] || EVENTS[0];
-  const pw = 452, ph = 246, px = (W - pw) / 2, py = 52;
+  // illustration panel on the left: pack portrait / fox sprite by event
+  panel(ctx, 24, 96, 152, 176, { fill: 'rgba(8,12,26,0.94)', border: 'rgba(127,224,184,0.45)' });
+  const frameCx = 100, frameCy = 178;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const eg = ctx.createRadialGradient(frameCx, frameCy, 6, frameCx, frameCy, 92);
+  eg.addColorStop(0, 'rgba(127,224,184,0.28)'); eg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = eg; ctx.fillRect(24, 96, 152, 176); ctx.restore();
+  let drewArt = false;
+  if (ev.key === 'lantern_fox') {
+    // the white fox itself — kitsune sheet, 1× on a soft lantern glow
+    ctx.save(); ctx.beginPath(); ctx.rect(26, 98, 148, 148); ctx.clip();
+    drawGlyph(ctx, 'spirit', frameCx, 150, 40, '#7fe0b8', time);
+    drawActor(ctx, 'koi', frameCx, 248, { clip: 'idle', t: time, dur: 0, dirX: -1, dirY: 0.2, face: -1, alpha: 1, time, seed: 2, scale: 1 });
+    ctx.restore();
+    drewArt = true;
+  } else {
+    const pKey = ev.key === 'mirror_bargain' ? 'onmyoji_angry' : ev.key === 'moon_forge' ? 'smith_neutral' : 'teahouse_neutral';
+    if (drawPortrait(ctx, pKey, 36, 116, 128, { alpha: 1 })) drewArt = true;
+  }
+  if (!drewArt) drawGlyph(ctx, 'event', frameCx, frameCy, 34, UI.jade, time);
+  ctx.fillStyle = 'rgba(127,224,184,0.45)'; ctx.fillRect(40, 248, 120, 1);
+  drawText(ctx, ev.speaker, frameCx, 254, { size: 1, color: UI.jade, align: 'center' });
+
+  const pw = 352, ph = 246, px = 282, py = 50, cx = px + pw / 2;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(8,12,26,0.97)' });
-  drawText(ctx, ev.speaker, W / 2, py + 14, { size: 1, color: UI.jade, align: 'center' });
-  drawDisplay(ctx, ev.title, W / 2, py + 26, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
-  const tl = wrapText(ctx, ev.text, pw - 56, 1);
-  for (let i = 0; i < tl.length; i++) drawText(ctx, tl[i], W / 2, py + 56 + i * 11, { size: 1, color: UI.steel3, align: 'center' });
+  drawDisplay(ctx, ev.title, cx, py + 20, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
+  const tl = wrapText(ctx, ev.text, pw - 48, 1);
+  for (let i = 0; i < tl.length; i++) drawText(ctx, tl[i], cx, py + 54 + i * 11, { size: 1, color: UI.steel3, align: 'center' });
   const n = Math.min(ev.options.length, Math.max(1, snap.choices.eventOptCount));
   host.eventCursor = clamp(host.eventCursor, 0, n - 1);
   for (let i = 0; i < n; i++) {
     const o = ev.options[i], sel = i === host.eventCursor;
     const y = py + 96 + i * 52;
-    ctx.fillStyle = sel ? 'rgba(246,196,83,0.16)' : 'rgba(180,211,230,0.05)'; ctx.fillRect(px + 20, y, pw - 40, 44);
-    if (sel) { ctx.fillStyle = UI.gold; ctx.fillRect(px + 20, y, 4, 44); }
-    drawText(ctx, o.label, px + 36, y + 8, { size: 1, color: sel ? '#fff3d6' : UI.paper });
-    drawText(ctx, o.desc, px + 36, y + 22, { size: 1, color: sel ? UI.goldHi : UI.steel2 });
-    if (sel) { drawText(ctx, '>', px + pw - 34, y + 13, { size: 2, color: UI.goldHi }); }
+    ctx.fillStyle = sel ? 'rgba(246,196,83,0.16)' : 'rgba(180,211,230,0.05)'; ctx.fillRect(px + 16, y, pw - 32, 44);
+    if (sel) { ctx.fillStyle = UI.gold; ctx.fillRect(px + 16, y, 4, 44); }
+    drawText(ctx, o.label, px + 30, y + 8, { size: 1, color: sel ? '#fff3d6' : UI.paper });
+    drawText(ctx, o.desc, px + 30, y + 22, { size: 1, color: sel ? UI.goldHi : UI.steel2 });
+    if (sel) { drawText(ctx, '>', px + pw - 28, y + 13, { size: 2, color: UI.goldHi }); }
   }
-  drawText(ctx, '←→ SELECT · ENTER CONFIRM', W / 2, py + ph - 16, { size: 1, color: UI.steel2, align: 'center' });
+  drawText(ctx, '←→ SELECT · ENTER CONFIRM', cx, py + ph - 16, { size: 1, color: UI.steel2, align: 'center' });
 }
 
 function drawDead(ctx, host, snap, time) {

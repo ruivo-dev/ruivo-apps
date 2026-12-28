@@ -419,46 +419,46 @@ priv fn nearest_target_index(w: World, px: f32, py: f32, max_range: f32, picked_
 // Region / wave enemy lists. Entry = kind | (0x100 if elite).
 priv fn wave_len(region_idx: u32, wave: u32) -> u64 {
     if region_idx == 0 {
-        if wave == 0 { 6 } else if wave == 1 { 7 } else { 8 }
+        if wave == 0 { 8 } else if wave == 1 { 9 } else { 10 }
     } else if region_idx == 1 {
-        if wave == 0 { 7 } else if wave == 1 { 7 } else { 8 }
+        if wave == 0 { 8 } else if wave == 1 { 9 } else { 10 }
     } else {
-        if wave == 0 { 7 } else if wave == 1 { 6 } else { 8 }
+        if wave == 0 { 8 } else if wave == 1 { 7 } else { 10 }
     }
 }
 
 priv fn wave_entry(region_idx: u32, wave: u32, i: u64) -> u32 {
     if region_idx == 0 {
         if wave == 0 {
-            let a: [u32; 6] = [1, 0, 0, 1, 1, 5]
+            let a: [u32; 8] = [1, 0, 0, 1, 1, 5, 0, 1]
             a[i]
         } else if wave == 1 {
-            let a: [u32; 7] = [0x102, 1, 1, 0, 0, 0, 5]
+            let a: [u32; 9] = [0x102, 1, 1, 0, 0, 0, 5, 0x105, 1]
             a[i]
         } else {
-            let a: [u32; 8] = [4, 1, 1, 0x102, 5, 5, 0, 0]
+            let a: [u32; 10] = [4, 1, 1, 0x102, 5, 5, 0, 0, 0x104, 1]
             a[i]
         }
     } else if region_idx == 1 {
         if wave == 0 {
-            let a: [u32; 7] = [3, 3, 2, 2, 0, 0, 6]
+            let a: [u32; 8] = [3, 3, 2, 2, 0, 0, 6, 3]
             a[i]
         } else if wave == 1 {
-            let a: [u32; 7] = [0, 0, 0, 3, 0x101, 4, 5]
+            let a: [u32; 9] = [0, 0, 0, 3, 0x101, 4, 5, 2, 3]
             a[i]
         } else {
-            let a: [u32; 8] = [0x104, 6, 6, 3, 3, 5, 5, 2]
+            let a: [u32; 10] = [0x104, 6, 6, 3, 3, 5, 5, 2, 0x101, 0]
             a[i]
         }
     } else {
         if wave == 0 {
-            let a: [u32; 7] = [3, 0x103, 2, 4, 0, 0, 5]
+            let a: [u32; 8] = [3, 0x103, 2, 4, 0, 0, 5, 3]
             a[i]
         } else if wave == 1 {
-            let a: [u32; 6] = [0x104, 1, 1, 2, 3, 6]
+            let a: [u32; 7] = [0x104, 1, 1, 2, 3, 6, 4]
             a[i]
         } else {
-            let a: [u32; 8] = [4, 0x104, 0x103, 3, 3, 5, 5, 6]
+            let a: [u32; 10] = [4, 0x104, 0x103, 3, 3, 5, 5, 6, 0x106, 3]
             a[i]
         }
     }
