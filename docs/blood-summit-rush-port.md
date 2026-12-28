@@ -6,42 +6,47 @@ reference). The simulation is a dependency-free WebAssembly module built from
 `apps/blood-summit-rush/src/main.blood`; the visual stack is Three.js driven
 entirely from Blood's world/physics packet.
 
-> **Snapshot status (current main — geomorphology v3 + environment art v3 + judge quick wins):**
+> **Snapshot status (current main — geomorphology v3 + art/sky v4 + Blender hero assets):**
 > - **Core complete:** Blood v0.0.25, 18/18 Blood tests, `game.wasm`
->   70,673 bytes with zero imports (sha256 `80c083b70a443230…`), non-overlapping
+>   71,607 bytes with zero imports (sha256 `27d0698acf95f256…`), non-overlapping
 >   768-float packet below. Handling tuned for snappier feel (roll ease 9.5,
 >   pitch ease 6.2, pitch rate 2.3/2.7 rad/s, yaw authority 1.04).
 > - **Geomorphology v3**: rewrote `terrain_y` / `center_x_calc` in Blood — three-act
 >   mountains (headwall/chute → bowl/chute → runout), 436–650 m centerline
->   swings, ridged walls, Gaussian spurs/gullies, per-map archetypes (Needle
->   chute, Hollow bowl, Redhorn terraces, Gale twin crests, Glassfall low banks,
->   Glacier U-valley). Rings/obstacles/hazards/landmarks stay derived from
->   `terrain_y`; rivals launch near the player's drop-in altitude and settle onto
->   the gate line (`rival_start_lift`).
-> - **Environment art v3**: per-pixel terrain material (snow/rock from slope,
->   curvature, wind aspect, strata; snow drift + glint; anisotropic world-space
->   noise fix for steep faces), corridor-dense non-uniform terrain grid (~330k
->   tris), layered snow-capped strata cliffs, crystal ice clusters, draped
->   waterfalls, ribbed snow-capped arches, re-skinned Blood pillars, fixed
->   Mirror Tarn basin + Glassfall finish runout, horizon beacons on all 7
->   landmarks, per-map sky key art (cloud deck, sun disc/glow, FogExp2, ridge
->   silhouettes, far skyline, stars), trees extended to treeline.
-> - **Camera**: ring look-ahead + ring zoom pulse removed (15d844f) so the
->   camera tracks the flight path only. Smoothed chase camera with translation
->   carry, FOV/dolly + aspect compensation, smoothed roll/up and terrain
->   push-up, launch swoop, crash/finish pullback + crane orbit outro, smooth
->   menu/run/summary hand-offs, race-start intro lift.
-> - **Host/UI polish**: single unique rival tag per rival (duplicate 3D sprite
->   labels removed, clamped inside safe HUD bounds), hint dismissed on first
+>   swings, ridged walls, Gaussian spurs/gullies, per-map archetypes. Rivals
+>   launch near the player's drop-in altitude (`rival_start_lift`).
+> - **More & bigger moving fans (Blood + render):** obstacle mix now 20 rotors /
+>   20 pillars (alpine), 18 rotors / 22 towers (Glassfall), 20 rotors / 20 ice
+>   spires (Glacier); rotor radius 46–66 m, faster spin 1.4–2.1 rad/s and a live
+>   drifting center (`sin(runTime*0.52+phase*1.9)*22*width`, `cos(runTime*0.43+phase*1.3)*13`)
+>   shared by Blood collision and renderer sync.
+> - **Environment/sky v4**: per-pixel terrain material, corridor-dense non-uniform
+>   grid (~330k tris), snow-capped strata cliffs, per-map animated skies (Glacier
+>   aurora, Glassfall searchlights/smog, Gale storm sheet-lightning, Redhorn dust,
+>   Peak god rays, Needle cirrus halo, Hollow mist), plus living map systems:
+>   alpine gondola lift lines with 10 moving cabins, 2 drifting airships on every
+>   map, spindrift; Glassfall 60 moving cars, 8 river barges with wakes, animated
+>   holo billboards, skybridges, rooftop halos; Glacier snow devils, drifting ice
+>   shards, serac clusters, ice arches, frozen leviathan ribcage.
+> - **Blender-authored hero assets**: headless Blender 5.3.1 pipeline
+>   (`tools/blender/`, regenerate via `tools/blender/build_all.sh`) produces 9
+>   modelled, vertex-coloured game assets (`fan_blade`, `fan_shroud`, `fan_hub`,
+>   `airship`, `gondola`, `city_car`, `river_boat`, `ice_crystal`, `icicle_pillar`;
+>   ~10.2k tris, 256 KB base64 runtime pack under `render/assets/models/`) now
+>   live in-game via `render/assets/kit.js`; preview renders in `qa-shots/blender/`.
+> - **Camera**: ring look-ahead + ring zoom pulse removed (15d844f); smoothed
+>   chase camera with translation carry, FOV/dolly + aspect compensation,
+>   launch swoop, crash/finish pullback + crane orbit outro, smooth hand-offs.
+> - **Host/UI polish**: single rival tag per rival, hint dismisses on first
 >   input/ring, responsive portrait race strip, 844×390 landscape HUD reflow,
->   larger portrait flyer framing, rival near-camera fade/LOD, mobile DPR cap
->   1.5 with 0.85 adaptive start (60 fps mobile).
-> - **QA:** `blood test` **18/18**; `scripts/test-blood-summit.mjs` **79/79**
->   (71 previous + 8 host/mobile responsive/perf/tag checks); old
->   `scripts/test-summit.mjs` **71/71** untouched. Judge review archived at
->   [blood-summit-rush-judge-review.md](blood-summit-rush-judge-review.md).
-> - Desktop 1280×720: 60 fps, 198–236 calls / 516k–548k tris across maps,
->   sim ~50–170 µs/tick. Mobile 390×844: 60 fps at 1.25–1.5 quality.
+>   larger portrait framing, rival near-camera fade/LOD, mobile DPR cap 1.5 with
+>   0.85 adaptive start.
+> - **QA:** `blood test` **18/18**; `scripts/test-blood-summit.mjs` **83/83**
+>   (79 previous + bigger moving fans/drift collision + Blender assets/living
+>   world checks); old `scripts/test-summit.mjs` **71/71** untouched. Judge
+>   review archived at [blood-summit-rush-judge-review.md](blood-summit-rush-judge-review.md).
+> - Desktop 1280×720: 60 fps, 242–280 calls / 562k–660k tris, sim ~90–170 µs/tick.
+>   Mobile 390×844: 60 fps at 1.25× quality, 226–268 calls / 628k–659k tris.
 
 ---
 
@@ -155,7 +160,7 @@ documented parity difference. “Tested” refers to `scripts/test-blood-summit.
 | Pause / resume / restart / quit, true freeze | `pause` overlay, Esc, R | **Host v2**: pause/resume/restart/quit, settings from pause, true Blood tick freeze | Host pause/resume freeze check; new visual live-frame check behind pause overlay |
 | Run summary: score, dist, top speed, rings, time, best trick, medals, XP/level, highlights, race/daily/ghost, share line | `#over`, `hud.js`, summary logic | **Host v2**: score/dist/top/rings/time/best trick/medals/highlights/sector/ghost/race lines, FLY AGAIN restart; **Gap**: XP/share-line depth | Host crash summary visible, crash copy, FLY AGAIN restart resets run; zen no summary; new visual backdrop check |
 | HUD: speed/alt, score/dist/rings/time, proximity, recovery, combo, surge, flash, rival/ghost gap, finish cue, level/XP | `src/hud.js` | **Host v2**: speed/alt, score/dist/rings/time, surge, combo, recovery, low-line tag, avalanche gap, race strip, ghost chip, sector chip, finish cue, telemetry + touch deck; **Gap**: mission/XP/level tags | Desktop/mobile HUD layout; telemetry SIM µs + FPS; host ring/trick HUD updates |
-| Rendering: procedural terrain/trees/sky/aurora/palettes, landmark models, towers/ice, rings/rotors/avalanche wall, flyer/rivals, snow/speed lines, bloom/CA/speed blur, rock detail texture | Three.js `world.js`, `sky.js`, `models.js`, `particles.js`, `bloom.js`, `postfx.js`, `textures.js` | **Host base `2b76be5`**: primitive WebGL2 single-valley terrain, instanced pines, sky shader, props/FX, bloom/CA/speed blur, **chevron player/rival quads**. **Three (merged)**: `render/` + `vendor/` scene with upgraded models/maps/landmarks/city/glacier/post — see §2.4; polish pass adds smoothed chase camera + cinematics | Baseline non-blank pixel probes + 11 Three visual checks pass (79/79) |
+| Rendering: procedural terrain/trees/sky/aurora/palettes, landmark models, towers/ice, rings/rotors/avalanche wall, flyer/rivals, snow/speed lines, bloom/CA/speed blur, rock detail texture | Three.js `world.js`, `sky.js`, `models.js`, `particles.js`, `bloom.js`, `postfx.js`, `textures.js` | **Host base `2b76be5`**: primitive WebGL2 single-valley terrain, instanced pines, sky shader, props/FX, bloom/CA/speed blur, **chevron player/rival quads**. **Three (merged)**: `render/` + `vendor/` scene with upgraded models/maps/landmarks/city/glacier/post — see §2.4; polish pass adds smoothed chase camera + cinematics | Baseline non-blank pixel probes + 11 Three visual checks pass (83/83) |
 | Audio: synthesized wind, ring/trick/surge/near-miss/crash/finish/level-up, mute persisted | `src/audio.js` | **Host v2**: synthesized wind/avalanche beds, chimes/whoosh/riser/crash/finish/secret/sector, master volume + persisted mute | Not asserted beyond no errors |
 | Input: keyboard (WASD/arrows, Space/Shift, Q/E, Z/C, Esc, R), mouse drag, touch drag + hold/action buttons, gamepad flight + menu nav | `player.js`, `main.js`, HUD | **Host v2**: keyboard, pointer/touch drag + touch deck (Tuck/Flare/Roll/Flip), gamepad flight + Start pause; **Gap**: full gamepad menu navigation | Host keyboard dive/pull; mobile touch ROLL sends trick; touch buttons visible/in viewport; pause via button |
 | Responsive desktop (1280×720) & mobile (390×844) layouts | `summit-rush/styles.css` | **Host v2**: menu/HUD/summary/settings/pause responsive, no overflow, touch deck reachable | Dedicated desktop + mobile viewport checks, menu/HUD/touch layout; new mobile visual check pending |
@@ -322,7 +327,7 @@ python3 -m http.server 8080 --directory dist
 
 Syntax check: `node --check scripts/test-blood-summit.mjs`.
 
-### What the suite covers (79 checks = 58 baseline + 11 visual parity + 2 polish input + 8 host/mobile)
+### What the suite covers (83 checks = 58 baseline + 11 visual parity + 2 polish input + 8 host/mobile + 1 moving fans + 3 Blender/living world)
 
 `scripts/test-blood-summit.mjs` serves `dist/` (after `bash scripts/build.sh`),
 launches Chromium (`--use-angle=metal --ignore-gpu-blocklist`), and checks:
@@ -434,7 +439,7 @@ them with the post-merge visuals for side-by-side comparison.
   NODE_PATH=/Users/ruivo/Projects/lumen-harness/node_modules \
     node scripts/test-blood-summit.mjs . --shots
   ```
-  Target: **79/79 pass**, fresh `qa-shots/blood-summit-*.jpg` for visual review,
+  Target: **83/83 pass**, fresh `qa-shots/blood-summit-*.jpg` for visual review,
   and measured renderer.info calls/tris + fps in the detail lines.
 
 ### Audit baseline screenshots (pre-render-layer, `2b76be5`)
@@ -644,7 +649,7 @@ baseline checks). Remaining gaps:
   NODE_PATH=/Users/ruivo/Projects/lumen-harness/node_modules \
     node scripts/test-blood-summit.mjs . --shots
   ```
-  Expected: **79/79**. Triage any failing `visual:` check against §5's render
+  Expected: **83/83**. Triage any failing `visual:` check against §5's render
   observation contract (expose/observe renderer+scene, flyer names/wings,
   Blood-coordinate placement, non-blank frames) — do not weaken the baseline 58.
 - Review fresh `qa-shots/blood-summit-*.jpg` against §2.4 and the user's

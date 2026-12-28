@@ -2230,6 +2230,45 @@ try {
     check("world_data: rings, obstacles, hazards, secrets and aligned landmark gates on every map", entitiesOk, kindSummary);
   });
 
+  // ---- 4b. bigger, denser moving fan obstacles + live drift collision
+  const fanData = await page.evaluate(async () => {
+    const rig = await window.__qa.makeRig();
+    const rows = [];
+    for (let id = 0; id < 7; id++) {
+      const wd = rig.worldData(id);
+      const rots = wd.obstacles.filter((o) => Number.isFinite(o.r) && Math.round(o.kind) === 1);
+      const rs = rots.map((o) => o.r);
+      const sp = rots.map((o) => Math.abs(o.spin));
+      const kinds = [0, 1, 2, 3].map((k) => wd.obstacles.filter((o) => Math.round(o.kind) === k).length);
+      rows.push({
+        id, rotors: rots.length, minR: Math.min(...rs), maxR: Math.max(...rs),
+        minSpin: Math.min(...sp), maxSpin: Math.max(...sp), kinds,
+      });
+    }
+    // Live drifting fan center: place the player at the drifted hub on map 0, rotor index 1.
+    const wd0 = rig.worldData(0);
+    const o = wd0.obstacles[1];
+    const dt = 0.05, t = 0.4, rt = t + dt;
+    const dx = Math.sin(rt * 0.52 + o.phase * 1.9) * 22 * wd0.header.width;
+    const dy = Math.cos(rt * 0.43 + o.phase * 1.3) * 13;
+    rig.reset(0, 1);
+    rig.set(10, t);
+    rig.place({ x: o.x + dx, y: o.y + dy, z: o.z + 0.5, speed: 10, yaw: 0, pitch: 0, roll: 0 });
+    const out = rig.tick(0, 0, 0, dt);
+    return { rows, drift: { mode: out.mode, crashKind: out.crashKind, r: o.r, drift: Math.hypot(dx, dy) } };
+  });
+  const fansOk = fanData.rows.length === 7 && fanData.rows.every((r) => {
+    const base = r.rotors >= 12 && r.minR >= 46 - 0.01 && r.maxR <= 66.01 && r.minSpin >= 1.35 && r.maxSpin <= 2.2;
+    if (r.id === 5) return base && r.kinds[3] >= 20;
+    if (r.id === 6) return base && r.kinds[2] >= 20;
+    return base && r.kinds[0] >= 15;
+  }) && fanData.drift.mode === 5 && fanData.drift.crashKind === 2;
+  check(
+    "world_data: more & bigger moving fans on every map (>=12 rotors, r 46-66 m, faster spin, drifting collision)",
+    fansOk,
+    `${fanData.rows.map((r) => `${r.id}:${r.rotors}rot/r${r.minR.toFixed(0)}-${r.maxR.toFixed(0)}/sp${r.minSpin.toFixed(2)}-${r.maxSpin.toFixed(2)}/k${r.kinds.join("-")}`).join(" ")}; drift crash mode ${fanData.drift.mode} kind ${fanData.drift.crashKind} drift ${fanData.drift.drift.toFixed(1)}m r${fanData.drift.r.toFixed(0)}`,
+  );
+
   // ---- 5. core flight physics
   await group("core flight physics", async () => {
     const p = await page.evaluate(async () => {
@@ -3196,6 +3235,106 @@ try {
     );
     await page.evaluate(() => window.__qa.ensureMenu());
     await sleep(60);
+  });
+
+  // ---- 14c. Blender-authored hero assets + living world v4 systems
+  await group("Blender assets + living maps v4", async () => {
+    const assetReport = () => page.evaluate(() => {
+      const sc = globalThis.__qaThree?.scene;
+      if (!sc) return null;
+      const names = [];
+      const byModel = {};
+      let blenderMeshes = 0;
+      sc.traverse((o) => {
+        if (o.name) names.push(o.name);
+        const u = o.userData;
+        if (u && u.asset === "blender") {
+          blenderMeshes++;
+          const m = (byModel[u.modelName] ||= { meshes: 0, count: 0, tris: 0, visible: 0 });
+          const n = o.isInstancedMesh ? o.count : 1;
+          m.meshes++; m.count += n; m.tris += (u.tris || 0) * n;
+          if (o.visible) m.visible++;
+        }
+      });
+      return { names, byModel, blenderMeshes };
+    });
+    const sampleScene = () => page.evaluate(() => {
+      const sc = globalThis.__qaThree?.scene;
+      if (!sc) return null;
+      const sample = (prefix) => {
+        let mesh = null;
+        sc.traverse((o) => { if (!mesh && o.isInstancedMesh && typeof o.name === "string" && o.name.startsWith(prefix)) mesh = o; });
+        if (!mesh || !mesh.instanceMatrix?.array?.length) return null;
+        return { name: mesh.name, count: mesh.count, v: Array.from(mesh.instanceMatrix.array.slice(0, 16)) };
+      };
+      return {
+        blades: sample("rotor-blades"),
+        discs: sample("rotor-danger-discs"),
+        airships: sample("airships"),
+        cabins: sample("gondola-cabins"),
+        traffic: sample("city-traffic"),
+        boats: sample("city-barges"),
+      };
+    });
+    const moved = (a, b) => !!(a && b && a.v.some((v, i) => Math.abs(v - b.v[i]) > 1e-4));
+    // Alpine: modelled fans, airship, gondola lift, spindrift, named living systems.
+    const aStart = await startRunViaUi(page, "peak", "descent");
+    await waitOut(page, (o) => o.mode === 1 && o.time > 0.1, 2500);
+    await sleep(250);
+    const aRep = await assetReport();
+    const aS0 = await sampleScene();
+    await sleep(260);
+    const aS1 = await sampleScene();
+    const aNames = aRep?.names || [];
+    const alpineOk = !!aStart.out && !!aRep && (aRep.byModel.fan_blade?.count || 0) >= 60 && (aRep.byModel.fan_shroud?.count || 0) >= 20 &&
+      (aRep.byModel.fan_hub?.count || 0) >= 20 && (aRep.byModel.airship?.count || 0) >= 2 && (aRep.byModel.gondola?.count || 0) >= 10 &&
+      aNames.some((n) => n.startsWith("rotor-danger-discs")) && aNames.includes("world-spindrift") && aNames.includes("alpine-cairns") &&
+      aNames.includes("gondola-cables") && moved(aS0.blades, aS1.blades) && moved(aS0.airships, aS1.airships) && moved(aS0.cabins, aS1.cabins);
+    check(
+      "Blender assets: modelled fans/airships/gondolas render and animate on alpine maps",
+      alpineOk,
+      aRep ? `blender meshes ${aRep.blenderMeshes}; blade x${aRep.byModel.fan_blade?.count} shroud x${aRep.byModel.fan_shroud?.count} hub x${aRep.byModel.fan_hub?.count} airship x${aRep.byModel.airship?.count} gondola x${aRep.byModel.gondola?.count}; moving blades ${moved(aS0.blades, aS1.blades)} airships ${moved(aS0.airships, aS1.airships)} cabins ${moved(aS0.cabins, aS1.cabins)}; discs ${aNames.some((n) => n.startsWith("rotor-danger-discs"))} lift ${aNames.includes("gondola-cables")}` : "0 asset report",
+    );
+    // Glassfall: modelled traffic + boats + holo/skybridge systems, moving.
+    await page.evaluate(() => window.__qa.ensureMenu());
+    await sleep(80);
+    const gStart = await startRunViaUi(page, "glassfall", "descent");
+    await waitOut(page, (o) => o.mode === 1 && o.time > 0.1, 2500);
+    await sleep(250);
+    const gRep = await assetReport();
+    const gS0 = await sampleScene();
+    await sleep(260);
+    const gS1 = await sampleScene();
+    const gNames = gRep?.names || [];
+    const cityOk = !!gStart.out && !!gRep && (gRep.byModel.city_car?.count || 0) >= 60 && (gRep.byModel.river_boat?.count || 0) >= 8 &&
+      gNames.includes("city-traffic") && gNames.includes("city-barges") && gNames.includes("city-holo-panels") && gNames.includes("city-skybridges") &&
+      moved(gS0.traffic, gS1.traffic) && moved(gS0.boats, gS1.boats);
+    check(
+      "Blender assets: Glassfall traffic/boats + holo billboards/skybridges render and animate",
+      cityOk,
+      gRep ? `city cars x${gRep.byModel.city_car?.count} boats x${gRep.byModel.river_boat?.count}; traffic moving ${moved(gS0.traffic, gS1.traffic)} boats moving ${moved(gS0.boats, gS1.boats)}; holo ${gNames.includes("city-holo-panels")} bridges ${gNames.includes("city-skybridges")}` : "0 asset report",
+    );
+    // Glacier: modelled crystals + ice pillars + snow devils/arches/ribcage, moving.
+    await page.evaluate(() => window.__qa.ensureMenu());
+    await sleep(80);
+    const glStart = await startRunViaUi(page, "glacier", "descent");
+    await waitOut(page, (o) => o.mode === 1 && o.time > 0.1, 2500);
+    await sleep(250);
+    const glRep = await assetReport();
+    const glS0 = await sampleScene();
+    await sleep(260);
+    const glS1 = await sampleScene();
+    const glNames = glRep?.names || [];
+    const glacierOk = !!glStart.out && !!glRep && (glRep.byModel.ice_crystal?.count || 0) >= 90 && (glRep.byModel.icicle_pillar?.count || 0) >= 20 &&
+      glNames.includes("glacier-snow-devils") && glNames.includes("glacier-ribcage") && glNames.includes("glacier-ice-arches") &&
+      moved(glS0.blades, glS1.blades);
+    check(
+      "Blender assets: Glacier ice crystals/ice-pillar obstacles + snow devils/ribcage render and animate",
+      glacierOk,
+      glRep ? `crystals x${glRep.byModel.ice_crystal?.count} ice pillars x${glRep.byModel.icicle_pillar?.count}; devils ${glNames.includes("glacier-snow-devils")} ribcage ${glNames.includes("glacier-ribcage")} arches ${glNames.includes("glacier-ice-arches")}; fans moving ${moved(glS0.blades, glS1.blades)}` : "0 asset report",
+    );
+    await page.evaluate(() => window.__qa.ensureMenu());
+    await sleep(80);
   });
 
   // ---- 15. mobile 390x844 layout + touch controls
