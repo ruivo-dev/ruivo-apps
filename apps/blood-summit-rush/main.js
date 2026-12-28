@@ -484,6 +484,8 @@ function audioChime(freq, dur = 0.1, gain = 0.1) { tone(freq, 0.16 + dur, "sine"
 function audioLandmark() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.4, "triangle", 0.085, 0, i * 0.055)); noiseBurst(0.45, 2600, 0.06, 1.2); }
 function audioBoost() { tone(420, 0.28, "sawtooth", 0.055, 620); noiseBurst(0.3, 700, 0.13, 1.2, 2400); }
 function audioWhoosh() { noiseBurst(0.3, 520, 0.16, 1.2, 180); tone(190, 0.22, "sawtooth", 0.032, -80); }
+function audioLaunch() { noiseBurst(0.75, 340, 0.13, 1.1, 2200); tone(170, 0.5, "triangle", 0.07, 430); tone(340, 0.42, "sine", 0.04, 300, 0.05); }
+function audioOutro() { noiseBurst(0.9, 900, 0.07, 0.8, 140); tone(196, 0.7, "sine", 0.045, -60); }
 function audioRiser() { noiseBurst(0.6, 300, 0.2, 0.9, 2900); tone(210, 0.55, "triangle", 0.08, 520); tone(315, 0.55, "sine", 0.05, 780, 0.05); }
 function audioCrash() { noiseBurst(0.95, 170, 0.55, 0.5, 55); tone(72, 0.65, "sawtooth", 0.24, -42); tone(110, 0.35, "square", 0.08, -70, 0.03); }
 function audioFinish() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.55, "triangle", 0.09, 0, i * 0.085)); noiseBurst(0.8, 2400, 0.06, 0.8); }
@@ -493,6 +495,7 @@ function audioSector(good) { tone(good ? 880 : 330, 0.16, "triangle", 0.075); to
 
 // ============================================================================ input
 const keys = new Set();
+const tapAt = { left: -Infinity, right: -Infinity, up: -Infinity, down: -Infinity };
 let pulseBits = 0;
 let touchTuck = false, touchFlare = false;
 const pointer = { active: false, id: null, type: "mouse", startX: 0, startY: 0, lastX: 0, lastY: 0, dx: 0, dy: 0 };
@@ -531,15 +534,27 @@ window.addEventListener("keydown", (e) => {
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
+  // Double-tap a steering key for a trick (like the original Summit Rush):
+  // left/right barrel roll, up/down back/front flip.
+  const tapNow = performance.now() / 1000;
+  const doubleTap = (side, bit) => {
+    if (tapNow - tapAt[side] < 0.35) { pulseBits |= bit; tapAt[side] = -Infinity; }
+    else tapAt[side] = tapNow;
+  };
   if (e.code === "KeyQ") pulseBits |= 4;
   else if (e.code === "KeyE") pulseBits |= 8;
   else if (e.code === "KeyZ") pulseBits |= 16;
   else if (e.code === "KeyC") pulseBits |= 32;
+  else if (e.code === "ArrowLeft" || e.code === "KeyA") doubleTap("left", 4);
+  else if (e.code === "ArrowRight" || e.code === "KeyD") doubleTap("right", 8);
+  else if (e.code === "ArrowUp" || e.code === "KeyW") doubleTap("up", 32);
+  else if (e.code === "ArrowDown" || e.code === "KeyS") doubleTap("down", 16);
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => {
   keys.clear(); pointer.active = false; pointer.id = null; pointer.dx = pointer.dy = 0;
   touchTuck = false; touchFlare = false;
+  for (const k of Object.keys(tapAt)) tapAt[k] = -Infinity;
   $("joystick")?.classList.add("hidden");
 });
 
@@ -592,7 +607,7 @@ function bindPulse(id, bit) {
 function initTouchButtons() {
   bindHold("t-tuck", (v) => { touchTuck = v; });
   bindHold("t-flare", (v) => { touchFlare = v; });
-  bindPulse("t-roll-l", 4); bindPulse("t-roll-r", 8); bindPulse("t-flip-u", 16); bindPulse("t-flip-d", 32);
+  bindPulse("t-roll-l", 4); bindPulse("t-roll-r", 8); bindPulse("t-flip-u", 32); bindPulse("t-flip-d", 16);
 }
 
 function activeOverlay() {
@@ -839,6 +854,7 @@ function updateHud(s, now) {
   setWidth("surge-fill", surgePct * 100);
   const surgeWrap = document.querySelector(".surge-wrap");
   toggleClass(surgeWrap, "active", s.surgeT > 0);
+  document.body.classList.toggle("is-surging", s.surgeT > 0 && inRun && !summaryOpen);
   setTxt("surge-label", s.surgeT > 0 ? "FLOW SURGE ACTIVE" : s.boostT > 0.05 ? "BOOST GATE" : "FLOW SURGE");
   setTxt("surge-pct", s.surgeT > 0 ? "SURGE" : `${Math.round(surgePct * 100)}%`);
   // recovery / stamina
@@ -1084,8 +1100,10 @@ function showSummary(s, finished) {
   $("over-highlights").innerHTML = hl.map((t) => `<li>${t}</li>`).join("");
 
   inRun = false; paused = false;
-  $("hud").classList.add("hidden"); $("pause").classList.add("hidden"); $("settings").classList.add("hidden");
+  $("hud").classList.add("hidden"); $("hud").classList.remove("hud-out"); $("pause").classList.add("hidden"); $("settings").classList.add("hidden");
+  document.body.classList.remove("is-surging");
   clearFlash(); toggleClass($("sector-chip"), "hidden", true); sectorChipUntil = 0;
+  audioOutro();
   $("over").classList.remove("hidden");
   resetPointer(); keys.clear(); touchTuck = false; touchFlare = false;
   updateMapCardBest(); refreshBestUI(); updateMapDetailUI(); renderChallengeChips();
@@ -1127,7 +1145,9 @@ function startRun(opts = {}) {
   // state / overlays
   menuOpen = false; paused = false; summaryOpen = false; settingsOpen = false; settingsFromPause = false; pendingSummary = null; inRun = true;
   $("menu").classList.add("hidden"); $("over").classList.add("hidden"); $("pause").classList.add("hidden"); $("settings").classList.add("hidden");
-  $("hud").classList.remove("hidden");
+  $("hud").classList.remove("hidden", "hud-out");
+  document.body.classList.remove("is-surging");
+  for (const k of Object.keys(tapAt)) tapAt[k] = -Infinity;
   toggleClass($("sector-chip"), "hidden", true); sectorChipUntil = 0;
   toggleClass($("hint"), "hidden", true); hintUntil = 0;
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
@@ -1137,6 +1157,7 @@ function startRun(opts = {}) {
   clearFlash();
   trail.length = 0; particles.length = 0; for (const tr of rivalTrails) tr.length = 0;
   resetPointer(); keys.clear(); touchTuck = false; touchFlare = false; pulseBits = 0;
+  for (const k of Object.keys(tapAt)) tapAt[k] = -Infinity;
   // reset HUD caches so each new run paints cleanly
   for (const k of ["h-speed", "h-alt", "h-score", "h-dist", "h-rings", "h-time", "recover-text", "surge-label", "surge-pct", "avalanche-label", "avalanche-gap", "ghost-delta", "race-pos", "race-gap"]) textCache.delete(k);
   classCache.clear();
@@ -1151,6 +1172,8 @@ function startRun(opts = {}) {
   sampleTrail(stateObj, true);
   cam = buildCamera(stateObj, performance.now());
   ensureAudio(); audioResume(); applyVolume();
+  G.launchAt = performance.now();
+  audioLaunch();
 
   const modTxt = mod ? ` · ${mod.name}: ${mod.desc}` : "";
   if (challenge) showHint(`${challenge.kind === "weekly" ? "Weekly" : "Daily"} challenge · ${map.name} · fixed seed ${challenge.seed}${modTxt}`, 6000);
@@ -1167,6 +1190,8 @@ function quitToMenu() {
   menuOpen = true; paused = false; summaryOpen = false; inRun = false; pendingSummary = null; currentRun = null; selectedChallengeForMenu = null;
   resetPointer(); keys.clear(); touchTuck = false; touchFlare = false;
   $("over").classList.add("hidden"); $("pause").classList.add("hidden"); $("settings").classList.add("hidden"); $("hud").classList.add("hidden");
+  $("hud").classList.remove("hud-out"); document.body.classList.remove("is-surging");
+  for (const k of Object.keys(tapAt)) tapAt[k] = -Infinity;
   $("menu").classList.remove("hidden");
   clearFlash(); toggleClass($("sector-chip"), "hidden", true); sectorChipUntil = 0;
   const mapId = clamp(save.selectedMap, 0, MAPS.length - 1);
@@ -1430,6 +1455,7 @@ function buildCamera(s, now) {
   return { pos: camPos, fwd, right, up: trueUp, aspect, tanHalf: Math.tan(fov / 2), fov, speedT, roll: bank };
 }
 function project(x, y, z) {
+  if (R && typeof R.projectPoint === "function") return R.projectPoint(x, y, z);
   const c = cam; if (!c) return null;
   const dx = x - c.pos[0], dy = y - c.pos[1], dz = z - c.pos[2];
   const zc = dx * c.fwd[0] + dy * c.fwd[1] + dz * c.fwd[2];
@@ -1615,7 +1641,8 @@ function processEvents(events, s, now) {
   if (events) handleEvents(events, s, now);
   if (s.mode === 5 || s.mode === 6) {
     if (!pendingSummary) {
-      pendingSummary = { at: now + (s.mode === 6 ? 650 : 900), start: now, finished: s.mode === 6 };
+      pendingSummary = { at: now + (s.mode === 6 ? 1900 : 1450), start: now, finished: s.mode === 6 };
+      $("hud")?.classList.add("hud-out");
       if (s.mode === 6) topSpeed = Math.max(topSpeed, s.speed * 3.6);
     }
   }
@@ -1656,7 +1683,10 @@ function frame(now) {
       if (events) handleEvents(events, stateObj, now);
       if (stateObj.mode === 3) sampleRivalTrails();
       if (stateObj.mode === 5 || stateObj.mode === 6) {
-        if (!pendingSummary) pendingSummary = { at: now + (stateObj.mode === 6 ? 650 : 900), start: now, finished: stateObj.mode === 6 };
+        if (!pendingSummary) {
+          pendingSummary = { at: now + (stateObj.mode === 6 ? 1900 : 1450), start: now, finished: stateObj.mode === 6 };
+          $("hud")?.classList.add("hud-out");
+        }
       } else sampleTrail(stateObj, true);
     } else if (menuTick) sampleTrail(stateObj, stateObj.mode === 0);
   }

@@ -777,9 +777,9 @@ pub fn tick(mut state: [f32], input: u32, ax: f32, ay: f32, dt_raw: f32, mut out
     let target_roll = tri * 0.86
     let neutral = -0.12 + (if tuck { -0.16 } else { 0.0 }) + (if flare { 0.22 } else { 0.0 })
     let target_pitch = if pti >= 0.0 { neutral + pti * (0.85 - neutral) } else { neutral + pti * (neutral + 1.15) }
-    g.roll += (target_roll - g.roll) * (1.0 - std.f32.exp(-7.0 * dt))
-    let pitch_step = (target_pitch - g.pitch) * (1.0 - std.f32.exp(-4.2 * dt))
-    let rate = if target_pitch < g.pitch { 2.0 } else { 1.6 }
+    g.roll += (target_roll - g.roll) * (1.0 - std.f32.exp(-9.5 * dt))
+    let pitch_step = (target_pitch - g.pitch) * (1.0 - std.f32.exp(-6.2 * dt))
+    let rate = if target_pitch < g.pitch { 2.7 } else { 2.3 }
     g.pitch += std.f32.clamp(pitch_step, -rate * dt, rate * dt)
     if g.boost_t > 0.0 {
         g.boost_t -= dt
@@ -813,7 +813,7 @@ pub fn tick(mut state: [f32], input: u32, ax: f32, ay: f32, dt_raw: f32, mut out
     let stall_now = std.f32.clamp((26.0 - g.speed) / 16.0, 0.0, 1.0)
     let speed_factor = std.f32.clamp(g.speed / 55.0, 0.55, 1.35)
     let recover_turn = if g.recover > 0.0 { 0.68 } else { 1.0 }
-    g.yaw += g.roll * 0.95 * speed_factor * (1.0 - stall_now * 0.7) * recover_turn * m.turn_mod * dt
+    g.yaw += g.roll * 1.04 * speed_factor * (1.0 - stall_now * 0.7) * recover_turn * m.turn_mod * dt
     let cp = std.f32.cos(g.pitch)
     let fx = std.f32.sin(g.yaw) * cp
     let fy = std.f32.sin(g.pitch)

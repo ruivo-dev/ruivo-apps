@@ -2804,6 +2804,29 @@ try {
       !!tBefore && !!trickOut && (trickOut.bestTrick > 0 || trickOut.trickFlash > 0) && trickOut.score > tBefore.score + 40 && (trickOut.trickType === 1 || trickOut.trickFlash > 0),
       trickOut && tBefore ? `best ${trickOut.bestTrick.toFixed(0)}, type ${trickOut.trickType}, flash ${trickOut.trickFlash.toFixed(2)}, score ${tBefore.score.toFixed(0)}->${trickOut.score.toFixed(0)}, recover ${trickOut.recover.toFixed(2)}` : "trick did not register",
     );
+    // Double-tap steering tricks (original Summit Rush feel) + fresh run.
+    await page.evaluate(() => window.__bloodSummit.startRun({ mapId: 0, mode: 1 }));
+    await waitOut(page, (o) => o.mode === 1 && o.time > 0.05, 2000);
+    await page.keyboard.press("ArrowRight");
+    await sleep(75);
+    await page.keyboard.press("ArrowRight");
+    const dtRoll = await page.waitForFunction(() => {
+      const s = window.__bloodSummit?.state;
+      return !!(s && s.trickActive && s.trickType === 1 && s.trickDir > 0);
+    }, null, { timeout: 1800 }).then(() => true).catch(() => false);
+    await sleep(700);
+    await page.keyboard.press("ArrowUp");
+    await sleep(75);
+    await page.keyboard.press("ArrowUp");
+    const dtFlip = await page.waitForFunction(() => {
+      const s = window.__bloodSummit?.state;
+      return !!(s && s.trickActive && s.trickType === 2 && s.trickDir > 0);
+    }, null, { timeout: 1800 }).then(() => true).catch(() => false);
+    check(
+      "host input: double-tap steering triggers barrel roll (→) and backflip (↑)",
+      dtRoll && dtFlip,
+      `double-tap right roll ${dtRoll}, double-tap up backflip ${dtFlip}`,
+    );
     await page.evaluate(() => window.__qa.ensureMenu());
     await sleep(40);
   });
@@ -3184,6 +3207,27 @@ try {
       "mobile touch controls: tapping ROLL sends a trick to the Blood core",
       !!tap && tap.hit && (tap.out.type === 1 || tap.out.best > 0 || tap.out.flash > 0),
       tap ? `button "${tap.roll}" -> ${JSON.stringify(tap.out)}` : "no roll touch button found",
+    );
+    // Touch flip stack: FLIP ↑ must send a backflip (Blood type 2, dir +1).
+    await sleep(700);
+    const flipBtn = await mobile.evaluate(() => {
+      const el = document.getElementById("t-flip-u");
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, label: el.textContent.trim() };
+    });
+    let flipTap = false;
+    if (flipBtn) {
+      try { await mobile.touchscreen.tap(flipBtn.x, flipBtn.y); } catch {}
+      flipTap = await mobile.waitForFunction(() => {
+        const s = window.__bloodSummit?.state;
+        return !!(s && s.trickActive && s.trickType === 2 && s.trickDir > 0);
+      }, null, { timeout: 2200 }).then(() => true).catch(() => false);
+    }
+    check(
+      "mobile touch controls: tapping FLIP ↑ sends a backflip (type 2, dir +1)",
+      !!flipBtn && flipTap,
+      flipBtn ? `tapped "${flipBtn.label}" -> backflip ${flipTap}` : "FLIP ↑ button not found",
     );
     const mProbe = await visualProbe(mobile, 0);
     const mPix = await canvasPixelStats(mobile);

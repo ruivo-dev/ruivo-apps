@@ -347,6 +347,35 @@ export async function createBloodRenderer(canvas, bloodApi) {
   const _ringCenter = new THREE.Vector3();
   const _ringNormal = new THREE.Vector3(0, 0, 1);
   const _WORLD_UP = new THREE.Vector3(0, 1, 0);
+  const _desiredPos = new THREE.Vector3();
+  const _lookAt = new THREE.Vector3();
+  const _upAt = new THREE.Vector3();
+  const _camOffset = new THREE.Vector3();
+  const _proj = new THREE.Vector3();
+
+  // Persistent chase-camera state: smooth follow with translation carry,
+  // look-ahead, dolly compensation, ring/near-miss pulses and cinematic
+  // launch / crash / finish moves.
+  const camState = {
+    pos: new THREE.Vector3(),
+    look: new THREE.Vector3(),
+    up: new THREE.Vector3(0, 1, 0),
+    fov: 59,
+    lastPos: new THREE.Vector3(),
+    hasLast: false,
+    prevMode: -1,
+    prevMapId: -1,
+    prevRunTime: -1,
+    launchT: 0,
+    zoomPulse: 0,
+    fovPunch: 0,
+    cueShake: 0,
+    outroTime: 0,
+    outroKind: 0,
+    outroYaw: 0,
+    outroR: 12,
+    outroH: 4,
+  };
 
   function ensurePlayerModel(characterId, livery) {
     const resolved = resolvePlayerPalette(characterId, livery);
@@ -434,6 +463,16 @@ export async function createBloodRenderer(canvas, bloodApi) {
     prevRunTime = -1;
     prevEventBits = 0;
     whiteout = 0;
+    camState.hasLast = false;
+    camState.prevMapId = -1;
+    camState.prevMode = -1;
+    camState.prevRunTime = -1;
+    camState.launchT = 0;
+    camState.zoomPulse = 0;
+    camState.fovPunch = 0;
+    camState.cueShake = 0;
+    camState.outroKind = 0;
+    camState.outroTime = 0;
     avalanche.update({ active: false, gap: 150, playerZ: 0, ride: 0, time: 0 });
     adaptive.hold(1600, typeof performance !== "undefined" ? performance.now() : 0);
     if (!playerModel) ensurePlayerModel("kestrel", null);
@@ -456,18 +495,27 @@ export async function createBloodRenderer(canvas, bloodApi) {
       else _ringCenter.copy(fakePlayer.pos);
       speedLines.burst(fakePlayer, "ring", { center: _ringCenter, normal: _ringNormal });
       cueFlash = Math.max(cueFlash, name === "landmark" ? 1.0 : 0.55);
+      camState.zoomPulse = 1;
+      camState.fovPunch = Math.min(15, camState.fovPunch + (name === "landmark" ? 2.4 : 1.4));
     } else if (name === "near" || name === "nearmiss" || name === "near_miss") {
       speedLines.burst(fakePlayer, "nearMiss");
       cueFlash = Math.max(cueFlash, 0.35);
+      camState.fovPunch = Math.min(15, camState.fovPunch + 5.2);
+      camState.cueShake = Math.max(camState.cueShake, 0.42);
     } else if (name === "crash") {
       speedLines.burst(fakePlayer, "crash");
       cueFlash = Math.max(cueFlash, 1.2);
+      camState.fovPunch = Math.min(16, camState.fovPunch + 8);
+      camState.cueShake = Math.max(camState.cueShake, 1.6);
     } else if (name === "boost" || name === "surge" || name === "secret") {
       cueFlash = Math.max(cueFlash, name === "secret" ? 0.7 : 0.5);
+      camState.fovPunch = Math.min(13, camState.fovPunch + 2.4);
+      camState.cueShake = Math.max(camState.cueShake, 0.16);
     }
   }
 
-  function updateCamera(v, mode, reduce, nowMs, dt, trickActive) {
+  function updateCamera(v, mode, reduce, nowMs, dt, trickActive, snap) {
+    const dtC = clamp(dt || 0, 0, 0.05);
     const x = fakePlayer.pos.x, y = fakePlayer.pos.y, z = fakePlayer.pos.z;
     const yaw = Number.isFinite(v.yaw) ? v.yaw : 0;
     const pitch = Number.isFinite(v.pitch) ? v.pitch : 0;
@@ -500,58 +548,234 @@ export async function createBloodRenderer(canvas, bloodApi) {
     const fovUser = clamp(Number(v.fov) || 0, -10, 10) * (reduce ? 0.5 : 1);
     const distUser = clamp(Number.isFinite(Number(v.dist)) ? Number(v.dist) : 1, 0.75, 1.4);
     const shakeUser = clamp(Number.isFinite(Number(v.shake)) ? Number(v.shake) : 1, 0, 1.5);
+    const aspect = cssW / Math.max(1, cssH);
+    const aspectDolly = clamp(Math.sqrt(1.6 / Math.max(0.35, aspect)), 1, 1.8);
+    const tSec = nowMs * 0.001;
+    const CAM_BASE = 59;
+    const runTime = snap && Number.isFinite(snap[16]) ? snap[16] : 0;
+
+    // ---- mode / run transitions -------------------------------------------
+    if (currentMapId !== camState.prevMapId) {
+      camState.prevMapId = currentMapId;
+      camState.hasLast = false;
+      camState.prevMode = -1;
+      camState.prevRunTime = -1;
+      camState.launchT = 0;
+      camState.zoomPulse = 0;
+      camState.fovPunch = 0;
+      camState.cueShake = 0;
+      camState.outroKind = 0;
+      camState.outroTime = 0;
+    }
+    const prevMode = camState.prevMode;
+    const wasIdle = prevMode <= 0;
+    const active = mode >= 1 && mode <= 4;
+    if (active && (prevMode < 0 || wasIdle || prevMode === 5 || prevMode === 6 || runTime < camState.prevRunTime - 0.05)) {
+      if (prevMode === 5 || prevMode === 6) camState.hasLast = false; // restart: snap cleanly onto the chase
+      camState.launchT = wasIdle || prevMode < 0 ? 1 : 0;
+      camState.outroKind = 0;
+      camState.outroTime = 0;
+      camState.zoomPulse = 0;
+      camState.fovPunch = Math.max(camState.fovPunch, 2.0);
+    }
+    if (mode === 5 && prevMode !== 5) {
+      camState.outroKind = 1; camState.outroTime = 0;
+      if (!camState.hasLast || camState.pos.distanceTo(fakePlayer.pos) > 55) camState.pos.set(x - fx * 12.5, y + 4.2, z - fz * 12.5);
+      _camOffset.copy(camState.pos).sub(fakePlayer.pos);
+      camState.outroYaw = Math.atan2(_camOffset.x, -_camOffset.z);
+      camState.outroR = Math.hypot(_camOffset.x, _camOffset.z);
+      camState.outroH = _camOffset.y;
+    } else if (mode === 6 && prevMode !== 6) {
+      camState.outroKind = 2; camState.outroTime = 0;
+      if (!camState.hasLast || camState.pos.distanceTo(fakePlayer.pos) > 55) camState.pos.set(x - fx * 12.5, y + 4.2, z - fz * 12.5);
+      _camOffset.copy(camState.pos).sub(fakePlayer.pos);
+      camState.outroYaw = Math.atan2(_camOffset.x, -_camOffset.z);
+      camState.outroR = Math.hypot(_camOffset.x, _camOffset.z);
+      camState.outroH = _camOffset.y;
+    }
+
+    // exponential decays
+    camState.zoomPulse = Math.max(0, camState.zoomPulse - dtC * 3.2);
+    camState.fovPunch = Math.max(0, camState.fovPunch - dtC * 15);
+    camState.cueShake = Math.max(0, camState.cueShake - dtC * 4.2);
 
     if (mode === 0) {
       // Cinematic hero shot: close 3/4 rear view of the pilot drifting down
       // the valley, with a slow orbit so the flyer model stays the subject.
-      const t = nowMs * 0.001;
-      const orbit = Math.sin(t * 0.17) * (reduce ? 0.25 : 0.6);
-      const bob = Math.sin(t * 0.23) * 1.0;
-      const dist = (13.6 + bob) * distUser;
-      const height = 5.4 + Math.sin(t * 0.19) * 0.4;
+      const orbit = Math.sin(tSec * 0.17) * (reduce ? 0.25 : 0.6);
+      const bob = Math.sin(tSec * 0.23) * 1.0;
+      const heroAspect = Math.sqrt(aspectDolly);
+      const dist = (13.6 + bob) * distUser * heroAspect;
+      const height = (5.4 + Math.sin(tSec * 0.19) * 0.4) * heroAspect;
       const side = 4.2 + orbit * 2.4;
-      _camPos.set(x - fx * dist + rx * side + ux * height, y - fy * dist + ry * side + uy * height, z - fz * dist + rz * side + uz * height);
-      const g = heightAt(_camPos.x, _camPos.z) + 3.4;
-      if (_camPos.y < g) _camPos.y = g;
-      _camTarget.set(x + fx * 23 + rx * -0.6, y + fy * 23 + 0.8, z + fz * 23);
-      camera.position.copy(_camPos);
-      camera.up.set(0, 1, 0);
-      camera.lookAt(_camTarget);
-      const fovTarget = 56 + fovUser + Math.sin(t * 0.11) * 2;
-      camera.fov += (fovTarget - camera.fov) * Math.min(1, dt * 2.2);
+      _desiredPos.set(x - fx * dist + rx * side + ux * height, y - fy * dist + ry * side + uy * height, z - fz * dist + rz * side + uz * height);
+      const g = heightAt(_desiredPos.x, _desiredPos.z) + 3.4;
+      if (_desiredPos.y < g) _desiredPos.y = g;
+      _lookAt.set(x + fx * 23 + rx * -0.6, y + fy * 23 + 0.8, z + fz * 23);
+      const fovTarget = 56 + fovUser + Math.sin(tSec * 0.11) * 2;
+      if (!camState.hasLast) {
+        camState.pos.copy(_desiredPos); camState.look.copy(_lookAt); camState.up.set(0, 1, 0); camState.fov = fovTarget;
+        camState.hasLast = true;
+      } else if (dtC > 0) {
+        camState.pos.lerp(_desiredPos, 1 - Math.exp(-2.6 * dtC));
+        camState.look.lerp(_lookAt, 1 - Math.exp(-3.4 * dtC));
+        camState.up.lerp(_WORLD_UP, 1 - Math.exp(-4 * dtC)).normalize();
+        camState.fov += (fovTarget - camState.fov) * (1 - Math.exp(-2.4 * dtC));
+      }
+      camState.lastPos.set(x, y, z);
+    } else if (mode === 5 || mode === 6) {
+      // Cinematic outro: pull back, crane up and orbit the frozen pilot.
+      camState.outroTime += dtC;
+      const ot = camState.outroTime;
+      const isCrash = mode === 5;
+      const dir = isCrash ? 1 : -1;
+      const orbitRate = (isCrash ? 0.34 : 0.27) * (reduce ? 0.25 : 1);
+      const settle = 1 - Math.exp(-ot * 2.1);
+      const targetR = (isCrash ? 15.2 : 16.5) * Math.sqrt(aspectDolly) * distUser;
+      const targetH = (isCrash ? 5.4 : 7.0) * Math.sqrt(aspectDolly) + Math.sin(ot * 0.9) * 0.25;
+      const R = camState.outroR + (targetR - camState.outroR) * settle + ot * 0.2;
+      const H = camState.outroH + (targetH - camState.outroH) * settle;
+      const ang = camState.outroYaw + orbitRate * ot * dir;
+      _desiredPos.set(x + Math.sin(ang) * R, y + H, z - Math.cos(ang) * R);
+      const gy = heightAt(_desiredPos.x, _desiredPos.z) + 2.6;
+      if (_desiredPos.y < gy) _desiredPos.y = gy;
+      const imp = camState.cueShake * 0.5 * calm * shakeUser;
+      if (imp > 0.001) {
+        _desiredPos.x += Math.sin(nowMs * 0.071) * imp * 0.45;
+        _desiredPos.y += Math.cos(nowMs * 0.083 + 1.1) * imp * 0.35;
+        _desiredPos.z += Math.sin(nowMs * 0.067 + 2.3) * imp * 0.45;
+      }
+      _lookAt.set(x + fx * (isCrash ? 0 : 3.5) * settle, y + (isCrash ? 1.1 : 1.5), z + fz * (isCrash ? 0 : 3.5) * settle);
+      _upAt.set(0, 1, 0);
+      const fovTarget = (isCrash ? 55 : 57) + fovUser * 0.6 - Math.min(6, ot * 2.2) * calm;
+      if (!camState.hasLast) {
+        camState.pos.copy(_desiredPos); camState.look.copy(_lookAt); camState.up.set(0, 1, 0); camState.fov = fovTarget;
+        camState.hasLast = true;
+      } else if (dtC > 0) {
+        camState.pos.lerp(_desiredPos, 1 - Math.exp(-4.5 * dtC));
+        camState.look.lerp(_lookAt, 1 - Math.exp(-4.2 * dtC));
+        camState.up.lerp(_upAt, 1 - Math.exp(-4 * dtC)).normalize();
+        camState.fov += (fovTarget - camState.fov) * (1 - Math.exp(-1.8 * dtC));
+      }
+      const g = heightAt(camState.pos.x, camState.pos.z) + 2.4;
+      if (camState.pos.y < g) camState.pos.y = g;
+      camState.lastPos.set(x, y, z);
     } else {
-      const crash = mode === 5;
-      const crashPull = crash ? 9 : 0;
+      // ---- active chase camera --------------------------------------------
       const bank = roll * (reduce ? 0.1 : 0.34);
       const cb = Math.cos(bank), sb = Math.sin(bank);
       _r2.set(rx * cb + ux * sb, ry * cb + uy * sb, rz * cb + uz * sb);
       _u2.set(ux * cb - rx * sb, uy * cb - ry * sb, uz * cb - rz * sb);
-      const dist = (8.9 + speedT * 3.0 + crashPull) * (reduce ? 1.08 : 1) * distUser;
-      const height = 2.75 + speedT * 0.45 + (crash ? 2.4 : 0);
-      const shakeAmt = (speedT * 0.05 + (surgeT > 0 ? 0.16 : 0) + (boostT > 0 ? 0.08 : 0) + (prox - 1) * 0.035 + recover * 0.12 + (crash ? 0.35 : 0)) * calm * shakeUser;
-      const n1 = Math.sin(nowMs * 0.043) * shakeAmt;
-      const n2 = Math.cos(nowMs * 0.037) * shakeAmt;
-      _camPos.set(
-        x - fx * dist + _u2.x * height + _r2.x * (0.5 + n1),
-        y - fy * dist + _u2.y * height + _r2.y * (0.5 + n2),
-        z - fz * dist + _u2.z * height + _r2.z * (0.5 + n1 * 0.6),
+
+      // Subtle look-ahead toward next Blood gate so turns read earlier.
+      let ringW = 0;
+      if (snap && snap.length > 64) {
+        const ri = clamp(Math.round(snap[29] || 0), 0, 31);
+        const ro = 64 + ri * 6;
+        const rxp = snap[ro], ryp = snap[ro + 1], rzp = snap[ro + 2];
+        const dxr = rxp - x, dyr = ryp - y, dzr = rzp - z;
+        const d = Math.hypot(dxr, dyr, dzr);
+        const ahead = dxr * fx + dyr * fy + dzr * fz;
+        if (d > 8 && d < 560 && ahead > 0) {
+          ringW = 0.2 * (1 - d / 560) * (reduce ? 0.35 : 1);
+          _ringCenter.set(rxp, ryp, rzp);
+        }
+      }
+
+      const surgeTNow = surgeT > 0 ? 1 : 0;
+      let fovTarget = CAM_BASE + fovUser + speedT * 18 + surgeTNow * 5.5 + surge * 1.6 + (boostT > 0 ? 2.4 : 0) + (trickActive ? 2 : 0) + camState.fovPunch - camState.zoomPulse * 3.6;
+      if (reduce) fovTarget = 57 + (fovTarget - CAM_BASE) * 0.5;
+      fovTarget = clamp(fovTarget, 44, 103);
+      const tanHalfDeg = (deg) => Math.tan(deg * DEG2RAD * 0.5);
+      // Dolly compensation keeps the flyer's apparent size steady while the
+      // wider speed FOV stretches the scenery around it.
+      const dolly = clamp(tanHalfDeg(CAM_BASE + fovUser * 0.6) / Math.max(0.05, tanHalfDeg(fovTarget)), 0.6, 1.2);
+
+      const launch = camState.launchT;
+      if (camState.launchT > 0 && dtC > 0) camState.launchT = Math.max(0, camState.launchT - dtC / 1.35);
+      const launchEase = launch * launch * (3 - 2 * launch);
+      const dist = ((8.9 + speedT * 3.0) * (reduce ? 1.08 : 1) * distUser * aspectDolly) * dolly + launchEase * 8.5 * aspectDolly;
+      const height = (2.75 + speedT * 0.45) * aspectDolly + launchEase * 5.2 * aspectDolly;
+
+      const impulse = clamp(Number(v.shakeAmt) || 0, 0, 2.5) * 0.62;
+      const baseShake = speedT * 0.06 + surgeTNow * 0.16 + (boostT > 0 ? 0.12 : 0) + (prox - 1) * 0.05 + recover * 0.2;
+      const jolt = (baseShake * 0.55 + impulse * 0.55 + camState.cueShake * 0.55) * calm * shakeUser;
+      const j1 = (Math.sin(nowMs * 0.043) * 0.6 + Math.sin(nowMs * 0.071 + 1.3) * 0.4) * jolt;
+      const j2 = (Math.cos(nowMs * 0.037) * 0.6 + Math.sin(nowMs * 0.061 + 0.7) * 0.4) * jolt;
+      const drift = reduce ? 0 : speedT * speedT * 0.16;
+      const d1 = drift * (Math.sin(tSec * 1.7) * 0.6 + Math.sin(tSec * 3.1 + 2) * 0.4);
+      const d2 = drift * (Math.sin(tSec * 2.3 + 1.1) * 0.6 + Math.sin(tSec * 4.7) * 0.4);
+
+      _desiredPos.set(
+        x - fx * dist + _u2.x * height + _r2.x * (0.65 + j1 + d1),
+        y - fy * dist + _u2.y * height + _r2.y * (0.65 + j2) + d2 * 0.6,
+        z - fz * dist + _u2.z * height + _r2.z * (0.65 + j1 * 0.6 + d1),
       );
-      const g = heightAt(_camPos.x, _camPos.z) + 3.2;
-      if (_camPos.y < g) _camPos.y = g;
-      const lookAhead = crash ? 5 : 17 + speedT * 12 + (surgeT > 0 ? 3.5 : 0) + (trickActive ? 1.5 : 0);
-      _camTarget.set(x + fx * lookAhead, y + fy * lookAhead + (crash ? 3.2 : 1.15), z + fz * lookAhead);
+      _desiredPos.y -= launchEase * 1.5;
+      const g = heightAt(_desiredPos.x, _desiredPos.z) + 3.2;
+      if (_desiredPos.y < g) _desiredPos.y = g;
+
+      const lookAhead = 17 + speedT * 12 + surgeTNow * 3.5 + (trickActive ? 1.5 : 0);
+      _camTarget.set(x + fx * lookAhead, y + fy * lookAhead + 1.15 + launchEase * 1.2, z + fz * lookAhead);
+      if (ringW > 0) _camTarget.lerp(_ringCenter, ringW);
       const rollMix = reduce ? 0.12 : 0.58;
       _upTarget.set(_u2.x * rollMix, 1 - rollMix + _u2.y * rollMix, _u2.z * rollMix).normalize();
-      camera.position.copy(_camPos);
-      camera.up.copy(_upTarget);
-      camera.lookAt(_camTarget);
-      let fovDeg = 59 + fovUser + speedT * 18 + (surgeT > 0 ? 5.5 : 0) + surge * 1.6 + (boostT > 0 ? 2.4 : 0) + (trickActive ? 2 : 0);
-      if (reduce) fovDeg = 57 + (fovDeg - 59) * 0.5;
-      if (crash) fovDeg = 58;
-      fovDeg = clamp(fovDeg + n2 * 0.6, 44, 103);
-      camera.fov += (fovDeg - camera.fov) * Math.min(1, (dt || 0.016) * 6.5);
+
+      let snapNow = !camState.hasLast;
+      if (!snapNow) {
+        const moved = Math.hypot(x - camState.lastPos.x, y - camState.lastPos.y, z - camState.lastPos.z);
+        if (moved > 75) snapNow = true; // teleport / debug jump
+      }
+      if (snapNow) {
+        camState.pos.copy(_desiredPos);
+        camState.look.copy(_camTarget);
+        camState.up.copy(_upTarget);
+        camState.fov = fovTarget;
+        camState.hasLast = true;
+      } else if (dtC > 0) {
+        // Carry the player's own translation so speed never drags the camera
+        // far behind the flyer; only the offset and rotation are eased.
+        _camPos.copy(camState.pos);
+        _camPos.x += x - camState.lastPos.x;
+        _camPos.y += y - camState.lastPos.y;
+        _camPos.z += z - camState.lastPos.z;
+        const followRate = 7.6 - speedT * 2.2 - (launchEase > 0.01 ? 1.5 : 0);
+        _camPos.lerp(_desiredPos, 1 - Math.exp(-followRate * dtC));
+        const cg = heightAt(_camPos.x, _camPos.z) + 3.2;
+        if (_camPos.y < cg) _camPos.y = cg;
+        camState.pos.copy(_camPos);
+        camState.look.lerp(_camTarget, 1 - Math.exp(-8.5 * dtC));
+        camState.up.lerp(_upTarget, 1 - Math.exp(-5.5 * dtC)).normalize();
+        camState.fov += (fovTarget - camState.fov) * (1 - Math.exp(-6.2 * dtC));
+      }
+      camState.lastPos.set(x, y, z);
     }
+
+    camState.prevMode = mode;
+    camState.prevRunTime = runTime;
+
+    camera.position.copy(camState.pos);
+    camera.up.copy(camState.up);
+    camera.lookAt(camState.look);
+    camera.fov = camState.fov;
     camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  }
+
+  // Project a Blood world point through the live smoothed camera into CSS px.
+  function projectPoint(px, py, pz) {
+    _proj.set(px, py, pz).applyMatrix4(camera.matrixWorldInverse);
+    const zc = -_proj.z;
+    if (zc < 0.85) return null;
+    const tanHalf = Math.tan(camera.fov * DEG2RAD * 0.5);
+    const inv = 1 / (zc * tanHalf);
+    return {
+      x: (_proj.x * inv / camera.aspect * 0.5 + 0.5) * cssW,
+      y: (0.5 - _proj.y * inv * 0.5) * cssH,
+      z: zc,
+      scale: cssH / (2 * zc * tanHalf),
+    };
   }
 
   function update(snapshotF32, viewState = {}, dt = 0.016, now) {
@@ -595,7 +819,11 @@ export async function createBloodRenderer(canvas, bloodApi) {
         }
         if (evBits & 32768) triggerCue("secret");
         else if (evBits & (128 | 4)) triggerCue("boost");
-        if (evBits & 32) cueFlash = Math.max(cueFlash, 0.4);
+        if (evBits & 32) {
+          cueFlash = Math.max(cueFlash, 0.4);
+          camState.fovPunch = Math.min(13, camState.fovPunch + 1.6);
+          camState.cueShake = Math.max(camState.cueShake, 0.16);
+        }
       } else if (evBits && prevRunTime < 0) {
         if (evBits & 64) triggerCue("crash");
       }
@@ -644,7 +872,7 @@ export async function createBloodRenderer(canvas, bloodApi) {
     playerShadow.mesh.visible = mode !== 5 || alt > 1;
 
     // ---- camera + sky ------------------------------------------------------
-    updateCamera(v, mode, reduce, nowMs, step, trickActive);
+    updateCamera(v, mode, reduce, nowMs, step, trickActive, snap);
     if (sky) {
       // Key light rides just behind/above the chase camera so suits and
       // nearby terrain facets read clearly without flattening the sunset.
@@ -779,6 +1007,7 @@ export async function createBloodRenderer(canvas, bloodApi) {
     renderInfo,
     dispose,
     setAudioCue: triggerCue,
+    projectPoint,
     // Optional inspection handles (non-contract, handy for probes/tests).
     get scene() { return scene; },
     get camera() { return camera; },
