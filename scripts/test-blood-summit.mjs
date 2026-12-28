@@ -2746,6 +2746,13 @@ try {
       tel.hud.visible && statLabels && tel.hud.overflowX <= 2 && tel.hud.viewport.w === 1280 && tel.hud.viewport.h === 720 && presentRects.length >= 4 && rectsOnScreen >= 4 && tel.hud.canvas && tel.hud.canvas.w >= 1278 && tel.hud.canvas.h >= 718,
       `visible ${tel.hud.visible}, labels ${statLabels}, overflowX ${tel.hud.overflowX}, rects ${presentRects.join(",")}, onScreen ${rectsOnScreen}, text "${tel.hud.text.slice(0, 120)}"`,
     );
+    // Onboarding hint is visible on launch and dismisses on the first input.
+    const hintBefore = await page.evaluate(() => {
+      const el = document.querySelector("#hint");
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { present: true, hidden: el.classList.contains("hidden"), top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) };
+    });
     // Real keyboard: dive accelerates, pull-up pitches up.
     await page.evaluate(() => document.activeElement?.blur?.());
     const k0 = await hostOut(page);
@@ -2763,6 +2770,17 @@ try {
       "host input: ArrowDown dives/accelerates and ArrowUp pulls pitch up",
       k0 && k1 && k2 && k1.speed > k0.speed + 0.5 && k1.pitch < k0.pitch - 0.1 && k2.pitch > k1.pitch + 0.1,
       k0 && k1 && k2 ? `v ${k0.speed.toFixed(1)}->${k1.speed.toFixed(1)}->${k2.speed.toFixed(1)}, pitch ${k0.pitch.toFixed(2)}->${k1.pitch.toFixed(2)}->${k2.pitch.toFixed(2)}` : "missing out",
+    );
+    const hintAfter = await page.evaluate(() => {
+      const el = document.querySelector("#hint");
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return { hidden: el.classList.contains("hidden"), opacity: +cs.opacity, display: cs.display };
+    });
+    check(
+      "HUD: hint pill sits high on screen and dismisses after the first flight input",
+      !!hintBefore && hintBefore.present && !hintBefore.hidden && hintBefore.h > 0 && hintBefore.top < 720 * 0.22 && !!hintAfter && (hintAfter.hidden || hintAfter.opacity < 0.05),
+      hintBefore ? `before top ${hintBefore.top} h ${hintBefore.h} hidden ${hintBefore.hidden}; after ${JSON.stringify(hintAfter)}` : "no hint element",
     );
     // Ring pass through the live host loop updates core + HUD.
     const ringPlace = await page.evaluate(async () => {
@@ -3119,6 +3137,28 @@ try {
         ? `matched ${rp.rivals.matched}/5 candidates ${rp.rivals.visibleCandidates}; ${rDet.map((m) => `"${m.name || "?"}" ${m.meshes}m/${m.tris}t/${m.materials}mat@${m.pos[0]},${m.pos[2]}`).join(" | ")}; min gap ${Number.isFinite(minGap) ? minGap.toFixed(1) : "n/a"}m; player ${rp.player ? `${rp.player.name}` : "missing"}; calls ${rp.renderer?.calls ?? "n/a"}`
         : `race probe missing (mode ${raceStart.out?.mode})`,
     );
+    const tagReport = await page.evaluate(() => {
+      const root = document.querySelector("#rival-tags");
+      const els = root ? [...root.querySelectorAll(".rival-tag")] : [];
+      return {
+        count: els.length,
+        names: els.map((el) => (el.textContent || "").trim()),
+        rects: els.map((el) => {
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          return { text: (el.textContent || "").trim(), visible: +cs.opacity > 0.05 && cs.display !== "none" && r.left > -9000, left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) };
+        }),
+        w: innerWidth, h: innerHeight,
+      };
+    });
+    const visTags = tagReport.rects.filter((t) => t.visible);
+    const tagClamped = visTags.every((t) => t.left >= 0 && t.top >= 0 && t.right <= tagReport.w + 1 && t.bottom <= tagReport.h + 1);
+    const tagDuped = tagReport.names.some((n) => /(\b\w+\b)\s+\1/.test(n)) || new Set(tagReport.names).size !== tagReport.names.length;
+    check(
+      "HUD: one rival label per rival (no duplicate tags), clamped inside the viewport",
+      tagReport.count === 5 && new Set(tagReport.names).size === 5 && tagReport.names.every((n) => n.length >= 3) && !tagDuped && tagClamped && visTags.length >= 1,
+      `dom tags ${tagReport.count}: ${tagReport.names.join("|")}; visible ${visTags.length}: ${visTags.map((t) => `${t.text}@${t.left},${t.top}-${t.right},${t.bottom}`).join(" ")}; clamped ${tagClamped} duped ${tagDuped}`,
+    );
     // pause: rendered frame stays alive behind pause overlay
     await page.evaluate(() => window.__qa.ensureMenu());
     await sleep(60);
@@ -3240,8 +3280,118 @@ try {
         ? `renderer calls ${mProbe.renderer.calls} tris ${mProbe.renderer.triangles} glErr ${mProbe.renderer.glError}; pixels std ${mPix.std} unique ${mPix.unique} rgb ${mPix.rgb?.join(".")}; player ${mp ? `"${mp.name}" ${mp.meshes}m/${mp.tris}t` : "missing"}`
         : `Three.js renderer not exposed on mobile (pixels std ${mPix.std} unique ${mPix.unique}, player ${mp ? mp.meshes + "m" : "missing"})`,
     );
+    const mRender = await mobile.evaluate(() => {
+      const ri = window.__bloodSummit.renderInfo || {};
+      const cv = document.querySelector("canvas");
+      return { quality: ri.quality, canvasW: cv ? cv.width : 0, canvasH: cv ? cv.height : 0, cssW: innerWidth, cssH: innerHeight };
+    });
+    check(
+      "mobile 390x844: DPR capped at 1.5 and adaptive resolution stays below its ceiling",
+      mRender.canvasW > 0 && mRender.canvasW <= mRender.cssW * 1.5 + 2 && mRender.canvasH <= mRender.cssH * 1.5 + 2 && Number.isFinite(mRender.quality) && mRender.quality >= 0.6 && mRender.quality <= 1.4,
+      `canvas ${mRender.canvasW}x${mRender.canvasH} for css ${mRender.cssW}x${mRender.cssH} (cap ${Math.round(mRender.cssW * 1.5)}x${Math.round(mRender.cssH * 1.5)}), adaptive quality ${mRender.quality}`,
+    );
     await mobileCtx.close();
     mobileCtx = null;
+  });
+
+  // ---- 15b. responsive HUD layouts: 390 race reflow, 360x640, landscape 844x390
+  await group("responsive HUD layouts (race reflow, 360x640, landscape)", async () => {
+    const layoutErrors = [];
+    const openCtx = async (w, h) => {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      const p = await ctx.newPage();
+      p.on("pageerror", (e) => layoutErrors.push(`${w}x${h} pageerror: ${e.message}`));
+      p.on("console", (m) => { if (m.type() === "error") layoutErrors.push(`${w}x${h} console: ${m.text()}`); });
+      await p.goto(baseUrl, { waitUntil: "domcontentloaded" });
+      await p.waitForFunction(() => !!window.__bloodSummit, null, { timeout: 60000 });
+      await p.evaluate(qaPrelude);
+      await p.evaluate(() => window.__qa.frames(3));
+      await dismissTutorial(p);
+      return { ctx, p };
+    };
+    const rects = (p, sels) => p.evaluate((list) => {
+      const out = {};
+      for (const key of list) {
+        const el = document.querySelector(key === "touch" ? "#touch-actions" : key);
+        if (!el) { out[key] = null; continue; }
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        out[key] = { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height), shown: cs.display !== "none" && cs.visibility !== "hidden" && +cs.opacity > 0.05 };
+      }
+      return { rects: out, w: innerWidth, h: innerHeight, overflowX: document.documentElement.scrollWidth - innerWidth };
+    }, sels);
+    const overlap = (a, b) => !!(a && b && a.shown && b.shown && a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5);
+
+    // --- 390x844 race: race strip reflows below the header, no overlaps
+    {
+      const { ctx, p } = await openCtx(390, 844);
+      await startRunViaUi(p, "peak", "race");
+      await sleep(260);
+      const rep = await rects(p, ["#race-strip", ".hud-brand", ".hud-tools", "#hint", ".hud-left", ".hud-right", ".hud-bottom", "touch"]);
+      const r = rep.rects;
+      const noOverlap = r["#race-strip"] && r[".hud-brand"] && r[".hud-tools"] && r["#hint"] && r[".hud-left"] && r[".hud-right"]
+        && !overlap(r["#race-strip"], r[".hud-brand"]) && !overlap(r["#race-strip"], r[".hud-tools"])
+        && !overlap(r["#race-strip"], r["#hint"]) && !overlap(r["#hint"], r[".hud-brand"]) && !overlap(r["#hint"], r[".hud-tools"])
+        && !overlap(r["#hint"], r[".hud-left"]) && !overlap(r["#hint"], r[".hud-right"])
+        && !overlap(r[".hud-left"], r[".hud-right"]) && !overlap(r[".hud-bottom"], r["touch"]);
+      const raceBelow = r["#race-strip"] && r[".hud-brand"] && r["#race-strip"].top >= r[".hud-brand"].bottom - 1 && r["#race-strip"].left >= 0 && r["#race-strip"].right <= 390;
+      const hintHigh = r["#hint"] && r["#hint"].top < 844 * 0.2 && r["#hint"].bottom <= (r[".hud-left"]?.top ?? 844) + 1;
+      check(
+        "mobile 390x844 race: race strip drops below header, chips clear brand/tools/hint/stats",
+        noOverlap && raceBelow && hintHigh && rep.overflowX <= 2,
+        `race ${JSON.stringify(r["#race-strip"])}; brand ${JSON.stringify(r[".hud-brand"])}; tools ${JSON.stringify(r[".hud-tools"])}; hint ${JSON.stringify(r["#hint"])}; left ${JSON.stringify(r[".hud-left"])}; noOverlap ${noOverlap} raceBelow ${raceBelow} hintHigh ${hintHigh} overflowX ${rep.overflowX}`,
+      );
+      // First touch input dismisses the hint.
+      const tuck = await p.evaluate(() => { const el = document.querySelector("#t-tuck"); if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+      if (tuck) { try { await p.touchscreen.tap(tuck.x, tuck.y); } catch {} }
+      await sleep(120);
+      const hintGone = await p.evaluate(() => { const el = document.querySelector("#hint"); if (!el) return false; return el.classList.contains("hidden") || +getComputedStyle(el).opacity < 0.05; });
+      check("mobile: hint pill hides after first touch input", !!tuck && hintGone, `tapped TUCK ${tuck ? "yes" : "missing"}, hint hidden ${hintGone}`);
+      await ctx.close();
+    }
+
+    // --- 360x640: compact portrait HUD + touch deck fit
+    {
+      const { ctx, p } = await openCtx(360, 640);
+      await startRunViaUi(p, "peak", "descent");
+      await sleep(260);
+      const rep = await rects(p, ["#race-strip", ".hud-brand", ".hud-tools", "#hint", ".hud-left", ".hud-right", ".hud-bottom", "touch"]);
+      const tb = await p.evaluate(() => window.__qa.touchButtons());
+      const r = rep.rects;
+      const allIn = tb.length >= 4 && tb.every((b) => b.inViewport && b.rect.left >= 0 && b.rect.right <= 360 && b.rect.top >= 0 && b.rect.bottom <= 640);
+      let selfOverlap = false;
+      for (let i = 0; i < tb.length; i++) for (let j = i + 1; j < tb.length; j++) if (overlap({ ...tb[i].rect, shown: true }, { ...tb[j].rect, shown: true })) selfOverlap = true;
+      const stacked = r["#hint"] && r[".hud-left"] && r["#hint"].bottom <= r[".hud-left"].top + 1 && r["#hint"].top < 640 * 0.22 && !overlap(r[".hud-bottom"], r["touch"]);
+      check(
+        "mobile 360x640: HUD + touch deck fit with no overflow, overlap or hint/stat collision",
+        rep.overflowX <= 2 && allIn && !selfOverlap && stacked && r[".hud-brand"] && r[".hud-tools"] && !overlap(r[".hud-brand"], r[".hud-tools"]),
+        `overflowX ${rep.overflowX}; touch ${tb.length} inViewport ${tb.filter((b) => b.inViewport).length} selfOverlap ${selfOverlap}; hint ${JSON.stringify(r["#hint"])} left ${JSON.stringify(r[".hud-left"])} touch ${JSON.stringify(r["touch"])} bottom ${JSON.stringify(r[".hud-bottom"])}`,
+      );
+      await ctx.close();
+    }
+
+    // --- 844x390 landscape phone: compact HUD keeps centre clear
+    {
+      const { ctx, p } = await openCtx(844, 390);
+      await startRunViaUi(p, "peak", "descent");
+      await sleep(300);
+      const rep = await rects(p, ["#hint", ".hud-legend", ".hud-bottom", ".hud-left", ".hud-right", ".hud-brand", ".hud-tools", "touch"]);
+      const tb = await p.evaluate(() => window.__qa.touchButtons());
+      const r = rep.rects;
+      const hintHidden = !r["#hint"] || !r["#hint"].shown;
+      const legendHidden = !r[".hud-legend"] || !r[".hud-legend"].shown;
+      const bottomCompact = r[".hud-bottom"] && r[".hud-bottom"].h <= 30 && r[".hud-bottom"].w <= 280 && r[".hud-bottom"].top >= 390 * 0.85;
+      const noTouchClash = r[".hud-bottom"] && tb.every((b) => !overlap(r[".hud-bottom"], { ...b.rect, shown: true }));
+      const touchOk = tb.length >= 4 && tb.every((b) => b.inViewport && b.rect.bottom <= 390 && b.rect.left >= 0 && b.rect.right <= 844);
+      const edgesOk = r[".hud-left"] && r[".hud-right"] && r[".hud-left"].bottom < 390 * 0.55 && r[".hud-right"].bottom < 390 * 0.55 && !overlap(r[".hud-brand"], r[".hud-tools"]);
+      check(
+        "landscape 844x390: hint/legend hidden, bottom meters compact in lower band, centre clear, touch deck fits",
+        hintHidden && legendHidden && bottomCompact && noTouchClash && touchOk && edgesOk && rep.overflowX <= 2,
+        `hintHidden ${hintHidden} legendHidden ${legendHidden}; bottom ${JSON.stringify(r[".hud-bottom"])}; touch ${tb.length} inViewport ${tb.filter((b) => b.inViewport).length}; left ${JSON.stringify(r[".hud-left"])} right ${JSON.stringify(r[".hud-right"])}; overflowX ${rep.overflowX}`,
+      );
+      await ctx.close();
+    }
+    check("no console errors or page errors (responsive layouts)", layoutErrors.length === 0, layoutErrors.slice(0, 4).join(" | "));
   });
 
   // ---- 16. console health

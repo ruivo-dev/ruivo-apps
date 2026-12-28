@@ -3,7 +3,8 @@
 // Reads the 5 rival slots (576 + i*8) from the Blood snapshot and drives a
 // real wingsuit model per rival: livery colours from viewState.rivals[i],
 // distinct wing silhouettes, animated flight pose, wingtip contrail, contact
-// blob shadow and a race name tag. No rival simulation lives here.
+// blob shadow, distance LOD and camera-proximity fade (rival name labels are
+// DOM tags owned by the host in main.js). No rival simulation lives here.
 import * as THREE from "../vendor/three.module.js";
 import { createFlyerModel, updateFlyerModel, disposeFlyerModel } from "./models.js";
 import { BlobShadow } from "./blob.js";
@@ -11,34 +12,6 @@ import { resolveRivalEntry, paletteKey } from "./colors.js";
 
 const TRAIL_POINTS = 44;
 const TRAIL_STEP = 9;
-
-function nameTagTexture(name, colors) {
-  const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 72;
-  const ctx = c.getContext("2d");
-  const label = name.toUpperCase();
-  ctx.font = "800 30px ui-monospace, Menlo, monospace";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const w = Math.min(244, ctx.measureText(label).width + 36);
-  const x = (256 - w) / 2;
-  const tag = "#" + colors.membrane.getHexString();
-  const ink = "#" + colors.helmet.getHexString();
-  ctx.fillStyle = "rgba(10, 8, 16, 0.74)";
-  ctx.strokeStyle = tag;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(x, 12, w, 48, 24);
-  else ctx.rect(x, 12, w, 48);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = ink;
-  ctx.fillText(label, 128, 37);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 export class RivalPack {
   constructor(scene) {
@@ -70,8 +43,9 @@ export class RivalPack {
         trailLast: new THREE.Vector3(Infinity, Infinity, Infinity),
         trailGeo: null,
         trailMat: null,
-        tag: null,
-        tagTex: null,
+        detailMeshes: [],
+        lodLow: false,
+        baseScale: 1.72,
         prev: new THREE.Vector3(NaN, NaN, NaN),
         yaw: 0,
         pitch: 0,
@@ -103,13 +77,6 @@ export class RivalPack {
       it.trail = null;
       it.trailGeo = null;
       it.trailMat = null;
-    }
-    if (it.tag) {
-      this.scene.remove(it.tag);
-      it.tag.material.dispose();
-      it.tagTex?.dispose();
-      it.tag = null;
-      it.tagTex = null;
     }
   }
 
@@ -156,21 +123,23 @@ export class RivalPack {
     it.trailN = 0;
     it.trailLast.set(Infinity, Infinity, Infinity);
 
-    it.tagTex = nameTagTexture(entry.name, entry.colors);
-    it.tag = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: it.tagTex,
-        transparent: true,
-        depthWrite: false,
-        depthTest: false,
-        opacity: 0.92,
-        fog: false,
-      }),
-    );
-    it.tag.scale.set(20, 5.6, 1);
-    it.tag.visible = false;
-    it.tag.renderOrder = 6;
-    this.scene.add(it.tag);
+    // Distance LOD: keep the silhouette (body, wings, helmet, limbs, tail)
+    // and drop sub-pixel trim, seams, straps, lights and pads on far rivals.
+    // This roughly halves rival draw calls during a race without changing the
+    // view once a rival gets close again.
+    it.baseScale = it.model.scale.x || 1.72;
+    it.detailMeshes = [];
+    it.lodLow = false;
+    it.model.traverse((o) => {
+      if (!o.isMesh || o === it.model) return;
+      const g = o.geometry;
+      if (g && !g.boundingSphere) g.computeBoundingSphere();
+      const radius = (g?.boundingSphere?.radius || 1) * Math.max(o.scale.x || 1, o.scale.y || 1, o.scale.z || 1);
+      const mat = o.material;
+      const overlay = !!(mat && mat.polygonOffset);
+      const thinTube = !!(g && g.type === "TubeGeometry");
+      if (radius < 0.16 || overlay || thinTube) it.detailMeshes.push(o);
+    });
     it.hasPrev = false;
   }
 
@@ -198,7 +167,7 @@ export class RivalPack {
       if (it.model) it.model.visible = false;
       if (it.blob) it.blob.mesh.visible = false;
       if (it.trail) it.trail.visible = false;
-      if (it.tag) it.tag.visible = false;
+      if (it.model) it.model.scale.setScalar(it.baseScale);
     }
   }
 
@@ -209,8 +178,9 @@ export class RivalPack {
    * @param {THREE.Vector3} playerPos
    * @param {number} finishZ
    * @param {boolean} show race mode active
+   * @param {THREE.Vector3} [cameraPos] live renderer camera position
    */
-  update(snap, dt, nowSeconds, playerPos, finishZ, show) {
+  update(snap, dt, nowSeconds, playerPos, finishZ, show, cameraPos) {
     if (!show) {
       if (this.active) this.hide();
       return;
@@ -224,12 +194,32 @@ export class RivalPack {
       const cur = snap[o + 4], finished = snap[o + 6], phase = snap[o + 7];
       const travelOk = Math.abs(z - playerPos.z) < 1400 && z > finishZ - 80 && z < 120 && Number.isFinite(x) && Number.isFinite(y);
       if (!it.model) continue;
-      it.visible = travelOk;
-      it.model.visible = travelOk;
-      if (it.trail) it.trail.visible = travelOk;
-      if (it.blob) it.blob.mesh.visible = travelOk;
-      if (it.tag) it.tag.visible = travelOk && Math.abs(z - playerPos.z) < 760;
       if (!travelOk) {
+        it.visible = false;
+        it.model.visible = false;
+        if (it.trail) it.trail.visible = false;
+        if (it.blob) it.blob.mesh.visible = false;
+        it.hasPrev = false;
+        continue;
+      }
+
+      // Race-start occlusion guard: fade a rival down as it gets inside ~6 m
+      // of the camera so a wing never fills the frame. Scale lerps through the
+      // 4.6-6.8 m band; it is fully gone below 4.6 m, and untouched beyond.
+      const cam = cameraPos || playerPos;
+      const camDx = x - cam.x, camDy = y - cam.y, camDz = z - cam.z;
+      const camDist = Math.hypot(camDx, camDy, camDz);
+      let nearK = 1;
+      if (camDist < 6.8) {
+        const f = THREE.MathUtils.clamp((camDist - 4.6) / 2.2, 0, 1);
+        nearK = f * f * (3 - 2 * f);
+      }
+      it.visible = travelOk && nearK > 0.01;
+      it.model.visible = it.visible;
+      if (it.trail) it.trail.visible = it.visible;
+      if (it.blob) it.blob.mesh.visible = it.visible;
+      it.model.scale.setScalar(it.baseScale * Math.max(0.001, nearK));
+      if (!it.visible) {
         it.hasPrev = false;
         continue;
       }
@@ -276,6 +266,15 @@ export class RivalPack {
       fake.stall = THREE.MathUtils.clamp((26 - speed) / 16, 0, 1);
       updateFlyerModel(model, step, fake, nowSeconds + (phase || it.phase));
 
+      // Far-rival LOD with hysteresis so detail never flickers while closing.
+      if (it.lodLow && camDist < 52) {
+        it.lodLow = false;
+        for (const m of it.detailMeshes) m.visible = true;
+      } else if (!it.lodLow && camDist > 62) {
+        it.lodLow = true;
+        for (const m of it.detailMeshes) m.visible = false;
+      }
+
       // Contrail sampled every 9 m.
       if (it.trailLast.distanceToSquared(model.position) > TRAIL_STEP * TRAIL_STEP) {
         it.trailLast.copy(model.position);
@@ -295,7 +294,6 @@ export class RivalPack {
         const alt = Math.max(0, y - ground);
         it.blob.update(x, z, alt, 10);
       }
-      if (it.tag) it.tag.position.set(x, y + 8.5, z);
     }
   }
 

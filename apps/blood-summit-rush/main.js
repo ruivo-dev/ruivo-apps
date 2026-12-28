@@ -534,6 +534,7 @@ window.addEventListener("keydown", (e) => {
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
+  dismissHint();
   // Double-tap a steering key for a trick (like the original Summit Rush):
   // left/right barrel roll, up/down back/front flip.
   const tapNow = performance.now() / 1000;
@@ -564,6 +565,7 @@ function bindPointer() {
     if (!inRun || paused || summaryOpen || menuOpen || settingsOpen) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.pointerType === "touch") document.body.classList.add("touch");
+    dismissHint();
     pointer.active = true; pointer.id = e.pointerId; pointer.type = e.pointerType || "mouse";
     pointer.startX = pointer.lastX = e.clientX; pointer.startY = pointer.lastY = e.clientY; pointer.dx = 0; pointer.dy = 0;
     try { c.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -590,7 +592,7 @@ function bindPointer() {
 }
 function bindHold(id, set) {
   const el = $(id); if (!el) return;
-  const down = (e) => { e.preventDefault(); el.classList.add("is-down"); set(true); try { el.setPointerCapture?.(e.pointerId); } catch { /* ignore */ } };
+  const down = (e) => { e.preventDefault(); dismissHint(); el.classList.add("is-down"); set(true); try { el.setPointerCapture?.(e.pointerId); } catch { /* ignore */ } };
   const up = (e) => { e.preventDefault(); el.classList.remove("is-down"); set(false); };
   el.addEventListener("pointerdown", down); el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", up); el.addEventListener("lostpointercapture", up);
@@ -599,7 +601,7 @@ function bindHold(id, set) {
 function bindPulse(id, bit) {
   const el = $(id); if (!el) return;
   el.addEventListener("pointerdown", (e) => {
-    e.preventDefault(); el.classList.add("is-down"); pulseBits |= bit;
+    e.preventDefault(); dismissHint(); el.classList.add("is-down"); pulseBits |= bit;
     setTimeout(() => el.classList.remove("is-down"), 130);
   });
   el.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -661,6 +663,7 @@ function pollGamepad() {
     }
   } else if (inRun) {
     pad.tuck = held(0); pad.flare = held(1); pad.ax = ax; pad.ay = ay;
+    if (Math.abs(ax) > 0.2 || Math.abs(ay) > 0.2 || pad.tuck || pad.flare || edge(4) || edge(5) || edge(2) || edge(3)) dismissHint();
     if (edge(4)) pulseBits |= 4; if (edge(5)) pulseBits |= 8;
     if (edge(2)) pulseBits |= 16; if (edge(3)) pulseBits |= 32;
     if (edge(9)) togglePause();
@@ -772,8 +775,15 @@ function clearFlash() {
 }
 function showHint(text, ms = 3600) {
   const el = $("hint"); if (!el) return;
-  el.textContent = text; el.classList.remove("hidden");
+  el.textContent = text; toggleClass(el, "hidden", false);
   hintUntil = performance.now() + ms;
+}
+// Onboarding hint is transient: first flight input or first ring dismisses it
+// so it never sits on the ring line or touch deck for a whole run.
+function dismissHint() {
+  if (!hintUntil) return;
+  hintUntil = 0;
+  toggleClass($("hint"), "hidden", true);
 }
 
 function crashTitle(kind) {
@@ -786,9 +796,12 @@ function crashTitle(kind) {
 }
 function setupRivalTags() {
   const root = $("rival-tags"); if (!root) return;
+  // Exactly one DOM label per rival: clear any prior nodes so repeated setup
+  // (hot reload / re-init) can never double-print names.
+  root.replaceChildren(); rivalTagEls.length = 0;
   for (let i = 0; i < 5; i++) {
     const el = document.createElement("span");
-    el.className = "rival-tag"; el.textContent = RIVALS[i].name;
+    el.className = "rival-tag"; el.dataset.rival = RIVALS[i].name; el.textContent = RIVALS[i].name;
     const c = RIVALS[i].color; el.style.color = `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)})`;
     el.style.transform = "translate(-9999px,-9999px)"; el.style.opacity = "0";
     root.appendChild(el); rivalTagEls.push({ el, lastX: -9999, lastY: -9999, lastO: -1 });
@@ -823,8 +836,15 @@ function updateRivalTags(s) {
     let sx = 0, sy = 0, op = 0;
     if (show) {
       const off = OUT_RIVALS + i * 8, p = project(o[off], o[off + 1] + 7.5, o[off + 2]);
-      if (p && p.z > 5 && p.z < 900 && p.x > -70 && p.x < G.cssW + 70 && p.y > 20 && p.y < G.cssH - 20) {
-        sx = p.x; sy = p.y - Math.min(30, Math.max(12, 3.6 * p.scale)); op = o[off + 2] < s.z ? 0.95 : 0.42; show = true;
+      if (p && p.z > 5 && p.z < 900 && p.x > -120 && p.x < G.cssW + 120 && p.y > -80 && p.y < G.cssH + 130) {
+        // Keep labels on-screen when the rival is at the frame edge, but keep
+        // them clear of the header (and the portrait touch deck below).
+        const narrow = G.cssW <= 620;
+        const shortLand = G.cssH <= 500;
+        const padX = 30, topPad = narrow ? 128 : 62, botPad = narrow ? 96 : shortLand ? 56 : 78;
+        sx = clamp(p.x, padX, Math.max(padX, G.cssW - padX));
+        sy = clamp(p.y - Math.min(30, Math.max(12, 3.6 * p.scale)), topPad, Math.max(topPad, G.cssH - botPad));
+        op = o[off + 2] < s.z ? 0.95 : 0.42; show = true;
       } else show = false;
     }
     if (!show) {
@@ -927,6 +947,7 @@ function updateHud(s, now) {
 function handleEvents(ev, s, now) {
   if (!ev) return;
   const pts = Math.round(s.eventValue || 0);
+  if (ev & (1 | 2 | 8)) dismissHint();
   if (ev & 1) { showFlash(`RING +${fmt(pts)}`, "gold"); spawnBurst(s.x, s.y, s.z, COL.amber, 12, 0.9); audioChime(660 + Math.min(4, s.chain) * 30, 0.07, 0.085); }
   if (ev & 2) { showFlash(`RED GATE +${fmt(pts)}`, "danger"); spawnBurst(s.x, s.y, s.z, COL.red, 20, 1.1); audioChime(505, 0.1, 0.1); audioChime(760, 0.08, 0.05); }
   if (ev & 4) { showFlash(`BOOST GATE +${fmt(pts)}`, "cyan"); spawnBurst(s.x, s.y, s.z, COL.cyan, 22, 1.1); audioBoost(); }

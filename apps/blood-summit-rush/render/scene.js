@@ -236,7 +236,17 @@ export async function createBloodRenderer(canvas, bloodApi) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   let cssW = Math.max(1, canvas.clientWidth || canvas.width || 1280);
   let cssH = Math.max(1, canvas.clientHeight || canvas.height || 720);
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // Device class: phones/tablets (coarse pointer, compact viewport) or
+  // low-core machines get a 1.5x pixel-ratio ceiling and start one quality
+  // step below their ceiling so the adaptive ladder holds 60 fps.
+  const coarsePointer = !!(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
+  const touchPoints = typeof navigator !== "undefined" ? navigator.maxTouchPoints || 0 : 0;
+  const compactViewport = Math.min(cssW, cssH) < 700 && Math.max(cssW, cssH) < 1000;
+  const mobileLike = coarsePointer || (touchPoints > 0 && compactViewport);
+  const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 0 : 0;
+  const lowPower = mobileLike || (cores > 0 && cores <= 4);
+  const dprCap = mobileLike || lowPower ? 1.5 : 2;
+  const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
   renderer.setPixelRatio(dpr);
   renderer.setSize(cssW, cssH, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -265,20 +275,19 @@ export async function createBloodRenderer(canvas, bloodApi) {
   composer.addPass(gradePass);
   composer.setSize(cssW, cssH);
 
-  const lowPower =
-    (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && cssW < 900) ||
-    (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
   if (lowPower) {
     bloom.enabled = false;
     speedBlurPass.enabled = false;
   }
 
   // Adaptive resolution: trades post pixels, never gameplay.
-  const maxRatio = dpr;
-  const resSteps = [...new Set([0.6, 0.75, 0.9, 1.0, 1.25, 1.5, 2.0].concat(maxRatio))]
+  const maxRatio = Math.min(dpr, dprCap);
+  const resSteps = [...new Set([0.6, 0.75, 0.85, 0.95, 1.05, 1.15, 1.25, 1.35, 1.5, 1.75, 2.0].concat(maxRatio))]
     .filter((r) => r <= maxRatio + 1e-3)
     .sort((a, b) => a - b);
-  const startRatio = lowPower ? maxRatio : Math.min(dpr, 1.5);
+  // Mobile / low-power starts at ~85% of its ceiling (e.g. 1.5 DPR cap ->
+  // 1.25 start) and climbs only when the frame budget is comfortably met.
+  const startRatio = mobileLike || (lowPower && maxRatio > 1) ? maxRatio * 0.85 : Math.min(dpr, 1.5);
   let startIndex = resSteps.length - 1;
   for (let i = 0; i < resSteps.length; i++) {
     if (resSteps[i] <= startRatio + 1e-3) startIndex = i;
@@ -289,7 +298,17 @@ export async function createBloodRenderer(canvas, bloodApi) {
     renderer.setSize(cssW, cssH, false);
     gradePass.uniforms.uTexel.value.set(1 / Math.max(1, cssW * ratio), 1 / Math.max(1, cssH * ratio));
   }
-  const adaptive = new AdaptiveResolution({ steps: resSteps, startIndex, onChange: applyResolution });
+  const adaptive = new AdaptiveResolution({
+    steps: resSteps,
+    startIndex,
+    onChange: applyResolution,
+    dropFps: 55,
+    raiseFps: 58,
+    window: 24,
+    dropCooldown: 1000,
+    raiseCooldown: 7000,
+    trimSlow: 2,
+  });
 
   // Persistent scene-level systems (lifetime of the renderer).
   const speedLines = new SpeedLines(scene);
@@ -545,7 +564,12 @@ export async function createBloodRenderer(canvas, bloodApi) {
     const distUser = clamp(Number.isFinite(Number(v.dist)) ? Number(v.dist) : 1, 0.75, 1.4);
     const shakeUser = clamp(Number.isFinite(Number(v.shake)) ? Number(v.shake) : 1, 0, 1.5);
     const aspect = cssW / Math.max(1, cssH);
-    const aspectDolly = clamp(Math.sqrt(1.6 / Math.max(0.35, aspect)), 1, 1.8);
+    // Portrait phones keep the flyer readable: a gentler dolly than the old
+    // 1.8x (which pushed the pilot into the middle distance and left half the
+    // frame as empty snow), plus a lower camera and slightly raised aim so the
+    // horizon and next ring sit near the upper-middle of the frame.
+    const portraitK = clamp((0.95 - aspect) / 0.5, 0, 1);
+    const aspectDolly = clamp(Math.sqrt(1.55 / Math.max(0.35, aspect)), 1, 1.42);
     const tSec = nowMs * 0.001;
     const CAM_BASE = 59;
     const runTime = snap && Number.isFinite(snap[16]) ? snap[16] : 0;
@@ -597,14 +621,15 @@ export async function createBloodRenderer(canvas, bloodApi) {
       // the valley, with a slow orbit so the flyer model stays the subject.
       const orbit = Math.sin(tSec * 0.17) * (reduce ? 0.25 : 0.6);
       const bob = Math.sin(tSec * 0.23) * 1.0;
-      const heroAspect = Math.sqrt(aspectDolly);
+      const heroAspect = 1 + (aspectDolly - 1) * 0.78;
+      const heroHeightScale = heroAspect * (1 - portraitK * 0.22);
       const dist = (13.6 + bob) * distUser * heroAspect;
-      const height = (5.4 + Math.sin(tSec * 0.19) * 0.4) * heroAspect;
-      const side = 4.2 + orbit * 2.4;
+      const height = (5.4 + Math.sin(tSec * 0.19) * 0.4) * heroHeightScale;
+      const side = (4.2 + orbit * 2.4) * (1 - portraitK * 0.3);
       _desiredPos.set(x - fx * dist + rx * side + ux * height, y - fy * dist + ry * side + uy * height, z - fz * dist + rz * side + uz * height);
       const g = heightAt(_desiredPos.x, _desiredPos.z) + 3.4;
       if (_desiredPos.y < g) _desiredPos.y = g;
-      _lookAt.set(x + fx * 23 + rx * -0.6, y + fy * 23 + 0.8, z + fz * 23);
+      _lookAt.set(x + fx * 23 + rx * -0.6, y + fy * 23 + 0.8 + portraitK * 1.1, z + fz * 23);
       const fovTarget = 56 + fovUser + Math.sin(tSec * 0.11) * 2;
       if (!camState.hasLast) {
         camState.pos.copy(_desiredPos); camState.look.copy(_lookAt); camState.up.set(0, 1, 0); camState.fov = fovTarget;
@@ -651,7 +676,10 @@ export async function createBloodRenderer(canvas, bloodApi) {
         camState.fov += (fovTarget - camState.fov) * (1 - Math.exp(-1.8 * dtC));
       }
       const g = heightAt(camState.pos.x, camState.pos.z) + 2.4;
-      if (camState.pos.y < g) camState.pos.y = g;
+      if (camState.pos.y < g) {
+        const k = dtC > 0 ? 1 - Math.exp(-12 * dtC) : 1;
+        camState.pos.y += (g - camState.pos.y) * k;
+      }
       camState.lastPos.set(x, y, z);
     } else {
       // ---- active chase camera --------------------------------------------
@@ -670,10 +698,15 @@ export async function createBloodRenderer(canvas, bloodApi) {
       const dolly = clamp(tanHalfDeg(CAM_BASE + fovUser * 0.6) / Math.max(0.05, tanHalfDeg(fovTarget)), 0.6, 1.2);
 
       const launch = camState.launchT;
-      if (camState.launchT > 0 && dtC > 0) camState.launchT = Math.max(0, camState.launchT - dtC / 1.35);
+      const launchDur = mode === 3 ? 1.25 : 1.35;
+      if (camState.launchT > 0 && dtC > 0) camState.launchT = Math.max(0, camState.launchT - dtC / launchDur);
       const launchEase = launch * launch * (3 - 2 * launch);
-      const dist = ((8.9 + speedT * 3.0) * (reduce ? 1.08 : 1) * distUser * aspectDolly) * dolly + launchEase * 8.5 * aspectDolly;
-      const height = (2.75 + speedT * 0.45) * aspectDolly + launchEase * 5.2 * aspectDolly;
+      // Race starts rise higher/further for the first ~1.25 s so the pack and
+      // any start-line props never fill the camera while the field fans out.
+      const raceIntro = mode === 3 ? 1 : 0;
+      const heightScale = aspectDolly * (1 - portraitK * 0.45);
+      const dist = ((8.9 + speedT * 3.0) * (reduce ? 1.08 : 1) * distUser * aspectDolly) * dolly + launchEase * (8.5 + raceIntro * 4.0) * aspectDolly;
+      const height = (2.75 + speedT * 0.45) * heightScale + launchEase * (5.2 + raceIntro * 3.6) * aspectDolly;
 
       const impulse = clamp(Number(v.shakeAmt) || 0, 0, 2.5) * 0.62;
       const baseShake = speedT * 0.06 + surgeTNow * 0.16 + (boostT > 0 ? 0.12 : 0) + (prox - 1) * 0.05 + recover * 0.2;
@@ -684,10 +717,11 @@ export async function createBloodRenderer(canvas, bloodApi) {
       const d1 = drift * (Math.sin(tSec * 1.7) * 0.6 + Math.sin(tSec * 3.1 + 2) * 0.4);
       const d2 = drift * (Math.sin(tSec * 2.3 + 1.1) * 0.6 + Math.sin(tSec * 4.7) * 0.4);
 
+      const sideShift = 0.65 * (1 - portraitK * 0.32);
       _desiredPos.set(
-        x - fx * dist + _u2.x * height + _r2.x * (0.65 + j1 + d1),
-        y - fy * dist + _u2.y * height + _r2.y * (0.65 + j2) + d2 * 0.6,
-        z - fz * dist + _u2.z * height + _r2.z * (0.65 + j1 * 0.6 + d1),
+        x - fx * dist + _u2.x * height + _r2.x * (sideShift + j1 + d1),
+        y - fy * dist + _u2.y * height + _r2.y * (sideShift + j2) + d2 * 0.6,
+        z - fz * dist + _u2.z * height + _r2.z * (sideShift + j1 * 0.6 + d1),
       );
       _desiredPos.y -= launchEase * 1.5;
       const g = heightAt(_desiredPos.x, _desiredPos.z) + 3.2;
@@ -695,7 +729,7 @@ export async function createBloodRenderer(canvas, bloodApi) {
 
       const lookAhead = 17 + speedT * 12 + surgeTNow * 3.5 + (trickActive ? 1.5 : 0);
       // Camera aims strictly along the flight path — never locks onto rings.
-      _camTarget.set(x + fx * lookAhead, y + fy * lookAhead + 1.15 + launchEase * 1.2, z + fz * lookAhead);
+      _camTarget.set(x + fx * lookAhead, y + fy * lookAhead + 1.15 + portraitK * 0.35 + launchEase * 1.2, z + fz * lookAhead);
       const rollMix = reduce ? 0.12 : 0.58;
       _upTarget.set(_u2.x * rollMix, 1 - rollMix + _u2.y * rollMix, _u2.z * rollMix).normalize();
 
@@ -719,8 +753,13 @@ export async function createBloodRenderer(canvas, bloodApi) {
         _camPos.z += z - camState.lastPos.z;
         const followRate = 7.6 - speedT * 2.2 - (launchEase > 0.01 ? 1.5 : 0);
         _camPos.lerp(_desiredPos, 1 - Math.exp(-followRate * dtC));
+        // Smooth terrain push-up instead of a hard snap when a wall rises
+        // under the camera (the desired point is already floor-clamped).
         const cg = heightAt(_camPos.x, _camPos.z) + 3.2;
-        if (_camPos.y < cg) _camPos.y = cg;
+        if (_camPos.y < cg) {
+          const k = 1 - Math.exp(-16 * dtC);
+          _camPos.y += (cg - _camPos.y) * k;
+        }
         camState.pos.copy(_camPos);
         camState.look.lerp(_camTarget, 1 - Math.exp(-8.5 * dtC));
         camState.up.lerp(_upTarget, 1 - Math.exp(-5.5 * dtC)).normalize();
@@ -891,7 +930,7 @@ export async function createBloodRenderer(canvas, bloodApi) {
     }
     if (mode === 3) raceActive = true;
     else if (mode >= 0 && mode <= 4) raceActive = false;
-    rivals.update(snap, step, nowSec, fakePlayer.pos, world.finishZ, raceActive);
+    rivals.update(snap, step, nowSec, fakePlayer.pos, world.finishZ, raceActive, camera.position);
 
     // ---- ghost -------------------------------------------------------------
     ghost.update(!!v.ghostVisible, v.ghostPose, step, nowSec);
