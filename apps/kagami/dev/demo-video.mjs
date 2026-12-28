@@ -84,7 +84,7 @@ await ev(() => { try { window.__game.debug.grantSkill(0, 1); window.__game.debug
 await ev(() => {
   const held = { left: false, right: false, up: false, down: false };
   const setDir = (g, k, v) => { if (held[k] !== v) { held[k] = v; g.hold(k, v); } };
-  window.__bot = { on: true, lastLight: 0, heavyUntil: 0, lastCast: 0, lastDash: 0 };
+  window.__bot = { on: true, lastLight: 0, heavyUntil: 0, lastCast: 0, lastDash: 0, dashAt: 0 };
   window.__botTimer = setInterval(() => {
     const g = window.__game; const b = window.__bot;
     if (!b || !b.on || !g || !g.snap) return;
@@ -99,15 +99,23 @@ await ev(() => {
     const now = performance.now();
     if (tx != null) {
       const dx = tx - p.x, dy = ty - p.y;
-      const near = bd < 46;
+      const um = Math.hypot(dx, dy) || 1;
+      const near = bd < 54;
       setDir(g, 'right', !near && dx > 16);
       setDir(g, 'left', !near && dx < -16);
       setDir(g, 'down', !near && dy > 16);
       setDir(g, 'up', !near && dy < -16);
       if (now > b.heavyUntil) {
-        if (now - b.lastLight > 175) { g.press('light'); b.lastLight = now; }
+        // Hades cadence: light chain at swing rhythm, periodic dash through
+        // the target into a dash-strike, cast on cooldown.
+        if (now - b.lastLight > 250) { g.press('light'); b.lastLight = now; }
       }
-      if (bd < 110 && now - b.lastCast > 1400) { g.press('cast'); b.lastCast = now; }
+      if (bd < 125 && bd > 34 && now - b.lastDash > 1250) {
+        g.press('dash'); b.lastDash = now; b.dashAt = now;
+      } else if (b.dashAt && now - b.dashAt > 75) {
+        g.press('light'); b.lastLight = now; b.dashAt = 0;
+      }
+      if (bd < 115 && now - b.lastCast > 1400) { g.press('cast'); b.lastCast = now; }
     } else {
       for (const k of Object.keys(held)) setDir(g, k, false);
     }
@@ -184,8 +192,8 @@ await sleep(1700);
 await page.screenshot({ path: path.join(OUT, 'frame-boss-widow-p2.png') });
 await sleep(700);
 for (let i = 0; i < 40; i++) { const r = await ev(() => ({ st: window.__game.snap.boss && window.__game.snap.boss.state, ph: window.__game.snap.boss && window.__game.snap.boss.phase })); if (r.ph === 1 && r.st !== 4 && r.st !== 6) break; await sleep(80); }
-// kill widow -> gates
-await ev(() => window.__game.debug.damageBoss(9999, 0));
+// kill widow -> gates (small debug ticks keep overkill damage numbers tiny)
+await ev(() => { const g = window.__game; for (let i = 0; i < 3000; i++) { const b = g.snap.boss; if (!b || !b.present || b.hp <= 0 || g.snap.header.runScene === 3) break; g.debug.damageBoss(8); } });
 for (let i = 0; i < 60; i++) { const r = await ev(() => ({ rs: window.__game.snap.header.runScene, hp: window.__game.snap.boss && window.__game.snap.boss.hp })); if (r.rs === 3 || (r.hp !== undefined && r.hp <= 0)) break; await sleep(80); }
 await sleep(600);
 
@@ -218,7 +226,7 @@ await sleep(1100);
 await page.screenshot({ path: path.join(OUT, 'frame-thief-p2.png') });
 await sleep(900);
 for (let i = 0; i < 40; i++) { const r = await ev(() => ({ st: window.__game.snap.boss && window.__game.snap.boss.state })); if (r.st !== 4 && r.st !== 6) break; await sleep(80); }
-await ev(() => { const b = window.__bot; if (b) { b.on = false; } window.__game.release(); window.__game.debug.damageBoss(9999, 0); });
+await ev(() => { const b = window.__bot; if (b) { b.on = false; } const g = window.__game; g.release(); for (let i = 0; i < 4000; i++) { const bo = g.snap.boss; if (!bo || !bo.present || bo.hp <= 0 || g.snap.header.runScene === 3) break; g.debug.damageBoss(8); } });
 // wait for ending
 for (let i = 0; i < 100; i++) { const sc = await ev(() => window.__game.host.scene); if (sc === 'ending') break; await sleep(80); }
 mark('ending');

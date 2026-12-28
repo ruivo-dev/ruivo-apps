@@ -337,14 +337,72 @@ smaller too so we can leverage movement").
 - **Demo video re-recorded** at 47.6 s with the smaller actors
   (`qa-shots/kagami-9.0-demo.mp4`, poster `kagami-9.0-demo-poster.png`).
 
+## 2h. Round 8 — Hades combat clone: weighty attacks, readable tells, animation overhaul
+
+Triggered by playtest feedback ("combat still feels like spam; animation is
+really bad — analyze a Hades combat video and clone it"). We downloaded the
+official *Hades* v1.0 Gameplay Showcase (Steam HLS, 720p30) and stepped through
+its combat beats frame-by-frame (`docs/kagami/combat-animation-analysis.md`).
+
+**Combat rhythm — from spam to commit-and-dash (Blood)**
+- Attack timings now follow the Hades wind-up / contact / recovery shape:
+  L1 .28 s (contact .080–.155), L2 .30 s (.080–.150), L3 .42 s (.105–.200),
+  heavy .52 s (.19–.30), cleave .56 s (.16–.28), dash-attack .34 s (.05–.15).
+  Damage rebalanced 14 / 17 / 28 / 68 / 80 / 60.
+- Lunge is now a snap step inside the active window only (16/18/28/22/8/34 px,
+  ease-out peak at contact) — wind-ups plant on the ground.
+- **Cancel rules**: dash is the universal cancel (any time, plus parry after
+  .05 s). Cast / skills / parry / form-flip no longer cut attacks instantly;
+  they wait at the recovery gate (lights `atk_t ≥ act1`, heavy full dur). Light
+  chains still link at `atk1` within a .72 s combo grace.
+- Enemy cadence: 1 melee + 1 ranged wind-up below 5 living enemies (2 melee in
+  brawls), wider wind-ups (.46 sumi / .70 chochin / .76 kasa / .74 koi / .96 oni
+  / .42 nekomata / .80 tengu), longer punish recoveries (.62–1.15 s), melee
+  yokai hold ring spacing (68–165 px), strafe on cooldown and keep
+  r1+r2+24 px separation. Telegraphs: sumi cone 56 px / .34 rad, kasa & pounce
+  lanes 22–24 px wide, teal projectile lanes dimmed to 46%, stronger ground
+  fill sweep (Hades-style charging danger area).
+- Hitstop restored for weight: light .028 s, heavy .045 s, crit .055 s,
+  player hit .024 s.
+
+**Animation — pose-driven sprite motion + Hades FX**
+- `sheetrig.js`: every actor pose accepts `offX/offY/rot/sx/sy/shadowK` and a
+  silhouette tint. Hina attacks play anticipation (frame 0 raise) → contact
+  (frame 1 thrust for L1/cleave, frame 2 swing for L2/L3/heavy) → held key pose
+  → guard (frame 3); dash-strike reuses the dash lean; run leans and bobs;
+  cast recoils; parry crouches; flip squashes through the swap; hurt leans on
+  knockback. Dash and dash-strike draw 2–3 fading tinted silhouette ghosts
+  behind the Keeper (pink in sakura form, blue in ink form).
+- Enemies: wind-up coils back/crouches and **gleams white-hot** as the tell
+  completes (with a late tremble); strike snaps forward + stretches; recovery
+  visibly slumps; mobs lean into their chase; bosses mirror the same grammar
+  (smaller amplitudes, safe-top clamp preserved).
+- Slash FX (now procedural again instead of flat single-colour pack tint):
+  white-hot outer edge → pale → saturated → rose inner tail with an ink
+  under-stroke, 3-frame sweep, held contact crescent, erosion to slivers,
+  speed accents and a star glint at the leading head. Finisher (L3) and
+  dash-strike add a crossed echo arc; weapon palettes: tessen ice-steel,
+  odachi gold, ink form teal. Cleave ring thinned to a crisp ribbon + white
+  core and scaled to 0.82× range (no more giant flat pink hoop).
+- Hit feedback: Hades-style tight hit spark (4 rays + white-core 4-point star
+  + 3 slivers, no shock ring/shard storm), fewer slash petals, smaller glow.
+- **Accumulating damage numbers**: ordinary hits within 26×30 px and .55 s
+  merge into one ticking counter with a pop; crits stay separate (Hades
+  patch 040/041 rule). QA 73/73; Blood **21/21** (new lunge test; cancel test
+  rewritten for dash-only cancels); core-check 29/29.
+- **Demo video re-recorded** (47.15 s) with a Hades-style bot: light chain at
+  swing rhythm, periodic dash → dash-strike, cast on cooldown.
+
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (47.7 s, 1280×720, H.264/AAC; music-only track
+`qa-shots/kagami-9.0-demo.mp4` (47.15 s, 1280×720, H.264/AAC; music-only track
 muxed from the in-game loops) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
-cold-open dialogue → scripted bot combat (petal cast/skill/cast/dash/cleave)
-→ gates → boon draft cycling patrons → Bell Widow intro/P1/P2 → Mirror Thief
-P1 → nine-tailed fox P2 → ending. Poster: `qa-shots/kagami-9.0-demo-poster.png`.
+cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →
+dash-strike, heavy → cleave, wired bot dashes and dash-strikes through the
+boss fights) → gates → boon draft cycling patrons → Bell Widow intro/P1/P2 →
+Mirror Thief P1 → nine-tailed fox P2 → ending. Poster: `qa-shots/kagami-9.0-demo-poster.png`.
 
 ## 3. Judge loop
 

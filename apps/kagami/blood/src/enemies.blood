@@ -72,7 +72,11 @@ priv fn enemy_token_ok(w: World, idx: u64) -> bool {
             }
         }
     }
-    if me { n < 2 } else { n < 1 }
+    // Hades attack windows: at most one melee attacker at a time early in a
+    // room (duel-like), two only once the room is a crowded brawl; at most
+    // one ranged attacker. Everything else circles and waits its turn.
+    let melee_lim: u32 = if count_alive_enemies(w) >= 5 { 2 } else { 1 }
+    if me { n < melee_lim } else { n < 1 }
 }
 
 priv fn start_enemy_windup(mut w: World, idx: u64) {
@@ -108,7 +112,7 @@ priv fn start_enemy_windup(mut w: World, idx: u64) {
     let oi = idx.to_u32()
     let tell = -1
     if kind == 0 {
-        tell = spawn_telegraph(mut w, TS_CONE, e2.x, e2.y, ux, uy, 70.0, 0.45, ST_GOLD, windup, 1, 0, oi, 0.0)
+        tell = spawn_telegraph(mut w, TS_CONE, e2.x, e2.y, ux, uy, 56.0, 0.34, ST_GOLD, windup, 1, 0, oi, 0.0)
     } else if kind == 5 {
         let lunge = rng_range(mut w, 130.0, 150.0)
         let ex = clamp_floor_x(e2.x + ux * lunge, e2.r)
@@ -127,7 +131,7 @@ priv fn start_enemy_windup(mut w: World, idx: u64) {
         e3.aim_y = ly
         e3.face = if lx < 0.0 { -1.0 } else { 1.0 }
         w.enemies[idx] = e3
-        tell = spawn_telegraph(mut w, TS_LINE, e3.x, e3.y, lx, ly, ll, 20.0, ST_GOLD, windup, 1, 0, oi, 0.0)
+        tell = spawn_telegraph(mut w, TS_LINE, e3.x, e3.y, lx, ly, ll, 12.0, ST_GOLD, windup, 1, 0, oi, 0.0)
     } else if kind == 2 {
         let maxl = minf(156.0, d + 30.0)
         let ex0 = clamp_floor_x(e2.x + ux * maxl, e2.r)
@@ -146,7 +150,7 @@ priv fn start_enemy_windup(mut w: World, idx: u64) {
         e3.aim_y = ly
         e3.face = if lx < 0.0 { -1.0 } else { 1.0 }
         w.enemies[idx] = e3
-        tell = spawn_telegraph(mut w, TS_LINE, e3.x, e3.y, lx, ly, ll, 18.0, ST_GOLD, windup, 2, 0, oi, 0.0)
+        tell = spawn_telegraph(mut w, TS_LINE, e3.x, e3.y, lx, ly, ll, 11.0, ST_GOLD, windup, 2, 0, oi, 0.0)
     } else if kind == 4 {
         let tx = clampf(p.x, FLOOR_X0 + 16.0, FLOOR_X1 - 16.0)
         let ty = clampf(p.y, FLOOR_Y0 + 8.0, FLOOR_Y1 - 8.0)
@@ -438,13 +442,18 @@ priv fn update_enemies(mut w: World, dt: f32) {
                 mvy = -uy
             }
         } else {
-            let want = if e5.kind == 4 { 120.0 } else if e5.kind == 2 { 150.0 } else if e5.kind == 5 { 84.0 } else { 52.0 }
+            let want = if e5.kind == 4 { 132.0 } else if e5.kind == 2 { 165.0 } else if e5.kind == 5 { 100.0 } else { 68.0 }
             if d > want {
                 mvx = ux
                 mvy = uy
-            } else if d < want * 0.6 {
-                mvx = -ux * 0.5
-                mvy = -uy * 0.5
+            } else if d < want * 0.72 {
+                mvx = -ux * 0.6
+                mvy = -uy * 0.6
+            } else if e5.cd > 0.25 {
+                // circle at the edge of its preferred range while waiting
+                let sgn = if (idx % 2) == 0 { 1.0 } else { -1.0 }
+                mvx = -uy * 0.30 * sgn
+                mvy = ux * 0.30 * sgn
             }
         }
         // Separation from other enemies
@@ -457,7 +466,7 @@ priv fn update_enemies(mut w: World, dt: f32) {
                     let ddx = e5.x - o.x
                     let ddy = e5.y - o.y
                     let dd = std.f32.sqrt(ddx * ddx + ddy * ddy)
-                    let min = e5.r + o.r + 4.0
+                    let min = e5.r + o.r + 24.0
                     if dd < min && dd > 0.01 {
                         let push = (min - dd) / min
                         sx += ddx / dd * push
@@ -467,8 +476,8 @@ priv fn update_enemies(mut w: World, dt: f32) {
             }
         }
         let speed = enemy_base_speed(e5.kind) * slow_mul * (if e5.elite != 0 { 1.06 } else { 1.0 }) * enemy_speed_mul(w)
-        e5.x = clamp_floor_x(e5.x + (mvx * speed + sx * speed * 2.2) * dt, e5.r)
-        e5.y = clamp_floor_y(e5.y + (mvy * speed * 0.72 + sy * speed * 1.9) * dt, e5.r)
+        e5.x = clamp_floor_x(e5.x + (mvx * speed + sx * speed * 3.4) * dt, e5.r)
+        e5.y = clamp_floor_y(e5.y + (mvy * speed * 0.72 + sy * speed * 3.0) * dt, e5.r)
         if std.f32.abs(mvx) > 0.2 {
             e5.face = if mvx < 0.0 { -1.0 } else { 1.0 }
         }

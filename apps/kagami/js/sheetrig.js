@@ -187,6 +187,22 @@ function transformedSheet(sh, kind, mode) {
   return c;
 }
 
+const _silCache = new Map();
+function silhouetteFrame(sh, frame, hex) {
+  const key = `${sh.key}:${frame}:${hex}`;
+  let hit = _silCache.get(key);
+  if (hit) return hit;
+  const c = OFFHAND(sh.cw, sh.ch);
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(sh.img, frame * sh.cw, 0, sh.cw, sh.ch, 0, 0, sh.cw, sh.ch);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = hex;
+  g.fillRect(0, 0, sh.cw, sh.ch);
+  _silCache.set(key, c);
+  return c;
+}
+
 function flashFrame(sh, frame) {
   const key = `${sh.key}:${frame}`;
   let hit = _flashCache.get(key);
@@ -215,20 +231,37 @@ function pick(kind, pose) {
   const shOf = (set, anim) => IMGS[`${set}_${anim}`] || IMGS[`${set}_idle`];
 
   if (kind === 'hina') {
+    // Round 8: pose-driven attack animation. Every move reads as
+    // anticipation (frame 0 raise) -> whip contact (frame 1/2) -> held key
+    // pose -> guard recovery (frame 3), with the dash-strike reusing the
+    // dash lean so it launches out of the dash at speed.
+    const atkFrames = ['light1', 'light2', 'light3', 'heavy', 'cleave', 'dashatk'];
     switch (clip) {
       case 'run': return { sh: IMGS.miko_walk, f: loopFrame(IMGS.miko_walk, t) };
-      case 'light1': case 'light2': case 'light3': case 'heavy': case 'cleave':
-        return { sh: IMGS.miko_attack, f: progressFrame(IMGS.miko_attack, t, dur || 0.28) };
-      case 'dashatk': case 'dash': case 'flip':
-        return { sh: IMGS.miko_dash, f: progressFrame(IMGS.miko_dash, t, dur || 0.16) };
+      case 'light1': case 'light2': case 'light3': case 'heavy': case 'cleave': case 'dashatk': {
+        const PH = { light1: [0.080, 0.155, 0.28], light2: [0.080, 0.150, 0.30], light3: [0.105, 0.200, 0.42], heavy: [0.190, 0.300, 0.52], cleave: [0.160, 0.280, 0.56], dashatk: [0.050, 0.150, 0.34] }[clip];
+        const a0 = PH[0], a1 = PH[1], d = dur || PH[2];
+        if (t < a0) return { sh: IMGS.miko_attack, f: 0 };
+        if (clip === 'dashatk') {
+          if (t <= a1 + (d - a1) * 0.62) return { sh: IMGS.miko_dash, f: 1 };
+          return { sh: IMGS.miko_attack, f: 3 };
+        }
+        const strikeF = (clip === 'light1' || clip === 'cleave') ? 1 : 2;
+        if (t <= a1 + (d - a1) * 0.62) return { sh: IMGS.miko_attack, f: strikeF };
+        return { sh: IMGS.miko_attack, f: 3 };
+      }
+      case 'dash':
+        return { sh: IMGS.miko_dash, f: (t || 0) < 0.035 ? 0 : 1 };
+      case 'flip':
+        return { sh: IMGS.miko_idle, f: 0 };
       case 'cast':
-        return { sh: IMGS.miko_cast, f: progressFrame(IMGS.miko_cast, t, dur || 0.24) };
+        return { sh: IMGS.miko_cast, f: progressFrame(IMGS.miko_cast, t, dur || 0.18) };
       case 'parry':
         // hold the talisman ward ring (cast strip frame 0) instead of the
         // pack block strip's pale slab; a successful parry adds ward_barrier FX
         return { sh: IMGS.miko_cast, f: 0 };
       case 'hurt':
-        return { sh: IMGS.miko_hurt, f: Math.min(IMGS.miko_hurt.frames - 1, Math.floor(clamp01(t / (dur || 0.3)) * IMGS.miko_hurt.frames)) };
+        return { sh: IMGS.miko_hurt, f: Math.min(IMGS.miko_hurt.frames - 1, Math.floor(clamp01(t / (dur || 0.2)) * IMGS.miko_hurt.frames)) };
       case 'dead':
         return { sh: IMGS.miko_death, f: progressFrame(IMGS.miko_death, t, dur || 0.8) };
       case 'charge':
@@ -358,32 +391,45 @@ export function drawActor(ctx, kind, x, y, pose = {}) {
   if (kind === 'hina' && (pose.form | 0) === 1) sheetCanvas = transformedSheet(chosen.sh, kind, 'ink');
   else if (!def.boss && pose.elite && !def.eliteSet && def.eliteHue) sheetCanvas = transformedSheet(chosen.sh, kind, 'elite');
 
-  const rx = Math.round(x), ry = Math.round(y + clampY);
+  // Round 8 pose offsets/rotation/squash: applied around the feet anchor so
+  // wind-ups lean back, strikes snap forward, and dashes stretch along travel.
+  const offX = pose.offX || 0, offY = pose.offY || 0;
+  const rot = pose.rot || 0;
+  const sx = pose.sx == null ? 1 : pose.sx;
+  const sy = pose.sy == null ? 1 : pose.sy;
+  const shadowK = pose.shadowK == null ? 1 : pose.shadowK;
+  const gx = Math.round(x), gy = Math.round(y + clampY);
+  const rx = Math.round(x + offX), ry = Math.round(y + clampY + offY);
 
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.imageSmoothingEnabled = false;
 
-  // soft ground contact shadow
-  if (def.shadow && pose.clip !== 'dead') {
+  // soft ground contact shadow (anchored on the ground, not the bobbing sprite)
+  if (def.shadow && pose.clip !== 'dead' && pose.shadow !== false && !pose.silhouette) {
+    const shW = Math.max(3, def.shadow * shadowK);
     ctx.fillStyle = 'rgba(4,6,14,0.42)';
     ctx.beginPath();
-    ctx.ellipse(rx, ry - 1, def.shadow * (s >= 2 ? 1.0 : 1.0), Math.max(2, def.shadow * 0.32), 0, 0, Math.PI * 2);
+    ctx.ellipse(gx, gy - 1, shW, Math.max(2, shW * 0.32), 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
   ctx.translate(rx, ry);
-  if (s !== 1) ctx.scale(flip ? -s : s, s);
+  if (rot) ctx.rotate(rot);
+  if (s !== 1 || sx !== 1 || sy !== 1) ctx.scale((flip ? -s : s) * sx, s * sy);
   else if (flip) ctx.scale(-1, 1);
-  const sx = chosen.f * chosen.sh.cw;
-  if (sheetCanvas) {
+  const px = chosen.f * chosen.sh.cw;
+  if (pose.silhouette) {
+    const sc = silhouetteFrame(chosen.sh, chosen.f, pose.silhouette);
+    ctx.drawImage(sc, 0, 0, chosen.sh.cw, chosen.sh.ch, -ax, -ay, chosen.sh.cw, chosen.sh.ch);
+  } else if (sheetCanvas) {
     // transformed sheet: same cell layout as the source strip
-    ctx.drawImage(sheetCanvas, sx, 0, chosen.sh.cw, chosen.sh.ch, -ax, -ay, chosen.sh.cw, chosen.sh.ch);
+    ctx.drawImage(sheetCanvas, px, 0, chosen.sh.cw, chosen.sh.ch, -ax, -ay, chosen.sh.cw, chosen.sh.ch);
   } else {
-    ctx.drawImage(chosen.sh.img, sx, 0, chosen.sh.cw, chosen.sh.ch, -ax, -ay, chosen.sh.cw, chosen.sh.ch);
+    ctx.drawImage(chosen.sh.img, px, 0, chosen.sh.cw, chosen.sh.ch, -ax, -ay, chosen.sh.cw, chosen.sh.ch);
   }
   const hf = clamp01(pose.hitFlash || 0);
-  if (hf > 0.02) {
+  if (hf > 0.02 && !pose.silhouette) {
     const fc = flashFrame(chosen.sh, chosen.f);
     ctx.globalAlpha = alpha * Math.min(1, hf);
     ctx.drawImage(fc, 0, 0, chosen.sh.cw, chosen.sh.ch, -ax, -ay, chosen.sh.cw, chosen.sh.ch);

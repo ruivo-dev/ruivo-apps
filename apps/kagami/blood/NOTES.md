@@ -202,3 +202,21 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
       interrupt attacks immediately`). Sprite scales live in JS
       (`apps/kagami/js/sheetrig.js`), not Blood.
 
+25. **Round 8 Hades combat pass.**
+    - Wind-up / contact / recovery timings (see `atk_def`): L1 .28/.080/.155,
+      L2 .30/.080/.150, L3 .42/.105/.200, HEAVY .52/.19/.30, CLEAVE
+      .56/.16/.28, DASHATK .34/.05/.15; damage 14/17/28/68/80/60; lunge is
+      total px travelled as an ease-out snap step inside [act0, act1] only.
+    - Cancel rules: dash (and parry dash-cancel ≥ .05) may interrupt any
+      attack; cast/skills/parry/flip are gated to the recovery window
+      (`atk_t ≥ act1`, heavy `atk_t ≥ dur`). Combo grace .72 s; cleave repeat
+      cadence .42 s (trigger at .30).
+    - Enemy cadence: `enemy_token_ok` melee limit 1 (<5 alive) / 2 (≥5), ranged
+      limit 1; windup .46–.96, strike .12–.24, recover .62–1.15; window/cone
+      56 px /.34 rad, kasa & pounce lanes 22–24 wide; separation ≥ r1+r2+24;
+      strafing while cd > .25; preferred rings 68–165 px.
+    - Hitstop light .028 / heavy .045 / crit .055 / player .024.
+    - Native tests **21/21** (added `attack lunge is a snap step inside the
+      active window only`; rewrote the cancel test as `dash cancels freely;
+      recovery gates cast and parry weight`).
+

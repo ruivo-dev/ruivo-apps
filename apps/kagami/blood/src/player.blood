@@ -86,19 +86,19 @@ priv fn start_attack_kind(mut w: World, kind: u32, dirx: f32, diry: f32, can_rip
     }
     if kind == AK_LIGHT1 {
         p.chain_step = 1
-        p.combo_t = 0.55
+        p.combo_t = 0.72
     } else if kind == AK_LIGHT2 {
         p.chain_step = 2
-        p.combo_t = 0.55
+        p.combo_t = 0.72
     } else if kind == AK_LIGHT3 {
         p.chain_step = 0
-        p.combo_t = 0.55
+        p.combo_t = 0.72
     } else {
         p.chain_step = 0
         p.combo_t = 0.0
     }
     if kind == AK_CLEAVE {
-        p.cleave_repeat_t = 0.36
+        p.cleave_repeat_t = 0.42
     }
     w.player = p
     true
@@ -337,13 +337,13 @@ priv fn attack_start_fx(mut w: World, kind: u32, def: AtkDef) {
     let heavy = def.heavy != 0
     // aux encodes weapon (bits 2-3: 0 katana, 1 tessen, 2 odachi), finisher
     // (bit 1: L3) and heavy (bit 0) so the sheet FX layer can vary per weapon.
-    let auxv: f32 = (if heavy { 1.0 } else { 0.0 }) + (if kind == AK_LIGHT3 { 2.0 } else { 0.0 }) + p.weapon.to_f32() * 4.0
+    let auxv: f32 = (if heavy { 1.0 } else { 0.0 }) + (if kind == AK_LIGHT3 { 2.0 } else { 0.0 }) + p.weapon.to_f32() * 4.0 + (if kind == AK_LIGHT2 { 8.0 } else { 0.0 }) + (if kind == AK_DASHATK { 16.0 } else { 0.0 })
     if kind == AK_CLEAVE {
         let ring_col: f32 = if p.form == 1 { 3.0 } else if p.weapon == 1 { 4.0 } else if p.weapon == 2 { 2.0 } else { 1.0 }
         spawn_fx(mut w, FX_SLASH_ARC, p.x, p.y, p.atk_aim_x, p.atk_aim_y, 0.24, range_v, def.arc, if p.form == 1 { 3.0 } else { ring_col }, (if heavy { 1.0 } else { 0.0 }) + w.player.weapon.to_f32() * 4.0)
-        spawn_fx(mut w, FX_SLASH_RING, p.x, p.y, 0.0, 0.0, 0.24, range_v * 0.96, 0.0, ring_col, 0.0)
+        spawn_fx(mut w, FX_SLASH_RING, p.x, p.y, 0.0, 0.0, 0.24, range_v * 0.72, 0.0, ring_col, 0.0)
     } else {
-        spawn_fx(mut w, FX_SLASH_ARC, p.x, p.y, p.atk_aim_x, p.atk_aim_y, if heavy { 0.2 } else { 0.16 }, range_v, def.arc, color, auxv)
+        spawn_fx(mut w, FX_SLASH_ARC, p.x, p.y, p.atk_aim_x, p.atk_aim_y, if kind == AK_DASHATK { 0.22 } else if heavy { 0.2 } else { 0.17 }, range_v, def.arc, color, auxv)
     }
     if kind == AK_LIGHT3 && skill_has(w, SK_TWIN_FANG) {
         let lv = skill_lv(w, SK_TWIN_FANG).to_f32()
@@ -553,30 +553,6 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         }
     }
 
-    // Global cancels during attack after startup: skills / parry / cast
-    if p.state == PS_ATTACK && p.atk_t >= 0.02 {
-        if p.buf_skill[0] > 0.0 || p.buf_skill[1] > 0.0 || p.buf_skill[2] > 0.0 {
-            w.player = p
-            if try_buffered_skills(mut w) {
-                clamp_player(mut w)
-                return
-            }
-            p = w.player
-        }
-        if p.buf_parry > 0.0 && p.parry_cd <= 0.0 {
-            p.buf_parry = 0.0
-            w.player = p
-            let _ = start_parry(mut w)
-            clamp_player(mut w)
-            return
-        }
-        if p.buf_cast > 0.0 && p.cast_cd <= 0.0 {
-            p.buf_cast = 0.0
-            w.player = p
-            let _ = basic_cast(mut w)
-            p = w.player
-        }
-    }
     if p.bloom_t > 0.0 && p.bloom >= 100.0 {
         // handled above when not moonrise
     }
@@ -651,9 +627,10 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         q.state_t += dt
         q.atk_t += dt
 
-        // Responsive Hades-style cancels: dash, cast, arts, parry and form flip
-        // may interrupt any attack at any point (buffered inputs); light/heavy
-        // chains below stay gated by active window / heavy recovery.
+        // Hades cancel rule: Dash is the universal cancel and may interrupt
+        // an attack at any time. Other actions (cast / arts / parry / flip)
+        // wait for the recovery cancel window below so every swing carries
+        // wind-up, contact and recovery weight instead of chaining freely.
         if q.buf_dash > 0.0 && q.dash_charges > 0 {
             q.buf_dash = 0.0
             w.player = q
@@ -663,44 +640,6 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             separate_player(mut w)
             return
         }
-        if q.buf_skill[0] > 0.0 || q.buf_skill[1] > 0.0 || q.buf_skill[2] > 0.0 {
-            w.player = q
-            if try_buffered_skills(mut w) {
-                separate_player(mut w)
-                return
-            }
-            q = w.player
-        }
-        if q.buf_parry > 0.0 && q.parry_cd <= 0.0 {
-            q.buf_parry = 0.0
-            w.player = q
-            let _ = start_parry(mut w)
-            separate_player(mut w)
-            return
-        }
-        if q.buf_flip > 0.0 && q.flip_cd <= 0.0 {
-            q.buf_flip = 0.0
-            w.player = q
-            let _ = start_flip(mut w)
-            separate_player(mut w)
-            return
-        }
-        if q.buf_cast > 0.0 && q.cast_cd <= 0.0 {
-            q.buf_cast = 0.0
-            q.state = PS_IDLE
-            q.state_t = 0.0
-            q.state_dur = 0.0
-            q.atk_kind = AK_NONE
-            q.atk_t = 0.0
-            q.atk_dur = 0.0
-            q.atk_active = 0
-            w.player = q
-            if basic_cast(mut w) {
-                separate_player(mut w)
-                return
-            }
-            q = w.player
-        }
 
         // Heavy hold -> cleave upgrade
         if kind == AK_HEAVY {
@@ -708,18 +647,18 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
                 q.charge_t = minf(1.0, q.charge_t + dt)
                 q.charge_held = 1
                 q.attack_held_heavy = 1
-                if q.charge_t >= cleave_upgrade_threshold(w) && q.atk_t < 0.20 {
-                    let carried = minf(0.11, q.atk_t + 0.02)
+                if q.charge_t >= cleave_upgrade_threshold(w) && q.atk_t < 0.21 {
+                    let carried = minf(0.14, q.atk_t + 0.02)
                     q.atk_kind = AK_CLEAVE
                     q.atk_t = carried
                     q.state_t = carried
-                    q.atk_dur = 0.40
-                    q.state_dur = 0.40
+                    q.atk_dur = 0.56
+                    q.state_dur = 0.56
                     q.charge_held = 1
                     q.attack_held_heavy = 1
                     q.cleave_repeat = 0
                     // Cadence counts from the carried attack time (virtual cleave start).
-                    q.cleave_repeat_t = maxf(0.0, 0.36 - carried)
+                    q.cleave_repeat_t = maxf(0.0, 0.42 - carried)
                     q.hit_mask = 0
                     q.hit_boss = 0
                     q.atk_dir_fx = 0
@@ -750,19 +689,19 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         }
         // Cleave repeat while holding heavy: cadence 0.36 s, ×0.80 damage,
         // re-aimed at nearest target in the normal ±66° / 195 px cone.
-        if kind == AK_CLEAVE && (held & IN_HEAVY) != 0 && q.atk_t >= 0.23 && q.cleave_repeat_t <= 0.0 {
+        if kind == AK_CLEAVE && (held & IN_HEAVY) != 0 && q.atk_t >= 0.30 && q.cleave_repeat_t <= 0.0 {
             q.atk_kind = AK_CLEAVE
             q.atk_t = 0.0
             q.state_t = 0.0
-            q.atk_dur = 0.40
-            q.state_dur = 0.40
+            q.atk_dur = 0.56
+            q.state_dur = 0.56
             q.hit_mask = 0
             q.hit_boss = 0
             q.atk_dir_fx = 0
             q.atk_riposte = 0
             q.atk_crit = 0
             q.cleave_repeat = 1
-            q.cleave_repeat_t = 0.36
+            q.cleave_repeat_t = 0.42
             q.attack_held_heavy = 1
             let base_ang = std.f32.atan2(q.aim_y, q.aim_x)
             let (ux, uy, found) = auto_aim_dir(w, q.x, q.y, 195.0, base_ang, 2.1)
@@ -777,11 +716,14 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             def = atk_def(AK_CLEAVE)
         }
 
-        // Lunge during windup + active
-        if q.atk_t < def.act1 {
-            let l = def.lunge * weapon_lunge_mul(w) * (if q.atk_t < def.act0 { 1.0 } else { 0.35 })
-            q.x = clamp_floor_x(q.x + q.atk_aim_x * l * dt, PLAYER_R)
-            q.y = clamp_floor_y(q.y + q.atk_aim_y * l * dt, PLAYER_R)
+        // Snap lunge: the step happens inside the active window as an
+        // ease-out burst (peak speed on the contact frame), never a slide.
+        if def.lunge > 0.0 && q.atk_t >= def.act0 && q.atk_t <= def.act1 {
+            let span = maxf(0.001, def.act1 - def.act0)
+            let u = clampf((q.atk_t - def.act0) / span, 0.0, 1.0)
+            let step = def.lunge * weapon_lunge_mul(w) * 2.0 * (1.0 - u) * (dt / span)
+            q.x = clamp_floor_x(q.x + q.atk_aim_x * step, PLAYER_R)
+            q.y = clamp_floor_y(q.y + q.atk_aim_y * step, PLAYER_R)
         }
         q.atk_active = if q.atk_t >= def.act0 && q.atk_t <= def.act1 { 1 } else { 0 }
 
@@ -826,6 +768,22 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         // light<->heavy cancel loop; other attacks must also finish their
         // recovery before cancelling INTO heavy (checked below).
         if q.atk_t >= def.act1 && (kind != AK_HEAVY || q.atk_t >= def.dur) {
+            if q.buf_cast > 0.0 && q.cast_cd <= 0.0 {
+                q.buf_cast = 0.0
+                q.state = PS_IDLE
+                q.state_t = 0.0
+                q.state_dur = 0.0
+                q.atk_kind = AK_NONE
+                q.atk_t = 0.0
+                q.atk_dur = 0.0
+                q.atk_active = 0
+                w.player = q
+                if basic_cast(mut w) {
+                    separate_player(mut w)
+                    return
+                }
+                q = w.player
+            }
             if q.buf_skill[0] > 0.0 || q.buf_skill[1] > 0.0 || q.buf_skill[2] > 0.0 {
                 w.player = q
                 if try_buffered_skills(mut w) {

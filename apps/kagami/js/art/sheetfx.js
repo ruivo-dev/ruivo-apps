@@ -252,8 +252,6 @@ function paintDashPuff(ctx, f, k) {
 }
 
 const RULES = {
-  1: { layers: ['over'], over: paintSlashArc, need: 'iai_slash' },
-  2: { layers: ['over'], over: paintSlashRing, need: 'spin_slash' },
   4: { layers: ['under', 'over'], over: paintParry, need: 'ward_barrier' },
   7: { layers: ['under', 'over'], under: paintPetalUnder, over: paintPetalNova, need: 'petal_storm' },
   8: { layers: ['over'], over: paintChain, need: 'chain_bind' },

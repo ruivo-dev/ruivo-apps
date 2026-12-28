@@ -779,12 +779,13 @@ function tgPrep(tg, k, time, out) {
   const urgent = k > 0.76 ? clamp((k - 0.76) / 0.14, 0, 1) : 0;
   const flick = urgent > 0 ? 0.5 + 0.5 * Math.sin(time * 36 + (tg.x + tg.y) * 0.07) : 0;
   out.urgent = urgent; out.flick = flick;
-  out.fillA = 0.07 + 0.05 * k + 0.06 * urgent * flick;
-  out.sweepA = 0.19 + 0.17 * k + 0.12 * urgent * flick;
+  out.fillA = 0.10 + 0.12 * k + 0.08 * urgent * flick;
+  out.sweepA = 0.26 + 0.24 * k + 0.14 * urgent * flick;
   // teal ink lanes are the most numerous — keep them slightly lighter so three
   // overlapping lanes never bury Hina or the floor.
-  if (tg.glow === 9) { out.fillA *= 0.72; out.sweepA *= 0.8; }
-  out.edgeA = 0.84 + 0.16 * Math.min(1, urgent * flick + k * 0.2);
+  if (tg.glow === 9) { out.fillA *= 0.46; out.sweepA *= 0.46; }
+  out.edgeA = 0.72 + 0.26 * Math.min(1, urgent * flick + k * 0.2);
+  if (tg.glow === 9) out.edgeA *= 0.86;
   out.th = (urgent > 0.4 && flick > 0.55) ? 3 : 2;
 }
 
@@ -2444,42 +2445,87 @@ function bloomPetal(ctx, cx, cy, ang, len, w, ramp, alpha) {
 }
 const _fxPoly = [];
 
-// 1 SLASH_ARC — tapered crescent, hot outer edge at the leading head, shatters to slivers
+// 1 SLASH_ARC — Hades-style crescent: sweeps in 3 frames from hot head to tail,
+// holds the contact key shape, then erodes into slivers. White-hot outer edge,
+// saturated inner body, ink under-stroke, star glint on the leading head.
 function fxSlashArc(ctx, f, k, time) {
-  const ramp = rampOf(f.c, 0);
+  const aux = f.aux | 0;
+  const weapon = (aux >> 2) & 3;
+  const finisher = (aux & 2) !== 0;
+  const heavy = (aux & 1) !== 0;
+  const reverse = (aux & 8) !== 0;
+  const dashStrike = (aux & 16) !== 0;
+  let ramp = rampOf(f.c, 0);
+  if (f.c === 0 || f.c === 4) {
+    if (weapon === 1) ramp = R.ice;
+    else if (weapon === 2) ramp = R.gold;
+  }
   const range = f.a > 4 ? f.a : 64, arc = f.b > 0.1 ? f.b : 1.6;
   let dx = +f.ax || 0, dy = +f.ay || 0;
   if (!dx && !dy) dx = 1;
   const dir = Math.atan2(dy, dx);
   const x = f.x, y = f.y;
-  const leadK = easeOut2(clamp(k / 0.3, 0, 1));
-  const lead = dir - arc * 0.5 + arc * leadK;
-  const trailK = clamp((k - 0.28) / 0.52, 0, 1);
-  const trail = dir - arc * 0.5 + arc * Math.pow(trailK, 1.7) * 0.86;
-  let a1 = lead, a0 = Math.min(lead, trail);
-  // after the sweep finishes, the whole crescent holds briefly
-  if (k >= 0.3 && trailK <= 0) a0 = dir - arc * 0.5;
-  if (a1 - a0 < 0.02) return;
-  const Rr = range * (0.9 + 0.1 * easeOut2(Math.min(1, k / 0.35))) + (k > 0.5 ? (k - 0.5) * 3 : 0);
-  const thick = clamp(range * 0.2, 6, 19) * (k < 0.46 ? (0.55 + 0.45 * Math.min(1, k / 0.12)) : 1 - (k - 0.46) * 1.25);
-  if (thick < 0.8) return;
-  const tf = (u) => Math.pow(Math.sin(Math.PI * clamp(u, 0, 1)), 0.68) * (0.55 + 0.45 * u);
+  const start = dir + (reverse ? 1 : -1) * arc * 0.5;
+  const end = dir + (reverse ? -1 : 1) * arc * 0.5;
+  const sweep = easeOut(clamp(k / 0.26, 0, 1));
+  const lead = start + (end - start) * sweep;
+  const erode = clamp((k - 0.4) / 0.56, 0, 1);
+  const tail = start + (lead - start) * (1 - easeOut2(erode) * 0.94);
+  const A0 = Math.min(tail, lead), A1 = Math.max(tail, lead);
+  if (A1 - A0 < 0.03) return;
+  const Rr = range * (0.88 + 0.12 * easeOut2(Math.min(1, k / 0.3)));
+  const big = heavy || finisher || dashStrike;
+  const thickMax = clamp(range * (dashStrike ? 0.19 : 0.165), 6, big ? 18 : 14) * (k < 0.5 ? 1 : Math.max(0.25, 1 - (k - 0.5) * 0.9));
+  if (thickMax < 1) return;
   const ph = f.seed * 0.137;
-  const keep = k < 0.56 ? null : (u) => ((((u * (6 + (f.seed % 3)) + ph) % 1) + 1) % 1) < 1 - (k - 0.56) / 0.44;
-  arcPx(ctx, x + 1, y + 2, Rr + 1.2, a0 - 0.04, a1 + 0.04, 4, INK0, 0.5 * (1 - k * 0.6));
-  crescentPx(ctx, x, y, Rr, thick, a0, a1, [
-    [0, 0.2, ramp[5], ramp[4], 0.34],
-    [0.2, 0.5, ramp[4], ramp[3], 0.46],
-    [0.5, 0.8, ramp[3], ramp[2], 0.56],
-    [0.8, 1, ramp[2], ramp[1], 0.6],
+  const keep = k < 0.62 ? null : (u) => ((((u * (5 + (f.seed % 3)) + ph) % 1) + 1) % 1) < 1 - (k - 0.62) / 0.38;
+  const tf = (u) => {
+    const h = reverse ? 1 - u : u;
+    return Math.pow(Math.sin(Math.PI * clamp(u, 0, 1)), 0.62) * (0.35 + 0.65 * h);
+  };
+  // ink under-stroke / contact shadow
+  arcPx(ctx, x + 1, y + 2, Rr + 1.2, A0 - 0.035, A1 + 0.035, 5, INK0, 0.5 * (1 - k * 0.5));
+  // main crescent: white-hot outer edge -> pale -> saturated -> rose inner tail
+  crescentPx(ctx, x, y, Rr, thickMax, A0, A1, [
+    [0, 0.24, ramp[5], ramp[4], 0.3],
+    [0.24, 0.52, ramp[4], ramp[3], 0.4],
+    [0.52, 0.8, ramp[3], ramp[2], 0.5],
+    [0.8, 1, ramp[2], ramp[1], 0.58],
   ], { thickFn: tf, keepFn: keep });
-  // single speed-line accent outside the blade
-  if (k < 0.55) arcPx(ctx, x, y, Rr + 5, a0 + 0.05, a1 - 0.05, 1, ramp[4], 0.5 * (1 - k / 0.55));
+  // sharp hot edge line + outer speed accent for the first frames
+  if (k < 0.55) {
+    const edgeA = 1 - k / 0.55;
+    arcPx(ctx, x, y, Rr - thickMax * 0.14, A0 + 0.03, A1 - 0.03, Math.max(1, Math.round(thickMax * 0.16)), ramp[5], 0.75 * edgeA);
+    arcPx(ctx, x, y, Rr + 4, A0 + 0.07, A1 - 0.07, 1, ramp[4], 0.5 * edgeA);
+  }
+  // finisher / dash-strike echo arc: reads as a crossed heavy cleave
+  if ((finisher || dashStrike) && k < 0.62) {
+    const eA = (1 - k / 0.62) * 0.72;
+    const off = (reverse ? -1 : 1) * 0.36;
+    const a0 = Math.min(start + off, end + off), a1 = Math.max(start + off, end + off);
+    crescentPx(ctx, x, y, Rr * 0.9, thickMax * 0.6, a0, a1, [
+      [0, 0.3, ramp[5], ramp[4], 0.34, eA],
+      [0.3, 0.7, ramp[4], ramp[3], 0.46, eA],
+      [0.7, 1, ramp[3], ramp[2], 0.55, eA],
+    ], { thickFn: tf, keepFn: null });
+  }
   // glint at the leading head for the first frames
-  if (k < 0.3) {
-    const gx = x + Math.cos(lead) * Rr * 0.97, gy = y + Math.sin(lead) * Rr * 0.97;
-    const s = 5.5 * (1 - k / 0.3) + 2;
+  if (k < 0.34) {
+    const hk = 1 - k / 0.34;
+    const gx = x + Math.cos(lead) * Rr * 0.97, gy = y + Math.sin(lead) * Rr * 0.95;
+    const s = (big ? 7.5 : 5.5) * hk + 2;
     star4Px(ctx, gx, gy, s, s, 2, ramp[5], 0.95);
+  }
+  // trailing speed slivers behind the blade
+  if (k > 0.2 && k < 0.8) {
+    const sk = (k - 0.2) / 0.6;
+    for (let i = 0; i < 3; i++) {
+      const u = clamp((reverse ? 0.78 : 0.22) * (1 - sk * 0.5) + (i - 1) * 0.16, 0.05, 0.95);
+      const aa = start + (end - start) * u;
+      const rr = Rr + 6 + i * 3 + sk * 9;
+      const len = 0.07 + 0.05 * (1 - sk);
+      arcPx(ctx, x, y, rr, aa - len, aa + len, 1, ramp[4], 0.55 * (1 - sk));
+    }
   }
 }
 
@@ -2487,20 +2533,19 @@ function fxSlashArc(ctx, f, k, time) {
 function fxSlashRing(ctx, f, k, time) {
   const ramp = rampOf(f.c, 0);
   const r = f.a > 6 ? f.a : 72, x = f.x, y = f.y;
-  const grow = easeOut2(Math.min(1, k / 0.42));
-  const Rr = r * (0.56 + 0.44 * grow) + (k > 0.5 ? (k - 0.5) * 7 : 0);
-  const thMax = r * 0.25;
-  const thick = thMax * (k < 0.14 ? 0.4 + 0.6 * (k / 0.14) : 1 - Math.pow((k - 0.14) / 0.86, 1.25) * 0.86);
+  const grow = easeOut2(Math.min(1, k / 0.36));
+  const Rr = r * (0.66 + 0.34 * grow) + (k > 0.45 ? (k - 0.45) * 4 : 0);
+  const thMax = r * 0.15;
+  const thick = thMax * (k < 0.12 ? 0.4 + 0.6 * (k / 0.12) : 1 - Math.pow((k - 0.12) / 0.88, 1.35) * 0.9);
   if (thick < 0.8) return;
-  const rot = f.seed * 0.37 + k * 1.3;
-  const fade = k < 0.45 ? 1 : Math.max(0, 1 - (k - 0.45) / 0.55);
-  // base ring (scanline: cheap and solid)
-  if (k < 0.5) {
-    const baseTh = thick * 0.58;
-    ringPx(ctx, x, y, Rr + 2, baseTh + 3, INK0, 0.5);
-    ringPx(ctx, x, y, Rr, baseTh, ramp[2], 0.95);
-    ringPx(ctx, x, y, Rr - 1.2, Math.max(1, baseTh * 0.36), ramp[3], 0.95);
-    ringPx(ctx, x, y, Rr - baseTh + 0.5, 1.5, ramp[1], 0.85);
+  const rot = f.seed * 0.37 + k * 1.5;
+  const fade = k < 0.35 ? 1 : Math.max(0, 1 - (k - 0.35) / 0.6);
+  // faint base hairline (the spinning crescent heads carry the read)
+  if (k < 0.24) {
+    const baseTh = Math.max(2, thick * 0.26);
+    ringPx(ctx, x, y, Rr + 1, baseTh + 2, INK0, 0.32 * (1 - k / 0.24));
+    ringPx(ctx, x, y, Rr, baseTh, ramp[3], 0.7 * (1 - k / 0.24));
+    ringPx(ctx, x, y, Rr - 0.6, 1, ramp[5], 0.7 * (1 - k / 0.24));
   }
   // two crescent heads sweeping around the ring
   const keep = k < 0.45 ? null : (u) => ((((u * 5 + f.seed * 0.071) % 1) + 1) % 1) < fade * 0.9 + 0.1;
@@ -2510,7 +2555,7 @@ function fxSlashRing(ctx, f, k, time) {
     const a0 = ha - span / 2, a1 = ha + span / 2;
     arcPx(ctx, x + 1, y + 2, Rr + 1.5, a0 - 0.06, a1 + 0.06, 5, INK0, 0.5 * (0.35 + 0.65 * Math.min(1, fade * 2)));
     crescentPx(ctx, x, y, Rr, thick, a0, a1, [
-      [0, 0.22, ramp[5], ramp[4], 0.3], [0.22, 0.52, ramp[4], ramp[3], 0.4], [0.52, 0.82, ramp[3], ramp[2], 0.46], [0.82, 1, ramp[2], ramp[1], 0.5],
+      [0, 0.26, ramp[5], ramp[4], 0.28], [0.26, 0.56, ramp[4], ramp[3], 0.4], [0.56, 0.84, ramp[3], ramp[2], 0.46], [0.84, 1, ramp[2], ramp[1], 0.5],
     ], { thickFn: tf, keepFn: keep });
   }
   // dashed ring remnants while fading
@@ -2527,52 +2572,50 @@ function fxSlashRing(ctx, f, k, time) {
   if (k < 0.5) arcPx(ctx, x, y, Rr + 6, rot + 0.2, rot + TAU * 0.8, 1, ramp[4], 0.4 * (1 - k / 0.5), 1, Math.round(Rr * 0.3), k * 20);
 }
 
-// 3 HIT_SPARK
+// 3 HIT_SPARK — Hades-style crisp hit: one contrast frame, a tight 4-ray
+// star with a white-hot core in the element colour, plus a few tiny slivers.
 function fxHitSpark(ctx, f, k, time) {
   const ramp = rampOf(f.c, 2);
   const s = f.a > 2 ? f.a : 14, x = f.x, y = f.y, seed = f.seed;
-  if (k < 0.1) {
+  if (k < 0.09) {
     // contrast frame: dark ink impact shape one beat before the flash
-    star4Px(ctx, x, y, s * 1.35, s * 1.35, 4, INK0, 0.78);
-    discPx(ctx, x, y, s * 0.72, s * 0.72, INK0, 0.65);
+    star4Px(ctx, x, y, s * 1.15, s * 1.15, 4, INK0, 0.72);
+    discPx(ctx, x, y, s * 0.55, s * 0.55, INK0, 0.6);
     return;
   }
-  const kk = (k - 0.1) / 0.9;
+  const kk = (k - 0.09) / 0.91;
   const e2 = easeOut2(kk);
-  // radial ray spikes: coloured rim, hot centres
-  if (kk < 0.7) {
-    const aR = 1 - kk / 0.7;
-    for (let i = 0; i < 8; i++) {
-      const ang = seed * 1.3 + i * TAU / 8 + (i % 2 ? 0.2 : -0.12);
-      const r0 = s * (0.3 + 0.55 * e2), r1 = r0 + s * (i % 2 ? 1.0 : 1.7) * (0.45 + 0.55 * e2) * (0.62 + 0.38 * aR);
-      const th = i % 2 ? 2 : (kk < 0.3 ? 4 : 3);
-      linePx(ctx, x + Math.cos(ang) * r0, y + Math.sin(ang) * r0, x + Math.cos(ang) * r1, y + Math.sin(ang) * r1, th, i % 2 ? ramp[4] : ramp[3], aR);
-      linePx(ctx, x + Math.cos(ang) * r0, y + Math.sin(ang) * r0, x + Math.cos(ang) * (r0 + (r1 - r0) * 0.5), y + Math.sin(ang) * (r0 + (r1 - r0) * 0.5), 1, ramp[5], aR);
-    }
-  }
-  // main flash star
-  if (kk < 0.5) {
-    const fk = 1 - kk / 0.5;
-    const arm = s * (1.2 + 0.85 * e2) * (0.55 + 0.45 * fk);
-    const th = Math.max(2, Math.round(s * 0.3));
-    star4Px(ctx, x, y, arm, arm, th, ramp[3], 0.95);
-    star4Px(ctx, x, y, arm * 0.86, arm * 0.86, Math.max(2, th - 1), ramp[4], 0.95);
-    star4Px(ctx, x, y, arm * 0.62, arm * 0.62, 2, ramp[5], 0.95);
-    const cr = Math.max(1.4, s * 0.3 * fk + 1);
-    discPx(ctx, x, y, cr, cr, R.paper[5], 0.95);
+  // four directional spikes (white core, coloured shaft)
+  if (kk < 0.6) {
+    const aR = 1 - kk / 0.6;
     for (let i = 0; i < 4; i++) {
-      const ang = Math.PI / 4 + i * Math.PI / 2 + seed;
-      const rr = arm * 0.7;
-      linePx(ctx, x + Math.cos(ang) * rr * 0.5, y + Math.sin(ang) * rr * 0.5, x + Math.cos(ang) * rr, y + Math.sin(ang) * rr, 2, ramp[4], 0.85 * fk);
+      const ang = seed * 1.3 + i * TAU / 4 + (i % 2 ? 0.16 : -0.1);
+      const r0 = s * (0.22 + 0.34 * e2), r1 = r0 + s * (i % 2 ? 0.68 : 1.0) * (0.5 + 0.5 * e2);
+      const th = kk < 0.24 ? 3 : 2;
+      linePx(ctx, x + Math.cos(ang) * r0, y + Math.sin(ang) * r0, x + Math.cos(ang) * r1, y + Math.sin(ang) * r1, th, ramp[3], aR);
+      linePx(ctx, x + Math.cos(ang) * r0, y + Math.sin(ang) * r0, x + Math.cos(ang) * (r0 + (r1 - r0) * 0.62), y + Math.sin(ang) * (r0 + (r1 - r0) * 0.62), 1, ramp[5], aR);
     }
   }
-  // shock ring tick
-  if (kk < 0.75) {
-    const rr = s * (0.55 + 1.25 * e2);
-    arcPx(ctx, x, y, rr, 0, TAU, 2, ramp[4], (1 - kk / 0.75) * 0.9, 1, Math.max(4, Math.round(rr * 0.85)), seed * 7);
+  // main flash star (outer colour rim -> pale -> white core)
+  if (kk < 0.46) {
+    const fk = 1 - kk / 0.46;
+    const arm = s * (0.85 + 0.45 * e2) * (0.6 + 0.4 * fk);
+    const th = Math.max(2, Math.round(s * 0.22));
+    star4Px(ctx, x, y, arm, arm, th, ramp[3], 0.95);
+    star4Px(ctx, x, y, arm * 0.82, arm * 0.82, Math.max(2, th - 1), ramp[4], 0.95);
+    star4Px(ctx, x, y, arm * 0.52, arm * 0.52, 2, ramp[5], 0.98);
+    const cr = Math.max(1.3, s * 0.22 * fk + 1);
+    discPx(ctx, x, y, cr, cr, '#ffffff', 0.95);
   }
-  if (kk < 0.88) shardRing(ctx, x, y, kk, 7, s * 2.2, ramp, s * 0.22 + 1.5, seed, s * 2.4, 1, 0);
-  if (kk < 0.85) sparkStreaks(ctx, x, y, kk, 6, s * 0.45, s * 2.3, ramp, seed + 9, 1);
+  // handful of quick slivers flying outward
+  if (kk < 0.5) {
+    const aR = 1 - kk / 0.5;
+    for (let i = 0; i < 3; i++) {
+      const ang = seed * 2.1 + i * 2.094 + 0.6;
+      const rr = s * (0.5 + 1.3 * e2);
+      linePx(ctx, x + Math.cos(ang) * rr, y + Math.sin(ang) * rr, x + Math.cos(ang) * (rr + s * 0.32), y + Math.sin(ang) * (rr + s * 0.32), 2, ramp[4], 0.85 * aR);
+    }
+  }
 }
 
 // 4 PARRY_FLASH — gold: contrast, star, rising rings, diamond shards, parry glyph
@@ -3882,7 +3925,7 @@ function fxAdd(ctx, f, k, time, ground) {
       glowAt(ctx, x, y, r * 0.9, c >= 0 ? c : 0, 0.25 * envelope);
       break;
     }
-    case 3: { const s = f.a > 2 ? f.a : 14; glowAt(ctx, x, y, s * 2.6 + 6, c >= 0 ? c : 2, 0.7 * envelope); glowAt(ctx, x, y, s * 1.1, 6, 0.55 * envelope); break; }
+    case 3: { const s = f.a > 2 ? f.a : 14; glowAt(ctx, x, y, s * 1.3 + 3, c >= 0 ? c : 2, 0.3 * envelope); glowAt(ctx, x, y, s * 0.6, 6, 0.26 * envelope); break; }
     case 4: { const s = f.a > 4 ? f.a : 20; if (ground) { glowAt(ctx, x, y, s * 3.2, 2, 0.3 * envelope); } else { glowAt(ctx, x, y, s * 3.2 + 8, 2, 0.58 * envelope); glowAt(ctx, x, y, s * 1.2, 2, 0.38 * envelope); } break; }
     case 5: { const s = f.a > 3 ? f.a : 26; glowAt(ctx, x, y, s * 1.7 + 6, c >= 0 ? c : 7, 0.5 * envelope); break; }
     case 6: { let dx = +f.ax || 1, dy = +f.ay || 0; const l = Math.hypot(dx, dy) || 1; glowAt(ctx, x - dx / l * 12, y - dy / l * 12, 34, 4, 0.4 * envelope); break; }
@@ -4213,10 +4256,9 @@ function fxSupport(v, f) {
   switch (f.kind) {
     case 1: {
       const dir = Math.atan2(+f.ay || 0, +f.ax || 1), arc = f.b > 0.1 ? f.b : 1.6, range = f.a > 4 ? f.a : 64, c = f.c | 0;
-      for (let i = 0; i < q(5); i++) {
-        const a = dir + (rnd() - 0.5) * arc, rr = range * (0.62 + rnd() * 0.36);
-        if (c === 0) pPetal(v, x + Math.cos(a) * rr, y + Math.sin(a) * rr, Math.cos(a) * 80 + (rnd() - 0.5) * 70, Math.sin(a) * 60 + (rnd() - 0.5) * 60, 0.4 + rnd() * 0.3, rnd() < 0.3 ? 6 : 0, 1.0 + rnd() * 0.4, a + Math.PI / 2, (rnd() - 0.5) * 10, L_OVER, 40, 1.8);
-        else pSpark(v, x + Math.cos(a) * rr, y + Math.sin(a) * rr, Math.cos(a) * (120 + rnd() * 140), Math.sin(a) * (120 + rnd() * 140), 0.14 + rnd() * 0.1, rnd() < 0.3 ? 6 : c, 2, 0.03);
+      for (let i = 0; i < q(2); i++) {
+        const a = dir + (rnd() - 0.5) * arc * 0.8, rr = range * (0.62 + rnd() * 0.36);
+        if (c === 0) pPetal(v, x + Math.cos(a) * rr, y + Math.sin(a) * rr, Math.cos(a) * 70 + (rnd() - 0.5) * 50, Math.sin(a) * 50 + (rnd() - 0.5) * 50, 0.4 + rnd() * 0.25, 0, 0.9 + rnd() * 0.3, a + Math.PI / 2, (rnd() - 0.5) * 10, L_OVER, 40, 1.8);
       }
       break;
     }
@@ -4228,9 +4270,9 @@ function fxSupport(v, f) {
     }
     case 3: {
       const c = f.c | 0, s = f.a > 2 ? f.a : 14;
-      for (let i = 0; i < q(6); i++) { const a = rnd() * TAU, sp = (120 + rnd() * 190) * (s / 14); pSpark(v, x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.16 + rnd() * 0.14, c, 2, 0.034); }
-      for (let i = 0; i < q(3); i++) { const a = rnd() * TAU, sp = 90 + rnd() * 120; pShard(v, x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.3 + rnd() * 0.16, c, 1.2 + rnd() * 0.6, rnd() * TAU, (rnd() - 0.5) * 16, L_OVER, 230); }
-      pGlow(v, x, y, 0, 0, 0.2, s * 1.2, s * 1.8, c, L_ADD, 0, 0.4);
+      for (let i = 0; i < q(3); i++) { const a = rnd() * TAU, sp = (110 + rnd() * 150) * (s / 14); pSpark(v, x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.14 + rnd() * 0.1, c, 2, 0.034); }
+      if (rnd() < 0.5) pShard(v, x, y, (rnd() - 0.5) * 160, -40 - rnd() * 90, 0.3 + rnd() * 0.12, c, 1.1 + rnd() * 0.4, rnd() * TAU, (rnd() - 0.5) * 16, L_OVER, 230);
+      pGlow(v, x, y, 0, 0, 0.16, s * 0.9, s * 1.3, c, L_ADD, 0, 0.28);
       break;
     }
     case 4: {

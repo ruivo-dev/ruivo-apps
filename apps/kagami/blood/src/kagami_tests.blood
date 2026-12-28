@@ -47,20 +47,20 @@ test "player light chain frame windows and snapshot offsets" {
     assert w.player.atk_kind == AK_LIGHT1
     assert w.player.state == PS_ATTACK
     assert w.player.atk_t < 0.052
-    // Advance: active window opens at .052, closes at .095.
+    // Advance: active window opens at .080, closes at .155.
     let saw_swing: u32 = 0
     let saw_active: u32 = 0
     let saw_inactive_after: u32 = 0
     let i: u64 = 0
-    while i < 14 {
+    while i < 30 {
         let ev = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
         if (ev & EV_SWING_LIGHT) != 0 { saw_swing = 1 }
         let t = w.player.atk_t
         if w.player.atk_kind == AK_LIGHT1 {
-            if t >= 0.052 && t <= 0.095 {
+            if t >= 0.080 && t <= 0.155 {
                 if w.player.atk_active == 1 { saw_active = 1 }
             }
-            if t > 0.10 && w.player.atk_active == 0 { saw_inactive_after = 1 }
+            if t > 0.16 && w.player.atk_active == 0 { saw_inactive_after = 1 }
         }
         i += 1
     }
@@ -71,7 +71,7 @@ test "player light chain frame windows and snapshot offsets" {
     let w2 = test_world_gates()
     let _ = test_step(mut w2, 0, IN_LIGHT, 0.0, 0.0, 0.01, mut out)
     let k: u64 = 0
-    while w2.player.atk_kind == AK_LIGHT1 && k < 20 {
+    while w2.player.atk_kind == AK_LIGHT1 && k < 40 {
         let press = if k == 3 { IN_LIGHT } else { 0 }
         let _ = test_step(mut w2, 0, press, 0.0, 0.0, 0.01, mut out)
         k += 1
@@ -94,7 +94,7 @@ test "heavy hold upgrades to cleave and repeats" {
     // Tap heavy without holding -> stays heavy.
     let _ = test_step(mut w, 0, IN_HEAVY, 0.0, 0.0, 0.01, mut out)
     let i: u64 = 0
-    while i < 45 {
+    while i < 70 {
         let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
         if w.player.atk_kind == AK_CLEAVE { saw_cleave = 1 }
         i += 1
@@ -110,7 +110,7 @@ test "heavy hold upgrades to cleave and repeats" {
     let cleave_starts: u32 = 0
     let prev_t: f32 = 0.0
     let j: u64 = 0
-    while j < 55 {
+    while j < 130 {
         let ev = test_step(mut w2, IN_HEAVY, 0, 0.0, 0.0, 0.01, mut out)
         if w2.player.atk_kind == AK_CLEAVE {
             if upgraded == 0 { upgraded = 1 }
@@ -148,9 +148,10 @@ test "parry success riposte and window expiry" {
     assert w.enemies[0].state == ES_STUNNED
     assert w.enemies[0].stun_t == 1.2
     assert w.style_score >= 30.0
-    // Next light attack is a crit riposte: 12 * 1.6 = 19.2 -> 19 on 20 hp.
+    // Next light attack is a crit riposte: 14 * 1.6 = 22.4 -> 22 on 23 hp.
     w.enemies[0].state = ES_CHASE
     w.enemies[0].cd = 10.0
+    w.enemies[0].hp = 23.0
     w.enemies[0].x = 370.0
     w.enemies[0].y = 292.0
     let _ = test_step(mut w, 0, IN_LIGHT, 0.0, 0.0, 0.01, mut out)
@@ -771,19 +772,19 @@ test "mirror thief counter negates hit and blinks behind with shade dash tell" {
 test "attack economy, weapon identities and cleave repeat cadence" {
     let out = [0.0f32; 3584]
     let l1 = atk_def(AK_LIGHT1)
-    assert l1.dmg == 12.0 && l1.poise == 1.0 && l1.act0 == 0.052 && l1.act1 == 0.095
+    assert l1.dmg == 14.0 && l1.poise == 1.0 && l1.act0 == 0.080 && l1.act1 == 0.155 && l1.dur == 0.28
     let l2 = atk_def(AK_LIGHT2)
-    assert l2.dmg == 15.0 && l2.poise == 1.0
+    assert l2.dmg == 17.0 && l2.poise == 1.0 && l2.act0 == 0.080 && l2.act1 == 0.150
     let l3 = atk_def(AK_LIGHT3)
-    assert l3.dmg == 24.0 && l3.poise == 3.0
+    assert l3.dmg == 28.0 && l3.poise == 3.0 && l3.dur == 0.42
     let hv = atk_def(AK_HEAVY)
-    assert hv.dmg == 64.0 && hv.poise == 3.0 && hv.dur == 0.38 && hv.act0 == 0.18 && hv.act1 == 0.28
+    assert hv.dmg == 68.0 && hv.poise == 3.0 && hv.dur == 0.52 && hv.act0 == 0.19 && hv.act1 == 0.30
     let cl = atk_def(AK_CLEAVE)
-    assert cl.dmg == 78.0 && cl.poise == 3.0 && cl.dur == 0.40 && cl.act0 == 0.13 && cl.act1 == 0.23
+    assert cl.dmg == 80.0 && cl.poise == 4.0 && cl.dur == 0.56 && cl.act0 == 0.16 && cl.act1 == 0.28
     let da = atk_def(AK_DASHATK)
-    assert da.dmg == 56.0 && da.poise == 3.0 && da.dur == 0.28
+    assert da.dmg == 60.0 && da.poise == 3.0 && da.dur == 0.34
     assert da.dmg < hv.dmg && hv.dmg < cl.dmg
-    assert da.act0 == 0.034 && da.act1 == 0.13 && da.range == 100.0 && da.arc == 2.4
+    assert da.act0 == 0.050 && da.act1 == 0.150 && da.range == 102.0 && da.arc == 2.45
     // Boss poise damage multipliers.
     assert raw_poise_mult(DF_LIGHT) == 2.5
     assert raw_poise_mult(DF_HEAVY) == 5.0
@@ -850,7 +851,7 @@ test "attack economy, weapon identities and cleave repeat cadence" {
     wc2.player.dash_charges = 0
     attack_start_fx(mut wc2, AK_LIGHT3, atk_def(AK_LIGHT3))
     assert wc2.player.dash_charges == 1
-    // Cleave hold repeat: 0.36 s cadence, 0.80× repeat damage on the boss.
+    // Cleave hold repeat: 0.42 s cadence, 0.80× repeat damage on the boss.
     let wcr = test_world_gates()
     spawn_boss(mut wcr, 0)
     let bcr = wcr.boss
@@ -874,20 +875,20 @@ test "attack economy, weapon identities and cleave repeat cadence" {
             let drop = hp_before - wcr.boss.hp
             if swings == 1 {
                 t_first = sim_t
-                if drop == 78.0 { drops_ok += 1 }
+                if drop == 80.0 { drops_ok += 1 }
             } else if swings == 2 {
                 t_second = sim_t
-                if drop == 62.0 { drops_ok += 1 }
+                if drop == 64.0 { drops_ok += 1 }
             } else if swings == 3 {
                 t_third = sim_t
-                if drop == 62.0 { drops_ok += 1 }
+                if drop == 64.0 { drops_ok += 1 }
             }
         }
     }
     assert swings >= 3
     assert drops_ok == 3
-    assert t_second - t_first > 0.33 && t_second - t_first < 0.39
-    assert t_third - t_second > 0.33 && t_third - t_second < 0.39
+    assert t_second - t_first > 0.39 && t_second - t_first < 0.45
+    assert t_third - t_second > 0.39 && t_third - t_second < 0.45
     // Odachi reaches cleave earlier (0.11 s) than katana (0.15 s).
     let wko = test_world_gates()
     wko.weapon = 2
@@ -1326,29 +1327,72 @@ test "patron verb boons rewrite attack, dash and cast" {
     assert !grant_skill_up(mut wv, SK_BELL_CAST, 2)
 }
 
-test "responsive cancels: dash parry and cast interrupt attacks immediately" {
+test "dash cancels freely; recovery gates cast and parry weight" {
     let out = [0.0f32; 3584]
-    // Dash cancels a fresh light attack before its active frames.
+    // Dash is the universal cancel: it interrupts a fresh light attack
+    // before its active frames.
     let w = test_world_gates()
     let _ = test_step(mut w, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
     assert w.player.state == PS_ATTACK && w.player.atk_kind == AK_LIGHT1
     let _ = test_step(mut w, 0, IN_DASH, 1.0, 0.0, 0.01, mut out)
     assert w.player.state == PS_DASH
-    // Dash ends -> petal bell? just dash state exit
     for _i in 0..20 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out) }
     assert w.player.state != PS_DASH
-    // Cast cancels a heavy attack mid-swing instead of waiting for recovery.
+    // Heavy is committed: a cast buffered mid-swing does NOT cut the wind-up
+    // or contact; it fires only once the swing reaches its recovery gate
+    // (atk_t >= dur) so the strike keeps its weight.
     let w2 = test_world_gates()
     w2.player.cast_cd = 0.0
     let _ = test_step(mut w2, 0, IN_HEAVY, 1.0, 0.0, 0.01, mut out)
     assert w2.player.state == PS_ATTACK && w2.player.atk_kind == AK_HEAVY
-    let _ = test_step(mut w2, 0, IN_CAST, 0.0, 0.0, 0.01, mut out)
-    assert w2.player.state == PS_CAST && w2.player.cast_cd > 0.9
-    // Parry can be dash-cancelled shortly after raising it.
+    let cast_at: f32 = -1.0
+    let i: u64 = 0
+    while i < 80 {
+        let press = if i == 28 { IN_CAST } else { 0 }
+        let _ = test_step(mut w2, 0, press, 0.0, 0.0, 0.01, mut out)
+        if w2.player.state == PS_CAST {
+            cast_at = w2.player.state_t
+            break
+        }
+        i += 1
+    }
+    assert cast_at >= 0.0
+    assert i >= 52
+    // Light chain links only after the active window (act1 .155), never
+    // during wind-up.
     let w3 = test_world_gates()
-    let _ = test_step(mut w3, 0, IN_PARRY, 1.0, 0.0, 0.01, mut out)
-    assert w3.player.state == PS_PARRY
-    for _i in 0..6 { let _ = test_step(mut w3, 0, 0, 0.0, 0.0, 0.01, mut out) }
-    let _ = test_step(mut w3, 0, IN_DASH, 1.0, 0.0, 0.01, mut out)
-    assert w3.player.state == PS_DASH
+    let _ = test_step(mut w3, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
+    // release, then a fresh press during wind-up (edge-triggered input)
+    let _ = test_step(mut w3, 0, 0, 1.0, 0.0, 0.01, mut out)
+    let _ = test_step(mut w3, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
+    assert w3.player.atk_kind == AK_LIGHT1
+    let j: u64 = 0
+    while j < 40 && w3.player.atk_kind == AK_LIGHT1 {
+        let _ = test_step(mut w3, 0, 0, 1.0, 0.0, 0.01, mut out)
+        j += 1
+    }
+    assert w3.player.atk_kind == AK_LIGHT2 && j >= 14
+    // Parry can be dash-cancelled shortly after raising it.
+    let w4 = test_world_gates()
+    let _ = test_step(mut w4, 0, IN_PARRY, 1.0, 0.0, 0.01, mut out)
+    assert w4.player.state == PS_PARRY
+    for _i in 0..6 { let _ = test_step(mut w4, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    let _ = test_step(mut w4, 0, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w4.player.state == PS_DASH
+}
+
+test "attack lunge is a snap step inside the active window only" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    let _ = test_step(mut w, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
+    let x_start = w.player.x
+    // wind-up holds ground (no slide before contact at .080 s)
+    for _i in 0..6 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    let x_wind = w.player.x
+    assert w.player.atk_t < 0.080
+    assert std.f32.abs(x_wind - x_start) < 0.01
+    // through the active window the step lands (~16 px for L1)
+    for _i in 0..10 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    let x_hit = w.player.x
+    assert x_hit - x_wind > 13.0 && x_hit - x_wind < 17.5
 }

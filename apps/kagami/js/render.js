@@ -604,7 +604,7 @@ function drawRun(ctx, host, art, time, dt) {
   lctx.imageSmoothingEnabled = false;
   lctx.setTransform(ctx.getTransform());
   const actors = [];
-  if (p) actors.push({ y: p.y + 2, player: true, draw: () => drawActor(lctx, 'hina', p.x, p.y, playerPose(p, time)) });
+  if (p) actors.push({ y: p.y + 2, player: true, draw: () => drawPlayerActor(lctx, p, time) });
   if (b && b.present) actors.push({ y: b.y + 1, draw: () => drawActor(lctx, BOSS_KINDS[clamp(h.region | 0, 0, 2)], b.x, b.y, bossPose(b, h, time)) });
   for (const e of snap.enemies) actors.push({ y: e.y + 1, draw: () => drawActor(lctx, ENEMY_KINDS[clamp(e.kind | 0, 0, 6)], e.x, e.y, enemyPose(e, time)) });
   actors.sort((a, c) => a.y - c.y);
@@ -652,69 +652,219 @@ function drawRun(ctx, host, art, time, dt) {
   else if (host.overlay === 'map') drawMap(ctx, host, snap, time);
 }
 
+function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+function easeOutCubic(u) { const c = 1 - clamp01(u); return 1 - c * c * c; }
+// Attack phase timings mirrored from Blood atk_def (Round 8): wind-up /
+// active contact / full recovery. Drives anticipation, snap and hold poses.
+const HINA_ATK = {
+  1: { a0: 0.080, a1: 0.155, dur: 0.28 },
+  2: { a0: 0.080, a1: 0.150, dur: 0.30 },
+  3: { a0: 0.105, a1: 0.200, dur: 0.42 },
+  4: { a0: 0.190, a1: 0.300, dur: 0.52 },
+  5: { a0: 0.160, a1: 0.280, dur: 0.56 },
+  6: { a0: 0.050, a1: 0.150, dur: 0.34 },
+};
+function atkMotion(kind, t, dur, ax, ay, face) {
+  const A = HINA_ATK[kind] || HINA_ATK[1];
+  const hm = kind === 4 || kind === 5 ? 1.32 : kind === 3 ? 1.14 : kind === 6 ? 1.22 : 1.0;
+  const pull = 3.2 * hm, push = (kind === 6 ? 9.0 : 5.4) * hm;
+  if (t < A.a0) {
+    const e = easeOutCubic(t / A.a0);
+    return { offX: -ax * pull * e, offY: -ay * pull * 0.5 * e + 0.9 * e, rot: -0.13 * face * hm * e, sx: 1 + 0.045 * e, sy: 1 - 0.05 * e };
+  }
+  if (t <= A.a1) {
+    const e = easeOutCubic((t - A.a0) / Math.max(0.001, A.a1 - A.a0));
+    const amt = -pull + (push + pull) * e;
+    return {
+      offX: ax * amt, offY: ay * amt * 0.5 + 0.6 * (1 - e),
+      rot: (-0.13 + 0.31 * e) * face * hm,
+      sx: 1 + (0.045 + 0.10 * e) * hm, sy: 1 - (0.05 + 0.035 * e) * hm,
+    };
+  }
+  // Hold the contact key pose, then settle back to guard in the last 55%.
+  const r = clamp01((t - A.a1) / Math.max(0.001, (dur || A.dur) - A.a1));
+  const hold = 1 - easeOutCubic((r - 0.45) / 0.55);
+  return {
+    offX: ax * push * hold, offY: ay * push * 0.5 * hold,
+    rot: 0.18 * face * hm * hold,
+    sx: 1 + 0.145 * hm * hold, sy: 1 - 0.085 * hm * hold,
+  };
+}
+
 function playerPose(p, time) {
-  let clip = 'idle', t = time, dur = 0;
   const st = p.state | 0;
+  let clip = 'idle', t = time, dur = 0;
+  let rot = 0, sx = 1, sy = 1, offX = 0, offY = 0, alpha = 1;
+  let ax = p.aimX || 0, ay = p.aimY || 0;
+  const al = Math.hypot(ax, ay);
+  if (al > 0.01) { ax /= al; ay /= al; } else { ax = p.face || 1; ay = 0; }
+  const face = p.face || 1;
   if (st === 7) { clip = 'dead'; t = p.stateT; dur = 0.8; }
-  else if (st === 2) { clip = 'dash'; t = p.stateT; dur = 0.14; }
-  else if (st === 3) { clip = 'parry'; t = p.stateT; dur = 0.28; }
-  else if (st === 4) { clip = 'cast'; t = p.stateT; dur = 0.14; }
-  else if (st === 5) { clip = 'hurt'; t = p.stateT; dur = 0.3; }
-  else if (st === 6) { clip = 'flip'; t = p.stateT; dur = 0.12; }
-  else if (st === 8) { clip = 'charge'; t = p.stateT; dur = 0.38; }
-  else if (st === 1) {
+  else if (st === 2) {
+    clip = 'dash'; t = p.stateT; dur = 0.15;
+    rot = 0.13 * face; sx = 1.16; sy = 0.93;
+  } else if (st === 3) {
+    clip = 'parry'; t = p.stateT; dur = 0.28;
+    offX = -ax * 1.2; rot = -0.07 * face; sx = 1.02; sy = 0.96;
+  } else if (st === 4) {
+    clip = 'cast'; t = p.stateT; dur = 0.16;
+    const rc = Math.sin(Math.PI * clamp01((p.stateT || 0) / 0.14));
+    offX = -ax * 2.6 * rc; rot = -0.05 * face * rc; sx = 1 + 0.04 * rc; sy = 1 - 0.025 * rc;
+  } else if (st === 5) {
+    clip = 'hurt'; t = p.stateT; dur = 0.2;
+    const u = clamp01((p.stateT || 0) / 0.2), hx = p.hurtDirX || -face;
+    offX = hx * 4 * (1 - u); rot = -0.14 * Math.sign(hx || 1) * (1 - u * 0.6); sy = 1 - 0.04 * (1 - u);
+  } else if (st === 6) {
+    clip = 'flip'; t = p.stateT; dur = 0.12;
+    const u = clamp01((p.stateT || 0) / 0.12);
+    sx = Math.max(0.16, Math.abs(Math.cos(Math.PI * u))); sy = 1 + 0.08 * Math.sin(Math.PI * u);
+    alpha = 0.78 + 0.22 * Math.cos(Math.PI * u);
+  } else if (st === 8) {
+    clip = 'charge'; t = p.stateT; dur = 0.38;
+    sy = 0.92; sx = 1.07; rot = -0.06 * face; offX = Math.sin(time * 60) * 0.35;
+  } else if (st === 1) {
     const k = p.atkKind | 0;
     clip = k === 1 ? 'light1' : k === 2 ? 'light2' : k === 3 ? 'light3' : k === 4 ? 'heavy' : k === 5 ? 'cleave' : k === 6 ? 'dashatk' : 'cast';
-    t = p.atkT; dur = p.atkDur || ({ 1: 0.16, 2: 0.17, 3: 0.26, 4: 0.38, 5: 0.40, 6: 0.24 }[k] || 0.2);
-  } else if (p.moving) { clip = 'run'; t = p.runT; dur = 0; }
-  let dx = p.aimX, dy = p.aimY;
-  if (Math.hypot(dx, dy) < 0.01) { dx = p.face || 1; dy = 0; }
+    t = p.atkT; dur = p.atkDur || ({ 1: 0.28, 2: 0.30, 3: 0.42, 4: 0.52, 5: 0.56, 6: 0.34 }[k] || 0.3);
+    if (k >= 1 && k <= 6) {
+      const m = atkMotion(k, p.atkT, dur, ax, ay, face);
+      rot = m.rot; sx = m.sx; sy = m.sy; offX = m.offX; offY = m.offY;
+    }
+  } else if (p.moving) {
+    clip = 'run'; t = (p.runT || 0) * 1.35; dur = 0;
+    const sp = Math.min(1, Math.hypot(p.vx || 0, p.vy || 0) / 240);
+    offY = -Math.abs(Math.sin((p.runT || 0) * 13)) * 1.3 * sp;
+    sy = 1 + 0.015 * Math.sin((p.runT || 0) * 26);
+    rot = 0.06 * face * sp;
+  } else {
+    sy = 1 + 0.012 * Math.sin(time * 2.2);
+    offY = -0.6 * (0.5 + 0.5 * Math.sin(time * 2.2));
+  }
   return {
-    clip, t, dur, dirX: dx, dirY: dy, form: p.form | 0, weapon: p.weapon | 0,
-    face: p.face || 1,
-    hitFlash: clamp((p.hitFlash || 0) * 5, 0, 1), alpha: 1, time, seed: 0, scale: 1,
+    clip, t, dur, dirX: ax, dirY: ay, form: p.form | 0, weapon: p.weapon | 0, face,
+    hitFlash: clamp((p.hitFlash || 0) * 5, 0, 1), alpha, time, seed: 0, scale: 1,
+    offX, offY, rot, sx, sy, shadowK: st === 2 ? 0.85 : 1,
     inv: p.inv, parryT: p.parryT, atkActive: p.atkActive, parrySuccessT: p.parrySuccessT,
   };
 }
 
 function enemyPose(e, time) {
-  let clip = 'chase', t = time + e.idx * 0.37, dur = 0;
   const st = e.state | 0;
-  if (st === 0) { clip = 'rise'; t = clamp(e.spawnT, 0, 0.42); dur = 0.42; }
-  else if (st === 2) { clip = 'windup'; t = e.stateT; dur = Math.max(0.1, e.stateDur); }
-  else if (st === 3) { clip = 'strike'; t = e.stateT; dur = Math.max(0.08, e.stateDur); }
-  else if (st === 4) { clip = 'recover'; t = e.stateT; dur = Math.max(0.1, e.stateDur); }
-  else if (st === 7) { clip = 'stun'; t = e.stateT; dur = 0; }
+  let clip = 'chase', t = time + e.idx * 0.37, dur = 0;
+  let rot = 0, sx = 1, sy = 1, offX = 0, offY = 0, alpha = 1;
   let dx = e.aimX, dy = e.aimY;
   if (!dx && !dy) { dx = e.vx; dy = e.vy; }
   if (!dx && !dy) { dx = e.face || 1; dy = 0.35; }
-  const l = Math.hypot(dx, dy) || 1;
+  const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+  const face = Math.abs(dx) > 0.05 ? Math.sign(dx) : (e.face || 1);
+  let hitFlash = clamp((e.hitFlash || 0) * 6, 0, 1);
+  if (st === 0) {
+    clip = 'rise'; t = clamp(e.spawnT, 0, 0.42); dur = 0.42;
+    const u = clamp01((e.spawnT || 0) / 0.42), e2 = easeOutCubic(u);
+    sy = 0.72 + 0.28 * e2; sx = 1.08 - 0.08 * e2; alpha = 0.35 + 0.65 * e2; offY = 5 * (1 - e2);
+  } else if (st === 2) {
+    // Wind-up: coil back + crouch while a white-hot gleam ramps up (the
+    // Hades "gleaming white" anticipation tell), with a late tremble.
+    clip = 'windup'; t = e.stateT; dur = Math.max(0.08, e.stateDur);
+    const u = clamp01((e.stateT || 0) / Math.max(0.08, e.stateDur));
+    const e2 = easeOutCubic(u);
+    offX = -dx * 3.2 * e2; offY = -dy * 2.0 * e2 + 0.8 * e2;
+    rot = -0.14 * face * e2; sx = 1 + 0.07 * e2; sy = 1 - 0.07 * e2;
+    if (u > 0.78) { offX += Math.sin(time * 52 + e.idx * 1.9) * 0.7; offY += Math.cos(time * 47 + e.idx) * 0.5; }
+    const gleam = u > 0.3 ? clamp01((u - 0.3) / 0.55) : 0;
+    if (gleam > 0) hitFlash = Math.max(hitFlash, gleam * (0.62 + 0.22 * Math.sin(time * 36 + e.idx * 1.3)));
+  } else if (st === 3) {
+    clip = 'strike'; t = e.stateT; dur = Math.max(0.06, e.stateDur);
+    const u = clamp01((e.stateT || 0) / Math.max(0.06, e.stateDur)), e2 = easeOutCubic(u);
+    offX = dx * 7.5 * e2; offY = dy * 4.5 * e2; rot = 0.16 * face * e2; sx = 1 + 0.12 * e2; sy = 1 - 0.08 * e2;
+  } else if (st === 4) {
+    // Recovery: visible slump = punish window.
+    clip = 'recover'; t = e.stateT; dur = Math.max(0.08, e.stateDur);
+    const u = clamp01((e.stateT || 0) / Math.max(0.08, e.stateDur));
+    sx = 1.035; sy = 0.925; rot = 0.09 * face * (1 - 0.35 * u); offX = -dx * 1.2 * (1 - u);
+  } else if (st === 7) {
+    clip = 'stun'; t = e.stateT; dur = 0;
+    rot = Math.sin(time * 16 + e.idx * 2.1) * 0.09; sy = 0.95; sx = 1.03;
+  } else if (st === 1) {
+    const mv = Math.hypot(e.vx || 0, e.vy || 0);
+    if (mv > 4) { rot = 0.06 * (e.vx >= 0 ? 1 : -1) * Math.min(1, mv / 60); offY = -Math.abs(Math.sin(time * 9 + e.idx * 1.7)) * 1.1; }
+  }
   return {
-    clip, t, dur, dirX: dx / l, dirY: dy / l, elite: e.elite, face: e.face || 1,
-    hitFlash: clamp((e.hitFlash || 0) * 6, 0, 1), flags: e.flags | 0, state: st, stateT: e.stateT, stateDur: e.stateDur,
-    attackType: e.attackType | 0, moveId: e.attackType | 0, seed: e.idx, time, alpha: 1, scale: 1,
+    clip, t, dur, dirX: dx, dirY: dy, elite: e.elite, face, hitFlash, flags: e.flags | 0, state: st, stateT: e.stateT, stateDur: e.stateDur,
+    attackType: e.attackType | 0, moveId: e.attackType | 0, seed: e.idx, time, alpha, scale: 1,
+    offX, offY, rot, sx, sy,
   };
 }
 
 function bossPose(b, h, time) {
   const st = b.state | 0;
   let clip = 'idle', t = time, dur = 0;
-  if (st === 0) { if ((h.roomT || 0) < 0.9) { clip = 'intro'; t = h.roomT || 0; dur = 0.9; } else { clip = 'idle'; t = time; } }
-  else if (st === 1) { clip = 'tell'; t = b.stateT; dur = Math.max(0.1, b.stateDur); }
-  else if (st === 2) { clip = 'strike'; t = b.stateT; dur = Math.max(0.08, b.stateDur); }
-  else if (st === 3) { clip = 'recover'; t = b.stateT; dur = Math.max(0.1, b.stateDur); }
-  else if (st === 4) { clip = 'phaseShift'; t = b.stateT; dur = Math.max(0.3, b.stateDur); }
-  else if (st === 5) { clip = 'break'; t = b.stateT; dur = 1.5; }
-  else if (st === 6) { clip = 'dead'; t = b.stateT; dur = 1.0; }
-  if (b.counterStance) { clip = 'counter'; t = b.stanceT; dur = 1.1; }
+  let rot = 0, sx = 1, sy = 1, offX = 0, offY = 0, hitFlash = clamp((b.hitFlash || 0) * 5, 0, 1);
   let dx = b.aimX, dy = b.aimY;
   if (!dx && !dy) { dx = b.face || 1; dy = 0.4; }
-  const l = Math.hypot(dx, dy) || 1;
+  const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+  const face = Math.abs(dx) > 0.05 ? Math.sign(dx) : (b.face || 1);
+  if (st === 0) {
+    if ((h.roomT || 0) < 0.9) { clip = 'intro'; t = h.roomT || 0; dur = 0.9; } else { clip = 'idle'; t = time; }
+    sy = 1 + 0.01 * Math.sin(time * 1.8);
+  } else if (st === 1) {
+    clip = 'tell'; t = b.stateT; dur = Math.max(0.1, b.stateDur);
+    const u = clamp01((b.stateT || 0) / Math.max(0.1, b.stateDur)), e2 = easeOutCubic(u);
+    offX = -dx * 3.5 * e2; offY = -dy * 2.0 * e2; rot = -0.07 * face * e2; sx = 1 + 0.035 * e2; sy = 1 - 0.035 * e2;
+    if (u > 0.78) { offX += Math.sin(time * 46 + b.x * 0.1) * 0.9; }
+    const gleam = u > 0.35 ? clamp01((u - 0.35) / 0.55) : 0;
+    if (gleam > 0) hitFlash = Math.max(hitFlash, gleam * (0.42 + 0.18 * Math.sin(time * 30)));
+  } else if (st === 2) {
+    clip = 'strike'; t = b.stateT; dur = Math.max(0.08, b.stateDur);
+    const u = clamp01((b.stateT || 0) / Math.max(0.08, b.stateDur)), e2 = easeOutCubic(u);
+    offX = dx * 6 * e2; offY = dy * 3.5 * e2; rot = 0.06 * face * e2; sx = 1 + 0.04 * e2; sy = 1 - 0.03 * e2;
+  } else if (st === 3) {
+    clip = 'recover'; t = b.stateT; dur = Math.max(0.1, b.stateDur);
+    sy = 0.965; sx = 1.02; rot = 0.035 * face;
+  } else if (st === 4) {
+    clip = 'phaseShift'; t = b.stateT; dur = Math.max(0.3, b.stateDur);
+    const u = clamp01((b.stateT || 0) / Math.max(0.3, b.stateDur));
+    const pulse = Math.sin(Math.PI * clamp01(u * 1.6));
+    sx = 1 + 0.07 * pulse; sy = 1 + 0.07 * pulse; hitFlash = Math.max(hitFlash, 0.45 * pulse);
+  } else if (st === 5) {
+    clip = 'break'; t = b.stateT; dur = 1.5;
+    rot = Math.sin(time * 14) * 0.06 * (1 - clamp01((b.stateT || 0) / 1.5) * 0.5);
+    sy = 0.94; sx = 1.04;
+  } else if (st === 6) {
+    clip = 'dead'; t = b.stateT; dur = 1.0;
+  }
+  if (b.counterStance) { clip = 'counter'; t = b.stanceT; dur = 1.1; rot = -0.04 * face; }
   return {
-    clip, t, dur, dirX: dx / l, dirY: dy / l, phase: b.phase | 0, enraged: (b.phase | 0) >= 1, face: b.face || 1,
-    hitFlash: clamp((b.hitFlash || 0) * 5, 0, 1), moveId: b.moveId | 0, state: st, stateT: b.stateT, stateDur: b.stateDur,
+    clip, t, dur, dirX: dx, dirY: dy, phase: b.phase | 0, enraged: (b.phase | 0) >= 1, face,
+    hitFlash, moveId: b.moveId | 0, state: st, stateT: b.stateT, stateDur: b.stateDur,
     seed: 7, time, alpha: 1, scale: h.region === 2 ? 1.12 : 1, counter: b.counterStance, safeTop: 56,
+    offX, offY, rot, sx, sy,
   };
+}
+
+// Player sprite + Hades-style dash / dash-strike afterimage trail (tinted
+// silhouettes trailing behind travel direction).
+function drawPlayerActor(lctx, p, time) {
+  const st = p.state | 0;
+  const col = (p.form | 0) === 1 ? '#9db7ff' : '#ffd9e6';
+  if (st === 2) {
+    const dx = p.dashDirX || 1, dy = p.dashDirY || 0;
+    for (let i = 3; i >= 1; i--) {
+      drawActor(lctx, 'hina', p.x - dx * i * 13, p.y - dy * i * 13, {
+        clip: 'dash', t: 0.06, dur: 0.15, dirX: dx, dirY: dy, face: p.face || 1, form: 0,
+        silhouette: col, alpha: 0.36 - i * 0.085, shadow: false,
+      });
+    }
+  } else if (st === 1 && (p.atkKind | 0) === 6) {
+    const al = Math.hypot(p.aimX, p.aimY) || 1, dx = p.aimX / al, dy = p.aimY / al;
+    for (let i = 2; i >= 1; i--) {
+      drawActor(lctx, 'hina', p.x - dx * i * 10, p.y - dy * i * 10, {
+        clip: 'dash', t: 0.06, dur: 0.15, dirX: dx, dirY: dy, face: p.face || 1, form: 0,
+        silhouette: col, alpha: 0.27 - i * 0.07, shadow: false,
+      });
+    }
+  }
+  drawActor(lctx, 'hina', p.x, p.y, playerPose(p, time));
 }
 
 // ---------------------------------------------------------------------------
@@ -856,18 +1006,44 @@ function hexToRgb(hex) {
 }
 
 // ---------------------------------------------------------------------------
-// Floating texts
+// Floating texts — Hades-style: ordinary damage hits accumulate into a single
+// ticking number when they land close together in time+space; criticals break
+// out onto their own number (patch 040/041 behaviour).
 // ---------------------------------------------------------------------------
+let _dmgAcc = [];
+let _dmgRun = -1;
+let _dmgSlots = [];
 function drawTexts(ctx, snap, time) {
+  const rt = (snap.header && snap.header.runTime) || 0;
+  if (rt < _dmgRun - 0.5 || rt - _dmgRun > 2.5) { _dmgAcc.length = 0; _dmgSlots.length = 0; }
+  _dmgRun = rt;
   const placed = [];
   for (const t of snap.texts) {
     const k = (t.t || 0) / (t.dur || 0.7);
     if (k < 0) continue;
+    if (t.kind === 0) {
+      // Same text persists across snapshots in a fixed slot: only accumulate
+      // on its first observed frame (new slot, age reset, or value change).
+      const si = t.idx | 0, prev = _dmgSlots[si];
+      if (prev && t.t >= prev.age - 0.001 && t.value === prev.value && t.kind === prev.kind) continue;
+      _dmgSlots[si] = { age: t.t, value: t.value, kind: t.kind };
+      // accumulate into a nearby live counter (same target area)
+      let hit = null;
+      for (const a of _dmgAcc) {
+        if (Math.abs(a.x - t.x) < 26 && Math.abs(a.y - t.y) < 30 && time - a.born < 0.55) { hit = a; break; }
+      }
+      if (hit) {
+        hit.value += +t.value || 0;
+        hit.born = time; hit.ttl = Math.max(hit.ttl, 0.78); hit.pop = 1.0;
+        hit.big = hit.big || hit.value >= 45;
+      } else {
+        _dmgAcc.push({ x: t.x, y: t.y, value: +t.value || 0, born: time, ttl: 0.78, pop: 1.0, big: t.value >= 45 });
+      }
+      continue;
+    }
     const alpha = k > 0.7 ? clamp(1 - (k - 0.7) / 0.3, 0, 1) : 1;
     const rise = Math.min(22, k * 30);
     let x = Math.round(t.x), y = Math.round(t.y - rise);
-    // anti-stack: nudge overlapping numbers sideways/up so five simultaneous
-    // hits read as separate values instead of one illegible pile
     for (let tries = 0; tries < 6 && placed.some((q) => Math.abs(q.x - x) < 15 && Math.abs(q.y - y) < 9); tries++) {
       x += (tries % 2 === 0 ? 1 : -1) * (13 + tries * 2);
       y -= 8;
@@ -876,8 +1052,7 @@ function drawTexts(ctx, snap, time) {
     ctx.save(); ctx.globalAlpha = alpha;
     let txt = String(Math.round(t.value));
     let col = UI.paper, big = false;
-    if (t.kind === 0) { col = t.value >= 45 ? '#ffe9a8' : '#fff8ec'; big = t.value >= 45; }
-    else if (t.kind === 1) { col = '#ff6a6a'; big = true; }
+    if (t.kind === 1) { col = '#ff6a6a'; big = true; }
     else if (t.kind === 2) { col = '#ffe08a'; big = true; txt = String(Math.round(t.value)) + '!'; }
     else if (t.kind === 3) {
       const w = TEXT_WORDS[Math.round(t.value)] || '';
@@ -889,6 +1064,21 @@ function drawTexts(ctx, snap, time) {
     if (t.size >= 2) big = true;
     if (big) drawDisplay(ctx, txt, x, y, { scale: 1, color: col, align: 'center', outline: '#0a0d1c', shadow: 'rgba(0,0,0,0.5)' });
     else drawText(ctx, txt, x, y, { size: 1, color: col, align: 'center', outline: '#0a0d1c' });
+    ctx.restore();
+  }
+  // accumulated damage counters (rise, fade, pop on each new hit)
+  for (let i = _dmgAcc.length - 1; i >= 0; i--) {
+    const a = _dmgAcc[i];
+    const age = time - a.born;
+    if (age > a.ttl) { _dmgAcc.splice(i, 1); continue; }
+    const fade = age > a.ttl - 0.24 ? Math.max(0, (a.ttl - age) / 0.24) : 1;
+    a.pop = Math.max(0, (a.pop || 0) - 0.16);
+    const rise = Math.min(16, age * 26);
+    const x = Math.round(a.x), y = Math.round(a.y - 16 - rise);
+    ctx.save(); ctx.globalAlpha = fade;
+    const txt = String(Math.round(a.value));
+    if (a.big) drawDisplay(ctx, txt, x, y, { scale: 1, color: '#ffe9a8', align: 'center', outline: '#0a0d1c', shadow: 'rgba(0,0,0,0.5)' });
+    else drawText(ctx, txt, x, y, { size: 1, color: '#fff8ec', align: 'center', outline: '#0a0d1c' });
     ctx.restore();
   }
 }
