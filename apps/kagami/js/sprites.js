@@ -44,14 +44,14 @@ export function getDissolve(spr) {
   if (spr._dissolve) return spr._dissolve;
   const src = spr.canvas;
   const w = src.width, h = src.height;
-  const sg = src.getContext('2d');
+  const sg = src.getContext('2d', { willReadFrequently: true });
   const img = sg.getImageData(0, 0, w, h);
   const d = img.data;
   const cuts = [0.86, 0.68, 0.5, 0.32, 0.16];
   const frames = cuts.map((cut) => {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
-    const g = c.getContext('2d');
+    const g = c.getContext('2d', { willReadFrequently: true });
     const out = g.createImageData(w, h);
     const o = out.data;
     for (let y = 0; y < h; y++) {

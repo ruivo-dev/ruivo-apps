@@ -7,7 +7,7 @@ import {
 import { getBackground, hasGeneratedBackground, Pen, FLOOR } from './art.js';
 import { getSprites, getDissolve } from './sprites.js';
 import { getVfx } from './vfx-art.js';
-import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo, STYLE_RANKS, MIRROR_UPGRADES, WEAPONS } from './content.js';
+import { SKILLS, ENEMIES, BOSSES, REGIONS, TOTAL_STAGES, ENDING, stageInfo, STYLE_RANKS, MIRROR_UPGRADES, WEAPONS, SKILL_META, EVENTS } from './content.js';
 
 let SP = null;
 function sprites() { return SP || (SP = getSprites()); }
@@ -27,7 +27,7 @@ function kikuPortrait() {
   if (generatedKiku) {
     const c = document.createElement('canvas');
     c.width = 64; c.height = 64;
-    const g = c.getContext('2d');
+    const g = c.getContext('2d', { willReadFrequently: true });
     g.imageSmoothingEnabled = false;
     g.drawImage(generatedKiku, 0, 0);
     kikuCache = c;
@@ -264,9 +264,9 @@ function scaledEntry(canvas, ax, ay, scale) {
     const sw = Math.max(1, Math.round(srcW * scale));
     const sh = Math.max(1, Math.round(srcH * scale));
     const cv = document.createElement('canvas'); cv.width = sw; cv.height = sh;
-    const g = cv.getContext('2d');
+    const g = cv.getContext('2d', { willReadFrequently: true });
     try {
-      const sg = canvas.getContext('2d');
+      const sg = canvas.getContext('2d', { willReadFrequently: true });
       const src = sg.getImageData(0, 0, srcW, srcH).data;
       const out = g.createImageData(sw, sh);
       const od = out.data;
@@ -1826,7 +1826,9 @@ function drawDraft(ctx, game) {
   for (let i = 0; i < n; i++) {
     const c = d.choices[i];
     const s = SKILLS[c.id];
-    const icon = sprites().icons[c.id];
+    const icon = sprites().icons[c.id] || sprites().icons['fox-vigor'];
+    const meta = SKILL_META[c.id] || ['KIKU', 'common'];
+    const rarCol = meta[1] === 'duo' ? PAL.verm4 : meta[1] === 'epic' ? PAL.petal3 : meta[1] === 'rare' ? PAL.amber3 : PAL.steel3;
     const cur = game.progress.lv[c.id] || 0;
     const next = cur + 1;
     const selected = i === d.cursor;
@@ -1839,12 +1841,12 @@ function drawDraft(ctx, game) {
     ctx.fillRect(cx + 2, cy + 2, cw - 4, 86);
     ctx.fillStyle = 'rgba(7,10,20,0.62)';
     ctx.fillRect(cx, cy + ch - 26, cw, 26);
-    // Tag band
-    ctx.fillStyle = s.color;
+    // Tag band (rarity colour) + owner
+    ctx.fillStyle = rarCol;
     ctx.fillRect(cx, cy, cw, 3);
     ctx.fillRect(cx + 10, cy + 11, 10, 10);
     drawText(ctx, s.tag, cx + 26, cy + 12, { size: 1, color: s.color });
-    drawText(ctx, s.kind === 'active' ? 'ACTIVE' : 'PASSIVE', cx + cw - 10, cy + 12, { size: 1, color: PAL.steel2, align: 'right' });
+    drawText(ctx, `${meta[1] === 'duo' ? 'DUO' : meta[0]}`, cx + cw - 10, cy + 12, { size: 1, color: rarCol, align: 'right' });
     // Emblem medallion (2x nearest pixel icon)
     ctx.fillStyle = 'rgba(5,8,18,0.72)';
     ctx.fillRect(cx + 15, cy + 26, cw - 30, 66);
@@ -1928,6 +1930,9 @@ export function buildArtEffect(id, n) {
     case 'lotus-bloom': return `DMG ${Math.round(24 * mul)}`;
     case 'blade-flurry': return `${3 + (rank >= 3 ? 2 : 0)} BLADES ${Math.round(12 * mul)} DMG`;
     case 'thunder-seal': return `${2 + rank} TARGETS ${Math.round(18 * mul)} DMG`;
+    case 'star-needle': return `3x${Math.round(13 * mul)} DMG · PIERCE 2`;
+    case 'cinder-fan': return `5x${Math.round(11 * mul)} DMG · SLOW`;
+    case 'mirror-bulwark': return `WARD ${1 + (rank >= 3 ? 1 : 0)} · ${Math.round(20 * mul)} DMG`;
     default: return `CD ${effectiveSkillCd(SKILLS[id] && SKILLS[id].cd, rank).toFixed(1)}s`;
   }
 }
@@ -1947,15 +1952,26 @@ export function draftRankEffect(id, next) {
     case 'quick-draw': return `LV ${n}: PARRY +${(0.02 * n).toFixed(2)}s`;
     case 'cleave-mastery': return `LV ${n}: CLEAVE +${15 * n}%`;
     case 'thorn-retaliate': return `LV ${n}: BURST ${12 + 6 * n} R${70 + 6 * n}`;
+    case 'keen-edge': return `LV ${n}: ATTACK +${8 * n}% DMG`;
+    case 'flow-state': return `LV ${n}: ART CD -${8 * n}%`;
+    case 'moon-vow': return `LV ${n}: MOONRISE HEALS 1`;
+    case 'dash-fang': return `LV ${n}: DASH ATK +${25 * n}%`;
+    case 'parry-tempo': return `LV ${n}: PARRY -1s ART CD`;
+    case 'tempest-bloom': return 'DUO: PETAL STORM HEALS 1';
+    case 'mirror-barrage': return 'DUO: EACH ART +1 BLADE';
+    case 'storm-seal': return 'DUO: THUNDER SEAL x2';
     default: return `LV ${n}`;
   }
 }
 
 export function tutorialMessage(game) {
   const step = game.tutorialStep || 0;
-  if (step <= 0) return 'WASD MOVE · ENTER NEXT';
-  if (step === 1) return 'J ATTACK · K HEAVY / HOLD CLEAVE · ENTER NEXT';
-  return 'Q CAST · SPACE DASH · L PARRY · F FORM · M MAP · ENTER NEXT';
+  if (step <= 0) return 'DOJO 1/6 · WASD MOVE · ENTER NEXT';
+  if (step === 1) return 'DOJO 2/6 · J LIGHT CHAIN x3 · ENTER NEXT';
+  if (step === 2) return 'DOJO 3/6 · K HEAVY TAP · HOLD K CLEAVE · ENTER NEXT';
+  if (step === 3) return 'DOJO 4/6 · SPACE DASH · L PARRY · ENTER NEXT';
+  if (step === 4) return 'DOJO 5/6 · Q CAST · F FORM · ENTER NEXT';
+  return 'GOLD = PARRY · TEAL = DEFLECT · RED = DODGE ONLY · ENTER FINISH';
 }
 
 // Truthful build model shared by the pause inspector and the screen-reader
@@ -2016,8 +2032,9 @@ function drawPause(ctx, game) {
     'ENTER SELECT · ESC RESUME',
   ];
   for (let i = 0; i < lines.length; i++) {
-    drawText(ctx, lines[i], px + pw / 2, py + ph - 98 + i * 15, { size: 1, color: i === 4 ? PAL.steel2 : PAL.steel3, align: 'center' });
+    drawText(ctx, lines[i], px + pw / 2, py + ph - 116 + i * 14, { size: 1, color: i === 4 ? PAL.steel2 : PAL.steel3, align: 'center' });
   }
+  drawText(ctx, 'GOLD = PARRY · TEAL = DEFLECT · RED = DODGE', px + pw / 2, py + ph - 34, { size: 1, color: PAL.amber3, align: 'center' });
   // BUILD inspector (right): truthful per-skill rank effects + effective
   // cooldown, passive meanings (full, wrapped), weapon/Mirror/HP.
   const bx = 292, bw = 318, bottom = py + ph;
@@ -2025,7 +2042,8 @@ function drawPause(ctx, game) {
   drawDisplay(ctx, 'BUILD', bx + 14, py + 12, { scale: 2, color: PAL.paper, outline: PAL.ink0 });
   const model = buildModel(game);
   const hpTxt = model.hp ? `${model.hp.hp}/${model.hp.max}` : '-';
-  drawText(ctx, `HP ${hpTxt} · ${model.weapon.name}`, bx + bw - 14, py + 17, { size: 1, color: PAL.steel2, align: 'right' });
+  const giltTxt = (game.progress.gilt || 0) > 0 ? ` · GILT ${game.progress.gilt}` : '';
+  drawText(ctx, `HP ${hpTxt} · ${model.weapon.name}${giltTxt}`, bx + bw - 14, py + 17, { size: 1, color: PAL.steel2, align: 'right' });
   ctx.fillStyle = PAL.amber2; ctx.fillRect(bx + 14, py + 34, bw - 28, 1);
   let y = py + 40;
   const mirrorTxt = model.mirror.length
@@ -2034,8 +2052,9 @@ function drawPause(ctx, game) {
   for (const ln of wrapLines(mirrorTxt, bw - 28, 1).slice(0, 2)) { drawText(ctx, ln, bx + 14, y, { size: 1, color: PAL.steel1 }); y += 10; }
   y += 2;
   drawText(ctx, 'ARTS  (cooldown shown is effective)', bx + 14, y, { size: 1, color: PAL.amber3 }); y += 11;
+  if (!model.artsCount) { drawText(ctx, 'NO ARTS YET · CLEAR A ROOM FOR A BOON', bx + 18, y, { size: 1, color: PAL.steel2 }); y += 13; }
   for (const a of model.arts) {
-    if (a.empty) { drawText(ctx, `${a.slot}. — EMPTY —`, bx + 18, y, { size: 1, color: PAL.steel1 }); y += 11; continue; }
+    if (a.empty) continue;
     const cdTxt = a.cd >= 10 ? a.cd.toFixed(0) : a.cd.toFixed(1).replace(/\.0$/, '');
     const eff = a.effect && a.effect.length > 24 ? buildArtEffect(a.id, a.rank) : a.effect;
     drawText(ctx, `${a.slot}. ${a.name.toUpperCase()} LV${a.rank} ${cdTxt}s · ${eff}`, bx + 18, y, { size: 1, color: PAL.paper }); y += 10;
@@ -2315,7 +2334,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.9  ·  RELIABLE', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v8.0  ·  MIRROR PACT', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -3057,7 +3076,73 @@ function drawMapOverlay(ctx, game) {
   drawText(ctx, 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE · Q CAST', W / 2, ctlY, { size: 1, color: PAL.steel2, align: 'center' });
   const mapCtl = (game.progress.skills || []).length ? 'L PARRY · SPACE DASH · F FORM · 1-3 ARTS · M / ESC CLOSE' : 'L PARRY · SPACE DASH · F FORM · M / ESC CLOSE';
   drawText(ctx, mapCtl, W / 2, ctlY + 14, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'STAND IN A GATE · ENTER OR HOLD 0.8s TO CHOOSE', W / 2, ctlY + 30, { size: 1, color: PAL.steel1, align: 'center' });
+  drawText(ctx, 'GOLD = PARRY · TEAL = DEFLECT · RED x = DODGE ONLY · STAND IN GATE', W / 2, ctlY + 30, { size: 1, color: PAL.steel2, align: 'center' });
+}
+
+function drawShop(ctx, game) {
+  const sh = game.shop;
+  if (!sh) return;
+  ctx.fillStyle = PAL.night0; ctx.fillRect(0, 0, W, H);
+  paintBg(ctx, game.bgId || 'shrine');
+  ctx.fillStyle = 'rgba(7,10,20,0.86)';
+  ctx.fillRect(0, 0, W, H);
+  const px = 74, py = 30, pw = 492, ph = 300;
+  panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.98)', border: PAL.amber2 });
+  drawDisplay(ctx, 'THE PEDDLER', W / 2, py + 10, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  drawText(ctx, `GILT ${game.progress.gilt || 0} · SPEND ON RELICS OR LEAVE`, W / 2, py + 34, { size: 1, color: PAL.amber3, align: 'center' });
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(W / 2 - 48, py + 46, 96, 2);
+  const rows = sh.offers.map((o) => {
+    if (o.kind === 'heal') return { name: 'PETAL TONIC', desc: '+3 PETALS NOW', cost: o.cost, sold: o.sold, col: PAL.petal3 };
+    const sk = SKILLS[o.id];
+    return { name: `${sk.name.toUpperCase()} · RANK UP`, desc: sk.desc, cost: o.cost, sold: o.sold, col: sk.color || PAL.steel3 };
+  });
+  rows.push({ name: 'LEAVE', desc: 'CONTINUE THE DESCENT', cost: 0, sold: false, col: PAL.steel2 });
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const y = py + 58 + i * 46;
+    const on = i === sh.cursor;
+    const afford = (game.progress.gilt || 0) >= r.cost;
+    ctx.fillStyle = on ? 'rgba(42,64,96,0.72)' : 'rgba(8,13,26,0.62)';
+    ctx.fillRect(px + 18, y, pw - 36, 40);
+    ctx.fillStyle = on ? PAL.amber3 : r.col;
+    ctx.fillRect(px + 18, y, 3, 40);
+    drawText(ctx, r.name, px + 30, y + 6, { size: 1, color: r.sold ? PAL.steel1 : on ? PAL.paper : PAL.steel3 });
+    drawText(ctx, wrapLines(r.desc, pw - 150, 1)[0] || '', px + 30, y + 20, { size: 1, color: PAL.steel2 });
+    if (r.cost > 0) {
+      const price = r.sold ? 'SOLD' : `${r.cost} GILT`;
+      drawText(ctx, price, px + pw - 30, y + 13, { size: 1, color: r.sold ? PAL.steel1 : afford ? PAL.amber4 : PAL.verm3, align: 'right' });
+    }
+  }
+  drawText(ctx, 'UP/DOWN SELECT · ENTER BUY · ESC LEAVE', W / 2, py + ph - 16, { size: 1, color: PAL.steel1, align: 'center' });
+}
+
+function drawEvent(ctx, game) {
+  const ev = game.event;
+  if (!ev) return;
+  const e = EVENTS[ev.id] || Object.values(EVENTS)[0];
+  ctx.fillStyle = PAL.night0; ctx.fillRect(0, 0, W, H);
+  paintBg(ctx, game.bgId || 'shrine');
+  ctx.fillStyle = 'rgba(7,10,20,0.88)';
+  ctx.fillRect(0, 0, W, H);
+  const px = 96, py = 54, pw = 448, ph = 250;
+  panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.98)', border: PAL.fox3 });
+  drawText(ctx, e.speaker, W / 2, py + 16, { size: 1, color: PAL.fox3, align: 'center' });
+  drawDisplay(ctx, e.title, W / 2, py + 30, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(W / 2 - 52, py + 54, 104, 2);
+  let ty = py + 68;
+  for (const ln of wrapLines(e.text, pw - 54, 1).slice(0, 3)) { drawText(ctx, ln, W / 2, ty, { size: 1, color: PAL.steel3, align: 'center' }); ty += 12; }
+  for (let i = 0; i < e.options.length; i++) {
+    const o = e.options[i];
+    const y = py + 120 + i * 50;
+    const on = i === ev.cursor;
+    ctx.fillStyle = on ? 'rgba(42,64,96,0.76)' : 'rgba(8,13,26,0.62)';
+    ctx.fillRect(px + 22, y, pw - 44, 40);
+    ctx.fillStyle = on ? PAL.amber3 : PAL.steel1;
+    ctx.fillRect(px + 22, y, 3, 40);
+    drawText(ctx, o.label, px + 34, y + 7, { size: 1, color: on ? PAL.paper : PAL.steel3 });
+    drawText(ctx, o.desc, px + 34, y + 22, { size: 1, color: on ? PAL.amber4 : PAL.steel2 });
+  }
+  drawText(ctx, 'LEFT/RIGHT SELECT · ENTER CONFIRM', W / 2, py + ph - 16, { size: 1, color: PAL.steel1, align: 'center' });
 }
 
 function drawPlay(ctx, game) {
@@ -3183,6 +3268,8 @@ export function drawFrame(ctx, game) {
     return;
   }
   if (game.scene === 'ending') { drawEnding(ctx, game); return; }
+  if (game.scene === 'shop') { drawShop(ctx, game); return; }
+  if (game.scene === 'event') { drawEvent(ctx, game); return; }
   if (game.scene === 'dialogue' && game.dialogue && game.dialogue.id === 'cold_open') {
     // Cold open plays over the first court before the world exists.
     ctx.fillStyle = PAL.night0; ctx.fillRect(0, 0, W, H);

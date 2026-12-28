@@ -476,3 +476,21 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
   every skill/rank for width/lines/glyphs.
 - QA 134/134; attack sheet `qa-shots/kagami-7.9-attack-sheet.png`.
 
+## 8.0 Mirror Pact pass
+- **Rule 79 — telegraph colour is a contract.** Gold = parryable strike,
+  teal = projectile/deflect, red hatched = dodge-only. Enforced across enemy
+  melee/charge/projectile, Widow/Crane/Thief tells; legend in map/pause/dojo.
+- **Rule 80 — the dojo teaches systems, not just keys.** Six player-paced
+  steps advance on their real action (or Enter/timeout): move, light chain,
+  heavy/hold cleave, dash/parry, cast/form, telegraph legend.
+- **Rule 81 — branching room choice every arena.** Gate choices vary by act
+  (SHOP in Bamboo, EVENT in Sanctum, room rewards, dual boss boon pools);
+  shop spends gilt earned from kills/clears.
+- **Rule 82 — boons have identity.** 32 skills carry owner/rarity metadata;
+  duos unlock only after both prerequisites and are offered first.
+- **Rule 83 — weapons are mechanics, not just stats.** Fan slows on light
+  hits and refills dash on light3; Odachi heavy/cleave adds +50% poise.
+- **Rule 84 — bosses resist light spam.** Light-chain hits deal 65% to
+  unbroken, unstunned bosses; heavy/cleave/dash/skills add real poise.
+- QA 137/137; `qa-shots/kagami-8.0-attack-sheet.png`.
+
