@@ -990,15 +990,15 @@ priv fn has_los(ax: f32, az: f32, bx: f32, bz: f32) -> bool {
 }
 
 priv fn attack_contact(combo: u32) -> f32 {
-    if combo == 2u32 { 0.19 } else if combo == 1u32 { 0.10 } else { 0.09 }
+    if combo == 2u32 { 0.25 } else if combo == 1u32 { 0.10 } else { 0.09 }
 }
 
 priv fn attack_dur(combo: u32) -> f32 {
-    if combo == 2u32 { 0.62 } else if combo == 1u32 { 0.40 } else { 0.38 }
+    if combo == 2u32 { 0.76 } else if combo == 1u32 { 0.40 } else { 0.38 }
 }
 
 priv fn attack_lunge(combo: u32) -> f32 {
-    if combo == 2u32 { 1.5 } else if combo == 1u32 { 1.05 } else { 0.95 }
+    if combo == 2u32 { 1.95 } else if combo == 1u32 { 1.05 } else { 0.95 }
 }
 
 priv fn attack_radius(combo: u32) -> f32 {

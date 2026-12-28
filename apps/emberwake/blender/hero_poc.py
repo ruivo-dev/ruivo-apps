@@ -678,6 +678,13 @@ def build_hero():
         z = 1.455 - v * 0.985 + (v ** 2.2) * hem - 0.03 * v * (1 - u * u)
         return (x, y, z)
     objs.append(grid_cloth('Cape', 30, 28, cape_fn, [M_crimson, M_gold], border=1, thick=0.012, subsurf=1))
+    # ember sigil + gold studs on the cape back (the gameplay camera sees the hero mostly from behind)
+    cpx, cpy, cpz = cape_fn(0.5, 0.42)
+    objs.append(diamond('CapeSigilBezel', (cpx, cpy + 0.016, cpz), (0.072, 0.014, 0.108), M_gold))
+    objs.append(diamond('CapeSigil', (cpx, cpy + 0.028, cpz), (0.044, 0.012, 0.066), M_ember))
+    for vv, nm in ((0.22, 'A'), (0.64, 'B')):
+        px, py, pz = cape_fn(0.5, vv)
+        objs.append(diamond('CapeStud' + nm, (px, py + 0.018, pz), (0.028, 0.012, 0.040), M_gold))
 
     # ================================================================ pauldrons
     def dome_crest(name, center, radii, theta_min, theta_max, rot, mat, tube=0.014):
@@ -755,53 +762,48 @@ def build_hero():
     # ================================================================ sword
     def build_sword():
         parts = []
-        gzs = [-0.155 + i * 0.265 / 9 for i in range(10)]
-        grings = [ring_xy(z, 0.0285 + 0.0035 * (i % 2), 0.0285 + 0.0035 * (i % 2), 20, 2.0) for i, z in enumerate(gzs)]
+        BLADE_LEN = 1.28
+        gzs = [-0.160 + i * 0.275 / 9 for i in range(10)]
+        grings = [ring_xy(z, 0.032 + 0.004 * (i % 2), 0.032 + 0.004 * (i % 2), 20, 2.0) for i, z in enumerate(gzs)]
         parts.append(loft('Sword_Grip', grings, M_grip, subsurf=1))
         # pommel
-        parts.append(loft('Sword_PommelCollar', [ring_xy(-0.186, 0.032, 0.032, 20, 2.0), ring_xy(-0.168, 0.040, 0.038, 20, 2.0), ring_xy(-0.150, 0.034, 0.034, 20, 2.0)], M_gold, subsurf=1))
-        parts.append(diamond('Sword_Pommel', (0, 0, -0.228), (0.046, 0.034, 0.068), M_gold))
-        parts.append(diamond('Sword_PommelGemF', (0, -0.026, -0.228), (0.023, 0.016, 0.040), M_ember))
-        parts.append(diamond('Sword_PommelGemB', (0, 0.026, -0.228), (0.023, 0.016, 0.040), M_ember))
+        parts.append(loft('Sword_PommelCollar', [ring_xy(-0.194, 0.036, 0.036, 20, 2.0), ring_xy(-0.174, 0.046, 0.044, 20, 2.0), ring_xy(-0.154, 0.038, 0.038, 20, 2.0)], M_gold, subsurf=1))
+        parts.append(diamond('Sword_Pommel', (0, 0, -0.242), (0.054, 0.040, 0.078), M_gold))
+        parts.append(diamond('Sword_PommelGemF', (0, -0.030, -0.242), (0.027, 0.018, 0.046), M_ember))
+        parts.append(diamond('Sword_PommelGemB', (0, 0.030, -0.242), (0.027, 0.018, 0.046), M_ember))
         # guard core
-        grings2 = [ring_xy(0.100, 0.036, 0.034, 24, 2.2), ring_xy(0.120, 0.058, 0.048, 24, 2.2), ring_xy(0.142, 0.054, 0.044, 24, 2.2), ring_xy(0.162, 0.046, 0.038, 24, 2.2), ring_xy(0.176, 0.050, 0.034, 24, 2.2)]
+        grings2 = [ring_xy(0.098, 0.042, 0.038, 24, 2.2), ring_xy(0.122, 0.070, 0.056, 24, 2.2), ring_xy(0.146, 0.066, 0.052, 24, 2.2), ring_xy(0.166, 0.058, 0.046, 24, 2.2), ring_xy(0.180, 0.064, 0.042, 24, 2.2)]
         parts.append(loft('Sword_GuardCore', grings2, M_gold, subsurf=1))
         for s in (-1, 1):
-            wp = [(s * 0.045, 0.0, 0.132), (s * 0.100, 0.004, 0.136), (s * 0.160, 0.010, 0.168), (s * 0.205, 0.018, 0.218), (s * 0.226, 0.024, 0.280)]
-            wr = [(0.030, 0.026), (0.033, 0.022), (0.026, 0.018), (0.016, 0.012), (0.004, 0.004)]
+            wp = [(s * 0.055, 0.0, 0.132), (s * 0.125, 0.004, 0.134), (s * 0.200, 0.012, 0.170), (s * 0.255, 0.020, 0.226), (s * 0.278, 0.026, 0.296)]
+            wr = [(0.038, 0.030), (0.042, 0.026), (0.032, 0.022), (0.019, 0.014), (0.005, 0.005)]
             parts.append(sweep('Sword_Wing' + ('L' if s > 0 else 'R'), wp, wr, M_gold, n=14, up=Vector((0, 1, 0)), subsurf=1))
-        parts.append(diamond('Sword_GuardBezel', (0, -0.042, 0.140), (0.054, 0.020, 0.060), M_gold_dk))
-        parts.append(diamond('Sword_GuardGem', (0, -0.060, 0.140), (0.030, 0.020, 0.038), M_ember))
-        # blade
+        parts.append(diamond('Sword_GuardBezel', (0, -0.050, 0.140), (0.062, 0.022, 0.070), M_gold_dk))
+        parts.append(diamond('Sword_GuardGem', (0, -0.070, 0.140), (0.036, 0.022, 0.046), M_ember))
+        # blade — a broad, heavy cleaver with a glowing fuller
         N = 22
         brings = []
         fuller_pts_f = []; fuller_pts_b = []
+        def blade_x(t): return 0.105 * (t ** 1.8)
+        def blade_rx(t): return 0.104 * (0.86 + 0.30 * math.sin(t * math.pi * 0.85)) * (1 - t ** 2.6) + 0.007
+        def blade_ry(t): return 0.027 * (1 - 0.68 * t) + 0.0034
         for i in range(N + 1):
             t = i / N
-            z = 0.175 + 1.12 * t
-            x = 0.095 * (t ** 1.9)
-            rx = 0.068 * (0.84 + 0.34 * math.sin(t * math.pi * 0.85)) * (1 - t ** 2.4) + 0.006
-            ry = 0.0185 * (1 - 0.72 * t) + 0.0026
-            brings.append(ring_xy(z, rx, ry, 18, 1.45, xc=x))
-            if 0.05 <= t <= 0.60:
-                fuller_pts_f.append((x, -(ry * 0.80 + 0.0025), z))
-                fuller_pts_b.append((x, (ry * 0.80 + 0.0025), z))
+            z = 0.180 + BLADE_LEN * t
+            x = blade_x(t); rx = blade_rx(t); ry = blade_ry(t)
+            brings.append(ring_xy(z, rx, ry, 20, 1.4, xc=x))
+            if 0.04 <= t <= 0.68:
+                fuller_pts_f.append((x, -(ry * 0.80 + 0.003), z))
+                fuller_pts_b.append((x, (ry * 0.80 + 0.003), z))
         parts.append(loft('Sword_Blade', brings, M_blade, subsurf=1))
-        # bright beveled cutting edges (both sides, front and back)
-        edgepts = []
-        for i in range(0, N + 1):
-            t = i / N; z = 0.175 + 1.12 * t; x = 0.095 * (t ** 1.9)
-            rx = 0.068 * (0.84 + 0.34 * math.sin(t * math.pi * 0.85)) * (1 - t ** 2.4) + 0.006
-            if t >= 0.02: edgepts.append((x + rx, 0.0, z))
-        for i in range(0, N + 1):
-            t = i / N; z = 0.175 + 1.12 * t; x = 0.095 * (t ** 1.9)
-            rx = 0.068 * (0.84 + 0.34 * math.sin(t * math.pi * 0.85)) * (1 - t ** 2.4) + 0.006
-            if t >= 0.02: edgepts.append((x - rx, 0.0, z))
-        parts.append(sweep('Sword_EdgeA', [(0.095 * ((i / N) ** 1.9) + (0.068 * (0.84 + 0.34 * math.sin((i / N) * math.pi * 0.85)) * (1 - (i / N) ** 2.4) + 0.006), 0.0, 0.175 + 1.12 * (i / N)) for i in range(1, N + 1)], [0.0085] * N, M_blade_edge, n=8, up=Vector((0, 1, 0)), e=2.4, subsurf=1))
-        parts.append(sweep('Sword_EdgeB', [(0.095 * ((i / N) ** 1.9) - (0.068 * (0.84 + 0.34 * math.sin((i / N) * math.pi * 0.85)) * (1 - (i / N) ** 2.4) + 0.006), 0.0, 0.175 + 1.12 * (i / N)) for i in range(1, N + 1)], [0.0085] * N, M_blade_edge, n=8, up=Vector((0, 1, 0)), e=2.4, subsurf=1))
-        parts.append(sweep('Sword_FullerF', fuller_pts_f, [0.0072] * len(fuller_pts_f), M_ember, n=8, up=Vector((0, 1, 0)), subsurf=1))
-        parts.append(sweep('Sword_FullerB', fuller_pts_b, [0.0072] * len(fuller_pts_b), M_ember, n=8, up=Vector((0, 1, 0)), subsurf=1))
-        parts.append(loft('Sword_BladeCollar', [ring_xy(0.170, 0.076, 0.040, 24, 2.2), ring_xy(0.198, 0.078, 0.038, 24, 2.2), ring_xy(0.220, 0.070, 0.033, 24, 2.2)], M_gold, subsurf=1))
+        # bright beveled cutting edges (both sides) + ember fuller
+        edgeA = [(blade_x(i / N) + blade_rx(i / N), 0.0, 0.180 + BLADE_LEN * (i / N)) for i in range(1, N + 1)]
+        edgeB = [(blade_x(i / N) - blade_rx(i / N), 0.0, 0.180 + BLADE_LEN * (i / N)) for i in range(1, N + 1)]
+        parts.append(sweep('Sword_EdgeA', edgeA, [0.012] * N, M_blade_edge, n=8, up=Vector((0, 1, 0)), e=2.4, subsurf=1))
+        parts.append(sweep('Sword_EdgeB', edgeB, [0.012] * N, M_blade_edge, n=8, up=Vector((0, 1, 0)), e=2.4, subsurf=1))
+        parts.append(sweep('Sword_FullerF', fuller_pts_f, [0.0105] * len(fuller_pts_f), M_ember, n=8, up=Vector((0, 1, 0)), subsurf=1))
+        parts.append(sweep('Sword_FullerB', fuller_pts_b, [0.0105] * len(fuller_pts_b), M_ember, n=8, up=Vector((0, 0, 1)), subsurf=1))
+        parts.append(loft('Sword_BladeCollar', [ring_xy(0.172, 0.108, 0.050, 24, 2.2), ring_xy(0.202, 0.112, 0.048, 24, 2.2), ring_xy(0.228, 0.100, 0.042, 24, 2.2)], M_gold, subsurf=1))
         return parts
     sword_parts = build_sword()
     d = Vector((-0.26, -0.18, 0.95)).normalized()

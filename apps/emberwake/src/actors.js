@@ -60,7 +60,72 @@ const SWING_KEYS = [
    [0.31, pose({ torsoY: -1.32, torsoX: 0.3, armRx: -0.9, armRy: -0.9, armRz: 0.15, elbowRx: -0.15, swordX: -0.85, swordZ: -0.35, armLx: 0.72, armLz: -0.5, elbowLx: -0.32, leanX: 0.24, bobY: -0.075, legLx: 0.55, legRx: -0.42, legLz: -0.13, legRz: 0.13, headY: 0.25 })],
    [1, pose({ torsoY: -1.62, torsoX: 0.18, armRx: -0.5, armRy: -1.15, armRz: 0.1, elbowRx: -0.3, swordX: -0.2, swordZ: -0.45, armLx: 0.45, armLz: -0.45, elbowLx: -0.3, leanX: 0.17, bobY: -0.02, legLx: 0.46, legRx: -0.36, legLz: -0.1, legRz: 0.1, headY: 0.2 })]],
 ];
-const SWING_TIMING = [[0.09, 0.38], [0.10, 0.40], [0.19, 0.62]];
+const SWING_TIMING = [[0.09, 0.38], [0.10, 0.40], [0.25, 0.76]];
+export const SWING_CONTACT = SWING_TIMING.map((t) => t[0]);
+const TRAIL_WINDOW = [[0.055, 0.265], [0.068, 0.285], [0.185, 0.53]];
+
+// Authored heavy swings for the GLB hero (key poses in seconds from swing start).
+// Bone ops follow AUTH_SWING_AXES; every pose is relative to the rest/idle rig.
+const AUTH_SWING_AXES = {
+  spine: 'yx', chest: 'yx', 'upper_arm.R': 'xzy', 'forearm.R': 'x', 'hand.R': 'xz',
+  'upper_arm.L': 'xzy', 'forearm.L': 'x', 'thigh.L': 'x', 'thigh.R': 'x', 'shin.L': 'x', 'shin.R': 'x', head: 'yx',
+};
+const AUTH_SWING_BONES = Object.keys(AUTH_SWING_AXES);
+const SWING_AUTH = [
+  // combo 0 — Sever: coil high over the right shoulder, snap a diagonal cut down across the body
+  [
+    { t: 0.000, ease: 'io', yaw: -0.08, pitch: 0.02, roll: -0.01, bob: -0.03, fwd: -0.01, b: { spine: [-0.06, 0], chest: [-0.16, 0.01], 'upper_arm.R': [0.5, -0.12, 0.1], 'forearm.R': [-0.28], 'hand.R': [-0.18, 0], 'upper_arm.L': [-0.34, -0.16, 0], 'forearm.L': [-0.3], 'thigh.L': [-0.14], 'shin.L': [0.13], 'thigh.R': [0.12], 'shin.R': [0.1], head: [0.1, 0] } },
+    { t: 0.055, ease: 'in', yaw: -0.31, pitch: 0.0, roll: -0.05, bob: -0.11, fwd: -0.06, b: { spine: [-0.22, 0], chest: [-0.52, 0.02], 'upper_arm.R': [1.14, -0.27, 0.22], 'forearm.R': [-0.5], 'hand.R': [-0.45, 0], 'upper_arm.L': [-0.92, -0.38, 0], 'forearm.L': [-0.65], 'thigh.L': [-0.38], 'shin.L': [0.36], 'thigh.R': [0.32], 'shin.R': [0.28], head: [0.32, 0.04] } },
+    { t: 0.090, ease: 'out', yaw: 0.26, pitch: 0.08, roll: 0.05, bob: -0.13, fwd: 0.16, b: { spine: [0.24, 0.07], chest: [0.55, 0.03], 'upper_arm.R': [-1.25, 0.92, -0.1], 'forearm.R': [-0.12], 'hand.R': [-0.15, 0], 'upper_arm.L': [0.52, 0.32, 0.1], 'forearm.L': [-0.38], 'thigh.L': [-0.48], 'shin.L': [0.44], 'thigh.R': [0.4], 'shin.R': [0.32], head: [-0.42, -0.05] } },
+    { t: 0.165, ease: 'io', yaw: 0.4, pitch: 0.10, roll: 0.04, bob: -0.16, fwd: 0.2, b: { spine: [0.3, 0.09], chest: [0.64, 0.05], 'upper_arm.R': [-1.38, 1.2, -0.2], 'forearm.R': [-0.24], 'hand.R': [-0.1, 0], 'upper_arm.L': [0.66, 0.36, 0.12], 'forearm.L': [-0.42], 'thigh.L': [-0.52], 'shin.L': [0.48], 'thigh.R': [0.44], 'shin.R': [0.36], head: [-0.5, -0.03] } },
+    { t: 0.255, ease: 'io', yaw: 0.15, pitch: 0.05, roll: 0.02, bob: -0.05, fwd: 0.08, b: { spine: [0.08, 0.06], chest: [0.2, 0.02], 'upper_arm.R': [-0.55, 0.35, -0.05], 'forearm.R': [-0.16], 'hand.R': [-0.05, 0], 'upper_arm.L': [0.16, 0.1, 0], 'forearm.L': [-0.14], 'thigh.L': [-0.18], 'shin.L': [0.16], 'thigh.R': [0.1], 'shin.R': [0.08], head: [-0.04, 0] } },
+    { t: 0.380, ease: 'io', yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} },
+  ],
+  // combo 1 — Rising backhand: blade low across the left, then a rising cut opening to the right
+  [
+    { t: 0.000, ease: 'io', yaw: 0.1, pitch: 0.05, roll: 0.01, bob: -0.04, fwd: -0.01, b: { spine: [0.07, 0.02], chest: [0.18, 0.04], 'upper_arm.R': [-0.25, 0.3, -0.08], 'forearm.R': [-0.2], 'hand.R': [0, 0.2], 'upper_arm.L': [0.1, -0.1, 0], 'forearm.L': [-0.2], 'thigh.L': [-0.14], 'shin.L': [0.14], 'thigh.R': [0.12], 'shin.R': [0.1], head: [-0.1, 0] } },
+    { t: 0.070, ease: 'in', yaw: 0.3, pitch: 0.06, roll: 0.04, bob: -0.11, fwd: 0.04, b: { spine: [0.22, 0.06], chest: [0.55, 0.06], 'upper_arm.R': [-0.55, 0.78, -0.2], 'forearm.R': [-0.32], 'hand.R': [0, 0.5], 'upper_arm.L': [0.25, -0.3, 0], 'forearm.L': [-0.5], 'thigh.L': [-0.34], 'shin.L': [0.32], 'thigh.R': [0.28], 'shin.R': [0.26], head: [-0.28, 0] } },
+    { t: 0.100, ease: 'out', yaw: -0.24, pitch: 0.0, roll: -0.05, bob: -0.06, fwd: 0.15, b: { spine: [-0.22, 0], chest: [-0.48, -0.02], 'upper_arm.R': [-1.3, 0.2, 0.25], 'forearm.R': [-0.06], 'hand.R': [0.85, 0], 'upper_arm.L': [-0.35, -0.3, 0], 'forearm.L': [-0.45], 'thigh.L': [-0.42], 'shin.L': [0.2], 'thigh.R': [0.26], 'shin.R': [0.15], head: [0.42, 0] } },
+    { t: 0.185, ease: 'io', yaw: -0.38, pitch: -0.06, roll: -0.06, bob: 0.03, fwd: 0.19, b: { spine: [-0.26, 0], chest: [-0.58, -0.08], 'upper_arm.R': [-1.55, -0.15, 0.4], 'forearm.R': [-0.2], 'hand.R': [1.0, 0], 'upper_arm.L': [-0.55, -0.28, 0], 'forearm.L': [-0.5], 'thigh.L': [-0.36], 'shin.L': [0.12], 'thigh.R': [0.3], 'shin.R': [0.2], head: [0.5, 0] } },
+    { t: 0.285, ease: 'io', yaw: -0.14, pitch: -0.02, roll: -0.02, bob: -0.02, fwd: 0.06, b: { spine: [-0.08, 0], chest: [-0.2, -0.02], 'upper_arm.R': [-0.6, 0, 0.1], 'forearm.R': [-0.1], 'hand.R': [0.32, 0], 'upper_arm.L': [-0.12, -0.1, 0], 'forearm.L': [-0.15], 'thigh.L': [-0.14], 'shin.L': [0.1], 'thigh.R': [0.1], 'shin.R': [0.06], head: [0.05, 0] } },
+    { t: 0.400, ease: 'io', yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} },
+  ],
+  // combo 2 — Ruinous cleave: long arching overhead wind-up, then a full-body slam into the ground
+  [
+    { t: 0.000, ease: 'io', yaw: -0.04, pitch: -0.03, roll: 0, bob: 0.01, fwd: -0.02, b: { spine: [0, -0.04], chest: [-0.05, -0.07], 'upper_arm.R': [0.72, -0.1, 0.05], 'forearm.R': [-0.3], 'hand.R': [-0.12, 0], 'upper_arm.L': [0.55, -0.25, 0], 'forearm.L': [-0.35], 'thigh.L': [-0.12], 'shin.L': [0.1], 'thigh.R': [0.14], 'shin.R': [0.12] } },
+    { t: 0.190, ease: 'in', yaw: -0.1, pitch: -0.1, roll: 0, bob: 0.05, fwd: -0.08, b: { spine: [0, -0.15], chest: [-0.15, -0.26], 'upper_arm.R': [1.85, -0.25, 0.1], 'forearm.R': [-0.5], 'hand.R': [-0.3, 0], 'upper_arm.L': [1.55, -0.42, -0.1], 'forearm.L': [-0.62], 'thigh.L': [-0.26], 'shin.L': [0.22], 'thigh.R': [0.3], 'shin.R': [0.26] } },
+    { t: 0.250, ease: 'out', yaw: 0.03, pitch: 0.12, roll: 0, bob: -0.14, fwd: 0.24, b: { spine: [0, 0.08], chest: [0.12, 0.08], 'upper_arm.R': [-1.15, 0.62, -0.15], 'forearm.R': [-0.08], 'hand.R': [-0.2, 0], 'upper_arm.L': [-1.05, 0.5, 0.2], 'forearm.L': [-0.55], 'thigh.L': [-0.6], 'shin.L': [0.56], 'thigh.R': [0.44], 'shin.R': [0.38], head: [0, -0.3] } },
+    { t: 0.350, ease: 'io', yaw: 0.05, pitch: 0.14, roll: 0, bob: -0.17, fwd: 0.28, b: { spine: [0, 0.11], chest: [0.16, 0.1], 'upper_arm.R': [-1.3, 0.78, -0.2], 'forearm.R': [-0.15], 'hand.R': [-0.25, 0], 'upper_arm.L': [-1.15, 0.55, 0.25], 'forearm.L': [-0.6], 'thigh.L': [-0.66], 'shin.L': [0.64], 'thigh.R': [0.5], 'shin.R': [0.42], head: [0, -0.34] } },
+    { t: 0.470, ease: 'io', yaw: 0.04, pitch: 0.13, roll: 0, bob: -0.18, fwd: 0.25, b: { spine: [0, 0.11], chest: [0.15, 0.1], 'upper_arm.R': [-1.34, 0.82, -0.2], 'forearm.R': [-0.18], 'hand.R': [-0.26, 0], 'upper_arm.L': [-1.15, 0.55, 0.25], 'forearm.L': [-0.6], 'thigh.L': [-0.68], 'shin.L': [0.66], 'thigh.R': [0.52], 'shin.R': [0.44], head: [0, -0.3] } },
+    { t: 0.620, ease: 'io', yaw: 0.02, pitch: 0.07, roll: 0, bob: -0.08, fwd: 0.1, b: { spine: [0, 0.05], chest: [0.05, 0.06], 'upper_arm.R': [-0.65, 0.3, -0.08], 'forearm.R': [-0.2], 'hand.R': [-0.1, 0], 'upper_arm.L': [-0.45, 0.18, 0.1], 'forearm.L': [-0.35], 'thigh.L': [-0.28], 'shin.L': [0.26], 'thigh.R': [0.2], 'shin.R': [0.16], head: [0, -0.04] } },
+    { t: 0.760, ease: 'io', yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} },
+  ],
+];
+const _authSwing = { yaw: 0, pitch: 0, roll: 0, bob: 0, fwd: 0, b: {} };
+const _swingSampleP = { act: 1, actT: 0, combo: 0 };
+for (const bone of AUTH_SWING_BONES) _authSwing.b[bone] = new Array(AUTH_SWING_AXES[bone].length).fill(0);
+function sampleAuthSwing(track, t) {
+  const out = _authSwing, n = track.length;
+  let a = track[0], b = track[n - 1], k = 0;
+  if (t >= b.t) { a = b; }
+  else if (t > a.t) {
+    for (let i = 0; i < n - 1; i++) {
+      if (t <= track[i + 1].t) {
+        a = track[i]; b = track[i + 1]; k = (t - a.t) / (b.t - a.t);
+        const e = b.ease || 'io';
+        k = e === 'in' ? k * k : e === 'out' ? 1 - (1 - k) * (1 - k) : k * k * (3 - 2 * k);
+        break;
+      }
+    }
+  }
+  out.yaw = lerp(a.yaw, b.yaw, k); out.pitch = lerp(a.pitch, b.pitch, k); out.roll = lerp(a.roll, b.roll, k);
+  out.bob = lerp(a.bob, b.bob, k); out.fwd = lerp(a.fwd, b.fwd, k);
+  for (let bi = 0; bi < AUTH_SWING_BONES.length; bi++) {
+    const bone = AUTH_SWING_BONES[bi], av = a.b[bone], bv = b.b[bone], ov = out.b[bone];
+    for (let i = 0; i < ov.length; i++) ov[i] = lerp(av ? (av[i] || 0) : 0, bv ? (bv[i] || 0) : 0, k);
+  }
+  return out;
+}
 
 // ---------------------------------------------------------------- blade body builder
 function buildBladeBody(M, override = null) {
@@ -214,17 +279,14 @@ function makeBladeMaterials() {
 // ---------------------------------------------------------------- sword trail
 class SwordTrail {
   constructor(scene) {
-    this.max = 40;
+    this.max = 160;
     this.samples = [];
     this.verts = new Float32Array(this.max * 6 * 3);
-    const uv = new Float32Array(this.max * 6 * 2);
-    for (let i = 0; i < this.max; i++) {
-      const u = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
-      for (let k = 0; k < 6; k++) { uv[(i * 6 + k) * 2] = u[k][0]; uv[(i * 6 + k) * 2 + 1] = u[k][1]; }
-    }
+    this.uvs = new Float32Array(this.max * 6 * 2);
+    for (let i = 0; i < this.max; i++) for (let k = 0; k < 6; k++) this.uvs[(i * 6 + k) * 2] = (k === 1 || k === 2 || k === 4) ? 1 : 0;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.verts, 3).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('uv', new THREE.BufferAttribute(this.uvs, 2).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uColorA: { value: new THREE.Color(1.0, 0.5, 0.16) }, uColorB: { value: new THREE.Color(1.0, 0.9, 0.62) }, uStrength: { value: 1.0 }, uTime: { value: 0 } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -232,13 +294,13 @@ class SwordTrail {
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 void main(){
   float age = vUv.y; float across = vUv.x;
-  float edge = smoothstep(0.0, 0.2, across) * (1.0 - smoothstep(0.78, 1.0, across) * 0.72);
-  float fade = pow(1.0 - age, 1.35);
+  float edge = smoothstep(0.0, 0.55, across) * (1.0 - smoothstep(0.84, 1.0, across) * 0.8);
+  float fade = pow(1.0 - age, 1.7);
   float streaks = 0.72 + 0.28 * smoothstep(0.35, 0.8, sin((across * 11.0 + h(vec2(floor(age * 14.0), 2.0)) * 4.0 + uTime * 3.0)) * 0.5 + 0.5);
-  vec3 col = mix(uColorA, uColorB, smoothstep(0.15, 0.95, across) * (1.0 - age * 0.7));
+  vec3 col = mix(uColorA, uColorB, smoothstep(0.42, 0.98, across) * (1.0 - age * 0.75));
   float a = edge * fade * streaks * uStrength;
   if (a < 0.005) discard;
-  gl_FragColor = vec4(col * a * 1.7, a);
+  gl_FragColor = vec4(col * a * 1.25, a);
 }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
     });
@@ -249,7 +311,8 @@ void main(){
   push(base, tip, combo) { this.samples.push({ base: base.clone(), tip: tip.clone(), age: 0, combo }); if (this.samples.length > this.max) this.samples.shift(); }
   update(dt, combo, aspect = 0) {
     for (const s of this.samples) s.age += dt;
-    while (this.samples.length && this.samples[0].age > 0.24) this.samples.shift();
+    const lifeOf = (c) => c === 2 ? 0.30 : 0.21;
+    while (this.samples.length && this.samples[0].age > lifeOf(this.samples[0].combo)) this.samples.shift();
     const n = this.samples.length;
     if (n < 2) { this.geo.setDrawRange(0, 0); this.mesh.visible = false; return; }
     // newest first
@@ -257,19 +320,22 @@ void main(){
     let q = 0;
     for (let i = 0; i < n - 1; i++) {
       const a = arr[i], b = arr[i + 1];
-      const t0 = clamp(a.age / 0.24, 0, 1), t1 = clamp(b.age / 0.24, 0, 1);
+      const t0 = clamp(a.age / lifeOf(a.combo), 0, 1), t1 = clamp(b.age / lifeOf(b.combo), 0, 1);
       const v = [a.base.x, a.base.y, a.base.z, a.tip.x, a.tip.y, a.tip.z, b.tip.x, b.tip.y, b.tip.z, a.base.x, a.base.y, a.base.z, b.tip.x, b.tip.y, b.tip.z, b.base.x, b.base.y, b.base.z];
       for (let k = 0; k < 18; k++) this.verts[q * 18 + k] = v[k];
+      // true age along the ribbon (continuous fade instead of one feather per segment)
+      for (let k = 0; k < 6; k++) this.uvs[(q * 6 + k) * 2 + 1] = k === 2 || k === 4 || k === 5 ? t1 : t0;
       q++;
     }
     this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.uv.needsUpdate = true;
     this.geo.setDrawRange(0, q * 6);
     this.mesh.visible = true;
     const pal = aspect === 1 ? [0.32, 0.74, 1.0, 0.86, 0.98, 1.0] : aspect === 2 ? [0.46, 0.52, 1.15, 0.88, 0.92, 1.05] : [1.0, 0.5, 0.18, 1.0, 0.92, 0.7];
-    const gain = combo === 2 ? 1.22 : combo === 1 ? 1.06 : 1.0;
+    const gain = combo === 2 ? 1.3 : combo === 1 ? 1.08 : 1.0;
     this.mat.uniforms.uColorA.value.setRGB(pal[0] * gain, pal[1] * gain, pal[2] * gain);
     this.mat.uniforms.uColorB.value.setRGB(Math.min(1.35, pal[3] * gain), Math.min(1.35, pal[4] * gain), Math.min(1.35, pal[5] * gain));
-    this.mat.uniforms.uStrength.value = combo === 2 ? 1.25 : combo === 1 ? 1.05 : 1.0;
+    this.mat.uniforms.uStrength.value = combo === 2 ? 1.35 : combo === 1 ? 1.02 : 0.92;
   }
 }
 
@@ -373,6 +439,7 @@ export class PlayerRig {
     this.yaw = yawOf(0.6, -0.8); this.body.root.rotation.y = this.yaw;
     this.runPhase = 0; this.speed = 0; this.lastX = 0; this.lastZ = 0; this.moving = 0;
     this.castFollow = 0; this.castKind = 0; this.attackSmear = 0;
+    this._prevAct = 0; this._prevActT = 0;
     this.dashGhostT = 0;
     // ghosts
     this.ghosts = [];
@@ -417,7 +484,7 @@ export class PlayerRig {
       if (mats.Gold) mats.Gold.envMapIntensity = 1.32;
       if (mats.Gold_Antique) mats.Gold_Antique.envMapIntensity = 1.28;
       if (mats.Blade_Steel) { mats.Blade_Steel.metalness = 0.8; mats.Blade_Steel.roughness = 0.27; mats.Blade_Steel.envMapIntensity = 1.35; }
-      const root = new THREE.Group(); root.name = 'HeroAuthored'; root.add(model); this.scene.add(root);
+      const root = new THREE.Group(); root.name = 'HeroAuthored'; root.rotation.order = 'YXZ'; root.add(model); this.scene.add(root);
       const rawBones = {}; model.traverse((o) => { if (o.isBone) rawBones[o.name] = o; });
       const bones = {}; const baseQuat = {};
       for (const k in rawBones) {
@@ -430,7 +497,7 @@ export class PlayerRig {
       const hand = bones['hand.R'];
       const inv = new THREE.Matrix4().copy(hand.matrixWorld).invert();
       const gripW = new THREE.Vector3(-0.445, 1.335, 0.365);
-      const tipW = new THREE.Vector3(-0.782, 2.565, 0.598);
+      const tipW = new THREE.Vector3(-0.824, 2.720, 0.628);
       const baseLocal = gripW.clone().applyMatrix4(inv);
       const tipLocal = tipW.clone().applyMatrix4(inv);
       root.scale.setScalar(1.28);
@@ -499,27 +566,18 @@ export class PlayerRig {
       add('shin.L', 'x', Math.max(0, s) * 0.7 * mv); add('shin.R', 'x', Math.max(0, -s) * 0.7 * mv);
       add('upper_arm.L', 'x', s * 0.30 * mv); add('forearm.L', 'x', -0.15 * mv);
     }
+    let swingYaw = 0, swingFwd = 0;
     if (p.act === 1) {
       const c = clamp(p.combo | 0, 0, 2);
-      const [ct, dur] = SWING_TIMING[c];
-      const u = clamp(p.actT / dur, 0, 1);
-      const strikeT = clamp(ct / dur, 0.2, 0.68);
-      const wu = smooth(clamp(u / strikeT, 0, 1));
-      const sp = smooth(clamp((u - strikeT) / 0.20, 0, 1));
-      const rc = smooth(clamp((u - 0.66) / 0.34, 0, 1));
-      const sp2 = sp * (1 - rc);
-      const wind = wu * (1 - sp2);
-      const twist = 0.40 * wind - 0.60 * sp2;
-      add('spine', 'y', twist * 0.45); add('chest', 'y', twist);
-      add('spine', 'x', 0.13 * sp2 - 0.06 * wind);
-      rootLean += 0.09 * sp2;
-      add('upper_arm.R', 'x', -0.35 * wind + 0.60 * sp2);
-      add('upper_arm.R', 'y', 0.24 * wind - 0.42 * sp2);
-      add('forearm.R', 'x', 0.22 * wind - 0.40 * sp2);
-      add('upper_arm.L', 'x', 0.20 * wind - 0.34 * sp2); add('forearm.L', 'x', -0.24 * sp2);
-      add('thigh.L', 'x', -0.26 * sp2); add('shin.L', 'x', 0.32 * sp2);
-      add('thigh.R', 'x', 0.20 * sp2); add('shin.R', 'x', 0.16 * sp2);
-      c1 += -0.06 * wind + 0.16 * sp2; c2 += -0.10 * wind + 0.22 * sp2; c3 += -0.10 * wind + 0.26 * sp2;
+      const sw = sampleAuthSwing(SWING_AUTH[c], p.actT);
+      for (let bi = 0; bi < AUTH_SWING_BONES.length; bi++) {
+        const bone = AUTH_SWING_BONES[bi], axes = AUTH_SWING_AXES[bone], vals = sw.b[bone];
+        for (let i = 0; i < axes.length; i++) add(bone, axes[i], vals[i]);
+      }
+      rootLean += sw.pitch; rootRoll += sw.roll; bob += sw.bob;
+      swingYaw = sw.yaw; swingFwd = sw.fwd;
+      // cape lifts and streams back with the lunge
+      c1 += -swingFwd * 1.3; c2 += -swingFwd * 1.8; c3 += -swingFwd * 2.4;
     } else if (p.act === 2) {
       const k = smooth(clamp(p.actT / 0.12, 0, 1));
       const e = k * 0.9;
@@ -539,8 +597,9 @@ export class PlayerRig {
       add('upper_arm.R', 'x', -0.18 * e); add('forearm.R', 'x', -0.12 * e);
     }
     add('cape_1', 'x', c1); add('cape_2', 'x', c2); add('cape_3', 'x', c3);
-    root.position.set(old.position.x, bob, old.position.z);
-    root.rotation.set(rootLean, old.rotation.y, rootRoll);
+    const faceYaw = old.rotation.y;
+    root.position.set(old.position.x + Math.sin(faceYaw) * swingFwd, bob, old.position.z + Math.cos(faceYaw) * swingFwd);
+    root.rotation.set(rootLean, faceYaw + swingYaw, rootRoll);
     root.updateMatrixWorld(true);
     this._trailBase.copy(A.baseLocal).applyMatrix4(B['hand.R'].matrixWorld);
     this._trailTip.copy(A.tipLocal).applyMatrix4(B['hand.R'].matrixWorld);
@@ -561,7 +620,7 @@ export class PlayerRig {
   }
   reset(x = 0, z = 0) {
     this.body.root.position.set(x, 0, z); this.lastX = x; this.lastZ = z; this.yaw = this.body.root.rotation.y;
-    this.cape.reset(); this.trail.clear(); this.castFollow = 0;
+    this.cape.reset(); this.trail.clear(); this.castFollow = 0; this._prevAct = 0; this._prevActT = 0;
     for (const g of this.ghosts) { g.life = 0; g.body.root.visible = false; }
     if (this.authored) for (const g of this.authored.pool) { g.life = 0; g.holder.visible = false; }
   }
@@ -681,11 +740,24 @@ export class PlayerRig {
     let trailCombo = 0;
     if (mode !== 'menu' && p.act === 1) {
       const c = clamp(p.combo | 0, 0, 2);
-      const [ct, dur] = SWING_TIMING[c];
+      const [w0, w1] = TRAIL_WINDOW[c];
       trailCombo = c;
-      if (p.actT > ct - 0.065 && p.actT < Math.min(dur, ct + 0.19)) {
-        if (this.authored) this.trail.push(this._trailBase, this._trailTip, c);
-        else {
+      const tNow = p.actT;
+      if (tNow > w0 && tNow < w1) {
+        if (this.authored) {
+          // densify the blade sweep so the ribbon stays a smooth crescent at 60 fps
+          const from = this._prevAct === 1 ? Math.max(w0, Math.min(this._prevActT, tNow)) : Math.max(w0, tNow - 1 / 60);
+          const nSub = 4;
+          _swingSampleP.combo = c;
+          for (let i = 0; i < nSub; i++) {
+            _swingSampleP.actT = from + (tNow - from) * (i / nSub);
+            this._updateAuthored(0, time, _swingSampleP, mode, snap);
+            this.trail.push(this._trailBase, this._trailTip, c);
+          }
+          _swingSampleP.actT = tNow;
+          this._updateAuthored(0, time, _swingSampleP, mode, snap);
+          this.trail.push(this._trailBase, this._trailTip, c);
+        } else {
           root.updateMatrixWorld(true);
           const base = b.swordBase.getWorldPosition(new THREE.Vector3());
           const tip = b.swordTip.getWorldPosition(new THREE.Vector3());
@@ -693,6 +765,7 @@ export class PlayerRig {
         }
       }
     }
+    this._prevAct = p.act; this._prevActT = p.actT;
     this.trail.update(dt, trailCombo, this.aspect);
     // dash ghosts
     if (this.authored) {

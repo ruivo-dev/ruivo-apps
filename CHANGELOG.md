@@ -3,6 +3,15 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## Emberwake 0.4.0 — Heavy Blades (2026-12-28)
+
+- **Key-posed heavy sword combo**: the hero's three basic attacks are rebuilt as authored anticipation → snap → follow-through swings driven by the Blood swing clock. Sever (diagonal cross-body cut), Rising backhand (low-to-high return cut) and Ruinous cleave (arching overhead slam) move the whole body: root yaw/pitch/roll/lunge, torso twist, both arms, hand blade angle, planted legs and cape drag.
+- **Heavier third hit**: `attack_contact/dur/lunge` for the cleave go 0.19/0.62/1.5 → 0.25/0.76/1.95 so the overhead wind-up reads before the slam lands; core tests stay 25/25.
+- **Sword trail & contact FX**: the trail ribbon is sub-sampled 5× per frame and aged continuously into a smooth crescent (brighter and longer for the cleave); contact spawns edge sparks on fast cuts and a floor-slam pulse (dust ring, shock-pulse + scorch decal, embers, light flash, camera/FOV kick) for the cleave.
+- **Hero model**: the sword is rebuilt as a heavier cleaver — broader blade with glowing fuller, thicker spine, larger swept guard wings, bigger pommel gem and blade collar — and the cape gains a gold-bezelled ember sigil and studs so the hero reads from the gameplay camera behind him.
+- **Fixes**: the authored root now uses `YXZ` rotation so yaw/pitch/roll compose correctly; trail UVs carry true sample age instead of per-segment feathering.
+- QA 46/46; 60 fps in all five Metal GPU test scenes at 1920×1200.
+
 ## Emberwake 0.3.0 — Author 3D Pass (2026-12-28)
 
 - **Blender-authored cast**: hero, three bosses and five enemy kinds rebuilt as rigged, skinned GLBs (14–36k tris each) with procedural bone animation, per-instance state tinting, aspect recolours, ice bursts and trail, keeping the procedural rigs as fallback.

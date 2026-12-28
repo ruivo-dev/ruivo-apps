@@ -139,7 +139,7 @@ def weights_for(n, co):
         wh = smoothstep(1.50, 1.66, z)
         return [('head', wh), ('chest', 1.0 - wh)]
     # cape
-    if n == 'Cape':
+    if n == 'Cape' or n.startswith('Cape'):
         t1 = smoothstep(1.46, 1.33, z)
         t2 = smoothstep(1.10, 0.94, z)
         t3 = smoothstep(0.76, 0.60, z)
