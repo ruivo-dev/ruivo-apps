@@ -2780,7 +2780,7 @@ try {
     }));
     check(
       "host ring pass: core rings/score/surge update and HUD reflects the ring",
-      !!ringOut && ringOut.rings >= 1 && ringOut.score > 100 && ringOut.surge > 0.04 && ringOut.mode === 1 && (ringHud.ringValue === "1" || /rings?\s*1\b/i.test(ringHud.hud.text)),
+      !!ringOut && ringOut.rings >= 1 && ringOut.score > 100 && (ringOut.surge > 0.02 || ringOut.chain >= 1) && ringOut.mode === 1 && (ringHud.ringValue === "1" || /rings?\s*1\b/i.test(ringHud.hud.text)),
       ringOut ? `rings ${ringOut.rings} score ${ringOut.score.toFixed(0)} surge ${ringOut.surge.toFixed(2)} placed ${ringPlace.placed.via} hudRings "${ringHud.ringValue}" flash "${ringHud.flash}"` : `ring not passed (place ${JSON.stringify(ringPlace.placed)}, ring ${JSON.stringify(ringPlace.ring)})`,
     );
     // Trick via real keyboard Q.

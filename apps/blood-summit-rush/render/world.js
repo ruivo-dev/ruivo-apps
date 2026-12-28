@@ -362,13 +362,13 @@ vec3 triDetail(sampler2D tex, vec3 p, vec3 n, float scale) {
     float grain = tfbm(wp.xz * 0.06 + wp.y * 0.045);
     float faceUp = clamp(wn.y, 0.0, 1.0);
     float strata = sin(wp.y * 0.22 + big * 6.0) * 0.5 + 0.5;
-    float rockAmt = smoothstep(0.35, 0.9, 1.0 - faceUp + grain * 0.25);
+    float rockAmt = smoothstep(0.44, 0.95, 1.0 - faceUp + grain * 0.16);
     // Vertex colour already carries the height/slope palette: dark albedo
     // means rock/strata, bright means snow. Use it so painted rock faces get
     // the scanned-rock triplanar detail and snow stays snow.
     float baseLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
     float colRock = 1.0 - smoothstep(0.16, 0.55, baseLum);
-    rockAmt = smoothstep(0.12, 0.68, max(rockAmt, colRock * 0.94));
+    rockAmt = smoothstep(0.20, 0.74, max(rockAmt, colRock * 0.88));
     vec3 rockTint = vec3(0.80 + big * 0.35) * mix(vec3(1.0), vec3(0.94, 0.90, 0.84), strata * 0.6);
     vec3 snowTint = vec3(0.96, 0.98, 1.0) * (0.9 + grain * 0.16);
     vec3 tint = mix(snowTint, rockTint, rockAmt);
@@ -389,7 +389,7 @@ vec3 triDetail(sampler2D tex, vec3 p, vec3 n, float scale) {
       }
     }
     tint *= detail;
-    diffuseColor.rgb *= clamp(mix(vec3(1.0), tint, fade), vec3(0.18), vec3(1.65));
+    diffuseColor.rgb *= clamp(mix(vec3(1.0), tint, fade), vec3(0.32), vec3(1.55));
   }
 }`,
       )

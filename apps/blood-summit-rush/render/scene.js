@@ -497,6 +497,9 @@ export async function createBloodRenderer(canvas, bloodApi) {
     const boostT = Number(v.boostT) || 0;
     const recover = Number(v.recover) || 0;
     const prox = clamp(Number(v.prox) || 1, 1, 3);
+    const fovUser = clamp(Number(v.fov) || 0, -10, 10) * (reduce ? 0.5 : 1);
+    const distUser = clamp(Number.isFinite(Number(v.dist)) ? Number(v.dist) : 1, 0.75, 1.4);
+    const shakeUser = clamp(Number.isFinite(Number(v.shake)) ? Number(v.shake) : 1, 0, 1.5);
 
     if (mode === 0) {
       // Cinematic hero shot: close 3/4 rear view of the pilot drifting down
@@ -504,7 +507,7 @@ export async function createBloodRenderer(canvas, bloodApi) {
       const t = nowMs * 0.001;
       const orbit = Math.sin(t * 0.17) * (reduce ? 0.25 : 0.6);
       const bob = Math.sin(t * 0.23) * 1.0;
-      const dist = 13.6 + bob;
+      const dist = (13.6 + bob) * distUser;
       const height = 5.4 + Math.sin(t * 0.19) * 0.4;
       const side = 4.2 + orbit * 2.4;
       _camPos.set(x - fx * dist + rx * side + ux * height, y - fy * dist + ry * side + uy * height, z - fz * dist + rz * side + uz * height);
@@ -514,7 +517,7 @@ export async function createBloodRenderer(canvas, bloodApi) {
       camera.position.copy(_camPos);
       camera.up.set(0, 1, 0);
       camera.lookAt(_camTarget);
-      const fovTarget = 56 + Math.sin(t * 0.11) * 2;
+      const fovTarget = 56 + fovUser + Math.sin(t * 0.11) * 2;
       camera.fov += (fovTarget - camera.fov) * Math.min(1, dt * 2.2);
     } else {
       const crash = mode === 5;
@@ -523,9 +526,9 @@ export async function createBloodRenderer(canvas, bloodApi) {
       const cb = Math.cos(bank), sb = Math.sin(bank);
       _r2.set(rx * cb + ux * sb, ry * cb + uy * sb, rz * cb + uz * sb);
       _u2.set(ux * cb - rx * sb, uy * cb - ry * sb, uz * cb - rz * sb);
-      const dist = (8.9 + speedT * 3.0 + crashPull) * (reduce ? 1.08 : 1);
+      const dist = (8.9 + speedT * 3.0 + crashPull) * (reduce ? 1.08 : 1) * distUser;
       const height = 2.75 + speedT * 0.45 + (crash ? 2.4 : 0);
-      const shakeAmt = (speedT * 0.05 + (surgeT > 0 ? 0.16 : 0) + (boostT > 0 ? 0.08 : 0) + (prox - 1) * 0.035 + recover * 0.12 + (crash ? 0.35 : 0)) * calm;
+      const shakeAmt = (speedT * 0.05 + (surgeT > 0 ? 0.16 : 0) + (boostT > 0 ? 0.08 : 0) + (prox - 1) * 0.035 + recover * 0.12 + (crash ? 0.35 : 0)) * calm * shakeUser;
       const n1 = Math.sin(nowMs * 0.043) * shakeAmt;
       const n2 = Math.cos(nowMs * 0.037) * shakeAmt;
       _camPos.set(
@@ -542,7 +545,7 @@ export async function createBloodRenderer(canvas, bloodApi) {
       camera.position.copy(_camPos);
       camera.up.copy(_upTarget);
       camera.lookAt(_camTarget);
-      let fovDeg = 59 + speedT * 18 + (surgeT > 0 ? 5.5 : 0) + surge * 1.6 + (boostT > 0 ? 2.4 : 0) + (trickActive ? 2 : 0);
+      let fovDeg = 59 + fovUser + speedT * 18 + (surgeT > 0 ? 5.5 : 0) + surge * 1.6 + (boostT > 0 ? 2.4 : 0) + (trickActive ? 2 : 0);
       if (reduce) fovDeg = 57 + (fovDeg - 59) * 0.5;
       if (crash) fovDeg = 58;
       fovDeg = clamp(fovDeg + n2 * 0.6, 44, 103);
