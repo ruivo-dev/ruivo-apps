@@ -292,7 +292,7 @@ test "movement, dash i-frames, basic cast, form flip and Moonrise" {
     // Dash consumes a charge, and a hit during dash is a perfect dodge.
     let _ = test_step(mut w, IN_RIGHT, IN_DASH, 1.0, 0.0, 0.01, mut out)
     assert w.player.state == PS_DASH
-    assert w.player.dash_charges == 0
+    assert w.player.dash_charges == 1
     let bloom0 = w.player.bloom
     let r = hit_player(mut w, 1.0, w.player.x + 30.0, w.player.y, true, 0, 0)
     assert r == 3
@@ -342,6 +342,11 @@ test "enemy telegraphs stay locked and tokens gate windups" {
     assert w.enemies[0].y == gy
     let _ = update_enemies(mut w, 0.01)
     update_telegraphs(mut w, 0.01)
+    // Enemy telegraphs are owned by the wind-up timer: update_telegraphs must
+    // not age them (round 11). A second call leaves t untouched.
+    let tel_t0 = w.telegraphs[tel_i].t
+    update_telegraphs(mut w, 0.05)
+    assert w.telegraphs[tel_i].t == tel_t0
     assert w.telegraphs[tel_i].x == tx0
     assert w.telegraphs[tel_i].y == ty0
     assert w.telegraphs[tel_i].ax == tax0
@@ -778,11 +783,11 @@ test "attack economy, weapon identities and cleave repeat cadence" {
     let l3 = atk_def(AK_LIGHT3)
     assert l3.dmg == 28.0 && l3.poise == 3.0 && l3.dur == 0.42
     let hv = atk_def(AK_HEAVY)
-    assert hv.dmg == 68.0 && hv.poise == 3.0 && hv.dur == 0.52 && hv.act0 == 0.19 && hv.act1 == 0.30
+    assert hv.dmg == 40.0 && hv.poise == 3.0 && hv.dur == 0.52 && hv.act0 == 0.19 && hv.act1 == 0.30
     let cl = atk_def(AK_CLEAVE)
-    assert cl.dmg == 80.0 && cl.poise == 4.0 && cl.dur == 0.56 && cl.act0 == 0.16 && cl.act1 == 0.28
+    assert cl.dmg == 52.0 && cl.poise == 4.0 && cl.dur == 0.56 && cl.act0 == 0.16 && cl.act1 == 0.28
     let da = atk_def(AK_DASHATK)
-    assert da.dmg == 60.0 && da.poise == 3.0 && da.dur == 0.34
+    assert da.dmg == 34.0 && da.poise == 3.0 && da.dur == 0.34
     assert da.dmg < hv.dmg && hv.dmg < cl.dmg
     assert da.act0 == 0.050 && da.act1 == 0.150 && da.range == 102.0 && da.arc == 2.45
     // Boss poise damage multipliers.
@@ -875,13 +880,13 @@ test "attack economy, weapon identities and cleave repeat cadence" {
             let drop = hp_before - wcr.boss.hp
             if swings == 1 {
                 t_first = sim_t
-                if drop == 80.0 { drops_ok += 1 }
+                if drop == 52.0 { drops_ok += 1 }
             } else if swings == 2 {
                 t_second = sim_t
-                if drop == 64.0 { drops_ok += 1 }
+                if drop == 42.0 { drops_ok += 1 }
             } else if swings == 3 {
                 t_third = sim_t
-                if drop == 64.0 { drops_ok += 1 }
+                if drop == 42.0 { drops_ok += 1 }
             }
         }
     }
@@ -1075,7 +1080,7 @@ test "Moonfall flags, resume scaling, shop edge cases and lighter FX" {
 }
 
 test "telegraph geometry: yokai lanes, widow barrage, thief ring" {
-    // Ranged yokai telegraph lanes: len 210, half-width pr + 5 (12..13).
+    // Ranged yokai telegraph lanes: len 210, half-width pr + PLAYER_R (17..18).
     for kind: u32 in 0..7 {
         if kind == 1 || kind == 3 || kind == 6 {
             let w = World.new()
@@ -1094,7 +1099,7 @@ test "telegraph geometry: yokai lanes, widow barrage, thief ring" {
                 if t.active != 0 && t.owner == 0 && t.shape == TS_LINE && t.kind == 5 {
                     lanes += 1
                     assert t.a == 210.0
-                    assert t.b == pr + 5.0
+                    assert t.b == pr + 10.0
                     assert t.style == ST_TEAL
                 }
             }
@@ -1102,7 +1107,7 @@ test "telegraph geometry: yokai lanes, widow barrage, thief ring" {
             assert lanes == want_lanes
         }
     }
-    // Bell Widow BELL_BARRAGE lanes: 5 teal lanes len 220, half-width 10.
+    // Bell Widow BELL_BARRAGE lanes: 5 teal lanes len 220, half-width 8 + PLAYER_R = 18.
     let wb = World.new()
     wb.scene = SCENE_BOSS
     spawn_boss(mut wb, 0)
@@ -1117,11 +1122,11 @@ test "telegraph geometry: yokai lanes, widow barrage, thief ring" {
         let t = wb.telegraphs[i]
         if t.active != 0 && t.owner == 1 && t.shape == TS_LINE && t.kind == 5 {
             blanes += 1
-            assert t.a == 220.0 && t.b == 10.0 && t.style == ST_TEAL
+            assert t.a == 220.0 && t.b == 18.0 && t.style == ST_TEAL
         }
     }
     assert blanes == 5
-    // Mirror Thief MIRROR_RING: 8 teal rays start 54 px out, len 240, half-width 9.
+    // Mirror Thief MIRROR_RING: 8 teal rays start 54 px out, len 240, half-width 8 + PLAYER_R = 18.
     let wm = World.new()
     wm.scene = SCENE_BOSS
     spawn_boss(mut wm, 2)
@@ -1138,7 +1143,7 @@ test "telegraph geometry: yokai lanes, widow barrage, thief ring" {
             mrays += 1
             let d0 = dist(t.x, t.y, wm.boss.x, wm.boss.y)
             assert d0 >= 53.99 && d0 <= 54.01
-            assert t.a == 240.0 && t.b == 9.0 && t.style == ST_TEAL
+            assert t.a == 240.0 && t.b == 18.0 && t.style == ST_TEAL
             let ang = std.f32.atan2(t.ay, t.ax)
             let want = (mrays - 1).to_f32() * TAU / 8.0
             assert std.f32.abs(angle_diff(ang, want)) < 0.001
@@ -1194,6 +1199,9 @@ test "center gate reset keeps player outside rings and no auto-pick" {
 }
 
 test "shrine waves avoid koi and tengu" {
+    // Round 11 tables: 5/6/6 per chamber, shrine still free of koi(3)/tengu(6).
+    assert wave_len(0, 0) == 5 && wave_len(0, 1) == 6 && wave_len(0, 2) == 6
+    assert wave_len(1, 0) == 5 && wave_len(2, 2) == 6
     for wv: u32 in 0..3 {
         let len = wave_len(0, wv)
         for i: u64 in 0..len {
@@ -1203,18 +1211,17 @@ test "shrine waves avoid koi and tengu" {
     }
     assert entry_kind(wave_entry(0, 0, 0)) == 1
     assert entry_kind(wave_entry(0, 1, 0)) == 2 && is_elite_entry(wave_entry(0, 1, 0))
-    assert entry_kind(wave_entry(0, 1, 6)) == 5
-    assert entry_kind(wave_entry(0, 1, 7)) == 5 && is_elite_entry(wave_entry(0, 1, 7))
+    assert entry_kind(wave_entry(0, 1, 4)) == 5
+    assert entry_kind(wave_entry(0, 1, 5)) == 5 && is_elite_entry(wave_entry(0, 1, 5))
     assert entry_kind(wave_entry(0, 2, 0)) == 4
-    assert entry_kind(wave_entry(0, 2, 1)) == 1
-    assert entry_kind(wave_entry(0, 2, 2)) == 1
-    assert entry_kind(wave_entry(0, 2, 3)) == 2 && is_elite_entry(wave_entry(0, 2, 3))
-    assert entry_kind(wave_entry(0, 2, 6)) == 0
-    assert entry_kind(wave_entry(0, 2, 7)) == 0
-    assert entry_kind(wave_entry(0, 2, 8)) == 4 && is_elite_entry(wave_entry(0, 2, 8))
+    assert entry_kind(wave_entry(0, 2, 1)) == 2 && is_elite_entry(wave_entry(0, 2, 1))
+    assert entry_kind(wave_entry(0, 2, 2)) == 4 && is_elite_entry(wave_entry(0, 2, 2))
+    assert entry_kind(wave_entry(0, 2, 3)) == 5
+    assert entry_kind(wave_entry(0, 2, 4)) == 0
+    assert entry_kind(wave_entry(0, 2, 5)) == 1
     // Bamboo and sanctum keep koi/tengu variety.
     assert entry_kind(wave_entry(1, 0, 0)) == 3
-    assert entry_kind(wave_entry(1, 0, 6)) == 6
+    assert entry_kind(wave_entry(1, 0, 4)) == 6
     assert entry_kind(wave_entry(2, 0, 0)) == 3
     assert entry_kind(wave_entry(2, 1, 5)) == 6
 }
@@ -1517,5 +1524,207 @@ test "light chain cancels into heavy at active window (Hades II combo)" {
     assert w.player.atk_kind == AK_HEAVY
     // fired at act1 (~.155 s), well before L1's .28 s recovery ends
     assert i <= 19
+}
+
+test "enemy chase exports velocity and faces the player" {
+    let w = World.new()
+    w.scene = SCENE_ARENA
+    w.wave_delay = 9999.0
+    let out = [0.0f32; 3584]
+    w.player.x = 250.0
+    w.player.y = 292.0
+    spawn_enemy(mut w, 0, 420.0, 292.0, false)
+    let e = w.enemies[0]
+    e.cd = 100.0
+    w.enemies[0] = e
+    for _i in 0..45 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out) }
+    assert w.enemies[0].state == ES_CHASE
+    assert w.enemies[0].vx < -10.0
+    assert w.enemies[0].face == -1.0
+    assert out[OFF_ENEMIES + 4] < -10.0
+    assert out[OFF_ENEMIES + 20] == -1.0
+    assert std.f32.abs(out[OFF_ENEMIES + 13] + 1.0) < 0.05
+}
+
+test "flinch delays windup and telegraph together" {
+    let w = World.new()
+    w.scene = SCENE_ARENA
+    w.wave_delay = 9999.0
+    let out = [0.0f32; 3584]
+    spawn_enemy(mut w, 0, 380.0, 292.0, false)
+    let e = w.enemies[0]
+    e.state = ES_CHASE
+    e.cd = 100.0
+    w.enemies[0] = e
+    start_enemy_windup(mut w, 0)
+    assert w.enemies[0].state == ES_WINDUP
+    let tel_i: u64 = 999
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w.telegraphs[i].active != 0 && w.telegraphs[i].owner == 0 { tel_i = i; break }
+    }
+    assert tel_i < MAX_TELEGRAPHS
+    // Refreshing flinch every tick stretches the wind-up: after 0.6 s of
+    // wall time the enemy is still winding up and the tell is still showing,
+    // locked to the delayed state timer.
+    for _i in 0..60 {
+        let ee = w.enemies[0]
+        ee.hurt_t = 0.11
+        w.enemies[0] = ee
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+    }
+    assert w.enemies[0].state == ES_WINDUP
+    assert w.telegraphs[tel_i].active != 0
+    assert std.f32.abs(w.telegraphs[tel_i].t - w.enemies[0].state_t) < 0.02
+    // Stop hitting it: the strike lands and the tell clears with it.
+    let j: u64 = 0
+    while j < 200 && w.enemies[0].state == ES_WINDUP {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out)
+        j += 1
+    }
+    let left: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = w.telegraphs[i]
+        if t.active != 0 && t.owner == 0 && t.owner_idx == 0 { left += 1 }
+    }
+    assert left == 0
+}
+
+test "snapshot splits event bits across header 32 and 41" {
+    let w = World.new()
+    let out = [0.0f32; 3584]
+    w.events = EV_MOONRISE | EV_HIT_ENEMY | EV_KILL
+    write_snapshot(w, mut out)
+    assert out[32] == 3.0
+    assert out[41] == 64.0
+}
+
+test "telegraph equals hitbox for every yokai" {
+    // Sumi cone: telegraph 80.0 / 0.51 == strike hit test.
+    let w = World.new()
+    w.scene = SCENE_ARENA
+    w.wave_delay = 9999.0
+    spawn_enemy(mut w, 0, 420.0, 292.0, false)
+    let e = w.enemies[0]
+    e.state = ES_CHASE
+    e.cd = 100.0
+    w.enemies[0] = e
+    start_enemy_windup(mut w, 0)
+    let cones: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = w.telegraphs[i]
+        if t.active != 0 && t.owner == 0 && t.shape == TS_CONE {
+            cones += 1
+            assert t.a == 80.0
+            assert std.f32.abs(t.b - 0.51) < 0.001
+        }
+    }
+    assert cones == 1
+    // Nekomata pounce lane: half-width = r(12) + PLAYER_R + 8 = 30.
+    let w5 = World.new()
+    w5.scene = SCENE_ARENA
+    w5.wave_delay = 9999.0
+    spawn_enemy(mut w5, 5, 420.0, 292.0, false)
+    let e5 = w5.enemies[0]
+    e5.state = ES_CHASE
+    e5.cd = 100.0
+    w5.enemies[0] = e5
+    start_enemy_windup(mut w5, 0)
+    let lanes5: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = w5.telegraphs[i]
+        if t.active != 0 && t.owner == 0 && t.shape == TS_LINE {
+            lanes5 += 1
+            assert t.b == 30.0
+        }
+    }
+    assert lanes5 == 1
+    // Kasa charge lane: half-width = r(15) + PLAYER_R + 8 = 33.
+    let w2 = World.new()
+    w2.scene = SCENE_ARENA
+    w2.wave_delay = 9999.0
+    spawn_enemy(mut w2, 2, 420.0, 292.0, false)
+    let e2 = w2.enemies[0]
+    e2.state = ES_CHASE
+    e2.cd = 100.0
+    w2.enemies[0] = e2
+    start_enemy_windup(mut w2, 0)
+    let lanes2: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = w2.telegraphs[i]
+        if t.active != 0 && t.owner == 0 && t.shape == TS_LINE {
+            lanes2 += 1
+            assert t.b == 33.0
+        }
+    }
+    assert lanes2 == 1
+}
+
+test "last arena kill triggers clear beat and callout" {
+    // Non-last kill: no slow-mo beat.
+    let w = test_world_gates()
+    w.scene = SCENE_ARENA
+    w.wave = 0
+    spawn_enemy(mut w, 0, 380.0, 292.0, false)
+    spawn_enemy(mut w, 0, 420.0, 292.0, false)
+    let e = w.enemies[0]
+    e.hp = 1.0
+    w.enemies[0] = e
+    let _ = damage_enemy(mut w, 0, 9999.0, 3.0, 0.0, 1.0, 0.0, DF_HEAVY, 0.0)
+    assert w.slowmo == 0.0
+    // Last kill of the last wave: freeze + slow-mo + CLEAR callout.
+    let w2 = test_world_gates()
+    w2.scene = SCENE_ARENA
+    w2.wave = 2
+    spawn_enemy(mut w2, 0, 380.0, 292.0, false)
+    let e2 = w2.enemies[0]
+    e2.hp = 1.0
+    w2.enemies[0] = e2
+    let _ = damage_enemy(mut w2, 0, 9999.0, 3.0, 0.0, 1.0, 0.0, DF_HEAVY, 0.0)
+    assert w2.slowmo >= 0.3
+    assert w2.hitstop >= 0.08
+    let clears: u32 = 0
+    for i: u64 in 0..MAX_TEXTS {
+        let t = w2.texts[i]
+        if t.active != 0 && t.kind == TX_CALLOUT && t.value == TXT_CLEAR { clears += 1 }
+    }
+    assert clears == 1
+}
+
+test "ring spawn keeps wave off the player and spread" {
+    let w = World.new()
+    w.scene = SCENE_ARENA
+    w.wave_delay = 9999.0
+    w.player.x = 320.0
+    w.player.y = 230.0
+    spawn_wave(mut w, 0)
+    assert count_alive_enemies(w) == 5
+    for i: u64 in 0..MAX_ENEMIES {
+        let a = w.enemies[i]
+        if a.active != 0 {
+            let d = dist(a.x, a.y, w.player.x, w.player.y)
+            assert d >= 80.0 && d <= 175.0
+            for j: u64 in 0..MAX_ENEMIES {
+                let b = w.enemies[j]
+                if b.active != 0 && j > i {
+                    assert dist(a.x, a.y, b.x, b.y) >= 20.0
+                }
+            }
+        }
+    }
+}
+
+test "base dash has two charges" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    assert w.player.dash_max == 2 && w.player.dash_charges == 2
+    let _ = test_step(mut w, IN_RIGHT, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state == PS_DASH && w.player.dash_charges == 1
+    for _i in 0..16 { let _ = test_step(mut w, IN_RIGHT, 0, 1.0, 0.0, 0.01, mut out) }
+    let _ = test_step(mut w, IN_RIGHT, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state == PS_DASH && w.player.dash_charges == 0
+    for _i in 0..16 { let _ = test_step(mut w, IN_RIGHT, 0, 1.0, 0.0, 0.01, mut out) }
+    let _ = test_step(mut w, IN_RIGHT, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state != PS_DASH
+    let _ = out
 }
 

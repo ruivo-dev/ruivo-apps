@@ -81,7 +81,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     titleCursor: 0, titleItems: [],
     meta: loadMeta(), runSave: loadRun(),
     run: null, snap: null, prevFxT: new Float32Array(N_FX).fill(-1),
-    prevEnemyActive: new Uint8Array(N_ENEMIES), prevProjActive: new Uint8Array(N_PROJ),
+    prevEnemyActive: new Uint8Array(N_ENEMIES), prevProjActive: new Uint8Array(N_PROJ), prevEnemyState: new Int8Array(N_ENEMIES).fill(-1), lastTellSfxT: -9,
     dialogue: null, dojoPage: 0, pendingAfterDojo: null,
     draftCursor: 0, shopCursor: 0, eventCursor: 0,
     toast: null, confirm: null, endingInfo: null, deadInfo: null,
@@ -342,6 +342,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     host.prevFxT.fill(-1);
     host.prevEnemyActive.fill(0);
     host.prevProjActive.fill(0);
+    host.prevEnemyState.fill(-1);
   }
 
   function buildSaveFromSnap(snap) {
@@ -753,6 +754,21 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
   // Core events -> audio / VFX / host state
   // -------------------------------------------------------------------------
   function handleEvents(snap, dt) {
+    // Yokai tell/strike voices from state transitions (runs even on quiet ticks).
+    {
+      const seen = new Uint8Array(N_ENEMIES);
+      for (const e of snap.enemies || []) {
+        seen[e.idx] = 1;
+        const prev = host.prevEnemyState[e.idx], cur = e.state | 0;
+        if (cur === 2 && prev !== 2) {
+          if (host.time - host.lastTellSfxT > 0.06) { audio.sfx('etell_' + (e.kind | 0)); host.lastTellSfxT = host.time; }
+        } else if (cur === 3 && prev === 2) {
+          audio.sfx('eswing_' + (e.kind | 0));
+        }
+        host.prevEnemyState[e.idx] = cur;
+      }
+      for (let i = 0; i < N_ENEMIES; i++) if (!seen[i]) host.prevEnemyState[i] = -1;
+    }
     const ev = snap.header.events >>> 0;
     host.lastEvents = ev;
     if (!ev) return;
@@ -769,7 +785,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     if (ev & EV.PARRY) audio.sfx('parry');
     if (ev & EV.PERFECT_DODGE) audio.sfx('dodge');
     if (ev & EV.BOSS_BREAK) { audio.sfx('heavyhit'); audio.sfx('bell'); }
-    if (ev & EV.ENEMY_TELL) audio.sfx('warn');
+    // EV.ENEMY_TELL handled by per-kind state-diff voices above.
     if (ev & EV.BOSS_TELL) {
       const keys = [
         ['swing', 'toll', 'charge', 'toss', 'toll', 'swing'],

@@ -221,7 +221,9 @@ priv fn fx_flash(mut w: World, r: f32, g: f32, b: f32, amt: f32) {
 
 priv fn update_telegraphs(mut w: World, dt: f32) {
     for i: u64 in 0..MAX_TELEGRAPHS {
-        if w.telegraphs[i].active != 0 {
+        // Enemy telegraphs are owned by their enemy's wind-up timer (round 11);
+        // only boss telegraphs age autonomously here.
+        if w.telegraphs[i].active != 0 && w.telegraphs[i].owner != 0 {
             w.telegraphs[i].t += dt
             if w.telegraphs[i].t >= w.telegraphs[i].dur {
                 w.telegraphs[i].active = 0

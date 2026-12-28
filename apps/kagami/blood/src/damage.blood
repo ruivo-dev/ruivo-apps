@@ -78,6 +78,15 @@ priv fn kill_enemy(mut w: World, idx: u64, dirx: f32, diry: f32, heavy: bool) {
     w.hitstop = maxf(w.hitstop, if heavy { 0.06 } else { 0.04 })
     w.shake = maxf(w.shake, if heavy { 0.5 } else { 0.32 })
     w.zoom = maxf(w.zoom, if heavy { 0.16 } else { 0.10 })
+    // Round 11: last arena kill gets a clear beat (hitstop + slow-mo + callout).
+    if w.scene == SCENE_ARENA && w.wave + 1 >= w.wave_count && count_alive_enemies(w) == 0 {
+        w.hitstop = maxf(w.hitstop, 0.085)
+        w.slowmo = maxf(w.slowmo, 0.32)
+        w.zoom = maxf(w.zoom, 0.20)
+        w.shake = maxf(w.shake, 0.6)
+        spawn_text(mut w, TX_CALLOUT, w.player.x, w.player.y - 90.0, TXT_CLEAR, 2.0, 0.9)
+        fx_ring(mut w, FX_GOLD_RING, e.x, e.y, 74.0, 2.0, 0.34)
+    }
     spawn_fx(mut w, FX_DEATH_POP, e.x, e.y, 0.0, 0.0, 0.4, 42.0 + e.r, 0.0, e.kind.to_f32(), 0.0)
     fx_hit_spark(mut w, e.x, e.y - 20.0, 16.0, 6.0)
     fx_ring(mut w, FX_SHOCK_RING, e.x, e.y, 32.0, 4.0, 0.26)

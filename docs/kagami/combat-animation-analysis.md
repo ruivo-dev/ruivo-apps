@@ -147,7 +147,7 @@ endgame).
 | Movement feel | fast dash-to-dash | dash → sprint flow, bigger arena | dash → hold → sprint; 264 px/s walk / 348 px/s sprint / 930 px/s dash, accel 46 |
 | Camera | fixed-pitch follow, whole room fits | closer follow | zoom 1.055 + smoothed ±16/±9 px look-ahead follow |
 | Feedback | hitstop, white flash, slash arcs, accumulating numbers, directional hit FX | same + brighter magic, cast circles, gold lightning, Omega channel rings | real hitstop freeze + buffers, slow-mo perfect dodge, directional streaks, accumulating numbers, contracting cyan Magick ring while channeling Ω |
-| Enemy design | attack tokens, gleam wind-up, locked telegraphs, punish recovery | larger shapes, fewer but heavier enemies, adds in bosses | tokens 1–2 melee + 1 ranged, wind-up gleam + flinch delay, punish recovery, flanking, 8/9/10 waves |
+| Enemy design | attack tokens, gleam wind-up, locked telegraphs, punish recovery | larger shapes, fewer but heavier enemies, adds in bosses | tokens 1–2 melee + 1 ranged, wind-up gleam + flinch delay, punish recovery, flanking, 5/6/6 ring-spawned waves, telegraphs == hitboxes |
 
 Adaptations kept for KAGAMI's smaller run: Magick regenerates 4/s (Hades II is
 stingier) so a 3-wave chamber always has Omega plays; the Ω Special reuses the

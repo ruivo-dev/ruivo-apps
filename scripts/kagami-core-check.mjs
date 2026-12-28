@@ -163,6 +163,14 @@ let ending = false;
 for (let i = 0; i < 400; i++) { tick(0, 0, 0, 0); f = mem(); if (f[0] === 8) { ending = true; break; } }
 check('final boss reaches ending scene', ending, `scene=${f[0]}`);
 
+// Round 11: event bits split across header[32] (low 24 bits) + header[41]
+// (bits 24..31) so f32 precision can no longer drop low event bits.
+ex.k_begin_run(handle, 3, 0, 8, 8, 0, 1, 0);
+ex.k_debug(handle, 12, 0, 0); // fill bloom -> Moonrise (bit 30) on next ticks
+let sawHi = false, lowOk = true;
+for (let i = 0; i < 12; i++) { tick(0, 0, 0, 0); f = mem(); if (((f[41] | 0) & 64) !== 0) sawHi = true; if (f[32] > 0xffffff) lowOk = false; } // MOONRISE = bit 30; stage-start bit 28 may co-fire on tick 1
+check('event bits split header 32/41', sawHi && lowOk, `hi=${f[41]}`);
+
 const fails = results.filter((r) => !r.ok);
 console.log(`\n${results.length - fails.length}/${results.length} contract checks passed`);
 process.exitCode = fails.length ? 1 : 0;

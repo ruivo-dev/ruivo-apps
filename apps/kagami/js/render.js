@@ -562,6 +562,22 @@ function drawDialogue(ctx, host, time) {
   ctx.restore();
 }
 
+function drawBossSlain(ctx, b, snap, time) {
+  const st = b.stateT || 0;
+  const inU = easeOutCubic(clamp01(st / 0.12));
+  const inset = Math.round(56 * (1 - inU));
+  const aIn = clamp01((st - 0.05) / 0.13);
+  ctx.save();
+  ctx.fillStyle = 'rgba(4,6,14,0.85)';
+  ctx.fillRect(inset, 0, W - 2 * inset, 40);
+  ctx.fillRect(inset, H - 40, W - 2 * inset, 40);
+  ctx.globalAlpha = aIn;
+  drawDisplay(ctx, 'SLAIN', W / 2, H / 2 - 54, { scale: 3, color: '#ffe9a8', align: 'center', outline: '#070a14' });
+  const bname = (BOSSES[clamp(snap.header.region | 0, 0, 2)] || {}).name || '';
+  if (bname) drawText(ctx, bname, W / 2, H / 2 - 30, { size: 1, color: '#ffe9a8', align: 'center', outline: '#070a14' });
+  ctx.restore();
+}
+
 // ---------------------------------------------------------------------------
 // Run
 // ---------------------------------------------------------------------------
@@ -649,6 +665,9 @@ function drawRun(ctx, host, art, time, dt) {
     ctx.fillRect(0, 0, W, H);
   }
 
+  // Boss slain letterbox stamp (during the 1.0 s death animation).
+  if (!host.cleanShot && h.kind === 1 && b && b.present && (b.state | 0) === 6) drawBossSlain(ctx, b, snap, time);
+
   // run scenes
   if (h.runScene === RUN_SCENE.DRAFT) { drawDraft(ctx, host, snap, time); return; }
   if (h.runScene === RUN_SCENE.SHOP) { drawShop(ctx, host, snap, time); return; }
@@ -695,7 +714,7 @@ function atkMotion(kind, t, dur, ax, ay, face) {
   }
   // Hold the contact key pose, then settle back to guard in the last 55%.
   const r = clamp01((t - A.a1) / Math.max(0.001, (dur || A.dur) - A.a1));
-  const hold = 1 - easeOutCubic((r - 0.45) / 0.55);
+  const hold = 1 - easeOutCubic((r - 0.38) / 0.62);
   return {
     offX: ax * push * hold, offY: ay * push * 0.5 * hold,
     rot: 0.18 * face * hm * hold,
@@ -765,11 +784,18 @@ function enemyPose(e, time) {
   const st = e.state | 0;
   let clip = 'chase', t = time + e.idx * 0.37, dur = 0;
   let rot = 0, sx = 1, sy = 1, offX = 0, offY = 0, alpha = 1;
-  let dx = e.aimX, dy = e.aimY;
-  if (!dx && !dy) { dx = e.vx; dy = e.vy; }
-  if (!dx && !dy) { dx = e.face || 1; dy = 0.35; }
+  let dx, dy;
+  if (st === 1) {
+    // Chase drives direction from true velocity; fall back to stored facing.
+    dx = e.vx || 0; dy = e.vy || 0;
+    if (Math.hypot(dx, dy) <= 4) { dx = e.face || 1; dy = 0.35; }
+  } else {
+    dx = e.aimX; dy = e.aimY;
+    if (!dx && !dy) { dx = e.vx; dy = e.vy; }
+    if (!dx && !dy) { dx = e.face || 1; dy = 0.35; }
+  }
   const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-  const face = Math.abs(dx) > 0.05 ? Math.sign(dx) : (e.face || 1);
+  const face = st === 1 ? (e.face || 1) : (Math.abs(dx) > 0.05 ? Math.sign(dx) : (e.face || 1));
   let hitFlash = clamp((e.hitFlash || 0) * 6, 0, 1);
   if (st === 0) {
     clip = 'rise'; t = clamp(e.spawnT, 0, 0.42); dur = 0.42;
@@ -780,7 +806,8 @@ function enemyPose(e, time) {
     // Hades "gleaming white" anticipation tell), with a late tremble.
     clip = 'windup'; t = e.stateT; dur = Math.max(0.08, e.stateDur);
     const u = clamp01((e.stateT || 0) / Math.max(0.08, e.stateDur));
-    const e2 = easeOutCubic(u);
+    // Coil only ramps after the settle beat (matches the two-stage strip).
+    const e2 = easeOutCubic(clamp01((u - 0.32) / 0.68));
     offX = -dx * 3.2 * e2; offY = -dy * 2.0 * e2 + 0.8 * e2;
     rot = -0.14 * face * e2; sx = 1 + 0.07 * e2; sy = 1 - 0.07 * e2;
     if (u > 0.78) { offX += Math.sin(time * 52 + e.idx * 1.9) * 0.7; offY += Math.cos(time * 47 + e.idx) * 0.5; }
@@ -800,7 +827,7 @@ function enemyPose(e, time) {
     rot = Math.sin(time * 16 + e.idx * 2.1) * 0.09; sy = 0.95; sx = 1.03;
   } else if (st === 1) {
     const mv = Math.hypot(e.vx || 0, e.vy || 0);
-    if (mv > 4) { rot = 0.06 * (e.vx >= 0 ? 1 : -1) * Math.min(1, mv / 60); offY = -Math.abs(Math.sin(time * 9 + e.idx * 1.7)) * 1.1; }
+    if (mv > 4) { rot = 0.08 * (e.vx >= 0 ? 1 : -1) * Math.min(1, mv / 60); offY = -Math.abs(Math.sin(time * 9 + e.idx * 1.7)) * 1.4; }
   }
   // flinch pop on real damage (not the wind-up gleam tell)
   const rawHf = clamp((e.hitFlash || 0) * 6, 0, 1);
@@ -810,7 +837,7 @@ function enemyPose(e, time) {
     rot += (e.face || 1) * -0.05 * rawHf;
   }
   return {
-    clip, t, dur, dirX: dx, dirY: dy, elite: e.elite, face, hitFlash, flags: e.flags | 0, state: st, stateT: e.stateT, stateDur: e.stateDur,
+    clip, t, dur, dirX: st === 1 ? (e.face || 1) : dx, dirY: dy, elite: e.elite, face, hitFlash, flags: e.flags | 0, state: st, stateT: e.stateT, stateDur: e.stateDur,
     attackType: e.attackType | 0, moveId: e.attackType | 0, seed: e.idx, time, alpha, scale: 1,
     offX, offY, rot, sx, sy,
   };
@@ -829,7 +856,7 @@ function bossPose(b, h, time) {
     sy = 1 + 0.01 * Math.sin(time * 1.8);
   } else if (st === 1) {
     clip = 'tell'; t = b.stateT; dur = Math.max(0.1, b.stateDur);
-    const u = clamp01((b.stateT || 0) / Math.max(0.1, b.stateDur)), e2 = easeOutCubic(u);
+    const u = clamp01((b.stateT || 0) / Math.max(0.1, b.stateDur)), e2 = easeOutCubic(clamp01((u - 0.30) / 0.70));
     offX = -dx * 3.5 * e2; offY = -dy * 2.0 * e2; rot = -0.07 * face * e2; sx = 1 + 0.035 * e2; sy = 1 - 0.035 * e2;
     if (u > 0.78) { offX += Math.sin(time * 46 + b.x * 0.1) * 0.9; }
     const gleam = u > 0.35 ? clamp01((u - 0.35) / 0.55) : 0;
@@ -892,7 +919,7 @@ function drawPlayerActor(lctx, p, time) {
     const vx = p.vx || 0, vy = p.vy || 0, sp = Math.hypot(vx, vy) || 1;
     const dx = vx / sp, dy = vy / sp;
     drawActor(lctx, 'hina', p.x - dx * 11, p.y - dy * 11, {
-      clip: 'run', t: (p.runT || 0) * 1.85, dur: 0, dirX: dx, dirY: dy, face: p.face || 1, form: 0,
+      clip: 'run', t: (p.runT || 0) * 1.85, dur: 0, dirX: dx, dirY: dy, face: p.face || 1, form: p.form | 0,
       silhouette: col, alpha: 0.2, shadow: false,
     });
     lctx.save(); lctx.fillStyle = col; lctx.globalAlpha = 0.42;
@@ -928,7 +955,7 @@ function drawPlayerActor(lctx, p, time) {
     const dx = p.dashDirX || 1, dy = p.dashDirY || 0;
     for (let i = 3; i >= 1; i--) {
       drawActor(lctx, 'hina', p.x - dx * i * 13, p.y - dy * i * 13, {
-        clip: 'dash', t: 0.06, dur: 0.15, dirX: dx, dirY: dy, face: p.face || 1, form: 0,
+        clip: 'dash', t: 0.06, dur: 0.15, dirX: dx, dirY: dy, face: p.face || 1, form: p.form | 0,
         silhouette: col, alpha: 0.36 - i * 0.085, shadow: false,
       });
     }
@@ -936,7 +963,7 @@ function drawPlayerActor(lctx, p, time) {
     const al = Math.hypot(p.aimX, p.aimY) || 1, dx = p.aimX / al, dy = p.aimY / al;
     for (let i = 2; i >= 1; i--) {
       drawActor(lctx, 'hina', p.x - dx * i * 10, p.y - dy * i * 10, {
-        clip: 'dash', t: 0.06, dur: 0.15, dirX: dx, dirY: dy, face: p.face || 1, form: 0,
+        clip: 'dash', t: 0.06, dur: 0.15, dirX: dx, dirY: dy, face: p.face || 1, form: p.form | 0,
         silhouette: col, alpha: 0.27 - i * 0.07, shadow: false,
       });
     }
@@ -1133,7 +1160,7 @@ function drawTexts(ctx, snap, time) {
     else if (t.kind === 2) { col = '#ffe08a'; big = true; txt = String(Math.round(t.value)) + '!'; }
     else if (t.kind === 3) {
       const w = TEXT_WORDS[Math.round(t.value)] || '';
-      txt = w; col = w === 'PARRY' ? '#ffe9a8' : w === 'BREAK' ? '#ffd45e' : w === 'DODGE!' ? '#7fe0b8' : w === 'COUNTER' ? '#c98bff' : UI.steel4; big = true;
+      txt = w; col = w === 'CLEAR' ? '#ffe9a8' : w === 'PARRY' ? '#ffe9a8' : w === 'BREAK' ? '#ffd45e' : w === 'DODGE!' ? '#7fe0b8' : w === 'COUNTER' ? '#c98bff' : UI.steel4; big = true;
     }
     else if (t.kind === 4) { txt = '+' + Math.round(t.value); col = '#8ff0c4'; big = true; }
     else if (t.kind === 5) { txt = TEXT_WORDS[Math.round(t.value)] || ''; col = '#ffe9a8'; big = true; }
@@ -1547,14 +1574,15 @@ function drawEvent(ctx, host, snap, time) {
 function drawDead(ctx, host, snap, time) {
   fadeRect(ctx, 0.7);
   const d = host.deadInfo || { pay: 0, total: host.meta.moon, depth: (snap.header.stage | 0) + 1 };
-  const pw = 380, ph = 168, px = (W - pw) / 2, py = 96;
+  const pw = 380, ph = 180, px = (W - pw) / 2, py = 90;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(8,12,26,0.96)', border: 'rgba(232,74,60,0.8)' });
   drawDisplay(ctx, 'THE MOON REMEMBERS YOU', W / 2, py + 16, { scale: 1, color: '#ff9a8a', align: 'center' });
   drawText(ctx, `DEPTH ${d.depth} OF 6`, W / 2, py + 38, { size: 1, color: UI.steel2, align: 'center' });
   drawText(ctx, `MOON BANKED  +${d.pay}`, W / 2, py + 56, { size: 2, color: UI.goldHi, align: 'center' });
   drawText(ctx, `MOON HELD  ${d.total}`, W / 2, py + 78, { size: 1, color: UI.paper, align: 'center' });
-  drawText(ctx, 'ENTER · RETURN TO THE MIRROR HALL', W / 2, py + 106, { size: 1, color: '#ffe9a8', align: 'center' });
-  drawText(ctx, 'ESC · TITLE', W / 2, py + 122, { size: 1, color: UI.steel2, align: 'center' });
+  drawText(ctx, `FOES ${snap.header.kills | 0} · TIME ${fmtTime(snap.header.runTime || 0)} · STAGE ${d.depth}/6`, W / 2, py + 92, { size: 1, color: UI.steel3, align: 'center' });
+  drawText(ctx, 'ENTER · RETURN TO THE MIRROR HALL', W / 2, py + 118, { size: 1, color: '#ffe9a8', align: 'center' });
+  drawText(ctx, 'ESC · TITLE', W / 2, py + 134, { size: 1, color: UI.steel2, align: 'center' });
 }
 
 // ---------------------------------------------------------------------------

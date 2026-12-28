@@ -156,6 +156,33 @@ try {
   ok('player HP 8 of 8', s.player.hp === 8 && s.player.maxHp === 8, `${s.player.hp}/${s.player.maxHp}`);
   shots.push(await shot('arena-spawn'));
 
+  // Round 11: enemies chase with true velocity + facing, per-kind tell/strike
+  // voices fire, and the Moonrise event bit (2^30) survives the header split.
+  const hunt = await page.evaluate(() => {
+    const g = window.__game;
+    let sawTell = false, sawSwing = false, moon = false;
+    g.debug.setBloom();
+    for (let i = 0; i < 260; i++) {
+      const s = window.__step(1);
+      const ls = (g.audio && g.audio.lastSfx) || '';
+      if (/^etell_[0-6]$/.test(ls)) sawTell = true;
+      if (/^eswing_[0-6]$/.test(ls)) sawSwing = true;
+      if ((s.events & 1073741824) !== 0) moon = true;
+      if (i % 30 === 29) g.debug.setHp(8);
+      if (sawTell && sawSwing && moon && i > 50) break;
+    }
+    const p = g.snap.player;
+    const e = (g.snap.enemies || []).find((x) => Math.hypot(x.vx, x.vy) > 5 && Math.abs(x.x - p.x) > 10 && Math.sign(x.face) === -Math.sign(x.x - p.x));
+    return { sawTell, sawSwing, moon, facing: Boolean(e), hp: p.hp };
+  });
+  ok('yokai enemies chase with true velocity and face the keeper', hunt.facing, JSON.stringify(hunt));
+  ok('yokai wind-up plays a per-kind tell voice', hunt.sawTell, JSON.stringify(hunt));
+  ok('yokai strike plays a per-kind swing voice', hunt.sawSwing, JSON.stringify(hunt));
+  ok('Moonrise event bit survives snapshot split (header 41)', hunt.moon, JSON.stringify(hunt));
+  shots.push(await shot('enemy-facing'));
+  await page.evaluate(() => window.__step(7));
+  shots.push(await shot('telegraph-matches'));
+
   // ---------------------------------------------------------------- movement
   const x0 = s.player.x;
   await page.evaluate(() => { window.__game.hold('right', true); window.__step(24); window.__game.hold('right', false); });
@@ -291,6 +318,20 @@ try {
   ok('all 15 active arts cast without error', allSkills.length === 0, `fails=${allSkills}`);
 
   // ---------------------------------------------------------------- clear arena → gates → draft → boss
+  // Round 11 last-kill beat: clear all three waves with real kills so the
+  // final kill fires hitstop + slow-mo + the CLEAR callout.
+  await page.evaluate(() => {
+    const g = window.__game;
+    g.debug.beginRun();
+    for (let wv = 0; wv < 3; wv++) {
+      for (let i = 0; i < 150; i++) { window.__step(1); if (g.snap.enemies.length > 0) break; }
+      g.debug.coreDebug(1, 0, 0);
+      for (let i = 0; i < 12; i++) window.__step(1);
+    }
+    for (let i = 0; i < 6; i++) window.__step(1);
+    g.debug.coreDebug(11, 320, 336);
+  });
+  shots.push(await shot('room-clear'));
   const gates = await page.evaluate(() => {
     const g = window.__game; g.debug.coreDebug(9, 0, 0);
     const s = window.__qa.clearRoom();
@@ -330,9 +371,21 @@ try {
   });
   ok('boss phase shifts at 50% HP', bossPhase.ok && bossPhase.boss.phase === 1, JSON.stringify(bossPhase.boss));
   shots.push(await shot('boss-widow-phase2'));
-  const bossClear = await page.evaluate(() => {
+  const bossSlain = await page.evaluate(() => {
     const g = window.__game;
     g.debug.coreDebug(3, 9999, 0);
+    let saw = false;
+    for (let i = 0; i < 120; i++) {
+      window.__step(1);
+      const b = g.snap.boss;
+      if (b && b.present && (b.state | 0) === 6 && (b.stateT || 0) > 0.35) { saw = true; break; }
+    }
+    return saw;
+  });
+  ok('boss death animation state reached (slain beat)', bossSlain);
+  await shot('boss-slain');
+  const bossClear = await page.evaluate(() => {
+    const g = window.__game;
     const r = window.__qa.until((s) => s.runScene === 3, 400);
     return r.s;
   });

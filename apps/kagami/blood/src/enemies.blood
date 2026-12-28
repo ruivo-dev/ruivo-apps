@@ -40,23 +40,50 @@ priv fn spawn_enemy(mut w: World, kind: u32, x: f32, y: f32, elite: bool) {
 
 priv fn spawn_wave(mut w: World, wave_idx: u32) {
     let len = wave_len(w.region_idx, wave_idx)
+    let px = w.player.x
+    let py = w.player.y
     for i: u64 in 0..len {
         let entry = wave_entry(w.region_idx, wave_idx, i)
         let kind = entry_kind(entry)
         let elite = is_elite_entry(entry)
         let r0 = enemy_base_r(kind) + (if elite { 2.0 } else { 0.0 })
-        let sx = 320.0
-        let sy = 220.0
-        for _try: u64 in 0..20 {
-            let cx = rng_range(mut w, 90.0, 550.0)
-            let cy = rng_range(mut w, 135.0, 310.0)
-            if dist(cx, cy, w.player.x, w.player.y) > 70.0 {
-                sx = cx
-                sy = cy
-                break
-            }
+        // Round 11: ring spawn — even angular spread with random rotation,
+        // 112-148 px out, pushed to >=84 px if a corner clamp pulled it in,
+        // then relaxed away from already-placed wave-mates.
+        let ang = rng_range(mut w, 0.0, TAU) + i.to_f32() * TAU / len.to_f32()
+        let rad = rng_range(mut w, 112.0, 148.0)
+        let sx = px + std.f32.cos(ang) * rad
+        let sy = py + std.f32.sin(ang) * rad
+        let ddx = sx - px
+        let ddy = sy - py
+        let dd = std.f32.sqrt(ddx * ddx + ddy * ddy)
+        if dd < 84.0 && dd > 0.01 {
+            sx = px + ddx / dd * 84.0
+            sy = py + ddy / dd * 84.0
         }
-        spawn_enemy(mut w, kind, clamp_floor_x(sx, r0), clamp_floor_y(sy, r0), elite)
+        sx = clamp_floor_x(sx, r0)
+        sy = clamp_floor_y(sy, r0)
+        for _pass: u64 in 0..2 {
+            for j: u64 in 0..MAX_ENEMIES {
+                let o = w.enemies[j]
+                if o.active != 0 && o.state == ES_RISE {
+                    let ox2 = sx - o.x
+                    let oy2 = sy - o.y
+                    let od = std.f32.sqrt(ox2 * ox2 + oy2 * oy2)
+                    if od < 34.0 {
+                        if od > 0.01 {
+                            sx += ox2 / od * (34.0 - od)
+                            sy += oy2 / od * (34.0 - od)
+                        } else {
+                            sx += 34.0
+                        }
+                    }
+                }
+            }
+            sx = clamp_floor_x(sx, r0)
+            sy = clamp_floor_y(sy, r0)
+        }
+        spawn_enemy(mut w, kind, sx, sy, elite)
     }
 }
 
@@ -75,7 +102,7 @@ priv fn enemy_token_ok(w: World, idx: u64) -> bool {
     // Hades attack windows: at most one melee attacker at a time early in a
     // room (duel-like), two only once the room is a crowded brawl; at most
     // one ranged attacker. Everything else circles and waits its turn.
-    let melee_lim: u32 = if count_alive_enemies(w) >= 5 { 2 } else { 1 }
+    let melee_lim: u32 = if count_alive_enemies(w) >= 6 { 2 } else { 1 }
     if me { n < melee_lim } else { n < 1 }
 }
 
@@ -112,7 +139,7 @@ priv fn start_enemy_windup(mut w: World, idx: u64) {
     let oi = idx.to_u32()
     let tell = -1
     if kind == 0 {
-        tell = spawn_telegraph(mut w, TS_CONE, e2.x, e2.y, ux, uy, 56.0, 0.34, ST_GOLD, windup, 1, 0, oi, 0.0)
+        tell = spawn_telegraph(mut w, TS_CONE, e2.x, e2.y, ux, uy, sumi_hit_range(), sumi_hit_half(), ST_GOLD, windup, 1, 0, oi, 0.0)
     } else if kind == 5 {
         let lunge = rng_range(mut w, 130.0, 150.0)
         let ex = clamp_floor_x(e2.x + ux * lunge, e2.r)
@@ -131,9 +158,9 @@ priv fn start_enemy_windup(mut w: World, idx: u64) {
         e3.aim_y = ly
         e3.face = if lx < 0.0 { -1.0 } else { 1.0 }
         w.enemies[idx] = e3
-        tell = spawn_telegraph(mut w, TS_LINE, e3.x, e3.y, lx, ly, ll, 12.0, ST_GOLD, windup, 1, 0, oi, 0.0)
+        tell = spawn_telegraph(mut w, TS_LINE, e3.x, e3.y, lx, ly, ll, e2.r + PLAYER_R + body_charge_pad(), ST_GOLD, windup, 1, 0, oi, 0.0)
     } else if kind == 2 {
-        let maxl = minf(156.0, d + 30.0)
+        let maxl = minf(168.0, d + 30.0)
         let ex0 = clamp_floor_x(e2.x + ux * maxl, e2.r)
         let ey0 = clamp_floor_y(e2.y + uy * maxl, e2.r)
         let ldx = ex0 - e2.x
@@ -150,7 +177,7 @@ priv fn start_enemy_windup(mut w: World, idx: u64) {
         e3.aim_y = ly
         e3.face = if lx < 0.0 { -1.0 } else { 1.0 }
         w.enemies[idx] = e3
-        tell = spawn_telegraph(mut w, TS_LINE, e3.x, e3.y, lx, ly, ll, 11.0, ST_GOLD, windup, 2, 0, oi, 0.0)
+        tell = spawn_telegraph(mut w, TS_LINE, e3.x, e3.y, lx, ly, ll, e2.r + PLAYER_R + body_charge_pad(), ST_GOLD, windup, 2, 0, oi, 0.0)
     } else if kind == 4 {
         let tx = clampf(p.x, FLOOR_X0 + 16.0, FLOOR_X1 - 16.0)
         let ty = clampf(p.y, FLOOR_Y0 + 8.0, FLOOR_Y1 - 8.0)
@@ -183,7 +210,7 @@ priv fn start_enemy_windup(mut w: World, idx: u64) {
             let ang = base_ang + off
             let cx = std.f32.cos(ang)
             let cy = std.f32.sin(ang)
-            let _ = spawn_telegraph(mut w, TS_LINE, e2.x, e2.y, cx, cy, 210.0, pr + 5.0, ST_TEAL, windup, 5, 0, oi, 0.0)
+            let _ = spawn_telegraph(mut w, TS_LINE, e2.x, e2.y, cx, cy, 210.0, pr + PLAYER_R, ST_TEAL, windup, 5, 0, oi, 0.0)
         }
     }
     w.enemies[idx].tell_idx = tell
@@ -202,7 +229,7 @@ priv fn enemy_strike_start(mut w: World, idx: u64) {
         let d = std.f32.sqrt(dx * dx + dy * dy)
         let base_ang = std.f32.atan2(e.aim_y, e.aim_x)
         let ang = if d > 0.001 { std.f32.atan2(dy, dx) } else { base_ang }
-        if d <= 70.0 + PLAYER_R && std.f32.abs(angle_diff(ang, base_ang)) <= 0.45 + 0.06 {
+        if d <= sumi_hit_range() && std.f32.abs(angle_diff(ang, base_ang)) <= sumi_hit_half() {
             let _ = hit_player(mut w, 1.0, e.x, e.y, true, 1, idx.to_u32())
         }
         fx_slash_arc(mut w, e.x, e.y, e.aim_x, e.aim_y, 70.0, 0.9, 1.0)
@@ -300,6 +327,8 @@ priv fn update_enemies(mut w: World, dt: f32) {
             let t = e4.state_t + dt
             e4.state_t = t
             e4.spawn_t = minf(0.42, t)
+            e4.vx = 0.0
+            e4.vy = 0.0
             if t >= e4.state_dur {
                 e4.state = ES_CHASE
                 e4.state_t = 0.0
@@ -314,6 +343,8 @@ priv fn update_enemies(mut w: World, dt: f32) {
             let t = e4.state_t + dt
             e4.state_t = t
             e4.stun_t = maxf(0.0, e4.state_dur - t)
+            e4.vx = 0.0
+            e4.vy = 0.0
             if t >= e4.state_dur {
                 e4.state = ES_CHASE
                 e4.state_t = 0.0
@@ -331,6 +362,15 @@ priv fn update_enemies(mut w: World, dt: f32) {
             let flinch = if e4.hurt_t > 0.0 { 0.40 } else { 1.0 }
             let t = e4.state_t + dt * flinch
             e4.state_t = t
+            e4.vx = 0.0
+            e4.vy = 0.0
+            // Telegraph fill follows the real (possibly flinch-delayed) wind-up.
+            for ti: u64 in 0..MAX_TELEGRAPHS {
+                let tg = w.telegraphs[ti]
+                if tg.active != 0 && tg.owner == 0 && tg.owner_idx == idx.to_u32() {
+                    w.telegraphs[ti].t = minf(t, tg.dur)
+                }
+            }
             if t >= e4.state_dur {
                 e4.state = ES_STRIKE
                 e4.state_t = 0.0
@@ -341,6 +381,7 @@ priv fn update_enemies(mut w: World, dt: f32) {
                     e4.start_y = e4.y
                 }
                 w.enemies[idx] = e4
+                clear_enemy_tells(mut w, idx.to_u32())
                 enemy_strike_start(mut w, idx)
             } else {
                 w.enemies[idx] = e4
@@ -351,6 +392,8 @@ priv fn update_enemies(mut w: World, dt: f32) {
         if e4.state == ES_STRIKE {
             let t = e4.state_t + dt
             e4.state_t = t
+            let ox = e4.x
+            let oy = e4.y
             w.enemies[idx] = e4
             let dur = maxf(0.01, e4.state_dur)
             if e4.kind == 2 || e4.kind == 5 {
@@ -392,9 +435,17 @@ priv fn update_enemies(mut w: World, dt: f32) {
                 e5.y = clamp_floor_y(e5.y + e5.lunge_y * l * dt * 0.8, e5.r)
                 w.enemies[idx] = e5
             }
+            let e7 = w.enemies[idx]
+            if dt > 0.0001 {
+                e7.vx = (e7.x - ox) / dt
+                e7.vy = (e7.y - oy) / dt
+                w.enemies[idx] = e7
+            }
             let e6 = w.enemies[idx]
             if e6.state == ES_STRIKE && e6.state_t >= e6.state_dur {
                 e6.state = ES_RECOVER
+                e6.vx = 0.0
+                e6.vy = 0.0
                 e6.state_t = 0.0
                 e6.state_dur = enemy_recover(e6.kind)
                 w.enemies[idx] = e6
@@ -405,6 +456,8 @@ priv fn update_enemies(mut w: World, dt: f32) {
         if e4.state == ES_RECOVER {
             let t = e4.state_t + dt
             e4.state_t = t
+            e4.vx = 0.0
+            e4.vy = 0.0
             if t >= e4.state_dur {
                 e4.state = ES_CHASE
                 e4.state_t = 0.0
@@ -417,6 +470,8 @@ priv fn update_enemies(mut w: World, dt: f32) {
 
         // ── CHASE ───────────────────────────────────────────────────────────
         let e5 = w.enemies[idx]
+        let ox = e5.x
+        let oy = e5.y
         let p = w.player
         if p.state == PS_DEAD { w.enemies[idx] = e5; continue }
         let dx = p.x - e5.x
@@ -424,6 +479,10 @@ priv fn update_enemies(mut w: World, dt: f32) {
         let d = maxf(0.001, std.f32.sqrt(dx * dx + dy * dy))
         let ux = dx / d
         let uy = dy / d
+        // Track the Keeper while chasing (wind-up locks its own aim later).
+        e5.aim_x = ux
+        e5.aim_y = uy
+        if ux < -0.01 { e5.face = -1.0 } else if ux > 0.01 { e5.face = 1.0 }
         let mvx = 0.0
         let mvy = 0.0
         let atype = enemy_attack_type(e5.kind)
@@ -487,8 +546,12 @@ priv fn update_enemies(mut w: World, dt: f32) {
         if e5.hurt_t > 0.0 { speed *= 0.12 }
         e5.x = clamp_floor_x(e5.x + (mvx * speed + sx * speed * 3.4) * dt, e5.r)
         e5.y = clamp_floor_y(e5.y + (mvy * speed * 0.72 + sy * speed * 3.0) * dt, e5.r)
-        if std.f32.abs(mvx) > 0.2 {
-            e5.face = if mvx < 0.0 { -1.0 } else { 1.0 }
+        if dt > 0.0001 {
+            e5.vx = (e5.x - ox) / dt
+            e5.vy = (e5.y - oy) / dt
+        } else {
+            e5.vx = 0.0
+            e5.vy = 0.0
         }
         w.enemies[idx] = e5
         // Decide attack (not while recoiling from a hit)

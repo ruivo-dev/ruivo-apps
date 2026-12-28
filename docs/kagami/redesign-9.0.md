@@ -482,9 +482,51 @@ frame-by-frame (`hades-trailer.mp4` 720p30, 152 s; `hades2-showcase.mp4`
   (dash → sprint segment added).
 
 
+## 2k. Round 11 — Trust & Tempo (from the agent-authored Hades prompt)
+
+Executed from `docs/kagami/hades-combat-prompt.md` (spawned-agent diagnosis +
+MASTER PROMPT). Verified-defect fixes, all with existing assets:
+
+- **Enemy motion truth (R11-1)**: chase now writes real `vx/vy` + player-tracking
+  aim/face; snapshot ENEMIES offsets 4/5 export velocity (not knockback);
+  non-chase states zero velocity, strike states report displacement.
+- **Telegraphs == hitboxes (R11-2)**: sumi cone 80 px/.51 rad from shared
+  helpers; kasa lane half-width 33, nekomata 30; ranged lanes pr+PLAYER_R;
+  boss telegraphs widened to their hit dims (barrage/mirror-ring 18, wing
+  waves 33, twin-cut 32.5, dash lanes 37–41, widow cone 106/.86). Drawn only —
+  no hit difficulty changes.
+- **Telegraph timing (R11-3)**: enemy telegraph `t` syncs to the owner's
+  wind-up (including 0.40× flinch slowdown) and clears on strike entry;
+  `update_telegraphs` ages boss telegraphs only.
+- **Event split (R11-4)**: header[32] low 24 bits + header[41] bits 24..31;
+  bridge recombines (Moonrise + low bits no longer drop each other).
+- **Combat economy (R11-5)**: Heavy 68→40, Cleave 80→52 (repeat 42), Dash-atk
+  60→34. Light chain (117 DPS) is the default; heavy/cleave are poise/burst
+  tools. No trash mob dies to one unboosted heavy.
+- **Yokai audio (R11-6)**: per-kind `etell_<kind>` / `eswing_<kind>` synth
+  voices from enemy state transitions (60 ms tell gap); generic warn retired
+  for yokai (vol .05, wave/stun only).
+- **Encounters (R11-7)**: waves 5/6/6 (17 kills/chamber), ring spawn
+  112–148 px with ≥34 px relaxation, melee token 2 only at ≥6 alive, wave
+  gaps .55/.55 s.
+- **Clear beats (R11-8)**: last arena kill → hitstop .085 + slow-mo .32 +
+  zoom .20 + gold ring + CLEAR callout (text id 11); boss death shows a
+  letterbox **SLAIN** stamp; death card adds FOES · TIME · STAGE row.
+- **Dash (R11-9)**: base **2 charges** (+1 Wind Step), from the start.
+- **Pose staging (R11-10)**: two-stage wind-ups (idle settle → coil), strike
+  sweeps over 62% (yokai) / 70% (bosses) then holds; Hina contact hold .38;
+  afterimages pass real form.
+- **Verification**: Blood **33/33** (7 new tests: chase velocity/facing, flinch
+  telegraph sync, event split, telegraph==hitbox, last-kill beat, ring spawn,
+  2-charge dash), core-check **30/30** (new event-split check), QA **78/78**
+  (new facing/tell/strike/moonrise/slain checks) with 0 errors/warnings.
+  Screenshots: `enemy-facing`, `telegraph-matches`, `room-clear`,
+  `boss-slain`, refreshed cleave/light/dead. Demo re-recorded (51.66 s).
+
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (49.5 s, 1280×720, H.264/AAC; music-only track
+`qa-shots/kagami-9.0-demo.mp4` (51.66 s, 1280×720, H.264/AAC; music-only track
 muxed from the in-game loops) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
 cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →

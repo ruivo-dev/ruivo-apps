@@ -65,6 +65,22 @@
       "ok": true
     },
     {
+      "name": "yokai enemies chase with true velocity and face the keeper",
+      "ok": true
+    },
+    {
+      "name": "yokai wind-up plays a per-kind tell voice",
+      "ok": true
+    },
+    {
+      "name": "yokai strike plays a per-kind swing voice",
+      "ok": true
+    },
+    {
+      "name": "Moonrise event bit survives snapshot split (header 41)",
+      "ok": true
+    },
+    {
       "name": "player moves right",
       "ok": true
     },
@@ -138,6 +154,10 @@
     },
     {
       "name": "boss phase shifts at 50% HP",
+      "ok": true
+    },
+    {
+      "name": "boss death animation state reached (slain beat)",
       "ok": true
     },
     {
@@ -298,9 +318,12 @@
   "shots": [
     "kagami-9.0-title.png",
     "kagami-9.0-arena-spawn.png",
+    "kagami-9.0-enemy-facing.png",
+    "kagami-9.0-telegraph-matches.png",
     "kagami-9.0-action-light.png",
     "kagami-9.0-action-cleave.png",
     "kagami-9.0-action-skill-nova.png",
+    "kagami-9.0-room-clear.png",
     "kagami-9.0-gates.png",
     "kagami-9.0-draft.png",
     "kagami-9.0-boss-widow-phase2.png",

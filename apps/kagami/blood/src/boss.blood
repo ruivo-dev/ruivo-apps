@@ -170,7 +170,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
             b2.lock_a = 96.0
             b2.lock_b = 1.6
             w.boss = b2
-            let _ = spawn_telegraph(mut w, TS_CONE, b2.x, b2.y, ux, uy, 96.0, 0.8, ST_GOLD, windup, 1, 1, owner_idx, 0.0)
+            let _ = spawn_telegraph(mut w, TS_CONE, b2.x, b2.y, ux, uy, 96.0 + PLAYER_R, 0.8 + 0.06, ST_GOLD, windup, 1, 1, owner_idx, 0.0)
         } else if mv == 1 {
             let b2 = w.boss
             spawn_ring_effect(mut w, b2.x, b2.y, 125.0, 0.8, 1.0, 0.0)
@@ -198,7 +198,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
             b3.dash_len = len
             b3.dash_hit = 0
             w.boss = b3
-            let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, len, 22.0, ST_GOLD, windup, 2, 1, owner_idx, 0.0)
+            let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, len, 23.0 + PLAYER_R + 8.0, ST_GOLD, windup, 2, 1, owner_idx, 0.0)
         } else if mv == 3 {
             let (ux, uy) = boss_aim_dir(w)
             let base = std.f32.atan2(uy, ux)
@@ -213,7 +213,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
                 let ang = base + (i.to_f32() - 2.0) * 0.25
                 let cx = std.f32.cos(ang)
                 let cy = std.f32.sin(ang)
-                let _ = spawn_telegraph(mut w, TS_LINE, b2.x, b2.y, cx, cy, 220.0, 10.0, ST_TEAL, windup, 5, 1, owner_idx, 0.0)
+                let _ = spawn_telegraph(mut w, TS_LINE, b2.x, b2.y, cx, cy, 220.0, 8.0 + PLAYER_R, ST_TEAL, windup, 5, 1, owner_idx, 0.0)
             }
         }
     } else if kind == 1 {
@@ -244,7 +244,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
             b3.dash_len = d
             b3.dash_hit = 0
             w.boss = b3
-            let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, d, 20.0, ST_GOLD, windup, 4, 1, owner_idx, 0.0)
+            let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, d, 23.0 + PLAYER_R + 8.0, ST_GOLD, windup, 4, 1, owner_idx, 0.0)
             let _ = spawn_telegraph(mut w, TS_CIRCLE, tx, ty, 0.0, 0.0, 46.0, 0.0, ST_GOLD, windup, 4, 1, owner_idx, 0.0)
         } else if mv == 1 || mv == 4 {
             let (ux, uy) = boss_aim_dir(w)
@@ -269,7 +269,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
                 }
                 let sx = b2.x + pxp * off
                 let sy = b2.y + pyp * off
-                let _ = spawn_telegraph(mut w, TS_LINE, sx, sy, ux, uy, 430.0, 23.0, ST_TEAL, windup + i.to_f32() * step, 7, 1, owner_idx, 0.0)
+                let _ = spawn_telegraph(mut w, TS_LINE, sx, sy, ux, uy, 430.0, 23.0 + PLAYER_R, ST_TEAL, windup + i.to_f32() * step, 7, 1, owner_idx, 0.0)
             }
         } else if mv == 2 {
             // 5 red circles: player position + 4 seeded around
@@ -304,7 +304,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
             b3.dash_len = len
             b3.dash_hit = 0
             w.boss = b3
-            let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, len, 32.0, ST_GOLD, windup, 9, 1, owner_idx, 0.0)
+            let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, len, 23.0 + PLAYER_R + 8.0, ST_GOLD, windup, 9, 1, owner_idx, 0.0)
         }
     } else {
         // Mirror Thief
@@ -345,7 +345,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
                 b3.dash_len = len
                 b3.dash_hit = 0
                 w.boss = b3
-                let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, len, 17.0, ST_GOLD, windup, 9, 1, owner_idx, 0.0)
+                let _ = spawn_telegraph(mut w, TS_LINE, b3.x, b3.y, ux, uy, len, 19.0 + PLAYER_R + 8.0, ST_GOLD, windup, 9, 1, owner_idx, 0.0)
             }
         } else if mv == 1 || (mv == 4 && (stage == 1 || stage == 3)) {
             let (ux, uy) = boss_aim_dir(w)
@@ -363,7 +363,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
                 let ang = base + off
                 let cx = std.f32.cos(ang)
                 let cy = std.f32.sin(ang)
-                let _ = spawn_telegraph(mut w, TS_LINE, b2.x, b2.y, cx, cy, 130.0, 22.5, ST_GOLD, windup, 10, 1, owner_idx, 0.0)
+                let _ = spawn_telegraph(mut w, TS_LINE, b2.x, b2.y, cx, cy, 130.0, 22.5 + PLAYER_R, ST_GOLD, windup, 10, 1, owner_idx, 0.0)
             }
         } else if mv == 2 {
             let b2 = w.boss
@@ -371,7 +371,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
                 let ang = i.to_f32() * TAU / 8.0
                 let cx = std.f32.cos(ang)
                 let cy = std.f32.sin(ang)
-                let _ = spawn_telegraph(mut w, TS_LINE, b2.x + cx * 54.0, b2.y + cy * 54.0, cx, cy, 240.0, 9.0, ST_TEAL, windup, 5, 1, owner_idx, 0.0)
+                let _ = spawn_telegraph(mut w, TS_LINE, b2.x + cx * 54.0, b2.y + cy * 54.0, cx, cy, 240.0, 8.0 + PLAYER_R, ST_TEAL, windup, 5, 1, owner_idx, 0.0)
             }
         } else if mv == 5 {
             let cx0 = clampf(p.x, FLOOR_X0 + 24.0, FLOOR_X1 - 24.0)

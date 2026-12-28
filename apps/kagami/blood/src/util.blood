@@ -101,7 +101,7 @@ priv fn moon_mul(w: World) -> f32 {
 }
 
 priv fn dash_max_of(w: World) -> u32 {
-    1 + (if skill_lv(w, SK_WIND_STEP) >= 1 { 1 } else { 0 })
+    2 + (if skill_lv(w, SK_WIND_STEP) >= 1 { 1 } else { 0 })
 }
 
 priv fn dash_recharge_of(w: World) -> f32 {
@@ -223,11 +223,11 @@ priv fn atk_def(kind: u32) -> AtkDef {
     } else if kind == AK_LIGHT3 {
         AtkDef { dur: 0.42, act0: 0.105, act1: 0.200, range: 86.0, arc: 2.15, dmg: 28.0, poise: 3.0, kb: 250.0, lunge: 28.0, ring: 0, light_chain: 1, heavy: 1, cleave: 0, dash_atk: 0 }
     } else if kind == AK_HEAVY {
-        AtkDef { dur: 0.52, act0: 0.190, act1: 0.300, range: 92.0, arc: 2.3, dmg: 68.0, poise: 3.0, kb: 310.0, lunge: 22.0, ring: 0, light_chain: 0, heavy: 1, cleave: 0, dash_atk: 0 }
+        AtkDef { dur: 0.52, act0: 0.190, act1: 0.300, range: 92.0, arc: 2.3, dmg: 40.0, poise: 3.0, kb: 310.0, lunge: 22.0, ring: 0, light_chain: 0, heavy: 1, cleave: 0, dash_atk: 0 }
     } else if kind == AK_CLEAVE {
-        AtkDef { dur: 0.56, act0: 0.160, act1: 0.280, range: 110.0, arc: 2.35, dmg: 80.0, poise: 4.0, kb: 210.0, lunge: 8.0, ring: 1, light_chain: 0, heavy: 1, cleave: 1, dash_atk: 0 }
+        AtkDef { dur: 0.56, act0: 0.160, act1: 0.280, range: 110.0, arc: 2.35, dmg: 52.0, poise: 4.0, kb: 210.0, lunge: 8.0, ring: 1, light_chain: 0, heavy: 1, cleave: 1, dash_atk: 0 }
     } else if kind == AK_DASHATK {
-        AtkDef { dur: 0.34, act0: 0.050, act1: 0.150, range: 102.0, arc: 2.45, dmg: 60.0, poise: 3.0, kb: 270.0, lunge: 34.0, ring: 0, light_chain: 0, heavy: 1, cleave: 0, dash_atk: 1 }
+        AtkDef { dur: 0.34, act0: 0.050, act1: 0.150, range: 102.0, arc: 2.45, dmg: 34.0, poise: 3.0, kb: 270.0, lunge: 34.0, ring: 0, light_chain: 0, heavy: 1, cleave: 0, dash_atk: 1 }
     } else {
         AtkDef { dur: 0.1, act0: 0.0, act1: 0.0, range: 0.0, arc: 0.0, dmg: 0.0, poise: 0.0, kb: 0.0, lunge: 0.0, ring: 0, light_chain: 0, heavy: 0, cleave: 0, dash_atk: 0 }
     }
@@ -277,6 +277,11 @@ priv fn enemy_base_poise(kind: u32) -> f32 {
     else if kind == 5 { 6.0 }
     else { 7.0 }
 }
+
+// Telegraph == hitbox single source of truth (round 11).
+priv fn sumi_hit_range() -> f32 { 70.0 + PLAYER_R }
+priv fn sumi_hit_half() -> f32 { 0.45 + 0.06 }
+priv fn body_charge_pad() -> f32 { 8.0 }
 
 priv fn enemy_attack_type(kind: u32) -> u32 {
     if kind == 1 || kind == 3 || kind == 6 { EA_PROJ }
@@ -425,47 +430,42 @@ priv fn nearest_target_index(w: World, px: f32, py: f32, max_range: f32, picked_
 
 // Region / wave enemy lists. Entry = kind | (0x100 if elite).
 priv fn wave_len(region_idx: u32, wave: u32) -> u64 {
-    if region_idx == 0 {
-        if wave == 0 { 8 } else if wave == 1 { 9 } else { 10 }
-    } else if region_idx == 1 {
-        if wave == 0 { 8 } else if wave == 1 { 9 } else { 10 }
-    } else {
-        if wave == 0 { 8 } else if wave == 1 { 7 } else { 10 }
-    }
+    // Round 11: 5/6/6 = 17 kills per chamber (was 25-27 mosh pit).
+    if wave == 0 { 5 } else { 6 }
 }
 
 priv fn wave_entry(region_idx: u32, wave: u32, i: u64) -> u32 {
     if region_idx == 0 {
         if wave == 0 {
-            let a: [u32; 8] = [1, 0, 0, 1, 1, 5, 0, 1]
+            let a: [u32; 5] = [1, 0, 0, 1, 5]
             a[i]
         } else if wave == 1 {
-            let a: [u32; 9] = [0x102, 1, 1, 0, 0, 0, 5, 0x105, 1]
+            let a: [u32; 6] = [0x102, 1, 0, 0, 5, 0x105]
             a[i]
         } else {
-            let a: [u32; 10] = [4, 1, 1, 0x102, 5, 5, 0, 0, 0x104, 1]
+            let a: [u32; 6] = [4, 0x102, 0x104, 5, 0, 1]
             a[i]
         }
     } else if region_idx == 1 {
         if wave == 0 {
-            let a: [u32; 8] = [3, 3, 2, 2, 0, 0, 6, 3]
+            let a: [u32; 5] = [3, 3, 2, 0, 6]
             a[i]
         } else if wave == 1 {
-            let a: [u32; 9] = [0, 0, 0, 3, 0x101, 4, 5, 2, 3]
+            let a: [u32; 6] = [0, 0, 0, 3, 0x101, 4]
             a[i]
         } else {
-            let a: [u32; 10] = [0x104, 6, 6, 3, 3, 5, 5, 2, 0x101, 0]
+            let a: [u32; 6] = [0x104, 6, 3, 3, 5, 2]
             a[i]
         }
     } else {
         if wave == 0 {
-            let a: [u32; 8] = [3, 0x103, 2, 4, 0, 0, 5, 3]
+            let a: [u32; 5] = [3, 0x103, 2, 4, 0]
             a[i]
         } else if wave == 1 {
-            let a: [u32; 7] = [0x104, 1, 1, 2, 3, 6, 4]
+            let a: [u32; 6] = [0x104, 1, 1, 2, 3, 6]
             a[i]
         } else {
-            let a: [u32; 10] = [4, 0x104, 0x103, 3, 3, 5, 5, 6, 0x106, 3]
+            let a: [u32; 6] = [4, 0x104, 3, 3, 5, 6]
             a[i]
         }
     }

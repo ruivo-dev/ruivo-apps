@@ -247,7 +247,7 @@ function pick(kind, pose) {
           return { sh: IMGS.miko_attack, f: 3 };
         }
         const strikeF = (clip === 'light1' || clip === 'cleave') ? 1 : 2;
-        if (t <= a1 + (d - a1) * 0.62) return { sh: IMGS.miko_attack, f: strikeF };
+        if (t <= a1 + (d - a1) * 0.38) return { sh: IMGS.miko_attack, f: strikeF };
         return { sh: IMGS.miko_attack, f: 3 };
       }
       case 'dash':
@@ -282,12 +282,19 @@ function pick(kind, pose) {
         return { sh: mv, f: loopFrame(mv, t || time) };
       }
       case 'windup': {
+        // Two-stage tell: idle settle/breath, then coil pose (attack f0).
+        const sd = Math.max(0.01, pose.stateDur || dur || 0.4);
+        const u = clamp01((pose.stateT || 0) / sd);
+        if (u < 0.32) { const id = shOf(set, 'idle'); return { sh: id, f: loopFrame(id, (pose.time || 0) * 0.53) }; }
         const at = shOf(set, 'attack');
         return { sh: at, f: 0 };
       }
       case 'strike': {
         const at = shOf(set, 'attack');
-        return { sh: at, f: progressFrame(at, t, dur || 0.22, 1) };
+        const sd = Math.max(0.01, pose.stateDur || dur || 0.22);
+        const u = clamp01((pose.stateT || 0) / sd);
+        const dd = dur || sd;
+        return { sh: at, f: u < 0.62 ? progressFrame(at, (u / 0.62) * dd, dd, 1) : at.frames - 1 };
       }
       case 'recover': {
         const at = shOf(set, 'attack');
@@ -316,10 +323,18 @@ function pick(kind, pose) {
   const mvMap = BOSS_MOVES[kind] || {};
   const atk = shOf(set, mvMap[pose.moveId | 0] || 'attack_a');
   switch (clip) {
-    case 'tell':
+    case 'tell': {
+      const sd = Math.max(0.01, pose.stateDur || dur || 0.5);
+      const u = clamp01((pose.stateT || 0) / sd);
+      if (u < 0.30) { const id = shOf(set, 'idle'); return { sh: id, f: loopFrame(id, (pose.time || 0) * 0.53) }; }
       return { sh: atk, f: 0 };
-    case 'strike':
-      return { sh: atk, f: progressFrame(atk, t, dur || 0.28, 1) };
+    }
+    case 'strike': {
+      const sd = Math.max(0.01, pose.stateDur || dur || 0.28);
+      const u = clamp01((pose.stateT || 0) / sd);
+      const dd = dur || sd;
+      return { sh: atk, f: u < 0.70 ? progressFrame(atk, (u / 0.70) * dd, dd, 1) : atk.frames - 1 };
+    }
     case 'recover':
       return { sh: atk, f: atk.frames - 1 };
     case 'phaseShift': {

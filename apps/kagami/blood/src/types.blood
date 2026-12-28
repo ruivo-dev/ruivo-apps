@@ -243,6 +243,7 @@ pub const TXT_MOONRISE: f32 = 7.0
 pub const TXT_SHIELD_UP: f32 = 8.0
 pub const TXT_AUTHORITY: f32 = 9.0
 pub const TXT_IMMUNE: f32 = 10.0
+pub const TXT_CLEAR: f32 = 11.0
 
 // Player damage flags
 pub const DF_LIGHT: u32 = 1
@@ -729,7 +730,7 @@ priv fn empty_player() -> Player {
         state: PS_IDLE, state_t: 0.0, state_dur: 0.0,
         atk_kind: AK_NONE, atk_t: 0.0, atk_dur: 0.0, atk_active: 0,
         hp: 8.0, max_hp: 8.0, inv: 0.0, hurt_t: 0.0, parry_t: 0.0, parry_cd: 0.0, parry_success_t: 0.0,
-        dash_t: 0.0, dash_charges: 1, dash_max: 1, dash_dir_x: 1.0, dash_dir_y: 0.0,
+        dash_t: 0.0, dash_charges: 2, dash_max: 2, dash_dir_x: 1.0, dash_dir_y: 0.0,
         flip_t: 0.0, flip_cd: 0.0, form: 0, bloom: 0.0, bloom_t: 0.0,
         shield: 0, shield_t: 0.0, riposte_t: 0.0, moving: 0, run_t: 0.0, cast_cd: 0.0, hit_flash: 0.0,
         skill_ids: [-1, -1, -1], skill_cds: [0.0, 0.0, 0.0],

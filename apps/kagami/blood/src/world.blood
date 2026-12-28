@@ -46,7 +46,7 @@ priv fn update_arena_flow(mut w: World, dt: f32) {
         return
     }
     if alive == 0 {
-        let threshold = if w.wave + 1 < w.wave_count { 0.5 } else { 0.35 }
+        let threshold = if w.wave + 1 < w.wave_count { 0.55 } else { 0.55 }
         if w.wave_delay <= 0.0 { w.wave_delay = threshold }
         w.wave_delay -= dt
         if w.wave_delay <= 0.0 {
@@ -205,7 +205,8 @@ priv fn write_snapshot(w: World, mut out: [f32]) {
     out[29] = w.shop_n.to_f32()
     out[30] = w.event_id.to_f32()
     out[31] = w.event_opt_count.to_f32()
-    out[32] = w.events.to_f32()
+    out[32] = (w.events & 0x00FFFFFF).to_f32()
+    out[41] = (w.events >> 24).to_f32()
     out[33] = if w.boss.present != 0 { w.boss.move_id.to_f32() } else { 0.0 }
     out[34] = if w.boss.present != 0 && w.boss.state == BS_TELL { maxf(0.0, w.boss.state_dur - w.boss.state_t) } else { 0.0 }
     out[35] = w.revive_used.to_f32()
@@ -320,8 +321,8 @@ priv fn write_snapshot(w: World, mut out: [f32]) {
             out[eo + 1] = e.kind.to_f32()
             out[eo + 2] = e.x
             out[eo + 3] = e.y
-            out[eo + 4] = e.kb_x
-            out[eo + 5] = e.kb_y
+            out[eo + 4] = e.vx
+            out[eo + 5] = e.vy
             out[eo + 6] = e.r
             out[eo + 7] = e.hp
             out[eo + 8] = e.max_hp

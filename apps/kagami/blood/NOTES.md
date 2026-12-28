@@ -250,3 +250,23 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
       (`buf_heavy && kind != CLEAVE && (kind != HEAVY || atk_t >= dur)`).
     - Tests **26/26** (added magick, sprint, light→heavy cancel tests).
 
+28. **Round 11 Trust & Tempo (agent-prompted, `docs/kagami/hades-combat-prompt.md`).**
+    - R11-1: `ES_CHASE` writes real velocity `(pos-ox)/dt`, tracks `aim_x/aim_y`
+      and `face` toward the player; RISE/STUNNED/WINDUP/RECOVER zero velocity,
+      STRIKE reports per-tick displacement. Snapshot ENEMIES 4/5 = `vx/vy`.
+    - R11-2: shared helpers `sumi_hit_range() 80`, `sumi_hit_half() 0.51`,
+      `body_charge_pad() 8`; kasa/neko lane half-widths 33/30, ranged lanes
+      `pr + PLAYER_R`; boss telegraph dims widened to hit dims (drawn only).
+    - R11-3: enemy telegraph `t` synced from owner wind-up each tick (flinch
+      0.40x included) and cleared on strike entry; `update_telegraphs` ages
+      only `owner != 0`.
+    - R11-4: `out[32] = events & 0xFFFFFF`, `out[41] = events >> 24`.
+    - R11-5: damage Heavy 40 / Cleave 52 (repeat 42) / Dash-atk 34.
+    - R11-7: waves 5/6/6 (`wave_len`/`wave_entry`), ring spawn in `spawn_wave`
+      (112-148 px, >=84 push-out, 34 px relaxation x2), token threshold >=6,
+      wave gaps 0.55/0.55 s.
+    - R11-8: `TXT_CLEAR = 11`; last-kill beat in `kill_enemy` (hitstop .085,
+      slowmo .32, zoom .20, shake .6, gold ring 74).
+    - R11-9: base dash 2 charges (`empty_player`, `dash_max_of` = 2 + wind-step).
+    - Tests **33/33** (7 added); core-check 30/30; QA 78/78.
+

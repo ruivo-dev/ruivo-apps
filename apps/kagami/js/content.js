@@ -174,7 +174,7 @@ export const STYLE_RANKS = [
 
 export const TEXT_WORDS = {
   1: 'PARRY', 2: 'BREAK', 3: 'DODGE!', 4: 'SHIELD', 5: 'COUNTER', 6: 'STUNNED',
-  7: 'MOONRISE', 8: 'GUARD UP', 9: 'ART', 10: 'IMMUNE',
+  7: 'MOONRISE', 8: 'GUARD UP', 9: 'ART', 10: 'IMMUNE', 11: 'CLEAR',
 };
 
 export const TUTORIAL_TIPS = [
