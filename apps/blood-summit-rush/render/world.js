@@ -412,15 +412,15 @@ vec3 tBake = diffuseColor.rgb;
   float dist = length(wp - cameraPosition);
   float fade = 1.0 - smoothstep(2600.0, 6200.0, dist);
   if (fade > 0.002) {
-    float noiseLo = tfbm(wp.xz * 0.006 + wp.y * 0.004);
-    float noiseMid = tfbm(wp.xz * 0.022 + vec2(7.3, 2.1) + wp.y * 0.011);
-    float noiseHi = tfbm(wp.xz * 0.11 + vec2(1.7, 9.4));
+    float noiseLo = tfbm(wp.xz * 0.006 + vec2(wp.y * 0.005, wp.y * 0.007) + vec2(1.3, 4.1));
+    float noiseMid = tfbm(wp.xz * 0.022 + vec2(wp.y * 0.019, wp.y * 0.017) + vec2(7.3, 2.1));
+    float noiseHi = tfbm(wp.xz * 0.11 + vec2(wp.y * 0.095, wp.y * 0.085) + vec2(1.7, 9.4));
     float slope = 1.0 - clamp(wn.y, 0.0, 1.0);
     vec2 wind = normalize(uWindDir.xy);
     float aspect = dot(normalize(vec2(wn.x, wn.z) + vec2(1e-4, 1e-4)), wind);
     float altSnow = clamp(vSnow, 0.0, 1.0);
     vec2 wuv = vec2(dot(wp.xz, wind), dot(wp.xz, vec2(-wind.y, wind.x)));
-    float drift = tfbm(wuv * vec2(0.012, 0.036) + vec2(2.3, 5.1));
+    float drift = tfbm(wuv * vec2(0.012, 0.036) + wp.y * 0.028 + vec2(2.3, 5.1));
     // Warped horizontal strata (only visibly drives rock faces).
     float strataWarp = tfbm(vec2((wp.x + wp.z) * 0.0045, wp.y * 0.012));
     float strata = 0.5 + 0.5 * sin(wp.y * uStrataFreq * 6.2831 + strataWarp * 7.5 + noiseMid * 2.6);
@@ -429,12 +429,12 @@ vec3 tBake = diffuseColor.rgb;
     float steep = slope - vCurv * 0.085 + (noiseMid - 0.5) * 0.12 - aspect * 0.05 * (1.0 - altSnow * 0.55);
     steep -= (altSnow - 0.5) * 0.24;
     // Stratified ledges catch a thin snow lip on otherwise steep faces.
-    float ledge = smoothstep(0.62, 0.9, strata) * smoothstep(0.32, 0.8, slope);
-    steep -= ledge * 0.085 * uStrataStrength;
+    float ledge = smoothstep(0.72, 0.95, strata) * smoothstep(0.36, 0.82, slope) * (0.35 + 0.65 * noiseMid);
+    steep -= ledge * 0.006 * uStrataStrength;
     float rockFace = smoothstep(uRockLo, uRockHi, steep + (drift - 0.5) * 0.07);
     // Low-altitude snow cover: up high all gentle ground is white; lower down
     // snow breaks into patches over ground/dust/rock.
-    float patchN = tfbm(wp.xz * 0.013 + vec2(3.1, 8.7) + wp.y * 0.008);
+    float patchN = tfbm(wp.xz * 0.013 + vec2(wp.y * 0.011, wp.y * 0.009) + vec2(3.1, 8.7));
     float lowT = clamp(1.0 - altSnow, 0.0, 1.0) * clamp(1.0 - uSnowFloor, 0.0, 1.0);
     float thr = 1.0 - 2.0 * uSnowFloor;
     float patchSnow = smoothstep(thr, thr + 0.42, patchN);
@@ -449,7 +449,7 @@ vec3 tBake = diffuseColor.rgb;
     // --- snow albedo: one top-down detail tap -----------------------------
     vec3 snowCol = uSnowColor;
     if (gSnowAmt > 0.002) {
-      float sn = texture2D(uSnow, wp.xz * 0.085 + wp.y * 0.012).r;
+      float sn = texture2D(uSnow, wp.xz * 0.085 + vec2(wp.y * 0.06, wp.y * 0.045)).r;
       snowCol *= 0.87 + sn * 0.22;
       snowCol *= 0.97 + drift * 0.08;
       if (uTheme > 1.5) {
@@ -481,17 +481,19 @@ vec3 tBake = diffuseColor.rgb;
       float rdet = r1 * 0.55 + r2 * 0.45;
       vec3 rn = texture2D(uRockN, ruv * 0.055 + vec2(0.13, 0.27)).xyz * 2.0 - 1.0;
       gRockN = rn;
-      float band = smoothstep(0.3, 0.72, strata);
-      rockCol = mix(uDarkRockColor, uRockColor, 0.25 + band * 0.75);
-      rockCol = mix(rockCol, uScreeColor, smoothstep(0.58, 0.9, strata) * 0.45 * (0.5 + 0.5 * uStrataStrength));
-      rockCol *= 0.64 + rdet * 0.84;
-      rockCol *= 0.88 + (1.0 - strata) * 0.2;
+      float band = smoothstep(0.28, 0.8, strata);
+      // Keep strata readable but low-contrast: strong zebra banding made
+      // steep walls look like corduroy under the low sun.
+      rockCol = mix(uDarkRockColor, uRockColor, 0.86 + band * 0.14);
+      rockCol = mix(rockCol, uScreeColor, smoothstep(0.58, 0.9, strata) * 0.08 * (0.5 + 0.5 * uStrataStrength));
+      rockCol *= 0.68 + rdet * 0.8;
+      rockCol *= 0.98 + (1.0 - strata) * 0.04;
       if (uTheme > 1.5) {
         float crack = pow(1.0 - abs(tfbm(wp.xz * 0.011 + wp.y * 0.02) - 0.5) * 5.0, 3.0);
         rockCol = mix(rockCol, uIceColor, clamp(crack * 0.55 + 0.08, 0.0, 0.7));
       }
       float layer = 0.5 + 0.5 * sin(wp.y * uStrataFreq * 6.2831 + strataWarp * 7.5 + noiseMid * 2.6 + 1.7);
-      rockCol *= 0.9 + smoothstep(0.55, 0.85, layer) * 0.16;
+      rockCol *= 0.99 + smoothstep(0.55, 0.85, layer) * 0.02;
     }
     vec3 groundCol = mix(uGroundA, uGroundB, smoothstep(0.25, 0.75, noiseMid));
     float grassMask = (1.0 - smoothstep(uTreeline - 180.0, uTreeline + 120.0, wp.y)) * uGrassAmt;
@@ -527,11 +529,11 @@ vec3 tBake = diffuseColor.rgb;
       vec3 g1 = tnoiseGrad(suv * vec2(0.06, 0.19));
       vec3 g2 = tnoiseGrad(suv * vec2(0.15, 0.42) + vec2(5.3, 1.9));
       vec2 sg = g1.yz * 0.65 + g2.yz * 0.35 * 2.2;
-      wn2 += (vec3(wind.x, 0.0, wind.y) * sg.x * 0.06 + vec3(-wind.y, 0.0, wind.x) * sg.y * 0.085) * gSnowAmt * fade;
+      wn2 += (vec3(wind.x, 0.0, wind.y) * sg.x * 0.0015 + vec3(-wind.y, 0.0, wind.x) * sg.y * 0.002) * gSnowAmt * fade;
     }
     if (gRockFace > 0.02) {
       vec3 rn = gRockN;
-      float rs = 0.62 * gRockFace * (1.0 - gSnowAmt) * fade;
+      float rs = 0.12 * gRockFace * (1.0 - gSnowAmt) * fade;
       if (gRockProj < 0.5) {
         wn2 += vec3(rn.x, 0.0, -rn.y) * rs;
       } else if (gRockProj < 1.5) {

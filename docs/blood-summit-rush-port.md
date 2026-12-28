@@ -6,38 +6,42 @@ reference). The simulation is a dependency-free WebAssembly module built from
 `apps/blood-summit-rush/src/main.blood`; the visual stack is Three.js driven
 entirely from Blood's world/physics packet.
 
-> **Snapshot status (current `main`, post render-merge + polish pass):**
+> **Snapshot status (current main — geomorphology v3 + environment art v3 + judge quick wins):**
 > - **Core complete:** Blood v0.0.25, 18/18 Blood tests, `game.wasm`
->   59,857 bytes with zero imports (sha256 `d1e22512958451df…`), non-overlapping
+>   70,673 bytes with zero imports (sha256 `80c083b70a443230…`), non-overlapping
 >   768-float packet below. Handling tuned for snappier feel (roll ease 9.5,
->   pitch ease 6.2, pitch rate 2.7/2.3 rad/s, yaw authority 1.04).
-> - **Host v2 complete (58 baseline checks)** — 7 maps, 4 modes, settings,
->   daily/weekly, pause/summary, zen, survival, race, mobile.
-> - **Three.js render stack merged**: `render/` + `vendor/` replace the
->   primitive WebGL2 renderer. Upgraded multi-mesh wingsuit pilots + 5 rivals,
->   Blood-driven terrain/scenery/landmarks on all 7 maps, theme skies, HDR
->   bloom + ACES grade + CAS + speed blur, adaptive resolution.
-> - **Polish pass (this round):**
->   - Chase camera now has persistent smoothing: translation carry + eased
->     offset/rotation so speed never drags the camera off the flyer; next-gate
->     look-ahead on the Blood ring list; FOV/dolly compensation; aspect dolly
->     for portrait/mobile; smoothed roll/up; ring zoom pulse + near-miss/boost/
->     trick FOV punch; speed handheld drift; launch swoop when starting a run;
->     crash/finish pullback + crane orbit outro; smooth hand-offs between
->     menu/run/outro; teleport-safe snapping. Host rival tags project through
->     the live smoothed renderer camera (`R.projectPoint`).
->   - Input feel: faster Blood control easing/rates; double-tap steering tricks
->     (←/A and →/D barrel roll, ↑/W backflip, ↓/S frontflip) alongside Q/E/Z/C;
->     fixed touch FLIP ↑/↓ mapping (↑ backflip dir +1, ↓ frontflip dir −1).
->   - Flow/juice: 1.45 s crash / 1.9 s finish cinematic delay before summary
->     (camera pulls back and orbits while HUD fades out), launch/outro audio,
->     HUD scrims + higher-contrast labels, surge speed glow, HUD enter/outro
->     animation, staggered menu/panel/summary entrances, panel/menu transitions.
-> - **QA:** `blood test` **18/18**; `scripts/test-blood-summit.mjs`
->   **71/71** (69 merged checks + double-tap steering trick check + mobile
->   FLIP ↑ direction check); old `scripts/test-summit.mjs` **71/71** untouched.
-> - 60 fps at 1280×720 measured with the new camera (`calls ~258, tris ~523k`,
->   sim ~45–80 µs/tick, adaptive resolution 1.0×).
+>   pitch ease 6.2, pitch rate 2.3/2.7 rad/s, yaw authority 1.04).
+> - **Geomorphology v3**: rewrote `terrain_y` / `center_x_calc` in Blood — three-act
+>   mountains (headwall/chute → bowl/chute → runout), 436–650 m centerline
+>   swings, ridged walls, Gaussian spurs/gullies, per-map archetypes (Needle
+>   chute, Hollow bowl, Redhorn terraces, Gale twin crests, Glassfall low banks,
+>   Glacier U-valley). Rings/obstacles/hazards/landmarks stay derived from
+>   `terrain_y`; rivals launch near the player's drop-in altitude and settle onto
+>   the gate line (`rival_start_lift`).
+> - **Environment art v3**: per-pixel terrain material (snow/rock from slope,
+>   curvature, wind aspect, strata; snow drift + glint; anisotropic world-space
+>   noise fix for steep faces), corridor-dense non-uniform terrain grid (~330k
+>   tris), layered snow-capped strata cliffs, crystal ice clusters, draped
+>   waterfalls, ribbed snow-capped arches, re-skinned Blood pillars, fixed
+>   Mirror Tarn basin + Glassfall finish runout, horizon beacons on all 7
+>   landmarks, per-map sky key art (cloud deck, sun disc/glow, FogExp2, ridge
+>   silhouettes, far skyline, stars), trees extended to treeline.
+> - **Camera**: ring look-ahead + ring zoom pulse removed (15d844f) so the
+>   camera tracks the flight path only. Smoothed chase camera with translation
+>   carry, FOV/dolly + aspect compensation, smoothed roll/up and terrain
+>   push-up, launch swoop, crash/finish pullback + crane orbit outro, smooth
+>   menu/run/summary hand-offs, race-start intro lift.
+> - **Host/UI polish**: single unique rival tag per rival (duplicate 3D sprite
+>   labels removed, clamped inside safe HUD bounds), hint dismissed on first
+>   input/ring, responsive portrait race strip, 844×390 landscape HUD reflow,
+>   larger portrait flyer framing, rival near-camera fade/LOD, mobile DPR cap
+>   1.5 with 0.85 adaptive start (60 fps mobile).
+> - **QA:** `blood test` **18/18**; `scripts/test-blood-summit.mjs` **79/79**
+>   (71 previous + 8 host/mobile responsive/perf/tag checks); old
+>   `scripts/test-summit.mjs` **71/71** untouched. Judge review archived at
+>   [blood-summit-rush-judge-review.md](blood-summit-rush-judge-review.md).
+> - Desktop 1280×720: 60 fps, 198–236 calls / 516k–548k tris across maps,
+>   sim ~50–170 µs/tick. Mobile 390×844: 60 fps at 1.25–1.5 quality.
 
 ---
 
@@ -151,7 +155,7 @@ documented parity difference. “Tested” refers to `scripts/test-blood-summit.
 | Pause / resume / restart / quit, true freeze | `pause` overlay, Esc, R | **Host v2**: pause/resume/restart/quit, settings from pause, true Blood tick freeze | Host pause/resume freeze check; new visual live-frame check behind pause overlay |
 | Run summary: score, dist, top speed, rings, time, best trick, medals, XP/level, highlights, race/daily/ghost, share line | `#over`, `hud.js`, summary logic | **Host v2**: score/dist/top/rings/time/best trick/medals/highlights/sector/ghost/race lines, FLY AGAIN restart; **Gap**: XP/share-line depth | Host crash summary visible, crash copy, FLY AGAIN restart resets run; zen no summary; new visual backdrop check |
 | HUD: speed/alt, score/dist/rings/time, proximity, recovery, combo, surge, flash, rival/ghost gap, finish cue, level/XP | `src/hud.js` | **Host v2**: speed/alt, score/dist/rings/time, surge, combo, recovery, low-line tag, avalanche gap, race strip, ghost chip, sector chip, finish cue, telemetry + touch deck; **Gap**: mission/XP/level tags | Desktop/mobile HUD layout; telemetry SIM µs + FPS; host ring/trick HUD updates |
-| Rendering: procedural terrain/trees/sky/aurora/palettes, landmark models, towers/ice, rings/rotors/avalanche wall, flyer/rivals, snow/speed lines, bloom/CA/speed blur, rock detail texture | Three.js `world.js`, `sky.js`, `models.js`, `particles.js`, `bloom.js`, `postfx.js`, `textures.js` | **Host base `2b76be5`**: primitive WebGL2 single-valley terrain, instanced pines, sky shader, props/FX, bloom/CA/speed blur, **chevron player/rival quads**. **Three (merged)**: `render/` + `vendor/` scene with upgraded models/maps/landmarks/city/glacier/post — see §2.4; polish pass adds smoothed chase camera + cinematics | Baseline non-blank pixel probes + 11 Three visual checks pass (71/71) |
+| Rendering: procedural terrain/trees/sky/aurora/palettes, landmark models, towers/ice, rings/rotors/avalanche wall, flyer/rivals, snow/speed lines, bloom/CA/speed blur, rock detail texture | Three.js `world.js`, `sky.js`, `models.js`, `particles.js`, `bloom.js`, `postfx.js`, `textures.js` | **Host base `2b76be5`**: primitive WebGL2 single-valley terrain, instanced pines, sky shader, props/FX, bloom/CA/speed blur, **chevron player/rival quads**. **Three (merged)**: `render/` + `vendor/` scene with upgraded models/maps/landmarks/city/glacier/post — see §2.4; polish pass adds smoothed chase camera + cinematics | Baseline non-blank pixel probes + 11 Three visual checks pass (79/79) |
 | Audio: synthesized wind, ring/trick/surge/near-miss/crash/finish/level-up, mute persisted | `src/audio.js` | **Host v2**: synthesized wind/avalanche beds, chimes/whoosh/riser/crash/finish/secret/sector, master volume + persisted mute | Not asserted beyond no errors |
 | Input: keyboard (WASD/arrows, Space/Shift, Q/E, Z/C, Esc, R), mouse drag, touch drag + hold/action buttons, gamepad flight + menu nav | `player.js`, `main.js`, HUD | **Host v2**: keyboard, pointer/touch drag + touch deck (Tuck/Flare/Roll/Flip), gamepad flight + Start pause; **Gap**: full gamepad menu navigation | Host keyboard dive/pull; mobile touch ROLL sends trick; touch buttons visible/in viewport; pause via button |
 | Responsive desktop (1280×720) & mobile (390×844) layouts | `summit-rush/styles.css` | **Host v2**: menu/HUD/summary/settings/pause responsive, no overflow, touch deck reachable | Dedicated desktop + mobile viewport checks, menu/HUD/touch layout; new mobile visual check pending |
@@ -318,7 +322,7 @@ python3 -m http.server 8080 --directory dist
 
 Syntax check: `node --check scripts/test-blood-summit.mjs`.
 
-### What the suite covers (71 checks = 58 baseline + 11 visual parity + 2 polish input)
+### What the suite covers (79 checks = 58 baseline + 11 visual parity + 2 polish input + 8 host/mobile)
 
 `scripts/test-blood-summit.mjs` serves `dist/` (after `bash scripts/build.sh`),
 launches Chromium (`--use-angle=metal --ignore-gpu-blocklist`), and checks:
@@ -430,7 +434,7 @@ them with the post-merge visuals for side-by-side comparison.
   NODE_PATH=/Users/ruivo/Projects/lumen-harness/node_modules \
     node scripts/test-blood-summit.mjs . --shots
   ```
-  Target: **71/71 pass**, fresh `qa-shots/blood-summit-*.jpg` for visual review,
+  Target: **79/79 pass**, fresh `qa-shots/blood-summit-*.jpg` for visual review,
   and measured renderer.info calls/tris + fps in the detail lines.
 
 ### Audit baseline screenshots (pre-render-layer, `2b76be5`)
@@ -640,7 +644,7 @@ baseline checks). Remaining gaps:
   NODE_PATH=/Users/ruivo/Projects/lumen-harness/node_modules \
     node scripts/test-blood-summit.mjs . --shots
   ```
-  Expected: **71/71**. Triage any failing `visual:` check against §5's render
+  Expected: **79/79**. Triage any failing `visual:` check against §5's render
   observation contract (expose/observe renderer+scene, flyer names/wings,
   Blood-coordinate placement, non-blank frames) — do not weaken the baseline 58.
 - Review fresh `qa-shots/blood-summit-*.jpg` against §2.4 and the user's

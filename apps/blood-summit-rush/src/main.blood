@@ -598,6 +598,13 @@ priv fn save_state(g: Game, mut s: [f32]) {
 pub fn total_score(g: Game) -> f32 { g.max_dist + g.bonus + g.skim_score }
 pub fn altitude_of(g: Game) -> f32 { g.y - terrain_y(g.map_id, g.x, g.z) }
 
+// Rivals launch from near the player's drop-in altitude and settle onto the
+// gate line over the first kilometre, so the pack reads ahead of the camera at
+// the start instead of starting far below the drop-in lip.
+priv fn rival_start_lift(z: f32) -> f32 {
+    150.0 * (1.0 - std.f32.smoothstep(0.0, 1100.0, -z))
+}
+
 priv fn initial_rival(m: Course, i: u64, seed: u32) -> Rival {
     let lanes: [f32; 5] = [-52.0, -26.0, 0.0, 26.0, 52.0]
     let weaves: [f32; 5] = [24.0, 32.0, 18.0, 36.0, 20.0]
@@ -606,7 +613,7 @@ priv fn initial_rival(m: Course, i: u64, seed: u32) -> Rival {
     let z = -55.0 - i.to_f32() * 14.0
     let rx = center_x_calc(m.id, z) + lanes[i] * m.width
     Rival {
-        x: rx, y: terrain_y(m.id, rx, z) + 180.0, z, lane: lanes[i] * m.width,
+        x: rx, y: terrain_y(m.id, rx, z) + 72.0 + i.to_f32() * 9.0 + rival_start_lift(z), z, lane: lanes[i] * m.width,
         base, cur: base, rubber: 1.0, finished_at: 0.0,
         phase: (m.seed + i.to_f32() * 1.9 + seed.to_f32() * 0.03) % 6.283,
         weave: weaves[i], wobble: 8.0 + i.to_f32() * 2.5, hx: 0.0, hy: 0.0,
@@ -834,7 +841,7 @@ priv fn rival_update(mut g: Game, dt: f32) -> u32 {
         r.hy += (hy - r.hy) * sm
         let weave = std.f32.sin(r.z * 0.005 + r.phase) * r.weave + std.f32.sin(r.z * 0.013 + i.to_f32() * 2.1) * r.wobble
         r.x = center_x_calc(m.id, r.z) + lanes[i] * m.width + weave + r.hx
-        r.y = terrain_y(m.id, r.x, r.z) + 72.0 + i.to_f32() * 9.0 + hy
+        r.y = terrain_y(m.id, r.x, r.z) + 72.0 + i.to_f32() * 9.0 + hy + rival_start_lift(r.z)
         // Standings: rivals that already crossed the line stay ahead until the
         // player finishes; otherwise compare distance down the valley.
         let ahead_of_player = if r.finished_at > 0.0 { r.finished_at < g.run_time } else { r.z < g.z }
