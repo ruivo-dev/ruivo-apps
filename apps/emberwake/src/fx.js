@@ -305,7 +305,7 @@ class SpellLights {
     for (let i = 0; i < 2; i++) { const light = new THREE.PointLight(0xff8a3c, 0, 12, 1.8); scene.add(light); this.slots.push({ light, kind: 0, power: 0, life: 0, max: 1, dyn: true, x: 0, y: 1.2, z: 0, seed: 0 }); }
   }
   begin() { const s = this.slots[1]; s.power = 0; s.life = 0; s.light.intensity = 0; }
-  color(kind) { return kind === 'fire' ? [1.0, 0.46, 0.16] : kind === 'frost' ? [0.42, 0.82, 1.0] : kind === 'bolt' ? [0.55, 0.68, 1.0] : kind === 'heal' ? [0.55, 1.0, 0.55] : kind === 'violet' ? [0.72, 0.4, 1.0] : [1.0, 0.85, 0.6]; }
+  color(kind) { return kind === 'fire' ? [1.0, 0.46, 0.16] : kind === 'frost' ? [0.42, 0.82, 1.0] : kind === 'bolt' ? [0.55, 0.68, 1.0] : kind === 'heal' ? [0.55, 1.0, 0.55] : kind === 'violet' ? [0.72, 0.4, 1.0] : kind === 'teal' ? [0.36, 0.95, 0.95] : kind === 'gold' ? [1.0, 0.82, 0.42] : [1.0, 0.85, 0.6]; }
   flash(kind, x, y, z, power, life) {
     const s = this.slots[0]; if (s.power > 0 && s.life / s.max > 0.45 && power < s.power * 0.8) return; // keep the stronger flash
     const c = this.color(kind); s.light.color.setRGB(c[0], c[1], c[2]); s.kind = kind; s.power = power; s.life = s.max = life; s.dyn = true; s.x = x; s.y = y; s.z = z; s.seed = Math.random() * 10;
@@ -399,6 +399,7 @@ export class FX {
     this.right = new THREE.Vector3(); this.up = new THREE.Vector3(); this.camDir = new THREE.Vector3();
     this.pixelHeight = 720; this.drawStats = { particles: 0 };
     this.burnTimers = new Float32Array(16);
+    this.shockTimers = new Float32Array(16);
     this.orbTimers = new Float32Array(12);
     this._initProjectiles();
     this._initOrbs();
@@ -437,22 +438,27 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
   }
   _initOrbs() {
     this.orbViews = [];
-    const coreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.55, 2.3), toneMapped: false });
-    const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.45, 1.7), toneMapped: false });
     for (let i = 0; i < 12; i++) {
       const g = new THREE.Group();
+      const coreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.55, 2.3), toneMapped: false });
+      const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.45, 1.7), toneMapped: false });
       const core = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), coreMat); g.add(core);
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.028, 5, 18), ringMat); ring.rotation.x = 1.1; g.add(ring);
       const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), this._haloMat('#b06bff')); halo.position.z = 0.01; g.add(halo);
       g.visible = false; this.scene.add(g);
-      this.orbViews.push({ g, core, ring, halo });
+      this.orbViews.push({ g, core, ring, halo, coreMat, ringMat, haloMat: halo.material, kind: -1 });
     }
+    this.orbPalette = [
+      [[1.5, 0.55, 2.3], [0.9, 0.45, 1.7], [0.69, 0.42, 1.0]],
+      [[1.7, 1.35, 2.6], [0.75, 0.7, 2.1], [0.78, 0.68, 1.0]],
+      [[2.6, 0.95, 0.3], [2.1, 0.5, 0.15], [1.0, 0.46, 0.18]],
+    ];
   }
 
   clear() {
     this.glow.clear(); this.smoke.clear(); this.flames.clear(); this.decals.clear(); this.shards.clear(); this.spikes.clear(); this.ribbons.begin(); this.ribbons.end();
     for (const v of this.fireViews) v.g.visible = false; for (const v of this.frostViews) v.g.visible = false; for (const v of this.orbViews) v.g.visible = false;
-    this.burnTimers.fill(0); this.orbTimers.fill(0); this.lights.begin(); this.lights.update(0, 0);
+    this.burnTimers.fill(0); this.shockTimers.fill(0); this.orbTimers.fill(0); this.lights.begin(); this.lights.update(0, 0);
   }
   setPixelHeight(px) { this.pixelHeight = px; }
 
@@ -555,8 +561,93 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
     this.lights.flash('bolt', x, 1.2, z, 15, 0.16);
   }
 
+  reaction(type, x, z, nx = 0, nz = 1, bonus = 0) {
+    if (type === 1) { // Melt: hissing steam and a wide amber pop
+      this.decals.add(2, x, z, 2.6, 0.42, 0, 1);
+      for (let i = 0; i < 14; i++) { const a = Math.random() * TAU, sp = rnd(1.8, 5.5); this.spark(x, rnd(0.5, 1.6), z, { vx: Math.cos(a) * sp, vy: rnd(0.8, 4.2), vz: Math.sin(a) * sp, life: rnd(0.3, 0.7), size: rnd(0.1, 0.26), color: [1.9, 0.95, 0.35], colorEnd: [0.9, 0.3, 0.08], grav: -2.0, drag: 1.4 }); }
+      for (let i = 0; i < 6; i++) this.puff(x + rnd(-0.5, 0.5), rnd(0.7, 1.5), z + rnd(-0.5, 0.5), { size: 0.8, sizeEnd: 2.6, life: rnd(0.8, 1.5), alpha: 0.42, vy: 1.1, color: [0.24, 0.2, 0.22], colorEnd: [0.1, 0.09, 0.11] });
+      this.flames.spawn({ x, y: 1.1, z, sx0: 1.5, sy0: 1.4, sx1: 1.6, sy1: 2.4, life: 0.36, fade: 0.8 });
+      this.lights.flash('fire', x, 1.3, z, 34, 0.34);
+      void nx; void nz; void bonus;
+    } else if (type === 2) { // Overload: violent violet-orange detonation
+      this.decals.add(2, x, z, 3.1, 0.5, 0, 0.85);
+      this.decals.add(2, x, z, 2.1, 0.36, 0, 0.25);
+      for (let i = 0; i < 24; i++) { const a = Math.random() * TAU, sp = rnd(2.4, 8.8); const vio = Math.random() < 0.45; this.spark(x, rnd(0.4, 1.6), z, { vx: Math.cos(a) * sp, vy: rnd(0.6, 5.4), vz: Math.sin(a) * sp, life: rnd(0.28, 0.7), size: rnd(0.1, 0.3), color: vio ? [0.85, 0.65, 2.1] : [2.1, 0.85, 0.25], colorEnd: vio ? [0.32, 0.2, 0.9] : [0.85, 0.16, 0.03], grav: -3.0, drag: 1.5 }); }
+      for (let i = 0; i < 3; i++) this.flames.spawn({ x: x + rnd(-0.5, 0.5), y: rnd(0.8, 1.4), z: z + rnd(-0.5, 0.5), sx0: 1.6, sy0: 1.4, sx1: 1.9, sy1: 2.6, life: rnd(0.35, 0.55), kind: 0, fade: 0.85 });
+      for (let i = 0; i < 4; i++) this.puff(x + rnd(-0.7, 0.7), rnd(0.5, 1.3), z + rnd(-0.7, 0.7), { size: 0.8, sizeEnd: 2.6, life: rnd(0.8, 1.4), alpha: 0.5, color: [0.08, 0.05, 0.1], colorEnd: [0.04, 0.03, 0.05] });
+      this.lights.flash('violet', x, 1.2, z, 46, 0.4);
+      this.lights.flash('fire', x, 1.2, z, 40, 0.34);
+      void bonus;
+    } else { // Superconduct: ringing blue-white cold burst
+      this.decals.add(2, x, z, 3.0, 0.48, 0, 0.0);
+      this.decals.add(1, x, z, 2.3, 4.8, Math.random() * 10, 0);
+      this.shards.burst(x, 0.9, z, nx, nz, 16, 1.15);
+      this.spikes.spawn(x, z, 8, 1.0);
+      for (let i = 0; i < 26; i++) { const a = Math.random() * TAU, sp = rnd(1.8, 7.2); this.spark(x, rnd(0.3, 1.6), z, { vx: Math.cos(a) * sp, vy: rnd(0.4, 4.8), vz: Math.sin(a) * sp, life: rnd(0.3, 0.75), size: rnd(0.1, 0.26), color: Math.random() < 0.35 ? [0.9, 0.75, 1.7] : [0.55, 1.0, 1.65], colorEnd: [0.16, 0.36, 0.95], grav: -3.4, drag: 1.7 }); }
+      this.lights.flash('frost', x, 1.2, z, 38, 0.4);
+      this.lights.flash('bolt', x, 1.3, z, 26, 0.3);
+      void bonus;
+    }
+  }
+
+  block(x, z, nx = 0, nz = 1) {
+    const a0 = Math.atan2(nz, nx);
+    for (let i = 0; i < 12; i++) { const a = a0 + rnd(-0.8, 0.8), sp = rnd(2.0, 6.5); this.spark(x, rnd(1.0, 1.8), z, { vx: Math.cos(a) * sp, vy: rnd(0.4, 2.8), vz: Math.sin(a) * sp, life: rnd(0.18, 0.42), size: rnd(0.08, 0.2), color: [2.0, 1.7, 0.9], colorEnd: [1.1, 0.5, 0.15], grav: -8.0, drag: 1.6 }); }
+    this.decals.add(2, x, z, 1.3, 0.26, 0, 0.55);
+    this.lights.flash('gold', x, 1.5, z, 18, 0.2);
+  }
+
+  vowbreak(x, z, radius = 5.6) {
+    const R = radius / 0.92;
+    this.decals.add(2, x, z, R, 0.62, 0, 0.45);
+    this.decals.add(2, x, z, R * 0.72, 0.5, 0, 0.9);
+    this.decals.add(2, x, z, R * 0.46, 0.4, 0, 0.15);
+    this.decals.add(0, x, z, 3.4, 5.5, Math.random() * 10, 1);
+    for (let i = 0; i < 46; i++) { const a = Math.random() * TAU, sp = rnd(4.0, 13.0); const r = rnd(0.3, radius * 0.55); this.spark(x + Math.cos(a) * r, rnd(0.3, 1.8), z + Math.sin(a) * r, { vx: Math.cos(a) * sp, vy: rnd(1.0, 6.5), vz: Math.sin(a) * sp, life: rnd(0.4, 1.0), size: rnd(0.12, 0.34), color: Math.random() < 0.3 ? [2.2, 1.6, 0.7] : [2.1, 0.8, 0.22], colorEnd: [0.85, 0.15, 0.03], grav: -4.5, drag: 1.6 }); }
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU + rnd(-0.2, 0.2), r = rnd(1.2, radius * 0.82); this.flames.spawn({ x: x + Math.cos(a) * r, y: rnd(0.5, 1.2), z: z + Math.sin(a) * r, vx: Math.cos(a) * 0.8, vy: rnd(1.6, 3.2), vz: Math.sin(a) * 0.8, sx0: 1.3, sy0: 1.2, sx1: 1.5, sy1: 2.4, life: rnd(0.45, 0.8), rise: 1.4, drag: 1.2 }); }
+    for (let i = 0; i < 8; i++) { const a = Math.random() * TAU, r = rnd(1.0, radius * 0.7); this.puff(x + Math.cos(a) * r, rnd(0.3, 1.0), z + Math.sin(a) * r, { size: 0.9, sizeEnd: 3.0, life: rnd(0.9, 1.6), alpha: 0.42, vy: 0.9, color: [0.08, 0.05, 0.05], colorEnd: [0.04, 0.03, 0.04] }); }
+    this.lights.flash('fire', x, 1.4, z, 64, 0.6);
+    this.lights.flash('gold', x, 1.4, z, 40, 0.5);
+  }
+
+  bossPhase(x, z, kind) {
+    const pal = kind === 5 ? [[0.45, 1.35, 1.45], [0.3, 0.75, 0.85]] : kind === 6 ? [[1.35, 0.75, 1.9], [0.6, 0.35, 1.0]] : [[2.1, 0.8, 0.24], [0.85, 0.18, 0.04]];
+    this.decals.add(2, x, z, 5.2, 0.7, 0, kind === 7 ? 0.9 : 0.1);
+    this.decals.add(2, x, z, 3.6, 0.55, 0, kind === 5 ? 0.0 : 0.7);
+    for (let i = 0; i < 30; i++) { const a = Math.random() * TAU, sp = rnd(3.0, 10.5); this.spark(x + Math.cos(a) * 0.6, rnd(0.4, 2.2), z + Math.sin(a) * 0.6, { vx: Math.cos(a) * sp, vy: rnd(0.6, 5.5), vz: Math.sin(a) * sp, life: rnd(0.4, 0.95), size: rnd(0.12, 0.34), color: pal[0], colorEnd: pal[1], grav: -2.5, drag: 1.4 }); }
+    for (let i = 0; i < 7; i++) this.puff(x + rnd(-1.4, 1.4), rnd(0.4, 1.8), z + rnd(-1.4, 1.4), { size: 1.0, sizeEnd: 3.2, life: rnd(1.0, 1.8), alpha: 0.45, vy: 0.8 });
+    this.lights.flash(kind === 5 ? 'teal' : kind === 6 ? 'violet' : 'fire', x, 1.6, z, 56, 0.55);
+    this.lights.flash(kind === 5 ? 'bolt' : kind === 6 ? 'violet' : 'gold', x, 1.6, z, 34, 0.45);
+  }
+
+  blink(x, z, ox, oz, kind) {
+    const pal = kind === 6 ? [[1.1, 0.85, 1.9], [0.42, 0.3, 0.95]] : [[1.9, 0.7, 0.22], [0.8, 0.2, 0.05]];
+    for (let i = 0; i < 12; i++) { const a = Math.random() * TAU, sp = rnd(1.2, 4.2); this.spark(ox + rnd(-0.3, 0.3), rnd(0.8, 2.2), oz + rnd(-0.3, 0.3), { vx: Math.cos(a) * sp, vy: rnd(0.3, 2.6), vz: Math.sin(a) * sp, life: rnd(0.3, 0.6), size: rnd(0.1, 0.24), color: pal[0], colorEnd: pal[1], grav: 0.4, drag: 1.6 }); }
+    for (let i = 0; i < 5; i++) this.puff(ox + rnd(-0.5, 0.5), rnd(0.6, 1.8), oz + rnd(-0.5, 0.5), { size: 0.9, sizeEnd: 2.4, life: rnd(0.6, 1.1), alpha: 0.38, color: [0.07, 0.05, 0.11] });
+    for (let i = 0; i < 14; i++) { const a = Math.random() * TAU, sp = rnd(1.4, 4.8); this.spark(x + Math.cos(a) * 0.4, rnd(0.7, 2.2), z + Math.sin(a) * 0.4, { vx: Math.cos(a) * sp, vy: rnd(0.3, 3.0), vz: Math.sin(a) * sp, life: rnd(0.3, 0.65), size: rnd(0.1, 0.26), color: pal[0], colorEnd: pal[1], grav: 0.2, drag: 1.5 }); }
+    this.lights.flash(kind === 6 ? 'violet' : 'fire', x, 1.6, z, 34, 0.32);
+    this.lights.flash(kind === 6 ? 'violet' : 'fire', ox, 1.6, oz, 22, 0.26);
+  }
+
   enemyStrike(x, z, kind, hit) {
-    if (kind === 2) {
+    if (kind === 4) { // hound charge: low scorch streak
+      this.decals.add(2, x, z, 2.6, 0.4, 0, 0.9);
+      for (let i = 0; i < 10; i++) { const a = Math.random() * TAU, sp = rnd(2.0, 6.0); this.spark(x + rnd(-0.4, 0.4), rnd(0.15, 0.6), z + rnd(-0.4, 0.4), { vx: Math.cos(a) * sp, vy: rnd(0.6, 2.4), vz: Math.sin(a) * sp, life: rnd(0.25, 0.55), size: rnd(0.08, 0.22), color: [2.0, 0.7, 0.2], colorEnd: [0.8, 0.15, 0.03], grav: -4.0, drag: 1.6 }); }
+      if (hit) { this.decals.add(0, x, z, 1.8, 3.2, Math.random() * 10, 1); this.lights.flash('fire', x, 0.8, z, 24, 0.3); }
+    } else if (kind === 5 || kind === 6 || kind === 7) { // boss casts / impacts
+      const pal = kind === 5 ? [[0.45, 1.35, 1.45], [0.3, 0.75, 0.85]] : kind === 6 ? [[1.3, 0.8, 1.9], [0.55, 0.32, 1.0]] : [[2.1, 0.8, 0.24], [0.85, 0.18, 0.04]];
+      this.decals.add(2, x, z, kind === 5 ? 4.4 : kind === 6 ? 2.5 : 4.4, 0.45, 0, kind === 7 ? 0.9 : 0.15);
+      if (hit) this.decals.add(0, x, z, kind === 7 ? 3.2 : 2.2, 3.8, Math.random() * 10, kind === 7 ? 1 : 0.2);
+      for (let i = 0; i < 14; i++) { const a = Math.random() * TAU, sp = rnd(2.0, 7.0); this.spark(x + Math.cos(a) * 0.5, rnd(0.2, 1.4), z + Math.sin(a) * 0.5, { vx: Math.cos(a) * sp, vy: rnd(0.5, 3.6), vz: Math.sin(a) * sp, life: rnd(0.3, 0.8), size: rnd(0.1, 0.3), color: pal[0], colorEnd: pal[1], grav: -3.0, drag: 1.5 }); }
+      for (let i = 0; i < 5; i++) this.puff(x + rnd(-1.2, 1.2), rnd(0.3, 1.2), z + rnd(-1.2, 1.2), { size: 0.9, sizeEnd: 2.6, life: rnd(0.8, 1.4), alpha: 0.42, vy: 0.8 });
+      this.lights.flash(kind === 5 ? 'teal' : kind === 6 ? 'violet' : 'fire', x, 1.3, z, hit ? 52 : 34, 0.42);
+    } else if (kind === 3) {
+      if (hit) {
+        this.decals.add(2, x, z, 2.6, 0.36, 0, 0.35);
+        for (let i = 0; i < 8; i++) { const a = Math.random() * TAU, sp = rnd(1.6, 4.6); this.spark(x + rnd(-0.3, 0.3), rnd(0.7, 1.5), z + rnd(-0.3, 0.3), { vx: Math.cos(a) * sp, vy: rnd(0.4, 2.2), vz: Math.sin(a) * sp, life: 0.3, size: rnd(0.08, 0.2), color: [1.6, 1.9, 1.4], colorEnd: [0.5, 0.85, 0.8], grav: -5.0, drag: 1.6 }); }
+        this.lights.flash('teal', x, 1.2, z, 22, 0.26);
+      }
+    } else if (kind === 2) {
       this.decals.add(2, x, z, 3.3, 0.46, 0, 0.9);
       for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU + rnd(-0.2, 0.2), sp = rnd(2.2, 4.8); this.spark(x + Math.cos(a) * 0.5, rnd(0.1, 0.35), z + Math.sin(a) * 0.5, { vx: Math.cos(a) * sp, vy: rnd(0.4, 1.7), vz: Math.sin(a) * sp, life: rnd(0.35, 0.7), size: rnd(0.25, 0.55), sizeEnd: 0.04, color: [1.3, 0.55, 0.18], colorEnd: [0.5, 0.14, 0.04], alpha: 0.55, grav: -1.8, drag: 1.6 }); }
       for (let i = 0; i < 6; i++) this.puff(x + rnd(-1.2, 1.2), 0.25, z + rnd(-1.2, 1.2), { size: 0.7, sizeEnd: 2.2, life: rnd(0.8, 1.4), alpha: 0.45, vy: 0.7 });
@@ -568,14 +659,26 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
   }
 
   enemyDeath(x, z, kind) {
-    const big = kind === 2, mid = kind === 1;
-    const cols = mid ? [[0.42, 0.7, 1.5], [0.16, 0.24, 0.85]] : [[1.5, 0.46, 0.16], [0.7, 0.16, 0.05]];
-    const n = big ? 26 : 15;
-    for (let i = 0; i < n; i++) this.spark(x + rnd(-0.3, 0.3), rnd(0.4, big ? 2.4 : 1.8), z + rnd(-0.3, 0.3), { vx: rnd(-3.2, 3.2) * (big ? 1.4 : 1), vy: rnd(0.8, 4.0), vz: rnd(-3.2, 3.2) * (big ? 1.4 : 1), life: rnd(0.4, 0.95), size: rnd(0.1, 0.3), color: cols[0], colorEnd: cols[1], grav: -1.2, drag: 1.6 });
-    for (let i = 0; i < (big ? 8 : 5); i++) this.puff(x + rnd(-0.5, 0.5), rnd(0.3, 1.6), z + rnd(-0.5, 0.5), { vx: rnd(-0.8, 0.8), vy: rnd(0.5, 1.6), vz: rnd(-0.8, 0.8), size: 0.6 + (big ? 0.5 : 0), sizeEnd: 2.2 + (big ? 0.8 : 0), life: rnd(0.9, 1.6), alpha: 0.5, color: mid ? [0.07, 0.06, 0.12] : [0.07, 0.05, 0.05], colorEnd: [0.03, 0.03, 0.04] });
-    if (big) this.decals.add(0, x, z, 2.2, 3.8, Math.random() * 10, 1);
-    this.decals.add(2, x, z, big ? 3.0 : 1.7, 0.4, 0, kind === 1 ? 0 : 0.9);
-    this.lights.flash(kind === 1 ? 'violet' : 'fire', x, 1.0, z, big ? 40 : 22, 0.35);
+    const boss = kind >= 5, big = kind === 2 || boss, mid = kind === 1 || kind === 6;
+    const cols = kind === 6 ? [[1.25, 0.9, 1.9], [0.5, 0.3, 0.95]]
+      : kind === 5 || kind === 3 ? [[0.6, 1.5, 1.5], [0.2, 0.55, 0.7]]
+      : kind === 4 || kind === 7 ? [[2.0, 0.75, 0.22], [0.8, 0.16, 0.04]]
+      : mid ? [[0.42, 0.7, 1.5], [0.16, 0.24, 0.85]] : [[1.5, 0.46, 0.16], [0.7, 0.16, 0.05]];
+    const n = boss ? 44 : big ? 26 : 15;
+    const spread = boss ? 2.0 : 1;
+    for (let i = 0; i < n; i++) this.spark(x + rnd(-0.4, 0.4) * spread, rnd(0.4, big ? 2.4 : 1.8), z + rnd(-0.4, 0.4) * spread, { vx: rnd(-3.2, 3.2) * (big ? 1.4 : 1), vy: rnd(0.8, boss ? 5.5 : 4.0), vz: rnd(-3.2, 3.2) * (big ? 1.4 : 1), life: rnd(0.4, boss ? 1.3 : 0.95), size: rnd(0.1, boss ? 0.42 : 0.3), color: cols[0], colorEnd: cols[1], grav: -1.2, drag: 1.6 });
+    for (let i = 0; i < (boss ? 14 : big ? 8 : 5); i++) this.puff(x + rnd(-0.6, 0.6) * spread, rnd(0.3, 1.8), z + rnd(-0.6, 0.6) * spread, { vx: rnd(-0.8, 0.8), vy: rnd(0.5, 1.6), vz: rnd(-0.8, 0.8), size: 0.6 + (boss ? 0.7 : big ? 0.5 : 0), sizeEnd: 2.2 + (boss ? 1.4 : big ? 0.8 : 0), life: rnd(0.9, 1.8), alpha: 0.5, color: mid ? [0.07, 0.06, 0.12] : [0.07, 0.05, 0.05], colorEnd: [0.03, 0.03, 0.04] });
+    if (boss) {
+      this.decals.add(2, x, z, 6.4, 0.75, 0, kind === 7 ? 0.95 : kind === 5 ? 0.0 : 0.15);
+      this.decals.add(2, x, z, 4.2, 0.6, 0, kind === 6 ? 0.0 : 0.8);
+      this.decals.add(0, x, z, 3.6, 5.5, Math.random() * 10, kind === 7 ? 1 : 0.2);
+      this.lights.flash(kind === 5 ? 'teal' : kind === 6 ? 'violet' : 'fire', x, 1.5, z, 78, 0.7);
+      this.lights.flash(kind === 5 ? 'bolt' : kind === 6 ? 'violet' : 'gold', x, 1.5, z, 46, 0.55);
+      return;
+    }
+    if (big) this.decals.add(0, x, z, 2.2, 3.8, Math.random() * 10, kind === 4 ? 1 : 0.3);
+    this.decals.add(2, x, z, big ? 3.0 : 1.7, 0.4, 0, kind === 1 || kind === 6 ? 0 : kind === 3 ? 0.1 : 0.9);
+    this.lights.flash(kind === 1 || kind === 6 ? 'violet' : kind === 3 ? 'teal' : 'fire', x, 1.0, z, big ? 40 : 22, 0.35);
   }
 
   hurt(x, z) {
@@ -593,11 +696,12 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
     for (let i = 0; i < 8; i++) this.spark(x + rnd(-0.3, 0.3), rnd(0.2, 1.0), z + rnd(-0.3, 0.3), { vx: rnd(-1.2, 1.2), vy: rnd(0.2, 1.5), vz: rnd(-1.2, 1.2), life: rnd(0.25, 0.55), size: rnd(0.1, 0.24), color: [0.45, 1.45, 1.9], colorEnd: [0.12, 0.45, 0.8], alpha: 0.7, grav: 0.4, drag: 2.0 });
   }
   spawnBurst(x, z, kind, idx) {
-    const col = kind === 1 ? [0.55, 0.3, 1.3] : kind === 2 ? [1.6, 0.48, 0.16] : [1.5, 0.25, 0.18];
+    const col = kind === 1 || kind === 6 ? [0.55, 0.4, 1.4] : kind === 3 || kind === 5 ? [0.45, 1.35, 1.4] : kind === 2 || kind === 4 || kind === 7 ? [1.7, 0.55, 0.17] : [1.5, 0.25, 0.18];
+    const boss = kind >= 5;
     for (let i = 0; i < 14; i++) { const a = Math.random() * TAU, sp = rnd(0.6, 2.4); this.spark(x + Math.cos(a) * 0.4, rnd(0.1, 1.2), z + Math.sin(a) * 0.4, { vx: Math.cos(a) * sp * 0.5, vy: rnd(1.0, 3.8), vz: Math.sin(a) * sp * 0.5, life: rnd(0.45, 0.9), size: rnd(0.1, 0.25), color: col, colorEnd: [0.4, 0.2, 0.5], grav: 0.8, drag: 0.9 }); }
     for (let i = 0; i < 4; i++) this.puff(x + rnd(-0.4, 0.4), 0.3, z + rnd(-0.4, 0.4), { size: 0.6, sizeEnd: 1.9, life: rnd(0.7, 1.2), alpha: 0.42, vy: 0.7, color: [0.06, 0.045, 0.07] });
-    this.decals.add(2, x, z, 1.6, 0.4, 0, kind === 1 ? 0.1 : 0.7);
-    this.lights.flash(kind === 1 ? 'violet' : 'fire', x, 0.9, z, 26, 0.3);
+    this.decals.add(2, x, z, boss ? 5.0 : 1.6, 0.45, 0, kind === 1 || kind === 6 || kind === 3 || kind === 5 ? 0.05 : 0.7);
+    this.lights.flash(kind === 1 || kind === 6 ? 'violet' : kind === 3 || kind === 5 ? 'teal' : 'fire', x, 0.9, z, boss ? 48 : 26, 0.34);
     void idx;
   }
   orbBreak(x, z) {
@@ -650,6 +754,12 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
     for (let i = 0; i < 12; i++) {
       const p = snap.eprojs[i], ov = this.orbViews[i]; const on = p.state > 0.5; ov.g.visible = on;
       if (!on) { this.orbTimers[i] = 0; continue; }
+      const ok = clamp(p.kind | 0, 0, 2);
+      if (ov.kind !== ok) {
+        ov.kind = ok; const pal = this.orbPalette[ok];
+        ov.coreMat.color.setRGB(...pal[0]); ov.ringMat.color.setRGB(...pal[1]); ov.haloMat.uniforms.uColor.value.setRGB(...pal[2]);
+        ov.g.scale.setScalar(ok === 2 ? 1.22 : 1.0);
+      }
       ov.g.position.set(p.x, 1.1, p.z); ov.core.scale.setScalar(1 + 0.12 * Math.sin(time * 8 + i)); ov.ring.rotation.z = time * 2.5 + i; ov.halo.quaternion.copy(cam.quaternion); ov.ring.quaternion.copy(cam.quaternion);
       if (dt > 0) {
         this.orbTimers[i] -= dt;
@@ -662,14 +772,28 @@ void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); float a = exp(-r * r
       for (let i = 0; i < 16; i++) {
         const e = snap.enemies[i];
         const burning = mode === 'play' && e && e.state === 2 && e.burn > 0.02;
-        if (!burning) { this.burnTimers[i] = 0; continue; }
+        if (!burning) { this.burnTimers[i] = 0; }
+        else {
         if (dt <= 0) continue;
         this.burnTimers[i] -= dt;
         if (this.burnTimers[i] <= 0) {
           this.burnTimers[i] = rnd(0.08, 0.17);
-          const h = e.kind === 2 ? 2.3 : e.kind === 1 ? 1.25 : 1.3, r = e.kind === 2 ? 0.65 : 0.34;
+          const h = e.kind === 5 ? 2.9 : e.kind === 7 ? 3.0 : e.kind === 6 ? 1.9 : e.kind === 2 ? 2.3 : e.kind === 3 ? 1.55 : e.kind === 4 ? 1.15 : e.kind === 1 ? 1.25 : 1.3;
+          const r = e.kind === 2 || e.kind >= 5 ? 0.65 : 0.34;
           this.flames.spawn({ x: e.x + rnd(-r, r), y: h + rnd(-0.25, 0.35), z: e.z + rnd(-r, r), vx: rnd(-0.35, 0.35), vy: rnd(0.8, 1.7), vz: rnd(-0.35, 0.35), sx0: 0.55, sy0: 0.75, sx1: 0.55, sy1: 1.25, life: rnd(0.3, 0.48), seed: Math.random() * 10, rise: 0.8 });
           if (Math.random() < 0.4) this.glow.emit({ x: e.x + rnd(-r, r), y: h + rnd(0, 0.5), z: e.z + rnd(-r, r), vx: rnd(-0.4, 0.4), vy: rnd(1.0, 2.4), vz: rnd(-0.4, 0.4), life: rnd(0.5, 1.1), size: rnd(0.08, 0.17), color: [1.45, 0.52, 0.12], colorEnd: [0.8, 0.12, 0.02], grav: 0.6, drag: 0.5 });
+        }
+        }
+        // shocked enemies shed small violet-white arcs and static
+        const shocked = mode === 'play' && e && e.state === 2 && e.shock > 0.02;
+        if (!shocked) { this.shockTimers[i] = 0; continue; }
+        if (dt <= 0) continue;
+        this.shockTimers[i] -= dt;
+        if (this.shockTimers[i] <= 0) {
+          this.shockTimers[i] = rnd(0.06, 0.14);
+          const sh = e.kind === 5 ? 2.8 : e.kind === 7 ? 2.9 : e.kind === 6 ? 1.9 : e.kind === 2 ? 2.2 : e.kind === 3 ? 1.5 : e.kind === 4 ? 1.1 : 1.2;
+          this.glow.emit({ x: e.x + rnd(-0.45, 0.45), y: rnd(0.4, sh), z: e.z + rnd(-0.45, 0.45), vx: rnd(-1.8, 1.8), vy: rnd(0.2, 1.8), vz: rnd(-1.8, 1.8), life: rnd(0.12, 0.28), size: rnd(0.06, 0.16), color: [0.72, 0.78, 1.9], colorEnd: [0.24, 0.3, 1.0], grav: 0.4, drag: 1.6 });
+          if (Math.random() < 0.3) this.lights.flash('bolt', e.x, 1.2, e.z, 9, 0.12);
         }
       }
     }

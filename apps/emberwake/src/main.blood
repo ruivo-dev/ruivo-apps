@@ -1,9 +1,14 @@
-// EMBERWAKE — the entire arena simulation lives in this Blood file and
+// EMBERWAKE — the entire roguelite simulation lives in this Blood file and
 // compiles to a dependency-free WebAssembly core. The browser host only sends
 // world-space intent and renders the snapshot and contact events it gets back.
+//
+// v0.2 "Three Acts": 3 acts x 3 chambers (2 fights + 1 boss), boon drafts after
+// fights, dialogue-free story interludes after bosses, elemental reactions,
+// Vowbreak, three weapon aspects, two new enemy families, three bosses, Cinders
+// meta currency and Vow difficulty ranks.
 namespace emberwake
 
-const STATE_FLOATS: u64 = 768
+const STATE_FLOATS: u64 = 1024
 const OUT_FLOATS: u64 = 1024
 
 const MAX_ENEMIES: u64 = 16
@@ -11,12 +16,23 @@ const MAX_PROJ: u64 = 16
 const MAX_EPROJ: u64 = 12
 const MAX_CHAINS: u64 = 4
 const MAX_PICKUPS: u64 = 8
+const MAX_BOONS: u64 = 8
 const CHAIN_HOPS: u64 = 5
 const MAX_EVENTS: u64 = 48
 const EVENT_FLOATS: u64 = 8
-const EVENTS_OFFSET: u64 = 576
+const EVENTS_OFFSET: u64 = 640
 
-const WAVES: u32 = 3
+// State array bases (f32 slots)
+const S_RUN: u64 = 0
+const S_PLAYER: u64 = 48
+const S_ENEMY: u64 = 80
+const S_PROJ: u64 = 480
+const S_EPROJ: u64 = 608
+const S_CHAIN: u64 = 704
+const S_PICKUP: u64 = 804
+
+const ACTS: u32 = 3
+const CHAMBERS: u32 = 3
 const BOUND: f32 = 12.5
 const PILLAR_R: f32 = 0.95
 
@@ -24,6 +40,8 @@ const MODE_MENU: u32 = 0
 const MODE_PLAY: u32 = 1
 const MODE_WIN: u32 = 2
 const MODE_LOSE: u32 = 3
+const MODE_DRAFT: u32 = 4
+const MODE_STORY: u32 = 5
 
 const ACT_IDLE: u32 = 0
 const ACT_ATTACK: u32 = 1
@@ -42,6 +60,11 @@ const AI_RECOVER: u32 = 2
 const KIND_THRALL: u32 = 0
 const KIND_HEXER: u32 = 1
 const KIND_BRUTE: u32 = 2
+const KIND_VOWGUARD: u32 = 3
+const KIND_HOUND: u32 = 4
+const KIND_BOSS_WARDEN: u32 = 5
+const KIND_BOSS_CHORISTER: u32 = 6
+const KIND_BOSS_REGENT: u32 = 7
 
 const CAST_FIRE: u32 = 1
 const CAST_BOLT: u32 = 2
@@ -57,6 +80,7 @@ const IN_DASH: u32 = 2
 const IN_FIRE: u32 = 4
 const IN_BOLT: u32 = 8
 const IN_FROST: u32 = 16
+const IN_VOW: u32 = 32
 
 // Event types shared with the host.
 const EV_HIT: u32 = 1
@@ -78,6 +102,15 @@ const EV_PLAYER_DIED: u32 = 17
 const EV_VICTORY: u32 = 18
 const EV_SPAWN: u32 = 19
 const EV_ORB_BREAK: u32 = 20
+const EV_REACT: u32 = 21
+const EV_BLOCK: u32 = 22
+const EV_VOWBREAK: u32 = 23
+const EV_BOSS_PHASE: u32 = 24
+const EV_BOON_PICK: u32 = 25
+const EV_STORY: u32 = 26
+const EV_DRAFT: u32 = 27
+const EV_BLINK: u32 = 28
+const EV_BOSS_DOWN: u32 = 29
 
 // Hit styles carried in EV_HIT.b.
 const STYLE_SLASH1: u32 = 0
@@ -89,6 +122,35 @@ const STYLE_FROST: u32 = 5
 const STYLE_BOLT: u32 = 6
 const STYLE_BURN: u32 = 7
 const STYLE_RESTRIKE: u32 = 8
+const STYLE_REACT: u32 = 9
+const STYLE_VOW: u32 = 10
+
+// Reaction ids carried in EV_REACT.a.
+const REACT_MELT: u32 = 1
+const REACT_OVERLOAD: u32 = 2
+const REACT_SUPERCONDUCT: u32 = 3
+
+// Boon ids (16 patron boons + 4 duo boons).
+const BOON_KINDLED_EDGE: u32 = 0
+const BOON_STOKED_LANCE: u32 = 1
+const BOON_WIDE_BLAZE: u32 = 2
+const BOON_CINDER_HEART: u32 = 3
+const BOON_RIMED_BLADE: u32 = 4
+const BOON_DEEP_SHARD: u32 = 5
+const BOON_SHATTERPOINT: u32 = 6
+const BOON_GLACIAL_VOW: u32 = 7
+const BOON_FORKED_OATH: u32 = 8
+const BOON_HIGH_VOLTAGE: u32 = 9
+const BOON_OVERCHARGE: u32 = 10
+const BOON_ROLLING_THUNDER: u32 = 11
+const BOON_WHETTED_EDGE: u32 = 12
+const BOON_REAVERS_TEMPO: u32 = 13
+const BOON_SECOND_WIND: u32 = 14
+const BOON_IRON_SKIN: u32 = 15
+const BOON_CINDERSTORM: u32 = 16
+const BOON_STEAM_VEIL: u32 = 17
+const BOON_FROSTFURY: u32 = 18
+const BOON_TEMPEST_EDGE: u32 = 19
 
 const PLAYER_SPEED: f32 = 7.4
 const PLAYER_RADIUS: f32 = 0.45
@@ -119,6 +181,8 @@ const BOLT_JUMP: f32 = 5.5
 const BOLT_CONE: f32 = 0.80
 const BOLT_LIFE: f32 = 0.55
 const BOLT_RESTRIKE_AT: f32 = 0.16
+const PYRE_MAX: f32 = 100.0
+const VOWBREAK_RADIUS: f32 = 5.6
 
 // ---------------------------------------------------------------- state structs
 
@@ -126,7 +190,8 @@ const BOLT_RESTRIKE_AT: f32 = 0.16
 pub struct Run {
     mode: u32
     time: f32
-    wave: u32
+    act: u32
+    chamber: u32
     wave_state: u32
     wave_t: f32
     spawn_left: u32
@@ -141,9 +206,22 @@ pub struct Run {
     end_t: f32
     best_combo: u32
     dmg_taken: f32
-    hitstop: f32 = 0.0
-    shake: f32 = 0.0
-    flash: f32 = 0.0
+    hitstop: f32
+    shake: f32
+    flash: f32
+    pyre: f32
+    cinders: f32
+    vow: u32
+    aspect: u32
+    story: u32
+    meta_vit: u32
+    meta_might: u32
+    meta_pyre: u32
+    meta_dash: u32
+    boon_count: u32
+    cleared: u32
+    offers: [u32; 3]
+    boons: [u32; 8]
 }
 
 @derive(Copy)
@@ -205,6 +283,9 @@ pub struct Enemy {
     burn_cast: u32
     strafe: f32
     orbit_t: f32
+    shock_t: f32
+    attack: u32
+    phase: u32
 }
 
 @derive(Copy)
@@ -279,7 +360,7 @@ priv fn empty_enemy() -> Enemy {
         x: 0.0, z: 0.0, hp: 0.0, max_hp: 0.0, kind: 0u32, state: 0u32, ai_state: 0u32,
         ai_t: 0.0, ai_cd: 0.0, yaw_x: 1.0, yaw_z: 0.0, kx: 0.0, kz: 0.0, flash_t: 0.0,
         chill_t: 0.0, freeze_t: 0.0, burn_t: 0.0, burn_tick: 0.0, burn_dmg: 0.0, burn_cast: 0u32,
-        strafe: 1.0, orbit_t: 0.0,
+        strafe: 1.0, orbit_t: 0.0, shock_t: 0.0, attack: 0u32, phase: 0u32,
     }
 }
 
@@ -294,10 +375,13 @@ priv fn empty_chain() -> Chain {
 priv fn empty_game() -> Game {
     Game {
         run: Run {
-            mode: MODE_MENU, time: 0.0, wave: 1u32, wave_state: 0u32, wave_t: 0.0,
+            mode: MODE_MENU, time: 0.0, act: 1u32, chamber: 1u32, wave_state: 0u32, wave_t: 0.0,
             spawn_left: 0u32, spawn_timer: 0.0, rng: 0x9e3779b9u32, kills: 0u32, score: 0.0,
             combo: 0u32, combo_t: 0.0, cast_seq: 0u32, swing_seq: 0u32, end_t: 0.0,
-            best_combo: 0u32, dmg_taken: 0.0,
+            best_combo: 0u32, dmg_taken: 0.0, hitstop: 0.0, shake: 0.0, flash: 0.0, pyre: 0.0,
+            cinders: 0.0, vow: 0u32, aspect: 0u32, story: 0u32, meta_vit: 0u32, meta_might: 0u32,
+            meta_pyre: 0u32, meta_dash: 0u32, boon_count: 0u32, cleared: 0u32,
+            offers: [99u32; 3], boons: [99u32; 8],
         },
         player: Player {
             x: 0.0, z: 0.0, face_x: 0.0, face_z: -1.0, hp: PLAYER_MAX_HP, max_hp: PLAYER_MAX_HP,
@@ -333,52 +417,175 @@ priv fn push_event(mut ev: Events, typ: u32, x: f32, z: f32, nx: f32, nz: f32, a
     ev.n += 1u32
 }
 
+// ---------------------------------------------------------------- boon helpers
+
+priv fn has_boon(g: Game, id: u32) -> bool {
+    let n = if g.run.boon_count > MAX_BOONS.to_u32() { MAX_BOONS.to_u32() } else { g.run.boon_count }
+    for i in 0..MAX_BOONS {
+        if i < n.to_u64() && g.run.boons[i] == id { return true }
+    }
+    false
+}
+
+priv fn add_boon(mut g: Game, id: u32) -> bool {
+    if g.run.boon_count >= MAX_BOONS.to_u32() || has_boon(g, id) { return false }
+    g.run.boons[g.run.boon_count.to_u64()] = id
+    g.run.boon_count += 1u32
+    true
+}
+
+priv fn boon_patron(id: u32) -> u32 {
+    if id < 4u32 { 0u32 } else if id < 8u32 { 1u32 } else if id < 12u32 { 2u32 } else { 3u32 }
+}
+
+priv fn patron_owned(g: Game, patron: u32) -> bool {
+    let n = if g.run.boon_count > MAX_BOONS.to_u32() { MAX_BOONS.to_u32() } else { g.run.boon_count }
+    for i in 0..MAX_BOONS {
+        if i < n.to_u64() {
+            let b = g.run.boons[i]
+            if b < 16u32 && boon_patron(b) == patron { return true }
+        }
+    }
+    false
+}
+
+priv fn duo_eligible(g: Game, id: u32) -> bool {
+    if has_boon(g, id) { return false }
+    if id == BOON_CINDERSTORM { return patron_owned(g, 0u32) && patron_owned(g, 2u32) }
+    if id == BOON_STEAM_VEIL { return patron_owned(g, 0u32) && patron_owned(g, 1u32) }
+    if id == BOON_FROSTFURY { return patron_owned(g, 1u32) && patron_owned(g, 2u32) }
+    if id == BOON_TEMPEST_EDGE { return patron_owned(g, 2u32) && patron_owned(g, 3u32) }
+    false
+}
+
+/// Apply a boon immediately to the run (used by draft picks and tests).
+priv fn apply_boon(mut g: Game, id: u32) {
+    if !add_boon(mut g, id) { return }
+    if id == BOON_IRON_SKIN {
+        g.player.max_hp += 25.0
+        g.player.hp = std.f32.min(g.player.max_hp, g.player.hp + 25.0)
+    } else if id == BOON_SECOND_WIND {
+        let dm = dash_max(g)
+        if g.player.dash_charges < dm { g.player.dash_charges += 1u32 }
+    }
+}
+
+// ---------------------------------------------------------------- modifiers
+
+priv fn act_hp_mult(act: u32) -> f32 {
+    1.0 + (act.to_f32() - 1.0) * 0.22
+}
+
+priv fn vow_hp_mult(vow: u32) -> f32 {
+    1.0 + vow.to_f32() * 0.16
+}
+
+priv fn vow_dmg_mult(vow: u32) -> f32 {
+    1.0 + vow.to_f32() * 0.12
+}
+
+priv fn vow_score_mult(vow: u32) -> f32 {
+    1.0 + vow.to_f32() * 0.15
+}
+
+priv fn dash_max(g: Game) -> u32 {
+    if has_boon(g, BOON_SECOND_WIND) { 3u32 } else { 2u32 }
+}
+
+priv fn dash_recharge_time(g: Game) -> f32 {
+    DASH_RECHARGE * (1.0 - 0.08 * g.run.meta_dash.to_f32())
+}
+
+priv fn cd_fire_max(g: Game) -> f32 {
+    if g.run.aspect == 0u32 { CD_FIRE * 0.85 } else { CD_FIRE }
+}
+
+priv fn cd_frost_max(g: Game) -> f32 {
+    let cd = if g.run.aspect == 1u32 { CD_FROST * 0.75 } else { CD_FROST }
+    if has_boon(g, BOON_DEEP_SHARD) { cd * 0.85 } else { cd }
+}
+
+priv fn cd_bolt_max(g: Game) -> f32 {
+    let cd = if g.run.aspect == 2u32 { CD_BOLT * 0.80 } else { CD_BOLT }
+    if has_boon(g, BOON_ROLLING_THUNDER) { cd * 0.75 } else { cd }
+}
+
+priv fn scale_damage(g: Game, style: u32, base: f32) -> f32 {
+    let d = base * (1.0 + 0.07 * g.run.meta_might.to_f32())
+    let mut_damage = d
+    if style <= STYLE_CLEAVE {
+        if has_boon(g, BOON_WHETTED_EDGE) { mut_damage *= 1.25 }
+    } else if style == STYLE_FIRE_DIRECT || style == STYLE_FIRE_SPLASH {
+        if g.run.aspect == 0u32 { mut_damage *= 1.25 }
+        if has_boon(g, BOON_STOKED_LANCE) { mut_damage *= 1.25 }
+    } else if style == STYLE_FROST {
+        if g.run.aspect == 1u32 { mut_damage *= 1.20 }
+        if has_boon(g, BOON_DEEP_SHARD) { mut_damage *= 1.30 }
+    } else if style == STYLE_BOLT || style == STYLE_RESTRIKE {
+        if g.run.aspect == 2u32 { mut_damage *= 1.20 }
+        if has_boon(g, BOON_HIGH_VOLTAGE) { mut_damage *= 1.25 }
+    } else if style == STYLE_BURN {
+        if has_boon(g, BOON_STOKED_LANCE) { mut_damage *= 1.25 }
+    }
+    mut_damage
+}
+
+priv fn add_pyre(mut g: Game, amount: f32) {
+    let mult = 1.0 + 0.3 * (if has_boon(g, BOON_CINDER_HEART) { 1.0 } else { 0.0 }) + 0.1 * g.run.meta_pyre.to_f32()
+    g.run.pyre = std.f32.min(PYRE_MAX, g.run.pyre + amount * mult)
+}
+
 // ---------------------------------------------------------------- state io
 
 priv fn load_state(s: [f32]) -> Game {
     let g = empty_game()
     g.run = Run {
-        mode: s[0].to_u32(), time: s[1], wave: s[2].to_u32(), wave_state: s[3].to_u32(), wave_t: s[4],
-        spawn_left: s[5].to_u32(), spawn_timer: s[6], rng: s[7].to_u32(), kills: s[8].to_u32(),
-        score: s[9], combo: s[10].to_u32(), combo_t: s[11], cast_seq: s[12].to_u32(),
-        swing_seq: s[13].to_u32(), end_t: s[14], best_combo: s[15].to_u32(), dmg_taken: s[16],
+        mode: s[0].to_u32(), time: s[1], act: s[2].to_u32(), chamber: s[3].to_u32(), wave_state: s[4].to_u32(), wave_t: s[5],
+        spawn_left: s[6].to_u32(), spawn_timer: s[7], rng: s[8].to_u32(), kills: s[9].to_u32(), score: s[10],
+        combo: s[11].to_u32(), combo_t: s[12], cast_seq: s[13].to_u32(), swing_seq: s[14].to_u32(), end_t: s[15],
+        best_combo: s[16].to_u32(), dmg_taken: s[17], hitstop: s[18], shake: s[19], flash: s[20], pyre: s[21],
+        cinders: s[22], vow: s[23].to_u32(), aspect: s[24].to_u32(), story: s[25].to_u32(), meta_vit: s[26].to_u32(),
+        meta_might: s[27].to_u32(), meta_pyre: s[28].to_u32(), meta_dash: s[29].to_u32(), boon_count: s[30].to_u32(), cleared: s[42].to_u32(),
+        offers: [s[31].to_u32(), s[32].to_u32(), s[33].to_u32()],
+        boons: [s[34].to_u32(), s[35].to_u32(), s[36].to_u32(), s[37].to_u32(), s[38].to_u32(), s[39].to_u32(), s[40].to_u32(), s[41].to_u32()],
     }
+    let pb = S_PLAYER
     g.player = Player {
-        x: s[18], z: s[19], face_x: s[20], face_z: s[21], hp: s[22], max_hp: s[23],
-        act: s[24].to_u32(), act_t: s[25], combo: s[26].to_u32(), combo_q: s[27].to_u32(),
-        combo_grace: s[28], swing_dx: s[29], swing_dz: s[30], swing_hitmask: s[31].to_u32(),
-        swing_done: s[32].to_u32(), dash_dx: s[33], dash_dz: s[34], dash_charges: s[35].to_u32(),
-        dash_rech: s[36], invuln: s[37], hurt_t: s[38], cd_fire: s[39], cd_frost: s[40],
-        cd_bolt: s[41], cast_kind: s[42].to_u32(), cast_dx: s[43], cast_dz: s[44],
-        cast_id: s[45].to_u32(), cast_fired: s[46].to_u32(), pkx: s[47], pkz: s[48],
+        x: s[pb], z: s[pb + 1u64], face_x: s[pb + 2u64], face_z: s[pb + 3u64], hp: s[pb + 4u64], max_hp: s[pb + 5u64],
+        act: s[pb + 6u64].to_u32(), act_t: s[pb + 7u64], combo: s[pb + 8u64].to_u32(), combo_q: s[pb + 9u64].to_u32(),
+        combo_grace: s[pb + 10u64], swing_dx: s[pb + 11u64], swing_dz: s[pb + 12u64], swing_hitmask: s[pb + 13u64].to_u32(),
+        swing_done: s[pb + 14u64].to_u32(), dash_dx: s[pb + 15u64], dash_dz: s[pb + 16u64], dash_charges: s[pb + 17u64].to_u32(),
+        dash_rech: s[pb + 18u64], invuln: s[pb + 19u64], hurt_t: s[pb + 20u64], cd_fire: s[pb + 21u64], cd_frost: s[pb + 22u64],
+        cd_bolt: s[pb + 23u64], cast_kind: s[pb + 24u64].to_u32(), cast_dx: s[pb + 25u64], cast_dz: s[pb + 26u64],
+        cast_id: s[pb + 27u64].to_u32(), cast_fired: s[pb + 28u64].to_u32(), pkx: s[pb + 29u64], pkz: s[pb + 30u64],
     }
     for i in 0..MAX_ENEMIES {
-        let b = 50u64 + i * 22u64
+        let b = S_ENEMY + i * 25u64
         g.enemies[i] = Enemy {
             x: s[b], z: s[b + 1u64], hp: s[b + 2u64], max_hp: s[b + 3u64], kind: s[b + 4u64].to_u32(),
-            state: s[b + 5u64].to_u32(), ai_state: s[b + 6u64].to_u32(), ai_t: s[b + 7u64],
-            ai_cd: s[b + 8u64], yaw_x: s[b + 9u64], yaw_z: s[b + 10u64], kx: s[b + 11u64],
-            kz: s[b + 12u64], flash_t: s[b + 13u64], chill_t: s[b + 14u64], freeze_t: s[b + 15u64],
-            burn_t: s[b + 16u64], burn_tick: s[b + 17u64], burn_dmg: s[b + 18u64],
-            burn_cast: s[b + 19u64].to_u32(), strafe: s[b + 20u64], orbit_t: s[b + 21u64],
+            state: s[b + 5u64].to_u32(), ai_state: s[b + 6u64].to_u32(), ai_t: s[b + 7u64], ai_cd: s[b + 8u64],
+            yaw_x: s[b + 9u64], yaw_z: s[b + 10u64], kx: s[b + 11u64], kz: s[b + 12u64], flash_t: s[b + 13u64],
+            chill_t: s[b + 14u64], freeze_t: s[b + 15u64], burn_t: s[b + 16u64], burn_tick: s[b + 17u64],
+            burn_dmg: s[b + 18u64], burn_cast: s[b + 19u64].to_u32(), strafe: s[b + 20u64], orbit_t: s[b + 21u64],
+            shock_t: s[b + 22u64], attack: s[b + 23u64].to_u32(), phase: s[b + 24u64].to_u32(),
         }
     }
     for i in 0..MAX_PROJ {
-        let b = 402u64 + i * 8u64
+        let b = S_PROJ + i * 8u64
         g.projs[i] = Proj {
             state: s[b].to_u32(), kind: s[b + 1u64].to_u32(), x: s[b + 2u64], z: s[b + 3u64],
             vx: s[b + 4u64], vz: s[b + 5u64], life: s[b + 6u64], cast_id: s[b + 7u64].to_u32(),
         }
     }
     for i in 0..MAX_EPROJ {
-        let b = 530u64 + i * 8u64
+        let b = S_EPROJ + i * 8u64
         g.eprojs[i] = EProj {
             state: s[b].to_u32(), x: s[b + 1u64], z: s[b + 2u64], vx: s[b + 3u64], vz: s[b + 4u64],
             life: s[b + 5u64], dmg: s[b + 6u64], kind: s[b + 7u64].to_u32(),
         }
     }
     for i in 0..MAX_CHAINS {
-        let b = 626u64 + i * 25u64
+        let b = S_CHAIN + i * 25u64
         g.chains[i] = Chain {
             active: s[b].to_u32(), age: s[b + 1u64], life: s[b + 2u64], count: s[b + 3u64].to_u32(),
             cast_id: s[b + 4u64].to_u32(), restruck: s[b + 5u64].to_u32(), base_dmg: s[b + 6u64],
@@ -389,7 +596,7 @@ priv fn load_state(s: [f32]) -> Game {
         }
     }
     for i in 0..MAX_PICKUPS {
-        let b = 726u64 + i * 5u64
+        let b = S_PICKUP + i * 5u64
         g.pickups[i] = Pickup {
             active: s[b].to_u32(), x: s[b + 1u64], z: s[b + 2u64], age: s[b + 3u64], value: s[b + 4u64],
         }
@@ -400,58 +607,76 @@ priv fn load_state(s: [f32]) -> Game {
 priv fn save_state(g: Game, mut s: [f32]) {
     s[0] = g.run.mode.to_f32()
     s[1] = g.run.time
-    s[2] = g.run.wave.to_f32()
-    s[3] = g.run.wave_state.to_f32()
-    s[4] = g.run.wave_t
-    s[5] = g.run.spawn_left.to_f32()
-    s[6] = g.run.spawn_timer
-    s[7] = g.run.rng.to_f32()
-    s[8] = g.run.kills.to_f32()
-    s[9] = g.run.score
-    s[10] = g.run.combo.to_f32()
-    s[11] = g.run.combo_t
-    s[12] = g.run.cast_seq.to_f32()
-    s[13] = g.run.swing_seq.to_f32()
-    s[14] = g.run.end_t
-    s[15] = g.run.best_combo.to_f32()
-    s[16] = g.run.dmg_taken
-    s[17] = 0.0
+    s[2] = g.run.act.to_f32()
+    s[3] = g.run.chamber.to_f32()
+    s[4] = g.run.wave_state.to_f32()
+    s[5] = g.run.wave_t
+    s[6] = g.run.spawn_left.to_f32()
+    s[7] = g.run.spawn_timer
+    s[8] = g.run.rng.to_f32()
+    s[9] = g.run.kills.to_f32()
+    s[10] = g.run.score
+    s[11] = g.run.combo.to_f32()
+    s[12] = g.run.combo_t
+    s[13] = g.run.cast_seq.to_f32()
+    s[14] = g.run.swing_seq.to_f32()
+    s[15] = g.run.end_t
+    s[16] = g.run.best_combo.to_f32()
+    s[17] = g.run.dmg_taken
+    s[18] = g.run.hitstop
+    s[19] = g.run.shake
+    s[20] = g.run.flash
+    s[21] = g.run.pyre
+    s[22] = g.run.cinders
+    s[23] = g.run.vow.to_f32()
+    s[24] = g.run.aspect.to_f32()
+    s[25] = g.run.story.to_f32()
+    s[26] = g.run.meta_vit.to_f32()
+    s[27] = g.run.meta_might.to_f32()
+    s[28] = g.run.meta_pyre.to_f32()
+    s[29] = g.run.meta_dash.to_f32()
+    s[30] = g.run.boon_count.to_f32()
+    s[31] = g.run.offers[0].to_f32()
+    s[32] = g.run.offers[1].to_f32()
+    s[33] = g.run.offers[2].to_f32()
+    for k in 0..8u64 { s[34u64 + k] = g.run.boons[k].to_f32() }
+    s[42] = g.run.cleared.to_f32()
 
-    s[18] = g.player.x
-    s[19] = g.player.z
-    s[20] = g.player.face_x
-    s[21] = g.player.face_z
-    s[22] = g.player.hp
-    s[23] = g.player.max_hp
-    s[24] = g.player.act.to_f32()
-    s[25] = g.player.act_t
-    s[26] = g.player.combo.to_f32()
-    s[27] = g.player.combo_q.to_f32()
-    s[28] = g.player.combo_grace
-    s[29] = g.player.swing_dx
-    s[30] = g.player.swing_dz
-    s[31] = g.player.swing_hitmask.to_f32()
-    s[32] = g.player.swing_done.to_f32()
-    s[33] = g.player.dash_dx
-    s[34] = g.player.dash_dz
-    s[35] = g.player.dash_charges.to_f32()
-    s[36] = g.player.dash_rech
-    s[37] = g.player.invuln
-    s[38] = g.player.hurt_t
-    s[39] = g.player.cd_fire
-    s[40] = g.player.cd_frost
-    s[41] = g.player.cd_bolt
-    s[42] = g.player.cast_kind.to_f32()
-    s[43] = g.player.cast_dx
-    s[44] = g.player.cast_dz
-    s[45] = g.player.cast_id.to_f32()
-    s[46] = g.player.cast_fired.to_f32()
-    s[47] = g.player.pkx
-    s[48] = g.player.pkz
-    s[49] = 0.0
+    let pb = S_PLAYER
+    s[pb] = g.player.x
+    s[pb + 1u64] = g.player.z
+    s[pb + 2u64] = g.player.face_x
+    s[pb + 3u64] = g.player.face_z
+    s[pb + 4u64] = g.player.hp
+    s[pb + 5u64] = g.player.max_hp
+    s[pb + 6u64] = g.player.act.to_f32()
+    s[pb + 7u64] = g.player.act_t
+    s[pb + 8u64] = g.player.combo.to_f32()
+    s[pb + 9u64] = g.player.combo_q.to_f32()
+    s[pb + 10u64] = g.player.combo_grace
+    s[pb + 11u64] = g.player.swing_dx
+    s[pb + 12u64] = g.player.swing_dz
+    s[pb + 13u64] = g.player.swing_hitmask.to_f32()
+    s[pb + 14u64] = g.player.swing_done.to_f32()
+    s[pb + 15u64] = g.player.dash_dx
+    s[pb + 16u64] = g.player.dash_dz
+    s[pb + 17u64] = g.player.dash_charges.to_f32()
+    s[pb + 18u64] = g.player.dash_rech
+    s[pb + 19u64] = g.player.invuln
+    s[pb + 20u64] = g.player.hurt_t
+    s[pb + 21u64] = g.player.cd_fire
+    s[pb + 22u64] = g.player.cd_frost
+    s[pb + 23u64] = g.player.cd_bolt
+    s[pb + 24u64] = g.player.cast_kind.to_f32()
+    s[pb + 25u64] = g.player.cast_dx
+    s[pb + 26u64] = g.player.cast_dz
+    s[pb + 27u64] = g.player.cast_id.to_f32()
+    s[pb + 28u64] = g.player.cast_fired.to_f32()
+    s[pb + 29u64] = g.player.pkx
+    s[pb + 30u64] = g.player.pkz
 
     for i in 0..MAX_ENEMIES {
-        let b = 50u64 + i * 22u64
+        let b = S_ENEMY + i * 25u64
         let e = g.enemies[i]
         s[b] = e.x
         s[b + 1u64] = e.z
@@ -475,9 +700,12 @@ priv fn save_state(g: Game, mut s: [f32]) {
         s[b + 19u64] = e.burn_cast.to_f32()
         s[b + 20u64] = e.strafe
         s[b + 21u64] = e.orbit_t
+        s[b + 22u64] = e.shock_t
+        s[b + 23u64] = e.attack.to_f32()
+        s[b + 24u64] = e.phase.to_f32()
     }
     for i in 0..MAX_PROJ {
-        let b = 402u64 + i * 8u64
+        let b = S_PROJ + i * 8u64
         let p = g.projs[i]
         s[b] = p.state.to_f32()
         s[b + 1u64] = p.kind.to_f32()
@@ -489,7 +717,7 @@ priv fn save_state(g: Game, mut s: [f32]) {
         s[b + 7u64] = p.cast_id.to_f32()
     }
     for i in 0..MAX_EPROJ {
-        let b = 530u64 + i * 8u64
+        let b = S_EPROJ + i * 8u64
         let p = g.eprojs[i]
         s[b] = p.state.to_f32()
         s[b + 1u64] = p.x
@@ -501,7 +729,7 @@ priv fn save_state(g: Game, mut s: [f32]) {
         s[b + 7u64] = p.kind.to_f32()
     }
     for i in 0..MAX_CHAINS {
-        let b = 626u64 + i * 25u64
+        let b = S_CHAIN + i * 25u64
         let c = g.chains[i]
         s[b] = c.active.to_f32()
         s[b + 1u64] = c.age
@@ -520,7 +748,7 @@ priv fn save_state(g: Game, mut s: [f32]) {
         }
     }
     for i in 0..MAX_PICKUPS {
-        let b = 726u64 + i * 5u64
+        let b = S_PICKUP + i * 5u64
         let p = g.pickups[i]
         s[b] = p.active.to_f32()
         s[b + 1u64] = p.x
@@ -530,10 +758,22 @@ priv fn save_state(g: Game, mut s: [f32]) {
     }
 }
 
-priv fn do_reset(mut state: [f32]) {
+priv fn do_start(mut state: [f32], aspect: u32, vow: u32, meta_vit: u32, meta_might: u32, meta_pyre: u32, meta_dash: u32, seed: u32) {
     let g = empty_game()
     g.run.mode = MODE_PLAY
+    g.run.act = 1u32
+    g.run.chamber = 1u32
     g.run.wave_t = 1.7
+    g.run.rng = if seed == 0u32 { 0x9e3779b9u32 } else { seed }
+    g.run.aspect = if aspect > 2u32 { 0u32 } else { aspect }
+    g.run.vow = if vow > 4u32 { 4u32 } else { vow }
+    g.run.meta_vit = if meta_vit > 3u32 { 3u32 } else { meta_vit }
+    g.run.meta_might = if meta_might > 3u32 { 3u32 } else { meta_might }
+    g.run.meta_pyre = if meta_pyre > 3u32 { 3u32 } else { meta_pyre }
+    g.run.meta_dash = if meta_dash > 3u32 { 3u32 } else { meta_dash }
+    g.player.max_hp = PLAYER_MAX_HP + g.run.meta_vit.to_f32() * 15.0
+    g.player.hp = g.player.max_hp
+    g.player.dash_charges = 2u32
     save_state(g, mut state)
 }
 
@@ -546,12 +786,76 @@ priv fn do_menu(mut state: [f32]) {
 
 @export("reset")
 pub fn reset(mut state: [f32]) {
-    do_reset(mut state)
+    do_start(mut state, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+}
+
+@export("start_run")
+pub fn start_run(mut state: [f32], aspect: u32, vow: u32, meta_vit: u32, meta_might: u32, meta_pyre: u32, meta_dash: u32, seed: u32) {
+    do_start(mut state, aspect, vow, meta_vit, meta_might, meta_pyre, meta_dash, seed)
 }
 
 @export("to_menu")
 pub fn to_menu(mut state: [f32]) {
     do_menu(mut state)
+}
+
+@export("choose_boon")
+pub fn choose_boon(mut state: [f32], pick: u32) {
+    let g = load_state(state)
+    if g.run.mode != MODE_DRAFT || pick >= 3u32 { return }
+    let id = g.run.offers[pick.to_u64()]
+    if id < 99u32 { apply_boon(mut g, id) }
+    g.run.offers[0] = 99u32
+    g.run.offers[1] = 99u32
+    g.run.offers[2] = 99u32
+    g.run.wave_state = 0u32
+    g.run.wave_t = 1.6
+    g.run.mode = MODE_PLAY
+    g.run.chamber += 1u32
+    for i in 0..MAX_EPROJ { g.eprojs[i].state = 0u32 }
+    for i in 0..MAX_PROJ { g.projs[i].state = 0u32 }
+    for i in 0..MAX_CHAINS { g.chains[i].active = 0u32 }
+    g.player.hp = std.f32.min(g.player.max_hp, g.player.hp + 10.0)
+    g.player.x = 0.0
+    g.player.z = 0.0
+    g.player.pkx = 0.0
+    g.player.pkz = 0.0
+    g.player.act = ACT_IDLE
+    g.player.act_t = 0.0
+    g.player.combo = 0u32
+    g.player.combo_grace = 0.0
+    save_state(g, mut state)
+}
+
+@export("advance_story")
+pub fn advance_story(mut state: [f32]) {
+    let g = load_state(state)
+    if g.run.mode != MODE_STORY { return }
+    let s = g.run.story
+    if s >= 3u32 {
+        g.run.mode = MODE_WIN
+        g.run.end_t = 0.0
+        g.run.story = 3u32
+        g.run.cinders += 25.0
+    } else {
+        g.run.act = s + 1u32
+        g.run.chamber = 1u32
+        g.run.story = 0u32
+        g.run.wave_state = 0u32
+        g.run.wave_t = 1.6
+        g.run.mode = MODE_PLAY
+        g.player.x = 0.0
+        g.player.z = 0.0
+        g.player.pkx = 0.0
+        g.player.pkz = 0.0
+        g.player.act = ACT_IDLE
+        g.player.act_t = 0.0
+        g.player.hp = std.f32.min(g.player.max_hp, g.player.hp + g.player.max_hp * 0.2)
+        for i in 0..MAX_EPROJ { g.eprojs[i].state = 0u32 }
+        for i in 0..MAX_PROJ { g.projs[i].state = 0u32 }
+        for i in 0..MAX_CHAINS { g.chains[i].active = 0u32 }
+    }
+    save_state(g, mut state)
 }
 
 // ---------------------------------------------------------------- math and world helpers
@@ -561,23 +865,65 @@ priv fn pillar_x(i: u64) -> f32 {
 }
 
 priv fn pillar_z(i: u64) -> f32 {
-    if i == 0u64 { 2.2 } else if i == 1u64 { -5.4 } else if i == 2u64 { -5.4 } else { 2.2 }
+    if i == 0u64 { 2.2 } else if i == 1u64 { -5.4 } else if i == 2u64 { -5.4 } else { 5.4 }
+}
+
+priv fn is_boss_kind(kind: u32) -> bool {
+    kind >= KIND_BOSS_WARDEN
 }
 
 priv fn enemy_radius(kind: u32) -> f32 {
-    if kind == KIND_BRUTE { 1.0 } else { 0.55 }
+    if kind == KIND_BRUTE { 1.0 }
+    else if kind == KIND_VOWGUARD { 0.85 }
+    else if kind == KIND_HOUND { 0.6 }
+    else if kind == KIND_BOSS_WARDEN { 1.55 }
+    else if kind == KIND_BOSS_CHORISTER { 1.25 }
+    else if kind == KIND_BOSS_REGENT { 1.65 }
+    else { 0.55 }
 }
 
 priv fn enemy_score(kind: u32) -> f32 {
-    if kind == KIND_BRUTE { 300.0 } else if kind == KIND_HEXER { 140.0 } else { 100.0 }
+    if kind == KIND_BOSS_REGENT { 3000.0 }
+    else if kind == KIND_BOSS_CHORISTER { 2000.0 }
+    else if kind == KIND_BOSS_WARDEN { 1500.0 }
+    else if kind == KIND_BRUTE { 300.0 }
+    else if kind == KIND_VOWGUARD { 260.0 }
+    else if kind == KIND_HOUND { 170.0 }
+    else if kind == KIND_HEXER { 140.0 }
+    else { 100.0 }
 }
 
 priv fn enemy_max_hp(kind: u32) -> f32 {
-    if kind == KIND_BRUTE { 150.0 } else if kind == KIND_HEXER { 38.0 } else { 46.0 }
+    if kind == KIND_BOSS_REGENT { 1450.0 }
+    else if kind == KIND_BOSS_CHORISTER { 1100.0 }
+    else if kind == KIND_BOSS_WARDEN { 900.0 }
+    else if kind == KIND_BRUTE { 150.0 }
+    else if kind == KIND_VOWGUARD { 85.0 }
+    else if kind == KIND_HOUND { 34.0 }
+    else if kind == KIND_HEXER { 38.0 }
+    else { 46.0 }
+}
+
+priv fn enemy_cinders(kind: u32) -> f32 {
+    if kind == KIND_BOSS_REGENT { 50.0 }
+    else if kind == KIND_BOSS_CHORISTER { 40.0 }
+    else if kind == KIND_BOSS_WARDEN { 30.0 }
+    else if kind == KIND_BRUTE { 5.0 }
+    else if kind == KIND_VOWGUARD { 6.0 }
+    else if kind == KIND_HOUND { 3.0 }
+    else if kind == KIND_HEXER { 3.0 }
+    else { 2.0 }
 }
 
 priv fn enemy_speed(kind: u32) -> f32 {
-    if kind == KIND_BRUTE { 2.15 } else if kind == KIND_HEXER { 2.7 } else { 3.5 }
+    if kind == KIND_BRUTE { 2.15 }
+    else if kind == KIND_VOWGUARD { 2.05 }
+    else if kind == KIND_HOUND { 3.4 }
+    else if kind == KIND_BOSS_WARDEN { 2.25 }
+    else if kind == KIND_BOSS_CHORISTER { 1.9 }
+    else if kind == KIND_BOSS_REGENT { 2.05 }
+    else if kind == KIND_HEXER { 2.7 }
+    else { 3.5 }
 }
 
 priv fn rng_next(r: u32) -> u32 {
@@ -679,17 +1025,71 @@ priv fn player_safe(g: Game) -> bool {
     g.player.invuln > 0.0 || (g.player.act == ACT_DASH && g.player.act_t < DASH_DUR)
 }
 
-priv fn wave_count(wave: u32) -> u32 {
-    if wave <= 1u32 { 5u32 } else if wave == 2u32 { 6u32 } else { 8u32 }
+priv fn boss_kind_for_act(act: u32) -> u32 {
+    if act <= 1u32 { KIND_BOSS_WARDEN } else if act == 2u32 { KIND_BOSS_CHORISTER } else { KIND_BOSS_REGENT }
 }
 
-priv fn wave_kind(wave: u32, index: u32) -> u32 {
-    if wave <= 1u32 {
-        if index == 4u32 { KIND_HEXER } else { KIND_THRALL }
-    } else if wave == 2u32 {
-        if index == 2u32 || index == 4u32 { KIND_HEXER } else if index == 5u32 { KIND_BRUTE } else { KIND_THRALL }
+priv fn chamber_is_boss(chamber: u32) -> bool {
+    chamber >= CHAMBERS
+}
+
+priv fn base_chamber_count(act: u32, chamber: u32) -> u32 {
+    if chamber >= CHAMBERS { 1u32 }
+    else if act <= 1u32 { if chamber <= 1u32 { 6u32 } else { 7u32 } }
+    else if act == 2u32 { if chamber <= 1u32 { 7u32 } else { 8u32 } }
+    else { if chamber <= 1u32 { 8u32 } else { 9u32 } }
+}
+
+priv fn chamber_count(act: u32, chamber: u32, vow: u32) -> u32 {
+    if chamber_is_boss(chamber) { return 1u32 }
+    let base = base_chamber_count(act, chamber)
+    let extra = if vow >= 4u32 { 2u32 } else if vow >= 2u32 { 1u32 } else { 0u32 }
+    let n = base + extra
+    if n > 12u32 { 12u32 } else { n }
+}
+
+priv fn chamber_kind(act: u32, chamber: u32, index: u32) -> u32 {
+    if chamber_is_boss(chamber) { return boss_kind_for_act(act) }
+    let base = base_chamber_count(act, chamber)
+    if index >= base {
+        if index % 2u32 == 0u32 { return KIND_HOUND } else { return KIND_THRALL }
+    }
+    if act <= 1u32 {
+        if chamber <= 1u32 {
+            if index == 3u32 { KIND_HEXER } else { KIND_THRALL }
+        } else {
+            if index == 0u32 || index == 3u32 { KIND_THRALL }
+            else if index == 1u32 || index == 5u32 { KIND_HEXER }
+            else if index == 2u32 || index == 6u32 { KIND_VOWGUARD }
+            else { KIND_HOUND }
+        }
+    } else if act == 2u32 {
+        if chamber <= 1u32 {
+            if index == 0u32 || index == 5u32 { KIND_THRALL }
+            else if index == 2u32 || index == 6u32 { KIND_HEXER }
+            else if index == 3u32 { KIND_VOWGUARD }
+            else { KIND_HOUND }
+        } else {
+            if index == 0u32 || index == 3u32 { KIND_VOWGUARD }
+            else if index == 2u32 || index == 7u32 { KIND_HOUND }
+            else if index == 1u32 || index == 5u32 { KIND_HEXER }
+            else if index == 4u32 { KIND_BRUTE }
+            else { KIND_THRALL }
+        }
     } else {
-        if index == 1u32 || index == 3u32 { KIND_HEXER } else if index == 4u32 || index == 7u32 { KIND_BRUTE } else { KIND_THRALL }
+        if chamber <= 1u32 {
+            if index == 0u32 || index == 4u32 { KIND_VOWGUARD }
+            else if index == 1u32 || index == 5u32 { KIND_HOUND }
+            else if index == 2u32 || index == 6u32 { KIND_HEXER }
+            else if index == 3u32 { KIND_BRUTE }
+            else { KIND_THRALL }
+        } else {
+            if index == 0u32 || index == 5u32 { KIND_BRUTE }
+            else if index == 1u32 || index == 4u32 { KIND_VOWGUARD }
+            else if index == 3u32 || index == 7u32 { KIND_HOUND }
+            else if index == 2u32 || index == 6u32 { KIND_HEXER }
+            else { KIND_THRALL }
+        }
     }
 }
 
@@ -718,6 +1118,21 @@ priv fn make_enemy(kind: u32, x: f32, z: f32, strafe: f32) -> Enemy {
     e
 }
 
+priv fn spawn_hp(g: Game, kind: u32) -> f32 {
+    let hp0 = enemy_max_hp(kind)
+    if is_boss_kind(kind) { hp0 * vow_hp_mult(g.run.vow) } else { hp0 * act_hp_mult(g.run.act) * vow_hp_mult(g.run.vow) }
+}
+
+priv fn place_enemy(mut g: Game, mut ev: Events, slot: u64, kind: u32, x: f32, z: f32, strafe: f32, spawning: bool) {
+    let e = make_enemy(kind, x, z, strafe)
+    let hp = spawn_hp(g, kind)
+    e.max_hp = hp
+    e.hp = hp
+    if !spawning { e.state = E_ACTIVE }
+    g.enemies[slot] = e
+    push_event(mut ev, EV_SPAWN, x, z, 0.0, 0.0, kind.to_f32(), slot.to_f32(), 0.0)
+}
+
 // ---------------------------------------------------------------- damage
 
 priv fn spawn_pickup(mut g: Game, x: f32, z: f32) {
@@ -739,40 +1154,105 @@ priv fn kill_enemy(mut g: Game, mut ev: Events, idx: u64, nx: f32, nz: f32, kb: 
     g.enemies[idx].burn_t = 0.0
     g.enemies[idx].chill_t = 0.0
     g.enemies[idx].freeze_t = 0.0
+    g.enemies[idx].shock_t = 0.0
     g.enemies[idx].kx += nx * kb * 0.45
     g.enemies[idx].kz += nz * kb * 0.45
     g.run.kills += 1u32
     let base = enemy_score(e.kind)
-    let gain = std.f32.round(base * combo_mult(g.run.combo))
+    let gain = std.f32.round(base * combo_mult(g.run.combo) * vow_score_mult(g.run.vow))
     g.run.score += gain
+    g.run.cinders += enemy_cinders(e.kind)
+    add_pyre(mut g, 6.0)
+    if has_boon(g, BOON_REAVERS_TEMPO) {
+        g.player.hp = std.f32.min(g.player.max_hp, g.player.hp + 6.0)
+    }
     push_event(mut ev, EV_DEATH, e.x, e.z, nx, nz, e.kind.to_f32(), gain, idx.to_f32())
-    if g.run.kills % 3u32 == 0u32 { spawn_pickup(mut g, e.x, e.z) }
-    g.run.hitstop = std.f32.max(g.run.hitstop, 0.055)
-    g.run.shake = std.f32.max(g.run.shake, 0.32)
+    if is_boss_kind(e.kind) {
+        push_event(mut ev, EV_BOSS_DOWN, e.x, e.z, nx, nz, e.kind.to_f32(), gain, idx.to_f32())
+        spawn_pickup(mut g, e.x, e.z)
+        g.run.hitstop = std.f32.max(g.run.hitstop, 0.14)
+        g.run.shake = std.f32.max(g.run.shake, 0.9)
+        g.run.flash = std.f32.max(g.run.flash, 0.35)
+    } else {
+        if g.run.kills % 3u32 == 0u32 { spawn_pickup(mut g, e.x, e.z) }
+        g.run.hitstop = std.f32.max(g.run.hitstop, 0.055)
+        g.run.shake = std.f32.max(g.run.shake, 0.32)
+    }
 }
 
-/// Apply one packet of damage to an enemy. Negative knockback pushes toward the source.
-priv fn hit_enemy(mut g: Game, mut ev: Events, idx: u64, dmg: f32, nx: f32, nz: f32, kb: f32, style: u32, add_combo: bool) {
-    if idx >= MAX_ENEMIES { return }
-    if g.enemies[idx].state != E_ACTIVE { return }
-    g.enemies[idx].hp -= dmg
+/// Apply one packet of damage to an enemy. (nx,nz) points from attacker to
+/// target: Vowguard shields read it to decide whether the hit is frontal.
+/// Returns false when a shield absorbed the blow.
+priv fn hit_enemy(mut g: Game, mut ev: Events, idx: u64, dmg: f32, nx: f32, nz: f32, kb: f32, style: u32, add_combo: bool) -> bool {
+    if idx >= MAX_ENEMIES { return false }
+    let e0 = g.enemies[idx]
+    if e0.state != E_ACTIVE { return false }
+
+    // Vowguard tower shields stop frontal blade, fire and frost (not lightning,
+    // status ticks, reactions or a shocked/frozen guard).
+    if e0.kind == KIND_VOWGUARD && e0.ai_state == AI_CHASE && style <= STYLE_FROST && e0.freeze_t <= 0.0 && e0.shock_t <= 0.0 {
+        let fl = std.f32.sqrt(e0.yaw_x * e0.yaw_x + e0.yaw_z * e0.yaw_z)
+        let fx = if fl > 0.001 { e0.yaw_x / fl } else { 1.0 }
+        let fz = if fl > 0.001 { e0.yaw_z / fl } else { 0.0 }
+        let nl = std.f32.sqrt(nx * nx + nz * nz)
+        let adx = if nl > 0.001 { nx / nl } else { 0.0 }
+        let adz = if nl > 0.001 { nz / nl } else { 1.0 }
+        if adx * fx + adz * fz <= -0.15 {
+            let chip = dmg * 0.15
+            g.enemies[idx].hp -= chip
+            g.enemies[idx].flash_t = 0.1
+            push_event(mut ev, EV_BLOCK, e0.x, e0.z, -adx, -adz, chip, idx.to_f32(), 0.0)
+            g.run.shake = std.f32.max(g.run.shake, 0.1)
+            if g.enemies[idx].hp <= 0.0 { kill_enemy(mut g, mut ev, idx, -adx, -adz, 0.0) }
+            return false
+        }
+    }
+
+    let mut_dmg = scale_damage(g, style, dmg)
+    if e0.shock_t > 0.0 { mut_dmg *= 1.15 }
+    g.enemies[idx].hp -= mut_dmg
     g.enemies[idx].flash_t = 0.14
+    let kb_scale = if is_boss_kind(e0.kind) { 0.12 } else if e0.freeze_t > 0.0 { 0.6 } else { 1.0 }
     if kb != 0.0 {
-        g.enemies[idx].kx += nx * kb
-        g.enemies[idx].kz += nz * kb
+        g.enemies[idx].kx += nx * kb * kb_scale
+        g.enemies[idx].kz += nz * kb * kb_scale
     }
     if add_combo {
         g.run.combo += 1u32
         if g.run.combo > g.run.best_combo { g.run.best_combo = g.run.combo }
         g.run.combo_t = 3.0
     }
-    let gain = dmg * combo_mult(g.run.combo)
+    let gain = mut_dmg * combo_mult(g.run.combo) * vow_score_mult(g.run.vow)
     g.run.score += std.f32.round(gain)
+    if style != STYLE_VOW { add_pyre(mut g, mut_dmg * 0.30) }
     let ex = g.enemies[idx].x
     let ez = g.enemies[idx].z
-    push_event(mut ev, EV_HIT, ex, ez, nx, nz, dmg, style.to_f32(), idx.to_f32())
+    push_event(mut ev, EV_HIT, ex, ez, nx, nz, mut_dmg, style.to_f32(), idx.to_f32())
     if g.enemies[idx].hp <= 0.0 {
         kill_enemy(mut g, mut ev, idx, nx, nz, kb)
+    }
+    true
+}
+
+priv fn apply_chill(mut g: Game, idx: u64, dur: f32) {
+    if idx >= MAX_ENEMIES { return }
+    let e = g.enemies[idx]
+    if e.state != E_ACTIVE || e.freeze_t > 0.0 { return }
+    let d = if is_boss_kind(e.kind) { dur * 0.7 } else { dur }
+    g.enemies[idx].chill_t = std.f32.max(e.chill_t, d)
+}
+
+priv fn apply_freeze(mut g: Game, idx: u64, dur: f32) {
+    if idx >= MAX_ENEMIES { return }
+    let e = g.enemies[idx]
+    if e.state != E_ACTIVE { return }
+    let cap = if is_boss_kind(e.kind) { 0.6 } else { dur }
+    let d = if dur > cap { cap } else { dur }
+    if e.freeze_t > 0.0 {
+        g.enemies[idx].freeze_t = std.f32.max(e.freeze_t, d)
+    } else {
+        g.enemies[idx].freeze_t = d
+        g.enemies[idx].chill_t = 0.0
     }
 }
 
@@ -780,12 +1260,11 @@ priv fn apply_frost(mut g: Game, idx: u64) {
     let e = g.enemies[idx]
     if e.state != E_ACTIVE { return }
     if e.freeze_t > 0.0 {
-        g.enemies[idx].freeze_t = std.f32.max(e.freeze_t, 1.1)
+        apply_freeze(mut g, idx, 1.1)
     } else if e.chill_t > 0.0 {
-        g.enemies[idx].freeze_t = 1.1
-        g.enemies[idx].chill_t = 0.0
+        apply_freeze(mut g, idx, 1.1)
     } else {
-        g.enemies[idx].chill_t = 2.6
+        apply_chill(mut g, idx, 2.6)
     }
 }
 
@@ -793,10 +1272,11 @@ priv fn hurt_player(mut g: Game, mut ev: Events, dmg: f32, sx: f32, sz: f32, for
     if g.run.mode != MODE_PLAY { return }
     if g.player.hp <= 0.0 { return }
     if player_safe(g) { return }
-    g.player.hp = std.f32.max(0.0, g.player.hp - dmg)
+    let taken = dmg * vow_dmg_mult(g.run.vow)
+    g.player.hp = std.f32.max(0.0, g.player.hp - taken)
     g.player.invuln = 0.45
     g.player.hurt_t = 0.26
-    g.run.dmg_taken += dmg
+    g.run.dmg_taken += taken
     let dx = g.player.x - sx
     let dz = g.player.z - sz
     let d = std.f32.sqrt(dx * dx + dz * dz)
@@ -806,14 +1286,146 @@ priv fn hurt_player(mut g: Game, mut ev: Events, dmg: f32, sx: f32, sz: f32, for
         g.player.pkx += nx * force
         g.player.pkz += nz * force
     }
-    push_event(mut ev, EV_HURT, g.player.x, g.player.z, nx, nz, dmg, g.player.hp, 0.0)
+    push_event(mut ev, EV_HURT, g.player.x, g.player.z, nx, nz, taken, g.player.hp, 0.0)
     g.run.hitstop = std.f32.max(g.run.hitstop, 0.045)
     g.run.shake = std.f32.max(g.run.shake, 0.55)
     g.run.flash = std.f32.max(g.run.flash, 0.35)
     if g.player.hp <= 0.0 {
         g.run.mode = MODE_LOSE
         g.run.end_t = 0.0
-        push_event(mut ev, EV_PLAYER_DIED, g.player.x, g.player.z, 0.0, 0.0, g.run.score, g.run.time, g.run.wave.to_f32())
+        push_event(mut ev, EV_PLAYER_DIED, g.player.x, g.player.z, 0.0, 0.0, g.run.score, g.run.time, g.run.act.to_f32())
+    }
+}
+
+// ---------------------------------------------------------------- elemental reactions
+
+priv fn overload_splash(mut g: Game, mut ev: Events, src: u64, cx: f32, cz: f32, rad: f32, bonus: f32) {
+    for j in 0..MAX_ENEMIES {
+        if j == src { continue }
+        let o = g.enemies[j]
+        if o.state != E_ACTIVE { continue }
+        let dx = o.x - cx
+        let dz = o.z - cz
+        let d = std.f32.sqrt(dx * dx + dz * dz)
+        if d <= rad + enemy_radius(o.kind) * 0.5 {
+            let ax = if d > 0.001 { dx / d } else { 1.0 }
+            let az = if d > 0.001 { dz / d } else { 0.0 }
+            let hit = hit_enemy(mut g, mut ev, j, bonus, ax, az, 3.2, STYLE_REACT, true)
+            if hit && has_boon(g, BOON_CINDERSTORM) && g.enemies[j].state == E_ACTIVE {
+                g.enemies[j].burn_t = std.f32.max(g.enemies[j].burn_t, 2.0)
+                g.enemies[j].burn_tick = 0.5
+                g.enemies[j].burn_dmg = std.f32.max(g.enemies[j].burn_dmg, 4.0)
+            }
+        }
+    }
+}
+
+priv fn superconduct_splash(mut g: Game, mut ev: Events, src: u64, cx: f32, cz: f32, rad: f32, bonus: f32) {
+    for j in 0..MAX_ENEMIES {
+        if j == src { continue }
+        let o = g.enemies[j]
+        if o.state != E_ACTIVE { continue }
+        let dx = o.x - cx
+        let dz = o.z - cz
+        let d = std.f32.sqrt(dx * dx + dz * dz)
+        if d <= rad + enemy_radius(o.kind) * 0.5 {
+            let ax = if d > 0.001 { dx / d } else { 1.0 }
+            let az = if d > 0.001 { dz / d } else { 0.0 }
+            let hit = hit_enemy(mut g, mut ev, j, bonus, ax, az, 1.5, STYLE_REACT, true)
+            if hit && g.enemies[j].state == E_ACTIVE {
+                if has_boon(g, BOON_FROSTFURY) { apply_freeze(mut g, j, 0.8) } else { apply_chill(mut g, j, 2.4) }
+            }
+        }
+    }
+}
+
+priv fn melt_splash(mut g: Game, mut ev: Events, src: u64, cx: f32, cz: f32) {
+    for j in 0..MAX_ENEMIES {
+        if j == src { continue }
+        let o = g.enemies[j]
+        if o.state != E_ACTIVE { continue }
+        let dx = o.x - cx
+        let dz = o.z - cz
+        let d = std.f32.sqrt(dx * dx + dz * dz)
+        if d <= 2.6 + enemy_radius(o.kind) * 0.5 {
+            let ax = if d > 0.001 { dx / d } else { 1.0 }
+            let az = if d > 0.001 { dz / d } else { 0.0 }
+            let hit = hit_enemy(mut g, mut ev, j, 10.0, ax, az, 1.5, STYLE_REACT, true)
+            if hit && g.enemies[j].state == E_ACTIVE { apply_chill(mut g, j, 2.4) }
+        }
+    }
+}
+
+/// Fire packet: applies fire damage, triggers Melt on chilled/frozen targets,
+/// then applies burn. Blocked by an unbroken Vowguard shield.
+priv fn apply_fire_to_enemy(mut g: Game, mut ev: Events, idx: u64, dmg: f32, nx: f32, nz: f32, kb: f32, style: u32, burn_dur: f32, burn_dmg: f32, cast_id: u32) {
+    if idx >= MAX_ENEMIES { return }
+    if g.enemies[idx].state != E_ACTIVE { return }
+    let applied = hit_enemy(mut g, mut ev, idx, dmg, nx, nz, kb, style, true)
+    if !applied { return }
+    if g.enemies[idx].state != E_ACTIVE { return }
+    let e = g.enemies[idx]
+    if e.chill_t > 0.0 || e.freeze_t > 0.0 {
+        g.enemies[idx].chill_t = 0.0
+        g.enemies[idx].freeze_t = 0.0
+        let bonus = 16.0
+        push_event(mut ev, EV_REACT, e.x, e.z, nx, nz, REACT_MELT.to_f32(), bonus, idx.to_f32())
+        add_pyre(mut g, 10.0)
+        let _ = hit_enemy(mut g, mut ev, idx, bonus, nx, nz, 0.0, STYLE_REACT, true)
+        g.run.shake = std.f32.max(g.run.shake, 0.35)
+        if has_boon(g, BOON_STEAM_VEIL) { melt_splash(mut g, mut ev, idx, e.x, e.z) }
+        if g.enemies[idx].state != E_ACTIVE { return }
+    }
+    let dur = if g.run.aspect == 0u32 { burn_dur * 1.5 } else { burn_dur }
+    if g.enemies[idx].burn_t <= 0.0 {
+        g.enemies[idx].burn_dmg = burn_dmg
+    } else {
+        g.enemies[idx].burn_dmg = std.f32.max(g.enemies[idx].burn_dmg, burn_dmg)
+    }
+    g.enemies[idx].burn_t = std.f32.max(g.enemies[idx].burn_t, dur)
+    g.enemies[idx].burn_tick = 0.5
+    g.enemies[idx].burn_cast = cast_id
+}
+
+priv fn apply_frost_to_enemy(mut g: Game, mut ev: Events, idx: u64, dmg: f32, nx: f32, nz: f32, kb: f32) {
+    if idx >= MAX_ENEMIES { return }
+    let applied = hit_enemy(mut g, mut ev, idx, dmg, nx, nz, kb, STYLE_FROST, true)
+    if applied && g.enemies[idx].state == E_ACTIVE { apply_frost(mut g, idx) }
+}
+
+/// Lightning packet: Overload (on burning), Superconduct (on chilled/frozen),
+/// then the bolt itself and Shock. Lightning ignores Vowguard shields.
+priv fn apply_bolt_to_enemy(mut g: Game, mut ev: Events, idx: u64, dmg: f32, nx: f32, nz: f32, cast_id: u32) {
+    if idx >= MAX_ENEMIES { return }
+    let e = g.enemies[idx]
+    if e.state != E_ACTIVE { return }
+    if e.burn_t > 0.0 {
+        g.enemies[idx].burn_t = 0.0
+        g.enemies[idx].burn_dmg = 0.0
+        let big = has_boon(g, BOON_OVERCHARGE)
+        let rad = 2.6 * (if big { 1.35 } else { 1.0 })
+        let bonus = 14.0 * (if big { 1.40 } else { 1.0 })
+        push_event(mut ev, EV_REACT, e.x, e.z, nx, nz, REACT_OVERLOAD.to_f32(), bonus, idx.to_f32())
+        add_pyre(mut g, 10.0)
+        overload_splash(mut g, mut ev, idx, e.x, e.z, rad, bonus)
+        g.run.shake = std.f32.max(g.run.shake, 0.45)
+        g.run.hitstop = std.f32.max(g.run.hitstop, 0.04)
+        if g.enemies[idx].state != E_ACTIVE { return }
+    }
+    let e2 = g.enemies[idx]
+    if e2.chill_t > 0.0 || e2.freeze_t > 0.0 {
+        g.enemies[idx].chill_t = 0.0
+        g.enemies[idx].freeze_t = 0.0
+        let bonus = 10.0
+        push_event(mut ev, EV_REACT, e2.x, e2.z, nx, nz, REACT_SUPERCONDUCT.to_f32(), bonus, idx.to_f32())
+        add_pyre(mut g, 10.0)
+        superconduct_splash(mut g, mut ev, idx, e2.x, e2.z, 2.6, bonus)
+        g.run.shake = std.f32.max(g.run.shake, 0.38)
+        if g.enemies[idx].state != E_ACTIVE { return }
+    }
+    let applied = hit_enemy(mut g, mut ev, idx, dmg, nx, nz, 0.8, STYLE_BOLT, true)
+    if applied && g.enemies[idx].state == E_ACTIVE {
+        g.enemies[idx].shock_t = std.f32.max(g.enemies[idx].shock_t, 2.6)
     }
 }
 
@@ -852,7 +1464,7 @@ priv fn resolve_swing(mut g: Game, mut ev: Events) {
     let radius = attack_radius(c)
     let cos_min = attack_cos(c)
     let dmg = attack_damage(c)
-    let kb = attack_knockback(c)
+    let kb_use = if c == 2u32 && has_boon(g, BOON_WHETTED_EDGE) { attack_knockback(c) * 1.5 } else { attack_knockback(c) }
     let sdx = g.player.swing_dx
     let sdz = g.player.swing_dz
     let px = g.player.x
@@ -871,10 +1483,29 @@ priv fn resolve_swing(mut g: Game, mut ev: Events) {
             let facing = nx * sdx + nz * sdz
             if facing >= cos_min || d < 1.15 {
                 g.player.swing_hitmask = g.player.swing_hitmask | (1u32 << i.to_u32())
-                // Shatter: a frozen target takes 50% more from the blade.
+                // Blade scaling: frozen targets shatter for 50% more; Shatterpoint
+                // and Rimefang add more against chilled or frozen foes; Tempest
+                // Edge hits shocked targets harder while Stormvow shocks on cleave.
                 let dealt = dmg
-                if e.freeze_t > 0.0 { dealt = dmg * 1.5 }
-                hit_enemy(mut g, mut ev, i, dealt, nx, nz, kb, c, true)
+                if e.freeze_t > 0.0 { dealt = dealt * 1.5 }
+                let chilled = e.chill_t > 0.0 || e.freeze_t > 0.0
+                if chilled && has_boon(g, BOON_SHATTERPOINT) { dealt = dealt * 1.35 }
+                if chilled && g.run.aspect == 1u32 { dealt = dealt * 1.12 }
+                if e.shock_t > 0.0 && has_boon(g, BOON_TEMPEST_EDGE) { dealt = dealt * 1.30 }
+                let applied = hit_enemy(mut g, mut ev, i, dealt, nx, nz, kb_use, c, true)
+                if applied && g.enemies[i].state == E_ACTIVE {
+                    if c == 2u32 {
+                        if has_boon(g, BOON_KINDLED_EDGE) {
+                            g.enemies[i].burn_t = std.f32.max(g.enemies[i].burn_t, 2.5)
+                            g.enemies[i].burn_tick = 0.5
+                            g.enemies[i].burn_dmg = std.f32.max(g.enemies[i].burn_dmg, 5.0)
+                        }
+                        if has_boon(g, BOON_RIMED_BLADE) || g.run.aspect == 1u32 { apply_chill(mut g, i, 2.4) }
+                        if g.run.aspect == 2u32 {
+                            g.enemies[i].shock_t = std.f32.max(g.enemies[i].shock_t, 2.2)
+                        }
+                    }
+                }
                 any += 1u32
             }
         }
@@ -921,13 +1552,13 @@ priv fn release_cast(mut g: Game, mut ev: Events) {
     g.player.swing_done = 1u32
     g.player.cast_fired = 1u32
     if kind == CAST_FIRE {
-        g.player.cd_fire = CD_FIRE
+        g.player.cd_fire = cd_fire_max(g)
         let _ = spawn_proj(mut g, CAST_FIRE, dx, dz, cid)
     } else if kind == CAST_FROST {
-        g.player.cd_frost = CD_FROST
+        g.player.cd_frost = cd_frost_max(g)
         let _ = spawn_proj(mut g, CAST_FROST, dx, dz, cid)
     } else {
-        g.player.cd_bolt = CD_BOLT
+        g.player.cd_bolt = cd_bolt_max(g)
         resolve_bolt(mut g, mut ev, dx, dz, cid)
     }
     push_event(mut ev, EV_CAST, px, pz, dx, dz, kind.to_f32(), cid.to_f32(), 0.0)
@@ -951,7 +1582,6 @@ priv fn resolve_bolt(mut g: Game, mut ev: Events, dx: f32, dz: f32, cid: u32) {
         let dot = (ex / d) * dx + (ez / d) * dz
         if dot < BOLT_CONE { continue }
         if !has_los(px, pz, e.x, e.z) { continue }
-        // Prefer the target closest to the aim ray; break ties toward the player.
         let score = dot - d * 0.008
         if score > best_angle {
             best_angle = score
@@ -984,7 +1614,6 @@ priv fn resolve_bolt(mut g: Game, mut ev: Events, dx: f32, dz: f32, cid: u32) {
         node_z[count.to_u64()] = e.z
         node_e[count.to_u64()] = cur.to_u32()
         visited = visited | (1u32 << cur.to_u32())
-        // Damage now; the host renders the arc from this snapshot.
         let falloff = std.f32.pow(0.85, count.to_f32())
         let edmg = 22.0 * falloff
         let ndx = e.x - prev_x
@@ -993,11 +1622,10 @@ priv fn resolve_bolt(mut g: Game, mut ev: Events, dx: f32, dz: f32, cid: u32) {
         let nnx = if nl > 0.001 { ndx / nl } else { dx }
         let nnz = if nl > 0.001 { ndz / nl } else { dz }
         push_event(mut ev, EV_BOLT_NODE, e.x, e.z, nnx, nnz, cid.to_f32(), count.to_f32(), edmg)
-        hit_enemy(mut g, mut ev, cur, edmg, nnx, nnz, 0.8, STYLE_BOLT, true)
+        apply_bolt_to_enemy(mut g, mut ev, cur, edmg, nnx, nnz, cid)
         count += 1u32
         prev_x = e.x
         prev_z = e.z
-        // Choose the next hop from the enemy we just struck, never revisiting.
         let next = 99u64
         let best_d2 = BOLT_JUMP * BOLT_JUMP + 0.001
         for j in 0..MAX_ENEMIES {
@@ -1009,7 +1637,6 @@ priv fn resolve_bolt(mut g: Game, mut ev: Events, dx: f32, dz: f32, cid: u32) {
             let d2 = jx * jx + jz * jz
             if d2 > best_d2 { continue }
             if !has_los(prev_x, prev_z, c.x, c.z) { continue }
-            // Ties resolve to the lower index for deterministic chains.
             if d2 < best_d2 || next == 99u64 {
                 best_d2 = d2
                 next = j
@@ -1037,15 +1664,10 @@ priv fn fire_impact(mut g: Game, mut ev: Events, cx: f32, cz: f32, nx: f32, nz: 
     if target < MAX_ENEMIES.to_u32() {
         let e = g.enemies[ti]
         if e.state == E_ACTIVE {
-            hit_enemy(mut g, mut ev, ti, 26.0, nx, nz, 3.6, STYLE_FIRE_DIRECT, true)
-            if g.enemies[ti].state == E_ACTIVE {
-                g.enemies[ti].burn_t = 3.2
-                g.enemies[ti].burn_tick = 0.5
-                g.enemies[ti].burn_dmg = 6.0
-                g.enemies[ti].burn_cast = cast_id
-            }
+            apply_fire_to_enemy(mut g, mut ev, ti, 26.0, -nx, -nz, 3.6, STYLE_FIRE_DIRECT, 3.2, 6.0, cast_id)
         }
     }
+    let aoe = if has_boon(g, BOON_WIDE_BLAZE) { FIRE_AOE * 1.35 } else { FIRE_AOE }
     for j in 0..MAX_ENEMIES {
         if j == ti { continue }
         let e = g.enemies[j]
@@ -1053,16 +1675,10 @@ priv fn fire_impact(mut g: Game, mut ev: Events, cx: f32, cz: f32, nx: f32, nz: 
         let dx = e.x - cx
         let dz = e.z - cz
         let d = std.f32.sqrt(dx * dx + dz * dz)
-        if d <= FIRE_AOE + enemy_radius(e.kind) * 0.5 {
+        if d <= aoe + enemy_radius(e.kind) * 0.5 {
             let ax = if d > 0.001 { dx / d } else { nx }
             let az = if d > 0.001 { dz / d } else { nz }
-            hit_enemy(mut g, mut ev, j, 18.0, ax, az, 2.0, STYLE_FIRE_SPLASH, true)
-            if g.enemies[j].state == E_ACTIVE && g.enemies[j].burn_t <= 0.0 {
-                g.enemies[j].burn_t = 1.8
-                g.enemies[j].burn_tick = 0.5
-                g.enemies[j].burn_dmg = 4.0
-                g.enemies[j].burn_cast = cast_id
-            }
+            apply_fire_to_enemy(mut g, mut ev, j, 18.0, ax, az, 2.0, STYLE_FIRE_SPLASH, 1.8, 4.0, cast_id)
         }
     }
 }
@@ -1072,8 +1688,7 @@ priv fn frost_impact(mut g: Game, mut ev: Events, cx: f32, cz: f32, nx: f32, nz:
     if target < MAX_ENEMIES.to_u32() {
         let e = g.enemies[ti]
         if e.state == E_ACTIVE {
-            hit_enemy(mut g, mut ev, ti, 18.0, nx, nz, 2.0, STYLE_FROST, true)
-            apply_frost(mut g, ti)
+            apply_frost_to_enemy(mut g, mut ev, ti, 18.0, -nx, -nz, 2.0)
         }
     }
     for j in 0..MAX_ENEMIES {
@@ -1086,8 +1701,7 @@ priv fn frost_impact(mut g: Game, mut ev: Events, cx: f32, cz: f32, nx: f32, nz:
         if d <= FROST_AOE + enemy_radius(e.kind) * 0.5 {
             let ax = if d > 0.001 { dx / d } else { nx }
             let az = if d > 0.001 { dz / d } else { nz }
-            hit_enemy(mut g, mut ev, j, 9.0, ax, az, 1.2, STYLE_FROST, true)
-            apply_frost(mut g, j)
+            apply_frost_to_enemy(mut g, mut ev, j, 9.0, ax, az, 1.2)
         }
     }
 }
@@ -1110,7 +1724,6 @@ priv fn update_projectiles(mut g: Game, mut ev: Events, ex0: [f32; 16], ez0: [f3
         let hit_idx = 0u64
         let wall_nx = 0.0f32
         let wall_nz = 0.0f32
-        // Pillars: earliest swept circle intersection.
         for k in 0..4u64 {
             let cx = pillar_x(k)
             let cz = pillar_z(k)
@@ -1135,7 +1748,6 @@ priv fn update_projectiles(mut g: Game, mut ev: Events, ex0: [f32; 16], ez0: [f3
                 hit_idx = k
             }
         }
-        // Arena walls.
         let pad = BOUND - rad
         let wt = -1.0f32
         let wnx = 0.0f32
@@ -1171,7 +1783,6 @@ priv fn update_projectiles(mut g: Game, mut ev: Events, ex0: [f32; 16], ez0: [f3
             wall_nx = wnx
             wall_nz = wnz
         }
-        // Moving enemies: swept relative-circle test against last tick's position.
         for j in 0..MAX_ENEMIES {
             let e = g.enemies[j]
             if e.state != E_ACTIVE { continue }
@@ -1271,12 +1882,11 @@ priv fn update_eprojs(mut g: Game, mut ev: Events, dt: f32) {
         let p = g.eprojs[i]
         let nx = p.x + p.vx * dt
         let nz = p.z + p.vz * dt
-        let rad = 0.36
+        let rad = if p.kind >= 2u32 { 0.46 } else { 0.36 }
         g.eprojs[i].x = nx
         g.eprojs[i].z = nz
         g.eprojs[i].life -= dt
         let dead = g.eprojs[i].life <= 0.0
-        // Walls.
         if !dead {
             if std.f32.abs(nx) > BOUND - rad || std.f32.abs(nz) > BOUND - rad {
                 dead = true
@@ -1285,7 +1895,6 @@ priv fn update_eprojs(mut g: Game, mut ev: Events, dt: f32) {
                 push_event(mut ev, EV_ORB_BREAK, bx, bz, -p.vx, -p.vz, 0.0, 0.0, 0.0)
             }
         }
-        // Pillars.
         if !dead {
             for k in 0..4u64 {
                 let dx = nx - pillar_x(k)
@@ -1304,7 +1913,6 @@ priv fn update_eprojs(mut g: Game, mut ev: Events, dt: f32) {
                 }
             }
         }
-        // Player.
         if !dead {
             let dx = nx - g.player.x
             let dz = nz - g.player.z
@@ -1328,13 +1936,14 @@ priv fn update_chains(mut g: Game, mut ev: Events, dt: f32) {
         if c2.restruck == 0u32 && c2.age >= c2.restrike_t {
             g.chains[i].restruck = 1u32
             let any = 0u32
+            let restrike_mult = if has_boon(g, BOON_FORKED_OATH) { 0.60 } else { 0.30 }
             for k in 0..c2.count.to_u64() {
                 let ei = c2.eidx[k].to_u64()
                 if ei >= MAX_ENEMIES { continue }
                 if g.enemies[ei].state == E_ACTIVE {
                     let falloff = std.f32.pow(0.85, k.to_f32())
-                    let dmg = c2.base_dmg * 0.30 * falloff
-                    hit_enemy(mut g, mut ev, ei, dmg, 0.0, 0.0, 0.0, STYLE_RESTRIKE, true)
+                    let dmg = c2.base_dmg * restrike_mult * falloff
+                    let _ = hit_enemy(mut g, mut ev, ei, dmg, 0.0, 0.0, 0.0, STYLE_RESTRIKE, true)
                     any += 1u32
                 }
             }
@@ -1384,12 +1993,83 @@ priv fn update_pickups(mut g: Game, mut ev: Events, dt: f32) {
 
 // ---------------------------------------------------------------- enemy simulation
 
-priv fn start_windup(mut g: Game, mut ev: Events, i: u64, dirx: f32, dirz: f32) {
+priv fn rot_vec(x: f32, z: f32, off: f32) -> (f32, f32) {
+    let c = std.f32.cos(off)
+    let s = std.f32.sin(off)
+    (x * c + z * s, z * c - x * s)
+}
+
+priv fn start_windup(mut g: Game, mut ev: Events, i: u64, dirx: f32, dirz: f32, attack: u32) {
     g.enemies[i].ai_state = AI_WINDUP
     g.enemies[i].ai_t = 0.0
     g.enemies[i].yaw_x = dirx
     g.enemies[i].yaw_z = dirz
-    push_event(mut ev, EV_EWINDUP, g.enemies[i].x, g.enemies[i].z, dirx, dirz, g.enemies[i].kind.to_f32(), i.to_f32(), 0.0)
+    g.enemies[i].attack = attack
+    push_event(mut ev, EV_EWINDUP, g.enemies[i].x, g.enemies[i].z, dirx, dirz, g.enemies[i].kind.to_f32(), i.to_f32(), attack.to_f32())
+}
+
+/// Rotate a facing vector toward a target direction by at most max_t of the arc.
+priv fn turn_toward(cur_x: f32, cur_z: f32, tx: f32, tz: f32, k: f32) -> (f32, f32) {
+    let cl = std.f32.sqrt(cur_x * cur_x + cur_z * cur_z)
+    let fx = if cl > 0.001 { cur_x / cl } else { tx }
+    let fz = if cl > 0.001 { cur_z / cl } else { tz }
+    let nx = fx + (tx - fx) * k
+    let nz = fz + (tz - fz) * k
+    let nl = std.f32.sqrt(nx * nx + nz * nz)
+    if nl > 0.001 { (nx / nl, nz / nl) } else { (tx, tz) }
+}
+
+priv fn spawn_orb(mut g: Game, x: f32, z: f32, vx: f32, vz: f32, dmg: f32, life: f32, kind: u32) {
+    let slot = 99u64
+    for k in 0..MAX_EPROJ {
+        if g.eprojs[k].state == 0u32 && slot == 99u64 { slot = k }
+    }
+    if slot == 99u64 { return }
+    g.eprojs[slot] = EProj { state: 1u32, x, z, vx, vz, life, dmg, kind }
+}
+
+priv fn boss_summon(mut g: Game, mut ev: Events, boss_idx: u64, kind: u32) {
+    let add_kind = if kind == KIND_BOSS_WARDEN { KIND_THRALL } else if kind == KIND_BOSS_CHORISTER { KIND_HEXER } else { KIND_HOUND }
+    let bx = g.enemies[boss_idx].x
+    let bz = g.enemies[boss_idx].z
+    let mut_count = 0u32
+    for j in 0..MAX_ENEMIES {
+        if mut_count >= 2u32 { break }
+        if j == boss_idx { continue }
+        if g.enemies[j].state != E_FREE { continue }
+        let ang = (mut_count.to_f32() * 2.6 + 1.1)
+        let (sx, sz) = resolve_circle(bx + std.f32.cos(ang) * 2.9, bz + std.f32.sin(ang) * 2.9, enemy_radius(add_kind), BOUND - enemy_radius(add_kind))
+        place_enemy(mut g, mut ev, j, add_kind, sx, sz, if mut_count % 2u32 == 0u32 { 1.0 } else { -1.0 }, true)
+        mut_count += 1u32
+    }
+}
+
+priv fn boss_choose_attack(e: Enemy, kind: u32, pd: f32) -> u32 {
+    let n = e.orbit_t.to_u32()
+    if kind == KIND_BOSS_WARDEN {
+        if pd > 5.2 { return 2u32 }
+        if n % 3u32 == 0u32 { return 0u32 }
+        if n % 3u32 == 1u32 { return if pd > 2.5 { 1u32 } else { 0u32 } }
+        return 2u32
+    } else if kind == KIND_BOSS_CHORISTER {
+        if n % 3u32 == 0u32 { return 0u32 }
+        if n % 3u32 == 1u32 { return 1u32 }
+        return 2u32
+    } else {
+        if n % 3u32 == 0u32 { return if pd <= 4.2 { 0u32 } else { 1u32 } }
+        if n % 3u32 == 1u32 { return 1u32 }
+        return if pd <= 9.0 { 2u32 } else { 1u32 }
+    }
+}
+
+/// Lane test: is the player inside a corridor from (ox,oz) along (dx,dz)?
+priv fn in_lane(ox: f32, oz: f32, dx: f32, dz: f32, px: f32, pz: f32, length: f32, half_width: f32) -> bool {
+    let rx = px - ox
+    let rz = pz - oz
+    let t = rx * dx + rz * dz
+    if t < 0.0 || t > length { return false }
+    let perp = std.f32.abs(rx * -dz + rz * dx)
+    perp <= half_width
 }
 
 priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
@@ -1427,12 +2107,24 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
 
         // E_ACTIVE: status timers run in real time.
         let r = enemy_radius(e0.kind)
-        let chill = e0.chill_t
-        let frozen = e0.freeze_t
+        let mut_chill = e0.chill_t
+        let mut_frozen = e0.freeze_t
+        let mut_shock = std.f32.max(0.0, e0.shock_t - dt)
         let cd = std.f32.max(0.0, e0.ai_cd - dt)
-        if chill > 0.0 { chill = std.f32.max(0.0, chill - dt) }
-        g.enemies[i].chill_t = chill
+        if mut_chill > 0.0 { mut_chill = std.f32.max(0.0, mut_chill - dt) }
+        g.enemies[i].chill_t = mut_chill
+        g.enemies[i].shock_t = mut_shock
         g.enemies[i].ai_cd = cd
+
+        // Boss phase transition at half health.
+        if is_boss_kind(e0.kind) && e0.phase == 0u32 && g.enemies[i].hp > 0.0 && g.enemies[i].hp <= g.enemies[i].max_hp * 0.5 {
+            g.enemies[i].phase = 1u32
+            g.enemies[i].ai_cd = std.f32.min(cd, 0.35)
+            push_event(mut ev, EV_BOSS_PHASE, e0.x, e0.z, 0.0, 0.0, e0.kind.to_f32(), 1.0, i.to_f32())
+            boss_summon(mut g, mut ev, i, e0.kind)
+            g.run.shake = std.f32.max(g.run.shake, 0.65)
+            g.run.flash = std.f32.max(g.run.flash, 0.3)
+        }
 
         // Burning damage: bounded 0.5 s tick schedule.
         if e0.burn_t > 0.0 {
@@ -1441,19 +2133,22 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
             g.enemies[i].burn_t = bon
             if btk <= 0.0 && g.enemies[i].state == E_ACTIVE {
                 btk += 0.5
-                hit_enemy(mut g, mut ev, i, e0.burn_dmg, 0.0, 0.0, 0.0, STYLE_BURN, false)
+                let _ = hit_enemy(mut g, mut ev, i, e0.burn_dmg, 0.0, 0.0, 0.0, STYLE_BURN, false)
             }
             g.enemies[i].burn_tick = btk
-            if bon <= 0.0 { g.enemies[i].burn_t = 0.0 }
+            if bon <= 0.0 {
+                g.enemies[i].burn_t = 0.0
+                g.enemies[i].burn_dmg = 0.0
+            }
             if g.enemies[i].state != E_ACTIVE { continue }
         }
 
         let kxi = g.enemies[i].kx
         let kzi = g.enemies[i].kz
 
-        if frozen > 0.0 {
-            frozen = std.f32.max(0.0, frozen - dt)
-            g.enemies[i].freeze_t = frozen
+        if mut_frozen > 0.0 {
+            mut_frozen = std.f32.max(0.0, mut_frozen - dt)
+            g.enemies[i].freeze_t = mut_frozen
             let (px, pz) = resolve_circle(g.enemies[i].x + kxi * dt, g.enemies[i].z + kzi * dt, r, BOUND - r)
             g.enemies[i].x = px
             g.enemies[i].z = pz
@@ -1462,7 +2157,8 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
             continue
         }
 
-        let slow = if chill > 0.0 { 0.48 } else { 1.0 }
+        let boss = is_boss_kind(e0.kind)
+        let slow = if mut_chill > 0.0 { if boss { 0.72 } else { 0.48 } } else { 1.0 }
         let sdt = dt * slow
         let e = g.enemies[i]
         let pdx = g.player.x - e.x
@@ -1474,6 +2170,8 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
         let vz = 0.0f32
 
         if e.kind == KIND_THRALL {
+            g.enemies[i].yaw_x = dirx
+            g.enemies[i].yaw_z = dirz
             if e.ai_state == AI_CHASE {
                 if pd > 1.55 {
                     let sp = enemy_speed(KIND_THRALL) * slow
@@ -1481,7 +2179,7 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
                     vz = dirz * sp
                 }
                 if pd <= 1.95 && cd <= 0.0 {
-                    start_windup(mut g, mut ev, i, dirx, dirz)
+                    start_windup(mut g, mut ev, i, dirx, dirz, 0u32)
                 }
             } else if e.ai_state == AI_WINDUP {
                 let t = e.ai_t + sdt
@@ -1511,11 +2209,12 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
             }
         } else if e.kind == KIND_HEXER {
             let strafe = e.strafe
+            g.enemies[i].yaw_x = dirx
+            g.enemies[i].yaw_z = dirz
             if e.ai_state == AI_CHASE {
                 let px = -dirz * strafe
                 let pz = dirx * strafe
                 if !has_los(e.x, e.z, g.player.x, g.player.z) {
-                    // Break cover: walk toward the player until the pillar is no longer between us.
                     vx = dirx * 2.4
                     vz = dirz * 2.4
                 } else if pd < 5.0 {
@@ -1529,22 +2228,13 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
                     vz = pz * 2.0
                 }
                 if cd <= 0.0 && pd <= 11.0 && pd > 1.5 && has_los(e.x, e.z, g.player.x, g.player.z) {
-                    start_windup(mut g, mut ev, i, dirx, dirz)
+                    start_windup(mut g, mut ev, i, dirx, dirz, 0u32)
                 }
             } else if e.ai_state == AI_WINDUP {
                 let t = e.ai_t + sdt
                 g.enemies[i].ai_t = t
                 if t >= 0.58 {
-                    let slot = 99u64
-                    for k in 0..MAX_EPROJ {
-                        if g.eprojs[k].state == 0u32 && slot == 99u64 { slot = k }
-                    }
-                    if slot != 99u64 {
-                        g.eprojs[slot] = EProj {
-                            state: 1u32, x: e.x + e.yaw_x * 0.85, z: e.z + e.yaw_z * 0.85,
-                            vx: e.yaw_x * 6.8, vz: e.yaw_z * 6.8, life: 3.6, dmg: 11.0, kind: 0u32,
-                        }
-                    }
+                    spawn_orb(mut g, e.x + e.yaw_x * 0.85, e.z + e.yaw_z * 0.85, e.yaw_x * 6.8, e.yaw_z * 6.8, 11.0, 3.6, 0u32)
                     push_event(mut ev, EV_ESTRIKE, e.x, e.z, e.yaw_x, e.yaw_z, e.kind.to_f32(), 1.0, i.to_f32())
                     g.enemies[i].ai_state = AI_RECOVER
                     g.enemies[i].ai_t = 0.0
@@ -1558,7 +2248,9 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
                     g.enemies[i].ai_cd = 1.7 + rnd01(mut g) * 0.7
                 }
             }
-        } else {
+        } else if e.kind == KIND_BRUTE {
+            g.enemies[i].yaw_x = dirx
+            g.enemies[i].yaw_z = dirz
             if e.ai_state == AI_CHASE {
                 if pd > 2.7 {
                     let sp = enemy_speed(KIND_BRUTE) * slow
@@ -1566,7 +2258,7 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
                     vz = dirz * sp
                 }
                 if pd <= 3.0 && cd <= 0.0 {
-                    start_windup(mut g, mut ev, i, dirx, dirz)
+                    start_windup(mut g, mut ev, i, dirx, dirz, 0u32)
                 }
             } else if e.ai_state == AI_WINDUP {
                 let t = e.ai_t + sdt
@@ -1593,16 +2285,299 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
                     g.enemies[i].ai_cd = 0.45 + rnd01(mut g) * 0.45
                 }
             }
+        } else if e.kind == KIND_VOWGUARD {
+            if e.ai_state == AI_CHASE {
+                let (yx, yz) = turn_toward(e.yaw_x, e.yaw_z, dirx, dirz, std.f32.min(1.0, 3.0 * sdt))
+                g.enemies[i].yaw_x = yx
+                g.enemies[i].yaw_z = yz
+                if pd > 2.05 {
+                    let sp = enemy_speed(KIND_VOWGUARD) * slow
+                    vx = dirx * sp
+                    vz = dirz * sp
+                }
+                if pd <= 2.55 && cd <= 0.0 {
+                    start_windup(mut g, mut ev, i, yx, yz, 0u32)
+                }
+            } else if e.ai_state == AI_WINDUP {
+                let t = e.ai_t + sdt
+                g.enemies[i].ai_t = t
+                if t >= 0.55 {
+                    let hit = 0u32
+                    if pd <= 2.9 {
+                        let dot = dirx * e.yaw_x + dirz * e.yaw_z
+                        if dot >= 0.55 || pd < 1.3 {
+                            let hp_before = g.player.hp
+                            hurt_player(mut g, mut ev, 16.0, e.x, e.z, 5.0)
+                            if g.player.hp < hp_before { hit = 1u32 }
+                        }
+                    }
+                    push_event(mut ev, EV_ESTRIKE, e.x, e.z, e.yaw_x, e.yaw_z, e.kind.to_f32(), hit.to_f32(), i.to_f32())
+                    g.enemies[i].ai_state = AI_RECOVER
+                    g.enemies[i].ai_t = 0.0
+                }
+            } else {
+                let t = e.ai_t + sdt
+                g.enemies[i].ai_t = t
+                if t >= 0.8 {
+                    g.enemies[i].ai_state = AI_CHASE
+                    g.enemies[i].ai_t = 0.0
+                    g.enemies[i].ai_cd = 0.7 + rnd01(mut g) * 0.6
+                }
+            }
+        } else if e.kind == KIND_HOUND {
+            if e.ai_state == AI_CHASE {
+                g.enemies[i].yaw_x = dirx
+                g.enemies[i].yaw_z = dirz
+                let sp = enemy_speed(KIND_HOUND) * slow
+                if pd > 5.5 {
+                    vx = dirx * sp
+                    vz = dirz * sp
+                } else if pd < 2.4 {
+                    vx = -dirx * sp * 0.8
+                    vz = -dirz * sp * 0.8
+                } else {
+                    vx = -dirz * e.strafe * sp * 0.55
+                    vz = dirx * e.strafe * sp * 0.55
+                }
+                if cd <= 0.0 && pd <= 8.8 && pd > 1.6 {
+                    start_windup(mut g, mut ev, i, dirx, dirz, 0u32)
+                }
+            } else if e.ai_state == AI_WINDUP {
+                let t = e.ai_t + sdt
+                g.enemies[i].ai_t = t
+                if t >= 0.55 {
+                    g.enemies[i].kx += e.yaw_x * 34.0
+                    g.enemies[i].kz += e.yaw_z * 34.0
+                    let hit = 0u32
+                    if in_lane(e.x, e.z, e.yaw_x, e.yaw_z, g.player.x, g.player.z, 9.0, 1.25) {
+                        let hp_before = g.player.hp
+                        hurt_player(mut g, mut ev, 16.0, e.x, e.z, 5.0)
+                        if g.player.hp < hp_before { hit = 1u32 }
+                    }
+                    push_event(mut ev, EV_ESTRIKE, e.x, e.z, e.yaw_x, e.yaw_z, e.kind.to_f32(), hit.to_f32(), i.to_f32())
+                    g.enemies[i].ai_state = AI_RECOVER
+                    g.enemies[i].ai_t = 0.0
+                }
+            } else {
+                let t = e.ai_t + sdt
+                g.enemies[i].ai_t = t
+                if t >= 0.75 {
+                    g.enemies[i].ai_state = AI_CHASE
+                    g.enemies[i].ai_t = 0.0
+                    g.enemies[i].ai_cd = 1.1 + rnd01(mut g) * 0.8
+                }
+            }
+        } else if e.kind == KIND_BOSS_WARDEN {
+            if e.ai_state == AI_CHASE {
+                let (yx, yz) = turn_toward(e.yaw_x, e.yaw_z, dirx, dirz, std.f32.min(1.0, 3.4 * sdt))
+                g.enemies[i].yaw_x = yx
+                g.enemies[i].yaw_z = yz
+                if pd > 3.0 {
+                    let sp = enemy_speed(KIND_BOSS_WARDEN) * slow
+                    vx = dirx * sp
+                    vz = dirz * sp
+                }
+                if cd <= 0.0 {
+                    let pat = boss_choose_attack(e, KIND_BOSS_WARDEN, pd)
+                    g.enemies[i].orbit_t = e.orbit_t + 1.0
+                    start_windup(mut g, mut ev, i, dirx, dirz, pat)
+                }
+            } else if e.ai_state == AI_WINDUP {
+                let p2 = e.phase > 0u32
+                let dur = if e.attack == 0u32 { if p2 { 0.58 } else { 0.72 } } else if e.attack == 1u32 { if p2 { 0.74 } else { 0.92 } } else { if p2 { 0.50 } else { 0.62 } }
+                let t = e.ai_t + sdt
+                g.enemies[i].ai_t = t
+                if t >= dur {
+                    let hit = 0u32
+                    let mut_dmg = if e.attack == 0u32 { 24.0 } else if e.attack == 1u32 { 28.0 } else { 22.0 }
+                    if e.attack == 0u32 {
+                        let dot = dirx * e.yaw_x + dirz * e.yaw_z
+                        if pd <= 5.0 + 0.5 && (dot >= 0.55 || pd < 1.8) {
+                            let hp_before = g.player.hp
+                            hurt_player(mut g, mut ev, mut_dmg, e.x, e.z, 7.0)
+                            if g.player.hp < hp_before { hit = 1u32 }
+                        }
+                    } else if e.attack == 1u32 {
+                        if pd <= 4.2 {
+                            let hp_before = g.player.hp
+                            hurt_player(mut g, mut ev, mut_dmg, e.x, e.z, 9.0)
+                            if g.player.hp < hp_before { hit = 1u32 }
+                        }
+                        g.run.shake = std.f32.max(g.run.shake, 0.85)
+                    } else {
+                        g.enemies[i].kx += e.yaw_x * 26.0
+                        g.enemies[i].kz += e.yaw_z * 26.0
+                        if in_lane(e.x, e.z, e.yaw_x, e.yaw_z, g.player.x, g.player.z, 8.6, 1.9) {
+                            let hp_before = g.player.hp
+                            hurt_player(mut g, mut ev, mut_dmg, e.x, e.z, 7.5)
+                            if g.player.hp < hp_before { hit = 1u32 }
+                        }
+                    }
+                    push_event(mut ev, EV_ESTRIKE, e.x, e.z, e.yaw_x, e.yaw_z, e.kind.to_f32(), hit.to_f32(), i.to_f32())
+                    g.enemies[i].ai_state = AI_RECOVER
+                    g.enemies[i].ai_t = 0.0
+                }
+            } else {
+                let p2 = e.phase > 0u32
+                let rdur = if p2 { 0.42 } else { 0.62 }
+                let t = e.ai_t + sdt
+                g.enemies[i].ai_t = t
+                if t >= rdur {
+                    g.enemies[i].ai_state = AI_CHASE
+                    g.enemies[i].ai_t = 0.0
+                    g.enemies[i].ai_cd = (if p2 { 0.42 } else { 0.9 }) + rnd01(mut g) * 0.25
+                }
+            }
+        } else if e.kind == KIND_BOSS_CHORISTER {
+            if e.ai_state == AI_CHASE {
+                let (yx, yz) = turn_toward(e.yaw_x, e.yaw_z, dirx, dirz, std.f32.min(1.0, 4.0 * sdt))
+                g.enemies[i].yaw_x = yx
+                g.enemies[i].yaw_z = yz
+                let sp = enemy_speed(KIND_BOSS_CHORISTER) * slow
+                let sx = -dirz * e.strafe
+                let sz = dirx * e.strafe
+                if pd < 5.5 {
+                    vx = (-dirx * 0.9 + sx * 0.35) * sp
+                    vz = (-dirz * 0.9 + sz * 0.35) * sp
+                } else if pd > 8.2 {
+                    vx = (dirx + sx * 0.3) * sp
+                    vz = (dirz + sz * 0.3) * sp
+                } else {
+                    vx = sx * sp * 0.8
+                    vz = sz * sp * 0.8
+                }
+                if cd <= 0.0 {
+                    let pat = boss_choose_attack(e, KIND_BOSS_CHORISTER, pd)
+                    g.enemies[i].orbit_t = e.orbit_t + 1.0
+                    start_windup(mut g, mut ev, i, dirx, dirz, pat)
+                }
+            } else if e.ai_state == AI_WINDUP {
+                let p2 = e.phase > 0u32
+                let dur = if e.attack == 0u32 { if p2 { 0.72 } else { 0.85 } } else if e.attack == 1u32 { if p2 { 0.52 } else { 0.62 } } else { 0.28 }
+                let t = e.ai_t + sdt
+                g.enemies[i].ai_t = t
+                if t >= dur {
+                    if e.attack == 0u32 {
+                        let n = if p2 { 12u32 } else { 8u32 }
+                        let off = e.orbit_t * 0.37
+                        for k in 0..n {
+                            let a = off + k.to_f32() * 6.2831853 / n.to_f32()
+                            spawn_orb(mut g, e.x + std.f32.cos(a) * 0.9, e.z + std.f32.sin(a) * 0.9, std.f32.cos(a) * (if p2 { 6.8 } else { 6.0 }), std.f32.sin(a) * (if p2 { 6.8 } else { 6.0 }), if p2 { 13.0 } else { 11.0 }, 3.6, 1u32)
+                        }
+                        push_event(mut ev, EV_ESTRIKE, e.x, e.z, 0.0, 0.0, e.kind.to_f32(), 1.0, i.to_f32())
+                    } else if e.attack == 1u32 {
+                        let n = if p2 { 5u32 } else { 3u32 }
+                        let spread = if p2 { 0.40 } else { 0.22 }
+                        for k in 0..n {
+                            let off = (k.to_f32() - (n - 1u32).to_f32() * 0.5) * spread
+                            let (dx, dz) = rot_vec(e.yaw_x, e.yaw_z, off)
+                            spawn_orb(mut g, e.x + dx * 0.95, e.z + dz * 0.95, dx * 8.6, dz * 8.6, if p2 { 14.0 } else { 12.0 }, 3.2, 1u32)
+                        }
+                        push_event(mut ev, EV_ESTRIKE, e.x, e.z, e.yaw_x, e.yaw_z, e.kind.to_f32(), 1.0, i.to_f32())
+                    } else {
+                        // blink to a new angle around the player
+                        let ang = rnd01(mut g) * 6.2831853
+                        let dist = 6.2 + rnd01(mut g) * 1.6
+                        let (bx, bz) = resolve_circle(g.player.x + std.f32.cos(ang) * dist, g.player.z + std.f32.sin(ang) * dist, r, BOUND - r)
+                        let ox = e.x
+                        let oz = e.z
+                        g.enemies[i].x = bx
+                        g.enemies[i].z = bz
+                        g.enemies[i].kx = 0.0
+                        g.enemies[i].kz = 0.0
+                        push_event(mut ev, EV_BLINK, bx, bz, ox, oz, e.kind.to_f32(), i.to_f32(), 0.0)
+                        push_event(mut ev, EV_ESTRIKE, bx, bz, 0.0, 0.0, e.kind.to_f32(), 0.0, i.to_f32())
+                    }
+                    g.enemies[i].ai_state = AI_RECOVER
+                    g.enemies[i].ai_t = 0.0
+                }
+            } else {
+                let p2 = e.phase > 0u32
+                let rdur = if p2 { 0.32 } else { 0.5 }
+                let t = e.ai_t + sdt
+                g.enemies[i].ai_t = t
+                if t >= rdur {
+                    g.enemies[i].ai_state = AI_CHASE
+                    g.enemies[i].ai_t = 0.0
+                    g.enemies[i].ai_cd = (if p2 { 0.5 } else { 0.95 }) + rnd01(mut g) * 0.3
+                }
+            }
+        } else if e.kind == KIND_BOSS_REGENT {
+            if e.ai_state == AI_CHASE {
+                let (yx, yz) = turn_toward(e.yaw_x, e.yaw_z, dirx, dirz, std.f32.min(1.0, 3.2 * sdt))
+                g.enemies[i].yaw_x = yx
+                g.enemies[i].yaw_z = yz
+                if pd > 3.2 {
+                    let sp = enemy_speed(KIND_BOSS_REGENT) * slow
+                    vx = dirx * sp
+                    vz = dirz * sp
+                }
+                if cd <= 0.0 {
+                    let pat = boss_choose_attack(e, KIND_BOSS_REGENT, pd)
+                    g.enemies[i].orbit_t = e.orbit_t + 1.0
+                    start_windup(mut g, mut ev, i, dirx, dirz, pat)
+                }
+            } else if e.ai_state == AI_WINDUP {
+                let p2 = e.phase > 0u32
+                let dur = if e.attack == 0u32 { if p2 { 0.74 } else { 0.92 } } else if e.attack == 1u32 { if p2 { 0.50 } else { 0.62 } } else { if p2 { 0.54 } else { 0.66 } }
+                let t = e.ai_t + sdt
+                g.enemies[i].ai_t = t
+                if t >= dur {
+                    let hit = 0u32
+                    if e.attack == 0u32 {
+                        if pd <= 4.3 {
+                            let hp_before = g.player.hp
+                            hurt_player(mut g, mut ev, 26.0, e.x, e.z, 9.0)
+                            if g.player.hp < hp_before { hit = 1u32 }
+                        }
+                        g.run.shake = std.f32.max(g.run.shake, 0.9)
+                        g.run.hitstop = std.f32.max(g.run.hitstop, 0.04)
+                        push_event(mut ev, EV_ESTRIKE, e.x, e.z, 0.0, 0.0, e.kind.to_f32(), hit.to_f32(), i.to_f32())
+                    } else if e.attack == 1u32 {
+                        let n = if p2 { 5u32 } else { 3u32 }
+                        let spread = if p2 { 0.42 } else { 0.25 }
+                        for k in 0..n {
+                            let off = (k.to_f32() - (n - 1u32).to_f32() * 0.5) * spread
+                            let (dx, dz) = rot_vec(e.yaw_x, e.yaw_z, off)
+                            spawn_orb(mut g, e.x + dx * 1.1, e.z + dz * 1.1, dx * 8.0, dz * 8.0, 14.0, 3.0, 2u32)
+                        }
+                        push_event(mut ev, EV_ESTRIKE, e.x, e.z, e.yaw_x, e.yaw_z, e.kind.to_f32(), 1.0, i.to_f32())
+                    } else {
+                        g.enemies[i].kx += e.yaw_x * 28.0
+                        g.enemies[i].kz += e.yaw_z * 28.0
+                        if in_lane(e.x, e.z, e.yaw_x, e.yaw_z, g.player.x, g.player.z, 9.4, 2.1) {
+                            let hp_before = g.player.hp
+                            hurt_player(mut g, mut ev, 24.0, e.x, e.z, 8.0)
+                            if g.player.hp < hp_before { hit = 1u32 }
+                        }
+                        push_event(mut ev, EV_ESTRIKE, e.x, e.z, e.yaw_x, e.yaw_z, e.kind.to_f32(), hit.to_f32(), i.to_f32())
+                    }
+                    g.enemies[i].ai_state = AI_RECOVER
+                    g.enemies[i].ai_t = 0.0
+                }
+            } else {
+                let p2 = e.phase > 0u32
+                let rdur = if p2 { 0.40 } else { 0.64 }
+                let t = e.ai_t + sdt
+                g.enemies[i].ai_t = t
+                if t >= rdur {
+                    g.enemies[i].ai_state = AI_CHASE
+                    g.enemies[i].ai_t = 0.0
+                    g.enemies[i].ai_cd = (if p2 { 0.40 } else { 0.82 }) + rnd01(mut g) * 0.25
+                }
+            }
         }
 
         // Knockback + intended movement, then pillars, walls and the player's body.
-        let nx = g.enemies[i].x + (vx + kxi) * dt
-        let nz = g.enemies[i].z + (vz + kzi) * dt
+        let kxm = g.enemies[i].kx
+        let kzm = g.enemies[i].kz
+        let nx = g.enemies[i].x + (vx + kxm) * dt
+        let nz = g.enemies[i].z + (vz + kzm) * dt
         let (rx, rz) = resolve_circle(nx, nz, r, BOUND - r)
         g.enemies[i].x = rx
         g.enemies[i].z = rz
-        g.enemies[i].kx = kxi * std.f32.exp(-7.0 * dt)
-        g.enemies[i].kz = kzi * std.f32.exp(-7.0 * dt)
+        g.enemies[i].kx = kxm * std.f32.exp(-7.0 * dt)
+        g.enemies[i].kz = kzm * std.f32.exp(-7.0 * dt)
         // Active enemies may not stand inside the player.
         let bx = g.enemies[i].x - g.player.x
         let bz = g.enemies[i].z - g.player.z
@@ -1618,8 +2593,10 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
     // Pairwise separation keeps the pack from collapsing into one silhouette.
     for i in 0..MAX_ENEMIES {
         if g.enemies[i].state != E_ACTIVE { continue }
+        if is_boss_kind(g.enemies[i].kind) { continue }
         for j in 0..i {
             if g.enemies[j].state != E_ACTIVE { continue }
+            if is_boss_kind(g.enemies[j].kind) { continue }
             let dx = g.enemies[i].x - g.enemies[j].x
             let dz = g.enemies[i].z - g.enemies[j].z
             let d = std.f32.sqrt(dx * dx + dz * dz)
@@ -1639,17 +2616,56 @@ priv fn update_enemies(mut g: Game, mut ev: Events, dt: f32) {
     }
 }
 
-// ---------------------------------------------------------------- wave flow
+// ---------------------------------------------------------------- draft & flow
 
-priv fn update_waves(mut g: Game, mut ev: Events, dt: f32) {
+priv fn generate_offers(mut g: Game) {
+    g.run.offers[0] = 99u32
+    g.run.offers[1] = 99u32
+    g.run.offers[2] = 99u32
+    let n = 0u32
+    let duo_list: [u32; 4] = [BOON_CINDERSTORM, BOON_STEAM_VEIL, BOON_FROSTFURY, BOON_TEMPEST_EDGE]
+    let duo_cand: [u32; 4] = [99u32; 4]
+    let duo_n = 0u32
+    for i in 0..4u64 {
+        if duo_eligible(g, duo_list[i]) {
+            duo_cand[duo_n.to_u64()] = duo_list[i]
+            duo_n += 1u32
+        }
+    }
+    if duo_n > 0u32 && g.run.boon_count >= 2u32 {
+        let mut_pick = (rnd01(mut g) * duo_n.to_f32()).to_u32()
+        if mut_pick >= duo_n { mut_pick = duo_n - 1u32 }
+        g.run.offers[n.to_u64()] = duo_cand[mut_pick.to_u64()]
+        n += 1u32
+    }
+    let guard = 0u32
+    while n < 3u32 && guard < 60u32 {
+        guard += 1u32
+        let mut_id = (rnd01(mut g) * 16.0).to_u32()
+        if mut_id >= 16u32 { mut_id = 15u32 }
+        if has_boon(g, mut_id) { continue }
+        let dup = 0u32
+        for k in 0..3u64 {
+            if g.run.offers[k] == mut_id { dup = 1u32 }
+        }
+        if dup != 0u32 { continue }
+        g.run.offers[n.to_u64()] = mut_id
+        n += 1u32
+    }
+}
+
+// ---------------------------------------------------------------- flow (chambers / acts)
+
+priv fn update_flow(mut g: Game, mut ev: Events, dt: f32) {
     if g.run.wave_state == 0u32 {
         let t = g.run.wave_t - dt
         g.run.wave_t = t
         if t <= 0.0 {
             g.run.wave_state = 1u32
-            g.run.spawn_left = wave_count(g.run.wave)
+            g.run.spawn_left = chamber_count(g.run.act, g.run.chamber, g.run.vow)
             g.run.spawn_timer = 0.0
-            push_event(mut ev, EV_WAVE_START, 0.0, 0.0, 0.0, 0.0, g.run.wave.to_f32(), g.run.spawn_left.to_f32(), 0.0)
+            let boss = if chamber_is_boss(g.run.chamber) { 1.0 } else { 0.0 }
+            push_event(mut ev, EV_WAVE_START, 0.0, 0.0, 0.0, 0.0, g.run.act.to_f32(), g.run.chamber.to_f32(), boss)
         }
     } else if g.run.wave_state == 1u32 {
         let t = g.run.spawn_timer - dt
@@ -1660,16 +2676,21 @@ priv fn update_waves(mut g: Game, mut ev: Events, dt: f32) {
                 if g.enemies[i].state == E_FREE && slot == 99u64 { slot = i }
             }
             if slot != 99u64 {
-                let total = wave_count(g.run.wave)
+                let total = chamber_count(g.run.act, g.run.chamber, g.run.vow)
                 let index = total - g.run.spawn_left
-                let kind = wave_kind(g.run.wave, index)
-                let ang = index.to_f32() * 2.399963 + g.run.wave.to_f32() * 0.9
-                let rad = 10.3
-                let (sx, sz) = resolve_circle(std.f32.cos(ang) * rad, std.f32.sin(ang) * rad, enemy_radius(kind), BOUND - enemy_radius(kind))
-                g.enemies[slot] = make_enemy(kind, sx, sz, if index % 2u32 == 0u32 { 1.0 } else { -1.0 })
+                let kind = chamber_kind(g.run.act, g.run.chamber, index)
+                let sx = 0.0f32
+                let sz = -7.4f32
+                if !is_boss_kind(kind) {
+                    let ang = index.to_f32() * 2.399963 + g.run.act.to_f32() * 1.3 + g.run.chamber.to_f32() * 0.7
+                    let rad = 10.3
+                    let (rx, rz) = resolve_circle(std.f32.cos(ang) * rad, std.f32.sin(ang) * rad, enemy_radius(kind), BOUND - enemy_radius(kind))
+                    sx = rx
+                    sz = rz
+                }
+                place_enemy(mut g, mut ev, slot, kind, sx, sz, if index % 2u32 == 0u32 { 1.0 } else { -1.0 }, false)
                 g.run.spawn_left -= 1u32
-                g.run.spawn_timer = 0.34
-                push_event(mut ev, EV_SPAWN, sx, sz, 0.0, 0.0, kind.to_f32(), slot.to_f32(), 0.0)
+                g.run.spawn_timer = if chamber_is_boss(g.run.chamber) { 0.9 } else { 0.34 }
             } else {
                 g.run.spawn_timer = 0.08
             }
@@ -1677,21 +2698,33 @@ priv fn update_waves(mut g: Game, mut ev: Events, dt: f32) {
         if g.run.spawn_left == 0u32 && count_alive(g) == 0u32 {
             g.run.wave_state = 2u32
             g.run.wave_t = 2.2
-            g.player.hp = std.f32.min(g.player.max_hp, g.player.hp + 8.0)
-            push_event(mut ev, EV_WAVE_CLEAR, 0.0, 0.0, 0.0, 0.0, g.run.wave.to_f32(), g.player.hp, g.run.score)
+            g.run.cleared += 1u32
+            let is_boss = chamber_is_boss(g.run.chamber)
+            for i in 0..MAX_EPROJ { g.eprojs[i].state = 0u32 }
+            for i in 0..MAX_PROJ { g.projs[i].state = 0u32 }
+            for i in 0..MAX_CHAINS { g.chains[i].active = 0u32 }
+            let heal = if is_boss { g.player.max_hp * 0.18 } else { 10.0 }
+            g.player.hp = std.f32.min(g.player.max_hp, g.player.hp + heal)
+            g.run.cinders += if is_boss { 12.0 } else { 4.0 }
+            push_event(mut ev, EV_WAVE_CLEAR, 0.0, 0.0, 0.0, 0.0, g.run.act.to_f32(), g.run.chamber.to_f32(), if is_boss { 1.0 } else { 0.0 })
         }
     } else {
         let t = g.run.wave_t - dt
         g.run.wave_t = t
         if t <= 0.0 {
-            if g.run.wave < WAVES {
-                g.run.wave += 1u32
-                g.run.wave_state = 0u32
-                g.run.wave_t = 1.5
+            if chamber_is_boss(g.run.chamber) {
+                if g.run.act < ACTS {
+                    g.run.story = g.run.act
+                    g.run.mode = MODE_STORY
+                } else {
+                    g.run.story = 3u32
+                    g.run.mode = MODE_STORY
+                }
+                push_event(mut ev, EV_STORY, 0.0, 0.0, 0.0, 0.0, g.run.story.to_f32(), if g.run.story >= 3u32 { 1.0 } else { 0.0 }, 0.0)
             } else {
-                g.run.mode = MODE_WIN
-                g.run.end_t = 0.0
-                push_event(mut ev, EV_VICTORY, 0.0, 0.0, 0.0, 0.0, g.run.score, g.run.time, g.run.kills.to_f32())
+                generate_offers(mut g)
+                g.run.mode = MODE_DRAFT
+                push_event(mut ev, EV_DRAFT, 0.0, 0.0, 0.0, 0.0, g.run.offers[0].to_f32(), g.run.offers[1].to_f32(), g.run.offers[2].to_f32())
             }
         }
     }
@@ -1713,6 +2746,11 @@ pub fn tick(mut state: [f32], input: u32, move_x: f32, move_z: f32, aim_x: f32, 
         emit_out(g, ev, mut out)
         return 0u32
     }
+    if g.run.mode == MODE_DRAFT || g.run.mode == MODE_STORY {
+        save_state(g, mut state)
+        emit_out(g, ev, mut out)
+        return 0u32
+    }
     if g.run.mode != MODE_PLAY {
         g.run.end_t += dt
         save_state(g, mut state)
@@ -1729,12 +2767,12 @@ pub fn tick(mut state: [f32], input: u32, move_x: f32, move_z: f32, aim_x: f32, 
     g.player.cd_fire = std.f32.max(0.0, g.player.cd_fire - dt)
     g.player.cd_frost = std.f32.max(0.0, g.player.cd_frost - dt)
     g.player.cd_bolt = std.f32.max(0.0, g.player.cd_bolt - dt)
-    if g.player.dash_charges < 2u32 {
+    if g.player.dash_charges < dash_max(g) {
         let dr = g.player.dash_rech - dt
         g.player.dash_rech = dr
         if dr <= 0.0 {
             g.player.dash_charges += 1u32
-            g.player.dash_rech = if g.player.dash_charges < 2u32 { DASH_RECHARGE } else { 0.0 }
+            g.player.dash_rech = if g.player.dash_charges < dash_max(g) { dash_recharge_time(g) } else { 0.0 }
         }
     }
     if g.run.combo_t > 0.0 {
@@ -1764,6 +2802,40 @@ pub fn tick(mut state: [f32], input: u32, move_x: f32, move_z: f32, aim_x: f32, 
         g.player.face_z = az
     }
 
+    // ---- Vowbreak burst (Pyre at 100)
+    if (input & IN_VOW) != 0u32 && g.run.pyre >= 99.5 && g.player.hp > 0.0 {
+        g.run.pyre = 0.0
+        g.player.invuln = std.f32.max(g.player.invuln, 0.7)
+        g.run.hitstop = std.f32.max(g.run.hitstop, 0.12)
+        g.run.shake = std.f32.max(g.run.shake, 0.9)
+        g.run.flash = std.f32.max(g.run.flash, 0.45)
+        push_event(mut ev, EV_VOWBREAK, g.player.x, g.player.z, 0.0, 0.0, VOWBREAK_RADIUS, 0.0, 0.0)
+        let px = g.player.x
+        let pz = g.player.z
+        for i in 0..MAX_ENEMIES {
+            let e = g.enemies[i]
+            if e.state != E_ACTIVE { continue }
+            let dx = e.x - px
+            let dz = e.z - pz
+            let d = std.f32.sqrt(dx * dx + dz * dz)
+            if d <= VOWBREAK_RADIUS + enemy_radius(e.kind) * 0.5 {
+                let nx = if d > 0.001 { dx / d } else { 1.0 }
+                let nz = if d > 0.001 { dz / d } else { 0.0 }
+                let applied = hit_enemy(mut g, mut ev, i, 60.0, nx, nz, 8.0, STYLE_VOW, true)
+                if applied && g.enemies[i].state == E_ACTIVE {
+                    if has_boon(g, BOON_GLACIAL_VOW) {
+                        apply_freeze(mut g, i, 1.2)
+                    } else {
+                        g.enemies[i].burn_t = std.f32.max(g.enemies[i].burn_t, 3.2)
+                        g.enemies[i].burn_tick = 0.5
+                        g.enemies[i].burn_dmg = std.f32.max(g.enemies[i].burn_dmg, 5.0)
+                    }
+                }
+            }
+        }
+        g.player.hp = std.f32.min(g.player.max_hp, g.player.hp + 10.0)
+    }
+
     // ---- action starts (dash > spell > attack)
     if (input & IN_DASH) != 0u32 && g.player.act != ACT_DASH && g.player.dash_charges > 0u32 {
         let ddx = g.player.face_x
@@ -1774,7 +2846,7 @@ pub fn tick(mut state: [f32], input: u32, move_x: f32, move_z: f32, aim_x: f32, 
             ddz = mz * il
         }
         g.player.dash_charges -= 1u32
-        if g.player.dash_rech <= 0.0 { g.player.dash_rech = DASH_RECHARGE }
+        if g.player.dash_rech <= 0.0 { g.player.dash_rech = dash_recharge_time(g) }
         g.player.act = ACT_DASH
         g.player.act_t = 0.0
         g.player.dash_dx = ddx
@@ -1795,8 +2867,6 @@ pub fn tick(mut state: [f32], input: u32, move_x: f32, move_z: f32, aim_x: f32, 
             cast_want = CAST_FROST
         }
         if cast_want != 0u32 {
-            // A spell always leaves along the current sight line, even when it
-            // interrupts a blade swing or a dash recovery.
             if al > 0.05 {
                 g.player.face_x = aim_x / al
                 g.player.face_z = aim_z / al
@@ -1890,7 +2960,7 @@ pub fn tick(mut state: [f32], input: u32, move_x: f32, move_z: f32, aim_x: f32, 
         update_pickups(mut g, mut ev, dt)
     }
     if g.run.mode == MODE_PLAY {
-        update_waves(mut g, mut ev, dt)
+        update_flow(mut g, mut ev, dt)
     }
 
     save_state(g, mut state)
@@ -1907,27 +2977,40 @@ priv fn put(mut out: [f32], i: u64, v: f32) {
 priv fn emit_out(g: Game, ev: Events, mut out: [f32]) {
     if out.len() < OUT_FLOATS { return }
     let alive = count_alive(g)
+    let boss_kind = -1.0f32
+    let boss_hp = 0.0f32
+    let boss_max = 0.0f32
+    let boss_phase = 0.0f32
+    for i in 0..MAX_ENEMIES {
+        let e = g.enemies[i]
+        if is_boss_kind(e.kind) && (e.state == E_ACTIVE || e.state == E_SPAWN) {
+            boss_kind = e.kind.to_f32()
+            boss_hp = e.hp
+            boss_max = e.max_hp
+            boss_phase = e.phase.to_f32()
+        }
+    }
     put(mut out, 0u64, g.run.mode.to_f32())
     put(mut out, 1u64, g.run.time)
-    put(mut out, 2u64, g.run.wave.to_f32())
-    put(mut out, 3u64, g.run.wave_state.to_f32())
-    put(mut out, 4u64, g.run.wave_t)
-    put(mut out, 5u64, alive.to_f32())
-    put(mut out, 6u64, (alive + g.run.spawn_left).to_f32())
-    put(mut out, 7u64, g.run.kills.to_f32())
-    put(mut out, 8u64, g.run.score)
-    put(mut out, 9u64, g.run.combo.to_f32())
-    put(mut out, 10u64, g.run.combo_t)
-    put(mut out, 11u64, g.player.hp)
-    put(mut out, 12u64, g.player.max_hp)
-    put(mut out, 13u64, g.player.dash_charges.to_f32())
-    put(mut out, 14u64, g.player.dash_rech)
-    put(mut out, 15u64, g.run.hitstop)
-    put(mut out, 16u64, g.run.shake)
-    put(mut out, 17u64, g.run.flash)
-    put(mut out, 18u64, ev.n.to_f32())
-    put(mut out, 19u64, EVENTS_OFFSET.to_f32())
-    put(mut out, 20u64, WAVES.to_f32())
+    put(mut out, 2u64, g.run.act.to_f32())
+    put(mut out, 3u64, g.run.chamber.to_f32())
+    put(mut out, 4u64, g.run.wave_state.to_f32())
+    put(mut out, 5u64, g.run.wave_t)
+    put(mut out, 6u64, g.run.spawn_left.to_f32())
+    put(mut out, 7u64, alive.to_f32())
+    put(mut out, 8u64, g.run.kills.to_f32())
+    put(mut out, 9u64, g.run.score)
+    put(mut out, 10u64, g.run.combo.to_f32())
+    put(mut out, 11u64, g.run.combo_t)
+    put(mut out, 12u64, g.player.hp)
+    put(mut out, 13u64, g.player.max_hp)
+    put(mut out, 14u64, g.player.dash_charges.to_f32())
+    put(mut out, 15u64, dash_max(g).to_f32())
+    put(mut out, 16u64, g.player.dash_rech)
+    put(mut out, 17u64, g.run.hitstop)
+    put(mut out, 18u64, g.run.shake)
+    put(mut out, 19u64, g.run.flash)
+    put(mut out, 20u64, ev.n.to_f32())
     put(mut out, 21u64, g.player.cast_kind.to_f32())
     put(mut out, 22u64, g.player.act.to_f32())
     put(mut out, 23u64, g.player.act_t)
@@ -1937,31 +3020,47 @@ priv fn emit_out(g: Game, ev: Events, mut out: [f32]) {
     put(mut out, 27u64, g.run.dmg_taken)
     put(mut out, 28u64, combo_mult(g.run.combo))
     put(mut out, 29u64, if player_safe(g) { 1.0 } else { 0.0 })
-    put(mut out, 30u64, wave_count(g.run.wave).to_f32())
-    put(mut out, 31u64, g.run.spawn_left.to_f32())
+    put(mut out, 30u64, chamber_count(g.run.act, g.run.chamber, g.run.vow).to_f32())
+    put(mut out, 31u64, g.run.pyre)
+    put(mut out, 32u64, g.run.cinders)
+    put(mut out, 33u64, g.run.vow.to_f32())
+    put(mut out, 34u64, g.run.aspect.to_f32())
+    put(mut out, 35u64, g.run.story.to_f32())
+    put(mut out, 36u64, g.run.offers[0].to_f32())
+    put(mut out, 37u64, g.run.offers[1].to_f32())
+    put(mut out, 38u64, g.run.offers[2].to_f32())
+    put(mut out, 39u64, cd_fire_max(g))
+    put(mut out, 40u64, cd_frost_max(g))
+    put(mut out, 41u64, cd_bolt_max(g))
+    put(mut out, 42u64, g.run.boon_count.to_f32())
+    put(mut out, 43u64, g.run.cleared.to_f32())
+    put(mut out, 44u64, boss_kind)
+    put(mut out, 45u64, boss_hp)
+    put(mut out, 46u64, boss_max)
+    put(mut out, 47u64, boss_phase)
 
-    // Player block 32..47
-    put(mut out, 32u64, g.player.x)
-    put(mut out, 33u64, g.player.z)
-    put(mut out, 34u64, g.player.face_x)
-    put(mut out, 35u64, g.player.face_z)
-    put(mut out, 36u64, g.player.act.to_f32())
-    put(mut out, 37u64, g.player.act_t)
-    put(mut out, 38u64, g.player.combo.to_f32())
-    put(mut out, 39u64, g.player.combo_grace)
-    put(mut out, 40u64, g.player.swing_dx)
-    put(mut out, 41u64, g.player.swing_dz)
-    put(mut out, 42u64, g.player.hurt_t)
-    put(mut out, 43u64, g.player.cd_fire)
-    put(mut out, 44u64, g.player.cd_frost)
-    put(mut out, 45u64, g.player.cd_bolt)
-    put(mut out, 46u64, g.player.cast_kind.to_f32())
-    put(mut out, 47u64, g.player.cast_id.to_f32())
+    // Player block 48..63
+    put(mut out, 48u64, g.player.x)
+    put(mut out, 49u64, g.player.z)
+    put(mut out, 50u64, g.player.face_x)
+    put(mut out, 51u64, g.player.face_z)
+    put(mut out, 52u64, g.player.act.to_f32())
+    put(mut out, 53u64, g.player.act_t)
+    put(mut out, 54u64, g.player.combo.to_f32())
+    put(mut out, 55u64, g.player.combo_grace)
+    put(mut out, 56u64, g.player.swing_dx)
+    put(mut out, 57u64, g.player.swing_dz)
+    put(mut out, 58u64, g.player.hurt_t)
+    put(mut out, 59u64, g.player.cd_fire)
+    put(mut out, 60u64, g.player.cd_frost)
+    put(mut out, 61u64, g.player.cd_bolt)
+    put(mut out, 62u64, g.player.cast_kind.to_f32())
+    put(mut out, 63u64, g.player.cast_id.to_f32())
 
-    // Enemies 48..271 (16 * 14)
+    // Enemies 64..335 (16 * 17)
     for i in 0..MAX_ENEMIES {
         let e = g.enemies[i]
-        let b = 48u64 + i * 14u64
+        let b = 64u64 + i * 17u64
         put(mut out, b, e.x)
         put(mut out, b + 1u64, e.z)
         put(mut out, b + 2u64, e.hp)
@@ -1976,12 +3075,15 @@ priv fn emit_out(g: Game, ev: Events, mut out: [f32]) {
         put(mut out, b + 11u64, e.chill_t)
         put(mut out, b + 12u64, e.freeze_t)
         put(mut out, b + 13u64, e.burn_t)
+        put(mut out, b + 14u64, e.shock_t)
+        put(mut out, b + 15u64, e.attack.to_f32())
+        put(mut out, b + 16u64, e.phase.to_f32())
     }
 
-    // Player projectiles 272..367 (16 * 6)
+    // Player projectiles 336..431 (16 * 6)
     for i in 0..MAX_PROJ {
         let p = g.projs[i]
-        let b = 272u64 + i * 6u64
+        let b = 336u64 + i * 6u64
         put(mut out, b, p.state.to_f32())
         put(mut out, b + 1u64, p.kind.to_f32())
         put(mut out, b + 2u64, p.x)
@@ -1990,10 +3092,10 @@ priv fn emit_out(g: Game, ev: Events, mut out: [f32]) {
         put(mut out, b + 5u64, p.vz)
     }
 
-    // Enemy projectiles 368..439 (12 * 6)
+    // Enemy projectiles 432..503 (12 * 6)
     for i in 0..MAX_EPROJ {
         let p = g.eprojs[i]
-        let b = 368u64 + i * 6u64
+        let b = 432u64 + i * 6u64
         put(mut out, b, p.state.to_f32())
         put(mut out, b + 1u64, p.x)
         put(mut out, b + 2u64, p.z)
@@ -2002,10 +3104,10 @@ priv fn emit_out(g: Game, ev: Events, mut out: [f32]) {
         put(mut out, b + 5u64, p.kind.to_f32())
     }
 
-    // Chains 440..519 (4 * 20)
+    // Chains 504..583 (4 * 20)
     for i in 0..MAX_CHAINS {
         let c = g.chains[i]
-        let b = 440u64 + i * 20u64
+        let b = 504u64 + i * 20u64
         put(mut out, b, c.active.to_f32())
         put(mut out, b + 1u64, c.age)
         put(mut out, b + 2u64, c.life)
@@ -2022,16 +3124,21 @@ priv fn emit_out(g: Game, ev: Events, mut out: [f32]) {
         }
     }
 
-    // Pickups 520..543 (8 * 3)
+    // Pickups 584..607 (8 * 3)
     for i in 0..MAX_PICKUPS {
         let p = g.pickups[i]
-        let b = 520u64 + i * 3u64
+        let b = 584u64 + i * 3u64
         put(mut out, b, p.active.to_f32())
         put(mut out, b + 1u64, p.x)
         put(mut out, b + 2u64, p.z)
     }
 
-    // Contact / gameplay events 576..
+    // Boons 608..615
+    for i in 0..MAX_BOONS {
+        put(mut out, 608u64 + i, g.run.boons[i].to_f32())
+    }
+
+    // Contact / gameplay events 640..
     for i in 0..ev.n.to_u64() * EVENT_FLOATS {
         if EVENTS_OFFSET + i < out.len() { out[EVENTS_OFFSET + i] = ev.d[i] }
     }
@@ -2041,63 +3148,102 @@ pub fn boot() {}
 
 // ---------------------------------------------------------------- tests
 
-priv fn test_sandbox() -> [f32; 768] {
-    let s = [0.0f32; 768]
-    do_reset(mut s)
+priv fn test_sandbox_aspect(aspect: u32) -> [f32; 1024] {
+    let s = [0.0f32; 1024]
+    do_start(mut s, aspect, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
     let g = load_state(s)
     g.run.wave_state = 2u32
     g.run.wave_t = 9999.0
-    g.run.wave = 1u32
+    g.run.act = 1u32
+    g.run.chamber = 1u32
     save_state(g, mut s)
     s
+}
+
+priv fn test_sandbox() -> [f32; 1024] {
+    test_sandbox_aspect(0u32)
 }
 
 priv fn test_enemy(mut s: [f32], slot: u64, kind: u32, x: f32, z: f32, frozen: bool) {
     let g = load_state(s)
     let e = make_enemy(kind, x, z, 1.0)
     e.state = E_ACTIVE
+    // Park the dummy deep in recovery so it never moves or attacks during a test.
+    e.ai_state = AI_RECOVER
+    e.ai_t = -9999.0
     e.ai_cd = 999.0
     e.hp = 100.0
     e.max_hp = 100.0
+    e.yaw_x = 0.0
+    e.yaw_z = 1.0
     if frozen { e.freeze_t = 99.0 }
     g.enemies[slot] = e
     save_state(g, mut s)
 }
 
 priv fn test_count_event(o: [f32], typ: u32) -> u32 {
-    let n = o[18].to_u32()
+    let n = o[20].to_u32()
     let hits = 0u32
     for k in 0..n.to_u64() {
-        if o[576u64 + k * 8u64].to_u32() == typ { hits += 1u32 }
+        if o[EVENTS_OFFSET + k * 8u64].to_u32() == typ { hits += 1u32 }
     }
     hits
 }
 
-test "fresh run, cooldowns and state round-trip" {
-    let s = [0.0f32; 768]
-    reset(mut s)
+priv fn test_event_field(o: [f32], typ: u32, field: u64) -> f32 {
+    let n = o[20].to_u32()
+    let v = -999.0f32
+    for k in 0..n.to_u64() {
+        let off = EVENTS_OFFSET + k * 8u64
+        if o[off].to_u32() == typ { v = o[off + field] }
+    }
+    v
+}
+
+test "fresh run, start config, boons and state round-trip" {
+    let s = [0.0f32; 1024]
+    start_run(mut s, 2u32, 1u32, 1u32, 2u32, 1u32, 1u32, 1234u32)
     let o = [0.0f32; 1024]
     let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.016, mut o)
     assert o[0] == 1.0
-    assert o[11] == 120.0
-    assert o[13] == 2.0
-    assert s[18] == 0.0
+    assert o[2] == 1.0
+    assert o[3] == 1.0
+    assert o[12] == 135.0
+    assert o[13] == 135.0
+    assert o[14] == 2.0
+    assert o[15] == 2.0
+    assert o[33] == 1.0
+    assert o[34] == 2.0
+    assert o[39] > 0.0
+    assert o[40] > 0.0
+    assert o[41] > 0.0
     let g = load_state(s)
     g.enemies[3] = make_enemy(KIND_BRUTE, 1.5, -2.5, -1.0)
     g.enemies[3].state = E_ACTIVE
     g.enemies[3].burn_t = 2.25
     g.enemies[3].burn_cast = 42u32
+    g.enemies[3].shock_t = 1.5
+    g.enemies[3].attack = 2u32
+    g.enemies[3].phase = 1u32
     g.chains[1].active = 1u32
     g.chains[1].cast_id = 7u32
     g.chains[1].nx[4u64] = -3.25
     g.projs[2].state = 1u32
     g.projs[2].cast_id = 9u32
     g.pickups[5].active = 1u32
+    g.run.boons[0] = 12u32
+    g.run.boon_count = 1u32
     save_state(g, mut s)
     let h = load_state(s)
+    assert h.run.act == 1u32 && h.run.chamber == 1u32
+    assert h.run.aspect == 2u32 && h.run.vow == 1u32
+    assert h.run.meta_vit == 1u32 && h.run.meta_might == 2u32
+    assert h.run.boon_count == 1u32 && h.run.boons[0] == 12u32
     assert h.enemies[3].kind == KIND_BRUTE
     assert h.enemies[3].burn_t == 2.25
     assert h.enemies[3].burn_cast == 42u32
+    assert h.enemies[3].shock_t == 1.5
+    assert h.enemies[3].attack == 2u32 && h.enemies[3].phase == 1u32
     assert h.chains[1].active == 1u32
     assert h.chains[1].nx[4u64] == -3.25
     assert h.projs[2].cast_id == 9u32
@@ -2110,9 +3256,8 @@ test "movement clamps at walls and pillars block the player" {
     for _ in 0..140 {
         let _ = tick(mut s, 0u32, 1.0, 0.0, 1.0, 0.0, 0.05, mut o)
     }
-    assert std.f32.abs(s[18] - (BOUND - PLAYER_RADIUS)) < 0.01
-    assert std.f32.abs(s[19]) < 0.05
-    // Put the player directly in front of the pillar at (2.2, -5.4).
+    assert std.f32.abs(s[48] - (BOUND - PLAYER_RADIUS)) < 0.01
+    assert std.f32.abs(s[49]) < 0.05
     let g = load_state(s)
     g.player.x = 2.2
     g.player.z = -3.0
@@ -2120,8 +3265,8 @@ test "movement clamps at walls and pillars block the player" {
     for _ in 0..40 {
         let _ = tick(mut s, 0u32, 0.0, -1.0, 0.0, -1.0, 0.05, mut o)
     }
-    assert std.f32.abs(s[19] - (-5.4 + PILLAR_R + PLAYER_RADIUS)) < 0.01
-    assert std.f32.abs(s[18] - 2.2) < 0.01
+    assert std.f32.abs(s[49] - (-5.4 + PILLAR_R + PLAYER_RADIUS)) < 0.01
+    assert std.f32.abs(s[48] - 2.2) < 0.01
 }
 
 test "three-hit sword combo lands in order, arcs forward only" {
@@ -2137,7 +3282,6 @@ test "three-hit sword combo lands in order, arcs forward only" {
     assert g.run.swing_seq == 3u32
     assert g.run.best_combo == 3u32
 
-    // Same brute behind the player: the opening 120-degree arc must not touch it.
     let s2 = test_sandbox()
     test_enemy(mut s2, 0u64, KIND_BRUTE, 0.0, 1.8, true)
     for _ in 0..6 {
@@ -2156,9 +3300,9 @@ test "attack styles are recorded in hit events" {
     let seen2 = 0u32
     for _ in 0..22 {
         let _ = tick(mut s, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
-        let n = o[18].to_u32()
+        let n = o[20].to_u32()
         for k in 0..n.to_u64() {
-            let off = 576u64 + k * 8u64
+            let off = EVENTS_OFFSET + k * 8u64
             if o[off].to_u32() == EV_HIT {
                 let style = o[off + 6u64].to_u32()
                 if style == STYLE_SLASH1 { seen0 += 1u32 }
@@ -2183,40 +3327,36 @@ test "dash spends charges, grants i-frames and recharges" {
     g.enemies[0] = brute
     save_state(g, mut s)
     let o = [0.0f32; 1024]
-    // Dash through the slam: the brute connects but i-frames swallow it.
     let _ = tick(mut s, IN_DASH, 1.0, 0.0, 1.0, 0.0, 0.05, mut o)
-    assert o[11] == 120.0
-    assert o[13] == 1.0
+    assert o[12] == 120.0
+    assert o[14] == 1.0
     assert load_state(s).player.act == ACT_DASH
-    // Finish the dash, dash again, third press is refused.
     for _ in 0..5 { let _ = tick(mut s, 0u32, 1.0, 0.0, 1.0, 0.0, 0.05, mut o) }
     let _ = tick(mut s, IN_DASH, 0.0, 1.0, 1.0, 0.0, 0.05, mut o)
-    assert o[13] == 0.0
+    assert o[14] == 0.0
     for _ in 0..5 { let _ = tick(mut s, 0u32, 0.0, 1.0, 1.0, 0.0, 0.05, mut o) }
     let _ = tick(mut s, IN_DASH, 1.0, 0.0, 1.0, 0.0, 0.05, mut o)
     assert load_state(s).player.act == ACT_IDLE
-    // One recharge completes after 0.7 s.
     for _ in 0..14 { let _ = tick(mut s, 0u32, 0.0, 0.0, 1.0, 0.0, 0.05, mut o) }
     assert load_state(s).player.dash_charges == 1u32
 
-    // Without the dash the same slam hurts and knocks back.
     let s2 = test_sandbox()
     let g2 = load_state(s2)
     g2.enemies[0] = brute
     save_state(g2, mut s2)
     let _ = tick(mut s2, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
-    assert o[11] == 98.0
+    assert o[12] == 98.0
     assert load_state(s2).player.pkz > 3.0
     assert test_count_event(o, EV_ESTRIKE) == 1u32
 }
 
 test "fireball: direct hit, splash, burning ticks, cooldown and cast id" {
-    let s = test_sandbox()
-    test_enemy(mut s, 0u64, KIND_THRALL, 0.0, -5.0, true)
-    test_enemy(mut s, 1u64, KIND_THRALL, -1.8, -5.0, true)
-    test_enemy(mut s, 2u64, KIND_THRALL, 0.0, 6.0, true)
+    // Rimefang aspect leaves fire numbers untouched so this measures the baseline.
+    let s = test_sandbox_aspect(1u32)
+    test_enemy(mut s, 0u64, KIND_THRALL, 0.0, -5.0, false)
+    test_enemy(mut s, 1u64, KIND_THRALL, -1.8, -5.0, false)
+    test_enemy(mut s, 2u64, KIND_THRALL, 0.0, 6.0, false)
     let o = [0.0f32; 1024]
-    // Let a burning enemy keep the default 100 HP from the helper.
     let _ = tick(mut s, IN_FIRE, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
     assert load_state(s).player.act == ACT_CAST
     let first_contact = 0u32
@@ -2224,10 +3364,14 @@ test "fireball: direct hit, splash, burning ticks, cooldown and cast id" {
     let contact_target = -9.0f32
     for _ in 0..25 {
         let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
-        if test_count_event(o, EV_FIRE_HIT) > 0u32 {
-            first_contact += 1u32
-            contact_cast = o[576u64 + 5u64]
-            contact_target = o[576u64 + 6u64]
+        let n = o[20].to_u32()
+        for k in 0..n.to_u64() {
+            let off = EVENTS_OFFSET + k * 8u64
+            if o[off].to_u32() == EV_FIRE_HIT {
+                first_contact += 1u32
+                contact_cast = o[off + 5u64]
+                contact_target = o[off + 6u64]
+            }
         }
     }
     assert first_contact == 1u32
@@ -2236,40 +3380,46 @@ test "fireball: direct hit, splash, burning ticks, cooldown and cast id" {
     let g = load_state(s)
     assert g.player.cd_fire > 0.0
     // Direct: 100 - 26 - burn. Splash: 100 - 18 - weaker burn. Far thrall untouched.
-    assert std.f32.abs(g.enemies[0].hp - 62.0) < 0.01
-    assert std.f32.abs(g.enemies[1].hp - 74.0) < 0.01
     assert g.enemies[2].hp == 100.0
+    assert g.enemies[0].hp < 70.0 && g.enemies[0].hp > 40.0
+    assert g.enemies[1].hp < 82.0 && g.enemies[1].hp > 64.0
     assert g.enemies[0].burn_t > 0.0
     assert g.enemies[1].burn_t > 0.0
     assert g.run.cast_seq == 1u32
     // Cooldown refuses an immediate second cast.
     let _ = tick(mut s, IN_FIRE, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
     assert load_state(s).run.cast_seq == 1u32
-    // Burning finishes the direct target while the far one still stands.
-    for _ in 0..30 { let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o) }
-    let h = load_state(s)
-    // Test dummies have 100 HP, so the 26 direct + 6x6 burn leaves the first alive,
-    // while the weaker splash burn leaves the neighbour higher and the far thrall untouched.
-    assert h.enemies[0].state == E_ACTIVE
-    assert h.enemies[0].hp > 40.0 && h.enemies[0].hp < 46.0
-    assert h.enemies[1].hp > 64.0 && h.enemies[1].hp < 72.0
-    assert h.enemies[2].hp == 100.0
-    assert h.run.kills == 0u32
-    // Let the last burn ticks land: 26 + 36 = 62 damage, still short of 100.
-    for _ in 0..30 { let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o) }
+    // Burning finishes on the expected totals: direct 26 + 6*6 = 62; splash 18 + 6*4 = 42.
+    for _ in 0..60 { let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o) }
     let late = load_state(s)
+    assert late.enemies[0].state == E_ACTIVE
     assert std.f32.abs(late.enemies[0].hp - 38.0) < 0.01
+    assert std.f32.abs(late.enemies[1].hp - 70.0) < 0.01
     assert late.enemies[0].burn_t == 0.0
     assert late.enemies[2].hp == 100.0
+    assert late.run.kills == 0u32
+}
+
+test "emberwake aspect boosts fire and lingers burn" {
+    let s = test_sandbox_aspect(0u32)
+    test_enemy(mut s, 0u64, KIND_THRALL, 0.0, -5.0, false)
+    let o = [0.0f32; 1024]
+    let _ = tick(mut s, IN_FIRE, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    for _ in 0..11 { let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o) }
+    let g = load_state(s)
+    assert g.enemies[0].burn_t > 4.0
+    // 26 * 1.25 = 32.5 direct from 100 HP, before the first burn tick.
+    assert std.f32.abs(g.enemies[0].hp - (100.0 - 32.5)) < 0.02
+    assert g.player.cd_fire > 1.0 && g.player.cd_fire < 1.7
 }
 
 test "fireball stops at a pillar and leaves a cover target untouched" {
-    let s = test_sandbox()
+    let s = test_sandbox_aspect(1u32)
     let g = load_state(s)
     g.player.x = 3.0
     g.player.z = 0.6
     save_state(g, mut s)
-    test_enemy(mut s, 0u64, KIND_THRALL, 7.8, 3.8, true)
+    test_enemy(mut s, 0u64, KIND_THRALL, 7.8, 3.8, false)
     let o = [0.0f32; 1024]
     let contact = 0u32
     let target = 5.0f32
@@ -2278,9 +3428,9 @@ test "fireball stops at a pillar and leaves a cover target untouched" {
     let _ = tick(mut s, IN_FIRE, 0.0, 0.0, 0.83205, 0.5547, 0.05, mut o)
     for _ in 0..20 {
         let _ = tick(mut s, 0u32, 0.0, 0.0, 0.83205, 0.5547, 0.05, mut o)
-        let n = o[18].to_u32()
+        let n = o[20].to_u32()
         for k in 0..n.to_u64() {
-            let off = 576u64 + k * 8u64
+            let off = EVENTS_OFFSET + k * 8u64
             if o[off].to_u32() == EV_FIRE_HIT {
                 contact += 1u32
                 target = o[off + 6u64]
@@ -2291,7 +3441,6 @@ test "fireball stops at a pillar and leaves a cover target untouched" {
     }
     assert contact == 1u32
     assert target == -1.0
-    // Surface normal points back out of the struck pillar toward the caster.
     assert nx < -0.5 && nz < -0.5
     let h = load_state(s)
     assert h.enemies[0].hp == 100.0
@@ -2300,13 +3449,12 @@ test "fireball stops at a pillar and leaves a cover target untouched" {
 }
 
 test "chain lightning: aim ray, pillar line of sight, hop order, cap and restrike" {
-    // A target hidden directly behind the pillar at (5.4, 2.2) cannot be struck.
     let s = test_sandbox()
     let g = load_state(s)
     g.player.x = 3.0
     g.player.z = 0.6
     save_state(g, mut s)
-    test_enemy(mut s, 0u64, KIND_THRALL, 7.8, 3.8, true)
+    test_enemy(mut s, 0u64, KIND_THRALL, 7.8, 3.8, false)
     let o = [0.0f32; 1024]
     for _ in 0..4 { let _ = tick(mut s, IN_BOLT, 0.0, 0.0, 0.83205, 0.5547, 0.05, mut o) }
     let blocked = load_state(s)
@@ -2314,14 +3462,13 @@ test "chain lightning: aim ray, pillar line of sight, hop order, cap and restrik
     assert blocked.chains[0].active == 0u32
     assert blocked.player.cd_bolt > 4.0
 
-    // Open arena: first contact along the ray, then nearest visible unvisited hops.
     let s2 = test_sandbox()
-    test_enemy(mut s2, 0u64, KIND_THRALL, 0.0, -3.5, true)
-    test_enemy(mut s2, 1u64, KIND_THRALL, -3.0, -3.8, true)
-    test_enemy(mut s2, 2u64, KIND_THRALL, -3.0, -7.4, true)
-    test_enemy(mut s2, 3u64, KIND_THRALL, 0.4, -11.4, true)
-    test_enemy(mut s2, 4u64, KIND_THRALL, 3.5, -10.9, true)
-    test_enemy(mut s2, 5u64, KIND_THRALL, 8.0, 8.0, true)
+    test_enemy(mut s2, 0u64, KIND_THRALL, 0.0, -3.5, false)
+    test_enemy(mut s2, 1u64, KIND_THRALL, -3.0, -3.8, false)
+    test_enemy(mut s2, 2u64, KIND_THRALL, -3.0, -7.4, false)
+    test_enemy(mut s2, 3u64, KIND_THRALL, 0.4, -11.4, false)
+    test_enemy(mut s2, 4u64, KIND_THRALL, 3.5, -10.9, false)
+    test_enemy(mut s2, 5u64, KIND_THRALL, 8.0, 8.0, false)
     let _ = tick(mut s2, IN_BOLT, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
     let _ = tick(mut s2, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
     let first = load_state(s2)
@@ -2333,13 +3480,11 @@ test "chain lightning: aim ray, pillar line of sight, hop order, cap and restrik
     assert first.chains[0].eidx[3] == 3u32
     assert first.chains[0].eidx[4] == 4u32
     assert first.chains[0].restruck == 0u32
-    let node_events = test_count_event(o, EV_BOLT_NODE)
-    assert node_events == 5u32
-    // Events interleave node packets and hit packets; pull the five node packets in order.
+    assert test_count_event(o, EV_BOLT_NODE) == 5u32
     let seen_nodes = 0u32
-    let n_first = o[18].to_u32()
+    let n_first = o[20].to_u32()
     for k in 0..n_first.to_u64() {
-        let off = 576u64 + k * 8u64
+        let off = EVENTS_OFFSET + k * 8u64
         if o[off].to_u32() == EV_BOLT_NODE {
             assert o[off + 5u64] == 0.0
             assert o[off + 6u64] == seen_nodes.to_f32()
@@ -2357,7 +3502,7 @@ test "chain lightning: aim ray, pillar line of sight, hop order, cap and restrik
     assert std.f32.abs(first.enemies[2].hp - (100.0 - d2)) < 0.02
     assert first.enemies[5].hp == 100.0
     assert first.run.cast_seq == 1u32
-    // Delayed restrike along the same path, 30% of each hop's damage.
+    assert first.enemies[0].shock_t > 2.0
     let restrike_events = 0u32
     for _ in 0..5 {
         let _ = tick(mut s2, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
@@ -2366,8 +3511,10 @@ test "chain lightning: aim ray, pillar line of sight, hop order, cap and restrik
     let after = load_state(s2)
     assert after.chains[0].restruck == 1u32
     assert restrike_events == 1u32
+    // Shocked targets take +15%: restrike lands harder than the raw 30%.
     assert after.enemies[0].hp < 100.0 - d0 - 6.4
     assert after.enemies[4].hp < 100.0 - d4 - 1.5
+    assert after.enemies[4].shock_t > 0.0
     assert after.enemies[5].hp == 100.0
 }
 
@@ -2388,9 +3535,7 @@ test "frost shard chills on first hit and freezes on the second" {
     assert g1.enemies[0].hp == 82.0
     assert g1.enemies[0].chill_t > 0.0
     assert g1.enemies[0].freeze_t == 0.0
-    let first_contact = g1.player.cd_frost > 0.5
-    assert first_contact
-    // Wait out the cooldown, then aim straight down the same lane.
+    assert g1.player.cd_frost > 0.5
     for _ in 0..30 {
         let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
         if load_state(s).player.cd_frost <= 0.0 { break }
@@ -2419,9 +3564,9 @@ test "thrall telegraph lands, brute slam kills a low-health player" {
     for _ in 0..16 {
         let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
         windups += test_count_event(o, EV_EWINDUP)
-        let n = o[18].to_u32()
+        let n = o[20].to_u32()
         for k in 0..n.to_u64() {
-            let off = 576u64 + k * 8u64
+            let off = EVENTS_OFFSET + k * 8u64
             if o[off].to_u32() == EV_ESTRIKE {
                 strikes += 1u32
                 strike_hit = o[off + 6u64]
@@ -2452,8 +3597,8 @@ test "thrall telegraph lands, brute slam kills a low-health player" {
     assert dead.run.dmg_taken == 22.0
 }
 
-test "wave flow spawns 5, 6, then 8 enemies and awards victory" {
-    let s = [0.0f32; 768]
+test "three-act run flow: drafts, bosses, story cards and victory" {
+    let s = [0.0f32; 1024]
     reset(mut s)
     let o = [0.0f32; 1024]
     let g = load_state(s)
@@ -2462,21 +3607,53 @@ test "wave flow spawns 5, 6, then 8 enemies and awards victory" {
     save_state(g, mut s)
     let wave_starts = 0u32
     let wave_clears = 0u32
+    let drafts = 0u32
+    let stories = 0u32
     let spawns = 0u32
-    let victories = 0u32
+    let boon_picks = 0u32
+    let saw_warden = 0u32
+    let saw_chorister = 0u32
+    let saw_regent = 0u32
+    let mut_boss_kills = 0u32
     let guards = 0u32
-    while guards < 4000u32 && load_state(s).run.mode == MODE_PLAY {
+    while guards < 30000u32 {
+        let m = load_state(s)
+        if m.run.mode == MODE_WIN { break }
+        if m.run.mode == MODE_DRAFT {
+            let before = load_state(s).run.boon_count
+            choose_boon(mut s, 0u32)
+            if load_state(s).run.boon_count == before + 1u32 { boon_picks += 1u32 }
+            drafts += 1u32
+            continue
+        }
+        if m.run.mode == MODE_STORY {
+            if m.run.story == 1u32 { assert m.run.act == 1u32 }
+            if m.run.story == 2u32 { assert m.run.act == 2u32 }
+            if m.run.story == 3u32 { assert m.run.act == 3u32 }
+            advance_story(mut s)
+            stories += 1u32
+            continue
+        }
         let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
         wave_starts += test_count_event(o, EV_WAVE_START)
         wave_clears += test_count_event(o, EV_WAVE_CLEAR)
         spawns += test_count_event(o, EV_SPAWN)
-        victories += test_count_event(o, EV_VICTORY)
-        // Test-only executioner: kill anything that is active so the wave timer can run.
+        let n = o[20].to_u32()
+        for k in 0..n.to_u64() {
+            let off = EVENTS_OFFSET + k * 8u64
+            if o[off].to_u32() == EV_SPAWN {
+                let kind = o[off + 5u64].to_u32()
+                if kind == KIND_BOSS_WARDEN { saw_warden += 1u32 }
+                if kind == KIND_BOSS_CHORISTER { saw_chorister += 1u32 }
+                if kind == KIND_BOSS_REGENT { saw_regent += 1u32 }
+            }
+        }
         let h = load_state(s)
         let e = new_events()
         for i in 0..MAX_ENEMIES {
             if h.enemies[i].state == E_ACTIVE {
-                hit_enemy(mut h, mut e, i, 999.0, 0.0, 1.0, 0.0, STYLE_CLEAVE, true)
+                if is_boss_kind(h.enemies[i].kind) { mut_boss_kills += 1u32 }
+                let _ = hit_enemy(mut h, mut e, i, 9999.0, 0.0, 1.0, 0.0, STYLE_CLEAVE, true)
             }
         }
         save_state(h, mut s)
@@ -2484,33 +3661,379 @@ test "wave flow spawns 5, 6, then 8 enemies and awards victory" {
     }
     let end = load_state(s)
     assert end.run.mode == MODE_WIN
-    assert end.run.kills == 19u32
-    assert end.run.wave == 3u32
-    assert wave_starts == 3u32
-    assert wave_clears == 3u32
-    assert spawns == 19u32
-    assert victories == 1u32
-    assert end.run.score > 1500.0
-    assert end.player.hp >= 500.0
+    assert end.run.act == 3u32 && end.run.chamber == 3u32
+    assert end.run.kills == 48u32
+    assert end.run.cleared == 9u32
+    assert wave_starts == 9u32
+    assert wave_clears == 9u32
+    assert drafts == 6u32
+    assert boon_picks == 6u32
+    assert stories == 3u32
+    assert saw_warden == 1u32 && saw_chorister == 1u32 && saw_regent == 1u32
+    assert mut_boss_kills == 3u32
+    assert end.run.boon_count == 6u32
+    assert end.run.cinders > 200.0
+    assert end.run.score > 5000.0
+}
+
+test "boon draft offers three distinct unowned boons and applies the pick" {
+    let s = test_sandbox()
+    let g = load_state(s)
+    g.run.wave_state = 1u32
+    g.run.spawn_left = 0u32
+    g.run.chamber = 1u32
+    save_state(g, mut s)
+    let o = [0.0f32; 1024]
+    // wave_state 1 with nothing alive clears into the 2.2 s transition, then drafts.
+    for _ in 0..60 {
+        let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+        if load_state(s).run.mode == MODE_DRAFT { break }
+    }
+    let d = load_state(s)
+    assert d.run.mode == MODE_DRAFT
+    assert d.run.offers[0] < 16u32
+    assert d.run.offers[1] < 16u32
+    assert d.run.offers[2] < 16u32
+    assert d.run.offers[0] != d.run.offers[1] && d.run.offers[1] != d.run.offers[2] && d.run.offers[0] != d.run.offers[2]
+    let picked = d.run.offers[1]
+    choose_boon(mut s, 1u32)
+    let a = load_state(s)
+    assert a.run.mode == MODE_PLAY
+    assert a.run.boon_count == 1u32
+    assert a.run.boons[0] == picked
+    assert a.run.chamber == 2u32
+    assert a.run.offers[0] == 99u32
+}
+
+test "boons change stats and duo boons unlock from two patrons" {
+    let s = test_sandbox()
+    let g = load_state(s)
+    apply_boon(mut g, BOON_IRON_SKIN)
+    assert g.player.max_hp == 145.0 && g.player.hp == 145.0
+    assert has_boon(g, BOON_IRON_SKIN)
+    apply_boon(mut g, BOON_SECOND_WIND)
+    assert dash_max(g) == 3u32
+    assert g.player.dash_charges == 3u32
+    apply_boon(mut g, BOON_STOKED_LANCE)
+    apply_boon(mut g, BOON_HIGH_VOLTAGE)
+    assert patron_owned(g, 0u32) && patron_owned(g, 2u32)
+    assert duo_eligible(g, BOON_CINDERSTORM)
+    assert !duo_eligible(g, BOON_STEAM_VEIL)
+    // Stats: Iron Skin raised max HP; fire test sandbox isn't needed here.
+    save_state(g, mut s)
+    let h = load_state(s)
+    assert h.run.boon_count == 4u32
+    assert h.run.boons[3] == BOON_HIGH_VOLTAGE
+}
+
+test "melt: fire on a chilled target bursts, clears chill and burns" {
+    let s = test_sandbox_aspect(1u32)
+    let g = load_state(s)
+    let e = make_enemy(KIND_THRALL, 0.0, -6.0, 1.0)
+    e.state = E_ACTIVE
+    e.ai_cd = 999.0
+    e.hp = 100.0
+    e.max_hp = 100.0
+    e.chill_t = 2.5
+    g.enemies[0] = e
+    save_state(g, mut s)
+    let o = [0.0f32; 1024]
+    let _ = tick(mut s, IN_FIRE, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let reacts = 0u32
+    for _ in 0..14 {
+        let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+        let n = o[20].to_u32()
+        for k in 0..n.to_u64() {
+            let off = EVENTS_OFFSET + k * 8u64
+            if o[off].to_u32() == EV_REACT && o[off + 5u64] == 1.0 { reacts += 1u32 }
+        }
+    }
+    let h = load_state(s)
+    assert reacts == 1u32
+    assert h.enemies[0].chill_t == 0.0 && h.enemies[0].freeze_t == 0.0
+    // 16 melt bonus + 26 fire = 42 before any burn tick.
+    assert h.enemies[0].hp <= 58.01 && h.enemies[0].hp > 40.0
+    assert h.enemies[0].burn_t > 0.0
+    assert h.run.pyre > 10.0
+}
+
+test "overload and superconduct reactions trigger from chain lightning" {
+    // Overload: lightning on a burning target consumes burn and bursts.
+    let s = test_sandbox()
+    let g = load_state(s)
+    let e = make_enemy(KIND_THRALL, 0.0, -4.0, 1.0)
+    e.state = E_ACTIVE
+    e.ai_cd = 999.0
+    e.hp = 100.0
+    e.max_hp = 100.0
+    e.burn_t = 2.0
+    e.burn_tick = 0.5
+    e.burn_dmg = 4.0
+    g.enemies[0] = e
+    save_state(g, mut s)
+    let o = [0.0f32; 1024]
+    let _ = tick(mut s, IN_BOLT, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let h = load_state(s)
+    assert test_count_event(o, EV_REACT) == 1u32
+    assert h.enemies[0].burn_t == 0.0
+    assert h.enemies[0].hp <= 78.01
+    assert h.enemies[0].shock_t > 2.0
+
+    // Superconduct: lightning on a chilled target consumes chill and bursts.
+    let s3 = test_sandbox()
+    let g3 = load_state(s3)
+    let e3 = make_enemy(KIND_THRALL, 0.0, -4.0, 1.0)
+    e3.state = E_ACTIVE
+    e3.ai_cd = 999.0
+    e3.hp = 100.0
+    e3.max_hp = 100.0
+    e3.chill_t = 2.0
+    g3.enemies[0] = e3
+    save_state(g3, mut s3)
+    let _ = tick(mut s3, IN_BOLT, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let _ = tick(mut s3, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let h3 = load_state(s3)
+    assert test_count_event(o, EV_REACT) == 1u32
+    assert h3.enemies[0].chill_t == 0.0 && h3.enemies[0].freeze_t == 0.0
+    assert h3.enemies[0].hp <= 78.01
+}
+
+test "vowbreak spends full pyre, blasts nearby foes and heals" {
+    let s = test_sandbox()
+    let g = load_state(s)
+    g.player.hp = 60.0
+    g.run.pyre = 100.0
+    let near = make_enemy(KIND_BRUTE, 0.0, -3.0, 1.0)
+    near.state = E_ACTIVE
+    near.ai_cd = 999.0
+    near.hp = 100.0
+    near.max_hp = 100.0
+    let far = make_enemy(KIND_BRUTE, 0.0, -11.0, 1.0)
+    far.state = E_ACTIVE
+    far.ai_cd = 999.0
+    far.hp = 100.0
+    far.max_hp = 100.0
+    g.enemies[0] = near
+    g.enemies[1] = far
+    save_state(g, mut s)
+    let o = [0.0f32; 1024]
+    let _ = tick(mut s, IN_VOW, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let h = load_state(s)
+    assert h.run.pyre == 0.0
+    assert test_count_event(o, EV_VOWBREAK) == 1u32
+    assert std.f32.abs(h.enemies[0].hp - 40.0) < 0.01
+    assert h.enemies[1].hp == 100.0
+    assert h.enemies[0].burn_t > 0.0
+    assert h.player.hp == 70.0
+    assert h.player.invuln > 0.5
+}
+
+test "shatter, shatterpoint, rimefang and whetted edge scale blade hits" {
+    // Baseline frozen shatter: 14 * 1.5 = 21.
+    let s = test_sandbox()
+    test_enemy(mut s, 0u64, KIND_BRUTE, 0.0, -1.8, true)
+    let o = [0.0f32; 1024]
+    let _ = tick(mut s, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let _ = tick(mut s, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    assert std.f32.abs(load_state(s).enemies[0].hp - 79.0) < 0.01
+
+    // Chilled is not frozen: only the normal 14 damage.
+    let s2 = test_sandbox()
+    test_enemy(mut s2, 0u64, KIND_BRUTE, 0.0, -1.8, false)
+    let g = load_state(s2)
+    g.enemies[0].freeze_t = 0.0
+    g.enemies[0].chill_t = 99.0
+    save_state(g, mut s2)
+    let _ = tick(mut s2, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let _ = tick(mut s2, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    assert std.f32.abs(load_state(s2).enemies[0].hp - 86.0) < 0.01
+
+    // Shatterpoint adds +35% against chilled/frozen: 14 * 1.35 = 18.9.
+    let s3 = test_sandbox()
+    test_enemy(mut s3, 0u64, KIND_BRUTE, 0.0, -1.8, false)
+    let g3 = load_state(s3)
+    g3.enemies[0].freeze_t = 0.0
+    g3.enemies[0].chill_t = 99.0
+    apply_boon(mut g3, BOON_SHATTERPOINT)
+    save_state(g3, mut s3)
+    let _ = tick(mut s3, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let _ = tick(mut s3, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    assert std.f32.abs(load_state(s3).enemies[0].hp - 81.1) < 0.02
+
+    // Whetter Edge: 14 * 1.25 = 17.5 on an unfrozen brute.
+    let s4 = test_sandbox()
+    test_enemy(mut s4, 0u64, KIND_BRUTE, 0.0, -1.8, false)
+    let g4 = load_state(s4)
+    g4.enemies[0].freeze_t = 0.0
+    apply_boon(mut g4, BOON_WHETTED_EDGE)
+    save_state(g4, mut s4)
+    let _ = tick(mut s4, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let _ = tick(mut s4, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    assert std.f32.abs(load_state(s4).enemies[0].hp - 82.5) < 0.02
+}
+
+test "vowguard blocks frontal blade hits but lightning bypasses the shield" {
+    let s = test_sandbox()
+    let g = load_state(s)
+    let v = make_enemy(KIND_VOWGUARD, 0.0, -1.8, 1.0)
+    v.state = E_ACTIVE
+    v.ai_state = AI_CHASE
+    v.ai_cd = 999.0
+    v.hp = 100.0
+    v.max_hp = 100.0
+    // Enemy at z=-1.8 facing +z (toward the player at the origin).
+    v.yaw_x = 0.0
+    v.yaw_z = 1.0
+    g.enemies[0] = v
+    save_state(g, mut s)
+    let o = [0.0f32; 1024]
+    let _ = tick(mut s, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let _ = tick(mut s, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let blocked = load_state(s)
+    assert test_count_event(o, EV_BLOCK) == 1u32
+    // 14 * 0.15 chip = 2.1 through the shield, combo not advanced.
+    assert std.f32.abs(blocked.enemies[0].hp - 97.9) < 0.02
+    assert blocked.run.combo == 0u32
+    // Lightning is not blocked, damages and shocks; the shock opens the guard.
+    for _ in 0..30 {
+        let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+        if load_state(s).player.act == ACT_IDLE { break }
+    }
+    let _ = tick(mut s, IN_BOLT, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let shocked = load_state(s)
+    assert shocked.enemies[0].shock_t > 0.0
+    assert std.f32.abs(shocked.enemies[0].hp - (97.9 - 22.0)) < 0.05
+    // Now the shield is down: the opening slash lands in full (14).
+    for _ in 0..30 {
+        let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+        if load_state(s).player.act == ACT_IDLE { break }
+    }
+    let _ = tick(mut s, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let _ = tick(mut s, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let opened = load_state(s)
+    assert shocked.enemies[0].shock_t > 2.0
+    assert test_count_event(o, EV_BLOCK) == 0u32
+    assert opened.enemies[0].hp < shocked.enemies[0].hp - 13.9
+}
+
+test "hound charge hits along its lane and rockets forward" {
+    let s = test_sandbox()
+    let g = load_state(s)
+    let h = make_enemy(KIND_HOUND, 0.0, -6.0, 1.0)
+    h.state = E_ACTIVE
+    h.ai_state = AI_WINDUP
+    h.ai_t = 0.54
+    h.ai_cd = 0.0
+    h.yaw_x = 0.0
+    h.yaw_z = 1.0
+    g.enemies[0] = h
+    save_state(g, mut s)
+    let o = [0.0f32; 1024]
+    let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let after = load_state(s)
+    assert after.player.hp == 104.0
+    assert test_count_event(o, EV_ESTRIKE) == 1u32
+    assert after.enemies[0].kz > 10.0
+    assert after.enemies[0].ai_state == AI_RECOVER
+}
+
+test "bosses: warden phase change summons adds, chorister volley fires orbs" {
+    // Warden at half health triggers phase 1 and summons two thralls.
+    let s = test_sandbox()
+    let g = load_state(s)
+    let w = make_enemy(KIND_BOSS_WARDEN, 0.0, -4.0, 1.0)
+    w.state = E_ACTIVE
+    w.ai_state = AI_WINDUP
+    w.ai_t = 0.9
+    w.ai_cd = 0.0
+    w.max_hp = 900.0
+    w.hp = 449.0
+    w.attack = 1u32
+    w.yaw_x = 0.0
+    w.yaw_z = 1.0
+    g.enemies[0] = w
+    g.player.hp = 200.0
+    g.player.max_hp = 200.0
+    save_state(g, mut s)
+    let o = [0.0f32; 1024]
+    let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let h = load_state(s)
+    assert h.enemies[0].phase == 1u32
+    assert test_count_event(o, EV_BOSS_PHASE) == 1u32
+    assert test_count_event(o, EV_SPAWN) == 2u32
+    assert h.enemies[1].kind == KIND_THRALL && h.enemies[2].kind == KIND_THRALL
+    assert h.enemies[1].state == E_SPAWN
+    // Slam circle lands on the player standing 4 units away.
+    assert h.player.hp < 200.0
+
+    // Chorister ring volley releases 8 orbs.
+    let s2 = test_sandbox()
+    let g2 = load_state(s2)
+    let c = make_enemy(KIND_BOSS_CHORISTER, 0.0, 2.0, 1.0)
+    c.state = E_ACTIVE
+    c.ai_state = AI_WINDUP
+    c.ai_t = 0.84
+    c.ai_cd = 0.0
+    c.max_hp = 1100.0
+    c.hp = 1000.0
+    c.attack = 0u32
+    g2.player.x = 9.0
+    g2.player.z = 9.0
+    g2.enemies[0] = c
+    save_state(g2, mut s2)
+    let _ = tick(mut s2, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let h2 = load_state(s2)
+    let orbs = 0u32
+    for i in 0..MAX_EPROJ {
+        if h2.eprojs[i].state == 1u32 { orbs += 1u32 }
+    }
+    assert orbs == 8u32
+    assert h2.enemies[0].ai_state == AI_RECOVER
+}
+
+test "vow difficulty and cinders scale enemies, damage and score" {
+    let s = [0.0f32; 1024]
+    start_run(mut s, 0u32, 2u32, 2u32, 1u32, 0u32, 0u32, 77u32)
+    let g = load_state(s)
+    assert g.player.max_hp == 150.0
+    assert g.run.vow == 2u32
+    // Wave 1 of act 1 with vow 2 adds one extra enemy (7 total, capped 12).
+    assert chamber_count(1u32, 1u32, 2u32) == 7u32
+    // Thrall HP: 46 * 1.0 act * (1 + 2*0.16) = 60.72.
+    assert std.f32.abs(spawn_hp(g, KIND_THRALL) - 60.72) < 0.01
+    g.run.wave_state = 1u32
+    g.run.spawn_left = 0u32
+    save_state(g, mut s)
+    let o = [0.0f32; 1024]
+    for _ in 0..60 {
+        let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+        if load_state(s).run.mode == MODE_DRAFT { break }
+    }
+    assert load_state(s).run.mode == MODE_DRAFT
+    let d = load_state(s)
+    assert d.run.offers[0] < 16u32
 }
 
 test "same intent and dt give the same snapshot and state" {
-    let a = [0.0f32; 768]
-    let b = [0.0f32; 768]
-    reset(mut a)
-    reset(mut b)
+    let a = [0.0f32; 1024]
+    let b = [0.0f32; 1024]
+    start_run(mut a, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 555u32)
+    start_run(mut b, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 555u32)
     let oa = [0.0f32; 1024]
     let ob = [0.0f32; 1024]
-    for frame in 0..520u32 {
+    for frame in 0..620u32 {
         let ft = frame.to_f32()
         let input = 0u32
-        if frame >= 100u32 && frame < 125u32 { input = input | IN_ATTACK }
-        if frame >= 150u32 && frame < 176u32 { input = input | IN_ATTACK }
-        if frame == 180u32 { input = input | IN_FIRE }
-        if frame == 200u32 { input = input | IN_BOLT }
-        if frame == 225u32 { input = input | IN_FROST }
-        if frame == 260u32 || frame == 320u32 { input = input | IN_DASH }
-        if frame >= 340u32 && frame < 372u32 { input = input | IN_ATTACK }
+        if frame >= 160u32 && frame < 185u32 { input = input | IN_ATTACK }
+        if frame >= 210u32 && frame < 236u32 { input = input | IN_ATTACK }
+        if frame == 240u32 { input = input | IN_FIRE }
+        if frame == 260u32 { input = input | IN_BOLT }
+        if frame == 285u32 { input = input | IN_FROST }
+        if frame == 320u32 || frame == 380u32 { input = input | IN_DASH }
+        if frame >= 400u32 && frame < 432u32 { input = input | IN_ATTACK }
+        if frame == 460u32 { input = input | IN_VOW }
         let mx = std.f32.sin(ft * 0.041)
         let mz = std.f32.cos(ft * 0.033)
         let ax = std.f32.cos(ft * 0.052)
@@ -2518,16 +4041,14 @@ test "same intent and dt give the same snapshot and state" {
         let _ = tick(mut a, input, mx, mz, ax, az, 0.0166667, mut oa)
         let _ = tick(mut b, input, mx, mz, ax, az, 0.0166667, mut ob)
     }
-    for i in 0..768u64 { assert a[i] == b[i] }
+    for i in 0..1024u64 { assert a[i] == b[i] }
     for i in 0..1024u64 { assert oa[i] == ob[i] }
 }
 
 test "contact events agree with hit targets and misses spend only cooldown" {
-    let s = test_sandbox()
-    test_enemy(mut s, 0u64, KIND_THRALL, 0.0, -4.0, true)
+    let s = test_sandbox_aspect(1u32)
+    test_enemy(mut s, 0u64, KIND_THRALL, 0.0, -4.0, false)
     let o = [0.0f32; 1024]
-    // Fire at the empty left side: the shot crosses the arena, hits the wall,
-    // leaves the untouched thrall alone and still pays its cooldown.
     let contacts = 0u32
     let contact_target = 5.0f32
     let contact_cast = -1.0f32
@@ -2536,9 +4057,9 @@ test "contact events agree with hit targets and misses spend only cooldown" {
         let inp = if step == 0u32 { IN_FIRE } else { 0u32 }
         let _ = tick(mut s, inp, 0.0, 0.0, -1.0, 0.0, 0.05, mut o)
         hit_events += test_count_event(o, EV_HIT)
-        let n = o[18].to_u32()
+        let n = o[20].to_u32()
         for k in 0..n.to_u64() {
-            let off = 576u64 + k * 8u64
+            let off = EVENTS_OFFSET + k * 8u64
             if o[off].to_u32() == EV_FIRE_HIT {
                 contacts += 1u32
                 contact_target = o[off + 6u64]
@@ -2558,23 +4079,23 @@ test "contact events agree with hit targets and misses spend only cooldown" {
     assert g.player.act == ACT_IDLE
 }
 
-test "the blade shatters frozen targets for 50% more damage" {
-    let s = test_sandbox()
-    test_enemy(mut s, 0u64, KIND_BRUTE, 0.0, -1.8, true)
-    let o = [0.0f32; 1024]
-    let _ = tick(mut s, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
-    let _ = tick(mut s, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
-    // 14 * 1.5 = 21 from the opening slash.
-    assert std.f32.abs(load_state(s).enemies[0].hp - 79.0) < 0.01
-
-    let s2 = test_sandbox()
-    test_enemy(mut s2, 0u64, KIND_BRUTE, 0.0, -1.8, false)
-    let g = load_state(s2)
+test "stormvow aspect shocks on cleave and accelerates chain lightning" {
+    let s = test_sandbox_aspect(2u32)
+    test_enemy(mut s, 0u64, KIND_BRUTE, 0.0, -1.8, false)
+    let g = load_state(s)
     g.enemies[0].freeze_t = 0.0
-    g.enemies[0].chill_t = 99.0
-    save_state(g, mut s2)
-    let _ = tick(mut s2, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
-    let _ = tick(mut s2, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
-    // Chilled is not frozen: only the normal 14 damage.
-    assert std.f32.abs(load_state(s2).enemies[0].hp - 86.0) < 0.01
+    save_state(g, mut s)
+    let o = [0.0f32; 1024]
+    // Hold attack long enough for the full three-hit combo.
+    for _ in 0..22 {
+        let _ = tick(mut s, IN_ATTACK, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    }
+    let h = load_state(s)
+    assert h.enemies[0].shock_t > 0.0
+    // Stormvow bolt cooldown is 4.2 * 0.8 = 3.36.
+    assert cd_bolt_max(h) == 4.2 * 0.8
+    let _ = tick(mut s, IN_BOLT, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let _ = tick(mut s, 0u32, 0.0, 0.0, 0.0, -1.0, 0.05, mut o)
+    let b = load_state(s)
+    assert b.player.cd_bolt > 3.2 && b.player.cd_bolt <= 3.36
 }

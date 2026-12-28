@@ -7,6 +7,8 @@ export const PILLARS = [[5.4, 2.2], [-5.4, -5.4], [2.2, -5.4], [-2.2, 5.4]];
 export const PILLAR_R = 0.95;
 export const CAM_YAW = Math.PI / 4;
 
+function clampTheme(i) { i = i | 0; return i < 0 ? 0 : i > 2 ? 2 : i; }
+
 function rng(seed) {
   let s = seed >>> 0;
   return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
@@ -142,18 +144,49 @@ void main() {
   col = mix(col, vec3(1.0, 0.86, 0.46), core);
   col = mix(col, vec3(1.0, 0.96, 0.82), core * core * (1.0 - y * 1.2));
   if (body < 0.01) discard;
-  gl_FragColor = vec4(col * (1.1 + core) * uFade, body * uFade);
+  gl_FragColor = vec4(col * (1.1 + core) * uFade * uTint, body * uFade);
 }`;
 
 function makeFlameMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uSeed: { value: Math.random() }, uFade: { value: 1 }, uSpeed: { value: 2.0 } },
+    uniforms: { uTime: { value: 0 }, uSeed: { value: Math.random() }, uFade: { value: 1 }, uSpeed: { value: 2.0 }, uTint: { value: new THREE.Color(1, 1, 1) } },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `precision highp float; uniform float uTime, uSeed, uFade, uSpeed; varying vec2 vUv; \n${NOISE_GLSL}\n` +
+    fragmentShader: `precision highp float; uniform float uTime, uSeed, uFade, uSpeed; uniform vec3 uTint; varying vec2 vUv; \n${NOISE_GLSL}\n` +
       FLAME_FRAG.slice(FLAME_FRAG.indexOf('void main')),
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
   });
 }
+
+
+// Three act palettes: Drowned Court, Rime Vaults, Storm Foundry.
+const THEMES = [
+  {
+    skyTop: [0.012, 0.010, 0.042], skyMid: [0.070, 0.030, 0.095], skyHor: [0.30, 0.085, 0.050], glow: [0.95, 0.28, 0.08],
+    cloudA: [0.055, 0.028, 0.10], cloudB: [0.42, 0.15, 0.085], fog: 0x0d0812, bg: 0x09060d,
+    hemiSky: 0x8f9cff, hemiGround: 0x2c150f, hemiInt: 0.95, moon: 0x9bb6ff, moonInt: 2.25, warm: 0xffb27a, warmInt: 1.75,
+    runeCool: [0.22, 1.15, 1.15], runeWarm: [1.6, 0.62, 0.2], sigA: [1.0, 0.38, 0.10], sigB: [1.0, 0.72, 0.34],
+    flameTint: [1.0, 1.0, 1.0], flameCore: [0.95, 0.28, 0.08], mist: [1.0, 1.0, 1.0], mistA: [0.035, 0.025, 0.065], mistB: [0.20, 0.075, 0.055],
+    floorTint: 0xffffff, stone: 0x9d94a6, stoneDark: 0x6b6477, hero: 0xffd2a2, brazier: 0xff8638, bloom: 0.95, exposure: 1.08,
+  },
+  {
+    skyTop: [0.010, 0.025, 0.060], skyMid: [0.040, 0.085, 0.14], skyHor: [0.18, 0.28, 0.36], glow: [0.35, 0.72, 0.95],
+    cloudA: [0.05, 0.09, 0.14], cloudB: [0.35, 0.55, 0.68], fog: 0x08111b, bg: 0x060b12,
+    hemiSky: 0x9fd0ff, hemiGround: 0x182636, hemiInt: 1.0, moon: 0xc6e6ff, moonInt: 2.35, warm: 0x8fc6ff, warmInt: 1.15,
+    runeCool: [0.35, 0.95, 1.4], runeWarm: [0.55, 1.05, 1.45], sigA: [0.22, 0.55, 0.95], sigB: [0.72, 0.95, 1.25],
+    flameTint: [0.35, 0.7, 1.35], flameCore: [0.35, 0.72, 0.95], mist: [0.78, 0.95, 1.22], mistA: [0.03, 0.06, 0.10], mistB: [0.16, 0.3, 0.42],
+    floorTint: 0xa9c4e6, stone: 0x8d9fbc, stoneDark: 0x56687f, hero: 0xb8dcff, brazier: 0x6fb8ff, bloom: 0.9, exposure: 1.05,
+  },
+  {
+    skyTop: [0.035, 0.012, 0.040], skyMid: [0.12, 0.03, 0.045], skyHor: [0.42, 0.12, 0.035], glow: [1.0, 0.36, 0.08],
+    cloudA: [0.10, 0.03, 0.05], cloudB: [0.52, 0.17, 0.07], fog: 0x140908, bg: 0x0e0708,
+    hemiSky: 0xb59cff, hemiGround: 0x3a140a, hemiInt: 0.95, moon: 0xc2a8ff, moonInt: 2.1, warm: 0xffa05c, warmInt: 2.25,
+    runeCool: [1.35, 0.55, 1.5], runeWarm: [1.75, 0.5, 0.14], sigA: [1.0, 0.28, 0.06], sigB: [1.15, 0.55, 0.18],
+    flameTint: [1.25, 0.85, 0.62], flameCore: [1.0, 0.34, 0.06], mist: [1.1, 0.85, 0.72], mistA: [0.08, 0.03, 0.03], mistB: [0.38, 0.13, 0.05],
+    floorTint: 0xffc3a4, stone: 0xb09a90, stoneDark: 0x6e5a55, hero: 0xffc08a, brazier: 0xff7a30, bloom: 1.0, exposure: 1.1,
+  },
+];
+const _c = new THREE.Color();
+function setVec(u, arr) { u.value.setRGB(arr[0], arr[1], arr[2]); }
 
 export class Arena {
   constructor(canvas) {
@@ -183,6 +216,8 @@ export class Arena {
     this._buildLights();
     this._buildCourt();
     this._buildPost();
+    this.theme = -1;
+    this.setTheme(0);
   }
 
   _buildPost() {
@@ -296,21 +331,20 @@ export class Arena {
     const geo = new THREE.SphereGeometry(92, 40, 24);
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uTop: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uCloudA: { value: new THREE.Color() }, uCloudB: { value: new THREE.Color() } },
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `precision highp float; varying vec3 vDir; uniform float uTime;
+      fragmentShader: `precision highp float; varying vec3 vDir; uniform float uTime; uniform vec3 uTop, uMid, uHor, uGlow, uCloudA, uCloudB;
 ${NOISE_GLSL}
 void main(){
   vec3 d = normalize(vDir); float h = d.y;
-  vec3 top = vec3(0.012, 0.010, 0.042), mid = vec3(0.070, 0.030, 0.095), hor = vec3(0.30, 0.085, 0.050);
-  vec3 col = mix(hor, mid, smoothstep(-0.06, 0.25, h)); col = mix(col, top, smoothstep(0.2, 0.78, h));
+  vec3 col = mix(uHor, uMid, smoothstep(-0.06, 0.25, h)); col = mix(col, uTop, smoothstep(0.2, 0.78, h));
   vec3 glowDir = normalize(vec3(-0.52, 0.05, -0.85));
   float g = pow(max(dot(normalize(vec3(d.x, max(d.y, 0.0) + 0.02, d.z)), glowDir), 0.0), 5.0);
-  col += vec3(0.95, 0.28, 0.08) * g * 0.8;
+  col += uGlow * g * 0.8;
   vec2 cp = d.xz / (abs(d.y) + 0.32) * 1.7 + vec2(uTime * 0.007, 0.0);
   float n = fbm(cp); float n2 = fbm(cp * 2.4 + 3.0);
   float cl = smoothstep(0.46, 0.78, n + (n2 - 0.5) * 0.35) * smoothstep(-0.02, 0.2, h) * (1.0 - smoothstep(0.55, 0.95, h));
-  vec3 ccol = mix(vec3(0.055, 0.028, 0.10), vec3(0.42, 0.15, 0.085), g * 1.25 + 0.12);
+  vec3 ccol = mix(uCloudA, uCloudB, g * 1.25 + 0.12);
   col = mix(col, ccol, cl * 0.72);
   vec2 sg = d.xz / (0.38 + abs(h)) * 58.0; vec2 cell = floor(sg);
   float st = step(0.9955, hash21(cell)) * smoothstep(0.06, 0.4, h);
@@ -348,7 +382,8 @@ void main(){
     this.runeWarm = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.62, 0.2), toneMapped: false });
 
     // ---- main platform
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(15.5, 96), new THREE.MeshStandardMaterial({ map: makeFloorTexture(this.renderer), roughness: 0.62, metalness: 0.14 }));
+    this.floorMat = new THREE.MeshStandardMaterial({ map: makeFloorTexture(this.renderer), roughness: 0.62, metalness: 0.14 });
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(15.5, 96), this.floorMat);
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
     // platform side and lower ledge
     const side = new THREE.Mesh(new THREE.CylinderGeometry(15.5, 14.9, 1.7, 64, 1, true), this.stoneDark);
@@ -364,9 +399,9 @@ void main(){
     // ---- central rune sigil
     const sigilMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uSigA: { value: new THREE.Color() }, uSigB: { value: new THREE.Color() } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `precision highp float; varying vec2 vUv; uniform float uTime;
+      fragmentShader: `precision highp float; varying vec2 vUv; uniform float uTime; uniform vec3 uSigA, uSigB;
 float ring(float r, float a, float w){ return smoothstep(w, 0.0, abs(r - a)); }
 void main(){
   vec2 p = (vUv - 0.5) * 11.6; float r = length(p); float a = atan(p.y, p.x);
@@ -384,7 +419,7 @@ void main(){
   f += star * (1.0 - smoothstep(1.18, 1.3, abs(q.x) + abs(q.y)));
   float pulse = 0.78 + 0.22 * sin(uTime * 1.3 + r * 0.6);
   float edge = 1.0 - smoothstep(5.5, 5.8, r);
-  vec3 col = mix(vec3(1.0, 0.38, 0.10), vec3(1.0, 0.72, 0.34), smoothstep(3.6, 5.4, r));
+  vec3 col = mix(uSigA, uSigB, smoothstep(3.6, 5.4, r));
   float alpha = clamp(f, 0.0, 1.4) * pulse * edge;
   if (alpha < 0.005) discard;
   gl_FragColor = vec4(col * alpha * 1.25, alpha);
@@ -532,9 +567,9 @@ void main(){
     // mist ring outside the court
     const mist = new THREE.Mesh(new THREE.PlaneGeometry(86, 86), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, fog: false,
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uMist: { value: new THREE.Color(1, 1, 1) }, uMistA: { value: new THREE.Color() }, uMistB: { value: new THREE.Color() } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `precision highp float; varying vec2 vUv; uniform float uTime;
+      fragmentShader: `precision highp float; varying vec2 vUv; uniform float uTime; uniform vec3 uMist, uMistA, uMistB;
 ${NOISE_GLSL}
 void main(){
   vec2 p = (vUv - 0.5) * 86.0; float r = length(p);
@@ -542,7 +577,7 @@ void main(){
   float n = fbm(p * 0.11 + vec2(uTime * 0.022, uTime * 0.012));
   float n2 = fbm(p * 0.27 - vec2(uTime * 0.03, 0.0));
   float a = band * smoothstep(0.38, 0.78, n + n2 * 0.25) * 0.42;
-  vec3 col = mix(vec3(0.035, 0.025, 0.065), vec3(0.20, 0.075, 0.055), smoothstep(0.35, 0.8, n2));
+  vec3 col = mix(uMistA, uMistB, smoothstep(0.35, 0.8, n2)) * uMist;
   if (a < 0.004) discard;
   gl_FragColor = vec4(col, a);
 }`,
@@ -551,6 +586,34 @@ void main(){
 
     // ground shadow overlay near the camera-facing rim to seat the arena in darkness
     // (kept intentionally simple; fog + sky do the heavy lifting)
+  }
+
+  /** Reskin the court for an act: 0 Drowned Court, 1 Rime Vaults, 2 Storm Foundry. */
+  setTheme(index) {
+    const i = clampTheme(index);
+    if (this.theme === i) return;
+    this.theme = i;
+    const t = THEMES[i];
+    const su = this.skyMat.uniforms;
+    setVec(su.uTop, t.skyTop); setVec(su.uMid, t.skyMid); setVec(su.uHor, t.skyHor); setVec(su.uGlow, t.glow);
+    setVec(su.uCloudA, t.cloudA); setVec(su.uCloudB, t.cloudB);
+    this.scene.background.setHex(t.bg); this.scene.fog.color.setHex(t.fog);
+    this.hemi.color.setHex(t.hemiSky); this.hemi.groundColor.setHex(t.hemiGround); this.hemi.intensity = t.hemiInt;
+    this.moon.color.setHex(t.moon); this.moon.intensity = t.moonInt;
+    this.warmKey.color.setHex(t.warm); this.warmKey.intensity = t.warmInt;
+    this.heroLight.color.setHex(t.hero);
+    setVec(this.sigilMat.uniforms.uSigA, t.sigA); setVec(this.sigilMat.uniforms.uSigB, t.sigB);
+    this.runeCoolBase = t.runeCool; this.runeWarmBase = t.runeWarm;
+    const mu = this.mistMat.uniforms;
+    setVec(mu.uMist, t.mist); setVec(mu.uMistA, t.mistA); setVec(mu.uMistB, t.mistB);
+    this.floorMat.color.setHex(t.floorTint);
+    this.stoneMat.color.setHex(t.stone); this.stoneDark.color.setHex(t.stoneDark);
+    for (const b of this.braziers) {
+      for (const f of b.flames) { const u = f.material.uniforms; if (u.uTint) setVec(u.uTint, t.flameTint); }
+    }
+    for (const l of this.brazierLights) { l.light.color.setHex(t.brazier); }
+    this.bloom.strength = t.bloom;
+    if (this.post) this.post.compositeMat.uniforms.uExposure.value = t.exposure;
   }
 
   /** Compile and link every material up front (hidden FX, enemy rigs, shadows, post) under the boot overlay. */
@@ -605,8 +668,9 @@ void main(){
     this.sigilMat.uniforms.uTime.value = t;
     this.mistMat.uniforms.uTime.value = t;
     const pulse = 0.86 + 0.14 * Math.sin(t * 1.25);
-    if (this.runeCool) this.runeCool.color.setRGB(0.22 * pulse, 1.15 * pulse, 1.15 * pulse);
-    if (this.runeWarm) this.runeWarm.color.setRGB(1.6 * (0.88 + 0.12 * Math.sin(t * 2.1)), 0.62 * pulse, 0.2 * pulse);
+    const rc = this.runeCoolBase || [0.22, 1.15, 1.15], rw = this.runeWarmBase || [1.6, 0.62, 0.2];
+    if (this.runeCool) this.runeCool.color.setRGB(rc[0] * pulse, rc[1] * pulse, rc[2] * pulse);
+    if (this.runeWarm) this.runeWarm.color.setRGB(rw[0] * (0.88 + 0.12 * Math.sin(t * 2.1)), rw[1] * pulse, rw[2] * pulse);
     for (const b of this.braziers) {
       for (const f of b.flames) { f.material.uniforms.uTime.value = t; }
     }

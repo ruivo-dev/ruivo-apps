@@ -1,8 +1,8 @@
 # Emberwake
 
-An isometric 3D spellblade arena demo whose **entire combat simulation** is written in [Blood](https://blood-lang.org) 0.0.25 and compiled to a dependency-free WebAssembly core (`game.wasm`, ~58 KB). The browser side is a thin TypeScript-free ES-module host: Three.js r187 renders the court, WebGL2 bloom grades the frame, and WebAudio synthesizes every sound.
+A three-act isometric roguelite spellblade whose **entire combat and run simulation** is written in [Blood](https://blood-lang.org) 0.0.25 and compiled to a dependency-free WebAssembly core (`game.wasm`, ~88 KB). The browser side is a thin ES-module host: Three.js r187 renders the acts, WebGL2 HDR bloom + ACES grades the frame, WebAudio synthesizes every sound, and all progression is stored locally.
 
-Three waves, one blade, 19 Vowless to put down.
+Three acts, nine chambers, three bosses. Draft a boon after every fight, bend fire, frost and storm into reactions, and spend Cinders on what outlives you.
 
 ## Play
 
@@ -13,7 +13,7 @@ python3 -m http.server 8080 --directory dist
 # open http://localhost:8080/emberwake/
 ```
 
-Or open `apps/emberwake/index.html` through any static server. No install step, no CDN, no external assets: every texture, mesh, animation and sound is generated at runtime.
+No install step, no CDN, no external assets: every texture, mesh, animation and sound is generated at runtime.
 
 ### Controls
 
@@ -22,95 +22,119 @@ Or open `apps/emberwake/index.html` through any static server. No install step, 
 | `WASD` / arrows | Move (screen-relative; mouse aims) |
 | Mouse | Aim ground-plane direction |
 | `LMB` / `J` | Three-hit blade combo — hold to chain. Third hit is a wide cleave. |
-| `Space` / `Shift` | Dash with i-frames · 2 charges, 0.7 s recharge. Cancels attack/cast recovery. |
-| `Q` / right-click | **Ember Lance** — compact fireball; direct hit + 2.35 m splash, then burning ticks every 0.5 s. |
-| `E` | **Chain Lightning** — first contact along the aim ray, then up to 5 targets within 5.5 m and line of sight; delayed restrike. |
-| `R` | **Frost Shard** — fast shard; 18 direct + 9 in a 1.65 m burst. First hit chills (48% slow), a second hit freezes for 1.1 s. |
-| `Esc` / `P` | Pause |
-| `M` | Mute / unmute |
-| `R` or `Enter` | Rise again from the result panel |
-| Touch | Left joystick + right-hand buttons; aims at the nearest active enemy |
+| `Space` / `Shift` | Dash with i-frames · 2 charges (3 with Second Wind), 0.7 s recharge. |
+| `Q` / right-click | **Ember Lance** — compact fireball; direct hit + splash, then burn ticks every 0.5 s. |
+| `E` | **Chain Lightning** — first contact along the aim ray, then up to 5 targets within 5.5 m and line of sight; shocks targets and restrikes after 0.16 s. |
+| `R` | **Frost Shard** — fast shard; direct hit + burst. First hit chills, a second hit freezes. |
+| `F` | **Vowbreak** — once Pyre reaches 100, unleash a radial burst that burns (or freezes, with Glacial Vow) and heals 10. |
+| `1` `2` `3` | Pick a boon during a draft (or click a card). |
+| `Enter` | Start a run / advance story cards / rise again on the result panel. |
+| `Esc` / `P` | Pause (and close the hub chronicle). |
+| `M` | Mute / unmute. |
 
-A frozen enemy takes **50% more blade damage** until it thaws.
+## The run
 
-## The fight
+A run is **3 acts × 3 chambers** (two fights then a boss in every act). Clearing a fight opens a **boon draft** (one of three cards); clearing a boss opens a **dialogue-free story interlude** and carries you into the next act. The third finale opens the ending card and victory panel.
 
-- **Thrall** (46 HP) — melee. Telegraphs a 2.5 m, 86° cleave cone for 0.46 s, then strikes for 10.
-- **Hexer** (38 HP) — keeps 5–8.5 m away, strafes, breaks cover and fires slow orbs every ~2 s. Its 11 m firing line is telegraphed live.
-- **Brute** (150 HP) — slow juggernaut. Winds up a 3.35 m ground slam for 0.92 s: 22 damage and a knockback that launches the player.
+| Act | Theme | Boss |
+| --- | --- | --- |
+| I · The Drowned Court | indigo court, teal runes, ember braziers | **The Vowless Warden** — sweeps, ground slams and shield charges; Phase II slows its cadence and summons thralls. |
+| II · The Rime Vaults | frozen blue vault, icy sigils, cold fog | **The Pale Chorister** — radial hymn orbs, aimed fan volleys and blinks; Phase II widens every pattern and summons hexers. |
+| III · The Storm Foundry | molten orange/violet foundry, storm sky | **The Ember Regent** — fire nova, ember volleys and cinder charges; Phase II enrages and summons hounds. |
+
+Bosses enter Phase II at half health. Each boss has a dedicated top-center health bar with live phase readout; the banner announces the encounter and phase break.
+
+### Enemies
+
+- **Thrall** (46 HP) — melee; telegraphed 2.5 m, 86° cleave for 10.
+- **Hexer** (38 HP) — strafes 5–8.5 m away, breaks cover and fires slow orbs for 11.
+- **Brute** (150 HP) — slow juggernaut; 3.35 m slam for 22 and heavy knockback.
+- **Vowguard** (85 HP) — tower shield blocks frontal blade, fire and frost (85% chip only) while it advances. Flank it, bait its bash recovery, or break its guard with lightning/shock.
+- **Cinderhound** (34 HP) — circles, coils into a telegraphed lane, then rockets forward for 16.
+- Enemy HP scales per act (+22% per act) and per Vow rank; bosses have bespoke HP pools (900 / 1100 / 1450).
+
+### Elemental reactions
+
+- **Melt** — fire onto a chilled or frozen foe: consumes the cold for +16 bonus damage (and Steam Veil splashes nearby foes).
+- **Overload** — lightning onto a burning foe: consumes the burn for a 2.6 m blast of 14 damage (Overcharge widens and strengthens it; Cinderstorm ignites survivors).
+- **Superconduct** — lightning onto a chilled or frozen foe: consumes the cold for a 2.6 m frost blast of 10 damage that chills (or freezes, with Frostfury) neighbors.
+- **Shock** — Chain Lightning shocks every target it touches for 2.6 s: shocked foes take +15% from everything and Vowguards cannot raise their shields.
+
+### Boons, aspects, Cinders, Vow
+
+- **Boon drafts** after each non-boss chamber: three distinct offers from 16 patron boons (The Forge / The Deep / The Storm / The Blade) plus 4 duo boons that unlock when you already own boons from both parent patrons. Six picks per run.
+- **Pyre → Vowbreak**: hits, kills and reactions fill the Pyre meter (100 max). Press `F` at full to detonate it.
+- **Three weapon aspects** chosen in the hub: **Emberwake** (fire +25%, longer Lance burn, faster Lance), **Rimefang** (frost +20%, faster shard, cleave chills, blades bite deeper into chilled/frozen foes), **Stormvow** (lightning +20%, faster bolt, cleave shocks).
+- **Cinders** are earned from every kill, chamber and boss and persist across runs. Spend them in the Sanctum on permanent offerings: Vitality (+15 max HP/rank), Might (+7% damage/rank), Kindling (+10% Pyre gain/rank), Swiftness (-8% dash recharge/rank), 3 ranks each.
+- **Vow ranks** (0–4) unlock as you clear Act III: each rank adds +16% enemy health, +12% enemy damage and +15% score; ranks 2 and 4 add extra foes to every combat chamber.
+- **Chronicle**: the three story cards (Drowned Court, Rime Vaults, Emberwake) unlock as bosses fall and can be replayed from the hub.
+- Save data lives in `localStorage` under `emberwake-save-v2` (migrates the v1 best score/clears).
+
+## Mechanics shared with v0.1
 
 The four pillars stop movement, projectiles, line of sight and Chain Lightning hops. Every damaging contact carries the cast ID, surface normal and target index in the event queue; the host consumes those events for damage numbers, sparks, impacts, camera shake, audio and lights. Damage is never recalculated in JavaScript.
 
-Waves: 5 → 6 → 8 enemies (`Thralls`, `Hexers`, `Brutes`). Clearing a wave restores 8 vitality; every third kill drops an ember seed worth 8 more. Hits build a combo multiplier (up to ×3.0 at 20 hits, 3 s decay). Best score and clears are stored in `localStorage`. A live **FPS badge** sits under the score in the top-right corner; its dot turns amber below 56 fps and red below 40. The 3D buffer starts from a pixel budget (Retina/HiDPI capped at 1.5×) and, if frames still miss the refresh budget for two windows in a row, automatically steps the internal render resolution down; it creeps back up only after several seconds of steady 60, so the badge stays green instead of lurching between 60 and 30. `prefers-reduced-motion` and a last-resort no-bloom fallback are also supported.
+Hits build a combo multiplier (up to ×3.0 at 20 hits, 3 s decay). Clearing a chamber restores 10 HP (bosses 18% of max), restores some Pyre and drops ember seeds every third kill (8 HP) plus a seed on boss death. Best score, clears, Cinders, upgrades, aspect, Vow and story progress persist.
+
+## Art and models (v0.2)
+
+- Bespoke procedural rigs for all eight enemy families: Vowguard tower-shield knight, quadruped Cinderhound, the Vowless Warden (crowned tower-shield juggernaut), the Pale Chorister (floating veiled wraith with halo rings and hymn stones) and the Ember Regent (molten-crowned king with furnace core and greatsword). Rig 0 builds every kind before the boot overlay lifts so shaders/pipelines warm together.
+- Hero rig gained a woven rune tabard texture (canvas-generated), layered shoulder mantle, belt ember charms, etched blade runes, greave plates, a hood crest and per-aspect blade/core/cape/trail palettes.
+- Three act palettes reskin sky, fog, lights, sigil, runes, braziers, mist and floor tint through `Arena.setTheme(0..2)`.
+- Story interludes currently use CSS-art tarot panels; candidate illustrations are reviewed separately before being wired in.
 
 ## Performance
 
 The frame loop is built to stay pinned at the display's refresh rate:
 
-- **No EffectComposer chain.** The scene renders once into a half-float HDR target; a quarter-resolution bloom (4-tap prefilter → four separable blur passes) feeds a single composite pass that does bloom, ACES tone mapping, grading, vignette, chromatic aberration, grain and slow-motion/dash blur. That replaces 16+ full-screen passes with one.
-- **Pixel budget + adaptive resolution.** The 3D buffer starts at `min(devicePixelRatio, 1.5)` capped by a pixel budget (2.4 M desktop, 1.2 M touch). If the 0.35 s FPS window stays under 57 fps twice in a row, internal resolution steps down 14%; after steady 60 fps it creeps back. The 2D overlay stays at native sharpness for readable HUD text and health bars.
-- **Warm shaders.** Every material — pooled projectiles, hidden enemy rigs, telegraphs, transforms, shadow passes and the post chain — is compiled and forced through one real draw under the boot overlay, so the first spell or spawn does not hitch.
-- **Lighter lights and shadows.** Three brazier point lights, one pooled flash light, one persistent projectile light, one hero fill, one 1024² shadow map. Rain of lights was the cheapest thing to cut without losing the look.
+- **Lean post chain.** Scene → half-float HDR target → quarter-res bloom (4-tap prefilter, separable blur) → one composite pass with ACES, grading, vignette, chromatic aberration, grain and dash/slow-mo blur.
+- **Pixel budget + adaptive resolution.** 3D buffer starts at `min(devicePixelRatio, 1.5)` capped by a pixel budget (2.4 M desktop, 1.2 M touch). Two low FPS windows step internal resolution down 14%; steady 60 creeps it back after at least 9 s. The 2D overlay stays at native sharpness.
+- **Warm shaders.** Every material — pooled projectiles, all eight enemy kinds (rig 0), telegraphs, transforms, shadows and post — is compiled and pushed through one real draw under the boot overlay.
+- **Light budget.** Three brazier point lights, pooled spell/projectile lights, one hero fill, one 1024² shadow map.
 - **FPS badge.** Top-right telemetry shows the live average; green at 56+, amber below, red below 40.
 
-Measured on an Apple M1 / 1440×900 Retina Chrome (ANGLE Metal), 22 s scripted combat with continuous movement, attacks and every spell on cooldown: **60 fps average, p50 16.7 ms, p95 16.7 ms, p99 16.8 ms, 1 frame over 17 ms in 1,318 frames** (buffer 1959×1224). On slower GPUs the adaptive steps take over automatically.
+Measured on Apple M1 / Chrome (ANGLE Metal), 1280×800 @2× (1920×1200 internal buffer, full scale) with continuous movement, attacks and every spell on cooldown: **60 fps, p50 16.7 ms, p95/p99 16.8 ms** in Act I, the Warden, the Chorister, the Regent and mixed Act III packs. A one-off ~150 ms hitch at run start is covered by the 2.5 s adaptive grace window.
 
 ## Layout
 
 ```
 apps/emberwake/
-  src/main.blood     Blood core: 14 tests + arena, combat, spells, waves, events
+  src/main.blood     Blood core: 25 tests, three-act flow, boons, reactions, bosses, 8 enemy kinds, Vow/Cinders
   game.wasm          committed release build of the core (no imports)
-  src/main.js        host: input -> world intent, event -> feedback, HUD, overlays, QA API
-  src/arena.js       procedural court, lights, sky, camera rig, quarter-res bloom + single-pass ACES grade
-  src/actors.js      procedural spellblade, Vowless rigs, cape cloth, sword trail, ghosts, telegraphs
-  src/fx.js          pooled particles, fireball shells, fire/frost impacts, crystal spikes, chain ribbons, decals, lights
+  src/main.js        host: snapshots/events, input, hub + draft + story + end UI, HUD, QA API
+  src/arena.js       procedural court, three act themes, sky, camera, quarter-res bloom + single-pass ACES
+  src/actors.js      hero rig + aspect palettes, eight enemy/boss rigs built on demand, telegraphs
+  src/fx.js          pooled particles, spell impacts, reactions, Vowbreak, boss FX, chain ribbons, lights
   src/audio.js       WebAudio synth (ambient drone + every SFX, no samples)
-  vendor/            Three.js r187 core + module (MIT); the lean bloom/ACES post chain lives in arena.js
+  vendor/            Three.js r187 core + module (MIT)
   index.html, styles.css, favicon.svg
 ```
 
 ## Blood core API
 
-`game.wasm` exports three plain C-ABI functions plus Blood's allocator:
+`game.wasm` exports these plain C-ABI functions plus Blood's allocator:
 
 ```c
-reset(statePtr, stateLen);                       // fresh run (1.7 s before wave 1)
-to_menu(statePtr, stateLen);                     // idle menu state
+reset(statePtr, stateLen);                        // fresh run with defaults
+start_run(statePtr, stateLen, aspect, vow, metaVit, metaMight, metaPyre, metaDash, seed);
+choose_boon(statePtr, stateLen, pick);            // 0..2 while mode == DRAFT
+advance_story(statePtr, stateLen);                // continue interlude; story 3 -> victory
+to_menu(statePtr, stateLen);                      // idle menu state
 tick(statePtr, stateLen, inputBits, moveX, moveZ, aimX, aimZ, dt, outPtr, outLen)
 ```
 
-- **State:** 768 `f32` slots in host memory. The host never reads or edits them directly.
-- **Input bits:** attack 1, dash 2, Ember Lance 4, Chain Lightning 8, Frost Shard 16.
-- **Output:** 1024 `f32` slots — header, player, 16 enemies, 16 player projectiles, 12 enemy projectiles, 4 chain records, 8 pickups, and up to 48 contact events of 8 floats. See the constants at the top of `src/main.blood` and the parser in `src/main.js`.
-- **Events:** hit, death, player hurt, fire contact, frost contact, bolt node, bolt restrike, wave start/clear, pickup, dash, swing, cast, enemy strike/windup, player died, victory, spawn, orb break.
+Input bits: `1` attack, `2` dash, `4` fire, `8` bolt, `16` frost, `32` Vowbreak.
 
-The simulation is deterministic for a given seed, input stream and `dt` (there is no `Date.now()` or random in Blood). Hitstop is applied host-side by pausing the accumulator; the core only reports it.
+Snapshot (`out`, 1024 f32): header `0..47` (mode, time, act, chamber, wave state/timers, kills, score, combo, hp/max, dash, feedback, event count, cast state, pyre, cinders, vow, aspect, story, draft offers, cooldown maxes, boon count, cleared, boss kind/hp/max/phase), player `48..63`, enemies `64..335` (16 × 17: pos, hp/max, kind, state, AI state/time, yaw, statuses, attack, phase), player projectiles `336..431`, enemy projectiles `432..503`, chains `504..583`, pickups `584..607`, owned boons `608..615`, events at `640` (48 × 8: type, x, z, nx, nz, a, b, c).
 
-## Build & test
+Modes: `0` menu, `1` play, `2` win, `3` lose, `4` boon draft, `5` story interlude. Event types include `EV_REACT` (Melt/Overload/Superconduct), `EV_BLOCK`, `EV_VOWBREAK`, `EV_BOSS_PHASE`, `EV_BLINK`, `EV_BOSS_DOWN`, story/draft events and the original hit/cast/bolt event queue.
 
-Requires Blood 0.0.25, Clang and `wasm-ld`:
+## Tests
 
 ```sh
-export PATH="$HOME/.local/blood:$PATH"
-export BLOOD_CC=/opt/homebrew/opt/llvm/bin/clang
-export BLOOD_WASM_LD=/opt/homebrew/bin/wasm-ld
-sh apps/emberwake/build.sh       # blood test && blood build --target wasm32-unknown --emit cdylib
+export PATH="$HOME/.local/blood:$PATH" BLOOD_CC=/opt/homebrew/opt/llvm/bin/clang BLOOD_WASM_LD=/opt/homebrew/bin/wasm-ld
+sh apps/emberwake/build.sh          # 25 Blood tests + wasm build
+node scripts/emberwake-qa.mjs       # 46 browser checks + 26 screenshots
 ```
 
-The Blood suite covers movement/pillars, the three-hit combo and cones, dash charges/i-frames, fire direct/splash/burn, cover misses, Chain Lightning order/cap/LOS/restrike, frost chill/freeze, frozen shatter, enemy telegraphs, wave flow to victory, defeat, state round-trip and determinism.
-
-Browser QA (`?qa=1` disables the rAF sim so a bot can drive the real host deterministically):
-
-```sh
-node scripts/emberwake-qa.mjs          # 21 checks + 14 screenshots in qa-shots/
-# needs playwright-core and a Chromium; PLAYWRIGHT_CORE / CHROME_PATH override lookup
-```
-
-It exercises the real menu → start → spells → waves → victory/defeat loop, pause freeze, localStorage record, the full roster of cast events, and a touch/mobile layout. Screenshots are written as `qa-shots/emberwake-*.png`.
-
-## Design notes
-
-- **Why Blood?** The tick is a flat, allocation-free state machine with fixed-size entity arrays, so it compiles to a tiny WASM module that can run several hundred simulated steps per millisecond. Presentation stays in JS where the DOM and Three.js live; gameplay ownership is entirely in Blood.
-- **Readability over noise.** Fire, lightning and frost use different motion silhouettes: a compact comet with an ember wake, a jagged camera-facing filament with forks and a restrike pulse, and a faceted shard plus ground crystal spire burst. Ground telegraphs and 2D health bars carry the enemy intent; colour, sound and HUD cooldowns confirm it.
-- **Accessibility.** Respects `prefers-reduced-motion` (softens shake, chromatic aberration, blur and flash), keeps buttons keyboard-focusable, labels icon buttons, mutes by default only through the visible toggle, and uses DOM text for all critical stats. Touch gets its own layout and controls; portrait phones get a rotate hint.
+The Playwright QA suite drives a full three-act run through the real UI flow (hub, aspect/Vow/upgrade controls, all three acts' combat mechanics, reactions, Vowbreak, drafts, all three bosses and Phase II, story cards, chronicle archive, victory and defeat persistence, mobile smoke) in `?qa=1` deterministic mode.

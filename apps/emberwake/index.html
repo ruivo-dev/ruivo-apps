@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Emberwake — an isometric spellblade arena demo whose entire combat simulation is written in Blood and compiled to WebAssembly, rendered in real-time WebGL2.">
+  <meta name="description" content="Emberwake — a three-act isometric roguelite spellblade whose entire combat simulation is written in Blood and compiled to WebAssembly, rendered in real-time WebGL2.">
   <meta name="theme-color" content="#0b0709">
   <title>Emberwake</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -23,21 +23,27 @@
     <div class="hud-top-left">
       <div class="brand"><span class="brand-rune" aria-hidden="true">✦</span><span class="brand-name">EMBERWAKE</span><span class="wasm-chip">BLOOD · WASM</span></div>
       <div class="wave-pill">
-        <span id="wave-label">WAVE 1 / 3</span>
+        <span id="wave-label">ACT I · CHAMBER 1 / 3</span>
         <div id="wave-pips" class="wave-pips" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
       </div>
+      <div id="boons" class="boons" aria-label="Boons"></div>
     </div>
 
     <div class="hud-top-center">
       <div id="banner" class="banner" aria-live="polite">
-        <span id="banner-kicker" class="banner-kicker">WAVE I</span>
-        <span id="banner-title" class="banner-title">THE FIRST VOW</span>
+        <span id="banner-kicker" class="banner-kicker">ACT I</span>
+        <span id="banner-title" class="banner-title">THE DROWNED COURT</span>
       </div>
+    </div>
+
+    <div id="boss-bar" class="boss-bar is-hidden" aria-label="Boss health">
+      <div class="boss-meta"><span id="boss-name">THE VOWLESS WARDEN</span><span id="boss-phase" class="boss-phase">PHASE I</span></div>
+      <div class="boss-track"><i id="boss-lag" class="boss-lag"></i><i id="boss-fill" class="boss-fill"></i></div>
     </div>
 
     <div class="hud-top-right">
       <div class="score-box"><span>SCORE</span><b id="score">0</b></div>
-      <div class="stat-row"><span>KILLS <b id="kills">0</b></span><span>TIME <b id="time">0:00</b></span></div>
+      <div class="stat-row"><span>KILLS <b id="kills">0</b></span><span>TIME <b id="time">0:00</b></span><span>CINDERS <b id="cinders">0</b></span></div>
       <div id="perf-stat" class="perf-stat" aria-label="Frames per second" title="Live rendering frame rate"><span class="perf-dot" aria-hidden="true"></span><b id="fps">—</b><span>FPS</span></div>
     </div>
 
@@ -59,8 +65,13 @@
       </div>
       <div class="dash-row">
         <span class="dash-label">DASH</span>
-        <div id="dash-pips" class="dash-pips" aria-hidden="true"><i></i><i></i></div>
+        <div id="dash-pips" class="dash-pips" aria-hidden="true"><i></i><i></i><i class="is-hidden"></i></div>
         <span class="dash-hint">SPACE</span>
+      </div>
+      <div class="pyre-row">
+        <span class="pyre-label">PYRE</span>
+        <div class="pyre-track"><i id="pyre-fill"></i></div>
+        <span id="pyre-hint" class="pyre-hint">F</span>
       </div>
     </div>
 
@@ -108,8 +119,17 @@
         <span class="ab-cdtext" aria-hidden="true"></span>
         <span class="ab-cd" aria-hidden="true"></span>
       </div>
+      <div id="ab-vow" class="ability ability-vow" title="Vowbreak — F (needs full Pyre)">
+        <span class="ab-key">F</span>
+        <span class="ab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 2l2.6 5.6 5.9 1.2-4.2 4.3 1 6-5.3-3-5.3 3 1-6-4.2-4.3 5.9-1.2z"/><path d="M12 7.5v9M8.4 11.5c1.6 2.4 4.4 3.2 7.2 1.6"/></svg>
+        </span>
+        <span class="ab-name">Vowbreak</span>
+        <span class="ab-cdtext" aria-hidden="true"></span>
+        <span class="ab-pyre" aria-hidden="true"></span>
+      </div>
     </div>
-    <div id="tip" class="tip">WASD move · LMB attack · SPACE dash · Q / E / R spells</div>
+    <div id="tip" class="tip">WASD move · LMB attack · SPACE dash · Q / E / R spells · F Vowbreak</div>
   </div>
 
   <div id="touch-ui" class="touch-ui" aria-hidden="true">
@@ -125,18 +145,19 @@
 
   <section id="menu" class="overlay overlay-menu" aria-labelledby="menu-title">
     <div class="menu-lore">
-      <p class="eyebrow">A BLOOD-COMPILED ARENA DEMO</p>
+      <p class="eyebrow">A BLOOD-COMPILED ROGUELITE · THREE ACTS</p>
       <h1 id="menu-title" class="logo" aria-label="Emberwake">
         <span class="logo-small">THE</span>
         <span class="logo-line">EMBER</span>
         <span class="logo-line logo-wake">WAKE</span>
       </h1>
-      <p class="menu-tagline">Three waves. One blade. <em>Feed the fire.</em></p>
-      <p class="menu-blurb">A spellblade trial in the drowned court. Cut down the Vowless, break their hexes, and answer ash with flame, storm and frost.</p>
+      <p class="menu-tagline">Three acts. Nine chambers. One blade. <em>Feed the fire.</em></p>
+      <p class="menu-blurb">Break your vow across the Drowned Court, the Rime Vaults and the Storm Foundry. Draft boons after every fight, bend fire, frost and storm into reactions, and spend Cinders on what outlives you.</p>
 
       <div class="menu-stats">
         <div><span>BEST SCORE</span><b id="menu-best">0</b></div>
-        <div><span>COURT CLEARED</span><b id="menu-clears">0×</b></div>
+        <div><span>CLEARS</span><b id="menu-clears">0×</b></div>
+        <div><span>CINDERS</span><b id="menu-cinders">0</b></div>
       </div>
 
       <div class="menu-actions">
@@ -148,10 +169,12 @@
         <div><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
         <div><span class="keys"><kbd>MOUSE</kbd></span><span>Aim</span></div>
         <div><span class="keys"><kbd>LMB</kbd><span class="or">/</span><kbd>J</kbd></span><span>Three-hit blade combo</span></div>
-        <div><span class="keys"><kbd>SPACE</kbd><span class="or">/</span><kbd>SHIFT</kbd></span><span>Dash · two charges · i-frames</span></div>
+        <div><span class="keys"><kbd>SPACE</kbd><span class="or">/</span><kbd>SHIFT</kbd></span><span>Dash · i-frames</span></div>
         <div><span class="keys"><kbd class="k-fire">Q</kbd></span><span>Ember Lance · splash &amp; burn</span></div>
-        <div><span class="keys"><kbd class="k-bolt">E</kbd></span><span>Chain Lightning · up to 5 foes</span></div>
-        <div><span class="keys"><kbd class="k-frost">R</kbd></span><span>Frost Shard · chill, then freeze</span></div>
+        <div><span class="keys"><kbd class="k-bolt">E</kbd></span><span>Chain Lightning · shock</span></div>
+        <div><span class="keys"><kbd class="k-frost">R</kbd></span><span>Frost Shard · chill &amp; freeze</span></div>
+        <div><span class="keys"><kbd>F</kbd></span><span>Vowbreak · full Pyre</span></div>
+        <div><span class="keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span><span>Pick a boon</span></div>
         <div><span class="keys"><kbd>ESC</kbd></span><span>Pause</span></div>
       </div>
 
@@ -163,7 +186,69 @@
         <span class="sep">·</span>
         <span>WebGL2 + Three.js r187</span>
       </div>
-      <p class="menu-footnote">Mouse aim is world-accurate. Pillars stop movement, shots, sight and lightning. Embers from fallen foes mend 8 vitality.</p>
+      <p class="menu-footnote">Melt fire onto chilled foes, Overload burning ones with lightning, Superconduct the frozen. Vowguard shields stop steel and spellfire from the front — flank them or break their guard with lightning.</p>
+    </div>
+
+    <aside id="sanctum" class="sanctum" aria-label="Loadout and sanctum">
+      <div class="sanctum-head">
+        <div>
+          <p class="eyebrow sanctum-eyebrow">THE SANCTUM</p>
+          <h2 class="sanctum-title">VOW &amp; LOADOUT</h2>
+        </div>
+        <div class="cinder-purse"><span>CINDERS</span><b id="hub-cinders">0</b></div>
+      </div>
+
+      <section class="sanctum-block" aria-labelledby="aspect-head">
+        <h3 id="aspect-head" class="sanctum-label">WEAPON ASPECT</h3>
+        <div id="aspect-list" class="aspect-list" role="radiogroup" aria-label="Weapon aspect"></div>
+      </section>
+
+      <section class="sanctum-block" aria-labelledby="vow-head">
+        <h3 id="vow-head" class="sanctum-label">VOW OF THE RUN</h3>
+        <div class="vow-box">
+          <button id="btn-vow-minus" class="vow-step" type="button" aria-label="Lower Vow">−</button>
+          <div class="vow-main"><b id="vow-rank">RANK 0 · NO VOW</b><span id="vow-desc">A clean trial. No modifiers.</span></div>
+          <button id="btn-vow-plus" class="vow-step" type="button" aria-label="Raise Vow">+</button>
+        </div>
+      </section>
+
+      <section class="sanctum-block" aria-labelledby="cinder-head">
+        <h3 id="cinder-head" class="sanctum-label">CINDER OFFERINGS <span class="sanctum-note">permanent</span></h3>
+        <div id="upgrades-list" class="upgrades-list"></div>
+      </section>
+
+      <section class="sanctum-block" aria-labelledby="chron-head">
+        <h3 id="chron-head" class="sanctum-label">CHRONICLE <span id="menu-story" class="sanctum-note">0 / 3</span></h3>
+        <div id="chronicle-list" class="chronicle-list"></div>
+      </section>
+    </aside>
+  </section>
+
+  <section id="draft" class="overlay overlay-dim draft-overlay is-hidden" role="dialog" aria-modal="true" aria-labelledby="draft-title">
+    <div class="draft-panel">
+      <p id="draft-kicker" class="eyebrow">CHAMBER CLEARED</p>
+      <h2 id="draft-title" class="draft-title">CHOOSE A BOON</h2>
+      <p id="draft-sub" class="draft-sub">The embers answer. One gift, carried into the next chamber.</p>
+      <div id="draft-cards" class="draft-cards"></div>
+      <p class="draft-hint">Click a card or press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></p>
+    </div>
+  </section>
+
+  <section id="story" class="overlay overlay-dim story-overlay is-hidden" role="dialog" aria-modal="true" aria-labelledby="story-title">
+    <div class="story-card">
+      <div id="story-art" class="story-art" data-story="1" aria-hidden="true">
+        <div class="story-art-glyph" id="story-glyph">✦</div>
+        <div class="story-art-rings"></div>
+        <div class="story-art-caption" id="story-art-caption">THE DROWNED COURT</div>
+      </div>
+      <div class="story-body">
+        <p id="story-kicker" class="eyebrow">INTERLUDE I</p>
+        <h2 id="story-title">WHAT THE WATER KEEPS</h2>
+        <div id="story-text" class="story-text"></div>
+        <div class="story-actions">
+          <button id="btn-story" class="btn btn-primary" type="button"><span>CONTINUE</span><kbd>ENTER</kbd></button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -185,15 +270,16 @@
       <p id="end-kicker" class="eyebrow">THE VOW IS KEPT</p>
       <h2 id="end-title">EMBERWAKE</h2>
       <p id="end-flavor" class="end-flavor"></p>
-      <div class="end-score-wrap"><span>SCORE</span><b id="end-score">0</b><em id="end-best">NEW BEST</em></div>
+      <div class="end-score-wrap"><span>SCORE</span><b id="end-score">0</b><em id="end-best">NEW BEST</em><span id="end-record" class="end-record">BEST 0</span></div>
       <div class="result-grid">
         <div><span>KILLS</span><b id="end-kills">0</b></div>
         <div><span>TIME</span><b id="end-time">0:00</b></div>
         <div><span>BEST COMBO</span><b id="end-combo">0</b></div>
-        <div><span>WAVE</span><b id="end-wave">1 / 3</b></div>
+        <div><span>PROGRESS</span><b id="end-wave">ACT I · 1 / 3</b></div>
         <div><span>DAMAGE TAKEN</span><b id="end-damage">0</b></div>
-        <div><span>BEST SCORE</span><b id="end-record">0</b></div>
+        <div><span>CINDERS EARNED</span><b id="end-cinders">0</b></div>
       </div>
+      <div class="end-boons" id="end-boons"></div>
       <div class="panel-actions row">
         <button id="btn-again" class="btn btn-primary" type="button">RISE AGAIN <kbd>R</kbd></button>
         <button id="btn-menu" class="btn btn-ghost" type="button">LEAVE THE COURT</button>

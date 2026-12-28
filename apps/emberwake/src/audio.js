@@ -240,6 +240,61 @@ export class EmberAudio {
         [NOTE.a, NOTE.f, NOTE.d, NOTE.c * 0.5].forEach((f, i) => this._tone('triangle', f, f * 0.96, 1.5, 0.11, i * 0.22, 0.04));
         this._tone('sine', 62, 34, 1.8, 0.26, 0, 0.05);
         this._noise(1.4, 0.12, 'lowpass', 600, 90, 0.7, 0, 0.3); break;
+      case 'reactMelt':
+        this._noise(0.5, 0.34, 'bandpass', 1800, 5200, 0.8, 0, 0.03);
+        this._noise(0.36, 0.2, 'lowpass', 900, 180, 0.7, 0.02);
+        this._tone('sine', 520, 180, 0.34, 0.09, 0, 0.02);
+        this._tone('triangle', 180, 70, 0.3, 0.14); break;
+      case 'reactOverload':
+        this._noise(0.44, 0.4, 'lowpass', 2200, 120, 0.7, 0, 0.005);
+        this._tone('sine', 120, 32, 0.5, 0.36);
+        this._tone('sawtooth', 880, 90, 0.26, 0.14);
+        this._tone('square', 1400, 200, 0.18, 0.07, 0.02);
+        for (let i = 0; i < 3; i++) this._noise(0.07, 0.12, 'highpass', 2600, 1500, 0.8, 0.08 + i * 0.08); break;
+      case 'reactSuperconduct':
+        this._noise(0.34, 0.26, 'highpass', 3000, 6200, 0.9, 0, 0.01);
+        this._tone('sine', 2600, 1300, 0.3, 0.08);
+        this._tone('triangle', 320, 120, 0.26, 0.12);
+        this._noise(0.4, 0.16, 'bandpass', 4800, 1800, 1.8, 0.03); break;
+      case 'block':
+        if (!this._gate('block', 40)) break;
+        this._noise(0.1, 0.22, 'bandpass', 2600, 900, 2.2);
+        this._tone('triangle', 720, 280, 0.12, 0.1);
+        this._tone('square', 180, 120, 0.08, 0.06); break;
+      case 'vowbreak':
+        this._noise(0.9, 0.44, 'lowpass', 2600, 90, 0.7, 0, 0.01);
+        this._tone('sine', 84, 26, 0.9, 0.42);
+        this._tone('sawtooth', 420, 70, 0.5, 0.16);
+        [NOTE.c * 2, NOTE.g * 2, NOTE.c * 4, NOTE.e * 4].forEach((f, i) => this._tone('triangle', f, f, 0.9, 0.07, 0.04 + i * 0.06, 0.02));
+        this._noise(0.8, 0.16, 'highpass', 2200, 4200, 0.8, 0.05, 0.1); break;
+      case 'bossPhase':
+        this._tone('sawtooth', 46, 82, 1.1, 0.2, 0, 0.2);
+        this._tone('sine', 36, 28, 1.3, 0.32, 0, 0.1);
+        this._noise(0.9, 0.18, 'bandpass', 160, 620, 1.2, 0, 0.25);
+        this._noise(0.5, 0.16, 'lowpass', 900, 120, 0.8, 0.12); break;
+      case 'bossWindup':
+        this._tone('sawtooth', 40, 68, 0.9, 0.16, 0, 0.22);
+        this._tone('square', 62, 44, 0.7, 0.07, 0, 0.18);
+        this._noise(0.85, 0.13, 'bandpass', 120, 380, 1.5, 0, 0.25); break;
+      case 'blink':
+        this._noise(0.22, 0.16, 'bandpass', 2600, 500, 1.4);
+        this._tone('sine', 1300, 340, 0.22, 0.09); break;
+      case 'boon':
+        [NOTE.c * 2, NOTE.e * 2, NOTE.g * 2, NOTE.c * 4].forEach((f, i) => this._tone('sine', f, f, 0.6, 0.075, i * 0.06, 0.015));
+        this._tone('triangle', NOTE.c * 2, NOTE.c * 2, 0.7, 0.05, 0, 0.03); break;
+      case 'draft':
+        [NOTE.e, NOTE.g, NOTE.b * 2].forEach((f, i) => this._tone('triangle', f, f, 0.9, 0.06, i * 0.1, 0.05));
+        this._noise(0.8, 0.06, 'highpass', 3200, 5200, 0.8, 0.05, 0.15); break;
+      case 'story':
+        [NOTE.c, NOTE.g, NOTE.e * 2, NOTE.b * 2].forEach((f, i) => this._tone('sine', f, f, 2.2, 0.07, i * 0.14, 0.08));
+        this._tone('sine', 55, 55, 2.6, 0.18, 0, 0.12);
+        this._noise(1.8, 0.08, 'bandpass', 420, 1400, 0.9, 0.05, 0.3); break;
+      case 'bossDie':
+        this._noise(1.5, 0.45, 'lowpass', 1800, 60, 0.7, 0, 0.02);
+        this._tone('sine', 74, 22, 1.4, 0.46);
+        this._tone('sawtooth', 320, 48, 0.7, 0.16);
+        [NOTE.c, NOTE.g, NOTE.e * 2].forEach((f, i) => this._tone('triangle', f, f, 1.5, 0.08, 0.25 + i * 0.1, 0.04));
+        this._noise(1.1, 0.14, 'highpass', 2200, 4800, 0.8, 0.25, 0.2); break;
       default: break;
     }
   }
