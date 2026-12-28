@@ -16,6 +16,7 @@ import {
 } from './content.js';
 import { buildIcons } from './icons.js';
 import { drawUiIcon, drawPortrait, portraitReady } from './art/sengoku-ui.js';
+import { drawRdflow, rdflowReady, PATRON_TITLE, PATRON_KEY } from './art/rdflow-art.js';
 import { RUN_SCENE } from './bridge.js';
 
 const ENEMY_KINDS = ['sumi', 'chochin', 'kasa', 'koi', 'oni', 'nekomata', 'tengu'];
@@ -128,6 +129,22 @@ function drawHeroBanner(ctx, footX, footY, scale, time, dx, dy) {
   ctx.drawImage(_bannerBuf, 0, 0, BW, BH, Math.round(footX - AX * scale), Math.round(footY - AY * scale), BW * scale, BH * scale);
 }
 
+function drawHinaKeyArt(ctx, footX, footY, scale, time, alpha = 1, flip = false) {
+  if (!rdflowReady('hina')) return false;
+  ctx.save(); ctx.globalAlpha = alpha;
+  // ground shadow + soft warm glow under the key art
+  ctx.fillStyle = 'rgba(4,6,14,0.5)'; ctx.beginPath(); ctx.ellipse(footX, footY + 1, scale * 9.5, scale * 2.2, 0, 0, TAU); ctx.fill();
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createRadialGradient(footX, footY - scale * 14, 4, footX, footY - scale * 14, scale * 28);
+  g.addColorStop(0, 'rgba(255,130,110,0.16)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(footX - scale * 30, footY - scale * 46, scale * 60, scale * 60); ctx.restore();
+  // RD Flow 64 anchor: opaque bbox x 5..61 (centre 33), feet row 63
+  const ax = flip ? 31 : 33;
+  drawRdflow(ctx, 'hina', footX - ax * scale, footY - 63 * scale, scale, { alpha: 1, flip });
+  ctx.restore();
+  return true;
+}
+
 function drawTitle(ctx, host, art, time) {
   // Night-graded shrine court + the great moon + the same pixel-rig Hina the
   // player controls (one art identity from title to boss).
@@ -150,8 +167,8 @@ function drawTitle(ctx, host, art, time) {
   const hg = ctx.createRadialGradient(168, 336, 6, 168, 336, 100);
   hg.addColorStop(0, 'rgba(255,120,110,0.24)'); hg.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = hg; ctx.beginPath(); ctx.ellipse(168, 336, 104, 24, 0, 0, TAU); ctx.fill(); ctx.restore();
-  // pixel-rig Hina, 3x hero scale, facing the moon
-  drawHeroBanner(ctx, 168, 336, 3, time, 0.95, 0.08);
+  // Hades-style hero key art (RD Flow 64) with the gameplay sheet as fallback
+  if (!drawHinaKeyArt(ctx, 176, 336, 4, time, 1)) drawHeroBanner(ctx, 168, 336, 3, time, 0.95, 0.08);
   drawAmbient(ctx, 'title', time, true);
   // logo lockup
   const lx = 34, ly = 22;
@@ -462,7 +479,7 @@ function drawEnding(ctx, host, art, time) {
   const g2 = ctx.createRadialGradient(556, 344, 6, 556, 344, 96);
   g2.addColorStop(0, 'rgba(255,214,150,0.24)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g2; ctx.beginPath(); ctx.ellipse(556, 344, 100, 22, 0, 0, TAU); ctx.fill(); ctx.restore();
-  drawHeroBanner(ctx, 558, 346, 3, time, -0.8, -0.35);
+  if (!drawHinaKeyArt(ctx, 548, 346, 3, time, 1, true)) drawHeroBanner(ctx, 558, 346, 3, time, -0.8, -0.35);
   drawAmbient(ctx, 'ending', time, true);
   // dark gradients for text
   const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -505,7 +522,13 @@ function drawDialogue(ctx, host, time) {
   ctx.fillStyle = mixHex(wcol, '#0b1020', 0.35); ctx.fillRect(pbx, pby, pbw, 1); ctx.fillRect(pbx, pby + pbh - 1, pbw, 1); ctx.fillRect(pbx, pby, 1, pbh); ctx.fillRect(pbx + pbw - 1, pby, 1, pbh);
   let drew = false;
   ctx.save(); ctx.beginPath(); ctx.rect(pbx + 1, pby + 1, pbw - 2, pbh - 2); ctx.clip();
-  if (line.mark === 'hina') {
+  if (line.mark === 'hina' && rdflowReady('hina')) {
+    drawRdflow(ctx, 'hina', pbx + (pbw - 64) / 2, pby + (pbh - 64) / 2, 1);
+    drew = true;
+  } else if (line.mark === 'fox' && rdflowReady('kiku')) {
+    drawRdflow(ctx, 'kiku', pbx + (pbw - 64) / 2, pby + (pbh - 64) / 2, 1);
+    drew = true;
+  } else if (line.mark === 'hina') {
     drawActor(ctx, 'hina', pbx + pbw / 2, pby + pbh - 3, { clip: 'idle', t: time, dur: 0, dirX: 1, dirY: 0.1, face: 1, form: 0, alpha: 1, time, seed: 1, scale: 1 });
     drew = true;
   } else if (line.mark === 'fox') {
@@ -1013,14 +1036,29 @@ function drawDraft(ctx, host, snap, time) {
   const aura = ctx.createRadialGradient(W / 2, 20, 4, W / 2, 60, 420);
   aura.addColorStop(0, mixHex(curOwner, '#000000', 0.25)); aura.addColorStop(0.5, 'rgba(0,0,0,0)');
   ctx.globalAlpha = 0.22; ctx.fillStyle = aura; ctx.fillRect(0, 0, W, H); ctx.restore();
-  // ornamental patron rule
-  ctx.fillStyle = mixHex(curOwner, '#070a14', 0.35); ctx.fillRect(W / 2 - 150, 40, 300, 1);
-  ctx.fillStyle = curOwner; ctx.fillRect(W / 2 - 2, 38, 4, 4); ctx.fillRect(W / 2 - 118, 39, 2, 2); ctx.fillRect(W / 2 + 116, 39, 2, 2);
-  drawText(ctx, `BLESSING OF ${curS ? curS.owner : 'THE MIRROR'}`, W / 2, 12, { size: 1, color: curOwner, align: 'center', outline: '#070a14' });
-  drawDisplay(ctx, 'CHOOSE A BOON', W / 2, 20, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
-  drawText(ctx, 'ONE GIFT STAYS WITH YOU', W / 2, 46, { size: 1, color: UI.steel2, align: 'center' });
+  const dcx = 397;
+  // patron panel (left): large RD Flow god portrait in owner colours
+  const ownerName = curS ? curS.owner : 'KIKU';
+  const pKey = PATRON_KEY[ownerName] || 'kiku';
+  panel(ctx, 8, 58, 142, 244, { fill: mixHex(curOwner, '#0b1020', 0.82), border: mixHex(curOwner, '#0b1020', 0.28), accent: curOwner, inner: 'rgba(180,211,230,0.06)' });
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const pg = ctx.createRadialGradient(79, 138, 6, 79, 138, 92);
+  pg.addColorStop(0, mixHex(curOwner, '#000000', 0.25)); pg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalAlpha = 0.42; ctx.fillStyle = pg; ctx.fillRect(8, 58, 142, 190); ctx.restore();
+  if (!drawRdflow(ctx, pKey, 15, 72, 2)) drawGlyph(ctx, 'spirit', 79, 138, 42, curOwner, time);
+  ctx.fillStyle = 'rgba(246,196,83,0.55)'; ctx.fillRect(30, 208, 98, 1);
+  drawDisplay(ctx, ownerName, 79, 214, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
+  const pt = PATRON_TITLE[ownerName] || 'PATRON';
+  drawText(ctx, pt.replace(' OF ', ' OF ').split(' OF ')[0] + ' OF', 79, 236, { size: 1, color: UI.steel2, align: 'center' });
+  drawText(ctx, (pt.split(' OF ')[1] || ''), 79, 248, { size: 1, color: mixHex(curOwner, '#ffffff', 0.3), align: 'center' });
+  // ornamental patron rule + header centred over the card grid
+  ctx.fillStyle = mixHex(curOwner, '#070a14', 0.35); ctx.fillRect(dcx - 150, 40, 300, 1);
+  ctx.fillStyle = curOwner; ctx.fillRect(dcx - 2, 38, 4, 4); ctx.fillRect(dcx - 118, 39, 2, 2); ctx.fillRect(dcx + 116, 39, 2, 2);
+  drawText(ctx, `BLESSING OF ${ownerName}`, dcx, 10, { size: 1, color: curOwner, align: 'center', outline: '#070a14' });
+  drawDisplay(ctx, 'CHOOSE A BOON', dcx, 18, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
+  drawText(ctx, 'ONE GIFT STAYS WITH YOU', dcx, 45, { size: 1, color: UI.steel2, align: 'center' });
 
-  const cw = 170, gap = 14, x0 = Math.round((W - (n * cw + (n - 1) * gap)) / 2), cy = 60, chh = 238;
+  const cw = 150, gap = 10, x0 = Math.round(dcx - (n * cw + (n - 1) * gap) / 2), cy = 58, chh = 246;
   for (let i = 0; i < n; i++) {
     const c = chs[i], s = SKILLS[c.id], sel = i === host.draftCursor;
     const x = x0 + i * (cw + gap), y = cy - (sel ? 5 : 0);
@@ -1075,7 +1113,7 @@ function drawDraft(ctx, host, snap, time) {
     }
   }
   // footer
-  const fy = 324;
+  const fy = 328;
   let kx = W / 2 - 108;
   kx += keycap(ctx, '←', kx, fy) + 4; kx += keycap(ctx, '→', kx, fy) + 10;
   drawText(ctx, 'MOVE', kx, fy + 3, { size: 1, color: UI.steel2 }); kx += 34;
@@ -1192,7 +1230,11 @@ function drawEvent(ctx, host, snap, time) {
   const eg = ctx.createRadialGradient(frameCx, frameCy, 6, frameCx, frameCy, 92);
   eg.addColorStop(0, 'rgba(127,224,184,0.28)'); eg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = eg; ctx.fillRect(24, 96, 152, 176); ctx.restore();
   let drewArt = false;
-  if (ev.key === 'lantern_fox') {
+  // bespoke RD Flow 64 event illustration (2× = 128 px) with pack fallbacks
+  if (rdflowReady(ev.key)) {
+    drawRdflow(ctx, ev.key, 36, 112, 2);
+    drewArt = true;
+  } else if (ev.key === 'lantern_fox') {
     // the white fox itself — kitsune sheet, 1× on a soft lantern glow
     ctx.save(); ctx.beginPath(); ctx.rect(26, 98, 148, 148); ctx.clip();
     drawGlyph(ctx, 'spirit', frameCx, 150, 40, '#7fe0b8', time);

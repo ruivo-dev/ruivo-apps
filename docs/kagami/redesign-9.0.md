@@ -253,6 +253,39 @@ might be the answer for proper animation sheets (research captured in
 Verification (round 5 in progress): Blood 18/18 + check + lint, core-check
 29/29, QA 73/73 (0 errors/warnings), near-white Petal Storm 0.98 %.
 
+## 2e. Round 5b — local RD Flow 64 art (free Hugging Face weights)
+
+Ran **RD Flow 64** (Retro Diffusion; `Retro-Diffusion/rd-flow-64` on Hugging
+Face; code MIT, weights non-commercial — fine for this hobby project, outputs
+are ours) locally on the M1/16 GB via MPS: cached load ~30 s, 4 candidates per
+prompt in ~60 s. Generation script: `scripts/kagami-rdflow-art.py` +
+`scripts/kagami-rdflow-art-events.py`; selected outputs (seeds) and licensing
+in `apps/kagami/assets/rdflow/CREDITS.md`. Research notes:
+`docs/kagami/art/hf-animation-models-2026.md`.
+
+Shipped:
+- **Hina key art** (silver ponytail, crimson haori, navy hakama, katana, sakura;
+  seed 74) replaces the 3× miko sheet on the title (4×) and ending (3×, flipped
+  to face the moon/ledger); the gameplay sheet remains the fallback and the
+  in-run sprite.
+- **Patron god portraits** generated per owner — KIKU (fox spirit, seed 13),
+  MIRROR (moon priestess with silver mirror, seed 33), WIDOW (bell–spider
+  goddess, seed 53) — drawn at 2× in the boon draft's new left patron panel
+  ("KIKU / PATRON OF BLOOM"), and at 1× in dialogue portraits (Kiku, Hina).
+  Draft layout moved to a 142 px patron column + 3×150 px cards centred on
+  the card grid; cursor changes swap the patron art + owner colours live.
+- **Bespoke event illustrations** at 2× in the event frame: lantern fox
+  (seed 103), moon forge (seed 112), mirror bargain (seed 121), replacing the
+  placeholder NPC portraits (pack portraits stay as fallback).
+- Helper module `js/art/rdflow-art.js` loads the 7 images (3–4 KB each) in
+  `preloadRdflow()`.
+
+Not yet run locally: Wan 2.2 image-to-video pixel-animate LoRAs (too heavy for
+16 GB M1 / 30 GB free disk) — the planned next step for 6–8 frame directional
+attack/dash sheets, plus boon-slot mechanics.
+
+Verification: QA 73/73 (0 errors/warnings), Blood 18/18, core-check 29/29.
+
 ## 3. Judge loop
 
 Round 1 reports are recorded under `docs/kagami/judging/` (see the

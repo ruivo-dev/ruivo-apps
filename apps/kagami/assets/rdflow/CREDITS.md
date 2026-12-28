@@ -1,0 +1,21 @@
+# RD Flow 64 art (KAGAMI 9.0)
+
+These 64×64 pixel-art images were generated locally on this Mac (M1, 16 GB,
+MPS) with **RD Flow 64** by Retro Diffusion:
+<https://huggingface.co/Retro-Diffusion/rd-flow-64> ·
+<https://github.com/Retro-Diffusion/rd-flow-64>.
+
+- Model code: MIT. **Weights: RD Flow 64 Model License — non-commercial**
+  (this project is a non-commercial hobby project). **Outputs are ours**
+  (the license allows any use of generated images) and were not used to train
+  a model.
+- Selected outputs (prompts + seeds in `scripts/kagami-rdflow-art.py` and
+  `scripts/kagami-rdflow-art-events.py`):
+  - `patron_kiku.png` — seed 13 (Kiku, patron of bloom)
+  - `patron_mirror.png` — seed 33 (Mirror, patron of reflection)
+  - `patron_widow.png` — seed 53 (Widow, patron of bells)
+  - `hina_keyart.png` — seed 74 (Hina title / ending key art, katana stance)
+  - `event_lantern_fox.png` — seed 103, `event_moon_forge.png` — seed 112,
+    `event_mirror_bargain.png` — seed 121 (bespoke event illustrations,
+    candidates from seeds 101..104 / 111..114 / 121..124)
+- Runtime: `apps/kagami/js/art/rdflow-art.js` (drawn nearest-neighbour at 2–4×).

@@ -3,6 +3,26 @@
 Short answer to "what are people using these days for sprite sheets / could a
 Hugging Face model be the answer for the animations?"
 
+## What we actually ran on this machine (KAGAMI 9.0, Dec 2026)
+
+- **RD Flow 64** locally on the M1 (16 GB, MPS, Python 3.12): weights downloaded
+  once (~6.8 GB, ~2 min); cached load ~30–40 s; **4 candidate 64×64 sprites per
+  prompt in ~60 s** (prompt read 17 s + draw 60 s; prompt device MPS).
+- Generated and shipped (see `apps/kagami/assets/rdflow/CREDITS.md` and
+  `scripts/kagami-rdflow-art.py`):
+  - **Patron god portraits** — Kiku (fox spirit, seed 13), Mirror (moon
+    priestess with silver mirror, seed 33), Widow (bell–spider goddess with
+    gold bells, seed 53). Shown at 2× in the boon draft "Blessing of …" panel
+    and in dialogue.
+  - **Hina key art** — silver ponytail, crimson haori, navy hakama, katana,
+    sakura petals (seed 74). Replaces the 3× gameplay-sprite poster on the
+    title and ending screens (3–4× nearest).
+  - **Bespoke event illustrations** — lantern fox, moon forge, mirror bargain,
+    drawn at 2× in the event panel.
+- **Not yet run locally**: Wan 2.2 pixel-animate (too heavy for 16 GB M1 and
+  30 GB free disk at this time); next step for real 6–8 frame attack/dash
+  sheets if a 24 GB GPU / cloud ComfyUI is available.
+
 ## TL;DR
 
 1. **Hosted pixel-native tools** are still what most indies use for finished
