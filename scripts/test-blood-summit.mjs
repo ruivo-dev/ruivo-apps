@@ -485,6 +485,10 @@ function qaPrelude() {
     if (s.includes("race") || s.includes("rival")) return "race";
     if (s.includes("zen") || s.includes("practice") || s.includes("relax")) return "zen";
     if (s.includes("desc") || s.includes("free") || s.includes("standard")) return "descent";
+    if (s === "1") return "descent";
+    if (s === "2") return "survival";
+    if (s === "3") return "race";
+    if (s === "4") return "zen";
     return null;
   };
   const mapCandidateElements = () => {

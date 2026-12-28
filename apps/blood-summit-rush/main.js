@@ -2407,6 +2407,10 @@ function selectMap(mapId) {
   refreshMenuUI();
 }
 function setMode(mode) {
+  if (typeof mode === "string") {
+    const map = { descent: 1, survival: 2, race: 3, zen: 4 };
+    mode = map[mode.trim().toLowerCase()] ?? Number(mode);
+  }
   mode = clamp(mode | 0, 1, 4);
   save.mode = mode; persist(); refreshMenuUI();
 }
@@ -3074,6 +3078,10 @@ function wireUI() {
 
 function exposeQA() {
   window.__bloodSummit = {
+    get core() { return { exports: core.exports, memory: core.memory, statePtr: core.statePtr, outPtr: core.outPtr, outF32: getOut(), bytes: core.bytes }; },
+    get mode() { return runState; },
+    get summaryOpen() { return summaryOpen; },
+    get paused() { return paused; },
     get ready() { return core.ready; },
     get state() { return stateObj; },
     get mapId() { return currentMapId; },
@@ -3089,6 +3097,17 @@ function exposeQA() {
     project(x, y, z) { return project(x, y, z); },
     get renderInfo() { return { w: G.RT.w, h: G.RT.h, canvasW: G.canvasW, canvasH: G.canvasH, cssW: G.cssW, cssH: G.cssH, quality: QUALITY_STEPS[G.qualityIndex], fps: fpsShown, simUs: simUsEma, fxVerts: G.fxCount, terrainTris: G.terrainCount / 3, treeCount: G.treeCount, propVerts: G.propCount }; },
     startRun, quitToMenu, togglePause, restartRun, selectMap, setMode, openSettings, closeSettings,
+    debugSet(x, y, z, opts = {}) {
+      if (!core.ready) return false;
+      const st = new Float32Array(core.memory.buffer, core.statePtr, STATE_FLOATS);
+      st[0] = x; st[1] = y; st[2] = z; st[7] = z + 1;
+      if (Number.isFinite(opts.speed)) st[6] = opts.speed;
+      if (Number.isFinite(opts.yaw)) st[3] = opts.yaw;
+      if (Number.isFinite(opts.pitch)) st[4] = opts.pitch;
+      if (Number.isFinite(opts.roll)) st[5] = opts.roll;
+      if (Number.isFinite(opts.mode)) st[8] = opts.mode;
+      return true;
+    },
     startDaily() { ensureAudio(); startRun({ challenge: dailyEntry() }); },
     startWeekly() { ensureAudio(); startRun({ challenge: weeklyEntry() }); },
     // QA-only shortcuts: write positions directly into the Blood state block so a real tick
