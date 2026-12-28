@@ -149,7 +149,8 @@ test "flare stuns nearby hawks, pushes the flock, and respects its cooldown" {
     let before = s.birds[0].vx
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
     assert s.flares == 1u32
-    assert s.flare_cooldown > 4.9
+    // A perfect flare refunds 1.5s of cooldown: 5.0 - 1.5 = 3.5s.
+    assert s.flare_cooldown > 3.3 && s.flare_cooldown < 3.7
     assert s.hawks[0].state == HAWK_STUNNED
     assert s.hawks[0].timer > 3.0
     assert count_fx(fx, FX_FLARE) == 1u32
@@ -267,7 +268,7 @@ test "a flock too small to hold together ends the run in defeat" {
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
     assert s.phase == PHASE_DEFEAT
     assert s.defeat_cause == 1u32
-    let st: [f32; 32] = [0.0; 32]
+    let st: [f32; 36] = [0.0; 36]
     pack_stats(s, mut st)
     assert st[31] == 1.0
     assert count_fx(fx, FX_DEFEAT) == 1u32
@@ -393,7 +394,7 @@ test "a perfect flare at the last moment stuns longer and scores" {
     let score_before = s.score
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
     assert s.perfects == 1u32
-    assert s.score >= score_before + 150u32
+    assert s.score >= score_before + 250u32
     assert s.hawks[0].state == HAWK_STUNNED
     assert s.hawks[0].timer > 4.2
     assert count_fx(fx, FX_PERFECT) == 1u32
@@ -426,7 +427,7 @@ test "a comet is a fast, rich ember worth a longer chain" {
     assert count_fx(fx, FX_COMET) == 1u32
 }
 
-test "hitting x8 summons a murmuration and the hunters come up empty" {
+test "x8 lights Rise, holding extends it, and Flare spends it into a murmuration" {
     let s = test_state(104u32)
     let fx: [f32; 256] = [0.0; 256]
     world_start(mut s, mut fx)
@@ -438,8 +439,24 @@ test "hitting x8 summons a murmuration and the hunters come up empty" {
     s.motes[0] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
     let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
     assert s.combo == 8u32
+    assert s.rise_ready == 1u32
+    assert s.shape_timer == 0.0
+    assert count_fx(fx, FX_RISE_READY) == 1u32
+    assert count_fx(fx, FX_SHAPE) == 0u32
+    // Holding Rise: another ember adds +1s to the chain, capped at 8s.
+    s.combo_timer = 5.5
+    s.motes[1] = Mote { x: s.wisp_x, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.rise_ready == 1u32
+    assert s.combo == 8u32
+    assert s.combo_timer > 6.3 && s.combo_timer <= 8.0
+    // Spending it: Flare triggers the murmuration (and fires the flare when ready).
+    s.flare_cooldown = 0.0
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FLARE_REQUEST, mut fx)
+    assert s.rise_ready == 0u32
     assert s.shape_timer > 5.0
     assert s.shape_kind == 1u32
+    assert s.flares == 1u32
     assert count_fx(fx, FX_SHAPE) == 1u32
     // While the flock is a giant bird, a diving hawk cannot find a single bird to take.
     let before = s.count
@@ -453,6 +470,48 @@ test "hitting x8 summons a murmuration and the hunters come up empty" {
     assert s.shape_timer > 4.0
     assert s.eaten == eaten_before
     assert s.count == before
+}
+
+test "a lapsed Rise fires itself instead of being lost" {
+    let s = test_state(112u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    s.rise_ready = 1u32
+    s.combo = 8u32
+    s.combo_timer = 0.02
+    let _ = world_step(mut s, 0.05, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.rise_ready == 0u32
+    assert s.shape_timer > 5.0
+    assert count_fx(fx, FX_SHAPE) == 1u32
+}
+
+test "releasing Fold after a held ribbon fires a Bloom that pulls embers in" {
+    let s = test_state(113u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    let i: u32 = 0
+    while i < 60u32 {
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE | FOLD_REQUEST, mut fx)
+        i += 1u32
+    }
+    assert s.breath > 0.15
+    // Release Fold: the Bloom is armed.
+    let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.bloom_aura > 0.9
+    assert s.bloom_cool > 1.0
+    assert count_fx(fx, FX_BLOOM) == 1u32
+    // An ember inside the Bloom radius is dragged toward the star.
+    let ws = s.h / 900.0
+    s.motes[0] = Mote { x: s.wisp_x + 200.0 * ws, y: s.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
+    let x0 = s.motes[0].x
+    let _ = world_step(mut s, 0.05, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+    assert s.motes[0].x < x0
 }
 
 test "the roost opens on leg three and banks the flock" {
@@ -667,7 +726,7 @@ test "the roost must actually be filled before dawn on leg three" {
     assert s.roosted * 100u32 < s.count * ROOST_DEFEAT_PCT
     assert s.phase == PHASE_DEFEAT
     assert s.defeat_cause == 2u32
-    let st: [f32; 32] = [0.0; 32]
+    let st: [f32; 36] = [0.0; 36]
     pack_stats(s, mut st)
     assert st[31] == 2.0
     assert count_fx(fx, FX_DEFEAT) == 1u32
@@ -957,4 +1016,51 @@ test "Daily modifiers change wind, hunter pack, raiders and ember yields" {
     e.motes[0] = Mote { x: e.wisp_x, y: e.wisp_y, active: 1.0, phase: 0.0, age: 0.0, size: 1.0, vx: 0.0, vy: 0.0 }
     let _ = world_step(mut e, 0.016, e.wisp_x, e.wisp_y, AIM_ACTIVE, mut fe)
     assert e.count == before + 21u32
+}
+
+test "constellations spawn as four linked embers and pay a bonus when completed" {
+    let s = test_state(114u32)
+    let fx: [f32; 256] = [0.0; 256]
+    world_start(mut s, mut fx)
+    clear_motes(mut s)
+    s.hawk_timer = 99.0
+    s.mote_timer = 99.0
+    let ok = spawn_arc(mut s)
+    assert ok
+    assert active_mote_count(s) == 4u32
+    let gid: u32 = 0u32
+    let m: u64 = 0u64
+    while m < MAX_MOTES {
+        let mo = s.motes[m]
+        if mo.active > 0.5 {
+            assert mo.vx > 0.5
+            let g = mo.vx.to_i32().to_u32()
+            if gid == 0u32 { gid = g }
+            assert g == gid
+        }
+        m += 1u64
+    }
+    assert gid >= 1u32 && gid < 16u32
+    assert s.arc_total[gid.to_u64()] == 4u32
+    assert active_arc_count(s) == 1u32
+    let got: u32 = 0u32
+    while got < 4u32 {
+        let find: u64 = 0u64
+        let slot: i64 = -1
+        while find < MAX_MOTES && slot < 0 {
+            let mo = s.motes[find]
+            if mo.active > 0.5 && mo.vx.to_i32().to_u32() == gid { slot = find.to_i64() }
+            find += 1u64
+        }
+        assert slot >= 0
+        let idx = slot.to_u64()
+        s.motes[idx].x = s.wisp_x
+        s.motes[idx].y = s.wisp_y
+        let _ = world_step(mut s, 0.016, s.wisp_x, s.wisp_y, AIM_ACTIVE, mut fx)
+        got += 1u32
+    }
+    assert count_fx(fx, FX_ARC) == 1u32
+    assert s.arc_total[gid.to_u64()] == 0u32
+    assert s.arc_got[gid.to_u64()] == 0u32
+    assert active_mote_count(s) == 0u32
 }

@@ -18,20 +18,22 @@ const MAX_MOTES = 16;
 const WORLD_H = 1200;
 const WORLD_MIN_ASPECT = 0.36;
 const WORLD_MAX_ASPECT = 3.2;
-const CLOUDHERD_PEAK = 4000;
+const CLOUDHERD_PEAK = 3200;
 const MAX_SPRITES = 1600;
 const SPRITE_STRIDE = 14;
+const STATS_COUNT = 36;
 const FX = {
   EMBER: 1, EATEN: 2, FLARE: 3, STUN: 4, LEG_CLEAR: 5, DEFEAT: 6, VICTORY: 7, DIVE: 8, LEG_START: 9,
   BOSS: 10, PERFECT: 11, SHAPE: 12, COMET: 13, ROOST_OPEN: 14, BOSS_DOWN: 15, BANK: 16,
   SECOND_WIND: 17, RAIDER_STEAL: 18, RAIDER_DROP: 19,
+  BLOOM: 20, RISE_READY: 21, ARC: 22,
 };
 const FOLD_FLAG = 8;
 
 const PLUMAGES = {
   ember: { name: 'Ember', unlock: 'Default plumage', swatch: '#ffb45a', warm: [1.0, 0.60, 0.26], hot: [1.0, 0.87, 0.60], coral: [1.0, 0.34, 0.20] },
   rose: { name: 'Rose', unlock: 'Reach dawn once', swatch: '#ff8fa3', warm: [1.0, 0.55, 0.48], hot: [1.0, 0.86, 0.80], coral: [0.96, 0.30, 0.44] },
-  tide: { name: 'Tide', unlock: 'Grow the flock to 4,000', swatch: '#69e0d0', warm: [0.42, 0.84, 0.86], hot: [0.88, 0.98, 0.96], coral: [0.30, 0.60, 0.92] },
+  tide: { name: 'Tide', unlock: 'Grow the flock to 3,200', swatch: '#69e0d0', warm: [0.42, 0.84, 0.86], hot: [0.88, 0.98, 0.96], coral: [0.30, 0.60, 0.92] },
   dawn: { name: 'Dawn', unlock: 'Keep flying for 4 legs in Long Dusk', swatch: '#ffe6a0', warm: [1.0, 0.78, 0.46], hot: [1.0, 0.97, 0.84], coral: [1.0, 0.52, 0.34] },
 };
 const PLUMAGE_ORDER = ['ember', 'rose', 'tide', 'dawn'];
@@ -42,7 +44,7 @@ const BLESSINGS = [
   { id: 1, name: 'Ember Lure', text: 'Embers drift toward your star within reach.' },
   { id: 2, name: 'Roost Call', text: 'Roost needs 35% (70% early dawn) and pulls from farther.' },
   { id: 3, name: "Warden's Bane", text: 'One flare drives off the Warden; bonus grows by 50%.' },
-  { id: 4, name: 'Tide Heart', text: 'Murmuration lasts 2.5s longer and returns 2s sooner.' },
+  { id: 4, name: 'Rise Heart', text: 'Murmuration lasts 2.5s longer and returns 2s sooner.' },
   { id: 5, name: 'Second Wind', text: 'Once per run, survive a collapse with 220 starlings.' },
   { id: 6, name: 'Comet Chaser', text: 'Comets appear twice as often and pay 1.5× score.' },
   { id: 7, name: 'Gale Reader', text: 'Wind pushes the star and flock 45% less.' },
@@ -98,6 +100,7 @@ const el = {
   flockCount: $('flock-count'),
   comboBox: $('combo-box'),
   comboValue: $('combo-value'),
+  comboLabel: document.querySelector('.combo-label'),
   comboFill: $('combo-fill'),
   flareBtn: $('flare-btn'),
   flareRing: $('flare-ring'),
@@ -214,7 +217,7 @@ const S = {
   foldTouch: false,
   mouseFold: false,
   gamepadFold: false,
-  stats: new Float32Array(32),
+  stats: new Float32Array(STATS_COUNT),
   lastStats: '',
   best: 0,
   dailyBest: 0,
@@ -645,7 +648,7 @@ async function loadSim() {
   const statePtr = e.blood_alloc(stateBytes, 16) >>> 0;
   const fxFloats = 4 + 4 * 64;
   const fxPtr = e.blood_alloc(fxFloats * 4, 16) >>> 0;
-  const statsPtr = e.blood_alloc(32 * 4, 16) >>> 0;
+  const statsPtr = e.blood_alloc(STATS_COUNT * 4, 16) >>> 0;
   const focusPtr = e.blood_alloc(8, 16) >>> 0;
   if (!statePtr || !fxPtr || !statsPtr || !focusPtr) throw new Error('The Wasm world could not allocate its memory.');
   const hawkOffset = e.vesper_hawk_offset() >>> 0;
@@ -668,17 +671,17 @@ async function loadSim() {
     setModifier(m) { if (e.vesper_set_modifier) e.vesper_set_modifier(statePtr, m >>> 0); },
     modifier() { return (e.vesper_modifier ? (e.vesper_modifier(statePtr) || 0) : 0) >>> 0; },
     fx: new Float32Array(e.memory.buffer, fxPtr, fxFloats),
-    stats: new Float32Array(e.memory.buffer, statsPtr, 32),
+    stats: new Float32Array(e.memory.buffer, statsPtr, STATS_COUNT),
     refreshViews() {
       this.birds = new Float32Array(e.memory.buffer, statePtr, MAX_BIRDS * 8);
       this.hawks = new Float32Array(e.memory.buffer, statePtr + hawkOffset, MAX_HAWKS * 8);
       this.motes = new Float32Array(e.memory.buffer, statePtr + moteOffset, MAX_MOTES * 8);
       this.fx = new Float32Array(e.memory.buffer, fxPtr, fxFloats);
-      this.stats = new Float32Array(e.memory.buffer, statsPtr, 32);
+      this.stats = new Float32Array(e.memory.buffer, statsPtr, STATS_COUNT);
       this.focus = new Float32Array(e.memory.buffer, focusPtr, 2);
     },
     read() {
-      e.vesper_read_stats(statePtr, statsPtr, 32);
+      e.vesper_read_stats(statePtr, statsPtr, STATS_COUNT);
       e.vesper_read_focus(statePtr, focusPtr, 2);
       S.stats.set(this.stats);
     },
@@ -1508,7 +1511,7 @@ function processEvents(count) {
           if (combo >= 4) VFX.flareBoost = Math.max(VFX.flareBoost, 0.35);
           if (!S.tutorialFlags.ember && (S.runMode === 'campaign' || S.runMode === 'daily') && (S.stats[1] | 0) === 1) {
             S.tutorialFlags.ember = true;
-            if (S.hintUntil < S.clock + 1.0) setHint(S.coarse ? 'Each ember adds 14 starlings — chain them for more' : 'Each ember adds 14 starlings — chain them for more', 4.0);
+            if (S.hintUntil < S.clock + 1.0) setHint(S.coarse ? 'Each ember adds 18 starlings — chain them for more' : 'Each ember adds 18 starlings — chain them for more', 4.0);
           }
         } else if (S.mode === 'title') {
           for (let k = 0; k < 4; k++) {
@@ -1677,6 +1680,36 @@ function processEvents(count) {
           const reward = fmt(Math.max(0, Math.round(data)));
           addFloater(x, y - 12, `CACHE DROPPED <i>+${reward}</i>`, 'warm');
         }
+        break;
+      }
+      case FX.BLOOM: {
+        VFX.rings.push({ x, y, r0: 26, r1: 330, age: 0, dur: 0.78, color: COLORS.teal, alpha: 0.62, width: 1.3 });
+        VFX.rings.push({ x, y, r0: 14, r1: 190, age: 0, dur: 0.6, color: COLORS.cream, alpha: 0.45, width: 1.0 });
+        for (let k = 0; k < 18; k++) {
+          const a = (k / 18) * Math.PI * 2;
+          spawnParticle({ x: x + Math.cos(a) * 42, y: y + Math.sin(a) * 34, vx: -Math.cos(a) * rnd(90, 190), vy: -Math.sin(a) * rnd(70, 150), life: rnd(0.35, 0.65), size: rnd(3, 6), kind: 5, color: pick([COLORS.teal, COLORS.cream, COLORS.gold]), alpha: 0.85, drag: 2.6, gravity: 0 });
+        }
+        if (audio && playing && audio.bloom) audio.bloom();
+        if (playing) {
+          addFloater(x, y - 12, 'BLOOM', 'warm');
+          if (!S.tutorialFlags.bloom) S.tutorialFlags.bloom = true;
+        }
+        break;
+      }
+      case FX.RISE_READY: {
+        VFX.rings.push({ x, y, r0: 18, r1: 190, age: 0, dur: 0.75, color: COLORS.gold, alpha: 0.5, width: 1.1 });
+        if (audio && playing && audio.rise) audio.rise();
+        if (playing) {
+          addFloater(x, y - 28, 'RISE READY <i>Flare to spend · hold ×8 to farm</i>', 'hot');
+          setHint(S.coarse ? 'Rise lit — tap Flare to shape the flock, or hold ×8 to farm' : 'Rise lit — Flare to shape the flock, or hold ×8 to farm', 3.4);
+          announce('Rise is lit. Flare to shape the murmuration, or hold the chain to farm.');
+        }
+        break;
+      }
+      case FX.ARC: {
+        VFX.rings.push({ x, y, r0: 12, r1: 170, age: 0, dur: 0.7, color: COLORS.gold, alpha: 0.55, width: 1.1 });
+        if (audio && playing) audio.chime(4, S.stats[1] | 0);
+        if (playing) addFloater(x, y - 16, 'CONSTELLATION <i>+150</i>', 'hot');
         break;
       }
       case FX.BANK: {
@@ -2492,11 +2525,19 @@ function syncHud(force = false) {
   }
 
   if (el.flockPanel) el.flockPanel.classList.toggle('low', count <= 300 && S.mode === 'playing' && !roostOpen);
-  const comboHot = combo >= 4;
-  el.comboBox.classList.toggle('show', combo > 1 && comboPct > 0);
+  const riseReady = (s[32] || 0) > 0.5;
+  const comboHot = combo >= 4 || riseReady;
+  const showCombo = combo > 1 && (comboPct > 0 || riseReady);
+  el.comboBox.classList.toggle('show', showCombo);
   el.comboBox.classList.toggle('hot', comboHot);
-  setText(el.comboValue, `×${combo}`);
+  el.comboBox.classList.toggle('rise', riseReady);
+  if (el.comboLabel) setText(el.comboLabel, riseReady ? 'Rise' : 'Chain');
+  setText(el.comboValue, riseReady ? '×8 ▲' : `×${combo}`);
   el.comboFill.style.transform = `scaleX(${comboPct.toFixed(3)})`;
+  if (el.foldBtn) {
+    const foldReady = (s[34] || 0) >= 0.75 && breath >= 0.15;
+    el.foldBtn.classList.toggle('bloom-ready', foldReady && S.mode === 'playing');
+  }
 
   // Flare control
   const ready = cooldown <= 0.0001 || phase !== PHASE.PLAYING;
@@ -2539,7 +2580,8 @@ function syncHud(force = false) {
         ? `conic-gradient(var(--teal, #6fd6c8) ${fdeg}deg, rgba(255, 243, 214, 0.14) ${fdeg}deg)`
         : 'conic-gradient(rgba(255, 243, 214, 0.14) 360deg, rgba(255, 243, 214, 0.14) 0deg)';
     }
-    const flabel = folding ? 'Folding' : hasBreath ? 'Fold' : 'Breath';
+    const bloomReady = (s[34] || 0) >= 0.75 && breath >= 0.15;
+    const flabel = bloomReady ? 'Release' : folding ? 'Folding' : hasBreath ? 'Fold' : 'Breath';
     if (force || flabel !== S.lastFoldLabel) {
       S.lastFoldLabel = flabel;
       setText(el.foldLabel, flabel);
@@ -2872,6 +2914,31 @@ function buildSprites() {
     }
   }
 
+  // constellation arcs: a faint golden thread between linked embers
+  const arcGroups = new Map();
+  for (let i = 0; i < MAX_MOTES; i++) {
+    const o = i * 8;
+    if (motes[o + 2] < 0.5 || motes[o + 5] > 1.5) continue;
+    const gid = Math.round(motes[o + 6] || 0);
+    if (gid >= 1 && gid < 16) {
+      const key = String(gid);
+      if (!arcGroups.has(key)) arcGroups.set(key, []);
+      arcGroups.get(key).push({ x: motes[o], y: motes[o + 1], ord: motes[o + 7] || 0 });
+    }
+  }
+  for (const group of arcGroups.values()) {
+    group.sort((a, b) => a.ord - b.ord);
+    for (let i = 1; i < group.length; i++) {
+      const a = group[i - 1], b = group[i];
+      for (let q = 1; q <= 2; q++) {
+        const k = q / 3;
+        const px = a.x + (b.x - a.x) * k + Math.sin(t * 1.6 + i + q) * 3;
+        const py = a.y + (b.y - a.y) * k + Math.cos(t * 1.4 + i + q) * 3;
+        pushSprite(px, py, 1.0, 0.78, 0.42, 0.20, 7.5, 0, 0, 1, t);
+      }
+    }
+  }
+
   // rings
   for (const ring of VFX.rings) {
     const q = clamp(ring.age / ring.dur, 0, 1);
@@ -3185,6 +3252,8 @@ function installDebugApi() {
     get blessings() { return [...S.blessings]; },
     get pendingBlessings() { return S.pendingBlessings.map((b) => ({ id: b.id, name: b.name, index: b.index })); },
     get selectedBlessing() { return S.selectedBlessing; },
+    get riseReady() { return (S.stats[32] || 0) > 0.5; },
+    get bloomAura() { return S.stats[35] || 0; },
     get quality() { return S.quality; },
     get gamepadSeen() { return S.gamepadSeen; },
     get wisp() { return { x: simWispX(), y: simWispY() }; },
@@ -3194,7 +3263,7 @@ function installDebugApi() {
       if (S.sim) {
         const m = S.sim.motes;
         for (let i = 0; i < MAX_MOTES; i++) {
-          if (m[i * 8 + 2] > 0.5) out.push({ x: m[i * 8], y: m[i * 8 + 1], age: m[i * 8 + 4], size: m[i * 8 + 5], comet: m[i * 8 + 5] > 1.5, vx: m[i * 8 + 6], vy: m[i * 8 + 7] });
+          if (m[i * 8 + 2] > 0.5) { const sz = m[i * 8 + 5]; const vx = m[i * 8 + 6]; out.push({ x: m[i * 8], y: m[i * 8 + 1], age: m[i * 8 + 4], size: sz, comet: sz > 1.5, arc: sz > 1.5 ? 0 : Math.round(vx || 0), vx, vy: m[i * 8 + 7] }); }
         }
       }
       return out;

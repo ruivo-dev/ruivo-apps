@@ -70,6 +70,9 @@ const FX_BANK: f32 = 16.0
 const FX_SECOND_WIND: f32 = 17.0
 const FX_RAIDER_STEAL: f32 = 18.0
 const FX_RAIDER_DROP: f32 = 19.0
+const FX_BLOOM: f32 = 20.0
+const FX_RISE_READY: f32 = 21.0
+const FX_ARC: f32 = 22.0
 
 const BLESSING_COUNT: u32 = 8
 const BLESSING_RIBBON: u32 = 0
@@ -192,6 +195,14 @@ pub struct State {
     steer_heat: f32
     aim_prev_x: f32
     aim_prev_y: f32
+    fold_time: f32
+    bloom_cool: f32
+    bloom_aura: f32
+    rise_ready: u32
+    arc_total: [u32; 16]
+    arc_got: [u32; 16]
+    arc_life: [f32; 16]
+    arc_next: u32
 }
 
 fn blank_bird() -> Bird {
@@ -269,6 +280,14 @@ pub fn blank_state() -> State {
         steer_heat: 0.0
         aim_prev_x: 800.0
         aim_prev_y: 450.0
+        fold_time: 0.0
+        bloom_cool: 0.0
+        bloom_aura: 0.0
+        rise_ready: 0
+        arc_total: [0u32; 16]
+        arc_got: [0u32; 16]
+        arc_life: [0.0; 16]
+        arc_next: 1
     }
 }
 
@@ -514,8 +533,20 @@ fn setup_leg(mut s: State, leg: u32, fresh: bool, mut fx: [f32]) {
     s.breath = 1.0
     s.fold = 0.0
     s.steer_heat = 0.0
+    s.fold_time = 0.0
+    s.bloom_cool = 0.0
+    s.bloom_aura = 0.0
+    s.rise_ready = 0u32
     s.shape_timer = 0.0
     s.shape_cool = 0.0
+    let ai: u64 = 0
+    while ai < 16u64 {
+        s.arc_total[ai] = 0u32
+        s.arc_got[ai] = 0u32
+        s.arc_life[ai] = 0.0
+        ai += 1
+    }
+    s.arc_next = 1u32
     s.boss_hits = 0
     s.boss_defeated = 0
     s.defeat_cause = 0u32
@@ -601,6 +632,10 @@ fn world_init(mut s: State, seed: u32, w: f32, h: f32) {
     s.breath = 1.0
     s.fold = 0.0
     s.steer_heat = 0.0
+    s.fold_time = 0.0
+    s.bloom_cool = 0.0
+    s.bloom_aura = 0.0
+    s.rise_ready = 0u32
     s.wind_strength = 0.0
     s.shape_timer = 0.0
     s.shape_cool = 0.0
@@ -874,7 +909,24 @@ fn trigger_flare(mut s: State, mut fx: [f32]) {
                 emit(mut fx, FX_STUN, hw.x, hw.y, d)
                 if perfect {
                     s.perfects += 1u32
-                    s.score += 150u32
+                    s.score += 250u32
+                    if s.flare_cooldown > 1.5 {
+                        s.flare_cooldown -= 1.5
+                    } else {
+                        s.flare_cooldown = 0.0
+                    }
+                    if s.combo_timer > 0.0 || s.combo > 1u32 {
+                        let cap_t = if s.rise_ready == 1u32 { 8.0 } else { COMBO_WINDOW + 0.8 }
+                        s.combo_timer = clampf(s.combo_timer + 0.8, 0.8, cap_t)
+                        if s.rise_ready == 0u32 && s.combo < COMBO_MAX {
+                            s.combo += 1u32
+                            if s.combo >= COMBO_MAX && s.shape_timer <= SHAPE_GUARD && s.roost_open == 0u32 {
+                                s.rise_ready = 1u32
+                                s.combo_timer = clampf(s.combo_timer, COMBO_WINDOW, 8.0)
+                                emit(mut fx, FX_RISE_READY, s.wisp_x, s.wisp_y, 0.0)
+                            }
+                        }
+                    }
                     emit(mut fx, FX_PERFECT, hw.x, hw.y, 1.0)
                 }
                 if is_boss && s.boss_defeated == 0u32 {
@@ -1279,6 +1331,121 @@ fn active_comet_count(s: State) -> u32 {
     n
 }
 
+fn active_arc_count(s: State) -> u32 {
+    let n: u32 = 0u32
+    let g: u64 = 1u64
+    while g < 16u64 {
+        if s.arc_life[g] > 0.0 { n += 1u32 }
+        g += 1u64
+    }
+    n
+}
+
+/// Spawns a curved constellation of 4 embers that share a group id (non-comet vx = id, vy = order).
+fn spawn_arc(mut s: State) -> bool {
+    let ws = s.h / 900.0
+    // Find a free group id.
+    let gid: u32 = 0u32
+    let gt: u32 = 0u32
+    while gt < 15u32 && gid == 0u32 {
+        let cand = 1u32 + ((s.arc_next + gt - 1u32) % 15u32)
+        if s.arc_life[cand.to_u64()] <= 0.0 { gid = cand }
+        gt += 1u32
+    }
+    if gid == 0u32 { return false }
+    // Find four free mote slots.
+    let free_slots: u32 = 0u32
+    let fm: u64 = 0u64
+    while fm < MAX_MOTES {
+        if s.motes[fm].active < 0.5 { free_slots += 1u32 }
+        fm += 1u64
+    }
+    if free_slots < 4u32 { return false }
+
+    let low_x = 86.0 * ws
+    let high_x = s.w - 86.0 * ws
+    let low_y = 122.0 * ws
+    let high_y = s.h - 112.0 * ws
+    let len = rnd_range(mut s, 150.0, 235.0) * ws
+    let curve = rnd_range(mut s, -74.0, 74.0) * ws
+    let mut_cx = 0.0
+    let mut_cy = 0.0
+    let mut_dx = 1.0
+    let mut_dy = 0.0
+    let tries: u32 = 0u32
+    let ok: u32 = 0u32
+    while tries < 16u32 && ok == 0u32 {
+        let ang = rnd(mut s) * std.f32.TAU
+        let dist = rnd_range(mut s, 210.0, 390.0) * ws
+        let cx = clampf(s.wisp_x + ang.cos() * dist, 130.0 * ws, s.w - 130.0 * ws)
+        let cy = clampf(s.wisp_y + ang.sin() * dist * 0.8, 160.0 * ws, s.h - 150.0 * ws)
+        let tang = rnd(mut s) * std.f32.TAU
+        let dx = tang.cos()
+        let dy = tang.sin()
+        let nx = -dy
+        let ny = dx
+        let good: u32 = 1u32
+        let ti: u32 = 0u32
+        while ti < 4u32 {
+            let t = 0.08 + ti.to_f32() * 0.28
+            let along = (t - 0.5) * len
+            let bend = curve * 4.0 * t * (1.0 - t)
+            let px = cx + dx * along + nx * bend
+            let py = cy + dy * along + ny * bend
+            if px < low_x || px > high_x || py < low_y || py > high_y { good = 0u32 }
+            ti += 1u32
+        }
+        if good == 1u32 {
+            mut_cx = cx
+            mut_cy = cy
+            mut_dx = dx
+            mut_dy = dy
+            ok = 1u32
+        }
+        tries += 1u32
+    }
+    if ok == 0u32 { return false }
+    let nx = -mut_dy
+    let ny = mut_dx
+    s.arc_life[gid.to_u64()] = 11.0
+    s.arc_total[gid.to_u64()] = 4u32
+    s.arc_got[gid.to_u64()] = 0u32
+    s.arc_next = 1u32 + (gid % 15u32)
+    let ti: u32 = 0u32
+    while ti < 4u32 {
+        let t = 0.08 + ti.to_f32() * 0.28
+        let along = (t - 0.5) * len
+        let bend = curve * 4.0 * t * (1.0 - t)
+        let px = mut_cx + mut_dx * along + nx * bend
+        let py = mut_cy + mut_dy * along + ny * bend
+        let sm: u64 = 0u64
+        let mut_slot = 0u64
+        let found = false
+        while sm < MAX_MOTES && !found {
+            if s.motes[sm].active < 0.5 {
+                mut_slot = sm
+                found = true
+            }
+            sm += 1u64
+        }
+        if found {
+            s.motes[mut_slot] = Mote {
+                x: px
+                y: py
+                active: 1.0
+                phase: rnd(mut s) * std.f32.TAU
+                age: 0.0
+                size: 1.0
+                vx: gid.to_f32()
+                vy: (ti + 1u32).to_f32()
+            }
+            s.embers_spawned += 1u32
+        }
+        ti += 1u32
+    }
+    true
+}
+
 fn spawn_mote(mut s: State) {
     let ws = s.h / 900.0
     let slot: i64 = -1
@@ -1355,6 +1522,20 @@ fn spawn_mote(mut s: State) {
     s.embers_spawned += 1u32
 }
 
+fn trigger_shape(mut s: State, mut fx: [f32]) -> bool {
+    if s.roost_open != 0u32 || s.shape_timer > SHAPE_GUARD || s.shape_cool > 0.0 {
+        return false
+    }
+    s.rise_ready = 0u32
+    s.shape_timer = if has_blessing(s, BLESSING_TIDE) { SHAPE_TIME + 2.5 } else { SHAPE_TIME }
+    s.shape_cool = if has_blessing(s, BLESSING_TIDE) { SHAPE_COOLDOWN - 2.0 } else { SHAPE_COOLDOWN }
+    s.shape_kind = if s.shape_kind == 1u32 { 2u32 } else { 1u32 }
+    s.combo = COMBO_MAX
+    s.combo_timer = COMBO_WINDOW
+    emit(mut fx, FX_SHAPE, s.wisp_x, s.wisp_y, s.shape_kind.to_f32())
+    true
+}
+
 fn collect_mote(mut s: State, idx: u64, mut fx: [f32]) {
     let mo = s.motes[idx]
     mo.active = 0.0
@@ -1363,6 +1544,7 @@ fn collect_mote(mut s: State, idx: u64, mut fx: [f32]) {
     let mx = mo.x
     let my = mo.y
     let comet = mo.size > 1.5
+    let arc_id: u32 = if !comet && mo.vx > 0.5 && mo.vx < 16.0 { mo.vx.to_i32().to_u32() } else { 0u32 }
     if s.phase == PHASE_ATTRACT {
         if s.count < ATTRACT_CAP {
             add_birds(mut s, if comet { 26u32 } else { 12u32 }, mx, my, 26.0)
@@ -1373,6 +1555,7 @@ fn collect_mote(mut s: State, idx: u64, mut fx: [f32]) {
     if s.phase != PHASE_PLAYING {
         return
     }
+    let prev_timer = s.combo_timer
     if s.combo_timer > 0.0 {
         if s.combo < COMBO_MAX {
             s.combo += 1u32
@@ -1404,46 +1587,65 @@ fn collect_mote(mut s: State, idx: u64, mut fx: [f32]) {
     if s.count > s.peak {
         s.peak = s.count
     }
+    if arc_id >= 1u32 && arc_id < 16u32 {
+        s.arc_got[arc_id.to_u64()] += 1u32
+        if s.arc_total[arc_id.to_u64()] > 0u32 && s.arc_got[arc_id.to_u64()] >= s.arc_total[arc_id.to_u64()] {
+            s.arc_life[arc_id.to_u64()] = 0.0
+            s.arc_total[arc_id.to_u64()] = 0u32
+            s.arc_got[arc_id.to_u64()] = 0u32
+            s.score += 150u32
+            if s.combo_timer > 0.0 {
+                s.combo_timer = clampf(s.combo_timer + 1.0, 0.0, 8.0)
+            }
+            emit(mut fx, FX_ARC, s.wisp_x, s.wisp_y, 150.0)
+        }
+    }
     let refill: f32 = 0.55
     if s.run_mode == MODE_ENDLESS && s.leg > 3u32 {
         let cyc = cycle_of(s)
         let slow = if cyc < 6u32 { cyc } else { 6u32 }
         refill = 1.39 + slow.to_f32() * 0.35
     }
-    if s.mote_timer > refill {
+    if s.mote_timer > refill && s.phase == PHASE_ATTRACT {
         s.mote_timer = refill
     }
     emit(mut fx, if comet { FX_COMET } else { FX_EMBER }, mx, my, s.combo.to_f32())
 
-    // Maxing the chain at x8 summons a murmuration set piece: the flock shapes itself into a
-    // giant bird (or tide) and the hunters lose their nerve for a few seconds.
-    if s.combo >= COMBO_MAX && s.shape_cool <= 0.0 && s.roost_open == 0u32 {
-        s.shape_timer = if has_blessing(s, BLESSING_TIDE) { SHAPE_TIME + 2.5 } else { SHAPE_TIME }
-        s.shape_cool = if has_blessing(s, BLESSING_TIDE) { SHAPE_COOLDOWN - 2.0 } else { SHAPE_COOLDOWN }
-        s.shape_kind = if s.shape_kind == 1u32 { 2u32 } else { 1u32 }
-        emit(mut fx, FX_SHAPE, s.wisp_x, s.wisp_y, s.shape_kind.to_f32())
+    // Maxing the chain at x8 lights Rise: hold it to keep farming x8 (each ember adds +1s up
+    // to 8s) or press Flare to spend it on a murmuration. If the timer lapses, it fires itself.
+    if s.combo >= COMBO_MAX && s.shape_timer <= SHAPE_GUARD && s.roost_open == 0u32 {
+        if s.rise_ready == 0u32 {
+            s.rise_ready = 1u32
+            s.combo_timer = COMBO_WINDOW
+            emit(mut fx, FX_RISE_READY, s.wisp_x, s.wisp_y, 0.0)
+        } else {
+            s.combo_timer = clampf(prev_timer + 1.0, COMBO_WINDOW, 8.0)
+        }
     }
 }
 
 fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
+    let ws = s.h / 900.0
     let can_spawn = s.phase == PHASE_ATTRACT || (s.phase == PHASE_PLAYING && s.roost_open == 0u32)
     if can_spawn {
         s.mote_timer -= dt
         if s.mote_timer <= 0.0 {
             let leg = if s.leg < 4u32 { s.leg } else { 4u32 }
-            let cap: u32 = if s.phase == PHASE_ATTRACT { 10u32 } else { 6u32 + leg }
+            let cap: u32 = if s.phase == PHASE_ATTRACT { 10u32 } else { 9u32 + leg * 2u32 }
             if active_mote_count(s) < cap {
-                spawn_mote(mut s)
-                let interval: f32 = if s.phase == PHASE_ATTRACT { 1.35 } else { 2.15 - leg.to_f32() * 0.19 }
-                if s.phase == PHASE_PLAYING && s.run_mode == MODE_ENDLESS && s.leg > 3u32 {
+                let free_now = MAX_MOTES.to_u32() - active_mote_count(s)
+                let spawned_arc = s.phase == PHASE_PLAYING && free_now >= 4u32 && active_arc_count(s) < 3u32 && spawn_arc(mut s)
+                if !spawned_arc {
+                    spawn_mote(mut s)
+                }
+                let base_interval: f32 = if s.phase == PHASE_ATTRACT { 1.35 } else { 2.15 - leg.to_f32() * 0.19 }
+                let interval: f32 = if spawned_arc { base_interval * 1.65 } else { base_interval }
+                let interval = if s.phase == PHASE_PLAYING && s.run_mode == MODE_ENDLESS && s.leg > 3u32 {
                     let cyc = cycle_of(s)
                     let slow = if cyc < 6u32 { cyc } else { 6u32 }
-                    interval += slow.to_f32() * 0.35
-                }
-                if s.phase == PHASE_PLAYING && is_daily_mod(s, DAILY_EMBER) {
-                    interval *= 0.78
-                }
-                s.mote_timer = interval
+                    interval + slow.to_f32() * 0.35
+                } else { interval }
+                s.mote_timer = if s.phase == PHASE_PLAYING && is_daily_mod(s, DAILY_EMBER) { interval * 0.78 } else { interval }
             } else {
                 s.mote_timer = 0.4
             }
@@ -1452,6 +1654,28 @@ fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
 
     if s.roost_open == 1u32 {
         return
+    }
+    let ag: u64 = 1u64
+    while ag < 16u64 {
+        if s.arc_life[ag] > 0.0 {
+            s.arc_life[ag] -= dt
+            if s.arc_life[ag] <= 0.0 {
+                s.arc_life[ag] = 0.0
+                s.arc_total[ag] = 0u32
+                s.arc_got[ag] = 0u32
+                let dm: u64 = 0u64
+                while dm < MAX_MOTES {
+                    let dmm = s.motes[dm]
+                    if dmm.active > 0.5 && dmm.size <= 1.5 && dmm.vx.to_i32().to_u32() == ag.to_u32() {
+                        dmm.active = 0.0
+                        dmm.age = 0.0
+                        s.motes[dm] = dmm
+                    }
+                    dm += 1u64
+                }
+            }
+        }
+        ag += 1u64
     }
     let t = s.time
     let lane1 = wind_lane_y(s.h, t, 1u32)
@@ -1476,15 +1700,36 @@ fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
                     mo.age = 0.0
                 }
             }
-            if mo.active > 0.5 && !comet && has_blessing(s, BLESSING_LURE) && s.phase == PHASE_PLAYING {
-                // Ember Lure: embers drift gently toward the guiding star.
-                let ws = s.h / 900.0
+            if mo.active > 0.5 && s.phase == PHASE_PLAYING {
+                // Bloom pulls loose light toward the star; a murmuration shape has a steadier aura.
+                let bloom_on = s.bloom_aura > 0.0
+                let shaped_on = s.shape_timer > SHAPE_GUARD
+                let lure_r: f32 = if bloom_on {
+                    260.0 * ws * (if has_blessing(s, BLESSING_LURE) { 1.35 } else { 1.0 })
+                } else if shaped_on {
+                    210.0 * ws
+                } else {
+                    0.0
+                }
                 let ldx = s.wisp_x - mo.x
                 let ldy = s.wisp_y - mo.y
                 let ld = (ldx * ldx + ldy * ldy).sqrt() + 0.001
-                if ld > 30.0 * ws && ld < 520.0 * ws {
-                    mo.x += ldx / ld * 58.0 * ws * dt
-                    mo.y += ldy / ld * 58.0 * ws * dt
+                if lure_r > 0.0 && ld < lure_r && ld > 1.0 {
+                    let pull_sp = if bloom_on { 175.0 } else { 125.0 } * ws
+                    let step = pull_sp * dt
+                    let stop_at = 8.0 * ws
+                    if step > ld - stop_at { step = if ld > stop_at { ld - stop_at } else { 0.0 } }
+                    if step > 0.0 {
+                        mo.x += ldx / ld * step
+                        mo.y += ldy / ld * step
+                    }
+                }
+                if !comet && has_blessing(s, BLESSING_LURE) && !bloom_on {
+                    // Ember Lure: embers drift gently toward the guiding star.
+                    if ld > 30.0 * ws && ld < 520.0 * ws {
+                        mo.x += ldx / ld * 58.0 * ws * dt
+                        mo.y += ldy / ld * 58.0 * ws * dt
+                    }
                 }
             }
             s.motes[m] = mo
@@ -1492,8 +1737,10 @@ fn step_motes(mut s: State, dt: f32, mut fx: [f32]) {
                 // Only the guiding star gathers light: a resting flock cannot play the game for you.
                 let wdx = s.wisp_x - mo.x
                 let wdy = s.wisp_y - mo.y
-                let ws = s.h / 900.0
-                let wr = (if comet { 44.0 } else { 36.0 }) * ws
+                let pick_mul: f32 = 1.0
+                if s.bloom_aura > 0.0 { pick_mul *= 1.6 }
+                if s.shape_timer > SHAPE_GUARD { pick_mul *= 1.5 }
+                let wr = (if comet { 44.0 } else { 36.0 }) * ws * pick_mul
                 if wdx * wdx + wdy * wdy < wr * wr {
                     collect_mote(mut s, m, mut fx)
                 }
@@ -1980,6 +2227,13 @@ fn open_roost(mut s: State, mut fx: [f32]) {
     s.shape_timer = 0.0
     s.mote_timer = 99.0
     clear_motes(mut s)
+    let ag: u64 = 0u64
+    while ag < 16u64 {
+        s.arc_life[ag] = 0.0
+        s.arc_total[ag] = 0u32
+        s.arc_got[ag] = 0u32
+        ag += 1u64
+    }
     emit(mut fx, FX_ROOST_OPEN, s.roost_x, s.roost_y, 0.0)
 }
 
@@ -1988,11 +2242,26 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
     update_wisp(mut s, dt, aim_x, aim_y, aim_active)
 
     if s.phase == PHASE_PLAYING {
-        if s.combo_timer > 0.0 {
-            s.combo_timer -= dt
+        if s.bloom_cool > 0.0 {
+            s.bloom_cool -= dt
+            if s.bloom_cool < 0.0 { s.bloom_cool = 0.0 }
+        }
+        if s.bloom_aura > 0.0 {
+            s.bloom_aura -= dt
+            if s.bloom_aura < 0.0 { s.bloom_aura = 0.0 }
+        }
+        if s.combo_timer > 0.0 && s.shape_timer <= SHAPE_GUARD {
+            let decay = if s.fold > 0.35 { dt * 0.82 } else { dt }
+            s.combo_timer -= decay
             if s.combo_timer <= 0.0 {
-                s.combo_timer = 0.0
-                s.combo = 1u32
+                if s.rise_ready == 1u32 {
+                    if !trigger_shape(mut s, mut fx) {
+                        s.combo_timer = 0.15
+                    }
+                } else {
+                    s.combo_timer = 0.0
+                    s.combo = 1u32
+                }
             }
         }
         if s.flare_cooldown > 0.0 {
@@ -2006,7 +2275,14 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
             let drain_time = if has_blessing(s, BLESSING_RIBBON) { 4.5 / 0.65 } else { 4.5 }
             s.breath = clampf(s.breath - dt / drain_time, 0.0, 1.0)
             s.fold += (1.0 - s.fold) * clampf(dt * 7.0, 0.0, 1.0)
+            s.fold_time += dt
         } else {
+            if s.fold_time >= 0.75 && s.breath >= 0.15 && s.bloom_cool <= 0.0 && s.phase == PHASE_PLAYING {
+                s.bloom_aura = 1.2
+                s.bloom_cool = 1.5
+                emit(mut fx, FX_BLOOM, s.wisp_x, s.wisp_y, 0.0)
+            }
+            s.fold_time = 0.0
             let regen_base = if s.breath < 0.15 { 5.2 } else { 6.8 }
             let regen = if has_blessing(s, BLESSING_RIBBON) { regen_base / 1.2 } else { regen_base }
             s.breath = clampf(s.breath + dt / regen, 0.0, 1.0)
@@ -2018,7 +2294,11 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
         }
         if s.shape_timer > 0.0 {
             s.shape_timer -= dt
-            if s.shape_timer < 0.0 { s.shape_timer = 0.0 }
+            if s.shape_timer <= 0.0 {
+                s.shape_timer = 0.0
+                s.combo = 1u32
+                s.combo_timer = 0.0
+            }
         }
         // Leg III / Daily leg III: the roost opens for the final stretch of the flight.
         if has_roost(s) && s.roost_open == 0u32 && s.leg_time >= s.leg_duration - ROOST_WINDOW {
@@ -2027,9 +2307,15 @@ priv fn substep(mut s: State, dt: f32, aim_x: f32, aim_y: f32, aim_active: bool,
     } else {
         s.fold += (0.0 - s.fold) * clampf(dt * 5.0, 0.0, 1.0)
         s.breath = clampf(s.breath + dt / 5.0, 0.0, 1.0)
+        s.fold_time = 0.0
     }
-    if flare && s.phase == PHASE_PLAYING && s.flare_cooldown <= 0.0 {
-        trigger_flare(mut s, mut fx)
+    if flare && s.phase == PHASE_PLAYING {
+        if s.rise_ready == 1u32 && s.roost_open == 0u32 && s.shape_timer <= SHAPE_GUARD && s.shape_cool <= 0.0 {
+            let _ = trigger_shape(mut s, mut fx)
+        }
+        if s.flare_cooldown <= 0.0 {
+            trigger_flare(mut s, mut fx)
+        }
     }
 
     build_grid(mut s)
@@ -2100,7 +2386,7 @@ fn world_step(mut s: State, dt: f32, aim_x: f32, aim_y: f32, flags: u32, mut fx:
 
 /// Pack HUD, weather and overlay numbers into 32 floats so JS never reads scalar offsets.
 fn pack_stats(s: State, mut out: [f32]) {
-    if out.len() < 32 {
+    if out.len() < 36 {
         return
     }
     out[0] = s.phase.to_f32()
@@ -2142,6 +2428,10 @@ fn pack_stats(s: State, mut out: [f32]) {
     out[29] = if s.shape_timer > 0.45 { s.shape_kind.to_f32() } else { 0.0 }
     out[30] = s.embers_spawned.to_f32()
     out[31] = s.defeat_cause.to_f32()
+    out[32] = s.rise_ready.to_f32()
+    out[33] = clampf(s.bloom_cool / 1.5, 0.0, 1.0)
+    out[34] = s.fold_time
+    out[35] = s.bloom_aura
 }
 
 // ── Public ABI wrappers ───────────────────────────────────────────────────────────────────────
@@ -2242,7 +2532,7 @@ pub fn root(flag: u32) -> u32 {
     if flag == 0x5645_5350u32 {
         let world = blank_state()
         let fx: [f32; 64] = [0.0; 64]
-        let stats: [f32; 32] = [0.0; 32]
+        let stats: [f32; 36] = [0.0; 36]
         let _ = state_bytes()
         let _ = hawk_offset()
         let _ = mote_offset()

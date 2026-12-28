@@ -594,7 +594,9 @@ section("Desktop 1440×900 — campaign, sharing, modes");
       active: document.activeElement && document.activeElement.id, alert: document.getElementById("hawk-alert").classList.contains("show"),
       cols: getComputedStyle(document.getElementById("defeat-stats")).gridTemplateColumns.split(" ").length,
     }));
-    check("desktop: nightfall panel explains the loss and keeps the best", !defeat.hidden && defeat.title === "The sky went quiet." && /^Nightfall/i.test(defeat.eyebrow) && /200/.test(defeat.note) && defeat.rows === 3 && defeat.cols === 3 && defeat.best === victory.score && defeat.active === "btn-retry" && !defeat.alert, `${defeat.eyebrow} · score ${defeat.score}, best ${defeat.best}`);
+    const collapseOk = defeat.title === "The sky went quiet." && /200/.test(defeat.note) && defeat.best === victory.score;
+    const roostFailOk = defeat.title === "The branches stayed too empty." && /45%/.test(defeat.note) && /%$/.test(defeat.best);
+    check("desktop: nightfall panel explains the loss and keeps the best", !defeat.hidden && (collapseOk || roostFailOk) && /^Nightfall/i.test(defeat.eyebrow) && defeat.rows === 3 && defeat.cols === 3 && defeat.active === "btn-retry" && !defeat.alert, `${defeat.eyebrow} · ${defeat.title} · score ${defeat.score}, best ${defeat.best}`);
     check("desktop: defeat panel fits comfortably", (await overlayFits(page, "#defeat-screen")).primaryFullyVisible);
     await page.click("#btn-share-defeat");
     await page.waitForTimeout(400);
@@ -1101,6 +1103,52 @@ section("Adaptive quality — steady 30 Hz rAF pacing");
 }
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════
+// 6d2. Core rework — Rise, Bloom and ember constellations
+// ══════════════════════════════════════════════════════════════════════════════════════════════
+
+section("Core rework — Rise, Bloom and constellations");
+{
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const logs = attachLogs(page);
+  await waitForTitle(page, baseURL + "?seed=2468&quality=high");
+  const core = await page.evaluate(`(() => {
+    vesper.start("campaign");
+    const w = vesper.world.w, h = vesper.world.h;
+    vesper.aimTo(w * 0.5, h * 0.5, true);
+    vesper.advance(1.25, null);
+    const motes = vesper.motes;
+    const groups = {};
+    for (const m of motes) if (m.arc > 0) groups[m.arc] = (groups[m.arc] || 0) + 1;
+    const arcIds = Object.keys(groups);
+    const arcOk = arcIds.length >= 1 && arcIds.some((id) => groups[id] === 4);
+    vesper.advance(0.9, null, { fold: true });
+    const held = {
+      foldTime: vesper.stats[34], breath: vesper.stats[24],
+      label: document.getElementById("fold-label").textContent,
+      ready: document.getElementById("fold-btn").classList.contains("bloom-ready"),
+    };
+    vesper.advance(0.05, null);
+    const bloom = { aura: vesper.stats[35], cool: vesper.stats[33] };
+    vesper.start("campaign");
+    const fn = eval(${JSON.stringify(PILOT_SRC)});
+    let sawRise = false, riseState = null;
+    const wrapped = (ctx) => {
+      const a = fn(ctx);
+      if (ctx.stats[32] > 0.5 && !sawRise) { sawRise = true; riseState = { combo: ctx.stats[6], shape: ctx.stats[29] }; }
+      return a;
+    };
+    const rr = vesper.advance(32, wrapped);
+    return { arcOk, groups, held, bloom, rise: { sawRise, riseState, mode: rr.mode, combo: rr.stats[6], shape: rr.stats[29] } };
+  })()`);
+  check("constellations: embers spawn as linked four-ember arcs", core.arcOk, JSON.stringify(core.groups));
+  check("bloom: holding Fold arms Release and releasing fires a Bloom aura", core.held.foldTime >= 0.75 && core.held.ready && core.held.label === "Release" && core.bloom.aura > 0.8 && core.bloom.cool > 0.8, JSON.stringify({ held: core.held, bloom: core.bloom }));
+  check("rise: reaching x8 lights Rise instead of auto-shaping", core.rise.sawRise && core.rise.riseState && core.rise.riseState.combo === 8 && core.rise.riseState.shape === 0, JSON.stringify(core.rise));
+  assertNoErrors(logs, "core rework");
+  await context.close();
+}
+
+// ══════════════════════════════════════════════════════════════════════════════════════════════
 // 6e. 720p desktop title still shows the three-step how-to
 // ══════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -1222,7 +1270,7 @@ section("Cloudherd / Tide unlock parity — desktop and portrait");
       }
       return { mode: r.mode, peak: r.stats[5] | 0, medals: ((vesper.lastSummary && vesper.lastSummary.medals) || []).map((m) => m.id), unlocked: vesper.unlocked };
     })()`);
-    check(`cloudherd parity: ${c.label} pilot earns Cloudherd and Tide`, out.mode === "victory" && out.peak >= 4000 && out.medals.includes("cloud") && out.unlocked.includes("tide"), JSON.stringify(out));
+    check(`cloudherd parity: ${c.label} pilot earns Cloudherd and Tide`, out.mode === "victory" && out.peak >= 3200 && out.medals.includes("cloud") && out.unlocked.includes("tide"), JSON.stringify(out));
     assertNoErrors(logs, `cloudherd ${c.label}`);
     await context.close();
   }

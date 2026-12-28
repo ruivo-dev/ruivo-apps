@@ -331,6 +331,22 @@ export function createAudio() {
       if (combo >= 5) tone(base * 1.5, now + 0.04, 0.8, 0.026, 'sine', pan * 0.5, 0.5);
     },
 
+    bloom() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      noiseBurst(0.55, 0.16, 'bandpass', 260, 2400, 0.7);
+      tone(523.25, t + 0.02, 0.7, 0.055, 'sine', -0.2, 0.6);
+      tone(783.99, t + 0.08, 0.8, 0.04, 'sine', 0.2, 0.6);
+    },
+
+    rise() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      tone(392.0, t, 0.55, 0.065, 'triangle', -0.15, 0.5);
+      tone(587.33, t + 0.08, 0.85, 0.055, 'sine', 0.15, 0.6);
+      tone(783.99, t + 0.16, 0.75, 0.03, 'sine', 0, 0.5);
+    },
+
     flare() {
       if (!ctx) return;
       const now = ctx.currentTime;
