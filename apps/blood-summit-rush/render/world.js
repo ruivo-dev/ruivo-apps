@@ -18,6 +18,16 @@
 import * as THREE from "../vendor/three.module.js";
 import { makeRockTexture, makeSnowTexture, normalFromTexture, photoTextureSource, rockPhoto } from "./textures.js";
 import { TERRAIN_CFG, TERRAIN_DEFAULTS } from "./maps.js";
+import {
+  makeRotorBladeGeometry, makeRotorHubGeometry, makeRotorShroudGeometry, makeFanDiscMaterial,
+  makeAirshipGeometry, makeAirshipLightsGeometry,
+  makeGondolaCabinGeometry, makeGondolaLightsGeometry, makePylonGeometry,
+  makeAvalancheFenceGeometry, makeCairnGeometry,
+  makeVehicleGeometry, makeVehicleLightsGeometry, makeBargeGeometry, makeBargeLightsGeometry, makeWakeTexture,
+  makeHoloMaterial, makeHoloBeamMaterial,
+  makeSnowDevilGeometry, makeSnowDevilMaterial, makeShardGeometry, makeSeracGeometry, makeIceArchGeometry,
+  makeRibcageGeometry, makeSpindriftMaterial,
+} from "./world-fx.js";
 
 export const COURSE = {
   startZ: 60,
@@ -137,6 +147,11 @@ const _v2 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion();
 const _e1 = new THREE.Euler();
 const _m1 = new THREE.Matrix4();
+const _m2 = new THREE.Matrix4();
+const _q2 = new THREE.Quaternion();
+const _v3 = new THREE.Vector3();
+// Local beacon anchors on the airship (nose, top, tail, gondola) — reused.
+const _AIRSHIP_LIGHTS = [[15.8, 0.6, 0], [4, 4.9, 0], [-16.2, 1.4, 0], [3.4, -6.4, 0]];
 const _one = new THREE.Vector3(1, 1, 1);
 const _ringRel = new THREE.Vector3();
 const _rotorZ = new THREE.Vector3(0, 0, 1);
@@ -893,26 +908,6 @@ function makeObstacleIceGeometry(palette = {}) {
   return out;
 }
 
-// Tapered, swept rotor blade: x 0..1 (hub to tip), widest around the first
-// third, thin trailing thickness, slight forward sweep so it reads as a
-// spinning paddle instead of a flat plank.
-function makeRotorBladeGeometry() {
-  const geo = new THREE.BoxGeometry(1, 1, 1, 8, 1, 1);
-  geo.translate(0.5, 0, 0);
-  const pos = geo.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const x = THREE.MathUtils.clamp(v.x, 0, 1);
-    const profile = (0.42 + 1.32 * Math.sin(Math.min(1, x * 3.1) * Math.PI * 0.5)) * (1 - 0.62 * Math.pow(x, 2.6));
-    v.y *= profile;
-    v.z = v.z * (1 - 0.35 * x) + x * x * 0.34;
-    pos.setXYZ(i, v.x, v.y, v.z);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
 // Glass curtain wall material drawn in metres (3.8 m floors, 2.3 m bays) for
 // both Blood city towers and decorative Glassfall skyline blocks.
 function makeCurtainWallMaterial() {
@@ -1202,6 +1197,21 @@ export class World {
     this._beaconMats = [];
     this._obsParts = { pillars: [], rotors: [], spires: [], towers: [] };
     this._obsCache = null;
+    // Environment v4 living-map systems (all instanced/merged).
+    this.cityTowerSpots = [];
+    this.airships = null;
+    this.gondolas = null;
+    this.traffic = null;
+    this.barges = null;
+    this.holo = null;
+    this.skybridges = null;
+    this.snowDevils = null;
+    this.iceDrift = null;
+    this.seracs = null;
+    this.iceArches = null;
+    this.ribcage = null;
+    this.spindrift = null;
+    this._wakeTex = null;
 
     // Animation state.
     this.time = 0;
@@ -1265,6 +1275,16 @@ export class World {
     this.#buildClouds();
     this.#buildPlumes();
     this.#buildDebris();
+    this.#buildAirships();
+    if (this.theme === "city") {
+      this.#buildCityLife();
+    } else if (this.theme === "glacier") {
+      this.#buildGlacierLife();
+      this.#buildSpindrift("glacier");
+    } else {
+      this.#buildAlpineLife();
+      this.#buildSpindrift("alpine");
+    }
     this.#buildContactShadows();
 
     // Prime animated systems once so nothing flashes at the origin.
@@ -1311,6 +1331,23 @@ export class World {
     this._withdrawMats = [];
     this._withdrawSource = null;
     this._lake = null;
+    this.airships = null;
+    this.gondolas = null;
+    this.traffic = null;
+    this.barges = null;
+    this.holo = null;
+    this.skybridges = null;
+    this.snowDevils = null;
+    this.iceDrift = null;
+    this.seracs = null;
+    this.iceArches = null;
+    this.ribcage = null;
+    this.spindrift = null;
+    this.cityTowerSpots = [];
+    if (this._wakeTex) {
+      this._wakeTex.dispose();
+      this._wakeTex = null;
+    }
   }
   // Textured stone for structures (shares the baked rock texture).
   #stoneMaterial(color = this.palette.rock, { flatShading = true } = {}) {
@@ -1986,11 +2023,16 @@ export class World {
       }
       const topY = h + tall - 24;
       const baseY = Math.min(h, minFoot) - 30;
+      const yaw = rand() * Math.PI * 2;
       p.set(x, baseY, z);
-      q.setFromAxisAngle(UP_AXIS, rand() * Math.PI * 2);
+      q.setFromAxisAngle(UP_AXIS, yaw);
       s.set(w, topY - baseY, d);
       m.compose(p, q, s);
       mesh.setMatrixAt(placed, m);
+      this.cityTowerSpots.push({
+        x, z, baseY, topY, h: topY - baseY, w, d, side, yaw, hero,
+        halfX: 0.5 * (Math.abs(Math.cos(yaw)) * w + Math.abs(Math.sin(yaw)) * d),
+      });
       this.#addContactShadow(x, z, Math.max(w, d) * 0.95, Math.min(h, minFoot));
       placed++;
     }
@@ -2712,29 +2754,54 @@ export class World {
       this._towers = { tower, crown, roof, antenna, beacon, neon, idx: parts.towers };
     }
 
-    // Rotors: 3-blade spinning hazard at x/y in the XY plane (matching the
-    // Blood collision test: angle = phase + run_time * spin, 3 arms).
+    // Rotors: engineered turbine fans — sculpted swept blades with warning
+    // bands, detailed spinner hub, shroud ring + struts, counter-rotating
+    // inner blades, tip beacons and an additive swept-arc danger disc. Blade
+    // angle and drifting center mirror the Blood collision test exactly.
     this._rotors = null;
     if (parts.rotors.length) {
       const n = parts.rotors.length;
-      const armGeo = makeRotorBladeGeometry();
-      const armMat = this.theme === "city"
-        ? new THREE.MeshStandardMaterial({ color: 0x8a96a8, roughness: 0.32, metalness: 0.68 })
-        : this.#stoneMaterial(this.theme === "glacier" ? 0xc9e8f8 : 0xc4b9a6);
-      const hubGeo = new THREE.CylinderGeometry(1, 1, 1, 14);
-      const hubMat = new THREE.MeshStandardMaterial({ color: 0x566070, roughness: 0.34, metalness: 0.68 });
-      const arms = new THREE.InstancedMesh(armGeo, armMat, n * 3);
-      const hubs = new THREE.InstancedMesh(hubGeo, hubMat, n);
+      const fan = this.#fanTheme();
+      const bladeGeo = makeRotorBladeGeometry(fan);
+      const bladeMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: fan.roughness,
+        metalness: fan.metalness,
+        emissive: new THREE.Color(fan.emissive || 0x000000),
+        emissiveIntensity: fan.emissiveIntensity || 0,
+      });
+      const hubMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: Math.min(0.6, fan.roughness + 0.08),
+        metalness: Math.min(0.88, fan.metalness + 0.1),
+        emissive: new THREE.Color(fan.emissive || 0x000000),
+        emissiveIntensity: (fan.emissiveIntensity || 0) * 0.5,
+      });
       const tipMat = new THREE.MeshBasicMaterial({ color: warningColor, toneMapped: false });
+      const coreMat = new THREE.MeshBasicMaterial({ color: fan.accent2, toneMapped: false });
+      const arms = new THREE.InstancedMesh(bladeGeo, bladeMat, n * 3);
+      const inner = new THREE.InstancedMesh(bladeGeo, bladeMat, n * 3);
+      const hubs = new THREE.InstancedMesh(makeRotorHubGeometry(fan), hubMat, n);
+      const shroud = new THREE.InstancedMesh(makeRotorShroudGeometry(fan), hubMat, n);
       const tips = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), tipMat, n * 3);
-      const coreMat = new THREE.MeshBasicMaterial({ color: this.theme === "city" ? 0xff6ad0 : this.theme === "glacier" ? 0x8fe8ff : 0xff9a52, toneMapped: false });
-      const cores = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), coreMat, n);
-      for (const mesh of [arms, hubs, tips, cores]) {
+      const cores = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), coreMat, n);
+      const discGeo = new THREE.CircleGeometry(1.0, 40);
+      const discMat = makeFanDiscMaterial(fan);
+      const disc = new THREE.InstancedMesh(discGeo, discMat, n);
+      disc.renderOrder = 4;
+      arms.name = "rotor-blades";
+      inner.name = "rotor-inner-blades";
+      hubs.name = "rotor-hubs";
+      shroud.name = "rotor-shrouds";
+      tips.name = "rotor-tip-beacons";
+      cores.name = "rotor-cores";
+      disc.name = "rotor-danger-discs";
+      for (const mesh of [arms, inner, hubs, shroud, tips, cores, disc]) {
         mesh.frustumCulled = false;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.root.add(mesh);
       }
-      this._rotors = { arms, hubs, tips, cores, idx: parts.rotors };
+      this._rotors = { arms, inner, hubs, shroud, tips, cores, disc, discMat, idx: parts.rotors };
     }
     // Grounding contact shadows for the static Blood obstacles.
     for (const i of parts.pillars) {
@@ -2757,7 +2824,7 @@ export class World {
   setObstaclesVisible(visible) {
     const set = (o) => {
       if (!o) return;
-      for (const k of ["body", "bands", "beacons", "shards", "tower", "crown", "roof", "antenna", "beacon", "neon", "arms", "hubs", "tips", "cores"]) {
+      for (const k of ["body", "bands", "beacons", "shards", "tower", "crown", "roof", "antenna", "beacon", "neon", "arms", "inner", "hubs", "shroud", "tips", "cores", "disc"]) {
         if (o[k]) o[k].visible = visible;
       }
     };
@@ -2902,43 +2969,88 @@ export class World {
     }
   }
 
+  // Theme kit for the engineered fan turbines.
+  #fanTheme() {
+    if (this.theme === "city") {
+      return { metal: 0x8ea2ba, dark: 0x232c38, accent: 0xff4fae, accent2: 0x9feeff, roughness: 0.28, metalness: 0.74 };
+    }
+    if (this.theme === "glacier") {
+      return { metal: 0x9ed2e8, dark: 0x223f59, accent: 0x5fe0ff, accent2: 0xf2fbff, roughness: 0.2, metalness: 0.34, emissive: 0x1a5878, emissiveIntensity: 0.35 };
+    }
+    return { metal: 0xa89a84, dark: 0x2f2822, accent: 0xff6a22, accent2: 0xffd9a0, roughness: 0.52, metalness: 0.36 };
+  }
+
   #syncRotors(snap, runTime) {
     const rt = this._rotors;
     if (!rt) return;
+    const width = this.header.width || 1;
     for (let k = 0; k < rt.idx.length; k++) {
       const o = 256 + rt.idx[k] * 8;
-      const x = snap[o], y = snap[o + 1], z = snap[o + 2], r = snap[o + 3];
+      const ox = snap[o], oy = snap[o + 1], oz = snap[o + 2], r = snap[o + 3];
       const phase = snap[o + 5], spin = snap[o + 6];
+      // Mirrors the Blood core's live drifting rotor center exactly.
+      const x = ox + Math.sin(runTime * 0.52 + phase * 1.9) * 22 * width;
+      const y = oy + Math.cos(runTime * 0.43 + phase * 1.3) * 13;
+      const z = oz;
       const angle = phase + runTime * spin;
-      const width = Math.max(7.5, r * 0.2);
-      const thick = Math.max(2.8, r * 0.075);
+      const chord = r * 0.27;
+      // Outer 3 sculpted blades + tip beacons.
       for (let a = 0; a < 3; a++) {
         const ang = angle + (a / 3) * Math.PI * 2;
         _q1.setFromAxisAngle(_rotorZ, ang);
         _v1.set(x, y, z);
-        _v2.set(r, width, thick);
+        _v2.set(r, chord, chord);
         _m1.compose(_v1, _q1, _v2);
         rt.arms.setMatrixAt(k * 3 + a, _m1);
-        // Warning tip crystal at the blade end.
-        _v1.set(x + Math.cos(ang) * r, y + Math.sin(ang) * r, z);
+        _v1.set(x + Math.cos(ang) * r * 0.992, y + Math.sin(ang) * r * 0.992, z + 0.7);
         _q1.identity();
-        _v2.set(r * 0.075, r * 0.15, r * 0.075);
+        _v2.set(r * 0.05, r * 0.075, r * 0.05);
         _m1.compose(_v1, _q1, _v2);
         rt.tips.setMatrixAt(k * 3 + a, _m1);
       }
+      // Counter-rotating inner 3-blade set.
+      const innerR = r * 0.4;
+      const innerChord = chord * 0.74;
+      const innerAngle = -angle * 1.45 + phase * 0.7;
+      for (let a = 0; a < 3; a++) {
+        const ang = innerAngle + (a / 3) * Math.PI * 2;
+        _q1.setFromAxisAngle(_rotorZ, ang);
+        _v1.set(x, y, z + r * 0.035);
+        _v2.set(innerR, innerChord, innerChord);
+        _m1.compose(_v1, _q1, _v2);
+        rt.inner.setMatrixAt(k * 3 + a, _m1);
+      }
+      // Spinner hub rotates with the blades.
+      _q1.setFromAxisAngle(_rotorZ, angle * 1.25);
       _v1.set(x, y, z);
-      _v2.set(r * 0.23, 18, r * 0.23);
-      _m1.compose(_v1, _rotorHubQ, _v2);
+      _v2.set(r * 0.2, r * 0.2, r * 0.17);
+      _m1.compose(_v1, _q1, _v2);
       rt.hubs.setMatrixAt(k, _m1);
+      // Shroud ring + pylon struts stay aligned with the fan plane.
       _q1.identity();
-      _v2.set(r * 0.12, r * 0.12, r * 0.12);
+      _v1.set(x, y, z);
+      _v2.set(r * 1.035, r * 1.035, r * 1.035);
+      _m1.compose(_v1, _q1, _v2);
+      rt.shroud.setMatrixAt(k, _m1);
+      // Glowing spinner core at the front boss.
+      _v1.set(x, y, z + r * 0.325);
+      _v2.set(r * 0.075, r * 0.075, r * 0.1);
       _m1.compose(_v1, _q1, _v2);
       rt.cores.setMatrixAt(k, _m1);
+      // Additive swept-arc danger disc rotates with the blade root angle.
+      _q1.setFromAxisAngle(_rotorZ, angle);
+      _v1.set(x, y, z + r * 0.045);
+      _v2.set(r * 1.04, r * 1.04, 1);
+      _m1.compose(_v1, _q1, _v2);
+      rt.disc.setMatrixAt(k, _m1);
     }
     rt.arms.instanceMatrix.needsUpdate = true;
+    rt.inner.instanceMatrix.needsUpdate = true;
     rt.hubs.instanceMatrix.needsUpdate = true;
+    rt.shroud.instanceMatrix.needsUpdate = true;
     rt.tips.instanceMatrix.needsUpdate = true;
     rt.cores.instanceMatrix.needsUpdate = true;
+    rt.disc.instanceMatrix.needsUpdate = true;
   }
 
   // ---- hazard zones ------------------------------------------------------
@@ -4882,8 +4994,8 @@ export class World {
   #buildBirds() {
     // Small distant V silhouettes low over the valley forest: tiny dark
     // shapes near the treeline, never large opaque blobs in the sky slot.
-    const flockCount = 3;
-    const perFlock = 7;
+    const flockCount = 4;
+    const perFlock = 9;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute([
       0, 0, 0.35, -1.5, 0.28, -0.15, 0, 0, -0.34,
@@ -5339,6 +5451,807 @@ export class World {
     makeLayer(0.5, 1);
     makeLayer(0.2, 2.1);
   }
+  // ============================================== environment v4 systems
+  // Slow airships drifting high over the valley flanks (all maps).
+  #buildAirships() {
+    const theme = this.theme === "city"
+      ? { shipHull: 0x77879d, shipBelly: 0x2b323d, shipAccent: 0xff5cb0 }
+      : this.theme === "glacier"
+      ? { shipHull: 0xf2fafd, shipBelly: 0x9dc0d4, shipAccent: 0x5fd0ff }
+      : { shipHull: 0xf6e8cb, shipBelly: 0xa5623f, shipAccent: 0xe2502f };
+    const mesh = new THREE.InstancedMesh(
+      makeAirshipGeometry(theme),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: this.theme === "city" ? 0.45 : 0.72,
+        metalness: this.theme === "city" ? 0.42 : 0.05,
+      }),
+      2,
+    );
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.name = "airships";
+    const lights = new THREE.InstancedMesh(
+      makeAirshipLightsGeometry(),
+      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+      8,
+    );
+    lights.frustumCulled = false;
+    lights.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    lights.name = "airship-lights";
+    this.root.add(mesh, lights);
+    const ships = [];
+    const defs = [
+      { f: 0.3, side: -1, off: 340, alt: 320, phase: 0.4, dir: 1 },
+      { f: 0.7, side: 1, off: 390, alt: 350, phase: 2.3, dir: -1 },
+    ];
+    for (const d of defs) {
+      const z0 = this.#courseZ(d.f);
+      const x0 = centerX(z0) + d.side * (d.off + this.rand() * 80);
+      const gy = Math.max(heightAt(x0, z0), heightAt(centerX(z0), z0));
+      ships.push({
+        x: x0, cx0: centerX(z0), y: gy + d.alt, z0, phase: d.phase, dir: d.dir,
+        drift: 80 + this.rand() * 60, sway: 24 + this.rand() * 26,
+      });
+    }
+    this.airships = { mesh, lights, ships };
+  }
+
+  #animateAirships() {
+    const a = this.airships;
+    if (!a) return;
+    const t = this.time;
+    let li = 0;
+    for (let i = 0; i < a.ships.length; i++) {
+      const s = a.ships[i];
+      const z = s.z0 + Math.sin(t * 0.022 + s.phase) * s.drift * s.dir;
+      const x = centerX(z) + (s.x - s.cx0) + Math.sin(t * 0.03 + s.phase * 1.7) * s.sway;
+      const y = s.y + Math.sin(t * 0.14 + s.phase) * 11 + Math.sin(t * 0.05 + s.phase * 0.6) * 7;
+      const yaw = Math.PI / 2 + Math.sin(t * 0.06 + s.phase) * 0.16;
+      _e1.set(0, yaw, Math.sin(t * 0.19 + s.phase) * 0.035);
+      _q1.setFromEuler(_e1);
+      _v1.set(x, y, z);
+      _v2.set(1.18, 1.18, 1.18);
+      _m1.compose(_v1, _q1, _v2);
+      a.mesh.setMatrixAt(i, _m1);
+      for (let j = 0; j < 4; j++) {
+        _v3.set(_AIRSHIP_LIGHTS[j][0] * 1.18, _AIRSHIP_LIGHTS[j][1] * 1.18, _AIRSHIP_LIGHTS[j][2] * 1.18).applyQuaternion(_q1).add(_v1);
+        const blink = j === 0 || j === 2 ? 0.35 + 0.95 * (0.5 + 0.5 * Math.sin(t * 2.8 + s.phase * 3 + j * 1.7)) : 0.8;
+        const sz = (j === 1 ? 0.85 : 0.58) * blink;
+        _q2.copy(_q1);
+        _v2.set(sz, sz, sz);
+        _m1.compose(_v3, _q2, _v2);
+        a.lights.setMatrixAt(li++, _m1);
+      }
+    }
+    a.mesh.instanceMatrix.needsUpdate = true;
+    a.lights.instanceMatrix.needsUpdate = true;
+  }
+
+  // Ridge-hugging blowing-snow wisps (one additive Points call).
+  #buildSpindrift(kind) {
+    const rand = mulberry32((this.seed ^ (kind === "glacier" ? 0x51a7c3d1 : 0x2b91e7a5)) >>> 0);
+    const positions = [];
+    const seeds = [];
+    const sizes = [];
+    const wisps = kind === "glacier" ? 9 : 14;
+    const per = 12;
+    for (let w = 0; w < wisps; w++) {
+      const z = this.#courseZ(0.05 + ((w + 0.5) / wisps) * 0.9) + (rand() - 0.5) * 90;
+      const side = w % 2 ? 1 : -1;
+      const off = kind === "glacier" ? 120 + rand() * 300 : 240 + rand() * 480;
+      const x = centerX(z) + side * off;
+      const y = heightAt(x, z) + 10 + rand() * 28;
+      for (let k = 0; k < per; k++) {
+        positions.push(x + (rand() - 0.5) * 96, y + (rand() - 0.5) * 16, z + (rand() - 0.5) * 130);
+        seeds.push(rand());
+        sizes.push(kind === "glacier" ? 12 + rand() * 20 : 10 + rand() * 18);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("aSeed", new THREE.Float32BufferAttribute(seeds, 1));
+    geo.setAttribute("aSize", new THREE.Float32BufferAttribute(sizes, 1));
+    const mat = makeSpindriftMaterial(kind === "glacier" ? 0xcfefff : 0xffffff);
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    pts.name = "world-spindrift";
+    this.root.add(pts);
+    this.spindrift = { points: pts, mat };
+  }
+
+  // Alpine life: two gondola lift lines, avalanche fences and cairns.
+  #buildAlpineLife() {
+    const rand = mulberry32((this.seed ^ 0x60d01a11) >>> 0);
+    const theme = this.#fanTheme();
+    const lineDefs = [
+      { f0: 0.12, f1: 0.46, side: -1, off: 340 + rand() * 70, spans: 8, t0: 0.05, speed: 0.0034 },
+      { f0: 0.55, f1: 0.9, side: 1, off: 360 + rand() * 80, spans: 9, t0: 0.55, speed: 0.003 },
+    ];
+    let pylonCount = 0;
+    for (const d of lineDefs) pylonCount += d.spans + 1;
+    const pylons = new THREE.InstancedMesh(
+      makePylonGeometry(theme),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.5 }),
+      pylonCount,
+    );
+    pylons.frustumCulled = false;
+    let pCount = 0;
+    const cableParts = [];
+    const lines = [];
+    for (const def of lineDefs) {
+      const K = def.spans;
+      const zA = COURSE.startZ - this.courseLength * def.f0;
+      const zB = COURSE.startZ - this.courseLength * def.f1;
+      const nodes = [];
+      for (let j = 0; j <= K; j++) {
+        const z = THREE.MathUtils.lerp(zA, zB, j / K);
+        const x = centerX(z) + def.side * def.off + Math.sin(j * 1.1 + def.off) * 16;
+        const ground = heightAt(x, z);
+        nodes.push({ x, z, ground, top: ground + 46 + Math.sin(j * 0.8 + def.f0 * 9) * 6 });
+      }
+      // Keep spans well above relief between pylons.
+      for (let pass = 0; pass < 2; pass++) {
+        for (let j = 0; j < K; j++) {
+          const a = nodes[j], b = nodes[j + 1];
+          let need = 0;
+          for (let s = 1; s < 6; s++) {
+            const tt = s / 6;
+            const x = THREE.MathUtils.lerp(a.x, b.x, tt);
+            const z = THREE.MathUtils.lerp(a.z, b.z, tt);
+            need = Math.max(need, heightAt(x, z) + 44);
+          }
+          if (a.top < need) a.top = need;
+          if (b.top < need) b.top = need;
+        }
+      }
+      for (let j = 0; j <= K; j++) {
+        const nd = nodes[j];
+        const h = Math.max(28, nd.top - nd.ground);
+        _q1.setFromAxisAngle(UP_AXIS, Math.sin(j * 0.7 + def.f0) * 0.12);
+        _v1.set(nd.x, nd.ground - 1.5, nd.z);
+        _v2.set(h * 0.34, h, h * 0.34);
+        _m1.compose(_v1, _q1, _v2);
+        pylons.setMatrixAt(pCount++, _m1);
+      }
+      // Two parallel haul cables over the cross-arm pulleys.
+      for (const cx of [-1, 1]) {
+        const pts = [];
+        for (let j = 0; j < K; j++) {
+          const a = nodes[j], b = nodes[j + 1];
+          const spanLen = Math.hypot(b.x - a.x, b.z - a.z);
+          const sag = 6 + spanLen * 0.022;
+          for (let s = j === 0 ? 0 : 1; s <= 6; s++) {
+            const tt = s / 6;
+            pts.push(new THREE.Vector3(
+              THREE.MathUtils.lerp(a.x, b.x, tt) + cx * 5.9,
+              THREE.MathUtils.lerp(a.top, b.top, tt) + 1.2 - sag * Math.sin(Math.PI * tt),
+              THREE.MathUtils.lerp(a.z, b.z, tt),
+            ));
+          }
+        }
+        const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.02);
+        cableParts.push({ geo: new THREE.TubeGeometry(curve, 88, 0.3, 3, false), color: 0x262c34 });
+      }
+      lines.push({ K, nodes });
+    }
+    pylons.count = pCount;
+    pylons.name = "gondola-pylons";
+    this.root.add(pylons);
+    const cables = new THREE.Mesh(
+      mergeColored(cableParts),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 }),
+    );
+    cables.frustumCulled = false;
+    cables.name = "gondola-cables";
+    this.root.add(cables);
+
+    // 10 slowly gliding cabins (5 per line), instanced body + window glow.
+    const cabinCount = 10;
+    const cabins = new THREE.InstancedMesh(
+      makeGondolaCabinGeometry(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.28 }),
+      cabinCount,
+    );
+    const lights = new THREE.InstancedMesh(
+      makeGondolaLightsGeometry(),
+      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+      cabinCount,
+    );
+    cabins.name = "gondola-cabins";
+    lights.name = "gondola-lights";
+    for (const m of [cabins, lights]) {
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.root.add(m);
+    }
+    const cabinCols = [0xc93b34, 0xe0a832, 0x2f78b8, 0x3c9a6c];
+    const c = new THREE.Color();
+    const cabinList = [];
+    const perLine = cabinCount / 2;
+    for (let i = 0; i < cabinCount; i++) {
+      const lineIdx = i % 2;
+      const slot = Math.floor(i / 2);
+      const def = lineDefs[lineIdx];
+      c.setHex(cabinCols[i % 4]);
+      cabins.setColorAt(i, c);
+      cabinList.push({
+        lineIdx,
+        t0: (def.t0 + slot / perLine + rand() * 0.02) % 1,
+        speed: def.speed * (0.86 + rand() * 0.28),
+        scale: 1.85 + rand() * 0.16,
+        phase: rand() * Math.PI * 2,
+      });
+    }
+    if (cabins.instanceColor) cabins.instanceColor.needsUpdate = true;
+    this.gondolas = { pylons, cables, cabins, lights, lines, cabinList };
+
+    // Avalanche fences on steep flank benches.
+    const fenceCount = 30;
+    const fences = new THREE.InstancedMesh(
+      makeAvalancheFenceGeometry(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
+      fenceCount,
+    );
+    fences.frustumCulled = false;
+    let fi = 0;
+    for (let s = 0; s < 6 && fi < fenceCount; s++) {
+      const zBase = this.#courseZ(0.14 + s * 0.14);
+      const side = s % 2 ? 1 : -1;
+      let bx = 0, bz = zBase, ok = false;
+      for (let tr = 0; tr < 16 && !ok; tr++) {
+        const z = zBase + (rand() - 0.5) * 420;
+        const x = centerX(z) + side * (240 + rand() * 300);
+        const sl = slopeAt(x, z);
+        const hh = heightAt(x, z);
+        if (sl > 0.2 && sl < 1.15 && hh < this.treeline + 500) { bx = x; bz = z; ok = true; }
+      }
+      if (!ok) continue;
+      for (let k = 0; k < 5 && fi < fenceCount; k++) {
+        const z = bz + (k - 2) * 6.8;
+        const x = bx + Math.sin(k * 0.9 + s) * 2.6;
+        const y = heightAt(x, z) + 0.1;
+        _e1.set((rand() - 0.5) * 0.1, (side > 0 ? -0.15 : 0.15) + (rand() - 0.5) * 0.25, (rand() - 0.5) * 0.08);
+        _q1.setFromEuler(_e1);
+        const sc = 1.65 + rand() * 0.55;
+        _v1.set(x, y, z);
+        _v2.set(sc, sc, sc);
+        _m1.compose(_v1, _q1, _v2);
+        fences.setMatrixAt(fi++, _m1);
+      }
+    }
+    fences.count = fi;
+    fences.name = "alpine-avalanche-fences";
+    if (fi) this.root.add(fences);
+
+    // Stone cairns marking viewpoints and ridgelines.
+    const cairnCount = 16;
+    const cairns = new THREE.InstancedMesh(
+      makeCairnGeometry(this.palette),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
+      cairnCount,
+    );
+    cairns.frustumCulled = false;
+    let ci = 0, cg = 0;
+    while (ci < cairnCount && cg++ < 240) {
+      const z = this.#courseZ(0.06 + rand() * 0.9);
+      const side = rand() < 0.5 ? -1 : 1;
+      const x = centerX(z) + side * (150 + rand() * 520);
+      const h = heightAt(x, z);
+      if (h > this.treeline + 520) continue;
+      if (slopeAt(x, z) > 0.9) continue;
+      const sc = 1.2 + rand() * 1.9;
+      _e1.set(0, rand() * Math.PI * 2, 0);
+      _q1.setFromEuler(_e1);
+      _v1.set(x, h - 0.35 * sc, z);
+      _v2.set(sc, sc, sc);
+      _m1.compose(_v1, _q1, _v2);
+      cairns.setMatrixAt(ci++, _m1);
+      this.#addContactShadow(x, z, 7 * sc, h);
+    }
+    cairns.count = ci;
+    cairns.name = "alpine-cairns";
+    if (ci) this.root.add(cairns);
+  }
+
+  #animateGondolas() {
+    const g = this.gondolas;
+    if (!g) return;
+    const t = this.time;
+    for (let i = 0; i < g.cabinList.length; i++) {
+      const c = g.cabinList[i];
+      const line = g.lines[c.lineIdx];
+      let u = (c.t0 + t * c.speed) % 1;
+      if (u < 0) u += 1;
+      const K = line.K;
+      const f = u * K;
+      const j = Math.min(K - 1, Math.floor(f));
+      const lt = f - j;
+      const a = line.nodes[j], b = line.nodes[j + 1];
+      const spanLen = Math.hypot(b.x - a.x, b.z - a.z);
+      const sag = 6 + spanLen * 0.022;
+      const cx = THREE.MathUtils.lerp(a.x, b.x, lt);
+      const cz = THREE.MathUtils.lerp(a.z, b.z, lt);
+      const cy = THREE.MathUtils.lerp(a.top, b.top, lt) + 0.4 - sag * Math.sin(Math.PI * lt);
+      const sc = c.scale;
+      _e1.set(0, 0, Math.sin(t * 0.9 + c.phase) * 0.035);
+      _q1.setFromEuler(_e1);
+      _v1.set(cx, cy - 3.5 * sc, cz);
+      _v2.set(sc, sc, sc);
+      _m1.compose(_v1, _q1, _v2);
+      g.cabins.setMatrixAt(i, _m1);
+      g.lights.setMatrixAt(i, _m1);
+    }
+    g.cabins.instanceMatrix.needsUpdate = true;
+    g.lights.instanceMatrix.needsUpdate = true;
+  }
+
+  // Glassfall city life: traffic, barges, holo billboards, skybridges, neon.
+  #buildCityLife() {
+    const rand = mulberry32((this.seed ^ 0xc17e11fe) >>> 0);
+    const spots = this.cityTowerSpots;
+    const zTop = COURSE.startZ + 80;
+    const zBot = this.finishZ - 950;
+    const spanZ = zTop - zBot;
+    const col = new THREE.Color();
+
+    // ---- Traffic streams on both riverside roads (~60 vehicles).
+    const lanes = [
+      { road: -40, lane: -4.4, dz: -1 },
+      { road: -40, lane: 4.4, dz: 1 },
+      { road: 40, lane: -4.4, dz: 1 },
+      { road: 40, lane: 4.4, dz: -1 },
+    ];
+    const vehCount = 60;
+    const vehMesh = new THREE.InstancedMesh(
+      makeVehicleGeometry(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.42 }),
+      vehCount,
+    );
+    const vehLights = new THREE.InstancedMesh(
+      makeVehicleLightsGeometry(),
+      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }),
+      vehCount,
+    );
+    vehMesh.name = "city-traffic";
+    vehLights.name = "city-traffic-lights";
+    for (const m of [vehMesh, vehLights]) {
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.root.add(m);
+    }
+    const paint = [0xe8e8e8, 0xc93a34, 0x2f5f9e, 0x3b8f8a, 0xd8a932, 0x3a414c, 0x9aa6b4, 0x8a4bb0];
+    const vehicles = [];
+    for (let i = 0; i < vehCount; i++) {
+      const lane = lanes[i % 4];
+      const slot = Math.floor(i / 4);
+      const truck = rand() < 0.24;
+      const v = {
+        road: lane.road, lane: lane.lane, dz: lane.dz,
+        s0: ((slot + rand() * 0.7) / 15) * spanZ,
+        speed: 19 + rand() * 15 - (truck ? 3 : 0),
+        sx: truck ? 1.4 : 1.16 + rand() * 0.08,
+        sy: truck ? 1.78 : 1.08 + rand() * 0.08,
+        sz: truck ? 2.5 : 1.14 + rand() * 0.2,
+      };
+      vehicles.push(v);
+      col.setHex(paint[Math.floor(rand() * paint.length)]);
+      vehMesh.setColorAt(i, col);
+    }
+    if (vehMesh.instanceColor) vehMesh.instanceColor.needsUpdate = true;
+    this.traffic = { mesh: vehMesh, lights: vehLights, vehicles, zTop, zBot, spanZ };
+
+    // ---- River barges with wakes + lights.
+    const bargeCount = 8;
+    const barges = new THREE.InstancedMesh(
+      makeBargeGeometry(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 }),
+      bargeCount,
+    );
+    const bLights = new THREE.InstancedMesh(
+      makeBargeLightsGeometry(),
+      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }),
+      bargeCount,
+    );
+    const bTop = zTop - 300, bBot = zBot + 700;
+    const bSpan = bTop - bBot;
+    const wakeTex = makeWakeTexture();
+    this._wakeTex = wakeTex;
+    const wakeGeo = new THREE.PlaneGeometry(1, 1);
+    wakeGeo.rotateX(Math.PI / 2);
+    const wakeMat = new THREE.MeshBasicMaterial({
+      map: wakeTex, transparent: true, opacity: 0.85, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false,
+    });
+    const wakes = new THREE.InstancedMesh(wakeGeo, wakeMat, bargeCount);
+    barges.name = "city-barges";
+    bLights.name = "city-barge-lights";
+    wakes.name = "city-barge-wakes";
+    for (const m of [barges, bLights, wakes]) {
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.root.add(m);
+    }
+    wakes.renderOrder = 2;
+    const bargeList = [];
+    for (let i = 0; i < bargeCount; i++) {
+      bargeList.push({
+        s0: ((i + 0.2 + rand() * 0.5) / bargeCount) * bSpan,
+        speed: 5.5 + rand() * 3.2,
+        lateral: (rand() - 0.5) * 13,
+        len: 1.32 + rand() * 0.28,
+        phase: rand() * Math.PI * 2,
+      });
+    }
+    this.barges = { mesh: barges, lights: bLights, wakes, list: bargeList, top: bTop, bot: bBot, span: bSpan };
+
+    // ---- Holographic billboards + projector beams on tower clusters.
+    const tall = spots.slice().sort((a, b) => b.h - a.h);
+    const chosen = [];
+    for (const s of tall) {
+      if (s.h < 230 || s.halfX < 12) continue;
+      let ok = true;
+      for (const c of chosen) {
+        if (Math.abs(c.z - s.z) < 150 && c.side === s.side) { ok = false; break; }
+      }
+      if (!ok) continue;
+      chosen.push(s);
+      if (chosen.length >= 18) break;
+    }
+    if (chosen.length) {
+      const holoMat = makeHoloMaterial({ holoA: 0xff4fd0, holoB: 0x3fe2ff, holoC: 0xffe680 });
+      const panels = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), holoMat, chosen.length);
+      const frames = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(1, 1, 1),
+        new THREE.MeshStandardMaterial({ color: 0x1d2430, roughness: 0.4, metalness: 0.62 }),
+        chosen.length,
+      );
+      panels.name = "city-holo-panels";
+      frames.name = "city-holo-frames";
+      panels.frustumCulled = false;
+      frames.frustumCulled = false;
+      chosen.forEach((s, i) => {
+        const ph = THREE.MathUtils.clamp(s.h * 0.34, 70, 190);
+        const pw = ph * 0.44;
+        const px = s.x - s.side * (s.halfX + 3.5);
+        const py = s.baseY + s.h * 0.56;
+        const pz = s.z;
+        const yaw = -s.side * Math.PI / 2;
+        _e1.set(0, yaw, 0);
+        _q1.setFromEuler(_e1);
+        _v1.set(px, py, pz);
+        _v2.set(pw, ph, 1);
+        _m1.compose(_v1, _q1, _v2);
+        panels.setMatrixAt(i, _m1);
+        _v1.set(px + s.side * 2.5, py, pz);
+        _v2.set(2.2, ph * 1.04, pw * 1.04);
+        _m1.compose(_v1, _q1, _v2);
+        frames.setMatrixAt(i, _m1);
+      });
+      this.root.add(frames, panels);
+      const beamGeo = new THREE.CylinderGeometry(0.22, 0.55, 1, 8, 1, true);
+      beamGeo.translate(0, 0.5, 0);
+      const beamMat = makeHoloBeamMaterial(0xff5fd0);
+      const beamN = Math.min(10, chosen.length);
+      const beams = new THREE.InstancedMesh(beamGeo, beamMat, beamN);
+      beams.name = "city-holo-beams";
+      beams.frustumCulled = false;
+      for (let i = 0; i < beamN; i++) {
+        const s = chosen[(i * 2) % chosen.length];
+        const bh = 70 + (i % 4) * 26;
+        const br = 12 + (i % 3) * 5;
+        _q1.identity();
+        _v1.set(s.x, s.topY - 2, s.z);
+        _v2.set(br, bh, br);
+        _m1.compose(_v1, _q1, _v2);
+        beams.setMatrixAt(i, _m1);
+      }
+      this.root.add(beams);
+      this.holo = { panels, frames, beams, mat: holoMat, beamMat, count: chosen.length };
+    }
+
+    // ---- Skybridges between neighbouring same-side skyline towers.
+    const bridgeList = [];
+    const cand = tall.filter((s) => s.h > 200 && s.side === 1).concat(tall.filter((s) => s.h > 200 && s.side === -1));
+    const used = new Set();
+    for (let i = 0; i < cand.length && bridgeList.length < 12; i++) {
+      if (used.has(cand[i])) continue;
+      const a = cand[i];
+      let best = null, bestScore = 270;
+      for (let j = 0; j < cand.length; j++) {
+        const b = cand[j];
+        if (b === a || used.has(b) || b.side !== a.side) continue;
+        const dz = Math.abs(b.z - a.z);
+        const dx = Math.abs(b.x - a.x);
+        const d = Math.hypot(dx, dz);
+        if (dz < 70 || d > 235 || d < 80) continue;
+        if (Math.min(a.h, b.h) < 210) continue;
+        const score = d + dz * 0.2;
+        if (score < bestScore) { bestScore = score; best = b; }
+      }
+      if (!best) continue;
+      const yLow = Math.max(a.baseY + a.h * 0.35, best.baseY + best.h * 0.35);
+      const yHigh = Math.min(a.baseY + a.h * 0.82, best.baseY + best.h * 0.82);
+      if (yLow > yHigh) continue;
+      used.add(a);
+      used.add(best);
+      const dx = best.x - a.x, dz = best.z - a.z;
+      const len = Math.hypot(dx, dz);
+      bridgeList.push({ x: (a.x + best.x) * 0.5, y: (yLow + yHigh) * 0.5, z: (a.z + best.z) * 0.5, len: len * 0.9, yaw: Math.atan2(-dz, dx) });
+    }
+    if (bridgeList.length) {
+      const bGeo = new THREE.BoxGeometry(1, 1, 1);
+      const bridges = new THREE.InstancedMesh(
+        bGeo,
+        new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.34, metalness: 0.58, emissive: 0x0a1622, emissiveIntensity: 0.35 }),
+        bridgeList.length,
+      );
+      const strips = new THREE.InstancedMesh(bGeo, new THREE.MeshBasicMaterial({ color: 0x62e7ff, toneMapped: false }), bridgeList.length);
+      bridges.name = "city-skybridges";
+      strips.name = "city-skybridge-neon";
+      bridges.frustumCulled = false;
+      strips.frustumCulled = false;
+      bridgeList.forEach((b, i) => {
+        _e1.set(0, b.yaw, 0);
+        _q1.setFromEuler(_e1);
+        _v1.set(b.x, b.y, b.z);
+        _v2.set(b.len, 7.2, 6.2);
+        _m1.compose(_v1, _q1, _v2);
+        bridges.setMatrixAt(i, _m1);
+        _v1.set(b.x, b.y - 3.9, b.z);
+        _v2.set(b.len * 0.98, 0.5, 6.6);
+        _m1.compose(_v1, _q1, _v2);
+        strips.setMatrixAt(i, _m1);
+      });
+      this.root.add(bridges, strips);
+      this.skybridges = { bridges, strips, count: bridgeList.length };
+    }
+
+    // ---- Glowing rooftop crown rings on the tallest towers.
+    const crownGeo = new THREE.TorusGeometry(1.0, 0.075, 3, 12);
+    crownGeo.rotateX(Math.PI / 2);
+    const crownCount = Math.min(16, tall.length);
+    const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), crownCount);
+    crowns.name = "city-roof-halos";
+    crowns.frustumCulled = false;
+    const crownCols = [0xff5cb0, 0x5fe6ff, 0xffd166];
+    for (let i = 0; i < crownCount; i++) {
+      const s = tall[i];
+      const r = Math.max(7, s.halfX * 0.55);
+      _q1.identity();
+      _v1.set(s.x, s.topY + 4.5, s.z);
+      _v2.set(r, 1, r);
+      _m1.compose(_v1, _q1, _v2);
+      crowns.setMatrixAt(i, _m1);
+      col.setHex(crownCols[i % 3]);
+      crowns.setColorAt(i, col);
+    }
+    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+    this.root.add(crowns);
+  }
+
+  #animateTraffic() {
+    const tr = this.traffic;
+    if (!tr) return;
+    const t = this.time;
+    for (let i = 0; i < tr.vehicles.length; i++) {
+      const v = tr.vehicles[i];
+      let s = (v.s0 + t * v.speed) % tr.spanZ;
+      if (s < 0) s += tr.spanZ;
+      const z = v.dz < 0 ? tr.zTop - s : tr.zBot + s;
+      const slope = (this.#cityRiverX(z + 12) - this.#cityRiverX(z - 12)) / 24;
+      const x = this.#cityRiverX(z) + v.road + v.lane;
+      _e1.set(0, Math.atan2(slope * v.dz, v.dz), 0);
+      _q1.setFromEuler(_e1);
+      _v1.set(x, heightAt(x, z) + 1.45, z);
+      _v2.set(v.sx, v.sy, v.sz);
+      _m1.compose(_v1, _q1, _v2);
+      tr.mesh.setMatrixAt(i, _m1);
+      tr.lights.setMatrixAt(i, _m1);
+    }
+    tr.mesh.instanceMatrix.needsUpdate = true;
+    tr.lights.instanceMatrix.needsUpdate = true;
+  }
+
+  #animateBarges() {
+    const b = this.barges;
+    if (!b) return;
+    const t = this.time;
+    for (let i = 0; i < b.list.length; i++) {
+      const q = b.list[i];
+      let s = (q.s0 + t * q.speed) % b.span;
+      if (s < 0) s += b.span;
+      const z = b.top - s;
+      const slope = (this.#cityRiverX(z + 12) - this.#cityRiverX(z - 12)) / 24;
+      const x = this.#cityRiverX(z) + q.lateral + Math.sin(t * 0.08 + q.phase) * 1.5;
+      const y = heightAt(this.#cityRiverX(z), z) + 0.86;
+      const yaw = Math.atan2(-slope, -1) + Math.sin(t * 0.06 + q.phase) * 0.015;
+      _e1.set(0, yaw, 0);
+      _q1.setFromEuler(_e1);
+      _v1.set(x, y, z);
+      _v2.set(q.len, q.len, q.len);
+      _m1.compose(_v1, _q1, _v2);
+      b.mesh.setMatrixAt(i, _m1);
+      b.lights.setMatrixAt(i, _m1);
+      const wl = 36 + q.len * 11;
+      _v3.set(0, 0.35, -8.5 * q.len - wl * 0.5).applyQuaternion(_q1).add(_v1);
+      _v2.set(14 * q.len, 1, wl);
+      _m1.compose(_v3, _q1, _v2);
+      b.wakes.setMatrixAt(i, _m1);
+    }
+    b.mesh.instanceMatrix.needsUpdate = true;
+    b.lights.instanceMatrix.needsUpdate = true;
+    b.wakes.instanceMatrix.needsUpdate = true;
+  }
+
+  // Glacier Bores life: snow devils, drifting shards, seracs, ice arches,
+  // and a frozen leviathan ribcage.
+  #buildGlacierLife() {
+    const rand = mulberry32((this.seed ^ 0x61ac1e2f) >>> 0);
+    const lm = this.blood.landmark;
+
+    // Swirling snow devils (3 shader columns).
+    const devMat = makeSnowDevilMaterial();
+    const devDefs = [
+      { f: 0.22, side: -1, off: 145, h: 245, r: 27 },
+      { f: 0.5, side: 1, off: 170, h: 280, r: 32 },
+      { f: 0.79, side: -1, off: 150, h: 260, r: 29 },
+    ];
+    const devils = new THREE.InstancedMesh(makeSnowDevilGeometry(), devMat, devDefs.length);
+    devils.name = "glacier-snow-devils";
+    devils.frustumCulled = false;
+    devils.renderOrder = 3;
+    devDefs.forEach((d, i) => {
+      const z = this.#courseZ(d.f);
+      const x = centerX(z) + d.side * d.off;
+      const y = heightAt(x, z) - 6;
+      _q1.identity();
+      _v1.set(x, y, z);
+      _v2.set(d.r, d.h, d.r);
+      _m1.compose(_v1, _q1, _v2);
+      devils.setMatrixAt(i, _m1);
+    });
+    this.root.add(devils);
+    this.snowDevils = { mesh: devils, mat: devMat };
+
+    // Drifting ice crystals / shards in the wind.
+    const shardCount = 90;
+    const shards = new THREE.InstancedMesh(
+      makeShardGeometry(this.palette),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.14, emissive: 0x1f6d96, emissiveIntensity: 0.42, flatShading: true }),
+      shardCount,
+    );
+    shards.name = "glacier-wind-shards";
+    shards.frustumCulled = false;
+    shards.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const shardList = [];
+    let guard = 0;
+    while (shardList.length < shardCount && guard++ < 400) {
+      const z = this.#courseZ(0.04 + rand() * 0.92);
+      const side = rand() < 0.5 ? -1 : 1;
+      const x = centerX(z) + side * (105 + rand() * 360);
+      const gy = heightAt(x, z);
+      if (gy > 1900) continue;
+      shardList.push({
+        x, y: gy + 18 + rand() * 140, z, phase: rand() * Math.PI * 2, spin: 0.25 + rand() * 0.55,
+        amp: 10 + rand() * 24, size: 1.2 + rand() * 2.4, rx: rand() * 0.6, rz: rand() * 0.6,
+      });
+    }
+    shards.count = shardList.length;
+    this.root.add(shards);
+    this.iceDrift = { mesh: shards, list: shardList };
+
+    // Tall serac clusters on the flanks.
+    const seracCount = 26;
+    const seracs = new THREE.InstancedMesh(
+      makeSeracGeometry(this.palette),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.1, emissive: 0x1b5a80, emissiveIntensity: 0.3, flatShading: true }),
+      seracCount,
+    );
+    seracs.name = "glacier-seracs";
+    seracs.frustumCulled = false;
+    const placedS = [];
+    let sc = 0, sGuard = 0;
+    while (sc < seracCount && sGuard++ < seracCount * 30) {
+      const z = this.#courseZ(0.05 + rand() * 0.9);
+      const side = rand() < 0.5 ? -1 : 1;
+      const x = centerX(z) + side * (230 + rand() * 520);
+      if (Math.abs(z - lm.z) < 170 && Math.abs(x - lm.x) < 170) continue;
+      const h = heightAt(x, z);
+      const sl = slopeAt(x, z);
+      if (sl < 0.1 || sl > 1.1 || h > 2000) continue;
+      let clash = false;
+      for (const o of placedS) {
+        const dx = o.x - x, dz = o.z - z;
+        if (dx * dx + dz * dz < Math.pow((o.s + 6) * 1.5, 2)) { clash = true; break; }
+      }
+      if (clash) continue;
+      const size = 3.0 + rand() * 4.2;
+      const foot = size * 1.4;
+      let minH = h;
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2 + 0.4;
+        minH = Math.min(minH, heightAt(x + Math.cos(a) * foot, z + Math.sin(a) * foot));
+      }
+      _e1.set((rand() - 0.5) * 0.18, rand() * Math.PI * 2, (rand() - 0.5) * 0.18);
+      _q1.setFromEuler(_e1);
+      _v1.set(x, minH - size * 0.4, z);
+      _v2.set(size, size * (0.86 + rand() * 0.35), size);
+      _m1.compose(_v1, _q1, _v2);
+      seracs.setMatrixAt(sc, _m1);
+      placedS.push({ x, z, s: size });
+      sc++;
+    }
+    seracs.count = sc;
+    this.root.add(seracs);
+    this.seracs = seracs;
+
+    // Ice arches spanning the flanks.
+    const archCount = 4;
+    const arches = new THREE.InstancedMesh(
+      makeIceArchGeometry(this.palette),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.12, emissive: 0x1d5f86, emissiveIntensity: 0.26, flatShading: true }),
+      archCount,
+    );
+    arches.name = "glacier-ice-arches";
+    arches.frustumCulled = false;
+    const archDefs = [{ f: 0.2, side: -1 }, { f: 0.44, side: 1 }, { f: 0.68, side: -1 }, { f: 0.88, side: 1 }];
+    archDefs.forEach((d, i) => {
+      const z = this.#courseZ(d.f);
+      const x = centerX(z) + d.side * (240 + rand() * 95);
+      const span = 78 + rand() * 38;
+      const sy = span * (0.66 + rand() * 0.16);
+      const midH = heightAt(x, z);
+      const baseY = Math.max(Math.min(heightAt(x + span, z), heightAt(x - span, z)) - 10, midH - sy * 0.3);
+      _e1.set(0, (rand() - 0.5) * 0.5, 0);
+      _q1.setFromEuler(_e1);
+      _v1.set(x, baseY, z);
+      _v2.set(span, sy, span * 0.85);
+      _m1.compose(_v1, _q1, _v2);
+      arches.setMatrixAt(i, _m1);
+      this.#addContactShadow(x, z, span * 0.9, baseY);
+    });
+    this.root.add(arches);
+    this.iceArches = arches;
+
+    // Frozen leviathan ribcage on one flank.
+    const rz = this.#courseZ(0.62);
+    const rx = centerX(rz) + 340;
+    const rg = Math.max(0, heightAt(rx, rz) - 4);
+    const rib = new THREE.Mesh(
+      makeRibcageGeometry(this.palette),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.04, flatShading: true }),
+    );
+    rib.position.set(rx, rg, rz);
+    rib.rotation.y = 0.55;
+    rib.scale.setScalar(1.7);
+    rib.name = "glacier-ribcage";
+    rib.frustumCulled = false;
+    this.root.add(rib);
+    this.ribcage = rib;
+    this.#addContactShadow(rx, rz, 95, rg);
+  }
+
+  #animateGlacierLife() {
+    const d = this.iceDrift;
+    if (!d) return;
+    const t = this.time;
+    for (let i = 0; i < d.list.length; i++) {
+      const s = d.list[i];
+      _e1.set(t * s.spin * 0.5 + s.rx, t * s.spin + s.phase, t * s.spin * 0.35 + s.rz);
+      _q1.setFromEuler(_e1);
+      _v1.set(
+        s.x + Math.sin(t * 0.22 + s.phase) * s.amp,
+        s.y + Math.sin(t * 0.55 + s.phase * 1.7) * s.amp * 0.35,
+        s.z + Math.cos(t * 0.18 + s.phase * 0.8) * s.amp * 0.9 + Math.sin(t * 0.07) * 14,
+      );
+      _v2.set(s.size, s.size, s.size);
+      _m1.compose(_v1, _q1, _v2);
+      d.mesh.setMatrixAt(i, _m1);
+    }
+    d.mesh.instanceMatrix.needsUpdate = true;
+  }
+
   // ------------------------------------------------------ animation
   // Driven explicitly from BloodRenderer.update() so the render layer owns
   // frame time and nothing animates from an onBeforeRender side effect.
@@ -5363,6 +6276,19 @@ export class World {
     this.#animateBalloons();
     this.#animateWindsocks();
     this.#animatePlumes(step);
+    // Environment v4 living systems + shader clocks.
+    if (this._rotors?.discMat) this._rotors.discMat.uniforms.uTime.value = t;
+    if (this.holo) {
+      this.holo.mat.uniforms.uTime.value = t;
+      this.holo.beamMat.uniforms.uTime.value = t;
+    }
+    if (this.snowDevils?.mat) this.snowDevils.mat.uniforms.uTime.value = t;
+    if (this.spindrift?.mat) this.spindrift.mat.uniforms.uTime.value = t;
+    this.#animateAirships();
+    this.#animateGondolas();
+    this.#animateTraffic();
+    this.#animateBarges();
+    this.#animateGlacierLife();
     for (const sec of this.secrets) {
       if (!sec.group.visible) continue;
       sec.crystal.rotation.y = t * 0.7 + sec.phase;
