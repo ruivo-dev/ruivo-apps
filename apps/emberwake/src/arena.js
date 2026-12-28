@@ -507,6 +507,46 @@ void main(){
       s.add(g); this.braziers.push({ group: g, flames, seed: i * 1.37 });
     }
 
+    // ---- act-specific rim dressing: drowned pools, rime crystals, foundry vents
+    this.actProps = [];
+    {
+      const poolMat = new THREE.MeshStandardMaterial({ color: 0x08222e, roughness: 0.16, metalness: 0.6, transparent: true, opacity: 0.92 });
+      const iceMat = new THREE.MeshStandardMaterial({ color: 0xa8dcff, emissive: 0x1c6aa8, emissiveIntensity: 0.55, roughness: 0.12, metalness: 0.15, flatShading: true });
+      const ventBody = new THREE.MeshStandardMaterial({ color: 0x2a1a14, roughness: 0.85, metalness: 0.3 });
+      const ventGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 0.45, 0.1), toneMapped: false });
+      const N = 12;
+      for (let a = 0; a < 3; a++) {
+        const g = new THREE.Group(); g.visible = false; s.add(g); this.actProps.push(g);
+        for (let i = 0; i < N; i++) {
+          const ang = (i + 0.5) * Math.PI * 2 / N + 0.15;
+          const r = 11.9 + (i % 3) * 0.5;
+          const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
+          const rot = ang * 2.3;
+          if (a === 0) {
+            const pool = new THREE.Mesh(new THREE.CircleGeometry(0.9 + (i % 3) * 0.28, 18), poolMat);
+            pool.rotation.x = -Math.PI / 2; pool.position.set(x, 0.036, z); g.add(pool);
+            const slab = new THREE.Mesh(new THREE.BoxGeometry(0.9 + (i % 2) * 0.5, 0.28, 0.42), this.stoneDark);
+            slab.position.set(x + 0.5, 0.14, z - 0.3); slab.rotation.y = rot; slab.castShadow = true; g.add(slab);
+          } else if (a === 1) {
+            for (let k = 0; k < 4; k++) {
+              const h = 0.5 + ((i + k) % 4) * 0.35;
+              const shard = new THREE.Mesh(new THREE.ConeGeometry(0.09 + (k % 2) * 0.06, h, 5), iceMat);
+              shard.position.set(x + Math.cos(rot + k * 1.7) * 0.28, h / 2, z + Math.sin(rot + k * 1.7) * 0.28);
+              shard.rotation.set(Math.sin(i + k) * 0.18, rot, Math.cos(i * 1.3 + k) * 0.18);
+              g.add(shard);
+            }
+          } else {
+            const grate = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.12, 10), ventBody);
+            grate.position.set(x, 0.06, z); g.add(grate);
+            const slot = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), ventGlow);
+            slot.rotation.x = -Math.PI / 2; slot.position.set(x, 0.125, z); g.add(slot);
+            const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 0.8), ventBody);
+            fin.position.set(x, 0.3, z); fin.rotation.y = rot; g.add(fin);
+          }
+        }
+      }
+    }
+
     // ---- broken colosseum wall and tall pillars outside the ledge
     const wallR = 18.9;
     for (let i = 0; i < 34; i++) {
@@ -630,6 +670,7 @@ void main(){
     }
     for (const l of this.brazierLights) { l.light.color.setHex(t.brazier); }
     this.bloom.strength = t.bloom;
+    if (this.actProps) for (let k = 0; k < this.actProps.length; k++) this.actProps[k].visible = k === i;
     if (this.post) this.post.compositeMat.uniforms.uExposure.value = t.exposure;
   }
 
@@ -750,9 +791,9 @@ void main(){
       if (opts.boss) {
         // boss chamber: frame the player and the boss together, slightly tighter lens
         const bdx = opts.boss.x - fx, bdz = opts.boss.z - fz, bd = Math.hypot(bdx, bdz) || 1;
-        const shift = Math.min(2.9, bd * 0.45);
+        const shift = Math.min(3.7, bd * 0.52);
         fx += bdx / bd * shift; fz += bdz / bd * shift;
-        targetY += 0.95; dist *= 0.9; fovBase = 28;
+        targetY += 1.05; dist *= 1.08; fovBase = 30;
       }
     }
     const k = 1 - Math.exp(-(mode === 'menu' ? 1.4 : 4.2) * dt);
