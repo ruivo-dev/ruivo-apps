@@ -806,7 +806,12 @@ function dodgeChevron(ctx, cx, cy, ux, uy, s, col, alpha, th) {
 }
 
 function tgLine(ctx, tg, k, st, time) {
-  const a = Math.max(10, +tg.a || 60), b = Math.max(4, +tg.b || 14);
+  let a = Math.max(10, +tg.a || 60);
+  // a lane stub shorter than its own width reads as a floating plaque — draw
+  // short lanes at least 64 px long so they still read as a direction
+  if (a < 64) a = 64;
+  let b = Math.max(4, +tg.b || 14);
+  if (b > a * 0.42) b = Math.max(4, a * 0.42);
   let dx = +tg.ax || 1, dy = +tg.ay || 0; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
   const nx = -dy, ny = dx, x = +tg.x, y = +tg.y;
   const A = _tgA, fillA = A.fillA, edgeA = A.edgeA, urgent = A.urgent, flick = A.flick;
@@ -2762,6 +2767,7 @@ function fxPetalNovaOver(ctx, f, k, time) {
       for (let i = 0; i < per; i++) {
         const u = (i + 0.65) / per;
         const rad = a * (0.1 + 0.98 * e2) * u;
+        if (rad < 27) continue; // keep Hina visible in the eye of the storm
         const ang = rot + j * TAU / arms + u * 1.9;
         const px = x + Math.cos(ang) * rad, py = y + Math.sin(ang) * rad;
         const shrink = k > 0.62 ? 1 - (k - 0.62) / 0.28 * 0.8 : 1;
@@ -4242,12 +4248,13 @@ function fxSupport(v, f) {
     }
     case 7: {
       const a = f.a > 8 ? f.a : 104;
-      for (let i = 0; i < q(28); i++) {
-        const ang = rnd() * TAU, sp = (0.55 + rnd() * 0.6) * a * 2.2;
-        pPetal(v, x + Math.cos(ang) * 10, y + Math.sin(ang) * 10, Math.cos(ang) * sp, Math.sin(ang) * sp * 0.85 - 20, 0.6 + rnd() * 0.5, rnd() < 0.38 ? 2 : 0, 1.1 + rnd() * 0.7, rnd() * TAU, (rnd() - 0.5) * 12, L_OVER, 34, 2.6);
+      for (let i = 0; i < q(24); i++) {
+        const ang = rnd() * TAU, rr = a * (0.26 + rnd() * 0.16);
+        const sp = (0.55 + rnd() * 0.6) * a * 2.2;
+        pPetal(v, x + Math.cos(ang) * rr, y + Math.sin(ang) * rr * 0.8, Math.cos(ang) * sp, Math.sin(ang) * sp * 0.85 - 20, 0.6 + rnd() * 0.5, rnd() < 0.38 ? 2 : 0, 1.1 + rnd() * 0.7, rnd() * TAU, (rnd() - 0.5) * 12, L_OVER, 34, 2.6);
       }
-      for (let i = 0; i < q(10); i++) { const ang = rnd() * TAU, r = rnd() * a * 0.7; pStar(v, x + Math.cos(ang) * r, y + Math.sin(ang) * r * 0.8, Math.cos(ang) * 60, Math.sin(ang) * 50 - 30, 0.4 + rnd() * 0.4, rnd() < 0.2 ? 2 : 0, 2.4 + rnd() * 1.8, L_ADD, 1.2); }
-      pGlow(v, x, y, 0, 0, 0.45, a * 0.45, a * 0.7, 0, L_ADD, 0, 0.24);
+      for (let i = 0; i < q(5); i++) { const ang = rnd() * TAU, r = a * (0.36 + rnd() * 0.34); pStar(v, x + Math.cos(ang) * r, y + Math.sin(ang) * r * 0.8, Math.cos(ang) * 60, Math.sin(ang) * 50 - 30, 0.4 + rnd() * 0.36, rnd() < 0.2 ? 2 : 0, 2.2 + rnd() * 1.4, L_ADD, 1.0); }
+      pGlow(v, x, y, 0, 0, 0.45, a * 0.34, a * 0.5, 0, L_ADD, 0, 0.16);
       pRing(v, x, y, 0, 0, 0.55, a * 0.25, a * 1.05, 0, 3, L_UNDER, 0.82, 2.0);
       break;
     }

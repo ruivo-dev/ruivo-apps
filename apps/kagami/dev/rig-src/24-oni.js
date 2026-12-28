@@ -8,7 +8,7 @@ const ONI_PAL = {
   mane0: '#8a94b0', mane1: '#ccd6ea', mane2: '#ffffff',
   cloth0: '#0e1630', cloth1: '#18244e', cloth2: '#2c4484', gold: '#f6c453', goldHi: '#ffe9a8', gold0: '#8a5a1e',
   pelt0: '#a86a22', pelt1: '#e8b04a', pelt2: '#ffe08a', stripe: '#2a1a10',
-  iron0: '#12173a', iron1: '#262f56', iron2: '#3e4e84', iron3: '#7a96cc', ironHi: '#cfe4ff',
+  iron0: '#0e1230', iron1: '#232c54', iron2: '#3a4a82', iron3: '#6e8cc8', ironHi: '#cfe4ff',
   eye: '#ffd23a', eyeHi: '#fff6c0', pupil: '#160c10', tooth: '#fff6e0', tongue: '#e8484c', mouth: '#3a0e1e',
   bracer0: '#1a2040', bracer1: '#3a4a7a', bracer2: '#6a80b8', ink: '#1a1430', dust: '#9fb0c8',
 };
@@ -189,8 +189,8 @@ function drawOni(fb, p, view, pose) {
     // head
     const hx = bx + 13 + lean + p.headX, hy = -66 + cy + p.headY;
     oniHead(fb, p, hx, hy, pal, ink, elite, 0, fi);
-    // off arm in front (two-handing the club)
-    if (!offBack) oniArm(fb, shBX, shBY, bhx, bhy, pal, ink, false, 1.0);
+    // off arm in front (two-handing the club) with smaller iron pauldron
+    if (!offBack) { oniArm(fb, shBX, shBY, bhx, bhy, pal, ink, false, 1.0); oniPauldron(fb, shBX - 3, shBY - 2, pal, ink, elite); }
     // weapon arm + pauldron
     oniArm(fb, sx, sy, ahx, ahy, pal, ink, false, 1.12);
     oniPauldron(fb, sx - 1, sy - 2, pal, ink, elite);
@@ -312,6 +312,7 @@ function drawOni(fb, p, view, pose) {
     fb.glint(clubTipX, clubTipY - 4, 3 + g * 3, pal.goldHi, pal.s3);
   }
   if (p.stars > 0.5) ykStars(fb, bx + lean + p.headX, -86 + cy + p.headY, 4, p.clock, pal.gold, P.white);
+  fb.polish({ cool: '#b8d4ff', warm: '#ffc06a', ink: '#1a0e22', coolK: 0.48, warmK: 0.32 });
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 53);
     for (let i = 0; i < 12; i++) {
@@ -326,17 +327,31 @@ function drawOni(fb, p, view, pose) {
 
 function oniLeg(fb, hx, hy, fx, by, front, pal, ink, lift) {
   const gy = -3.4 + by + lift;
-  fb.limbO(hx, hy, (hx + fx) / 2 + (front ? 2 : 0.4), (hy + gy) / 2, 12.5, 10.5, front ? pal.s2 : pal.s1, ink);
-  fb.limbO((hx + fx) / 2 + (front ? 2 : 0.4), (hy + gy) / 2, fx, gy, 10.5, 9.5, front ? pal.s2 : pal.s1, ink);
-  fb.thick(hx - 2.4, hy + 2, fx - 3.4, gy - 3.6, 2.2, 2.4, front ? pal.s3 : pal.s2, 200);
-  // big foot
-  fb.ellO(fx + 2, gy + 1.6, 7.4, 3.4, front ? pal.s2 : pal.s1, ink);
-  fb.ell(fx, gy + 0.6, 4.6, 1.6, front ? pal.s3 : pal.s2, 220);
-  // toe claws
-  fb.polyO([fx + 6.6, gy + 2.6, fx + 10.4, gy + 3.6, fx + 7.2, gy + 0.4], pal.tooth, ink);
-  fb.polyO([fx + 2.4, gy + 3.6, fx + 5.8, gy + 4.6, fx + 3.4, gy + 1.8], pal.tooth, ink);
-  // knee wrap
-  fb.thick(fx - 4.6, gy - 7.4, fx + 3.2, gy - 7.0, 2.4, 2.4, pal.gold, 235);
+  const kx = (hx + fx) / 2 + (front ? 2 : 0.4), ky = (hy + gy) / 2;
+  // thick crimson thigh
+  fb.limbO(hx, hy, kx, ky, 12.5, 10.2, front ? pal.s2 : pal.s1, ink);
+  fb.thick(hx - 2.4, hy + 2, kx - 2.8, ky - 2.2, 2.2, 2.0, front ? pal.s3 : pal.s2, 215);
+  // iron greave over the shin
+  fb.limbO(kx, ky, fx, gy - 0.4, 9.8, 8.6, front ? pal.iron1 : pal.iron0, ink);
+  fb.thick(kx + 0.6, ky + 1.2, fx - 0.2, gy - 3.2, 2.6, 2.2, front ? pal.iron2 : pal.iron1, 235);
+  fb.thick(kx + 1.8, ky + 0.8, fx + 0.8, gy - 3.6, 1.1, 0.9, front ? pal.iron3 : pal.iron2, 230);
+  // gold shin bands
+  fb.thick(kx - 4.2, ky + 2.4, kx + 4.8, ky + 2.0, 2.0, 2.0, pal.gold, 235);
+  fb.thick(fx - 4.2, gy - 5.6, fx + 4.4, gy - 5.8, 2.0, 2.0, pal.gold, 235);
+  fb.thick(kx - 3.6, ky + 1.6, kx + 2.6, ky + 1.3, 0.8, 0.8, pal.goldHi, 225);
+  // knee guard with spike
+  fb.diskO(kx, ky - 0.4, 3.6, front ? pal.iron2 : pal.iron1, ink);
+  fb.disk(kx - 1.0, ky - 1.3, 1.2, front ? pal.iron3 : pal.iron2, 235);
+  fb.polyO([kx + 1.6, ky - 2.2, kx + 7.8, ky - 4.6, kx + 3.2, ky + 0.2], pal.horn1, ink);
+  fb.line(kx + 2.4, ky - 2.0, kx + 6.2, ky - 3.6, pal.horn2, 225);
+  // big clawed foot
+  fb.ellO(fx + 2, gy + 1.6, 7.6, 3.5, front ? pal.s2 : pal.s1, ink);
+  fb.ell(fx, gy + 0.6, 4.8, 1.6, front ? pal.s3 : pal.s2, 225);
+  fb.thick(fx - 5.2, gy + 2.8, fx + 7.4, gy + 2.8, 1.4, 1.4, pal.iron0, 230);
+  // toe claws (ivory, shaded)
+  fb.polyO([fx + 6.8, gy + 2.4, fx + 11.2, gy + 3.8, fx + 7.4, gy + 0.2], pal.tooth, ink);
+  fb.polyO([fx + 2.4, gy + 3.6, fx + 6.2, gy + 4.8, fx + 3.4, gy + 1.6], pal.tooth, ink);
+  fb.line(fx + 8.0, gy + 1.6, fx + 9.6, gy + 2.6, pal.tooth0 || pal.horn0, 220);
 }
 
 function oniArm(fb, sx, sy, hx, hy, pal, ink, back, scale) {
@@ -358,13 +373,29 @@ function oniArm(fb, sx, sy, hx, hy, pal, ink, back, scale) {
 }
 
 function oniPauldron(fb, x, y, pal, ink, elite) {
-  // big spiked shoulder guard
-  const pts = [x - 8, y + 2, x - 6, y - 6, x + 1, y - 10, x + 9, y - 8, x + 12, y - 1, x + 9, y + 5, x - 1, y + 5];
-  fb.polyO(pts, elite ? pal.gold : pal.bracer1, ink);
-  fb.poly([x - 5, y - 5, x + 1, y - 8.6, x + 8, y - 7, x + 9.6, y - 2.4, x + 3, y - 4.4, x - 2.6, y - 1.6], elite ? pal.goldHi : pal.bracer2);
-  fb.poly([x + 1, y - 10, x + 5.4, y - 15.4, x + 6.4, y - 8.2], pal.horn1, ink);
-  fb.poly([x - 6, y - 6, x - 8, y - 11.4, x - 2, y - 8.6], pal.horn1, ink);
-  fb.diskO(x + 2.4, y - 1.2, 2.0, pal.gold, ink); fb.disk(x + 1.8, y - 1.8, 0.8, pal.goldHi);
+  // layered spiked iron shoulder guard: lower lame, upper dome, gold rim, horn spikes
+  // lower lame
+  fb.polyO([x - 8.4, y + 3.2, x + 10.4, y + 4.0, x + 10.0, y + 8.2, x + 2.0, y + 8.8, x - 7.4, y + 7.4], elite ? pal.gold : pal.iron1, ink);
+  fb.poly([x - 6.4, y + 4.2, x + 8.8, y + 4.8, x + 8.4, y + 6.2, x - 5.6, y + 5.8], elite ? pal.goldHi : pal.iron2);
+  // upper dome
+  const pts = [x - 9.2, y + 3.0, x - 7.4, y - 5.4, x - 1.2, y - 10.6, x + 7.4, y - 9.6, x + 12.2, y - 2.4, x + 10.8, y + 4.0, x + 1.0, y + 4.8];
+  fb.polyO(pts, elite ? pal.gold : pal.iron1, ink);
+  // lit bevel
+  fb.poly([x - 6.4, y - 4.6, x - 1.2, y - 9.2, x + 6.8, y - 8.4, x + 10.0, y - 3.2, x + 4.4, y - 5.2, x - 2.2, y - 4.2, x - 4.6, y - 1.2], elite ? pal.goldHi : pal.iron2);
+  fb.thick(x - 4.6, y - 5.2, x + 5.6, y - 7.2, 1.4, 1.3, elite ? P.white : pal.iron3, 235);
+  fb.thick(x + 6.0, y - 6.8, x + 9.4, y - 2.6, 1.1, 1.0, elite ? pal.goldHi : pal.iron3, 210);
+  // dark underside lip + gold rim
+  fb.thick(x - 8.2, y + 3.4, x + 10.2, y + 4.2, 1.7, 1.7, elite ? pal.goldHi : pal.gold);
+  fb.thick(x - 7.0, y + 2.2, x + 8.6, y + 2.8, 0.9, 0.9, elite ? pal.gold : pal.goldHi, 215);
+  // rivets
+  for (const rx of [-5.4, 0.2, 5.6]) { fb.diskO(x + rx, y + 1.4, 1.25, pal.gold, ink); fb.disk(x + rx - 0.4, y + 1.0, 0.5, pal.goldHi); }
+  // horn spikes (ivory, dark bases)
+  fb.polyO([x - 1.2, y - 10.6, x + 3.6, y - 17.4, x + 5.4, y - 8.6], pal.horn1, ink);
+  fb.poly([x + 0.2, y - 11.4, x + 3.4, y - 15.8, x + 3.8, y - 10.4], pal.horn2);
+  fb.polyO([x - 7.4, y - 5.4, x - 10.6, y - 12.4, x - 3.6, y - 8.8], pal.horn1, ink);
+  fb.poly([x - 7.4, y - 6.6, x - 9.4, y - 10.8, x - 5.2, y - 8.6], pal.horn2);
+  // centre medallion
+  fb.diskO(x + 3.2, y - 1.6, 2.2, pal.gold, ink); fb.disk(x + 2.5, y - 2.3, 0.9, pal.goldHi);
 }
 
 function oniClub(fb, hx, hy, a, pal, ink, elite) {
@@ -437,6 +468,14 @@ function oniHead(fb, p, hx, hy, pal, ink, elite, mode, fi) {
   fb.polyO([hx - 3, hy - 6, hx - 11, hy - 10, hx - 8, hy - 4, hx - 13, hy - 1, hx - 8, hy + 1.6, hx - 11.6, hy + 6.4, hx - 5.6, hy + 5, hx - 5.6, hy + 9.4, hx - 0.6, hy + 6.6], pal.mane1, ink);
   fb.poly([hx - 5, hy - 6, hx - 9.4, hy - 8.4, hx - 7.2, hy - 3.6, hx - 9, hy - 0.6, hx - 5, hy - 1.2], pal.mane2);
   fb.poly([hx - 6.6, hy + 2.2, hx - 9.8, hy + 4.2, hx - 5.8, hy + 4.6], pal.mane0);
+  // topknot (dark hair bound with gold ring, sweeping back)
+  {
+    const kx = hx - 6.4, ky = hy - 7.6, sw = Math.sin(fi * 0.3) * 0.8;
+    fb.polyO([kx + 1.4, ky + 1.2, kx - 2.6, ky - 2.2, kx - 8.2 + sw, ky - 3.0, kx - 10.6 + sw, ky - 6.8, kx - 7.2 + sw, ky - 5.0, kx - 8.0 + sw, ky - 1.2, kx - 3.0, ky + 2.2], pal.iron0, ink);
+    fb.poly([kx - 2.6, ky - 1.0, kx - 7.2 + sw, ky - 2.0, kx - 9.2 + sw, ky - 4.8, kx - 6.4 + sw, ky - 3.2, kx - 4.0, ky - 1.8], pal.iron2, 225);
+    fb.thick(kx - 0.2, ky - 1.4, kx + 2.2, ky + 1.6, 2.6, 2.6, pal.gold);
+    fb.line(kx + 0.2, ky - 1.0, kx + 1.6, ky + 0.6, pal.goldHi, 230);
+  }
   // horns
   oniHorns(fb, hx, hy, pal, ink, elite, 0);
   // ear
@@ -490,6 +529,11 @@ function oniHeadFront(fb, p, hx, hy, pal, ink, elite, fi) {
   fb.polyO([hx - 8, hy - 4, hx - 14, hy - 8, hx - 9.6, hy - 1, hx - 14.6, hy + 3, hx - 8, hy + 3.4, hx - 8, hy + 9, hx - 3.4, hy + 5.4, hx, hy + 9.6, hx + 3.4, hy + 5.4, hx + 8, hy + 9, hx + 8, hy + 3.4, hx + 14.6, hy + 3, hx + 9.6, hy - 1, hx + 14, hy - 8, hx + 8, hy - 4], pal.mane1, ink);
   fb.poly([hx - 6, hy - 3, hx - 11, hy - 6, hx - 8, hy - 0.6, hx - 10, hy + 2, hx - 6, hy + 1.4], pal.mane2);
   fb.poly([hx + 6, hy - 3, hx + 11, hy - 6, hx + 8, hy - 0.6, hx + 10, hy + 2, hx + 6, hy + 1.4], pal.mane2);
+  // topknot (front)
+  fb.polyO([hx - 3.4, hy - 8.6, hx - 3.8, hy - 12.6, hx - 1.2, hy - 14.4, hx + 1.8, hy - 13.4, hx + 3.0, hy - 10.0, hx + 1.2, hy - 8.2], pal.iron0, ink);
+  fb.poly([hx - 2.4, hy - 10.4, hx - 2.4, hy - 12.6, hx - 0.8, hy - 13.6, hx + 0.8, hy - 12.8, hx + 0.6, hy - 10.8], pal.iron2, 235);
+  fb.thick(hx - 3.6, hy - 9.2, hx + 3.0, hy - 9.4, 2.4, 2.4, pal.gold);
+  fb.line(hx - 2.4, hy - 10.0, hx + 1.6, hy - 10.2, pal.goldHi, 230);
   // horns (mirrored)
   oniHorns(fb, hx, hy, pal, ink, elite, 1);
   fb.save && 0;
@@ -546,7 +590,7 @@ function oniHeadFront(fb, p, hx, hy, pal, ink, elite, fi) {
 }
 
 ACTORS.oni = {
-  cw: 190, ch: 160, ox: 95, oy: 128,
+  cw: 224, ch: 176, ox: 112, oy: 140, baseScale: 1.08,
   base: ONI_BASE,
   clips: compileActor({ base: ONI_BASE, clips: ONI_CLIPS }),
   draw(fb, p, pose, view, face) { drawOni(fb, p, view, pose); },

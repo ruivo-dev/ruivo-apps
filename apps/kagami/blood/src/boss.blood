@@ -213,7 +213,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
                 let ang = base + (i.to_f32() - 2.0) * 0.25
                 let cx = std.f32.cos(ang)
                 let cy = std.f32.sin(ang)
-                let _ = spawn_telegraph(mut w, TS_LINE, b2.x, b2.y, cx, cy, 300.0, 16.0, ST_TEAL, windup, 5, 1, owner_idx, 0.0)
+                let _ = spawn_telegraph(mut w, TS_LINE, b2.x, b2.y, cx, cy, 220.0, 10.0, ST_TEAL, windup, 5, 1, owner_idx, 0.0)
             }
         }
     } else if kind == 1 {
@@ -371,7 +371,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
                 let ang = i.to_f32() * TAU / 8.0
                 let cx = std.f32.cos(ang)
                 let cy = std.f32.sin(ang)
-                let _ = spawn_telegraph(mut w, TS_LINE, b2.x, b2.y, cx, cy, 300.0, 16.0, ST_TEAL, windup, 5, 1, owner_idx, 0.0)
+                let _ = spawn_telegraph(mut w, TS_LINE, b2.x + cx * 54.0, b2.y + cy * 54.0, cx, cy, 240.0, 9.0, ST_TEAL, windup, 5, 1, owner_idx, 0.0)
             }
         } else if mv == 5 {
             let cx0 = clampf(p.x, FLOOR_X0 + 24.0, FLOOR_X1 - 24.0)

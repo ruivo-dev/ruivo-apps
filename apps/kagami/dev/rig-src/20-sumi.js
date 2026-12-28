@@ -2,14 +2,14 @@
 // YOKAI 1 — SUMI, the ink rat (~30px tall)
 // ===========================================================================
 const SUMI_PAL = {
-  fur0: '#0a1020', fur1: '#19233e', fur2: '#2c3e66', fur3: '#5f84bc',
-  ear: '#3a2e6a', earHi: '#b0648a', eye: '#ff4a55', eyeCore: '#ffe0d0', glow: '#ff7a70',
-  nose: '#3a4a72', tooth: '#f6f6ff', tongue: '#d63a3f', whisk: '#8fb0d0',
-  ink: '#141a2e', inkHi: '#2c3e66', accent: '#f6c453', accentHi: '#ffe9a8',
+  fur0: '#070b16', fur1: '#111a30', fur2: '#1f2e52', fur3: '#365488', furHi: '#6f9ed0', rim: '#8fd6e8',
+  ear: '#2e2858', earHi: '#c0609a', eye: '#ff3a4a', eyeCore: '#ffe6dc', eyeRim: '#ff8a6a', glow: '#ff5a5a',
+  nose: '#101826', tooth: '#fff8ee', tooth0: '#c8c4d8', tongue: '#d63a4a', tongueHi: '#ff8a8a', whisk: '#9fc4e0',
+  ink: '#0e1628', inkHi: '#25406c', accent: '#f6c453', accentHi: '#ffe9a8', puddle: '#0c1426', puddleHi: '#2a466e',
 };
 const SUMI_PAL_E = Object.assign({}, SUMI_PAL, {
-  fur1: '#222a4e', fur2: '#3a4c7e', fur3: '#7fa4e0', eye: '#ffb03a', eyeCore: '#fff4d0', glow: '#ffd05a',
-  earHi: '#f6c453', ink: '#2a1430', inkHi: '#7a2a4a',
+  fur1: '#1a1e3e', fur2: '#2e3a6e', fur3: '#4e6aa8', furHi: '#8fb8ec', rim: '#ffd27a',
+  eye: '#ffb03a', eyeCore: '#fff4d0', eyeRim: '#ffd27a', glow: '#ffb84a', earHi: '#f6c453', ink: '#26122e', inkHi: '#6a2a4a', puddleHi: '#5a2a4a',
 });
 
 const SUMI_BASE = {
@@ -105,233 +105,342 @@ function ykStars(fb, cx, cy, n, clock, c1, c2) {
 
 function sumiNSPal(pose) { return pose.elite ? SUMI_PAL_E : SUMI_PAL; }
 
+// SUMI v2 — sleek elongated ink-wolf: hunched shoulders, sharp ears, burning red
+// eyes, brush-stroke tail dripping into wisps, pale teal rim so it reads on slate.
 function drawSumi(fb, p, view, pose, face) {
   const pal = sumiNSPal(pose), ink = INK;
   const elite = pose && pose.elite;
-  const ns = view === 1 ? 1 : view === 2 ? -1 : 0;
-  // puddle
-  if (p.puddle > 0.02) {
-    const px = p.x * 0.4, r = p.puddle;
-    fb.ell(px, 2.0, 17 * r, 4.8 * r, pal.ink, 235);
-    fb.ell(px - 2.5, 1.2, 9 * r, 2.4 * r, pal.inkHi, 220);
-    fb.ell(px + 5, 2.6, 4 * r, 1.2 * r, pal.fur3, 180);
-    fb.ell(px - 6, 3.2, 1.3 * r, 0.8 * r, pal.fur2, 255);
+  const back = view === 2, front = view === 1, side = !back && !front;
+  const fi = p._fi || 0;
+  const bx = p.x, by = p.lift, cy = by + (p.crouch || 0) * 0.7, st = p.stretch || 0;
+  // ---- puddle (ink pool while rising / dead) ----
+  if ((p.puddle || 0) > 0.02) {
+    const px = bx * 0.4, r = p.puddle;
+    fb.ell(px, 2.0, 21 * r, 5.4 * r, pal.puddle, 238);
+    fb.ell(px - 2.5, 1.4, 11 * r, 2.8 * r, pal.puddleHi, 225);
+    fb.ell(px + 6, 2.8, 5 * r, 1.4 * r, pal.rim, 150);
+    fb.ell(px - 7, 3.4, 1.6 * r, 0.9 * r, pal.fur2, 255);
+    for (let i = 0; i < 3; i++) fb.arc(px - 10 + i * 9, 2.2, 6 * r, 0.2, 1.1, 0.8, pal.rim, 150);
   }
-  if (p.dissolve >= 0.985) { if (p.stars) ykStars(fb, p.x, -14, 3, p.clock, pal.accent, P.white); return; }
-  fb.ell(p.x * 0.5, 1.6, 15, 3.8, C('#04060d'), 125);
-  const bx = p.x, by = p.lift, cy = by + p.crouch * 0.7, st = p.stretch;
-  if (ns === 0) {
-    // --- SIDE VIEW ---
-    // tail (behind)
-    const tx0 = bx - 12 - st * 0.4, ty0 = -9 + cy;
-    const tail = new Float32Array(14), tw = [1.6, 2.1, 1.9, 1.4, 1.0, 0.6];
-    huPts(tx0, ty0, tx0 - 5.5, ty0 + 1.5 - p.tailA * 5, tx0 - 11.5, ty0 + 3 - p.tailA * 13 - p.tailCurl * 4.5, tw, tail, 0);
-    huRibbon(fb, tail, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.6);
-    // far legs (darker)
+  if (p.dissolve >= 0.985) { if (p.stars) ykStars(fb, bx, -16, 3, p.clock, pal.accent, P.white); return; }
+  fb.ell(bx * 0.5, 1.6, 18, 4.0, C('#04060d'), 130);
+  const eyeG = 0.65 + (p.glow || 0) * 0.75;
+  // helper for stretched x
+  const SX = x => x + (x > 0 ? st * 0.6 : -st * 0.26);
+  if (side) {
+    // ================= SIDE PROFILE =================
+    // ---- brush-stroke tail (behind) ----
+    const rx0 = bx - 19 + (st > 0 ? 0 : 0), ry0 = -14.5 + cy;
+    const tA = p.tailA || 0, tC = p.tailCurl || 0;
+    const tx = rx0 - 14 - tA * 7, ty = ry0 - 8 - tA * 13 - tC * 7;
+    // thin bristle strands (behind main tail)
+    {
+      const bp1 = new Float32Array(12), bw1 = [1.6, 1.8, 1.4, 0.9, 0.4];
+      huPts(rx0, ry0, rx0 - 10 - tA * 3, ry0 - 2 - tA * 4 - tC * 3, tx - 7 - tA * 2, ty - 4 - tC * 2, bw1, bp1, 0);
+      huRibbon(fb, bp1, bw1, pal.fur2, ink, null, -1, pal.rim, 1, 0.1, 0.6);
+      const bp2 = new Float32Array(12);
+      huPts(rx0 + 1, ry0 + 1.4, rx0 - 9 - tA * 2, ry0 + 3 - tA * 3 - tC * 2, tx - 3 - tA * 2, ty + 6 + tC * 2, bw1, bp2, 0);
+      huRibbon(fb, bp2, bw1, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.55);
+    }
+    // main tail: broad brush stroke tapering to a dab
+    {
+      const tp = new Float32Array(21), tw = [3.8, 4.8, 4.4, 3.6, 2.7, 1.9, 1.1, 0.5];
+      huPts(rx0, ry0, rx0 - 9 - tA * 4, ry0 - 3 - tA * 4 - tC * 6, tx, ty, tw, tp, 0);
+      huRibbon(fb, tp, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.12, 0.62);
+      // pale teal top sheen + inner stroke lines
+      fb.thick(tp[4], tp[5] - 0.6, tp[10], tp[11] - 0.4, 1.2, 0.9, pal.rim, 220);
+      fb.thick(tp[10], tp[11] - 0.4, tp[14], tp[15], 0.9, 0.6, pal.rim, 190);
+      fb.line(tp[6], tp[7] + 1.2, tp[12], tp[13] + 1.4, pal.fur0, 220);
+      // ink drips + rising wisps from the tail tip
+      for (let i = 0; i < 3; i++) {
+        const dx = tx - 1 + i * 2.6, dy = ty + 8 + i * 2.4 + ((fi + i) % 2) * 0.8;
+        fb.ell(dx, dy, 1.3 - i * 0.22, 1.7 - i * 0.24, i === 0 ? pal.inkHi : pal.ink, 235);
+      }
+      fb.ell(tx - 2.2, ty + 2.6, 1.5, 2.0, pal.inkHi, 235);
+      fb.disk(tx - 2.6, ty + 2.2, 0.55, pal.rim, 230);
+    }
+    // ---- far legs (darker, behind body) ----
     const legY = 0 + by;
-    sumiLeg(fb, bx + 7 + st * 0.5 - p.legB * 3.2, cy, legY, -Math.max(0, p.legB) * 2.2, pal, true);
-    sumiLeg(fb, bx - 9 - st * 0.4 + p.legA * 3.2, cy, legY, -Math.max(0, -p.legA) * 2.2, pal, true);
-    // body
+    sumiLeg(fb, bx + SX(10) - 0 + (p.legB || 0) * 3.2, cy, legY, -Math.max(0, p.legB || 0) * 2.2, pal, true);
+    sumiLeg(fb, bx - 13 - st * 0.2 + (p.legA || 0) * 3.2, cy, legY, -Math.max(0, -(p.legA || 0)) * 2.2, pal, true);
+    // ---- body: long, low, hunched at the shoulders ----
     const body = [
-      tx0, ty0 + 1, bx - 11, -17 + cy, bx - 3, -19.5 + cy, bx + 5 + st * 0.3, -17 + cy, bx + 10 + st * 0.5, -14 + cy,
-      bx + 8 + st * 0.5, -6 + cy, bx - 1, -4.5 + cy, bx - 10, -5.5 + cy,
+      bx + SX(-21), -15 + cy, bx + SX(-18), -20 + cy, bx + SX(-11), -22.5 + cy, bx + SX(-2), -23.5 + cy, bx + SX(7), -22 + cy, bx + SX(14), -17.5 + cy,
+      bx + SX(16), -12 + cy, bx + SX(11), -8 + cy, bx + SX(3), -7 + cy, bx + SX(-6), -7.6 + cy, bx + SX(-15), -9.6 + cy, bx + SX(-21), -11.8 + cy,
     ];
     fb.polyO(body, pal.fur1, ink);
-    // belly/under shade
-    fb.poly([bx - 10, -5.5 + cy, bx - 1, -4.5 + cy, bx + 8 + st * 0.5, -6 + cy, bx + 6 + st * 0.5, -9.5 + cy, bx - 2, -8.5 + cy, bx - 9, -9.5 + cy], pal.fur0);
-    // back highlight rim
-    fb.poly([bx - 9.5, -16 + cy, bx - 3, -18 + cy, bx + 4.5 + st * 0.3, -15.6 + cy, bx + 3.5 + st * 0.3, -13.4 + cy, bx - 3, -15.4 + cy, bx - 9, -13.6 + cy], pal.fur2);
-    fb.thick(bx - 6.5, -17 + cy, bx + 2.5 + st * 0.25, -16.6 + cy, 1.3, 1.5, pal.fur3);
-    // ink drips along back
-    const fi = p._fi || 0;
-    ykDrip(fb, bx - 7 + ((fi + 1) % 3), -15 + cy + 8, 1.2, pal, ink);
-    ykDrip(fb, bx - 1.5, -13 + cy + 9.5, 1.0, pal, ink);
-    // near legs
-    const nxF = bx + 9 + st * 0.5 + p.legA * 3.4, nxB = bx - 8 - st * 0.4 - p.legB * 3.4;
-    sumiLeg(fb, nxB, cy, legY, -Math.max(0, p.legB) * 2.6, pal, false);
-    sumiLeg(fb, nxF, cy, legY, -Math.max(0, p.legA) * 2.6, pal, false);
-    // head
-    const hx = bx + 12 + st * 0.62 + p.headX, hy = -13.5 + cy - p.headUp * 3.5 + p.headY;
-    // ears (behind head)
-    fb.polyO([hx - 4.5, hy - 3.2, hx - 5.6, hy - 9.2, hx - 1.2, hy - 6.2], pal.fur1, ink);
-    fb.poly([hx - 4.3, hy - 4.4, hx - 5.0, hy - 7.8, hx - 2.4, hy - 5.9], pal.ear);
-    fb.polyO([hx + 0.2, hy - 4.0, hx + 0.8, hy - 10.0, hx + 4.6, hy - 6.0], pal.fur1, ink);
-    fb.poly([hx + 0.8, hy - 5.2, hx + 1.2, hy - 8.5, hx + 3.5, hy - 6.0], pal.earHi);
-    // jaw (if open)
-    if (p.jaw > 0.12) {
-      const jy = hy + 2.6 + p.jaw * 3.0;
-      fb.polyO([hx + 0.5, hy + 2.2, hx + 7.6, hy + 0.8, hx + 8.4, jy + 1.2, hx + 3.5, jy + 2.6, hx + 0.2, jy + 2.0], pal.fur1, ink);
-      fb.poly([hx + 2.2, hy + 2.6, hx + 7.0, hy + 1.6, hx + 6.6, jy + 0.9, hx + 3.0, jy + 1.6], pal.tongue);
-      // fangs
-      fb.polyO([hx + 5.4, hy + 1.4, hx + 6.4, hy + 1.0, hx + 6.0, hy + 3.4], pal.tooth, ink);
-      fb.polyO([hx + 3.0, jy + 1.6, hx + 4.0, jy + 1.4, hx + 3.7, jy - 0.8], pal.tooth, ink);
+    // deep belly shade
+    fb.poly([bx + SX(-20), -11.6 + cy, bx + SX(-14), -9.4 + cy, bx + SX(-5), -7.4 + cy, bx + SX(4), -6.8 + cy, bx + SX(11), -7.8 + cy, bx + SX(15), -10.6 + cy, bx + SX(10), -11.4 + cy, bx + SX(2), -10.2 + cy, bx + SX(-8), -10.8 + cy, bx + SX(-15), -12.4 + cy], pal.fur0);
+    // lit back band + pale teal rim (hunched back)
+    fb.poly([bx + SX(-14), -21 + cy, bx + SX(-7), -23.2 + cy, bx + SX(1), -23.8 + cy, bx + SX(8), -22.6 + cy, bx + SX(13.6), -18.4 + cy, bx + SX(11), -15.8 + cy, bx + SX(5), -19.2 + cy, bx + SX(-2), -20.4 + cy, bx + SX(-8), -19.8 + cy, bx + SX(-13), -18.2 + cy], pal.fur2);
+    fb.thick(bx + SX(-12), -20.6 + cy, bx + SX(-2), -22.6 + cy, 1.5, 1.6, pal.rim, 225);
+    fb.thick(bx + SX(-2), -22.6 + cy, bx + SX(8), -21.6 + cy, 1.6, 1.3, pal.furHi, 235);
+    // shoulder / haunch muscle lines + ink sheen streaks
+    fb.arc(bx + SX(8.5), -14 + cy, 5.0, -1.4, 0.9, 1.1, pal.fur0, 220);
+    fb.arc(bx + SX(-11), -13.4 + cy, 5.4, -1.2, 1.1, 1.0, pal.fur0, 210);
+    fb.thick(bx + SX(2), -15.6 + cy, bx + SX(8), -14.8 + cy, 0.9, 0.8, pal.fur2, 220);
+    fb.thick(bx + SX(-8), -14.4 + cy, bx + SX(-2), -13.8 + cy, 0.9, 0.8, pal.fur2, 210);
+    // hackle ink tufts along neck/shoulder
+    for (let i = 0; i < 4; i++) {
+      const hx = bx + SX(2 + i * 3.4), hy = -22.6 + cy + i * 0.9;
+      fb.polyO([hx - 2.2, hy + 1.6, hx + 0.6 + i * 0.2, hy - 3.4 - (i % 2) * 0.8, hx + 2.6, hy + 1.8], i % 2 ? pal.fur2 : pal.fur1, ink);
+      fb.line(hx + 0.4 + i * 0.1, hy - 0.2, hx + 0.6 + i * 0.2, hy - 3.0, pal.rim, 205);
     }
-    // head wedge
+    // ink droplets beading along the flank
+    ykDrip(fb, bx + SX(-6) + ((fi + 1) % 3), -12 + cy, 1.15, pal, ink);
+    ykDrip(fb, bx + SX(4), -10.6 + cy + ((fi) % 2), 1.0, pal, ink);
+    // ---- near legs ----
+    sumiLeg(fb, bx - 13 - st * 0.2 - (p.legB || 0) * 3.4, cy, legY, -Math.max(0, -(p.legB || 0)) * 2.6, pal, false);
+    sumiLeg(fb, bx + SX(10) + (p.legA || 0) * 3.6, cy, legY, -Math.max(0, p.legA || 0) * 2.6, pal, false);
+    // ---- head ----
+    const hx = bx + SX(15) + (p.headX || 0), hy = -20 + cy - (p.headUp || 0) * 3.2 + (p.headY || 0);
+    // far ear (behind)
+    fb.polyO([hx - 5.2, hy - 4.2, hx - 6.0, hy - 15.6, hx - 0.4, hy - 7.2], pal.fur1, ink);
+    fb.poly([hx - 4.2, hy - 5.4, hx - 5.0, hy - 13.2, hx - 1.6, hy - 7.4], pal.ear);
+    fb.line(hx - 4.8, hy - 7.0, hx - 5.2, hy - 12.0, pal.rim, 200);
+    // open jaw (behind upper head)
+    if ((p.jaw || 0) > 0.12) {
+      const jw = p.jaw, jy = hy + 2.6 + jw * 3.2;
+      fb.polyO([hx + 0.8, hy + 1.6, hx + 8.8, hy + 0.2, hx + 10.4, jy + 0.6, hx + 5.0, jy + 2.8, hx + 0.4, jy + 2.0], pal.fur1, ink);
+      fb.poly([hx + 2.6, hy + 2.2, hx + 8.4, hy + 1.0, hx + 8.4, jy + 0.2, hx + 3.6, jy + 1.4], '#3a1024');
+      fb.poly([hx + 4.0, hy + 2.6, hx + 7.6, hy + 1.8, hx + 7.2, jy - 0.4, hx + 4.6, jy + 0.4], pal.tongue);
+      fb.line(hx + 4.4, hy + 2.6, hx + 6.8, hy + 2.2, pal.tongueHi, 220);
+      // fangs: upper long canine + lower fang
+      fb.polyO([hx + 6.8, hy + 1.4, hx + 8.4, hy + 0.9, hx + 8.0, hy + 4.8], pal.tooth, ink);
+      fb.polyO([hx + 3.4, jy + 1.0, hx + 4.8, jy + 1.2, hx + 4.4, jy - 2.2], pal.tooth, ink);
+      fb.polyO([hx + 9.2, hy + 0.4, hx + 10.4, hy + 0.6, hx + 9.8, jy + 0.6, hx + 9.0, jy + 0.2], pal.fur1, ink);
+    }
+    // head wedge (skull → long snout)
     const head = [
-      hx - 5.2, hy - 1.2, hx - 3.4, hy - 6.0, hx + 1.6, hy - 6.2, hx + 6.0, hy - 3.2, hx + 10.2, hy - 0.6,
-      hx + 10.4, hy + 1.6, hx + 6.0, hy + 2.4, hx + 1.4, hy + 3.4, hx - 4.0, hy + 3.0, hx - 6.0, hy + 1.2,
+      hx - 6.2, hy - 1.6, hx - 4.0, hy - 7.2, hx + 1.4, hy - 7.6, hx + 6.4, hy - 4.2, hx + 11.0, hy - 1.6, hx + 14.6, hy + 0.2,
+      hx + 14.8, hy + 2.0, hx + 10.4, hy + 2.8, hx + 5.6, hy + 3.8, hx + 0.8, hy + 4.4, hx - 4.6, hy + 3.4, hx - 7.2, hy + 1.4,
     ];
     fb.polyO(head, pal.fur1, ink);
-    // cheek highlight
-    fb.poly([hx - 2.8, hy - 5.0, hx + 1.4, hy - 5.2, hx + 5.4, hy - 2.6, hx + 8.6, hy - 0.6, hx + 4.4, hy - 1.6, hx + 0.4, hy - 2.2, hx - 2.8, hy - 1.2], pal.fur2);
-    fb.thick(hx - 1.6, hy - 4.4, hx + 2.2, hy - 4.2, 1.0, 1.1, pal.fur3);
-    // nose
-    fb.diskO(hx + 10.0, hy + 0.6, 1.5, '#1a1430', ink);
-    fb.disk(hx + 9.6, hy + 0.1, 0.6, pal.fur3);
-    // mouth line
-    if (p.jaw <= 0.12) fb.thick(hx + 6.2, hy + 2.2, hx + 9.4, hy + 1.8, 1.0, 0.9, ink);
-    // whiskers
-    fb.line(hx + 8.6, hy + 1.2, hx + 14.0, hy - 0.8, pal.whisk, 200);
-    fb.line(hx + 8.8, hy + 1.8, hx + 14.2, hy + 2.8, pal.whisk, 170);
-    // eye
-    const ex = hx + 2.2, ey = hy - 1.2;
-    if (p.blink > 0.5) { fb.thick(ex - 2.0, ey + 0.4, ex + 2.0, ey + 0.2, 1.3, 1.3, pal.eye); }
+    // lit crown + brow ridge + cheek shading
+    fb.poly([hx - 3.2, hy - 6.4, hx + 1.4, hy - 6.8, hx + 5.8, hy - 3.8, hx + 10.2, hy - 1.4, hx + 7.4, hy - 1.0, hx + 3.4, hy - 2.8, hx - 0.6, hy - 3.4, hx - 3.6, hy - 2.2], pal.fur2);
+    fb.thick(hx - 2.4, hy - 5.8, hx + 2.4, hy - 5.6, 1.2, 1.2, pal.rim, 225);
+    fb.poly([hx - 6.4, hy - 0.6, hx - 3.4, hy + 2.6, hx + 0.8, hy + 4.0, hx + 4.4, hy + 3.0, hx + 2.0, hy + 1.2, hx - 2.4, hy + 0.6, hx - 5.0, hy - 1.8], pal.fur0, 230);
+    // cheek ruff tufts
+    fb.polyO([hx - 5.6, hy - 1.6, hx - 10.4, hy - 0.4, hx - 6.6, hy + 1.6, hx - 9.2, hy + 4.4, hx - 3.6, hy + 3.8], pal.fur1, ink);
+    fb.line(hx - 6.2, hy - 0.6, hx - 9.2, hy - 0.2, pal.rim, 200);
+    // near ear (big, sharp, tufted)
+    fb.polyO([hx + 0.2, hy - 5.8, hx + 3.4, hy - 17.8, hx + 7.6, hy - 4.4], pal.fur1, ink);
+    fb.poly([hx + 1.8, hy - 6.6, hx + 3.8, hy - 15.0, hx + 6.0, hy - 5.6], pal.ear);
+    fb.poly([hx + 2.8, hy - 7.4, hx + 3.8, hy - 12.4, hx + 4.8, hy - 7.0], pal.earHi, 235);
+    fb.thick(hx + 3.6, hy - 14.2, hx + 3.8, hy - 16.6, 1.2, 0.8, pal.rim, 235);
+    // snout top light + nose
+    fb.thick(hx + 5.4, hy - 2.6, hx + 11.6, hy - 1.0, 1.2, 1.1, pal.fur2, 225);
+    fb.diskO(hx + 14.5, hy + 1.0, 1.8, '#0c1020', ink);
+    fb.disk(hx + 14.0, hy + 0.4, 0.7, pal.rim, 235);
+    fb.line(hx + 12.8, hy - 0.2, hx + 14.8, hy + 0.2, pal.rim, 220);
+    // ---- burning eye (red) with glow halo, slit pupil, highlights, angry brow ----
+    const ex = hx + 3.6, ey = hy - 1.4;
+    if (p.blink > 0.5) { fb.thick(ex - 2.8, ey + 0.5, ex + 2.8, ey + 0.2, 1.4, 1.4, pal.eye); }
     else {
-      if (p.glow > 0.05) fb.disk(ex, ey, 3.2 + p.glow * 1.6, pal.glow, 70);
-      fb.polyO([ex - 2.6, ey - 1.2, ex + 2.6, ey - 2.0, ex + 2.4, ey + 1.6, ex - 2.2, ey + 1.6], '#140c1c', ink);
-      fb.disk(ex + 0.1, ey - 0.1, 1.9, pal.eye);
-      fb.disk(ex + 0.5, ey + 0.1, 0.9, pal.eyeCore);
-      fb.disk(ex - 0.8, ey - 0.9, 0.6, P.white);
+      fb.ell(ex + 0.4, ey, 4.8 + (p.glow || 0) * 1.4, 3.6 + (p.glow || 0) * 1.0, pal.glow, 62 * eyeG);
+      fb.disk(ex + 0.3, ey, 3.6 + (p.glow || 0) * 1.2, pal.eyeRim, 70 * eyeG);
+      fb.polyO([ex - 3.2, ey + 0.6, ex + 0.4, ey - 2.2, ex + 3.8, ey - 1.0, ex + 3.0, ey + 1.6, ex - 1.0, ey + 2.2], pal.eye, ink);
+      fb.poly([ex - 2.0, ey + 0.5, ex + 0.2, ey - 1.4, ex + 2.2, ey - 0.7, ex + 1.6, ey + 0.8, ex - 0.6, ey + 1.2], pal.eyeRim, 225);
+      fb.ell(ex + 0.8, ey + 0.1, 0.7, 1.7, '#2a0a14');
+      fb.disk(ex + 0.6, ey + 0.2, 1.15, pal.eyeCore);
+      fb.disk(ex - 0.9, ey - 0.8, 0.72, P.white);
+      fb.thick(ex - 3.6, ey - 1.6, ex + 3.6, ey - 2.6, 1.5, 1.3, ink);
+      fb.thick(ex - 2.8, ey - 2.6, ex + 2.2, ey - 3.4, 1.1, 0.9, pal.fur2, 230);
     }
-    // angry brow
-    fb.thick(hx - 1.2, hy - 4.4, hx + 5.2, hy - 2.6, 1.3, 1.2, ink);
+    // cheek mark (lightning scar) + whiskers
+    fb.line(hx + 1.4, hy + 1.4, hx + 3.6, hy + 2.2, pal.rim, 210);
+    fb.line(hx + 3.6, hy + 2.2, hx + 2.4, hy + 3.4, pal.rim, 190);
+    fb.line(hx + 9.6, hy + 1.8, hx + 16.0, hy - 0.6, pal.whisk, 215);
+    fb.line(hx + 9.8, hy + 2.6, hx + 16.2, hy + 4.2, pal.whisk, 185);
+    fb.line(hx + 9.2, hy + 2.2, hx + 15.6, hy + 7.4, pal.whisk, 160);
     // elite: gold collar + crest
     if (elite) {
-      fb.limbO(hx - 4.4, hy + 3.4, hx + 1.2, hy + 4.4, 2.4, 2.4, pal.accent, ink);
-      fb.thick(hx - 3.4, hy + 3.2, hx + 0.2, hy + 4.0, 0.9, 0.9, pal.accentHi);
-      fb.polyO([hx - 1.6, hy - 5.4, hx - 2.6, hy - 9.4, hx - 0.4, hy - 7.0, hx + 0.6, hy - 10.2, hx + 1.6, hy - 7.0, hx + 3.6, hy - 9.2, hx + 3.2, hy - 5.2], pal.accent, ink);
-      fb.disk(hx + 0.8, hy - 6.6, 0.9, pal.accentHi);
+      fb.limbO(hx - 6.4, hy + 3.2, hx + 0.6, hy + 4.6, 2.8, 2.8, pal.accent, ink);
+      fb.thick(hx - 5.0, hy + 3.0, hx - 0.2, hy + 4.0, 0.9, 0.9, pal.accentHi, 230);
+      fb.polyO([hx - 1.4, hy - 6.6, hx - 2.6, hy - 11.2, hx - 0.2, hy - 8.4, hx + 1.0, hy - 12.0, hx + 2.0, hy - 8.2, hx + 4.4, hy - 10.8, hx + 3.8, hy - 6.2], pal.accent, ink);
+      fb.disk(hx + 1.0, hy - 7.8, 0.95, pal.accentHi);
     }
-    // stun stars over head
-    if (p.stars > 0.5) ykStars(fb, hx + 1, hy - 13, 3, p.clock, pal.accent, P.white);
-    // strike speed lines
+    if (p.stars > 0.5) ykStars(fb, hx + 1, hy - 17, 3, p.clock, pal.accent, P.white);
+    // lunge speed streaks
     if (p.smear) {
-      fb.thick(bx - 10, -15 + cy, bx - 24, -13 + cy, 2.2, 0.6, pal.eye, 150);
-      fb.thick(bx - 6, -8 + cy, bx - 20, -6 + cy, 1.8, 0.5, pal.fur3, 150);
-      fb.thick(bx - 4, -20 + cy, bx - 15, -21 + cy, 1.4, 0.4, pal.fur3, 120);
+      fb.thick(bx - 14, -19 + cy, bx - 32, -17 + cy, 2.4, 0.6, pal.rim, 170);
+      fb.thick(bx - 10, -11 + cy, bx - 28, -9 + cy, 1.9, 0.5, pal.furHi, 165);
+      fb.thick(bx - 8, -24 + cy, bx - 22, -25 + cy, 1.5, 0.4, pal.fur3, 140);
     }
-  } else {
-    // --- FRONT (ns=1) / BACK (ns=-1) ---
-    const fx = bx;
-    if (ns === 1) {
-      // tail peeking behind
-      const tail = new Float32Array(10), tw = [1.4, 1.9, 1.6, 1.0, 0.5];
-      huPts(fx + 9, -8 + cy, fx + 15, -12 + cy - p.tailA * 3, fx + 17, -18 + cy - p.tailA * 8, tw, tail, 0);
-      huRibbon(fb, tail, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1);
-      // body
-      fb.ellO(fx, -9 + cy, 10 + st * 0.2, 8.5, pal.fur1, ink);
-      fb.ell(fx, -5.5 + cy, 7.5, 4.2, pal.fur0);
-      fb.poly([fx - 6, -14 + cy, fx, -17.5 + cy, fx + 6, -14 + cy, fx + 4, -11.2 + cy, fx, -13.2 + cy, fx - 4, -11.2 + cy], pal.fur2);
-      fb.thick(fx - 3, -15 + cy, fx + 3.5, -15 + cy, 1.2, 1.2, pal.fur3);
-      // paws
-      fb.ellO(fx - 6 + p.legA * 2, -2 - Math.max(0, p.legA) * 2.2 + by, 2.6, 2.0, pal.fur1, ink);
-      fb.ellO(fx + 6 - p.legB * 2, -2 - Math.max(0, p.legB) * 2.2 + by, 2.6, 2.0, pal.fur1, ink);
-      // ears
-      fb.polyO([fx - 8.4, -15 + cy, fx - 9.6, -24 + cy, fx - 3.4, -19 + cy], pal.fur1, ink);
-      fb.polyO([fx + 8.4, -15 + cy, fx + 9.6, -24 + cy, fx + 3.4, -19 + cy], pal.fur1, ink);
-      fb.poly([fx - 8.0, -16.4 + cy, fx - 8.6, -21.8 + cy, fx - 4.8, -18.8 + cy], pal.ear);
-      fb.poly([fx + 8.0, -16.4 + cy, fx + 8.6, -21.8 + cy, fx + 4.8, -18.8 + cy], pal.earHi);
-      // head
-      const hy = -17.5 + cy - p.headUp * 2.5 + p.headY;
-      fb.ellO(fx, hy, 8.2, 6.6, pal.fur1, ink);
-      fb.ell(fx, hy - 2.2, 6.0, 2.6, pal.fur2);
-      fb.ell(fx, hy + 4.4, 4.6, 2.2, pal.fur0);
-      // snout + nose
-      fb.ellO(fx, hy + 3.0, 3.4, 2.4, pal.fur2, ink);
-      fb.diskO(fx, hy + 2.2, 1.5, '#1a1430', ink); fb.disk(fx - 0.4, hy + 1.8, 0.6, pal.fur3);
-      if (p.jaw > 0.12) { fb.ellO(fx, hy + 5.4 + p.jaw, 2.2, 1.8 + p.jaw, pal.tongue, ink); fb.polyO([fx - 1.8, hy + 4.2, fx - 1.0, hy + 4.2, fx - 1.4, hy + 6.2], pal.tooth, ink); fb.polyO([fx + 1.8, hy + 4.2, fx + 1.0, hy + 4.2, fx + 1.4, hy + 6.2], pal.tooth, ink); }
-      // eyes
+  } else if (front) {
+    // ================= FRONT =================
+    // tail rising behind
+    {
+      const txp = bx + 12, typ = -30 + cy - (p.tailA || 0) * 8;
+      const tp = new Float32Array(15), tw = [2.6, 3.4, 3.0, 2.2, 1.3, 0.5];
+      huPts(bx + 4, -10 + cy, bx + 14, -16 + cy - (p.tailA || 0) * 3, txp, typ, tw, tp, 0);
+      huRibbon(fb, tp, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.55);
+      fb.thick(tp[4], tp[5], tp[10], tp[11], 1.1, 0.7, pal.rim, 215);
+      fb.ell(txp - 2, typ + 3, 1.3, 1.8, pal.inkHi, 235);
+    }
+    // body behind head
+    fb.ellO(bx, -11 + cy, 12.5 + Math.max(0, st) * 0.2, 10.5, pal.fur1, ink);
+    fb.ell(bx - 3.6, -10.4 + cy, 4.2, 8.0, pal.fur0, 230);
+    fb.poly([bx - 8, -16 + cy, bx, -21.4 + cy, bx + 8, -16 + cy, bx + 5.4, -14 + cy, bx, -16.6 + cy, bx - 5.4, -14 + cy], pal.fur2);
+    fb.thick(bx - 4, -17.6 + cy, bx + 4.4, -17.6 + cy, 1.3, 1.3, pal.rim, 225);
+    // paws
+    sumiLeg(fb, bx - 7.6 + (p.legA || 0) * 2.0, cy + 1, by, -Math.max(0, p.legA || 0) * 2.2, pal, false);
+    sumiLeg(fb, bx + 7.6 - (p.legB || 0) * 2.0, cy + 1, by, -Math.max(0, p.legB || 0) * 2.2, pal, false);
+    // head facing camera
+    const hy = -21 + cy - (p.headUp || 0) * 2.0 + (p.headY || 0);
+    // ears
+    fb.polyO([bx - 9.6, hy - 3.2, bx - 11.0, hy - 16.0, bx - 2.8, hy - 7.4], pal.fur1, ink);
+    fb.poly([bx - 8.4, hy - 4.8, bx - 9.4, hy - 13.2, bx - 4.0, hy - 7.6], pal.ear);
+    fb.line(bx - 9.0, hy - 6.6, bx - 9.6, hy - 12.2, pal.rim, 205);
+    fb.polyO([bx + 9.6, hy - 3.2, bx + 11.0, hy - 16.0, bx + 2.8, hy - 7.4], pal.fur1, ink);
+    fb.poly([bx + 8.4, hy - 4.8, bx + 9.4, hy - 13.2, bx + 4.0, hy - 7.6], pal.ear);
+    fb.poly([bx + 7.4, hy - 6.2, bx + 8.6, hy - 11.4, bx + 5.2, hy - 7.8], pal.earHi, 235);
+    fb.line(bx + 9.0, hy - 6.6, bx + 9.6, hy - 12.2, pal.rim, 225);
+    // skull + cheek ruffs
+    fb.ellO(bx, hy, 9.2, 7.2, pal.fur1, ink);
+    fb.polyO([bx - 8.6, hy - 0.6, bx - 13.0, hy + 1.4, bx - 8.8, hy + 2.6, bx - 12.2, hy + 5.8, bx - 5.4, hy + 5.0], pal.fur1, ink);
+    fb.polyO([bx + 8.6, hy - 0.6, bx + 13.0, hy + 1.4, bx + 8.8, hy + 2.6, bx + 12.2, hy + 5.8, bx + 5.4, hy + 5.0], pal.fur1, ink);
+    fb.ell(bx, hy - 2.4, 6.4, 2.8, pal.fur2);
+    fb.thick(bx - 3.6, hy - 4.6, bx + 3.6, hy - 4.6, 1.3, 1.3, pal.rim, 225);
+    // muzzle + brow mask
+    fb.ell(bx, hy + 3.4, 4.4, 3.4, pal.fur2);
+    fb.ell(bx, hy + 4.4, 3.4, 2.2, pal.fur3, 200);
+    fb.poly([bx - 6.6, hy - 2.2, bx, hy - 5.0, bx + 6.6, hy - 2.2, bx + 3.6, hy - 0.4, bx, hy - 2.0, bx - 3.6, hy - 0.4], pal.fur0, 235);
+    // eyes: burning red slits with glow
+    for (const s of [-1, 1]) {
+      const ex = bx + s * 4.2, ey = hy - 0.4;
+      if (p.blink > 0.5) fb.thick(ex - 2.6, ey + 0.3, ex + 2.6, ey + 0.3, 1.4, 1.4, pal.eye);
+      else {
+        fb.ell(ex, ey, 4.4 + (p.glow || 0) * 1.2, 3.4 + (p.glow || 0) * 0.8, pal.glow, 62 * eyeG);
+        fb.disk(ex, ey, 3.3 + (p.glow || 0) * 1.0, pal.eyeRim, 65 * eyeG);
+        fb.polyO([ex - 2.6, ey + 0.5, ex + s * 0.4, ey - 2.6, ex + s * -2.4, ey - 0.4, ex - s * 1.4, ey + 2.0], pal.eye, ink);
+        fb.poly([ex - 1.6, ey + 0.4, ex + s * 0.2, ey - 1.6, ex + s * -1.4, ey - 0.4, ex - s * 0.6, ey + 1.0], pal.eyeRim, 225);
+        fb.ell(ex, ey, 0.62, 1.6, '#2a0a14');
+        fb.disk(ex, ey + 0.2, 1.0, pal.eyeCore);
+        fb.disk(ex - s * 0.8, ey - 0.9, 0.65, P.white);
+        fb.thick(ex - s * 2.8, ey - 2.6, ex + s * 2.2, ey - 3.0, 1.4, 1.2, ink);
+      }
+    }
+    // nose + jaw
+    fb.diskO(bx, hy + 3.6, 2.0, '#0c1020', ink);
+    fb.disk(bx - 0.5, hy + 3.0, 0.75, pal.rim, 235);
+    if ((p.jaw || 0) > 0.12) {
+      const jw = p.jaw;
+      fb.ellO(bx, hy + 6.4 + jw * 1.2, 3.4, 1.8 + jw * 2.0, '#3a1024', ink);
+      fb.ell(bx, hy + 6.9 + jw * 1.5, 2.0, 1.0 + jw * 1.1, pal.tongue);
       for (const s of [-1, 1]) {
-        const ex = fx + s * 3.6, ey = hy - 0.4;
-        if (p.glow > 0.05) fb.disk(ex, ey, 3.0 + p.glow * 1.4, pal.glow, 70);
-        fb.polyO([ex - 2.2, ey - 0.8, ex + 2.2, ey - (s < 0 ? 1.6 : 0.2), ex + 1.8, ey + 1.7, ex - 1.8, ey + 1.7], '#140c1c', ink);
-        fb.disk(ex, ey + 0.1, 1.6, pal.eye); fb.disk(ex + 0.2, ey, 0.7, pal.eyeCore);
+        fb.polyO([bx + s * 2.8, hy + 4.8, bx + s * 1.4, hy + 4.8, bx + s * 2.1, hy + 7.4], pal.tooth, ink);
+        fb.polyO([bx + s * 3.0, hy + 7.6 + jw * 1.6, bx + s * 1.8, hy + 7.6 + jw * 1.6, bx + s * 2.4, hy + 5.4 + jw * 1.4], pal.tooth, ink);
       }
-      if (elite) { fb.polyO([fx - 2.6, hy - 5.2, fx - 3.4, hy - 9.6, fx - 0.4, hy - 6.8, fx + 0.6, hy - 10.4, fx + 1.6, hy - 6.8, fx + 3.6, hy - 9.4, fx + 2.8, hy - 5.0], pal.accent, ink); fb.disk(fx + 0.2, hy - 6.4, 0.9, pal.accentHi); }
     } else {
-      // BACK / TOP-DOWN view (facing away): hunched rump, bright segmented spine
-      // ridge, tail curling up across the rump, haunches and ears — no face.
-      const hy = -17.5 + cy - p.headUp * 1.2 + p.headY;
-      const tr = p.tailA, tc = p.tailCurl;
-      // haunches + rear legs planted either side of the rump
-      fb.ellO(fx - 7.6 + p.legB * 1.8, -6.2 + cy, 3.8, 5.0, pal.fur1, ink);
-      fb.ellO(fx + 7.6 - p.legA * 1.8, -6.2 + cy, 3.8, 5.0, pal.fur1, ink);
-      fb.ell(fx - 7.8 + p.legB * 1.8, -5.0 + cy, 1.9, 2.6, pal.fur0);
-      fb.ell(fx + 7.8 - p.legA * 1.8, -5.0 + cy, 1.9, 2.6, pal.fur0);
-      // hind paws with ink-claw hints
-      const pl = -1.6 + by - Math.max(0, p.legB) * 1.6;
-      const pr = -1.6 + by - Math.max(0, p.legA) * 1.6;
-      fb.ellO(fx - 7.0 + p.legB * 1.8, pl, 3.1, 2.1, pal.fur2, ink);
-      fb.ellO(fx + 7.0 - p.legA * 1.8, pr, 3.1, 2.1, pal.fur2, ink);
-      fb.line(fx - 8.2 + p.legB * 1.8, pl + 0.4, fx - 9.6 + p.legB * 1.8, pl + 1.6, pal.fur3, 210);
-      fb.line(fx + 8.2 - p.legA * 1.8, pr + 0.4, fx + 9.6 - p.legA * 1.8, pr + 1.6, pal.fur3, 210);
-      // hunched back: narrower at shoulders, broader rump
-      const bodyR = [
-        fx - 9.8, -13.0 + cy, fx - 5.6, -19.4 + cy, fx, -21.0 + cy, fx + 5.6, -19.4 + cy, fx + 9.8, -13.0 + cy,
-        fx + 8.8, -6.4 + cy, fx, -4.4 + cy, fx - 8.8, -6.4 + cy,
-      ];
-      fb.polyO(bodyR, pal.fur1, ink);
-      // rump / flank shading
-      fb.ell(fx, -7.4 + cy, 6.8, 3.0, pal.fur0);
-      fb.ell(fx - 6.2, -12.0 + cy, 2.4, 2.0, pal.fur2);
-      fb.ell(fx + 6.2, -12.0 + cy, 2.4, 2.0, pal.fur2);
-      // spine ridge from nape to tail root: bold segmented highlight
-      fb.thick(fx, -16.2 + cy, fx, -4.8 + cy, 3.2, 2.0, pal.fur2);
-      fb.thick(fx - 0.4, -15.2 + cy, fx - 0.4, -5.4 + cy, 1.5, 1.0, pal.fur3);
-      for (let i = 0; i < 4; i++) {
-        const sy2 = -14.6 + i * 2.7 + cy;
-        fb.thick(fx - 4.2, sy2 + 0.5, fx + 4.2, sy2, 1.2, 1.2, pal.fur3, 220);
-        fb.thick(fx - 2.6, sy2 + 1.2, fx + 2.8, sy2 + 0.8, 1.0, 1.0, pal.fur0, 210);
-      }
-      // tail rising from the rump, curving out to the right so it reads in silhouette
-      const tail = new Float32Array(18), tw = [2.4, 3.4, 3.2, 2.6, 1.8, 1.2, 0.5];
-      huPts(fx + 0.6, -8.4 + cy, fx + 7.5 + tr * 3, -13.5 + cy - tc * 0.6, fx + 12.5 + tr * 8 - tc * 2.2, -27.5 + cy - tc * 3.6, tw, tail, 0);
-      huRibbon(fb, tail, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.6);
-      // dark ink-tuft tip at the end of the tail
-      const ttx = fx + 12.5 + tr * 8 - tc * 2.2, tty = -27.5 + cy - tc * 3.6;
-      fb.polyO([ttx - 2.6, tty + 1.6, ttx + 0.4, tty - 3.8, ttx + 3.4, tty + 0.8, ttx + 1.0, tty + 4.0], pal.fur1, ink);
-      fb.line(ttx - 0.6, tty - 1.8, ttx + 1.2, tty + 1.6, pal.fur3, 210);
-      // ink drips down the back
-      ykDrip(fb, fx - 5.6, -10.8 + cy, 1.0, pal, ink);
-      ykDrip(fb, fx + 5.2, -12.2 + cy, 0.9, pal, ink);
-      // ears from behind
-      fb.polyO([fx - 8.4, hy - 2.6, fx - 9.8, hy - 11.0, fx - 3.2, hy - 6.2], pal.fur1, ink);
-      fb.polyO([fx + 8.4, hy - 2.6, fx + 9.8, hy - 11.0, fx + 3.2, hy - 6.2], pal.fur1, ink);
-      fb.poly([fx - 7.8, hy - 4.0, fx - 8.6, hy - 9.2, fx - 4.4, hy - 6.0], pal.fur0);
-      fb.poly([fx + 7.8, hy - 4.0, fx + 8.6, hy - 9.2, fx + 4.4, hy - 6.0], pal.fur0);
-      fb.poly([fx - 5.4, hy - 5.2, fx - 6.4, hy - 8.4, fx - 4.2, hy - 6.4], pal.ear);
-      fb.poly([fx + 5.4, hy - 5.2, fx + 6.4, hy - 8.4, fx + 4.2, hy - 6.4], pal.earHi);
-      // back of head: rounded, with fur tufts, no face
-      fb.ellO(fx, hy, 8.0, 6.2, pal.fur1, ink);
-      fb.ell(fx, hy - 2.0, 5.6, 2.8, pal.fur2);
-      fb.thick(fx - 3.4, hy - 2.8, fx + 3.6, hy - 2.8, 1.2, 1.2, pal.fur3);
-      fb.poly([fx - 5.8, hy + 3.6, fx - 4.0, hy + 6.4, fx - 2.0, hy + 4.4, fx, hy + 6.8, fx + 2.2, hy + 4.2, fx + 4.2, hy + 6.2, fx + 5.8, hy + 3.4], pal.fur1);
-      if (elite) { fb.diskO(fx, -21 + cy, 2.4, pal.accent, ink); fb.disk(fx - 0.6, -21.6 + cy, 1.0, pal.accentHi); }
+      fb.thick(bx - 2.6, hy + 5.4, bx, hy + 6.4, 1.25, 1.25, ink);
+      fb.thick(bx, hy + 6.4, bx + 2.6, hy + 5.4, 1.25, 1.25, ink);
+      fb.polyO([bx - 2.4, hy + 5.2, bx - 1.2, hy + 5.4, bx - 1.8, hy + 7.6], pal.tooth, ink);
+      fb.polyO([bx + 2.4, hy + 5.2, bx + 1.2, hy + 5.4, bx + 1.8, hy + 7.6], pal.tooth, ink);
     }
-    if (p.stars > 0.5) ykStars(fb, fx, -28 + cy, 3, p.clock, pal.accent, P.white);
-    if (p.smear) { fb.thick(fx - 8, -12 + cy, fx - 22, -10 + cy, 2.0, 0.5, pal.eye, 150); fb.thick(fx + 8, -12 + cy, fx + 22, -10 + cy, 2.0, 0.5, pal.eye, 150); }
+    // whiskers
+    fb.line(bx - 4.6, hy + 4.0, bx - 12.0, hy + 3.0, pal.whisk, 205); fb.line(bx + 4.6, hy + 4.0, bx + 12.0, hy + 3.0, pal.whisk, 205);
+    fb.line(bx - 4.4, hy + 4.8, bx - 11.4, hy + 6.6, pal.whisk, 170); fb.line(bx + 4.4, hy + 4.8, bx + 11.4, hy + 6.6, pal.whisk, 170);
+    if (elite) { fb.diskO(bx, hy - 5.6, 1.8, pal.accent, ink); fb.disk(bx - 0.5, hy - 6.1, 0.7, pal.accentHi); fb.polyO([bx - 2.6, hy - 7.4, bx - 3.4, hy - 11.4, bx - 0.6, hy - 8.8, bx + 0.4, hy - 11.8, bx + 1.4, hy - 8.6, bx + 3.6, hy - 11.0, bx + 2.8, hy - 7.2], pal.accent, ink); }
+    if (p.stars > 0.5) ykStars(fb, bx, hy - 20, 3, p.clock, pal.accent, P.white);
+    if (p.smear) { fb.thick(bx - 12, -13 + cy, bx - 28, -11 + cy, 2.1, 0.5, pal.eye, 160); fb.thick(bx + 12, -13 + cy, bx + 28, -11 + cy, 2.1, 0.5, pal.eye, 160); }
+  } else {
+    // ================= BACK =================
+    // haunches + hind legs
+    fb.ellO(bx - 9.0 + (p.legB || 0) * 1.8, -6.4 + cy, 4.2, 5.4, pal.fur1, ink);
+    fb.ellO(bx + 9.0 - (p.legA || 0) * 1.8, -6.4 + cy, 4.2, 5.4, pal.fur1, ink);
+    fb.ell(bx - 9.2 + (p.legB || 0) * 1.8, -5.2 + cy, 2.0, 2.8, pal.fur0);
+    fb.ell(bx + 9.2 - (p.legA || 0) * 1.8, -5.2 + cy, 2.0, 2.8, pal.fur0);
+    const pl = -1.4 + by - Math.max(0, p.legB || 0) * 1.8, pr = -1.4 + by - Math.max(0, p.legA || 0) * 1.8;
+    fb.ellO(bx - 7.6 + (p.legB || 0) * 1.8, pl, 3.4, 2.2, pal.fur2, ink);
+    fb.ellO(bx + 7.6 - (p.legA || 0) * 1.8, pr, 3.4, 2.2, pal.fur2, ink);
+    fb.line(bx - 8.8 + (p.legB || 0) * 1.8, pl + 0.4, bx - 10.4 + (p.legB || 0) * 1.8, pl + 1.6, pal.tooth, 235);
+    fb.line(bx + 8.8 - (p.legA || 0) * 1.8, pr + 0.4, bx + 10.4 - (p.legA || 0) * 1.8, pr + 1.6, pal.tooth, 235);
+    // hunched back silhouette
+    const bodyR = [
+      bx - 11.4, -13.6 + cy, bx - 7.6, -21.6 + cy, bx - 1.6, -25.0 + cy, bx + 4.4, -24.4 + cy, bx + 9.6, -20.4 + cy, bx + 11.6, -13.6 + cy,
+      bx + 9.8, -6.6 + cy, bx, -4.4 + cy, bx - 9.8, -6.6 + cy,
+    ];
+    fb.polyO(bodyR, pal.fur1, ink);
+    fb.ell(bx, -7.6 + cy, 7.6, 3.2, pal.fur0);
+    fb.ell(bx - 7.0, -12.6 + cy, 2.8, 2.2, pal.fur2); fb.ell(bx + 7.0, -12.6 + cy, 2.8, 2.2, pal.fur2);
+    // spine ridge: bold segmented highlight + pale rim
+    fb.thick(bx, -19.4 + cy, bx, -5.0 + cy, 3.8, 2.2, pal.fur2);
+    fb.thick(bx - 0.4, -18.4 + cy, bx - 0.4, -5.6 + cy, 1.6, 1.0, pal.rim, 225);
+    for (let i = 0; i < 4; i++) {
+      const sy2 = -17.4 + i * 3.1 + cy;
+      fb.thick(bx - 5.0, sy2 + 0.5, bx + 5.0, sy2, 1.3, 1.3, pal.furHi, 215);
+      fb.thick(bx - 3.0, sy2 + 1.4, bx + 3.2, sy2 + 1.0, 1.1, 1.1, pal.fur0, 220);
+    }
+    // hackle tufts along the spine top
+    for (let i = 0; i < 3; i++) { const hx = bx - 3 + i * 3, hy = -24.4 + cy + Math.abs(i - 1) * 1.2; fb.polyO([hx - 2.2, hy + 1.8, hx + 0.4, hy - 3.2, hx + 2.4, hy + 2.0], pal.fur2, ink); fb.line(hx + 0.4, hy + 0.6, hx + 0.4, hy - 2.4, pal.rim, 210); }
+    // brush tail curling up across the rump
+    {
+      const tr = p.tailA || 0, tc = p.tailCurl || 0;
+      const tp = new Float32Array(21), tw = [3.0, 4.2, 3.8, 3.0, 2.2, 1.5, 0.9, 0.4];
+      huPts(bx + 0.6, -9.0 + cy, bx + 8.0 + tr * 3, -14.5 + cy - tc * 0.6, bx + 14.0 + tr * 8 - tc * 2.4, -30.0 + cy - tc * 3.8, tw, tp, 0);
+      huRibbon(fb, tp, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.58);
+      fb.thick(tp[6], tp[7] - 0.4, tp[12], tp[13] - 0.2, 1.2, 0.9, pal.rim, 220);
+      const ttx = bx + 14.0 + tr * 8 - tc * 2.4, tty = -30.0 + cy - tc * 3.8;
+      // brush tip: flared bristles + ink drip
+      fb.polyO([ttx - 3.0, tty + 2.6, ttx - 4.6, tty - 2.6, ttx - 0.6, tty - 0.6, ttx + 1.0, tty - 5.4, ttx + 3.2, tty - 1.0, ttx + 5.2, tty - 3.4, ttx + 4.0, tty + 2.6], pal.fur1, ink);
+      fb.line(ttx - 0.8, tty - 1.2, ttx + 1.4, tty + 2.4, pal.rim, 220);
+      fb.line(ttx + 2.6, tty - 1.4, ttx + 3.2, tty + 2.0, pal.fur3, 220);
+      fb.ell(ttx + 2.6, tty + 6.0 + ((fi) % 2), 1.2, 1.6, pal.inkHi, 235);
+      fb.ell(ttx - 2.0, tty + 8.2, 1.0, 1.3, pal.ink, 225);
+    }
+    ykDrip(fb, bx - 6.4, -11.6 + cy, 1.0, pal, ink);
+    ykDrip(fb, bx + 5.8, -13.4 + cy, 0.9, pal, ink);
+    // ears from behind
+    const hy = -22 + cy - (p.headUp || 0) * 1.2 + (p.headY || 0);
+    fb.polyO([bx - 9.0, hy - 2.8, bx - 10.4, hy - 14.4, bx - 3.2, hy - 6.6], pal.fur1, ink);
+    fb.polyO([bx + 9.0, hy - 2.8, bx + 10.4, hy - 14.4, bx + 3.2, hy - 6.6], pal.fur1, ink);
+    fb.poly([bx - 8.2, hy - 4.2, bx - 9.0, hy - 11.6, bx - 4.6, hy - 6.4], pal.fur0);
+    fb.poly([bx + 8.2, hy - 4.2, bx + 9.0, hy - 11.6, bx + 4.6, hy - 6.4], pal.fur0);
+    fb.poly([bx - 6.2, hy - 5.6, bx - 7.0, hy - 10.2, bx - 4.8, hy - 7.0], pal.ear, 235);
+    fb.poly([bx + 6.2, hy - 5.6, bx + 7.0, hy - 10.2, bx + 4.8, hy - 7.0], pal.earHi, 235);
+    fb.line(bx - 8.4, hy - 5.0, bx - 9.2, hy - 11.0, pal.rim, 200);
+    fb.line(bx + 8.4, hy - 5.0, bx + 9.2, hy - 11.0, pal.rim, 220);
+    // back of head
+    fb.ellO(bx, hy, 8.6, 6.6, pal.fur1, ink);
+    fb.ell(bx, hy - 2.0, 6.0, 2.8, pal.fur2);
+    fb.thick(bx - 3.6, hy - 2.8, bx + 3.6, hy - 2.8, 1.2, 1.2, pal.rim, 225);
+    fb.poly([bx - 6.2, hy + 3.8, bx - 4.2, hy + 6.8, bx - 2.0, hy + 4.6, bx, hy + 7.2, bx + 2.4, hy + 4.4, bx + 4.4, hy + 6.6, bx + 6.2, hy + 3.6], pal.fur1);
+    if (elite) { fb.diskO(bx, hy - 5.4, 2.0, pal.accent, ink); fb.disk(bx - 0.6, hy - 6.0, 0.8, pal.accentHi); }
+    if (p.stars > 0.5) ykStars(fb, bx, -34 + cy, 3, p.clock, pal.accent, P.white);
+    if (p.smear) { fb.thick(bx - 9, -14 + cy, bx - 25, -12 + cy, 2.1, 0.5, pal.eye, 160); fb.thick(bx + 9, -14 + cy, bx + 25, -12 + cy, 2.1, 0.5, pal.eye, 160); }
   }
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 11);
-    // splatter droplets
     const d = p.dissolve;
-    for (let i = 0; i < 7; i++) {
-      const a = i * 0.9 + 0.4, rad = 8 + d * 14 + (i % 3) * 3;
-      fb.ell(bx + Math.cos(a) * rad, -8 + Math.sin(a) * rad * 0.7 - d * 6, 1.5 * (1 - d * 0.5), 1.1, i % 2 ? pal.ink : pal.inkHi, 230);
+    for (let i = 0; i < 8; i++) {
+      const a = i * 0.9 + 0.4, rad = 9 + d * 16 + (i % 3) * 3;
+      fb.ell(bx + Math.cos(a) * rad, -9 + Math.sin(a) * rad * 0.7 - d * 6, 1.6 * (1 - d * 0.5), 1.2, i % 2 ? pal.ink : pal.inkHi, 232);
+      if (i % 3 === 0) fb.disk(bx + Math.cos(a) * rad - 1, -10 + Math.sin(a) * rad * 0.7 - d * 6, 0.8, pal.rim, 225);
     }
   }
+  fb.polish({ cool: '#b0e4ff', warm: '#ffc27a', ink: '#0c1020', coolK: 0.56, warmK: 0.28 });
 }
 
 function sumiLeg(fb, x, cy, groundY, lift, pal, far) {
-  const hipY = -7 + cy, pawY = -1.4 + groundY + lift;
+  const hipY = -8.6 + cy, pawY = -1.6 + groundY + lift;
   const col = far ? pal.fur0 : pal.fur1;
-  fb.limbO(x, hipY, x + 0.6, pawY, 3.4, 2.7, col, INK);
-  fb.ellO(x + 1.4, pawY - 0.2, 2.5, 1.8, far ? pal.fur0 : pal.fur2, INK);
-  if (!far) { fb.line(x + 2.6, pawY + 0.6, x + 4.4, pawY + 0.2, pal.tooth); }
+  const kx = x + 1.8, ky = (hipY + pawY) / 2 - 0.6;
+  fb.limbO(x, hipY, kx, ky, 3.8, 3.0, col, INK);
+  fb.limbO(kx, ky, x + 0.4, pawY - 0.6, 3.0, 2.5, col, INK);
+  if (!far) {
+    fb.thick(x + 0.8, hipY + 1.2, kx + 0.8, ky - 0.4, 0.9, 0.8, pal.fur3, 220);
+    fb.thick(kx + 0.8, ky + 0.4, x + 1.0, pawY - 1.6, 0.9, 0.7, pal.fur2, 210);
+  }
+  fb.ellO(x + 1.4, pawY - 0.2, 2.8, 1.9, far ? pal.fur1 : pal.fur2, INK);
+  if (!far) {
+    fb.line(x + 2.4, pawY + 0.6, x + 4.6, pawY + 0.2, pal.tooth, 240);
+    fb.line(x + 0.8, pawY - 0.8, x + 2.4, pawY - 1.2, pal.rim, 210);
+  }
 }
 
 ACTORS.sumi = {
-  cw: 96, ch: 72, ox: 48, oy: 52,
+  cw: 168, ch: 116, ox: 84, oy: 84,
   base: SUMI_BASE,
   clips: compileActor({ base: SUMI_BASE, clips: SUMI_CLIPS }),
   draw(fb, p, pose, view, face) { drawSumi(fb, p, view, pose, face); },

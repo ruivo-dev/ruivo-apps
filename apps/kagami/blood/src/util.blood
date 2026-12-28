@@ -225,7 +225,7 @@ priv fn atk_def(kind: u32) -> AtkDef {
     } else if kind == AK_CLEAVE {
         AtkDef { dur: 0.40, act0: 0.13, act1: 0.23, range: 110.0, arc: 2.35, dmg: 78.0, poise: 3.0, kb: 200.0, lunge: 60.0, ring: 1, light_chain: 0, heavy: 1, cleave: 1, dash_atk: 0 }
     } else if kind == AK_DASHATK {
-        AtkDef { dur: 0.24, act0: 0.034, act1: 0.13, range: 100.0, arc: 2.4, dmg: 68.0, poise: 3.0, kb: 260.0, lunge: 120.0, ring: 0, light_chain: 0, heavy: 1, cleave: 0, dash_atk: 1 }
+        AtkDef { dur: 0.28, act0: 0.034, act1: 0.13, range: 100.0, arc: 2.4, dmg: 56.0, poise: 3.0, kb: 260.0, lunge: 120.0, ring: 0, light_chain: 0, heavy: 1, cleave: 0, dash_atk: 1 }
     } else {
         AtkDef { dur: 0.1, act0: 0.0, act1: 0.0, range: 0.0, arc: 0.0, dmg: 0.0, poise: 0.0, kb: 0.0, lunge: 0.0, ring: 0, light_chain: 0, heavy: 0, cleave: 0, dash_atk: 0 }
     }

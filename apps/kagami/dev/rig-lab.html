@@ -122,7 +122,7 @@ function shotActorSheet(kind) {
   const form = Number(q.get('form') || 0);
   const set = Number(q.get('set') || 1);
   const cols = Number(q.get('cols') || 12);
-  const W = 720; const rowH = 76;
+  const W = 760; const rowH = 96;
   let rows;
   if (kind === 'hina') {
     if (set === 1) rows = [['idle', 2.4, true], ['run', 0.4, true], ['light1', .16], ['light2', .17], ['light3', .26], ['heavy', .38]];
@@ -141,7 +141,7 @@ function shotActorSheet(kind) {
     g.fillStyle = 'rgba(8,12,24,0.5)'; g.fillRect(6, y0, W - 12, rowH - 4);
     g.fillStyle = 'rgba(70,100,150,0.25)'; g.fillRect(6, y0, W - 12, 1);
     label(clip.toUpperCase(), 14, y0 + 14, '#f6c453', 'left', 9, true);
-    const n = cols; const x0 = 82, x1 = W - 24;
+    const n = cols; const x0 = 86, x1 = W - 26;
     for (let i = 0; i < n; i++) {
       const tt = loop ? (i / n) * d : (i / (n - 1)) * d * 0.9995;
       const x = x0 + (x1 - x0) * (i / (n - 1));
@@ -158,24 +158,25 @@ function shotActorSheet(kind) {
 // SHOT: roster
 // ---------------------------------------------------------------------------
 function shotRoster() {
-  const W = 640, H = 360;
+  const W = 760, H = 480;
   resetCanvas(W, H); bgFull(W, H);
-  label('KAGAMI 9.0 "BLOOD MOON" — unified rig roster', 14, 18, '#f6c453', 'left', 11, true);
-  label('one procedural pixel rig · 8-way facing · cel shading + 1px ink · 1:1 pixels', 14, 30, '#8fb4d6', 'left', 8);
+  label('KAGAMI 9.0 "BLOOD MOON" — unified rig roster · art direction v2', 16, 20, '#f6c453', 'left', 12, true);
+  label('one procedural pixel rig · 8-way facing · 5-tone cel ramps · selective plum keyline · moon + lantern rim', 16, 33, '#9fc0e0', 'left', 9);
   // row 1: yokai
-  const row1 = [['sumi', 62, 170, 'SUMI', 'ink rat'], ['chochin', 128, 166, 'CHOCHIN', 'lantern imp'], ['koi', 196, 150, 'KOI', 'koi spirit'], ['nekomata', 262, 172, 'NEKOMATA', 'cat yokai'], ['tengu', 328, 168, 'TENGU', 'gale crow'], ['kasa', 396, 176, 'KASA', 'umbrella'], ['oni', 478, 186, 'ONI', 'brute'],];
+  const row1 = [['sumi', 66, 206, 'SUMI', 'ink wolf'], ['chochin', 168, 202, 'CHOCHIN', 'lantern oni'], ['koi', 274, 190, 'KOI', 'ghost koi'], ['nekomata', 378, 208, 'NEKOMATA', 'demon cat'], ['tengu', 482, 204, 'TENGU', 'gale crow'], ['kasa', 586, 210, 'KASA', 'umbrella eye'], ['oni', 692, 214, 'ONI', 'brute'],];
   for (const [k, x, y, n, d] of row1) {
-    g.fillStyle = 'rgba(6,9,18,0.5)'; g.fillRect(x - 30, y - 66, 60, 74);
+    g.fillStyle = 'rgba(6,9,18,0.5)'; g.fillRect(x - 48, y - 92, 96, 102);
+    g.fillStyle = 'rgba(80,110,160,0.22)'; g.fillRect(x - 48, y - 92, 96, 1);
     drawActor(g, k, x, y, pose({ clip: 'chase', t: 0.13, dirX: -0.7, dirY: 0.7, time: 1 }));
-    label(n, x, y + 13, '#ffe9a8', 'center', 8, true); label(d, x, y + 22, '#7d9cc0', 'center', 7);
+    label(n, x, y + 15, '#ffe9a8', 'center', 9, true); label(d, x, y + 25, '#8fb0d4', 'center', 8);
   }
   // row 2: hina forms, thief, elites
-  const y2 = 322;
-  const row2 = [['hina', 66, 0, false, 'HINA · SAKURA', 'shrine keeper'], ['hina', 170, 1, false, 'HINA · INK', 'form 1'], ['thief', 272, 0, false, 'MIRROR THIEF', 'mirror shade'], ['hina', 372, 1, true, 'HINA · ELITE', 'elite halo'], ['thief', 470, 0, true, 'THIEF · ENRAGED', 'phase 1'], ['sumi', 560, 0, true, 'SUMI · ELITE', 'crowned'],];
+  const y2 = 444;
+  const row2 = [['hina', 66, 0, false, 'HINA · SAKURA', 'shrine keeper'], ['hina', 190, 1, false, 'HINA · INK', 'form 1'], ['thief', 314, 0, false, 'MIRROR THIEF', 'mirror shade'], ['hina', 438, 1, true, 'HINA · ELITE', 'elite halo'], ['thief', 562, 0, true, 'THIEF · ENRAGED', 'phase 1'], ['sumi', 684, 0, true, 'SUMI · ELITE', 'crowned'],];
   for (const [k, x, form, el, n, d] of row2) {
     if (el && k === 'sumi') drawActor(g, k, x, y2, pose({ clip: 'chase', t: 0.13, dirX: -0.7, dirY: 0.7, elite: true, time: 1 }));
     else drawActor(g, k, x, y2, pose({ clip: k === 'thief' ? 'counter' : 'idle', t: 0.3, dirX: -0.55, dirY: 0.84, form, elite: el, enraged: el && k === 'thief', time: 2 }));
-    label(n, x, y2 - 76, '#ffe9a8', 'center', 8, true); label(d, x, y2 - 67, '#7d9cc0', 'center', 7);
+    label(n, x, y2 - 98, '#ffe9a8', 'center', 9, true); label(d, x, y2 - 87, '#8fb0d4', 'center', 8);
   }
   return { W, H };
 }
@@ -185,23 +186,23 @@ function shotRoster() {
 // ---------------------------------------------------------------------------
 function shotEnemies() {
   const kinds = (q.get('kinds') || 'sumi,chochin,kasa,koi,nekomata,tengu,oni').split(',');
-  const W = 760; const rowH = 78; const H = 30 + kinds.length * rowH + 8;
+  const W = 936; const rowH = 104; const H = 30 + kinds.length * rowH + 8;
   resetCanvas(W, H); bgFull(W, H);
   label('YOKAI — clip key poses (side view; chase loop; windup→strike→recover→stun→dead)', 12, 17, '#f6c453', 'left', 10, true);
   const cols = [
     ['rise', 0.30, 'rise'], ['chase', 0.12, 'chase'], ['chase', 0.28, 'chase'], ['windup', 0.55, 'windup'], ['strike', 0.38, 'strike'], ['recover', 0.30, 'recover'], ['stun', 0.35, 'stun'], ['dead', 0.45, 'dead'], ['chase*', 0.14, 'chase'],
   ];
-  const xs = [58, 134, 210, 294, 386, 470, 548, 628, 706];
-  for (const [i, c] of cols.entries()) label(c[2].toUpperCase(), xs[i], 30, i === 8 ? '#f6c453' : '#7d9cc0', 'center', 7, true);
+  const xs = [80, 170, 260, 366, 472, 576, 686, 792, 878];
+  for (const [i, c] of cols.entries()) label(c[2].toUpperCase(), xs[i], 26, i === 8 ? '#f6c453' : '#7d9cc0', 'center', 7, true);
   for (let r = 0; r < kinds.length; r++) {
-    const k = kinds[r]; const y0 = 34 + r * rowH; const base = y0 + rowH - 12;
+    const k = kinds[r]; const y0 = 40 + r * rowH; const base = y0 + rowH - 14;
     g.fillStyle = 'rgba(8,12,24,0.5)'; g.fillRect(6, y0, W - 12, rowH - 4);
     label(k.toUpperCase(), 12, y0 + 14, '#f6c453', 'left', 9, true);
     for (let i = 0; i < cols.length; i++) {
       const [clip, frac, name] = cols[i];
       const d = DUR[clip] || 0.4;
       const t = clip === 'chase' ? frac : frac * d;
-      g.fillStyle = 'rgba(120,150,200,0.16)'; g.fillRect(xs[i] - 26, base, 52, 1);
+      g.fillStyle = 'rgba(120,150,200,0.16)'; g.fillRect(xs[i] - 30, base, 60, 1);
       drawActor(g, k, xs[i], base, pose({ clip, t, dur: d, dirX: 0.94, dirY: 0.34, elite: i === 8, time: r }));
     }
   }
@@ -262,20 +263,20 @@ function shotBosses() {
 function shotDirections() {
   const kind = q.get('kind') || 'hina';
   const clips = (q.get('clips') || 'run,light1,light3,heavy').split(',');
-  const W = 800, H = 46 + clips.length * 88;
+  const W = 880, H = 54 + clips.length * 106 + 10;
   resetCanvas(W, H); bgFull(W, H);
   label(`8-WAY FACING — ${kind.toUpperCase()} — ${clips.join(' / ')} (contact/mid frames)`, 14, 18, '#f6c453', 'left', 10, true);
-  for (let d = 0; d < 8; d++) label(DIR_LABEL[DIR_ORDER[d]], 96 + d * 88, 36, '#7d9cc0', 'center', 8, true);
+  for (let d = 0; d < 8; d++) label(DIR_LABEL[DIR_ORDER[d]], 100 + d * 104, 40, '#7d9cc0', 'center', 8, true);
   const FR = { run: 0.1, light1: 0.075, light2: 0.075, light3: 0.13, heavy: 0.21, cleave: 0.15, dashatk: 0.06, cast: 0.055, parry: 0.07, dash: 0.05, hurt: 0.06, chase: 0.12, windup: 0.3, strike: 0.06, tell: 0.35, dead: 0.4, idle: 0.3, counter: 0.25, stun: 0.3, recover: 0.1, rise: 0.28 };
   for (let r = 0; r < clips.length; r++) {
     const clip = clips[r], dur = DUR[clip] || 0.4, tt = FR[clip] || 0.3;
-    const y = 80 + r * 88;
-    g.fillStyle = 'rgba(8,12,24,0.5)'; g.fillRect(6, y - 58, W - 12, 84);
+    const y = 124 + r * 106;
+    g.fillStyle = 'rgba(8,12,24,0.5)'; g.fillRect(6, y - 84, W - 12, 104);
     label(clip.toUpperCase(), 14, y - 2, '#f6c453', 'left', 9, true);
     for (let d = 0; d < 8; d++) {
       const [dx, dy] = DIRS[DIR_ORDER[d]];
-      const cx = 96 + d * 88;
-      g.fillStyle = 'rgba(120,150,200,0.18)'; g.fillRect(cx - 28, y, 57, 1);
+      const cx = 100 + d * 104;
+      g.fillStyle = 'rgba(120,150,200,0.18)'; g.fillRect(cx - 30, y, 61, 1);
       // facing arrow on the floor
       g.save(); g.translate(cx, y); g.strokeStyle = 'rgba(246,196,83,0.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 0); g.lineTo(dx * 24, dy * 10); g.stroke();
       g.fillStyle = '#f6c453'; g.beginPath(); g.arc(dx * 24, dy * 10, 2, 0, 7); g.fill(); g.restore();
@@ -356,7 +357,7 @@ function shotBig() {
 // SHOT: Hina weapon identity sheet (katana / tessen / odachi)
 // ---------------------------------------------------------------------------
 function shotWeapons() {
-  const W = 1180, rowH = 116, H = 34 + 3 * rowH + 12;
+  const W = 1240, rowH = 134, H = 34 + 3 * rowH + 12;
   resetCanvas(W, H); bgFull(W, H);
   label('HINA — WEAPON IDENTITY — pose.weapon: 0 katana · 1 tessen fan · 2 odachi (idle / light1 / heavy / cleave)', 12, 17, '#f6c453', 'left', 10, true);
   const wn = ['KATANA (weapon 0)', 'TESSEN FAN (weapon 1)', 'ODACHI (weapon 2)'];
@@ -366,7 +367,7 @@ function shotWeapons() {
     ['heavy', .38, [0, .22, .5, .85]],
     ['cleave', .40, [0, .3, .45, .85]],
   ];
-  const x0 = 112, x1 = W - 16, colW = (x1 - x0) / 16;
+  const x0 = 118, x1 = W - 18, colW = (x1 - x0) / 16;
   const form = Number(q.get('form') || 0);
   for (let w = 0; w < 3; w++) {
     const y0 = 26 + w * rowH, base = y0 + rowH - 16;
@@ -394,14 +395,14 @@ function shotWeapons() {
 // SHOT: hit-flash & pale-backdrop readability (dark top, pale bottom)
 // ---------------------------------------------------------------------------
 function shotHit() {
-  const W = 1280, rowH = 62, kinds = [
+  const W = 1280, rowH = 94, kinds = [
     ['hina', 0], ['hina', 1], ['thief', 0], ['thief', 1], ['sumi', 0], ['chochin', 0], ['kasa', 0],
     ['koi', 0], ['nekomata', 0], ['tengu', 0], ['oni', 0], ['bell_widow', 0], ['ink_crane', 0],
   ];
   const secH = 30 + kinds.length * rowH + 6, H = secH * 2 + 8;
   resetCanvas(W, H);
   const flashes = [0, 0.35, 0.65, 1.0];
-  const xs = [250, 508, 766, 1024];
+  const xs = [224, 512, 800, 1088];
   for (let s = 0; s < 2; s++) {
     const y0 = 4 + s * secH;
     g.fillStyle = s === 0 ? '#101a2e' : '#e4ddcf'; g.fillRect(0, y0, W, secH);
@@ -413,11 +414,80 @@ function shotHit() {
       label(k.toUpperCase() + (k === 'hina' ? (form ? ' INK' : ' SAKURA') : k === 'thief' ? (form ? ' P2' : ' P1') : ''), 12, base - 24, s === 0 ? '#f6c453' : '#3a2c1c', 'left', 8, true);
       for (let c = 0; c < 4; c++) {
         const x = xs[c];
-        g.fillStyle = s === 0 ? 'rgba(120,150,200,0.16)' : 'rgba(70,50,30,0.18)'; g.fillRect(x - 50, base, 101, 1);
-        const sc = (k === 'bell_widow' || k === 'ink_crane' || k === 'thief') ? 0.62 : 1;
+        g.fillStyle = s === 0 ? 'rgba(120,150,200,0.16)' : 'rgba(70,50,30,0.18)'; g.fillRect(x - 54, base, 109, 1);
+        const sc = (k === 'bell_widow' || k === 'ink_crane' || k === 'thief') ? 0.62 : (k === 'oni' ? 0.84 : 1);
         drawActor(g, k, x, base, pose({ clip: k === 'thief' ? 'counter' : 'idle', t: 0.3, dirX: 1, dirY: k === 'ink_crane' || k === 'oni' ? 0.35 : 0.0, form, elite: false, enraged: k === 'thief' && form === 1, phase: k === 'thief' ? form : 0, hitFlash: flashes[c], scale: sc, time: 1 }));
       }
     }
+  }
+  return { W, H };
+}
+
+// ---------------------------------------------------------------------------
+// SHOT: v2 showcase — 3x pixel zoom roster on a dark arena plate + 1x strip
+// ---------------------------------------------------------------------------
+function shotShowcase() {
+  const W = 1600, H = 1046;
+  resetCanvas(W, H); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  // dark arena-like plate: blood-moon shrine floor with warm lantern pools + cool moon wash
+  bgFull(W, H);
+  const grd = g.createLinearGradient(0, 70, 0, 900);
+  grd.addColorStop(0, 'rgba(12,18,36,0.55)'); grd.addColorStop(0.55, 'rgba(10,16,32,0.25)'); grd.addColorStop(1, 'rgba(8,12,24,0.55)');
+  g.fillStyle = grd; g.fillRect(0, 70, W, 830);
+  // arena floor stone rows inside the stage
+  let seed = 9001; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const tones = ['#111b34', '#15213e', '#192848', '#10192e', '#1c2c50'];
+  for (let row = 0; row < 15; row++) {
+    const y = 112 + row * 54, h = 58; let x = -rnd() * 60;
+    while (x < W) {
+      const w = 90 + rnd() * 70;
+      g.fillStyle = tones[(rnd() * tones.length) | 0]; g.globalAlpha = 0.5;
+      g.fillRect(Math.round(x) + 2, y + 2, Math.round(w) - 4, h - 4);
+      g.globalAlpha = 0.22; g.fillStyle = '#8fb0e0'; g.fillRect(Math.round(x) + 3, y + 3, Math.round(w) - 7, 2);
+      g.globalAlpha = 1; x += w;
+    }
+  }
+  // warm lantern pools + cool moon shafts
+  const glow = (x, y, r, col, a) => { const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, `rgba(${col},${a})`); rg.addColorStop(1, `rgba(${col},0)`); g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2); };
+  glow(230, 650, 330, '255,150,70', 0.11); glow(1320, 640, 340, '255,150,70', 0.10); glow(820, 260, 560, '90,150,255', 0.11); glow(1460, 150, 280, '255,90,90', 0.11);
+  // vignette edges
+  const vg = g.createLinearGradient(0, 0, W, 0); vg.addColorStop(0, 'rgba(4,6,12,0.55)'); vg.addColorStop(0.1, 'rgba(4,6,12,0)'); vg.addColorStop(0.9, 'rgba(4,6,12,0)'); vg.addColorStop(1, 'rgba(4,6,12,0.55)');
+  g.fillStyle = vg; g.fillRect(0, 70, W, 830);
+  // header
+  label('KAGAMI 9.0 · ART DIRECTION v2 — character roster', 26, 34, '#f6c453', 'left', 21, true);
+  label('3× pixel zoom on a dark arena plate (top) · 1× in-game scale strip (bottom) · 5-tone ramps + selective plum keyline + moon / lantern rim', 26, 57, '#a8c4e4', 'left', 12);
+  // ---- 3x stage: 533 x 278 units, drawn with ctx scale(3,3) for crisp 3x pixels ----
+  g.save(); g.imageSmoothingEnabled = false; g.translate(0, 74); g.scale(3, 3);
+  const P0 = (over) => pose(Object.assign({ time: 1 }, over));
+  // row A: yokai at 3x (floor y=118)
+  const rowA = [['sumi', 42, 118, 0.8, 0.45, 'SUMI', 'ink wolf'], ['chochin', 106, 118, 0.7, 0.5, 'CHOCHIN', 'lantern oni'], ['koi', 182, 114, 1, 0.12, 'KOI', 'ghost koi'], ['nekomata', 262, 118, 0.8, 0.45, 'NEKOMATA', 'demon cat'], ['tengu', 332, 118, 1, 0.15, 'TENGU', 'gale crow'], ['kasa', 400, 118, 1, 0.15, 'KASA', 'umbrella eye'], ['oni', 474, 120, 1, 0.2, 'ONI', 'brute']];
+  for (const [k, x, y, dx, dy, n, sub] of rowA) {
+    g.fillStyle = 'rgba(130,170,230,0.22)'; g.fillRect(x - 28, y, 57, 1);
+    drawActor(g, k, x, y, P0({ clip: 'chase', t: 0.13, dirX: dx, dirY: dy }));
+    label(n, x, 142, '#ffe9a8', 'center', 8, true);
+    label(sub, x, 152, '#8fb0d4', 'center', 7);
+  }
+  // row B: Hina forms + Thief + elites at 3x (floor y=264)
+  const rowB = [['hina', 46, 0, false, false, 'HINA · SAKURA'], ['hina', 138, 1, false, false, 'HINA · INK'], ['thief', 232, 0, false, false, 'MIRROR THIEF'], ['thief', 326, 0, false, true, 'THIEF · ENRAGED'], ['hina', 420, 1, true, false, 'HINA · ELITE'], ['sumi', 500, 0, false, true, 'SUMI · ELITE']];
+  for (const [k, x, form, el, enr, n] of rowB) {
+    g.fillStyle = 'rgba(120,150,210,0.22)'; g.fillRect(x - 30, 264, 61, 1);
+    if (enr && k === 'sumi') drawActor(g, k, x, 264, P0({ clip: 'chase', t: 0.13, dirX: 0.8, dirY: 0.45, elite: true }));
+    else drawActor(g, k, x, 264, P0({ clip: k === 'thief' ? 'counter' : 'idle', t: 0.3, dirX: k === 'thief' ? -0.55 : 0.86, dirY: k === 'thief' ? 0.84 : 0.5, form, elite: el, enraged: enr, phase: enr ? 1 : 0 }));
+    label(n, x, 174, '#ffe9a8', 'center', 7, true);
+  }
+  g.restore();
+  // divider + 1x strip header
+  g.fillStyle = 'rgba(120,150,210,0.35)'; g.fillRect(26, 922, W - 52, 1);
+  label('1× IN-GAME SCALE · all actors at native pixel size (floor line = host draw anchor)', 26, 941, '#f6c453', 'left', 12, true);
+  // ---- 1x strip: native pixels, actual game size ----
+  const strip = [['hina', 0, false, false, 'HINA'], ['hina', 1, false, false, 'HINA·INK'], ['thief', 0, false, false, 'THIEF'], ['thief', 0, false, true, 'THIEF·P2'], ['sumi', 0, false, false, 'SUMI'], ['sumi', 0, true, false, 'SUMI·ELITE'], ['chochin', 0, false, false, 'CHOCHIN'], ['kasa', 0, false, false, 'KASA'], ['koi', 0, false, false, 'KOI'], ['nekomata', 0, false, false, 'NEKOMATA'], ['tengu', 0, false, false, 'TENGU'], ['oni', 0, false, false, 'ONI'], ['oni', 0, true, false, 'ONI·ELITE']];
+  const floorY = 1018;
+  g.fillStyle = 'rgba(150,180,230,0.24)'; g.fillRect(26, floorY, W - 52, 1);
+  for (let i = 0; i < strip.length; i++) {
+    const [k, form, el, enr, n] = strip[i];
+    const x = 62 + i * 122;
+    drawActor(g, k, x, floorY, P0({ clip: (k === 'sumi' || k === 'kasa' || k === 'oni') ? 'chase' : 'idle', t: (k === 'sumi' || k === 'kasa' || k === 'oni') ? 0.13 : 0.3, dirX: (k === 'sumi' || k === 'kasa' || k === 'oni') ? 0.8 : 0.9, dirY: (k === 'sumi' || k === 'kasa' || k === 'oni') ? 0.45 : 0.3, form, elite: el, enraged: enr, phase: enr ? 1 : 0, scale: 1 }));
+    label(n, x, floorY + 23, '#b8cce6', 'center', 8, true);
   }
   return { W, H };
 }
@@ -435,6 +505,7 @@ else if (shot === 'bench') last = shotBench();
 else if (shot === 'big') last = shotBig();
 else if (shot === 'weapons') last = shotWeapons();
 else if (shot === 'hit') last = shotHit();
+else if (shot === 'showcase') last = shotShowcase();
 else if (shot === 'anim') startAnim();
 else { resetCanvas(640, 360); bgFull(640, 360); label('unknown shot: ' + shot, 20, 30); }
 

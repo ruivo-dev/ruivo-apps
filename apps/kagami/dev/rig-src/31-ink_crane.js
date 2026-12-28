@@ -2,12 +2,12 @@
 // BOSS 2 — INK CRANE (great origami/ink crane, ~150px wingspan, floats)
 // ===========================================================================
 const CRA_PAL = {
-  p0: '#8fa8c4', p1: '#dfe8f2', p2: '#fbf9f2', p3: '#ffffff',
-  s0: '#2e4a66', s1: '#49708f', s2: '#6992b0', s3: '#b4d3e6',
-  j0: '#17604e', j1: '#2f9a78', j2: '#4bbd8c', j3: '#7fe0b8', j4: '#d6ffe9',
-  ink0: '#0c1022', ink1: '#1c2440', ink2: '#33436c', ink3: '#6c8cc4',
-  crown: '#d63a3f', crownHi: '#ff7a6a', beak0: '#9a6420', beak1: '#e0a23a', beak2: '#ffe08a', leg0: '#1a2038', leg1: '#49708f',
-  eye: '#ffd45a', eyeCore: '#fff8e0', pupil: '#14101c',
+  p0: '#a8c2de', p1: '#eef5fc', p2: '#ffffff', p3: '#ffffff',
+  s0: '#2e4e6e', s1: '#4e7a9e', s2: '#78a4c6', s3: '#c2e0f2',
+  j0: '#12664e', j1: '#26a07c', j2: '#46cf98', j3: '#8af0c4', j4: '#e6fff4',
+  ink0: '#0a1022', ink1: '#1a2648', ink2: '#32487a', ink3: '#7a9cd8',
+  crown: '#e03a3f', crownHi: '#ff8a70', beak0: '#9a6420', beak1: '#f0b03a', beak2: '#ffe9a0', leg0: '#8a5a1e', leg1: '#eeb64e',
+  eye: '#ff6a3a', eyeCore: '#fff4d8', pupil: '#2a0c12',
   slashCore: '#ffffff', slashMid: '#7fe0b8', slashOut: '#4bbd8c',
   mote: '#7fe0b8', moteCore: '#ffffff', ink: '#141024', gold: '#f6c453', goldHi: '#ffe9a8',
 };
@@ -434,6 +434,8 @@ function drawCrane(fb, p, view, pose) {
     }
   }
   if (p.stars > 0.5) ykStars(fb, cx, cy - 30, 4, p.clock, pal.gold, P.white);
+  // v2 look: bright jade/white rim + deep ink keyline so the crane pops on the teal arena
+  fb.polish({ cool: enr ? '#ffe2c0' : '#d2f4ff', warm: enr ? '#ffd27a' : '#ffe0a0', ink: enr ? '#2a0e16' : '#0e1828', coolK: 0.58, warmK: 0.34 });
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 71);
     for (let i = 0; i < 16; i++) {

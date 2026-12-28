@@ -91,6 +91,46 @@ and run an AI game-dev judge loop toward 9+/10.*
 - **VFX lab:** `node apps/kagami/dev/vfx-qa.mjs demo` refreshed
   `qa-shots/vfx-*.png`; pooled renderer unchanged in architecture.
 
+## 2b. Round 3 (after round-2 judges: 7.4 game-dev / 6.7 art)
+
+Judge-reported fixes:
+- **Shop Mystery Boon regression**: LEAVE row now uses sentinel type 9; Mystery
+  Boon renders as its own "MYSTERY BOON · 14 GILT" row with icon; header lists
+  RANK UPS 10 · MYSTERY BOON 14 · TONIC 6. QA checks row model + unique LEAVE.
+- **Center gate auto-pick**: Blood core resets the keeper outside all gate rings
+  on gates entry (320,312) and latches dwell until the player has been outside a
+  ring (gate_armed). QA asserts the keeper is clear of rings on gates open.
+- **Hub hotspot mismatch**: one shared `HUB_STATIONS` table in `content.js`
+  (Moonfall prop+hotspot (320,248)); opaque mini-plates behind every hub label;
+  keeper start moved to (320,300); no label collisions at 1280 or 1024.
+- **Telegraph geometry**: Mirror Ring 8 rays start at r=54 around the Thief,
+  len 240, half-width 9; ranged yokai lanes 210 × (pr+5); Bell Widow barrage
+  220 × 10; crane short lanes draw ≥64 px long and clamp width to 42% of
+  length. Boss tell outlines use 2.4 px strokes.
+- **Combat balance**: dash attack 68→56 dmg, dur .24→.28; held-cleave repeat
+  ×.72→×.80 (cadence .36 s). Native test asserts dash < heavy < cleave.
+- **Readability**: Petal Storm keeps a clear eye around Hina (petals spawn on
+  r≥26 ring, orbs cut ~50%, glow halved); damage numbers anti-stack; Hina is
+  drawn above bosses/enemies; actor layer composited with a per-arena light
+  grade (cool moon top, warm lantern sides, tinted floor bounce via
+  source-atop); BOON gate ring off danger-red (petal-gold).
+- **Art Direction v2 (rig)**: selective plum-navy outlines + 1 px cool/warm rim
+  polish on every actor; Hina & Thief ~1.25× bigger (≈68–70 px) with 5-tone
+  ramps, faces/eyes, hair strands, haori folds, geta, scaled weapons; yokai
+  redesigned (lantern oni-mask Chochin with flame crown, one-eyed umbrella
+  Kasa with straw cloak, sleek ink-wolf Sumi, ornate ghost koi, demon-cat
+  Nekomata, fierce yamabushi Tengu, armored Oni); Ink Crane brightened with
+  red-orange eye; `rig-sweep.mjs` 18,063 draws 0 errors; bench cached 0.36
+  ms/frame (mixed 6.6 ms), cache bounded 2800 frames.
+- **Audio**: 7 new synthesised music loops (title, shrine, bamboo, sanctum,
+  boss, boss_p2, ending) at 44.1 kHz stereo 16-bit, 36–45 s, seamless loops
+  with layered koto/taiko/flute/pad/choir/bell arrangements (50 MB total);
+  reproducible generator in `scripts/gen-kagami-music.py`.
+
+Verification (round 3): Blood 18/18 tests + check + lint, wasm **181,302
+bytes** zero imports `k_version()==900`; core-check **29/29**; QA **73/73**,
+0 console errors, 0 warnings; real-time keyboard smoke 0 errors.
+
 ## 3. Judge loop
 
 Round 1 reports are recorded under `docs/kagami/judging/` (see the

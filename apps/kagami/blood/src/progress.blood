@@ -76,6 +76,7 @@ priv fn reset_world(mut w: World) {
     w.gate_y = f.gate_y
     w.gate_r = f.gate_r
     w.gate_picked_this = f.gate_picked_this
+    w.gate_armed = f.gate_armed
     w.draft_ids = f.draft_ids
     w.draft_rank = f.draft_rank
     w.draft_count = f.draft_count
@@ -196,6 +197,7 @@ priv fn start_stage(mut w: World, stage: u32) {
     w.gate_dwell = 0.0
     w.gate_dwell_t = 0.0
     w.gate_picked_this = 0
+    w.gate_armed = 0
     w.draft_count = 0
     w.shop_n = 0
     w.shop_count = 0
@@ -426,6 +428,7 @@ priv fn open_draft(mut w: World, pref: u32) {
     w.gate_near = -1
     w.gate_dwell = 0.0
     w.gate_dwell_t = 0.0
+    w.gate_armed = 0
     w.events |= EV_DRAFT_OPEN
 }
 
@@ -540,6 +543,16 @@ priv fn open_event(mut w: World) {
     w.events |= EV_EVENT_OPEN
 }
 
+priv fn gate_position_is_clear(w: World, x: f32, y: f32) -> bool {
+    let safe = true
+    for i: u64 in 0..w.gate_count.to_u64() {
+        if dist(x, y, w.gate_x[i], w.gate_y[i]) <= w.gate_r + 8.0 {
+            safe = false
+        }
+    }
+    safe
+}
+
 priv fn enter_gates(mut w: World) {
     if w.stage >= 5 {
         w.scene = SCENE_ENDING
@@ -592,12 +605,39 @@ priv fn enter_gates(mut w: World) {
     w.gate_dwell = 0.0
     w.gate_dwell_t = 0.0
     w.gate_picked_this = 0
+    w.gate_armed = 0
     w.draft_count = 0
     w.shop_n = 0
     w.event_id = -1
     w.event_opt_count = 0
-    // Reset the player into a neutral state for the gate room.
+    // Reset the player into a neutral state for the gate room, outside every gate ring.
+    let px = clamp_floor_x(320.0, PLAYER_R)
+    let py0 = clamp_floor_y(w.gate_y[0] + w.gate_r + 12.0, PLAYER_R)
+    let py = py0
+    let px_final = px
+    if !gate_position_is_clear(w, px_final, py) {
+        let found = false
+        let iy: u32 = 0
+        while iy < 28 && !found {
+            let cy = clamp_floor_y(FLOOR_Y1 - PLAYER_R - iy.to_f32() * 7.0, PLAYER_R)
+            let ix: u32 = 0
+            while ix < 60 && !found {
+                let off = (ix / 2).to_f32() * 10.0 * (if (ix % 2) == 0 { 1.0 } else { -1.0 })
+                let cx = clamp_floor_x(320.0 + off, PLAYER_R)
+                if gate_position_is_clear(w, cx, cy) {
+                    px_final = cx
+                    py = cy
+                    found = true
+                }
+                ix += 1
+            }
+            iy += 1
+        }
+    }
+    w.gate_armed = if gate_position_is_clear(w, px_final, py) { 1 } else { 0 }
     let p = w.player
+    p.x = px_final
+    p.y = py
     p.state = PS_IDLE
     p.state_t = 0.0
     p.state_dur = 0.0
@@ -669,6 +709,7 @@ priv fn gate_pick(mut w: World, idx: u32) -> bool {
     w.gate_near = -1
     w.gate_dwell = 0.0
     w.gate_dwell_t = 0.0
+    w.gate_armed = 0
     w.gate_picked_this = 1
     if gtype == GATE_BOON_ACTIVE {
         open_draft(mut w, 0)

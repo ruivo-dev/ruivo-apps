@@ -12,7 +12,7 @@ import {
 } from './art/ui.js';
 import {
   REGIONS, BOSSES, SKILLS, WEAPONS, MIRROR_UPGRADES, EVENTS, GATES, STYLE_RANKS,
-  RARITY_COL, OWNER_COL, ENDING, TUTORIAL_TIPS, TEXT_WORDS, DIALOGUE,
+  RARITY_COL, OWNER_COL, ENDING, TUTORIAL_TIPS, TEXT_WORDS, DIALOGUE, HUB_STATIONS,
 } from './content.js';
 import { buildIcons } from './icons.js';
 import { RUN_SCENE } from './bridge.js';
@@ -157,7 +157,7 @@ function drawTitle(ctx, host, art, time) {
     drawDisplay(ctx, it.label, px + 22, y + 3, { scale: 1, color: sel ? '#fff3d6' : UI.steel3 });
     if (it.sub) drawText(ctx, it.sub, px + 22, y + 15, { size: 1, color: sel ? UI.goldHi : UI.steel1 });
   }
-  drawText(ctx, '↑↓ SELECT · ENTER CONFIRM', W / 2, H - 9, { size: 1, color: UI.steel2, align: 'center', shadow: '#070a14' });
+  drawText(ctx, '↑↓ SELECT · ENTER CONFIRM', W / 2, H - 13, { size: 1, color: UI.steel2, align: 'center', shadow: '#070a14' });
   drawText(ctx, `MOON ${host.meta.moon} · CLEARS ${host.meta.clears}`, W - 14, H - 16, { size: 1, color: UI.goldHi, align: 'right', shadow: '#070a14' });
   drawText(ctx, 'J LIGHT · K HEAVY/CLEAVE · SPACE DASH · L PARRY · Q CAST · F FORM', W - 14, H - 28, { size: 1, color: UI.steel2, align: 'right', shadow: '#070a14' });
   drawPostFx(ctx, time, { reduced: host.settings.reduced });
@@ -166,14 +166,6 @@ function drawTitle(ctx, host, art, time) {
 // ---------------------------------------------------------------------------
 // Hub
 // ---------------------------------------------------------------------------
-const HUB_STATIONS = [
-  { id: 'mirror', x: 126, y: 214, label: 'MIRROR', sub: 'SPEND MOON' },
-  { id: 'arsenal', x: 238, y: 204, label: 'ARSENAL', sub: '' },
-  { id: 'descent', x: 404, y: 194, label: 'DESCENT', sub: '' },
-  { id: 'kiku', x: 518, y: 216, label: 'KIKU', sub: 'TALK' },
-  { id: 'moonfall', x: 320, y: 208, label: 'MOONFALL', sub: '' },
-];
-
 function drawStationProp(ctx, s, host, time, near) {
   const { x, y } = s;
   const bob = Math.sin(time * 1.6 + x) * 1.5;
@@ -381,15 +373,20 @@ function drawStationProp(ctx, s, host, time, near) {
       ctx.fillRect(Math.round(x + Math.cos(a) * 20), Math.round(y - 24 + Math.sin(a) * 20), 2, 2);
     }
   }
-  // label
-  const ly = y - (s.id === 'descent' ? 94 : s.id === 'moonfall' ? 68 : 56);
-  drawDisplay(ctx, s.label, x, ly, { scale: 1, color: near ? '#fff3d6' : UI.paper, align: 'center', outline: '#070a14' });
+  // label on an opaque mini plate (readable over the bright mirror / props)
+  const ly = y - (s.id === 'descent' ? 98 : s.id === 'moonfall' ? 62 : 60);
   let sub = s.sub;
   if (s.id === 'arsenal') sub = WEAPONS[host.meta.weapon | 0].name;
   if (s.id === 'descent') sub = host.runSave ? `CONTINUE · STAGE ${(host.runSave.stage | 0) + 1}` : 'BEGIN RUN';
   if (s.id === 'mirror') sub = `${host.meta.moon} MOON`;
   if (s.id === 'moonfall') sub = host.meta.clears < 1 ? 'LOCKED · CLEAR THE MOON' : host.meta.moonfall ? 'ON · +25% MOON' : 'OFF · TURN IT UP';
-  if (sub) drawText(ctx, sub, x, ly + 10, { size: 1, color: near ? UI.goldHi : s.id === 'moonfall' && host.meta.moonfall ? '#ff9a8a' : UI.steel2, align: 'center', outline: '#070a14' });
+  const lwidth = Math.max(displayWidth(s.label, 1), textWidth(sub || '', 1)) + 14;
+  panel(ctx, x - lwidth / 2, ly - 4, lwidth, sub ? 24 : 14, {
+    fill: 'rgba(7,11,24,0.88)', border: near ? 'rgba(255,233,168,0.95)' : 'rgba(105,146,176,0.45)',
+    accent: near ? '#ffe9a8' : null, corner: false, inner: null, shadow: false,
+  });
+  drawDisplay(ctx, s.label, x, ly, { scale: 1, color: near ? '#fff3d6' : UI.paper, align: 'center' });
+  if (sub) drawText(ctx, sub, x, ly + 10, { size: 1, color: near ? UI.goldHi : s.id === 'moonfall' && host.meta.moonfall ? '#ff9a8a' : UI.steel2, align: 'center' });
 }
 
 function drawHub(ctx, host, art, time) {
@@ -550,15 +547,26 @@ function drawRun(ctx, host, art, time, dt) {
   // gates (room clear): floor rings under actors, label plates above all VFX
   if (!host.cleanShot && h.runScene === RUN_SCENE.GATES && snap.choices.gateCount > 0) drawGates(ctx, snap, host, time, 'rings');
 
-  // actors sorted by floor y
+  // Actors render into a transparent layer so one per-arena light grade
+  // (cool moon from above, warm lantern pools at the sides) can be composited
+  // only over character pixels (source-atop), then the layer is blitted.
+  const { cv: layerCv, c: lctx } = actorLayer();
+  lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.clearRect(0, 0, W, H);
+  lctx.imageSmoothingEnabled = false;
+  lctx.setTransform(ctx.getTransform());
   const actors = [];
-  if (p && h.runScene !== RUN_SCENE.DEAD || (p && h.runScene === RUN_SCENE.DEAD && p.state !== 7)) {
-    actors.push({ y: p.y + 2, draw: () => drawActor(ctx, 'hina', p.x, p.y, playerPose(p, time)) });
-  } else if (p) actors.push({ y: p.y + 2, draw: () => drawActor(ctx, 'hina', p.x, p.y, playerPose(p, time)) });
-  if (b && b.present) actors.push({ y: b.y + 1, draw: () => drawActor(ctx, BOSS_KINDS[clamp(h.region | 0, 0, 2)], b.x, b.y, bossPose(b, h, time)) });
-  for (const e of snap.enemies) actors.push({ y: e.y + 1, draw: () => drawActor(ctx, ENEMY_KINDS[clamp(e.kind | 0, 0, 6)], e.x, e.y, enemyPose(e, time)) });
+  if (p) actors.push({ y: p.y + 2, player: true, draw: () => drawActor(lctx, 'hina', p.x, p.y, playerPose(p, time)) });
+  if (b && b.present) actors.push({ y: b.y + 1, draw: () => drawActor(lctx, BOSS_KINDS[clamp(h.region | 0, 0, 2)], b.x, b.y, bossPose(b, h, time)) });
+  for (const e of snap.enemies) actors.push({ y: e.y + 1, draw: () => drawActor(lctx, ENEMY_KINDS[clamp(e.kind | 0, 0, 6)], e.x, e.y, enemyPose(e, time)) });
   actors.sort((a, c) => a.y - c.y);
-  for (const a of actors) a.draw();
+  // the keeper is always drawn last (on top) so boss sprites never hide her
+  for (const a of actors) if (!a.player) a.draw();
+  for (const a of actors) if (a.player) a.draw();
+  lctx.setTransform(1, 0, 0, 1, 0, 0);
+  lctx.globalCompositeOperation = 'source-atop';
+  lctx.drawImage(getActorGrade(h.region | 0), 0, 0);
+  lctx.globalCompositeOperation = 'source-over';
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(layerCv, 0, 0); ctx.restore();
 
   if (vfx) vfx.drawOver(ctx, snap);
   // Boss tells are large and can sit under the boss body or at the screen
@@ -722,6 +730,40 @@ function drawGates(ctx, snap, host, time, part = 'all') {
 }
 const TELL_COL = { 0: '#ffe9a8', 1: '#7ff0e4', 2: '#ff8a86', 3: '#ffd0dc', 4: '#fff8ec' };
 
+let _actorLayer = null, _actorCtx = null;
+const _actorGrades = {};
+function actorLayer() {
+  if (!_actorLayer) {
+    _actorLayer = document.createElement('canvas'); _actorLayer.width = W; _actorLayer.height = H;
+    _actorCtx = _actorLayer.getContext('2d');
+  }
+  return { cv: _actorLayer, c: _actorCtx };
+}
+function getActorGrade(regionId) {
+  const r = clamp(regionId | 0, 0, 2);
+  if (_actorGrades[r]) return _actorGrades[r];
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const [top, bottom, warm] = [
+    ['rgba(86,108,186,0.34)', 'rgba(40,26,40,0.16)', 'rgba(255,158,96,0.30)'],
+    ['rgba(52,132,132,0.34)', 'rgba(14,40,44,0.18)', 'rgba(176,238,186,0.20)'],
+    ['rgba(122,96,214,0.36)', 'rgba(58,22,70,0.20)', 'rgba(255,128,172,0.24)'],
+  ][r];
+  // cool moonlit top arc, warm lantern pools at the sides, tinted floor bounce
+  const lg = g.createLinearGradient(0, 0, 0, H);
+  lg.addColorStop(0, top); lg.addColorStop(0.52, 'rgba(0,0,0,0)'); lg.addColorStop(1, bottom);
+  g.fillStyle = lg; g.fillRect(0, 0, W, H);
+  for (const lx of [70, 570]) {
+    const rg = g.createRadialGradient(lx, 160, 8, lx, 160, 200);
+    rg.addColorStop(0, warm); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  }
+  const mg = g.createRadialGradient(320, 10, 8, 320, 10, 250);
+  mg.addColorStop(0, 'rgba(214,228,255,0.20)'); mg.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = mg; g.fillRect(0, 0, W, H);
+  _actorGrades[r] = c; return c;
+}
+
 function drawBossTellOutlines(ctx, snap, time) {
   const tels = snap.telegraphs;
   if (!tels || !tels.length) return;
@@ -731,8 +773,8 @@ function drawBossTellOutlines(ctx, snap, time) {
     if (t.owner !== 1) continue;
     const k = clamp(t.t / Math.max(0.01, t.dur), 0, 1);
     const col = TELL_COL[t.style] || '#ffe9a8';
-    const a = 0.62 + 0.3 * k;
-    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.globalAlpha = a; ctx.lineWidth = 2;
+    const a = 0.66 + 0.3 * k;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.globalAlpha = a; ctx.lineWidth = 2.4;
     if (t.shape === 0) {
       const ang = Math.atan2(t.ay, t.ax), hw = Math.max(4, t.b), len = t.a;
       ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(ang);
@@ -766,12 +808,20 @@ function hexToRgb(hex) {
 // Floating texts
 // ---------------------------------------------------------------------------
 function drawTexts(ctx, snap, time) {
+  const placed = [];
   for (const t of snap.texts) {
     const k = (t.t || 0) / (t.dur || 0.7);
     if (k < 0) continue;
     const alpha = k > 0.7 ? clamp(1 - (k - 0.7) / 0.3, 0, 1) : 1;
     const rise = Math.min(22, k * 30);
-    const x = Math.round(t.x), y = Math.round(t.y - rise);
+    let x = Math.round(t.x), y = Math.round(t.y - rise);
+    // anti-stack: nudge overlapping numbers sideways/up so five simultaneous
+    // hits read as separate values instead of one illegible pile
+    for (let tries = 0; tries < 6 && placed.some((q) => Math.abs(q.x - x) < 15 && Math.abs(q.y - y) < 9); tries++) {
+      x += (tries % 2 === 0 ? 1 : -1) * (13 + tries * 2);
+      y -= 8;
+    }
+    placed.push({ x, y });
     ctx.save(); ctx.globalAlpha = alpha;
     let txt = String(Math.round(t.value));
     let col = UI.paper, big = false;
@@ -995,6 +1045,14 @@ function findSlot(snap, id) {
   return -1;
 }
 
+const LEAVE_ROW = 9; // sentinel (never 2: that is the Mystery Boon offer type)
+export function shopRowsOf(ch) {
+  const rows = [];
+  for (let i = 0; i < ch.shopCount; i++) rows.push({ ...ch.shop[i], idx: i });
+  rows.push({ type: LEAVE_ROW, idx: ch.shopCount });
+  return rows;
+}
+
 function drawShop(ctx, host, snap, time) {
   fadeRect(ctx, 0.74);
   const ch = snap.choices, h = snap.header;
@@ -1003,9 +1061,7 @@ function drawShop(ctx, host, snap, time) {
   drawDisplay(ctx, 'THE PEDDLER', W / 2, py + 14, { scale: 2, color: '#fff3d6', outline: '#3f101c', align: 'center' });
   drawText(ctx, `GILT ${h.gilt} · SPEND ON RELICS OR LEAVE`, W / 2, py + 40, { size: 1, color: UI.goldHi, align: 'center' });
   drawText(ctx, `RANK UPS 10 · MYSTERY BOON 14 · TONIC 6`, W / 2, py + 51, { size: 1, color: UI.steel1, align: 'center' });
-  const rows = [];
-  for (let i = 0; i < ch.shopCount; i++) rows.push({ ...ch.shop[i], idx: i });
-  rows.push({ type: 2, idx: ch.shopCount });
+  const rows = shopRowsOf(ch);
   const total = rows.length;
   host.shopCursor = clamp(host.shopCursor, 0, total - 1);
   for (let i = 0; i < total; i++) {
@@ -1013,7 +1069,7 @@ function drawShop(ctx, host, snap, time) {
     const y = py + 66 + i * 38;
     ctx.fillStyle = sel ? 'rgba(246,196,83,0.16)' : 'rgba(180,211,230,0.04)'; ctx.fillRect(px + 12, y, pw - 24, 34);
     if (sel) { ctx.fillStyle = UI.gold; ctx.fillRect(px + 12, y, 3, 34); }
-    if (o.type === 2) {
+    if (o.type === LEAVE_ROW) {
       drawText(ctx, 'LEAVE', px + 28, y + 7, { size: 2, color: sel ? '#fff3d6' : UI.paper });
       drawText(ctx, 'CONTINUE THE DESCENT', px + 28, y + 23, { size: 1, color: UI.steel2 });
     } else {

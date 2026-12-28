@@ -179,7 +179,7 @@ priv fn start_enemy_windup(mut w: World, idx: u64) {
             let ang = base_ang + off
             let cx = std.f32.cos(ang)
             let cy = std.f32.sin(ang)
-            let _ = spawn_telegraph(mut w, TS_LINE, e2.x, e2.y, cx, cy, 300.0, pr + 12.0, ST_TEAL, windup, 5, 0, oi, 0.0)
+            let _ = spawn_telegraph(mut w, TS_LINE, e2.x, e2.y, cx, cy, 210.0, pr + 5.0, ST_TEAL, windup, 5, 0, oi, 0.0)
         }
     }
     w.enemies[idx].tell_idx = tell

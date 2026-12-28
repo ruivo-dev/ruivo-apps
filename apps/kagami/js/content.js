@@ -116,8 +116,17 @@ export const EVENTS = [
   },
 ];
 
+// Shared hub station table (host hotspots + render props read the same coords).
+export const HUB_STATIONS = [
+  { id: 'mirror', x: 126, y: 214, label: 'MIRROR', sub: 'SPEND MOON' },
+  { id: 'arsenal', x: 238, y: 204, label: 'ARSENAL', sub: '' },
+  { id: 'descent', x: 404, y: 194, label: 'DESCENT', sub: '' },
+  { id: 'kiku', x: 518, y: 216, label: 'KIKU', sub: 'TALK' },
+  { id: 'moonfall', x: 320, y: 248, label: 'MOONFALL', sub: '' },
+];
+
 export const GATES = [
-  { id: 0, label: 'BOON', sub: 'CHOOSE A MEMORY', color: '#ff5a5f', glyph: 'art' },
+  { id: 0, label: 'BOON', sub: 'CHOOSE A MEMORY', color: '#ffe08a', glyph: 'art' },
   { id: 1, label: 'REST', sub: '+3 PETALS · +8 MOON', color: '#7fe0b8', glyph: 'heal' },
   { id: 2, label: 'SHOP', sub: 'SPEND GILT · BUY RELICS', color: '#f6c453', glyph: 'shop' },
   { id: 3, label: 'MOON', sub: '+20 MOON · +2 PETALS', color: '#ffe9a8', glyph: 'moon' },

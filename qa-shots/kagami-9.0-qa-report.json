@@ -121,6 +121,10 @@
       "ok": true
     },
     {
+      "name": "opening gates places the keeper outside every gate ring",
+      "ok": true
+    },
+    {
       "name": "arena clear opens 3 gates (boon + rest + spirit)",
       "ok": true
     },
@@ -166,6 +170,10 @@
     },
     {
       "name": "SHOP scene opens with offers (rank-up, mystery boon, tonic)",
+      "ok": true
+    },
+    {
+      "name": "shop rows: Mystery Boon is its own row and exactly one LEAVE row is last",
       "ok": true
     },
     {

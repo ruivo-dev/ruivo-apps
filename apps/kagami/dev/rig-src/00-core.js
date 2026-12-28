@@ -19,7 +19,9 @@
 // ---------------------------------------------------------------------------
 // Palette (host palette from docs/kagami/9.0-overhaul.md §7 + extra ramps)
 // ---------------------------------------------------------------------------
-const INK = '#0a0d18';
+// Deep plum-navy ink (was flat near-black): hue-shifted outline tone, so
+// forms keep material colour at their edges instead of turning into stickers.
+const INK = '#1a1228';
 const P = {
   ink: INK, ink2: '#131a2e', night: '#0b1020',
   // steel
@@ -326,7 +328,7 @@ class FB {
     const closePoly = (o, inn, haloPx, c, a) => {
       const pts = o.slice();
       for (let i = steps; i >= 0; i--) pts.push(inn[i * 2], inn[i * 2 + 1]);
-      if (haloPx) this.polyS(pts, c, a, C('#0a0d18'), haloPx);
+      if (haloPx) this.polyS(pts, c, a, C(INK), haloPx);
       else this.polyS(pts, c, a);
     };
     closePoly(outer, inner, 1, cOut, 140);
@@ -362,6 +364,70 @@ class FB {
       const cc = i > d * 0.6 ? col2 : col;
       this.pset(Math.round(X) + i, Math.round(Y) + i, cc); this.pset(Math.round(X) - i, Math.round(Y) + i, cc);
       this.pset(Math.round(X) + i, Math.round(Y) - i, cc); this.pset(Math.round(X) - i, Math.round(Y) - i, cc);
+    }
+  }
+  // sub-part scale stack: scale local coordinates around pivot (cx,cy) by k
+  pushScale(cx, cy, k) {
+    const st = this._st || (this._st = []);
+    st.push([this.s, this.ox, this.oy, this.mx]);
+    const s0 = this.s;
+    this.ox += this.mx * cx * s0 * (1 - k);
+    this.oy += cy * s0 * this.sqy * (1 - k);
+    this.s = s0 * k;
+  }
+  popScale() {
+    const st = this._st;
+    if (!st || !st.length) return;
+    const v = st.pop();
+    this.s = v[0]; this.ox = v[1]; this.oy = v[2]; this.mx = v[3];
+  }
+  // The v2 "look" pass, run once per cached frame after the actor is drawn:
+  //   1. moon rim on the top/left silhouette edge (cool), lantern rim on the
+  //      right/bottom edge (warm), skipping already-bright glow pixels;
+  //   2. one selective 1px outer keyline in deep hue-shifted ink.
+  polish(o) {
+    o = o || {};
+    const w = this.w, h = this.h, d = this.d;
+    const coolHex = o.cool || '#a9d8ff', warmHex = o.warm || '#ffb872';
+    const ck = o.coolK === undefined ? 0.5 : o.coolK, wk = o.warmK === undefined ? 0.3 : o.warmK;
+    if (coolHex !== false || warmHex !== false) {
+      const cc = C(coolHex), wc = C(warmHex);
+      const cr = cc & 255, cg = (cc >> 8) & 255, cb = (cc >> 16) & 255;
+      const wr = wc & 255, wg = (wc >> 8) & 255, wb = (wc >> 16) & 255;
+      for (let y = 1; y < h; y++) {
+        const row = y * w;
+        for (let x = 1; x < w; x++) {
+          const i = row + x, v = d[i];
+          if ((v >>> 24) === 0) continue;
+          const up = (d[i - w] >>> 24) === 0, lf = (d[i - 1] >>> 24) === 0;
+          const rt = x < w - 1 && (d[i + 1] >>> 24) === 0, dn = y < h - 1 && (d[i + w] >>> 24) === 0;
+          if (!(up || lf || rt || dn)) continue;
+          const r = v & 255, g = (v >> 8) & 255, b = (v >> 16) & 255;
+          const hot = Math.max(r, g, b) > 236;
+          if ((up || lf) && coolHex !== false) {
+            const k = ck * (hot ? 0.3 : 1);
+            d[i] = ((v & 0xff000000) | (((b + (cb - b) * k) | 0) << 16) | (((g + (cg - g) * k) | 0) << 8) | ((r + (cr - r) * k) | 0)) >>> 0;
+          } else if ((rt || dn) && warmHex !== false) {
+            const k = wk * (hot ? 0.3 : 1);
+            d[i] = ((v & 0xff000000) | (((b + (wb - b) * k) | 0) << 16) | (((g + (wg - g) * k) | 0) << 8) | ((r + (wr - r) * k) | 0)) >>> 0;
+          }
+        }
+      }
+    }
+    if (o.key !== 0) {
+      const kc = C(o.ink || '#1a1228');
+      const add = this._kadd || (this._kadd = []);
+      add.length = 0;
+      for (let y = 0; y < h; y++) {
+        const row = y * w;
+        for (let x = 0; x < w; x++) {
+          const i = row + x;
+          if ((d[i] >>> 24) !== 0) continue;
+          if ((x > 0 && (d[i - 1] >>> 24)) || (x < w - 1 && (d[i + 1] >>> 24)) ||
+              (y > 0 && (d[i - w] >>> 24)) || (y < h - 1 && (d[i + w] >>> 24))) add.push(i);
+        }
+      }
+      for (let q = 0; q < add.length; q++) { const i = add[q]; if ((d[i] >>> 24) === 0) d[i] = kc; }
     }
   }
   // 1px ink keyline around the whole opaque silhouette (used on the Mirror Thief)

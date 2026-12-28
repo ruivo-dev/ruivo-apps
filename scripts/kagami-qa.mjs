@@ -292,10 +292,13 @@ try {
   const gates = await page.evaluate(() => {
     const g = window.__game; g.debug.coreDebug(9, 0, 0);
     const s = window.__qa.clearRoom();
+    const pos = { x: g.snap.player.x, y: g.snap.player.y };
     // step clear of the three gate rings (center gate sits near mid-floor)
     g.debug.coreDebug(11, 320, 336);
-    return { runScene: s.runScene, gateCount: s.gateCount, gates: s.gates, gilt: s.gilt, hp: s.player.hp, stage: s.stage };
+    return { runScene: s.runScene, gateCount: s.gateCount, gates: s.gates, gilt: s.gilt, hp: s.player.hp, stage: s.stage, pos };
   });
+  const clearOfRings = gates.gates.every((gt) => Math.hypot(gates.pos.x - gt.x, gates.pos.y - gt.y) > 44);
+  ok('opening gates places the keeper outside every gate ring', clearOfRings, JSON.stringify(gates.pos));
   ok('arena clear opens 3 gates (boon + rest + spirit)', gates.runScene === 3 && gates.gateCount === 3 && gates.gates.length === 3 && gates.gates[0].type === 0 && gates.gates[1].type === 1 && gates.gates[2].type === 5, JSON.stringify(gates));
   await page.evaluate(() => window.__step(90)); // let clear-reward FX settle
   shots.push(await shot('gates'));
@@ -365,6 +368,8 @@ try {
   await page.evaluate(() => { window.__game.debug.coreDebug(11, window.__game.snap.choices.gates[1].x, window.__game.snap.choices.gates[1].y); window.__qa.until((s) => s.runScene === 5, 90); });
   const shopState = await snap(() => ({ rs: window.__game.snap.header.runScene, offers: window.__game.snap.choices.shop, gilt: window.__game.snap.header.gilt }));
   ok('SHOP scene opens with offers (rank-up, mystery boon, tonic)', shopState.rs === 5 && shopState.offers.length === 3 && shopState.offers.some((o) => o.type === 2 && o.cost === 14) && shopState.offers.some((o) => o.type === 1), JSON.stringify(shopState.offers));
+  const shopRows = await page.evaluate(() => window.__shopRowsOf(window.__game.snap.choices).map((r) => ({ type: r.type, cost: r.cost || 0 })));
+  ok('shop rows: Mystery Boon is its own row and exactly one LEAVE row is last', shopRows.length === 4 && shopRows.some((r) => r.type === 2 && r.cost === 14) && shopRows.filter((r) => r.type === 9).length === 1 && shopRows[shopRows.length - 1].type === 9, JSON.stringify(shopRows));
   shots.push(await shot('shop'));
   const bought = await page.evaluate(() => {
     const g = window.__game; const before = g.snap.header.gilt; window.__qa.tap('confirm', 2);

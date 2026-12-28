@@ -3,34 +3,34 @@
 // mirror-shard blade. Used as both elite mirror-shade and sanctum boss.
 // ===========================================================================
 const THIEF_PAL = {
-  hair0: '#6a62a6', hair1: '#a79ee0', hair2: '#dcd6ff', hairHi: '#ffffff',
-  haori0: '#120e22', haori1: '#231b44', haori2: '#3a2c70', haoriHi: '#6a52c8',
-  sleeve: '#2e2458', sleeveShade: '#1c1638', sleeveBack: '#15112c', sleeveHi: '#5a48b8',
-  collar0: '#5a5a8a', collar1: '#d8d4f0', collar2: '#f4f2ff',
-  hakama0: '#0b0b1a', hakama1: '#14142c', hakama2: '#242450', hakama3: '#3e3e86', hem: '#7d5cff',
-  obi: '#5a48c8', obi0: '#2a2266', obiHi: '#b9a6ff',
+  hair0: '#3e3a7c', hair1: '#7c74c4', hair2: '#c0b8f4', hairHi: '#ffffff', hairWarm: '#ffc8e8',
+  haori0: '#100c26', haori1: '#261d52', haori2: '#443496', haoriHi: '#8a70f4',
+  sleeve: '#372c74', sleeveShade: '#1e1742', sleeveBack: '#161030', sleeveHi: '#6c5ad8', sleevePale: '#b8a8ff',
+  collar0: '#56568a', collar1: '#dcd8f2', collar2: '#f8f6ff',
+  hakama0: '#0b0c22', hakama1: '#1a1942', hakama2: '#2e2e68', hakama3: '#4e4ea0', hakamaDeep: '#060612', hem: '#7d5cff',
+  obi: '#5a48c8', obi0: '#221a5c', obiHi: '#b9a6ff',
   gold: '#9a8cf0', goldHi: '#e6dcff',
-  ribbon: '#7d5cff', ribbon0: '#3a2c8a',
-  skin0: '#9a90b8', skin1: '#cfc6e2', skin2: '#ece6f8',
-  iris: '#c4b8ff', irisHi: '#ffffff', pupil: '#2a1a6a', lash: '#15102c', brow: '#7a72b0', eyeWhite: '#ece8ff',
+  ribbon: '#7d5cff', ribbon0: '#33267e', ribbonHi: '#b9a6ff',
+  skin0: '#8e84ae', skin1: '#cfc6e2', skin2: '#ece6f8', skin3: '#f8f4ff',
+  iris0: '#2a1a6a', iris: '#b0a2ff', irisHi: '#ffffff', pupil: '#1a1044', lash: '#15102c', brow: '#6e66a6', eyeWhite: '#ece8ff',
   eyeGlow: '#c9a8ff', eyeCore: '#ffffff',
   mouth: '#6a5a8a', mouthIn: '#2a1436', tongue: '#a85878',
-  tabi: '#1c1a34', tabi0: '#0e0c1c', sole: '#07070f', strap: '#7d5cff',
-  hilt: '#241e4a', hilt2: '#7d5cff', guard: '#8a7ad8', guardHi: '#e6dcff',
+  tabi: '#221f3c', tabi0: '#100e20', sandal: '#2c2444', sole: '#07070f', strap: '#7d5cff',
+  hilt: '#241e4a', hiltShade: '#120e28', hilt2: '#7d5cff', guard: '#8a7ad8', guardHi: '#e6dcff',
   blade0: '#3c2fb0', blade1: '#8f7dff', blade2: '#e6dcff', bladeHi: '#ffffff', shardGlow: '#1e1760', bladeGlow: null,
   slashCore: '#ffffff', slashMid: '#b9a6ff', slashOut: '#7d5cff',
   mote: '#c9b8ff', moteCore: '#ffffff', guardCol: '#c9a8ff', orn: '#9fe8ff', ornHi: '#ffffff',
   rim: '#bfe2ff',
 };
 const THIEF_PAL_R = Object.assign({}, THIEF_PAL, {
-  hair0: '#a05a8a', hair1: '#d090c0', hair2: '#ffd6f0', hairHi: '#ffffff',
-  haori0: '#2a0a24', haori1: '#4a1038', haori2: '#7a1a54', haoriHi: '#d44a9a',
-  sleeve: '#5a1444', sleeveShade: '#3a0c30', sleeveBack: '#2a0822', sleeveHi: '#a02c78',
+  hair0: '#6a3464', hair1: '#ac6a9e', hair2: '#f4c0e0', hairHi: '#ffffff', hairWarm: '#ffe6c8',
+  haori0: '#24081e', haori1: '#481038', haori2: '#7c1c56', haoriHi: '#e04aa0',
+  sleeve: '#5c1446', sleeveShade: '#360c2c', sleeveBack: '#260820', sleeveHi: '#a42c7a', sleevePale: '#ff9ad0',
   collar0: '#8a5a8a', collar1: '#f0d0ec', collar2: '#fff4ff',
-  hakama0: '#14081c', hakama1: '#241030', hakama2: '#3c1a52', hakama3: '#6a2a88', hem: '#ff5a8a',
-  obi: '#c0306a', obi0: '#6a1840', obiHi: '#ffb6d6',
+  hakama0: '#12081a', hakama1: '#241032', hakama2: '#3e1c56', hakama3: '#6e2c8c', hakamaDeep: '#08040e', hem: '#ff5a8a',
+  obi: '#c0306a', obi0: '#5e1438', obiHi: '#ffb6d6',
   gold: '#ff7ab0', goldHi: '#ffe0f0',
-  ribbon: '#ff5a8a', ribbon0: '#8a1f4a',
+  ribbon: '#ff5a8a', ribbon0: '#7c1c44', ribbonHi: '#ffb6d6',
   eyeGlow: '#ff5a7a', eyeCore: '#fff0f4',
   strap: '#ff5a8a', hilt2: '#ff5a8a', guard: '#d060a8', guardHi: '#ffe0f0',
   blade0: '#8a1f5a', blade1: '#ff7ab0', blade2: '#ffe0f0', shardGlow: '#5a1038',
@@ -259,8 +259,8 @@ const THIEF_CLIPS = {
   strike_1: THIEF_EXTRA.strike_1, strike_2: THIEF_EXTRA.strike_2, strike_5: THIEF_EXTRA.strike_5,
 };
 
-const THIEF_CFG = { pal: THIEF_PAL, thief: true, orn: 'shard', shadowW: 1.0 };
-const THIEF_CFG_R = { pal: THIEF_PAL_R, thief: true, orn: 'shard', shadowW: 1.05 };
+const THIEF_CFG = { pal: THIEF_PAL, thief: true, orn: 'shard', shadowW: 1.0, rimCool: '#bfe2ff', rimWarm: '#ffa6dc', keyInk: '#140c24', rimCoolK: 0.6, rimWarmK: 0.36 };
+const THIEF_CFG_R = { pal: THIEF_PAL_R, thief: true, orn: 'shard', shadowW: 1.05, rimCool: '#d6f0ff', rimWarm: '#ffc27a', keyInk: '#1e0a20', rimCoolK: 0.6, rimWarmK: 0.36 };
 
 function thiefDraw(fb, p, pose, view, face) {
   const cfg = (pose && (pose.enraged || pose.phase)) ? THIEF_CFG_R : THIEF_CFG;
@@ -268,7 +268,7 @@ function thiefDraw(fb, p, pose, view, face) {
 }
 
 ACTORS.thief = {
-  cw: 140, ch: 128, ox: 70, oy: 108, bossStates: true,
+  cw: 288, ch: 204, ox: 144, oy: 156, baseScale: 1.25, bossStates: true,
   base: THIEF_BASE,
   clips: compileActor({ base: THIEF_BASE, clips: THIEF_CLIPS }),
   draw: thiefDraw,

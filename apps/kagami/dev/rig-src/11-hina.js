@@ -2,37 +2,37 @@
 // HINA — shrine keeper (sakura / ink forms).  ~50 px tall, long silver ponytail.
 // ===========================================================================
 const HINA_PAL_S = {
-  hair0: '#8f98c4', hair1: '#cdd4ee', hair2: '#f3f4ff', hairHi: '#ffffff',
-  haori0: '#8a1b2c', haori1: '#c62f3b', haori2: '#e8484c', haoriHi: '#ff8a78',
-  sleeve: '#d23840', sleeveShade: '#a32230', sleeveBack: '#8a1c29', sleeveHi: '#f4605c',
-  collar0: '#b9c4d6', collar1: '#f6f1e6', collar2: '#ffffff',
-  hakama0: '#101a38', hakama1: '#1d2c5c', hakama2: '#2e4a8a', hakama3: '#4f74bc', hem: '#f6c453',
-  obi: '#e2a23a', obi0: '#96601f', obiHi: '#ffe08a',
+  hair0: '#6a78b4', hair1: '#b4bff0', hair2: '#eef0ff', hairHi: '#ffffff', hairWarm: '#ffe6d0',
+  haori0: '#620f1f', haori1: '#b32735', haori2: '#e2464a', haoriHi: '#ff9a80',
+  sleeve: '#c8303b', sleeveShade: '#8d1a28', sleeveBack: '#6a1220', sleeveHi: '#ff7466', sleevePale: '#ffb0a0',
+  collar0: '#a6b3ca', collar1: '#f5f0e6', collar2: '#ffffff',
+  hakama0: '#0d1736', hakama1: '#1b2e64', hakama2: '#2e4c98', hakama3: '#547cc8', hakamaDeep: '#070c1e', hem: '#f6c453',
+  obi: '#e2a23a', obi0: '#8a5518', obiHi: '#ffe08a',
   gold: '#f6c453', goldHi: '#ffe9a8',
-  ribbon: '#d63a3f', ribbon0: '#8e1f2b',
-  skin0: '#d9947f', skin1: '#f9cdb2', skin2: '#ffe6d2',
-  iris: '#3b2fa8', irisHi: '#7d6cff', pupil: '#18123a', lash: '#1a1830', brow: '#7e8fb0', eyeWhite: '#f6f6ff',
-  mouth: '#b0605a', mouthIn: '#5a1c2a', tongue: '#e8606a',
-  tabi: '#f6f1e6', tabi0: '#c4cede', sole: '#3a2a22', strap: '#d63a3f',
-  hilt: '#4c1220', hilt2: '#f6c453', guard: '#f6c453', guardHi: '#ffe9a8',
+  ribbon: '#d63a3f', ribbon0: '#7c1826', ribbonHi: '#ff8a78',
+  skin0: '#c9806c', skin1: '#f7c6aa', skin2: '#ffe6d2', skin3: '#fff3e8',
+  iris0: '#1a1658', iris: '#3b2fa8', irisHi: '#8d7cff', pupil: '#120e30', lash: '#1c1630', brow: '#6c7ba4', eyeWhite: '#f7f7ff',
+  mouth: '#a8524e', mouthIn: '#5a1c2a', tongue: '#e8606a',
+  tabi: '#ded6c8', tabi0: '#a7b3c6', sandal: '#5a3a26', sole: '#2e211c', strap: '#d63a3f',
+  hilt: '#4c1220', hiltShade: '#2c0a14', hilt2: '#f6c453', guard: '#f6c453', guardHi: '#ffe9a8',
   blade0: '#6992b0', blade1: '#b4d3e6', blade2: '#ffffff', bladeGlow: null,
   slashCore: '#ffffff', slashMid: '#f5b0c3', slashOut: '#ff8fa8',
   mote: '#ffd0dc', moteCore: '#ffffff', guardCol: '#f6c453', orn: '#f5b0c3', ornHi: '#ffe3ea',
 };
 const HINA_PAL_I = {
-  hair0: '#7f84c8', hair1: '#b8b6ea', hair2: '#eeecff', hairHi: '#ffffff',
-  haori0: '#211a62', haori1: '#3c2eb0', haori2: '#5a48e0', haoriHi: '#a493ff',
-  sleeve: '#4a3acc', sleeveShade: '#2c2290', sleeveBack: '#251d7c', sleeveHi: '#8f7dff',
-  collar0: '#8fa4c8', collar1: '#dde8f5', collar2: '#f2fbff',
-  hakama0: '#0c1230', hakama1: '#14205a', hakama2: '#1e3480', hakama3: '#3a62b8', hem: '#7fe0b8',
-  obi: '#35a888', obi0: '#1a5e52', obiHi: '#b6ffe2',
+  hair0: '#5c66ac', hair1: '#acb2f0', hair2: '#f0f0ff', hairHi: '#ffffff', hairWarm: '#e6dcff',
+  haori0: '#1e165c', haori1: '#3a2cb0', haori2: '#5c4ae6', haoriHi: '#a493ff',
+  sleeve: '#4a3acc', sleeveShade: '#2a2090', sleeveBack: '#211a78', sleeveHi: '#9180ff', sleevePale: '#c8bcff',
+  collar0: '#8a9dc4', collar1: '#e2ecf7', collar2: '#f6fcff',
+  hakama0: '#0a1234', hakama1: '#14225e', hakama2: '#20388c', hakama3: '#3e68c2', hakamaDeep: '#060a1e', hem: '#7fe0b8',
+  obi: '#35a888', obi0: '#165848', obiHi: '#b6ffe2',
   gold: '#4bbd8c', goldHi: '#d6ffe9',
-  ribbon: '#7fe0b8', ribbon0: '#1e7a66',
-  skin0: '#d9947f', skin1: '#f9cdb2', skin2: '#ffe6d2',
-  iris: '#2fa888', irisHi: '#b6ffe2', pupil: '#0e2a34', lash: '#131a3a', brow: '#8a90bc', eyeWhite: '#f2fbff',
-  mouth: '#b0605a', mouthIn: '#5a1c2a', tongue: '#e8606a',
-  tabi: '#e8eef6', tabi0: '#a9b8d4', sole: '#201c2c', strap: '#4bbd8c',
-  hilt: '#1c1750', hilt2: '#7fe0b8', guard: '#4bbd8c', guardHi: '#d6ffe9',
+  ribbon: '#7fe0b8', ribbon0: '#1c6e5e', ribbonHi: '#d6ffe9',
+  skin0: '#c9806c', skin1: '#f7c6aa', skin2: '#ffe6d2', skin3: '#fff3e8',
+  iris0: '#0c3a36', iris: '#1f8a74', irisHi: '#8ff2d4', pupil: '#0a1f24', lash: '#141a38', brow: '#7c88b6', eyeWhite: '#f2fbff',
+  mouth: '#a8524e', mouthIn: '#5a1c2a', tongue: '#e8606a',
+  tabi: '#d6deea', tabi0: '#93a3c4', sandal: '#3a2c44', sole: '#1c1928', strap: '#4bbd8c',
+  hilt: '#1c1750', hiltShade: '#0e0c2c', hilt2: '#7fe0b8', guard: '#4bbd8c', guardHi: '#d6ffe9',
   blade0: '#247a70', blade1: '#9ef0da', blade2: '#ffffff', bladeGlow: '#1e5e5a',
   slashCore: '#ffffff', slashMid: '#7fe0b8', slashOut: '#3fd0b0',
   mote: '#7fe0b8', moteCore: '#ffffff', guardCol: '#7fe0b8', orn: '#7fe0b8', ornHi: '#d6ffe9',
@@ -365,8 +365,8 @@ const HINA_CLIPS = {
 };
 HINA_CLIPS.light2.keys[0].e = null;
 
-const HINA_SAKURA_CFG = { pal: HINA_PAL_S, thief: false, orn: 'petal', shadowW: 1.0 };
-const HINA_INK_CFG = { pal: HINA_PAL_I, thief: false, orn: 'fox', shadowW: 1.0 };
+const HINA_SAKURA_CFG = { pal: HINA_PAL_S, thief: false, orn: 'petal', shadowW: 1.0, rimCool: '#bfe0ff', rimWarm: '#ffc27a', keyInk: '#1e1024' };
+const HINA_INK_CFG = { pal: HINA_PAL_I, thief: false, orn: 'fox', shadowW: 1.0, rimCool: '#d2ecff', rimWarm: '#8ff2d2', keyInk: '#140f2a' };
 const HINA_SAKURA_ELITE = Object.assign({}, HINA_SAKURA_CFG, { elite: true, shadowW: 1.06 });
 const HINA_INK_ELITE = Object.assign({}, HINA_INK_CFG, { elite: true, shadowW: 1.06 });
 
@@ -381,7 +381,7 @@ function hinaDraw(fb, p, pose, view, face) {
 }
 
 ACTORS.hina = {
-  cw: 176, ch: 128, ox: 88, oy: 108,
+  cw: 288, ch: 204, ox: 144, oy: 156, baseScale: 1.25,
   base: HINA_BASE,
   clips: compileActor({ base: HINA_BASE, clips: HINA_CLIPS }),
   draw: hinaDraw,

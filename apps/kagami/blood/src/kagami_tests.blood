@@ -778,7 +778,9 @@ test "attack economy, weapon identities and cleave repeat cadence" {
     let cl = atk_def(AK_CLEAVE)
     assert cl.dmg == 78.0 && cl.poise == 3.0 && cl.dur == 0.40 && cl.act0 == 0.13 && cl.act1 == 0.23
     let da = atk_def(AK_DASHATK)
-    assert da.dmg == 68.0 && da.poise == 3.0
+    assert da.dmg == 56.0 && da.poise == 3.0 && da.dur == 0.28
+    assert da.dmg < hv.dmg && hv.dmg < cl.dmg
+    assert da.act0 == 0.034 && da.act1 == 0.13 && da.range == 100.0 && da.arc == 2.4
     // Boss poise damage multipliers.
     assert raw_poise_mult(DF_LIGHT) == 2.5
     assert raw_poise_mult(DF_HEAVY) == 5.0
@@ -845,7 +847,7 @@ test "attack economy, weapon identities and cleave repeat cadence" {
     wc2.player.dash_charges = 0
     attack_start_fx(mut wc2, AK_LIGHT3, atk_def(AK_LIGHT3))
     assert wc2.player.dash_charges == 1
-    // Cleave hold repeat: 0.36 s cadence, 0.72× repeat damage on the boss.
+    // Cleave hold repeat: 0.36 s cadence, 0.80× repeat damage on the boss.
     let wcr = test_world_gates()
     spawn_boss(mut wcr, 0)
     let bcr = wcr.boss
@@ -872,10 +874,10 @@ test "attack economy, weapon identities and cleave repeat cadence" {
                 if drop == 78.0 { drops_ok += 1 }
             } else if swings == 2 {
                 t_second = sim_t
-                if drop == 56.0 { drops_ok += 1 }
+                if drop == 62.0 { drops_ok += 1 }
             } else if swings == 3 {
                 t_third = sim_t
-                if drop == 56.0 { drops_ok += 1 }
+                if drop == 62.0 { drops_ok += 1 }
             }
         }
     }
@@ -1062,6 +1064,125 @@ test "Moonfall flags, resume scaling, shop edge cases and lighter FX" {
     }
     assert got_passive == 1
     assert wsf.gilt == 86
+}
+
+test "telegraph geometry: yokai lanes, widow barrage, thief ring" {
+    // Ranged yokai telegraph lanes: len 210, half-width pr + 5 (12..13).
+    for kind: u32 in 0..7 {
+        if kind == 1 || kind == 3 || kind == 6 {
+            let w = World.new()
+            w.scene = SCENE_ARENA
+            w.wave_delay = 9999.0
+            spawn_enemy(mut w, kind, 420.0, 292.0, false)
+            let e = w.enemies[0]
+            e.state = ES_CHASE
+            e.cd = 100.0
+            w.enemies[0] = e
+            start_enemy_windup(mut w, 0)
+            let lanes: u32 = 0
+            let pr: f32 = if kind == 3 { 7.0 } else { 8.0 }
+            for i: u64 in 0..MAX_TELEGRAPHS {
+                let t = w.telegraphs[i]
+                if t.active != 0 && t.owner == 0 && t.shape == TS_LINE && t.kind == 5 {
+                    lanes += 1
+                    assert t.a == 210.0
+                    assert t.b == pr + 5.0
+                    assert t.style == ST_TEAL
+                }
+            }
+            let want_lanes: u32 = if kind == 1 { 1 } else { 3 }
+            assert lanes == want_lanes
+        }
+    }
+    // Bell Widow BELL_BARRAGE lanes: 5 teal lanes len 220, half-width 10.
+    let wb = World.new()
+    wb.scene = SCENE_BOSS
+    spawn_boss(mut wb, 0)
+    let b = wb.boss
+    b.state = BS_TELL
+    b.state_dur = 0.6
+    b.move_id = 3
+    wb.boss = b
+    boss_setup_tell(mut wb, 0)
+    let blanes: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = wb.telegraphs[i]
+        if t.active != 0 && t.owner == 1 && t.shape == TS_LINE && t.kind == 5 {
+            blanes += 1
+            assert t.a == 220.0 && t.b == 10.0 && t.style == ST_TEAL
+        }
+    }
+    assert blanes == 5
+    // Mirror Thief MIRROR_RING: 8 teal rays start 54 px out, len 240, half-width 9.
+    let wm = World.new()
+    wm.scene = SCENE_BOSS
+    spawn_boss(mut wm, 2)
+    let bm = wm.boss
+    bm.state = BS_TELL
+    bm.state_dur = 0.6
+    bm.move_id = 2
+    wm.boss = bm
+    boss_setup_tell(mut wm, 0)
+    let mrays: u32 = 0
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        let t = wm.telegraphs[i]
+        if t.active != 0 && t.owner == 1 && t.shape == TS_LINE && t.kind == 5 {
+            mrays += 1
+            let d0 = dist(t.x, t.y, wm.boss.x, wm.boss.y)
+            assert d0 >= 53.99 && d0 <= 54.01
+            assert t.a == 240.0 && t.b == 9.0 && t.style == ST_TEAL
+            let ang = std.f32.atan2(t.ay, t.ax)
+            let want = (mrays - 1).to_f32() * TAU / 8.0
+            assert std.f32.abs(angle_diff(ang, want)) < 0.001
+        }
+    }
+    assert mrays == 8
+}
+
+test "center gate reset keeps player outside rings and no auto-pick" {
+    let out = [0.0f32; 3584]
+    // Clear wave 3 while the player stands inside the center gate ring.
+    let w = World.new()
+    begin_run_setup(mut w, 11, 0, 8.0, 8.0, 0.0, 1.0, 0)
+    for _t in 0..40 {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    }
+    let p0 = w.player
+    p0.x = 320.0
+    p0.y = 292.0
+    w.player = p0
+    assert debug_impl(mut w, 2, 0.0, 0.0) == 1
+    assert debug_impl(mut w, 2, 0.0, 0.0) == 1
+    assert debug_impl(mut w, 2, 0.0, 0.0) == 1
+    assert w.scene == SCENE_GATES
+    assert w.gate_count == 3
+    assert w.gate_near == -1
+    assert w.gate_dwell == 0.0 && w.gate_dwell_t == 0.0
+    for i: u64 in 0..3 {
+        assert dist(w.player.x, w.player.y, w.gate_x[i], w.gate_y[i]) > w.gate_r + 8.0
+    }
+    for _t in 0..120 {
+        let _ = test_step(mut w, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    }
+    assert w.scene == SCENE_GATES
+    assert w.gate_near == -1
+    assert out[9] == -1.0
+    // Same when starting directly on the centre of the middle ring.
+    let w2 = World.new()
+    let p2 = w2.player
+    p2.x = 320.0
+    p2.y = 256.0
+    w2.player = p2
+    w2.stage = 0
+    enter_gates(mut w2)
+    assert w2.scene == SCENE_GATES
+    for i: u64 in 0..3 {
+        assert dist(w2.player.x, w2.player.y, w2.gate_x[i], w2.gate_y[i]) > w2.gate_r + 8.0
+    }
+    for _t in 0..120 {
+        let _ = test_step(mut w2, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
+    }
+    assert w2.scene == SCENE_GATES && w2.gate_near == -1 && out[9] == -1.0
 }
 
 test "shrine waves avoid koi and tengu" {

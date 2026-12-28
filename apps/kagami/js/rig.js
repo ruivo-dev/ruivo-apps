@@ -21,7 +21,9 @@
 // ---------------------------------------------------------------------------
 // Palette (host palette from docs/kagami/9.0-overhaul.md §7 + extra ramps)
 // ---------------------------------------------------------------------------
-const INK = '#0a0d18';
+// Deep plum-navy ink (was flat near-black): hue-shifted outline tone, so
+// forms keep material colour at their edges instead of turning into stickers.
+const INK = '#1a1228';
 const P = {
   ink: INK, ink2: '#131a2e', night: '#0b1020',
   // steel
@@ -328,7 +330,7 @@ class FB {
     const closePoly = (o, inn, haloPx, c, a) => {
       const pts = o.slice();
       for (let i = steps; i >= 0; i--) pts.push(inn[i * 2], inn[i * 2 + 1]);
-      if (haloPx) this.polyS(pts, c, a, C('#0a0d18'), haloPx);
+      if (haloPx) this.polyS(pts, c, a, C(INK), haloPx);
       else this.polyS(pts, c, a);
     };
     closePoly(outer, inner, 1, cOut, 140);
@@ -364,6 +366,70 @@ class FB {
       const cc = i > d * 0.6 ? col2 : col;
       this.pset(Math.round(X) + i, Math.round(Y) + i, cc); this.pset(Math.round(X) - i, Math.round(Y) + i, cc);
       this.pset(Math.round(X) + i, Math.round(Y) - i, cc); this.pset(Math.round(X) - i, Math.round(Y) - i, cc);
+    }
+  }
+  // sub-part scale stack: scale local coordinates around pivot (cx,cy) by k
+  pushScale(cx, cy, k) {
+    const st = this._st || (this._st = []);
+    st.push([this.s, this.ox, this.oy, this.mx]);
+    const s0 = this.s;
+    this.ox += this.mx * cx * s0 * (1 - k);
+    this.oy += cy * s0 * this.sqy * (1 - k);
+    this.s = s0 * k;
+  }
+  popScale() {
+    const st = this._st;
+    if (!st || !st.length) return;
+    const v = st.pop();
+    this.s = v[0]; this.ox = v[1]; this.oy = v[2]; this.mx = v[3];
+  }
+  // The v2 "look" pass, run once per cached frame after the actor is drawn:
+  //   1. moon rim on the top/left silhouette edge (cool), lantern rim on the
+  //      right/bottom edge (warm), skipping already-bright glow pixels;
+  //   2. one selective 1px outer keyline in deep hue-shifted ink.
+  polish(o) {
+    o = o || {};
+    const w = this.w, h = this.h, d = this.d;
+    const coolHex = o.cool || '#a9d8ff', warmHex = o.warm || '#ffb872';
+    const ck = o.coolK === undefined ? 0.5 : o.coolK, wk = o.warmK === undefined ? 0.3 : o.warmK;
+    if (coolHex !== false || warmHex !== false) {
+      const cc = C(coolHex), wc = C(warmHex);
+      const cr = cc & 255, cg = (cc >> 8) & 255, cb = (cc >> 16) & 255;
+      const wr = wc & 255, wg = (wc >> 8) & 255, wb = (wc >> 16) & 255;
+      for (let y = 1; y < h; y++) {
+        const row = y * w;
+        for (let x = 1; x < w; x++) {
+          const i = row + x, v = d[i];
+          if ((v >>> 24) === 0) continue;
+          const up = (d[i - w] >>> 24) === 0, lf = (d[i - 1] >>> 24) === 0;
+          const rt = x < w - 1 && (d[i + 1] >>> 24) === 0, dn = y < h - 1 && (d[i + w] >>> 24) === 0;
+          if (!(up || lf || rt || dn)) continue;
+          const r = v & 255, g = (v >> 8) & 255, b = (v >> 16) & 255;
+          const hot = Math.max(r, g, b) > 236;
+          if ((up || lf) && coolHex !== false) {
+            const k = ck * (hot ? 0.3 : 1);
+            d[i] = ((v & 0xff000000) | (((b + (cb - b) * k) | 0) << 16) | (((g + (cg - g) * k) | 0) << 8) | ((r + (cr - r) * k) | 0)) >>> 0;
+          } else if ((rt || dn) && warmHex !== false) {
+            const k = wk * (hot ? 0.3 : 1);
+            d[i] = ((v & 0xff000000) | (((b + (wb - b) * k) | 0) << 16) | (((g + (wg - g) * k) | 0) << 8) | ((r + (wr - r) * k) | 0)) >>> 0;
+          }
+        }
+      }
+    }
+    if (o.key !== 0) {
+      const kc = C(o.ink || '#1a1228');
+      const add = this._kadd || (this._kadd = []);
+      add.length = 0;
+      for (let y = 0; y < h; y++) {
+        const row = y * w;
+        for (let x = 0; x < w; x++) {
+          const i = row + x;
+          if ((d[i] >>> 24) !== 0) continue;
+          if ((x > 0 && (d[i - 1] >>> 24)) || (x < w - 1 && (d[i + 1] >>> 24)) ||
+              (y > 0 && (d[i - w] >>> 24)) || (y < h - 1 && (d[i + w] >>> 24))) add.push(i);
+        }
+      }
+      for (let q = 0; q < add.length; q++) { const i = add[q]; if ((d[i] >>> 24) === 0) d[i] = kc; }
     }
   }
   // 1px ink keyline around the whole opaque silhouette (used on the Mirror Thief)
@@ -589,8 +655,8 @@ function huRibbon(fb, pts, ws, fill, ink, shade, shadeSide, hi, hiSide, hiFrom, 
     for (let i = i1; i >= i0; i--) { const x = pts[i * 2], y = pts[i * 2 + 1], w = ws[i] * b; sp.push(x + nxA[i] * side * w, y + nyA[i] * side * w); }
     fb.poly(sp, col);
   };
-  if (shade) strip(shadeSide || -1, 0.46, 1.04, shade, 0, n - 1);
-  if (hi) { const a = hiFrom === undefined ? 0 : Math.floor(hiFrom * (n - 1)), b = hiTo === undefined ? n - 1 : Math.ceil(hiTo * (n - 1)); strip(hiSide || 1, 0.16, 0.5, hi, a, b); }
+  if (shade) strip(shadeSide || -1, 0.48, 1.04, shade, 0, n - 1);
+  if (hi) { const a = hiFrom === undefined ? 0 : Math.floor(hiFrom * (n - 1)), b = hiTo === undefined ? n - 1 : Math.ceil(hiTo * (n - 1)); strip(hiSide || 1, 0.22, 0.58, hi, a, b); }
 }
 const huTmpNx = new Float32Array(32), huTmpNy = new Float32Array(32);
 
@@ -621,18 +687,27 @@ function huKatana(fb, hx, hy, p, pal) {
   const bw = p.bwide || 1, L = p.bladeL || 24, ink = INK;
   const pt = (t, o) => [hx + ux * t + nx * o, hy + uy * t + ny * o];
   const poly4 = (t0, t1, o0, o1) => [...pt(t0, o0), ...pt(t1, o0), ...pt(t1, o1), ...pt(t0, o1)];
-  // hilt
-  fb.polyO(poly4(-6.2, 1.6, -1.35 - 0.2 * bw, 1.35 + 0.2 * bw), pal.hilt, ink);
-  fb.thick(...pt(-4.6, 0), ...pt(-1.0, 0), 1.4, 1.4, pal.hilt2);
-  // guard
-  const g = [...pt(1.3, -3.9), ...pt(3.0, -3.9), ...pt(3.0, 3.9), ...pt(1.3, 3.9)];
+  // hilt: wrapped lacquer with gold diamond ito + pommel cap
+  fb.polyO(poly4(-6.4, 1.6, -1.35 - 0.2 * bw, 1.35 + 0.2 * bw), pal.hilt, ink);
+  fb.poly(poly4(-5.8, 0.7, -1.7, 0.7), pal.hiltShade || '#2c0a14');
+  for (let i = 0; i < 3; i++) {
+    const t0 = -5.4 + i * 1.35;
+    fb.line(...pt(t0, -1.0), ...pt(t0 + 0.8, 0), pal.hilt2);
+    fb.line(...pt(t0, 1.0), ...pt(t0 + 0.8, 0), pal.hilt2);
+  }
+  fb.diskO(...pt(-6.5, 0), 1.45, pal.guard, ink);
+  fb.disk(...pt(-6.8, -0.4), 0.55, pal.guardHi);
+  // guard (tsuba) with punched rim
+  const g = [...pt(1.3, -4.1), ...pt(3.1, -4.1), ...pt(3.1, 4.1), ...pt(1.3, 4.1)];
   fb.polyO(g, pal.guard, ink);
-  fb.thick(...pt(2.0, -2.9), ...pt(2.0, 2.9), 0.9, 0.9, pal.guardHi);
+  fb.thick(...pt(2.05, -3.2), ...pt(2.05, 3.2), 0.9, 0.9, pal.guardHi);
+  fb.diskO(...pt(2.1, -2.6), 0.55, pal.hilt, ink);
+  fb.diskO(...pt(2.1, 2.6), 0.55, pal.hilt, ink);
   // blade: tapered gentle curve toward -n
-  const seg = 4, top = [], bot = [], curve = 2.1 * (L / 24);
-  const halfW = 1.18 * bw;
+  const seg = 5, top = [], bot = [], curve = 2.2 * (L / 24);
+  const halfW = 1.25 * bw;
   for (let i = 0; i <= seg; i++) {
-    const s = i / seg, t = 3 + s * L, o = -curve * s * s, w = halfW * (1 - 0.62 * s);
+    const s = i / seg, t = 3 + s * L, o = -curve * s * s, w = halfW * (1 - 0.66 * s);
     top.push(...pt(t, o - w)); bot.push(pt(t, o + w));
   }
   bot.reverse();
@@ -640,12 +715,20 @@ function huKatana(fb, hx, hy, p, pal) {
   for (const q of bot) bp.push(q[0], q[1]);
   // glow backing in ink form
   if (pal.bladeGlow) {
-    fb.polyO([...pt(3, -3.2 * bw), ...pt(3 + L * 0.9, -3.6 * bw - curve), ...pt(3 + L * 1.06, -curve), ...pt(3 + L * 0.7, 2.6 * bw)], pal.bladeGlow, undefined);
+    fb.polyO([...pt(3, -3.4 * bw), ...pt(3 + L * 0.9, -3.8 * bw - curve), ...pt(3 + L * 1.06, -curve), ...pt(3 + L * 0.7, 2.6 * bw)], pal.bladeGlow, undefined);
   }
   fb.polyO(bp, pal.blade1, ink);
-  // bevels
-  fb.thick(...pt(4, 0.2 * bw), ...pt(3 + L * 0.9, -curve * 0.8 + 0.2), 1.0 * bw, 0.5, pal.blade0);
-  fb.thick(...pt(4, -0.75 * bw), ...pt(3 + L * 0.94, -curve * 0.88 - 0.75 * bw), 0.8 * bw, 0.45, pal.blade2);
+  // temper line (hamon): bright wavy edge along the cutting side
+  fb.thick(...pt(4, 0.25 * bw), ...pt(3 + L * 0.9, -curve * 0.8 + 0.25), 1.15 * bw, 0.55, pal.blade0);
+  for (let i = 0; i < 4; i++) {
+    const s0 = 0.12 + i * 0.21, s1 = s0 + 0.12;
+    fb.line(...pt(3 + L * s0, curve - curve * s0 * s0 + 0.55 * bw), ...pt(3 + L * s1, curve - curve * s1 * s1 + 0.05 * bw), pal.blade2, 220);
+  }
+  // ridge highlight along spine
+  fb.thick(...pt(4, -0.85 * bw), ...pt(3 + L * 0.94, -curve * 0.9 - 0.85 * bw), 0.75 * bw, 0.4, pal.blade2);
+  // habaki collar
+  fb.polyO(poly4(3.1, -1.5 * bw, 4.1, 1.5 * bw), pal.guard, ink);
+  fb.line(...pt(3.5, -1.1 * bw), ...pt(3.5, 1.1 * bw), pal.guardHi, 230);
   return pt(3 + L, -curve);
 }
 
@@ -803,34 +886,52 @@ function huArm(fb, sx, sy, hx, hy, p, pal, back) {
   const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
   const midX = (sx + hx) / 2, midY = (sy + hy) / 2;
   // hanging sleeve pouch (behind the arm tube)
-  const drop = Math.min(7.0, 3.2 + len * 0.13) * (back ? 0.8 : 1);
+  const drop = Math.min(7.6, 3.4 + len * 0.14) * (back ? 0.84 : 1);
   const pouch = [
-    sx - nx * 2.4 - ux * 0.5, sy - ny * 2.4 - uy * 0.5,
-    midX - nx * 3.4 + ux * 0.6, midY - ny * 3.4 + uy * 0.6,
-    hx - nx * 3.8 - ux * 0.6, hy - ny * 3.8 - uy * 0.6 + drop,
-    hx - nx * 0.5 - ux * 3.0, hy - ny * 0.5 - uy * 3.0 + drop * 0.72,
-    hx + nx * 1.8 - ux * 2.2, hy + ny * 1.8 - uy * 2.2 + drop * 0.1,
-    midX + nx * 2.8, midY + ny * 2.8 + 0.6,
-    sx + nx * 2.4, sy + ny * 2.4,
+    sx - nx * 2.6 - ux * 0.5, sy - ny * 2.6 - uy * 0.5,
+    midX - nx * 3.6 + ux * 0.6, midY - ny * 3.6 + uy * 0.6,
+    hx - nx * 4.1 - ux * 0.6, hy - ny * 4.1 - uy * 0.6 + drop,
+    hx - nx * 0.5 - ux * 3.2, hy - ny * 0.5 - uy * 3.2 + drop * 0.72,
+    hx + nx * 1.9 - ux * 2.3, hy + ny * 1.9 - uy * 2.3 + drop * 0.1,
+    midX + nx * 3.0, midY + ny * 3.0 + 0.6,
+    sx + nx * 2.5, sy + ny * 2.5,
   ];
   fb.polyO(pouch, back ? pal.sleeveBack : pal.sleeveShade, ink);
-  // fold highlight on pouch
-  fb.thick(hx - nx * 2.0 - ux * 1.0, hy - ny * 2.0 - uy * 1.0 + drop * 0.32, hx - nx * 1.1 - ux * 2.1, hy - ny * 1.1 - uy * 2.1 + drop * 0.74, 1.2, 0.9, back ? pal.sleeveBack : pal.sleeve);
+  // deep inner fold shadow on the pouch
+  fb.poly([
+    midX - nx * 1.8 + ux * 0.4, midY - ny * 1.8 + uy * 0.4,
+    hx - nx * 3.2 - ux * 0.4, hy - ny * 3.2 - uy * 0.4 + drop * 0.96,
+    hx - nx * 1.4 - ux * 2.2, hy - ny * 1.4 - uy * 2.2 + drop * 0.76,
+    midX - nx * 0.2 + ux * 1.0, midY - ny * 0.2 + uy * 1.0 + 1.4,
+  ], back ? pal.sleeveBack : pal.sleeveBack, 235);
+  // fold highlight on pouch (warm-lit facing edge)
+  fb.thick(hx - nx * 2.2 - ux * 1.0, hy - ny * 2.2 - uy * 1.0 + drop * 0.30, hx - nx * 1.1 - ux * 2.2, hy - ny * 1.1 - uy * 2.2 + drop * 0.76, 1.3, 0.9, back ? pal.sleeveBack : pal.sleeve);
+  fb.thick(hx - nx * 3.4 - ux * 0.2, hy - ny * 3.4 - uy * 0.2 + drop * 0.34, hx - nx * 2.7 - ux * 1.4, hy - ny * 2.7 - uy * 1.4 + drop * 0.62, 0.9, 0.7, back ? pal.sleeveBack : pal.sleeveHi, 220);
+  // gold hem trim + white inner lining peeking from pouch mouth
+  fb.thick(hx - nx * 3.9 - ux * 0.7, hy - ny * 3.9 - uy * 0.7 + drop - 0.5, hx - nx * 0.8 - ux * 3.0, hy - ny * 0.8 - uy * 3.0 + drop * 0.74, 1.15, 1.15, pal.gold, back ? 200 : 255);
+  fb.thick(hx - nx * 1.7 - ux * 2.7, hy - ny * 1.7 - uy * 2.7 + drop * 0.34, hx - nx * 1.0 - ux * 3.3, hy - ny * 1.0 - uy * 3.3 + drop * 0.2, 0.9, 0.8, pal.collar1, 215);
   // sleeve tube: shoulder -> wrist (wide furisode)
-  fb.limbO(sx, sy, hx, hy, back ? 4.8 : 5.2, back ? 6.6 : 7.3, back ? pal.sleeveBack : pal.sleeve, ink);
-  // top highlight strip along sleeve
-  fb.thick(sx + nx * 1.3, sy + ny * 1.3, hx + nx * 1.8, hy + ny * 1.8, 1.2, 1.4, back ? pal.sleeveBack : pal.sleeveHi);
+  fb.limbO(sx, sy, hx, hy, back ? 4.9 : 5.3, back ? 6.7 : 7.4, back ? pal.sleeveBack : pal.sleeve, ink);
+  // shaded underside of tube
+  fb.thick(sx - nx * 1.4 + ux * 1.2, sy - ny * 1.4 + uy * 1.2, hx - nx * 1.9 + ux * 1.6, hy - ny * 1.9 + uy * 1.6, 1.5, 1.7, back ? pal.sleeveShade : pal.sleeveShade, 235);
+  // warm highlight strip along top of sleeve
+  fb.thick(sx + nx * 1.2, sy + ny * 1.2, hx + nx * 1.8, hy + ny * 1.8, 1.25, 1.5, back ? pal.sleeveBack : pal.sleeveHi);
+  fb.thick(sx + nx * 1.9, sy + ny * 1.9, midX + nx * 2.4, midY + ny * 2.4, 0.75, 0.85, back ? pal.sleeveShade : (pal.sleevePale || pal.sleeveHi), 190);
   // gold band near wrist
-  fb.thick(hx - nx * 2.4 - ux * 2.0, hy - ny * 2.4 - uy * 2.0, hx + nx * 2.4 - ux * 2.0, hy + ny * 2.4 - uy * 2.0, 1.4, 1.4, pal.gold, 255);
+  fb.thick(hx - nx * 2.5 - ux * 2.0, hy - ny * 2.5 - uy * 2.0, hx + nx * 2.5 - ux * 2.0, hy + ny * 2.5 - uy * 2.0, 1.5, 1.5, pal.gold, 255);
+  fb.thick(hx - nx * 2.4 - ux * 1.7, hy - ny * 2.4 - uy * 1.7, hx - nx * 0.4 - ux * 1.7, hy - ny * 0.4 - uy * 1.7, 0.65, 0.65, pal.goldHi, 235);
   // white cuff at wrist
-  fb.thick(hx - nx * 2.5 - ux * 0.9, hy - ny * 2.5 - uy * 0.9, hx + nx * 2.5 - ux * 0.9, hy + ny * 2.5 - uy * 0.9, 2.5, 2.5, pal.collar1);
-  fb.line(hx - nx * 2.5 - ux * 0.9, hy - ny * 2.5 - uy * 0.9 - 1.3, hx + nx * 2.5 - ux * 0.9, hy + ny * 2.5 - uy * 0.9 - 1.3, ink);
-  fb.thick(hx - nx * 1.9 - ux * 0.7, hy - ny * 1.9 - uy * 0.7, hx + nx * 0.3 - ux * 0.7, hy + ny * 0.3 - uy * 0.7, 0.9, 0.9, pal.collar2);
+  fb.thick(hx - nx * 2.6 - ux * 0.9, hy - ny * 2.6 - uy * 0.9, hx + nx * 2.6 - ux * 0.9, hy + ny * 2.6 - uy * 0.9, 2.5, 2.5, pal.collar1);
+  fb.line(hx - nx * 2.6 - ux * 0.9, hy - ny * 2.6 - uy * 0.9 - 1.3, hx + nx * 2.6 - ux * 0.9, hy + ny * 2.6 - uy * 0.9 - 1.3, ink);
+  fb.thick(hx - nx * 2.0 - ux * 0.7, hy - ny * 2.0 - uy * 0.7, hx + nx * 0.3 - ux * 0.7, hy + ny * 0.3 - uy * 0.7, 0.9, 0.9, pal.collar2);
 }
 
 function huHand(fb, hx, hy, pal, r) {
-  fb.diskO(hx, hy, r || 2.35, pal.skin1, INK);
-  fb.disk(hx - 0.6, hy - 0.7, (r || 2.35) * 0.5, pal.skin2);
+  const R0 = (r || 2.35) * 0.9;
+  fb.diskO(hx, hy, R0, pal.skin1, INK);
+  fb.disk(hx - 0.5, hy - 0.55, R0 * 0.55, pal.skin2);
+  fb.disk(hx + 0.6, hy + 0.7, R0 * 0.45, pal.skin0, 210);
+  fb.line(hx - 0.8, hy + 0.4, hx + 0.1, hy + 0.8, pal.skin0, 200);
 }
 
 // ---------- smear ----------
@@ -841,23 +942,25 @@ function huSmear(fb, p, pal, cx, cy) {
   if (!p.smear) return;
   const wpn = p._weapon || 0;
   const a0 = p.sa0 * Math.PI / 180, a1 = p.sa1 * Math.PI / 180;
+  // smears stay body-level in screen pixels regardless of the sprite scale
+  const k = 1 / (fb.s || 1);
   let R, W, span, cCore, cMid, cOut;
   if (wpn === 1) {
     // tessen: wider, shorter fan-shaped crescent in paper/pink/gold
-    R = Math.min(14, (p.smrR || 34) * 0.40);
-    W = Math.min(7.4, Math.max(4.4, (p.smrW || 9) * 0.62));
+    R = Math.min(14, (p.smrR || 34) * 0.40) * k;
+    W = Math.min(7.4, Math.max(4.4, (p.smrW || 9) * 0.62)) * k;
     span = Math.min(Math.abs(a1 - a0), 1.65);
     cCore = '#ffffff'; cMid = '#ffe3ea'; cOut = '#f6c453';
   } else if (wpn === 2) {
     // odachi: longer, heavier cool-steel arc (still body-level, <= 21 px radius)
-    R = Math.min(21, (p.smrR || 34) * 0.585);
-    W = Math.min(6.4, Math.max(3.4, (p.smrW || 9) * 0.56));
+    R = Math.min(21, (p.smrR || 34) * 0.585) * k;
+    W = Math.min(6.4, Math.max(3.4, (p.smrW || 9) * 0.56)) * k;
     span = Math.min(Math.abs(a1 - a0), 1.32);
     cCore = '#ffffff'; cMid = pal.blade1 || '#b4d3e6'; cOut = pal.blade0 || '#6992b0';
   } else {
     // katana: unchanged short ribbon
-    R = Math.min(15.5, (p.smrR || 34) * 0.45);
-    W = Math.min(4.6, Math.max(2.4, (p.smrW || 9) * 0.42));
+    R = Math.min(15.5, (p.smrR || 34) * 0.45) * k;
+    W = Math.min(4.6, Math.max(2.4, (p.smrW || 9) * 0.42)) * k;
     span = Math.min(Math.abs(a1 - a0), 1.2);
     cCore = pal.slashCore; cMid = pal.slashMid; cOut = pal.slashOut;
   }
@@ -877,10 +980,10 @@ function huSmear(fb, p, pal, cx, cy) {
     fb.crescent(cx, cy, R * 0.82, R * 0.82 - W * 1.5, b0b, a1b, cCore, cMid, cOut);
   }
   // a couple of small droplets just past the leading edge
-  const maxRR = wpn === 2 ? 21.5 : wpn === 1 ? 17.0 : 17.6;
+  const maxRR = (wpn === 2 ? 21.5 : wpn === 1 ? 17.0 : 17.6) * k;
   for (let i = 0; i < 2; i++) {
-    const ang = a1 - dir * (0.10 + i * 0.12), rr = Math.min(R + 0.2 + i * 0.7, maxRR);
-    fb.disk(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr, 1.0 - i * 0.28, i ? cMid : cCore, 200);
+    const ang = a1 - dir * (0.10 + i * 0.12), rr = Math.min(R + (0.2 + i * 0.7) * k, maxRR);
+    fb.disk(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr, (1.0 - i * 0.28) * k, i ? cMid : cCore, 200);
   }
 }
 
@@ -888,15 +991,16 @@ function huPetalFx(fb, p, pal, cx, baseY) {
   const d = p.dissolve || 0;
   if (d <= 0.02) return;
   const inkF = p.form ? 1 : 0;
+  const ps = fb.s || 1;
   for (let i = 0; i < 22; i++) {
     let n = Math.imul(i * 2654435761 + 12345, 2246822519) >>> 0; n = (n ^ (n >>> 15)) >>> 0;
     const r1 = (n & 1023) / 1023, r2 = ((n >>> 10) & 1023) / 1023, r3 = ((n >>> 20) & 1023) / 1023;
-    const ang = r1 * Math.PI * 2, rad = 4 + r2 * 13;
-    const sx = cx + Math.cos(ang) * rad + Math.sin(d * 7 + i) * 3;
-    const sy = baseY - 6 - r3 * 24 - d * (16 + r2 * 26);
+    const ang = r1 * Math.PI * 2, rad = (4 + r2 * 13) * ps;
+    const sx = cx + Math.cos(ang) * rad + Math.sin(d * 7 + i) * 3 * ps;
+    const sy = baseY - 6 * ps - r3 * 24 * ps - d * (16 + r2 * 26) * ps;
     const a = d > 0.86 && r1 < (d - 0.86) / 0.14 ? 0 : 1;
     if (!a) continue;
-    const s = 1.1 + r3 * 1.5;
+    const s = (1.1 + r3 * 1.5) * ps;
     if (inkF) {
       fb.poly([sx, sy - s * 1.4, sx + s, sy, sx, sy + s * 1.3, sx - s, sy], pal.mote, 235);
       fb.disk(sx, sy - 0.2, s * 0.45, P.white);
@@ -915,23 +1019,24 @@ function huSide(fb, p, view, cfg) {
   const turn = view === 3 ? 1 : view === 4 ? -1 : 0;
   const wide = 1 + 0.15 * Math.abs(turn);
   const ox = p.x, lift = p.lift;
-  const hipX = ox + p.hipX, hipY = -24 + p.crouch + lift;
-  const chestX = hipX + p.lean, chestY = hipY - 18 + p.chestUp;
-  const shX = chestX + 1.6 * wide, shY = chestY + 4.6;
-  const shBX = chestX - 2.4 * wide, shBY = chestY + 4.8;
-  const headX = chestX + 1.0 + p.headX + turn * 0.8, headY = chestY - 6.9 + p.headY;
+  // taller legs + longer torso + smaller head (anime-heroine proportions)
+  const hipX = ox + p.hipX, hipY = -25 + p.crouch + lift;
+  const chestX = hipX + p.lean, chestY = hipY - 17.5 + p.chestUp;
+  const shX = chestX + 1.5 * wide, shY = chestY + 4.6;
+  const shBX = chestX - 2.2 * wide, shBY = chestY + 4.7;
+  const headX = chestX + 1.0 + p.headX + turn * 0.8, headY = chestY - 6.7 + p.headY;
   const ffX = ox + 4 + p.flx, ffG = lift + p.fly;
   const bfX = ox - 5.5 + p.blx, bfG = lift + p.bly;
   const flut = p._fi * 0.9 + (p._view || 0);
 
   // ---- shadow ----
-  const shR = Math.max(9, 14.5 - Math.max(0, -lift) * 0.25) * cfg.shadowW;
-  fb.ell(ox * 0.5, 1.6, shR, 4.0, C('#04060d'), 130);
-  fb.ell(ox * 0.5, 1.6, shR * 0.62, 2.4, C('#04060d'), 105);
+  const shR = Math.max(10, 15.5 - Math.max(0, -lift) * 0.25) * cfg.shadowW;
+  fb.ell(ox * 0.5, 1.6, shR, 4.2, C('#04060d'), 135);
+  fb.ell(ox * 0.5, 1.6, shR * 0.62, 2.5, C('#04060d'), 105);
 
   // elite halo ring (behind head)
   if (cfg.elite) {
-    const hlx = chestX + 1, hly = chestY - 8.5;
+    const hlx = chestX + 1, hly = chestY - 8.8;
     fb.ell(hlx, hly, 15, 15, C(pal.gold), 36);
     fb.arc(hlx, hly, 14.5, -2.7, -0.5, 2.2, pal.goldHi, 225);
     fb.arc(hlx, hly, 14.5, 0.55, 2.5, 1.8, pal.gold, 190);
@@ -939,23 +1044,43 @@ function huSide(fb, p, view, cfg) {
     fb.glint(hlx - 12, hly - 7, 2.0, P.white, pal.goldHi);
   }
   // ---- ponytail (behind everything) ----
-  const tieX = headX - 3.5, tieY = headY - 4.7;
+  const tieX = headX - 3.3, tieY = headY - 4.4;
   const tipX = tieX + p.hairX * 1.08, tipY = tieY + p.hairY + 12;
   const midX = tieX + (tipX - tieX) * 0.36 - 1.6, midY = tieY + (tipY - tieY) * 0.34 - 1.2;
-  // tie ribbons (vermilion / teal)
+  // tie ribbons (vermilion / teal) with highlight strand
   {
-    const rp = new Float32Array(10), rw = [1.0, 1.5, 1.2, 0.8, 0.3];
+    const rp = new Float32Array(10), rw = [1.0, 1.6, 1.25, 0.8, 0.3];
     huPts(tieX, tieY, tieX + p.hairX * 0.32 - 2.5, tieY + Math.min(11, p.hairY * 0.4 + 5) + 1.5 * Math.sin(flut * 1.3), tieX + p.hairX * 0.62 - 4, tieY + Math.min(15, p.hairY * 0.72 + 7) - 1.5 * Math.sin(flut * 1.3 + 1), rw, rp, 0);
-    huRibbon(fb, rp, rw, pal.ribbon, ink, pal.ribbon0, -1, null, 1);
+    huRibbon(fb, rp, rw, pal.ribbon, ink, pal.ribbon0, -1, pal.ribbonHi || (pal.ribbon === '#d63a3f' ? '#ff8a7a' : pal.goldHi), 1, 0.05, 0.5);
   }
-  const hp = new Float32Array(24), hw = [2.4, 3.4, 3.8, 3.4, 2.4, 0.9];
+  // dark underside strand (gives ponytail volume + cool shadow)
+  {
+    const hp0 = new Float32Array(20), hw0 = [1.6, 2.4, 2.2, 1.6, 0.8];
+    huPts4(tieX - 0.6, tieY + 0.8, upX0(tieX, p) + 0.6, tieY - 1.6, midX + 2.6, midY + 2.2, tipX + 1.2, tipY + 1.4, hw0, hp0, 0);
+    huRibbon(fb, hp0, hw0, pal.hair1, ink, pal.hair0, -1, null, 1);
+  }
+  const hp = new Float32Array(24), hw = [2.1, 3.0, 3.3, 3.0, 2.1, 0.8];
   const upX = tieX + Math.min(-3.5, p.hairX * 0.25), upY = tieY - (p.hairY > 4 ? 3.6 : 1.2);
   huPts4(tieX, tieY, upX, upY, midX + 1.5, midY - 1.5, tipX, tipY, hw, hp, 0);
-  huRibbon(fb, hp, hw, pal.hair1, ink, pal.hair0, -1, pal.hairHi, 1, 0.06, 0.38);
-  // second strand (lighter, shorter, offset)
-  const hp2 = new Float32Array(16), hw2 = [1.1, 1.8, 1.5, 0.5];
+  // main tail: silver-white base, cool shade left, soft highlight band right
+  huRibbon(fb, hp, hw, pal.hair1, ink, pal.hair0, -1, pal.hair2, 1, 0.12, 0.72);
+  // mid-tone sheen along the ponytail
+  {
+    const hp2b = new Float32Array(18), hw2b = [0.9, 1.4, 1.3, 1.0, 0.5];
+    huPts4(tieX + 0.4, tieY + 0.6, upX * 0.65 + tieX * 0.35 + 0.4, upY * 0.6 + tieY * 0.4 + 0.8, midX + 1.4, midY - 0.2, tipX - 0.6, tipY - 1.4, hw2b, hp2b, 0);
+    huRibbon(fb, hp2b, hw2b, pal.hair2, ink, pal.hair1, -1, null, 1);
+    fb.thick(hp2b[0], hp2b[1], hp2b[4], hp2b[5], 0.9, 0.8, pal.hairHi, 235);
+    fb.thick(hp2b[4], hp2b[5], hp2b[6], hp2b[7], 0.8, 0.7, pal.hairWarm || pal.hairHi, 225);
+  }
+  // second strand (lighter, shorter, offset) catching warm lantern light
+  const hp2 = new Float32Array(16), hw2 = [1.2, 1.9, 1.6, 0.5];
   huPts4(tieX - 0.4, tieY + 1.2, upX - 0.5, upY + 2.2, midX + 3.4, midY + 3.6, tieX + p.hairX * 0.82 - 3.0, tieY + p.hairY * 0.9 + 12.0, hw2, hp2, 0);
-  huRibbon(fb, hp2, hw2, pal.hair2, ink, pal.hair0, 1, pal.hairHi, 1, 0.25, 0.7);
+  huRibbon(fb, hp2, hw2, pal.hair2, ink, pal.hair1, 1, null, 1);
+  fb.thick(hp2[2], hp2[3], hp2[6], hp2[7], 1.1, 0.8, pal.hairWarm || pal.hairHi, 215);
+  fb.thick(hp2[6], hp2[7], hp2[10], hp2[11], 0.9, 0.6, pal.hairWarm || pal.hairHi, 200);
+  // crisp strand lines inside the ponytail
+  fb.line(tieX - 0.8, tieY + 2.2, midX + 0.6, midY + 3.4, pal.hair0, 200);
+  fb.line(midX + 0.6, midY + 3.4, tipX - 1.2, tipY - 1.2, pal.hair0, 180);
 
   // ---- off arm (behind torso) ----
   const bhx = shBX + p.bhx, bhy = shBY + p.bhy;
@@ -965,18 +1090,26 @@ function huSide(fb, p, view, cfg) {
   // ---- haori back tail + obi ribbon tails ----
   const cx0 = p.capeX, cy0 = p.capeY;
   const wave = Math.sin(flut * 1.9) * 1.3;
-  const tail = [hipX - 3.0 * wide, hipY - 3.0, hipX - 5.2 + cx0 * 0.45, hipY + 4.0 + cy0 * 0.3, hipX - 3.4 + cx0, hipY + 12.5 + cy0 + wave * 0.6, hipX - 10.0 + cx0 + wave, hipY + 10.5 + cy0, hipX - 8.8 * wide, hipY + 1.0];
+  const tail = [hipX - 3.0 * wide, hipY - 3.0, hipX - 5.2 + cx0 * 0.45, hipY + 4.0 + cy0 * 0.3, hipX - 3.4 + cx0, hipY + 13.2 + cy0 + wave * 0.6, hipX - 10.6 + cx0 + wave, hipY + 11.2 + cy0, hipX - 8.8 * wide, hipY + 1.0];
   fb.polyO(tail, pal.haori1, ink);
-  fb.poly([hipX - 8.8 * wide, hipY + 1.0, hipX - 10.0 + cx0 + wave, hipY + 10.5 + cy0, hipX - 7.4 + cx0 + 0.4, hipY + 10.2 + cy0, hipX - 6.2, hipY + 1.6], pal.haori0);
-  fb.poly([hipX - 3.4 + cx0, hipY + 12.5 + cy0 + wave * 0.6, hipX - 10.0 + cx0 + wave, hipY + 10.5 + cy0, hipX - 9.2 + cx0 + wave, hipY + 8.6 + cy0, hipX - 4.4 + cx0, hipY + 10.4 + cy0], pal.collar1);
-  // gold hem accent on the tail
-  fb.thick(hipX - 4.2 + cx0, hipY + 10.6 + cy0, hipX - 8.6 + cx0 + wave * 0.6, hipY + 9.6 + cy0, 1.2, 1.2, pal.gold);
+  // deep shadow wedge
+  fb.poly([hipX - 8.8 * wide, hipY + 1.0, hipX - 10.6 + cx0 + wave, hipY + 11.2 + cy0, hipX - 7.8 + cx0 + 0.4, hipY + 10.8 + cy0, hipX - 6.2, hipY + 1.6], pal.haori0);
+  // lit outer fold
+  fb.poly([hipX - 4.6 * wide, hipY - 1.6, hipX - 5.8 + cx0 * 0.5, hipY + 4.4 + cy0 * 0.3, hipX - 4.4 + cx0 * 0.92, hipY + 11.4 + cy0 + wave * 0.5, hipX - 6.4 + cx0 * 0.8, hipY + 10.4 + cy0, hipX - 6.2 * wide, hipY + 2.0], pal.haori2, 230);
+  // white inner lining peeking at the hem
+  fb.poly([hipX - 3.4 + cx0, hipY + 13.2 + cy0 + wave * 0.6, hipX - 10.6 + cx0 + wave, hipY + 11.2 + cy0, hipX - 9.7 + cx0 + wave, hipY + 9.4 + cy0, hipX - 4.4 + cx0, hipY + 11.0 + cy0], pal.collar1);
+  fb.line(hipX - 3.6 + cx0, hipY + 13.1 + cy0 + wave * 0.6, hipX - 10.4 + cx0 + wave, hipY + 11.3 + cy0, pal.collar0, 200);
+  // gold hem accent on the tail (double line)
+  fb.thick(hipX - 4.2 + cx0, hipY + 11.2 + cy0, hipX - 9.0 + cx0 + wave * 0.6, hipY + 10.2 + cy0, 1.3, 1.3, pal.gold);
+  fb.line(hipX - 4.4 + cx0, hipY + 10.2 + cy0, hipX - 8.8 + cx0 + wave * 0.5, hipY + 9.2 + cy0, pal.goldHi, 190);
+  // fold line
+  fb.line(hipX - 6.8 + cx0 * 0.6, hipY + 3.4, hipX - 7.6 + cx0 * 0.9 + wave * 0.3, hipY + 9.4 + cy0, pal.haori0, 220);
   // obi ribbon tails
-  const rp = new Float32Array(15), rw = [1.3, 1.7, 1.4, 1.0, 0.5];
-  huPts(hipX - 4.2, hipY - 1.4, hipX - 7 + p.ribX * 0.6, hipY + 4.5 + wave, hipX - 5.6 + p.ribX, hipY + 10.5 + p.ribY + wave, rw, rp, 0);
-  huRibbon(fb, rp, rw, pal.ribbon, ink, pal.ribbon0, -1, null, 1);
+  const rp = new Float32Array(15), rw = [1.3, 1.75, 1.45, 1.0, 0.5];
+  huPts(hipX - 4.2, hipY - 1.4, hipX - 7 + p.ribX * 0.6, hipY + 4.5 + wave, hipX - 5.6 + p.ribX, hipY + 10.8 + p.ribY + wave, rw, rp, 0);
+  huRibbon(fb, rp, rw, pal.ribbon, ink, pal.ribbon0, -1, pal.ribbonHi || pal.goldHi, 1, 0.1, 0.6);
   const rp2 = new Float32Array(15), rw2 = [1.0, 1.3, 1.0, 0.7, 0.4];
-  huPts(hipX - 4.6, hipY - 1.4, hipX - 9.2 + p.ribX * 0.8, hipY + 4.0 - wave, hipX - 8.6 + p.ribX * 1.15, hipY + 9.0 + p.ribY - wave, rw2, rp2, 0);
+  huPts(hipX - 4.6, hipY - 1.4, hipX - 9.2 + p.ribX * 0.8, hipY + 4.0 - wave, hipX - 8.6 + p.ribX * 1.15, hipY + 9.2 + p.ribY - wave, rw2, rp2, 0);
   huRibbon(fb, rp2, rw2, pal.ribbon0, ink, null, 1, pal.ribbon, 1);
 
   // ---- legs (back leg, then front leg) ----
@@ -986,29 +1119,43 @@ function huSide(fb, p, view, cfg) {
   // ---- torso ----
   const w = wide;
   const torso = [
-    hipX - 4.9 * w, hipY - 1.0, chestX - 6.3 * w, chestY + 5.6, chestX - 4.8 * w, chestY - 0.6,
-    chestX + 1.4 * w, chestY - 2.1, chestX + 5.6 * w, chestY + 0.4, chestX + 6.4 * w, chestY + 6.0, hipX + 4.9 * w, hipY - 1.0,
+    hipX - 4.7 * w, hipY - 0.6, chestX - 6.3 * w, chestY + 5.4, chestX - 4.8 * w, chestY - 0.6,
+    chestX + 1.2 * w, chestY - 2.2, chestX + 5.6 * w, chestY + 0.4, chestX + 6.5 * w, chestY + 5.8, hipX + 4.9 * w, hipY - 0.6,
   ];
   fb.polyO(torso, pal.haori1, ink);
-  // back shade
-  fb.poly([hipX - 4.9 * w, hipY - 1.0, chestX - 6.3 * w, chestY + 5.6, chestX - 4.8 * w, chestY - 0.6, chestX - 1.6 * w, chestY + 2.6, hipX - 1.4 * w, hipY - 1.0], pal.haori0);
-  // front chest highlight
-  fb.poly([chestX + 3.2 * w, chestY + 0.6, chestX + 5.6 * w, chestY + 1.2, chestX + 6.2 * w, chestY + 5.2, chestX + 4.0 * w, chestY + 7.0, chestX + 2.4 * w, chestY + 3.0], pal.haori2);
-  fb.poly([chestX + 3.4 * w, chestY + 1.0, chestX + 4.8 * w, chestY + 1.4, chestX + 4.5 * w, chestY + 5.4, chestX + 3.4 * w, chestY + 4.8], pal.haoriHi);
-  // white inner collar (V opening)
-  const col = [chestX + 2.2 * w, chestY - 1.8, chestX + 5.8 * w, chestY + 1.2, chestX + 6.0 * w, chestY + 7.0, chestX + 3.0 * w, chestY + 8.4, chestX + 1.2 * w, chestY + 2.4];
+  // back shade (cool side)
+  fb.poly([hipX - 4.7 * w, hipY - 0.6, chestX - 6.3 * w, chestY + 5.4, chestX - 4.8 * w, chestY - 0.6, chestX - 1.6 * w, chestY + 2.4, hipX - 1.4 * w, hipY - 0.6], pal.haori0);
+  fb.poly([chestX - 6.0 * w, chestY + 5.2, chestX - 4.6 * w, chestY - 0.4, chestX - 3.2 * w, chestY + 0.6, chestX - 4.2 * w, chestY + 4.8], pal.haori1, 240);
+  // front chest lit panel (haori2) with bright fold face (haoriHi)
+  fb.poly([chestX + 2.8 * w, chestY + 0.4, chestX + 5.6 * w, chestY + 0.8, chestX + 6.3 * w, chestY + 5.2, chestX + 4.2 * w, chestY + 7.2, chestX + 2.2 * w, chestY + 3.0], pal.haori2);
+  fb.poly([chestX + 3.3 * w, chestY + 1.0, chestX + 4.9 * w, chestY + 1.2, chestX + 4.7 * w, chestY + 5.6, chestX + 3.5 * w, chestY + 4.9], pal.haoriHi);
+  // fold seam + warm rim on front edge
+  fb.line(chestX + 2.4 * w, chestY + 2.2, hipX + 2.2 * w, hipY - 2.0, pal.haori0, 220);
+  fb.line(chestX + 5.9 * w, chestY + 1.4, chestX + 6.4 * w, chestY + 5.4, pal.haoriHi, 190);
+  // white inner collar (V opening) with layered fold
+  const col = [chestX + 2.0 * w, chestY - 1.9, chestX + 5.8 * w, chestY + 1.0, chestX + 6.1 * w, chestY + 6.8, chestX + 3.0 * w, chestY + 8.4, chestX + 1.0 * w, chestY + 2.4];
   fb.polyO(col, pal.collar1, ink);
-  fb.poly([chestX + 2.0 * w, chestY - 1.4, chestX + 3.1 * w, chestY - 1.2, chestX + 3.1 * w, chestY + 5.2, chestX + 1.9 * w, chestY + 3.2], pal.collar2);
-  fb.poly([chestX + 4.7 * w, chestY + 2.2, chestX + 5.7 * w, chestY + 1.8, chestX + 5.9 * w, chestY + 6.2, chestX + 4.9 * w, chestY + 7.0], pal.collar0);
-  // gold trim along front edge + collar
-  fb.thick(chestX + 6.1 * w, chestY + 4.8, hipX + 4.7 * w, hipY - 1.2, 1.5, 1.5, pal.gold);
-  fb.thick(chestX + 3.9 * w, chestY + 1.2, chestX + 5.8 * w, chestY + 1.8, 1.3, 1.3, pal.gold);
-  // obi sash
-  const obi = [hipX - 5.1 * w, hipY - 4.6, hipX + 5.1 * w, hipY - 4.6, hipX + 5.1 * w, hipY - 1.0, hipX - 5.1 * w, hipY - 1.0];
+  fb.poly([chestX + 1.8 * w, chestY - 1.4, chestX + 3.0 * w, chestY - 1.2, chestX + 3.0 * w, chestY + 5.2, chestX + 1.8 * w, chestY + 3.0], pal.collar2);
+  fb.poly([chestX + 4.6 * w, chestY + 2.4, chestX + 5.8 * w, chestY + 1.9, chestX + 6.0 * w, chestY + 6.2, chestX + 4.9 * w, chestY + 7.2], pal.collar0);
+  fb.line(chestX + 2.9 * w, chestY + 0.4, chestX + 4.0 * w, chestY + 6.0, pal.collar0, 220);
+  // red under-collar (kasane) peeking from the white collar
+  fb.line(chestX + 2.3 * w, chestY - 0.8, chestX + 3.9 * w, chestY + 5.4, pal.haori1, 235);
+  // gold trim along front edge + lapel
+  fb.thick(chestX + 6.15 * w, chestY + 4.8, hipX + 4.75 * w, hipY - 0.9, 1.5, 1.5, pal.gold);
+  fb.line(chestX + 6.15 * w, chestY + 4.6, hipX + 4.75 * w, hipY - 1.1, pal.goldHi, 200);
+  fb.thick(chestX + 3.6 * w, chestY + 1.0, chestX + 5.8 * w, chestY + 1.7, 1.3, 1.3, pal.gold);
+  // small shoulder crest stud
+  fb.diskO(chestX + 2.6 * w, chestY + 1.2, 1.15, pal.gold, ink);
+  fb.disk(chestX + 2.35 * w, chestY + 0.95, 0.45, pal.goldHi);
+  // obi sash (3 tones + cord)
+  const obi = [hipX - 5.0 * w, hipY - 4.6, hipX + 5.0 * w, hipY - 4.6, hipX + 5.0 * w, hipY - 0.8, hipX - 5.0 * w, hipY - 0.8];
   fb.polyO(obi, pal.obi, ink);
-  fb.rect(hipX - 4.4 * w, hipY - 4.3, hipX + 4.4 * w, hipY - 3.3, pal.obiHi);
-  fb.rect(hipX - 4.6 * w, hipY - 2.0, hipX + 4.6 * w, hipY - 1.4, pal.obi0);
-  fb.diskO(hipX - 3.8 * w, hipY - 2.8, 1.6, pal.obiHi, ink);
+  fb.rect(hipX - 4.3 * w, hipY - 4.25, hipX + 4.3 * w, hipY - 3.2, pal.obiHi);
+  fb.rect(hipX - 4.5 * w, hipY - 2.2, hipX + 4.5 * w, hipY - 1.5, pal.obi0);
+  fb.thick(hipX - 4.9 * w, hipY - 2.85, hipX + 2.6 * w, hipY - 2.85, 0.85, 0.85, pal.obi0, 230);
+  fb.diskO(hipX - 3.3 * w, hipY - 2.8, 1.65, pal.obiHi, ink);
+  fb.disk(hipX - 3.8 * w, hipY - 3.3, 0.6, P.white, 220);
+  fb.line(hipX - 2.4 * w, hipY - 4.1, hipX - 2.4 * w, hipY - 1.2, pal.obi0, 220);
 
   // ---- head ----
   huHeadSide(fb, p, headX, headY, chestX, chestY, turn, pal, cfg);
@@ -1021,162 +1168,224 @@ function huSide(fb, p, view, cfg) {
   // ---- weapon ----
   let tip = [ahx, ahy];
   tip = huDrawWeapon(fb, ahx, ahy, p, pal, cfg.thief);
-  huHand(fb, ahx, ahy, pal, 2.5);
-  if (offFront) huHand(fb, bhx, bhy, pal, 2.3);
+  huHand(fb, ahx, ahy, pal, 2.55);
+  if (offFront) huHand(fb, bhx, bhy, pal, 2.35);
   if (p.castFx > 0.05) { fb.glint(bhx + 2, bhy - 1, 3 + 3 * p.castFx, P.white, pal.mote); fb.disk(bhx + 1, bhy, 2.6 * p.castFx, pal.mote, 150); }
 
   // ---- smear ----
-  if (p.smear) huSmear(fb, p, pal, chestX + (p.smrX || 3), chestY + 6 + (p.smrY || 0));
+  if (p.smear) huSmear(fb, p, pal, chestX + (p.smrX || 3), chestY + 6.5 + (p.smrY || 0));
 
   // ---- fx ----
   huFx(fb, p, pal, tip, ahx, ahy, chestX, chestY, ox, lift, cfg);
 }
+function upX0(tieX, p) { return tieX + Math.min(-3.5, p.hairX * 0.25); }
 
 // hakama leg + foot in side view.  groundY = floor y for the foot (0 = on floor)
 function huLegSide(fb, hx, hy, fx, groundY, pal, front, p) {
   const ink = INK;
-  const ay = groundY - 3.4; // ankle centre
+  const ay = groundY - 3.6;
   const lifted = -groundY > 1.5;
-  const kx = (hx + fx) / 2 + (front ? 1.7 : 1.0) + (lifted ? 1.6 : 0), ky = (hy + ay) / 2 + (lifted ? -0.8 : 0);
-  const wT = 4.4, wK = 4.9, wH = 5.6;
+  const kx = (hx + fx) / 2 + (front ? 1.9 : 1.1) + (lifted ? 1.8 : 0), ky = (hy + ay) / 2 + (lifted ? -0.9 : 0);
+  const wT = 4.5, wK = 5.0, wH = 5.9;
   const leg = [
-    hx - wT, hy - 1.2, hx + wT, hy - 1.2,
-    kx + wK * 0.72, ky - 1.0, kx + wK * 0.86, ky + 3.0,
-    fx + wH * 0.98, ay + 2.6, fx + wH * 0.86, ay + 3.6,
-    fx - wH * 0.86, ay + 3.6, fx - wH * 0.98, ay + 1.6,
-    kx - wK * 0.8, ky + 2.4, kx - wK * 0.7, ky - 1.2,
+    hx - wT, hy - 1.4, hx + wT, hy - 1.4,
+    kx + wK * 0.74, ky - 1.2, kx + wK * 0.9, ky + 3.0,
+    fx + wH * 0.9, ay + 2.4, fx + wH * 1.02, ay + 3.6,
+    fx - wH * 1.02, ay + 3.6, fx - wH * 0.9, ay + 1.4,
+    kx - wK * 0.82, ky + 2.4, kx - wK * 0.7, ky - 1.2,
   ];
   fb.polyO(leg, front ? pal.hakama1 : pal.hakama0, ink);
-  // back shade
-  fb.poly([hx - wT, hy - 1.2, kx - wK * 0.7, ky - 1.2, kx - wK * 0.8, ky + 2.4, fx - wH * 0.98, ay + 1.6, fx - wH * 0.86, ay + 3.6, fx - wH * 0.4, ay + 3.6, fx - wH * 0.42, ay + 1.0, kx - wK * 0.25, ky + 1.6, hx - wT * 0.3, hy - 1.2], pal.hakama0);
-  // pleat highlight stripes
-  fb.thick(hx + 0.6, hy + 0.5, (kx + fx) / 2 + 1.0, ay + 1.2, 1.3, 1.9, front ? pal.hakama2 : pal.hakama1);
-  fb.thick(kx + 2.4, ky + 0.5, fx + 2.8, ay + 2.3, 1.0, 1.2, front ? (pal.hakama3 || pal.hakama2) : pal.hakama1);
-  // hakama hem band (gold in sakura, teal in ink)
-  fb.thick(fx - wH * 0.84, ay + 2.9, fx + wH * 0.86, ay + 2.9, 1.3, 1.3, pal.hem || pal.gold);
-  // foot: tabi + sandal
+  const deep = pal.hakamaDeep || '#070c1e';
+  // deep back-side shade
+  fb.poly([hx - wT, hy - 1.4, kx - wK * 0.72, ky - 1.2, kx - wK * 0.84, ky + 2.4, fx - wH * 0.94, ay + 1.6, fx - wH * 1.02, ay + 3.6, fx - wH * 0.46, ay + 3.6, fx - wH * 0.44, ay + 0.8, kx - wK * 0.28, ky + 1.4, hx - wT * 0.3, hy - 1.4], front ? pal.hakama0 : deep);
+  // lit mid panel
+  fb.poly([hx + 0.4, hy - 0.8, hx + wT * 0.8, hy - 0.8, kx + wK * 0.62, ky, fx + wH * 0.7, ay + 2.2, fx + wH * 0.3, ay + 2.8, kx + wK * 0.2, ky + 2.0, hx + 0.8, hy + 1.2], front ? pal.hakama2 : pal.hakama1, 225);
+  // pleat lines: crisp stripes
+  fb.thick(hx + 0.8, hy + 0.6, (kx + fx) / 2 + 1.4, ay + 1.6, 1.5, 2.1, front ? pal.hakama2 : pal.hakama1);
+  fb.thick(kx + 2.8, ky + 0.2, fx + 3.3, ay + 2.4, 1.4, 1.6, front ? (pal.hakama3 || pal.hakama2) : pal.hakama1);
+  fb.line(hx - 0.6, hy + 1.4, kx - 0.4, ky + 1.2, front ? pal.hakama0 : deep);
+  fb.line(kx - 0.4, ky + 1.2, fx - 1.0, ay + 2.0, front ? pal.hakama0 : deep);
+  // knee crease highlight
+  fb.thick(kx + 0.4, ky - 0.8, kx + 2.8, ky - 0.3, 1.25, 1.0, front ? (pal.hakama3 || pal.hakama2) : pal.hakama1, 235);
+  // hakama hem band (gold trim + inner shadow line)
+  fb.thick(fx - wH * 0.9, ay + 2.5, fx + wH * 0.95, ay + 2.5, 1.55, 1.55, pal.hem || pal.gold);
+  fb.thick(fx - wH * 0.86, ay + 1.6, fx + wH * 0.86, ay + 1.6, 0.8, 0.8, pal.hakama0, 220);
+  // foot: tabi + geta sandal with two teeth (tabi first, then sandal in front)
   const gy = groundY;
-  fb.ellO(fx + 1.0, gy - 2.1, 3.8, 2.3, pal.tabi, ink);
-  fb.ell(fx + 1.6, gy - 1.5, 2.7, 1.1, pal.tabi0);
-  // sole
-  fb.thick(fx - 2.4, gy - 0.4, fx + 4.8, gy - 0.4, 1.5, 1.5, pal.sole);
-  // sandal strap (vermilion)
-  fb.thick(fx - 1.2, gy - 3.3, fx + 0.9, gy - 1.2, 1.2, 1.2, pal.strap);
-  fb.thick(fx + 0.9, gy - 1.2, fx + 3.5, gy - 3.1, 1.2, 1.2, pal.strap);
+  fb.ellO(fx + 1.1, gy - 2.75, 3.85, 2.25, pal.tabi, ink);
+  fb.ell(fx + 0.6, gy - 2.15, 3.1, 1.15, pal.tabi0);
+  fb.ell(fx + 2.0, gy - 3.2, 1.5, 0.8, pal.collar2 || '#ffffff', 205);
+  fb.rect(fx - 1.9, gy - 1.0, fx - 0.1, gy + 0.3, pal.sole);
+  fb.rect(fx + 2.3, gy - 1.0, fx + 4.1, gy + 0.3, pal.sole);
+  fb.thick(fx - 2.8, gy - 1.05, fx + 5.0, gy - 1.05, 1.65, 1.65, pal.sole);
+  fb.thick(fx - 1.9, gy - 1.55, fx + 4.4, gy - 1.55, 1.7, 1.7, pal.sandal || '#4a3226');
+  fb.thick(fx - 1.5, gy - 4.1, fx + 0.8, gy - 1.9, 1.25, 1.25, pal.strap);
+  fb.thick(fx + 0.8, gy - 1.9, fx + 3.8, gy - 3.95, 1.25, 1.25, pal.strap);
+  fb.line(fx - 0.1, gy - 3.5, fx + 0.8, gy - 2.35, pal.goldHi || pal.gold, 185);
 }
 
 function huHeadSide(fb, p, headX, headY, chestX, chestY, turn, pal, cfg) {
   const ink = INK;
-  // neck
-  fb.polyO([chestX + 0.4, chestY - 2.8, chestX + 3.4, chestY - 2.8, chestX + 3.6, chestY + 1.2, chestX + 0.2, chestY + 1.2], pal.skin0, ink);
-  // back hair mass
-  fb.ellO(headX - 1.6, headY - 1.0, 6.0, 5.9, pal.hair1, ink);
-  fb.ell(headX - 3.6, headY + 0.6, 3.4, 4.2, pal.hair0);
+  // neck (body scale) with collar shadow + lit tendon
+  fb.polyO([chestX + 0.2, chestY - 2.6, chestX + 3.4, chestY - 2.6, chestX + 3.6, chestY + 1.2, chestX + 0.0, chestY + 1.2], pal.skin0, ink);
+  fb.poly([chestX + 2.0, chestY - 2.2, chestX + 3.2, chestY - 2.2, chestX + 3.4, chestY + 1.0, chestX + 2.2, chestY + 1.0], pal.skin1, 235);
+  fb.thick(chestX + 2.9, chestY - 1.8, chestX + 3.0, chestY + 0.4, 0.9, 0.7, pal.skin2, 200);
+  fb.pushScale(headX, headY + 0.4, 0.92);
+  const Hx = headX, Hy = headY + 0.4;
+  // ---- back hair mass (multi-tone, strands) ----
+  fb.ellO(Hx - 1.4, Hy - 0.8, 6.2, 6.1, pal.hair1, ink);
+  fb.ell(Hx - 3.4, Hy + 0.4, 3.6, 4.4, pal.hair0);
+  fb.ell(Hx - 1.0, Hy - 3.0, 4.4, 2.6, pal.hair2, 220);
   // lower back hair wisps (behind jaw)
-  fb.poly([headX - 6.2, headY + 0.6, headX - 5.8, headY + 5.6, headX - 3.8, headY + 3.6, headX - 2.6, headY + 5.4, headX - 1.2, headY + 2.2, headX - 4.2, headY + 1.0], pal.hair1);
-  fb.line(headX - 6.0, headY + 1.0, headX - 5.8, headY + 5.5, ink);
-  fb.line(headX - 5.8, headY + 5.6, headX - 3.8, headY + 3.7, ink);
-  fb.line(headX - 2.6, headY + 5.4, headX - 1.3, headY + 2.6, ink);
-  // face
-  const fx = headX + 0.9, fy = headY + 0.5;
-  fb.ellO(fx, fy, 5.2, 5.15, pal.skin1, ink);
-  // jaw shade + cheek
-  fb.ell(fx - 1.6, fy + 2.9, 3.4, 2.0, pal.skin0);
-  fb.ell(fx - 0.2, fy + 3.7, 3.0, 1.3, pal.skin1);
-  fb.ell(fx + 1.6, fy - 1.4, 2.2, 1.7, pal.skin2);
-  // blush
-  if (p.face !== 2 && !cfg.thief) fb.ell(fx + 1.4, fy + 2.5, 1.6, 0.9, C("#ff8f9a"), 95);
-  // eye
-  const ex = fx + 2.6, ey = fy + 0.3;
+  fb.poly([Hx - 6.0, Hy + 0.4, Hx - 5.8, Hy + 6.2, Hx - 4.0, Hy + 4.0, Hx - 2.8, Hy + 5.8, Hx - 1.2, Hy + 2.2, Hx - 4.2, Hy + 0.8], pal.hair1);
+  fb.poly([Hx - 5.6, Hy + 1.0, Hx - 5.2, Hy + 4.6, Hx - 4.2, Hy + 3.2], pal.hair2, 220);
+  fb.line(Hx - 6.0, Hy + 0.8, Hx - 5.8, Hy + 6.1, ink);
+  fb.line(Hx - 5.8, Hy + 6.2, Hx - 4.0, Hy + 4.1, ink);
+  fb.line(Hx - 2.8, Hy + 5.8, Hx - 1.3, Hy + 2.5, ink);
+  fb.line(Hx - 4.8, Hy + 1.2, Hx - 4.7, Hy + 4.2, pal.hair0);
+  // ---- face ----
+  const fx = Hx + 0.9, fy = Hy + 0.2;
+  fb.ellO(fx, fy, 5.2, 5.05, pal.skin1, ink);
+  // jaw + cheek shading (3-tone skin)
+  fb.ell(fx - 1.7, fy + 2.7, 3.5, 2.2, pal.skin0);
+  fb.ell(fx - 0.1, fy + 3.7, 3.2, 1.4, pal.skin1);
+  fb.ell(fx + 1.5, fy - 1.6, 2.4, 1.9, pal.skin2);
+  fb.ell(fx + 2.7, fy - 2.8, 1.2, 1.0, pal.skin3 || pal.skin2, 200);
+  // cheek blush + shadow under bangs
+  if (p.face !== 2 && !cfg.thief) fb.ell(fx + 1.0, fy + 2.4, 1.7, 0.9, C('#ff8f9a'), 85);
+  fb.poly([fx - 3.8, fy - 4.8, fx + 3.2, fy - 5.0, fx + 3.6, fy - 3.0, fx + 0.4, fy - 3.8, fx - 3.2, fy - 2.8], pal.skin0, 130);
+  // ---- eye ----
+  const ex = fx + 2.4, ey = fy + 0.1;
   const blink = p.blink > 0.5 || p.face === 2 || cfg.closedEyes;
   if (blink) {
-    if (p.face === 2) { fb.line(ex - 1.7, ey - 1.3, ex + 0.4, ey, ink); fb.line(ex + 0.4, ey, ex - 1.7, ey + 1.2, ink); }
-    else { fb.thick(ex - 2.0, ey + 0.2, ex + 1.5, ey + 0.2, 1.3, 1.3, pal.lash); fb.line(ex + 1.5, ey + 0.2, ex + 2.5, ey - 0.6, ink); }
+    if (p.face === 2) { fb.line(ex - 1.9, ey - 1.5, ex + 0.2, ey, ink); fb.line(ex + 0.2, ey, ex - 1.9, ey + 1.4, ink); }
+    else {
+      fb.thick(ex - 2.2, ey + 0.2, ex + 1.5, ey + 0.3, 1.4, 1.3, pal.lash);
+      fb.line(ex + 1.5, ey + 0.3, ex + 2.9, ey - 0.9, pal.lash);
+      fb.line(ex - 1.8, ey + 1.1, ex + 1.0, ey + 1.2, pal.skin0);
+    }
   } else if (cfg.thief && !cfg.showFace) {
-    // glowing slit eye
-    fb.thick(ex - 1.4, ey + 0.1, ex + 2.3, ey - 0.8, 1.6, 2.1, pal.eyeGlow);
-    fb.thick(ex - 0.4, ey - 0.2, ex + 1.8, ey - 0.7, 0.9, 0.9, pal.eyeCore);
+    // masked Mirror Thief: blazing slit eye with glow halo
+    fb.disk(ex + 0.5, ey - 0.2, 3.2, C(pal.eyeGlow), 70);
+    fb.polyO([ex - 2.4, ey + 0.8, ex + 0.2, ey - 1.4, ex + 3.0, ey - 1.0, ex + 1.8, ey + 0.8, ex - 0.4, ey + 1.5], pal.eyeGlow, ink);
+    fb.poly([ex - 0.8, ey + 0.4, ex + 0.4, ey - 0.8, ex + 2.0, ey - 0.6, ex + 1.0, ey + 0.5], pal.eyeCore);
+    fb.thick(ex - 2.6, ey - 0.8, ex + 2.8, ey - 1.8, 1.5, 1.3, pal.lash);
   } else {
-    // sclera + iris
-    fb.rect(ex - 1.8, ey - 1.7, ex + 2.2, ey + 2.0, pal.eyeWhite);
-    fb.rect(ex - 0.7, ey - 1.9, ex + 2.1, ey + 2.1, pal.iris);
-    fb.rect(ex - 0.1, ey - 0.4, ex + 1.6, ey + 1.3, pal.pupil);
-    fb.rect(ex + 0.6, ey + 0.7, ex + 1.6, ey + 1.7, pal.irisHi);
-    fb.rect(ex - 0.3, ey - 1.5, ex + 0.8, ey - 0.4, P.white);
-    // upper lash
-    fb.thick(ex - 2.5, ey - 1.8, ex + 2.7, ey - 2.1, 1.6, 1.4, pal.lash);
-    fb.line(ex - 2.6, ey - 1.6, ex - 3.6, ey - 2.4, pal.lash);
-    fb.line(ex + 2.7, ey - 2.1, ex + 3.3, ey - 2.8, pal.lash);
-    // lower lash hint
-    fb.line(ex - 0.2, ey + 2.2, ex + 1.8, ey + 2.05, pal.lash, 160);
+    // sclera: big rounded 3/4 eye with upper lid shadow
+    fb.ellO(ex + 0.3, ey + 0.1, 2.55, 2.5, pal.eyeWhite, ink);
+    fb.ell(ex + 0.3, ey - 1.45, 2.0, 0.62, pal.skin0, 150);
+    // iris: 4 tones (deep ring, mid, bright lower arc, pupil) — whites visible left and right
+    fb.ell(ex + 1.0, ey + 0.15, 1.42, 2.1, pal.iris0 || pal.pupil);
+    fb.ell(ex + 1.0, ey + 0.2, 1.14, 1.8, pal.iris);
+    fb.ell(ex + 1.0, ey + 1.02, 0.9, 0.88, pal.irisHi);
+    fb.ell(ex + 1.02, ey - 0.12, 0.55, 1.02, pal.pupil);
+    fb.disk(ex + 0.42, ey - 1.0, 0.72, P.white);
+    fb.disk(ex + 1.68, ey + 1.08, 0.4, P.white, 225);
+    // upper lash (crisp, with outer wing), crease, lower lash
+    fb.thick(ex - 2.2, ey - 2.1, ex + 2.4, ey - 2.35, 1.2, 1.05, pal.lash);
+    fb.line(ex - 2.2, ey - 2.1, ex - 3.3, ey - 2.95, pal.lash);
+    fb.line(ex + 2.4, ey - 2.3, ex + 3.4, ey - 2.0, pal.lash);
+    fb.thick(ex - 1.2, ey - 3.15, ex + 2.0, ey - 3.35, 0.8, 0.7, pal.skin0, 195);
+    fb.line(ex + 0.4, ey + 2.7, ex + 2.1, ey + 2.3, pal.lash, 150);
   }
-  // brow
-  const bAng = p.face === 1 ? 1.2 : p.face === 2 ? -0.6 : 0.25;
-  fb.thick(fx + 0.9, fy - 3.5 - bAng * 0.4, fx + 4.2, fy - 3.2 + bAng, 1.1, 0.9, pal.brow);
+  // brow (expressive)
+  const bAng = p.face === 1 ? 1.4 : p.face === 2 ? -0.8 : 0.2;
+  fb.thick(fx + 0.8, fy - 3.6 - bAng * 0.4, fx + 4.4, fy - 3.3 + bAng, 1.25, 0.95, cfg.thief && !cfg.showFace ? pal.lash : pal.brow);
+  // nose hint
+  fb.thick(fx + 4.4, fy + 1.0, fx + 4.9, fy + 1.9, 0.9, 0.8, pal.skin0, 220);
+  fb.disk(fx + 4.85, fy + 2.0, 0.5, pal.skin3 || pal.skin2, 220);
   // mouth
   if (p.face === 1 || p.face === 3) {
-    fb.rect(fx + 2.8, fy + 2.8, fx + 4.8, fy + 4.3, pal.mouthIn);
-    fb.rect(fx + 3.1, fy + 3.5, fx + 4.4, fy + 4.2, pal.tongue);
+    fb.polyO([fx + 2.6, fy + 2.9, fx + 4.9, fy + 2.7, fx + 4.7, fy + 4.2, fx + 3.2, fy + 4.3], pal.mouthIn, ink);
+    fb.poly([fx + 3.2, fy + 3.6, fx + 4.4, fy + 3.5, fx + 4.3, fy + 4.1, fx + 3.4, fy + 4.15], pal.tongue);
+    fb.line(fx + 2.9, fy + 3.0, fx + 4.4, fy + 3.0, pal.eyeWhite, 230);
   } else if (p.face === 2) {
-    fb.ell(fx + 3.9, fy + 3.6, 1.0, 1.2, pal.mouthIn);
+    fb.ellO(fx + 3.6, fy + 3.4, 1.0, 1.15, pal.mouthIn, ink);
   } else {
-    fb.thick(fx + 2.8, fy + 3.3, fx + 4.3, fy + 3.2, 1.0, 1.0, pal.mouth);
+    fb.thick(fx + 2.6, fy + 3.3, fx + 4.2, fy + 3.1, 1.0, 1.0, pal.mouth);
+    fb.line(fx + 2.9, fy + 3.9, fx + 4.1, fy + 3.8, pal.skin0, 180);
+    fb.line(fx + 4.2, fy + 3.1, fx + 4.7, fy + 2.8, pal.mouth);
   }
   // second eye sliver for front-side turn
   if (turn > 0 && !cfg.showFace) {
-    const ex2 = fx - 1.9, ey2 = fy + 0.4;
-    fb.rect(ex2 - 0.7, ey2 - 1.3, ex2 + 0.8, ey2 + 1.8, pal.iris);
-    fb.rect(ex2 - 0.4, ey2 - 0.6, ex2 + 0.6, ey2 + 0.6, pal.pupil);
-    fb.rect(ex2 - 0.8, ey2 - 1.2, ex2 - 0.1, ey2 - 0.5, P.white);
-    fb.thick(ex2 - 1.4, ey2 - 1.6, ex2 + 1.4, ey2 - 1.5, 1.3, 1.3, pal.lash);
-  }
-  // ---- hair front: top + bangs ----
-  const backTurn = turn < 0;
-  const cap = [
-    headX - 5.0, headY + 0.4, headX - 6.2, headY - 2.0, headX - 5.0, headY - 5.4, headX - 1.6, headY - 6.9,
-    headX + 2.4, headY - 6.7, headX + 4.9, headY - 4.6, headX + 5.3, headY - 2.6,
-  ];
-  fb.polyO(cap, pal.hair2, ink);
-  // bangs: pointed strands above the eye
-  const bangs = [
-    headX + 5.4, headY - 2.8, headX + 5.5, headY - 0.9, headX + 4.4, headY - 2.5, headX + 3.5, headY - 0.7,
-    headX + 2.3, headY - 2.6, headX + 1.2, headY - 0.6, headX + 0.1, headY - 2.9, headX - 1.3, headY - 0.4,
-    headX - 2.6, headY - 2.4, headX - 3.2, headY - 0.6, headX - 4.4, headY - 2.6, headX - 4.2, headY - 4.6, headX - 1.6, headY - 6.0, headX + 2.6, headY - 5.9, headX + 4.4, headY - 4.4,
-  ];
-  fb.polyO(bangs, pal.hair2, ink);
-  // bang shadows
-  fb.poly([headX + 2.3, headY - 2.6, headX + 3.5, headY - 0.7, headX + 4.1, headY - 2.4, headX + 3.4, headY - 3.3], pal.hair0);
-  fb.poly([headX + 0.1, headY - 2.9, headX + 1.2, headY - 0.6, headX + 1.6, headY - 2.8], pal.hair0);
-  fb.poly([headX - 4.4, headY - 2.6, headX - 3.2, headY - 0.6, headX - 2.6, headY - 2.4, headX - 3.4, headY - 3.6], pal.hair0);
-  // hair shine
-  fb.thick(headX - 1.6, headY - 5.3, headX + 2.6, headY - 5.0, 1.5, 1.7, pal.hairHi);
-  fb.thick(headX - 4.2, headY - 3.4, headX - 3.0, headY - 5.0, 1.1, 1.1, pal.hair1);
-  if (backTurn) {
-    // 3/4 back: hair sweeps across the cheek
-    fb.polyO([headX - 0.8, headY - 4.4, headX + 2.6, headY - 4.8, headX + 2.2, headY - 2.0, headX + 0.4, headY + 1.8, headX - 1.8, headY + 4.6, headX - 3.2, headY + 1.6], pal.hair1, ink);
-    fb.ell(headX - 2.2, headY + 0.6, 3.3, 3.8, pal.hair0);
-    fb.thick(headX + 0.4, headY - 3.6, headX + 1.0, headY - 1.0, 1.3, 0.9, pal.hairHi);
-  }
-  // side lock (front of ear, flows over chest)
-  const lk = new Float32Array(18), lw = [1.5, 2.0, 1.9, 1.6, 1.1, 0.5];
-  const lx0 = headX - 0.4 + (backTurn ? -1.2 : 0), ly0 = headY + 0.4;
-  huPts(lx0, ly0, lx0 + p.lockX * 0.5 - 1.0, ly0 + p.lockY * 0.55, lx0 + p.lockX, ly0 + p.lockY, lw, lk, 0);
-  huRibbon(fb, lk, lw, pal.hair2, ink, pal.hair0, -1, pal.hairHi, 1, 0, 0.4);
-  // hair tie + ornament at ponytail base
-  if (!cfg.noTie) {
-    fb.ellO(headX - 3.7, headY - 4.7, 2.3, 2.0, pal.gold, ink);
-    fb.ell(headX - 4.1, headY - 5.2, 1.0, 0.8, pal.goldHi);
-    if (cfg.orn === 'petal') {
-      fb.diskO(headX - 4.4, headY - 7.4, 1.8, P.petal1, ink);
-      fb.diskO(headX - 2.6, headY - 8.0, 1.6, P.petal2, ink);
-      fb.diskO(headX - 3.7, headY - 6.7, 1.1, pal.goldHi, ink);
-    } else if (cfg.orn === 'fox') {
-      fb.polyO([headX - 5.2, headY - 6.4, headX - 3.7, headY - 9.2, headX - 2.4, headY - 6.6, headX - 3.7, headY - 5.8], pal.orn, ink);
-      fb.poly([headX - 4.2, headY - 6.8, headX - 3.7, headY - 8.2, headX - 3.2, headY - 6.8], pal.ornHi);
+    const ex2 = fx - 2.1, ey2 = fy + 0.2;
+    if (cfg.thief) {
+      fb.polyO([ex2 - 1.4, ey2 + 0.4, ex2 + 0.2, ey2 - 1.2, ex2 + 1.3, ey2 - 0.6, ex2 + 0.6, ey2 + 1.2, ex2 - 0.8, ey2 + 1.4], pal.eyeGlow, ink);
+      fb.disk(ex2, ey2, 0.6, pal.eyeCore);
+    } else if (blink) {
+      fb.thick(ex2 - 1.2, ey2 + 0.2, ex2 + 1.0, ey2 + 0.2, 1.2, 1.2, pal.lash);
     } else {
-      fb.polyO([headX - 5.4, headY - 6.6, headX - 4.2, headY - 9.4, headX - 3.3, headY - 7.6, headX - 2.3, headY - 8.4, headX - 3.0, headY - 6.2], pal.orn, ink);
+      fb.polyO([ex2 - 1.2, ey2 - 1.2, ex2 + 0.9, ey2 - 1.5, ex2 + 1.1, ey2 + 1.5, ex2 - 1.0, ey2 + 1.6], pal.eyeWhite, ink);
+      fb.ell(ex2 + 0.2, ey2 + 0.1, 0.95, 1.65, pal.iris);
+      fb.ell(ex2 + 0.2, ey2 + 0.8, 0.7, 0.7, pal.irisHi);
+      fb.ell(ex2 + 0.25, ey2 - 0.1, 0.42, 0.9, pal.pupil);
+      fb.disk(ex2 - 0.15, ey2 - 0.8, 0.48, P.white);
+      fb.thick(ex2 - 1.5, ey2 - 1.3, ex2 + 1.2, ey2 - 1.55, 1.35, 1.15, pal.lash);
     }
   }
+  // ---- hair front: top cap + pointed bangs (5-tone silver with warm lowlight) ----
+  const backTurn = turn < 0;
+  const cap = [
+    Hx - 5.1, Hy + 0.6, Hx - 6.4, Hy - 1.9, Hx - 5.1, Hy - 5.5, Hx - 1.6, Hy - 7.0,
+    Hx + 2.4, Hy - 6.8, Hx + 5.0, Hy - 4.7, Hx + 5.3, Hy - 2.6, Hx + 3.0, Hy - 4.4, Hx - 1.0, Hy - 4.6, Hx - 4.0, Hy - 2.6,
+  ];
+  fb.polyO(cap, pal.hair2, ink);
+  // cap shade under crown + crown shine band
+  fb.poly([Hx - 5.0, Hy - 1.4, Hx - 4.0, Hy - 3.2, Hx + 2.8, Hy - 4.0, Hx + 4.8, Hy - 3.0, Hx + 4.9, Hy - 2.4, Hx + 1.8, Hy - 3.2, Hx - 3.2, Hy - 2.4], pal.hair0, 220);
+  fb.thick(Hx - 3.6, Hy - 5.0, Hx + 0.6, Hy - 6.2, 1.5, 1.5, pal.hairHi);
+  fb.thick(Hx + 1.0, Hy - 6.1, Hx + 3.6, Hy - 4.9, 1.3, 1.2, pal.hairHi);
+  fb.thick(Hx - 5.4, Hy - 2.8, Hx - 4.4, Hy - 4.6, 1.0, 1.0, pal.hairHi, 200);
+  // bangs: pointed strands with shadows
+  const bangs = [
+    Hx + 5.6, Hy - 2.8, Hx + 5.7, Hy - 1.2, Hx + 4.5, Hy - 2.6, Hx + 3.7, Hy - 1.0,
+    Hx + 2.4, Hy - 2.7, Hx + 1.2, Hy - 0.9, Hx + 0.0, Hy - 3.0, Hx - 1.4, Hy - 0.8,
+    Hx - 2.8, Hy - 2.5, Hx - 3.4, Hy - 1.0, Hx - 4.6, Hy - 2.8, Hx - 4.4, Hy - 4.8, Hx - 1.6, Hy - 6.1, Hx + 2.6, Hy - 6.0, Hx + 4.6, Hy - 4.5,
+  ];
+  fb.polyO(bangs, pal.hair2, ink);
+  fb.poly([Hx + 2.4, Hy - 2.7, Hx + 3.7, Hy - 1.0, Hx + 4.3, Hy - 2.6, Hx + 3.5, Hy - 3.7], pal.hair1);
+  fb.poly([Hx + 0.0, Hy - 3.0, Hx + 1.2, Hy - 0.9, Hx + 1.7, Hy - 2.9, Hx + 0.8, Hy - 3.9], pal.hair1);
+  fb.poly([Hx - 4.6, Hy - 2.8, Hx - 3.4, Hy - 1.0, Hx - 2.8, Hy - 2.5, Hx - 3.5, Hy - 3.9], pal.hair0);
+  // warm lowlight on back-facing strands (lantern glow behind)
+  fb.thick(Hx - 3.8, Hy - 1.2, Hx - 2.9, Hy - 2.6, 0.9, 0.9, pal.hairWarm || pal.hairHi, 190);
+  fb.thick(Hx - 0.4, Hy - 2.2, Hx + 0.5, Hy - 3.4, 0.9, 0.9, pal.hairWarm || pal.hairHi, 180);
+  if (backTurn) {
+    fb.polyO([Hx - 0.8, Hy - 4.4, Hx + 2.6, Hy - 4.8, Hx + 2.2, Hy - 2.0, Hx + 0.4, Hy + 1.8, Hx - 1.8, Hy + 4.6, Hx - 3.2, Hy + 1.6], pal.hair1, ink);
+    fb.ell(Hx - 2.2, Hy + 0.4, 3.3, 3.8, pal.hair0);
+    fb.thick(Hx + 0.4, Hy - 3.6, Hx + 1.0, Hy - 1.0, 1.3, 0.9, pal.hairHi);
+  }
+  // side lock flowing over chest (lit front strand + warm sheen)
+  const lk = new Float32Array(18), lw = [1.5, 2.0, 1.9, 1.6, 1.1, 0.5];
+  const lx0 = Hx - 0.4 + (backTurn ? -1.2 : 0), ly0 = Hy + 0.6;
+  huPts(lx0, ly0, lx0 + p.lockX * 0.5 - 1.0, ly0 + p.lockY * 0.55, lx0 + p.lockX, ly0 + p.lockY, lw, lk, 0);
+  huRibbon(fb, lk, lw, pal.hair2, ink, pal.hair0, -1, pal.hairHi, 1, 0, 0.4);
+  fb.thick(lx0 - 0.4, ly0 + 2.2, lx0 + p.lockX * 0.55 - 0.9, ly0 + p.lockY * 0.72, 0.8, 0.6, pal.hairWarm || pal.hairHi, 170);
+  // ---- hair tie + ornament ----
+  if (!cfg.noTie) {
+    fb.ellO(Hx - 3.8, Hy - 4.8, 2.4, 2.0, pal.gold, ink);
+    fb.ell(Hx - 4.2, Hy - 5.3, 1.05, 0.8, pal.goldHi);
+    fb.ell(Hx - 3.2, Hy - 4.2, 0.6, 0.5, pal.goldHi, 200);
+    if (cfg.orn === 'petal') {
+      // five-petal sakura hairpin with gold centre + dangling tassel
+      const ox2 = Hx - 4.0, oy2 = Hy - 7.6;
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+        fb.diskO(ox2 + Math.cos(a) * 1.55, oy2 + Math.sin(a) * 1.55, 1.0, i % 2 ? P.petal1 : '#ffd0dc', ink);
+      }
+      fb.diskO(ox2, oy2, 0.95, pal.goldHi, ink);
+      fb.disk(ox2 - 0.3, oy2 - 0.3, 0.35, P.white);
+      fb.thick(ox2 + 0.8, oy2 + 2.0, ox2 + 1.6, oy2 + 4.4, 0.8, 0.5, pal.gold, 230);
+      fb.disk(ox2 + 1.7, oy2 + 4.8, 0.65, pal.ribbon, 240);
+    } else if (cfg.orn === 'fox') {
+      fb.polyO([Hx - 5.5, Hy - 6.4, Hx - 3.8, Hy - 9.6, Hx - 2.3, Hy - 6.6, Hx - 3.8, Hy - 5.7], pal.orn, ink);
+      fb.poly([Hx - 4.4, Hy - 6.8, Hx - 3.8, Hy - 8.4, Hx - 3.1, Hy - 6.8], pal.ornHi);
+      fb.disk(Hx - 4.7, Hy - 7.6, 0.45, P.white);
+      fb.disk(Hx - 3.2, Hy - 7.5, 0.45, P.white);
+    } else {
+      fb.polyO([Hx - 5.6, Hy - 6.6, Hx - 4.2, Hy - 9.8, Hx - 3.4, Hy - 7.8, Hx - 2.2, Hy - 8.8, Hx - 2.9, Hy - 6.2], pal.orn, ink);
+      fb.line(Hx - 4.2, Hy - 9.0, Hx - 3.8, Hy - 7.0, pal.ornHi);
+    }
+  }
+  fb.popScale();
 }
 
 
@@ -1223,19 +1432,19 @@ function huFx(fb, p, pal, tip, ahx, ahy, chestX, chestY, ox, lift, cfg) {
 function huFront(fb, p, cfg) {
   const pal = cfg.pal, ink = INK;
   const cx = p.x + p.hipX * 0.4, lift = p.lift;
-  const hipY = -22 + p.crouch + lift, hipX = cx;
-  const chestX = cx + p.lean * 0.55, chestY = hipY - 17 + p.chestUp;
-  const headX = chestX + p.headX * 0.7, headY = chestY - 6.3 + p.headY;
-  const shRX = chestX + 6.0, shRY = chestY + 4.2, shLX = chestX - 6.0, shLY = chestY + 4.2;
-  const frX = cx + 4.4 + p.flx * 0.52, frG = lift + p.fly;
-  const flX = cx - 4.4 + p.blx * 0.52, flG = lift + p.bly;
+  const hipY = -24 + p.crouch + lift, hipX = cx;
+  const chestX = cx + p.lean * 0.55, chestY = hipY - 17.3 + p.chestUp;
+  const headX = chestX + p.headX * 0.7, headY = chestY - 6.5 + p.headY;
+  const shRX = chestX + 6.3, shRY = chestY + 4.0, shLX = chestX - 6.3, shLY = chestY + 4.0;
+  const frX = cx + 4.6 + p.flx * 0.52, frG = lift + p.fly;
+  const flX = cx - 4.6 + p.blx * 0.52, flG = lift + p.bly;
   const flut = (p._fi || 0) * 0.9;
 
   // shadow
-  fb.ell(cx, 1.2, 15 * cfg.shadowW, 4.0, C('#04060d'), 120);
-  fb.ell(cx, 1.2, 9.5 * cfg.shadowW, 2.4, C('#04060d'), 90);
+  fb.ell(cx, 1.2, 16 * cfg.shadowW, 4.2, C('#04060d'), 125);
+  fb.ell(cx, 1.2, 10 * cfg.shadowW, 2.5, C('#04060d'), 95);
   if (cfg.elite) {
-    const hlx = chestX, hly = chestY - 8.5;
+    const hlx = chestX, hly = chestY - 8.8;
     fb.ell(hlx, hly, 15, 15, C(pal.gold), 36);
     fb.arc(hlx, hly, 14.5, -2.7, -0.5, 2.2, pal.goldHi, 225);
     fb.arc(hlx, hly, 14.5, 0.55, 2.5, 1.8, pal.gold, 190);
@@ -1244,69 +1453,117 @@ function huFront(fb, p, cfg) {
   }
 
   // ponytail flowing to the side (behind)
-  const tieX = headX + 4.3, tieY = headY - 3.6;
+  const tieX = headX + 4.0, tieY = headY - 3.4;
   const hX = p.hairX, hY = p.hairY;
-  const tipX = tieX + 8 + hX * 0.85, tipY = tieY + 6 + hY * 0.8;
-  const hp = new Float32Array(30), hw = [2.4, 3.2, 3.4, 3.0, 2.2, 1.2, 0.5];
+  const tipX = tieX + 8 + hX * 0.85, tipY = tieY + 7 + hY * 0.8;
+  const hp = new Float32Array(30), hw = [2.4, 3.3, 3.5, 3.1, 2.3, 1.2, 0.5];
   huPts(tieX, tieY, tieX + 9 + hX * 0.35, tieY + hY * 0.35 + 3.5, tipX, tipY, hw, hp, 0);
   huRibbon(fb, hp, hw, pal.hair1, ink, pal.hair0, -1, pal.hairHi, 1);
+  // warm-lit secondary strand + cool strand
+  const hpw = new Float32Array(24), hww = [1.3, 2.0, 1.9, 1.4, 0.9, 0.4];
+  huPts(tieX + 0.4, tieY + 0.8, tieX + 8 + hX * 0.32, tieY + hY * 0.3 + 5.0, tipX + 2.6, tipY - 1.4, hww, hpw, 0);
+  huRibbon(fb, hpw, hww, pal.hair2, ink, null, 1, pal.hairWarm || pal.hairHi, 1, 0.15, 0.7);
+  const hpc = new Float32Array(20), hwc = [1.4, 2.0, 1.8, 1.2, 0.5];
+  huPts(tieX - 0.4, tieY + 1.0, tieX + 6.4 + hX * 0.3, tieY + hY * 0.28 + 6.2, tipX - 1.6, tipY + 2.0, hwc, hpc, 0);
+  huRibbon(fb, hpc, hwc, pal.hair1, ink, pal.hair0, -1, pal.hairHi, 1, 0.1, 0.5);
   // extra strands on the left for volume
-  const hp2 = new Float32Array(20), hw2 = [1.8, 2.4, 2.0, 1.2, 0.5];
-  huPts(headX - 5.2, headY + 0.6, headX - 9 + hX * 0.3, headY + 4.2 + Math.sin(flut) * 0.8, headX - 8.2 + hX * 0.6, headY + 11 + hY * 0.7, hw2, hp2, 0);
+  const hp2 = new Float32Array(20), hw2 = [1.8, 2.5, 2.1, 1.3, 0.5];
+  huPts(headX - 5.2, headY + 0.6, headX - 9.2 + hX * 0.3, headY + 4.4 + Math.sin(flut) * 0.8, headX - 8.2 + hX * 0.6, headY + 11.2 + hY * 0.7, hw2, hp2, 0);
   huRibbon(fb, hp2, hw2, pal.hair1, ink, pal.hair0, -1, pal.hairHi, 1);
+  fb.line(headX - 6.6, headY + 3.0, headX - 6.0 + hX * 0.45, headY + 9.6 + hY * 0.5, pal.hair0, 200);
 
   // legs
-  huLegFront(fb, hipX + 3.0, hipY + 0.5, frX, frG, pal, true);
-  huLegFront(fb, hipX - 3.0, hipY + 0.5, flX, flG, pal, false);
+  huLegFront(fb, hipX + 3.1, hipY + 0.5, frX, frG, pal, true);
+  huLegFront(fb, hipX - 3.1, hipY + 0.5, flX, flG, pal, false);
 
-  // back arms are just at the sides (no behind-arm in front view)
+  // arms (sleeves behind torso edge)
   const ahx = shRX + p.ahx, ahy = shRY + p.ahy;
   const bhx = shLX + p.bhx, bhy = shLY + p.bhy;
 
-  // torso (front): haori panels with white inner robe
+  // ---- rear haori skirt tails peeking behind the legs ----
+  for (const s of [-1, 1]) {
+    const bx0 = hipX + s * 5.2, by0 = hipY - 0.4;
+    const sway = Math.sin(flut * 1.6 + s) * 0.8 + (s > 0 ? p.ribX * 0.2 : 0);
+    const tail = [bx0 - s * 1.8, by0, bx0 + s * 2.6, by0, bx0 + s * 3.4 + sway, by0 + 8.0, bx0 + s * 1.2 + sway * 1.4, by0 + 10.4, bx0 - s * 0.6 + sway, by0 + 7.4];
+    fb.polyO(tail, s > 0 ? pal.haori1 : pal.haori0, ink);
+    fb.poly([bx0 + s * 1.0 + sway, by0 + 8.6, bx0 + s * 2.2 + sway * 1.2, by0 + 8.0, bx0 + s * 0.8 + sway * 1.4, by0 + 10.0, bx0 - s * 0.2 + sway, by0 + 8.0], pal.collar1);
+    fb.thick(bx0 - s * 0.4 + sway * 0.7, by0 + 7.4, bx0 + s * 2.6 + sway * 0.8, by0 + 6.6, 1.2, 1.2, pal.gold);
+    fb.line(bx0 + s * 0.8, by0 + 1.4, bx0 + s * 1.4 + sway * 0.6, by0 + 6.4, s > 0 ? pal.haori2 : pal.haori0, 230);
+  }
+
+  // ---- torso (front): vermilion haori panels over white inner robe ----
   const torso = [
-    hipX - 4.8, hipY - 1.2, chestX - 6.6, chestY + 5.4, chestX - 5.0, chestY - 0.4, chestX - 1.6, chestY - 1.8,
-    chestX + 1.6, chestY - 1.8, chestX + 5.0, chestY - 0.4, chestX + 6.6, chestY + 5.4, hipX + 4.8, hipY - 1.2,
+    hipX - 4.8, hipY - 0.8, chestX - 6.6, chestY + 5.2, chestX - 5.0, chestY - 0.5, chestX - 1.6, chestY - 1.9,
+    chestX + 1.6, chestY - 1.9, chestX + 5.0, chestY - 0.5, chestX + 6.6, chestY + 5.2, hipX + 4.8, hipY - 0.8,
   ];
   fb.polyO(torso, pal.haori1, ink);
   // inner white robe
-  const robe = [chestX - 3.2, chestY - 1.6, chestX + 3.2, chestY - 1.6, chestX + 3.8, chestY + 6, chestX + 2.6, hipY - 2.0, chestX - 2.6, hipY - 2.0, chestX - 3.8, chestY + 6];
+  const robe = [chestX - 2.9, chestY - 1.7, chestX + 2.9, chestY - 1.7, chestX + 3.6, chestY + 5.8, chestX + 2.5, hipY - 1.8, chestX - 2.5, hipY - 1.8, chestX - 3.6, chestY + 5.8];
   fb.poly(robe, pal.collar1);
-  // collar V lines
-  fb.thick(chestX - 3.4, chestY - 1.2, chestX + 0.4, chestY + 6.4, 1.5, 1.3, pal.collar2);
-  fb.thick(chestX + 3.4, chestY - 1.2, chestX - 0.4, chestY + 6.4, 1.5, 1.3, pal.collar2);
-  fb.thick(chestX + 0.4, chestY + 6.6, chestX + 0.2, hipY - 2.0, 1.2, 1.2, pal.collar0);
-  // haori panel highlights + shades
-  fb.poly([chestX - 6.0, chestY + 5.0, chestX - 4.8, chestY - 0.2, chestX - 3.6, chestY + 4.4, hipX - 4.2, hipY - 1.2, hipX - 4.8, hipY - 1.2], pal.haori0);
-  fb.poly([chestX + 3.9, chestY + 5.6, chestX + 5.0, chestY + 0.0, chestX + 5.7, chestY + 2.4, chestX + 4.6, chestY + 7.0], pal.haori2);
-  fb.thick(chestX + 3.4, chestY + 5.2, hipX + 3.7, hipY - 1.8, 1.4, 1.4, pal.gold);
-  fb.thick(chestX - 3.4, chestY + 5.2, hipX - 3.7, hipY - 1.8, 1.4, 1.4, pal.gold);
+  // robe shading: left side cool shadow, right highlight, lower fold shadow
+  fb.poly([chestX - 2.9, chestY - 1.7, chestX - 0.9, chestY - 1.7, chestX - 1.0, hipY - 1.8, chestX - 2.5, hipY - 1.8, chestX - 3.6, chestY + 5.8], pal.collar0, 235);
+  fb.poly([chestX + 1.0, chestY - 0.2, chestX + 2.8, chestY - 0.4, chestX + 3.2, chestY + 5.4, chestX + 1.7, hipY - 2.2, chestX + 0.9, hipY - 2.2], pal.collar2, 235);
+  fb.thick(chestX - 2.4, chestY + 7.6, chestX + 2.4, chestY + 7.6, 1.0, 1.0, pal.collar0, 200);
+  // crossed kimono collar: two white lapels edged in ink, right over left
+  const lL = [chestX - 3.5, chestY - 1.8, chestX - 1.8, chestY - 1.8, chestX + 1.6, chestY + 6.2, chestX + 0.1, chestY + 7.4, chestX - 0.2, chestY + 5.8];
+  const lR = [chestX + 3.5, chestY - 1.8, chestX + 1.8, chestY - 1.8, chestX - 1.2, chestY + 6.4, chestX + 0.1, chestY + 7.6, chestX + 0.8, chestY + 5.6];
+  fb.polyO(lL, pal.collar1, ink);
+  fb.poly([chestX - 3.1, chestY - 1.2, chestX - 2.3, chestY - 1.2, chestX + 0.4, chestY + 4.4, chestX - 0.2, chestY + 3.6], pal.collar2, 235);
+  fb.poly([chestX - 1.9, chestY + 0.4, chestX - 1.2, chestY + 0.4, chestX + 0.9, chestY + 5.4, chestX + 0.3, chestY + 5.8], pal.collar0, 220);
+  fb.polyO(lR, pal.collar2, ink);
+  fb.line(chestX + 2.7, chestY - 1.2, chestX - 0.5, chestY + 5.8, pal.collar0, 200);
+  // red under-collar peeking at the throat
+  fb.polyO([chestX - 2.2, chestY - 1.9, chestX - 1.0, chestY - 1.9, chestX + 0.6, chestY + 1.8, chestX - 0.1, chestY + 2.8], pal.haori2, ink);
+  fb.polyO([chestX + 2.2, chestY - 1.9, chestX + 1.0, chestY - 1.9, chestX - 0.6, chestY + 1.8, chestX + 0.1, chestY + 2.8], pal.haori2, ink);
+  fb.line(chestX + 0.1, chestY + 7.6, chestX + 0.1, hipY - 2.0, pal.collar0);
+  // haori panel shading + fold highlights
+  fb.poly([chestX - 6.1, chestY + 4.9, chestX - 4.9, chestY - 0.2, chestX - 3.7, chestY + 4.2, hipX - 4.1, hipY - 0.8, hipX - 4.8, hipY - 0.8], pal.haori0);
+  fb.poly([chestX - 5.2, chestY + 1.6, chestX - 4.7, chestY - 0.2, chestX - 4.1, chestY + 2.6, chestX - 4.4, chestY + 6.6], pal.haori1, 230);
+  fb.poly([chestX + 3.8, chestY + 5.6, chestX + 5.0, chestY + 0.0, chestX + 5.9, chestY + 2.4, chestX + 4.8, chestY + 6.9, chestX + 3.9, chestY + 6.9], pal.haori2);
+  fb.poly([chestX + 4.4, chestY + 5.2, chestX + 5.0, chestY + 1.0, chestX + 5.4, chestY + 2.8, chestX + 4.8, chestY + 5.6], pal.haoriHi);
+  fb.line(chestX + 3.2, chestY + 1.8, hipX + 3.4, hipY - 2.4, pal.haori0, 210);
+  fb.line(chestX - 3.2, chestY + 1.8, hipX - 3.4, hipY - 2.4, pal.haori0, 210);
+  // gold trim along lapels + hem edges
+  fb.thick(chestX + 3.5, chestY + 5.2, hipX + 3.7, hipY - 1.2, 1.5, 1.5, pal.gold);
+  fb.line(chestX + 3.9, chestY + 5.0, hipX + 4.1, hipY - 1.4, pal.goldHi, 190);
+  fb.thick(chestX - 3.5, chestY + 5.2, hipX - 3.7, hipY - 1.2, 1.5, 1.5, pal.gold);
+  fb.line(chestX - 3.9, chestY + 5.0, hipX - 4.1, hipY - 1.4, pal.goldHi, 190);
+  // haori cord (agemaki) tied across the chest just above the obi
+  fb.thick(chestX - 2.6, chestY + 9.2, chestX + 2.6, chestY + 9.2, 1.1, 1.1, pal.gold);
+  fb.diskO(chestX, chestY + 9.2, 1.15, pal.goldHi, ink);
+  fb.disk(chestX - 0.3, chestY + 8.9, 0.4, P.white, 230);
+  fb.line(chestX - 2.9, chestY + 9.4, chestX - 3.3, chestY + 11.2, pal.gold, 230);
+  fb.line(chestX + 2.9, chestY + 9.4, chestX + 3.3, chestY + 11.2, pal.gold, 230);
   // obi
-  fb.polyO([hipX - 5.0, hipY - 4.6, hipX + 5.0, hipY - 4.6, hipX + 5.0, hipY - 1.0, hipX - 5.0, hipY - 1.0], pal.obi, ink);
-  fb.rect(hipX - 4.4, hipY - 4.3, hipX + 4.4, hipY - 3.3, pal.obiHi);
-  fb.rect(hipX - 4.4, hipY - 1.9, hipX + 4.4, hipY - 1.4, pal.obi0);
+  fb.polyO([hipX - 5.0, hipY - 4.6, hipX + 5.0, hipY - 4.6, hipX + 5.0, hipY - 0.8, hipX - 5.0, hipY - 0.8], pal.obi, ink);
+  fb.rect(hipX - 4.3, hipY - 4.25, hipX + 4.3, hipY - 3.2, pal.obiHi);
+  fb.rect(hipX - 4.4, hipY - 2.0, hipX + 4.4, hipY - 1.4, pal.obi0);
+  fb.thick(hipX - 4.7, hipY - 2.7, hipX + 4.7, hipY - 2.7, 0.8, 0.8, pal.obi0, 230);
   // bow knot
-  fb.polyO([hipX - 0.8, hipY - 2.8, hipX - 4.6, hipY - 5.4, hipX - 5.2, hipY - 2.6, hipX - 3.4, hipY - 1.4], pal.obiHi, ink);
-  fb.polyO([hipX + 0.8, hipY - 2.8, hipX + 4.6, hipY - 5.4, hipX + 5.2, hipY - 2.6, hipX + 3.4, hipY - 1.4], pal.obiHi, ink);
-  fb.diskO(hipX, hipY - 2.7, 1.6, pal.gold, ink);
+  fb.polyO([hipX - 0.8, hipY - 2.8, hipX - 4.6, hipY - 5.6, hipX - 5.3, hipY - 2.6, hipX - 3.4, hipY - 1.3], pal.obiHi, ink);
+  fb.polyO([hipX + 0.8, hipY - 2.8, hipX + 4.6, hipY - 5.6, hipX + 5.3, hipY - 2.6, hipX + 3.4, hipY - 1.3], pal.obiHi, ink);
+  fb.line(hipX - 4.0, hipY - 4.2, hipX - 1.6, hipY - 3.0, pal.obi0, 220);
+  fb.line(hipX + 4.0, hipY - 4.2, hipX + 1.6, hipY - 3.0, pal.obi0, 220);
+  fb.diskO(hipX, hipY - 2.7, 1.65, pal.gold, ink);
+  fb.disk(hipX - 0.5, hipY - 3.2, 0.55, pal.goldHi);
   // ribbon tails
-  const rp = new Float32Array(15), rw = [1.2, 1.5, 1.2, 0.9, 0.5];
-  huPts(hipX - 1.0, hipY - 2.2, hipX - 1.6 + p.ribX * 0.4, hipY + 2.5, hipX - 2.4 + p.ribX * 0.8, hipY + 6.6 + p.ribY, rw, rp, 0);
-  huRibbon(fb, rp, rw, pal.ribbon, ink, pal.ribbon0, -1, null, 1);
+  const rp = new Float32Array(15), rw = [1.2, 1.6, 1.25, 0.9, 0.5];
+  huPts(hipX - 1.0, hipY - 2.2, hipX - 1.6 + p.ribX * 0.4, hipY + 2.6, hipX - 2.4 + p.ribX * 0.8, hipY + 7.0 + p.ribY, rw, rp, 0);
+  huRibbon(fb, rp, rw, pal.ribbon, ink, pal.ribbon0, -1, pal.ribbonHi || pal.goldHi, 1, 0.1, 0.6);
   const rp2 = new Float32Array(15);
-  huPts(hipX + 1.0, hipY - 2.2, hipX + 2.0 + p.ribX * 0.5, hipY + 2.2, hipX + 3.2 + p.ribX * 0.9, hipY + 6.0 + p.ribY, rw, rp2, 0);
+  huPts(hipX + 1.0, hipY - 2.2, hipX + 2.0 + p.ribX * 0.5, hipY + 2.3, hipX + 3.2 + p.ribX * 0.9, hipY + 6.4 + p.ribY, rw, rp2, 0);
   huRibbon(fb, rp2, rw, pal.ribbon0, ink, null, 1, pal.ribbon, 1);
 
   // head (front)
   huHeadFront(fb, p, headX, headY, chestX, chestY, pal, cfg);
 
-  // arms
+  // arms + weapon
   huArm(fb, shLX, shLY, bhx, bhy, p, pal, false);
   huArm(fb, shRX, shRY, ahx, ahy, p, pal, false);
   let tip = [ahx, ahy];
   tip = huDrawWeapon(fb, ahx, ahy, p, pal, cfg.thief);
-  huHand(fb, ahx, ahy, pal, 2.5);
-  huHand(fb, bhx, bhy, pal, 2.3);
+  huHand(fb, ahx, ahy, pal, 2.55);
+  huHand(fb, bhx, bhy, pal, 2.35);
   if (p.castFx > 0.05) { fb.glint(bhx, bhy - 1, 3 + 3 * p.castFx, P.white, pal.mote); fb.disk(bhx, bhy, 2.8 * p.castFx, pal.mote, 150); }
   if (p.smear) huSmear(fb, p, pal, chestX + (p.smrX || 0), chestY + 7 + (p.smrY || 0));
   huFx(fb, p, pal, tip, ahx, ahy, chestX, chestY, cx, lift, cfg);
@@ -1314,114 +1571,179 @@ function huFront(fb, p, cfg) {
 
 function huLegFront(fb, hx, hy, fx, groundY, pal, right) {
   const ink = INK;
-  const ay = groundY - 3.4;
+  const ay = groundY - 3.6;
   const midX = (hx + fx) / 2 + (right ? 0.8 : -0.8), midY = (hy + ay) / 2;
-  const wT = 4.2, wM = 4.5, wH = 5.0;
-  // full column leg
+  const wT = 4.3, wM = 4.6, wH = 5.4;
   const leg = [
-    hx - wT, hy - 1.2, hx + wT, hy - 1.2, midX + wM, midY, fx + wH, ay + 2.6, fx + wH, ay + 3.4,
-    fx - wH, ay + 3.4, fx - wH, ay + 1.8, midX - wM, midY,
+    hx - wT, hy - 1.4, hx + wT, hy - 1.4, midX + wM, midY, fx + wH, ay + 2.4, fx + wH, ay + 3.6,
+    fx - wH, ay + 3.6, fx - wH, ay + 1.6, midX - wM, midY,
   ];
   fb.polyO(leg, pal.hakama1, ink);
-  // inner shade
   const sgn = right ? -1 : 1; // inner side toward centre
-  fb.poly([hx + sgn * wT, hy - 1.2, hx + sgn * 0.5, hy - 1.2, midX + sgn * 1.2, midY, fx + sgn * 1.4, ay + 3.4, fx + sgn * wH, ay + 3.4, fx + sgn * wH, ay + 1.8, midX + sgn * 1.4, midY], pal.hakama0);
-  // outer pleat highlight
-  fb.thick(hx - sgn * 2.2, hy + 0.4, fx - sgn * 2.6, ay + 1.2, 1.3, 1.8, pal.hakama2);
-  fb.thick(fx - sgn * 3.2, ay + 0.4, fx - sgn * 3.0, ay + 2.4, 0.9, 1.0, pal.hakama3 || pal.hakama2);
+  const deep = pal.hakamaDeep || '#070c1e';
+  // deep inner shade
+  fb.poly([hx + sgn * wT, hy - 1.4, hx + sgn * 0.4, hy - 1.4, midX + sgn * 1.2, midY, fx + sgn * 1.4, ay + 3.6, fx + sgn * wH, ay + 3.6, fx + sgn * wH, ay + 1.6, midX + sgn * 1.4, midY], deep);
+  // lit outer panel
+  fb.poly([hx - sgn * (wT - 0.6), hy - 0.8, hx - sgn * 0.8, hy - 0.8, midX - sgn * 0.8, midY + 2, fx - sgn * 1.2, ay + 3.0, fx - sgn * (wH - 1.0), ay + 3.0, midX - sgn * (wM - 1.2), midY], pal.hakama2, 235);
+  // pleat highlight lines
+  fb.thick(hx - sgn * 2.2, hy + 0.4, fx - sgn * 2.8, ay + 1.4, 1.45, 1.9, pal.hakama2);
+  fb.thick(fx - sgn * 3.3, ay + 0.2, fx - sgn * 3.1, ay + 2.5, 1.0, 1.15, pal.hakama3 || pal.hakama2);
+  fb.line(hx - sgn * 0.6, hy + 1.2, midX - sgn * 0.2, midY, pal.hakama0);
+  fb.line(midX - sgn * 0.2, midY, fx - sgn * 0.8, ay + 1.8, pal.hakama0);
   // hem band
-  fb.thick(fx - wH + 0.4, ay + 2.8, fx + wH - 0.4, ay + 2.8, 1.3, 1.3, pal.hem || pal.gold);
-  // foot facing camera
+  fb.thick(fx - wH + 0.4, ay + 2.7, fx + wH - 0.4, ay + 2.7, 1.45, 1.45, pal.hem || pal.gold);
+  fb.thick(fx - wH + 0.8, ay + 1.8, fx + wH - 0.8, ay + 1.8, 0.7, 0.7, pal.hakama0, 210);
+  // foot facing camera: tabi first, then geta plank + teeth + strap in front
   const gy = groundY;
-  fb.ellO(fx, gy - 2.0, 3.1, 2.2, pal.tabi, ink);
-  fb.ell(fx + 0.4, gy - 1.4, 2.2, 1.0, pal.tabi0);
-  fb.thick(fx - 2.4, gy - 0.4, fx + 2.6, gy - 0.4, 1.5, 1.5, pal.sole);
-  fb.thick(fx - 1.8, gy - 3.2, fx, gy - 1.3, 1.1, 1.1, pal.strap);
-  fb.thick(fx + 1.8, gy - 3.2, fx, gy - 1.3, 1.1, 1.1, pal.strap);
+  fb.ellO(fx, gy - 2.9, 3.0, 2.2, pal.tabi, ink);
+  fb.ell(fx + 0.3, gy - 2.3, 2.2, 1.05, pal.tabi0);
+  fb.ell(fx - 0.7, gy - 3.55, 1.1, 0.6, pal.collar2 || '#ffffff', 205);
+  fb.rect(fx - 2.3, gy - 1.0, fx - 0.7, gy + 0.3, pal.sole);
+  fb.rect(fx + 0.7, gy - 1.0, fx + 2.3, gy + 0.3, pal.sole);
+  fb.thick(fx - 3.2, gy - 1.1, fx + 3.2, gy - 1.1, 1.65, 1.65, pal.sole);
+  fb.thick(fx - 2.6, gy - 1.5, fx + 2.6, gy - 1.5, 0.8, 0.6, pal.sole, 230);
+  fb.thick(fx - 1.9, gy - 3.9, fx - 0.1, gy - 2.0, 1.15, 1.15, pal.strap);
+  fb.thick(fx + 1.9, gy - 3.9, fx + 0.1, gy - 2.0, 1.15, 1.15, pal.strap);
+  fb.line(fx, gy - 3.5, fx, gy - 2.2, pal.goldHi || pal.gold, 190);
 }
 
 function huHeadFront(fb, p, headX, headY, chestX, chestY, pal, cfg) {
   const ink = INK;
   // neck
   fb.polyO([chestX - 1.6, chestY - 2.6, chestX + 1.6, chestY - 2.6, chestX + 1.9, chestY + 1.4, chestX - 1.9, chestY + 1.4], pal.skin0, ink);
-  // back hair volume behind face
-  fb.ellO(headX, headY - 0.6, 7.0, 6.4, pal.hair1, ink);
-  fb.ell(headX - 4.2, headY + 2.4, 2.8, 4.6, pal.hair1);
-  fb.ell(headX + 4.2, headY + 2.4, 2.8, 4.6, pal.hair1);
-  fb.line(headX - 6.8, headY + 1.6, headX - 6.6, headY + 6.4, ink); fb.line(headX + 6.8, headY + 1.6, headX + 6.6, headY + 6.4, ink);
-  fb.line(headX - 6.8, headY + 7.0, headX - 5.2, headY + 5.0, ink); fb.line(headX + 6.8, headY + 7.0, headX + 5.2, headY + 5.0, ink);
+  fb.poly([chestX - 1.2, chestY - 2.4, chestX + 0.6, chestY - 2.4, chestX + 0.4, chestY + 1.2, chestX - 1.3, chestY + 1.2], pal.skin1, 220);
+  fb.pushScale(headX, headY + 0.5, 0.93);
+  const Hx = headX, Hy = headY + 0.5;
+  // back hair volume behind face (layered)
+  fb.ellO(Hx, Hy - 0.6, 7.1, 6.5, pal.hair1, ink);
+  fb.ell(Hx - 3.6, Hy + 2.2, 3.2, 4.8, pal.hair1);
+  fb.ell(Hx + 3.6, Hy + 2.2, 3.2, 4.8, pal.hair1);
+  // outer hair side panels: cool shade left, lit right
+  fb.poly([Hx - 7.1, Hy - 0.4, Hx - 7.0, Hy + 4.0, Hx - 6.2, Hy + 7.4, Hx - 4.8, Hy + 5.0, Hx - 5.4, Hy + 1.6], pal.hair0);
+  fb.poly([Hx + 7.1, Hy - 0.4, Hx + 7.0, Hy + 4.0, Hx + 6.2, Hy + 7.4, Hx + 4.8, Hy + 5.0, Hx + 5.4, Hy + 1.6], pal.hair2, 230);
+  // warm rim strand right / cool strand left
+  fb.thick(Hx + 6.5, Hy + 1.4, Hx + 6.0, Hy + 5.6, 0.9, 0.7, pal.hairWarm || pal.hairHi, 200);
+  fb.thick(Hx - 6.4, Hy + 1.6, Hx - 5.9, Hy + 5.6, 0.9, 0.7, pal.hair0, 220);
+  fb.line(Hx - 6.9, Hy + 1.2, Hx - 6.7, Hy + 6.4, ink); fb.line(Hx - 6.7, Hy + 6.4, Hx - 5.2, Hy + 5.2, ink);
+  fb.line(Hx + 6.9, Hy + 1.2, Hx + 6.7, Hy + 6.4, ink); fb.line(Hx + 6.7, Hy + 6.4, Hx + 5.2, Hy + 5.2, ink);
   // face
-  const fx = headX, fy = headY + 0.5;
-  fb.ellO(fx, fy, 5.3, 5.0, pal.skin1, ink);
-  fb.ell(fx, fy + 3.0, 4.2, 1.7, pal.skin0);
-  fb.ell(fx, fy + 3.5, 3.7, 1.2, pal.skin1);
-  fb.ell(fx, fy - 1.2, 3.8, 2.2, pal.skin2);
+  const fx = Hx, fy = Hy + 0.75;
+  fb.ellO(fx, fy, 5.5, 4.95, pal.skin1, ink);
+  // jaw/cheek shading + forehead light
+  fb.ell(fx, fy + 2.9, 4.2, 1.8, pal.skin0);
+  fb.ell(fx, fy + 3.4, 3.6, 1.2, pal.skin1);
+  fb.ell(fx, fy - 1.5, 3.8, 2.0, pal.skin2);
+  fb.ell(fx - 2.9, fy + 1.6, 1.6, 1.6, pal.skin1, 220);
+  // cheek shadow under bangs
+  fb.poly([fx - 4.4, fy - 3.2, fx + 4.4, fy - 3.2, fx + 3.8, fy - 2.0, fx - 3.8, fy - 2.0], pal.skin0, 110);
   // blush
-  if (p.face !== 2 && !cfg.thief) { fb.ell(fx - 3.3, fy + 2.2, 1.3, 0.8, C("#ff8f9a"), 100); fb.ell(fx + 3.3, fy + 2.2, 1.3, 0.8, C("#ff8f9a"), 100); }
-  // eyes
-  const ey = fy + 0.1;
-  for (const s of [-1, 1]) {
-    const ex = fx + s * 2.5;
-    if (cfg.thief && !cfg.showFace) {
-      fb.thick(ex - s * 1.3, ey - 0.3, ex + s * 1.5, ey - 0.8, 1.7, 1.9, pal.eyeGlow);
-      fb.thick(ex - s * 0.5, ey - 0.4, ex + s * 1.1, ey - 0.7, 0.8, 0.8, pal.eyeCore);
-    } else if (p.blink > 0.5 || p.face === 2) {
-      if (p.face === 2) { fb.line(ex - 1.5 * s, ey - 1.1, ex + 0.2 * s, ey, ink); fb.line(ex + 0.2 * s, ey, ex - 1.5 * s, ey + 1.1, ink); }
-      else { fb.thick(ex - 1.8, ey, ex + 1.8, ey, 1.2, 1.2, pal.lash); }
-    } else {
-      fb.rect(ex - 1.6, ey - 1.6, ex + 1.6, ey + 2.0, pal.eyeWhite);
-      fb.rect(ex - 1.25, ey - 1.8, ex + 1.25, ey + 2.1, pal.iris);
-      fb.rect(ex - 0.7, ey - 0.4, ex + 0.7, ey + 1.3, pal.pupil);
-      fb.rect(ex - 0.7, ey + 0.8, ex + 0.6, ey + 1.8, pal.irisHi);
-      fb.rect(ex - 0.9, ey - 1.5, ex + 0.1, ey - 0.5, P.white);
-      // lash
-      fb.thick(ex - 2.3, ey - 1.8, ex + 2.3, ey - 1.9, 1.5, 1.3, pal.lash);
-      fb.line(ex + s * 2.2, ey - 1.8, ex + s * 3.0, ey - 2.4, pal.lash);
-    }
-    // brow
-    const bAng = p.face === 1 ? 1.0 : p.face === 2 ? -0.5 : 0.2;
-    fb.thick(ex - s * 2.2, ey - 3.3 - bAng * 0.3, ex + s * 2.0, ey - 3.2 + bAng, 1.0, 0.9, pal.brow);
+  if (p.face !== 2 && !cfg.thief) {
+    fb.ell(fx - 3.3, fy + 2.1, 1.35, 0.8, C('#ff8f9a'), 85);
+    fb.ell(fx + 3.3, fy + 2.1, 1.35, 0.8, C('#ff8f9a'), 85);
   }
-  // mouth
-  if (p.face === 1 || p.face === 3) { fb.ell(fx, fy + 3.5, 1.4, 1.2, pal.mouthIn); fb.ell(fx, fy + 3.9, 0.9, 0.7, pal.tongue); }
-  else if (p.face === 2) fb.ell(fx, fy + 3.6, 1.0, 1.2, pal.mouthIn);
-  else fb.thick(fx - 1.1, fy + 3.4, fx + 1.1, fy + 3.4, 1.0, 1.0, pal.mouth);
-  // bangs (front): centre-parted strands
+  // eyes
+  const ey = fy - 0.1;
+  for (const s of [-1, 1]) {
+    const ex = fx + s * 2.55;
+    if (cfg.thief && !cfg.showFace) {
+      // burning slit eyes under a jagged mask visor
+      fb.disk(ex + s * 0.4, ey - 0.5, 2.8, C(pal.eyeGlow), 70);
+      fb.polyO([ex - s * 2.0, ey + 0.6, ex + s * 0.4, ey - 1.5, ex + s * 2.5, ey - 1.1, ex + s * 1.7, ey + 0.6, ex - s * 0.3, ey + 1.5], pal.eyeGlow, ink);
+      fb.poly([ex - s * 0.5, ey + 0.2, ex + s * 0.6, ey - 0.8, ex + s * 1.7, ey - 0.6, ex + s * 0.8, ey + 0.4], pal.eyeCore);
+      fb.thick(ex - s * 2.2, ey - 0.9, ex + s * 2.6, ey - 1.8, 1.4, 1.2, pal.lash);
+    } else if (p.blink > 0.5 || p.face === 2) {
+      if (p.face === 2) { fb.line(ex - 1.6 * s, ey - 1.2, ex + 0.2 * s, ey, ink); fb.line(ex + 0.2 * s, ey, ex - 1.6 * s, ey + 1.1, ink); }
+      else { fb.thick(ex - 2.0, ey + 0.1, ex + 2.0, ey + 0.15, 1.35, 1.3, pal.lash); fb.line(ex + s * 2.0, ey + 0.1, ex + s * 2.8, ey - 0.5, pal.lash); }
+    } else {
+      // rounded anime eye: clean white almond, deep outer ring, bright lower iris, twin highlights
+      fb.ellO(ex, ey + 0.15, 2.45, 2.55, pal.eyeWhite, ink);
+      // upper lid shadow strip
+      fb.ell(ex, ey - 1.35, 1.85, 0.65, pal.skin0, 150);
+      // iris: 4 tones, sclera stays clearly visible on both sides
+      fb.ell(ex, ey + 0.2, 1.42, 2.05, pal.iris0 || pal.pupil);
+      fb.ell(ex + 0.06, ey + 0.25, 1.14, 1.74, pal.iris);
+      fb.ell(ex + 0.1, ey + 1.0, 0.9, 0.85, pal.irisHi);
+      fb.ell(ex + 0.04, ey - 0.12, 0.52, 1.0, pal.pupil);
+      fb.disk(ex - 0.62, ey - 1.0, 0.72, P.white);
+      fb.disk(ex + 0.62, ey + 1.08, 0.4, P.white, 230);
+      // crisp upper lash with outer wing (kept thin so the white stays visible)
+      fb.thick(ex - 2.2, ey - 2.05, ex + 2.2, ey - 2.2, 1.05, 0.95, pal.lash);
+      fb.line(ex + s * 2.15, ey - 2.1, ex + s * 3.1, ey - 2.75, pal.lash);
+      fb.line(ex - s * 1.4, ey - 3.1, ex + s * 1.4, ey - 3.25, pal.skin0, 195);
+      // lower lash hint
+      fb.line(ex - 0.5, ey + 2.75, ex + 1.2, ey + 2.55, pal.lash, 140);
+    }
+    // brow (expressive angle)
+    const bAng = p.face === 1 ? 1.1 : p.face === 2 ? -0.6 : 0.25;
+    fb.thick(ex - s * 2.2, ey - 3.35 - bAng * 0.3, ex + s * 2.0, ey - 3.2 + bAng, 1.15, 0.95, cfg.thief && !cfg.showFace ? pal.lash : pal.brow);
+  }
+  // nose dot + mouth
+  fb.thick(fx - 0.2, fy + 1.7, fx + 0.3, fy + 2.0, 0.75, 0.7, pal.skin0, 210);
+  if (p.face === 1 || p.face === 3) {
+    fb.polyO([fx - 1.5, fy + 3.1, fx + 1.5, fy + 3.1, fx + 1.1, fy + 4.6, fx, fy + 5.0, fx - 1.1, fy + 4.6], pal.mouthIn, ink);
+    fb.poly([fx - 0.8, fy + 3.9, fx + 0.8, fy + 3.9, fx + 0.5, fy + 4.5, fx - 0.5, fy + 4.5], pal.tongue);
+    fb.line(fx - 1.0, fy + 3.2, fx + 1.0, fy + 3.2, P.white, 235);
+  } else if (p.face === 2) {
+    fb.ellO(fx, fy + 3.5, 1.0, 1.15, pal.mouthIn, ink);
+  } else {
+    fb.thick(fx - 1.2, fy + 3.5, fx, fy + 3.8, 1.0, 0.9, pal.mouth);
+    fb.thick(fx, fy + 3.8, fx + 1.2, fy + 3.5, 1.0, 0.9, pal.mouth);
+    fb.line(fx - 0.7, fy + 4.1, fx + 0.7, fy + 4.1, pal.skin0, 200);
+  }
+  // bangs (front): parted, pointed strands ending above the brows
   const bang = [
-    headX - 5.8, headY + 0.2, headX - 6.0, headY - 3.6, headX - 3.6, headY - 6.4, headX + 3.6, headY - 6.4,
-    headX + 6.0, headY - 3.6, headX + 5.8, headY + 0.2, headX + 4.6, headY - 1.6, headX + 3.0, headY - 0.2,
-    headX + 2.2, headY - 2.6, headX + 0.6, headY - 0.8, headX - 0.2, headY - 3.0, headX - 1.8, headY - 0.6,
-    headX - 3.0, headY - 2.4, headX - 4.4, headY - 0.6,
+    Hx - 6.0, Hy - 0.4, Hx - 6.2, Hy - 4.0, Hx - 3.6, Hy - 6.9, Hx + 3.6, Hy - 6.9,
+    Hx + 6.2, Hy - 4.0, Hx + 6.0, Hy - 0.4, Hx + 4.9, Hy - 2.6, Hx + 3.4, Hy - 2.25,
+    Hx + 2.6, Hy - 3.6, Hx + 1.2, Hy - 2.5, Hx + 0.0, Hy - 4.1, Hx - 1.6, Hy - 2.4,
+    Hx - 3.0, Hy - 3.5, Hx - 4.5, Hy - 2.5,
   ];
   fb.polyO(bang, pal.hair2, ink);
-  fb.poly([headX - 0.2, headY - 3.0, headX + 0.6, headY - 0.8, headX + 1.0, headY - 2.8], pal.hair0);
-  fb.poly([headX + 2.2, headY - 2.6, headX + 3.0, headY - 0.2, headX + 3.6, headY - 2.0], pal.hair0);
-  fb.poly([headX - 3.0, headY - 2.4, headX - 1.8, headY - 0.6, headX - 2.2, headY - 2.8], pal.hair0);
-  // crown highlight arc
-  fb.thick(headX - 2.8, headY - 5.2, headX + 2.8, headY - 5.2, 1.8, 1.8, pal.hairHi);
-  fb.thick(headX - 4.6, headY - 3.6, headX - 3.4, headY - 4.9, 1.2, 1.2, pal.hairHi);
-  fb.thick(headX + 3.4, headY - 4.9, headX + 4.6, headY - 3.6, 1.2, 1.2, pal.hairHi);
-  // side locks
+  // shadow strands
+  fb.poly([Hx + 0.0, Hy - 4.1, Hx + 1.2, Hy - 2.5, Hx + 1.7, Hy - 3.7, Hx + 0.8, Hy - 5.2], pal.hair1);
+  fb.poly([Hx + 2.6, Hy - 3.6, Hx + 3.4, Hy - 2.25, Hx + 4.1, Hy - 3.1, Hx + 3.3, Hy - 4.7], pal.hair1);
+  fb.poly([Hx - 3.0, Hy - 3.5, Hx - 1.6, Hy - 2.4, Hx - 2.2, Hy - 3.7, Hx - 3.2, Hy - 4.9], pal.hair1);
+  fb.poly([Hx - 5.7, Hy - 2.2, Hx - 4.5, Hy - 4.3, Hx - 4.3, Hy - 2.6, Hx - 4.9, Hy - 0.8], pal.hair0, 235);
+  // warm sheen on the right-most fringe, cool on the left
+  fb.thick(Hx + 5.0, Hy - 3.4, Hx + 4.9, Hy - 1.2, 0.9, 0.8, pal.hairWarm || pal.hairHi, 220);
+  fb.line(Hx - 4.7, Hy - 3.7, Hx - 5.3, Hy - 1.6, pal.hair0, 220);
+  // crown highlight band (zig-zag anime shine, thin)
+  fb.thick(Hx - 2.8, Hy - 5.5, Hx - 0.6, Hy - 6.0, 1.3, 1.3, pal.hairHi);
+  fb.thick(Hx - 0.2, Hy - 6.0, Hx + 1.8, Hy - 5.4, 1.25, 1.2, pal.hairHi);
+  fb.thick(Hx + 2.2, Hy - 5.2, Hx + 3.2, Hy - 4.5, 1.1, 1.0, pal.hairHi);
+  fb.thick(Hx - 4.6, Hy - 4.0, Hx - 3.5, Hy - 5.2, 1.0, 1.0, pal.hairHi, 215);
+  fb.thick(Hx - 1.4, Hy - 4.9, Hx + 1.2, Hy - 4.8, 0.75, 0.75, pal.hair1, 230);
+  // side locks (long, in front of shoulders)
   for (const s of [-1, 1]) {
-    const lk = new Float32Array(18), lw = [1.6, 2.0, 1.9, 1.6, 1.1, 0.5];
-    const lx0 = headX + s * 5.2, ly0 = headY - 0.2;
-    const tipx = lx0 + s * 1.4 + p.lockX, tipy = ly0 + p.lockY + 1.2;
-    huPts(lx0, ly0, lx0 + s * 2.6 + p.lockX * 0.4, ly0 + p.lockY * 0.5, tipx, tipy, lw, lk, 0);
-    huRibbon(fb, lk, lw, pal.hair2, ink, pal.hair0, s, pal.hairHi, s);
+    const lk = new Float32Array(18), lw = [1.5, 2.0, 1.9, 1.6, 1.1, 0.5];
+    const lx0 = Hx + s * 5.6, ly0 = Hy + 0.2;
+    const tipx = lx0 + s * 1.2 + p.lockX, tipy = ly0 + p.lockY + 1.2;
+    huPts(lx0, ly0, lx0 + s * 2.0 + p.lockX * 0.4, ly0 + p.lockY * 0.5, tipx, tipy, lw, lk, 0);
+    huRibbon(fb, lk, lw, pal.hair1, ink, pal.hair0, s, pal.hair2, s, 0, 0.7);
+    fb.thick(lx0 - s * 0.2, ly0 + 1.8, lx0 + s * 1.4 + p.lockX * 0.55, ly0 + p.lockY * 0.7, 0.8, 0.6, s > 0 ? (pal.hairWarm || pal.hairHi) : pal.hairHi, 215);
   }
   // tie + ornament on the right side
   if (!cfg.noTie) {
-    fb.ellO(headX + 5.0, headY - 3.8, 2.0, 1.9, pal.gold, ink);
-    fb.ell(headX + 4.6, headY - 4.3, 0.9, 0.8, pal.goldHi);
+    fb.ellO(Hx + 5.1, Hy - 3.6, 2.1, 1.9, pal.gold, ink);
+    fb.ell(Hx + 4.6, Hy - 4.1, 0.95, 0.8, pal.goldHi);
+    fb.ell(Hx + 5.7, Hy - 3.1, 0.5, 0.45, pal.goldHi, 200);
     if (cfg.orn === 'petal') {
-      fb.diskO(headX + 3.8, headY - 6.6, 1.7, P.petal1, ink);
-      fb.diskO(headX + 5.6, headY - 6.4, 1.5, P.petal2, ink);
-      fb.diskO(headX + 4.6, headY - 5.4, 1.0, pal.goldHi, ink);
+      const ox2 = Hx + 4.7, oy2 = Hy - 6.6;
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + i * Math.PI * 2 / 5 + 0.3;
+        fb.diskO(ox2 + Math.cos(a) * 1.4, oy2 + Math.sin(a) * 1.4, 0.95, i % 2 ? P.petal1 : '#ffd0dc', ink);
+      }
+      fb.diskO(ox2, oy2, 0.9, pal.goldHi, ink);
+      fb.disk(ox2 - 0.3, oy2 - 0.3, 0.35, P.white);
     } else if (cfg.orn === 'fox') {
-      fb.polyO([headX + 3.2, headY - 5.8, headX + 4.4, headY - 8.6, headX + 5.8, headY - 6.0, headX + 4.6, headY - 5.0], pal.orn, ink);
-      fb.poly([headX + 4.0, headY - 6.2, headX + 4.4, headY - 7.6, headX + 5.0, headY - 6.2], pal.ornHi);
+      fb.polyO([Hx + 3.2, Hy - 5.8, Hx + 4.4, Hy - 8.9, Hx + 5.9, Hy - 6.0, Hx + 4.6, Hy - 5.0], pal.orn, ink);
+      fb.poly([Hx + 4.0, Hy - 6.2, Hx + 4.4, Hy - 7.8, Hx + 5.0, Hy - 6.2], pal.ornHi);
+      fb.disk(Hx + 4.0, Hy - 6.9, 0.42, P.white); fb.disk(Hx + 5.0, Hy - 6.9, 0.42, P.white);
+    } else {
+      fb.polyO([Hx + 3.2, Hy - 6.0, Hx + 4.4, Hy - 9.0, Hx + 5.2, Hy - 7.2, Hx + 6.4, Hy - 8.2, Hx + 5.7, Hy - 5.8], pal.orn, ink);
+      fb.line(Hx + 4.4, Hy - 8.4, Hx + 4.8, Hy - 6.4, pal.ornHi);
     }
   }
+  fb.popScale();
 }
 
 // ===========================================================================
@@ -1430,17 +1752,17 @@ function huHeadFront(fb, p, headX, headY, chestX, chestY, pal, cfg) {
 function huBack(fb, p, cfg) {
   const pal = cfg.pal, ink = INK;
   const cx = p.x + p.hipX * 0.4, lift = p.lift;
-  const hipY = -22 + p.crouch + lift, hipX = cx;
-  const chestX = cx + p.lean * 0.55, chestY = hipY - 17 + p.chestUp;
-  const headX = chestX + p.headX * 0.7, headY = chestY - 6.3 + p.headY;
-  const shRX = chestX + 6.0, shRY = chestY + 4.2, shLX = chestX - 6.0, shLY = chestY + 4.2;
-  const frX = cx + 4.4 + p.flx * 0.52, frG = lift + p.fly;
-  const flX = cx - 4.4 + p.blx * 0.52, flG = lift + p.bly;
+  const hipY = -24 + p.crouch + lift, hipX = cx;
+  const chestX = cx + p.lean * 0.55, chestY = hipY - 17.3 + p.chestUp;
+  const headX = chestX + p.headX * 0.7, headY = chestY - 6.5 + p.headY;
+  const shRX = chestX + 6.3, shRY = chestY + 4.0, shLX = chestX - 6.3, shLY = chestY + 4.0;
+  const frX = cx + 4.6 + p.flx * 0.52, frG = lift + p.fly;
+  const flX = cx - 4.6 + p.blx * 0.52, flG = lift + p.bly;
 
-  fb.ell(cx, 1.2, 15 * cfg.shadowW, 4.0, C('#04060d'), 120);
-  fb.ell(cx, 1.2, 9.5 * cfg.shadowW, 2.4, C('#04060d'), 90);
+  fb.ell(cx, 1.2, 16 * cfg.shadowW, 4.2, C('#04060d'), 125);
+  fb.ell(cx, 1.2, 10 * cfg.shadowW, 2.5, C('#04060d'), 95);
   if (cfg.elite) {
-    const hlx = chestX, hly = chestY - 8.5;
+    const hlx = chestX, hly = chestY - 8.8;
     fb.ell(hlx, hly, 15, 15, C(pal.gold), 36);
     fb.arc(hlx, hly, 14.5, -2.7, -0.5, 2.2, pal.goldHi, 225);
     fb.arc(hlx, hly, 14.5, 0.55, 2.5, 1.8, pal.gold, 190);
@@ -1448,52 +1770,73 @@ function huBack(fb, p, cfg) {
   }
 
   // legs (seen from behind)
-  huLegFront(fb, hipX - 3.0, hipY + 0.5, flX, flG, pal, false);
-  huLegFront(fb, hipX + 3.0, hipY + 0.5, frX, frG, pal, true);
+  huLegFront(fb, hipX - 3.1, hipY + 0.5, flX, flG, pal, false);
+  huLegFront(fb, hipX + 3.1, hipY + 0.5, frX, frG, pal, true);
 
-  // arms behind torso from this angle: draw sleeves first, then torso overlaps at shoulder
+  // arms behind torso from this angle: sleeves first, torso overlaps at shoulder
   const ahx = shRX + p.ahx, ahy = shRY + p.ahy;
   const bhx = shLX + p.bhx, bhy = shLY + p.bhy;
 
-  // torso back: haori back panel + crest
+  // rear haori skirt tails
+  for (const s of [-1, 1]) {
+    const bx0 = hipX + s * 5.2, by0 = hipY - 0.4;
+    const sway = Math.sin((p._fi || 0) * 1.6 + s) * 0.8 + (s > 0 ? p.ribX * 0.2 : 0);
+    const tail = [bx0 - s * 1.8, by0, bx0 + s * 2.6, by0, bx0 + s * 3.4 + sway, by0 + 8.0, bx0 + s * 1.2 + sway * 1.4, by0 + 10.4, bx0 - s * 0.6 + sway, by0 + 7.4];
+    fb.polyO(tail, s > 0 ? pal.haori1 : pal.haori0, ink);
+    fb.poly([bx0 + s * 1.0 + sway, by0 + 8.6, bx0 + s * 2.2 + sway * 1.2, by0 + 8.0, bx0 + s * 0.8 + sway * 1.4, by0 + 10.0, bx0 - s * 0.2 + sway, by0 + 8.0], pal.collar1);
+    fb.thick(bx0 - s * 0.4 + sway * 0.7, by0 + 7.4, bx0 + s * 2.6 + sway * 0.8, by0 + 6.6, 1.2, 1.2, pal.gold);
+  }
+
+  // torso back: haori back panel + big crest
   const torso = [
-    hipX - 4.8, hipY - 1.2, chestX - 6.6, chestY + 5.4, chestX - 5.0, chestY - 0.4, chestX - 2.0, chestY - 1.8,
-    chestX + 2.0, chestY - 1.8, chestX + 5.0, chestY - 0.4, chestX + 6.6, chestY + 5.4, hipX + 4.8, hipY - 1.2,
+    hipX - 4.8, hipY - 0.8, chestX - 6.6, chestY + 5.2, chestX - 5.0, chestY - 0.5, chestX - 2.0, chestY - 1.9,
+    chestX + 2.0, chestY - 1.9, chestX + 5.0, chestY - 0.5, chestX + 6.6, chestY + 5.2, hipX + 4.8, hipY - 0.8,
   ];
   fb.polyO(torso, pal.haori1, ink);
-  // shading
-  fb.poly([chestX - 6.2, chestY + 4.8, chestX - 4.8, chestY - 0.2, chestX - 2.2, chestY + 2.4, hipX - 2.6, hipY - 1.2, hipX - 4.8, hipY - 1.2], pal.haori0);
-  fb.poly([chestX + 2.6, chestY + 2.2, chestX + 5.0, chestY - 0.2, chestX + 5.8, chestY + 2.2, chestX + 4.4, chestY + 6.4, chestX + 2.4, chestY + 7.6], pal.haori2);
+  // shading: cool left third, fold highlight on right, shoulder light
+  fb.poly([chestX - 6.2, chestY + 4.8, chestX - 4.8, chestY - 0.2, chestX - 2.4, chestY + 2.2, hipX - 2.8, hipY - 0.8, hipX - 4.8, hipY - 0.8], pal.haori0);
+  fb.poly([chestX + 2.8, chestY + 2.0, chestX + 5.0, chestY - 0.2, chestX + 5.9, chestY + 2.2, chestX + 4.5, chestY + 6.2, chestX + 2.6, chestY + 7.6], pal.haori2);
+  fb.poly([chestX + 3.6, chestY + 2.6, chestX + 4.9, chestY + 0.6, chestX + 5.3, chestY + 2.8, chestX + 4.2, chestY + 6.4], pal.haoriHi);
+  fb.line(chestX - 3.2, chestY + 1.8, hipX - 3.4, hipY - 2.2, pal.haori0, 210);
+  fb.line(chestX + 3.2, chestY + 1.8, hipX + 3.4, hipY - 2.2, pal.haori0, 210);
   // white nape collar
   fb.polyO([chestX - 3.4, chestY - 1.9, chestX + 3.4, chestY - 1.9, chestX + 2.6, chestY + 1.0, chestX - 2.6, chestY + 1.0], pal.collar1, ink);
   fb.thick(chestX - 2.8, chestY - 0.8, chestX + 2.8, chestY - 0.8, 1.2, 1.2, pal.collar0);
-  // crest emblem on back (gold circle + moon / mirror)
+  fb.line(chestX - 3.3, chestY - 1.6, chestX - 2.7, chestY + 0.6, pal.collar2, 230);
+  // crest emblem on back (gold crescent moon over mirror roundel)
   if (!cfg.noCrest) {
-    const ey = chestY + 6.4;
-    fb.diskO(chestX + 0.2, ey, 3.4, pal.haori0, ink);
-    fb.diskO(chestX + 0.2, ey, 2.6, pal.gold, undefined);
-    fb.disk(chestX + 0.6, ey - 0.3, 1.5, pal.haori1);
-    fb.disk(chestX + 1.3, ey - 0.8, 1.2, pal.gold);
-    fb.diskO(chestX + 0.2, ey, 0.9, pal.goldHi, undefined);
+    const ey = chestY + 5.8;
+    fb.diskO(chestX + 0.2, ey, 4.0, pal.haori0, ink);
+    fb.diskO(chestX + 0.2, ey, 3.2, pal.gold, undefined);
+    fb.disk(chestX + 0.6, ey - 0.3, 1.9, pal.haori1);
+    fb.disk(chestX + 1.6, ey - 0.9, 1.5, pal.gold);
+    fb.disk(chestX + 1.9, ey - 1.2, 0.7, pal.goldHi);
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+      fb.disk(chestX + 0.2 + Math.cos(a) * 4.6, ey + Math.sin(a) * 4.6, 0.7, pal.goldHi, 220);
+    }
+    fb.diskO(chestX + 0.2, ey, 1.0, pal.goldHi, undefined);
   }
   // gold trim along bottom hem
-  fb.thick(hipX - 4.6, hipY - 1.6, hipX + 4.6, hipY - 1.6, 1.5, 1.5, pal.gold);
+  fb.thick(hipX - 4.6, hipY - 1.3, hipX + 4.6, hipY - 1.3, 1.5, 1.5, pal.gold);
+  fb.line(hipX - 4.2, hipY - 2.0, hipX + 4.2, hipY - 2.0, pal.goldHi, 180);
   // obi
-  fb.polyO([hipX - 5.0, hipY - 4.6, hipX + 5.0, hipY - 4.6, hipX + 5.0, hipY - 1.0, hipX - 5.0, hipY - 1.0], pal.obi, ink);
-  fb.rect(hipX - 4.4, hipY - 4.3, hipX + 4.4, hipY - 3.3, pal.obiHi);
-  fb.rect(hipX - 4.4, hipY - 1.9, hipX + 4.4, hipY - 1.4, pal.obi0);
+  fb.polyO([hipX - 5.0, hipY - 4.6, hipX + 5.0, hipY - 4.6, hipX + 5.0, hipY - 0.8, hipX - 5.0, hipY - 0.8], pal.obi, ink);
+  fb.rect(hipX - 4.3, hipY - 4.25, hipX + 4.3, hipY - 3.2, pal.obiHi);
+  fb.rect(hipX - 4.4, hipY - 2.0, hipX + 4.4, hipY - 1.4, pal.obi0);
   // big back bow
-  fb.polyO([hipX - 0.8, hipY - 2.8, hipX - 5.2, hipY - 5.6, hipX - 5.8, hipY - 2.2, hipX - 3.4, hipY - 1.2], pal.obiHi, ink);
-  fb.polyO([hipX + 0.8, hipY - 2.8, hipX + 5.2, hipY - 5.6, hipX + 5.8, hipY - 2.2, hipX + 3.4, hipY - 1.2], pal.obiHi, ink);
-  fb.poly([hipX - 3.4, hipY - 4.8, hipX - 2.2, hipY - 3.0, hipX - 3.8, hipY - 2.2], pal.obi);
-  fb.poly([hipX + 3.4, hipY - 4.8, hipX + 2.2, hipY - 3.0, hipX + 3.8, hipY - 2.2], pal.obi);
-  fb.diskO(hipX, hipY - 2.7, 1.7, pal.gold, ink);
+  fb.polyO([hipX - 0.8, hipY - 2.8, hipX - 5.4, hipY - 5.8, hipX - 6.0, hipY - 2.0, hipX - 3.4, hipY - 1.0], pal.obiHi, ink);
+  fb.polyO([hipX + 0.8, hipY - 2.8, hipX + 5.4, hipY - 5.8, hipX + 6.0, hipY - 2.0, hipX + 3.4, hipY - 1.0], pal.obiHi, ink);
+  fb.poly([hipX - 3.6, hipY - 5.0, hipX - 2.3, hipY - 3.0, hipX - 4.0, hipY - 2.1], pal.obi);
+  fb.poly([hipX + 3.6, hipY - 5.0, hipX + 2.3, hipY - 3.0, hipX + 4.0, hipY - 2.1], pal.obi);
+  fb.diskO(hipX, hipY - 2.7, 1.75, pal.gold, ink);
+  fb.disk(hipX - 0.55, hipY - 3.25, 0.6, pal.goldHi);
   // ribbon tails
-  const rp = new Float32Array(15), rw = [1.2, 1.5, 1.2, 0.9, 0.5];
-  huPts(hipX - 1.0, hipY - 2.2, hipX - 2.0 + p.ribX * 0.4, hipY + 2.8, hipX - 3.0 + p.ribX * 0.8, hipY + 7.0 + p.ribY, rw, rp, 0);
-  huRibbon(fb, rp, rw, pal.ribbon, ink, pal.ribbon0, -1, null, 1);
+  const rp = new Float32Array(15), rw = [1.2, 1.55, 1.25, 0.9, 0.5];
+  huPts(hipX - 1.0, hipY - 2.2, hipX - 2.0 + p.ribX * 0.4, hipY + 2.8, hipX - 3.0 + p.ribX * 0.8, hipY + 7.2 + p.ribY, rw, rp, 0);
+  huRibbon(fb, rp, rw, pal.ribbon, ink, pal.ribbon0, -1, pal.ribbonHi || pal.goldHi, 1, 0.1, 0.6);
   const rp2 = new Float32Array(15);
-  huPts(hipX + 1.0, hipY - 2.2, hipX + 2.2 + p.ribX * 0.5, hipY + 2.6, hipX + 3.6 + p.ribX * 0.9, hipY + 6.4 + p.ribY, rw, rp2, 0);
+  huPts(hipX + 1.0, hipY - 2.2, hipX + 2.2 + p.ribX * 0.5, hipY + 2.6, hipX + 3.6 + p.ribX * 0.9, hipY + 6.6 + p.ribY, rw, rp2, 0);
   huRibbon(fb, rp2, rw, pal.ribbon0, ink, null, 1, pal.ribbon, 1);
 
   // head from behind: big hair mass + ponytail
@@ -1504,8 +1847,8 @@ function huBack(fb, p, cfg) {
   huArm(fb, shRX, shRY, ahx, ahy, p, pal, false);
   let tip = [ahx, ahy];
   tip = huDrawWeapon(fb, ahx, ahy, p, pal, cfg.thief);
-  huHand(fb, ahx, ahy, pal, 2.5);
-  huHand(fb, bhx, bhy, pal, 2.3);
+  huHand(fb, ahx, ahy, pal, 2.55);
+  huHand(fb, bhx, bhy, pal, 2.35);
   if (p.castFx > 0.05) { fb.glint(bhx, bhy - 1, 3 + 3 * p.castFx, P.white, pal.mote); fb.disk(bhx, bhy, 2.8 * p.castFx, pal.mote, 150); }
   if (p.smear) huSmear(fb, p, pal, chestX + (p.smrX || 0), chestY + 7 + (p.smrY || 0));
   huFx(fb, p, pal, tip, ahx, ahy, chestX, chestY, cx, lift, cfg);
@@ -1515,45 +1858,62 @@ function huHeadBack(fb, p, headX, headY, chestX, chestY, pal, cfg) {
   const ink = INK;
   // neck
   fb.polyO([chestX - 1.6, chestY - 2.4, chestX + 1.6, chestY - 2.4, chestX + 1.9, chestY + 1.2, chestX - 1.9, chestY + 1.2], pal.skin0, ink);
-  // hair mass
-  fb.ellO(headX, headY - 1.0, 6.8, 6.2, pal.hair1, ink);
-  fb.ell(headX - 2.4, headY + 1.6, 4.2, 4.6, pal.hair0);
-  // face hint on the side when turned? none for pure back
+  fb.thick(chestX - 1.0, chestY - 1.8, chestX - 0.8, chestY + 0.8, 0.9, 0.8, pal.skin1, 200);
+  fb.pushScale(headX, headY + 0.2, 0.93);
+  const Hx = headX, Hy = headY + 0.2;
+  // hair mass (layered)
+  fb.ellO(Hx, Hy - 0.9, 6.9, 6.3, pal.hair1, ink);
+  fb.ell(Hx - 2.4, Hy + 1.6, 4.3, 4.7, pal.hair0);
+  fb.ell(Hx + 2.6, Hy - 1.6, 4.2, 3.4, pal.hair2, 210);
+  // strand lines
+  fb.line(Hx - 4.6, Hy - 1.6, Hx - 3.4, Hy + 3.4, pal.hair0, 220);
+  fb.line(Hx + 4.8, Hy - 1.2, Hx + 4.0, Hy + 3.8, pal.hair0, 210);
   // ponytail: from high tie down the back, swinging with hairX/hairY
-  const tieX = headX + 0.2, tieY = headY - 4.6;
+  const tieX = Hx + 0.2, tieY = Hy - 4.4;
   const tipX = tieX + p.hairX * 1.05, tipY = tieY + 10 + p.hairY * 0.95;
-  const hp = new Float32Array(24), hw = [2.6, 3.5, 3.7, 3.3, 2.4, 0.7];
+  // dark under strand
+  const hp0 = new Float32Array(20), hw0 = [1.6, 2.5, 2.3, 1.7, 0.8];
+  huPts(tieX + 0.6, tieY + 0.8, tieX + (tipX - tieX) * 0.42 + 1.8, tieY + (tipY - tieY) * 0.42, tipX + 1.6, tipY + 1.2, hw0, hp0, 0);
+  huRibbon(fb, hp0, hw0, pal.hair1, ink, pal.hair0, -1, null, 1);
+  const hp = new Float32Array(24), hw = [2.6, 3.6, 3.8, 3.4, 2.4, 0.7];
   huPts(tieX, tieY, tieX + (tipX - tieX) * 0.4 + 1.2, tieY + (tipY - tieY) * 0.42, tipX, tipY, hw, hp, 0);
   huRibbon(fb, hp, hw, pal.hair2, ink, pal.hair0, -1, pal.hairHi, 1);
-  // strand detail
+  // warm-lit mid strand
   const hp2 = new Float32Array(16), hw2 = [1.4, 1.9, 1.5, 0.5];
   huPts(tieX - 1.2, tieY + 0.6, tieX + (tipX - tieX) * 0.45 - 2.0, tieY + (tipY - tieY) * 0.48, tipX - 3.2, tipY + 1.2, hw2, hp2, 0);
-  huRibbon(fb, hp2, hw2, pal.hair1, ink, pal.hair0, 1, pal.hairHi, 1);
-  // top shine arc
-  fb.arc(headX, headY - 0.6, 4.8, -2.55, -0.6, 1.5, pal.hairHi, 235);
-  fb.arc(headX, headY - 0.2, 5.6, -2.6, -1.0, 1.1, pal.hair1, 220);
+  huRibbon(fb, hp2, hw2, pal.hair1, ink, pal.hair0, 1, pal.hairWarm || pal.hairHi, 1);
+  fb.line(tieX + 1.0, tieY + 2.0, tipX + 0.6, tipY - 2.0, pal.hair0, 190);
+  // top shine arc (crescent highlight)
+  fb.arc(Hx, Hy - 0.6, 4.8, -2.55, -0.6, 1.55, pal.hairHi, 235);
+  fb.arc(Hx, Hy - 0.2, 5.6, -2.6, -1.0, 1.1, pal.hair2, 220);
+  fb.thick(Hx - 5.4, Hy - 2.0, Hx - 4.4, Hy - 3.8, 1.0, 1.0, pal.hairHi, 200);
   // nape wisps
-  fb.poly([headX - 4.6, headY + 3.4, headX - 3.2, headY + 7.0, headX - 1.8, headY + 4.6, headX, headY + 7.2, headX + 1.2, headY + 4.6], pal.hair1);
-  fb.line(headX - 4.6, headY + 3.6, headX - 3.2, headY + 7.0, ink); fb.line(headX - 3.2, headY + 7.0, headX - 1.8, headY + 4.8, ink);
-  fb.line(headX - 1.8, headY + 4.8, headX, headY + 7.2, ink); fb.line(headX, headY + 7.2, headX + 1.6, headY + 4.6, ink);
-  // tie
+  fb.poly([Hx - 4.6, Hy + 3.4, Hx - 3.2, Hy + 7.2, Hx - 1.8, Hy + 4.6, Hx, Hy + 7.4, Hx + 1.2, Hy + 4.6, Hx + 3.0, Hy + 7.0, Hx + 4.6, Hy + 3.4], pal.hair1);
+  fb.line(Hx - 4.6, Hy + 3.6, Hx - 3.2, Hy + 7.1, ink); fb.line(Hx - 3.2, Hy + 7.2, Hx - 1.8, Hy + 4.8, ink);
+  fb.line(Hx - 1.8, Hy + 4.8, Hx, Hy + 7.4, ink); fb.line(Hx, Hy + 7.4, Hx + 1.6, Hy + 4.6, ink);
+  // tie + ornament
   if (!cfg.noTie) {
     fb.ellO(tieX, tieY, 3.0, 1.9, pal.gold, ink);
     fb.ell(tieX - 0.6, tieY - 0.5, 1.6, 0.8, pal.goldHi);
     if (cfg.orn === 'petal') {
-      fb.diskO(tieX - 0.4, tieY - 2.6, 1.9, P.petal1, ink);
-      fb.diskO(tieX + 2.0, tieY - 2.4, 1.6, P.petal2, ink);
-      fb.diskO(tieX + 0.8, tieY - 1.6, 1.0, pal.goldHi, ink);
+      const ox2 = tieX + 0.6, oy2 = tieY - 2.8;
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+        fb.diskO(ox2 + Math.cos(a) * 1.4, oy2 + Math.sin(a) * 1.4, 0.95, i % 2 ? P.petal1 : '#ffd0dc', ink);
+      }
+      fb.diskO(ox2, oy2, 0.9, pal.goldHi, ink);
+      fb.disk(ox2 - 0.3, oy2 - 0.3, 0.35, P.white);
     } else if (cfg.orn === 'fox') {
       fb.polyO([tieX - 1.6, tieY - 2.0, tieX - 0.4, tieY - 5.2, tieX + 1.2, tieY - 2.2, tieX, tieY - 1.2], pal.orn, ink);
       fb.poly([tieX - 0.8, tieY - 2.4, tieX - 0.4, tieY - 4.2, tieX + 0.4, tieY - 2.4], pal.ornHi);
     }
   }
+  fb.popScale();
 }
 
 function huSideEntry(fb, p, view, cfg) {
   if (p.ghost && !p._gh) {
-    const q = Object.assign({}, p, { ghost: 0, _gh: 1, dissolve: 0, castFx: 0, glow: 0 });
+    const q = Object.assign({}, p, { ghost: 0, _gh: 1, dissolve: 0, castFx: 0, glow: 0, smear: 0 });
     fb.ga = 62; q.x -= 8; q.lift = (q.lift || 0) + 1.5; huSide(fb, q, view, cfg);
     fb.ga = 38; q.x -= 8; q.lift = (q.lift || 0) + 3; huSide(fb, q, view, cfg);
     fb.ga = 255;
@@ -1568,12 +1928,12 @@ function huDraw(fb, p, view, cfg, wpn) {
   if (view === 0 || view === 3 || view === 4) huSideEntry(fb, p, view, cfg);
   else if (view === 1) huFront(fb, p, cfg);
   else huBack(fb, p, cfg);
-  if (cfg.thief) {
-    // Mirror Thief: cool rim highlight + true 1px ink keyline around the whole
-    // silhouette so the dark violet figure separates on pale backdrops (both phases).
-    fb.rimLight(cfg.pal.rim || '#bfe2ff', 0.66);
-    fb.keyline(INK);
-  }
+  // unified v2 look: moon + lantern rim on the silhouette, one selective deep-plum keyline
+  fb.polish({
+    cool: cfg.rimCool || '#bfe0ff', warm: cfg.rimWarm || '#ffc27a', ink: cfg.keyInk || '#1a1128',
+    coolK: cfg.rimCoolK === undefined ? 0.5 : cfg.rimCoolK,
+    warmK: cfg.rimWarmK === undefined ? 0.32 : cfg.rimWarmK,
+  });
   const d = p.dissolve || 0;
   if (d > 0) {
     fb.erode(d, cfg.thief ? 31 : 7);
@@ -1587,37 +1947,37 @@ function huDraw(fb, p, view, cfg, wpn) {
 // HINA — shrine keeper (sakura / ink forms).  ~50 px tall, long silver ponytail.
 // ===========================================================================
 const HINA_PAL_S = {
-  hair0: '#8f98c4', hair1: '#cdd4ee', hair2: '#f3f4ff', hairHi: '#ffffff',
-  haori0: '#8a1b2c', haori1: '#c62f3b', haori2: '#e8484c', haoriHi: '#ff8a78',
-  sleeve: '#d23840', sleeveShade: '#a32230', sleeveBack: '#8a1c29', sleeveHi: '#f4605c',
-  collar0: '#b9c4d6', collar1: '#f6f1e6', collar2: '#ffffff',
-  hakama0: '#101a38', hakama1: '#1d2c5c', hakama2: '#2e4a8a', hakama3: '#4f74bc', hem: '#f6c453',
-  obi: '#e2a23a', obi0: '#96601f', obiHi: '#ffe08a',
+  hair0: '#6a78b4', hair1: '#b4bff0', hair2: '#eef0ff', hairHi: '#ffffff', hairWarm: '#ffe6d0',
+  haori0: '#620f1f', haori1: '#b32735', haori2: '#e2464a', haoriHi: '#ff9a80',
+  sleeve: '#c8303b', sleeveShade: '#8d1a28', sleeveBack: '#6a1220', sleeveHi: '#ff7466', sleevePale: '#ffb0a0',
+  collar0: '#a6b3ca', collar1: '#f5f0e6', collar2: '#ffffff',
+  hakama0: '#0d1736', hakama1: '#1b2e64', hakama2: '#2e4c98', hakama3: '#547cc8', hakamaDeep: '#070c1e', hem: '#f6c453',
+  obi: '#e2a23a', obi0: '#8a5518', obiHi: '#ffe08a',
   gold: '#f6c453', goldHi: '#ffe9a8',
-  ribbon: '#d63a3f', ribbon0: '#8e1f2b',
-  skin0: '#d9947f', skin1: '#f9cdb2', skin2: '#ffe6d2',
-  iris: '#3b2fa8', irisHi: '#7d6cff', pupil: '#18123a', lash: '#1a1830', brow: '#7e8fb0', eyeWhite: '#f6f6ff',
-  mouth: '#b0605a', mouthIn: '#5a1c2a', tongue: '#e8606a',
-  tabi: '#f6f1e6', tabi0: '#c4cede', sole: '#3a2a22', strap: '#d63a3f',
-  hilt: '#4c1220', hilt2: '#f6c453', guard: '#f6c453', guardHi: '#ffe9a8',
+  ribbon: '#d63a3f', ribbon0: '#7c1826', ribbonHi: '#ff8a78',
+  skin0: '#c9806c', skin1: '#f7c6aa', skin2: '#ffe6d2', skin3: '#fff3e8',
+  iris0: '#1a1658', iris: '#3b2fa8', irisHi: '#8d7cff', pupil: '#120e30', lash: '#1c1630', brow: '#6c7ba4', eyeWhite: '#f7f7ff',
+  mouth: '#a8524e', mouthIn: '#5a1c2a', tongue: '#e8606a',
+  tabi: '#ded6c8', tabi0: '#a7b3c6', sandal: '#5a3a26', sole: '#2e211c', strap: '#d63a3f',
+  hilt: '#4c1220', hiltShade: '#2c0a14', hilt2: '#f6c453', guard: '#f6c453', guardHi: '#ffe9a8',
   blade0: '#6992b0', blade1: '#b4d3e6', blade2: '#ffffff', bladeGlow: null,
   slashCore: '#ffffff', slashMid: '#f5b0c3', slashOut: '#ff8fa8',
   mote: '#ffd0dc', moteCore: '#ffffff', guardCol: '#f6c453', orn: '#f5b0c3', ornHi: '#ffe3ea',
 };
 const HINA_PAL_I = {
-  hair0: '#7f84c8', hair1: '#b8b6ea', hair2: '#eeecff', hairHi: '#ffffff',
-  haori0: '#211a62', haori1: '#3c2eb0', haori2: '#5a48e0', haoriHi: '#a493ff',
-  sleeve: '#4a3acc', sleeveShade: '#2c2290', sleeveBack: '#251d7c', sleeveHi: '#8f7dff',
-  collar0: '#8fa4c8', collar1: '#dde8f5', collar2: '#f2fbff',
-  hakama0: '#0c1230', hakama1: '#14205a', hakama2: '#1e3480', hakama3: '#3a62b8', hem: '#7fe0b8',
-  obi: '#35a888', obi0: '#1a5e52', obiHi: '#b6ffe2',
+  hair0: '#5c66ac', hair1: '#acb2f0', hair2: '#f0f0ff', hairHi: '#ffffff', hairWarm: '#e6dcff',
+  haori0: '#1e165c', haori1: '#3a2cb0', haori2: '#5c4ae6', haoriHi: '#a493ff',
+  sleeve: '#4a3acc', sleeveShade: '#2a2090', sleeveBack: '#211a78', sleeveHi: '#9180ff', sleevePale: '#c8bcff',
+  collar0: '#8a9dc4', collar1: '#e2ecf7', collar2: '#f6fcff',
+  hakama0: '#0a1234', hakama1: '#14225e', hakama2: '#20388c', hakama3: '#3e68c2', hakamaDeep: '#060a1e', hem: '#7fe0b8',
+  obi: '#35a888', obi0: '#165848', obiHi: '#b6ffe2',
   gold: '#4bbd8c', goldHi: '#d6ffe9',
-  ribbon: '#7fe0b8', ribbon0: '#1e7a66',
-  skin0: '#d9947f', skin1: '#f9cdb2', skin2: '#ffe6d2',
-  iris: '#2fa888', irisHi: '#b6ffe2', pupil: '#0e2a34', lash: '#131a3a', brow: '#8a90bc', eyeWhite: '#f2fbff',
-  mouth: '#b0605a', mouthIn: '#5a1c2a', tongue: '#e8606a',
-  tabi: '#e8eef6', tabi0: '#a9b8d4', sole: '#201c2c', strap: '#4bbd8c',
-  hilt: '#1c1750', hilt2: '#7fe0b8', guard: '#4bbd8c', guardHi: '#d6ffe9',
+  ribbon: '#7fe0b8', ribbon0: '#1c6e5e', ribbonHi: '#d6ffe9',
+  skin0: '#c9806c', skin1: '#f7c6aa', skin2: '#ffe6d2', skin3: '#fff3e8',
+  iris0: '#0c3a36', iris: '#1f8a74', irisHi: '#8ff2d4', pupil: '#0a1f24', lash: '#141a38', brow: '#7c88b6', eyeWhite: '#f2fbff',
+  mouth: '#a8524e', mouthIn: '#5a1c2a', tongue: '#e8606a',
+  tabi: '#d6deea', tabi0: '#93a3c4', sandal: '#3a2c44', sole: '#1c1928', strap: '#4bbd8c',
+  hilt: '#1c1750', hiltShade: '#0e0c2c', hilt2: '#7fe0b8', guard: '#4bbd8c', guardHi: '#d6ffe9',
   blade0: '#247a70', blade1: '#9ef0da', blade2: '#ffffff', bladeGlow: '#1e5e5a',
   slashCore: '#ffffff', slashMid: '#7fe0b8', slashOut: '#3fd0b0',
   mote: '#7fe0b8', moteCore: '#ffffff', guardCol: '#7fe0b8', orn: '#7fe0b8', ornHi: '#d6ffe9',
@@ -1950,8 +2310,8 @@ const HINA_CLIPS = {
 };
 HINA_CLIPS.light2.keys[0].e = null;
 
-const HINA_SAKURA_CFG = { pal: HINA_PAL_S, thief: false, orn: 'petal', shadowW: 1.0 };
-const HINA_INK_CFG = { pal: HINA_PAL_I, thief: false, orn: 'fox', shadowW: 1.0 };
+const HINA_SAKURA_CFG = { pal: HINA_PAL_S, thief: false, orn: 'petal', shadowW: 1.0, rimCool: '#bfe0ff', rimWarm: '#ffc27a', keyInk: '#1e1024' };
+const HINA_INK_CFG = { pal: HINA_PAL_I, thief: false, orn: 'fox', shadowW: 1.0, rimCool: '#d2ecff', rimWarm: '#8ff2d2', keyInk: '#140f2a' };
 const HINA_SAKURA_ELITE = Object.assign({}, HINA_SAKURA_CFG, { elite: true, shadowW: 1.06 });
 const HINA_INK_ELITE = Object.assign({}, HINA_INK_CFG, { elite: true, shadowW: 1.06 });
 
@@ -1966,7 +2326,7 @@ function hinaDraw(fb, p, pose, view, face) {
 }
 
 ACTORS.hina = {
-  cw: 176, ch: 128, ox: 88, oy: 108,
+  cw: 288, ch: 204, ox: 144, oy: 156, baseScale: 1.25,
   base: HINA_BASE,
   clips: compileActor({ base: HINA_BASE, clips: HINA_CLIPS }),
   draw: hinaDraw,
@@ -1980,34 +2340,34 @@ ACTORS.hina = {
 // mirror-shard blade. Used as both elite mirror-shade and sanctum boss.
 // ===========================================================================
 const THIEF_PAL = {
-  hair0: '#6a62a6', hair1: '#a79ee0', hair2: '#dcd6ff', hairHi: '#ffffff',
-  haori0: '#120e22', haori1: '#231b44', haori2: '#3a2c70', haoriHi: '#6a52c8',
-  sleeve: '#2e2458', sleeveShade: '#1c1638', sleeveBack: '#15112c', sleeveHi: '#5a48b8',
-  collar0: '#5a5a8a', collar1: '#d8d4f0', collar2: '#f4f2ff',
-  hakama0: '#0b0b1a', hakama1: '#14142c', hakama2: '#242450', hakama3: '#3e3e86', hem: '#7d5cff',
-  obi: '#5a48c8', obi0: '#2a2266', obiHi: '#b9a6ff',
+  hair0: '#3e3a7c', hair1: '#7c74c4', hair2: '#c0b8f4', hairHi: '#ffffff', hairWarm: '#ffc8e8',
+  haori0: '#100c26', haori1: '#261d52', haori2: '#443496', haoriHi: '#8a70f4',
+  sleeve: '#372c74', sleeveShade: '#1e1742', sleeveBack: '#161030', sleeveHi: '#6c5ad8', sleevePale: '#b8a8ff',
+  collar0: '#56568a', collar1: '#dcd8f2', collar2: '#f8f6ff',
+  hakama0: '#0b0c22', hakama1: '#1a1942', hakama2: '#2e2e68', hakama3: '#4e4ea0', hakamaDeep: '#060612', hem: '#7d5cff',
+  obi: '#5a48c8', obi0: '#221a5c', obiHi: '#b9a6ff',
   gold: '#9a8cf0', goldHi: '#e6dcff',
-  ribbon: '#7d5cff', ribbon0: '#3a2c8a',
-  skin0: '#9a90b8', skin1: '#cfc6e2', skin2: '#ece6f8',
-  iris: '#c4b8ff', irisHi: '#ffffff', pupil: '#2a1a6a', lash: '#15102c', brow: '#7a72b0', eyeWhite: '#ece8ff',
+  ribbon: '#7d5cff', ribbon0: '#33267e', ribbonHi: '#b9a6ff',
+  skin0: '#8e84ae', skin1: '#cfc6e2', skin2: '#ece6f8', skin3: '#f8f4ff',
+  iris0: '#2a1a6a', iris: '#b0a2ff', irisHi: '#ffffff', pupil: '#1a1044', lash: '#15102c', brow: '#6e66a6', eyeWhite: '#ece8ff',
   eyeGlow: '#c9a8ff', eyeCore: '#ffffff',
   mouth: '#6a5a8a', mouthIn: '#2a1436', tongue: '#a85878',
-  tabi: '#1c1a34', tabi0: '#0e0c1c', sole: '#07070f', strap: '#7d5cff',
-  hilt: '#241e4a', hilt2: '#7d5cff', guard: '#8a7ad8', guardHi: '#e6dcff',
+  tabi: '#221f3c', tabi0: '#100e20', sandal: '#2c2444', sole: '#07070f', strap: '#7d5cff',
+  hilt: '#241e4a', hiltShade: '#120e28', hilt2: '#7d5cff', guard: '#8a7ad8', guardHi: '#e6dcff',
   blade0: '#3c2fb0', blade1: '#8f7dff', blade2: '#e6dcff', bladeHi: '#ffffff', shardGlow: '#1e1760', bladeGlow: null,
   slashCore: '#ffffff', slashMid: '#b9a6ff', slashOut: '#7d5cff',
   mote: '#c9b8ff', moteCore: '#ffffff', guardCol: '#c9a8ff', orn: '#9fe8ff', ornHi: '#ffffff',
   rim: '#bfe2ff',
 };
 const THIEF_PAL_R = Object.assign({}, THIEF_PAL, {
-  hair0: '#a05a8a', hair1: '#d090c0', hair2: '#ffd6f0', hairHi: '#ffffff',
-  haori0: '#2a0a24', haori1: '#4a1038', haori2: '#7a1a54', haoriHi: '#d44a9a',
-  sleeve: '#5a1444', sleeveShade: '#3a0c30', sleeveBack: '#2a0822', sleeveHi: '#a02c78',
+  hair0: '#6a3464', hair1: '#ac6a9e', hair2: '#f4c0e0', hairHi: '#ffffff', hairWarm: '#ffe6c8',
+  haori0: '#24081e', haori1: '#481038', haori2: '#7c1c56', haoriHi: '#e04aa0',
+  sleeve: '#5c1446', sleeveShade: '#360c2c', sleeveBack: '#260820', sleeveHi: '#a42c7a', sleevePale: '#ff9ad0',
   collar0: '#8a5a8a', collar1: '#f0d0ec', collar2: '#fff4ff',
-  hakama0: '#14081c', hakama1: '#241030', hakama2: '#3c1a52', hakama3: '#6a2a88', hem: '#ff5a8a',
-  obi: '#c0306a', obi0: '#6a1840', obiHi: '#ffb6d6',
+  hakama0: '#12081a', hakama1: '#241032', hakama2: '#3e1c56', hakama3: '#6e2c8c', hakamaDeep: '#08040e', hem: '#ff5a8a',
+  obi: '#c0306a', obi0: '#5e1438', obiHi: '#ffb6d6',
   gold: '#ff7ab0', goldHi: '#ffe0f0',
-  ribbon: '#ff5a8a', ribbon0: '#8a1f4a',
+  ribbon: '#ff5a8a', ribbon0: '#7c1c44', ribbonHi: '#ffb6d6',
   eyeGlow: '#ff5a7a', eyeCore: '#fff0f4',
   strap: '#ff5a8a', hilt2: '#ff5a8a', guard: '#d060a8', guardHi: '#ffe0f0',
   blade0: '#8a1f5a', blade1: '#ff7ab0', blade2: '#ffe0f0', shardGlow: '#5a1038',
@@ -2236,8 +2596,8 @@ const THIEF_CLIPS = {
   strike_1: THIEF_EXTRA.strike_1, strike_2: THIEF_EXTRA.strike_2, strike_5: THIEF_EXTRA.strike_5,
 };
 
-const THIEF_CFG = { pal: THIEF_PAL, thief: true, orn: 'shard', shadowW: 1.0 };
-const THIEF_CFG_R = { pal: THIEF_PAL_R, thief: true, orn: 'shard', shadowW: 1.05 };
+const THIEF_CFG = { pal: THIEF_PAL, thief: true, orn: 'shard', shadowW: 1.0, rimCool: '#bfe2ff', rimWarm: '#ffa6dc', keyInk: '#140c24', rimCoolK: 0.6, rimWarmK: 0.36 };
+const THIEF_CFG_R = { pal: THIEF_PAL_R, thief: true, orn: 'shard', shadowW: 1.05, rimCool: '#d6f0ff', rimWarm: '#ffc27a', keyInk: '#1e0a20', rimCoolK: 0.6, rimWarmK: 0.36 };
 
 function thiefDraw(fb, p, pose, view, face) {
   const cfg = (pose && (pose.enraged || pose.phase)) ? THIEF_CFG_R : THIEF_CFG;
@@ -2245,7 +2605,7 @@ function thiefDraw(fb, p, pose, view, face) {
 }
 
 ACTORS.thief = {
-  cw: 140, ch: 128, ox: 70, oy: 108, bossStates: true,
+  cw: 288, ch: 204, ox: 144, oy: 156, baseScale: 1.25, bossStates: true,
   base: THIEF_BASE,
   clips: compileActor({ base: THIEF_BASE, clips: THIEF_CLIPS }),
   draw: thiefDraw,
@@ -2268,14 +2628,14 @@ ACTORS.thief = {
 // YOKAI 1 — SUMI, the ink rat (~30px tall)
 // ===========================================================================
 const SUMI_PAL = {
-  fur0: '#0a1020', fur1: '#19233e', fur2: '#2c3e66', fur3: '#5f84bc',
-  ear: '#3a2e6a', earHi: '#b0648a', eye: '#ff4a55', eyeCore: '#ffe0d0', glow: '#ff7a70',
-  nose: '#3a4a72', tooth: '#f6f6ff', tongue: '#d63a3f', whisk: '#8fb0d0',
-  ink: '#141a2e', inkHi: '#2c3e66', accent: '#f6c453', accentHi: '#ffe9a8',
+  fur0: '#070b16', fur1: '#111a30', fur2: '#1f2e52', fur3: '#365488', furHi: '#6f9ed0', rim: '#8fd6e8',
+  ear: '#2e2858', earHi: '#c0609a', eye: '#ff3a4a', eyeCore: '#ffe6dc', eyeRim: '#ff8a6a', glow: '#ff5a5a',
+  nose: '#101826', tooth: '#fff8ee', tooth0: '#c8c4d8', tongue: '#d63a4a', tongueHi: '#ff8a8a', whisk: '#9fc4e0',
+  ink: '#0e1628', inkHi: '#25406c', accent: '#f6c453', accentHi: '#ffe9a8', puddle: '#0c1426', puddleHi: '#2a466e',
 };
 const SUMI_PAL_E = Object.assign({}, SUMI_PAL, {
-  fur1: '#222a4e', fur2: '#3a4c7e', fur3: '#7fa4e0', eye: '#ffb03a', eyeCore: '#fff4d0', glow: '#ffd05a',
-  earHi: '#f6c453', ink: '#2a1430', inkHi: '#7a2a4a',
+  fur1: '#1a1e3e', fur2: '#2e3a6e', fur3: '#4e6aa8', furHi: '#8fb8ec', rim: '#ffd27a',
+  eye: '#ffb03a', eyeCore: '#fff4d0', eyeRim: '#ffd27a', glow: '#ffb84a', earHi: '#f6c453', ink: '#26122e', inkHi: '#6a2a4a', puddleHi: '#5a2a4a',
 });
 
 const SUMI_BASE = {
@@ -2371,233 +2731,342 @@ function ykStars(fb, cx, cy, n, clock, c1, c2) {
 
 function sumiNSPal(pose) { return pose.elite ? SUMI_PAL_E : SUMI_PAL; }
 
+// SUMI v2 — sleek elongated ink-wolf: hunched shoulders, sharp ears, burning red
+// eyes, brush-stroke tail dripping into wisps, pale teal rim so it reads on slate.
 function drawSumi(fb, p, view, pose, face) {
   const pal = sumiNSPal(pose), ink = INK;
   const elite = pose && pose.elite;
-  const ns = view === 1 ? 1 : view === 2 ? -1 : 0;
-  // puddle
-  if (p.puddle > 0.02) {
-    const px = p.x * 0.4, r = p.puddle;
-    fb.ell(px, 2.0, 17 * r, 4.8 * r, pal.ink, 235);
-    fb.ell(px - 2.5, 1.2, 9 * r, 2.4 * r, pal.inkHi, 220);
-    fb.ell(px + 5, 2.6, 4 * r, 1.2 * r, pal.fur3, 180);
-    fb.ell(px - 6, 3.2, 1.3 * r, 0.8 * r, pal.fur2, 255);
+  const back = view === 2, front = view === 1, side = !back && !front;
+  const fi = p._fi || 0;
+  const bx = p.x, by = p.lift, cy = by + (p.crouch || 0) * 0.7, st = p.stretch || 0;
+  // ---- puddle (ink pool while rising / dead) ----
+  if ((p.puddle || 0) > 0.02) {
+    const px = bx * 0.4, r = p.puddle;
+    fb.ell(px, 2.0, 21 * r, 5.4 * r, pal.puddle, 238);
+    fb.ell(px - 2.5, 1.4, 11 * r, 2.8 * r, pal.puddleHi, 225);
+    fb.ell(px + 6, 2.8, 5 * r, 1.4 * r, pal.rim, 150);
+    fb.ell(px - 7, 3.4, 1.6 * r, 0.9 * r, pal.fur2, 255);
+    for (let i = 0; i < 3; i++) fb.arc(px - 10 + i * 9, 2.2, 6 * r, 0.2, 1.1, 0.8, pal.rim, 150);
   }
-  if (p.dissolve >= 0.985) { if (p.stars) ykStars(fb, p.x, -14, 3, p.clock, pal.accent, P.white); return; }
-  fb.ell(p.x * 0.5, 1.6, 15, 3.8, C('#04060d'), 125);
-  const bx = p.x, by = p.lift, cy = by + p.crouch * 0.7, st = p.stretch;
-  if (ns === 0) {
-    // --- SIDE VIEW ---
-    // tail (behind)
-    const tx0 = bx - 12 - st * 0.4, ty0 = -9 + cy;
-    const tail = new Float32Array(14), tw = [1.6, 2.1, 1.9, 1.4, 1.0, 0.6];
-    huPts(tx0, ty0, tx0 - 5.5, ty0 + 1.5 - p.tailA * 5, tx0 - 11.5, ty0 + 3 - p.tailA * 13 - p.tailCurl * 4.5, tw, tail, 0);
-    huRibbon(fb, tail, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.6);
-    // far legs (darker)
+  if (p.dissolve >= 0.985) { if (p.stars) ykStars(fb, bx, -16, 3, p.clock, pal.accent, P.white); return; }
+  fb.ell(bx * 0.5, 1.6, 18, 4.0, C('#04060d'), 130);
+  const eyeG = 0.65 + (p.glow || 0) * 0.75;
+  // helper for stretched x
+  const SX = x => x + (x > 0 ? st * 0.6 : -st * 0.26);
+  if (side) {
+    // ================= SIDE PROFILE =================
+    // ---- brush-stroke tail (behind) ----
+    const rx0 = bx - 19 + (st > 0 ? 0 : 0), ry0 = -14.5 + cy;
+    const tA = p.tailA || 0, tC = p.tailCurl || 0;
+    const tx = rx0 - 14 - tA * 7, ty = ry0 - 8 - tA * 13 - tC * 7;
+    // thin bristle strands (behind main tail)
+    {
+      const bp1 = new Float32Array(12), bw1 = [1.6, 1.8, 1.4, 0.9, 0.4];
+      huPts(rx0, ry0, rx0 - 10 - tA * 3, ry0 - 2 - tA * 4 - tC * 3, tx - 7 - tA * 2, ty - 4 - tC * 2, bw1, bp1, 0);
+      huRibbon(fb, bp1, bw1, pal.fur2, ink, null, -1, pal.rim, 1, 0.1, 0.6);
+      const bp2 = new Float32Array(12);
+      huPts(rx0 + 1, ry0 + 1.4, rx0 - 9 - tA * 2, ry0 + 3 - tA * 3 - tC * 2, tx - 3 - tA * 2, ty + 6 + tC * 2, bw1, bp2, 0);
+      huRibbon(fb, bp2, bw1, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.55);
+    }
+    // main tail: broad brush stroke tapering to a dab
+    {
+      const tp = new Float32Array(21), tw = [3.8, 4.8, 4.4, 3.6, 2.7, 1.9, 1.1, 0.5];
+      huPts(rx0, ry0, rx0 - 9 - tA * 4, ry0 - 3 - tA * 4 - tC * 6, tx, ty, tw, tp, 0);
+      huRibbon(fb, tp, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.12, 0.62);
+      // pale teal top sheen + inner stroke lines
+      fb.thick(tp[4], tp[5] - 0.6, tp[10], tp[11] - 0.4, 1.2, 0.9, pal.rim, 220);
+      fb.thick(tp[10], tp[11] - 0.4, tp[14], tp[15], 0.9, 0.6, pal.rim, 190);
+      fb.line(tp[6], tp[7] + 1.2, tp[12], tp[13] + 1.4, pal.fur0, 220);
+      // ink drips + rising wisps from the tail tip
+      for (let i = 0; i < 3; i++) {
+        const dx = tx - 1 + i * 2.6, dy = ty + 8 + i * 2.4 + ((fi + i) % 2) * 0.8;
+        fb.ell(dx, dy, 1.3 - i * 0.22, 1.7 - i * 0.24, i === 0 ? pal.inkHi : pal.ink, 235);
+      }
+      fb.ell(tx - 2.2, ty + 2.6, 1.5, 2.0, pal.inkHi, 235);
+      fb.disk(tx - 2.6, ty + 2.2, 0.55, pal.rim, 230);
+    }
+    // ---- far legs (darker, behind body) ----
     const legY = 0 + by;
-    sumiLeg(fb, bx + 7 + st * 0.5 - p.legB * 3.2, cy, legY, -Math.max(0, p.legB) * 2.2, pal, true);
-    sumiLeg(fb, bx - 9 - st * 0.4 + p.legA * 3.2, cy, legY, -Math.max(0, -p.legA) * 2.2, pal, true);
-    // body
+    sumiLeg(fb, bx + SX(10) - 0 + (p.legB || 0) * 3.2, cy, legY, -Math.max(0, p.legB || 0) * 2.2, pal, true);
+    sumiLeg(fb, bx - 13 - st * 0.2 + (p.legA || 0) * 3.2, cy, legY, -Math.max(0, -(p.legA || 0)) * 2.2, pal, true);
+    // ---- body: long, low, hunched at the shoulders ----
     const body = [
-      tx0, ty0 + 1, bx - 11, -17 + cy, bx - 3, -19.5 + cy, bx + 5 + st * 0.3, -17 + cy, bx + 10 + st * 0.5, -14 + cy,
-      bx + 8 + st * 0.5, -6 + cy, bx - 1, -4.5 + cy, bx - 10, -5.5 + cy,
+      bx + SX(-21), -15 + cy, bx + SX(-18), -20 + cy, bx + SX(-11), -22.5 + cy, bx + SX(-2), -23.5 + cy, bx + SX(7), -22 + cy, bx + SX(14), -17.5 + cy,
+      bx + SX(16), -12 + cy, bx + SX(11), -8 + cy, bx + SX(3), -7 + cy, bx + SX(-6), -7.6 + cy, bx + SX(-15), -9.6 + cy, bx + SX(-21), -11.8 + cy,
     ];
     fb.polyO(body, pal.fur1, ink);
-    // belly/under shade
-    fb.poly([bx - 10, -5.5 + cy, bx - 1, -4.5 + cy, bx + 8 + st * 0.5, -6 + cy, bx + 6 + st * 0.5, -9.5 + cy, bx - 2, -8.5 + cy, bx - 9, -9.5 + cy], pal.fur0);
-    // back highlight rim
-    fb.poly([bx - 9.5, -16 + cy, bx - 3, -18 + cy, bx + 4.5 + st * 0.3, -15.6 + cy, bx + 3.5 + st * 0.3, -13.4 + cy, bx - 3, -15.4 + cy, bx - 9, -13.6 + cy], pal.fur2);
-    fb.thick(bx - 6.5, -17 + cy, bx + 2.5 + st * 0.25, -16.6 + cy, 1.3, 1.5, pal.fur3);
-    // ink drips along back
-    const fi = p._fi || 0;
-    ykDrip(fb, bx - 7 + ((fi + 1) % 3), -15 + cy + 8, 1.2, pal, ink);
-    ykDrip(fb, bx - 1.5, -13 + cy + 9.5, 1.0, pal, ink);
-    // near legs
-    const nxF = bx + 9 + st * 0.5 + p.legA * 3.4, nxB = bx - 8 - st * 0.4 - p.legB * 3.4;
-    sumiLeg(fb, nxB, cy, legY, -Math.max(0, p.legB) * 2.6, pal, false);
-    sumiLeg(fb, nxF, cy, legY, -Math.max(0, p.legA) * 2.6, pal, false);
-    // head
-    const hx = bx + 12 + st * 0.62 + p.headX, hy = -13.5 + cy - p.headUp * 3.5 + p.headY;
-    // ears (behind head)
-    fb.polyO([hx - 4.5, hy - 3.2, hx - 5.6, hy - 9.2, hx - 1.2, hy - 6.2], pal.fur1, ink);
-    fb.poly([hx - 4.3, hy - 4.4, hx - 5.0, hy - 7.8, hx - 2.4, hy - 5.9], pal.ear);
-    fb.polyO([hx + 0.2, hy - 4.0, hx + 0.8, hy - 10.0, hx + 4.6, hy - 6.0], pal.fur1, ink);
-    fb.poly([hx + 0.8, hy - 5.2, hx + 1.2, hy - 8.5, hx + 3.5, hy - 6.0], pal.earHi);
-    // jaw (if open)
-    if (p.jaw > 0.12) {
-      const jy = hy + 2.6 + p.jaw * 3.0;
-      fb.polyO([hx + 0.5, hy + 2.2, hx + 7.6, hy + 0.8, hx + 8.4, jy + 1.2, hx + 3.5, jy + 2.6, hx + 0.2, jy + 2.0], pal.fur1, ink);
-      fb.poly([hx + 2.2, hy + 2.6, hx + 7.0, hy + 1.6, hx + 6.6, jy + 0.9, hx + 3.0, jy + 1.6], pal.tongue);
-      // fangs
-      fb.polyO([hx + 5.4, hy + 1.4, hx + 6.4, hy + 1.0, hx + 6.0, hy + 3.4], pal.tooth, ink);
-      fb.polyO([hx + 3.0, jy + 1.6, hx + 4.0, jy + 1.4, hx + 3.7, jy - 0.8], pal.tooth, ink);
+    // deep belly shade
+    fb.poly([bx + SX(-20), -11.6 + cy, bx + SX(-14), -9.4 + cy, bx + SX(-5), -7.4 + cy, bx + SX(4), -6.8 + cy, bx + SX(11), -7.8 + cy, bx + SX(15), -10.6 + cy, bx + SX(10), -11.4 + cy, bx + SX(2), -10.2 + cy, bx + SX(-8), -10.8 + cy, bx + SX(-15), -12.4 + cy], pal.fur0);
+    // lit back band + pale teal rim (hunched back)
+    fb.poly([bx + SX(-14), -21 + cy, bx + SX(-7), -23.2 + cy, bx + SX(1), -23.8 + cy, bx + SX(8), -22.6 + cy, bx + SX(13.6), -18.4 + cy, bx + SX(11), -15.8 + cy, bx + SX(5), -19.2 + cy, bx + SX(-2), -20.4 + cy, bx + SX(-8), -19.8 + cy, bx + SX(-13), -18.2 + cy], pal.fur2);
+    fb.thick(bx + SX(-12), -20.6 + cy, bx + SX(-2), -22.6 + cy, 1.5, 1.6, pal.rim, 225);
+    fb.thick(bx + SX(-2), -22.6 + cy, bx + SX(8), -21.6 + cy, 1.6, 1.3, pal.furHi, 235);
+    // shoulder / haunch muscle lines + ink sheen streaks
+    fb.arc(bx + SX(8.5), -14 + cy, 5.0, -1.4, 0.9, 1.1, pal.fur0, 220);
+    fb.arc(bx + SX(-11), -13.4 + cy, 5.4, -1.2, 1.1, 1.0, pal.fur0, 210);
+    fb.thick(bx + SX(2), -15.6 + cy, bx + SX(8), -14.8 + cy, 0.9, 0.8, pal.fur2, 220);
+    fb.thick(bx + SX(-8), -14.4 + cy, bx + SX(-2), -13.8 + cy, 0.9, 0.8, pal.fur2, 210);
+    // hackle ink tufts along neck/shoulder
+    for (let i = 0; i < 4; i++) {
+      const hx = bx + SX(2 + i * 3.4), hy = -22.6 + cy + i * 0.9;
+      fb.polyO([hx - 2.2, hy + 1.6, hx + 0.6 + i * 0.2, hy - 3.4 - (i % 2) * 0.8, hx + 2.6, hy + 1.8], i % 2 ? pal.fur2 : pal.fur1, ink);
+      fb.line(hx + 0.4 + i * 0.1, hy - 0.2, hx + 0.6 + i * 0.2, hy - 3.0, pal.rim, 205);
     }
-    // head wedge
+    // ink droplets beading along the flank
+    ykDrip(fb, bx + SX(-6) + ((fi + 1) % 3), -12 + cy, 1.15, pal, ink);
+    ykDrip(fb, bx + SX(4), -10.6 + cy + ((fi) % 2), 1.0, pal, ink);
+    // ---- near legs ----
+    sumiLeg(fb, bx - 13 - st * 0.2 - (p.legB || 0) * 3.4, cy, legY, -Math.max(0, -(p.legB || 0)) * 2.6, pal, false);
+    sumiLeg(fb, bx + SX(10) + (p.legA || 0) * 3.6, cy, legY, -Math.max(0, p.legA || 0) * 2.6, pal, false);
+    // ---- head ----
+    const hx = bx + SX(15) + (p.headX || 0), hy = -20 + cy - (p.headUp || 0) * 3.2 + (p.headY || 0);
+    // far ear (behind)
+    fb.polyO([hx - 5.2, hy - 4.2, hx - 6.0, hy - 15.6, hx - 0.4, hy - 7.2], pal.fur1, ink);
+    fb.poly([hx - 4.2, hy - 5.4, hx - 5.0, hy - 13.2, hx - 1.6, hy - 7.4], pal.ear);
+    fb.line(hx - 4.8, hy - 7.0, hx - 5.2, hy - 12.0, pal.rim, 200);
+    // open jaw (behind upper head)
+    if ((p.jaw || 0) > 0.12) {
+      const jw = p.jaw, jy = hy + 2.6 + jw * 3.2;
+      fb.polyO([hx + 0.8, hy + 1.6, hx + 8.8, hy + 0.2, hx + 10.4, jy + 0.6, hx + 5.0, jy + 2.8, hx + 0.4, jy + 2.0], pal.fur1, ink);
+      fb.poly([hx + 2.6, hy + 2.2, hx + 8.4, hy + 1.0, hx + 8.4, jy + 0.2, hx + 3.6, jy + 1.4], '#3a1024');
+      fb.poly([hx + 4.0, hy + 2.6, hx + 7.6, hy + 1.8, hx + 7.2, jy - 0.4, hx + 4.6, jy + 0.4], pal.tongue);
+      fb.line(hx + 4.4, hy + 2.6, hx + 6.8, hy + 2.2, pal.tongueHi, 220);
+      // fangs: upper long canine + lower fang
+      fb.polyO([hx + 6.8, hy + 1.4, hx + 8.4, hy + 0.9, hx + 8.0, hy + 4.8], pal.tooth, ink);
+      fb.polyO([hx + 3.4, jy + 1.0, hx + 4.8, jy + 1.2, hx + 4.4, jy - 2.2], pal.tooth, ink);
+      fb.polyO([hx + 9.2, hy + 0.4, hx + 10.4, hy + 0.6, hx + 9.8, jy + 0.6, hx + 9.0, jy + 0.2], pal.fur1, ink);
+    }
+    // head wedge (skull → long snout)
     const head = [
-      hx - 5.2, hy - 1.2, hx - 3.4, hy - 6.0, hx + 1.6, hy - 6.2, hx + 6.0, hy - 3.2, hx + 10.2, hy - 0.6,
-      hx + 10.4, hy + 1.6, hx + 6.0, hy + 2.4, hx + 1.4, hy + 3.4, hx - 4.0, hy + 3.0, hx - 6.0, hy + 1.2,
+      hx - 6.2, hy - 1.6, hx - 4.0, hy - 7.2, hx + 1.4, hy - 7.6, hx + 6.4, hy - 4.2, hx + 11.0, hy - 1.6, hx + 14.6, hy + 0.2,
+      hx + 14.8, hy + 2.0, hx + 10.4, hy + 2.8, hx + 5.6, hy + 3.8, hx + 0.8, hy + 4.4, hx - 4.6, hy + 3.4, hx - 7.2, hy + 1.4,
     ];
     fb.polyO(head, pal.fur1, ink);
-    // cheek highlight
-    fb.poly([hx - 2.8, hy - 5.0, hx + 1.4, hy - 5.2, hx + 5.4, hy - 2.6, hx + 8.6, hy - 0.6, hx + 4.4, hy - 1.6, hx + 0.4, hy - 2.2, hx - 2.8, hy - 1.2], pal.fur2);
-    fb.thick(hx - 1.6, hy - 4.4, hx + 2.2, hy - 4.2, 1.0, 1.1, pal.fur3);
-    // nose
-    fb.diskO(hx + 10.0, hy + 0.6, 1.5, '#1a1430', ink);
-    fb.disk(hx + 9.6, hy + 0.1, 0.6, pal.fur3);
-    // mouth line
-    if (p.jaw <= 0.12) fb.thick(hx + 6.2, hy + 2.2, hx + 9.4, hy + 1.8, 1.0, 0.9, ink);
-    // whiskers
-    fb.line(hx + 8.6, hy + 1.2, hx + 14.0, hy - 0.8, pal.whisk, 200);
-    fb.line(hx + 8.8, hy + 1.8, hx + 14.2, hy + 2.8, pal.whisk, 170);
-    // eye
-    const ex = hx + 2.2, ey = hy - 1.2;
-    if (p.blink > 0.5) { fb.thick(ex - 2.0, ey + 0.4, ex + 2.0, ey + 0.2, 1.3, 1.3, pal.eye); }
+    // lit crown + brow ridge + cheek shading
+    fb.poly([hx - 3.2, hy - 6.4, hx + 1.4, hy - 6.8, hx + 5.8, hy - 3.8, hx + 10.2, hy - 1.4, hx + 7.4, hy - 1.0, hx + 3.4, hy - 2.8, hx - 0.6, hy - 3.4, hx - 3.6, hy - 2.2], pal.fur2);
+    fb.thick(hx - 2.4, hy - 5.8, hx + 2.4, hy - 5.6, 1.2, 1.2, pal.rim, 225);
+    fb.poly([hx - 6.4, hy - 0.6, hx - 3.4, hy + 2.6, hx + 0.8, hy + 4.0, hx + 4.4, hy + 3.0, hx + 2.0, hy + 1.2, hx - 2.4, hy + 0.6, hx - 5.0, hy - 1.8], pal.fur0, 230);
+    // cheek ruff tufts
+    fb.polyO([hx - 5.6, hy - 1.6, hx - 10.4, hy - 0.4, hx - 6.6, hy + 1.6, hx - 9.2, hy + 4.4, hx - 3.6, hy + 3.8], pal.fur1, ink);
+    fb.line(hx - 6.2, hy - 0.6, hx - 9.2, hy - 0.2, pal.rim, 200);
+    // near ear (big, sharp, tufted)
+    fb.polyO([hx + 0.2, hy - 5.8, hx + 3.4, hy - 17.8, hx + 7.6, hy - 4.4], pal.fur1, ink);
+    fb.poly([hx + 1.8, hy - 6.6, hx + 3.8, hy - 15.0, hx + 6.0, hy - 5.6], pal.ear);
+    fb.poly([hx + 2.8, hy - 7.4, hx + 3.8, hy - 12.4, hx + 4.8, hy - 7.0], pal.earHi, 235);
+    fb.thick(hx + 3.6, hy - 14.2, hx + 3.8, hy - 16.6, 1.2, 0.8, pal.rim, 235);
+    // snout top light + nose
+    fb.thick(hx + 5.4, hy - 2.6, hx + 11.6, hy - 1.0, 1.2, 1.1, pal.fur2, 225);
+    fb.diskO(hx + 14.5, hy + 1.0, 1.8, '#0c1020', ink);
+    fb.disk(hx + 14.0, hy + 0.4, 0.7, pal.rim, 235);
+    fb.line(hx + 12.8, hy - 0.2, hx + 14.8, hy + 0.2, pal.rim, 220);
+    // ---- burning eye (red) with glow halo, slit pupil, highlights, angry brow ----
+    const ex = hx + 3.6, ey = hy - 1.4;
+    if (p.blink > 0.5) { fb.thick(ex - 2.8, ey + 0.5, ex + 2.8, ey + 0.2, 1.4, 1.4, pal.eye); }
     else {
-      if (p.glow > 0.05) fb.disk(ex, ey, 3.2 + p.glow * 1.6, pal.glow, 70);
-      fb.polyO([ex - 2.6, ey - 1.2, ex + 2.6, ey - 2.0, ex + 2.4, ey + 1.6, ex - 2.2, ey + 1.6], '#140c1c', ink);
-      fb.disk(ex + 0.1, ey - 0.1, 1.9, pal.eye);
-      fb.disk(ex + 0.5, ey + 0.1, 0.9, pal.eyeCore);
-      fb.disk(ex - 0.8, ey - 0.9, 0.6, P.white);
+      fb.ell(ex + 0.4, ey, 4.8 + (p.glow || 0) * 1.4, 3.6 + (p.glow || 0) * 1.0, pal.glow, 62 * eyeG);
+      fb.disk(ex + 0.3, ey, 3.6 + (p.glow || 0) * 1.2, pal.eyeRim, 70 * eyeG);
+      fb.polyO([ex - 3.2, ey + 0.6, ex + 0.4, ey - 2.2, ex + 3.8, ey - 1.0, ex + 3.0, ey + 1.6, ex - 1.0, ey + 2.2], pal.eye, ink);
+      fb.poly([ex - 2.0, ey + 0.5, ex + 0.2, ey - 1.4, ex + 2.2, ey - 0.7, ex + 1.6, ey + 0.8, ex - 0.6, ey + 1.2], pal.eyeRim, 225);
+      fb.ell(ex + 0.8, ey + 0.1, 0.7, 1.7, '#2a0a14');
+      fb.disk(ex + 0.6, ey + 0.2, 1.15, pal.eyeCore);
+      fb.disk(ex - 0.9, ey - 0.8, 0.72, P.white);
+      fb.thick(ex - 3.6, ey - 1.6, ex + 3.6, ey - 2.6, 1.5, 1.3, ink);
+      fb.thick(ex - 2.8, ey - 2.6, ex + 2.2, ey - 3.4, 1.1, 0.9, pal.fur2, 230);
     }
-    // angry brow
-    fb.thick(hx - 1.2, hy - 4.4, hx + 5.2, hy - 2.6, 1.3, 1.2, ink);
+    // cheek mark (lightning scar) + whiskers
+    fb.line(hx + 1.4, hy + 1.4, hx + 3.6, hy + 2.2, pal.rim, 210);
+    fb.line(hx + 3.6, hy + 2.2, hx + 2.4, hy + 3.4, pal.rim, 190);
+    fb.line(hx + 9.6, hy + 1.8, hx + 16.0, hy - 0.6, pal.whisk, 215);
+    fb.line(hx + 9.8, hy + 2.6, hx + 16.2, hy + 4.2, pal.whisk, 185);
+    fb.line(hx + 9.2, hy + 2.2, hx + 15.6, hy + 7.4, pal.whisk, 160);
     // elite: gold collar + crest
     if (elite) {
-      fb.limbO(hx - 4.4, hy + 3.4, hx + 1.2, hy + 4.4, 2.4, 2.4, pal.accent, ink);
-      fb.thick(hx - 3.4, hy + 3.2, hx + 0.2, hy + 4.0, 0.9, 0.9, pal.accentHi);
-      fb.polyO([hx - 1.6, hy - 5.4, hx - 2.6, hy - 9.4, hx - 0.4, hy - 7.0, hx + 0.6, hy - 10.2, hx + 1.6, hy - 7.0, hx + 3.6, hy - 9.2, hx + 3.2, hy - 5.2], pal.accent, ink);
-      fb.disk(hx + 0.8, hy - 6.6, 0.9, pal.accentHi);
+      fb.limbO(hx - 6.4, hy + 3.2, hx + 0.6, hy + 4.6, 2.8, 2.8, pal.accent, ink);
+      fb.thick(hx - 5.0, hy + 3.0, hx - 0.2, hy + 4.0, 0.9, 0.9, pal.accentHi, 230);
+      fb.polyO([hx - 1.4, hy - 6.6, hx - 2.6, hy - 11.2, hx - 0.2, hy - 8.4, hx + 1.0, hy - 12.0, hx + 2.0, hy - 8.2, hx + 4.4, hy - 10.8, hx + 3.8, hy - 6.2], pal.accent, ink);
+      fb.disk(hx + 1.0, hy - 7.8, 0.95, pal.accentHi);
     }
-    // stun stars over head
-    if (p.stars > 0.5) ykStars(fb, hx + 1, hy - 13, 3, p.clock, pal.accent, P.white);
-    // strike speed lines
+    if (p.stars > 0.5) ykStars(fb, hx + 1, hy - 17, 3, p.clock, pal.accent, P.white);
+    // lunge speed streaks
     if (p.smear) {
-      fb.thick(bx - 10, -15 + cy, bx - 24, -13 + cy, 2.2, 0.6, pal.eye, 150);
-      fb.thick(bx - 6, -8 + cy, bx - 20, -6 + cy, 1.8, 0.5, pal.fur3, 150);
-      fb.thick(bx - 4, -20 + cy, bx - 15, -21 + cy, 1.4, 0.4, pal.fur3, 120);
+      fb.thick(bx - 14, -19 + cy, bx - 32, -17 + cy, 2.4, 0.6, pal.rim, 170);
+      fb.thick(bx - 10, -11 + cy, bx - 28, -9 + cy, 1.9, 0.5, pal.furHi, 165);
+      fb.thick(bx - 8, -24 + cy, bx - 22, -25 + cy, 1.5, 0.4, pal.fur3, 140);
     }
-  } else {
-    // --- FRONT (ns=1) / BACK (ns=-1) ---
-    const fx = bx;
-    if (ns === 1) {
-      // tail peeking behind
-      const tail = new Float32Array(10), tw = [1.4, 1.9, 1.6, 1.0, 0.5];
-      huPts(fx + 9, -8 + cy, fx + 15, -12 + cy - p.tailA * 3, fx + 17, -18 + cy - p.tailA * 8, tw, tail, 0);
-      huRibbon(fb, tail, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1);
-      // body
-      fb.ellO(fx, -9 + cy, 10 + st * 0.2, 8.5, pal.fur1, ink);
-      fb.ell(fx, -5.5 + cy, 7.5, 4.2, pal.fur0);
-      fb.poly([fx - 6, -14 + cy, fx, -17.5 + cy, fx + 6, -14 + cy, fx + 4, -11.2 + cy, fx, -13.2 + cy, fx - 4, -11.2 + cy], pal.fur2);
-      fb.thick(fx - 3, -15 + cy, fx + 3.5, -15 + cy, 1.2, 1.2, pal.fur3);
-      // paws
-      fb.ellO(fx - 6 + p.legA * 2, -2 - Math.max(0, p.legA) * 2.2 + by, 2.6, 2.0, pal.fur1, ink);
-      fb.ellO(fx + 6 - p.legB * 2, -2 - Math.max(0, p.legB) * 2.2 + by, 2.6, 2.0, pal.fur1, ink);
-      // ears
-      fb.polyO([fx - 8.4, -15 + cy, fx - 9.6, -24 + cy, fx - 3.4, -19 + cy], pal.fur1, ink);
-      fb.polyO([fx + 8.4, -15 + cy, fx + 9.6, -24 + cy, fx + 3.4, -19 + cy], pal.fur1, ink);
-      fb.poly([fx - 8.0, -16.4 + cy, fx - 8.6, -21.8 + cy, fx - 4.8, -18.8 + cy], pal.ear);
-      fb.poly([fx + 8.0, -16.4 + cy, fx + 8.6, -21.8 + cy, fx + 4.8, -18.8 + cy], pal.earHi);
-      // head
-      const hy = -17.5 + cy - p.headUp * 2.5 + p.headY;
-      fb.ellO(fx, hy, 8.2, 6.6, pal.fur1, ink);
-      fb.ell(fx, hy - 2.2, 6.0, 2.6, pal.fur2);
-      fb.ell(fx, hy + 4.4, 4.6, 2.2, pal.fur0);
-      // snout + nose
-      fb.ellO(fx, hy + 3.0, 3.4, 2.4, pal.fur2, ink);
-      fb.diskO(fx, hy + 2.2, 1.5, '#1a1430', ink); fb.disk(fx - 0.4, hy + 1.8, 0.6, pal.fur3);
-      if (p.jaw > 0.12) { fb.ellO(fx, hy + 5.4 + p.jaw, 2.2, 1.8 + p.jaw, pal.tongue, ink); fb.polyO([fx - 1.8, hy + 4.2, fx - 1.0, hy + 4.2, fx - 1.4, hy + 6.2], pal.tooth, ink); fb.polyO([fx + 1.8, hy + 4.2, fx + 1.0, hy + 4.2, fx + 1.4, hy + 6.2], pal.tooth, ink); }
-      // eyes
+  } else if (front) {
+    // ================= FRONT =================
+    // tail rising behind
+    {
+      const txp = bx + 12, typ = -30 + cy - (p.tailA || 0) * 8;
+      const tp = new Float32Array(15), tw = [2.6, 3.4, 3.0, 2.2, 1.3, 0.5];
+      huPts(bx + 4, -10 + cy, bx + 14, -16 + cy - (p.tailA || 0) * 3, txp, typ, tw, tp, 0);
+      huRibbon(fb, tp, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.55);
+      fb.thick(tp[4], tp[5], tp[10], tp[11], 1.1, 0.7, pal.rim, 215);
+      fb.ell(txp - 2, typ + 3, 1.3, 1.8, pal.inkHi, 235);
+    }
+    // body behind head
+    fb.ellO(bx, -11 + cy, 12.5 + Math.max(0, st) * 0.2, 10.5, pal.fur1, ink);
+    fb.ell(bx - 3.6, -10.4 + cy, 4.2, 8.0, pal.fur0, 230);
+    fb.poly([bx - 8, -16 + cy, bx, -21.4 + cy, bx + 8, -16 + cy, bx + 5.4, -14 + cy, bx, -16.6 + cy, bx - 5.4, -14 + cy], pal.fur2);
+    fb.thick(bx - 4, -17.6 + cy, bx + 4.4, -17.6 + cy, 1.3, 1.3, pal.rim, 225);
+    // paws
+    sumiLeg(fb, bx - 7.6 + (p.legA || 0) * 2.0, cy + 1, by, -Math.max(0, p.legA || 0) * 2.2, pal, false);
+    sumiLeg(fb, bx + 7.6 - (p.legB || 0) * 2.0, cy + 1, by, -Math.max(0, p.legB || 0) * 2.2, pal, false);
+    // head facing camera
+    const hy = -21 + cy - (p.headUp || 0) * 2.0 + (p.headY || 0);
+    // ears
+    fb.polyO([bx - 9.6, hy - 3.2, bx - 11.0, hy - 16.0, bx - 2.8, hy - 7.4], pal.fur1, ink);
+    fb.poly([bx - 8.4, hy - 4.8, bx - 9.4, hy - 13.2, bx - 4.0, hy - 7.6], pal.ear);
+    fb.line(bx - 9.0, hy - 6.6, bx - 9.6, hy - 12.2, pal.rim, 205);
+    fb.polyO([bx + 9.6, hy - 3.2, bx + 11.0, hy - 16.0, bx + 2.8, hy - 7.4], pal.fur1, ink);
+    fb.poly([bx + 8.4, hy - 4.8, bx + 9.4, hy - 13.2, bx + 4.0, hy - 7.6], pal.ear);
+    fb.poly([bx + 7.4, hy - 6.2, bx + 8.6, hy - 11.4, bx + 5.2, hy - 7.8], pal.earHi, 235);
+    fb.line(bx + 9.0, hy - 6.6, bx + 9.6, hy - 12.2, pal.rim, 225);
+    // skull + cheek ruffs
+    fb.ellO(bx, hy, 9.2, 7.2, pal.fur1, ink);
+    fb.polyO([bx - 8.6, hy - 0.6, bx - 13.0, hy + 1.4, bx - 8.8, hy + 2.6, bx - 12.2, hy + 5.8, bx - 5.4, hy + 5.0], pal.fur1, ink);
+    fb.polyO([bx + 8.6, hy - 0.6, bx + 13.0, hy + 1.4, bx + 8.8, hy + 2.6, bx + 12.2, hy + 5.8, bx + 5.4, hy + 5.0], pal.fur1, ink);
+    fb.ell(bx, hy - 2.4, 6.4, 2.8, pal.fur2);
+    fb.thick(bx - 3.6, hy - 4.6, bx + 3.6, hy - 4.6, 1.3, 1.3, pal.rim, 225);
+    // muzzle + brow mask
+    fb.ell(bx, hy + 3.4, 4.4, 3.4, pal.fur2);
+    fb.ell(bx, hy + 4.4, 3.4, 2.2, pal.fur3, 200);
+    fb.poly([bx - 6.6, hy - 2.2, bx, hy - 5.0, bx + 6.6, hy - 2.2, bx + 3.6, hy - 0.4, bx, hy - 2.0, bx - 3.6, hy - 0.4], pal.fur0, 235);
+    // eyes: burning red slits with glow
+    for (const s of [-1, 1]) {
+      const ex = bx + s * 4.2, ey = hy - 0.4;
+      if (p.blink > 0.5) fb.thick(ex - 2.6, ey + 0.3, ex + 2.6, ey + 0.3, 1.4, 1.4, pal.eye);
+      else {
+        fb.ell(ex, ey, 4.4 + (p.glow || 0) * 1.2, 3.4 + (p.glow || 0) * 0.8, pal.glow, 62 * eyeG);
+        fb.disk(ex, ey, 3.3 + (p.glow || 0) * 1.0, pal.eyeRim, 65 * eyeG);
+        fb.polyO([ex - 2.6, ey + 0.5, ex + s * 0.4, ey - 2.6, ex + s * -2.4, ey - 0.4, ex - s * 1.4, ey + 2.0], pal.eye, ink);
+        fb.poly([ex - 1.6, ey + 0.4, ex + s * 0.2, ey - 1.6, ex + s * -1.4, ey - 0.4, ex - s * 0.6, ey + 1.0], pal.eyeRim, 225);
+        fb.ell(ex, ey, 0.62, 1.6, '#2a0a14');
+        fb.disk(ex, ey + 0.2, 1.0, pal.eyeCore);
+        fb.disk(ex - s * 0.8, ey - 0.9, 0.65, P.white);
+        fb.thick(ex - s * 2.8, ey - 2.6, ex + s * 2.2, ey - 3.0, 1.4, 1.2, ink);
+      }
+    }
+    // nose + jaw
+    fb.diskO(bx, hy + 3.6, 2.0, '#0c1020', ink);
+    fb.disk(bx - 0.5, hy + 3.0, 0.75, pal.rim, 235);
+    if ((p.jaw || 0) > 0.12) {
+      const jw = p.jaw;
+      fb.ellO(bx, hy + 6.4 + jw * 1.2, 3.4, 1.8 + jw * 2.0, '#3a1024', ink);
+      fb.ell(bx, hy + 6.9 + jw * 1.5, 2.0, 1.0 + jw * 1.1, pal.tongue);
       for (const s of [-1, 1]) {
-        const ex = fx + s * 3.6, ey = hy - 0.4;
-        if (p.glow > 0.05) fb.disk(ex, ey, 3.0 + p.glow * 1.4, pal.glow, 70);
-        fb.polyO([ex - 2.2, ey - 0.8, ex + 2.2, ey - (s < 0 ? 1.6 : 0.2), ex + 1.8, ey + 1.7, ex - 1.8, ey + 1.7], '#140c1c', ink);
-        fb.disk(ex, ey + 0.1, 1.6, pal.eye); fb.disk(ex + 0.2, ey, 0.7, pal.eyeCore);
+        fb.polyO([bx + s * 2.8, hy + 4.8, bx + s * 1.4, hy + 4.8, bx + s * 2.1, hy + 7.4], pal.tooth, ink);
+        fb.polyO([bx + s * 3.0, hy + 7.6 + jw * 1.6, bx + s * 1.8, hy + 7.6 + jw * 1.6, bx + s * 2.4, hy + 5.4 + jw * 1.4], pal.tooth, ink);
       }
-      if (elite) { fb.polyO([fx - 2.6, hy - 5.2, fx - 3.4, hy - 9.6, fx - 0.4, hy - 6.8, fx + 0.6, hy - 10.4, fx + 1.6, hy - 6.8, fx + 3.6, hy - 9.4, fx + 2.8, hy - 5.0], pal.accent, ink); fb.disk(fx + 0.2, hy - 6.4, 0.9, pal.accentHi); }
     } else {
-      // BACK / TOP-DOWN view (facing away): hunched rump, bright segmented spine
-      // ridge, tail curling up across the rump, haunches and ears — no face.
-      const hy = -17.5 + cy - p.headUp * 1.2 + p.headY;
-      const tr = p.tailA, tc = p.tailCurl;
-      // haunches + rear legs planted either side of the rump
-      fb.ellO(fx - 7.6 + p.legB * 1.8, -6.2 + cy, 3.8, 5.0, pal.fur1, ink);
-      fb.ellO(fx + 7.6 - p.legA * 1.8, -6.2 + cy, 3.8, 5.0, pal.fur1, ink);
-      fb.ell(fx - 7.8 + p.legB * 1.8, -5.0 + cy, 1.9, 2.6, pal.fur0);
-      fb.ell(fx + 7.8 - p.legA * 1.8, -5.0 + cy, 1.9, 2.6, pal.fur0);
-      // hind paws with ink-claw hints
-      const pl = -1.6 + by - Math.max(0, p.legB) * 1.6;
-      const pr = -1.6 + by - Math.max(0, p.legA) * 1.6;
-      fb.ellO(fx - 7.0 + p.legB * 1.8, pl, 3.1, 2.1, pal.fur2, ink);
-      fb.ellO(fx + 7.0 - p.legA * 1.8, pr, 3.1, 2.1, pal.fur2, ink);
-      fb.line(fx - 8.2 + p.legB * 1.8, pl + 0.4, fx - 9.6 + p.legB * 1.8, pl + 1.6, pal.fur3, 210);
-      fb.line(fx + 8.2 - p.legA * 1.8, pr + 0.4, fx + 9.6 - p.legA * 1.8, pr + 1.6, pal.fur3, 210);
-      // hunched back: narrower at shoulders, broader rump
-      const bodyR = [
-        fx - 9.8, -13.0 + cy, fx - 5.6, -19.4 + cy, fx, -21.0 + cy, fx + 5.6, -19.4 + cy, fx + 9.8, -13.0 + cy,
-        fx + 8.8, -6.4 + cy, fx, -4.4 + cy, fx - 8.8, -6.4 + cy,
-      ];
-      fb.polyO(bodyR, pal.fur1, ink);
-      // rump / flank shading
-      fb.ell(fx, -7.4 + cy, 6.8, 3.0, pal.fur0);
-      fb.ell(fx - 6.2, -12.0 + cy, 2.4, 2.0, pal.fur2);
-      fb.ell(fx + 6.2, -12.0 + cy, 2.4, 2.0, pal.fur2);
-      // spine ridge from nape to tail root: bold segmented highlight
-      fb.thick(fx, -16.2 + cy, fx, -4.8 + cy, 3.2, 2.0, pal.fur2);
-      fb.thick(fx - 0.4, -15.2 + cy, fx - 0.4, -5.4 + cy, 1.5, 1.0, pal.fur3);
-      for (let i = 0; i < 4; i++) {
-        const sy2 = -14.6 + i * 2.7 + cy;
-        fb.thick(fx - 4.2, sy2 + 0.5, fx + 4.2, sy2, 1.2, 1.2, pal.fur3, 220);
-        fb.thick(fx - 2.6, sy2 + 1.2, fx + 2.8, sy2 + 0.8, 1.0, 1.0, pal.fur0, 210);
-      }
-      // tail rising from the rump, curving out to the right so it reads in silhouette
-      const tail = new Float32Array(18), tw = [2.4, 3.4, 3.2, 2.6, 1.8, 1.2, 0.5];
-      huPts(fx + 0.6, -8.4 + cy, fx + 7.5 + tr * 3, -13.5 + cy - tc * 0.6, fx + 12.5 + tr * 8 - tc * 2.2, -27.5 + cy - tc * 3.6, tw, tail, 0);
-      huRibbon(fb, tail, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.6);
-      // dark ink-tuft tip at the end of the tail
-      const ttx = fx + 12.5 + tr * 8 - tc * 2.2, tty = -27.5 + cy - tc * 3.6;
-      fb.polyO([ttx - 2.6, tty + 1.6, ttx + 0.4, tty - 3.8, ttx + 3.4, tty + 0.8, ttx + 1.0, tty + 4.0], pal.fur1, ink);
-      fb.line(ttx - 0.6, tty - 1.8, ttx + 1.2, tty + 1.6, pal.fur3, 210);
-      // ink drips down the back
-      ykDrip(fb, fx - 5.6, -10.8 + cy, 1.0, pal, ink);
-      ykDrip(fb, fx + 5.2, -12.2 + cy, 0.9, pal, ink);
-      // ears from behind
-      fb.polyO([fx - 8.4, hy - 2.6, fx - 9.8, hy - 11.0, fx - 3.2, hy - 6.2], pal.fur1, ink);
-      fb.polyO([fx + 8.4, hy - 2.6, fx + 9.8, hy - 11.0, fx + 3.2, hy - 6.2], pal.fur1, ink);
-      fb.poly([fx - 7.8, hy - 4.0, fx - 8.6, hy - 9.2, fx - 4.4, hy - 6.0], pal.fur0);
-      fb.poly([fx + 7.8, hy - 4.0, fx + 8.6, hy - 9.2, fx + 4.4, hy - 6.0], pal.fur0);
-      fb.poly([fx - 5.4, hy - 5.2, fx - 6.4, hy - 8.4, fx - 4.2, hy - 6.4], pal.ear);
-      fb.poly([fx + 5.4, hy - 5.2, fx + 6.4, hy - 8.4, fx + 4.2, hy - 6.4], pal.earHi);
-      // back of head: rounded, with fur tufts, no face
-      fb.ellO(fx, hy, 8.0, 6.2, pal.fur1, ink);
-      fb.ell(fx, hy - 2.0, 5.6, 2.8, pal.fur2);
-      fb.thick(fx - 3.4, hy - 2.8, fx + 3.6, hy - 2.8, 1.2, 1.2, pal.fur3);
-      fb.poly([fx - 5.8, hy + 3.6, fx - 4.0, hy + 6.4, fx - 2.0, hy + 4.4, fx, hy + 6.8, fx + 2.2, hy + 4.2, fx + 4.2, hy + 6.2, fx + 5.8, hy + 3.4], pal.fur1);
-      if (elite) { fb.diskO(fx, -21 + cy, 2.4, pal.accent, ink); fb.disk(fx - 0.6, -21.6 + cy, 1.0, pal.accentHi); }
+      fb.thick(bx - 2.6, hy + 5.4, bx, hy + 6.4, 1.25, 1.25, ink);
+      fb.thick(bx, hy + 6.4, bx + 2.6, hy + 5.4, 1.25, 1.25, ink);
+      fb.polyO([bx - 2.4, hy + 5.2, bx - 1.2, hy + 5.4, bx - 1.8, hy + 7.6], pal.tooth, ink);
+      fb.polyO([bx + 2.4, hy + 5.2, bx + 1.2, hy + 5.4, bx + 1.8, hy + 7.6], pal.tooth, ink);
     }
-    if (p.stars > 0.5) ykStars(fb, fx, -28 + cy, 3, p.clock, pal.accent, P.white);
-    if (p.smear) { fb.thick(fx - 8, -12 + cy, fx - 22, -10 + cy, 2.0, 0.5, pal.eye, 150); fb.thick(fx + 8, -12 + cy, fx + 22, -10 + cy, 2.0, 0.5, pal.eye, 150); }
+    // whiskers
+    fb.line(bx - 4.6, hy + 4.0, bx - 12.0, hy + 3.0, pal.whisk, 205); fb.line(bx + 4.6, hy + 4.0, bx + 12.0, hy + 3.0, pal.whisk, 205);
+    fb.line(bx - 4.4, hy + 4.8, bx - 11.4, hy + 6.6, pal.whisk, 170); fb.line(bx + 4.4, hy + 4.8, bx + 11.4, hy + 6.6, pal.whisk, 170);
+    if (elite) { fb.diskO(bx, hy - 5.6, 1.8, pal.accent, ink); fb.disk(bx - 0.5, hy - 6.1, 0.7, pal.accentHi); fb.polyO([bx - 2.6, hy - 7.4, bx - 3.4, hy - 11.4, bx - 0.6, hy - 8.8, bx + 0.4, hy - 11.8, bx + 1.4, hy - 8.6, bx + 3.6, hy - 11.0, bx + 2.8, hy - 7.2], pal.accent, ink); }
+    if (p.stars > 0.5) ykStars(fb, bx, hy - 20, 3, p.clock, pal.accent, P.white);
+    if (p.smear) { fb.thick(bx - 12, -13 + cy, bx - 28, -11 + cy, 2.1, 0.5, pal.eye, 160); fb.thick(bx + 12, -13 + cy, bx + 28, -11 + cy, 2.1, 0.5, pal.eye, 160); }
+  } else {
+    // ================= BACK =================
+    // haunches + hind legs
+    fb.ellO(bx - 9.0 + (p.legB || 0) * 1.8, -6.4 + cy, 4.2, 5.4, pal.fur1, ink);
+    fb.ellO(bx + 9.0 - (p.legA || 0) * 1.8, -6.4 + cy, 4.2, 5.4, pal.fur1, ink);
+    fb.ell(bx - 9.2 + (p.legB || 0) * 1.8, -5.2 + cy, 2.0, 2.8, pal.fur0);
+    fb.ell(bx + 9.2 - (p.legA || 0) * 1.8, -5.2 + cy, 2.0, 2.8, pal.fur0);
+    const pl = -1.4 + by - Math.max(0, p.legB || 0) * 1.8, pr = -1.4 + by - Math.max(0, p.legA || 0) * 1.8;
+    fb.ellO(bx - 7.6 + (p.legB || 0) * 1.8, pl, 3.4, 2.2, pal.fur2, ink);
+    fb.ellO(bx + 7.6 - (p.legA || 0) * 1.8, pr, 3.4, 2.2, pal.fur2, ink);
+    fb.line(bx - 8.8 + (p.legB || 0) * 1.8, pl + 0.4, bx - 10.4 + (p.legB || 0) * 1.8, pl + 1.6, pal.tooth, 235);
+    fb.line(bx + 8.8 - (p.legA || 0) * 1.8, pr + 0.4, bx + 10.4 - (p.legA || 0) * 1.8, pr + 1.6, pal.tooth, 235);
+    // hunched back silhouette
+    const bodyR = [
+      bx - 11.4, -13.6 + cy, bx - 7.6, -21.6 + cy, bx - 1.6, -25.0 + cy, bx + 4.4, -24.4 + cy, bx + 9.6, -20.4 + cy, bx + 11.6, -13.6 + cy,
+      bx + 9.8, -6.6 + cy, bx, -4.4 + cy, bx - 9.8, -6.6 + cy,
+    ];
+    fb.polyO(bodyR, pal.fur1, ink);
+    fb.ell(bx, -7.6 + cy, 7.6, 3.2, pal.fur0);
+    fb.ell(bx - 7.0, -12.6 + cy, 2.8, 2.2, pal.fur2); fb.ell(bx + 7.0, -12.6 + cy, 2.8, 2.2, pal.fur2);
+    // spine ridge: bold segmented highlight + pale rim
+    fb.thick(bx, -19.4 + cy, bx, -5.0 + cy, 3.8, 2.2, pal.fur2);
+    fb.thick(bx - 0.4, -18.4 + cy, bx - 0.4, -5.6 + cy, 1.6, 1.0, pal.rim, 225);
+    for (let i = 0; i < 4; i++) {
+      const sy2 = -17.4 + i * 3.1 + cy;
+      fb.thick(bx - 5.0, sy2 + 0.5, bx + 5.0, sy2, 1.3, 1.3, pal.furHi, 215);
+      fb.thick(bx - 3.0, sy2 + 1.4, bx + 3.2, sy2 + 1.0, 1.1, 1.1, pal.fur0, 220);
+    }
+    // hackle tufts along the spine top
+    for (let i = 0; i < 3; i++) { const hx = bx - 3 + i * 3, hy = -24.4 + cy + Math.abs(i - 1) * 1.2; fb.polyO([hx - 2.2, hy + 1.8, hx + 0.4, hy - 3.2, hx + 2.4, hy + 2.0], pal.fur2, ink); fb.line(hx + 0.4, hy + 0.6, hx + 0.4, hy - 2.4, pal.rim, 210); }
+    // brush tail curling up across the rump
+    {
+      const tr = p.tailA || 0, tc = p.tailCurl || 0;
+      const tp = new Float32Array(21), tw = [3.0, 4.2, 3.8, 3.0, 2.2, 1.5, 0.9, 0.4];
+      huPts(bx + 0.6, -9.0 + cy, bx + 8.0 + tr * 3, -14.5 + cy - tc * 0.6, bx + 14.0 + tr * 8 - tc * 2.4, -30.0 + cy - tc * 3.8, tw, tp, 0);
+      huRibbon(fb, tp, tw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.58);
+      fb.thick(tp[6], tp[7] - 0.4, tp[12], tp[13] - 0.2, 1.2, 0.9, pal.rim, 220);
+      const ttx = bx + 14.0 + tr * 8 - tc * 2.4, tty = -30.0 + cy - tc * 3.8;
+      // brush tip: flared bristles + ink drip
+      fb.polyO([ttx - 3.0, tty + 2.6, ttx - 4.6, tty - 2.6, ttx - 0.6, tty - 0.6, ttx + 1.0, tty - 5.4, ttx + 3.2, tty - 1.0, ttx + 5.2, tty - 3.4, ttx + 4.0, tty + 2.6], pal.fur1, ink);
+      fb.line(ttx - 0.8, tty - 1.2, ttx + 1.4, tty + 2.4, pal.rim, 220);
+      fb.line(ttx + 2.6, tty - 1.4, ttx + 3.2, tty + 2.0, pal.fur3, 220);
+      fb.ell(ttx + 2.6, tty + 6.0 + ((fi) % 2), 1.2, 1.6, pal.inkHi, 235);
+      fb.ell(ttx - 2.0, tty + 8.2, 1.0, 1.3, pal.ink, 225);
+    }
+    ykDrip(fb, bx - 6.4, -11.6 + cy, 1.0, pal, ink);
+    ykDrip(fb, bx + 5.8, -13.4 + cy, 0.9, pal, ink);
+    // ears from behind
+    const hy = -22 + cy - (p.headUp || 0) * 1.2 + (p.headY || 0);
+    fb.polyO([bx - 9.0, hy - 2.8, bx - 10.4, hy - 14.4, bx - 3.2, hy - 6.6], pal.fur1, ink);
+    fb.polyO([bx + 9.0, hy - 2.8, bx + 10.4, hy - 14.4, bx + 3.2, hy - 6.6], pal.fur1, ink);
+    fb.poly([bx - 8.2, hy - 4.2, bx - 9.0, hy - 11.6, bx - 4.6, hy - 6.4], pal.fur0);
+    fb.poly([bx + 8.2, hy - 4.2, bx + 9.0, hy - 11.6, bx + 4.6, hy - 6.4], pal.fur0);
+    fb.poly([bx - 6.2, hy - 5.6, bx - 7.0, hy - 10.2, bx - 4.8, hy - 7.0], pal.ear, 235);
+    fb.poly([bx + 6.2, hy - 5.6, bx + 7.0, hy - 10.2, bx + 4.8, hy - 7.0], pal.earHi, 235);
+    fb.line(bx - 8.4, hy - 5.0, bx - 9.2, hy - 11.0, pal.rim, 200);
+    fb.line(bx + 8.4, hy - 5.0, bx + 9.2, hy - 11.0, pal.rim, 220);
+    // back of head
+    fb.ellO(bx, hy, 8.6, 6.6, pal.fur1, ink);
+    fb.ell(bx, hy - 2.0, 6.0, 2.8, pal.fur2);
+    fb.thick(bx - 3.6, hy - 2.8, bx + 3.6, hy - 2.8, 1.2, 1.2, pal.rim, 225);
+    fb.poly([bx - 6.2, hy + 3.8, bx - 4.2, hy + 6.8, bx - 2.0, hy + 4.6, bx, hy + 7.2, bx + 2.4, hy + 4.4, bx + 4.4, hy + 6.6, bx + 6.2, hy + 3.6], pal.fur1);
+    if (elite) { fb.diskO(bx, hy - 5.4, 2.0, pal.accent, ink); fb.disk(bx - 0.6, hy - 6.0, 0.8, pal.accentHi); }
+    if (p.stars > 0.5) ykStars(fb, bx, -34 + cy, 3, p.clock, pal.accent, P.white);
+    if (p.smear) { fb.thick(bx - 9, -14 + cy, bx - 25, -12 + cy, 2.1, 0.5, pal.eye, 160); fb.thick(bx + 9, -14 + cy, bx + 25, -12 + cy, 2.1, 0.5, pal.eye, 160); }
   }
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 11);
-    // splatter droplets
     const d = p.dissolve;
-    for (let i = 0; i < 7; i++) {
-      const a = i * 0.9 + 0.4, rad = 8 + d * 14 + (i % 3) * 3;
-      fb.ell(bx + Math.cos(a) * rad, -8 + Math.sin(a) * rad * 0.7 - d * 6, 1.5 * (1 - d * 0.5), 1.1, i % 2 ? pal.ink : pal.inkHi, 230);
+    for (let i = 0; i < 8; i++) {
+      const a = i * 0.9 + 0.4, rad = 9 + d * 16 + (i % 3) * 3;
+      fb.ell(bx + Math.cos(a) * rad, -9 + Math.sin(a) * rad * 0.7 - d * 6, 1.6 * (1 - d * 0.5), 1.2, i % 2 ? pal.ink : pal.inkHi, 232);
+      if (i % 3 === 0) fb.disk(bx + Math.cos(a) * rad - 1, -10 + Math.sin(a) * rad * 0.7 - d * 6, 0.8, pal.rim, 225);
     }
   }
+  fb.polish({ cool: '#b0e4ff', warm: '#ffc27a', ink: '#0c1020', coolK: 0.56, warmK: 0.28 });
 }
 
 function sumiLeg(fb, x, cy, groundY, lift, pal, far) {
-  const hipY = -7 + cy, pawY = -1.4 + groundY + lift;
+  const hipY = -8.6 + cy, pawY = -1.6 + groundY + lift;
   const col = far ? pal.fur0 : pal.fur1;
-  fb.limbO(x, hipY, x + 0.6, pawY, 3.4, 2.7, col, INK);
-  fb.ellO(x + 1.4, pawY - 0.2, 2.5, 1.8, far ? pal.fur0 : pal.fur2, INK);
-  if (!far) { fb.line(x + 2.6, pawY + 0.6, x + 4.4, pawY + 0.2, pal.tooth); }
+  const kx = x + 1.8, ky = (hipY + pawY) / 2 - 0.6;
+  fb.limbO(x, hipY, kx, ky, 3.8, 3.0, col, INK);
+  fb.limbO(kx, ky, x + 0.4, pawY - 0.6, 3.0, 2.5, col, INK);
+  if (!far) {
+    fb.thick(x + 0.8, hipY + 1.2, kx + 0.8, ky - 0.4, 0.9, 0.8, pal.fur3, 220);
+    fb.thick(kx + 0.8, ky + 0.4, x + 1.0, pawY - 1.6, 0.9, 0.7, pal.fur2, 210);
+  }
+  fb.ellO(x + 1.4, pawY - 0.2, 2.8, 1.9, far ? pal.fur1 : pal.fur2, INK);
+  if (!far) {
+    fb.line(x + 2.4, pawY + 0.6, x + 4.6, pawY + 0.2, pal.tooth, 240);
+    fb.line(x + 0.8, pawY - 0.8, x + 2.4, pawY - 1.2, pal.rim, 210);
+  }
 }
 
 ACTORS.sumi = {
-  cw: 96, ch: 72, ox: 48, oy: 52,
+  cw: 168, ch: 116, ox: 84, oy: 84,
   base: SUMI_BASE,
   clips: compileActor({ base: SUMI_BASE, clips: SUMI_CLIPS }),
   draw(fb, p, pose, view, face) { drawSumi(fb, p, view, pose, face); },
@@ -2610,16 +3079,20 @@ ACTORS.sumi = {
 // YOKAI 2 — CHOCHIN, the lantern imp (~40px, floats)
 // ===========================================================================
 const CHO_PAL = {
-  p0: '#d87a2e', p1: '#ffbe5a', p2: '#ffe08a', p3: '#fff4c8',
-  cap: '#1a1428', capHi: '#3a2c52', gold: '#f6c453', goldHi: '#ffe9a8',
-  fire0: '#ff6a2a', fire1: '#ff9a3a', fire2: '#ffd05a', fire3: '#fff8e0',
-  mouth: '#2a0e1e', throat0: '#7a1e1e', throat1: '#ff7a2a', tongue: '#e8484c', tongueHi: '#ff8a8a',
-  tooth: '#fff6e0', ink: '#1a1430', inkHi: '#3a2c6a', tail: '#2a1e4a',
-  eye: '#fff8e0', eyeRim: '#ffcf5a', tassel: '#d63a3f',
+  p0: '#8a2e18', p1: '#d8621f', p2: '#ff9e3c', p3: '#ffd472', p4: '#fff6da',
+  cap0: '#171226', cap1: '#2e264c', capHi: '#5a4e8a',
+  gold: '#f6c453', goldHi: '#ffe9a8', gold0: '#8a5a1e',
+  fire0: '#c2401c', fire1: '#ff6a22', fire2: '#ffb13c', fire3: '#ffe082', fire4: '#fff8e6',
+  mouth: '#1e0812', throat0: '#6a1418', throat1: '#e04a20', tongue: '#ff7a30', tongueHi: '#ffd06a',
+  tooth: '#fff4dc', tooth0: '#c9b89a',
+  mask0: '#3c0c18', mask1: '#6e1622', mask2: '#a5262c', maskHi: '#e04a42',
+  eye: '#ffd24a', eyeCore: '#fffbe8', eyeRim: '#ff8a2a',
+  rope: '#c9a05a', rope0: '#7a5a2c', tassel: '#d63a3f', tasselHi: '#ff8a7a',
+  wax: '#fff0c8', ink: '#1a1228', tail0: '#2a1640', tail1: '#4a2a6a', inkHi: '#6a4a9a',
 };
 const CHO_PAL_E = Object.assign({}, CHO_PAL, {
-  p1: '#ffd27a', p2: '#ffe9a8', cap: '#2a1430', gold: '#ffe9a8',
-  tassel: '#ff5a5f', ink: '#2a1438', inkHi: '#7a3a6a',
+  p1: '#e07a24', p2: '#ffb347', p3: '#ffe08a', cap0: '#241226', cap1: '#3e2450', capHi: '#7a4a9a',
+  gold: '#ffe9a8', mask2: '#c0303a', maskHi: '#ff7a62', tassel: '#ff5a5f', tail1: '#5a2a7a',
 });
 
 const CHO_BASE = {
@@ -2699,179 +3172,268 @@ const CHO_CLIPS = {
   },
 };
 
-function choFlame(fb, x, y, h, w, pal, ink, lean) {
-  const lx = x + (lean || 0) * h * 0.4;
-  fb.polyO([x - w, y, x - w * 0.7, y - h * 0.45, lx - w * 0.35, y - h * 0.72, lx, y - h, lx + w * 0.5, y - h * 0.62, x + w * 0.9, y - h * 0.4, x + w, y], pal.fire1, ink);
-  fb.poly([x - w * 0.55, y - 0.6, x - w * 0.25, y - h * 0.45, lx, y - h * 0.76, x + w * 0.45, y - h * 0.4, x + w * 0.5, y - 0.6], pal.fire2);
-  fb.poly([x - w * 0.22, y - 1, lx, y - h * 0.52, x + w * 0.22, y - 1], pal.fire3);
+function choFlame(fb, x, y, h, w, pal, ink, lean, hot) {
+  const lx = x + (lean || 0) * h * 0.45;
+  const c1 = hot ? pal.fire2 : pal.fire1, c2 = hot ? pal.fire3 : pal.fire2, c3 = hot ? pal.fire4 : pal.fire3;
+  fb.polyO([x - w, y, x - w * 0.86, y - h * 0.36, lx - w * 0.42, y - h * 0.68, lx - w * 0.1, y - h * 0.9, lx + w * 0.06, y - h, lx + w * 0.4, y - h * 0.62, x + w * 0.84, y - h * 0.42, x + w * 0.96, y - h * 0.12, x + w, y], c1, ink);
+  fb.poly([x - w * 0.56, y - 0.8, x - w * 0.34, y - h * 0.4, lx - w * 0.04, y - h * 0.74, lx + w * 0.2, y - h * 0.5, x + w * 0.42, y - h * 0.34, x + w * 0.5, y - 0.8], c2);
+  fb.poly([x - w * 0.26, y - 1.2, lx - w * 0.02, y - h * 0.5, x + w * 0.2, y - 1.2], c3);
 }
 
+// CHOCHIN v2 — tall hanging lantern specter with a lacquered oni mask, flame-hair
+// crown, tattered paper edges, rope + ghost-smoke tail.
 function drawChochin(fb, p, view, pose) {
   const pal = (pose && pose.elite) ? CHO_PAL_E : CHO_PAL, ink = INK;
   const elite = pose && pose.elite;
-  const back = view === 2;
+  const back = view === 2, front = view === 1, side = !back && !front;
+  const turn = view === 3 ? 1 : view === 4 ? -1 : 0;
   const fi = p._fi || 0;
-  const cx = p.x + p.sway * 0.5, cy = -29 + p.lift + p.bob * 1.6, lean = p.lean + p.sway * 0.4;
-  const rx = 11.5 + p.swell * 2.1 - p.deflate * 4.2, ry = 13 * (1 - p.deflate * 0.30) + p.swell * 2.7;
-  // floor shadow + ember glow
-  fb.ell(cx * 0.7, 1.8, 12 + p.flame * 1.5, 3.4, C('#04060d'), 120);
-  fb.ell(cx * 0.7, 1.8, 15 + p.flame * 4, 4.6, C('#ff7a2a'), 26 + Math.min(30, p.flame * 16));
+  const cx = p.x + p.sway * 0.6, lean = p.lean + p.sway * 0.5;
+  const cy = -38 + p.lift + p.bob * 1.5;
+  const rx = Math.max(4.5, 10.2 + p.swell * 1.7 - p.deflate * 3.4);
+  const ry = Math.max(7, 16.5 - p.deflate * 4.4 + p.swell * 2.2);
+  const topY = cy - ry + 1.5, botY = cy + ry - 1.5;
+  // floor shadow + ember pools
+  fb.ell(cx * 0.6, 2.0, 13 + p.flame * 1.6, 3.6, C('#04060d'), 125);
+  fb.ell(cx * 0.6, 2.0, 16 + p.flame * 4.2, 4.8, C('#ff7a2a'), 22 + Math.min(30, p.flame * 15));
   // rise swirl
   if (p.swirl > 0.05) {
     const s = p.swirl;
-    fb.arc(cx, 6, 18 * s, 0.2, 2.6, 2.2, pal.tail, 200);
-    fb.arc(cx, 6, 11 * s, 3.3, 5.6, 1.8, pal.inkHi, 190);
-    fb.arc(cx, 6, 23 * s, 0.8, 2.2, 1.5, pal.fire1, 150);
+    fb.arc(cx, 7, 20 * s, 0.2, 2.6, 2.4, pal.tail1, 200);
+    fb.arc(cx, 7, 12 * s, 3.3, 5.6, 1.9, pal.inkHi, 190);
+    fb.arc(cx, 7, 26 * s, 0.8, 2.2, 1.6, pal.fire1, 160);
   }
-  // ghost tail under lantern
-  const t0x = cx - lean * 1.2, t0y = cy + ry + 3;
-  const tail = new Float32Array(16), tw = [3.4, 3.8, 3.2, 2.3, 1.3, 0.4];
-  huPts(t0x, t0y, t0x - 2 + p.tailA * 3, t0y + 5.5, t0x - 3 - p.tailA * 5, t0y + 11.5 + Math.max(0, 1 - p.flame) * 3, tw, tail, 0);
-  huRibbon(fb, tail, tw, pal.tail, ink, '#181030', -1, pal.inkHi, 1, 0.1, 0.6);
-  fb.disk(t0x - 3 - p.tailA * 5, t0y + 11 + Math.max(0, 1 - p.flame) * 3, 1.2, pal.fire1, 220);
-  // little wisp hands
+  // ---- ghost-smoke tail under lantern (curls with tailA) ----
+  {
+    const t0x = cx - lean * 0.8, t0y = botY + 2.5;
+    const swayT = Math.sin(fi * 0.5) * 1.2;
+    const tail = new Float32Array(24), tw = [4.2, 4.0, 3.4, 2.6, 1.8, 1.0, 0.4];
+    huPts(t0x, t0y, t0x - 1.5 + p.tailA * 3.5 + swayT, t0y + 5.2, t0x - 3 - p.tailA * 6 + swayT * 1.4, t0y + 10 + Math.max(0, 0.6 - p.flame) * 3.5, tw, tail, 0);
+    huRibbon(fb, tail, tw, pal.tail1, ink, pal.tail0, -1, pal.inkHi, 1, 0.1, 0.55);
+    fb.disk(t0x - 3 - p.tailA * 6 + swayT * 1.4, t0y + 10 + Math.max(0, 0.6 - p.flame) * 3.5, 1.25, pal.fire2, 235);
+    // ember motes shedding from the tail
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + fi * 0.3;
+      fb.disk(t0x - 6 + Math.cos(a) * 4, t0y + 8 + (i * 2.4) + Math.sin(a) * 1.5, 0.9, i ? pal.fire2 : pal.fire3, 220);
+    }
+  }
+  // ---- hanging rope + iron hook from above (behind the flame crown) ----
+  {
+    const hookX = cx + lean * 0.4, hookY = topY - 2, topR = hookY - 20;
+    fb.thick(hookX, topR, hookX + lean * 0.3, hookY - 4, 2.0, 2.2, pal.rope, 255);
+    fb.line(hookX + 0.7, topR + 1, hookX + 0.7 + lean * 0.3, hookY - 5, pal.rope0, 220);
+    for (let i = 0; i < 2; i++) {
+      const yy = topR + 5 + i * 8;
+      fb.thick(hookX - 1.5 + lean * i * 0.08, yy, hookX + 1.7 + lean * i * 0.08, yy + 2.2, 1.1, 1.1, pal.rope0, 230);
+    }
+    // iron ring at the rope top
+    fb.diskO(hookX, topR - 0.6, 1.9, pal.gold0 || pal.cap1, ink); fb.disk(hookX - 0.4, topR - 0.8, 0.7, pal.gold, 230);
+  }
+  // ---- flame-hair crown (behind cap) ----
+  const crownL = Math.max(0.45, p.flame * 0.75 + 0.2) * (p.deflate > 0.3 ? 0.66 : 1);
+  const capX = cx + lean * 0.8, capY = topY;
+  const flick = Math.sin(fi * 0.8) * 0.35;
+  // back row (darker, taller)
+  choFlame(fb, capX - 6.0, capY - 1.5, 15 * crownL * (0.86 + 0.1 * Math.sin(fi + 1)), 3.4, pal, ink, -0.5 + flick * 0.4, false);
+  choFlame(fb, capX + 5.8, capY - 1.5, 16 * crownL * (0.86 + 0.1 * Math.sin(fi + 2)), 3.4, pal, ink, 0.55 + flick * 0.4, false);
+  choFlame(fb, capX - 1.8, capY - 2.5, 21 * crownL, 4.2, pal, ink, -0.22 + flick * 0.5, true);
+  choFlame(fb, capX + 2.6, capY - 2.5, 18 * crownL, 3.6, pal, ink, 0.3 + flick * 0.5, false);
+  // ---- wisp arms (small flame claws on smoke arms) ----
   for (const s of [-1, 1]) {
     const arm = s < 0 ? p.armL : p.armR;
-    const ax = cx + s * (rx + 4.5), ay = cy + 2 + arm * 2.2 + Math.sin(fi * 0.6 + s) * 1.0;
-    choFlame(fb, ax, ay, 5.5, 2.6, pal, ink, s * 0.6 + arm * 0.3);
-    fb.disk(ax, ay - 0.4, 1.3, pal.fire3);
+    const shx = cx + s * (rx - 0.5), shy = cy + 1.5;
+    const hx = cx + s * (rx + 5.2 + Math.max(-2, arm) * 1.1), hy = cy + 2 + Math.min(4, arm * 2.0) + Math.sin(fi * 0.6 + s) * 1.2;
+    // thin smoke arm ribbon
+    const ap = new Float32Array(12), aw = [1.8, 1.5, 1.2, 1.0];
+    huPts(shx, shy, shx + s * 2.4, shy + 1.4 - arm * 0.8, hx, hy, aw, ap, 0);
+    huRibbon(fb, ap, aw, pal.tail1, ink, pal.tail0, -1, pal.inkHi, 1);
+    // flame claw: three tongues
+    choFlame(fb, hx, hy + 1.5, 8.5, 2.8, pal, ink, s * 0.4 + arm * 0.25, true);
+    fb.line(hx - 1.4 * s, hy - 1.4, hx - 3.0 * s, hy - 3.6, pal.fire3, 230);
+    fb.line(hx, hy - 2.2, hx - 0.8 * s, hy - 5.0, pal.fire4, 235);
+    fb.line(hx + 1.4 * s, hy - 1.4, hx + 2.6 * s, hy - 3.4, pal.fire2, 230);
   }
-  // bottom cap + tassel
-  const bx = cx - lean * 1.0, by = cy + ry - 1;
-  fb.polyO([bx - 6, by, bx + 6, by, bx + 5, by + 3.6, bx - 5, by + 3.6], pal.cap, ink);
-  fb.thick(bx - 4.6, by + 1.2, bx + 4.6, by + 1.2, 1.1, 1.1, pal.gold);
-  // tassel
-  const ts = Math.sin(fi * 0.5) * 1.4;
-  fb.thick(bx + 1 + ts * 0.4, by + 3.6, bx + 2 + ts, by + 8.6, 1.3, 1.8, pal.tassel);
-  fb.ell(bx + 2 + ts, by + 9.2, 1.6, 1.9, pal.tassel);
-  // radial burst flare behind the body on strike (puffs/whoosh of flame)
+  // ---- radial flame burst behind the body on strike ----
   if (p.burst > 0.12) {
-    const b = p.burst;
-    const nSp = 10;
+    const b = p.burst, nSp = 11;
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < nSp; i++) {
         const a = i * Math.PI * 2 / nSp + 0.22 + pass * 0.3;
-        const r0 = (rx * 0.62), r1 = r0 + (pass ? 4.5 + b * 6 : 7.5 + b * 12) * (i % 2 ? 0.72 : 1);
-        const wA = 0.24 - pass * 0.06;
-        const x0 = cx + Math.cos(a - wA) * r0, y0 = cy + Math.sin(a - wA) * r0 * 0.95;
-        const x1 = cx + Math.cos(a + wA) * r0, y1 = cy + Math.sin(a + wA) * r0 * 0.95;
-        const x2 = cx + Math.cos(a) * r1, y2 = cy + Math.sin(a) * r1 * 0.95;
+        const r0 = rx * 0.7, r1 = r0 + (pass ? 4.5 + b * 6 : 8 + b * 13) * (i % 2 ? 0.72 : 1);
+        const wA = 0.22 - pass * 0.06;
+        const x0 = cx + Math.cos(a - wA) * r0, y0 = cy + Math.sin(a - wA) * r0 * 1.25;
+        const x1 = cx + Math.cos(a + wA) * r0, y1 = cy + Math.sin(a + wA) * r0 * 1.25;
+        const x2 = cx + Math.cos(a) * r1, y2 = cy + Math.sin(a) * r1 * 1.25;
         fb.polyO([x0, y0, x2, y2, x1, y1], pass ? pal.fire2 : pal.fire1, ink);
-        if (!pass) fb.poly([cx + Math.cos(a - wA * 0.5) * r0, cy + Math.sin(a - wA * 0.5) * r0 * 0.95, x2, y2, cx + Math.cos(a + wA * 0.5) * r0, cy + Math.sin(a + wA * 0.5) * r0 * 0.95], pal.fire3, 235);
+        if (!pass) fb.poly([cx + Math.cos(a - wA * 0.5) * r0, cy + Math.sin(a - wA * 0.5) * r0 * 1.25, x2, y2, cx + Math.cos(a + wA * 0.5) * r0, cy + Math.sin(a + wA * 0.5) * r0 * 1.25], pal.fire4, 235);
       }
     }
-    fb.ell(cx, cy, rx * 0.8 + b * 3, ry * 0.8 + b * 3, pal.fire1, 45);
+    fb.ell(cx, cy, rx * 0.8 + b * 3.4, ry * 0.8 + b * 3.4, pal.fire1, 46);
   }
-  // body barrel
-  const body = [];
-  for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; body.push(cx + Math.cos(a) * rx * (1 + 0.06 * Math.sin(a * 2)), cy + Math.sin(a) * ry + lean * (1 - Math.sin(a)) * 0.5); }
-  fb.polyO(body, pal.p1, ink);
-  // shade right side + bottom
-  fb.poly([cx + rx * 0.35, cy - ry * 0.8, cx + rx * 0.95, cy - ry * 0.2, cx + rx * 0.95, cy + ry * 0.45, cx + rx * 0.4, cy + ry * 0.92, cx + rx * 0.55, cy, cx + rx * 0.2, cy - ry * 0.4], pal.p0, 235);
-  // highlight band left
-  fb.poly([cx - rx * 0.72, cy - ry * 0.42, cx - rx * 0.42, cy - ry * 0.8, cx - rx * 0.18, cy - ry * 0.72, cx - rx * 0.46, cy - ry * 0.34, cx - rx * 0.66, cy + ry * 0.2, cx - rx * 0.84, cy + ry * 0.16], pal.p2);
-  fb.thick(cx - rx * 0.58, cy - ry * 0.46, cx - rx * 0.36, cy - ry * 0.68, 1.3, 1.3, pal.p3);
-  // ribs
-  for (let i = -2; i <= 2; i++) {
-    const ry2 = i / 2.6;
-    const y0 = cy + ry2 * ry, hw = rx * Math.sqrt(Math.max(0.05, 1 - ry2 * ry2 * 0.9));
-    fb.thick(cx - hw + 1.5, y0, cx + hw - 1.5, y0 + 0.4, 1.0, 1.0, pal.p0, 200);
-    if (i !== 0) fb.line(cx - hw + 3, y0 - 0.8, cx + hw - 3, y0 - 0.6, pal.p2, 150);
-  }
-  if (back) {
-    // back of lantern: paper seal + rib stitches, ember light leaking at seams
-    fb.ell(cx, cy - 1, 5.6, 5.6, pal.p0, 255);
-    fb.ell(cx, cy - 1, 4.4, 4.4, pal.p2, 255);
-    fb.thick(cx - 2.6, cy - 1, cx + 2.6, cy - 1, 1.4, 1.4, pal.cap);
-    fb.thick(cx, cy - 3.4, cx, cy + 1.6, 1.4, 1.4, pal.cap);
-    fb.disk(cx, cy - 1, 1.2, pal.tassel);
-    // seam glow
-    for (const s of [-1, 1]) fb.thick(cx + s * (rx - 2), cy - 3, cx + s * (rx - 1.6), cy + 4, 1.0, 0.8, pal.fire2, 200);
-  } else {
-    // ---- face: glowing eyes + jagged mouth with flame core ----
-    const open = Math.max(0, Math.min(1.2, p.mouth));
-    // eyes
+  // ---- tattered paper strips behind the barrel (side tears) ----
+  if (!back) {
     for (const s of [-1, 1]) {
-      const ex = cx + s * 4.6 + p.sway * 0.4, ey = cy - 4.2;
-      if (p.blink > 0.5) { fb.thick(ex - 2.4, ey, ex + 2.4, ey, 1.4, 1.4, ink); continue; }
-      fb.polyO([ex - 2.8, ey + 0.2, ex + 2.4 * s, ey - 2.4 - p.mouth * 0.4, ex + 3.2 * s, ey + 0.4, ex, ey + 2.4], pal.eyeRim, ink);
-      fb.poly([ex - 1.6, ey + 0.1, ex + 1.8 * s, ey - 1.6, ex + 2.2 * s, ey + 0.2, ex, ey + 1.5], pal.eye);
-      fb.disk(ex + s * 0.6, ey + 0.1, 1.2, ink);
-      fb.disk(ex + s * 0.4, ey - 0.2, 0.5, P.white);
-      // brow (mischief)
-      fb.thick(ex - 2.6 * s, ey - 3.4, ex + 2.6 * s, ey - 4.4, 1.3, 1.2, ink);
-    }
-    // mouth cavity
-    const mw = 6.6 + open * 1.6, mh = 2.2 + open * 4.4, my = cy + 2.6;
-    const mouth = [cx - mw, my - 0.8, cx - mw * 0.35, my - 1.8, cx + mw * 0.35, my - 1.8, cx + mw, my - 0.8, cx + mw * 0.8, my + mh * 0.55, cx + mw * 0.3, my + mh, cx - mw * 0.3, my + mh, cx - mw * 0.8, my + mh * 0.55];
-    fb.polyO(mouth, pal.mouth, ink);
-    // inner fire throat
-    if (open > 0.15) {
-      const fh = (open * 4.4);
-      fb.ell(cx, my + mh * 0.72, mw * 0.55, Math.max(0.8, fh * 0.42), pal.throat0);
-      fb.poly([cx - 1.8, my + mh * 0.9, cx, my + mh * 0.9 - fh * 0.78, cx + 1.8, my + mh * 0.9], pal.throat1);
-      fb.poly([cx - 0.7, my + mh * 0.86, cx, my + mh * 0.86 - fh * 0.42, cx + 0.7, my + mh * 0.86], pal.fire3);
-    }
-    // teeth (jagged)
-    for (const s of [-1, 0, 1]) {
-      const tx = cx + s * mw * 0.52;
-      fb.polyO([tx - 1.5, my - 1.5, tx + 1.5, my - 1.5, tx, my + 0.4 + (s === 0 ? 0.6 : 0)], pal.tooth, ink);
-      if (open > 0.5) fb.polyO([tx + s * 0.4 - 1.2, my + mh * 0.88, tx + s * 0.4 + 1.2, my + mh * 0.88, tx + s * 0.4, my + mh * 0.88 - 2.0], pal.tooth, ink);
-    }
-    // tongue: curls out and dangles
-    if (p.tongue > 0.05) {
-      const tl = 8 + p.tongue * 7, tx0 = cx + 1.5, ty0 = my + mh * 0.72;
-      const tg = new Float32Array(12), tw = [2.2, 2.5, 2.4, 2.0, 1.6, 1.1];
-      huPts(tx0, ty0, tx0 + 3 + p.tongue * 2, ty0 + tl * 0.45, tx0 + 5.5 + p.tongue * 3 + Math.sin(fi * 0.7) * 1.2, ty0 + tl, tw, tg, 0);
-      huRibbon(fb, tg, tw, pal.tongue, ink, '#a02a34', -1, pal.tongueHi, 1, 0.15, 0.5);
+      const tx = cx + s * (rx - 0.8), ty = cy - ry * 0.25;
+      fb.polyO([tx, ty, tx + s * 4.6, ty + 2.2, tx + s * 2.6, ty + 4.6, tx + s * 5.0, ty + 8.0, tx + s * 1.6, ty + 7.4, tx + s * 0.6, ty + 11.2, tx - s * 1.2, ty + 7.0], s > 0 ? pal.p1 : pal.p1, ink);
+      fb.line(tx + s * 0.4, ty + 1.6, tx + s * 3.0, ty + 6.4, s > 0 ? pal.p0 : pal.p2, 220);
     }
   }
-  // burst flare (strike / death)
-  if (p.burst > 0.05) {
-    const bxx = cx + 14, byy = cy + 3;
-    fb.glint(bxx, byy, 4 + p.burst * 5, pal.fire3, pal.fire2);
-    fb.glint(bxx + 5, byy - 4, 2 + p.burst * 2, P.white, pal.fire1);
-    fb.disk(bxx - 1, byy + 1, 3.5 + p.burst * 2.5, pal.fire2, 170);
-    fb.disk(bxx - 1, byy + 1, 1.8 + p.burst, pal.fire3, 240);
+  // ---- torn paper hem strips hanging under the barrel ----
+  for (let i = 0; i < 5; i++) {
+    const hx = cx - rx * 0.78 + i * (rx * 1.56 / 4), hy = botY - 1.2;
+    const len = 4.2 + ((i * 7 + fi) % 3) * 1.5;
+    const col = i % 2 ? pal.p1 : pal.p0;
+    fb.polyO([hx - 2.0, hy, hx + 2.0, hy, hx + 1.2 + (i - 2) * 0.3, hy + len, hx - 1.6 + (i - 2) * 0.3, hy + len * 0.8], col, ink);
   }
-  if (p.glow > 0.05) {
-    // charging embers gathering at mouth
-    const g = p.glow;
-    for (let i = 0; i < 5; i++) {
-      const a = fi * 0.5 + i * 1.257;
-      const rr = 12 - g * 5 + (i % 2) * 2;
-      fb.disk(cx + Math.cos(a) * rr + 5, cy + 3 + Math.sin(a) * rr * 0.6, 1.0 + g * 0.9, i % 2 ? pal.fire3 : pal.fire2, 235);
-    }
+  // ---- lantern barrel ----
+  const body = [];
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2;
+    const bulge = 1 + 0.07 * Math.cos(a * 2);
+    body.push(cx + Math.cos(a) * rx * bulge + lean * (0.4 - Math.sin(a) * 0.5), cy + Math.sin(a) * ry);
   }
-  // top cap + flame + finial
-  const tx = cx + lean * 0.9, ty = cy - ry;
-  fb.polyO([tx - 5.4, ty - 1.5, tx + 5.4, ty - 1.5, tx + 4.6, ty + 2.4, tx - 4.6, ty + 2.4], pal.cap, ink);
-  fb.thick(tx - 4.2, ty + 0.5, tx + 4.2, ty + 0.5, 1.1, 1.1, pal.gold);
-  fb.diskO(tx, ty - 2.6, 1.9, pal.gold, ink);
-  fb.disk(tx - 0.5, ty - 3.1, 0.7, pal.goldHi);
+  fb.polyO(body, pal.p1, ink);
+  // 5-tone cylindrical shading: deep right edge, dark low right, lit left band, hot core band, specular
+  fb.poly([cx + rx * 0.34, cy - ry * 0.96, cx + rx * 1.05, cy - ry * 0.3, cx + rx * 1.02, cy + ry * 0.5, cx + rx * 0.42, cy + ry * 0.98, cx + rx * 0.58, cy, cx + rx * 0.18, cy - ry * 0.4], pal.p0, 240);
+  fb.poly([cx + rx * 0.74, cy - ry * 0.6, cx + rx * 1.0, cy - ry * 0.1, cx + rx * 0.94, cy + ry * 0.42, cx + rx * 0.66, cy + ry * 0.82, cx + rx * 0.74, cy + ry * 0.1], pal.c0, 175);
+  // lit left band + highlight
+  fb.poly([cx - rx * 0.9, cy - ry * 0.1, cx - rx * 0.74, cy - ry * 0.62, cx - rx * 0.36, cy - ry * 0.94, cx - rx * 0.12, cy - ry * 0.86, cx - rx * 0.5, cy - ry * 0.46, cx - rx * 0.66, cy + ry * 0.2, cx - rx * 0.62, cy + ry * 0.66, cx - rx * 0.86, cy + ry * 0.36], pal.p2);
+  fb.thick(cx - rx * 0.62, cy - ry * 0.5, cx - rx * 0.34, cy - ry * 0.8, 1.5, 1.4, pal.p3);
+  fb.thick(cx - rx * 0.76, cy - ry * 0.16, cx - rx * 0.66, cy + ry * 0.3, 1.0, 1.0, pal.p4, 230);
+  // inner glow behind face (ember core)
+  fb.ell(cx + rx * 0.02, cy + ry * 0.12, rx * 0.62, ry * 0.68, pal.p2, 0); // no-op placeholder for symmetry
+  fb.ell(cx, cy + 1.5, rx * 0.5, ry * 0.56, pal.p3, 90);
+  // paper ribs (bamboo hoops) curved
+  for (let i = -3; i <= 3; i++) {
+    const f = i / 4.2, y0 = cy + f * ry, hw = rx * Math.sqrt(Math.max(0.08, 1 - f * f * 0.9));
+    fb.thick(cx - hw + 1.2, y0, cx + hw - 1.2, y0 + 0.5, 1.0, 1.0, pal.p0, 215);
+    if (i !== 0) fb.thick(cx - hw + 2.4, y0 - 0.85, cx + hw - 3.4, y0 - 0.55, 0.8, 0.8, pal.p3, 190);
+  }
+  // vertical seam
+  fb.line(cx + rx * 0.5, cy - ry * 0.8, cx + rx * 0.56, cy + ry * 0.8, pal.p0, 190);
+  // ---- iron caps (top + bottom) with gold rim + rivets ----
+  fb.polyO([capX - rx * 0.52, capY - 2.0, capX + rx * 0.52, capY - 2.0, capX + rx * 0.46, capY + 2.6, capX - rx * 0.46, capY + 2.6], pal.cap0, ink);
+  fb.poly([capX - rx * 0.44, capY - 1.4, capX - rx * 0.1, capY - 1.4, capX - rx * 0.14, capY + 0.6, capX - rx * 0.4, capY + 0.6], pal.capHi, 220);
+  fb.thick(capX - rx * 0.44, capY + 1.6, capX + rx * 0.44, capY + 1.6, 1.15, 1.15, pal.gold);
+  for (const s of [-1, 1]) { fb.disk(capX + s * rx * 0.3, capY + 0.1, 0.75, pal.goldHi); }
+  fb.diskO(capX, capY - 2.6, 2.0, pal.gold, ink); fb.disk(capX - 0.55, capY - 3.1, 0.7, pal.goldHi);
+  // bottom cap
+  fb.polyO([cx - rx * 0.5, botY - 1.6, cx + rx * 0.5, botY - 1.6, cx + rx * 0.42, botY + 2.4, cx - rx * 0.42, botY + 2.4], pal.cap0, ink);
+  fb.poly([cx - rx * 0.42, botY - 1.0, cx - rx * 0.12, botY - 1.0, cx - rx * 0.16, botY + 0.8, cx - rx * 0.38, botY + 0.8], pal.capHi, 215);
+  fb.thick(cx - rx * 0.42, botY + 1.4, cx + rx * 0.42, botY + 1.4, 1.1, 1.1, pal.gold);
+  // hanging rope knot + tassel under bottom cap
+  const ts = Math.sin(fi * 0.5) * 1.4;
+  fb.diskO(cx, botY + 3.4, 1.7, pal.tassel, ink);
+  fb.thick(cx + 0.4, botY + 4.8, cx + 1.2 + ts, botY + 9.2, 1.4, 1.9, pal.tassel);
+  fb.thick(cx + 0.2, botY + 5.4, cx + 0.6 + ts * 0.8, botY + 8.6, 0.7, 0.8, pal.tasselHi, 230);
+  fb.ell(cx + 1.3 + ts, botY + 9.9, 1.5, 1.8, pal.tassel);
+  fb.disk(cx + 0.9 + ts, botY + 9.4, 0.6, pal.goldHi, 235);
   if (elite) {
-    // crown spikes
-    fb.polyO([tx - 4.6, ty - 2.6, tx - 3.4, ty - 6.8, tx - 1.4, ty - 4.0, tx, ty - 7.8, tx + 1.4, ty - 4.0, tx + 3.4, ty - 6.8, tx + 4.6, ty - 2.6], pal.gold, ink);
-    fb.disk(tx, ty - 3.8, 1.0, pal.tassel);
+    // gold crown spikes beside the flame crown
+    fb.polyO([capX - rx * 0.56, capY - 2.4, capX - rx * 0.74, capY - 8.4, capX - rx * 0.26, capY - 4.2, capX, capY - 10.2, capX + rx * 0.26, capY - 4.2, capX + rx * 0.74, capY - 8.4, capX + rx * 0.56, capY - 2.4], pal.gold, ink);
+    fb.disk(capX, capY - 4.6, 1.25, pal.tassel);
+    fb.disk(capX - 0.4, capY - 5.0, 0.5, P.white, 220);
   }
-  // top flame wisp
-  const fh = (5.2 + p.flame * 2.2) * (p.deflate > 0.3 ? 0.55 : 1);
-  choFlame(fb, tx + lean * 0.5, ty - 3.4, fh, 3.2 + p.flame * 0.5, pal, ink, -lean * 0.25 + Math.sin(fi * 0.8) * 0.35);
-  if (p.stars > 0.5) ykStars(fb, cx, cy - ry - 8, 3, p.clock, pal.gold, pal.fire3);
+  // ---- face: oni mask (front & side) ----
+  if (!back) {
+    const fcx = cx + (side ? 1.8 * (p.faceish || 1) : 0) + lean * 0.15;
+    const fcy = cy - 0.4;
+    const fw = rx * 0.78, fh = ry * 0.66;
+    // lacquered mask plate with jaw extending down
+    const maskPts = [fcx - fw, fcy - fh * 0.86, fcx - fw * 0.45, fcy - fh * 1.02, fcx + fw * 0.45, fcy - fh * 1.02, fcx + fw, fcy - fh * 0.86, fcx + fw * 0.88, fcy + fh * 0.2, fcx + fw * 0.55, fcy + fh * 0.78, fcx + fw * 0.2, fcy + fh * (1.02 + Math.min(0.6, p.mouth * 0.4)), fcx - fw * 0.2, fcy + fh * (1.02 + Math.min(0.6, p.mouth * 0.4)), fcx - fw * 0.55, fcy + fh * 0.78, fcx - fw * 0.88, fcy + fh * 0.2];
+    fb.polyO(maskPts, pal.mask1, ink);
+    // mask shading: deep underside, lit upper-right cheek, highlight ridge
+    fb.poly([fcx - fw * 0.82, fcy + fh * 0.1, fcx - fw * 0.5, fcy + fh * 0.72, fcx - fw * 0.18, fcy + fh * 0.96, fcx - fw * 0.25, fcy + fh * 0.3, fcx - fw * 0.55, fcy - fh * 0.4], pal.mask0, 230);
+    fb.poly([fcx + fw * 0.2, fcy - fh * 0.96, fcx + fw * 0.92, fcy - fh * 0.8, fcx + fw * 0.8, fcy + fh * 0.1, fcx + fw * 0.5, fcy - fh * 0.2, fcx + fw * 0.36, fcy - fh * 0.7], pal.mask2);
+    fb.thick(fcx + fw * 0.2, fcy - fh * 0.9, fcx + fw * 0.8, fcy - fh * 0.76, 1.2, 1.2, pal.maskHi, 230);
+    // brow ridges: heavy gold-capped snarl
+    fb.polyO([fcx - fw * 0.98, fcy - fh * 0.5, fcx - fw * 0.16, fcy - fh * 0.28, fcx - fw * 0.08, fcy - fh * 0.08, fcx - fw * 0.9, fcy - fh * 0.2], pal.cap0, ink);
+    fb.polyO([fcx + fw * 0.98, fcy - fh * 0.5, fcx + fw * 0.16, fcy - fh * 0.28, fcx + fw * 0.08, fcy - fh * 0.08, fcx + fw * 0.9, fcy - fh * 0.2], pal.cap0, ink);
+    fb.thick(fcx - fw * 0.86, fcy - fh * 0.42, fcx - fw * 0.22, fcy - fh * 0.24, 0.9, 0.8, pal.gold, 235);
+    fb.thick(fcx + fw * 0.86, fcy - fh * 0.42, fcx + fw * 0.22, fcy - fh * 0.24, 0.9, 0.8, pal.goldHi, 235);
+    // slit glowing eyes (angled inward)
+    for (const s of [-1, 1]) {
+      const ex = fcx + s * fw * 0.48, ey = fcy - fh * 0.04;
+      const blink = p.blink > 0.5;
+      if (blink) { fb.thick(ex - fw * 0.3, ey, ex + fw * 0.3, ey + 0.4, 1.3, 1.3, pal.cap0); continue; }
+      const glow = 0.6 + 0.4 * (p.glow || 0);
+      fb.ell(ex, ey, fw * 0.4, fh * 0.24, pal.eyeRim, 70 * glow);
+      fb.polyO([ex - s * fw * 0.34, ey + fh * 0.06, ex + s * fw * 0.1, ey - fh * 0.17, ex + s * fw * 0.36, ey + fh * 0.04, ex + s * fw * 0.12, ey + fh * 0.15], pal.eye, ink);
+      fb.poly([ex - s * fw * 0.14, ey + fh * 0.05, ex + s * fw * 0.12, ey - fh * 0.08, ex + s * fw * 0.24, ey + fh * 0.02, ex + s * fw * 0.08, ey + fh * 0.08], pal.eyeCore);
+      fb.disk(ex - s * fw * 0.02, ey + fh * 0.02, 0.7, pal.pupil || pal.cap0);
+    }
+    // nose ridge
+    fb.polyO([fcx - 2.0, fcy - fh * 0.14, fcx + 2.0, fcy - fh * 0.14, fcx + 2.8, fcy + fh * 0.3, fcx, fcy + fh * 0.44, fcx - 2.8, fcy + fh * 0.3], pal.mask2, ink);
+    fb.line(fcx - 0.2, fcy - fh * 0.08, fcx - 0.4, fcy + fh * 0.34, pal.maskHi, 220);
+    fb.diskO(fcx, fcy + fh * 0.46, 1.15, pal.mask0, ink);
+    // fanged grin (opens with p.mouth)
+    const open = Math.max(0, Math.min(1.3, p.mouth));
+    const my = fcy + fh * 0.62, mw = fw * (0.72 + open * 0.14), mh = 2.4 + open * 5.6;
+    fb.polyO([fcx - mw, my - 1.0, fcx - mw * 0.4, my - 1.8, fcx + mw * 0.4, my - 1.8, fcx + mw, my - 1.0, fcx + mw * 0.72, my + mh * 0.62, fcx + mw * 0.24, my + mh, fcx - mw * 0.24, my + mh, fcx - mw * 0.72, my + mh * 0.62], pal.mouth, ink);
+    // inner ember fire
+    fb.ell(fcx, my + mh * 0.66, mw * 0.56, Math.max(0.7, mh * 0.42), pal.throat0);
+    fb.poly([fcx - mw * 0.34, my + mh * 0.94, fcx, my + mh * 0.94 - mh * (0.5 + 0.18 * open), fcx + mw * 0.34, my + mh * 0.94], pal.throat1);
+    fb.poly([fcx - mw * 0.14, my + mh * 0.9, fcx, my + mh * 0.9 - mh * (0.26 + 0.1 * open), fcx + mw * 0.14, my + mh * 0.9], pal.fire3);
+    // upper fangs (long canines + small teeth)
+    for (const s of [-1, 1]) {
+      const tx = fcx + s * mw * 0.56;
+      fb.polyO([tx - 1.35, my - 1.3, tx + 1.35, my - 1.3, tx + s * 0.3, my + 2.6 + open * 0.9], pal.tooth, ink);
+      fb.line(tx - 0.5, my - 0.8, tx, my + 1.4, pal.tooth0, 220);
+      const tx2 = fcx + s * mw * 0.2;
+      fb.polyO([tx2 - 1.0, my - 1.5, tx2 + 1.0, my - 1.5, tx2 + s * 0.1, my + 1.3], pal.tooth, ink);
+    }
+    // lower tusks
+    for (const s of [-1, 1]) {
+      const tx = fcx + s * mw * 0.4;
+      fb.polyO([tx - 1.15, my + mh * 0.86, tx + 1.15, my + mh * 0.86, tx + s * 0.2, my + mh * 0.86 - 2.3], pal.tooth, ink);
+    }
+    // ember tongue wisp when mouth wide (kept subtle, not a mascot tongue)
+    if (p.tongue > 0.75 && open > 0.45) {
+      const tl = 4 + (p.tongue - 0.75) * 8;
+      choFlame(fb, fcx + 1.0, my + mh * 0.9 + tl * 0.4, tl, 1.9, pal, ink, Math.sin(fi * 0.7) * 0.3, true);
+    }
+    // mask cheek studs
+    for (const s of [-1, 1]) { fb.disk(fcx + s * fw * 0.72, fcy + fh * 0.42, 0.95, pal.gold); fb.disk(fcx + s * fw * 0.72 - 0.3, fcy + fh * 0.42 - 0.3, 0.4, pal.goldHi); }
+    // mask top rim gold crest
+    fb.polyO([fcx - 3.4, fcy - fh * 0.98, fcx, fcy - fh * 1.28, fcx + 3.4, fcy - fh * 0.98, fcx, fcy - fh * 0.86], pal.gold, ink);
+    fb.disk(fcx - 0.6, fcy - fh * 1.02, 0.6, pal.goldHi);
+  } else {
+    // ---- BACK: seal paper + back ribs + ember cracks ----
+    fb.ell(cx, cy - 1, rx * 0.58, ry * 0.42, pal.p0, 235);
+    fb.ell(cx, cy - 1, rx * 0.46, ry * 0.32, pal.p2, 245);
+    // crossed seal strokes (kanji-like)
+    fb.thick(cx - 3.4, cy - 3.0, cx + 3.4, cy - 3.0, 1.5, 1.5, pal.cap0);
+    fb.thick(cx, cy - 6.0, cx, cy + 3.2, 1.5, 1.5, pal.cap0);
+    fb.thick(cx - 2.6, cy + 1.6, cx + 2.6, cy + 1.6, 1.3, 1.3, pal.cap0);
+    fb.diskO(cx, cy + 5.6, 1.4, pal.tassel, ink);
+    // glowing paper seams
+    for (const s of [-1, 1]) fb.thick(cx + s * (rx - 2.6), cy - 4, cx + s * (rx - 2.2), cy + 5, 1.0, 0.8, pal.fire2, 220);
+    for (let i = 0; i < 3; i++) { const yy = cy - 7 + i * 7; fb.line(cx - 3 + i, yy, cx - 1 + i * 2, yy + 3, pal.p4, 220); }
+  }
+  // ---- charging embers ----
+  if (p.glow > 0.05) {
+    const g = p.glow;
+    for (let i = 0; i < 6; i++) {
+      const a = fi * 0.5 + i * 1.257, rr = 15 - g * 5 + (i % 2) * 2.5;
+      fb.disk(cx + Math.cos(a) * rr, cy + 2 + Math.sin(a) * rr * 0.8, 1.0 + g * 0.9, i % 2 ? pal.fire3 : pal.fire2, 235);
+    }
+  }
+  if (p.burst > 0.25) { const bx2 = cx + 15, by2 = cy + 2; fb.glint(bx2, by2, 3.5 + p.burst * 4.5, pal.fire4, pal.fire2); fb.disk(bx2 - 1, by2 + 1, 3.2 + p.burst * 2.2, pal.fire2, 165); }
+  if (p.stars > 0.5) ykStars(fb, cx, topY - 24, 3, p.clock, pal.gold, pal.fire4);
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 23);
-    // paper scraps + embers
-    for (let i = 0; i < 9; i++) {
-      const a = i * 0.7 + 0.3, rad = 8 + p.dissolve * 18 + (i % 3) * 3;
-      const px = cx + Math.cos(a) * rad, py = cy - 2 + Math.sin(a) * rad * 0.8 - p.dissolve * 8;
-      if (i % 3 === 0) fb.disk(px, py, 1.6, pal.fire2, 230);
-      else fb.polyO([px - 2, py - 1.5, px + 2, py - 2, px + 2.4, py + 1.4, px - 1.6, py + 1.8], i % 2 ? pal.p1 : pal.p0, ink);
+    for (let i = 0; i < 10; i++) {
+      const a = i * 0.7 + 0.3, rad = 9 + p.dissolve * 18 + (i % 3) * 3;
+      const px = cx + Math.cos(a) * rad, py = cy - 2 + Math.sin(a) * rad * 0.9 - p.dissolve * 8;
+      if (i % 3 === 0) fb.disk(px, py, 1.7, pal.fire2, 235);
+      else fb.polyO([px - 2, py - 1.5, px + 2, py - 2, px + 2.4, py + 1.4, px - 1.6, py + 1.8], i % 2 ? pal.p2 : pal.p1, ink);
     }
   }
+  fb.polish({ cool: '#ffe1a8', warm: '#ff9a5a', ink: '#1e1224', coolK: 0.34, warmK: 0.3 });
 }
 
 ACTORS.chochin = {
-  cw: 96, ch: 92, ox: 48, oy: 70,
+  cw: 150, ch: 150, ox: 75, oy: 112,
   base: CHO_BASE,
   clips: compileActor({ base: CHO_BASE, clips: CHO_CLIPS }),
   draw(fb, p, pose, view, face) { drawChochin(fb, p, view, pose); },
@@ -2882,16 +3444,19 @@ ACTORS.chochin = {
 // YOKAI 3 — KASA, the umbrella yokai (~48px)
 // ===========================================================================
 const KASA_PAL = {
-  c0: '#231b5e', c1: '#392e94', c2: '#5446c4', c3: '#837aec', rim: '#1a1446',
-  rib: '#e8c46a', ribHi: '#fff0b8', trim: '#d63a3f', inside: '#5a1f44',
-  bone0: '#8a7a5e', bone1: '#cdbb92', bone2: '#f4e6c4', wood0: '#5a3a22', wood1: '#8a5e36', wood2: '#c08a4e',
-  strap: '#d63a3f', eyeW: '#fff0c8', eyeShade: '#e8b868', iris: '#3a1e5e', irisHi: '#b06aff', pupil: '#12080c',
-  tongue: '#e8484c', tongueHi: '#ff8a8a', tongue0: '#9a2834',
-  shield0: '#4bbd8c', shield1: '#b6ffe6', gold: '#f6c453', goldHi: '#ffe9a8', patch: '#f6e6c8', seal: '#d63a3f', ink: '#1a1430',
+  c0: '#1a123e', c1: '#2b226c', c2: '#463cb0', c3: '#6e60e0', cHi: '#a89cff',
+  rib: '#e8c46a', ribHi: '#fff0b8', rib0: '#9a7a34', trim: '#d63a3f',
+  inside: '#3a1438', inside0: '#1a081e',
+  straw0: '#3e2a1a', straw1: '#72522a', straw2: '#a88246', straw3: '#e0be7c', strawHi: '#fff0c4',
+  bone0: '#7a6e5c', bone1: '#b8a888', bone2: '#ece0c4',
+  wood0: '#4a2e1a', wood1: '#8a5e36', wood2: '#c8985a',
+  strap: '#d63a3f', eyeW: '#fff2d0', eyeShade: '#e0aa58', iris0: '#2a1248', iris: '#5a2a9a', irisHi: '#c07aff', irisGold: '#ffcf5a', pupil: '#12080c', glow: '#ffd45a',
+  tongue: '#e8484c', tongueHi: '#ff9a90', tongue0: '#8e2230',
+  shield0: '#4bbd8c', shield1: '#b6ffe6', gold: '#f6c453', goldHi: '#ffe9a8', patch: '#f6e6c8', seal: '#d63a3f', rain: '#a9c8ff', ink: '#1a1228',
 };
 const KASA_PAL_E = Object.assign({}, KASA_PAL, {
-  c0: '#4a0f24', c1: '#7a1830', c2: '#b02538', c3: '#ff6a6a', rim: '#2a0818',
-  rib: '#ffe9a8', ribHi: '#ffffff', inside: '#3a1024', gold: '#ffe9a8',
+  c0: '#3a0c20', c1: '#6a1630', c2: '#a42238', c3: '#e85058', cHi: '#ff9a90',
+  rib: '#ffe9a8', ribHi: '#ffffff', inside: '#2a0c20', gold: '#ffe9a8', iris: '#b0304a', irisHi: '#ff9a8a', iris0: '#3a0c20', irisGold: '#ffe08a',
 });
 
 const KASA_BASE = {
@@ -2980,193 +3545,272 @@ KASA_CLIPS.guard = KASA_CLIPS.shield;
 
 function kasaClaw(fb, x, y, ang, pal, ink) {
   for (let i = -1; i <= 1; i++) {
-    const a = ang + i * 0.5;
-    fb.thick(x, y, x + Math.cos(a) * 4.2, y + Math.sin(a) * 4.2, 1.6, 0.8, pal.bone2);
-    fb.line(x + Math.cos(a) * 3.2, y + Math.sin(a) * 3.2, x + Math.cos(a) * 4.4, y + Math.sin(a) * 4.4, ink);
+    const a = ang + i * 0.55;
+    fb.thick(x, y, x + Math.cos(a) * 4.6, y + Math.sin(a) * 4.6, 1.6, 0.8, pal.bone2);
+    fb.line(x + Math.cos(a) * 3.4, y + Math.sin(a) * 3.4, x + Math.cos(a) * 4.8, y + Math.sin(a) * 4.8, ink);
   }
 }
 function kasaArm(fb, sx, sy, hx, hy, pal, ink, back) {
-  const ex = (sx + hx) / 2 + (sy - hy) * 0.12, ey = (sy + hy) / 2 + 3.2;
-  fb.limbO(sx, sy, ex, ey, 3.0, 2.6, back ? pal.bone0 : pal.bone1, ink);
-  fb.limbO(ex, ey, hx, hy, 2.6, 2.2, back ? pal.bone0 : pal.bone2, ink);
-  fb.disk(ex, ey, 1.8, back ? pal.bone0 : pal.bone2);
+  const ex = (sx + hx) / 2 + (sy - hy) * 0.14, ey = (sy + hy) / 2 + 3.4;
+  fb.limbO(sx, sy, ex, ey, 2.8, 2.4, back ? pal.bone0 : pal.bone1, ink);
+  fb.limbO(ex, ey, hx, hy, 2.4, 2.0, back ? pal.bone0 : pal.bone2, ink);
+  fb.thick(ex - 0.8, ey - 0.8, hx - 0.8, hy - 0.8, 0.8, 0.6, back ? pal.bone1 : P.paper2, 200);
+  fb.diskO(ex, ey, 2.0, back ? pal.bone0 : pal.bone1, ink);
+  fb.disk(ex - 0.5, ey - 0.6, 0.7, back ? pal.bone1 : pal.bone2, 230);
   kasaClaw(fb, hx, hy, Math.atan2(hy - ey, hx - ex), pal, ink);
 }
+function kasaGetaLeg(fb, hipX, hipY, footX, footY, pal, ink, back, dangle) {
+  // thin straw-wrapped shin + wooden geta sandal with red strap
+  const kx = (hipX + footX) / 2 + (dangle ? -1.5 : 1.2), ky = (hipY + footY) / 2;
+  fb.limbO(hipX, hipY, kx, ky, 3.0, 2.6, back ? pal.bone0 : pal.bone1, ink);
+  fb.limbO(kx, ky, footX, footY - 1.4, 2.6, 2.2, back ? pal.bone0 : pal.bone2, ink);
+  fb.thick(hipX - 0.2, hipY + 1.4, kx - 0.2, ky - 0.4, 0.9, 0.8, back ? pal.straw2 : pal.strawHi, 205);
+  fb.diskO(kx, ky, 2.0, back ? pal.bone0 : pal.bone1, ink);
+  fb.disk(kx - 0.6, ky - 0.6, 0.7, back ? pal.bone1 : pal.bone2, 235);
+  // ankle wrap
+  fb.thick(footX - 1.8, footY - 3.4, footX + 1.8, footY - 3.2, 1.3, 1.3, pal.straw2, 235);
+  // tabi foot peeking above sandal
+  fb.ellO(footX + 0.6, footY - 1.7, 3.0, 1.8, back ? pal.bone1 : pal.bone2, ink);
+  // geta plank + two teeth
+  fb.rect(footX - 2.6, footY - 0.5, footX - 0.9, footY + 0.8, pal.wood0);
+  fb.rect(footX + 1.2, footY - 0.5, footX + 2.9, footY + 0.8, pal.wood0);
+  fb.thick(footX - 3.0, footY - 0.55, footX + 4.2, footY - 0.55, 1.55, 1.55, back ? pal.wood0 : pal.wood1);
+  fb.thick(footX - 2.6, footY - 1.0, footX + 3.6, footY - 1.0, 0.8, 0.8, back ? pal.wood1 : pal.wood2, 220);
+  fb.thick(footX - 1.6, footY - 3.2, footX + 0.4, footY - 1.6, 1.15, 1.15, pal.strap);
+  fb.thick(footX + 0.4, footY - 1.6, footX + 2.8, footY - 3.1, 1.15, 1.15, pal.strap);
+}
 
+// KASA v2 — tall one-eyed umbrella ghost: tattered violet wagasa canopy with a
+// huge glowing eye, lolling tongue, ragged straw cloak, dangling sandaled limbs.
 function drawKasa(fb, p, view, pose) {
   const pal = (pose && pose.elite) ? KASA_PAL_E : KASA_PAL, ink = INK;
   const elite = pose && pose.elite;
   const fi = p._fi || 0;
-  const cx = p.x + p.lean * 0, by = p.lift, sq = p.squash;
-  // geometry
-  const rimY = -25 + by + (1 - sq) * 14, rimW = 21.5 * (0.92 + 0.08 * sq);
-  const topY = rimY - 17 * (0.9 + 0.1 * sq) + p.tilt * 0.15;
-  const tx = cx + p.tilt + p.tiltY * 0.4, ty = topY;
-  const domeH = rimY - ty;
-  // shadow
-  fb.ell(cx * 0.7, 1.8, 17, 4.2, C('#04060d'), 125);
+  const back = view === 2, front = view === 1, side = !back && !front;
+  const cx = p.x + (p.lean || 0) * 0.5, by = p.lift, sq = p.squash;
+  const rimY = -35 + by + (1 - sq) * 11, rimW = 24.5 * (0.92 + 0.08 * sq);
+  const topY = rimY - 22.5 * (0.9 + 0.1 * sq) + p.tilt * 0.15;
+  const tx = cx + p.tilt + p.tiltY * 0.4, ty = topY, domeH = rimY - ty;
+  const footY = -1.6 + Math.min(0, by) * 0.5;
+  // floor shadow + swirl
+  fb.ell(cx * 0.7, 2.0, 18, 4.4, C('#04060d'), 125);
   if (p.swirl > 0.05) {
     const s = p.swirl;
-    fb.arc(cx, 5, 22 * s, 0.3, 2.7, 2.4, pal.c1, 210);
-    fb.arc(cx, 5, 13 * s, 3.4, 5.6, 2.0, pal.rib, 190);
+    fb.arc(cx, 6, 24 * s, 0.3, 2.7, 2.5, pal.c1, 215);
+    fb.arc(cx, 6, 14 * s, 3.4, 5.6, 2.0, pal.rib, 195);
+    fb.arc(cx, 6, 30 * s, 0.9, 2.3, 1.5, pal.rain, 140);
   }
-  // --- geta leg + pole (drawn behind body) ---
-  const legPivotX = cx - 1, legGround = 0 + Math.max(-3, by * 0.6) + Math.abs(p.legT) * 0;
-  // single straw/bone leg with foot on floor: ankle swings with legT
-  const kneeX = legPivotX + p.legT * 2.5, kneeY = rimY + 8 + by * 0.3, footX = legPivotX + p.legT * 4.5 - 1, footY = -3.2 + by * 0.5 + Math.max(0, -by * 0.2) + (p.lift > -1 ? 0 : 0);
-  // wooden shaft (center pole)
-  fb.limbO(cx, rimY + 1, footX - 1, kneeY + 2, 4.4, 3.6, pal.wood1, ink);
-  fb.thick(cx + 0.8, rimY + 2, footX - 0.4, kneeY + 1, 1.3, 1.1, pal.wood2);
-  fb.thick(cx - 1.6, rimY + 4.5, footX - 2.4, rimY + 5.2, 1.6, 1.6, pal.gold);
-  // shin
-  fb.limbO(footX - 1, kneeY + 2, footX, footY - 1, 3.4, 2.8, pal.bone1, ink);
-  fb.thick(footX - 2, kneeY + 4, footX - 1.2, footY - 2, 1.0, 0.9, pal.bone2);
-  // geta sandal
-  fb.polyO([footX - 6.5, footY - 0.6, footX + 6.5, footY - 0.6, footX + 6, footY + 0.6, footX - 6, footY + 0.6], pal.wood1, ink);
-  fb.polyO([footX - 5.5, footY + 0.6, footX - 3.6, footY + 0.6, footX - 3.6, footY + 2.8, footX - 5.5, footY + 2.8], pal.wood0, ink);
-  fb.polyO([footX + 2.2, footY + 0.6, footX + 4.2, footY + 0.6, footX + 4.2, footY + 2.8, footX + 2.2, footY + 2.8], pal.wood0, ink);
-  fb.thick(footX - 3.4, footY - 1.6, footX + 3.4, footY - 1.6, 1.2, 1.2, pal.strap);
-  fb.thick(footX - 3.4, footY - 1.6, footX, footY - 0.6, 1.6, 1.6, pal.bone2);
-  fb.thick(footX + 3.4, footY - 1.6, footX, footY - 0.6, 1.6, 1.6, pal.bone2);
-  // --- arms (behind canopy rim) ---
-  kasaArm(fb, cx + rimW - 2 + p.tilt * 0.4, rimY + 2, cx + rimW + 5 + p.armRx, rimY + 6 + p.armRy + by * 0.4, pal, ink, false);
-  kasaArm(fb, cx - rimW + 4 + p.tilt * 0.4, rimY + 2, cx - rimW - 4 + p.armLx, rimY + 6 + p.armLy + by * 0.4, pal, ink, true);
-  // --- inside of canopy (visible under rim when tilted/lifted) ---
-  fb.ell(cx + p.tilt * 0.5, rimY + 2.2 + by * 0.1, rimW - 1.5, 4.6, pal.inside, 255);
-  fb.ell(cx + p.tilt * 0.5, rimY + 1.6 + by * 0.1, rimW - 6, 2.4, '#2a0c24', 255);
-  // --- canopy dome ---
+  // ---- rain streaks around the silhouette ----
+  for (let i = 0; i < 7; i++) {
+    const rx0 = cx - 26 + ((i * 37 + 11) % 52), ry0 = -66 + ((i * 23 + 7) % 54) + ((fi * 3 + i * 5) % 6);
+    fb.line(rx0, ry0, rx0 - 1.6, ry0 + 6.5, pal.rain, 130);
+  }
+  // ---- dark underside of the canopy ----
+  fb.ell(cx + p.tilt * 0.5, rimY + 1.6, rimW - 2.4, 4.6, pal.inside, 255);
+  fb.ell(cx + p.tilt * 0.5, rimY + 1.2, rimW - 8, 2.4, pal.inside0, 255);
+  // ---- tattered straw cloak body hanging beneath the canopy ----
+  {
+    const topW = rimW * 0.64, hemY = rimY + 21.5 + Math.min(2, Math.max(-2, by * 0.25)), waistY = (rimY + hemY) / 2 + 1;
+    const flutX = Math.sin(fi * 0.5) * 1.5 + (p.tilt || 0) * 0.5;
+    // dark robe core
+    fb.polyO([cx - topW, rimY + 1.5, cx + topW, rimY + 1.5, cx + topW * 0.86 + flutX * 0.4, waistY, cx + topW * 0.72 + flutX * 0.8, hemY, cx - topW * 0.72 + flutX * 0.8, hemY, cx - topW * 0.86 + flutX * 0.4, waistY], back ? pal.c0 : pal.c1, ink);
+    // ragged straw strands (lit left → shade right)
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1), ux2 = (u - 0.5) * 2;
+      const x0 = cx + ux2 * (topW - 0.5), x1 = cx + ux2 * (topW * 0.68) + flutX * (0.6 + 0.3 * Math.abs(ux2)), len = 5.5 + ((i * 5 + fi) % 3) * 1.7 + (1 - Math.abs(ux2)) * 2.4;
+      const col = back ? (i % 2 ? pal.straw1 : pal.straw0) : (i < 3 ? pal.straw3 : i < 6 ? pal.straw2 : i < 8 ? pal.straw1 : pal.straw0);
+      const y1 = hemY + len;
+      fb.polyO([x0 - 2.6, rimY + 5, x0 + 2.6, rimY + 5, x1 + 2.4 + ux2 * 1.2, y1, x1 + ux2 * 1.6, y1 + 2.6, x1 - 1.6 + ux2 * 1.6, y1 - 0.6, x1 - 2.2 + ux2 * 1.2, y1 + 1.4], col, ink);
+      fb.line(x0 - (i < 4 ? 0.5 : -0.5), rimY + 8, x1 - (i < 4 ? 0.5 : -0.5) + ux2, y1 - 1.5, i < 4 ? pal.strawHi : pal.straw0, i < 4 ? 200 : 215);
+    }
+    // front lit sheen along the straw
+    if (!back) {
+      fb.poly([cx - topW * 0.86, rimY + 5, cx - topW * 0.5, rimY + 5, cx - topW * 0.46 + flutX * 0.4, waistY + 2, cx - topW * 0.68 + flutX * 0.5, waistY + 1], pal.straw3, 215);
+      fb.thick(cx - topW * 0.76, rimY + 6.5, cx - topW * 0.56 + flutX * 0.4, waistY - 1, 1.2, 1.0, pal.strawHi, 225);
+      // shade on right
+      fb.poly([cx + topW * 0.5, rimY + 4, cx + topW * 0.9, rimY + 4, cx + topW * 0.72 + flutX * 0.4, waistY + 1, cx + topW * 0.42 + flutX * 0.4, waistY + 2], pal.straw0, 205);
+    }
+    // shimenawa rope belt + knot + paper shide
+    const bw = topW * 0.9;
+    fb.thick(cx - bw + flutX * 0.3, waistY + 0.5, cx + bw + flutX * 0.3, waistY + 0.5, 2.8, 2.8, back ? pal.straw1 : pal.rib);
+    fb.thick(cx - bw + 1.6 + flutX * 0.3, waistY - 0.5, cx + bw - 2.6 + flutX * 0.3, waistY - 0.5, 0.9, 0.9, back ? pal.straw2 : pal.ribHi, 225);
+    for (let i = 0; i < 4; i++) fb.line(cx - bw * 0.6 + i * bw * 0.4 + flutX * 0.3, waistY - 0.6, cx - bw * 0.5 + i * bw * 0.4 + flutX * 0.3, waistY + 1.8, pal.wood0, 210);
+    if (!back) {
+      // hanging paper shide + rope end tassel
+      const sx2 = cx + bw * 0.5 + flutX * 0.4, sy2 = waistY + 1.5;
+      fb.polyO([sx2 - 1.6, sy2, sx2 + 1.6, sy2, sx2 + 2.0, sy2 + 3.4, sx2 + 4.2, sy2 + 4.0, sx2 + 0.6, sy2 + 6.8, sx2 - 1.8, sy2 + 9.6, sx2 - 1.8, sy2 + 5.6, sx2 - 3.4, sy2 + 4.2, sx2 - 0.8, sy2 + 2.8], pal.patch, ink);
+      fb.line(sx2 + 0.2, sy2 + 4.6, sx2 + 1.0, sy2 + 7.4, pal.seal, 220);
+      fb.thick(cx - bw * 0.42 + flutX * 0.4, waistY + 2.2, cx - bw * 0.48 + flutX * 0.8, waistY + 9.5, 1.4, 1.8, pal.trim);
+      fb.disk(cx - bw * 0.5 + flutX * 0.8, waistY + 10.2, 1.5, pal.trim);
+    }
+  }
+  // ---- dangling legs (over the ragged cloak hem) ----
+  if (front) {
+    kasaGetaLeg(fb, cx - 4.6, rimY + 18, cx - 6.2 + p.legT * 2.4, footY, pal, ink, false, false);
+    kasaGetaLeg(fb, cx + 4.6, rimY + 18, cx + 6.0 - p.legT * 2.4, footY - Math.max(0, p.legT) * 2.2, pal, ink, false, false);
+  } else if (side) {
+    // far leg (shorter, dangling behind the hem)
+    kasaGetaLeg(fb, cx - 2.6, rimY + 18, cx - 8.6 - p.legT * 3.0, footY - 8 - Math.max(0, -p.legT) * 2.5, pal, ink, true, true);
+    // near leg plants / swings on the floor
+    kasaGetaLeg(fb, cx + 3.0, rimY + 19, cx + 2.0 + p.legT * 4.8, footY - Math.max(0, p.legT) * 2.4, pal, ink, false, false);
+  } else {
+    kasaGetaLeg(fb, cx - 4.6, rimY + 18, cx - 6.2, footY, pal, ink, true, false);
+    kasaGetaLeg(fb, cx + 4.6, rimY + 18, cx + 6.0, footY, pal, ink, true, false);
+  }
+  // ---- dangling arms with claws (behind canopy rim) ----
+  if (front) {
+    kasaArm(fb, cx - rimW + 5, rimY + 3, cx - rimW - 3 + p.armLx, rimY + 10 + p.armLy, pal, ink, true);
+    kasaArm(fb, cx + rimW - 5, rimY + 3, cx + rimW + 3 + p.armRx, rimY + 10 + p.armRy, pal, ink, false);
+  } else if (side) {
+    kasaArm(fb, cx - rimW * 0.62, rimY + 3, cx - rimW * 0.62 - 5 + p.armLx, rimY + 11 + p.armLy, pal, ink, true);
+    kasaArm(fb, cx + rimW * 0.5, rimY + 3, cx + rimW * 0.5 + 4 + p.armRx, rimY + 12 + p.armRy, pal, ink, false);
+  } else {
+    kasaArm(fb, cx - rimW + 6, rimY + 4, cx - rimW - 1 + p.armLx * 0.6, rimY + 12 + p.armLy * 0.6, pal, ink, true);
+    kasaArm(fb, cx + rimW - 6, rimY + 4, cx + rimW + 1 + p.armRx * 0.6, rimY + 12 + p.armRy * 0.6, pal, ink, true);
+  }
+  // ---- canopy dome (tattered wagasa) ----
   const dome = [];
   const N = 12;
-  // left rim → arc over top → right rim, apex shifted by tilt
-  for (let i = 0; i <= N; i++) { const a = Math.PI + i / N * Math.PI; const x = cx + Math.cos(a) * rimW + (1 + Math.cos(a + Math.PI)) * 0.0 + (1 - Math.sin(a)) * 0 + (-Math.cos(a) > 0 ? 0 : 0); const px = cx + Math.cos(a) * rimW + (Math.cos(a) * 0.5 + 0.5) * p.tilt + p.tilt * 0; const py = ty + Math.sin(a) * domeH + (1 + Math.cos(a + Math.PI)) * 0; dome.push(px, py); }
-  // replace arc with cubic-ish curve pinning apex to (tx, ty)
-  dome.length = 0;
   for (let i = 0; i <= N; i++) {
-    const s = i / N; // 0 left rim .. 1 right rim
-    const ang = Math.PI + s * Math.PI;
+    const s2 = i / N, ang = Math.PI + s2 * Math.PI;
     let x = cx + Math.cos(ang) * rimW, y = rimY + Math.sin(ang) * domeH;
-    // pull apex toward (tx, ty)
-    const wA = Math.sin(s * Math.PI);
+    const wA = Math.sin(s2 * Math.PI);
     x += (tx - cx) * wA; y += (ty - (rimY - domeH)) * wA * 0.9;
     dome.push(x, y);
   }
-  dome.push(cx + rimW - 2, rimY + 2.4, cx - rimW + 2, rimY + 2.4);
+  // tattered lower rim: zigzag tears hanging below the rim edge
+  for (let i = 0; i < 9; i++) {
+    const s2 = 1 - i / 8, ux2 = s2 * 2 - 1;
+    const ex = tx + (cx + ux2 * rimW - tx) * 1.0, tear = 2.4 + ((i * 7) % 3) * 2.0 + Math.sin(fi * 0.4 + i) * 0.5;
+    dome.push(cx + ux2 * rimW, rimY + 2.6 + (i % 2 ? 0.4 : -0.6));
+    dome.push(cx + ux2 * (rimW - 2.2), rimY + 3.2 + tear);
+  }
   fb.polyO(dome, pal.c1, ink);
-  // dome shading: right side darker
-  fb.poly([tx + 2, ty + 2, cx + rimW - 2, rimY - 2, cx + rimW - 1, rimY + 1.5, cx + rimW * 0.45, rimY - 2, cx + 5, ty + 4], pal.c0, 235);
-  // highlight left-center sweep
-  fb.poly([tx - 2.5, ty + 2.6, tx - 13, ty + 8.5, cx - rimW + 2, rimY - 2.4, cx - rimW + 4.5, rimY - 5.5, tx - 7.5, ty + 4.6], pal.c2);
-  fb.thick(tx - 4.5, ty + 4.2, tx - 11, ty + 8.2, 1.7, 2.1, pal.c3);
-  // ribs radiating from apex
+  // canopy shading & highlight (right side cool deep shadow, lit left band, specular)
+  fb.poly([tx + 2, ty + 2, cx + rimW - 2, rimY - 2, cx + rimW - 1, rimY + 3.4, cx + rimW * 0.45, rimY - 1.4, cx + 5, ty + 4], pal.c0, 238);
+  fb.poly([tx + 7, ty + 5, cx + rimW * 0.72, rimY - 2.6, cx + rimW * 0.92, rimY + 1.6, cx + rimW * 0.5, rimY - 3.6, tx + 3.4, ty + 8], pal.c0, 205);
+  fb.poly([tx - 2.5, ty + 2.6, tx - 13.5, ty + 8.6, cx - rimW + 1.6, rimY - 1.6, cx - rimW + 4.2, rimY - 5.2, tx - 7.5, ty + 4.6], pal.c2);
+  fb.thick(tx - 4.5, ty + 4.2, tx - 11.5, ty + 8.4, 1.8, 2.2, pal.c3);
+  fb.thick(tx - 7.5, ty + 4.6, tx - 14, ty + 7.6, 1.0, 1.2, pal.cHi, 235);
+  // upper-left sheen patch
+  fb.poly([cx - rimW * 0.58, ry2(rimY, ty, 0.62), cx - rimW * 0.3, ry2(rimY, ty, 0.78), cx - rimW * 0.16, ry2(rimY, ty, 0.7), cx - rimW * 0.42, ry2(rimY, ty, 0.52)], pal.c3, 200);
+  // bamboo ribs radiating from apex (gold on the face side, dim on the back)
   for (let i = 0; i <= 6; i++) {
-    const s = i / 6, ang = Math.PI + s * Math.PI;
-    const ex = cx + Math.cos(ang) * (rimW - 1), ey = rimY - 1.2;
+    const s2 = i / 6, ang = Math.PI + s2 * Math.PI;
+    const ex = cx + Math.cos(ang) * (rimW - 0.8), ey = rimY - 1.4;
     const mx = (tx + ex) / 2 + Math.cos(ang) * 1.5, my = (ty + ey) / 2 + 1.6;
-    fb.thick(tx, ty + 1, mx, my, 1.1, 1.2, pal.rib, 235);
-    fb.thick(mx, my, ex, ey, 1.2, 1.3, pal.rib, 235);
+    const ribCol = back ? pal.rib0 : (i < 3 ? pal.ribHi : pal.rib);
+    fb.thick(tx, ty + 1, mx, my, 1.1, 1.2, ribCol, back ? 200 : 240);
+    fb.thick(mx, my, ex, ey, 1.2, 1.3, ribCol, back ? 200 : 240);
+    if (!back && i < 3) fb.line(tx - 0.8, ty + 2.2, ex - 0.8, ey - 0.6, pal.ribHi, 190);
   }
-  // rim trim
-  fb.thick(cx - rimW + 1.5, rimY + 0.6, cx + rimW - 1.5, rimY + 0.6, 2.0, 2.0, pal.trim);
-  for (let i = 0; i < 9; i++) { const s = i / 8, px = cx - rimW + 2.5 + s * (rimW * 2 - 5); fb.disk(px, rimY + 2.2, 1.0, pal.gold); }
-  // patch + seal on the upper-left panel
-  fb.polyO([cx - 12 + p.tilt * 0.4, ry2(rimY, ty, 0.42), cx - 6.5 + p.tilt * 0.6, ry2(rimY, ty, 0.58), cx - 8.4 + p.tilt * 0.6, ry2(rimY, ty, 0.74), cx - 13.6 + p.tilt * 0.4, ry2(rimY, ty, 0.58)], pal.patch, ink);
-  fb.line(cx - 11 + p.tilt * 0.45, ry2(rimY, ty, 0.52), cx - 8.6 + p.tilt * 0.55, ry2(rimY, ty, 0.66), pal.seal);
-  fb.line(cx - 9 + p.tilt * 0.5, ry2(rimY, ty, 0.5), cx - 11.6 + p.tilt * 0.45, ry2(rimY, ty, 0.68), pal.seal);
-  // apex finial
-  fb.diskO(tx, ty, 2.6, pal.gold, ink);
-  fb.disk(tx - 0.7, ty - 0.8, 1.0, pal.goldHi);
-  fb.polyO([tx - 1.6, ty - 2.2, tx, ty - 7.2, tx + 1.6, ty - 2.2], pal.gold, ink);
-  fb.line(tx, ty - 3, tx, ty - 6, pal.goldHi);
-  if (elite) {
-    fb.polyO([tx - 4.8, ty - 1.6, tx - 4.4, ty - 5.6, tx - 2.2, ty - 3.2, tx - 0.8, ty - 6.4, tx + 0.8, ty - 3.2, tx + 3.2, ty - 6.6, tx + 4.6, ty - 1.6], pal.gold, ink);
-    fb.disk(tx, ty - 3.0, 1.0, pal.trim);
-  }
-  // --- face: single big eye on the front of the dome ---
-  const ns = view === 1 ? 1 : view === 2 ? -1 : (p.tilt >= 0 ? 0.45 : -0.35);
-  const look = view === 2 ? 0 : 1;
-  const ex = cx + (view === 1 ? 0 : 5.2) + p.tilt * 0.55, ey = rimY - 9.2 + (view === 1 ? -1.5 : 0) + p.pupilY;
-  const er = view === 1 ? 6.6 : 6.0;
-  const open = Math.max(0.06, Math.min(1.35, p.eyeOpen));
-  if (look) {
-    if (p.blink > 0.5) {
-      fb.thick(ex - 5, ey, ex + 5, ey, 1.6, 1.6, ink);
-    } else if (open <= 0.34) {
-      // squinting / dizzy: spiral or slit
-      fb.polyO([ex - 6, ey, ex, ey - 2.4 * (open / 0.34 + 0.4), ex + 6, ey, ex, ey + 2.4 * (open / 0.34 + 0.4)], pal.eyeW, ink);
-      fb.disk(ex + p.pupilX, ey, 2.2 * Math.min(1, open * 2.2), pal.iris);
-      fb.disk(ex + p.pupilX, ey, 1.1 * Math.min(1, open * 2.2), pal.pupil);
-      fb.thick(ex - 5.2, ey - 0.6, ex + 5.2, ey - 0.6, 1.4, 1.4, ink);
-    } else {
-      // eye white (clipped vertically by eyelid)
-      const ryE = er * Math.min(1, 0.55 + open * 0.45);
-      fb.ellO(ex, ey, er, ryE, pal.eyeW, ink);
-      fb.ell(ex, ey + ryE * 0.45, er - 1.1, ryE * 0.5, pal.eyeShade, 235);
-      fb.ell(ex - 1.6, ey - ryE * 0.35, er * 0.5, ryE * 0.4, P.paper2, 200);
-      // iris + pupil
-      const ix = ex + (view === 2 ? 0 : 1.4) + p.pupilX, iy = ey + 0.2;
-      fb.ellO(ix, iy, 3.1, 3.4, pal.iris, ink);
-      fb.ell(ix, iy + 1.2, 2.3, 2.0, pal.irisHi, 235);
-      fb.disk(ix, iy, 1.5, pal.pupil);
-      fb.disk(ix - 1.1, iy - 1.3, 0.85, P.white);
-      // upper lid paper edge
-      fb.thick(ex - er - 0.4, ey - ryE * 0.82, ex + er + 0.4, ey - ryE * 0.82, 1.5, 1.5, ink);
-      fb.poly([ex - er - 1, ey - ryE - 2.2, ex + er + 1, ey - ryE - 2.2, ex + er + 0.6, ey - ryE * 0.86, ex - er - 0.6, ey - ryE * 0.86], pal.c1);
-      fb.thick(ex - er - 0.6, ey - ryE * 0.9, ex + er + 0.6, ey - ryE * 0.9, 1.3, 1.3, ink);
-    }
+  // red rim trim + gold studs along the tattered rim
+  fb.thick(cx - rimW + 1.5, rimY + 0.4, cx + rimW - 1.5, rimY + 0.4, 2.2, 2.2, back ? pal.rib0 : pal.trim);
+  fb.thick(cx - rimW + 2.2, rimY - 0.5, cx + rimW * 0.2, rimY - 0.5, 0.9, 0.8, back ? pal.rib : '#ff8a7a', 225);
+  for (let i = 0; i < 9; i++) { const s2 = i / 8, px = cx - rimW + 2.5 + s2 * (rimW * 2 - 5); fb.diskO(px, rimY + 2.2, 1.05, pal.gold, ink); }
+  // pasted paper patch + crossed seal on upper-left panel
+  if (!back) {
+    fb.polyO([cx - 12.5 + p.tilt * 0.4, ry2(rimY, ty, 0.42), cx - 6.8 + p.tilt * 0.6, ry2(rimY, ty, 0.58), cx - 8.6 + p.tilt * 0.6, ry2(rimY, ty, 0.74), cx - 14 + p.tilt * 0.4, ry2(rimY, ty, 0.58)], pal.patch, ink);
+    fb.line(cx - 11.4 + p.tilt * 0.45, ry2(rimY, ty, 0.52), cx - 9.0 + p.tilt * 0.55, ry2(rimY, ty, 0.66), pal.seal);
+    fb.line(cx - 9.4 + p.tilt * 0.5, ry2(rimY, ty, 0.5), cx - 12.0 + p.tilt * 0.45, ry2(rimY, ty, 0.68), pal.seal);
   } else {
-    // back / top view of the canopy (facing up/away): NO eye, mouth or tongue —
-    // only the paper back with radiating ribs, centre shaft and a small pasted seal.
-    fb.ell(cx + p.tilt * 0.3, ry2(rimY, ty, 0.55), rimW * 0.72, domeH * 0.30, pal.c0, 150);
-    // bamboo centre shaft running down the back of the canopy
-    fb.thick(tx - 1.2, ty + 3.2, cx - 1.2 + p.tilt * 0.2, rimY + 1.6, 3.1, 2.6, pal.wood1, 255);
-    fb.thick(tx - 1.8, ty + 4.0, cx - 1.8 + p.tilt * 0.2, rimY + 1.2, 1.1, 0.9, pal.wood2, 235);
-    // back ribs fanning from the apex to the rim
-    for (let i = 1; i <= 5; i++) {
-      const s = i / 6, ang = Math.PI + s * Math.PI;
-      const ex = cx + Math.cos(ang) * (rimW - 1.5), ey = rimY - 1.6;
-      const mxb = (tx + ex) / 2 + Math.cos(ang) * 1.2, myb = (ty + ey) / 2 + 1.2;
-      fb.thick(tx, ty + 2, mxb, myb, 1.0, 1.1, pal.rib, 175);
-      fb.thick(mxb, myb, ex, ey, 1.1, 1.2, pal.rib, 175);
-    }
-    // pasted paper patch + crossed seal strips (asymmetric, clearly not a face)
-    const pxb = tx - 6 + p.tilt * 0.3, pyb = ty + domeH * 0.52;
-    fb.polyO([pxb - 4, pyb - 3, pxb + 3.4, pyb - 3.8, pxb + 4.6, pyb + 2.6, pxb - 2.8, pyb + 3.6], pal.patch, ink);
-    fb.line(pxb - 2.6, pyb - 0.8, pxb + 2.8, pyb - 1.4, pal.seal);
+    // back of canopy: big paper seal, seam + binding ropes
+    fb.ell(cx + p.tilt * 0.3, ry2(rimY, ty, 0.52), rimW * 0.5, domeH * 0.26, pal.c0, 150);
+    const pxb = tx - 5 + p.tilt * 0.3, pyb = ty + domeH * 0.55;
+    fb.polyO([pxb - 4.4, pyb - 3.2, pxb + 3.6, pyb - 4.0, pxb + 4.8, pyb + 2.8, pxb - 3.0, pyb + 3.8], pal.patch, ink);
+    fb.line(pxb - 2.8, pyb - 0.8, pxb + 3.0, pyb - 1.4, pal.seal);
     fb.line(pxb + 0.6, pyb - 2.4, pxb - 0.2, pyb + 2.2, pal.seal);
-    // stitched seam along the lower back panel
-    fb.thick(cx - rimW * 0.55, rimY - 4.6, cx + rimW * 0.5, rimY - 4.2, 1.1, 1.1, pal.c0, 200);
+    fb.thick(tx - 1.4, ty + 3.2, cx - 1.4 + p.tilt * 0.2, rimY + 1.6, 3.0, 2.6, pal.wood1, 240);
+    fb.thick(tx - 2.0, ty + 4.0, cx - 2.0 + p.tilt * 0.2, rimY + 1.2, 1.0, 0.9, pal.wood2, 225);
   }
-  // --- mouth + tongue below eye ---
-  if (look) {
-    const mx = ex + 1.5, my = rimY + 2.8 + (1 - sq) * 4;
-    const mo = p.mouthOpen;
-    if (mo > 0.08) {
-      fb.ellO(mx, my, 3.4 + mo * 1.6, 1.6 + mo * 2.4, pal.inside, ink);
-      fb.ell(mx + 0.5, my + 0.6 + mo, 2.0, 1.2 + mo, pal.tongue0);
+  // apex finial: gold cap + ring + spike
+  fb.diskO(tx, ty, 2.8, pal.gold, ink);
+  fb.disk(tx - 0.75, ty - 0.85, 1.05, pal.goldHi);
+  fb.polyO([tx - 1.7, ty - 2.3, tx, ty - 8.4, tx + 1.7, ty - 2.3], pal.gold, ink);
+  fb.line(tx - 0.2, ty - 3.4, tx - 0.2, ty - 7.0, pal.goldHi, 235);
+  if (elite) {
+    fb.polyO([tx - 5.2, ty - 1.6, tx - 4.6, ty - 6.2, tx - 2.4, ty - 3.6, tx - 0.8, ty - 7.2, tx + 0.8, ty - 3.6, tx + 3.4, ty - 7.4, tx + 4.8, ty - 1.6], pal.gold, ink);
+    fb.disk(tx, ty - 3.4, 1.1, pal.trim);
+  }
+  // ---- the great eye (front / side) ----
+  if (!back) {
+    const ex = cx + (front ? 0 : 5.2) + p.tilt * 0.5, ey = rimY - 9.6 + (front ? -1.2 : 0) + (p.pupilY || 0) * 0.25;
+    const er = front ? 7.2 : 6.4;
+    const open = Math.max(0.06, Math.min(1.35, p.eyeOpen));
+    // glow halo behind the eye
+    fb.ell(ex, ey, er + 3.2, er * 0.9 + 3.0, pal.glow, 46 + (p.pupilX || 0) * 6);
+    if (p.blink > 0.5) {
+      fb.thick(ex - er - 1.2, ey + 0.6, ex + er + 1.2, ey + 0.2, 1.7, 1.7, ink);
+      fb.thick(ex - er + 0.6, ey + 1.8, ex + er - 0.8, ey + 1.4, 1.0, 1.0, pal.eyeShade, 235);
+    } else if (open <= 0.36) {
+      // squinting / dizzy slit
+      fb.ellO(ex, ey, er * 0.92, 2.4 * (open / 0.36 + 0.35), pal.eyeW, ink);
+      fb.disk(ex + (p.pupilX || 0) * 0.8, ey, 2.0, pal.iris);
+      fb.disk(ex + (p.pupilX || 0) * 0.8, ey, 1.0, pal.pupil);
+      fb.thick(ex - er * 0.9, ey - 0.8, ex + er * 0.9, ey - 0.8, 1.5, 1.5, ink);
     } else {
-      fb.thick(mx - 3.4, my, mx + 3.4, my + 0.3, 1.3, 1.3, ink);
+      const ryE = er * Math.min(1, 0.6 + open * 0.4) * 0.94;
+      // eye white with 3-tone shading
+      fb.ellO(ex, ey, er, ryE, pal.eyeW, ink);
+      fb.ell(ex, ey + ryE * 0.5, er - 1.0, ryE * 0.46, pal.eyeShade, 240);
+      fb.ell(ex - er * 0.34, ey - ryE * 0.36, er * 0.46, ryE * 0.36, P.paper2, 225);
+      // iris: outer ring, gold mid ring, bright lower arc, slit pupil, highlights
+      const ix = ex + (front ? 0.2 : 1.6) + (p.pupilX || 0) * 1.3, iy = ey + 0.25;
+      fb.ellO(ix, iy, er * 0.52, er * 0.62, pal.iris0, ink);
+      fb.ell(ix, iy, er * 0.44, er * 0.54, pal.iris);
+      fb.ell(ix, iy + er * 0.2, er * 0.32, er * 0.3, pal.irisGold, 245);
+      fb.ell(ix, iy + er * 0.02, er * 0.22, er * 0.36, pal.pupil);
+      fb.ell(ix + 0.2, iy + 0.3, er * 0.1, er * 0.3, P.white, 240);
+      fb.disk(ix - er * 0.2, iy - er * 0.26, er * 0.17, P.white);
+      fb.disk(ix + er * 0.2, iy + er * 0.28, er * 0.08, P.white, 220);
+      // heavy angry upper lid (canopy paper pressing down from the left) + lash
+      fb.polyO([ex - er - 1.4, ey - ryE - 2.4, ex + er + 1.4, ey - ryE * 0.86, ex + er + 0.8, ey - ryE * 0.56, ex - er - 0.8, ey - ryE * 0.9], pal.c1, ink);
+      fb.thick(ex - er - 1.2, ey - ryE * 0.86, ex + er + 1.2, ey - ryE * 0.56, 1.4, 1.3, ink);
+      fb.line(ex - er * 0.5, ey - ryE - 1.9, ex - er * 0.1, ey - ryE - 2.9, pal.cHi, 220);
     }
-    // tongue
-    const tl = p.tongueLen * (0.65 + Math.max(0, p.tongueA) * 0.5);
-    const tx0 = mx + 0.5, ty0 = my + 0.6;
-    const tg = new Float32Array(14), tw = [2.0, 2.6, 2.5, 2.2, 1.7, 1.1, 0.6];
-    huPts(tx0, ty0, tx0 + 4 + p.tongueA * 3 + Math.sin(fi * 0.6) * (0.8 + p.tongueWob), ty0 + tl * 0.5 - p.tongueA * 2, tx0 + 3.5 + p.tongueA * 6 + Math.sin(fi * 0.6 + 1) * (1.2 + p.tongueWob), ty0 + tl * 0.92, tw, tg, 0);
-    huRibbon(fb, tg, tw, pal.tongue, ink, pal.tongue0, -1, pal.tongueHi, 1, 0.15, 0.5);
+    // small brow tuft / crease lines beside the eye (umbrella fold marks)
+    fb.arc(ex + 1.5, ey - 1.0, er + 2.0, -2.5, -1.9, 1.0, pal.c3, 200);
+    fb.arc(ex + 1.5, ey - 1.0, er + 2.6, -0.9, -0.4, 0.9, pal.c0, 200);
   }
-  // --- shield ward (dome in front) ---
+  // ---- mouth + long lolling tongue (under the rim, front/side) ----
+  if (!back) {
+    const mx = cx + (front ? 2.6 : 8.0) + p.tilt * 0.4, my = rimY + 1.6 + (1 - sq) * 3.0;
+    const mo = p.mouthOpen;
+    // lips / maw
+    if (mo > 0.08) {
+      fb.ellO(mx, my, 3.8 + mo * 1.8, 1.8 + mo * 2.4, pal.inside0, ink);
+      fb.ell(mx + 0.4, my + 0.8 + mo * 0.9, 2.2, 1.0 + mo, pal.tongue0);
+      // tiny fangs
+      fb.polyO([mx - 2.6, my - 1.2 - mo, mx - 1.2, my - 1.2 - mo, mx - 1.9, my + 0.4], pal.bone2, ink);
+      fb.polyO([mx + 2.6, my - 1.2 - mo, mx + 1.2, my - 1.2 - mo, mx + 1.9, my + 0.4], pal.bone2, ink);
+    } else {
+      fb.thick(mx - 3.8, my, mx + 3.8, my + 0.3, 1.4, 1.4, ink);
+    }
+    // tongue: long, wet, tapered ribbon lolling out and down across the cloak
+    const tl = Math.max(4, p.tongueLen * 1.55 * (0.66 + Math.max(0, p.tongueA) * 0.5));
+    const wob = Math.sin(fi * 0.6) * (0.8 + p.tongueWob) + (p.tongueWob || 0) * 1.5;
+    const tx0 = mx + 0.4, ty0 = my + 0.8 + mo * 0.8;
+    const tg = new Float32Array(21), tw = [2.0, 2.7, 2.9, 2.6, 2.2, 1.7, 1.1, 0.5];
+    huPts(tx0, ty0, tx0 + 3.4 + p.tongueA * 3.2 + wob * 0.5, ty0 + tl * 0.46 - p.tongueA * 1.8, tx0 + 2.6 + p.tongueA * 5.4 + wob, ty0 + tl, tw, tg, 0);
+    huRibbon(fb, tg, tw, pal.tongue, ink, pal.tongue0, -1, pal.tongueHi, 1, 0.1, 0.55);
+    fb.thick(tg[6], tg[7], tg[12], tg[13], 0.9, 0.7, pal.tongueHi, 225);
+    const tipx = tg[18], tipy = tg[19];
+    fb.line(tx0 + 0.4, ty0 + 2.2, tipx - 0.4, tipy - 2.2, pal.tongue0, 210);
+    fb.ell(tipx, tipy + 0.4, 1.1, 1.3, pal.tongue, 240);
+  }
+  // ---- shield ward (dome in front) ----
   if (p.shield > 0.05) {
-    const s = Math.min(1.2, p.shield);
-    const wx = cx + 19 * s, wy = -25 + by;
-    // translucent ward crescent
-    fb.crescent(wx, wy, 25 * s + 4, 17 * s + 2, -1.25, 1.25, P.white, pal.shield1, pal.shield0);
-    fb.crescent(wx - 1.5, wy, 22 * s + 3, 18 * s + 2, -1.05, 1.05, P.white, pal.shield1, pal.shield0);
-    // rune diamonds
+    const s2 = Math.min(1.2, p.shield);
+    const wx = cx + 21 * s2, wy = -30 + by;
+    fb.crescent(wx, wy, 27 * s2 + 4, 18 * s2 + 2, -1.25, 1.25, P.white, pal.shield1, pal.shield0);
+    fb.crescent(wx - 1.5, wy, 24 * s2 + 3, 19 * s2 + 2, -1.05, 1.05, P.white, pal.shield1, pal.shield0);
     for (let i = -1; i <= 1; i++) {
-      const a = i * 0.55, rx2 = wx + Math.cos(a) * 21 * s, ry2v = wy + Math.sin(a) * 20 * s;
+      const a = i * 0.55, rx2 = wx + Math.cos(a) * 22 * s2, ry2v = wy + Math.sin(a) * 21 * s2;
       fb.glint(rx2, ry2v, 2.2 + (p.shield > 1 ? 0.6 : 0), P.white, pal.shield1);
     }
   }
-  // steam puffs when overheated (recover)
+  // steam puffs (overheated during recover)
   if (p.steam > 0.05) {
     for (let i = 0; i < 3; i++) {
       const px = tx + 8 + i * 5 + ((fi + i * 2) % 3), py = ty + 1 - i * 4 - ((fi + i) % 2);
@@ -3174,20 +3818,23 @@ function drawKasa(fb, p, view, pose) {
       fb.ell(px - 0.6, py - 0.5, 1.2, 0.8, P.white);
     }
   }
-  if (p.stars > 0.5) ykStars(fb, tx, ty - 12, 3, p.clock, pal.gold, P.white);
+  if (p.stars > 0.5) ykStars(fb, tx, ty - 14, 3, p.clock, pal.gold, P.white);
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 37);
-    for (let i = 0; i < 8; i++) {
-      const a = i * 0.8 + 0.2, rad = 10 + p.dissolve * 16 + (i % 3) * 3;
-      const px = cx + Math.cos(a) * rad, py = -22 + Math.sin(a) * rad * 0.8 - p.dissolve * 6;
-      fb.poly([px - 2.4, py - 1.2, px + 2.2, py - 2.2, px + 2.6, py + 1.2, px - 1.8, py + 1.8], i % 2 ? pal.c2 : pal.c1);
+    for (let i = 0; i < 10; i++) {
+      const a = i * 0.8 + 0.2, rad = 11 + p.dissolve * 17 + (i % 3) * 3;
+      const px = cx + Math.cos(a) * rad, py = -30 + by + Math.sin(a) * rad * 0.8 - p.dissolve * 6;
+      if (i % 3 === 0) fb.poly([px - 2.4, py - 1.2, px + 2.2, py - 2.2, px + 2.6, py + 1.2, px - 1.8, py + 1.8], i % 2 ? pal.c2 : pal.c1);
+      else if (i % 3 === 1) fb.poly([px - 2, py, px + 2, py - 1.2, px + 1, py + 2.4], i % 2 ? pal.straw2 : pal.straw3, 235);
+      else fb.disk(px, py, 1.4, pal.gold, 235);
     }
   }
+  fb.polish({ cool: '#b6c8ff', warm: '#ffb872', ink: '#180f2a', coolK: 0.46, warmK: 0.3 });
 }
 function ry2(rimY, ty, f) { return rimY + (ty - rimY) * f; }
 
 ACTORS.kasa = {
-  cw: 112, ch: 104, ox: 56, oy: 82,
+  cw: 190, ch: 168, ox: 95, oy: 128,
   base: KASA_BASE,
   clips: compileActor({ base: KASA_BASE, clips: KASA_CLIPS }),
   draw(fb, p, pose, view, face) { drawKasa(fb, p, view, pose); },
@@ -3200,14 +3847,15 @@ ACTORS.kasa = {
 // YOKAI 4 — KOI SPIRIT (ghost koi, ~40px long, floats)
 // ===========================================================================
 const KOI_PAL = {
-  b0: '#9ab6d8', b1: '#e9f1ff', b2: '#ffffff', belly: '#fff3e0',
-  hi0: '#b32632', hi1: '#f2544e', hiHi: '#ff9a84', patch: '#3a4c86',
-  f0: '#5884aa', f1: '#a8cce8', f2: '#e8f6ff',
-  ink0: '#0e1428', ink1: '#25355e', jade: '#4bbd8c', jadeHi: '#b6ffe6',
-  gold: '#f6c453', goldHi: '#ffe9a8', ink: '#1a1430', whisk: '#d8ecff',
+  b0: '#8ea8cc', b1: '#e6f0ff', b2: '#ffffff', belly: '#fff3e0', belly0: '#e6c9a8',
+  hi0: '#9c1c2c', hi1: '#ef4a4a', hiHi: '#ff9a84',
+  patch: '#2e4480', patchHi: '#5a7ac0',
+  f0: '#3a6a96', f1: '#8cc0e4', f2: '#e8f6ff', f3: '#ffffff',
+  ink0: '#0c1226', ink1: '#22345e', jade: '#4bbd8c', jadeHi: '#b6ffe6', jade0: '#1c6e62',
+  gold: '#f6c453', goldHi: '#ffe9a8', ink: '#1a1228', whisk: '#e2f2ff', orb: '#16284a',
 };
 const KOI_PAL_E = Object.assign({}, KOI_PAL, {
-  hi0: '#8a5a1e', hi1: '#f6c453', hiHi: '#ffe9a8', jade: '#ff8f42', jadeHi: '#ffe9a8', patch: '#6a4a9a',
+  hi0: '#8a5a1e', hi1: '#f6c453', hiHi: '#fff0b8', jade: '#ff8f42', jadeHi: '#ffe9a8', jade0: '#a8481c', patch: '#5a3a9a', patchHi: '#9a7ae0',
 });
 
 const KOI_BASE = {
@@ -3286,188 +3934,248 @@ const KOI_CLIPS = {
   },
 };
 
-function koiFinFan(fb, x, y, len, ang, spread, fill, shade, hi, ink) {
-  // fan of fin rays from (x,y)
-  const pts = [x, y];
-  const n = 4;
-  for (let i = 0; i <= n; i++) {
-    const a = ang - spread / 2 + spread * (i / n);
-    const l = len * (0.72 + 0.28 * Math.sin(i / n * Math.PI));
-    pts.push(x + Math.cos(a) * l, y + Math.sin(a) * l * 0.9);
+// long flowing fin ribbon blade (veil koi fin) with ray striations
+function koiFinBlade(fb, x, y, len, ang, w, fill, shade, hi, ink, curl) {
+  const n = 5, pts = new Float32Array(n * 2), ws = [];
+  const ux = Math.cos(ang), uy = Math.sin(ang), nx = -uy, ny = ux;
+  for (let i = 0; i < n; i++) {
+    const f = i / (n - 1), bend = (curl || 0) * f * f * len * 0.42;
+    pts[i * 2] = x + ux * len * f + nx * bend;
+    pts[i * 2 + 1] = y + uy * len * f + ny * bend;
+    ws.push(Math.max(0.5, w * (0.36 + 0.64 * Math.sin(Math.min(1, f * 1.2) * Math.PI * 0.6)) * (1 - 0.74 * Math.pow(f, 2.2))));
   }
-  fb.polyO(pts, fill, ink);
-  for (let i = 1; i < n; i++) {
-    const a = ang - spread / 2 + spread * (i / n);
-    fb.thick(x + Math.cos(a) * 2.5, y + Math.sin(a) * 2.5, x + Math.cos(a) * len * 0.82, y + Math.sin(a) * len * 0.82 * 0.9, 1.0, 0.6, shade, 220);
+  huRibbon(fb, pts, ws, fill, ink, shade, 1, null, 1);
+  // fin rays + bright leading edge
+  for (let i = 1; i < 4; i++) {
+    const f = i / 4.2, f2 = Math.min(1, f + 0.22);
+    const bx0 = x + ux * len * f * 0.16, by0 = y + uy * len * f * 0.16;
+    const bx1 = x + ux * len * f2 + nx * (curl || 0) * f2 * f2 * len * 0.42, by1 = y + uy * len * f2 + ny * (curl || 0) * f2 * f2 * len * 0.42;
+    fb.line(bx0, by0, bx1, by1, i < 3 ? shade : hi, 205);
   }
-  fb.thick(x + Math.cos(ang - spread * 0.22) * len * 0.9, y + Math.sin(ang - spread * 0.22) * len * 0.9, x + Math.cos(ang) * len * 0.4, y + Math.sin(ang) * len * 0.4, 1.1, 0.7, hi, 230);
+  fb.thick(x, y, pts[(n - 2) * 2], pts[(n - 2) * 2 + 1], 1.0, 0.6, hi, 225);
+  fb.line(pts[(n - 2) * 2], pts[(n - 2) * 2 + 1], pts[(n - 1) * 2], pts[(n - 1) * 2 + 1], hi, 230);
+  return pts;
 }
 
+// KOI v2 — ornate ghost koi: long flowing veil fins, barbels, scale glints,
+// vermilion / indigo / gold brocade, spectral jade glow.
 function drawKoi(fb, p, view, pose) {
   const pal = (pose && pose.elite) ? KOI_PAL_E : KOI_PAL, ink = INK;
   const elite = pose && pose.elite;
   const fi = p._fi || 0;
-  const cx = p.x, cy = -27 + p.lift + p.bob, tl = p.tilt;
-  // floor shadow + spectral glow
-  fb.ell(cx * 0.5, 2.0, 13, 3.6, C('#04060d'), 105);
-  fb.ell(cx * 0.5, 2.0, 17, 4.6, C(pal.jade), 24);
+  const cx = p.x, cy = -35 + p.lift + p.bob * 2.0, tl = p.tilt, curl = p.curl || 0;
+  const back = view === 2, front = view === 1, side = !back && !front;
+  // floor shadow + spectral pools
+  fb.ell(cx * 0.5, 2.0, 15, 3.8, C('#04060d'), 110);
+  fb.ell(cx * 0.5, 2.0, 20, 4.8, C(pal.jade), 26);
   if (p.swirl > 0.05) {
     const s = p.swirl;
-    fb.arc(cx * 0.5, 4, 20 * s, 0.2, 2.8, 2.2, pal.ink1, 200);
-    fb.arc(cx * 0.5, 4, 12 * s, 3.3, 5.7, 1.8, pal.jade, 190);
-    fb.arc(cx * 0.5, 4, 25 * s, 0.9, 2.3, 1.4, pal.f1, 150);
+    fb.arc(cx * 0.5, 5, 24 * s, 0.2, 2.8, 2.4, pal.ink1, 205);
+    fb.arc(cx * 0.5, 5, 14 * s, 3.3, 5.7, 1.9, pal.jadeHi, 190);
+    fb.arc(cx * 0.5, 5, 30 * s, 0.9, 2.3, 1.5, pal.f1, 160);
   }
-  const ns = view === 1 ? 1 : view === 2 ? -1 : 0;
-  if (ns === 0) {
-    // ---- side view ----
-    // ink ribbons trailing
-    const curl = p.curl || 0;
+  // ghost halo behind the spirit
+  fb.ell(cx - (side ? 2 : 0), cy - 1, 24, 13, C(pal.jade), 24 + (p.glow || 0) * 10);
+  if (side) {
+    // ================= SIDE PROFILE =================
+    const rx = 1 + (p.barrel || 0) * 0.3, ry = 1 + (p.barrel || 0) * 0.36;
+    const bendAt = dx => curl * (dx < 0 ? 11.5 * Math.pow(Math.min(1, -dx / 18), 2) : 2.6 * Math.pow(dx / 24, 2));
+    const B = (dx, dy) => [cx + dx * rx, cy + dx * tl * 0.7 + dy * ry - bendAt(dx)];
+    // ---- trailing veil tail (3 long ribbons, fanning + flowing) ----
+    const tb = B(-15.5, -0.5);
+    const tAng = Math.PI + 0.16 - (p.tailA || 0) * 0.3 - tl * 0.4 + curl * 0.55 + Math.sin(fi * 0.5) * 0.05;
+    koiFinBlade(fb, tb[0] + 1, tb[1] - 1.5, 27 * (1 + Math.max(0, p.finA || 0) * 0.1), tAng - 0.3, 6.2, pal.f1, pal.f0, pal.jadeHi, ink, 0.55 - curl * 0.3);
+    koiFinBlade(fb, tb[0], tb[1], 31 * (1 + Math.max(0, p.finA || 0) * 0.1), tAng, 7.0, pal.f2, pal.f1, P.white, ink, 0.4 - curl * 0.2);
+    koiFinBlade(fb, tb[0] + 0.5, tb[1] + 1.6, 25 * (1 + Math.max(0, p.finA || 0) * 0.1), tAng + 0.32, 5.6, pal.f1, pal.f0, pal.jade, ink, -0.5 - curl * 0.35);
+    // trailing ink ribbons (spirit tatters)
     for (let k = 0; k < 2; k++) {
-      const rb = new Float32Array(20), rw = [2.6, 3.0, 2.6, 2.0, 1.4, 0.6];
-      const ox0 = cx - 12 - k * 1.5, oy0 = cy + 1 + k * 4 - curl * 6;
-      const sw = Math.sin(fi * 0.5 + k * 1.7) * 2.2;
-      huPts(ox0, oy0, ox0 - 10, oy0 + 4 + k * 2 - p.tailA * 3 - curl * 4 + sw, ox0 - 21 - k * 2, oy0 + 7 + k * 5 - p.tailA * 6 - curl * 9 - sw, rw, rb, 0);
+      const rb = new Float32Array(18), rw = [2.6, 3.0, 2.6, 2.0, 1.4, 0.6];
+      const ox0 = cx - 17 - k * 2, oy0 = cy + 3 + k * 5 - curl * 6 + k * tl * 2;
+      const sw = Math.sin(fi * 0.5 + k * 1.7) * 2.4;
+      huPts(ox0, oy0, ox0 - 11, oy0 + 4 + k * 2 - (p.tailA || 0) * 3 - curl * 4 + sw, ox0 - 23 - k * 3, oy0 + 8 + k * 5 - (p.tailA || 0) * 6 - curl * 9 - sw, rw, rb, 0);
       huRibbon(fb, rb, rw, k ? pal.ink1 : pal.ink0, ink, k ? pal.ink0 : '#070a14', -1, k ? pal.jade : pal.ink1, 1, 0.1, 0.55);
     }
-    // tail fin (large veil) — curls up with curl, swings with tailA
-    const tbx = cx - 12, tby = cy + tl * 4 - curl * 9.5;
-    const ta = -0.15 - p.tailA * 0.28 - tl * 0.5 + curl * 0.9;
-    koiFinFan(fb, tbx, tby, 21 * (1 + Math.max(0, p.finA) * 0.16), Math.PI + ta, 1.25 * (1 + Math.max(0, p.finA) * 0.35), pal.f1, pal.f0, pal.f2, ink);
-    koiFinFan(fb, tbx + 1, tby - 1, 15, Math.PI + ta - 0.12, 0.8, pal.f2, pal.f1, P.white, ink);
-    // body
-    const rx = 1 + p.barrel * 0.34, ry = 1 + p.barrel * 0.42;
-    const bendAt = dx => curl * 10.5 * Math.pow(Math.max(0, -dx / 13.5), 2);
-    const B = (dx, dy) => [cx + dx * rx, cy + dx * tl * 0.9 + dy * ry - bendAt(dx)];
-    const body = [...B(19, 0.5), ...B(14, -6.2), ...B(6, -9.2), ...B(-3, -8.6), ...B(-10, -4.6), ...B(-13.5, -1.4), ...B(-13.5, 1.4), ...B(-10, 5.0), ...B(-3, 8.6), ...B(6, 9.2), ...B(14, 6.4), ...B(19, 1.8)];
+    // far pectoral fin (behind body, darker)
+    const fFar = B(8, 4.2);
+    koiFinBlade(fb, fFar[0] - 1, fFar[1] + 0.5, 13, 2.2 + tl * 0.3 + curl * 0.3, 4.4, pal.f0, pal.ink1, pal.f1, ink, -0.45);
+    // ---- body ----
+    const body = [...B(23.5, 0.6), ...B(20.5, -4.4), ...B(14, -8.0), ...B(5, -9.6), ...B(-4, -8.6), ...B(-11, -5.6), ...B(-16.5, -2.2), ...B(-16.5, 2.2), ...B(-11, 5.6), ...B(-4, 8.0), ...B(5, 9.0), ...B(14, 7.0), ...B(20.5, 4.0)];
     fb.polyO(body, pal.b1, ink);
-    // belly shade + cream
-    fb.poly([...B(-12, 1.4), ...B(-9, 5.2), ...B(-3, 8.6), ...B(6, 9.2), ...B(14, 6.4), ...B(18, 2.4), ...B(10, 5.4), ...B(0, 6.2), ...B(-9, 3.6)], pal.belly);
-    fb.poly([...B(-12, 2.6), ...B(-8, 6.0), ...B(-2, 8.6), ...B(-2, 6.6), ...B(-8, 3.8)], pal.b0, 235);
-    // bright back rim
-    fb.poly([...B(15, -4.6), ...B(7, -8.4), ...B(-3, -7.8), ...B(-9, -4.4), ...B(-8, -5.6), ...B(-2, -6.6), ...B(6, -7.0), ...B(13, -4.2)], pal.f2);
-    // vermilion hi patches (clipped to body by careful placement)
-    fb.ell(cx + 6 * rx, cy + 6 * tl - 5.8 * ry, 5.6, 2.6 + p.barrel, pal.hi1);
-    fb.ell(cx + 8 * rx, cy + 8 * tl - 6.6 * ry, 3.0, 1.2, pal.hiHi);
-    fb.ell(cx - 4.5 * rx, cy - 4.5 * tl - 4.6 * ry, 4.6, 2.6, pal.hi0);
-    fb.ell(cx - 5.5 * rx, cy - 5.2 * tl - 5.2 * ry, 2.4, 1.1, pal.hi1);
-    // dark saddle near tail
-    fb.ell(cx - 9.6 * rx, cy - 0.6 * tl - 2.4 * ry - bendAt(-9.6), 3.0, 2.8, pal.patch);
-    // scale hints
-    for (let i = 0; i < 3; i++) fb.arc(cx - 1 + i * 4, cy + 1.2, 2.6, -1.9, -1.1, 0.9, pal.b0, 190);
-    // dorsal fin (flares with finA)
-    const finFlare = Math.max(0, p.finA);
-    koiFinFan(fb, cx + 1, cy - 8.6 * ry - curl * 2.5, 8.5 * (1 + finFlare * 0.55), -1.9 + p.finA * 0.12 - tl - curl * 0.35, 0.85 * (1 + finFlare * 0.65), pal.f1, pal.f0, pal.f2, ink);
-    // pectoral fin (side, near; flares with finA)
-    koiFinFan(fb, cx + 7.5, cy + 5.2 * ry + 1, 10.5 * (1 + finFlare * 0.45), 2.35 - p.finA * 0.35 + tl * 0.3 + curl * 0.35, 0.85 * (1 + finFlare * 0.5), pal.f1, pal.f0, pal.f2, ink);
-    // head details: eye
-    const hx = cx + 11.5, hy = cy + 11.5 * tl - 1.8 * ry;
-    const ex = hx, ey = hy;
-    if (p.blink > 0.5) fb.thick(ex - 2, ey, ex + 2, ey, 1.3, 1.3, ink);
-    else {
-      fb.diskO(ex, ey, 2.7, pal.gold, ink);
-      fb.disk(ex + 0.2, ey, 1.7, '#141024');
-      fb.disk(ex - 0.7, ey - 0.8, 0.8, P.white);
+    // 5-tone form shading: deep underside, cream belly, cool flank shade, top light
+    fb.poly([...B(-15, 2.0), ...B(-10, 5.4), ...B(-3, 7.8), ...B(6, 8.6), ...B(15, 6.4), ...B(20, 3.4), ...B(12, 5.6), ...B(2, 6.4), ...B(-8, 4.2)], pal.belly);
+    fb.poly([...B(-13, 3.6), ...B(-8, 6.6), ...B(-2, 8.2), ...B(-2, 6.4), ...B(-8, 4.4)], pal.belly0, 220);
+    fb.poly([...B(-16, -1.4), ...B(-9, -4.8), ...B(-1, -7.2), ...B(7, -7.4), ...B(15, -4.6), ...B(20, -1.2), ...B(13, -3.4), ...B(4, -4.6), ...B(-6, -3.8), ...B(-14, -0.2)], pal.b0, 170);
+    // bright back line + warm rim
+    fb.poly([...B(21, -3.2), ...B(14, -7.0), ...B(5, -8.6), ...B(-4, -7.6), ...B(-7, -6.6), ...B(-1, -7.0), ...B(6, -7.0), ...B(13, -5.0), ...B(19, -2.2)], pal.b2);
+    fb.thick(...B(19, -3.6), ...B(8, -7.6), 1.4, 1.6, pal.f3, 235);
+    // ---- brocade patches ----
+    const h1 = B(12, -3.6), h2 = B(-4.5, -5.0), h3 = B(3.6, -6.4);
+    fb.ell(h1[0], h1[1], 5.2 * rx, 3.0 * ry, pal.hi1);
+    fb.ell(h1[0] + 1.2, h1[1] - 0.9, 2.6, 1.2, pal.hiHi);
+    fb.ell(h2[0], h2[1], 4.6 * rx, 2.8 * ry, pal.hi0);
+    fb.ell(h2[0] - 0.8, h2[1] - 0.6, 2.4, 1.1, pal.hi1);
+    fb.ell(h3[0], h3[1], 2.6 * rx, 1.6 * ry, pal.patch, 235);
+    const pd = B(-11.5, 0.8);
+    fb.ell(pd[0], pd[1], 3.2 * rx, 3.0 * ry, pal.patch, 235);
+    fb.ell(pd[0] - 0.6, pd[1] - 0.8, 1.5, 1.2, pal.patchHi, 220);
+    const gd = B(7.5, 2.6);
+    fb.ell(gd[0], gd[1], 2.0, 1.3, pal.gold, 225);
+    fb.disk(gd[0] - 0.4, gd[1] - 0.4, 0.6, pal.goldHi, 235);
+    // scale glints (crescents + gold flecks)
+    for (let i = 0; i < 5; i++) {
+      const sc = B(1.5 + i * 2.4, 0.2 + (i % 2) * 0.9);
+      fb.arc(sc[0], sc[1], 2.2, -2.1, -0.9, 0.8, i % 2 ? pal.b0 : pal.f2, 210);
+      if (i % 2 === 0) fb.disk(sc[0] + 0.6, sc[1] - 1.7, 0.65, pal.goldHi, 230);
     }
-    fb.thick(ex - 3.2, ey - 2.6, ex + 2.6, ey - 3.0, 1.2, 1.1, ink);
-    // cheek gill arc
-    fb.arc(cx + 11.5, cy + 1.2, 5.2, 1.9, 2.9, 1.0, pal.b0, 200);
-    // barbels
-    fb.thick(cx + 18.2, cy + 1.8 + tl * 5, cx + 22.5, cy + 4.4 + tl * 5 + Math.sin(fi * 0.4) * 0.8, 1.1, 0.6, pal.whisk, 220);
-    fb.thick(cx + 17.6, cy + 2.8 + tl * 5, cx + 20.6, cy + 6.6 + tl * 5 - Math.sin(fi * 0.4) * 0.6, 1.0, 0.5, pal.whisk, 180);
-    // mouth
-    const mx = cx + 18.6 * rx, my = cy + 0.9 + 18.6 * tl * 0.9;
+    // gill arc + cheek gold crescent
+    const gc = B(15.4, 0.4);
+    fb.arc(gc[0], gc[1], 5.0 * ry, 1.75, 2.85, 1.0, pal.b0, 215);
+    fb.arc(gc[0] + 0.4, gc[1] + 0.4, 4.4 * ry, 1.95, 2.65, 0.7, pal.gold, 210);
+    // ---- dorsal sail fin (3 ribbons) ----
+    const finFlare = Math.max(0, p.finA || 0);
+    for (let i = 0; i < 3; i++) {
+      const bp = B(-5 + i * 5.5, -8.6 + (i === 0 ? 1.4 : 0) + (i === 2 ? 0.8 : 0));
+      koiFinBlade(fb, bp[0], bp[1] + 1.2, (10.5 + (i === 1 ? 3.2 : 0)) * (1 + finFlare * 0.32), -2.05 - (i - 1) * 0.24 - tl * 0.5 - curl * 0.3, 3.4, i === 1 ? pal.f2 : pal.f1, pal.f0, pal.jadeHi, ink, 0.42 + i * 0.12);
+    }
+    // ---- near pectoral veil fins (2 long ribbons) ----
+    const pf = B(8.6, 4.6);
+    const pfA = 2.28 - (p.finA || 0) * 0.22 + tl * 0.45 + curl * 0.4 + Math.sin(fi * 0.45) * 0.06;
+    koiFinBlade(fb, pf[0], pf[1], 20 * (1 + finFlare * 0.2), pfA, 5.4, pal.f1, pal.f0, pal.f2, ink, -0.55 - finFlare * 0.2);
+    koiFinBlade(fb, pf[0] - 1.2, pf[1] + 1.2, 15 * (1 + finFlare * 0.2), pfA + 0.34, 4.2, pal.f2, pal.f1, P.white, ink, -0.4);
+    // ---- head details ----
+    const hp = B(15.0, -2.6), ex = hp[0], ey = hp[1];
+    if (p.blink > 0.5) fb.thick(ex - 2.2, ey, ex + 2.2, ey - 0.3, 1.4, 1.4, ink);
+    else {
+      // spectral eye: gold ring, deep orb, jade glint, highlights, sharp brow
+      fb.disk(ex, ey, 3.5, C(pal.jade), 70);
+      fb.diskO(ex, ey, 2.85, pal.gold, ink);
+      fb.disk(ex + 0.25, ey, 2.0, '#141834');
+      fb.disk(ex + 0.3, ey + 0.5, 1.1, pal.jade, 235);
+      fb.disk(ex - 0.75, ey - 0.85, 0.8, P.white);
+      fb.disk(ex + 1.25, ey + 1.05, 0.45, P.white, 220);
+      fb.thick(ex - 3.4, ey - 2.6, ex + 2.8, ey - 3.2, 1.35, 1.2, ink);
+      fb.polyO([ex + 2.4, ey - 3.0, ex + 4.4, ey - 3.8, ex + 3.2, ey - 1.8], pal.gold, ink);
+    }
+    // brow ridge + cheek fin
+    const br = B(12.0, -5.4);
+    fb.ell(br[0], br[1], 3.4, 1.3, pal.patchHi, 190);
+    // mouth + barbels
+    const mp = B(22.8, 1.0), mx = mp[0], my = mp[1];
     if (p.mouth > 0.35) {
       const mo = Math.min(1.5, p.mouth);
-      fb.ellO(mx + 0.5, my, 1.9 + mo * 1.7, 1.6 + mo * 1.9, '#1a1430', ink);
-      fb.ell(mx + 0.8, my + 0.2, 1.4 + mo * 1.3, 1.1 + mo * 1.5, pal.jade, 235);
-      fb.ell(mx + 0.9, my + 0.4, 0.7 + mo * 0.6, 0.5 + mo * 0.7, pal.jadeHi);
-      // lips
-      fb.thick(mx - 0.4, my - 2.2 - mo, mx + 1.8, my - 2.8 - mo, 1.1, 0.9, pal.f2);
-      fb.thick(mx - 0.2, my + 2.2 + mo, mx + 1.8, my + 2.6 + mo, 1.1, 0.9, pal.f2);
+      fb.ellO(mx + 0.4, my, 1.8 + mo * 1.6, 1.5 + mo * 1.9, '#1a1430', ink);
+      fb.ell(mx + 0.8, my + 0.3, 1.3 + mo * 1.2, 1.0 + mo * 1.4, pal.jade, 240);
+      fb.ell(mx + 1.0, my + 0.5, 0.7 + mo * 0.6, 0.5 + mo * 0.7, pal.jadeHi);
+      fb.thick(mx - 0.4, my - 2.2 - mo, mx + 1.8, my - 2.9 - mo, 1.2, 0.9, pal.f2);
+      fb.thick(mx - 0.4, my + 2.1 + mo, mx + 1.8, my + 2.6 + mo, 1.2, 0.9, pal.f2);
     } else {
-      fb.thick(mx - 1.2, my + 0.4, mx + 1.2, my + 0.6, 1.2, 1.2, ink);
+      fb.thick(mx - 2.0, my + 0.4, mx + 1.0, my + 0.8, 1.3, 1.1, ink);
+      fb.thick(mx + 0.8, my + 0.7, mx + 2.0, my + 0.1, 1.0, 0.8, pal.f2, 220);
     }
-    // charging / fired ink orbs
+    // long barbels / whiskers sweeping forward & down
+    const wv = Math.sin(fi * 0.4) * 1.0;
+    fb.thick(mx + 0.6, my + 1.0, mx + 5.5, my + 3.8 + wv * 0.5, 1.35, 1.0, pal.whisk, 240);
+    fb.thick(mx + 5.5, my + 3.8 + wv * 0.5, mx + 9.6, my + 4.4 + wv, 1.0, 0.5, pal.whisk, 215);
+    fb.thick(mx + 0.2, my + 2.0, mx + 4.0, my + 6.4 - wv * 0.4, 1.2, 0.9, pal.whisk, 220);
+    fb.thick(mx + 4.0, my + 6.4 - wv * 0.4, mx + 7.2, my + 8.4 - wv, 0.9, 0.45, pal.jadeHi, 210);
+    fb.disk(mx + 9.8, my + 4.4 + wv, 0.85, pal.jadeHi, 235);
+    // charging orb / fired orbs at mouth
     if (p.glow > 0.05 && p.orbs < 0.3) {
-      const g = p.glow, ox0 = mx + 4 + g * 3, oy0 = my - 1;
-      fb.disk(ox0, oy0, 2.2 + g * 2.2, pal.ink1, 220);
-      fb.disk(ox0, oy0, 1.2 + g * 1.4, pal.jade, 235);
+      const g = p.glow, ox0 = mx + 4 + g * 3.2, oy0 = my - 0.6;
+      fb.disk(ox0, oy0, 3.2 + g * 2.6, C(pal.jade), 55);
+      fb.disk(ox0, oy0, 2.2 + g * 2.2, pal.ink1, 235);
+      fb.disk(ox0, oy0, 1.2 + g * 1.4, pal.jade, 240);
       fb.disk(ox0 - 0.4, oy0 - 0.5, 0.6 + g * 0.6, pal.jadeHi);
       for (let i = 0; i < 4; i++) { const a = fi * 0.6 + i * 1.57, rr = 12 - g * 6; fb.disk(ox0 + Math.cos(a) * rr, oy0 + Math.sin(a) * rr * 0.6, 1.0 + g * 0.7, i % 2 ? pal.jade : pal.jadeHi, 225); }
     }
     if (p.orbs > 0.25) {
       const ob = p.orbs;
       for (let i = -1; i <= 1; i++) {
-        const a = i * 0.3 - 0.05 * i, dist = 14 * ob + 5;
+        const a = i * 0.3 - 0.05 * i, dist = 14 * ob + 6;
         const ox0 = mx + Math.cos(a) * dist, oy0 = my + Math.sin(a) * dist + 2;
-        fb.disk(ox0, oy0, 4.0 * Math.min(1, ob + 0.3), pal.ink1, 230);
-        fb.disk(ox0, oy0, 2.8 * Math.min(1, ob + 0.3), pal.ink0, 245);
+        fb.disk(ox0, oy0, 4.2 * Math.min(1, ob + 0.3), pal.ink1, 232);
+        fb.disk(ox0, oy0, 3.0 * Math.min(1, ob + 0.3), pal.ink0, 248);
         fb.disk(ox0 - 0.8, oy0 - 0.9, 1.0, pal.jade, 235);
         fb.disk(ox0 + 1.0, oy0 + 1.1, 0.6, pal.ink1, 235);
       }
     }
-  } else if (ns === 1) {
-    // ---- front view (hovering toward camera) ----
-    // tail fin behind (up)
-    koiFinFan(fb, cx, cy - 8, 17, -1.57 + p.tailA * 0.4 + tl, 1.3, pal.f1, pal.f0, pal.f2, ink);
-    // side fins
-    koiFinFan(fb, cx - 7, cy + 5, 12, 2.5 - p.finA * 0.35, 0.8, pal.f1, pal.f0, pal.f2, ink);
-    koiFinFan(fb, cx + 7, cy + 5, 12, 0.64 + p.finA * 0.35, 0.8, pal.f1, pal.f0, pal.f2, ink);
-    // body oval
-    const ryy = 14 * (1 + p.barrel * 0.2);
-    fb.ellO(cx, cy, 9.5 * (1 + p.barrel * 0.14), ryy, pal.b1, ink);
-    fb.ell(cx, cy + 6, 7.5, 6.5, pal.belly);
-    fb.ell(cx - 4.5, cy - 6.5, 2.2, 2.8, pal.f2, 235);
-    // hi patches
-    fb.ell(cx + 3.2, cy - 6.4, 4.6, 3.0, pal.hi1);
-    fb.ell(cx + 4.0, cy - 7.4, 2.2, 1.2, pal.hiHi);
-    fb.ell(cx - 3.6, cy + 2.6, 2.8, 2.2, pal.hi0);
-    // eyes
-    for (const s of [-1, 1]) {
-      const ex = cx + s * 4.6, ey = cy - 4.4;
-      if (p.blink > 0.5) fb.thick(ex - 2, ey, ex + 2, ey, 1.3, 1.3, ink);
-      else { fb.diskO(ex, ey, 2.4, pal.gold, ink); fb.disk(ex, ey, 1.5, '#141024'); fb.disk(ex - 0.6, ey - 0.7, 0.7, P.white); }
+  } else if (front) {
+    // ================= FRONT (hovering toward camera) =================
+    for (let i = -1; i <= 1; i++) {
+      koiFinBlade(fb, cx + i * 2.2, cy - 8, 24 - Math.abs(i) * 4, -1.57 + i * 0.42 + (p.tailA || 0) * 0.3 + tl, 5.0, i === 0 ? pal.f2 : pal.f1, pal.f0, pal.jadeHi, ink, i * 0.3 + (p.finA || 0) * 0.12);
     }
-    // mouth
-    const mx = cx, my = cy + 3.2;
+    // long side veil fins
+    for (const s of [-1, 1]) {
+      koiFinBlade(fb, cx + s * 8, cy + 4.5, 21, s > 0 ? 0.62 - (p.finA || 0) * 0.22 : Math.PI - 0.62 + (p.finA || 0) * 0.22, 5.6, pal.f1, pal.f0, pal.f2, ink, s * 0.42);
+      koiFinBlade(fb, cx + s * 7, cy + 7.5, 16, s > 0 ? 0.9 - (p.finA || 0) * 0.16 : Math.PI - 0.9 + (p.finA || 0) * 0.16, 4.4, pal.f2, pal.f1, P.white, ink, s * 0.3);
+    }
+    const ryy = 15.5 * (1 + (p.barrel || 0) * 0.22);
+    const rxx = 10.6 * (1 + (p.barrel || 0) * 0.15);
+    fb.ellO(cx, cy, rxx, ryy, pal.b1, ink);
+    fb.ell(cx, cy + 6.4, rxx * 0.78, ryy * 0.46, pal.belly);
+    fb.ell(cx + 2.6, cy + 8.4, rxx * 0.6, ryy * 0.2, pal.belly0, 220);
+    fb.ell(cx - 4.6, cy - 6.4, 2.6, 3.4, pal.b2, 235);
+    fb.ell(cx + 3.6, cy - 6.6, 5.0, 3.4, pal.hi1);
+    fb.ell(cx + 4.4, cy - 7.8, 2.5, 1.4, pal.hiHi);
+    fb.ell(cx - 3.6, cy + 1.4, 3.0, 2.4, pal.hi0);
+    fb.ell(cx - 0.6, cy + 2.6, 2.0, 1.6, pal.patch, 230);
+    for (let i = -1; i <= 1; i++) fb.arc(cx + i * 3.4, cy + 1.2, 2.1, 0.25, 1.35, 0.8, i ? pal.b0 : pal.gold, 215);
+    for (const s of [-1, 1]) {
+      const ex = cx + s * 4.7, ey = cy - 4.6;
+      if (p.blink > 0.5) fb.thick(ex - 2.2, ey, ex + 2.2, ey, 1.4, 1.4, ink);
+      else { fb.disk(ex, ey, 3.2, C(pal.jade), 65); fb.diskO(ex, ey, 2.6, pal.gold, ink); fb.disk(ex + s * 0.2, ey, 1.7, '#141834'); fb.disk(ex - 0.6, ey - 0.8, 0.75, P.white); fb.thick(ex - s * 2.8, ey - 2.4, ex + s * 2.0, ey - 2.9, 1.3, 1.1, ink); }
+    }
+    const mx = cx, my = cy + 3.6;
     if (p.mouth > 0.35) {
       const mo = Math.min(1.5, p.mouth);
-      fb.ellO(mx, my, 2.0 + mo * 1.3, 1.6 + mo * 1.7, '#1a1430', ink);
-      fb.ell(mx, my + 0.3, 1.4 + mo * 1.0, 1.1 + mo * 1.3, pal.jade, 235);
-      fb.ell(mx, my + 0.4, 0.7 + mo * 0.5, 0.5 + mo * 0.6, pal.jadeHi);
-    } else fb.thick(mx - 1.6, my, mx, my + 0.8, 1.2, 1.2, ink), fb.thick(mx, my + 0.8, mx + 1.6, my, 1.2, 1.2, ink);
-    // barbels
-    fb.thick(cx - 2.6, cy + 6.8, cx - 5.4, cy + 10.2, 1.1, 0.6, pal.whisk, 220);
-    fb.thick(cx + 2.6, cy + 6.8, cx + 5.4, cy + 10.2, 1.1, 0.6, pal.whisk, 220);
+      fb.ellO(mx, my, 2.3 + mo * 1.3, 1.8 + mo * 1.7, '#1a1430', ink);
+      fb.ell(mx, my + 0.4, 1.6 + mo * 1.0, 1.2 + mo * 1.3, pal.jade, 240);
+      fb.ell(mx, my + 0.5, 0.8 + mo * 0.5, 0.6 + mo * 0.6, pal.jadeHi);
+    } else { fb.thick(mx - 2.0, my, mx, my + 1.0, 1.3, 1.3, ink); fb.thick(mx, my + 1.0, mx + 2.0, my, 1.3, 1.3, ink); }
+    for (const s of [-1, 1]) {
+      const wv = Math.sin(fi * 0.4 + s) * 1.2;
+      fb.thick(mx + s * 3.0, my + 0.4, mx + s * 6.6, my + 4.6 + wv * 0.4, 1.35, 1.0, pal.whisk, 235);
+      fb.thick(mx + s * 6.6, my + 4.6 + wv * 0.4, mx + s * 9.4, my + 7.6 + wv, 1.0, 0.5, pal.whisk, 210);
+      fb.disk(mx + s * 9.5, my + 7.7 + wv, 0.85, pal.jadeHi, 235);
+    }
+    if (p.glow > 0.05 && p.orbs < 0.3) fb.disk(cx, my + 0.5, 3 + p.glow * 3, C(pal.jade), 120);
+    if (p.orbs > 0.25) { for (let i = -1; i <= 1; i++) { const ox0 = cx + i * 8 * p.orbs, oy0 = cy + 12; fb.disk(ox0, oy0, 3.6, pal.ink1, 230); fb.disk(ox0 - 0.6, oy0 - 0.8, 0.9, pal.jade, 235); } }
   } else {
-    // ---- back view (swimming away): tail toward camera ----
-    koiFinFan(fb, cx - 6, cy + 4, 13, 2.5, 0.8, pal.f1, pal.f0, pal.f2, ink);
-    koiFinFan(fb, cx + 6, cy + 4, 13, 0.64, 0.8, pal.f1, pal.f0, pal.f2, ink);
-    const ryy = 14 * (1 + p.barrel * 0.2);
-    fb.ellO(cx, cy, 9.5 * (1 + p.barrel * 0.14), ryy, pal.b1, ink);
-    fb.ell(cx - 4.2, cy - 6.5, 2.4, 3.0, pal.f2, 235);
-    fb.ell(cx + 3.2, cy - 6.2, 4.4, 3.0, pal.hi1);
-    fb.ell(cx - 2.6, cy + 4.2, 3.0, 2.6, pal.patch);
-    // tail base + fan toward viewer
-    koiFinFan(fb, cx, cy + 10, 15, 1.57 + p.tailA * 0.5, 1.25, pal.f1, pal.f0, pal.f2, ink);
-    fb.ell(cx - 2, cy + 10.5, 3.2, 2.2, pal.hi0);
+    // ================= BACK (swimming away) =================
+    for (const s of [-1, 1]) {
+      koiFinBlade(fb, cx + s * 8, cy + 4, 21, s > 0 ? 0.62 - (p.finA || 0) * 0.2 : Math.PI - 0.62 + (p.finA || 0) * 0.2, 5.6, pal.f0, pal.ink1, pal.f1, ink, s * 0.4);
+    }
+    const ryy = 15.5 * (1 + (p.barrel || 0) * 0.22);
+    const rxx = 10.6 * (1 + (p.barrel || 0) * 0.15);
+    fb.ellO(cx, cy, rxx, ryy, pal.b1, ink);
+    fb.ell(cx - 4.2, cy - 6.6, 2.6, 3.4, pal.b2, 235);
+    fb.ell(cx + 3.2, cy - 6.0, 4.8, 3.2, pal.hi1);
+    fb.ell(cx - 2.4, cy + 3.6, 3.4, 3.0, pal.patch);
+    fb.ell(cx - 2.8, cy + 2.8, 1.8, 1.4, pal.patchHi, 220);
+    for (let i = 0; i < 3; i++) fb.arc(cx - 4 + i * 4, cy + 0.6, 2.2, 0.25, 1.35, 0.8, i === 1 ? pal.gold : pal.b0, 215);
+    // tail fan toward camera (3 long ribbons)
+    for (let i = -1; i <= 1; i++) {
+      koiFinBlade(fb, cx + i * 1.5, cy + 11, 26 - Math.abs(i) * 5, 1.57 + i * 0.44 + (p.tailA || 0) * 0.4, 5.2, i === 0 ? pal.f2 : pal.f1, pal.f0, pal.jadeHi, ink, i * 0.28);
+    }
+    fb.ell(cx - 1.6, cy + 11.2, 3.2, 2.2, pal.hi0);
+    fb.ell(cx + 1.8, cy + 12.4, 2.6, 1.8, pal.hi1);
   }
-  // glow halo
-  if (p.glow > 0.1) fb.disk(cx + 14, cy + 1, 9 + p.glow * 4, C(pal.jade), 0.35 * p.glow * 255);
-  if (p.stars > 0.5) ykStars(fb, cx, cy - 20, 3, p.clock, pal.gold, P.white);
+  if (p.stars > 0.5) ykStars(fb, cx, cy - 24, 3, p.clock, pal.gold, P.white);
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 29);
-    for (let i = 0; i < 8; i++) {
-      const a = i * 0.78 + 0.2, rad = 8 + p.dissolve * 15 + (i % 3) * 3;
+    for (let i = 0; i < 10; i++) {
+      const a = i * 0.78 + 0.2, rad = 9 + p.dissolve * 17 + (i % 3) * 3;
       const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad * 0.8 - p.dissolve * 6;
-      fb.ell(px, py, i % 2 ? 2.0 : 1.3, i % 2 ? 1.2 : 1.0, i % 2 ? pal.hi1 : pal.ink1, 225);
-      if (i % 3 === 0) fb.disk(px, py, 1.0, pal.jade, 235);
+      if (i % 3 === 0) fb.ell(px, py, 2.2, 1.2, pal.f2, 225);
+      else if (i % 3 === 1) fb.disk(px, py, 1.4, pal.jadeHi, 235);
+      else fb.ell(px, py, 1.8, 1.1, pal.hi1, 225);
     }
   }
+  fb.polish({ cool: '#c8ecff', warm: '#fff0c8', ink: '#161230', coolK: 0.48, warmK: 0.3 });
 }
 
 ACTORS.koi = {
-  cw: 112, ch: 96, ox: 56, oy: 70,
+  cw: 184, ch: 140, ox: 92, oy: 98,
   base: KOI_BASE,
   clips: compileActor({ base: KOI_BASE, clips: KOI_CLIPS }),
   draw(fb, p, pose, view, face) { drawKoi(fb, p, view, pose); },
@@ -3478,14 +4186,15 @@ ACTORS.koi = {
 // YOKAI 5 — NEKOMATA, twin-tailed cat yokai (~40px)
 // ===========================================================================
 const NEKO_PAL = {
-  fur0: '#0a0c1c', fur1: '#1a1e3a', fur2: '#303a6a', fur3: '#6478c4',
-  belly: '#e8ecfa', paw: '#f4f6ff', ear: '#e88aa8', earHi: '#ffc4d6',
-  eye: '#ffd45a', eyeHi: '#fff4c0', pupil: '#141024',
-  flame0: '#2f9a88', flame1: '#7fe0b8', flame2: '#d6ffe9', flameCore: '#ffffff',
-  collar: '#d63a3f', bell: '#f6c453', bellHi: '#ffe9a8', tooth: '#ffffff', tongue: '#ff7a8a', whisk: '#b4d3e6',
+  fur0: '#0a0c1e', fur1: '#181c3a', fur2: '#2e3868', fur3: '#5f74bc', furHi: '#9fb4ee',
+  belly: '#e8ecfa', belly0: '#b8c0dc', paw: '#f4f6ff',
+  ear: '#e88aa8', earHi: '#ffc4d6', ear0: '#9a4a6a',
+  eye: '#ffd45a', eyeHi: '#fff4c0', eye0: '#e08a2a', pupil: '#141024', glow: '#ffd45a',
+  flame0: '#1f8a78', flame1: '#5fd8b0', flame2: '#c6ffe4', flameCore: '#ffffff',
+  collar: '#d63a3f', collar0: '#8a1c28', bell: '#f6c453', bellHi: '#ffe9a8', tooth: '#ffffff', tooth0: '#c8c4d8', tongue: '#ff7a8a', whisk: '#b4d3e6', claw: '#fff6e0',
 };
 const NEKO_PAL_E = Object.assign({}, NEKO_PAL, {
-  fur1: '#221c3e', fur2: '#40306a', fur3: '#8a6ad0', flame0: '#c2481e', flame1: '#ff8f42', flame2: '#ffe9a8', flameCore: '#ffffff', bell: '#ffe9a8', ear: '#f6c453',
+  fur1: '#221c40', fur2: '#42326e', fur3: '#8a6ad4', furHi: '#c8b0ff', flame0: '#c2481e', flame1: '#ff8f42', flame2: '#ffe9a8', bell: '#ffe9a8', ear: '#f6c453', earHi: '#fff0b8', eye: '#ffe06a', glow: '#ffb04a',
 });
 
 const NEKO_BASE = {
@@ -3562,233 +4271,320 @@ const NEKO_CLIPS = {
   },
 };
 
-function nekoFlameTail(fb, x0, y0, tx, ty, pal, ink, widths) {
-  // tail ribbon + ghost flame at tip
-  const S = 10;
-  for (let k = 0; k < 2; k++) {
-    const w = widths[k];
-    const fp = new Float32Array(16), fw = [2.0, 2.9, 2.6, 1.8, 1.0, 0.4];
-    const dir = k === 0 ? 0.25 : -0.2;
-    huPts(x0, y0, x0 + 5.5 * Math.sin(dir * 3.1), y0 - 9.5 - k * 1.5, tx, ty, fw, fp, 0);
-    huRibbon(fb, fp, fw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.5);
-    // flame plume
-    const fl = 1 + (k === 0 ? 0.9 : 0.75) * (0.6 + 0.2 * Math.sin((x0 + y0) * 0.7));
-    const fx = (k === 0 ? x0 + 4.5 : x0 - 2.5), fy = y0 - 10.5 - k * 2.2;
-    fb.polyO([fx - 3.4, fy, fx - 1.6, fy - 4.6, fx + 0.8, fy - 2.6, fx + 2.8, fy - 7.4 * fl, fx + 4.2, fy - 2.8, fx + 4.8, fy + 0.2], pal.flame1, ink);
-    fb.poly([fx - 1.4, fy - 0.2, fx, fy - 3.2, fx + 1.6, fy - 4.8 * fl, fx + 2.8, fy - 1.8, fx + 2.4, fy - 0.2], pal.flame2);
-    fb.poly([fx + 0.2, fy - 0.4, fx + 1.2, fy - 2.0, fx + 2.0, fy - 0.4], pal.flameCore);
-  }
+// ghost-flame plume (layered, sharp tongues)
+function nekoFlame(fb, x, y, s, pal, ink, lean) {
+  const lx = x + (lean || 0) * 5 * s;
+  fb.polyO([x - 3.2 * s, y + 1.6 * s, x - 3.8 * s, y - 1.8 * s, lx - 2.2 * s, y - 2.4 * s, lx - 0.8 * s, y - 7.4 * s, lx + 0.8 * s, y - 3.4 * s, x + 3.2 * s, y - 4.8 * s, x + 3.6 * s, y - 2.2 * s, x + 3.0 * s, y + 1.6 * s], pal.flame1, ink);
+  fb.poly([x - 1.8 * s, y + 0.8 * s, x - 1.6 * s, y - 1.6 * s, lx - 0.2 * s, y - 3.0 * s, lx + 0.6 * s, y - 5.2 * s, x + 1.8 * s, y - 2.4 * s, x + 1.8 * s, y + 0.8 * s], pal.flame2);
+  fb.poly([x - 0.6 * s, y + 0.4 * s, x + 0.2 * s, y - 1.6 * s, lx + 0.5 * s, y - 2.8 * s, x + 1.0 * s, y + 0.4 * s], pal.flameCore);
+  fb.ell(x, y + 1.4 * s, 3.8 * s, 2.2 * s, pal.flame0, 50);
 }
 
-function nekoLeg(fb, x, cy, groundY, lift, swing, pal, back, front) {
+function nekoLeg(fb, x, hy, groundY, lift, swing, pal, back, front) {
   const ink = INK;
-  const hipY = -11 + cy, pawY = -1.6 + groundY + lift;
-  const kneeX = x + (front ? 1.6 : -2.0) + swing * 2.2, kneeY = (hipY + pawY) / 2 - 0.4;
-  fb.limbO(x, hipY, kneeX, kneeY, 3.6, 3.0, back ? pal.fur0 : pal.fur1, ink);
-  fb.limbO(kneeX, kneeY, x + 0.6 + (front ? 1 : -0.6), pawY, 3.0, 2.6, back ? pal.fur0 : pal.fur1, ink);
-  fb.ellO(x + 1.0 + (front ? 1 : -0.6), pawY, 2.8, 2.0, back ? pal.belly : pal.paw, ink);
+  const pawY = groundY - 1.6 + lift;
+  const hipY = hy - 10.5;
+  const kneeX = x + (front ? 2.2 : -2.8) + swing * 2.4, kneeY = (hipY + pawY) / 2 - 0.6;
+  // upper leg
+  fb.limbO(x, hipY, kneeX, kneeY, 4.2, 3.4, back ? pal.fur0 : pal.fur1, ink);
+  // lower leg
+  fb.limbO(kneeX, kneeY, x + 0.8 + (front ? 1.2 : -0.8), pawY - 0.6, 3.4, 2.8, back ? pal.fur0 : pal.fur1, ink);
+  // lit edge on near legs
+  if (!back) {
+    fb.thick(x + 0.8, hipY + 1.5, kneeX + 0.8, kneeY - 0.4, 1.0, 0.8, pal.fur2, 220);
+    fb.thick(kneeX + 0.8, kneeY + 0.4, x + 1.4 + (front ? 1.2 : -0.8), pawY - 1.6, 1.0, 0.8, pal.fur2, 205);
+  }
+  // big fluffy paw
+  const px = x + 1.0 + (front ? 1.2 : -0.8);
+  fb.ellO(px, pawY, 3.2, 2.1, back ? pal.belly0 : (front ? pal.paw : pal.belly), ink);
+  fb.ell(px - 0.6, pawY - 0.6, 1.6, 0.8, back ? pal.belly : pal.paw, 235);
+  // toe claws
+  fb.line(px + 2.2, pawY + 0.8, px + 3.8, pawY + 0.2, back ? pal.tooth0 : pal.claw, 240);
+  fb.line(px + 1.4, pawY + 1.3, px + 3.2, pawY + 1.4, back ? pal.tooth0 : pal.claw, 220);
+  if (!back) fb.line(px - 0.4, pawY + 1.4, px + 0.2, pawY + 1.4, pal.belly0, 230);
 }
 
+// NEKOMATA v2 — sleek demon-cat: raised hackles, slit burning eyes, fangs,
+// twin flame-tipped tails, red collar with gold bell, pale rim to pop on slate.
 function drawNekomata(fb, p, view, pose) {
   const pal = (pose && pose.elite) ? NEKO_PAL_E : NEKO_PAL, ink = INK;
   const elite = pose && pose.elite;
   const fi = p._fi || 0;
-  const ns = view === 1 ? 1 : view === 2 ? -1 : 0;
+  const back = view === 2, front = view === 1, side = !back && !front;
   const bx = p.x, by = p.lift, cy = by + p.crouch * 0.75, st = p.stretch;
-  fb.ell(p.x * 0.5, 1.8, 14, 3.6, C('#04060d'), 120);
-  fb.ell(p.x * 0.5 + 3, 2.2, 12, 2.6, C(pal.flame0), 26);
+  // shadow + ghost fire pool
+  fb.ell(bx * 0.5, 1.8, 17, 4.0, C('#04060d'), 130);
+  fb.ell(bx * 0.5 + 3, 2.2, 14, 2.8, C(pal.flame0), 30);
   if (p.swirl > 0.05) {
     const s = p.swirl;
-    fb.arc(bx, 4, 21 * s, 0.2, 2.8, 2.2, pal.flame0, 200);
-    fb.arc(bx, 4, 13 * s, 3.3, 5.7, 1.8, pal.fur3, 190);
-    fb.arc(bx, 4, 26 * s, 0.9, 2.3, 1.4, pal.flame1, 150);
+    fb.arc(bx, 4, 24 * s, 0.2, 2.8, 2.5, pal.flame0, 205);
+    fb.arc(bx, 4, 15 * s, 3.3, 5.7, 2.0, pal.flame1, 195);
+    fb.arc(bx, 4, 30 * s, 0.9, 2.3, 1.5, pal.fur3, 170);
   }
-  if (ns === 0) {
-    // ---- side view ----
-    // tails (two, behind)
-    const tb = -0.9 + p.tailA * 1.9;
-    const t0x = bx - 11 - st * 0.4, t0y = -15 + cy;
-    // tail 1 (far, higher)
+  const glowK = 0.7 + (p.glow || 0) * 0.7;
+  if (side) {
+    // ================= SIDE PROFILE =================
+    const tA = p.tailA || 0;
+    const rumpX = bx - 13 - st * 0.3, rumpY = -15.5 + cy;
+    // far tail (higher, darker)
     {
-      const fp = new Float32Array(16), fw = [1.8, 2.4, 2.2, 1.7, 1.0, 0.4];
-      huPts(t0x + 1, t0y - 1, t0x - 4 - p.tailA * 2, t0y - 8 - p.tailA * 2.5, t0x - 6 - p.tailA * 6, t0y - 15 - p.tailA * 6, fw, fp, 0);
-      huRibbon(fb, fp, fw, pal.fur0, ink, null, -1, pal.fur3, 1, 0.15, 0.55);
+      const fp = new Float32Array(21), fw = [2.0, 2.8, 2.6, 2.1, 1.4, 0.9, 0.4];
+      huPts(rumpX + 1, rumpY - 1, rumpX - 5 - tA * 2.5, rumpY - 8 - tA * 2.5, rumpX - 9 - tA * 6, rumpY - 16 - tA * 6, fw, fp, 0);
+      huRibbon(fb, fp, fw, pal.fur0, ink, null, -1, pal.fur2, 1, 0.15, 0.55);
+      nekoFlame(fb, rumpX - 9 - tA * 6, rumpY - 19 - tA * 6, 1.05 * glowK, pal, ink, -0.2 - tA * 0.15);
     }
-    nekoLeg(fb, bx - 8 - st * 0.4 + p.legB * 3, cy, by, -Math.max(0, p.legB) * 2.6, p.legB, pal, true, false);
-    nekoLeg(fb, bx + 7 + st * 0.5 - p.legA * 3, cy, by, -Math.max(0, -p.legA) * 2.6, p.legA, pal, true, true);
-    // body sleek
+    // far legs
+    nekoLeg(fb, bx - 9 - st * 0.3 + (p.legB || 0) * 3, rumpY + 3, by, -Math.max(0, p.legB || 0) * 2.6, p.legB || 0, pal, true, false);
+    nekoLeg(fb, bx + 8 + st * 0.5 - (p.legA || 0) * 3, -13 + cy, by, -Math.max(0, -(p.legA || 0)) * 2.6, p.legA || 0, pal, true, true);
+    // sleek body (rump → shoulder, stretch shifts the front half)
     const body = [
-      bx - 12 - st * 0.4, -14 + cy, bx - 8, -19.5 + cy, bx - 1, -20 + cy, bx + 6 + st * 0.3, -18 + cy, bx + 10 + st * 0.5, -15 + cy,
-      bx + 9 + st * 0.5, -9 + cy, bx + 3, -7 + cy, bx - 5, -7.5 + cy, bx - 11, -9.5 + cy,
+      bx - 15 - st * 0.3, -14 + cy, bx - 11, -20 + cy, bx - 4, -22.4 + cy, bx + 4 + st * 0.28, -22 + cy, bx + 11 + st * 0.42, -19 + cy,
+      bx + 13 + st * 0.5, -15 + cy, bx + 11 + st * 0.5, -10.4 + cy, bx + 5 + st * 0.4, -8.4 + cy, bx - 3, -8.2 + cy, bx - 11, -10 + cy, bx - 15.5 - st * 0.3, -11.5 + cy,
     ];
     fb.polyO(body, pal.fur1, ink);
-    fb.poly([bx - 10, -9.5 + cy, bx - 4, -7.6 + cy, bx + 3, -7.2 + cy, bx + 8.6 + st * 0.5, -9.4 + cy, bx + 7 + st * 0.5, -11.6 + cy, bx + 1, -10.4 + cy, bx - 6, -10.6 + cy], pal.belly);
-    fb.poly([bx - 8, -18.2 + cy, bx - 1, -19 + cy, bx + 5.6 + st * 0.3, -16.8 + cy, bx + 5 + st * 0.3, -14.6 + cy, bx - 1, -16.8 + cy, bx - 7.6, -15.8 + cy], pal.fur2);
-    fb.thick(bx - 5.5, -17.6 + cy, bx + 3.2 + st * 0.25, -17.2 + cy, 1.2, 1.3, pal.fur3);
-    // near legs
-    nekoLeg(fb, bx - 9 - st * 0.4 - p.legA * 2.2, cy, by, -Math.max(0, -p.legA) * 2.6, p.legA, pal, false, false);
-    nekoLeg(fb, bx + 8 + st * 0.5 + p.legB * 2.4, cy, by, -Math.max(0, p.legB) * 2.6, p.legB, pal, false, true);
-    // near tail (drawn over body rear)
+    // raised hackles along the back (spiky fur silhouette)
+    const hack = [[bx - 10.5, -19.8, 4.6, -1.6], [bx - 6.2, -21.8, 5.6, -1.0], [bx - 1.6, -22.8, 6.2, -0.6], [bx + 3.0 + st * 0.25, -22.4, 5.4, -0.2], [bx + 7.2 + st * 0.34, -20.8, 4.4, 0.2]];
+    for (let i = 0; i < hack.length; i++) {
+      const [hx, hy, hh, lean] = hack[i];
+      fb.polyO([hx - 2.6, hy + 1.4 + cy, hx + lean + (i - 2) * 0.5, hy - hh + cy, hx + 2.8, hy + 1.8 + cy], i % 2 ? pal.fur1 : pal.fur2, ink);
+      fb.line(hx + 0.4, hy - 0.6 + cy, hx + lean * 0.6, hy - hh + 1.6 + cy, i % 2 ? pal.fur3 : pal.furHi, 230);
+    }
+    // belly / pale underside
+    fb.poly([bx - 13 - st * 0.3, -11.6 + cy, bx - 10, -10 + cy, bx - 3, -8.4 + cy, bx + 5 + st * 0.4, -8.6 + cy, bx + 10.6 + st * 0.5, -10.8 + cy, bx + 8 + st * 0.5, -12 + cy, bx + 1, -10.6 + cy, bx - 7, -11 + cy], pal.belly);
+    fb.poly([bx - 12, -11.4 + cy, bx - 7, -10 + cy, bx + 0.5, -9.6 + cy, bx + 0.5, -10.8 + cy, bx - 7, -11.2 + cy], pal.belly0, 225);
+    // back light band + haunch shading
+    fb.poly([bx - 11, -19.4 + cy, bx - 4, -21.6 + cy, bx + 4 + st * 0.28, -21.2 + cy, bx + 10.4 + st * 0.4, -18.6 + cy, bx + 9 + st * 0.4, -16.8 + cy, bx + 3 + st * 0.25, -19 + cy, bx - 4, -19.6 + cy, bx - 10, -17.6 + cy], pal.fur2);
+    fb.thick(bx - 8, -19.6 + cy, bx + 6 + st * 0.3, -20 + cy, 1.3, 1.4, pal.furHi, 230);
+    fb.arc(bx - 9, -13 + cy, 4.2, 0.4, 2.2, 1.0, pal.fur0, 225);
+    fb.arc(bx + 5 + st * 0.3, -12.6 + cy, 3.8, 0.5, 2.3, 0.9, pal.fur0, 215);
+    // near tail sweeping over the rump with forked flame tips
+    const tnX = bx - 17 - tA * 6.5, tnY = -29 - tA * 7 + cy;
     {
-      const tx = t0x - 2 - p.tailA * 6, ty = t0y - 13 - p.tailA * 5;
-      const fp = new Float32Array(16), fw = [2.0, 2.6, 2.4, 1.8, 1.1, 0.4];
-      huPts(t0x, t0y, t0x - 5 - p.tailA * 1.5, t0y - 7.5 - p.tailA * 2, tx + 2.5, ty + 1.5, fw, fp, 0);
-      huRibbon(fb, fp, fw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1, 0.1, 0.5);
-      // ghost flames at both tips
-      const fl = 1 + p.glow * 0.5;
-      fb.polyO([tx - 2.2, ty + 2.5, tx - 2.8, ty - 1.6, tx - 0.8, ty - 0.4, tx + 0.6, ty - 4.4 * fl, tx + 2.2, ty - 0.6, tx + 3.0, ty + 2.5], pal.flame1, ink);
-      fb.poly([tx - 0.8, ty + 1.6, tx + 0.2, ty - 1.2, tx + 1.0, ty - 2.6 * fl, tx + 1.8, ty - 0.2, tx + 1.6, ty + 1.8], pal.flame2);
-      fb.poly([tx + 0.1, ty + 1.4, tx + 0.7, ty - 0.4, tx + 1.4, ty + 1.4], pal.flameCore);
-      const tx2 = t0x - 6 - p.tailA * 6, ty2 = t0y - 15 - p.tailA * 6;
-      fb.poly([tx2 - 2, ty2 + 1, tx2 - 1.6, ty2 - 2.6, tx2, ty2 - 1.2, tx2 + 1.6, ty2 - 4 * fl, tx2 + 2.6, ty2 - 0.4, tx2 + 2.2, ty2 + 2], pal.flame1);
-      fb.poly([tx2, ty2 + 0.8, tx2 + 0.8, ty2 - 1.8 * fl, tx2 + 1.8, ty2 + 0.8], pal.flame2);
+      const fp = new Float32Array(21), fw = [2.4, 3.2, 3.0, 2.4, 1.6, 1.0, 0.4];
+      huPts(rumpX, rumpY, rumpX - 6 - tA * 1.5, rumpY - 7.5 - tA * 2, tnX + 1, tnY + 1.5, fw, fp, 0);
+      huRibbon(fb, fp, fw, pal.fur1, ink, pal.fur0, -1, pal.furHi, 1, 0.1, 0.55);
+      fb.thick(rumpX - 5 - tA * 1.6, rumpY - 6 - tA * 1.8, tnX + 2.2, tnY + 3.2, 1.0, 0.7, pal.fur3, 215);
+      nekoFlame(fb, tnX, tnY - 1.6, 1.25 * glowK, pal, ink, 0.15 - tA * 0.2);
+      nekoFlame(fb, tnX + 4.4, tnY + 2.6, 0.85 * glowK, pal, ink, 0.5);
     }
-    // head
-    const hx = bx + 14 + st * 0.6 + p.headX, hy = -21 + cy + p.headY;
-    const ht = p.headTilt * 0.12;
-    // ears
-    fb.polyO([hx - 5.6, hy - 3.2, hx - 5.0, hy - 11.2, hx + 0.2, hy - 5.8], pal.fur1, ink);
-    fb.poly([hx - 4.4, hy - 4.6, hx - 4.2, hy - 9.2, hx - 0.8, hy - 5.8], pal.ear);
-    fb.polyO([hx + 0.6, hy - 4.6, hx + 3.4, hy - 11.4, hx + 5.8, hy - 3.4], pal.fur1, ink);
-    fb.poly([hx + 2.0, hy - 5.4, hx + 3.4, hy - 9.4, hx + 4.8, hy - 4.4], pal.earHi);
-    // fluffy cheek
-    fb.polyO([hx - 5.4, hy - 1.2, hx - 8.6, hy + 2.2, hx - 5.4, hy + 2.6, hx - 7.2, hy + 5.2, hx - 2.4, hy + 4.6, hx - 2.0, hy + 6.6, hx + 1.6, hy + 4.0, hx + 6.6, hy + 1.6, hx + 8.2, hy - 1.2, hx + 4.6, hy - 5.4, hx - 2.6, hy - 5.8], pal.fur1, ink);
-    fb.poly([hx - 2.6, hy + 1.4, hx + 1.2, hy + 3.2, hx + 5.6, hy + 1.2, hx + 4.2, hy - 1.2, hx - 1.8, hy - 2.4] , pal.belly);
-    fb.poly([hx - 4.4, hy - 4.2, hx - 0.4, hy - 5.0, hx + 3.8, hy - 3.0, hx + 1.8, hy - 2.6, hx - 2.4, hy - 3.0], pal.fur2);
-    fb.thick(hx - 2.4, hy - 4.6, hx + 2.0, hy - 4.2, 1.2, 1.2, pal.fur3);
-    // eye (big, glowing)
-    const ex = hx + 2.8, ey = hy - 0.6;
-    if (p.glow > 0.05) fb.disk(ex, ey, 4.0 + p.glow * 1.6, pal.eye, 55);
-    if (p.blink > 0.5) fb.thick(ex - 2.6, ey + 0.2, ex + 2.4, ey + 0.2, 1.5, 1.4, ink);
-    else {
-      fb.polyO([ex - 3.0, ey + 0.2, ex + 0.2, ey - 2.8, ex + 3.0, ey - 0.4, ex + 1.6, ey + 2.2, ex - 1.4, ey + 2.2], pal.eye, ink);
-      fb.poly([ex - 1.2, ey + 1.8, ex + 0.2, ey - 2.2, ex + 1.8, ey - 1.0, ex + 0.8, ey + 1.8], pal.pupil);
-      fb.poly([ex - 1.6, ey - 0.2, ex - 0.4, ey - 1.6, ex + 0.6, ey - 0.4, ex - 0.2, ey + 0.8], pal.eyeHi);
-      fb.disk(ex - 0.9, ey - 1.2, 0.7, P.white);
-      // slit pupil
-      fb.thick(ex + p.glow * 0.4, ey - 1.6, ex + p.glow * 0.4, ey + 1.6, 1.2, 1.2, pal.pupil);
-    }
-    // brow furrow
-    fb.thick(hx - 0.2, hy - 3.6, hx + 5.2, hy - 2.4, 1.3, 1.2, ink);
-    // nose + mouth
-    fb.diskO(hx + 6.6, hy + 1.0, 1.2, pal.ear, ink);
-    if (p.jaw > 0.15) {
-      fb.polyO([hx + 2.4, hy + 3.4, hx + 6.8, hy + 2.6, hx + 6.6, hy + 4.6 + p.jaw * 3.2, hx + 3.8, hy + 5.0 + p.jaw * 2.6], '#3a1024', ink);
-      fb.poly([hx + 4.2, hy + 4.8 + p.jaw * 1.4, hx + 6.2, hy + 4.4 + p.jaw * 1.4, hx + 5.8, hy + 5.2 + p.jaw * 1.8, hx + 4.4, hy + 5.4 + p.jaw * 1.8], pal.tongue);
-      fb.polyO([hx + 5.4, hy + 2.4, hx + 6.6, hy + 2.2, hx + 6.2, hy + 4.4], pal.tooth, ink);
-      fb.polyO([hx + 3.4, hy + 4.6 + p.jaw * 2.4, hx + 4.6, hy + 4.4 + p.jaw * 2.4, hx + 4.2, hy + 3.0 + p.jaw * 2.2], pal.tooth, ink);
+    // near legs (drawn over body edge)
+    nekoLeg(fb, bx - 10 - st * 0.3 - (p.legA || 0) * 2.4, rumpY + 3, by, -Math.max(0, -(p.legA || 0)) * 2.6, p.legA || 0, pal, false, false);
+    nekoLeg(fb, bx + 8.6 + st * 0.48 + (p.legB || 0) * 2.6, -13 + cy, by, -Math.max(0, p.legB || 0) * 2.6, p.legB || 0, pal, false, true);
+    // ---- head ----
+    const hx = bx + 19 + st * 0.62 + (p.headX || 0), hy = -25 + cy + (p.headY || 0), ht = (p.headTilt || 0) * 0.1;
+    // far ear
+    fb.polyO([hx - 4.6, hy - 3.2, hx - 4.4, hy - 13.2, hx + 1.4, hy - 6.2], pal.fur1, ink);
+    fb.poly([hx - 3.4, hy - 5.0, hx - 3.6, hy - 10.8, hx - 0.2, hy - 6.6], pal.ear, 240);
+    // near ear (big, tufted)
+    fb.polyO([hx + 1.2, hy - 5.2, hx + 5.4, hy - 14.6, hx + 9.0, hy - 3.4], pal.fur1, ink);
+    fb.poly([hx + 3.2, hy - 6.2, hx + 5.6, hy - 12.0, hx + 7.6, hy - 4.8], pal.earHi);
+    fb.line(hx + 4.6, hy - 8.2, hx + 5.6, hy - 11.2, pal.ear0, 220);
+    fb.line(hx + 5.8, hy - 14.2, hx + 7.2, hy - 16.6, pal.furHi, 230);
+    // fluffy cheek + skull wedge
+    fb.polyO([hx - 6.4, hy - 2.6, hx - 10.6, hy + 0.8, hx - 6.6, hy + 1.6, hx - 9.4, hy + 5.6, hx - 3.4, hy + 4.4, hx - 2.4, hy + 8.0, hx + 2.4, hy + 5.0, hx + 8.6, hy + 3.4, hx + 11.8, hy + 0.6, hx + 9.4, hy - 3.4, hx + 4.6, hy - 6.6, hx - 2.6, hy - 6.8], pal.fur1, ink);
+    // pale muzzle + cheek ruff
+    fb.poly([hx - 4.6, hy + 1.4, hx - 0.4, hy + 0.6, hx + 5.6, hy + 2.6, hx + 8.6, hy + 3.0, hx + 4.4, hy + 5.4, hx + 0.4, hy + 5.2, hx - 2.6, hy + 5.6, hx - 3.2, hy + 3.0], pal.belly);
+    fb.poly([hx - 4.2, hy + 2.0, hx - 6.6, hy + 3.4, hx - 3.4, hy + 3.8], pal.belly0, 230);
+    // forehead / brow shading + lit crown
+    fb.poly([hx - 3.4, hy - 4.8, hx + 0.8, hy - 6.2, hx + 5.4, hy - 3.4, hx + 2.6, hy - 2.2, hx - 1.8, hy - 3.2], pal.fur2);
+    fb.thick(hx - 1.6, hy - 5.4, hx + 3.2, hy - 4.4, 1.2, 1.1, pal.furHi, 230);
+    // stripe marks on the brow (demon cat)
+    fb.thick(hx + 0.6, hy - 4.8, hx + 1.4, hy - 3.2, 1.0, 0.8, pal.fur0, 230);
+    fb.thick(hx + 3.4, hy - 4.2, hx + 4.2, hy - 2.8, 1.0, 0.8, pal.fur0, 230);
+    // ---- burning slit eye ----
+    const ex = hx + 3.4, ey = hy - 0.4;
+    fb.disk(ex, ey, 4.8 + (p.glow || 0) * 1.3, pal.glow, 52);
+    if (p.blink > 0.5) {
+      fb.thick(ex - 2.8, ey + 0.2, ex + 2.6, ey + 0.4, 1.5, 1.4, ink);
+      fb.thick(ex - 2.2, ey + 1.0, ex + 1.8, ey + 1.1, 0.9, 0.8, pal.belly0, 230);
     } else {
-      fb.thick(hx + 3.6, hy + 3.8, hx + 5.2, hy + 4.4, 1.0, 1.0, ink); fb.thick(hx + 5.2, hy + 4.4, hx + 6.8, hy + 3.2, 1.0, 1.0, ink);
+      fb.polyO([ex - 3.2, ey + 0.6, ex - 0.4, ey - 2.7, ex + 3.2, ey - 1.2, ex + 2.6, ey + 1.5, ex - 0.8, ey + 2.2], pal.eye, ink);
+      fb.poly([ex - 2.2, ey + 0.6, ex - 0.4, ey - 1.9, ex + 1.6, ey - 1.1, ex + 1.2, ey + 0.8, ex - 0.6, ey + 1.4], pal.eyeHi, 235);
+      fb.ell(ex + 0.6, ey + 0.1, 0.62, 2.0, pal.pupil);
+      fb.ell(ex + 0.6, ey + 0.1, 0.34, 1.5, '#000000', 220);
+      fb.disk(ex - 0.9, ey - 1.0, 0.66, P.white);
+      fb.thick(ex - 3.6, ey - 1.4, ex + 3.4, ey - 2.4, 1.4, 1.3, ink);
+      fb.poly([ex + 2.6, ey - 1.8, ex + 5.0, ey - 2.8, ex + 3.6, ey - 0.6], pal.fur2, 235);
     }
-    // whiskers
-    fb.line(hx + 6, hy + 2.4, hx + 12.4, hy + 1.2, pal.whisk, 210);
-    fb.line(hx + 6, hy + 3.0, hx + 12.0, hy + 4.6, pal.whisk, 190);
-    fb.line(hx + 5.4, hy + 2.2, hx + 10.4, hy - 1.2, pal.whisk, 160);
-    // collar + bell
-    fb.limbO(hx - 5.2, hy + 5.4, hx + 1.6, hy + 6.0, 2.2, 2.2, pal.collar, ink);
-    fb.diskO(hx + 1.4, hy + 7.6, 2.0, pal.bell, ink); fb.disk(hx + 0.8, hy + 7.0, 0.7, pal.bellHi);
-    fb.line(hx + 0.6, hy + 7.8, hx + 2.2, hy + 7.8, ink);
-    // claw flash
-    if (p.claws > 0.1) {
+    // nose + snarl / jaw
+    fb.polyO([hx + 9.4, hy + 0.6, hx + 12.2, hy + 1.2, hx + 10.2, hy + 2.6], pal.ear, ink);
+    fb.line(hx + 9.6, hy + 0.8, hx + 10.6, hy + 1.4, pal.earHi, 220);
+    if ((p.jaw || 0) > 0.15) {
+      const jw = p.jaw;
+      fb.polyO([hx + 2.6, hy + 4.0, hx + 9.6, hy + 2.6, hx + 10.4, hy + 4.6 + jw * 3.6, hx + 5.6, hy + 5.4 + jw * 3.4, hx + 2.4, hy + 5.0 + jw * 1.4], '#3a1024', ink);
+      fb.poly([hx + 5.0, hy + 4.8 + jw * 1.4, hx + 8.6, hy + 4.0 + jw * 1.6, hx + 8.4, hy + 5.4 + jw * 2.2, hx + 5.6, hy + 6.0 + jw * 2.0], pal.tongue);
+      fb.polyO([hx + 7.6, hy + 2.2, hx + 9.4, hy + 2.2, hx + 8.4, hy + 5.0], pal.tooth, ink);
+      fb.polyO([hx + 4.2, hy + 2.6, hx + 5.6, hy + 2.6, hx + 4.8, hy + 4.8], pal.tooth, ink);
+      fb.polyO([hx + 4.4, hy + 5.0 + jw * 2.8, hx + 6.2, hy + 5.0 + jw * 2.8, hx + 5.4, hy + 2.2 + jw * 2.4], pal.tooth, ink);
+    } else {
+      fb.thick(hx + 3.4, hy + 4.4, hx + 6.4, hy + 4.8, 1.1, 1.0, ink);
+      fb.thick(hx + 6.4, hy + 4.8, hx + 8.8, hy + 3.4, 1.1, 1.0, ink);
+      fb.polyO([hx + 6.4, hy + 4.4, hx + 7.6, hy + 4.4, hx + 7.0, hy + 6.4], pal.tooth, ink);
+      fb.polyO([hx + 3.2, hy + 4.2, hx + 4.2, hy + 4.4, hx + 3.8, hy + 6.0], pal.tooth, ink);
+    }
+    // whiskers (pale, sweeping, catching light)
+    fb.thick(hx + 8.4, hy + 2.6, hx + 15.6, hy + 1.2, 0.95, 0.5, pal.whisk, 230);
+    fb.thick(hx + 8.4, hy + 3.4, hx + 15.0, hy + 5.4, 0.95, 0.5, pal.whisk, 215);
+    fb.thick(hx + 7.6, hy + 2.0, hx + 13.2, hy - 2.0, 0.85, 0.45, pal.whisk, 190);
+    // red collar + gold bell around the neck
+    fb.limbO(hx - 7.6, hy + 6.0, hx + 0.4, hy + 7.0, 2.8, 2.8, pal.collar, ink);
+    fb.thick(hx - 6.4, hy + 5.6, hx - 0.4, hy + 6.3, 0.9, 0.9, '#ff8a7a', 230);
+    fb.diskO(hx - 0.6, hy + 9.2, 2.4, pal.bell, ink);
+    fb.disk(hx - 1.3, hy + 8.4, 0.9, pal.bellHi);
+    fb.line(hx - 1.9, hy + 9.6, hx + 0.7, hy + 9.8, ink);
+    fb.disk(hx - 0.6, hy + 10.6, 0.75, pal.collar0);
+    if (elite) { fb.polyO([hx + 1.4, hy - 4.8, hx + 2.6, hy - 7.8, hx + 4.2, hy - 4.6], pal.bell, ink); }
+    // pounce claws + speed streaks
+    if ((p.claws || 0) > 0.1) {
       for (let i = 0; i < 3; i++) {
-        const cxx = bx + 15 + i * 2.2, cyy = -15 + cy + i * 2.2;
-        fb.thick(cxx, cyy, cxx + 6.5 * p.claws, cyy + 2.4, 2.0, 0.5, P.white);
-        fb.thick(cxx - 0.5, cyy + 0.8, cxx + 6.0 * p.claws, cyy + 3.4, 1.2, 0.4, pal.fur3);
+        const cxx = bx + 19 + i * 2.4, cyy = -19 + cy + i * 2.4;
+        const ln = 8 * p.claws;
+        fb.polyO([cxx, cyy - 1.0, cxx + ln, cyy + 1.6, cxx + 0.8, cyy + 1.4], P.white, ink);
+        fb.thick(cxx - 0.5, cyy + 1.0, cxx + ln * 0.8, cyy + 3.0, 1.2, 0.4, pal.fur3, 200);
       }
-      // pounce streak
-      fb.thick(bx - 8, -17 + cy, bx - 22, -15 + cy, 2.0, 0.5, pal.flame1, 150);
+      fb.thick(bx - 10, -19 + cy, bx - 26, -17 + cy, 2.2, 0.5, pal.flame1, 165);
+      fb.thick(bx - 8, -11 + cy, bx - 22, -9 + cy, 1.6, 0.4, pal.fur3, 160);
     }
-  } else if (ns === 1) {
-    // ---- front view ----
-    // tails up behind
+  } else if (front) {
+    // ================= FRONT =================
     for (const s of [-1, 1]) {
-      const ptr = s < 0 ? p.tailA : (p.tails - p.tailA);
-      const fp = new Float32Array(12), fw = [1.8, 2.4, 2.2, 1.6, 0.9, 0.4];
-      huPts(bx + s * 5, -14 + cy, bx + s * (10 + ptr * 2), -22 + cy, bx + s * (12 + ptr * 4), -29 + cy - ptr * 3, fw, fp, 0);
-      huRibbon(fb, fp, fw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1);
-      const fx = bx + s * (12 + ptr * 4), fy = -29 + cy - ptr * 3;
-      fb.polyO([fx - 2.6, fy + 2.4, fx - 2.4, fy - 1.6, fx - 0.4, fy - 0.6, fx + 0.8, fy - 5.2 * (1 + p.glow * 0.4), fx + 2.6, fy - 0.6, fx + 3.2, fy + 2.4], pal.flame1, ink);
-      fb.poly([fx - 0.8, fy + 1.6, fx + 0.4, fy - 1.8, fx + 1.4, fy - 2.6, fx + 2.0, fy + 1.6], pal.flame2);
-      fb.disk(fx + 0.6, fy + 0.8, 0.8, pal.flameCore);
+      const ptr = s < 0 ? (p.tailA || 0) : ((p.tails || 1) - (p.tailA || 0));
+      const fp = new Float32Array(18), fw = [2.2, 3.0, 2.8, 2.2, 1.5, 0.9, 0.4];
+      huPts(bx + s * 6, -15 + cy, bx + s * (11 + ptr * 2), -24 + cy, bx + s * (13 + ptr * 4), -31 + cy - ptr * 3, fw, fp, 0);
+      huRibbon(fb, fp, fw, pal.fur1, ink, pal.fur0, -s, pal.furHi, -s);
+      nekoFlame(fb, bx + s * (13 + ptr * 4), -33 + cy - ptr * 3, 1.0 * glowK, pal, ink, s * 0.3);
     }
     // body
-    fb.ellO(bx, -11 + cy, 9, 10, pal.fur1, ink);
-    fb.ell(bx, -8 + cy, 5.6, 6.4, pal.belly);
-    fb.poly([bx - 5.4, -15 + cy, bx, -20 + cy, bx + 5.4, -15 + cy, bx + 3.6, -12.6 + cy, bx, -14.8 + cy, bx - 3.6, -12.6 + cy], pal.fur2);
-    fb.thick(bx - 2.6, -16.4 + cy, bx + 3.2, -16.4 + cy, 1.2, 1.2, pal.fur3);
-    // paws
-    fb.ellO(bx - 5.4 + p.legA * 2, -2 - Math.max(0, p.legA) * 2 + by, 3.0, 2.2, pal.paw, ink);
-    fb.ellO(bx + 5.4 - p.legB * 2, -2 - Math.max(0, p.legB) * 2 + by, 3.0, 2.2, pal.paw, ink);
-    // head
-    const hy = -22 + cy + p.headY;
-    fb.polyO([bx - 8.6, hy - 3.4, bx - 9.4, hy - 12.6, bx - 2.4, hy - 6.6], pal.fur1, ink);
-    fb.poly([bx - 7.6, hy - 4.6, bx - 8.2, hy - 10.4, bx - 3.8, hy - 6.4], pal.ear);
-    fb.polyO([bx + 8.6, hy - 3.4, bx + 9.4, hy - 12.6, bx + 2.4, hy - 6.6], pal.fur1, ink);
-    fb.poly([bx + 7.6, hy - 4.6, bx + 8.2, hy - 10.4, bx + 3.8, hy - 6.4], pal.earHi);
-    fb.ellO(bx, hy, 8.4, 6.8, pal.fur1, ink);
-    // cheek fluff
-    fb.poly([bx - 8.2, hy + 1.2, bx - 11, hy + 3.8, bx - 7.8, hy + 4.0, bx - 9.2, hy + 6.2, bx - 4.8, hy + 5.6], pal.fur1); fb.poly([bx + 8.2, hy + 1.2, bx + 11, hy + 3.8, bx + 7.8, hy + 4.0, bx + 9.2, hy + 6.2, bx + 4.8, hy + 5.6], pal.fur1);
-    fb.ell(bx, hy - 2.2, 6.0, 2.6, pal.fur2);
-    fb.ell(bx, hy + 3.6, 4.6, 2.6, pal.belly);
+    fb.ellO(bx, -12 + cy, 10.5, 11.5, pal.fur1, ink);
+    fb.ell(bx, -8.6 + cy, 6.4, 7.4, pal.belly);
+    fb.ell(bx - 2.4, -6.4 + cy, 2.4, 3.6, pal.belly0, 210);
+    // lit shoulder + hackle tufts
+    fb.poly([bx - 7.4, -17 + cy, bx - 3, -22 + cy, bx + 3, -22 + cy, bx + 7.4, -17 + cy, bx + 4.6, -18.2 + cy, bx, -20.4 + cy, bx - 4.6, -18.2 + cy], pal.fur2);
+    fb.thick(bx - 4.6, -18.8 + cy, bx + 4.6, -18.8 + cy, 1.2, 1.2, pal.furHi, 225);
+    for (const s of [-1, 1]) fb.polyO([bx + s * 6.4, -20 + cy, bx + s * 9.2, -25.4 + cy, bx + s * 8.8, -18 + cy], pal.fur2, ink);
+    // front paws
     for (const s of [-1, 1]) {
-      const ex = bx + s * 3.8, ey = hy - 0.4;
-      if (p.glow > 0.05) fb.disk(ex, ey, 4.0 + p.glow * 1.4, pal.eye, 55);
-      if (p.blink > 0.5) fb.thick(ex - 2.4, ey, ex + 2.4, ey, 1.4, 1.4, ink);
+      const lift = -Math.max(0, s * (s < 0 ? p.legA || 0 : p.legB || 0)) * 2.4;
+      const px = bx + s * 5.8 - s * (s < 0 ? p.legA || 0 : p.legB || 0) * 2.0;
+      fb.ellO(px, -2.2 + by + lift, 3.4, 2.4, pal.paw, ink);
+      fb.ell(px - 0.6, -2.8 + by + lift, 1.8, 0.9, P.white, 230);
+      fb.line(px + s * 2.4, -1.4 + by + lift, px + s * 4.0, -2.0 + by + lift, pal.claw, 240);
+    }
+    // head
+    const hy = -25 + cy + (p.headY || 0), hx = bx + (p.headX || 0);
+    // ears
+    fb.polyO([hx - 9.4, hy - 3.4, hx - 10.4, hy - 14.2, hx - 2.6, hy - 7.0], pal.fur1, ink);
+    fb.poly([hx - 8.2, hy - 4.8, hx - 8.8, hy - 11.6, hx - 4.0, hy - 7.0], pal.ear);
+    fb.line(hx - 7.6, hy - 6.0, hx - 8.2, hy - 10.0, pal.ear0, 220);
+    fb.polyO([hx + 9.4, hy - 3.4, hx + 10.4, hy - 14.2, hx + 2.6, hy - 7.0], pal.fur1, ink);
+    fb.poly([hx + 8.2, hy - 4.8, hx + 8.8, hy - 11.6, hx + 4.0, hy - 7.0], pal.earHi);
+    fb.line(hx + 7.6, hy - 6.0, hx + 8.2, hy - 10.0, pal.ear0, 220);
+    // skull + cheek fluff
+    fb.ellO(hx, hy, 9.0, 7.2, pal.fur1, ink);
+    fb.poly([hx - 8.6, hy + 1.2, hx - 12.0, hy + 4.2, hx - 8.2, hy + 4.4, hx - 10.2, hy + 7.0, hx - 5.0, hy + 6.0], pal.fur1);
+    fb.poly([hx + 8.6, hy + 1.2, hx + 12.0, hy + 4.2, hx + 8.2, hy + 4.4, hx + 10.2, hy + 7.0, hx + 5.0, hy + 6.0], pal.fur1);
+    fb.ell(hx, hy - 2.4, 6.2, 2.8, pal.fur2);
+    fb.thick(hx - 3.4, hy - 3.6, hx + 3.6, hy - 3.6, 1.2, 1.2, pal.furHi, 230);
+    fb.ell(hx, hy + 3.6, 4.8, 2.8, pal.belly);
+    fb.ell(hx, hy + 5.0, 3.2, 1.2, pal.belly0, 220);
+    // forehead marks
+    fb.thick(hx, hy - 5.2, hx, hy - 3.2, 1.1, 0.9, pal.fur0, 230);
+    fb.thick(hx - 2.6, hy - 4.8, hx - 1.6, hy - 3.0, 1.0, 0.8, pal.fur0, 230);
+    fb.thick(hx + 2.6, hy - 4.8, hx + 1.6, hy - 3.0, 1.0, 0.8, pal.fur0, 230);
+    // eyes
+    for (const s of [-1, 1]) {
+      const ex = hx + s * 4.0, ey = hy - 0.4;
+      fb.disk(ex, ey, 4.4 + (p.glow || 0) * 1.2, pal.glow, 52);
+      if (p.blink > 0.5) fb.thick(ex - 2.6, ey + 0.2, ex + 2.6, ey + 0.2, 1.5, 1.4, ink);
       else {
-        fb.polyO([ex - 2.6, ey + 0.2, ex, ey - 2.8, ex + 2.6, ey + 0.2, ex + 1.4, ey + 2.2, ex - 1.4, ey + 2.2], pal.eye, ink);
-        fb.thick(ex, ey - 1.6, ex, ey + 1.6, 1.4, 1.4, pal.pupil);
-        fb.rect(ex - 1.4, ey - 1.2, ex - 0.4, ey - 0.2, P.white);
+        fb.polyO([ex - 2.8, ey + 0.4, ex, ey - 3.0, ex + 2.8, ey - 0.2, ex + 1.6, ey + 2.2, ex - 1.4, ey + 2.2], pal.eye, ink);
+        fb.poly([ex - 1.6, ey + 0.4, ex, ey - 2.0, ex + 1.4, ey - 0.6, ex + 0.6, ey + 1.2, ex - 0.6, ey + 1.2], pal.eyeHi, 235);
+        fb.ell(ex, ey - 0.1, 0.66, 1.9, pal.pupil);
+        fb.ell(ex, ey - 0.1, 0.34, 1.4, '#000000', 220);
+        fb.disk(ex - s * 0.8, ey - 1.0, 0.62, P.white);
+        fb.thick(ex - s * 2.8, ey - 2.4, ex + s * 2.6, ey - 2.8, 1.4, 1.3, ink);
       }
     }
-    fb.polyO([bx - 1.3, hy + 2.2, bx + 1.3, hy + 2.2, bx, hy + 3.8], pal.ear, ink);
-    if (p.jaw > 0.15) { fb.ellO(bx, hy + 5.4 + p.jaw * 1.2, 2.2, 1.4 + p.jaw * 1.6, '#3a1024', ink); fb.ell(bx, hy + 6.0 + p.jaw * 1.6, 1.4, 0.9 + p.jaw, pal.tongue); }
-    else { fb.thick(bx - 2, hy + 4.6, bx, hy + 5.4, 1.1, 1.1, ink); fb.thick(bx, hy + 5.4, bx + 2, hy + 4.6, 1.1, 1.1, ink); }
-    fb.line(bx - 5, hy + 3.2, bx - 11, hy + 2.4, pal.whisk, 200); fb.line(bx + 5, hy + 3.2, bx + 11, hy + 2.4, pal.whisk, 200);
-    fb.limbO(bx - 6.4, hy + 6.0, bx + 6.4, hy + 6.4, 2.2, 2.2, pal.collar, ink);
-    fb.diskO(bx, hy + 8.2, 2.2, pal.bell, ink); fb.disk(bx - 0.7, hy + 7.6, 0.7, pal.bellHi);
-  } else {
-    // ---- back view ----
-    for (const s of [-1, 1]) {
-      const ptr = s < 0 ? p.tailA : (p.tails - p.tailA);
-      const fp = new Float32Array(12), fw = [1.8, 2.4, 2.2, 1.6, 0.9, 0.4];
-      huPts(bx + s * 4.6, -12 + cy, bx + s * (9 + ptr * 2), -20 + cy, bx + s * (10 + ptr * 4), -27 + cy - ptr * 3, fw, fp, 0);
-      huRibbon(fb, fp, fw, pal.fur1, ink, pal.fur0, -1, pal.fur3, 1);
-      const fx = bx + s * (10 + ptr * 4), fy = -27 + cy - ptr * 3;
-      fb.polyO([fx - 2.6, fy + 2.4, fx - 2.4, fy - 1.6, fx - 0.4, fy - 0.6, fx + 0.8, fy - 5.2 * (1 + p.glow * 0.4), fx + 2.6, fy - 0.6, fx + 3.2, fy + 2.4], pal.flame1, ink);
-      fb.poly([fx - 0.8, fy + 1.6, fx + 0.4, fy - 1.8, fx + 1.4, fy - 2.6, fx + 2.0, fy + 1.6], pal.flame2);
+    // nose + mouth
+    fb.polyO([hx - 1.7, hy + 2.0, hx + 1.7, hy + 2.0, hx, hy + 4.0], pal.ear, ink);
+    fb.disk(hx - 0.5, hy + 2.6, 0.45, pal.earHi, 225);
+    if ((p.jaw || 0) > 0.15) {
+      const jw = p.jaw;
+      fb.ellO(hx, hy + 5.6 + jw * 0.8, 3.0, 1.6 + jw * 2.0, '#3a1024', ink);
+      fb.ell(hx, hy + 6.2 + jw * 1.2, 1.9, 1.0 + jw * 1.2, pal.tongue);
+      for (const s of [-1, 1]) fb.polyO([hx + s * 2.6, hy + 4.4, hx + s * 1.2, hy + 4.4, hx + s * 1.9, hy + 6.6], pal.tooth, ink);
+    } else {
+      fb.thick(hx - 2.6, hy + 4.8, hx, hy + 5.8, 1.2, 1.2, ink);
+      fb.thick(hx, hy + 5.8, hx + 2.6, hy + 4.8, 1.2, 1.2, ink);
+      fb.polyO([hx - 3.4, hy + 4.4, hx - 2.2, hy + 4.6, hx - 2.8, hy + 6.4], pal.tooth, ink);
+      fb.polyO([hx + 3.4, hy + 4.4, hx + 2.2, hy + 4.6, hx + 2.8, hy + 6.4], pal.tooth, ink);
     }
-    fb.ellO(bx, -11 + cy, 9, 10, pal.fur1, ink);
-    fb.poly([bx - 5, -15 + cy, bx, -19.5 + cy, bx + 5, -15 + cy, bx + 3.4, -12.6 + cy, bx, -14.6 + cy, bx - 3.4, -12.6 + cy], pal.fur2);
-    fb.thick(bx - 2.6, -16.2 + cy, bx + 3.2, -16.2 + cy, 1.2, 1.2, pal.fur3);
-    // hind paws
-    fb.ellO(bx - 5.4 + p.legB * 2, -2.4 - Math.max(0, -p.legB) * 2 + by, 3.2, 2.4, pal.belly, ink);
-    fb.ellO(bx + 5.4 - p.legA * 2, -2.4 - Math.max(0, p.legA) * 2 + by, 3.2, 2.4, pal.belly, ink);
+    // whiskers
+    for (const s of [-1, 1]) {
+      fb.thick(hx + s * 5.6, hy + 3.2, hx + s * 12.6, hy + 2.2, 0.95, 0.5, pal.whisk, 230);
+      fb.thick(hx + s * 5.6, hy + 3.8, hx + s * 12.0, hy + 6.0, 0.95, 0.5, pal.whisk, 210);
+    }
+    // collar + bell
+    fb.limbO(hx - 7.0, hy + 6.8, hx + 7.0, hy + 6.8, 2.8, 2.8, pal.collar, ink);
+    fb.thick(hx - 5.4, hy + 6.2, hx + 5.4, hy + 6.2, 0.9, 0.9, '#ff8a7a', 225);
+    fb.diskO(hx, hy + 9.4, 2.7, pal.bell, ink);
+    fb.disk(hx - 0.8, hy + 8.6, 1.0, pal.bellHi);
+    fb.line(hx - 1.8, hy + 9.8, hx + 1.8, hy + 9.8, ink);
+    fb.disk(hx, hy + 11.0, 0.85, pal.collar0);
+    if (elite) { fb.diskO(hx, hy - 5.4, 1.5, pal.bell, ink); fb.disk(hx - 0.4, hy - 5.8, 0.5, pal.bellHi); }
+  } else {
+    // ================= BACK =================
+    for (const s of [-1, 1]) {
+      const ptr = s < 0 ? (p.tailA || 0) : ((p.tails || 1) - (p.tailA || 0));
+      const fp = new Float32Array(18), fw = [2.2, 3.0, 2.8, 2.2, 1.5, 0.9, 0.4];
+      huPts(bx + s * 5.6, -13 + cy, bx + s * (10 + ptr * 2), -22 + cy, bx + s * (11 + ptr * 4), -29 + cy - ptr * 3, fw, fp, 0);
+      huRibbon(fb, fp, fw, pal.fur1, ink, pal.fur0, -s, pal.furHi, -s);
+      nekoFlame(fb, bx + s * (11 + ptr * 4), -31 + cy - ptr * 3, 1.0 * glowK, pal, ink, s * 0.3);
+    }
+    // hind legs / haunches
+    for (const s of [-1, 1]) {
+      fb.limbO(bx + s * 7.4, -14 + cy, bx + s * 8.6, -7.6 + cy, 6.4, 4.8, pal.fur0, ink);
+      fb.ellO(bx + s * 7.8 - s * (s < 0 ? p.legB || 0 : p.legA || 0) * 2.0, -2.4 + by, 3.6, 2.5, pal.belly0, ink);
+    }
+    // body from behind
+    fb.ellO(bx, -12 + cy, 10.5, 11.6, pal.fur1, ink);
+    fb.ell(bx - 3.2, -12 + cy, 3.2, 7.4, pal.fur0, 230);
+    fb.poly([bx - 6.6, -17 + cy, bx, -22.4 + cy, bx + 6.6, -17 + cy, bx + 4.4, -17.8 + cy, bx, -20 + cy, bx - 4.4, -17.8 + cy], pal.fur2);
+    fb.thick(bx - 0.2, -19.6 + cy, bx - 0.2, -5.6 + cy, 2.6, 1.6, pal.fur2);
+    fb.thick(bx - 0.4, -18.8 + cy, bx - 0.4, -6.4 + cy, 1.1, 0.8, pal.furHi, 220);
+    for (let i = 0; i < 4; i++) { const yy = -16.4 + i * 2.8 + cy; fb.thick(bx - 4.2, yy + 0.4, bx + 4.2, yy, 1.0, 1.0, pal.fur3, 205); }
+    for (const s of [-1, 1]) fb.polyO([bx + s * 6.2, -20 + cy, bx + s * 9.0, -25.6 + cy, bx + s * 8.8, -18 + cy], pal.fur2, ink);
     // head from behind
-    const hy = -22 + cy + p.headY;
-    fb.polyO([bx - 8.6, hy - 3.4, bx - 9.4, hy - 12.6, bx - 2.4, hy - 6.6], pal.fur1, ink);
-    fb.polyO([bx + 8.6, hy - 3.4, bx + 9.4, hy - 12.6, bx + 2.4, hy - 6.6], pal.fur1, ink);
-    fb.poly([bx - 7.6, hy - 4.8, bx - 8.2, hy - 10.2, bx - 4.0, hy - 6.6], pal.fur0);
-    fb.poly([bx + 7.6, hy - 4.8, bx + 8.2, hy - 10.2, bx + 4.0, hy - 6.6], pal.fur0);
-    fb.ellO(bx, hy, 8.4, 6.8, pal.fur1, ink);
-    fb.ell(bx, hy - 2.0, 6.0, 2.8, pal.fur2);
-    fb.thick(bx - 3.4, hy - 3.0, bx + 3.6, hy - 3.0, 1.2, 1.2, pal.fur3);
-    // collar seen from back
-    fb.limbO(bx - 6.4, hy + 6.2, bx + 6.4, hy + 6.2, 2.2, 2.2, pal.collar, ink);
+    const hy = -25 + cy + (p.headY || 0), hx = bx + (p.headX || 0);
+    fb.polyO([hx - 9.4, hy - 3.4, hx - 10.4, hy - 14.2, hx - 2.6, hy - 7.0], pal.fur1, ink);
+    fb.polyO([hx + 9.4, hy - 3.4, hx + 10.4, hy - 14.2, hx + 2.6, hy - 7.0], pal.fur1, ink);
+    fb.poly([hx - 8.4, hy - 4.6, hx - 8.8, hy - 11.4, hx - 4.2, hy - 7.2], pal.fur0);
+    fb.poly([hx + 8.4, hy - 4.6, hx + 8.8, hy - 11.4, hx + 4.2, hy - 7.2], pal.fur0);
+    fb.poly([hx - 7.4, hy - 5.6, hx - 8.0, hy - 10.4, hx - 4.8, hy - 7.4], pal.ear, 235);
+    fb.poly([hx + 7.4, hy - 5.6, hx + 8.0, hy - 10.4, hx + 4.8, hy - 7.4], pal.earHi, 235);
+    fb.ellO(hx, hy, 9.0, 7.2, pal.fur1, ink);
+    fb.ell(hx, hy - 2.2, 6.2, 2.8, pal.fur2);
+    fb.thick(hx - 3.4, hy - 3.4, hx + 3.6, hy - 3.4, 1.2, 1.2, pal.furHi, 230);
+    fb.poly([hx - 5.8, hy + 4.2, hx - 4.0, hy + 7.0, hx - 2.0, hy + 5.0, hx, hy + 7.4, hx + 2.2, hy + 5.0, hx + 4.2, hy + 6.8, hx + 5.8, hy + 4.0], pal.fur1);
+    fb.limbO(hx - 7.0, hy + 7.6, hx + 7.0, hy + 7.6, 2.8, 2.8, pal.collar0, ink);
+    fb.thick(hx - 5.2, hy + 7.2, hx + 5.2, hy + 7.2, 0.8, 0.8, pal.collar, 225);
+    for (let i = -1; i <= 1; i++) fb.disk(hx + i * 5.2, hy + 8.2, 0.9, pal.bell, 235);
   }
-  // elite: gold bell + forehead mark are in palette; add small glow
-  if (p.stars > 0.5) ykStars(fb, bx, (ns === 0 ? -34 : -36) + cy, 3, p.clock, pal.bell, P.white);
+  if (p.stars > 0.5) ykStars(fb, bx, (side ? -38 : -40) + cy, 3, p.clock, pal.bell, P.white);
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 41);
-    for (let i = 0; i < 8; i++) {
-      const a = i * 0.8 + 0.3, rad = 8 + p.dissolve * 16 + (i % 3) * 3;
-      const px = bx + Math.cos(a) * rad, py = -12 + cy + Math.sin(a) * rad * 0.8 - p.dissolve * 7;
-      fb.poly([px, py - 2.4, px + 2.2, py, px, py + 2.2, px - 2.2, py], i % 2 ? pal.flame1 : pal.flame2, 235);
+    for (let i = 0; i < 10; i++) {
+      const a = i * 0.8 + 0.3, rad = 9 + p.dissolve * 17 + (i % 3) * 3;
+      const px = bx + Math.cos(a) * rad, py = -13 + cy + Math.sin(a) * rad * 0.8 - p.dissolve * 7;
+      if (i % 3 === 0) fb.disk(px, py, 1.6, pal.flame2, 235);
+      else fb.poly([px, py - 2.6, px + 2.3, py, px, py + 2.3, px - 2.3, py], i % 2 ? pal.flame1 : pal.fur2, 235);
     }
   }
+  fb.polish({ cool: '#bcd4ff', warm: '#ffd8a0', ink: '#100e24', coolK: 0.55, warmK: 0.32 });
 }
 
 ACTORS.nekomata = {
-  cw: 132, ch: 96, ox: 66, oy: 72,
+  cw: 184, ch: 140, ox: 92, oy: 100,
   base: NEKO_BASE,
   clips: compileActor({ base: NEKO_BASE, clips: NEKO_CLIPS }),
   draw(fb, p, pose, view, face) { drawNekomata(fb, p, view, pose); },
@@ -3801,19 +4597,21 @@ ACTORS.nekomata = {
 // YOKAI 6 — TENGU GALE, winged crow-goblin (~50px, wind fan & red mask)
 // ===========================================================================
 const TEN_PAL = {
-  f0: '#0c1024', f1: '#222c52', f2: '#3e5088', f3: '#88a8e0',
-  m0: '#8a1c2c', m1: '#d63a3f', m2: '#ff6a62', mHi: '#ffb49a',
-  eye: '#ffd45a', eyeHi: '#fff6d0', pupil: '#1a0f14',
-  h0: '#9aa8c8', h1: '#dbe4f6', h2: '#ffffff',
+  f0: '#080c1c', f1: '#1a2448', f2: '#33467e', f3: '#5674bc', fHi: '#9fc0f6',
+  m0: '#6a1220', m1: '#b02430', m2: '#e04242', mHi: '#ff8a78',
+  eye: '#ffd23a', eyeHi: '#fff8d0', eye0: '#e08a1e', pupil: '#140a10',
+  h0: '#8a94b0', h1: '#c8d0e4', h2: '#f4f6ff', hHi: '#ffffff',
   gold: '#f6c453', goldHi: '#ffe9a8', gold0: '#8a5a1e',
-  fan: '#f4efe4', fan0: '#c2bcae', fanR: '#d63a3f', fanRHi: '#ff7a6a', fanR0: '#8a1c2c',
-  handle: '#6b4a22', handleHi: '#b07a38',
-  leg0: '#3a3c52', leg1: '#6c7088', legHi: '#b0b8d0', claw: '#f6f0d8',
-  sash: '#f6f1e6', sash0: '#b9c0d0', ink: '#1a1430', gust: '#b6ffe6', gust0: '#4bbd8c',
-  tooth: '#fff6e0', tongue: '#e8484c',
+  fan: '#f6f0e0', fan0: '#c2b8a4', fanR: '#d63a3f', fanRHi: '#ff8a70', fanR0: '#7c1626', fanGold: '#f6c453',
+  handle: '#5a3a1c', handleHi: '#a8743a',
+  leg0: '#2e3048', leg1: '#5e6484', legHi: '#a4b0cc', claw: '#f6f0d8', claw0: '#c8bca0',
+  sash: '#f4efe4', sash0: '#b4bcd0', ink: '#151026', gust: '#b6ffe6', gust0: '#4bbd8c',
+  tooth: '#fff8e6', tooth0: '#c8bca4', tongue: '#e8484c', tuft0: '#b4bcd0', tuft1: '#f4f6ff',
 };
 const TEN_PAL_E = Object.assign({}, TEN_PAL, {
-  m1: '#c0303a', m2: '#ff8a5a', fan: '#ffe9a8', fanR: '#ff5a5f', f2: '#3e3a7a', f3: '#a08cff', f1: '#1c1c4a', gust: '#ffd27a', gust0: '#ff8f42',
+  m0: '#7a1420', m1: '#cc2a30', m2: '#ff7a4a', mHi: '#ffd0a0',
+  fan: '#ffe9a8', fan0: '#d8b878', fanR: '#e8484c', fanR0: '#8a1c24', f2: '#2c2a68', f3: '#7a6ad8', fHi: '#c8b8ff',
+  gust: '#ffe08a', gust0: '#ff8f42', gold: '#ffe9a8', goldHi: '#ffffff',
 });
 
 const TEN_BASE = {
@@ -3893,252 +4691,373 @@ const TEN_CLIPS = {
   },
 };
 
+// crow wing: primaries fan with layered coverts, cool sheen tips
 function tenWing(fb, px, py, S, F, pal, ink, back) {
-  // crow wing: 5 blade feathers fanning from shoulder
-  const n = 5;
-  const baseAng = -2.05 - S * 0.55 + F * 0.38 + (back ? -0.12 : 0.06);
-  for (let i = n - 1; i >= 0; i--) {
-    const k = i / (n - 1);
-    const ang = baseAng + k * (0.5 + S * 0.95);
-    const len = (10 + S * 16) * (0.72 + 0.32 * Math.sin((k * 0.8 + 0.25) * Math.PI)) * (back ? 0.92 : 1);
-    const bw = 2.6 + S * 1.0;
-    const tipx = px + Math.cos(ang) * len, tipy = py + Math.sin(ang) * len + F * 2.5 * k;
-    const nx = -Math.sin(ang), ny = Math.cos(ang);
-    const midx = px + Math.cos(ang) * len * 0.55, midy = py + Math.sin(ang) * len * 0.55 + 1.2;
-    const feather = [px + nx * 1.6, py + ny * 1.6, midx + nx * bw, midy + ny * bw, tipx, tipy, midx - nx * bw * 0.8, midy - ny * bw * 0.8, px - nx * 1.6, py - ny * 1.6];
-    fb.polyO(feather, back ? pal.f0 : pal.f1, ink);
-    // feather edge highlight + blue sheen tip
-    fb.thick(midx + nx * bw * 0.55, midy + ny * bw * 0.55, tipx - Math.cos(ang) * 2.2, tipy - Math.sin(ang) * 2.2, 1.2, 0.7, back ? pal.f1 : pal.f2);
-    fb.thick(tipx - Math.cos(ang) * 4.4, tipy - Math.sin(ang) * 4.4, tipx - Math.cos(ang) * 0.8, tipy - Math.sin(ang) * 0.8, 1.3, 0.8, pal.f3);
+  const n = 7;
+  const baseAng = -2.12 - S * 0.5 + F * 0.42 + (back ? -0.14 : 0.08);
+  // secondaries / inner fan (shorter, darker)
+  for (let i = 3; i >= 0; i--) {
+    const k = i / 3, ang = baseAng + 0.5 + k * 0.5 + S * 0.42;
+    const len = (10 + S * 9) * (0.7 + 0.3 * Math.sin((k * 0.7 + 0.3) * Math.PI)) * (back ? 0.9 : 1);
+    const bw = 2.6 + S * 0.5, tipx = px + Math.cos(ang) * len, tipy = py + Math.sin(ang) * len + F * 2.0 * k;
+    const nx = -Math.sin(ang), ny = Math.cos(ang), mx = px + Math.cos(ang) * len * 0.55, my = py + Math.sin(ang) * len * 0.55 + 1.0;
+    fb.polyO([px + nx * 1.4, py + ny * 1.4, mx + nx * bw, my + ny * bw, tipx, tipy, mx - nx * bw * 0.7, my - ny * bw * 0.7, px - nx * 1.4, py - ny * 1.4], back ? pal.f0 : pal.f1, ink);
+    fb.line(px + nx * 0.8, py + ny * 0.8, tipx, tipy, pal.f2, 200);
   }
+  // primaries (long blades)
+  for (let i = n - 1; i >= 0; i--) {
+    const k = i / (n - 1), ang = baseAng + k * (0.5 + S * 0.86);
+    const len = (11 + S * 17) * (0.72 + 0.34 * Math.sin((k * 0.78 + 0.26) * Math.PI)) * (back ? 0.92 : 1);
+    const bw = 2.5 + S * 0.85, tipx = px + Math.cos(ang) * len, tipy = py + Math.sin(ang) * len + F * 2.6 * k;
+    const nx = -Math.sin(ang), ny = Math.cos(ang), mx = px + Math.cos(ang) * len * 0.55, my = py + Math.sin(ang) * len * 0.55 + 1.2;
+    const feather = [px + nx * 1.5, py + ny * 1.5, mx + nx * bw, my + ny * bw, tipx, tipy, mx - nx * bw * 0.84, my - ny * bw * 0.84, px - nx * 1.5, py - ny * 1.5];
+    fb.polyO(feather, back ? pal.f0 : pal.f1, ink);
+    // lit vane + cool sheen tip
+    fb.poly([px + nx * 0.2, py + ny * 0.2, mx + nx * bw * 0.56, my + ny * bw * 0.56, tipx - Math.cos(ang) * 2.0, tipy - Math.sin(ang) * 2.0, mx + nx * bw * 0.1, my + ny * bw * 0.1], back ? pal.f1 : pal.f2, 235);
+    fb.thick(mx + nx * bw * 0.5, my + ny * bw * 0.5, tipx - Math.cos(ang) * 2.8, tipy - Math.sin(ang) * 2.8, 1.1, 0.7, back ? pal.f2 : pal.f3, 235);
+    fb.thick(tipx - Math.cos(ang) * 5.0, tipy - Math.sin(ang) * 5.0, tipx - Math.cos(ang) * 0.6, tipy - Math.sin(ang) * 0.6, 1.3, 0.7, pal.fHi, 240);
+    // feather notch
+    const nnx = px + Math.cos(ang) * len * 0.72, nny = py + Math.sin(ang) * len * 0.72;
+    fb.line(nnx - nx * bw * 0.2, nny - ny * bw * 0.2, nnx - nx * bw * 0.8, nny - ny * bw * 0.8, ink, 220);
+  }
+  // covert feathers along the arm (shoulder cap)
+  const armA = baseAng + 0.42 + S * 0.28;
+  for (let i = 0; i < 4; i++) {
+    const tt = 0.12 + i * 0.24, px2 = px + Math.cos(armA) * (7 + S * 7) * tt, py2 = py + Math.sin(armA) * (7 + S * 7) * tt + 0.4;
+    fb.ellO(px2, py2, 4.2 + S * 0.9, 3.2 + S * 0.6, i < 2 ? (back ? pal.f1 : pal.f2) : (back ? pal.f0 : pal.f1), ink);
+    if (!back) fb.ell(px2 - 1, py2 - 1, 1.9, 1.1, pal.f3, 225);
+  }
+  fb.diskO(px, py, 4.6, back ? pal.f1 : pal.f2, ink);
+  fb.disk(px - 1.2, py - 1.2, 1.6, back ? pal.f2 : pal.f3, 235);
 }
 
+function tenFan(fb, fx, fy, fs, rotA, pal, ink, open) {
+  // tessen war fan: iron ribs guard, paper leaf with red sun + wind arcs, gold rim
+  const R = 9.4 * fs, half = 1.12 * (open === undefined ? 1 : open);
+  fb.polyO([fx - 3.4 * fs, fy - 1.3, fx + 1.6 * fs, fy - 1.3, fx + 1.6 * fs, fy + 1.3, fx - 3.4 * fs, fy + 1.3], pal.handle, ink);
+  fb.line(fx - 2.8 * fs, fy - 0.4, fx + 1.2 * fs, fy - 0.4, pal.handleHi, 225);
+  fb.diskO(fx - 3.4 * fs, fy, 1.5, pal.fanGold, ink);
+  const ptf = (a, r) => [fx + Math.cos(a) * r * fs, fy + Math.sin(a) * r * fs];
+  const r0 = 2.2 * fs, N = 12, sect = [];
+  for (let i = 0; i <= N; i++) { const q = ptf(rotA - half + 2 * half * i / N, R); sect.push(q[0], q[1]); }
+  for (let i = N; i >= 0; i--) { const q = ptf(rotA - half + 2 * half * i / N, r0); sect.push(q[0], q[1]); }
+  fb.polyO(sect, pal.fan, ink);
+  // red sun disc + wind arcs
+  fb.disk(ptf(rotA, R * 0.62)[0], ptf(rotA, R * 0.62)[1], R * 0.34, pal.fanR, 245);
+  fb.disk(ptf(rotA, R * 0.62)[0] - R * 0.08, ptf(rotA, R * 0.62)[1] - R * 0.08, R * 0.2, pal.fanRHi, 240);
+  fb.arc(fx, fy, R * 0.86 * fs, rotA - half * 0.7, rotA - half * 0.2, 1.0, pal.fanR0, 215);
+  fb.arc(fx, fy, R * 0.86 * fs, rotA + half * 0.25, rotA + half * 0.72, 1.0, pal.fanR0, 215);
+  // gold rim band + ribs
+  fb.arc(fx, fy, R * 0.94 * fs, rotA - half + 0.04, rotA + half - 0.04, 1.5 * fs, pal.fanGold, 255);
+  for (let i = 0; i <= 6; i++) {
+    const an = rotA - half + 2 * half * i / 6, q0 = ptf(an, r0 - 0.3), q1 = ptf(an, R - 0.7);
+    fb.thick(q0[0], q0[1], q1[0], q1[1], 1.2 * fs, 0.9 * fs, pal.handle, 225);
+    if (i < 3) fb.line(q0[0] - 0.4, q0[1] - 0.4, q1[0] - 0.4, q1[1] - 0.4, pal.fanGold, 200);
+  }
+  fb.diskO(fx, fy, 2.1 * fs, pal.fanGold, ink);
+  fb.disk(fx - 0.6 * fs, fy - 0.6 * fs, 0.7 * fs, P.white, 230);
+  // tassel
+  fb.thick(fx - 2.4 * fs, fy + 1.0, fx - 4.0 * fs, fy + 5.4, 1.2, 1.8, pal.fanR);
+  fb.disk(fx - 4.0 * fs, fy + 5.8, 1.4, pal.fanRHi, 235);
+}
+
+// TENGU v2 — fierce yamabushi crow-tengu: crimson long-nosed mask, black
+// feathered wings, wind fan, white mane + tokin cap, pom-pom sash tassel.
 function drawTengu(fb, p, view, pose) {
   const pal = (pose && pose.elite) ? TEN_PAL_E : TEN_PAL, ink = INK;
   const elite = pose && pose.elite;
   const fi = p._fi || 0;
-  const ns = view === 1 ? 1 : view === 2 ? -1 : 0;
-  const bx = p.x + p.rumble, by = p.lift, cy = by + p.crouch * 0.8, st = 0;
-  fb.ell(bx * 0.5, 1.8, 14, 3.6, C('#04060d'), 120);
+  const back = view === 2, front = view === 1, side = !back && !front;
+  const bx = p.x + p.rumble, by = p.lift, cy = by + p.crouch * 0.85;
+  fb.ell(bx * 0.5, 1.8, 16, 3.8, C('#04060d'), 125);
   if (p.swirl > 0.05) {
     const s = p.swirl;
-    fb.arc(bx, 5, 22 * s, 0.2, 2.8, 2.2, pal.f2, 210);
-    fb.arc(bx, 5, 13 * s, 3.3, 5.7, 1.9, pal.gust, 190);
-    fb.arc(bx, 5, 26 * s, 0.9, 2.2, 1.4, pal.gust0, 170);
+    fb.arc(bx, 5, 24 * s, 0.2, 2.8, 2.4, pal.f2, 210);
+    fb.arc(bx, 5, 15 * s, 3.3, 5.7, 2.0, pal.gust, 190);
+    fb.arc(bx, 5, 30 * s, 0.9, 2.2, 1.5, pal.gust0, 170);
   }
-  const shX = bx + 1, shY = -30 + cy; // shoulder pivot for wings
-  if (ns === 0) {
-    // ---- side view ----
-    // far wing
-    tenWing(fb, shX - 2, shY - 2, p.wingS * 0.92, -p.wingF, pal, ink, true);
-    // bird legs
-    const hipY = -15 + cy, pawY = -1.4 + by;
-    for (const [lx, sw, far] of [[bx - 2, p.legB, true], [bx + 3, p.legA, false]]) {
-      const fx = lx + sw * 3.6, fy = pawY - Math.max(0, sw) * 2.6;
-      fb.limbO(lx, hipY, lx - 1.4 + sw * 1.6, hipY + 7, 5.0, 4.2, far ? pal.f0 : pal.f1, ink);
-      fb.limbO(lx - 1.4 + sw * 1.6, hipY + 7, fx, fy - 1.4, 2.4, 2.0, far ? pal.leg0 : pal.leg1, ink);
-      fb.thick(lx - 1.0 + sw * 1.6, hipY + 8, fx - 0.4, fy - 2.4, 0.8, 0.7, far ? pal.leg1 : pal.legHi);
-      // talons (3 toes)
-      for (let t = -1; t <= 1; t++) {
-        fb.thick(fx, fy - 1.2, fx + 3.6 + t * 1.2, fy + 0.6, 1.8, 1.0, pal.claw);
-        fb.line(fx + 2.4 + t * 1.0, fy - 0.2, fx + 3.8 + t * 1.2, fy + 0.8, ink);
-      }
-      fb.line(fx - 2.2, fy - 1.0, fx - 4.2, fy + 0.4, pal.claw);
+  const shX = bx + 1, shY = -32 + cy;
+  // bird legs (shared): feathered thighs, scaled shins, three-toed talons
+  const drawLeg = (lx, sw, far, upX2, upY2) => {
+    const pawY = -1.4 + by, fx2 = lx + sw * 3.8, fy2 = pawY - Math.max(0, sw) * 2.6;
+    // feathered thigh (hakama-like tuft)
+    fb.limbO(upX2, upY2, lx - 1.2 + sw * 1.4, upY2 + 7.4, 6.4, 5.2, far ? pal.f0 : pal.f1, ink);
+    fb.thick(upX2 + 1.4, upY2 + 1.2, lx - 0.2 + sw * 1.2, upY2 + 6.2, 1.0, 0.8, far ? pal.f1 : pal.f2, 210);
+    // thigh feather tufts
+    for (let i = 0; i < 3; i++) fb.polyO([lx - 3.6 + i * 2.4 + sw * 1.2, upY2 + 5.2, lx - 2.6 + i * 2.4 + sw * 1.4, upY2 + 10.4 + (i % 2), lx - 0.8 + i * 2.4 + sw * 1.4, upY2 + 6.2], far ? pal.f0 : pal.f1, ink);
+    // scaled shin
+    fb.limbO(lx - 1.2 + sw * 1.4, upY2 + 7.2, fx2, fy2 - 1.6, 2.8, 2.3, far ? pal.leg0 : pal.leg1, ink);
+    fb.thick(lx - 0.6 + sw * 1.4, upY2 + 8.4, fx2 - 0.4, fy2 - 2.8, 0.9, 0.7, far ? pal.leg1 : pal.legHi, 220);
+    for (let i = 0; i < 2; i++) fb.line(lx - 1.4 + sw * 1.4, upY2 + 9.6 + i * 2.2, lx + 0.6 + sw * 1.4, upY2 + 10.2 + i * 2.2, pal.leg0, 225);
+    // ankle knob
+    fb.diskO(fx2, fy2 - 1.6, 2.2, far ? pal.leg0 : pal.leg1, ink);
+    // talons: 3 forward toes with dark claws + rear spur
+    for (let t = -1; t <= 1; t++) {
+      const tx = fx2 + 3.6 + t * 1.9, ty = fy2 + 0.4 + (t === 0 ? 0.8 : 0);
+      fb.thick(fx2, fy2 - 1.3, tx, ty, 2.0, 1.3, far ? pal.leg1 : pal.legHi, 255);
+      fb.polyO([tx - 1.0, ty - 0.7, tx + 1.4, ty - 0.2, tx + 0.6, ty + 1.8, tx - 0.8, ty + 0.8], far ? pal.claw0 : pal.claw, ink);
     }
-    // body (feathered cloak)
-    const body = [
-      bx - 8, -18 + cy, bx - 7, -28 + cy, bx - 2, -35 + cy, bx + 5, -36 + cy, bx + 10, -30 + cy,
-      bx + 10, -20 + cy, bx + 6, -13 + cy, bx - 1, -12 + cy, bx - 6, -13 + cy, bx - 9, -15 + cy,
-    ];
+    fb.thick(fx2 - 0.6, fy2 - 1.4, fx2 - 4.0, fy2 - 0.4, 1.7, 1.1, far ? pal.leg1 : pal.legHi, 240);
+    fb.polyO([fx2 - 4.0, fy2 - 1.2, fx2 - 5.6, fy2 - 0.2, fx2 - 3.4, fy2 + 0.8], far ? pal.claw0 : pal.claw, ink);
+  };
+  if (side) {
+    // ================= SIDE PROFILE =================
+    tenWing(fb, shX - 3, shY - 4, p.wingS * 0.94, -p.wingF + 0.06, pal, ink, true);
+    drawLeg(bx - 2.4, p.legB || 0, true, bx - 4, -20 + cy);
+    drawLeg(bx + 3.4, p.legA || 0, false, bx + 1, -19 + cy);
+    // ---- body (hunched feathered yamabushi cloak) ----
+    const body = [bx - 9, -20 + cy, bx - 8.4, -30 + cy, bx - 3.4, -38 + cy, bx + 4.6, -40 + cy, bx + 10.6, -34 + cy, bx + 11.6, -24 + cy, bx + 7, -17 + cy, bx + 0.4, -15.4 + cy, bx - 5.6, -16.4 + cy];
     fb.polyO(body, pal.f1, ink);
-    fb.poly([bx - 8, -16 + cy, bx - 7, -27 + cy, bx - 3, -34 + cy, bx - 1, -30 + cy, bx - 4, -24 + cy, bx - 4, -16 + cy], pal.f0);
-    fb.poly([bx + 5, -35 + cy, bx + 9, -30 + cy, bx + 9, -23 + cy, bx + 6, -26 + cy, bx + 4.6, -31 + cy], pal.f2);
-    fb.thick(bx + 1, -33 + cy, bx + 6.4, -29 + cy, 1.3, 1.4, pal.f3);
-    // feather hem tufts
-    for (let i = 0; i < 4; i++) { const hx = bx - 6 + i * 4.2, hy = -13 + cy + (i % 2) * 0.8; fb.polyO([hx - 2, hy - 1, hx + 2, hy - 1, hx + 0.6, hy + 4.2 + (i % 2) * 1.2, hx - 1.0, hy + 2.6], i === 0 ? pal.f0 : pal.f1, ink); }
-    // white sash + shoulder plate
-    fb.limbO(bx - 5, -24 + cy, bx + 8, -25 + cy, 2.8, 2.8, pal.sash, ink);
-    fb.thick(bx - 2, -23.2 + cy, bx + 4, -24.2 + cy, 1.2, 1.2, pal.sash0);
-    fb.polyO([bx + 1, -33 + cy, bx + 7, -35 + cy, bx + 11, -31 + cy, bx + 7, -28 + cy, bx + 2, -29 + cy], elite ? pal.gold : pal.f2, ink);
-    fb.thick(bx + 3.4, -32.6 + cy, bx + 8, -32.6 + cy, 1.2, 1.2, elite ? pal.goldHi : pal.f3);
-    // off arm
-    const oax = bx + 3 + p.offArmX, oay = -28 + cy + p.offArmY;
-    fb.limbO(bx + 2, -27 + cy, oax, oay, 5.6, 4.6, pal.f1, ink);
-    fb.diskO(oax, oay, 2.8, pal.leg1, ink);
-    // head: red mask + long nose + white mane
-    const hx = bx + 10 + p.headX, hy = -40 + cy + p.headY;
-    // mane (back)
-    fb.polyO([hx - 4, hy - 5, hx - 12, hy - 8, hx - 8.4, hy - 3.4, hx - 14.4, hy - 2.3, hx - 8.4, hy + 0.6, hx - 12.6, hy + 4.6, hx - 5.6, hy + 4.0, hx - 6.6, hy + 8.0, hx - 1.6, hy + 5.4], pal.h1, ink);
-    fb.poly([hx - 6, hy - 5.2, hx - 10.6, hy - 6.8, hx - 7.6, hy - 3.2, hx - 8.6, hy - 0.6, hx - 4.6, hy - 1.2], pal.h2);
-    fb.poly([hx - 7.4, hy + 1.6, hx - 10.4, hy + 2.6, hx - 6.4, hy + 3.4, hx - 4.4, hy + 2.2], pal.h0);
-    // head base (mask)
-    fb.ellO(hx, hy, 6.6, 6.0, pal.m1, ink);
-    fb.ell(hx - 2.2, hy + 2.6, 4.2, 2.8, pal.m0);
-    fb.ell(hx + 1.8, hy - 2.2, 3.6, 2.4, pal.m2);
-    // long nose (protrudes forward-down)
-    fb.polyO([hx + 3.4, hy - 1.6, hx + 14.6, hy + 1.4, hx + 15.0, hy + 2.8, hx + 4.2, hy + 2.8], pal.m1, ink);
-    fb.thick(hx + 4.6, hy - 0.8, hx + 12.6, hy + 1.2, 1.8, 1.2, pal.m2);
-    fb.disk(hx + 14.6, hy + 2.0, 1.1, pal.m0);
-    // nose ring (elite) or highlight
-    if (elite) { fb.diskO(hx + 12.2, hy + 3.6, 1.7, pal.gold, ink); fb.disk(hx + 12.2, hy + 3.6, 0.7, pal.m0); }
-    // eye
-    const ex = hx + 2.6, ey = hy - 1.6;
-    if (p.blink > 0.5) fb.thick(ex - 2.4, ey + 0.2, ex + 2.4, ey + 0.2, 1.4, 1.4, ink);
-    else {
-      fb.polyO([ex - 3.0, ey + 0.2, ex + 0.2, ey - 2.4, ex + 3.0, ey - 0.2, ex + 1.4, ey + 1.8, ex - 1.6, ey + 1.8], pal.eye, ink);
-      fb.thick(ex + 0.6, ey - 1.6, ex + 0.4, ey + 1.4, 1.3, 1.3, pal.pupil);
-      fb.disk(ex - 0.8, ey - 0.5, 0.8, P.white);
+    // deep back shade + lit chest
+    fb.poly([bx - 8.4, -20 + cy, bx - 8, -30 + cy, bx - 3.4, -37.4 + cy, bx - 1.4, -33 + cy, bx - 4.4, -26 + cy, bx - 4.4, -18.6 + cy], pal.f0);
+    fb.poly([bx + 4.8, -39 + cy, bx + 10.2, -33.6 + cy, bx + 11, -25 + cy, bx + 6.4, -27 + cy, bx + 5.2, -33.4 + cy], pal.f2);
+    fb.thick(bx + 1.0, -37.4 + cy, bx + 7.2, -32.8 + cy, 1.4, 1.5, pal.f3);
+    // layered feather rows on the cloak (scalloped)
+    for (let r = 0; r < 3; r++) {
+      const ry = -30 + r * 5.2 + cy;
+      for (let i = 0; i < 4; i++) {
+        const fx0 = bx - 6.4 + i * 4.1 + r * 0.7;
+        fb.arc(fx0 + 1.6, ry, 2.6, 0.25, 2.35, 1.2, r === 0 ? pal.f2 : pal.f0, 215);
+        fb.arc(fx0 + 1.6, ry - 0.5, 2.4, 0.35, 1.5, 0.8, pal.f3, 160);
+      }
     }
-    // angry brow
-    fb.thick(hx - 2.4, hy - 3.6, hx + 5.0, hy - 2.2, 1.6, 1.4, ink);
-    // mouth / beak
-    if (p.jaw > 0.15) {
-      const jy = hy + 4.4;
-      fb.polyO([hx + 1.6, jy - 1.0, hx + 9.4, jy - 0.4, hx + 8.6, jy + 2.4 + p.jaw * 3.4, hx + 4.4, jy + 3.0 + p.jaw * 2.6, hx + 1.4, jy + 2.2], '#3a1020', ink);
-      fb.poly([hx + 3.4, jy + 1.6 + p.jaw * 1.2, hx + 7.6, jy + 1.8 + p.jaw * 1.2, hx + 6.6, jy + 2.6 + p.jaw * 2.0, hx + 4.2, jy + 2.6 + p.jaw * 1.8], pal.tongue);
-      fb.polyO([hx + 7.0, jy - 0.4, hx + 8.8, jy - 0.2, hx + 8.2, jy + 1.8], pal.tooth, ink);
-      fb.polyO([hx + 2.6, jy - 0.8, hx + 4.2, jy - 0.8, hx + 3.6, jy + 1.4], pal.tooth, ink);
-      fb.polyO([hx + 4.6, jy + 2.4 + p.jaw * 2.2, hx + 5.8, jy + 2.4 + p.jaw * 2.2, hx + 5.2, jy + 0.8 + p.jaw * 2.0], pal.tooth, ink);
+    // ragged feather hem tufts
+    for (let i = 0; i < 5; i++) {
+      const hx = bx - 6.2 + i * 3.2, hy = -16.6 + cy + (i % 2) * 0.7;
+      fb.polyO([hx - 2.2, hy - 1.0, hx + 2.2, hy - 1.0, hx + 0.8, hy + 4.8 + (i % 2) * 1.2, hx - 1.2, hy + 2.8], i === 0 ? pal.f0 : pal.f1, ink);
+      fb.line(hx + 0.2, hy + 1.0, hx + 0.4, hy + 3.6, i === 0 ? pal.f1 : pal.f2, 210);
+    }
+    // white yamabushi sash crossing the chest + pom-pom tassel + shoulder plate
+    fb.limbO(bx - 6.4, -27.6 + cy, bx + 9.4, -29.4 + cy, 3.0, 3.0, pal.sash, ink);
+    fb.thick(bx - 3.6, -27.6 + cy, bx + 4.6, -28.8 + cy, 1.0, 1.0, pal.sash0, 225);
+    // shoulder plate (dark iron with gold trim)
+    fb.polyO([bx + 0.4, -36.6 + cy, bx + 6.6, -39.4 + cy, bx + 11.4, -35 + cy, bx + 7.6, -31.6 + cy, bx + 1.8, -32.6 + cy], elite ? pal.gold : pal.f2, ink);
+    fb.poly([bx + 1.6, -35.8 + cy, bx + 6.4, -38.0 + cy, bx + 10.2, -34.8 + cy, bx + 7.4, -32.6 + cy, bx + 2.6, -33.4 + cy], elite ? pal.goldHi : pal.f3, 235);
+    fb.thick(bx + 3.0, -36.6 + cy, bx + 8.8, -35.2 + cy, 1.2, 1.2, elite ? pal.goldHi : pal.fHi, 220);
+    fb.diskO(bx + 6.4, -35.2 + cy, 1.2, pal.gold, ink); fb.disk(bx + 6.1, -35.5 + cy, 0.45, P.white, 230);
+    // pom-pom tassel (yamabushi tuft) hanging at the chest
+    {
+      const tx = bx + 8.2, ty = -27.6 + cy, sw = Math.sin(fi * 0.4) * 0.8;
+      fb.thick(tx, ty, tx + 1.0 + sw * 0.4, ty + 4.6, 1.2, 1.2, pal.fanR);
+      fb.ellO(tx + 1.2 + sw, ty + 7.4, 3.0, 3.4, pal.h2, ink);
+      fb.ell(tx + 0.4 + sw, ty + 6.4, 1.6, 1.6, pal.hHi);
+      fb.line(tx + 1.2 + sw, ty + 7.0, tx + 1.2 + sw, ty + 10.4, pal.h0, 220);
+      fb.disk(tx + 1.2 + sw, ty + 4.6, 1.2, pal.gold, 255);
+    }
+    // ---- off arm ----
+    const oax = bx + 3 + p.offArmX, oay = -29 + cy + p.offArmY;
+    fb.limbO(bx + 2.4, -29 + cy, oax, oay, 5.8, 4.6, pal.f1, ink);
+    fb.thick(bx + 2.6, -30.4 + cy, oax - 0.4, oay - 1.6, 1.1, 0.9, pal.f2, 225);
+    // clawed hand
+    fb.diskO(oax, oay, 2.9, pal.leg1, ink);
+    fb.disk(oax - 0.7, oay - 0.7, 1.1, pal.legHi, 230);
+    for (let i = 0; i < 3; i++) fb.polyO([oax + 1.0 + i * 0.6, oay + 0.6 - i * 0.9, oax + 3.4 + i * 0.8, oay + 1.2 - i * 1.4, oax + 1.4 + i * 0.6, oay + 1.8 - i * 0.9], pal.claw, ink);
+    // ---- head: crimson long-nosed mask + white mane + tokin ----
+    const hx = bx + 11 + (p.headX || 0), hy = -45 + cy + (p.headY || 0);
+    // wild white mane behind the head (layered spikes)
+    fb.polyO([hx - 3, hy - 6, hx - 11.6, hy - 10.4, hx - 8.4, hy - 4.6, hx - 15.4, hy - 3.2, hx - 9.2, hy + 0.6, hx - 14.4, hy + 4.8, hx - 7.4, hy + 4.4, hx - 8.6, hy + 9.4, hx - 2.6, hy + 6.4, hx + 0.6, hy + 8.4], pal.h1, ink);
+    fb.poly([hx - 5.4, hy - 5.4, hx - 10.4, hy - 8.0, hx - 7.4, hy - 3.8, hx - 11.4, hy - 2.6, hx - 6.6, hy - 0.6], pal.h2);
+    fb.poly([hx - 7.0, hy + 2.8, hx - 11.0, hy + 3.8, hx - 6.6, hy + 4.8, hx - 5.0, hy + 3.2], pal.h0, 235);
+    fb.line(hx - 6.6, hy - 1.6, hx - 10.4, hy - 5.6, pal.h0, 220);
+    fb.line(hx - 7.2, hy + 1.6, hx - 10.6, hy + 2.4, pal.h0, 210);
+    // skull / mask
+    fb.ellO(hx, hy, 7.0, 6.4, pal.m1, ink);
+    fb.ell(hx - 2.2, hy + 2.8, 4.6, 3.0, pal.m0);
+    fb.ell(hx + 1.8, hy - 2.4, 4.0, 2.6, pal.m2);
+    fb.thick(hx - 3.2, hy - 4.4, hx + 3.4, hy - 4.2, 1.4, 1.3, pal.mHi, 220);
+    // cheek ridge + snarl crease
+    fb.arc(hx + 1.2, hy + 1.6, 4.2, 0.3, 1.5, 1.0, pal.m0, 225);
+    fb.line(hx - 4.6, hy + 0.8, hx - 2.2, hy + 2.2, pal.m0, 230);
+    // long nose (protrudes forward-down) with bridge highlight + nostril
+    fb.polyO([hx + 3.2, hy - 2.4, hx + 12.6, hy - 0.6, hx + 17.4, hy + 1.8, hx + 16.8, hy + 3.4, hx + 11.4, hy + 3.0, hx + 4.4, hy + 2.4], pal.m1, ink);
+    fb.poly([hx + 4.6, hy - 1.8, hx + 12.0, hy - 0.2, hx + 15.6, hy + 1.5, hx + 12.4, hy + 0.8, hx + 5.2, hy - 0.2], pal.m2);
+    fb.thick(hx + 5.4, hy - 1.6, hx + 12.4, hy - 0.2, 1.4, 1.0, pal.mHi, 225);
+    fb.diskO(hx + 15.8, hy + 2.4, 1.1, pal.m0, ink);
+    fb.ell(hx + 13.4, hy + 3.4, 2.6, 1.2, pal.m0, 170);
+    if (elite) { fb.diskO(hx + 12.8, hy + 4.6, 2.0, pal.gold, ink); fb.disk(hx + 12.2, hy + 4.0, 0.8, pal.goldHi); }
+    // glowing slit eye + aggressive brow ridge
+    const ex = hx + 2.6, ey = hy - 1.4;
+    if (p.blink > 0.5) {
+      fb.thick(ex - 2.8, ey + 0.3, ex + 2.8, ey + 0.1, 1.5, 1.4, ink);
     } else {
-      fb.thick(hx + 2.8, hy + 4.0, hx + 8.8, hy + 3.4, 1.2, 1.1, ink);
-      fb.poly([hx + 7.4, hy + 3.8, hx + 8.8, hy + 3.6, hx + 8.2, hy + 5.4], pal.tooth);
+      fb.disk(ex + 0.4, ey, 4.4, C(pal.eye), 60);
+      fb.polyO([ex - 3.2, ey + 0.6, ex + 0.4, ey - 2.4, ex + 3.4, ey - 0.8, ex + 1.8, ey + 2.0, ex - 1.4, ey + 2.0], pal.eye, ink);
+      fb.poly([ex - 1.8, ey + 0.4, ex + 0.2, ey - 1.6, ex + 1.8, ey - 0.8, ex + 0.8, ey + 1.0, ex - 0.6, ey + 1.0], pal.eyeHi, 235);
+      fb.ell(ex + 0.6, ey + 0.1, 0.56, 1.7, pal.pupil);
+      fb.disk(ex - 0.8, ey - 0.7, 0.7, P.white);
+      // heavy black-feather brow
+      fb.thick(hx - 2.6, hy - 4.2, hx + 5.8, hy - 2.6, 2.0, 1.7, ink);
+      fb.thick(hx - 1.6, hy - 4.8, hx + 5.4, hy - 3.6, 0.9, 0.8, pal.f3, 210);
     }
-    // black tokin cap + gold ball
-    fb.polyO([hx - 2.6, hy - 5.2, hx - 1.6, hy - 8.2, hx + 2.2, hy - 8.4, hx + 3.4, hy - 5.4], ink, ink);
-    fb.diskO(hx + 0.6, hy - 8.6, 1.7, pal.gold, ink); fb.disk(hx + 0.1, hy - 9.1, 0.6, pal.goldHi);
-    // near wing (in front of body, behind arm)
-    tenWing(fb, shX + 3, shY, p.wingS, p.wingF, pal, ink, false);
-    // fan arm + fan
-    const fax = bx + 2 + p.fanArmX + 0, fay = shY + 2 + p.fanArmY;
-    fb.limbO(bx + 4, shY + 1, fax, fay, 5.0, 4.0, pal.f1, ink);
-    const fa = p.fanA * Math.PI / 180;
-    const fx = fax + Math.cos(fa) * 9.5, fy = fay + Math.sin(fa) * 9.5;
+    // snarling mouth / hooked beak-mouth with fangs
+    if ((p.jaw || 0) > 0.15) {
+      const jw = p.jaw, jy = hy + 4.6;
+      fb.polyO([hx + 0.8, jy - 1.0, hx + 9.8, jy - 0.2, hx + 10.4, jy + 2.6 + jw * 3.6, hx + 5.6, jy + 3.6 + jw * 3.0, hx + 0.6, jy + 2.6 + jw * 1.2], '#3a0c1a', ink);
+      fb.poly([hx + 3.0, jy + 1.6 + jw * 1.2, hx + 8.6, jy + 2.0 + jw * 1.2, hx + 7.6, jy + 3.0 + jw * 2.0, hx + 4.2, jy + 3.2 + jw * 1.8], pal.tongue);
+      // upper fangs
+      fb.polyO([hx + 7.4, jy - 0.6, hx + 9.4, jy - 0.3, hx + 8.6, jy + 2.6], pal.tooth, ink);
+      fb.polyO([hx + 3.0, jy - 0.9, hx + 4.8, jy - 0.8, hx + 4.0, jy + 2.0], pal.tooth, ink);
+      // lower fang
+      fb.polyO([hx + 5.0, jy + 3.4 + jw * 2.4, hx + 6.8, jy + 3.4 + jw * 2.4, hx + 5.9, jy + 0.8 + jw * 2.0], pal.tooth, ink);
+    } else {
+      fb.polyO([hx + 1.6, hy + 3.6, hx + 9.6, hy + 2.8, hx + 8.8, hy + 5.4, hx + 4.6, hy + 5.8, hx + 1.4, hy + 5.2], pal.m1, ink);
+      fb.thick(hx + 2.2, hy + 4.4, hx + 8.6, hy + 3.8, 1.3, 1.2, ink);
+      fb.polyO([hx + 7.2, hy + 3.8, hx + 8.8, hy + 3.8, hx + 8.2, hy + 6.4], pal.tooth, ink);
+      fb.polyO([hx + 3.4, hy + 4.6, hx + 4.8, hy + 4.6, hx + 4.2, hy + 6.8], pal.tooth, ink);
+    }
+    // black tokin cap + gold ball + cord
+    fb.polyO([hx - 2.8, hy - 5.4, hx - 1.8, hy - 8.8, hx + 2.2, hy - 9.0, hx + 3.6, hy - 5.6], pal.f0, ink);
+    fb.poly([hx - 1.8, hy - 7.2, hx - 1.2, hy - 8.4, hx + 1.2, hy - 8.6, hx + 0.4, hy - 7.2], pal.f2, 225);
+    fb.diskO(hx + 0.5, hy - 9.4, 1.9, pal.gold, ink); fb.disk(hx - 0.1, hy - 10.0, 0.7, pal.goldHi);
+    fb.thick(hx - 2.6, hy - 6.2, hx - 4.4, hy - 4.6, 1.1, 1.1, pal.fanR, 235);
+    // ---- near wing + fan arm + war fan ----
+    tenWing(fb, shX + 2, shY - 1, p.wingS, p.wingF, pal, ink, false);
+    const fax = bx + 2 + p.fanArmX, fay = shY + 2 + p.fanArmY;
+    fb.limbO(bx + 4.4, shY + 1.4, fax, fay, 5.4, 4.4, pal.f1, ink);
+    fb.thick(bx + 4.2, shY + 0.4, fax - 0.4, fay - 1.2, 1.2, 1.0, pal.f2, 230);
+    const fa = p.fanA * Math.PI / 180, fs = p.fanS || 1;
+    const fx = fax + Math.cos(fa) * 8.4, fy = fay + Math.sin(fa) * 8.4;
     // handle
-    fb.limbO(fax - Math.cos(fa) * 3, fay - Math.sin(fa) * 3, fx, fy, 2.0, 2.0, pal.handle, ink);
-    fb.thick(fax - Math.cos(fa) * 2, fay - Math.sin(fa) * 2, fx - Math.cos(fa) * 2, fy - Math.sin(fa) * 2, 0.8, 0.8, pal.handleHi);
-    // fan disk (scales with fanS for big windup/strike silhouettes)
-    const fs = p.fanS || 1;
-    fb.diskO(fx, fy, 7.6 * fs, pal.fan, ink);
-    fb.disk(fx + 0.8 * fs, fy + 1.0 * fs, 6.4 * fs, pal.fan0);
-    fb.disk(fx - 0.4 * fs, fy - 0.6 * fs, 6.0 * fs, pal.fan);
-    // rising sun / wind motif
-    fb.diskO(fx - 0.2, fy - 0.2, 3.4 * fs, pal.fanR, ink);
-    fb.disk(fx - 0.8 * fs, fy - 0.8 * fs, 2.0 * fs, pal.fanRHi);
-    fb.arc(fx, fy, 5.4 * fs, 0.3, 1.6, 1.2, pal.fanR0, 230);
-    fb.arc(fx, fy, 5.4 * fs, 3.5, 4.8, 1.2, pal.fanR0, 230);
-    // rim studs
-    for (let i = 0; i < 5; i++) { const a = i * 1.257 + 0.4; fb.disk(fx + Math.cos(a) * 6.4 * fs, fy + Math.sin(a) * 6.4 * fs, 0.9, pal.gold); }
-    if (elite) fb.diskO(fx, fy, 1.4, pal.goldHi, ink);
+    fb.limbO(fax - Math.cos(fa) * 3.2, fay - Math.sin(fa) * 3.2, fx, fy, 2.2, 2.0, pal.handle, ink);
+    fb.thick(fax - Math.cos(fa) * 2.2, fay - Math.sin(fa) * 2.2 - 0.5, fx - Math.cos(fa) * 0.4, fy - Math.sin(fa) * 0.4 - 0.5, 0.8, 0.8, pal.handleHi, 225);
+    tenFan(fb, fx, fy, fs, p.fanA * Math.PI / 180, pal, ink, 1);
     // gripping hand over handle
-    fb.diskO(fax, fay, 2.9, pal.leg1, ink);
-    fb.disk(fax - 0.7, fay - 0.8, 1.1, pal.legHi);
-    // gust fx during windup/strike
+    fb.diskO(fax, fay, 3.0, pal.leg1, ink);
+    fb.disk(fax - 0.8, fay - 0.8, 1.15, pal.legHi, 235);
+    // gust fx
     if (p.gust > 0.05) {
       const g = p.gust;
       for (let i = 0; i < 3; i++) {
-        const rr = 6 + i * 5, a0 = fi * 0.5 + i * 2.1 + (p.fanA < 0 ? -1.2 : 0.4);
+        const rr = 7 + i * 5.4, a0 = fi * 0.5 + i * 2.1 + (p.fanA < 0 ? -1.2 : 0.4);
         const gx = p.fanA < 0 ? fx - 2 : fx + 4, gy = p.fanA < 0 ? fy - 4 : fy + 6;
-        fb.arc(gx, gy, rr, a0, a0 + 1.6, 1.7, i === 1 ? P.white : pal.gust, 190 * g);
-        if (i === 0) fb.arc(gx, gy, rr + 4, a0 + 2.4, a0 + 3.4, 1.3, pal.gust0, 170 * g);
+        fb.arc(gx, gy, rr, a0, a0 + 1.7, 1.8, i === 1 ? P.white : pal.gust, 195 * Math.min(1, g));
+        if (i === 0) fb.arc(gx, gy, rr + 4, a0 + 2.4, a0 + 3.4, 1.4, pal.gust0, 175 * Math.min(1, g));
       }
-      if (p.gust > 0.6) { fb.glint(fx + (p.fanA < 0 ? 0 : 8), fy + (p.fanA < 0 ? -8 : 8), 4 + p.gust * 2, pal.gust, P.white); }
+      if (p.gust > 0.6) fb.glint(fx + (p.fanA < 0 ? 0 : 8), fy + (p.fanA < 0 ? -8 : 8), 4 + p.gust * 2.2, pal.gust, P.white);
     }
-  } else if (ns === 1) {
-    // ---- front view ----
-    tenWing(fb, bx - 7, -31 + cy, p.wingS, p.wingF, pal, ink, true);
-    tenWing(fb, bx + 7, -31 + cy, p.wingS, -p.wingF, pal, ink, true);
-    // legs
-    for (const s of [-1, 1]) {
-      const lx = bx + s * 4, fx = lx + s * (p.legA * s > 0 ? 2.4 : 1.2), fy = -1.4 + by - Math.max(0, s * p.legA) * 2.2;
-      fb.limbO(lx, -15 + cy, lx + s * 1.2, -8 + cy, 5.0, 4.0, pal.f1, ink);
-      fb.limbO(lx + s * 1.2, -8 + cy, fx, fy - 1.4, 2.4, 2.0, pal.leg1, ink);
-      for (let t = -1; t <= 1; t++) fb.thick(fx, fy - 1.2, fx + t * 2.2, fy + 0.6, 1.8, 1.0, pal.claw);
-    }
+  } else if (front) {
+    // ================= FRONT =================
+    tenWing(fb, bx - 7, -35 + cy, p.wingS, p.wingF, pal, ink, true);
+    tenWing(fb, bx + 7, -35 + cy, p.wingS, -p.wingF, pal, ink, true);
+    for (const s of [-1, 1]) drawLeg(bx + s * 4.2, s * 0.4, s < 0, bx + s * 4.4, -21 + cy);
     // body
-    fb.ellO(bx, -25 + cy, 10, 12, pal.f1, ink);
-    fb.ell(bx, -20 + cy, 6.4, 6.0, pal.f2);
-    for (let i = 0; i < 5; i++) { const hx = bx - 8 + i * 4; fb.polyO([hx - 2, -14 + cy, hx + 2, -14 + cy, hx + 0.5, -9.4 + cy + (i % 2), hx - 1, -11 + cy], i % 2 ? pal.f1 : pal.f0, ink); }
-    fb.limbO(bx - 8, -25 + cy, bx + 8, -25 + cy, 2.6, 2.6, pal.sash, ink);
+    fb.ellO(bx, -28 + cy, 11, 13.4, pal.f1, ink);
+    fb.ell(bx - 3.6, -27 + cy, 5.2, 9.6, pal.f0, 230);
+    fb.ell(bx + 1.4, -25 + cy, 6.4, 8.0, pal.f2, 235);
+    // feather rows
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) fb.arc(bx - 7.4 + i * 4.8 + (r % 2) * 1.8, -27 + r * 4.6 + cy, 2.6, 0.3, 2.3, 1.1, r === 1 ? pal.f2 : pal.f0, 215);
+    for (let i = 0; i < 6; i++) {
+      const hx = bx - 8.6 + i * 3.4;
+      fb.polyO([hx - 2.2, -17 + cy, hx + 2.2, -17 + cy, hx + 0.6, -11.2 + cy + (i % 2) * 1.6, hx - 1.2, -13.4 + cy], i % 2 ? pal.f1 : pal.f0, ink);
+    }
+    // sash + shoulder plates + pom-pom
+    fb.limbO(bx - 9.4, -28 + cy, bx + 9.4, -28 + cy, 3.0, 3.0, pal.sash, ink);
+    fb.thick(bx - 6.6, -27.6 + cy, bx + 6.6, -27.6 + cy, 1.0, 1.0, pal.sash0, 225);
+    for (const s of [-1, 1]) {
+      fb.polyO([bx + s * 2.2, -37 + cy, bx + s * 8.4, -40 + cy, bx + s * 12.4, -35.4 + cy, bx + s * 8.6, -31.6 + cy, bx + s * 3.2, -32.6 + cy], elite ? pal.gold : pal.f2, ink);
+      fb.poly([bx + s * 3.2, -36.2 + cy, bx + s * 8.0, -38.4 + cy, bx + s * 10.8, -35.2 + cy, bx + s * 8.2, -32.8 + cy, bx + s * 3.8, -33.6 + cy], elite ? pal.goldHi : pal.f3, 235);
+      fb.diskO(bx + s * 7.0, -35.4 + cy, 1.2, pal.gold, ink);
+    }
+    fb.ellO(bx, -24 + cy, 3.0, 3.4, pal.h2, ink); fb.ell(bx - 0.8, -25 + cy, 1.5, 1.6, pal.hHi); fb.disk(bx, -27.6 + cy, 1.3, pal.gold, 255);
     // head
-    const hx = bx + p.headX, hy = -40 + cy + p.headY;
-    fb.polyO([hx - 5, hy - 5, hx - 10, hy - 8.4, hx - 7, hy - 3.4, hx - 11, hy - 1.4, hx - 6.4, hy + 0.4, hx - 8.6, hy + 4, hx - 3.4, hy + 3.4], pal.h1, ink);
-    fb.polyO([hx + 5, hy - 5, hx + 10, hy - 8.4, hx + 7, hy - 3.4, hx + 11, hy - 1.4, hx + 6.4, hy + 0.4, hx + 8.6, hy + 4, hx + 3.4, hy + 3.4], pal.h1, ink);
-    fb.ellO(hx, hy, 6.8, 6.0, pal.m1, ink);
-    fb.ell(hx, hy + 2.6, 4.4, 2.6, pal.m0);
-    fb.ell(hx, hy - 2.2, 4.4, 2.4, pal.m2);
-    // nose protruding toward camera (foreshortened drop)
-    fb.ellO(hx, hy + 2.4, 2.8, 3.8, pal.m1, ink);
-    fb.ell(hx - 0.8, hy + 1.6, 1.2, 1.8, pal.m2);
-    if (elite) fb.diskO(hx, hy + 6.0, 1.7, pal.gold, ink);
+    const hx = bx + (p.headX || 0), hy = -44 + cy + (p.headY || 0);
+    // mane
+    fb.polyO([hx - 5.4, hy - 5.2, hx - 11.6, hy - 9.2, hx - 7.8, hy - 3.6, hx - 12.4, hy - 1.6, hx - 7.0, hy + 0.8, hx - 9.8, hy + 5.0, hx - 3.8, hy + 4.4], pal.h1, ink);
+    fb.polyO([hx + 5.4, hy - 5.2, hx + 11.6, hy - 9.2, hx + 7.8, hy - 3.6, hx + 12.4, hy - 1.6, hx + 7.0, hy + 0.8, hx + 9.8, hy + 5.0, hx + 3.8, hy + 4.4], pal.h1, ink);
+    fb.poly([hx - 6.0, hy - 5.0, hx - 10.0, hy - 7.6, hx - 7.4, hy - 3.4, hx - 8.8, hy - 0.6, hx - 5.0, hy - 1.2], pal.h2);
+    fb.poly([hx + 6.0, hy - 5.0, hx + 10.0, hy - 7.6, hx + 7.4, hy - 3.4, hx + 8.8, hy - 0.6, hx + 5.0, hy - 1.2], pal.h2);
+    fb.ellO(hx, hy, 7.2, 6.4, pal.m1, ink);
+    fb.ell(hx, hy + 2.8, 4.6, 2.8, pal.m0);
+    fb.ell(hx, hy - 2.4, 4.6, 2.6, pal.m2);
+    fb.thick(hx - 3.4, hy - 4.6, hx + 3.6, hy - 4.6, 1.4, 1.3, pal.mHi, 220);
+    // nose toward camera (foreshortened long drop)
+    fb.ellO(hx, hy + 2.6, 3.0, 4.2, pal.m1, ink);
+    fb.ell(hx - 0.9, hy + 1.6, 1.3, 2.0, pal.m2);
+    fb.line(hx - 0.4, hy + 1.2, hx - 0.6, hy + 5.0, pal.mHi, 210);
+    fb.disk(hx, hy + 6.2, 1.3, pal.m0, 255);
+    if (elite) { fb.diskO(hx, hy + 7.4, 2.2, pal.gold, ink); fb.disk(hx - 0.6, hy + 6.8, 0.8, P.goldHi || pal.goldHi); }
     for (const s of [-1, 1]) {
-      const ex = hx + s * 3.9, ey = hy - 1.6;
-      if (p.blink > 0.5) fb.thick(ex - 2.2, ey, ex + 2.2, ey, 1.4, 1.4, ink);
-      else { fb.polyO([ex - 2.4, ey, ex, ey - 2.4, ex + 2.4, ey - 0.6, ex + 1.4, ey + 1.6, ex - 1.4, ey + 1.6], pal.eye, ink); fb.thick(ex, ey - 1.2, ex, ey + 1.2, 1.2, 1.2, pal.pupil); fb.disk(ex - 0.7, ey - 0.4, 0.7, P.white); }
-      fb.thick(ex - s * 2.6, ey - 3.2, ex + s * 2.2, ey - 3.8, 1.5, 1.4, ink);
+      const ex = hx + s * 4.0, ey = hy - 1.6;
+      if (p.blink > 0.5) fb.thick(ex - 2.4, ey, ex + 2.4, ey, 1.4, 1.4, ink);
+      else {
+        fb.disk(ex, ey, 4.0, C(pal.eye), 60);
+        fb.polyO([ex - 2.6, ey + 0.4, ex + s * 0.4, ey - 2.8, ex + s * -2.6, ey - 0.4, ex - s * 1.4, ey + 2.0], pal.eye, ink);
+        fb.ell(ex, ey, 0.56, 1.5, pal.pupil);
+        fb.disk(ex - 0.7, ey - 0.6, 0.65, P.white);
+      }
+      fb.thick(ex - s * 3.0, ey - 3.8, ex + s * 2.4, ey - 2.4, 2.0, 1.7, ink);
     }
-    if (p.jaw > 0.15) { fb.ellO(hx, hy + 5.0 + p.jaw * 0.6, 3.0, 1.6 + p.jaw * 1.8, '#3a1020', ink); fb.ell(hx, hy + 5.6 + p.jaw, 1.9, 0.9 + p.jaw, pal.tongue); fb.polyO([hx - 2.4, hy + 3.8, hx - 1.0, hy + 3.8, hx - 1.7, hy + 5.8], pal.tooth, ink); fb.polyO([hx + 2.4, hy + 3.8, hx + 1.0, hy + 3.8, hx + 1.7, hy + 5.8], pal.tooth, ink); }
-    else fb.thick(hx - 2.2, hy + 4.6, hx + 2.2, hy + 4.6, 1.2, 1.2, ink);
-    fb.polyO([hx - 2.6, hy - 5.2, hx - 1.6, hy - 8.2, hx + 2.2, hy - 8.4, hx + 3.4, hy - 5.4], ink, ink);
-    fb.diskO(hx + 0.4, hy - 8.6, 1.7, pal.gold, ink); fb.disk(hx - 0.1, hy - 9.1, 0.6, pal.goldHi);
-    // near wings (front)
-    tenWing(fb, bx - 9, -30 + cy, p.wingS, p.wingF, pal, ink, false);
-    tenWing(fb, bx + 9, -30 + cy, p.wingS, -p.wingF, pal, ink, false);
+    if ((p.jaw || 0) > 0.15) {
+      const jw = p.jaw;
+      fb.ellO(hx, hy + 5.6 + jw * 1.2, 3.4, 1.8 + jw * 2.0, '#3a0c1a', ink);
+      fb.ell(hx, hy + 6.2 + jw * 1.6, 2.2, 1.1 + jw * 1.2, pal.tongue);
+      fb.polyO([hx - 2.8, hy + 4.2, hx - 1.4, hy + 4.2, hx - 2.1, hy + 6.6], pal.tooth, ink);
+      fb.polyO([hx + 2.8, hy + 4.2, hx + 1.4, hy + 4.2, hx + 2.1, hy + 6.6], pal.tooth, ink);
+    } else {
+      fb.thick(hx - 2.8, hy + 5.0, hx + 2.8, hy + 5.0, 1.3, 1.3, ink);
+      fb.polyO([hx - 1.2, hy + 4.8, hx + 1.2, hy + 4.8, hx, hy + 6.8], pal.tooth, ink);
+    }
+    fb.polyO([hx - 2.8, hy - 5.4, hx - 1.8, hy - 8.8, hx + 2.2, hy - 9.0, hx + 3.6, hy - 5.6], pal.f0, ink);
+    fb.diskO(hx + 0.4, hy - 9.6, 1.9, pal.gold, ink); fb.disk(hx - 0.2, hy - 10.2, 0.7, pal.goldHi);
+    // near wings
+    tenWing(fb, bx - 10, -32 + cy, p.wingS, p.wingF, pal, ink, false);
+    tenWing(fb, bx + 10, -32 + cy, p.wingS, -p.wingF, pal, ink, false);
     // fan arm (right)
-    const fax = bx + 8 + p.fanArmX * 0.7, fay = -28 + cy + p.fanArmY;
-    fb.limbO(bx + 8, -27 + cy, fax, fay, 5.0, 4.0, pal.f1, ink);
-    const fa = p.fanA * Math.PI / 180, fx = fax + Math.cos(fa) * 9.5 * 0.6, fy = fay - 9.5;
-    const fsf = p.fanS || 1;
-    fb.limbO(fax, fay, fx, fy, 2.0, 2.0, pal.handle, ink);
-    fb.diskO(fx, fy, 7.6 * fsf, pal.fan, ink); fb.disk(fx + 0.6 * fsf, fy + 0.8 * fsf, 6.2 * fsf, pal.fan0); fb.disk(fx - 0.4 * fsf, fy - 0.4 * fsf, 6.0 * fsf, pal.fan);
-    fb.diskO(fx, fy, 3.2 * fsf, pal.fanR, ink); fb.disk(fx - 0.6 * fsf, fy - 0.6 * fsf, 1.8 * fsf, pal.fanRHi);
-    fb.diskO(fax, fay, 2.9, pal.leg1, ink);
-    // off arm (left) fist
-    const oax = bx - 8 + p.offArmX * 0.7, oay = -27 + cy + p.offArmY;
-    fb.limbO(bx - 8, -26 + cy, oax, oay, 5.2, 4.2, pal.f1, ink);
-    fb.diskO(oax, oay, 2.8, pal.leg1, ink);
-    if (p.gust > 0.05) { for (let i = 0; i < 3; i++) { const rr = 8 + i * 5, a0 = fi * 0.5 + i * 2.1; fb.arc(bx, -26 + cy, rr, a0, a0 + 1.5, 1.6, i === 1 ? P.white : pal.gust, 180 * p.gust); } }
+    const fax = bx + 9 + p.fanArmX * 0.7, fay = -31 + cy + p.fanArmY;
+    fb.limbO(bx + 8, -30 + cy, fax, fay, 5.4, 4.2, pal.f1, ink);
+    fb.thick(bx + 8.2, -31 + cy, fax - 0.2, fay - 1.2, 1.1, 0.9, pal.f2, 225);
+    const fs = p.fanS || 1, fx = fax + 5 + (p.fanArmX || 0) * 0.3, fy = fay - 10;
+    fb.limbO(fax, fay, fx, fy + 3, 2.2, 2.0, pal.handle, ink);
+    tenFan(fb, fx, fy, fs, -Math.PI / 2 + (p.fanA - 90) * 0.006, pal, ink, 1);
+    fb.diskO(fax, fay, 3.0, pal.leg1, ink); fb.disk(fax - 0.8, fay - 0.8, 1.1, pal.legHi, 235);
+    // off arm (left) fist with claws
+    const oax = bx - 9 + p.offArmX * 0.7, oay = -30 + cy + p.offArmY;
+    fb.limbO(bx - 8, -29 + cy, oax, oay, 5.4, 4.2, pal.f1, ink);
+    fb.diskO(oax, oay, 2.9, pal.leg1, ink); fb.disk(oax - 0.7, oay - 0.7, 1.0, pal.legHi, 230);
+    if (p.gust > 0.05) { for (let i = 0; i < 3; i++) { const rr = 8 + i * 5, a0 = fi * 0.5 + i * 2.1; fb.arc(bx, -29 + cy, rr, a0, a0 + 1.5, 1.7, i === 1 ? P.white : pal.gust, 185 * Math.min(1, p.gust)); } }
   } else {
-    // ---- back view ----
-    tenWing(fb, bx - 8, -31 + cy, p.wingS, p.wingF, pal, ink, false);
-    tenWing(fb, bx + 8, -31 + cy, p.wingS, -p.wingF, pal, ink, false);
+    // ================= BACK =================
+    tenWing(fb, bx - 9, -34 + cy, p.wingS, p.wingF, pal, ink, false);
+    tenWing(fb, bx + 9, -34 + cy, p.wingS, -p.wingF, pal, ink, false);
+    for (const s of [-1, 1]) drawLeg(bx + s * 4.2, s * 0.4, true, bx + s * 4.4, -21 + cy);
+    fb.ellO(bx, -28 + cy, 11, 13.4, pal.f0, ink);
+    fb.poly([bx - 8.4, -35 + cy, bx, -41 + cy, bx + 8.4, -35 + cy, bx + 6.2, -26 + cy, bx, -30.4 + cy, bx - 6.2, -26 + cy], pal.f1);
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) fb.arc(bx - 7.4 + i * 4.8 + (r % 2) * 1.8, -28 + r * 4.6 + cy, 2.6, 0.3, 2.3, 1.1, r === 1 ? pal.f1 : pal.f0, 215);
+    for (let i = 0; i < 6; i++) { const hx = bx - 8.6 + i * 3.4; fb.polyO([hx - 2.2, -17 + cy, hx + 2.2, -17 + cy, hx + 0.6, -11.2 + cy + (i % 2) * 1.6, hx - 1.2, -13.4 + cy], pal.f0, ink); }
+    fb.limbO(bx - 9.4, -28 + cy, bx + 9.4, -28 + cy, 3.0, 3.0, pal.sash0, ink);
+    fb.thick(bx - 6.8, -27.8 + cy, bx + 6.8, -27.8 + cy, 1.0, 1.0, pal.sash, 225);
     for (const s of [-1, 1]) {
-      const lx = bx + s * 4, fx = lx + s * 1.4, fy = -1.4 + by - Math.max(0, -s * p.legA) * 2.2;
-      fb.limbO(lx, -15 + cy, lx + s * 1.2, -8 + cy, 5.0, 4.0, pal.f0, ink);
-      fb.limbO(lx + s * 1.2, -8 + cy, fx, fy - 1.4, 2.4, 2.0, pal.leg0, ink);
-      for (let t = -1; t <= 1; t++) fb.thick(fx, fy - 1.2, fx + t * 2.2, fy + 0.6, 1.8, 1.0, pal.claw);
+      fb.polyO([bx + s * 2.2, -37 + cy, bx + s * 8.4, -40 + cy, bx + s * 12.4, -35.4 + cy, bx + s * 8.6, -31.6 + cy, bx + s * 3.2, -32.6 + cy], elite ? pal.gold : pal.f2, ink);
+      fb.poly([bx + s * 3.2, -36.2 + cy, bx + s * 8.0, -38.4 + cy, bx + s * 10.8, -35.2 + cy, bx + s * 8.2, -32.8 + cy, bx + s * 3.8, -33.6 + cy], elite ? pal.goldHi : pal.f3, 235);
     }
-    fb.ellO(bx, -25 + cy, 10, 12, pal.f0, ink);
-    fb.poly([bx - 8, -32 + cy, bx, -37 + cy, bx + 8, -32 + cy, bx + 6, -24 + cy, bx, -28 + cy, bx - 6, -24 + cy], pal.f1);
-    for (let i = 0; i < 5; i++) { const hx = bx - 8 + i * 4; fb.polyO([hx - 2, -14 + cy, hx + 2, -14 + cy, hx + 0.5, -9.4 + cy + (i % 2), hx - 1, -11 + cy], pal.f0, ink); }
-    fb.limbO(bx - 8, -25 + cy, bx + 8, -25 + cy, 2.6, 2.6, pal.sash0, ink);
-    // head from behind: white mane + cap
-    const hx = bx + p.headX, hy = -40 + cy + p.headY;
-    fb.polyO([hx - 6, hy - 5, hx - 11, hy - 8, hx - 7.6, hy - 3, hx - 11.4, hy, hx - 6.4, hy + 1.4, hx - 8.6, hy + 5, hx - 3.4, hy + 4.2, hx - 2.4, hy + 7.4, hx, hy + 4.4, hx + 2.4, hy + 7.4, hx + 3.4, hy + 4.2, hx + 8.6, hy + 5, hx + 6.4, hy + 1.4, hx + 11.4, hy, hx + 7.6, hy - 3, hx + 11, hy - 8, hx + 6, hy - 5], pal.h1, ink);
-    fb.poly([hx - 5, hy - 2, hx, hy - 5.4, hx + 5, hy - 2, hx + 3.6, hy + 2.6, hx, hy + 0.4, hx - 3.6, hy + 2.6], pal.h2);
-    fb.ellO(hx, hy - 1, 5.2, 3.8, pal.h0, ink);
-    fb.polyO([hx - 2.6, hy - 4.6, hx - 1.6, hy - 8.0, hx + 2.2, hy - 8.2, hx + 3.2, hy - 4.8], ink, ink);
-    fb.diskO(hx + 0.3, hy - 8.3, 1.7, pal.gold, ink);
-    tenWing(fb, bx - 9, -30 + cy, p.wingS * 0.95, p.wingF, pal, ink, true);
-    tenWing(fb, bx + 9, -30 + cy, p.wingS * 0.95, -p.wingF, pal, ink, true);
-    // fan peeks on right
-    const fx = bx + 20, fy = -34 + cy + p.fanArmY * 0.5;
-    const fsb = p.fanS || 1;
-    fb.diskO(fx, fy, 6.6 * fsb, pal.fan, ink); fb.diskO(fx, fy, 2.8 * fsb, pal.fanR, ink);
+    // head from behind: white mane + tokin
+    const hx = bx + (p.headX || 0), hy = -44 + cy + (p.headY || 0);
+    fb.polyO([hx - 6, hy - 5, hx - 11.4, hy - 9, hx - 7.6, hy - 3.2, hx - 12, hy - 0.6, hx - 6.6, hy + 1.4, hx - 9, hy + 5.6, hx - 3.4, hy + 4.6, hx - 2.4, hy + 8.2, hx, hy + 4.8, hx + 2.4, hy + 8.2, hx + 3.4, hy + 4.6, hx + 9, hy + 5.6, hx + 6.6, hy + 1.4, hx + 12, hy - 0.6, hx + 7.6, hy - 3.2, hx + 11.4, hy - 9, hx + 6, hy - 5], pal.h1, ink);
+    fb.poly([hx - 5.2, hy - 2.2, hx, hy - 5.8, hx + 5.2, hy - 2.2, hx + 3.8, hy + 2.8, hx, hy + 0.4, hx - 3.8, hy + 2.8], pal.h2);
+    fb.ellO(hx, hy - 1.2, 5.4, 4.0, pal.h0, ink);
+    fb.ell(hx, hy - 2.0, 3.2, 1.8, pal.h1, 230);
+    fb.polyO([hx - 2.8, hy - 4.8, hx - 1.8, hy - 8.4, hx + 2.2, hy - 8.6, hx + 3.4, hy - 5.0], pal.f0, ink);
+    fb.diskO(hx + 0.3, hy - 9.0, 1.9, pal.gold, ink); fb.disk(hx - 0.3, hy - 9.6, 0.7, pal.goldHi);
+    // fan peeks on the right
+    const fx = bx + 22, fy = -37 + cy + p.fanArmY * 0.5, fsb = p.fanS || 1;
+    tenFan(fb, fx, fy, fsb * 0.9, -0.5, pal, ink, 0.9);
   }
-  if (p.stars > 0.5) ykStars(fb, bx + p.headX, -52 + cy + p.headY, 3, p.clock, pal.gold, P.white);
+  if (p.stars > 0.5) ykStars(fb, bx + (p.headX || 0), -58 + cy + (p.headY || 0), 3, p.clock, pal.gold, P.white);
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 47);
-    for (let i = 0; i < 10; i++) {
-      const a = i * 0.66 + 0.2, rad = 9 + p.dissolve * 18 + (i % 3) * 3;
-      const px = bx + Math.cos(a) * rad, py = -26 + cy + Math.sin(a) * rad * 0.8 - p.dissolve * 8;
-      fb.poly([px - 3.2, py, px + 3.2, py - 1.3, px + 1.6, py + 0.6, px + 2.6, py + 2.2, px, py + 1.0, px - 2.6, py + 2.0, px - 1.8, py + 0.6], i % 2 ? pal.h2 : pal.f2, 240);
-      if (i % 3 === 0) fb.disk(px - 2, py - 2, 1.3, pal.gold, 235);
+    for (let i = 0; i < 12; i++) {
+      const a = i * 0.66 + 0.2, rad = 10 + p.dissolve * 19 + (i % 3) * 3;
+      const px = bx + Math.cos(a) * rad, py = -29 + cy + Math.sin(a) * rad * 0.8 - p.dissolve * 8;
+      if (i % 3 === 0) fb.poly([px - 3.4, py, px + 3.4, py - 1.4, px + 1.8, py + 0.6, px + 2.8, py + 2.4, px, py + 1.0, px - 2.8, py + 2.2, px - 1.8, py + 0.6], pal.f1, 240);
+      else if (i % 3 === 1) fb.disk(px, py, 1.4, pal.gold, 235);
+      else fb.poly([px, py - 2.8, px + 2.4, py, px, py + 2.6, px - 2.4, py], pal.h2, 230);
     }
   }
+  fb.polish({ cool: '#a8c4ff', warm: '#ffb06a', ink: '#100e22', coolK: 0.52, warmK: 0.3 });
 }
 
 ACTORS.tengu = {
-  cw: 132, ch: 108, ox: 66, oy: 82,
+  cw: 192, ch: 164, ox: 96, oy: 120,
   base: TEN_BASE,
   clips: compileActor({ base: TEN_BASE, clips: TEN_CLIPS }),
   draw(fb, p, pose, view, face) { drawTengu(fb, p, view, pose); },
@@ -4157,7 +5076,7 @@ const ONI_PAL = {
   mane0: '#8a94b0', mane1: '#ccd6ea', mane2: '#ffffff',
   cloth0: '#0e1630', cloth1: '#18244e', cloth2: '#2c4484', gold: '#f6c453', goldHi: '#ffe9a8', gold0: '#8a5a1e',
   pelt0: '#a86a22', pelt1: '#e8b04a', pelt2: '#ffe08a', stripe: '#2a1a10',
-  iron0: '#12173a', iron1: '#262f56', iron2: '#3e4e84', iron3: '#7a96cc', ironHi: '#cfe4ff',
+  iron0: '#0e1230', iron1: '#232c54', iron2: '#3a4a82', iron3: '#6e8cc8', ironHi: '#cfe4ff',
   eye: '#ffd23a', eyeHi: '#fff6c0', pupil: '#160c10', tooth: '#fff6e0', tongue: '#e8484c', mouth: '#3a0e1e',
   bracer0: '#1a2040', bracer1: '#3a4a7a', bracer2: '#6a80b8', ink: '#1a1430', dust: '#9fb0c8',
 };
@@ -4338,8 +5257,8 @@ function drawOni(fb, p, view, pose) {
     // head
     const hx = bx + 13 + lean + p.headX, hy = -66 + cy + p.headY;
     oniHead(fb, p, hx, hy, pal, ink, elite, 0, fi);
-    // off arm in front (two-handing the club)
-    if (!offBack) oniArm(fb, shBX, shBY, bhx, bhy, pal, ink, false, 1.0);
+    // off arm in front (two-handing the club) with smaller iron pauldron
+    if (!offBack) { oniArm(fb, shBX, shBY, bhx, bhy, pal, ink, false, 1.0); oniPauldron(fb, shBX - 3, shBY - 2, pal, ink, elite); }
     // weapon arm + pauldron
     oniArm(fb, sx, sy, ahx, ahy, pal, ink, false, 1.12);
     oniPauldron(fb, sx - 1, sy - 2, pal, ink, elite);
@@ -4461,6 +5380,7 @@ function drawOni(fb, p, view, pose) {
     fb.glint(clubTipX, clubTipY - 4, 3 + g * 3, pal.goldHi, pal.s3);
   }
   if (p.stars > 0.5) ykStars(fb, bx + lean + p.headX, -86 + cy + p.headY, 4, p.clock, pal.gold, P.white);
+  fb.polish({ cool: '#b8d4ff', warm: '#ffc06a', ink: '#1a0e22', coolK: 0.48, warmK: 0.32 });
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 53);
     for (let i = 0; i < 12; i++) {
@@ -4475,17 +5395,31 @@ function drawOni(fb, p, view, pose) {
 
 function oniLeg(fb, hx, hy, fx, by, front, pal, ink, lift) {
   const gy = -3.4 + by + lift;
-  fb.limbO(hx, hy, (hx + fx) / 2 + (front ? 2 : 0.4), (hy + gy) / 2, 12.5, 10.5, front ? pal.s2 : pal.s1, ink);
-  fb.limbO((hx + fx) / 2 + (front ? 2 : 0.4), (hy + gy) / 2, fx, gy, 10.5, 9.5, front ? pal.s2 : pal.s1, ink);
-  fb.thick(hx - 2.4, hy + 2, fx - 3.4, gy - 3.6, 2.2, 2.4, front ? pal.s3 : pal.s2, 200);
-  // big foot
-  fb.ellO(fx + 2, gy + 1.6, 7.4, 3.4, front ? pal.s2 : pal.s1, ink);
-  fb.ell(fx, gy + 0.6, 4.6, 1.6, front ? pal.s3 : pal.s2, 220);
-  // toe claws
-  fb.polyO([fx + 6.6, gy + 2.6, fx + 10.4, gy + 3.6, fx + 7.2, gy + 0.4], pal.tooth, ink);
-  fb.polyO([fx + 2.4, gy + 3.6, fx + 5.8, gy + 4.6, fx + 3.4, gy + 1.8], pal.tooth, ink);
-  // knee wrap
-  fb.thick(fx - 4.6, gy - 7.4, fx + 3.2, gy - 7.0, 2.4, 2.4, pal.gold, 235);
+  const kx = (hx + fx) / 2 + (front ? 2 : 0.4), ky = (hy + gy) / 2;
+  // thick crimson thigh
+  fb.limbO(hx, hy, kx, ky, 12.5, 10.2, front ? pal.s2 : pal.s1, ink);
+  fb.thick(hx - 2.4, hy + 2, kx - 2.8, ky - 2.2, 2.2, 2.0, front ? pal.s3 : pal.s2, 215);
+  // iron greave over the shin
+  fb.limbO(kx, ky, fx, gy - 0.4, 9.8, 8.6, front ? pal.iron1 : pal.iron0, ink);
+  fb.thick(kx + 0.6, ky + 1.2, fx - 0.2, gy - 3.2, 2.6, 2.2, front ? pal.iron2 : pal.iron1, 235);
+  fb.thick(kx + 1.8, ky + 0.8, fx + 0.8, gy - 3.6, 1.1, 0.9, front ? pal.iron3 : pal.iron2, 230);
+  // gold shin bands
+  fb.thick(kx - 4.2, ky + 2.4, kx + 4.8, ky + 2.0, 2.0, 2.0, pal.gold, 235);
+  fb.thick(fx - 4.2, gy - 5.6, fx + 4.4, gy - 5.8, 2.0, 2.0, pal.gold, 235);
+  fb.thick(kx - 3.6, ky + 1.6, kx + 2.6, ky + 1.3, 0.8, 0.8, pal.goldHi, 225);
+  // knee guard with spike
+  fb.diskO(kx, ky - 0.4, 3.6, front ? pal.iron2 : pal.iron1, ink);
+  fb.disk(kx - 1.0, ky - 1.3, 1.2, front ? pal.iron3 : pal.iron2, 235);
+  fb.polyO([kx + 1.6, ky - 2.2, kx + 7.8, ky - 4.6, kx + 3.2, ky + 0.2], pal.horn1, ink);
+  fb.line(kx + 2.4, ky - 2.0, kx + 6.2, ky - 3.6, pal.horn2, 225);
+  // big clawed foot
+  fb.ellO(fx + 2, gy + 1.6, 7.6, 3.5, front ? pal.s2 : pal.s1, ink);
+  fb.ell(fx, gy + 0.6, 4.8, 1.6, front ? pal.s3 : pal.s2, 225);
+  fb.thick(fx - 5.2, gy + 2.8, fx + 7.4, gy + 2.8, 1.4, 1.4, pal.iron0, 230);
+  // toe claws (ivory, shaded)
+  fb.polyO([fx + 6.8, gy + 2.4, fx + 11.2, gy + 3.8, fx + 7.4, gy + 0.2], pal.tooth, ink);
+  fb.polyO([fx + 2.4, gy + 3.6, fx + 6.2, gy + 4.8, fx + 3.4, gy + 1.6], pal.tooth, ink);
+  fb.line(fx + 8.0, gy + 1.6, fx + 9.6, gy + 2.6, pal.tooth0 || pal.horn0, 220);
 }
 
 function oniArm(fb, sx, sy, hx, hy, pal, ink, back, scale) {
@@ -4507,13 +5441,29 @@ function oniArm(fb, sx, sy, hx, hy, pal, ink, back, scale) {
 }
 
 function oniPauldron(fb, x, y, pal, ink, elite) {
-  // big spiked shoulder guard
-  const pts = [x - 8, y + 2, x - 6, y - 6, x + 1, y - 10, x + 9, y - 8, x + 12, y - 1, x + 9, y + 5, x - 1, y + 5];
-  fb.polyO(pts, elite ? pal.gold : pal.bracer1, ink);
-  fb.poly([x - 5, y - 5, x + 1, y - 8.6, x + 8, y - 7, x + 9.6, y - 2.4, x + 3, y - 4.4, x - 2.6, y - 1.6], elite ? pal.goldHi : pal.bracer2);
-  fb.poly([x + 1, y - 10, x + 5.4, y - 15.4, x + 6.4, y - 8.2], pal.horn1, ink);
-  fb.poly([x - 6, y - 6, x - 8, y - 11.4, x - 2, y - 8.6], pal.horn1, ink);
-  fb.diskO(x + 2.4, y - 1.2, 2.0, pal.gold, ink); fb.disk(x + 1.8, y - 1.8, 0.8, pal.goldHi);
+  // layered spiked iron shoulder guard: lower lame, upper dome, gold rim, horn spikes
+  // lower lame
+  fb.polyO([x - 8.4, y + 3.2, x + 10.4, y + 4.0, x + 10.0, y + 8.2, x + 2.0, y + 8.8, x - 7.4, y + 7.4], elite ? pal.gold : pal.iron1, ink);
+  fb.poly([x - 6.4, y + 4.2, x + 8.8, y + 4.8, x + 8.4, y + 6.2, x - 5.6, y + 5.8], elite ? pal.goldHi : pal.iron2);
+  // upper dome
+  const pts = [x - 9.2, y + 3.0, x - 7.4, y - 5.4, x - 1.2, y - 10.6, x + 7.4, y - 9.6, x + 12.2, y - 2.4, x + 10.8, y + 4.0, x + 1.0, y + 4.8];
+  fb.polyO(pts, elite ? pal.gold : pal.iron1, ink);
+  // lit bevel
+  fb.poly([x - 6.4, y - 4.6, x - 1.2, y - 9.2, x + 6.8, y - 8.4, x + 10.0, y - 3.2, x + 4.4, y - 5.2, x - 2.2, y - 4.2, x - 4.6, y - 1.2], elite ? pal.goldHi : pal.iron2);
+  fb.thick(x - 4.6, y - 5.2, x + 5.6, y - 7.2, 1.4, 1.3, elite ? P.white : pal.iron3, 235);
+  fb.thick(x + 6.0, y - 6.8, x + 9.4, y - 2.6, 1.1, 1.0, elite ? pal.goldHi : pal.iron3, 210);
+  // dark underside lip + gold rim
+  fb.thick(x - 8.2, y + 3.4, x + 10.2, y + 4.2, 1.7, 1.7, elite ? pal.goldHi : pal.gold);
+  fb.thick(x - 7.0, y + 2.2, x + 8.6, y + 2.8, 0.9, 0.9, elite ? pal.gold : pal.goldHi, 215);
+  // rivets
+  for (const rx of [-5.4, 0.2, 5.6]) { fb.diskO(x + rx, y + 1.4, 1.25, pal.gold, ink); fb.disk(x + rx - 0.4, y + 1.0, 0.5, pal.goldHi); }
+  // horn spikes (ivory, dark bases)
+  fb.polyO([x - 1.2, y - 10.6, x + 3.6, y - 17.4, x + 5.4, y - 8.6], pal.horn1, ink);
+  fb.poly([x + 0.2, y - 11.4, x + 3.4, y - 15.8, x + 3.8, y - 10.4], pal.horn2);
+  fb.polyO([x - 7.4, y - 5.4, x - 10.6, y - 12.4, x - 3.6, y - 8.8], pal.horn1, ink);
+  fb.poly([x - 7.4, y - 6.6, x - 9.4, y - 10.8, x - 5.2, y - 8.6], pal.horn2);
+  // centre medallion
+  fb.diskO(x + 3.2, y - 1.6, 2.2, pal.gold, ink); fb.disk(x + 2.5, y - 2.3, 0.9, pal.goldHi);
 }
 
 function oniClub(fb, hx, hy, a, pal, ink, elite) {
@@ -4586,6 +5536,14 @@ function oniHead(fb, p, hx, hy, pal, ink, elite, mode, fi) {
   fb.polyO([hx - 3, hy - 6, hx - 11, hy - 10, hx - 8, hy - 4, hx - 13, hy - 1, hx - 8, hy + 1.6, hx - 11.6, hy + 6.4, hx - 5.6, hy + 5, hx - 5.6, hy + 9.4, hx - 0.6, hy + 6.6], pal.mane1, ink);
   fb.poly([hx - 5, hy - 6, hx - 9.4, hy - 8.4, hx - 7.2, hy - 3.6, hx - 9, hy - 0.6, hx - 5, hy - 1.2], pal.mane2);
   fb.poly([hx - 6.6, hy + 2.2, hx - 9.8, hy + 4.2, hx - 5.8, hy + 4.6], pal.mane0);
+  // topknot (dark hair bound with gold ring, sweeping back)
+  {
+    const kx = hx - 6.4, ky = hy - 7.6, sw = Math.sin(fi * 0.3) * 0.8;
+    fb.polyO([kx + 1.4, ky + 1.2, kx - 2.6, ky - 2.2, kx - 8.2 + sw, ky - 3.0, kx - 10.6 + sw, ky - 6.8, kx - 7.2 + sw, ky - 5.0, kx - 8.0 + sw, ky - 1.2, kx - 3.0, ky + 2.2], pal.iron0, ink);
+    fb.poly([kx - 2.6, ky - 1.0, kx - 7.2 + sw, ky - 2.0, kx - 9.2 + sw, ky - 4.8, kx - 6.4 + sw, ky - 3.2, kx - 4.0, ky - 1.8], pal.iron2, 225);
+    fb.thick(kx - 0.2, ky - 1.4, kx + 2.2, ky + 1.6, 2.6, 2.6, pal.gold);
+    fb.line(kx + 0.2, ky - 1.0, kx + 1.6, ky + 0.6, pal.goldHi, 230);
+  }
   // horns
   oniHorns(fb, hx, hy, pal, ink, elite, 0);
   // ear
@@ -4639,6 +5597,11 @@ function oniHeadFront(fb, p, hx, hy, pal, ink, elite, fi) {
   fb.polyO([hx - 8, hy - 4, hx - 14, hy - 8, hx - 9.6, hy - 1, hx - 14.6, hy + 3, hx - 8, hy + 3.4, hx - 8, hy + 9, hx - 3.4, hy + 5.4, hx, hy + 9.6, hx + 3.4, hy + 5.4, hx + 8, hy + 9, hx + 8, hy + 3.4, hx + 14.6, hy + 3, hx + 9.6, hy - 1, hx + 14, hy - 8, hx + 8, hy - 4], pal.mane1, ink);
   fb.poly([hx - 6, hy - 3, hx - 11, hy - 6, hx - 8, hy - 0.6, hx - 10, hy + 2, hx - 6, hy + 1.4], pal.mane2);
   fb.poly([hx + 6, hy - 3, hx + 11, hy - 6, hx + 8, hy - 0.6, hx + 10, hy + 2, hx + 6, hy + 1.4], pal.mane2);
+  // topknot (front)
+  fb.polyO([hx - 3.4, hy - 8.6, hx - 3.8, hy - 12.6, hx - 1.2, hy - 14.4, hx + 1.8, hy - 13.4, hx + 3.0, hy - 10.0, hx + 1.2, hy - 8.2], pal.iron0, ink);
+  fb.poly([hx - 2.4, hy - 10.4, hx - 2.4, hy - 12.6, hx - 0.8, hy - 13.6, hx + 0.8, hy - 12.8, hx + 0.6, hy - 10.8], pal.iron2, 235);
+  fb.thick(hx - 3.6, hy - 9.2, hx + 3.0, hy - 9.4, 2.4, 2.4, pal.gold);
+  fb.line(hx - 2.4, hy - 10.0, hx + 1.6, hy - 10.2, pal.goldHi, 230);
   // horns (mirrored)
   oniHorns(fb, hx, hy, pal, ink, elite, 1);
   fb.save && 0;
@@ -4695,7 +5658,7 @@ function oniHeadFront(fb, p, hx, hy, pal, ink, elite, fi) {
 }
 
 ACTORS.oni = {
-  cw: 190, ch: 160, ox: 95, oy: 128,
+  cw: 224, ch: 176, ox: 112, oy: 140, baseScale: 1.08,
   base: ONI_BASE,
   clips: compileActor({ base: ONI_BASE, clips: ONI_CLIPS }),
   draw(fb, p, pose, view, face) { drawOni(fb, p, view, pose); },
@@ -5194,6 +6157,7 @@ function drawWidow(fb, p, view, pose) {
     }
   }
   if (p.stars > 0.5) ykStars(fb, hx, hy - 27, 4, p.clock, pal.gold, P.white);
+  fb.polish({ cool: '#c8d4ff', warm: '#ffd27a', ink: '#1a0f1e', coolK: 0.46, warmK: 0.32 });
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 61);
     for (let i = 0; i < 16; i++) {
@@ -5330,12 +6294,12 @@ ACTORS.bell_widow = {
 // BOSS 2 — INK CRANE (great origami/ink crane, ~150px wingspan, floats)
 // ===========================================================================
 const CRA_PAL = {
-  p0: '#8fa8c4', p1: '#dfe8f2', p2: '#fbf9f2', p3: '#ffffff',
-  s0: '#2e4a66', s1: '#49708f', s2: '#6992b0', s3: '#b4d3e6',
-  j0: '#17604e', j1: '#2f9a78', j2: '#4bbd8c', j3: '#7fe0b8', j4: '#d6ffe9',
-  ink0: '#0c1022', ink1: '#1c2440', ink2: '#33436c', ink3: '#6c8cc4',
-  crown: '#d63a3f', crownHi: '#ff7a6a', beak0: '#9a6420', beak1: '#e0a23a', beak2: '#ffe08a', leg0: '#1a2038', leg1: '#49708f',
-  eye: '#ffd45a', eyeCore: '#fff8e0', pupil: '#14101c',
+  p0: '#a8c2de', p1: '#eef5fc', p2: '#ffffff', p3: '#ffffff',
+  s0: '#2e4e6e', s1: '#4e7a9e', s2: '#78a4c6', s3: '#c2e0f2',
+  j0: '#12664e', j1: '#26a07c', j2: '#46cf98', j3: '#8af0c4', j4: '#e6fff4',
+  ink0: '#0a1022', ink1: '#1a2648', ink2: '#32487a', ink3: '#7a9cd8',
+  crown: '#e03a3f', crownHi: '#ff8a70', beak0: '#9a6420', beak1: '#f0b03a', beak2: '#ffe9a0', leg0: '#8a5a1e', leg1: '#eeb64e',
+  eye: '#ff6a3a', eyeCore: '#fff4d8', pupil: '#2a0c12',
   slashCore: '#ffffff', slashMid: '#7fe0b8', slashOut: '#4bbd8c',
   mote: '#7fe0b8', moteCore: '#ffffff', ink: '#141024', gold: '#f6c453', goldHi: '#ffe9a8',
 };
@@ -5762,6 +6726,8 @@ function drawCrane(fb, p, view, pose) {
     }
   }
   if (p.stars > 0.5) ykStars(fb, cx, cy - 30, 4, p.clock, pal.gold, P.white);
+  // v2 look: bright jade/white rim + deep ink keyline so the crane pops on the teal arena
+  fb.polish({ cool: enr ? '#ffe2c0' : '#d2f4ff', warm: enr ? '#ffd27a' : '#ffe0a0', ink: enr ? '#2a0e16' : '#0e1828', coolK: 0.58, warmK: 0.34 });
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 71);
     for (let i = 0; i < 16; i++) {

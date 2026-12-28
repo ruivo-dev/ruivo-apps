@@ -6,7 +6,7 @@
 import { W, H, createInput, createLoop, Audio } from './core.js';
 import { loadCore } from './bridge.js';
 import { createHost, SETTINGS_KEY } from './host.js';
-import { drawFrame } from './render.js';
+import { drawFrame, shopRowsOf } from './render.js';
 import { createVfx } from './vfx.js';
 import { loadArt } from './art/backdrops.js';
 
@@ -204,6 +204,7 @@ async function boot() {
   };
   // Render once per simulated tick so VFX/hitstop/texts age exactly like the
   // 60 Hz live loop (a batch of ticks is no longer one stale render).
+  window.__shopRowsOf = shopRowsOf;
   window.__step = (n = 1) => { loop.setManual(true); for (let i = 0; i < n; i++) loop.advance(1); return snapSummary(); };
   window.__snap = snapSummary;
   window.__KAGAMI_READY = true;

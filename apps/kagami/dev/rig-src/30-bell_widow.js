@@ -488,6 +488,7 @@ function drawWidow(fb, p, view, pose) {
     }
   }
   if (p.stars > 0.5) ykStars(fb, hx, hy - 27, 4, p.clock, pal.gold, P.white);
+  fb.polish({ cool: '#c8d4ff', warm: '#ffd27a', ink: '#1a0f1e', coolK: 0.46, warmK: 0.32 });
   if (p.dissolve > 0) {
     fb.erode(p.dissolve, 61);
     for (let i = 0; i < 16; i++) {

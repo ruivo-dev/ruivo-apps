@@ -16,13 +16,16 @@ priv fn update_gates(mut w: World, press: u32, dt: f32) {
     }
     w.gate_near = near
     if near >= 0 {
-        w.gate_dwell_t += dt
-        w.gate_dwell = clampf(w.gate_dwell_t / 0.8, 0.0, 1.0)
-        if w.gate_dwell_t >= 0.8 || (press & IN_INTERACT) != 0 {
+        if w.gate_armed != 0 {
+            w.gate_dwell_t += dt
+            w.gate_dwell = clampf(w.gate_dwell_t / 0.8, 0.0, 1.0)
+        }
+        if (w.gate_armed != 0 && w.gate_dwell_t >= 0.8) || (press & IN_INTERACT) != 0 {
             let idx = near.to_u32()
             let _ = gate_pick(mut w, idx)
         }
     } else {
+        w.gate_armed = 1
         w.gate_dwell_t = 0.0
         w.gate_dwell = 0.0
     }

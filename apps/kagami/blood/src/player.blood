@@ -248,7 +248,7 @@ priv fn resolve_attack_hits(mut w: World, def: AtkDef) {
     if def.dash_atk != 0 { flags |= DF_DASH }
     if w.player.atk_riposte != 0 { flags |= DF_CRIT }
     let poise = def.poise * weapon_poise_mul(w, kind)
-    let atk_dmg = if kind == AK_CLEAVE && w.player.cleave_repeat != 0 { def.dmg * 0.72 } else { def.dmg }
+    let atk_dmg = if kind == AK_CLEAVE && w.player.cleave_repeat != 0 { def.dmg * 0.80 } else { def.dmg }
     let kb = def.kb
     let px = w.player.x
     let py = w.player.y
@@ -629,7 +629,7 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
                 q.charge_held = 0
             }
         }
-        // Cleave repeat while holding heavy: cadence 0.36 s, ×0.72 damage,
+        // Cleave repeat while holding heavy: cadence 0.36 s, ×0.80 damage,
         // re-aimed at nearest target in the normal ±66° / 195 px cone.
         if kind == AK_CLEAVE && (held & IN_HEAVY) != 0 && q.atk_t >= 0.23 && q.cleave_repeat_t <= 0.0 {
             q.atk_kind = AK_CLEAVE

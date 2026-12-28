@@ -18,7 +18,7 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
 | `src/progress.blood` | Run setup/resume, stage start, gates, draft, shop, events, grant helpers, debug/action impl |
 | `src/world.blood` | `tick_world`, projectiles, zones, arena flow, gate dwell, 3584-float snapshot writer |
 | `src/export.blood` | `k_*` WASM ABI exports, `blood_alloc` available from the Blood runtime |
-| `src/kagami_tests.blood` | Native Blood unit + full-run tests (16 tests) |
+| `src/kagami_tests.blood` | Native Blood unit + full-run tests (18 tests) |
 
 ## ABI / host assumptions
 
@@ -48,7 +48,12 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
   BOON_PASSIVE], stage 2 [BOON_ACTIVE, SHOP, MOON], stage 3 [BOON_ACTIVE,
   BOON_PASSIVE], stage 4 [BOON_PASSIVE, EVENT, SPIRIT], stage 5 -> ending.
   3-gate stages place rings at x = 128/320/512, y = 256, r = 44; 2-gate boss
-  stages keep x = 176/464, y = 256, r = 44.
+  stages keep x = 176/464, y = 256, r = 44. Entering GATES resets the player
+  outside every ring (center x = 320, y = clamp_floor_y(gate_y + r + 12) = 312,
+  > r+8 clearance; fallback grid search if a layout changes) and zeroes
+  `gate_dwell` / `gate_dwell_t` / `gate_near`. Dwell additionally only
+  accumulates after the player has been outside all rings (`gate_armed`), so a
+  clear at the center ring cannot silently auto-pick on the first 0.8 s.
 - `k_resume_run`: `stage = 0..5`; non-boss stage starts arena wave timer at 0.55 s.
 - Snapshot `zoom` (header[18]) is a normalized additive camera-kick `0..1`
   (0 = rest, decays linearly), not an absolute scale factor (`shake` is 0..1 too).
@@ -90,10 +95,12 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
    **1 / 1 / 3** (timings/ranges/arcs/kb/lunge unchanged). Heavy 64 dmg / poise 3
    (dur .38, active .18–.28). Cleave 78 dmg / poise 3 (dur .40, active .13–.23).
    Held cleave repeats only at `atk_t >= 0.23` and a **0.36 s** repeat cadence;
-   repeats deal ×**0.72** damage (`cleave_repeat` per-attack flag; first cleave
+   repeats deal ×**0.80** damage (`cleave_repeat` per-attack flag; first cleave
    from a fresh press is full 78), and each repeat re-aims in the normal
    ±66° / 195 px cone (else keeps aim). Heavy->cleave hold upgrade still carries
-   `min(0.11, t + 0.02)`. Dash attack 68 dmg / poise 3 unchanged.
+   `min(0.11, t + 0.02)`. Dash attack **56** dmg / poise 3 / dur **0.28**
+   (active window .034–.13, range/arc/kb/lunge unchanged): a gap-closer/i-frame
+   tool, so dash damage < heavy 64 < cleave initial 78.
 7. **Shop.** Up to 3 offers in order: up to two rank-ups (kind 1, id = owned
    upgradeable skill lv 1–2, cost 10), **Mystery Boon** (kind **2**, id 0, cost
    **14**, sold flag; only offered if an unowned boon exists), then Petal Tonic
@@ -154,7 +161,14 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
     settles into GATES on the last wave.
 20. **Second Wind**: revive at 4 hp (capped by max), inv 1.5 s, staggers nearby enemies
     within 150 px for 0.9 s, emits REVIVE; `reviveUsed` is header[35].
-21. **Wasm size** is ~176 KB (180,453 bytes after the 9.0 rebalance), slightly above
+21. **Wasm size** is ~177 KB (181,302 bytes after the round-3 fixes), slightly above
     the ~40–150 KB target, with zero imports; this is mostly the Blood runtime/checked
     arithmetic and the full 7-enemy/3-boss/32-boon logic in one cdylib (no wasm-opt is
     installed on this machine to strip it further).
+22. **Telegraph tuning (round 3).** Ranged yokai (chochin/koi/tengu) locked
+    lanes are len **210**, half-width `pr + 5.0` (12–13 px). Bell Widow
+    `BELL_BARRAGE` lanes are len **220**, half-width **10**. Mirror Thief
+    `MIRROR_RING` spawns its 8 teal rays starting at radius **54 px** from the
+    boss (origins `(b.x + cos·54, b.y + sin·54)`, 45° spacing), len **240**,
+    half-width **9**; the 8 `PK_BOSS_ORB` projectiles still spawn at radius 20
+    from the boss with identical speed/damage/timing. Hit logic untouched.

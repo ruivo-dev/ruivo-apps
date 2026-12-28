@@ -687,6 +687,7 @@ pub struct World {
     gate_y: [f32; 3]
     gate_r: f32
     gate_picked_this: u32
+    gate_armed: u32
     // draft
     draft_ids: [u32; 3]
     draft_rank: [u32; 3]
@@ -815,7 +816,7 @@ pub fn World.new() -> World {
         wave_delay: 0.0, wave_started: 0, cleared: 0, clear_settled: 0, stage_done: 0,
         boss_dead_done: 0, post_clear_t: 0.0, death_scene_t: 0.0,
         gate_types: [0, 0, 0], gate_x: [0.0, 0.0, 0.0], gate_y: [0.0, 0.0, 0.0], gate_r: 44.0,
-        gate_picked_this: 0,
+        gate_picked_this: 0, gate_armed: 0,
         draft_ids: [0, 0, 0], draft_rank: [0, 0, 0], draft_count: 0,
         shop: [empty_shop(); 3], shop_n: 0, event_done: 0,
         tick_count: 0,

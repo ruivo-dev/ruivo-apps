@@ -6,7 +6,7 @@ import {
   INPUT, EV, RUN_SCENE, SECTIONS, N_FX, N_ENEMIES, N_PROJ, N_TEL, N_ZONES, E_STRIDE, P_STRIDE, T_STRIDE,
 } from './bridge.js';
 import {
-  REGIONS, BOSSES, SKILLS, WEAPONS, MIRROR_UPGRADES, DIALOGUE, EVENTS, GATES, TUTORIAL_TIPS, STYLE_RANKS,
+  REGIONS, BOSSES, SKILLS, WEAPONS, MIRROR_UPGRADES, DIALOGUE, EVENTS, GATES, TUTORIAL_TIPS, STYLE_RANKS, HUB_STATIONS,
 } from './content.js';
 
 const META_KEY = 'kagami_v9_meta';
@@ -85,7 +85,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
     dialogue: null, dojoPage: 0, pendingAfterDojo: null,
     draftCursor: 0, shopCursor: 0, eventCursor: 0,
     toast: null, confirm: null, endingInfo: null, deadInfo: null,
-    hub: { x: 320, y: 292, dirX: 0, dirY: 1, runT: 0, near: null, msg: null, msgWho: '' },
+    hub: { x: 320, y: 300, dirX: 0, dirY: 1, runT: 0, near: null, msg: null, msgWho: '' },
     settingsCursor: 0, mirrorCursor: 0,
     version: '9.0', versionName: 'BLOOD MOON',
     lastMusic: '',
@@ -185,13 +185,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
   // -------------------------------------------------------------------------
   // Hub
   // -------------------------------------------------------------------------
-  const STATIONS = [
-    { id: 'mirror', x: 126, y: 214, label: 'MIRROR' },
-    { id: 'arsenal', x: 238, y: 204, label: 'ARSENAL' },
-    { id: 'descent', x: 404, y: 194, label: 'DESCENT' },
-    { id: 'kiku', x: 518, y: 216, label: 'KIKU' },
-    { id: 'moonfall', x: 320, y: 262, label: 'MOONFALL' },
-  ];
+  const STATIONS = HUB_STATIONS;
   const KIKU_LINES = [
     ["THE MOON'S BEEN STOLEN, KEEPER. RUDE, HONESTLY.", 'HUB IS QUIET WITHOUT IT.'],
     ['THE MIRROR REMEMBERS EVERY RUN YOU SPEND.', 'SPEND MOON THERE TO GROW STRONGER.'],
@@ -203,7 +197,7 @@ export function createHost({ core, audio, input, settings, onSettingsChange }) {
   function goHub() {
     host.scene = 'hub';
     host.overlay = null; host.dialogue = null; host.snap = null;
-    host.hub.x = 320; host.hub.y = 292; host.hub.dirX = 0; host.hub.dirY = 1; host.hub.near = null; host.hub.msg = null;
+    host.hub.x = 320; host.hub.y = 300; host.hub.dirX = 0; host.hub.dirY = 1; host.hub.near = null; host.hub.msg = null;
     host.runSave = loadRun();
     audio.setTrack('title');
     host.lastMusic = 'title';
