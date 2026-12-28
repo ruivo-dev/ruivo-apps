@@ -6,7 +6,7 @@ export const H = 360;
 
 export const PAL = {
   night0: '#070a14', night1: '#0d1626', night2: '#15233b', night3: '#1f3352',
-  steel0: '#2c4a6b', steel1: '#49708f', steel2: '#7ba3bf', steel3: '#b4d3e6', steel4: '#e9f5fc',
+  steel0: '#2c4a6b', steel1: '#6992b0', steel2: '#7ba3bf', steel3: '#b4d3e6', steel4: '#e9f5fc',
   verm0: '#3f101c', verm1: '#7a1a2a', verm2: '#b82a31', verm3: '#e84a3c', verm4: '#ff8f66',
   amber0: '#4d2c12', amber1: '#8a4e1c', amber2: '#cf8527', amber3: '#f6c453', amber4: '#ffe9a8',
   petal0: '#6e2947', petal1: '#a63e63', petal2: '#dd7695', petal3: '#f5b0c3', petal4: '#ffe3ea',
@@ -56,7 +56,7 @@ const KEYMAP = {
   Space: 'dash', ShiftLeft: 'dash', ShiftRight: 'dash',
   Digit1: 'skill1', Digit2: 'skill2', Digit3: 'skill3', KeyQ: 'cast',
   Numpad1: 'skill1', Numpad2: 'skill2', Numpad3: 'skill3',
-  KeyM: 'map', Tab: 'map', Enter: 'confirm', NumpadEnter: 'confirm',
+  KeyM: 'map', Enter: 'confirm', NumpadEnter: 'confirm',
   Escape: 'pause',
 };
 

@@ -634,3 +634,33 @@ text); `dealHit` multiplies damage ×1.12 when a non-boss target has `z > 3`;
   broken damage x1.3, breakT 1.35; boss settleClear(1). render.js: tutorial
   y284/short copy, wave indicator, MOONRISE idle label, map info wrap, hub
   idle hint; styles rotate overlay all portrait. QA 111 checks.
+
+## 7.6 On Model layer
+- hina.js `heroFrameFromImage` foot-pivot normalization (bbox + bottom-20%
+  centroid → HERO_AX 104 / HERO_AY 138); generated attack strips use real
+  follow drawings; hero-lunge flipped right; U/D strips added
+  (atk1-3U/D, heavyU/D, dashatkU/D). main.js all-or-nothing 44-image pack
+  (12 s timeout), non-blocking boot with procedural fallback.
+- game.js: cleave hold carry (0.055 s, atk.t +0.02), PARRY_WIN[0]=0,
+  cone-limited auto-aim ±1.15 rad, windup knockback suppressed, slash arcs
+  `top=true`. Version v7.6 · ON MODEL.
+- animation/art judge 5.0/10; combat 6.3/10; UX 6.4/10.
+
+## 7.7 Attuned layer
+- render.js: `attackDirSuffix` fixed (`Math.abs(aimX ?? 0)`, vertical
+  threshold 0.6) so pure vertical/45° aims select U/D and cleave included;
+  `pickPlayerFrame` chain carry-over uses previous strip's post-contact frame
+  for first hold beat; light pre-holds lengthened; pause two-panel BUILD
+  inspector; footer v7.7 · ATTUNED. HINA_HOLDS sums preserved. `steel1`
+  #6992b0; `#view:focus-visible`; `#sr-status` aria-live.
+- hina.js: cleave contact uses sweep pose (bakes-free ring), authored
+  cleaveU/cleaveD 11-frame strips; heavyD/heavyU vertical recovery.
+- game.js: LIGHT 11/13/18, HEAVY 68, CLEAVE 78, DASH_ATK 68; startAttack
+  records `from` + previous aim for chain carry; kbMul windup/strike 0;
+  enemy lunge locked at windup start. Measured DPS light 147.4 / dash 153.0
+  / heavy 178.5 / cleave 185.8.
+- main.js: ART_VERSION 77; 18 s image timeout; one retry of missing images;
+  generated pack applied only on title/hub/ending (`__ART_PENDING` deferral,
+  never mid-fight).
+- QA 114/114, 0 errors; noart clean; docs redesign-7.7.md + KG-085.
+

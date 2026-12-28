@@ -28,13 +28,13 @@ function styleRankIdx(score) { let idx = 0; for (let i = 0; i < STYLE_RANKS.leng
 
 // Player attack frames in seconds.
 const LIGHT = [
-  { name: 'light1', dur: 0.16, active: [0.040, 0.095], range: 66, arc: 1.5, dmg: 13, poise: 1, kb: 140, lunge: 70, sfx: 'swing', heavy: false },
-  { name: 'light2', dur: 0.17, active: [0.045, 0.105], range: 68, arc: 1.55, dmg: 15, poise: 1, kb: 180, lunge: 75, sfx: 'swing2', heavy: false },
-  { name: 'light3', dur: 0.26, active: [0.060, 0.15], range: 82, arc: 2.1, dmg: 30, poise: 2, kb: 320, lunge: 110, sfx: 'heavy', heavy: true },
+  { name: 'light1', dur: 0.16, active: [0.040, 0.095], range: 66, arc: 1.5, dmg: 11, poise: 1, kb: 140, lunge: 70, sfx: 'swing', heavy: false },
+  { name: 'light2', dur: 0.17, active: [0.045, 0.105], range: 68, arc: 1.55, dmg: 13, poise: 1, kb: 180, lunge: 75, sfx: 'swing2', heavy: false },
+  { name: 'light3', dur: 0.26, active: [0.060, 0.15], range: 82, arc: 2.1, dmg: 18, poise: 2, kb: 320, lunge: 110, sfx: 'heavy', heavy: true },
 ];
-const HEAVY = { name: 'heavy', dur: 0.34, active: [0.11, 0.22], range: 90, arc: 2.3, dmg: 34, poise: 2, kb: 300, lunge: 70, sfx: 'heavy', heavy: true };
-const CLEAVE = { name: 'cleave', dur: 0.40, active: [0.13, 0.23], range: 110, arc: 2.35, dmg: 58, poise: 4, kb: 380, lunge: 50, sfx: 'heavy', heavy: true, ring: true };
-const DASH_ATK = { name: 'dashatk', dur: 0.24, active: [0.025, 0.13], range: 100, arc: 2.4, dmg: 40, poise: 3, kb: 280, lunge: 120, sfx: 'swing2', heavy: true };
+const HEAVY = { name: 'heavy', dur: 0.34, active: [0.11, 0.22], range: 90, arc: 2.3, dmg: 68, poise: 3, kb: 300, lunge: 70, sfx: 'heavy', heavy: true };
+const CLEAVE = { name: 'cleave', dur: 0.40, active: [0.13, 0.23], range: 110, arc: 2.35, dmg: 78, poise: 4, kb: 380, lunge: 50, sfx: 'heavy', heavy: true, ring: true };
+const DASH_ATK = { name: 'dashatk', dur: 0.24, active: [0.025, 0.13], range: 100, arc: 2.4, dmg: 68, poise: 3, kb: 280, lunge: 120, sfx: 'swing2', heavy: true };
 const WEAPONS = {
   katana: { name: 'KATANA', dmg: 1, reach: 1, kb: 1, lunge: 1, move: 1, desc: 'BALANCED BLADE' },
   fan: { name: 'TESSEN FAN', dmg: 0.8, reach: 0.94, kb: 0.85, lunge: 0.85, move: 1.08, desc: 'LIGHT & QUICK · +8% MOVE' },
@@ -862,9 +862,11 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       def = { ...def, dmg: Math.max(1, Math.round(def.dmg * w.dmg * (1 + 0.15 * cm))), range: Math.round(def.range * w.reach * (1 + 0.06 * cm)), kb: Math.round(def.kb * w.kb), lunge: Math.round(def.lunge * w.lunge * 10) / 10 };
     }
     const l = Math.hypot(dirX, dirY) || 1;
+    const prevAimX = p.aimX, prevAimY = p.aimY;
+    const prevDef = p.state === 'attack' && p.atk ? p.atk.def.name : null;
     p.aimX = dirX / l; p.aimY = dirY / l;
     p.state = 'attack'; p.stateT = 0;
-    p.atk = { def, t: 0, hit: new Set(), fxDone: false, fxDone2: false, chargeMul: 1, riposte: p.riposteT > 0 && !def.skill, ghostT: 0 };
+    p.atk = { def, t: 0, hit: new Set(), fxDone: false, fxDone2: false, chargeMul: 1, riposte: p.riposteT > 0 && !def.skill, ghostT: 0, from: prevDef, fromAimX: prevAimX, fromAimY: prevAimY };
     if (p.atk.riposte) { p.riposteT = 0; }
     p.comboT = 0.55;
     p.ghostX = p.x; p.ghostY = p.y;
@@ -1264,7 +1266,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
       e.markT = opts.mark ? 1.1 : Math.max(e.markT || 0, 0.15);
     }
     const kb = (opts.kb ?? 100);
-    const kbMul = (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1) * ((e.state === 'windup' || e.state === 'strike') ? 0.08 : 1);
+    const kbMul = (e.def.heavy ? 0.45 : 1) * (opts.noKnock ? 0 : 1) * ((e.state === 'windup' || e.state === 'strike') ? 0 : 1);
     e.kx = (e.kx || 0) + dirX * kb * kbMul;
     e.ky = (e.ky || 0) + dirY * kb * 0.55 * kbMul;
     if (!e.def.heavy && !e.isBoss && opts.kb > 190) {
@@ -1291,7 +1293,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
 
     gainBloom(opts.bloom ?? (heavy ? 9 : 5));
     // Clean, snappy hit feedback: short freezes, restrained camera chatter.
-    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.07 : heavy ? 0.05 : 0.022);
+    game.hitstop = Math.max(game.hitstop, opts.crit ? 0.07 : heavy ? 0.05 : 0.018);
     kickZoom(opts.crit ? 0.032 : heavy ? 0.02 : 0.004);
     hitFlashStar(e.x - dirX * Math.min(18, 6 + e.r * 0.25), e.y - 30, heavy, Boolean(opts.crit), e.kind === 'chochin' ? PAL.amber3 : PAL.petal3);
     if (game.settings.shake) game.shake = Math.min(6, game.shake + (opts.crit ? 2.5 : heavy ? 1.5 : 0.6));
@@ -1568,7 +1570,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     const d = Math.hypot(dx, dy) || 1;
     const ux = dx / d, uy = dy / d;
     e.face = ux < 0 ? -1 : 1;
-    e.state = 'windup'; e.t = 0; e.atkState = { glinted: false, fired: false }; e.kx = 0; e.ky = 0;
+    e.state = 'windup'; e.t = 0; e.atkState = { glinted: false, fired: false, lockUx: ux, lockUy: uy }; e.kx = 0; e.ky = 0;
     const windup = a.windup;
     game.audio.sfx(def.melee ? (a.type === 'slam' ? 'tell_slam' : a.type === 'charge' ? 'tell_charge' : 'tell_melee') : 'tell_proj');
     if (def.melee && a.type === 'melee' && e.kind === 'nekomata') {
@@ -1765,7 +1767,8 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
         if (e.atkState.parried) { e.state = 'stagger'; e.t = 0; return; }
       } else if (a.type === 'melee' && e.atkState.lunge && !e.atkState.parried) {
         const l = a.lunge * Math.exp(-5 * e.t);
-        e.x += ux * l * dt; e.y += uy * l * dt * 0.8;
+        const lux = e.atkState.lockUx ?? ux, luy = e.atkState.lockUy ?? uy;
+        e.x += lux * l * dt; e.y += luy * l * dt * 0.8;
       }
       if (e.t >= (a.strike > 0 ? a.strike : 0.12)) {
         e.state = 'recover'; e.t = 0;
@@ -2928,7 +2931,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
           if (p.buf.light > 0 && def.name !== 'dashatk' && def.name !== 'cleave') {
             if (def.name === 'light1') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, LIGHT[1], lx, ly); break; }
             if (def.name === 'light2') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, LIGHT[2], lx, ly); break; }
-            if (def.name === 'light3') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, HEAVY, lx, ly); break; }
+            if (def.name === 'light3') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, LIGHT[0], lx, ly); break; }
             if (def.name === 'heavy') { consume(p, 'light'); const [lx, ly] = aimLink(); startAttack(p, LIGHT[0], lx, ly); break; }
           }
         }
@@ -3606,6 +3609,7 @@ export function createGame({ input, audio, settings, onSettingsChange }) {
     debug: {
       spawnEnemy, spawnBoss, startStage, castSkill, damageBoss, damageEnemy, killEnemy, dealHit, spawnProj, addZone, addTelegraph,
       SKILL_IDS, newProgress, skillLvl, hasSkill, maxHpOf, styleRankIdx, MIRROR_UPGRADES, damagePlayer, clampToStageFloor, inStageFloor,
+      ATTACKS: { LIGHT, HEAVY, CLEAVE, DASH_ATK },
     },
   });
 

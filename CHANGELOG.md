@@ -3,6 +3,24 @@
 All notable app changes, newest first. Each app also keeps its own changelog
 in `apps/<app>/version.js`; bump both together when deploying.
 
+## KAGAMI 7.7.0 — Attuned (2026-12-28)
+
+- **Animation P0 fixes**: directional attack selector corrected (up/down/45°
+  aims use `*U`/`*D`; cleave included with authored vertical strips); light
+  combo chain carry-over shows prior follow-through instead of popping to
+  upright base; generated cleave uses sweep pose (removes baked ring stacking).
+- **Combat economy**: light chain 11/13/18, heavy 68, cleave 78, dash 68 →
+  measured DPS light 147.4 < dash 153.0 < heavy 178.5 < cleave 185.8; enemy
+  windup knockback frozen to 0 + lunge direction locked; QA windup-drift
+  contract.
+- **Art pack**: deferred hot-swap on menu/hub (no mid-run style swap), one
+  retry for transient image failures, 18 s timeout, ART_VERSION 77.
+- **UX**: two-panel pause with BUILD inspector (3 arts + passives);
+  reduced-motion disables shake; Tab no longer hijacked; focus-visible ring;
+  #sr-status live region; steel1 contrast raised; desktop portrait hint;
+  tutorial/ending copy fixed. QA 114/114, 0 errors; `?noart` clean; footer
+  `v7.7 · ATTUNED`.
+
 ## KAGAMI 7.6.0 — On Model (2026-12-28)
 
 - **Hero/Thief foot-pivot normalization**: every generated pose is shifted at

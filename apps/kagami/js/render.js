@@ -1073,9 +1073,9 @@ export const HINA_ATTACK_ANIM = {
 // carry-through / settle holds breathe out. Sums equal each move's dur; the
 // pre holds add up to active[0] and the active holds to active[1] - active[0].
 export const HINA_HOLDS = {
-  light1: [0.012, 0.012, 0.016, 0.055, 0.028, 0.022, 0.015],
-  light2: [0.012, 0.014, 0.019, 0.060, 0.028, 0.022, 0.015],
-  light3: [0.018, 0.018, 0.024, 0.045, 0.045, 0.040, 0.035, 0.020, 0.015],
+  light1: [0.022, 0.010, 0.008, 0.055, 0.030, 0.024, 0.011],
+  light2: [0.022, 0.011, 0.012, 0.060, 0.030, 0.024, 0.011],
+  light3: [0.024, 0.018, 0.018, 0.045, 0.045, 0.040, 0.035, 0.020, 0.015],
   heavy: [0.020, 0.030, 0.035, 0.025, 0.055, 0.055, 0.045, 0.032, 0.025, 0.018],
   cleave: [0.035, 0.050, 0.045, 0.050, 0.050, 0.045, 0.040, 0.032, 0.022, 0.016, 0.015],
   dashatk: [0.012, 0.013, 0.105, 0.045, 0.035, 0.030],
@@ -1112,7 +1112,13 @@ export function pickAttackFrame(fr, a, def, meta) {
   return fr[Math.min(n - 1, postStart + Math.floor(k * postN))];
 }
 
-function pickPlayerFrame(p, time, game) {
+export function attackDirSuffix(axIn, ayIn) {
+  const ax = Math.abs(axIn ?? 0), ay = ayIn ?? 0;
+  if (Math.abs(ay) > ax * 0.6) return ay < 0 ? 'U' : 'D';
+  return '';
+}
+
+export function pickPlayerFrame(p, time, game) {
   const set = p.form === 'ink' ? sprites().anim.hina_ink : sprites().anim.hina_sakura;
   if (!set) return sprites().spr.hina_sakura_idle;
   switch (p.state) {
@@ -1120,12 +1126,22 @@ function pickPlayerFrame(p, time, game) {
       const a = p.atk;
       if (!a) return set.idle[0];
       const meta = HINA_ATTACK_ANIM[a.def.name] || HINA_ATTACK_ANIM.light1;
-      let key = meta.key;
-      if (key !== 'cleave') {
-        const ax = Math.abs(p.aimX || 1), ay = p.aimY || 0;
-        if (Math.abs(ay) > ax * 1.15) key += ay < 0 ? 'U' : 'D';
-      }
+      const key = meta.key + attackDirSuffix(p.aimX, p.aimY);
       const fr = set[key] || set[meta.key] || set.atk1;
+      // Chain carry-over: the first beat of a buffered follow-up shows the
+      // previous strip's post-contact drawing instead of popping to base.
+      const holds = HINA_HOLDS[a.def.name];
+      if (a.from && holds && a.t < holds[0] - 1e-6) {
+        const pm = HINA_ATTACK_ANIM[a.from];
+        if (pm) {
+          const pk = pm.key + attackDirSuffix(a.fromAimX, a.fromAimY);
+          const pfr = set[pk] || set[pm.key];
+          if (pfr && pfr.length) {
+            const idx = Math.min(pfr.length - 1, pm.pre + pm.active);
+            return pfr[idx] || pickAttackFrame(fr, a, a.def, meta);
+          }
+        }
+      }
       return pickAttackFrame(fr, a, a.def, meta);
     }
     case 'charge': return set.heavy[p.chargeT > 0.2 ? Math.min(1, set.heavy.length - 1) : 0];
@@ -1622,7 +1638,7 @@ function drawHud(ctx, game) {
   if (game.stageIndex === 0 && game.tutorialT > 0 && !game.stageIntro) {
     const msg = game.tutorialT > 10 ? 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE'
       : game.tutorialT > 5 ? 'Q CAST · SPACE DASH · L PARRY GOLD RING'
-      : 'F FORM · M MAP · 1-3 ARTS · RED × = DODGE ONLY';
+      : 'F FORM · M MAP · RED × = DODGE ONLY';
     const tw = textWidth(msg, 1) + 20;
     inkPlate(ctx, Math.round(W / 2 - tw / 2), 284, tw, 18, PAL.steel2);
     drawText(ctx, msg, W / 2, 289, { size: 1, color: PAL.steel3, shadow: PAL.ink0, align: 'center' });
@@ -1889,28 +1905,69 @@ function drawDraft(ctx, game) {
 }
 
 function drawPause(ctx, game) {
-  ctx.fillStyle = 'rgba(7,10,20,0.74)';
+  ctx.fillStyle = 'rgba(7,10,20,0.78)';
   ctx.fillRect(0, 0, W, H);
-  const px = 150, py = 52, pw = 340, ph = 254;
+  const px = 30, py = 34, pw = 252, ph = 292;
   panel(ctx, px, py, pw, ph, { fill: 'rgba(11,19,34,0.97)' });
-  drawDisplay(ctx, 'PAUSED', W / 2, py + 16, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
-  ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 36, py + 42, 72, 2);
+  drawDisplay(ctx, 'PAUSED', px + pw / 2, py + 12, { scale: 2, color: PAL.paper, outline: PAL.ink0, align: 'center' });
+  ctx.fillStyle = PAL.verm3; ctx.fillRect(px + pw / 2 - 36, py + 34, 72, 2);
   const items = ['RESUME', 'RESTART FIGHT', 'SETTINGS', 'QUIT TO TITLE'];
   for (let i = 0; i < items.length; i++) {
-    const y = py + 66 + i * 32;
+    const y = py + 50 + i * 28;
     const on = i === game.overlayCursor;
     if (on) {
-      ctx.fillStyle = 'rgba(122,26,42,0.55)'; ctx.fillRect(px + 26, y - 5, pw - 52, 24);
-      ctx.fillStyle = PAL.verm3; ctx.fillRect(px + 26, y - 5, 3, 24);
-      drawText(ctx, items[i], px + 44, y, { size: 2, color: PAL.paper, shadow: PAL.ink0 });
+      ctx.fillStyle = 'rgba(122,26,42,0.55)'; ctx.fillRect(px + 18, y - 5, pw - 36, 23);
+      ctx.fillStyle = PAL.verm3; ctx.fillRect(px + 18, y - 5, 3, 23);
+      drawText(ctx, items[i], px + 34, y, { size: 2, color: PAL.paper, shadow: PAL.ink0 });
     } else {
-      drawText(ctx, items[i], px + 44, y, { size: 2, color: PAL.steel2 });
+      drawText(ctx, items[i], px + 34, y, { size: 2, color: PAL.steel2 });
     }
   }
-  drawText(ctx, 'WASD MOVE · J ATTACK · K HEAVY / HOLD CLEAVE', W / 2, py + ph - 60, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'Q CAST · L PARRY · SPACE DASH · F FORM', W / 2, py + ph - 48, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, '1-3 ARTS · M MAP · ENTER CONFIRM', W / 2, py + ph - 36, { size: 1, color: PAL.steel2, align: 'center' });
-  drawText(ctx, 'ENTER SELECT  ·  ESC RESUME', W / 2, py + ph - 18, { size: 1, color: PAL.steel1, align: 'center' });
+  const lines = [
+    'WASD MOVE · J ATTACK',
+    'K HEAVY / HOLD CLEAVE',
+    'Q CAST · L PARRY · SPACE DASH',
+    'F FORM · 1-3 ARTS · M MAP',
+    'ENTER SELECT · ESC RESUME',
+  ];
+  for (let i = 0; i < lines.length; i++) {
+    drawText(ctx, lines[i], px + pw / 2, py + ph - 82 + i * 13, { size: 1, color: i === 4 ? PAL.steel2 : PAL.steel3, align: 'center' });
+  }
+  // Build inspector (right): actives with slot/level/cooldown + passives.
+  const bx = 292, bw = 318;
+  panel(ctx, bx, py, bw, ph, { fill: 'rgba(11,19,34,0.97)', border: PAL.steel2 });
+  drawDisplay(ctx, 'BUILD', bx + 14, py + 12, { scale: 2, color: PAL.paper, outline: PAL.ink0 });
+  ctx.fillStyle = PAL.amber2; ctx.fillRect(bx + 14, py + 34, bw - 28, 1);
+  let y = py + 42;
+  const slots = game.progress.skills || [];
+  const lv = game.progress.lv || {};
+  drawText(ctx, 'ARTS', bx + 14, y, { size: 1, color: PAL.amber3 }); y += 14;
+  for (let i = 0; i < 3; i++) {
+    const id = slots[i];
+    if (!id || !SKILLS[id]) {
+      drawText(ctx, `${i + 1}. — EMPTY —`, bx + 18, y, { size: 1, color: PAL.steel1 });
+      y += 13;
+      continue;
+    }
+    const sk = SKILLS[id], rank = lv[id] || 1;
+    drawText(ctx, `${i + 1}. ${sk.name.toUpperCase()}  LV${rank}  ${sk.cd || 0}s`, bx + 18, y, { size: 1, color: PAL.paper });
+    y += 12;
+    const dl = wrapLines(sk.desc, bw - 44, 1).slice(0, 2);
+    for (const ln of dl) { drawText(ctx, ln, bx + 26, y, { size: 1, color: PAL.steel2 }); y += 11; }
+    y += 4;
+  }
+  // passives (all learned passives, compact)
+  drawText(ctx, 'PASSIVES', bx + 14, y, { size: 1, color: PAL.amber3 }); y += 14;
+  const passives = Object.keys(lv).filter((id) => SKILLS[id] && SKILLS[id].kind === 'passive' && lv[id] > 0);
+  if (!passives.length) drawText(ctx, '— NONE YET —', bx + 18, y, { size: 1, color: PAL.steel1 });
+  for (const id of passives.slice(0, 8)) {
+    const sk = SKILLS[id];
+    drawText(ctx, `${sk.name.toUpperCase()}  LV${lv[id]}`, bx + 18, y, { size: 1, color: PAL.steel3 });
+    y += 11;
+  }
+  if (y < py + ph - 28) {
+    drawText(ctx, 'PASSIVES STACK ALL RUN · 3 ARTS EQUIPPED', bx + bw / 2, py + ph - 16, { size: 1, color: PAL.steel1, align: 'center' });
+  }
 }
 
 function drawSettings(ctx, game) {
@@ -2156,7 +2213,7 @@ function drawTitle(ctx, game) {
   const tMeta = (game.save && game.save.meta) || (game.progress && game.progress.meta) || {};
   const tClears = (game.save && game.save.clears) || (game.progress && game.progress.clears) || 0;
   drawText(ctx, `MOON ${tMeta.moon || 0}  ·  CLEARS ${tClears}`, W - 30, 326, { size: 1, color: PAL.amber3, shadow: PAL.ink0, align: 'right' });
-  drawText(ctx, 'v7.6  ·  ON MODEL', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
+  drawText(ctx, 'v7.7  ·  ATTUNED', W - 30, 342, { size: 1, color: PAL.steel2, shadow: PAL.ink0, align: 'right' });
 
   if (game.overlay === 'settings') drawSettings(ctx, game);
   if (game.overlay === 'mirror') drawMirror(ctx, game);
@@ -2584,7 +2641,7 @@ function drawEnding(ctx, game) {
   drawText(ctx, `TIME ${mins}:${String(secs).padStart(2, '0')}  ·  DEATHS ${game.progress.deaths || 0}`, px + 14, py + 96, { size: 1, color: PAL.amber3 });
   const moonTot = (game.progress && game.progress.meta && game.progress.meta.moon) || 0;
   drawText(ctx, `MOON SHARDS +${game.lastMoon || 0}  ·  MOON HELD ${moonTot}`, px + 14, py + 108, { size: 1, color: PAL.petal4 });
-  drawText(ctx, `CLEARS ${game.progress.clears || 0}  ·  THE MIRROR IS WHOLE`, px + 14, py + 120, { size: 1, color: PAL.steel3 });
+  drawText(ctx, `CLEARS ${game.progress.clears || 0}  ·  THE SKY REMEMBERS YOU`, px + 14, py + 120, { size: 1, color: PAL.steel3 });
   if (t > 1.4) {
     const a = 0.72 + 0.28 * Math.sin(game.clock * 4);
     const tw = textWidth('ENTER  ·  RETURN TO MIRROR HALL', 1) + 32;
@@ -2901,7 +2958,7 @@ function drawPlay(ctx, game) {
   ctx.fillStyle = PAL.night0; ctx.fillRect(0, 0, W, H);
   const time = game.time;
   // Camera shake + impact zoom punch in whole pixels, deterministic from the clock.
-  const sh = game.settings.shake ? game.shake : 0;
+  const sh = (game.settings.shake && !game.settings.reduced) ? game.shake : 0;
   const shakeX = sh > 0.2 ? Math.round(Math.sin(game.clock * 97.3) * sh) : 0;
   const shakeY = sh > 0.2 ? Math.round(Math.cos(game.clock * 83.1) * sh * 0.6) : 0;
   const cam = game.cam || { x: 0, y: 0 };

@@ -418,3 +418,22 @@ Every rule is either **test** (checked by `scripts/kagami-qa.mjs`) or
 - **Rule 63 — BREAK is a damage window.** Heavy/crit poise (170 threshold),
   1.5s stun, +30% damage taken while broken; boss clears restore 1 petal.
 - QA 111/111.
+
+## 7.6 On Model pass
+- **Rule 64 — every pose shares one foot pivot.** Generated hero/thief
+  cutouts are normalized to HERO_AX 104 / HERO_AY 138 at load.
+- **Rule 65 — contact timing is hold-sheet driven.** `HINA_HOLDS` sums equal
+  move duration; contact starts on active[0], last active frame holds through
+  active[1]; strips end on follow-through drawings, never snap to base.
+- QA 111/111.
+
+## 7.7 Attuned pass
+- **Rule 66 — aim direction picks the strip, not a fallback.** Vertical and
+  45° aims must select `*U/*D` strips; cleave has authored vertical strips.
+- **Rule 67 — chained attacks carry the prior follow pose.** The opening
+  beat of a buffered light/heavy follow-up shows the previous strip's
+  post-contact frame, then coils into its own windup; no upright-base pop.
+- **Rule 68 — telegraph origin is frozen.** Enemy knockback multiplier is 0
+  during windup/strike and lunge direction locks at windup start.
+- QA 114/114; attack sheet `qa-shots/kagami-7.7-attack-sheet.png`.
+

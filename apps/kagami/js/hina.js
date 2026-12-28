@@ -944,6 +944,7 @@ function buildGeneratedHeroSet(mode) {
   const lungeP = raw.lunge || slash;
   const followSlam = raw.followSlam || slamP;
   const followCleave = raw.followCleave || cleaveP;
+  const spinP = sweepP;
   const followSweep = raw.followSweep || sweepP;
   const followLunge = raw.followLunge || lungeP;
   const dashP = raw.dash || runP;
@@ -1033,9 +1034,9 @@ function buildGeneratedHeroSet(mode) {
   const cleave = [
     fx(windup, { angle: -0.02 }),
     fx(windup, { angle: 0.04, sx: 0.97, sy: 1.03 }),
-    fx(cleaveP, { angle: -0.06, dy: 1, sx: 1.02, sy: 0.98 }),
-    fx(cleaveP, { angle: -0.04 }),
-    fx(cleaveP, { angle: 0.08, dx: 1, dy: 1, sx: 1.02 }),
+    fx(spinP, { angle: -0.06, dy: 1, sx: 1.02, sy: 0.98 }),
+    fx(spinP, { angle: -0.04 }),
+    fx(spinP, { angle: 0.08, dx: 1, dy: 1, sx: 1.02 }),
     followCleave,
     fx(followCleave, { angle: -0.04, dx: -1, dy: 1, sx: 0.98, sy: 0.98 }),
     followSweep,
@@ -1093,8 +1094,21 @@ function buildGeneratedHeroSet(mode) {
     followSweep, fx(followSweep, { angle: 0.04, dy: 1 }), fx(followSweep, { angle: 0.08, dx: 1, sx: 0.96, sy: 0.99 }), fx(base, { angle: 0.03 }),
   ];
   const heavyD = heavy;
-  const cleaveU = cleave;
-  const cleaveD = cleave;
+  const cleaveU = [
+    fx(windup, { angle: -0.02 }), fx(windup, { angle: 0.04, sx: 0.97, sy: 1.03 }),
+    fx(rise, { angle: -0.05, dy: 1, sx: 1.02, sy: 0.98 }), fx(rise, { angle: -0.03 }),
+    fx(rise, { angle: 0.06, dy: 1, sx: 1.02, sy: 0.98 }),
+    fx(followCleave, { angle: -0.03, dy: -1 }), fx(followCleave, { angle: 0.03, dy: 1, sx: 0.98, sy: 0.98 }),
+    fx(followSweep, { angle: -0.05, dy: -1 }), fx(followSweep, { angle: 0.04 }), fx(followSweep, { angle: 0.08, dy: 1 }), fx(followSweep, { angle: 0.11, dy: 2, sx: 0.95, sy: 0.97 }),
+  ];
+  const cleaveD = [
+    fx(windup, { angle: -0.02 }), fx(windup, { angle: 0.04, sx: 0.97, sy: 1.03 }),
+    fx(slamP, { angle: -0.04, dy: -1, sx: 1.02, sy: 0.98 }), fx(slamP, { angle: -0.02 }),
+    fx(slamP, { angle: 0.06, dx: 1, dy: 1, sx: 1.02, sy: 0.98 }),
+    fx(followCleave, { angle: 0.03, dy: 1 }), fx(followSlam, { angle: 0.03, dy: 1 }),
+    fx(followSlam, { angle: 0.05, dx: 1, dy: 2, sx: 0.97, sy: 0.98 }), fx(followSlam, { angle: 0.08, dx: 1, dy: 2, sx: 0.95, sy: 0.97 }),
+    fx(followSlam, { angle: 0.1, dy: 2, sx: 0.94, sy: 0.97 }), fx(followSlam, { angle: 0.12, dy: 3, sx: 0.93, sy: 0.96 }),
+  ];
   const dashatkU = [
     fx(dashP, { angle: -0.02, sx: 1.02, sy: 0.98 }), fx(rise, { angle: -0.03, dy: 1, sx: 1.02, sy: 0.98 }),
     rise, followSweep, fx(followSweep, { angle: 0.04, dx: -1, dy: 1, sx: 0.97, sy: 0.99 }), fx(base, { angle: 0.02 }),

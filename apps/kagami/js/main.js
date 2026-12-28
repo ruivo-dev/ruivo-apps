@@ -62,14 +62,14 @@ const THIEF_ART = {
   cast: './assets/thief-cast.png',
   dash: './assets/thief-dash.png',
 };
-const ART_VERSION = '76';
+const ART_VERSION = '77';
 
 function loadImage(src) {
   return new Promise((resolve) => {
     const img = new Image();
     let done = false;
     const finish = (v) => { if (!done) { done = true; clearTimeout(t); resolve(v); } };
-    const t = setTimeout(() => finish(null), 12000);
+    const t = setTimeout(() => finish(null), 18000);
     img.onload = () => finish(img);
     img.onerror = () => finish(null);
     img.src = `${src}?v=${ART_VERSION}`;
@@ -84,7 +84,7 @@ async function loadGeneratedArt() {
   const jobs = [];
   const add = (kind, id, src, role) => {
     const idx = want.length;
-    want.push({ kind, id, role, ok: false });
+    want.push({ kind, id, role, src, ok: false });
     jobs.push(loadImage(src).then((img) => { want[idx].img = img; want[idx].ok = Boolean(img); }));
   };
   for (const [id, src] of Object.entries(GENERATED_ART)) add('bg', id, src);
@@ -93,7 +93,17 @@ async function loadGeneratedArt() {
   for (const [kind, roles] of Object.entries(YOKAI_ART)) for (const [role, src] of Object.entries(roles)) add('yokai', kind, src, role);
   for (const [group, roles] of Object.entries(BOSS_ART)) for (const [role, src] of Object.entries(roles)) add('boss', group, src, role);
   await Promise.all(jobs);
-  if (!want.every((w) => w.ok)) return false;
+  // One retry for transient failures before giving up on the pack.
+  let missing = want.filter((w) => !w.ok);
+  if (missing.length) {
+    await new Promise((r) => setTimeout(r, 500));
+    await Promise.all(missing.map(async (w) => {
+      const img = await loadImage(w.src);
+      if (img) { w.img = img; w.ok = true; }
+    }));
+    missing = want.filter((w) => !w.ok);
+  }
+  if (missing.length) return false;
   for (const w of want) {
     if (w.kind === 'bg') registerGeneratedBackground(w.id, w.img);
     else if (w.kind === 'hero') registerHeroPose(w.id, w.img);
@@ -104,12 +114,29 @@ async function loadGeneratedArt() {
   return true;
 }
 // Start with procedural pixel art immediately (no top-level await, no network
-// dependency); generated images stream in and hot-swap when ready.
+// dependency); generated images stream in and swap on menu/hub screens. If
+// the pack lands mid-run, keep the current coherent pack until the next
+// menu/hub so a fight never hot-swaps art styles.
+let game = null;
+let pendingArtApply = false;
+let artApplied = false;
 window.__ART_LOADED = params.has('noart');
+window.__ART_PENDING = false;
+function safeToSwapArt() {
+  return !game || game.scene === 'title' || game.scene === 'hub' || game.scene === 'ending';
+}
+function tryApplyLoadedArt() {
+  if (!pendingArtApply || !safeToSwapArt()) return;
+  pendingArtApply = false;
+  window.__ART_PENDING = false;
+  try { resetSprites(); refreshArtCaches(); artApplied = true; window.__ART_APPLIED = true; } catch (e) { /* keep procedural art */ }
+}
 if (!params.has('noart')) {
   loadGeneratedArt().then((ok) => {
     if (ok) {
-      try { resetSprites(); refreshArtCaches(); } catch (e) { /* keep procedural art */ }
+      pendingArtApply = true;
+      window.__ART_PENDING = true;
+      tryApplyLoadedArt();
     }
     window.__ART_LOADED = true;
   }).catch(() => { window.__ART_LOADED = true; });
@@ -123,17 +150,20 @@ ctx.imageSmoothingEnabled = false;
 const input = createInput({ target: window }).attach();
 const audio = new Audio();
 const settings = loadSettings();
+if (settings.reduced) settings.shake = false;
 audio.enabled = settings.sound !== false;
 
 function onSettingsChange(s) {
   settings.shake = Boolean(s.shake);
   settings.reduced = Boolean(s.reduced);
   settings.sound = Boolean(s.sound);
+  if (settings.reduced) settings.shake = false;
   audio.setEnabled(settings.sound);
   writeSettings(settings);
 }
 
-const game = createGame({ input, audio, settings, onSettingsChange });
+game = createGame({ input, audio, settings, onSettingsChange });
+tryApplyLoadedArt();
 
 function fitCanvas() {
   // Fill the viewport while preserving 16:9: no crop on narrow windows, no
@@ -144,9 +174,15 @@ function fitCanvas() {
   const scale = Math.max(0.1, Math.min(vw / W, vh / H));
   canvas.style.width = `${Math.floor(W * scale)}px`;
   canvas.style.height = `${Math.floor(H * scale)}px`;
-  document.body.classList.toggle('portrait', vh > vw);
+  const portrait = vh > vw;
+  document.body.classList.toggle('portrait', portrait);
   const sh = document.getElementById('small-hint');
-  if (sh) sh.style.display = (!document.body.classList.contains('portrait') && (vw < 960 || vh < 540)) ? 'block' : 'none';
+  if (sh) {
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (portrait && !coarse) { sh.textContent = 'ROTATE WINDOW TO LANDSCAPE FOR READABLE TEXT'; sh.style.display = 'block'; }
+    else if (portrait) sh.style.display = 'none';
+    else { sh.textContent = 'SMALL WINDOW · RESIZE TO 960×540+ FOR READABLE TEXT'; sh.style.display = (vw < 960 || vh < 540) ? 'block' : 'none'; }
+  }
 }
 window.addEventListener('resize', fitCanvas);
 window.addEventListener('orientationchange', fitCanvas);
@@ -156,13 +192,34 @@ function unlock() { audio.ensure(); }
 input.firstInput(unlock);
 window.addEventListener('pointerdown', unlock);
 
+let lastSr = '';
+function updateSrStatus() {
+  const el = document.getElementById('sr-status');
+  if (!el) return;
+  const g = game;
+  let txt = '';
+  if (g.scene === 'title') txt = g.overlay === 'mirror' ? 'Mirror of Night upgrade menu' : g.overlay === 'settings' ? 'Settings menu' : `Title menu. ${g.titleItems.map((i) => i.label).join(', ')}.`;
+  else if (g.scene === 'hub') txt = `Mirror Hall hub. ${g.hub && g.hub.near ? g.hub.near.label + ' station. Press Enter.' : 'Walk to the Descent gate.'}`;
+  else if (g.scene === 'dialogue' && g.dialogue) txt = `${g.dialogue.lines[g.dialogue.i].who}: ${g.dialogue.lines[g.dialogue.i].text}`;
+  else if (g.scene === 'draft' && g.draft) txt = `Boon draft. ${g.draft.choices.map((c) => c.id).join(', ')}. Press 1, 2 or 3.`;
+  else if (g.scene === 'ending') txt = 'Ending: The Moon Remembers. Press Enter to return to the Mirror Hall.';
+  else if (g.overlay === 'pause') txt = `Paused. ${g.progress.skills.map((id) => id).join(', ') || 'No arts'}.`;
+  else if (g.overlay === 'dead') txt = 'You died. Press Enter to return to the Mirror Hall.';
+  else if (g.overlay === 'map') txt = 'Route map overlay. Press M or Escape to close.';
+  else if (g.overlay === 'mirror') txt = 'Mirror of Night upgrade menu.';
+  else if (g.scene === 'play') txt = `Stage ${g.stageIndex + 1} of 6. ${g.region ? g.region.name : ''}. Enemies: ${g.enemies.filter((e) => !e.dead).length}. HP ${g.player ? g.player.hp : 0} of ${g.player ? g.player.maxHp : 0}.`;
+  if (txt !== lastSr) { lastSr = txt; el.textContent = txt; }
+}
+function renderFrame() {
+  tryApplyLoadedArt();
+  if (game.scene === 'title' && !game.overlay) audio.setTrack('title');
+  drawFrame(ctx, game);
+  updateSrStatus();
+  audio.pump();
+}
 const loop = createLoop({
   tick(step) { game.tick(step); },
-  render() {
-    if (game.scene === 'title' && !game.overlay) audio.setTrack('title');
-    drawFrame(ctx, game);
-    audio.pump();
-  },
+  render() { renderFrame(); },
 });
 
 if (params.has('step')) {

@@ -1572,6 +1572,70 @@ try {
   assert('Nekomata pounce locks direction, covers >=70px and lands damage only at contact (no reverse)', p74.struck && p74.pounce >= 70 && !p74.reversed && p74.hitAt > 0 && p74.hitDisp > 10, JSON.stringify({ struck: p74.struck, pounce: p74.pounce, rev: p74.reversed, hitDisp: p74.hitDisp }));
   assert('BREAK stuns 1.5s and multiplies real player damage by 1.3x (10 -> 13, no double dip)', p74.breakStun >= 1.4 && p74.breakStun <= 1.5 && p74.breakDmg === 13 && p74.normalDmg === 10, JSON.stringify({ stun: p74.breakStun, dmg: p74.breakDmg, normal: p74.normalDmg }));
 
+  // 7i. 7.6/7.7 contracts: parry press tick, attack economics, directional
+  // frame selection, chain carry-over, pivot bounds, windup telegraph freeze
+  const p77 = await E(async () => {
+    const g = __game.game;
+    const A = __game.debug.ATTACKS;
+    const sp = (await import('./js/sprites.js')).getSprites();
+    const r = await import('./js/render.js');
+    const S = sp.anim.hina_sakura;
+    const M = r.HINA_ATTACK_ANIM;
+    const dirs = ['atk1U', 'atk1D', 'atk2U', 'atk2D', 'atk3U', 'atk3D', 'heavyU', 'heavyD', 'cleaveU', 'cleaveD', 'dashatkU', 'dashatkD']
+      .every((k) => S[k] && S[k].length >= 6);
+    const defs = { light1: A.LIGHT[0], light2: A.LIGHT[1], light3: A.LIGHT[2], heavy: A.HEAVY, cleave: A.CLEAVE, dashatk: A.DASH_ATK };
+    const mkP = (name, aimX, aimY, t, from, faX, faY) => ({
+      form: 'sakura', state: 'attack', aimX, aimY,
+      atk: { def: defs[name], t, from: from || null, fromAimX: faX ?? aimX, fromAimY: faY ?? aimY },
+    });
+    const dirPick = (name, ax, ay) => {
+      const meta = M[name], suffix = r.attackDirSuffix(ax, ay);
+      const fr = S[meta.key + suffix] || S[meta.key];
+      return r.pickPlayerFrame(mkP(name, ax, ay, defs[name].active[0]), 0, g) === fr[meta.pre];
+    };
+    const dirOk = [
+      dirPick('heavy', 0, -1), dirPick('heavy', 0, 1), dirPick('heavy', 0.707, -0.707), dirPick('heavy', -0.707, 0.707),
+      dirPick('light1', 0, 1), dirPick('light1', 0.8, 0.6), dirPick('cleave', 0, -1), dirPick('cleave', 0, 1),
+      dirPick('heavy', 1, 0), dirPick('heavy', -1, 0), dirPick('dashatk', 0, -1), dirPick('dashatk', 0, 1),
+    ].every(Boolean);
+    // Chain carry-over: light2's opening beat shows light1's follow-through, not base.
+    const carryH = r.pickPlayerFrame(mkP('light2', 1, 0, 0, 'light1', 1, 0), 0, g) === S.atk1[M.light1.pre + M.light1.active];
+    const carryV = r.pickPlayerFrame(mkP('light2', 0, -1, 0, 'light1', 0, -1), 0, g) === S.atk1U[M.light1.pre + M.light1.active];
+    const carryN = r.pickPlayerFrame(mkP('light2', 1, 0, M.light2.pre ? defs.light2.active[0] : 0), 0, g) === S.atk2[M.light2.pre];
+    // parry active on press tick (parryT == 0)
+    __game.startStage(0); __step(2); g.waves = []; g.enemies.length = 0; g.stageIntro = 0;
+    const p = g.player; p.x = 300; p.y = 300; p.inv = 0; p.hp = p.maxHp; p.state = 'parry'; p.parryT = 0; p.parryCd = 0; p.shield = 0;
+    const res0 = __game.debug.damagePlayer(1, 340, 300, { parryable: true, ignoreInv: true });
+    // Rest-pose foot pivots across generated strips (normalized to x=104).
+    const c = document.createElement('canvas'); c.width = 224; c.height = 144; const cx = c.getContext('2d');
+    const footOf = (frame) => {
+      cx.clearRect(0, 0, 224, 144); cx.drawImage(frame.canvas, 0, 0);
+      const d = cx.getImageData(0, 0, 224, 144).data; let x0 = 224, x1 = -1, y0 = 144, y1 = -1;
+      for (let y = 0; y < 144; y++) for (let x = 0; x < 224; x++) if (d[(y * 224 + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      const row0 = y0 + Math.floor((y1 - y0) * 0.8); let sx = 0, sw = 0;
+      for (let y = row0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (d[(y * 224 + x) * 4 + 3] > 40) { sx += x; sw++; }
+      return sw ? sx / sw : 104;
+    };
+    const restFrames = [S.idle[0], S.atk1[0], S.atk2[0], S.atk3[0], S.heavy[0], S.dashatk[0]];
+    const pivotErr = Math.max(...restFrames.map((f) => Math.abs(footOf(f) - 104)));
+    // Enemy windup is knockback-immune: telegraph origin stays put under 3 cleaves.
+    g.enemies.length = 0; g.boss = null; g.telegraphs.length = 0;
+    const e = __game.debug.spawnEnemy('oni', 460, 300);
+    e.state = 'windup'; e.t = 0; e.hp = 9999; e.kx = 0; e.ky = 0;
+    e.atkState = { glinted: false, fired: false, lockUx: -1, lockUy: 0 };
+    const ex0 = e.x, ey0 = e.y;
+    for (let i = 0; i < 3; i++) { __game.debug.dealHit(e, 30, { poise: 0, kb: 380, heavy: true, dirX: -1, dirY: 0 }); __step(2); }
+    const drift = +Math.hypot(e.x - ex0, e.y - ey0).toFixed(2);
+    g.enemies.length = 0;
+    return {
+      econ: { l1: A.LIGHT[0].dmg, l2: A.LIGHT[1].dmg, l3: A.LIGHT[2].dmg, hv: A.HEAVY.dmg, cv: A.CLEAVE.dmg, dh: A.DASH_ATK.dmg, cvP: A.CLEAVE.poise, dhP: A.DASH_ATK.poise },
+      dirs, dirOk, carryH, carryV, carryN, parry0: res0, pivotErr: +pivotErr.toFixed(1), drift,
+    };
+  });
+  assert('parry is active on press tick; generated vertical strips exist; rest foot pivots normalized <=3px; windup telegraph does not drift', p77.parry0 === 'parry' && p77.dirs && p77.pivotErr <= 3 && p77.drift === 0, JSON.stringify({ parry: p77.parry0, dirs: p77.dirs, pivotErr: p77.pivotErr, drift: p77.drift }));
+  assert('directional selector picks U/D strips for up, down and 45-degree aims; chain carry-over starts light2 from light1 follow-through', p77.dirOk && p77.carryH && p77.carryV && p77.carryN, JSON.stringify({ dirOk: p77.dirOk, carryH: p77.carryH, carryV: p77.carryV, carryN: p77.carryN }));
+  assert('attack kit retuned: heavy/cleave/dash out-damage light chain, light3 loops to light1', p77.econ.l1 === 11 && p77.econ.l2 === 13 && p77.econ.l3 === 18 && p77.econ.hv === 68 && p77.econ.cv === 78 && p77.econ.dh === 68 && p77.econ.cvP === 4 && p77.econ.dhP === 3, JSON.stringify(p77.econ));
+
   // 8. Dialogue budget: exactly two conversation trees
   const dlg = await E(async () => { const m = await import('./js/content.js?qa=1'); return { keys: Object.keys(m.DIALOGUE), regions: m.REGIONS.length, skills: Object.keys(m.SKILLS).length, bosses: Object.keys(m.BOSSES).length }; });
   assert('story budget is exactly two conversations', dlg.keys.length === 2 && dlg.keys.includes('cold_open') && dlg.keys.includes('thief'), JSON.stringify(dlg.keys));
