@@ -18,7 +18,7 @@ priv fn separate_player(mut w: World) {
             let d = std.f32.sqrt(dx * dx + dy * dy)
             let min = PLAYER_R + e.r - 2.0
             if d < min && d > 0.01 {
-                let push = (min - d) * 0.55
+                let push = (min - d) * 0.18
                 px += dx / d * push
                 py += dy / d * push / 1.3
             }
@@ -31,7 +31,7 @@ priv fn separate_player(mut w: World) {
         let d = std.f32.sqrt(dx * dx + dy * dy)
         let min = PLAYER_R + b.r - 2.0
         if d < min && d > 0.01 {
-            let push = (min - d) * 0.55
+            let push = (min - d) * 0.30
             px += dx / d * push
             py += dy / d * push / 1.3
         }
@@ -605,9 +605,9 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             q.atk_t = 0.0
             q.atk_dur = 0.0
             q.atk_active = 0
-            q.post_dash_t = 0.12
+            q.post_dash_t = 0.16
             if moving {
-                let sp2 = 252.0 * (if q.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
+                let sp2 = 264.0 * (if q.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
                 q.vx = nx * sp2
                 q.vy = ny * sp2
             } else {
@@ -651,6 +651,57 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         q.state_t += dt
         q.atk_t += dt
 
+        // Responsive Hades-style cancels: dash, cast, arts, parry and form flip
+        // may interrupt any attack at any point (buffered inputs); light/heavy
+        // chains below stay gated by active window / heavy recovery.
+        if q.buf_dash > 0.0 && q.dash_charges > 0 {
+            q.buf_dash = 0.0
+            w.player = q
+            let ddx = if moving { nx } else { q.aim_x }
+            let ddy = if moving { ny } else { q.aim_y }
+            let _ = start_dash(mut w, ddx, ddy)
+            separate_player(mut w)
+            return
+        }
+        if q.buf_skill[0] > 0.0 || q.buf_skill[1] > 0.0 || q.buf_skill[2] > 0.0 {
+            w.player = q
+            if try_buffered_skills(mut w) {
+                separate_player(mut w)
+                return
+            }
+            q = w.player
+        }
+        if q.buf_parry > 0.0 && q.parry_cd <= 0.0 {
+            q.buf_parry = 0.0
+            w.player = q
+            let _ = start_parry(mut w)
+            separate_player(mut w)
+            return
+        }
+        if q.buf_flip > 0.0 && q.flip_cd <= 0.0 {
+            q.buf_flip = 0.0
+            w.player = q
+            let _ = start_flip(mut w)
+            separate_player(mut w)
+            return
+        }
+        if q.buf_cast > 0.0 && q.cast_cd <= 0.0 {
+            q.buf_cast = 0.0
+            q.state = PS_IDLE
+            q.state_t = 0.0
+            q.state_dur = 0.0
+            q.atk_kind = AK_NONE
+            q.atk_t = 0.0
+            q.atk_dur = 0.0
+            q.atk_active = 0
+            w.player = q
+            if basic_cast(mut w) {
+                separate_player(mut w)
+                return
+            }
+            q = w.player
+        }
+
         // Heavy hold -> cleave upgrade
         if kind == AK_HEAVY {
             if (held & IN_HEAVY) != 0 {
@@ -674,7 +725,7 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
                     q.atk_dir_fx = 0
                     q.atk_lunge_done = 0.0
                     let base_ang = std.f32.atan2(q.aim_y, q.aim_x)
-                    let (ux, uy, found) = auto_aim_dir(w, q.x, q.y, 195.0, base_ang, 1.1519)
+                    let (ux, uy, found) = auto_aim_dir(w, q.x, q.y, 195.0, base_ang, 2.1)
                     if found {
                         q.aim_x = ux
                         q.aim_y = uy
@@ -714,7 +765,7 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             q.cleave_repeat_t = 0.36
             q.attack_held_heavy = 1
             let base_ang = std.f32.atan2(q.aim_y, q.aim_x)
-            let (ux, uy, found) = auto_aim_dir(w, q.x, q.y, 195.0, base_ang, 1.1519)
+            let (ux, uy, found) = auto_aim_dir(w, q.x, q.y, 195.0, base_ang, 2.1)
             if found {
                 q.aim_x = ux
                 q.aim_y = uy
@@ -889,6 +940,15 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         q.vy += (0.0 - q.vy) * f
         q.x = clamp_floor_x(q.x + q.vx * dt, PLAYER_R)
         q.y = clamp_floor_y(q.y + q.vy * dt, PLAYER_R)
+        if q.buf_dash > 0.0 && q.dash_charges > 0 && q.state_t >= 0.05 {
+            q.buf_dash = 0.0
+            let ddx = if moving { nx } else { q.aim_x }
+            let ddy = if moving { ny } else { q.aim_y }
+            w.player = q
+            let _ = start_dash(mut w, ddx, ddy)
+            separate_player(mut w)
+            return
+        }
         if q.state_t >= q.state_dur {
             q.state = PS_IDLE
             q.state_t = 0.0
@@ -954,10 +1014,10 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             }
         }
     }
-    let speed = 252.0 * (if q0.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
+    let speed = 264.0 * (if q0.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
     let tx = if moving { nx * speed } else { 0.0 }
     let ty = if moving { ny * speed } else { 0.0 }
-    let f = minf(1.0, 25.0 * dt)
+    let f = minf(1.0, 46.0 * dt)
     q0.vx += (tx - q0.vx) * f
     q0.vy += (ty - q0.vy) * f
     q0.x = clamp_floor_x(q0.x + q0.vx * dt, PLAYER_R)
@@ -1014,7 +1074,7 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         let bx = if moving { nx } else { q1.aim_x }
         let by = if moving { ny } else { q1.aim_y }
         let base_ang = std.f32.atan2(by, bx)
-        let (ux, uy, found) = auto_aim_dir(w, q1.x, q1.y, 195.0, base_ang, 1.1519)
+        let (ux, uy, found) = auto_aim_dir(w, q1.x, q1.y, 195.0, base_ang, 2.1)
         let tdx = if found { ux } else { bx }
         let tdy = if found { uy } else { by }
         w.player = q1
@@ -1032,7 +1092,7 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         let bx = if moving { nx } else { q1.aim_x }
         let by = if moving { ny } else { q1.aim_y }
         let base_ang = std.f32.atan2(by, bx)
-        let (ux, uy, found) = auto_aim_dir(w, q1.x, q1.y, 195.0, base_ang, 1.1519)
+        let (ux, uy, found) = auto_aim_dir(w, q1.x, q1.y, 195.0, base_ang, 2.1)
         let tdx = if found { ux } else { bx }
         let tdy = if found { uy } else { by }
         w.player = q1

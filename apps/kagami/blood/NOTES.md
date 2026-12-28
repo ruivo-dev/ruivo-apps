@@ -188,3 +188,17 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
       are rank-1 only, no active slot, excluded from rank-up pools; mystery boon
       and lantern-fox passive grant include unowned verb boons.
     - Native tests: 19/19 (new `patron verb boons rewrite attack, dash and cast`).
+
+24. **Round 7 responsiveness pass (playtest: "clunky combat", smaller actors).**
+    - Move 252 → **264 px/s**, accel blend 25 → **46/s**; separation push
+      0.55 → **0.18** (boss 0.30); post-dash buffer 0.12 → **0.16 s**.
+    - Buffered dash/cast/skills/parry/flip now interrupt PS_ATTACK at any
+      point (light/heavy chains keep active-window / heavy recovery gates);
+      parry dash-cancel allowed after `state_t >= 0.05`.
+    - Melee soft-aim half-angle 1.1519 rad (66°) → **2.1 rad (120°)**.
+    - Hitstop roughly halved (enemy 0.018/0.030 s, player 0.014 s, crit/heavy
+      0.05/0.036/0.034 s); hurt state 0.25 → **0.20 s**.
+    - Native tests: **20/20** (added `responsive cancels: dash parry and cast
+      interrupt attacks immediately`). Sprite scales live in JS
+      (`apps/kagami/js/sheetrig.js`), not Blood.
+

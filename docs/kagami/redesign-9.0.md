@@ -305,6 +305,38 @@ Verification: QA 73/73 (0 errors/warnings), Blood 18/18, core-check 29/29.
 - **Docs**: `docs/kagami/9.0-overhaul.md` §3.4 updated.
 
 
+## 2g. Round 7 — smaller actors + de-clunked combat controls
+
+Triggered by playtest feedback ("combat feels clunky af, make the characters
+smaller too so we can leverage movement").
+
+- **Actors 0.75×** in `apps/kagami/js/sheetrig.js`: Hina + all yokai render at
+  0.75 scale with matching smaller shadows; Bell Widow 1.5 (was 2), Ink Crane
+  and Mirror Thief 0.82 (boss tininess fixed relative to the 0.75 field; boss
+  safe-top clamp unchanged). More arena floor is visible per screen and arena
+  caps read as real space to kite in.
+- **Movement**: run speed 252 → **264 px/s** (sakura form ×1.08 still applies,
+  dash stays 930 px/s / 0.15 s), acceleration blend 25 → **46/s** (near-instant
+  direction changes, no ice-skating). Body overlap push between player/enemies
+  0.55 → **0.18** (boss 0.55 → **0.30**) so bodies slide past each other instead
+  of locking horns.
+- **Instant cancels**: dash, cast, skills (1/2/3), parry and form-flip buffered
+  inputs now interrupt any attack at any moment — no waiting for active frames
+  or recovery. Light/heavy chains keep their active-window / heavy-recovery
+  gates. Dash/cast during dash unchanged. Parry can be dash-cancelled after
+  0.05 s. Post-dash buffer window 0.12 → **0.16 s**.
+- **Keyboard-friendly aim**: melee soft-aim half-angle 66° → **120°** (2.1 rad)
+  within 195 px, so attacks snap onto nearby enemies even without precise
+  cursor aim.
+- **Snappier hit feedback**: hitstop roughly halved (enemy hit 0.032/0.05 →
+  0.018/0.030 s; player hit 0.028/0.026 → 0.014 s; crit/heavy 0.08/0.07 →
+  0.05/0.036–0.034 s); hurt lock 0.25 → **0.20 s**.
+- **Blood**: 20/20 native tests (new `responsive cancels: dash parry and cast
+  interrupt attacks immediately`), core-check 29/29, QA 73/73 (0 errors / 0
+  warnings). `kagami.wasm` rebuilt.
+- **Demo video re-recorded** at 47.6 s with the smaller actors
+  (`qa-shots/kagami-9.0-demo.mp4`, poster `kagami-9.0-demo-poster.png`).
+
 ### Demo video
 
 `qa-shots/kagami-9.0-demo.mp4` (47.7 s, 1280×720, H.264/AAC; music-only track

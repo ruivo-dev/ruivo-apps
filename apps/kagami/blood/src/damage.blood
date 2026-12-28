@@ -71,7 +71,7 @@ priv fn kill_enemy(mut w: World, idx: u64, dirx: f32, diry: f32, heavy: bool) {
     w.events |= EV_KILL
     add_style(mut w, 8.0)
     add_bloom(mut w, 6.0)
-    w.hitstop = maxf(w.hitstop, if heavy { 0.05 } else { 0.032 })
+    w.hitstop = maxf(w.hitstop, if heavy { 0.03 } else { 0.018 })
     w.shake = maxf(w.shake, if heavy { 0.38 } else { 0.24 })
     w.zoom = maxf(w.zoom, if heavy { 0.13 } else { 0.08 })
     spawn_fx(mut w, FX_DEATH_POP, e.x, e.y, 0.0, 0.0, 0.4, 42.0 + e.r, 0.0, e.kind.to_f32(), 0.0)
@@ -176,7 +176,7 @@ priv fn damage_enemy(mut w: World, idx: u64, base: f32, poise: f32, kb: f32, dir
         add_style(mut w, style_gain)
         let bloom_base = if bloom_gain > 0.0 { bloom_gain } else if light { 5.0 } else if heavy { 9.0 } else { 4.0 }
         add_bloom(mut w, bloom_base)
-        w.hitstop = maxf(w.hitstop, if crit { 0.08 } else if heavy { 0.07 } else { 0.028 })
+        w.hitstop = maxf(w.hitstop, if crit { 0.05 } else if heavy { 0.036 } else { 0.014 })
         w.shake = maxf(w.shake, if crit { 0.45 } else if heavy { 0.34 } else { 0.13 })
         w.zoom = maxf(w.zoom, if crit { 0.16 } else if heavy { 0.11 } else { 0.035 })
         let txt_kind = if crit { TX_CRIT } else { TX_DMG }
@@ -399,7 +399,7 @@ priv fn damage_boss(mut w: World, base: f32, poise: f32, kb: f32, dirx: f32, dir
         add_style(mut w, style_gain)
         let bloom_base = if bloom_gain > 0.0 { bloom_gain } else if light { 5.0 } else if heavy { 9.0 } else { 4.0 }
         add_bloom(mut w, bloom_base)
-        w.hitstop = maxf(w.hitstop, if crit { 0.08 } else if heavy { 0.065 } else { 0.026 })
+        w.hitstop = maxf(w.hitstop, if crit { 0.05 } else if heavy { 0.034 } else { 0.014 })
         w.shake = maxf(w.shake, if crit { 0.5 } else if heavy { 0.37 } else { 0.14 })
         w.zoom = maxf(w.zoom, if crit { 0.18 } else if heavy { 0.115 } else { 0.032 })
         let txt_kind = if crit { TX_CRIT } else { TX_DMG }
@@ -617,10 +617,10 @@ priv fn hit_player(mut w: World, dmg: f32, src_x: f32, src_y: f32, parryable: bo
     p.hurt_t = 0.25
     p.state = PS_HURT
     p.state_t = 0.0
-    p.state_dur = 0.25
+    p.state_dur = 0.20
     p.atk_kind = AK_HURT
     p.atk_t = 0.0
-    p.atk_dur = 0.25
+    p.atk_dur = 0.20
     p.atk_active = 0
     p.parry_t = 0.0
     p.parry_success_t = 0.0

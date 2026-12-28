@@ -1325,3 +1325,30 @@ test "patron verb boons rewrite attack, dash and cast" {
     assert wv.player.skill_ids[0] == -1
     assert !grant_skill_up(mut wv, SK_BELL_CAST, 2)
 }
+
+test "responsive cancels: dash parry and cast interrupt attacks immediately" {
+    let out = [0.0f32; 3584]
+    // Dash cancels a fresh light attack before its active frames.
+    let w = test_world_gates()
+    let _ = test_step(mut w, 0, IN_LIGHT, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state == PS_ATTACK && w.player.atk_kind == AK_LIGHT1
+    let _ = test_step(mut w, 0, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w.player.state == PS_DASH
+    // Dash ends -> petal bell? just dash state exit
+    for _i in 0..20 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w.player.state != PS_DASH
+    // Cast cancels a heavy attack mid-swing instead of waiting for recovery.
+    let w2 = test_world_gates()
+    w2.player.cast_cd = 0.0
+    let _ = test_step(mut w2, 0, IN_HEAVY, 1.0, 0.0, 0.01, mut out)
+    assert w2.player.state == PS_ATTACK && w2.player.atk_kind == AK_HEAVY
+    let _ = test_step(mut w2, 0, IN_CAST, 0.0, 0.0, 0.01, mut out)
+    assert w2.player.state == PS_CAST && w2.player.cast_cd > 0.9
+    // Parry can be dash-cancelled shortly after raising it.
+    let w3 = test_world_gates()
+    let _ = test_step(mut w3, 0, IN_PARRY, 1.0, 0.0, 0.01, mut out)
+    assert w3.player.state == PS_PARRY
+    for _i in 0..6 { let _ = test_step(mut w3, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    let _ = test_step(mut w3, 0, IN_DASH, 1.0, 0.0, 0.01, mut out)
+    assert w3.player.state == PS_DASH
+}

@@ -64,18 +64,18 @@ export function sheetsReady() {
 // face: which way the source sheet faces (+1 right, -1 left).
 // scale: integer pixel scale applied to the sheet.
 const ACTORS = {
-  hina: { set: 'miko', face: 1, scale: 1, shadow: 11 },
-  sumi: { set: 'kamaitachi', face: -1, scale: 1, shadow: 13, eliteHue: 238 },
-  chochin: { set: 'chochin', face: -1, scale: 1, shadow: 11, eliteSet: 'chochin_e' },
-  kasa: { set: 'kasa', face: -1, scale: 1, shadow: 9, eliteHue: 246 },
-  koi: { set: 'kitsune', face: -1, scale: 1, shadow: 11, eliteSet: 'kitsune_e' },
-  oni: { set: 'oni', face: -1, scale: 1, shadow: 13, eliteSet: 'oni_e' },
-  nekomata: { set: 'bakeneko', face: -1, scale: 1, shadow: 13, eliteHue: 250 },
-  tengu: { set: 'tengu', face: -1, scale: 1, shadow: 13, eliteHue: 205 },
-  bell_widow: { set: 'jorogumo', face: -1, scale: 2, shadow: 34, boss: true },
-  ink_crane: { set: 'daitengu', face: -1, scale: 1, shadow: 22, boss: true },
-  thief: { set: 'tamamo_h', setP2: 'tamamo_f', face: -1, scale: 1, shadow: 18, boss: true },
-  kiku: { set: 'kitsune_e', face: -1, scale: 1, shadow: 11 },
+  hina: { set: 'miko', face: 1, scale: 0.75, shadow: 8 },
+  sumi: { set: 'kamaitachi', face: -1, scale: 0.75, shadow: 10, eliteHue: 238 },
+  chochin: { set: 'chochin', face: -1, scale: 0.75, shadow: 8, eliteSet: 'chochin_e' },
+  kasa: { set: 'kasa', face: -1, scale: 0.75, shadow: 7, eliteHue: 246 },
+  koi: { set: 'kitsune', face: -1, scale: 0.75, shadow: 8, eliteSet: 'kitsune_e' },
+  oni: { set: 'oni', face: -1, scale: 0.75, shadow: 10, eliteSet: 'oni_e' },
+  nekomata: { set: 'bakeneko', face: -1, scale: 0.75, shadow: 10, eliteHue: 250 },
+  tengu: { set: 'tengu', face: -1, scale: 0.75, shadow: 10, eliteHue: 205 },
+  bell_widow: { set: 'jorogumo', face: -1, scale: 1.5, shadow: 26, boss: true },
+  ink_crane: { set: 'daitengu', face: -1, scale: 0.82, shadow: 18, boss: true },
+  thief: { set: 'tamamo_h', setP2: 'tamamo_f', face: -1, scale: 0.82, shadow: 15, boss: true },
+  kiku: { set: 'kitsune_e', face: -1, scale: 0.75, shadow: 8 },
 };
 
 // Boss moveId -> which attack sheet carries the wind-up (tell) and strike.
