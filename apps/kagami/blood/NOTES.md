@@ -1,0 +1,160 @@
+# KAGAMI 9.0 Blood core — implementation notes
+
+Source: `apps/kagami/blood/src/*.blood` (namespace `kagami`), single package, zero host imports.
+Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
+
+## Layout
+
+| File | Responsibility |
+|---|---|
+| `src/types.blood` | Contract constants, IDs, snapshot offsets, all Copy data structs, `World.new()` |
+| `src/util.blood` | RNG, math, derived stats, attack/enemy/boss/wave tables, target search |
+| `src/entities.blood` | Spawners for FX/text/telegraph/projectile/zone/delayed, cleanup, ring helper |
+| `src/damage.blood` | Player damage multipliers, enemy/boss damage, poise/BREAK, parry, player hurt/death/revive, area hits |
+| `src/player.blood` | Movement, light chain, heavy/cleave, dash + dash attack, parry, cast, form flip, input buffering |
+| `src/skills.blood` | All 15 active arts, 17 passives, duos, delayed skill effects |
+| `src/enemies.blood` | All 7 yokai, rise/chase/windup/strike/recover/stun, token system, locked telegraphs, wave spawning |
+| `src/boss.blood` | Bell Widow, Ink Crane, Mirror Thief two-phase scripts, phase shift, BREAK, death |
+| `src/progress.blood` | Run setup/resume, stage start, gates, draft, shop, events, grant helpers, debug/action impl |
+| `src/world.blood` | `tick_world`, projectiles, zones, arena flow, gate dwell, 3584-float snapshot writer |
+| `src/export.blood` | `k_*` WASM ABI exports, `blood_alloc` available from the Blood runtime |
+| `src/kagami_tests.blood` | Native Blood unit + full-run tests (16 tests) |
+
+## ABI / host assumptions
+
+- `k_tick(handle: u64, held, pressed, ax, ay, dt, mut out: [f32]) -> u32`: `out` lowers to
+  two wasm params `(ptr, len)`; pass `blood_alloc(3584*4, 16) >>> 0` and `3584`.
+  `handle` is an i64/BigInt from `k_init()`. Zero host imports.
+- `k_action`/`k_debug` return `1` on success, `0` otherwise. Events they generate are
+  queued and returned by the **next** `k_tick` (also `header[32]`). `k_tick` clears its
+  event accumulator after writing the snapshot so immediate debug/action calls never
+  re-emit stale events.
+- `k_resume_run` starts the requested stage immediately (boss is spawned on stage 1/3/5).
+  Call `k_set_slot` / `k_set_passive` after `k_resume_run` and before the first tick.
+  `reviveUsed` is not part of the resume signature and starts at 0; host should clear
+  `flags` bit 1 when saving a run where Second Wind was already spent.
+- `flags` bits (`k_begin_run` / `k_resume_run`): bit 0 (1) Opening Hand, bit 1 (2)
+  Second Wind, bit 2 (4) **Moonfall** hard mode. Moonfall multiplies enemy HP ×1.25,
+  enemy chase/move speed ×1.05 and boss HP ×1.25 (on top of the base boss HP below).
+  Everything else is unchanged.
+- Scenes: 1 ARENA, 2 BOSS, 3 GATES, 4 DRAFT, 5 SHOP, 6 EVENT, 7 DEAD, 8 ENDING.
+  DRAFT/SHOP/EVENT freeze the simulation; drive them with actions 1/2/3/4.
+  DEAD and ENDING are quiet (`k_tick` returns 0, snapshot still written).
+- GATES: player can move/cast/attack harmlessly. `gateNear = -1..2` (`-1` outside
+  rings; arena stages offer 3 gates, boss stages 2). Staying inside a ring for
+  0.8 s (`gateDwell` 0..1) auto-picks; pressing interact inside picks immediately;
+  `k_action(5, gateIdx)` also picks (`idx` 0..2).
+  Gate tables: stage 0 [BOON_ACTIVE, REST, SPIRIT], stage 1 [BOON_ACTIVE,
+  BOON_PASSIVE], stage 2 [BOON_ACTIVE, SHOP, MOON], stage 3 [BOON_ACTIVE,
+  BOON_PASSIVE], stage 4 [BOON_PASSIVE, EVENT, SPIRIT], stage 5 -> ending.
+  3-gate stages place rings at x = 128/320/512, y = 256, r = 44; 2-gate boss
+  stages keep x = 176/464, y = 256, r = 44.
+- `k_resume_run`: `stage = 0..5`; non-boss stage starts arena wave timer at 0.55 s.
+- Snapshot `zoom` (header[18]) is a normalized additive camera-kick `0..1`
+  (0 = rest, decays linearly), not an absolute scale factor (`shake` is 0..1 too).
+- Player `bloomT` (offset 30) is remaining Moonrise seconds (active while > 0).
+  `dashRechargeT` (offset 55) is remaining seconds until the next charge (0 when full).
+- `boss.state`: 0 intro/idle, 1 tell, 2 strike, 3 recover, 4 phaseShift, 5 BREAK/stun,
+  6 dead. `moveId` is the per-boss move id from the contract; `header[33]` mirrors it,
+  `header[34]` is remaining tell time.
+- Boss `stanceT` (offset 26) is remaining counter-stance seconds.
+- `k_set_slot(slot, 255, 0)` clears; valid levels are clamped to 1..3 (passives 0..3).
+- Boss telegraphs (owner=1), enemy telegraphs (owner=0), player-skill telegraphs
+  (owner=2, petal style). All telegraphs are created locked and never move.
+
+## Deliberate choices / contract ambiguities (documented deviations)
+
+1. **Poise scaling.** Enemy poise damage uses the attack's `poise` stat directly
+   (light 1 / L3 3 / heavy 3 / cleave 3 / dash 3 / skills 1-2), matching the small
+   enemy poise values (1-5). Boss poise (max **220**) scales those stats: light
+   ×**2.5** (L1/L2=2.5, L3=7.5), heavy/cleave/dash ×**5**, skills ×4; parry adds 35.
+   Boss regen +12/s after 1.5 s idle. Boss HP: Bell Widow **4400**, Ink Crane
+   **5600**, Mirror Thief **7200**.
+2. **Parry vs boss.** Parry applies +35 poise. If that breaks poise, full **1.0 s**
+   BREAK; otherwise it interrupts the boss into a 0.45 s stagger/recover. Break
+   damage multiplier stays ×1.3 and light-chain armor on unbroken bosses is
+   ×**0.75**.
+3. **Cleave lunge.** Contract omits cleave lunge; we use 60 (same as heavy). Cleave
+   hits its 2.35 rad arc (ring flag drives ring FX); it is not a full 360 hit.
+4. **Kasa shield.** Heavy/cleave/dash attack/parry stagger drop the shield for 1.5 s
+   and stun 0.8 s; poise break does the same. Light3 carries the `heavy` frame flag
+   and therefore also breaks the canopy (documented; light1/2 deal 35% damage).
+5. **Weapon identities** (base dmg/reach/kb/lunge/move: katana 1.0/1.0/1.0/1.0/1.0;
+   fan 0.94/0.98/0.9/0.9/1.12; odachi 1.2/1.08/1.1/0.78/0.88):
+   - **Katana:** heavy/cleave poise ×**1.15**, parry window +**0.02 s**.
+   - **Tessen Fan:** light hits slow non-boss enemies 0.8 s; L3 restores 1 dash
+     charge; basic cast cooldown ×**0.9**.
+   - **Odachi:** heavy/cleave poise ×1.5; hold-to-cleave upgrade threshold
+     **0.11 s** instead of 0.15 s.
+6. **Attack economy.** Light chain L1/L2/L3 = **12 / 15 / 24** damage, poise
+   **1 / 1 / 3** (timings/ranges/arcs/kb/lunge unchanged). Heavy 64 dmg / poise 3
+   (dur .38, active .18–.28). Cleave 78 dmg / poise 3 (dur .40, active .13–.23).
+   Held cleave repeats only at `atk_t >= 0.23` and a **0.36 s** repeat cadence;
+   repeats deal ×**0.72** damage (`cleave_repeat` per-attack flag; first cleave
+   from a fresh press is full 78), and each repeat re-aims in the normal
+   ±66° / 195 px cone (else keeps aim). Heavy->cleave hold upgrade still carries
+   `min(0.11, t + 0.02)`. Dash attack 68 dmg / poise 3 unchanged.
+7. **Shop.** Up to 3 offers in order: up to two rank-ups (kind 1, id = owned
+   upgradeable skill lv 1–2, cost 10), **Mystery Boon** (kind **2**, id 0, cost
+   **14**, sold flag; only offered if an unowned boon exists), then Petal Tonic
+   (kind 0, heal 3, cost 6). Fewer offers when pools are empty; buying a sold
+   slot or without enough gilt returns 0. Mystery Boon grants a random new
+   rank-1 boon, preferring an unowned active while an active slot is free, else
+   an unowned passive (duos only when their prereqs are owned). `shopCount` /
+   `shop_n` stay dynamic 1..3.
+8. **Events.** `open_event` chooses among ids 0, 1, 2 and avoids immediate
+   repeats (`last_event_id`). id 0 mirror_bargain, id 1 lantern_fox, id **2**
+   `moon_forge`: option 0 TEMPER upgrades a random owned skill below rank 3
+   (else +16 moonBonus); option 1 QUENCH +16 gilt. `eventOptCount` is 2.
+9. **Arena gates.** Stages 0/2/4 offer 3 gates at x 128/320/512, y 256, r 44;
+   boss stages 1/3 keep 2 gates at x 176/464, y 256, r 44. See the GATES note
+   above for the per-stage type tables (stage 0 [0,1,5], stage 2 [0,2,3],
+   stage 4 [6,4,5], stage 1/3 [0,6], stage 5 -> ending).
+10. **Lighter wave-start FX.** Enemy rise CAST_RING: dur 0.4, a 18 (was 30);
+    rise SHOCK_RING a 24 (was 34); enemy kill burst SHOCK_RING a 32 (was 44).
+11. **Region-themed waves.** Shrine W1–W3 avoid Koi/Tengu: W1 unchanged
+    (chochin, sumi, sumi, chochin, chochin, nekomata); W2 = kasa*, chochin,
+    chochin, sumi, sumi, sumi, nekomata; W3 = oni, chochin, chochin, kasa*,
+    nekomata, nekomata, sumi, sumi. Bamboo/Sanctum waves keep their
+    koi/tengu/oni mix.
+12. **Elite enemies** get the contract stat mods (hp×1.6, +1 poise, r+2, speed×1.06)
+    and only elite Oni gets the second slam; elite ranged enemies do not gain extra
+    projectiles (the contract only specifies the elite Oni slam).
+13. **Boss recover timings** are ~0.35–0.55 s followed by 0.10–0.12 s idle (contract
+    says "recover ~.45–.8"); bosses avoid repeating the same move, and Mirror Thief's
+    counter (move 3) is skipped while its 4 s cooldown runs.
+14. **Ink Crane STORM / WING_WAVES**: waves fire into the locked player direction from
+    three/four parallel offsets (lane previews are telegraphed from tell start); STORM
+    alternates left/right offsets every 0.16 s. FEATHER_RAIN's four seeded points are
+    around the player's locked position. This is our reading of "alternating wing waves
+    left→right".
+15. **Bell Widow TOLL2**: first expanding ring r130 over 0.75 s, second r130 started
+    0.3 s later and expanding over 0.75 s (both red, dodge-only, hit once on radius
+    crossing). Expanding ring damage checks a 13+PLAYER_R/2 px band against the ring
+    radius and marks hit once.
+16. **Bloom per hit** is not enumerated in the contract: light +5, heavy/cleave/dash
+    +9, skill hit +4, skill cast +4, kill +6, parry +12, perfect dodge +12, hurt −18;
+    sakura form ×1.15 and Moonrise ×0.3 apply. Moonrise clears its own timer at stage
+    start ("timers cleared") while current bloom value carries over.
+17. **Skill edge cases**: Mirror Image uses a 78 px capsule around the 120 px blink path
+    for its double cut. Plum Rain fills any missing of its 5 blossoms around the player;
+    Thunder Seal with no target in 180 px places one mark at aim×110. Fox Swap moves up
+    to 130 px toward the nearest target within 220 (stops short of its body) and drops
+    foxfire zones at both ends. Foxfire Step sets `foxfireT=3.0`; the next dash consumes
+    it, and casting while dashing consumes it immediately. Chain Draw pulls non-boss
+    targets toward the player to 70+10×(lv−1) px (not through the player).
+18. **Mirror Thief counter** triggers on any melee or skill-flagged damage hit (including
+    skill projectiles); basic cast and Twin Fang (non-skill flags) do not trigger it.
+    The blink places the Thief 70 px behind the player along the player's aim and
+    starts a 0.35 s gold SHADE_DASH tell (dmg 2, parryable, recover .42 s).
+19. **Debug helpers**: `cmd 4` with `a <= 0` runs the normal death/Second Wind path;
+    `cmd 5` requires a free active slot for an unowned active; `cmd 7` sets phase=1 and
+    49% hp immediately (no 1.2 s phaseShift animation, emits BOSS_PHASE); `cmd 9`
+    clears art, cast, parry and flip cooldowns; `cmd 2` advances one wave per call or
+    settles into GATES on the last wave.
+20. **Second Wind**: revive at 4 hp (capped by max), inv 1.5 s, staggers nearby enemies
+    within 150 px for 0.9 s, emits REVIVE; `reviveUsed` is header[35].
+21. **Wasm size** is ~176 KB (180,453 bytes after the 9.0 rebalance), slightly above
+    the ~40–150 KB target, with zero imports; this is mostly the Blood runtime/checked
+    arithmetic and the full 7-enemy/3-boss/32-boon logic in one cdylib (no wasm-opt is
+    installed on this machine to strip it further).

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>KAGAMI</title>
+<title>KAGAMI · 9.0 Blood Moon</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-<canvas id="view" width="640" height="360" tabindex="0" aria-label="KAGAMI game view"></canvas>
+<canvas id="view" width="640" height="360" tabindex="0" aria-label="KAGAMI game view. Use WASD to move, J light attack, K heavy or hold to cleave, Space dash, L parry, Q cast, F form, 1 to 3 arts, Enter interact, M map, Escape pause."></canvas>
 <div id="sr-status" class="sr-only" aria-live="polite" role="status" aria-atomic="true"></div>
-<div id="art-fallback" role="status">ART PACK UNAVAILABLE · CLASSIC ART<button id="art-retry" type="button">RELOAD ART</button></div>
+<div id="art-fallback" role="status">ART PLATES UNAVAILABLE · CLASSIC ART<button id="art-retry" type="button">RELOAD ART</button></div>
 <div id="rotate-hint" role="status">KEYBOARD REQUIRED<br><span>Touch controls are not available · open on a desktop keyboard</span></div>
 <div id="small-hint" role="status">SMALL WINDOW · RESIZE TO 960×540+ FOR READABLE TEXT</div>
 <div id="boot-status" role="status" aria-live="polite">
@@ -42,7 +42,7 @@
   });
   setTimeout(function () {
     if (!window.__KAGAMI_READY && !failed) fail('Startup timed out. Check your connection and reload.');
-  }, 10000);
+  }, 12000);
 })();
 </script>
 <script type="module" src="./js/main.js"></script>

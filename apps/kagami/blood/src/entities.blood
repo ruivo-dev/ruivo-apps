@@ -1,0 +1,246 @@
+namespace kagami
+
+// ── Spawners ────────────────────────────────────────────────────────────────
+
+priv fn spawn_fx(mut w: World, kind: u32, x: f32, y: f32, ax: f32, ay: f32, dur: f32, a: f32, b: f32, c: f32, aux: f32) {
+    let slot: u64 = MAX_FX
+    for i: u64 in 0..MAX_FX {
+        if w.fxs[i].active == 0 { slot = i; break }
+    }
+    if slot >= MAX_FX { slot = w.tick_count % MAX_FX }
+    w.fxs[slot] = Fx { active: 1, kind: kind, x: x, y: y, ax: ax, ay: ay, t: 0.0, dur: dur, a: a, b: b, c: c, aux: aux }
+}
+
+priv fn spawn_text(mut w: World, kind: u32, x: f32, y: f32, value: f32, size: f32, dur: f32) {
+    let slot: u64 = MAX_TEXTS
+    for i: u64 in 0..MAX_TEXTS {
+        if w.texts[i].active == 0 { slot = i; break }
+    }
+    if slot >= MAX_TEXTS { slot = w.tick_count % MAX_TEXTS }
+    w.texts[slot] = Text { active: 1, x: x, y: y, t: 0.0, dur: dur, kind: kind, value: value, size: size }
+}
+
+priv fn spawn_telegraph(mut w: World, shape: u32, x: f32, y: f32, ax: f32, ay: f32, a: f32, b: f32, style: u32, dur: f32, kind: u32, owner: u32, owner_idx: u32, extra: f32) -> i32 {
+    let slot: u64 = MAX_TELEGRAPHS
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w.telegraphs[i].active == 0 { slot = i; break }
+    }
+    if slot >= MAX_TELEGRAPHS { return -1 }
+    w.telegraphs[slot] = Telegraph {
+        active: 1, shape: shape, x: x, y: y, ax: ax, ay: ay, a: a, b: b, style: style,
+        t: 0.0, dur: dur, kind: kind, locked: 1, owner: owner, owner_idx: owner_idx,
+        extra: extra, shape2: 0, aux: 0.0,
+    }
+    slot.to_i32()
+}
+
+priv fn clear_telegraph_slot(mut w: World, idx: i32) {
+    if idx >= 0 && idx.to_u64() < MAX_TELEGRAPHS {
+        w.telegraphs[idx.to_u64()].active = 0
+    }
+}
+
+priv fn clear_enemy_telegraphs(mut w: World) {
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w.telegraphs[i].active != 0 && w.telegraphs[i].owner == 0 {
+            w.telegraphs[i].active = 0
+        }
+    }
+}
+
+priv fn clear_enemy_tells(mut w: World, idx: u32) {
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w.telegraphs[i].active != 0 && w.telegraphs[i].owner == 0 && w.telegraphs[i].owner_idx == idx {
+            w.telegraphs[i].active = 0
+        }
+    }
+}
+
+priv fn clear_boss_telegraphs(mut w: World) {
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w.telegraphs[i].active != 0 && w.telegraphs[i].owner == 1 {
+            w.telegraphs[i].active = 0
+        }
+    }
+}
+
+priv fn clear_all_telegraphs(mut w: World) {
+    for i: u64 in 0..MAX_TELEGRAPHS { w.telegraphs[i].active = 0 }
+}
+
+priv fn clear_all_projectiles(mut w: World) {
+    for i: u64 in 0..MAX_PROJECTILES { w.projectiles[i].active = 0 }
+}
+
+priv fn clear_enemy_projectiles(mut w: World) {
+    for i: u64 in 0..MAX_PROJECTILES {
+        if w.projectiles[i].active != 0 && w.projectiles[i].team == 1 {
+            w.projectiles[i].active = 0
+        }
+    }
+}
+
+priv fn clear_player_projectiles(mut w: World) {
+    for i: u64 in 0..MAX_PROJECTILES {
+        if w.projectiles[i].active != 0 && w.projectiles[i].team == 0 {
+            w.projectiles[i].active = 0
+        }
+    }
+}
+
+priv fn clear_all_zones(mut w: World) {
+    for i: u64 in 0..MAX_ZONES { w.zones[i].active = 0 }
+}
+
+priv fn clear_enemy_zones(mut w: World) {
+    for i: u64 in 0..MAX_ZONES {
+        if w.zones[i].active != 0 && w.zones[i].team == 1 { w.zones[i].active = 0 }
+    }
+}
+
+priv fn clear_player_zones(mut w: World) {
+    for i: u64 in 0..MAX_ZONES {
+        if w.zones[i].active != 0 && w.zones[i].team == 0 { w.zones[i].active = 0 }
+    }
+}
+
+priv fn clear_all_delayed(mut w: World) {
+    for i: u64 in 0..MAX_DELAYED { w.delayed[i].active = 0 }
+}
+
+priv fn clear_all_fx(mut w: World) {
+    for i: u64 in 0..MAX_FX { w.fxs[i].active = 0 }
+}
+
+priv fn clear_all_texts(mut w: World) {
+    for i: u64 in 0..MAX_TEXTS { w.texts[i].active = 0 }
+}
+
+priv fn clear_enemies(mut w: World) {
+    for i: u64 in 0..MAX_ENEMIES { w.enemies[i].active = 0 }
+}
+
+// Clear hostile boss pressure: telegraphs, projectiles, zones, delayed boss effects.
+priv fn clear_boss_pressure(mut w: World) {
+    clear_boss_telegraphs(mut w)
+    clear_enemy_projectiles(mut w)
+    clear_enemy_zones(mut w)
+    for i: u64 in 0..MAX_DELAYED {
+        if w.delayed[i].active != 0 && (w.delayed[i].kind == DK_ENEMY_CIRCLE || w.delayed[i].kind == DK_RING || w.delayed[i].kind == DK_SPAWN_CIRCLE || w.delayed[i].kind == DK_RING_SPAWN || w.delayed[i].kind == DK_ELITE_SLAM) {
+            w.delayed[i].active = 0
+        }
+    }
+}
+
+priv fn clear_stage_pressure(mut w: World) {
+    clear_all_telegraphs(mut w)
+    clear_all_projectiles(mut w)
+    clear_all_zones(mut w)
+    clear_all_delayed(mut w)
+}
+
+priv fn add_projectile(mut w: World, team: u32, kind: u32, x: f32, y: f32, vx: f32, vy: f32, r: f32, dmg: f32, pierce: u32, life: f32, poise: f32, kb: f32, slow_t: f32, skill: u32, heavy: u32, aux: f32) {
+    let slot: u64 = MAX_PROJECTILES
+    for i: u64 in 0..MAX_PROJECTILES {
+        if w.projectiles[i].active == 0 { slot = i; break }
+    }
+    if slot >= MAX_PROJECTILES { return }
+    w.projectiles[slot] = Projectile {
+        active: 1, team: team, kind: kind, x: x, y: y, vx: vx, vy: vy, r: r,
+        life: life, max_life: life, pierce: pierce, aux: aux,
+        dmg: dmg, poise: poise, kb: kb, slow_t: slow_t,
+        hit_mask: 0, hit_boss: 0, skill: skill, heavy: heavy,
+    }
+}
+
+priv fn add_zone(mut w: World, kind: u32, x: f32, y: f32, r: f32, dur: f32, tick: f32, team: u32, dmg: f32, poise: f32, aux: f32, skill: u32, slow_t: f32) {
+    let slot: u64 = MAX_ZONES
+    for i: u64 in 0..MAX_ZONES {
+        if w.zones[i].active == 0 { slot = i; break }
+    }
+    if slot >= MAX_ZONES { return }
+    w.zones[slot] = Zone {
+        active: 1, kind: kind, x: x, y: y, r: r, t: 0.0, dur: dur, tick: tick, team: team,
+        aux: aux, vx: 0.0, vy: 0.0, tick_t: 0.0, dmg: dmg, poise: poise, slow_t: slow_t, skill: skill,
+    }
+}
+
+priv fn add_delayed(mut w: World, kind: u32, x: f32, y: f32, r: f32, t_init: f32, dur: f32, dmg: f32, poise: f32, a: f32, b: f32, c: f32, target: u32) {
+    let slot: u64 = MAX_DELAYED
+    for i: u64 in 0..MAX_DELAYED {
+        if w.delayed[i].active == 0 { slot = i; break }
+    }
+    if slot >= MAX_DELAYED { return }
+    w.delayed[slot] = Delayed {
+        active: 1, kind: kind, x: x, y: y, r: r, t: t_init, dur: dur,
+        dmg: dmg, poise: poise, a: a, b: b, c: c, target: target,
+    }
+}
+
+priv fn spawn_ring_effect(mut w: World, x: f32, y: f32, outer: f32, dur: f32, dmg: f32, delay: f32) {
+    spawn_telegraph(mut w, TS_RING, x, y, 0.0, 0.0, outer, 0.0, ST_RED, dur + delay, 11, 1, 0, 0.0)
+    add_delayed(mut w, DK_RING, x, y, outer, -delay, dur, dmg, 0.0, 0.0, 0.0, 0.0, 0)
+}
+
+// ── Cosmetic FX helpers ─────────────────────────────────────────────────────
+
+priv fn fx_slash_arc(mut w: World, x: f32, y: f32, ax: f32, ay: f32, range: f32, arc: f32, color: f32) {
+    spawn_fx(mut w, FX_SLASH_ARC, x, y, ax, ay, 0.18, range, arc, color, 0.0)
+}
+
+priv fn fx_slash_ring(mut w: World, x: f32, y: f32, range: f32, color: f32) {
+    spawn_fx(mut w, FX_SLASH_RING, x, y, 0.0, 0.0, 0.24, range, 0.0, color, 0.0)
+}
+
+priv fn fx_hit_spark(mut w: World, x: f32, y: f32, size: f32, color: f32) {
+    spawn_fx(mut w, FX_HIT_SPARK, x, y, 0.0, 0.0, 0.18, size, 0.0, color, 0.0)
+}
+
+priv fn fx_ring(mut w: World, kind: u32, x: f32, y: f32, r: f32, color: f32, dur: f32) {
+    spawn_fx(mut w, kind, x, y, 0.0, 0.0, dur, r, 0.0, color, 0.0)
+}
+
+priv fn fx_beam(mut w: World, kind: u32, x: f32, y: f32, ex: f32, ey: f32, color: f32, dur: f32) {
+    spawn_fx(mut w, kind, x, y, ex, ey, dur, 0.0, 0.0, color, 0.0)
+}
+
+priv fn fx_flash(mut w: World, r: f32, g: f32, b: f32, amt: f32) {
+    if amt > w.flash {
+        w.flash = amt
+        w.flash_r = r
+        w.flash_g = g
+        w.flash_b = b
+    }
+}
+
+// ── Cosmetic aging ──────────────────────────────────────────────────────────
+
+priv fn update_telegraphs(mut w: World, dt: f32) {
+    for i: u64 in 0..MAX_TELEGRAPHS {
+        if w.telegraphs[i].active != 0 {
+            w.telegraphs[i].t += dt
+            if w.telegraphs[i].t >= w.telegraphs[i].dur {
+                w.telegraphs[i].active = 0
+            }
+        }
+    }
+}
+
+priv fn update_fx_texts(mut w: World, dt: f32) {
+    for i: u64 in 0..MAX_FX {
+        if w.fxs[i].active != 0 {
+            w.fxs[i].t += dt
+            if w.fxs[i].t >= w.fxs[i].dur + 0.05 {
+                w.fxs[i].active = 0
+            }
+        }
+    }
+    for i: u64 in 0..MAX_TEXTS {
+        if w.texts[i].active != 0 {
+            w.texts[i].t += dt
+            if w.texts[i].t >= w.texts[i].dur + 0.05 {
+                w.texts[i].active = 0
+            }
+        }
+    }
+}

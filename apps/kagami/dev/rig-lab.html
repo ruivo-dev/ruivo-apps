@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KAGAMI 9.0 · rig lab</title>
+<style>
+  html, body { margin: 0; background: #05070d; color: #b4d3e6; font: 12px ui-monospace, Menlo, Consolas, monospace; }
+  #stage { padding: 0; }
+  canvas#cv { display: block; image-rendering: pixelated; image-rendering: crisp-edges; background: #0b1020; }
+  #ui { position: fixed; left: 8px; bottom: 8px; background: rgba(8,12,24,.86); border: 1px solid #24365c; padding: 6px 8px; display: none; gap: 4px; flex-wrap: wrap; align-items: center; max-width: 1260px; }
+  #ui.on { display: flex; }
+  #ui button, #ui select { background: #131f3a; color: #cfe0f4; border: 1px solid #2c4674; font: 11px ui-monospace, monospace; padding: 2px 6px; cursor: pointer; }
+  #ui button.sel { background: #f6c453; color: #131a2e; border-color: #ffe9a8; }
+  #ui label { display: inline-flex; gap: 3px; align-items: center; color: #8fb0cc; }
+  #ui input[type=range] { width: 120px; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div id="ui"></div>
+<script type="module">
+const { drawActor, drawRigSheet, rigCacheInfo } = await import('../js/rig.js?v=' + Date.now());
+
+const q = new URLSearchParams(location.search);
+const shot = q.get('shot') || 'anim';
+const cv = document.getElementById('cv');
+const g = cv.getContext('2d');
+g.imageSmoothingEnabled = false;
+const zoom = Number(q.get('zoom') || 2);
+const KINDS = ['hina', 'thief', 'sumi', 'chochin', 'kasa', 'koi', 'oni', 'nekomata', 'tengu', 'bell_widow', 'ink_crane'];
+const DIRS = { E: [1, 0], W: [-1, 0], S: [0, 1], N: [0, -1], SE: [0.7071, 0.7071], SW: [-0.7071, 0.7071], NE: [0.7071, -0.7071], NW: [-0.7071, -0.7071] };
+const DIR_ORDER = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
+const DIR_LABEL = { E: 'RIGHT →', W: '← LEFT', S: 'DOWN ↓', N: 'UP ↑', SE: 'DOWN-RIGHT', SW: 'DOWN-LEFT', NE: 'UP-RIGHT', NW: 'UP-LEFT' };
+
+// ---------------------------------------------------------------------------
+// dark arena backdrop (lab only — QA staging, not shipped art)
+// ---------------------------------------------------------------------------
+let bd = null;
+function backdrop() {
+  if (bd) return bd;
+  const c = document.createElement('canvas'); c.width = 640; c.height = 360;
+  const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
+  x.fillStyle = '#070b18'; x.fillRect(0, 0, 640, 360);
+  // night sky bands above the stage line
+  const bands = ['#070b18', '#0a1022', '#0d152d', '#111b38', '#162246'];
+  for (let i = 0; i < 5; i++) { x.fillStyle = bands[i]; x.fillRect(0, i * 14, 640, 14); }
+  // blood moon glow
+  for (let r = 150; r > 8; r -= 6) {
+    x.fillStyle = `rgba(${Math.min(255, 150 + r)}, ${30 + (r >> 2)}, 40, ${r > 120 ? 0.035 : 0.05})`;
+    x.beginPath(); x.arc(548, 26, r, 0, 7); x.fill();
+  }
+  x.fillStyle = '#e8484c'; x.beginPath(); x.arc(548, 26, 26, 0, 7); x.fill();
+  x.fillStyle = '#c62f3b'; x.beginPath(); x.arc(540, 20, 20, 0, 7); x.fill();
+  x.fillStyle = '#ff8a78'; x.beginPath(); x.arc(556, 18, 10, 0, 7); x.fill();
+  // far torii silhouettes
+  x.fillStyle = '#0a0f1e';
+  for (const tx of [70, 150, 490]) {
+    x.fillRect(tx, 34, 6, 54); x.fillRect(tx + 34, 34, 6, 54); x.fillRect(tx - 6, 30, 52, 6); x.fillRect(tx - 2, 40, 44, 4);
+  }
+  // floor
+  x.fillStyle = '#0d1426'; x.fillRect(0, 90, 640, 270);
+  // perspective stone floor: rows of cobbles
+  let seed = 1337;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const tones = ['#0f172b', '#121b32', '#16203a', '#101828', '#192441'];
+  let y = 92, row = 0;
+  while (y < 360) {
+    const h = 10 + row * 2.3;
+    let xx = -rnd() * 40;
+    while (xx < 640) {
+      const w = 34 + rnd() * 30 + row * 3;
+      x.fillStyle = tones[(rnd() * tones.length) | 0];
+      x.fillRect(Math.round(xx) + 1, Math.round(y) + 1, Math.round(w) - 2, Math.round(h) - 2);
+      if (rnd() < 0.25) { x.fillStyle = 'rgba(120,150,200,0.08)'; x.fillRect(Math.round(xx) + 2, Math.round(y) + 2, Math.round(w) - 5, 2); }
+      xx += w;
+    }
+    y += h; row++;
+  }
+  // floor vignette (dithered dark edges)
+  x.fillStyle = 'rgba(5,7,15,0.35)'; x.fillRect(0, 90, 640, 2); x.fillRect(0, 350, 640, 10);
+  // shrine rim haze
+  x.fillStyle = 'rgba(214,58,63,0.06)'; x.fillRect(0, 90, 640, 26);
+  bd = c; return c;
+}
+
+function resetCanvas(w, h) {
+  cv.width = w; cv.height = h; cv.style.width = (w * zoom) + 'px'; cv.style.height = (h * zoom) + 'px';
+  g.imageSmoothingEnabled = false;
+  return g;
+}
+function bgFull(w, h) {
+  g.drawImage(backdrop(), 0, 0);
+  if (w !== 640 || h !== 360) { g.fillStyle = '#0a0f1d'; g.fillRect(0, 0, w, h); g.globalAlpha = 0.55; g.drawImage(backdrop(), 0, 0, 640, 360, 0, 0, w, h); g.globalAlpha = 1; if (h > 360) { g.fillStyle = 'rgba(8,12,24,0.78)'; g.fillRect(0, 0, w, h); g.globalAlpha = 0.33; g.drawImage(backdrop(), 0, 0, 640, 360, 0, 0, w, 360); g.globalAlpha = 1; } }
+  // subtle dot grid
+  g.fillStyle = 'rgba(110,140,190,0.05)';
+  for (let yy = 12; yy < h; yy += 24) for (let xx = 12; xx < w; xx += 24) g.fillRect(xx, yy, 1, 1);
+}
+function label(txt, x, y, col = '#8fb4d6', align = 'left', size = 9, bold = false) {
+  g.font = `${bold ? 'bold ' : ''}${size}px ui-monospace, Menlo, monospace`;
+  g.textAlign = align; g.textBaseline = 'alphabetic';
+  g.fillStyle = '#05070e'; g.fillText(txt, x + 1, y + 1);
+  g.fillStyle = col; g.fillText(txt, x, y);
+}
+function pose(over) {
+  return Object.assign({ clip: 'idle', t: 0, dirX: 1, dirY: 0, form: 0, elite: false, enraged: false, phase: 0, hitFlash: 0, alpha: 1, moveId: 0, state: 0, stateT: 0, stateDur: 0, seed: 1, scale: 1, time: 0, weapon: 0, _lab: true }, over || {});
+}
+// default durations for lab stepping when host dur not given
+const DUR = { light1: .16, light2: .17, light3: .26, heavy: .38, cleave: .40, dashatk: .24, cast: .14, parry: .28, dash: .14, hurt: .25, flip: .12, dead: .85, charge: .4, counter: .5, intro: .8, phaseShift: 1.2, break: 1.5, tell: .55, strike: .15, recover: .45, rise: .42, windup: .5, stun: .9 };
+
+function sampleTimes(clip, n, durOverride) {
+  const d = durOverride || DUR[clip] || 0.3;
+  const out = [];
+  const loop = ['idle', 'run', 'charge', 'chase', 'shield'].includes(clip);
+  for (let i = 0; i < n; i++) out.push(loop ? (i / n) * d : (i / (n - 1)) * d * 0.999);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// SHOT: hina / thief clip sheets
+// ---------------------------------------------------------------------------
+function shotActorSheet(kind) {
+  const form = Number(q.get('form') || 0);
+  const set = Number(q.get('set') || 1);
+  const cols = Number(q.get('cols') || 12);
+  const W = 720; const rowH = 76;
+  let rows;
+  if (kind === 'hina') {
+    if (set === 1) rows = [['idle', 2.4, true], ['run', 0.4, true], ['light1', .16], ['light2', .17], ['light3', .26], ['heavy', .38]];
+    else if (set === 2) rows = [['cleave', .40], ['dashatk', .24], ['cast', .15], ['parry', .28], ['dash', .14], ['hurt', .25]];
+    else rows = [['flip', .12], ['dead', .85], ['charge', .4, true], ['idle', 2.4, true], ['light1', .16], ['heavy', .38]];
+  } else {
+    if (set === 1) rows = [['idle', 2.4, true], ['run', 0.4, true], ['counter', .5], ['tell', .5], ['light1', .16], ['light2', .17]];
+    else if (set === 2) rows = [['light3', .26], ['heavy', .38], ['cleave', .40], ['dashatk', .24], ['cast', .15], ['parry', .28]];
+    else rows = [['intro', .8], ['phaseShift', 1.2], ['break', 1.5], ['dead', .85], ['dash', .14], ['hurt', .25]];
+  }
+  const H = 30 + rows.length * rowH + 10;
+  resetCanvas(W, H); bgFull(W, H);
+  label(`KAGAMI 9.0 rig lab — ${kind.toUpperCase()}${kind === 'hina' ? (form ? ' · INK FORM' : ' · SAKURA FORM') : ''} — clip sheet ${set} (side view, 60fps frames)`, 10, 17, '#f6c453', 'left', 10, true);
+  for (let r = 0; r < rows.length; r++) {
+    const [clip, d, loop] = rows[r]; const y0 = 24 + r * rowH;
+    g.fillStyle = 'rgba(8,12,24,0.5)'; g.fillRect(6, y0, W - 12, rowH - 4);
+    g.fillStyle = 'rgba(70,100,150,0.25)'; g.fillRect(6, y0, W - 12, 1);
+    label(clip.toUpperCase(), 14, y0 + 14, '#f6c453', 'left', 9, true);
+    const n = cols; const x0 = 82, x1 = W - 24;
+    for (let i = 0; i < n; i++) {
+      const tt = loop ? (i / n) * d : (i / (n - 1)) * d * 0.9995;
+      const x = x0 + (x1 - x0) * (i / (n - 1));
+      // ground tick
+      g.fillStyle = 'rgba(120,150,200,0.2)'; g.fillRect(Math.round(x) - 14, y0 + rowH - 16, 29, 1);
+      drawActor(g, kind, x, y0 + rowH - 17, pose({ clip, t: tt, dur: d, dirX: 1, dirY: 0, form, weapon: Number(q.get('weapon') || 0), _lab: loop }));
+      if (!loop) label(String(Math.round(tt * 60)), x + 11, y0 + rowH - 18, '#5d7fa8', 'left', 7);
+    }
+  }
+  return { W, H };
+}
+
+// ---------------------------------------------------------------------------
+// SHOT: roster
+// ---------------------------------------------------------------------------
+function shotRoster() {
+  const W = 640, H = 360;
+  resetCanvas(W, H); bgFull(W, H);
+  label('KAGAMI 9.0 "BLOOD MOON" — unified rig roster', 14, 18, '#f6c453', 'left', 11, true);
+  label('one procedural pixel rig · 8-way facing · cel shading + 1px ink · 1:1 pixels', 14, 30, '#8fb4d6', 'left', 8);
+  // row 1: yokai
+  const row1 = [['sumi', 62, 170, 'SUMI', 'ink rat'], ['chochin', 128, 166, 'CHOCHIN', 'lantern imp'], ['koi', 196, 150, 'KOI', 'koi spirit'], ['nekomata', 262, 172, 'NEKOMATA', 'cat yokai'], ['tengu', 328, 168, 'TENGU', 'gale crow'], ['kasa', 396, 176, 'KASA', 'umbrella'], ['oni', 478, 186, 'ONI', 'brute'],];
+  for (const [k, x, y, n, d] of row1) {
+    g.fillStyle = 'rgba(6,9,18,0.5)'; g.fillRect(x - 30, y - 66, 60, 74);
+    drawActor(g, k, x, y, pose({ clip: 'chase', t: 0.13, dirX: -0.7, dirY: 0.7, time: 1 }));
+    label(n, x, y + 13, '#ffe9a8', 'center', 8, true); label(d, x, y + 22, '#7d9cc0', 'center', 7);
+  }
+  // row 2: hina forms, thief, elites
+  const y2 = 322;
+  const row2 = [['hina', 66, 0, false, 'HINA · SAKURA', 'shrine keeper'], ['hina', 170, 1, false, 'HINA · INK', 'form 1'], ['thief', 272, 0, false, 'MIRROR THIEF', 'mirror shade'], ['hina', 372, 1, true, 'HINA · ELITE', 'elite halo'], ['thief', 470, 0, true, 'THIEF · ENRAGED', 'phase 1'], ['sumi', 560, 0, true, 'SUMI · ELITE', 'crowned'],];
+  for (const [k, x, form, el, n, d] of row2) {
+    if (el && k === 'sumi') drawActor(g, k, x, y2, pose({ clip: 'chase', t: 0.13, dirX: -0.7, dirY: 0.7, elite: true, time: 1 }));
+    else drawActor(g, k, x, y2, pose({ clip: k === 'thief' ? 'counter' : 'idle', t: 0.3, dirX: -0.55, dirY: 0.84, form, elite: el, enraged: el && k === 'thief', time: 2 }));
+    label(n, x, y2 - 76, '#ffe9a8', 'center', 8, true); label(d, x, y2 - 67, '#7d9cc0', 'center', 7);
+  }
+  return { W, H };
+}
+
+// ---------------------------------------------------------------------------
+// SHOT: enemies matrix
+// ---------------------------------------------------------------------------
+function shotEnemies() {
+  const kinds = (q.get('kinds') || 'sumi,chochin,kasa,koi,nekomata,tengu,oni').split(',');
+  const W = 760; const rowH = 78; const H = 30 + kinds.length * rowH + 8;
+  resetCanvas(W, H); bgFull(W, H);
+  label('YOKAI — clip key poses (side view; chase loop; windup→strike→recover→stun→dead)', 12, 17, '#f6c453', 'left', 10, true);
+  const cols = [
+    ['rise', 0.30, 'rise'], ['chase', 0.12, 'chase'], ['chase', 0.28, 'chase'], ['windup', 0.55, 'windup'], ['strike', 0.38, 'strike'], ['recover', 0.30, 'recover'], ['stun', 0.35, 'stun'], ['dead', 0.45, 'dead'], ['chase*', 0.14, 'chase'],
+  ];
+  const xs = [58, 134, 210, 294, 386, 470, 548, 628, 706];
+  for (const [i, c] of cols.entries()) label(c[2].toUpperCase(), xs[i], 30, i === 8 ? '#f6c453' : '#7d9cc0', 'center', 7, true);
+  for (let r = 0; r < kinds.length; r++) {
+    const k = kinds[r]; const y0 = 34 + r * rowH; const base = y0 + rowH - 12;
+    g.fillStyle = 'rgba(8,12,24,0.5)'; g.fillRect(6, y0, W - 12, rowH - 4);
+    label(k.toUpperCase(), 12, y0 + 14, '#f6c453', 'left', 9, true);
+    for (let i = 0; i < cols.length; i++) {
+      const [clip, frac, name] = cols[i];
+      const d = DUR[clip] || 0.4;
+      const t = clip === 'chase' ? frac : frac * d;
+      g.fillStyle = 'rgba(120,150,200,0.16)'; g.fillRect(xs[i] - 26, base, 52, 1);
+      drawActor(g, k, xs[i], base, pose({ clip, t, dur: d, dirX: 0.94, dirY: 0.34, elite: i === 8, time: r }));
+    }
+  }
+  return { W, H };
+}
+
+// ---------------------------------------------------------------------------
+// SHOT: bosses
+// ---------------------------------------------------------------------------
+function shotBosses() {
+  const boss = q.get('boss') || 'bell_widow';
+  const W = 1180, rowH = 208, H = 34 + 5 * rowH + 8;
+  resetCanvas(W, H); bgFull(W, H);
+  const cw = 190, x0 = 24;
+  let rows;
+  if (boss === 'bell_widow') {
+    rows = [
+      [['idle', .3, 0, 0, 1.5], ['tell', .72, 0, 0, .55], ['tell', .72, 1, 0, .8], ['tell', .68, 2, 0, .62], ['tell', .72, 3, 0, .58], ['tell', .72, 4, 0, .8]],
+      [['strike', .5, 0, 0, .15], ['strike', .5, 1, 0, .3], ['strike', .55, 2, 0, .26], ['strike', .5, 3, 0, .15], ['strike', .5, 4, 0, .3], ['recover', .3, 0, 0, .5]],
+      [['idle', .3, 0, 1, 1.5], ['tell', .72, 0, 1, .55], ['tell', .72, 1, 1, .8], ['tell', .68, 2, 1, .62], ['tell', .72, 3, 1, .58], ['tell', .72, 4, 1, .8]],
+      [['strike', .5, 0, 1, .15], ['strike', .5, 1, 1, .3], ['strike', .55, 2, 1, .26], ['strike', .5, 3, 1, .15], ['strike', .5, 4, 1, .3], ['phaseShift', .7, 0, 1, 1.2]],
+      [['intro', .55, 0, 0, .8], ['phaseShift', .55, 0, 1, 1.2], ['phaseShift', .85, 0, 1, 1.2], ['break', .5, 0, 1, 1.5], ['dead', .5, 0, 0, 1.1], ['recover', .3, 0, 1, .5]],
+    ];
+  } else if (boss === 'ink_crane') {
+    rows = [
+      [['idle', .3, 0, 0, 1.5], ['tell', .72, 0, 0, .72], ['tell', .72, 1, 0, .62], ['tell', .72, 2, 0, .66], ['tell', .72, 3, 0, .6], ['tell', .72, 4, 0, .55]],
+      [['strike', .45, 0, 0, .16], ['strike', .45, 1, 0, .24], ['strike', .45, 2, 0, .2], ['strike', .35, 3, 0, .3], ['strike', .45, 4, 0, .3], ['recover', .3, 0, 0, .55]],
+      [['idle', .3, 0, 1, 1.5], ['tell', .72, 0, 1, .72], ['tell', .72, 1, 1, .62], ['tell', .72, 2, 1, .66], ['tell', .72, 3, 1, .6], ['tell', .72, 4, 1, .55]],
+      [['strike', .45, 0, 1, .16], ['strike', .45, 1, 1, .24], ['strike', .45, 2, 1, .2], ['strike', .35, 3, 1, .3], ['strike', .45, 4, 1, .3], ['phaseShift', .7, 0, 1, 1.2]],
+      [['intro', .45, 0, 0, .8], ['phaseShift', .45, 0, 1, 1.2], ['phaseShift', .72, 0, 1, 1.2], ['break', .32, 0, 1, 1.5], ['dead', .45, 0, 0, 1.1], ['recover', .3, 0, 1, .55]],
+    ];
+  } else {
+    rows = [
+      [['idle', .3, 0, 0, 1.5], ['counter', .3, 0, 0, 1.5], ['intro', .42, 0, 0, .8], ['tell', .6, 0, 0, .5], ['tell', .6, 1, 0, .42], ['tell', .6, 2, 0, .5]],
+      [['strike', .45, 0, 0, .15], ['strike', .45, 1, 0, .12], ['strike', .45, 2, 0, .16], ['strike', .5, 5, 0, .16], ['recover', .3, 0, 0, .45], ['break', .4, 0, 0, 1.5]],
+      [['phaseShift', .45, 0, 0, 1.2], ['phaseShift', .72, 0, 0, 1.2], ['dead', .5, 0, 0, .85], ['idle', .3, 0, 1, 1.5], ['tell', .65, 1, 1, .42], ['strike', .45, 1, 1, .12]],
+    ];
+  }
+  label(`BOSS — ${boss.toUpperCase()} · key poses (tell vs strike by moveId; P1 = phase 2 palette / enraged)`, 14, 18, '#f6c453', 'left', 11, true);
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      const [clip, frac, mv, enr, sd] = rows[r][c];
+      const cx = x0 + c * cw + cw / 2 - 12, base = 28 + r * rowH + 182;
+      g.fillStyle = 'rgba(8,12,24,0.42)'; g.fillRect(x0 + c * cw, 26 + r * rowH, cw - 6, rowH - 12);
+      g.fillStyle = 'rgba(70,100,150,0.22)'; g.fillRect(x0 + c * cw, 26 + r * rowH, cw - 6, 1);
+      g.fillStyle = 'rgba(120,150,200,0.2)'; g.fillRect(cx - 46, base, 93, 1);
+      const isLoop = clip === 'idle';
+      drawActor(g, boss, cx, base, pose({ clip, moveId: mv, dirX: 0.94, dirY: 0.34, enraged: !!enr, phase: enr, scale: boss === 'thief' ? 1.15 : 1, stateT: frac * sd, stateDur: isLoop ? 0 : sd, t: frac * sd, dur: sd, _lab: isLoop }));
+      label(`${clip.toUpperCase()}${clip === 'tell' || clip === 'strike' ? ' mv' + mv : ''}${enr ? ' · P1' : ''}`, cx, base + 14, '#8fb4d6', 'center', 8);
+    }
+  }
+  return { W, H };
+}
+
+// ---------------------------------------------------------------------------
+// SHOT: directions (8-way)
+// ---------------------------------------------------------------------------
+function shotDirections() {
+  const kind = q.get('kind') || 'hina';
+  const clips = (q.get('clips') || 'run,light1,light3,heavy').split(',');
+  const W = 800, H = 46 + clips.length * 88;
+  resetCanvas(W, H); bgFull(W, H);
+  label(`8-WAY FACING — ${kind.toUpperCase()} — ${clips.join(' / ')} (contact/mid frames)`, 14, 18, '#f6c453', 'left', 10, true);
+  for (let d = 0; d < 8; d++) label(DIR_LABEL[DIR_ORDER[d]], 96 + d * 88, 36, '#7d9cc0', 'center', 8, true);
+  const FR = { run: 0.1, light1: 0.075, light2: 0.075, light3: 0.13, heavy: 0.21, cleave: 0.15, dashatk: 0.06, cast: 0.055, parry: 0.07, dash: 0.05, hurt: 0.06, chase: 0.12, windup: 0.3, strike: 0.06, tell: 0.35, dead: 0.4, idle: 0.3, counter: 0.25, stun: 0.3, recover: 0.1, rise: 0.28 };
+  for (let r = 0; r < clips.length; r++) {
+    const clip = clips[r], dur = DUR[clip] || 0.4, tt = FR[clip] || 0.3;
+    const y = 80 + r * 88;
+    g.fillStyle = 'rgba(8,12,24,0.5)'; g.fillRect(6, y - 58, W - 12, 84);
+    label(clip.toUpperCase(), 14, y - 2, '#f6c453', 'left', 9, true);
+    for (let d = 0; d < 8; d++) {
+      const [dx, dy] = DIRS[DIR_ORDER[d]];
+      const cx = 96 + d * 88;
+      g.fillStyle = 'rgba(120,150,200,0.18)'; g.fillRect(cx - 28, y, 57, 1);
+      // facing arrow on the floor
+      g.save(); g.translate(cx, y); g.strokeStyle = 'rgba(246,196,83,0.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 0); g.lineTo(dx * 24, dy * 10); g.stroke();
+      g.fillStyle = '#f6c453'; g.beginPath(); g.arc(dx * 24, dy * 10, 2, 0, 7); g.fill(); g.restore();
+      drawActor(g, kind, cx, y, pose({ clip, t: tt, dur, dirX: dx, dirY: dy, form: Number(q.get('form') || 0), moveId: Number(q.get('moveId') || 0), weapon: Number(q.get('weapon') || 0) }));
+    }
+  }
+  return { W, H };
+}
+
+// ---------------------------------------------------------------------------
+// SHOT: bench (performance)
+// ---------------------------------------------------------------------------
+function shotBench() {
+  const W = 640, H = 360; resetCanvas(W, H); bgFull(W, H);
+  const kinds = ['hina', 'thief', 'sumi', 'chochin', 'kasa', 'koi', 'oni', 'nekomata', 'tengu', 'bell_widow', 'ink_crane'];
+  const actors = [];
+  for (let i = 0; i < 30; i++) {
+    actors.push({ kind: kinds[i % kinds.length], x: 40 + (i % 10) * 60, y: 130 + Math.floor(i / 10) * 80, ph: i * 0.137, dir: (i % 8) });
+  }
+  const dirs = Object.values(DIRS);
+  const clipsA = ['chase', 'run', 'idle', 'windup', 'strike', 'recover', 'chase', 'idle'];
+  const clipsB = ['idle', 'tell', 'strike', 'recover', 'idle', 'phaseShift', 'break', 'dead'];
+  const N = 600;
+  // warmup: 12 frames to fill caches
+  const t0 = performance.now();
+  for (let f = 0; f < N; f++) {
+    g.drawImage(backdrop(), 0, -80);
+    for (let i = 0; i < actors.length; i++) {
+      const a = actors[i]; const isBoss = a.kind === 'bell_widow' || a.kind === 'ink_crane' || a.kind === 'thief';
+      const tt = f / 60 + a.ph;
+      const clip = isBoss ? clipsB[Math.floor(tt * 0.8 + i) % clipsB.length] : (a.kind === 'hina' || a.kind === 'thief' ? (i % 3 === 0 ? 'run' : 'light' + (1 + Math.floor(tt * 4) % 3)) : clipsA[Math.floor(tt * 2 + i) % clipsA.length]);
+      const d = dirs[(a.dir + Math.floor(tt * 1.5)) % 8];
+      drawActor(g, a.kind, a.x + Math.sin(tt * 2) * 20, a.y, pose({ clip, t: clip === 'run' || clip === 'idle' || clip === 'chase' ? tt : (tt * 1.3) % 0.3, dur: DUR[clip] || 0.4, dirX: d[0], dirY: d[1], form: i & 1, elite: !!(i % 5 === 2), phase: (i % 4 === 0) ? 1 : 0, moveId: i % 6, time: f / 60, _lab: (clip === 'run' || clip === 'idle' || clip === 'chase') }));
+    }
+  }
+  const dt = performance.now() - t0;
+  // second pass measuring pure cached frame cost
+  const t1 = performance.now();
+  for (let f = 0; f < N; f++) {
+    for (let i = 0; i < actors.length; i++) {
+      const a = actors[i];
+      drawActor(g, a.kind, a.x, a.y, pose({ clip: a.kind === 'hina' ? 'run' : a.kind === 'bell_widow' ? 'idle' : 'chase', t: (f / 60 + a.ph), form: i & 1, _lab: a.kind === 'hina' || a.kind === 'bell_widow' }));
+    }
+  }
+  const dt2 = performance.now() - t1;
+  const res = { frames: N, actors: 30, mixedMsPerFrame: +(dt / N).toFixed(3), cachedMsPerFrame: +(dt2 / N).toFixed(3), cache: rigCacheInfo() };
+  window.__bench = res;
+  label('BENCH · 600 frames × 30 actors', 20, 40, '#f6c453', 'left', 12, true);
+  label(`mixed clips (incl. misses): ${res.mixedMsPerFrame} ms/frame`, 20, 62, '#ffe9a8', 'left', 10);
+  label(`cached hot path: ${res.cachedMsPerFrame} ms/frame`, 20, 78, '#ffe9a8', 'left', 10);
+  label(`cache entries: ${res.cache.size} / ${res.cache.max}`, 20, 94, '#8fb4d6', 'left', 10);
+  console.log('BENCH', JSON.stringify(res));
+  document.title = 'bench-done';
+  return { W, H };
+}
+
+// ---------------------------------------------------------------------------
+// SHOT: big (single actor close-up at lab zoom, for art review)
+// ---------------------------------------------------------------------------
+function shotBig() {
+  const kind = q.get('kind') || 'hina';
+  const clip = q.get('clip') || 'idle';
+  const dir = DIRS[q.get('dir') || 'E'];
+  const t = Number(q.get('t') || 0.1);
+  const d = Number(q.get('dur') || DUR[clip] || 0.4);
+  const W = Number(q.get('w') || 320), H = Number(q.get('h') || 180);
+  const ax = Number(q.get('ax') || 0), ay = Number(q.get('ay') || 0);
+  resetCanvas(W, H);
+  g.fillStyle = '#0d1426'; g.fillRect(0, 0, W, H);
+  g.globalAlpha = 0.6; g.drawImage(backdrop(), 160, 80, 320, 180, 0, 0, W, H); g.globalAlpha = 1;
+  g.fillStyle = 'rgba(8,12,24,0.35)'; g.fillRect(0, 0, W, H);
+  if (Number(q.get('zoom') || 2) <= 10) label(`${kind} · ${clip} · ${q.get('dir') || 'E'} · t=${t}`, 4, 10, '#f6c453', 'left', 7, true);
+  drawActor(g, kind, W / 2 + ax, H - 22 + ay, pose({ clip, t, dur: d, dirX: dir[0], dirY: dir[1], form: Number(q.get('form') || 0), elite: !!Number(q.get('elite') || 0), enraged: !!Number(q.get('enraged') || 0), phase: Number(q.get('enraged') || 0), moveId: Number(q.get('moveId') || 0), weapon: Number(q.get('weapon') || 0), stateT: t, stateDur: d, _lab: true }));
+  return { W, H };
+}
+
+// ---------------------------------------------------------------------------
+// SHOT: Hina weapon identity sheet (katana / tessen / odachi)
+// ---------------------------------------------------------------------------
+function shotWeapons() {
+  const W = 1180, rowH = 116, H = 34 + 3 * rowH + 12;
+  resetCanvas(W, H); bgFull(W, H);
+  label('HINA — WEAPON IDENTITY — pose.weapon: 0 katana · 1 tessen fan · 2 odachi (idle / light1 / heavy / cleave)', 12, 17, '#f6c453', 'left', 10, true);
+  const wn = ['KATANA (weapon 0)', 'TESSEN FAN (weapon 1)', 'ODACHI (weapon 2)'];
+  const groups = [
+    ['idle', 2.4, [0, 0.3]],
+    ['light1', .16, [0, .12, .5, .95]],
+    ['heavy', .38, [0, .22, .5, .85]],
+    ['cleave', .40, [0, .3, .45, .85]],
+  ];
+  const x0 = 112, x1 = W - 16, colW = (x1 - x0) / 16;
+  const form = Number(q.get('form') || 0);
+  for (let w = 0; w < 3; w++) {
+    const y0 = 26 + w * rowH, base = y0 + rowH - 16;
+    g.fillStyle = 'rgba(8,12,24,0.5)'; g.fillRect(6, y0, W - 12, rowH - 4);
+    g.fillStyle = 'rgba(70,100,150,0.25)'; g.fillRect(6, y0, W - 12, 1);
+    label(wn[w], 12, y0 + 17, '#f6c453', 'left', 9, true);
+    for (let ci = 0; ci < groups.length; ci++) {
+      const [clip, d, ts] = groups[ci];
+      const gx0 = x0 + ci * 4 * colW;
+      label(clip.toUpperCase(), gx0 + 2 * colW, y0 + 17, '#8fb4d6', 'center', 8, true);
+      for (let i = 0; i < ts.length; i++) {
+        const cx = gx0 + (i + 0.5) * colW;
+        const isLoop = clip === 'idle';
+        const tt = isLoop ? ts[i] : ts[i] * d;
+        g.fillStyle = 'rgba(120,150,200,0.18)'; g.fillRect(Math.round(cx) - 18, base, 37, 1);
+        if (!isLoop) label(String(Math.round(tt * 60)), cx + 11, base - 4, '#5d7fa8', 'left', 7);
+        drawActor(g, 'hina', cx, base, pose({ clip, t: tt, dur: d, dirX: 1, dirY: 0, form, weapon: w, _lab: isLoop }));
+      }
+    }
+  }
+  return { W, H };
+}
+
+// ---------------------------------------------------------------------------
+// SHOT: hit-flash & pale-backdrop readability (dark top, pale bottom)
+// ---------------------------------------------------------------------------
+function shotHit() {
+  const W = 1280, rowH = 62, kinds = [
+    ['hina', 0], ['hina', 1], ['thief', 0], ['thief', 1], ['sumi', 0], ['chochin', 0], ['kasa', 0],
+    ['koi', 0], ['nekomata', 0], ['tengu', 0], ['oni', 0], ['bell_widow', 0], ['ink_crane', 0],
+  ];
+  const secH = 30 + kinds.length * rowH + 6, H = secH * 2 + 8;
+  resetCanvas(W, H);
+  const flashes = [0, 0.35, 0.65, 1.0];
+  const xs = [250, 508, 766, 1024];
+  for (let s = 0; s < 2; s++) {
+    const y0 = 4 + s * secH;
+    g.fillStyle = s === 0 ? '#101a2e' : '#e4ddcf'; g.fillRect(0, y0, W, secH);
+    if (s === 0) { g.globalAlpha = 0.4; g.drawImage(backdrop(), 0, y0); g.globalAlpha = 1; }
+    label(s === 0 ? 'HIT FLASH — warm paper/amber rim + tint (dark backdrop)' : 'HIT FLASH — drawing stays readable + Mirror Thief keyline (pale backdrop)', 12, y0 + 13, s === 0 ? '#f6c453' : '#2c2418', 'left', 9, true);
+    for (let c = 0; c < 4; c++) label('flash ' + flashes[c], xs[c], y0 + 26, s === 0 ? '#7d9cc0' : '#5a4a36', 'center', 8, true);
+    for (let r = 0; r < kinds.length; r++) {
+      const [k, form] = kinds[r], base = y0 + 38 + r * rowH + rowH - 16;
+      label(k.toUpperCase() + (k === 'hina' ? (form ? ' INK' : ' SAKURA') : k === 'thief' ? (form ? ' P2' : ' P1') : ''), 12, base - 24, s === 0 ? '#f6c453' : '#3a2c1c', 'left', 8, true);
+      for (let c = 0; c < 4; c++) {
+        const x = xs[c];
+        g.fillStyle = s === 0 ? 'rgba(120,150,200,0.16)' : 'rgba(70,50,30,0.18)'; g.fillRect(x - 50, base, 101, 1);
+        const sc = (k === 'bell_widow' || k === 'ink_crane' || k === 'thief') ? 0.62 : 1;
+        drawActor(g, k, x, base, pose({ clip: k === 'thief' ? 'counter' : 'idle', t: 0.3, dirX: 1, dirY: k === 'ink_crane' || k === 'oni' ? 0.35 : 0.0, form, elite: false, enraged: k === 'thief' && form === 1, phase: k === 'thief' ? form : 0, hitFlash: flashes[c], scale: sc, time: 1 }));
+      }
+    }
+  }
+  return { W, H };
+}
+
+// ---------------------------------------------------------------------------
+// mode dispatch + interactive anim mode
+// ---------------------------------------------------------------------------
+let last = { W: 640, H: 360 };
+if (shot === 'roster') last = shotRoster();
+else if (shot === 'hina' || shot === 'thief') last = shotActorSheet(shot);
+else if (shot === 'enemies') last = shotEnemies();
+else if (shot === 'bosses') last = shotBosses();
+else if (shot === 'directions') last = shotDirections();
+else if (shot === 'bench') last = shotBench();
+else if (shot === 'big') last = shotBig();
+else if (shot === 'weapons') last = shotWeapons();
+else if (shot === 'hit') last = shotHit();
+else if (shot === 'anim') startAnim();
+else { resetCanvas(640, 360); bgFull(640, 360); label('unknown shot: ' + shot, 20, 30); }
+
+function startAnim() {
+  resetCanvas(640, 360);
+  const ui = document.getElementById('ui'); ui.classList.add('on');
+  const st = { kind: 'hina', clip: 'light1', dir: 'E', form: 0, elite: 0, enraged: 0, moveId: 0, playing: true, t: 0, speed: 1, freeze: 0, hitFlash: 0 };
+  const clipsOf = {
+    hina: ['idle', 'run', 'light1', 'light2', 'light3', 'heavy', 'cleave', 'dashatk', 'cast', 'parry', 'dash', 'hurt', 'flip', 'dead', 'charge'],
+    thief: ['idle', 'run', 'light1', 'light2', 'light3', 'heavy', 'cleave', 'dashatk', 'cast', 'parry', 'dash', 'hurt', 'flip', 'dead', 'charge', 'counter', 'intro', 'tell', 'phaseShift', 'break'],
+    yokai: ['rise', 'chase', 'windup', 'strike', 'recover', 'stun', 'dead', 'dead'],
+    boss: ['intro', 'idle', 'tell', 'strike', 'recover', 'phaseShift', 'break', 'dead'],
+  };
+  const getClips = k => k === 'hina' ? clipsOf.hina : k === 'thief' ? clipsOf.thief : (k === 'bell_widow' || k === 'ink_crane') ? clipsOf.boss : clipsOf.yokai;
+  function buildUI() {
+    ui.innerHTML = '';
+    const addBtn = (txt, fn, sel) => { const b = document.createElement('button'); b.textContent = txt; if (sel) b.className = 'sel'; b.onclick = () => { fn(); buildUI(); }; ui.appendChild(b); };
+    for (const k of KINDS) addBtn(k, () => { st.kind = k; st.t = 0; }, st.kind === k);
+    const sp = document.createElement('span'); sp.style.width = '10px'; ui.appendChild(sp);
+    for (const c of getClips(st.kind)) addBtn(c, () => { st.clip = c; st.t = 0; }, st.clip === c);
+    const sp2 = document.createElement('span'); sp2.style.width = '10px'; ui.appendChild(sp2);
+    for (const d of DIR_ORDER) addBtn(d, () => { st.dir = d; }, st.dir === d);
+    const sp3 = document.createElement('span'); sp3.style.width = '10px'; ui.appendChild(sp3);
+    addBtn('form:' + st.form, () => { st.form ^= 1; });
+    addBtn('elite:' + st.elite, () => { st.elite ^= 1; });
+    addBtn('P1:' + st.enraged, () => { st.enraged ^= 1; });
+    addBtn('mv:' + st.moveId, () => { st.moveId = (st.moveId + 1) % 6; });
+    addBtn(st.playing ? 'pause' : 'play', () => { st.playing = !st.playing; });
+    // scrub
+    const r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.001;
+    r.oninput = () => { st.playing = false; const d = DUR[st.clip] || 0.4; st.t = r.value * d; buildUI(); };
+    ui.appendChild(r);
+    const lab = document.createElement('label'); lab.textContent = 'scrub'; ui.appendChild(lab);
+  }
+  buildUI();
+  let frame = 0;
+  function loop() {
+    frame++;
+    const clip = st.clip, d = DUR[clip] || 0.4;
+    if (st.playing) { st.t += (1 / 60) * st.speed; if (st.t > d * (['idle', 'run', 'charge', 'chase'].includes(clip) ? 99 : 1)) st.t = 0; }
+    bgFull(640, 360);
+    label('KAGAMI 9.0 · rig lab — ' + st.kind + ' · ' + clip + ' · ' + DIR_LABEL[st.dir] + (st.kind === 'hina' ? (st.form ? ' · ink' : ' · sakura') : ''), 12, 18, '#f6c453', 'left', 10, true);
+    label('t=' + st.t.toFixed(3) + 's  f=' + Math.round(st.t * 60), 628, 18, '#8fb4d6', 'right', 9);
+    const [dx, dy] = DIRS[st.dir];
+    // main actor big on the floor near centre, plus actual-size copy on left
+    const isLoop = ['idle', 'run', 'charge', 'chase'].includes(clip);
+    drawActor(g, st.kind, 380, 250, pose({ clip, t: st.t, dur: d, dirX: dx, dirY: dy, form: st.form, elite: !!st.elite, enraged: !!st.enraged, phase: st.enraged ? 1 : 0, moveId: st.moveId, stateT: st.t, stateDur: d, time: st.t, _lab: isLoop }));
+    drawActor(g, st.kind, 110, 250, pose({ clip, t: st.t, dur: d, dirX: 1, dirY: 0, form: st.form, elite: !!st.elite, enraged: !!st.enraged, phase: st.enraged ? 1 : 0, moveId: st.moveId, stateT: st.t, stateDur: d, time: st.t, _lab: isLoop }));
+    label('1:1 side', 110, 272, '#7d9cc0', 'center', 8);
+    requestAnimationFrame(loop);
+  }
+  loop();
+}
+window.__lab = { last, drawActor, pose };
+</script>
+</body>
+</html>

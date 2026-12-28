@@ -417,6 +417,7 @@ export class Audio {
     this.musicGain = null;
     this.sfxGain = null;
     this.enabled = true;
+    this.volume = 0.8;
     this.track = null;
     this.step = 0;
     this.nextT = 0;
@@ -445,7 +446,7 @@ export class Audio {
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -14; comp.knee.value = 20; comp.ratio.value = 6;
       this.master = ctx.createGain();
-      this.master.gain.value = this.enabled ? 0.72 : 0;
+      this.master.gain.value = this.enabled ? 0.72 * (this.volume ?? 0.8) : 0;
       this.master.connect(comp); comp.connect(ctx.destination);
       this.musicGain = ctx.createGain(); this.musicGain.gain.value = 0.42; this.musicGain.connect(this.master);
       this.sfxGain = ctx.createGain(); this.sfxGain.gain.value = 0.85; this.sfxGain.connect(this.master);
@@ -484,8 +485,13 @@ export class Audio {
 
   setEnabled(v) {
     this.enabled = Boolean(v);
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.enabled ? 0.72 : 0, this.ctx.currentTime, 0.03);
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.enabled ? 0.72 * (this.volume ?? 0.8) : 0, this.ctx.currentTime, 0.03);
     if (this.enabled && this.ctx && !this.musicNode && this.track) this.startSampleMusic(this.track);
+  }
+
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1, Number(v) || 0));
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.enabled ? 0.72 * this.volume : 0, this.ctx.currentTime, 0.03);
   }
 
   async loadMusicBuffer(name) {
