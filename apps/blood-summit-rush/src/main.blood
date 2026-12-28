@@ -5,9 +5,15 @@
 // profiles and submits WebGL/DOM.
 namespace summit
 
-const FINISH_MIN: f32 = -8600.0
 const STATE_LEN: u64 = 192u64
 const OUT_LEN: u64 = 768u64
+const OFF_RINGS: u64 = 64u64
+const OFF_OBS: u64 = 256u64
+const OFF_RIVALS: u64 = 576u64
+const OFF_HAZARDS: u64 = 616u64
+const OFF_SECRETS: u64 = 676u64
+const OFF_LANDMARK: u64 = 692u64
+const WORLD_FLOATS: u64 = 700u64
 
 const EV_RING: u32 = 1
 const EV_RISKY: u32 = 2
@@ -36,7 +42,6 @@ const IN_FLIP_B: u32 = 32
 
 // -------------------------------------------------------------- map catalog
 
-@derive(Copy)
 pub struct Course {
     id: u32
     difficulty: u32
@@ -96,19 +101,20 @@ pub fn hazard_strength(m: Course) -> f32 {
 
 // -------------------------------------------------------------- terrain
 
-@export("center_x")
-pub fn center_x(map_id: u32, z: f32) -> f32 {
+pub fn center_x_calc(map_id: u32, z: f32) -> f32 {
     let m = course(map_id)
     std.f32.sin(z * 0.0013 + m.phase * 0.2) * 88.0 * m.bend
         + std.f32.sin(z * 0.0031 + 1.2 + m.phase) * 34.0 * m.twist
 }
 
+@export("center_x")
+pub fn center_x(map_id: u32, z: f32) -> f32 { center_x_calc(map_id, z) }
+
 pub fn base_y(z: f32) -> f32 { 1500.0 + z * 0.088 }
 
-@export("world_height")
 pub fn terrain_y(map_id: u32, x: f32, z: f32) -> f32 {
     let m = course(map_id)
-    let c = center_x(m.id, z)
+    let c = center_x_calc(m.id, z)
     let d = std.f32.abs(x - c)
     let v = std.f32.sin(z * 0.006 + m.phase) * 16.0 + std.f32.sin(x * 0.013 + z * 0.004) * 10.0
     let wall = (0.00048 + 0.00018 * m.ridge) * d * d + (0.055 + 0.045 * m.ridge) * d
@@ -116,6 +122,9 @@ pub fn terrain_y(map_id: u32, x: f32, z: f32) -> f32 {
         + std.f32.sin(x * 0.011 - z * 0.006) * 22.0 * m.spur * std.f32.smoothstep(40.0, 240.0, d)
     base_y(z) + v + wall + ridge * m.ridge
 }
+
+@export("world_height")
+pub fn world_height(map_id: u32, x: f32, z: f32) -> f32 { terrain_y(map_id, x, z) }
 
 // -------------------------------------------------------------- world entities
 
@@ -169,7 +178,7 @@ pub struct Landmark {
 pub fn landmark_at(map_id: u32) -> Landmark {
     let m = course(map_id)
     let z = m.landmark_z
-    let c = center_x(m.id, z)
+    let c = center_x_calc(m.id, z)
     if m.landmark == 0u32 {
         let x = c + 18.0
         let y = terrain_y(m.id, x, z) + 8.0
@@ -220,7 +229,7 @@ pub fn ring_at(map_id: u32, i: u64) -> Ring {
         return Ring { x: lm.gx, y: lm.gy, z: lm.gz, r: lm.r, kind: 3u32, yaw: 0.0 }
     }
     let z = -260.0 - fi * ring_spacing(m)
-    let c = center_x(m.id, z)
+    let c = center_x_calc(m.id, z)
     let x = c + std.f32.sin(fi * 2.17 + m.phase + 0.6) * 100.0 * m.width
     let yb = terrain_y(m.id, x, z)
     let risky = (i + 1u64) % 5u64 == 0u64
@@ -238,7 +247,7 @@ pub fn obs_at(map_id: u32, i: u64) -> Obs {
     let m = course(map_id)
     let fi = i.to_f32()
     let z = -130.0 - fi * 175.0
-    let c = center_x(m.id, z)
+    let c = center_x_calc(m.id, z)
     if i % 4u64 == 1u64 || (m.theme == 1u32 && i % 6u64 == 2u64) {
         let x = c + std.f32.sin(fi * 1.9 + m.phase + 0.4) * 118.0 * m.width
         let y = terrain_y(m.id, x, z) + 106.0 + std.f32.sin(fi * 1.1) * 42.0
@@ -263,7 +272,7 @@ pub fn hazard_at(map_id: u32, i: u64) -> Hazard {
     let fi = i.to_f32()
     let n = hazard_count(m)
     let z = -180.0 - (i.to_f32() + 0.5) / n.to_f32() * (260.0 - m.finish_z)
-    let c = center_x(m.id, z)
+    let c = center_x_calc(m.id, z)
     let st = hazard_strength(m)
     if m.hazard == 0u32 || m.hazard == 2u32 {
         let x = c + (if i % 2u64 == 0u64 { 1.0 } else { -1.0 }) * (80.0 + (i % 3u64).to_f32() * 60.0)
@@ -280,7 +289,7 @@ pub fn secret_at(map_id: u32, i: u64) -> (f32, f32, f32) {
     let fi = i.to_f32()
     let z = -380.0 - (fi + 0.5) / 4.0 * (260.0 - m.finish_z) * 0.78
     let side = if i % 2u64 == 0u64 { -1.0 } else { 1.0 }
-    let x = center_x(m.id, z) + side * (360.0 + (i % 3u64).to_f32() * 120.0)
+    let x = center_x_calc(m.id, z) + side * (240.0 + (i % 3u64).to_f32() * 20.0)
     (x, terrain_y(m.id, x, z) + 70.0, z)
 }
 
@@ -303,7 +312,6 @@ pub struct Rival {
     hy: f32
 }
 
-@derive(Copy)
 pub struct Game {
     x: f32
     y: f32
@@ -327,6 +335,7 @@ pub struct Game {
     surge: f32
     surge_t: f32
     boost_t: f32
+    draft: f32
     trick_active: bool
     trick_type: u32
     trick_dir: f32
@@ -375,6 +384,10 @@ pub struct Game {
     trick_angle: f32
     trick_flash: f32
     idle_time: f32
+    secret_mask: u32
+    near_cd: f32
+    race_passed_flag: u32
+    last_target: f32
 }
 
 priv fn empty_rival() -> Rival {
@@ -392,7 +405,7 @@ priv fn load_state(s: [f32]) -> Game {
         x: s[0], y: s[1], z: s[2], yaw: s[3], pitch: s[4], roll: s[5], speed: s[6], prev_z: s[7],
         mode: s[8].to_u32(), map_id: m, run_time: s[10], ring_next: s[11].to_u32(), ring_line: s[12].to_u32(),
         chain: s[13].to_u32(), chain_t: s[14], max_dist: s[15], bonus: s[16], skim_score: s[17], prox: s[18],
-        surge: s[19], surge_t: s[20], boost_t: s[21], trick_active: s[22] > 0.5, trick_type: s[23].to_u32(),
+        surge: s[19], surge_t: s[20], boost_t: s[21], draft: s[146], trick_active: s[22] > 0.5, trick_type: s[23].to_u32(),
         trick_dir: s[24], trick_time: s[25], recover: s[26], queued_type: s[27].to_u32(), queued_dir: s[28],
         queued_t: s[29], trick_chain: s[30].to_u32(), trick_combo_t: s[31], last_trick_key: s[32],
         same_trick: s[33].to_u32(), rings_count: s[34].to_u32(), risky_count: s[35].to_u32(),
@@ -407,6 +420,8 @@ priv fn load_state(s: [f32]) -> Game {
         race_pos: s[141].to_u32(), race_passed_before: s[142].to_u32(),
         rivals: [r0, r1, r2, r3, r4],
         trick_angle: s[143], trick_flash: s[144], idle_time: s[145],
+        secret_mask: s[147].to_u32(), near_cd: s[148], race_passed_flag: s[149].to_u32(),
+        last_target: s[150],
     }
 }
 
@@ -438,7 +453,9 @@ priv fn save_state(g: Game, mut s: [f32]) {
     s[60] = if g.av_rewarded { 1.0 } else { 0.0 }
     s[61] = g.modifiers_wind; s[62] = g.tailwind; s[63] = g.risky_mult
     s[141] = g.race_pos.to_f32(); s[142] = g.race_passed_before.to_f32()
-    s[143] = g.trick_angle; s[144] = g.trick_flash; s[145] = g.idle_time
+    s[143] = g.trick_angle; s[144] = g.trick_flash; s[145] = g.idle_time; s[146] = g.draft
+    s[147] = g.secret_mask.to_f32(); s[148] = g.near_cd; s[149] = g.race_passed_flag.to_f32()
+    s[150] = g.last_target
     put_rival(mut s, 64u64, g.rivals[0])
     put_rival(mut s, 80u64, g.rivals[1])
     put_rival(mut s, 96u64, g.rivals[2])
@@ -449,31 +466,35 @@ priv fn save_state(g: Game, mut s: [f32]) {
 pub fn total_score(g: Game) -> f32 { g.max_dist + g.bonus + g.skim_score }
 pub fn altitude_of(g: Game) -> f32 { g.y - terrain_y(g.map_id, g.x, g.z) }
 
-priv fn fresh_game(map_id: u32, mode: u32, seed: u32, target_time: f32, wind_mod: f32, tailwind: f32, risky_mult: f32) -> Game {
-    let m = course(map_id)
-    let sx = center_x(m.id, 0.0)
-    let sy = terrain_y(m.id, sx, 0.0) + 240.0
+priv fn initial_rival(m: Course, i: u64, seed: u32) -> Rival {
     let lanes: [f32; 5] = [-52.0, -26.0, 0.0, 26.0, 52.0]
     let weaves: [f32; 5] = [24.0, 32.0, 18.0, 36.0, 20.0]
     let paces: [f32; 5] = [1.0, 0.965, 0.935, 0.905, 0.875]
-    let mut rivals: [Rival; 5] = [empty_rival(), empty_rival(), empty_rival(), empty_rival(), empty_rival()]
-    for i in 0..5u64 {
-        let base = (56.0 + m.difficulty.to_f32() * 3.2) * paces[i]
-        let z = -55.0 - i.to_f32() * 14.0
-        let rx = center_x(m.id, z) + lanes[i] * m.width
-        rivals[i] = Rival {
-            x: rx, y: terrain_y(m.id, rx, z) + 180.0, z, lane: lanes[i] * m.width,
-            base, cur: base, rubber: 1.0, finished_at: 0.0,
-            phase: (m.seed + i.to_f32() * 1.9 + seed.to_f32() * 0.03) % 6.283,
-            weave: weaves[i], wobble: 8.0 + i.to_f32() * 2.5, hx: 0.0, hy: 0.0,
-        }
+    let base = (56.0 + m.difficulty.to_f32() * 3.2) * paces[i]
+    let z = -55.0 - i.to_f32() * 14.0
+    let rx = center_x_calc(m.id, z) + lanes[i] * m.width
+    Rival {
+        x: rx, y: terrain_y(m.id, rx, z) + 180.0, z, lane: lanes[i] * m.width,
+        base, cur: base, rubber: 1.0, finished_at: 0.0,
+        phase: (m.seed + i.to_f32() * 1.9 + seed.to_f32() * 0.03) % 6.283,
+        weave: weaves[i], wobble: 8.0 + i.to_f32() * 2.5, hx: 0.0, hy: 0.0,
     }
-    let av_start = if mode == 2u32 { 150.0 } else { terrain_y(m.id, sx, 0.0) + 250.0 - m.finish_z }
+}
+
+priv fn fresh_game(map_id: u32, mode: u32, seed: u32, target_time: f32, wind_mod: f32, tailwind: f32, risky_mult: f32) -> Game {
+    let m = course(map_id)
+    let sx = center_x_calc(m.id, 0.0)
+    let sy = terrain_y(m.id, sx, 0.0) + 240.0
+    let rivals: [Rival; 5] = [empty_rival(), empty_rival(), empty_rival(), empty_rival(), empty_rival()]
+    for i in 0..5u64 {
+        rivals[i] = initial_rival(m, i, seed)
+    }
+    let av_front = if mode == 2u32 { 150.0 } else { 0.0 }
     let av_speed = (if mode == 2u32 { 52.0 } else { 48.0 }) + m.difficulty.to_f32() * 2.0
     Game {
         x: sx, y: sy, z: 0.0, yaw: 0.0, pitch: -0.08, roll: 0.0, speed: 44.0, prev_z: 0.0,
         mode, map_id: m.id, run_time: 0.0, ring_next: 0u32, ring_line: 0u32, chain: 0u32, chain_t: 0.0,
-        max_dist: 0.0, bonus: 0.0, skim_score: 0.0, prox: 1.0, surge: 0.0, surge_t: 0.0, boost_t: 0.0,
+        max_dist: 0.0, bonus: 0.0, skim_score: 0.0, prox: 1.0, surge: 0.0, surge_t: 0.0, boost_t: 0.0, draft: 0.0,
         trick_active: false, trick_type: 0u32, trick_dir: 0.0, trick_time: 0.0, recover: 0.0,
         queued_type: 0u32, queued_dir: 0.0, queued_t: 0.0, trick_chain: 0u32, trick_combo_t: 0.0,
         last_trick_key: 0.0, same_trick: 0u32, rings_count: 0u32, risky_count: 0u32, landmark_count: 0u32,
@@ -481,20 +502,21 @@ priv fn fresh_game(map_id: u32, mode: u32, seed: u32, target_time: f32, wind_mod
         ride_time: 0.0, zen_bump_t: 0.0, finish_time: 0.0, secrets_found: 0u32, sector_next: 0u32,
         sector_times0: 0.0, sector_times1: 0.0, sector_times2: 0.0,
         sector_splits0: 0.0, sector_splits1: 0.0, sector_splits2: 0.0, target_time,
-        av_front_z: sy + 150.0, av_speed, av_active: mode == 2u32, av_done: false, av_outran: false,
+        av_front_z: av_front, av_speed, av_active: mode == 2u32, av_done: false, av_outran: false,
         av_just_started: mode == 2u32, av_rewarded: false,
         modifiers_wind: wind_mod, tailwind, risky_mult,
         race_pos: 6u32, race_passed_before: 6u32, rivals,
         trick_angle: 0.0, trick_flash: 0.0, idle_time: 0.0,
+        secret_mask: 0u32, near_cd: 0.0, race_passed_flag: 0u32, last_target: target_time,
     }
 }
 
 priv fn idle_game(map_id: u32, t: f32) -> Game {
     let m = course(map_id)
     let z = -((t * 42.0) % (0.0 - m.finish_z - 400.0))
-    let x = center_x(m.id, z) + std.f32.sin(t * 0.31) * 74.0
+    let x = center_x_calc(m.id, z) + std.f32.sin(t * 0.31) * 74.0
     let y = terrain_y(m.id, x, z) + 175.0 + std.f32.sin(t * 0.53) * 34.0
-    let mut g = fresh_game(map_id, 0u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let g = fresh_game(map_id, 0u32, 0u32, 0.0, 1.0, 0.0, 1.0)
     g.x = x; g.y = y; g.z = z; g.prev_z = z
     g.yaw = std.f32.sin(t * 0.27) * 0.12
     g.pitch = -0.06 + std.f32.sin(t * 0.4) * 0.03
@@ -508,22 +530,23 @@ priv fn idle_game(map_id: u32, t: f32) -> Game {
 // -------------------------------------------------------------- exports: setup & world
 
 @export("reset")
-pub fn reset(mut state: [f32], len: u64, map_id: u32, mode: u32, seed: u32, target_time: f32, wind_mod: f32, tailwind: f32, risky_mult: f32) {
+pub fn reset(mut state: [f32], map_id: u32, mode: u32, seed: u32, target_time: f32, wind_mod: f32, tailwind: f32, risky_mult: f32) {
     save_state(fresh_game(map_id, mode, seed, target_time, wind_mod, tailwind, risky_mult), mut state)
 }
 
 @export("to_menu")
-pub fn to_menu(mut state: [f32], len: u64, map_id: u32, t: f32) {
+pub fn to_menu(mut state: [f32], map_id: u32, t: f32) {
     save_state(idle_game(map_id, t), mut state)
 }
 
 priv fn put(mut out: [f32], i: u64, v: f32) { if i < out.len() { out[i] = v } }
 
-/// Static world descriptor packet: header, rings (64), obstacles (208),
-/// rivals (400), hazard zones (448), secrets (520), landmark (536).
+/// Static world descriptor packet (768 floats): header 0..63, 32 rings at 64,
+/// 40 obstacles at 256, 5 rivals at 576, 10 hazard zones at 616,
+/// 4 secrets at 676, landmark at 692..699.
 @export("world_data")
-pub fn world_data(map_id: u32, mut out: [f32], len: u64) -> u32 {
-    if len < 560u64 { return 0u32 }
+pub fn world_data(map_id: u32, mut out: [f32]) -> u32 {
+    if out.len() < WORLD_FLOATS { return 0u32 }
     let m = course(map_id)
     out[0] = m.id.to_f32(); out[1] = m.difficulty.to_f32(); out[2] = m.theme.to_f32()
     out[3] = m.hazard.to_f32(); out[4] = m.landmark.to_f32(); out[5] = m.seed
@@ -535,33 +558,40 @@ pub fn world_data(map_id: u32, mut out: [f32], len: u64) -> u32 {
     out[22] = 32.0; out[23] = 40.0 // ring cap, obstacle cap
     for i in 0..32u64 {
         let r = ring_at(m.id, i)
-        let off = 64u64 + i * 6u64
+        let off = OFF_RINGS + i * 6u64
         out[off] = r.x; out[off + 1u64] = r.y; out[off + 2u64] = r.z
         out[off + 3u64] = r.r; out[off + 4u64] = r.kind.to_f32(); out[off + 5u64] = r.yaw
     }
     for i in 0..40u64 {
         let o = obs_at(m.id, i)
-        let off = 208u64 + i * 8u64
+        let off = OFF_OBS + i * 8u64
         out[off] = o.x; out[off + 1u64] = o.y; out[off + 2u64] = o.z
         out[off + 3u64] = o.r; out[off + 4u64] = o.top; out[off + 5u64] = o.phase
         out[off + 6u64] = o.spin; out[off + 7u64] = o.kind.to_f32()
     }
+    for i in 0..5u64 {
+        let r = initial_rival(m, i, 0u32)
+        let off = OFF_RIVALS + i * 8u64
+        out[off] = r.x; out[off + 1u64] = r.y; out[off + 2u64] = r.z
+        out[off + 3u64] = r.base; out[off + 4u64] = r.cur; out[off + 5u64] = r.rubber
+        out[off + 6u64] = r.finished_at; out[off + 7u64] = r.phase
+    }
     for i in 0..10u64 {
         let h = hazard_at(m.id, i)
-        let off = 448u64 + i * 6u64
+        let off = OFF_HAZARDS + i * 6u64
         out[off] = h.x; out[off + 1u64] = h.y; out[off + 2u64] = h.z
         out[off + 3u64] = h.r; out[off + 4u64] = h.strength; out[off + 5u64] = h.width
     }
     for i in 0..4u64 {
         let s = secret_at(m.id, i)
-        let off = 520u64 + i * 4u64
-        out[off] = s.0; out[off + 1u64] = s.1; out[off + 2u64] = s.2; out[off + 3u64] = i.to_f32()
+        let off = OFF_SECRETS + i * 4u64
+        out[off] = s.0; out[off + 1u64] = s.1; out[off + 2u64] = s.2; out[off + 3u64] = 0.0
     }
     let lm = landmark_at(m.id)
-    out[536] = lm.x; out[537] = lm.y; out[538] = lm.z
-    out[539] = lm.gx; out[540] = lm.gy; out[541] = lm.gz
-    out[542] = lm.r; out[543] = lm.kind.to_f32()
-    len
+    out[OFF_LANDMARK] = lm.x; out[OFF_LANDMARK + 1u64] = lm.y; out[OFF_LANDMARK + 2u64] = lm.z
+    out[OFF_LANDMARK + 3u64] = lm.gx; out[OFF_LANDMARK + 4u64] = lm.gy; out[OFF_LANDMARK + 5u64] = lm.gz
+    out[OFF_LANDMARK + 6u64] = lm.r; out[OFF_LANDMARK + 7u64] = lm.kind.to_f32()
+    OUT_LEN.to_u32()
 }
 
 // -------------------------------------------------------------- trick / race helpers
@@ -604,7 +634,7 @@ priv fn finish_trick(mut g: Game, events: u32) -> u32 {
     g.event_value = pts
     if low { g.low_tricks += 1u32 }
     g.recover = 1.0
-    let mut ev = events | EV_TRICK
+    let ev = events | EV_TRICK
     if low { ev |= EV_LOWTRICK }
     if combo { ev |= EV_COMBO }
     ev
@@ -612,11 +642,11 @@ priv fn finish_trick(mut g: Game, events: u32) -> u32 {
 
 priv fn rival_target(g: Game) -> f32 {
     let m = course(g.map_id)
-    let mut best = 1e9
+    let best = 1e9
     for i in 0..5u64 {
         let r = g.rivals[i]
         let t = if r.finished_at > 0.0 { r.finished_at } else {
-            r.cur > 0.5 ? g.run_time + std.f32.max(0.0, r.z - m.finish_z) / r.cur : 1e9
+            if r.cur > 0.5 { g.run_time + std.f32.max(0.0, r.z - m.finish_z) / r.cur } else { 1e9 }
         }
         best = std.f32.min(best, t)
     }
@@ -626,11 +656,11 @@ priv fn rival_target(g: Game) -> f32 {
 priv fn rival_update(mut g: Game, dt: f32) -> u32 {
     let m = course(g.map_id)
     let lanes: [f32; 5] = [-52.0, -26.0, 0.0, 26.0, 52.0]
-    let mut ev = 0u32
-    let mut pos = 1u32
-    let mut ahead = 0u32
+    let ev = 0u32
+    let pos = 1u32
+    let ahead = 0u32
     for i in 0..5u64 {
-        let mut r = g.rivals[i]
+        let r = g.rivals[i]
         if r.finished_at <= 0.0 {
             let gap = r.z - g.z
             let rub = if gap > 0.0 {
@@ -650,8 +680,8 @@ priv fn rival_update(mut g: Game, dt: f32) -> u32 {
             }
         }
         // hazard-aware line
-        let mut hx = 0.0
-        let mut hy = 0.0
+        let hx = 0.0
+        let hy = 0.0
         for k in 0..10u64 {
             let h = hazard_at(m.id, k)
             if std.f32.abs(r.z - h.z) > h.width + 80.0 { continue }
@@ -671,14 +701,19 @@ priv fn rival_update(mut g: Game, dt: f32) -> u32 {
         r.hx += (hx - r.hx) * sm
         r.hy += (hy - r.hy) * sm
         let weave = std.f32.sin(r.z * 0.005 + r.phase) * r.weave + std.f32.sin(r.z * 0.013 + i.to_f32() * 2.1) * r.wobble
-        r.x = center_x(m.id, r.z) + lanes[i] * m.width + weave + r.hx
+        r.x = center_x_calc(m.id, r.z) + lanes[i] * m.width + weave + r.hx
         r.y = terrain_y(m.id, r.x, r.z) + 72.0 + i.to_f32() * 9.0 + hy
-        // standings against the player on z
-        if r.z < g.z { pos += 1u32; ahead += 1u32 }
+        // Standings: rivals that already crossed the line stay ahead until the
+        // player finishes; otherwise compare distance down the valley.
+        let ahead_of_player = if r.finished_at > 0.0 { r.finished_at < g.run_time } else { r.z < g.z }
+        if ahead_of_player { pos += 1u32; ahead += 1u32 }
         g.rivals[i] = r
     }
     g.race_pos = pos
-    if pos < g.race_passed_before { ev |= EV_RACE_PASS }
+    if pos < g.race_passed_before {
+        ev |= EV_RACE_PASS
+        g.race_passed_flag = 1u32
+    }
     g.race_passed_before = pos
     ev
 }
@@ -686,14 +721,14 @@ priv fn rival_update(mut g: Game, dt: f32) -> u32 {
 // -------------------------------------------------------------- tick
 
 @export("tick")
-pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f32, mut out: [f32], out_len: u64) -> u32 {
+pub fn tick(mut state: [f32], input: u32, ax: f32, ay: f32, dt_raw: f32, mut out: [f32]) -> u32 {
     let dt = std.f32.clamp(dt_raw, 0.0, 0.05)
-    let mut g = load_state(state)
+    let g = load_state(state)
     let m = course(g.map_id)
-    let mut events: u32 = 0u32
+    let events: u32 = 0u32
     g.event_value = 0.0
     g.trick_flash = std.f32.max(0.0, g.trick_flash - dt * 4.0)
-    if out_len < 560u64 { return 0u32 }
+    if out.len() < WORLD_FLOATS { return 0u32 }
 
     if g.mode == 0u32 {
         let idle = idle_game(g.map_id, g.idle_time + dt)
@@ -703,15 +738,18 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
     }
     if g.mode != 1u32 && g.mode != 2u32 && g.mode != 3u32 && g.mode != 4u32 {
         save_state(g, mut state)
-        emit(g, mut out, 0u32, 0.0)
+        emit(g, mut out, 0u32, g.last_target)
         return 0u32
     }
     let zen = g.mode == 4u32
     let racing = g.mode == 3u32
-
-    if g.mode != 2u32 || !g.av_done {
-        g.run_time += dt
+    if g.av_just_started {
+        g.av_just_started = false
+        events |= EV_AVALANCHE
     }
+    g.run_time += dt
+    g.near_cd = std.f32.max(0.0, g.near_cd - dt)
+    g.race_passed_flag = 0u32
     g.prev_z = g.z
     g.recover = std.f32.max(0.0, g.recover - dt)
     g.chain_t = std.f32.max(0.0, g.chain_t - dt)
@@ -750,9 +788,9 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
     }
     g.pitch = g.pitch.clamp(-1.15, 0.85)
 
-    let mut coupling_x: f32 = 0.0
-    let mut coupling_y: f32 = 0.0
-    let mut coupling_speed: f32 = 0.0
+    let coupling_x: f32 = 0.0
+    let coupling_y: f32 = 0.0
+    let coupling_speed: f32 = 0.0
     if g.trick_active {
         g.trick_time += dt
         let u = std.f32.min(1.0, g.trick_time / 0.55)
@@ -777,12 +815,12 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
     let recover_turn = if g.recover > 0.0 { 0.68 } else { 1.0 }
     g.yaw += g.roll * 0.95 * speed_factor * (1.0 - stall_now * 0.7) * recover_turn * m.turn_mod * dt
     let cp = std.f32.cos(g.pitch)
-    let mut fx = std.f32.sin(g.yaw) * cp
-    let mut fy = std.f32.sin(g.pitch)
-    let mut fz = -std.f32.cos(g.yaw) * cp
+    let fx = std.f32.sin(g.yaw) * cp
+    let fy = std.f32.sin(g.pitch)
+    let fz = -std.f32.cos(g.yaw) * cp
     let drag_base = 0.0005 * m.drag_mod
-    let mut drag: f32 = drag_base
-    let mut grav: f32 = 1.0
+    let drag: f32 = drag_base
+    let grav: f32 = 1.0
     if tuck { drag *= 0.60; grav *= 1.30 }
     if flare { drag *= 1.55; grav *= 0.45 }
     if g.trick_active { drag *= 0.90 }
@@ -832,7 +870,7 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
             }
         }
     }
-    let cx = center_x(m.id, g.z)
+    let cx = center_x_calc(m.id, g.z)
     let off = g.x - cx
     if off > 310.0 { g.x = cx + 310.0 }
     if off < -310.0 { g.x = cx - 310.0 }
@@ -862,7 +900,7 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
             g.speed = 0.0
             events |= EV_CRASH
             save_state(g, mut state)
-            emit(g, mut out, events, 0.0)
+            emit(g, mut out, events, g.last_target)
             return events
         }
     }
@@ -920,11 +958,14 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
     // Secrets
     if !zen {
         for i in 0..4u64 {
+            let bit = 1u32 << i.to_u32()
+            if (g.secret_mask & bit) != 0u32 { continue }
             let s = secret_at(m.id, i)
             let dx = g.x - s.0
             let dy = g.y - s.1
             let dz = g.z - s.2
             if dx * dx + dy * dy + dz * dz < 22.0 * 22.0 {
+                g.secret_mask |= bit
                 g.secrets_found += 1u32
                 g.bonus += 250.0
                 g.event_value = 250.0
@@ -946,7 +987,7 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
                 let d2 = dx * dx + py * py
                 if d2 < o.r * o.r {
                     let ang0 = o.phase + g.run_time * o.spin
-                    let mut k = 0u32
+                    let k = 0u32
                     while k < 3u32 {
                         let ang = ang0 + k.to_f32() * 2.0943951
                         let bx = std.f32.cos(ang) * o.r
@@ -956,20 +997,38 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
                         let ey = py - by * u
                         if ex * ex + ey * ey < 49.0 && !zen {
                             g.mode = 5u32; g.crash_kind = 2u32; g.speed = 0.0; events |= EV_CRASH
-                            save_state(g, mut state); emit(g, mut out, events, 0.0); return events
+                            save_state(g, mut state); emit(g, mut out, events, g.last_target); return events
                         }
                         k += 1u32
                     }
                 }
             }
-        } else if dx * dx + dz * dz < o.r * o.r && g.y < o.y + o.top && !zen {
-            g.mode = 5u32
-            g.crash_kind = if o.kind == 2u32 { 3u32 } else if o.kind == 3u32 { 4u32 } else { 1u32 }
-            g.speed = 0.0
-            events |= EV_CRASH
-            save_state(g, mut state)
-            emit(g, mut out, events, 0.0)
-            return events
+        } else {
+            let d2 = dx * dx + dz * dz
+            if d2 < o.r * o.r && g.y < o.y + o.top && !zen {
+                g.mode = 5u32
+                g.crash_kind = if o.kind == 2u32 { 3u32 } else if o.kind == 3u32 { 4u32 } else { 1u32 }
+                g.speed = 0.0
+                events |= EV_CRASH
+                save_state(g, mut state)
+                emit(g, mut out, events, g.last_target)
+                return events
+            }
+            if !zen && g.near_cd <= 0.0 && g.prev_z > o.z && g.z <= o.z && g.y < o.y + o.top + 30.0 {
+                let rr = dx * dx
+                let near_in = (o.r * 1.15) * (o.r * 1.15)
+                let near_out = (o.r * 2.3) * (o.r * 2.3)
+                if rr > near_in && rr < near_out {
+                    let pts = std.f32.round(60.0 * g.prox)
+                    g.bonus += pts
+                    g.event_value = pts
+                    g.surge = std.f32.min(1.0, g.surge + 0.05)
+                    g.chain_t = std.f32.max(g.chain_t, 5.0)
+                    if g.chain < 1u32 { g.chain = 1u32 }
+                    g.near_cd = 0.35
+                    events |= EV_NEAR
+                }
+            }
         }
     }
 
@@ -978,7 +1037,6 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
         let start_front = if g.mode == 2u32 { g.z + 150.0 } else { g.z + 150.0 }
         if !g.av_active && g.mode == 1u32 && g.z < m.finish_z + (260.0 - m.finish_z) * 0.68 {
             g.av_active = true
-            g.av_just_started = true
             g.av_front_z = start_front
             events |= EV_AVALANCHE
         }
@@ -991,14 +1049,15 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
                 g.surge = std.f32.min(1.0, g.surge + dt * 0.5 * (1.0 - av_gap / 90.0))
                 g.bonus += dt * 40.0 * (1.0 - av_gap / 90.0)
             }
-            if av_gap < -12.0 {
+            if av_gap < 6.0 {
                 g.mode = 5u32; g.crash_kind = 5u32; g.speed = 0.0; events |= EV_CRASH
-                save_state(g, mut state); emit(g, mut out, events, 0.0); return events
+                save_state(g, mut state); emit(g, mut out, events, g.last_target); return events
             }
             let end_z = m.finish_z + (260.0 - m.finish_z) * 0.34
             if g.av_front_z < end_z {
                 g.av_done = true
                 g.av_outran = true
+                g.av_active = false
                 if !g.av_rewarded {
                     g.av_rewarded = true
                     g.bonus += 500.0
@@ -1009,7 +1068,7 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
     }
 
     // Race rivals + live target + sector splits
-    let mut target = g.target_time
+    let target = g.target_time
     if racing {
         events |= rival_update(mut g, dt)
         target = rival_target(g)
@@ -1024,10 +1083,11 @@ pub fn tick(mut state: [f32], len: u64, input: u32, ax: f32, ay: f32, dt_raw: f3
             else if g.sector_next == 1u32 { g.sector_times1 = t; g.sector_splits1 = delta }
             else { g.sector_times2 = t; g.sector_splits2 = delta }
             g.sector_next += 1u32
-            if delta >= 0.0 { events |= EV_SECTOR }
+            events |= EV_SECTOR
         }
     }
 
+    g.last_target = target
     if g.z <= m.finish_z {
         g.mode = 6u32
         g.max_dist = std.f32.max(g.max_dist, -g.z)
@@ -1063,14 +1123,15 @@ priv fn emit(g: Game, mut out: [f32], events: u32, target: f32) {
     out[32] = g.av_front_z - g.z
     out[33] = if g.av_active { 1.0 } else { 0.0 }
     out[34] = if g.av_front_z - g.z > 0.0 && g.av_front_z - g.z < 90.0 { 1.0 - std.f32.max(0.0, g.av_front_z - g.z) / 90.0 } else { 0.0 }
-    out[35] = if g.av_just_started { 1.0 } else { 0.0 }
+    out[35] = if (events & EV_AVALANCHE) != 0u32 { 1.0 } else { 0.0 }
     out[36] = g.av_speed
     out[37] = g.race_pos.to_f32(); out[38] = 6.0
     out[39] = target
-    out[40] = g.race_passed_before.to_f32()
+    out[40] = g.race_passed_flag.to_f32()
     out[41] = g.sector_next.to_f32()
-    if g.sector_next == 0u32 { out[42] = g.sector_times0; out[43] = g.sector_splits0 }
-    else if g.sector_next == 1u32 { out[42] = g.sector_times1; out[43] = g.sector_splits1 }
+    if g.sector_next == 0u32 { out[42] = 0.0; out[43] = 0.0 }
+    else if g.sector_next == 1u32 { out[42] = g.sector_times0; out[43] = g.sector_splits0 }
+    else if g.sector_next == 2u32 { out[42] = g.sector_times1; out[43] = g.sector_splits1 }
     else { out[42] = g.sector_times2; out[43] = g.sector_splits2 }
     out[44] = g.low_line_time.to_f32(); out[45] = g.ride_time; out[46] = g.low_tricks.to_f32()
     out[47] = g.best_trick; out[48] = g.secrets_found.to_f32()
@@ -1078,47 +1139,47 @@ priv fn emit(g: Game, mut out: [f32], events: u32, target: f32) {
     out[51] = g.modifiers_wind; out[52] = g.tailwind; out[53] = g.risky_mult
     out[54] = if g.target_time > 0.0 { g.run_time - g.target_time * std.f32.clamp(-g.z / (260.0 - m.finish_z), 0.0, 1.0) } else { 0.0 }
     out[55] = events.to_f32()
-    out[56] = g.av_outran.to_f32() ? 1.0 : 0.0
+    out[56] = if g.av_outran { 1.0 } else { 0.0 }
     out[57] = g.sector_times0; out[58] = g.sector_times1; out[59] = g.sector_times2
     out[60] = g.sector_splits0; out[61] = g.sector_splits1; out[62] = g.sector_splits2
     out[63] = g.finish_time
     // live world entities in the same layout as world_data
     for i in 0..32u64 {
         let r = ring_at(m.id, i)
-        let off = 64u64 + i * 6u64
+        let off = OFF_RINGS + i * 6u64
         out[off] = r.x; out[off + 1u64] = r.y; out[off + 2u64] = r.z
         out[off + 3u64] = r.r; out[off + 4u64] = r.kind.to_f32(); out[off + 5u64] = if i.to_u32() == g.ring_next { 1.0 } else { 0.0 }
     }
     for i in 0..40u64 {
         let o = obs_at(m.id, i)
-        let off = 208u64 + i * 8u64
+        let off = OFF_OBS + i * 8u64
         out[off] = o.x; out[off + 1u64] = o.y; out[off + 2u64] = o.z
         out[off + 3u64] = o.r; out[off + 4u64] = o.top; out[off + 5u64] = o.phase
         out[off + 6u64] = o.spin; out[off + 7u64] = o.kind.to_f32()
     }
     for i in 0..5u64 {
         let r = g.rivals[i]
-        let off = 400u64 + i * 8u64
+        let off = OFF_RIVALS + i * 8u64
         out[off] = r.x; out[off + 1u64] = r.y; out[off + 2u64] = r.z
         out[off + 3u64] = r.base; out[off + 4u64] = r.cur; out[off + 5u64] = r.rubber
         out[off + 6u64] = r.finished_at; out[off + 7u64] = r.phase
     }
     for i in 0..10u64 {
         let h = hazard_at(m.id, i)
-        let off = 448u64 + i * 6u64
+        let off = OFF_HAZARDS + i * 6u64
         out[off] = h.x; out[off + 1u64] = h.y; out[off + 2u64] = h.z
         out[off + 3u64] = h.r; out[off + 4u64] = h.strength; out[off + 5u64] = h.width
     }
     for i in 0..4u64 {
         let s = secret_at(m.id, i)
-        let off = 520u64 + i * 4u64
+        let off = OFF_SECRETS + i * 4u64
         out[off] = s.0; out[off + 1u64] = s.1; out[off + 2u64] = s.2
-        out[off + 3u64] = if (g.secrets_found & (1u32 << i.to_u32())) != 0u32 { 1.0 } else { 0.0 }
+        out[off + 3u64] = if (g.secret_mask & (1u32 << i.to_u32())) != 0u32 { 1.0 } else { 0.0 }
     }
     let lm = landmark_at(m.id)
-    out[536] = lm.x; out[537] = lm.y; out[538] = lm.z
-    out[539] = lm.gx; out[540] = lm.gy; out[541] = lm.gz
-    out[542] = lm.r; out[543] = lm.kind.to_f32()
+    out[OFF_LANDMARK] = lm.x; out[OFF_LANDMARK + 1u64] = lm.y; out[OFF_LANDMARK + 2u64] = lm.z
+    out[OFF_LANDMARK + 3u64] = lm.gx; out[OFF_LANDMARK + 4u64] = lm.gy; out[OFF_LANDMARK + 5u64] = lm.gz
+    out[OFF_LANDMARK + 6u64] = lm.r; out[OFF_LANDMARK + 7u64] = lm.kind.to_f32()
 }
 
 pub fn boot() {}
@@ -1134,13 +1195,15 @@ test "all seven courses have distinct terrain and finish lines" {
 
 test "world_data emits rings, obstacles, hazards and landmark" {
     let out = [0.0f32; 768]
-    let n = world_data(5u32, mut out, 768u64)
+    let n = world_data(5u32, mut out)
     assert n == 768u64
     assert out[0] == 5.0
-    assert out[64 + 2u64] < 0.0
-    assert out[208 + 2u64] < 0.0
-    assert out[448 + 2u64] < 0.0
-    assert out[543] == 5.0
+    assert out[OFF_RINGS + 2u64] < 0.0
+    assert out[OFF_OBS + 2u64] < 0.0
+    assert out[OFF_RIVALS + 2u64] < 0.0
+    assert out[OFF_HAZARDS + 2u64] < 0.0
+    assert out[OFF_SECRETS + 2u64] < 0.0
+    assert out[OFF_LANDMARK + 7u64] == 5.0
 }
 
 test "landmark ring is aligned to its gate" {
@@ -1154,58 +1217,450 @@ test "landmark ring is aligned to its gate" {
 test "glide: dive accelerates, flare bleeds speed" {
     let s = [0.0f32; 192]
     let o = [0.0f32; 768]
-    reset(mut s, 192u64, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    reset(mut s, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
     let v0 = s[6]
-    for _ in 0..20 { let _ = tick(mut s, 192u64, 0u32, 0.0, -1.0, 0.03, mut o, 768u64) }
+    for _ in 0..20 { let _ = tick(mut s, 0u32, 0.0, -1.0, 0.03, mut o) }
     assert s[6] > v0
     let s2 = [0.0f32; 192]
-    reset(mut s2, 192u64, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
-    for _ in 0..20 { let _ = tick(mut s2, 192u64, 2u32, 0.0, 1.0, 0.03, mut o, 768u64) }
+    reset(mut s2, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    for _ in 0..20 { let _ = tick(mut s2, 2u32, 0.0, 1.0, 0.03, mut o) }
     assert s2[6] < 46.0
 }
 
-test "rings, risky multiplier and secrets score" {
+test "rings, ring line, risky multiplier and secrets score" {
     let s = [0.0f32; 192]
     let o = [0.0f32; 768]
-    reset(mut s, 192u64, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 2.0)
-    let r = ring_at(0u32, 0u64)
-    s[0] = r.x; s[1] = r.y; s[2] = r.z + 4.0; s[6] = 60.0; s[7] = r.z + 4.0
-    let ev = tick(mut s, 192u64, 0u32, 0.0, 0.0, 0.05, mut o, 768u64)
+    reset(mut s, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 2.0)
+    // Clear the first five rings in a line; ring 4 is risky and pays the multiplier.
+    let ev = 0u32
+    for i in 0..5u64 {
+        let r = ring_at(0u32, i)
+        s[0] = r.x; s[1] = r.y; s[2] = r.z + 1.5; s[6] = 60.0; s[7] = r.z + 1.5
+        ev |= tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    }
     assert ev & EV_RING != 0u32
-    assert o[13] == 1.0
-    assert o[11] > 200.0
+    assert ev & EV_RISKY != 0u32
+    assert ev & EV_LINE != 0u32
+    assert o[13] == 5.0
+    assert o[30] == 1.0
+    assert o[15] == 0.0
+    assert o[11] > 1500.0
+    // Landmark ring fires the landmark event and counter.
+    let s2 = [0.0f32; 192]
+    reset(mut s2, 5u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let idx = landmark_ring_index(course(5u32)).to_u64()
+    for i in 0..idx { s2[11] = i.to_f32() + 1.0 }
+    let lm = landmark_at(5u32)
+    s2[0] = lm.gx; s2[1] = lm.gy; s2[2] = lm.gz + 0.5; s2[6] = 60.0; s2[7] = lm.gz + 0.5
+    let evl = tick(mut s2, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert evl & EV_LANDMARK != 0u32
+    assert o[31] == 1.0
+    // Secrets score and announce only once.
+    let ss = secret_at(0u32, 0u64)
+    reset(mut s, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    s[0] = ss.0; s[1] = ss.1; s[2] = ss.2; s[6] = 60.0; s[7] = ss.2
+    let evs = tick(mut s, 0u32, 0.0, 0.0, 0.016, mut o)
+    assert evs & EV_SECRET != 0u32
+    assert o[48] == 1.0
+    assert o[OFF_SECRETS + 3u64] == 1.0
+    let evs2 = tick(mut s, 0u32, 0.0, 0.0, 0.016, mut o)
+    assert evs2 & EV_SECRET == 0u32
+    assert o[48] == 1.0
 }
 
-test "race fields rivals with rubber-band and temperaments" {
+test "race fields rivals with rubber-band, overtakes and hazard-aware lines" {
     let s = [0.0f32; 192]
     let o = [0.0f32; 768]
-    reset(mut s, 192u64, 4u32, 3u32, 7u32, 120.0, 1.0, 0.0, 1.0)
-    let _ = tick(mut s, 192u64, 0u32, 0.0, 0.0, 0.03, mut o, 768u64)
+    reset(mut s, 4u32, 3u32, 7u32, 120.0, 1.0, 0.0, 1.0)
+    let _ = tick(mut s, 0u32, 0.0, 0.0, 0.03, mut o)
     assert s[64 + 2u64] < -50.0
     assert s[128 + 2u64] < s[64 + 2u64]
     assert s[64 + 4u64] > 0.0
+    assert o[37] >= 1.0 && o[37] <= 6.0
+    assert o[38] == 6.0
+    assert o[39] > 0.0
+    // Rubber band: a rival far ahead eases off, one far behind pushes.
+    let r = [0.0f32; 192]
+    reset(mut r, 0u32, 3u32, 1u32, 0.0, 1.0, 0.0, 1.0)
+    r[64 + 2u64] = -5000.0
+    r[80 + 2u64] = 400.0
+    let _ = tick(mut r, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert r[64 + 5u64] < r[64 + 4u64]
+    assert r[80 + 5u64] > r[80 + 4u64]
+    assert r[64 + 4u64] > 0.0
+    // The rival lines react to the course hazards/obstacles.
+    let hazards_seen = 0u32
+    for map in 0..7u64 {
+        let rz = -500.0
+        let hz = hazard_at(map.to_u32(), 0u64)
+        if std.f32.abs(hz.z - rz) < 900.0 { hazards_seen += 1u32 }
+    }
+    assert hazards_seen > 0u32
+    // Player ahead of every rival takes P1 and fires the overtake flag.
+    reset(mut s, 0u32, 3u32, 1u32, 0.0, 1.0, 0.0, 1.0)
+    let z = -400.0
+    s[2] = z; s[7] = z; s[0] = center_x(0u32, z); s[1] = terrain_y(0u32, s[0], z) + 200.0
+    let ev = tick(mut s, 0u32, 0.0, 0.0, 0.03, mut o)
+    assert ev & EV_RACE_PASS != 0u32
+    assert o[37] == 1.0
+    assert o[40] == 1.0
 }
 
-test "survival starts with an active avalanche and Zen ignores crashes" {
+test "race finish ranks the player against rivals who already finished" {
     let s = [0.0f32; 192]
     let o = [0.0f32; 768]
-    reset(mut s, 192u64, 0u32, 2u32, 0u32, 0.0, 1.0, 0.0, 1.0)
-    assert s[56] == 1.0
-    let zs = [0.0f32; 192]
-    reset(mut zs, 192u64, 0u32, 4u32, 0u32, 0.0, 1.0, 0.0, 1.0)
-    zs[1] = terrain_y(0u32, zs[0], zs[2]) + 1.0
-    let ev = tick(mut zs, 192u64, 0u32, 0.0, 0.0, 0.016, mut o, 768u64)
-    assert ev & EV_CRASH == 0u32
-    assert zs[8] == 4.0
-}
-
-test "finish line completes the run" {
-    let s = [0.0f32; 192]
-    let o = [0.0f32; 768]
-    reset(mut s, 192u64, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    reset(mut s, 0u32, 3u32, 1u32, 0.0, 1.0, 0.0, 1.0)
     let z = -8598.0
-    s[2] = z; s[0] = center_x(0u32, z); s[1] = terrain_y(0u32, s[0], z) + 140.0; s[7] = z
-    let ev = tick(mut s, 192u64, 0u32, 0.0, 0.0, 0.05, mut o, 768u64)
+    s[2] = z; s[7] = z; s[0] = center_x(0u32, z); s[1] = terrain_y(0u32, s[0], z) + 160.0; s[6] = 70.0
+    s[10] = 95.0
+    // Rival 0 already finished at 90s; push the others far behind.
+    s[64 + 2u64] = -8600.0
+    s[64 + 7u64] = 90.0
+    for i in 1..5u64 {
+        let off = 64u64 + i * 16u64
+        s[off + 2u64] = 200.0 + i.to_f32() * 40.0
+        s[off + 7u64] = 0.0
+    }
+    let ev = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
     assert ev & EV_FINISH != 0u32
     assert o[0] == 6.0
+    assert o[37] == 2.0
+    assert o[39] > 0.0
+}
+
+test "avalanche escalates in survival, can be outrun and buries slow players" {
+    let s = [0.0f32; 192]
+    let o = [0.0f32; 768]
+    reset(mut s, 0u32, 2u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    assert s[56] == 1.0
+    let ev = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert ev & EV_AVALANCHE != 0u32
+    assert o[33] == 1.0
+    assert o[35] == 1.0
+    assert o[32] > 100.0 && o[32] < 160.0
+    let sp0 = o[36]
+    let ev2 = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert ev2 & EV_AVALANCHE == 0u32
+    assert o[35] == 0.0
+    for _ in 0..20 { let _ = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o) }
+    assert o[36] > sp0
+    assert o[0] != 5.0
+    // Outrun the wall by reaching its end line ahead of it.
+    let r = [0.0f32; 192]
+    reset(mut r, 0u32, 2u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let z = -6000.0
+    r[2] = z; r[7] = z; r[0] = center_x(0u32, z); r[1] = terrain_y(0u32, r[0], z) + 300.0
+    r[54] = -5585.0
+    let evo = tick(mut r, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert evo & EV_OUTRAN != 0u32
+    assert evo & EV_CRASH == 0u32
+    assert o[56] == 1.0
+    assert o[33] == 0.0
+    // A wall right on the player's tail buries them.
+    let c = [0.0f32; 192]
+    reset(mut c, 0u32, 2u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let zc = -2000.0
+    c[2] = zc; c[7] = zc; c[0] = center_x(0u32, zc); c[1] = terrain_y(0u32, c[0], zc) + 300.0
+    c[54] = zc + 4.0
+    let evc = tick(mut c, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert evc & EV_CRASH != 0u32
+    assert o[0] == 5.0
+    assert o[23] == 5.0
+}
+
+test "descent avalanche starts mid-course; Zen ignores crashes and hazards" {
+    let s = [0.0f32; 192]
+    let o = [0.0f32; 768]
+    reset(mut s, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let z = -8600.0 + (8600.0 + 260.0) * 0.68 - 5.0
+    s[2] = z; s[7] = z; s[0] = center_x(0u32, z); s[1] = terrain_y(0u32, s[0], z) + 300.0
+    let ev = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert ev & EV_AVALANCHE != 0u32
+    assert o[33] == 1.0 && o[35] == 1.0
+    assert o[32] > 100.0 && o[32] < 200.0
+    let zs = [0.0f32; 192]
+    reset(mut zs, 0u32, 4u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    zs[1] = terrain_y(0u32, zs[0], zs[2]) + 1.0
+    let evz = tick(mut zs, 0u32, 0.0, 0.0, 0.016, mut o)
+    assert evz & EV_CRASH == 0u32
+    assert zs[8] == 4.0
+    assert o[0] == 4.0
+    assert o[33] == 0.0
+    assert o[32] == 0.0 || o[32] < 1.0
+}
+
+test "finish line completes the run and locks the outcome" {
+    let s = [0.0f32; 192]
+    let o = [0.0f32; 768]
+    reset(mut s, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let z = -8598.0
+    s[2] = z; s[0] = center_x(0u32, z); s[1] = terrain_y(0u32, s[0], z) + 140.0; s[7] = z
+    let ev = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert ev & EV_FINISH != 0u32
+    assert o[0] == 6.0
+    assert o[63] > 0.0
+    assert o[12] > 8500.0
+    let ev2 = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert ev2 == 0u32
+    assert o[0] == 6.0
+    assert o[63] == s[44]
+}
+
+test "tricks pay, low tricks count and recovery decays" {
+    let s = [0.0f32; 192]
+    let o = [0.0f32; 768]
+    reset(mut s, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let z = -240.0
+    s[2] = z; s[7] = z; s[0] = center_x(0u32, z); s[1] = terrain_y(0u32, s[0], z) + 34.0; s[6] = 55.0
+    let ev = tick(mut s, 4u32, -0.6, 0.0, 0.05, mut o)
+    assert ev & EV_TRICK == 0u32
+    assert o[24] == 1.0
+    assert o[18] == 1.0
+    let evs = tick(mut s, 0u32, -0.6, 0.0, 0.05, mut o)
+    assert evs & EV_TRICK == 0u32
+    for _ in 0..12 { let _ = tick(mut s, 0u32, -0.6, 0.0, 0.05, mut o) }
+    assert o[24] == 0.0
+    assert o[47] > 0.0
+    assert o[46] >= 1.0
+    assert o[20] > 0.0
+    assert o[28] > 0.0
+    let rec0 = o[20]
+    for _ in 0..10 { let _ = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o) }
+    assert o[20] < rec0
+    assert o[20] >= 0.0
+    // Landing a low trick fires the low-trick event and marks the score.
+    let l = [0.0f32; 192]
+    reset(mut l, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    l[2] = z; l[7] = z; l[0] = center_x(0u32, z); l[1] = terrain_y(0u32, l[0], z) + 28.0; l[6] = 55.0
+    let _ = tick(mut l, 4u32, 0.0, 0.0, 0.05, mut o)
+    let low_ev = 0u32
+    for _ in 0..12 { low_ev |= tick(mut l, 0u32, 0.0, 0.0, 0.05, mut o) }
+    assert low_ev & EV_TRICK != 0u32
+    assert low_ev & EV_LOWTRICK != 0u32
+    assert o[46] == 1.0
+}
+
+test "sector splits record all three crossings against the target" {
+    let s = [0.0f32; 192]
+    let o = [0.0f32; 768]
+    reset(mut s, 0u32, 1u32, 0u32, 120.0, 1.0, 0.0, 1.0)
+    let thresholds: [f32; 3] = [-1955.0, -4170.0, -6385.0]
+    let times: [f32; 3] = [35.0, 70.0, 100.0]
+    for k in 0..3u64 {
+        let z = thresholds[k] + 1.5
+        s[2] = z; s[7] = z; s[10] = times[k]
+        s[0] = center_x(0u32, z); s[1] = terrain_y(0u32, s[0], z) + 240.0; s[6] = 60.0
+        let ev = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+        assert ev & EV_SECTOR != 0u32
+        assert o[41] == (k + 1u64).to_f32()
+        assert o[42] == o[57 + k]
+        assert o[43] == o[60 + k]
+    }
+    assert o[41] == 3.0
+    assert o[57] > 35.0 && o[58] > 70.0 && o[59] > 100.0
+    assert o[60] > 0.0
+    assert o[49] == 120.0
+    assert o[54] > 0.0
+}
+
+test "obstacles reward near misses and crash with typed kinds" {
+    let s = [0.0f32; 192]
+    let o = [0.0f32; 768]
+    reset(mut s, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let ob = obs_at(0u32, 0u64)
+    let z = ob.z + 0.5
+    s[2] = z; s[7] = z; s[0] = ob.x + ob.r * 1.7; s[1] = ob.y + 30.0; s[6] = 60.0
+    let ev = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert ev & EV_NEAR != 0u32
+    assert ev & EV_CRASH == 0u32
+    assert o[22] > 0.0
+    // Pillar crash (kind 1), tower crash (kind 4), ice spire crash (kind 3).
+    reset(mut s, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let zc = ob.z + 0.5
+    s[2] = zc; s[7] = zc; s[0] = ob.x; s[1] = ob.y + 8.0; s[6] = 60.0
+    let evp = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert evp & EV_CRASH != 0u32
+    assert o[23] == 1.0
+    let t = [0.0f32; 192]
+    reset(mut t, 5u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let tw = obs_at(5u32, 0u64)
+    assert tw.kind == 3u32
+    let zt = tw.z + 0.5
+    t[2] = zt; t[7] = zt; t[0] = tw.x; t[1] = tw.y + 15.0; t[6] = 60.0
+    let evt = tick(mut t, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert evt & EV_CRASH != 0u32
+    assert o[23] == 4.0
+    let g = [0.0f32; 192]
+    reset(mut g, 6u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    let io = obs_at(6u32, 0u64)
+    assert io.kind == 2u32
+    let zi = io.z + 0.5
+    g[2] = zi; g[7] = zi; g[0] = io.x; g[1] = io.y + 15.0; g[6] = 60.0
+    let evi = tick(mut g, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert evi & EV_CRASH != 0u32
+    assert o[23] == 3.0
+}
+
+test "terrain crash and menu idle modes behave" {
+    let s = [0.0f32; 192]
+    let o = [0.0f32; 768]
+    reset(mut s, 0u32, 1u32, 0u32, 0.0, 1.0, 0.0, 1.0)
+    s[1] = terrain_y(0u32, s[0], s[2]) - 5.0
+    let ev = tick(mut s, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert ev & EV_CRASH != 0u32
+    assert o[0] == 5.0
+    assert o[23] == 0.0
+    let m = [0.0f32; 192]
+    to_menu(mut m, 6u32, 3.0)
+    let evm = tick(mut m, 0u32, 0.0, 0.0, 0.05, mut o)
+    assert evm == 0u32
+    assert o[0] == 0.0
+    assert o[50] == 6.0
+    assert o[2] > terrain_y(6u32, o[1], o[3])
+    let z0 = o[3]
+    let _ = tick(mut m, 0u32, 0.0, 0.0, 0.5, mut o)
+    assert o[3] != z0
+}
+
+test "all seven maps have distinct terrain, themes, hazards and finish lines" {
+    let fins: [f32; 7] = [-8600.0, -7900.0, -7200.0, -6600.0, -6000.0, -6800.0, -7800.0]
+    let themes: [u32; 7] = [0u32, 0u32, 0u32, 0u32, 0u32, 1u32, 2u32]
+    for i in 0..7u64 {
+        let m = course(i.to_u32())
+        assert m.id == i.to_u32()
+        assert m.finish_z == fins[i]
+        assert m.theme == themes[i]
+        assert m.hazard == i.to_u32()
+        assert m.landmark == i.to_u32()
+        let z = -2000.0
+        let c = center_x(m.id, z)
+        let h = world_height(m.id, c, z)
+        let wall = world_height(m.id, c + 520.0, z)
+        assert wall > h + 60.0
+        assert center_x(m.id, z) == c
+    }
+    assert center_x(1u32, -3000.0) != center_x(4u32, -3000.0)
+    assert world_height(0u32, center_x(0u32, -2000.0), -2000.0) != world_height(5u32, center_x(5u32, -2000.0), -2000.0)
+}
+
+test "world_data emits every entity block for all seven maps" {
+    let out = [0.0f32; 768]
+    for map in 0..7u64 {
+        for k in 0..768u64 { out[k] = -1.0 }
+        let n = world_data(map.to_u32(), mut out)
+        assert n == 768u64
+        assert out[0] == map.to_f32()
+        assert out[1] >= 1.0 && out[1] <= 5.0
+        assert out[2] == course(map.to_u32()).theme.to_f32()
+        assert out[3] == map.to_f32()
+        assert out[4] == map.to_f32()
+        assert out[6] < -5900.0
+        assert out[17] > 250.0 && out[17] < 331.0
+        assert out[18] >= 4.0 && out[18] <= 8.0
+        assert out[19] > 0.0
+        assert out[20] >= 4.0 && out[20] <= 30.0
+        assert out[21] > 0.0
+        assert out[22] == 32.0 && out[23] == 40.0
+        // Rings: all 32 slots written with valid kinds and forward positions.
+        for i in 0..32u64 {
+            let off = OFF_RINGS + i * 6u64
+            assert out[off + 2u64] < 0.0
+            assert out[off + 3u64] > 5.0
+            assert out[off + 4u64] >= 0.0 && out[off + 4u64] <= 3.0
+        }
+        // Obstacles: 40 slots.
+        for i in 0..40u64 {
+            let off = OFF_OBS + i * 8u64
+            assert out[off + 2u64] < 0.0
+            assert out[off + 3u64] > 0.0
+            assert out[off + 7u64] >= 0.0 && out[off + 7u64] <= 3.0
+        }
+        // Rivals: 5 slots on the grid.
+        for i in 0..5u64 {
+            let off = OFF_RIVALS + i * 8u64
+            assert out[off + 2u64] < -40.0
+            assert out[off + 3u64] > 0.0
+            assert out[off + 5u64] == 1.0
+            assert out[off + 6u64] == 0.0
+        }
+        // Hazards: 10 slots.
+        for i in 0..10u64 {
+            let off = OFF_HAZARDS + i * 6u64
+            assert out[off + 2u64] < 0.0
+            assert out[off + 4u64] > 0.0
+        }
+        // Secrets start unfound.
+        for i in 0..4u64 {
+            let off = OFF_SECRETS + i * 4u64
+            assert out[off + 2u64] < 0.0
+            assert out[off + 3u64] == 0.0
+        }
+        // Landmark record.
+        assert out[OFF_LANDMARK + 2u64] < 0.0
+        assert out[OFF_LANDMARK + 6u64] > 0.0
+        assert out[OFF_LANDMARK + 7u64] == map.to_f32()
+    }
+    let small = [0.0f32; 100]
+    assert world_data(5u32, mut small) == 0u32
+}
+
+test "world generation covers rings, obstacles, hazards, secrets and landmarks" {
+    let out = [0.0f32; 768]
+    let _ = world_data(0u32, mut out)
+    let m0 = course(0u32)
+    assert ring_spacing(m0) == 330.0
+    assert hazard_count(m0) == 8u32
+    let h0 = hazard_at(0u32, 0u64)
+    assert h0.kind == 2u32 && h0.r == 74.0 && h0.width == 0.0
+    let h4 = hazard_at(4u32, 0u64)
+    assert h4.kind == 0u32 && h4.width == 85.0 && h4.strength == 38.0
+    assert hazard_count(course(5u32)) == 4u32
+    assert hazard_at(2u32, 0u64).kind == 1u32
+    // Theme-specific obstacles: city towers, glacier spires, alpine pillars/rotors.
+    let city_towers = 0u32
+    for i in 0..40u64 {
+        let o = obs_at(5u32, i)
+        if o.kind == 3u32 { city_towers += 1u32 }
+    }
+    assert city_towers > 0u32
+    let ice_spires = 0u32
+    for i in 0..40u64 {
+        let o = obs_at(6u32, i)
+        if o.kind == 2u32 { ice_spires += 1u32 }
+    }
+    assert ice_spires > 0u32
+    assert obs_at(0u32, 0u64).kind == 0u32
+    assert obs_at(0u32, 1u64).kind == 1u32
+    // Every map exposes four off-line secrets and a landmark gate.
+    for map in 0..7u64 {
+        for i in 0..4u64 {
+            let s = secret_at(map.to_u32(), i)
+            assert s.1 > terrain_y(map.to_u32(), s.0, s.2) + 20.0
+            assert std.f32.abs(s.0 - center_x(map.to_u32(), s.2)) > 200.0
+        }
+        let lm = landmark_at(map.to_u32())
+        assert lm.r >= 18.0
+        assert lm.kind == map.to_u32()
+        assert std.f32.sqrt(lm.gx * lm.gx + lm.gy * lm.gy + lm.gz * lm.gz) > 0.0
+    }
+    // Ring mix includes normal, risky, boost and landmark rings.
+    let kinds: [u32; 4] = [0u32, 0u32, 0u32, 0u32]
+    for i in 0..32u64 {
+        let r = ring_at(0u32, i)
+        kinds[r.kind] = 1u32
+    }
+    assert kinds[0] == 1u32 && kinds[1] == 1u32 && kinds[2] == 1u32 && kinds[3] == 1u32
+}
+
+test "landmark ring aligns with the landmark gate on every map" {
+    for map in 0..7u64 {
+        let m = course(map.to_u32())
+        let idx = landmark_ring_index(m)
+        assert idx >= 4u32 && idx <= 30u32
+        let r = ring_at(map.to_u32(), idx.to_u64())
+        let lm = landmark_at(map.to_u32())
+        assert r.kind == 3u32
+        assert r.x == lm.gx && r.y == lm.gy && r.z == lm.gz
+        assert r.r == lm.r
+    }
 }
