@@ -25,4 +25,10 @@ MPS) with **RD Flow 64** by Retro Diffusion:
   251-254 (picked 252 + 254). NOTE: that one file in the sengoku folder is NOT
   part of the CC0 pack — it is this RD Flow output (non-commercial weights,
   outputs ours). Everything else in `../sengoku/` remains CC0 pack material.
+- Round 12b denser strips (same provenance): Hina v2 8-frame strip reuses
+  round-12 candidates plus hina_crouch seed 271 (picked 271). Yokai attack
+  strips `custom_sumi_attack.png` / `custom_neko_attack.png` /
+  `custom_oni_attack.png` (crouch/rear/strike/recover): sumi seeds
+  281/291/301/311 picked 282/293/303/314; neko 321/331/341/351 picked
+  323/333/342/352; oni 361/371/381/391 picked 362/372/382/393.
 

@@ -284,4 +284,8 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
       (0 when not attacking).
     - Tests **35/35** (per-weapon frames, atkAct export, ring spawn ranges,
       gate positions on the new floor).
+30. **Round 12b (JS/art only, no Blood changes)**: denser custom animation
+    strips — Hina attack 4->8 frames, sumi/nekomata/oni attack 3->4 custom
+    frames (crouch/rear/strike/recover), wired in `sheetrig.pick` with pack
+    fallbacks. QA 78/78.
 

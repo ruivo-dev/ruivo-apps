@@ -42,19 +42,22 @@ for (const sh of Object.values(IMGS)) {
   img.src = sh.src;
 }
 
-// Round 12 custom Hina attack strip: RD Flow 64 generated poses (windup /
-// thrust / sweep / guard), assembled locally. Non-commercial weights; outputs
-// are ours — see assets/rdflow/CREDITS.md. Falls back to the pack strip.
-IMGS.miko_attack2 = { key: 'miko_attack2', cw: 96, ch: 120, frames: 4, fps: 8, loop: false, img: null, ready: false, ax: 48, ay: 112, err: false };
-{
-  const sh = IMGS.miko_attack2;
+// Round 12 custom attack strips: RD Flow 64 generated poses (local, outputs
+// ours — see assets/rdflow/CREDITS.md). Each falls back to the pack strip.
+function registerCustom(key, file, cw, ch, frames, ax, ay) {
+  const sh = { key, cw, ch, frames, fps: 8, loop: false, img: null, ready: false, ax, ay, err: false };
+  IMGS[key] = sh;
   const img = new Image();
   img.decoding = 'sync';
   sh.img = img;
   img.onload = () => { if (img.naturalWidth > 0) { sh.ready = true; loaded[sh.key] = true; } };
   img.onerror = () => { sh.err = true; };
-  img.src = './assets/sengoku/characters/custom_miko_attack.png';
+  img.src = './assets/sengoku/characters/' + file;
 }
+registerCustom('miko_attack2', 'custom_miko_attack.png', 96, 120, 8, 48, 112);
+registerCustom('custom_sumi_attack', 'custom_sumi_attack.png', 128, 96, 4, 64, 88);
+registerCustom('custom_neko_attack', 'custom_neko_attack.png', 128, 96, 4, 64, 88);
+registerCustom('custom_oni_attack', 'custom_oni_attack.png', 128, 96, 4, 64, 88);
 
 export function preloadSprites(timeout = 9000) {
   const waits = Object.values(IMGS).map((sh) => new Promise((resolve) => {
@@ -258,11 +261,28 @@ function pick(kind, pose) {
         const a1 = pose.atkAct1 > a0 ? pose.atkAct1 : PH[1];
         const d = dur || PH[2];
         const atkSh = IMGS.miko_attack2 && IMGS.miko_attack2.ready ? IMGS.miko_attack2 : IMGS.miko_attack;
-        if (t < a0) return { sh: atkSh, f: 0 };
+        const custom = atkSh.key === 'miko_attack2';
         if (clip === 'dashatk') {
           if (t <= a1 + (d - a1) * 0.62) return { sh: IMGS.miko_dash, f: 1 };
-          return { sh: atkSh, f: 3 };
+          return { sh: atkSh, f: custom ? 7 : 3 };
         }
+        if (custom) {
+          // 8-frame timeline: crouch -> raise -> thrust-mid -> thrust -> follow
+          // -> sweep -> sweep-recover -> guard.
+          if (t < a0) return { sh: atkSh, f: t < a0 * 0.45 ? 0 : 1 };
+          const holdEnd = a1 + (d - a1) * 0.38;
+          if (clip === 'light1') {
+            if (t <= holdEnd) return { sh: atkSh, f: t < a0 + (a1 - a0) * 0.3 ? 2 : 3 };
+            return { sh: atkSh, f: t < a1 + (d - a1) * 0.62 ? 4 : 7 };
+          }
+          if (clip === 'cleave') {
+            if (t <= holdEnd) return { sh: atkSh, f: t < a0 + (a1 - a0) * 0.4 ? 3 : (t < a1 + (d - a1) * 0.2 ? 4 : 5) };
+            return { sh: atkSh, f: 7 };
+          }
+          if (t <= holdEnd) return { sh: atkSh, f: 5 };
+          return { sh: atkSh, f: t < a1 + (d - a1) * 0.62 ? 6 : 7 };
+        }
+        if (t < a0) return { sh: atkSh, f: 0 };
         const strikeF = (clip === 'light1' || clip === 'cleave') ? 1 : 2;
         if (t <= a1 + (d - a1) * 0.38) return { sh: atkSh, f: strikeF };
         return { sh: atkSh, f: 3 };
@@ -281,8 +301,10 @@ function pick(kind, pose) {
         return { sh: IMGS.miko_hurt, f: Math.min(IMGS.miko_hurt.frames - 1, Math.floor(clamp01(t / (dur || 0.2)) * IMGS.miko_hurt.frames)) };
       case 'dead':
         return { sh: IMGS.miko_death, f: progressFrame(IMGS.miko_death, t, dur || 0.8) };
-      case 'charge':
-        return { sh: IMGS.miko_attack2 && IMGS.miko_attack2.ready ? IMGS.miko_attack2 : IMGS.miko_attack, f: 0 };
+      case 'charge': {
+        const cs = IMGS.miko_attack2 && IMGS.miko_attack2.ready ? IMGS.miko_attack2 : IMGS.miko_attack;
+        return { sh: cs, f: cs.key === 'miko_attack2' ? 1 : 0 };
+      }
       default:
         return { sh: IMGS.miko_idle, f: loopFrame(IMGS.miko_idle, t || time) };
     }
@@ -291,6 +313,10 @@ function pick(kind, pose) {
   // Yokai share the pack's mob layout: idle / move / attack / hurt / death.
   if (!def.boss) {
     const set = (pose.elite && def.eliteSet) ? def.eliteSet : def.set;
+    // Round 12b custom denser attack strips (crouch/rear/strike/recover) for
+    // sumi/nekomata/oni; elites with pack colourways keep the pack strip.
+    const custKey = kind === 'sumi' ? 'custom_sumi_attack' : kind === 'nekomata' ? 'custom_neko_attack' : kind === 'oni' ? 'custom_oni_attack' : null;
+    const cust = custKey && IMGS[custKey] && IMGS[custKey].ready && !(pose.elite && def.eliteSet) ? IMGS[custKey] : null;
     switch (clip) {
       case 'rise':
         return { sh: shOf(set, 'idle'), f: loopFrame(shOf(set, 'idle'), t || time) };
@@ -300,20 +326,24 @@ function pick(kind, pose) {
       }
       case 'windup': {
         // Two-stage tell: idle settle/breath, then coil pose (attack f0).
+        // Custom strips: crouch (f0) -> rear-up (f1).
         const sd = Math.max(0.01, pose.stateDur || dur || 0.4);
         const u = clamp01((pose.stateT || 0) / sd);
+        if (cust) return { sh: cust, f: u < 0.35 ? 0 : 1 };
         if (u < 0.32) { const id = shOf(set, 'idle'); return { sh: id, f: loopFrame(id, (pose.time || 0) * 0.53) }; }
         const at = shOf(set, 'attack');
         return { sh: at, f: 0 };
       }
       case 'strike': {
-        const at = shOf(set, 'attack');
         const sd = Math.max(0.01, pose.stateDur || dur || 0.22);
         const u = clamp01((pose.stateT || 0) / sd);
+        if (cust) return { sh: cust, f: u < 0.18 ? 1 : 2 };
+        const at = shOf(set, 'attack');
         const dd = dur || sd;
         return { sh: at, f: u < 0.62 ? progressFrame(at, (u / 0.62) * dd, dd, 1) : at.frames - 1 };
       }
       case 'recover': {
+        if (cust) return { sh: cust, f: 3 };
         const at = shOf(set, 'attack');
         return { sh: at, f: at.frames - 1 };
       }

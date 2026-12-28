@@ -521,7 +521,7 @@ MASTER PROMPT). Verified-defect fixes, all with existing assets:
   2-charge dash), core-check **30/30** (new event-split check), QA **78/78**
   (new facing/tell/strike/moonrise/slain checks) with 0 errors/warnings.
   Screenshots: `enemy-facing`, `telegraph-matches`, `room-clear`,
-  `boss-slain`, refreshed cleave/light/dead. Demo re-recorded (49.44 s).
+  `boss-slain`, refreshed cleave/light/dead. Demo re-recorded (49.6 s).
 
 
 ## 2l. Round 12 — complete combat overhaul: big rooms, small actors, per-weapon frame data, new Hina sprites
@@ -564,9 +564,33 @@ sampled frame-by-frame — see `docs/kagami/combat-animation-analysis.md`).
   showing the panning camera, small actors and sparser 5/6/6 waves.
 
 
+## 2m. Round 12b — denser animation strips (more frames per sheet)
+
+Playtest follow-up: "we need to polish the animations, like more sprites fps
+per sheet." The pack strips are 3–4 frames; attacks re-read the same drawings.
+
+- **Hina attack strip 4 → 8 frames** (custom RD Flow strip rebuilt):
+  crouch anticipation → raised windup → thrust-mid → thrust contact →
+  follow-through → sweep contact → sweep-recover → guard. `sheetrig` maps
+  each move onto the timeline (L1 thrust path, L2/L3/heavy sweep path, cleave
+  spins thrust→follow→sweep), with the pack strip as fallback.
+- **Yokai custom attack strips** (crouch / rear-up / strike / recover, 4
+  generated poses each) for **sumi, nekomata, oni** — the three most-read
+  silhouettes. Windup plays crouch→rear, strike snaps rear→strike, recovery
+  uses the slumped pose. Elites with pack colourways keep the pack strip;
+  hue-shifted elites transform the custom strip. Chochin/koi/kasa/tengu and
+  all bosses keep pack strips this round (bosses next, they need bespoke
+  multi-pose work to avoid style clash at large sizes).
+- Generated locally with RD Flow 64 (prompts/seeds in
+  `scripts/`-adjacent notes + `assets/rdflow/CREDITS.md`); candidates judged
+  in-game at 0.6× via frame captures before wiring.
+- **Verification**: QA **78/78** (0 errors/warnings, near-white gate intact),
+  demo re-recorded (49.6 s). No Blood changes.
+
+
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (49.44 s, 1280×720, H.264/AAC; music-only track
+`qa-shots/kagami-9.0-demo.mp4` (49.6 s, 1280×720, H.264/AAC; music-only track
 muxed from the in-game loops) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
 cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →
