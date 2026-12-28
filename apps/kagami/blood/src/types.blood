@@ -120,6 +120,11 @@ pub const AK_FLIP: u32 = 12
 pub const AK_DEAD: u32 = 13
 pub const AK_CHARGE: u32 = 14
 
+// Round 10 (Hades II): Magick fuels the Omega Special (hold Special = cleave).
+pub const OMEGA_COST: f32 = 15.0
+pub const MAGICK_REGEN: f32 = 4.0
+pub const SPRINT_MUL: f32 = 1.32
+
 // Enemy states
 pub const ES_RISE: u32 = 0
 pub const ES_CHASE: u32 = 1
@@ -363,6 +368,10 @@ pub struct Player {
     dash_recharge_t: f32
     hurt_dir_x: f32
     hurt_dir_y: f32
+    // round 10: Hades II systems (Magick / Omega / Sprint)
+    magick: f32
+    magick_max: f32
+    sprinting: u32
     // internal state
     cast_skill_t: f32
     hit_mask: u64
@@ -726,7 +735,7 @@ priv fn empty_player() -> Player {
         skill_ids: [-1, -1, -1], skill_cds: [0.0, 0.0, 0.0],
         perfect_dodge_t: 0.0, charge_t: 0.0, charge_held: 0, weapon: 0, foxfire_t: 0.0,
         cleave_repeat_t: 0.0, cast_skill_id: -1, attack_held_heavy: 0, dash_recharge_t: 0.0,
-        hurt_dir_x: 0.0, hurt_dir_y: 0.0, cast_skill_t: 0.0,
+        hurt_dir_x: 0.0, hurt_dir_y: 0.0, magick: 60.0, magick_max: 60.0, sprinting: 0, cast_skill_t: 0.0,
         hit_mask: 0, hit_boss: 0, chain_step: 0, combo_t: 0.0,
         buf_light: 0.0, buf_heavy: 0.0, buf_dash: 0.0, buf_parry: 0.0, buf_cast: 0.0, buf_flip: 0.0,
         buf_skill: [0.0, 0.0, 0.0], dash_atk_buf: 0.0, post_dash_t: 0.0,

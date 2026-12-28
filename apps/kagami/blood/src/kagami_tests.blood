@@ -1448,3 +1448,74 @@ test "poise rework: light jabs do not stun-lock, finisher breaks poise" {
     let _ = out
 }
 
+test "magick gates Omega Special and regenerates" {
+    let out = [0.0f32; 3584]
+    // With Magick available, holding heavy converts to the Omega cleave and costs 15.
+    let w = test_world_gates()
+    w.player.magick = 20.0
+    let _ = test_step(mut w, IN_HEAVY, IN_HEAVY, 0.0, 0.0, 0.01, mut out)
+    for _i in 0..30 { let _ = test_step(mut w, IN_HEAVY, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w.player.atk_kind == AK_CLEAVE
+    assert w.player.magick < 10.0
+    // Without enough Magick the hold stays a plain heavy (no cleave).
+    let w2 = test_world_gates()
+    w2.player.magick = 5.0
+    let _ = test_step(mut w2, IN_HEAVY, IN_HEAVY, 0.0, 0.0, 0.01, mut out)
+    for _i in 0..30 { let _ = test_step(mut w2, IN_HEAVY, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w2.player.atk_kind == AK_HEAVY
+    // Regen: 1 s idle restores ~4 Magick.
+    let w3 = test_world_gates()
+    w3.player.magick = 10.0
+    for _i in 0..100 { let _ = test_step(mut w3, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w3.player.magick > 13.5 && w3.player.magick < 14.8
+    // Room clear refills Magick for the next encounter.
+    let w4 = test_world_gates()
+    w4.player.magick = 3.0
+    enter_gates(mut w4)
+    assert w4.player.magick == w4.player.magick_max
+    // Kill returns +6 Magick.
+    let w5 = test_world_gates()
+    w5.player.magick = 30.0
+    spawn_enemy(mut w5, 0, 380.0, 292.0, false)
+    w5.enemies[0].hp = 1.0
+    let _ = damage_enemy(mut w5, 0, 99.0, 1.0, 0.0, 1.0, 0.0, DF_LIGHT, 0.0)
+    assert w5.player.magick > 35.5
+}
+
+test "sprint: holding dash after the dodge boosts run speed" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    for _i in 0..15 { let _ = test_step(mut w, 8, 0, 0.0, 0.0, 0.01, mut out) }
+    let x0 = w.player.x
+    for _i in 0..20 { let _ = test_step(mut w, 8, 0, 0.0, 0.0, 0.01, mut out) }
+    let dxw = w.player.x - x0
+    let w2 = test_world_gates()
+    let _ = test_step(mut w2, 8 | 64, 64, 0.0, 0.0, 0.01, mut out)
+    for _i in 0..20 { let _ = test_step(mut w2, 8 | 64, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w2.player.state == PS_IDLE
+    assert w2.player.sprinting == 1
+    let x1 = w2.player.x
+    for _i in 0..20 { let _ = test_step(mut w2, 8 | 64, 0, 0.0, 0.0, 0.01, mut out) }
+    let dxs = w2.player.x - x1
+    assert dxs > dxw * 1.18
+    // Releasing dash ends the sprint.
+    let _ = test_step(mut w2, 8, 0, 0.0, 0.0, 0.01, mut out)
+    assert w2.player.sprinting == 0
+}
+
+test "light chain cancels into heavy at active window (Hades II combo)" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    let _ = test_step(mut w, 0, IN_LIGHT, 0.0, 0.0, 0.01, mut out)
+    let i: u64 = 0
+    let pressed_heavy: u32 = 0
+    while i < 40 && w.player.atk_kind == AK_LIGHT1 {
+        let pr = if i == 6 && pressed_heavy == 0 { pressed_heavy = 1; IN_HEAVY } else { 0 }
+        let _ = test_step(mut w, 0, pr, 0.0, 0.0, 0.01, mut out)
+        i += 1
+    }
+    assert w.player.atk_kind == AK_HEAVY
+    // fired at act1 (~.155 s), well before L1's .28 s recovery ends
+    assert i <= 19
+}
+

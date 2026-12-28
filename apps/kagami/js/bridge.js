@@ -64,6 +64,7 @@ function parse(f, prev) {
     perfectDodgeT: f[p0 + 47], chargeT: f[p0 + 48], chargeHeld: f[p0 + 49] > 0.5,
     weapon: f[p0 + 50] | 0, foxfireT: f[p0 + 51], cleaveRepeatT: f[p0 + 52],
     castSkillId: Math.round(f[p0 + 53]), hurtDirX: f[p0 + 56], hurtDirY: f[p0 + 57],
+    magick: f[p0 + 58], magickMax: f[p0 + 59] || 60, sprinting: f[p0 + 60] > 0.5,
   };
   const bossPresent = f[b0] > 0.5;
   const boss = bossPresent ? {

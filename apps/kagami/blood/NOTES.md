@@ -236,3 +236,17 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
     - Native tests **23/23** (added hitstop-freeze/buffer and poise-rework
       tests); QA tap-heavy check waits out real hitstop.
 
+27. **Round 10 Hades II systems.**
+    - Player struct += `magick: f32` (60), `magick_max: f32` (60), `sprinting: u32`;
+      exported at snapshot p0+58/59/60. Regen 4/s tick in `update_player`;
+      +6 Magick in `kill_enemy`; refill to max in `start_stage` and `enter_gates`.
+    - Omega Special: heavy→cleave upgrade and each cleave repeat require
+      `magick >= OMEGA_COST (15)` and deduct it; otherwise hold stays heavy.
+      Triggers `FX_SHOCK_RING` + zoom kick on upgrade.
+    - Sprint: in movement block `sprinting = (held & IN_DASH) != 0 && moving &&
+      state == PS_IDLE`, speed × `SPRINT_MUL (1.32)`; `sprinting` cleared every
+      tick at timers.
+    - Heavy buffered during a light attack's recovery now fires at `act1`
+      (`buf_heavy && kind != CLEAVE && (kind != HEAVY || atk_t >= dur)`).
+    - Tests **26/26** (added magick, sprint, light→heavy cancel tests).
+

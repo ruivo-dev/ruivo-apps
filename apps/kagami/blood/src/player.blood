@@ -440,6 +440,8 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
     p.perfect_dodge_t = maxf(0.0, p.perfect_dodge_t - dt)
     p.post_dash_t = maxf(0.0, p.post_dash_t - dt)
     p.cleave_repeat_t = maxf(0.0, p.cleave_repeat_t - dt)
+    if p.magick < p.magick_max { p.magick = minf(p.magick_max, p.magick + MAGICK_REGEN * dt) }
+    p.sprinting = 0
     if p.cast_skill_t > 0.0 {
         p.cast_skill_t -= dt
         if p.cast_skill_t <= 0.0 { p.cast_skill_id = -1 }
@@ -647,7 +649,10 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
                 q.charge_t = minf(1.0, q.charge_t + dt)
                 q.charge_held = 1
                 q.attack_held_heavy = 1
-                if q.charge_t >= cleave_upgrade_threshold(w) && q.atk_t < 0.21 {
+                if q.charge_t >= cleave_upgrade_threshold(w) && q.atk_t < 0.21 && q.magick >= OMEGA_COST {
+                    // Hades II Omega Special: hold Special (heavy) to convert
+                    // the swing into a spinning cleave, spending Magick.
+                    q.magick -= OMEGA_COST
                     let carried = minf(0.14, q.atk_t + 0.02)
                     q.atk_kind = AK_CLEAVE
                     q.atk_t = carried
@@ -674,6 +679,9 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
                     }
                     kind = AK_CLEAVE
                     def = atk_def(AK_CLEAVE)
+                    w.player = q
+                    fx_ring(mut w, FX_SHOCK_RING, q.x, q.y, 46.0, 3.0, 0.28)
+                    w.zoom = maxf(w.zoom, 0.07)
                 }
             } else {
                 q.charge_held = 0
@@ -689,7 +697,8 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
         }
         // Cleave repeat while holding heavy: cadence 0.36 s, ×0.80 damage,
         // re-aimed at nearest target in the normal ±66° / 195 px cone.
-        if kind == AK_CLEAVE && (held & IN_HEAVY) != 0 && q.atk_t >= 0.30 && q.cleave_repeat_t <= 0.0 {
+        if kind == AK_CLEAVE && (held & IN_HEAVY) != 0 && q.atk_t >= 0.30 && q.cleave_repeat_t <= 0.0 && q.magick >= OMEGA_COST {
+            q.magick -= OMEGA_COST
             q.atk_kind = AK_CLEAVE
             q.atk_t = 0.0
             q.state_t = 0.0
@@ -818,7 +827,7 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             // Heavy from chain — a chained heavy waits out the full 0.38 s
             // recovery (no cancel into itself) so hold-cleave stays the higher
             // sustained option (~177 vs ~168 DPS).
-            if q.buf_heavy > 0.0 && kind != AK_CLEAVE && q.atk_t >= def.dur {
+            if q.buf_heavy > 0.0 && kind != AK_CLEAVE && (kind != AK_HEAVY || q.atk_t >= def.dur) {
                 let next_kind = AK_HEAVY
                 let lx = q.aim_x
                 let ly = q.aim_y
@@ -972,7 +981,11 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
             }
         }
     }
-    let speed = 264.0 * (if q0.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
+    // Hades II Sprint: hold Dash while moving to sprint (no charge cost;
+    // chained straight out of a dash for a fluid burst -> run).
+    let sprinting = (held & IN_DASH) != 0 && moving && q0.state == PS_IDLE
+    q0.sprinting = if sprinting { 1 } else { 0 }
+    let speed = 264.0 * (if sprinting { SPRINT_MUL } else { 1.0 }) * (if q0.form == 0 { 1.08 } else { 1.0 }) * weapon_move_mul(w)
     let tx = if moving { nx * speed } else { 0.0 }
     let ty = if moving { ny * speed } else { 0.0 }
     let f = minf(1.0, 46.0 * dt)

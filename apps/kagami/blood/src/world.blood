@@ -273,8 +273,9 @@ priv fn write_snapshot(w: World, mut out: [f32]) {
     out[po + 55] = p.dash_recharge_t
     out[po + 56] = p.hurt_dir_x
     out[po + 57] = p.hurt_dir_y
-    out[po + 58] = 0.0
-    out[po + 59] = 0.0
+    out[po + 58] = p.magick
+    out[po + 59] = p.magick_max
+    out[po + 60] = p.sprinting.to_f32()
 
     // ── BOSS ────────────────────────────────────────────────────────────────
     if w.boss.present != 0 {

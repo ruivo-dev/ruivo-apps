@@ -128,10 +128,11 @@ const combat = async () => {
   await tap('skill1', 100);              // Petal Storm nova
   await sleep(1100);
   await page.screenshot({ path: path.join(OUT, 'frame-combat.png') });
-  await ev(() => { window.__game.hold('right', true); window.__game.press('dash'); });
-  await sleep(260);
-  await ev(() => window.__game.hold('right', false));
-  await sleep(700);
+  // Hades II movement: dash -> keep holding to Sprint across the arena.
+  await ev(() => { window.__game.hold('right', true); window.__game.hold('dash', true); window.__game.press('dash'); });
+  await sleep(540);
+  await ev(() => { window.__game.hold('right', false); window.__game.hold('dash', false); });
+  await sleep(480);
   // heavy -> cleave hold
   await ev(() => { window.__game.hold('heavy', true); window.__bot.heavyUntil = performance.now() + 900; });
   await sleep(650);

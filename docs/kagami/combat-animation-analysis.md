@@ -78,3 +78,78 @@ were only cosmetic or actively inverted in KAGAMI:
    low thuds with crunch/bright click noise and jitter pitch ±8–12% per hit,
    with a dedicated chime for perfect dodges.
 
+
+---
+
+# Hades II — v1.0 Gameplay Showcase analysis (1080p60, 160 s)
+
+Source: Steam trailer 257206304 ("Hades II – v1.0 Showcase"), HLS 1080p60,
+kept in `/tmp` only. Sampled at 2 s for structure and at 10 fps (with 60 fps
+source) around combat beats: 19.0–22.0 s (Erebus), 28–31 s, 34–38 s,
+42–47 s (Oceanus ice), 47.5–53 s ("Wield Night's Weapons" staff duel),
+62–68 s (Fierce Guardians boss), 134–136 s, 144–150 s (magick/lightning
+endgame).
+
+## What the footage shows
+- **Camera and scale.** Higher-resolution, brighter, more saturated palette
+  than Hades I: Erebus greys/greens, Oceanus teal/ice, surface snow. The
+  camera is closer than Hades I with a soft follow; Melinoë is ~10% of the
+  screen height (~110 px at 1080p). The floor around the fight stays visible.
+- **Readability through colour.** Every hostile thing is a saturated tracer
+  against a desaturated floor: magenta bolt lines with white cores, cyan
+  spectral-skull projectiles, green poison pools, red ring telegraphs with
+  dark hatch fill, big teal/green beams. Friendly magic is cyan/white/gold;
+  enemy danger adds magenta/red. Ground telegraphs are circles, fans and
+  lines with crisp bright rims and an interior that fills as the wind-up
+  completes (boss rings at 64–68 s show the red border + hatch interior
+  clearly).
+- **Cast rune circles.** At 19.9–20.4 s and throughout 47.5–53 s a glowing
+  cyan/white circular sigil (outer ring + inner star/petals) sits on the floor
+  near Melinoë and is re-placed as she moves; in the staff duel the floor ring
+  is large (≈ 2.5 body widths) and persists while she fights inside it. Hades
+  II's Cast is a placed circle that can be recast/detonated; Omega Cast
+  explodes when it expires.
+- **Staff swings (47.5–53 s).** Each swing draws a **large dark-ink crescent
+  with a white-hot leading edge and gold sparkle streaks**, sweeping around
+  the body (roughly 180° for the light swings, near-full circle on the heavy
+  spin). Contact frames hold for a beat then the character is already turning
+  into the next swing; the floor ring and gold shockwave pulse on the heavy
+  hit. Golden lightning strikes land on hit. This is the same
+  wind-up → contact → hold → cancel grammar as Hades I, scaled up in colour
+  and arc size.
+- **Magick & Omega.** HUD keeps HP bottom-left and adds the blue **Magick**
+  bar directly under it. Holding Attack/Special channels an **Omega** version
+  that costs Magick (Witch's Staff Ω Attack 20 MP, straight line front and
+  behind; Ω Special a big AoE sweep; Ω Cast a larger circle that detonates).
+  Dashing does not interrupt the channel but cancels the Omega recovery
+  (wiki/guides). Melinoë's cast circle, sprint and Omega channels are the
+  visible Hades II "verbs" layered on top of the Hades I skeleton.
+- **Sprint.** Holding Dash keeps moving faster (sprint) rather than spending a
+  fixed dodge; the dash itself is shorter with a tighter i-frame window, and
+  sprint is the default way to cross a room and kite. Dash-strike still exists
+  and is the main offensive opener.
+- **Combos.** Attack → Attack → Special/cast at the contact window cancels the
+  light recovery; dash-strike → attack → Special loops; Omega moves finish.
+- **Enemy tells & packs.** Enemies are fewer per room than Hades I but cast
+  larger shapes, with adds/summons in boss fights (Scylla's band) and
+  multi-part red ring telegraphs.
+
+## Comparative matrix — Hades I vs Hades II vs KAGAMI 9.0 (round 10)
+
+| Element | Hades I | Hades II | KAGAMI round 10 |
+|---|---|---|---|
+| Light attack | 3-hit chain, 5f wind-up / 11f contact / 41f recovery, dash-cancel recovery | Same skeleton, slightly looser cancels, staff arcs huge & high contrast | 3-hit chain .28/.30/.42 s, active .080–.200, hold pose, dash-cancel; white-hot crescent + ink stroke, cross echo on L3 |
+| Special | Wide committed swing/spin | Separate Special + hold for Ω Special (Magick cost) | Heavy (tap) .52 s committed; hold → **Ω Special** spin-cleave costs 15 Magick, repeats cost 15 each; no Magick = plain heavy |
+| Dash | 2 charges, full i-frames, dash-strike from dash end | Shorter dash; Sprint (hold) carries movement; dash-strike | 2 charges, .15 s i-frames, dash-strike at dash end; **Sprint** on held Dash ×1.32 with trails |
+| Cast | Bloodstone projectile | Placed cast circle / ring, Ω Cast detonates | Blade projectile + cast rune ring FX; **cast cancels light recovery at act1** |
+| Resource | none (HP only) | **Magick** bar under HP; Ω moves cost it | **MAGICK** bar under BLOOM in HUD, 60 max, 4/s regen, +6/kill, refill on room clear/stage start; Ω Special costs 15 |
+| Combo cancel | dash-cancel; attack→special | attack→special/cast at contact window | lights cancel into heavy/cast/arts at act1; heavy committed to full recovery (dash still cancels) |
+| Movement feel | fast dash-to-dash | dash → sprint flow, bigger arena | dash → hold → sprint; 264 px/s walk / 348 px/s sprint / 930 px/s dash, accel 46 |
+| Camera | fixed-pitch follow, whole room fits | closer follow | zoom 1.055 + smoothed ±16/±9 px look-ahead follow |
+| Feedback | hitstop, white flash, slash arcs, accumulating numbers, directional hit FX | same + brighter magic, cast circles, gold lightning, Omega channel rings | real hitstop freeze + buffers, slow-mo perfect dodge, directional streaks, accumulating numbers, contracting cyan Magick ring while channeling Ω |
+| Enemy design | attack tokens, gleam wind-up, locked telegraphs, punish recovery | larger shapes, fewer but heavier enemies, adds in bosses | tokens 1–2 melee + 1 ranged, wind-up gleam + flinch delay, punish recovery, flanking, 8/9/10 waves |
+
+Adaptations kept for KAGAMI's smaller run: Magick regenerates 4/s (Hades II is
+stingier) so a 3-wave chamber always has Omega plays; the Ω Special reuses the
+existing cleave instead of adding a separate button; Cast stays a projectile
+because the run's boon system already rewrites it.

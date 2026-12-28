@@ -437,6 +437,51 @@ round 8 found the actual blocker: enemies were being stun-locked by light spam.
   47 s demo video refreshed.
 
 
+## 2j. Round 10 — Hades II systems: Magick, Omega Special, Sprint, combo cancel, camera
+
+Triggered by "analyze a Hades 1 and Hades 2 combat video, thoroughly, then copy
+it to this game". We analysed the official Steam v1.0 trailers for both games
+frame-by-frame (`hades-trailer.mp4` 720p30, 152 s; `hades2-showcase.mp4`
+1080p60, 160 s, downloaded to `/tmp` only) — notes and mapping in
+`docs/kagami/combat-animation-analysis.md`.
+
+**What the Hades II footage adds over Hades I**
+- **Magick bar** under the HP bar, spent on **Omega (Ω) moves** (hold Attack or
+  Special to channel a powered move).
+- **Sprint**: hold Dash to run faster; dash chains into sprint; bright
+  saturated magic VFX, cast rune circles on the floor, staff swing arcs in
+  black ink + white-hot edge with gold sparks.
+- **Faster combo geometry**: attack → attack → Special/cast cancels recovery
+  at the contact window, while Special/Omega and Dash-strike remain the
+  committed heavy verbs.
+
+**Implemented in KAGAMI 9.0 (round 10)**
+- **Magick resource (Blood)**: player Magick [max 60] regenerates 4/s, +6 per
+  kill, fully refilled on room clear and at stage start/resume. Exported at
+  snapshot player offsets 58/59; HUD gains a cyan **MAGICK** bar + numeric
+  readout under BLOOM (top-left panel 46 → 58 px, gilt chip moved below).
+- **Omega Special**: the hold-heavy spin-cleave is now the Ω Special — the
+  first swing and every held repeat cost 15 Magick. With <15 Magick holding
+  heavy stays a normal heavy (red ring); kills/room clears refill the engine
+  so the loop is spend → refill. A contracting cyan channel ring + converging
+  sparks plays while holding Special, and a teal shock ring marks the Omega
+  trigger.
+- **Sprint**: holding Dash while moving sprints at ×1.32 (348 px/s base),
+  chaining seamlessly out of a dodge; faint afterimage + wind streaks, faster
+  run cycle with stronger lean, HUD tag flips DASH → SPRINT. No i-frames.
+- **Hades II combo cancel**: buffered heavy (Special) cancels a light chain's
+  recovery at `act1` (cast already did); heavy itself stays committed until
+  full recovery. (L1 → L2 → Special / cast / dash / dash-strike.)
+- **Hades-style follow camera**: base zoom 1.055 + smoothed look-ahead
+  follow clamped to ±16/±9 px so the entire floor always stays on screen;
+  off under reduced motion.
+- Copy/hints updated on title, tutorial tips, pause SR and HUD.
+- **Verification**: Blood **26/26** (new tests: magick gating/regen/refill/kill
+  return; sprint speed + release; light-cancel-into-heavy at act1),
+  core-check 29/29, QA 73/73 (0 errors/warnings), 49.5 s demo re-recorded
+  (dash → sprint segment added).
+
+
 ### Demo video
 
 `qa-shots/kagami-9.0-demo.mp4` (49.5 s, 1280×720, H.264/AAC; music-only track

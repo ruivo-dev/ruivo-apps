@@ -205,7 +205,7 @@ function drawTitle(ctx, host, art, time) {
   }
   drawText(ctx, '↑↓ SELECT · ENTER CONFIRM', W / 2, H - 13, { size: 1, color: UI.steel2, align: 'center', shadow: '#070a14' });
   drawText(ctx, `MOON ${host.meta.moon} · CLEARS ${host.meta.clears}`, W - 14, H - 16, { size: 1, color: UI.goldHi, align: 'right', shadow: '#070a14' });
-  drawText(ctx, 'J LIGHT · K HEAVY/CLEAVE · SPACE DASH · L PARRY · Q CAST · F FORM', W - 14, H - 28, { size: 1, color: UI.steel2, align: 'right', shadow: '#070a14' });
+  drawText(ctx, 'J LIGHT · K HEAVY/OMEGA · SPACE DASH/HOLD SPRINT · L PARRY · Q CAST · F FORM', W - 14, H - 28, { size: 1, color: UI.steel2, align: 'right', shadow: '#070a14' });
   drawPostFx(ctx, time, { reduced: host.settings.reduced });
 }
 
@@ -580,16 +580,28 @@ function drawRun(ctx, host, art, time, dt) {
   if (vfx && vfx.ambient) { try { vfx.ambient(ctx, clamp(h.region | 0, 0, 2), time, dt); } catch { drawAmbient(ctx, ambientId, time, false); } }
   else drawAmbient(ctx, ambientId, time, false);
 
-  // world transform: shake + zoom kick (reduced motion disables both)
+  // world transform: shake + zoom kick + Hades-style follow camera.
+  // Base zoom 1.055 with a clamped ±16/±9 px look-ahead keeps the whole floor
+  // (40..600 x 128..332) inside the 640×360 frame at all times.
   const reduced = host.settings.reduced || !host.settings.shake;
   const sh = reduced ? 0 : Math.min(1, h.shake || 0);
   const sx = sh > 0 ? Math.sin(time * 83.1) * 5 * sh + Math.sin(time * 37.3) * 2 * sh : 0;
   const sy = sh > 0 ? Math.cos(time * 71.7) * 4 * sh : 0;
-  const zoom = host.settings.reduced ? 1 : 1 + clamp(h.zoom || 0, -0.05, 0.12) * 0.7;
+  const camOn = !host.settings.reduced && !host.cleanShot && p;
+  const baseZoom = camOn ? 1.055 : 1;
+  const zoom = baseZoom + (reduced ? 0 : clamp(h.zoom || 0, -0.05, 0.12) * 0.7);
+  let camX = 0, camY = 0;
+  if (camOn) {
+    const tx = clamp(p.x + (p.aimX || 0) * 14 - W / 2, -16, 16);
+    const ty = clamp(p.y + (p.aimY || 0) * 8 - H / 2 - 4, -9, 9);
+    host.camX = host.camX == null ? tx : host.camX + (tx - host.camX) * Math.min(1, dt * 6);
+    host.camY = host.camY == null ? ty : host.camY + (ty - host.camY) * Math.min(1, dt * 6);
+    camX = host.camX; camY = host.camY;
+  }
   ctx.save();
   ctx.translate(Math.round(W / 2 + sx), Math.round(H / 2 + sy));
   ctx.scale(zoom, zoom);
-  ctx.translate(-W / 2, -H / 2);
+  ctx.translate(-(W / 2 + camX), -(H / 2 + camY));
 
   if (vfx) vfx.drawUnder(ctx, snap);
 
@@ -731,11 +743,12 @@ function playerPose(p, time) {
       rot = m.rot; sx = m.sx; sy = m.sy; offX = m.offX; offY = m.offY;
     }
   } else if (p.moving) {
-    clip = 'run'; t = (p.runT || 0) * 1.35; dur = 0;
-    const sp = Math.min(1, Math.hypot(p.vx || 0, p.vy || 0) / 240);
-    offY = -Math.abs(Math.sin((p.runT || 0) * 13)) * 1.3 * sp;
+    const sprint = Boolean(p.sprinting);
+    clip = 'run'; t = (p.runT || 0) * (sprint ? 1.85 : 1.35); dur = 0;
+    const sp = Math.min(1, Math.hypot(p.vx || 0, p.vy || 0) / (sprint ? 320 : 240));
+    offY = -Math.abs(Math.sin((p.runT || 0) * (sprint ? 17.8 : 13))) * (sprint ? 0.8 : 1.3) * sp;
     sy = 1 + 0.015 * Math.sin((p.runT || 0) * 26);
-    rot = 0.06 * face * sp;
+    rot = (sprint ? 0.11 : 0.06) * face * sp;
   } else {
     sy = 1 + 0.012 * Math.sin(time * 2.2);
     offY = -0.6 * (0.5 + 0.5 * Math.sin(time * 2.2));
@@ -856,6 +869,39 @@ function bossPose(b, h, time) {
 function drawPlayerActor(lctx, p, time) {
   const st = p.state | 0;
   const col = (p.form | 0) === 1 ? '#9db7ff' : '#ffd9e6';
+  // Hades II Omega channel: a contracting Magick ring while holding Special.
+  if (st === 1 && (p.atkKind | 0) === 4 && p.chargeHeld && (p.chargeT || 0) > 0.025) {
+    const u = clamp01((p.chargeT || 0) / 0.15);
+    const canPay = (p.magick || 0) >= 15;
+    const rr = 30 - 18 * u;
+    lctx.save();
+    lctx.strokeStyle = canPay ? '#8fe4ff' : '#ff9a8a';
+    lctx.globalAlpha = 0.55 + 0.35 * Math.sin(time * 26);
+    lctx.lineWidth = 1.5;
+    lctx.beginPath(); lctx.ellipse(p.x, p.y - 1, rr, rr * 0.55, 0, 0, Math.PI * 2); lctx.stroke();
+    // converging sparks
+    lctx.fillStyle = canPay ? '#d8f6ff' : '#ffd0c4';
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + time * 3 + u * 2;
+      lctx.fillRect(Math.round(p.x + Math.cos(a) * (rr + 6)), Math.round(p.y - 1 + Math.sin(a) * (rr + 6) * 0.55), 2, 2);
+    }
+    lctx.restore();
+  }
+  // Hades II Sprint: one faint afterimage + wind streaks along velocity.
+  if (p.sprinting) {
+    const vx = p.vx || 0, vy = p.vy || 0, sp = Math.hypot(vx, vy) || 1;
+    const dx = vx / sp, dy = vy / sp;
+    drawActor(lctx, 'hina', p.x - dx * 11, p.y - dy * 11, {
+      clip: 'run', t: (p.runT || 0) * 1.85, dur: 0, dirX: dx, dirY: dy, face: p.face || 1, form: 0,
+      silhouette: col, alpha: 0.2, shadow: false,
+    });
+    lctx.save(); lctx.fillStyle = col; lctx.globalAlpha = 0.42;
+    for (let i = -1; i <= 1; i++) {
+      const bx0 = p.x - dx * (15 + i * 2) - dy * 5 * i, by0 = p.y - 22 - dy * (15 + i * 2) + dx * 5 * i;
+      for (let s = 0; s < 6; s++) lctx.fillRect(Math.round(bx0 - dx * s * 4), Math.round(by0 - dy * s * 2.4), s < 2 ? 2 : 1, 1);
+    }
+    lctx.restore();
+  }
   // swing smear: three crisp speed-lines trailing the blade on contact frames
   if (st === 1) {
     const k = p.atkKind | 0, A = HINA_ATK[k];
@@ -1121,7 +1167,7 @@ function drawHud(ctx, host, snap, time) {
   const h = snap.header, p = snap.player;
   // --- top-left: petals + moonrise
   const hp = Math.max(0, Math.ceil(p.hp)), maxHp = Math.round(p.maxHp);
-  panel(ctx, 8, 6, 156, 46, { fill: 'rgba(7,11,24,0.84)', inner: 'rgba(180,211,230,0.08)' });
+  panel(ctx, 8, 6, 156, 58, { fill: 'rgba(7,11,24,0.84)', inner: 'rgba(180,211,230,0.08)' });
   const pipsPerRow = 8;
   for (let i = 0; i < maxHp; i++) {
     const row = Math.floor(i / pipsPerRow), colI = i % pipsPerRow;
@@ -1134,16 +1180,22 @@ function drawHud(ctx, host, snap, time) {
     ctx.restore();
   }
   // bloom bar
-  const bx = 15, by = 38, bw = 104, bh = 5;
+  const bx = 15, by = 36, bw = 104, bh = 5;
   const moonActive = p.bloomT > 0;
   bar(ctx, bx, by, bw, bh, moonActive ? clamp(p.bloomT / (5.5 + 0.5 * (snap.choices.lv[20] || 0)), 0, 1) : p.bloom / 100, moonActive ? '#ffe08a' : '#f5b0c3', { glow: true });
   drawText(ctx, moonActive ? 'MOONRISE' : 'BLOOM', bx, by - 8, { size: 1, color: moonActive ? '#ffe9a8' : UI.petalHi });
   if (moonActive) drawText(ctx, `${p.bloomT.toFixed(1)}S`, bx + bw, by - 8, { size: 1, color: '#fff3d6', align: 'right' });
+  // Hades II Magick bar: fuels the Omega Special (hold Special to spin-cleave).
+  const mMax = Math.max(1, p.magickMax || 60), mFrac = clamp((p.magick || 0) / mMax, 0, 1);
+  const mReady = (p.magick || 0) >= 15;
+  bar(ctx, bx, 53, bw, 5, mFrac, mReady ? '#6fd0ff' : '#4a7fa8', { glow: mReady });
+  drawText(ctx, 'MAGICK', bx, 45, { size: 1, color: mReady ? '#a8e6ff' : UI.steel2 });
+  drawText(ctx, `${Math.floor(p.magick || 0)}/${Math.round(mMax)}`, bx + bw, 45, { size: 1, color: mReady ? '#d8f4ff' : UI.steel2, align: 'right' });
   // gilt chip under HP panel
-  panel(ctx, 8, 55, 128, 16, { fill: 'rgba(7,11,24,0.8)', corner: false, border: 'rgba(180,211,230,0.35)', inner: null });
-  drawGlyph(ctx, 'coin', 17, 63, 9, UI.gold);
-  drawText(ctx, String(h.gilt), 26, 60, { size: 1, color: UI.goldHi });
-  drawText(ctx, `KILLS ${h.kills}`, 80, 60, { size: 1, color: UI.steel3 });
+  panel(ctx, 8, 67, 128, 16, { fill: 'rgba(7,11,24,0.8)', corner: false, border: 'rgba(180,211,230,0.35)', inner: null });
+  drawGlyph(ctx, 'coin', 17, 75, 9, UI.gold);
+  drawText(ctx, String(h.gilt), 26, 72, { size: 1, color: UI.goldHi });
+  drawText(ctx, `KILLS ${h.kills}`, 80, 72, { size: 1, color: UI.steel3 });
 
   // --- top-right: style rank
   const rank = STYLE_RANKS[clamp(h.styleRank | 0, 0, 4)];
@@ -1233,7 +1285,7 @@ function drawHud(ctx, host, snap, time) {
     ctx.fillRect(W - 22 - i * 11, H - 27, 8, 8);
     if (on) { ctx.fillStyle = '#d2fff0'; ctx.fillRect(W - 22 - i * 11, H - 27, 3, 2); }
   }
-  drawText(ctx, 'DASH', W - 120, H - 15, { size: 1, color: UI.steel2 });
+  drawText(ctx, p.sprinting ? 'SPRINT' : 'DASH', W - 120, H - 15, { size: 1, color: p.sprinting ? '#a8e6ff' : UI.steel2 });
   if (p.riposteT > 0) drawText(ctx, 'RIPOSTE', W - 112, H - 15, { size: 1, color: '#ffe9a8' });
   if (p.shield > 0) drawText(ctx, `WARD ${p.shield}`, W - 14, H - 15, { size: 1, color: '#b4d3e6', align: 'right' });
 
@@ -1573,8 +1625,8 @@ function drawPause(ctx, host, snap, time) {
   }
   // bottom stats + controls
   ctx.fillStyle = 'rgba(180,211,230,0.2)'; ctx.fillRect(bx + 12, by + bh - 25, bw - 24, 1);
-  drawText(ctx, `HP ${Math.ceil(p.hp)}/${Math.round(p.maxHp)} · GILT ${snap.header.gilt} · MOONRISE ${p.bloomT > 0 ? p.bloomT.toFixed(1) + 'S' : '0%'} · DASH ${p.dashCharges}/${p.dashMax}`, bx + 14, by + bh - 19, { size: 1, color: UI.steel2 });
-  drawText(ctx, 'J LIGHT · K HEAVY/CLEAVE · SPACE DASH · L PARRY · Q CAST · F FORM', bx + 14, by + bh - 10, { size: 1, color: UI.steel1 });
+  drawText(ctx, `HP ${Math.ceil(p.hp)}/${Math.round(p.maxHp)} · MAGICK ${Math.floor(p.magick)}/${Math.round(p.magickMax)} · GILT ${snap.header.gilt} · MOONRISE ${p.bloomT > 0 ? p.bloomT.toFixed(1) + 'S' : '0%'} · DASH ${p.dashCharges}/${p.dashMax}`, bx + 14, by + bh - 19, { size: 1, color: UI.steel2 });
+  drawText(ctx, 'J LIGHT · K HEAVY/OMEGA · SPACE DASH/SPRINT · L PARRY · Q CAST · F FORM', bx + 14, by + bh - 10, { size: 1, color: UI.steel1 });
 }
 
 function drawMap(ctx, host, snap, time) {

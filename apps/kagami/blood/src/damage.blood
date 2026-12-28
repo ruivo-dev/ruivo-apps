@@ -71,6 +71,10 @@ priv fn kill_enemy(mut w: World, idx: u64, dirx: f32, diry: f32, heavy: bool) {
     w.events |= EV_KILL
     add_style(mut w, 8.0)
     add_bloom(mut w, 6.0)
+    // Hades II: kills return a sliver of Magick for the next Omega move.
+    let pk = w.player
+    pk.magick = minf(pk.magick_max, pk.magick + 6.0)
+    w.player = pk
     w.hitstop = maxf(w.hitstop, if heavy { 0.06 } else { 0.04 })
     w.shake = maxf(w.shake, if heavy { 0.5 } else { 0.32 })
     w.zoom = maxf(w.zoom, if heavy { 0.16 } else { 0.10 })

@@ -177,6 +177,7 @@ priv fn clear_stage_entities(mut w: World) {
 priv fn start_stage(mut w: World, stage: u32) {
     let st = clamp_u32(stage, 0, 5)
     w.stage = st
+    w.player.magick = w.player.magick_max
     w.region_idx = st / 2
     w.kind = st % 2
     w.wave = 0
@@ -614,6 +615,7 @@ priv fn enter_gates(mut w: World) {
     clear_all_delayed(mut w)
     w.scene = SCENE_GATES
     w.cleared = 1
+    w.player.magick = w.player.magick_max
     w.gate_r = 44.0
     w.gate_x[0] = 128.0
     w.gate_x[1] = 320.0
