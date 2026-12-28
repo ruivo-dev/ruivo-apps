@@ -153,3 +153,51 @@ Adaptations kept for KAGAMI's smaller run: Magick regenerates 4/s (Hades II is
 stingier) so a 3-wave chamber always has Omega plays; the Ω Special reuses the
 existing cleave instead of adding a separate button; Cast stays a projectile
 because the run's boon system already rewrites it.
+
+---
+
+# Hades I — "All Bosses & Ending" (YouTube Ho4ShLqMVDY) analysis → Round 12 overhaul
+
+Source: FFM TV compilation, 38:19, 720p60 (downloaded via yt-dlp with browser
+cookies to `/tmp` only; chapters used to slice Megaera / Bone Hydra / Asterius
+/ Theseus+Minotaur / Hades fights and sampled at 2 s + 10 fps beats).
+
+## What the footage proves (and the earlier showcase didn't show as clearly)
+
+- **Rooms are 2–3 screens.** In every fight the camera pans across quadrants:
+  Megaera's Tartarus hall, the Hydra's lava arena, Asterius's Elysium bowl and
+  Hades's snowfield all extend well past the viewport; the boss is frequently
+  off-screen or clipped at an edge while its telegraph fills the frame. Hades
+  does **not** fit the room on one screen — it scrolls.
+- **The player is tiny.** Zagreus is ~65–75 px tall in a 720p frame (~10% of
+  screen height) against 2–4× larger bosses. Kiting space is the resource;
+  attacks cross 40–50% of the screen (Asterius leaps/charges, Theseus spear
+  throws, Hades's full-screen spear sweep at ~28 s in the slice, Hydra heads
+  extending across the lava).
+- **Telegraphs are room-scale shapes**: Asterius/Theseus purple cast rings
+  (~15% of screen width each, several at once), Megaera's red whip rings,
+  Hades's sweeping green crescents. They read because the *floor* is empty
+  space, not because the shapes are small.
+- **Bosses move.** Every boss traverses the arena between attacks (charges,
+  leaps, teleports, dashes to player position); none of them camp a corner.
+  Their attacks *start* from where they land, which is what makes dash-strike
+  positioning a skill rather than a stat check.
+- **Weapons change the geometry.** Across the compilation the player cycles
+  bow (long thin arrow lines), spear (huge sweeping crescents), fists (short
+  rapid bursts) and rail (straight beams) — the *shape and range* of the
+  swing is the weapon identity, not a damage multiplier.
+
+## Round 12 response (implemented)
+
+| Hades reference | KAGAMI 9.0 round 12 |
+|---|---|
+| Scrolling camera, rooms 2–3 screens | Floor enlarged to 1120×500 world px (−240..880 × 70..570, was 560×204); smoothed follow camera with aim look-ahead, centre clamped so the painted plate always covers the view; backdrop now drawn in world space, stretched over the map rect |
+| Player ~10% of screen height | Actors 0.75× → **0.60×** scale (Hina ≈ 37 px tall in the 360-high internal frame); bosses 1.2×/0.68× |
+| Bosses traverse the arena | Widow charge 280→560 px, thief shade-dash 220→460 px to the wall; ring spawns 150–210 px out so packs arrive from all sides of a real room |
+| Weapon = swing geometry | **Per-weapon frame data** (`atk_def_w`): tessen quicker/shorter step (×0.85 dur), odachi slower wind-up (+0.02 s, ×1.15 dur); snapshot exports live `atkAct0/atkAct1` (offsets 61/62) so poses track Blood truth instead of mirrored tables |
+| Readable multi-frame swings | Custom RD Flow Hina attack strip (windup/thrust/sweep/guard, seeds in `assets/rdflow/CREDITS.md`) replaces the pack's 4-frame strip for attacks when loaded, pack strip remains fallback |
+
+Deliberately not copied: Hades's per-boss bespoke animation (needs hand-keyed
+art beyond RD Flow's pose stills), destructible environments, and the full
+weapon roster — the three existing weapons now differ in frame data + feel
+instead of only multipliers.

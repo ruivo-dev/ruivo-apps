@@ -86,10 +86,10 @@ pub const EV_PLAYER_SHIELD_BREAK: u32 = 536870912
 pub const EV_MOONRISE: u32 = 1073741824
 
 // Arena bounds (floor) and actor radius
-pub const FLOOR_X0: f32 = 40.0
-pub const FLOOR_X1: f32 = 600.0
-pub const FLOOR_Y0: f32 = 128.0
-pub const FLOOR_Y1: f32 = 332.0
+pub const FLOOR_X0: f32 = -240.0
+pub const FLOOR_X1: f32 = 880.0
+pub const FLOOR_Y0: f32 = 70.0
+pub const FLOOR_Y1: f32 = 570.0
 pub const PLAYER_R: f32 = 10.0
 
 // Player states
@@ -373,6 +373,8 @@ pub struct Player {
     magick: f32
     magick_max: f32
     sprinting: u32
+    atk_act0: f32
+    atk_act1: f32
     // internal state
     cast_skill_t: f32
     hit_mask: u64
@@ -726,7 +728,7 @@ pub struct World {
 
 priv fn empty_player() -> Player {
     Player {
-        x: 320.0, y: 292.0, vx: 0.0, vy: 0.0, aim_x: 1.0, aim_y: 0.0, face: 1.0,
+        x: 320.0, y: 320.0, vx: 0.0, vy: 0.0, aim_x: 1.0, aim_y: 0.0, face: 1.0,
         state: PS_IDLE, state_t: 0.0, state_dur: 0.0,
         atk_kind: AK_NONE, atk_t: 0.0, atk_dur: 0.0, atk_active: 0,
         hp: 8.0, max_hp: 8.0, inv: 0.0, hurt_t: 0.0, parry_t: 0.0, parry_cd: 0.0, parry_success_t: 0.0,
@@ -736,7 +738,7 @@ priv fn empty_player() -> Player {
         skill_ids: [-1, -1, -1], skill_cds: [0.0, 0.0, 0.0],
         perfect_dodge_t: 0.0, charge_t: 0.0, charge_held: 0, weapon: 0, foxfire_t: 0.0,
         cleave_repeat_t: 0.0, cast_skill_id: -1, attack_held_heavy: 0, dash_recharge_t: 0.0,
-        hurt_dir_x: 0.0, hurt_dir_y: 0.0, magick: 60.0, magick_max: 60.0, sprinting: 0, cast_skill_t: 0.0,
+        hurt_dir_x: 0.0, hurt_dir_y: 0.0, magick: 60.0, magick_max: 60.0, sprinting: 0, atk_act0: 0.0, atk_act1: 0.0, cast_skill_t: 0.0,
         hit_mask: 0, hit_boss: 0, chain_step: 0, combo_t: 0.0,
         buf_light: 0.0, buf_heavy: 0.0, buf_dash: 0.0, buf_parry: 0.0, buf_cast: 0.0, buf_flip: 0.0,
         buf_skill: [0.0, 0.0, 0.0], dash_atk_buf: 0.0, post_dash_t: 0.0,

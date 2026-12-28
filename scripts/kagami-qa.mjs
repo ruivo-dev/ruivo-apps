@@ -329,7 +329,7 @@ try {
       for (let i = 0; i < 12; i++) window.__step(1);
     }
     for (let i = 0; i < 6; i++) window.__step(1);
-    g.debug.coreDebug(11, 320, 336);
+    g.debug.coreDebug(11, 320, 470); // clear of the centre gate ring (gates now at y=320)
   });
   shots.push(await shot('room-clear'));
   const gates = await page.evaluate(() => {
@@ -337,7 +337,7 @@ try {
     const s = window.__qa.clearRoom();
     const pos = { x: g.snap.player.x, y: g.snap.player.y };
     // step clear of the three gate rings (center gate sits near mid-floor)
-    g.debug.coreDebug(11, 320, 336);
+    g.debug.coreDebug(11, 320, 470); // clear of the centre gate ring (gates now at y=320)
     return { runScene: s.runScene, gateCount: s.gateCount, gates: s.gates, gilt: s.gilt, hp: s.player.hp, stage: s.stage, pos };
   });
   const clearOfRings = gates.gates.every((gt) => Math.hypot(gates.pos.x - gt.x, gates.pos.y - gt.y) > 44);

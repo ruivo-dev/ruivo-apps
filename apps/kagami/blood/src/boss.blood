@@ -181,7 +181,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
         } else if mv == 2 {
             let (ux, uy) = boss_aim_dir(w)
             let b2 = w.boss
-            let len = line_to_wall(b2.x, b2.y, ux, uy, 280.0, b2.r)
+            let len = line_to_wall(b2.x, b2.y, ux, uy, 560.0, b2.r)
             let b3 = w.boss
             b3.aim_x = ux
             b3.aim_y = uy
@@ -328,7 +328,7 @@ priv fn boss_setup_tell(mut w: World, stage: u32) {
             if mv == 0 {
                 let (ux, uy) = boss_aim_dir(w)
                 let b2 = w.boss
-                let len = line_to_wall(b2.x, b2.y, ux, uy, 220.0, b2.r)
+                let len = line_to_wall(b2.x, b2.y, ux, uy, 460.0, b2.r)
                 let b3 = w.boss
                 b3.aim_x = ux
                 b3.aim_y = uy

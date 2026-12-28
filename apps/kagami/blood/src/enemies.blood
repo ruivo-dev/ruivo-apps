@@ -51,15 +51,15 @@ priv fn spawn_wave(mut w: World, wave_idx: u32) {
         // 112-148 px out, pushed to >=84 px if a corner clamp pulled it in,
         // then relaxed away from already-placed wave-mates.
         let ang = rng_range(mut w, 0.0, TAU) + i.to_f32() * TAU / len.to_f32()
-        let rad = rng_range(mut w, 112.0, 148.0)
+        let rad = rng_range(mut w, 150.0, 210.0)
         let sx = px + std.f32.cos(ang) * rad
         let sy = py + std.f32.sin(ang) * rad
         let ddx = sx - px
         let ddy = sy - py
         let dd = std.f32.sqrt(ddx * ddx + ddy * ddy)
-        if dd < 84.0 && dd > 0.01 {
-            sx = px + ddx / dd * 84.0
-            sy = py + ddy / dd * 84.0
+        if dd < 120.0 && dd > 0.01 {
+            sx = px + ddx / dd * 120.0
+            sy = py + ddy / dd * 120.0
         }
         sx = clamp_floor_x(sx, r0)
         sy = clamp_floor_y(sy, r0)

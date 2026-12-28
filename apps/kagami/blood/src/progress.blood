@@ -617,12 +617,12 @@ priv fn enter_gates(mut w: World) {
     w.cleared = 1
     w.player.magick = w.player.magick_max
     w.gate_r = 44.0
-    w.gate_x[0] = 128.0
+    w.gate_x[0] = -80.0
     w.gate_x[1] = 320.0
-    w.gate_x[2] = 512.0
-    w.gate_y[0] = 256.0
-    w.gate_y[1] = 256.0
-    w.gate_y[2] = 256.0
+    w.gate_x[2] = 720.0
+    w.gate_y[0] = 320.0
+    w.gate_y[1] = 320.0
+    w.gate_y[2] = 320.0
     if w.stage == 0 {
         w.gate_count = 3
         w.gate_types[0] = GATE_BOON_ACTIVE
@@ -630,11 +630,11 @@ priv fn enter_gates(mut w: World) {
         w.gate_types[2] = GATE_SPIRIT
     } else if w.stage == 1 || w.stage == 3 {
         w.gate_count = 2
-        w.gate_x[0] = 176.0
-        w.gate_x[1] = 464.0
+        w.gate_x[0] = -40.0
+        w.gate_x[1] = 680.0
         w.gate_x[2] = 0.0
-        w.gate_y[0] = 256.0
-        w.gate_y[1] = 256.0
+        w.gate_y[0] = 320.0
+        w.gate_y[1] = 320.0
         w.gate_y[2] = 0.0
         w.gate_types[0] = GATE_BOON_ACTIVE
         w.gate_types[1] = GATE_BOON_PASSIVE

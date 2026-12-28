@@ -245,6 +245,32 @@ function drawEndingPlate(ctx, time, art) {
 // Unified drawBackdrop(ctx, id, time, art)
 // id: title | hub | ending | shrine | shrineBoss | bamboo | bambooBoss | sanctum | sanctumBoss
 // ---------------------------------------------------------------------------
+// World-space backdrop for the scrolling arena (round 12): the plate is
+// stretched over the map rect instead of the screen, so the camera pans
+// across a room larger than the viewport like Hades.
+export function drawBackdropWorld(ctx, id, time, art, rect) {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  const img = art && art.images && art.images[id];
+  if (img) {
+    ctx.drawImage(img, rect.x, rect.y, rect.w, rect.h);
+  } else {
+    const region = id.startsWith('shrine') ? 0 : id.startsWith('bamboo') ? 1 : 2;
+    ctx.save();
+    ctx.translate(rect.x, rect.y);
+    ctx.scale(rect.w / W, rect.h / H);
+    fallbackArena(ctx, region, id.endsWith('Boss'));
+    ctx.restore();
+  }
+  if (id === 'sanctumBoss') {
+    const cx = rect.x + rect.w / 2, cy = rect.y + rect.h * 0.55;
+    const dg = ctx.createRadialGradient(cx, cy, 60, cx, cy, rect.w * 0.48);
+    dg.addColorStop(0, 'rgba(8,6,26,0.42)'); dg.addColorStop(0.55, 'rgba(8,6,26,0.22)'); dg.addColorStop(1, 'rgba(6,6,20,0.04)');
+    ctx.fillStyle = dg; ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  }
+  ctx.restore();
+}
+
 export function drawBackdrop(ctx, id, time, art) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;

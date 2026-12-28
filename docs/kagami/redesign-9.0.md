@@ -521,12 +521,52 @@ MASTER PROMPT). Verified-defect fixes, all with existing assets:
   2-charge dash), core-check **30/30** (new event-split check), QA **78/78**
   (new facing/tell/strike/moonrise/slain checks) with 0 errors/warnings.
   Screenshots: `enemy-facing`, `telegraph-matches`, `room-clear`,
-  `boss-slain`, refreshed cleave/light/dead. Demo re-recorded (51.66 s).
+  `boss-slain`, refreshed cleave/light/dead. Demo re-recorded (49.44 s).
+
+
+## 2l. Round 12 — complete combat overhaul: big rooms, small actors, per-weapon frame data, new Hina sprites
+
+Triggered by "how can we overhaul the combat completely? … smaller characters
+and bigger maps like Hades? we need better sprites" + the *Hades — All Bosses
+& Ending* compilation (YouTube Ho4ShLqMVDY, 38 min; sliced per boss and
+sampled frame-by-frame — see `docs/kagami/combat-animation-analysis.md`).
+
+**Reference findings**
+- Hades rooms are **2–3 screens**; the camera pans (bosses routinely off-screen).
+- Player is **~10% of screen height**; bosses 2–4× player size; attacks
+  traverse 40–50% of the screen (charges, leaps, spear sweeps).
+- Weapon identity is **swing geometry** (bow lines, spear crescents, fist
+  bursts), not damage multipliers.
+
+**Implemented**
+- **Bigger map**: floor 560×204 → **1120×500** (`FLOOR_*` −240..880 × 70..570);
+  gates spread across it (−80/320/720 and −40/680 at y=320); ring spawns
+  150–210 px; boss charge/dash lengths to the wall (widow 560, thief 460).
+- **Scrolling follow camera**: smoothed centre follow with 16 px aim
+  look-ahead clamped to [-70..710]×[190..450]; base zoom 1.0 + hit zoom kick;
+  static map-centre under reduced motion/clean shots. Backdrops now draw in
+  **world space** stretched over a 1680×880 rect so the room pans.
+- **Smaller actors**: 0.75× → **0.60×** heroes/yokai (shadows scaled), bosses
+  1.5/0.82 → 1.2/0.68. Hina ≈ 37 px tall in the 360-high frame (~10%).
+- **Per-weapon frame data** (`atk_def_w`): tessen quicker (×0.85 dur,
+  ×0.80 act0), odachi slower/heavier (×1.15 dur, act0 +0.02) — weapons now
+  change *timing*, not just multipliers.
+- **Snapshot attack windows**: player[61/62] export live `atkAct0/atkAct1`;
+  JS pose/sprite staging follows Blood per-weapon truth (no mirrored tables).
+- **Better Hina sprites**: custom RD Flow 64 attack strip (windup raise /
+  thrust / sweep / guard, seeds in `assets/rdflow/CREDITS.md`) wired into
+  `sheetrig` attacks with pack-strip fallback; judged in-game at 0.6× and
+  kept (same palette/outfit/hair, stronger poses). Boss/enemy strip
+  regeneration is the documented next art step, not done here.
+- **Verification**: Blood **35/35** (per-weapon frames, atkAct export, ring
+  spawn on the big floor), core-check **30/30**, QA **78/78** (0 errors/warnings;
+  QA gate teleports updated for the new gate row). Demo re-recorded (49.44 s)
+  showing the panning camera, small actors and sparser 5/6/6 waves.
 
 
 ### Demo video
 
-`qa-shots/kagami-9.0-demo.mp4` (51.66 s, 1280×720, H.264/AAC; music-only track
+`qa-shots/kagami-9.0-demo.mp4` (49.44 s, 1280×720, H.264/AAC; music-only track
 muxed from the in-game loops) — recorded live in real-time via
 `apps/kagami/dev/demo-video.mjs` (Playwright WebM capture + ffmpeg): title →
 cold-open dialogue → arena combat (light chain, cast, Petal Storm, dash →

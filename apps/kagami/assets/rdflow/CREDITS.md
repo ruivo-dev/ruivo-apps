@@ -19,3 +19,10 @@ MPS) with **RD Flow 64** by Retro Diffusion:
     `event_mirror_bargain.png` — seed 121 (bespoke event illustrations,
     candidates from seeds 101..104 / 111..114 / 121..124)
 - Runtime: `apps/kagami/js/art/rdflow-art.js` (drawn nearest-neighbour at 2–4×).
+- Round 12 custom Hina attack strip (windup / thrust / sweep / guard poses,
+  locally generated, assembled into `../sengoku/characters/custom_miko_attack.png`):
+  seeds windup 211-214 (picked 212), thrust 231-234 (picked 233), sweep
+  251-254 (picked 252 + 254). NOTE: that one file in the sengoku folder is NOT
+  part of the CC0 pack — it is this RD Flow output (non-commercial weights,
+  outputs ours). Everything else in `../sengoku/` remains CC0 pack material.
+

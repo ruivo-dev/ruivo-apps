@@ -42,6 +42,20 @@ for (const sh of Object.values(IMGS)) {
   img.src = sh.src;
 }
 
+// Round 12 custom Hina attack strip: RD Flow 64 generated poses (windup /
+// thrust / sweep / guard), assembled locally. Non-commercial weights; outputs
+// are ours — see assets/rdflow/CREDITS.md. Falls back to the pack strip.
+IMGS.miko_attack2 = { key: 'miko_attack2', cw: 96, ch: 120, frames: 4, fps: 8, loop: false, img: null, ready: false, ax: 48, ay: 112, err: false };
+{
+  const sh = IMGS.miko_attack2;
+  const img = new Image();
+  img.decoding = 'sync';
+  sh.img = img;
+  img.onload = () => { if (img.naturalWidth > 0) { sh.ready = true; loaded[sh.key] = true; } };
+  img.onerror = () => { sh.err = true; };
+  img.src = './assets/sengoku/characters/custom_miko_attack.png';
+}
+
 export function preloadSprites(timeout = 9000) {
   const waits = Object.values(IMGS).map((sh) => new Promise((resolve) => {
     if (sh.ready || sh.err) return resolve();
@@ -64,18 +78,18 @@ export function sheetsReady() {
 // face: which way the source sheet faces (+1 right, -1 left).
 // scale: integer pixel scale applied to the sheet.
 const ACTORS = {
-  hina: { set: 'miko', face: 1, scale: 0.75, shadow: 8 },
-  sumi: { set: 'kamaitachi', face: -1, scale: 0.75, shadow: 10, eliteHue: 238 },
-  chochin: { set: 'chochin', face: -1, scale: 0.75, shadow: 8, eliteSet: 'chochin_e' },
-  kasa: { set: 'kasa', face: -1, scale: 0.75, shadow: 7, eliteHue: 246 },
-  koi: { set: 'kitsune', face: -1, scale: 0.75, shadow: 8, eliteSet: 'kitsune_e' },
-  oni: { set: 'oni', face: -1, scale: 0.75, shadow: 10, eliteSet: 'oni_e' },
-  nekomata: { set: 'bakeneko', face: -1, scale: 0.75, shadow: 10, eliteHue: 250 },
-  tengu: { set: 'tengu', face: -1, scale: 0.75, shadow: 10, eliteHue: 205 },
-  bell_widow: { set: 'jorogumo', face: -1, scale: 1.5, shadow: 26, boss: true },
-  ink_crane: { set: 'daitengu', face: -1, scale: 0.82, shadow: 18, boss: true },
-  thief: { set: 'tamamo_h', setP2: 'tamamo_f', face: -1, scale: 0.82, shadow: 15, boss: true },
-  kiku: { set: 'kitsune_e', face: -1, scale: 0.75, shadow: 8 },
+  hina: { set: 'miko', face: 1, scale: 0.6, shadow: 6 },
+  sumi: { set: 'kamaitachi', face: -1, scale: 0.6, shadow: 8, eliteHue: 238 },
+  chochin: { set: 'chochin', face: -1, scale: 0.6, shadow: 6, eliteSet: 'chochin_e' },
+  kasa: { set: 'kasa', face: -1, scale: 0.6, shadow: 6, eliteHue: 246 },
+  koi: { set: 'kitsune', face: -1, scale: 0.6, shadow: 6, eliteSet: 'kitsune_e' },
+  oni: { set: 'oni', face: -1, scale: 0.6, shadow: 8, eliteSet: 'oni_e' },
+  nekomata: { set: 'bakeneko', face: -1, scale: 0.6, shadow: 8, eliteHue: 250 },
+  tengu: { set: 'tengu', face: -1, scale: 0.6, shadow: 8, eliteHue: 205 },
+  bell_widow: { set: 'jorogumo', face: -1, scale: 1.2, shadow: 20, boss: true },
+  ink_crane: { set: 'daitengu', face: -1, scale: 0.68, shadow: 14, boss: true },
+  thief: { set: 'tamamo_h', setP2: 'tamamo_f', face: -1, scale: 0.68, shadow: 12, boss: true },
+  kiku: { set: 'kitsune_e', face: -1, scale: 0.6, shadow: 6 },
 };
 
 // Boss moveId -> which attack sheet carries the wind-up (tell) and strike.
@@ -240,15 +254,18 @@ function pick(kind, pose) {
       case 'run': return { sh: IMGS.miko_walk, f: loopFrame(IMGS.miko_walk, t) };
       case 'light1': case 'light2': case 'light3': case 'heavy': case 'cleave': case 'dashatk': {
         const PH = { light1: [0.080, 0.155, 0.28], light2: [0.080, 0.150, 0.30], light3: [0.105, 0.200, 0.42], heavy: [0.190, 0.300, 0.52], cleave: [0.160, 0.280, 0.56], dashatk: [0.050, 0.150, 0.34] }[clip];
-        const a0 = PH[0], a1 = PH[1], d = dur || PH[2];
-        if (t < a0) return { sh: IMGS.miko_attack, f: 0 };
+        const a0 = pose.atkAct0 > 0 ? pose.atkAct0 : PH[0];
+        const a1 = pose.atkAct1 > a0 ? pose.atkAct1 : PH[1];
+        const d = dur || PH[2];
+        const atkSh = IMGS.miko_attack2 && IMGS.miko_attack2.ready ? IMGS.miko_attack2 : IMGS.miko_attack;
+        if (t < a0) return { sh: atkSh, f: 0 };
         if (clip === 'dashatk') {
           if (t <= a1 + (d - a1) * 0.62) return { sh: IMGS.miko_dash, f: 1 };
-          return { sh: IMGS.miko_attack, f: 3 };
+          return { sh: atkSh, f: 3 };
         }
         const strikeF = (clip === 'light1' || clip === 'cleave') ? 1 : 2;
-        if (t <= a1 + (d - a1) * 0.38) return { sh: IMGS.miko_attack, f: strikeF };
-        return { sh: IMGS.miko_attack, f: 3 };
+        if (t <= a1 + (d - a1) * 0.38) return { sh: atkSh, f: strikeF };
+        return { sh: atkSh, f: 3 };
       }
       case 'dash':
         return { sh: IMGS.miko_dash, f: (t || 0) < 0.035 ? 0 : 1 };
@@ -265,7 +282,7 @@ function pick(kind, pose) {
       case 'dead':
         return { sh: IMGS.miko_death, f: progressFrame(IMGS.miko_death, t, dur || 0.8) };
       case 'charge':
-        return { sh: IMGS.miko_attack, f: 0 };
+        return { sh: IMGS.miko_attack2 && IMGS.miko_attack2.ready ? IMGS.miko_attack2 : IMGS.miko_attack, f: 0 };
       default:
         return { sh: IMGS.miko_idle, f: loopFrame(IMGS.miko_idle, t || time) };
     }

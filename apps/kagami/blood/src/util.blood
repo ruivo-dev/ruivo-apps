@@ -233,6 +233,25 @@ priv fn atk_def(kind: u32) -> AtkDef {
     }
 }
 
+// Round 12: per-weapon frame data. Katana is the authored baseline; the
+// tessen is quicker with a shorter step, the odachi slower/heavier with a
+// longer wind-up. Damage/reach multipliers stay in their existing helpers.
+priv fn atk_def_w(w: World, kind: u32) -> AtkDef {
+    let d = atk_def(kind)
+    if w.weapon == 1 {
+        d.dur *= 0.85
+        d.act0 *= 0.80
+        d.act1 *= 0.85
+        d.lunge *= 0.85
+    } else if w.weapon == 2 {
+        d.dur *= 1.15
+        d.act0 += 0.02
+        d.act1 *= 1.08
+        d.lunge *= 0.80
+    }
+    d
+}
+
 // ── Enemy base stats ────────────────────────────────────────────────────────
 
 priv fn enemy_base_hp(kind: u32) -> f32 {

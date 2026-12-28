@@ -924,8 +924,8 @@ test "three-option arena gates and moon_forge event" {
     assert w0.scene == SCENE_GATES
     assert w0.gate_count == 3
     assert w0.gate_types[0] == GATE_BOON_ACTIVE && w0.gate_types[1] == GATE_REST && w0.gate_types[2] == GATE_SPIRIT
-    assert w0.gate_x[0] == 128.0 && w0.gate_x[1] == 320.0 && w0.gate_x[2] == 512.0
-    assert w0.gate_y[0] == 256.0 && w0.gate_y[1] == 256.0 && w0.gate_y[2] == 256.0
+    assert w0.gate_x[0] == -80.0 && w0.gate_x[1] == 320.0 && w0.gate_x[2] == 720.0
+    assert w0.gate_y[0] == 320.0 && w0.gate_y[1] == 320.0 && w0.gate_y[2] == 320.0
     assert w0.gate_r == 44.0
     let w2 = World.new()
     w2.stage = 2
@@ -942,7 +942,7 @@ test "three-option arena gates and moon_forge event" {
     enter_gates(mut w1)
     assert w1.gate_count == 2
     assert w1.gate_types[0] == GATE_BOON_ACTIVE && w1.gate_types[1] == GATE_BOON_PASSIVE
-    assert w1.gate_x[0] == 176.0 && w1.gate_x[1] == 464.0
+    assert w1.gate_x[0] == -40.0 && w1.gate_x[1] == 680.0
     let w3 = World.new()
     w3.stage = 3
     enter_gates(mut w3)
@@ -956,7 +956,7 @@ test "three-option arena gates and moon_forge event" {
     let wg = World.new()
     enter_gates(mut wg)
     assert debug_impl(mut wg, 6, 2.0, 0.0) == 1
-    assert wg.player.x == 512.0
+    assert wg.player.x == 720.0
     let _ = test_step(mut wg, 0, 0, 0.0, 0.0, 1.0 / 60.0, mut out)
     assert out[9] == 2.0
     for _i in 0..55 {
@@ -1695,14 +1695,14 @@ test "ring spawn keeps wave off the player and spread" {
     w.scene = SCENE_ARENA
     w.wave_delay = 9999.0
     w.player.x = 320.0
-    w.player.y = 230.0
+    w.player.y = 320.0
     spawn_wave(mut w, 0)
     assert count_alive_enemies(w) == 5
     for i: u64 in 0..MAX_ENEMIES {
         let a = w.enemies[i]
         if a.active != 0 {
             let d = dist(a.x, a.y, w.player.x, w.player.y)
-            assert d >= 80.0 && d <= 175.0
+            assert d >= 120.0 && d <= 260.0
             for j: u64 in 0..MAX_ENEMIES {
                 let b = w.enemies[j]
                 if b.active != 0 && j > i {
@@ -1726,5 +1726,37 @@ test "base dash has two charges" {
     let _ = test_step(mut w, IN_RIGHT, IN_DASH, 1.0, 0.0, 0.01, mut out)
     assert w.player.state != PS_DASH
     let _ = out
+}
+
+test "per-weapon frame data: fan quicker, odachi slower windup" {
+    let wk = World.new()
+    wk.weapon = 0
+    let kh = atk_def_w(wk, AK_HEAVY)
+    assert kh.dur == 0.52 && kh.act0 == 0.19
+    let wf = World.new()
+    wf.weapon = 1
+    let fh = atk_def_w(wf, AK_HEAVY)
+    assert fh.dur < kh.dur && fh.act0 < kh.act0 && fh.act1 < kh.act1
+    assert std.f32.abs(fh.dur - 0.442) < 0.001
+    let wo = World.new()
+    wo.weapon = 2
+    let oh = atk_def_w(wo, AK_HEAVY)
+    assert oh.dur > kh.dur && oh.act0 > kh.act0
+    assert std.f32.abs(oh.dur - 0.598) < 0.001
+    // Katana baseline is untouched by the wrapper.
+    let kl = atk_def_w(wk, AK_LIGHT1)
+    let bl = atk_def(AK_LIGHT1)
+    assert kl.dur == bl.dur && kl.act0 == bl.act0 && kl.act1 == bl.act1
+}
+
+test "snapshot exports live attack active windows" {
+    let out = [0.0f32; 3584]
+    let w = test_world_gates()
+    let _ = test_step(mut w, 0, IN_LIGHT, 0.0, 0.0, 0.01, mut out)
+    assert out[OFF_PLAYER + 61] == 0.080
+    assert std.f32.abs(out[OFF_PLAYER + 62] - 0.155) < 0.001
+    for _i in 0..40 { let _ = test_step(mut w, 0, 0, 0.0, 0.0, 0.01, mut out) }
+    assert w.player.state != PS_ATTACK
+    assert out[OFF_PLAYER + 61] == 0.0 && out[OFF_PLAYER + 62] == 0.0
 }
 

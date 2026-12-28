@@ -49,7 +49,7 @@ priv fn attack_range_mul(w: World, kind: u32) -> f32 {
 }
 
 priv fn start_attack_kind(mut w: World, kind: u32, dirx: f32, diry: f32, can_riposte: bool) -> bool {
-    let def = atk_def(kind)
+    let def = atk_def_w(w, kind)
     if def.dur <= 0.0 { return false }
     let d = std.f32.sqrt(dirx * dirx + diry * diry)
     let ux = if d > 0.001 { dirx / d } else { w.player.aim_x }
@@ -64,6 +64,8 @@ priv fn start_attack_kind(mut w: World, kind: u32, dirx: f32, diry: f32, can_rip
     p.atk_kind = kind
     p.atk_t = 0.0
     p.atk_dur = def.dur
+    p.atk_act0 = def.act0
+    p.atk_act1 = def.act1
     p.atk_active = 0
     p.atk_aim_x = ux
     p.atk_aim_y = uy
@@ -624,7 +626,7 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
     if p.state == PS_ATTACK {
         let q = w.player
         let kind = q.atk_kind
-        let def = atk_def(kind)
+        let def = atk_def_w(w, kind)
         let prev_t = q.atk_t
         q.state_t += dt
         q.atk_t += dt
@@ -678,7 +680,9 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
                         if ux < -0.01 { q.face = -1.0 } else if ux > 0.01 { q.face = 1.0 }
                     }
                     kind = AK_CLEAVE
-                    def = atk_def(AK_CLEAVE)
+                    def = atk_def_w(w, AK_CLEAVE)
+                    q.atk_act0 = def.act0
+                    q.atk_act1 = def.act1
                     w.player = q
                     fx_ring(mut w, FX_SHOCK_RING, q.x, q.y, 46.0, 3.0, 0.28)
                     w.zoom = maxf(w.zoom, 0.07)
@@ -722,7 +726,9 @@ priv fn update_player(mut w: World, held: u32, press: u32, ax_in: f32, ay_in: f3
                 if ux < -0.01 { q.face = -1.0 } else if ux > 0.01 { q.face = 1.0 }
             }
             kind = AK_CLEAVE
-            def = atk_def(AK_CLEAVE)
+            def = atk_def_w(w, AK_CLEAVE)
+            q.atk_act0 = def.act0
+            q.atk_act1 = def.act1
         }
 
         // Snap lunge: the step happens inside the active window as an

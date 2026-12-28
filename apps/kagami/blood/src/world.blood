@@ -277,6 +277,8 @@ priv fn write_snapshot(w: World, mut out: [f32]) {
     out[po + 58] = p.magick
     out[po + 59] = p.magick_max
     out[po + 60] = p.sprinting.to_f32()
+    out[po + 61] = if p.state == PS_ATTACK { p.atk_act0 } else { 0.0 }
+    out[po + 62] = if p.state == PS_ATTACK { p.atk_act1 } else { 0.0 }
 
     // ── BOSS ────────────────────────────────────────────────────────────────
     if w.boss.present != 0 {

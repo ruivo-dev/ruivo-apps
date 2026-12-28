@@ -64,3 +64,7 @@ Regenerate the vendored subset from a local pack download with:
 ```sh
 node scripts/kagami-vendor-sengoku.mjs /path/to/Sengoku_Pixel_Pack
 ```
+Exception: `characters/custom_miko_attack.png` is NOT pack material — it is a
+locally generated RD Flow 64 attack strip (round 12). See
+`../rdflow/CREDITS.md` for seeds/provenance.
+

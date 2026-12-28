@@ -6,7 +6,7 @@ import {
   W, H, clamp, TAU, drawText, drawDisplay, displayWidth, textWidth, PAL,
 } from './core.js';
 import { drawActor } from './sheetrig.js';
-import { drawBackdrop, drawAmbient, drawPostFx } from './art/backdrops.js';
+import { drawBackdrop, drawBackdropWorld, drawAmbient, drawPostFx } from './art/backdrops.js';
 import {
   panel, bar, keycap, drawPetalPip, drawGlyph, fadeRect, wrapText, UI, mixHex,
 } from './art/ui.js';
@@ -592,33 +592,35 @@ function drawRun(ctx, host, art, time, dt) {
   snap.time = time;
   snap.scene = h.runScene;
 
-  drawBackdrop(ctx, bgId, time, host.art);
   if (vfx && vfx.ambient) { try { vfx.ambient(ctx, clamp(h.region | 0, 0, 2), time, dt); } catch { drawAmbient(ctx, ambientId, time, false); } }
   else drawAmbient(ctx, ambientId, time, false);
 
-  // world transform: shake + zoom kick + Hades-style follow camera.
-  // Base zoom 1.055 with a clamped ±16/±9 px look-ahead keeps the whole floor
-  // (40..600 x 128..332) inside the 640×360 frame at all times.
+  // World transform: shake + zoom kick + Hades-style scrolling follow camera.
+  // Round 12: the floor (x -240..880, y 70..570) is ~2.4 screens wide; the
+  // camera pans with the Keeper (16 px aim look-ahead, centre clamped to
+  // [-70..710] x [190..450] so the painted plate always covers the view).
   const reduced = host.settings.reduced || !host.settings.shake;
   const sh = reduced ? 0 : Math.min(1, h.shake || 0);
   const sx = sh > 0 ? Math.sin(time * 83.1) * 5 * sh + Math.sin(time * 37.3) * 2 * sh : 0;
   const sy = sh > 0 ? Math.cos(time * 71.7) * 4 * sh : 0;
   const camOn = !host.settings.reduced && !host.cleanShot && p;
-  const baseZoom = camOn ? 1.055 : 1;
-  const zoom = baseZoom + (reduced ? 0 : clamp(h.zoom || 0, -0.05, 0.12) * 0.7);
-  let camX = 0, camY = 0;
+  const zoom = 1 + (reduced ? 0 : clamp(h.zoom || 0, -0.05, 0.12) * 0.7);
+  let camX = 0, camY = 140;
   if (camOn) {
-    const tx = clamp(p.x + (p.aimX || 0) * 14 - W / 2, -16, 16);
-    const ty = clamp(p.y + (p.aimY || 0) * 8 - H / 2 - 4, -9, 9);
-    host.camX = host.camX == null ? tx : host.camX + (tx - host.camX) * Math.min(1, dt * 6);
-    host.camY = host.camY == null ? ty : host.camY + (ty - host.camY) * Math.min(1, dt * 6);
-    camX = host.camX; camY = host.camY;
+    const tcx = clamp(p.x + (p.aimX || 0) * 16, -70, 710);
+    const tcy = clamp(p.y + (p.aimY || 0) * 10, 190, 450);
+    host.camCx = host.camCx == null ? tcx : host.camCx + (tcx - host.camCx) * Math.min(1, dt * 5.5);
+    host.camCy = host.camCy == null ? tcy : host.camCy + (tcy - host.camCy) * Math.min(1, dt * 5.5);
+    camX = host.camCx - W / 2; camY = host.camCy - H / 2;
+  } else {
+    host.camCx = 320; host.camCy = 320;
   }
   ctx.save();
   ctx.translate(Math.round(W / 2 + sx), Math.round(H / 2 + sy));
   ctx.scale(zoom, zoom);
   ctx.translate(-(W / 2 + camX), -(H / 2 + camY));
 
+  drawBackdropWorld(ctx, bgId, time, host.art, { x: -520, y: -120, w: 1680, h: 880 });
   if (vfx) vfx.drawUnder(ctx, snap);
 
   // gates (room clear): floor rings under actors, label plates above all VFX
@@ -695,8 +697,9 @@ const HINA_ATK = {
   5: { a0: 0.160, a1: 0.280, dur: 0.56 },
   6: { a0: 0.050, a1: 0.150, dur: 0.34 },
 };
-function atkMotion(kind, t, dur, ax, ay, face) {
-  const A = HINA_ATK[kind] || HINA_ATK[1];
+function atkMotion(kind, t, dur, ax, ay, face, a0in, a1in) {
+  const TA = HINA_ATK[kind] || HINA_ATK[1];
+  const A = { a0: a0in > 0 ? a0in : TA.a0, a1: a1in > a0in ? a1in : TA.a1, dur: TA.dur };
   const hm = kind === 4 || kind === 5 ? 1.32 : kind === 3 ? 1.14 : kind === 6 ? 1.22 : 1.0;
   const pull = 3.2 * hm, push = (kind === 6 ? 9.0 : 5.4) * hm;
   if (t < A.a0) {
@@ -758,7 +761,7 @@ function playerPose(p, time) {
     clip = k === 1 ? 'light1' : k === 2 ? 'light2' : k === 3 ? 'light3' : k === 4 ? 'heavy' : k === 5 ? 'cleave' : k === 6 ? 'dashatk' : 'cast';
     t = p.atkT; dur = p.atkDur || ({ 1: 0.28, 2: 0.30, 3: 0.42, 4: 0.52, 5: 0.56, 6: 0.34 }[k] || 0.3);
     if (k >= 1 && k <= 6) {
-      const m = atkMotion(k, p.atkT, dur, ax, ay, face);
+      const m = atkMotion(k, p.atkT, dur, ax, ay, face, p.atkAct0 || 0, p.atkAct1 || 0);
       rot = m.rot; sx = m.sx; sy = m.sy; offX = m.offX; offY = m.offY;
     }
   } else if (p.moving) {
@@ -777,6 +780,7 @@ function playerPose(p, time) {
     hitFlash: clamp((p.hitFlash || 0) * 5, 0, 1), alpha, time, seed: 0, scale: 1,
     offX, offY, rot, sx, sy, shadowK: st === 2 ? 0.85 : 1,
     inv: p.inv, parryT: p.parryT, atkActive: p.atkActive, parrySuccessT: p.parrySuccessT,
+    atkAct0: p.atkAct0 || 0, atkAct1: p.atkAct1 || 0,
   };
 }
 

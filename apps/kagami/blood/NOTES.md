@@ -270,3 +270,18 @@ Build output: `apps/kagami/kagami.wasm` (see `build.sh`).
     - R11-9: base dash 2 charges (`empty_player`, `dash_max_of` = 2 + wind-step).
     - Tests **33/33** (7 added); core-check 30/30; QA 78/78.
 
+29. **Round 12 complete combat overhaul (Hades bosses video analysis).**
+    - Floor enlarged: `FLOOR_X0 -240, X1 880, Y0 70, Y1 570` (was 40..600 x
+      128..332); player spawn (320, 320); gates @ (-80/320/720, y 320) and
+      (-40/680, y 320). Ring spawn radius 150-210, push-out >=120.
+    - Boss charge lengths: widow CHARGE max 280 -> 560, thief SHADE_DASH
+      220 -> 460 (`line_to_wall` caps in `boss.blood`).
+    - `atk_def_w(w, kind)`: tessen (weapon 1) dur x0.85, act0 x0.80, act1 x0.85,
+      lunge x0.85; odachi (weapon 2) dur x1.15, act0 +0.02, act1 x1.08,
+      lunge x0.80; katana unchanged. Used in `start_attack_kind`, PS_ATTACK
+      tick and cleave upgrade/repeat. Player struct += `atk_act0/atk_act1`,
+      set from def in start/upgrade/repeat, exported at snapshot +61/+62
+      (0 when not attacking).
+    - Tests **35/35** (per-weapon frames, atkAct export, ring spawn ranges,
+      gate positions on the new floor).
+
